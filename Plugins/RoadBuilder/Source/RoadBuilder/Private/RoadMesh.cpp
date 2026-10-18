@@ -100,8 +100,20 @@ void FStaticRoadMesh::AddStrip(UMaterialInterface* Material, const FPolyline& Le
 	BuildStrip(LeftCurve, RightCurve, AddTriangle);
 }
 
-void FStaticRoadMesh::AddPolygon(UMaterialInterface* SurfaceMaterial, UMaterialInterface* BackfaceMaterial, const TArray<FVector>& Points)
+void FStaticRoadMesh::AddPolygon(UMaterialInterface* SurfaceMaterial, UMaterialInterface* BackfaceMaterial, const TArray<FVector>& InPoints)
 {
+	// HTS: drop repeated points (closer than 5 cm) and cap the Delaunay refinement: a malformed junction outline made the
+	// refinement allocate 71 GB and kill the editor (2026-10-18)
+	TArray<FVector> Clean;
+	Clean.Reserve(InPoints.Num());
+	for (const FVector& P : InPoints)
+		if (Clean.Num() == 0 || FVector2D::DistSquared(FVector2D(P), FVector2D(Clean.Last())) > 25.0)
+			Clean.Add(P);
+	while (Clean.Num() > 3 && FVector2D::DistSquared(FVector2D(Clean[0]), FVector2D(Clean.Last())) <= 25.0)
+		Clean.Pop();
+	if (Clean.Num() < 3)
+		return;
+	const TArray<FVector>& Points = Clean;
 	auto cdt = CDT::Triangulation<double>(CDT::VertexInsertionOrder::AsProvided, CDT::IntersectingConstraintEdges::Resolve, 0);
 	std::vector<CDT::V2d<double>> verts;
 	std::vector<CDT::Edge> edges;
@@ -113,7 +125,7 @@ void FStaticRoadMesh::AddPolygon(UMaterialInterface* SurfaceMaterial, UMaterialI
 	}
 	cdt.insertVertices(verts);
 	cdt.insertEdges(edges);
-	cdt.refineTriangles(Points.Num() * 4, toErase);
+	cdt.refineTriangles(FMath::Min(Points.Num() * 4, 4000), toErase);
 	cdt.eraseOuterTrianglesAndHoles();
 	TArray<FVector> Verts;
 	TArray<FIndex3i> Triangles;
@@ -152,7 +164,7 @@ void FStaticRoadMesh::AddPolygon(UMaterialInterface* SurfaceMaterial, UMaterialI
 			if (Index >= Points.Num() && !BoundaryVertices.Contains(Index))
 			{
 				FVector& P = Verts[Index];
-				P.Z = FMath::Lerp(P1.Z, P2.Z, FVector2D::Distance((FVector2D&)P, (FVector2D&)P1) / Distance);
+				P.Z = Distance > UE_KINDA_SMALL_NUMBER ? FMath::Lerp(P1.Z, P2.Z, FVector2D::Distance((FVector2D&)P, (FVector2D&)P1) / Distance) : P1.Z;   // HTS: zero-length edge gave NaN heights
 				BoundaryVertices.Add(Index);
 			}
 		};
@@ -185,7 +197,7 @@ void FStaticRoadMesh::AddPolygon(UMaterialInterface* SurfaceMaterial, UMaterialI
 					FVector& P2 = Verts[Triangle[(j + 2) % 3]];
 					double L1 = FVector2D::Distance((FVector2D&)P0, (FVector2D&)P1);
 					double L2 = FVector2D::Distance((FVector2D&)P0, (FVector2D&)P2);
-					P0.Z = FMath::Lerp(P1.Z, P2.Z, L1 / (L1 + L2));
+					P0.Z = L1 + L2 > UE_KINDA_SMALL_NUMBER ? FMath::Lerp(P1.Z, P2.Z, L1 / (L1 + L2)) : P1.Z;   // HTS: NaN guard
 					InnerVertices.Add(Triangle[j]);
 				}
 				TrianglesToSolve.RemoveAt(i);

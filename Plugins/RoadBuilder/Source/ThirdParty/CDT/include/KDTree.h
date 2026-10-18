@@ -7,6 +7,7 @@
 #ifndef KDTREE_KDTREE_H
 #define KDTREE_KDTREE_H
 
+#include <cmath>
 #include "CDTUtils.h"
 
 #include <cassert>
@@ -118,9 +119,12 @@ public:
     void
     insert(const point_index& iPoint, const std::vector<point_type>& points)
     {
-        ++m_size;
         // if point is outside root, extend tree by adding new roots
         const point_type& pos = points[iPoint];
+        // HTS: a non-finite point can never be inside the box: extendTree looped forever (2026-10-18)
+        if(!std::isfinite(pos.x) || !std::isfinite(pos.y))
+            return;
+        ++m_size;
         while(!isInsideBox(pos, m_min, m_max))
         {
             extendTree(pos);
@@ -135,13 +139,16 @@ public:
         NodeSplitDirection::Enum newDir(NodeSplitDirection::X);
         coord_type mid(0);
         point_type newMin, newMax;
+        std::size_t depth = 0;
         while(true)
         {
             if(m_nodes[node].isLeaf())
             {
                 // add point if capacity is not reached
                 point_data_vec& pd = m_nodes[node].data;
-                if(pd.size() < NumVerticesInLeaf)
+                // HTS: stop splitting at depth 64 - coincident points never separate and the original split forever
+                // (71 GB allocation in a RoadBuilder junction, 2026-10-18); an overfull leaf is still searched correctly
+                if(pd.size() < NumVerticesInLeaf || depth >= 64)
                 {
                     pd.push_back(iPoint);
                     return;
@@ -178,6 +185,7 @@ public:
             iChild == 0 ? max = newMax : min = newMin;
             node = m_nodes[node].children[iChild];
             dir = newDir;
+            ++depth;
         }
     }
 

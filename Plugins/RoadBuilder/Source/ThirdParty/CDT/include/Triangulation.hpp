@@ -2391,7 +2391,8 @@ void Triangulation<T, TNearPointLocator>::refineTriangles(
                 vertices[t.vertices[0]],
                 vertices[t.vertices[1]],
                 vertices[t.vertices[2]]);
-            if(locatePointTriangle(
+            if(std::isfinite(vert.x) && std::isfinite(vert.y) &&     // HTS: see below
+               locatePointTriangle(
                    vert, vertices[0], vertices[1], vertices[2]) !=
                PtTriLocation::Outside)
             {
@@ -2418,8 +2419,10 @@ void Triangulation<T, TNearPointLocator>::refineTriangles(
             vertices[t.vertices[0]],
             vertices[t.vertices[1]],
             vertices[t.vertices[2]]);
-        assert(std::isfinite(vert.x));
-        assert(std::isfinite(vert.y));
+        // HTS: a near-degenerate triangle has its circumcenter at infinity; the asserts are compiled out in Development
+        // builds and the KD-tree then grew forever trying to contain it (RoadBuilder junctions, 2026-10-18)
+        if(!std::isfinite(vert.x) || !std::isfinite(vert.y))
+            continue;
         if(locatePointTriangle(vert, vertices[0], vertices[1], vertices[2]) ==
            PtTriLocation::Outside)
         {

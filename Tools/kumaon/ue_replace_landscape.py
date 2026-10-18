@@ -1,5 +1,6 @@
 """Replaces the Kumaon landscape with a fresh import of Data/Generated/kumaon_carved.r16 (run inside the editor).
-Keeps roads, lights and everything else. Artist_Sculpt is recreated empty: only use this before artists sculpt."""
+Keeps roads, lights and everything else. Artist_Sculpt is recreated empty: only use this before artists sculpt.
+MUST run in the GUI editor (ue_run.py), never in a commandlet: with -nullrhi the heightmap is not written (flat landscape, 2026-10-18)."""
 import json, time, unreal
 exec(open('D:/HimalayanTruckSim_UE/HimalayanTruckSim/Tools/kumaon/ue_load_all.py').read())
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
@@ -10,6 +11,10 @@ old = [a for a in eas.get_all_level_actors() if a.get_class().get_name() in ('La
 mat = None
 for a in old:
     if a.get_class().get_name() == 'Landscape': mat = a.get_editor_property('landscape_material')
+if mat is None:                                   # e.g. after a broken replace: fall back to the Kumaon auto material
+    mat = unreal.load_asset('/Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto')
+if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world() is None or not unreal.SystemLibrary.is_valid(mat):
+    print('WARNING: no landscape material found')
 eas.destroy_actors(old)
 print('removed', len(old), 'landscape actors')
 meta = json.load(open(GEN + '/kumaon_base.json'))

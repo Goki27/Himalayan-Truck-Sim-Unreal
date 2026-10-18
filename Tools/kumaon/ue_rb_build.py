@@ -30,6 +30,31 @@ if A.get('save'):
         old = [a for a in eas.get_all_level_actors() if a.get_class().get_name() == 'HtsRoad']
         eas.destroy_actors(old)
         print('removed %d old HtsRoad actors' % len(old))
+    elif A.get('remove_covered_htsroads'):
+        # first-version roads (and their junction pads) that RoadBuilder now covers would show twice: remove those only
+        cell = 10.0; grid = set()
+        for r in json.load(open(GEN + '/kumaon_rb_geometry_%s.json' % tag))['roads']:
+            c = r['c']
+            for (x0, y0, _), (x1, y1, _) in zip(c, c[1:]):
+                n = max(1, int(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / 4.0))
+                for k in range(n + 1):
+                    grid.add((int((x0 + (x1 - x0) * k / n) // cell), int((y0 + (y1 - y0) * k / n) // cell)))
+        def near(x, y, rad=1):
+            cx, cy = int(x // cell), int(y // cell)
+            return any((cx + i, cy + j) in grid for i in range(-rad, rad + 1) for j in range(-rad, rad + 1))
+        covered = []
+        for a in eas.get_all_level_actors():
+            if a.get_class().get_name() != 'HtsRoad': continue
+            l = a.get_actor_location()
+            if a.get_editor_property('junction_pad'):
+                if near(l.x / 100, l.y / 100, 3): covered.append(a)
+                continue
+            pts = a.get_editor_property('points')
+            if not pts: continue
+            hits = sum(1 for p in pts if near((l.x + p.x) / 100, (l.y + p.y) / 100))
+            if hits >= 0.6 * len(pts): covered.append(a)
+        eas.destroy_actors(covered)
+        print('removed %d first-version roads / pads now covered by RoadBuilder' % len(covered))
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
     print('saved %.0f s' % (time.time() - t0))
 else:

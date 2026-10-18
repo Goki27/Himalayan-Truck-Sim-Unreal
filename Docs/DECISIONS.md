@@ -6,6 +6,25 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-18
 
+**D12 Roads: RoadBuilder becomes an editor-only generator; the game streams baked per-cell meshes**
+- Research (pros / problems): RoadBuilder geometry is good (arcs, spirals, lanes, markings, OpenDRIVE). Problems:
+  unmaintained (3 commits, a 5.5/5.6 fix PR unmerged since 2025-07, no large-map users), every road and junction is
+  hard-referenced by one ARoadScene so World Partition loads the whole network as one block (breaks D5), ~30 edit
+  actions call a full Rebuild (minutes per click on the full map), automatic junction merging, bundled CDT is MPL-2.0,
+  sample content has Megascans / unknown-source pieces. Fab "Road Constructor" is a paid copy with the same design;
+  Fab Road Generator has no junctions; Road Creator Pro is hand-placement; landscape splines cap at ~1000 points per
+  spline and have no junction / marking logic; Houdini is too heavy for us. MetaRoad Pro (bakes static meshes, has an
+  API) is the only tool worth a 1-day look (needs the producer's OK to download).
+- Decision (hybrid, ~3-4 weeks C++): (1) junctions only from our data (BuildJunctions off, no automatic merging);
+  (2) rebuild only the edited road + its junctions; (3) bake every road into StaticMesh pieces cut at the 256 m cell
+  borders (Nanite / LODs, simple collision) in a Roads_Generated data layer, RoadBuilder actors editor-only - no plugin
+  at runtime, no cross-cell references; (4) our own junction pads (GeometryProcessing triangulation) replacing CDT;
+  (5) single-lane / gravel roads carved and painted as a landscape layer instead of meshes; (6) validators for hairpin
+  folds, grades and the clear-lane rule. The baked output decouples the game from the tool, so the generator can be
+  replaced later without touching runtime.
+- Others: ETS2 uses road cross-section templates + junction prefabs; studios (City Sample, Police Simulator) bake
+  generated roads into chunked static meshes streamed per cell.
+
 **D11 Repository visibility and what goes in git**
 - Options: push everything to the public repo / make it private and push our work / keep third-party packs out.
 - Decision (recommended to the producer, waiting for the answer): repo private; git holds code, tools, docs, config, our

@@ -15,6 +15,10 @@ static TAutoConsoleVariable<int32> CVarRoadBuilderBuildGrounds(TEXT("rb.BuildGro
 static TAutoConsoleVariable<int32> CVarRoadBuilderMaxSolvePasses(TEXT("rb.MaxJunctionSolvePasses"), 500, TEXT("Upper bound on junction merge passes in ARoadScene::Rebuild."));
 // HTS: how far (cm) a junction looks along a road edge for the corner with its neighbour
 static TAutoConsoleVariable<float> CVarRoadBuilderCornerSearch(TEXT("rb.JunctionCornerSearchCm"), 20000.f, TEXT("Max distance (cm) a junction searches along a road edge for the corner with the next road."));
+// HTS: how far (cm) a junction reaches along a road when no corner with the neighbouring road is found
+static TAutoConsoleVariable<float> CVarRoadBuilderCornerFallback(TEXT("rb.JunctionCornerFallbackCm"), 1500.f, TEXT("Junction reach (cm) along a road when no corner is found."));
+// HTS: two overlapping junctions are merged only while the merged junction stays within this size (cm)
+static TAutoConsoleVariable<float> CVarRoadBuilderMaxJunctionSpan(TEXT("rb.MaxJunctionSpanCm"), 8000.f, TEXT("Max span (cm) of a junction made by merging overlapping junctions; larger ones are kept apart."));
 
 void FJunctionLink::CreateRoad(AJunctionActor* Parent)
 {
@@ -300,8 +304,13 @@ void AJunctionActor::Update(TOctree2<FRoadOctreeElement, FRoadOctreeSemantics>& 
 		}
 #endif
 	}
+	// HTS: when no corner was found on either side, the original fell back to the road's start / end, so the junction
+	// swallowed the whole road, overlapped every other junction on it and merged across the map (kilometre-long link
+	// loops, 2026-10-18). Fallback now: the junction reaches a short fixed distance along the road.
+	const double Fallback = CVarRoadBuilderCornerFallback.GetValueOnGameThread();
 	for (FJunctionGate& Gate : Gates)
 	{
+		const double Near = Gate.Sign > 0 ? FMath::Min(Gate.InitDist + Fallback, Gate.Road->Length()) : FMath::Max(Gate.InitDist - Fallback, 0.0);
 		for (int i = 0; i < 2; i++)
 		{
 			if (Gate.CornerDists[i] < 0)
@@ -309,14 +318,14 @@ void AJunctionActor::Update(TOctree2<FRoadOctreeElement, FRoadOctreeSemantics>& 
 				if (Gate.CornerDists[!i] >= 0)
 					Gate.CornerDists[i] = Gate.CornerDists[!i];
 				else
-					Gate.CornerDists[i] = ((Gate.Sign > 0) ^ i) ? 0 : Gate.Road->Length();
+					Gate.CornerDists[i] = Near;
 			}
 			if (Gate.CutDists[i] < 0)
 			{
 				if (Gate.CutDists[!i] >= 0)
 					Gate.CutDists[i] = Gate.CutDists[!i];
 				else
-					Gate.CutDists[i] = ((Gate.Sign > 0) ^ i) ? 0 : Gate.Road->Length();
+					Gate.CutDists[i] = Near;
 			}
 		}
 	}
@@ -466,7 +475,11 @@ void AJunctionActor::Build()
 	}
 	// HTS: a junction whose gates carry no driving-lane shape (road ends meeting) has nothing to pave; skip it instead
 	// of dereferencing an empty map (crashed the editor, 2026-10-18)
-	if (Shapes.Num() > 0 && CornerPoints.Num() >= 3 && !FMath::IsNearlyZero(CalcOBB(CornerPoints).GetSize().Y))
+	// HTS: a junction outline with thousands of points is a data error (roads merged into one giant junction); log it
+	// with its position for a fix in the road data and leave it unpaved instead of risking a runaway triangulation
+	if (Points.Num() > 3000)
+		UE_LOG(LogRoadBuilder, Warning, TEXT("Junction %s at (%.0f, %.0f) m: outline has %d points, %d gates - not paved"), *GetName(), GetActorLocation().X / 100.0, GetActorLocation().Y / 100.0, Points.Num(), Gates.Num());
+	if (Shapes.Num() > 0 && CornerPoints.Num() >= 3 && Points.Num() <= 3000 && !FMath::IsNearlyZero(CalcOBB(CornerPoints).GetSize().Y))
 	{
 		Shapes.ValueSort([](int A, int B)->bool {return A > B; });
 		ULaneShape* Shape = TMap<ULaneShape*, int>::TIterator(Shapes)->Key;
@@ -1085,6 +1098,19 @@ void ARoadScene::Rebuild()
 	// pass cap and a log line per pass so a whole-map rebuild shows progress
 	UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: %d junctions found, solving"), Junctions.Num());
 	TSet<AJunctionActor*> Dirty(Junctions);
+	const double MaxSpan = CVarRoadBuilderMaxJunctionSpan.GetValueOnGameThread();
+	auto JunctionSpan = [](AJunctionActor* A, AJunctionActor* B)
+	{
+		TArray<FVector> P;
+		for (AJunctionActor* J : { A, B })
+			for (FJunctionGate& G : J->Gates)
+				P.Add(G.Road->BaseCurve->GetPos(FMath::Clamp(G.Dist, 0.0, G.Road->Length())));
+		double Span = 0;
+		for (int a = 0; a < P.Num(); a++)
+			for (int b = a + 1; b < P.Num(); b++)
+				Span = FMath::Max(Span, FVector2D::Distance(FVector2D(P[a]), FVector2D(P[b])));
+		return Span;
+	};
 	const int32 MaxPasses = CVarRoadBuilderMaxSolvePasses.GetValueOnGameThread();
 	const double SolveT0 = FPlatformTime::Seconds();
 	int32 Pass = 0;
@@ -1095,7 +1121,7 @@ void ARoadScene::Rebuild()
 			if (Dirty.Contains(Junction))
 				Junction->Update(Octree);
 		Dirty.Reset();
-		int32 Merges = 0;
+		int32 Merges = 0, Clamped = 0;
 		bool ReSolve = false;
 		for (auto& Pair : RoadSlots)
 		{
@@ -1108,7 +1134,19 @@ void ARoadScene::Rebuild()
 				{
 					double InputDist = Slots[i].InputDist();
 					double OutputDist = Slots[i - 1].OutputDist();
-					if (OutputDist >= InputDist)
+					if (OutputDist >= InputDist && Slots[i - 1].HasOutput() && Slots[i].HasInput() &&
+						JunctionSpan(Slots[i - 1].Junction, Slots[i].Junction) > MaxSpan)
+					{
+						// HTS: merging would make one junction span more than rb.MaxJunctionSpanCm (towns: chains of nearby
+						// junctions merged into a 600 m junction with kilometre-long connector loops). Keep both junctions and
+						// let them meet half way along this road instead.
+						const double Mid = (InputDist + OutputDist) / 2;
+						Slots[i - 1].OutputGate().Dist = Mid;
+						Slots[i].InputGate().Dist = Mid;
+						++Clamped;
+						i++;
+					}
+					else if (OutputDist >= InputDist)
 					{
 						ReplaceJunctionWith(Slots[i].Junction, Slots[i - 1].Junction, Pair.Key);
 						Slots[i - 1].Combine(Slots[i]);
@@ -1124,7 +1162,7 @@ void ARoadScene::Rebuild()
 		}
 		++Pass;
 		if (Merges || Pass == 1)
-			UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: junction solve pass %d, %d junctions, %d merges, %.1f s"), Pass, Junctions.Num(), Merges, FPlatformTime::Seconds() - SolveT0);
+			UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: junction solve pass %d, %d junctions, %d merges, %d kept apart, %.1f s"), Pass, Junctions.Num(), Merges, Clamped, FPlatformTime::Seconds() - SolveT0);
 		if (!ReSolve)
 			break;
 		if (Pass >= MaxPasses)
