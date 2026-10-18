@@ -21,6 +21,8 @@ CUT_SLOPE = 1.0 / 0.6     # metres up per metre out (59 deg)
 FILL_SLOPE = 1.0 / 1.5    # metres down per metre out (34 deg)
 SINK_M = 0.30             # ground sits this far under the road surface (the road mesh has skirts down to it)
 MAX_BAND_M = 40.0         # the cut/fill face never reaches further than this from the road edge
+RIVER_DEPTH_M = 1.2       # river bed under the water surface
+BANK_SLOPE = 1.0 / 1.5    # river banks, metres up per metre out
 
 
 def carve(z, roads):
@@ -43,7 +45,9 @@ def carve(z, roads):
             X, Y = np.meshgrid(vx, vy)
             # distance to the chunk's centre polyline and the road height at the closest point
             best_d = np.full(X.shape, np.inf); best_z = np.zeros(X.shape)
-            for a, b in zip(c[:-1], c[1:]):
+            br = r.get('bridge'); brc = br[c0:c0 + 25] if br is not None else None
+            for k, (a, b) in enumerate(zip(c[:-1], c[1:])):
+                if brc is not None and brc[k] and brc[k + 1]: continue      # bridge span: the valley stays
                 abx, aby = b[0] - a[0], b[1] - a[1]
                 L2 = abx * abx + aby * aby
                 if L2 < 1e-9: continue
@@ -85,12 +89,81 @@ def carve_junctions(z, junctions):
     return z
 
 
+def carve_rivers(z, rivers):
+    """River beds: a flat bed RIVER_DEPTH_M under the water surface across the river width, banks rising 1 : 1.5 to the
+    natural ground. Cut only, never fill. Runs before the roads, so a road embankment crossing a stream wins (culvert
+    look) except under a bridge span (carve() skips those segments)."""
+    q = ms.LS_QUAD_M
+    for rv in rivers:
+        p = np.asarray(rv['pts'], np.float64)[:, :3]
+        hb = max(1.0, rv['width'] * 0.5 - 1.5)
+        band = hb + RIVER_DEPTH_M / BANK_SLOPE + 8.0
+        for c0 in range(0, len(p), 24):
+            c = p[c0:c0 + 25]
+            x0, y0 = c[:, 0].min() - band, c[:, 1].min() - band
+            x1, y1 = c[:, 0].max() + band, c[:, 1].max() + band
+            i0 = max(0, int((x0 - ms.LS_CORNER) / q)); i1 = min(ms.LS_SIZE - 1, int((x1 - ms.LS_CORNER) / q) + 1)
+            j0 = max(0, int((y0 - ms.LS_CORNER) / q)); j1 = min(ms.LS_SIZE - 1, int((y1 - ms.LS_CORNER) / q) + 1)
+            if i1 <= i0 or j1 <= j0: continue
+            X, Y = np.meshgrid(ms.LS_CORNER + np.arange(i0, i1 + 1) * q, ms.LS_CORNER + np.arange(j0, j1 + 1) * q)
+            best_d = np.full(X.shape, np.inf); best_z = np.zeros(X.shape)
+            for a, b in zip(c[:-1], c[1:]):
+                abx, aby = b[0] - a[0], b[1] - a[1]
+                L2 = abx * abx + aby * aby
+                if L2 < 1e-9: continue
+                t = np.clip(((X - a[0]) * abx + (Y - a[1]) * aby) / L2, 0, 1)
+                d = np.hypot(X - (a[0] + t * abx), Y - (a[1] + t * aby))
+                closer = d < best_d
+                best_d = np.where(closer, d, best_d)
+                best_z = np.where(closer, a[2] + t * (b[2] - a[2]), best_z)
+            win = z[j0:j1 + 1, i0:i1 + 1]
+            upper = best_z - RIVER_DEPTH_M + np.maximum(best_d - hb, 0.0) * BANK_SLOPE
+            near = best_d <= band
+            win[near] = np.minimum(win, upper)[near]
+    return z
+
+
 def main():
     t0 = time.time()
     z = np.load(os.path.join(OUT, 'kumaon_base_z.npy')).astype(np.float32)
     data = json.load(open(os.path.join(OUT, 'kumaon_roads.json')))
     roads = data['roads']
+    # RoadBuilder areas: where RoadBuilder has built the roads, carve to its exported geometry (the road defines the
+    # terrain) and drop our own roads / pads there
+    rb_path = os.path.join(OUT, 'kumaon_rb_geometry.json'); area_path = os.path.join(OUT, 'ue_rb_area_args.json')
+    if os.path.exists(rb_path) and os.path.exists(area_path):
+        area = json.load(open(area_path))
+        def outside(p, pad=300.0): return np.hypot(p[0] - area['x'], p[1] - area['y']) > area['r'] + pad
+        roads = [r for r in roads if outside(r['pts'][len(r['pts']) // 2])]
+        data['junctions'] = [j for j in data.get('junctions', []) if outside((j['x'], j['y']))]
+        for i, rb in enumerate(json.load(open(rb_path))['roads']):
+            c = np.asarray(rb['c']); l = np.asarray(rb['l']); r_ = np.asarray(rb['r'])
+            if len(c) < 2 or len(l) < 1 or len(r_) < 1: continue
+            hw = []
+            for p in c[::max(1, len(c) // 20)]:
+                hw.append(0.5 * (np.min(np.hypot(l[:, 0] - p[0], l[:, 1] - p[1])) + np.min(np.hypot(r_[:, 0] - p[0], r_[:, 1] - p[1]))))
+            width = float(2 * np.median(hw))
+            roads.append(dict(cls=0, ref='RB', rb=i, width=max(2.0, width - 2 * SHOULDER_M), pts=c.tolist()))
+        print(f"RoadBuilder area ({area['x']:.0f}, {area['y']:.0f}) r {area['r']:.0f} m: carving to its geometry")
     z0 = z.copy()
+    rivers = []
+    rv_path = os.path.join(OUT, 'kumaon_rivers.json')
+    if os.path.exists(rv_path):
+        rivers = json.load(open(rv_path))['rivers']
+        carve_rivers(z, rivers)
+        print(f'carved {len(rivers)} river beds in {time.time() - t0:.0f} s')
+    br_path = os.path.join(OUT, 'kumaon_bridges.json')
+    if os.path.exists(br_path):
+        by_rb = {r['rb']: r for r in roads if 'rb' in r}
+        n = 0
+        for b in json.load(open(br_path)):
+            r = by_rb.get(b['road'])
+            if r is None: continue
+            p = np.asarray(r['pts'])
+            if 'bridge' not in r: r['bridge'] = np.zeros(len(p), bool)
+            r['bridge'] |= np.hypot(p[:, 0] - b['x'], p[:, 1] - b['y']) <= b['span'] * 0.5
+            n += 1
+        print(f'{n} bridge spans left uncarved')
     carve(z, roads)
     carve_junctions(z, data.get('junctions', []))
     lp = os.path.join(OUT, 'landmark_placements.json')
@@ -118,6 +191,12 @@ def main():
         py = ((p[:, 1] - ms.LS_CORNER) / (ms.LS_QUAD_M * step)).astype(int)
         ok = (px >= 0) & (px < P) & (py >= 0) & (py < P)
         rgb[py[ok], px[ok]] = col[r['cls']]
+    for rv in rivers:
+        p = np.asarray(rv['pts'])
+        px = ((p[:, 0] - ms.LS_CORNER) / (ms.LS_QUAD_M * step)).astype(int)
+        py = ((p[:, 1] - ms.LS_CORNER) / (ms.LS_QUAD_M * step)).astype(int)
+        ok = (px >= 0) & (px < P) & (py >= 0) & (py < P)
+        rgb[py[ok], px[ok]] = (60, 130, 235)
     write_png(os.path.join(OUT, 'kumaon_roads_preview.png'), rgb)
     print(f'done in {time.time() - t0:.0f} s')
 

@@ -20,6 +20,11 @@ Tools/__pycache__/
 
 # raw downloaded map data (re-downloadable, see Docs/KUMAON_MAP.md)
 Data/Raw/
+# generated map data (rebuilt by the pipeline, ~800 MB)
+Data/Generated/
 **/__pycache__/
 Plugins/**/Binaries/
 Plugins/**/Intermediate/
+
+# landmark source exports (regenerated from Blender files)
+Data/Landmarks/

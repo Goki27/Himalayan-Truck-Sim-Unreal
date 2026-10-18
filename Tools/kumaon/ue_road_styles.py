@@ -16,21 +16,23 @@ def copy(src, dst):
     return unreal.load_asset(dst)
 
 
-asphalt_mat = unreal.load_asset('/Game/AsphaltMat/Materials/MI_AsphaltMat_Inst3')
-gravel_mat = unreal.load_asset('/Game/TileableForestRoad/SM_Forest_Path_Base_Mat')
-ls_asphalt = copy('/RoadBuilder/LaneShapes/Driving', DST + '/Shapes/LS_HTS_Asphalt')
+A = '/Game/AsphaltMat/Materials/MI_AsphaltMat_Inst'
+gravel_mat = None
+for d in unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path('/Game/TileableForestRoad', recursive=True):
+    if str(d.asset_class_path.asset_name) in ('Material', 'MaterialInstanceConstant'):
+        gravel_mat = unreal.load_asset(str(d.package_name)); break
+shapes = {}
+for key, inst in (('NH', 9), ('SH', 10), ('ODR', 6)):       # NH: smooth dark, SH: medium grey, ODR: cracked
+    shp = copy('/RoadBuilder/LaneShapes/Driving', DST + '/Shapes/LS_HTS_Asphalt_' + key)
+    print(key, 'asphalt', lib.set_lane_shape_material(shp, unreal.load_asset(A + str(inst)), unreal.Vector2D(0.25, 0.25)))
+    shapes[key] = shp
 ls_gravel = copy('/RoadBuilder/LaneShapes/Driving', DST + '/Shapes/LS_HTS_Gravel')
-print('asphalt shape', lib.set_lane_shape_material(ls_asphalt, asphalt_mat, unreal.Vector2D(0.25, 0.25)))
-print('gravel shape', lib.set_lane_shape_material(ls_gravel, gravel_mat, unreal.Vector2D(0.3, 0.3)))
+print('gravel', gravel_mat, lib.set_lane_shape_material(ls_gravel, gravel_mat, unreal.Vector2D(0.3, 0.3)) if gravel_mat else 'no material')
 template = '/RoadBuilder/RoadStyles/Street-Ramp-2-Lanes'
-print('template:', lib.describe_road_style(unreal.load_asset(template)))
-for name, lanes, w, sh, centre in (('RS_HTS_NH', 1, 350.0, 150.0, True), ('RS_HTS_SH', 1, 275.0, 100.0, True), ('RS_HTS_ODR', 1, 187.5, 75.0, False)):
+for name, key, lanes, w, sh in (('RS_HTS_NH', 'NH', 1, 350.0, 150.0), ('RS_HTS_SH', 'SH', 1, 275.0, 100.0), ('RS_HTS_ODR', 'ODR', 1, 187.5, 75.0)):
     st = copy(template, DST + '/Styles/' + name)
-    lib.configure_road_style(st, lanes, w, sh, ls_asphalt, ls_gravel)
-    if not centre:
-        try: st.set_editor_property('base_curve_mark', None)
-        except Exception as e: print('  centre mark', e)
+    lib.configure_road_style(st, lanes, w, sh, shapes[key], ls_gravel)
     print(name, '->', lib.describe_road_style(st))
-for p in (DST + '/Shapes/LS_HTS_Asphalt', DST + '/Shapes/LS_HTS_Gravel', DST + '/Styles/RS_HTS_NH', DST + '/Styles/RS_HTS_SH', DST + '/Styles/RS_HTS_ODR'):
+for p in [DST + '/Shapes/LS_HTS_Asphalt_' + k for k in ('NH', 'SH', 'ODR')] + [DST + '/Shapes/LS_HTS_Gravel'] + [DST + '/Styles/' + n for n in ('RS_HTS_NH', 'RS_HTS_SH', 'RS_HTS_ODR')]:
     eal.save_asset(p, only_if_is_dirty=False)
 print('saved styles')
