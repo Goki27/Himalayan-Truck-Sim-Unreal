@@ -72,6 +72,22 @@ def chaikin(p, n=2):
     return p
 
 
+SMOOTH_SIGMA_M = {0: 6.0, 1: 5.0, 2: 4.0}    # game metres: wiggles much shorter than ~3 sigma are real hairpins
+                                              # squeezed by 1:19; they go, designed hairpins come back in step 3
+
+
+def smooth_line(p, sigma, step=2.0):
+    """Gaussian smoothing along the line (ends fixed), on a 2 m resample; keeps the corridor, drops sub-scale wiggles."""
+    q, s = resample(p, step)
+    if len(q) < 5: return q
+    k = int(3 * sigma / step)
+    w = np.exp(-0.5 * (np.arange(-k, k + 1) * step / sigma) ** 2); w /= w.sum()
+    pad = np.pad(q, ((k, k), (0, 0)), mode='reflect', reflect_type='odd')
+    out = np.stack([np.convolve(pad[:, 0], w, 'valid'), np.convolve(pad[:, 1], w, 'valid')], 1)
+    out[0], out[-1] = q[0], q[-1]
+    return out
+
+
 def resample(p, step):
     s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
     n = max(2, int(s[-1] / step) + 1)
@@ -202,6 +218,7 @@ def main():
         p = np.stack([gx, gy], 1)
         p = douglas_peucker(p, SIMPLIFY_M)
         p = chaikin(p, 2)
+        p = smooth_line(p, SMOOTH_SIGMA_M[s['cls']])
         p, sdist = resample(p, STEP_M)
         if len(p) < 2: continue
         zt = terrain.sample(p[:, 0], p[:, 1])

@@ -14,7 +14,7 @@ LS_QUAD_M = 2.0
 LS_EXTENT_M = (LS_SIZE - 1) * LS_QUAD_M          # 16 256 m
 LS_CORNER = -LS_EXTENT_M / 2.0                    # game x/y of vertex (0, 0): north-west corner
 LS_ACTOR_Z_M = 400.0                              # landscape actor height; heights are stored relative to it
-LS_ZSCALE = 160.0                                 # actor Z scale: +-256 x 1.6 m = +-409.6 m around 400 m, 1.25 cm steps
+LS_ZSCALE = 160.0                                 # actor Z scale: +-256 x 160 cm = +-409.6 m around 400 m, 1.25 cm steps
 
 
 def game_to_real_xy(gx, gy):
@@ -46,12 +46,13 @@ def game_z_to_alt(z_m):
 
 def z_to_u16(z_m):
     """Game height (m above sea level / V_SCALE) -> Unreal landscape uint16."""
-    v = 32768.0 + (np.asarray(z_m) - LS_ACTOR_Z_M) * 100.0 * 128.0 / (LS_ZSCALE * 100.0)
+    # Unreal: world z (cm) = actor z + (v - 32768) * scale.z / 128
+    v = 32768.0 + (np.asarray(z_m) - LS_ACTOR_Z_M) * 100.0 * 128.0 / LS_ZSCALE
     return np.clip(np.rint(v), 0, 65535).astype(np.uint16)
 
 
 def u16_to_z(v):
-    return LS_ACTOR_Z_M + (np.asarray(v, np.float64) - 32768.0) * LS_ZSCALE / 128.0
+    return LS_ACTOR_Z_M + (np.asarray(v, np.float64) - 32768.0) * LS_ZSCALE / 128.0 / 100.0
 
 
 def vertex_xy(i, j):

@@ -12,7 +12,7 @@ A hard fail on any gate row means back to Unity.
 | a3 | 6x4 tractor + loaded trailer climbs an 8 % hairpin | CT680 empty, W held on 8 %: gears 2-9, lowest 24.5 km/h; KrAZ 24.9 t: lowest 14.2 km/h, no stall | | | |
 | a4 | Trailer follows through hairpins | test 22: 40 s autopilot, up to 27.5 km/h: max roll 5.3 deg, relative pitch <= 2.7 deg, compression mean 0.50 / min 0.25, 7 airborne wheel frames of 2004 | | | |
 | a5 | Brakes downhill, holds on a slope | parked in neutral on 9 % holds; Space releases and it rolls back; air lag, exhaust brake, fade modelled | | | |
-| b | Agent loop: edit C++ -> compile -> play -> screenshot | Unity RunCommand: seconds per C# check, ~1 min per domain reload | | | |
+| b | Agent loop: edit C++ -> compile -> play -> screenshot | Unity RunCommand: seconds per C# check, ~1 min per domain reload | function-body edit: Live Coding 14-24 s + rebuild 1,500 roads 1 s + viewport capture ~3 s = ~20-30 s; new class / header: editor close + Build.bat 15 s + restart ~15 s = ~1 min | 2026-10-18 HtsRoad winding and skirt fixes (log in this chat's work, captures in Docs/Benchmarks/2026-10-18_kumaon_v1) | PASS |
 | c | Dusk + rain hairpin >= 60 fps, 1080p High, this laptop (RTX PRO 4000 16 GB) | 69 fps (Unity URP, no RT) | | | |
 | d | Side-by-side shot clearly beats Unity | Unity 4K marketing renders (`Docs/Website/renders_4k`) | | | |
 
@@ -36,3 +36,5 @@ Chaos Vehicles stays available as the fallback if the custom sim fails the gate.
 ## Log
 - 2026-10-18 19:40: sprint started in the new Unreal chat. Editor + remote tooling working (handover from the HimalyanTruck
   session). Local git with LFS created (no GitHub remote: needs the producer's OK).
+- 2026-10-18 20:00-20:45: producer re-prioritised: level + roads before physics, full Kumaon map with all six
+  districts (Docs/KUMAON_MAP.md). Physics core is written and compiles but is parked. Agent loop measured (row b).

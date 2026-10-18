@@ -44,8 +44,16 @@ Constants (scales, landscape size, heights) are in `Tools/kumaon/mapspec.py`; th
   Profile: cut p95 2-9 m, max 44 m; fill p95 3-6 m, max 42 m (these become cuttings, retaining walls and bridges).
   35 short spots still exceed the grade limit at a junction (flagged `needs_switchbacks` in the JSON).
 
+## 4b. Licence notes (KUMAON_DISTRICTS.md section 5)
+- The game is a Produced Work from OSM: credit "(c) OpenStreetMap contributors". Never ship `kumaon_roads.json` or any
+  other extracted OSM data file in the game build (that would fall under ODbL share-alike).
+- Kalapani-Lipulekh is disputed with Nepal: no labelled border line there.
+
 ## 5. Next steps
-1. Switchbacks where the profile cannot hold the grade; hairpin radius >= 12 m (IRC hill road minimum), widened at the apex.
+1. Contour routing: re-lay each road along the compressed contours (A* with grade and radius limits) instead of
+   squeezing the real polyline, so curves stay drivable without deep cuts; hairpins per IRC:52-2019: inner radius
+   >= 14 m, apex width 11.5 m (2-lane) / 9 m (1-lane), <= 2.5 % through the bend, 15 m transitions, >= 60 m apart.
+   Grades: normal 5-6 %, exceptional 7-8 % for <= 100 m (our compressed map allows up to 10-12 % today).
 2. Road meshes v2: lane markings by class (NH yellow / white edge lines), drains, BRO parapets on the valley side,
    km stones (NH yellow, SH green), bridges where fill > 8 m, retaining walls where cut > 12 m.
 3. Rivers (Gaula, Kosi, Ramganga, Saryu, Gori, Kali, Sharda, Pindar) from OSM as water bodies in the carved valleys.

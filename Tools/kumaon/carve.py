@@ -19,7 +19,7 @@ SHOULDER_M = 1.5          # gravel shoulder beyond the carriageway each side (ga
 DRAIN_M = 1.0             # flat drain strip before the cut face
 CUT_SLOPE = 1.0 / 0.6     # metres up per metre out (59 deg)
 FILL_SLOPE = 1.0 / 1.5    # metres down per metre out (34 deg)
-SINK_M = 0.08             # ground sits this far under the road mesh
+SINK_M = 0.30             # ground sits this far under the road surface (the road mesh has skirts down to it)
 MAX_BAND_M = 40.0         # the cut/fill face never reaches further than this from the road edge
 
 

@@ -54,6 +54,30 @@ def sample(grid, lat, lon):
     return (g00 * (1 - fc) + g01 * fc) * (1 - fr) + (g10 * (1 - fc) + g11 * fc) * fr
 
 
+def terrain_detail(z, seed=1919):
+    """Ridged fractal detail at 8-256 m (game) wavelengths that 30 m elevation data cannot carry at 1:19: rock ribs,
+    gullies and spurs. Amplitude follows the local slope (flat Terai and valley floors stay flat, steep sides get up
+    to ~6 m), so towns and plains are untouched. Deterministic (seed) so a rebuild gives the same world."""
+    rng = np.random.default_rng(seed)
+    N = z.shape[0]
+    gy, gx = np.gradient(z.astype(np.float32), ms.LS_QUAD_M)
+    slope = np.sqrt(gx * gx + gy * gy)                       # rise over run
+    weight = np.clip((slope - 0.08) / 0.6, 0.0, 1.0)         # 0 below ~5 deg, 1 above ~35 deg
+    detail = np.zeros_like(z, dtype=np.float32)
+    for cell_m, amp in ((256.0, 3.0), (128.0, 1.8), (64.0, 1.0), (32.0, 0.55), (16.0, 0.3), (8.0, 0.15)):
+        step = int(cell_m / ms.LS_QUAD_M)
+        n = N // step + 3
+        g = rng.standard_normal((n, n)).astype(np.float32)
+        # bilinear upsample of the coarse random grid
+        idx = np.arange(N, dtype=np.float32) / step
+        i0 = idx.astype(np.int32); f = idx - i0
+        rows = g[i0] * (1 - f)[:, None] + g[i0 + 1] * f[:, None]
+        layer = rows[:, i0] * (1 - f)[None, :] + rows[:, i0 + 1] * f[None, :]
+        ridged = 1.0 - np.abs(layer)                          # sharp crests, rounded troughs
+        detail += (ridged - 0.5) * 2.0 * amp
+    return detail * weight
+
+
 def hillshade(z, cell):
     gy, gx = np.gradient(z, cell)
     # light from the north-west, 45 degrees up
@@ -78,6 +102,9 @@ def main():
         lat, lon = ms.game_to_latlon(gx, gy)
         z[j0:j0 + len(j)] = ms.alt_to_game_z(sample(grid, lat, lon))
     print(f'game heights: {z.min():.1f} .. {z.max():.1f} m (real {z.min() * ms.V_SCALE:.0f} .. {z.max() * ms.V_SCALE:.0f} m), {time.time() - t0:.0f} s')
+
+    z += terrain_detail(z)
+    print(f'detail added; heights now {z.min():.1f} .. {z.max():.1f} m ({time.time() - t0:.0f} s)')
 
     u = ms.z_to_u16(z)
     clipped = int(((u == 0) | (u == 65535)).sum())

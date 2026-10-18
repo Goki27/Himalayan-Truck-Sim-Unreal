@@ -1,0 +1,20 @@
+"""Replaces the Kumaon landscape with a fresh import of Data/Generated/kumaon_carved.r16 (run inside the editor).
+Keeps roads, lights and everything else. Artist_Sculpt is recreated empty: only use this before artists sculpt."""
+import json, time, unreal
+ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
+GEN = ROOT + '/Data/Generated'
+t0 = time.time()
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+old = [a for a in eas.get_all_level_actors() if a.get_class().get_name() in ('Landscape', 'LandscapeStreamingProxy')]
+mat = None
+for a in old:
+    if a.get_class().get_name() == 'Landscape': mat = a.get_editor_property('landscape_material')
+eas.destroy_actors(old)
+print('removed', len(old), 'landscape actors')
+meta = json.load(open(GEN + '/kumaon_base.json'))
+q = meta['quad_m'] * 100.0; c = meta['corner_m'] * 100.0
+res = unreal.HtsMapBuildLibrary.create_landscape_from_raw(GEN + '/kumaon_carved.r16', meta['size'], 127, 2,
+    unreal.Vector(q, q, meta['zscale']), unreal.Vector(c, c, meta['actor_z_m'] * 100.0), 2, mat)
+print('landscape', res, '%.0f s' % (time.time() - t0))
+unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+print('saved %.0f s' % (time.time() - t0))

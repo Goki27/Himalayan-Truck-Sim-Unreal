@@ -58,10 +58,14 @@ def main():
 
     # sky, sun, fog: a hazy Kumaon afternoon (sun from the south-west)
     sun = spawn(unreal.DirectionalLight, (0, 0, 100000), (-35, 40, 0), 'Sun')
+    sun.set_actor_rotation(unreal.Rotator(roll=0, pitch=-35, yaw=40), False)
     lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
-    lc.set_editor_property('intensity', 10.0)
-    lc.set_editor_property('atmosphere_sun_light', True)
     lc.set_editor_property('mobility', unreal.ComponentMobility.MOVABLE)
+    lc.set_editor_property('atmosphere_sun_light', True)
+    # physical units (the project extends the luminance range): clear afternoon sun ~75,000 lux. Use the setter:
+    # set_editor_property alone does not reach the renderer (first build rendered black, 2026-10-18)
+    lc.set_intensity(75000.0)
+    lc.set_light_color(unreal.LinearColor(1.0, 0.96, 0.9, 1.0))
     spawn(unreal.SkyAtmosphere, (0, 0, 0), label='SkyAtmosphere')
     sky = spawn(unreal.SkyLight, (0, 0, 100000), label='SkyLight')
     skc = sky.get_component_by_class(unreal.SkyLightComponent)
@@ -69,11 +73,16 @@ def main():
     skc.set_editor_property('mobility', unreal.ComponentMobility.MOVABLE)
     fog = spawn(unreal.ExponentialHeightFog, (0, 0, 2000), label='HeightFog')
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    fc.set_editor_property('fog_density', 0.004)
-    fc.set_editor_property('fog_height_falloff', 0.02)
+    fc.set_fog_density(0.0005)
+    fc.set_fog_height_falloff(0.05)
     spawn(unreal.VolumetricCloud, (0, 0, 0), label='Clouds')
     pp = spawn(unreal.PostProcessVolume, (0, 0, 0), label='PostProcess')
     pp.set_editor_property('unbound', True)
+    st = pp.get_editor_property('settings')
+    for k, v in (('auto_exposure_method', unreal.AutoExposureMethod.AEM_HISTOGRAM), ('auto_exposure_min_brightness', 10.0),
+                 ('auto_exposure_max_brightness', 16.0)):
+        st.set_editor_property('override_' + k, True); st.set_editor_property(k, v)
+    pp.set_editor_property('settings', st)
     say('lighting placed')
 
     n = lib.build_roads_from_json(GEN + '/kumaon_roads.json', find_asset(ROAD_MAT), find_asset(SHOULDER_MAT))
