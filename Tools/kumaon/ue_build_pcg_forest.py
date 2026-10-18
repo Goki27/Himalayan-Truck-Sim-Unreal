@@ -49,7 +49,7 @@ smpR, _ = add(unreal.PCGSampleTextureSettings, 3, density_merge_function=unreal.
 smpA, _ = add(unreal.PCGSampleTextureSettings, 4, density_merge_function=unreal.PCGDensityMergeOperation.MULTIPLY)
 noise, _ = add(unreal.PCGAttributeNoiseSettings, 5, mode=unreal.PCGAttributeNoiseMode.MULTIPLY, noise_min=0.0, noise_max=1.0)
 filt, _ = add(unreal.PCGDensityFilterSettings, 6, lower_bound=0.22, upper_bound=1.0)
-jit, _ = add(unreal.PCGTransformPointsSettings, 7, rotation_min=unreal.Rotator(0, 0, 0), rotation_max=unreal.Rotator(0, 360, 0),
+jit, _ = add(unreal.PCGTransformPointsSettings, 7, rotation_min=unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0), rotation_max=unreal.Rotator(roll=0.0, pitch=0.0, yaw=360.0),
              scale_min=unreal.Vector(0.75, 0.75, 0.75), scale_max=unreal.Vector(1.35, 1.35, 1.35), uniform_scale=True)
 prune, _ = add(unreal.PCGSelfPruningSettings, 8)
 spawn, sp = add(unreal.PCGStaticMeshSpawnerSettings, 9)

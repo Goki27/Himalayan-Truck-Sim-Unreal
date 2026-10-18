@@ -5,6 +5,11 @@
 #include "XmlFile.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+// HTS: RoadBuilder's own ground meshes (CDT-triangulated areas between roads) are off by default: the landscape is our
+// ground, and on mountain-sized areas the triangulation ran out of memory (210 GB, 2026-10-18). rb.BuildGrounds 1 = on.
+static TAutoConsoleVariable<int32> CVarRoadBuilderBuildGrounds(TEXT("rb.BuildGrounds"), 0, TEXT("1 = RoadBuilder builds its own ground meshes between roads."));
 
 void FJunctionLink::CreateRoad(AJunctionActor* Parent)
 {
@@ -451,7 +456,9 @@ void AJunctionActor::Build()
 					Shapes.FindOrAdd(Shape)++;
 		}
 	}
-	if (!FMath::IsNearlyZero(CalcOBB(CornerPoints).GetSize().Y))
+	// HTS: a junction whose gates carry no driving-lane shape (road ends meeting) has nothing to pave; skip it instead
+	// of dereferencing an empty map (crashed the editor, 2026-10-18)
+	if (Shapes.Num() > 0 && CornerPoints.Num() >= 3 && !FMath::IsNearlyZero(CalcOBB(CornerPoints).GetSize().Y))
 	{
 		Shapes.ValueSort([](int A, int B)->bool {return A > B; });
 		ULaneShape* Shape = TMap<ULaneShape*, int>::TIterator(Shapes)->Key;
@@ -1097,10 +1104,13 @@ void ARoadScene::Rebuild()
 		Junction->Build();
 	for (ARoadActor* Road : Roads)
 		Road->BuildMesh(RoadSlots[Road]);
-	GenerateGrounds(RoadSlots);
-	for (AGroundActor* Ground : Grounds)
+	if (CVarRoadBuilderBuildGrounds.GetValueOnGameThread() != 0)
 	{
-		Ground->BuildMesh(RoadSlots);
+		GenerateGrounds(RoadSlots);
+		for (AGroundActor* Ground : Grounds)
+		{
+			Ground->BuildMesh(RoadSlots);
+		}
 	}
 }
 

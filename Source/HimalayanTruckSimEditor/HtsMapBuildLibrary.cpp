@@ -15,6 +15,14 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "World/HtsRoad.h"
+#include "RoadScene.h"
+#include "RoadActor.h"
+#include "RoadLane.h"
+#include "RoadCurve.h"
+#include "RoadBoundary.h"
+#include "LaneShape.h"
+#include "LaneMarkStyle.h"
+#include "Kismet/GameplayStatics.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHtsMap, Log, All);
 
@@ -149,4 +157,313 @@ int32 UHtsMapBuildLibrary::BuildRoadsFromJson(const FString& JsonFile, UMaterial
 	}
 	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadsFromJson: %d roads, %d junction pads in %.1f s"), Count, Pads, FPlatformTime::Seconds() - T0);
 	return Count;
+}
+
+namespace
+{
+	// Douglas-Peucker on XY (cm): the corner points RoadBuilder fits its arcs and spirals between
+	void SimplifyDP(const TArray<FVector>& P, int32 A, int32 B, double Tol, TArray<bool>& Keep)
+	{
+		if (B <= A + 1) return;
+		const FVector2D PA(P[A]), PB(P[B]);
+		const FVector2D AB = PB - PA; const double L = AB.Size();
+		int32 Best = -1; double BestD = Tol;
+		for (int32 i = A + 1; i < B; ++i)
+		{
+			const FVector2D Q = FVector2D(P[i]) - PA;
+			const double D = L > 1e-6 ? FMath::Abs(Q.X * AB.Y - Q.Y * AB.X) / L : Q.Size();
+			if (D > BestD) { BestD = D; Best = i; }
+		}
+		if (Best >= 0) { Keep[Best] = true; SimplifyDP(P, A, Best, Tol, Keep); SimplifyDP(P, Best, B, Tol, Keep); }
+	}
+}
+
+int32 UHtsMapBuildLibrary::BuildRoadBuilderScene(const FString& JsonFile, UObject* StyleNH, UObject* StyleSH, UObject* StyleODR,
+	FVector2D CentreM, float RadiusM, float CornerToleranceM, float MaxRadiusM, bool bJunctions)
+{
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Text;
+	if (!World || !FFileHelper::LoadFileToString(Text, *JsonFile)) return -1;
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return -1;
+	const TArray<TSharedPtr<FJsonValue>>* Roads = nullptr;
+	if (!Root->TryGetArrayField(TEXT("roads"), Roads)) return -1;
+
+	ARoadScene* Scene = Cast<ARoadScene>(UGameplayStatics::GetActorOfClass(World, ARoadScene::StaticClass()));
+	if (!Scene) { Scene = World->SpawnActor<ARoadScene>(); Scene->SetActorLabel(TEXT("RoadScene_Kumaon")); }
+	URoadStyle* Styles[3] = { Cast<URoadStyle>(StyleNH), Cast<URoadStyle>(StyleSH), Cast<URoadStyle>(StyleODR) };
+	const double T0 = FPlatformTime::Seconds();
+
+	// junction nodes: road ends keyed by the OSM node (a = start, b = end)
+	struct FEnd { ARoadActor* Road; bool bStart; };
+	TMap<FString, TArray<FEnd>> Ends;
+	int32 Built = 0;
+	for (const TSharedPtr<FJsonValue>& V : *Roads)
+	{
+		const TSharedPtr<FJsonObject> O = V->AsObject();
+		const TArray<TSharedPtr<FJsonValue>>& Pts = O->GetArrayField(TEXT("pts"));
+		if (Pts.Num() < 2) continue;
+		TArray<FVector> P; P.Reserve(Pts.Num());
+		for (const TSharedPtr<FJsonValue>& J : Pts)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = J->AsArray();
+			P.Add(FVector(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber()) * 100.0);
+		}
+		if (RadiusM > 0.f)
+		{
+			bool bNear = false;
+			for (const FVector& Q : P) if (FVector2D::Distance(FVector2D(Q) / 100.0, CentreM) < RadiusM) { bNear = true; break; }
+			if (!bNear) continue;
+		}
+		const int32 Cls = FMath::Clamp((int32)O->GetNumberField(TEXT("cls")), 0, 2);
+		URoadStyle* Style = Styles[Cls] ? Styles[Cls] : Styles[1];
+		if (!Style) continue;
+
+		// corner points
+		TArray<bool> Keep; Keep.Init(false, P.Num()); Keep[0] = Keep.Last() = true;
+		SimplifyDP(P, 0, P.Num() - 1, CornerToleranceM * 100.0, Keep);
+		ARoadActor* Road = Scene->AddRoad(Style, P[0].Z);
+		Road->RoadPoints.Reset();
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			if (!Keep[i]) continue;
+			FRoadPoint RP; RP.Pos = FVector2D(P[i]); RP.MaxRadius = MaxRadiusM * 100.0; RP.CurvatureBlend = 0.5;
+			Road->RoadPoints.Add(RP);
+		}
+		Road->UpdateCurve();
+		// heights every ~40 m along our profile, scaled onto the fitted curve's length
+		double PolyLen = 0; TArray<double> Cum; Cum.Add(0);
+		for (int32 i = 1; i < P.Num(); ++i) { PolyLen += FVector2D::Distance(FVector2D(P[i]), FVector2D(P[i - 1])); Cum.Add(PolyLen); }
+		const double CurveLen = Road->Length();
+		Road->HeightPoints.Reset();
+		const int32 NH = FMath::Max(2, FMath::CeilToInt(PolyLen / 4000.0) + 1);
+		for (int32 k = 0; k < NH; ++k)
+		{
+			const double D = PolyLen * k / (NH - 1);
+			int32 i = 1; while (i < Cum.Num() - 1 && Cum[i] < D) ++i;
+			const double T = (D - Cum[i - 1]) / FMath::Max(1e-6, Cum[i] - Cum[i - 1]);
+			FHeightPoint HP; HP.Dist = CurveLen * (PolyLen > 0 ? D / PolyLen : 0); HP.Height = FMath::Lerp(P[i - 1].Z, P[i].Z, T); HP.Range = 2000;
+			Road->HeightPoints.Add(HP);
+		}
+		Road->UpdateCurve();
+		const TArray<TSharedPtr<FJsonValue>>& KA = O->GetArrayField(TEXT("a"));
+		const TArray<TSharedPtr<FJsonValue>>& KB = O->GetArrayField(TEXT("b"));
+		Ends.FindOrAdd(FString::Printf(TEXT("%.7f,%.7f"), KA[0]->AsNumber(), KA[1]->AsNumber())).Add({ Road, true });
+		Ends.FindOrAdd(FString::Printf(TEXT("%.7f,%.7f"), KB[0]->AsNumber(), KB[1]->AsNumber())).Add({ Road, false });
+		++Built;
+	}
+	int32 Joins = 0;
+	if (bJunctions)
+	{
+		for (TPair<FString, TArray<FEnd>>& KV : Ends)
+		{
+			TArray<FEnd>& L = KV.Value;
+			if (L.Num() < 2) continue;
+			for (int32 i = 1; i < L.Num(); ++i)
+			{
+				Scene->AddJunction(L[0].Road, L[0].bStart ? 0.0 : L[0].Road->Length(), L[i].Road, L[i].bStart ? 0.0 : L[i].Road->Length());
+				++Joins;
+			}
+		}
+	}
+	Scene->Rebuild();
+	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadBuilderScene: %d roads, %d junction links in %.1f s"), Built, Joins, FPlatformTime::Seconds() - T0);
+	return Built;
+}
+
+namespace
+{
+	ARoadActor* MakeRoadBuilderRoad(ARoadScene* Scene, URoadStyle* Style, const TArray<FVector>& P, double CornerTolCm, double MaxRadiusCm)
+	{
+		TArray<bool> Keep; Keep.Init(false, P.Num()); Keep[0] = Keep.Last() = true;
+		SimplifyDP(P, 0, P.Num() - 1, CornerTolCm, Keep);
+		ARoadActor* Road = Scene->AddRoad(Style, P[0].Z);
+		Road->RoadPoints.Reset();
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			if (!Keep[i]) continue;
+			FRoadPoint RP; RP.Pos = FVector2D(P[i]); RP.MaxRadius = MaxRadiusCm; RP.CurvatureBlend = 0.5;
+			Road->RoadPoints.Add(RP);
+		}
+		Road->UpdateCurve();
+		double PolyLen = 0; TArray<double> Cum; Cum.Add(0);
+		for (int32 i = 1; i < P.Num(); ++i) { PolyLen += FVector2D::Distance(FVector2D(P[i]), FVector2D(P[i - 1])); Cum.Add(PolyLen); }
+		const double CurveLen = Road->Length();
+		Road->HeightPoints.Reset();
+		const int32 NH = FMath::Max(2, FMath::CeilToInt(PolyLen / 4000.0) + 1);
+		for (int32 k = 0; k < NH; ++k)
+		{
+			const double D = PolyLen * k / (NH - 1);
+			int32 i = 1; while (i < Cum.Num() - 1 && Cum[i] < D) ++i;
+			const double T = (D - Cum[i - 1]) / FMath::Max(1e-6, Cum[i] - Cum[i - 1]);
+			FHeightPoint HP; HP.Dist = CurveLen * (PolyLen > 0 ? D / PolyLen : 0); HP.Height = FMath::Lerp(P[i - 1].Z, P[i].Z, T); HP.Range = 2000;
+			Road->HeightPoints.Add(HP);
+		}
+		Road->UpdateCurve();
+		return Road;
+	}
+}
+
+int32 UHtsMapBuildLibrary::BuildRoadBuilderStrokes(const FString& JsonFile, UObject* StyleNH, UObject* StyleSH, UObject* StyleODR,
+	FVector2D CentreM, float RadiusM, float CornerToleranceM, float MaxRadiusM, float MinLengthM)
+{
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Text;
+	if (!World || !FFileHelper::LoadFileToString(Text, *JsonFile)) return -1;
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return -1;
+	const TArray<TSharedPtr<FJsonValue>>* Strokes = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* Conns = nullptr;
+	if (!Root->TryGetArrayField(TEXT("strokes"), Strokes) || !Root->TryGetArrayField(TEXT("connections"), Conns)) return -1;
+
+	ARoadScene* Scene = Cast<ARoadScene>(UGameplayStatics::GetActorOfClass(World, ARoadScene::StaticClass()));
+	if (!Scene) { Scene = World->SpawnActor<ARoadScene>(); Scene->SetActorLabel(TEXT("RoadScene_Kumaon")); }
+	URoadStyle* Styles[3] = { Cast<URoadStyle>(StyleNH), Cast<URoadStyle>(StyleSH), Cast<URoadStyle>(StyleODR) };
+	const double T0 = FPlatformTime::Seconds();
+	TMap<int32, ARoadActor*> Built;
+	for (int32 si = 0; si < Strokes->Num(); ++si)
+	{
+		const TSharedPtr<FJsonObject> O = (*Strokes)[si]->AsObject();
+		const TArray<TSharedPtr<FJsonValue>>& Pts = O->GetArrayField(TEXT("pts"));
+		if (Pts.Num() < 2) continue;
+		TArray<FVector> P; P.Reserve(Pts.Num());
+		double Len = 0;
+		for (const TSharedPtr<FJsonValue>& J : Pts)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = J->AsArray();
+			P.Add(FVector(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber()) * 100.0);
+			if (P.Num() > 1) Len += FVector2D::Distance(FVector2D(P.Last()), FVector2D(P[P.Num() - 2])) / 100.0;
+		}
+		if (Len < MinLengthM) continue;
+		if (RadiusM > 0.f)
+		{
+			bool bNear = false;
+			for (const FVector& Q : P) if (FVector2D::Distance(FVector2D(Q) / 100.0, CentreM) < RadiusM) { bNear = true; break; }
+			if (!bNear) continue;
+		}
+		const int32 Cls = FMath::Clamp((int32)O->GetNumberField(TEXT("cls")), 0, 2);
+		URoadStyle* Style = Styles[Cls] ? Styles[Cls] : Styles[1];
+		if (!Style) continue;
+		ARoadActor* Road = MakeRoadBuilderRoad(Scene, Style, P, CornerToleranceM * 100.0, MaxRadiusM * 100.0);
+		if (Road->Length() < 100.0) { Scene->DestroyRoad(Road); continue; }
+		Road->SetActorLabel(FString::Printf(TEXT("RB_%s_%04d"), O->GetStringField(TEXT("ref")).IsEmpty() ? TEXT("ODR") : *O->GetStringField(TEXT("ref")).Replace(TEXT(" "), TEXT("")), si));
+		Built.Add(si, Road);
+	}
+	int32 Joined = 0;
+	for (const TSharedPtr<FJsonValue>& V : *Conns)
+	{
+		const TSharedPtr<FJsonObject> O = V->AsObject();
+		ARoadActor** Child = Built.Find((int32)O->GetNumberField(TEXT("child")));
+		ARoadActor** Parent = Built.Find((int32)O->GetNumberField(TEXT("parent")));
+		if (!Child || !Parent || *Child == *Parent) continue;
+		const int32 End = (int32)O->GetNumberField(TEXT("child_end"));
+		if ((*Child)->ConnectedParents[End] != nullptr || (*Child)->RoadPoints.Num() < 2) continue;
+		const FVector2D EndPos = End ? (*Child)->RoadPoints.Last().Pos : (*Child)->RoadPoints[0].Pos;
+		FVector2D UV = (*Parent)->GetUV(EndPos);
+		if (UV.X < 1.0 || UV.X > (*Parent)->Length() - 1.0) continue;     // parent ends here too: no T junction to make
+		UV.Y = 0.0;
+		(*Child)->AddDirPoint(End);
+		(*Child)->ConnectTo(*Parent, UV, End);
+		(*Child)->UpdateCurve();
+		++Joined;
+	}
+	Scene->Rebuild();
+	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadBuilderStrokes: %d roads, %d branch connections, %d junctions in %.1f s"), Built.Num(), Joined, Scene->Junctions.Num(), FPlatformTime::Seconds() - T0);
+	return Built.Num();
+}
+
+int32 UHtsMapBuildLibrary::ExportRoadBuilderScene(const FString& JsonOut)
+{
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World) return -1;
+	FString Out = TEXT("{\"roads\":[");
+	int32 N = 0;
+	auto Poly = [](URoadBoundary* B, FString& S)
+	{
+		S += TEXT("[");
+		if (B)
+		{
+			const TArray<FPolyPoint>& Pts = B->Curve.Points;
+			for (int32 i = 0; i < Pts.Num(); ++i)
+				S += FString::Printf(TEXT("%s[%.2f,%.2f,%.2f]"), i ? TEXT(",") : TEXT(""), Pts[i].Pos.X / 100.0, Pts[i].Pos.Y / 100.0, Pts[i].Pos.Z / 100.0);
+		}
+		S += TEXT("]");
+	};
+	for (TActorIterator<ARoadActor> It(World); It; ++It)
+	{
+		ARoadActor* Road = *It;
+		if (!Road->BaseCurve || Road->BaseCurve->Curve.Points.Num() < 2) continue;
+		Out += N ? TEXT(",{\"c\":") : TEXT("{\"c\":");
+		Poly(Road->BaseCurve, Out);
+		Out += TEXT(",\"l\":"); Poly(Road->GetRoadEdge(RD_LEFT), Out);
+		Out += TEXT(",\"r\":"); Poly(Road->GetRoadEdge(RD_RIGHT), Out);
+		Out += FString::Printf(TEXT(",\"junction_link\":%s}"), Road->GetAttachParentActor() && Road->GetAttachParentActor()->IsA<AJunctionActor>() ? TEXT("true") : TEXT("false"));
+		++N;
+	}
+	Out += TEXT("]}");
+	FFileHelper::SaveStringToFile(Out, *JsonOut);
+	UE_LOG(LogHtsMap, Log, TEXT("ExportRoadBuilderScene: %d roads -> %s"), N, *JsonOut);
+	return N;
+}
+
+FString UHtsMapBuildLibrary::DescribeRoadStyle(UObject* StyleObj)
+{
+	URoadStyle* Style = Cast<URoadStyle>(StyleObj);
+	if (!Style) return TEXT("not a URoadStyle");
+	FString S;
+	auto Dump = [&S](const TCHAR* Side, const TArray<FRoadLaneStyle>& Lanes)
+	{
+		for (const FRoadLaneStyle& L : Lanes)
+			S += FString::Printf(TEXT("%s type=%d width=%.0f shape=%s mark=%s | "), Side, (int32)L.LaneType, L.Width,
+				L.LaneShape ? *L.LaneShape->GetName() : TEXT("-"), L.LaneMarking ? *L.LaneMarking->GetName() : TEXT("-"));
+	};
+	Dump(TEXT("L"), Style->LeftLanes); Dump(TEXT("R"), Style->RightLanes);
+	S += FString::Printf(TEXT("centre mark=%s ground=%d"), Style->BaseCurveMark ? *Style->BaseCurveMark->GetName() : TEXT("-"), Style->bHasGround ? 1 : 0);
+	return S;
+}
+
+bool UHtsMapBuildLibrary::ConfigureRoadStyle(UObject* StyleObj, int32 LanesPerSide, float DrivingWidthCm, float ShoulderWidthCm,
+	UObject* DrivingShape, UObject* ShoulderShape)
+{
+	URoadStyle* Style = Cast<URoadStyle>(StyleObj);
+	if (!Style || LanesPerSide < 1) return false;
+	auto Pick = [](const TArray<FRoadLaneStyle>& A, const TArray<FRoadLaneStyle>& B, ELaneType T) -> FRoadLaneStyle
+	{
+		for (const FRoadLaneStyle& L : A) if (L.LaneType == T) return L;
+		for (const FRoadLaneStyle& L : B) if (L.LaneType == T) return L;
+		for (const FRoadLaneStyle& L : A) if (L.LaneType == ELaneType::Driving) return L;
+		for (const FRoadLaneStyle& L : B) if (L.LaneType == ELaneType::Driving) return L;
+		return FRoadLaneStyle();
+	};
+	FRoadLaneStyle Drive = Pick(Style->RightLanes, Style->LeftLanes, ELaneType::Driving);
+	FRoadLaneStyle Shoulder = Pick(Style->RightLanes, Style->LeftLanes, ELaneType::Shoulder);
+	Drive.LaneType = ELaneType::Driving; Drive.Width = DrivingWidthCm;
+	if (ULaneShape* S = Cast<ULaneShape>(DrivingShape)) Drive.LaneShape = S;
+	Shoulder.LaneType = ELaneType::Shoulder; Shoulder.Width = ShoulderWidthCm;
+	if (ULaneShape* S = Cast<ULaneShape>(ShoulderShape)) Shoulder.LaneShape = S;
+	if (!Shoulder.LaneShape) Shoulder.LaneShape = Drive.LaneShape;
+	Style->Modify();
+	for (TArray<FRoadLaneStyle>* Side : { &Style->LeftLanes, &Style->RightLanes })
+	{
+		Side->Reset();
+		for (int32 i = 0; i < LanesPerSide; ++i) Side->Add(Drive);
+		if (ShoulderWidthCm > 0.f) Side->Add(Shoulder);
+	}
+	Style->MarkPackageDirty();
+	return true;
+}
+
+bool UHtsMapBuildLibrary::SetLaneShapeMaterial(UObject* ShapeObj, UMaterialInterface* Material, FVector2D UVScale)
+{
+	ULaneShape* Shape = Cast<ULaneShape>(ShapeObj);
+	if (!Shape || !Material) return false;
+	Shape->Modify();
+	bool bAny = false;
+	for (FLaneCrossSection& CS : Shape->CrossSections)
+		if (CS.Alignment == ELaneAlignment::Up) { CS.Material = Material; CS.UVScale = UVScale; bAny = true; }
+	Shape->MarkPackageDirty();
+	return bAny;
 }

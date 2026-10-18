@@ -34,7 +34,7 @@ def find_asset(path_hint):
 
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0), label=None):
     sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    a = sub.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(*rot))
+    a = sub.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(roll=rot[2], pitch=rot[0], yaw=rot[1]))   # (pitch, yaw, roll) given
     if label: a.set_actor_label(label)
     a.set_folder_path('Lighting')
     return a

@@ -12,3 +12,7 @@
    full class paths in metadata).
 3. `RoadBuilder.uplugin`: added the ProceduralMeshComponent plugin dependency; EngineVersion 5.8.0.
 4. `RoadBuilderEditor.Build.cs`: added the `PCG` module (its headers were used without the dependency; link error).
+5. `RoadScene.cpp` `AJunctionActor::Build`: guard against an empty lane-shape map / too few corner points (null
+   dereference crashed the editor when a junction got road ends instead of crossing roads).
+6. `RoadScene.cpp` `ARoadScene::Rebuild`: ground generation behind console variable `rb.BuildGrounds` (default 0);
+   the CDT ground triangulation ran out of memory (210 GB) on mountain-sized areas. Our landscape is the ground.

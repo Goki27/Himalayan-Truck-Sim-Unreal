@@ -93,6 +93,10 @@ def main():
     z0 = z.copy()
     carve(z, roads)
     carve_junctions(z, data.get('junctions', []))
+    lp = os.path.join(OUT, 'landmark_placements.json')
+    if os.path.exists(lp):
+        # landmark terraces: same flat-disc carving as junctions, at the landmark's road-level height
+        carve_junctions(z, [dict(x=m['x'], y=m['y'], z=m['z'], r=m['r']) for m in json.load(open(lp))])
     moved = np.abs(z - z0)
     print(f'carved {len(roads)} roads in {time.time() - t0:.0f} s; vertices moved > 0.5 m: {(moved > 0.5).sum()}, max {moved.max():.1f} m')
     np.save(os.path.join(OUT, 'kumaon_carved_z.npy'), z)
