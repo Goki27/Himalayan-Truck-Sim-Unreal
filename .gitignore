@@ -1,0 +1,19 @@
+# Unreal generated
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+.vscode/
+*.sln
+*.slnx
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+# plugin build output
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+# agent tooling state
+Tools/__pycache__/
