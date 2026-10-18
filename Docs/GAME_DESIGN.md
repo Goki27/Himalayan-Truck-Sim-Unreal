@@ -1,5 +1,11 @@
 # Game design - premise and careers (producer, 2026-10-18)
 
+## Pillars (producer)
+1. **Realism** - real Kumaon geography, real road widths and markings, real trucks' weight and power, PC look (ETS2 / SnowRunner / The Bus bar).
+2. **Best optimisation** - 60 fps at 1080p High on the target laptop; streaming, instancing, budgets (DECISIONS.md D5).
+3. **The toughest hills players love** - steep ghats, hairpins, single-lane roads with give-way, landslides and weather;
+   hard but fair, rewarding to master.
+
 ## Premise
 A young Indian man from Kumaon is unemployed and looking for work. He can take one of two driving jobs:
 

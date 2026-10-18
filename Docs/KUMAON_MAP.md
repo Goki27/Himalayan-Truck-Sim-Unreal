@@ -38,6 +38,7 @@ Raw files: `Data/Raw/dem`, `Data/Raw/osm` (not in git; re-download with the URLs
 | 6 bridges | `Tools/kumaon/build_bridges.py` | `kumaon_bridges.json`: every road x river crossing more than 1 m above the water; span = river width + 8 m; carve.py leaves the valley under the span |
 | 7 furniture | `Tools/blender/make_road_furniture.py` (meshes), `Tools/kumaon/place_furniture.py`, `ue_import_furniture.py` | BRO parapets where the edge drops > 1.5 m, km stones every 5 real km, bridge decks / rails / piers; hierarchical instances per 1 km cell |
 | 8 markings | `Tools/kumaon/ue_markings.py` | IRC:35 - NH / SH dashed white centre + solid edges, ODR none; applied in place to built roads |
+| 8b lakes | `Tools/kumaon/build_lakes.py` | `kumaon_lakes.json`: OSM lakes / reservoirs >= 1 ha (94: Naini, Naukuchiatal, Nanak Sagar...), water level = 15th percentile of the shore ground - 0.2 m; carve.py cuts the bed (1 : 2 under water); `ue_build_rivers.py` spawns Water-plugin lakes with the rivers |
 Editor commands used by step 4 live in the editor-only module `HimalayanTruckSimEditor` (`UHtsMapBuildLibrary`).
 Constants (scales, landscape size, heights) are in `Tools/kumaon/mapspec.py`; the map centre is in `geo.py`.
 

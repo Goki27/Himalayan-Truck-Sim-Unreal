@@ -1,6 +1,7 @@
 """Replaces the Kumaon landscape with a fresh import of Data/Generated/kumaon_carved.r16 (run inside the editor).
 Keeps roads, lights and everything else. Artist_Sculpt is recreated empty: only use this before artists sculpt."""
 import json, time, unreal
+exec(open('D:/HimalayanTruckSim_UE/HimalayanTruckSim/Tools/kumaon/ue_load_all.py').read())
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
 GEN = ROOT + '/Data/Generated'
 t0 = time.time()

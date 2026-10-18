@@ -123,6 +123,47 @@ def carve_rivers(z, rivers):
     return z
 
 
+def inside_poly(X, Y, poly):
+    """Even-odd point-in-polygon for grids; poly is an open ring (n x 2)."""
+    ins = np.zeros(X.shape, bool)
+    ring = np.vstack([poly, poly[:1]])
+    for (a, b), (c, d) in zip(ring[:-1], ring[1:]):
+        if b == d: continue
+        cond = (b > Y) != (d > Y)
+        xint = a + (Y - b) * (c - a) / (d - b)
+        ins ^= cond & (X < xint)
+    return ins
+
+
+def carve_lakes(z, lakes):
+    """Lake beds: inside the shore polygon the ground drops from the water level at the shore with a 1 : 2 underwater
+    slope down to the lake depth. Cut only. Runs first (rivers and roads come after)."""
+    q = ms.LS_QUAD_M
+    for lk in lakes:
+        poly = np.asarray(lk['pts'], np.float64)
+        band = 4.0
+        x0, y0 = poly[:, 0].min() - band, poly[:, 1].min() - band
+        x1, y1 = poly[:, 0].max() + band, poly[:, 1].max() + band
+        i0 = max(0, int((x0 - ms.LS_CORNER) / q)); i1 = min(ms.LS_SIZE - 1, int((x1 - ms.LS_CORNER) / q) + 1)
+        j0 = max(0, int((y0 - ms.LS_CORNER) / q)); j1 = min(ms.LS_SIZE - 1, int((y1 - ms.LS_CORNER) / q) + 1)
+        if i1 <= i0 or j1 <= j0: continue
+        X, Y = np.meshgrid(ms.LS_CORNER + np.arange(i0, i1 + 1) * q, ms.LS_CORNER + np.arange(j0, j1 + 1) * q)
+        ins = inside_poly(X, Y, poly)
+        if not ins.any(): continue
+        best_d = np.full(X.shape, np.inf)
+        ring = np.vstack([poly, poly[:1]])
+        for a, b in zip(ring[:-1], ring[1:]):
+            abx, aby = b[0] - a[0], b[1] - a[1]
+            L2 = abx * abx + aby * aby
+            if L2 < 1e-9: continue
+            t = np.clip(((X - a[0]) * abx + (Y - a[1]) * aby) / L2, 0, 1)
+            best_d = np.minimum(best_d, np.hypot(X - (a[0] + t * abx), Y - (a[1] + t * aby)))
+        win = z[j0:j1 + 1, i0:i1 + 1]
+        bed = lk['z'] - np.minimum(lk['depth'], best_d * 0.5)
+        win[ins] = np.minimum(win, bed)[ins]
+    return z
+
+
 def main():
     t0 = time.time()
     z = np.load(os.path.join(OUT, 'kumaon_base_z.npy')).astype(np.float32)
@@ -146,6 +187,11 @@ def main():
             roads.append(dict(cls=0, ref='RB', rb=i, width=max(2.0, width - 2 * SHOULDER_M), pts=c.tolist()))
         print(f"RoadBuilder area ({area['x']:.0f}, {area['y']:.0f}) r {area['r']:.0f} m: carving to its geometry")
     z0 = z.copy()
+    lk_path = os.path.join(OUT, 'kumaon_lakes.json')
+    if os.path.exists(lk_path):
+        lakes = json.load(open(lk_path))['lakes']
+        carve_lakes(z, lakes)
+        print(f'carved {len(lakes)} lake beds in {time.time() - t0:.0f} s')
     rivers = []
     rv_path = os.path.join(OUT, 'kumaon_rivers.json')
     if os.path.exists(rv_path):

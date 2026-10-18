@@ -2,6 +2,7 @@
 // Copyright 2024. All Rights Reserved.
 
 #include "RoadScene.h"
+#include "RoadBuilder.h"
 #include "XmlFile.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -10,6 +11,10 @@
 // HTS: RoadBuilder's own ground meshes (CDT-triangulated areas between roads) are off by default: the landscape is our
 // ground, and on mountain-sized areas the triangulation ran out of memory (210 GB, 2026-10-18). rb.BuildGrounds 1 = on.
 static TAutoConsoleVariable<int32> CVarRoadBuilderBuildGrounds(TEXT("rb.BuildGrounds"), 0, TEXT("1 = RoadBuilder builds its own ground meshes between roads."));
+// HTS: safety bound on the junction merge passes in Rebuild (see the solve loop)
+static TAutoConsoleVariable<int32> CVarRoadBuilderMaxSolvePasses(TEXT("rb.MaxJunctionSolvePasses"), 500, TEXT("Upper bound on junction merge passes in ARoadScene::Rebuild."));
+// HTS: how far (cm) a junction looks along a road edge for the corner with its neighbour
+static TAutoConsoleVariable<float> CVarRoadBuilderCornerSearch(TEXT("rb.JunctionCornerSearchCm"), 20000.f, TEXT("Max distance (cm) a junction searches along a road edge for the corner with the next road."));
 
 void FJunctionLink::CreateRoad(AJunctionActor* Parent)
 {
@@ -256,7 +261,10 @@ void AJunctionActor::Update(TOctree2<FRoadOctreeElement, FRoadOctreeSemantics>& 
 				}
 			}
 #else
-			double EndDist = Gate.Sign > 0 ? (Gate.InitDist + Gate.Road->Length()) / 2 : Gate.InitDist / 2;
+			// HTS: the corner search walks the edge away from the junction; the original went up to half the road (kilometres of
+			// segments, one octree query each) whenever two edges never meet, which froze whole-map rebuilds. Capped.
+			const double MaxSearch = CVarRoadBuilderCornerSearch.GetValueOnGameThread();
+			double EndDist = Gate.Sign > 0 ? FMath::Min((Gate.InitDist + Gate.Road->Length()) / 2, Gate.InitDist + MaxSearch) : FMath::Max(Gate.InitDist / 2, Gate.InitDist - MaxSearch);
 			int StartSegment = SrcCurve.GetPoint(Gate.InitDist);
 			int EndSegment = SrcCurve.GetPoint(EndDist);
 			int Dir = FMath::Sign(EndSegment - StartSegment);
@@ -901,9 +909,26 @@ TArray<URoadMarking*> ARoadScene::GetMarkings(ARoadActor* Road)
 #endif
 TMap<ARoadActor*, TArray<FJunctionSlot>> ARoadScene::GetAllJunctionSlots()
 {
+	// HTS: one pass over the junctions' gates instead of roads x junctions (same result after the sort; the original was
+	// quadratic and took minutes per solve pass on a 600-road map)
 	TMap<ARoadActor*, TArray<FJunctionSlot>> RoadSlots;
 	for (ARoadActor* Road : Roads)
-		RoadSlots.Add(Road, GetJunctionSlots(Road));
+		RoadSlots.Add(Road);
+	TSet<ARoadActor*> Seen;
+	for (AJunctionActor* Junction : Junctions)
+	{
+		Seen.Reset();
+		for (FJunctionGate& Gate : Junction->Gates)
+		{
+			if (Seen.Contains(Gate.Road))
+				continue;
+			Seen.Add(Gate.Road);
+			if (TArray<FJunctionSlot>* Slots = RoadSlots.Find(Gate.Road))
+				Slots->Append(Junction->GetSlots(Gate.Road));
+		}
+	}
+	for (auto& KV : RoadSlots)
+		KV.Value.Sort();
 	return MoveTemp(RoadSlots);
 }
 
@@ -1056,11 +1081,21 @@ void ARoadScene::Rebuild()
 			}
 		}
 	};
+	// HTS: only junctions changed by a merge are updated again (the original updated every junction on every pass), with a
+	// pass cap and a log line per pass so a whole-map rebuild shows progress
+	UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: %d junctions found, solving"), Junctions.Num());
+	TSet<AJunctionActor*> Dirty(Junctions);
+	const int32 MaxPasses = CVarRoadBuilderMaxSolvePasses.GetValueOnGameThread();
+	const double SolveT0 = FPlatformTime::Seconds();
+	int32 Pass = 0;
 	while (true)
 	{
 		RoadSlots = GetAllJunctionSlots();
 		for (AJunctionActor* Junction : Junctions)
-			Junction->Update(Octree);
+			if (Dirty.Contains(Junction))
+				Junction->Update(Octree);
+		Dirty.Reset();
+		int32 Merges = 0;
 		bool ReSolve = false;
 		for (auto& Pair : RoadSlots)
 		{
@@ -1077,17 +1112,28 @@ void ARoadScene::Rebuild()
 					{
 						ReplaceJunctionWith(Slots[i].Junction, Slots[i - 1].Junction, Pair.Key);
 						Slots[i - 1].Combine(Slots[i]);
+						Dirty.Add(Slots[i - 1].Junction);
 						Slots.RemoveAt(i);
 						ReSolve = true;
+						++Merges;
 					}
 					else
 						i++;
 				}
 			}
 		}
+		++Pass;
+		if (Merges || Pass == 1)
+			UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: junction solve pass %d, %d junctions, %d merges, %.1f s"), Pass, Junctions.Num(), Merges, FPlatformTime::Seconds() - SolveT0);
 		if (!ReSolve)
 			break;
+		if (Pass >= MaxPasses)
+		{
+			UE_LOG(LogRoadBuilder, Warning, TEXT("Rebuild: junction solve stopped after %d passes with overlaps left (rb.MaxJunctionSolvePasses)"), Pass);
+			break;
+		}
 	}
+	UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: building %d junctions and %d roads"), Junctions.Num(), Roads.Num());
 	for (int i = 0; i < Junctions.Num();)
 	{
 		AJunctionActor* Junction = Junctions[i];
@@ -1102,8 +1148,10 @@ void ARoadScene::Rebuild()
 	}
 	for (AJunctionActor* Junction : Junctions)
 		Junction->Build();
+	UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: junctions built at %.1f s"), FPlatformTime::Seconds() - SolveT0);
 	for (ARoadActor* Road : Roads)
 		Road->BuildMesh(RoadSlots[Road]);
+	UE_LOG(LogRoadBuilder, Log, TEXT("Rebuild: road meshes built at %.1f s"), FPlatformTime::Seconds() - SolveT0);
 	if (CVarRoadBuilderBuildGrounds.GetValueOnGameThread() != 0)
 	{
 		GenerateGrounds(RoadSlots);

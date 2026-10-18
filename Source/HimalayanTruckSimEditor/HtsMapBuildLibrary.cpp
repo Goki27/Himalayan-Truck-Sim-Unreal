@@ -23,6 +23,13 @@
 #include "LaneShape.h"
 #include "LaneMarkStyle.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "WaterBodyRiverActor.h"
+#include "WaterBodyRiverComponent.h"
+#include "WaterSplineComponent.h"
+#include "WaterSplineMetadata.h"
+#include "WaterBodyLakeActor.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHtsMap, Log, All);
 
@@ -350,7 +357,9 @@ int32 UHtsMapBuildLibrary::BuildRoadBuilderStrokes(const FString& JsonFile, UObj
 		if (Road->Length() < 100.0) { Scene->DestroyRoad(Road); continue; }
 		Road->SetActorLabel(FString::Printf(TEXT("RB_%s_%04d"), O->GetStringField(TEXT("ref")).IsEmpty() ? TEXT("ODR") : *O->GetStringField(TEXT("ref")).Replace(TEXT(" "), TEXT("")), si));
 		Built.Add(si, Road);
+		if (Built.Num() % 50 == 0) UE_LOG(LogHtsMap, Log, TEXT("BuildRoadBuilderStrokes: %d / %d strokes, %d roads, %.0f s"), si + 1, Strokes->Num(), Built.Num(), FPlatformTime::Seconds() - T0);
 	}
+	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadBuilderStrokes: %d roads laid in %.0f s, connecting branches"), Built.Num(), FPlatformTime::Seconds() - T0);
 	int32 Joined = 0;
 	for (const TSharedPtr<FJsonValue>& V : *Conns)
 	{
@@ -369,6 +378,7 @@ int32 UHtsMapBuildLibrary::BuildRoadBuilderStrokes(const FString& JsonFile, UObj
 		(*Child)->UpdateCurve();
 		++Joined;
 	}
+	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadBuilderStrokes: %d branches connected at %.0f s, rebuilding the scene (junctions)"), Joined, FPlatformTime::Seconds() - T0);
 	Scene->Rebuild();
 	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadBuilderStrokes: %d roads, %d branch connections, %d junctions in %.1f s"), Built.Num(), Joined, Scene->Junctions.Num(), FPlatformTime::Seconds() - T0);
 	return Built.Num();
@@ -466,4 +476,238 @@ bool UHtsMapBuildLibrary::SetLaneShapeMaterial(UObject* ShapeObj, UMaterialInter
 		if (CS.Alignment == ELaneAlignment::Up) { CS.Material = Material; CS.UVScale = UVScale; bAny = true; }
 	Shape->MarkPackageDirty();
 	return bAny;
+}
+
+bool UHtsMapBuildLibrary::SetRoadStyleMarkings(UObject* StyleObj, UObject* CentreMark, UObject* EdgeMark, bool bClearCentre, bool bClearEdge)
+{
+	URoadStyle* Style = Cast<URoadStyle>(StyleObj);
+	if (!Style) return false;
+	Style->Modify();
+	if (ULaneMarkStyle* C = Cast<ULaneMarkStyle>(CentreMark)) Style->BaseCurveMark = C;
+	else if (bClearCentre) Style->BaseCurveMark = nullptr;
+	ULaneMarkStyle* E = Cast<ULaneMarkStyle>(EdgeMark);
+	if (E || bClearEdge)
+	{
+		for (TArray<FRoadLaneStyle>* Side : { &Style->LeftLanes, &Style->RightLanes })
+		{
+			int32 Last = INDEX_NONE;
+			for (int32 i = 0; i < Side->Num(); ++i) if ((*Side)[i].LaneType == ELaneType::Driving) Last = i;
+			if (Last != INDEX_NONE) (*Side)[Last].LaneMarking = E;
+		}
+	}
+	Style->MarkPackageDirty();
+	return true;
+}
+
+int32 UHtsMapBuildLibrary::SpawnInstancedFromJson(const FString& JsonFile, const FString& MeshFolder, const FString& Folder, float CellSizeM,
+	float CullStartM, float CullEndM)
+{
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Text;
+	if (!World || !FFileHelper::LoadFileToString(Text, *JsonFile)) return -1;
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return -1;
+
+	TArray<AActor*> Old;
+	for (TActorIterator<AActor> It(World); It; ++It) if (It->GetFolderPath().ToString().StartsWith(Folder)) Old.Add(*It);
+	for (AActor* A : Old) World->EditorDestroyActor(A, true);
+
+	int32 Total = 0;
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : Root->Values)
+	{
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(MeshFolder / KV.Key + TEXT(".") + KV.Key));
+		if (!Mesh) { UE_LOG(LogHtsMap, Warning, TEXT("SpawnInstancedFromJson: no mesh %s"), *KV.Key); continue; }
+		TMap<FIntPoint, TArray<FTransform>> Cells;
+		for (const TSharedPtr<FJsonValue>& V : KV.Value->AsArray())
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = V->AsArray();
+			const FVector P(A[0]->AsNumber() * 100.0, A[1]->AsNumber() * 100.0, A[2]->AsNumber() * 100.0);
+			const FIntPoint C(FMath::FloorToInt(P.X / (CellSizeM * 100.0)), FMath::FloorToInt(P.Y / (CellSizeM * 100.0)));
+			const FVector S = A.Num() >= 7 ? FVector(A[4]->AsNumber(), A[5]->AsNumber(), A[6]->AsNumber()) : FVector::OneVector;
+			Cells.FindOrAdd(C).Add(FTransform(FRotator(0.0, A[3]->AsNumber(), 0.0), P, S));
+		}
+		for (TPair<FIntPoint, TArray<FTransform>>& Cell : Cells)
+		{
+			const FVector Centre((Cell.Key.X + 0.5) * CellSizeM * 100.0, (Cell.Key.Y + 0.5) * CellSizeM * 100.0, Cell.Value[0].GetLocation().Z);
+			AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Centre));
+			if (!Actor) continue;
+			UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor, *(KV.Key + TEXT("_Instances")));
+			Actor->SetRootComponent(H);
+			H->SetMobility(EComponentMobility::Static);
+			H->RegisterComponent();
+			Actor->AddInstanceComponent(H);
+			Actor->SetActorLocation(Centre);
+			H->SetStaticMesh(Mesh);
+			H->SetCullDistances(FMath::RoundToInt(CullStartM * 100.f), FMath::RoundToInt(CullEndM * 100.f));
+			H->AddInstances(Cell.Value, false, true);
+			Actor->SetFolderPath(FName(*Folder));
+			Actor->SetActorLabel(FString::Printf(TEXT("%s_%d_%d"), *KV.Key, Cell.Key.X, Cell.Key.Y));
+			Total += Cell.Value.Num();
+		}
+	}
+	UE_LOG(LogHtsMap, Log, TEXT("SpawnInstancedFromJson: %d instances"), Total);
+	return Total;
+}
+
+int32 UHtsMapBuildLibrary::SpawnRiversFromJson(const FString& JsonFile, float DepthM, float VelocityMps, const FString& Folder)
+{
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Text;
+	if (!World || !FFileHelper::LoadFileToString(Text, *JsonFile)) return -1;
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return -1;
+	const TArray<TSharedPtr<FJsonValue>>* Rivers = nullptr;
+	if (!Root->TryGetArrayField(TEXT("rivers"), Rivers)) return -1;
+
+	TArray<AActor*> Old;
+	for (TActorIterator<AWaterBodyRiver> It(World); It; ++It) if (It->GetFolderPath().ToString().StartsWith(Folder)) Old.Add(*It);
+	for (AActor* A : Old) World->EditorDestroyActor(A, true);
+
+	// the water brush must not touch the landscape: the pipeline carves the river beds itself (carve.py)
+	FBoolProperty* AffectsLandscape = FindFProperty<FBoolProperty>(UWaterBodyComponent::StaticClass(), TEXT("bAffectsLandscape"));
+	const double T0 = FPlatformTime::Seconds();
+	int32 Count = 0;
+	for (int32 ri = 0; ri < Rivers->Num(); ++ri)
+	{
+		const TSharedPtr<FJsonObject> O = (*Rivers)[ri]->AsObject();
+		const TArray<TSharedPtr<FJsonValue>>& Pts = O->GetArrayField(TEXT("pts"));
+		if (Pts.Num() < 2) continue;
+		TArray<FVector> P; TArray<float> W;
+		for (const TSharedPtr<FJsonValue>& J : Pts)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = J->AsArray();
+			P.Add(FVector(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber()) * 100.0);
+			W.Add((float)(A.Num() > 3 ? A[3]->AsNumber() : O->GetNumberField(TEXT("width"))) * 100.f);
+		}
+		const FVector Origin = P[0];
+		for (FVector& Q : P) Q -= Origin;
+		AWaterBodyRiver* River = World->SpawnActor<AWaterBodyRiver>(AWaterBodyRiver::StaticClass(), FTransform(Origin));
+		if (!River) continue;
+		UWaterBodyComponent* Body = River->GetWaterBodyComponent();
+		if (AffectsLandscape) AffectsLandscape->SetPropertyValue_InContainer(Body, false);
+		Body->GetWaterSpline()->ResetSpline(P);
+		if (UWaterBodyRiverComponent* RC = Cast<UWaterBodyRiverComponent>(Body))
+		{
+			for (int32 i = 0; i < P.Num(); ++i)
+			{
+				RC->SetRiverWidthAtSplineInputKey((float)i, W[i]);
+				RC->SetRiverDepthAtSplineInputKey((float)i, DepthM * 100.f);
+				RC->SetWaterVelocityAtSplineInputKey((float)i, VelocityMps * 100.f);
+			}
+		}
+		FOnWaterBodyChangedParams Params;
+		Params.bShapeOrPositionChanged = true;
+		Body->UpdateAll(Params);
+		FString Name = O->GetStringField(TEXT("name")).Replace(TEXT(" "), TEXT(""));
+		if (Name.IsEmpty() || Name == TEXT("?")) Name = TEXT("Stream");
+		River->SetFolderPath(FName(*Folder));
+		River->SetActorLabel(FString::Printf(TEXT("RV_%s_%03d"), *Name, ri));
+		++Count;
+		if (Count % 25 == 0) UE_LOG(LogHtsMap, Log, TEXT("SpawnRiversFromJson: %d / %d rivers, %.0f s"), Count, Rivers->Num(), FPlatformTime::Seconds() - T0);
+	}
+	UE_LOG(LogHtsMap, Log, TEXT("SpawnRiversFromJson: %d rivers in %.1f s"), Count, FPlatformTime::Seconds() - T0);
+	return Count;
+}
+
+int32 UHtsMapBuildLibrary::ApplyRoadMarkings(UObject* CentreMark, UObject* EdgeMark, float MinLaneWidthForCentreCm)
+{
+	// IRC:35 / SP:48 in short: a centre line only where the carriageway is two lanes (each >= MinLaneWidthForCentreCm;
+	// 275 cm = the 5.5 m intermediate lane), edge lines on those roads, nothing on single-lane roads. Applied to the
+	// roads RoadBuilder has already built (their boundaries hold the marks), each road's mesh rebuilt in place.
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World) return -1;
+	ARoadScene* Scene = Cast<ARoadScene>(UGameplayStatics::GetActorOfClass(World, ARoadScene::StaticClass()));
+	if (!Scene) return -1;
+	ULaneMarkStyle* Centre = Cast<ULaneMarkStyle>(CentreMark);
+	ULaneMarkStyle* Edge = Cast<ULaneMarkStyle>(EdgeMark);
+	const double T0 = FPlatformTime::Seconds();
+	int32 Count = 0, TwoLane = 0;
+	for (ARoadActor* Road : Scene->Roads)
+	{
+		if (!Road || !Road->BaseCurve) continue;
+		if (Road->GetAttachParentActor() && Road->GetAttachParentActor()->IsA<AJunctionActor>()) continue;   // junction links: no marks
+		double MinWidth = TNumericLimits<double>::Max();
+		URoadLane* Outer[2] = { nullptr, nullptr };
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			TArray<URoadLane*> Driving = Road->GetLanes(Side, { ELaneType::Driving });
+			if (Driving.Num() == 0) continue;
+			Outer[Side] = Driving.Last();
+			for (URoadLane* L : Driving) MinWidth = FMath::Min(MinWidth, L->GetWidth(L->Length() * 0.5));
+		}
+		const bool bTwoLane = Outer[0] && Outer[1] && MinWidth >= MinLaneWidthForCentreCm;
+		Road->Modify();
+		for (FBoundarySegment& S : Road->BaseCurve->Segments) S.LaneMarking = bTwoLane ? Centre : nullptr;
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (!Outer[Side]) continue;
+			if (URoadBoundary* B = Side == 0 ? Outer[Side]->RightBoundary : Outer[Side]->LeftBoundary)
+				for (FBoundarySegment& S : B->Segments) S.LaneMarking = bTwoLane ? Edge : nullptr;
+		}
+		Road->BuildMesh(Scene->GetJunctionSlots(Road));
+		++Count;
+		if (bTwoLane) ++TwoLane;
+		if (Count % 100 == 0) UE_LOG(LogHtsMap, Log, TEXT("ApplyRoadMarkings: %d roads, %.0f s"), Count, FPlatformTime::Seconds() - T0);
+	}
+	UE_LOG(LogHtsMap, Log, TEXT("ApplyRoadMarkings: %d roads (%d with centre + edge lines) in %.1f s"), Count, TwoLane, FPlatformTime::Seconds() - T0);
+	return Count;
+}
+
+int32 UHtsMapBuildLibrary::SpawnLakesFromJson(const FString& JsonFile, const FString& Folder)
+{
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Text;
+	if (!World || !FFileHelper::LoadFileToString(Text, *JsonFile)) return -1;
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return -1;
+	const TArray<TSharedPtr<FJsonValue>>* Lakes = nullptr;
+	if (!Root->TryGetArrayField(TEXT("lakes"), Lakes)) return -1;
+
+	TArray<AActor*> Old;
+	for (TActorIterator<AWaterBodyLake> It(World); It; ++It) if (It->GetFolderPath().ToString().StartsWith(Folder)) Old.Add(*It);
+	for (AActor* A : Old) World->EditorDestroyActor(A, true);
+
+	FBoolProperty* AffectsLandscape = FindFProperty<FBoolProperty>(UWaterBodyComponent::StaticClass(), TEXT("bAffectsLandscape"));
+	const double T0 = FPlatformTime::Seconds();
+	int32 Count = 0;
+	for (int32 li = 0; li < Lakes->Num(); ++li)
+	{
+		const TSharedPtr<FJsonObject> O = (*Lakes)[li]->AsObject();
+		const TArray<TSharedPtr<FJsonValue>>& Pts = O->GetArrayField(TEXT("pts"));
+		if (Pts.Num() < 3) continue;
+		const double Level = O->GetNumberField(TEXT("z")) * 100.0;
+		const float DepthCm = (float)O->GetNumberField(TEXT("depth")) * 100.f;
+		TArray<FVector> P;
+		for (const TSharedPtr<FJsonValue>& J : Pts)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = J->AsArray();
+			P.Add(FVector(A[0]->AsNumber() * 100.0, A[1]->AsNumber() * 100.0, Level));
+		}
+		FVector Origin(0, 0, Level);
+		for (const FVector& Q : P) Origin += FVector(Q.X, Q.Y, 0) / P.Num();
+		for (FVector& Q : P) Q -= Origin;
+		AWaterBodyLake* Lake = World->SpawnActor<AWaterBodyLake>(AWaterBodyLake::StaticClass(), FTransform(Origin));
+		if (!Lake) continue;
+		UWaterBodyComponent* Body = Lake->GetWaterBodyComponent();
+		if (AffectsLandscape) AffectsLandscape->SetPropertyValue_InContainer(Body, false);
+		UWaterSplineComponent* Spline = Body->GetWaterSpline();
+		Spline->ResetSpline(P);
+		Spline->SetClosedLoop(true, true);
+		if (UWaterSplineMetadata* Md = Cast<UWaterSplineMetadata>(Spline->GetSplinePointsMetadata()))
+			for (FInterpCurvePoint<float>& K : Md->Depth.Points) K.OutVal = DepthCm;
+		FOnWaterBodyChangedParams Params;
+		Params.bShapeOrPositionChanged = true;
+		Body->UpdateAll(Params);
+		FString Name = O->GetStringField(TEXT("name")).Replace(TEXT(" "), TEXT(""));
+		if (Name.IsEmpty()) Name = TEXT("Lake");
+		Lake->SetFolderPath(FName(*Folder));
+		Lake->SetActorLabel(FString::Printf(TEXT("LK_%s_%03d"), *Name, li));
+		++Count;
+	}
+	UE_LOG(LogHtsMap, Log, TEXT("SpawnLakesFromJson: %d lakes in %.1f s"), Count, FPlatformTime::Seconds() - T0);
+	return Count;
 }

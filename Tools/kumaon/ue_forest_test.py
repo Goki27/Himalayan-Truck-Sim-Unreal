@@ -1,5 +1,6 @@
 """Spawns (or reuses) a 3 x 3 km PCG test volume over Nainital with PCG_HTS_Forest and generates it."""
 import time, unreal
+exec(open('D:/HimalayanTruckSim_UE/HimalayanTruckSim/Tools/kumaon/ue_load_all.py').read())
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 graph = unreal.load_asset('/Game/HimalayanTruckSim/PCG/PCG_HTS_Forest')
 vol = None

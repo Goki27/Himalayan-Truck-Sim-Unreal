@@ -29,6 +29,117 @@ def away(pts, end):
     return v / n if n > 1e-6 else np.array([1.0, 0.0])
 
 
+OVERLAP_M = 4.0          # two strokes closer than this are the same physical road (compressed dual carriageways, double refs)
+OVERLAP_MIN_PTS = 3      # ... for at least this many consecutive points (~10 m)
+LOOP_MAX_M = 60.0        # a stroke crossing itself within this distance along it is digitising noise: the loop is cut out
+
+
+def seg_crossings(p):
+    """(i, j, t) for segments i < j - 1 of polyline p that cross."""
+    a0, a1 = p[:-1], p[1:]; d = a1 - a0
+    den = d[:, None, 0] * d[None, :, 1] - d[:, None, 1] * d[None, :, 0]
+    w = a0[None, :, :] - a0[:, None, :]
+    with np.errstate(all='ignore'):
+        t = (w[..., 0] * d[None, :, 1] - w[..., 1] * d[None, :, 0]) / den
+        u = (w[..., 0] * d[:, None, 1] - w[..., 1] * d[:, None, 0]) / den
+    hit = (np.abs(den) > 1e-9) & (t > 0) & (t < 1) & (u > 0) & (u < 1)
+    i, j = np.nonzero(np.triu(hit, 2))
+    return [(int(a), int(b), float(t[a, b])) for a, b in zip(i, j)]
+
+
+def remove_small_loops(pts):
+    p = np.asarray(pts, np.float64)
+    for _ in range(10):
+        if len(p) < 4: break
+        s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
+        loops = [(i, j, t) for i, j, t in seg_crossings(p[:, :2]) if s[j] - s[i] < LOOP_MAX_M]
+        if not loops: break
+        i, j, t = loops[0]
+        x = p[i] + t * (p[i + 1] - p[i])
+        p = np.vstack([p[:i + 1], x[None], p[j + 1:]])
+    return p.tolist()
+
+
+def dedupe_overlaps(strokes, connections):
+    """Where a lower-priority stroke runs on top of a higher one, cut the shared stretch out of the lower stroke; its
+    remaining pieces become strokes that are connected (as branches) to the higher stroke at the cut ends."""
+    order = sorted(range(len(strokes)), key=lambda i: (strokes[i]['cls'], -len(strokes[i]['pts'])))
+    rank = {si: k for k, si in enumerate(order)}
+    P = [np.asarray(s['pts'], np.float64) for s in strokes]
+    bb = [(p[:, :2].min(0) - OVERLAP_M, p[:, :2].max(0) + OVERLAP_M) for p in P]
+    pieces_of = {}                                 # stroke -> [(start_idx, end_idx, parent at start cut, parent at end cut)]
+    dup_of = {}                                    # stroke removed entirely -> the stroke it duplicates
+    cut = 0
+    for b in range(len(strokes)):
+        if len(P[b]) < 2: continue
+        mask = np.zeros(len(P[b]), bool); parent_at = np.full(len(P[b]), -1)
+        for a in range(len(strokes)):
+            if a == b or rank[a] > rank[b] or len(P[a]) < 2: continue
+            if (bb[a][1] < bb[b][0]).any() or (bb[b][1] < bb[a][0]).any(): continue
+            A = P[a][:, :2]
+            a0, a1 = A[:-1], A[1:]; d = a1 - a0; L2 = np.maximum((d * d).sum(1), 1e-9)
+            for k, q in enumerate(P[b][:, :2]):
+                t = np.clip(((q - a0) * d).sum(1) / L2, 0, 1)
+                if np.min(np.hypot(*(a0 + t[:, None] * d - q).T)) < OVERLAP_M: mask[k] = True; parent_at[k] = a
+        if not mask.any(): continue
+        runs, k = [], 0
+        while k < len(mask):
+            if mask[k]:
+                e = k
+                while e + 1 < len(mask) and mask[e + 1]: e += 1
+                if e - k + 1 >= OVERLAP_MIN_PTS: runs.append((k, e, int(parent_at[k])))
+                k = e + 1
+            else: k += 1
+        if not runs: continue
+        cut += len(runs)
+        segs, start, start_cut = [], 0, None
+        for (r0, r1, par) in runs:
+            if r0 - start >= 1: segs.append((start, r0, start_cut, par))   # piece [start, r0] ends where the shared stretch begins
+            start, start_cut = r1, par
+        if len(P[b]) - 1 - start >= 1: segs.append((start, len(P[b]) - 1, start_cut, None))
+        pieces_of[b] = segs
+        if not segs:                               # the whole stroke duplicates higher roads: it goes, references move
+            vals, cnt = np.unique(parent_at[parent_at >= 0], return_counts=True)
+            dup_of[b] = int(vals[np.argmax(cnt)])
+    if not pieces_of: return strokes, connections, 0
+    new_strokes, remap = [], {}                    # old index -> [(new index, start_idx, end_idx)]
+    for si, s in enumerate(strokes):
+        if si not in pieces_of:
+            remap[si] = [(len(new_strokes), 0, len(s['pts']) - 1)]; new_strokes.append(s); continue
+        remap[si] = []
+        for (i0, i1, _, _) in pieces_of[si]:
+            remap[si].append((len(new_strokes), i0, i1))
+            new_strokes.append(dict(s, pts=s['pts'][i0:i1 + 1]))
+    def nearest_piece(si, at):
+        for _ in range(8):
+            if si in dup_of: si = dup_of[si]
+        best = None
+        for ni, i0, i1 in remap[si]:
+            p = np.asarray(new_strokes[ni]['pts'])[:, :2]
+            dd = float(np.min(np.hypot(p[:, 0] - at[0], p[:, 1] - at[1])))
+            if best is None or dd < best[0]: best = (dd, ni)
+        return best[1]
+    new_conn = []
+    for c in connections:
+        ch = c['child']
+        if ch in dup_of: continue
+        if ch in pieces_of:
+            segs = pieces_of[ch]
+            if (c['child_end'] == 0 and segs[0][0] != 0) or (c['child_end'] == 1 and segs[-1][1] != len(strokes[ch]['pts']) - 1): continue
+            c = dict(c, child=remap[ch][0][0] if c['child_end'] == 0 else remap[ch][-1][0])
+        else: c = dict(c, child=remap[ch][0][0])
+        c = dict(c, parent=nearest_piece(c['parent'], c['at']) if (c['parent'] in pieces_of or c['parent'] in dup_of) else remap[c['parent']][0][0])
+        if c['parent'] != c['child']: new_conn.append(c)
+    for si, segs in pieces_of.items():
+        for (i0, i1, cut_start, cut_end), (ni, _, _) in zip(segs, remap[si]):
+            for end, par, idx in ((0, cut_start, i0), (1, cut_end, i1)):
+                if par is None: continue
+                at = strokes[si]['pts'][idx]
+                new_conn.append(dict(child=ni, child_end=end, parent=nearest_piece(par, at) if (par in pieces_of or par in dup_of) else remap[par][0][0], at=[at[0], at[1]]))
+    print(f'  {len(dup_of)} strokes removed as full duplicates')
+    return new_strokes, new_conn, cut
+
+
 def main():
     data = json.load(open(os.path.join(OUT, 'kumaon_roads_raw.json')))
     roads = data['roads']
@@ -115,6 +226,9 @@ def main():
             if parent == si: continue
             at = s['pts'][0] if end == 0 else s['pts'][-1]
             connections.append(dict(child=si, child_end=end, parent=parent, at=[at[0], at[1]]))
+    strokes = [dict(s, pts=remove_small_loops(s['pts'])) for s in strokes]
+    strokes, connections, cut = dedupe_overlaps(strokes, connections)
+    print(f'overlaps: {cut} shared stretches cut out of the lower road (it joins the higher road there instead)')
     json.dump(dict(strokes=strokes, connections=connections, note='game metres; RoadBuilder through roads'),
               open(os.path.join(OUT, 'kumaon_strokes.json'), 'w'))
     lens = sorted(sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(s['pts'], s['pts'][1:])) for s in strokes)

@@ -5,6 +5,7 @@ Landscape -> Surface Sampler -> x biome R (conifer belt) -> x biome A (allowed: 
 Artists tune: sampler density, scale range, mesh weights (all on the nodes), or repaint the biome texture.
 """
 import unreal
+exec(open('D:/HimalayanTruckSim_UE/HimalayanTruckSim/Tools/kumaon/ue_load_all.py').read())
 
 GRAPH_DIR = '/Game/HimalayanTruckSim/PCG'
 GRAPH = 'PCG_HTS_Forest'

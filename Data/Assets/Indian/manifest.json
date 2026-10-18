@@ -1,0 +1,792 @@
+{
+ "2016-maruti-suzuki-alto-k10": {
+  "name": "Car_Hatch_A",
+  "category": "Vehicles",
+  "source": "2016-maruti-suzuki-alto-k10",
+  "licence": null,
+  "notes": [
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)",
+   "scaled by measured ratio 0.8059 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.80585,
+  "dims_m": [
+   3.53,
+   1.83,
+   1.48
+  ],
+  "tris": 604441,
+  "textures": 23,
+  "materials": 50,
+  "fbx": "Vehicles/Car_Hatch_A/SM_IN_Car_Hatch_A.fbx",
+  "thumb": "thumbs/Car_Hatch_A.png"
+ },
+ "2017-suzuki-alto-works": {
+  "name": "Car_Hatch_B",
+  "category": "Vehicles",
+  "source": "2017-suzuki-alto-works",
+  "licence": null,
+  "notes": [
+   "brand texture replaced by flat paint: RearPlate1_diff.png",
+   "maker names in parts (renamed, check textures for logos): 1",
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)",
+   "scaled by measured ratio 0.2594 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [
+   "491 faces with a brand material"
+  ],
+  "scale_factor": 0.25943,
+  "dims_m": [
+   3.4,
+   1.77,
+   1.63
+  ],
+  "tris": 20139,
+  "textures": 6,
+  "materials": 13,
+  "fbx": "Vehicles/Car_Hatch_B/SM_IN_Car_Hatch_B.fbx",
+  "thumb": "thumbs/Car_Hatch_B.png"
+ },
+ "2020-maruti-suzuki-alto-800": {
+  "name": "Car_Hatch_C",
+  "category": "Vehicles",
+  "source": "2020-maruti-suzuki-alto-800",
+  "licence": null,
+  "notes": [
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)",
+   "scaled by measured ratio 0.7877 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.78768,
+  "dims_m": [
+   3.43,
+   1.75,
+   1.51
+  ],
+  "tris": 633969,
+  "textures": 14,
+  "materials": 32,
+  "fbx": "Vehicles/Car_Hatch_C/SM_IN_Car_Hatch_C.fbx",
+  "thumb": "thumbs/Car_Hatch_C.png"
+ },
+ "2026-kia-sportage": {
+  "name": "Car_SUV_A",
+  "category": "Vehicles",
+  "source": "2026-kia-sportage",
+  "licence": null,
+  "notes": [
+   "stood up: Y-up source",
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.0254,
+  "dims_m": [
+   5.09,
+   0.74,
+   1.6
+  ],
+  "tris": 687877,
+  "textures": 2,
+  "materials": 17,
+  "fbx": "Vehicles/Car_SUV_A/SM_IN_Car_SUV_A.fbx",
+  "thumb": "thumbs/Car_SUV_A.png"
+ },
+ "INDIAN_WALL_FOR_HINDI_KAHANIYA.usdz": {
+  "name": "Wall_Village_A",
+  "category": "Props",
+  "source": "INDIAN_WALL_FOR_HINDI_KAHANIYA.usdz",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 1.0,
+  "dims_m": [
+   0.62,
+   6.57,
+   2.1
+  ],
+  "tris": 40,
+  "textures": 2,
+  "materials": 1,
+  "fbx": "Props/Wall_Village_A/SM_IN_Wall_Village_A.fbx",
+  "thumb": "thumbs/Wall_Village_A.png"
+ },
+ "autorikshaw-indian-tuk-tuk": {
+  "name": "AutoRickshaw_A",
+  "category": "Vehicles",
+  "source": "autorikshaw-indian-tuk-tuk",
+  "licence": null,
+  "notes": [
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 2.54,
+  "dims_m": [
+   2.52,
+   1.31,
+   1.67
+  ],
+  "tris": 8127,
+  "textures": 2,
+  "materials": 1,
+  "fbx": "Vehicles/AutoRickshaw_A/SM_IN_AutoRickshaw_A.fbx",
+  "thumb": "thumbs/AutoRickshaw_A.png"
+ },
+ "ford_transit_l2h2.glb": {
+  "name": "Van_Panel_A",
+  "category": "Vehicles",
+  "source": "ford_transit_l2h2.glb",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 1.0,
+  "dims_m": [
+   5.54,
+   2.5,
+   2.76
+  ],
+  "tris": 273538,
+  "textures": 3,
+  "materials": 32,
+  "fbx": "Vehicles/Van_Panel_A/SM_IN_Van_Panel_A.fbx",
+  "thumb": "thumbs/Van_Panel_A.png"
+ },
+ "gmc_savana_2003.glb": {
+  "name": "Van_Panel_B",
+  "category": "Vehicles",
+  "source": "gmc_savana_2003.glb",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [
+   "786 faces with a brand material",
+   "653 faces with a brand material",
+   "256 faces with a brand material"
+  ],
+  "scale_factor": 1.0,
+  "dims_m": [
+   5.71,
+   2.35,
+   2.15
+  ],
+  "tris": 184936,
+  "textures": 0,
+  "materials": 18,
+  "fbx": "Vehicles/Van_Panel_B/SM_IN_Van_Panel_B.fbx",
+  "thumb": "thumbs/Van_Panel_B.png"
+ },
+ "house-by-sawan": {
+  "name": "House_Village_A",
+  "category": "Buildings",
+  "source": "house-by-sawan",
+  "licence": null,
+  "notes": [
+   "scaled by measured ratio 2.945 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 2.94507,
+  "dims_m": [
+   4.12,
+   5.35,
+   6.0
+  ],
+  "tris": 1190,
+  "textures": 0,
+  "materials": 11,
+  "fbx": "Buildings/House_Village_A/SM_IN_House_Village_A.fbx",
+  "thumb": "thumbs/House_Village_A.png"
+ },
+ "ice-cream-thela": {
+  "name": "Prop_Handcart_A",
+  "source": "ice-cream-thela",
+  "notes": [
+   "FAILED: Collada (.dae) cannot be opened by Blender 5: need FBX / GLB / OBJ of this model"
+  ]
+ },
+ "indian-railway-station-stand-alone-shop": {
+  "name": "Shop_Kiosk_A",
+  "category": "Buildings",
+  "source": "indian-railway-station-stand-alone-shop",
+  "licence": null,
+  "notes": [
+   "scaled by measured ratio 6.712 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 6.71184,
+  "dims_m": [
+   3.89,
+   2.28,
+   3.0
+  ],
+  "tris": 182,
+  "textures": 0,
+  "materials": 1,
+  "fbx": "Buildings/Shop_Kiosk_A/SM_IN_Shop_Kiosk_A.fbx",
+  "thumb": "thumbs/Shop_Kiosk_A.png"
+ },
+ "indian-shop": {
+  "name": "Shop_A",
+  "category": "Buildings",
+  "source": "indian-shop",
+  "licence": null,
+  "notes": [],
+  "textures_relinked": 1,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.75128,
+  "dims_m": [
+   5.55,
+   6.46,
+   4.5
+  ],
+  "tris": 2028,
+  "textures": 1,
+  "materials": 2,
+  "fbx": "Buildings/Shop_A/SM_IN_Shop_A.fbx",
+  "thumb": "thumbs/Shop_A.png"
+ },
+ "indian-street-shop": {
+  "name": "Shop_PaanKiosk_A",
+  "category": "Buildings",
+  "source": "indian-street-shop",
+  "licence": null,
+  "notes": [
+   "scaled by measured ratio 0.003138 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.00314,
+  "dims_m": [
+   3.29,
+   1.91,
+   2.6
+  ],
+  "tris": 266,
+  "textures": 0,
+  "materials": 1,
+  "fbx": "Buildings/Shop_PaanKiosk_A/SM_IN_Shop_PaanKiosk_A.fbx",
+  "thumb": "thumbs/Shop_PaanKiosk_A.png"
+ },
+ "indian-village-tea-shop-for-hindi-kahaniya": {
+  "name": "Shop_TeaStall_A",
+  "category": "Buildings",
+  "source": "indian-village-tea-shop-for-hindi-kahaniya",
+  "licence": null,
+  "notes": [
+   "scaled by measured ratio 3.2 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 3.19979,
+  "dims_m": [
+   2.49,
+   1.15,
+   3.2
+  ],
+  "tris": 16964,
+  "textures": 1,
+  "materials": 1,
+  "fbx": "Buildings/Shop_TeaStall_A/SM_IN_Shop_TeaStall_A.fbx",
+  "thumb": "thumbs/Shop_TeaStall_A.png"
+ },
+ "indian_house.glb": {
+  "name": "House_Village_B",
+  "category": "Buildings",
+  "source": "indian_house.glb",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "scaled by measured ratio 11.6 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 11.59582,
+  "dims_m": [
+   8.35,
+   11.37,
+   6.5
+  ],
+  "tris": 1817861,
+  "textures": 3,
+  "materials": 1,
+  "fbx": "Buildings/House_Village_B/SM_IN_House_Village_B.fbx",
+  "thumb": "thumbs/House_Village_B.png"
+ },
+ "indian_pottery.glb": {
+  "name": "Prop_Pottery_A",
+  "category": "Props",
+  "source": "indian_pottery.glb",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "scaled by measured ratio 1.323 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 1.32314,
+  "dims_m": [
+   1.6,
+   1.1,
+   0.6
+  ],
+  "tris": 33640,
+  "textures": 8,
+  "materials": 5,
+  "fbx": "Props/Prop_Pottery_A/SM_IN_Prop_Pottery_A.fbx",
+  "thumb": "thumbs/Prop_Pottery_A.png"
+ },
+ "indian_village_house_famous_3d_model.glb": {
+  "name": "House_Village_C",
+  "category": "Buildings",
+  "source": "indian_village_house_famous_3d_model.glb",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "scaled by measured ratio 8.219 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 8.21948,
+  "dims_m": [
+   8.22,
+   8.17,
+   5.0
+  ],
+  "tris": 18910,
+  "textures": 1,
+  "materials": 1,
+  "fbx": "Buildings/House_Village_C/SM_IN_House_Village_C.fbx",
+  "thumb": "thumbs/House_Village_C.png"
+ },
+ "indian_village_kirana_shop__game-ready_3d_asset": {
+  "name": "Shop_Kirana_A",
+  "category": "Buildings",
+  "source": "indian_village_kirana_shop__game-ready_3d_asset",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "scaled by measured ratio 0.01474 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.01474,
+  "dims_m": [
+   7.66,
+   5.41,
+   4.0
+  ],
+  "tris": 815,
+  "textures": 3,
+  "materials": 1,
+  "fbx": "Buildings/Shop_Kirana_A/SM_IN_Shop_Kirana_A.fbx",
+  "thumb": "thumbs/Shop_Kirana_A.png"
+ },
+ "kia-carens": {
+  "name": "Car_MPV_A",
+  "category": "Vehicles",
+  "source": "kia-carens",
+  "licence": null,
+  "notes": [
+   "brand texture replaced by flat paint: 65430154_kia_logo",
+   "maker names in parts (renamed, check textures for logos): 1",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "check_logo_textures": [
+   "65430154_kia_logo",
+   "66945737_kia_connect_L"
+  ],
+  "brand_or_ground_removed": [
+   "00_mi093 str whl logo",
+   "00_mi127 str whl logo1",
+   "00_mi128 str whl logo1",
+   "16 faces with a brand material",
+   "16 faces with a brand material",
+   "16 faces with a brand material",
+   "16 faces with a brand material"
+  ],
+  "scale_factor": 1.0,
+  "dims_m": [
+   4.55,
+   2.02,
+   1.73
+  ],
+  "tris": 519304,
+  "textures": 79,
+  "materials": 118,
+  "fbx": "Vehicles/Car_MPV_A/SM_IN_Car_MPV_A.fbx",
+  "thumb": "thumbs/Car_MPV_A.png"
+ },
+ "kia-carnival": {
+  "name": "Car_MPV_B",
+  "category": "Vehicles",
+  "source": "kia-carnival",
+  "licence": null,
+  "notes": [
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 1.0,
+  "dims_m": [
+   5.17,
+   2.28,
+   1.8
+  ],
+  "tris": 536595,
+  "textures": 56,
+  "materials": 126,
+  "fbx": "Vehicles/Car_MPV_B/SM_IN_Car_MPV_B.fbx",
+  "thumb": "thumbs/Car_MPV_B.png"
+ },
+ "kia-seltos-2022": {
+  "name": "Car_SUV_B",
+  "category": "Vehicles",
+  "source": "kia-seltos-2022",
+  "licence": null,
+  "notes": [
+   "brand texture replaced by flat paint: 143722268_wheel_logo",
+   "brand texture replaced by flat paint: 145938933_steering-wheel-logo",
+   "maker names in parts (renamed, check textures for logos): 1",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [
+   "00_mi027 SELTOS EMBLEM DATA",
+   "00_mi028 SELTOS EMBLEM DATA",
+   "00_mi078 steeringwheel logo",
+   "00_mi128 TGDI_LOGO",
+   "00_mi129 TGDI_LOGO",
+   "00_mi136 EMBLEM",
+   "00_mi210 wheel_logo002",
+   "00_mi215 wheel_logo004",
+   "00_mi223 wheel_logo001",
+   "00_mi232 wheel_logo003",
+   "477 faces with a brand material",
+   "48 faces with a brand material",
+   "48 faces with a brand material"
+  ],
+  "scale_factor": 1.0,
+  "dims_m": [
+   4.37,
+   2.03,
+   1.65
+  ],
+  "tris": 497495,
+  "textures": 75,
+  "materials": 119,
+  "fbx": "Vehicles/Car_SUV_B/SM_IN_Car_SUV_B.fbx",
+  "thumb": "thumbs/Car_SUV_B.png"
+ },
+ "kia-sonet": {
+  "name": "Car_SUV_C",
+  "category": "Vehicles",
+  "source": "kia-sonet",
+  "licence": null,
+  "notes": [
+   "brand texture replaced by flat paint: 139655176_steering-wheel-logo",
+   "brand texture replaced by flat paint: 139664898_Wheel_logo",
+   "brand texture replaced by flat paint: 160833332_seatlogo",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "check_logo_textures": [
+   "79418409_kia_connect_L"
+  ],
+  "brand_or_ground_removed": [
+   "00_mi055 steeringwheel logo",
+   "100 faces with a brand material",
+   "100 faces with a brand material",
+   "100 faces with a brand material",
+   "100 faces with a brand material"
+  ],
+  "scale_factor": 1.0,
+  "dims_m": [
+   3.99,
+   1.96,
+   1.65
+  ],
+  "tris": 565088,
+  "textures": 77,
+  "materials": 113,
+  "fbx": "Vehicles/Car_SUV_C/SM_IN_Car_SUV_C.fbx",
+  "thumb": "thumbs/Car_SUV_C.png"
+ },
+ "low-poly-shop": {
+  "name": "Shop_B",
+  "category": "Buildings",
+  "source": "low-poly-shop",
+  "licence": null,
+  "notes": [
+   "scaled by measured ratio 0.5221 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.5221,
+  "dims_m": [
+   2.62,
+   3.26,
+   4.0
+  ],
+  "tris": 15880,
+  "textures": 0,
+  "materials": 1,
+  "fbx": "Buildings/Shop_B/SM_IN_Shop_B.fbx",
+  "thumb": "thumbs/Shop_B.png"
+ },
+ "old-industrial-storage-building": {
+  "name": "Shed_Storage_A",
+  "category": "Buildings",
+  "source": "old-industrial-storage-building",
+  "licence": null,
+  "notes": [],
+  "textures_relinked": 7,
+  "brand_or_ground_removed": [],
+  "scale_factor": 1.0,
+  "dims_m": [
+   14.9,
+   19.25,
+   6.81
+  ],
+  "tris": 2750173,
+  "textures": 7,
+  "materials": 7,
+  "fbx": "Buildings/Shed_Storage_A/SM_IN_Shed_Storage_A.fbx",
+  "thumb": "thumbs/Shed_Storage_A.png"
+ },
+ "pepsi-fridge-indian-fridge-model-free-by-ajay": {
+  "name": "Prop_ShopFridge_A",
+  "category": "Props",
+  "source": "pepsi-fridge-indian-fridge-model-free-by-ajay",
+  "licence": null,
+  "notes": [
+   "missing textures: fridge_upper fridge_Metallic.png",
+   "brand texture replaced by flat paint: fridge_upper_pepsi_logo_BaseColor.png",
+   "brand texture replaced by flat paint: fridge_upper_pepsi_logo_Metallic.png",
+   "brand texture replaced by flat paint: fridge_upper_pepsi_logo_Normal.png",
+   "brand texture replaced by flat paint: fridge_upper_pepsi_logo_Roughness.png",
+   "scaled by measured ratio 0.5274 (no clean unit)"
+  ],
+  "textures_relinked": 27,
+  "check_logo_textures": [
+   "fridge_complete_fridge_BaseColor.png",
+   "fridge_complete_fridge_Metallic.png",
+   "fridge_complete_fridge_Normal.png",
+   "fridge_complete_fridge_Roughness.png",
+   "fridge_door_BaseColor.png",
+   "fridge_door_Metallic.png",
+   "fridge_door_Normal.png",
+   "fridge_door_Roughness.png",
+   "fridge_glass_BaseColor.png",
+   "fridge_glass_Metallic.png",
+   "fridge_glass_Normal.png",
+   "fridge_glass_Roughness.png",
+   "fridge_inner_BaseColor.png",
+   "fridge_inner_Metallic.png",
+   "fridge_inner_Normal.png",
+   "fridge_inner_Roughness.png",
+   "fridge_lower_fridge_BaseColor.png",
+   "fridge_lower_fridge_Metallic.png",
+   "fridge_lower_fridge_Normal.png",
+   "fridge_lower_fridge_Roughness.png",
+   "fridge_upper_fridge_BaseColor.png",
+   "fridge_upper fridge_Metallic.png",
+   "fridge_upper_fridge_Normal.png",
+   "fridge_upper_fridge_Roughness.png",
+   "fridge_upper_pepsi_logo_BaseColor.png",
+   "fridge_upper_pepsi_logo_Metallic.png",
+   "fridge_upper_pepsi_logo_Normal.png",
+   "fridge_upper_pepsi_logo_Roughness.png"
+  ],
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.52739,
+  "dims_m": [
+   0.96,
+   0.87,
+   1.9
+  ],
+  "tris": 539,
+  "textures": 28,
+  "materials": 7,
+  "fbx": "Props/Prop_ShopFridge_A/SM_IN_Prop_ShopFridge_A.fbx",
+  "thumb": "thumbs/Prop_ShopFridge_A.png"
+ },
+ "rusty_old_tropical_shop": {
+  "name": "Shop_TinShed_A",
+  "category": "Buildings",
+  "source": "rusty_old_tropical_shop",
+  "licence": "Model Information:\n* title:\tRusty Old Tropical Shop\n* source:\thttps://sketchfab.com/3d-models/rusty-old-tropical-shop-e925b04cdd8e4e51841a20b37bc9c056\n* author:\tPixel_Monster (https://sketchfab.com/ar.jethin)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 0.1,
+  "dims_m": [
+   5.85,
+   5.97,
+   3.57
+  ],
+  "tris": 2357,
+  "textures": 4,
+  "materials": 1,
+  "fbx": "Buildings/Shop_TinShed_A/SM_IN_Shop_TinShed_A.fbx",
+  "thumb": "thumbs/Shop_TinShed_A.png"
+ },
+ "south-indian-house": {
+  "name": "House_Plains_B",
+  "source": "south-indian-house",
+  "notes": [
+   "skipped: same model as south_indian_house.glb (House_Plains_A)"
+  ]
+ },
+ "south_indian_house.glb": {
+  "name": "House_Plains_A",
+  "category": "Buildings",
+  "source": "south_indian_house.glb",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "scaled by measured ratio 12.27 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 12.26771,
+  "dims_m": [
+   10.04,
+   12.06,
+   6.5
+  ],
+  "tris": 1818933,
+  "textures": 3,
+  "materials": 1,
+  "fbx": "Buildings/House_Plains_A/SM_IN_House_Plains_A.fbx",
+  "thumb": "thumbs/House_Plains_A.png"
+ },
+ "suzuki-carry-blind-van": {
+  "name": "Van_Cargo_A",
+  "category": "Vehicles",
+  "source": "suzuki-carry-blind-van",
+  "licence": null,
+  "notes": [
+   "maker names in parts (renamed, check textures for logos): 1",
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [],
+  "scale_factor": 1.0,
+  "dims_m": [
+   3.46,
+   1.68,
+   1.77
+  ],
+  "tris": 158069,
+  "textures": 33,
+  "materials": 32,
+  "fbx": "Vehicles/Van_Cargo_A/SM_IN_Van_Cargo_A.fbx",
+  "thumb": "thumbs/Van_Cargo_A.png"
+ },
+ "suzuki-hayabusa-gsx-1300r-k8": {
+  "name": "Bike_Sport_A",
+  "category": "Vehicles",
+  "source": "suzuki-hayabusa-gsx-1300r-k8",
+  "licence": null,
+  "notes": [
+   "brand texture replaced by flat paint: car_license_plates_new.png",
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)",
+   "scaled by measured ratio 0.8383 (no clean unit)"
+  ],
+  "textures_relinked": 0,
+  "check_logo_textures": [
+   "bike_suzuki_hayabusa_df_Out.png",
+   "bike_suzuki_hayabusa_glows_Out.png",
+   "bike_suzuki_hayabusa_occ_Out.png",
+   "bike_tyre_df_Out.png",
+   "car_license_plates_new.png"
+  ],
+  "brand_or_ground_removed": [
+   "detach_element_B_25_pivot_licenseplate"
+  ],
+  "scale_factor": 0.83834,
+  "dims_m": [
+   2.19,
+   0.69,
+   0.99
+  ],
+  "tris": 29112,
+  "textures": 4,
+  "materials": 7,
+  "fbx": "Vehicles/Bike_Sport_A/SM_IN_Bike_Sport_A.fbx",
+  "thumb": "thumbs/Bike_Sport_A.png"
+ },
+ "suzuki_eeco__3d_model_pbr_real-time.glb": {
+  "name": "Van_Mini_A",
+  "category": "Vehicles",
+  "source": "suzuki_eeco__3d_model_pbr_real-time.glb",
+  "licence": "Model Information:\n* title:\tIndian Village Kirana Shop \u2013 Game-Ready 3D Asset\n* source:\thttps://sketchfab.com/3d-models/indian-village-kirana-shop-game-ready-3d-asset-8c08c79a36674f83b6f4f63e82c1cc3e\n* author:\tnayan pachori (https://sketchfab.com/nayanpachori19)\n\nModel License:\n* license type:\tSKETCHFAB Standard (https://sketchfab.com/licenses)\n* requirements:\tUnder basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works\n",
+  "notes": [
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [
+   "3728 faces with a brand material",
+   "24096 faces with a brand material",
+   "4496 faces with a brand material",
+   "4496 faces with a brand material",
+   "4096 faces with a brand material",
+   "4096 faces with a brand material"
+  ],
+  "scale_factor": 1.0,
+  "dims_m": [
+   3.66,
+   1.77,
+   1.76
+  ],
+  "tris": 941934,
+  "textures": 3,
+  "materials": 18,
+  "fbx": "Vehicles/Van_Mini_A/SM_IN_Van_Mini_A.fbx",
+  "thumb": "thumbs/Van_Mini_A.png"
+ },
+ "volkswagen-crafter": {
+  "name": "Van_Panel_C",
+  "category": "Vehicles",
+  "source": "volkswagen-crafter",
+  "licence": null,
+  "notes": [
+   "turned 90 deg: long axis -> X",
+   "nose on +X (yaw 180)"
+  ],
+  "textures_relinked": 0,
+  "brand_or_ground_removed": [
+   "e_logo_chromeShape",
+   "wheelLogo1_back_plasticBlack_matteShape",
+   "wheelLogo2_back_plasticBlack_matteShape",
+   "wheelLogo_front_plasticBlack_matteShape"
+  ],
+  "scale_factor": 1.0,
+  "dims_m": [
+   5.62,
+   1.82,
+   2.01
+  ],
+  "tris": 1000782,
+  "textures": 26,
+  "materials": 102,
+  "fbx": "Vehicles/Van_Panel_C/SM_IN_Van_Panel_C.fbx",
+  "thumb": "thumbs/Van_Panel_C.png"
+ }
+}

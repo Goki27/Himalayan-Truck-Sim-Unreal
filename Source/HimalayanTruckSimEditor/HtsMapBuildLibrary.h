@@ -63,4 +63,33 @@ public:
 	/** Sets the surface material (the Up-aligned cross sections) of a RoadBuilder ULaneShape and its UV scale. */
 	UFUNCTION(BlueprintCallable, Category = "HTS|Map")
 	static bool SetLaneShapeMaterial(UObject* LaneShape, UMaterialInterface* Material, FVector2D UVScale);
+
+	/** Lane markings of a URoadStyle: CentreMark on the centre line (nullptr + bClearCentre = no centre line, IRC for
+	 *  roads under 5.5 m), EdgeMark on the outer boundary of the outermost driving lane each side (solid white edge). */
+	UFUNCTION(BlueprintCallable, Category = "HTS|Map")
+	static bool SetRoadStyleMarkings(UObject* Style, UObject* CentreMark, UObject* EdgeMark, bool bClearCentre, bool bClearEdge);
+
+	/** Spawns instanced meshes from a JSON {meshName: [[x, y, z, yawDeg], ...]} (game metres). Meshes are loaded from
+	 *  MeshFolder/<meshName>. One actor with a hierarchical instanced component per mesh per CellSizeM cell (streams with
+	 *  World Partition), labelled and foldered under Folder; earlier actors in that folder are removed first. */
+	UFUNCTION(BlueprintCallable, Category = "HTS|Map")
+	static int32 SpawnInstancedFromJson(const FString& JsonFile, const FString& MeshFolder, const FString& Folder, float CellSizeM,
+		float CullStartM, float CullEndM);
+
+	/** Spawns one Water-plugin river (AWaterBodyRiver) per spline in kumaon_rivers.json ({rivers: [{name, width, pts: [[x, y, z,
+	 *  widthM], ...]}]}, game metres). The water brush is kept off the landscape (the pipeline carves the beds). Earlier rivers
+	 *  in Folder are removed first. Returns the number of rivers, or -1 on error. */
+	UFUNCTION(BlueprintCallable, Category = "HTS|Map")
+	static int32 SpawnRiversFromJson(const FString& JsonFile, float DepthM, float VelocityMps, const FString& Folder);
+
+	/** Re-marks the roads RoadBuilder has already built, in place (IRC): roads whose driving lanes are all at least
+	 *  MinLaneWidthForCentreCm wide get CentreMark on the centre line and EdgeMark on both carriageway edges; narrower
+	 *  (single-lane) roads get no marks. Junction links are left alone. Returns the number of roads touched. */
+	UFUNCTION(BlueprintCallable, Category = "HTS|Map")
+	static int32 ApplyRoadMarkings(UObject* CentreMark, UObject* EdgeMark, float MinLaneWidthForCentreCm);
+
+	/** Spawns one Water-plugin lake (AWaterBodyLake, closed spline at the water level) per polygon in kumaon_lakes.json
+	 *  ({lakes: [{name, z, depth, pts: [[x, y], ...]}]}, game metres). Water brush off; earlier lakes in Folder removed. */
+	UFUNCTION(BlueprintCallable, Category = "HTS|Map")
+	static int32 SpawnLakesFromJson(const FString& JsonFile, const FString& Folder);
 };

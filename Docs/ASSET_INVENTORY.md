@@ -20,6 +20,17 @@ Checked 2026-10-18 evening (asset registry counts; the producer added these from
 | VehicleVarietyPack | hatchback, pickup, SUV, sports car, box truck + chassis (Chaos, skeletal) | traffic (hatchback, pickup, SUV are close to what drives in Kumaon); the box truck as a light goods vehicle | planned (traffic pass) |
 | GranularToolkit | MetaSound granular synth sources incl. `MSS_GranularVehicle` | base for the live engine sound (rpm / load driven) | planned (audio pass) |
 
+## Producer-supplied Indian assets (assets/indian -> Data/Assets/Indian -> /Game/HimalayanTruckSim/Indian)
+Prepared by `Tools/blender/prepare_assets.py` (scale to real size, Z up / -Y forward, ground-shadow planes and brand
+marks removed, one mesh, textures renamed) and imported by `Tools/kumaon/ue_import_indian.py` (Nanite over 50 k tris).
+**Naming rule (producer, 2026-10-18): no brand or source names in the game.** Every asset gets a generic name from
+`Data/Assets/Indian/names.json` (Car_Hatch_A, Car_SUV_B, Van_Panel_A, AutoRickshaw_A, House_Village_A, Shop_TeaStall_A,
+...). Materials are M_IN_<Name>_NN, textures T_IN_<Name>_NN. The original folder name and licence text are kept only in
+`manifest.json` (credits). New drops get New_<Category>_NN until they are named. Folder re-scanned every 30-40 min.
+Real-car shapes stay recognisable even without badges: they are traffic only, never the player's or a store vehicle,
+and every logo / plate / badge is removed.
+Contact sheet: `Data/Assets/Indian/contact_sheet.png` (each model next to a 1.8 m red reference block).
+
 ## Gaps (nothing in the project covers these yet)
 - Himalayan conifers: chir pine, deodar, spruce, oak / rhododendron forest (the free Quixel Megaplants pines and the
   Unity project's owned Forst conifers are the candidates).

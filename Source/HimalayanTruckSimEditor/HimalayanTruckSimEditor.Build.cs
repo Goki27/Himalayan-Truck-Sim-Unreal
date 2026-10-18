@@ -7,6 +7,6 @@ public class HimalayanTruckSimEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "Landscape", "Json", "HimalayanTruckSim", "RoadBuilder", "PCG" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "Landscape", "Json", "HimalayanTruckSim", "RoadBuilder", "PCG", "Water" });
 	}
 }

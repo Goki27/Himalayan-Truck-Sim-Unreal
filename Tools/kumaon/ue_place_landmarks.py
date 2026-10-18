@@ -2,6 +2,7 @@
 /Game/HimalayanTruckSim/Landmarks/<Folder>/ and places them at their real sites (Data/Generated/landmark_sites.json),
 set back from the nearest road and facing it. Run inside the editor. Re-running replaces the placed actors."""
 import json, math, unreal
+exec(open('D:/HimalayanTruckSim_UE/HimalayanTruckSim/Tools/kumaon/ue_load_all.py').read())
 
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
 DEST = '/Game/HimalayanTruckSim/Landmarks'

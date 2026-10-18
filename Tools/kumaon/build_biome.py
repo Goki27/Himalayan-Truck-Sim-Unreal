@@ -72,7 +72,21 @@ def main():
         yy, xx = np.mgrid[r0:r1, c0:c1]
         m = (xx - c) ** 2 + (yy - r) ** 2 <= (rad / cell) ** 2
         allow[r0:r1, c0:c1][m] = 0.0
-    for road in data['roads']:
+    roads = list(data['roads'])
+    # where RoadBuilder has built the roads its exported geometry is the truth (same rule as carve.py)
+    rb_path = os.path.join(OUT, 'kumaon_rb_geometry.json'); area_path = os.path.join(OUT, 'ue_rb_area_args.json')
+    if os.path.exists(rb_path) and os.path.exists(area_path):
+        area = json.load(open(area_path))
+        def outside(p, pad=300.0): return np.hypot(p[0] - area['x'], p[1] - area['y']) > area['r'] + pad
+        roads = [r for r in roads if outside(r['pts'][len(r['pts']) // 2])]
+        data['junctions'] = [j for j in data.get('junctions', []) if outside((j['x'], j['y']))]
+        for rb in json.load(open(rb_path))['roads']:
+            c = np.asarray(rb['c']); l = np.asarray(rb['l']); r_ = np.asarray(rb['r'])
+            if len(c) < 2 or len(l) < 1 or len(r_) < 1: continue
+            m = c[len(c) // 2]
+            width = float(np.min(np.hypot(l[:, 0] - m[0], l[:, 1] - m[1])) + np.min(np.hypot(r_[:, 0] - m[0], r_[:, 1] - m[1])))
+            roads.append(dict(width=width, pts=c.tolist()))
+    for road in roads:
         p = np.asarray(road['pts'])
         rad = road['width'] * 0.5 + 1.5 + 4.0
         for a, b in zip(p[:-1], p[1:]):
