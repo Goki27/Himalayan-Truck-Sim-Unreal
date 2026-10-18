@@ -21,3 +21,5 @@ Tools/__pycache__/
 # raw downloaded map data (re-downloadable, see Docs/KUMAON_MAP.md)
 Data/Raw/
 **/__pycache__/
+Plugins/**/Binaries/
+Plugins/**/Intermediate/

@@ -64,6 +64,27 @@ def carve(z, roads):
     return z
 
 
+def carve_junctions(z, junctions):
+    """A flat disc at each junction (the shared height), meeting the slope like the roads do. Runs after the roads."""
+    q = ms.LS_QUAD_M
+    for jn in junctions:
+        flat = jn['r'] + DRAIN_M
+        band = flat + MAX_BAND_M
+        i0 = max(0, int((jn['x'] - band - ms.LS_CORNER) / q)); i1 = min(ms.LS_SIZE - 1, int((jn['x'] + band - ms.LS_CORNER) / q) + 1)
+        j0 = max(0, int((jn['y'] - band - ms.LS_CORNER) / q)); j1 = min(ms.LS_SIZE - 1, int((jn['y'] + band - ms.LS_CORNER) / q) + 1)
+        if i1 <= i0 or j1 <= j0: continue
+        X, Y = np.meshgrid(ms.LS_CORNER + np.arange(i0, i1 + 1) * q, ms.LS_CORNER + np.arange(j0, j1 + 1) * q)
+        d = np.hypot(X - jn['x'], Y - jn['y'])
+        win = z[j0:j1 + 1, i0:i1 + 1]
+        road = jn['z'] - SINK_M
+        out = np.maximum(d - flat, 0.0)
+        upper = np.where(d <= flat, road, road + out * CUT_SLOPE)
+        lower = np.where(d <= flat, road, road - out * FILL_SLOPE)
+        near = d <= band
+        win[near] = np.clip(win, lower, upper)[near]
+    return z
+
+
 def main():
     t0 = time.time()
     z = np.load(os.path.join(OUT, 'kumaon_base_z.npy')).astype(np.float32)
@@ -71,6 +92,7 @@ def main():
     roads = data['roads']
     z0 = z.copy()
     carve(z, roads)
+    carve_junctions(z, data.get('junctions', []))
     moved = np.abs(z - z0)
     print(f'carved {len(roads)} roads in {time.time() - t0:.0f} s; vertices moved > 0.5 m: {(moved > 0.5).sum()}, max {moved.max():.1f} m')
     np.save(os.path.join(OUT, 'kumaon_carved_z.npy'), z)

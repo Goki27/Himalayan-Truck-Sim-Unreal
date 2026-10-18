@@ -30,6 +30,7 @@ void AHtsRoad::BeginPlay()
 void AHtsRoad::Rebuild()
 {
 	Mesh->ClearAllMeshSections();
+	if (bJunctionPad) { BuildPad(); return; }
 	const int32 N = Points.Num();
 	if (N < 2) return;
 
@@ -121,6 +122,59 @@ void AHtsRoad::Rebuild()
 	const TArray<FLinearColor> NoColors;
 	Mesh->CreateMeshSection_LinearColor(0, V[0], T[0], Nrm[0], UV[0], NoColors, Tan[0], /*bCreateCollision*/ true);
 	Mesh->CreateMeshSection_LinearColor(1, V[1], T[1], Nrm[1], UV[1], NoColors, Tan[1], true);
+	if (RoadMaterial) Mesh->SetMaterial(0, RoadMaterial);
+	if (ShoulderMaterial) Mesh->SetMaterial(1, ShoulderMaterial);
+}
+
+void AHtsRoad::BuildPad()
+{
+	// a paved disc (fan) 2 cm over the actor origin, a 1.5 m gravel shoulder ring falling 20 cm (like the roads), and a
+	// skirt 50 cm further down into the carved ground. Section 0 = paving (road material), 1 = shoulder + skirt.
+	constexpr int32 Seg = 40;
+	const float R = PadRadiusM * 100.f, RS = R + ShoulderM * 100.f;
+	auto Ring = [&](float Rad, float Z, TArray<FVector>& V, TArray<FVector2D>& UV)
+	{
+		for (int32 i = 0; i <= Seg; ++i)
+		{
+			const float A = UE_TWO_PI * i / Seg;
+			V.Add(FVector(FMath::Cos(A) * Rad, FMath::Sin(A) * Rad, Z));
+			UV.Add(FVector2D(V.Last().X / 400.f, V.Last().Y / 400.f));
+		}
+	};
+	// the shown side is opposite to Cross(B - A, C - A) (see Rebuild)
+	auto Tri = [](TArray<int32>& T, const TArray<FVector>& V, int32 A, int32 B, int32 C, const FVector& Facing)
+	{
+		if (FVector::DotProduct(FVector::CrossProduct(V[B] - V[A], V[C] - V[A]), Facing) <= 0.f) T.Append({ A, B, C }); else T.Append({ A, C, B });
+	};
+	TArray<FVector> V0; TArray<FVector2D> UV0; TArray<int32> T0;
+	V0.Add(FVector(0, 0, 2.f)); UV0.Add(FVector2D(0, 0));
+	Ring(R, 2.f, V0, UV0);
+	for (int32 i = 1; i <= Seg; ++i) Tri(T0, V0, 0, i, i + 1, FVector::UpVector);
+
+	TArray<FVector> V1; TArray<FVector2D> UV1; TArray<int32> T1;
+	Ring(R, 2.f, V1, UV1); Ring(RS, -20.f, V1, UV1); Ring(RS, -70.f, V1, UV1);
+	const int32 N = Seg + 1;
+	for (int32 i = 0; i < Seg; ++i)
+	{
+		const FVector Out = FVector(V1[i].X, V1[i].Y, 0.f).GetSafeNormal();
+		const FVector Up = FVector::UpVector;
+		Tri(T1, V1, i, i + 1, N + i, Up); Tri(T1, V1, i + 1, N + i + 1, N + i, Up);                 // shoulder
+		Tri(T1, V1, N + i, N + i + 1, 2 * N + i, Out); Tri(T1, V1, N + i + 1, 2 * N + i + 1, 2 * N + i, Out);   // skirt
+	}
+	auto Normals = [](const TArray<FVector>& V, const TArray<int32>& T)
+	{
+		TArray<FVector> Acc; Acc.Init(FVector::ZeroVector, V.Num());
+		for (int32 t = 0; t + 2 < T.Num(); t += 3)
+		{
+			const FVector Fn = -FVector::CrossProduct(V[T[t + 1]] - V[T[t]], V[T[t + 2]] - V[T[t]]);
+			Acc[T[t]] += Fn; Acc[T[t + 1]] += Fn; Acc[T[t + 2]] += Fn;
+		}
+		for (FVector& N : Acc) N = N.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		return Acc;
+	};
+	TArray<FProcMeshTangent> Tan0, Tan1; Tan0.Init(FProcMeshTangent(FVector::ForwardVector, false), V0.Num()); Tan1.Init(FProcMeshTangent(FVector::ForwardVector, false), V1.Num());
+	Mesh->CreateMeshSection_LinearColor(0, V0, T0, Normals(V0, T0), UV0, TArray<FLinearColor>(), Tan0, true);
+	Mesh->CreateMeshSection_LinearColor(1, V1, T1, Normals(V1, T1), UV1, TArray<FLinearColor>(), Tan1, true);
 	if (RoadMaterial) Mesh->SetMaterial(0, RoadMaterial);
 	if (ShoulderMaterial) Mesh->SetMaterial(1, ShoulderMaterial);
 }

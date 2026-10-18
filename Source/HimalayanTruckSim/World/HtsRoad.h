@@ -40,6 +40,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Road", meta = (ToolTip = "Real length of this road (m), for distances shown and paid."))
 	float RealLengthM = 0.f;
 
+	UPROPERTY(EditAnywhere, Category = "Road", meta = (ToolTip = "A junction: a flat paved disc at the actor origin instead of a road along Points."))
+	bool bJunctionPad = false;
+
+	UPROPERTY(EditAnywhere, Category = "Road", meta = (Units = "m", EditCondition = "bJunctionPad"))
+	float PadRadiusM = 6.f;
+
 	UPROPERTY(EditAnywhere, Category = "Road")
 	TObjectPtr<UMaterialInterface> RoadMaterial;
 
@@ -54,6 +60,8 @@ public:
 	virtual void BeginPlay() override;
 
 private:
+	void BuildPad();
+
 	UPROPERTY(VisibleAnywhere, Category = "Road")
 	TObjectPtr<UProceduralMeshComponent> Mesh;
 };

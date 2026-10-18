@@ -163,6 +163,10 @@
 			"TargetAllowList": [
 				"Editor"
 			]
+		},
+		{
+			"Name": "RoadBuilder",
+			"Enabled": true
 		}
 	]
 }

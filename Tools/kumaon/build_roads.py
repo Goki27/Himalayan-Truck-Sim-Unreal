@@ -239,8 +239,19 @@ def main():
                           a=list(s['a']), b=list(s['b']),
                           pts=[[round(float(a), 2), round(float(b), 2), round(float(c), 2)] for a, b, c in zip(p[:, 0], p[:, 1], zr)],
                           max_cut=round(float(-diff.min()), 2), max_fill=round(float(diff.max()), 2)))
-    json.dump(dict(roads=roads, step_m=STEP_M, note='game metres; x east, y south, z road surface'),
-              open(os.path.join(OUT, 'kumaon_roads.json'), 'w'))
+    # junctions: every point where two or more roads end; one flat paved pad at the shared height
+    ends = collections.defaultdict(list)
+    for r in roads:
+        ends[tuple(r['a'])].append((r['pts'][0], r['width'])); ends[tuple(r['b'])].append((r['pts'][-1], r['width']))
+    junctions = []
+    for k, lst in ends.items():
+        if len(lst) < 2: continue
+        x = float(np.mean([p[0] for p, _ in lst])); y = float(np.mean([p[1] for p, _ in lst])); z = float(np.mean([p[2] for p, _ in lst]))
+        junctions.append(dict(x=round(x, 2), y=round(y, 2), z=round(z, 2), n=len(lst),
+                              r=round(max(w for _, w in lst) * 0.5 + 1.5 + 1.0, 2)))
+    print(f'{len(junctions)} junctions')
+    json.dump(dict(roads=roads, junctions=junctions, step_m=STEP_M, note='game metres; x east, y south, z road surface'),
+              open(os.path.join(OUT, 'kumaon_roads_raw.json'), 'w'))
     for c in sorted(stats):
         st = stats[c]; cut = np.array(st['cut']); fill = np.array(st['fill'])
         print(f"class {c}: {st['n']} segs, real {st['real_km']:.0f} km -> game {st['game_km']:.1f} km "

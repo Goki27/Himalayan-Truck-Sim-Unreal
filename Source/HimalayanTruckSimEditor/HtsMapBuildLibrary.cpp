@@ -126,6 +126,27 @@ int32 UHtsMapBuildLibrary::BuildRoadsFromJson(const FString& JsonFile, UMaterial
 		Road->SetActorLabel(FString::Printf(TEXT("Road_%s_%04d"), Road->Ref.IsEmpty() ? TEXT("ODR") : *Road->Ref.Replace(TEXT(" "), TEXT("")), Count));
 		++Count;
 	}
-	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadsFromJson: %d roads in %.1f s"), Count, FPlatformTime::Seconds() - T0);
+	const TArray<TSharedPtr<FJsonValue>>* Junctions = nullptr;
+	int32 Pads = 0;
+	if (Root->TryGetArrayField(TEXT("junctions"), Junctions))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Junctions)
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			const FVector At(O->GetNumberField(TEXT("x")) * 100.0, O->GetNumberField(TEXT("y")) * 100.0, O->GetNumberField(TEXT("z")) * 100.0);
+			FActorSpawnParameters SP; SP.bDeferConstruction = true;
+			AHtsRoad* Pad = World->SpawnActor<AHtsRoad>(AHtsRoad::StaticClass(), FTransform(At), SP);
+			if (!Pad) continue;
+			Pad->bJunctionPad = true;
+			Pad->PadRadiusM = (float)O->GetNumberField(TEXT("r"));
+			Pad->RoadMaterial = RoadMaterial;
+			Pad->ShoulderMaterial = ShoulderMaterial;
+			Pad->FinishSpawning(FTransform(At));
+			Pad->SetFolderPath(FName(TEXT("Roads/Junctions")));
+			Pad->SetActorLabel(FString::Printf(TEXT("Junction_%04d"), Pads));
+			++Pads;
+		}
+	}
+	UE_LOG(LogHtsMap, Log, TEXT("BuildRoadsFromJson: %d roads, %d junction pads in %.1f s"), Count, Pads, FPlatformTime::Seconds() - T0);
 	return Count;
 }

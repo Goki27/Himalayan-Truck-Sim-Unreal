@@ -1,0 +1,96 @@
+"""Step 4 of the Kumaon map build: the vegetation (biome) texture the PCG forest graph reads.
+
+One RGBA texture over the whole landscape (4096 px, ~4 m per texel), row 0 = north, written as
+Data/Generated/kumaon_biome.png:
+  R  conifer density 0..1   spruce / deodar / blue pine belt by REAL altitude (game z x 10): ramps in 1,600-2,000 m,
+                            full to 3,200 m, out by 3,700 m (tree line); 0.35 in the 1,000-1,600 m chir pine belt until a
+                            chir pine asset arrives
+  G  broadleaf density      sal / oak / mixed: 300-1,800 m, strongest in the Bhabar foot-hills, thin on the Terai plains
+  B  undergrowth density    ferns and shrubs under the forests on gentle-to-moderate slopes
+  A  allowed (1) / never (0) roads + shoulders + 4 m, junction pads, cut and fill faces, slopes over ~55 deg, district
+                            HQ centres (towns come later), above 4,000 m. Nothing solid ever lands in a lane (rule R8).
+Forests get large clearings from low-frequency noise (villages, terraces and meadows on the gentler ground).
+Usage: python -I build_biome.py
+"""
+import json, os, sys, time
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import geo, mapspec as ms
+from pngio import write_png
+
+OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+RES = 4096
+
+
+def ramp(x, a, b):
+    return np.clip((x - a) / (b - a), 0.0, 1.0)
+
+
+def value_noise(n, cells, seed):
+    rng = np.random.default_rng(seed)
+    g = rng.random((cells + 2, cells + 2)).astype(np.float32)
+    idx = np.arange(n, dtype=np.float32) * cells / n
+    i0 = idx.astype(np.int32); f = idx - i0; f = f * f * (3 - 2 * f)
+    rows = g[i0] * (1 - f)[:, None] + g[i0 + 1] * f[:, None]
+    return rows[:, i0] * (1 - f)[None, :] + rows[:, i0 + 1] * f[None, :]
+
+
+def main():
+    t0 = time.time()
+    z_full = np.load(os.path.join(OUT, 'kumaon_carved_z.npy'), mmap_mode='r')
+    base_full = np.load(os.path.join(OUT, 'kumaon_base_z.npy'), mmap_mode='r')
+    step = (ms.LS_SIZE - 1) / RES
+    ii = np.minimum((np.arange(RES) * step + step / 2).astype(int), ms.LS_SIZE - 1)
+    z = np.asarray(z_full)[np.ix_(ii, ii)].astype(np.float32)
+    zb = np.asarray(base_full)[np.ix_(ii, ii)].astype(np.float32)
+    cell = (ms.LS_SIZE - 1) * ms.LS_QUAD_M / RES               # metres per texel
+    alt = z * ms.V_SCALE
+    gy, gx = np.gradient(z, cell)
+    slope = np.sqrt(gx * gx + gy * gy)
+
+    # clearings and patchiness
+    patch = 0.55 * value_noise(RES, 64, 7) + 0.45 * value_noise(RES, 256, 11)
+    clear = ramp(patch, 0.30, 0.45)
+
+    conifer = np.maximum(ramp(alt, 1600, 2000) * (1 - ramp(alt, 3200, 3700)), 0.35 * ramp(alt, 1000, 1150) * (1 - ramp(alt, 1600, 2000)))
+    broad = ramp(alt, 250, 350) * (1 - ramp(alt, 1500, 1800)) * (0.35 + 0.65 * ramp(alt, 350, 700))
+    conifer *= clear * (1 - 0.5 * ramp(slope, 0.9, 1.3))
+    broad *= clear * (1 - 0.5 * ramp(slope, 0.9, 1.3))
+    under = np.clip(conifer + broad, 0, 1) * (1 - ramp(slope, 0.5, 0.9))
+
+    # exclusion: roads, pads, earthworks, cliffs, high ground, district HQ centres
+    allow = np.ones((RES, RES), np.float32)
+    allow[np.abs(z - zb) > 0.4] = 0.0                           # carved cut / fill faces and road beds
+    allow[slope > 1.4] = 0.0
+    allow[alt > 4000] = 0.0
+    data = json.load(open(os.path.join(OUT, 'kumaon_roads.json')))
+    def stamp(x, y, rad):
+        c = int((x - ms.LS_CORNER) / cell); r = int((y - ms.LS_CORNER) / cell); k = int(rad / cell) + 1
+        r0, r1, c0, c1 = max(0, r - k), min(RES, r + k + 1), max(0, c - k), min(RES, c + k + 1)
+        if r1 <= r0 or c1 <= c0: return
+        yy, xx = np.mgrid[r0:r1, c0:c1]
+        m = (xx - c) ** 2 + (yy - r) ** 2 <= (rad / cell) ** 2
+        allow[r0:r1, c0:c1][m] = 0.0
+    for road in data['roads']:
+        p = np.asarray(road['pts'])
+        rad = road['width'] * 0.5 + 1.5 + 4.0
+        for a, b in zip(p[:-1], p[1:]):
+            n = max(1, int(np.hypot(b[0] - a[0], b[1] - a[1]) / (cell * 0.75)))
+            for t in np.linspace(0, 1, n + 1):
+                stamp(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), rad)
+    for j in data.get('junctions', []):
+        stamp(j['x'], j['y'], j['r'] + 1.5 + 4.0)
+    places = json.load(open(os.path.join(OUT, 'kumaon_places.json')))['places']
+    for p in places:
+        if p['hq']: stamp(p['x'], p['y'], 220.0)
+        elif p['importance'] <= 2: stamp(p['x'], p['y'], 90.0)
+
+    rgba = np.stack([conifer, broad, under, allow], -1)
+    write_png(os.path.join(OUT, 'kumaon_biome.png'), (rgba * 255).round().astype(np.uint8))
+    print(f'biome {RES}^2 ({cell:.2f} m/texel): conifer {conifer.mean():.3f}, broadleaf {broad.mean():.3f}, '
+          f'allowed {allow.mean():.3f}; {time.time() - t0:.0f} s')
+
+
+if __name__ == '__main__':
+    main()
