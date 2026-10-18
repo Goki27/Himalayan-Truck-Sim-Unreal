@@ -1,0 +1,182 @@
+// HtsVehicleSpec: every tuning number of one truck or trailer, in real units (metres, kg, N, Nm, rpm), as an
+// artist-editable data asset. Ported from the Unity TruckSpec / TruckDef / trailer report (D:\HimalayanTruckSim).
+// Axes are the vehicle's own: X forward, Y right, Z up, origin on the ground under the vehicle (a trailer's origin is
+// on the kingpin in plan view). The C++ factories build the proof-sprint vehicles when no asset is assigned.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "HtsVehicleSpec.generated.h"
+
+/** One axle: two wheel contacts (a dual wheel is one wide contact). */
+USTRUCT(BlueprintType)
+struct FHtsAxle
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Axle", meta = (Units = "m", ToolTip = "Axle position along the vehicle, metres forward of the origin."))
+	float X = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Axle", meta = (Units = "m", ToolTip = "Centre line to wheel centre."))
+	float HalfTrack = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Axle", meta = (Units = "m"))
+	float TyreRadius = 0.548f;
+
+	UPROPERTY(EditAnywhere, Category = "Axle", meta = (Units = "m"))
+	float TyreWidth = 0.38f;
+
+	UPROPERTY(EditAnywhere, Category = "Axle")
+	bool bSteered = false;
+
+	UPROPERTY(EditAnywhere, Category = "Axle", meta = (ToolTip = "Engine torque reaches this axle (the rear tandem of a 6x4)."))
+	bool bDriven = false;
+
+	UPROPERTY(EditAnywhere, Category = "Axle", meta = (ToolTip = "The parking (spring) brake acts on this axle."))
+	bool bParkingBrake = false;
+
+	UPROPERTY(EditAnywhere, Category = "Axle", meta = (Units = "deg"))
+	float MaxSteerDeg = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Suspension", meta = (Units = "m", ToolTip = "Total wheel travel; the wheel sits at half travel at rest with any load (springs follow the mass, like air suspension)."))
+	float Travel = 0.24f;
+
+	UPROPERTY(EditAnywhere, Category = "Suspension", meta = (ToolTip = "Damping ratio on compression (0 = none, 1 = critical)."))
+	float DampingBump = 0.25f;
+
+	UPROPERTY(EditAnywhere, Category = "Suspension", meta = (ToolTip = "Damping ratio on rebound."))
+	float DampingRebound = 0.4f;
+
+	UPROPERTY(EditAnywhere, Category = "Suspension", meta = (ToolTip = "Anti-roll bar stiffness as a fraction of one wheel's spring rate."))
+	float AntiRoll = 0.6f;
+};
+
+UCLASS(BlueprintType)
+class HIMALAYANTRUCKSIM_API UHtsVehicleSpec : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "General")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, Category = "General", meta = (ToolTip = "False for trailers: no engine, no driver inputs except the brake line."))
+	bool bHasEngine = true;
+
+	// ---------------------------------------------------------------- mass
+	UPROPERTY(EditAnywhere, Category = "Mass", meta = (ToolTip = "Tonnes."))
+	float KerbTonnes = 9.1f;
+
+	UPROPERTY(EditAnywhere, Category = "Mass", meta = (ToolTip = "Tonnes."))
+	float MaxCargoTonnes = 20.f;
+
+	UPROPERTY(EditAnywhere, Category = "Mass", meta = (Units = "m", ToolTip = "Centre of gravity height over the road, empty."))
+	float CogHeightEmpty = 1.15f;
+
+	UPROPERTY(EditAnywhere, Category = "Mass", meta = (Units = "m", ToolTip = "Centre of gravity height over the road, at max cargo."))
+	float CogHeightLoaded = 1.8f;
+
+	UPROPERTY(EditAnywhere, Category = "Mass", meta = (Units = "m", ToolTip = "Centre of gravity along the vehicle, empty."))
+	float CogXEmpty = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Mass", meta = (Units = "m", ToolTip = "Centre of gravity along the vehicle, at max cargo."))
+	float CogXLoaded = 0.f;
+
+	// ---------------------------------------------------------------- collision (boxes, vehicle space)
+	UPROPERTY(EditAnywhere, Category = "Collision", meta = (ToolTip = "Main body box: centre (m)."))
+	FVector BodyBoxCentre = FVector(0.f, 0.f, 1.f);
+
+	UPROPERTY(EditAnywhere, Category = "Collision", meta = (ToolTip = "Main body box: full size (m)."))
+	FVector BodyBoxSize = FVector(8.f, 2.5f, 1.f);
+
+	UPROPERTY(EditAnywhere, Category = "Collision", meta = (ToolTip = "Optional second box (cab). Zero size = none."))
+	FVector CabBoxCentre = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Collision")
+	FVector CabBoxSize = FVector::ZeroVector;
+
+	// ---------------------------------------------------------------- axles and tyres
+	UPROPERTY(EditAnywhere, Category = "Axles")
+	TArray<FHtsAxle> Axles;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Peak friction coefficient on dry asphalt."))
+	float TyreGrip = 0.8f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Grip falls as the load per tyre rises: mu x (1 - k (N/N0 - 1))."))
+	float LoadSensitivity = 0.1f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Side force curve stiffness (Pacejka B)."))
+	float SlipB = 10.f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Side force curve shape (Pacejka C); peak near atan(tan(pi/2C))/B rad."))
+	float SlipC = 1.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Rolling resistance coefficient."))
+	float RollingResistance = 0.008f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Drag coefficient x frontal area, m2."))
+	float DragArea = 8.5f;
+
+	// ---------------------------------------------------------------- engine (Unity TruckSpec / TruckDef)
+	UPROPERTY(EditAnywhere, Category = "Engine")
+	float PeakTorqueNm = 2305.f;
+
+	UPROPERTY(EditAnywhere, Category = "Engine")
+	float Horsepower = 475.f;
+
+	UPROPERTY(EditAnywhere, Category = "Engine")
+	bool bTurbo = true;
+
+	UPROPERTY(EditAnywhere, Category = "Engine") float IdleRpm = 600.f;
+	UPROPERTY(EditAnywhere, Category = "Engine") float PeakTorqueRpm = 1200.f;
+	UPROPERTY(EditAnywhere, Category = "Engine") float RatedRpm = 1800.f;
+	UPROPERTY(EditAnywhere, Category = "Engine") float RedlineRpm = 2100.f;
+	UPROPERTY(EditAnywhere, Category = "Engine") float IdleTorqueFraction = 0.72f;
+	UPROPERTY(EditAnywhere, Category = "Engine") float FrictionTorqueFraction = 0.12f;
+	UPROPERTY(EditAnywhere, Category = "Engine", meta = (Units = "s")) float RevUpTime = 1.5f;
+	UPROPERTY(EditAnywhere, Category = "Engine", meta = (Units = "s")) float TurboLag = 0.8f;
+	UPROPERTY(EditAnywhere, Category = "Engine") float TurboOffTorque = 0.65f;
+
+	// ---------------------------------------------------------------- gearbox
+	UPROPERTY(EditAnywhere, Category = "Gearbox")
+	TArray<float> GearRatios;
+
+	UPROPERTY(EditAnywhere, Category = "Gearbox") float ReverseRatio = 12.08f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox") float FinalDrive = 4.1f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox") float DrivetrainEfficiency = 0.88f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (Units = "s")) float ShiftTime = 1.0f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox") float UpshiftRpm = 1700.f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox") float UpshiftRpmLight = 1350.f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox") float DownshiftRpm = 1050.f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox") float ClutchEngageRpm = 900.f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox") int32 StartGear = 2;
+	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (Units = "km/h")) float GovernorKmh = 80.f;
+
+	// ---------------------------------------------------------------- brakes
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Service brake at full pedal, in g of the vehicle's own weight."))
+	float MaxBrakeDecelG = 0.43f;
+
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (Units = "s", ToolTip = "Air brakes: time for the chambers to reach the pedal's pressure."))
+	float BrakeApplyTime = 0.45f;
+
+	UPROPERTY(EditAnywhere, Category = "Brakes") bool bABS = false;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float ParkingBrakeG = 0.3f;
+	UPROPERTY(EditAnywhere, Category = "Brakes") int32 EngineBrakeLevels = 3;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float ExhaustBrakeTorqueFraction = 0.75f;
+
+	// ---------------------------------------------------------------- coupling
+	UPROPERTY(EditAnywhere, Category = "Coupling", meta = (ToolTip = "Tractor: fifth wheel plate top (m, vehicle space). Zero = cannot pull a semi-trailer."))
+	FVector FifthWheel = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Coupling", meta = (ToolTip = "Trailer: kingpin plate underside (m, vehicle space)."))
+	FVector Kingpin = FVector::ZeroVector;
+
+	/** Monal 6x4 Day Cab (Unity artic_ct680 + CT680 rig report, 2026-10-17). */
+	static UHtsVehicleSpec* MakeMonal6x4(UObject* Outer);
+
+	/** 13.6 m box semi-trailer, tandem axle (Unity Trailer_Box136 report). */
+	static UHtsVehicleSpec* MakeBox136(UObject* Outer);
+
+	/** Wheelbase used for Ackermann: steered axle to the centre of the driven/rear axles (m). */
+	float SteerWheelbase() const;
+};

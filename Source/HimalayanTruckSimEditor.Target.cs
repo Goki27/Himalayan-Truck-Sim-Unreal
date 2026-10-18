@@ -11,5 +11,6 @@ public class HimalayanTruckSimEditorTarget : TargetRules
 		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 		ExtraModuleNames.Add("HimalayanTruckSim");
+		ExtraModuleNames.Add("HimalayanTruckSimEditor");
 	}
 }

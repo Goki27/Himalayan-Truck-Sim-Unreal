@@ -1,0 +1,96 @@
+#include "Vehicle/HtsVehicleSpec.h"
+
+UHtsVehicleSpec* UHtsVehicleSpec::MakeMonal6x4(UObject* Outer)
+{
+	UHtsVehicleSpec* S = NewObject<UHtsVehicleSpec>(Outer, TEXT("Spec_Monal6x4"));
+	S->DisplayName = FText::FromString(TEXT("Monal 6x4 Day Cab"));
+	S->bHasEngine = true;
+	S->KerbTonnes = 9.1f;
+	S->MaxCargoTonnes = 0.f;            // a tractor carries its load on the trailer
+	S->CogHeightEmpty = 1.15f;
+	S->CogHeightLoaded = 1.15f;
+	S->CogXEmpty = 0.66f;               // 60 % of the kerb weight on the steer axle (lever rule over the 6.1 m span)
+	S->CogXLoaded = 0.66f;
+
+	// Unity rig report (hubs, Loc_FifthWheel, lamps): front axle +3.096, tandem -2.297 / -3.707, frame to -4.4, bumper +3.9
+	S->BodyBoxCentre = FVector(-0.25f, 0.f, 0.85f);    // frame + fuel tanks, floored 0.5 m over the road
+	S->BodyBoxSize = FVector(8.3f, 2.5f, 0.7f);
+	S->CabBoxCentre = FVector(1.9f, 0.f, 1.85f);        // bonnet and day cab
+	S->CabBoxSize = FVector(4.0f, 2.5f, 2.3f);
+
+	FHtsAxle Front;
+	Front.X = 3.096f; Front.HalfTrack = 1.0628f; Front.TyreRadius = 0.5479f; Front.TyreWidth = 0.383f;
+	Front.bSteered = true; Front.MaxSteerDeg = 38.f; Front.Travel = 0.22f; Front.AntiRoll = 0.8f;
+	FHtsAxle Mid;
+	Mid.X = -2.297f; Mid.HalfTrack = 0.997f; Mid.TyreRadius = 0.5479f; Mid.TyreWidth = 0.672f;
+	Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24f;
+	FHtsAxle Rear = Mid;
+	Rear.X = -3.707f;
+	S->Axles = { Front, Mid, Rear };
+
+	S->TyreGrip = 0.8f;
+	S->RollingResistance = 0.008f;
+	S->DragArea = 8.5f;
+
+	S->PeakTorqueNm = 2305.f; S->Horsepower = 475.f; S->bTurbo = true;
+	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1200.f; S->RatedRpm = 1800.f; S->RedlineRpm = 2100.f;
+	S->IdleTorqueFraction = 0.72f; S->FrictionTorqueFraction = 0.12f; S->RevUpTime = 1.5f;
+	S->TurboLag = 0.8f; S->TurboOffTorque = 0.65f;
+	S->GearRatios = { 12.57f, 8.38f, 6.22f, 4.57f, 3.4f, 2.46f, 2.0f, 1.83f, 1.48f, 1.34f, 1.09f, 1.0f, 0.82f };
+	S->ReverseRatio = 12.08f; S->FinalDrive = 4.1f; S->DrivetrainEfficiency = 0.88f; S->ShiftTime = 1.0f;
+	S->UpshiftRpm = 1700.f; S->UpshiftRpmLight = 1350.f; S->DownshiftRpm = 1050.f; S->ClutchEngageRpm = 900.f;
+	S->StartGear = 2; S->GovernorKmh = 80.f;
+
+	S->MaxBrakeDecelG = 0.43f; S->BrakeApplyTime = 0.45f; S->bABS = false; S->ParkingBrakeG = 0.3f;
+	S->EngineBrakeLevels = 3; S->ExhaustBrakeTorqueFraction = 0.75f;
+
+	S->FifthWheel = FVector(-3.1f, 0.f, 1.39f);
+	return S;
+}
+
+UHtsVehicleSpec* UHtsVehicleSpec::MakeBox136(UObject* Outer)
+{
+	UHtsVehicleSpec* S = NewObject<UHtsVehicleSpec>(Outer, TEXT("Spec_Box136"));
+	S->DisplayName = FText::FromString(TEXT("Box trailer 13.6 m"));
+	S->bHasEngine = false;
+	S->KerbTonnes = 7.4f;
+	S->MaxCargoTonnes = 24.f;
+	// Unity TrailerHitch.ApplyMass: CoM 60 % of the way from the kingpin to the axle group, 0.5 -> 1.1 m over the deck
+	S->CogHeightEmpty = 1.26f + 0.5f;
+	S->CogHeightLoaded = 1.26f + 1.1f;
+	S->CogXEmpty = -10.41f * 0.6f;
+	S->CogXLoaded = -10.41f * 0.55f;
+
+	// box from 1.4 m ahead of the kingpin to the rear lamps at -12.4, deck underside at the plate height 1.26 m
+	S->BodyBoxCentre = FVector(-5.5f, 0.f, 1.26f + 1.4f);
+	S->BodyBoxSize = FVector(13.8f, 2.55f, 2.8f);
+	S->CabBoxSize = FVector::ZeroVector;
+
+	FHtsAxle A1;
+	A1.X = -9.8113f; A1.HalfTrack = 0.8054f; A1.TyreRadius = 0.5403f; A1.TyreWidth = 0.574f;
+	A1.bParkingBrake = true; A1.Travel = 0.22f; A1.DampingBump = 0.3f; A1.DampingRebound = 0.45f; A1.AntiRoll = 1.0f;
+	FHtsAxle A2 = A1;
+	A2.X = -11.0142f;
+	S->Axles = { A1, A2 };
+
+	S->TyreGrip = 0.8f;
+	S->RollingResistance = 0.007f;
+	S->DragArea = 2.0f;                 // the tractor carries the frontal area; this is the gap and side drag
+	S->MaxBrakeDecelG = 0.45f;
+	S->BrakeApplyTime = 0.6f;           // the trailer's chambers fill a little later
+	S->ParkingBrakeG = 0.3f;
+	S->Kingpin = FVector(0.f, 0.f, 1.26f);
+	return S;
+}
+
+float UHtsVehicleSpec::SteerWheelbase() const
+{
+	float SteerX = 0.f, RearX = 0.f; int32 NS = 0, NR = 0;
+	for (const FHtsAxle& A : Axles)
+	{
+		if (A.bSteered) { SteerX += A.X; ++NS; }
+		else { RearX += A.X; ++NR; }
+	}
+	if (NS == 0 || NR == 0) return 5.f;
+	return FMath::Max(1.f, SteerX / NS - RearX / NR);
+}

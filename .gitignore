@@ -17,3 +17,7 @@ Plugins/**/Binaries/
 Plugins/**/Intermediate/
 # agent tooling state
 Tools/__pycache__/
+
+# raw downloaded map data (re-downloadable, see Docs/KUMAON_MAP.md)
+Data/Raw/
+**/__pycache__/
