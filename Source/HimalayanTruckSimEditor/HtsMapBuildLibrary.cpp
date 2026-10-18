@@ -66,6 +66,9 @@ FString UHtsMapBuildLibrary::CreateLandscapeFromRaw(const FString& RawFile, int3
 	if (!Info) return TEXT("ERROR no landscape info after import");
 	Info->UpdateLayerInfoMap(Landscape);
 	Landscape->SetActorLabel(TEXT("Kumaon_Landscape"));
+	// Edit layer 0 ("Layer") belongs to the pipeline and is replaced on every rebuild; artists sculpt on the layer
+	// above it, which a rebuild never touches (Docs/ARTIST_GUIDE.md).
+	if (Landscape->GetLayerIndex(FName(TEXT("Artist_Sculpt"))) == INDEX_NONE) Landscape->CreateLayer(FName(TEXT("Artist_Sculpt")));
 
 	if (ULandscapeSubsystem* LS = World->GetSubsystem<ULandscapeSubsystem>())
 	{
