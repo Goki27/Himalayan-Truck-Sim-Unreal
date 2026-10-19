@@ -24,6 +24,8 @@ CUT_SLOPE = 1.0 / 0.8     # metres up per metre out (51 deg; was 1 : 0.6 = 59 de
 FILL_SLOPE = 1.0 / 1.8    # metres down per metre out (29 deg)
 JUNCTION_EXTRA_M = 6.0    # junction pads are polygons through the road ends: flatten a disc this much larger than the cluster radius
 SINK_M = 0.30             # ground sits this far under the road surface (the road mesh has skirts down to it)
+CARVE_CHUNK = 24          # segments per carve chunk
+CARVE_MARGIN = 8          # extra segments measured each side of a chunk (>= flat band / segment length)
 MAX_BAND_M = 40.0         # the cut/fill face never reaches further than this from the road edge
 RIVER_DEPTH_M = 1.2       # river bed under the water surface
 BANK_SLOPE = 1.0 / 1.5    # river banks, metres up per metre out
@@ -35,9 +37,20 @@ def carve(z, roads):
         p = np.asarray(r['pts'], np.float64)
         half = r['width'] * 0.5 + CLASS_SHOULDER.get(r['cls'], SHOULDER_M)
         flat = half + DRAIN_M
-        # process the road in chunks of samples; each chunk touches a window of the heightmap
-        for c0 in range(0, len(p), 24):
-            c = p[c0:c0 + 25]
+        # bridge / tunnel decks (flag per road from network.py, per sample from the RoadBuilder bridge list): the ground stays
+        span = r.get('bridge')
+        if span is None or (isinstance(span, (bool, np.bool_)) and not span): span = r.get('tunnel')
+        if isinstance(span, (bool, np.bool_)): span = np.ones(len(p), bool) if span else None
+        elif span is not None: span = np.asarray(span, bool)
+        # process the road in chunks of segments; each chunk touches a window of the heightmap. Terrain points are decided by the chunk that
+        # owns their NEAREST segment: the window reaches CARVE_MARGIN segments past the chunk on each side so that nearest segment is
+        # always among the ones measured (a chunk that only knew its own segments pinned the ground behind its end to the end point's
+        # height: a 0.4 m ridge across the road at every chunk boundary on a 10 % grade)
+        nseg = len(p) - 1
+        for c0 in range(0, max(nseg, 1), CARVE_CHUNK):
+            s0 = max(0, c0 - CARVE_MARGIN); s1 = min(nseg, c0 + CARVE_CHUNK + CARVE_MARGIN)
+            c = p[s0:s1 + 1]
+            if len(c) < 2: continue
             band = flat + MAX_BAND_M
             x0, y0 = c[:, 0].min() - band, c[:, 1].min() - band
             x1, y1 = c[:, 0].max() + band, c[:, 1].max() + band
@@ -47,11 +60,11 @@ def carve(z, roads):
             vx = ms.LS_CORNER + np.arange(i0, i1 + 1) * q
             vy = ms.LS_CORNER + np.arange(j0, j1 + 1) * q
             X, Y = np.meshgrid(vx, vy)
-            # distance to the chunk's centre polyline and the road height at the closest point
-            best_d = np.full(X.shape, np.inf); best_z = np.zeros(X.shape)
-            br = r.get('bridge'); brc = br[c0:c0 + 25] if br is not None else None
+            # distance to the window's centre polyline, the road height at the closest point and which segment that was
+            best_d = np.full(X.shape, np.inf); best_z = np.zeros(X.shape); best_k = np.full(X.shape, -1, np.int32)
             for k, (a, b) in enumerate(zip(c[:-1], c[1:])):
-                if brc is not None and brc[k] and brc[k + 1]: continue      # bridge span: the valley stays
+                gk = s0 + k
+                if span is not None and span[gk] and span[gk + 1]: continue      # bridge span: the valley stays
                 abx, aby = b[0] - a[0], b[1] - a[1]
                 L2 = abx * abx + aby * aby
                 if L2 < 1e-9: continue
@@ -61,12 +74,13 @@ def carve(z, roads):
                 closer = d < best_d
                 best_d = np.where(closer, d, best_d)
                 best_z = np.where(closer, a[2] + t * (b[2] - a[2]), best_z)
+                best_k = np.where(closer, gk, best_k)
             win = z[j0:j1 + 1, i0:i1 + 1]
             road = best_z - SINK_M
             out = np.maximum(best_d - flat, 0.0)
             upper = np.where(best_d <= flat, road, road + out * CUT_SLOPE)
             lower = np.where(best_d <= flat, road, road - out * FILL_SLOPE)
-            near = best_d <= band
+            near = (best_d <= band) & (best_k >= c0) & (best_k < c0 + CARVE_CHUNK)
             new = np.clip(win, lower, upper)
             win[near] = new[near]
     return z
@@ -233,7 +247,7 @@ def main():
     hs = np.clip((gx * 0.5 - gy * 0.5 + 0.707) / n, 0, 1)
     t = np.clip(zp / 500.0, 0, 1)
     rgb = (np.stack([0.35 + 0.5 * t, 0.45 + 0.35 * t, 0.25 + 0.6 * t], -1) * (0.35 + 0.65 * hs[..., None]) * 255).astype(np.uint8)
-    col = {0: (230, 60, 40), 1: (250, 200, 40), 2: (250, 250, 250)}
+    col = {0: (230, 60, 40), 1: (250, 200, 40), 2: (250, 250, 250), 3: (210, 210, 255), 4: (190, 150, 110), 5: (150, 110, 70)}
     P = zp.shape[0]
     for r in sorted(roads, key=lambda r: -r['cls']):
         p = np.asarray(r['pts'])

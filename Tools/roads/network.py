@@ -27,8 +27,19 @@ OSM2CLS = {hw: cls for cls, spec in CLASSES.items() for hw in spec['osm']}
 STEP_M = br.STEP_M
 SIMPLIFY_M = br.SIMPLIFY_M
 CELL = 3.0                        # occupancy raster cell (game metres)
-JOIN_EXEMPT_M = 16.0              # a road may overlap another within this distance of its own ends (that is a junction)
+JOIN_EXEMPT_M = 10.0              # a road may overlap another within this distance of its own ends (that is a junction)
 MIN_KEEP_M = 12.0
+# clear ground kept around a road's footprint, so a street grid thins out instead of piling up (1:19 squeezes real roads 100-300 m
+# apart to 5-15 m): the minor classes need more room, the trunk and state roads are never crowded out of their own corridor
+GAP_M = {0: 0.8, 1: 1.0, 2: 1.0, 3: 2.0, 4: 3.5, 5: 3.0}
+DROP_FRACTION = {0: 0.20, 1: 0.15, 2: 0.15, 3: 0.15, 4: 0.15, 5: 0.15}      # above this share of its inner length on earlier roads a road is cut or dropped
+DROP_FULL = {0: 0.85, 1: 0.85, 2: 0.85, 3: 0.70, 4: 0.70, 5: 0.70}          # above this it is dropped whole
+TRIM_MIN_LEN = {3: 80.0, 4: 80.0, 5: 80.0}                                   # minor roads shorter than this are dropped whole, not cut
+
+
+def corridor_half(r):
+    """Half width of the ground a road claims in the occupancy raster: carriageway + shoulders + its class's gap."""
+    return r['width'] * 0.5 + CLASSES[r['cls']]['shoulder'] + GAP_M[r['cls']]
 
 
 def way_tags(t):
@@ -167,8 +178,8 @@ def main():
         if len(p) < 2: continue
         zt = terrain.sample(p[:, 0], p[:, 1])
         za = br.junction_z(s['a'], terrain); zb = br.junction_z(s['b'], terrain)
-        if s['tunnel']:
-            # a tunnel does not follow the ground: a straight grade between the portals' heights
+        if s['tunnel'] or s['bridge']:
+            # a tunnel or bridge deck does not follow the ground: a straight grade between the portals' / abutments' heights
             zt = np.interp(np.arange(len(p)), [0, len(p) - 1], [za, zb])
         zr = br.fit_profile(zt, STEP_M, spec['grade'], za, zb)
         diff = zr - zt
@@ -184,13 +195,17 @@ def main():
                           max_cut=round(float(-diff.min()), 2), max_fill=round(float(diff.max()), 2)))
     print(f'{len(roads)} roads built ({time.time() - t0:.0f} s)')
 
-    # ---- remove overlaps: priority = class, then length
+    # ---- remove overlaps: priority = class, then length. A road that lies mostly on top of earlier roads is dropped; one that only
+    # runs along them for a stretch is cut: the overlapped stretch goes, the rest stays as separate roads whose cut ends are healed to
+    # the winner later (finalize_roads.py), so the network stays connected instead of losing the whole road
     order = sorted(range(len(roads)), key=lambda i: (roads[i]['cls'], -roads[i]['real_m']))
     occ = Occupancy()
     kept = []
-    dropped = collections.Counter(); dropped_km = collections.Counter(); kept_km = collections.Counter()
+    dropped = collections.Counter(); dropped_km = collections.Counter(); kept_km = collections.Counter(); trimmed_n = collections.Counter(); dropped_list = []
+    fake = [0]
     for rid in order:
         r = roads[rid]
+        cls = r['cls']
         p = np.asarray(r['pts'])
         # test on a 2.5 m resample of the centre line
         d = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
@@ -200,19 +215,53 @@ def main():
         q = np.stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])], 1)
         owner = occ.test(q, rid)
         inner = (t > JOIN_EXEMPT_M) & (t < L - JOIN_EXEMPT_M)
-        bad = float(np.mean((owner[inner] >= 0))) if inner.any() else 0.0
-        if inner.any() and bad > 0.15 and r['cls'] > 0:
-            dropped[r['cls']] += 1; dropped_km[r['cls']] += L / 1000
-            continue
-        kept.append(r)
-        kept_km[r['cls']] += L / 1000
-        half = r['width'] * 0.5 + CLASSES[r['cls']]['shoulder'] + 0.8
-        occ.paint(q, half, rid)
-    print('overlap removal: kept %d roads, dropped %d (%s)' % (len(kept), sum(dropped.values()),
+        foreign = (owner >= 0) & inner
+        frac = float(np.mean(foreign[inner])) if inner.any() else 0.0
+        pieces = [(0.0, L, None, None)]
+        if inner.any() and frac > DROP_FRACTION[cls]:
+            if frac > DROP_FULL[cls] or (cls >= 3 and L < TRIM_MIN_LEN[cls]):
+                dropped[cls] += 1; dropped_km[cls] += L / 1000
+                dropped_list.append(dict(cls=cls, ref=r['ref'], frac=round(frac, 2), len_m=round(L, 1), a=r['a'], b=r['b'],
+                                         pts=[[round(float(v[0]), 1), round(float(v[1]), 1)] for v in r['pts'][::3]]))
+                continue
+            # cut out the overlapped stretches (with a 2.5 m margin each side)
+            bad = foreign.copy()
+            bad[1:] |= foreign[:-1]; bad[:-1] |= foreign[1:]
+            pieces = []
+            i = 0
+            while i < n:
+                if bad[i]: i += 1; continue
+                j = i
+                while j + 1 < n and not bad[j + 1]: j += 1
+                ta, tb = float(t[i]), float(t[j])
+                if tb - ta >= MIN_KEEP_M:
+                    ka = None if i == 0 else (-1.0e6 - fake[0], 0.0); fake[0] += 1
+                    kb = None if j == n - 1 else (-1.0e6 - fake[0], 0.0); fake[0] += 1
+                    pieces.append((ta, tb, ka, kb))
+                i = j + 1
+            if not pieces:
+                dropped[cls] += 1; dropped_km[cls] += L / 1000
+                continue
+            trimmed_n[cls] += 1
+        for (ta, tb, ka, kb) in pieces:
+            if ta == 0.0 and tb == L:
+                piece = r
+            else:
+                idx = np.flatnonzero((d > ta + 0.01) & (d < tb - 0.01))
+                pts = [[float(np.interp(ta, d, p[:, k])) for k in range(3)]] + [p[m].tolist() for m in idx] + [[float(np.interp(tb, d, p[:, k])) for k in range(3)]]
+                piece = dict(r); piece['pts'] = [[round(a_, 2), round(b_, 2), round(c_, 2)] for a_, b_, c_ in pts]
+                piece['a'] = list(ka) if ka is not None else r['a']; piece['b'] = list(kb) if kb is not None else r['b']
+                piece['real_m'] = round(r['real_m'] * (tb - ta) / max(L, 1e-6), 1)
+            kept.append(piece)
+            kept_km[cls] += (tb - ta) / 1000
+            sel = (t >= ta - 1e-6) & (t <= tb + 1e-6)
+            occ.paint(q[sel], corridor_half(r), rid)
+    print('overlap removal: kept %d roads (%d cut), dropped %d (%s)' % (len(kept), sum(trimmed_n.values()), sum(dropped.values()),
           ', '.join('%s: %d roads / %.0f km' % (CLASSES[c]['name'], dropped[c], dropped_km[c]) for c in sorted(dropped))))
     for c in sorted(stats):
         st = stats[c]
         print(f"class {c} {CLASSES[c]['name']}: {st['n']} roads, real {st['real_km']:.0f} km -> game {st['game_km']:.1f} km (1:{st['real_km'] / max(st['game_km'], 1e-6):.0f}), kept {kept_km[c]:.1f} km")
+    json.dump(dropped_list, open(os.path.join(OUT, 'kumaon_roads_dropped.json'), 'w'))
     json.dump(dict(roads=kept, junctions=[], step_m=STEP_M, note='game metres; x east, y south, z road surface'),
               open(os.path.join(OUT, 'kumaon_roads_raw.json'), 'w'))
     print(f'{len(kept)} roads written to kumaon_roads_raw.json ({time.time() - t0:.0f} s)')

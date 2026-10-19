@@ -145,7 +145,7 @@ int32 UHtsRoadImportLibrary::ImportRoadCells(const FString& CellFolder, const FS
 			const FVertexInstanceID Iid = MD.CreateVertexInstance(Vid);
 			Normals[Iid] = F.Nrm[v];
 			UVs.Set(Iid, 0, F.UV[v]);
-			Colors[Iid] = FLinearColor(F.Col[v].R / 255.f, F.Col[v].G / 255.f, F.Col[v].B / 255.f, F.Col[v].A / 255.f);
+			Colors[Iid] = FLinearColor::FromSRGBColor(F.Col[v]);      // the mesh build encodes to sRGB bytes again: the material then reads exactly the bytes the generator wrote
 			VI[v] = Iid;
 		}
 		TArray<FStaticMaterial> Materials;

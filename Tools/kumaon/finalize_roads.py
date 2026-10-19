@@ -1,95 +1,908 @@
-"""Step 2c of the Kumaon map build: junctions.
+"""Step 2c of the Kumaon map build: junctions, crossings, heights, overlaps.
 
-OSM junction clusters (slip roads, short links, dual-carriageway ends) collapse into a few metres at 1:19 and the road
-ribbons pile up on each other. Here:
-  - only points where 3+ roads meet are junctions (a class change between two roads is just a joint, no pad),
-  - junctions closer than MERGE_M are merged into one pad at the cluster centre (radius covers the cluster),
-  - every road is trimmed back to the edge of the pad it touches (the pad mesh paves the middle), and its end height
-    is eased onto the pad height over the last 20 m.
-Reads Data/Generated/kumaon_roads_raw.json (build_roads.py + route_roads.py), writes kumaon_roads.json (carve.py and
-the editor read that). Usage: python -I finalize_roads.py
+Squeezed 1:19, OSM junction clusters (slip roads, short links, dual-carriageway ends, a village's street grid) collapse into a few
+metres and the road ribbons pile up on each other. This step turns the raw network into one that can be built and driven:
+  1. crossings: two roads that cross without sharing a node (bridge / underpass in reality, distortion at 1:19) are split at the
+     crossing and become a real junction,
+  2. junction nodes (3+ roads, or a width change between two roads) are clustered with a merge distance that follows the road
+     width, then clusters whose pads would overlap are merged, so no two pads ever overlap,
+  3. a pad holds at most MAX_ARMS arms and arms must be far enough apart in angle that the roads do not overlap just outside the
+     pad; the lowest-priority roads (class, then length) give way and are dropped,
+  4. every road is trimmed back to the edge of the pad it touches (the pad mesh paves the middle); roads inside a pad vanish,
+  5. heights: every pad / joint gets one height, solved over the whole network so that every road can reach its neighbours within its
+     class's design grade (lower classes adapt to higher ones), then each road's profile is fitted again with those end heights,
+  6. a second overlap pass drops roads that still lie on top of a higher-priority road (class, then length) outside the pads.
+Reads Data/Generated/kumaon_roads_raw.json (network.py + route_roads.py), writes kumaon_roads.json (carve.py, the mesh generator
+and the validator read that). Usage: python -I finalize_roads.py
 """
-import json, os, sys
+import collections, json, math, os, sys, time
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, '..', 'roads'))
 import geo
+from roadspec import CLASSES
+from build_roads import Terrain, resample
+import netutil
 
 OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
-MERGE_M = 25.0
-SHOULDER_M = 1.5
+GRADE = {c: s['grade'] for c, s in CLASSES.items()}
+MERGE_BASE_M = 4.0
+MERGE_PER_WIDTH = 1.0          # merge distance = base + this x the widest road at the node (3 m lane -> 7 m, 7 m trunk -> 11 m)
+MERGE_MAX_M = 18.0
+PAD_CAP_M = 14.0               # pad radius never exceeds half the widest road + this
+MAX_ARMS = 10
+SPREAD_CAP_M = 16.0           # member nodes of one pad lie within this of its centre (merging chains along a road made 300 m pads)
+MERGE_RADIUS_CAP_M = 26.0     # a merged pad never grows beyond this radius
+MERGE_GAP_M = 4.0            # pads whose discs come closer than this merge (the sliver of road between them would be trimmed away and cut the network)
+DUP_SHARE = 0.7               # an arm whose road lies this much inside another arm's corridor is a duplicate (dual carriageway piece) and gives way
+ARM_OVERLAP = 0.5            # two arms conflict when their footprints overlap by more than this share at the pad edge (a Y junction legitimately overlaps a little)
+MAX_NODE_SHIFT_M = {0: 8.0, 1: 10.0, 2: 12.0, 3: 12.0, 4: 12.0}    # a junction never moves further than this from the natural ground height
+WIDTH_STEP_M = 0.4             # two roads of different width meet in a transition pad
+EARTHWORK_MAX_M = 15.0         # minor roads (class 3+) needing more cut or fill than this are dropped
+OVERLAP_DROP_M = 10.0          # pass 2 drops a road that overlaps a higher-priority one over at least this length (or 12 % of its own)
+FAKE_KEY0 = -1.0e4
+DEBUG_PT = tuple(float(v) for v in os.environ['HTS_DEBUG_PT'].split(',')) if os.environ.get('HTS_DEBUG_PT') else None
+
+
+def seg_len(p):
+    return float(np.hypot(*np.diff(np.asarray(p)[:, :2], axis=0).T).sum())
+
+
+RMIN = {0: 9.0, 1: 8.0, 2: 7.0, 3: 7.0, 4: 6.0, 5: 6.0}      # tightest centre-line radius we ask of a road (m); the sweep folds over below ~half its width
+
+
+def limit_curvature(q, rmin, iters=60):
+    """Pulls kinks out of a polyline (ends stay): points whose 3-point radius is below rmin move halfway to the midpoint of their
+    neighbours, repeated until none is left. Squeezing 1:19 leaves right-angle corners and 2-3 m wiggles that a 7 m road cannot follow."""
+    q = np.array(q, np.float64)
+    if len(q) < 3: return q
+    for _ in range(iters):
+        a, b, c = q[:-2, :2], q[1:-1, :2], q[2:, :2]
+        ab, bc, ac = b - a, c - b, c - a
+        cross = np.abs(ab[:, 0] * bc[:, 1] - ab[:, 1] * bc[:, 0])
+        den = np.hypot(*ab.T) * np.hypot(*bc.T) * np.hypot(*ac.T)
+        R = 1.0 / np.maximum(2.0 * cross / np.maximum(den, 1e-9), 1e-4)
+        bad = R < rmin
+        if not bad.any(): break
+        mid = 0.5 * (q[:-2] + q[2:])
+        inner = q[1:-1]
+        inner[bad] = 0.5 * inner[bad] + 0.5 * mid[bad]
+    return q
+
+
+def fit_pinned(zt, ds, g, za, zb):
+    """Road heights close to the terrain with slope <= g on every segment and the end heights pinned (None = free). `ds` are the real
+    segment lengths. The terrain is smoothed over ~30 m first; each pin's reach cone bounds the result, then slope clamps repeat until
+    they hold (build_roads.fit_profile does three passes and leaves violations when the ends are far apart in height)."""
+    n = len(zt)
+    z = np.asarray(zt, np.float64).copy()
+    step = max(float(np.mean(ds)), 0.5)
+    k = max(1, int(30.0 / step))
+    if n > 2 * k + 1:
+        z = np.convolve(np.pad(z, k, mode='edge'), np.ones(2 * k + 1) / (2 * k + 1), 'valid')
+    s = np.concatenate([[0.0], np.cumsum(ds)])
+    L = s[-1]
+    lo = np.full(n, -np.inf); hi = np.full(n, np.inf)
+    if za is not None:
+        lo = np.maximum(lo, za - g * s); hi = np.minimum(hi, za + g * s); z[0] = za
+    if zb is not None:
+        lo = np.maximum(lo, zb - g * (L - s)); hi = np.minimum(hi, zb + g * (L - s)); z[-1] = zb
+    hi = np.where(lo > hi, lo, hi)                               # infeasible pair of pins: keep the lower bound, the check reports it
+    z = np.clip(z, lo, hi)
+    dz = g * np.asarray(ds) * 0.995
+    for _ in range(80):
+        for i in range(1, n - 1): z[i] = min(max(z[i], z[i - 1] - dz[i - 1]), z[i - 1] + dz[i - 1])
+        for i in range(n - 2, 0, -1): z[i] = min(max(z[i], z[i + 1] - dz[i]), z[i + 1] + dz[i])
+        z = np.clip(z, lo, hi)
+        if n < 2 or np.all(np.abs(np.diff(z)) <= dz * 1.002 + 1e-9): break
+    return z
+
+
+
+def key_components(roads, label, nodes_of=None, max_cls=9):
+    """Connectivity report: roads are joined where they share a node key (or, with nodes_of, a node id); prints components and the share
+    of the biggest by road count and km."""
+    parent = {}
+    def find(a):
+        while parent.setdefault(a, a) != a: parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    ids = [i for i, r in enumerate(roads) if r['cls'] <= max_cls and (nodes_of is None or i in nodes_of)]
+    for i in ids:
+        for na in (nodes_of[i] if nodes_of else (('k', tuple(roads[i]['a'])), ('k', tuple(roads[i]['b'])))):
+            ra, rb = find(('r', i)), find(na)
+            if ra != rb: parent[rb] = ra
+    comp = collections.defaultdict(float); cnt = collections.Counter()
+    for i in ids:
+        c = find(('r', i)); comp[c] += seg_len(roads[i]['pts']) / 1000.0; cnt[c] += 1
+    sizes = sorted(comp.values(), reverse=True)
+    tot = sum(sizes)
+    print(f'  [connectivity] {label}: classes<={max_cls}: {len(ids)} roads, {tot:.0f} km, {len(sizes)} components, biggest {sizes[0] / max(tot, 1e-9) * 100:.0f} % ({sizes[0]:.0f} km), '
+          f'{sum(1 for v in sizes if v < 1.0)} under 1 km', flush=True)
+
+
+
+def run_along(p, q, tol):
+    """Share (0..1) of polyline p's points that lie within tol of polyline q: ~1 means p is a duplicate of (runs on top of) q."""
+    p = np.asarray(p, np.float64)[:, :2]; q = np.asarray(q, np.float64)[:, :2]
+    if len(q) < 2 or len(p) == 0: return 0.0
+    a, b = q[:-1], q[1:]
+    ab = b - a
+    L2 = np.maximum((ab * ab).sum(1), 1e-9)
+    inside = 0
+    for pt in p:
+        t = np.clip(((pt[0] - a[:, 0]) * ab[:, 0] + (pt[1] - a[:, 1]) * ab[:, 1]) / L2, 0.0, 1.0)
+        d = np.hypot(a[:, 0] + ab[:, 0] * t - pt[0], a[:, 1] + ab[:, 1] * t - pt[1])
+        if d.min() <= tol: inside += 1
+    return inside / len(p)
+
+
+
+def smooth_joints(roads, trimmed, arm_of):
+    """Two roads that meet end to end at a bend (no pad) were each smoothed alone with the end pinned, so the corner between them stayed
+    sharp: at 1:19 a hairpin is a 150 degree corner at the joint, which no road can drive and no ribbon can follow. The two polylines are
+    joined, the kinks pulled out of the whole (only the far ends stay), and split again at the joint. Returns the number smoothed."""
+    at = collections.defaultdict(list)
+    for ri, q in trimmed.items():
+        for side in (0, 1):
+            if (ri, side) in arm_of: continue
+            at[tuple(roads[ri]['a' if side == 0 else 'b'])].append((ri, side))
+    done = 0
+    for key, lst in at.items():
+        if len(lst) != 2 or lst[0][0] == lst[1][0]: continue
+        (ra, sa), (rb, sb) = lst
+        A = trimmed[ra]; B = trimmed[rb]
+        if len(A) < 2 or len(B) < 2: continue
+        Ao = A if sa == 1 else A[::-1]                         # A oriented so that it ends at the joint
+        Bo = B if sb == 0 else B[::-1]                         # B oriented so that it starts at the joint
+        ta = Ao[-1] - Ao[-2]; tb = Bo[1] - Bo[0]
+        na_, nb_ = float(np.hypot(*ta)), float(np.hypot(*tb))
+        if na_ < 1e-6 or nb_ < 1e-6: continue
+        cosang = float(ta @ tb) / (na_ * nb_)
+        if cosang > 0.87: continue                             # less than ~30 degrees: the joint squaring in the mesh generator handles it
+        C = np.vstack([Ao, Bo[1:]])
+        rmin = max(RMIN[roads[ra]['cls']], RMIN[roads[rb]['cls']])
+        C2 = limit_curvature(C, rmin, iters=120)
+        k = len(Ao) - 1
+        Ao2 = C2[:k + 1]; Bo2 = C2[k:]
+        trimmed[ra] = Ao2 if sa == 1 else Ao2[::-1]
+        trimmed[rb] = Bo2 if sb == 0 else Bo2[::-1]
+        done += 1
+    return done
+
+
+
+def clean_polyline(q, gap=1.5):
+    """Drops points closer than `gap` to the previous kept one (healing and corner smoothing leave near-duplicates, which give a ribbon
+    a zero-length tangent); the first and last point stay."""
+    q = np.asarray(q, np.float64)
+    if len(q) < 3: return q
+    keep = [0]
+    for i in range(1, len(q) - 1):
+        if float(np.hypot(*(q[i, :2] - q[keep[-1], :2]))) >= gap: keep.append(i)
+    if len(keep) >= 2 and float(np.hypot(*(q[-1, :2] - q[keep[-1], :2]))) < gap: keep.pop()
+    keep.append(len(q) - 1)
+    return q[keep]
+
+
+def prio(r):
+    return (r['cls'], -len(r['pts']))
+
+
+# ------------------------------------------------------------------------------------------------ 1. crossings and free ends
+SNAP_M = {0: 60.0, 1: 60.0, 2: 40.0, 3: 25.0, 4: 15.0, 5: 15.0}     # a free road end reaches for another road this far (game m) ...
+SNAP_DZ_BASE = 1.5                                                   # a joined end may differ in height by this plus SNAP_DZ_SLOPE x the distance
+SNAP_DZ_SLOPE = 0.25
+SNAP_ANGLE = math.radians(75.0)                                      # ... when the target lies within this angle of the way the road was heading
+
+
+def _cum(p):
+    return np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
+
+
+def _project_s(p, S, x, y):
+    """Path distance along polyline p (cumulative S) of the point closest to (x, y)."""
+    a, b = p[:-1, :2], p[1:, :2]
+    ab = b - a
+    L2 = np.maximum((ab * ab).sum(1), 1e-9)
+    t = np.clip(((x - a[:, 0]) * ab[:, 0] + (y - a[:, 1]) * ab[:, 1]) / L2, 0.0, 1.0)
+    q = a + ab * t[:, None]
+    k = int(np.argmin(np.hypot(q[:, 0] - x, q[:, 1] - y)))
+    return float(S[k] + t[k] * (S[k + 1] - S[k]))
+
+
+def repair_network(roads):
+    """Gives the network the junctions it lost on the way: (1) two roads that cross without sharing a node are cut at the crossing;
+    (2) a road end that touches nothing reaches for the nearest road ahead of it (an end, or the side of a road, which is then cut
+    there) and joins it. Roads dropped or cut by the overlap removal leave exactly such loose ends, and a truck must be able to
+    drive from one end of a road to the other. Returns (roads, crossings, snapped by class)."""
+    P = [np.asarray(r['pts'], np.float64) for r in roads]
+    S = [_cum(p) for p in P]
+    G = 32.0
+    grid = collections.defaultdict(list)
+    for ri, p in enumerate(P):
+        for k in range(len(p) - 1):
+            x0, x1 = sorted((p[k, 0], p[k + 1, 0])); y0, y1 = sorted((p[k, 1], p[k + 1, 1]))
+            for gi in range(int(x0 // G), int(x1 // G) + 1):
+                for gj in range(int(y0 // G), int(y1 // G) + 1):
+                    grid[(gi, gj)].append((ri, k))
+    deg = collections.Counter()
+    for r in roads:
+        deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+    nkey = [0]
+    def new_key():
+        nkey[0] += 1
+        return (-2.0e6 - nkey[0], 0.0)                              # key blocks: network.py cuts -1e6.., repair -2e6.., heal cuts -3e6.., joins -4e6..
+    cuts = collections.defaultdict(list)                          # road -> [(x, y, key)]
+    for (ri, si, rj, sj, x, y) in netutil.find_crossings(roads):
+        if abs(float(np.interp(si, S[ri], P[ri][:, 2])) - float(np.interp(sj, S[rj], P[rj][:, 2]))) > 3.0:
+            continue                                              # one road passes over / under the other: no junction
+        key = new_key()
+        cuts[ri].append((x, y, key)); cuts[rj].append((x, y, key))
+    ncross = len(cuts) // 2 + len(cuts) % 2
+    snapped = collections.Counter()
+    ext = {}                                                      # (road, side) -> (key, x, y, z): the end moves / grows to this point
+    free = [(ri, side) for ri, r in enumerate(roads) for side in (0, 1) if deg[tuple(r['a'] if side == 0 else r['b'])] == 1 and len(P[ri]) >= 2]
+    free.sort(key=lambda t: roads[t[0]]['cls'])
+    cosA = math.cos(SNAP_ANGLE)
+    for ri, side in free:
+        r = roads[ri]
+        key0 = tuple(r['a'] if side == 0 else r['b'])
+        if deg[key0] != 1:
+            continue
+        p = P[ri]
+        end = p[0] if side == 0 else p[-1]
+        nxt = p[min(3, len(p) - 1)] if side == 0 else p[max(len(p) - 4, 0)]
+        u = end[:2] - nxt[:2]
+        nu = float(np.hypot(*u))
+        if nu < 1e-6:
+            continue
+        u = u / nu
+        R = SNAP_M[r['cls']]
+        best = None
+        for di in range(-int(R // G) - 1, int(R // G) + 2):
+            for dj in range(-int(R // G) - 1, int(R // G) + 2):
+                for rj, k in grid.get((int(end[0] // G) + di, int(end[1] // G) + dj), ()):
+                    if rj == ri: continue
+                    a, b = P[rj][k], P[rj][k + 1]
+                    ab = b[:2] - a[:2]
+                    L2 = float(ab @ ab)
+                    if L2 < 1e-9: continue
+                    t = float(np.clip(((end[0] - a[0]) * ab[0] + (end[1] - a[1]) * ab[1]) / L2, 0.0, 1.0))
+                    q = a[:2] + ab * t
+                    v = q - end[:2]
+                    d = float(np.hypot(*v))
+                    if d > R: continue
+                    if d > 3.0 and float(u @ v) / d < cosA: continue
+                    zt_ = a[2] + t * (b[2] - a[2])
+                    if abs(zt_ - end[2]) > SNAP_DZ_BASE + SNAP_DZ_SLOPE * d: continue      # stacked hairpins are close in plan but a cliff apart
+                    score = d * (1.0 + 0.2 * max(0, roads[rj]['cls'] - r['cls']))
+                    if best is None or score < best[0]:
+                        best = (score, d, rj, k, t, q, zt_)
+        if best is None:
+            continue
+        _, d, rj, k, t, q, zq = best
+        sj = float(S[rj][k] + t * (S[rj][k + 1] - S[rj][k]))
+        Lj = float(S[rj][-1])
+        if sj < 3.0:
+            key = tuple(roads[rj]['a']); q = P[rj][0][:2]; zq = P[rj][0][2]
+        elif Lj - sj < 3.0:
+            key = tuple(roads[rj]['b']); q = P[rj][-1][:2]; zq = P[rj][-1][2]
+        else:
+            key = new_key()
+            cuts[rj].append((float(q[0]), float(q[1]), key))
+        ext[(ri, side)] = (key, float(q[0]), float(q[1]), float(zq), d)
+        deg[key0] -= 1; deg[key] += 1
+        snapped[r['cls']] += 1
+    out = []
+    for ri, r in enumerate(roads):
+        r = dict(r)
+        p = P[ri].copy()
+        for side in (0, 1):
+            e = ext.get((ri, side))
+            if e is None: continue
+            key, x, y, z, d = e
+            row = np.array([[x, y, z]])
+            if d < 0.8:
+                if side == 0: p[0] = row[0]
+                else: p[-1] = row[0]
+            else:
+                p = np.vstack([row, p]) if side == 0 else np.vstack([p, row])
+            r['a' if side == 0 else 'b'] = list(key)
+        r['pts'] = [[round(float(a), 2), round(float(b), 2), round(float(c), 2)] for a, b, c in p]
+        if ri not in cuts:
+            out.append(r); continue
+        d = _cum(p)
+        L = float(d[-1])
+        cs = sorted((_project_s(p, d, x, y), x, y, key) for x, y, key in cuts[ri])
+        keep = []
+        for c in cs:                                           # a road is not cut twice within 5 m, nor within 3 m of its ends
+            if c[0] < 3.0 or L - c[0] < 3.0: continue
+            if not keep or c[0] - keep[-1][0] >= 5.0: keep.append(c)
+        if not keep:
+            out.append(r); continue
+        bounds = [(0.0, tuple(r['a']))] + [(c[0], c[3]) for c in keep] + [(L, tuple(r['b']))]
+        def at(s_): return [float(np.interp(s_, d, p[:, k])) for k in range(3)]
+        for (s0, k0), (s1, k1) in zip(bounds[:-1], bounds[1:]):
+            mid = np.flatnonzero((d > s0 + 0.5) & (d < s1 - 0.5))
+            pts = [at(s0)] + [p[i].tolist() for i in mid] + [at(s1)]
+            r2 = dict(r); r2['a'] = list(k0); r2['b'] = list(k1)
+            r2['pts'] = [[round(a, 2), round(b, 2), round(c, 2)] for a, b, c in pts]
+            out.append(r2)
+    return out, ncross, snapped
+
+# ------------------------------------------------------------------------------------------------ 4b. loose ends left by the pads
+def trim_end(q, side, c, rad):
+    """q without the run of points at its `side` end that lies inside the disc (c, rad)."""
+    d = np.hypot(q[:, 0] - c[0], q[:, 1] - c[1])
+    inside = d < rad - 0.5
+    keep = np.ones(len(q), bool)
+    for i in (range(len(q)) if side == 0 else range(len(q) - 1, -1, -1)):
+        if inside[i]: keep[i] = False
+        else: break
+    return q[keep]
+
+
+def heal_trimmed(roads, trimmed, clusters, arm_of, terrain):
+    """After the pads were cut, roads were dropped and trimmed. Every road end that now touches nothing (no pad, no other road) reaches
+    for what lies ahead of it: a pad (it becomes another arm, trimmed to the pad edge) or the side of another road (that road is cut
+    there and a small three-way pad is made). A truck must be able to drive from one end of a road to the other.
+    Mutates roads / trimmed / clusters / arm_of; returns the number of ends joined, by class."""
+    G = 32.0
+    cosA = math.cos(SNAP_ANGLE)
+    keydeg = collections.Counter()
+    for ri in trimmed:
+        r = roads[ri]
+        for side, k in ((0, 'a'), (1, 'b')):
+            if (ri, side) not in arm_of: keydeg[tuple(r[k])] += 1
+    pgrid = collections.defaultdict(list)
+    for ci, cl in enumerate(clusters): pgrid[(int(cl.c[0] // G), int(cl.c[1] // G))].append(ci)
+    def pad_near(x, y, extra):
+        gi, gj = int(x // G), int(y // G)
+        return [ci for di in (-1, 0, 1) for dj in (-1, 0, 1) for ci in pgrid.get((gi + di, gj + dj), ())
+                if math.hypot(clusters[ci].c[0] - x, clusters[ci].c[1] - y) <= clusters[ci].r + extra]
+    grid = collections.defaultdict(list)
+    for ri, q in trimmed.items():
+        for k in range(len(q) - 1):
+            x0, x1 = sorted((q[k, 0], q[k + 1, 0])); y0, y1 = sorted((q[k, 1], q[k + 1, 1]))
+            for gi in range(int(x0 // G), int(x1 // G) + 1):
+                for gj in range(int(y0 // G), int(y1 // G) + 1):
+                    grid[(gi, gj)].append((ri, k))
+    free = []
+    for ri, q in trimmed.items():
+        for side in (0, 1):
+            if (ri, side) in arm_of: continue
+            if keydeg[tuple(roads[ri]['a' if side == 0 else 'b'])] >= 2: continue
+            e = q[0] if side == 0 else q[-1]
+            if pad_near(e[0], e[1], 8.0): continue
+            free.append((ri, side))
+    free.sort(key=lambda t: roads[t[0]]['cls'])
+    def ang_ok(cosv, d):
+        return d <= 3.0 or cosv >= (-1.0 if d <= 12.0 else (math.cos(math.radians(110.0)) if d <= 30.0 else cosA))
+    free_pos = {}
+    for ri, side in free:
+        qf = trimmed[ri]
+        ef = qf[0] if side == 0 else qf[-1]
+        nf = qf[min(3, len(qf) - 1)] if side == 0 else qf[max(len(qf) - 4, 0)]
+        uf = ef - nf; nuf = float(np.hypot(*uf))
+        if nuf > 1e-6: free_pos[(ri, side)] = (ef, uf / nuf)
+    fgrid = collections.defaultdict(list)
+    for key_, (ef, uf) in free_pos.items(): fgrid[(int(ef[0] // G), int(ef[1] // G))].append(key_)
+    joins = []
+    used_ends = set()
+    pad_snaps = []; side_snaps = collections.defaultdict(list)       # road -> [(s, x, y, free road, side)]
+    S = {ri: _cum(q) for ri, q in trimmed.items()}
+    taken = collections.defaultdict(list)                            # road -> s already used by a snap
+    healed = collections.Counter()
+    sources = set(); targets = set()
+    for ri, side in free:
+        r = roads[ri]
+        if ri in targets or (ri, side) in used_ends or (ri, side) not in free_pos: continue
+        q = trimmed[ri]
+        e, u = free_pos[(ri, side)]
+        R = SNAP_M[r['cls']]
+        ze = float(terrain.sample(e[0], e[1]))
+        best = None
+        # another loose end ahead: the two roads meet half way
+        for di in range(-int(R // G) - 1, int(R // G) + 2):
+            for dj in range(-int(R // G) - 1, int(R // G) + 2):
+                for key_ in fgrid.get((int(e[0] // G) + di, int(e[1] // G) + dj), ()):
+                    rj, sj_ = key_
+                    if rj == ri or key_ in used_ends or rj in sources or rj in targets: continue
+                    ef, uf = free_pos[key_]
+                    v = ef - e; d = float(np.hypot(*v))
+                    if d > R or d < 1e-6: continue
+                    if not ang_ok(float(u @ v) / d, d) or not ang_ok(float(uf @ (-v)) / d, d): continue
+                    if abs(float(terrain.sample(ef[0], ef[1])) - ze) > SNAP_DZ_BASE + 3.0 + SNAP_DZ_SLOPE * d: continue
+                    score = d * 0.7
+                    if best is None or score < best[0]: best = (score, 'end', key_, 0.0, 0.5 * (e + ef), d)
+        for di in range(-int(R // G) - 1, int(R // G) + 2):
+            for dj in range(-int(R // G) - 1, int(R // G) + 2):
+                for rj, k in grid.get((int(e[0] // G) + di, int(e[1] // G) + dj), ()):
+                    if rj == ri or rj not in trimmed or rj in sources: continue
+                    a, b = trimmed[rj][k], trimmed[rj][k + 1]
+                    ab = b - a; L2 = float(ab @ ab)
+                    if L2 < 1e-9: continue
+                    t = float(np.clip(((e[0] - a[0]) * ab[0] + (e[1] - a[1]) * ab[1]) / L2, 0.0, 1.0))
+                    qq = a + ab * t
+                    v = qq - e; d = float(np.hypot(*v))
+                    if d > R or not ang_ok(float(u @ v) / max(d, 1e-9), d): continue
+                    sj = float(S[rj][k] + t * (S[rj][k + 1] - S[rj][k]))
+                    Lj = float(S[rj][-1])
+                    if Lj < 9.0: continue
+                    sj = min(max(sj, 4.0), Lj - 4.0)             # never right at an end: a cut needs room on both sides
+                    kk = int(np.searchsorted(S[rj], sj, side='right') - 1); kk = min(max(kk, 0), len(S[rj]) - 2)
+                    tt = (sj - S[rj][kk]) / max(S[rj][kk + 1] - S[rj][kk], 1e-9)
+                    qq = trimmed[rj][kk] + (trimmed[rj][kk + 1] - trimmed[rj][kk]) * tt
+                    d = float(np.hypot(*(qq - e)))
+                    if d > R or abs(float(terrain.sample(qq[0], qq[1])) - ze) > SNAP_DZ_BASE + 3.0 + SNAP_DZ_SLOPE * d: continue
+                    if any(abs(sj - s0) < 8.0 for s0 in taken[rj]): continue
+                    score = d * (1.0 + 0.2 * max(0, roads[rj]['cls'] - r['cls']))
+                    if best is None or score < best[0]: best = (score, 'side', rj, sj, qq, d)
+        gi, gj = int(e[0] // G), int(e[1] // G)
+        for ci in pad_near(e[0], e[1], R + 1.0):
+            cl = clusters[ci]
+            if len(cl.arms) >= MAX_ARMS + 2: continue
+            v = cl.c[:2] - e; D = float(np.hypot(*v))
+            if not ang_ok(float(u @ v) / max(D, 1e-9), D): continue
+            if abs(float(terrain.sample(cl.c[0], cl.c[1])) - ze) > SNAP_DZ_BASE + 3.0 + SNAP_DZ_SLOPE * D: continue
+            score = max(D - cl.r, 0.0) * 0.8
+            if best is None or score < best[0]: best = (score, 'pad', ci, 0.0, cl.c[:2], D)
+        if best is None: continue
+        _, kind, tgt, sj, qq, d = best
+        if kind == 'end':
+            joins.append(((ri, side), tgt, qq)); used_ends.add((ri, side)); used_ends.add(tgt); sources.add(ri); sources.add(tgt[0])
+            healed[r['cls']] += 1
+            continue
+        if kind == 'pad':
+            pad_snaps.append((ri, side, tgt))
+        else:
+            taken[tgt].append(sj); targets.add(tgt)
+            side_snaps[tgt].append((sj, float(qq[0]), float(qq[1]), ri, side))
+        sources.add(ri)
+        healed[r['cls']] += 1
+    # --- two loose ends: both roads are carried to the middle point and share a key
+    for (ra, sa), (rb, sb), m in joins:
+        for rr_, ss_ in ((ra, sa), (rb, sb)):
+            q = trimmed[rr_]
+            trimmed[rr_] = np.vstack([m[None, :], q]) if ss_ == 0 else np.vstack([q, m[None, :]])
+        jk = [-4.0e6 - ra * 3.0 - sa, 0.0]
+        roads[ra]['a' if sa == 0 else 'b'] = jk; roads[rb]['a' if sb == 0 else 'b'] = list(jk)
+    # --- pads: the road end walks to the pad edge and becomes an arm
+    for ri, side, ci in pad_snaps:
+        cl = clusters[ci]
+        q = trimmed[ri]
+        e = q[0] if side == 0 else q[-1]
+        v = cl.c[:2] - e; D = float(np.hypot(*v))
+        stop = e + v / max(D, 1e-9) * max(D - cl.r, 0.0)
+        q2 = np.vstack([stop[None, :], q]) if side == 0 else np.vstack([q, stop[None, :]])
+        trimmed[ri] = q2
+        cl.arms.append((ri, side)); arm_of[(ri, side)] = ci
+    # --- road sides: cut the target road, new three-way pad
+    for rj, lst in side_snaps.items():
+        q = trimmed[rj]
+        S_j = _cum(q)
+        lst.sort()
+        pieces = []                                              # (polyline, arm-end info)
+        cuts = [0.0] + [t[0] for t in lst] + [float(S_j[-1])]
+        new_ids = []
+        for n in range(len(cuts) - 1):
+            s0, s1 = cuts[n], cuts[n + 1]
+            mid = np.flatnonzero((S_j > s0 + 0.01) & (S_j < s1 - 0.01))
+            a_pt = np.array([np.interp(s0, S_j, q[:, 0]), np.interp(s0, S_j, q[:, 1])])
+            b_pt = np.array([np.interp(s1, S_j, q[:, 0]), np.interp(s1, S_j, q[:, 1])])
+            pieces.append(np.vstack([a_pt[None, :], q[mid], b_pt[None, :]]))
+        base = roads[rj]
+        old_arm = {side: arm_of.pop((rj, side), None) for side in (0, 1)}
+        copies = [dict(base) for _ in pieces]
+        idxs = [rj] + [len(roads) + n for n in range(len(pieces) - 1)]
+        roads[rj] = copies[0]
+        for n in range(1, len(pieces)): roads.append(copies[n])
+        for n, pi in enumerate(idxs):
+            xy = pieces[n]
+            trimmed[pi] = xy
+            zz = terrain.sample(xy[:, 0], xy[:, 1])
+            roads[pi]['pts'] = [[float(x), float(y), float(z)] for x, y, z in zip(xy[:, 0], xy[:, 1], zz)]
+            roads[pi]['a'] = list(base['a']) if n == 0 else [-3.0e6 - pi * 2.0, 0.0]
+            roads[pi]['b'] = list(base['b']) if n == len(idxs) - 1 else [-3.0e6 - pi * 2.0 - 1.0, 0.0]
+        if old_arm[0] is not None:
+            ci = old_arm[0]; clusters[ci].arms = [(idxs[0], 0) if t == (rj, 0) else t for t in clusters[ci].arms]; arm_of[(idxs[0], 0)] = ci
+        if old_arm[1] is not None:
+            ci = old_arm[1]; clusters[ci].arms = [(idxs[-1], 1) if t == (rj, 1) else t for t in clusters[ci].arms]; arm_of[(idxs[-1], 1)] = ci
+        for n, (sj, qx, qy, ri, side) in enumerate(lst):
+            c = np.array([qx, qy])
+            wmax = max(roads[rj]['width'], roads[ri]['width'])
+            rr = max(netutil.footprint_radius(roads[rj]), netutil.footprint_radius(roads[ri])) + 0.8
+            cl = Cluster([]); cl.c = np.array([qx, qy, float(terrain.sample(qx, qy))]); cl.r = rr; cl.w = wmax; cl.z0 = float(cl.c[2])
+            ci = len(clusters); clusters.append(cl)
+            left, right = idxs[n], idxs[n + 1]
+            cl.arms = [(left, 1), (right, 0), (ri, side)]
+            for t in cl.arms: arm_of[t] = ci
+            trimmed[left] = trim_end(trimmed[left], 1, c, rr)
+            trimmed[right] = trim_end(trimmed[right], 0, c, rr)
+            q_i = trimmed[ri]
+            if len(q_i) == 0: continue
+            q_i = np.vstack([c[None, :], q_i]) if side == 0 else np.vstack([q_i, c[None, :]])
+            trimmed[ri] = trim_end(q_i, side, c, rr)
+    for ri in [ri for ri, q in trimmed.items() if len(q) < 2]:
+        for side in (0, 1):
+            ci = arm_of.pop((ri, side), None)
+            if ci is not None: clusters[ci].arms = [t for t in clusters[ci].arms if t != (ri, side)]
+        del trimmed[ri]
+    return healed
+
+
+# ------------------------------------------------------------------------------------------------ 2-3. clusters and arms
+class Cluster:
+    def __init__(self, members):
+        self.members = members
+        self.arms = []                                         # accepted (road, side)
+        self.c = None; self.r = 0.0; self.w = 0.0; self.z = 0.0; self.z0 = None
 
 
 def main():
+    t0 = time.time()
     data = json.load(open(os.path.join(OUT, 'kumaon_roads_raw.json')))
     roads = data['roads']
-    ends = {}
+    n0 = len(roads)
+    key_components(roads, 'raw input', max_cls=2); key_components(roads, 'raw input', max_cls=4)
+    roads, ncross, snapped = repair_network(roads)
+    key_components(roads, 'after repair', max_cls=2); key_components(roads, 'after repair', max_cls=4)
+    print(f'{ncross} crossings without a junction; {sum(snapped.values())} loose road ends joined to a road ahead ({dict(snapped)}); {n0} -> {len(roads)} road pieces ({time.time() - t0:.0f} s)', flush=True)
+    terrain = Terrain()
+
+    ends = collections.defaultdict(list)
     for ri, r in enumerate(roads):
-        for side, key in ((0, tuple(r['a'])), (1, tuple(r['b']))):
-            ends.setdefault(key, []).append((ri, side))
-    nodes = [k for k, v in ends.items() if len(v) >= 3]
+        ends[tuple(r['a'])].append((ri, 0)); ends[tuple(r['b'])].append((ri, 1))
+    nodes = []
+    for k, v in ends.items():
+        if len(v) >= 3:
+            nodes.append(k)
+        elif len(v) == 2 and v[0][0] != v[1][0] and abs(roads[v[0][0]]['width'] - roads[v[1][0]]['width']) >= WIDTH_STEP_M:
+            nodes.append(k)
     pos = {k: np.mean([roads[ri]['pts'][0 if side == 0 else -1][:3] for ri, side in ends[k]], axis=0) for k in nodes}
-    # greedy bounded clustering: a node joins a cluster only if it lies within MERGE_M of that cluster's centre
-    # (no chaining: a town's street grid must not become one giant pad)
-    order = sorted(nodes, key=lambda k: -len(ends[k]))
+    wnode = {k: max(roads[ri]['width'] for ri, _ in ends[k]) for k in nodes}
+
+    # greedy bounded clustering on a hash grid: a node joins a cluster only if it lies within its merge distance of that cluster's
+    # centre (no chaining)
+    order = sorted(nodes, key=lambda k: (-len(ends[k]), -wnode[k]))
+    G = MERGE_MAX_M
+    grid = collections.defaultdict(list)
     centres, members_of = [], []
+    def gcell(c): return int(c[0] // G), int(c[1] // G)
     for k in order:
-        best, bd = -1, MERGE_M
-        for ci, c in enumerate(centres):
-            d = float(np.hypot(*(pos[k][:2] - c[:2])))
-            if d < bd: best, bd = ci, d
+        px, py = pos[k][0], pos[k][1]
+        gi, gj = int(px // G), int(py // G)
+        reach = min(MERGE_MAX_M, MERGE_BASE_M + MERGE_PER_WIDTH * wnode[k])
+        best, bd = -1, reach
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for ci in grid.get((gi + di, gj + dj), ()):
+                    d = math.hypot(px - centres[ci][0], py - centres[ci][1])
+                    if d < bd: best, bd = ci, d
         if best < 0:
-            centres.append(pos[k].copy()); members_of.append([k])
+            centres.append(pos[k].copy()); members_of.append([k]); grid[(gi, gj)].append(len(centres) - 1)
         else:
+            old = gcell(centres[best])
             members_of[best].append(k)
             centres[best] = np.mean([pos[m] for m in members_of[best]], axis=0)
-    clusters = {i: m for i, m in enumerate(members_of)}
+            new = gcell(centres[best])
+            if new != old:
+                grid[old].remove(best); grid[new].append(best)
 
-    junctions = []
-    trims = {}     # (road index, side) -> (centre xy, radius, z)
-    for members in clusters.values():
-        P = np.array([pos[k] for k in members])
-        c = P.mean(axis=0)
-        touching = [(ri, side) for k in members for ri, side in ends[k]]
+    def geom(members):
+        P = np.array([pos[k] for k in members]); c = P.mean(axis=0)
+        touching = [e for k in members for e in ends[k]]
         wmax = max(roads[ri]['width'] for ri, _ in touching)
         spread = float(np.max(np.hypot(P[:, 0] - c[0], P[:, 1] - c[1]))) if len(P) > 1 else 0.0
-        radius = min(wmax * 0.5 + spread + 1.0, wmax * 0.5 + 12.0)
-        junctions.append(dict(x=round(float(c[0]), 2), y=round(float(c[1]), 2), z=round(float(c[2]), 2),
-                              r=round(radius, 2), n=len(touching)))
-        for ri, side in touching: trims[(ri, side)] = (c, radius)
-    # roads entirely inside one pad (tiny links) disappear; others are trimmed at the pad edge
-    out_roads, dropped = [], 0
+        return c, min(wmax * 0.5 + spread + 1.0, wmax * 0.5 + PAD_CAP_M), wmax
+    # merge clusters whose pad discs overlap (repeat: merging grows the discs)
+    for it in range(10):
+        gm = [geom(m) for m in members_of]
+        cg = collections.defaultdict(list)
+        for i, (c, r, w) in enumerate(gm): cg[(int(c[0] // 64), int(c[1] // 64))].append(i)
+        parent = list(range(len(members_of)))
+        def find(a):
+            while parent[a] != a: parent[a] = parent[parent[a]]; a = parent[a]
+            return a
+        gmem = {i: list(m) for i, m in enumerate(members_of)}
+        merged = 0
+        for i, (c, r, w) in enumerate(gm):
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    for j in cg.get((int(c[0] // 64) + di, int(c[1] // 64) + dj), ()):
+                        if j <= i: continue
+                        if math.hypot(c[0] - gm[j][0][0], c[1] - gm[j][0][1]) < r + gm[j][1] + MERGE_GAP_M:
+                            a, b = find(i), find(j)
+                            if a == b: continue
+                            mem = gmem[a] + gmem[b]
+                            Pm = np.array([pos[k] for k in mem]); cm = Pm.mean(axis=0)
+                            if float(np.max(np.hypot(Pm[:, 0] - cm[0], Pm[:, 1] - cm[1]))) > SPREAD_CAP_M:
+                                continue                                # a chain of pads along a road must not become one giant pad
+                            parent[b] = a; gmem[a] = mem; merged += 1
+        if not merged: break
+        groups = collections.defaultdict(list)
+        for i, m in enumerate(members_of): groups[find(i)].extend(m)
+        members_of = list(groups.values())
+    clusters = []
+    for m in members_of:
+        cl = Cluster(m); cl.c, cl.r, cl.w = geom(m)
+        clusters.append(cl)
+    print(f'{len(nodes)} junction nodes -> {len(clusters)} pads, none overlapping ({time.time() - t0:.0f} s)', flush=True)
+
+    # ---- arms: direction of every road leaving a pad; too many / too close arms: the lower-priority roads give way
+    dropped = set()
+    def arm_angle(ri, side, cl):
+        """Direction (angle) in which a road leaves a pad, measured where it clears the pad by 5 m; a road shorter than that is measured
+        at its far end. None = the road lies inside the pad (nothing sticks out beyond its edge): the pad replaces it."""
+        p = np.asarray(roads[ri]['pts'], np.float64)[:, :2]
+        if side == 1: p = p[::-1]
+        d = np.hypot(p[:, 0] - cl.c[0], p[:, 1] - cl.c[1])
+        out = np.flatnonzero(d >= cl.r + 5.0)
+        if len(out):
+            v = p[out[0]] - cl.c[:2]
+        else:
+            k = int(np.argmax(d))
+            if d[k] <= cl.r + 0.5: return None
+            v = p[k] - cl.c[:2]
+        return math.atan2(v[1], v[0])
+    n_pruned = 0; n_inside = 0
+    inside_of = collections.defaultdict(list)
+    loss = collections.defaultdict(collections.Counter)         # stage -> class -> roads lost
+    for cl in sorted(clusters, key=lambda c: -sum(len(ends[k]) for k in c.members)):
+        cand = []
+        for k in cl.members:
+            for ri, side in ends[k]:
+                if ri in dropped: continue
+                a = arm_angle(ri, side, cl)
+                if a is None:                                   # a link that lies inside the pad: the pad replaces it ...
+                    dropped.add(ri); n_inside += 1; loss['inside a pad'][roads[ri]['cls']] += 1; inside_of[id(cl)].append(ri)
+                else: cand.append((prio(roads[ri]), ri, side, a))
+        cand.sort(key=lambda t: t[0])
+        rho = cl.r + 5.0
+        acc = []
+        for _, ri, side, a in cand:
+            r = roads[ri]
+            fp = netutil.footprint_radius(r)
+            ok = len(acc) < MAX_ARMS
+            if ok:
+                for _, rj, sj, aj in acc:
+                    if rj == ri: continue                       # both ends of one road may touch the same pad
+                    gap = ARM_OVERLAP * (fp + netutil.footprint_radius(roads[rj])) + 0.3
+                    dth = abs(math.atan2(math.sin(a - aj), math.cos(a - aj)))
+                    if dth < 2.0 * math.asin(min(1.0, gap / (2.0 * rho))):
+                        # a fork that parts company further out keeps its place; only a road that lies on top of the winner is a duplicate
+                        if run_along(roads[ri]['pts'], roads[rj]['pts'], 0.8 * (fp + netutil.footprint_radius(roads[rj]))) >= DUP_SHARE:
+                            ok = False; break
+            if ok: acc.append((None, ri, side, a))
+            else:
+                dropped.add(ri); n_pruned += 1; loss['crowded pad'][r['cls']] += 1
+        cl.arms = [(ri, side) for _, ri, side, _ in acc]
+        if DEBUG_PT and math.hypot(cl.c[0] - DEBUG_PT[0], cl.c[1] - DEBUG_PT[1]) < 40:
+            print('  cluster at (%.0f, %.0f) r %.1f members %d: %d candidates, %d accepted' % (cl.c[0], cl.c[1], cl.r, len(cl.members), len(cand), len(acc)))
+            for pr, ri, side, a in cand:
+                print('     road %5d cls %d side %d len %3d pts angle %6.1f %s' % (ri, roads[ri]['cls'], side, len(roads[ri]['pts']), math.degrees(a), 'ACCEPTED' if any(x[1] == ri and x[2] == side for x in acc) else 'rejected'))
+    all_clusters = clusters
+    clusters = [cl for cl in clusters if len([1 for ri, _ in cl.arms if ri not in dropped]) >= 2]
+    for cl in clusters:
+        cl.arms = [(ri, side) for ri, side in cl.arms if ri not in dropped]
+        ws = [roads[ri]['width'] for ri, _ in cl.arms]
+        if len(cl.arms) == 2 and abs(ws[0] - ws[1]) < WIDTH_STEP_M and len({ri for ri, _ in cl.arms}) == 2:
+            cl.arms = []                                        # an ordinary joint, no pad
+    clusters = [cl for cl in clusters if cl.arms]
+    # ... but a link inside a pad that is NOT built (too few arms, or an ordinary joint) must stay: it is what joined the roads on either side
+    kept_ids = {id(cl) for cl in clusters}
+    needed = {ri for cid, lst in inside_of.items() if cid in kept_ids for ri in lst}
+    restored = 0
+    for cid, lst in inside_of.items():
+        if cid in kept_ids: continue
+        for ri in lst:
+            if ri not in needed and ri in dropped:
+                dropped.discard(ri); restored += 1
+    if restored: print(f'{restored} links inside pads that were not built are kept')
+    print(f'{n_inside} links inside pads and {n_pruned} roads that gave way at crowded pads; {len(clusters)} pads kept ({time.time() - t0:.0f} s)', flush=True)
+
+    # ---- trim every road at the pad edge
+    arm_of = {}                                                 # (road, side) -> cluster index
+    for ci, cl in enumerate(clusters):
+        for ri, side in cl.arms: arm_of[(ri, side)] = ci
+    alive_ = {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in range(len(roads)) if ri not in dropped}
+    key_components(roads, 'after arm pruning (before trim)', alive_, 2); key_components(roads, 'after arm pruning (before trim)', alive_, 4)
+    # which dropped roads (class 3+) mattered: a road whose two ends were in different components before it was dropped
+    trimmed = {}
+    swallowed = 0
+    merge_pairs = []
     for ri, r in enumerate(roads):
+        if ri in dropped: continue
         p = np.asarray(r['pts'], np.float64)
         keep = np.ones(len(p), bool)
         for side in (0, 1):
-            t = trims.get((ri, side))
-            if t is None: continue
-            c, rad = t
-            d = np.hypot(p[:, 0] - c[0], p[:, 1] - c[1])
-            inside = d < rad - 0.5
-            # trim only the run of points from this end that is inside the pad
+            ci = arm_of.get((ri, side))
+            if ci is None: continue
+            cl = clusters[ci]
+            d = np.hypot(p[:, 0] - cl.c[0], p[:, 1] - cl.c[1])
+            inside = d < cl.r - 0.5
             idx = range(len(p)) if side == 0 else range(len(p) - 1, -1, -1)
             for i in idx:
                 if inside[i]: keep[i] = False
                 else: break
-            # ease the end height onto the pad over 20 m
-            kept = np.where(keep)[0]
-            if len(kept) == 0: break
-            e = kept[0] if side == 0 else kept[-1]
-            for j in range(len(p)):
-                dist = np.hypot(p[j, 0] - p[e, 0], p[j, 1] - p[e, 1])
-                if dist < 20.0 and keep[j]:
-                    w = 1.0 - dist / 20.0
-                    p[j, 2] = p[j, 2] * (1 - w) + c[2] * w
         q = p[keep]
-        if len(q) < 2: dropped += 1; continue
-        r2 = dict(r); r2['pts'] = [[round(float(x), 2), round(float(y), 2), round(float(z), 2)] for x, y, z in q]
-        out_roads.append(r2)
-    data2 = dict(data); data2['roads'] = out_roads; data2['junctions'] = junctions
+        if len(q) < 2:
+            swallowed += 1; loss['trimmed away'][r['cls']] += 1
+            ca, cb = arm_of.get((ri, 0)), arm_of.get((ri, 1))
+            if ca is not None and cb is not None and ca != cb: merge_pairs.append((ri, ca, cb))     # two pads with nothing between them: one pad
+            continue
+        xy, _ = resample(limit_curvature(q, RMIN[r['cls']])[:, :2], 4.0)       # the limiter bunches points up: even them out again
+        trimmed[ri] = xy
+    keep_full = set()
+    if merge_pairs:
+        par = list(range(len(clusters)))
+        def fnd(a):
+            while par[a] != a: par[a] = par[par[a]]; a = par[a]
+            return a
+        circ = {ci: (np.array(cl.c[:2], float), float(cl.r)) for ci, cl in enumerate(clusters)}      # enclosing circle per merged group
+        for ri_, a_, b_ in merge_pairs:
+            ra_, rb_ = fnd(a_), fnd(b_)
+            if ra_ == rb_: continue
+            (c1, r1), (c2, r2) = circ[ra_], circ[rb_]
+            dd = float(np.hypot(*(c2 - c1)))
+            rn = 0.5 * (dd + r1 + r2)
+            if rn > MERGE_RADIUS_CAP_M:
+                keep_full.add(ri_); continue                        # too big a pad: the road stays as a short link instead
+            cn = c1 + (c2 - c1) * ((rn - r1) / max(dd, 1e-9)) if dd > 1e-9 else c1
+            par[rb_] = ra_; circ[ra_] = (cn, rn)
+        groups = collections.defaultdict(list)
+        for ci in range(len(clusters)): groups[fnd(ci)].append(ci)
+        for root, members in groups.items():
+            if len(members) < 2: continue
+            cs = [clusters[m] for m in members]
+            cn, rn = circ[root]
+            big = clusters[root]
+            big.arms = [t for c in cs for t in c.arms]
+            z_ = np.mean([c.c[2] for c in cs]) if len(cs[0].c) > 2 else 0.0
+            big.c = np.array([cn[0], cn[1], z_]); big.r = rn
+            big.w = max(c.w for c in cs); big.members = [k for c in cs for k in c.members]
+            if big.z0 is None: big.z0 = float(z_)
+            for m in members:
+                if m != root: clusters[m].arms = []
+            for t in big.arms: arm_of[t] = root
+        merged_n = sum(len(m) - 1 for m in groups.values())
+        print(f'{merged_n} pads merged because the road between them was trimmed away; {len(keep_full)} such roads kept as short links')
+        for ri_ in keep_full:                                       # keep the link between two pads that cannot merge
+            r_ = roads[ri_]; p_ = np.asarray(r_['pts'], np.float64)
+            xy_, _ = resample(p_[:, :2], 4.0)
+            trimmed[ri_] = xy_
+    print(f'{swallowed} short links swallowed by pads; {len(trimmed)} roads kept ({time.time() - t0:.0f} s)', flush=True)
+    key_components(roads, 'after pads/trim (before heal)', {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in trimmed}, 2)
+    key_components(roads, 'after pads/trim (before heal)', {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in trimmed}, 4)
+    healed = heal_trimmed(roads, trimmed, clusters, arm_of, terrain)
+    n_smooth = smooth_joints(roads, trimmed, arm_of)
+    print(f'{n_smooth} sharp corners between two roads smoothed across the joint')
+    for ri in list(trimmed): trimmed[ri] = clean_polyline(trimmed[ri])
+    # sanity: every arm of a pad must end near that pad
+    far_arms = 0
+    for ci, cl in enumerate(clusters):
+        for ri_, sd_ in cl.arms:
+            q_ = trimmed.get(ri_)
+            if q_ is None or len(q_) == 0: continue
+            e_ = q_[0] if sd_ == 0 else q_[-1]
+            if math.hypot(e_[0] - cl.c[0], e_[1] - cl.c[1]) > cl.r + 40.0:
+                far_arms += 1
+                if far_arms <= 4: print('  FAR ARM: pad %d at (%.0f, %.0f) r %.1f members %d arms %d; road %d side %d ends at (%.0f, %.0f); road cls %d keys %s %s; arm_of says %s' % (ci, cl.c[0], cl.c[1], cl.r, len(cl.members), len(cl.arms), ri_, sd_, e_[0], e_[1], roads[ri_]['cls'], roads[ri_]['a'], roads[ri_]['b'], arm_of.get((ri_, sd_))))
+    print(f'  far arms after heal: {far_arms}')
+    key_components(roads, 'after heal', {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in trimmed}, 2)
+    key_components(roads, 'after heal', {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in trimmed}, 4)
+    print(f'{sum(healed.values())} loose ends left by the pads joined to a pad or a road ({dict(sorted(healed.items()))}); {len(clusters)} pads, {len(trimmed)} roads ({time.time() - t0:.0f} s)', flush=True)
+
+    # ---- heights: one z per pad / joint, solved over the network so every road can reach its neighbours within its grade
+    node_of = {}                                                # (road, side) -> node id
+    nz, nrank = {}, {}
+    for ci, cl in enumerate(clusters):
+        zs = [pos[k][2] for k in cl.members] or [cl.z0]
+        nz[('c', ci)] = float(np.mean(zs)); nrank[('c', ci)] = 9
+    for ri, q in trimmed.items():
+        r = roads[ri]
+        for side, key in ((0, tuple(r['a'])), (1, tuple(r['b']))):
+            nid = ('c', arm_of[(ri, side)]) if (ri, side) in arm_of else ('k', key)
+            node_of[(ri, side)] = nid
+            if nid[0] == 'k':
+                nz.setdefault(nid, [])
+                nz[nid].append(r['pts'][0 if side == 0 else -1][2])
+            nrank[nid] = min(nrank.get(nid, 9), r['cls'])
+    for nid, v in list(nz.items()):
+        if isinstance(v, list): nz[nid] = float(np.mean(v))
+    deg = collections.Counter(nid for nid in node_of.values())
+    rl = {ri: seg_len(q) for ri, q in trimmed.items()}
+    z0 = dict(nz)
+    for sweep in range(300):
+        worst = 0.0
+        for ri in trimmed:
+            na, nb = node_of[(ri, 0)], node_of[(ri, 1)]
+            if na == nb: continue
+            lim = GRADE[roads[ri]['cls']] * 0.97 * max(rl[ri], 1.0)
+            dz = nz[nb] - nz[na]
+            ex = abs(dz) - lim
+            if ex <= 1e-3: continue
+            worst = max(worst, ex)
+            sgn = 1.0 if dz > 0 else -1.0
+            ra, rb = nrank[na], nrank[nb]
+            if ra < rb: nz[nb] -= sgn * ex                      # the major road keeps its height, the minor one adapts
+            elif rb < ra: nz[na] += sgn * ex
+            else: nz[na] += sgn * ex * 0.5; nz[nb] -= sgn * ex * 0.5
+            for nid in (na, nb):                                # but never far from the ground it stands on
+                lim_ = MAX_NODE_SHIFT_M[min(nrank[nid], 4)]
+                nz[nid] = min(max(nz[nid], z0[nid] - lim_), z0[nid] + lim_)
+        if worst < 0.01: break
+    moved = np.array([abs(nz[k] - z0[k]) for k in nz])
+    print(f'height solve: {sweep + 1} sweeps, {len(nz)} nodes, moved > 0.5 m: {(moved > 0.5).sum()}, max {moved.max():.1f} m ({time.time() - t0:.0f} s)', flush=True)
+
+    # ---- profiles again with the solved end heights
+    out = []
+    steep = 0
+    too_deep = 0
+    for ri, q in trimmed.items():
+        r = dict(roads[ri]); r['uid'] = int(ri)
+        na, nb = node_of[(ri, 0)], node_of[(ri, 1)]
+        free_a = deg[na] < 2 and na[0] == 'k'; free_b = deg[nb] < 2 and nb[0] == 'k'
+        za = None if free_a else nz[na]; zb = None if free_b else nz[nb]
+        dsq = np.maximum(np.hypot(*np.diff(q[:, :2], axis=0).T), 0.3)
+        zt = terrain.sample(q[:, 0], q[:, 1])
+        if r.get('bridge') or r.get('tunnel'):
+            a_, b_ = (za if za is not None else zt[0]), (zb if zb is not None else zt[-1])
+            zr = np.linspace(a_, b_, len(q))
+        else:
+            zr = fit_pinned(zt, dsq, GRADE[r['cls']], za, zb)
+        diff = zr - zt
+        sl = np.abs(np.diff(zr)) / dsq if len(zr) > 1 else np.zeros(1)
+        if sl.max() > GRADE[r['cls']] * 1.10: steep += 1
+        r['pts'] = [[round(float(x), 2), round(float(y), 2), round(float(z), 2)] for x, y, z in zip(q[:, 0], q[:, 1], zr)]
+        r['max_cut'] = round(float(-diff.min()), 2); r['max_fill'] = round(float(diff.max()), 2)
+        r.pop('routed', None); r.pop('needs_switchbacks', None)
+        if seg_len(r['pts']) < 1.5:
+            loss['stub under 1.5 m'][r['cls']] += 1; continue
+        if r['cls'] >= 3 and max(r['max_cut'], r['max_fill']) > EARTHWORK_MAX_M:
+            too_deep += 1; loss['earthwork'][r['cls']] += 1; continue                              # a village lane is not worth a 15 m cutting
+        out.append(r)
+    cut = np.array([r['max_cut'] for r in out]); fill = np.array([r['max_fill'] for r in out])
+    print(f'{too_deep} minor roads dropped for needing more than {EARTHWORK_MAX_M:.0f} m of cut or fill')
+    print(f'{len(out)} profiles refitted: grade still > 10 % over the limit on {steep}; cut p95 {np.percentile(cut, 95):.1f} max {cut.max():.1f}, '
+          f'fill p95 {np.percentile(fill, 95):.1f} max {fill.max():.1f} ({time.time() - t0:.0f} s)', flush=True)
+
+    junctions = []
+    for ci, cl in enumerate(clusters):
+        if len(cl.arms) < 2: continue
+        junctions.append(dict(x=round(float(cl.c[0]), 2), y=round(float(cl.c[1]), 2), z=round(nz[('c', ci)], 2), r=round(cl.r, 2),
+                              n=len(cl.arms), w=round(cl.w, 2), cls=int(min(roads[ri]['cls'] for ri, _ in cl.arms)),
+                              arms=[[int(ri), int(side)] for ri, side in cl.arms]))
+
+    # ---- pass 2: nothing lies on top of a higher-priority road outside the pads
+    for it in range(3):
+        pairs, cells = netutil.conflicts(out, junctions)
+        kill = set()
+        for (a, b), c in pairs.items():
+            la = prio(out[a]) > prio(out[b]) or (prio(out[a]) == prio(out[b]) and a > b)
+            loser, win = (a, b) if la else (b, a)
+            if loser in kill or win in kill: continue
+            lr = out[loser]
+            ov = c * 4.0 / (2.0 * netutil.footprint_radius(lr))
+            if ov >= max(OVERLAP_DROP_M, 0.12 * seg_len(lr['pts'])): kill.add(loser)
+        print(f'overlap pass {it + 1}: {cells} conflict cells, {len(pairs)} pairs, {len(kill)} roads dropped ({time.time() - t0:.0f} s)', flush=True)
+        if not kill: break
+        for i in kill: loss['overlap pass'][out[i]['cls']] += 1
+        out = [r for i, r in enumerate(out) if i not in kill]
+
+    for stage, cnt in loss.items(): print('  lost at %-14s: %s' % (stage, dict(sorted(cnt.items()))))
+    alive = {r['uid'] for r in out}
+    for j in junctions: j['arms'] = [a for a in j['arms'] if a[0] in alive]; j['n'] = len(j['arms'])
+    junctions = [j for j in junctions if len(j['arms']) >= 2]
+    data2 = dict(data); data2['roads'] = out; data2['junctions'] = junctions
     json.dump(data2, open(os.path.join(OUT, 'kumaon_roads.json'), 'w'))
-    print(f'{len(nodes)} junction points -> {len(junctions)} pads (merged within {MERGE_M:.0f} m); '
-          f'{len(out_roads)} roads kept, {dropped} links swallowed by pads')
+    arms = np.array([j['n'] for j in junctions])
+    km = collections.Counter()
+    for r in out: km[CLASSES[r['cls']]['name']] += seg_len(r['pts']) / 1000
+    print(f'{len(out)} roads ({", ".join(f"{k} {v:.0f} km" for k, v in km.items())}), {len(junctions)} pads (arms: median {np.median(arms):.0f}, '
+          f'max {arms.max()}), written to kumaon_roads.json ({time.time() - t0:.0f} s)')
 
 
 if __name__ == '__main__':
