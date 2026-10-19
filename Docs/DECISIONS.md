@@ -4,6 +4,49 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-10-19
+
+**D13 Roads: our own road system (HtsRoads) replaces RoadBuilder and the first-version HtsRoad (supersedes D12)**
+- Producer, 2026-10-19: "if the road builder plugin has issues build our own plugin ... roads should be finished today";
+  all road types, tunnels where needed, award-level realism + optimisation, roads not uniformly good (potholes, broken
+  stretches, a little off-road), barriers one-sided with variation at real size.
+- Evidence (road audit `Tools/kumaon/ue_road_audit.py`, 378 RoadBuilder roads, 16,270 samples): only 79 % of centre-line
+  samples hit the road mesh, 19.6 % hit the terrain (terrain at / above the road), 21 % of neighbouring samples jump more
+  than 10 cm, junction links 69 % on road (worst 0 %), design grade spikes to 95 %; and two road systems (RoadBuilder + the
+  old procedural HtsRoad) were drawn on top of each other. RoadBuilder's limits from D12 still stand (one actor streams as one
+  block, minutes per rebuild, unmaintained, junction code needed patches 1-12 in THIRD_PARTY.md).
+- Decision: one pipeline we own end to end. `Tools/roads/roadspec.py` (class table) -> `network.py` (all OSM classes, overlap
+  removal) -> `finalize_roads.py` (junction clusters) -> `Tools/kumaon/carve.py` (terrain carved to OUR roads: cut 1:0.8, fill
+  1:1.8) -> `Tools/roads/gen_roads.py` (Python/numpy: swept cross-sections, junction pads with rounded corners or a convex-hull
+  fallback, skirts, condition model) -> per-cell `.hrc` files -> editor plugin `Plugins/HtsRoads` (C++, editor only) imports one
+  static mesh per 256 m cell (no Nanite, no distance field, complex collision used as simple, CPU access on) and spawns the cell
+  actors in `Roads_Generated`. Python for geometry because it iterates in seconds and is testable offline; C++ only for the
+  import. Plain static meshes, not Nanite: a road cell is about 3,000 triangles, Nanite would add cost and a collision
+  fallback mesh for nothing.
+- Condition model (`Tools/roads/condition.py`): every road gets a condition 0..1 that varies along its length (class sets the
+  range); poor stretches get a 13-column cross-section with real geometry (potholes, crumbled edges, sunken patches, debris on
+  the verge, 1.0 m stations) so the truck feels it; wear, edge dirt and gravel / dirt blend ride in vertex colour for the road
+  material. R8 stays: debris sits on the verge and intrudes at most into the outer third of the lane, low enough to drive over.
+- Barriers (producer feedback, replaces the identical yellow-black blocks on both edges): valley side only (plus the outer edge
+  of hairpins), type by drop height and class (continuous masonry / concrete parapet wall, white-and-black guard stones, W-beam
+  crash barrier on NH), irregular lengths and gaps, leaning / missing pieces, faded paint, BRO yellow-black only on some
+  stretches; the hill side gets a breast wall and drain. Real sizes (parapet 0.8-1.0 m high, 0.4-0.5 m thick). Not built yet.
+- Verified so far: the new network audit (`Tools/roads/ue_roads_audit.py`) 100 % of centre-line samples on a road mesh, mesh
+  height equals the design height to 0.000 m, steps above 10 cm 2.5 % (was 21 %). Terrain still disagreed in 5.6 % (it was
+  carved to the old RoadBuilder lines): fixed by carving to our roads.
+- Others: ETS2 builds roads from cross-section templates + junction prefabs; City Sample and Police Simulator bake generated
+  roads into chunked static meshes streamed per cell.
+
+**D14 Water plugin: bodies spawned by script never render; parked, fallback decided**
+- Findings (2026-10-19): script-spawned WaterBody actors get no water / water-info / static-mesh materials (only the editor's
+  actor factory sets them: WaterBodyActorFactory.cpp); after applying all of them the zone's `WaterInfoTextureArray` is still
+  never created (`AWaterZone::UpdateWaterInfoTexture` returns early), in the editor and in Play, so no water tile is drawn.
+  Surface queries work (depth 1.2 m at a Kali Rau point), so the bodies exist; only rendering is dead. 83 of 94 lakes and 85 %
+  of the river points lie above the carved bed, so the data is fine.
+- Decision: park water until roads are done. If the plugin cannot be made to render quickly, rivers and lakes become our own
+  baked meshes per cell (the road pipeline's pattern: ribbons from the river splines at the water level, flow in the material),
+  with no dependency on the water zone.
+
 ## 2026-10-18
 
 **D12 Roads: RoadBuilder becomes an editor-only generator; the game streams baked per-cell meshes**

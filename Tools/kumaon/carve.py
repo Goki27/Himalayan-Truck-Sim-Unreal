@@ -13,12 +13,16 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 from pngio import write_png
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'roads'))
+from roadspec import CLASSES as _CLASSES
+CLASS_SHOULDER = {k: v['shoulder'] for k, v in _CLASSES.items()}      # one table for the carve and the road meshes
 
 OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
-SHOULDER_M = 1.5          # gravel shoulder beyond the carriageway each side (game metres)
+SHOULDER_M = 1.5          # gravel shoulder beyond the carriageway each side (game metres); per class from Tools/roads/roadspec.py
 DRAIN_M = 1.0             # flat drain strip before the cut face
-CUT_SLOPE = 1.0 / 0.6     # metres up per metre out (59 deg)
-FILL_SLOPE = 1.0 / 1.5    # metres down per metre out (34 deg)
+CUT_SLOPE = 1.0 / 0.8     # metres up per metre out (51 deg; was 1 : 0.6 = 59 deg, which read as vertical walls at 1 : 10 vertical scale)
+FILL_SLOPE = 1.0 / 1.8    # metres down per metre out (29 deg)
+JUNCTION_EXTRA_M = 6.0    # junction pads are polygons through the road ends: flatten a disc this much larger than the cluster radius
 SINK_M = 0.30             # ground sits this far under the road surface (the road mesh has skirts down to it)
 MAX_BAND_M = 40.0         # the cut/fill face never reaches further than this from the road edge
 RIVER_DEPTH_M = 1.2       # river bed under the water surface
@@ -29,7 +33,7 @@ def carve(z, roads):
     q = ms.LS_QUAD_M
     for r in sorted(roads, key=lambda r: -r['cls']):              # secondary first, trunk last
         p = np.asarray(r['pts'], np.float64)
-        half = r['width'] * 0.5 + SHOULDER_M
+        half = r['width'] * 0.5 + CLASS_SHOULDER.get(r['cls'], SHOULDER_M)
         flat = half + DRAIN_M
         # process the road in chunks of samples; each chunk touches a window of the heightmap
         for c0 in range(0, len(p), 24):
@@ -72,7 +76,7 @@ def carve_junctions(z, junctions):
     """A flat disc at each junction (the shared height), meeting the slope like the roads do. Runs after the roads."""
     q = ms.LS_QUAD_M
     for jn in junctions:
-        flat = jn['r'] + DRAIN_M
+        flat = jn['r'] + JUNCTION_EXTRA_M + DRAIN_M
         band = flat + MAX_BAND_M
         i0 = max(0, int((jn['x'] - band - ms.LS_CORNER) / q)); i1 = min(ms.LS_SIZE - 1, int((jn['x'] + band - ms.LS_CORNER) / q) + 1)
         j0 = max(0, int((jn['y'] - band - ms.LS_CORNER) / q)); j1 = min(ms.LS_SIZE - 1, int((jn['y'] + band - ms.LS_CORNER) / q) + 1)
@@ -172,7 +176,7 @@ def main():
     # RoadBuilder areas: where RoadBuilder has built the roads, carve to its exported geometry (the road defines the
     # terrain) and drop our own roads / pads there
     rb_path = os.path.join(OUT, 'kumaon_rb_geometry.json'); area_path = os.path.join(OUT, 'ue_rb_area_args.json')
-    if os.path.exists(rb_path) and os.path.exists(area_path):
+    if '--legacy-rb' in sys.argv and os.path.exists(rb_path) and os.path.exists(area_path):
         area = json.load(open(area_path))
         def outside(p, pad=300.0): return np.hypot(p[0] - area['x'], p[1] - area['y']) > area['r'] + pad
         roads = [r for r in roads if outside(r['pts'][len(r['pts']) // 2])]

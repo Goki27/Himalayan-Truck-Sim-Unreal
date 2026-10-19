@@ -1,0 +1,18 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Hts Roads",
+	"Description": "Cargo Craft Games road system: imports the baked road cells made by Tools/roads (our own generator) as static meshes with collision and places them in the world. Editor only; the baked meshes are ordinary assets, nothing of this plugin ships.",
+	"Category": "Cargo Craft Games",
+	"CreatedBy": "Cargo Craft Games",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Modules": [
+		{
+			"Name": "HtsRoadsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}

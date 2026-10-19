@@ -167,6 +167,13 @@
 		{
 			"Name": "RoadBuilder",
 			"Enabled": true
+		},
+		{
+			"Name": "HtsRoads",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
 		}
 	]
 }
