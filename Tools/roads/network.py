@@ -28,6 +28,10 @@ STEP_M = br.STEP_M
 SIMPLIFY_M = br.SIMPLIFY_M
 CELL = 3.0                        # occupancy raster cell (game metres)
 JOIN_EXEMPT_M = 10.0              # a road may overlap another within this distance of its own ends (that is a junction)
+ADJ_EXEMPT_M = 22.0               # ... and within this distance of an end it shares with that very road: two roads leaving one node lie inside each
+                                  # other's corridor (carriageway + shoulders + gap + raster cell) for about this far. A short link between two nodes
+                                  # (a trunk road's 25 m piece at a junction) lies entirely in its neighbours' corridors and used to be dropped as an
+                                  # "overlap", which cut the national highway in two at the junction (producer screenshot, Baleshwar temple)
 MIN_KEEP_M = 12.0
 # clear ground kept around a road's footprint, so a street grid thins out instead of piling up (1:19 squeezes real roads 100-300 m
 # apart to 5-15 m): the minor classes need more room, the trunk and state roads are never crowded out of their own corridor
@@ -199,6 +203,9 @@ def main():
     # runs along them for a stretch is cut: the overlapped stretch goes, the rest stays as separate roads whose cut ends are healed to
     # the winner later (finalize_roads.py), so the network stays connected instead of losing the whole road
     order = sorted(range(len(roads)), key=lambda i: (roads[i]['cls'], -roads[i]['real_m']))
+    node_roads = collections.defaultdict(set)
+    for rid_, r_ in enumerate(roads):
+        node_roads[tuple(r_['a'])].add(rid_); node_roads[tuple(r_['b'])].add(rid_)
     occ = Occupancy()
     kept = []
     dropped = collections.Counter(); dropped_km = collections.Counter(); kept_km = collections.Counter(); trimmed_n = collections.Counter(); dropped_list = []
@@ -215,6 +222,11 @@ def main():
         q = np.stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])], 1)
         owner = occ.test(q, rid)
         inner = (t > JOIN_EXEMPT_M) & (t < L - JOIN_EXEMPT_M)
+        adj_a = list(node_roads[tuple(r['a'])] - {rid}); adj_b = list(node_roads[tuple(r['b'])] - {rid})
+        exempt = np.zeros(n, bool)
+        if adj_a: exempt |= (t < ADJ_EXEMPT_M) & np.isin(owner, adj_a)
+        if adj_b: exempt |= (t > L - ADJ_EXEMPT_M) & np.isin(owner, adj_b)
+        inner &= ~exempt
         foreign = (owner >= 0) & inner
         frac = float(np.mean(foreign[inner])) if inner.any() else 0.0
         pieces = [(0.0, L, None, None)]

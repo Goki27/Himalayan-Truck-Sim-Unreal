@@ -41,16 +41,14 @@ def main():
                         if k > i and math.hypot(e[0] - f[0], e[1] - f[1]) <= 1.5: union(i, k)
     uid_idx = {r.get('uid'): i for i, r in enumerate(roads) if r.get('uid') is not None}
     for j in juncs:
-        if j.get('arms'):
-            ids = [uid_idx[u] for u, _ in j['arms'] if u in uid_idx]
-            for m in ids[1:]: union(ids[0], m)
-            continue
         gi, gj = int(j['x'] // G), int(j['y'] // G)
         members = set()
+        if j.get('arms'):
+            members |= {uid_idx[u] for u, _ in j['arms'] if u in uid_idx}
         for di in (-1, 0, 1):
             for dj in (-1, 0, 1):
                 for i, e in grid.get((gi + di, gj + dj), ()):
-                    if math.hypot(e[0] - j['x'], e[1] - j['y']) <= j['r'] + 8.0: members.add(i)
+                    if math.hypot(e[0] - j['x'], e[1] - j['y']) <= j['r'] + 4.0: members.add(i)
         members = list(members)
         for m in members[1:]: union(members[0], m)
     comp = collections.defaultdict(list)

@@ -131,17 +131,23 @@ def tex(name, uv, key=None):
 # ---- coordinates: UV in metres (u across from the left edge, v along)
 tc = node(E.MaterialExpressionTextureCoordinate, -3300, 0, coordinate_index=0)
 u = ch(tc, 'r'); v = ch(tc, 'g')
+# the surface textures (asphalt, dirt, stone, noise) are laid out in WORLD metres, not in the road's own (across, along) UV: a junction pad, a road
+# strip and the next strip then show the same texture at the same place (in the road UV every piece had its own texture origin: patchwork at every
+# junction and joint). The markings keep the road UV (u across, v along): a pad uses the JUNCTION instance, which draws none.
+wp = node(E.MaterialExpressionWorldPosition, -3300, -300)
+wpm = node(E.MaterialExpressionComponentMask, -3100, -300, r=True, g=True, b=False, a=False); link(wp, wpm)
+tcw = mul(wpm, 0.01)
 tile = scalar('TileM', 4.0)
-uvA = div(tc, tile)
+uvA = div(tcw, tile)
 uvB = add(mul(uvA, 0.37), node(E.MaterialExpressionConstant2Vector, -3000, 40, r=0.31, g=0.77))
-uvDirt = div(tc, scalar('DirtTileM', 2.5))
-uvStone = div(tc, scalar('StoneTileM', 1.7))
+uvDirt = div(tcw, scalar('DirtTileM', 2.5))
+uvStone = div(tcw, scalar('StoneTileM', 1.7))
 vc = node(E.MaterialExpressionVertexColor, -3300, 300)
 wear = ch(vc, 'r'); edgeDirt = ch(vc, 'g'); dirtB = ch(vc, 'b')
 
 
 def noise(size):
-    return ch(tex('Noise', div(tc, size), 'Noise'), 'r')
+    return ch(tex('Noise', div(tcw, size), 'Noise'), 'r')
 
 
 n_big = noise(41.0); n_mid = noise(7.3); n_small = noise(2.3); n_fine = noise(0.9)
@@ -149,18 +155,18 @@ n_big = noise(41.0); n_mid = noise(7.3); n_small = noise(2.3); n_fine = noise(0.
 # ---- asphalt
 asph = lerp(tex('AsphaltBC', uvA), tex('AsphaltBC', uvB), mul(n_big, 0.5))
 asph = mul(asph, lerp(0.8, 1.2, n_big))
-asph = mul(asph, colour('AsphaltTint', (0.92, 0.92, 0.94)))
+asph = mul(asph, colour('AsphaltTint', (0.46, 0.46, 0.48)))                                  # real asphalt reflects 5-20 %: the texture set is far lighter
 wearAmt = scalar('WearAmount', 1.0)
 wear = mul(wear, wearAmt)
-asph = lerp(asph, add(mul(asph, 1.55), 0.035), mul(wear, 0.5))                                # worn tar turns pale
+asph = lerp(asph, add(mul(asph, 1.45), 0.02), mul(wear, 0.35))                                # worn tar turns pale
 patch = mul(smooth(n_mid, 0.58, 0.64), sat(sub(mul(wear, 1.6), 0.25)))
 asph = lerp(asph, mul(asph, 0.5), patch)                                                        # repair patches: new dark tar
 
 # ---- dirt / gravel
 dirt_col = tex('DirtBC', uvDirt)
-stone_col = tex('StoneBC', uvStone)
+stone_col = mul(tex('StoneBC', uvStone), colour('StoneTint', (0.78, 0.70, 0.60)))
 stone_m = mul(smooth(n_small, 0.52, 0.72), dirtB)
-ground = lerp(dirt_col, stone_col, mul(stone_m, 0.75))
+ground = lerp(dirt_col, stone_col, mul(stone_m, 0.5))
 ground = mul(ground, colour('DirtTint', (0.85, 0.80, 0.72)))
 dirt_raw = add(mul(dirtB, scalar('DirtStrength', 1.0)), mul(edgeDirt, lerp(0.25, 1.0, n_small)))
 dirt_raw = add(dirt_raw, mul(sub(n_fine, 0.5), 0.28))

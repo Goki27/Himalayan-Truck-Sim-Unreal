@@ -247,12 +247,16 @@ def main():
 
     print('route outcomes by class: ' + ', '.join(f'{CLASSES[c]["name"]} {w}: {n}' for (c, w), n in sorted(outcome.items())), flush=True)
     # final pass: nothing may lie on top of a higher-priority road
-    from network import Occupancy, JOIN_EXEMPT_M, DROP_FRACTION, DROP_FULL, corridor_half
+    from network import Occupancy, JOIN_EXEMPT_M, ADJ_EXEMPT_M, DROP_FRACTION, DROP_FULL, corridor_half
     occ = Occupancy()
     reverted = dropped = 0
     keep = []
+    node_roads = collections.defaultdict(set)                 # same rule as network.py: roads that share an end node lie inside each other's corridor near it
+    for rid_, r_ in enumerate(roads):
+        node_roads[tuple(r_['a'])].add(rid_); node_roads[tuple(r_['b'])].add(rid_)
     for rid in order:
         r = roads[rid]
+        adj_a = list(node_roads[tuple(r['a'])] - {rid}); adj_b = list(node_roads[tuple(r['b'])] - {rid})
         def overlap(pts):
             p = np.asarray(pts)
             d = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
@@ -260,6 +264,8 @@ def main():
             q = np.stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])], 1)
             owner = occ.test(q, rid)
             inner = (t > JOIN_EXEMPT_M) & (t < L - JOIN_EXEMPT_M)
+            if adj_a: inner &= ~((t < ADJ_EXEMPT_M) & np.isin(owner, adj_a))
+            if adj_b: inner &= ~((t > L - ADJ_EXEMPT_M) & np.isin(owner, adj_b))
             return (float(np.mean(owner[inner] >= 0)) if inner.any() else 0.0), q
         bad, q = overlap(r['pts'])
         if bad > DROP_FRACTION[r['cls']] and r.get('routed'):

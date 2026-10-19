@@ -24,6 +24,7 @@ fallback = {
     'ODR': A + 'MI_AsphaltMat_Inst3', 'VIL': A + 'MI_AsphaltMat_Inst4',
     'TRK': '/Game/TileableForestRoad/Materials/SM_Forest_Path_Base_Mat',
     'JUNCTION': A + 'MI_AsphaltMat_Inst2', 'SKIRT': '/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Concrete',
+    'STRUCT': '/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Concrete',
 }
 slots = {}
 for k, fb in fallback.items():
@@ -54,6 +55,15 @@ print('imported cells:', n, ' cell actors:', m)
 
 OLD_CLASSES = ('RoadActor', 'JunctionActor', 'HtsRoad', 'RoadScene')
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+# the road cells are 10 M triangles of plain static mesh: out of the ray tracing scene (its always-resident geometry budget was 79 % used by roads
+# alone: the red "RAY TRACING GEOMETRY ... EXCEEDS 20 % OF THE BUDGET" warning on screen), no far shadows (the road is flat on the ground)
+rt_off = 0
+for a in eas.get_all_level_actors():
+    if str(a.get_folder_path()).startswith('Roads_Generated') and a.get_class().get_name() == 'StaticMeshActor':
+        c = a.get_component_by_class(unreal.StaticMeshComponent)
+        if c is not None:
+            c.set_visible_in_ray_tracing(False); rt_off += 1
+print('road cells taken out of ray tracing:', rt_off)
 old = []
 for a in eas.get_all_level_actors():
     cn = a.get_class().get_name()
@@ -67,3 +77,5 @@ if args['delete_old']:
 elif args['hide_old']:
     for a in old: a.set_is_temporarily_hidden_in_editor(True)
     print('old road actors hidden in the viewport:', len(old))
+unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+print('saved')
