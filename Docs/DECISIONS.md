@@ -6,6 +6,40 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-19
 
+**D17 WorldBLD (RoadBLD / LandBLD) evaluated and left out (2026-10-19)**
+- Looked at: the WorldBLD launcher plugin v1.4.14 for UE 5.8 from worldbld.com (producer's own download). It is an account-gated hub: tools are downloaded after
+  sign-in ("owned apps"), plans and credits; the editor mode is for DRAWING roads, cities, rail and districts by hand. Searching its source for OSM, GeoJSON,
+  shapefile or GPX found nothing: no import of real-world road data.
+- Decision: not used. Our input is the real OSM road network (15,000 ways, cleaned by the pipeline, D15 / D16); a hand-drawing tool cannot ingest it, and thousands
+  of spline actors would also weigh on the editor. Same conclusion as D12 / D13 for Road Creator Pro, MetaRoad, Road Constructor and landscape splines.
+  Revisit only for a hand-built hero place (a town square) if the producer asks.
+
+**D16 Roads: junction pieces, T-joins, one surface per pad, barriers (2026-10-19, evening)**
+- Problem (producer screenshots, six marked patches at the temple and more): pale or tan slabs at junctions, spikes and notches at sharp bends, stair-steps at
+  tight bends, lanes ending flat a few metres short of the road beside them, highway ends in the open. Found with `Tools/roads/audit_pad_shape.py`,
+  `audit_pad_touch.py`, `plot_cells.py` (top-down mesh raster) and by drawing the outline construction of single pads, then fixed in the generator, not by hand:
+  1. Every pad used ONE material (`JUNCTION`, asphalt base): the junction of two dirt roads was a pale slab. A pad now takes the surface of the best road that
+     meets there (slots `JUNCTION_NH` .. `JUNCTION_VIL`, the same four textures in world metres, markings off) and the centre colour of the roads' centre lines.
+  2. In one pad in five the roads are too wide for the angle between them (1:19 squeezes a junction): the end rows overlapped and the outline folded over itself
+     (spikes, notches, wedge slabs). Arms are now cut back from the pad until their mouths clear (`gen_roads.mouth_trims`, at most 24 m); the outline has blunt
+     corners (miter limit 1.8 half widths), kerb returns, thin wedges paved over, short chords left straight, a convex-hull fallback and ear clipping where a fan from
+     the centre is not valid. A pad with two arms (a bend, or the missing stretch of one road) is a RIBBON along a smooth curve between the two end rows that
+     narrows on the inside of a tight bend as the road strips do (`_pad_ribbon`): no corner, no spike.
+  3. 289 arms ended 8-40 m from their pad (the end was trimmed after the pad was made): `tjoin.extend_arms` carries them to the pad edge; an arm beyond a pad's
+     reach is not paved over, it gets its own rounded end.
+  4. Loose ends: a lane that stops within 24-45 m of the SIDE of another road becomes a T-junction (`tjoin.t_joins`: the road is cut in two, a pad with three arms,
+     the lane carried to its edge and regraded; not at a shallow angle, not for a lane with a cliff profile); main-road ends reach as far as their own class says
+     whatever faces them (`bridge_gaps.bridge(main_any)`); two roads that meet at a joint are brought to one height (`tjoin.pin_joints`, and in the mesh).
+- Furniture shipped: `barriers.py` (valley-side parapets, guard stones, W-beam and concrete barriers, breast walls on cut slopes, cut back like the road meshes at
+  crowded junctions), imported by `ue_furn_import.py`.
+- Editor load: road and furniture meshes carry no ray tracing geometry (it was 280 MB of always-resident memory, the red budget warning; the pool and warning level
+  are also set in the local, untracked DefaultEngine.ini) and cast no shadow (1,700 non-Nanite cells overflowed the virtual shadow map marking queue); the region loader is told the region on every update (a photo sweep had left its own region
+  behind and the roads near the temple were not loaded); landscape physical materials are rebuilt; water bodies are hidden until our own baked water replaces the
+  plugin's (D14).
+- Numbers, build 24 -> 26: spikes + notches 33 -> 11, flagged pads 127 -> 88, dead ends 1,666 -> 1,381, free highway ends 83 -> 75 (53 of the 75 face nothing
+  within 90 m: real ends or the map edge; 14 are blocked by a 6-16 m height difference). Still open: buried blobs 333 -> 379 and floating 28 -> 35 (the rescued lanes
+  bring their own trouble), 411 joint steps in the network heights, dense town centres (pads of 1,000+ m2).
+
 **D15 Roads: how the network, the ground and the junctions are made so nothing floats, buries or cuts the highway (2026-10-19)**
 - Problem (producer screenshots): roads floating in the air or buried, a highway cut in two at a temple, wedge pads, floating strips, ragged ends.
   Causes found with the audit (`Tools/roads/audit_mesh.py`, `qa.sh`) and fixed in the pipeline, not by hand:

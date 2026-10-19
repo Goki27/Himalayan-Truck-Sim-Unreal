@@ -11,7 +11,9 @@ import collections, math
 import numpy as np
 
 MAX_GAP_M = {0: 90.0, 1: 90.0, 2: 70.0, 3: 40.0, 4: 28.0, 5: 20.0}
-FACE_COS = 0.5                    # each end must point within 60 degrees of the other end
+FACE_COS = -0.15                  # each end must point within ~100 degrees of the other end: a gap at a corner (two roads meeting at 90 degrees) is bridged by a bend
+STRAIGHT_COS = 0.5                # ... and a gap between two ends that nearly face each other by a gentle curve
+RMIN_BRIDGE = {0: 11.0, 1: 10.0, 2: 9.0, 3: 8.0, 4: 7.0, 5: 7.0}     # tightest bend a connector may have (m): a corner needs room
 GRADE_SLACK = 1.4                 # the connector may be this much steeper than the class's design grade
 DZ_BASE_M = 1.2
 
@@ -26,7 +28,25 @@ def _heading(p, atstart, reach=6.0):
     return v / max(float(np.hypot(*v)), 1e-9)
 
 
-def bridge(roads, grade, max_cls=3):
+def _hermite(ea, eb, ha, hb, d, n):
+    """Cubic Hermite curve (n, 2) from end A leaving along ha (outward) to end B arriving against hb (its outward heading)."""
+    t = np.linspace(0.0, 1.0, n)[:, None]
+    P0, P1 = np.asarray(ea[:2], np.float64), np.asarray(eb[:2], np.float64)
+    T0 = ha * d; T1 = -hb * d
+    h00 = 2 * t ** 3 - 3 * t ** 2 + 1; h10 = t ** 3 - 2 * t ** 2 + t; h01 = -2 * t ** 3 + 3 * t ** 2; h11 = t ** 3 - t ** 2
+    return h00 * P0 + h10 * T0 + h01 * P1 + h11 * T1
+
+
+def _min_radius(xy):
+    """Smallest circumradius (m) over consecutive point triples."""
+    a, b, c = xy[:-2], xy[1:-1], xy[2:]
+    ab = np.hypot(*(b - a).T); bc = np.hypot(*(c - b).T); ca = np.hypot(*(a - c).T)
+    cross = np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
+    r = ab * bc * ca / np.maximum(2.0 * cross, 1e-9)
+    return float(r.min()) if len(r) else 1e9
+
+
+def bridge(roads, grade, max_cls=3, skip=None, uid_base=None, main_any=False):
     """Returns (roads + connectors, number of connectors). `grade` maps class -> design grade. Connector end keys are the keys of the ends they join,
     so the connector and the two roads share a node at each end."""
     deg = collections.Counter()
@@ -34,10 +54,11 @@ def bridge(roads, grade, max_cls=3):
         deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
     ends = []                                                  # (ri, side, xyz, heading)
     for ri, r in enumerate(roads):
-        if len(r['pts']) < 2 or r['cls'] > max_cls: continue
+        if len(r['pts']) < 2 or r['cls'] > (max(max_cls, 4) if main_any else max_cls): continue
         for side in (0, 1):
             key = tuple(r['a'] if side == 0 else r['b'])
             if deg[key] != 1: continue
+            if skip and (r.get('uid'), side) in skip: continue                # an arm of a junction pad is not a loose end
             p = np.asarray(r['pts'], np.float64)
             ends.append((ri, side, p[0 if side == 0 else -1].copy(), _heading(p, side == 0)))
     G = 100.0
@@ -46,7 +67,7 @@ def bridge(roads, grade, max_cls=3):
     cand = []
     for k, (ri, side, e, h) in enumerate(ends):
         cls_a = roads[ri]['cls']
-        reach = MAX_GAP_M.get(cls_a, 20.0)
+        reach = MAX_GAP_M[0] if main_any else MAX_GAP_M.get(cls_a, 20.0)
         for di in range(-int(reach // G) - 1, int(reach // G) + 2):
             for dj in range(-int(reach // G) - 1, int(reach // G) + 2):
                 for m in grid.get((int(e[0] // G) + di, int(e[1] // G) + dj), ()):
@@ -55,12 +76,20 @@ def bridge(roads, grade, max_cls=3):
                     if rj == ri: continue
                     cls_b = roads[rj]['cls']
                     v = f[:2] - e[:2]; d = float(np.hypot(*v))
-                    if d < 0.5 or d > min(reach, MAX_GAP_M.get(cls_b, 20.0)): continue
+                    if main_any:
+                        if min(cls_a, cls_b) > 2 and max(cls_a, cls_b) > max_cls: continue                         # a village-lane end pairs only with a main-road end
+                        reach_pair = MAX_GAP_M[min(cls_a, cls_b)] if min(cls_a, cls_b) <= 2 else min(MAX_GAP_M.get(cls_a, 20.0), MAX_GAP_M.get(cls_b, 20.0))
+                    else:
+                        reach_pair = min(reach, MAX_GAP_M.get(cls_b, 20.0))
+                    if d < 0.5 or d > reach_pair: continue
                     u = v / d
                     ca = float(h @ u); cb = float(hf @ (-u))
                     if ca < FACE_COS or cb < FACE_COS: continue
                     cl = min(cls_a, cls_b)
                     if abs(float(f[2]) - float(e[2])) > DZ_BASE_M + grade[cl] * GRADE_SLACK * d: continue
+                    if min(ca, cb) < STRAIGHT_COS:                                   # a bend: the connector must be drivable (no loop, no pinch)
+                        xy_ = _hermite(e, f, h, hf, d, max(5, int(d / 2.0)))
+                        if _min_radius(xy_) < RMIN_BRIDGE.get(cl, 8.0): continue
                     score = d * (1.0 + 0.6 * (1.0 - ca) + 0.6 * (1.0 - cb)) + 4.0 * abs(cls_a - cls_b)
                     cand.append((score, k, m))
     cand.sort()
@@ -106,11 +135,7 @@ def bridge(roads, grade, max_cls=3):
         d = float(np.hypot(*(eb[:2] - ea[:2])))
         n = max(3, int(math.ceil(d / 4.0)) + 1)
         t = np.linspace(0.0, 1.0, n)[:, None]
-        P0, P1 = ea[:2], eb[:2]
-        T0 = -ha * 0.0 + ha * d                                 # leave A in its own direction (ha points out of A, i.e. towards the gap)
-        T1 = -hb * d                                            # arrive at B travelling opposite to B's outward heading
-        h00 = 2 * t ** 3 - 3 * t ** 2 + 1; h10 = t ** 3 - 2 * t ** 2 + t; h01 = -2 * t ** 3 + 3 * t ** 2; h11 = t ** 3 - t ** 2
-        xy = h00 * P0 + h10 * T0 + h01 * P1 + h11 * T1
+        xy = _hermite(ea, eb, ha, hb, d, n)                     # leaves A along its own heading, arrives at B against B's outward heading
         z = ea[2] + (eb[2] - ea[2]) * (t[:, 0] * t[:, 0] * (3.0 - 2.0 * t[:, 0]))
         r2 = dict(base)
         r2['pts'] = [[round(float(x), 2), round(float(y), 2), round(float(zz), 2)] for (x, y), zz in zip(xy, z)]
@@ -119,5 +144,147 @@ def bridge(roads, grade, max_cls=3):
         r2['tunnel'] = False; r2['bridge'] = False; r2['bridged_gap'] = True
         r2.pop('routed', None); r2.pop('pts0', None); r2.pop('tight', None)
         r2['needs_switchbacks'] = False
+        if uid_base is not None: r2['uid'] = uid_base + len(new)
         new.append(r2)
+    return roads + new, len(new)
+
+
+# ------------------------------------------------------------------------------------------------ short links and pad joins
+SHORT_LINK_M = 14.0              # two free ends this close are joined by a straight link whatever way they point (a missing bit of a T or a corner)
+SHORT_LINK_COS = -0.6
+PAD_JOIN_M = 22.0                # a free end this close to a junction pad becomes one of its arms
+MAX_PAD_ARMS = 6
+
+
+def _covered_fraction(xy, roads, skip_idx, sg):
+    n = 0; tot = 0
+    for x, y in xy[1:-1]:
+        tot += 1
+        gi, gj = int(x // 32.0), int(y // 32.0)
+        hit = False
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for rj, sx, sy, rad in sg.get((gi + di, gj + dj), ()):
+                    if rj in skip_idx: continue
+                    if math.hypot(sx - x, sy - y) <= rad + 2.0: hit = True; break
+                if hit: break
+            if hit: break
+        n += hit
+    return n / max(tot, 1)
+
+
+def _road_hash(roads):
+    sg = collections.defaultdict(list)
+    for ri, r in enumerate(roads):
+        p = np.asarray(r['pts'], np.float64)
+        dd = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
+        t = np.arange(0.0, dd[-1] + 1e-6, 3.0)
+        rad = float(r['width']) * 0.5 + 1.8
+        for x, y in zip(np.interp(t, dd, p[:, 0]), np.interp(t, dd, p[:, 1])): sg[(int(x // 32.0), int(y // 32.0))].append((ri, x, y, rad))
+    return sg
+
+
+def _link(base, ea, eb, key_a, key_b, uid):
+    d = float(np.hypot(*(eb[:2] - ea[:2])))
+    n = max(3, int(math.ceil(d / 3.0)) + 1)
+    t = np.linspace(0.0, 1.0, n)
+    r2 = dict(base)
+    r2['pts'] = [[round(float(ea[0] + (eb[0] - ea[0]) * s), 2), round(float(ea[1] + (eb[1] - ea[1]) * s), 2), round(float(ea[2] + (eb[2] - ea[2]) * s), 2)] for s in t]
+    r2['a'] = list(key_a); r2['b'] = list(key_b)
+    r2['max_cut'] = 0.0; r2['max_fill'] = 0.0; r2['real_m'] = round(d, 1)
+    r2['tunnel'] = False; r2['bridge'] = False; r2['bridged_gap'] = True; r2['needs_switchbacks'] = False
+    for k in ('routed', 'pts0', 'tight', 'structure'): r2.pop(k, None)
+    if uid is not None: r2['uid'] = uid
+    return r2
+
+
+def short_links(roads, grade, max_cls=3, skip=None, uid_base=None):
+    """Two free ends of different roads within SHORT_LINK_M of each other (and at a compatible height) are joined by a straight link, whatever way
+    they point: the missing bit of a T or a corner. Returns (roads + links, count)."""
+    deg = collections.Counter()
+    for r in roads:
+        deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+    ends = []
+    for ri, r in enumerate(roads):
+        if len(r['pts']) < 2 or r['cls'] > max_cls: continue
+        for side in (0, 1):
+            key = tuple(r['a'] if side == 0 else r['b'])
+            if deg[key] != 1: continue
+            if skip and (r.get('uid'), side) in skip: continue
+            p = np.asarray(r['pts'], np.float64)
+            ends.append((ri, side, p[0 if side == 0 else -1].copy(), _heading(p, side == 0)))
+    G = 32.0
+    grid = collections.defaultdict(list)
+    for k, (ri, side, e, h) in enumerate(ends): grid[(int(e[0] // G), int(e[1] // G))].append(k)
+    cand = []
+    for k, (ri, side, e, h) in enumerate(ends):
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for m in grid.get((int(e[0] // G) + di, int(e[1] // G) + dj), ()):
+                    if m <= k: continue
+                    rj, sj, f, hf = ends[m]
+                    if rj == ri: continue
+                    v = f[:2] - e[:2]; d = float(np.hypot(*v))
+                    if d < 0.5 or d > SHORT_LINK_M: continue
+                    u = v / d
+                    if float(h @ u) < SHORT_LINK_COS or float(hf @ (-u)) < SHORT_LINK_COS: continue
+                    cl = min(roads[ri]['cls'], roads[rj]['cls'])
+                    if abs(float(f[2]) - float(e[2])) > DZ_BASE_M + grade[cl] * GRADE_SLACK * d: continue
+                    cand.append((d + 3.0 * abs(roads[ri]['cls'] - roads[rj]['cls']), k, m))
+    cand.sort()
+    sg = _road_hash(roads)
+    used = set(); new = []
+    for score, k, m in cand:
+        if k in used or m in used: continue
+        ra, sa, ea, ha = ends[k]; rb, sb, eb, hb = ends[m]
+        if _covered_fraction(np.array([ea[:2] + (eb[:2] - ea[:2]) * s for s in np.linspace(0, 1, 6)]), roads, {ra, rb}, sg) > 0.3: continue
+        A, B = roads[ra], roads[rb]
+        base = A if (A['cls'], -len(A['pts'])) <= (B['cls'], -len(B['pts'])) else B
+        new.append(_link(base, ea, eb, A['a'] if sa == 0 else A['b'], B['a'] if sb == 0 else B['b'], (uid_base + len(new)) if uid_base is not None else None))
+        used.add(k); used.add(m)
+    return roads + new, len(new)
+
+
+def join_to_pads(roads, junctions, grade, max_cls=3, skip=None, uid_base=None):
+    """A free end within PAD_JOIN_M of a junction pad (at a compatible height, heading roughly at it, room for another arm) becomes one more arm of that pad:
+    a connector from the end to the pad's edge, appended to the pad's arms ([uid, 1]: its last point is the pad end). Returns (roads + connectors, count)."""
+    deg = collections.Counter()
+    for r in roads:
+        deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+    pg = collections.defaultdict(list)
+    for ji, j in enumerate(junctions): pg[(int(j['x'] // 32.0), int(j['y'] // 32.0))].append(ji)
+    sg = _road_hash(roads)
+    new = []
+    for ri, r in enumerate(roads):
+        if len(r['pts']) < 2 or r['cls'] > max_cls: continue
+        for side in (0, 1):
+            key = tuple(r['a'] if side == 0 else r['b'])
+            if deg[key] != 1: continue
+            if skip and (r.get('uid'), side) in skip: continue
+            p = np.asarray(r['pts'], np.float64)
+            e = p[0 if side == 0 else -1]; h = _heading(p, side == 0)
+            best = None
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    for ji in pg.get((int(e[0] // 32.0) + di, int(e[1] // 32.0) + dj), ()):
+                        j = junctions[ji]
+                        if len(j['arms']) >= MAX_PAD_ARMS: continue
+                        v = np.array([j['x'] - e[0], j['y'] - e[1]]); d = float(np.hypot(*v))
+                        if d > j['r'] + PAD_JOIN_M or d < j['r'] + 0.8: continue
+                        u = v / d
+                        if float(h @ u) < 0.2: continue
+                        if abs(float(j['z']) - float(e[2])) > DZ_BASE_M + grade[r['cls']] * GRADE_SLACK * d: continue
+                        if best is None or d < best[0]: best = (d, ji, u)
+            if best is None: continue
+            d, ji, u = best
+            j = junctions[ji]
+            q = np.array([j['x'], j['y']]) - u * (j['r'] * 0.9)
+            eb = np.array([q[0], q[1], float(j['z'])])
+            line = np.array([e[:2] + (eb[:2] - e[:2]) * s for s in np.linspace(0, 1, 6)])
+            if _covered_fraction(line, roads, {ri}, sg) > 0.3: continue
+            uid = (uid_base + len(new)) if uid_base is not None else None
+            link = _link(r, e, eb, key, (-8.0e6 - len(new), 0.0), uid)
+            new.append(link)
+            j['arms'].append([uid, 1]); j['n'] = len(j['arms'])
+            deg[key] += 1
     return roads + new, len(new)

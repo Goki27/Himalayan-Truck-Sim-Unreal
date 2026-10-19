@@ -1,0 +1,5 @@
+[
+ {"name": "c01_notch_south", "cam": [453, -2085, 22], "target": [453, -2116, 0]},
+ {"name": "c02_notch_west", "cam": [425, -2116, 20], "target": [455, -2116, 0]},
+ {"name": "c03_notch_top", "cam": [453, -2116, 55], "target": [453, -2112, 0]}
+]

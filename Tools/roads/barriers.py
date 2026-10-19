@@ -27,8 +27,9 @@ FURN_SLOTS = ['PARAPET', 'STEEL', 'CONCRETE', 'ROCK']
 g.MAT_SLOTS = FURN_SLOTS
 g.SLOT_ID = {n: i for i, n in enumerate(FURN_SLOTS)}
 
-VALLEY_DROP_M = 1.8          # the ground this far (or more) below the road edge within a few metres: a valley side
-HILL_RISE_M = 2.4            # the ground this far above the road within a few metres: a cut face worth a breast wall
+VALLEY_DROP_M = 1.8          # the ground this far (or more) below the road edge, measured BEYOND the flat verge (carve.DRAIN_M 2.2 m): a valley side
+HILL_RISE_M = 4.5            # the ground this far above the road beyond the verge: a high cut face worth a breast wall (every cut road has a 2-3 m one)
+OUT1_M = 4.5; OUT2_M = 7.0   # where the ground is measured, metres outside the barrier line (the verge ends about 2.5 m out)
 STEP = 1.0                   # sampling along the road (m)
 MIN_RUN_M = 12.0
 PAD_CLEAR_M = 6.0            # no furniture this close to a junction pad
@@ -175,8 +176,8 @@ def build_road(cells, r, ground, pads, rng, stats):
     # --- ground beside both edges (the carved heightmap the landscape is built from)
     drops = {}; rises = {}
     for side in (+1.0, -1.0):
-        zs_out = np.array([ground.at(P[i, 0] + N[i, 0] * side * (lat_b + 2.5), P[i, 1] + N[i, 1] * side * (lat_b + 2.5)) for i in range(n)])
-        zs_far = np.array([ground.at(P[i, 0] + N[i, 0] * side * (lat_b + 5.0), P[i, 1] + N[i, 1] * side * (lat_b + 5.0)) for i in range(n)])
+        zs_out = ground.at_many(P[:, 0] + N[:, 0] * side * (lat_b + OUT1_M), P[:, 1] + N[:, 1] * side * (lat_b + OUT1_M))
+        zs_far = ground.at_many(P[:, 0] + N[:, 0] * side * (lat_b + OUT2_M), P[:, 1] + N[:, 1] * side * (lat_b + OUT2_M))
         zr = np.array([surf_z(P[i], side * lat_b, hw, crown) for i in range(n)])
         drops[side] = smooth(zr - np.minimum(zs_out, zs_far + 0.3), 4)
         rises[side] = smooth(np.maximum(zs_out, zs_far) - zr, 4)
@@ -196,8 +197,8 @@ def build_road(cells, r, ground, pads, rng, stats):
             if kind == 'none': continue
             build_valley(cells, P, T, N, s, i0, i1, side, lat_b, hw, crown, kind, style, rng, r)
         hill = np.where(clear, rises[side], 0.0)
-        for i0, i1 in runs(hill, HILL_RISE_M, HILL_RISE_M * 0.7, s, MIN_RUN_M, 10.0):
-            if cls >= 4 and rng.random() < 0.7: continue
+        for i0, i1 in runs(hill, HILL_RISE_M, HILL_RISE_M * 0.7, s, 20.0, 10.0):
+            if rng.random() < (0.35 if cls <= 1 else 0.7 if cls <= 3 else 0.9): continue          # breast walls only on some of the high cuts
             stats['breast'] += s[i1] - s[i0]
             build_breast(cells, P, T, N, s, i0, i1, -side if False else side, half, hw, crown, hill, rng)
 
@@ -310,9 +311,11 @@ def main():
     if '--out' in sys.argv: out_dir = os.path.abspath(sys.argv[sys.argv.index('--out') + 1])
     limit = int(sys.argv[sys.argv.index('--limit') + 1]) if '--limit' in sys.argv else None
     data = json.load(open(os.path.join(GEN, 'kumaon_roads.json')))
-    roads = [r for r in data['roads'] if not r.get('structure')]
-    if limit: roads = roads[:limit]
     pads = data.get('junctions', [])
+    trims = g.mouth_trims(data['roads'], pads)                          # the road meshes are cut back at crowded junctions (gen_roads.mouth_trims): so are the barriers
+    roads = [g.trim_road(r, trims.get((r['uid'], 0), 0.0), trims.get((r['uid'], 1), 0.0)) if ((r['uid'], 0) in trims or (r['uid'], 1) in trims) else r
+             for r in data['roads'] if not r.get('structure')]
+    if limit: roads = roads[:limit]
     os.makedirs(out_dir, exist_ok=True)
     for f in os.listdir(out_dir):
         if f.endswith('.hrc'): os.remove(os.path.join(out_dir, f))

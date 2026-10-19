@@ -29,6 +29,7 @@ import padgeom
 import islands
 import clearance
 import bridge_gaps
+import tjoin
 
 OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
 GRADE = {c: s['grade'] for c, s in CLASSES.items()}
@@ -57,6 +58,34 @@ DEBUG_PT = tuple(float(v) for v in os.environ['HTS_DEBUG_PT'].split(',')) if os.
 
 def seg_len(p):
     return float(np.hypot(*np.diff(np.asarray(p)[:, :2], axis=0).T).sum())
+
+
+def drop_stubs(out, junctions, loss):
+    """Drops the road pieces that became stubs because their neighbour was dropped later in the same loop (the first stub test saw the neighbour still alive):
+    a piece shorter than MIN_STUB_M (MIN_STUB_MAIN_M on class 0-2) with a loose end (an end shared with no other road and not an arm of a pad that still has two arms).
+    Repeats until nothing changes (removing a stub can expose the next one). Returns the surviving roads."""
+    n_dropped = 0
+    while True:
+        alive = {r['uid'] for r in out}
+        arms = set()
+        for j in junctions:
+            a_ = [x for x in j['arms'] if x[0] in alive]
+            if len(a_) >= 2: arms |= {(x[0], x[1]) for x in a_}
+        deg = collections.Counter()
+        for r in out:
+            deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+        keep = []
+        for r in out:
+            lim = MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M
+            loose = (deg[tuple(r['a'])] == 1 and (r['uid'], 0) not in arms) or (deg[tuple(r['b'])] == 1 and (r['uid'], 1) not in arms)
+            if loose and seg_len(r['pts']) < lim:
+                loss['stub (cascade)'][r['cls']] += 1; n_dropped += 1
+            else:
+                keep.append(r)
+        if len(keep) == len(out): break
+        out = keep
+    print(f'{n_dropped} stubs dropped after their neighbour was dropped', flush=True)
+    return out
 
 
 DENSE_M = 600.0              # road metres in one 100 x 100 m cell above which the lowest-class lanes are thinned: at 1:19 a town centre is a meshwork of
@@ -1022,6 +1051,36 @@ def main():
         if not kill: break
         for i in kill: loss['overlap pass'][out[i]['cls']] += 1
         out = [r for i, r in enumerate(out) if i not in kill]
+
+    out = drop_stubs(out, junctions, loss)
+
+    # ---- late gaps: the stages above (pad trimming, clearance, overlap, stubs) can leave two road ends facing each other across a gap that was not there
+    # at the start. Close them now, before the islands are judged. Arms of pads are not loose ends.
+    alive_u_ = {r_['uid'] for r_ in out}
+    arm_set_ = set()
+    for j_ in junctions:                                           # only pads that still have two surviving arms count: the other arms are loose ends now
+        arms_ = [a_ for a_ in j_['arms'] if a_[0] in alive_u_]
+        if len(arms_) >= 2: arm_set_ |= {(a_[0], a_[1]) for a_ in arms_}
+    out, n_late = bridge_gaps.bridge(out, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1, main_any=True)
+    out, n_short = bridge_gaps.short_links(out, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1)
+    out, n_pad = bridge_gaps.join_to_pads(out, junctions, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1)
+    print(f'{n_late} late gaps closed with a connector, {n_short} short links, {n_pad} loose ends joined to a pad as a new arm', flush=True)
+    # ---- T-joins: a loose end that stops a few metres short of the side of another road becomes a junction (the road is cut in two there, a pad with three arms)
+    n_t = 0
+    for _pass in range(2):
+        alive_t_ = {r_['uid'] for r_ in out}
+        skip_t_ = set()
+        for j_ in junctions:
+            arms_t_ = [a_ for a_ in j_['arms'] if a_[0] in alive_t_]
+            if len(arms_t_) >= 2: skip_t_ |= {(a_[0], a_[1]) for a_ in arms_t_}
+        out, junctions, n_ = tjoin.t_joins(out, junctions, GRADE, skip=skip_t_, uid_base=max(r_['uid'] for r_ in out) + 1)
+        n_t += n_
+        if not n_: break
+    print(f'{n_t} loose ends joined to the side of a road with a new junction', flush=True)
+    out, n_ext = tjoin.extend_arms(out, junctions)
+    print(f'{n_ext} pad arms that stopped short of their pad carried on to its edge', flush=True)
+    out, n_pin = tjoin.pin_joints(out, junctions)
+    print(f'{n_pin} joints with a height step brought to one height', flush=True)
 
     # ---- islands: a few hundred metres of road that nothing else reaches is a floating strip, not a road
     drop_i, info_i = islands.island_roads(out, junctions)

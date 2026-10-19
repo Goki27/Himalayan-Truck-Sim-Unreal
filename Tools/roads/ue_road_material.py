@@ -169,9 +169,9 @@ aBC = mul(aBC, colour('AsphaltTint', (1.0, 1.0, 1.0)))
 aN = tex('AsphaltN', uvA); aR = ch(tex('AsphaltR', uvA), 'r')
 wearAmt = scalar('WearAmount', 1.0)
 wear = mul(wear, wearAmt)
-wBC = mul(tex('WornBC', uvWorn), colour('WornTint', (1.0, 1.0, 1.0)))
+wBC = mul(tex('WornBC', uvWorn), colour('WornTint', (0.74, 0.72, 0.70)))                  # the damaged scans are rusty brown: pull them towards the grey of the clean tar
 wN = tex('WornN', uvWorn); wR = ch(tex('WornR', uvWorn), 'r')
-worn_m = smooth(add(mul(wear, 1.5), mul(sub(n_mid, 0.5), 0.6)), 0.30, 0.62)
+worn_m = smooth(add(mul(wear, 1.0), mul(sub(n_mid, 0.5), 0.22)), 0.30, 0.90)               # soft: the wear runs along the road, the noise only roughens it (a harder blend read as camouflage)
 asph = lerp(aBC, wBC, worn_m)
 asphN = lerp(aN, wN, worn_m)
 asphR = lerp(aR, wR, worn_m)
@@ -247,6 +247,9 @@ PARAMS = dict(
     JUNCTION=dict(HalfWidth=0.0, Half=0.0, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=0.9, PebbleAmount=0.6),
     SKIRT=dict(HalfWidth=0.0, Half=0.0, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0, PebbleAmount=1.0, MeshUV=1.0),      # the earth edge / wall under the road: always dirt
 )
+for _base in ('NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK'):          # a junction pad has the surface of the best road that meets there (gen_roads.pad_slot): the same four textures, no markings
+    SETS['JUNCTION_' + _base] = dict(SETS[_base])
+    PARAMS['JUNCTION_' + _base] = dict(PARAMS[_base], HalfWidth=0.0, Half=0.0, EdgeLines=0, CentreMode=0)
 for slot, par in PARAMS.items():
     name = 'MI_HTS_Road_' + slot
     mi = load(DIR + '/' + name) if unreal.EditorAssetLibrary.does_asset_exist(DIR + '/' + name) else at.create_asset(name, DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())

@@ -26,6 +26,8 @@ fallback = {
     'JUNCTION': A + 'MI_AsphaltMat_Inst2', 'SKIRT': '/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Concrete',
     'STRUCT': '/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Concrete',
 }
+for _b in ('NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK'):               # pads take the material of their best road (the MI_HTS_Road_JUNCTION_<class> instances)
+    fallback['JUNCTION_' + _b] = fallback[_b]
 slots = {}
 for k, fb in fallback.items():
     mine = M + k
@@ -63,7 +65,16 @@ for a in eas.get_all_level_actors():
         c = a.get_component_by_class(unreal.StaticMeshComponent)
         if c is not None:
             c.set_visible_in_ray_tracing(False); rt_off += 1
+            c.set_editor_property('cast_shadow', False)                 # a flat road casts no shadow: 1000+ non-Nanite cells in the virtual shadow maps overflowed their marking queue
 print('road cells taken out of ray tracing:', rt_off)
+# hiding the instances is not enough: the meshes still build and keep a ray tracing geometry (about 280 MB for 9 M triangles, the red 'ALWAYS RESIDENT MEMORY
+# EXCEEDS 20 % OF THE BUDGET' warning on screen). The meshes themselves do not support ray tracing.
+rt_assets = 0
+for pth_ in unreal.EditorAssetLibrary.list_assets(ASSETS, recursive=False, include_folder=False):
+    m_ = unreal.EditorAssetLibrary.load_asset(pth_)
+    if m_ is not None and m_.get_editor_property('support_ray_tracing'):
+        m_.set_editor_property('support_ray_tracing', False); rt_assets += 1
+print('road cell meshes set to no ray tracing support:', rt_assets)
 old = []
 for a in eas.get_all_level_actors():
     cn = a.get_class().get_name()

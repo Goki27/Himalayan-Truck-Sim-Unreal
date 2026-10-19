@@ -39,7 +39,7 @@ class Condition:
         self.cls, self.hw, self.L = cls, hw, float(length)
         self.grid = grid                                  # (station spacing, column spacing) of the poor cross-section: sets the smallest pothole
         self.min_step = min_step
-        self.unpaved = surface in UNPAVED or cls == 5
+        self.unpaved = (surface in UNPAVED and cls >= 2) or cls == 5          # an OSM 'unpaved' tag on a national / state highway is a data quirk (works, mapping error): it stays tarmac, just poor
         lo, hi = BASE[cls]
         if self.unpaved:
             lo, hi = max(lo, 0.80), 1.0

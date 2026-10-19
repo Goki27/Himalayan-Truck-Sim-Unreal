@@ -28,8 +28,19 @@ from condition import Condition, smoothstep
 import padgeom
 
 GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
-MAT_SLOTS = ['NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK', 'JUNCTION', 'SKIRT', 'STRUCT']
+MAT_SLOTS = ['NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK', 'JUNCTION', 'SKIRT', 'STRUCT',
+             'JUNCTION_NH', 'JUNCTION_SH', 'JUNCTION_MDR', 'JUNCTION_ODR', 'JUNCTION_VIL', 'JUNCTION_TRK']      # the last six: a pad has the surface of the best road that meets there, no markings
 SLOT_ID = {n: i for i, n in enumerate(MAT_SLOTS)}
+PAD_SLOT = ['JUNCTION']          # slot of the pad being built (set by main before every pad)
+PAD_DEBUG = None                 # a dict to receive the arms and outline of the next pad (diagnostics: Tools/roads/dbg_pad.py)
+
+
+def pad_slot(ends):
+    """Material slot of a junction pad: the surface of the best (lowest class number) road that meets there. Same four textures as that road in the
+    world-space layout, so the pad does not show as a pale or tan patch between dirt roads; the instance draws no markings."""
+    best = min((e[0] for e in ends), key=lambda s: s.cls)
+    name = 'JUNCTION_' + best.slot
+    return name if name in SLOT_ID else 'JUNCTION'
 TAPER_M = 6.0           # surface damage fades out over this distance at the road ends, so the ends meet the junction pads exactly
 PAD_KIND = collections.Counter()
 MAX_DAMAGE_DEPTH_M = 0.20  # the ground sits 0.45 m under the design surface (carve.py SINK_M): potholes and crumbled edges (plus the 0.13 m crown / shoulder fall) stay above it
@@ -149,6 +160,14 @@ class Strip:
         self.t = tangents(P)
         self.hw, self.half, self.crown, self.poor, self.ncol, self.L = hw, half, crown, poor, ncol, L
         self.use_condition = use_condition
+
+    def pin_z(self, atstart, z_target, blend_m=8.0):
+        """Takes the height of the road's end to z_target, fading out over blend_m: two roads that meet at a joint must agree on its height (a step of a few
+        centimetres up to a metre showed as a lip or a notch across the road)."""
+        dist = self.s if atstart else (self.L - self.s)
+        w = 1.0 - smoothstep(0.0, min(blend_m, 0.6 * self.L), dist)
+        z_end = float(self.p[0 if atstart else -1, 2])
+        self.p[:, 2] = self.p[:, 2] + (z_target - z_end) * w
 
     def set_end_tangent(self, atstart, T):
         """Two roads that join end to end must share the cross-section at the joint, or a wedge-shaped notch opens between them
@@ -460,7 +479,7 @@ def add_pad(cells, jn, ends):
         N = np.tile(np.array([0.0, 0.0, 1.0]), (len(P), 1))
         UV = P[:, :2] - c[None, :]
         C = np.zeros((len(P), 4), np.uint8); C[:, 0] = 90; C[:, 1] = 40; C[:, 3] = 255
-        cells.add(key, P, N, UV, C, remap[sel], 'JUNCTION')
+        cells.add(key, P, N, UV, C, remap[sel], PAD_SLOT[0])
         ntri += len(sel)
     for i in range(nv):                                              # skirts on the free edges
         if not free[i]:
@@ -568,7 +587,7 @@ def add_pad_v2(cells, jn, ends):
         tris = [(i, (i + 1) % (m - 1), m - 1) for i in range(m - 1)]
         UV = P[:, :2] - c0[None, :]
         Cc = np.zeros((m, 4), np.uint8); Cc[:, 0] = 90; Cc[:, 1] = 40; Cc[:, 3] = 255
-        cells.add(Cells.key(ctr[0], ctr[1]), P, np.tile([0.0, 0.0, 1.0], (m, 1)), UV, Cc, np.array(_tri_up(P, tris)), 'JUNCTION')
+        cells.add(Cells.key(ctr[0], ctr[1]), P, np.tile([0.0, 0.0, 1.0], (m, 1)), UV, Cc, np.array(_tri_up(P, tris)), PAD_SLOT[0])
         ntri += len(tris)
     # corner returns between neighbouring arms
     order = sorted(range(len(arms)), key=lambda k: math.atan2(arms[k]['u'][1], arms[k]['u'][0]))
@@ -608,7 +627,7 @@ def add_pad_v2(cells, jn, ends):
         tris = [(0, i, i + 1) for i in range(1, m - 1)]
         UV = P[:, :2] - c0[None, :]
         Cc = np.zeros((m, 4), np.uint8); Cc[:, 0] = 90; Cc[:, 1] = 80; Cc[:, 3] = 255
-        cells.add(Cells.key(X[0], X[1]), P, np.tile([0.0, 0.0, 1.0], (m, 1)), UV, Cc, np.array(_tri_up(P, tris)), 'JUNCTION')
+        cells.add(Cells.key(X[0], X[1]), P, np.tile([0.0, 0.0, 1.0], (m, 1)), UV, Cc, np.array(_tri_up(P, tris)), PAD_SLOT[0])
         ntri += len(tris)
         for i in range(1, m - 1):
             ntri += _skirt_quad(cells, P[i], P[i + 1], X)
@@ -732,7 +751,7 @@ def add_pad_v3(cells, jn, ends):
         tris = [(i, (i + 1) % (m - 1), m - 1) for i in range(m - 1)]
         UV = P[:, :2] - c0[None, :]
         Cc = np.zeros((m, 4), np.uint8); Cc[:, 0] = 90; Cc[:, 1] = 40; Cc[:, 3] = 255
-        cells.add(Cells.key(ctr[0], ctr[1]), P, np.tile([0.0, 0.0, 1.0], (m, 1)), UV, Cc, np.array(_tri_up(P, tris)), 'JUNCTION')
+        cells.add(Cells.key(ctr[0], ctr[1]), P, np.tile([0.0, 0.0, 1.0], (m, 1)), UV, Cc, np.array(_tri_up(P, tris)), PAD_SLOT[0])
         ntri += len(tris)
         hm = len(hull)
         for i in range(hm):                                            # skirts on the chords between two arms (not on a connector's own end row)
@@ -774,12 +793,156 @@ def _round_corner(p_prev, x, p_next, rho_max, n_arc=7):
     return [c + rho * np.array([math.cos(a1 + da * s), math.sin(a1 + da * s)]) for s in np.linspace(0.0, 1.0, n_arc)]
 
 
+def _hull_ring(arms):
+    """Fallback outline when the pavement-edge outline crosses itself (arms so wide and so close that their mouths overlap): the convex hull of the arms'
+    outer row points, a row that lies on the hull keeping its three middle points (the seam with the road strip stays exact). Always a simple polygon."""
+    pts = []; meta = []
+    for k, A in enumerate(arms):
+        for q in (0, 4):
+            pts.append(A['rowp'][q][:2]); meta.append((k, q))
+    hull = convex_hull(np.array(pts))
+    ring_p = []; ring_c = []; ring_row = []
+    m = len(hull)
+    for ii, h in enumerate(hull):
+        k, q = meta[h]; A = arms[k]
+        ring_p.append(A['rowp'][q].copy()); ring_c.append(A['rowc'][q].copy()); ring_row.append(k)
+        nk, nq = meta[hull[(ii + 1) % m]]
+        if nk == k and nq != q:
+            for qq in ((1, 2, 3) if q == 0 else (3, 2, 1)):
+                ring_p.append(A['rowp'][qq].copy()); ring_c.append(A['rowc'][qq].copy()); ring_row.append(k)
+    return ring_p, ring_c, ring_row
+
+
+SLIVER_W_M = 2.4             # a wedge between two neighbouring arms, or a pointed tip, narrower than this is paved over (no grass sliver, no needle)
+CLIP_DEG = 40.0              # corners sharper than this are cut flat where the wedge is SLIVER_W_M wide instead of being rounded
+CHORD_OK_M = 12.0             # a gap between two rows this short is closed by a straight chord when the pavement edges do not cross ahead of the rows
+MITER_MAX = 1.8              # a corner never lies farther than this many half widths from the centre of the pad (the carve flattens the hull of the rows + core + a verge)
+
+
+def _pad_corner(A, B, pa, pb, c0, loose):
+    """Boundary between row A's last point pa and row B's first point pb (neighbouring arms in angular order): a list of xy points, or None for the straight
+    chord. The corner point is where the two pavement edges cross (or the same point worked out from the angle between the arms when the arms do not point
+    at the centre, or `loose`), never farther from the centre than MITER_MAX half widths; a sharp corner is cut flat where the wedge is SLIVER_W_M wide,
+    the others are rounded with a kerb return. (The first version took the crossing wherever it was: a long chord across a wedge made a wedge slab, a crossing
+    far behind the centre a spike, nearly parallel edges a needle.)"""
+    chord = float(np.hypot(*(pb[:2] - pa[:2])))
+    gap = (B['ang'] - A['ang']) % (2.0 * math.pi)                          # angle of the wedge between the two arms, seen from the centre
+    hwm = 0.5 * (A['half'] + B['half'])
+    sliver = max(SLIVER_W_M, 0.75 * hwm)
+    if chord < sliver and gap < math.radians(100.0):
+        return None                                                          # two roads that merge: the sliver between them is paved across
+    bis = A['ang'] + 0.5 * gap
+    rho = min(hwm / max(math.sin(0.5 * gap), 0.05), MITER_MAX * hwm)
+    Xf = c0 + rho * np.array([math.cos(bis), math.sin(bis)])          # the corner worked out from the angle between the arms (they point at the centre)
+    X = Xf
+    if not loose:
+        dA, dB = A['d'], B['d']
+        den = dA[0] * (-dB[1]) - dA[1] * (-dB[0])
+        Xe = None
+        if abs(den) > 0.05:
+            rhs = pb[:2] - pa[:2]
+            a = (rhs[0] * (-dB[1]) - rhs[1] * (-dB[0])) / den
+            b = (dA[0] * rhs[1] - dA[1] * rhs[0]) / den
+            reach_a = 2.0 * float(np.hypot(*(pa[:2] - c0))) + 3.0; reach_b = 2.0 * float(np.hypot(*(pb[:2] - c0))) + 3.0
+            if 0.15 < a < reach_a and 0.15 < b < reach_b:
+                Xe = pa[:2] + a * dA
+        if Xe is not None:
+            if float(np.hypot(*(Xe - c0))) <= MITER_MAX * hwm + 1.0:
+                X = Xe
+        elif chord <= CHORD_OK_M or gap >= math.radians(175.0):
+            return None                                                      # the edges do not meet ahead of the rows (oblique or diverging arms): a straight chord
+    v1 = pa[:2] - X; v2 = pb[:2] - X
+    l1 = float(np.hypot(*v1)); l2 = float(np.hypot(*v2))
+    if l1 < 0.3 or l2 < 0.3:
+        return [X]
+    th = math.acos(float(np.clip(v1 @ v2 / (l1 * l2), -1.0, 1.0)))
+    if th < math.radians(CLIP_DEG):
+        dl = sliver / (2.0 * max(math.sin(0.5 * th), 1e-3))
+        if dl >= min(l1, l2):
+            return None
+        return [X + v1 / l1 * dl, X + v2 / l2 * dl]
+    return _round_corner(pa[:2], X, pb[:2], FILLET_MAX_M)
+
+
+def _pad_ribbon(cells, arms, c0):
+    """A pad with exactly two arms is a bend or a missing stretch of one road: it is built as a ribbon along a smooth curve from one end row to the other
+    (leaving each in its road's own direction), five columns like the road strips, the width, height and colour blended from row to row. No polygon corners,
+    so no spikes, notches or slabs, and a sharp turn gets a real curve. Returns the triangle count, 0 when the ribbon would fold over itself (the curve is
+    tighter than the road is wide) or the rows are too close for a ribbon."""
+    A, B = arms
+    EA = A['rowp'][2]; EB = B['rowp'][2]
+    D = float(np.hypot(*(EB[:2] - EA[:2])))
+    if D < 1.5:
+        return 0
+    dA = A['d'] / max(float(np.hypot(*A['d'])), 1e-9); dB = B['d'] / max(float(np.hypot(*B['d'])), 1e-9)
+    nA = np.array([-dA[1], dA[0]]); nB = np.array([dB[1], -dB[0]])                   # left of the travel direction A -> B, at both rows
+    kA = np.arange(5); kB = 4 - kA                                                   # lateral column k (left to right) of row A and of row B
+    offA = np.array([float((A['rowp'][k][:2] - EA[:2]) @ nA) for k in kA])
+    offB = np.array([float((B['rowp'][k][:2] - EB[:2]) @ nB) for k in kB])
+    P0 = EA[:2]; P1 = EB[:2]
+    T0 = dA * D * 1.1; T1 = -dB * D * 1.1
+    n = max(5, int(math.ceil(D / 1.5)) + 1)
+    t = np.linspace(0.0, 1.0, n)
+    h00 = 2 * t ** 3 - 3 * t ** 2 + 1; h10 = t ** 3 - 2 * t ** 2 + t; h01 = -2 * t ** 3 + 3 * t ** 2; h11 = t ** 3 - t ** 2
+    C = h00[:, None] * P0 + h10[:, None] * T0 + h01[:, None] * P1 + h11[:, None] * T1
+    d1 = (6 * t ** 2 - 6 * t)[:, None] * P0 + (3 * t ** 2 - 4 * t + 1)[:, None] * T0 + (-6 * t ** 2 + 6 * t)[:, None] * P1 + (3 * t ** 2 - 2 * t)[:, None] * T1
+    d2 = (12 * t - 6)[:, None] * P0 + (6 * t - 4)[:, None] * T0 + (-12 * t + 6)[:, None] * P1 + (6 * t - 2)[:, None] * T1
+    sp = np.maximum(np.hypot(d1[:, 0], d1[:, 1]), 1e-9)
+    tau = d1 / sp[:, None]
+    nl = np.stack([-tau[:, 1], tau[:, 0]], 1)
+    kap = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) / sp ** 3                # curvature of the centre line (1 / m)
+    e = (t * t * (3.0 - 2.0 * t))[:, None]
+    off = offA[None, :] * (1.0 - e) + offB[None, :] * e                              # (n, 5) signed offsets, left positive
+    # the inner side of a bend must stay short of the centre of curvature, or the ribbon turns inside out: the road narrows there (as the road strips do, Strip.build),
+    # except at the two rows, which must stay exactly what the road strips end in
+    if float(np.max(np.abs(off[0]) * kap[0])) > 0.92 or float(np.max(np.abs(off[-1]) * kap[-1])) > 0.92:
+        return 0
+    lim = 0.92 / np.maximum(kap, 1e-6)
+    off_c = np.sign(off) * np.minimum(np.abs(off), lim[:, None])
+    off_c[0] = off[0]; off_c[-1] = off[-1]
+    if float(np.min(np.abs(off_c[:, 4] - off_c[:, 0]))) < 0.35 * min(float(abs(offA[4] - offA[0])), float(abs(offB[4] - offB[0]))):
+        return 0                                                          # a bend so tight that the road would pinch to nothing
+    off = off_c
+    zA = np.array([A['rowp'][k][2] for k in kA]); zB = np.array([B['rowp'][k][2] for k in kB])
+    Z = zA[None, :] * (1.0 - e) + zB[None, :] * e
+    cA = np.array([A['rowc'][k] for k in kA], np.float64); cB = np.array([B['rowc'][k] for k in kB], np.float64)
+    CC = (cA[None, :, :] * (1.0 - e[:, :, None]) + cB[None, :, :] * e[:, :, None])
+    V = np.zeros((n, 5, 3))
+    V[..., 0] = C[:, 0:1] + nl[:, 0:1] * off
+    V[..., 1] = C[:, 1:2] + nl[:, 1:2] * off
+    V[..., 2] = Z
+    PP = V.reshape(-1, 3)
+    colour = CC.reshape(-1, 4).astype(np.uint8)
+    tris = []
+    for i in range(n - 1):
+        for k in range(4):
+            a, b, c, d = i * 5 + k, i * 5 + k + 1, (i + 1) * 5 + k, (i + 1) * 5 + k + 1
+            tris.append((a, b, d)); tris.append((a, d, c))
+    half_i = A['half'] * (1.0 - e[:, 0]) + B['half'] * e[:, 0]
+    seg = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(C, axis=0).T))])
+    v_i = A['s_row'] - seg if A['atstart'] else A['s_row'] + seg                      # the road's own along-distance goes on through the bend
+    UV = np.zeros((n, 5, 2))
+    UV[..., 0] = half_i[:, None] + off
+    UV[..., 1] = v_i[:, None]
+    UV = UV.reshape(-1, 2)
+    best = A if A['cls'] <= B['cls'] else B
+    Nn = np.tile([0.0, 0.0, 1.0], (len(PP), 1))
+    key = Cells.key(0.5 * (EA[0] + EB[0]), 0.5 * (EA[1] + EB[1]))
+    cells.add(key, PP, Nn, UV, colour, np.array(_tri_up(PP, tris)), best['slot'])
+    ntri = len(tris)
+    for i in range(n - 1):                                                            # aprons along both long sides (the rows are the seams with the road strips)
+        for k in (0, 4):
+            ntri += _skirt_quad(cells, V[i, k], V[i + 1, k], C[i])
+    return ntri
+
+
 def add_pad_v4(cells, jn, ends):
     """Junction surface as ONE polygon: the end rows of the roads that meet (exactly the rows the road strips stop at, so nothing overlaps and
-    nothing cracks), joined in angular order by the pavement edge: where two neighbouring roads' edges cross ahead of their rows the corner
-    is the crossing point rounded with a kerb return of at most FILLET_MAX_M, otherwise a straight chord. Fanned from the centre. No ribbons,
-    no hull, no overlapping layers (v3's ribbons overlapped and left patchwork, notches and lane lines that stopped at the pad edge; the old
-    ring pad's convex-hull fallback made wedge slabs). Material JUNCTION: no markings. Needs 2+ arms."""
+    nothing cracks), joined in angular order by the pavement edge: where two neighbouring roads' edges cross the corner is the crossing point (see
+    _pad_corner: blunt, never far from the centre), rounded with a kerb return of at most FILLET_MAX_M, otherwise a straight chord. Fanned from the centre
+    when the outline is seen whole from there, ear-clipped when it is not. No ribbons, no hull, no overlapping layers (v3's ribbons overlapped and left
+    patchwork, notches and lane lines that stopped at the pad edge; the old ring pad's convex-hull fallback made wedge slabs). Material: the pad slot
+    (the best road's surface, no markings). Needs 2+ arms; an outline that crosses itself even with the plain corners is left to the older builders."""
     c0 = np.array([jn['x'], jn['y']], np.float64)
     arms = []
     for st, atstart in ends:
@@ -795,47 +958,68 @@ def add_pad_v4(cells, jn, ends):
         a_pts = np.arctan2(V[:, 1] - c0[1], V[:, 0] - c0[0])
         rel = (a_pts - ang + math.pi) % (2.0 * math.pi) - math.pi
         order = np.argsort(rel)
-        if float(np.hypot(*(E - c0))) > PAD_MAX_ARM_M:                    # a road that stops far from the centre is not paved over: it gets its own end
+        extra = (st.road.get('_trim') or (0.0, 0.0))[0 if atstart else 1]
+        if float(np.hypot(*(E - c0))) > min(PAD_MAX_ARM_M + EXTRA_MAX_M, float(jn['r']) + 8.0 + extra):      # a road that stops far from the centre is not paved over: it gets its own end
             continue
-        arms.append(dict(d=d, ang=ang, rowp=V[order], rowc=Cc[order]))
+        arms.append(dict(d=d, ang=ang, half=float(st.half), rowp=V[order], rowc=Cc[order], slot=st.slot, cls=st.cls, atstart=bool(atstart),
+                         s_row=float(st.s[0] if atstart else st.s[-1])))
     if len(arms) < 2:
-        return 0
+        return -1                                                        # fewer than two arms within reach: no pad (the arms get rounded ends)
+    if len(arms) == 2:                                                   # a bend, or the missing stretch of one road: a ribbon along a smooth curve
+        t_r = _pad_ribbon(cells, arms, c0)
+        if t_r:
+            PAD_KIND['v4 ribbon'] += 1
+            return t_r
     arms.sort(key=lambda a: a['ang'])
     n = len(arms)
-    ring_p = []; ring_c = []; ring_row = []                              # row id (arm index) for points of a row, -1 for edge points
-    for k in range(n):
-        A = arms[k]; B = arms[(k + 1) % n]
-        for q in range(5):
-            ring_p.append(A['rowp'][q].copy()); ring_c.append(A['rowc'][q].copy()); ring_row.append(k)
-        pa = A['rowp'][-1]; pb = B['rowp'][0]
-        mid_z = 0.5 * (pa[2] + pb[2]); mid_c = 0.5 * (A['rowc'][-1] + B['rowc'][0])
-        dA, dB = A['d'], B['d']
-        den = dA[0] * (-dB[1]) - dA[1] * (-dB[0])
-        corner = None
-        if abs(den) > 0.05:
-            rhs = pb[:2] - pa[:2]
-            a = (rhs[0] * (-dB[1]) - rhs[1] * (-dB[0])) / den
-            b = (dA[0] * rhs[1] - dA[1] * rhs[0]) / den
-            reach_a = 2.0 * float(np.hypot(*(pa[:2] - c0))) + 3.0; reach_b = 2.0 * float(np.hypot(*(pb[:2] - c0))) + 3.0
-            if 0.15 < a < reach_a and 0.15 < b < reach_b:
-                X = pa[:2] + a * dA
-                corner = _round_corner(pa[:2], X, pb[:2], FILLET_MAX_M)
-        if corner:
-            for xy in corner:
-                ring_p.append(np.array([xy[0], xy[1], mid_z])); ring_c.append(mid_c.copy()); ring_row.append(-1)
+    for loose in (False, True):
+        ring_p = []; ring_c = []; ring_row = []                          # row id (arm index) for points of a row, -1 for edge points
+        for k in range(n):
+            A = arms[k]; B = arms[(k + 1) % n]
+            for q in range(5):
+                ring_p.append(A['rowp'][q].copy()); ring_c.append(A['rowc'][q].copy()); ring_row.append(k)
+            pa = A['rowp'][-1]; pb = B['rowp'][0]
+            mid_z = 0.5 * (pa[2] + pb[2]); mid_c = 0.5 * (A['rowc'][-1] + B['rowc'][0])
+            corner = _pad_corner(A, B, pa, pb, c0, loose)
+            if corner:
+                for xy in corner:
+                    ring_p.append(np.array([xy[0], xy[1], mid_z])); ring_c.append(mid_c.copy()); ring_row.append(-1)
+        ok_ = len(ring_p) >= 3 and is_simple(np.array(ring_p)[:, :2])
+        if PAD_DEBUG is not None:
+            PAD_DEBUG.update(arms=arms, ring=np.array(ring_p), loose=loose, ok=ok_, c0=c0)
+        if ok_:
+            break
+    else:
+        PAD_KIND['v4 hull'] += 1
+        ring_p, ring_c, ring_row = _hull_ring(arms)
+        if len(ring_p) < 3:
+            return 0
     m = len(ring_p)
-    if m < 3:
-        return 0
     P = np.array(ring_p)
     zc = float(np.mean([a['rowp'][2, 2] for a in arms]))
     ctr = np.array([c0[0], c0[1], zc])
-    PP = np.vstack([ctr[None, :], P])
-    CC = np.vstack([np.mean(np.array(ring_c), axis=0)[None, :], np.array(ring_c)]).astype(np.uint8)
+    sgn = 1.0 if poly_area(P[:, :2]) >= 0.0 else -1.0
+    fan = True                                                           # the fan from the centre is only right when every triangle of it points the same way
+    for i in range(m):
+        a_, b_ = P[i], P[(i + 1) % m]
+        if sgn * ((a_[0] - ctr[0]) * (b_[1] - ctr[1]) - (a_[1] - ctr[1]) * (b_[0] - ctr[0])) < -1e-6:
+            fan = False; break
+    if fan:
+        PP = np.vstack([ctr[None, :], P])
+        cen_c = np.mean(np.array([a['rowc'][2] for a in arms], np.float64), axis=0)         # the middle of the pad has the colour of the roads' centre lines (edge dirt only at the rim)
+        CC = np.vstack([cen_c[None, :], np.array(ring_c)]).astype(np.uint8)
+        tris = [(0, 1 + i, 1 + (i + 1) % m) for i in range(m)]
+    else:
+        PAD_KIND['v4 ear clipped'] += 1
+        tris = [tuple(int(v) for v in t) for t in ear_clip(P[:, :2])]
+        if not tris:
+            return 0
+        PP = P
+        CC = np.array(ring_c).astype(np.uint8)
     UV = PP[:, :2] - c0[None, :]
     N = np.tile([0.0, 0.0, 1.0], (len(PP), 1))
-    tris = [(0, 1 + i, 1 + (i + 1) % m) for i in range(m)]
     key = Cells.key(c0[0], c0[1])
-    cells.add(key, PP, N, UV, CC, np.array(_tri_up(PP, tris)), 'JUNCTION')
+    cells.add(key, PP, N, UV, CC, np.array(_tri_up(PP, tris)), PAD_SLOT[0])
     ntri = len(tris)
     for i in range(m):                                                   # skirts on every edge that is not a seam with a road strip
         j = (i + 1) % m
@@ -906,6 +1090,8 @@ RAIL_T = 0.28
 TUNNEL_WALL_H = 2.0          # straight wall height before the arch starts (m)
 TUNNEL_ARCH_H = 3.4          # rise of the arch (m): clear height 5.4 m
 TUNNEL_LINING_M = 0.7
+PORTAL_SIDE_M = 3.2          # the headwall reaches this far beside the arch
+PORTAL_TOP_M = 3.0           # ... and this far above its crown
 STRUCT_COLOUR = (110, 40, 0, 255)
 
 
@@ -1048,10 +1234,31 @@ def add_tunnel(cells, st):
         c = cl[k]
         return np.array([c[0] - pt[0], c[1] - pt[1], c[2] + 2.2 - pt[2]])
     ntri += _oriented(cells, key, rows, 'STRUCT', (70, 60, 0, 255), toward_axis)
-    for idx, sign in ((0, -1.0), (n - 1, 1.0)):                 # the portal ring: the lining's end face, looking out of the tunnel
+    def headwall(i):
+        """Outline of the portal headwall: every point of the arch ring pushed out along its ray from the arch centre to a rectangle around the portal
+        (PORTAL_SIDE_M beside the arch, PORTAL_TOP_M above it), same number of points as the ring so the two can be joined as a quad strip."""
+        c = V[i, nc // 2]; l = V[i, nc - 1, :2] - V[i, 0, :2]
+        l = l / max(float(np.hypot(*l)), 1e-9)
+        Wo = W + PORTAL_SIDE_M; Ho = TUNNEL_WALL_H + TUNNEL_ARCH_H + PORTAL_TOP_M; Hb = -0.9
+        pts = [(-(W), 0.0), (-(W), TUNNEL_WALL_H)]
+        for a in arch[1:-1]: pts.append((math.cos(a) * W, TUNNEL_WALL_H + math.sin(a) * TUNNEL_ARCH_H))
+        pts += [(W, TUNNEL_WALL_H), (W, 0.0)]
+        out_pts = []
+        for u, h in pts:
+            du, dh = u, h - TUNNEL_WALL_H
+            if abs(du) < 1e-6 and abs(dh) < 1e-6: out_pts.append((u, h)); continue
+            ts = []
+            if du > 1e-9: ts.append(Wo / du)
+            if du < -1e-9: ts.append(-Wo / du)
+            if dh > 1e-9: ts.append((Ho - TUNNEL_WALL_H) / dh)
+            if dh < -1e-9: ts.append((Hb - TUNNEL_WALL_H) / dh)
+            t_ = min(ts)
+            out_pts.append((du * t_, TUNNEL_WALL_H + dh * t_))
+        return np.array([[c[0] + l[0] * u, c[1] + l[1] * u, c[2] - 0.05 + h] for u, h in out_pts])
+    for idx, sign in ((0, -1.0), (n - 1, 1.0)):                 # the portal: a headwall around the arch (the lining's end face and the cut face behind it), looking out of the tunnel
         t = st.t[idx]
         want = np.array([t[0] * sign, t[1] * sign, 0.0])
-        ntri += _oriented(cells, key, [ring(idx), ring(idx, TUNNEL_LINING_M + 0.8)], 'STRUCT', (140, 40, 0, 255), lambda pt, w=want: w)
+        ntri += _oriented(cells, key, [ring(idx), headwall(idx)], 'STRUCT', (140, 40, 0, 255), lambda pt, w=want: w)
     return ntri
 
 
@@ -1078,6 +1285,60 @@ def write_cell(out_dir, k, c):
                 sections=[MAT_SLOTS[s] for s in sections], bounds_cm=[lo.tolist(), hi.tolist()])
 
 
+EXTRA_MAX_M = 24.0          # the most a road is cut back from its pad so that the mouths of neighbouring arms do not overlap
+
+
+def mouth_trims(roads, junctions):
+    """How far (m) every pad arm must be cut back from the pad so that its mouth does not overlap the mouth of the neighbouring arm. Two arms that leave the
+    centre phi apart, with half widths hA and hB, have mouths (the end rows, square to the roads) that cross unless the rows lie at least
+    (hA + hB) / 2 / tan(phi / 2) from the centre. Where they cross the outline of the pad folds over itself (the spikes, notches and wedge slabs of the first
+    pads); cut back, the same junction is a clean star. Returns {(road uid, 0 start / 1 end): metres}."""
+    by_uid = {r.get('uid'): r for r in roads if r.get('uid') is not None}
+    out = {}
+    for j in junctions:
+        c0 = np.array([j['x'], j['y']])
+        arms = []
+        for u, sd in j.get('arms', []):
+            r = by_uid.get(u)
+            if r is None or len(r['pts']) < 2:
+                continue
+            p = r['pts']; E = np.array(p[0][:2] if sd == 0 else p[-1][:2])
+            v = E - c0; dist = float(np.hypot(*v))
+            if dist > PAD_MAX_ARM_M:
+                continue
+            arms.append((math.atan2(v[1], v[0]), CLASSES[r['cls']]['shoulder'] + r['width'] * 0.5, dist, u, sd))
+        if len(arms) < 2:
+            continue
+        arms.sort()
+        n = len(arms); need = [0.0] * n
+        for k in range(n):
+            A = arms[k]; B = arms[(k + 1) % n]
+            phi = (B[0] - A[0]) % (2.0 * math.pi)
+            if phi < math.radians(175.0):
+                dn = 0.5 * (A[1] + B[1]) / max(math.tan(0.5 * phi), 0.05)
+                need[k] = max(need[k], dn); need[(k + 1) % n] = max(need[(k + 1) % n], dn)
+        for k, A in enumerate(arms):
+            extra = need[k] - A[2]
+            if extra > 0.3:
+                out[(A[3], A[4])] = min(extra, EXTRA_MAX_M)
+    return out
+
+
+def trim_road(r, cut_start, cut_end):
+    """Copy of road r with cut_start / cut_end metres taken off its ends (never more than 40 % of its length from one end)."""
+    p = np.asarray(r['pts'], np.float64)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]); L = float(s[-1])
+    cs = min(cut_start, 0.4 * L); ce = min(cut_end, 0.4 * L)
+    if cs + ce < 0.3 or L - cs - ce < 3.0:
+        return r
+    a, b = cs, L - ce
+    keep = [i for i in range(len(p)) if a + 1e-6 < s[i] < b - 1e-6]
+    new = [[float(np.interp(a, s, p[:, k])) for k in range(p.shape[1])]] + [list(map(float, p[i])) for i in keep] + [[float(np.interp(b, s, p[:, k])) for k in range(p.shape[1])]]
+    r2 = dict(r); r2['pts'] = [[round(v, 2) for v in q] for q in new]
+    r2['_trim'] = (cs, ce)                                  # what was cut at the start / end: the arm's reach grows by it
+    return r2
+
+
 def main():
     t0 = time.time()
     out_dir = os.path.join(GEN, 'roads_cells')
@@ -1096,9 +1357,13 @@ def main():
     cells = Cells()
     strips = []
     tri = collections.Counter(); km = collections.Counter(); poor = collections.Counter(); poor_cols = collections.Counter()
+    trims = mouth_trims(roads, data.get('junctions', []))
+    print('arms cut back so that the mouths at a junction do not overlap: %d (%.0f m together)' % (len(trims), sum(trims.values())))
     for i, r in enumerate(roads):
         if len(r['pts']) < 2:
             continue
+        if trims and r.get('uid') is not None and ((r['uid'], 0) in trims or (r['uid'], 1) in trims):
+            r = trim_road(r, trims.get((r['uid'], 0), 0.0), trims.get((r['uid'], 1), 0.0))
         strips.append(Strip(r, i, use_condition))
     G = 32.0                                                          # hash grid over the road ends (a pad finds its ends in 9 cells)
     egrid = collections.defaultdict(list)
@@ -1106,7 +1371,7 @@ def main():
         for atstart, p in ((True, st.p[0]), (False, st.p[-1])):
             egrid[(int(p[0] // G), int(p[1] // G))].append((st, atstart, p))
     # joints: exactly two road ends meet (no pad): both take the same cross-section direction
-    joints = 0; corners = []
+    joints = 0; corners = []; zpins = 0
     for st in strips:
         for atstart, p in ((True, st.p[0]), (False, st.p[-1])):
             gi, gj = int(p[0] // G), int(p[1] // G)
@@ -1125,10 +1390,13 @@ def main():
             if float(np.dot(T, into_a)) > 0.5:                        # a gentle bend: share the cross-section
                 st.set_end_tangent(atstart, T if not atstart else -T)
                 o.set_end_tangent(a2, -T if not a2 else T)
+                za = float(st.p[0 if atstart else -1, 2]); zb = float(o.p[0 if a2 else -1, 2])
+                if 0.02 < abs(za - zb) < 4.0 and not (st.bridge or o.bridge or st.road.get('tunnel') or o.road.get('tunnel')):      # ... and the height
+                    zj = 0.5 * (za + zb); st.pin_z(atstart, zj); o.pin_z(a2, zj); zpins += 1
                 joints += 1
             else:
                 corners.append((st, atstart, o, a2, p))
-    print('joints squared up: %d, corner joints for a pad: %d' % (joints, len(corners)))
+    print('joints squared up: %d (%d with their heights brought together), corner joints for a pad: %d' % (joints, zpins, len(corners)))
     for st in strips:
         st.build()
         r = st.road
@@ -1154,30 +1422,34 @@ def main():
         if len(near) < 2:
             continue
         t = 0
+        PAD_SLOT[0] = pad_slot(near)
         if len(near) >= 2:
             try:
                 t = add_pad_v4(cells, jn, near)
             except Exception as e:                                        # a pad that the polygon builder cannot make falls back to the older builders
                 PAD_KIND['v4 error ' + type(e).__name__] += 1; t = 0
-            if t:
+            if t > 0:
                 PAD_KIND['v4'] += 1
-            else:
+            elif t == 0:
                 t = add_pad_v3(cells, jn, near)
                 if t: PAD_KIND['v3'] += 1
-        if not t:
+        if t == 0:
             t = add_pad(cells, jn, near)
-        if t:
+        if t > 0:
             pads += 1; padtri += t
+        elif t < 0:
+            PAD_KIND['no pad (arms out of reach)'] += 1
     print('junction pads %d of %d, %d tris, %s (%.0f s)' % (pads, len(data.get('junctions', [])), padtri, dict(PAD_KIND), time.time() - t0))
     for st, atstart, o, a2, p in corners:                                 # a joint with a real corner in it: a small pad instead of a dog-ear
         jn = dict(x=float(p[0]), y=float(p[1]), z=float(p[2]), r=2.0)
+        PAD_SLOT[0] = pad_slot([(st, atstart), (o, a2)])
         try:
             t = add_pad_v4(cells, jn, [(st, atstart), (o, a2)])
         except Exception:
             t = 0
-        if not t:
+        if t == 0:
             t = add_pad(cells, jn, [(st, atstart), (o, a2)])
-        if t:
+        if t > 0:
             pads += 1; padtri += t; PAD_KIND['corner'] += 1
     ground = Ground()
     nb = nt = 0
@@ -1192,14 +1464,18 @@ def main():
     for jn in data.get('junctions', []):
         pgrid[(int(jn['x'] // G), int(jn['y'] // G))].append(jn)
     caps = captri = 0
+    arm_ends = {(u, side): (jn['x'], jn['y'], float(jn['r'])) for jn in data.get('junctions', []) if len(jn.get('arms', [])) >= 2 for u, side in jn['arms']}      # (road uid, 0 start / 1 end) of every pad arm -> its pad centre and radius
     for st in strips:
         if st.s[-1] < 6.0 or st.bridge or st.road.get('tunnel'):
             continue
         for atstart in (True, False):
             p = st.p[0] if atstart else st.p[-1]
             gi, gj = int(p[0] // G), int(p[1] // G)
-            if any(math.hypot(p[0] - jn['x'], p[1] - jn['y']) <= jn['r'] + 7.0 for di in (-1, 0, 1) for dj in (-1, 0, 1) for jn in pgrid.get((gi + di, gj + dj), ())):
+            ac = arm_ends.get((st.road.get('uid'), 0 if atstart else 1))
+            if ac is not None and math.hypot(p[0] - ac[0], p[1] - ac[1]) <= min(PAD_MAX_ARM_M + EXTRA_MAX_M, ac[2] + 8.0 + (st.road.get('_trim') or (0.0, 0.0))[0 if atstart else 1]):    # an arm of a pad within its reach: the pad closes it
                 continue
+            if any(math.hypot(p[0] - jn['x'], p[1] - jn['y']) <= jn['r'] + 1.0 for di in (-1, 0, 1) for dj in (-1, 0, 1) for jn in pgrid.get((gi + di, gj + dj), ())):
+                continue                                                                              # inside a pad
             if any(o is not st and math.hypot(p[0] - q[0], p[1] - q[1]) <= 1.5 for di in (-1, 0, 1) for dj in (-1, 0, 1) for o, a2, q in egrid.get((gi + di, gj + dj), ())):
                 continue
             captri += add_cap(cells, st, atstart); caps += 1

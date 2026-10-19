@@ -63,14 +63,14 @@ def main():
     top = int(sys.argv[sys.argv.index('--top') + 1]) if '--top' in sys.argv else 20
     man = json.load(open(os.path.join(cells_dir, 'manifest.json')))
     slots = man.get('slots') or ['NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK', 'JUNCTION', 'SKIRT', 'STRUCT']
-    jslot = slots.index('JUNCTION')
+    jslots = {i for i, s in enumerate(slots) if s.startswith('JUNCTION')}          # JUNCTION and the per-class pad slots JUNCTION_<class>
     t0 = time.time()
     flagged = []; npieces = 0
     for rec in man['cells']:
         P, idx = read_hrc(os.path.join(cells_dir, rec['file']))
         ox, oy = rec['origin_m']
         for slot, tris in idx:
-            if slot != jslot or len(tris) == 0: continue
+            if slot not in jslots or len(tris) == 0: continue
             w = weld(P)
             wt = w[tris]
             for grp in pieces(wt):

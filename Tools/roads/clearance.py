@@ -103,6 +103,12 @@ def apply(roads, junctions, loss=None, verbose=True):
     """Trims / drops the losers. Returns (roads, report of main-road conflicts that are left)."""
     conf = find_conflicts(roads, junctions)
     arm_ends = {(u, sd) for j in junctions for u, sd in j['arms']}
+    deg = collections.Counter()
+    for r in roads:
+        deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+    for r in roads:                                         # an end that is joined to another road is as fixed as a pad arm: trimming it would cut the road in two
+        if deg[tuple(r['a'])] >= 2: arm_ends.add((r['uid'], 0))
+        if deg[tuple(r['b'])] >= 2: arm_ends.add((r['uid'], 1))
     drop = set(); trimmed = 0; left = []
     new_pts = {}
     for ri, lst in conf.items():
@@ -128,6 +134,15 @@ def apply(roads, junctions, loss=None, verbose=True):
                     if loss is not None: loss['level clearance'][r['cls']] += 1
                 continue
             new_pts[ri] = (a, b); trimmed += 1
+    dbg = os.environ.get('HTS_DEBUG_PT')
+    if dbg:
+        dx, dy = (float(v) for v in dbg.split(','))
+        for ri, lst in conf.items():
+            pr = np.asarray(roads[ri]['pts'])
+            if np.hypot(pr[:, 0] - dx, pr[:, 1] - dy).min() < 60.0:
+                L_ = _length(roads[ri]['pts'])
+                print('  CLEARANCE road uid %s cls %d len %.0f: conflicts at s=%s vs roads %s -> %s' % (roads[ri].get('uid'), roads[ri]['cls'], L_, [round(x[0]) for x in lst][:8], sorted({roads[x[1]].get('uid') for x in lst})[:6],
+                      'DROP' if ri in drop else ('trim to %s' % (new_pts[ri],) if ri in new_pts else 'left')))
     out = []
     for ri, r in enumerate(roads):
         if ri in drop: continue

@@ -33,7 +33,7 @@ def main():
         P, idx = read_hrc(os.path.join(cells_dir, rec['file']))
         W = np.stack([ox + P[:, 0] / 100.0, oy + P[:, 1] / 100.0, P[:, 2] / 100.0], 1)
         for slot, tris in sorted(idx, key=lambda t: 0 if slots[t[0]] == 'SKIRT' else 1):
-            name = slots[slot]; col = np.array(COL.get(name, (200, 0, 200)), np.float64)
+            name = slots[slot]; col = np.array(COL.get(name, COL['JUNCTION'] if name.startswith('JUNCTION') else (200, 0, 200)), np.float64)
             for t in tris:
                 tri = W[t]
                 if tri[:, 0].max() < x0 or tri[:, 0].min() > x0 + 2 * half or tri[:, 1].max() < y0 or tri[:, 1].min() > y0 + 2 * half: continue

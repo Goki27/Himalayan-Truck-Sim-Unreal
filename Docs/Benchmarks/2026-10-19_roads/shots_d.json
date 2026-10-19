@@ -1,0 +1,4 @@
+[
+ {"name": "d01_hairpin_vil_oblique", "cam": [-62, 1677, 55], "target": [-23, 1677, 0]},
+ {"name": "d02_hairpin_vil_top", "cam": [-23, 1677, 70], "target": [-23, 1680, 0]}
+]

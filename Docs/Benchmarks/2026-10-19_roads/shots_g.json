@@ -1,0 +1,4 @@
+[
+ {"name": "g01_junction_1_1821_obl", "cam": [1, 1855, 40], "target": [1, 1821, 0]},
+ {"name": "g02_junction_1_1821_top", "cam": [1, 1821, 75], "target": [1, 1824, 0]}
+]

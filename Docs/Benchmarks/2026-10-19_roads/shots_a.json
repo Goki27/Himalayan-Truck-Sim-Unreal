@@ -1,0 +1,6 @@
+[
+ {"name": "a01_sh_hairpin", "cam": [-2530, 1820, 70], "target": [-2589, 1741, 0]},
+ {"name": "a02_nh_hairpin", "cam": [470, -2050, 60], "target": [412, -2117, 0]},
+ {"name": "a03_big_pad", "cam": [-2470, 3720, 55], "target": [-2470, 3635, 0]},
+ {"name": "a04_village_plain", "cam": [-5441, 3270, 45], "target": [-5441, 3199, 0]}
+]
