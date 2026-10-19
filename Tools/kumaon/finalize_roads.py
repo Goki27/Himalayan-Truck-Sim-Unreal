@@ -27,6 +27,8 @@ from build_roads import Terrain, resample
 import netutil
 import padgeom
 import islands
+import clearance
+import bridge_gaps
 
 OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
 GRADE = {c: s['grade'] for c, s in CLASSES.items()}
@@ -34,7 +36,7 @@ MERGE_BASE_M = 4.0
 MERGE_PER_WIDTH = 1.0          # merge distance = base + this x the widest road at the node (3 m lane -> 7 m, 7 m trunk -> 11 m)
 MERGE_MAX_M = 18.0
 PAD_CAP_M = 14.0               # pad radius never exceeds half the widest road + this
-MAX_ARMS = 10
+MAX_ARMS = 6                   # a junction with more arms than this was a 50 m slab fanned from one point (11 arms in the Terai towns)
 Z_MERGE_BASE = 2.5            # two nodes join one pad only when their heights agree: this plus Z_MERGE_SLOPE x the distance (stacked hairpin legs are close in plan, 40 m apart in height)
 Z_MERGE_SLOPE = 0.2
 SPREAD_CAP_M = 16.0           # member nodes of one pad lie within this of its centre (merging chains along a road made 300 m pads)
@@ -45,6 +47,7 @@ ARM_OVERLAP = 0.5            # two arms conflict when their footprints overlap b
 MAX_NODE_SHIFT_M = {0: 8.0, 1: 10.0, 2: 12.0, 3: 12.0, 4: 12.0}    # a junction never moves further than this from the natural ground height
 WIDTH_STEP_M = 0.4             # two roads of different width meet in a transition pad
 MIN_STUB_M = 6.0               # a road shorter than this with a loose end is a stub, not a road (a bulb would be bigger than the road)
+MIN_STUB_MAIN_M = 30.0         # ... and a national / state / district road piece with a loose end shorter than this is a spur: a highway does not end after 12 m
 STEEP_RAMP_MAX = 0.30          # a main road whose ends need more grade than its class allows keeps a ramp up to this steep; beyond it the link is dropped
 EARTHWORK_MAX_M = 15.0         # minor roads (class 3+) needing more cut or fill than this are dropped
 OVERLAP_DROP_M = 4.0           # pass 2 drops a road that overlaps a higher-priority one over at least this length (or 12 % of its own)
@@ -54,6 +57,40 @@ DEBUG_PT = tuple(float(v) for v in os.environ['HTS_DEBUG_PT'].split(',')) if os.
 
 def seg_len(p):
     return float(np.hypot(*np.diff(np.asarray(p)[:, :2], axis=0).T).sum())
+
+
+DENSE_M = 600.0              # road metres in one 100 x 100 m cell above which the lowest-class lanes are thinned: at 1:19 a town centre is a meshwork of
+                             # lanes 3-5 m apart, with giant junction slabs (cells of 1900 m in the Terai; the hills never exceed 400 m)
+
+
+def thin_dense(roads, loss):
+    """Drops village / district lanes (class 3+) in over-dense cells, worst class first, until the cell is within DENSE_M. Returns the kept roads."""
+    T = 100.0
+    per_road = []                                                  # road -> {cell: metres}
+    dens = collections.Counter()
+    for r in roads:
+        p = np.asarray(r['pts'], np.float64)
+        d = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
+        t = np.arange(0.0, d[-1] + 1e-6, 5.0)
+        q = np.stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])], 1)
+        cm = collections.Counter((int(x // T), int(y // T)) for x, y in q)
+        cm = {c: 5.0 * n for c, n in cm.items()}
+        per_road.append(cm)
+        for c, m in cm.items(): dens[c] += m
+    members = collections.defaultdict(list)
+    for ri, cm in enumerate(per_road):
+        if roads[ri]['cls'] < 3: continue
+        for c in cm: members[c].append(ri)
+    drop = set()
+    for c, m in sorted(dens.items(), key=lambda kv: -kv[1]):
+        if dens[c] <= DENSE_M: break
+        elig = sorted([ri for ri in members[c] if ri not in drop], key=lambda ri: (-roads[ri]['cls'], -per_road[ri][c] / max(sum(per_road[ri].values()), 1.0)))
+        for ri in elig:
+            if dens[c] <= DENSE_M: break
+            drop.add(ri); loss['dense town centre'][roads[ri]['cls']] += 1
+            for c2, m2 in per_road[ri].items(): dens[c2] -= m2
+    print(f'{len(drop)} lanes thinned out of cells with more than {DENSE_M:.0f} m of road ({sum(seg_len(roads[i]["pts"]) for i in drop) / 1000:.1f} km)', flush=True)
+    return [r for i, r in enumerate(roads) if i not in drop]
 
 
 RMIN = {0: 9.0, 1: 8.0, 2: 7.0, 3: 7.0, 4: 6.0, 5: 6.0}      # tightest centre-line radius we ask of a road (m); the sweep folds over below ~half its width
@@ -286,7 +323,7 @@ def repair_network(roads):
                     if d > SHORT_SNAP_M and float(u @ v) / d < cosA: continue
                     zt_ = a[2] + t * (b[2] - a[2])
                     if abs(zt_ - end[2]) > SNAP_DZ_BASE + SNAP_DZ_SLOPE * d: continue      # stacked hairpins are close in plan but a cliff apart
-                    score = d * (1.0 + 0.2 * max(0, roads[rj]['cls'] - r['cls']))
+                    score = d * (1.0 + 2.0 * max(0, roads[rj]['cls'] - r['cls']))       # a highway's end continues onto the highway ahead, not onto a lane beside it
                     if best is None or score < best[0]:
                         best = (score, d, rj, k, t, q, zt_)
         if best is None:
@@ -454,7 +491,7 @@ def heal_trimmed(roads, trimmed, clusters, arm_of, terrain):
                     d = float(np.hypot(*(qq - e)))
                     if d > R or abs(road_z(rj, qq[0], qq[1]) - ze) > SNAP_DZ_BASE + SNAP_DZ_SLOPE * d: continue
                     if any(abs(sj - s0) < 8.0 for s0 in taken[rj]): continue
-                    score = d * (1.0 + 0.2 * max(0, roads[rj]['cls'] - r['cls']))
+                    score = d * (1.0 + 2.0 * max(0, roads[rj]['cls'] - r['cls']))       # a highway's end continues onto the highway ahead, not onto a lane beside it
                     if best is None or score < best[0]: best = (score, 'side', rj, sj, qq, d)
         gi, gj = int(e[0] // G), int(e[1] // G)
         for ci in pad_near(e[0], e[1], R + 1.0):
@@ -563,6 +600,12 @@ def main():
     roads = data['roads']
     n0 = len(roads)
     key_components(roads, 'raw input', max_cls=2); key_components(roads, 'raw input', max_cls=4)
+    thin_loss = collections.defaultdict(collections.Counter)
+    roads = thin_dense(roads, thin_loss)
+    # ---- gaps: two road ends that face each other across a short gap (a highway cut by the overlap removal, a dropped link) are joined by a connector BEFORE
+    # the loose-end snapping, which would otherwise hook a main road's end onto the side of the nearest minor road and leave the highway cut in two
+    roads, n_bridged = bridge_gaps.bridge(roads, GRADE, max_cls=3)
+    print(f'{n_bridged} gaps between facing road ends closed with a connector', flush=True)
     roads, ncross, snapped = repair_network(roads)
     key_components(roads, 'after repair', max_cls=2); key_components(roads, 'after repair', max_cls=4)
     print(f'{ncross} crossings without a junction; {sum(snapped.values())} loose road ends joined to a road ahead ({dict(snapped)}); {n0} -> {len(roads)} road pieces ({time.time() - t0:.0f} s)', flush=True)
@@ -942,8 +985,8 @@ def main():
         r['pts'] = [[round(float(x), 2), round(float(y), 2), round(float(z), 2)] for x, y, z in zip(q[:, 0], q[:, 1], zr)]
         r['max_cut'] = round(float(-diff.min()), 2); r['max_fill'] = round(float(diff.max()), 2)
         r.pop('routed', None); r.pop('needs_switchbacks', None)
-        if seg_len(r['pts']) < MIN_STUB_M and (deg[na] < 2 or deg[nb] < 2):
-            loss['stub under %.0f m' % MIN_STUB_M][r['cls']] += 1; continue
+        if seg_len(r['pts']) < (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M) and (deg[na] < 2 or deg[nb] < 2):
+            loss['stub under %.0f m' % (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M)][r['cls']] += 1; continue
         if r['cls'] >= 3 and max(r['max_cut'], r['max_fill']) > EARTHWORK_MAX_M:
             too_deep += 1; loss['earthwork'][r['cls']] += 1; continue                              # a village lane is not worth a 15 m cutting
         out.append(r)
@@ -958,6 +1001,11 @@ def main():
         junctions.append(dict(x=round(float(cl.c[0]), 2), y=round(float(cl.c[1]), 2), z=round(nz[('c', ci)], 2), r=round(cl.r, 2),
                               n=len(cl.arms), w=round(cl.w, 2), cls=int(min(roads[ri]['cls'] for ri, _ in cl.arms)),
                               arms=[[int(ri), int(side)] for ri, side in cl.arms]))
+
+    # ---- level clearance: a road whose flat shelf overlaps the shelf of a road at another level (and the ground cannot climb the difference in the room
+    # between them) gives way: its end is trimmed back, or the minor road dropped. Without this the later carve stamp buried / undercut it (a lane stopping
+    # 8 m from a highway and 4.5 m above it lost half its width to the highway's shelf and hung in the air)
+    out, clr_left = clearance.apply(out, junctions, loss)
 
     # ---- pass 2: nothing lies on top of a higher-priority road outside the pads
     for it in range(5):

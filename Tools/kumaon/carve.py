@@ -24,7 +24,7 @@ DRAIN_M = 2.2             # flat verge / ditch beyond the shoulder before the fa
 CUT_SLOPE = 1.0 / 0.8     # metres up per metre out (51 deg; was 1 : 0.6 = 59 deg, which read as vertical walls at 1 : 10 vertical scale)
 FILL_SLOPE = 1.0 / 1.8    # metres down per metre out (29 deg)
 JUNCTION_EXTRA_M = 1.0    # junction pads are polygons through the road ends: flatten a disc this much larger than the cluster radius
-SINK_M = 0.30             # ground sits this far under the road surface (the road mesh has skirts down to it)
+SINK_M = 0.45             # ground sits this far under the road surface (the road mesh has skirts down to it); deeper than the lowest damaged edge vertex (crown + shoulder fall 0.13 + damage 0.20)
 SPAN_ENDS_M = 6.0          # bridge / tunnel ends carved like a road (abutment platform, portal cutting)
 CARVE_CHUNK = 24          # segments per carve chunk
 CARVE_MARGIN = 8          # extra segments measured each side of a chunk (>= flat band / segment length)
@@ -60,9 +60,11 @@ def face_bounds(base, nat, X, Y, px, py, d, flat, road):
 
 def carve(z, roads, stage, base=None):
     """stage 'slopes': the cut / fill faces outside every road's flat band (the ground is only clipped into the faces' bounds);
-    stage 'flats': the flat bands themselves, set hard, minor classes first and trunk roads last. Every road's flat band is stamped
-    AFTER every road's slopes, so a slope of one road (a hairpin leg above, a road on the hillside above) can never bury or undercut the
-    surface of another: the road surface always sits exactly SINK_M above the ground it was cut for.
+    stages 'verge' then 'surface': the flat bands themselves, set hard, minor classes first and trunk roads last: first every road's verge
+    (the strip beyond the shoulder), then every road's carriageway + shoulders. Everything is stamped AFTER every road's slopes, and no verge or slope
+    of one road (a hairpin leg above, a road on the hillside above) can bury or undercut the SURFACE of another: the road surface always sits
+    exactly SINK_M above the ground it was cut for. Where two legs of a hairpin are closer than their verges the upper leg simply has no verge on
+    that side and a drop to the lower leg's level (the mesh skirt becomes a retaining wall there).
     base: the natural ground the faces daylight against (default: a copy of z as it is now)."""
     q = ms.LS_QUAD_M
     if base is None: base = z.copy()
@@ -123,8 +125,11 @@ def carve(z, roads, stage, base=None):
                 lower, upper = face_bounds(base, base[j0:j1 + 1, i0:i1 + 1], X, Y, best_px, best_py, best_d, flat, road)
                 new = np.clip(win, lower, upper)
                 win[near] = new[near]
-            else:
-                near = (best_d <= flat) & own
+            elif stage == 'verge':
+                near = (best_d <= flat) & (best_d > half) & own
+                win[near] = road[near]
+            else:                                              # 'surface': the carriageway and shoulders are stamped after EVERY road's verge
+                near = (best_d <= half) & own
                 win[near] = road[near]
     return z
 
@@ -150,6 +155,101 @@ def carve_junctions(z, junctions, stage='both', base=None):
             near = d <= flat; win[near] = road
         else:
             near = d <= band; win[near] = np.clip(win, lower, upper)[near]
+    return z
+
+
+PAD_MAX_ARM_M = 30.0      # same limit as gen_roads.add_pad_v4: arms whose end row is farther from the centre are not part of the pad polygon
+
+
+def _hull2(P):
+    """Convex hull (counter-clockwise) of 2D points."""
+    pts = sorted(set((round(float(x), 3), round(float(y), 3)) for x, y in P))
+    if len(pts) < 3: return np.array(pts)
+    def cross(o, a, b): return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo = []
+    for q in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], q) <= 0: lo.pop()
+        lo.append(q)
+    up = []
+    for q in reversed(pts):
+        while len(up) >= 2 and cross(up[-2], up[-1], q) <= 0: up.pop()
+        up.append(q)
+    return np.array(lo[:-1] + up[:-1])
+
+
+def pad_polygons(data):
+    """The ground a junction polygon needs: the convex hull of the pad core circle and the end rows (corners at +- half width) of every arm (what
+    gen_roads.add_pad_v4 builds the junction surface from, plus the notches between the arms). One flat shelf at the pad height, then the faces."""
+    by_uid = {r['uid']: r for r in data['roads']}
+    polys = []
+    for jn in data.get('junctions', []):
+        c0 = np.array([jn['x'], jn['y']], np.float64)
+        R = float(jn.get('core_r', 3.0))
+        pts = [c0 + R * np.array([math.cos(a), math.sin(a)]) for a in np.linspace(0.0, 2.0 * math.pi, 13)[:-1]]
+        n_arms = 0
+        for (u, sd), end in zip(jn['arms'], jn.get('ends', [])):
+            r = by_uid.get(u)
+            if r is None: continue
+            pp = np.asarray(r['pts'], np.float64)[:, :2]
+            E = pp[0] if sd == 0 else pp[-1]
+            if float(np.hypot(*(E - c0))) > PAD_MAX_ARM_M: continue
+            q = pp[min(3, len(pp) - 1)] if sd == 0 else pp[max(len(pp) - 4, 0)]
+            h = E - q; hn = float(np.hypot(*h))
+            if hn < 1e-6: continue
+            h = h / hn; nrm = np.array([-h[1], h[0]])
+            half = float(end[2]) * 0.5 + CLASS_SHOULDER.get(int(end[3]), SHOULDER_M)
+            pts += [E + nrm * half, E - nrm * half, E]
+            n_arms += 1
+        if n_arms < 2: continue
+        hull = _hull2(np.array(pts))
+        if len(hull) >= 3: polys.append(dict(poly=hull, z=float(jn['z'])))
+    return polys
+
+
+def _poly_distance(X, Y, poly):
+    """Distance of grid points to a convex polygon (0 inside) and the nearest boundary point."""
+    n = len(poly)
+    best = np.full(X.shape, np.inf); bx = np.zeros(X.shape); by = np.zeros(X.shape)
+    inside = np.ones(X.shape, bool)
+    for i in range(n):
+        a = poly[i]; b = poly[(i + 1) % n]
+        ab = b - a; L2 = float(ab @ ab)
+        if L2 < 1e-9: continue
+        t = np.clip(((X - a[0]) * ab[0] + (Y - a[1]) * ab[1]) / L2, 0.0, 1.0)
+        px = a[0] + t * ab[0]; py = a[1] + t * ab[1]
+        d = np.hypot(X - px, Y - py)
+        closer = d < best
+        best = np.where(closer, d, best); bx = np.where(closer, px, bx); by = np.where(closer, py, by)
+        inside &= (ab[0] * (Y - a[1]) - ab[1] * (X - a[0])) >= 0.0                 # counter-clockwise polygon: inside is on the left of every edge
+    return np.where(inside, 0.0, best), bx, by
+
+
+def carve_pad_polys(z, polys, stage, base):
+    """Flat shelf under every junction polygon (+ DRAIN_M verge), then daylighted cut / fill faces, like a road."""
+    q = ms.LS_QUAD_M
+    for pg in polys:
+        poly = pg['poly']
+        band = DRAIN_M + MAX_BAND_M
+        x0, y0 = poly[:, 0].min() - band, poly[:, 1].min() - band
+        x1, y1 = poly[:, 0].max() + band, poly[:, 1].max() + band
+        i0 = max(0, int((x0 - ms.LS_CORNER) / q)); i1 = min(ms.LS_SIZE - 1, int((x1 - ms.LS_CORNER) / q) + 1)
+        j0 = max(0, int((y0 - ms.LS_CORNER) / q)); j1 = min(ms.LS_SIZE - 1, int((y1 - ms.LS_CORNER) / q) + 1)
+        if i1 <= i0 or j1 <= j0: continue
+        X, Y = np.meshgrid(ms.LS_CORNER + np.arange(i0, i1 + 1) * q, ms.LS_CORNER + np.arange(j0, j1 + 1) * q)
+        d, bx, by = _poly_distance(X, Y, poly)
+        win = z[j0:j1 + 1, i0:i1 + 1]
+        road = pg['z'] - SINK_M
+        if stage == 'slopes':
+            near = (d > DRAIN_M) & (d <= band)
+            if not near.any(): continue
+            lower, upper = face_bounds(base, base[j0:j1 + 1, i0:i1 + 1], X, Y, bx, by, d, DRAIN_M, road)
+            win[near] = np.clip(win, lower, upper)[near]
+        elif stage == 'verge':
+            near = (d > 1e-6) & (d <= DRAIN_M)
+            win[near] = road
+        else:                                                  # 'surface': inside the polygon
+            near = d <= 1e-6
+            win[near] = road
     return z
 
 
@@ -279,13 +379,8 @@ def main():
     # a junction is one polygon fanned from its centre to the end rows of its roads (gen_roads.add_pad_v4): the ground under it is a flat core disc
     # plus one flat band from the centre to every arm's end row, all at the pad height (a disc reaching the farthest row corner flattened 15-26 m
     # circles at the bigger pads and buried or undercut every road that passed through them)
-    conn = []
-    for jn in data.get('junctions', []):
-        for (ex, ey, w, cls) in jn.get('ends', []):
-            dd = math.hypot(ex - jn['x'], ey - jn['y'])
-            if dd < 0.5 or dd > 30.0: continue
-            conn.append(dict(cls=int(cls), width=float(w), pts=[[jn['x'], jn['y'], jn['z']], [ex, ey, jn['z']]], connector=True))
-    allr = roads + conn
+    allr = roads
+    pad_polys = pad_polygons(data)
     lp = os.path.join(OUT, 'landmark_placements.json')
     lms = [dict(x=m['x'], y=m['y'], z=m['z'], r=m['r']) for m in json.load(open(lp))] if os.path.exists(lp) else []
     # the pad core: a small flat disc around the centre (the connectors reach it; the gaps between them are paved by the core polygon)
@@ -295,12 +390,13 @@ def main():
             half = w * 0.5 + CLASS_SHOULDER.get(int(cls), SHOULDER_M)
             R = max(R, math.hypot(math.hypot(ex - jn['x'], ey - jn['y']), half))
         return R + 0.3
-    cores = [dict(x=jn['x'], y=jn['y'], z=jn['z'], r=float(jn.get('core_r', 3.0))) for jn in data.get('junctions', [])]
     carve(z, allr, 'slopes', z0)
-    carve_junctions(z, cores, 'slopes', z0)
+    carve_pad_polys(z, pad_polys, 'slopes', z0)
     carve_junctions(z, lms, 'slopes', z0)
-    carve(z, allr, 'flats', z0)
-    carve_junctions(z, cores, 'flats', z0)
+    carve(z, allr, 'verge', z0)
+    carve_pad_polys(z, pad_polys, 'verge', z0)
+    carve(z, allr, 'surface', z0)
+    carve_pad_polys(z, pad_polys, 'surface', z0)
     carve_junctions(z, lms, 'flats', z0)                                              # landmark terraces: flat discs at road level
     moved = np.abs(z - z0)
     print(f'carved {len(roads)} roads in {time.time() - t0:.0f} s; vertices moved > 0.5 m: {(moved > 0.5).sum()}, max {moved.max():.1f} m')

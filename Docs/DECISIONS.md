@@ -6,6 +6,28 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-19
 
+**D15 Roads: how the network, the ground and the junctions are made so nothing floats, buries or cuts the highway (2026-10-19)**
+- Problem (producer screenshots): roads floating in the air or buried, a highway cut in two at a temple, wedge pads, floating strips, ragged ends.
+  Causes found with the audit (`Tools/roads/audit_mesh.py`, `qa.sh`) and fixed in the pipeline, not by hand:
+  1. Overlap removal (`network.py`, `route_roads.py`) dropped short link pieces between junction nodes (they lie inside their neighbours' corridors):
+     the national highway lost 23-32 m pieces at junctions. Roads that share a node are now exempt near it (ADJ_EXEMPT_M); 88 NH + 56 SH links kept.
+  2. A short link inside a pad was dropped ("the pad replaces it") and orphaned the road behind it at the height of its own profile, metres off the
+     pad (a 4.5 m step in the highway): the node behind a short link inside a pad now joins the pad (1,793 on the map), as do loose ends in a pad.
+  3. Terrain carve used a cut / fill PLANE from the road edge: on a hillside steeper than the plane (every ghat) a fill never meets the ground
+     (plateaus, 40 m cliffs, buried roads below). Faces now DAYLIGHT: the earthwork thickness at the edge tapers with run (`carve.face_bounds`),
+     2.2 m flat verge, pad = core disc + one flat band per arm. Deep buried blobs (>5 m) 150 -> ~12, deep floating 64 -> ~14.
+  4. Junction pads: v3 ribbons + hull overlapped (patchwork, notches, lane lines stopping at the pad edge); v4 = ONE polygon between the exact end
+     rows of the roads with kerb returns, fanned from the centre; road surface textures in WORLD metres so pads and strips match.
+  5. Isolated road islands under 150 m (main) / 400 m (minor) dropped (946 floating fragments, 100 km); stub bridges from 2 m OSM flags removed;
+     town centres over 600 m of road per 100 m cell thinned (1:19 squeezes a town into a meshwork with 11-arm slabs); junctions limited to 6 arms.
+- Quality gate (`Tools/roads/gate.py`): after every build the audit lists every road piece with a buried / floating part worse than 0.8 m; a minor
+  road (ODR / VIL / TRK) that fails is DROPPED (or the minor road that wrecked a main road is), a main road is listed for a hand fix. What ships has
+  no known broken minor road. Visual sweep of the whole map: `make_sweep.py` + `sweep.py` (12 regions, worst places of each).
+- Why Python + a small C++ importer and not a Fab plugin (producer asked): D12/D13 evaluated Road Constructor, Road Generator, Road Creator Pro,
+  landscape splines; MetaRoad Pro was the only one worth a 1-day trial (needs the producer's OK / licence) and was NOT tried. The data cleanup would be
+  needed in front of any of them: they are authoring tools, our input is 15,000 messy OSM ways.
+- Editor performance: road cells are taken out of ray tracing (10 M triangles of plain static mesh used 79 % of the always-resident RT geometry budget).
+
 **D13 Roads: our own road system (HtsRoads) replaces RoadBuilder and the first-version HtsRoad (supersedes D12)**
 - Producer, 2026-10-19: "if the road builder plugin has issues build our own plugin ... roads should be finished today";
   all road types, tunnels where needed, award-level realism + optimisation, roads not uniformly good (potholes, broken

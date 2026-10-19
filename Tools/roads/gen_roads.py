@@ -32,8 +32,18 @@ MAT_SLOTS = ['NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK', 'JUNCTION', 'SKIRT', 'STRUC
 SLOT_ID = {n: i for i, n in enumerate(MAT_SLOTS)}
 TAPER_M = 6.0           # surface damage fades out over this distance at the road ends, so the ends meet the junction pads exactly
 PAD_KIND = collections.Counter()
-MAX_DAMAGE_DEPTH_M = 0.24  # the ground sits 0.30 m under the design surface (carve.py SINK_M): potholes and crumbled edges stay above it
+MAX_DAMAGE_DEPTH_M = 0.20  # the ground sits 0.45 m under the design surface (carve.py SINK_M): potholes and crumbled edges (plus the 0.13 m crown / shoulder fall) stay above it
 BRIDGE_FASCIA_M = 0.9   # a bridge deck's visible girder / slab edge under the carriageway (a road's apron is SKIRT_M)
+SKIRT_MAX_M = 8.0       # a road edge standing on a drop gets a wall down to the ground this deep at most (hairpin legs squeezed 1:19, cut faces)
+GROUND = None           # the carved ground (set by main): the aprons follow it
+
+
+def skirt_depths(top):
+    """Depth (m) of the apron under edge points `top` (n, 3): down to the carved ground (+5 cm), at least SKIRT_M, at most SKIRT_MAX_M."""
+    top = np.asarray(top, np.float64).reshape(-1, 3)
+    if GROUND is None:
+        return np.full(len(top), SKIRT_M)
+    return np.clip(top[:, 2] - GROUND.at_many(top[:, 0], top[:, 1]) + 0.05, SKIRT_M, SKIRT_MAX_M)
 
 
 # ------------------------------------------------------------------------------------------------ centre line
@@ -255,11 +265,12 @@ def add_strip(cells, st):
         ntri += len(tris)
         for side, col in ((-1, 0), (1, nc - 1)):                  # skirts under the outer edges
             top = st.V[i0:i1 + 1, col]
-            bot = top - np.array([0.0, 0.0, st.skirt])
+            depth = np.full(m, st.skirt) if st.bridge else skirt_depths(top)          # a bridge deck keeps its fascia; a road edge gets a wall down to the ground
+            bot = top.copy(); bot[:, 2] -= depth
             n2 = np.stack([-st.t[i0:i1 + 1, 1], st.t[i0:i1 + 1, 0]], 1) * side
             Nn = np.zeros((m, 3)); Nn[:, :2] = n2
             SP = np.concatenate([top, bot]); SN = np.concatenate([Nn, Nn])
-            SUV = np.zeros((2 * m, 2)); SUV[:m, 1] = st.s[i0:i1 + 1]; SUV[m:, 1] = st.s[i0:i1 + 1]; SUV[m:, 0] = st.skirt
+            SUV = np.zeros((2 * m, 2)); SUV[:m, 1] = st.s[i0:i1 + 1]; SUV[m:, 1] = st.s[i0:i1 + 1]; SUV[m:, 0] = depth
             SC = np.zeros((2 * m, 4), np.uint8); SC[:, 3] = 255; SC[:, 1] = 255; SC[:, 2] = 255
             SC[:m, 0] = st.C[i0:i1 + 1, col, 0]; SC[m:, 0] = st.C[i0:i1 + 1, col, 0]
             qi = np.arange(m - 1)
@@ -497,9 +508,10 @@ def _skirt_quad(cells, p0, p1, outward_from):
     o = np.array([e[1], -e[0]]) / Ln
     if np.dot(o, mid - outward_from) < 0:
         o = -o
-    SP = np.array([p0, p1, p0 - [0, 0, SKIRT_M], p1 - [0, 0, SKIRT_M]])
+    d01 = skirt_depths(np.array([p0, p1]))
+    SP = np.array([p0, p1, p0 - [0, 0, d01[0]], p1 - [0, 0, d01[1]]])
     SN = np.zeros((4, 3)); SN[:, :2] = o
-    SUV = np.array([[0, 0], [0, Ln], [SKIRT_M, 0], [SKIRT_M, Ln]])
+    SUV = np.array([[0, 0], [0, Ln], [d01[0], 0], [d01[1], Ln]])
     SC = np.zeros((4, 4), np.uint8); SC[:, 3] = 255; SC[:, 1] = 255; SC[:, 2] = 255; SC[:, 0] = 100
     tt = np.array([[0, 1, 3], [0, 3, 2]])
     if np.dot(np.cross(SP[1] - SP[0], SP[3] - SP[0])[:2], o) < 0:
@@ -909,6 +921,13 @@ class Ground:
         z = self.z
         return float((z[j, i] * (1 - a) + z[j, i + 1] * a) * (1 - b) + (z[j + 1, i] * (1 - a) + z[j + 1, i + 1] * a) * b)
 
+    def at_many(self, x, y):
+        q = ms.LS_QUAD_M
+        fi = np.clip((np.asarray(x) - ms.LS_CORNER) / q, 0, ms.LS_SIZE - 1.001); fj = np.clip((np.asarray(y) - ms.LS_CORNER) / q, 0, ms.LS_SIZE - 1.001)
+        i = fi.astype(np.int64); j = fj.astype(np.int64); a = fi - i; b = fj - j
+        z = self.z
+        return (z[j, i] * (1 - a) + z[j, i + 1] * a) * (1 - b) + (z[j + 1, i] * (1 - a) + z[j + 1, i + 1] * a) * b
+
 
 def _oriented(cells, key, rows, slot, colour, toward):
     """Mesh of quads between neighbouring `rows` ((n, 3) arrays, same n) and neighbouring points; every triangle is wound so its geometric
@@ -1068,6 +1087,8 @@ def main():
     use_condition = '--no-condition' not in sys.argv
     data = json.load(open(os.path.join(GEN, 'kumaon_roads.json')))
     roads = data['roads'][:limit] if limit else data['roads']
+    global GROUND
+    GROUND = Ground()
     os.makedirs(out_dir, exist_ok=True)
     for f in os.listdir(out_dir):
         if f.endswith('.hrc'):

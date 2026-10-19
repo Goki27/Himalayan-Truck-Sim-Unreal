@@ -106,14 +106,26 @@ def main():
         used = collections.defaultdict(set)
         for slot, tri in idx:
             if slot in surface_slots: used[slot].update(np.unique(tri).tolist())
+        # aprons (SKIRT): a road edge whose apron reaches the ground is not floating, it stands on a wall. key = position in cm, value = lowest apron vertex there
+        apron = {}
+        for slot, tri in idx:
+            if slot in surface_slots: continue
+            for v_ in np.unique(tri):
+                k_ = (int(round(P[v_, 0])), int(round(P[v_, 1])))
+                if k_ not in apron or P[v_, 2] < apron[k_]: apron[k_] = float(P[v_, 2])
         for slot, vs in used.items():
             v = np.array(sorted(vs))
             x = ox + P[v, 0] / 100.0; y = oy + P[v, 1] / 100.0; zz = P[v, 2] / 100.0
-            dz = zz - terrain(x, y)
+            tz = terrain(x, y)
+            dz = zz - tz
             name = slots[slot]
             total[name] += len(v)
             b = dz < BURY_M
             f = dz > FLOAT_M
+            if f.any() and apron:
+                for k_ in np.flatnonzero(f):
+                    a_ = apron.get((int(round(P[v[k_], 0])), int(round(P[v[k_], 1]))))
+                    if a_ is not None and a_ / 100.0 <= tz[k_] + 0.5: f[k_] = False          # the apron reaches the ground here
             for m, kind in ((b, 'buried'), (f, 'floating')):
                 if m.any():
                     badc[(name, kind)] += int(m.sum())

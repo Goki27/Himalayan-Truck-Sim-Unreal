@@ -20,7 +20,8 @@ GEN = g.GEN
 def main():
     min_depth = float(sys.argv[sys.argv.index('--min') + 1]) if '--min' in sys.argv else 1.0
     a = json.load(open(os.path.join(GEN, 'audit_mesh.json')))
-    blobs = [b for b in a['blobs'] if not b.get('span') and abs(b['worst']) >= min_depth and b['slot'] in ('NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK')]
+    slots = ('NH', 'SH', 'MDR') if '--main' in sys.argv else ('NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK')
+    blobs = [b for b in a['blobs'] if not b.get('span') and abs(b['worst']) >= min_depth and b['slot'] in slots]
     d = json.load(open(os.path.join(GEN, 'kumaon_roads.json')))
     R = d['roads']
     G = 32.0

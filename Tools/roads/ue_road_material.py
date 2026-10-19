@@ -7,7 +7,9 @@ colour R = wear, G = edge dirt, B = gravel / dirt blend, so the material draws i
   worn away by the wear mask and a fine noise, hidden where the road turns to dirt;
   asphalt (two texture scales against tiling, wear bleaching, darker repair patches) blends into dirt / gravel by the dirt mask
   (vertex B plus edge dirt with a ragged edge), so a village lane or a washed-out stretch shows gravel and mud, not clean tar.
-DebugVC = 1 shows the raw vertex colour (to check the data). Textures: the project's AsphaltMat set, Iceland dirt / creek stones."""
+DebugVC = 1 shows the raw vertex colour (to check the data).
+Textures (2026-10-19): the producer's Poly Haven packs (CC0) in /Game/HimalayanTruckSim/Roads/Textures (Tools/roads/prep_textures.py + ue_import_textures.py),
+four layers per instance: clean asphalt, worn / damaged asphalt, gravel, pebbles; every layer has its own tile size = the real size of the scan."""
 import unreal
 
 DIR = '/Game/HimalayanTruckSim/Roads/Materials'
@@ -15,14 +17,16 @@ MAT = 'M_HTS_Road'
 E = unreal
 mel = unreal.MaterialEditingLibrary
 at = unreal.AssetToolsHelpers.get_asset_tools()
-AS = '/Game/AsphaltMat/Textures/'
 IC = '/Game/Iceland_Environment/Textures/'
-TEX = dict(
-    AsphaltBC=AS + 'T_AsphaltMat1_basecolor', AsphaltN=AS + 'T_AsphaltMat1_normal', AsphaltR=AS + 'T_AsphaltMat1_roughness',
-    DirtBC=IC + 'T_Iceland_Dirt/T_Iceland_Dirt_BaseColor', DirtN=IC + 'T_Iceland_Dirt/T_Iceland_Dirt_Normal', DirtORM=IC + 'T_Iceland_Dirt/T_Iceland_Dirt_ORM',
-    StoneBC=IC + 'T_Mountain_02/T_Mountain_02_BaseColor',                       # grey rock for gravel (the creek-stone set is mossy: it read green on the road)
-    Noise=IC + 'T_Voronoi_Perturbed_4k',
-)
+PH = '/Game/HimalayanTruckSim/Roads/Textures/T_%s_%s'
+SIZE_M = dict(asphalt_02=3.0, asphalt_snow=2.0, brick_gravel=2.0, cobblestone_embedded_asphalt=1.9, dry_river_pebbles=2.0, ganges_river_pebbles=2.16,
+              gravel_road=2.0, river_small_rocks=2.9, road_damaged=2.2, road_damaged_2=2.2)          # real size of each scan (metres), from the packs' own .blend
+# default set of the master (the instances override it per class)
+DEFAULT_SET = dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles')
+TEX = {}
+for layer, nm in DEFAULT_SET.items():
+    for suf, kind in (('BC', 'BC'), ('N', 'N'), ('R', 'R')): TEX[layer + suf] = PH % (nm, kind)
+TEX['Noise'] = IC + 'T_Voronoi_Perturbed_4k'
 
 
 def load(p):
@@ -125,6 +129,8 @@ def ch(src, c):
 def tex(name, uv, key=None):
     t = load(TEX[key or name]); x, y = P()
     n = node(E.MaterialExpressionTextureSampleParameter2D, x, y, parameter_name=name, texture=t, sampler_type=sampler_for(t))
+    try: n.set_editor_property('sampler_source', E.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)       # shared wrap sampler: the 16-sampler limit does not apply
+    except Exception: pass
     link(uv, n, '', 'UVs'); return n
 
 
@@ -137,37 +143,48 @@ u = ch(tc, 'r'); v = ch(tc, 'g')
 wp = node(E.MaterialExpressionWorldPosition, -3300, -300)
 wpm = node(E.MaterialExpressionComponentMask, -3100, -300, r=True, g=True, b=False, a=False); link(wp, wpm)
 tcw = mul(wpm, 0.01)
-tile = scalar('TileM', 4.0)
+# aprons (the SKIRT slot: vertical walls under road edges) use the mesh UV (u = depth, v = along, metres) so the texture is not smeared down the wall
+tcm = node(E.MaterialExpressionComponentMask, -3100, -150, r=True, g=True, b=False, a=False); link(tc, tcm)
+tcu = lerp(tcw, tcm, scalar('MeshUV', 0.0))
+tile = scalar('TileM', 3.0)
 uvA = div(tcw, tile)
 uvB = add(mul(uvA, 0.37), node(E.MaterialExpressionConstant2Vector, -3000, 40, r=0.31, g=0.77))
-uvDirt = div(tcw, scalar('DirtTileM', 2.5))
-uvStone = div(tcw, scalar('StoneTileM', 1.7))
+uvWorn = div(tcw, scalar('WornTileM', 2.2))
+uvDirt = div(tcu, scalar('DirtTileM', 2.0))
+uvStone = div(tcu, scalar('StoneTileM', 2.0))
 vc = node(E.MaterialExpressionVertexColor, -3300, 300)
 wear = ch(vc, 'r'); edgeDirt = ch(vc, 'g'); dirtB = ch(vc, 'b')
 
 
 def noise(size):
-    return ch(tex('Noise', div(tcw, size), 'Noise'), 'r')
+    return ch(tex('Noise', div(tcu, size), 'Noise'), 'r')
 
 
 n_big = noise(41.0); n_mid = noise(7.3); n_small = noise(2.3); n_fine = noise(0.9)
 
-# ---- asphalt
-asph = lerp(tex('AsphaltBC', uvA), tex('AsphaltBC', uvB), mul(n_big, 0.5))
-asph = mul(asph, lerp(0.8, 1.2, n_big))
-asph = mul(asph, colour('AsphaltTint', (0.46, 0.46, 0.48)))                                  # real asphalt reflects 5-20 %: the texture set is far lighter
+# ---- asphalt: clean layer, worn / damaged layer, blended by the wear mask (vertex R) and a mid-scale noise
+aBC = lerp(tex('AsphaltBC', uvA), tex('AsphaltBC', uvB), mul(n_big, 0.5))
+aBC = mul(aBC, lerp(0.88, 1.12, n_big))
+aBC = mul(aBC, colour('AsphaltTint', (1.0, 1.0, 1.0)))
+aN = tex('AsphaltN', uvA); aR = ch(tex('AsphaltR', uvA), 'r')
 wearAmt = scalar('WearAmount', 1.0)
 wear = mul(wear, wearAmt)
-asph = lerp(asph, add(mul(asph, 1.45), 0.02), mul(wear, 0.35))                                # worn tar turns pale
-patch = mul(smooth(n_mid, 0.58, 0.64), sat(sub(mul(wear, 1.6), 0.25)))
-asph = lerp(asph, mul(asph, 0.5), patch)                                                        # repair patches: new dark tar
+wBC = mul(tex('WornBC', uvWorn), colour('WornTint', (1.0, 1.0, 1.0)))
+wN = tex('WornN', uvWorn); wR = ch(tex('WornR', uvWorn), 'r')
+worn_m = smooth(add(mul(wear, 1.5), mul(sub(n_mid, 0.5), 0.6)), 0.30, 0.62)
+asph = lerp(aBC, wBC, worn_m)
+asphN = lerp(aN, wN, worn_m)
+asphR = lerp(aR, wR, worn_m)
 
-# ---- dirt / gravel
-dirt_col = tex('DirtBC', uvDirt)
-stone_col = mul(tex('StoneBC', uvStone), colour('StoneTint', (0.78, 0.70, 0.60)))
-stone_m = mul(smooth(n_small, 0.52, 0.72), dirtB)
-ground = lerp(dirt_col, stone_col, mul(stone_m, 0.5))
-ground = mul(ground, colour('DirtTint', (0.85, 0.80, 0.72)))
+# ---- dirt / gravel with pebble patches
+gBC = mul(tex('DirtBC', uvDirt), colour('DirtTint', (1.0, 1.0, 1.0)))
+gN = tex('DirtN', uvDirt); gR = ch(tex('DirtR', uvDirt), 'r')
+sBC = mul(tex('StoneBC', uvStone), colour('StoneTint', (1.0, 1.0, 1.0)))
+sN = tex('StoneN', uvStone); sR = ch(tex('StoneR', uvStone), 'r')
+stone_m = sat(mul(smooth(n_small, 0.45, 0.72), mul(dirtB, scalar('PebbleAmount', 1.0))))
+ground = lerp(gBC, sBC, stone_m)
+groundN = lerp(gN, sN, stone_m)
+groundR = lerp(gR, sR, stone_m)
 dirt_raw = add(mul(dirtB, scalar('DirtStrength', 1.0)), mul(edgeDirt, lerp(0.25, 1.0, n_small)))
 dirt_raw = add(dirt_raw, mul(sub(n_fine, 0.5), 0.28))
 dirt_m = smooth(dirt_raw, 0.30, 0.70)
@@ -197,12 +214,10 @@ final = lerp(base, paint_col, mul(paint_a, 0.92))
 final = lerp(final, ch(vc, 'r') if False else vc, scalar('DebugVC', 0.0))                       # 1 = show the raw vertex colour
 
 # ---- roughness / normal
-r_asph = ch(tex('AsphaltR', uvA), 'r')
-r_ground = ch(tex('DirtORM', uvDirt), 'g')
-rough = lerp(r_asph, r_ground, dirt_m)
+rough = lerp(asphR, groundR, dirt_m)
 rough = lerp(rough, 0.55, paint_a)
-rough = sat(add(rough, mul(wear, 0.06)))
-normal = lerp(tex('AsphaltN', uvA), tex('DirtN', uvDirt), dirt_m)
+rough = sat(add(rough, mul(wear, 0.04)))
+normal = un(E.MaterialExpressionNormalize, lerp(asphN, groundN, dirt_m))
 
 mel.connect_material_property(final, '', E.MaterialProperty.MP_BASE_COLOR)
 mel.connect_material_property(rough, '', E.MaterialProperty.MP_ROUGHNESS)
@@ -211,27 +226,41 @@ mel.recompile_material(m)
 unreal.EditorAssetLibrary.save_loaded_asset(m)
 print('master built:', m.get_path_name())
 
-# ---- instances per slot
-A = dict(NH=1, SH=2, MDR=3, ODR=5, VIL=4, TRK=4, JUNCTION=2, SKIRT=4)
+# ---- instances per slot: texture set (the four layers), tile sizes from the real scan sizes, and the road's own numbers
+SETS = dict(
+    NH=dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
+    SH=dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
+    MDR=dict(Asphalt='road_damaged', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
+    ODR=dict(Asphalt='road_damaged_2', Worn='road_damaged', Dirt='gravel_road', Stone='ganges_river_pebbles'),
+    VIL=dict(Asphalt='road_damaged', Worn='road_damaged_2', Dirt='brick_gravel', Stone='ganges_river_pebbles'),
+    TRK=dict(Asphalt='gravel_road', Worn='river_small_rocks', Dirt='river_small_rocks', Stone='dry_river_pebbles'),
+    JUNCTION=dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
+    SKIRT=dict(Asphalt='gravel_road', Worn='gravel_road', Dirt='gravel_road', Stone='river_small_rocks'),
+)
 PARAMS = dict(
-    NH=dict(HalfWidth=3.5, Half=5.0, EdgeLines=1, CentreMode=1, DirtStrength=1.0, WearAmount=0.8),
-    SH=dict(HalfWidth=2.75, Half=4.25, EdgeLines=1, CentreMode=1, DirtStrength=1.0, WearAmount=0.9),
-    MDR=dict(HalfWidth=1.875, Half=3.375, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0),
-    ODR=dict(HalfWidth=1.875, Half=2.875, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0),
-    VIL=dict(HalfWidth=1.5, Half=2.1, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0),
-    TRK=dict(HalfWidth=1.3, Half=1.3, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0),
-    JUNCTION=dict(HalfWidth=0.0, Half=0.0, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=0.9),
-    SKIRT=dict(HalfWidth=0.0, Half=0.0, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0),      # the earth edge under the road: always dirt
+    NH=dict(HalfWidth=3.5, Half=5.0, EdgeLines=1, CentreMode=1, DirtStrength=1.0, WearAmount=0.8, PebbleAmount=0.6),
+    SH=dict(HalfWidth=2.75, Half=4.25, EdgeLines=1, CentreMode=1, DirtStrength=1.0, WearAmount=0.9, PebbleAmount=0.6),
+    MDR=dict(HalfWidth=1.875, Half=3.375, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0, PebbleAmount=0.8),
+    ODR=dict(HalfWidth=1.875, Half=2.875, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0, PebbleAmount=1.0),
+    VIL=dict(HalfWidth=1.5, Half=2.1, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0, PebbleAmount=1.0),
+    TRK=dict(HalfWidth=1.3, Half=1.3, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0, PebbleAmount=1.5),
+    JUNCTION=dict(HalfWidth=0.0, Half=0.0, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=0.9, PebbleAmount=0.6),
+    SKIRT=dict(HalfWidth=0.0, Half=0.0, EdgeLines=0, CentreMode=0, DirtStrength=1.0, WearAmount=1.0, PebbleAmount=1.0, MeshUV=1.0),      # the earth edge / wall under the road: always dirt
 )
 for slot, par in PARAMS.items():
     name = 'MI_HTS_Road_' + slot
     mi = load(DIR + '/' + name) if unreal.EditorAssetLibrary.does_asset_exist(DIR + '/' + name) else at.create_asset(name, DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mi, m)
     for k, val in par.items(): mel.set_material_instance_scalar_parameter_value(mi, k, float(val))
-    n = A[slot]
-    for key, suffix in (('AsphaltBC', 'basecolor'), ('AsphaltN', 'normal'), ('AsphaltR', 'roughness')):
-        mel.set_material_instance_texture_parameter_value(mi, key, load(AS + 'T_AsphaltMat%d_%s' % (n, suffix)))
+    st = SETS[slot]
+    mel.set_material_instance_scalar_parameter_value(mi, 'TileM', SIZE_M[st['Asphalt']])
+    mel.set_material_instance_scalar_parameter_value(mi, 'WornTileM', SIZE_M[st['Worn']])
+    mel.set_material_instance_scalar_parameter_value(mi, 'DirtTileM', SIZE_M[st['Dirt']])
+    mel.set_material_instance_scalar_parameter_value(mi, 'StoneTileM', SIZE_M[st['Stone']])
+    for layer, nm in st.items():
+        for suf in ('BC', 'N', 'R'):
+            mel.set_material_instance_texture_parameter_value(mi, layer + suf, load(PH % (nm, suf)))
     mel.update_material_instance(mi)
     unreal.EditorAssetLibrary.save_loaded_asset(mi)
-    print('instance', name)
+    print('instance', name, st)
 print('done')
