@@ -6,6 +6,23 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-21
 
+**D23 Environment: the forest is baked from the biome and the carved ground, the ground paints itself from two mask textures, grass is landscape grass (2026-10-21)**
+- Producer: "the rest of the map, grass, realistic textures, optimisation". Trees from the PCG surface sampler stood tilted to the slope (the sampler aligns every point to the surface
+  normal; this map's slopes are steep) and the graph could not be run over 264 km2 without a partitioned runtime volume.
+- Decision: `build_forest.py` bakes tree positions for the whole landscape from the biome texture (R conifer, G broadleaf, A allowed), the carved heights, and the rivers / lakes / village
+  houses / landmark terraces that must stay clear (jittered 6 m grid, density by biome x clustering noise x slope, crown-radius thinning, species by altitude, upright, yaw and scale only; counter based
+  random numbers: a re-run gives the same forest). 635,000 trees on the Uttarakhand map in 25 s, written as 2 km JSON files and spawned by `ue_forest_bake.py` as one actor per 500 m cell with one
+  hierarchical instanced component per mesh (the villages and signs use the same path; streams with World Partition; cull 2.2-2.8 km, the last LOD of every tree is a billboard).
+  Meshes: `ue_forest_meshes.py` copies the pack trees to `Vegetation/Trees` (no collision, no ray tracing geometry); the pack's autumn maples get a green leaf material with a tint per instance
+  and an `Autumn` slider (`ue_build_tree_materials.py`), the spruces a cooler needle instance, the maples 3 more LODs (`ue_tree_lods.py`).
+- Ground: the landscape material reads two masks at 4 m per texel: the biome texture (tree cover: forest floor, less rock under trees, canopy colour far away where the trees are culled) and
+  `T_HTS_KumaonGround` from `build_ground.py` (R signed distance from the road edge in 8 bits: a bilinear distance field keeps a 2 m verge sharp on a 4 m texel; G OSM farmland, B built-up,
+  A bare ground and the cut faces of the roads). Bare earth only on the road verge, cut faces, towns and mapped bare ground; natural steep slopes stay vegetated and turn to rock by their slope
+  (game slopes are 1.9 x the real ones: rock from 55 deg game = 37 deg real). Textures: Landscape Pro 4k photoscans (rock, forest litter, dirt, grass) and the Iceland grass.
+- Grass: four tuned copies of the Landscape Pro grass types (meadow, scrub, forest floor, nettle; `ue_grass_types.py`) driven by the material's `LandscapeGrassOutput`, weights from the same masks, so
+  no blade ever grows through a road.
+- Others: AAA open worlds bake or procedurally place foliage offline (Far Cry, Horizon: density maps painted / derived from data, instances streamed per cell); PCG at runtime is for authored
+  volumes, not for a 264 km2 map. Revisit when PCG hierarchical generation covers a partitioned landscape at this size.
 **D21 World: a set of 309 km region maps, the whole landscape square is the area of interest, every tool is region-aware (2026-10-21)**
 - Producer: almost the whole of Uttarakhand now (tracks, farm roads, forest trails, dirt paths included), later Himachal, Leh-Ladakh and Nepal: "plan everything accordingly".
 - Decision: one region = one 8129 x 8129 landscape (16.256 km game = 309 km real at 1:19 / 1:10) centred on its own point; `Data/Regions/regions.json` is the registry (centre, download box,

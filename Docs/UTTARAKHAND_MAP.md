@@ -15,11 +15,13 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 | Rivers, lakes | OSM waterways, water polygons | 632 river splines, 325 lakes (Water plugin bodies with the plugin's own materials) | `build_rivers.py`, `build_lakes.py`, `ue_build_rivers.py` |
 | Signs | places + refs + roads | 749 boards in 147 cells (Hindi + English), kit of 298 meshes | `Tools/roads/gen_sign_manifest.py` (ROAD_SIGNS.md), `ue_sign_kit_import.py` |
 | Land cover | OSM landuse / natural | 53,558 polygons: forest 27 %, farmland 1.6 %, built-up 1 % of the landscape | `Tools/osm/pbf_extract.py` -> `build_landcover.py` |
-| Biome, forest | altitude + slope + land cover | 4096 px texture, PCG graph `PCG_HTS_Forest` (test volume 3 x 3 km at Nainital) | `build_biome.py`, `ue_import_biome.py`, `ue_forest_region.py` |
+| Biome, ground | altitude + slope + land cover; roads, cuts | 4096 px textures `T_HTS_KumaonBiome` (conifer, broadleaf, undergrowth, allowed) and `T_HTS_KumaonGround` (road edge distance, farmland, built-up, bare + cuts), BC7 | `build_biome.py`, `build_ground.py`, `ue_import_biome.py` |
+| Forest | biome + carved heights, clear of water, houses, terraces | 635,000 trees (303,000 conifer, 332,000 broadleaf, 22 meshes), 14,500 instanced components, cull 2.2-2.8 km | `build_forest.py`, `ue_forest_meshes.py`, `ue_forest_bake.py` (D23) |
+| Landscape paint + grass | biome + ground masks, slope, altitude | Landscape Pro rock / litter / dirt / grass photoscans, snow, fields, canopy colour far away; 4 landscape grass types | `ue_landscape_material.py`, `ue_grass_types.py` |
 | Places | OSM place nodes | 19,772: 17 cities, 123 towns, 3,790 villages, 13,226 hamlets, 434 peaks, 436 passes | `build_places.py` |
 | Landmarks | `Data/Regions/<region>/landmarks.json` | 15 temples (Kainchi Dham with its own model), terraces carved by the plugin | `build_landmark_sites.py`, `place_landmarks.py`, `ue_landmarks_region.py` |
 | Villages | places + roads + the Indian pack | 27,473 houses, shops, stalls along the roads of 5,202 places | `build_villages.py`, `ue_villages_import.py` |
-| Not yet | | trail layer (28,600 OSM paths and footways are in `roads.json`), buildings from OSM footprints (741,000 centroids in `buildings.npz`, the hills are barely mapped), broadleaf forest, farm terraces, traffic | |
+| Not yet | | trail layer (28,600 OSM paths and footways are in `roads.json`), buildings from OSM footprints (741,000 centroids in `buildings.npz`, the hills are barely mapped), farm terraces, rocks / boulders along the roads, undergrowth by the B channel, traffic | |
 
 ## Build it again (about 35 minutes of machine time, one command per step; `Tools/region/` holds reference copies of the scripts, the working copies live in `scratch/`)
 1. **Data** (once, D: only): `Tools/osm/fetch_geofabrik.py` (central-zone, northern-zone, nepal), `Tools/osm/fetch_srtm.py`; `Tools/osm/pbf_extract.py --region uttarakhand` (roads, water, places, admin, land cover, buildings, points
@@ -29,8 +31,10 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
    defect register with lat / lon, quality.tests.json = the 39 acceptance tests). `uk_report.py <dir>` prints the tables; `-MaxExamples=N` lists every offender of a test.
 4. **Furniture** (`run_furn.py <net_prepared> <carved.r16> <out>`, 5 minutes), then **the editor** (`editor_import_uk.sh <tag> <furniture dir>`, 12 minutes: cells, landscape, furniture, water bodies, light region, camera) and
    `water_fix_uk.py` for the water materials.
-5. **Environment** (`env_prep.sh`: places, land cover, biome; then in the editor `ue_import_biome.py`, `ue_forest_region.py`, `ue_landmarks_region.py`, `ue_villages_import.py`, `ue_sign_kit_import.py`). The landmark placement must run BEFORE
-   step 3 (the plugin carve reads `landmark_placements.json` from the region folder and flattens the terraces).
+5. **Environment** (`env_prep.sh`: places, land cover, biome, then `build_ground.py` and `build_forest.py --r16 <run>/carved.r16` (25 s); then in the editor `ue_import_biome.py` (both textures),
+   `ue_build_tree_materials.py`, `ue_tree_lods.py`, `ue_forest_meshes.py`, `ue_forest_bake.py`, `ue_grass_types.py`, `ue_landscape_material.py`, `ue_landmarks_region.py`, `ue_villages_import.py`, `ue_sign_kit_import.py`).
+   The landmark placement must run BEFORE step 3 (the plugin carve reads `landmark_placements.json` from the region folder and flattens the terraces). The forest is baked from the carved
+   heights: bake it again after every plugin run (the trees follow the ground).
 6. **Main binary** after plugin changes: `main_rebuild.sh` (saves, closes the editor, builds, reopens). The dev copy `HtsDev` (`hdev_build.sh`, `hdev_cmd.sh`) builds and runs everything headless while the editor stays open.
 
 ## How to judge a run
@@ -42,5 +46,7 @@ counts (HTS_WORLDGEN_PLUGIN.md, issue rows I31-I48): 112-121 main road ends in t
 ## Known limits and the next steps
 - Towns are thin: the density cap of the Python stage keeps about 600 m of road per 256 m cell, so Dehradun (118 km of streets in one game square kilometre in the data) keeps its main roads only. The cap is a number in `finalize_roads.py`.
 - Houses are placed by type and population (OpenStreetMap has few buildings in the hills); they use the producer's models, three of the pack's meshes (House_Village_A, Shop_B, Shop_Kiosk_A, Shop_PaanKiosk_A) have no textures and are not used.
-- Forests: only the test volume exists; a partitioned runtime volume over the whole map is the next step. Landscape paint by land cover (fields, forest floor, built-up) needs a second texture in the landscape material.
+- Forest density follows `--conifer` / `--broadleaf` (stems per hectare in full forest, now 190 / 150; the real stand is 200-400); the far hills show the canopy colour of the landscape material beyond 2.8 km. The editor
+  streams the instanced cells with the region loaded; a packaged build needs the HLOD of the forest cells (D5) and `r.Streaming.PoolSize` in DefaultEngine.ini (the editor session was set to 6000 MB by hand).
+- The field patches are voronoi cells (a hexagon pattern shows from the air): replace with the farmland polygons of OpenStreetMap plus terrace stripes along the contours.
 - Neighbouring regions: roads end at the landscape border (the plugin clamps them there); a shared frame and shared border points are planned (D21).
