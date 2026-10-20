@@ -1,0 +1,122 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsGeoRef.h"
+#include "HtsRoadNetwork.h"
+
+/**
+ * Terrain carve (port of Tools/kumaon/carve.py): cuts and fills the landscape heightmap to the road network so the ground sits SinkM under every road surface, with daylighted cut / fill
+ * faces, a flat verge, junction shelves, bridge-deck spans, lake and river beds and landmark terraces. Heights are game metres (float, row-major, row 0 = north, vertex (0, 0) at the
+ * north-west corner), the same layout as the 16-bit landscape heightmap (see FHtsCarver::LoadR16 / ToU16).
+ *
+ * Every vertex of the result depends only on the ORDERED list of operations that touch it (stage order, then road order) and on `Base`, the natural ground the faces daylight against,
+ * which is never modified. The carve therefore runs tile by tile in parallel and the result is the same for any number of threads.
+ */
+
+/** A lake (kumaon_lakes.json): the ground inside the shore polygon drops from the water level at the shore with a 1 : 2 underwater slope down to the lake depth. */
+struct HTSWORLDGENCORE_API FHtsCarveLake
+{
+	FString Name;
+	double Z = 0.0;                  // water level
+	double Depth = 0.0;
+	TArray<FVector2d> Pts;           // shore polygon, an open ring (game metres)
+};
+
+/** A river (kumaon_rivers.json): a flat bed under the water surface across the river width, banks rising 1 : 1.5. */
+struct HTSWORLDGENCORE_API FHtsCarveRiver
+{
+	FString Name;
+	double Width = 0.0;
+	TArray<FVector3d> Pts;           // course with the water surface height as z (the file also carries a width per point, the carve does not use it)
+};
+
+/** A ribbon pad (pad_ribbons.json): the ribbon of a junction pad of the last mesh run, carved as a road of its own (only when the roads it joins still exist). */
+struct HTSWORLDGENCORE_API FHtsCarveRibbon
+{
+	int32 Cls = 0;
+	double Width = 0.0;
+	TArray<FVector3d> Pts;
+	TArray<int32> Uids;              // the roads it joins
+};
+
+/** A landmark terrace (landmark_placements.json): a flat disc at the landmark height with faces beyond it, like a junction. */
+struct HTSWORLDGENCORE_API FHtsCarveLandmark
+{
+	FString Name;
+	double X = 0.0, Y = 0.0, Z = 0.0, R = 0.0;
+};
+
+/** Everything the carve reads besides the road network. A missing file means none of that kind (like the Python). */
+struct HTSWORLDGENCORE_API FHtsCarveInputs
+{
+	TArray<FHtsCarveLake> Lakes;
+	TArray<FHtsCarveRiver> Rivers;
+	TArray<FHtsCarveRibbon> Ribbons;
+	TArray<FHtsCarveLandmark> Landmarks;
+
+	/** Reads kumaon_lakes.json, kumaon_rivers.json, pad_ribbons.json and landmark_placements.json from a Data/Generated folder. Missing files are logged and skipped; a file that is
+	 *  there but cannot be parsed is an error. */
+	bool LoadDirectory(const FString& GeneratedDir, FString& OutError);
+
+	/** The single files (a missing or unparsable file is an error here). */
+	bool LoadLakes(const FString& File, FString& OutError);
+	bool LoadRivers(const FString& File, FString& OutError);
+	bool LoadRibbons(const FString& File, FString& OutError);
+	bool LoadLandmarks(const FString& File, FString& OutError);
+};
+
+struct HTSWORLDGENCORE_API FHtsCarveOptions
+{
+	/** Runs on the calling thread only (to prove that the result does not depend on the number of threads). */
+	bool bForceSingleThread = false;
+};
+
+struct HTSWORLDGENCORE_API FHtsCarveStageTime
+{
+	FString Name;
+	double Seconds = 0.0;
+};
+
+struct HTSWORLDGENCORE_API FHtsCarveStats
+{
+	int32 Lakes = 0;
+	int32 Rivers = 0;
+	int32 Roads = 0;                 // roads of the network that were carved
+	int32 Ribbons = 0;               // ribbon pads carved as roads of their own
+	int32 PadPolygons = 0;
+	int32 Landmarks = 0;
+	int32 RoadChunks = 0;            // (road, chunk of 24 segments) operations
+	int32 SpanChunks = 0;
+	int64 SpanVerticesCut = 0;       // ground vertices lowered at bridge decks (same count as the Python: one per vertex and chunk that lowered it)
+	int64 VerticesMovedOver05 = 0;   // vertices that moved more than 0.5 m against the natural ground
+	double MaxMovedM = 0.0;
+	double PrepareSeconds = 0.0;     // polygons, operation lists, tile bins
+	double TotalSeconds = 0.0;
+	TArray<FHtsCarveStageTime> Stages;
+};
+
+class HTSWORLDGENCORE_API FHtsCarver
+{
+public:
+	/**
+	 * Carves the natural ground `BaseZ` (N * N floats, N = Geo.LandscapeVerts) to the roads, pads, landmarks, lakes and rivers. Order of the stages as carve.py main(): lakes, rivers,
+	 * roads 'slopes' (minor class first, highways last), pad polygons 'slopes', landmarks 'slopes', pad polygons 'verge', roads 'verge', pad polygons 'surface', roads 'surface',
+	 * landmark 'flats', then the bridge-deck spans last. `CarvedZ` may not alias `BaseZ`.
+	 */
+	static bool Carve(const FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const TArray<float>& BaseZ, TArray<float>& CarvedZ, FHtsCarveStats& Stats,
+		const FHtsGeoRef& Geo = FHtsGeoRef(), const FHtsCarveOptions& Options = FHtsCarveOptions());
+
+	/** 16-bit landscape heights (little endian, row-major, row 0 = north) -> game metres. */
+	static bool LoadR16(const FString& File, const FHtsGeoRef& Geo, TArray<float>& OutZ, FString& OutError);
+
+	/** A numpy .npy file of float32 game heights (side x side, C order): the float heightmaps the Python pipeline keeps next to its R16 files (exact oracle without 16-bit rounding). */
+	static bool LoadNpyFloat32(const FString& File, int32 Side, TArray<float>& OutZ, FString& OutError);
+
+	/** Game metres -> landscape uint16: v = 32768 + (z - 400) * 100 * 128 / 160, rounded to nearest even and clamped, evaluated in float like Tools/kumaon/mapspec.py z_to_u16
+	 *  (numpy keeps the float32 of the heightmap, so the oracle files carry that arithmetic). */
+	static uint16 ToU16(float Z, const FHtsGeoRef& Geo);
+	static void ToU16(const TArray<float>& Z, const FHtsGeoRef& Geo, TArray<uint16>& Out);
+
+	/** Writes uint16 heights as a raw little endian file (the layout of the Unreal landscape import and of kumaon_*.r16). */
+	static bool SaveR16(const FString& File, const TArray<uint16>& Data, FString& OutError);
+};
