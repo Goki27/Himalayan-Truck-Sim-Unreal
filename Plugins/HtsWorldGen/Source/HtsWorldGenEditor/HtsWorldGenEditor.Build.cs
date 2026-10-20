@@ -7,7 +7,7 @@ public class HtsWorldGenEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		bUseUnity = false;                      // every .cpp keeps its own helpers (anonymous namespaces); a merged build clashed on equal names
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "HtsWorldGenCore" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "HtsWorldGenCore" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "ToolMenus", "Slate", "SlateCore", "Projects", "Json", "MeshDescription", "StaticMeshDescription", "AssetRegistry" });
 	}
 }

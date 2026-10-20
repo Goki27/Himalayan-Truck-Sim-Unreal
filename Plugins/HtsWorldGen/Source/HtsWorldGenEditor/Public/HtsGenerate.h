@@ -1,8 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include <atomic>
+#include "HtsAcceptance.h"
 #include "HtsCarver.h"
+#include "HtsHeightField.h"
 #include "HtsMeshCells.h"
+#include "HtsNetworkOps.h"
+#include "HtsQuality.h"
 #include "HtsRoadAudit.h"
 #include "HtsRoadMesher.h"
 #include "HtsRoadNetwork.h"
@@ -20,7 +25,20 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	bool bHeal = true;
 	bool bAudit = false;
 	FString AuditFile;
+	bool bRepair = true;             // roads that float over the carved ground (viaduct decks, dead-end tails) are repaired and the carve runs again
+	FHtsGroundRepairOptions Repair;
+	FString QualityFile;             // the defect register (json; a markdown report is written next to it); empty: not written
+	bool bKeepGround = false;        // keep the carved ground in the result (Carved): the self test reads heights from it; a whole-map run does not need the 260 MB
+	bool bCheck = false;             // run the acceptance tests and make the defect register even when no file is written (self test, editor panel)
+	TFunction<void(const TCHAR* Stage, double Fraction)> OnProgress;   // called from the generating thread at the start of every stage (the editor panel shows it)
+	std::atomic<bool>* Cancel = nullptr;                                 // set to true to stop at the next stage boundary (Run then returns false: "cancelled")
 	FHtsMesherOptions Mesher;
+
+	// the landscape of the run (the Kumaon landscape by default) and, for the self test, the inputs in memory instead of files
+	FHtsGeoRef Geo;
+	const FHtsRoadNetwork* NetworkIn = nullptr;
+	const TArray<float>* BaseIn = nullptr;
+	const FHtsCarveInputs* InputsIn = nullptr;
 };
 
 struct HTSWORLDGENEDITOR_API FHtsGenerateResult
@@ -31,6 +49,10 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateResult
 	FHtsCarveStats CarveStats;
 	FHtsHealStats HealStats;
 	FHtsAuditReport Audit;
+	FHtsGroundRepairStats Repair;
+	FHtsQualityReport Quality;
+	FHtsAcceptanceReport Acceptance;
+	TUniquePtr<FHtsHeightField> Carved;   // only when the options say bKeepGround
 	double Seconds = 0.0;
 };
 

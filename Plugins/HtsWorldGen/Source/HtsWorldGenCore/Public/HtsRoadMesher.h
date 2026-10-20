@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HtsCarver.h"
 #include "HtsGeoRef.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
@@ -13,6 +14,10 @@ struct HTSWORLDGENCORE_API FHtsPadHull
 {
 	TArray<FVector2d> Pts;           // counter-clockwise
 	double Z = 0.0;                  // height of the pad (the junction's)
+	// the height of the junction surface on a grid over the box of the ground plan: the surface follows its arms, it is not flat, and the ground must follow the surface
+	double GridX0 = 0.0, GridY0 = 0.0, GridStep = 2.0;
+	int32 GridNx = 0, GridNy = 0;
+	TArray<float> GridZ;
 };
 
 struct HTSWORLDGENCORE_API FHtsMesherOptions
@@ -21,6 +26,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	bool bCondition = true;                  // potholes, crumbled edges, wear (the poor stretches get a finer cross-section)
 	bool bPads = true;                       // junction surfaces
 	double PadMaxArmM = 30.0;                // an arm whose end row lies farther than this from the pad centre is not part of the pad
+	bool bTrueArmAngle = true;               // the cut-back of an arm uses the direction the road really leaves the node in (false: the direction of the end from the node, which is 0 for every road that ends at it and cut back about half of the arms by the full ExtraMaxM)
 	double ExtraMaxM = 24.0;                 // the most a road is cut back from its pad
 	double LoopMaxM = 25.0;                  // a road whose two ends are arms of one pad and that is shorter than this is a stub loop of the data: no mesh (main roads: LoopMainMaxM)
 	double LoopMainMaxM = 8.0;
@@ -31,11 +37,24 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsLinkOptions Link;                    // free ends that can reach a road with a sane grade join it
 	FHtsWidthOptions Widen;                  // carriageway widths for a truck
 	FHtsStackOptions Stack;                  // a road that runs over another one becomes a viaduct over the stretch
+	FHtsCrossOptions Cross;                  // roads that cross at one level without a node get one
+	FHtsSanitizeOptions Sanity;               // the landscape and the profile limits the data is checked against (the generator sets the landscape)
+	bool bSanitize = true;                   // the data is made safe first (points that are not numbers, duplicate ids, missing roads in junction arms)
 	bool bDeadEnds = true;                   // a road that still ends in the open gets a turning area (pad with one arm) instead of a tapered tip
+	const FHtsCarveInputs* Water = nullptr;       // lakes and rivers: a road that crosses one becomes a deck
 	FHtsSnapOptions Snap;                    // loose road ends join the side of another road or the end that faces them
 	FHtsTopologyOptions Topology;            // road ends that meet become nodes, micro roads are contracted, every node gets a junction record
 	FHtsCollapseOptions Collapse;            // two junctions joined by a short road become one junction
 	FHtsMergeOptions Merge;                  // a node where two roads of one kind meet at a gentle angle becomes a smooth through road (no pad)
+};
+
+/** A junction whose surface could not be built, with the reason code of the pad builder. */
+struct HTSWORLDGENCORE_API FHtsPadNote
+{
+	FVector2d At = FVector2d::ZeroVector;
+	int32 Why = 0;                   // 1 fewer than two arms in reach, 2 no stub polygons, 3 union failed, 4 nothing left after the close, 5 no rings, 6 triangulation failed, 7 no triangles, 8 the roads' own surfaces cover the junction (nothing to pave)
+	int32 Arms = 0;
+	bool bDeadEnd = false;
 };
 
 struct HTSWORLDGENCORE_API FHtsMesherStats
@@ -53,6 +72,9 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 PadsEarClipped = 0;        // pads that fell back to ear clipping
 	int32 Linked = 0;                // free road ends joined to a road
 	int32 Widened = 0;               // roads made wider
+	int32 WaterDecks = 0;            // decks made where a road ran through a lake or crossed a river
+	int32 Crossings = 0;             // places where two roads crossed at one level without a node
+	FHtsSanitizeStats Input;         // what was wrong in the data and was repaired
 	int32 StackDecks = 0;            // viaduct decks made where a road ran over another one
 	int32 DeadEndPads = 0;           // dead ends that were given a turning area
 	int32 PadHolesPlugged = 0;       // small bare holes between a pad and the roads that run into it, paved over
@@ -68,6 +90,8 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Trimmed = 0;
 	double TrimmedMetres = 0.0;
 	int32 JointsSquared = 0;
+	int32 StructureRamps = 0;        // road ends that took the height of the bridge or tunnel they lead to
+	int32 StructureJoints = 0;       // nodes where a bridge or tunnel simply continues a road: no junction surface, the two strips meet end to end
 	int32 CornerJoints = 0;
 	int32 Tips = 0;
 	int32 TipTris = 0;
@@ -77,6 +101,12 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 StructTris = 0;
 	double Seconds = 0.0;
 	TArray<FHtsGroundCheck::FSpot> GroundSpots;
+	struct FNarrowSpot { FVector3d P; int32 RoadUid; double UseM; double LengthM; double RadiusM; };
+	struct FTightSpot { FVector3d P; int32 RoadUid; double RadiusM; double LengthM; double HalfM; };
+	TArray<FTightSpot> TightSpots;       // stretches whose bend is tighter than the half width of the road (the inner edge has to be pulled in)
+	TArray<FNarrowSpot> NarrowSpots;     // stretches of road that a tight bend squeezes below the width two trucks need to pass
+	TArray<FHtsPadNote> PadNotes;
+	FHtsLinkStats Link;              // what the link step did and why the free ends that are left could not be joined
 	FString ToString() const;
 };
 

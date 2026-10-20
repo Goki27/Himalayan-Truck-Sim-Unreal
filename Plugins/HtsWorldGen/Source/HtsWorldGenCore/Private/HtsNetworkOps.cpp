@@ -52,6 +52,7 @@ namespace
 	}
 
 	double HalfWidthOf(const FHtsRoad& R) { return 0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder; }
+	bool IsStructureRoad(const FHtsRoad& R) { return R.bBridge || R.bTunnel || !R.Structure.IsEmpty(); }
 
 	/**
 	 * A ends at the node, B starts at it. Re-draws the last metres of A and the first metres of B as one smooth curve (cubic Hermite with the road directions at both ends).
@@ -229,7 +230,7 @@ void HtsNetworkOps::CollapseShortConnectors(const FHtsRoadNetwork& In, const FHt
 	TSet<int32> Dropped;
 	for (const FHtsRoad& R : In.Roads)
 	{
-		if (R.Pts.Num() < 2 || R.Length() > Opt.MaxRoadM) continue;
+		if (R.Pts.Num() < 2 || R.Length() > Opt.MaxRoadM || IsStructureRoad(R)) continue;
 		const int32* Ja = ArmJ.Find(static_cast<int64>(R.Uid) * 2);
 		const int32* Jb = ArmJ.Find(static_cast<int64>(R.Uid) * 2 + 1);
 		if (!Ja || !Jb || *Ja == *Jb) continue;
@@ -506,7 +507,7 @@ void HtsNetworkOps::RepairTopology(const FHtsRoadNetwork& In, const FHtsTopology
 	TSet<int32> Dropped;
 	{
 		TArray<TPair<double, int32>> Micro;
-		for (int32 r = 0; r < NR; ++r) { if (Valid[r]) { const double L = In.Roads[r].Length(); if (L < Opt.MicroM) Micro.Add(TPair<double, int32>(L, r)); } }
+		for (int32 r = 0; r < NR; ++r) { if (Valid[r] && !IsStructureRoad(In.Roads[r])) { const double L = In.Roads[r].Length(); if (L < Opt.MicroM) Micro.Add(TPair<double, int32>(L, r)); } }
 		Micro.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value); });
 		for (const TPair<double, int32>& M : Micro)
 		{
@@ -1036,6 +1037,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 	if (!Opt.bEnabled) return;
 	int32 NextUid = 0;
 	for (const FHtsRoad& R : Out.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	TMap<int64, FHtsEndNote> NoteMap;                                       // why an end is still free, by (uid, side)
 	for (int32 Pass = 0; Pass < Opt.Passes; ++Pass)
 	{
 		TSet<int64> Armed;
@@ -1097,6 +1099,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 			const double Reach = Opt.ReachM[Ci], MaxGrade = Opt.MaxGrade[Ci];
 			FCand Best{ 1e30, f, -1, -1, 0.0, 0.0 };
 			bool bSteep = false;
+			double SteepGrade = 1e9, SteepDist = 0.0;
 			const int32 Gx = FMath::FloorToInt(E.P.X / GS), Gy = FMath::FloorToInt(E.P.Y / GS), Span = FMath::CeilToInt(Reach / GS);
 			for (int32 dx = -Span; dx <= Span; ++dx) for (int32 dy = -Span; dy <= Span; ++dy)
 			{
@@ -1118,7 +1121,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 					if (D > Reach) continue;
 					const double Zf = A.Z + (B.Z - A.Z) * Tt;
 					const double Grade = FMath::Abs(Zf - E.P.Z) / FMath::Max(D, 3.0);
-					if (Grade > MaxGrade) { bSteep = true; continue; }
+					if (Grade > MaxGrade) { bSteep = true; if (Grade < SteepGrade) { SteepGrade = Grade; SteepDist = D; } continue; }
 					double Ang = 0.0;
 					if (D > 6.0) Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(E.Out, (Fp - HtsXy(E.P)) / D), -1.0, 1.0)));
 					if (Ang > Opt.MaxAngleDeg) continue;
@@ -1127,8 +1130,14 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 				}
 			}
 			if (Best.Target >= 0) Cands.Add(Best);
-			else if (bSteep) ++Stats.TooSteep;
-			else ++Stats.NoTarget;
+			else
+			{
+				FHtsEndNote N;
+				N.Uid = Out.Roads[E.Road].Uid; N.Side = E.Side; N.Pos = E.P; N.Cls = E.Cls;
+				if (bSteep) { N.Reason = FString::Printf(TEXT("a road is %.0f m away but joining it needs %.0f %% grade (limit %.0f %%): too steep for a link"), SteepDist, 100.0 * SteepGrade, 100.0 * MaxGrade); ++Stats.TooSteep; }
+				else { N.Reason = FString::Printf(TEXT("no road within %.0f m (reach of class %d)"), Reach, Ci); ++Stats.NoTarget; }
+				NoteMap.Add(static_cast<int64>(N.Uid) * 2 + N.Side, N);
+			}
 		}
 		Cands.Sort([](const FCand& A, const FCand& B) { return A.Score < B.Score; });
 		TSet<int32> UsedTarget, UsedFrom;
@@ -1160,6 +1169,29 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 				const FVector2d Q = H00 * HtsXy(E.P) + H10 * Ta + H01 * HtsXy(Foot) + H11 * Tb;
 				Curve.Add(FVector3d(Q.X, Q.Y, E.P.Z + (Foot.Z - E.P.Z) * t));
 			}
+			// the link follows the lie of the land: it keeps the height over the natural ground that the two roads it joins have at their ends, smoothed over about 24 m (the carve cuts the road in)
+			if (Opt.Ground && Opt.Ground->IsValid() && N >= 3)
+			{
+				TArray<double> Gs;
+				Gs.SetNum(N + 1);
+				for (int32 k = 0; k <= N; ++k) Gs[k] = Opt.Ground->At(Curve[k].X, Curve[k].Y);
+				const double G0 = Gs[0], G1 = Gs[N];
+				for (int32 Sm = 0; Sm < 3; ++Sm)
+				{
+					TArray<double> Next2 = Gs;
+					for (int32 k = 1; k < N; ++k) Next2[k] = 0.25 * Gs[k - 1] + 0.5 * Gs[k] + 0.25 * Gs[k + 1];
+					Gs = MoveTemp(Next2);
+				}
+				const double Off0 = E.P.Z - G0, Off1 = Foot.Z - G1;
+				TArray<FVector3d> Follow = Curve;
+				double MaxG = 0.0;
+				for (int32 k = 0; k <= N; ++k)
+				{
+					Follow[k].Z = Gs[k] + Off0 + (Off1 - Off0) * (static_cast<double>(k) / N);
+					if (k > 0) MaxG = FMath::Max(MaxG, FMath::Abs(Follow[k].Z - Follow[k - 1].Z) / FMath::Max(FVector2d::Distance(HtsXy(Follow[k]), HtsXy(Follow[k - 1])), 0.5));
+				}
+				if (MaxG <= 1.25 * Opt.MaxGrade[FMath::Clamp(E.Cls, 0, 5)]) Curve = MoveTemp(Follow);          // too steep for its class: the straight ramp stays
+			}
 			// the link must not cross another road (at about its height)
 			bool bCross = false;
 			for (int32 k = 0; k + 1 < Curve.Num() && !bCross; ++k)
@@ -1185,7 +1217,42 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 					}
 				}
 			}
-			if (bCross) { ++Stats.Crossed; continue; }
+			if (bCross)
+			{
+				++Stats.Crossed;
+				FHtsEndNote Nt;
+				Nt.Uid = Out.Roads[E.Road].Uid; Nt.Side = E.Side; Nt.Pos = E.P; Nt.Cls = E.Cls;
+				Nt.Reason = FString::Printf(TEXT("the link to road %d (%.0f m) would cross another road"), Out.Roads[C.Target].Uid, Lc);
+				NoteMap.Add(static_cast<int64>(Nt.Uid) * 2 + Nt.Side, Nt);
+				continue;
+			}
+			// ... and it must not run over or beside another road with a height between them that the carve cannot hold (the fill face of the upper road needs about its height difference in plan)
+			bool bClose = false;
+			for (int32 k = 0; k <= N && !bClose; ++k)
+			{
+				const FVector3d& Cp = Curve[k];
+				const int32 Gx = FMath::FloorToInt(Cp.X / GS), Gy = FMath::FloorToInt(Cp.Y / GS);
+				for (int32 dx = -2; dx <= 2 && !bClose; ++dx) for (int32 dy = -2; dy <= 2 && !bClose; ++dy)
+				{
+					const TArray<FSegRef>* L = SegGrid.Find(CellKey2(Gx + dx, Gy + dy));
+					if (!L) continue;
+					for (const FSegRef& Sr : *L)
+					{
+						const FHtsRoad& R = Out.Roads[Sr.Road];
+						if (Sr.Seg + 1 >= R.Pts.Num()) continue;
+						if ((Sr.Road == E.Road && FVector2d::Distance(HtsXy(Cp), HtsXy(E.P)) < 14.0) || (Sr.Road == C.Target && FVector2d::Distance(HtsXy(Cp), HtsXy(Foot)) < 14.0)) continue;
+						const FVector3d &A = R.Pts[Sr.Seg], &B = R.Pts[Sr.Seg + 1];
+						const FVector2d AB = HtsXy(B) - HtsXy(A);
+						const double L2 = AB.X * AB.X + AB.Y * AB.Y;
+						const double Tt = L2 > 1e-9 ? FMath::Clamp(FVector2d::DotProduct(HtsXy(Cp) - HtsXy(A), AB) / L2, 0.0, 1.0) : 0.0;
+						const double D = FVector2d::Distance(HtsXy(A) + AB * Tt, HtsXy(Cp));
+						const double Dz = FMath::Abs(Cp.Z - (A.Z + (B.Z - A.Z) * Tt));
+						const double Need = 0.5 * R.Width + 0.5 * Out.Roads[E.Road].Width + 3.0 + FMath::Min(Dz, 15.0);
+						if (D < Need && Dz > 1.0) { bClose = true; FHtsEndNote Nt; Nt.Uid = Out.Roads[E.Road].Uid; Nt.Side = E.Side; Nt.Pos = E.P; Nt.Cls = E.Cls; Nt.Reason = FString::Printf(TEXT("the link to road %d (%.0f m) would lie %.0f m from road %d in plan and %.0f m above or under it: the carve cannot hold both"), Out.Roads[C.Target].Uid, Lc, D, R.Uid, Dz); NoteMap.Add(static_cast<int64>(Nt.Uid) * 2 + Nt.Side, Nt); break; }
+					}
+				}
+			}
+			if (bClose) { ++Stats.Crossed; continue; }
 			FVector3d Join = Foot;
 			if (!bEndJoin) Join = SplitRoadAt(Out, C.Target, S, NextUid);
 			FHtsRoad& From = Out.Roads[E.Road];
@@ -1193,6 +1260,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 			if (E.Side == 1) { for (int32 k = 1; k <= N; ++k) From.Pts.Add(Curve[k]); }
 			else { for (int32 k = 1; k <= N; ++k) From.Pts.Insert(Curve[k], 0); }
 			From.RealMetres += Lc * 19.0;
+			NoteMap.Remove(static_cast<int64>(From.Uid) * 2 + E.Side);
 			UsedTarget.Add(C.Target);
 			UsedFrom.Add(E.Road);
 			++Stats.Linked;
@@ -1202,6 +1270,8 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 		Out.Reindex();
 		if (Applied == 0) break;
 	}
+	Stats.Notes.Reset();
+	for (const TPair<int64, FHtsEndNote>& KV : NoteMap) Stats.Notes.Add(KV.Value);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: link free ends: %s"), *Stats.ToString());
 }
 
@@ -1212,10 +1282,10 @@ int32 HtsNetworkOps::WidenRoads(FHtsRoadNetwork& Net, const FHtsWidthOptions& Op
 	for (FHtsRoad& R : Net.Roads)
 	{
 		if (R.bDual) continue;                                              // a merged dual carriageway is already two roads wide
-		const double Want = Opt.MinM[FMath::Clamp(R.Cls, 0, 5)];
+		const double Want = Opt.WantM(R.Cls);
 		if (R.Width < Want - 1e-6) { R.Width = Want; ++N; }
 	}
-	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: widths: %d roads widened to the class minimum"), N);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: widths: %d roads widened to the class minimum (slider %.2f, +%.2f m: %.2f / %.2f / %.2f / %.2f / %.2f / %.2f m)"), N, Opt.Scale, Opt.ExtraM, Opt.WantM(0), Opt.WantM(1), Opt.WantM(2), Opt.WantM(3), Opt.WantM(4), Opt.WantM(5));
 	return N;
 }
 
@@ -1349,4 +1419,651 @@ void HtsNetworkOps::MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOp
 	}
 	Out.Reindex();
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: stacked legs: %s"), *Stats.ToString());
+}
+
+void HtsNetworkOps::RepairGroundConflicts(const FHtsRoadNetwork& In, const FHtsHeightField& Ground, const FHtsGroundRepairOptions& Opt, FHtsRoadNetwork& Out, FHtsGroundRepairStats& Stats)
+{
+	Stats = FHtsGroundRepairStats();
+	Out = In;
+	Out.Reindex();
+	if (!Opt.bEnabled || !Ground.IsValid()) return;
+	TSet<int64> Armed;
+	for (const FHtsJunction& J : Out.Junctions) { if (J.Arms.Num() >= 2) for (const FHtsJunctionArm& A : J.Arms) Armed.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
+	TMap<uint64, TArray<int32>> JGrid;
+	for (int32 j = 0; j < Out.Junctions.Num(); ++j) JGrid.FindOrAdd(CellKey2(FMath::FloorToInt(Out.Junctions[j].X / 40.0), FMath::FloorToInt(Out.Junctions[j].Y / 40.0))).Add(j);
+	auto NearJunction = [&](double X, double Y)
+	{
+		const int32 Gx = FMath::FloorToInt(X / 40.0), Gy = FMath::FloorToInt(Y / 40.0);
+		for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+		{
+			const TArray<int32>* L = JGrid.Find(CellKey2(Gx + dx, Gy + dy));
+			if (!L) continue;
+			for (int32 j : *L) { if (FVector2d::Distance(FVector2d(Out.Junctions[j].X, Out.Junctions[j].Y), FVector2d(X, Y)) < Opt.JunctionM + Out.Junctions[j].R) return true; }
+		}
+		return false;
+	};
+	struct FRange { double S0, S1; };
+	const int32 NOld = Out.Roads.Num();
+	TArray<TArray<FRange>> Decks;
+	Decks.SetNum(NOld);
+	TArray<double> CutFrom, CutTo;                                         // tail cuts: keep [CutFrom, CutTo] of the road (arclength), -1 = none
+	CutFrom.Init(-1.0, NOld); CutTo.Init(-1.0, NOld);
+	for (int32 r = 0; r < NOld; ++r)
+	{
+		const FHtsRoad& R = Out.Roads[r];
+		if (IsDeck(R) || R.Pts.Num() < 2) continue;
+		const double Len = Len2D(R.Pts);
+		if (Len < 12.0) continue;
+		TArray<double> S, Fl;
+		TArray<FVector3d> Q;
+		{
+			double Acc = 0.0, Next = 0.0;
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+				const double L = FVector2d::Distance(HtsXy(A), HtsXy(B));
+				while (Next <= Acc + L && L > 1e-6)
+				{
+					const FVector3d P = A + (B - A) * ((Next - Acc) / L);
+					S.Add(Next); Q.Add(P); Fl.Add(P.Z - Ground.At(P.X, P.Y));
+					Next += 2.0;
+				}
+				Acc += L;
+			}
+		}
+		const bool bFree0 = !Armed.Contains(static_cast<int64>(R.Uid) * 2), bFree1 = !Armed.Contains(static_cast<int64>(R.Uid) * 2 + 1);
+		int32 q = 0;
+		TArray<FRange> Runs;
+		while (q < S.Num())
+		{
+			if (Fl[q] <= Opt.FloatM) { ++q; continue; }
+			int32 q1 = q;
+			while (q1 + 1 < S.Num() && Fl[q1 + 1] > Opt.FloatM) ++q1;
+			FRange Cur{ S[q], S[q1] };
+			if (Runs.Num() > 0 && Cur.S0 - Runs.Last().S1 < Opt.MergeGapM) Runs.Last().S1 = Cur.S1; else Runs.Add(Cur);
+			q = q1 + 1;
+		}
+		for (const FRange& Run : Runs)
+		{
+			if (Run.S1 - Run.S0 < Opt.MinRunM) continue;
+			bool bNear = false;
+			for (int32 k = 0; k < S.Num() && !bNear; ++k) { if (S[k] >= Run.S0 && S[k] <= Run.S1 && NearJunction(Q[k].X, Q[k].Y)) bNear = true; }
+			const FVector3d Mid = PointAtDist(R.Pts, 0.5 * (Run.S0 + Run.S1));
+			const bool bTail0 = Run.S0 < 3.0, bTail1 = Run.S1 > Len - 3.0;
+			FHtsRepairNote Note;
+			Note.Uid = R.Uid; Note.Pos = Mid; Note.Metres = Run.S1 - Run.S0;
+			if ((bTail0 && !bFree0) || (bTail1 && !bFree1) || bNear)
+			{
+				++Stats.Left;
+				Note.What = TEXT("left");
+				Note.Reason = bNear ? TEXT("floats near a junction: the junction surface blends the height there") : TEXT("floats at a road end that is a junction arm");
+				Stats.Notes.Add(Note);
+				continue;
+			}
+			if ((bTail0 && bFree0) || (bTail1 && bFree1))
+			{
+				// the floating tail of a dead end is cut back to where the ground is
+				if (bTail0 && bTail1) continue;
+				const double KeepFrom = bTail0 ? Run.S1 : 0.0, KeepTo = bTail1 ? Run.S0 : Len;
+				if (KeepTo - KeepFrom < Opt.MinKeepM) { CutFrom[r] = 0.0; CutTo[r] = -2.0; }
+				else { CutFrom[r] = KeepFrom; CutTo[r] = KeepTo; }
+				Note.What = TEXT("tail cut");
+				Note.Reason = FString::Printf(TEXT("dead end %.0f m over a drop (up to %.0f m above the ground): cut back to where the ground is"), Run.S1 - Run.S0, Ground.At(Mid.X, Mid.Y) > 0.0 ? Mid.Z - Ground.At(Mid.X, Mid.Y) : 0.0);
+				Stats.Notes.Add(Note);
+				continue;
+			}
+			double S0 = FMath::Max(0.0, Run.S0 - Opt.PadM), S1 = FMath::Min(Len, Run.S1 + Opt.PadM);
+			if (S1 - S0 < Opt.MinDeckM)
+			{
+				const double Extra = 0.5 * (Opt.MinDeckM - (S1 - S0));
+				S0 = FMath::Max(0.0, S0 - Extra); S1 = FMath::Min(Len, S1 + Extra);
+			}
+			if (S0 < 5.0) S0 = 0.0;
+			if (S1 > Len - 5.0) S1 = Len;
+			if (S1 - S0 < 12.0) continue;
+			Decks[r].Add({ S0, S1 });
+			Note.What = TEXT("viaduct");
+			Note.Reason = FString::Printf(TEXT("%.0f m of road float up to %.0f m above the carved ground (the fill face cannot reach the natural slope): a viaduct deck of %.0f m"), Run.S1 - Run.S0, Mid.Z - Ground.At(Mid.X, Mid.Y), S1 - S0);
+			Stats.Notes.Add(Note);
+		}
+	}
+	// tail cuts first (they only shorten a road), then the decks
+	TSet<int32> DropIdx;
+	for (int32 r = 0; r < NOld; ++r)
+	{
+		if (CutTo[r] == -1.0 && CutFrom[r] == -1.0) continue;
+		FHtsRoad& R = Out.Roads[r];
+		if (CutTo[r] == -2.0) { DropIdx.Add(r); ++Stats.Dropped; continue; }
+		const double Len = Len2D(R.Pts);
+		TArray<FVector3d> P;
+		P.Add(PointAtDist(R.Pts, CutFrom[r]));
+		double Acc = 0.0;
+		for (int32 i = 1; i < R.Pts.Num(); ++i)
+		{
+			Acc += FVector2d::Distance(HtsXy(R.Pts[i]), HtsXy(R.Pts[i - 1]));
+			if (Acc > CutFrom[r] + 0.05 && Acc < CutTo[r] - 0.05) P.Add(R.Pts[i]);
+		}
+		P.Add(PointAtDist(R.Pts, CutTo[r]));
+		Stats.TrimmedMetres += Len - (CutTo[r] - CutFrom[r]);
+		R.RealMetres *= (CutTo[r] - CutFrom[r]) / FMath::Max(Len, 1e-9);
+		R.Pts = P;
+		++Stats.Trimmed;
+	}
+	int32 NextUid = 0;
+	for (const FHtsRoad& R : Out.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	for (int32 r = 0; r < NOld; ++r)
+	{
+		if (Decks[r].Num() == 0 || DropIdx.Contains(r) || CutFrom[r] > -0.5) continue;           // a road that was cut is left alone this round
+		for (int32 k = Decks[r].Num() - 1; k >= 0; --k)
+		{
+			const FRange X = Decks[r][k];
+			const double Len = Len2D(Out.Roads[r].Pts);
+			if (X.S1 < Len - 0.5) SplitRoadAt(Out, r, X.S1, NextUid);
+			int32 DeckIdx = r;
+			if (X.S0 > 0.5) { SplitRoadAt(Out, r, X.S0, NextUid); DeckIdx = Out.Roads.Num() - 1; }
+			FHtsRoad& D = Out.Roads[DeckIdx];
+			D.bBridge = true;
+			D.Structure = TEXT("viaduct");
+			++Stats.Decks;
+			Stats.DeckMetres += X.S1 - X.S0;
+		}
+	}
+	if (DropIdx.Num() > 0)
+	{
+		TSet<int32> DroppedUid;
+		FHtsRoadNetwork Next;
+		for (int32 r = 0; r < Out.Roads.Num(); ++r) { if (DropIdx.Contains(r)) DroppedUid.Add(Out.Roads[r].Uid); else Next.Roads.Add(Out.Roads[r]); }
+		Next.Reindex();
+		for (const FHtsJunction& J : Out.Junctions)
+		{
+			FHtsJunction K = J;
+			K.Arms.Reset(); K.Ends.Reset();
+			for (const FHtsJunctionArm& A : J.Arms) { if (!DroppedUid.Contains(A.Uid)) K.Arms.Add(A); }
+			if (K.Arms.Num() >= 2) Next.Junctions.Add(MoveTemp(K));
+		}
+		Out = MoveTemp(Next);
+	}
+	Out.Reindex();
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: ground repair: %s"), *Stats.ToString());
+}
+
+namespace
+{
+	struct FWaterCross
+	{
+		double Sc = 0.0;                 // arclength of the crossing centre
+		double Hw = 0.0;                 // half the water width
+		double Zw = 0.0;                 // water level
+	};
+
+	/** Vertices every MaxStep metres at most (heights interpolated): a deck that is lifted over the water needs vertices where it bends. */
+	void ResampleMax(TArray<FVector3d>& P, double MaxStep)
+	{
+		if (P.Num() < 2) return;
+		TArray<FVector3d> Out;
+		Out.Add(P[0]);
+		for (int32 i = 1; i < P.Num(); ++i)
+		{
+			const double L = FVector2d::Distance(HtsXy(P[i - 1]), HtsXy(P[i]));
+			const int32 N = FMath::Max(1, FMath::CeilToInt(L / MaxStep));
+			for (int32 k = 1; k <= N; ++k) Out.Add(k == N ? P[i] : P[i - 1] + (P[i] - P[i - 1]) * (static_cast<double>(k) / N));
+		}
+		P = MoveTemp(Out);
+	}
+
+	bool InPolygon(const TArray<FVector2d>& Poly, double X, double Y)
+	{
+		bool bIn = false;
+		for (int32 a = 0, b = Poly.Num() - 1; a < Poly.Num(); b = a++)
+		{
+			if ((Poly[a].Y > Y) != (Poly[b].Y > Y) && X < (Poly[b].X - Poly[a].X) * (Y - Poly[a].Y) / (Poly[b].Y - Poly[a].Y) + Poly[a].X) bIn = !bIn;
+		}
+		return bIn;
+	}
+}
+
+int32 HtsNetworkOps::DropMicroRoads(FHtsRoadNetwork& Net)
+{
+	TSet<int32> Bad;
+	for (const FHtsRoad& R : Net.Roads) { if (R.Pts.Num() < 2 || R.Length() < 1.0) Bad.Add(R.Uid); }
+	if (Bad.Num() == 0) return 0;
+	FHtsRoadNetwork Next;
+	for (const FHtsRoad& R : Net.Roads) { if (!Bad.Contains(R.Uid)) Next.Roads.Add(R); }
+	Next.Reindex();
+	for (const FHtsJunction& J : Net.Junctions)
+	{
+		FHtsJunction K = J;
+		K.Arms.Reset();
+		K.Ends.Reset();
+		for (const FHtsJunctionArm& A : J.Arms) { if (!Bad.Contains(A.Uid)) K.Arms.Add(A); }
+		if (K.Arms.Num() >= 2 || (K.bDeadEnd && K.Arms.Num() >= 1)) Next.Junctions.Add(MoveTemp(K));
+	}
+	const int32 N = Bad.Num();
+	Net = MoveTemp(Next);
+	return N;
+}
+
+int32 HtsNetworkOps::MarkWaterCrossings(FHtsRoadNetwork& Net, const FHtsCarveInputs& Water, double* OutMetres)
+{
+	constexpr double MarginM = 12.0;       // deck beyond the water edge on each side
+	constexpr double ClearM = 1.5;         // the deck rides this high over the water
+	constexpr double RampGrade = 0.12;     // the lift falls away with this grade beyond the water edge
+	struct FRange { double S0, S1; };
+	const int32 NOld = Net.Roads.Num();
+	TArray<TArray<FWaterCross>> Cross;
+	Cross.SetNum(NOld);
+	TMap<uint64, TArray<TPair<int32, int32>>> RGrid;
+	for (int32 r = 0; r < NOld; ++r)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		if (IsDeck(R)) continue;
+		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+		{
+			const int32 X0 = FMath::FloorToInt(FMath::Min(R.Pts[i].X, R.Pts[i + 1].X) / 32.0), X1 = FMath::FloorToInt(FMath::Max(R.Pts[i].X, R.Pts[i + 1].X) / 32.0);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min(R.Pts[i].Y, R.Pts[i + 1].Y) / 32.0), Y1 = FMath::FloorToInt(FMath::Max(R.Pts[i].Y, R.Pts[i + 1].Y) / 32.0);
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) RGrid.FindOrAdd(CellKey2(X, Y)).Add(TPair<int32, int32>(r, i));
+		}
+	}
+	auto ArcAt = [&](int32 r, int32 Seg, double T)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		double A = 0.0;
+		for (int32 i = 0; i < Seg; ++i) A += FVector2d::Distance(HtsXy(R.Pts[i]), HtsXy(R.Pts[i + 1]));
+		return A + T * FVector2d::Distance(HtsXy(R.Pts[Seg]), HtsXy(R.Pts[Seg + 1]));
+	};
+	// ---- rivers: where a road crosses the course of a river at about the water level
+	for (const FHtsCarveRiver& Rv : Water.Rivers)
+	{
+		for (int32 s = 0; s + 1 < Rv.Pts.Num(); ++s)
+		{
+			const FVector3d &P0 = Rv.Pts[s], &P1 = Rv.Pts[s + 1];
+			const int32 X0 = FMath::FloorToInt(FMath::Min(P0.X, P1.X) / 32.0), X1 = FMath::FloorToInt(FMath::Max(P0.X, P1.X) / 32.0);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min(P0.Y, P1.Y) / 32.0), Y1 = FMath::FloorToInt(FMath::Max(P0.Y, P1.Y) / 32.0);
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y)
+			{
+				const TArray<TPair<int32, int32>>* L = RGrid.Find(CellKey2(X, Y));
+				if (!L) continue;
+				for (const TPair<int32, int32>& Sg : *L)
+				{
+					const FHtsRoad& R = Net.Roads[Sg.Key];
+					const FVector3d &Q0 = R.Pts[Sg.Value], &Q1 = R.Pts[Sg.Value + 1];
+					const FVector2d D1 = HtsXy(P1) - HtsXy(P0), D2 = HtsXy(Q1) - HtsXy(Q0);
+					const double Den = Cross2(D1, D2);
+					if (FMath::Abs(Den) < 1e-9) continue;
+					const double Ta = Cross2(HtsXy(Q0) - HtsXy(P0), D2) / Den, Tb = Cross2(HtsXy(Q0) - HtsXy(P0), D1) / Den;
+					if (Ta < -1e-9 || Ta >= 1.0 - 1e-9 || Tb < -1e-9 || Tb >= 1.0 - 1e-9) continue;          // half open: a crossing at a vertex of a road or of a river is found once, not never
+					const double Zr = Q0.Z + (Q1.Z - Q0.Z) * Tb, Zw = P0.Z + (P1.Z - P0.Z) * Ta;
+					if (Zr > Zw + 3.0 || Zr < Zw - 8.0) continue;
+					FWaterCross C;
+					C.Sc = ArcAt(Sg.Key, Sg.Value, Tb);
+					C.Hw = 0.5 * FMath::Max(Rv.Width, 4.0);
+					C.Zw = Zw;
+					Cross[Sg.Key].Add(C);
+				}
+			}
+		}
+	}
+	// ---- lakes: the stretches of a road that lie inside the shore at or below the water level
+	for (const FHtsCarveLake& Lk : Water.Lakes)
+	{
+		if (Lk.Pts.Num() < 3) continue;
+		double MinX = 1e30, MaxX = -1e30, MinY = 1e30, MaxY = -1e30;
+		for (const FVector2d& P : Lk.Pts) { MinX = FMath::Min(MinX, P.X); MaxX = FMath::Max(MaxX, P.X); MinY = FMath::Min(MinY, P.Y); MaxY = FMath::Max(MaxY, P.Y); }
+		for (int32 r = 0; r < NOld; ++r)
+		{
+			const FHtsRoad& R = Net.Roads[r];
+			if (IsDeck(R) || R.Pts.Num() < 2) continue;
+			double RMinX = 1e30, RMaxX = -1e30, RMinY = 1e30, RMaxY = -1e30;
+			for (const FVector3d& P : R.Pts) { RMinX = FMath::Min(RMinX, P.X); RMaxX = FMath::Max(RMaxX, P.X); RMinY = FMath::Min(RMinY, P.Y); RMaxY = FMath::Max(RMaxY, P.Y); }
+			if (RMaxX < MinX || RMinX > MaxX || RMaxY < MinY || RMinY > MaxY) continue;
+			double Acc = 0.0, Next = 0.0, RunA = -1.0, RunB = -1.0;
+			auto Close = [&]()
+			{
+				if (RunA >= 0.0) { FWaterCross C; C.Sc = 0.5 * (RunA + RunB); C.Hw = 0.5 * (RunB - RunA); C.Zw = Lk.Z; Cross[r].Add(C); }
+				RunA = RunB = -1.0;
+			};
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+				const double L = FVector2d::Distance(HtsXy(A), HtsXy(B));
+				while (Next <= Acc + L && L > 1e-6)
+				{
+					const FVector3d P = A + (B - A) * ((Next - Acc) / L);
+					if (P.X >= MinX && P.X <= MaxX && P.Y >= MinY && P.Y <= MaxY && P.Z < Lk.Z + 2.0 && InPolygon(Lk.Pts, P.X, P.Y))
+					{
+						if (RunA >= 0.0 && Next - RunB > 15.0) Close();
+						if (RunA < 0.0) RunA = Next;
+						RunB = Next;
+					}
+					else if (RunA >= 0.0 && Next - RunB > 15.0) Close();
+					Next += 3.0;
+				}
+				Acc += L;
+			}
+			Close();
+		}
+	}
+	// ---- a deck over every crossing (merged where they are close), lifted clear of the water
+	int32 Decks = 0;
+	double Metres = 0.0, MaxLift = 0.0;
+	int32 NextUid = 0;
+	for (const FHtsRoad& R : Net.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	for (int32 r = 0; r < NOld; ++r)
+	{
+		if (Cross[r].Num() == 0) continue;
+		TArray<FWaterCross> Cs = Cross[r];
+		Cs.Sort([](const FWaterCross& A, const FWaterCross& B) { return A.Sc < B.Sc; });
+		TArray<FRange> M;
+		TArray<TArray<FWaterCross>> Mine;
+		for (const FWaterCross& C : Cs)
+		{
+			const FRange X{ C.Sc - C.Hw - MarginM, C.Sc + C.Hw + MarginM };
+			if (M.Num() && X.S0 <= M.Last().S1 + 8.0) { M.Last().S1 = FMath::Max(M.Last().S1, X.S1); Mine.Last().Add(C); }
+			else { M.Add(X); Mine.Add({ C }); }
+		}
+		const double Len = Len2D(Net.Roads[r].Pts);
+		for (FRange& X : M) { X.S0 = FMath::Max(0.0, X.S0); X.S1 = FMath::Min(Len, X.S1); if (X.S0 < 5.0) X.S0 = 0.0; if (X.S1 > Len - 5.0) X.S1 = Len; }
+		for (int32 k = M.Num() - 1; k >= 0; --k)                              // from the far end so that the arclengths of the earlier stretches stay valid
+		{
+			const FRange X = M[k];
+			if (X.S1 - X.S0 < 12.0) continue;
+			const double CurLen = Len2D(Net.Roads[r].Pts);
+			if (X.S1 < CurLen - 0.5) SplitRoadAt(Net, r, X.S1, NextUid);
+			int32 DeckIdx = r;
+			double Base = 0.0;
+			if (X.S0 > 0.5) { SplitRoadAt(Net, r, X.S0, NextUid); DeckIdx = Net.Roads.Num() - 1; Base = X.S0; }
+			FHtsRoad& D = Net.Roads[DeckIdx];
+			D.bBridge = true;
+			D.Structure = TEXT("water");
+			ResampleMax(D.Pts, 4.0);
+			const int32 Np = D.Pts.Num();
+			TArray<double> Sd;
+			Sd.SetNum(Np);
+			Sd[0] = 0.0;
+			for (int32 i = 1; i < Np; ++i) Sd[i] = Sd[i - 1] + FVector2d::Distance(HtsXy(D.Pts[i - 1]), HtsXy(D.Pts[i]));
+			const double DL = Sd.Last(), Z0 = D.Pts[0].Z, Z1 = D.Pts.Last().Z;
+			for (int32 i = 1; i + 1 < Np; ++i)
+			{
+				const double S = Base + Sd[i];
+				double Need = -1e9;
+				for (const FWaterCross& C : Mine[k]) Need = FMath::Max(Need, C.Zw + ClearM - RampGrade * FMath::Max(0.0, FMath::Abs(S - C.Sc) - C.Hw));
+				Need = FMath::Min(Need, FMath::Min(Z0 + RampGrade * Sd[i], Z1 + RampGrade * (DL - Sd[i])));
+				if (Need > D.Pts[i].Z) { MaxLift = FMath::Max(MaxLift, Need - D.Pts[i].Z); D.Pts[i].Z = Need; }
+			}
+			++Decks;
+			Metres += DL;
+		}
+	}
+	Net.Reindex();
+	if (OutMetres) *OutMetres = Metres;
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: water crossings: %d decks (%.0f m) over rivers and lakes, lifted by up to %.1f m"), Decks, Metres, MaxLift);
+	return Decks;
+}
+
+void HtsNetworkOps::Sanitize(FHtsRoadNetwork& Net, FHtsSanitizeStats& Stats, const FHtsSanitizeOptions& Opt)
+{
+	Stats = FHtsSanitizeStats();
+	auto Note = [&](int32 Uid, const FVector3d& P, const TCHAR* What, const FString& Reason) { FHtsInputNote N; N.Uid = Uid; N.Pos = P; N.What = What; N.Reason = Reason; Stats.Notes.Add(MoveTemp(N)); };
+	int32 NextUid = 0;
+	for (const FHtsRoad& R : Net.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	TSet<int32> Seen;
+	TArray<FHtsRoad> Keep;
+	Keep.Reserve(Net.Roads.Num());
+	for (const FHtsRoad& In : Net.Roads)
+	{
+		FHtsRoad R = In;
+		FVector3d Where = FVector3d::ZeroVector;
+		for (const FVector3d& P : In.Pts) { if (FMath::IsFinite(P.X) && FMath::IsFinite(P.Y) && FMath::IsFinite(P.Z)) { Where = P; break; } }
+		const int32 N0 = R.Pts.Num();
+		R.Pts.RemoveAll([](const FVector3d& P) { return !FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || !FMath::IsFinite(P.Z); });
+		if (R.Pts.Num() != N0)
+		{
+			++Stats.NonFinite;
+			Note(In.Uid, Where, TEXT("repaired"), FString::Printf(TEXT("%d of %d points of the course were not numbers and were cut out"), N0 - R.Pts.Num(), N0));
+		}
+		for (int32 i = R.Pts.Num() - 1; i > 0; --i) { if (FVector2d::DistSquared(HtsXy(R.Pts[i]), HtsXy(R.Pts[i - 1])) < 1e-8) R.Pts.RemoveAt(i); }
+		if (R.Pts.Num() < 2)
+		{
+			++Stats.TooShort;
+			Note(In.Uid, Where, TEXT("dropped"), FString::Printf(TEXT("the road has no course (%d usable points)"), R.Pts.Num()));
+			continue;
+		}
+		if (R.Cls < 0 || R.Cls > 5)
+		{
+			++Stats.BadFields;
+			Note(In.Uid, Where, TEXT("repaired"), FString::Printf(TEXT("class %d does not exist: built as class %d"), R.Cls, FMath::Clamp(R.Cls, 0, 5)));
+			R.Cls = FMath::Clamp(R.Cls, 0, 5);
+		}
+		if (!FMath::IsFinite(R.Width) || R.Width <= 0.0)
+		{
+			++Stats.BadFields;
+			R.Width = FHtsRoadClasses::Get(R.Cls).Width;
+			Note(In.Uid, Where, TEXT("repaired"), FString::Printf(TEXT("the width is not a usable number: the class width of %.2f m is used"), R.Width));
+		}
+		// a point that jumps out of the height profile (a bad value in the data, not terrain: neighbours 5 m apart do not differ by 12 m) is put back on the line between its neighbours
+		{
+			int32 Fixed = 0;
+			for (int32 i = 1; i + 1 < R.Pts.Num(); ++i)
+			{
+				const double Mid = 0.5 * (R.Pts[i - 1].Z + R.Pts[i + 1].Z);
+				if (FMath::Abs(R.Pts[i].Z - Mid) > Opt.SpikeM && FMath::Abs(R.Pts[i - 1].Z - R.Pts[i + 1].Z) < 0.5 * Opt.SpikeM) { R.Pts[i].Z = Mid; ++Fixed; }
+			}
+			if (Fixed > 0)
+			{
+				++Stats.Spikes;
+				Note(In.Uid, Where, TEXT("repaired"), FString::Printf(TEXT("%d points of the height profile jumped by more than %.0f m out of the line between their neighbours: put back on that line"), Fixed, Opt.SpikeM));
+			}
+		}
+		// a road that leaves the landscape is cut at its border: the longest part inside is kept
+		{
+			auto Inside = [&Opt](const FVector3d& P) { return P.X >= Opt.MinXY && P.X <= Opt.MaxXY && P.Y >= Opt.MinXY && P.Y <= Opt.MaxXY; };
+			bool bAll = true;
+			for (const FVector3d& P : R.Pts) { if (!Inside(P)) { bAll = false; break; } }
+			if (!bAll)
+			{
+				auto Cut = [&Opt](const FVector3d& A, const FVector3d& B, bool bLeaving) -> FVector3d
+				{
+					double TMin = 0.0, TMax = 1.0;
+					const double Lo[2] = { Opt.MinXY, Opt.MinXY }, Hi[2] = { Opt.MaxXY, Opt.MaxXY };
+					const double Pa[2] = { A.X, A.Y }, Pb[2] = { B.X, B.Y };
+					for (int32 k = 0; k < 2; ++k)
+					{
+						const double D = Pb[k] - Pa[k];
+						if (FMath::Abs(D) < 1e-12) continue;
+						double T0 = (Lo[k] - Pa[k]) / D, T1 = (Hi[k] - Pa[k]) / D;
+						if (T0 > T1) Swap(T0, T1);
+						TMin = FMath::Max(TMin, T0); TMax = FMath::Min(TMax, T1);
+					}
+					return A + (B - A) * FMath::Clamp(bLeaving ? TMax : TMin, 0.0, 1.0);
+				};
+				TArray<FVector3d> Best, Cur;
+				double BestLen = 0.0, CurLen = 0.0;
+				auto Flush = [&]() { if (Cur.Num() >= 2 && CurLen > BestLen) { Best = Cur; BestLen = CurLen; } Cur.Reset(); CurLen = 0.0; };
+				auto Push = [&](const FVector3d& P) { if (Cur.Num()) CurLen += FVector2d::Distance(HtsXy(Cur.Last()), HtsXy(P)); Cur.Add(P); };
+				for (int32 i = 0; i < R.Pts.Num(); ++i)
+				{
+					const bool bIn = Inside(R.Pts[i]);
+					if (i > 0)
+					{
+						const bool bPrev = Inside(R.Pts[i - 1]);
+						if (bPrev && !bIn) { Push(Cut(R.Pts[i - 1], R.Pts[i], true)); Flush(); }
+						else if (!bPrev && bIn) { Flush(); Cur.Add(Cut(R.Pts[i - 1], R.Pts[i], false)); CurLen = 0.0; }
+					}
+					if (bIn) Push(R.Pts[i]);
+				}
+				Flush();
+				double Total = 0.0;
+				for (int32 i = 0; i + 1 < R.Pts.Num(); ++i) Total += FVector2d::Distance(HtsXy(R.Pts[i]), HtsXy(R.Pts[i + 1]));
+				if (BestLen < Opt.MinKeepM)
+				{
+					++Stats.TooShort;
+					Note(In.Uid, Where, TEXT("dropped"), FString::Printf(TEXT("the road lies outside the landscape (%.0f m of %.0f m inside)"), BestLen, Total));
+					continue;
+				}
+				R.Pts = Best;
+				++Stats.Clipped;
+				Note(In.Uid, Where, TEXT("repaired"), FString::Printf(TEXT("the road leaves the landscape: cut at its border, %.0f of %.0f m kept"), BestLen, Total));
+			}
+		}
+		if (R.Uid < 0 || Seen.Contains(R.Uid))
+		{
+			++Stats.DuplicateIds;
+			const int32 Old = R.Uid;
+			R.Uid = NextUid++;
+			Note(R.Uid, Where, TEXT("repaired"), FString::Printf(TEXT("road id %d occurs twice (or is negative): this road is now road %d"), Old, R.Uid));
+		}
+		Seen.Add(R.Uid);
+		Keep.Add(MoveTemp(R));
+	}
+	Net.Roads = MoveTemp(Keep);
+	Net.Reindex();
+	TArray<FHtsJunction> Js;
+	for (const FHtsJunction& J : Net.Junctions)
+	{
+		if (!FMath::IsFinite(J.X) || !FMath::IsFinite(J.Y) || !FMath::IsFinite(J.Z))
+		{
+			++Stats.BadArms;
+			Note(-1, FVector3d::ZeroVector, TEXT("dropped"), TEXT("a junction record has a position that is not a number"));
+			continue;
+		}
+		FHtsJunction K = J;
+		K.Arms.Reset();
+		bool bChanged = false;
+		for (const FHtsJunctionArm& A : J.Arms)
+		{
+			if (Net.FindRoad(A.Uid) != INDEX_NONE) { K.Arms.Add(A); continue; }
+			bChanged = true;
+			++Stats.BadArms;
+			Note(A.Uid, FVector3d(J.X, J.Y, J.Z), TEXT("repaired"), FString::Printf(TEXT("a junction arm names road %d, which does not exist: the arm is removed"), A.Uid));
+		}
+		if (bChanged) K.Ends.Reset(); else K.Ends = J.Ends;
+		if (K.Arms.Num() > 0) Js.Add(MoveTemp(K));
+	}
+	Net.Junctions = MoveTemp(Js);
+	if (Stats.Notes.Num() > 0) UE_LOG(LogHtsWorldGen, Warning, TEXT("network ops: the input data needed repairs: %s"), *Stats.ToString());
+}
+
+int32 HtsNetworkOps::ReconcileStructureHeights(FHtsRoadNetwork& Net, double BlendM, double MaxStepM)
+{
+	int32 Changed = 0;
+	for (FHtsJunction& J : Net.Junctions)
+	{
+		double Zs = 0.0;
+		int32 NS = 0;
+		for (const FHtsJunctionArm& A : J.Arms)
+		{
+			const int32 Ri = Net.FindRoad(A.Uid);
+			if (Ri == INDEX_NONE || Net.Roads[Ri].Pts.Num() < 2 || !IsStructureRoad(Net.Roads[Ri])) continue;
+			Zs += A.Side == 0 ? Net.Roads[Ri].Pts[0].Z : Net.Roads[Ri].Pts.Last().Z;
+			++NS;
+		}
+		if (NS == 0) continue;
+		const double Zt = Zs / NS;
+		bool bAny = false;
+		for (const FHtsJunctionArm& A : J.Arms)
+		{
+			const int32 Ri = Net.FindRoad(A.Uid);
+			if (Ri == INDEX_NONE || IsStructureRoad(Net.Roads[Ri])) continue;
+			FHtsRoad& R = Net.Roads[Ri];
+			if (R.Pts.Num() < 2) continue;
+			const double ZEnd = A.Side == 0 ? R.Pts[0].Z : R.Pts.Last().Z;
+			const double Delta = Zt - ZEnd;
+			if (FMath::Abs(Delta) < 0.05 || FMath::Abs(Delta) > MaxStepM) continue;
+			const double L = Len2D(R.Pts);
+			const double Blend = FMath::Max(1.0, FMath::Min(BlendM, 0.6 * L));
+			double S = 0.0;
+			for (int32 k = 0; k < R.Pts.Num(); ++k)
+			{
+				const int32 I = A.Side == 0 ? k : R.Pts.Num() - 1 - k;
+				if (k > 0) S += FVector2d::Distance(HtsXy(R.Pts[I]), HtsXy(R.Pts[A.Side == 0 ? I - 1 : I + 1]));
+				if (S >= Blend) break;
+				const double T = S / Blend;
+				R.Pts[I].Z += Delta * (1.0 - T * T * (3.0 - 2.0 * T));
+			}
+			++Changed; bAny = true;
+		}
+		if (bAny) J.Z = Zt;
+	}
+	if (Changed > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: structure heights: %d road ends took the height of the bridge or tunnel they lead to"), Changed);
+	return Changed;
+}
+
+int32 HtsNetworkOps::SplitCrossings(FHtsRoadNetwork& Net, const FHtsCrossOptions& Opt)
+{
+	if (!Opt.bEnabled) return 0;
+	const double GS = 16.0;
+	const int32 NR = Net.Roads.Num();
+	TMap<uint64, TArray<FSegRef>> Grid;
+	for (int32 r = 0; r < NR; ++r)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		if (IsDeck(R)) continue;
+		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+		{
+			const int32 X0 = FMath::FloorToInt(FMath::Min(R.Pts[i].X, R.Pts[i + 1].X) / GS), X1 = FMath::FloorToInt(FMath::Max(R.Pts[i].X, R.Pts[i + 1].X) / GS);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min(R.Pts[i].Y, R.Pts[i + 1].Y) / GS), Y1 = FMath::FloorToInt(FMath::Max(R.Pts[i].Y, R.Pts[i + 1].Y) / GS);
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) Grid.FindOrAdd(CellKey2(X, Y)).Add({ r, i });
+		}
+	}
+	TMap<uint64, TArray<int32>> JGrid;
+	for (int32 j = 0; j < Net.Junctions.Num(); ++j) JGrid.FindOrAdd(CellKey2(FMath::FloorToInt(Net.Junctions[j].X / 40.0), FMath::FloorToInt(Net.Junctions[j].Y / 40.0))).Add(j);
+	auto NearJunction = [&](const FVector2d& P)
+	{
+		const int32 Gx = FMath::FloorToInt(P.X / 40.0), Gy = FMath::FloorToInt(P.Y / 40.0);
+		for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+		{
+			const TArray<int32>* L = JGrid.Find(CellKey2(Gx + dx, Gy + dy));
+			if (!L) continue;
+			for (int32 j : *L) { if (FVector2d::Distance(FVector2d(Net.Junctions[j].X, Net.Junctions[j].Y), P) < Net.Junctions[j].R + Opt.JunctionM) return true; }
+		}
+		return false;
+	};
+	auto ArcAt = [&](int32 r, int32 Seg, double T)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		double A = 0.0;
+		for (int32 i = 0; i < Seg; ++i) A += FVector2d::Distance(HtsXy(R.Pts[i]), HtsXy(R.Pts[i + 1]));
+		return A + T * FVector2d::Distance(HtsXy(R.Pts[Seg]), HtsXy(R.Pts[Seg + 1]));
+	};
+	TArray<TArray<double>> Cuts;
+	Cuts.SetNum(NR);
+	int32 Crossings = 0;
+	for (const TPair<uint64, TArray<FSegRef>>& Cell : Grid)
+	{
+		const TArray<FSegRef>& L = Cell.Value;
+		for (int32 a = 0; a < L.Num(); ++a) for (int32 b = a + 1; b < L.Num(); ++b)
+		{
+			if (L[a].Road == L[b].Road) continue;
+			const FHtsRoad &Ra = Net.Roads[L[a].Road], &Rb = Net.Roads[L[b].Road];
+			const FVector3d &A0 = Ra.Pts[L[a].Seg], &A1 = Ra.Pts[L[a].Seg + 1], &B0 = Rb.Pts[L[b].Seg], &B1 = Rb.Pts[L[b].Seg + 1];
+			const FVector2d D1 = HtsXy(A1) - HtsXy(A0), D2 = HtsXy(B1) - HtsXy(B0);
+			const double Den = Cross2(D1, D2);
+			if (FMath::Abs(Den) < 1e-9) continue;
+			const double Ta = Cross2(HtsXy(B0) - HtsXy(A0), D2) / Den, Tb = Cross2(HtsXy(B0) - HtsXy(A0), D1) / Den;
+			if (Ta < -1e-9 || Ta >= 1.0 - 1e-9 || Tb < -1e-9 || Tb >= 1.0 - 1e-9) continue;          // half open: a crossing at a vertex of a road or of a river is found once, not never
+			const FVector2d P = HtsXy(A0) + D1 * Ta;
+			if (CellKey2(FMath::FloorToInt(P.X / GS), FMath::FloorToInt(P.Y / GS)) != Cell.Key) continue;       // the cell that holds the crossing reports it, once
+			const double Za = A0.Z + (A1.Z - A0.Z) * Ta, Zb = B0.Z + (B1.Z - B0.Z) * Tb;
+			if (FMath::Abs(Za - Zb) >= Opt.MaxDz || NearJunction(P)) continue;
+			Cuts[L[a].Road].Add(ArcAt(L[a].Road, L[a].Seg, Ta));
+			Cuts[L[b].Road].Add(ArcAt(L[b].Road, L[b].Seg, Tb));
+			++Crossings;
+		}
+	}
+	if (Crossings == 0) return 0;
+	int32 NextUid = 0;
+	for (const FHtsRoad& R : Net.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	for (int32 r = 0; r < NR; ++r)
+	{
+		TArray<double>& C = Cuts[r];
+		if (C.Num() == 0) continue;
+		C.Sort();
+		const double Len = Len2D(Net.Roads[r].Pts);
+		TArray<double> Use;
+		for (double S : C) { if (S < Opt.EndM || S > Len - Opt.EndM) continue; if (Use.Num() && S - Use.Last() < 3.0) continue; Use.Add(S); }
+		for (int32 k = Use.Num() - 1; k >= 0; --k) SplitRoadAt(Net, r, Use[k], NextUid);               // from the far end so that the arclengths of the earlier cuts stay valid
+	}
+	Net.Reindex();
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: crossings: %d places where two roads cross at one level without a node were split"), Crossings);
+	return Crossings;
 }

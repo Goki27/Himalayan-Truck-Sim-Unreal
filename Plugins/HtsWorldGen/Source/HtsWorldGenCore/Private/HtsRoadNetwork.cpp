@@ -169,8 +169,27 @@ bool FHtsRoadNetwork::SaveJson(const FString& File, FString& OutError) const
 	for (int32 i = 0; i < Roads.Num(); ++i)
 	{
 		const FHtsRoad& R = Roads[i];
-		Out += FString::Printf(TEXT("{\"uid\": %d, \"cls\": %d, \"width\": %.2f, \"dual\": %s, \"bridge\": %s, \"tunnel\": %s, \"roundabout\": %s, \"real_m\": %.1f, \"pts\": ["),
+		Out += FString::Printf(TEXT("{\"uid\": %d, \"cls\": %d, \"width\": %.2f, \"dual\": %s, \"bridge\": %s, \"tunnel\": %s, \"roundabout\": %s, \"real_m\": %.1f, "),
 			R.Uid, R.Cls, R.Width, R.bDual ? TEXT("true") : TEXT("false"), R.bBridge ? TEXT("true") : TEXT("false"), R.bTunnel ? TEXT("true") : TEXT("false"), R.bRoundabout ? TEXT("true") : TEXT("false"), R.RealMetres);
+		// the text fields the reader knows (route number, name, structure kind, surface, lanes): a prepared network that is read again by another tool must not lose them
+		auto Field = [&Out](const TCHAR* Key, const FString& V)
+		{
+			if (V.IsEmpty()) return;
+			FString E;
+			for (const TCHAR C : V)
+			{
+				if (C == TEXT('\\')) E += TEXT("\\\\");
+				else if (C == TEXT('"')) E += TEXT("\\\"");
+				else if (C == TEXT('\n')) E += TEXT("\\n");
+				else if (C == TEXT('\r')) E += TEXT("\\r");
+				else if (C == TEXT('\t')) E += TEXT("\\t");
+				else if (C < 32) E += FString::Printf(TEXT("\\u%04x"), static_cast<int32>(C));
+				else E.AppendChar(C);
+			}
+			Out += FString::Printf(TEXT("\"%s\": \"%s\", "), Key, *E);
+		};
+		Field(TEXT("structure"), R.Structure); Field(TEXT("ref"), R.Ref); Field(TEXT("name"), R.Name); Field(TEXT("surface"), R.Surface); Field(TEXT("lanes"), R.Lanes);
+		Out += TEXT("\"pts\": [");
 		for (int32 k = 0; k < R.Pts.Num(); ++k) Out += FString::Printf(TEXT("%s[%.2f, %.2f, %.2f]"), k ? TEXT(", ") : TEXT(""), R.Pts[k].X, R.Pts[k].Y, R.Pts[k].Z);
 		Out += (i + 1 < Roads.Num()) ? TEXT("]},\n") : TEXT("]}\n");
 	}

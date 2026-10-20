@@ -263,6 +263,28 @@ void FHtsStrip::Build()
 		Kst[0] = Kap[0];
 		Kst[NSt - 1] = Kap[NSt - 2];
 		for (int32 i = 0; i < NSt; ++i) Lim[i] = 0.85 / FMath::Max(FMath::Abs(Kst[i]), 1e-6);
+		TightM = 0.0; TightS = 0.0; TightRadiusM = 1e9;
+		for (int32 i = 1; i + 1 < NSt; ++i)
+		{
+			if (S[i] < 3.0 || S[i] > Length - 3.0 || Lim[i] >= Half) continue;
+			TightM += 0.5 * (S[i + 1] - S[i - 1]);
+			const double Rad = 1.0 / FMath::Max(FMath::Abs(Kst[i]), 1e-6);
+			if (Rad < TightRadiusM) { TightRadiusM = Rad; TightS = S[i]; }
+		}
+		// the width left for traffic (shoulders included) once the inner edge is pulled in, against what two trucks need; the first and last 6 m belong to the junction surfaces
+		NarrowM = 0.0; NarrowUseM = 1e30; NarrowS = 0.0; NarrowRadiusM = 0.0;
+		if (PassM > 0.0)
+		{
+			for (int32 i = 1; i + 1 < NSt; ++i)
+			{
+				if (S[i] < 6.0 || S[i] > Length - 6.0) continue;
+				if (Lim[i] >= Half) continue;                                   // the bend does not pull the inner edge in here (a road that is narrow on its own is N18's business)
+				const double Use = Half + Lim[i];
+				if (Use >= PassM) continue;
+				NarrowM += 0.5 * (S[i + 1] - S[i - 1]);
+				if (Use < NarrowUseM) { NarrowUseM = Use; NarrowS = S[i]; NarrowRadiusM = 1.0 / FMath::Max(FMath::Abs(Kst[i]), 1e-6); }
+			}
+		}
 	}
 	V.SetNumUninitialized(NSt * Nc);
 	for (int32 i = 0; i < NSt; ++i)
@@ -373,7 +395,7 @@ int32 FHtsStrip::AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground,
 				{
 					const double Raw = Top.Z - Ground->At(Top.X, Top.Y);
 					Depth = FMath::Clamp(Raw + 0.05, SkirtM, SkirtMaxM);
-					if (Check && !(Road && Road->bTunnel) && q + 1 < M)
+					if (Check && !(Road && Road->bTunnel) && q + 1 < M && S[I0 + q] >= PortalSkipStart && S[I0 + q] <= Length - PortalSkipEnd)
 					{
 						const double Seg = FVector2d::Distance(HtsXy(V[(I0 + q + 1) * Nc + Col]), HtsXy(Top));
 						Check->Edges += Seg;

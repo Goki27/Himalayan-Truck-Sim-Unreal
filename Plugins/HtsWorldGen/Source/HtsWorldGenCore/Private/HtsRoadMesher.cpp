@@ -40,6 +40,38 @@ namespace
 	}
 
 	struct FEndRef { int32 Strip; bool bAtStart; FVector2d Pos; };
+
+	/** The direction an arm leaves its node in: from the road's end, along the road for up to 6 m. */
+	FVector2d ArmOut(const FHtsRoad& R, int32 Side)
+	{
+		const FVector3d& E = Side == 0 ? R.Pts[0] : R.Pts.Last();
+		double Acc = 0.0;
+		int32 K = Side == 0 ? 0 : R.Pts.Num() - 1;
+		const int32 Step = Side == 0 ? 1 : -1;
+		FVector2d Far = HtsXy(E);
+		while (K + Step >= 0 && K + Step < R.Pts.Num() && Acc < 6.0) { K += Step; Acc += FVector2d::Distance(HtsXy(R.Pts[K]), Far); Far = HtsXy(R.Pts[K]); }
+		FVector2d U = Far - HtsXy(E);
+		const double L = U.Size();
+		return L > 1e-6 ? U / L : FVector2d(1, 0);
+	}
+
+	/**
+	 * A node where exactly two roads meet and at least one of them is a bridge or a tunnel, and the road simply goes on (similar width, the two arms leave in about opposite directions): the structure
+	 * continues the road. No junction surface is built there - a pad would wrap around the deck, cover the first metres of the tube or leave bare holes beside the abutment (producer, 2026-10-20: "a brown slab
+	 * on the highway") - and the roads are not cut back: the two strips meet end to end like any two roads that join.
+	 */
+	bool IsStructureJoint(const FHtsRoadNetwork& Net, const FHtsJunction& J)
+	{
+		if (J.Arms.Num() != 2 || J.bDeadEnd) return false;
+		const int32 Ia = Net.FindRoad(J.Arms[0].Uid), Ib = Net.FindRoad(J.Arms[1].Uid);
+		if (Ia == INDEX_NONE || Ib == INDEX_NONE || Ia == Ib) return false;
+		const FHtsRoad &A = Net.Roads[Ia], &B = Net.Roads[Ib];
+		if (A.Pts.Num() < 2 || B.Pts.Num() < 2) return false;
+		if (!(A.bBridge || A.bTunnel || B.bBridge || B.bTunnel)) return false;
+		if (A.bDual != B.bDual || FMath::Abs(A.Width - B.Width) > 1.5) return false;
+		const FVector2d Da = ArmOut(A, J.Arms[0].Side), Db = ArmOut(B, J.Arms[1].Side);
+		return FVector2d::DotProduct(Da, Db) < -0.5;                      // the roads leave the node at more than 120 degrees to each other
+	}
 }
 
 FString FHtsMesherStats::ToString() const
@@ -54,7 +86,13 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 	struct FArm { double Ang, H, Dist; int32 Uid, Side; };
 	for (const FHtsJunction& J : Net.Junctions)
 	{
+		if (IsStructureJoint(Net, J)) continue;                                   // the roads meet end to end there: nothing is cut back
 		TArray<FArm> Arms;
+		// the arms of a junction that has a tunnel arm take their direction from the road: an arm that ends exactly at the node (distance 0) would get the angle 0 from its offset and be cut back by the
+		// 24 m maximum, which put the tube of every tunnel 24 m inside the hill. (The same degenerate angle cuts back about half of all arms of the map; correcting it everywhere makes the pads
+		// lose the room they were built on: more overlaps and gaps, see the plugin document, so only the portals use the corrected angle.)
+		bool bPortalJunction = false;
+		for (const FHtsJunctionArm& Pa : J.Arms) { const int32 Pr = Net.FindRoad(Pa.Uid); if (Pr != INDEX_NONE && Net.Roads[Pr].bTunnel) bPortalJunction = true; }
 		for (const FHtsJunctionArm& A : J.Arms)
 		{
 			const int32 Ri = Net.FindRoad(A.Uid);
@@ -64,6 +102,7 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 			const FVector2d V(E.X - J.X, E.Y - J.Y);
 			double Dist = V.Size();
 			if (Dist > Options.PadMaxArmM) continue;
+			double ArmAng = FMath::Atan2(V.Y, V.X);                                  // the direction the arm leaves the node in: taken from the road below (an arm that ends exactly at the node has no offset to take it from)
 			// an arm whose road runs on past the node (the node lies ahead of the road's end, along the road) is cut back by that much more: its first metres belong to the pad
 			{
 				double Acc = 0.0;
@@ -76,11 +115,12 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 				if (UL > 1e-6)
 				{
 					U /= UL;
+					if (bPortalJunction || (Options.bTrueArmAngle && V.Size() < 2.0)) ArmAng = FMath::Atan2(U.Y, U.X);        // the direction of the end from the node means nothing when the end lies on the node
 					const double Along = FVector2d::DotProduct(FVector2d(J.X, J.Y) - HtsXy(E), U);
 					if (Along > 1.0) Dist = -Along;
 				}
 			}
-			Arms.Add({ FMath::Atan2(V.Y, V.X), FHtsRoadClasses::Get(R.Cls).Shoulder + R.Width * 0.5, Dist, A.Uid, A.Side });
+			Arms.Add({ ArmAng, FHtsRoadClasses::Get(R.Cls).Shoulder + R.Width * 0.5, Dist, A.Uid, A.Side });
 		}
 		const int32 N = Arms.Num();
 		if (N < 2) continue;
@@ -111,6 +151,12 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats)
 {
 	FHtsRoadNetwork Cur = NetIn;
+	if (Options.bSanitize)
+	{
+		FHtsSanitizeStats SanS;
+		HtsNetworkOps::Sanitize(Cur, SanS, Options.Sanity);
+		if (Stats) Stats->Input = MoveTemp(SanS);
+	}
 	Cur.Reindex();
 	auto Report = [](const TCHAR* Stage, const FHtsRoadNetwork& N)
 	{
@@ -143,15 +189,35 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		}
 		Report(TEXT("topology repair"), Cur);
 	};
-	auto Stubs = [&]()
+	auto Stubs = [&]() -> int32
 	{
-		if (!Options.Stubs.bEnabled) return;
+		if (!Options.Stubs.bEnabled) return 0;
 		FHtsRoadNetwork Next;
 		FHtsStubStats SS;
 		HtsNetworkOps::DropDeadEndStubs(Cur, Options.Stubs, Next, SS);
 		if (Stats) Stats->StubsDropped += SS.Roads;
 		Cur = MoveTemp(Next);
 		Report(TEXT("dead-end removal"), Cur);
+		return SS.Roads;
+	};
+	auto LinkStep = [&]()
+	{
+		if (!Options.Link.bEnabled) return;
+		FHtsRoadNetwork Next;
+		FHtsLinkStats LS;
+		HtsNetworkOps::LinkFreeEnds(Cur, Options.Link, Next, LS);
+		if (Stats)
+		{
+			const FHtsLinkStats Before = Stats->Link;                 // a second call adds to the first: what was joined stays counted, the notes are those of the free ends that are left now
+			Stats->Link = LS;
+			if (Before.FreeEnds > 0) Stats->Link.FreeEnds = Before.FreeEnds;
+			Stats->Link.Linked += Before.Linked;
+			Stats->Link.Metres += Before.Metres;
+			Stats->Linked = Stats->Link.Linked;
+		}
+		Cur = MoveTemp(Next);
+		Report(TEXT("free-end links"), Cur);
+		Topology();
 	};
 	if (Options.Duplicates.bEnabled)
 	{
@@ -185,17 +251,8 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		Report(TEXT("facing-end connections"), Cur);
 		Topology();
 	}
-	if (Options.Link.bEnabled)
-	{
-		FHtsRoadNetwork Next;
-		FHtsLinkStats LS;
-		HtsNetworkOps::LinkFreeEnds(Cur, Options.Link, Next, LS);
-		if (Stats) Stats->Linked = LS.Linked;
-		Cur = MoveTemp(Next);
-		Report(TEXT("free-end links"), Cur);
-		Topology();
-	}
-	Stubs();
+	LinkStep();
+	if (Stubs() > 0) LinkStep();                                  // the spurs that were removed leave new free ends: they get their own chance to join a road
 	if (Options.Merge.bEnabled)
 	{
 		FHtsRoadNetwork Next;
@@ -220,6 +277,40 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			Cur = MoveTemp(Rep);
 		}
 		Report(TEXT("stacked legs"), Cur);
+	}
+	if (Options.Cross.bEnabled)
+	{
+		const int32 Cr = HtsNetworkOps::SplitCrossings(Cur, Options.Cross);
+		if (Stats) Stats->Crossings = Cr;
+		if (Cr > 0)
+		{
+			FHtsRoadNetwork Rep;
+			FHtsTopologyStats TS;
+			HtsNetworkOps::RepairTopology(Cur, Options.Topology, Rep, TS);          // the node of every crossing gets its junction record
+			Cur = MoveTemp(Rep);
+			Report(TEXT("crossings"), Cur);
+		}
+	}
+	if (Options.Water && (Options.Water->Rivers.Num() > 0 || Options.Water->Lakes.Num() > 0))
+	{
+		const int32 D = HtsNetworkOps::MarkWaterCrossings(Cur, *Options.Water);
+		if (Stats) Stats->WaterDecks = D;
+		if (D > 0)
+		{
+			FHtsRoadNetwork Rep;
+			FHtsTopologyStats TS;
+			HtsNetworkOps::RepairTopology(Cur, Options.Topology, Rep, TS);          // the new nodes where a deck starts and ends get their junction records
+			Cur = MoveTemp(Rep);
+			Report(TEXT("water crossings"), Cur);
+		}
+	}
+	{
+		const int32 NR2 = HtsNetworkOps::ReconcileStructureHeights(Cur);
+		if (Stats) Stats->StructureRamps = NR2;
+	}
+	{
+		const int32 NM = HtsNetworkOps::DropMicroRoads(Cur);
+		if (NM > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network: %d roads without a course or shorter than 1 m dropped"), NM);
 	}
 	Out = MoveTemp(Cur);
 	Out.Reindex();
@@ -273,8 +364,21 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 	Strips.SetNum(NR);
 	ParallelFor(NR, [&](int32 i)
 	{
-		if (Courses[i].Num() >= 2) Strips[i].Init(Net.Roads[i], Courses[i], i, Options.bCondition);
+		if (Courses[i].Num() >= 2) { Strips[i].Init(Net.Roads[i], Courses[i], i, Options.bCondition); if (!Net.Roads[i].bBridge && !Net.Roads[i].bTunnel && !Net.Roads[i].bDual) Strips[i].PassM = Options.Widen.TwoTrucksM(); }
 	});
+	// the ends of the roads that run into a tunnel portal: the hill face leans over their last metres, the ground check leaves them out
+	for (const FHtsJunction& Jn : Net.Junctions)
+	{
+		bool bTun = false;
+		for (const FHtsJunctionArm& A : Jn.Arms) { const int32 Ri = Net.FindRoad(A.Uid); if (Ri != INDEX_NONE && Net.Roads[Ri].bTunnel) bTun = true; }
+		if (!bTun || Jn.Arms.Num() > 2) continue;
+		for (const FHtsJunctionArm& A : Jn.Arms)
+		{
+			const int32 Ri = Net.FindRoad(A.Uid);
+			if (Ri == INDEX_NONE || Net.Roads[Ri].bTunnel) continue;
+			if (A.Side == 0) Strips[Ri].PortalSkipStart = 8.0; else Strips[Ri].PortalSkipEnd = 8.0;
+		}
+	}
 
 	// ---- joints: exactly two road ends meet (no pad): both take the same cross-section direction and height
 	const double G = 32.0;
@@ -344,6 +448,18 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 		if (Strips[i].P.Num() < 2) continue;
 		++Stats.Strips;
 		Stats.PoorStrips += Strips[i].bPoor ? 1 : 0;
+		if (Strips[i].TightM > 0.5)
+		{
+			const FHtsStrip& Ti = Strips[i];
+			int32 K = 0; while (K + 1 < Ti.S.Num() && Ti.S[K] < Ti.TightS) ++K;
+			Stats.TightSpots.Add({ Ti.P[K], Net.Roads[i].Uid, Ti.TightRadiusM, Ti.TightM, Ti.Half });
+		}
+		if (Strips[i].NarrowM > 0.5)
+		{
+			const FHtsStrip& Sq = Strips[i];
+			int32 K = 0; while (K + 1 < Sq.S.Num() && Sq.S[K] < Sq.NarrowS) ++K;
+			Stats.NarrowSpots.Add({ Sq.P[K], Net.Roads[i].Uid, Sq.NarrowUseM, Sq.NarrowM, Sq.NarrowRadiusM });
+		}
 		Stats.StripTris += Strips[i].AddToCells(OutCells, Ground, &GroundCheck);
 	}
 
@@ -354,6 +470,9 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 	if (Options.bPads)
 	{
 		TArray<FHtsJunction> Junctions = Net.Junctions;
+		const int32 NJ0 = Junctions.Num();
+		Junctions.RemoveAll([&](const FHtsJunction& Jn) { return IsStructureJoint(Net, Jn); });
+		Stats.StructureJoints = NJ0 - Junctions.Num();
 		for (const TTuple<int32, bool, int32, bool, FVector2d>& C : Corners)
 		{
 			FHtsJunction J;
@@ -432,7 +551,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 		{
 			const FHtsStrip& St = Strips[i];
 			if (St.P.Num() < 2) continue;
-			if (Net.Roads[i].bTunnel) { Stats.StructTris += Structures.AddTunnel(OutCells, St); ++Stats.Tunnels; }
+			if (Net.Roads[i].bTunnel) { Stats.StructTris += Structures.AddTunnel(OutCells, St, Ground); ++Stats.Tunnels; }
 			else if (Net.Roads[i].bBridge && St.Length > 1.0) { Stats.StructTris += Structures.AddBridge(OutCells, St, i, Ground); ++Stats.Bridges; }
 		}
 	}

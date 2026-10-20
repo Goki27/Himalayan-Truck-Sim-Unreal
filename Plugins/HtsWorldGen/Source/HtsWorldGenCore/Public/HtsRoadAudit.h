@@ -55,6 +55,10 @@ struct HTSWORLDGENCORE_API FHtsHealOptions
 	bool bSeal = true;
 	bool bOverlap = false;         // a triangle whose ground is entirely covered by a surface of higher priority (strips before pads, better class first) is removed (off: it can punch holes where the cover is itself cut)
 	double OverlapZ = 0.10;        // two surfaces closer than this in height count as the same ground
+	bool bFillHoles = true;        // a bare hole enclosed by road surface (a bite in a pad, a notch between two strips) is paved over when it is small or thin
+	double HoleMaxM2 = 60.0;       // larger holes are islands between roads and stay
+	double HoleSmallM2 = 12.0;     // holes up to this size are filled whatever their shape
+	double HoleThinM = 3.0;        // bigger ones are filled when they are thinner than this (2 x area / perimeter)
 };
 
 struct HTSWORLDGENCORE_API FHtsHealStats
@@ -64,8 +68,10 @@ struct HTSWORLDGENCORE_API FHtsHealStats
 	int32 SealPairs = 0;
 	int32 SealTris = 0;
 	double SealedM = 0.0;
+	int32 HolesFilled = 0;         // bare holes paved over
+	double HoleM2 = 0.0;
 	double Seconds = 0.0;
-	FString ToString() const { return FString::Printf(TEXT("%d covered triangles removed (%.0f m2); %d seams bridged (%.0f m, %d triangles) in %.1f s"), Removed, RemovedM2, SealPairs, SealedM, SealTris, Seconds); }
+	FString ToString() const { return FString::Printf(TEXT("%d covered triangles removed (%.0f m2); %d seams bridged (%.0f m, %d triangles); %d holes paved over (%.0f m2) in %.1f s"), Removed, RemovedM2, SealPairs, SealedM, SealTris, HolesFilled, HoleM2, Seconds); }
 };
 
 /**

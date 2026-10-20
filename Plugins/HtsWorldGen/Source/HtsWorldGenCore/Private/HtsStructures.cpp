@@ -7,8 +7,14 @@ namespace
 	constexpr double RailT = 0.28;
 	constexpr double TunnelWallH = 2.0;
 	constexpr double TunnelArchH = 3.4;
-	constexpr double PortalSideM = 3.2;
-	constexpr double PortalTopM = 3.0;
+	constexpr double HeadSideM = 1.7;                     // the headwall reaches this far beside the tube
+	constexpr double HeadTopM = 1.2;                      // ... and this far over the crown
+	constexpr double HeadDepthM = 2.6;                    // it is this thick: it sits in the hill
+	constexpr double FrameM = 0.6;                        // the frame round the opening
+	constexpr double FrameProudM = 0.35;
+	constexpr double WingLenM = 7.0;                      // wing walls along the cutting
+	constexpr double WingThickM = 0.45;
+	constexpr double PortalSearchM = 10.0;                // how far out the headwall is looked for: where the ground comes down to the road
 	const FColor StructColor(110, 40, 0, 255);
 
 	/** Quad mesh between neighbouring rows; every triangle is wound so that its geometric normal points where Toward(centroid) points (the importer flips all windings once more). */
@@ -172,7 +178,7 @@ int32 FHtsStructures::AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32
 	return NTri;
 }
 
-int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St) const
+int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, const FHtsHeightField* Ground) const
 {
 	const int32 N = St.Stations();
 	const int32 Nc = St.Columns();
@@ -181,22 +187,65 @@ int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St) const
 	int32 NTri = 0;
 	TArray<double> Arch;
 	for (int32 k = 0; k < 13; ++k) Arch.Add(PI * (1.0 - k / 12.0));
-	auto Ring = [&](int32 I, double Grow) -> TArray<FVector3d>
+	const FIntPoint Key = Cells.KeyOf(St.P[N / 2].X, St.P[N / 2].Y);
+
+	// (lateral, height) of the tube section from the left foot over the arch to the right foot; a larger Half is the same section grown (the frame around the opening)
+	auto Profile = [&](double Half) -> TArray<TPair<double, double>>
 	{
-		const FVector3d C = St.Vert(I, Nc / 2);
-		FVector2d L(St.Vert(I, Nc - 1).X - St.Vert(I, 0).X, St.Vert(I, Nc - 1).Y - St.Vert(I, 0).Y);
-		L /= FMath::Max(L.Size(), 1e-9);
 		TArray<TPair<double, double>> Pts;
-		Pts.Add({ -(W + Grow), 0.0 }); Pts.Add({ -(W + Grow), TunnelWallH });
-		for (int32 k = 1; k + 1 < Arch.Num(); ++k) Pts.Add({ FMath::Cos(Arch[k]) * (W + Grow), TunnelWallH + FMath::Sin(Arch[k]) * (TunnelArchH + Grow) });
-		Pts.Add({ W + Grow, TunnelWallH }); Pts.Add({ W + Grow, 0.0 });
+		Pts.Add({ -Half, 0.0 }); Pts.Add({ -Half, TunnelWallH });
+		for (int32 k = 1; k + 1 < Arch.Num(); ++k) Pts.Add({ FMath::Cos(Arch[k]) * Half, TunnelWallH + FMath::Sin(Arch[k]) * (TunnelArchH + (Half - W)) });
+		Pts.Add({ Half, TunnelWallH }); Pts.Add({ Half, 0.0 });
+		return Pts;
+	};
+	auto RingAt = [&](const FVector3d& Ctr, const FVector2d& L) -> TArray<FVector3d>
+	{
 		TArray<FVector3d> Out;
-		for (const TPair<double, double>& P : Pts) Out.Add(FVector3d(C.X + L.X * P.Key, C.Y + L.Y * P.Key, C.Z - 0.05 + P.Value));
+		for (const TPair<double, double>& P : Profile(W)) Out.Add(FVector3d(Ctr.X + L.X * P.Key, Ctr.Y + L.Y * P.Key, Ctr.Z - 0.05 + P.Value));
 		return Out;
 	};
+	auto LatAt = [&](int32 I) -> FVector2d
+	{
+		FVector2d L(St.Vert(I, Nc - 1).X - St.Vert(I, 0).X, St.Vert(I, Nc - 1).Y - St.Vert(I, 0).Y);
+		return L / FMath::Max(L.Size(), 1e-9);
+	};
+
+	// the two portals: where the hill face is. The carve keeps the hill over the tunnel and the approach road cuts it back to the portal, so the face leans over the first metres
+	// of the road; the headwall stands where the ground comes down to the road (the tube is extended out to it) so that it is never buried in the face.
+	struct FEnd { FVector3d C; FVector2d L, Out; double Grade = 0.0, Off = 0.0; };
+	FEnd Ends[2];
+	for (int32 e = 0; e < 2; ++e)
+	{
+		FEnd& E = Ends[e];
+		const int32 Row = e == 0 ? 0 : N - 1, Nx = e == 0 ? 1 : N - 2;
+		E.C = St.Vert(Row, Nc / 2);
+		E.L = LatAt(Row);
+		E.Out = e == 0 ? -St.T[Row] : St.T[Row];
+		const FVector3d Cn = St.Vert(Nx, Nc / 2);
+		const double Dn = FMath::Max(FVector2d::Distance(FVector2d(E.C.X, E.C.Y), FVector2d(Cn.X, Cn.Y)), 0.1);
+		E.Grade = FMath::Clamp((E.C.Z - Cn.Z) / Dn, -0.12, 0.12);                 // height gained per metre going out of the tunnel
+		if (Ground && Ground->IsValid())
+		{
+			for (double S = 0.0; S <= PortalSearchM + 1e-9; S += 0.5)
+			{
+				if (Ground->At(E.C.X + E.Out.X * S, E.C.Y + E.Out.Y * S) - (E.C.Z + E.Grade * S) <= 1.2) { E.Off = S + 0.4; break; }
+			}
+		}
+	}
+
+	// the tube: rows along the road, extended to the headwalls
 	TArray<TArray<FVector3d>> Rows;
-	for (int32 i = 0; i < N; ++i) Rows.Add(Ring(i, 0.0));
-	const FIntPoint Key = Cells.KeyOf(St.P[N / 2].X, St.P[N / 2].Y);
+	{
+		const FEnd& E = Ends[0];
+		const int32 Seg = FMath::Max(1, FMath::CeilToInt(E.Off / 1.5));
+		if (E.Off > 0.05) { for (int32 j = Seg; j >= 1; --j) { const double S = E.Off * j / Seg; Rows.Add(RingAt(FVector3d(E.C.X + E.Out.X * S, E.C.Y + E.Out.Y * S, E.C.Z + E.Grade * S), E.L)); } }
+	}
+	for (int32 i = 0; i < N; ++i) Rows.Add(RingAt(St.Vert(i, Nc / 2), LatAt(i)));
+	{
+		const FEnd& E = Ends[1];
+		const int32 Seg = FMath::Max(1, FMath::CeilToInt(E.Off / 1.5));
+		if (E.Off > 0.05) { for (int32 j = 1; j <= Seg; ++j) { const double S = E.Off * j / Seg; Rows.Add(RingAt(FVector3d(E.C.X + E.Out.X * S, E.C.Y + E.Out.Y * S, E.C.Z + E.Grade * S), E.L)); } }
+	}
 	auto TowardAxis = [&St](const FVector3d& Pt) -> FVector3d
 	{
 		int32 Best = 0; double BestD = 1e30;
@@ -205,39 +254,71 @@ int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St) const
 		return FVector3d(C.X - Pt.X, C.Y - Pt.Y, C.Z + 2.2 - Pt.Z);
 	};
 	NTri += Oriented(Cells, Key, Rows, FColor(70, 60, 0, 255), TowardAxis);
-	auto Headwall = [&](int32 I) -> TArray<FVector3d>
+
+	// the portals: a headwall with the arch opening, thick enough to sit in the hill, a frame round the opening, wing walls that follow the cutting
+	const double Wo = W + HeadSideM, Ho = TunnelWallH + TunnelArchH + HeadTopM, Hb = -1.2;
+	for (int32 e = 0; e < 2; ++e)
 	{
-		const FVector3d C = St.Vert(I, Nc / 2);
-		FVector2d L(St.Vert(I, Nc - 1).X - St.Vert(I, 0).X, St.Vert(I, Nc - 1).Y - St.Vert(I, 0).Y);
-		L /= FMath::Max(L.Size(), 1e-9);
-		const double Wo = W + PortalSideM, Ho = TunnelWallH + TunnelArchH + PortalTopM, Hb = -0.9;
-		TArray<TPair<double, double>> Pts;
-		Pts.Add({ -W, 0.0 }); Pts.Add({ -W, TunnelWallH });
-		for (int32 k = 1; k + 1 < Arch.Num(); ++k) Pts.Add({ FMath::Cos(Arch[k]) * W, TunnelWallH + FMath::Sin(Arch[k]) * TunnelArchH });
-		Pts.Add({ W, TunnelWallH }); Pts.Add({ W, 0.0 });
-		TArray<FVector3d> Out;
-		for (const TPair<double, double>& P : Pts)
+		const FEnd& E = Ends[e];
+		const FVector3d Cp(E.C.X + E.Out.X * E.Off, E.C.Y + E.Out.Y * E.Off, E.C.Z + E.Grade * E.Off);
+		const FVector3d Want(E.Out.X, E.Out.Y, 0.0);
+		// a point of the portal: lateral U, height H over the road, Back metres into the hill (negative: in front of the face)
+		auto Pt = [&](double U, double H, double Back) -> FVector3d { return FVector3d(Cp.X + E.L.X * U - E.Out.X * Back, Cp.Y + E.L.Y * U - E.Out.Y * Back, Cp.Z - 0.05 + H); };
+		const TArray<TPair<double, double>> Opening = Profile(W);
+		TArray<FVector3d> InF, OutF, OutB;
+		for (const TPair<double, double>& P : Opening)
 		{
 			const double Du = P.Key, Dh = P.Value - TunnelWallH;
 			double U = P.Key, H = P.Value;
 			if (FMath::Abs(Du) >= 1e-6 || FMath::Abs(Dh) >= 1e-6)
 			{
-				double Ts = 1e30;
+				double Ts = 1e30;                                                    // the point pushed from the middle of the arch onto the box
 				if (Du > 1e-9) Ts = FMath::Min(Ts, Wo / Du);
 				if (Du < -1e-9) Ts = FMath::Min(Ts, -Wo / Du);
 				if (Dh > 1e-9) Ts = FMath::Min(Ts, (Ho - TunnelWallH) / Dh);
 				if (Dh < -1e-9) Ts = FMath::Min(Ts, (Hb - TunnelWallH) / Dh);
 				U = Du * Ts; H = TunnelWallH + Dh * Ts;
 			}
-			Out.Add(FVector3d(C.X + L.X * U, C.Y + L.Y * U, C.Z - 0.05 + H));
+			InF.Add(Pt(P.Key, P.Value, 0.0)); OutF.Add(Pt(U, H, 0.0)); OutB.Add(Pt(U, H, HeadDepthM));
 		}
-		return Out;
-	};
-	for (const TPair<int32, double>& End : { TPair<int32, double>(0, -1.0), TPair<int32, double>(N - 1, 1.0) })
-	{
-		const FVector2d T = St.T[End.Key];
-		const FVector3d Want(T.X * End.Value, T.Y * End.Value, 0.0);
-		NTri += Oriented(Cells, Key, { Ring(End.Key, 0.0), Headwall(End.Key) }, FColor(140, 40, 0, 255), [Want](const FVector3d&) { return Want; });
+		NTri += Oriented(Cells, Key, { InF, OutF }, FColor(140, 40, 0, 255), [Want](const FVector3d&) { return Want; });                         // the face
+		const FVector3d Mid = Pt(0.0, TunnelWallH, 0.0);
+		NTri += Oriented(Cells, Key, { OutF, OutB }, FColor(120, 40, 0, 255), [Mid](const FVector3d& Q) { return Q - Mid; });                     // its thickness: top and sides
+		// the frame: a ring that stands proud of the face
+		const TArray<TPair<double, double>> Grown = Profile(W + FrameM);
+		TArray<FVector3d> FrIn, FrOut, FrBase;
+		for (int32 k = 0; k < Opening.Num(); ++k)
+		{
+			FrIn.Add(Pt(Opening[k].Key, Opening[k].Value, -FrameProudM)); FrOut.Add(Pt(Grown[k].Key, Grown[k].Value, -FrameProudM)); FrBase.Add(Pt(Grown[k].Key, Grown[k].Value, 0.0));
+		}
+		NTri += Oriented(Cells, Key, { FrIn, FrOut }, FColor(150, 40, 0, 255), [Want](const FVector3d&) { return Want; });
+		const FVector3d Centre = Pt(0.0, TunnelWallH, 0.0);
+		NTri += Oriented(Cells, Key, { FrOut, FrBase }, FColor(130, 40, 0, 255), [Centre](const FVector3d& Q) { return Q - Centre; });
+		// wing walls: from the sides of the headwall out along the cutting, as high as the earth beside the road, outer face, inner face and the top
+		for (const double Sgn : { -1.0, 1.0 })
+		{
+			constexpr int32 Rws = 6;
+			const double Ang = FMath::DegreesToRadians(32.0);
+			TArray<FVector3d> Bot, Top, BotIn, TopIn;
+			for (int32 j = 0; j <= Rws; ++j)
+			{
+				const double Tt = WingLenM * j / Rws;
+				const double Along = Tt * FMath::Cos(Ang);                            // out along the road
+				const double U = Sgn * (Wo + Tt * FMath::Sin(Ang)), Ui = U - Sgn * WingThickM;
+				const double Zr = Cp.Z + E.Grade * Along;
+				double H = Ho * (1.0 - static_cast<double>(j) / Rws) + 0.8 * (static_cast<double>(j) / Rws);
+				const FVector3d P = Pt(U, 0.0, -Along);
+				if (Ground && Ground->IsValid()) H = FMath::Min(H, Ground->At(P.X, P.Y) - Zr + 0.5);
+				H = FMath::Max(H, 0.4);
+				const FVector3d Pi = Pt(Ui, 0.0, -Along);
+				Bot.Add(FVector3d(P.X, P.Y, Zr - 0.8)); Top.Add(FVector3d(P.X, P.Y, Zr + H));
+				BotIn.Add(FVector3d(Pi.X, Pi.Y, Zr - 0.8)); TopIn.Add(FVector3d(Pi.X, Pi.Y, Zr + H));
+			}
+			const FVector3d Side(E.L.X * Sgn, E.L.Y * Sgn, 0.0);
+			NTri += Oriented(Cells, Key, { Bot, Top }, FColor(125, 40, 0, 255), [Side](const FVector3d&) { return Side; });
+			NTri += Oriented(Cells, Key, { BotIn, TopIn }, FColor(125, 40, 0, 255), [Side](const FVector3d&) { return -Side; });
+			NTri += Oriented(Cells, Key, { TopIn, Top }, FColor(110, 40, 0, 255), [](const FVector3d&) { return FVector3d(0, 0, 1); });
+		}
 	}
 	return NTri;
 }

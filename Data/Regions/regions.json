@@ -1,0 +1,95 @@
+{
+  "_note": "One entry per region of the world. A region is one game map: 8129 x 8129 landscape vertices of 2 m (16.256 km game = 309 km real at 1:19) centred on 'center'. New regions (Himachal, Ladakh, Nepal, ...) are added here and need only their OSM + DEM tiles (Tools/osm/fetch_osm_tiles.py --region NAME). 'download_bbox' = [south, west, north, east] in degrees; tiles are 0.5 degree squares on a global grid.",
+  "h_scale": 19.0,
+  "v_scale": 10.0,
+  "regions": {
+    "uttarakhand": {
+      "status": "active",
+      "center": [
+        29.95,
+        79.3
+      ],
+      "download_bbox": [
+        28.4,
+        77.55,
+        31.5,
+        81.1
+      ],
+      "note": "almost all of Uttarakhand (Garhwal + Kumaon): the 309 km square centred on the middle of the state reaches 28.55-31.35 N, 77.71-80.89 E; the plains to the south, a strip of Himachal to the west, Nepal to the east and Tibet to the north come with it",
+      "pbf": [
+        "central-zone",
+        "northern-zone",
+        "nepal"
+      ],
+      "districts": [
+        "Almora",
+        "Bageshwar",
+        "Champawat",
+        "Nainital",
+        "Pithoragarh",
+        "Udham Singh Nagar",
+        "Chamoli",
+        "Dehradun",
+        "Haridwar",
+        "Pauri Garhwal",
+        "Rudraprayag",
+        "Tehri Garhwal",
+        "Uttarkashi"
+      ],
+      "states": [
+        "Uttarakhand",
+        "Himachal Pradesh",
+        "Uttar Pradesh",
+        "Haryana"
+      ]
+    },
+    "himachal": {
+      "status": "planned",
+      "center": [
+        31.85,
+        77.35
+      ],
+      "download_bbox": [
+        30.3,
+        75.5,
+        33.3,
+        79.2
+      ],
+      "pbf": [
+        "northern-zone"
+      ]
+    },
+    "ladakh": {
+      "status": "planned",
+      "center": [
+        34.15,
+        77.6
+      ],
+      "download_bbox": [
+        32.2,
+        75.1,
+        36.2,
+        80.4
+      ],
+      "pbf": [
+        "northern-zone"
+      ]
+    },
+    "nepal_west": {
+      "status": "planned",
+      "center": [
+        28.6,
+        82.0
+      ],
+      "download_bbox": [
+        27.0,
+        80.0,
+        30.5,
+        84.0
+      ],
+      "pbf": [
+        "nepal"
+      ]
+    }
+  }
+}

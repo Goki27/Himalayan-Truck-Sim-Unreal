@@ -7,6 +7,7 @@
 #include "HtsRoadMesher.h"
 #include "HtsRoadNetwork.h"
 #include "HtsWorldGenCore.h"
+#include "HtsWorldGenSettings.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
@@ -37,7 +38,9 @@ namespace
 		Opt.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
 		Opt.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));
 		Opt.Link.bEnabled = !FParse::Param(*Params, TEXT("NoLink"));
+		if (const UHtsWorldGenSettings* Settings = GetDefault<UHtsWorldGenSettings>()) Settings->ApplyTo(Opt.Widen);
 		Opt.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
+		FParse::Value(*Params, TEXT("WidthScale="), Opt.Widen.Scale);
 		Opt.Stack.bEnabled = !FParse::Param(*Params, TEXT("NoStack"));
 		Opt.bDeadEnds = !FParse::Param(*Params, TEXT("NoDeadEnds"));
 		FHtsMeshCells Cells(Geo);

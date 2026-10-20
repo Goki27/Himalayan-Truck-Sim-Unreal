@@ -30,6 +30,10 @@ struct HTSWORLDGENCORE_API FHtsStrip
 	double Skirt = 0.6;                     // apron depth under the outer edges (a bridge deck shows a girder fascia)
 	double Hw = 0.0, Half = 0.0, Crown = 0.0, Length = 0.0;
 	bool bPoor = false;
+	double PassM = 0.0;                     // the width two trucks need to pass (0: not measured): Build() records the stretches of this strip that the fold guard squeezes below it
+	double NarrowM = 0.0, NarrowUseM = 1e30, NarrowS = 0.0, NarrowRadiusM = 0.0;   // metres squeezed, the least width left there, where (arclength) and the bend radius
+	double TightM = 0.0, TightS = 0.0, TightRadiusM = 1e9;   // metres of this strip where the bend is tighter than its half width (the inner edge is pulled in), the arclength of the tightest station and its radius
+	double PortalSkipStart = 0.0, PortalSkipEnd = 0.0;   // metres at the ends of a road that runs into a tunnel portal: the hill face leans over them, the ground check leaves them out
 	int32 NCol = 5;
 	bool bUseCondition = true;
 	TSharedPtr<FHtsCondition> Cond;

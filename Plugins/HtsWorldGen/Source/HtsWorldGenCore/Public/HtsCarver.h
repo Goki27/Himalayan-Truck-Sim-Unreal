@@ -44,6 +44,10 @@ struct HTSWORLDGENCORE_API FHtsCarvePadHull
 {
 	TArray<FVector2d> Pts;
 	double Z = 0.0;
+	// the height of the junction surface on a grid over the box of the ground plan: the surface follows its arms, it is not flat, and the ground must follow the surface
+	double GridX0 = 0.0, GridY0 = 0.0, GridStep = 2.0;
+	int32 GridNx = 0, GridNy = 0;
+	TArray<float> GridZ;
 };
 
 /** A landmark terrace (landmark_placements.json): a flat disc at the landmark height with faces beyond it, like a junction. */

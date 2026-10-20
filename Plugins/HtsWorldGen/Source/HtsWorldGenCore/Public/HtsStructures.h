@@ -14,7 +14,7 @@ public:
 	void BuildPierBlock(const TArray<FHtsStrip>& Strips);
 
 	int32 AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32 StripIndex, const FHtsHeightField* Ground) const;
-	int32 AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St) const;
+	int32 AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, const FHtsHeightField* Ground) const;
 
 private:
 	struct FSample { int32 Strip; double X, Y, Half; };

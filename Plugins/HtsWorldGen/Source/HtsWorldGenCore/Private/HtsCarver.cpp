@@ -256,6 +256,8 @@ namespace HtsCarveImpl
 
 	constexpr uint8 SegDegenerate = 1;                // shorter than 3 cm: skipped like the Python (L2 < 1e-9)
 	constexpr uint8 SegSpan = 2;                      // inside a bridge / tunnel span: the valley stays (the road stages skip it)
+	constexpr uint8 SegNoCapA = 4;                    // first segment of a road that ends at a tunnel portal: nothing is carved beyond its start (the hill stays where the portal is)
+	constexpr uint8 SegNoCapB = 8;                    // the same at the end of the road
 
 	/** One segment of a polyline. The height at parameter t is Az + t * Dz, the same expression as the Python (a[2] + t * (b[2] - a[2])). */
 	struct FSeg
@@ -306,6 +308,19 @@ namespace HtsCarveImpl
 		double Z = 0;
 		double MinX = 0, MinY = 0, MaxX = 0, MaxY = 0;
 		FRect Win;
+		double GridX0 = 0, GridY0 = 0, GridStep = 2.0;     // the height of the surface on a grid (empty: flat at Z)
+		int32 GridNx = 0, GridNy = 0;
+		TArray<float> GridZ;
+
+		double ZAt(double X, double Y) const
+		{
+			if (GridNx < 2 || GridNy < 2) return Z;
+			const double Fx = FMath::Clamp((X - GridX0) / GridStep, 0.0, GridNx - 1.000001), Fy = FMath::Clamp((Y - GridY0) / GridStep, 0.0, GridNy - 1.000001);
+			const int32 I = static_cast<int32>(Fx), J = static_cast<int32>(Fy);
+			const double Tx = Fx - I, Ty = Fy - J;
+			const double A = GridZ[J * GridNx + I] * (1.0 - Tx) + GridZ[J * GridNx + I + 1] * Tx, B = GridZ[(J + 1) * GridNx + I] * (1.0 - Tx) + GridZ[(J + 1) * GridNx + I + 1] * Tx;
+			return A * (1.0 - Ty) + B * Ty;
+		}
 	};
 
 	struct FLandmarkOp
@@ -520,7 +535,7 @@ namespace HtsCarveImpl
 		}
 
 		// ---- preparation
-		void BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure);
+		void BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA = false, bool bNoCapB = false, bool bPortalCut = false);
 		void MakeChunks(int32 WorkIdx, TArray<FRoadOp>& Out) const;
 		void BuildPadPolys();
 		void BuildLandmarks();
@@ -564,7 +579,7 @@ namespace HtsCarveImpl
 	// ------------------------------------------------------------------------------------------------------------------------------------------------------ preparation
 
 	/** One road of the working list: band numbers and its segments, with the bridge / tunnel spans flagged (carve() preamble). */
-	void FCarveJob::BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure)
+	void FCarveJob::BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA, bool bNoCapB, bool bPortalCut)
 	{
 		FWorkRoad& R = Roads[WorkIdx];
 		R.Cls = Cls;
@@ -595,6 +610,20 @@ namespace HtsCarveImpl
 		{
 			R.Segs[k] = MakeSeg(P[k], P[k + 1]);
 			if (SpanPt.Num() > 0 && SpanPt[k] && SpanPt[k + 1]) R.Segs[k].Flags |= SegSpan;
+		}
+		if (R.NSeg > 0)
+		{
+			if (bNoCapA) R.Segs[0].Flags |= SegNoCapA;
+			if (bNoCapB) R.Segs[R.NSeg - 1].Flags |= SegNoCapB;
+		}
+		if (bPortalCut && SpanPt.Num() > 0)
+		{
+			// a tunnel: its first and last SpanEndsM are carved like a road (the portal cutting) but the cut stops where the stretch ends, so the hill face stands right behind the portal gallery
+			for (int32 k = 0; k < R.NSeg; ++k)
+			{
+				if (!SpanPt[k] && SpanPt[k + 1]) R.Segs[k].Flags |= SegNoCapB;
+				if (SpanPt[k] && !SpanPt[k + 1]) R.Segs[k].Flags |= SegNoCapA;
+			}
 		}
 	}
 
@@ -696,6 +725,7 @@ namespace HtsCarveImpl
 			++PadPolysBuilt;
 			FPadPoly Pg;
 			Pg.Z = Hl.Z;
+			Pg.GridX0 = Hl.GridX0; Pg.GridY0 = Hl.GridY0; Pg.GridStep = Hl.GridStep; Pg.GridNx = Hl.GridNx; Pg.GridNy = Hl.GridNy; Pg.GridZ = Hl.GridZ;
 			Pg.MinX = Pg.MaxX = Hl.Pts[0].X; Pg.MinY = Pg.MaxY = Hl.Pts[0].Y;
 			for (const FVector2d& V : Hl.Pts)
 			{
@@ -803,6 +833,24 @@ namespace HtsCarveImpl
 
 		// the working roads: the network's, then the ribbon pads whose two roads still exist (main(): `allr = roads + rbs`)
 		const int32 NumNet = Net.Roads.Num();
+		// the road ends at a tunnel portal: a two-arm junction of a tunnel and a road (the road is the approach), and the tunnel arm of any junction
+		TSet<int64> PortalEnds;
+		for (const FHtsJunction& Jn : Net.Junctions)
+		{
+			for (const FHtsJunctionArm& A : Jn.Arms)
+			{
+				const int32 Ri = Net.FindRoad(A.Uid);
+				if (Ri == INDEX_NONE || !Net.Roads[Ri].bTunnel) continue;
+				PortalEnds.Add(static_cast<int64>(A.Uid) * 2 + A.Side);
+				if (Jn.Arms.Num() == 2) { for (const FHtsJunctionArm& B : Jn.Arms) PortalEnds.Add(static_cast<int64>(B.Uid) * 2 + B.Side); }
+			}
+		}
+		TSet<int32> SkipUids;
+		{
+			TArray<FString> Parts;
+			FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_CARVE_SKIP_UIDS")).ParseIntoArray(Parts, TEXT(","), true);
+			for (const FString& Pt : Parts) SkipUids.Add(FCString::Atoi(*Pt));
+		}
 		TArray<int32> LiveRibbons;
 		for (int32 i = 0; i < Inputs.Ribbons.Num(); ++i)
 		{
@@ -820,7 +868,14 @@ namespace HtsCarveImpl
 			{
 				const FHtsRoad& R = Net.Roads[i];
 				// bridge / tunnel decks: `span = bridge, or tunnel when bridge is false`, all points; a structure keeps SpanEndsM at both ends carved like a road
-				BuildRoad(i, R.Pts, R.Cls, R.Width, R.bBridge || R.bTunnel, !R.Structure.IsEmpty());
+				BuildRoad(i, R.Pts, R.Cls, R.Width, R.bBridge || R.bTunnel, !R.Structure.IsEmpty(), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1), R.bTunnel);
+				if (SkipUids.Contains(R.Uid)) { for (FSeg& Sg : Roads[i].Segs) Sg.Flags |= SegDegenerate; }          // debugging aid: HTS_CARVE_SKIP_UIDS=25154,103 leaves these roads out of the carve
+				if (R.bTunnel)
+				{
+					int32 SpanSegs = 0;
+					for (const FSeg& Sg : Roads[i].Segs) SpanSegs += (Sg.Flags & SegSpan) ? 1 : 0;
+					UE_LOG(LogHtsWorldGen, Log, TEXT("carve: tunnel road %d: %d points, %d of %d segments keep the ground (structure '%s')"), R.Uid, R.Pts.Num(), SpanSegs, Roads[i].NSeg, *R.Structure);
+				}
 			}
 			else
 			{
@@ -1098,6 +1153,8 @@ namespace HtsCarveImpl
 					if (K < Op.C0 || K >= Op.C0 + CarveChunk) continue;           // not owned by this chunk (also K = -1)
 					const double X = Corner + static_cast<double>(I) * Quad;
 					const FSeg& G = R.Segs[K];
+					const double Tu = ((X - G.Ax) * G.Abx + (Y - G.Ay) * G.Aby) / G.L2;
+					if ((Tu < 0.0 && (G.Flags & SegNoCapA)) || (Tu > 1.0 && (G.Flags & SegNoCapB))) continue;         // beyond the end of a road that runs into a tunnel: the hill stays
 					const double Tt = FMath::Clamp(((X - G.Ax) * G.Abx + (Y - G.Ay) * G.Aby) / G.L2, 0.0, 1.0);
 					const double Px = G.Ax + Tt * G.Abx, Py = G.Ay + Tt * G.Aby;
 					const double D = std::hypot(X - Px, Y - Py);
@@ -1131,8 +1188,7 @@ namespace HtsCarveImpl
 			FRect Rc = Intersect(T, P.Win);
 			if (Stage != 0) Rc = Intersect(Rc, RectAround(P.MinX, P.MinY, P.MaxX, P.MaxY, DrainM + 0.5));       // verge and surface reach DrainM beyond the polygon only
 			if (Rc.IsEmpty()) continue;
-			const double RoadZ = P.Z - SinkM;
-			for (int32 J = Rc.J0; J <= Rc.J1; ++J)
+						for (int32 J = Rc.J0; J <= Rc.J1; ++J)
 			{
 				const double Y = Corner + static_cast<double>(J) * Quad;
 				for (int32 I = Rc.I0; I <= Rc.I1; ++I)
@@ -1143,15 +1199,15 @@ namespace HtsCarveImpl
 					const int64 V = static_cast<int64>(J) * N + I;
 					if (Stage == 0)
 					{
-						if (D > DrainM && D <= PadBand) FaceClip(V, X, Y, Bx, By, D, DrainM, RoadZ);
+						if (D > DrainM && D <= PadBand) FaceClip(V, X, Y, Bx, By, D, DrainM, P.ZAt(Bx, By) - SinkM);
 					}
 					else if (Stage == 1)
 					{
-						if (D > 1e-6 && D <= DrainM) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
+						if (D > 1e-6 && D <= DrainM) { ZP[V] = static_cast<float>(P.ZAt(X, Y) - SinkM); if (MaskP) MaskP[V] |= 2; }
 					}
 					else
 					{
-						if (D <= 1e-6) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
+						if (D <= 1e-6) { ZP[V] = static_cast<float>(P.ZAt(X, Y) - SinkM); if (MaskP) MaskP[V] |= 2; }
 					}
 				}
 			}

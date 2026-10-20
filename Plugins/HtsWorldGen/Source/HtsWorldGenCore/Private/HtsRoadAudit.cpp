@@ -1,6 +1,7 @@
 #include "HtsRoadAudit.h"
 
 #include "Async/ParallelFor.h"
+#include "CompGeom/PolygonTriangulation.h"
 #include "HtsMath.h"
 #include "HtsWorldGenCore.h"
 #include "Misc/FileHelper.h"
@@ -719,7 +720,7 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 		{
 			const TArray<TPair<double, double>>* L = Taken.Find(Edge);
 			if (!L) return true;
-			for (const TPair<double, double>& I : *L) { const double Ov = FMath::Min(I.Value, Bx) - FMath::Max(I.Key, A); if (Ov > 0.25 * (Bx - A)) return false; }
+			for (const TPair<double, double>& I : *L) { const double Ov = FMath::Min(I.Value, Bx) - FMath::Max(I.Key, A); if (Ov > FMath::Min(0.02, 0.25 * (Bx - A))) return false; }
 			return true;
 		};
 		for (const FFacing& P : Pairs)
@@ -760,6 +761,95 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 			Stats.SealTris += Cells.Add(Cells.KeyOf(Mid.X, Mid.Y), Bt, HtsSlots::JunctionOfClass(Cls));
 			++Stats.SealPairs;
 			Stats.SealedM += Len;
+		}
+	}
+	// ---- 3. a bare hole that the road surface encloses on every side (the boundary of the surface runs around it) is paved over when it is small or thin: bites in pads, notches between two strips
+	if (Opt.bFillHoles)
+	{
+		FSurf S;
+		S.Build(Cells);
+		TArray<FBEdge> B;
+		double Outline = 0.0;
+		BuildBoundary(S, B, Outline, [](const TCHAR*, const FVector3d&, double, double) {});
+		// the outline edges run along the winding of the triangle that owns them: around a hole they run clockwise
+		TMap<int32, TArray<int32>> Out;                                       // vertex -> the outline edges that leave it
+		struct FDir { int32 From, To, Tri; };
+		TArray<FDir> Dirs;
+		Dirs.Reserve(B.Num());
+		for (const FBEdge& E : B)
+		{
+			const FIntVector& T = S.Tri[E.Tri];
+			int32 From = E.A, To = E.B;
+			const bool bFwd = (T.X == E.A && T.Y == E.B) || (T.Y == E.A && T.Z == E.B) || (T.Z == E.A && T.X == E.B);
+			if (!bFwd) Swap(From, To);
+			Out.FindOrAdd(From).Add(Dirs.Num());
+			Dirs.Add({ From, To, E.Tri });
+		}
+		TSet<int32> Used;
+		for (int32 d0 = 0; d0 < Dirs.Num(); ++d0)
+		{
+			if (Used.Contains(d0)) continue;
+			TArray<int32> Loop;                                                 // vertices
+			TArray<int32> LoopTris;
+			int32 d = d0;
+			bool bClosed = false;
+			while (true)
+			{
+				if (Used.Contains(d)) break;
+				Used.Add(d);
+				Loop.Add(Dirs[d].From);
+				LoopTris.Add(Dirs[d].Tri);
+				const TArray<int32>* Nx = Out.Find(Dirs[d].To);
+				if (!Nx || Nx->Num() != 1) break;                               // open or pinched outline: not a clean hole
+				d = (*Nx)[0];
+				if (d == d0) { bClosed = true; break; }
+				if (Loop.Num() > 400) break;
+			}
+			if (!bClosed || Loop.Num() < 3) continue;
+			double Area2 = 0.0, Perim = 0.0;
+			for (int32 i = 0; i < Loop.Num(); ++i)
+			{
+				const FVector2d P = HtsXy(S.Pos[Loop[i]]), Q = HtsXy(S.Pos[Loop[(i + 1) % Loop.Num()]]);
+				Area2 += Cross2(P, Q);
+				Perim += FVector2d::Distance(P, Q);
+			}
+			const double Area = -0.5 * Area2;                                   // positive for a clockwise loop = a hole
+			if (Area < 0.2 || Area > Opt.HoleMaxM2) continue;
+			const double Thick = 2.0 * Area / FMath::Max(Perim, 1e-6);
+			if (Area > Opt.HoleSmallM2 && Thick >= Opt.HoleThinM) continue;     // an island between roads
+			// the hole is paved with the junction surface of the best class around it
+			TArray<FVector2d> Poly;
+			for (int32 i = Loop.Num() - 1; i >= 0; --i) Poly.Add(HtsXy(S.Pos[Loop[i]]));       // counter-clockwise for the triangulation
+			TArray<UE::Geometry::FIndex3i> Tris;
+			PolygonTriangulation::TriangulateSimplePolygon(Poly, Tris, false);
+			if (Tris.Num() == 0) continue;
+			int32 Cls = 9;
+			for (int32 t : LoopTris) Cls = FMath::Min(Cls, SlotClass(S.TriSlot[t]));
+			FHtsMeshBatch Bt;
+			FVector2d Mid = FVector2d::ZeroVector;
+			for (int32 i = Loop.Num() - 1; i >= 0; --i)
+			{
+				const int32 V = Loop[i];
+				Bt.P.Add(S.Pos[V]);
+				Bt.N.Add(FVector3f(0, 0, 1));
+				Bt.UV.Add(S.Uv[V]);
+				Bt.C.Add(S.Col[V]);
+				Mid += HtsXy(S.Pos[V]);
+			}
+			Mid /= Loop.Num();
+			// one winding for all the triangles of the hole (a sliver of three nearly collinear points must not be turned over on its own: it would run the edge it shares with its neighbour the same way)
+			double WindSum = 0.0;
+			for (const UE::Geometry::FIndex3i& T : Tris) WindSum += Cross2(HtsXy(Bt.P[T.B]) - HtsXy(Bt.P[T.A]), HtsXy(Bt.P[T.C]) - HtsXy(Bt.P[T.A]));
+			for (const UE::Geometry::FIndex3i& T : Tris)
+			{
+				const double Cr = Cross2(HtsXy(Bt.P[T.B]) - HtsXy(Bt.P[T.A]), HtsXy(Bt.P[T.C]) - HtsXy(Bt.P[T.A]));
+				if (FMath::Abs(Cr) < 1e-12) continue;
+				Bt.Tris.Add(WindSum > 0.0 ? FIntVector(T.A, T.B, T.C) : FIntVector(T.A, T.C, T.B));
+			}
+			if (Bt.Tris.Num() == 0) continue;
+			Cells.Add(Cells.KeyOf(Mid.X, Mid.Y), Bt, HtsSlots::JunctionOfClass(Cls));
+			++Stats.HolesFilled;
+			Stats.HoleM2 += Area;
 		}
 	}
 	Stats.Seconds = FPlatformTime::Seconds() - T0;
