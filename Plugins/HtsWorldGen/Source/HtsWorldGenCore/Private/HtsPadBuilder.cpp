@@ -319,6 +319,32 @@ namespace
 			StubRing(A, In, C0, Stubs);
 			Inwards.Add(In);
 		}
+		// the wedge between two neighbouring arms (node, the corner of one row, the corner of the next one) is paved up to the rows: no sliver of bare ground is left where two roads leave side by side
+		{
+			struct FDir { double Ang; int32 Idx; };
+			TArray<FDir> Order;
+			for (int32 i = 0; i < Arms.Num(); ++i) { const FVector2d V = HtsXy(Arms[i].RowP[2]) - C0; Order.Add({ FMath::Atan2(V.Y, V.X), i }); }
+			Order.Sort([](const FDir& A, const FDir& B) { return A.Ang < B.Ang; });
+			const int32 N = Order.Num();
+			auto Corner = [&](const FArm& Ar, bool bCcw)
+			{
+				const FVector2d Rc = HtsXy(Ar.RowP[2]) - C0;
+				const FVector2d P0 = HtsXy(Ar.RowP[0]), P4 = HtsXy(Ar.RowP[4]);
+				const bool b0Ccw = (Rc.X * (P0.Y - C0.Y) - Rc.Y * (P0.X - C0.X)) > 0.0;
+				return (b0Ccw == bCcw) ? P0 : P4;
+			};
+			for (int32 q = 0; q < N && N >= 2; ++q)
+			{
+				const FArm &A = Arms[Order[q].Idx], &B = Arms[Order[(q + 1) % N].Idx];
+				double Gap = Order[(q + 1) % N].Ang - Order[q].Ang;
+				if (Gap <= 0.0) Gap += 2.0 * PI;
+				if (Gap >= FMath::DegreesToRadians(170.0)) continue;
+				const FVector2d CA = Corner(A, true), CB = Corner(B, false);
+				if (FVector2d::Distance(CA, CB) > 9.0) continue;
+				TArray<FVector2d> Ring = { FVector2d(0, 0), (CA - C0) * CM, (CB - C0) * CM };
+				AddRing(Ring, Stubs);
+			}
+		}
 		Band({ FVector2d(0, 0), FVector2d(2.0, 0) }, CoreR * CM, EPolygonOffsetEndType::Round, EPolygonOffsetJoinType::Round, Stubs);
 		if (Stubs.Num() == 0) { Out.Why = 2; return false; }
 		TArray<FGeneralPolygon2d> Union, Union1, Closed, Filled, Final, SpillU, Dil, Touch;

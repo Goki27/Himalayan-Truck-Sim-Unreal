@@ -170,6 +170,7 @@ namespace
 		int32 E = 0, F = 0;
 		double Sep = 0.0, Dz = 0.0;
 		FVector3d PE0, PE1, PF0, PF1;             // the overlapped stretch on both edges
+		double Le0 = 0.0, Le1 = 0.0, Lf0 = 0.0, Lf1 = 0.0;      // the same stretch as distances along edge E and edge F
 	};
 
 	void FindFacing(const FSurf& S, const TArray<FBEdge>& B, double GapMax, TArray<FFacing>& Out)
@@ -242,6 +243,9 @@ namespace
 						};
 						P.PE0 = OnE(Lo); P.PE1 = OnE(Hi);
 						P.PF0 = OnF(P.PE0); P.PF1 = OnF(P.PE1);
+						P.Le0 = Lo; P.Le1 = Hi;
+						const double T0f = FVector2d::DotProduct(HtsXy(P.PF0) - c, v), T1f = FVector2d::DotProduct(HtsXy(P.PF1) - c, v);
+						P.Lf0 = FMath::Min(T0f, T1f); P.Lf1 = FMath::Max(T0f, T1f);
 						Local[Ck].Add(P);
 					}
 				}
@@ -548,9 +552,21 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 		BuildBoundary(S, B, Outline, [](const TCHAR*, const FVector3d&, double, double) {});
 		TArray<FFacing> Pairs;
 		FindFacing(S, B, Opt.GapMaxM, Pairs);
+		Pairs.Sort([](const FFacing& A, const FFacing& Bp) { return A.Sep < Bp.Sep; });
+		TMap<int32, TArray<TPair<double, double>>> Taken;                 // stretches of every outline edge that already have a seal
+		auto Free = [&Taken](int32 Edge, double A, double Bx)
+		{
+			const TArray<TPair<double, double>>* L = Taken.Find(Edge);
+			if (!L) return true;
+			for (const TPair<double, double>& I : *L) { const double Ov = FMath::Min(I.Value, Bx) - FMath::Max(I.Key, A); if (Ov > 0.25 * (Bx - A)) return false; }
+			return true;
+		};
 		for (const FFacing& P : Pairs)
 		{
 			if (P.Dz > Opt.MaxDz) continue;
+			if (!Free(P.E, P.Le0, P.Le1) || !Free(P.F, P.Lf0, P.Lf1)) continue;
+			Taken.FindOrAdd(P.E).Add(TPair<double, double>(P.Le0, P.Le1));
+			Taken.FindOrAdd(P.F).Add(TPair<double, double>(P.Lf0, P.Lf1));
 			const FBEdge &E = B[P.E], &F = B[P.F];
 			const double Len = FVector2d::Distance(HtsXy(P.PE0), HtsXy(P.PE1));
 			if (Len < 0.05) continue;
