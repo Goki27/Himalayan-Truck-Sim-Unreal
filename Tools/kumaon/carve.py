@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from roadspec import CLASSES as _CLASSES
 CLASS_SHOULDER = {k: v['shoulder'] for k, v in _CLASSES.items()}      # one table for the carve and the road meshes
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 SHOULDER_M = 1.5          # gravel shoulder beyond the carriageway each side (game metres); per class from Tools/roads/roadspec.py
 DRAIN_M = 2.2             # flat verge / ditch beyond the shoulder before the face starts: the heightmap has a vertex every 2 m, so with a narrower
                           # strip the first vertex outside it can sit right at the road edge and a lip there lifted the surface edge (buried edges)
@@ -26,6 +26,8 @@ FILL_SLOPE = 1.0 / 1.8    # metres down per metre out (29 deg)
 JUNCTION_EXTRA_M = 1.0    # junction pads are polygons through the road ends: flatten a disc this much larger than the cluster radius
 SINK_M = 0.45             # ground sits this far under the road surface (the road mesh has skirts down to it); deeper than the lowest damaged edge vertex (crown + shoulder fall 0.13 + damage 0.20)
 SPAN_ENDS_M = 6.0          # bridge / tunnel ends carved like a road (abutment platform, portal cutting)
+SPAN_SLOPE = 3.0          # the cut beside a bridge deck rises this steeply (m per m): a gorge crossing at river level has valley walls far above the deck, and the road's own 1 : 0.8 face
+                          # widened every one of them into a 50 m scar (3.0 M m3 over the map; at 3.0 it is 47 000 m3)
 CARVE_CHUNK = 24          # segments per carve chunk
 CARVE_MARGIN = 8          # extra segments measured each side of a chunk (>= flat band / segment length)
 MAX_BAND_M = 50.0         # the cut/fill face never reaches further than this from the road edge
@@ -132,6 +134,56 @@ def carve(z, roads, stage, base=None):
                 near = (best_d <= half) & own
                 win[near] = road[near]
     return z
+
+
+def carve_spans(z, roads):
+    """Bridge decks: the ground inside the corridor of a deck is never above it. A bridge piece keeps its valley (carve() skips its segments), but where the natural
+    ground stands above the deck - a ridge across a river crossing, the far end of a stack over a hairpin leg, an OSM bridge along a hillside: 77 of 492 decks in
+    build 29, up to 13 m deep in the hill - it came out through the road surface. It is cut away here to SINK_M under the deck over the same band as a road's
+    (carriageway + shoulders + verge: the heightmap has a vertex every 2 m, a narrower strip leaves a lip at the deck edge), with the cut slope beyond. Cut only.
+    It runs AFTER the road stages (build 30 ran it before them and 73 of 495 decks still had ground above them: the slopes, verges and pads of the neighbouring roads
+    put it back) and only ALONG the deck (no round cap beyond its two ends: an approach road that climbs away from the deck keeps its ground).
+    Returns the number of vertices lowered."""
+    q = ms.LS_QUAD_M
+    moved = 0
+    for r in roads:
+        if r.get('bridge') is not True or r.get('tunnel'): continue
+        p = np.asarray(r['pts'], np.float64)
+        if len(p) < 2: continue
+        flat = r['width'] * 0.5 + CLASS_SHOULDER.get(r['cls'], SHOULDER_M) + DRAIN_M
+        band = flat + MAX_BAND_M
+        nseg = len(p) - 1
+        for c0 in range(0, nseg, CARVE_CHUNK):
+            s0 = max(0, c0 - CARVE_MARGIN); s1 = min(nseg, c0 + CARVE_CHUNK + CARVE_MARGIN)
+            c = p[s0:s1 + 1]
+            if len(c) < 2: continue
+            x0, y0 = c[:, 0].min() - band, c[:, 1].min() - band
+            x1, y1 = c[:, 0].max() + band, c[:, 1].max() + band
+            i0 = max(0, int((x0 - ms.LS_CORNER) / q)); i1 = min(ms.LS_SIZE - 1, int((x1 - ms.LS_CORNER) / q) + 1)
+            j0 = max(0, int((y0 - ms.LS_CORNER) / q)); j1 = min(ms.LS_SIZE - 1, int((y1 - ms.LS_CORNER) / q) + 1)
+            if i1 <= i0 or j1 <= j0: continue
+            X, Y = np.meshgrid(ms.LS_CORNER + np.arange(i0, i1 + 1) * q, ms.LS_CORNER + np.arange(j0, j1 + 1) * q)
+            best_d = np.full(X.shape, np.inf); best_z = np.zeros(X.shape); best_k = np.full(X.shape, -1, np.int32)
+            for k, (a, b) in enumerate(zip(c[:-1], c[1:])):
+                abx, aby = b[0] - a[0], b[1] - a[1]
+                L2 = abx * abx + aby * aby
+                if L2 < 1e-9: continue
+                t_raw = ((X - a[0]) * abx + (Y - a[1]) * aby) / L2
+                t = np.clip(t_raw, 0, 1)
+                d = np.hypot(X - (a[0] + t * abx), Y - (a[1] + t * aby))
+                if s0 + k == 0: d = np.where(t_raw < 0.0, np.inf, d)                            # no round cap beyond the deck's two ends
+                if s0 + k == nseg - 1: d = np.where(t_raw > 1.0, np.inf, d)
+                closer = d < best_d
+                best_d = np.where(closer, d, best_d)
+                best_z = np.where(closer, a[2] + t * (b[2] - a[2]), best_z)
+                best_k = np.where(closer, s0 + k, best_k)
+            win = z[j0:j1 + 1, i0:i1 + 1]
+            own = (best_k >= c0) & (best_k < c0 + CARVE_CHUNK) & (best_d <= band)
+            bound = best_z - SINK_M + np.maximum(best_d - flat, 0.0) * SPAN_SLOPE
+            low = own & (win > bound)
+            moved += int(low.sum())
+            win[low] = bound[low]
+    return moved
 
 
 def carve_junctions(z, junctions, stage='both', base=None):
@@ -380,6 +432,12 @@ def main():
     # plus one flat band from the centre to every arm's end row, all at the pad height (a disc reaching the farthest row corner flattened 15-26 m
     # circles at the bigger pads and buried or undercut every road that passed through them)
     allr = roads
+    rb_path2 = os.path.join(OUT, 'pad_ribbons.json')                  # the ribbon pads of the last mesh run: roads of their own for the carve (only those whose two roads still exist)
+    if os.path.exists(rb_path2):
+        alive_u = {r.get('uid') for r in roads}
+        rbs = [dict(cls=rb['cls'], width=rb['width'], pts=rb['pts'], uid=-1) for rb in json.load(open(rb_path2)) if all(u in alive_u for u in rb.get('uids', ()))]
+        allr = roads + rbs
+        print(f'{len(rbs)} ribbon pads carved as roads of their own')
     pad_polys = pad_polygons(data)
     lp = os.path.join(OUT, 'landmark_placements.json')
     lms = [dict(x=m['x'], y=m['y'], z=m['z'], r=m['r']) for m in json.load(open(lp))] if os.path.exists(lp) else []
@@ -393,11 +451,15 @@ def main():
     carve(z, allr, 'slopes', z0)
     carve_pad_polys(z, pad_polys, 'slopes', z0)
     carve_junctions(z, lms, 'slopes', z0)
-    carve(z, allr, 'verge', z0)
+    # a pad's verge and flat come BEFORE the roads' own: a road that passes through the hull of a pad it is not an arm of (another leg of a hairpin, a road
+    # at another level) keeps its level instead of being buried or lifted by the pad (the 'near pad' blobs of the audit)
     carve_pad_polys(z, pad_polys, 'verge', z0)
-    carve(z, allr, 'surface', z0)
+    carve(z, allr, 'verge', z0)
     carve_pad_polys(z, pad_polys, 'surface', z0)
+    carve(z, allr, 'surface', z0)
     carve_junctions(z, lms, 'flats', z0)                                              # landmark terraces: flat discs at road level
+    n_span = carve_spans(z, roads)                                                    # LAST: what the road stages left standing above a bridge deck is cut away (cut only)
+    print(f'{n_span} ground vertices cut away at bridge decks (ground above the deck), {time.time() - t0:.0f} s')
     moved = np.abs(z - z0)
     print(f'carved {len(roads)} roads in {time.time() - t0:.0f} s; vertices moved > 0.5 m: {(moved > 0.5).sum()}, max {moved.max():.1f} m')
     np.save(os.path.join(OUT, 'kumaon_carved_z.npy'), z)

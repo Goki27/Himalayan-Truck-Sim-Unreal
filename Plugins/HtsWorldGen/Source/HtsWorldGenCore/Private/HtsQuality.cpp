@@ -76,8 +76,14 @@ bool FHtsQualityReport::WriteJson(const FString& File) const
 	for (int32 i = 0; i < Defects.Num(); ++i)
 	{
 		const FHtsDefect& D = Defects[i];
-		Out += FString::Printf(TEXT("%s{\"kind\": \"%s\", \"sev\": %d, \"x\": %.2f, \"y\": %.2f, \"z\": %.2f, \"road\": %d, \"junction\": %d, \"stage\": \"%s\", \"measure\": %.3f, \"repaired\": %s, \"reason\": \"%s\"}"),
-			i ? TEXT(",\n") : TEXT(""), *D.Kind, D.Severity, D.At.X, D.At.Y, D.At.Z, D.Road, D.Junction, *D.Stage, D.Measure, D.bRepaired ? TEXT("true") : TEXT("false"), *Esc(D.Reason));
+		FString LatLon;
+		if (Geo.IsSet())
+		{
+			const FVector2d LL = Geo->GameToLatLon(FVector2d(D.At.X, D.At.Y));
+			LatLon = FString::Printf(TEXT(", \"lat\": %.6f, \"lon\": %.6f"), LL.X, LL.Y);
+		}
+		Out += FString::Printf(TEXT("%s{\"kind\": \"%s\", \"sev\": %d, \"x\": %.2f, \"y\": %.2f, \"z\": %.2f%s, \"road\": %d, \"junction\": %d, \"stage\": \"%s\", \"measure\": %.3f, \"repaired\": %s, \"reason\": \"%s\"}"),
+			i ? TEXT(",\n") : TEXT(""), *D.Kind, D.Severity, D.At.X, D.At.Y, D.At.Z, *LatLon, D.Road, D.Junction, *D.Stage, D.Measure, D.bRepaired ? TEXT("true") : TEXT("false"), *Esc(D.Reason));
 	}
 	Out += TEXT("\n]}\n");
 	return FFileHelper::SaveStringToFile(Out, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
@@ -95,7 +101,13 @@ bool FHtsQualityReport::WriteMarkdown(const FString& File, int32 MaxListed) cons
 	for (const FHtsDefect& D : Sorted.Defects)
 	{
 		if (D.bRepaired || D.Severity < 2) continue;
-		M += FString::Printf(TEXT("%d. **%s** (severity %d, %s) at (%.0f, %.0f, z %.1f)%s%s: %s\n"), ++N, *D.Kind, D.Severity, *D.Stage, D.At.X, D.At.Y, D.At.Z, D.Road >= 0 ? *FString::Printf(TEXT(", road %d"), D.Road) : TEXT(""), D.Junction >= 0 ? *FString::Printf(TEXT(", junction %d"), D.Junction) : TEXT(""), *D.Reason);
+		FString Where;
+		if (Geo.IsSet())
+		{
+			const FVector2d LL = Geo->GameToLatLon(FVector2d(D.At.X, D.At.Y));
+			Where = FString::Printf(TEXT(" [%.5f N, %.5f E]"), LL.X, LL.Y);
+		}
+		M += FString::Printf(TEXT("%d. **%s** (severity %d, %s) at (%.0f, %.0f, z %.1f)%s%s%s: %s\n"), ++N, *D.Kind, D.Severity, *D.Stage, D.At.X, D.At.Y, D.At.Z, *Where, D.Road >= 0 ? *FString::Printf(TEXT(", road %d"), D.Road) : TEXT(""), D.Junction >= 0 ? *FString::Printf(TEXT(", junction %d"), D.Junction) : TEXT(""), *D.Reason);
 		if (N >= MaxListed) break;
 	}
 	return FFileHelper::SaveStringToFile(M, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);

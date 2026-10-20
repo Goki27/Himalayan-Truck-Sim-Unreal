@@ -170,6 +170,11 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		const int32 NW = HtsNetworkOps::WidenRoads(Cur, Options.Widen);
 		if (Stats) Stats->Widened = NW;
 	}
+	{
+		const int32 NWeld = HtsNetworkOps::WeldChains(Cur);
+		if (Stats) Stats->Welded = NWeld;
+		if (NWeld > 0) Report(TEXT("chains welded"), Cur);
+	}
 	// every stage reads Cur and writes Next (the stages take distinct in / out objects)
 	auto Topology = [&]()
 	{
@@ -264,18 +269,24 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 	}
 	if (Options.Stack.bEnabled)
 	{
-		FHtsRoadNetwork Next;
-		FHtsStackStats SS;
-		HtsNetworkOps::MarkStackedLegs(Cur, Options.Stack, Next, SS);
-		if (Stats) Stats->StackDecks = SS.Decks;
-		Cur = MoveTemp(Next);
-		if (SS.Decks > 0)
+		// a deck splits its road: the pieces that are left between decks can lie over another road as a whole, so the pass repeats until it finds nothing new (the acceptance test N14 asks for exactly that)
+		int32 DecksAll = 0;
+		for (int32 Pass = 0; Pass < 4; ++Pass)
 		{
+			FHtsRoadNetwork Next;
+			FHtsStackStats SS;
+			FHtsStackOptions StackOpt = Options.Stack;
+			if (Pass > 0) { StackOpt.MinDeckM = FMath::Min(StackOpt.MinDeckM, 8.0); StackOpt.PadM = FMath::Min(StackOpt.PadM, 4.0); }     // what is left of a road between two decks is part of the same viaduct, however short
+			HtsNetworkOps::MarkStackedLegs(Cur, StackOpt, Next, SS);
+			DecksAll += SS.Decks;
+			Cur = MoveTemp(Next);
+			if (SS.Decks == 0 && SS.TailsCut == 0) break;
 			FHtsRoadNetwork Rep;
 			FHtsTopologyStats TS;
 			HtsNetworkOps::RepairTopology(Cur, Options.Topology, Rep, TS);          // the new nodes where a deck starts and ends get their junction records
 			Cur = MoveTemp(Rep);
 		}
+		if (Stats) Stats->StackDecks = DecksAll;
 		Report(TEXT("stacked legs"), Cur);
 	}
 	if (Options.Cross.bEnabled)
@@ -309,11 +320,97 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		if (Stats) Stats->StructureRamps = NR2;
 	}
 	{
+		// the passes (links, turning areas, snaps) can leave a point a few decimetres outside the landscape that the sanitizing step cut the data to: it is moved onto the border (acceptance N17)
+		const double Lo = Options.Sanity.MinXY, Hi = Options.Sanity.MaxXY;
+		int32 Moved = 0;
+		if (Lo > -1.0e29 && Hi < 1.0e29)
+		{
+			for (FHtsRoad& R : Cur.Roads)
+			{
+				bool bTouched = false;
+				for (FVector3d& P : R.Pts)
+				{
+					const double X = FMath::Clamp(P.X, Lo, Hi), Y = FMath::Clamp(P.Y, Lo, Hi);
+					if (X != P.X || Y != P.Y) { P.X = X; P.Y = Y; bTouched = true; ++Moved; }
+				}
+				if (bTouched) { for (int32 i = R.Pts.Num() - 1; i > 0; --i) { if (FVector2d::DistSquared(HtsXy(R.Pts[i]), HtsXy(R.Pts[i - 1])) < 1e-8) R.Pts.RemoveAt(i); } }
+			}
+			for (FHtsJunction& J : Cur.Junctions) { J.X = FMath::Clamp(J.X, Lo, Hi); J.Y = FMath::Clamp(J.Y, Lo, Hi); }
+		}
+		if (Moved > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network: %d points outside the landscape moved onto its border"), Moved);
+	}
+	{
 		const int32 NM = HtsNetworkOps::DropMicroRoads(Cur);
 		if (NM > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network: %d roads without a course or shorter than 1 m dropped"), NM);
 	}
 	Out = MoveTemp(Cur);
 	Out.Reindex();
+}
+
+int32 FHtsRoadMesher::FlagSpanPads(const FHtsRoadNetwork& Net, TArray<FHtsPadHull>& Hulls)
+{
+	struct FS { float X, Y, Z, Half; int32 Uid; };
+	TArray<FS> S;
+	for (const FHtsRoad& R : Net.Roads)
+	{
+		const double Half = 0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder;
+		double Acc = 0.0, Next = 0.0;
+		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+		{
+			const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+			const double L = FVector2d::Distance(HtsXy(A), HtsXy(B));
+			while (Next <= Acc + L && L > 1e-6)
+			{
+				const FVector3d Q = A + (B - A) * ((Next - Acc) / L);
+				S.Add({ static_cast<float>(Q.X), static_cast<float>(Q.Y), static_cast<float>(Q.Z), static_cast<float>(Half), R.Uid });
+				Next += 2.0;
+			}
+			Acc += L;
+		}
+	}
+	const double GS = 12.0;
+	TMap<uint64, TArray<int32>> Grid;
+	auto Key = [](int32 X, int32 Y) { return (static_cast<uint64>(static_cast<uint32>(X + 1000000)) << 32) | static_cast<uint32>(Y + 1000000); };
+	for (int32 i = 0; i < S.Num(); ++i) Grid.FindOrAdd(Key(FMath::FloorToInt(S[i].X / GS), FMath::FloorToInt(S[i].Y / GS))).Add(i);
+	int32 Flagged = 0;
+	for (FHtsPadHull& H : Hulls)
+	{
+		H.bSpan = false;
+		if (!H.bDeckArm || H.Pts.Num() < 3) continue;
+		double X0 = 1e30, Y0 = 1e30, X1 = -1e30, Y1 = -1e30;
+		for (const FVector2d& P : H.Pts) { X0 = FMath::Min(X0, P.X); Y0 = FMath::Min(Y0, P.Y); X1 = FMath::Max(X1, P.X); Y1 = FMath::Max(Y1, P.Y); }
+		const double Reach = 26.0;
+		const int32 Gx0 = FMath::FloorToInt((X0 - Reach) / GS), Gx1 = FMath::FloorToInt((X1 + Reach) / GS), Gy0 = FMath::FloorToInt((Y0 - Reach) / GS), Gy1 = FMath::FloorToInt((Y1 + Reach) / GS);
+		auto DistToHull = [&H](const FVector2d& Q) -> double
+		{
+			double Best = 1e30; bool bIn = true;
+			for (int32 i = 0; i < H.Pts.Num(); ++i)
+			{
+				const FVector2d A = H.Pts[i], B = H.Pts[(i + 1) % H.Pts.Num()];
+				const FVector2d E = B - A;
+				const double L2 = E.X * E.X + E.Y * E.Y;
+				const double T = L2 < 1e-12 ? 0.0 : FMath::Clamp(FVector2d::DotProduct(Q - A, E) / L2, 0.0, 1.0);
+				Best = FMath::Min(Best, FVector2d::Distance(Q, A + E * T));
+				if (E.X * (Q.Y - A.Y) - E.Y * (Q.X - A.X) < 0.0) bIn = false;
+			}
+			return bIn ? 0.0 : Best;
+		};
+		bool bHit = false;
+		for (int32 Gx = Gx0; Gx <= Gx1 && !bHit; ++Gx) for (int32 Gy = Gy0; Gy <= Gy1 && !bHit; ++Gy)
+		{
+			const TArray<int32>* L = Grid.Find(Key(Gx, Gy));
+			if (!L) continue;
+			for (int32 si : *L)
+			{
+				const FS& B = S[si];
+				const double Dz = H.Z - B.Z;
+				if (Dz < 3.0 || H.ArmUids.Contains(B.Uid)) continue;
+				if (DistToHull(FVector2d(B.X, B.Y)) < 0.8 * Dz + B.Half + 2.0) { bHit = true; break; }
+			}
+		}
+		if (bHit) { H.bSpan = true; ++Flagged; }
+	}
+	return Flagged;
 }
 
 bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, FHtsRoadNetwork* OutPrepared, TArray<FHtsPadHull>* OutPadHulls)

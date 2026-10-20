@@ -44,6 +44,12 @@ int32 UHtsWorldGenCommandlet::Main(const FString& Params)
 	return 2;
 }
 
+int32 HtsCommands::RunTask(const FString& Name, const FString& Params)
+{
+	if (int32 (**Fn)(const FString&) = Tasks().Find(Name.ToLower())) return (*Fn)(Params);
+	return -1;
+}
+
 int32 HtsCommands::NetworkInfo(const FString& Params)
 {
 	FString File;

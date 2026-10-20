@@ -16,7 +16,7 @@ Triangles are emitted with the geometric normal (cross(B-A, C-A) in editor coord
 winding (the engine's front face is the other one). Positions are cell-local (cm), the cell actor sits at the cell origin.
 Usage: python -I Tools/roads/gen_roads.py [--out DIR] [--roads N] [--no-condition]
 """
-import collections, json, math, os, struct, sys, time
+import collections, hashlib, json, math, os, struct, sys, time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,12 +26,40 @@ import geo, mapspec as ms
 from roadspec import CLASSES, CELL_M, SKIRT_M
 from condition import Condition, smoothstep
 import padgeom
+import padgs
 
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+GEN = geo.GEN
 MAT_SLOTS = ['NH', 'SH', 'MDR', 'ODR', 'VIL', 'TRK', 'JUNCTION', 'SKIRT', 'STRUCT',
              'JUNCTION_NH', 'JUNCTION_SH', 'JUNCTION_MDR', 'JUNCTION_ODR', 'JUNCTION_VIL', 'JUNCTION_TRK']      # the last six: a pad has the surface of the best road that meets there, no markings
 SLOT_ID = {n: i for i, n in enumerate(MAT_SLOTS)}
 PAD_SLOT = ['JUNCTION']          # slot of the pad being built (set by main before every pad)
+USE_THROUGH = '--no-through' not in sys.argv     # pads with a through road are built as a ribbon plus side mouths (add_pad_v4)
+RIBBON_OUT = []                  # centre lines of the ribbon pads (for the terrain carve: the ground must follow them, they leave the hull of their rows)
+PAD_JOBS = None                  # a list to receive a job for every pad (HTS_PADJOBS=file): the editor builds the pad outlines with Geometry Script
+ROADS_FULL = {}                  # uid -> road, untrimmed (the pad jobs carry the centre line of every arm)
+
+
+def _pad_job(jn, c0, arms):
+    out = []
+    for a in arms:
+        road = ROADS_FULL.get(a['uid'])
+        prof = []
+        if road is not None:
+            pts = road['pts'] if a['atstart'] else road['pts'][::-1]
+            acc = 0.0
+            for i, q in enumerate(pts):
+                if i:
+                    acc += math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1])
+                if acc > 60.0:
+                    break
+                prof.append([round(float(q[0]), 2), round(float(q[1]), 2), round(float(q[2]), 2)])
+        out.append(dict(uid=a['uid'], cls=int(a['cls']), half=float(a['half']), atstart=bool(a['atstart']), d=[float(a['d'][0]), float(a['d'][1])],
+                        rowp=np.round(a['rowp'], 3).tolist(), rowc=np.round(a['rowc']).astype(int).tolist(), prof=prof, slot=int(a['slot']) if isinstance(a['slot'], (int, np.integer)) else str(a['slot'])))
+    job = dict(x=float(jn['x']), y=float(jn['y']), z=float(jn['z']), r=float(jn['r']), arms=out)
+    job['sig'] = _job_sig(job)
+    return job
+
+
 PAD_DEBUG = None                 # a dict to receive the arms and outline of the next pad (diagnostics: Tools/roads/dbg_pad.py)
 
 
@@ -43,6 +71,7 @@ def pad_slot(ends):
     return name if name in SLOT_ID else 'JUNCTION'
 TAPER_M = 6.0           # surface damage fades out over this distance at the road ends, so the ends meet the junction pads exactly
 PAD_KIND = collections.Counter()
+PAD_LOG = []                     # (kind, x, y, r, arms, tris) of every pad (dev only: HTS_PADLOG=file writes it)
 MAX_DAMAGE_DEPTH_M = 0.20  # the ground sits 0.45 m under the design surface (carve.py SINK_M): potholes and crumbled edges (plus the 0.13 m crown / shoulder fall) stay above it
 BRIDGE_FASCIA_M = 0.9   # a bridge deck's visible girder / slab edge under the carriageway (a road's apron is SKIRT_M)
 SKIRT_MAX_M = 8.0       # a road edge standing on a drop gets a wall down to the ground this deep at most (hairpin legs squeezed 1:19, cut faces)
@@ -135,7 +164,7 @@ class Strip:
         hw = road['width'] * 0.5
         half = hw + spec['shoulder']
         crown = spec['crown']
-        seed = (idx * 7919 + int(base[0, 0] * 13) + int(base[0, 1] * 17)) & 0xFFFFFFFF
+        seed = ((road.get('uid') if road.get('uid') is not None else idx) * 7919 + 104729) & 0xFFFFFFFF
         self.bridge = bool(road.get('bridge'))
         self.skirt = BRIDGE_FASCIA_M if self.bridge else SKIRT_M          # a bridge deck shows a girder fascia, a road a short apron
         ncol = spec.get('cols', 13)
@@ -539,6 +568,38 @@ def _skirt_quad(cells, p0, p1, outward_from):
     return 2
 
 
+def _skirt_edges(cells, P0, P1, ref):
+    """Aprons under many edges at once (P0, P1: (m, 3) end points; ref: (m, 2) a point on the inner side of every edge): the quads of _skirt_quad in one cells.add."""
+    P0 = np.asarray(P0, np.float64).reshape(-1, 3); P1 = np.asarray(P1, np.float64).reshape(-1, 3); ref = np.asarray(ref, np.float64).reshape(-1, 2)
+    e = (P1 - P0)[:, :2]
+    L = np.hypot(e[:, 0], e[:, 1])
+    ok = L >= 0.02
+    if not ok.any():
+        return 0
+    P0 = P0[ok]; P1 = P1[ok]; ref = ref[ok]; e = e[ok]; L = L[ok]
+    m = len(P0)
+    mid = 0.5 * (P0[:, :2] + P1[:, :2])
+    o = np.stack([e[:, 1], -e[:, 0]], 1) / L[:, None]
+    flip = ((o * (mid - ref)).sum(1) < 0.0)
+    o[flip] = -o[flip]
+    d0 = skirt_depths(P0); d1 = skirt_depths(P1)
+    z0 = np.zeros(m)
+    SP = np.zeros((4 * m, 3))
+    SP[0::4] = P0; SP[1::4] = P1
+    SP[2::4] = P0 - np.column_stack([z0, z0, d0]); SP[3::4] = P1 - np.column_stack([z0, z0, d1])
+    SN = np.zeros((4 * m, 3)); SN[:, :2] = np.repeat(o, 4, axis=0)
+    SUV = np.zeros((4 * m, 2)); SUV[1::4, 1] = L; SUV[2::4, 0] = d0; SUV[3::4, 0] = d1; SUV[3::4, 1] = L
+    SC = np.zeros((4 * m, 4), np.uint8); SC[:, 3] = 255; SC[:, 1] = 255; SC[:, 2] = 255; SC[:, 0] = 100
+    cr = np.cross(SP[1::4] - SP[0::4], SP[3::4] - SP[0::4])[:, :2]
+    bad = ((cr * o).sum(1) < 0.0)
+    base = (4 * np.arange(m))[:, None]
+    t1 = np.where(bad[:, None], np.array([[0, 3, 1]]), np.array([[0, 1, 3]])) + base
+    t2 = np.where(bad[:, None], np.array([[0, 2, 3]]), np.array([[0, 3, 2]])) + base
+    tris = np.concatenate([t1, t2], axis=0)
+    cells.add(Cells.key(mid[0, 0], mid[0, 1]), SP, SN, SUV, SC, tris, 'SKIRT')
+    return 2 * m
+
+
 def add_pad_v2(cells, jn, ends):
     """Junction made the way a road builder lays it: every arm's ribbon is carried on to the closest point to the junction centre
     (the crown fades to flat there), a small core polygon joins the inner ends, and each corner between two neighbouring arms gets a
@@ -864,7 +925,7 @@ def _pad_corner(A, B, pa, pb, c0, loose):
     return _round_corner(pa[:2], X, pb[:2], FILLET_MAX_M)
 
 
-def _pad_ribbon(cells, arms, c0):
+def _pad_ribbon_try(cells, arms, c0, geom=None, dry=False, export=True, tsc=1.1):
     """A pad with exactly two arms is a bend or a missing stretch of one road: it is built as a ribbon along a smooth curve from one end row to the other
     (leaving each in its road's own direction), five columns like the road strips, the width, height and colour blended from row to row. No polygon corners,
     so no spikes, notches or slabs, and a sharp turn gets a real curve. Returns the triangle count, 0 when the ribbon would fold over itself (the curve is
@@ -880,7 +941,7 @@ def _pad_ribbon(cells, arms, c0):
     offA = np.array([float((A['rowp'][k][:2] - EA[:2]) @ nA) for k in kA])
     offB = np.array([float((B['rowp'][k][:2] - EB[:2]) @ nB) for k in kB])
     P0 = EA[:2]; P1 = EB[:2]
-    T0 = dA * D * 1.1; T1 = -dB * D * 1.1
+    T0 = dA * D * tsc; T1 = -dB * D * tsc
     n = max(5, int(math.ceil(D / 1.5)) + 1)
     t = np.linspace(0.0, 1.0, n)
     h00 = 2 * t ** 3 - 3 * t ** 2 + 1; h10 = t ** 3 - 2 * t ** 2 + t; h01 = -2 * t ** 3 + 3 * t ** 2; h11 = t ** 3 - t ** 2
@@ -925,14 +986,323 @@ def _pad_ribbon(cells, arms, c0):
     UV[..., 0] = half_i[:, None] + off
     UV[..., 1] = v_i[:, None]
     UV = UV.reshape(-1, 2)
+    if geom is not None:
+        geom.update(V=V, C=C, nl=nl, off=off, CC=CC, n=n)
+    if dry:
+        return 1
     best = A if A['cls'] <= B['cls'] else B
+    zc_ = Z[:, 2]
+    keep_ = np.unique(np.concatenate([np.arange(0, n, 2), [n - 1]]))
+    if export:                                                                        # the terrain carve flattens it as a road of its own (build 32: 3,143 ribbons made the carve 5 times slower)
+        RIBBON_OUT.append(dict(cls=int(best['cls']), width=float(max(1.0, 2.0 * float(np.mean(half_i)) - 2.0 * CLASSES[int(best['cls'])]['shoulder'])),
+                               pts=[[round(float(C[i, 0]), 2), round(float(C[i, 1]), 2), round(float(zc_[i]), 2)] for i in keep_], uids=[int(A['uid']), int(B['uid'])]))
     Nn = np.tile([0.0, 0.0, 1.0], (len(PP), 1))
     key = Cells.key(0.5 * (EA[0] + EB[0]), 0.5 * (EA[1] + EB[1]))
     cells.add(key, PP, Nn, UV, colour, np.array(_tri_up(PP, tris)), best['slot'])
     ntri = len(tris)
-    for i in range(n - 1):                                                            # aprons along both long sides (the rows are the seams with the road strips)
-        for k in (0, 4):
-            ntri += _skirt_quad(cells, V[i, k], V[i + 1, k], C[i])
+    for k in (0, 4):                                                                  # aprons along both long sides (the rows are the seams with the road strips)
+        ntri += _skirt_edges(cells, V[:-1, k], V[1:, k], C[:-1])
+    return ntri
+
+
+RIBBON_TSC = (1.1, 1.7, 2.4)         # tangent lengths (share of the distance between the rows) tried for a ribbon: a longer one makes a wider loop (a hairpin apex, 96 slabs of build 33's test)
+
+
+def _pad_ribbon(cells, arms, c0, geom=None, dry=False, export=True):
+    """The ribbon of a pad (see _pad_ribbon_try): when the curve between the two rows would turn tighter than the road is wide (a hairpin apex: the two legs leave the pad side by side)
+    it is tried again with a longer tangent, i.e. a wider loop that stays a drivable curve instead of falling back to a wedge slab."""
+    for tsc in RIBBON_TSC:
+        r = _pad_ribbon_try(cells, arms, c0, geom, dry, export, tsc)
+        if r:
+            return r
+    return 0
+
+
+PATCH_DEBUG = None                    # a list to receive the outline of every mouth (diagnostics: scratch/dbg_through.py)
+THROUGH_WHY = collections.Counter()   # why a through pad was not built (statistics for the log)
+
+
+def _why(msg):
+    THROUGH_WHY[msg] += 1
+    return None
+
+
+THROUGH_MIN_SEP_DEG = 110.0     # two arms of a pad that leave its centre at least this far apart (110 degrees = a bend of up to 70) are ONE road passing through it
+THROUGH_EXPORT_SEP_DEG = 135.0  # a through ribbon whose arms leave the centre less than this far apart (a bend of more than 45 degrees) is also carved as a road of its own
+THROUGH_BEND_MIN_DEG = 55.0     # the best-class pair of a pad is the through road when its arms leave the centre at least this far apart (a bend of up to 125 degrees)
+PATCH_FLARE_M = 3.2             # the mouth of a side road flares out along the through road's edge by this much on each side (the kerb returns)
+PATCH_MAX_SIDE = 3
+
+
+THROUGH_MIN_SIN = float(os.environ.get('HTS_THROUGH_MIN_SIN', '0.45'))          # a side road leaves the through road at least this steeply (sin of the angle, 27 degrees): shallower ones are forks and keep the polygon pad
+MERGE_ROW_GAP_M = 6.0           # two side roads on one side become one mouth only when their end rows are this close
+
+
+def _through_line(angs, pair):
+    """Unit direction of the through road at the pad (from the outward directions of the two arms of the pair), None when the arms leave in nearly the same direction."""
+    oa = np.array([math.cos(angs[pair[0]]), math.sin(angs[pair[0]])]); ob = np.array([math.cos(angs[pair[1]]), math.sin(angs[pair[1]])])
+    tl = oa - ob; nt = float(np.hypot(*tl))
+    return None if nt < 0.3 else tl / nt
+
+
+def _side_angles(angs, pair, tl):
+    """{arm index: (sin, |cos|)} of the angle between every side arm and the through line."""
+    out = {}
+    for k, a in enumerate(angs):
+        if k in pair: continue
+        c, s = math.cos(a), math.sin(a)
+        out[k] = (abs(c * tl[1] - s * tl[0]), abs(c * tl[0] + s * tl[1]))
+    return out
+
+
+def _pair_index(angs, clss):
+    """Indices (i, j) of the two arms that are one road passing through the pad: exactly two arms of the best class (the road, however sharply it bends: at least
+    THROUGH_BEND_MIN_DEG apart), else the straightest pair that leaves the centre THROUGH_MIN_SEP_DEG or more apart, best class first. None for a fork."""
+    top = min(clss)
+    ids = [k for k, c in enumerate(clss) if c == top]
+    if len(ids) == 2:
+        sep = abs((angs[ids[0]] - angs[ids[1]] + math.pi) % (2.0 * math.pi) - math.pi)
+        if sep >= math.radians(THROUGH_BEND_MIN_DEG): return (ids[0], ids[1])
+    best = None
+    for i in range(len(angs)):
+        for j in range(i + 1, len(angs)):
+            sep = abs((angs[i] - angs[j] + math.pi) % (2.0 * math.pi) - math.pi)
+            if sep < math.radians(THROUGH_MIN_SEP_DEG): continue
+            key = (max(clss[i], clss[j]), -sep)
+            if best is None or key < best[0]: best = (key, i, j)
+    return None if best is None else (best[1], best[2])
+
+
+def _through_pair(arms):
+    """The two arms of a pad that are one road passing through it (the highway of a T, the main road of a crossing): of the pairs that leave the centre at
+    THROUGH_MIN_SEP_DEG or more apart the one whose worse class is best, then the straightest. None when there is no such pair (a fork)."""
+    return _pair_index([a['ang'] for a in arms], [a['cls'] for a in arms])
+
+
+def _arm_on_ribbon(S, geom):
+    """Where a side arm meets the through ribbon: dict(side, kedge, rowp (oriented along the ribbon), rowc, iA, iB, S) or a reason string. The two corners of its end
+    row are carried along the road's own edge lines (the direction the road travels) to the ribbon's edge: that is where the pavement of the side road meets it."""
+    V = geom['V']; Cc = geom['C']; nl = geom['nl']; off = geom['off']; n = geom['n']
+    rowp = np.array(S['rowp'], np.float64); rowc = np.array(S['rowc'], np.float64)
+    P2 = rowp[2][:2]
+    m = int(np.argmin(np.hypot(Cc[:, 0] - P2[0], Cc[:, 1] - P2[1])))
+    if m < 1 or m > n - 2:
+        return 'side road meets the ribbon at its end'
+    lat = float((P2 - Cc[m]) @ nl[m])
+    side = 1.0 if lat > 0.0 else -1.0
+    kedge = int(np.argmax(off[m])) if side > 0 else int(np.argmin(off[m]))
+    hedge = abs(float(off[m][kedge]))
+    if abs(lat) < hedge + 0.3:
+        return 'side row lies on the ribbon'
+    Q = V[:, kedge, :]
+    dS = np.array(S['d'], np.float64); dS = dS / max(float(np.hypot(*dS)), 1e-9)
+
+    def hit(P):
+        rel = Q[:, :2] - P[:2]
+        ahead = rel @ dS
+        perp = np.abs(rel[:, 0] * dS[1] - rel[:, 1] * dS[0])
+        ok = (ahead > -0.3) & (ahead < 30.0)
+        if not ok.any():
+            return int(np.argmin(np.hypot(rel[:, 0], rel[:, 1])))
+        return int(np.argmin(np.where(ok, perp + 0.02 * ahead, 1e9)))
+    iA = hit(rowp[0]); iB = hit(rowp[4])
+    if iA > iB:
+        rowp = rowp[::-1].copy(); rowc = rowc[::-1].copy(); iA, iB = iB, iA
+    if iA < 1 or iB > n - 2 or iB - iA < 1:
+        return 'mouth does not fit between the rows'
+    return dict(side=side, kedge=kedge, rowp=rowp, rowc=rowc, iA=iA, iB=iB, S=S)
+
+
+def _pad_patch(Ss, geom, c0, flare=None):
+    """The mouth of one side road (or of two neighbouring side roads on the same side, merged: the pavement between them is paved) on the through ribbon: the polygon
+    between the end row(s) and the ribbon's edge, flared out along the edge by `flare` metres on each side with a kerb return. Three tries per mouth: curved kerb
+    returns, straight ones, no flare. Returns dict(P (m, 3), C (m, 4), free (m,) edge flags, tris, slot, ctr) or None (the reason is counted in THROUGH_WHY)."""
+    flare = PATCH_FLARE_M if flare is None else flare
+    V = geom['V']; Cc = geom['C']; nl = geom['nl']; off = geom['off']; CC = geom['CC']; n = geom['n']
+    infos = []
+    for S in Ss:
+        r = _arm_on_ribbon(S, geom)
+        if isinstance(r, str):
+            return _why(r)
+        infos.append(r)
+    infos.sort(key=lambda d: d['iA'])
+    if len(infos) == 2 and (infos[0]['side'] != infos[1]['side'] or infos[0]['kedge'] != infos[1]['kedge'] or infos[1]['iA'] <= infos[0]['iB']):
+        return _why('two side roads cannot be merged')
+    side = infos[0]['side']; kedge = infos[0]['kedge']
+    Q = V[:, kedge, :]
+    iA = infos[0]['iA']; iB = infos[-1]['iB']
+    sp = float(np.mean(np.hypot(*np.diff(Q[:, :2], axis=0).T)))
+    nf0 = max(0, int(round(flare / max(sp, 0.5))))
+    ccen = lambda j: CC[j, 2].astype(np.float64)
+    first, last = infos[0], infos[-1]
+    dS_a = np.array(first['S']['d'], np.float64); dS_a = dS_a / max(float(np.hypot(*dS_a)), 1e-9)
+    dS_b = np.array(last['S']['d'], np.float64); dS_b = dS_b / max(float(np.hypot(*dS_b)), 1e-9)
+
+    def kerb(Pc, jq, iq, dS, curved):
+        if not curved or jq == iq:
+            return np.zeros((0, 3))
+        t = Q[min(iq + 1, n - 1), :2] - Q[max(iq - 1, 0), :2]; t = t / max(float(np.hypot(*t)), 1e-9)
+        den = dS[0] * (-t[1]) - dS[1] * (-t[0])
+        mid = 0.5 * (Pc[:2] + Q[jq, :2])
+        if abs(den) < 0.08:
+            X = mid
+        else:
+            rhs = Q[iq, :2] - Pc[:2]
+            a = (rhs[0] * (-t[1]) - rhs[1] * (-t[0])) / den
+            X = mid if (a < 0.05 or a > 12.0) else Pc[:2] + a * dS
+        u = np.linspace(0.0, 1.0, 7)[1:-1][:, None]
+        xy = (1 - u) ** 2 * Pc[:2] + 2 * u * (1 - u) * X + u ** 2 * Q[jq, :2]
+        z = Pc[2] * (1 - u[:, 0]) + Q[jq, 2] * u[:, 0]
+        return np.column_stack([xy, z])
+
+    last_why = 'mouth outline crosses itself'
+    for mode in (0, 1, 2):                                         # curved kerb returns, straight ones, no flare at all
+        nf = 0 if mode == 2 else nf0
+        jA = max(iA - nf, 1); jB = min(iB + nf, n - 2)
+        kb = kerb(last['rowp'][4], jB, iB, dS_b, mode == 0)
+        ka = kerb(first['rowp'][0], jA, iA, dS_a, mode == 0)[::-1]
+        chain = [Q[j] for j in range(jB, jA - 1, -1)]
+        ring = []; col = []
+        for k, d in enumerate(infos):
+            ring += [d['rowp'][q] for q in range(5)]; col += [d['rowc'][q] for q in range(5)]
+        ring += list(kb) + chain + list(ka)
+        sc_ = np.mean([d['rowc'][2] for d in infos], axis=0)                                   # centre colour of the side road(s): the whole mouth looks like the side road
+        col += [sc_] * len(kb) + [sc_] * len(chain) + [sc_] * len(ka)
+        P = np.array(ring, np.float64); C = np.array(col, np.float64)
+        nr = 5 * len(infos); nk = len(kb); nc_ = len(chain)
+        free = np.zeros(len(P), bool)                              # free[i]: the edge i -> i + 1 needs an apron
+        if len(infos) == 2:
+            free[4] = True                                         # the paved wedge between the two side roads
+        free[nr - 1:nr + nk] = True                                # last row end -> kerb -> ribbon edge
+        free[nr + nk + nc_ - 1:] = True                            # ribbon edge -> kerb -> first row end (the closing edge included)
+        if PATCH_DEBUG is not None:
+            PATCH_DEBUG.append(dict(ring=P.copy(), Q=Q.copy(), rowp=first['rowp'].copy(), V=V.copy(), kedge=kedge, ok=is_simple(P[:, :2]), mode=mode))
+        if not is_simple(P[:, :2]):
+            last_why = 'mouth outline crosses itself'
+            continue
+        bad = False
+        for i in list(range(nr + nk)) + list(range(nr + nk + nc_, len(P))):
+            mm = int(np.argmin(np.hypot(Cc[:, 0] - P[i, 0], Cc[:, 1] - P[i, 1])))
+            lt = float((P[i, :2] - Cc[mm]) @ nl[mm])
+            if lt * side < abs(float(off[mm][kedge])) - 0.15:
+                bad = True; break
+        if bad:
+            last_why = 'mouth reaches into the ribbon'
+            continue
+        tris = ear_clip(P[:, :2])
+        if not tris:
+            last_why = 'mouth ear clip failed'
+            continue
+        best = min(infos, key=lambda d: d['S']['cls'])['S']
+        name = 'JUNCTION_' + best['slot']
+        return dict(P=P, C=C, free=free, tris=tris, slot=name if name in SLOT_ID else 'JUNCTION', ctr=P[:, :2].mean(axis=0), infos=infos)
+    return _why(last_why)
+
+
+def _rings_overlap(P1, P2):
+    n1, n2 = len(P1), len(P2)
+    for i in range(n1):
+        for j in range(n2):
+            if segments_cross(P1[i, :2], P1[(i + 1) % n1, :2], P2[j, :2], P2[(j + 1) % n2, :2]):
+                return True
+    return False
+
+
+def _pad_through(cells, arms, c0, pair):
+    """A pad where one road passes through (a highway with a side lane, a crossing): the through road is ONE ribbon from the end row of one arm to the end row of the other
+    (the 2-arm ribbon: its own surface, lane lines and edge lines run on), every other arm is a flared mouth on the ribbon's edge (`_pad_patch`). Mouths that overlap get
+    shorter kerb returns, then none; two on one side whose end rows are close become one. Nothing is built unless the ribbon and every mouth work out; returns the
+    triangle count, 0 to fall back to the polygon pad."""
+    A, B = arms[pair[0]], arms[pair[1]]
+    side = [a for k, a in enumerate(arms) if k not in pair]
+    if len(side) > PATCH_MAX_SIDE:
+        _why('too many side arms'); return 0
+    angs = [a['ang'] for a in arms]
+    tl = _through_line(angs, pair)
+    if tl is None:
+        _why('through arms leave in the same direction'); return 0
+    if any(v[0] < THROUGH_MIN_SIN for v in _side_angles(angs, pair, tl).values()):
+        _why('side road too shallow (a fork)'); return 0
+    geom = {}
+    if not _pad_ribbon(None, [A, B], c0, geom, dry=True):
+        _why('through ribbon does not work out'); return 0
+    patches = []
+    for fl in (PATCH_FLARE_M, 0.5 * PATCH_FLARE_M, 0.0):
+        patches = []
+        for S in side:
+            pt = _pad_patch([S], geom, c0, fl)
+            if pt is None:
+                return 0
+            patches.append((S, pt))
+        over = [(i, j) for i in range(len(patches)) for j in range(i + 1, len(patches)) if _rings_overlap(patches[i][1]['P'], patches[j][1]['P'])]
+        if not over:
+            break
+    if over:
+        if len(over) > 1:
+            _why('two mouths overlap'); return 0
+        i, j = over[0]
+        ra = patches[i][1]['infos'][0]['rowp']; rb = patches[j][1]['infos'][0]['rowp']
+        gap = min(float(np.hypot(*(ra[q][:2] - rb[r][:2]))) for q in (0, 4) for r in (0, 4))
+        if gap > MERGE_ROW_GAP_M:
+            _why('two mouths overlap'); return 0
+        merged = _pad_patch([patches[i][0], patches[j][0]], geom, c0)
+        if merged is None:
+            return 0
+        patches = [p for k, p in enumerate(patches) if k not in (i, j)] + [(None, merged)]
+        for a in range(len(patches)):
+            for b in range(a + 1, len(patches)):
+                if _rings_overlap(patches[a][1]['P'], patches[b][1]['P']):
+                    _why('two mouths overlap'); return 0
+    sep_ab = abs((A['ang'] - B['ang'] + math.pi) % (2.0 * math.pi) - math.pi)
+    ntri = _pad_ribbon(cells, [A, B], c0, export=sep_ab < math.radians(THROUGH_EXPORT_SEP_DEG))      # only a sharp bend can leave the pad's hull: a straight through ribbon is carved with the pad
+    if not ntri:
+        return 0
+    for _, pt in patches:
+        P = pt['P']
+        N = np.tile([0.0, 0.0, 1.0], (len(P), 1))
+        UV = P[:, :2] - c0[None, :]
+        key = Cells.key(pt['ctr'][0], pt['ctr'][1])
+        cells.add(key, P, N, UV, pt['C'].astype(np.uint8), np.array(_tri_up(P, pt['tris'])), pt['slot'])
+        ntri += len(pt['tris'])
+        idx = np.flatnonzero(pt['free'])
+        if len(idx):
+            ntri += _skirt_edges(cells, P[idx], P[(idx + 1) % len(P)], np.tile(pt['ctr'], (len(idx), 1)))
+    return ntri
+
+
+PAD_GS = {}                      # (x, y) of a pad -> its outline made by Geometry Script (HTS_PADGS=file)
+
+
+def _job_sig(job):
+    h = hashlib.md5()
+    h.update(('%.2f,%.2f,%.1f' % (job['x'], job['y'], job['r'])).encode())
+    for a in job['arms']:
+        h.update(('%s|%d|%.2f' % (a['uid'], a['cls'], a['half'])).encode())
+        for p in a['rowp']:
+            h.update(('%.2f,%.2f,%.2f;' % tuple(p)).encode())
+        for p in a['prof'][:14]:
+            h.update(('%.1f,%.1f,%.1f;' % tuple(p)).encode())
+    return h.hexdigest()[:16]
+
+
+def add_pad_gs(cells, jn, job):
+    """A pad from its Geometry Script outline: the union of the roads that run into it, rounded off (kerb returns), cut where it would spill over a strip; vertices carry the heights and colours of
+    the arms (padgs.prepare), the seams to the strips are exact. Returns the triangle count, 0 when there is no outline for this pad (or it no longer matches the roads)."""
+    res = PAD_GS.get((round(jn['x'], 1), round(jn['y'], 1)))
+    if res is None or res.get('sig') != job['sig'] or 'verts' not in res:
+        return 0
+    d = padgs.prepare(res, job)
+    if d is None:
+        return 0
+    P, C, T = d['P'], d['C'], d['tris']
+    c0 = np.array([jn['x'], jn['y']], np.float64)
+    UV = P[:, :2] - c0[None, :]
+    N = np.tile([0.0, 0.0, 1.0], (len(P), 1))
+    cells.add(Cells.key(c0[0], c0[1]), P, N, UV, C, np.array(_tri_up(P, [tuple(int(v) for v in t) for t in T])), PAD_SLOT[0])
+    ntri = len(T)
+    if d['edges']:
+        ed = d['edges']
+        ntri += _skirt_edges(cells, [P[i] for i, j, k in ed], [P[j] for i, j, k in ed], [P[k][:2] for i, j, k in ed])
     return ntri
 
 
@@ -961,8 +1331,11 @@ def add_pad_v4(cells, jn, ends):
         extra = (st.road.get('_trim') or (0.0, 0.0))[0 if atstart else 1]
         if float(np.hypot(*(E - c0))) > min(PAD_MAX_ARM_M + EXTRA_MAX_M, float(jn['r']) + 8.0 + extra):      # a road that stops far from the centre is not paved over: it gets its own end
             continue
-        arms.append(dict(d=d, ang=ang, half=float(st.half), rowp=V[order], rowc=Cc[order], slot=st.slot, cls=st.cls, atstart=bool(atstart),
+        arms.append(dict(d=d, ang=ang, half=float(st.half), rowp=V[order], rowc=Cc[order], slot=st.slot, cls=st.cls, atstart=bool(atstart), uid=st.road.get('uid'),
                          s_row=float(st.s[0] if atstart else st.s[-1])))
+    job = _pad_job(jn, c0, arms) if (PAD_JOBS is not None or PAD_GS) else None
+    if PAD_JOBS is not None:
+        PAD_JOBS.append(job)
     if len(arms) < 2:
         return -1                                                        # fewer than two arms within reach: no pad (the arms get rounded ends)
     if len(arms) == 2:                                                   # a bend, or the missing stretch of one road: a ribbon along a smooth curve
@@ -970,6 +1343,20 @@ def add_pad_v4(cells, jn, ends):
         if t_r:
             PAD_KIND['v4 ribbon'] += 1
             return t_r
+    if 3 <= len(arms) <= 5 and USE_THROUGH:                              # a through road with side roads: the road runs on as one ribbon, the side roads open into it
+        pair = _through_pair(arms)
+        if pair is None:
+            _why('no through pair (a fork)')
+        else:
+            t_t = _pad_through(cells, arms, c0, pair)
+            if t_t:
+                PAD_KIND['v4 through'] += 1
+                return t_t
+    if PAD_GS and job is not None:
+        t_g = add_pad_gs(cells, jn, job)
+        if t_g:
+            PAD_KIND['v4 gs'] += 1
+            return t_g
     arms.sort(key=lambda a: a['ang'])
     n = len(arms)
     for loose in (False, True):
@@ -1027,6 +1414,66 @@ def add_pad_v4(cells, jn, ends):
             continue
         ntri += _skirt_quad(cells, P[i], P[j], c0)
     return ntri
+
+
+TIP_LEN_M = 12.0                 # a lane or track that ends in the open narrows and fades into the ground over this length (a clean half disc looked like a mistake)
+TIP_ROWS = np.array([0.0, 0.18, 0.40, 0.66, 1.0])      # row distances (share of the length) ...
+TIP_WIDTH = np.array([1.0, 0.86, 0.64, 0.38, 0.0])     # ... and the share of the road's width left there (0 = the point)
+
+
+def add_tip(cells, st, atstart):
+    """The end of a lane or track in the open (class 3 and below): the surface narrows to a point over TIP_LEN_M and settles on the ground (its edges turn to dirt, the wear and
+    the gravel blend fade), like a worn track that peters out in a field. Rows follow the ground, starting from the height of the road's own end row."""
+    V = st.V[0] if atstart else st.V[-1]
+    t = st.t[0] if atstart else st.t[-1]
+    out = -t if atstart else t
+    n2 = np.array([-t[1], t[0]])
+    nc = len(V)
+    cols = np.unique(np.round(np.linspace(0, nc - 1, 5)).astype(int))
+    if len(cols) < 5:
+        return 0
+    ctr = V[nc // 2].copy()
+    half = st.half
+    lat = np.array([float(np.dot(V[c][:2] - ctr[:2], n2)) for c in cols])             # lateral offsets of the end row's columns
+    s_rows = TIP_ROWS * TIP_LEN_M
+    rows = np.zeros((len(s_rows), len(cols), 3))
+    for k, sr in enumerate(s_rows):
+        for j in range(len(cols)):
+            q = ctr[:2] + out * sr + n2 * (lat[j] * TIP_WIDTH[k])
+            rows[k, j, 0], rows[k, j, 1] = q[0], q[1]
+    gz = GROUND.at_many(rows[..., 0].reshape(-1), rows[..., 1].reshape(-1)).reshape(rows.shape[:2]) if GROUND is not None else np.tile(ctr[2], rows.shape[:2])
+    g0 = np.array([float(GROUND.at(V[c][0], V[c][1])) if GROUND is not None else ctr[2] for c in cols])
+    delta = np.array([V[c][2] for c in cols]) - g0                                        # how far the end row stands above the ground
+    for k, sr in enumerate(s_rows):
+        fade = float(smoothstep(0.0, 6.0, sr))
+        rows[k, :, 2] = gz[k] + 0.03 + delta * (1.0 - fade)
+    rows[0, :, 2] = np.array([V[c][2] for c in cols])                                    # the first row IS the road's end row
+    nr = len(s_rows); ncl = len(cols)
+    P = rows.reshape(-1, 3)
+    N = np.tile([0.0, 0.0, 1.0], (len(P), 1))
+    UV = np.zeros((nr, ncl, 2))
+    UV[..., 0] = (lat[None, :] * TIP_WIDTH[:, None] + half)
+    s_end = float(st.s[0] if atstart else st.s[-1]); sgn = -1.0 if atstart else 1.0
+    UV[..., 1] = (s_end + sgn * s_rows)[:, None]
+    UV = UV.reshape(-1, 2)
+    base = np.array([st.C[0 if atstart else -1, c] for c in cols], np.float64)            # colours of the end row
+    C = np.zeros((nr, ncl, 4))
+    for k in range(nr):
+        f = TIP_ROWS[k]
+        C[k] = base
+        C[k, :, 0] = base[:, 0] * (1.0 - f)                                              # wear fades
+        C[k, :, 1] = np.minimum(255.0, base[:, 1] + (255.0 - base[:, 1]) * min(1.0, 1.4 * f))   # edge dirt grows
+        C[k, :, 2] = np.minimum(255.0, base[:, 2] + (255.0 - base[:, 2]) * f)            # gravel / dirt blend grows
+        C[k, :, 3] = 255.0
+    C = C.reshape(-1, 4).astype(np.uint8)
+    tris = []
+    for k in range(nr - 1):
+        for j in range(ncl - 1):
+            a, b, c, d = k * ncl + j, k * ncl + j + 1, (k + 1) * ncl + j, (k + 1) * ncl + j + 1
+            tris.append((a, b, d)); tris.append((a, d, c))
+    key = Cells.key(ctr[0] + out[0] * 0.5 * TIP_LEN_M, ctr[1] + out[1] * 0.5 * TIP_LEN_M)
+    cells.add(key, P, N, UV, C, np.array(_tri_up(P, tris)), st.slot)
+    return len(tris)
 
 
 def add_cap(cells, st, atstart):
@@ -1142,6 +1589,34 @@ def _oriented(cells, key, rows, slot, colour, toward):
     return len(tris)
 
 
+PIER_BLOCK = [None]            # hash of the road centre lines: a bridge pier is never built on another road (a deck over a hairpin leg)
+
+
+def _build_pier_block(strips):
+    h = collections.defaultdict(list)
+    for st in strips:
+        if st.road.get('tunnel'):
+            continue
+        t = np.arange(0.0, float(st.s[-1]) + 1e-6, 3.0)
+        xs = np.interp(t, st.s, st.p[:, 0]); ys = np.interp(t, st.s, st.p[:, 1])
+        for x, y in zip(xs, ys):
+            h[(int(x // 24.0), int(y // 24.0))].append((id(st), float(x), float(y), float(st.half)))
+    return h
+
+
+def _pier_blocked(st, x, y, margin=2.4):
+    h = PIER_BLOCK[0]
+    if h is None:
+        return False
+    gi, gj = int(x // 24.0), int(y // 24.0)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            for sid, sx, sy, hf in h.get((gi + di, gj + dj), ()):
+                if sid != id(st) and math.hypot(sx - x, sy - y) < hf + margin:
+                    return True
+    return False
+
+
 def add_bridge(cells, st, ground):
     """Bridge deck structure: an underside (the slab seen from below), parapet rails along both edges, piers where the deck stands more
     than 2.5 m above the ground, abutment walls under both ends."""
@@ -1199,6 +1674,7 @@ def add_bridge(cells, st, ground):
         zg = ground.at(P[0], P[1])
         zb = P[2] - fas
         if zb - zg < 2.5: continue
+        if _pier_blocked(st, P[0], P[1]): continue                                               # a road runs under the deck here
         ln = np.array([-tt[1], tt[0]])
         ntri += box(P[0], P[1], zb - 0.6, zg - 0.4, 0.7, min(width * 0.35, 2.2), tt, ln)                   # the column
         ntri += box(P[0], P[1], zb, zb - 0.6, 0.9, width * 0.5 + 0.2, tt, ln, (130, 40, 0, 255))           # the cap beam under the deck
@@ -1292,7 +1768,10 @@ def mouth_trims(roads, junctions):
     """How far (m) every pad arm must be cut back from the pad so that its mouth does not overlap the mouth of the neighbouring arm. Two arms that leave the
     centre phi apart, with half widths hA and hB, have mouths (the end rows, square to the roads) that cross unless the rows lie at least
     (hA + hB) / 2 / tan(phi / 2) from the centre. Where they cross the outline of the pad folds over itself (the spikes, notches and wedge slabs of the first
-    pads); cut back, the same junction is a clean star. Returns {(road uid, 0 start / 1 end): metres}."""
+    pads); cut back, the same junction is a clean star. A pad that is built as a through ribbon with side mouths (add_pad_v4) needs something else: the side rows
+    must clear the through road's edge and the ribbon must be long enough for the mouths; between a through arm and a side arm the neighbour rule is dropped (it cut
+    the oblique side roads back 12 m and left a slab).
+    Returns {(road uid, 0 start / 1 end): metres}."""
     by_uid = {r.get('uid'): r for r in roads if r.get('uid') is not None}
     out = {}
     for j in junctions:
@@ -1306,17 +1785,33 @@ def mouth_trims(roads, junctions):
             v = E - c0; dist = float(np.hypot(*v))
             if dist > PAD_MAX_ARM_M:
                 continue
-            arms.append((math.atan2(v[1], v[0]), CLASSES[r['cls']]['shoulder'] + r['width'] * 0.5, dist, u, sd))
+            arms.append((math.atan2(v[1], v[0]), CLASSES[r['cls']]['shoulder'] + r['width'] * 0.5, dist, u, sd, r['cls']))
         if len(arms) < 2:
             continue
         arms.sort()
         n = len(arms); need = [0.0] * n
+        angs = [a[0] for a in arms]
+        pair = _pair_index(angs, [a[5] for a in arms]) if (USE_THROUGH and 3 <= n <= 5) else None
+        tl = _through_line(angs, pair) if pair is not None else None
+        sc = _side_angles(angs, pair, tl) if tl is not None else {}
+        thru = bool(sc) and all(v[0] >= THROUGH_MIN_SIN for v in sc.values())
         for k in range(n):
+            if thru and (k in pair or (k + 1) % n in pair):
+                continue
             A = arms[k]; B = arms[(k + 1) % n]
             phi = (B[0] - A[0]) % (2.0 * math.pi)
             if phi < math.radians(175.0):
                 dn = 0.5 * (A[1] + B[1]) / max(math.tan(0.5 * phi), 0.05)
                 need[k] = max(need[k], dn); need[(k + 1) % n] = max(need[(k + 1) % n], dn)
+        if thru:
+            h_thr = max(arms[pair[0]][1], arms[pair[1]][1])
+            need_thr = 0.0
+            for k, S in enumerate(arms):
+                if k in pair: continue
+                sin_phi, cos_phi = sc[k]
+                need[k] = max(need[k], (h_thr + 0.4 + S[1] * cos_phi) / sin_phi)                       # the nearest corner of its row clears the through road's edge
+                need_thr = max(need_thr, (h_thr + 0.4) * cos_phi / sin_phi + S[1] / sin_phi + PATCH_FLARE_M + 0.6)   # the ribbon is long enough for the mouth (offset along the line included) and the kerb returns
+            need[pair[0]] = max(need[pair[0]], need_thr); need[pair[1]] = max(need[pair[1]], need_thr)
         for k, A in enumerate(arms):
             extra = need[k] - A[2]
             if extra > 0.3:
@@ -1346,8 +1841,25 @@ def main():
         out_dir = os.path.abspath(sys.argv[sys.argv.index('--out') + 1])
     limit = int(sys.argv[sys.argv.index('--roads') + 1]) if '--roads' in sys.argv else None
     use_condition = '--no-condition' not in sys.argv
-    data = json.load(open(os.path.join(GEN, 'kumaon_roads.json')))
+    data = json.load(open(os.environ.get('HTS_ROADS') or os.path.join(GEN, 'kumaon_roads.json')))
+    if '--window' in sys.argv:                                          # test run: only the roads and pads that touch a square (X Y HALF_M), a few seconds instead of minutes
+        wk = sys.argv.index('--window'); wx, wy, wh = [float(v) for v in sys.argv[wk + 1:wk + 4]]
+        def _touch(r):
+            pp = np.asarray(r['pts'])[:, :2]
+            return bool(((np.abs(pp[:, 0] - wx) <= wh) & (np.abs(pp[:, 1] - wy) <= wh)).any())
+        data['roads'] = [r for r in data['roads'] if _touch(r)]
+        data['junctions'] = [j for j in data.get('junctions', []) if abs(j['x'] - wx) <= wh + 40.0 and abs(j['y'] - wy) <= wh + 40.0]
+        print('window %.0f %.0f +- %.0f m: %d roads, %d pads' % (wx, wy, wh, len(data['roads']), len(data['junctions'])))
     roads = data['roads'][:limit] if limit else data['roads']
+    global PAD_JOBS
+    ROADS_FULL.update({r['uid']: r for r in roads if r.get('uid') is not None})
+    if os.environ.get('HTS_PADJOBS'):
+        PAD_JOBS = []
+    if os.environ.get('HTS_PADGS'):
+        for k_, v_ in json.load(open(os.environ['HTS_PADGS'])).items():
+            if 'x' in v_:
+                PAD_GS[(round(v_['x'], 1), round(v_['y'], 1))] = v_
+        print('pad outlines from Geometry Script: %d' % len(PAD_GS))
     global GROUND
     GROUND = Ground()
     os.makedirs(out_dir, exist_ok=True)
@@ -1407,6 +1919,7 @@ def main():
         poor_cols[st.V.shape[1]] += 1
     print('strips %d (%s columns): ' % (len(strips), dict(poor_cols)) + ', '.join('%s %.1f km (%.1f km poor) %d tris' % (k, km[k], poor[k], tri[k]) for k in km), '(%.0f s)' % (time.time() - t0))
     padtri = 0; pads = 0
+    unbuilt = set()                                                   # (road uid, 0 start / 1 end) of the arms of pads that were not built: the road must close its own end
     by_uid = {st.road.get('uid'): st for st in strips if st.road.get('uid') is not None}
     for jn in data.get('junctions', []):
         gi, gj = int(jn['x'] // G), int(jn['y'] // G)
@@ -1425,7 +1938,10 @@ def main():
         PAD_SLOT[0] = pad_slot(near)
         if len(near) >= 2:
             try:
+                _k0 = dict(PAD_KIND); _w0 = dict(THROUGH_WHY)
                 t = add_pad_v4(cells, jn, near)
+                _kd = [k for k in ('v4 ribbon', 'v4 through', 'v4 hull', 'v4 ear clipped') if PAD_KIND.get(k, 0) != _k0.get(k, 0)]
+                PAD_LOG.append((_kd[0] if _kd else 'v4 fan', float(jn['x']), float(jn['y']), float(jn['r']), len(near), int(t), [k for k, v in THROUGH_WHY.items() if v != _w0.get(k, 0)]))
             except Exception as e:                                        # a pad that the polygon builder cannot make falls back to the older builders
                 PAD_KIND['v4 error ' + type(e).__name__] += 1; t = 0
             if t > 0:
@@ -1437,9 +1953,17 @@ def main():
             t = add_pad(cells, jn, near)
         if t > 0:
             pads += 1; padtri += t
-        elif t < 0:
-            PAD_KIND['no pad (arms out of reach)'] += 1
+        else:
+            for st_, at_ in near:
+                unbuilt.add((st_.road.get('uid'), 0 if at_ else 1))
+            if t < 0:
+                PAD_KIND['no pad (arms out of reach)'] += 1
     print('junction pads %d of %d, %d tris, %s (%.0f s)' % (pads, len(data.get('junctions', [])), padtri, dict(PAD_KIND), time.time() - t0))
+    print('through pads not built: %s' % dict(THROUGH_WHY))
+    if PAD_JOBS is not None:
+        json.dump(PAD_JOBS, open(os.environ['HTS_PADJOBS'], 'w'))
+        print('pad jobs written: %d' % len(PAD_JOBS))
+    if os.environ.get('HTS_PADLOG'): json.dump(PAD_LOG, open(os.environ['HTS_PADLOG'], 'w'))
     for st, atstart, o, a2, p in corners:                                 # a joint with a real corner in it: a small pad instead of a dog-ear
         jn = dict(x=float(p[0]), y=float(p[1]), z=float(p[2]), r=2.0)
         PAD_SLOT[0] = pad_slot([(st, atstart), (o, a2)])
@@ -1452,6 +1976,7 @@ def main():
         if t > 0:
             pads += 1; padtri += t; PAD_KIND['corner'] += 1
     ground = Ground()
+    PIER_BLOCK[0] = _build_pier_block(strips)
     nb = nt = 0
     for st in strips:
         if st.road.get('tunnel'):
@@ -1472,14 +1997,17 @@ def main():
             p = st.p[0] if atstart else st.p[-1]
             gi, gj = int(p[0] // G), int(p[1] // G)
             ac = arm_ends.get((st.road.get('uid'), 0 if atstart else 1))
-            if ac is not None and math.hypot(p[0] - ac[0], p[1] - ac[1]) <= min(PAD_MAX_ARM_M + EXTRA_MAX_M, ac[2] + 8.0 + (st.road.get('_trim') or (0.0, 0.0))[0 if atstart else 1]):    # an arm of a pad within its reach: the pad closes it
+            if ac is not None and (st.road.get('uid'), 0 if atstart else 1) not in unbuilt and math.hypot(p[0] - ac[0], p[1] - ac[1]) <= min(PAD_MAX_ARM_M + EXTRA_MAX_M, ac[2] + 8.0 + (st.road.get('_trim') or (0.0, 0.0))[0 if atstart else 1]):    # an arm of a pad within its reach: the pad closes it
                 continue
             if any(math.hypot(p[0] - jn['x'], p[1] - jn['y']) <= jn['r'] + 1.0 for di in (-1, 0, 1) for dj in (-1, 0, 1) for jn in pgrid.get((gi + di, gj + dj), ())):
                 continue                                                                              # inside a pad
             if any(o is not st and math.hypot(p[0] - q[0], p[1] - q[1]) <= 1.5 for di in (-1, 0, 1) for dj in (-1, 0, 1) for o, a2, q in egrid.get((gi + di, gj + dj), ())):
                 continue
-            captri += add_cap(cells, st, atstart); caps += 1
+            captri += (add_tip(cells, st, atstart) if st.cls >= 3 else add_cap(cells, st, atstart)); caps += 1
     print('free road ends rounded off: %d, %d tris (%.0f s)' % (caps, captri, time.time() - t0))
+    if os.path.abspath(out_dir) == os.path.abspath(os.path.join(GEN, 'roads_cells')):          # a test run into another folder must not feed the next carve
+        json.dump(RIBBON_OUT, open(os.path.join(GEN, 'pad_ribbons.json'), 'w'))
+        print('ribbon pad centre lines written for the carve: %d' % len(RIBBON_OUT))
     manifest = dict(version=1, cell_m=CELL_M, corner_m=ms.LS_CORNER, slots=MAT_SLOTS, winding='geometric normal up (importer flips)', cells=[])
     total = 0
     for k, c in cells.d.items():

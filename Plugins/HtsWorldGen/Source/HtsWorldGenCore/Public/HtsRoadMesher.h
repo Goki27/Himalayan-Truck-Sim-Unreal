@@ -18,6 +18,9 @@ struct HTSWORLDGENCORE_API FHtsPadHull
 	double GridX0 = 0.0, GridY0 = 0.0, GridStep = 2.0;
 	int32 GridNx = 0, GridNy = 0;
 	TArray<float> GridZ;
+	TArray<int32> ArmUids;           // the roads that run into this junction
+	bool bDeckArm = false;           // one of them is a bridge / viaduct: the pad is the end of a deck
+	bool bSpan = false;              // the pad lies above another road that is lower than it within the reach of its fill: the carve cuts under it but never fills (FlagSpanPads)
 };
 
 struct HTSWORLDGENCORE_API FHtsMesherOptions
@@ -90,6 +93,7 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Trimmed = 0;
 	double TrimmedMetres = 0.0;
 	int32 JointsSquared = 0;
+	int32 Welded = 0;                // joints between pieces of one street that were removed before the nodes were made
 	int32 StructureRamps = 0;        // road ends that took the height of the bridge or tunnel they lead to
 	int32 StructureJoints = 0;       // nodes where a bridge or tunnel simply continues a road: no junction surface, the two strips meet end to end
 	int32 CornerJoints = 0;
@@ -123,6 +127,9 @@ public:
 
 	/** The network as the mesher uses it: duplicates dropped, road ends turned into nodes (micro roads contracted), short connectors collapsed, plain bends merged into through roads. */
 	static void PrepareNetwork(const FHtsRoadNetwork& In, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats = nullptr);
+
+	/** Marks the pads that are the end of a deck and lie above a lower road within the reach of their fill (the embankment would bury that road): they span instead. Returns how many. */
+	static int32 FlagSpanPads(const FHtsRoadNetwork& Net, TArray<FHtsPadHull>& Hulls);
 
 	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats, FHtsRoadNetwork* OutPrepared = nullptr, TArray<FHtsPadHull>* OutPadHulls = nullptr);
 };

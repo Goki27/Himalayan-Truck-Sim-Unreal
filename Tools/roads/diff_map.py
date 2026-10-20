@@ -9,7 +9,7 @@ sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'kumaon'))
 import geo, mapspec as ms
 from pngio import write_png
 from roadspec import CLASSES
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+GEN = geo.GEN
 COL = {0: (255, 130, 20), 1: (255, 220, 60), 2: (240, 240, 240), 3: (110, 210, 110), 4: (90, 150, 235)}
 GONE = (255, 0, 200)
 

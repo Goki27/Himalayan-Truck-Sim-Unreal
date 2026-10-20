@@ -9,12 +9,12 @@ Real-world sources: IRC:73 / IRC:SP:48 (hill roads), PMGSY rural road manual (3.
 """
 
 CLASSES = {
-    0: dict(name='NH',  osm=('trunk',),                              width=7.0,  shoulder=1.5, lanes=2, grade=0.10, sigma=6.0, crown=0.025, mat='NH',  cols=13, min_step=1.0),
+    0: dict(name='NH',  osm=('trunk', 'motorway'),                   width=7.0,  shoulder=1.5, lanes=2, grade=0.10, sigma=6.0, crown=0.025, mat='NH',  cols=13, min_step=1.0),
     1: dict(name='SH',  osm=('primary',),                            width=5.5,  shoulder=1.5, lanes=2, grade=0.11, sigma=5.0, crown=0.025, mat='SH',  cols=13, min_step=1.0),
     2: dict(name='MDR', osm=('secondary',),                          width=3.75, shoulder=1.5, lanes=1, grade=0.12, sigma=4.0, crown=0.020, mat='MDR', cols=13, min_step=1.0),
     # classes below arrive with the all-roads network
     3: dict(name='ODR', osm=('tertiary',),                           width=3.75, shoulder=1.0, lanes=1, grade=0.13, sigma=3.5, crown=0.020, mat='ODR', cols=9,  min_step=1.2),
-    4: dict(name='VIL', osm=('unclassified', 'residential', 'living_street'), width=3.0, shoulder=0.6, lanes=1, grade=0.15, sigma=3.0, crown=0.015, mat='VIL', cols=7,  min_step=1.5),
+    4: dict(name='VIL', osm=('unclassified', 'residential', 'living_street', 'road'), width=3.0, shoulder=0.6, lanes=1, grade=0.15, sigma=3.0, crown=0.015, mat='VIL', cols=7,  min_step=1.5),
     5: dict(name='TRK', osm=('track', 'service'),                    width=2.6,  shoulder=0.0, lanes=1, grade=0.18, sigma=3.0, crown=0.000, mat='TRK', cols=7,  min_step=1.5),
 }
 

@@ -146,7 +146,7 @@ struct HTSWORLDGENCORE_API FHtsLinkOptions
 {
 	bool bEnabled = true;
 	double ReachM[6] = { 200.0, 200.0, 140.0, 70.0, 50.0, 50.0 };   // how far a free end looks for a road to join, by class
-	double MaxGrade[6] = { 0.11, 0.11, 0.12, 0.12, 0.14, 0.14 };      // steepest link (height difference over length)
+	double MaxGrade[6] = { 0.16, 0.16, 0.16, 0.13, 0.14, 0.14 };      // steepest link (height difference over length): a highway that ends in the open is worse than a short steep link (50 of 141 main road ends were 'too steep' at 11 %)
 	double MaxAngleDeg = 80.0;       // the link may turn away from the direction of the road by this much
 	double EndSnapM = 5.0;           // a foot point this close to an end of the other road joins that end
 	int32 Passes = 3;
@@ -182,7 +182,7 @@ struct HTSWORLDGENCORE_API FHtsWidthOptions
 	bool bEnabled = true;
 	double Scale = 1.0;                                               // the width slider: every minimum of the table times this
 	double ExtraM = 0.0;                                              // ... plus this many metres on every carriageway
-	double MinM[6] = { 7.2, 6.6, 6.0, 5.6, 5.4, 5.4 };               // carriageway by class (shoulders come on top)
+	double MinM[6] = { 7.2, 6.6, 6.0, 5.6, 5.4, 4.4 };               // carriageway by class (shoulders come on top); a track (class 5) is one lane wide
 	double TruckM = 2.65;                                             // the widest truck on the roads (KrAZ)
 	double PassGapM = 0.10;                                           // two trucks that meet pass with this much room in all: a very close pass
 
@@ -213,7 +213,8 @@ struct HTSWORLDGENCORE_API FHtsStackStats
 	int32 Flagged = 0;               // roads that have a conflict stretch
 	int32 Decks = 0;                 // decks made
 	double DeckMetres = 0.0;
-	FString ToString() const { return FString::Printf(TEXT("%d roads widened; %d roads lie over another one, %d viaduct decks made (%.0f m)"), Widened, Flagged, Decks, DeckMetres); }
+	int32 TailsCut = 0;              // dead-end minor roads whose free end lay over another road: the tail was cut off instead of bridging into the air
+	FString ToString() const { return FString::Printf(TEXT("%d roads widened; %d roads lie over another one, %d viaduct decks made (%.0f m), %d dead-end tails cut"), Widened, Flagged, Decks, DeckMetres, TailsCut); }
 };
 
 /**
@@ -247,6 +248,30 @@ struct HTSWORLDGENCORE_API FHtsGroundRepairStats
 	double DeckMetres = 0.0, TrimmedMetres = 0.0;
 	TArray<FHtsRepairNote> Notes;
 	FString ToString() const { return FString::Printf(TEXT("%d viaduct decks over floating stretches (%.0f m), %d dead-end tails cut back (%.0f m), %d roads dropped, %d floating stretches left (near a junction)"), Decks, DeckMetres, Trimmed, TrimmedMetres, Dropped, Left); }
+};
+
+/**
+ * Embankments that would bury a valley: a ground road that stands more than FillM above the natural ground for MinRunM or more becomes a viaduct deck (the ground stays, whatever lies in the valley - another road,
+ * a river - is not buried). Needs the natural ground, so the generator runs it before the first carve. (Uttarakhand data: a highway crossing a 17 m gorge on a 20 m bridge with 17 m embankments at both ends buried the
+ * district road below it.) Dead-end minor roads whose free end lies on such a fill are cut back instead (a bridge would end in the air).
+ */
+struct HTSWORLDGENCORE_API FHtsFillOptions
+{
+	bool bEnabled = true;
+	double FillM = 8.0;              // main, state and district roads
+	double FillMinorM = 10.0;        // village roads, lanes and tracks
+	double MinRunM = 12.0;           // shorter fills are left (a bump)
+	double MergeGapM = 16.0;         // two fills this close become one deck
+	double PadM = 6.0;               // the deck starts / ends this far beyond the deep fill (abutments)
+	double MinDeckM = 20.0;
+	double MinKeepM = 12.0;          // a road shorter than this after a tail cut is dropped
+};
+
+struct HTSWORLDGENCORE_API FHtsFillStats
+{
+	int32 Roads = 0, Decks = 0, TailsCut = 0;
+	double DeckMetres = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d roads stand on deep embankments, %d viaduct decks made (%.0f m), %d dead-end tails cut"), Roads, Decks, DeckMetres, TailsCut); }
 };
 
 /** What the generator found wrong in the data it was given, and what it did about it (the data is never trusted: producer, 2026-10-20: think from a customer, how will the plugin react). */
@@ -293,8 +318,11 @@ namespace HtsNetworkOps
 	/** Where a bridge or a tunnel meets a road (a node of the network), the road takes the height of the structure's end over BlendM, so that the two surfaces meet without a step (data whose structures were drawn at
 	 *  another height than the road leading to them). Steps larger than MaxStepM are left (not the same level at all). Returns the number of road ends changed. */
 	HTSWORLDGENCORE_API int32 ReconcileStructureHeights(FHtsRoadNetwork& Net, double BlendM = 30.0, double MaxStepM = 8.0);
+	/** Roads that end exactly where another one of the same kind starts, with nothing else there and a gentle turn between them (a street cut at every house), become one road. Returns the number of joints removed. */
+	HTSWORLDGENCORE_API int32 WeldChains(FHtsRoadNetwork& Net, double JoinM = 0.3, double MaxTurnDeg = 45.0);
 	/** Drops roads without a course or shorter than 1 m (and their junction arms); returns the number dropped. */
 	HTSWORLDGENCORE_API int32 DropMicroRoads(FHtsRoadNetwork& Net);
+	HTSWORLDGENCORE_API void BridgeDeepFills(const FHtsRoadNetwork& In, const FHtsHeightField& Natural, const FHtsFillOptions& Options, FHtsRoadNetwork& Out, FHtsFillStats& Stats);
 	HTSWORLDGENCORE_API void RepairGroundConflicts(const FHtsRoadNetwork& In, const FHtsHeightField& Ground, const FHtsGroundRepairOptions& Options, FHtsRoadNetwork& Out, FHtsGroundRepairStats& Stats);
 	/** In place: every single road gets at least the carriageway width of its class. Returns the number of roads widened. */
 	HTSWORLDGENCORE_API int32 WidenRoads(FHtsRoadNetwork& Net, const FHtsWidthOptions& Options);

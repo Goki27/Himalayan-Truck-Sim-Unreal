@@ -15,6 +15,8 @@ MIN_ANGLE_DEG = 30.0              # ... and meet it at no shallower angle than t
 PAD_R_MIN, PAD_R_MAX = 3.5, 9.0
 BLEND_M = 30.0                    # the loose road is regraded over its last stretch of this length
 MAX_SHIFT_M = 3.0                 # ... by at most this much
+BLEND_MAIN_M = 100.0              # a highway end (class 0-2) is regraded over a longer stretch ...
+MAX_SHIFT_MAIN_M = 7.0            # ... by up to this much: it ends beside a road at another height (5 of the 34 open highway ends of build 29)
 SPACING_M = 2.5
 
 
@@ -95,7 +97,8 @@ def t_joins(roads, junctions, grade, skip=None, uid_base=None, max_cls=4):
         _, rj, sq, qx, qy, qz, d, u = best
         R = roads[rj]
         dz = float(qz - E[2])
-        if abs(dz) > min(MAX_SHIFT_M, bg.DZ_BASE_M + grade[min(cls_f, R['cls'])] * 1.4 * d): continue
+        main_f = cls_f <= 2
+        if abs(dz) > max(min(MAX_SHIFT_M, bg.DZ_BASE_M + grade[min(cls_f, R['cls'])] * 1.4 * d), MAX_SHIFT_MAIN_M if main_f else 0.0): continue
         # a loose road that was never part of the network (it was an island, dropped, until this join rescued it) can carry a profile that is a cliff: not near its end
         sF0 = _cum(p); dend = (sF0[-1] - sF0) if side == 1 else sF0
         near = np.where(dend <= 24.0)[0]
@@ -126,7 +129,7 @@ def t_joins(roads, junctions, grade, skip=None, uid_base=None, max_cls=4):
         if d > r_pad + 3.0 and bg._covered_fraction(line, roads, {fi, rj}, rh) > 0.3: continue
         # ---- build: the loose road, carried to the pad edge and regraded
         sF = _cum(p); LF = float(sF[-1])
-        blend = min(BLEND_M, 0.8 * LF)
+        blend = min(BLEND_MAIN_M if main_f and abs(dz) > MAX_SHIFT_M else BLEND_M, 0.8 * LF)
         pn = p.copy()
         dist_end = (LF - sF) if side == 1 else sF                                                   # distance of every point from the loose end
         pn[:, 2] = p[:, 2] + dz * _ease(1.0 - dist_end / blend) * (dist_end < blend)
@@ -257,3 +260,202 @@ def pin_joints(roads, junctions=(), min_step=0.05, max_step=4.0, blend_m=10.0):
                 done.add((rk, sk))
             n += 1
     return roads, n
+
+
+def drop_dead_branches(roads, junctions, max_len=170.0, max_cls=2):
+    """A national / state / district road that runs 20-150 m from a junction and simply stops (29 such ends on the map, 20 of them under 150 m) is the remnant of a
+    stretch that the cleaning dropped around it, not a road: the dead-end branch (from the free end back to the first junction pad, through joints only) is removed when it
+    is shorter than max_len and made of main roads only. The road then ends at a junction, where it meets a lane or another road. Returns (roads, branches dropped)."""
+    alive = {r['uid'] for r in roads}
+    arm_pad = {}                                                                     # (uid, side) -> number of live arms of its pad
+    for j in junctions:
+        live = [a for a in j['arms'] if a[0] in alive]
+        if len(live) >= 2:
+            for a in live: arm_pad[(a[0], a[1])] = len(live)
+    by_key = collections.defaultdict(list)
+    for ri, r in enumerate(roads):
+        by_key[tuple(r['a'])].append((ri, 0)); by_key[tuple(r['b'])].append((ri, 1))
+    def plen(r):
+        p = np.asarray(r['pts']); return float(np.hypot(*np.diff(p[:, :2], axis=0).T).sum())
+    drop = set(); n = 0
+    for ri, r in enumerate(roads):
+        if ri in drop or r['cls'] > max_cls or len(r['pts']) < 2: continue
+        for side in (0, 1):
+            key = tuple(r['a'] if side == 0 else r['b'])
+            if len(by_key[key]) != 1 or (r['uid'], side) in arm_pad: continue               # not a free end
+            chain = [ri]; total = plen(r); cur = ri; end_side = 1 - side; ok = False
+            while total < max_len:
+                node = tuple(roads[cur]['b'] if end_side == 1 else roads[cur]['a'])
+                if (roads[cur]['uid'], end_side) in arm_pad:                            # the branch ends at a junction pad: a dead-end branch
+                    ok = True; break
+                mates = [m for m in by_key[node] if m[0] != cur]
+                if len(mates) != 1: break                                              # a free end at the far side too (an isolated piece), or a node of three
+                nxt, nside = mates[0]
+                if roads[nxt]['cls'] > max_cls or nxt in chain: break
+                chain.append(nxt); total += plen(roads[nxt]); cur = nxt; end_side = 1 - nside
+            if ok and total < max_len:
+                drop |= set(chain); n += 1
+    if not drop: return roads, 0
+    return [r for i, r in enumerate(roads) if i not in drop], n
+
+
+MERGE_MAX_DZ_M = 2.5              # two roads overlapping at up to this height difference are at the same level (a fork, a merge, a shallow crossing): one height
+MERGE_MIN_RUN_M = 2.0
+MERGE_PIN_CLEAR_M = 6.0           # the overlap must be this far from a pinned end (a pad arm, a joint) for that road to move
+
+
+def merge_heights(roads, junctions, max_cls=2, passes=2):
+    """Two highway pieces whose footprints overlap at nearly the same height (a fork, a merge, a crossing at a shallow angle without a pad: 22 of the 58 highway defects
+    of build 30) get ONE height where they overlap. The ground can follow only one of them: the other was buried or floated by the difference. Each moves half the way
+    to the other over the overlap and ramps back to its own profile over a stretch (12 m per metre of change, at least 20 m, never beyond a pinned end). A road whose end
+    is pinned close to the overlap does not move: the other takes the whole difference. Returns (roads, number of pairs merged)."""
+    import netutil
+    uid_pos = {r['uid']: i for i, r in enumerate(roads)}
+    merged = 0
+    for _ in range(passes):
+        alive_u = {r['uid'] for r in roads}
+        pinned = set()
+        for j in junctions:
+            arms = [a for a in j['arms'] if a[0] in alive_u]
+            if len(arms) >= 2: pinned |= {(a[0], a[1]) for a in arms}
+        deg = collections.Counter()
+        for r in roads:
+            deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+        for r in roads:
+            if deg[tuple(r['a'])] > 1: pinned.add((r['uid'], 0))
+            if deg[tuple(r['b'])] > 1: pinned.add((r['uid'], 1))
+        pairs, cells = netutil.conflicts(roads, junctions)
+        n_pass = 0
+        def samples(r):
+            p = np.asarray(r['pts'], np.float64); s = _cum(p)
+            t = np.arange(0.0, s[-1] + 1e-6, 2.0)
+            return p, s, t, np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1]), np.interp(t, s, p[:, 2])
+        for (a, b), c in sorted(pairs.items()):
+            A, B = roads[a], roads[b]
+            if A['cls'] > max_cls or B['cls'] > max_cls: continue
+            if A.get('bridge') or A.get('tunnel') or B.get('bridge') or B.get('tunnel'): continue
+            if len(A['pts']) < 2 or len(B['pts']) < 2: continue
+            pa, sa, ta, xa, ya, za = samples(A); pb, sb, tb, xb, yb, zb = samples(B)
+            reach = netutil.footprint_radius(A) + netutil.footprint_radius(B)
+            ova = []; dza = []
+            for k in range(len(ta)):
+                d2 = (xb - xa[k]) ** 2 + (yb - ya[k]) ** 2; j = int(np.argmin(d2))
+                if d2[j] < reach * reach: ova.append(k); dza.append(zb[j] - za[k])
+            ovb = []; dzb = []
+            for k in range(len(tb)):
+                d2 = (xa - xb[k]) ** 2 + (ya - yb[k]) ** 2; j = int(np.argmin(d2))
+                if d2[j] < reach * reach: ovb.append(k); dzb.append(za[j] - zb[k])
+            if not ova or not ovb or 2.0 * len(ova) < MERGE_MIN_RUN_M: continue
+            if max(max(abs(v) for v in dza), max(abs(v) for v in dzb)) > MERGE_MAX_DZ_M: continue
+            if max(max(abs(v) for v in dza), max(abs(v) for v in dzb)) < 0.12: continue
+            def movable(r, t, ov):
+                L = float(t[-1]); s0, s1 = float(t[ov[0]]), float(t[ov[-1]])
+                if (r['uid'], 0) in pinned and s0 < MERGE_PIN_CLEAR_M: return False
+                if (r['uid'], 1) in pinned and L - s1 < MERGE_PIN_CLEAR_M: return False
+                return True
+            ma, mb = movable(A, ta, ova), movable(B, tb, ovb)
+            if not (ma or mb): continue
+            share_a = 1.0 if (ma and mb) else (2.0 if ma else 0.0)
+            share_b = 1.0 if (ma and mb) else (2.0 if mb else 0.0)
+            for R_, p_, s_, t_, ov, dz, share in ((A, pa, sa, ta, ova, dza, share_a), (B, pb, sb, tb, ovb, dzb, share_b)):
+                if share == 0.0: continue
+                c0, c1 = float(t_[ov[0]]), float(t_[ov[-1]])
+                D = np.interp(s_, [float(t_[k]) for k in ov], [0.5 * share * v for v in dz], left=np.nan, right=np.nan)
+                mid = (s_ >= c0) & (s_ <= c1)
+                amp = float(np.max(np.abs([0.5 * share * v for v in dz])))
+                blend = max(20.0, 12.0 * amp)
+                L = float(s_[-1])
+                l0 = min(blend, c0) if (R_['uid'], 0) in pinned else blend
+                l1 = min(blend, L - c1) if (R_['uid'], 1) in pinned else blend
+                w = np.zeros(len(s_))
+                w[mid] = 1.0
+                left = (s_ < c0) & (s_ >= c0 - l0)
+                w[left] = _ease((s_[left] - (c0 - l0)) / max(l0, 1e-6))
+                right = (s_ > c1) & (s_ <= c1 + l1)
+                w[right] = _ease(1.0 - (s_[right] - c1) / max(l1, 1e-6))
+                val = np.zeros(len(s_))
+                val[mid] = D[mid]
+                dz_l = float(D[mid][0]) if mid.any() else float(np.interp(c0, [float(t_[k]) for k in ov], [0.5 * share * v for v in dz]))
+                dz_r = float(D[mid][-1]) if mid.any() else dz_l
+                val[left] = dz_l; val[right] = dz_r
+                p_new = p_.copy(); p_new[:, 2] = p_[:, 2] + val * w
+                R_['pts'] = [[round(float(v), 2) for v in q] for q in p_new]
+            n_pass += 1
+        merged += n_pass
+        if not n_pass: break
+    return roads, merged
+
+
+NUDGE_MAX_M = 6.0                 # a road is moved sideways by at most this much
+NUDGE_MARGIN_M = 0.6              # ... until its footprint clears the other road's by this much
+NUDGE_BLEND_M = 16.0              # ... the push fades out over this stretch each side of the overlap
+NUDGE_PIN_M = 10.0                # ... and is zero at a pinned end (a pad arm, a joint)
+
+
+def nudge_apart(roads, junctions, passes=3):
+    """Two roads whose footprints overlap over a few metres (a hairpin leg that squeezed against the next, a lane beside a highway, 89 pairs in build 30) are separated: the
+    lower-priority road is moved sideways, away from the other, by the missing clearance (never more than NUDGE_MAX_M), the push fading out smoothly along the road and
+    vanishing at a pinned end. The heights of the points are kept. Returns (roads, number of pairs moved)."""
+    import netutil
+    moved = 0
+    for _ in range(passes):
+        alive_u = {r['uid'] for r in roads}
+        pinned = set()
+        for j in junctions:
+            arms = [a for a in j['arms'] if a[0] in alive_u]
+            if len(arms) >= 2: pinned |= {(a[0], a[1]) for a in arms}
+        deg = collections.Counter()
+        for r in roads:
+            deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+        for r in roads:
+            if deg[tuple(r['a'])] > 1: pinned.add((r['uid'], 0))
+            if deg[tuple(r['b'])] > 1: pinned.add((r['uid'], 1))
+        pairs, cells = netutil.conflicts(roads, junctions)
+        if not pairs: break
+        n_pass = 0
+        for (a, b), c in sorted(pairs.items(), key=lambda kv: -kv[1]):
+            A, B = roads[a], roads[b]
+            if len(A['pts']) < 2 or len(B['pts']) < 2: continue
+            pa = (A['cls'], -len(A['pts'])); pb = (B['cls'], -len(B['pts']))
+            lo, hi = (A, B) if pa >= pb else (B, A)                          # the road of the higher class number (then the shorter) moves
+            p = np.asarray(lo['pts'], np.float64); s = _cum(p); L = float(s[-1])
+            q = np.asarray(hi['pts'], np.float64); sq = _cum(q)
+            tl = np.arange(0.0, L + 1e-6, 2.0)
+            xl = np.interp(tl, s, p[:, 0]); yl = np.interp(tl, s, p[:, 1])
+            th = np.arange(0.0, float(sq[-1]) + 1e-6, 2.0)
+            xh = np.interp(th, sq, q[:, 0]); yh = np.interp(th, sq, q[:, 1])
+            reach = netutil.footprint_radius(lo) + netutil.footprint_radius(hi) + NUDGE_MARGIN_M
+            push = np.zeros(len(tl)); dirs = np.zeros((len(tl), 2))
+            for k in range(len(tl)):
+                d2 = (xh - xl[k]) ** 2 + (yh - yl[k]) ** 2; j = int(np.argmin(d2)); d = math.sqrt(float(d2[j]))
+                if d >= reach: continue
+                v = np.array([xl[k] - xh[j], yl[k] - yh[j]])
+                if d < 0.3:
+                    kk = min(max(k, 1), len(tl) - 2); tg = np.array([xl[kk + 1] - xl[kk - 1], yl[kk + 1] - yl[kk - 1]]); tg = tg / max(float(np.hypot(*tg)), 1e-9)
+                    v = np.array([-tg[1], tg[0]]); d = 0.0
+                else:
+                    v = v / d
+                push[k] = min(reach - d, NUDGE_MAX_M); dirs[k] = v
+            if not push.any(): continue
+            ks = np.flatnonzero(push > 0.05)
+            if len(ks) == 0: continue
+            # spread the push along the road: bell around every pushed sample, the strongest wins
+            field = np.zeros((len(s), 2))
+            best = np.zeros(len(s))
+            for k in ks:
+                u = np.abs(s - tl[k]) / NUDGE_BLEND_M
+                bell = np.where(u < 1.0, 0.5 * (1.0 + np.cos(np.pi * np.minimum(u, 1.0))), 0.0)
+                val = push[k] * bell
+                take = val > best
+                best = np.where(take, val, best); field[take] = dirs[k] * val[take, None]
+            tap = np.ones(len(s))
+            if (lo['uid'], 0) in pinned: tap *= _ease(s / NUDGE_PIN_M)
+            if (lo['uid'], 1) in pinned: tap *= _ease((L - s) / NUDGE_PIN_M)
+            field *= tap[:, None]
+            if float(np.abs(field).max()) < 0.05: continue
+            p2 = p.copy(); p2[:, :2] += field
+            lo['pts'] = [[round(float(v), 2) for v in qq] for qq in p2]
+            n_pass += 1
+        moved += n_pass
+        if not n_pass: break
+    return roads, moved

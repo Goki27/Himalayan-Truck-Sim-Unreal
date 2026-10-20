@@ -16,6 +16,10 @@ STRAIGHT_COS = 0.5                # ... and a gap between two ends that nearly f
 RMIN_BRIDGE = {0: 11.0, 1: 10.0, 2: 9.0, 3: 8.0, 4: 7.0, 5: 7.0}     # tightest bend a connector may have (m): a corner needs room
 GRADE_SLACK = 1.4                 # the connector may be this much steeper than the class's design grade
 DZ_BASE_M = 1.2
+REGRADE_M = {0: 120.0, 1: 120.0, 2: 100.0}   # a highway gap between two stretches at different heights is closed by regrading both stretches over this length each
+REGRADE_COS = 0.7                            # ... when the two ends nearly face each other (the same road, cut by a gap) ...
+REGRADE_MAX_GAP_M = 40.0                     # ... across a short gap
+REGRADE_SHARE = 0.6                          # ... using this share of the class grade for the climb
 
 
 def _heading(p, atstart, reach=6.0):
@@ -46,7 +50,11 @@ def _min_radius(xy):
     return float(r.min()) if len(r) else 1e9
 
 
-def bridge(roads, grade, max_cls=3, skip=None, uid_base=None, main_any=False):
+def _fixed(r):
+    return bool(r.get('bridge') or r.get('tunnel'))                      # a bridge or tunnel piece keeps its heights
+
+
+def bridge(roads, grade, max_cls=3, skip=None, uid_base=None, main_any=False, regrade=False, main_only=False):
     """Returns (roads + connectors, number of connectors). `grade` maps class -> design grade. Connector end keys are the keys of the ends they join,
     so the connector and the two roads share a node at each end."""
     deg = collections.Counter()
@@ -86,7 +94,11 @@ def bridge(roads, grade, max_cls=3, skip=None, uid_base=None, main_any=False):
                     ca = float(h @ u); cb = float(hf @ (-u))
                     if ca < FACE_COS or cb < FACE_COS: continue
                     cl = min(cls_a, cls_b)
-                    if abs(float(f[2]) - float(e[2])) > DZ_BASE_M + grade[cl] * GRADE_SLACK * d: continue
+                    if main_only and cl > 2: continue                                  # after the quality gate only highway ends are bridged again
+                    allow = DZ_BASE_M + grade[cl] * GRADE_SLACK * d
+                    if abs(float(f[2]) - float(e[2])) > allow:
+                        if not (regrade and cl <= 2 and not _fixed(roads[ri]) and not _fixed(roads[rj]) and d <= REGRADE_MAX_GAP_M and min(ca, cb) >= REGRADE_COS
+                                and abs(float(f[2]) - float(e[2])) <= allow + 2.0 * REGRADE_SHARE * grade[cl] * REGRADE_M[cl]): continue
                     if min(ca, cb) < STRAIGHT_COS:                                   # a bend: the connector must be drivable (no loop, no pinch)
                         xy_ = _hermite(e, f, h, hf, d, max(5, int(d / 2.0)))
                         if _min_radius(xy_) < RMIN_BRIDGE.get(cl, 8.0): continue
@@ -136,13 +148,26 @@ def bridge(roads, grade, max_cls=3, skip=None, uid_base=None, main_any=False):
         n = max(3, int(math.ceil(d / 4.0)) + 1)
         t = np.linspace(0.0, 1.0, n)[:, None]
         xy = _hermite(ea, eb, ha, hb, d, n)                     # leaves A along its own heading, arrives at B against B's outward heading
-        z = ea[2] + (eb[2] - ea[2]) * (t[:, 0] * t[:, 0] * (3.0 - 2.0 * t[:, 0]))
+        za, zb = float(ea[2]), float(eb[2])
+        plain = DZ_BASE_M + grade[min(A['cls'], B['cls'])] * GRADE_SLACK * d
+        if regrade and abs(zb - za) > plain:                    # the two stretches meet half way: each is regraded to the mean height over its last stretch
+            zm = 0.5 * (za + zb)
+            for ri_, sd_, z_end in ((ra, sa, za), (rb, sb, zb)):
+                p_ = np.asarray(roads[ri_]['pts'], np.float64)
+                s_ = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p_[:, :2], axis=0).T))]); L_ = float(s_[-1])
+                bl = min(REGRADE_M.get(roads[ri_]['cls'], 100.0), 0.7 * L_)
+                dist = s_ if sd_ == 0 else (L_ - s_)
+                w_ = np.clip(1.0 - dist / max(bl, 1e-6), 0.0, 1.0); w_ = w_ * w_ * (3.0 - 2.0 * w_)
+                p_[:, 2] = p_[:, 2] + (zm - z_end) * w_
+                roads[ri_]['pts'] = [[round(float(v), 2) for v in q] for q in p_]
+            za = zb = zm
+        z = za + (zb - za) * (t[:, 0] * t[:, 0] * (3.0 - 2.0 * t[:, 0]))
         r2 = dict(base)
         r2['pts'] = [[round(float(x), 2), round(float(y), 2), round(float(zz), 2)] for (x, y), zz in zip(xy, z)]
         r2['a'] = list(A['a'] if sa == 0 else A['b']); r2['b'] = list(B['a'] if sb == 0 else B['b'])
         r2['max_cut'] = 0.0; r2['max_fill'] = 0.0; r2['real_m'] = round(d, 1)
         r2['tunnel'] = False; r2['bridge'] = False; r2['bridged_gap'] = True
-        r2.pop('routed', None); r2.pop('pts0', None); r2.pop('tight', None)
+        r2.pop('routed', None); r2.pop('pts0', None); r2.pop('tight', None); r2.pop('structure', None)
         r2['needs_switchbacks'] = False
         if uid_base is not None: r2['uid'] = uid_base + len(new)
         new.append(r2)
@@ -198,7 +223,21 @@ def _link(base, ea, eb, key_a, key_b, uid):
     return r2
 
 
-def short_links(roads, grade, max_cls=3, skip=None, uid_base=None):
+def _regrade_pair(roads, ra, sa, rb, sb, za, zb):
+    """Two highway ends that meet at different heights: both stretches are regraded to the mean height over their last REGRADE_M metres. Returns the mean height."""
+    zm = 0.5 * (za + zb)
+    for ri_, sd_, z_end in ((ra, sa, za), (rb, sb, zb)):
+        p_ = np.asarray(roads[ri_]['pts'], np.float64)
+        s_ = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p_[:, :2], axis=0).T))]); L_ = float(s_[-1])
+        bl = min(REGRADE_M.get(roads[ri_]['cls'], 100.0), 0.7 * L_)
+        dist = s_ if sd_ == 0 else (L_ - s_)
+        w_ = np.clip(1.0 - dist / max(bl, 1e-6), 0.0, 1.0); w_ = w_ * w_ * (3.0 - 2.0 * w_)
+        p_[:, 2] = p_[:, 2] + (zm - z_end) * w_
+        roads[ri_]['pts'] = [[round(float(v), 2) for v in q] for q in p_]
+    return zm
+
+
+def short_links(roads, grade, max_cls=3, skip=None, uid_base=None, regrade=False):
     """Two free ends of different roads within SHORT_LINK_M of each other (and at a compatible height) are joined by a straight link, whatever way
     they point: the missing bit of a T or a corner. Returns (roads + links, count)."""
     deg = collections.Counter()
@@ -229,7 +268,9 @@ def short_links(roads, grade, max_cls=3, skip=None, uid_base=None):
                     u = v / d
                     if float(h @ u) < SHORT_LINK_COS or float(hf @ (-u)) < SHORT_LINK_COS: continue
                     cl = min(roads[ri]['cls'], roads[rj]['cls'])
-                    if abs(float(f[2]) - float(e[2])) > DZ_BASE_M + grade[cl] * GRADE_SLACK * d: continue
+                    allow = DZ_BASE_M + grade[cl] * GRADE_SLACK * d
+                    if abs(float(f[2]) - float(e[2])) > allow:
+                        if not (regrade and cl <= 2 and abs(float(f[2]) - float(e[2])) <= allow + 2.0 * REGRADE_SHARE * grade[cl] * REGRADE_M[cl]): continue      # a highway corner whose two ends meet at different heights
                     cand.append((d + 3.0 * abs(roads[ri]['cls'] - roads[rj]['cls']), k, m))
     cand.sort()
     sg = _road_hash(roads)
@@ -240,12 +281,19 @@ def short_links(roads, grade, max_cls=3, skip=None, uid_base=None):
         if _covered_fraction(np.array([ea[:2] + (eb[:2] - ea[:2]) * s for s in np.linspace(0, 1, 6)]), roads, {ra, rb}, sg) > 0.3: continue
         A, B = roads[ra], roads[rb]
         base = A if (A['cls'], -len(A['pts'])) <= (B['cls'], -len(B['pts'])) else B
+        clk = min(A['cls'], B['cls'])
+        if regrade and clk <= 2 and abs(float(eb[2]) - float(ea[2])) > DZ_BASE_M + grade[clk] * GRADE_SLACK * float(np.hypot(*(eb[:2] - ea[:2]))) and not (A.get('bridge') or B.get('bridge') or A.get('tunnel') or B.get('tunnel')):
+            zm_ = _regrade_pair(roads, ra, sa, rb, sb, float(ea[2]), float(eb[2]))
+            ea = np.array([ea[0], ea[1], zm_]); eb = np.array([eb[0], eb[1], zm_])
         new.append(_link(base, ea, eb, A['a'] if sa == 0 else A['b'], B['a'] if sb == 0 else B['b'], (uid_base + len(new)) if uid_base is not None else None))
         used.add(k); used.add(m)
     return roads + new, len(new)
 
 
-def join_to_pads(roads, junctions, grade, max_cls=3, skip=None, uid_base=None):
+PAD_REGRADE_M = 40.0             # a highway end this close to a pad at another height is regraded over its last stretch to meet it (join_to_pads regrade=True)
+
+
+def join_to_pads(roads, junctions, grade, max_cls=3, skip=None, uid_base=None, regrade=False):
     """A free end within PAD_JOIN_M of a junction pad (at a compatible height, heading roughly at it, room for another arm) becomes one more arm of that pad:
     a connector from the end to the pad's edge, appended to the pad's arms ([uid, 1]: its last point is the pad end). Returns (roads + connectors, count)."""
     deg = collections.Counter()
@@ -273,7 +321,10 @@ def join_to_pads(roads, junctions, grade, max_cls=3, skip=None, uid_base=None):
                         if d > j['r'] + PAD_JOIN_M or d < j['r'] + 0.8: continue
                         u = v / d
                         if float(h @ u) < 0.2: continue
-                        if abs(float(j['z']) - float(e[2])) > DZ_BASE_M + grade[r['cls']] * GRADE_SLACK * d: continue
+                        allow = DZ_BASE_M + grade[r['cls']] * GRADE_SLACK * d
+                        if abs(float(j['z']) - float(e[2])) > allow:
+                            if not (regrade and r['cls'] <= 2 and d <= j['r'] + PAD_REGRADE_M and float(h @ u) >= 0.5
+                                    and abs(float(j['z']) - float(e[2])) <= allow + REGRADE_SHARE * grade[r['cls']] * REGRADE_M[r['cls']]): continue
                         if best is None or d < best[0]: best = (d, ji, u)
             if best is None: continue
             d, ji, u = best
@@ -283,6 +334,15 @@ def join_to_pads(roads, junctions, grade, max_cls=3, skip=None, uid_base=None):
             line = np.array([e[:2] + (eb[:2] - e[:2]) * s for s in np.linspace(0, 1, 6)])
             if _covered_fraction(line, roads, {ri}, sg) > 0.3: continue
             uid = (uid_base + len(new)) if uid_base is not None else None
+            if regrade and r['cls'] <= 2 and abs(float(j['z']) - float(e[2])) > DZ_BASE_M + grade[r['cls']] * GRADE_SLACK * d and not (r.get('bridge') or r.get('tunnel')):
+                s_ = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]); L_ = float(s_[-1])      # the end stretch is regraded to the pad's height
+                bl = min(REGRADE_M[r['cls']], 0.7 * L_)
+                dist = s_ if side == 0 else (L_ - s_)
+                w_ = np.clip(1.0 - dist / max(bl, 1e-6), 0.0, 1.0); w_ = w_ * w_ * (3.0 - 2.0 * w_)
+                p2_ = p.copy(); p2_[:, 2] = p[:, 2] + (float(j['z']) - float(e[2])) * w_
+                r['pts'] = [[round(float(v), 2) for v in q] for q in p2_]
+                e = p2_[0 if side == 0 else -1]
+                eb = np.array([eb[0], eb[1], float(j['z'])])
             link = _link(r, e, eb, key, (-8.0e6 - len(new), 0.0), uid)
             new.append(link)
             j['arms'].append([uid, 1]); j['n'] = len(j['arms'])

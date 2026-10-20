@@ -22,9 +22,10 @@ import geo, mapspec as ms
 from roadspec import CLASSES
 import build_roads as br
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 OSM2CLS = {hw: cls for cls, spec in CLASSES.items() for hw in spec['osm']}
 STEP_M = br.STEP_M
+HALF_REAL_M = (ms.LS_SIZE - 1) * ms.LS_QUAD_M * 0.5 * ms.H_SCALE - 60.0     # the landscape square in real metres around the map centre, less a margin
 SIMPLIFY_M = br.SIMPLIFY_M
 CELL = 3.0                        # occupancy raster cell (game metres)
 JOIN_EXEMPT_M = 10.0              # a road may overlap another within this distance of its own ends (that is a junction)
@@ -130,7 +131,7 @@ def main():
     if '--classes' in sys.argv:
         wanted = {int(c) for c in sys.argv[sys.argv.index('--classes') + 1].split(',')}
     inside = br.kumaon_mask()
-    raw = json.load(open(os.path.join(geo.RAW, 'osm', 'roads.json'), encoding='utf-8'))
+    raw = json.load(open(os.path.join(geo.RAWOSM, 'roads.json'), encoding='utf-8'))
     key = lambda p: (round(p['lat'], 7), round(p['lon'], 7))
     ways = []
     for e in raw['elements']:
@@ -143,6 +144,20 @@ def main():
         lat = np.array([p['lat'] for p in g]); lon = np.array([p['lon'] for p in g])
         x, y = geo.to_xy(lat, lon)
         if not inside(x, y).any(): continue
+        # a road that leaves the landscape is cut at its border: the longest part inside is kept (the tools after this one index the landscape)
+        inland = (np.abs(x) < HALF_REAL_M) & (np.abs(y) < HALF_REAL_M)
+        if not inland.all():
+            best = (0, 0, 0); i = 0; n = len(inland)
+            while i < n:
+                if not inland[i]: i += 1; continue
+                j = i
+                while j + 1 < n and inland[j + 1]: j += 1
+                if j - i > best[0]: best = (j - i, i, j)
+                i = j + 1
+            if best[0] < 1: continue
+            i0, i1 = best[1], best[2] + 1
+            g = g[i0:i1]; lat = lat[i0:i1]; lon = lon[i0:i1]; x = x[i0:i1]; y = y[i0:i1]
+            if not inside(x, y).any(): continue
         dual = False
         if cls <= 2 and t.get('oneway') in ('yes', '1', 'true') and not t['highway'].endswith('_link') and t.get('junction') != 'roundabout':
             if (x[-1] - x[0]) + 0.3 * (y[-1] - y[0]) < 0: continue

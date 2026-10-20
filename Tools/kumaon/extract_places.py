@@ -5,13 +5,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, geo, mapspec as ms
 
 SHEET = r'D:\HimalayanTruckSim\Docs\Research\ROAD_NETWORK_UTTARAKHAND.md'
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated', 'kumaon_places.json')
+OUT = os.path.join(geo.GEN, 'kumaon_places.json')
 # district headquarters (Rudrapur is typed 'city' in the sheet; it is Udham Singh Nagar's HQ)
 HQ = {'Nainital', 'Almora', 'Bageshwar', 'Pithoragarh', 'Champawat', 'Rudrapur', 'Chamoli', 'Rudraprayag'}
 
 
 def main():
-    z = np.load(os.path.join(geo.ROOT, 'Data', 'Generated', 'kumaon_carved_z.npy'), mmap_mode='r')
+    z = np.load(os.path.join(geo.GEN, 'kumaon_carved_z.npy'), mmap_mode='r')
     places = []
     for line in open(SHEET, encoding='utf-8'):
         if not line.startswith('| N_'): continue

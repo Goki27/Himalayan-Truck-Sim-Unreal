@@ -62,6 +62,8 @@ namespace HtsSelfTest
 	TArray<FVector2d> Arc(const FVector2d& Centre, double Radius, double FromDeg, double ToDeg, double ChordM = 2.0);
 	TArray<FVector2d> Join(const TArray<FVector2d>& A, const TArray<FVector2d>& B);
 	TArray<FVector2d> Polyline(std::initializer_list<FVector2d> Pts);
+	/** A line from A to B with a point every Wavelength metres, each pushed sideways by up to Amp metres (deterministic from Seed). */
+	TArray<FVector2d> Wiggle(const FVector2d& A, const FVector2d& B, double Amp, double Wavelength, uint32 Seed);
 
 	// ground functions
 	FGroundFn Flat(double Z);

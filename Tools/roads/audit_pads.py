@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'kumaon'))
 import geo, mapspec as ms
 from audit_mesh import read_hrc
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+GEN = geo.GEN
 SPIKE_ASPECT = 14.0
 SPIKE_EDGE_M = 10.0
 BIG_EXTENT_M = 60.0

@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'kumaon'))
 import geo, mapspec as ms
 from roadspec import CLASSES
 
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+GEN = geo.GEN
 RES = 2.0
 END_EXEMPT_M = 8.0
 

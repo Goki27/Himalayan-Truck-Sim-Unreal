@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 from pngio import write_png
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 RES = 4096
 
 

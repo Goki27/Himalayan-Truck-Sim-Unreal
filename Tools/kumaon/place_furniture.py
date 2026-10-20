@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 PARAPET_PITCH = 2.6           # 1.0 m block + 1.6 m gap
 DROP_M = 1.5
 KM_GAME_M = 5000.0 / ms.H_SCALE

@@ -93,6 +93,16 @@ namespace HtsSelfTest
 
 	TArray<FVector2d> Polyline(std::initializer_list<FVector2d> Pts) { return TArray<FVector2d>(Pts); }
 
+	TArray<FVector2d> Wiggle(const FVector2d& A, const FVector2d& B, double Amp, double Wavelength, uint32 Seed)
+	{
+		FRandomStream Rng(static_cast<int32>(Seed));
+		TArray<FVector2d> Out;
+		const FVector2d D = (B - A).GetSafeNormal(), N(-D.Y, D.X);
+		const double L = FVector2d::Distance(A, B);
+		for (double T = 0.0; T <= L + 1e-6; T += Wavelength) Out.Add(A + D * T + N * Amp * Rng.FRandRange(-1.0, 1.0));
+		return Out;
+	}
+
 	// ======================================================================================================================================================== ground
 	FGroundFn Flat(double Z) { return [Z](double, double) { return Z; }; }
 

@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 CLASSES = {'trunk': 0, 'primary': 1, 'secondary': 2}
 # carriageway width in GAME metres (roads keep their real width; only distances compress), by OSM class
 WIDTH = {0: 7.0, 1: 5.5, 2: 3.75}
@@ -23,9 +23,17 @@ MAX_GRADE = {0: 0.10, 1: 0.11, 2: 0.12}
 
 
 def kumaon_mask():
+    if geo.REGION != 'kumaon':
+        # a region map is the whole landscape square: everything inside it (other states, the plains, Nepal) belongs to the world. The district outlines are not used here:
+        # five of the 13 district relations of the Uttarakhand extract come out with open rings, which cut a rectangular hole into the middle of Garhwal (no NH7 between
+        # Joshimath and Badrinath, no Alaknanda) when they were used as the area of interest
+        half = (ms.LS_SIZE - 1) * ms.LS_QUAD_M * 0.5 * ms.H_SCALE
+        def test_region(x, y, grown=True):
+            return (np.abs(np.asarray(x)) < half) & (np.abs(np.asarray(y)) < half)
+        return test_region
     d = geo.districts()
     rings = []
-    for n in geo.KUMAON:
+    for n in geo.DISTRICTS:
         for r in d[n]:
             x, y = geo.to_xy(np.array([p[0] for p in r]), np.array([p[1] for p in r]))
             rings.append((x, y))

@@ -308,6 +308,7 @@ namespace HtsCarveImpl
 		double Z = 0;
 		double MinX = 0, MinY = 0, MaxX = 0, MaxY = 0;
 		FRect Win;
+		bool bSpan = false;                                // a pad over a lower road: cut under it, never fill
 		double GridX0 = 0, GridY0 = 0, GridStep = 2.0;     // the height of the surface on a grid (empty: flat at Z)
 		int32 GridNx = 0, GridNy = 0;
 		TArray<float> GridZ;
@@ -564,7 +565,7 @@ namespace HtsCarveImpl
 
 		void Scan(const FSeg* Segs, int32 S0, int32 S1, uint8 SkipMask, double Cut, const FRect& Rc, int32 CapFirst, int32 CapLast, FScratch& Sc) const;
 		double SampleBase(double X, double Y) const;
-		void FaceClip(int64 V, double X, double Y, double Px, double Py, double D, double Flat, double Road);
+		void FaceClip(int64 V, double X, double Y, double Px, double Py, double D, double Flat, double Road, bool bCutOnly = false);
 		void PolyDistance(const FPadPoly& P, double X, double Y, double& OutD, double& OutBx, double& OutBy) const;
 
 		void LakeTile(int32 Tile);
@@ -725,6 +726,7 @@ namespace HtsCarveImpl
 			++PadPolysBuilt;
 			FPadPoly Pg;
 			Pg.Z = Hl.Z;
+			Pg.bSpan = Hl.bSpan;
 			Pg.GridX0 = Hl.GridX0; Pg.GridY0 = Hl.GridY0; Pg.GridStep = Hl.GridStep; Pg.GridNx = Hl.GridNx; Pg.GridNy = Hl.GridNy; Pg.GridZ = Hl.GridZ;
 			Pg.MinX = Pg.MaxX = Hl.Pts[0].X; Pg.MinY = Pg.MaxY = Hl.Pts[0].Y;
 			for (const FVector2d& V : Hl.Pts)
@@ -996,7 +998,7 @@ namespace HtsCarveImpl
 	 * the ray from the road point (Px, Py) to this vertex) shrinks linearly with the run beyond the band and is added to / taken from the natural ground; the current ground is clipped into
 	 * that bound. D is the distance from the road point, Flat the half width of the flat band, Road the road level (already minus SinkM).
 	 */
-	void FCarveJob::FaceClip(int64 V, double X, double Y, double Px, double Py, double D, double Flat, double Road)
+	void FCarveJob::FaceClip(int64 V, double X, double Y, double Px, double Py, double D, double Flat, double Road, bool bCutOnly)
 	{
 		const double K = Flat / FMath::Max(D, 1e-6);
 		const double Ex = Px + (X - Px) * K;
@@ -1007,7 +1009,7 @@ namespace HtsCarveImpl
 		const double CutT = FMath::Max(-HEdge - Out * CutSlope, 0.0);
 		const double Nat = static_cast<double>(BaseP[V]);
 		double Cur = static_cast<double>(ZP[V]);
-		if (FillT > 0.0) Cur = FMath::Max(Cur, Nat + FillT);             // lower bound
+		if (FillT > 0.0 && !bCutOnly) Cur = FMath::Max(Cur, Nat + FillT);             // lower bound
 		if (CutT > 0.0) Cur = FMath::Min(Cur, Nat - CutT);               // upper bound
 		const float NewZ = static_cast<float>(Cur);
 		if (MaskP && NewZ != ZP[V]) MaskP[V] |= 1;
@@ -1199,15 +1201,15 @@ namespace HtsCarveImpl
 					const int64 V = static_cast<int64>(J) * N + I;
 					if (Stage == 0)
 					{
-						if (D > DrainM && D <= PadBand) FaceClip(V, X, Y, Bx, By, D, DrainM, P.ZAt(Bx, By) - SinkM);
+						if (D > DrainM && D <= PadBand) FaceClip(V, X, Y, Bx, By, D, DrainM, P.ZAt(Bx, By) - SinkM, P.bSpan);
 					}
 					else if (Stage == 1)
 					{
-						if (D > 1e-6 && D <= DrainM) { ZP[V] = static_cast<float>(P.ZAt(X, Y) - SinkM); if (MaskP) MaskP[V] |= 2; }
+						if (D > 1e-6 && D <= DrainM) { const float Zs = static_cast<float>(P.ZAt(X, Y) - SinkM); if (!P.bSpan || ZP[V] > Zs) { ZP[V] = Zs; if (MaskP) MaskP[V] |= 2; } }
 					}
 					else
 					{
-						if (D <= 1e-6) { ZP[V] = static_cast<float>(P.ZAt(X, Y) - SinkM); if (MaskP) MaskP[V] |= 2; }
+						if (D <= 1e-6) { const float Zs = static_cast<float>(P.ZAt(X, Y) - SinkM); if (!P.bSpan || ZP[V] > Zs) { ZP[V] = Zs; if (MaskP) MaskP[V] |= 2; } }
 					}
 				}
 			}

@@ -26,7 +26,7 @@ import geo, mapspec as ms
 from roadspec import CLASSES
 from build_roads import Terrain, fit_profile, resample, chaikin, STEP_M
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 CELL = 4.0                    # game metres
 NDIR = 16
 MAX_GRADE = {c: s['grade'] for c, s in CLASSES.items()}

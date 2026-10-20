@@ -139,8 +139,9 @@ def tags_of(blk, keys, vals, wanted=None):
 
 # ---------------------------------------------------------------------------------------------------------------- scans
 def scan_relations(path, names):
-    """Admin relations of the wanted names: {id: (tags, [(member way id, role)])}."""
+    """Admin relations of the wanted names {id: (tags, [(member way id, role)])}, and the water multipolygons (lakes, reservoirs) {id: (tags, [(member way id, role)])}."""
     out = {}
+    water_rels = {}
     for data in blocks(path):
         blk = Block(data)
         for g in blk.groups:
@@ -158,6 +159,14 @@ def scan_relations(path, names):
                 if keys is None or vals is None:
                     continue
                 t = tags_of(blk, keys, vals, KEEP_TAGS)
+                if t.get('natural') == 'water' and t.get('type') == 'multipolygon' and (t.get('name') or t.get('water') in ('lake', 'reservoir')):
+                    wm = []
+                    if mem is not None and types is not None and roles is not None:
+                        for m, ty, ro in zip(mem, types, roles):
+                            if int(ty) == 1:
+                                wm.append((int(m), blk.s(int(ro))))
+                    water_rels[rid] = (t, wm)
+                    continue
                 if t.get('boundary') != 'administrative' or t.get('admin_level') not in ('4', '5', '6'):
                     continue
                 nm = t.get('name:en') or t.get('name', '')
@@ -169,7 +178,7 @@ def scan_relations(path, names):
                         if int(ty) == 1:
                             members.append((int(m), blk.s(int(ro))))
                 out[rid] = (t, members)
-    return out
+    return out, water_rels
 
 
 def scan_member_ways(path, want):
@@ -289,6 +298,26 @@ def scan_ways(path, nid, nlat, nlon, writers, seen, boundary_ways):
     return counts, bgeom
 
 
+def stitch(ways):
+    """Joins way coordinate lists (end to end, either direction) into rings."""
+    ways = [list(w) for w in ways if len(w) >= 2]
+    rings = []
+    while ways:
+        ring = ways.pop(0)
+        changed = True
+        while changed and ring[0] != ring[-1]:
+            changed = False
+            for i, w in enumerate(ways):
+                if w[0] == ring[-1]: ring += w[1:]
+                elif w[-1] == ring[-1]: ring += w[::-1][1:]
+                elif w[-1] == ring[0]: ring = w[:-1] + ring
+                elif w[0] == ring[0]: ring = w[::-1][:-1] + ring
+                else: continue
+                ways.pop(i); changed = True; break
+        rings.append(ring)
+    return rings
+
+
 class Writer:
     """A JSON file written element by element: {"elements": [ ... ]}."""
 
@@ -313,6 +342,7 @@ def main():
     ap.add_argument('--out', default='')
     ap.add_argument('--bbox', default='', help='S,W,N,E: cut this box instead of the region box (a test)')
     ap.add_argument('--no-admin', action='store_true')
+    ap.add_argument('--no-roads', action='store_true', help='do not rewrite roads.json (only water, places, admin)')
     a = ap.parse_args()
     reg = json.load(open(REGIONS, encoding='utf-8'))['regions'][a.region]
     bbox = [float(v) for v in a.bbox.split(',')] if a.bbox else reg['download_bbox']
@@ -321,16 +351,17 @@ def main():
     pbfs = [p for p in a.pbf.split(',') if p] or [os.path.join(RAW, 'geofabrik', n + '.osm.pbf') for n in reg.get('pbf', ['northern-zone', 'nepal'])]
     names = set() if a.no_admin else set(reg.get('districts', [])) | set(reg.get('states', []))
     log('region', a.region, 'bbox', bbox, 'files', [os.path.basename(p) for p in pbfs], 'admin names', len(names))
-    wr = {'roads': Writer(os.path.join(out, 'roads.json')), 'water': Writer(os.path.join(out, 'water.json'))}
+    wr = {'roads': Writer(os.devnull if a.no_roads else os.path.join(out, 'roads.json')), 'water': Writer(os.path.join(out, 'water.json'))}
     seen = set()
+    nlakes = 0
     places = []
     admin_rel = {}; admin_geom = {}
     t0 = time.time()
     for p in pbfs:
         log('==', os.path.basename(p))
-        rels = scan_relations(p, names) if names else {}
-        log('  relations: %d admin relations of the wanted names (%.0f s)' % (len(rels), time.time() - t0))
-        want = {w for _, (t, mem) in rels.items() for w, role in mem}
+        rels, water_rels = scan_relations(p, names)
+        log('  relations: %d admin relations of the wanted names, %d lakes and reservoirs (%.0f s)' % (len(rels), len(water_rels), time.time() - t0))
+        want = {w for _, (t, mem) in rels.items() for w, role in mem} | {w for _, (t, mem) in water_rels.items() for w, role in mem}
         wrefs = scan_member_ways(p, want) if want else {}
         extra = set(int(x) for r in wrefs.values() for x in r)
         log('  boundary ways: %d with %d nodes (%.0f s)' % (len(wrefs), len(extra), time.time() - t0))
@@ -342,6 +373,22 @@ def main():
         for rid, (t, mem) in rels.items():
             members = [{'type': 'way', 'ref': w, 'role': role, 'geometry': bgeom.get(w, [])} for w, role in mem if bgeom.get(w)]
             admin_rel[rid] = {'type': 'relation', 'id': rid, 'tags': t, 'members': members}
+        # lakes and reservoirs that OpenStreetMap keeps as multipolygon relations: the outer rings become closed ways of their own (the lake builder reads closed ways)
+        for rid, (t, mem) in water_rels.items():
+            outer = [[(g['lat'], g['lon']) for g in bgeom[w]] for w, role in mem if role in ('outer', '') and bgeom.get(w)]
+            for ring in stitch(outer):
+                if len(ring) < 4 or ring[0] != ring[-1]:
+                    continue
+                if not any(bbox[0] <= la <= bbox[2] and bbox[1] <= lo <= bbox[3] for la, lo in ring):
+                    continue
+                key = ('water', -rid)
+                if key in seen:
+                    continue
+                seen.add(key)
+                tt = {k: v for k, v in t.items() if k in ('name', 'name:en', 'name:hi', 'natural', 'water')}
+                tt.setdefault('water', 'reservoir')
+                wr['water'].write({'type': 'way', 'id': -rid, 'tags': tt, 'geometry': [{'lat': la, 'lon': lo} for la, lo in ring]})
+                nlakes += 1
         del nid, nlat, nlon
     for w in wr.values():
         w.close()
@@ -356,6 +403,7 @@ def main():
     for e in admin_rel.values():
         aw.write(e)
     aw.close()
+    log('lakes from relations: %d' % nlakes)
     log('done in %.0f s: roads %d, water %d, places %d, admin relations %d -> %s' % (time.time() - t0, wr['roads'].n, wr['water'].n, len(dedup), len(admin_rel), out))
 
 

@@ -12,7 +12,7 @@ import geo, mapspec as ms
 from roadspec import CLASSES
 from pngio import write_png
 
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+GEN = geo.GEN
 COL = {0: (225, 70, 55), 1: (240, 160, 40), 2: (235, 220, 70), 3: (110, 200, 110), 4: (120, 160, 220), 5: (170, 130, 90)}
 
 

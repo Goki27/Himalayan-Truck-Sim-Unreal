@@ -12,13 +12,22 @@
 FHtsGenerateOptions FHtsGenerator::DefaultOptions()
 {
 	FHtsGenerateOptions O;
-	const FString Gen = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Generated"));
+	const UHtsWorldGenSettings* Settings = GetDefault<UHtsWorldGenSettings>();
+	const FString Gen = Settings ? Settings->GeneratedFolder() : FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Generated"));
 	O.NetworkFile = Gen / TEXT("kumaon_roads.json");
 	O.BaseFile = Gen / TEXT("kumaon_base.r16");
 	O.InputsDir = Gen;
 	O.QualityFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/quality.json"));
 	O.OutR16 = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/kumaon_carved_cpp.r16"));
-	if (const UHtsWorldGenSettings* Settings = GetDefault<UHtsWorldGenSettings>()) Settings->ApplyTo(O.Mesher.Widen);     // the width slider of Project Settings
+	if (Settings)
+	{
+		Settings->ApplyTo(O.Mesher.Widen);                                                                                 // the width slider of Project Settings
+		if (!Settings->NetworkFile.FilePath.IsEmpty()) O.NetworkFile = FPaths::ConvertRelativePathToFull(Settings->NetworkFile.FilePath);
+		if (!Settings->BaseHeightmap.FilePath.IsEmpty()) O.BaseFile = FPaths::ConvertRelativePathToFull(Settings->BaseHeightmap.FilePath);
+		if (!Settings->InputsDirectory.Path.IsEmpty()) O.InputsDir = FPaths::ConvertRelativePathToFull(Settings->InputsDirectory.Path);
+		double Lat = 0.0, Lon = 0.0;
+		if (Settings->RegionCentre(Lat, Lon)) { O.Geo.Lat0 = Lat; O.Geo.Lon0 = Lon; O.Geo.Update(); }
+	}
 	return O;
 }
 
@@ -33,6 +42,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	Path(TEXT("AuditOut="), O.AuditFile);
 	Path(TEXT("QualityOut="), O.QualityFile);
 	O.bRepair = !FParse::Param(*Params, TEXT("NoRepair"));
+	O.Fill.bEnabled = !FParse::Param(*Params, TEXT("NoFillBridges"));
+	FParse::Value(*Params, TEXT("FillM="), O.Fill.FillM);
 	FParse::Value(*Params, TEXT("Soften="), O.SoftenPasses);
 	FParse::Value(*Params, TEXT("SoftenMax="), O.SoftenMaxM);
 	FParse::Value(*Params, TEXT("SuperSample="), O.SuperSample);
@@ -50,6 +61,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Mesher.Link.bEnabled = !FParse::Param(*Params, TEXT("NoLink"));
 	O.Mesher.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
 	O.Mesher.bTrueArmAngle = !FParse::Param(*Params, TEXT("OldArmAngle"));
+	{ int32 ME = 0; if (FParse::Value(*Params, TEXT("MaxExamples="), ME)) FHtsAcceptance::SetMaxExamples(ME); }
 	FParse::Value(*Params, TEXT("WidthScale="), O.Mesher.Widen.Scale);
 	FParse::Value(*Params, TEXT("WidthExtra="), O.Mesher.Widen.ExtraM);
 	FParse::Value(*Params, TEXT("TruckWidth="), O.Mesher.Widen.TruckM);
@@ -92,6 +104,19 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	FHtsMesherOptions Prep = MesherOpt;
 	FHtsMesherStats PrepStats;
 	FHtsRoadMesher::PrepareNetwork(Net, Prep, Out.Prepared, &PrepStats);
+	{
+		// a road that stands on a deep embankment becomes a viaduct before anything is carved (the ground stays under it)
+		FHtsRoadNetwork Bridged;
+		FHtsFillStats FS;
+		HtsNetworkOps::BridgeDeepFills(Out.Prepared, NaturalField, Opt.Fill, Bridged, FS);
+		if (FS.Decks > 0 || FS.TailsCut > 0)
+		{
+			FHtsRoadNetwork Rep;
+			FHtsTopologyStats TS;
+			HtsNetworkOps::RepairTopology(Bridged, Opt.Mesher.Topology, Rep, TS);          // the nodes where a deck starts and ends get their junction records
+			Out.Prepared = MoveTemp(Rep);
+		}
+	}
 
 	// 2. a first mesh on the natural ground (only for the ground plans of the junction surfaces), 3. the terrain follows the roads and the junction surfaces that are built
 	TArray<float> CarvedZ;
@@ -109,8 +134,10 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			FHtsRoadMesher::Build(Out.Prepared, Geo, &NaturalField, First, Scratch, S, nullptr, &Hulls);
 			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d junction surfaces give the carve their ground plans"), Hulls.Num());
 		}
+		const int32 NSpan = FHtsRoadMesher::FlagSpanPads(Out.Prepared, Hulls);
+		if (NSpan > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d junction surfaces lie over a lower road and span instead of filling"), NSpan);
 		Inputs.PadHulls.Reset();
-		for (const FHtsPadHull& H : Hulls) { FHtsCarvePadHull C; C.Pts = H.Pts; C.Z = H.Z; C.GridX0 = H.GridX0; C.GridY0 = H.GridY0; C.GridStep = H.GridStep; C.GridNx = H.GridNx; C.GridNy = H.GridNy; C.GridZ = H.GridZ; Inputs.PadHulls.Add(MoveTemp(C)); }
+		for (const FHtsPadHull& H : Hulls) { FHtsCarvePadHull C; C.bSpan = H.bSpan; C.Pts = H.Pts; C.Z = H.Z; C.GridX0 = H.GridX0; C.GridY0 = H.GridY0; C.GridStep = H.GridStep; C.GridNx = H.GridNx; C.GridNy = H.GridNy; C.GridZ = H.GridZ; Inputs.PadHulls.Add(MoveTemp(C)); }
 		Inputs.Ribbons.Reset();                                  // the pad ribbons of the Python run belong to its junction surfaces; ours come from the mesh run
 		{
 			// debugging aid: HTS_DEBUG_HULLS=x,y,radius logs the ground plans of the junction surfaces near a spot (what the carve shapes the terrain to)
@@ -276,6 +303,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		HtsQuality::ExplainGround(Out.Prepared, Natural, Ground, Out.MeshStats.GroundSpots, Q);
 		if (bHaveFinal) HtsQuality::ExplainAudit(Out.Prepared, Final, Q);
 		Q.SortWorstFirst();
+		Q.Geo = Geo;
 		if (!Opt.QualityFile.IsEmpty())
 		{
 			IFileManager::Get().MakeDirectory(*FPaths::GetPath(Opt.QualityFile), true);

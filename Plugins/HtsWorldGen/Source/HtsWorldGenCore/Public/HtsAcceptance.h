@@ -58,4 +58,7 @@ class HTSWORLDGENCORE_API FHtsAcceptance
 public:
 	/** Runs every test; the offenders of a failed test are added to the defect register (positions and reasons) when one is given. */
 	static void Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& Out, FHtsQualityReport* Defects);
+
+	/** How many offenders of one failed test go into the defect register (25 by default; analysis runs ask for all of them). */
+	static void SetMaxExamples(int32 N);
 };

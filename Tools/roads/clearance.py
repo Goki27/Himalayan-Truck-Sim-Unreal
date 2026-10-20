@@ -124,14 +124,18 @@ def apply(roads, junctions, loss=None, verbose=True):
         if len(mid):
             if r['cls'] >= 3:
                 drop.add(ri)
-                if loss is not None: loss['level clearance'][r['cls']] += 1
+                if loss is not None:
+                    loss['level clearance'][r['cls']] += 1
+                    getattr(loss, 'note', lambda *a: None)('level clearance', r)
                 continue
             left.append(dict(uid=r['uid'], cls=r['cls'], x=round(float(np.interp(mid[0], np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(np.asarray(r['pts'])[:, :2], axis=0).T))]), np.asarray(r['pts'])[:, 0])), 1), n=int(len(mid))))
         if (len(at_start) or len(at_end)) and (a > 0.0 or b < L):
             if b - a < MIN_KEEP_M:
                 if r['cls'] >= 3 or L < 60.0:
                     drop.add(ri)
-                    if loss is not None: loss['level clearance'][r['cls']] += 1
+                    if loss is not None:
+                        loss['level clearance'][r['cls']] += 1
+                        getattr(loss, 'note', lambda *a: None)('level clearance', r)
                 continue
             new_pts[ri] = (a, b); trimmed += 1
     dbg = os.environ.get('HTS_DEBUG_PT')
@@ -163,7 +167,7 @@ def apply(roads, junctions, loss=None, verbose=True):
 
 
 def main():
-    d = json.load(open(os.path.join(geo.ROOT, 'Data', 'Generated', 'kumaon_roads.json')))
+    d = json.load(open(os.path.join(geo.GEN, 'kumaon_roads.json')))
     conf = find_conflicts(d['roads'], d['junctions'])
     by = collections.Counter(d['roads'][i]['cls'] for i in conf)
     print('%d roads give way to another level: %s' % (len(conf), dict(sorted(by.items()))))

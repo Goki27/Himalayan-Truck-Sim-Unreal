@@ -31,7 +31,7 @@ import clearance
 import bridge_gaps
 import tjoin
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 GRADE = {c: s['grade'] for c, s in CLASSES.items()}
 MERGE_BASE_M = 4.0
 MERGE_PER_WIDTH = 1.0          # merge distance = base + this x the widest road at the node (3 m lane -> 7 m, 7 m trunk -> 11 m)
@@ -40,9 +40,9 @@ PAD_CAP_M = 14.0               # pad radius never exceeds half the widest road +
 MAX_ARMS = 6                   # a junction with more arms than this was a 50 m slab fanned from one point (11 arms in the Terai towns)
 Z_MERGE_BASE = 2.5            # two nodes join one pad only when their heights agree: this plus Z_MERGE_SLOPE x the distance (stacked hairpin legs are close in plan, 40 m apart in height)
 Z_MERGE_SLOPE = 0.2
-SPREAD_CAP_M = 16.0           # member nodes of one pad lie within this of its centre (merging chains along a road made 300 m pads)
-MERGE_RADIUS_CAP_M = 26.0     # a merged pad never grows beyond this radius
-MERGE_GAP_M = 4.0            # pads whose discs come closer than this merge (the sliver of road between them would be trimmed away and cut the network)
+SPREAD_CAP_M = float(os.environ.get('HTS_SPREAD_CAP', '10.0'))           # member nodes of one pad lie within this of its centre (merging chains along a road made 300 m pads)
+MERGE_RADIUS_CAP_M = float(os.environ.get('HTS_MERGE_CAP', '12.0'))     # a merged pad never grows beyond this radius
+MERGE_GAP_M = float(os.environ.get('HTS_MERGE_GAP', '1.5'))            # pads whose discs come closer than this merge (the sliver of road between them would be trimmed away and cut the network)
 DUP_SHARE = 0.7               # an arm whose road lies this much inside another arm's corridor is a duplicate (dual carriageway piece) and gives way
 ARM_OVERLAP = 0.5            # two arms conflict when their footprints overlap by more than this share at the pad edge (a Y junction legitimately overlaps a little)
 MAX_NODE_SHIFT_M = {0: 8.0, 1: 10.0, 2: 12.0, 3: 12.0, 4: 12.0}    # a junction never moves further than this from the natural ground height
@@ -50,6 +50,8 @@ WIDTH_STEP_M = 0.4             # two roads of different width meet in a transiti
 MIN_STUB_M = 6.0               # a road shorter than this with a loose end is a stub, not a road (a bulb would be bigger than the road)
 MIN_STUB_MAIN_M = 30.0         # ... and a national / state / district road piece with a loose end shorter than this is a spur: a highway does not end after 12 m
 STEEP_RAMP_MAX = 0.30          # a main road whose ends need more grade than its class allows keeps a ramp up to this steep; beyond it the link is dropped
+DEAD_LANE_MAX_M = 80.0         # a lane or track branch that runs this short a way from a junction and stops in the open is removed (1 350 dead ends in build 29)
+STEEP_RAMP_MAIN = 0.45         # ... national / state / district roads up to this steep, whatever their length: a dropped piece is a highway that ends (69 of them in build 29)
 EARTHWORK_MAX_M = 15.0         # minor roads (class 3+) needing more cut or fill than this are dropped
 OVERLAP_DROP_M = 4.0           # pass 2 drops a road that overlaps a higher-priority one over at least this length (or 12 % of its own)
 FAKE_KEY0 = -1.0e4
@@ -58,6 +60,46 @@ DEBUG_PT = tuple(float(v) for v in os.environ['HTS_DEBUG_PT'].split(',')) if os.
 
 def seg_len(p):
     return float(np.hypot(*np.diff(np.asarray(p)[:, :2], axis=0).T).sum())
+
+
+class LossBook(collections.defaultdict):
+    """stage -> class -> roads lost, and (note) the main-road pieces (class 0-2) with their ends, written to kumaon_roads_lost.json: why does this highway end?"""
+    def __init__(self):
+        super().__init__(collections.Counter)
+        self.lost = []
+
+    def note(self, stage, r):
+        if r['cls'] > 2 or len(r['pts']) < 2: return
+        p = r['pts']
+        self.lost.append(dict(stage=stage, cls=int(r['cls']), uid=int(r.get('uid', -1)), ref=r.get('ref') or '', len=round(seg_len(p), 1),
+                              a=[round(float(v), 1) for v in p[0][:3]], b=[round(float(v), 1) for v in p[-1][:3]]))
+
+
+def _note(loss, stage, r):
+    f = getattr(loss, 'note', None)
+    if f is not None: f(stage, r)
+
+
+PAD_LOOP_MAX_M = 25.0               # a road whose two ends are both arms of ONE pad and which is shorter than this is a loop of a few metres: it paves a stub that sticks out of the junction
+PAD_LOOP_MAIN_MAX_M = 8.0
+
+
+def drop_pad_loops(out, junctions, loss):
+    """Drops the short roads that start and end at the same pad (a 2 m loop road of the data: both its arms lie in one junction, the mesh gets a blunt stub). Returns the surviving roads."""
+    side_pad = {}
+    for ji, j in enumerate(junctions):
+        for u, sd in j['arms']:
+            side_pad[(u, sd)] = ji
+    keep = []; n = 0
+    for r in out:
+        a = side_pad.get((r['uid'], 0)); b_ = side_pad.get((r['uid'], 1))
+        lim = PAD_LOOP_MAIN_MAX_M if r['cls'] <= 2 else PAD_LOOP_MAX_M
+        if a is not None and a == b_ and seg_len(r['pts']) < lim:
+            loss['loop at one pad'][r['cls']] += 1; n += 1; _note(loss, 'loop at one pad', r)
+        else:
+            keep.append(r)
+    print(f'{n} short loop roads (both ends at one pad) dropped', flush=True)
+    return keep
 
 
 def drop_stubs(out, junctions, loss):
@@ -79,7 +121,7 @@ def drop_stubs(out, junctions, loss):
             lim = MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M
             loose = (deg[tuple(r['a'])] == 1 and (r['uid'], 0) not in arms) or (deg[tuple(r['b'])] == 1 and (r['uid'], 1) not in arms)
             if loose and seg_len(r['pts']) < lim:
-                loss['stub (cascade)'][r['cls']] += 1; n_dropped += 1
+                loss['stub (cascade)'][r['cls']] += 1; n_dropped += 1; _note(loss, 'stub (cascade)', r)
             else:
                 keep.append(r)
         if len(keep) == len(out): break
@@ -785,7 +827,7 @@ def main():
         return math.atan2(v[1], v[0])
     n_pruned = 0; n_inside = 0
     inside_of = collections.defaultdict(list)
-    loss = collections.defaultdict(collections.Counter)         # stage -> class -> roads lost
+    loss = LossBook()                                           # stage -> class -> roads lost (and the main-road pieces themselves)
     for cl in sorted(clusters, key=lambda c: -sum(len(ends[k]) for k in c.members)):
         cand = []
         for k in cl.members:
@@ -793,7 +835,7 @@ def main():
                 if ri in dropped: continue
                 a = arm_angle(ri, side, cl)
                 if a is None:                                   # a link that lies inside the pad: the pad replaces it ...
-                    dropped.add(ri); n_inside += 1; loss['inside a pad'][roads[ri]['cls']] += 1; inside_of[id(cl)].append(ri)
+                    dropped.add(ri); n_inside += 1; loss['inside a pad'][roads[ri]['cls']] += 1; loss.note('inside a pad', roads[ri]); inside_of[id(cl)].append(ri)
                 else: cand.append((prio(roads[ri]), ri, side, a))
         cand.sort(key=lambda t: t[0])
         rho = cl.r + 5.0
@@ -813,7 +855,7 @@ def main():
                             ok = False; break
             if ok: acc.append((None, ri, side, a))
             else:
-                dropped.add(ri); n_pruned += 1; loss['crowded pad'][r['cls']] += 1
+                dropped.add(ri); n_pruned += 1; loss['crowded pad'][r['cls']] += 1; loss.note('crowded pad', r)
         cl.arms = [(ri, side) for _, ri, side, _ in acc]
         if DEBUG_PT and math.hypot(cl.c[0] - DEBUG_PT[0], cl.c[1] - DEBUG_PT[1]) < 40:
             print('  cluster at (%.0f, %.0f) r %.1f members %d: %d candidates, %d accepted' % (cl.c[0], cl.c[1], cl.r, len(cl.members), len(cand), len(acc)))
@@ -865,7 +907,7 @@ def main():
                 else: break
         q = p[keep]
         if len(q) < 2:
-            swallowed += 1; loss['trimmed away'][r['cls']] += 1
+            swallowed += 1; loss['trimmed away'][r['cls']] += 1; loss.note('trimmed away', r)
             ca, cb = arm_of.get((ri, 0)), arm_of.get((ri, 1))
             if ca is not None and cb is not None and ca != cb: merge_pairs.append((ri, ca, cb))     # two pads with nothing between them: one pad
             continue
@@ -999,8 +1041,8 @@ def main():
             if need > g_use * 1.10:
                 # the two ends cannot be reached within the class's grade: they are on different levels (stacked hairpin legs, a link between a
                 # bridge and the ground below). Short links and minor roads go; a long trunk / state road keeps a steeper ramp.
-                if r['cls'] >= 3 or float(dsq.sum()) < 40.0 or need > STEEP_RAMP_MAX:
-                    loss['levels do not meet'][r['cls']] += 1; continue
+                if r['cls'] >= 3 or need > STEEP_RAMP_MAIN or (r['cls'] > 2 and float(dsq.sum()) < 40.0) or (r['cls'] > 2 and need > STEEP_RAMP_MAX):
+                    loss['levels do not meet'][r['cls']] += 1; loss.note('levels do not meet', r); continue
                 g_use = need * 1.05
                 steep_ramps += 1
         if r.get('bridge') or r.get('tunnel'):
@@ -1015,7 +1057,7 @@ def main():
         r['max_cut'] = round(float(-diff.min()), 2); r['max_fill'] = round(float(diff.max()), 2)
         r.pop('routed', None); r.pop('needs_switchbacks', None)
         if seg_len(r['pts']) < (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M) and (deg[na] < 2 or deg[nb] < 2):
-            loss['stub under %.0f m' % (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M)][r['cls']] += 1; continue
+            loss['stub under %.0f m' % (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M)][r['cls']] += 1; loss.note('stub under %.0f m' % (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M), r); continue
         if r['cls'] >= 3 and max(r['max_cut'], r['max_fill']) > EARTHWORK_MAX_M:
             too_deep += 1; loss['earthwork'][r['cls']] += 1; continue                              # a village lane is not worth a 15 m cutting
         out.append(r)
@@ -1037,6 +1079,8 @@ def main():
     out, clr_left = clearance.apply(out, junctions, loss)
 
     # ---- pass 2: nothing lies on top of a higher-priority road outside the pads
+    pad_arr_ = np.array([[j_['x'], j_['y'], j_['r']] for j_ in junctions], np.float64) if junctions else np.zeros((0, 3))
+    n_stack_kept = 0
     for it in range(5):
         pairs, cells = netutil.conflicts(out, junctions)
         kill = set()
@@ -1046,51 +1090,86 @@ def main():
             if loser in kill or win in kill: continue
             lr = out[loser]
             ov = c * 4.0 / (2.0 * netutil.footprint_radius(lr))
-            if ov >= max(OVERLAP_DROP_M, 0.06 * seg_len(lr['pts'])): kill.add(loser)
-        print(f'overlap pass {it + 1}: {cells} conflict cells, {len(pairs)} pairs, {len(kill)} roads dropped ({time.time() - t0:.0f} s)', flush=True)
+            if ov >= max(OVERLAP_DROP_M, 0.06 * seg_len(lr['pts'])):
+                if lr['cls'] <= 2 and netutil.stack_overlap(out[a], out[b], pad_arr_):             # two highway legs on top of each other at different heights: structures.py makes the upper a deck, neither is dropped
+                    n_stack_kept += 1; continue
+                kill.add(loser)
+        print(f'overlap pass {it + 1}: {cells} conflict cells, {len(pairs)} pairs, {len(kill)} roads dropped, {n_stack_kept} stacks of highway legs spared ({time.time() - t0:.0f} s)', flush=True)
         if not kill: break
-        for i in kill: loss['overlap pass'][out[i]['cls']] += 1
+        for i in kill: loss['overlap pass'][out[i]['cls']] += 1; loss.note('overlap pass', out[i])
         out = [r for i, r in enumerate(out) if i not in kill]
 
     out = drop_stubs(out, junctions, loss)
 
     # ---- late gaps: the stages above (pad trimming, clearance, overlap, stubs) can leave two road ends facing each other across a gap that was not there
-    # at the start. Close them now, before the islands are judged. Arms of pads are not loose ends.
-    alive_u_ = {r_['uid'] for r_ in out}
-    arm_set_ = set()
-    for j_ in junctions:                                           # only pads that still have two surviving arms count: the other arms are loose ends now
-        arms_ = [a_ for a_ in j_['arms'] if a_[0] in alive_u_]
-        if len(arms_) >= 2: arm_set_ |= {(a_[0], a_[1]) for a_ in arms_}
-    out, n_late = bridge_gaps.bridge(out, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1, main_any=True)
-    out, n_short = bridge_gaps.short_links(out, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1)
-    out, n_pad = bridge_gaps.join_to_pads(out, junctions, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1)
-    print(f'{n_late} late gaps closed with a connector, {n_short} short links, {n_pad} loose ends joined to a pad as a new arm', flush=True)
-    # ---- T-joins: a loose end that stops a few metres short of the side of another road becomes a junction (the road is cut in two there, a pad with three arms)
-    n_t = 0
-    for _pass in range(2):
-        alive_t_ = {r_['uid'] for r_ in out}
-        skip_t_ = set()
-        for j_ in junctions:
-            arms_t_ = [a_ for a_ in j_['arms'] if a_[0] in alive_t_]
-            if len(arms_t_) >= 2: skip_t_ |= {(a_[0], a_[1]) for a_ in arms_t_}
-        out, junctions, n_ = tjoin.t_joins(out, junctions, GRADE, skip=skip_t_, uid_base=max(r_['uid'] for r_ in out) + 1)
-        n_t += n_
-        if not n_: break
-    print(f'{n_t} loose ends joined to the side of a road with a new junction', flush=True)
-    out, n_ext = tjoin.extend_arms(out, junctions)
-    print(f'{n_ext} pad arms that stopped short of their pad carried on to its edge', flush=True)
+    # at the start. Close them now, before the islands are judged. Arms of pads are not loose ends. The dead branches removed below can open new ones: the
+    # same repair runs once more after them (the NH66 ends of build 29 faced each other 17 m apart at one height, an island of their own cut off after the first repair).
+    def late_repair(out, junctions, label):
+        alive_u_ = {r_['uid'] for r_ in out}
+        arm_set_ = set()
+        for j_ in junctions:                                       # only pads that still have two surviving arms count: the other arms are loose ends now
+            arms_ = [a_ for a_ in j_['arms'] if a_[0] in alive_u_]
+            if len(arms_) >= 2: arm_set_ |= {(a_[0], a_[1]) for a_ in arms_}
+        out, n_late = bridge_gaps.bridge(out, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1, main_any=True, regrade=True)
+        out, n_short = bridge_gaps.short_links(out, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1, regrade=True)
+        out, n_pad = bridge_gaps.join_to_pads(out, junctions, GRADE, max_cls=3, skip=arm_set_, uid_base=max(r_['uid'] for r_ in out) + 1, regrade=True)
+        print(f'{label}: {n_late} late gaps closed with a connector, {n_short} short links, {n_pad} loose ends joined to a pad as a new arm', flush=True)
+        # T-joins: a loose end that stops a few metres short of the side of another road becomes a junction (the road is cut in two there, a pad with three arms)
+        n_t = 0
+        for _pass in range(2):
+            alive_t_ = {r_['uid'] for r_ in out}
+            skip_t_ = set()
+            for j_ in junctions:
+                arms_t_ = [a_ for a_ in j_['arms'] if a_[0] in alive_t_]
+                if len(arms_t_) >= 2: skip_t_ |= {(a_[0], a_[1]) for a_ in arms_t_}
+            out, junctions, n_ = tjoin.t_joins(out, junctions, GRADE, skip=skip_t_, uid_base=max(r_['uid'] for r_ in out) + 1)
+            n_t += n_
+            if not n_: break
+        out, n_ext = tjoin.extend_arms(out, junctions)
+        print(f'{label}: {n_t} loose ends joined to the side of a road with a new junction, {n_ext} pad arms that stopped short of their pad carried on to its edge', flush=True)
+        return out, junctions, n_late + n_short + n_pad + n_t + n_ext
+
+    out, junctions, _n1 = late_repair(out, junctions, 'late repair 1')
+    n_br = 0
+    for _it in range(3):
+        out, nb_ = tjoin.drop_dead_branches(out, junctions)
+        n_br += nb_
+        if not nb_: break
+    print(f'{n_br} short dead-end highway branches (under 170 m, ending in the open) removed back to their junction', flush=True)
+    n_dl = 0
+    for _it in range(3):                                                       # the same for lanes and tracks: a short branch that stops in a field leads nowhere (the producer: "roads which don't go anywhere")
+        out, nb_ = tjoin.drop_dead_branches(out, junctions, max_len=DEAD_LANE_MAX_M, max_cls=4)
+        n_dl += nb_
+        if not nb_: break
+    print(f'{n_dl} short dead-end lanes and tracks (under {DEAD_LANE_MAX_M:.0f} m, ending in the open) removed back to their junction', flush=True)
+    out, junctions, _n2 = late_repair(out, junctions, 'late repair 2')
+    out, n_merge = tjoin.merge_heights(out, junctions)
+    print(f'{n_merge} pairs of highway pieces that overlap at nearly the same height brought to one height there', flush=True)
+    out, n_nudge = tjoin.nudge_apart(out, junctions)
+    print(f'{n_nudge} roads moved sideways until their footprint cleared the road they overlapped', flush=True)
     out, n_pin = tjoin.pin_joints(out, junctions)
     print(f'{n_pin} joints with a height step brought to one height', flush=True)
+    out = drop_pad_loops(out, junctions, loss)
+    out = drop_stubs(out, junctions, loss)                                     # the repairs and drops above can leave a stub of a few metres: it goes
 
     # ---- islands: a few hundred metres of road that nothing else reaches is a floating strip, not a road
     drop_i, info_i = islands.island_roads(out, junctions)
     if drop_i:
         dropset = set(drop_i)
-        for i in dropset: loss['island'][out[i]['cls']] += 1
+        for i in dropset: loss['island'][out[i]['cls']] += 1; loss.note('island', out[i])
         print(f'{len(info_i)} isolated road islands dropped ({len(dropset)} roads, {sum(x[0] for x in info_i) / 1000:.1f} km)', flush=True)
         out = [r for i, r in enumerate(out) if i not in dropset]
 
+    # a small loop inside a pad collapsed to one point (both ends at one node): a road without a course, the mesher would only drop it (1,982 on the Uttarakhand map)
+    arm_uids = {a[0] for j in junctions for a in j['arms']}
+    flat = {i for i, r in enumerate(out) if r['uid'] not in arm_uids and len({(round(p[0], 3), round(p[1], 3)) for p in r['pts']}) < 2}
+    if flat:
+        for i in flat: loss['collapsed to a point'][out[i]['cls']] += 1; loss.note('collapsed to a point', out[i])
+        out = [r for i, r in enumerate(out) if i not in flat]
+        print(f'{len(flat)} roads that collapsed to a single point dropped', flush=True)
+
     for stage, cnt in loss.items(): print('  lost at %-14s: %s' % (stage, dict(sorted(cnt.items()))))
+    json.dump(loss.lost, open(os.path.join(OUT, 'kumaon_roads_lost.json'), 'w'))
     alive = {r['uid']: r for r in out}
     for j in junctions:
         j['arms'] = [a for a in j['arms'] if a[0] in alive]; j['n'] = len(j['arms'])

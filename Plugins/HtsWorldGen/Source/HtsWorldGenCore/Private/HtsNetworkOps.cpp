@@ -54,6 +54,20 @@ namespace
 	double HalfWidthOf(const FHtsRoad& R) { return 0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder; }
 	bool IsStructureRoad(const FHtsRoad& R) { return R.bBridge || R.bTunnel || !R.Structure.IsEmpty(); }
 
+	/** The direction a road leaves its end in (Side 0 = first point, 1 = last): from the end along the road for up to 6 m. */
+	FVector2d ArmDirOut(const FHtsRoad& R, int32 Side)
+	{
+		const FVector3d& E = Side == 0 ? R.Pts[0] : R.Pts.Last();
+		double Acc = 0.0;
+		int32 K = Side == 0 ? 0 : R.Pts.Num() - 1;
+		const int32 Step = Side == 0 ? 1 : -1;
+		FVector2d Far = HtsXy(E);
+		while (K + Step >= 0 && K + Step < R.Pts.Num() && Acc < 6.0) { K += Step; Acc += FVector2d::Distance(HtsXy(R.Pts[K]), Far); Far = HtsXy(R.Pts[K]); }
+		FVector2d U = Far - HtsXy(E);
+		const double L = U.Size();
+		return L > 1e-6 ? U / L : FVector2d(1, 0);
+	}
+
 	/**
 	 * A ends at the node, B starts at it. Re-draws the last metres of A and the first metres of B as one smooth curve (cubic Hermite with the road directions at both ends).
 	 * Returns false when the curve would turn the wrong way or tighter than the road is wide (such a node stays a junction pad).
@@ -1323,14 +1337,22 @@ void HtsNetworkOps::MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOp
 	for (int32 i = 0; i < Samples.Num(); ++i) Grid.FindOrAdd(CellKey2(FMath::FloorToInt(Samples[i].X / GS), FMath::FloorToInt(Samples[i].Y / GS))).Add(i);
 	TMap<uint64, TArray<int32>> JGrid;
 	for (int32 j = 0; j < Out.Junctions.Num(); ++j) JGrid.FindOrAdd(CellKey2(FMath::FloorToInt(Out.Junctions[j].X / 40.0), FMath::FloorToInt(Out.Junctions[j].Y / 40.0))).Add(j);
-	auto NearJunction = [&](double X, double Y)
+	auto MeetAt = [&](int32 Ra, int32 Rb, double X, double Y)
 	{
+		const int32 UidA = Out.Roads[Ra].Uid, UidB = Out.Roads[Rb].Uid;
 		const int32 Gx = FMath::FloorToInt(X / 40.0), Gy = FMath::FloorToInt(Y / 40.0);
 		for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
 		{
 			const TArray<int32>* L = JGrid.Find(CellKey2(Gx + dx, Gy + dy));
 			if (!L) continue;
-			for (int32 j : *L) { if (FVector2d::Distance(FVector2d(Out.Junctions[j].X, Out.Junctions[j].Y), FVector2d(X, Y)) < Opt.JunctionM + Out.Junctions[j].R * 0.5) return true; }
+			for (int32 j : *L)
+			{
+				const FHtsJunction& Jn = Out.Junctions[j];
+				if (FVector2d::Distance(FVector2d(Jn.X, Jn.Y), FVector2d(X, Y)) >= Opt.JunctionM + Jn.R * 0.5) continue;
+				bool bA = false, bB = false;
+				for (const FHtsJunctionArm& Arm : Jn.Arms) { if (Arm.Uid == UidA) bA = true; if (Arm.Uid == UidB) bB = true; }
+				if (bA && bB) return true;
+			}
 		}
 		return false;
 	};
@@ -1349,7 +1371,6 @@ void HtsNetworkOps::MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOp
 		for (int32 q = 0; q < RoadSamples[r].Num(); ++q)
 		{
 			const FSample& a = Samples[RoadSamples[r][q]];
-			if (NearJunction(a.X, a.Y)) continue;
 			const int32 Gx = FMath::FloorToInt(a.X / GS), Gy = FMath::FloorToInt(a.Y / GS);
 			bool bOver = false;
 			for (int32 dx = -3; dx <= 3 && !bOver; ++dx) for (int32 dy = -3; dy <= 3 && !bOver; ++dy)
@@ -1365,7 +1386,7 @@ void HtsNetworkOps::MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOp
 					const double D = FMath::Sqrt(FMath::Square(static_cast<double>(a.X - b.X)) + FMath::Square(static_cast<double>(a.Y - b.Y)));
 					const double Need = HalfOf[r] + HalfOf[b.Road] + Opt.ClearM + Opt.PerMetreDz * (Dz - Opt.MinDz);
 					if (D >= Need) continue;
-					if (NearJunction(b.X, b.Y)) continue;
+					if (MeetAt(r, b.Road, a.X, a.Y) || MeetAt(r, b.Road, b.X, b.Y)) continue;
 					bOver = true; break;
 				}
 			}
@@ -1390,15 +1411,36 @@ void HtsNetworkOps::MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOp
 			if (X.S0 < 5.0) X.S0 = 0.0;
 			if (X.S1 > Len - 5.0) X.S1 = Len;
 		}
-		Rg.RemoveAll([&](const FRange& X) { return X.S1 - X.S0 < Opt.MinDeckM; });
+		Rg.RemoveAll([&](const FRange& X) { const bool bWhole = X.S0 <= 0.5 && X.S1 >= Len - 0.5; return X.S1 - X.S0 < (bWhole ? 6.0 : Opt.MinDeckM); });
 	}
 	int32 NextUid = 0;
 	for (const FHtsRoad& R : Out.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
 	const int32 NOld = Out.Roads.Num();
+	TSet<int64> ArmedEnds;
+	for (const FHtsJunction& J : Out.Junctions) { if (J.Arms.Num() >= 2) for (const FHtsJunctionArm& A : J.Arms) ArmedEnds.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
+	TSet<int32> DropUid;
 	for (int32 r = 0; r < NOld; ++r)
 	{
 		if (Ranges[r].Num() == 0) continue;
 		++Stats.Flagged;
+		// a dead-end minor road whose free end lies over another road: a bridge would end in the air, so the tail is cut off (the road ends before the overpass and gets its turning area)
+		if (Out.Roads[r].Cls >= 3 && Ranges[r].Num() == 1)
+		{
+			const FRange X = Ranges[r][0];
+			const int32 Uid = Out.Roads[r].Uid;
+			const double Len0 = Len2D(Out.Roads[r].Pts);
+			const bool bStartFree = X.S0 <= 0.5 && !ArmedEnds.Contains(static_cast<int64>(Uid) * 2 + 0);
+			const bool bEndFree = X.S1 >= Len0 - 0.5 && !ArmedEnds.Contains(static_cast<int64>(Uid) * 2 + 1);
+			if (bStartFree || bEndFree)
+			{
+				const double Keep = (bStartFree && bEndFree) ? 0.0 : (bStartFree ? Len0 - X.S1 : X.S0);
+				++Stats.TailsCut;
+				if (Keep < 12.0) { DropUid.Add(Uid); continue; }
+				if (bEndFree) { SplitRoadAt(Out, r, X.S0, NextUid); DropUid.Add(Out.Roads.Last().Uid); }      // the new piece is the tail
+				else { SplitRoadAt(Out, r, X.S1, NextUid); DropUid.Add(Uid); }                                 // the old road is the tail, the new piece goes on
+				continue;
+			}
+		}
 		for (int32 k = Ranges[r].Num() - 1; k >= 0; --k)                    // from the far end so that the arclengths of the earlier stretches stay valid
 		{
 			const FRange X = Ranges[r][k];
@@ -1417,8 +1459,143 @@ void HtsNetworkOps::MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOp
 			Stats.DeckMetres += X.S1 - X.S0;
 		}
 	}
+	if (DropUid.Num() > 0)
+	{
+		TArray<FHtsRoad> KeepRoads;
+		KeepRoads.Reserve(Out.Roads.Num());
+		for (FHtsRoad& R : Out.Roads) { if (!DropUid.Contains(R.Uid)) KeepRoads.Add(MoveTemp(R)); }
+		Out.Roads = MoveTemp(KeepRoads);
+		TArray<FHtsJunction> Js;
+		for (const FHtsJunction& J : Out.Junctions)
+		{
+			FHtsJunction K = J;
+			K.Arms.Reset(); K.Ends.Reset();
+			for (const FHtsJunctionArm& A : J.Arms) { if (!DropUid.Contains(A.Uid)) K.Arms.Add(A); }
+			if (K.Arms.Num() >= 1) Js.Add(MoveTemp(K));
+		}
+		Out.Junctions = MoveTemp(Js);
+	}
 	Out.Reindex();
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: stacked legs: %s"), *Stats.ToString());
+}
+
+void HtsNetworkOps::BridgeDeepFills(const FHtsRoadNetwork& In, const FHtsHeightField& Natural, const FHtsFillOptions& Opt, FHtsRoadNetwork& Out, FHtsFillStats& Stats)
+{
+	Stats = FHtsFillStats();
+	Out = In;
+	Out.Reindex();
+	if (!Opt.bEnabled || !Natural.IsValid()) return;
+	struct FRange { double S0, S1; };
+	const int32 NOld = Out.Roads.Num();
+	TSet<int64> ArmedEnds;
+	for (const FHtsJunction& J : Out.Junctions) { if (J.Arms.Num() >= 2) for (const FHtsJunctionArm& A : J.Arms) ArmedEnds.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
+	TArray<TArray<FRange>> Ranges;
+	Ranges.SetNum(NOld);
+	for (int32 r = 0; r < NOld; ++r)
+	{
+		const FHtsRoad& R = Out.Roads[r];
+		if (IsDeck(R) || R.Pts.Num() < 2) continue;
+		const double Len = Len2D(R.Pts);
+		if (Len < Opt.MinDeckM) continue;
+		const double Limit = R.Cls >= 4 ? Opt.FillMinorM : Opt.FillM;
+		TArray<double> S;
+		TArray<uint8> Flag;
+		double Acc = 0.0, Next = 0.0;
+		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+		{
+			const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+			const double L = FVector2d::Distance(HtsXy(A), HtsXy(B));
+			while (Next <= Acc + L && L > 1e-6)
+			{
+				const FVector3d Q = A + (B - A) * ((Next - Acc) / L);
+				S.Add(Next);
+				Flag.Add((Q.Z - Natural.At(Q.X, Q.Y)) > Limit ? 1 : 0);
+				Next += 2.0;
+			}
+			Acc += L;
+		}
+		TArray<FRange>& Rg = Ranges[r];
+		int32 q = 0;
+		while (q < Flag.Num())
+		{
+			if (!Flag[q]) { ++q; continue; }
+			int32 q1 = q;
+			while (q1 + 1 < Flag.Num() && Flag[q1 + 1]) ++q1;
+			const FRange Cur{ S[q], S[q1] };
+			q = q1 + 1;
+			if (Cur.S1 - Cur.S0 + 2.0 < Opt.MinRunM) continue;
+			if (Rg.Num() > 0 && Cur.S0 - Rg.Last().S1 < 2.0 * Opt.PadM + Opt.MergeGapM) Rg.Last().S1 = Cur.S1;
+			else Rg.Add(Cur);
+		}
+		for (FRange& X : Rg)
+		{
+			X.S0 = FMath::Max(0.0, X.S0 - Opt.PadM); X.S1 = FMath::Min(Len, X.S1 + Opt.PadM);
+			if (X.S0 < 5.0) X.S0 = 0.0;
+			if (X.S1 > Len - 5.0) X.S1 = Len;
+			if (R.Cls < 3)       // a main road that ends in the open keeps its last 10 m on the ground (a bridge would end in the air)
+			{
+				if (X.S0 <= 0.5 && !ArmedEnds.Contains(static_cast<int64>(R.Uid) * 2 + 0)) X.S0 = 10.0;
+				if (X.S1 >= Len - 0.5 && !ArmedEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1)) X.S1 = Len - 10.0;
+			}
+		}
+		Rg.RemoveAll([&](const FRange& X) { return X.S1 - X.S0 < Opt.MinDeckM; });
+	}
+	int32 NextUid = 0;
+	for (const FHtsRoad& R : Out.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	TSet<int32> DropUid;
+	for (int32 r = 0; r < NOld; ++r)
+	{
+		if (Ranges[r].Num() == 0) continue;
+		++Stats.Roads;
+		if (Out.Roads[r].Cls >= 3 && Ranges[r].Num() == 1)
+		{
+			const FRange X = Ranges[r][0];
+			const int32 Uid = Out.Roads[r].Uid;
+			const double Len0 = Len2D(Out.Roads[r].Pts);
+			const bool bStartFree = X.S0 <= 0.5 && !ArmedEnds.Contains(static_cast<int64>(Uid) * 2 + 0);
+			const bool bEndFree = X.S1 >= Len0 - 0.5 && !ArmedEnds.Contains(static_cast<int64>(Uid) * 2 + 1);
+			if (bStartFree || bEndFree)
+			{
+				const double Keep = (bStartFree && bEndFree) ? 0.0 : (bStartFree ? Len0 - X.S1 : X.S0);
+				++Stats.TailsCut;
+				if (Keep < Opt.MinKeepM) { DropUid.Add(Uid); continue; }
+				if (bEndFree) { SplitRoadAt(Out, r, X.S0, NextUid); DropUid.Add(Out.Roads.Last().Uid); }
+				else { SplitRoadAt(Out, r, X.S1, NextUid); DropUid.Add(Uid); }
+				continue;
+			}
+		}
+		for (int32 k = Ranges[r].Num() - 1; k >= 0; --k)                    // from the far end so that the arclengths of the earlier stretches stay valid
+		{
+			const FRange X = Ranges[r][k];
+			const double Len = Len2D(Out.Roads[r].Pts);
+			if (X.S1 < Len - 0.5) SplitRoadAt(Out, r, X.S1, NextUid);
+			int32 DeckIdx = r;
+			if (X.S0 > 0.5) { SplitRoadAt(Out, r, X.S0, NextUid); DeckIdx = Out.Roads.Num() - 1; }
+			FHtsRoad& D = Out.Roads[DeckIdx];
+			D.bBridge = true;
+			D.Structure = TEXT("viaduct");
+			++Stats.Decks;
+			Stats.DeckMetres += X.S1 - X.S0;
+		}
+	}
+	if (DropUid.Num() > 0)
+	{
+		TArray<FHtsRoad> KeepRoads;
+		KeepRoads.Reserve(Out.Roads.Num());
+		for (FHtsRoad& R : Out.Roads) { if (!DropUid.Contains(R.Uid)) KeepRoads.Add(MoveTemp(R)); }
+		Out.Roads = MoveTemp(KeepRoads);
+		TArray<FHtsJunction> Js;
+		for (const FHtsJunction& J : Out.Junctions)
+		{
+			FHtsJunction K = J;
+			K.Arms.Reset(); K.Ends.Reset();
+			for (const FHtsJunctionArm& A : J.Arms) { if (!DropUid.Contains(A.Uid)) K.Arms.Add(A); }
+			if (K.Arms.Num() >= 1) Js.Add(MoveTemp(K));
+		}
+		Out.Junctions = MoveTemp(Js);
+	}
+	Out.Reindex();
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: deep embankments: %s"), *Stats.ToString());
 }
 
 void HtsNetworkOps::RepairGroundConflicts(const FHtsRoadNetwork& In, const FHtsHeightField& Ground, const FHtsGroundRepairOptions& Opt, FHtsRoadNetwork& Out, FHtsGroundRepairStats& Stats)
@@ -1943,6 +2120,101 @@ void HtsNetworkOps::Sanitize(FHtsRoadNetwork& Net, FHtsSanitizeStats& Stats, con
 	if (Stats.Notes.Num() > 0) UE_LOG(LogHtsWorldGen, Warning, TEXT("network ops: the input data needed repairs: %s"), *Stats.ToString());
 }
 
+int32 HtsNetworkOps::WeldChains(FHtsRoadNetwork& Net, double JoinM, double MaxTurnDeg)
+{
+	const double MinDot = FMath::Cos(FMath::DegreesToRadians(MaxTurnDeg));
+	int32 Total = 0;
+	for (int32 Pass = 0; Pass < 200; ++Pass)
+	{
+		const int32 NR = Net.Roads.Num();
+		TSet<int64> Armed;                                                    // ends that a junction record names are left to the topology step
+		for (const FHtsJunction& J : Net.Junctions) for (const FHtsJunctionArm& A : J.Arms) Armed.Add(static_cast<int64>(A.Uid) * 2 + A.Side);
+		const double G = 4.0;
+		TMap<FIntPoint, TArray<int32>> Grid;
+		auto EndOf = [&](int32 E) -> const FVector3d& { const FHtsRoad& R = Net.Roads[E >> 1]; return (E & 1) ? R.Pts.Last() : R.Pts[0]; };
+		for (int32 r = 0; r < NR; ++r)
+		{
+			if (Net.Roads[r].Pts.Num() < 2) continue;
+			for (int32 k = 0; k < 2; ++k) { const FVector3d& P = EndOf(r * 2 + k); Grid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / G), FMath::FloorToInt(P.Y / G))).Add(r * 2 + k); }
+		}
+		auto Near = [&](int32 E, double Radius, TArray<int32>& Out)
+		{
+			Out.Reset();
+			const FVector3d& P = EndOf(E);
+			const int32 Gx = FMath::FloorToInt(P.X / G), Gy = FMath::FloorToInt(P.Y / G);
+			for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+			{
+				const TArray<int32>* L = Grid.Find(FIntPoint(Gx + dx, Gy + dy));
+				if (!L) continue;
+				for (int32 F : *L) { if (F != E && FVector2d::Distance(HtsXy(P), HtsXy(EndOf(F))) <= Radius) Out.Add(F); }
+			}
+		};
+		TArray<uint8> Used;
+		Used.Init(0, NR);
+		struct FJoin { int32 EA, EB; };
+		TArray<FJoin> Joins;
+		TArray<int32> Cand, Wide;
+		for (int32 E = 0; E < NR * 2; ++E)
+		{
+			const int32 Ra = E >> 1;
+			if (Net.Roads[Ra].Pts.Num() < 2 || Used[Ra]) continue;
+			if (Armed.Contains(static_cast<int64>(Net.Roads[Ra].Uid) * 2 + (E & 1))) continue;
+			Near(E, JoinM, Cand);
+			if (Cand.Num() != 1) continue;
+			const int32 F = Cand[0], Rb = F >> 1;
+			if (Rb == Ra || Used[Rb] || F < E) continue;                      // each pair once
+			if (Armed.Contains(static_cast<int64>(Net.Roads[Rb].Uid) * 2 + (F & 1))) continue;
+			Near(E, FMath::Max(2.0 * JoinM, 0.6), Wide);                      // nothing else lands on the node: it is not a junction (the ends of the two roads themselves do not count; a piece is shorter than a junction is wide)
+			Wide.RemoveAll([&](int32 X) { return (X >> 1) == Ra || (X >> 1) == Rb; });
+			if (Wide.Num() != 0) continue;
+			const FHtsRoad &A = Net.Roads[Ra], &B = Net.Roads[Rb];
+			if (A.Cls != B.Cls || FMath::Abs(A.Width - B.Width) > 0.05 || A.bBridge != B.bBridge || A.bTunnel != B.bTunnel || A.bDual != B.bDual || A.bRoundabout != B.bRoundabout || A.Structure != B.Structure) continue;
+			// the roads continue each other: the direction out of the node of one is about opposite to the direction out of the node of the other
+			const FVector2d Da = ArmDirOut(A, E & 1), Db = ArmDirOut(B, F & 1);
+			if (FVector2d::DotProduct(Da, Db) > -MinDot) continue;
+			Used[Ra] = Used[Rb] = 1;
+			Joins.Add({ E, F });
+		}
+		if (Joins.Num() == 0) break;
+		TSet<int32> Gone;
+		TMap<int32, TPair<int32, int32>> ArmMove;                              // road uid -> (uid, side) its junction arm has after the weld (only the far ends can be armed)
+		for (const FJoin& J : Joins)
+		{
+			FHtsRoad& A = Net.Roads[J.EA >> 1];
+			const FHtsRoad B = Net.Roads[J.EB >> 1];
+			ArmMove.Add(A.Uid, { A.Uid, 0 });                                  // the far end of A is its first point whichever way it was turned
+			ArmMove.Add(B.Uid, { A.Uid, 1 });                                  // the far end of B is the last point of the joined road
+			TArray<FVector3d> Pa = A.Pts, Pb = B.Pts;
+			if ((J.EA & 1) == 0) Algo::Reverse(Pa);                           // the joint at the end of A
+			if ((J.EB & 1) == 1) Algo::Reverse(Pb);                           // ... and at the start of B
+			if (FVector3d::Distance(Pa.Last(), Pb[0]) < 0.02) Pb.RemoveAt(0);
+			Pa.Append(Pb);
+			A.Pts = MoveTemp(Pa);
+			A.RealMetres += B.RealMetres;
+			if (A.Ref.IsEmpty()) A.Ref = B.Ref;
+			if (A.Name.IsEmpty()) A.Name = B.Name;
+			if (A.Surface.IsEmpty()) A.Surface = B.Surface;
+			if (A.Lanes.IsEmpty()) A.Lanes = B.Lanes;
+			Gone.Add(J.EB >> 1);
+			++Total;
+		}
+		for (FHtsJunction& Jn : Net.Junctions)
+		{
+			for (FHtsJunctionArm& Arm : Jn.Arms)
+			{
+				if (const TPair<int32, int32>* Mv = ArmMove.Find(Arm.Uid)) { Arm.Uid = Mv->Key; Arm.Side = Mv->Value; }
+			}
+		}
+		TArray<FHtsRoad> Keep;
+		Keep.Reserve(NR);
+		for (int32 r = 0; r < NR; ++r) { if (!Gone.Contains(r)) Keep.Add(MoveTemp(Net.Roads[r])); }
+		Net.Roads = MoveTemp(Keep);
+		Net.Reindex();
+	}
+	if (Total > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: weld: %d joints between pieces of one road removed"), Total);
+	return Total;
+}
+
 int32 HtsNetworkOps::ReconcileStructureHeights(FHtsRoadNetwork& Net, double BlendM, double MaxStepM)
 {
 	int32 Changed = 0;
@@ -2033,7 +2305,8 @@ int32 HtsNetworkOps::SplitCrossings(FHtsRoadNetwork& Net, const FHtsCrossOptions
 		const TArray<FSegRef>& L = Cell.Value;
 		for (int32 a = 0; a < L.Num(); ++a) for (int32 b = a + 1; b < L.Num(); ++b)
 		{
-			if (L[a].Road == L[b].Road) continue;
+			const bool bSame = L[a].Road == L[b].Road;
+			if (bSame && FMath::Abs(L[a].Seg - L[b].Seg) <= 2) continue;               // neighbouring segments of one road only touch
 			const FHtsRoad &Ra = Net.Roads[L[a].Road], &Rb = Net.Roads[L[b].Road];
 			const FVector3d &A0 = Ra.Pts[L[a].Seg], &A1 = Ra.Pts[L[a].Seg + 1], &B0 = Rb.Pts[L[b].Seg], &B1 = Rb.Pts[L[b].Seg + 1];
 			const FVector2d D1 = HtsXy(A1) - HtsXy(A0), D2 = HtsXy(B1) - HtsXy(B0);
@@ -2045,8 +2318,10 @@ int32 HtsNetworkOps::SplitCrossings(FHtsRoadNetwork& Net, const FHtsCrossOptions
 			if (CellKey2(FMath::FloorToInt(P.X / GS), FMath::FloorToInt(P.Y / GS)) != Cell.Key) continue;       // the cell that holds the crossing reports it, once
 			const double Za = A0.Z + (A1.Z - A0.Z) * Ta, Zb = B0.Z + (B1.Z - B0.Z) * Tb;
 			if (FMath::Abs(Za - Zb) >= Opt.MaxDz || NearJunction(P)) continue;
-			Cuts[L[a].Road].Add(ArcAt(L[a].Road, L[a].Seg, Ta));
-			Cuts[L[b].Road].Add(ArcAt(L[b].Road, L[b].Seg, Tb));
+			const double Sa = ArcAt(L[a].Road, L[a].Seg, Ta), Sb = ArcAt(L[b].Road, L[b].Seg, Tb);
+			if (bSame && FMath::Abs(Sa - Sb) < 12.0) continue;                          // a road that turns back on itself within 12 m is a hairpin, not a crossing
+			Cuts[L[a].Road].Add(Sa);
+			Cuts[L[b].Road].Add(Sb);
 			++Crossings;
 		}
 	}

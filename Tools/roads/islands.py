@@ -63,7 +63,7 @@ def island_roads(roads, junctions):
 
 def main():
     import geo
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(geo.ROOT, 'Data', 'Generated', 'kumaon_roads.json')
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(geo.GEN, 'kumaon_roads.json')
     d = json.load(open(path))
     drop, info = island_roads(d['roads'], d.get('junctions', []))
     comps = components(d['roads'], d.get('junctions', []))

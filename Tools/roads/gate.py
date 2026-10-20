@@ -12,7 +12,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'kumaon'))
 import geo
 import islands
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+import bridge_gaps
+from roadspec import CLASSES
+GEN = geo.GEN
 
 
 def seg_len(p):
@@ -81,7 +83,7 @@ def main():
                 for dj in (-1, 0, 1):
                     for j in pg.get((int(e[0] // G) + di, int(e[1] // G) + dj), ()):
                         if math.hypot(j['x'] - e[0], j['y'] - e[1]) <= j['r'] + 3.0 and abs(e[2] - j['z']) > 3.0:
-                            if seg_len(r['pts']) < 100.0 or r['cls'] >= 3: drop.add(i); stacked += 1
+                            if r['cls'] >= 3: drop.add(i); stacked += 1                                  # a main road piece is never dropped here (that cut a highway in two 11 times): it is listed
                             else: main_bad.append(dict(uid=r['uid'], cls=r['cls'], kind='stacked end', depth=round(abs(e[2] - j['z']), 2), x=round(e[0], 1), y=round(e[1], 1)))
     if stacked: print('%d roads end loose above / below a pad on another level (stacked hairpin legs) and go' % stacked)
     by = collections.Counter(R[i]['cls'] for i in drop)
@@ -104,6 +106,14 @@ def main():
             r = by_uid[u]; e = r['pts'][0] if sd == 0 else r['pts'][-1]
             ends.append([round(float(e[0]), 2), round(float(e[1]), 2), r['width'], r['cls']])
         j['ends'] = ends; j['curves'] = [[] for _ in ends]
+    # a village-lane link between two highway pieces that is dropped here opens a highway gap (build 30: the NH66 pair, 17 m apart, had a 12 m lane between them):
+    # the highway ends are bridged again with a connector of the highway's own class, exactly as finalize_roads.py does it
+    GRADE = {c: s['grade'] for c, s in CLASSES.items()}
+    arm_set2 = {(x[0], x[1]) for j in J for x in j['arms']}
+    if drop:
+        keep, n_br = bridge_gaps.bridge(keep, GRADE, max_cls=3, skip=arm_set2, uid_base=max(r['uid'] for r in keep) + 1, main_any=True, regrade=True, main_only=True)
+        keep, n_sh = bridge_gaps.short_links(keep, GRADE, max_cls=3, skip=arm_set2, uid_base=max(r['uid'] for r in keep) + 1, regrade=True)
+        print('%d highway gaps bridged again, %d short links, after the drops' % (n_br, n_sh))
     drop_i, info = islands.island_roads(keep, J)
     if drop_i:
         di = set(drop_i)

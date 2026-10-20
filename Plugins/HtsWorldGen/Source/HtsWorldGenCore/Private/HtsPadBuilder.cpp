@@ -23,7 +23,7 @@ namespace
 	constexpr double GridM = 3.2;
 	constexpr double GridMargin = 1.0;
 	constexpr double CenterStep = 2.5;
-	constexpr double SkirtMinM = 0.6, SkirtMaxM = 8.0;
+	constexpr double SkirtMinM = 0.6, SkirtMaxM = 24.0;       // (a pad above a drop that the carve does not fill - a span pad - needs a deep wall)
 	constexpr double HoleFillM2 = 60.0;         // holes of the pad outline smaller than this (m2) are filled
 	constexpr double SealM = 0.9;                // roads this close to a pad (m) are reached by it: no slit between them
 
@@ -54,6 +54,19 @@ namespace
 		FHtsMeshBatch Skirt;
 		FHtsPadHull Hull;
 	};
+
+	/** The roads that arm a junction, and whether one of them is a deck (the hull then belongs to the end of a bridge). */
+	void FillHullArms(FHtsPadHull& Hull, const FHtsJunction& J, const FHtsRoadNetwork& Net)
+	{
+		Hull.ArmUids.Reset();
+		Hull.bDeckArm = false;
+		for (const FHtsJunctionArm& A : J.Arms)
+		{
+			Hull.ArmUids.Add(A.Uid);
+			const int32 Ri = Net.FindRoad(A.Uid);
+			if (Ri != INDEX_NONE && (Net.Roads[Ri].bBridge || Net.Roads[Ri].bTunnel || !Net.Roads[Ri].Structure.IsEmpty())) Hull.bDeckArm = true;
+		}
+	}
 
 	/** Nearest point of a polyline (xyz) to a point: distance and height there. */
 	void NearestOnProfile(const TArray<FVector3d>& Prof, const FVector2d& X, double& OutDist, double& OutZ, int32* OutSeg = nullptr)
@@ -755,7 +768,9 @@ namespace
 				}
 			}
 		}
-		if (Final.Num() > 0 && PolyArea(Final) < 0.3)
+		double UsableArea = 0.0;                                                  // only polygons of 0.3 m2 and more become a surface: slivers do not count as a pad
+		for (const FGeneralPolygon2d& GP : Final) { const double Ap = FMath::Abs(GP.GetOuter().Area()) / (CM * CM); if (Ap >= 0.3) UsableArea += Ap; }
+		if (Final.Num() > 0 && UsableArea < 0.3)
 		{
 			// the roads' own surfaces cover the whole junction area: no extra surface is needed, the arms count as covered and the carve still gets the ground plan of the junction
 			TArray<FVector2d> All;
@@ -912,6 +927,17 @@ namespace
 			Verts = Rings[Best];
 			CdTris.Reset();
 			PolygonTriangulation::TriangulateSimplePolygon(Verts, CdTris, false);
+			if (CdTris.Num() == 0)
+			{
+				// the ring crosses itself: pave its convex hull as a fan (a surface a little too big is better than a hole in the road)
+				TArray<FVector2d> Hull;
+				ConvexHull2D(Rings[Best], Hull);
+				if (Hull.Num() >= 3)
+				{
+					Verts = Hull;
+					for (int32 i = 1; i + 1 < Hull.Num(); ++i) CdTris.Add(FIndex3i(0, i, i + 1));
+				}
+			}
 			if (CdTris.Num() == 0) { Out.Why = 6; return false; }
 			UsedMode = 3;
 		}
@@ -1183,7 +1209,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			if (R.Why == 8)
 			{
 				for (uint64 K : R.ArmKeys) OutCovered.Add(K);
-				if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) OutHulls->Add(R.Hull);
+				if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) { FillHullArms(R.Hull, Junctions[Ji], Net); OutHulls->Add(R.Hull); }
 			}
 			Stats.PadNotes.Add({ FVector2d(Junctions[Ji].X, Junctions[Ji].Y), R.Why, Junctions[Ji].Arms.Num(), Junctions[Ji].bDeadEnd });
 			continue;
@@ -1194,7 +1220,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		Stats.PadHolesPlugged += R.Plugged;
 		if (R.Mode > 0 && Reported < 30) { ++Reported; UE_LOG(LogHtsWorldGen, Log, TEXT("pad at (%.1f, %.1f): outline needed mode %d"), R.At.X, R.At.Y, R.Mode); }
 		for (uint64 K : R.ArmKeys) OutCovered.Add(K);
-		if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) OutHulls->Add(R.Hull);
+		if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) { FillHullArms(R.Hull, Junctions[Ji], Net); OutHulls->Add(R.Hull); }
 		Stats.PadTris += OutCells.Add(R.Key, R.Pad, R.Slot);
 		if (R.Skirt.Tris.Num() > 0) Stats.PadTris += OutCells.Add(R.Key, R.Skirt, HtsSlots::Skirt);
 	}

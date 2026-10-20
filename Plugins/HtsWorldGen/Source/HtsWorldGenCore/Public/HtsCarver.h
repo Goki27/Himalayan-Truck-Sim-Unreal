@@ -48,6 +48,7 @@ struct HTSWORLDGENCORE_API FHtsCarvePadHull
 	double GridX0 = 0.0, GridY0 = 0.0, GridStep = 2.0;
 	int32 GridNx = 0, GridNy = 0;
 	TArray<float> GridZ;
+	bool bSpan = false;              // the pad spans over a lower road: the ground under it is cut where it is higher, never filled
 };
 
 /** A landmark terrace (landmark_placements.json): a flat disc at the landmark height with faces beyond it, like a junction. */

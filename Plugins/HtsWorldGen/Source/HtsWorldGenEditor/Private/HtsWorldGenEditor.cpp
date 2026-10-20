@@ -1,6 +1,7 @@
 #include "HtsWorldGenEditor.h"
 
 #include "Modules/ModuleManager.h"
+#include "SHtsWorldGenPanel.h"
 #include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "HtsWorldGenEditor"
@@ -15,11 +16,14 @@ void FHtsWorldGenEditorModule::StartupModule()
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::ImportCells)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.ClearOverlay"), TEXT("Removes the road network overlay drawn by Hts.WorldGen.P1."),
 		FConsoleCommandDelegate::CreateStatic(&FHtsWorldGenEditorModule::ClearOverlay)));
+	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.Panel"), TEXT("Opens the dockable HTS World Generator panel."), FConsoleCommandDelegate::CreateStatic(&SHtsWorldGenPanel::OpenTab)));
+	SHtsWorldGenPanel::RegisterTab();
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FHtsWorldGenEditorModule::RegisterMenus));
 }
 
 void FHtsWorldGenEditorModule::ShutdownModule()
 {
+	SHtsWorldGenPanel::UnregisterTab();
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
 	Commands.Reset();
@@ -30,6 +34,8 @@ void FHtsWorldGenEditorModule::RegisterMenus()
 	FToolMenuOwnerScoped OwnerScoped(this);
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools");
 	FToolMenuSection& Section = Menu->AddSection("HtsWorldGen", LOCTEXT("HtsWorldGenSection", "Cargo Craft World Generator"));
+	Section.AddMenuEntry("HtsPanel", LOCTEXT("HtsPanel", "Open the World Generator panel"), LOCTEXT("HtsPanelTip", "The dockable panel: generate the roads, check them, jump to defects, import into the level."),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([]() { SHtsWorldGenPanel::OpenTab(); })));
 	Section.AddMenuEntry("HtsP1", LOCTEXT("HtsP1", "Phase 1: Load OSM and show road network"), LOCTEXT("HtsP1Tip", "Reads the OSM roads file, builds the raw road network and draws it over the landscape (lines)."),
 		FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([]() { FHtsWorldGenEditorModule::RunPhase1(TArray<FString>()); })));
 	Section.AddMenuEntry("HtsBuildRoads", LOCTEXT("HtsBuildRoads", "Build roads from the network file (C++)"), LOCTEXT("HtsBuildRoadsTip", "Builds the road meshes (strips, junctions, ends) with the C++ generator and imports them as cell static meshes and actors."),

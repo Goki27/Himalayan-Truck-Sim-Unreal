@@ -7,10 +7,32 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 RAW = os.path.join(ROOT, 'Data', 'Raw')
 KUMAON = ['Almora', 'Bageshwar', 'Champawat', 'Nainital', 'Pithoragarh', 'Udham Singh Nagar']
 
-# local tangent plane centred on Kumaon (equirectangular around the centre: < 0.3 % scale error over the region)
-LAT0, LON0 = 29.60, 79.88   # Kumaon (28.72-30.81 N, 78.72-81.05 E) inside the 28-31 N tiles with margins
+# The world is a set of 309 km maps (Data/Regions/regions.json). HTS_REGION picks the one the tools work on; without it the tools build the first map, Kumaon, exactly as before.
+REGION = os.environ.get('HTS_REGION', 'kumaon')
+if REGION == 'kumaon':
+    # local tangent plane centred on Kumaon (equirectangular around the centre: < 0.3 % scale error over the region)
+    LAT0, LON0 = 29.60, 79.88   # Kumaon (28.72-30.81 N, 78.72-81.05 E) inside the 28-31 N tiles with margins
+    DISTRICTS = KUMAON
+    RAWOSM = os.path.join(RAW, 'osm')
+    GEN = os.path.join(ROOT, 'Data', 'Generated')
+    DEM_BOX = (28, 31, 78, 82)                       # lat min, lat max, lon min, lon max of the height tiles the map needs
+else:
+    _reg = json.load(open(os.path.join(ROOT, 'Data', 'Regions', 'regions.json'), encoding='utf-8'))['regions'][REGION]
+    LAT0, LON0 = _reg['center']
+    DISTRICTS = _reg['districts']
+    RAWOSM = os.path.join(RAW, 'osm', REGION)
+    GEN = os.path.join(ROOT, 'Data', 'Generated', REGION)
+    os.makedirs(GEN, exist_ok=True)
+    _s, _w, _n, _e = _reg['download_bbox']
+    DEM_BOX = (int(math.floor(_s)), int(math.ceil(_n)), int(math.floor(_w)), int(math.ceil(_e)))
 M_PER_DEG_LAT = 110574.0
 M_PER_DEG_LON = 111320.0 * math.cos(math.radians(LAT0))
+
+
+def water_json():
+    """The OSM file with the rivers and lakes of the region: water.json of a region folder, the old combined roads.json for Kumaon."""
+    p = os.path.join(RAWOSM, 'water.json')
+    return p if os.path.exists(p) else os.path.join(RAWOSM, 'roads.json')
 
 
 def to_xy(lat, lon):
@@ -44,7 +66,7 @@ def _stitch(ways):
 
 def districts():
     """{name: [ring, ...]} with rings as lists of (lat, lon); outer rings only."""
-    a = json.load(open(os.path.join(RAW, 'osm', 'admin.json'), encoding='utf-8'))
+    a = json.load(open(os.path.join(RAWOSM, 'admin.json'), encoding='utf-8'))
     out = {}
     for e in a['elements']:
         t = e.get('tags', {})

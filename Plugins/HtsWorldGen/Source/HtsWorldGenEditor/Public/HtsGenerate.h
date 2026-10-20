@@ -27,6 +27,7 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	FString AuditFile;
 	bool bRepair = true;             // roads that float over the carved ground (viaduct decks, dead-end tails) are repaired and the carve runs again
 	FHtsGroundRepairOptions Repair;
+	FHtsFillOptions Fill;            // deep embankments become viaduct decks before the first carve (off: -NoFillBridges)
 	FString QualityFile;             // the defect register (json; a markdown report is written next to it); empty: not written
 	bool bKeepGround = false;        // keep the carved ground in the result (Carved): the self test reads heights from it; a whole-map run does not need the 260 MB
 	bool bCheck = false;             // run the acceptance tests and make the defect register even when no file is written (self test, editor panel)

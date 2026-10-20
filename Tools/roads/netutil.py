@@ -17,6 +17,41 @@ def footprint_radius(r):
     return r['width'] * 0.5 + CLASSES[r['cls']]['shoulder']
 
 
+STACK_DZ_M = 5.0               # a road that lies this much above another road where their footprints overlap stands on a deck over it (structures.find_stacks)
+STACK_MIN_M = 1.0              # even a short overlap is a deck: build 30 left 6-10 m overlaps at 4-12 m height difference alone ("a crossing the carve can live with") and they came out as
+                               # buried or floating road edges up to 9 m deep (27 of the 57 highway defects)
+STACK_MAX_M = 140.0            # longer ones are two roads side by side, not a stack: left to the gate
+STACK_NEAR_PAD_M = 16.0        # the approach to a junction pad is not a stack
+STACK_MAX_CLS = 3              # village lanes (class 4) that stack are dropped by the quality gate
+
+
+def stack_overlap(ra, rb, pad_arr, bad_share=0.15):
+    """True when the overlap of two roads is a STACK that structures.find_stacks will turn into a bridge deck (two legs of one hairpin squeezed 1 : 19 lie on top of each
+    other in plan at different heights): the part of the one road that lies within the footprints of both (+ 1 m) is STACK_MIN_M .. STACK_MAX_M long, and all but bad_share
+    of it stands STACK_DZ_M or more above (or below) the other road and away from the approach to a pad. pad_arr: (n, 3) array of pad x, y, r."""
+    def samples(r):
+        p = np.asarray(r['pts'], np.float64)
+        s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
+        t = np.arange(0.0, s[-1] + 1e-6, 2.0)
+        return np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1]), np.interp(t, s, p[:, 2])
+    ax, ay, az = samples(ra); bx, by, bz = samples(rb)
+    reach = footprint_radius(ra) + footprint_radius(rb) + 1.0
+    if len(pad_arr):
+        near = (pad_arr[:, 0] > ax.min() - 60.0) & (pad_arr[:, 0] < ax.max() + 60.0) & (pad_arr[:, 1] > ay.min() - 60.0) & (pad_arr[:, 1] < ay.max() + 60.0)
+        pads = pad_arr[near]
+    else:
+        pads = pad_arr
+    n = 0; bad = 0
+    for k in range(len(ax)):
+        d2 = (bx - ax[k]) ** 2 + (by - ay[k]) ** 2
+        j = int(np.argmin(d2))
+        if d2[j] >= reach * reach: continue
+        n += 1
+        near_pad = len(pads) and bool((np.hypot(pads[:, 0] - ax[k], pads[:, 1] - ay[k]) < pads[:, 2] + STACK_NEAR_PAD_M).any())
+        if near_pad or abs(az[k] - bz[j]) < STACK_DZ_M: bad += 1
+    return STACK_MIN_M <= 2.0 * n <= STACK_MAX_M and bad <= bad_share * n
+
+
 def conflicts(roads, juncs, res=2.0, end_exempt=8.0):
     """-> (pairs: Counter[(a, b)] of conflict cells with a < b, cells: total conflict cell count)."""
     N = int(math.ceil((ms.LS_SIZE - 1) * ms.LS_QUAD_M / res)) + 2

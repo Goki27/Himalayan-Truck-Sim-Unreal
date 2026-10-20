@@ -94,7 +94,7 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 	for (const rapidjson::Value& E : RoadsIt->value.GetArray())
 	{
 		FHtsRoad R;
-		R.Uid = static_cast<int32>(Num(E, "uid", -1));
+		R.Uid = static_cast<int32>(Num(E, "uid", static_cast<double>(Roads.Num())));          // a file without ids (the raw network of the map builder) numbers its roads
 		R.Cls = static_cast<int32>(Num(E, "cls"));
 		R.Width = Num(E, "width", 3.75);
 		R.bDual = Flag(E, "dual");

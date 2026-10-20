@@ -8,6 +8,8 @@
 
 namespace
 {
+	int32 GMaxExamples = 25;
+
 	uint64 Key2(int32 X, int32 Y) { return (static_cast<uint64>(static_cast<uint32>(X + 1000000)) << 32) | static_cast<uint32>(Y + 1000000); }
 
 	double Cross(const FVector2d& A, const FVector2d& B) { return A.X * B.Y - A.Y * B.X; }
@@ -36,7 +38,7 @@ namespace
 		void Hit(const FVector3d& P, const FString& T, int32 RoadUid = -1, double Extent = 0.0)
 		{
 			++Count; Sum += Extent;
-			if (At.Num() < 40) { At.Add(P); Text.Add(T); Road.Add(RoadUid); }
+			if (At.Num() < FMath::Max(40, GMaxExamples)) { At.Add(P); Text.Add(T); Road.Add(RoadUid); }
 		}
 	};
 
@@ -49,7 +51,7 @@ namespace
 		Out.Tests.Add(T);
 		if (!T.bPass && Q)
 		{
-			for (int32 i = 0; i < H.At.Num() && i < 25; ++i)
+			for (int32 i = 0; i < H.At.Num() && i < GMaxExamples; ++i)
 				Q->Add(Kind, Severity, H.At[i], TEXT("test"), FString::Printf(TEXT("[%s] %s"), Id, *H.Text[i]), 0.0, H.Road[i]);
 		}
 	}
@@ -85,6 +87,8 @@ bool FHtsAcceptanceReport::WriteMarkdown(const FString& File) const
 	M += FString::Printf(TEXT("\n%d tests, %d failed, %d critical\n"), Tests.Num(), Failed(), CriticalFailed());
 	return FFileHelper::SaveStringToFile(M, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
+
+void FHtsAcceptance::SetMaxExamples(int32 N) { GMaxExamples = FMath::Clamp(N, 1, 1000000); }
 
 void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& Out, FHtsQualityReport* Q)
 {
@@ -176,7 +180,7 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		const double Need = In.Widths->TwoTrucksM();
 		for (const FHtsRoad& R : Net.Roads)
 		{
-			if (R.bDual || !R.Pts.Num()) continue;
+			if (R.bDual || !R.Pts.Num() || R.Cls >= 5) continue;                      // (a track is one lane by design)
 			const double Use = R.Width + 2.0 * FHtsRoadClasses::Get(R.Cls).Shoulder;
 			if (Use < Need - 0.01) Narrow.Hit(R.Pts[0], FString::Printf(TEXT("road %d has %.2f m for traffic (carriageway %.2f m and shoulders), two trucks of %.2f m need %.2f m"), R.Uid, Use, R.Width, In.Widths->TruckM, Need), R.Uid, R.Length());
 		}
@@ -467,7 +471,8 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		Finish(Out, Q, TEXT("M09"), TEXT("mesh"), TEXT("every vertex of every cell is a finite number"), Nan.Count, 0, TEXT("cells"), true, Nan, 3, TEXT("nan"));
 		FHits Budget;
 		Finish(Out, Q, TEXT("M10"), TEXT("mesh"), TEXT("triangles in the busiest cell"), MaxCell, 1500000, TEXT("triangles"), false, Heavy, 2, TEXT("budget"));
-		Finish(Out, Q, TEXT("M11"), TEXT("mesh"), TEXT("triangles of all cells (millions)"), Total / 1.0e6, 14.0, TEXT("million"), false, Budget, 1, TEXT("budget"));
+		// the budget grows with the road: 4 million and 18,000 triangles per km (Kumaon, 610 km: 15 million; the Uttarakhand map, 1,600 km: 33 million)
+		Finish(Out, Q, TEXT("M11"), TEXT("mesh"), TEXT("triangles of all cells (millions, budget 4 + 0.018 per km of road)"), Total / 1.0e6, 4.0 + 0.018 * Net.TotalKm(), TEXT("million"), false, Budget, 1, TEXT("budget"));
 	}
 
 	// ======================================================================================= pads

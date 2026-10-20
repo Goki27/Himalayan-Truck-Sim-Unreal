@@ -11,7 +11,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 # model per site and its footprint half size (m); sites without their own model use the generic temple
 MODELS = {'LM_KainchiDham': ('LM_KainchiDham', 11.0)}
 GENERIC = ('KIT_HinduTemple', 14.5)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HtsGeoRef.h"
 #include "HtsHeightField.h"
 #include "HtsNetworkOps.h"
 #include "HtsRoadAudit.h"
@@ -28,6 +29,7 @@ struct HTSWORLDGENCORE_API FHtsQualityReport
 {
 	TArray<FHtsDefect> Defects;
 	FString Header;                // what the stages did (links, widths, decks, repairs)
+	TOptional<FHtsGeoRef> Geo;     // when set, every entry is written with its latitude / longitude (check it on the real map)
 
 	void Add(const FString& Kind, int32 Severity, const FVector3d& At, const FString& Stage, const FString& Reason, double Measure = 0.0, int32 Road = -1, int32 Junction = -1, bool bRepaired = false);
 	void SortWorstFirst();

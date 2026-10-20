@@ -20,7 +20,7 @@ sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'kumaon'))
 import geo, mapspec as ms
 from build_roads import Terrain
 
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+GEN = geo.GEN
 FILL_M = 12.0
 CUT_M = 16.0
 MIN_RUN_M = 40.0
@@ -32,6 +32,74 @@ MIN_RIVER_SPAN_M = 14.0
 MIN_OSM_SPAN_M = 12.0         # an OSM bridge flag on a road shorter than this is a remnant (235 of 239 were under 6 m): an ordinary road, not a stub of a bridge
 MIN_RIVER_PIECE_M = 10.0      # a river crossing that ends up shorter than this at the end of a road is a culvert, not a bridge
 RIVER_MERGE_GAP_M = 6.0        # two crossings of one meandering river are two bridges, not one long viaduct
+
+
+from netutil import STACK_DZ_M, STACK_MIN_M, STACK_MAX_M, STACK_NEAR_PAD_M, STACK_MAX_CLS      # the stack rules (shared with the overlap pass of finalize_roads.py)
+STACK_GAP_M = 10.0
+
+
+def find_stacks(roads, juncs):
+    """Hairpin legs squeezed 1:19 lie on top of each other in plan at different heights (48 of the 66 buried or floating highway parts of the audit): the carve
+    can give only one of them its level, the other is buried or hangs in the air. The UPPER road, where its footprint overlaps another road (or another leg of
+    itself) that is at least STACK_DZ_M lower, becomes a bridge deck over it: the ground stays, both roads exist. Returns {road uid: [(s0, s1), ...]}."""
+    from roadspec import CLASSES
+    G = 32.0
+    smp = []                                                                    # per road: (s, x, y, z, half)
+    for r in roads:
+        p = np.asarray(r['pts'], np.float64); s = cum(p)
+        t = np.arange(0.0, s[-1] + 1e-6, 2.0)
+        half = r['width'] * 0.5 + CLASSES[r['cls']]['shoulder']
+        smp.append((t, np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1]), np.interp(t, s, p[:, 2]), half))
+    cells = collections.defaultdict(list)
+    for ri, (t, x, y, z, half) in enumerate(smp):
+        gx = (x // G).astype(int); gy = (y // G).astype(int)
+        for k in range(len(t)): cells[(gx[k], gy[k])].append((ri, k))
+    carr = {}
+    for key, lst in cells.items():
+        ri_a = np.array([a for a, _ in lst]); k_a = np.array([b for _, b in lst])
+        carr[key] = (ri_a, np.array([smp[a][0][b] for a, b in lst]), np.array([smp[a][1][b] for a, b in lst]), np.array([smp[a][2][b] for a, b in lst]),
+                     np.array([smp[a][3][b] for a, b in lst]), np.array([smp[a][4] for a, b in lst]))
+    pads = np.array([[j['x'], j['y'], j['r']] for j in juncs]) if juncs else np.zeros((0, 3))
+    out = {}
+    for ri, r in enumerate(roads):
+        if r['cls'] > STACK_MAX_CLS or r.get('bridge') or r.get('tunnel'): continue
+        t, x, y, z, half = smp[ri]
+        if len(t) < 3: continue
+        want = set()
+        for gi in range(int(x.min() // G) - 1, int(x.max() // G) + 2):
+            for gj in range(int(y.min() // G) - 1, int(y.max() // G) + 2):
+                if (gi, gj) in carr: want.add((gi, gj))
+        if not want: continue
+        parts = [carr[c] for c in want]
+        cr = np.concatenate([q[0] for q in parts]); cs = np.concatenate([q[1] for q in parts]); cx = np.concatenate([q[2] for q in parts])
+        cy = np.concatenate([q[3] for q in parts]); cz = np.concatenate([q[4] for q in parts]); ch = np.concatenate([q[5] for q in parts])
+        over = np.zeros(len(t), bool)
+        for a in range(0, len(t), 160):
+            sl = slice(a, min(a + 160, len(t)))
+            dx = x[sl, None] - cx[None, :]; dy = y[sl, None] - cy[None, :]
+            ok = (dx * dx + dy * dy) < (half + ch[None, :] + 1.0) ** 2
+            ok &= (z[sl, None] - cz[None, :]) >= STACK_DZ_M
+            ok &= ~((cr[None, :] == ri) & (np.abs(t[sl, None] - cs[None, :]) < 40.0))          # a road's own neighbouring stretch is no other leg
+            over[sl] = ok.any(axis=1)
+        if len(pads):                                                           # not at the approach to a junction
+            near = np.zeros(len(t), bool)
+            for px, py, pr in pads[np.hypot(pads[:, 0] - x.mean(), pads[:, 1] - y.mean()) < 0.5 * float(t[-1]) + 80.0]:
+                near |= np.hypot(x - px, y - py) < pr + STACK_NEAR_PAD_M
+            over &= ~near
+        ivs = []
+        i = 0
+        while i < len(t):
+            if not over[i]: i += 1; continue
+            j = i
+            while j + 1 < len(t) and over[j + 1]: j += 1
+            ivs.append((float(t[i]) - 1.0, float(t[j]) + 1.0)); i = j + 1
+        merged = []
+        for a, b in ivs:
+            if merged and a - merged[-1][1] <= STACK_GAP_M: merged[-1] = (merged[-1][0], b)
+            else: merged.append((a, b))
+        keep = [(max(a, 0.0), min(b, float(t[-1]))) for a, b in merged if STACK_MIN_M <= b - a <= STACK_MAX_M]
+        if keep: out[r['uid']] = keep
+    return out
 
 
 def cum(p):
@@ -78,6 +146,8 @@ def main():
             for gi in range(int((x0 - rv['width']) // G), int((x1 + rv['width']) // G) + 1):
                 for gj in range(int((y0 - rv['width']) // G), int((y1 + rv['width']) // G) + 1):
                     rg[(gi, gj)].append((ri, k))
+    stacks = find_stacks(roads, juncs)
+    print('stacked roads: %d road stretches (%.1f km) lie over another road and become bridge decks' % (sum(len(v) for v in stacks.values()), sum(b - a for v in stacks.values() for a, b in v) / 1000.0), flush=True)
     next_uid = max(r['uid'] for r in roads) + 1
     nkey = [0]
     def new_key():
@@ -129,6 +199,8 @@ def main():
                         sq = s[k] + t * (s[k + 1] - s[k])
                         half = rivers[ri]['width'] * 0.5 + RIVER_MARGIN_M
                         ivs.append((max(0.0, sq - half), min(L, sq + half), 'river'))
+        if whole is None:
+            for a, b in stacks.get(r['uid'], ()): ivs.append((a, b, 'viaduct'))
         # merge, extend by the approach ramp, drop the ones too short
         ivs.sort()
         merged = []

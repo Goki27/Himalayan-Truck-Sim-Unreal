@@ -12,14 +12,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 from build_roads import kumaon_mask, douglas_peucker, chaikin, resample
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 MAJOR = {'Kali': 90, 'Sharda': 120, 'Gori': 60, 'Saryu': 60, 'Ramganga': 70, 'Kosi': 55, 'Gaula': 50, 'Pindar': 50,
          'Ladhiya': 35, 'Dhauliganga': 45, 'Gomti': 30, 'Panar': 30, 'Jakandi': 25}
 
 
 def main():
     inside = kumaon_mask()
-    r = json.load(open(os.path.join(geo.RAW, 'osm', 'roads.json'), encoding='utf-8'))
+    r = json.load(open(geo.water_json(), encoding='utf-8'))
     z = np.load(os.path.join(OUT, 'kumaon_base_z.npy'), mmap_mode='r')      # natural terrain: carve.py cuts the bed later
     def ground(x, y):
         i = np.clip(((np.asarray(x) - ms.LS_CORNER) / ms.LS_QUAD_M).round().astype(int), 0, ms.LS_SIZE - 1)
@@ -33,7 +33,16 @@ def main():
         lat = np.array([p['lat'] for p in e['geometry']]); lon = np.array([p['lon'] for p in e['geometry']])
         x, y = geo.to_xy(lat, lon)
         if not inside(x, y).any(): continue
-        by_name[name or '?'].append(np.stack([x, y], 1))
+        # a river that leaves the landscape is cut at its border (each run inside is its own piece): a region map takes every river of the square
+        lim = (ms.LS_SIZE - 1) * ms.LS_QUAD_M * 0.5 * ms.H_SCALE - 60.0
+        inland = (np.abs(x) < lim) & (np.abs(y) < lim)
+        i = 0
+        while i < len(inland):
+            if not inland[i]: i += 1; continue
+            j = i
+            while j + 1 < len(inland) and inland[j + 1]: j += 1
+            if j > i: by_name[name or '?'].append(np.stack([x[i:j + 1], y[i:j + 1]], 1))
+            i = j + 1
     rivers = []
     for name, parts in by_name.items():
         width_real = next((w for k, w in MAJOR.items() if k.lower() in name.lower()), 20)

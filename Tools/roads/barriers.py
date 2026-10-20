@@ -34,6 +34,8 @@ STEP = 1.0                   # sampling along the road (m)
 MIN_RUN_M = 12.0
 PAD_CLEAR_M = 6.0            # no furniture this close to a junction pad
 STYLES = {0: 'plain', 64: 'whitewash', 128: 'bro', 192: 'blocks'}
+END_BARRIER_BACK_M = 1.5     # a road-closed barrier stands this far before the end of a free highway end
+END_BLOCK_M = 3.0            # ... made of concrete blocks this long, painted yellow-black in turns
 
 
 # ------------------------------------------------------------------------------------------------ geometry
@@ -165,7 +167,54 @@ def surf_z(P, lat, hw, crown):
     return P[2] - crown * min(al, hw) - 0.04 * max(al - hw, 0.0)
 
 
-def build_road(cells, r, ground, pads, rng, stats):
+def free_main_ends(roads, pads):
+    """(uid, side) of the ends of class 0-2 roads that touch nothing: not an arm of a pad that still has two arms, no other road end within 1.5 m. These are the
+    highway ends in the open (the district edge of the data, or a gap the pipeline could not close): they get a road-closed barrier instead of just stopping."""
+    G = 40.0
+    arm = {(u, sd) for j in pads if len(j.get('arms', ())) >= 2 for u, sd in j['arms']}
+    eg = collections.defaultdict(list)
+    for r in roads:
+        for sd in (0, 1):
+            e = r['pts'][0] if sd == 0 else r['pts'][-1]
+            eg[(int(e[0] // G), int(e[1] // G))].append((r['uid'], sd, e))
+    out = set()
+    for r in roads:
+        if r['cls'] > 2 or r.get('structure') or len(r['pts']) < 2: continue
+        for sd in (0, 1):
+            if (r['uid'], sd) in arm: continue
+            e = r['pts'][0] if sd == 0 else r['pts'][-1]
+            if any(u != r['uid'] and math.hypot(f[0] - e[0], f[1] - e[1]) <= 1.5 for di in (-1, 0, 1) for dj in (-1, 0, 1) for u, s2, f in eg.get((int(e[0] // G) + di, int(e[1] // G) + dj), ())): continue
+            out.add((r['uid'], sd))
+    return out
+
+
+def build_end(cells, P, T, N, s, side_end, hw, half, crown, rng):
+    """A road-closed barrier across a free highway end: a row of concrete blocks (New Jersey profile, 0.8 m) across the whole carriageway and shoulders, END_BARRIER_BACK_M before
+    the end of the road, painted yellow-black in turns. Returns the number of triangles."""
+    n = len(s)
+    k = max(1, int(round(END_BARRIER_BACK_M / STEP)))
+    i = n - 1 - k if side_end == 1 else k
+    if i < 1 or i > n - 2: return 0
+    fwd = T[i] if side_end == 1 else -T[i]                                              # out of the road, past its end
+    lat = N[i]
+    span = half - 0.30
+    ls = np.arange(-span, span + 1e-6, 0.5)
+    Q = np.array([[P[i, 0] + lat[0] * l, P[i, 1] + lat[1] * l, surf_z(P[i], l, hw, crown)] for l in ls])
+    key = g.Cells.key(P[i, 0], P[i, 1])
+    weather = int(rng.integers(40, 200)); ntri = 0
+    prof = [(-0.30, -0.2), (-0.30, 0.06), (-0.17, 0.35), (-0.10, 1.0), (0.10, 1.0), (0.17, 0.35), (0.30, 0.06), (0.30, -0.2)]
+    per = max(2, int(round(END_BLOCK_M / 0.5)))
+    for bi, a in enumerate(range(0, len(Q) - 1, per)):
+        b = min(len(Q), a + per + 1)
+        Qb = Q[a:b]
+        if len(Qb) < 2: continue
+        Tb = np.tile(lat, (len(Qb), 1)); Nb = np.tile(fwd, (len(Qb), 1))
+        colour = (128, weather + int(rng.integers(-25, 25)), int(rng.integers(0, 255)), 255 if (bi % 2) else 0)
+        ntri += extrude(cells, key, Qb, Tb, Nb, prof, 'CONCRETE', colour, hs=np.full(len(Qb), 0.8), u0=float(ls[a] + span))
+    return ntri
+
+
+def build_road(cells, r, ground, pads, rng, stats, free_ends=()):
     smp = sample_road(r)
     if smp is None: return
     s, P, T, N = smp
@@ -188,6 +237,9 @@ def build_road(cells, r, ground, pads, rng, stats):
         if abs(j['x'] - P[0, 0]) > 400 and abs(j['x'] - P[-1, 0]) > 400: continue
         d = np.hypot(P[:, 0] - j['x'], P[:, 1] - j['y'])
         clear &= d > j['r'] + PAD_CLEAR_M
+    for side_end in (0, 1):
+        if (r['uid'], side_end) in free_ends and s[-1] >= 10.0:
+            stats['end barriers'] += build_end(cells, P, T, N, s, side_end, hw, half, crown, rng) > 0
     for side in (+1.0, -1.0):
         mask = np.where(clear, drops[side], 0.0)
         for i0, i1 in runs(mask, VALLEY_DROP_M, VALLEY_DROP_M * 0.65, s, MIN_RUN_M, 14.0):
@@ -322,9 +374,11 @@ def main():
     ground = g.Ground()
     cells = g.Cells()
     stats = collections.Counter()
+    free_ends = free_main_ends(data['roads'], pads)
+    print('free highway ends that get a road-closed barrier: %d' % len(free_ends), flush=True)
     for n, r in enumerate(roads):
         rng = np.random.default_rng((r['uid'] * 2654435761) & 0xFFFFFFFF)
-        build_road(cells, r, ground, pads, rng, stats)
+        build_road(cells, r, ground, pads, rng, stats, free_ends)
         if n % 2000 == 0: print('  road %d / %d (%.0f s)' % (n, len(roads), time.time() - t0), flush=True)
     manifest = dict(version=1, cell_m=g.CELL_M, corner_m=ms.LS_CORNER, slots=FURN_SLOTS, winding='geometric normal outward (importer flips)', cells=[])
     total = 0
@@ -333,8 +387,9 @@ def main():
         manifest['cells'].append(rec); total += rec['tris']
     manifest['cells'].sort(key=lambda r: (r['cx'], r['cy']))
     json.dump(manifest, open(os.path.join(out_dir, 'manifest.json'), 'w'), indent=0)
+    n_end = stats.pop('end barriers', 0)
     km = {k: round(v / 1000.0, 1) for k, v in stats.items()}
-    print('furniture: %s km; %d cells, %d tris (%.0f s)' % (km, len(manifest['cells']), total, time.time() - t0))
+    print('furniture: %s km, %d road-closed barriers; %d cells, %d tris (%.0f s)' % (km, n_end, len(manifest['cells']), total, time.time() - t0))
 
 
 if __name__ == '__main__':

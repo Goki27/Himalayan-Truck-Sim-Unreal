@@ -27,6 +27,9 @@ struct HTSWORLDGENEDITOR_API FHtsCommandRegistrar
 
 namespace HtsCommands
 {
+	/** Runs a registered headless task by name (the same tasks -run=HtsWorldGen -Task=<name> starts); returns its exit code, -1 when there is no such task. */
+	HTSWORLDGENEDITOR_API int32 RunTask(const FString& Name, const FString& Params);
+
 	/** -Task=NetworkInfo -Network=<kumaon_roads.json> [-Out=<json>] : loads the network file and prints / writes its summary. */
 	int32 NetworkInfo(const FString& Params);
 }

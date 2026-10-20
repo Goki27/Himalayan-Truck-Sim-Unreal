@@ -14,9 +14,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 from pngio import write_png
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 TILE = 3601
-LAT_MIN, LAT_MAX, LON_MIN, LON_MAX = 28, 31, 78, 82
+LAT_MIN, LAT_MAX, LON_MIN, LON_MAX = geo.DEM_BOX
 
 
 def load_mosaic():
@@ -26,7 +26,7 @@ def load_mosaic():
     grid = np.zeros((n, m), np.int16)
     for lat in range(LAT_MIN, LAT_MAX):
         for lon in range(LON_MIN, LON_MAX):
-            path = os.path.join(geo.RAW, 'dem', f'N{lat}E{lon:03d}.hgt.gz')
+            path = os.path.join(geo.RAW, 'dem', f'N{lat:02d}E{lon:03d}.hgt.gz')
             t = np.frombuffer(gzip.decompress(open(path, 'rb').read()), '>i2').reshape(TILE, TILE)
             r0 = (LAT_MAX - 1 - lat) * 3600
             c0 = (lon - LON_MIN) * 3600
@@ -119,7 +119,7 @@ def main():
     rgb = np.stack([0.35 + 0.5 * t, 0.45 + 0.35 * t, 0.25 + 0.6 * t], -1) * (0.35 + 0.65 * hs[..., None]) * 255
     d = geo.districts()
     P = zp.shape[0]
-    for name in geo.KUMAON:
+    for name in geo.DISTRICTS:
         for ring in d[name]:
             lat = np.array([p[0] for p in ring]); lon = np.array([p[1] for p in ring])
             gx, gy = ms.latlon_to_game(lat, lon)

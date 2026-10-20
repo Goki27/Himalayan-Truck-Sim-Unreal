@@ -9,7 +9,7 @@ sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'kumaon'))
 import geo, mapspec as ms
 from pngio import write_png
 from audit_mesh import read_hrc
-GEN = os.path.join(geo.ROOT, 'Data', 'Generated')
+GEN = geo.GEN
 COL = {'NH': (150, 150, 160), 'SH': (150, 140, 120), 'MDR': (130, 150, 130), 'ODR': (120, 140, 160), 'VIL': (160, 130, 130), 'TRK': (140, 110, 80),
        'JUNCTION': (235, 235, 235), 'SKIRT': (50, 50, 50), 'STRUCT': (150, 100, 60)}
 

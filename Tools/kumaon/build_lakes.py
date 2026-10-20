@@ -13,13 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo, mapspec as ms
 from build_roads import kumaon_mask, douglas_peucker
 
-OUT = os.path.join(geo.ROOT, 'Data', 'Generated')
+OUT = geo.GEN
 MIN_AREA_HA = 1.0
 
 
 def main():
     inside = kumaon_mask()
-    r = json.load(open(os.path.join(geo.RAW, 'osm', 'roads.json'), encoding='utf-8'))
+    r = json.load(open(geo.water_json(), encoding='utf-8'))
     z = np.load(os.path.join(OUT, 'kumaon_base_z.npy'), mmap_mode='r')
     def ground(x, y):
         i = np.clip(((np.asarray(x) - ms.LS_CORNER) / ms.LS_QUAD_M).round().astype(int), 0, ms.LS_SIZE - 1)
@@ -35,6 +35,8 @@ def main():
         lat = np.array([p['lat'] for p in g]); lon = np.array([p['lon'] for p in g])
         x, y = geo.to_xy(lat, lon)
         if not inside(x, y).any(): continue
+        lim = (ms.LS_SIZE - 1) * ms.LS_QUAD_M * 0.5 * ms.H_SCALE - 60.0
+        if np.mean((np.abs(x) < lim) & (np.abs(y) < lim)) < 0.9: continue     # a lake that mostly lies beyond the landscape belongs to the neighbouring map
         area = abs(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1])) / 2
         if area < MIN_AREA_HA * 1e4: continue
         gx, gy = ms.real_xy_to_game(x, y)
