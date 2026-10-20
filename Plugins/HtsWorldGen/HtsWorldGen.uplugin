@@ -1,0 +1,30 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Hts World Generator",
+	"Description": "Cargo Craft Games world generator: reads OpenStreetMap data, builds the road network, conforms the landscape to it and builds the road meshes (junctions with the engine's geometry tools). Editor only: the generated meshes are ordinary assets, nothing of this plugin ships. Plan and acceptance tests: Docs/HTS_WORLDGEN_PLUGIN.md",
+	"Category": "Cargo Craft Games",
+	"CreatedBy": "Cargo Craft Games",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"EnabledByDefault": true,
+	"Modules": [
+		{
+			"Name": "HtsWorldGenCore",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "HtsWorldGenEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "GeometryScripting",
+			"Enabled": true
+		}
+	]
+}
