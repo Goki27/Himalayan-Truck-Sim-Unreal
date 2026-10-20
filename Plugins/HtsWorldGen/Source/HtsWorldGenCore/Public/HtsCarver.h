@@ -82,6 +82,13 @@ struct HTSWORLDGENCORE_API FHtsCarveOptions
 	 *  binomial filter this many times. The faces daylight against the natural ground, whose roughness (2-4 m features at the 1:19 / 1:10 scale) came through as teeth and stair steps along every
 	 *  cut; 0 leaves the faces exactly as the Python makes them (the oracle comparison). */
 	int32 SoftenPasses = 0;
+
+	/** Anti-aliased carve (not in the Python): the whole carve runs on a grid SuperSample times finer (the same operations, the same rules, `Quad / S` between the vertices) and the result is
+	 *  reduced to the landscape grid with a triangle filter 2 * S - 1 fine vertices wide. A crease (the edge of the road shelf, the line where a cut face meets the hill) that crosses the
+	 *  coarse grid at an angle is then placed between the vertices instead of on them: the staircase of beads along every diagonal cut becomes a smooth line. The verge is widened by the
+	 *  filter radius so that the vertices next to the road edge stay exactly at road level. 1 = off (the oracle comparison with the Python heightmap). */
+	int32 SuperSample = 1;
+	double DrainExtraM = 0.0;        // internal: widens the flat verge (set by the super sampled carve)
 	double SoftenMaxM = 2.5;         // no vertex moves more than this from where the faces left it (a cliff keeps its height)
 };
 

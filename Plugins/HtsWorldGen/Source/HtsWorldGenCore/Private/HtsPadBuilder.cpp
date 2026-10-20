@@ -316,6 +316,80 @@ namespace
 		Out = H;
 	}
 
+	/** Distance from P to the nearest of the segments (flat list: a0, b0, a1, b1 ...). */
+	double DistToSegments(const TArray<FVector2d>& Segs, const FVector2d& P)
+	{
+		double Best = 1e30;
+		for (int32 i = 0; i + 1 < Segs.Num(); i += 2)
+		{
+			const FVector2d &A = Segs[i], &B = Segs[i + 1];
+			const FVector2d E = B - A;
+			const double L2 = E.X * E.X + E.Y * E.Y;
+			const double T = L2 < 1e-12 ? 0.0 : FMath::Clamp(FVector2d::DotProduct(P - A, E) / L2, 0.0, 1.0);
+			Best = FMath::Min(Best, FVector2d::Distance(P, A + E * T));
+		}
+		return Best;
+	}
+
+	/**
+	 * Rounds the sharp convex corners of a ring (the tip of a hairpin pad is an arrow): a corner whose interior angle is below MaxDeg is replaced by an arc of radius R tangent to both edges.
+	 * Corners that lie on a protected segment (the end rows of the roads, the edges of the road strips that the pad has to meet exactly) stay as they are.
+	 */
+	void RoundConvexCorners(TArray<FVector2d>& Ring, const TArray<FVector2d>& Protect, double R, double MaxDeg, int32& OutRounded)
+	{
+		const int32 N = Ring.Num();
+		if (N < 4 || R < 0.3) return;
+		double Area2 = 0.0;
+		for (int32 i = 0; i < N; ++i) { const FVector2d &A = Ring[i], &B = Ring[(i + 1) % N]; Area2 += A.X * B.Y - B.X * A.Y; }
+		const double Orient = Area2 >= 0.0 ? 1.0 : -1.0;
+		TArray<FVector2d> Out;
+		Out.Reserve(N + 16);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector2d &P = Ring[(i + N - 1) % N], &V = Ring[i], &Nx = Ring[(i + 1) % N];
+			const FVector2d E1 = P - V, E2 = Nx - V;
+			const double L1 = E1.Size(), L2 = E2.Size();
+			bool bRound = false;
+			if (L1 > 0.4 && L2 > 0.4)
+			{
+				const FVector2d U1 = E1 / L1, U2 = E2 / L2;
+				const double Cr = ((V.X - P.X) * (Nx.Y - V.Y) - (V.Y - P.Y) * (Nx.X - V.X)) * Orient;           // > 0: a convex corner
+				const double Theta = FMath::Acos(FMath::Clamp(FVector2d::DotProduct(U1, U2), -1.0, 1.0));       // interior angle
+				if (Cr > 1e-6 && Theta < FMath::DegreesToRadians(MaxDeg) && Theta > FMath::DegreesToRadians(8.0) && DistToSegments(Protect, V) > 0.12)
+				{
+					const double TanH = FMath::Tan(0.5 * Theta);
+					double D = R / TanH;
+					const double DMax = 0.45 * FMath::Min(L1, L2);
+					double Rr = R;
+					if (D > DMax) { D = DMax; Rr = D * TanH; }
+					if (Rr >= 0.3)
+					{
+						const FVector2d T1 = V + U1 * D, T2 = V + U2 * D;
+						FVector2d Bis = U1 + U2;
+						const double BL = Bis.Size();
+						if (BL > 1e-6)
+						{
+							Bis /= BL;
+							const FVector2d C = V + Bis * (Rr / FMath::Sin(0.5 * Theta));
+							const double A1 = FMath::Atan2(T1.Y - C.Y, T1.X - C.X);
+							double Da = FMath::Atan2(T2.Y - C.Y, T2.X - C.X) - A1;
+							while (Da > PI) Da -= 2.0 * PI;
+							while (Da < -PI) Da += 2.0 * PI;
+							const int32 Steps = FMath::Max(3, FMath::CeilToInt(FMath::Abs(Da) / 0.2));
+							Out.Add(T1);
+							for (int32 k = 1; k < Steps; ++k) { const double A = A1 + Da * k / Steps; Out.Add(C + FVector2d(FMath::Cos(A), FMath::Sin(A)) * Rr); }
+							Out.Add(T2);
+							bRound = true;
+							++OutRounded;
+						}
+					}
+				}
+			}
+			if (!bRound) Out.Add(V);
+		}
+		Ring = MoveTemp(Out);
+	}
+
 	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, const TArray<FHtsStrip>& Strips, const TMap<FIntPoint, TArray<int32>>& StripGrid, FPadResult& Out)
 	{
 		const bool bDbg = WantDebug(J);
@@ -419,12 +493,25 @@ namespace
 		if (Final.Num() == 0) Final = Closed;                                     // the keep-out quads swallowed a very small pad: use the closed outline as it is
 		if (Final.Num() == 0) { Out.Why = 4; return false; }
 
+		// the pad's outline is kept exact where it meets a road: the end rows and the outlines of the strips' footprints are protected from the corner rounding
+		TArray<FVector2d> Protect;
+		for (const FArm& Arm : Arms) { Protect.Add(HtsXy(Arm.RowP[0])); Protect.Add(HtsXy(Arm.RowP[4])); }
+		for (const FGeneralPolygon2d& GP : SpillU)
+		{
+			auto AddRingSegs = [&](const FPolygon2d& Pg) { const int32 Nv = Pg.VertexCount(); for (int32 v = 0; v < Nv; ++v) { Protect.Add(C0 + Pg[v] / CM); Protect.Add(C0 + Pg[(v + 1) % Nv] / CM); } };
+			AddRingSegs(GP.GetOuter());
+			for (const FPolygon2d& H : GP.GetHoles()) AddRingSegs(H);
+		}
+		double RTip = 1e30;
+		for (const FArm& A : Arms) RTip = FMath::Min(RTip, A.Half);
+		RTip = FMath::Clamp(0.8 * RTip, 1.2, 6.0);
+		int32 NRounded = 0;
 		// rings (outer + holes) in metres around the pad centre, with the inner points of the end rows inserted
 		TArray<TArray<FVector2d>> Rings;
 		for (const FGeneralPolygon2d& GP : Final)
 		{
 			if (FMath::Abs(GP.GetOuter().Area()) / (CM * CM) < 0.3) continue;
-			auto Ring = [&](const FPolygon2d& P)
+			auto Ring = [&](const FPolygon2d& P, bool bOuter)
 			{
 				TArray<FVector2d> M;
 				for (const FVector2d& V : P.GetVertices())
@@ -435,13 +522,14 @@ namespace
 				}
 				TArray<FVector2d> Seamed;
 				InsertSeamPoints(M, Arms, Seamed);
+				if (bOuter) RoundConvexCorners(Seamed, Protect, RTip, 100.0, NRounded);
 				if (Seamed.Num() >= 3) Rings.Add(MoveTemp(Seamed));
 			};
-			Ring(GP.GetOuter());
+			Ring(GP.GetOuter(), true);
 			for (const FPolygon2d& H : GP.GetHoles())
 			{
 				if (FMath::Abs(H.Area()) / (CM * CM) < 0.02) continue;                         // dust from the polygon operations
-				Ring(H);
+				Ring(H, false);
 			}
 		}
 		if (Rings.Num() == 0) { Out.Why = 5; return false; }

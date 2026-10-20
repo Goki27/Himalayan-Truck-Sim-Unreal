@@ -44,8 +44,8 @@ namespace
 
 FString FHtsMesherStats::ToString() const
 {
-	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d duplicate roads, %d ends joined, %d gaps bridged, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
-		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Duplicates, Snapped, Bridged, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
+	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d duplicate roads, %d ends joined, %d gaps bridged, %d dead-end spurs removed, %d rounded corners, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
+		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
 void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)
@@ -110,55 +110,87 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 
 void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats)
 {
-	FHtsRoadNetwork A, B, C, D, E;
-	auto ReportNet = [](const TCHAR* Stage, const FHtsRoadNetwork& N)
+	FHtsRoadNetwork Cur = NetIn;
+	Cur.Reindex();
+	auto Report = [](const TCHAR* Stage, const FHtsRoadNetwork& N)
 	{
 		double Km[6] = { 0, 0, 0, 0, 0, 0 };
 		for (const FHtsRoad& R : N.Roads) Km[FMath::Clamp(R.Cls, 0, 5)] += R.Length() / 1000.0;
 		UE_LOG(LogHtsWorldGen, Log, TEXT("network after %s: %d roads, %d junctions, %.1f km (NH %.1f SH %.1f MDR %.1f ODR %.1f VIL %.1f TRK %.1f)"), Stage, N.Roads.Num(), N.Junctions.Num(), N.TotalKm(), Km[0], Km[1], Km[2], Km[3], Km[4], Km[5]);
 	};
-	const FHtsRoadNetwork* P = &NetIn;
-	ReportNet(TEXT("input"), NetIn);
+	Report(TEXT("input"), Cur);
+	// every stage reads Cur and writes Next (the stages take distinct in / out objects)
+	auto Topology = [&]()
+	{
+		if (!Options.Topology.bEnabled) return;
+		FHtsRoadNetwork Next;
+		FHtsTopologyStats TS;
+		HtsNetworkOps::RepairTopology(Cur, Options.Topology, Next, TS);
+		if (Stats) { Stats->Contracted += TS.Contracted; Stats->Nodes = TS.Nodes; }
+		Cur = MoveTemp(Next);
+		if (Options.Collapse.bEnabled)
+		{
+			FHtsRoadNetwork Col;
+			FHtsCollapseStats CS;
+			HtsNetworkOps::CollapseShortConnectors(Cur, Options.Collapse, Col, CS);
+			if (Stats) Stats->Collapsed += CS.Roads;
+			Cur = MoveTemp(Col);
+		}
+		Report(TEXT("topology repair"), Cur);
+	};
+	auto Stubs = [&]()
+	{
+		if (!Options.Stubs.bEnabled) return;
+		FHtsRoadNetwork Next;
+		FHtsStubStats SS;
+		HtsNetworkOps::DropDeadEndStubs(Cur, Options.Stubs, Next, SS);
+		if (Stats) Stats->StubsDropped += SS.Roads;
+		Cur = MoveTemp(Next);
+		Report(TEXT("dead-end removal"), Cur);
+	};
 	if (Options.Duplicates.bEnabled)
 	{
-		const int32 N = HtsNetworkOps::DropDuplicateRoads(*P, Options.Duplicates, A);
+		FHtsRoadNetwork Next;
+		const int32 N = HtsNetworkOps::DropDuplicateRoads(Cur, Options.Duplicates, Next);
 		if (Stats) Stats->Duplicates = N;
-		P = &A;
-		ReportNet(TEXT("duplicates"), A);
+		Cur = MoveTemp(Next);
+		Report(TEXT("duplicates"), Cur);
 	}
 	if (Options.Snap.bEnabled)
 	{
+		// first the loose ends that point at the side of a road (they become T junctions), then the clean-up of nodes and spurs, then the pieces between facing ends
+		FHtsSnapOptions SidesOnly = Options.Snap;
+		SidesOnly.bFacing = false;
+		FHtsRoadNetwork Next;
 		FHtsSnapStats SS;
-		HtsNetworkOps::ConnectFreeEnds(*P, Options.Snap, E, SS);
-		if (Stats) { Stats->Snapped = SS.Snapped + SS.EndSnapped; Stats->Bridged = SS.Bridged; }
-		P = &E;
-		ReportNet(TEXT("free-end connections"), E);
+		HtsNetworkOps::ConnectFreeEnds(Cur, SidesOnly, Next, SS);
+		if (Stats) Stats->Snapped = SS.Snapped + SS.EndSnapped;
+		Cur = MoveTemp(Next);
+		Report(TEXT("side connections"), Cur);
 	}
-	if (Options.Topology.bEnabled)
+	Topology();
+	if (Options.Snap.bEnabled)
 	{
-		FHtsTopologyStats TS;
-		HtsNetworkOps::RepairTopology(*P, Options.Topology, B, TS);
-		if (Stats) { Stats->Contracted = TS.Contracted; Stats->Nodes = TS.Nodes; }
-		P = &B;
-		ReportNet(TEXT("topology repair"), B);
+		FHtsSnapOptions Again = Options.Snap;
+		FHtsRoadNetwork Next;
+		FHtsSnapStats SS;
+		HtsNetworkOps::ConnectFreeEnds(Cur, Again, Next, SS);
+		if (Stats) { Stats->Snapped += SS.Snapped + SS.EndSnapped; Stats->Bridged = SS.Bridged; }
+		Cur = MoveTemp(Next);
+		Report(TEXT("facing-end connections"), Cur);
+		Topology();
 	}
-	if (Options.Collapse.bEnabled)
-	{
-		FHtsCollapseStats CS;
-		HtsNetworkOps::CollapseShortConnectors(*P, Options.Collapse, C, CS);
-		if (Stats) Stats->Collapsed = CS.Roads;
-		P = &C;
-		ReportNet(TEXT("collapse"), C);
-	}
+	Stubs();
 	if (Options.Merge.bEnabled)
 	{
+		FHtsRoadNetwork Next;
 		FHtsMergeStats MS;
-		HtsNetworkOps::MergeThroughNodes(*P, Options.Merge, D, MS);
-		if (Stats) Stats->BendsMerged = MS.Merged;
-		P = &D;
-		ReportNet(TEXT("bend merge"), D);
+		HtsNetworkOps::MergeThroughNodes(Cur, Options.Merge, Next, MS);
+		if (Stats) { Stats->BendsMerged = MS.Merged; Stats->Fillets = MS.Fillets; }
+		Cur = MoveTemp(Next);
+		Report(TEXT("bend merge"), Cur);
 	}
-	Out = *P;
+	Out = MoveTemp(Cur);
 	Out.Reindex();
 }
 

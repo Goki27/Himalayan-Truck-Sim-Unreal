@@ -12,8 +12,11 @@
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshResources.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
+#include "HAL/FileManager.h"
+#include "Misc/PackageName.h"
 #include "UObject/Package.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
@@ -55,6 +58,10 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 	Cells.All().GetKeys(Keys);
 	Keys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
 	int32 Count = 0;
+	int32 StaleBefore = 0, MaterialsReset = 0, SectionsFixed = 0, FilesDeleted = 0;
+	TMap<FString, UStaticMesh*> Built;
+	TMap<FString, int32> BuiltTris;
+	const bool bDiag = !FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_IMPORT_DIAG")).IsEmpty() || true;
 	TArray<UPackage*> ToSave;
 	for (const FIntPoint& Key : Keys)
 	{
@@ -63,6 +70,12 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 		UPackage* Pkg = CreatePackage(*(S.AssetFolder / Name));
 		UStaticMesh* SM = FindObject<UStaticMesh>(Pkg, *Name);
 		const bool bNew = SM == nullptr;
+		if (bNew)
+		{
+			// an old file of an earlier run must not take part in anything that follows: the new asset replaces it, nothing is merged
+			const FString OldFile = FPackageName::LongPackageNameToFilename(S.AssetFolder / Name, FPackageName::GetAssetPackageExtension());
+			if (IFileManager::Get().FileExists(*OldFile)) { IFileManager::Get().Delete(*OldFile, false, true, true); ++FilesDeleted; }
+		}
 		if (!SM) SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
 
 		const double Ox = Cells.GetGeo().LandscapeCornerM() + Key.X * FHtsMeshCells::CellM;
@@ -120,7 +133,12 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 		FStaticMeshOperations::ComputeTriangleTangentsAndNormals(MD, 0.0f);
 		FStaticMeshOperations::ComputeTangentsAndNormals(MD, EComputeNTBsFlags::Tangents | EComputeNTBsFlags::IgnoreDegenerateTriangles);
 
-		SM->GetStaticMaterials() = Materials;
+		{
+			bool bStale = SM->GetStaticMaterials().Num() != Materials.Num();
+			for (int32 k = 0; !bStale && k < Materials.Num(); ++k) bStale = SM->GetStaticMaterials()[k].MaterialSlotName != Materials[k].MaterialSlotName;
+			if (bStale && !bNew) ++StaleBefore;
+		}
+		SM->SetStaticMaterials(Materials);
 		SM->SetNumSourceModels(1);
 		FStaticMeshSourceModel& Src = SM->GetSourceModel(0);
 		Src.BuildSettings.bRecomputeNormals = false;
@@ -146,6 +164,36 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 			UE_LOG(LogHtsWorldGen, Warning, TEXT("cell %d_%d: mesh build failed"), Key.X, Key.Y);
 			continue;
 		}
+		{
+			// every section of the render data has to point at a material slot of this mesh: the slots are the polygon groups in the order they were created
+			bool bMatsOk = SM->GetStaticMaterials().Num() == Materials.Num();
+			for (int32 k = 0; bMatsOk && k < Materials.Num(); ++k) bMatsOk = SM->GetStaticMaterials()[k].MaterialSlotName == Materials[k].MaterialSlotName;
+			if (!bMatsOk)
+			{
+				++MaterialsReset;
+				if (MaterialsReset <= 5) UE_LOG(LogHtsWorldGen, Warning, TEXT("cell %d_%d: the engine changed the material slots during the build (%d slots instead of %d): restored"), Key.X, Key.Y, SM->GetStaticMaterials().Num(), Materials.Num());
+				SM->SetStaticMaterials(Materials);
+			}
+			if (FStaticMeshRenderData* RD = SM->GetRenderData())
+			{
+				if (RD->LODResources.Num() > 0)
+				{
+					FStaticMeshLODResources& Lod = RD->LODResources[0];
+					int32 Sec = 0;
+					for (int32 k = 0; k < SlotList.Num() && Sec < Lod.Sections.Num(); ++k)
+					{
+						if (C.TrisBySlot[SlotList[k]].Num() < 3) continue;
+						if (Lod.Sections[Sec].MaterialIndex != k) { ++SectionsFixed; Lod.Sections[Sec].MaterialIndex = k; }
+						FMeshSectionInfo Info = SM->GetSectionInfoMap().Get(0, Sec);
+						Info.MaterialIndex = k;
+						SM->GetSectionInfoMap().Set(0, Sec, Info);
+						++Sec;
+					}
+				}
+			}
+		}
+		Built.Add(Name, SM);
+		if (FStaticMeshRenderData* RD2 = SM->GetRenderData()) { if (RD2->LODResources.Num() > 0) BuiltTris.Add(Name, RD2->LODResources[0].GetNumTriangles()); }
 		SM->CreateBodySetup();
 		if (UBodySetup* BS = SM->GetBodySetup())
 		{
@@ -167,8 +215,21 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 		}
 	}
 	if (ToSave.Num()) UEditorLoadingAndSavingUtils::SavePackages(ToSave, true);
+	for (const TCHAR* Probe : { TEXT("SM_RoadCell_10_32"), TEXT("SM_RoadCell_9_35"), TEXT("SM_RoadCell_16_31") })
+	{
+		const FString PName = Probe;
+		if (UStaticMesh** B = Built.Find(PName))
+		{
+			const FString File = FPackageName::LongPackageNameToFilename(S.AssetFolder / PName, FPackageName::GetAssetPackageExtension());
+			UStaticMesh* Again = FindObject<UStaticMesh>(nullptr, *(S.AssetFolder / PName + TEXT(".") + PName));
+			UE_LOG(LogHtsWorldGen, Log, TEXT("import probe %s: built %p (%d triangles in the render data, %d materials), in memory now %p (%d triangles), file %lld bytes, %d files deleted before"), Probe, *B, BuiltTris.FindRef(PName), (*B)->GetStaticMaterials().Num(),
+				Again, (Again && Again->GetRenderData() && Again->GetRenderData()->LODResources.Num() > 0) ? Again->GetRenderData()->LODResources[0].GetNumTriangles() : -1, IFileManager::Get().FileSize(*File), FilesDeleted);
+		}
+	}
+	UE_LOG(LogHtsWorldGen, Log, TEXT("import: material slots: %d meshes came in with a stale slot list, %d were changed by the build (restored), %d section material indices corrected"), StaleBefore, MaterialsReset, SectionsFixed);
 
 	int32 Actors = 0;
+	int32 Different = 0;
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	if (S.bSpawnActors && World)
 	{
@@ -196,6 +257,7 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 			const FString Name = CellName(Key.X, Key.Y);
 			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(S.AssetFolder / Name + TEXT(".") + Name));
 			if (!Mesh) continue;
+			if (UStaticMesh** B = Built.Find(Name)) { if (*B != Mesh) { ++Different; if (Different <= 5) UE_LOG(LogHtsWorldGen, Warning, TEXT("import: %s loaded as another object than the one that was built"), *Name); } }
 			const FVector Origin((Cells.GetGeo().LandscapeCornerM() + Key.X * FHtsMeshCells::CellM) * 100.0, (Cells.GetGeo().LandscapeCornerM() + Key.Y * FHtsMeshCells::CellM) * 100.0, 0.0);
 			AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(Origin));
 			if (!A) continue;
@@ -209,6 +271,6 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 		}
 	}
 	if (Actors > 0) UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);          // the cell actors live in their own packages (World Partition external actors)
-	UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d cell meshes, %d cell actors in %.1f s"), Count, Actors, FPlatformTime::Seconds() - T0);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d cell meshes, %d cell actors in %.1f s (%d meshes were loaded as another object than the one built)"), Count, Actors, FPlatformTime::Seconds() - T0, Different);
 	return Count;
 }

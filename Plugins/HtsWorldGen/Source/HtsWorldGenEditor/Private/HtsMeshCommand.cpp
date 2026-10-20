@@ -31,6 +31,8 @@ namespace
 		Opt.bPads = !FParse::Param(*Params, TEXT("NoPads"));
 		Opt.Duplicates.bEnabled = !FParse::Param(*Params, TEXT("NoDuplicates"));
 		Opt.Snap.bEnabled = !FParse::Param(*Params, TEXT("NoSnap"));
+		Opt.Stubs.bEnabled = !FParse::Param(*Params, TEXT("NoStubs"));
+		Opt.Merge.bFillets = !FParse::Param(*Params, TEXT("NoFillets"));
 		Opt.Topology.bEnabled = !FParse::Param(*Params, TEXT("NoTopology"));
 		Opt.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
 		Opt.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));

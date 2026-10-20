@@ -10,12 +10,14 @@
 struct HTSWORLDGENCORE_API FHtsSnapOptions
 {
 	bool bEnabled = true;
+	bool bSides = true;              // a free end joins the side / end of the road it points at
+	bool bFacing = true;             // two free ends that face each other get a connecting piece
 	double SideM = 12.0;             // a free end this close to the side of another road joins it
 	double OnRoadM = 1.5;            // ... whatever the angle when it lies this close
 	double MaxAngleDeg = 55.0;       // the road has to head towards the other road
 	double MaxDz = 3.0;              // and be at its level (a road passing over or under stays a crossing)
 	double EndSnapM = 5.0;           // foot point this close to an end of the other road: join that end instead of splitting
-	double FacingMainM = 30.0;       // free ends of two roads of class 0-2 that face each other closer than this are joined
+	double FacingMainM = 45.0;       // free ends of two roads of class 0-2 that face each other closer than this are joined
 	double FacingLaneM = 14.0;       // class 3
 	double FacingTrackM = 8.0;       // class 4 and 5
 	double FacingDeg = 40.0;
@@ -28,7 +30,27 @@ struct HTSWORLDGENCORE_API FHtsSnapStats
 	int32 Snapped = 0;               // joined to the side of another road (the road was split)
 	int32 EndSnapped = 0;            // joined to an end of another road
 	int32 Bridged = 0;               // facing ends joined by a new piece
-	FString ToString() const { return FString::Printf(TEXT("%d free ends: %d joined to a road side, %d to a road end, %d facing pairs bridged"), FreeEnds, Snapped, EndSnapped, Bridged); }
+	int32 FacingFree = 0, FacingCandidates = 0, FacingCrossed = 0;
+	FString ToString() const { return FString::Printf(TEXT("%d free ends: %d joined to a road side, %d to a road end, %d facing pairs bridged (%d free ends in the facing step, %d candidate pairs, %d rejected because the piece would cross a road)"), FreeEnds, Snapped, EndSnapped, Bridged, FacingFree, FacingCandidates, FacingCrossed); }
+};
+
+/**
+ * Dead ends that are no roads: a piece that hangs on a node with a free end (a hook, a spur of a few metres, the rest of a cut road) is removed; so is a small island. Nothing that carries
+ * a bridge or a tunnel is touched. Repeated, because removing a spur may leave a new one.
+ */
+struct HTSWORLDGENCORE_API FHtsStubOptions
+{
+	bool bEnabled = true;
+	double MaxM[6] = { 20.0, 20.0, 20.0, 30.0, 40.0, 40.0 };      // longest spur that is removed, by road class
+	double IslandFactor = 1.5;       // an island (both ends free) is removed when shorter than this times the limit
+	int32 Passes = 4;
+};
+
+struct HTSWORLDGENCORE_API FHtsStubStats
+{
+	int32 Roads = 0;
+	double Metres = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d dead-end spurs and islands removed (%.0f m)"), Roads, Metres); }
 };
 
 /** A road that lies (almost) completely on a wider or equal road of the same or a better class is a duplicate of the data (a single carriageway left next to the merged dual one): dropped. */
@@ -93,6 +115,10 @@ struct HTSWORLDGENCORE_API FHtsMergeOptions
 	double MinMargin = 7.0;          // road on each side of the node that is re-drawn through the bend (more on wide roads)
 	double MaxMargin = 14.0;
 	double TangentScale = 1.1;       // Hermite tangent length / chord
+	bool bFillets = true;            // a sharp corner between two roads of one kind becomes a rounded turn (hairpin) instead of a junction pad
+	double FilletRadiusPerHalf = 1.6;   // target radius of the turn, in half road widths (kerb to kerb)
+	double FilletMinPerHalf = 1.2;      // smallest radius that keeps the full width on the inside of the turn
+	double FilletMinM = 4.5;            // ... and never tighter than this
 };
 
 struct HTSWORLDGENCORE_API FHtsMergeStats
@@ -100,6 +126,7 @@ struct HTSWORLDGENCORE_API FHtsMergeStats
 	int32 TwoArm = 0;                // junctions with exactly two arms
 	int32 Merged = 0;                // of them turned into a through road
 	int32 Chains = 0;                // roads that were built from two or more
+	int32 Fillets = 0;               // sharp corners turned into rounded turns
 	int32 OtherClass = 0, Structure = 0, TooSharp = 0, Facing = 0, TooFar = 0, Curve = 0, Other = 0;
 	FString ToString() const
 	{
@@ -110,6 +137,7 @@ struct HTSWORLDGENCORE_API FHtsMergeStats
 
 namespace HtsNetworkOps
 {
+	HTSWORLDGENCORE_API void DropDeadEndStubs(const FHtsRoadNetwork& In, const FHtsStubOptions& Options, FHtsRoadNetwork& Out, FHtsStubStats& Stats);
 	HTSWORLDGENCORE_API void ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOptions& Options, FHtsRoadNetwork& Out, FHtsSnapStats& Stats);
 	HTSWORLDGENCORE_API int32 DropDuplicateRoads(const FHtsRoadNetwork& In, const FHtsDuplicateOptions& Options, FHtsRoadNetwork& Out);
 	HTSWORLDGENCORE_API void RepairTopology(const FHtsRoadNetwork& In, const FHtsTopologyOptions& Options, FHtsRoadNetwork& Out, FHtsTopologyStats& Stats);

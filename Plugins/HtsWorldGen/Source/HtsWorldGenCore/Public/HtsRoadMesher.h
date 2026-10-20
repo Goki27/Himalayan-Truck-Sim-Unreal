@@ -27,6 +27,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	bool bStructures = true;                 // bridge decks (piers, rails), tunnels
 	double FilletM[6] = { 5.0, 5.0, 4.5, 3.5, 2.6, 2.6 };   // kerb return radius by the best class at a pad
 	FHtsDuplicateOptions Duplicates;         // roads that lie on a wider road of the data are dropped
+	FHtsStubOptions Stubs;                   // dead-end spurs and islands that are too short to be roads are removed
 	FHtsSnapOptions Snap;                    // loose road ends join the side of another road or the end that faces them
 	FHtsTopologyOptions Topology;            // road ends that meet become nodes, micro roads are contracted, every node gets a junction record
 	FHtsCollapseOptions Collapse;            // two junctions joined by a short road become one junction
@@ -45,6 +46,8 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 PadsBuilt = 0;
 	int32 PadTris = 0;
 	int32 Duplicates = 0;
+	int32 StubsDropped = 0;
+	int32 Fillets = 0;
 	int32 Snapped = 0;
 	int32 Bridged = 0;
 	int32 Collapsed = 0;

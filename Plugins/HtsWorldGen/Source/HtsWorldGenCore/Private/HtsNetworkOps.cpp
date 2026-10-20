@@ -114,6 +114,93 @@ namespace
 		return true;
 	}
 
+	/**
+	 * A sharp corner (the two roads leave the node less than 90 degrees apart: a hairpin) as a rounded turn: both roads are cut back by the tangent length of a circle of radius R, and
+	 * a cubic Hermite with the circle-fitting handle length joins the two cut points (their real tangents are kept, so the roads may bend near the node). Returns false when the legs are
+	 * too short for a turn that keeps the full road width on its inside.
+	 */
+	bool MakeFillet(const TArray<FVector3d>& A, double TailLen, const TArray<FVector3d>& B, double HeadLen, double Half, const FHtsMergeOptions& Opt, TArray<FVector3d>* Out)
+	{
+		if (A.Num() < 2 || B.Num() < 2) return false;
+		const double LA = Len2D(A), LB = Len2D(B);
+		const FVector2d UA = -DirOver(A, FMath::Max(0.0, LA - 8.0), LA);
+		const FVector2d UB = DirOver(B, 0.0, FMath::Min(LB, 8.0));
+		const double Theta = FMath::Acos(FMath::Clamp(FVector2d::DotProduct(UA, UB), -1.0, 1.0));       // angle between the legs at the node
+		const double Phi = PI - Theta;                                                                  // how far the road turns
+		if (Theta < FMath::DegreesToRadians(8.0) || Phi < FMath::DegreesToRadians(20.0)) return false;
+		const double RTarget = FMath::Max(Opt.FilletRadiusPerHalf * Half, Opt.FilletMinM);
+		const double RMin = FMath::Max(Opt.FilletMinPerHalf * Half, 1.0);
+		const double TanHalf = FMath::Tan(0.5 * Phi);
+		const double TMax = 0.45 * FMath::Min(FMath::Min(TailLen, LA), FMath::Min(HeadLen, LB));
+		const double R = FMath::Min(RTarget, TMax / FMath::Max(TanHalf, 1e-6));
+		if (R < RMin) return false;
+		const double T = R * TanHalf;
+		const double Sa = LA - T, Sb = T;
+		const FVector3d PA = PointAtDist(A, Sa), PB = PointAtDist(B, Sb);
+		const FVector2d TA = DirOver(A, FMath::Max(0.0, Sa - 2.5), FMath::Min(LA, Sa + 2.5));
+		const FVector2d TB = DirOver(B, FMath::Max(0.0, Sb - 2.5), FMath::Min(LB, Sb + 2.5));
+		const double PhiReal = FMath::Acos(FMath::Clamp(FVector2d::DotProduct(TA, TB), -1.0, 1.0));
+		const FVector2d C = HtsXy(PB) - HtsXy(PA);
+		const double Lc = C.Size();
+		if (PhiReal < FMath::DegreesToRadians(15.0) || PhiReal > FMath::DegreesToRadians(179.0) || Lc < 1.0) return false;
+		const double RFit = Lc / (2.0 * FMath::Sin(0.5 * PhiReal));
+		const double Scale = 4.0 * FMath::Tan(0.25 * PhiReal) * RFit;                                   // Hermite handle of a circular arc
+		const int32 N = FMath::Max(6, FMath::CeilToInt(RFit * PhiReal / 2.0));
+		TArray<FVector3d> Curve;
+		Curve.Add(PA);
+		for (int32 k = 1; k < N; ++k)
+		{
+			const double t = static_cast<double>(k) / N, t2 = t * t, t3 = t2 * t;
+			const double H00 = 2.0 * t3 - 3.0 * t2 + 1.0, H10 = t3 - 2.0 * t2 + t, H01 = -2.0 * t3 + 3.0 * t2, H11 = t3 - t2;
+			const FVector2d Q = H00 * HtsXy(PA) + (H10 * Scale) * TA + H01 * HtsXy(PB) + (H11 * Scale) * TB;
+			Curve.Add(FVector3d(Q.X, Q.Y, PA.Z + (PB.Z - PA.Z) * t));
+		}
+		Curve.Add(PB);
+		double MinRadius = 1e9;
+		for (int32 i = 1; i + 1 < Curve.Num(); ++i)
+		{
+			const FVector2d a = HtsXy(Curve[i - 1]), b = HtsXy(Curve[i]), c = HtsXy(Curve[i + 1]);
+			const double Den = (b - a).Size() * (c - b).Size() * (c - a).Size();
+			const double K = Den > 1e-9 ? 2.0 * FMath::Abs(Cross2(b - a, c - b)) / Den : 0.0;
+			if (K > 1e-4) MinRadius = FMath::Min(MinRadius, 1.0 / K);
+		}
+		if (MinRadius < 0.8 * RMin) return false;
+		if (Out)
+		{
+			Out->Reset();
+			double Acc = 0.0;
+			for (int32 i = 0; i < A.Num(); ++i)
+			{
+				if (i) Acc += FVector2d::Distance(HtsXy(A[i]), HtsXy(A[i - 1]));
+				if (Acc < Sa - 0.3) Out->Add(A[i]); else break;
+			}
+			Out->Append(Curve);
+			Acc = 0.0;
+			for (int32 i = 0; i < B.Num(); ++i)
+			{
+				if (i) Acc += FVector2d::Distance(HtsXy(B[i]), HtsXy(B[i - 1]));
+				if (Acc > Sb + 0.3) Out->Add(B[i]);
+			}
+		}
+		return true;
+	}
+
+	/** Turn angle of a join in degrees between the two roads' directions away from the node (180 = straight, 0 = a U turn). */
+	double InteriorDeg(const TArray<FVector3d>& A, const TArray<FVector3d>& B)
+	{
+		const double LA = Len2D(A), LB = Len2D(B);
+		const FVector2d UA = -DirOver(A, FMath::Max(0.0, LA - 8.0), LA);
+		const FVector2d UB = DirOver(B, 0.0, FMath::Min(LB, 8.0));
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(UA, UB), -1.0, 1.0)));
+	}
+
+	/** The join of two roads that meet end to end: a gentle bridge, or a rounded turn when the corner is sharp. */
+	bool MakeJoin(const TArray<FVector3d>& A, double TailLen, const TArray<FVector3d>& B, double HeadLen, double Half, const FHtsMergeOptions& Opt, TArray<FVector3d>* Out)
+	{
+		if (InteriorDeg(A, B) < Opt.MinInteriorDeg) return Opt.bFillets && MakeFillet(A, TailLen, B, HeadLen, Half, Opt, Out);
+		return MakeBridge(A, TailLen, B, HeadLen, Half, Opt, Out);
+	}
+
 	struct FEndLink
 	{
 		int32 Road = -1;           // road index at the other side of the node
@@ -226,11 +313,16 @@ void HtsNetworkOps::MergeThroughNodes(const FHtsRoadNetwork& In, const FHtsMerge
 		const FVector2d UA = -DirOver(A, FMath::Max(0.0, LA - 8.0), LA);       // away from the node along A
 		const FVector2d UB = DirOver(B, 0.0, FMath::Min(LB, 8.0));              // away from the node along B
 		const double Interior = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(UA, UB), -1.0, 1.0)));
-		if (Interior < Opt.MinInteriorDeg) { ++Stats.TooSharp; continue; }
-		const FVector2d C = HtsXy(B[0]) - HtsXy(A.Last());
-		const double Lc = C.Size();
-		if (Lc > 0.5 && (FVector2d::DotProduct(-UA, C / Lc) < 0.2 || FVector2d::DotProduct(UB, C / Lc) < 0.2)) { ++Stats.Facing; continue; }
-		if (!MakeBridge(A, R0.Length(), B, R1.Length(), FMath::Max(HalfWidthOf(R0), HalfWidthOf(R1)), Opt, nullptr)) { ++Stats.Curve; continue; }
+		const bool bSharp = Interior < Opt.MinInteriorDeg;
+		if (bSharp && !Opt.bFillets) { ++Stats.TooSharp; continue; }
+		if (!bSharp)
+		{
+			const FVector2d C = HtsXy(B[0]) - HtsXy(A.Last());
+			const double Lc = C.Size();
+			if (Lc > 0.5 && (FVector2d::DotProduct(-UA, C / Lc) < 0.2 || FVector2d::DotProduct(UB, C / Lc) < 0.2)) { ++Stats.Facing; continue; }
+		}
+		if (!MakeJoin(A, R0.Length(), B, R1.Length(), FMath::Max(HalfWidthOf(R0), HalfWidthOf(R1)), Opt, nullptr)) { if (bSharp) ++Stats.TooSharp; else ++Stats.Curve; continue; }
+		if (bSharp) ++Stats.Fillets;
 		Link[I0 * 2 + S0] = { I1, S1, ji };
 		Link[I1 * 2 + S1] = { I0, S0, ji };
 	}
@@ -289,7 +381,7 @@ void HtsNetworkOps::MergeThroughNodes(const FHtsRoadNetwork& In, const FHtsMerge
 			const FHtsRoad& R = In.Roads[Ch.Members[k].Key];
 			const TArray<FVector3d> B = Oriented(R, Ch.Members[k].Value == 1);
 			TArray<FVector3d> Joined;
-			if (MakeBridge(Pts, Tail, B, R.Length(), FMath::Max(HalfWidthOf(M), HalfWidthOf(R)), Opt, &Joined)) Pts = MoveTemp(Joined);
+			if (MakeJoin(Pts, Tail, B, R.Length(), FMath::Max(HalfWidthOf(M), HalfWidthOf(R)), Opt, &Joined)) Pts = MoveTemp(Joined);
 			else { Pts.Append(B); }                            // cannot happen after the check above; keeps the road whole if it does
 			Tail = R.Length();
 			M.RealMetres += R.RealMetres;
@@ -636,7 +728,7 @@ void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOpt
 	int32 NextUid = 0;
 	for (const FHtsRoad& R : Out.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
 
-	for (int32 Iter = 0; Iter < 6; ++Iter)
+	for (int32 Iter = 0; Iter < 6 && Opt.bSides; ++Iter)
 	{
 		// ---- free ends and the segment grid of the current network
 		TSet<int64> Armed;
@@ -762,6 +854,7 @@ void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOpt
 	}
 
 	// ---- facing free ends: a new piece between them
+	if (Opt.bFacing)
 	{
 		TSet<int64> Armed;
 		for (const FHtsJunction& J : Out.Junctions) for (const FHtsJunctionArm& A : J.Arms) Armed.Add(static_cast<int64>(A.Uid) * 2 + A.Side);
@@ -798,6 +891,28 @@ void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOpt
 				Free.Add(F);
 			}
 		}
+		Stats.FacingFree = Free.Num();
+		if (!FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_FACING")).IsEmpty())
+		{
+			struct FDbg { double D; int32 A, B; };
+			TArray<FDbg> Dbg;
+			for (int32 i = 0; i < Free.Num(); ++i) for (int32 j = i + 1; j < Free.Num(); ++j)
+			{
+				if (Free[i].Cls > 2 && Free[j].Cls > 2) continue;
+				const double D = FVector2d::Distance(HtsXy(Free[i].P), HtsXy(Free[j].P));
+				if (D <= 60.0) Dbg.Add({ D, i, j });
+			}
+			Dbg.Sort([](const FDbg& A, const FDbg& B) { return A.D < B.D; });
+			for (int32 k = 0; k < FMath::Min(40, Dbg.Num()); ++k)
+			{
+				const FFreeEnd &A = Free[Dbg[k].A], &B = Free[Dbg[k].B];
+				const FVector2d U = (HtsXy(B.P) - HtsXy(A.P)) / FMath::Max(Dbg[k].D, 1e-6);
+				const double A1 = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(A.Out, U), -1.0, 1.0)));
+				const double A2 = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(B.Out, -U), -1.0, 1.0)));
+				UE_LOG(LogHtsWorldGen, Log, TEXT("FACINGDBG d %.1f angles %.0f / %.0f dz %.1f cls %d,%d roads %d (side %d, len %.0f), %d (side %d, len %.0f) at (%.0f, %.0f) same road %d"),
+					Dbg[k].D, A1, A2, FMath::Abs(A.P.Z - B.P.Z), A.Cls, B.Cls, Out.Roads[A.Road].Uid, A.Side, Out.Roads[A.Road].Length(), Out.Roads[B.Road].Uid, B.Side, Out.Roads[B.Road].Length(), A.P.X, A.P.Y, A.Road == B.Road ? 1 : 0);
+			}
+		}
 		struct FPair { double D; int32 A, B; };
 		TArray<FPair> Pairs;
 		for (int32 i = 0; i < Free.Num(); ++i) for (int32 j = i + 1; j < Free.Num(); ++j)
@@ -815,6 +930,7 @@ void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOpt
 			if (A1 > Opt.FacingDeg || A2 > Opt.FacingDeg || FMath::Abs(A.P.Z - B.P.Z) > Opt.FacingDz) continue;
 			Pairs.Add({ D, i, j });
 		}
+		Stats.FacingCandidates = Pairs.Num();
 		Pairs.Sort([](const FPair& A, const FPair& B) { return A.D < B.D; });
 		TSet<int32> Used;
 		for (const FPair& P : Pairs)
@@ -856,7 +972,7 @@ void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOpt
 					}
 				}
 			}
-			if (bCross) continue;
+			if (bCross) { ++Stats.FacingCrossed; continue; }
 			FHtsRoad C = Better;
 			C.Uid = NextUid++;
 			C.Pts = Curve;
@@ -869,4 +985,44 @@ void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOpt
 		Out.Reindex();
 	}
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: connect free ends: %s"), *Stats.ToString());
+}
+
+void HtsNetworkOps::DropDeadEndStubs(const FHtsRoadNetwork& In, const FHtsStubOptions& Opt, FHtsRoadNetwork& Out, FHtsStubStats& Stats)
+{
+	Stats = FHtsStubStats();
+	Out = In;
+	Out.Reindex();
+	if (!Opt.bEnabled) return;
+	for (int32 Pass = 0; Pass < Opt.Passes; ++Pass)
+	{
+		TSet<int64> Armed;
+		for (const FHtsJunction& J : Out.Junctions) { if (J.Arms.Num() >= 2) for (const FHtsJunctionArm& A : J.Arms) Armed.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
+		TSet<int32> Drop;
+		for (const FHtsRoad& R : Out.Roads)
+		{
+			if (R.bBridge || R.bTunnel || !R.Structure.IsEmpty() || R.Pts.Num() < 2) continue;
+			const bool F0 = !Armed.Contains(static_cast<int64>(R.Uid) * 2), F1 = !Armed.Contains(static_cast<int64>(R.Uid) * 2 + 1);
+			if (!F0 && !F1) continue;
+			const double L = R.Length();
+			const double Lim = Opt.MaxM[FMath::Clamp(R.Cls, 0, 5)];
+			if ((F0 != F1 && L < Lim) || (F0 && F1 && L < Lim * Opt.IslandFactor)) Drop.Add(R.Uid);
+		}
+		if (Drop.Num() == 0) break;
+		FHtsRoadNetwork Next;
+		for (const FHtsRoad& R : Out.Roads)
+		{
+			if (Drop.Contains(R.Uid)) { ++Stats.Roads; Stats.Metres += R.Length(); }
+			else Next.Roads.Add(R);
+		}
+		Next.Reindex();
+		for (const FHtsJunction& J : Out.Junctions)
+		{
+			FHtsJunction K = J;
+			K.Arms.Reset(); K.Ends.Reset();
+			for (const FHtsJunctionArm& A : J.Arms) { if (!Drop.Contains(A.Uid)) K.Arms.Add(A); }
+			if (K.Arms.Num() >= 2) Next.Junctions.Add(MoveTemp(K));
+		}
+		Out = MoveTemp(Next);
+	}
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: stubs: %s"), *Stats.ToString());
 }

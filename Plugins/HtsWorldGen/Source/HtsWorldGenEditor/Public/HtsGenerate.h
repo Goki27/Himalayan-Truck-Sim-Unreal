@@ -16,6 +16,7 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	FString DumpNetwork;             // the prepared network (empty: not written)
 	int32 SoftenPasses = 0;          // face softening of the carve (0 = faces as the Python makes them; 2-3 rounds creases a little, it does not remove the beads on steep faces)
 	double SoftenMaxM = 2.5;
+	int32 SuperSample = 3;           // anti-aliased carve (1 = off)
 	bool bHeal = true;
 	bool bAudit = false;
 	FString AuditFile;

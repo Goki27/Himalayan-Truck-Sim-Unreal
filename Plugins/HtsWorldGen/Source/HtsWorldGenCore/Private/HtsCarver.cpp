@@ -447,12 +447,14 @@ namespace HtsCarveImpl
 			PFlags = EParallelForFlags::Unbalanced;
 			if (InOptions.bForceSingleThread) PFlags |= EParallelForFlags::ForceSingleThread;
 			SoftenPasses = InOptions.SoftenPasses;
+			DrainM += InOptions.DrainExtraM;
 			SoftenMaxM = static_cast<float>(InOptions.SoftenMaxM);
 		}
 
 		void Prepare();
 		void Run();
 		void FinishStats(const TArray<float>& BaseZ, const TArray<float>& Z);
+		static void FinishStatsStatic(const TArray<float>& BaseZ, const TArray<float>& Z, const FHtsGeoRef& Geo, FHtsCarveStats& Stats);
 
 	private:
 		const FHtsRoadNetwork& Net;
@@ -467,6 +469,7 @@ namespace HtsCarveImpl
 		EParallelForFlags PFlags = EParallelForFlags::None;
 		int32 SoftenPasses = 0;
 		float SoftenMaxM = 2.5f;
+		double DrainM = HtsCarveImpl::DrainM;       // the flat verge: wider when the result is filtered (the filter must not reach the road edge)
 		TArray<uint8> Mask;                           // face softening: 1 = moved by a cut / fill face, 2 = stamped flat (verge, surface, landmark flat), 4 = lake or river bed
 		uint8* MaskP = nullptr;
 
@@ -1305,6 +1308,36 @@ namespace HtsCarveImpl
 		Stats.SpanVerticesCut = SpanCount.load();
 	}
 
+	void FCarveJob::FinishStatsStatic(const TArray<float>& BaseZ, const TArray<float>& Z, const FHtsGeoRef& Geo, FHtsCarveStats& Stats)
+	{
+		const int32 N = Geo.LandscapeVerts;
+		TArray<int64> RowCount;
+		TArray<float> RowMax;
+		RowCount.Init(0, N);
+		RowMax.Init(0.0f, N);
+		ParallelFor(TEXT("HtsCarveStatsS"), N, 16, [&](int32 J)
+		{
+			const int64 Base0 = static_cast<int64>(J) * N;
+			int64 Count = 0;
+			float Max = 0.0f;
+			for (int32 I = 0; I < N; ++I)
+			{
+				const float Moved = FMath::Abs(Z[Base0 + I] - BaseZ[Base0 + I]);
+				if (Moved > 0.5f) ++Count;
+				Max = FMath::Max(Max, Moved);
+			}
+			RowCount[J] = Count;
+			RowMax[J] = Max;
+		});
+		Stats.VerticesMovedOver05 = 0;
+		Stats.MaxMovedM = 0.0;
+		for (int32 J = 0; J < N; ++J)
+		{
+			Stats.VerticesMovedOver05 += RowCount[J];
+			Stats.MaxMovedM = FMath::Max(Stats.MaxMovedM, static_cast<double>(RowMax[J]));
+		}
+	}
+
 	/** main(): `moved = np.abs(z - z0)`: vertices moved more than 0.5 m and the largest move. */
 	void FCarveJob::FinishStats(const TArray<float>& BaseZ, const TArray<float>& Z)
 	{
@@ -1338,6 +1371,83 @@ namespace HtsCarveImpl
 	}
 }
 
+namespace HtsCarveImpl
+{
+	/** The carve on a grid S times finer, reduced to the landscape grid. */
+	bool CarveSuperSampled(const FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const TArray<float>& BaseZ, TArray<float>& CarvedZ, FHtsCarveStats& Stats, const FHtsGeoRef& Geo, const FHtsCarveOptions& Options, double T0)
+	{
+		const int32 S = FMath::Clamp(Options.SuperSample, 2, 4);
+		const int32 N = Geo.LandscapeVerts;
+		const int32 Nf = (N - 1) * S + 1;
+		FHtsGeoRef FineGeo = Geo;
+		FineGeo.LandscapeVerts = Nf;
+		FineGeo.LandscapeQuadM = Geo.LandscapeQuadM / S;
+		const double Tup = FPlatformTime::Seconds();
+		// the natural ground on the fine grid: bilinear, so the fine vertices lie on the very surface the coarse grid defines (the faces daylight against the same ground)
+		TArray<float> FineBase, FineZ;
+		FineBase.SetNumUninitialized(static_cast<int64>(Nf) * Nf);
+		ParallelFor(TEXT("HtsSuperUp"), Nf, 4, [&](int32 Jf)
+		{
+			const int32 J = FMath::Min(Jf / S, N - 2);
+			const float B = static_cast<float>(Jf - J * S) / S;
+			const float* R0 = BaseZ.GetData() + static_cast<int64>(J) * N;
+			const float* R1 = R0 + N;
+			float* Dst = FineBase.GetData() + static_cast<int64>(Jf) * Nf;
+			for (int32 If = 0; If < Nf; ++If)
+			{
+				const int32 I = FMath::Min(If / S, N - 2);
+				const float A = static_cast<float>(If - I * S) / S;
+				Dst[If] = (R0[I] * (1.0f - A) + R0[I + 1] * A) * (1.0f - B) + (R1[I] * (1.0f - A) + R1[I + 1] * A) * B;
+			}
+		});
+		FineZ = FineBase;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("carve: super sampling x%d: fine grid %d x %d prepared in %.2f s"), S, Nf, Nf, FPlatformTime::Seconds() - Tup);
+		FHtsCarveOptions Fine = Options;
+		Fine.SuperSample = 1;
+		Fine.DrainExtraM = (S - 1) * Geo.LandscapeQuadM / S;                        // the filter reaches (S - 1) fine steps
+		FHtsCarveStats FineStats;
+		FCarveJob Job(Net, Inputs, FineBase, FineZ, FineGeo, Fine, FineStats);
+		Job.Prepare();
+		Job.Run();
+		Stats = FineStats;
+		// triangle filter down to the landscape grid: a vertex whose neighbourhood was not touched keeps the natural height exactly
+		const double Tdown = FPlatformTime::Seconds();
+		CarvedZ = BaseZ;
+		const int32 Reach = S - 1;
+		ParallelFor(TEXT("HtsSuperDown"), N, 4, [&](int32 J)
+		{
+			for (int32 I = 0; I < N; ++I)
+			{
+				const int32 Jc = J * S, Ic = I * S;
+				bool bTouched = false;
+				double Acc = 0.0;
+				for (int32 b = -Reach; b <= Reach; ++b)
+				{
+					const int32 Jj = FMath::Clamp(Jc + b, 0, Nf - 1);
+					const int64 Row = static_cast<int64>(Jj) * Nf;
+					const double Wb = S - FMath::Abs(b);
+					double RowAcc = 0.0;
+					for (int32 a = -Reach; a <= Reach; ++a)
+					{
+						const int32 Ii = FMath::Clamp(Ic + a, 0, Nf - 1);
+						const float Z = FineZ[Row + Ii];
+						if (Z != FineBase[Row + Ii]) bTouched = true;
+						RowAcc += (S - FMath::Abs(a)) * static_cast<double>(Z);
+					}
+					Acc += Wb * RowAcc;
+				}
+				if (bTouched) CarvedZ[static_cast<int64>(J) * N + I] = static_cast<float>(Acc / (static_cast<double>(S) * S * S * S));
+			}
+		});
+		UE_LOG(LogHtsWorldGen, Log, TEXT("carve: super sampling x%d: fine carve %.2f s, reduced in %.2f s"), S, Tdown - Tup, FPlatformTime::Seconds() - Tdown);
+		// the statistics of the result on the landscape grid
+		HtsCarveImpl::FCarveJob::FinishStatsStatic(BaseZ, CarvedZ, Geo, Stats);
+		Stats.TotalSeconds = FPlatformTime::Seconds() - T0;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("carved %d roads (+ %d ribbon pads) super sampled x%d in %.2f s; vertices moved > 0.5 m: %lld, max %.1f m"), Stats.Roads, Stats.Ribbons, S, Stats.TotalSeconds, Stats.VerticesMovedOver05, Stats.MaxMovedM);
+		return true;
+	}
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------- public API
 
 bool FHtsCarver::Carve(const FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const TArray<float>& BaseZ, TArray<float>& CarvedZ, FHtsCarveStats& Stats, const FHtsGeoRef& Geo, const FHtsCarveOptions& Options)
@@ -1355,6 +1465,7 @@ bool FHtsCarver::Carve(const FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs
 		return false;
 	}
 	Stats = FHtsCarveStats();
+	if (Options.SuperSample > 1) return HtsCarveImpl::CarveSuperSampled(Net, Inputs, BaseZ, CarvedZ, Stats, Geo, Options, T0);
 	CarvedZ = BaseZ;                                  // z0 = z.copy(): BaseZ stays the natural ground the faces daylight against
 	HtsCarveImpl::FCarveJob Job(Net, Inputs, BaseZ, CarvedZ, Geo, Options, Stats);
 	Job.Prepare();

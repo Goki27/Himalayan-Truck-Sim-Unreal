@@ -29,12 +29,15 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	Path(TEXT("AuditOut="), O.AuditFile);
 	FParse::Value(*Params, TEXT("Soften="), O.SoftenPasses);
 	FParse::Value(*Params, TEXT("SoftenMax="), O.SoftenMaxM);
+	FParse::Value(*Params, TEXT("SuperSample="), O.SuperSample);
 	O.bHeal = !FParse::Param(*Params, TEXT("NoHeal"));
 	O.bAudit = FParse::Param(*Params, TEXT("Audit"));
 	O.Mesher.bCondition = !FParse::Param(*Params, TEXT("NoCondition"));
 	O.Mesher.bPads = !FParse::Param(*Params, TEXT("NoPads"));
 	O.Mesher.Duplicates.bEnabled = !FParse::Param(*Params, TEXT("NoDuplicates"));
 	O.Mesher.Snap.bEnabled = !FParse::Param(*Params, TEXT("NoSnap"));
+	O.Mesher.Stubs.bEnabled = !FParse::Param(*Params, TEXT("NoStubs"));
+	O.Mesher.Merge.bFillets = !FParse::Param(*Params, TEXT("NoFillets"));
 	O.Mesher.Topology.bEnabled = !FParse::Param(*Params, TEXT("NoTopology"));
 	O.Mesher.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
 	O.Mesher.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));
@@ -84,8 +87,9 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		FHtsCarveOptions CO;
 		CO.SoftenPasses = Opt.SoftenPasses;
 		CO.SoftenMaxM = Opt.SoftenMaxM;
+		CO.SuperSample = Opt.SuperSample;
 		if (!FHtsCarver::Carve(Out.Prepared, Inputs, BaseZ, CarvedZ, Out.CarveStats, Geo, CO)) { OutError = TEXT("carve failed"); return false; }
-		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: carve %.2f s, %lld face vertices softened (%d passes)"), Out.CarveStats.TotalSeconds, Out.CarveStats.VerticesSoftened, Opt.SoftenPasses);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: carve %.2f s (super sample x%d), %lld face vertices softened (%d passes)"), Out.CarveStats.TotalSeconds, Opt.SuperSample, Out.CarveStats.VerticesSoftened, Opt.SoftenPasses);
 	}
 	if (!Opt.OutR16.IsEmpty())
 	{
@@ -104,6 +108,8 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		FHtsRoadMesher::Build(Out.Prepared, Geo, &Ground, Second, *Out.Cells, Out.MeshStats);
 		Out.MeshStats.Duplicates = PrepStats.Duplicates;
 		Out.MeshStats.Snapped = PrepStats.Snapped;
+		Out.MeshStats.StubsDropped = PrepStats.StubsDropped;
+		Out.MeshStats.Fillets = PrepStats.Fillets;
 		Out.MeshStats.Bridged = PrepStats.Bridged;
 		Out.MeshStats.Nodes = PrepStats.Nodes;
 		Out.MeshStats.Contracted = PrepStats.Contracted;
