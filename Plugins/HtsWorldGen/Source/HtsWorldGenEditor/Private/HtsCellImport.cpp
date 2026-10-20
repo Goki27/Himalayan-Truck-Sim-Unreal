@@ -191,6 +191,7 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 			++Actors;
 		}
 	}
+	if (Actors > 0) UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);          // the cell actors live in their own packages (World Partition external actors)
 	UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d cell meshes, %d cell actors in %.1f s"), Count, Actors, FPlatformTime::Seconds() - T0);
 	return Count;
 }

@@ -4,6 +4,40 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-10-20
+
+**D19 World generator: our own C++ plugin, engine geometry tools for the junctions (2026-10-20)**
+- Producer: stop patching the Python road code; build a C++ plugin that takes the OSM data and maps the roads onto the landscape, 100 % C++ (no Python, no external
+  process in the plugin), phase by phase, every problem we met kept as a rule and an automated check. Plan, needs, survey of other road plugins (RoadBuilder source,
+  MetaRoad / UnrealDrive, OpenDRIVE, osm2streets, StreetGen), issue register and acceptance tests: `Docs/HTS_WORLDGEN_PLUGIN.md`.
+- Method: the common one (road graph apart from geometry; a road = reference line + lane layout + profile swept along the line; a junction = the roads that run in, joined into
+  ONE outline polygon and triangulated; ground follows the road; regenerable), with the engine's own geometry code for the junction outline: union of the buffered roads,
+  morphological close (kerb returns), difference at the strips, constrained triangulation (`UE::Geometry`, the code behind the Modeling tools / Geometry Script). Proof on
+  build 33: the 1,338 pads the hand-made builders could not make (fans, ear-clipped, hulls: wedges, slabs, notches) became clean outlines; in C++ all 5,376 pads of the
+  map in under a second.
+- Done: Phase 1 (OSM reader, geo-reference, raw network = the Python rules exactly: 39,113 roads, 29,221 junction nodes, km per class; 0.3 s for the 104 MB file), the working
+  network (JSON) loader, headless commandlet (`UnrealEditor-Cmd -run=HtsWorldGen -Task=...`), the C++ road mesh builder (strips with the condition model, joints, arm cut-back,
+  pads, tips / caps, bridges, tunnels): the whole map in about 1 s instead of about 170 s, `Hts.WorldGen.BuildRoads` builds and imports 1,041 cell meshes in 57 s.
+- Next: C++ carve (port of carve.py, compared with the Python heightmap), then the cleanup stages of the network (profile, overlaps, junction clusters, level solving),
+  each compared with its Python stage; furniture, markings, panel, overrides, QA suite.
+
+**D18 Roads: stacked legs as bridge decks, ground under decks, highway continuity, through junctions, tips, cleanup rules (2026-10-20, builds 28-33)**
+- Problem (producer: buried or floating road parts, highway ends, square-cut bare ends, roads to nowhere, junction slabs and jagged pads, stair steps at bends). Found by
+  looking at the live editor and by adding the checks the audits did not have; fixed in the pipeline, not by hand:
+  1. Hairpin legs squeezed 1:19 lie on top of each other in plan: the upper road, where it stands 5 m or more above another road it overlaps, is a bridge deck over it
+     (`structures.find_stacks`, `netutil.STACK_*`); bridge piers never stand on another road. The overlap pass spares such highway overlaps.
+  2. Carve order: pad shelves before the roads' own, so a road that passes through a pad it is no arm of keeps its level; bridge decks cut the ground in their corridor LAST
+     (`carve_spans`): ground through the deck surface 78 of 492 decks -> 0 of 479 (`audit_decks.py`).
+  3. Highway continuity: `kumaon_roads_lost.json` lists every highway piece a stage dropped; main roads keep steep ramps (45 %) instead of being dropped; the late repair
+     (gap bridging, short links, pad joins, T-joins) runs twice; the gate re-bridges main ends; free highway ends 34 -> 22-24 (the rest are real data ends), each with a road-closed barrier.
+  4. Through junctions (build 32+): the main road is one continuous ribbon, side roads open into it (pads 2,780 through + 1,258 ribbons); the rest were fans: replaced in D19 by the
+     engine polygon outline.
+  5. Free ends: lanes and tracks taper to a point (12 m), highways get a rounded bulb; dead-end lanes under 80 m are removed; zero-length roads and 2 m loop roads at one pad
+     (88 of them) are dropped; overlapping roads are nudged apart (102 -> 11 pairs in an offline test); merged pad clusters limited (merge cap 12 m, gap 1.5 m, spread 10 m).
+- Numbers of build 33 before the engine-polygon pads: free main ends 24, buried / floating blobs 445 / 19, decks 0 / 479, joint steps <= 0.29 m; after: buried 391.
+- Findings kept for the plugin (issue register I1-I17): the terrain's 2 m grid under 1:0.8 cut faces shows as stair steps in shadows, bends under 6-9 m radius need a bend opener,
+  forks and clusters were the slab sources, a zero-length road at a free end suppressed its tip.
+
 ## 2026-10-19
 
 **D17 WorldBLD (RoadBLD / LandBLD) evaluated and left out (2026-10-19)**

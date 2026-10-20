@@ -1,5 +1,6 @@
 #include "HtsStrip.h"
 
+#include "HtsMath.h"
 #include "HtsRoadClasses.h"
 
 namespace
@@ -9,8 +10,6 @@ namespace
 	constexpr double BridgeFasciaM = 0.9;
 	constexpr double SkirtM = 0.6;
 	constexpr double SkirtMaxM = 8.0;
-
-	FVector2d Xy(const FVector3d& P) { return FVector2d(P.X, P.Y); }
 
 	double Interp(const TArray<double>& Xs, const TArray<double>& Ys, double X)
 	{
@@ -32,7 +31,7 @@ namespace
 		double A = 0.0;
 		for (int32 i = 0; i < P.Num(); ++i)
 		{
-			if (i) A += FVector2d::Distance(Xy(P[i]), Xy(P[i - 1]));
+			if (i) A += FVector2d::Distance(HtsXy(P[i]), HtsXy(P[i - 1]));
 			Out[i] = A;
 		}
 	}
@@ -66,14 +65,14 @@ void HtsStripMath::ResampleSpline(const TArray<FVector3d>& In, TArray<FVector3d>
 	const int32 N = In.Num();
 	if (N < 3)
 	{
-		const double L = FVector2d::Distance(Xy(In[0]), Xy(In.Last()));
+		const double L = FVector2d::Distance(HtsXy(In[0]), HtsXy(In.Last()));
 		const int32 K = FMath::Max(1, FMath::CeilToInt(L / 2.5));
 		for (int32 i = 0; i <= K; ++i) Out.Add(In[0] + (In.Last() - In[0]) * (static_cast<double>(i) / K));
 		return;
 	}
 	TArray<FVector2d> D;
 	D.SetNum(N - 1);
-	for (int32 i = 0; i + 1 < N; ++i) D[i] = Xy(In[i + 1]) - Xy(In[i]);
+	for (int32 i = 0; i + 1 < N; ++i) D[i] = HtsXy(In[i + 1]) - HtsXy(In[i]);
 	TArray<double> Turn;
 	Turn.SetNum(N - 2);
 	for (int32 i = 0; i + 2 < N; ++i)
@@ -108,7 +107,7 @@ void HtsStripMath::CurvatureRadius(const TArray<FVector3d>& P, TArray<double>& R
 	if (N < 3) return;
 	for (int32 i = 1; i + 1 < N; ++i)
 	{
-		const FVector2d A = Xy(P[i - 1]), B = Xy(P[i]), C = Xy(P[i + 1]);
+		const FVector2d A = HtsXy(P[i - 1]), B = HtsXy(P[i]), C = HtsXy(P[i + 1]);
 		const FVector2d AB = B - A, BC = C - B, AC = C - A;
 		const double Cross = FMath::Abs(AB.X * BC.Y - AB.Y * BC.X);
 		const double Den = AB.Size() * BC.Size() * AC.Size();
@@ -123,15 +122,15 @@ void HtsStripMath::Tangents(const TArray<FVector3d>& P, TArray<FVector2d>& T)
 {
 	const int32 N = P.Num();
 	T.SetNum(N);
-	for (int32 i = 1; i + 1 < N; ++i) T[i] = Xy(P[i + 1]) - Xy(P[i - 1]);
+	for (int32 i = 1; i + 1 < N; ++i) T[i] = HtsXy(P[i + 1]) - HtsXy(P[i - 1]);
 	TArray<double> S;
 	Cumulative(P, S);
 	const double L = S.Last();
 	const double Reach = FMath::Min(4.0, 0.5 * L);
 	const int32 K0 = FMath::Clamp(FMath::Max(SearchLeft(S, Reach), 1), 1, N - 1);
 	const int32 K1 = FMath::Max(FMath::Min(SearchRight(S, L - Reach) - 1, N - 2), 0);
-	T[0] = Xy(P[K0]) - Xy(P[0]);
-	T[N - 1] = Xy(P[N - 1]) - Xy(P[K1]);
+	T[0] = HtsXy(P[K0]) - HtsXy(P[0]);
+	T[N - 1] = HtsXy(P[N - 1]) - HtsXy(P[K1]);
 	for (int32 i = 0; i < N; ++i)
 	{
 		const double Nrm = FMath::Max(T[i].Size(), 1e-9);
@@ -253,7 +252,7 @@ void FHtsStrip::Build()
 		{
 			const double Cr = T[i].X * T[i + 1].Y - T[i].Y * T[i + 1].X;
 			const double Dt = T[i].X * T[i + 1].X + T[i].Y * T[i + 1].Y;
-			const double SegL = FMath::Max(FVector2d::Distance(Xy(P[i + 1]), Xy(P[i])), 0.05);
+			const double SegL = FMath::Max(FVector2d::Distance(HtsXy(P[i + 1]), HtsXy(P[i])), 0.05);
 			Kap[i] = FMath::Atan2(Cr, Dt) / SegL;
 		}
 		for (int32 i = 1; i + 1 < NSt; ++i) Kst[i] = 0.5 * (Kap[i - 1] + Kap[i]);

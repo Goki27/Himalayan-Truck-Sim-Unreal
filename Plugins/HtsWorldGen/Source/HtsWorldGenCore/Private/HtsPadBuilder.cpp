@@ -5,6 +5,7 @@
 #include "Curve/GeneralPolygon2.h"
 #include "Curve/PolygonIntersectionUtils.h"
 #include "Curve/PolygonOffsetUtils.h"
+#include "HtsMath.h"
 #include "HtsRoadClasses.h"
 #include "HtsWorldGenCore.h"
 #include "Polygon2.h"
@@ -22,6 +23,7 @@ namespace
 	constexpr double GridMargin = 1.0;
 	constexpr double CenterStep = 2.5;
 	constexpr double SkirtMinM = 0.6, SkirtMaxM = 8.0;
+	constexpr double HoleFillM2 = 60.0;         // holes of the pad outline smaller than this (m2) are filled
 
 	struct FArm
 	{
@@ -46,15 +48,13 @@ namespace
 		FHtsMeshBatch Skirt;
 	};
 
-	FVector2d Xy(const FVector3d& P) { return FVector2d(P.X, P.Y); }
-
 	/** Nearest point of a polyline (xyz) to a point: distance and height there. */
 	void NearestOnProfile(const TArray<FVector3d>& Prof, const FVector2d& X, double& OutDist, double& OutZ, int32* OutSeg = nullptr)
 	{
 		OutDist = 1e30; OutZ = 0.0;
 		for (int32 i = 0; i + 1 < Prof.Num(); ++i)
 		{
-			const FVector2d A = Xy(Prof[i]), B = Xy(Prof[i + 1]);
+			const FVector2d A = HtsXy(Prof[i]), B = HtsXy(Prof[i + 1]);
 			const FVector2d E = B - A;
 			const double L2 = E.X * E.X + E.Y * E.Y;
 			const double T = L2 < 1e-12 ? 0.0 : FMath::Clamp(FVector2d::DotProduct(X - A, E) / L2, 0.0, 1.0);
@@ -89,7 +89,7 @@ namespace
 	/** Splits an arm's centre line at the row: (path from the row to the pad centre, path from the row outwards up to SpillM), local metres. */
 	void SplitArm(const FArm& A, const FVector2d& C0, TArray<FVector2d>& Inward, TArray<FVector2d>& Outward)
 	{
-		const FVector2d Rc = Xy(A.RowP[2]);
+		const FVector2d Rc = HtsXy(A.RowP[2]);
 		Inward.Reset(); Outward.Reset();
 		if (A.Prof.Num() < 2)
 		{
@@ -101,7 +101,7 @@ namespace
 		int32 Bi = 0;
 		for (int32 i = 0; i + 1 < A.Prof.Num(); ++i)
 		{
-			const FVector2d P0 = Xy(A.Prof[i]), P1 = Xy(A.Prof[i + 1]);
+			const FVector2d P0 = HtsXy(A.Prof[i]), P1 = HtsXy(A.Prof[i + 1]);
 			const FVector2d E = P1 - P0;
 			const double L2 = E.X * E.X + E.Y * E.Y;
 			const double T = L2 < 1e-9 ? 0.0 : FMath::Clamp(FVector2d::DotProduct(Rc - P0, E) / L2, 0.0, 1.0);
@@ -109,14 +109,14 @@ namespace
 			if (D < BestD) { BestD = D; Bi = i; }
 		}
 		Inward.Add(Rc);
-		for (int32 i = Bi; i >= 0; --i) Inward.Add(Xy(A.Prof[i]));
+		for (int32 i = Bi; i >= 0; --i) Inward.Add(HtsXy(A.Prof[i]));
 		Inward.Add(C0);
 		Outward.Add(Rc);
 		double Acc = 0.0;
 		for (int32 i = Bi + 1; i < A.Prof.Num(); ++i)
 		{
-			Acc += FVector2d::Distance(Xy(A.Prof[i]), Outward.Last());
-			Outward.Add(Xy(A.Prof[i]));
+			Acc += FVector2d::Distance(HtsXy(A.Prof[i]), Outward.Last());
+			Outward.Add(HtsXy(A.Prof[i]));
 			if (Acc >= SpillM) break;
 		}
 		if (Outward.Num() < 2) Outward.Add(Rc - A.Dir * SpillM);
@@ -138,7 +138,7 @@ namespace
 			TArray<TPair<double, FVector2d>, TInlineAllocator<8>> Ins;
 			for (const FArm& Arm : Arms)
 			{
-				const FVector2d R0 = Xy(Arm.RowP[0]), R4 = Xy(Arm.RowP[4]);
+				const FVector2d R0 = HtsXy(Arm.RowP[0]), R4 = HtsXy(Arm.RowP[4]);
 				FVector2d U = R4 - R0;
 				const double RL = U.Size();
 				if (RL < 1e-6) continue;
@@ -147,7 +147,7 @@ namespace
 				if (Off(A) > RowTol || Off(B) > RowTol) continue;
 				for (int32 k = 1; k < 4; ++k)
 				{
-					const FVector2d Rk = Xy(Arm.RowP[k]);
+					const FVector2d Rk = HtsXy(Arm.RowP[k]);
 					const double T = FVector2d::DotProduct(Rk - A, E) / L2;
 					if (T > 0.0 && T < 1.0) Ins.Add(TPair<double, FVector2d>(T, Rk));
 				}
@@ -233,7 +233,11 @@ namespace
 				if (Seamed.Num() >= 3) Rings.Add(MoveTemp(Seamed));
 			};
 			Ring(GP.GetOuter());
-			for (const FPolygon2d& H : GP.GetHoles()) Ring(H);
+			for (const FPolygon2d& H : GP.GetHoles())
+			{
+				if (FMath::Abs(H.Area()) / (CM * CM) < HoleFillM2) continue;                    // a small hole between the roads is paved over (a notch of bare ground inside a pad looked like a mistake)
+				Ring(H);
+			}
 		}
 		if (Rings.Num() == 0) { Out.Why = 5; return false; }
 
@@ -304,7 +308,7 @@ namespace
 		for (const FArm& A : Arms)
 		{
 			double D0, Z0;
-			NearestOnProfile(A.Prof, Xy(A.RowP[2]), D0, Z0);
+			NearestOnProfile(A.Prof, HtsXy(A.RowP[2]), D0, Z0);
 			const double ZOff = A.Prof.Num() >= 2 ? A.RowP[2].Z - Z0 : 0.0;
 			const FVector4d Cc(A.RowC[2].R, A.RowC[2].G, A.RowC[2].B, 255.0);
 			const FVector4d Ce(0.5 * (A.RowC[0].R + A.RowC[4].R), 0.5 * (A.RowC[0].G + A.RowC[4].G), 0.5 * (A.RowC[0].B + A.RowC[4].B), 255.0);
@@ -312,7 +316,7 @@ namespace
 			{
 				double D, Zp;
 				if (A.Prof.Num() >= 2) { NearestOnProfile(A.Prof, Verts[v], D, Zp); Zp += ZOff; }
-				else { D = FVector2d::Distance(Verts[v], Xy(A.RowP[2])); Zp = A.RowP[2].Z; }
+				else { D = FVector2d::Distance(Verts[v], HtsXy(A.RowP[2])); Zp = A.RowP[2].Z; }
 				const double W = 1.0 / FMath::Square(D + 0.5);
 				const double T = EdgeShare * SmoothStep(0.45, 1.0, D / FMath::Max(A.Half, 0.5));
 				Z[v] += W * Zp;
@@ -329,7 +333,7 @@ namespace
 			{
 				for (int32 k = 0; k < 5; ++k)
 				{
-					if (FVector2d::Distance(Verts[v], Xy(Arms[a].RowP[k])) < SeamTol)
+					if (FVector2d::Distance(Verts[v], HtsXy(Arms[a].RowP[k])) < SeamTol)
 					{
 						Z[v] = Arms[a].RowP[k].Z;
 						Col[v] = FVector4d(Arms[a].RowC[k].R, Arms[a].RowC[k].G, Arms[a].RowC[k].B, 255.0);
@@ -372,12 +376,12 @@ namespace
 			const int32 I = static_cast<int32>(KV.Key >> 32), Jv = static_cast<int32>(KV.Key & 0xFFFFFFFFu);
 			if (Seam[I] >= 0 && Seam[I] == Seam[Jv]) continue;
 			const FVector3d &P0 = B.P[I], &P1 = B.P[Jv], &Pk = B.P[KV.Value[0]];
-			FVector2d E = Xy(P1) - Xy(P0);
+			FVector2d E = HtsXy(P1) - HtsXy(P0);
 			const double L = E.Size();
 			if (L < 0.02) continue;
 			FVector2d O(E.Y / L, -E.X / L);
-			const FVector2d Mid = 0.5 * (Xy(P0) + Xy(P1));
-			if (FVector2d::DotProduct(O, Mid - Xy(Pk)) < 0.0) O = -O;
+			const FVector2d Mid = 0.5 * (HtsXy(P0) + HtsXy(P1));
+			if (FVector2d::DotProduct(O, Mid - HtsXy(Pk)) < 0.0) O = -O;
 			const bool bGround = Ground && Ground->IsValid();
 			const double D0 = bGround ? FMath::Clamp(P0.Z - Ground->At(P0.X, P0.Y) + 0.05, SkirtMinM, SkirtMaxM) : SkirtMinM;      // down to the carved ground
 			const double D1 = bGround ? FMath::Clamp(P1.Z - Ground->At(P1.X, P1.Y) + 0.05, SkirtMinM, SkirtMaxM) : SkirtMinM;
@@ -410,7 +414,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		for (int32 k = 0; k < 2; ++k)
 		{
 			const FVector3d& P = k == 0 ? Strips[i].P[0] : Strips[i].P.Last();
-			EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / G), FMath::FloorToInt(P.Y / G))).Add({ i, k == 0, Xy(P) });
+			EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / G), FMath::FloorToInt(P.Y / G))).Add({ i, k == 0, HtsXy(P) });
 		}
 	}
 	const int32 NJ = Junctions.Num();
@@ -432,7 +436,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			A.Road = Road; A.bAtStart = bAtStart; A.Cls = St.Cls; A.Half = St.Half;
 			St.EndRow(bAtStart, A.RowP, A.RowC);
 			const double Extra = bAtStart ? CutStart[Road] : CutEnd[Road];
-			const double Reach = FVector2d::Distance(Xy(A.RowP[2]), FVector2d(J.X, J.Y));
+			const double Reach = FVector2d::Distance(HtsXy(A.RowP[2]), FVector2d(J.X, J.Y));
 			if (Reach > FMath::Min(Options.PadMaxArmM + Options.ExtraMaxM, J.R + 8.0 + Extra)) return;              // a road that stops far from the centre is not paved over
 			const FVector2d T2 = bAtStart ? St.T[0] : St.T.Last();
 			A.Dir = bAtStart ? -T2 : T2;
@@ -442,7 +446,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			for (int32 q = 0; q < NP; ++q)
 			{
 				const FVector3d& P = bAtStart ? R.Pts[q] : R.Pts[NP - 1 - q];
-				if (q) Acc += FVector2d::Distance(Xy(P), Xy(A.Prof.Last()));
+				if (q) Acc += FVector2d::Distance(HtsXy(P), HtsXy(A.Prof.Last()));
 				if (Acc > 60.0) break;
 				A.Prof.Add(P);
 			}

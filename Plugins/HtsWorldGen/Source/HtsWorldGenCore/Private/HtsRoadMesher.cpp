@@ -2,14 +2,15 @@
 
 #include "Async/ParallelFor.h"
 #include "HtsPadBuilder.h"
+#include "HtsMath.h"
 #include "HtsRoadClasses.h"
 #include "HtsRoadEnds.h"
+#include "HtsStructures.h"
 #include "HtsStrip.h"
 #include "HtsWorldGenCore.h"
 
 namespace
 {
-	FVector2d Xy(const FVector3d& P) { return FVector2d(P.X, P.Y); }
 
 	/** Copy of a course with CutStart / CutEnd metres taken off its ends (never more than 40 % of its length from one end); returns false when nothing is cut. */
 	bool TrimCourse(const TArray<FVector3d>& Pts, double CutStart, double CutEnd, TArray<FVector3d>& Out, double& OutCs, double& OutCe)
@@ -18,7 +19,7 @@ namespace
 		TArray<double> S;
 		S.SetNum(N);
 		double A = 0.0;
-		for (int32 i = 0; i < N; ++i) { if (i) A += FVector2d::Distance(Xy(Pts[i]), Xy(Pts[i - 1])); S[i] = A; }
+		for (int32 i = 0; i < N; ++i) { if (i) A += FVector2d::Distance(HtsXy(Pts[i]), HtsXy(Pts[i - 1])); S[i] = A; }
 		const double L = S.Last();
 		const double Cs = FMath::Min(CutStart, 0.4 * L), Ce = FMath::Min(CutEnd, 0.4 * L);
 		if (Cs + Ce < 0.3 || L - Cs - Ce < 3.0) return false;
@@ -43,8 +44,8 @@ namespace
 
 FString FHtsMesherStats::ToString() const
 {
-	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %.1f s"),
-		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Seconds);
+	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
+		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
 void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)
@@ -104,10 +105,17 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, co
 	Courses.SetNum(NR);
 	TArray<double> CutStart, CutEnd;
 	CutStart.Init(0.0, NR); CutEnd.Init(0.0, NR);
+	TMap<TPair<int32, int32>, int32> SidePad;
+	for (int32 ji = 0; ji < Net.Junctions.Num(); ++ji) for (const FHtsJunctionArm& A : Net.Junctions[ji].Arms) SidePad.Add(TPair<int32, int32>(A.Uid, A.Side), ji);
 	for (int32 i = 0; i < NR; ++i)
 	{
 		const FHtsRoad& R = Net.Roads[i];
-		if (R.Pts.Num() < 2 || R.Length() < 1.0) continue;                      // a zero-length piece of the data is no road
+		if (R.Pts.Num() < 2 || R.Length() < 1.0) continue;
+		{
+			const int32* Pa = SidePad.Find(TPair<int32, int32>(R.Uid, 0));
+			const int32* Pb = SidePad.Find(TPair<int32, int32>(R.Uid, 1));
+			if (Pa && Pb && *Pa == *Pb && R.Length() < (R.Cls <= 2 ? Options.LoopMainMaxM : Options.LoopMaxM)) { ++Stats.Loops; continue; }
+		}                      // a zero-length piece of the data is no road
 		const double* A = Trims.Find(TPair<int32, int32>(R.Uid, 0));
 		const double* B = Trims.Find(TPair<int32, int32>(R.Uid, 1));
 		double Cs = 0.0, Ce = 0.0;
@@ -139,7 +147,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, co
 		{
 			const bool bAtStart = k == 0;
 			const FVector3d& P = bAtStart ? Strips[i].P[0] : Strips[i].P.Last();
-			EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / G), FMath::FloorToInt(P.Y / G))).Add({ i, bAtStart, Xy(P) });
+			EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / G), FMath::FloorToInt(P.Y / G))).Add({ i, bAtStart, HtsXy(P) });
 		}
 	}
 	TArray<TTuple<int32, bool, int32, bool, FVector2d>> Corners;
@@ -157,7 +165,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, co
 			{
 				const TArray<FEndRef>* Cell = EndGrid.Find(FIntPoint(Gi + di, Gj + dj));
 				if (!Cell) continue;
-				for (const FEndRef& E : *Cell) { if (E.Strip != i && FVector2d::Distance(Xy(P), E.Pos) <= 1.5) Other.Add(E); }
+				for (const FEndRef& E : *Cell) { if (E.Strip != i && FVector2d::Distance(HtsXy(P), E.Pos) <= 1.5) Other.Add(E); }
 			}
 			if (Other.Num() != 1 || i > Other[0].Strip) continue;
 			FHtsStrip& O = Strips[Other[0].Strip];
@@ -166,7 +174,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, co
 			const FVector2d IntoB = bA2 ? -O.T[0] : O.T.Last();
 			FVector2d Tt = IntoA - IntoB;
 			const double NT = Tt.Size();
-			if (NT < 0.5) { Corners.Add(MakeTuple(i, bAtStart, Other[0].Strip, bA2, Xy(P))); continue; }       // a hairpin: the two roads turn back on each other
+			if (NT < 0.5) { Corners.Add(MakeTuple(i, bAtStart, Other[0].Strip, bA2, HtsXy(P))); continue; }       // a hairpin: the two roads turn back on each other
 			Tt /= NT;
 			if (FVector2d::DotProduct(Tt, IntoA) > 0.5)
 			{
@@ -183,7 +191,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, co
 			}
 			else
 			{
-				Corners.Add(MakeTuple(i, bAtStart, Other[0].Strip, bA2, Xy(P)));
+				Corners.Add(MakeTuple(i, bAtStart, Other[0].Strip, bA2, HtsXy(P)));
 			}
 		}
 	}
@@ -233,11 +241,24 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, co
 			{
 				const TArray<FEndRef>* Cell = EndGrid.Find(FIntPoint(Gi + di, Gj + dj));
 				if (!Cell) continue;
-				for (const FEndRef& E : *Cell) { if (E.Strip != i && FVector2d::Distance(Xy(P), E.Pos) <= 1.5) { bMeets = true; break; } }
+				for (const FEndRef& E : *Cell) { if (E.Strip != i && FVector2d::Distance(HtsXy(P), E.Pos) <= 1.5) { bMeets = true; break; } }
 			}
 			if (bMeets) continue;
 			const int32 T = St.Cls >= 3 ? HtsRoadEnds::AddTip(OutCells, St, bAtStart, Ground) : HtsRoadEnds::AddCap(OutCells, St, bAtStart, Ground);
 			++Stats.Tips; Stats.TipTris += T;
+		}
+	}
+	// ---- bridges and tunnels
+	if (Options.bStructures)
+	{
+		FHtsStructures Structures;
+		Structures.BuildPierBlock(Strips);
+		for (int32 i = 0; i < NR; ++i)
+		{
+			const FHtsStrip& St = Strips[i];
+			if (St.P.Num() < 2) continue;
+			if (Net.Roads[i].bTunnel) { Stats.StructTris += Structures.AddTunnel(OutCells, St); ++Stats.Tunnels; }
+			else if (Net.Roads[i].bBridge && St.Length > 1.0) { Stats.StructTris += Structures.AddBridge(OutCells, St, i, Ground); ++Stats.Bridges; }
 		}
 	}
 	Stats.Seconds = FPlatformTime::Seconds() - T0;

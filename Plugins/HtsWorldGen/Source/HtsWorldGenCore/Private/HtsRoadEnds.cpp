@@ -60,8 +60,8 @@ int32 HtsRoadEnds::AddTip(FHtsMeshCells& Cells, const FHtsStrip& St, bool bAtSta
 			B.UV[I] = FVector2f(static_cast<float>(Lat[j] * TipWidth[k] + St.Half), static_cast<float>(SEnd + Sgn * Sr));
 			const FColor Base = St.C[Row * Nc + Cols[j]];
 			const double F = TipRows[k];
-			B.C[I] = FColor(static_cast<uint8>(Base.R * (1.0 - F)), static_cast<uint8>(FMath::Min(255.0, Base.G + (255.0 - Base.G) * FMath::Min(1.0, 1.4 * F))),
-				static_cast<uint8>(FMath::Min(255.0, Base.B + (255.0 - Base.B) * F)), 255);
+			B.C[I] = FColor(static_cast<uint8>(Base.R * (1.0 - F)), static_cast<uint8>(FMath::Min(255.0, Base.G + (210.0 - Base.G) * FMath::Min(1.0, 1.4 * F))),
+				static_cast<uint8>(FMath::Min(255.0, Base.B + (200.0 - Base.B) * F)), 255);
 		}
 	}
 	for (int32 k = 0; k + 1 < NR; ++k)

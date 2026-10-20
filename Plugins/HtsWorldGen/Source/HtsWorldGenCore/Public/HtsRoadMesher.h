@@ -12,6 +12,9 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	bool bPads = true;                       // junction surfaces
 	double PadMaxArmM = 30.0;                // an arm whose end row lies farther than this from the pad centre is not part of the pad
 	double ExtraMaxM = 24.0;                 // the most a road is cut back from its pad
+	double LoopMaxM = 25.0;                  // a road whose two ends are arms of one pad and that is shorter than this is a stub loop of the data: no mesh (main roads: LoopMainMaxM)
+	double LoopMainMaxM = 8.0;
+	bool bStructures = true;                 // bridge decks (piers, rails), tunnels
 	double FilletM[6] = { 5.0, 5.0, 4.5, 3.5, 2.6, 2.6 };   // kerb return radius by the best class at a pad
 };
 
@@ -29,6 +32,10 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 CornerJoints = 0;
 	int32 Tips = 0;
 	int32 TipTris = 0;
+	int32 Loops = 0;
+	int32 Bridges = 0;
+	int32 Tunnels = 0;
+	int32 StructTris = 0;
 	double Seconds = 0.0;
 	FString ToString() const;
 };
