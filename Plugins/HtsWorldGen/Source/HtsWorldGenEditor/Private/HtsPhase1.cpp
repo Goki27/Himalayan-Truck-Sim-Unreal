@@ -4,7 +4,7 @@
 #include "Editor.h"
 #include "Engine/World.h"
 #include "HtsHeightmap.h"
-#include "HtsNetwork.h"
+#include "HtsRawNetwork.h"
 #include "HtsOsm.h"
 #include "HtsRoadClasses.h"
 #include "HtsWorldGenCore.h"
@@ -46,8 +46,8 @@ void FHtsWorldGenEditorModule::RunPhase1(const TArray<FString>& Args)
 		UE_LOG(LogHtsWorldGen, Error, TEXT("phase 1: %s"), *Error);
 		return;
 	}
-	FHtsNetwork Net;
-	Net.BuildRaw(Osm, Geo, FHtsNetworkOptions());
+	FHtsRawNetwork Net;
+	Net.BuildRaw(Osm, Geo, FHtsRawNetworkOptions());
 	const FString Stats = Net.Stats.ToJson(Geo);
 	const FString StatsFile = FPaths::ConvertRelativePathToFull(ProjectDir / TEXT("Saved/HtsWorldGen/p1_stats.json"));
 	FFileHelper::SaveStringToFile(Stats, *StatsFile);

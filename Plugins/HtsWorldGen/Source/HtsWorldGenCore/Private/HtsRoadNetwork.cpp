@@ -1,0 +1,143 @@
+#include "HtsRoadNetwork.h"
+
+#include "HtsWorldGenCore.h"
+#include "Misc/FileHelper.h"
+#include "RapidJsonIncludes.h"
+
+namespace
+{
+	double Num(const rapidjson::Value& V, const char* Key, double Default = 0.0)
+	{
+		const auto It = V.FindMember(Key);
+		return (It != V.MemberEnd() && It->value.IsNumber()) ? It->value.GetDouble() : Default;
+	}
+
+	bool Flag(const rapidjson::Value& V, const char* Key)
+	{
+		const auto It = V.FindMember(Key);
+		return It != V.MemberEnd() && It->value.IsBool() && It->value.GetBool();
+	}
+
+	FString Str(const rapidjson::Value& V, const char* Key)
+	{
+		const auto It = V.FindMember(Key);
+		return (It != V.MemberEnd() && It->value.IsString()) ? FString(UTF8_TO_TCHAR(It->value.GetString())) : FString();
+	}
+}
+
+double FHtsRoad::Length() const
+{
+	double L = 0.0;
+	for (int32 i = 0; i + 1 < Pts.Num(); ++i)
+	{
+		const double Dx = Pts[i + 1].X - Pts[i].X, Dy = Pts[i + 1].Y - Pts[i].Y;
+		L += FMath::Sqrt(Dx * Dx + Dy * Dy);
+	}
+	return L;
+}
+
+double FHtsRoadNetwork::TotalKm() const
+{
+	double L = 0.0;
+	for (const FHtsRoad& R : Roads) L += R.Length();
+	return L / 1000.0;
+}
+
+FString FHtsRoadNetwork::Summary() const
+{
+	int64 Pts = 0, Arms = 0;
+	int32 Bridges = 0, Tunnels = 0, Structures = 0;
+	for (const FHtsRoad& R : Roads)
+	{
+		Pts += R.Pts.Num();
+		Bridges += R.bBridge ? 1 : 0;
+		Tunnels += R.bTunnel ? 1 : 0;
+		Structures += R.Structure.IsEmpty() ? 0 : 1;
+	}
+	for (const FHtsJunction& J : Junctions) Arms += J.Arms.Num();
+	return FString::Printf(TEXT("{\"roads\": %d, \"junctions\": %d, \"km\": %.3f, \"points\": %lld, \"bridges\": %d, \"tunnels\": %d, \"structures\": %d, \"arms\": %lld}"),
+		Roads.Num(), Junctions.Num(), TotalKm(), Pts, Bridges, Tunnels, Structures, Arms);
+}
+
+bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
+{
+	const double T0 = FPlatformTime::Seconds();
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *File))
+	{
+		OutError = FString::Printf(TEXT("cannot read %s"), *File);
+		return false;
+	}
+	Bytes.Add(0);
+	rapidjson::Document Doc;
+	Doc.ParseInsitu(reinterpret_cast<char*>(Bytes.GetData()));
+	if (Doc.HasParseError() || !Doc.IsObject())
+	{
+		OutError = FString::Printf(TEXT("%s: JSON error at byte %d"), *File, static_cast<int32>(Doc.GetErrorOffset()));
+		return false;
+	}
+	Roads.Reset();
+	Junctions.Reset();
+	UidToIndex.Reset();
+	const auto RoadsIt = Doc.FindMember("roads");
+	if (RoadsIt == Doc.MemberEnd() || !RoadsIt->value.IsArray())
+	{
+		OutError = FString::Printf(TEXT("%s: no roads array"), *File);
+		return false;
+	}
+	for (const rapidjson::Value& E : RoadsIt->value.GetArray())
+	{
+		FHtsRoad R;
+		R.Uid = static_cast<int32>(Num(E, "uid", -1));
+		R.Cls = static_cast<int32>(Num(E, "cls"));
+		R.Width = Num(E, "width", 3.75);
+		R.bDual = Flag(E, "dual");
+		R.bBridge = Flag(E, "bridge");
+		R.bTunnel = Flag(E, "tunnel");
+		R.bRoundabout = Flag(E, "roundabout");
+		R.Structure = Str(E, "structure");
+		R.Ref = Str(E, "ref");
+		R.Name = Str(E, "name");
+		R.Surface = Str(E, "surface");
+		R.Lanes = Str(E, "lanes");
+		R.RealMetres = Num(E, "real_m");
+		const auto PtsIt = E.FindMember("pts");
+		if (PtsIt != E.MemberEnd() && PtsIt->value.IsArray())
+		{
+			R.Pts.Reserve(PtsIt->value.Size());
+			for (const rapidjson::Value& P : PtsIt->value.GetArray())
+			{
+				if (P.IsArray() && P.Size() >= 3) R.Pts.Add(FVector3d(P[0].GetDouble(), P[1].GetDouble(), P[2].GetDouble()));
+			}
+		}
+		UidToIndex.Add(R.Uid, Roads.Num());
+		Roads.Add(MoveTemp(R));
+	}
+	const auto JIt = Doc.FindMember("junctions");
+	if (JIt != Doc.MemberEnd() && JIt->value.IsArray())
+	{
+		for (const rapidjson::Value& E : JIt->value.GetArray())
+		{
+			FHtsJunction J;
+			J.X = Num(E, "x"); J.Y = Num(E, "y"); J.Z = Num(E, "z"); J.R = Num(E, "r", 3.0);
+			J.CoreR = Num(E, "core_r", 3.0); J.W = Num(E, "w"); J.Cls = static_cast<int32>(Num(E, "cls"));
+			const auto ArmsIt = E.FindMember("arms");
+			if (ArmsIt != E.MemberEnd() && ArmsIt->value.IsArray())
+			{
+				for (const rapidjson::Value& A : ArmsIt->value.GetArray())
+				{
+					if (A.IsArray() && A.Size() >= 2)
+					{
+						FHtsJunctionArm Arm;
+						Arm.Uid = static_cast<int32>(A[0].GetDouble());
+						Arm.Side = static_cast<int32>(A[1].GetDouble());
+						J.Arms.Add(Arm);
+					}
+				}
+			}
+			Junctions.Add(MoveTemp(J));
+		}
+	}
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network file %s: %d roads, %d junctions, %.1f km in %.1f s"), *File, Roads.Num(), Junctions.Num(), TotalKm(), FPlatformTime::Seconds() - T0);
+	return true;
+}

@@ -21,7 +21,7 @@ struct HTSWORLDGENCORE_API FHtsRawRoad
 	TArray<FVector2d> LatLon;    // (lat, lon) of the course, NodeA first
 };
 
-struct HTSWORLDGENCORE_API FHtsNetworkOptions
+struct HTSWORLDGENCORE_API FHtsRawNetworkOptions
 {
 	bool bLimitToLandscape = true;     // keep a way when any of its points lies inside the landscape (+- half extent); phase 2 adds the district mask
 	double BoundsHalfM = 8128.0;
@@ -29,7 +29,7 @@ struct HTSWORLDGENCORE_API FHtsNetworkOptions
 };
 
 /** Phase 1 numbers: the same fields as scratch/oracle_p1.py, so the C++ result can be diffed against the Python rules. */
-struct HTSWORLDGENCORE_API FHtsNetworkStats
+struct HTSWORLDGENCORE_API FHtsRawNetworkStats
 {
 	int32 HighwayWaysInFile = 0;
 	int32 WaysKept = 0;
@@ -48,12 +48,12 @@ struct HTSWORLDGENCORE_API FHtsNetworkStats
 	FString ToJson(const FHtsGeoRef& Geo) const;
 };
 
-class HTSWORLDGENCORE_API FHtsNetwork
+class HTSWORLDGENCORE_API FHtsRawNetwork
 {
 public:
 	TArray<FHtsRawRoad> Roads;
-	FHtsNetworkStats Stats;
+	FHtsRawNetworkStats Stats;
 
 	/** OSM ways -> classes -> dual carriageway rule -> split at junction nodes -> merge chains of the same kind (rules of Tools/roads/network.py). */
-	bool BuildRaw(const FHtsOsmData& Osm, const FHtsGeoRef& Geo, const FHtsNetworkOptions& Options);
+	bool BuildRaw(const FHtsOsmData& Osm, const FHtsGeoRef& Geo, const FHtsRawNetworkOptions& Options);
 };

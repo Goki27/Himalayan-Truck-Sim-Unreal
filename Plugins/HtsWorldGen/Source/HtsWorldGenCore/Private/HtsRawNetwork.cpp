@@ -1,4 +1,4 @@
-#include "HtsNetwork.h"
+#include "HtsRawNetwork.h"
 
 #include "HtsRoadClasses.h"
 #include "HtsWorldGenCore.h"
@@ -29,7 +29,7 @@ namespace
 	}
 }
 
-FString FHtsNetworkStats::ToJson(const FHtsGeoRef& Geo) const
+FString FHtsRawNetworkStats::ToJson(const FHtsGeoRef& Geo) const
 {
 	auto Arr = [](const int32* V) { return FString::Printf(TEXT("{\"0\": %d, \"1\": %d, \"2\": %d, \"3\": %d, \"4\": %d, \"5\": %d}"), V[0], V[1], V[2], V[3], V[4], V[5]); };
 	auto ArrL = [](const int64* V) { return FString::Printf(TEXT("{\"0\": %lld, \"1\": %lld, \"2\": %lld, \"3\": %lld, \"4\": %lld, \"5\": %lld}"), V[0], V[1], V[2], V[3], V[4], V[5]); };
@@ -42,11 +42,11 @@ FString FHtsNetworkStats::ToJson(const FHtsGeoRef& Geo) const
 	return S;
 }
 
-bool FHtsNetwork::BuildRaw(const FHtsOsmData& Osm, const FHtsGeoRef& Geo, const FHtsNetworkOptions& Options)
+bool FHtsRawNetwork::BuildRaw(const FHtsOsmData& Osm, const FHtsGeoRef& Geo, const FHtsRawNetworkOptions& Options)
 {
 	const double T0 = FPlatformTime::Seconds();
 	Roads.Reset();
-	Stats = FHtsNetworkStats();
+	Stats = FHtsRawNetworkStats();
 	Stats.HighwayWaysInFile = Osm.HighwayWays.Num();
 
 	// ---- ways: class, region test, dual carriageway rule
