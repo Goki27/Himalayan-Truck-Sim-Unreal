@@ -6,6 +6,22 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
+namespace
+{
+	TMap<FString, int32 (*)(const FString&)>& Tasks()
+	{
+		static TMap<FString, int32 (*)(const FString&)> T;
+		return T;
+	}
+}
+
+FHtsCommandRegistrar::FHtsCommandRegistrar(const TCHAR* Name, int32 (*Fn)(const FString& Params))
+{
+	Tasks().Add(FString(Name).ToLower(), Fn);
+}
+
+static FHtsCommandRegistrar GNetworkInfo(TEXT("NetworkInfo"), &HtsCommands::NetworkInfo);
+
 UHtsWorldGenCommandlet::UHtsWorldGenCommandlet()
 {
 	IsClient = false;
@@ -23,7 +39,7 @@ int32 UHtsWorldGenCommandlet::Main(const FString& Params)
 		return 1;
 	}
 	UE_LOG(LogHtsWorldGen, Log, TEXT("task %s"), *Task);
-	if (Task.Equals(TEXT("NetworkInfo"), ESearchCase::IgnoreCase)) return HtsCommands::NetworkInfo(Params);
+	if (int32 (**Fn)(const FString&) = Tasks().Find(Task.ToLower())) return (*Fn)(Params);
 	UE_LOG(LogHtsWorldGen, Error, TEXT("unknown task %s"), *Task);
 	return 2;
 }

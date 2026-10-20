@@ -7,7 +7,7 @@
 /**
  * Headless entry point of the world generator: UnrealEditor-Cmd.exe <project> -run=HtsWorldGen -Task=<name> [-Network=file] [-Out=file] ...
  * Used for automated runs and for comparing a C++ stage with the Python stage it replaces (the oracle) without opening the editor window.
- * Tasks (see HtsWorldGenCommandlet.cpp): NetworkInfo, Carve (HtsCarveCommand.cpp).
+ * Tasks register themselves (FHtsCommandRegistrar): NetworkInfo (HtsWorldGenCommandlet.cpp), Carve (HtsCarveCommand.cpp), ...
  */
 UCLASS()
 class UHtsWorldGenCommandlet : public UCommandlet
@@ -17,6 +17,12 @@ class UHtsWorldGenCommandlet : public UCommandlet
 public:
 	UHtsWorldGenCommandlet();
 	virtual int32 Main(const FString& Params) override;
+};
+
+/** A headless task: -Task=<Name> runs Fn(Params). Register one per task from its own .cpp with a static: static FHtsCommandRegistrar GReg(TEXT("Carve"), &MyMain); */
+struct HTSWORLDGENEDITOR_API FHtsCommandRegistrar
+{
+	FHtsCommandRegistrar(const TCHAR* Name, int32 (*Fn)(const FString& Params));
 };
 
 namespace HtsCommands
