@@ -11,6 +11,8 @@ void FHtsWorldGenEditorModule::StartupModule()
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::RunPhase1)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.BuildRoads"), TEXT("Builds the road meshes of the network file (C++ generator) and imports them as cell static meshes and actors. Optional args: <network json> <carved r16>"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::BuildRoads)));
+	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.ImportCells"), TEXT("Imports the road cells of a folder written by the headless generator (manifest.json and RoadCell_*.hrc) as cell static meshes and actors. Args: <folder>"),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::ImportCells)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.ClearOverlay"), TEXT("Removes the road network overlay drawn by Hts.WorldGen.P1."),
 		FConsoleCommandDelegate::CreateStatic(&FHtsWorldGenEditorModule::ClearOverlay)));
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FHtsWorldGenEditorModule::RegisterMenus));

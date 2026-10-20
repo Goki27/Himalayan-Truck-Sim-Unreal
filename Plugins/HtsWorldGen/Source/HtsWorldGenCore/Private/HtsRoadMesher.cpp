@@ -44,8 +44,8 @@ namespace
 
 FString FHtsMesherStats::ToString() const
 {
-	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d duplicate roads, %d ends joined, %d gaps bridged, %d dead-end spurs removed, %d rounded corners, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
-		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
+	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris (%d retried, %d ear clipped, %d holes plugged); %d duplicate roads, %d ends joined, %d gaps bridged, %d dead-end spurs removed, %d rounded corners, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
+		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, PadsRetried, PadsEarClipped, PadHolesPlugged, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
 void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)

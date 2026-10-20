@@ -2,6 +2,7 @@
 
 #include "Async/ParallelFor.h"
 #include "CompGeom/Delaunay2.h"
+#include "CompGeom/PolygonTriangulation.h"
 #include "Curve/GeneralPolygon2.h"
 #include "Curve/PolygonIntersectionUtils.h"
 #include "Curve/PolygonOffsetUtils.h"
@@ -42,6 +43,9 @@ namespace
 	{
 		bool bOk = false;
 		TArray<uint64> ArmKeys;
+		int32 Plugged = 0;            // bare holes between the roads and the pad that were paved over
+		int32 Mode = 0;               // how the outline had to be triangulated: 0 as designed, 1 without the corner rounding, 2 the raw outline, 3 ear clipping (see BuildPad)
+		FVector2d At = FVector2d(0, 0);
 		int32 Why = 0;                // 0 not tried, 1 fewer than two arms in reach, 2 no stub polygons, 3 union failed, 4 nothing left after the close, 5 no rings, 6 triangulation failed, 7 no triangles
 		FIntPoint Key;
 		int32 Slot = HtsSlots::Junction;
@@ -280,6 +284,12 @@ namespace
 		return A / (CM * CM);
 	}
 
+	bool WantHoleLog()
+	{
+		static const bool bOn = !FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_PAD_HOLES")).IsEmpty();
+		return bOn;
+	}
+
 	bool WantDebug(const FHtsJunction& J)
 	{
 		static bool bInit = false; static bool bOn = false; static FVector2d P;
@@ -390,6 +400,113 @@ namespace
 		Ring = MoveTemp(Out);
 	}
 
+	double RingSignedArea(const TArray<FVector2d>& R)
+	{
+		double A = 0.0;
+		for (int32 i = 0, n = R.Num(); i < n; ++i) { const FVector2d &P = R[i], &Q = R[(i + 1) % n]; A += P.X * Q.Y - Q.X * P.Y; }
+		return 0.5 * A;
+	}
+
+	constexpr double RingEps = 0.012;          // m: points of an outline closer than this are one point
+	constexpr double TouchEps = 0.008;         // m: a point this close to an edge of the outline lies on it
+
+	/** Repeated points and zero-width spikes (the ring runs out and back along one line) out of one ring, until it is stable. */
+	void CleanRing(TArray<FVector2d>& R)
+	{
+		const double E2 = RingEps * RingEps;
+		bool bChanged = true;
+		int32 Guard = 0;
+		while (bChanged && R.Num() >= 3 && ++Guard < 400)
+		{
+			bChanged = false;
+			for (int32 i = 0; i < R.Num() && R.Num() >= 3; )
+			{
+				const int32 j = (i + 1) % R.Num();
+				if (FVector2d::DistSquared(R[i], R[j]) < E2) { R.RemoveAt(j); bChanged = true; if (j < i) --i; }
+				else ++i;
+			}
+			for (int32 i = 0; i < R.Num() && R.Num() >= 3; )
+			{
+				const int32 n = R.Num();
+				const FVector2d &P = R[(i + n - 1) % n], &V = R[i], &Nx = R[(i + 1) % n];
+				const FVector2d A = V - P, B = Nx - V;
+				const double LA = A.Size(), LB = B.Size();
+				bool bSpike = true;
+				if (LA > 1e-9 && LB > 1e-9)
+				{
+					const double Dt = (A.X * B.X + A.Y * B.Y) / (LA * LB);
+					const double Cr = FMath::Abs(A.X * B.Y - A.Y * B.X) / (LA * LB);
+					bSpike = Dt < 0.0 && Cr < 0.02;
+				}
+				if (bSpike) { R.RemoveAt(i); bChanged = true; if (i > 0) --i; }
+				else ++i;
+			}
+		}
+	}
+
+	/**
+	 * Makes the outline fit for the constrained triangulation: no repeated points, no zero-width spikes, a ring that touches itself at a point is split into loops (slivers are dropped),
+	 * and an edge that passes through a point of the outline is split there (a constrained edge cannot pass through a vertex).
+	 */
+	void CleanRings(TArray<TArray<FVector2d>>& Rings)
+	{
+		const double E2 = RingEps * RingEps;
+		for (TArray<FVector2d>& R : Rings) CleanRing(R);
+		for (int32 ri = 0; ri < Rings.Num(); ++ri)
+		{
+			for (int32 Guard = 0; Guard < 64; ++Guard)
+			{
+				const int32 n = Rings[ri].Num();
+				int32 Si = -1, Sj = -1;
+				for (int32 i = 0; i < n && Si < 0; ++i)
+					for (int32 j = i + 2; j < n; ++j)
+					{
+						if (i == 0 && j == n - 1) continue;
+						if (FVector2d::DistSquared(Rings[ri][i], Rings[ri][j]) < E2) { Si = i; Sj = j; break; }
+					}
+				if (Si < 0) break;
+				TArray<FVector2d> Loop, Rest;
+				for (int32 k = Si; k < Sj; ++k) Loop.Add(Rings[ri][k]);
+				for (int32 k = 0; k <= Si; ++k) Rest.Add(Rings[ri][k]);
+				for (int32 k = Sj + 1; k < n; ++k) Rest.Add(Rings[ri][k]);
+				Rings[ri] = MoveTemp(Rest);
+				CleanRing(Rings[ri]);
+				CleanRing(Loop);
+				if (Loop.Num() >= 3 && FMath::Abs(RingSignedArea(Loop)) >= 0.02) Rings.Add(MoveTemp(Loop));
+			}
+		}
+		Rings.RemoveAll([](const TArray<FVector2d>& R) { return R.Num() < 3 || FMath::Abs(RingSignedArea(R)) < 0.02; });
+		struct FIns { int32 Ring; int32 Edge; double T; FVector2d P; };
+		TArray<FIns> Ins;
+		for (int32 a = 0; a < Rings.Num(); ++a)
+		{
+			for (int32 i = 0; i < Rings[a].Num(); ++i)
+			{
+				const FVector2d V = Rings[a][i];
+				for (int32 b = 0; b < Rings.Num(); ++b)
+				{
+					const TArray<FVector2d>& Rb = Rings[b];
+					const int32 m = Rb.Num();
+					for (int32 j = 0; j < m; ++j)
+					{
+						if (a == b && (j == i || (j + 1) % m == i)) continue;
+						const FVector2d &A = Rb[j], &B = Rb[(j + 1) % m];
+						const FVector2d E = B - A;
+						const double L2 = E.X * E.X + E.Y * E.Y;
+						if (L2 < E2) continue;
+						const double T = FVector2d::DotProduct(V - A, E) / L2;
+						if (T <= 0.0 || T >= 1.0) continue;
+						if (FVector2d::Distance(V, A + E * T) > TouchEps) continue;
+						if (FVector2d::DistSquared(V, A) < E2 || FVector2d::DistSquared(V, B) < E2) continue;
+						Ins.Add({ b, j, T, V });
+					}
+				}
+			}
+		}
+		Ins.Sort([](const FIns& X, const FIns& Y) { if (X.Ring != Y.Ring) return X.Ring < Y.Ring; if (X.Edge != Y.Edge) return X.Edge > Y.Edge; return X.T > Y.T; });
+		for (const FIns& I : Ins) Rings[I.Ring].Insert(I.P, I.Edge + 1);
+	}
+
 	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, const TArray<FHtsStrip>& Strips, const TMap<FIntPoint, TArray<int32>>& StripGrid, FPadResult& Out)
 	{
 		const bool bDbg = WantDebug(J);
@@ -478,6 +595,46 @@ namespace
 			for (const FPolygon2d& H : GP.GetHoles()) { if (FMath::Abs(H.Area()) / (CM * CM) >= HoleFillM2) G.AddHole(H, false, false); }
 			Filled.Add(G);
 		}
+		// ground left bare inside the pad and the roads that run into it (a lens between two lanes that meet at the pad, a gap between a lane and the kerb return) is paved over: a small island between roads looked like a hole in the surface
+		if (SpillU.Num() > 0)
+		{
+			TArray<FGeneralPolygon2d> Both = Filled, Whole;
+			Both.Append(SpillU);
+			if (PolygonsUnion(Both, Whole, true))
+			{
+				TArray<FVector2d> PadEdges;                                    // the pad's own outline (flat list of segments, cm)
+				for (const FGeneralPolygon2d& GP : Filled)
+				{
+					auto AddSegs = [&](const FPolygon2d& Pg) { const int32 Nv = Pg.VertexCount(); for (int32 v = 0; v < Nv; ++v) { PadEdges.Add(Pg[v]); PadEdges.Add(Pg[(v + 1) % Nv]); } };
+					AddSegs(GP.GetOuter());
+					for (const FPolygon2d& H : GP.GetHoles()) AddSegs(H);
+				}
+				TArray<FGeneralPolygon2d> Plugs;
+				for (const FGeneralPolygon2d& GP : Whole)
+				{
+					for (const FPolygon2d& H : GP.GetHoles())
+					{
+						const double A = FMath::Abs(H.Area()) / (CM * CM);
+						if (A < 0.05 || A > HoleFillM2) continue;
+						// only a hole that lies against the pad's outline is the pad's business (holes between the roads alone are left)
+						bool bAtPad = false;
+						const int32 Nv = H.VertexCount();
+						for (int32 v = 0; v < Nv && !bAtPad; ++v) { if (DistToSegments(PadEdges, H[v]) < 3.0) bAtPad = true; }
+						if (!bAtPad) continue;
+						TArray<FVector2d> Ring;
+						for (int32 v = 0; v < Nv; ++v) Ring.Add(H[v]);
+						AddRing(Ring, Plugs);
+						++Out.Plugged;
+					}
+				}
+				if (Plugs.Num() > 0)
+				{
+					Plugs.Append(Filled);
+					TArray<FGeneralPolygon2d> Merged;
+					if (PolygonsUnion(Plugs, Merged, true)) Filled = MoveTemp(Merged);
+				}
+			}
+		}
 		if (SpillU.Num() > 0) PolygonsDifference(Filled, SpillU, Final);
 		else Final = Filled;
 		if (bDbg) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG areas m2: stubs %.1f union %.1f closed %.1f spill %.1f final %.1f (stub polygons %d, union %d, closed %d, final %d); fillet %.1f core %.2f"), PolyArea(Stubs), PolyArea(Union), PolyArea(Closed), PolyArea(SpillU), PolyArea(Final), Stubs.Num(), Union.Num(), Closed.Num(), Final.Num(), Fillet, CoreR);
@@ -488,6 +645,19 @@ namespace
 				const FVector2d Oc = C0 + GP.GetOuter().Bounds().Center() / CM;
 				UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG final polygon: outer %.1f m2 at (%.1f, %.1f), %d holes"), FMath::Abs(GP.GetOuter().Area()) / (CM * CM), Oc.X, Oc.Y, GP.GetHoles().Num());
 				for (const FPolygon2d& H : GP.GetHoles()) { const FVector2d Hc = C0 + H.Bounds().Center() / CM; UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG   hole %.2f m2 at (%.2f, %.2f), %d vertices"), FMath::Abs(H.Area()) / (CM * CM), Hc.X, Hc.Y, H.VertexCount()); }
+			}
+		}
+		if (bDbg || WantHoleLog())
+		{
+			for (const FGeneralPolygon2d& GP : Final)
+			{
+				for (const FPolygon2d& H : GP.GetHoles())
+				{
+					const double A = FMath::Abs(H.Area()) / (CM * CM);
+					if (A < 0.3) continue;
+					const FVector2d Hc = C0 + H.Bounds().Center() / CM;
+					UE_LOG(LogHtsWorldGen, Log, TEXT("PADHOLE pad (%.1f, %.1f) hole %.1f m2 at (%.1f, %.1f)"), J.X, J.Y, A, Hc.X, Hc.Y);
+				}
 			}
 		}
 		if (Final.Num() == 0) Final = Closed;                                     // the keep-out quads swallowed a very small pad: use the closed outline as it is
@@ -505,100 +675,147 @@ namespace
 		double RTip = 1e30;
 		for (const FArm& A : Arms) RTip = FMath::Min(RTip, A.Half);
 		RTip = FMath::Clamp(0.8 * RTip, 1.2, 6.0);
-		int32 NRounded = 0;
-		// rings (outer + holes) in metres around the pad centre, with the inner points of the end rows inserted
-		TArray<TArray<FVector2d>> Rings;
-		for (const FGeneralPolygon2d& GP : Final)
-		{
-			if (FMath::Abs(GP.GetOuter().Area()) / (CM * CM) < 0.3) continue;
-			auto Ring = [&](const FPolygon2d& P, bool bOuter)
-			{
-				TArray<FVector2d> M;
-				for (const FVector2d& V : P.GetVertices())
-				{
-					FVector2d Q = C0 + V / CM;
-					for (const FArm& Arm : Arms) { for (int32 k = 0; k < 5; ++k) { const FVector2d Rk = HtsXy(Arm.RowP[k]); if (FVector2d::Distance(Q, Rk) < SeamTol) Q = Rk; } }
-					M.Add(Q);
-				}
-				TArray<FVector2d> Seamed;
-				InsertSeamPoints(M, Arms, Seamed);
-				if (bOuter) RoundConvexCorners(Seamed, Protect, RTip, 100.0, NRounded);
-				if (Seamed.Num() >= 3) Rings.Add(MoveTemp(Seamed));
-			};
-			Ring(GP.GetOuter(), true);
-			for (const FPolygon2d& H : GP.GetHoles())
-			{
-				if (FMath::Abs(H.Area()) / (CM * CM) < 0.02) continue;                         // dust from the polygon operations
-				Ring(H, false);
-			}
-		}
-		if (Rings.Num() == 0) { Out.Why = 5; return false; }
 
+		TArray<TArray<FVector2d>> Rings;
 		TArray<FVector2d> Verts;
 		TArray<FIndex2i> Edges;
-		for (const TArray<FVector2d>& R : Rings)
-		{
-			const int32 Base = Verts.Num();
-			Verts.Append(R);
-			for (int32 i = 0; i < R.Num(); ++i) Edges.Add(FIndex2i(Base + i, Base + (i + 1) % R.Num()));
-		}
-		// interior points: along every arm's centre line (inside the pad) and on a coarse grid
-		TArray<FVector2d> Keep;
-		for (const TArray<FVector2d>& In : Inwards)
-		{
-			double Acc = 0.0, Next = 1.5;
-			for (int32 i = 0; i + 1 < In.Num(); ++i)
-			{
-				const double L = FVector2d::Distance(In[i], In[i + 1]);
-				while (Next <= Acc + L && L > 1e-6)
-				{
-					const double T = (Next - Acc) / L;
-					const FVector2d Q = In[i] + (In[i + 1] - In[i]) * T;
-					if (InsideRings(Rings, Q.X, Q.Y) && EdgeDistance(Rings, Q.X, Q.Y) >= 0.4)
-					{
-						bool bFar = true;
-						for (const FVector2d& K : Keep) { if (FVector2d::Distance(Q, K) < 1.0) { bFar = false; break; } }
-						if (bFar) Keep.Add(Q);
-					}
-					Next += CenterStep;
-				}
-				Acc += L;
-			}
-		}
-		if (InsideRings(Rings, C0.X, C0.Y)) { bool bFar = true; for (const FVector2d& K : Keep) { if (FVector2d::Distance(C0, K) < 1.0) bFar = false; } if (bFar) Keep.Add(C0); }
-		Verts.Append(Keep);
-		double MinX = 1e30, MaxX = -1e30, MinY = 1e30, MaxY = -1e30;
-		for (const TArray<FVector2d>& R : Rings) for (const FVector2d& V : R) { MinX = FMath::Min(MinX, V.X); MaxX = FMath::Max(MaxX, V.X); MinY = FMath::Min(MinY, V.Y); MaxY = FMath::Max(MaxY, V.Y); }
-		for (double X = FMath::FloorToDouble(MinX / GridM) * GridM; X <= MaxX; X += GridM)
-		{
-			for (double Y = FMath::FloorToDouble(MinY / GridM) * GridM; Y <= MaxY; Y += GridM)
-			{
-				if (!InsideRings(Rings, X, Y) || EdgeDistance(Rings, X, Y) < GridMargin) continue;
-				bool bFar = true;
-				for (const FVector2d& K : Keep) { if (FVector2d::Distance(FVector2d(X, Y), K) < 1.8) { bFar = false; break; } }
-				if (bFar) Verts.Add(FVector2d(X, Y));
-			}
-		}
-		TArray<FVector2d> LocalV;
-		LocalV.Reserve(Verts.Num());
-		for (const FVector2d& V : Verts) LocalV.Add((V - C0) * CM);
-		FDelaunay2 Del;
-		Del.bValidateEdges = false;                                         // as Geometry Script does: a ring that touches itself must not stop the pad
-		Del.bAutomaticallyFixEdgesToDuplicateVertices = true;
 		TArray<FIndex3i> CdTris;
-		if (!Del.Triangulate(TArrayView<const FVector2d>(LocalV), TArrayView<const FIndex2i>(Edges))) { Out.Why = 6; return false; }
-		CdTris = Del.GetFilledTriangles(TArrayView<const FIndex2i>(Edges), FDelaunay2::EFillMode::OddWinding);
-		if (CdTris.Num() == 0) { Out.Why = 6; return false; }
+		int32 NRounded = 0;
+		// outline -> rings -> constrained triangulation, checked. Mode 0: row points snapped to the roads' end rows and inserted, corners rounded; 1: the same without the rounding; 2: the outline as the polygon tools returned it.
+		// A triangulation that lacks an edge of the outline, or whose boundary is not the outline, is refused: it would pave ground outside the pad and leave holes inside it.
+		auto Attempt = [&](int32 Mode) -> bool
+		{
+			Rings.Reset(); Verts.Reset(); Edges.Reset(); CdTris.Reset();
+			NRounded = 0;
+			for (const FGeneralPolygon2d& GP : Final)
+			{
+				if (FMath::Abs(GP.GetOuter().Area()) / (CM * CM) < 0.3) continue;
+				auto Ring = [&](const FPolygon2d& P, bool bOuter)
+				{
+					TArray<FVector2d> M;
+					for (const FVector2d& V : P.GetVertices())
+					{
+						FVector2d Q = C0 + V / CM;
+						if (Mode < 2) { for (const FArm& Arm : Arms) { for (int32 k = 0; k < 5; ++k) { const FVector2d Rk = HtsXy(Arm.RowP[k]); if (FVector2d::Distance(Q, Rk) < SeamTol) Q = Rk; } } }
+						M.Add(Q);
+					}
+					TArray<FVector2d> Seamed;
+					if (Mode < 2) InsertSeamPoints(M, Arms, Seamed); else Seamed = M;
+					if (bOuter && Mode == 0) RoundConvexCorners(Seamed, Protect, RTip, 100.0, NRounded);
+					if (Seamed.Num() >= 3) Rings.Add(MoveTemp(Seamed));
+				};
+				Ring(GP.GetOuter(), true);
+				for (const FPolygon2d& H : GP.GetHoles())
+				{
+					if (FMath::Abs(H.Area()) / (CM * CM) < 0.02) continue;                         // dust from the polygon operations
+					Ring(H, false);
+				}
+			}
+			static const bool bNoClean = !FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_PAD_NOCLEAN")).IsEmpty();
+			if (!bNoClean) CleanRings(Rings);
+			if (Rings.Num() == 0) return false;
+			for (const TArray<FVector2d>& R : Rings)
+			{
+				const int32 Base = Verts.Num();
+				Verts.Append(R);
+				for (int32 i = 0; i < R.Num(); ++i) Edges.Add(FIndex2i(Base + i, Base + (i + 1) % R.Num()));
+			}
+			// interior points: along every arm's centre line (inside the pad) and on a coarse grid
+			TArray<FVector2d> Keep;
+			for (const TArray<FVector2d>& In : Inwards)
+			{
+				double Acc = 0.0, Next = 1.5;
+				for (int32 i = 0; i + 1 < In.Num(); ++i)
+				{
+					const double L = FVector2d::Distance(In[i], In[i + 1]);
+					while (Next <= Acc + L && L > 1e-6)
+					{
+						const double T = (Next - Acc) / L;
+						const FVector2d Q = In[i] + (In[i + 1] - In[i]) * T;
+						if (InsideRings(Rings, Q.X, Q.Y) && EdgeDistance(Rings, Q.X, Q.Y) >= 0.4)
+						{
+							bool bFar = true;
+							for (const FVector2d& K : Keep) { if (FVector2d::Distance(Q, K) < 1.0) { bFar = false; break; } }
+							if (bFar) Keep.Add(Q);
+						}
+						Next += CenterStep;
+					}
+					Acc += L;
+				}
+			}
+			if (InsideRings(Rings, C0.X, C0.Y)) { bool bFar = true; for (const FVector2d& K : Keep) { if (FVector2d::Distance(C0, K) < 1.0) bFar = false; } if (bFar) Keep.Add(C0); }
+			Verts.Append(Keep);
+			double MinX = 1e30, MaxX = -1e30, MinY = 1e30, MaxY = -1e30;
+			for (const TArray<FVector2d>& R : Rings) for (const FVector2d& V : R) { MinX = FMath::Min(MinX, V.X); MaxX = FMath::Max(MaxX, V.X); MinY = FMath::Min(MinY, V.Y); MaxY = FMath::Max(MaxY, V.Y); }
+			for (double X = FMath::FloorToDouble(MinX / GridM) * GridM; X <= MaxX; X += GridM)
+			{
+				for (double Y = FMath::FloorToDouble(MinY / GridM) * GridM; Y <= MaxY; Y += GridM)
+				{
+					if (!InsideRings(Rings, X, Y) || EdgeDistance(Rings, X, Y) < GridMargin) continue;
+					bool bFar = true;
+					for (const FVector2d& K : Keep) { if (FVector2d::Distance(FVector2d(X, Y), K) < 1.8) { bFar = false; break; } }
+					if (bFar) Verts.Add(FVector2d(X, Y));
+				}
+			}
+			TArray<FVector2d> LocalV;
+			LocalV.Reserve(Verts.Num());
+			for (const FVector2d& V : Verts) LocalV.Add((V - C0) * CM);
+			FDelaunay2 Del;
+			Del.bValidateEdges = false;                                         // a ring that touches itself must not stop the pad; the result is checked below instead
+			Del.bAutomaticallyFixEdgesToDuplicateVertices = true;
+			if (!Del.Triangulate(TArrayView<const FVector2d>(LocalV), TArrayView<const FIndex2i>(Edges))) return false;
+			CdTris = Del.GetFilledTriangles(TArrayView<const FIndex2i>(Edges), FDelaunay2::EFillMode::OddWinding);
+			if (CdTris.Num() == 0) return false;
+			// the check: every edge of the outline is in the triangulation, and the boundary of the filled triangles is the outline (edges that occur an even number of times cancel)
+			auto Key = [](int32 A, int32 B) { return (static_cast<uint64>(FMath::Min(A, B)) << 32) | static_cast<uint32>(FMath::Max(A, B)); };
+			TMap<uint64, int32> Parity, Use;
+			for (const FIndex2i& E : Edges)
+			{
+				const int32 A = Del.RemapIfDuplicate(E.A), B = Del.RemapIfDuplicate(E.B);
+				if (A == B) continue;
+				if (!Del.HasEdge(FIndex2i(A, B), false)) return false;
+				Parity.FindOrAdd(Key(A, B)) ^= 1;
+			}
+			for (const FIndex3i& T : CdTris)
+			{
+				const int32 A = Del.RemapIfDuplicate(T.A), B = Del.RemapIfDuplicate(T.B), C = Del.RemapIfDuplicate(T.C);
+				if (A == B || B == C || C == A) continue;
+				Use.FindOrAdd(Key(A, B))++; Use.FindOrAdd(Key(B, C))++; Use.FindOrAdd(Key(C, A))++;
+			}
+			for (const TPair<uint64, int32>& KV : Use)
+			{
+				const int32* Pr = Parity.Find(KV.Key);
+				const bool bRing = Pr && *Pr == 1;
+				if (KV.Value > 2 || ((KV.Value == 1) != bRing)) return false;
+			}
+			for (const TPair<uint64, int32>& KV : Parity) { if (KV.Value == 1 && !Use.Contains(KV.Key)) return false; }
+			return true;
+		};
+		int32 UsedMode = -1;
+		for (int32 M = 0; M < 3; ++M) { if (Attempt(M)) { UsedMode = M; break; } }
+		if (UsedMode < 0)
+		{
+			// last resort: the biggest ring alone, ear clipping, no interior points (a hole, if there is one, is paved over)
+			int32 Best = -1;
+			double BestA = 0.0;
+			for (int32 r = 0; r < Rings.Num(); ++r) { const double A = FMath::Abs(RingSignedArea(Rings[r])); if (A > BestA) { BestA = A; Best = r; } }
+			if (Best < 0) { Out.Why = 6; return false; }
+			Verts = Rings[Best];
+			CdTris.Reset();
+			PolygonTriangulation::TriangulateSimplePolygon(Verts, CdTris, false);
+			if (CdTris.Num() == 0) { Out.Why = 6; return false; }
+			UsedMode = 3;
+		}
+		Out.Mode = UsedMode;
+		Out.At = C0;
 
 		if (bDbg)
 		{
 			double TriArea = 0.0;
 			for (const FIndex3i& T : CdTris) { const FVector2d &P0 = Verts[T.A], &P1 = Verts[T.B], &P2 = Verts[T.C]; TriArea += 0.5 * FMath::Abs((P1.X - P0.X) * (P2.Y - P0.Y) - (P1.Y - P0.Y) * (P2.X - P0.X)); }
-			int32 Dups = 0;
-			for (int32 i = 0; i < Verts.Num(); ++i) for (int32 j = i + 1; j < Verts.Num(); ++j) if (FVector2d::Distance(Verts[i], Verts[j]) < 0.002) ++Dups;
 			FString RingInfo;
 			for (const TArray<FVector2d>& R : Rings) RingInfo += FString::Printf(TEXT("%d "), R.Num());
-			UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG triangulation: %d vertices (%d duplicates), %d edges, rings [%s], %d triangles, area %.1f m2 (polygon %.1f m2)"), Verts.Num(), Dups, Edges.Num(), *RingInfo, CdTris.Num(), TriArea, PolyArea(Final));
+			UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG triangulation (mode %d): %d vertices, %d edges, rings [%s], %d triangles, area %.1f m2 (polygon %.1f m2), %d corners rounded"), UsedMode, Verts.Num(), Edges.Num(), *RingInfo, CdTris.Num(), TriArea, PolyArea(Final), NRounded);
 			for (int32 ri = 0; ri < Rings.Num(); ++ri) { FString Pts; for (const FVector2d& Q : Rings[ri]) Pts += FString::Printf(TEXT("(%.2f,%.2f) "), Q.X, Q.Y); UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG ring %d: %s"), ri, *Pts); }
 		}
 		// vertex data
@@ -777,6 +994,17 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 				if (Acc > 60.0) break;
 				A.Prof.Add(P);
 			}
+			if (WantDebug(J))
+			{
+				const int32 Nc = St.Columns(), Ns = St.Stations();
+				UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG strip road %d at %s: %d stations, %d columns, poor %d, half %.2f hw %.2f, cut %.2f m"), Road, bAtStart ? TEXT("start") : TEXT("end"), Ns, Nc, St.bPoor ? 1 : 0, St.Half, St.Hw, Extra);
+				for (int32 k = 0; k < FMath::Min(8, Ns); ++k)
+				{
+					const int32 I = bAtStart ? k : Ns - 1 - k;
+					const FVector3d &V0 = St.Vert(I, 0), &V1 = St.Vert(I, Nc - 1), &Vm = St.Vert(I, Nc / 2);
+					UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG   st %d s %.2f P (%.2f, %.2f, %.2f) T (%.3f, %.3f) col0 (%.2f, %.2f) colM (%.2f, %.2f) colN (%.2f, %.2f) width %.2f"), I, St.S[I], St.P[I].X, St.P[I].Y, St.P[I].Z, St.T[I].X, St.T[I].Y, V0.X, V0.Y, Vm.X, Vm.Y, V1.X, V1.Y, FVector2d::Distance(HtsXy(V0), HtsXy(V1)));
+				}
+			}
 			Have.Add(Key);
 			Arms.Add(MoveTemp(A));
 		};
@@ -796,10 +1024,15 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		BuildPad(J, Arms, Options, Ground, OutCells, Strips, StripGrid, Results[ji]);
 	});
 	int32 Why[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	int32 Reported = 0;
 	for (FPadResult& R : Results)
 	{
 		if (!R.bOk) { Why[FMath::Clamp(R.Why, 0, 7)]++; continue; }
 		++Stats.PadsBuilt;
+		if (R.Mode == 1 || R.Mode == 2) ++Stats.PadsRetried;
+		if (R.Mode == 3) ++Stats.PadsEarClipped;
+		Stats.PadHolesPlugged += R.Plugged;
+		if (R.Mode > 0 && Reported < 30) { ++Reported; UE_LOG(LogHtsWorldGen, Log, TEXT("pad at (%.1f, %.1f): outline needed mode %d"), R.At.X, R.At.Y, R.Mode); }
 		for (uint64 K : R.ArmKeys) OutCovered.Add(K);
 		if (OutHulls && R.Hull.Pts.Num() >= 3) OutHulls->Add(R.Hull);
 		Stats.PadTris += OutCells.Add(R.Key, R.Pad, R.Slot);

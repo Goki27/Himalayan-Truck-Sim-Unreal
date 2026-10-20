@@ -170,7 +170,11 @@ void FHtsStrip::Init(const FHtsRoad& InRoad, const TArray<FVector3d>& Course, in
 		const double Cur = S.Last();
 		double Step = FMath::Clamp(Interp(Bs, Rb, Cur) * 0.12, 0.9, 2.5);
 		if (bPoor) Step = FMath::Min(Step, Cond->StationStep(Cur));
-		S.Add(FMath::Min(Length, Cur + FMath::Max(Step, 0.5)));
+		Step = FMath::Max(Step, 0.5);
+		// a last piece shorter than half a step is taken up by this step: a 2 cm segment at the end of a strip turns the end row (the tangent changes over no length) and the fold guard squeezes the road there to nothing
+		double Next = Cur + Step;
+		if (Length - Next < 0.5 * Step) Next = Length;
+		S.Add(FMath::Min(Length, Next));
 	}
 	if (S.Num() < 2) { S.Reset(); S.Add(0.0); S.Add(Length); }
 	TArray<double> Bx, By, Bz;

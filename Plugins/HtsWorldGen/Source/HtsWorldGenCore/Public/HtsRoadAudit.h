@@ -7,7 +7,7 @@
 /** One finding of the mesh audit (pieces of the same kind within 3 m are merged into one). */
 struct HTSWORLDGENCORE_API FHtsAuditIssue
 {
-	FString Kind;                  // crack, lip, tjoin, gap, spike, overlap, steep, nonmanifold, flip
+	FString Kind;                  // crack, lip, tjoin, gap, spike, overlap, steep, nonmanifold, flip, pocket
 	FVector3d At = FVector3d::ZeroVector;
 	double Length = 0.0;           // metres of seam / outline involved (overlap and steep: m2)
 	double Width = 0.0;            // gap width (m), lip height (m), spike angle (deg), steep slope (deg)
@@ -25,6 +25,10 @@ struct HTSWORLDGENCORE_API FHtsAuditOptions
 	double SpikeDeg = 12.0;        // outline vertices sharper than this are spikes (or thin wedges)
 	double SteepNormalZ = 0.8;     // road triangles steeper than this (normal z) are flagged
 	bool bOverlap = true;          // coplanar double coverage (z-fighting)
+	bool bPockets = true;          // bare ground enclosed by road surface (a hole or a bite in a pad, a notch between two roads)
+	double PocketMinM2 = 0.3;      // enclosed bare areas (no connection to open ground at the raster's resolution) between this and PocketMaxM2 m2 are reported
+	double PocketMaxM2 = 400.0;
+	double PocketPixelM = 0.4;
 };
 
 struct HTSWORLDGENCORE_API FHtsAuditReport
@@ -40,7 +44,7 @@ struct HTSWORLDGENCORE_API FHtsAuditReport
 	TArray<FHtsAuditIssue> Issues;            // worst first within each kind
 
 	FString Summary() const;
-	bool WriteJson(const FString& File, int32 MaxPerKind = 300) const;
+	bool WriteJson(const FString& File, int32 MaxPerKind = 4000) const;
 };
 
 /** Mesh healing: what the generator leaves behind between pieces that should meet is closed, and ground that two surfaces cover is left to one of them. */

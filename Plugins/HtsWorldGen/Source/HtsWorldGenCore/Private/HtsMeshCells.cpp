@@ -1,8 +1,11 @@
 #include "HtsMeshCells.h"
 
 #include "HAL/FileManager.h"
+#include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 const TCHAR* HtsSlots::Name(int32 Slot)
 {
@@ -98,6 +101,52 @@ bool FHtsMeshCells::WriteHrc(const FString& Folder, FString& OutError) const
 	{
 		OutError = TEXT("cannot write manifest.json");
 		return false;
+	}
+	return true;
+}
+
+bool FHtsMeshCells::ReadHrc(const FString& Folder, FString& OutError)
+{
+	FString ManifestText;
+	if (!FFileHelper::LoadFileToString(ManifestText, *(Folder / TEXT("manifest.json")))) { OutError = FString::Printf(TEXT("cannot read manifest.json in %s"), *Folder); return false; }
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ManifestText), Root) || !Root.IsValid()) { OutError = TEXT("manifest.json is not valid json"); return false; }
+	const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+	if (!Root->TryGetArrayField(TEXT("cells"), List)) { OutError = TEXT("manifest.json has no cells"); return false; }
+	Cells.Reset();
+	for (const TSharedPtr<FJsonValue>& V : *List)
+	{
+		const TSharedPtr<FJsonObject> O = V->AsObject();
+		if (!O.IsValid()) continue;
+		const int32 Cx = static_cast<int32>(O->GetNumberField(TEXT("cx"))), Cy = static_cast<int32>(O->GetNumberField(TEXT("cy")));
+		const FString File = O->GetStringField(TEXT("file"));
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *(Folder / File))) { OutError = FString::Printf(TEXT("cannot read %s"), *File); return false; }
+		if (Bytes.Num() < 16 || FMemory::Memcmp(Bytes.GetData(), "HRC1", 4) != 0) { OutError = FString::Printf(TEXT("%s is not a cell file"), *File); return false; }
+		int64 Pos = 4;
+		auto Get32 = [&]() -> uint32 { uint32 X = 0; if (Pos + 4 <= Bytes.Num()) FMemory::Memcpy(&X, Bytes.GetData() + Pos, 4); Pos += 4; return X; };
+		const int32 NV = static_cast<int32>(Get32()), NS = static_cast<int32>(Get32());
+		Get32();
+		TArray<TPair<int32, int32>> Slots;
+		for (int32 i = 0; i < NS; ++i) { const int32 S = static_cast<int32>(Get32()); const int32 T = static_cast<int32>(Get32()); Slots.Add(TPair<int32, int32>(S, T)); }
+		int64 Need = Pos + static_cast<int64>(NV) * (12 + 12 + 8 + 4);
+		for (const TPair<int32, int32>& S : Slots) Need += static_cast<int64>(S.Value) * 12;
+		if (Need > Bytes.Num()) { OutError = FString::Printf(TEXT("%s is truncated"), *File); return false; }
+		FCell Cell;
+		const double Ox = Geo.LandscapeCornerM() + Cx * CellM, Oy = Geo.LandscapeCornerM() + Cy * CellM;
+		Cell.P.SetNum(NV); Cell.N.SetNum(NV); Cell.UV.SetNum(NV); Cell.C.SetNum(NV);
+		for (int32 i = 0; i < NV; ++i) { FVector3f P; FMemory::Memcpy(&P, Bytes.GetData() + Pos, 12); Pos += 12; Cell.P[i] = FVector3d(Ox + P.X / 100.0, Oy + P.Y / 100.0, P.Z / 100.0); }
+		for (int32 i = 0; i < NV; ++i) { FMemory::Memcpy(&Cell.N[i], Bytes.GetData() + Pos, 12); Pos += 12; }
+		for (int32 i = 0; i < NV; ++i) { FMemory::Memcpy(&Cell.UV[i], Bytes.GetData() + Pos, 8); Pos += 8; }
+		for (int32 i = 0; i < NV; ++i) { Cell.C[i] = FColor(Bytes[Pos], Bytes[Pos + 1], Bytes[Pos + 2], Bytes[Pos + 3]); Pos += 4; }
+		for (const TPair<int32, int32>& S : Slots)
+		{
+			TArray<int32>& T = Cell.TrisBySlot.Add(S.Key);
+			T.SetNumUninitialized(S.Value * 3);
+			FMemory::Memcpy(T.GetData(), Bytes.GetData() + Pos, static_cast<SIZE_T>(S.Value) * 12);
+			Pos += static_cast<int64>(S.Value) * 12;
+		}
+		Cells.Add(FIntPoint(Cx, Cy), MoveTemp(Cell));
 	}
 	return true;
 }

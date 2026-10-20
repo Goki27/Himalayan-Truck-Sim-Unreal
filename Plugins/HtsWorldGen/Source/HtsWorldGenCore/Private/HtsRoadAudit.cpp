@@ -253,16 +253,173 @@ namespace
 		});
 		for (TArray<FFacing>& L : Local) Out.Append(L);
 	}
+	/** Squared distance to the nearest source pixel (F = 0 at the sources, a big number elsewhere), in place; separable exact transform (Felzenszwalb and Huttenlocher). */
+	void Edt2D(TArray<float>& F, int32 W, int32 H)
+	{
+		const int32 N = FMath::Max(W, H);
+		TArray<int32> V;
+		TArray<float> Z, Col, Out;
+		V.SetNumUninitialized(N + 1); Z.SetNumUninitialized(N + 2); Col.SetNumUninitialized(N); Out.SetNumUninitialized(N);
+		auto Line = [&](const float* In, float* Dst, int32 Len)
+		{
+			int32 K = 0;
+			V[0] = 0; Z[0] = -1e30f; Z[1] = 1e30f;
+			for (int32 Q = 1; Q < Len; ++Q)
+			{
+				float S;
+				while (true)
+				{
+					const int32 P = V[K];
+					S = ((In[Q] + static_cast<float>(Q) * Q) - (In[P] + static_cast<float>(P) * P)) / (2.0f * Q - 2.0f * P);
+					if (S <= Z[K] && K > 0) --K; else break;
+				}
+				if (S <= Z[K]) { V[K] = Q; continue; }
+				++K; V[K] = Q; Z[K] = S; Z[K + 1] = 1e30f;
+			}
+			K = 0;
+			for (int32 Q = 0; Q < Len; ++Q)
+			{
+				while (Z[K + 1] < static_cast<float>(Q)) ++K;
+				const float Dq = static_cast<float>(Q - V[K]);
+				Dst[Q] = Dq * Dq + In[V[K]];
+			}
+		};
+		for (int32 X = 0; X < W; ++X)
+		{
+			for (int32 Y = 0; Y < H; ++Y) Col[Y] = F[Y * W + X];
+			Line(Col.GetData(), Out.GetData(), H);
+			for (int32 Y = 0; Y < H; ++Y) F[Y * W + X] = Out[Y];
+		}
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			Line(&F[Y * W], Out.GetData(), W);
+			for (int32 X = 0; X < W; ++X) F[Y * W + X] = Out[X];
+		}
+	}
+
+	/**
+	 * Bare ground enclosed by road surface: per cell (plus a margin) the surfaces are rasterised and the connected areas of bare pixels that touch no edge of the raster are reported
+	 * (a hole in a pad, a lens between two arms, the ground left inside a ring of roads). Open ground, however narrow the wedge between two roads, is not a hole.
+	 */
+	void FindPockets(const FSurf& S, const FHtsMeshCells& Cells, const FHtsAuditOptions& Opt, TArray<FHtsAuditIssue>& Out)
+	{
+		const double Px = Opt.PocketPixelM, Margin = 8.0, CellM = FHtsMeshCells::CellM, Corner = Cells.GetGeo().LandscapeCornerM(), BM = 32.0;
+		const int32 W = FMath::CeilToInt((CellM + 2.0 * Margin) / Px), H = W;
+		const int32 NT = S.Tri.Num();
+		TMap<FIntPoint, TArray<int32>> Buckets;
+		for (int32 t = 0; t < NT; ++t)
+		{
+			const FVector3d &A = S.Pos[S.Tri[t].X], &B = S.Pos[S.Tri[t].Y], &C = S.Pos[S.Tri[t].Z];
+			const int32 X0 = FMath::FloorToInt(FMath::Min3(A.X, B.X, C.X) / BM), X1 = FMath::FloorToInt(FMath::Max3(A.X, B.X, C.X) / BM);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min3(A.Y, B.Y, C.Y) / BM), Y1 = FMath::FloorToInt(FMath::Max3(A.Y, B.Y, C.Y) / BM);
+			for (int32 bx = X0; bx <= X1; ++bx) for (int32 by = Y0; by <= Y1; ++by) Buckets.FindOrAdd(FIntPoint(bx, by)).Add(t);
+		}
+		TArray<FIntPoint> Keys;
+		Cells.All().GetKeys(Keys);
+		TArray<TArray<FHtsAuditIssue>> Local;
+		Local.SetNum(Keys.Num());
+		ParallelFor(Keys.Num(), [&](int32 ki)
+		{
+			const double Ox = Corner + Keys[ki].X * CellM, Oy = Corner + Keys[ki].Y * CellM;
+			const double X0 = Ox - Margin, Y0 = Oy - Margin;
+			TArray<int32> Tris;
+			for (int32 bx = FMath::FloorToInt(X0 / BM); bx <= FMath::FloorToInt((X0 + W * Px) / BM); ++bx)
+				for (int32 by = FMath::FloorToInt(Y0 / BM); by <= FMath::FloorToInt((Y0 + H * Px) / BM); ++by)
+					if (const TArray<int32>* L = Buckets.Find(FIntPoint(bx, by))) Tris.Append(*L);
+			if (Tris.Num() == 0) return;
+			TArray<uint8> Covered;
+			TArray<float> Zs;
+			Covered.Init(0, W * H);
+			Zs.Init(0.f, W * H);
+			for (int32 t : Tris)
+			{
+				const FVector3d &A = S.Pos[S.Tri[t].X], &B = S.Pos[S.Tri[t].Y], &C = S.Pos[S.Tri[t].Z];
+				const double ax = (A.X - X0) / Px, ay = (A.Y - Y0) / Px, bx = (B.X - X0) / Px, by = (B.Y - Y0) / Px, cx = (C.X - X0) / Px, cy = (C.Y - Y0) / Px;
+				const double Den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+				if (FMath::Abs(Den) < 1e-9) continue;
+				const int32 I0 = FMath::Max(FMath::FloorToInt(FMath::Min3(ax, bx, cx)), 0), I1 = FMath::Min(FMath::FloorToInt(FMath::Max3(ax, bx, cx)), W - 1);
+				const int32 J0 = FMath::Max(FMath::FloorToInt(FMath::Min3(ay, by, cy)), 0), J1 = FMath::Min(FMath::FloorToInt(FMath::Max3(ay, by, cy)), H - 1);
+				for (int32 j = J0; j <= J1; ++j)
+				{
+					for (int32 i = I0; i <= I1; ++i)
+					{
+						const double px = i + 0.5, py = j + 0.5;
+						const double w0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / Den;
+						const double w1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / Den;
+						const double w2 = 1.0 - w0 - w1;
+						if (w0 < -0.03 || w1 < -0.03 || w2 < -0.03) continue;
+						Covered[j * W + i] = 1;
+						Zs[j * W + i] = static_cast<float>(w0 * A.Z + w1 * B.Z + w2 * C.Z);
+					}
+				}
+			}
+			TArray<float> D1;
+			D1.SetNumUninitialized(W * H);
+			for (int32 i = 0; i < W * H; ++i) D1[i] = Covered[i] ? 0.f : 1e9f;
+			Edt2D(D1, W, H);                                           // distance to the nearest road pixel (the thickness of a hole)
+			TArray<uint8> Seen;
+			Seen.Init(0, W * H);
+			TArray<int32> Stack;
+			for (int32 j0 = 0; j0 < H; ++j0)
+			{
+				for (int32 i0 = 0; i0 < W; ++i0)
+				{
+					if (Covered[j0 * W + i0] || Seen[j0 * W + i0]) continue;
+					Stack.Reset();
+					Stack.Add(j0 * W + i0);
+					Seen[j0 * W + i0] = 1;
+					int64 N = 0;
+					double Sx = 0.0, Sy = 0.0, Dmax = 0.0;
+					bool bOpen = false;
+					while (Stack.Num() > 0)
+					{
+						const int32 Cur = Stack.Pop();
+						const int32 ci = Cur % W, cj = Cur / W;
+						++N; Sx += ci + 0.5; Sy += cj + 0.5;
+						Dmax = FMath::Max(Dmax, static_cast<double>(D1[Cur]));
+						if (ci == 0 || cj == 0 || ci == W - 1 || cj == H - 1) bOpen = true;
+						const int32 Nb[4] = { Cur - 1, Cur + 1, Cur - W, Cur + W };
+						const bool Ok[4] = { ci > 0, ci < W - 1, cj > 0, cj < H - 1 };
+						for (int32 k = 0; k < 4; ++k) { if (Ok[k] && !Covered[Nb[k]] && !Seen[Nb[k]]) { Seen[Nb[k]] = 1; Stack.Add(Nb[k]); } }
+					}
+					if (bOpen) continue;
+					const double Area = N * Px * Px;
+					const double Cx = X0 + Sx / N * Px, Cy = Y0 + Sy / N * Px;
+					if (Area < Opt.PocketMinM2 || Area > Opt.PocketMaxM2) continue;
+					if (Cx < Ox || Cx >= Ox + CellM || Cy < Oy || Cy >= Oy + CellM) continue;
+					double Z = 0.0;
+					{
+						const int32 Ci = FMath::Clamp(static_cast<int32>(Sx / N), 0, W - 1), Cj = FMath::Clamp(static_cast<int32>(Sy / N), 0, H - 1);
+						bool bFound = false;
+						for (int32 R = 1; R < 24 && !bFound; ++R)
+						{
+							for (int32 dj = -R; dj <= R && !bFound; ++dj) for (int32 di = -R; di <= R && !bFound; ++di)
+							{
+								if (FMath::Max(FMath::Abs(di), FMath::Abs(dj)) != R) continue;
+								const int32 I = Ci + di, J = Cj + dj;
+								if (I < 0 || J < 0 || I >= W || J >= H || !Covered[J * W + I]) continue;
+								Z = Zs[J * W + I]; bFound = true;
+							}
+						}
+					}
+					FHtsAuditIssue I;
+					I.Kind = TEXT("pocket"); I.At = FVector3d(Cx, Cy, Z); I.Length = Area; I.Width = 2.0 * FMath::Sqrt(Dmax) * Px;
+					Local[ki].Add(I);
+				}
+			}
+		});
+		for (TArray<FHtsAuditIssue>& L : Local) Out.Append(L);
+	}
 }
 
 FString FHtsAuditReport::Summary() const
 {
 	FString S = FString::Printf(TEXT("audit: %lld surface triangles, %.0f m2, %lld outline edges (%.0f km) in %.1f s"), Triangles, AreaM2, BoundaryEdges, OutlineM / 1000.0, Seconds);
-	for (const TCHAR* K : { TEXT("crack"), TEXT("lip"), TEXT("tjoin"), TEXT("gap"), TEXT("spike"), TEXT("overlap"), TEXT("steep"), TEXT("nonmanifold"), TEXT("flip") })
+	for (const TCHAR* K : { TEXT("crack"), TEXT("lip"), TEXT("tjoin"), TEXT("gap"), TEXT("spike"), TEXT("overlap"), TEXT("steep"), TEXT("nonmanifold"), TEXT("flip"), TEXT("pocket") })
 	{
 		const int32* C = Count.Find(K);
 		const double* L = Length.Find(K);
-		S += FString::Printf(TEXT("\n  %-11s %6d findings, %9.1f %s"), K, C ? *C : 0, L ? *L : 0.0, (FCString::Strcmp(K, TEXT("overlap")) == 0 || FCString::Strcmp(K, TEXT("steep")) == 0) ? TEXT("m2") : TEXT("m"));
+		S += FString::Printf(TEXT("\n  %-11s %6d findings, %9.1f %s"), K, C ? *C : 0, L ? *L : 0.0, (FCString::Strcmp(K, TEXT("overlap")) == 0 || FCString::Strcmp(K, TEXT("steep")) == 0 || FCString::Strcmp(K, TEXT("pocket")) == 0) ? TEXT("m2") : TEXT("m"));
 	}
 	return S;
 }
@@ -425,6 +582,8 @@ void FHtsRoadAudit::Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, 
 		});
 		for (TArray<FHtsAuditIssue>& L : Local) Raw.Append(L);
 	}
+
+	if (Opt.bPockets) FindPockets(S, Cells, Opt, Raw);
 
 	// ---- merge pieces of the same kind within 3 m, name the nearest junction
 	TMap<FString, FHtsAuditIssue> Merged;

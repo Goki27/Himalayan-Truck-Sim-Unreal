@@ -17,6 +17,9 @@ public:
 	/** Builds the road meshes of the network file with the C++ generator and imports them as cell static meshes + actors (Hts.WorldGen.BuildRoads [network json] [carved r16]). */
 	static void BuildRoads(const TArray<FString>& Args);
 
+	/** Imports the cells of a folder written by the headless generator (Hts.WorldGen.ImportCells <folder with manifest.json and the .hrc files>): the same import as BuildRoads, without generating. */
+	static void ImportCells(const TArray<FString>& Args);
+
 private:
 	void RegisterMenus();
 

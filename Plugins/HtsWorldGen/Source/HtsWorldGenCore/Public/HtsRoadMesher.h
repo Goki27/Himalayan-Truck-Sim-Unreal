@@ -45,6 +45,9 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Pads = 0;
 	int32 PadsBuilt = 0;
 	int32 PadTris = 0;
+	int32 PadsRetried = 0;           // pads whose outline had to be simplified before the triangulation passed its check
+	int32 PadsEarClipped = 0;        // pads that fell back to ear clipping
+	int32 PadHolesPlugged = 0;       // small bare holes between a pad and the roads that run into it, paved over
 	int32 Duplicates = 0;
 	int32 StubsDropped = 0;
 	int32 Fillets = 0;
