@@ -57,6 +57,7 @@ public:
 	int32 TriangleCount() const;
 	int32 CellCount() const { return Cells.Num(); }
 	const TMap<FIntPoint, FCell>& All() const { return Cells; }
+	TMap<FIntPoint, FCell>& AllMutable() { return Cells; }
 
 	/** Writes RoadCell_<cx>_<cy>.hrc per cell and manifest.json into Folder (the format of Tools/roads/gen_roads.py). */
 	bool WriteHrc(const FString& Folder, FString& OutError) const;

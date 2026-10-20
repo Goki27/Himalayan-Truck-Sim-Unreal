@@ -15,6 +15,10 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "UObject/Package.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionHandle.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
 
 namespace
 {
@@ -168,12 +172,25 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	if (S.bSpawnActors && World)
 	{
+		// every cell actor of an earlier run goes, loaded or not: World Partition keeps the actors that are out of the loaded region as descriptors only, so they are loaded here (a reference per actor)
+		// and a new run never leaves a second copy behind
+		TArray<FWorldPartitionReference> Refs;
+		if (UWorldPartition* WP = World->GetWorldPartition())
+		{
+			FWorldPartitionHelpers::ForEachActorDescInstance(WP, AStaticMeshActor::StaticClass(), [&](const FWorldPartitionActorDescInstance* D)
+			{
+				if (D->GetFolderPath().ToString().StartsWith(S.ActorFolder)) Refs.Emplace(const_cast<FWorldPartitionActorDescInstance*>(D));
+				return true;
+			});
+		}
 		TArray<AActor*> Old;
+		for (FWorldPartitionReference& R : Refs) { if (AActor* A = R.GetActor()) Old.AddUnique(A); }
 		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 		{
-			if (It->GetFolderPath().ToString().StartsWith(S.ActorFolder)) Old.Add(*It);
+			if (It->GetFolderPath().ToString().StartsWith(S.ActorFolder)) Old.AddUnique(*It);
 		}
 		for (AActor* A : Old) World->EditorDestroyActor(A, true);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d earlier cell actors removed (%d of them were not loaded)"), Old.Num(), Refs.Num());
 		for (const FIntPoint& Key : Keys)
 		{
 			const FString Name = CellName(Key.X, Key.Y);

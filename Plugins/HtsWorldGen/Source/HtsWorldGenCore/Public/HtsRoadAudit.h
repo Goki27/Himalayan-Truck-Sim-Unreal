@@ -1,0 +1,78 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsMeshCells.h"
+#include "HtsRoadNetwork.h"
+
+/** One finding of the mesh audit (pieces of the same kind within 3 m are merged into one). */
+struct HTSWORLDGENCORE_API FHtsAuditIssue
+{
+	FString Kind;                  // crack, lip, tjoin, gap, spike, overlap, steep, nonmanifold, flip
+	FVector3d At = FVector3d::ZeroVector;
+	double Length = 0.0;           // metres of seam / outline involved (overlap and steep: m2)
+	double Width = 0.0;            // gap width (m), lip height (m), spike angle (deg), steep slope (deg)
+	int32 Count = 1;               // pieces merged into this finding
+	int32 Junction = -1;           // nearest junction of the network (within 40 m), -1 if none
+};
+
+struct HTSWORLDGENCORE_API FHtsAuditOptions
+{
+	double GapMaxM = 0.8;          // two outline edges that face each other closer than this (and are not welded) are a gap
+	double CrackM = 0.03;          // closer than this they are a crack (hairline), farther a gap
+	double TJoinM = 0.002;         // an unwelded seam this close with the same height is only a T-junction of the mesh topology
+	double LipM = 0.012;           // height difference across a seam that counts as a lip
+	double SpikeDeg = 12.0;        // outline vertices sharper than this are spikes (or thin wedges)
+	double SteepNormalZ = 0.8;     // road triangles steeper than this (normal z) are flagged
+	bool bOverlap = true;          // coplanar double coverage (z-fighting)
+};
+
+struct HTSWORLDGENCORE_API FHtsAuditReport
+{
+	int64 Triangles = 0;
+	int64 Vertices = 0;
+	int64 BoundaryEdges = 0;
+	double AreaM2 = 0.0;
+	double OutlineM = 0.0;
+	double Seconds = 0.0;
+	TMap<FString, int32> Count;               // findings per kind (after merging)
+	TMap<FString, double> Length;             // summed length / area per kind
+	TArray<FHtsAuditIssue> Issues;            // worst first within each kind
+
+	FString Summary() const;
+	bool WriteJson(const FString& File, int32 MaxPerKind = 300) const;
+};
+
+/** Mesh healing: what the generator leaves behind between pieces that should meet is closed, and ground that two surfaces cover is left to one of them. */
+struct HTSWORLDGENCORE_API FHtsHealOptions
+{
+	double GapMaxM = 0.8;          // outline edges that face each other closer than this (and are not welded) are bridged
+	double MaxDz = 0.5;            // ... as long as they are at about the same height
+	bool bSeal = true;
+	bool bOverlap = false;         // a triangle whose ground is entirely covered by a surface of higher priority (strips before pads, better class first) is removed (off: it can punch holes where the cover is itself cut)
+	double OverlapZ = 0.10;        // two surfaces closer than this in height count as the same ground
+};
+
+struct HTSWORLDGENCORE_API FHtsHealStats
+{
+	int32 Removed = 0;             // overlapped triangles removed
+	double RemovedM2 = 0.0;
+	int32 SealPairs = 0;
+	int32 SealTris = 0;
+	double SealedM = 0.0;
+	double Seconds = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d covered triangles removed (%.0f m2); %d seams bridged (%.0f m, %d triangles) in %.1f s"), Removed, RemovedM2, SealPairs, SealedM, SealTris, Seconds); }
+};
+
+/**
+ * Mesh QA for the road surfaces (everything except aprons and structures): welds the vertices by position and looks for what a driver or a camera would see as a flaw: cracks and gaps between
+ * pieces that should meet (strip / junction seams, pad slivers), lips (height steps at a seam), spikes and thin wedges in the outline, doubly covered ground (z-fighting), steep triangles,
+ * non-manifold edges and flipped triangles. Works on the cells straight after the build, so it can gate a generator run (the acceptance tests of the plugin).
+ */
+class HTSWORLDGENCORE_API FHtsRoadAudit
+{
+public:
+	static void Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, const FHtsAuditOptions& Options, FHtsAuditReport& Out);
+
+	/** Heals the cells in place: removes covered duplicates, bridges the seams that stayed open. */
+	static void Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Options, FHtsHealStats& Out);
+};

@@ -24,6 +24,7 @@ namespace
 	constexpr double CenterStep = 2.5;
 	constexpr double SkirtMinM = 0.6, SkirtMaxM = 8.0;
 	constexpr double HoleFillM2 = 60.0;         // holes of the pad outline smaller than this (m2) are filled
+	constexpr double SealM = 0.9;                // roads this close to a pad (m) are reached by it: no slit between them
 
 	struct FArm
 	{
@@ -183,6 +184,26 @@ namespace
 		AddRing(Ring, Out);
 	}
 
+	/** The ground a strip really covers near the pad, as quads between consecutive stations (outer edge to outer edge): robust against folded bends and exact where the pad has to stop at a road. Only strips at the pad's height count (a bridge over the junction does not cut it). */
+	void FootprintQuads(const FHtsStrip& St, const FVector2d& C0, double Radius, double PadZ, TArray<FGeneralPolygon2d>& Out)
+	{
+		const int32 Ns = St.Stations(), Nc = St.Columns();
+		if (Ns < 2 || Nc < 2) return;
+		for (int32 i = 0; i + 1 < Ns; ++i)
+		{
+			const FVector3d &L0 = St.Vert(i, 0), &R0 = St.Vert(i, Nc - 1), &L1 = St.Vert(i + 1, 0), &R1 = St.Vert(i + 1, Nc - 1);
+			const FVector2d M = 0.25 * (HtsXy(L0) + HtsXy(R0) + HtsXy(L1) + HtsXy(R1));
+			if (FVector2d::Distance(M, C0) > Radius) continue;
+			const double Zm = 0.25 * (L0.Z + R0.Z + L1.Z + R1.Z);
+			if (FMath::Abs(Zm - PadZ) > 3.0) continue;
+			auto Cr = [](const FVector2d& A, const FVector2d& B, const FVector2d& C) { return (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X); };
+			const double T1 = Cr(HtsXy(L0), HtsXy(L1), HtsXy(R1)), T2 = Cr(HtsXy(L0), HtsXy(R1), HtsXy(R0));
+			if (T1 * T2 <= 0.0 || FMath::Abs(T1) + FMath::Abs(T2) < 1e-4) continue;          // a twisted or collapsed quad covers no ground
+			TArray<FVector2d> Ring = { (HtsXy(L0) - C0) * CM, (HtsXy(L1) - C0) * CM, (HtsXy(R1) - C0) * CM, (HtsXy(R0) - C0) * CM };
+			AddRing(Ring, Out);
+		}
+	}
+
 	/** Inserts the inner points of every end row into the ring edges that lie along that row. */
 	void InsertSeamPoints(const TArray<FVector2d>& Ring, const TArray<FArm>& Arms, TArray<FVector2d>& Out)
 	{
@@ -271,7 +292,7 @@ namespace
 		return bOn && FVector2d::Distance(P, FVector2d(J.X, J.Y)) < 1.5;
 	}
 
-	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, FPadResult& Out)
+	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, const TArray<FHtsStrip>& Strips, const TMap<FIntPoint, TArray<int32>>& StripGrid, FPadResult& Out)
 	{
 		const bool bDbg = WantDebug(J);
 		const FVector2d C0(J.X, J.Y);
@@ -296,17 +317,55 @@ namespace
 					FVector2d::Distance(HtsXy(A.RowP[0]), HtsXy(A.RowP[4])), In.Num(), In[0].X, In[0].Y, In.Last().X, In.Last().Y);
 			}
 			StubRing(A, In, C0, Stubs);
-			KeepOut(A, C0, Spill);
 			Inwards.Add(In);
 		}
 		Band({ FVector2d(0, 0), FVector2d(2.0, 0) }, CoreR * CM, EPolygonOffsetEndType::Round, EPolygonOffsetJoinType::Round, Stubs);
 		if (Stubs.Num() == 0) { Out.Why = 2; return false; }
-		TArray<FGeneralPolygon2d> Union, Closed, Final, SpillU;
+		TArray<FGeneralPolygon2d> Union, Union1, Closed, Filled, Final, SpillU, Dil, Touch;
 		if (!PolygonsUnion(Stubs, Union, true)) { Out.Why = 3; return false; }
-		PolygonsOffsets(Fillet * CM, -Fillet * CM, Union, Closed, true, 2.0, EPolygonOffsetJoinType::Round, EPolygonOffsetEndType::Polygon, 10.0, 1.0);
-		if (Spill.Num() > 0 && PolygonsUnion(Spill, SpillU, true)) PolygonsDifference(Closed, SpillU, Final);
-		else Final = Closed;
+		// the real footprints of the strips near the pad: the pad stops where a road is, and it reaches every road it touches
+		{
+			double Reach = J.R;
+			for (const FArm& A : Arms) Reach = FMath::Max(Reach, FVector2d::Distance(HtsXy(A.RowP[2]), C0));
+			const double Radius = FMath::Min(70.0, Reach + 16.0);
+			TSet<int32> Near;
+			const int32 Gx = FMath::FloorToInt(C0.X / 32.0), Gy = FMath::FloorToInt(C0.Y / 32.0), Span = FMath::CeilToInt(Radius / 32.0);
+			for (int32 dx = -Span; dx <= Span; ++dx) for (int32 dy = -Span; dy <= Span; ++dy)
+			{
+				if (const TArray<int32>* L = StripGrid.Find(FIntPoint(Gx + dx, Gy + dy))) for (int32 Si : *L) Near.Add(Si);
+			}
+			TArray<FGeneralPolygon2d> Quads;
+			for (int32 Si : Near) FootprintQuads(Strips[Si], C0, Radius, J.Z, Quads);
+			if (Quads.Num() > 0) PolygonsUnion(Quads, SpillU, true);
+		}
+		// the parts of those roads within SealM of the pad body join it before the kerb returns are rounded off: no sliver of bare ground is left between the pad and a road beside it
+		Union1 = Union;
+		if (SpillU.Num() > 0 && PolygonsOffsets(SealM * CM, 0.0, Union, Dil, true, 2.0, EPolygonOffsetJoinType::Round, EPolygonOffsetEndType::Polygon, 10.0, 1.0) && PolygonsIntersection(SpillU, Dil, Touch) && Touch.Num() > 0)
+		{
+			TArray<FGeneralPolygon2d> Both = Union;
+			Both.Append(Touch);
+			if (!PolygonsUnion(Both, Union1, true)) Union1 = Union;
+		}
+		PolygonsOffsets(Fillet * CM, -Fillet * CM, Union1, Closed, true, 2.0, EPolygonOffsetJoinType::Round, EPolygonOffsetEndType::Polygon, 10.0, 1.0);
+		// a small hole between the roads is paved over (a notch of bare ground inside a pad looked like a mistake); done before the roads are cut out so that their ground stays free
+		for (const FGeneralPolygon2d& GP : Closed)
+		{
+			FGeneralPolygon2d G(GP.GetOuter());
+			for (const FPolygon2d& H : GP.GetHoles()) { if (FMath::Abs(H.Area()) / (CM * CM) >= HoleFillM2) G.AddHole(H, false, false); }
+			Filled.Add(G);
+		}
+		if (SpillU.Num() > 0) PolygonsDifference(Filled, SpillU, Final);
+		else Final = Filled;
 		if (bDbg) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG areas m2: stubs %.1f union %.1f closed %.1f spill %.1f final %.1f (stub polygons %d, union %d, closed %d, final %d); fillet %.1f core %.2f"), PolyArea(Stubs), PolyArea(Union), PolyArea(Closed), PolyArea(SpillU), PolyArea(Final), Stubs.Num(), Union.Num(), Closed.Num(), Final.Num(), Fillet, CoreR);
+		if (bDbg)
+		{
+			for (const FGeneralPolygon2d& GP : Final)
+			{
+				const FVector2d Oc = C0 + GP.GetOuter().Bounds().Center() / CM;
+				UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG final polygon: outer %.1f m2 at (%.1f, %.1f), %d holes"), FMath::Abs(GP.GetOuter().Area()) / (CM * CM), Oc.X, Oc.Y, GP.GetHoles().Num());
+				for (const FPolygon2d& H : GP.GetHoles()) { const FVector2d Hc = C0 + H.Bounds().Center() / CM; UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG   hole %.2f m2 at (%.2f, %.2f), %d vertices"), FMath::Abs(H.Area()) / (CM * CM), Hc.X, Hc.Y, H.VertexCount()); }
+			}
+		}
 		if (Final.Num() == 0) Final = Closed;                                     // the keep-out quads swallowed a very small pad: use the closed outline as it is
 		if (Final.Num() == 0) { Out.Why = 4; return false; }
 
@@ -314,10 +373,16 @@ namespace
 		TArray<TArray<FVector2d>> Rings;
 		for (const FGeneralPolygon2d& GP : Final)
 		{
+			if (FMath::Abs(GP.GetOuter().Area()) / (CM * CM) < 0.3) continue;
 			auto Ring = [&](const FPolygon2d& P)
 			{
 				TArray<FVector2d> M;
-				for (const FVector2d& V : P.GetVertices()) M.Add(C0 + V / CM);
+				for (const FVector2d& V : P.GetVertices())
+				{
+					FVector2d Q = C0 + V / CM;
+					for (const FArm& Arm : Arms) { for (int32 k = 0; k < 5; ++k) { const FVector2d Rk = HtsXy(Arm.RowP[k]); if (FVector2d::Distance(Q, Rk) < SeamTol) Q = Rk; } }
+					M.Add(Q);
+				}
 				TArray<FVector2d> Seamed;
 				InsertSeamPoints(M, Arms, Seamed);
 				if (Seamed.Num() >= 3) Rings.Add(MoveTemp(Seamed));
@@ -325,7 +390,7 @@ namespace
 			Ring(GP.GetOuter());
 			for (const FPolygon2d& H : GP.GetHoles())
 			{
-				if (FMath::Abs(H.Area()) / (CM * CM) < HoleFillM2) continue;                    // a small hole between the roads is paved over (a notch of bare ground inside a pad looked like a mistake)
+				if (FMath::Abs(H.Area()) / (CM * CM) < 0.02) continue;                         // dust from the polygon operations
 				Ring(H);
 			}
 		}
@@ -387,6 +452,17 @@ namespace
 		CdTris = Del.GetFilledTriangles(TArrayView<const FIndex2i>(Edges), FDelaunay2::EFillMode::OddWinding);
 		if (CdTris.Num() == 0) { Out.Why = 6; return false; }
 
+		if (bDbg)
+		{
+			double TriArea = 0.0;
+			for (const FIndex3i& T : CdTris) { const FVector2d &P0 = Verts[T.A], &P1 = Verts[T.B], &P2 = Verts[T.C]; TriArea += 0.5 * FMath::Abs((P1.X - P0.X) * (P2.Y - P0.Y) - (P1.Y - P0.Y) * (P2.X - P0.X)); }
+			int32 Dups = 0;
+			for (int32 i = 0; i < Verts.Num(); ++i) for (int32 j = i + 1; j < Verts.Num(); ++j) if (FVector2d::Distance(Verts[i], Verts[j]) < 0.002) ++Dups;
+			FString RingInfo;
+			for (const TArray<FVector2d>& R : Rings) RingInfo += FString::Printf(TEXT("%d "), R.Num());
+			UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG triangulation: %d vertices (%d duplicates), %d edges, rings [%s], %d triangles, area %.1f m2 (polygon %.1f m2)"), Verts.Num(), Dups, Edges.Num(), *RingInfo, CdTris.Num(), TriArea, PolyArea(Final));
+			for (int32 ri = 0; ri < Rings.Num(); ++ri) { FString Pts; for (const FVector2d& Q : Rings[ri]) Pts += FString::Printf(TEXT("(%.2f,%.2f) "), Q.X, Q.Y); UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG ring %d: %s"), ri, *Pts); }
+		}
 		// vertex data
 		const int32 NV = Verts.Num();
 		TArray<double> Z, Wsum;
@@ -507,8 +583,29 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / G), FMath::FloorToInt(P.Y / G))).Add({ i, k == 0, HtsXy(P) });
 		}
 	}
+	TMap<FIntPoint, TArray<int32>> StripGrid;
+	for (int32 i = 0; i < Strips.Num(); ++i)
+	{
+		const FHtsStrip& St = Strips[i];
+		if (St.P.Num() < 2) continue;
+		TSet<FIntPoint> Seen;
+		for (const FVector3d& P : St.P)
+		{
+			const FIntPoint Gc(FMath::FloorToInt(P.X / 32.0), FMath::FloorToInt(P.Y / 32.0));
+			if (!Seen.Contains(Gc)) { Seen.Add(Gc); StripGrid.FindOrAdd(Gc).Add(i); }
+		}
+	}
 	const int32 NJ = Junctions.Num();
 	Stats.Pads += NJ;
+	TMap<uint64, int32> Claim;
+	for (int32 ji = 0; ji < NJ; ++ji)
+	{
+		for (const FHtsJunctionArm& A : Junctions[ji].Arms)
+		{
+			const int32 Ri = Net.FindRoad(A.Uid);
+			if (Ri != INDEX_NONE) Claim.Add((static_cast<uint64>(Ri) << 1) | (A.Side == 0 ? 1u : 0u), ji);
+		}
+	}
 	TArray<FPadResult> Results;
 	Results.SetNum(NJ);
 	ParallelFor(NJ, [&](int32 ji)
@@ -553,10 +650,10 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		{
 			const TArray<FEnd>* Cell = EndGrid.Find(FIntPoint(Gc.X + di, Gc.Y + dj));
 			if (!Cell) continue;
-			for (const FEnd& E : *Cell) { if (FVector2d::Distance(E.Pos, FVector2d(J.X, J.Y)) <= J.R + 1.0) AddArm(E.Road, E.bAtStart); }
+			for (const FEnd& E : *Cell) { if (FVector2d::Distance(E.Pos, FVector2d(J.X, J.Y)) > J.R + 1.0) continue; const int32* Owner = Claim.Find((static_cast<uint64>(E.Road) << 1) | (E.bAtStart ? 1u : 0u)); if (Owner && *Owner != ji) continue; AddArm(E.Road, E.bAtStart); }
 		}
 		if (Arms.Num() < 2) { Results[ji].Why = 1; return; }
-		BuildPad(J, Arms, Options, Ground, OutCells, Results[ji]);
+		BuildPad(J, Arms, Options, Ground, OutCells, Strips, StripGrid, Results[ji]);
 	});
 	int32 Why[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	for (FPadResult& R : Results)

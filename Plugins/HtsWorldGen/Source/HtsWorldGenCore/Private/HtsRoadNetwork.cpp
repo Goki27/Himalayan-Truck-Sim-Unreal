@@ -36,6 +36,12 @@ double FHtsRoad::Length() const
 	return L;
 }
 
+void FHtsRoadNetwork::Reindex()
+{
+	UidToIndex.Reset();
+	for (int32 i = 0; i < Roads.Num(); ++i) UidToIndex.Add(Roads[i].Uid, i);
+}
+
 double FHtsRoadNetwork::TotalKm() const
 {
 	double L = 0.0;
@@ -152,5 +158,35 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 		}
 	}
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network file %s: %d roads, %d junctions, %.1f km in %.1f s"), *File, Roads.Num(), Junctions.Num(), TotalKm(), FPlatformTime::Seconds() - T0);
+	return true;
+}
+
+bool FHtsRoadNetwork::SaveJson(const FString& File, FString& OutError) const
+{
+	FString Out;
+	Out.Reserve(Roads.Num() * 400);
+	Out += TEXT("{\"roads\": [\n");
+	for (int32 i = 0; i < Roads.Num(); ++i)
+	{
+		const FHtsRoad& R = Roads[i];
+		Out += FString::Printf(TEXT("{\"uid\": %d, \"cls\": %d, \"width\": %.2f, \"dual\": %s, \"bridge\": %s, \"tunnel\": %s, \"roundabout\": %s, \"real_m\": %.1f, \"pts\": ["),
+			R.Uid, R.Cls, R.Width, R.bDual ? TEXT("true") : TEXT("false"), R.bBridge ? TEXT("true") : TEXT("false"), R.bTunnel ? TEXT("true") : TEXT("false"), R.bRoundabout ? TEXT("true") : TEXT("false"), R.RealMetres);
+		for (int32 k = 0; k < R.Pts.Num(); ++k) Out += FString::Printf(TEXT("%s[%.2f, %.2f, %.2f]"), k ? TEXT(", ") : TEXT(""), R.Pts[k].X, R.Pts[k].Y, R.Pts[k].Z);
+		Out += (i + 1 < Roads.Num()) ? TEXT("]},\n") : TEXT("]}\n");
+	}
+	Out += TEXT("], \"junctions\": [\n");
+	for (int32 i = 0; i < Junctions.Num(); ++i)
+	{
+		const FHtsJunction& J = Junctions[i];
+		Out += FString::Printf(TEXT("{\"x\": %.2f, \"y\": %.2f, \"z\": %.2f, \"r\": %.2f, \"core_r\": %.2f, \"w\": %.2f, \"cls\": %d, \"arms\": ["), J.X, J.Y, J.Z, J.R, J.CoreR, J.W, J.Cls);
+		for (int32 k = 0; k < J.Arms.Num(); ++k) Out += FString::Printf(TEXT("%s[%d, %d]"), k ? TEXT(", ") : TEXT(""), J.Arms[k].Uid, J.Arms[k].Side);
+		Out += (i + 1 < Junctions.Num()) ? TEXT("]},\n") : TEXT("]}\n");
+	}
+	Out += TEXT("]}\n");
+	if (!FFileHelper::SaveStringToFile(Out, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		OutError = FString::Printf(TEXT("cannot write %s"), *File);
+		return false;
+	}
 	return true;
 }

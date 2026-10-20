@@ -44,8 +44,8 @@ namespace
 
 FString FHtsMesherStats::ToString() const
 {
-	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
-		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
+	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d duplicate roads, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
+		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Duplicates, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
 void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)
@@ -62,8 +62,24 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 			const FHtsRoad& R = Net.Roads[Ri];
 			const FVector3d& E = A.Side == 0 ? R.Pts[0] : R.Pts.Last();
 			const FVector2d V(E.X - J.X, E.Y - J.Y);
-			const double Dist = V.Size();
+			double Dist = V.Size();
 			if (Dist > Options.PadMaxArmM) continue;
+			// an arm whose road runs on past the node (the node lies ahead of the road's end, along the road) is cut back by that much more: its first metres belong to the pad
+			{
+				double Acc = 0.0;
+				int32 K = A.Side == 0 ? 0 : R.Pts.Num() - 1;
+				const int32 Step = A.Side == 0 ? 1 : -1;
+				FVector2d Far = HtsXy(E);
+				while (K + Step >= 0 && K + Step < R.Pts.Num() && Acc < 6.0) { K += Step; Acc += FVector2d::Distance(HtsXy(R.Pts[K]), Far); Far = HtsXy(R.Pts[K]); }
+				FVector2d U = Far - HtsXy(E);
+				const double UL = U.Size();
+				if (UL > 1e-6)
+				{
+					U /= UL;
+					const double Along = FVector2d::DotProduct(FVector2d(J.X, J.Y) - HtsXy(E), U);
+					if (Along > 1.0) Dist = -Along;
+				}
+			}
 			Arms.Add({ FMath::Atan2(V.Y, V.X), FHtsRoadClasses::Get(R.Cls).Shoulder + R.Width * 0.5, Dist, A.Uid, A.Side });
 		}
 		const int32 N = Arms.Num();
@@ -92,10 +108,60 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 	}
 }
 
-bool FHtsRoadMesher::Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats)
+void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats)
+{
+	FHtsRoadNetwork A, B, C, D;
+	auto ReportNet = [](const TCHAR* Stage, const FHtsRoadNetwork& N)
+	{
+		double Km[6] = { 0, 0, 0, 0, 0, 0 };
+		for (const FHtsRoad& R : N.Roads) Km[FMath::Clamp(R.Cls, 0, 5)] += R.Length() / 1000.0;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network after %s: %d roads, %d junctions, %.1f km (NH %.1f SH %.1f MDR %.1f ODR %.1f VIL %.1f TRK %.1f)"), Stage, N.Roads.Num(), N.Junctions.Num(), N.TotalKm(), Km[0], Km[1], Km[2], Km[3], Km[4], Km[5]);
+	};
+	const FHtsRoadNetwork* P = &NetIn;
+	ReportNet(TEXT("input"), NetIn);
+	if (Options.Duplicates.bEnabled)
+	{
+		const int32 N = HtsNetworkOps::DropDuplicateRoads(*P, Options.Duplicates, A);
+		if (Stats) Stats->Duplicates = N;
+		P = &A;
+		ReportNet(TEXT("duplicates"), A);
+	}
+	if (Options.Topology.bEnabled)
+	{
+		FHtsTopologyStats TS;
+		HtsNetworkOps::RepairTopology(*P, Options.Topology, B, TS);
+		if (Stats) { Stats->Contracted = TS.Contracted; Stats->Nodes = TS.Nodes; }
+		P = &B;
+		ReportNet(TEXT("topology repair"), B);
+	}
+	if (Options.Collapse.bEnabled)
+	{
+		FHtsCollapseStats CS;
+		HtsNetworkOps::CollapseShortConnectors(*P, Options.Collapse, C, CS);
+		if (Stats) Stats->Collapsed = CS.Roads;
+		P = &C;
+		ReportNet(TEXT("collapse"), C);
+	}
+	if (Options.Merge.bEnabled)
+	{
+		FHtsMergeStats MS;
+		HtsNetworkOps::MergeThroughNodes(*P, Options.Merge, D, MS);
+		if (Stats) Stats->BendsMerged = MS.Merged;
+		P = &D;
+		ReportNet(TEXT("bend merge"), D);
+	}
+	Out = *P;
+	Out.Reindex();
+}
+
+bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats)
 {
 	const double T0 = FPlatformTime::Seconds();
 	Stats = FHtsMesherStats();
+	// network preparation: duplicates, nodes, micro roads, short connectors, plain bends
+	FHtsRoadNetwork Prepared;
+	PrepareNetwork(NetIn, Options, Prepared, &Stats);
+	const FHtsRoadNetwork& Net = Prepared;
 	TMap<TPair<int32, int32>, double> Trims;
 	ComputeTrims(Net, Options, Trims);
 

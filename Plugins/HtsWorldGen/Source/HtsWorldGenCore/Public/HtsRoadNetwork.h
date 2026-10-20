@@ -58,6 +58,12 @@ public:
 	TArray<FHtsRoad> Roads;
 	TArray<FHtsJunction> Junctions;
 
+	/** Writes the network in the format LoadJson reads (roads with their course, junctions with their arms). */
+	bool SaveJson(const FString& File, FString& OutError) const;
+
+	/** Rebuilds the uid lookup after Roads was changed. */
+	void Reindex();
+
 	/** Index of the road with this uid, INDEX_NONE if none. */
 	int32 FindRoad(int32 Uid) const { const int32* I = UidToIndex.Find(Uid); return I ? *I : INDEX_NONE; }
 

@@ -4,6 +4,7 @@
 #include "HtsGeoRef.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
+#include "HtsNetworkOps.h"
 #include "HtsRoadNetwork.h"
 
 struct HTSWORLDGENCORE_API FHtsMesherOptions
@@ -16,6 +17,10 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	double LoopMainMaxM = 8.0;
 	bool bStructures = true;                 // bridge decks (piers, rails), tunnels
 	double FilletM[6] = { 5.0, 5.0, 4.5, 3.5, 2.6, 2.6 };   // kerb return radius by the best class at a pad
+	FHtsDuplicateOptions Duplicates;         // roads that lie on a wider road of the data are dropped
+	FHtsTopologyOptions Topology;            // road ends that meet become nodes, micro roads are contracted, every node gets a junction record
+	FHtsCollapseOptions Collapse;            // two junctions joined by a short road become one junction
+	FHtsMergeOptions Merge;                  // a node where two roads of one kind meet at a gentle angle becomes a smooth through road (no pad)
 };
 
 struct HTSWORLDGENCORE_API FHtsMesherStats
@@ -26,6 +31,11 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Pads = 0;
 	int32 PadsBuilt = 0;
 	int32 PadTris = 0;
+	int32 Duplicates = 0;
+	int32 Collapsed = 0;
+	int32 Contracted = 0;
+	int32 Nodes = 0;
+	int32 BendsMerged = 0;
 	int32 Trimmed = 0;
 	double TrimmedMetres = 0.0;
 	int32 JointsSquared = 0;
@@ -50,6 +60,9 @@ class HTSWORLDGENCORE_API FHtsRoadMesher
 public:
 	/** Cut-back (m) of every pad arm, keyed by (road uid, side): see Tools/roads/gen_roads.py mouth_trims. */
 	static void ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims);
+
+	/** The network as the mesher uses it: duplicates dropped, road ends turned into nodes (micro roads contracted), short connectors collapsed, plain bends merged into through roads. */
+	static void PrepareNetwork(const FHtsRoadNetwork& In, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats = nullptr);
 
 	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats);
 };

@@ -2,6 +2,7 @@
 #include "HtsGeoRef.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
+#include "HtsRoadAudit.h"
 #include "HtsRoadMesher.h"
 #include "HtsRoadNetwork.h"
 #include "HtsWorldGenCore.h"
@@ -23,6 +24,9 @@ void FHtsWorldGenEditorModule::BuildRoads(const TArray<FString>& Args)
 	FHtsMeshCells Cells(Geo);
 	FHtsMesherStats Stats;
 	FHtsRoadMesher::Build(Net, Geo, &Ground, FHtsMesherOptions(), Cells, Stats);
+	FHtsHealStats Heal;
+	FHtsRoadAudit::Heal(Cells, FHtsHealOptions(), Heal);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("build roads: heal: %s"), *Heal.ToString());
 	FHtsCellImporter::Import(Cells, FHtsImportSettings());
 	UE_LOG(LogHtsWorldGen, Log, TEXT("build roads: done in %.1f s"), FPlatformTime::Seconds() - T0);
 }
