@@ -319,7 +319,7 @@ void FHtsStrip::EndRow(bool bAtStart, FVector3d OutRow[5], FColor OutColors[5]) 
 	}
 }
 
-int32 FHtsStrip::AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground) const
+int32 FHtsStrip::AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground, FHtsGroundCheck* Check) const
 {
 	const int32 NSt = P.Num();
 	const int32 Nc = Lat.Num();
@@ -365,7 +365,21 @@ int32 FHtsStrip::AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground)
 			{
 				const FVector3d Top = V[(I0 + q) * Nc + Col];
 				double Depth = Skirt;
-				if (!bBridge && Ground && Ground->IsValid()) Depth = FMath::Clamp(Top.Z - Ground->At(Top.X, Top.Y) + 0.05, SkirtM, SkirtMaxM);
+				if (!bBridge && Ground && Ground->IsValid())
+				{
+					const double Raw = Top.Z - Ground->At(Top.X, Top.Y);
+					Depth = FMath::Clamp(Raw + 0.05, SkirtM, SkirtMaxM);
+					if (Check && !(Road && Road->bTunnel) && q + 1 < M)
+					{
+						const double Seg = FVector2d::Distance(HtsXy(V[(I0 + q + 1) * Nc + Col]), HtsXy(Top));
+						Check->Edges += Seg;
+						const bool bBur = Raw < -0.10, bFlo = Raw > 3.0;
+						if (bBur) Check->BuriedM += Seg;
+						if (bFlo) Check->FloatingM += Seg;
+						if ((bBur || bFlo) && (Check->Worst.Num() == 0 || Check->Worst.Last().Road != Idx || FVector2d::Distance(HtsXy(Check->Worst.Last().P), HtsXy(Top)) > 10.0))
+							Check->Worst.Add({ Top, Raw, Idx, bBur });
+					}
+				}
 				const FVector2d N2 = FVector2d(-T[I0 + q].Y, T[I0 + q].X) * Side;
 				const FVector3f Nn(static_cast<float>(N2.X), static_cast<float>(N2.Y), 0.f);
 				const uint8 Wear = C[(I0 + q) * Nc + Col].R;

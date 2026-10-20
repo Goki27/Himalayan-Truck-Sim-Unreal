@@ -6,6 +6,11 @@ exec(open('D:/HimalayanTruckSim_UE/HimalayanTruckSim/Tools/kumaon/ue_load_all.py
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
 GEN = ROOT + '/Data/Generated'
 t0 = time.time()
+import os
+R16 = GEN + '/kumaon_carved.r16'
+_args = GEN + '/ue_landscape_args.json'                # optional {"r16": <file>}: the C++ generator's carved ground (Saved/HtsWorldGen/kumaon_carved_cpp.r16)
+if os.path.exists(_args): R16 = json.load(open(_args)).get('r16', R16)
+print('landscape heights from', R16)
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 old = [a for a in eas.get_all_level_actors() if a.get_class().get_name() in ('Landscape', 'LandscapeStreamingProxy')]
 mat = None
@@ -19,7 +24,7 @@ eas.destroy_actors(old)
 print('removed', len(old), 'landscape actors')
 meta = json.load(open(GEN + '/kumaon_base.json'))
 q = meta['quad_m'] * 100.0; c = meta['corner_m'] * 100.0
-res = unreal.HtsMapBuildLibrary.create_landscape_from_raw(GEN + '/kumaon_carved.r16', meta['size'], 127, 2,
+res = unreal.HtsMapBuildLibrary.create_landscape_from_raw(R16, meta['size'], 127, 2,
     unreal.Vector(q, q, meta['zscale']), unreal.Vector(c, c, meta['actor_z_m'] * 100.0), 2, mat)
 print('landscape', res, '%.0f s' % (time.time() - t0))
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)

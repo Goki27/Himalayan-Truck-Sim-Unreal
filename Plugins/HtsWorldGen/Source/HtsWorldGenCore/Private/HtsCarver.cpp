@@ -446,6 +446,8 @@ namespace HtsCarveImpl
 			TilesPerSide = (N + TileSize - 1) / TileSize;
 			PFlags = EParallelForFlags::Unbalanced;
 			if (InOptions.bForceSingleThread) PFlags |= EParallelForFlags::ForceSingleThread;
+			SoftenPasses = InOptions.SoftenPasses;
+			SoftenMaxM = static_cast<float>(InOptions.SoftenMaxM);
 		}
 
 		void Prepare();
@@ -463,6 +465,10 @@ namespace HtsCarveImpl
 		double Corner = 0.0, Quad = 2.0;
 		int32 TilesPerSide = 0;
 		EParallelForFlags PFlags = EParallelForFlags::None;
+		int32 SoftenPasses = 0;
+		float SoftenMaxM = 2.5f;
+		TArray<uint8> Mask;                           // face softening: 1 = moved by a cut / fill face, 2 = stamped flat (verge, surface, landmark flat), 4 = lake or river bed
+		uint8* MaskP = nullptr;
 
 		// working data
 		TArray<FWorkRoad> Roads;                      // network roads, then the ribbon pads that are still alive
@@ -549,6 +555,7 @@ namespace HtsCarveImpl
 		void PadTile(int32 Tile, int32 Stage);
 		void LandmarkTile(int32 Tile, bool bFlats);
 		void SpanTile(int32 Tile, std::atomic<int64>& Count);
+		void SoftenFaces();
 	};
 
 	// ------------------------------------------------------------------------------------------------------------------------------------------------------ preparation
@@ -669,6 +676,33 @@ namespace HtsCarveImpl
 			{
 				const FVector2d& A = Hull[i];
 				const FVector2d& B = Hull[(i + 1) % Hull.Num()];
+				FEdge Ed;
+				Ed.Ax = A.X; Ed.Ay = A.Y; Ed.Abx = B.X - A.X; Ed.Aby = B.Y - A.Y;
+				Ed.L2 = Ed.Abx * Ed.Abx + Ed.Aby * Ed.Aby;
+				if (Ed.L2 < 1e-9) continue;
+				Pg.Edges.Add(Ed);
+			}
+			const double Band = DrainM + MaxBandM;
+			if (!MakeWindow(Pg.MinX - Band, Pg.MinY - Band, Pg.MaxX + Band, Pg.MaxY + Band, Pg.Win)) continue;
+			PadPolys.Add(MoveTemp(Pg));
+		}
+		// the junction surfaces of the mesh run
+		for (const FHtsCarvePadHull& Hl : Inputs.PadHulls)
+		{
+			if (Hl.Pts.Num() < 3) continue;
+			++PadPolysBuilt;
+			FPadPoly Pg;
+			Pg.Z = Hl.Z;
+			Pg.MinX = Pg.MaxX = Hl.Pts[0].X; Pg.MinY = Pg.MaxY = Hl.Pts[0].Y;
+			for (const FVector2d& V : Hl.Pts)
+			{
+				Pg.MinX = FMath::Min(Pg.MinX, V.X); Pg.MaxX = FMath::Max(Pg.MaxX, V.X);
+				Pg.MinY = FMath::Min(Pg.MinY, V.Y); Pg.MaxY = FMath::Max(Pg.MaxY, V.Y);
+			}
+			for (int32 i = 0; i < Hl.Pts.Num(); ++i)
+			{
+				const FVector2d& A = Hl.Pts[i];
+				const FVector2d& B = Hl.Pts[(i + 1) % Hl.Pts.Num()];
 				FEdge Ed;
 				Ed.Ax = A.X; Ed.Ay = A.Y; Ed.Abx = B.X - A.X; Ed.Aby = B.Y - A.Y;
 				Ed.L2 = Ed.Abx * Ed.Abx + Ed.Aby * Ed.Aby;
@@ -917,7 +951,9 @@ namespace HtsCarveImpl
 		double Cur = static_cast<double>(ZP[V]);
 		if (FillT > 0.0) Cur = FMath::Max(Cur, Nat + FillT);             // lower bound
 		if (CutT > 0.0) Cur = FMath::Min(Cur, Nat - CutT);               // upper bound
-		ZP[V] = static_cast<float>(Cur);
+		const float NewZ = static_cast<float>(Cur);
+		if (MaskP && NewZ != ZP[V]) MaskP[V] |= 1;
+		ZP[V] = NewZ;
 	}
 
 	/** carve.py _poly_distance() for one vertex: distance to a convex counter-clockwise polygon (0 inside) and the nearest boundary point. */
@@ -990,6 +1026,7 @@ namespace HtsCarveImpl
 					const double Bed = Lk.Z - FMath::Min(Lk.Depth, Best * 0.5);
 					const int64 V = static_cast<int64>(J) * N + I;
 					ZP[V] = static_cast<float>(FMath::Min(static_cast<double>(ZP[V]), Bed));
+					if (MaskP) MaskP[V] |= 4;
 				}
 			}
 		}
@@ -1024,6 +1061,7 @@ namespace HtsCarveImpl
 					const double Upper = (G.Az + Tt * G.Dz) - RiverDepthM + FMath::Max(D - W.Hb, 0.0) * BankSlope;
 					const int64 V = static_cast<int64>(J) * N + I;
 					ZP[V] = static_cast<float>(FMath::Min(static_cast<double>(ZP[V]), Upper));
+					if (MaskP) MaskP[V] |= 4;
 				}
 			}
 		}
@@ -1068,11 +1106,11 @@ namespace HtsCarveImpl
 					}
 					else if (Stage == 1)
 					{
-						if (D <= R.Flat && D > R.Half) ZP[V] = static_cast<float>(RoadZ);
+						if (D <= R.Flat && D > R.Half) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
 					}
 					else
 					{
-						if (D <= R.Half) ZP[V] = static_cast<float>(RoadZ);
+						if (D <= R.Half) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
 					}
 				}
 			}
@@ -1106,11 +1144,11 @@ namespace HtsCarveImpl
 					}
 					else if (Stage == 1)
 					{
-						if (D > 1e-6 && D <= DrainM) ZP[V] = static_cast<float>(RoadZ);
+						if (D > 1e-6 && D <= DrainM) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
 					}
 					else
 					{
-						if (D <= 1e-6) ZP[V] = static_cast<float>(RoadZ);
+						if (D <= 1e-6) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
 					}
 				}
 			}
@@ -1140,6 +1178,7 @@ namespace HtsCarveImpl
 					else if (D <= Lm.Flat)
 					{
 						ZP[V] = static_cast<float>(Lm.Road);
+						if (MaskP) MaskP[V] |= 2;
 					}
 				}
 			}
@@ -1189,9 +1228,66 @@ namespace HtsCarveImpl
 		Count.fetch_add(Lowered, std::memory_order_relaxed);
 	}
 
+	/**
+	 * Face softening: every vertex that a cut / fill face moved, and that is neither a flat band nor a water bed, takes the 3 x 3 binomial average of its neighbours (the neighbours may be flat
+	 * bands, faces or untouched ground), SoftenPasses times, each pass reading the heights of the pass before (the result does not depend on the order or the thread count).
+	 */
+	void FCarveJob::SoftenFaces()
+	{
+		TArray<TArray<int32>> PerRow;
+		PerRow.SetNum(N);
+		ParallelFor(TEXT("HtsSoftenList"), N, 16, [&](int32 J)
+		{
+			if (J == 0 || J == N - 1) return;
+			TArray<int32>& Row = PerRow[J];
+			const uint8* const M = MaskP + static_cast<int64>(J) * N;
+			for (int32 I = 1; I < N - 1; ++I)
+			{
+				if ((M[I] & 1) && !(M[I] & 6)) Row.Add(I);
+			}
+		}, PFlags);
+		TArray<int64> List;
+		int64 Total = 0;
+		for (const TArray<int32>& R : PerRow) Total += R.Num();
+		List.Reserve(Total);
+		for (int32 J = 0; J < N; ++J) for (const int32 I : PerRow[J]) List.Add(static_cast<int64>(J) * N + I);
+		PerRow.Empty();
+		Stats.VerticesSoftened = List.Num();
+		TArray<float> NewZ, Orig;
+		NewZ.SetNumUninitialized(List.Num());
+		Orig.SetNumUninitialized(List.Num());
+		for (int32 k = 0; k < List.Num(); ++k) Orig[k] = ZP[List[k]];
+		const float MaxSoftenM = SoftenMaxM;                // rounds teeth and creases; a cliff keeps its height
+		const int32 Block = 4096;
+		const int32 Blocks = FMath::DivideAndRoundUp(List.Num(), Block);
+		for (int32 Pass = 0; Pass < SoftenPasses; ++Pass)
+		{
+			ParallelFor(TEXT("HtsSoften"), Blocks, 1, [&](int32 B)
+			{
+				const int32 End = FMath::Min(List.Num(), (B + 1) * Block);
+				for (int32 k = B * Block; k < End; ++k)
+				{
+					const float* const C = ZP + List[k];
+					const double Sum = 4.0 * C[0] + 2.0 * (C[-1] + C[1] + C[-N] + C[N]) + (C[-N - 1] + C[-N + 1] + C[N - 1] + C[N + 1]);
+					NewZ[k] = FMath::Clamp(static_cast<float>(Sum / 16.0), Orig[k] - MaxSoftenM, Orig[k] + MaxSoftenM);
+				}
+			}, PFlags);
+			ParallelFor(TEXT("HtsSoftenApply"), Blocks, 1, [&](int32 B)
+			{
+				const int32 End = FMath::Min(List.Num(), (B + 1) * Block);
+				for (int32 k = B * Block; k < End; ++k) ZP[List[k]] = NewZ[k];
+			}, PFlags);
+		}
+	}
+
 	/** The stage order of carve.py main(). */
 	void FCarveJob::Run()
 	{
+		if (SoftenPasses > 0)
+		{
+			Mask.SetNumZeroed(static_cast<int64>(N) * N);
+			MaskP = Mask.GetData();
+		}
 		TimedStage(TEXT("lakes"), [this] { ForTiles(LakeBins, [this](int32 Tile) { LakeTile(Tile); }); });
 		TimedStage(TEXT("rivers"), [this] { ForTiles(RiverBins, [this](int32 Tile) { RiverTile(Tile); }); });
 		TimedStage(TEXT("roads slopes"), [this] { ForTiles(RoadBins, [this](int32 Tile) { RoadTile(Tile, 0); }); });
@@ -1203,6 +1299,7 @@ namespace HtsCarveImpl
 		TimedStage(TEXT("pads surface"), [this] { ForTiles(PadBins, [this](int32 Tile) { PadTile(Tile, 2); }); });
 		TimedStage(TEXT("roads surface"), [this] { ForTiles(RoadBins, [this](int32 Tile) { RoadTile(Tile, 2); }); });
 		TimedStage(TEXT("landmarks flats"), [this] { ForTiles(LandmarkBins, [this](int32 Tile) { LandmarkTile(Tile, true); }); });
+		if (SoftenPasses > 0) TimedStage(TEXT("soften faces"), [this] { SoftenFaces(); });
 		std::atomic<int64> SpanCount(0);
 		TimedStage(TEXT("bridge spans"), [this, &SpanCount] { ForTiles(SpanBins, [this, &SpanCount](int32 Tile) { SpanTile(Tile, SpanCount); }); });   // LAST: what the road stages left above a deck
 		Stats.SpanVerticesCut = SpanCount.load();

@@ -6,6 +6,23 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-20
 
+**D20 World generator: the network is prepared first, the ground follows the roads that are built (2026-10-20)**
+- Producer (several screenshots of slits across dirt roads, slabs between highway pieces, hooks at hairpins): "find the reason why our plugin is failing to fix those, then fix that
+  reason", checked over the whole map. Measured first: a map-wide mesh audit (`HtsRoadAudit`: cracks, lips, gaps, overlaps, spikes, steep triangles, non-manifold / flipped
+  triangles) against the network data. Cause found: the network the mesher received is not a clean graph - micro roads of 1-3 m, class changes cut out of a highway, road ends
+  within a few metres with no junction record (286 of the 300 worst gaps lay next to a road shorter than 6 m), duplicates of a wider road, 228 arms whose road runs on past the node.
+  Pad-by-pad patching could never remove that.
+- Fix: the mesher prepares the network (`FHtsRoadMesher::PrepareNetwork`): duplicate roads dropped (458), loose ends joined to the side or the end of a road they face (T junctions),
+  road ends within 3.5 m become one node with a junction record (node width capped at 14 m), micro roads inside a node contracted (2,309), connectors between two close nodes collapsed
+  (1,216), two-road nodes of one kind turned into one smooth through road (cubic Hermite, no pad: 1,849) so lane markings run through. Pads are cut with the real strip footprints and
+  reach every road within 0.9 m; a wedge between neighbouring arms is paved; seams that stay open (up to 0.8 m) are bridged by the healing pass.
+- Whole-map audit before / after: gaps 2,387 -> about 450, overlaps 31,889 m2 -> about 2,900 m2, non-manifold / flipped edges 428 / 568 -> about 180 / 330 before healing.
+- Ground: the C++ carve (port of carve.py, equal to the Python heightmap on 99.9999 % of the vertices) now runs in the same pass on the PREPARED network and on the ground plans of the
+  junction surfaces the mesher built (`FHtsPadHull`), then the roads are meshed again on that ground: `FHtsGenerator` (task `Generate`, console `Hts.WorldGen.BuildRoads`), the whole
+  map in about 4 s (editor) / 15 s (headless, with audit). Road edges against the ground: 1,119 km measured, buried 1.07 km (0.10 %), floating over 3 m 0.07 km (0.01 %).
+- Not solved by it (kept in the issue register): the cut / fill faces are steeper than the natural slope by the face slope (51 deg) and the 2 m grid shows them as beads and teeth
+  along every diagonal road edge; a 3 x 3 filter on the face vertices (`SoftenPasses`, off by default) does not remove them - gentler faces or retaining walls are the way (I6).
+
 **D19 World generator: our own C++ plugin, engine geometry tools for the junctions (2026-10-20)**
 - Producer: stop patching the Python road code; build a C++ plugin that takes the OSM data and maps the roads onto the landscape, 100 % C++ (no Python, no external
   process in the plugin), phase by phase, every problem we met kept as a rule and an automated check. Plan, needs, survey of other road plugins (RoadBuilder source,

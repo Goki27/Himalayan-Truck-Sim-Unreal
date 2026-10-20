@@ -3,6 +3,34 @@
 #include "CoreMinimal.h"
 #include "HtsRoadNetwork.h"
 
+/**
+ * Loose road ends: a road that stops a few metres short of the side of another road becomes a T junction on it (the other road is split there), and two main roads (or lanes) whose ends
+ * face each other are joined by a new piece. Both are gaps of the data that the producer sees as "road goes nowhere / highway cut in two".
+ */
+struct HTSWORLDGENCORE_API FHtsSnapOptions
+{
+	bool bEnabled = true;
+	double SideM = 12.0;             // a free end this close to the side of another road joins it
+	double OnRoadM = 1.5;            // ... whatever the angle when it lies this close
+	double MaxAngleDeg = 55.0;       // the road has to head towards the other road
+	double MaxDz = 3.0;              // and be at its level (a road passing over or under stays a crossing)
+	double EndSnapM = 5.0;           // foot point this close to an end of the other road: join that end instead of splitting
+	double FacingMainM = 30.0;       // free ends of two roads of class 0-2 that face each other closer than this are joined
+	double FacingLaneM = 14.0;       // class 3
+	double FacingTrackM = 8.0;       // class 4 and 5
+	double FacingDeg = 40.0;
+	double FacingDz = 3.5;
+};
+
+struct HTSWORLDGENCORE_API FHtsSnapStats
+{
+	int32 FreeEnds = 0;
+	int32 Snapped = 0;               // joined to the side of another road (the road was split)
+	int32 EndSnapped = 0;            // joined to an end of another road
+	int32 Bridged = 0;               // facing ends joined by a new piece
+	FString ToString() const { return FString::Printf(TEXT("%d free ends: %d joined to a road side, %d to a road end, %d facing pairs bridged"), FreeEnds, Snapped, EndSnapped, Bridged); }
+};
+
 /** A road that lies (almost) completely on a wider or equal road of the same or a better class is a duplicate of the data (a single carriageway left next to the merged dual one): dropped. */
 struct HTSWORLDGENCORE_API FHtsDuplicateOptions
 {
@@ -82,6 +110,7 @@ struct HTSWORLDGENCORE_API FHtsMergeStats
 
 namespace HtsNetworkOps
 {
+	HTSWORLDGENCORE_API void ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOptions& Options, FHtsRoadNetwork& Out, FHtsSnapStats& Stats);
 	HTSWORLDGENCORE_API int32 DropDuplicateRoads(const FHtsRoadNetwork& In, const FHtsDuplicateOptions& Options, FHtsRoadNetwork& Out);
 	HTSWORLDGENCORE_API void RepairTopology(const FHtsRoadNetwork& In, const FHtsTopologyOptions& Options, FHtsRoadNetwork& Out, FHtsTopologyStats& Stats);
 	HTSWORLDGENCORE_API void CollapseShortConnectors(const FHtsRoadNetwork& In, const FHtsCollapseOptions& Options, FHtsRoadNetwork& Out, FHtsCollapseStats& Stats);

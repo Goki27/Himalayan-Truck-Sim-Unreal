@@ -228,6 +228,8 @@ namespace HtsCarveCommandImpl
 
 		FHtsCarveOptions Options;
 		Options.bForceSingleThread = Threads == 1;
+		FParse::Value(*Params, TEXT("Soften="), Options.SoftenPasses);
+		FParse::Value(*Params, TEXT("SoftenMax="), Options.SoftenMaxM);
 		TArray<float> CarvedZ;
 		FHtsCarveStats Stats;
 		if (!FHtsCarver::Carve(Net, Inputs, BaseZ, CarvedZ, Stats, Geo, Options))

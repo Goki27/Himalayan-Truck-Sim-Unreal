@@ -20,5 +20,5 @@ public:
 	/** Builds the pad of every junction in `Junctions` (the network's pads plus any extra pad the mesher asks for, e.g. a sharp corner between two roads). OutCovered gets (road index << 1 | atStart)
 	 *  of every arm that ended up inside a built pad: those ends need no tip or cap. */
 	static void BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunction>& Junctions, const FHtsGeoRef& Geo, const TArray<FHtsStrip>& Strips, const TArray<double>& CutStart, const TArray<double>& CutEnd,
-		const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, TSet<uint64>& OutCovered);
+		const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, TSet<uint64>& OutCovered, TArray<FHtsPadHull>* OutHulls = nullptr);
 };

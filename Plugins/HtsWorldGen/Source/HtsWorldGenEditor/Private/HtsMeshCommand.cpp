@@ -30,21 +30,21 @@ namespace
 		Opt.bCondition = !FParse::Param(*Params, TEXT("NoCondition"));
 		Opt.bPads = !FParse::Param(*Params, TEXT("NoPads"));
 		Opt.Duplicates.bEnabled = !FParse::Param(*Params, TEXT("NoDuplicates"));
+		Opt.Snap.bEnabled = !FParse::Param(*Params, TEXT("NoSnap"));
 		Opt.Topology.bEnabled = !FParse::Param(*Params, TEXT("NoTopology"));
 		Opt.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
 		Opt.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));
+		FHtsMeshCells Cells(Geo);
+		FHtsMesherStats Stats;
+		FHtsRoadNetwork Prepared;
+		FHtsRoadMesher::Build(Net, Geo, &Ground, Opt, Cells, Stats, &Prepared);
 		FString DumpFile;
 		if (FParse::Value(*Params, TEXT("DumpNetwork="), DumpFile))
 		{
-			FHtsRoadNetwork Prep;
-			FHtsRoadMesher::PrepareNetwork(Net, Opt, Prep);
 			FString Err;
-			Prep.SaveJson(DumpFile, Err);
+			Prepared.SaveJson(DumpFile, Err);
 			UE_LOG(LogHtsWorldGen, Log, TEXT("prepared network written to %s %s"), *DumpFile, *Err);
 		}
-		FHtsMeshCells Cells(Geo);
-		FHtsMesherStats Stats;
-		FHtsRoadMesher::Build(Net, Geo, &Ground, Opt, Cells, Stats);
 		const bool bAudit = FParse::Param(*Params, TEXT("Audit"));
 		FString AuditOut = OutDir / TEXT("audit.json");
 		FParse::Value(*Params, TEXT("AuditOut="), AuditOut);
@@ -52,7 +52,7 @@ namespace
 		{
 			FHtsAuditOptions AuditOpt;
 			FHtsAuditReport Report;
-			FHtsRoadAudit::Run(Cells, &Net, AuditOpt, Report);
+			FHtsRoadAudit::Run(Cells, &Prepared, AuditOpt, Report);
 			TArray<FString> Lines;
 			Report.Summary().ParseIntoArrayLines(Lines);
 			UE_LOG(LogHtsWorldGen, Log, TEXT("---- %s"), Label);

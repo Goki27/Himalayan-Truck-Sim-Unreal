@@ -44,8 +44,8 @@ namespace
 
 FString FHtsMesherStats::ToString() const
 {
-	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d duplicate roads, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
-		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Duplicates, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
+	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris; %d duplicate roads, %d ends joined, %d gaps bridged, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
+		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, Duplicates, Snapped, Bridged, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
 void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)
@@ -110,7 +110,7 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 
 void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats)
 {
-	FHtsRoadNetwork A, B, C, D;
+	FHtsRoadNetwork A, B, C, D, E;
 	auto ReportNet = [](const TCHAR* Stage, const FHtsRoadNetwork& N)
 	{
 		double Km[6] = { 0, 0, 0, 0, 0, 0 };
@@ -125,6 +125,14 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		if (Stats) Stats->Duplicates = N;
 		P = &A;
 		ReportNet(TEXT("duplicates"), A);
+	}
+	if (Options.Snap.bEnabled)
+	{
+		FHtsSnapStats SS;
+		HtsNetworkOps::ConnectFreeEnds(*P, Options.Snap, E, SS);
+		if (Stats) { Stats->Snapped = SS.Snapped + SS.EndSnapped; Stats->Bridged = SS.Bridged; }
+		P = &E;
+		ReportNet(TEXT("free-end connections"), E);
 	}
 	if (Options.Topology.bEnabled)
 	{
@@ -154,14 +162,16 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 	Out.Reindex();
 }
 
-bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats)
+bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, FHtsRoadNetwork* OutPrepared, TArray<FHtsPadHull>* OutPadHulls)
 {
 	const double T0 = FPlatformTime::Seconds();
 	Stats = FHtsMesherStats();
 	// network preparation: duplicates, nodes, micro roads, short connectors, plain bends
 	FHtsRoadNetwork Prepared;
-	PrepareNetwork(NetIn, Options, Prepared, &Stats);
+	if (Options.bSkipPreparation) { Prepared = NetIn; Prepared.Reindex(); }
+	else PrepareNetwork(NetIn, Options, Prepared, &Stats);
 	const FHtsRoadNetwork& Net = Prepared;
+	if (OutPrepared) *OutPrepared = Prepared;
 	TMap<TPair<int32, int32>, double> Trims;
 	ComputeTrims(Net, Options, Trims);
 
@@ -265,13 +275,16 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 
 	// ---- build the cross-sections and add the surfaces
 	ParallelFor(NR, [&](int32 i) { if (Strips[i].P.Num() >= 2) Strips[i].Build(); });
+	FHtsGroundCheck GroundCheck;
 	for (int32 i = 0; i < NR; ++i)
 	{
 		if (Strips[i].P.Num() < 2) continue;
 		++Stats.Strips;
 		Stats.PoorStrips += Strips[i].bPoor ? 1 : 0;
-		Stats.StripTris += Strips[i].AddToCells(OutCells, Ground);
+		Stats.StripTris += Strips[i].AddToCells(OutCells, Ground, &GroundCheck);
 	}
+
+	Stats.EdgeM = GroundCheck.Edges; Stats.BuriedEdgeM = GroundCheck.BuriedM; Stats.FloatingEdgeM = GroundCheck.FloatingM; Stats.GroundSpots = GroundCheck.Worst;
 
 	// ---- junction surfaces (the network's pads, plus a small pad at every sharp corner where two roads meet end to end)
 	TSet<uint64> Covered;
@@ -288,7 +301,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			J.Arms.Add({ Net.Roads[C.Get<2>()].Uid, C.Get<3>() ? 0 : 1 });
 			Junctions.Add(J);
 		}
-		FHtsPadBuilder::BuildAll(Net, Junctions, Geo, Strips, CutStart, CutEnd, Ground, Options, OutCells, Stats, Covered);
+		FHtsPadBuilder::BuildAll(Net, Junctions, Geo, Strips, CutStart, CutEnd, Ground, Options, OutCells, Stats, Covered, OutPadHulls);
 	}
 
 	// ---- free ends: not an arm of a built pad and not meeting another road: lanes and tracks narrow to a point, highways get a rounded bulb

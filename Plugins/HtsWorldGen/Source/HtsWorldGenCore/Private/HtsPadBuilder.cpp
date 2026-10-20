@@ -47,6 +47,7 @@ namespace
 		int32 Slot = HtsSlots::Junction;
 		FHtsMeshBatch Pad;
 		FHtsMeshBatch Skirt;
+		FHtsPadHull Hull;
 	};
 
 	/** Nearest point of a polyline (xyz) to a point: distance and height there. */
@@ -292,6 +293,29 @@ namespace
 		return bOn && FVector2d::Distance(P, FVector2d(J.X, J.Y)) < 1.5;
 	}
 
+	/** Convex hull (Andrew's monotone chain), counter-clockwise. */
+	void ConvexHull2D(TArray<FVector2d> P, TArray<FVector2d>& Out)
+	{
+		Out.Reset();
+		if (P.Num() < 3) { Out = P; return; }
+		P.Sort([](const FVector2d& A, const FVector2d& B) { return A.X < B.X || (A.X == B.X && A.Y < B.Y); });
+		auto Cr = [](const FVector2d& O, const FVector2d& A, const FVector2d& B) { return (A.X - O.X) * (B.Y - O.Y) - (A.Y - O.Y) * (B.X - O.X); };
+		TArray<FVector2d> H;
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			while (H.Num() >= 2 && Cr(H[H.Num() - 2], H.Last(), P[i]) <= 0.0) H.Pop();
+			H.Add(P[i]);
+		}
+		const int32 Lower = H.Num() + 1;
+		for (int32 i = P.Num() - 2; i >= 0; --i)
+		{
+			while (H.Num() >= Lower && Cr(H[H.Num() - 2], H.Last(), P[i]) <= 0.0) H.Pop();
+			H.Add(P[i]);
+		}
+		H.Pop();
+		Out = H;
+	}
+
 	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, const TArray<FHtsStrip>& Strips, const TMap<FIntPoint, TArray<int32>>& StripGrid, FPadResult& Out)
 	{
 		const bool bDbg = WantDebug(J);
@@ -534,6 +558,8 @@ namespace
 				}
 			}
 		}
+		ConvexHull2D(Verts, Out.Hull.Pts);
+		Out.Hull.Z = J.Z;
 		Out.Key = CellsRef.KeyOf(J.X, J.Y);
 		Out.Slot = HtsSlots::JunctionOfClass(BestCls);
 		FHtsMeshBatch& B = Out.Pad;
@@ -594,7 +620,7 @@ namespace
 }
 
 void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunction>& Junctions, const FHtsGeoRef& Geo, const TArray<FHtsStrip>& Strips, const TArray<double>& CutStart, const TArray<double>& CutEnd,
-	const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, TSet<uint64>& OutCovered)
+	const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, TSet<uint64>& OutCovered, TArray<FHtsPadHull>* OutHulls)
 {
 	// hash of the strip ends (a pad also takes any end that lies inside it)
 	const double G = 32.0;
@@ -687,6 +713,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		if (!R.bOk) { Why[FMath::Clamp(R.Why, 0, 7)]++; continue; }
 		++Stats.PadsBuilt;
 		for (uint64 K : R.ArmKeys) OutCovered.Add(K);
+		if (OutHulls && R.Hull.Pts.Num() >= 3) OutHulls->Add(R.Hull);
 		Stats.PadTris += OutCells.Add(R.Key, R.Pad, R.Slot);
 		if (R.Skirt.Tris.Num() > 0) Stats.PadTris += OutCells.Add(R.Key, R.Skirt, HtsSlots::Skirt);
 	}

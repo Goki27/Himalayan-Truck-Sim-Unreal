@@ -279,7 +279,7 @@ bool FHtsAuditReport::WriteJson(const FString& File, int32 MaxPerKind) const
 		++W;
 		if (!bFirst) Out += TEXT(",\n");
 		bFirst = false;
-		Out += FString::Printf(TEXT("{\"kind\": \"%s\", \"x\": %.2f, \"y\": %.2f, \"z\": %.2f, \"len\": %.3f, \"width\": %.3f, \"n\": %d, \"junction\": %d}"), *I.Kind, I.At.X, I.At.Y, I.At.Z, I.Length, I.Width, I.Count, I.Junction);
+		Out += FString::Printf(TEXT("{\"kind\": \"%s\", \"x\": %.2f, \"y\": %.2f, \"z\": %.2f, \"len\": %.3f, \"width\": %.3f, \"n\": %d, \"junction\": %d, \"detail\": \"%s\"}"), *I.Kind, I.At.X, I.At.Y, I.At.Z, I.Length, I.Width, I.Count, I.Junction, *I.Detail);
 	}
 	Out += TEXT("\n]}\n");
 	return FFileHelper::SaveStringToFile(Out, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
@@ -298,12 +298,13 @@ void FHtsRoadAudit::Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, 
 	const int32 NT = Tris.Num();
 
 	TArray<FHtsAuditIssue> Raw;
-	auto Emit = [&Raw](const TCHAR* Kind, const FVector3d& At, double Len, double Width)
+	auto Emit = [&Raw](const TCHAR* Kind, const FVector3d& At, double Len, double Width, const FString& Detail = FString())
 	{
 		FHtsAuditIssue I;
-		I.Kind = Kind; I.At = At; I.Length = Len; I.Width = Width;
+		I.Kind = Kind; I.At = At; I.Length = Len; I.Width = Width; I.Detail = Detail;
 		Raw.Add(I);
 	};
+	auto Slots2 = [&S](int32 TriA, int32 TriB) { return FString::Printf(TEXT("%s|%s"), HtsSlots::Name(S.TriSlot[TriA]), HtsSlots::Name(S.TriSlot[TriB])); };
 
 	// ---- area, steep triangles
 	{
@@ -323,7 +324,7 @@ void FHtsRoadAudit::Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, 
 			const double L = N.Size();
 			if (L < 1e-9) continue;
 			const double Nz = FMath::Abs(N.Z) / L;
-			if (Nz < Opt.SteepNormalZ) Emit(TEXT("steep"), (A + B + C) / 3.0, Areas[t], FMath::RadiansToDegrees(FMath::Acos(Nz)));
+			if (Nz < Opt.SteepNormalZ) Emit(TEXT("steep"), (A + B + C) / 3.0, Areas[t], FMath::RadiansToDegrees(FMath::Acos(Nz)), HtsSlots::Name(S.TriSlot[t]));
 		}
 	}
 
@@ -342,10 +343,11 @@ void FHtsRoadAudit::Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, 
 			if (P.Dz > 0.5) continue;                                                  // different levels (bridge over road)
 			const FVector3d At = 0.25 * (P.PE0 + P.PE1 + P.PF0 + P.PF1);
 			const double Len = FVector2d::Distance(HtsXy(P.PE0), HtsXy(P.PE1));
-			if (P.Sep > Opt.CrackM) Emit(TEXT("gap"), At, Len, P.Sep);
-			else if (P.Dz > Opt.LipM) Emit(TEXT("lip"), At, Len, P.Dz);
-			else if (P.Sep > Opt.TJoinM || P.Dz > 0.002) Emit(TEXT("crack"), At, Len, P.Sep);
-			else Emit(TEXT("tjoin"), At, Len, P.Sep);
+			const FString Det = Slots2(B[P.E].Tri, B[P.F].Tri);
+			if (P.Sep > Opt.CrackM) Emit(TEXT("gap"), At, Len, P.Sep, Det);
+			else if (P.Dz > Opt.LipM) Emit(TEXT("lip"), At, Len, P.Dz, Det);
+			else if (P.Sep > Opt.TJoinM || P.Dz > 0.002) Emit(TEXT("crack"), At, Len, P.Sep, Det);
+			else Emit(TEXT("tjoin"), At, Len, P.Sep, Det);
 		}
 	}
 
@@ -370,7 +372,7 @@ void FHtsRoadAudit::Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, 
 			const double Lq = Q.Size(), Lr = R.Size();
 			if (FMath::Min(Lq, Lr) < 0.3) continue;
 			const double Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(Q, R) / (Lq * Lr), -1.0, 1.0)));
-			if (Ang < Opt.SpikeDeg) Emit(TEXT("spike"), Pos[V], FMath::Min(Lq, Lr), Ang);
+			if (Ang < Opt.SpikeDeg) Emit(TEXT("spike"), Pos[V], FMath::Min(Lq, Lr), Ang, HtsSlots::Name(S.TriSlot[B[E0[V]].Tri]));
 		}
 	}
 
@@ -415,7 +417,7 @@ void FHtsRoadAudit::Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, 
 					const double Zu = L0 * PA.Z + L1 * PB.Z + L2 * PC.Z;
 					if (FMath::Abs(Zu - Cen.Z) > 0.10) continue;
 					FHtsAuditIssue I;
-					I.Kind = TEXT("overlap"); I.At = Cen; I.Length = Area; I.Width = FMath::Abs(Zu - Cen.Z);
+					I.Kind = TEXT("overlap"); I.At = Cen; I.Length = Area; I.Width = FMath::Abs(Zu - Cen.Z); I.Detail = FString::Printf(TEXT("%s|%s"), HtsSlots::Name(S.TriSlot[t]), HtsSlots::Name(S.TriSlot[u]));
 					Local[Ck].Add(I);
 					break;
 				}

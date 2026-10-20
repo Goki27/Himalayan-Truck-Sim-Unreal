@@ -6,9 +6,18 @@
 #include "HtsMeshCells.h"
 #include "HtsNetworkOps.h"
 #include "HtsRoadNetwork.h"
+#include "HtsStrip.h"
+
+/** The ground plan of a built junction surface (convex hull of its outline) and its height: the carve shapes the terrain to it. */
+struct HTSWORLDGENCORE_API FHtsPadHull
+{
+	TArray<FVector2d> Pts;           // counter-clockwise
+	double Z = 0.0;                  // height of the pad (the junction's)
+};
 
 struct HTSWORLDGENCORE_API FHtsMesherOptions
 {
+	bool bSkipPreparation = false;           // the network is already prepared (duplicates, nodes, bends): mesh it as it is
 	bool bCondition = true;                  // potholes, crumbled edges, wear (the poor stretches get a finer cross-section)
 	bool bPads = true;                       // junction surfaces
 	double PadMaxArmM = 30.0;                // an arm whose end row lies farther than this from the pad centre is not part of the pad
@@ -18,6 +27,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	bool bStructures = true;                 // bridge decks (piers, rails), tunnels
 	double FilletM[6] = { 5.0, 5.0, 4.5, 3.5, 2.6, 2.6 };   // kerb return radius by the best class at a pad
 	FHtsDuplicateOptions Duplicates;         // roads that lie on a wider road of the data are dropped
+	FHtsSnapOptions Snap;                    // loose road ends join the side of another road or the end that faces them
 	FHtsTopologyOptions Topology;            // road ends that meet become nodes, micro roads are contracted, every node gets a junction record
 	FHtsCollapseOptions Collapse;            // two junctions joined by a short road become one junction
 	FHtsMergeOptions Merge;                  // a node where two roads of one kind meet at a gentle angle becomes a smooth through road (no pad)
@@ -26,12 +36,17 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 struct HTSWORLDGENCORE_API FHtsMesherStats
 {
 	int32 Strips = 0;
+	double EdgeM = 0.0;              // strip edge measured against the ground (bridges and tunnels excluded)
+	double BuriedEdgeM = 0.0;        // ... of which the ground is above the road surface
+	double FloatingEdgeM = 0.0;      // ... of which the road is more than 3 m above the ground
 	int32 PoorStrips = 0;
 	int32 StripTris = 0;
 	int32 Pads = 0;
 	int32 PadsBuilt = 0;
 	int32 PadTris = 0;
 	int32 Duplicates = 0;
+	int32 Snapped = 0;
+	int32 Bridged = 0;
 	int32 Collapsed = 0;
 	int32 Contracted = 0;
 	int32 Nodes = 0;
@@ -47,6 +62,7 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Tunnels = 0;
 	int32 StructTris = 0;
 	double Seconds = 0.0;
+	TArray<FHtsGroundCheck::FSpot> GroundSpots;
 	FString ToString() const;
 };
 
@@ -64,5 +80,5 @@ public:
 	/** The network as the mesher uses it: duplicates dropped, road ends turned into nodes (micro roads contracted), short connectors collapsed, plain bends merged into through roads. */
 	static void PrepareNetwork(const FHtsRoadNetwork& In, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats = nullptr);
 
-	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats);
+	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats, FHtsRoadNetwork* OutPrepared = nullptr, TArray<FHtsPadHull>* OutPadHulls = nullptr);
 };

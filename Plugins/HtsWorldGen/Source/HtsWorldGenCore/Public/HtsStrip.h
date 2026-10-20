@@ -11,6 +11,16 @@
  * a cross-section (5 columns, or up to 13 on poor road with real potholes and crumbled edges) is swept along it, with crown, edge fall, a fold guard on the inside of tight bends,
  * vertex normals, material vertex data (wear / edge dirt / gravel blend) and world-metre UVs.
  */
+/** What the surface of a strip does against the ground under it (edges only, bridges and tunnels excluded). */
+struct HTSWORLDGENCORE_API FHtsGroundCheck
+{
+	double Edges = 0.0;              // metres of strip edge measured
+	double BuriedM = 0.0;            // metres of edge where the ground is above the road surface (by more than 0.1 m)
+	double FloatingM = 0.0;          // metres of edge where the surface is more than 3 m over the ground (the apron cannot reach it)
+	struct FSpot { FVector3d P; double Depth; int32 Road; bool bBuried; };
+	TArray<FSpot> Worst;             // the worst spots (one per 10 m of road at most)
+};
+
 struct HTSWORLDGENCORE_API FHtsStrip
 {
 	const FHtsRoad* Road = nullptr;
@@ -53,7 +63,7 @@ struct HTSWORLDGENCORE_API FHtsStrip
 	void EndRow(bool bAtStart, FVector3d OutRow[5], FColor OutColors[5]) const;
 
 	/** Adds the surface and the aprons under the outer edges to the cells, split where the road crosses a cell border. Returns the triangle count. */
-	int32 AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground) const;
+	int32 AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground, FHtsGroundCheck* Check = nullptr) const;
 };
 
 namespace HtsStripMath

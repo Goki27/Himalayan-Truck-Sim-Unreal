@@ -13,6 +13,7 @@ struct HTSWORLDGENCORE_API FHtsAuditIssue
 	double Width = 0.0;            // gap width (m), lip height (m), spike angle (deg), steep slope (deg)
 	int32 Count = 1;               // pieces merged into this finding
 	int32 Junction = -1;           // nearest junction of the network (within 40 m), -1 if none
+	FString Detail;                // the surfaces involved, e.g. "VIL|JUNCTION_VIL"
 };
 
 struct HTSWORLDGENCORE_API FHtsAuditOptions

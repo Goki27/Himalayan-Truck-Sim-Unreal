@@ -39,6 +39,13 @@ struct HTSWORLDGENCORE_API FHtsCarveRibbon
 	TArray<int32> Uids;              // the roads it joins
 };
 
+/** The ground plan of a junction surface of the mesh run (convex, counter-clockwise) and its height: carved like a pad polygon of the Python (a flat shelf, a verge, daylighted faces). */
+struct HTSWORLDGENCORE_API FHtsCarvePadHull
+{
+	TArray<FVector2d> Pts;
+	double Z = 0.0;
+};
+
 /** A landmark terrace (landmark_placements.json): a flat disc at the landmark height with faces beyond it, like a junction. */
 struct HTSWORLDGENCORE_API FHtsCarveLandmark
 {
@@ -53,6 +60,7 @@ struct HTSWORLDGENCORE_API FHtsCarveInputs
 	TArray<FHtsCarveRiver> Rivers;
 	TArray<FHtsCarveRibbon> Ribbons;
 	TArray<FHtsCarveLandmark> Landmarks;
+	TArray<FHtsCarvePadHull> PadHulls;               // from the mesher (FHtsRoadMesher::Build): the carve then needs no `ends` in the junction records
 
 	/** Reads kumaon_lakes.json, kumaon_rivers.json, pad_ribbons.json and landmark_placements.json from a Data/Generated folder. Missing files are logged and skipped; a file that is
 	 *  there but cannot be parsed is an error. */
@@ -69,6 +77,12 @@ struct HTSWORLDGENCORE_API FHtsCarveOptions
 {
 	/** Runs on the calling thread only (to prove that the result does not depend on the number of threads). */
 	bool bForceSingleThread = false;
+
+	/** Face softening (not in the Python): after the stages, before the bridge spans, the vertices that a cut / fill face moved - and that are not a flat band or a water bed - are smoothed with a 3 x 3
+	 *  binomial filter this many times. The faces daylight against the natural ground, whose roughness (2-4 m features at the 1:19 / 1:10 scale) came through as teeth and stair steps along every
+	 *  cut; 0 leaves the faces exactly as the Python makes them (the oracle comparison). */
+	int32 SoftenPasses = 0;
+	double SoftenMaxM = 2.5;         // no vertex moves more than this from where the faces left it (a cliff keeps its height)
 };
 
 struct HTSWORLDGENCORE_API FHtsCarveStageTime
@@ -89,6 +103,7 @@ struct HTSWORLDGENCORE_API FHtsCarveStats
 	int32 SpanChunks = 0;
 	int64 SpanVerticesCut = 0;       // ground vertices lowered at bridge decks (same count as the Python: one per vertex and chunk that lowered it)
 	int64 VerticesMovedOver05 = 0;   // vertices that moved more than 0.5 m against the natural ground
+	int64 VerticesSoftened = 0;      // face vertices the softening filter worked on
 	double MaxMovedM = 0.0;
 	double PrepareSeconds = 0.0;     // polygons, operation lists, tile bins
 	double TotalSeconds = 0.0;
