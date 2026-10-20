@@ -17,6 +17,7 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 | Land cover | OSM landuse / natural | 53,558 polygons: forest 27 %, farmland 1.6 %, built-up 1 % of the landscape | `Tools/osm/pbf_extract.py` -> `build_landcover.py` |
 | Biome, ground | altitude + slope + land cover; roads, cuts | 4096 px textures `T_HTS_KumaonBiome` (conifer, broadleaf, undergrowth, allowed) and `T_HTS_KumaonGround` (road edge distance, farmland, built-up, bare + cuts), BC7 | `build_biome.py`, `build_ground.py`, `ue_import_biome.py` |
 | Forest | biome + carved heights, clear of water, houses, terraces | 635,000 trees (303,000 conifer, 332,000 broadleaf, 22 meshes), 14,500 instanced components, cull 2.2-2.8 km | `build_forest.py`, `ue_forest_meshes.py`, `ue_forest_bake.py` (D23) |
+| Rocks | carved slopes, cut faces, road distance | 60,000 cliff faces and large boulders (cull 2.2-2.8 km) and 118,000 boulders along verges and cut faces (cull 700-1,000 m), 13 meshes, never in a lane or its 2.5 m margin | `build_rocks.py`, `ue_rock_meshes.py`, `ue_rocks_bake.py` |
 | Landscape paint + grass | biome + ground masks, slope, altitude | Landscape Pro rock / litter / dirt / grass photoscans, snow, fields, canopy colour far away; 4 landscape grass types | `ue_landscape_material.py`, `ue_grass_types.py` |
 | Places | OSM place nodes | 19,772: 17 cities, 123 towns, 3,790 villages, 13,226 hamlets, 434 peaks, 436 passes | `build_places.py` |
 | Landmarks | `Data/Regions/<region>/landmarks.json` | 15 temples (Kainchi Dham with its own model), terraces carved by the plugin | `build_landmark_sites.py`, `place_landmarks.py`, `ue_landmarks_region.py` |
@@ -32,7 +33,7 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 4. **Furniture** (`run_furn.py <net_prepared> <carved.r16> <out>`, 5 minutes), then **the editor** (`editor_import_uk.sh <tag> <furniture dir>`, 12 minutes: cells, landscape, furniture, water bodies, light region, camera) and
    `water_fix_uk.py` for the water materials.
 5. **Environment** (`env_prep.sh`: places, land cover, biome, then `build_ground.py` and `build_forest.py --r16 <run>/carved.r16` (25 s); then in the editor `ue_import_biome.py` (both textures),
-   `ue_build_tree_materials.py`, `ue_tree_lods.py`, `ue_forest_meshes.py`, `ue_forest_bake.py`, `ue_grass_types.py`, `ue_landscape_material.py`, `ue_landmarks_region.py`, `ue_villages_import.py`, `ue_sign_kit_import.py`).
+   `ue_build_tree_materials.py`, `ue_tree_lods.py`, `ue_forest_meshes.py`, `ue_forest_bake.py`, `build_rocks.py` + `ue_rock_meshes.py` + `ue_rocks_bake.py`, `ue_grass_types.py`, `ue_landscape_material.py`, `ue_landmarks_region.py`, `ue_villages_import.py`, `ue_sign_kit_import.py`).
    The landmark placement must run BEFORE step 3 (the plugin carve reads `landmark_placements.json` from the region folder and flattens the terraces). The forest is baked from the carved
    heights: bake it again after every plugin run (the trees follow the ground).
 6. **Main binary** after plugin changes: `main_rebuild.sh` (saves, closes the editor, builds, reopens). The dev copy `HtsDev` (`hdev_build.sh`, `hdev_cmd.sh`) builds and runs everything headless while the editor stays open.
@@ -50,3 +51,6 @@ counts (HTS_WORLDGEN_PLUGIN.md, issue rows I31-I48): 112-121 main road ends in t
   streams the instanced cells with the region loaded; a packaged build needs the HLOD of the forest cells (D5) and `r.Streaming.PoolSize` in DefaultEngine.ini (the editor session was set to 6000 MB by hand).
 - The field patches are voronoi cells (a hexagon pattern shows from the air): replace with the farmland polygons of OpenStreetMap plus terrace stripes along the contours.
 - Neighbouring regions: roads end at the landscape border (the plugin clamps them there); a shared frame and shared border points are planned (D21).
+- Pitfall (2026-10-21): never delete and recreate an asset that other assets reference (the needle material instances of the spruces, the grass types of the landscape material): the references turn
+  into empty slots without a message; the spruces rendered with the grey default material (pale, faceted trees) until the slot was set again. The tool scripts update such assets in place; after any
+  rebuild run a scan for empty material slots (`Tools/kumaon/ue_scan_empty_materials.py`: every static mesh of Vegetation/Trees, Indian/Village, Roads/Signs/Kit, Landmarks).

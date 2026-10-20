@@ -37,11 +37,13 @@ for name, src, ov in jobs:
     if ov == 'bl':
         m.set_material(1, leaf)                                        # slot 1 = leaves, slot 0 = trunk
     elif ov == 'spruce':
-        for i, sm in enumerate(m.get_editor_property('static_materials')):
+        # slots come from the SOURCE mesh (a copy whose leaf instance was deleted and recreated has an empty slot: the grey default material), the leaf slot gets our needle instance
+        for i, sm in enumerate(unreal.load_asset(src).get_editor_property('static_materials')):
             mi = sm.get_editor_property('material_interface')
             if mi is not None and mi.get_name().endswith('_leaf'):
                 new = unreal.load_asset('%s/MI_HTS_%s_leaf' % (VEG, src.split('/')[-1]))
-                if new is not None: m.set_material(i, new)
+                mi = new if new is not None else mi
+            m.set_material(i, mi)
     try: m.set_editor_property('support_ray_tracing', False)
     except Exception as e: print('  ray tracing flag', name, e)
     try: sme.remove_collisions(m)

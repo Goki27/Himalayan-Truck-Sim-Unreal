@@ -21,6 +21,8 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   (game slopes are 1.9 x the real ones: rock from 55 deg game = 37 deg real). Textures: Landscape Pro 4k photoscans (rock, forest litter, dirt, grass) and the Iceland grass.
 - Grass: four tuned copies of the Landscape Pro grass types (meadow, scrub, forest floor, nettle; `ue_grass_types.py`) driven by the material's `LandscapeGrassOutput`, weights from the same masks, so
   no blade ever grows through a road.
+- Rocks: the same path (`build_rocks.py`): cliff faces and boulders on steep natural slopes and the cut faces of the roads, boulders along the verges, clusters from low frequency noise, partly buried, upright (yaw only); the road distance
+  field keeps every rock at least its footprint radius + 2.5 m from the road edge (clear lane rule).
 - Others: AAA open worlds bake or procedurally place foliage offline (Far Cry, Horizon: density maps painted / derived from data, instances streamed per cell); PCG at runtime is for authored
   volumes, not for a 264 km2 map. Revisit when PCG hierarchical generation covers a partitioned landscape at this size.
 **D21 World: a set of 309 km region maps, the whole landscape square is the area of interest, every tool is region-aware (2026-10-21)**

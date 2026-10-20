@@ -85,6 +85,11 @@ if args['import_meshes']:
                 m.set_editor_property('support_ray_tracing', False)
                 n += 1
     print('kit meshes imported: %d of %d (%.0f s)' % (n, len(files), time.time() - t0))
+    # the kit folder is generated: an asset whose FBX is gone (a size that was replaced, e.g. the H165 / H230 / H325 frames and plates) is removed, so no stale mesh stays in the project
+    keep = set(os.path.splitext(os.path.basename(f))[0] for f in files)
+    stale = [a for a in unreal.EditorAssetLibrary.list_assets(DST, recursive=False, include_folder=False) if a.split('.')[0].split('/')[-1] not in keep]
+    for a in stale: unreal.EditorAssetLibrary.delete_asset(a.split('.')[0])
+    print('stale kit meshes removed:', len(stale))
     unreal.EditorAssetLibrary.save_directory(DST, only_if_is_dirty=True, recursive=True)
 
 # ---------------------------------------------------------------------------------------------------- 3. signs

@@ -30,9 +30,10 @@ def val(p):
 
 for name, (src, factor, cap, over) in PLAN.items():
     dst = '%s/%s' % (DST, name)
-    if eal.does_asset_exist(dst): eal.delete_asset(dst)
-    eal.duplicate_asset(SRC + src, dst)
+    if not eal.does_asset_exist(dst):                                  # never delete and recreate: the landscape material references these assets (a deleted reference silently removes the grass)
+        eal.duplicate_asset(SRC + src, dst)
     g = unreal.load_asset(dst)
+    g.set_editor_property('grass_varieties', unreal.load_asset(SRC + src).get_editor_property('grass_varieties'))      # start from the pack's values every run, then tune
     vs = list(g.get_editor_property('grass_varieties'))
     for v in vs:
         mesh = v.get_editor_property('grass_mesh')

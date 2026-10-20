@@ -136,8 +136,8 @@ for mp in SPRUCE_MESHES:
     if leaf is None:
         print('no leaf slot on', mp); continue
     dst = '%s/MI_HTS_%s_leaf' % (DIR, mesh.get_name())
-    if eal.does_asset_exist(dst): eal.delete_asset(dst)
-    eal.duplicate_asset(leaf.get_path_name().split('.')[0], dst)
+    if not eal.does_asset_exist(dst):                                  # never delete and recreate: the tree meshes of the forest reference this asset (a deleted reference renders as the grey default material)
+        eal.duplicate_asset(leaf.get_path_name().split('.')[0], dst)
     new = unreal.load_asset(dst)
     mel.set_material_instance_vector_parameter_value(new, 'Leaf Tint', NEEDLE_TINT)
     mel.set_material_instance_scalar_parameter_value(new, 'Leaf Brightness', NEEDLE_BRIGHTNESS)
