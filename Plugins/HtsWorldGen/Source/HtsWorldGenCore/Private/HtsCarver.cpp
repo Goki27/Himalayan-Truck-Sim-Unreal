@@ -23,7 +23,7 @@
  * carved value (only the immutable natural ground), so tiles are independent and the result does not depend on the number of threads.
  */
 
-namespace
+namespace HtsCarveImpl
 {
 	// ---- the numbers of carve.py (the comments there give the reasons)
 	constexpr double ShoulderDefaultM = 1.5;          // SHOULDER_M: a class without an entry in the class table
@@ -100,7 +100,7 @@ bool FHtsCarveInputs::LoadLakes(const FString& File, FString& OutError)
 	Lakes.Reset();
 	TArray<uint8> Bytes;
 	rapidjson::Document Doc;
-	if (!ParseFile(File, Bytes, Doc, OutError)) return false;
+	if (!HtsCarveImpl::ParseFile(File, Bytes, Doc, OutError)) return false;
 	const auto It = Doc.IsObject() ? Doc.FindMember("lakes") : Doc.MemberEnd();
 	if (!Doc.IsObject() || It == Doc.MemberEnd() || !It->value.IsArray())
 	{
@@ -110,9 +110,9 @@ bool FHtsCarveInputs::LoadLakes(const FString& File, FString& OutError)
 	for (const rapidjson::Value& E : It->value.GetArray())
 	{
 		FHtsCarveLake Lk;
-		Lk.Name = Str(E, "name");
-		Lk.Z = Num(E, "z");
-		Lk.Depth = Num(E, "depth");
+		Lk.Name = HtsCarveImpl::Str(E, "name");
+		Lk.Z = HtsCarveImpl::Num(E, "z");
+		Lk.Depth = HtsCarveImpl::Num(E, "depth");
 		const auto PtsIt = E.FindMember("pts");
 		if (PtsIt != E.MemberEnd() && PtsIt->value.IsArray())
 		{
@@ -131,7 +131,7 @@ bool FHtsCarveInputs::LoadRivers(const FString& File, FString& OutError)
 	Rivers.Reset();
 	TArray<uint8> Bytes;
 	rapidjson::Document Doc;
-	if (!ParseFile(File, Bytes, Doc, OutError)) return false;
+	if (!HtsCarveImpl::ParseFile(File, Bytes, Doc, OutError)) return false;
 	const auto It = Doc.IsObject() ? Doc.FindMember("rivers") : Doc.MemberEnd();
 	if (!Doc.IsObject() || It == Doc.MemberEnd() || !It->value.IsArray())
 	{
@@ -141,10 +141,10 @@ bool FHtsCarveInputs::LoadRivers(const FString& File, FString& OutError)
 	for (const rapidjson::Value& E : It->value.GetArray())
 	{
 		FHtsCarveRiver Rv;
-		Rv.Name = Str(E, "name");
-		Rv.Width = Num(E, "width");
+		Rv.Name = HtsCarveImpl::Str(E, "name");
+		Rv.Width = HtsCarveImpl::Num(E, "width");
 		const auto PtsIt = E.FindMember("pts");
-		if (PtsIt != E.MemberEnd()) ReadPts3(PtsIt->value, Rv.Pts);
+		if (PtsIt != E.MemberEnd()) HtsCarveImpl::ReadPts3(PtsIt->value, Rv.Pts);
 		Rivers.Add(MoveTemp(Rv));
 	}
 	return true;
@@ -155,7 +155,7 @@ bool FHtsCarveInputs::LoadRibbons(const FString& File, FString& OutError)
 	Ribbons.Reset();
 	TArray<uint8> Bytes;
 	rapidjson::Document Doc;
-	if (!ParseFile(File, Bytes, Doc, OutError)) return false;
+	if (!HtsCarveImpl::ParseFile(File, Bytes, Doc, OutError)) return false;
 	if (!Doc.IsArray())
 	{
 		OutError = FString::Printf(TEXT("%s: not an array"), *File);
@@ -164,10 +164,10 @@ bool FHtsCarveInputs::LoadRibbons(const FString& File, FString& OutError)
 	for (const rapidjson::Value& E : Doc.GetArray())
 	{
 		FHtsCarveRibbon Rb;
-		Rb.Cls = static_cast<int32>(Num(E, "cls"));
-		Rb.Width = Num(E, "width");
+		Rb.Cls = static_cast<int32>(HtsCarveImpl::Num(E, "cls"));
+		Rb.Width = HtsCarveImpl::Num(E, "width");
 		const auto PtsIt = E.FindMember("pts");
-		if (PtsIt != E.MemberEnd()) ReadPts3(PtsIt->value, Rb.Pts);
+		if (PtsIt != E.MemberEnd()) HtsCarveImpl::ReadPts3(PtsIt->value, Rb.Pts);
 		const auto UidsIt = E.FindMember("uids");
 		if (UidsIt != E.MemberEnd() && UidsIt->value.IsArray())
 		{
@@ -186,7 +186,7 @@ bool FHtsCarveInputs::LoadLandmarks(const FString& File, FString& OutError)
 	Landmarks.Reset();
 	TArray<uint8> Bytes;
 	rapidjson::Document Doc;
-	if (!ParseFile(File, Bytes, Doc, OutError)) return false;
+	if (!HtsCarveImpl::ParseFile(File, Bytes, Doc, OutError)) return false;
 	if (!Doc.IsArray())
 	{
 		OutError = FString::Printf(TEXT("%s: not an array"), *File);
@@ -195,8 +195,8 @@ bool FHtsCarveInputs::LoadLandmarks(const FString& File, FString& OutError)
 	for (const rapidjson::Value& E : Doc.GetArray())
 	{
 		FHtsCarveLandmark Lm;
-		Lm.Name = Str(E, "name");
-		Lm.X = Num(E, "x"); Lm.Y = Num(E, "y"); Lm.Z = Num(E, "z"); Lm.R = Num(E, "r");
+		Lm.Name = HtsCarveImpl::Str(E, "name");
+		Lm.X = HtsCarveImpl::Num(E, "x"); Lm.Y = HtsCarveImpl::Num(E, "y"); Lm.Z = HtsCarveImpl::Num(E, "z"); Lm.R = HtsCarveImpl::Num(E, "r");
 		Landmarks.Add(MoveTemp(Lm));
 	}
 	return true;
@@ -231,7 +231,7 @@ bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutErr
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------- the carve
 
-namespace
+namespace HtsCarveImpl
 {
 	/** Inclusive rectangle of vertex columns I0..I1 and rows J0..J1. */
 	struct FRect
@@ -396,7 +396,7 @@ namespace
 	double Round3(double V)
 	{
 		ANSICHAR Buf[64];
-		FCStringAnsi::Snprintf(Buf, UE_ARRAY_COUNT(Buf), "%.3f", V);
+		FCStringAnsi::Snprintf(Buf, 64, "%.3f", V);
 		return FCStringAnsi::Atod(Buf);
 	}
 
@@ -476,6 +476,9 @@ namespace
 		TArray<FRiverWork> RiverWork;
 		TArray<FRiverOp> RiverOps;
 		FTileBins RoadBins, SpanBins, PadBins, LandmarkBins, LakeBins, RiverBins;
+		int32 PadPolysBuilt = 0;                      // polygons pad_polygons() makes (a few may lie off the landscape and need no work)
+		int64 PadHullVertices = 0;
+		double PadHullChecksum = 0.0;                 // sum of x + y over all hull vertices: compared with the Python to prove the hulls equal
 
 		// ---- geometry of the grid
 		FRect TileRect(int32 Tile) const
@@ -509,7 +512,7 @@ namespace
 
 		// ---- preparation
 		void BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure);
-		void MakeChunks(int32 WorkIdx, bool bSpans, TArray<FRoadOp>& Out) const;
+		void MakeChunks(int32 WorkIdx, TArray<FRoadOp>& Out) const;
 		void BuildPadPolys();
 		void BuildLandmarks();
 		void BuildLakes();
@@ -585,8 +588,8 @@ namespace
 		}
 	}
 
-	/** The chunks of a road: `for c0 in range(0, nseg, CARVE_CHUNK)` of carve() (bSpans = false) and of carve_spans() (bSpans = true; the segments are the same). */
-	void FCarveJob::MakeChunks(int32 WorkIdx, bool bSpans, TArray<FRoadOp>& Out) const
+	/** The chunks of a road: `for c0 in range(0, nseg, CARVE_CHUNK)`, the same loop in carve() and in carve_spans() (the windows and segments are the same, only the rule per vertex differs). */
+	void FCarveJob::MakeChunks(int32 WorkIdx, TArray<FRoadOp>& Out) const
 	{
 		const FWorkRoad& R = Roads[WorkIdx];
 		const TArray<FVector3d>& P = *R.Pts;
@@ -608,7 +611,6 @@ namespace
 			if (!MakeWindow(Op.MinX - R.Band, Op.MinY - R.Band, Op.MaxX + R.Band, Op.MaxY + R.Band, Op.Win)) continue;
 			Out.Add(Op);
 		}
-		(void)bSpans;
 	}
 
 	/** carve.py pad_polygons(): the convex hull of the pad core circle and the end rows (corners at +- half width) of every arm. */
@@ -652,6 +654,9 @@ namespace
 			if (NArms < 2) continue;
 			const TArray<FVector2d> Hull = ConvexHull(Pts);
 			if (Hull.Num() < 3) continue;
+			++PadPolysBuilt;
+			PadHullVertices += Hull.Num();
+			for (const FVector2d& V : Hull) PadHullChecksum += V.X + V.Y;
 			FPadPoly Pg;
 			Pg.Z = Jn.Z;
 			Pg.MinX = Pg.MaxX = Hull[0].X; Pg.MinY = Pg.MaxY = Hull[0].Y;
@@ -793,11 +798,11 @@ namespace
 		Order.Reset();
 		for (int32 i = 0; i < Roads.Num(); ++i) Order.Add(i);
 		Algo::Sort(Order, [this](int32 A, int32 B) { return Roads[A].Cls != Roads[B].Cls ? Roads[A].Cls > Roads[B].Cls : A < B; });
-		for (const int32 WorkIdx : Order) MakeChunks(WorkIdx, false, RoadOps);
+		for (const int32 WorkIdx : Order) MakeChunks(WorkIdx, RoadOps);
 		// carve_spans(): the network's own roads that are bridges and not tunnels, in file order
 		for (int32 i = 0; i < NumNet; ++i)
 		{
-			if (Net.Roads[i].bBridge && !Net.Roads[i].bTunnel) MakeChunks(i, true, SpanOps);
+			if (Net.Roads[i].bBridge && !Net.Roads[i].bTunnel) MakeChunks(i, SpanOps);
 		}
 		Stats.RoadChunks = RoadOps.Num();
 		Stats.SpanChunks = SpanOps.Num();
@@ -806,7 +811,7 @@ namespace
 		BuildLandmarks();
 		BuildLakes();
 		BuildRivers();
-		Stats.PadPolygons = PadPolys.Num();
+		Stats.PadPolygons = PadPolysBuilt;
 		Stats.Landmarks = LandmarkOps.Num();
 		Stats.Lakes = LakeOps.Num();
 		Stats.Rivers = Inputs.Rivers.Num();
@@ -825,8 +830,8 @@ namespace
 		Bin(LakeBins, [&](int32 i) { return LakeOps[i].Win; }, LakeOps.Num());
 		Bin(RiverBins, [&](int32 i) { return RiverOps[i].Win; }, RiverOps.Num());
 		Stats.PrepareSeconds = FPlatformTime::Seconds() - T0;
-		UE_LOG(LogHtsWorldGen, Log, TEXT("carve prepared in %.3f s: %d roads + %d ribbon pads, %d road chunks, %d span chunks, %d pad polygons, %d landmarks, %d lakes, %d river chunks"),
-			Stats.PrepareSeconds, Stats.Roads, Stats.Ribbons, RoadOps.Num(), SpanOps.Num(), PadPolys.Num(), LandmarkOps.Num(), LakeOps.Num(), RiverOps.Num());
+		UE_LOG(LogHtsWorldGen, Log, TEXT("carve prepared in %.3f s: %d roads + %d ribbon pads, %d road chunks, %d span chunks, %d pad polygons (%lld hull vertices, checksum %.3f), %d landmarks, %d lakes, %d river chunks"),
+			Stats.PrepareSeconds, Stats.Roads, Stats.Ribbons, RoadOps.Num(), SpanOps.Num(), PadPolysBuilt, PadHullVertices, PadHullChecksum, LandmarkOps.Num(), LakeOps.Num(), RiverOps.Num());
 	}
 
 	// ------------------------------------------------------------------------------------------------------------------------------------------------------ shared pieces
@@ -1210,6 +1215,8 @@ namespace
 		TArray<float> RowMax;
 		RowCount.Init(0, N);
 		RowMax.Init(0.0f, N);
+		const float* const ZData = Z.GetData();
+		const float* const BaseData = BaseZ.GetData();
 		ParallelFor(TEXT("HtsCarveStats"), N, 16, [&](int32 J)
 		{
 			const int64 Base0 = static_cast<int64>(J) * N;
@@ -1217,7 +1224,7 @@ namespace
 			float Max = 0.0f;
 			for (int32 I = 0; I < N; ++I)
 			{
-				const float Moved = FMath::Abs(Z[Base0 + I] - BaseZ[Base0 + I]);
+				const float Moved = FMath::Abs(ZData[Base0 + I] - BaseData[Base0 + I]);
 				if (Moved > 0.5f) ++Count;
 				Max = FMath::Max(Max, Moved);
 			}
@@ -1252,7 +1259,7 @@ bool FHtsCarver::Carve(const FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs
 	}
 	Stats = FHtsCarveStats();
 	CarvedZ = BaseZ;                                  // z0 = z.copy(): BaseZ stays the natural ground the faces daylight against
-	FCarveJob Job(Net, Inputs, BaseZ, CarvedZ, Geo, Options, Stats);
+	HtsCarveImpl::FCarveJob Job(Net, Inputs, BaseZ, CarvedZ, Geo, Options, Stats);
 	Job.Prepare();
 	Job.Run();
 	Job.FinishStats(BaseZ, CarvedZ);
@@ -1349,13 +1356,15 @@ void FHtsCarver::ToU16(const TArray<float>& Z, const FHtsGeoRef& Geo, TArray<uin
 {
 	const int64 Count = Z.Num();
 	Out.SetNumUninitialized(Count);
+	const float* const Src = Z.GetData();
+	uint16* const Dst = Out.GetData();
 	const int64 Block = 1 << 16;
 	const int32 Blocks = static_cast<int32>((Count + Block - 1) / Block);
 	ParallelFor(TEXT("HtsToU16"), Blocks, 1, [&](int32 B)
 	{
 		const int64 From = static_cast<int64>(B) * Block;
 		const int64 To = FMath::Min(From + Block, Count);
-		for (int64 i = From; i < To; ++i) Out[i] = ToU16(Z[i], Geo);
+		for (int64 i = From; i < To; ++i) Dst[i] = ToU16(Src[i], Geo);
 	});
 }
 

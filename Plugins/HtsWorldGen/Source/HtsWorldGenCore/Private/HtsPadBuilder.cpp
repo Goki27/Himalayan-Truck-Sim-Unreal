@@ -69,14 +69,14 @@ namespace
 		return T * T * (3.0 - 2.0 * T);
 	}
 
-	/** Polygon list of an open path swept by Half (all in centimetres, local). */
+	/** Polygon list of an open path swept by HalfCm to each side (all in centimetres, local). */
 	bool Band(const TArray<FVector2d>& PathCm, double HalfCm, EPolygonOffsetEndType End, EPolygonOffsetJoinType Join, TArray<FGeneralPolygon2d>& Out)
 	{
 		if (PathCm.Num() < 2) return false;
 		FOffsetPolygon2d Off;
 		TArray<FVector2d> Path = PathCm;
 		Off.Polygons.Add(TArrayView<FVector2d>(Path.GetData(), Path.Num()));
-		Off.Offset = HalfCm;
+		Off.Offset = HalfCm * 2.0;                 // for an open path the engine's offset is the TOTAL width (measured: offset 500 cm gives a band 5 m wide), so twice the half width
 		Off.EndType = End;
 		Off.JoinType = Join;
 		Off.MiterLimit = 2.0;
@@ -120,6 +120,67 @@ namespace
 			if (Acc >= SpillM) break;
 		}
 		if (Outward.Num() < 2) Outward.Add(Rc - A.Dir * SpillM);
+	}
+
+	/** The road's end-row corners as (left, right) of the travel into the pad. */
+	void RowCorners(const FArm& A, FVector2d& OutLeft, FVector2d& OutRight)
+	{
+		const FVector2d R0 = HtsXy(A.RowP[0]), R4 = HtsXy(A.RowP[4]);
+		const FVector2d Left(-A.Dir.Y, A.Dir.X);
+		if (FVector2d::DotProduct(R0 - HtsXy(A.RowP[2]), Left) > 0.0) { OutLeft = R0; OutRight = R4; }
+		else { OutLeft = R4; OutRight = R0; }
+	}
+
+	void AddRing(const TArray<FVector2d>& RingCm, TArray<FGeneralPolygon2d>& Out)
+	{
+		if (RingCm.Num() < 3) return;
+		FPolygon2d Poly(RingCm);
+		if (Poly.IsClockwise()) Poly.Reverse();
+		Out.Add(FGeneralPolygon2d(Poly));
+	}
+
+	/** The part of an arm inside the pad as a polygon whose first edge IS the strip's end row (exact seam): the swept band of the path, offset by Half to each side, starting at the row corners. */
+	void StubRing(const FArm& A, const TArray<FVector2d>& Inward, const FVector2d& C0, TArray<FGeneralPolygon2d>& Out)
+	{
+		const int32 K = Inward.Num();
+		if (K < 2) return;
+		TArray<FVector2d> Dirs;
+		Dirs.SetNum(K);
+		for (int32 i = 0; i + 1 < K; ++i) { FVector2d D = Inward[i + 1] - Inward[i]; const double L = D.Size(); Dirs[i] = L > 1e-9 ? D / L : (i ? Dirs[i - 1] : A.Dir); }
+		Dirs[K - 1] = Dirs[K - 2];
+		TArray<FVector2d> Left, Right;
+		for (int32 i = 0; i < K; ++i)
+		{
+			FVector2d N(-Dirs[i].Y, Dirs[i].X);
+			double Scale = 1.0;
+			if (i > 0 && i + 1 < K)
+			{
+				const FVector2d N0(-Dirs[i - 1].Y, Dirs[i - 1].X), N1(-Dirs[i].Y, Dirs[i].X);
+				FVector2d M = N0 + N1;
+				const double ML = M.Size();
+				if (ML > 1e-6) { N = M / ML; Scale = FMath::Min(1.0 / FMath::Max(FVector2d::DotProduct(N, N1), 0.5), 2.0); }
+			}
+			Left.Add((Inward[i] + N * (A.Half * Scale) - C0) * CM);
+			Right.Add((Inward[i] - N * (A.Half * Scale) - C0) * CM);
+		}
+		FVector2d RL, RR;
+		RowCorners(A, RL, RR);
+		Left[0] = (RL - C0) * CM;
+		Right[0] = (RR - C0) * CM;
+		TArray<FVector2d> Ring = Left;
+		for (int32 i = K - 1; i >= 0; --i) Ring.Add(Right[i]);
+		AddRing(Ring, Out);
+	}
+
+	/** Keep-out polygon: the strip beyond its end row (a quad from the row corners outwards along the strip's own direction), so the pad ends exactly on the row line. */
+	void KeepOut(const FArm& A, const FVector2d& C0, TArray<FGeneralPolygon2d>& Out)
+	{
+		FVector2d RL, RR;
+		RowCorners(A, RL, RR);
+		const FVector2d O = -A.Dir;
+		const double Len = 6.0;
+		TArray<FVector2d> Ring = { (RL - C0) * CM, (RR - C0) * CM, (RR + O * Len - C0) * CM, (RL + O * Len - C0) * CM };
+		AddRing(Ring, Out);
 	}
 
 	/** Inserts the inner points of every end row into the ring edges that lie along that row. */
@@ -190,8 +251,29 @@ namespace
 	}
 
 	/** One pad: arms -> outline (engine polygon tools) -> triangulation -> heights, colours, aprons. Returns false when no pad can be made. */
+	double PolyArea(const TArray<FGeneralPolygon2d>& L)
+	{
+		double A = 0.0;
+		for (const FGeneralPolygon2d& P : L) { A += FMath::Abs(P.GetOuter().Area()); for (const FPolygon2d& H : P.GetHoles()) A -= FMath::Abs(H.Area()); }
+		return A / (CM * CM);
+	}
+
+	bool WantDebug(const FHtsJunction& J)
+	{
+		static bool bInit = false; static bool bOn = false; static FVector2d P;
+		if (!bInit)
+		{
+			bInit = true;
+			const FString E = FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_PAD_DEBUG"));
+			FString A, B;
+			if (E.Split(TEXT(","), &A, &B)) { bOn = true; P = FVector2d(FCString::Atod(*A), FCString::Atod(*B)); }
+		}
+		return bOn && FVector2d::Distance(P, FVector2d(J.X, J.Y)) < 1.5;
+	}
+
 	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, FPadResult& Out)
 	{
+		const bool bDbg = WantDebug(J);
 		const FVector2d C0(J.X, J.Y);
 		int32 BestCls = 99;
 		TArray<double> Halves;
@@ -207,8 +289,14 @@ namespace
 			TArray<FVector2d> In, OutW;
 			SplitArm(A, C0, In, OutW);
 			auto Local = [&](const TArray<FVector2d>& P) { TArray<FVector2d> L; for (const FVector2d& Q : P) L.Add((Q - C0) * CM); return L; };
-			Band(Local(In), A.Half * CM, EPolygonOffsetEndType::Butt, EPolygonOffsetJoinType::Round, Stubs);
-			Band(Local(OutW), A.Half * CM, EPolygonOffsetEndType::Butt, EPolygonOffsetJoinType::Miter, Spill);
+			if (bDbg)
+			{
+				UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG arm road %d atStart %d cls %d half %.2f dir (%.2f, %.2f) prof %d rowp0 (%.2f, %.2f) rowp2 (%.2f, %.2f) rowp4 (%.2f, %.2f) rowwidth %.2f inward %d pts first (%.2f, %.2f) last (%.2f, %.2f)"),
+					A.Road, A.bAtStart, A.Cls, A.Half, A.Dir.X, A.Dir.Y, A.Prof.Num(), A.RowP[0].X, A.RowP[0].Y, A.RowP[2].X, A.RowP[2].Y, A.RowP[4].X, A.RowP[4].Y,
+					FVector2d::Distance(HtsXy(A.RowP[0]), HtsXy(A.RowP[4])), In.Num(), In[0].X, In[0].Y, In.Last().X, In.Last().Y);
+			}
+			StubRing(A, In, C0, Stubs);
+			KeepOut(A, C0, Spill);
 			Inwards.Add(In);
 		}
 		Band({ FVector2d(0, 0), FVector2d(2.0, 0) }, CoreR * CM, EPolygonOffsetEndType::Round, EPolygonOffsetJoinType::Round, Stubs);
@@ -218,6 +306,8 @@ namespace
 		PolygonsOffsets(Fillet * CM, -Fillet * CM, Union, Closed, true, 2.0, EPolygonOffsetJoinType::Round, EPolygonOffsetEndType::Polygon, 10.0, 1.0);
 		if (Spill.Num() > 0 && PolygonsUnion(Spill, SpillU, true)) PolygonsDifference(Closed, SpillU, Final);
 		else Final = Closed;
+		if (bDbg) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG areas m2: stubs %.1f union %.1f closed %.1f spill %.1f final %.1f (stub polygons %d, union %d, closed %d, final %d); fillet %.1f core %.2f"), PolyArea(Stubs), PolyArea(Union), PolyArea(Closed), PolyArea(SpillU), PolyArea(Final), Stubs.Num(), Union.Num(), Closed.Num(), Final.Num(), Fillet, CoreR);
+		if (Final.Num() == 0) Final = Closed;                                     // the keep-out quads swallowed a very small pad: use the closed outline as it is
 		if (Final.Num() == 0) { Out.Why = 4; return false; }
 
 		// rings (outer + holes) in metres around the pad centre, with the inner points of the end rows inserted
