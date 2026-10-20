@@ -36,6 +36,10 @@ namespace
 		Opt.Topology.bEnabled = !FParse::Param(*Params, TEXT("NoTopology"));
 		Opt.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
 		Opt.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));
+		Opt.Link.bEnabled = !FParse::Param(*Params, TEXT("NoLink"));
+		Opt.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
+		Opt.Stack.bEnabled = !FParse::Param(*Params, TEXT("NoStack"));
+		Opt.bDeadEnds = !FParse::Param(*Params, TEXT("NoDeadEnds"));
 		FHtsMeshCells Cells(Geo);
 		FHtsMesherStats Stats;
 		FHtsRoadNetwork Prepared;

@@ -41,6 +41,10 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Mesher.Topology.bEnabled = !FParse::Param(*Params, TEXT("NoTopology"));
 	O.Mesher.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
 	O.Mesher.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));
+	O.Mesher.Link.bEnabled = !FParse::Param(*Params, TEXT("NoLink"));
+	O.Mesher.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
+	O.Mesher.Stack.bEnabled = !FParse::Param(*Params, TEXT("NoStack"));
+	O.Mesher.bDeadEnds = !FParse::Param(*Params, TEXT("NoDeadEnds"));
 }
 
 bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out, FString& OutError)

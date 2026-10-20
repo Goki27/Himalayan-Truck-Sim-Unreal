@@ -28,6 +28,10 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	double FilletM[6] = { 5.0, 5.0, 4.5, 3.5, 2.6, 2.6 };   // kerb return radius by the best class at a pad
 	FHtsDuplicateOptions Duplicates;         // roads that lie on a wider road of the data are dropped
 	FHtsStubOptions Stubs;                   // dead-end spurs and islands that are too short to be roads are removed
+	FHtsLinkOptions Link;                    // free ends that can reach a road with a sane grade join it
+	FHtsWidthOptions Widen;                  // carriageway widths for a truck
+	FHtsStackOptions Stack;                  // a road that runs over another one becomes a viaduct over the stretch
+	bool bDeadEnds = true;                   // a road that still ends in the open gets a turning area (pad with one arm) instead of a tapered tip
 	FHtsSnapOptions Snap;                    // loose road ends join the side of another road or the end that faces them
 	FHtsTopologyOptions Topology;            // road ends that meet become nodes, micro roads are contracted, every node gets a junction record
 	FHtsCollapseOptions Collapse;            // two junctions joined by a short road become one junction
@@ -47,6 +51,10 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 PadTris = 0;
 	int32 PadsRetried = 0;           // pads whose outline had to be simplified before the triangulation passed its check
 	int32 PadsEarClipped = 0;        // pads that fell back to ear clipping
+	int32 Linked = 0;                // free road ends joined to a road
+	int32 Widened = 0;               // roads made wider
+	int32 StackDecks = 0;            // viaduct decks made where a road ran over another one
+	int32 DeadEndPads = 0;           // dead ends that were given a turning area
 	int32 PadHolesPlugged = 0;       // small bare holes between a pad and the roads that run into it, paved over
 	int32 Duplicates = 0;
 	int32 StubsDropped = 0;

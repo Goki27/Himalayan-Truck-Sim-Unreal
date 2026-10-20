@@ -50,6 +50,7 @@ struct HTSWORLDGENCORE_API FHtsJunction
 	int32 Cls = 0;                      // best arm class
 	TArray<FHtsJunctionArm> Arms;
 	TArray<FHtsJunctionEnd> Ends;       // one per arm, in the same order (may be shorter in old files)
+	bool bDeadEnd = false;              // made by the mesher for a road that ends in the open: one arm, the pad is its turning area
 };
 
 class HTSWORLDGENCORE_API FHtsRoadNetwork

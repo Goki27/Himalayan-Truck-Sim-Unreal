@@ -41,7 +41,8 @@ struct HTSWORLDGENCORE_API FHtsSnapStats
 struct HTSWORLDGENCORE_API FHtsStubOptions
 {
 	bool bEnabled = true;
-	double MaxM[6] = { 20.0, 20.0, 20.0, 30.0, 40.0, 40.0 };      // longest spur that is removed, by road class
+	double MaxM[6] = { 40.0, 40.0, 40.0, 60.0, 60.0, 60.0 };      // longest spur that is removed, by road class
+	double MaxDeckM = 220.0;         // a bridge or tunnel that hangs on a node with a free end (a bridge to nowhere) is removed when shorter than this
 	double IslandFactor = 1.5;       // an island (both ends free) is removed when shorter than this times the limit
 	int32 Passes = 4;
 };
@@ -135,8 +136,69 @@ struct HTSWORLDGENCORE_API FHtsMergeStats
 	}
 };
 
+/**
+ * Road ends that lead nowhere (producer: "road ends at nowhere"): a free end joins the side of a road it can reach with a sane grade by a new piece of its own class and width.
+ * What cannot be joined stays a dead end: a short one is removed (DropDeadEndStubs), the others get a turning area (a pad with one arm, built by the mesher).
+ */
+struct HTSWORLDGENCORE_API FHtsLinkOptions
+{
+	bool bEnabled = true;
+	double ReachM[6] = { 120.0, 120.0, 100.0, 70.0, 50.0, 50.0 };   // how far a free end looks for a road to join, by class
+	double MaxGrade[6] = { 0.09, 0.09, 0.10, 0.12, 0.14, 0.14 };      // steepest link (height difference over length)
+	double MaxAngleDeg = 80.0;       // the link may turn away from the direction of the road by this much
+	double EndSnapM = 5.0;           // a foot point this close to an end of the other road joins that end
+	int32 Passes = 3;
+};
+
+struct HTSWORLDGENCORE_API FHtsLinkStats
+{
+	int32 FreeEnds = 0, Linked = 0, NoTarget = 0, TooSteep = 0, Crossed = 0;
+	double Metres = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d free ends, %d linked to a road (%.0f m of new road); attempts without a road in reach %d, too steep %d, would cross a road %d"), FreeEnds, Linked, Metres, NoTarget, TooSteep, Crossed); }
+};
+
+/**
+ * Road widths for a truck (producer, 2026-10-20: "the brown roads are a little narrow for a truck"): the data carries the real widths of single-lane village roads (3.0 m), a KrAZ is 2.65 m wide.
+ * The carriageway of every single road is at least this wide; the carve, the strips and the pads all read the width from the network, so one table moves all of them.
+ */
+struct HTSWORLDGENCORE_API FHtsWidthOptions
+{
+	bool bEnabled = true;
+	double MinM[6] = { 7.0, 6.0, 5.4, 4.8, 4.4, 3.6 };               // carriageway by class (shoulders come on top)
+};
+
+/**
+ * Stacked road legs: where a road runs over another one (a hairpin whose legs the 1:19 squeeze put on top of each other, a crossing) the ground cannot carry both: the carve buries the lower
+ * leg or leaves the upper one in the air. The upper leg becomes a viaduct deck over the stretch (padded by its abutments), the lower leg stays on the ground.
+ */
+struct HTSWORLDGENCORE_API FHtsStackOptions
+{
+	bool bEnabled = true;
+	double MinDz = 2.0;              // the upper road is at least this much above the lower one
+	double ClearM = 2.0;             // plan distance beyond the two half widths that still counts as a conflict
+	double PerMetreDz = 0.6;         // ... grows with the height difference (the slopes need room)
+	double JunctionM = 22.0;         // no conflict is looked for this close to a junction (pads blend the heights)
+	double SameRoadArcM = 45.0;      // two parts of one road conflict only when they are this far apart along it
+	double PadM = 10.0;              // the deck starts / ends this far beyond the conflict (abutments)
+	double MergeGapM = 14.0;         // two conflict stretches this close become one deck
+	double MinDeckM = 26.0;          // shorter decks are not made (and a deck is never shorter than the junction collapse limit)
+};
+
+struct HTSWORLDGENCORE_API FHtsStackStats
+{
+	int32 Widened = 0;               // roads made wider
+	int32 Flagged = 0;               // roads that have a conflict stretch
+	int32 Decks = 0;                 // decks made
+	double DeckMetres = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d roads widened; %d roads lie over another one, %d viaduct decks made (%.0f m)"), Widened, Flagged, Decks, DeckMetres); }
+};
+
 namespace HtsNetworkOps
 {
+	/** In place: every single road gets at least the carriageway width of its class. Returns the number of roads widened. */
+	HTSWORLDGENCORE_API int32 WidenRoads(FHtsRoadNetwork& Net, const FHtsWidthOptions& Options);
+	HTSWORLDGENCORE_API void MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOptions& Options, FHtsRoadNetwork& Out, FHtsStackStats& Stats);
+	HTSWORLDGENCORE_API void LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOptions& Options, FHtsRoadNetwork& Out, FHtsLinkStats& Stats);
 	HTSWORLDGENCORE_API void DropDeadEndStubs(const FHtsRoadNetwork& In, const FHtsStubOptions& Options, FHtsRoadNetwork& Out, FHtsStubStats& Stats);
 	HTSWORLDGENCORE_API void ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOptions& Options, FHtsRoadNetwork& Out, FHtsSnapStats& Stats);
 	HTSWORLDGENCORE_API int32 DropDuplicateRoads(const FHtsRoadNetwork& In, const FHtsDuplicateOptions& Options, FHtsRoadNetwork& Out);

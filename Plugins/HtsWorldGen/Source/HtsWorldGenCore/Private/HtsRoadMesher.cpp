@@ -44,8 +44,8 @@ namespace
 
 FString FHtsMesherStats::ToString() const
 {
-	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris (%d retried, %d ear clipped, %d holes plugged); %d duplicate roads, %d ends joined, %d gaps bridged, %d dead-end spurs removed, %d rounded corners, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
-		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, PadsRetried, PadsEarClipped, PadHolesPlugged, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
+	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris (%d retried, %d ear clipped, %d holes plugged); %d free ends linked, %d dead-end pads, %d roads widened, %d stack decks; %d duplicate roads, %d ends joined, %d gaps bridged, %d dead-end spurs removed, %d rounded corners, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
+		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, PadsRetried, PadsEarClipped, PadHolesPlugged, Linked, DeadEndPads, Widened, StackDecks, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
 void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)
@@ -119,6 +119,11 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		UE_LOG(LogHtsWorldGen, Log, TEXT("network after %s: %d roads, %d junctions, %.1f km (NH %.1f SH %.1f MDR %.1f ODR %.1f VIL %.1f TRK %.1f)"), Stage, N.Roads.Num(), N.Junctions.Num(), N.TotalKm(), Km[0], Km[1], Km[2], Km[3], Km[4], Km[5]);
 	};
 	Report(TEXT("input"), Cur);
+	if (Options.Widen.bEnabled)
+	{
+		const int32 NW = HtsNetworkOps::WidenRoads(Cur, Options.Widen);
+		if (Stats) Stats->Widened = NW;
+	}
 	// every stage reads Cur and writes Next (the stages take distinct in / out objects)
 	auto Topology = [&]()
 	{
@@ -180,6 +185,16 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		Report(TEXT("facing-end connections"), Cur);
 		Topology();
 	}
+	if (Options.Link.bEnabled)
+	{
+		FHtsRoadNetwork Next;
+		FHtsLinkStats LS;
+		HtsNetworkOps::LinkFreeEnds(Cur, Options.Link, Next, LS);
+		if (Stats) Stats->Linked = LS.Linked;
+		Cur = MoveTemp(Next);
+		Report(TEXT("free-end links"), Cur);
+		Topology();
+	}
 	Stubs();
 	if (Options.Merge.bEnabled)
 	{
@@ -189,6 +204,22 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		if (Stats) { Stats->BendsMerged = MS.Merged; Stats->Fillets = MS.Fillets; }
 		Cur = MoveTemp(Next);
 		Report(TEXT("bend merge"), Cur);
+	}
+	if (Options.Stack.bEnabled)
+	{
+		FHtsRoadNetwork Next;
+		FHtsStackStats SS;
+		HtsNetworkOps::MarkStackedLegs(Cur, Options.Stack, Next, SS);
+		if (Stats) Stats->StackDecks = SS.Decks;
+		Cur = MoveTemp(Next);
+		if (SS.Decks > 0)
+		{
+			FHtsRoadNetwork Rep;
+			FHtsTopologyStats TS;
+			HtsNetworkOps::RepairTopology(Cur, Options.Topology, Rep, TS);          // the new nodes where a deck starts and ends get their junction records
+			Cur = MoveTemp(Rep);
+		}
+		Report(TEXT("stacked legs"), Cur);
 	}
 	Out = MoveTemp(Cur);
 	Out.Reindex();
@@ -332,6 +363,39 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			J.Arms.Add({ Net.Roads[C.Get<0>()].Uid, C.Get<1>() ? 0 : 1 });
 			J.Arms.Add({ Net.Roads[C.Get<2>()].Uid, C.Get<3>() ? 0 : 1 });
 			Junctions.Add(J);
+		}
+		// dead ends: a road that stops in the open (no pad, no other road end within 1.5 m) gets a turning area, a pad with one arm whose disc starts just before the end row
+		if (Options.bDeadEnds)
+		{
+			for (int32 i = 0; i < NR; ++i)
+			{
+				const FHtsStrip& St = Strips[i];
+				if (St.P.Num() < 2 || St.Length < 6.0 || St.bBridge || Net.Roads[i].bTunnel || !Net.Roads[i].Structure.IsEmpty()) continue;
+				for (int32 k = 0; k < 2; ++k)
+				{
+					const bool bAtStart = k == 0;
+					if (SidePad.Contains(TPair<int32, int32>(Net.Roads[i].Uid, bAtStart ? 0 : 1))) continue;
+					const FVector3d& P = bAtStart ? St.P[0] : St.P.Last();
+					bool bMeets = false;
+					const int32 Gi = FMath::FloorToInt(P.X / G), Gj = FMath::FloorToInt(P.Y / G);
+					for (int32 di = -1; di <= 1 && !bMeets; ++di) for (int32 dj = -1; dj <= 1 && !bMeets; ++dj)
+					{
+						const TArray<FEndRef>* Cell = EndGrid.Find(FIntPoint(Gi + di, Gj + dj));
+						if (!Cell) continue;
+						for (const FEndRef& E : *Cell) { if (E.Strip != i && FVector2d::Distance(HtsXy(P), E.Pos) <= 1.5) { bMeets = true; break; } }
+					}
+					if (bMeets) continue;
+					const FVector2d Tn = bAtStart ? St.T[0] : St.T.Last();
+					const FVector2d Out = bAtStart ? -Tn : Tn;
+					const double R = FMath::Clamp(St.Half + 1.4, 3.8, 7.0);
+					FHtsJunction J;
+					J.X = P.X + Out.X * (R - 0.5); J.Y = P.Y + Out.Y * (R - 0.5); J.Z = P.Z;
+					J.R = R + 1.0; J.CoreR = R; J.W = 2.0 * St.Half; J.Cls = St.Cls; J.bDeadEnd = true;
+					J.Arms.Add({ Net.Roads[i].Uid, bAtStart ? 0 : 1 });
+					Junctions.Add(J);
+					++Stats.DeadEndPads;
+				}
+			}
 		}
 		FHtsPadBuilder::BuildAll(Net, Junctions, Geo, Strips, CutStart, CutEnd, Ground, Options, OutCells, Stats, Covered, OutPadHulls);
 	}

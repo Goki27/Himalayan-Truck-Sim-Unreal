@@ -516,7 +516,8 @@ namespace
 		for (const FArm& A : Arms) { BestCls = FMath::Min(BestCls, A.Cls); Halves.Add(A.Half); }
 		Halves.Sort([](double A, double B) { return A > B; });
 		const double Fillet = Opt.FilletM[FMath::Clamp(BestCls, 0, 5)];
-		const double CoreR = Halves.Num() > 1 ? Halves[1] : Halves[0];
+		double CoreR = Halves.Num() > 1 ? Halves[1] : Halves[0];
+		if (J.bDeadEnd) CoreR = FMath::Max(CoreR, J.CoreR);                          // the turning area of a dead end is a disc wider than the road
 
 		TArray<FGeneralPolygon2d> Stubs, Spill;
 		TArray<TArray<FVector2d>> Inwards;
@@ -1020,7 +1021,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			if (!Cell) continue;
 			for (const FEnd& E : *Cell) { if (FVector2d::Distance(E.Pos, FVector2d(J.X, J.Y)) > J.R + 1.0) continue; const int32* Owner = Claim.Find((static_cast<uint64>(E.Road) << 1) | (E.bAtStart ? 1u : 0u)); if (Owner && *Owner != ji) continue; AddArm(E.Road, E.bAtStart); }
 		}
-		if (Arms.Num() < 2) { Results[ji].Why = 1; return; }
+		if (Arms.Num() < 2 && !(J.bDeadEnd && Arms.Num() == 1)) { Results[ji].Why = 1; return; }
 		BuildPad(J, Arms, Options, Ground, OutCells, Strips, StripGrid, Results[ji]);
 	});
 	int32 Why[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
