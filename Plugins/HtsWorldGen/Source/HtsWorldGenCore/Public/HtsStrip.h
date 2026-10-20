@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsCondition.h"
+#include "HtsHeightField.h"
+#include "HtsMeshCells.h"
+#include "HtsRoadNetwork.h"
+
+/**
+ * One road swept along its centre line (port of Strip in Tools/roads/gen_roads.py): the course is resampled through a Catmull-Rom spline (finer stations in bends and on poor road),
+ * a cross-section (5 columns, or up to 13 on poor road with real potholes and crumbled edges) is swept along it, with crown, edge fall, a fold guard on the inside of tight bends,
+ * vertex normals, material vertex data (wear / edge dirt / gravel blend) and world-metre UVs.
+ */
+struct HTSWORLDGENCORE_API FHtsStrip
+{
+	const FHtsRoad* Road = nullptr;
+	int32 Idx = 0;
+	int32 Cls = 0;
+	bool bBridge = false;
+	double Skirt = 0.6;                     // apron depth under the outer edges (a bridge deck shows a girder fascia)
+	double Hw = 0.0, Half = 0.0, Crown = 0.0, Length = 0.0;
+	bool bPoor = false;
+	int32 NCol = 5;
+	bool bUseCondition = true;
+	TSharedPtr<FHtsCondition> Cond;
+
+	TArray<FVector3d> P;                    // station centres
+	TArray<double> S;                       // arclength at every station
+	TArray<FVector2d> T;                    // unit tangents
+	TArray<double> Lat;                     // lateral offset of every column
+	TArray<FVector3d> V;                    // positions, n * NCol, station-major
+	TArray<FVector3f> N;
+	TArray<FVector2f> UV;
+	TArray<FColor> C;
+
+	int32 Stations() const { return P.Num(); }
+	int32 Columns() const { return Lat.Num(); }
+	const FVector3d& Vert(int32 Station, int32 Col) const { return V[Station * Lat.Num() + Col]; }
+
+	/** Resamples the road and decides the stations. `Course` is the (possibly trimmed) 3D course to sweep. */
+	void Init(const FHtsRoad& InRoad, const TArray<FVector3d>& Course, int32 InIdx, bool bCondition);
+
+	/** Takes the height of the road's end to ZTarget, fading out over BlendM (two roads that meet at a joint must agree on its height). */
+	void PinZ(bool bAtStart, double ZTarget, double BlendM = 8.0);
+
+	/** Two roads that join end to end share the cross-section direction at the joint; T = unit direction of increasing s at that end. */
+	void SetEndTangent(bool bAtStart, FVector2d Dir);
+
+	/** Builds the cross-section grid, normals, colours, UVs. Call after PinZ / SetEndTangent. */
+	void Build();
+
+	/** The strip's end row (5 points across: outer edge, lane edge, centre, lane edge, outer edge) and its centre colours; `bAtStart` selects the first or last station. */
+	void EndRow(bool bAtStart, FVector3d OutRow[5], FColor OutColors[5]) const;
+
+	/** Adds the surface and the aprons under the outer edges to the cells, split where the road crosses a cell border. Returns the triangle count. */
+	int32 AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground) const;
+};
+
+namespace HtsStripMath
+{
+	/** Catmull-Rom through the samples; finer stations where the line turns, coarser on straights. */
+	HTSWORLDGENCORE_API void ResampleSpline(const TArray<FVector3d>& In, TArray<FVector3d>& Out);
+	HTSWORLDGENCORE_API void CurvatureRadius(const TArray<FVector3d>& P, TArray<double>& OutR);
+	/** Unit tangents; at the two ends the heading is taken over the first / last ~4 m. */
+	HTSWORLDGENCORE_API void Tangents(const TArray<FVector3d>& P, TArray<FVector2d>& OutT);
+	HTSWORLDGENCORE_API double SmoothStep(double A, double B, double X);
+}

@@ -7,6 +7,6 @@ public class HtsWorldGenEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "HtsWorldGenCore" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "ToolMenus", "Slate", "SlateCore", "Projects", "Json" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "ToolMenus", "Slate", "SlateCore", "Projects", "Json", "MeshDescription", "StaticMeshDescription", "AssetRegistry" });
 	}
 }

@@ -33,6 +33,14 @@ struct HTSWORLDGENCORE_API FHtsJunctionArm
 	int32 Side = 0;                  // 0 = the road's first point is at the pad, 1 = its last point
 };
 
+/** Where one arm's road ends at the pad (kumaon_roads.json "ends": [x, y, width, class]); the carve builds the pad polygon from these end rows. */
+struct HTSWORLDGENCORE_API FHtsJunctionEnd
+{
+	double X = 0.0, Y = 0.0;
+	double Width = 0.0;                 // carriageway width of the arm
+	int32 Cls = 0;                      // class of the arm (its shoulder widens the end row)
+};
+
 struct HTSWORLDGENCORE_API FHtsJunction
 {
 	double X = 0.0, Y = 0.0, Z = 0.0;   // centre, pad height
@@ -41,6 +49,7 @@ struct HTSWORLDGENCORE_API FHtsJunction
 	double W = 0.0;                     // widest arm
 	int32 Cls = 0;                      // best arm class
 	TArray<FHtsJunctionArm> Arms;
+	TArray<FHtsJunctionEnd> Ends;       // one per arm, in the same order (may be shorter in old files)
 };
 
 class HTSWORLDGENCORE_API FHtsRoadNetwork

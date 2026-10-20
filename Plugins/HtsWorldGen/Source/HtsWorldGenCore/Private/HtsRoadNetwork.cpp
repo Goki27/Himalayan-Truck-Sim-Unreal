@@ -135,6 +135,19 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 					}
 				}
 			}
+			const auto EndsIt = E.FindMember("ends");
+			if (EndsIt != E.MemberEnd() && EndsIt->value.IsArray())
+			{
+				for (const rapidjson::Value& En : EndsIt->value.GetArray())
+				{
+					if (En.IsArray() && En.Size() >= 4)
+					{
+						FHtsJunctionEnd End;
+						End.X = En[0].GetDouble(); End.Y = En[1].GetDouble(); End.Width = En[2].GetDouble(); End.Cls = static_cast<int32>(En[3].GetDouble());
+						J.Ends.Add(End);
+					}
+				}
+			}
 			Junctions.Add(MoveTemp(J));
 		}
 	}

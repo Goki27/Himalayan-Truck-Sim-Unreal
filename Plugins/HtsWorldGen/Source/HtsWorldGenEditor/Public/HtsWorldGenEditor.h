@@ -14,6 +14,9 @@ public:
 	static void RunPhase1(const TArray<FString>& Args);
 	static void ClearOverlay();
 
+	/** Builds the road meshes of the network file with the C++ generator and imports them as cell static meshes + actors (Hts.WorldGen.BuildRoads [network json] [carved r16]). */
+	static void BuildRoads(const TArray<FString>& Args);
+
 private:
 	void RegisterMenus();
 

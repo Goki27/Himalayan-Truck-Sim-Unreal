@@ -1,0 +1,48 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsGeoRef.h"
+#include "HtsHeightField.h"
+#include "HtsMeshCells.h"
+#include "HtsRoadNetwork.h"
+
+struct HTSWORLDGENCORE_API FHtsMesherOptions
+{
+	bool bCondition = true;                  // potholes, crumbled edges, wear (the poor stretches get a finer cross-section)
+	bool bPads = true;                       // junction surfaces
+	double PadMaxArmM = 30.0;                // an arm whose end row lies farther than this from the pad centre is not part of the pad
+	double ExtraMaxM = 24.0;                 // the most a road is cut back from its pad
+	double FilletM[6] = { 5.0, 5.0, 4.5, 3.5, 2.6, 2.6 };   // kerb return radius by the best class at a pad
+};
+
+struct HTSWORLDGENCORE_API FHtsMesherStats
+{
+	int32 Strips = 0;
+	int32 PoorStrips = 0;
+	int32 StripTris = 0;
+	int32 Pads = 0;
+	int32 PadsBuilt = 0;
+	int32 PadTris = 0;
+	int32 Trimmed = 0;
+	double TrimmedMetres = 0.0;
+	int32 JointsSquared = 0;
+	int32 CornerJoints = 0;
+	int32 Tips = 0;
+	int32 TipTris = 0;
+	double Seconds = 0.0;
+	FString ToString() const;
+};
+
+/**
+ * Builds the road meshes of a network into cells (port of the strip and junction parts of Tools/roads/gen_roads.py, junction surfaces with the engine's polygon tools):
+ * arms are cut back from every pad so that their mouths do not overlap, every road is swept (FHtsStrip), roads that meet end to end share their cross-section and height,
+ * junction surfaces are the union of the roads that run in, rounded off (kerb returns) and triangulated (FHtsPadBuilder), free ends get a tip or a cap.
+ */
+class HTSWORLDGENCORE_API FHtsRoadMesher
+{
+public:
+	/** Cut-back (m) of every pad arm, keyed by (road uid, side): see Tools/roads/gen_roads.py mouth_trims. */
+	static void ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims);
+
+	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats);
+};

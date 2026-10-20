@@ -1,0 +1,196 @@
+#include "HtsCellImport.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/StaticMeshComponent.h"
+#include "Editor.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "HtsWorldGenCore.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshAttributes.h"
+#include "StaticMeshOperations.h"
+#include "UObject/Package.h"
+
+namespace
+{
+	FString CellName(int32 Cx, int32 Cy) { return FString::Printf(TEXT("SM_RoadCell_%d_%d"), Cx, Cy); }
+
+	UMaterialInterface* LoadMaterial(const FString& Path)
+	{
+		return LoadObject<UMaterialInterface>(nullptr, *(Path + TEXT(".") + FPaths::GetBaseFilename(Path)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	/** Material of a slot: our road instance if it exists, otherwise the placeholder the Python importer used. */
+	UMaterialInterface* ResolveSlot(const FString& Prefix, const FString& Slot)
+	{
+		if (UMaterialInterface* M = LoadMaterial(Prefix + Slot)) return M;
+		const FString A = TEXT("/Game/AsphaltMat/Materials/");
+		FString Fallback;
+		if (Slot == TEXT("NH") || Slot == TEXT("SH") || Slot == TEXT("JUNCTION_NH") || Slot == TEXT("JUNCTION_SH")) Fallback = A + TEXT("MI_AsphaltMat_Inst1");
+		else if (Slot == TEXT("MDR") || Slot == TEXT("ODR") || Slot == TEXT("JUNCTION_MDR") || Slot == TEXT("JUNCTION_ODR")) Fallback = A + TEXT("MI_AsphaltMat_Inst3");
+		else if (Slot == TEXT("VIL") || Slot == TEXT("JUNCTION_VIL")) Fallback = A + TEXT("MI_AsphaltMat_Inst4");
+		else if (Slot == TEXT("TRK") || Slot == TEXT("JUNCTION_TRK")) Fallback = TEXT("/Game/TileableForestRoad/Materials/SM_Forest_Path_Base_Mat");
+		else if (Slot == TEXT("SKIRT") || Slot == TEXT("STRUCT")) Fallback = TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Concrete");
+		else Fallback = A + TEXT("MI_AsphaltMat_Inst2");
+		return LoadMaterial(Fallback);
+	}
+}
+
+int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSettings& S)
+{
+	const double T0 = FPlatformTime::Seconds();
+	TMap<int32, UMaterialInterface*> Mats;
+	for (int32 i = 0; i < HtsSlots::Count; ++i) Mats.Add(i, ResolveSlot(S.MaterialPrefix, HtsSlots::Name(i)));
+
+	TArray<FIntPoint> Keys;
+	Cells.All().GetKeys(Keys);
+	Keys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+	int32 Count = 0;
+	TArray<UPackage*> ToSave;
+	for (const FIntPoint& Key : Keys)
+	{
+		const FHtsMeshCells::FCell& C = Cells.All().FindChecked(Key);
+		const FString Name = CellName(Key.X, Key.Y);
+		UPackage* Pkg = CreatePackage(*(S.AssetFolder / Name));
+		UStaticMesh* SM = FindObject<UStaticMesh>(Pkg, *Name);
+		const bool bNew = SM == nullptr;
+		if (!SM) SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
+
+		const double Ox = Cells.GetGeo().LandscapeCornerM() + Key.X * FHtsMeshCells::CellM;
+		const double Oy = Cells.GetGeo().LandscapeCornerM() + Key.Y * FHtsMeshCells::CellM;
+		FMeshDescription MD;
+		FStaticMeshAttributes Attr(MD);
+		Attr.Register();
+		TVertexAttributesRef<FVector3f> Positions = Attr.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attr.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector2f> UVs = Attr.GetVertexInstanceUVs();
+		TVertexInstanceAttributesRef<FVector4f> Colors = Attr.GetVertexInstanceColors();
+		TPolygonGroupAttributesRef<FName> SlotNames = Attr.GetPolygonGroupMaterialSlotNames();
+		UVs.SetNumChannels(1);
+		const int32 NV = C.P.Num();
+		MD.ReserveNewVertices(NV);
+		MD.ReserveNewVertexInstances(NV);
+		TArray<FVertexInstanceID> VI;
+		VI.SetNumUninitialized(NV);
+		for (int32 v = 0; v < NV; ++v)
+		{
+			const FVertexID Vid = MD.CreateVertex();
+			Positions[Vid] = FVector3f(static_cast<float>((C.P[v].X - Ox) * 100.0), static_cast<float>((C.P[v].Y - Oy) * 100.0), static_cast<float>(C.P[v].Z * 100.0));
+			const FVertexInstanceID Iid = MD.CreateVertexInstance(Vid);
+			Normals[Iid] = C.N[v];
+			UVs.Set(Iid, 0, C.UV[v]);
+			Colors[Iid] = FLinearColor::FromSRGBColor(C.C[v]);        // the mesh build encodes to sRGB bytes again: the material reads exactly the bytes the generator wrote
+			VI[v] = Iid;
+		}
+		TArray<int32> SlotList;
+		C.TrisBySlot.GetKeys(SlotList);
+		SlotList.Sort();
+		TArray<FStaticMaterial> Materials;
+		int32 TotalTris = 0;
+		for (int32 Sl : SlotList) TotalTris += C.TrisBySlot[Sl].Num() / 3;
+		MD.ReserveNewPolygons(TotalTris);
+		MD.ReserveNewPolygonGroups(SlotList.Num());
+		for (int32 Sl : SlotList)
+		{
+			const FString SlotName = HtsSlots::Name(Sl);
+			const FPolygonGroupID G = MD.CreatePolygonGroup();
+			SlotNames[G] = FName(*SlotName);
+			UMaterialInterface** M = Mats.Find(Sl);
+			Materials.Add(FStaticMaterial(M ? *M : nullptr, FName(*SlotName), FName(*SlotName)));
+			const TArray<int32>& I = C.TrisBySlot[Sl];
+			for (int32 t = 0; t + 2 < I.Num(); t += 3)
+			{
+				if (I[t] >= NV || I[t + 1] >= NV || I[t + 2] >= NV) continue;
+				TArray<FVertexInstanceID> Tri;
+				Tri.Add(VI[I[t]]);
+				Tri.Add(VI[S.bFlipWinding ? I[t + 2] : I[t + 1]]);
+				Tri.Add(VI[S.bFlipWinding ? I[t + 1] : I[t + 2]]);
+				MD.CreatePolygon(G, Tri);
+			}
+		}
+		FStaticMeshOperations::ComputeTriangleTangentsAndNormals(MD, 0.0f);
+		FStaticMeshOperations::ComputeTangentsAndNormals(MD, EComputeNTBsFlags::Tangents | EComputeNTBsFlags::IgnoreDegenerateTriangles);
+
+		SM->GetStaticMaterials() = Materials;
+		SM->SetNumSourceModels(1);
+		FStaticMeshSourceModel& Src = SM->GetSourceModel(0);
+		Src.BuildSettings.bRecomputeNormals = false;
+		Src.BuildSettings.bRecomputeTangents = false;
+		Src.BuildSettings.bUseMikkTSpace = false;
+		Src.BuildSettings.bGenerateLightmapUVs = false;
+		Src.BuildSettings.bRemoveDegenerates = false;
+		Src.BuildSettings.bBuildReversedIndexBuffer = false;
+		FMeshNaniteSettings Nanite = SM->GetNaniteSettings();
+		Nanite.bEnabled = false;
+		SM->SetNaniteSettings(Nanite);
+		SM->bGenerateMeshDistanceField = false;
+		SM->bAllowCPUAccess = true;                  // without it the complex collision (triangle mesh) cannot be built from the render data
+		if (S.bNoRayTracing) SM->bSupportRayTracing = false;
+		UStaticMesh::FBuildMeshDescriptionsParams Params;
+		Params.bBuildSimpleCollision = false;
+		Params.bFastBuild = true;
+		Params.bAllowCpuAccess = true;
+		TArray<const FMeshDescription*> MDs;
+		MDs.Add(&MD);
+		if (!SM->BuildFromMeshDescriptions(MDs, Params))
+		{
+			UE_LOG(LogHtsWorldGen, Warning, TEXT("cell %d_%d: mesh build failed"), Key.X, Key.Y);
+			continue;
+		}
+		SM->CreateBodySetup();
+		if (UBodySetup* BS = SM->GetBodySetup())
+		{
+			BS->CollisionTraceFlag = CTF_UseComplexAsSimple;
+			BS->bDoubleSidedGeometry = true;
+			BS->bGenerateMirroredCollision = false;
+			BS->InvalidatePhysicsData();
+			BS->CreatePhysicsMeshes();
+		}
+		SM->MarkPackageDirty();
+		if (bNew) FAssetRegistryModule::AssetCreated(SM);
+		ToSave.Add(Pkg);
+		++Count;
+		if (ToSave.Num() >= 40)
+		{
+			UEditorLoadingAndSavingUtils::SavePackages(ToSave, true);
+			ToSave.Reset();
+			UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d / %d cells, %.0f s"), Count, Keys.Num(), FPlatformTime::Seconds() - T0);
+		}
+	}
+	if (ToSave.Num()) UEditorLoadingAndSavingUtils::SavePackages(ToSave, true);
+
+	int32 Actors = 0;
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (S.bSpawnActors && World)
+	{
+		TArray<AActor*> Old;
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (It->GetFolderPath().ToString().StartsWith(S.ActorFolder)) Old.Add(*It);
+		}
+		for (AActor* A : Old) World->EditorDestroyActor(A, true);
+		for (const FIntPoint& Key : Keys)
+		{
+			const FString Name = CellName(Key.X, Key.Y);
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(S.AssetFolder / Name + TEXT(".") + Name));
+			if (!Mesh) continue;
+			const FVector Origin((Cells.GetGeo().LandscapeCornerM() + Key.X * FHtsMeshCells::CellM) * 100.0, (Cells.GetGeo().LandscapeCornerM() + Key.Y * FHtsMeshCells::CellM) * 100.0, 0.0);
+			AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(Origin));
+			if (!A) continue;
+			UStaticMeshComponent* Comp = A->GetStaticMeshComponent();
+			Comp->SetStaticMesh(Mesh);
+			if (S.bNoRayTracing) { Comp->SetVisibleInRayTracing(false); }
+			Comp->SetCastShadow(false);
+			A->SetActorLabel(FString::Printf(TEXT("RoadCell_%d_%d"), Key.X, Key.Y));
+			A->SetFolderPath(FName(*S.ActorFolder));
+			++Actors;
+		}
+	}
+	UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d cell meshes, %d cell actors in %.1f s"), Count, Actors, FPlatformTime::Seconds() - T0);
+	return Count;
+}

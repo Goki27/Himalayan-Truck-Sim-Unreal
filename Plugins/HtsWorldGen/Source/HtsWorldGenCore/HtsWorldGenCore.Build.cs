@@ -7,6 +7,6 @@ public class HtsWorldGenCore : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "RapidJSON" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "RapidJSON", "GeometryCore", "GeometryAlgorithms" });
 	}
 }
