@@ -1,0 +1,20 @@
+{
+ "_note": "Landmark sites of the Uttarakhand map: real positions (lat, lon). Tools/kumaon/build_landmark_sites.py turns them into game coordinates, Tools/kumaon/place_landmarks.py sets each one back from the nearest road (and the plugin carve flattens a terrace), Tools/kumaon/ue_landmarks_region.py puts the model in the editor. Sites without their own model use the generic temple kit (KIT_HinduTemple). Positions are within a kilometre of the real place.",
+ "sites": [
+  {"name": "LM_KainchiDham", "lat": 29.4381, "lon": 79.4999, "model": "LM_KainchiDham"},
+  {"name": "Jageshwar", "lat": 29.6444, "lon": 79.8528},
+  {"name": "Bagnath_Bageshwar", "lat": 29.8383, "lon": 79.7710},
+  {"name": "Baijnath", "lat": 29.9181, "lon": 79.6128},
+  {"name": "Baleshwar_Champawat", "lat": 29.3359, "lon": 80.0933},
+  {"name": "NainaDevi_Nainital", "lat": 29.3949, "lon": 79.4547},
+  {"name": "NandaDevi_Almora", "lat": 29.5970, "lon": 79.6590},
+  {"name": "KasarDevi_Almora", "lat": 29.6523, "lon": 79.6807},
+  {"name": "Mukteshwar", "lat": 29.4742, "lon": 79.6471},
+  {"name": "Badrinath", "lat": 30.7433, "lon": 79.4938},
+  {"name": "Gangotri", "lat": 30.9947, "lon": 78.9398},
+  {"name": "HarKiPauri_Haridwar", "lat": 29.9569, "lon": 78.1699},
+  {"name": "Narsingh_Joshimath", "lat": 30.5558, "lon": 79.5644},
+  {"name": "Sangam_Rudraprayag", "lat": 30.2849, "lon": 78.9833},
+  {"name": "Devprayag", "lat": 30.1459, "lon": 78.5976}
+ ]
+}

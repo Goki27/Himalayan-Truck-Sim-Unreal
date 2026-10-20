@@ -57,6 +57,25 @@ def main():
     broad = ramp(alt, 250, 350) * (1 - ramp(alt, 1500, 1800)) * (0.35 + 0.65 * ramp(alt, 350, 700))
     conifer *= clear * (1 - 0.5 * ramp(slope, 0.9, 1.3))
     broad *= clear * (1 - 0.5 * ramp(slope, 0.9, 1.3))
+    # OpenStreetMap land cover (build_landcover.py), where the region has it: mapped forest carries trees at full strength (the altitude says which kind), fields, meadows, towns, bare rock and
+    # wetland carry none, scrub a third; unmapped land keeps the altitude-based forest with its clearings (the data is patchy in the hills)
+    lc_path = os.path.join(OUT, 'kumaon_landcover.npy')
+    if os.path.exists(lc_path):
+        lc = np.load(lc_path)
+        if lc.shape != (RES, RES): raise SystemExit('landcover raster is %s, the biome %d' % (lc.shape, RES))
+        alt_c = np.maximum(ramp(alt, 1600, 2000) * (1 - ramp(alt, 3200, 3700)), 0.35 * ramp(alt, 1000, 1150) * (1 - ramp(alt, 1600, 2000)))
+        alt_b = ramp(alt, 250, 350) * (1 - ramp(alt, 1500, 1800)) * (0.35 + 0.65 * ramp(alt, 350, 700))
+        steep = 1 - 0.5 * ramp(slope, 0.9, 1.3)
+        forest = lc == 1
+        # mapped forest: no clearing noise; where the altitude belt would be empty (mapped forest at 1,200 m is chir pine, at 3,600 m birch) a floor keeps it a forest
+        fc = np.maximum(alt_c, np.where(alt > 1000, 0.45, 0.0)) * (1 - ramp(alt, 3700, 4000)) * steep
+        fb = np.maximum(alt_b, np.where(alt <= 1600, 0.55, 0.0)) * steep
+        conifer = np.where(forest, fc, conifer); broad = np.where(forest, fb, broad)
+        scrub = lc == 2
+        conifer = np.where(scrub, 0.3 * conifer, conifer); broad = np.where(scrub, 0.3 * broad, broad)
+        none = np.isin(lc, [3, 4, 5, 6, 7])
+        conifer = np.where(none, 0.0, conifer); broad = np.where(none, 0.0, broad)
+        print('land cover applied: forest %.3f scrub %.3f none %.3f of the landscape' % (forest.mean(), scrub.mean(), none.mean()))
     under = np.clip(conifer + broad, 0, 1) * (1 - ramp(slope, 0.5, 0.9))
 
     # exclusion: roads, pads, earthworks, cliffs, high ground, district HQ centres
@@ -64,7 +83,8 @@ def main():
     allow[np.abs(z - zb) > 0.4] = 0.0                           # carved cut / fill faces and road beds
     allow[slope > 1.4] = 0.0
     allow[alt > 4000] = 0.0
-    data = json.load(open(os.path.join(OUT, 'kumaon_roads.json')))
+    rp = os.path.join(OUT, 'kumaon_roads_prepared.json')                    # the plugin's prepared network (what is really built), when the region has one
+    data = json.load(open(rp if os.path.exists(rp) else os.path.join(OUT, 'kumaon_roads.json')))
     def stamp(x, y, rad):
         c = int((x - ms.LS_CORNER) / cell); r = int((y - ms.LS_CORNER) / cell); k = int(rad / cell) + 1
         r0, r1, c0, c1 = max(0, r - k), min(RES, r + k + 1), max(0, c - k), min(RES, c + k + 1)

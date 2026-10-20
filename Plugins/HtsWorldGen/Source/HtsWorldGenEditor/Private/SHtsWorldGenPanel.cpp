@@ -7,7 +7,10 @@
 #include "Editor.h"
 #include "EditorViewportClient.h"
 #include "Framework/Docking/TabManager.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HtsCellImport.h"
@@ -137,11 +140,15 @@ namespace
 }
 
 // ================================================================================================================================================================ the tab
+TWeakPtr<SHtsWorldGenPanel> SHtsWorldGenPanel::Live;
+
 void SHtsWorldGenPanel::RegisterTab()
 {
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
 	{
-		return SNew(SDockTab).TabRole(ETabRole::NomadTab).Label(LOCTEXT("TabLabel", "HTS World Generator"))[SNew(SHtsWorldGenPanel)];
+		TSharedRef<SHtsWorldGenPanel> Panel = SNew(SHtsWorldGenPanel);
+		Live = Panel;
+		return SNew(SDockTab).TabRole(ETabRole::NomadTab).Label(LOCTEXT("TabLabel", "HTS World Generator"))[Panel];
 	}))
 		.SetDisplayName(LOCTEXT("TabName", "HTS World Generator"))
 		.SetTooltipText(LOCTEXT("TabTip", "Builds the roads of a map from its road network, checks them and shows where something is wrong."))
@@ -157,6 +164,22 @@ void SHtsWorldGenPanel::UnregisterTab()
 void SHtsWorldGenPanel::OpenTab()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(TabId);
+}
+
+bool SHtsWorldGenPanel::CaptureToFile(const FString& File)
+{
+	const TSharedPtr<SHtsWorldGenPanel> P = Live.Pin();
+	if (!P.IsValid()) { UE_LOG(LogHtsWorldGen, Warning, TEXT("panel shot: the panel is not open (Hts.WorldGen.Panel)")); return false; }
+	TArray<FColor> Pixels;
+	FIntVector Size;
+	if (!FSlateApplication::Get().TakeScreenshot(P.ToSharedRef(), Pixels, Size) || Size.X <= 0 || Size.Y <= 0) { UE_LOG(LogHtsWorldGen, Warning, TEXT("panel shot: the panel could not be captured")); return false; }
+	for (FColor& C : Pixels) C.A = 255;
+	TArray64<uint8> Png;
+	FImageUtils::PNGCompressImageArray(Size.X, Size.Y, TArrayView64<const FColor>(Pixels.GetData(), Pixels.Num()), Png);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+	const bool bOk = FFileHelper::SaveArrayToFile(Png, *File);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("panel shot: %dx%d written to %s"), Size.X, Size.Y, *File);
+	return bOk;
 }
 
 // ================================================================================================================================================================ construction

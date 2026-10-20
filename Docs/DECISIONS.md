@@ -4,6 +4,27 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-10-21
+
+**D21 World: a set of 309 km region maps, the whole landscape square is the area of interest, every tool is region-aware (2026-10-21)**
+- Producer: almost the whole of Uttarakhand now (tracks, farm roads, forest trails, dirt paths included), later Himachal, Leh-Ladakh and Nepal: "plan everything accordingly".
+- Decision: one region = one 8129 x 8129 landscape (16.256 km game = 309 km real at 1:19 / 1:10) centred on its own point; `Data/Regions/regions.json` is the registry (centre, download box,
+  extract files, status). The environment variable `HTS_REGION` makes every Python tool read `Data/Raw/osm/<region>` and write `Data/Generated/<region>`; the plugin reads the centre from its
+  settings. New region = registry entry + Geofabrik extract + SRTM tiles + one chain run (`scratch/uk_chain2.sh`: 17 minutes for Uttarakhand), the plugin run takes about a minute.
+- The area of interest of a region is the whole landscape square. The district outlines are NOT a filter: the extract's boundary relations come out with open rings when a relation lies in
+  two files (fixed in the extractor, kept as a rule), and a map should hold what lies in its square anyway (plains, Nepal, Himachal, Tibet).
+- Neighbouring regions will share their border: roads are clamped onto the landscape border (acceptance N17), the ends are kept in the register. Planned: one global frame (offset of a region = its
+  centre against a reference point, from lat / lon), shared border points so that roads meet, one World Partition data layer and one actor folder per region.
+- Others: ETS2 builds one continuous map in one frame; Microsoft Flight Simulator tiles the world by data; both keep the generation tools region-agnostic, like this.
+
+**D22 World generator: tests are measured on the real map, not only on scenarios (2026-10-21)**
+- The first run on the whole Uttarakhand data found in minutes what 107 scenarios had not: the weld pass moved road ends without moving junction arms (806 arms pointed at the wrong end of a road),
+  stacked legs next to junctions were skipped, embankments of 17 m filled a gorge over a road, the district outlines cut a hole into Garhwal. Each was fixed as a pass or a rule, with a
+  scenario that fails without it (`weld_with_junction_arms`), and recorded as issue rows I42-I48 in `HTS_WORLDGEN_PLUGIN.md`.
+- Rule: after every pass that changes roads, the acceptance suite is run on the whole region and compared with the run before (`uk_report.py`, the table of values per test); a value that
+  grows is a regression even when the test already failed. Acceptance limits of data-driven tests stay strict (0) so that the register keeps listing every offender with its position and latitude / longitude.
+- Others: studios run their world builds against golden data sets and diff the metrics per commit (build farms of open-world games); we do the same locally with `scratch/uk_out/<tag>`.
+
 ## 2026-10-20
 
 **D20 World generator: the network is prepared first, the ground follows the roads that are built (2026-10-20)**

@@ -76,6 +76,11 @@ public:
 	static int32 SpawnInstancedFromJson(const FString& JsonFile, const FString& MeshFolder, const FString& Folder, float CellSizeM,
 		float CullStartM, float CullEndM);
 
+	/** Like SpawnInstancedFromJson, but ONE actor per cell with one hierarchical instanced component per mesh (road signs: 271 meshes, a few hundred cells: the actor count is the
+	 *  number of cells, not meshes x cells). Earlier actors in Folder are removed first. Returns the number of instances, or -1 on error. */
+	UFUNCTION(BlueprintCallable, Category = "HTS|Map")
+	static int32 SpawnInstancedPerCell(const FString& JsonFile, const FString& MeshFolder, const FString& Folder, float CellSizeM, float CullStartM, float CullEndM);
+
 	/** Spawns one Water-plugin river (AWaterBodyRiver) per spline in kumaon_rivers.json ({rivers: [{name, width, pts: [[x, y, z,
 	 *  widthM], ...]}]}, game metres). The water brush is kept off the landscape (the pipeline carves the beds). Earlier rivers
 	 *  in Folder are removed first. Returns the number of rivers, or -1 on error. */

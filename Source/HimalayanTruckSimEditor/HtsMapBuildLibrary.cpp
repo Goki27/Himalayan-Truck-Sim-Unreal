@@ -550,6 +550,73 @@ int32 UHtsMapBuildLibrary::SpawnInstancedFromJson(const FString& JsonFile, const
 	return Total;
 }
 
+int32 UHtsMapBuildLibrary::SpawnInstancedPerCell(const FString& JsonFile, const FString& MeshFolder, const FString& Folder, float CellSizeM, float CullStartM, float CullEndM)
+{
+	if (!GEditor) return -1;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Text;
+	if (!World || !FFileHelper::LoadFileToString(Text, *JsonFile)) return -1;
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return -1;
+
+	TArray<AActor*> Old;
+	for (TActorIterator<AActor> It(World); It; ++It) if (It->GetFolderPath().ToString().StartsWith(Folder)) Old.Add(*It);
+	for (AActor* A : Old) World->EditorDestroyActor(A, true);
+
+	const double CellCm = static_cast<double>(CellSizeM) * 100.0;
+	TMap<FIntPoint, TMap<FString, TArray<FTransform>>> Cells;
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : Root->Values)
+	{
+		for (const TSharedPtr<FJsonValue>& V : KV.Value->AsArray())
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = V->AsArray();
+			if (A.Num() < 4) continue;
+			const FVector P(A[0]->AsNumber() * 100.0, A[1]->AsNumber() * 100.0, A[2]->AsNumber() * 100.0);
+			const FIntPoint C(FMath::FloorToInt(P.X / CellCm), FMath::FloorToInt(P.Y / CellCm));
+			const FVector S = A.Num() >= 7 ? FVector(A[4]->AsNumber(), A[5]->AsNumber(), A[6]->AsNumber()) : FVector::OneVector;
+			Cells.FindOrAdd(C).FindOrAdd(KV.Key).Add(FTransform(FRotator(0.0, A[3]->AsNumber(), 0.0), P, S));
+		}
+	}
+
+	TMap<FString, UStaticMesh*> Meshes;
+	int32 Total = 0, NumActors = 0;
+	for (TPair<FIntPoint, TMap<FString, TArray<FTransform>>>& Cell : Cells)
+	{
+		const FVector Centre((Cell.Key.X + 0.5) * CellCm, (Cell.Key.Y + 0.5) * CellCm, 0.0);
+		AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Centre));
+		if (!Actor) continue;
+		USceneComponent* Anchor = NewObject<USceneComponent>(Actor, TEXT("Anchor"));
+		Actor->SetRootComponent(Anchor);
+		Anchor->SetMobility(EComponentMobility::Static);
+		Anchor->RegisterComponent();
+		Actor->AddInstanceComponent(Anchor);
+		Actor->SetActorLocation(Centre);
+		int32 InCell = 0;
+		for (TPair<FString, TArray<FTransform>>& M : Cell.Value)
+		{
+			UStaticMesh** Found = Meshes.Find(M.Key);
+			UStaticMesh* Mesh = Found ? *Found : LoadObject<UStaticMesh>(nullptr, *(MeshFolder / M.Key + TEXT(".") + M.Key));
+			if (!Found) Meshes.Add(M.Key, Mesh);
+			if (!Mesh) { UE_LOG(LogHtsMap, Warning, TEXT("SpawnInstancedPerCell: no mesh %s"), *M.Key); continue; }
+			UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor, *(M.Key + TEXT("_Instances")));
+			H->SetupAttachment(Anchor);
+			H->SetMobility(EComponentMobility::Static);
+			H->RegisterComponent();
+			Actor->AddInstanceComponent(H);
+			H->SetStaticMesh(Mesh);
+			H->SetCullDistances(FMath::RoundToInt(CullStartM * 100.f), FMath::RoundToInt(CullEndM * 100.f));
+			H->AddInstances(M.Value, false, true);
+			InCell += M.Value.Num();
+		}
+		Actor->SetFolderPath(FName(*Folder));
+		Actor->SetActorLabel(FString::Printf(TEXT("Cell_%d_%d"), Cell.Key.X, Cell.Key.Y));
+		Total += InCell;
+		++NumActors;
+	}
+	UE_LOG(LogHtsMap, Log, TEXT("SpawnInstancedPerCell: %d instances in %d actors"), Total, NumActors);
+	return Total;
+}
+
 int32 UHtsMapBuildLibrary::SpawnRiversFromJson(const FString& JsonFile, float DepthM, float VelocityMps, const FString& Folder)
 {
 	if (!GEditor) return -1;

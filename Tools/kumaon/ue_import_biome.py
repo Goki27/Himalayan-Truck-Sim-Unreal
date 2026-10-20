@@ -1,7 +1,10 @@
 """Imports Data/Generated/kumaon_biome.png as /Game/HimalayanTruckSim/Data/Kumaon/T_HTS_KumaonBiome (linear RGBA8, no
 mips, CPU-readable for PCG). Run inside the editor."""
-import unreal
-SRC = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Generated/kumaon_biome.png'
+import json, os, unreal
+GEN = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Generated'
+_reg = GEN + '/ue_region.json'                     # {"region": "uttarakhand"}: the biome of that region folder (none: the Kumaon file)
+if os.path.exists(_reg): GEN = GEN + '/' + json.load(open(_reg))['region']
+SRC = GEN + '/kumaon_biome.png'
 DST = '/Game/HimalayanTruckSim/Data/Kumaon'
 task = unreal.AssetImportTask()
 task.set_editor_property('filename', SRC)

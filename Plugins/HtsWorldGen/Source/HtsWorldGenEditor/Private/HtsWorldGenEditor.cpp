@@ -1,5 +1,6 @@
 #include "HtsWorldGenEditor.h"
 
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "SHtsWorldGenPanel.h"
 #include "ToolMenus.h"
@@ -17,6 +18,8 @@ void FHtsWorldGenEditorModule::StartupModule()
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.ClearOverlay"), TEXT("Removes the road network overlay drawn by Hts.WorldGen.P1."),
 		FConsoleCommandDelegate::CreateStatic(&FHtsWorldGenEditorModule::ClearOverlay)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.Panel"), TEXT("Opens the dockable HTS World Generator panel."), FConsoleCommandDelegate::CreateStatic(&SHtsWorldGenPanel::OpenTab)));
+	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.PanelShot"), TEXT("Saves a picture of the open HTS World Generator panel (default: <project>/Saved/HtsWorldGen/panel.png)."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) { SHtsWorldGenPanel::CaptureToFile(Args.Num() > 0 ? Args[0] : FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/panel.png")); })));
 	SHtsWorldGenPanel::RegisterTab();
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FHtsWorldGenEditorModule::RegisterMenus));
 }

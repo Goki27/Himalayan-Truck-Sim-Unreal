@@ -31,7 +31,11 @@ public:
 	static void UnregisterTab();
 	static void OpenTab();
 
+	/** Saves a picture of the open panel as a PNG (the editor window is not needed on screen): documentation, product page, automated UI checks. False when the panel is not open. */
+	static bool CaptureToFile(const FString& File);
+
 private:
+	static TWeakPtr<SHtsWorldGenPanel> Live;
 	struct FJob;
 	using FDefectPtr = TSharedPtr<FHtsDefect>;
 	using FTestPtr = TSharedPtr<FHtsTestResult>;
