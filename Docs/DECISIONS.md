@@ -6,6 +6,21 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-21
 
+**D26 Python chain: the pad stage must not cut the main roads - three rules in finalize_roads.py (2026-10-21)**
+- Seen in a screenshot of Haldwani: a main road ended in a barrier in the middle of the city. The NH109 through Haldwani (742 m in the data) left 119 m, Dehradun / Haldwani / Kathgodam / Nainital were
+  fragments of 0.1-0.8 km, the main roads fell from 130 components (before the pads) to 1,085 after the arm stage (`[connectivity]` lines of the finalize log).
+- Found with a window run (`HTS_WINDOW=x,y,r HTS_DEBUG_PT=x,y`, 11 s) and a bridge diagnosis (`HTS_DEBUG_BRIDGES=1`: which dropped main pieces were the only link between their ends): (1) the merge of the two
+  carriageways of a divided highway leaves a 0.4 m stub at every vertex of the merged centre line (74 within 28 m of the NH109 in Haldwani): every stub made a junction node of three arms and a pad of up to
+  14 m; (2) lanes and footways join a highway every 1-2 m (1,840 village-lane pieces within 70 m of it); (3) in the arm race of a pad a 2 m piece with BOTH ends at the pad (a loop) wins against the real
+  continuation of the road (the same angle, more points first) and is dropped as a loop later: 1,015 main-road pieces of the full map were the only link of their ends.
+- Rules: `drop_micro_stubs` (pieces under 4 m with a loose end go before the junction nodes are collected), `thin_side_roads` (a lane joins a main road at least 32 / 28 / 24 m (NH / SH / MDR) from another junction),
+  `LOOP_FIRST` (a short piece with both ends at one pad is dropped before the arm race). Switches HTS_MICRO_STUB=0, HTS_SIDE_SPACING=0, HTS_LOOP_FIRST=0, HTS_MAX_ARMS.
+- Result on the whole map (plugin output uk18c against uk17e): the biggest component of all roads 997 -> 1,024 km (Almora, Rudrapur, Kotdwar, Haridwar, Roorkee in it), Haldwani + Kathgodam + Bhimtal one 9.1 km component
+  (were 0.2-0.8 km each), Dehradun 0.2 -> 4.3 km, the NH109 from the hero ramp through Kathgodam to Haldwani one chain of 1.22 km; N06 100 -> 99, G03 64 -> 76, N12 1,604 -> 1,725 (more road in towns),
+  M01-M07 slightly fewer. `Tools/region/town_connect.py <run> <maxcls> <towns>` and `comp_ends.py <run> <town>` measure it (the plain component count also splits stacked and parallel roads, read it per town).
+- Open: Nainital (0.5 km) and Mussoorie (1.4 km) are still islands; the trim stage swallows about 700 main pieces whose far end is a plain node (`[bridges] swallowed by the trim`, run with HTS_STOP_AFTER_TRIM=1); the
+  towns keep a sparse street pattern (the density cap, `DENSE_M`), the house placer still rejects steep ground.
+
 **D25 Look: exposure bias -0.4 on the level's post process volume (2026-10-21)**
 - Seen while checking the roads: every picture of the map was washed out (roads like pale concrete, grey-white sky, flat hills, snow peaks lost in haze). Cause: the sun is physically based (75,000 lux) and
   the exposure is the histogram auto exposure of the unbound PostProcessVolume, but the volume had no exposure override, so the engine default bias +1.0 applied: about 1.4 EV too bright.

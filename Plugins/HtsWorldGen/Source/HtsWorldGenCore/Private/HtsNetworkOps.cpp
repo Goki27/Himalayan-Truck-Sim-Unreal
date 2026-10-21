@@ -1277,7 +1277,8 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 						const double Tt = L2 > 1e-9 ? FMath::Clamp(FVector2d::DotProduct(HtsXy(Cp) - HtsXy(A), AB) / L2, 0.0, 1.0) : 0.0;
 						const double D = FVector2d::Distance(HtsXy(A) + AB * Tt, HtsXy(Cp));
 						const double Dz = FMath::Abs(Cp.Z - (A.Z + (B.Z - A.Z) * Tt));
-						const double Need = (0.5 * R.Width + 0.5 * Out.Roads[E.Road].Width + 3.0 + FMath::Min(Dz, 15.0)) * (C.bSameRef ? 0.7 : 1.0);        // the link of a highway to a road of its own ref may lie closer to it: a main road that ends in the open is worse than a carve that buries an edge here and there
+						const double Soft = Sr.Road == C.Target ? (E.Cls <= 2 || C.bSameRef ? 0.5 : 0.8) : (E.Cls <= 2 || C.bSameRef ? 0.7 : 1.0);
+						const double Need = (0.5 * R.Width + 0.5 * Out.Roads[E.Road].Width + 3.0 + FMath::Min(Dz, 15.0)) * Soft;        // the link of a highway may lie closer to another road than a link of a lane: a main road that ends in the open is worse than a carve that buries an edge here and there; a link that merges into the road it passes (the target) comes at a shallow angle by nature
 						if (D < Need && Dz > 1.0) { bClose = true; FHtsEndNote Nt; Nt.Uid = Out.Roads[E.Road].Uid; Nt.Side = E.Side; Nt.Pos = E.P; Nt.Cls = E.Cls; Nt.Reason = FString::Printf(TEXT("the link to road %d (%.0f m) would lie %.0f m from road %d in plan and %.0f m above or under it: the carve cannot hold both"), Out.Roads[C.Target].Uid, Lc, D, R.Uid, Dz); NoteMap.Add(static_cast<int64>(Nt.Uid) * 2 + Nt.Side, Nt); break; }
 					}
 				}

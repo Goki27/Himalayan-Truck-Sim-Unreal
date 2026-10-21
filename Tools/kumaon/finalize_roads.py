@@ -37,7 +37,7 @@ MERGE_BASE_M = 4.0
 MERGE_PER_WIDTH = 1.0          # merge distance = base + this x the widest road at the node (3 m lane -> 7 m, 7 m trunk -> 11 m)
 MERGE_MAX_M = 18.0
 PAD_CAP_M = 14.0               # pad radius never exceeds half the widest road + this
-MAX_ARMS = 6                   # a junction with more arms than this was a 50 m slab fanned from one point (11 arms in the Terai towns)
+MAX_ARMS = int(os.environ.get('HTS_MAX_ARMS', '6'))                   # a junction with more arms than this was a 50 m slab fanned from one point (11 arms in the Terai towns)
 Z_MERGE_BASE = 2.5            # two nodes join one pad only when their heights agree: this plus Z_MERGE_SLOPE x the distance (stacked hairpin legs are close in plan, 40 m apart in height)
 Z_MERGE_SLOPE = 0.2
 SPREAD_CAP_M = float(os.environ.get('HTS_SPREAD_CAP', '10.0'))           # member nodes of one pad lie within this of its centre (merging chains along a road made 300 m pads)
@@ -72,8 +72,8 @@ def _trace(out, label):
         for r in out:
             if r['cls'] > 2: continue
             p = r['pts']
-            if min(math.hypot(q[0] - DEBUG_PT[0], q[1] - DEBUG_PT[1]) for q in p) < 70.0:
-                rows.append((r['uid'], round(seg_len(p)), tuple(round(v) for v in p[0][:2]), tuple(round(v) for v in p[-1][:2])))
+            if min(math.hypot(q[0] - DEBUG_PT[0], q[1] - DEBUG_PT[1]) for q in p) < float(os.environ.get('HTS_DEBUG_R', '70')):
+                rows.append((r.get('uid', -1), round(seg_len(p)), tuple(round(v) for v in p[0][:2]), tuple(round(v) for v in p[-1][:2]), r['cls']))
         print('  [trace] %-26s %s' % (label, sorted(rows, key=lambda t: t[2])), flush=True)
 
 
@@ -99,6 +99,7 @@ def _note(loss, stage, r):
     if f is not None: f(stage, r)
 
 
+LOOP_FIRST = os.environ.get('HTS_LOOP_FIRST', '1') == '1'
 PAD_LOOP_MAX_M = 25.0               # a road whose two ends are both arms of ONE pad and which is shorter than this is a loop of a few metres: it paves a stub that sticks out of the junction
 PAD_LOOP_MAIN_MAX_M = 8.0
 
@@ -181,6 +182,81 @@ def thin_dense(roads, loss):
             for c2, m2 in per_road[ri].items(): dens[c2] -= m2
     print(f'{len(drop)} lanes thinned out of cells with more than {DENSE_M:.0f} m of road ({sum(seg_len(roads[i]["pts"]) for i in drop) / 1000:.1f} km)', flush=True)
     return [r for i, r in enumerate(roads) if i not in drop]
+
+
+SIDE_SPACING_M = {0: float(os.environ.get('HTS_SIDE_NH', '32')), 1: float(os.environ.get('HTS_SIDE_SH', '28')), 2: float(os.environ.get('HTS_SIDE_MDR', '24'))}
+                             # along a national / state / district road the lanes (class 3+) that join it keep at least this distance apart: the data of a town has a
+                             # lane, a sidewalk or a service road every 1-2 m along its highway, every one of them a junction, and the pads of all of them swallowed the highway
+                             # (the NH109 through Haldwani, 742 m in the data, was gone: 189 pieces 'inside a pad', 69 stub cascade, 58 islands)
+
+
+def thin_side_roads(roads, loss):
+    """Lanes (class 3+) that join a main road (class 0-2) closer than SIDE_SPACING_M to a junction that is already there are dropped, the more important first (the class of the lane, then the
+    class of the main road). A junction between two main roads is never dropped and keeps its neighbours away. Returns the kept roads."""
+    ends = collections.defaultdict(list)
+    for ri, r in enumerate(roads):
+        ends[tuple(r['a'])].append((ri, 0)); ends[tuple(r['b'])].append((ri, 1))
+    protect, cand = [], []
+    for k, lst in ends.items():
+        if len(lst) < 3: continue
+        cls = [roads[ri]['cls'] for ri, _ in lst]
+        host = min(cls)
+        if host > 2: continue
+        side = [(ri, sd) for ri, sd in lst if roads[ri]['cls'] > host]
+        if not side: continue
+        ri0, sd0 = lst[0]
+        p = roads[ri0]['pts'][0 if sd0 == 0 else -1]
+        minor = [(ri, sd) for ri, sd in side if roads[ri]['cls'] >= 3]
+        if len(minor) < len(side) or not minor:
+            protect.append((p[0], p[1], host))                    # a main road meets another main road here (or nothing minor): it stays and blocks its neighbourhood
+        else:
+            cand.append((host, min(roads[ri]['cls'] for ri, _ in minor), p[0], p[1], minor))
+    grid = collections.defaultdict(list)
+    G = 40.0
+    def blocked(x, y, host):
+        sp = SIDE_SPACING_M[host]
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for ax, ay, ah in grid.get((int(x // G) + di, int(y // G) + dj), ()):
+                    if math.hypot(ax - x, ay - y) < max(sp, SIDE_SPACING_M[ah]): return True
+        return False
+    for x, y, h in protect: grid[(int(x // G), int(y // G))].append((x, y, h))
+    drop = set()
+    cand.sort(key=lambda t: (t[0], t[1]))
+    for host, sc, x, y, minor in cand:
+        if blocked(x, y, host):
+            for ri, _ in minor: drop.add(ri)
+        else:
+            grid[(int(x // G), int(y // G))].append((x, y, host))
+    for ri in drop: loss['side road spacing'][roads[ri]['cls']] += 1
+    print(f'{len(drop)} lanes dropped where they joined a main road closer than {SIDE_SPACING_M[0]:.0f} / {SIDE_SPACING_M[1]:.0f} / {SIDE_SPACING_M[2]:.0f} m (NH / SH / MDR) to another junction ({sum(seg_len(roads[i]["pts"]) for i in drop) / 1000:.1f} km)', flush=True)
+    return [r for i, r in enumerate(roads) if i not in drop]
+
+
+MICRO_STUB_M = float(os.environ.get('HTS_MICRO_STUB', '4.0'))
+                             # a road piece this short with a loose end is the remnant of a carriageway pair / a footway tie (the merge of the two carriageways of a divided highway leaves a 0.4 m
+                             # stub at EVERY vertex of the merged centre line: 74 of them within 28 m of the NH109 in Haldwani): every stub made a junction node of three arms, a pad of 14 m,
+                             # and the pads of the chain swallowed the highway. They go before the nodes are collected.
+
+
+def drop_micro_stubs(roads, loss):
+    """Drops pieces shorter than MICRO_STUB_M that end in the open (an end shared with no other road), repeated until none is left. Returns the kept roads."""
+    n_total = 0
+    for it in range(6):
+        deg = collections.Counter()
+        for r in roads:
+            deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+        keep = []; n = 0
+        for r in roads:
+            if (deg[tuple(r['a'])] == 1 or deg[tuple(r['b'])] == 1) and seg_len(r['pts']) < MICRO_STUB_M:
+                loss['micro stub'][r['cls']] += 1; n += 1
+            else:
+                keep.append(r)
+        n_total += n
+        roads = keep
+        if not n: break
+    print(f'{n_total} micro stubs (under {MICRO_STUB_M:.0f} m, loose end) dropped before the junction nodes are collected', flush=True)
+    return roads
 
 
 RMIN = {0: 9.0, 1: 8.0, 2: 7.0, 3: 7.0, 4: 6.0, 5: 6.0}      # tightest centre-line radius we ask of a road (m); the sweep folds over below ~half its width
@@ -703,6 +779,11 @@ def main():
     roads, ncross, snapped = repair_network(roads)
     key_components(roads, 'after repair', max_cls=2); key_components(roads, 'after repair', max_cls=4)
     print(f'{ncross} crossings without a junction; {sum(snapped.values())} loose road ends joined to a road ahead ({dict(snapped)}); {n0} -> {len(roads)} road pieces ({time.time() - t0:.0f} s)', flush=True)
+    if os.environ.get('HTS_MICRO_STUB', '4.0') != '0':
+        roads = drop_micro_stubs(roads, thin_loss)
+    if os.environ.get('HTS_SIDE_SPACING', '1') == '1':
+        roads = thin_side_roads(roads, thin_loss)
+    _trace(roads, 'after repair and side thinning')
     terrain = Terrain()
 
     ends = collections.defaultdict(list)
@@ -849,16 +930,26 @@ def main():
             v = p[k] - cl.c[:2]
         return math.atan2(v[1], v[0])
     n_pruned = 0; n_inside = 0
+    rej = collections.Counter()                                 # why an arm was rejected, by class: 'cap' = more than MAX_ARMS accepted already, 'dup' = lies on top of an accepted arm
+    drop_why = {}
     inside_of = collections.defaultdict(list)
     loss = LossBook()                                           # stage -> class -> roads lost (and the main-road pieces themselves)
     for cl in sorted(clusters, key=lambda c: -sum(len(ends[k]) for k in c.members)):
         cand = []
+        members_set = set(cl.members)
         for k in cl.members:
             for ri, side in ends[k]:
                 if ri in dropped: continue
+                if LOOP_FIRST:
+                    # a short piece with BOTH ends at this pad is a loop (a 2 m tie between two vertices of the pad): it lay at the same angle as the real continuation of the road, won the
+                    # arm race (more points first) and was dropped as a loop later, which cut the road at the pad (1,015 main-road pieces on the full map were the only link of their ends)
+                    r_loop = roads[ri]
+                    if tuple(r_loop['a']) in members_set and tuple(r_loop['b']) in members_set and tuple(r_loop['a']) != tuple(r_loop['b']) and seg_len(r_loop['pts']) < (PAD_LOOP_MAIN_MAX_M if r_loop['cls'] <= 2 else PAD_LOOP_MAX_M):
+                        dropped.add(ri); n_inside += 1; loss['inside a pad'][r_loop['cls']] += 1; loss.note('inside a pad', r_loop); inside_of[id(cl)].append(ri); drop_why[ri] = 'loop'
+                        continue
                 a = arm_angle(ri, side, cl)
                 if a is None:                                   # a link that lies inside the pad: the pad replaces it ...
-                    dropped.add(ri); n_inside += 1; loss['inside a pad'][roads[ri]['cls']] += 1; loss.note('inside a pad', roads[ri]); inside_of[id(cl)].append(ri)
+                    dropped.add(ri); n_inside += 1; loss['inside a pad'][roads[ri]['cls']] += 1; loss.note('inside a pad', roads[ri]); inside_of[id(cl)].append(ri); drop_why[ri] = 'inside'
                 else: cand.append((prio(roads[ri]), ri, side, a))
         cand.sort(key=lambda t: t[0])
         rho = cl.r + 5.0
@@ -867,6 +958,7 @@ def main():
             r = roads[ri]
             fp = netutil.footprint_radius(r)
             ok = len(acc) < MAX_ARMS
+            why = 'cap' if not ok else 'dup'
             if ok:
                 for _, rj, sj, aj in acc:
                     if rj == ri: continue                       # both ends of one road may touch the same pad
@@ -878,7 +970,7 @@ def main():
                             ok = False; break
             if ok: acc.append((None, ri, side, a))
             else:
-                dropped.add(ri); n_pruned += 1; loss['crowded pad'][r['cls']] += 1; loss.note('crowded pad', r)
+                dropped.add(ri); n_pruned += 1; loss['crowded pad'][r['cls']] += 1; loss.note('crowded pad', r); rej[(why, r['cls'])] += 1; drop_why[ri] = 'crowded-' + why
         cl.arms = [(ri, side) for _, ri, side, _ in acc]
         if DEBUG_PT and math.hypot(cl.c[0] - DEBUG_PT[0], cl.c[1] - DEBUG_PT[1]) < 40:
             print('  cluster at (%.0f, %.0f) r %.1f members %d: %d candidates, %d accepted' % (cl.c[0], cl.c[1], cl.r, len(cl.members), len(cand), len(acc)))
@@ -903,6 +995,7 @@ def main():
                 dropped.discard(ri); restored += 1
     if restored: print(f'{restored} links inside pads that were not built are kept')
     print(f'{n_inside} links inside pads and {n_pruned} roads that gave way at crowded pads; {len(clusters)} pads kept ({time.time() - t0:.0f} s)', flush=True)
+    print('  arms rejected (reason, class): ' + ', '.join('%s %d: %d' % (k[0], k[1], v) for k, v in sorted(rej.items())), flush=True)
 
     # ---- trim every road at the pad edge
     arm_of = {}                                                 # (road, side) -> cluster index
@@ -910,9 +1003,37 @@ def main():
         for ri, side in cl.arms: arm_of[(ri, side)] = ci
     alive_ = {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in range(len(roads)) if ri not in dropped}
     key_components(roads, 'after arm pruning (before trim)', alive_, 2); key_components(roads, 'after arm pruning (before trim)', alive_, 4)
+    _trace([r for ri_, r in enumerate(roads) if ri_ not in dropped], 'after arm pruning')
+    if os.environ.get('HTS_DEBUG_BRIDGES') == '1':
+        # which dropped main-road pieces were the only link between their two ends (the ends lie in different components of what is kept)?
+        parent = {}
+        def find_(a):
+            while parent.setdefault(a, a) != a: parent[a] = parent[parent[a]]; a = parent[a]
+            return a
+        for i_, nodes_ in alive_.items():
+            if roads[i_]['cls'] > 2: continue
+            for na in nodes_:
+                ra, rb = find_(('r', i_)), find_(na)
+                if ra != rb: parent[rb] = ra
+        node_cl = {}
+        for ci_, cl_ in enumerate(clusters):
+            for k_ in cl_.members: node_cl[k_] = ('c', ci_)
+        cas = collections.Counter(); ex = collections.defaultdict(list)
+        for ri_, why_ in drop_why.items():
+            r_ = roads[ri_]
+            if r_['cls'] > 2: continue
+            na = node_cl.get(tuple(r_['a']), ('k', tuple(r_['a']))); nb = node_cl.get(tuple(r_['b']), ('k', tuple(r_['b'])))
+            if find_(na) != find_(nb):
+                cas[(why_, r_['cls'])] += 1
+                if len(ex[why_]) < 12: ex[why_].append((r_['cls'], r_.get('ref', ''), round(seg_len(r_['pts']), 1), tuple(round(v) for v in r_['pts'][0][:2]), tuple(round(v) for v in r_['pts'][-1][:2])))
+        print('  [bridges] dropped main pieces that were the only link between their ends: ' + ', '.join('%s cls %d: %d' % (k[0], k[1], v) for k, v in sorted(cas.items())), flush=True)
+        for why_, lst in ex.items():
+            for e_ in lst: print('     [bridge example] %s: cls %d %-8s len %5.1f  %s -> %s' % ((why_,) + e_), flush=True)
+    if os.environ.get('HTS_STOP_AFTER_ARMS') == '1': raise SystemExit('stopped after the arm pruning (experiment)')
     # which dropped roads (class 3+) mattered: a road whose two ends were in different components before it was dropped
     trimmed = {}
     swallowed = 0
+    swallowed_ris = []
     merge_pairs = []
     for ri, r in enumerate(roads):
         if ri in dropped: continue
@@ -930,7 +1051,7 @@ def main():
                 else: break
         q = p[keep]
         if len(q) < 2:
-            swallowed += 1; loss['trimmed away'][r['cls']] += 1; loss.note('trimmed away', r)
+            swallowed += 1; swallowed_ris.append(ri); loss['trimmed away'][r['cls']] += 1; loss.note('trimmed away', r)
             ca, cb = arm_of.get((ri, 0)), arm_of.get((ri, 1))
             if ca is not None and cb is not None and ca != cb: merge_pairs.append((ri, ca, cb))     # two pads with nothing between them: one pad
             continue
@@ -975,6 +1096,30 @@ def main():
             xy_, _ = resample(p_[:, :2], 4.0)
             trimmed[ri_] = xy_
     print(f'{swallowed} short links swallowed by pads; {len(trimmed)} roads kept ({time.time() - t0:.0f} s)', flush=True)
+    if os.environ.get('HTS_DEBUG_BRIDGES') == '1':
+        # roads swallowed by the trim that were the only link between their two ends
+        nodes_after = {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in trimmed}
+        parent_t = {}
+        def find_t(a):
+            while parent_t.setdefault(a, a) != a: parent_t[a] = parent_t[parent_t[a]]; a = parent_t[a]
+            return a
+        for i_, nodes_ in nodes_after.items():
+            if roads[i_]['cls'] > 2: continue
+            for na in nodes_:
+                ra, rb = find_t(('r', i_)), find_t(na)
+                if ra != rb: parent_t[rb] = ra
+        cas_t = collections.Counter(); ex_t = []
+        for ri_ in swallowed_ris:
+            r_ = roads[ri_]
+            if r_['cls'] > 2: continue
+            na = ('c', arm_of[(ri_, 0)]) if (ri_, 0) in arm_of else ('k', tuple(r_['a'])); nb = ('c', arm_of[(ri_, 1)]) if (ri_, 1) in arm_of else ('k', tuple(r_['b']))
+            if find_t(na) != find_t(nb):
+                kind = ('arm-arm' if na[0] == 'c' and nb[0] == 'c' else 'arm-node' if na[0] == 'c' or nb[0] == 'c' else 'node-node')
+                cas_t[(kind, r_['cls'])] += 1
+                if len(ex_t) < 14: ex_t.append((kind, r_['cls'], r_.get('ref', ''), round(seg_len(r_['pts']), 1), tuple(round(v) for v in r_['pts'][0][:2]), tuple(round(v) for v in r_['pts'][-1][:2])))
+        print('  [bridges] swallowed by the trim, the only link of their ends: ' + ', '.join('%s cls %d: %d' % (k[0], k[1], v) for k, v in sorted(cas_t.items())), flush=True)
+        for e_ in ex_t: print('     [trim example] %s: cls %d %-8s len %5.1f  %s -> %s' % e_, flush=True)
+        if os.environ.get('HTS_STOP_AFTER_TRIM') == '1': raise SystemExit('stopped after the trim (experiment)')
     key_components(roads, 'after pads/trim (before heal)', {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in trimmed}, 2)
     key_components(roads, 'after pads/trim (before heal)', {ri: [('c', arm_of[(ri, sd)]) if (ri, sd) in arm_of else ('k', tuple(roads[ri]['a' if sd == 0 else 'b'])) for sd in (0, 1)] for ri in trimmed}, 4)
     healed = heal_trimmed(roads, trimmed, clusters, arm_of, terrain)
