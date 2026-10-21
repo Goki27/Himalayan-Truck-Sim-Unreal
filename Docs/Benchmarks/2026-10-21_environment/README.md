@@ -23,6 +23,13 @@ Pictures 01-09 and 13 were taken before the exposure fix (bias +1.0) and with th
 | 17 | `17_direction_board_nh109.png` | a new bilingual board on the joined NH109 above Kathgodam (Nainital / Betalghat / Bageshwar) |
 | 18 | `18_haldwani_valley.png` | Haldwani, the valley floor with the village houses, the SH 5 road snaking in, forest on the foothills (final look) |
 | 19 | `19_nainital_exposure_before.png` | the pose of 14 with the engine default exposure bias +1.0 (new forest): pale concrete roads, grey sky, flat hills; 14 is the same frame with bias -0.4 |
+| 20 | `20_haripura_water_before.png` | the Haripura Reservoir before the water zone binding: a dry brown bed with the shore lines (no water info texture, I53) |
+| 21 | `21_haripura_water_after.png` | the same pose with water: lake, river inflow, shore foam |
+| 22 | `22_tehri_reservoir.png` | the Tehri reservoir with the road cut into its slopes, snow range behind (the whole landscape loaded) |
+| 23 | `23_temple_before_tilted.png` | Kainchi Dham before the fix: the temple lies tilted on the slope (`Rotator(0, yaw, 0)` set the pitch) |
+| 24 | `24_temple_naina_devi_after.png` | the Naina Devi temple after the fix, upright on its terrace with steps, Himalaya behind |
+| 25 | `25_haridwar_village.png` | the plains at Haridwar: village houses and shops, a river with water, forest on the foothills |
+| 26 | `26_kathgodam_forest_fixed.png` | the Kathgodam slope after the dead-tree meshes left the forest (no black blobs) |
 
 ## Reference, ours, gap, fix, proof
 

@@ -30,7 +30,10 @@ EDGE_M = 24.0                                # nothing grows this close to the l
 # species: (mesh name in /Game/HimalayanTruckSim/Vegetation/Trees, weight, scale min, scale max) - altitude weights are applied in pick_mesh()
 SPRUCE = [('CO_Spruce_Full_01', 3.0, 1.3, 2.3), ('CO_Spruce_Full_02', 3.0, 1.3, 2.3), ('CO_Spruce_Full_03', 3.0, 1.3, 2.3), ('CO_Spruce_Half_01', 0.5, 1.3, 2.0), ('CO_Spruce_Half_02', 0.5, 1.3, 2.0)]
 PINE = [('CO_Pine_%02d' % i, 1.0, 1.5, 2.3) for i in range(1, 6)]
-BROAD = [('BL_%02d' % i, 1.0, 0.8, 1.15) for i in range(1, 11)] + [('BL_G1', 0.9, 1.5, 2.3), ('BL_G2', 0.9, 1.5, 2.3)]
+BROAD = [('BL_%02d' % i, 1.0, 0.8, 1.15) for i in range(1, 11)]
+# BL_G1 / BL_G2 (Landscape Pro 'green trees': the pack's DEAD trees with a green leaf texture) were in the mix at 15 % of the broadleaf stems until 2026-10-21: their last LOD still uses the dead tree's
+# impostor texture (lod03_diffuse2), so from ~100 m they turned into flat black / brown silhouettes among the green maples. HTS_DEAD_TREES=1 brings them back (a few per cent would be right).
+if os.environ.get('HTS_DEAD_TREES') == '1': BROAD += [('BL_G1', 0.9, 1.5, 2.3), ('BL_G2', 0.9, 1.5, 2.3)]
 CROWN_CON_M, CROWN_BRO_M = 2.6, 3.4          # radius a tree keeps free (overlap of the real crowns is wanted: the forest is closed)
 # slope fall-off of the stand density (dz / dx, game metres; see build_biome.py): HTS_SLOPE_MODE=real (default) holds the forest to about 45 degrees real, =game is the first version
 S_FALL = (0.9, 1.5) if os.environ.get('HTS_SLOPE_MODE', 'real') == 'game' else (1.3, 2.2)

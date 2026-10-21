@@ -91,17 +91,17 @@ Task from the top session: overhead boards for the biggest junctions of the new 
 Made OFFLINE (Blender + Python + files). Nothing was run in Unreal, no git. The numbers below between the markers are WRITTEN BY `Tools/roads/gantry_table.py` after every run (do not type them by hand).
 
 <!-- GANTRY_RESULT_START -->
-**Last run:** road run `uk17e` (`scratch/uk_out/uk17e/net_prepared.json`), generator run 2026-10-21 06:48, roadside signs of 2026-10-21 06:38 (768 signs).
-- **20 gantries in 9 cities** (Roorkee 3, Kotdwar 3, Kashipur 3, Haridwar 3, Rudrapur 3, Haldwani 2, Rishikesh 1, New Tehri 1, Almora 1); 13 on NH and 7 on SH; 7 on dual roads; spans 17 m x9, 17.5 m x4, 24 m x7.
-- 59 board lines (52 with a Hindi word), 33 plates (13 gantries with 2 boards, 7 gantries with 1 board); names without a Hindi word: Lohaghat, Sahanpur, Sherkot.
-- `gantry_instances.json`: 984 instances of 98 meshes (147 structure, 33 plates, 804 letters / arrows / Hindi words); 1373 - 1841 triangles per gantry (mean 1597), 41 - 55 instances (mean 49).
-- 12 gantries repeat the lines of the roadside board of the same approach (`repeats` in the manifest); km numbers on the boards: 5 - 127.
-- Selection: 1956 approaches considered, 517 near a city with a plan, 52 with a valid spot; the main reasons for no spot: chain too short 211; road bends (>= 13 deg over 40 m) 143; another big junction between the gantry and its junction 51; bridge / tunnel 34.
-- **Checker** (`verify_gantry_instances.py`, run 2026-10-21 06:52): `TOTAL: 0 violations`. Measured:
+**Last run:** road run `uk18c` (`scratch/uk_out/uk18c/net_prepared.json`), generator run 2026-10-21 08:38, roadside signs of 2026-10-21 08:37 (791 signs).
+- **21 gantries in 10 cities** (Kotdwar 3, Roorkee 3, Rudrapur 3, Kashipur 3, Haldwani 3, Haridwar 2, Champawat 1, New Tehri 1, Bageshwar 1, Almora 1); 15 on NH and 6 on SH; 5 on dual roads; spans 17 m x8, 17.5 m x8, 21 m x1, 24 m x4.
+- 62 board lines (60 with a Hindi word), 36 plates (15 gantries with 2 boards, 6 gantries with 1 board); names without a Hindi word: Lohaghat, Sherkot.
+- `gantry_instances.json`: 1035 instances of 98 meshes (149 structure, 36 plates, 850 letters / arrows / Hindi words); 1416 - 1862 triangles per gantry (mean 1627), 41 - 56 instances (mean 49).
+- 20 gantries repeat the lines of the roadside board of the same approach (`repeats` in the manifest); km numbers on the boards: 4 - 147.
+- Selection: 1731 approaches considered, 522 near a city with a plan, 85 with a valid spot; the main reasons for no spot: chain too short 205; road bends (>= 13 deg over 40 m) 122; another big junction between the gantry and its junction 49; bridge / tunnel 36.
+- **Checker** (`verify_gantry_instances.py`, run 2026-10-21 08:41): `TOTAL: 0 violations`. Measured:
 
 ```
-smallest leg footprint to a road edge 3.20 .. 3.40 m (>= 3.0); structure 33 .. 999 m (>= 12); other road / pad / sign to the span 15.0 .. 183.1 m (>= 15); legs to a building 8.9 .. 304.0 m (>= 7)
-turn over 40 m 0.0 .. 12.8 deg (< 15); station before the junction 150 .. 250 m (150-260); toe-in 0.0 .. 0.0 deg; road heading vs face axis 0.0 .. 4.7 deg (<= 8); sight angle 0 .. 38 deg (<= 40); lowest board edge over the road surface 5.64 .. 6.93 m, truss 7.90 .. 9.77 m (>= 5.5); leg ground vs road centre -0.84 .. 0.38 m; leg scale 0.63 .. 0.80
+smallest leg footprint to a road edge 3.20 .. 3.40 m (>= 3.0); structure 33 .. 999 m (>= 12); other road / pad / sign to the span 15.1 .. 104.7 m (>= 15); legs to a building 7.4 .. 391.0 m (>= 7)
+turn over 40 m 0.1 .. 12.9 deg (< 15); station before the junction 152 .. 246 m (150-260); toe-in 0.0 .. 0.0 deg; road heading vs face axis 0.0 .. 4.7 deg (<= 8); sight angle 0 .. 39 deg (<= 40); lowest board edge over the road surface 5.64 .. 6.33 m, truss 7.90 .. 9.79 m (>= 5.5); leg ground vs road centre -0.85 .. 0.63 m; leg scale 0.63 .. 0.84
 ```
 <!-- GANTRY_RESULT_END -->
 
@@ -141,26 +141,27 @@ score = importance-1 destinations, number of lines, junction size (NH 3 / SH 2 /
 <!-- GANTRY_TABLE_START -->
 | id | city | J | road | span | before | lines (name km arrow) |
 |---|---|---|---|---|---|---|
-| G0001 | Roorkee | 1068 | SH 68 | 17 | 250 | Roorkee 21 L, Purkaji 37 UL, Chhutmalpur 21 UR |
-| G0002 | Rishikesh | 1648 | NH 7 | 17 | 228 | Rishikesh 7 U, New Tehri 48 U, Virbhadra 10 R |
-| G0003 | Roorkee | 2841 | SH 68 dual | 24 | 238 | Chhutmalpur 19 UL, Roorkee 27 U, Haridwar 42 U |
-| G0004 | Kotdwar | 1605 | NH 34 dual | 24 | 200 | Sahanpur 18 L, Kiratpur 10 U, Bijnor 24 U |
-| G0005 | Kashipur | 1101 | NH 734 dual | 24 | 200 | Sherkot 15 U, Kashipur 49 U, Afzalgarh 7 R |
-| G0006 | Kotdwar | 314 | NH 534 | 17.5 | 234 | Kotdwar 14 UR, Nagina 32 R, Amroha 92 R |
-| G0007 | New Tehri | 689 | NH 34 | 17.5 | 172 | Chinyalisaur 46 L, New Tehri 8 R |
-| G0008 | Roorkee | 2790 | SH 28 | 17 | 152 | Chhutmalpur 33 L, Manglaur 15 U, Roorkee 21 U |
-| G0009 | Kashipur | 1380 | NH 734 dual | 24 | 184 | Jaspur 26 L, Kashipur 34 L, Sherkot 26 U |
-| G0010 | Haridwar | 899 | NH 34 dual | 24 | 150 | Najibabad 24 L, Sahanpur 20 U, Bijnor 43 U |
-| G0011 | Haridwar | 3105 | NH 34 | 17 | 224 | Sahanpur 15 L, Kiratpur 21 U, Bijnor 35 U |
-| G0012 | Almora | 548 | NH 309B | 17.5 | 198 | Lohaghat 54 L, Almora 37 R, Nainital 85 R |
-| G0013 | Kotdwar | 979 | NH 734 dual | 24 | 208 | Nagina 10 U, Kiratpur 21 R, Amroha 65 R |
-| G0014 | Rudrapur | 2342 | SH 41 | 17 | 224 | Pantnagar 18 U, Lalkuan 17 R, Kashipur 115 R |
-| G0015 | Kashipur | 1065 | NH 734 dual | 24 | 202 | Afzalgarh 12 UL, Jaspur 39 R, Rudrapur 122 R |
-| G0016 | Rudrapur | 2587 | SH 37 | 17 | 172 | Baheri 5 L, Rudrapur 28 UR, Sambhal 127 UR |
-| G0017 | Haldwani | 2504 | SH 5 | 17 | 150 | Lalkuan 13 U, Gadarpur 24 R, Rudrapur 35 R |
-| G0018 | Rudrapur | 1194 | NH 9 | 17.5 | 214 | Majhola 19 L, Sitarganj 8 UR, Shaktigarh 22 UR |
-| G0019 | Haldwani | 2232 | SH 13 | 17 | 178 | Ramnagar 28 L, Kaladhungi 12 U, Lalkuan 29 R |
-| G0020 | Haridwar | 2261 | NH 34 | 17 | 200 | Sahanpur 18 U, Kotdwar 42 U, Nagina 38 R |
+| G0001 | Kotdwar | 391 | NH 534 | 17.5 | 188 | Haridwar 52 L, Kotdwar 5 U, Pauri 74 U |
+| G0002 | Roorkee | 1023 | NH 344 dual | 24 | 190 | Chhutmalpur 26 U, Roorkee 7 UR, Haridwar 41 UR |
+| G0003 | Roorkee | 2161 | SH 68 | 17 | 194 | Haridwar 33 UL, Kotdwar 81 UL, Roorkee 11 R |
+| G0004 | Kotdwar | 723 | NH 34 dual | 24 | 192 | Kiratpur 19 UL, Bijnor 33 UL, Haridwar 58 R |
+| G0005 | Rudrapur | 950 | NH 9 dual | 24 | 196 | Baheri 17 L, Rudrapur 38 L, Shaktigarh 20 U |
+| G0006 | Kashipur | 940 | NH 734 dual | 24 | 196 | Sherkot 14 U, Bijnor 58 U, Afzalgarh 7 R |
+| G0007 | Kotdwar | 310 | NH 534 | 17.5 | 234 | Kotdwar 13 UR, Haridwar 59 UR, Nagina 32 R |
+| G0008 | Kashipur | 1552 | NH 309 | 17.5 | 210 | Sultanpur 22 L, Shaktigarh 108 L, Kashipur 12 U |
+| G0009 | Champawat | 588 | NH 9 | 17.5 | 236 | Bhowali 91 U, Haldwani 147 U, Gangolihat 52 UR |
+| G0010 | Roorkee | 1436 | NH 334A | 17.5 | 152 | Laksar 4 L, Manglaur 18 R, Roorkee 29 R |
+| G0011 | New Tehri | 676 | NH 34 | 17.5 | 166 | Chinyalisaur 46 L, New Tehri 9 R |
+| G0012 | Kashipur | 1546 | NH 309 | 17.5 | 194 | Bajpur 28 L, Kashipur 21 U, Jaspur 40 R |
+| G0013 | Haldwani | 2343 | SH 5 | 17 | 154 | Dineshpur 21 L, Kashipur 61 L, Haldwani 14 U |
+| G0014 | Rudrapur | 2261 | SH 37 | 17 | 170 | Baheri 4 L, Rudrapur 25 UR, Haldwani 55 UR |
+| G0015 | Rudrapur | 1363 | NH 9 dual | 21 | 162 | Rampur 8 L, Gadarpur 30 U, Haldwani 62 U |
+| G0016 | Haldwani | 2181 | SH 10 | 17 | 246 | Bhowali 24 UL, Haldwani 66 UL, Almora 35 R |
+| G0017 | Haldwani | 2793 | SH 40 | 17 | 236 | Sitarganj 14 U, Shaktigarh 9 R, Rudrapur 58 R |
+| G0018 | Bageshwar | 1876 | SH 60 | 17 | 186 | Bageshwar 18 L, Berinag 45 UR, Pithoragarh 94 UR |
+| G0019 | Almora | 651 | NH 309B | 17.5 | 246 | Gangolihat 53 UL, Lohaghat 55 UR, Bhimdatta 126 UR |
+| G0020 | Haridwar | 2210 | NH 34 | 17 | 188 | Kiratpur 21 UL, Bijnor 34 UL, Haridwar 56 R |
+| G0021 | Haridwar | 1949 | NH 34 | 17 | 174 | Haridwar 62 U, Kiratpur 15 R, Bijnor 29 R |
 <!-- GANTRY_TABLE_END -->
 
 ## Regenerate (after every new road run: `--tag <run>`, e.g. `uk16`, `uk17`)

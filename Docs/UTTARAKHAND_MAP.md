@@ -9,12 +9,12 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 | Layer | Source | Amount | Tool |
 |---|---|---|---|
 | Ground | SRTM 1 arcsec, 20 tiles | 8129 x 8129 vertices of 2 m, 11-779 m game height | `Tools/kumaon/build_heightmap.py` |
-| Roads | OSM highways trunk ... track | 66,823 pieces, 19,744 junction pads, 1,620 km game (NH 140, SH 127, MDR 83, ODR 399, VIL 733, TRK 138) -> 27,962 roads, 16,290 pads after the plugin; 2,662 mesh cells | python chain + plugin |
+| Roads | OSM highways trunk ... track | 66,823 pieces, 19,744 junction pads, 1,620 km game (NH 140, SH 127, MDR 83, ODR 399, VIL 733, TRK 138) -> 27,483 roads, 16,046 pads after the plugin; 2,678 mesh cells | python chain + plugin |
 | Structures | roads x rivers, deep fills, stacked legs | 28 tunnels, 832 viaducts, 935 river bridges, 296 water decks | `structures.py`, plugin passes |
-| Road furniture | barriers, walls, posts | 1,291 cells, 3.2 million triangles | `Tools/roads/barriers.py` |
+| Road furniture | barriers, walls, posts | 1,311 cells, 3.2 million triangles | `Tools/roads/barriers.py` |
 | Rivers, lakes | OSM waterways, water polygons | 632 river splines, 325 lakes (Water plugin bodies with the plugin's own materials) | `build_rivers.py`, `build_lakes.py`, `ue_build_rivers.py` |
-| Signs | places + refs + roads | 768 boards in 149 cells (Hindi + English), kit of 298 meshes | `Tools/roads/gen_sign_manifest.py` (ROAD_SIGNS.md), `ue_sign_kit_import.py` |
-| Gantries | the biggest junction approaches of 10 cities | 20 overhead gantries (984 instances of 98 meshes, 13 on NH and 7 on SH, 59 bilingual board lines; Dehradun has none: the roads round it are thinned) | `Tools/roads/gen_gantries.py` (ROAD_SIGNS_GANTRY.md), `ue_gantry_import.py` |
+| Signs | places + refs + roads | 791 boards (Hindi + English), kit of 298 meshes | `Tools/roads/gen_sign_manifest.py` (ROAD_SIGNS.md), `ue_sign_kit_import.py` |
+| Gantries | the biggest junction approaches of 10 cities | 21 overhead gantries (1,035 instances of 98 meshes, Kotdwar, Roorkee, Rudrapur, Kashipur, Haldwani 3 each; Dehradun has none yet) | `Tools/roads/gen_gantries.py` (ROAD_SIGNS_GANTRY.md), `ue_gantry_import.py` |
 | Land cover | OSM landuse / natural | 53,558 polygons: forest 27 %, farmland 1.6 %, built-up 1 % of the landscape | `Tools/osm/pbf_extract.py` -> `build_landcover.py` |
 | Biome, ground | altitude + slope + land cover; roads, cuts | 4096 px textures `T_HTS_KumaonBiome` (conifer, broadleaf, undergrowth, allowed) and `T_HTS_KumaonGround` (road edge distance, farmland, built-up, bare + cuts), BC7 | `build_biome.py`, `build_ground.py`, `ue_import_biome.py` |
 | Forest | biome + carved heights, clear of water, houses, terraces | 922,000 trees (494,000 conifer, 428,000 broadleaf, 22 meshes), 15,000 instanced components, cull 2.2-2.8 km; the limits follow the REAL slope (`HTS_SLOPE_MODE=real`, default; `game` = first version) | `build_forest.py`, `ue_forest_meshes.py`, `ue_forest_bake.py` (D23) |
@@ -22,7 +22,7 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 | Landscape paint + grass | biome + ground masks, slope, altitude | Landscape Pro rock / litter / dirt / grass photoscans, snow, fields, canopy colour far away; 4 landscape grass types | `ue_landscape_material.py`, `ue_grass_types.py` |
 | Places | OSM place nodes | 19,772: 17 cities, 123 towns, 3,790 villages, 13,226 hamlets, 434 peaks, 436 passes | `build_places.py` |
 | Landmarks | `Data/Regions/<region>/landmarks.json` | 15 temples (Kainchi Dham with its own model), terraces carved by the plugin | `build_landmark_sites.py`, `place_landmarks.py`, `ue_landmarks_region.py` |
-| Villages | places + roads + the Indian pack | 27,685 houses, shops, stalls along the roads of 5,205 places | `build_villages.py`, `ue_villages_import.py` |
+| Villages | places + roads + the Indian pack | 28,889 houses, shops, stalls along the roads of 5,236 places | `build_villages.py`, `ue_villages_import.py` |
 | Not yet | | trail layer (28,600 OSM paths and footways are in `roads.json`), buildings from OSM footprints (741,000 centroids in `buildings.npz`, the hills are barely mapped), farm terraces, rocks / boulders along the roads, undergrowth by the B channel, traffic | |
 
 ## Build it again (about 35 minutes of machine time, one command per step; `Tools/region/` holds reference copies of the scripts, the working copies live in `scratch/`)
@@ -32,7 +32,7 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 3. **Plugin run** (`run_gen_region.sh <tag> <network json>`, 64 seconds, 8 GB): prepares the network, carves the ground, builds 2,661 cells, writes `scratch/uk_out/<tag>/` (carved.r16, net_prepared.json, cells, quality.json = the
    defect register with lat / lon, quality.tests.json = the 39 acceptance tests). `uk_report.py <dir>` prints the tables; `-MaxExamples=N` lists every offender of a test.
 4. **Furniture** (`run_furn.py <net_prepared> <carved.r16> <out>`, 5 minutes), then **the editor** (`editor_import_uk.sh <tag> <furniture dir>`, 12 minutes: cells, landscape, furniture, water bodies, light region, camera) and
-   `water_fix_uk.py` for the water materials.
+   the water materials and the zone binding come with `ue_build_rivers.py` (`ue_water_fix.py`; without the binding no water renders, see HTS_WORLDGEN_PLUGIN.md I53).
 5. **Environment** (`env_prep.sh`: places, land cover, biome, then `build_ground.py` and `build_forest.py --r16 <run>/carved.r16` (25 s); then in the editor `ue_import_biome.py` (both textures),
    `ue_build_tree_materials.py`, `ue_tree_lods.py`, `ue_forest_meshes.py`, `ue_forest_bake.py`, `build_rocks.py` + `ue_rock_meshes.py` + `ue_rocks_bake.py`, `ue_grass_types.py`, `ue_landscape_material.py`, `ue_landmarks_region.py`, `ue_villages_import.py`, `ue_sign_kit_import.py`).
    The landmark placement must run BEFORE step 3 (the plugin carve reads `landmark_placements.json` from the region folder and flattens the terraces). The forest is baked from the carved
@@ -42,12 +42,13 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 
 ## How to judge a run
 `uk_report.py`, `pick_sites.py <quality.json> <kind>` (sites to look at), `montage_net.py` (top-down pictures with the network), `pv_at.py` (offline 3D view of a spot), `xsec.py` (carved against natural ground along a line),
-`net_connect.py` / `ref_connect.py` (is the highway connected), the editor screenshot tool `Tools/shot.py`, and the panel picture `Hts.WorldGen.PanelShot`. Acceptance values of the last run (uk17e, the one in the editor): 22 of 39 tests fail with small
-counts (HTS_WORLDGEN_PLUGIN.md, issue rows I31-I51): 100 main road ends in the open (about 25 have no road within 600 m in OpenStreetMap), 64 buried or floating spots, 1,600 bends tighter than half the road width (most within
+`net_connect.py` / `ref_connect.py` (is the highway connected), the editor screenshot tool `Tools/shot.py`, and the panel picture `Hts.WorldGen.PanelShot`. Acceptance values of the last run (uk18c, the one in the editor): 22 of 39 tests fail with small
+counts (HTS_WORLDGEN_PLUGIN.md, issue rows I31-I52): 99 main road ends in the open (about 40 have no road within 600 m in OpenStreetMap), 76 buried or floating spots, 1,725 bends tighter than half the road width (most within
 10 % of it), pad overlaps (invisible: same material), short bridge decks that leave a fill ridge (I46).
 
 ## Known limits and the next steps
-- Highways that end in the open: 100 main road ends (acceptance N06, 119 before the plugin joined broken highways, HTS_WORLDGEN_PLUGIN.md I51), of them about 25 are real data ends (at the border of the map or where the data stops), the others broken chains at compressed hairpins or links that the carve could not hold: I50 has the diagnosis (the NH109 above Kathgodam, 945 / 3554, is one road again) and the debugging recipe (a 10 s window run of the finalize step).
+- Highways that end in the open: 99 main road ends (acceptance N06, 119 before the plugin joined broken highways, HTS_WORLDGEN_PLUGIN.md I51), of them about 25 are real data ends (at the border of the map or where the data stops), the others broken chains at compressed hairpins or links that the carve could not hold: I50 has the diagnosis (the NH109 above Kathgodam, 945 / 3554, is one road again) and the debugging recipe (a 10 s window run of the finalize step).
+- Town roads (D26): the main roads of the towns are kept now (Haldwani + Kathgodam + Bhimtal are one 9 km network, Dehradun 4 km, the NH109 hero road runs unbroken from the ramp above Kathgodam to Haldwani); Nainital (0.5 km) and Mussoorie (1.4 km) are still islands, the trim stage of `finalize_roads.py` swallows about 700 main pieces whose far end is a plain node (`HTS_STOP_AFTER_TRIM=1 HTS_DEBUG_BRIDGES=1` lists them). `Tools/region/town_connect.py <run> 4 "Nainital,Haldwani"` measures a town.
 - Towns are thin: the density cap of the Python stage keeps about 600 m of road per 256 m cell, so Dehradun (118 km of streets in one game square kilometre in the data) keeps its main roads only. The cap is a number in `finalize_roads.py`.
 - Houses are placed by type and population (OpenStreetMap has few buildings in the hills); they use the producer's models, three of the pack's meshes (House_Village_A, Shop_B, Shop_Kiosk_A, Shop_PaanKiosk_A) have no textures and are not used.
 - Cut and fill faces of the road carve (|carved - natural| > 0.4 m, 24 % of the Nainital hills, 13 % of the whole map): cuts deeper than 2.5 m and fills higher than 6 m stay bare (no trees, bare-earth paint), the rest grows trees again (`HTS_CARVE_TREES`). Deep cuts of the hairpin roads remain big brown faces.
@@ -55,6 +56,8 @@ counts (HTS_WORLDGEN_PLUGIN.md, issue rows I31-I51): 100 main road ends in the o
   streams the instanced cells with the region loaded; a packaged build needs the HLOD of the forest cells (D5) and `r.Streaming.PoolSize` in DefaultEngine.ini (the editor session was set to 6000 MB by hand).
 - The field patches are voronoi cells (a hexagon pattern shows from the air): replace with the farmland polygons of OpenStreetMap plus terrace stripes along the contours.
 - Neighbouring regions: roads end at the landscape border (the plugin clamps them there); a shared frame and shared border points are planned (D21).
+- Pitfall (2026-10-21): `unreal.Rotator(a, b, c)` takes (ROLL, PITCH, YAW) in Python (C++ `FRotator` is pitch, yaw, roll): `Rotator(0, yaw, 0)` tipped all 15 temple landmarks over by their heading (a flat white slab at Narsingh, Kainchi Dham lying on the slope) and nobody saw it for a day. Always use `unreal.Rotator(roll=0.0, pitch=0.0, yaw=...)`; look at one of every kind of placed object (temple, sign, gantry, house) from the front after an import, not only the aerial.
+- Pitfall (2026-10-21): a water body that is not registered with the `WaterZone` renders nothing (the zone makes no info texture): `ue_water_fix.py` sets `water_zone_override` on every body; check `scratch/water_diag.py` after a refresh, and look at a lake before you call a refresh done.
 - Pitfall (2026-10-21): never delete and recreate an asset that other assets reference (the needle material instances of the spruces, the grass types of the landscape material): the references turn
   into empty slots without a message; the spruces rendered with the grey default material (pale, faceted trees) until the slot was set again. The tool scripts update such assets in place; after any
   rebuild run a scan for empty material slots (`Tools/kumaon/ue_scan_empty_materials.py`: every static mesh of Vegetation/Trees, Indian/Village, Roads/Signs/Kit, Landmarks).

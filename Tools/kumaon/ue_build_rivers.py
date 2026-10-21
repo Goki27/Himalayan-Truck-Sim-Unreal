@@ -27,5 +27,6 @@ n = unreal.HtsMapBuildLibrary.spawn_rivers_from_json(GEN + '/kumaon_rivers.json'
 print('rivers', n, '%.0f s' % (time.time() - t0))
 m = unreal.HtsMapBuildLibrary.spawn_lakes_from_json(GEN + '/kumaon_lakes.json', 'Water/Lakes')
 print('lakes', m, '%.0f s' % (time.time() - t0))
+exec(open('D:/HimalayanTruckSim_UE/HimalayanTruckSim/Tools/kumaon/ue_water_fix.py').read())      # materials + the zone binding (without it no water renders)
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
 print('saved %.0f s' % (time.time() - t0))

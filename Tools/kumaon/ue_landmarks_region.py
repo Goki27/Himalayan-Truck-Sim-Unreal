@@ -16,6 +16,9 @@ world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_wor
 if world is None or not world.get_path_name().startswith('/Game/HimalayanTruckSim/Maps/Kumaon'):
     raise RuntimeError('the map is not open')
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+# World Partition: the landmarks of an earlier run that lie outside the loaded region are not in the level until they are loaded; loading them first keeps the run repeatable (no duplicates)
+wp = unreal.WorldPartitionBlueprintLibrary
+wp.load_actors([d.guid for d in wp.get_actor_descs() if str(d.label).startswith('LM ')])
 old = [a for a in eas.get_all_level_actors() if str(a.get_folder_path()).startswith(FOLDER)]
 for a in old: eas.destroy_actor(a)
 print('old landmark actors removed:', len(old))
@@ -27,7 +30,7 @@ for p in places:
     if mesh is None:
         print('no mesh', path); continue
     loc = unreal.Vector(p['x'] * 100.0, p['y'] * 100.0, (p['z'] - SINK_M) * 100.0)
-    a = unreal.EditorLevelLibrary.spawn_actor_from_object(mesh, loc, unreal.Rotator(0.0, p['yaw'], 0.0))
+    a = unreal.EditorLevelLibrary.spawn_actor_from_object(mesh, loc, unreal.Rotator(roll=0.0, pitch=0.0, yaw=float(p['yaw'])))        # KEYWORDS: the positional order of unreal.Rotator is (roll, pitch, yaw): (0, yaw, 0) tipped all 15 temples over by their heading (found 2026-10-21)
     if a is None: continue
     a.set_actor_label('LM %s' % p['name'])
     a.set_folder_path(FOLDER)
