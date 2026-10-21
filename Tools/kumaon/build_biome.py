@@ -87,7 +87,13 @@ def main():
 
     # exclusion: roads, pads, earthworks, cliffs, high ground, district HQ centres
     allow = np.ones((RES, RES), np.float32)
-    allow[np.abs(z - zb) > 0.4] = 0.0                           # carved cut / fill faces and road beds
+    # carved ground: the road bed and its earthworks stay clear. HTS_CARVE_TREES=1 (default) lets the forest grow back on the outer parts: a cut deeper than 2.5 m (where the ground paint turns bare, build_ground.py)
+    # and a fill higher than 6 m stay bare, everything between 0.4 and those limits is vegetated (a quarter of the Nainital hills is carved by more than 0.4 m, 17 % by more than 2 m).
+    dz = z - zb
+    if os.environ.get('HTS_CARVE_TREES', '1') == '1':
+        allow[(dz < -2.5) | (dz > 6.0)] = 0.0
+    else:
+        allow[np.abs(dz) > 0.4] = 0.0                           # the first version: every carved texel clear
     allow[slope > S_ALLOW] = 0.0
     allow[alt > 4000] = 0.0
     rp = os.path.join(OUT, 'kumaon_roads_prepared.json')                    # the plugin's prepared network (what is really built), when the region has one

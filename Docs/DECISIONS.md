@@ -6,6 +6,13 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-21
 
+**D25 Look: exposure bias -0.4 on the level's post process volume (2026-10-21)**
+- Seen while checking the roads: every picture of the map was washed out (roads like pale concrete, grey-white sky, flat hills, snow peaks lost in haze). Cause: the sun is physically based (75,000 lux) and
+  the exposure is the histogram auto exposure of the unbound PostProcessVolume, but the volume had no exposure override, so the engine default bias +1.0 applied: about 1.4 EV too bright.
+- Decision: `override_auto_exposure_bias` on, `auto_exposure_bias` -0.4 (tested -0.6 and -0.3 in five views: forest floor, hero road, valley, aerial, gantry; -0.6 crushes the shaded cut faces, -0.3 differs little).
+  Pictures 14 / 19 of the benchmark folder are the same frame before and after. A packaged build reads the same volume; a game camera that goes through a tunnel or a night scene needs its own volume.
+- Not done: colour grading (a LUT per region / season), vignette, the sky (low sun in the south-west), per-biome fog. Others: ETS2 and SnowRunner grade each region by hand, The Bus ships weather presets.
+
 **D24 Roads: a highway that cannot reach its other half by a drivable grade joins it by a steep one instead of ending in the open (2026-10-21)**
 - Producer: "fix all the roads, check them" - the NH109 above Kathgodam, the hero road of the showcase, ended in a turning disc 78 m below its own other half; 121 main road ends were open on the
   whole map. The 1:19 / 1:10 squeeze puts the real switchbacks (1,700 real m) into about 80 m of plan; the Python router found no path for 64 main roads and the cleaning removed the remnant.
@@ -40,9 +47,9 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   slopes are ~1.9x the real ones (1:19 horizontal, 1:10 vertical), a 35 degree forest in reality is a 53 degree face here, and the forest stopped at 54 degrees game = 36 real. Second cause: every district
   HQ cleared a 220 m disc (440 m = 8 km of real ground) and every town 90 m for "the town that comes later", although houses and roads clear their own ground. Now `build_biome.py` / `build_forest.py`
   limit the forest by the REAL slope (`HTS_SLOPE_MODE=real`, default: thinning from 1.3 to 2.0 dz/dx, never above 2.1 = 65 degrees game / 45 real; `=game` is the first version), town centres keep 45 m / 25 m,
-  and the landscape paints rock from 65 to 78 degrees game (RockSlopeStart 0.58, Full 0.80) with less rock under tree cover (RockUnderForest 0.85). 897,000 trees (487,000 conifer, 410,000 broadleaf; was
-  635,000), GPU 19-24 ms in the densest views (was 17-24). Pictures 13 / 14 of the benchmark folder (before / after). Cut and fill faces of the road carve stay bare by design (|carved - natural| > 0.4 m:
-  23 % of the Nainital hills): a revegetation rule for their outer parts is the next step.
+  and the landscape paints rock from 65 to 78 degrees game (RockSlopeStart 0.58, Full 0.80) with less rock under tree cover (RockUnderForest 0.85). 922,000 trees (494,000 conifer, 428,000 broadleaf; was
+  635,000), GPU 19-24 ms in the densest views (was 17-24). Pictures 13 / 14 of the benchmark folder (before / after). Cut and fill faces of the road carve: a cut deeper than 2.5 m and a fill higher than 6 m stay bare, the outer parts grow trees again (`HTS_CARVE_TREES=0` restores the first version, every
+  texel carved by more than 0.4 m clear; 24 % of the Nainital hills are carved by more than 0.4 m).
 
 **D21 World: a set of 309 km region maps, the whole landscape square is the area of interest, every tool is region-aware (2026-10-21)**
 - Producer: almost the whole of Uttarakhand now (tracks, farm roads, forest trails, dirt paths included), later Himachal, Leh-Ladakh and Nepal: "plan everything accordingly".

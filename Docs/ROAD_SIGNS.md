@@ -1,0 +1,168 @@
+# Road signs (Indian direction boards) - state 2026-10-21
+
+Producer request: "signs or boards like Almora 15, a big board where written Almora Haldwani ... and put them in the actual location".
+Everything here was made OFFLINE (Blender + Python + files). Nothing was imported into Unreal; the editor was not touched.
+Two parts: **Region sign kit** (below, the one to use for every map) and **Phase 1, Kumaon** (one FBX per sign, still in `Data/Furniture`, older).
+
+# Region sign kit: data-driven signs for every map
+
+Nothing is placed by hand. One script turns the OSM data + the prepared road network + the carved ground of a region into a sign manifest; the signs are assembled from ~190 shared kit meshes by
+instancing (a board = 1 frame mesh + letter / arrow / Hindi-word instances), so there is no FBX per sign and any text of any region works.
+
+## Files
+| File | What |
+|---|---|
+| `Tools/roads/gen_sign_manifest.py` | the generator (numpy only, offline): OSM places / refs -> destinations + real km -> verge placement -> kit layout -> manifest + instance list. Helpers `signlib.py` (network, routing, verge search), `signlayout.py` (text -> kit parts, instance maths) |
+| `Tools/roads/verify_manifest.py` | independent check of a manifest against network, ground and water; exit code 1 if anything fails |
+| `Tools/blender/make_sign_kit.py` | Blender: `build_kit(dir)` (frames, plates, shields, letters, arrows), `build_words(json, dir)` (Hindi words), `assemble_sign(...)` (test assembly in a scene) |
+| `Tools/blender/hindi_outlines.ps1` | Hindi shaping with Windows' own text engine (WPF, font Nirmala UI Bold), offline, called by the generator |
+| `Data/Furniture/SignKit/` | the kit: 298 FBX (187 kit meshes + 111 Hindi words) + `kit_manifest.json` (sizes, letter advances, layout numbers) + `words_manifest.json`; 5.7 MB |
+| `Data/Regions/<region>/signs_overrides.json` | optional, per region: importance / Hindi spelling / skip for single place names (exists for `uttarakhand`) |
+| `Data/Regions/<region>/signs_manifest.json` ... | output of a run (see below) |
+
+## Rebuild for a region (new map, or after the roads / ground changed)
+```
+python -I Tools/roads/gen_sign_manifest.py --region uttarakhand --tag <run>          # <run> = scratch/uk_out/<run>/{net_prepared.json, carved.r16} (run_gen_region.sh) or scratch/dev_out/..._<run>; or --net F --ground F; --osm defaults to Data/Raw/osm/<region>
+     # writes Data/Regions/<region>/: signs_manifest.json, signs_instances.json, hindi_words.json, signs_report.json, signs_unplaced.json (--out DIR to put them elsewhere)
+# Blender (MCP or text editor), only the Hindi words are new per region:
+exec(open('Tools/blender/make_sign_kit.py').read()); build_words('Data/Regions/<region>/hindi_words.json', 'Data/Furniture/SignKit')
+python -I Tools/roads/verify_manifest.py Data/Regions/<region>/signs_manifest.json --net <net_prepared.json> --ground <carved.r16>      # must end with 0 violations
+```
+The region centre comes from `Data/Regions/regions.json` (same projection as `Tools/kumaon/geo.py`). `build_kit(dir)` is only needed when the kit design changes (letter size, plate sizes ...).
+The kit is the same for all maps; Himachal / Ladakh / Nepal need only their OSM folder (`Tools/osm/pbf_extract.py`), prepared network and carved ground. Nepali names (`name:ne`) are used where OSM has no Hindi name.
+Needs Windows for the Hindi words (WPF); without it the generator prints a warning and writes Latin-only boards.
+
+## What the generator does (rules)
+- **Destinations**: OSM `place` nodes (city / town / village / hamlet) with a Latin name (diacritics stripped), importance 1 = district HQ or big city, 2 = town, 3 = village of 5 000+ people, 4 = never. The OSM extract has no wikidata,
+  few population tags and no `admin_centre` nodes, so the type decides and a city / town named like its district is the HQ; `signs_overrides.json` corrects single places.
+- **Direction board** at every junction approach on an NH / SH (and a big MDR with company): the nearest town of every exit + the nearest big city beyond it, at most 3 lines, at least 2 exits that reach a destination, at least one of them on
+  NH / SH / MDR (`--min-main-exits 2`: only junctions of three numbered roads); arrows by the turn angle (U, UL, UR, L, R); 80-150 m before the junction. Junction arms whose road end is not at the junction are skipped (see limits). **km = path length over the prepared network x 19 / 1000** (odometer rule, producer 2026-10-21; `--km-scale` changes it), from the sign; a line is capped at 2.6 x the straight line, lines < 1.5 km are dropped.
+- **Town entry board** for every city / town with an NH / SH / MDR within 70 game m (district HQ 120 m) of its centre, 100-170 m before the town, both directions, with altitude. **Route shield** (NH yellow, SH green) after every junction where two numbered routes meet and every 1.2 km (NH) / 2 km (SH).
+  Refs come from the OSM ways (matched onto the prepared roads); a piece without a ref inherits the ref of its neighbours.
+- **Board size** (v2, 2026-10-21: about 15 % smaller than the first version, which read large next to a 7 m carriageway): direction boards have English letters of cap height 0.25 m (v1 0.27) and Hindi of em 0.26 m (v1 0.28),
+  3 bilingual lines = 2.70 m tall (v1 3.25), 2 bilingual lines 1.90 (v1 2.30), 3 / 2 English-only lines 1.90 / 1.30, 2.8-4.8 m wide (v1 3.6-4.8; typically 3.2-4.0); the letters stay above the 200 mm IRC:67 asks for hill roads. Town boards are unchanged.
+- **Bilingual** (Hindi above English) when at least 2 / 3 of the lines have a Hindi name (`name:hi`), else English only.
+- **Position**: left verge of the direction of travel (India and Nepal drive left), face toward the approaching traffic, >= 3 m from every road edge, not on / within 12 m of a bridge or tunnel, posts on the carved ground (not in a cut face or fill),
+  not in a river or lake and >= 1.5 m from a river edge (also where the river band overlaps the road), >= 28 m from another sign, direction boards 140 m apart, at most 4 per 500 m cell. Where no verge spot exists the sign is dropped and listed in `signs_unplaced.json` (about half of the approaches in hills).
+- **Overhead gantries**: not here (the gantry session). The kit has `SM_HTS_SignKit_Plate_*` (board alone, pivot = centre of the bottom edge) for them; the `dir` records (`dests`, `junction`) say where a gantry could repeat the board.
+
+## Manifest (`signs_manifest.json`)
+Top level: `region, center [lat, lon], h_scale, km_scale, generated, kit, net, ground, osm, count {dir, town, route}, signs: [...]`. Game metres / degrees, axes x east, y south, z up (= Unreal axes, metres x 100 = cm).
+```
+{"id": "D00001", "type": "dir" | "town" | "route",
+ "x", "y", "z"      pivot = foot of the posts on the carved ground (z at the lower post);  "yaw_deg" = direction the face points to = Unreal yaw, FRotator(0, yaw_deg, 0); the face looks at the approaching traffic
+ "frame"            kit mesh of the board with posts (SM_HTS_SignKit_Frame_W<w*10>_H<h*100>; route: ..._Shield_<NH|SH>_W<w*100>);  "w", "h" board size (m);  "bilingual"
+ "lines"            text as printed, e.g. ["Almora 31 km", ...] / ["JASPUR", "ALT. 245 m"] / ["NH 734"]
+ dir:   "dests" [{name, name_hi, hi (Hindi word key), km, arrow, imp, km_route (unrounded), capped, place (OSM node id), exit [road uid, end]}], "junction", "road", "ref", "before_m" (sign to junction), "lateral_m", "score"
+ town:  "name", "name_hi", "alt_m", "place", "road", "ref", "before_m"          route: "ref", "marker": "junction" | "route", "junction", "road"}
+```
+`signs_instances.json` = `{kit mesh name: [[x, y, z, yaw_deg, sx, sy, sz], ...]}`, game metres (3 decimals: the letters stand only 4 mm out of the board, do not round to cm), the frames + every letter / arrow / Hindi word of every sign;
+the format of `HtsMapBuildLibrary.SpawnInstancedFromJson` (meshes are looked up by name in one folder). `signs_cells.json` = the same instances grouped per cell (`--cell-m`, default 1 000 m), for ONE actor per cell with ONE HISM component per mesh:
+`{region, cell_m, cells: [{cx, cy, x, y, z, signs, instances, meshes: {mesh name: [[x, y, z, yaw, sx, sy, sz], ...]}}]}`, instances in world game metres, all parts of a sign in the cell of its pivot, `x, y` = cell centre, `z` = lowest instance. `hindi_words.json` = outlines of the Hindi words used (input of `build_words`). `signs_report.json` = counts, failure reasons per rule, `used_places_without_hindi`. `--parts` also writes the kit parts of every sign into the manifest.
+
+## Kit conventions (same FBX export call as the furniture props: 1 unit = 1 m, Z up, `axis_forward='-Y'`, `FBX_SCALE_ALL`)
+| Mesh | What | Pivot |
+|---|---|---|
+| `SM_HTS_SignKit_Frame_W<w*10>_H<h*100>` (35: w 2.4-4.8 m, h 1.05 / 1.30 / 1.45 / 1.90 / 2.70 m) | green board, white border, 2 posts + rails, board bottom 2.2 m up | foot of the posts, board centre |
+| `SM_HTS_SignKit_Plate_W.._H..` (35) | the same board alone (gantries) | centre of the bottom edge |
+| `SM_HTS_SignKit_Shield_<NH\|SH>_W66 / 78 / 90` (6) | route shield on one post | foot of the post |
+| `SM_HTS_SignGlyph_<UC_A\|LC_a\|D_0\|P_period ...>` (70), `SM_HTS_SignGlyphK_..` (36, black, for the NH shield) | one letter, cap height 1 m (Inter bold, set 90 % narrow), flat, 2-43 triangles | baseline-left of its advance box |
+| `SM_HTS_SignArrow_<U\|UL\|UR\|L\|R>` (5) | arrow, 1 m high | its centre |
+| `SM_HTS_SignWord_hi_<Name>_<hash>` (1 per Hindi place name) | a whole Devanagari word, em 1 m, 78-239 triangles | baseline-left |
+The FACE of every mesh is +X, text runs along +Y seen from +X. Parts of a sign in world space: `p = pivot + 0.129 * f + u * r + v * z` with `f = (cos yaw, sin yaw)`, `r = (sin yaw, -cos yaw)`; `u` along the board, `v` height,
+uniform scale = cap height (letters / words) or height (arrows). `signlayout.py` does this (`layout_dir`, `layout_town`, `layout_route`, `instances`); `kit_manifest.json` has the numbers. Slots: `M_HTS_Sign_Green` (board face),
+`M_HTS_Sign_White` (border, letters, arrows), `M_HTS_Sign_Metal` (posts, rails), `M_HTS_Sign_Yellow` / `M_HTS_Sign_Black` (NH shield).
+
+### Kit versions
+- v1 (first build): frame heights 1.05 / 1.45 / 1.65 / 2.30 / 3.25 m.
+- v2 (2026-10-21, after the review in the editor: the big boards read large next to a 7 m carriageway): frame heights 1.05 / 1.30 / 1.45 / 1.90 / 2.70 m, English cap 0.25 m, Hindi em 0.26 m. `Frame_` and `Plate_` ... `_H165`, `_H230`, `_H325`
+  (7 widths each, 42 files) are replaced by `_H130`, `_H190`, `_H270` (42 new files); the old ones were moved out of the kit folder (`scratch/signs/kit_obsolete`). Letters, arrows, shields and Hindi words are unchanged.
+
+## State and what is NOT done
+- **Tested** (old Kumaon data: network r18, carved_r18, OSM roads.json; a corridor of the newer network r22 runs too): 289 signs (171 direction, 56 town, 62 route), 135 kit meshes, 8 559 instances, 47 Hindi words, 62 s; `verify_manifest.py`: 0 violations
+  (>= 3 m from road edges, left side of the driver, posts on the carved ground, not in water, spacing). The kit (187 meshes, 9 270 triangles) and bilingual boards were assembled and looked at in Blender scene `HTS_Signs`, also placed the way Unreal
+  places them (location x, -y, rotation -yaw; instance maths checked).
+- **Uttarakhand** (run on road run `scratch/uk_out/uk17e`: 27 962 roads, 18 172 junctions, the whole landscape square; rivers / lakes of `Data/Generated/uttarakhand`; OSM `Data/Raw/osm/uttarakhand`): **768 signs** = 583 direction (441 bilingual,
+  518 with an NH / SH ref), 123 town (101 places), 62 route shields (36 NH, 26 SH); 214 kit meshes, 25 998 instances, 111 Hindi words, 464 s on one core; `verify_manifest.py`: 0 violations. Output in `Data/Regions/uttarakhand/`.
+  Re-run for a newer road run: `python -I Tools/roads/gen_sign_manifest.py --region uttarakhand --tag <run>`, then `build_words` for new words (compare the instance mesh names with the kit folder), then `verify_manifest.py`.
+  179 of the 186 destination places have a road within 160 m. Funnel of the direction boards: 4 465 NH / SH approaches (+ 2 at a junction arm that is not at its junction, skipped), 623 reach no destination, 2 501 reach fewer than two
+  (or none on an NH / SH / MDR), 1 341 get a plan, **583 are placed**; the other 758 have no verge spot, by the stop reason: chain too short 303 (the road to the junction is under 55 m), road edge < 3 m 254 (parallel road, junction cluster),
+  posts differ in height 83, 4 boards already in the 500 m cell 78, river 18, bridge / tunnel 14, cut face 4, too close to another sign 4. Town boards: 135 of 258 sides unplaced (chain too short 114, posts differ in height 12, river 4,
+  road edge 3, bridge 2; mostly the dead-end side of a town), 6 towns have no road. Route shields: 3 unplaced (bridge, river). 88 of 1 709 board lines are capped (detour cap), 142 NH / SH pieces have no ref.
+  Against uk16 (749 signs; the plugin joined broken highways): 723 signs are identical (same place, same text), 21 differ only by 1-3 km in the text, 4 moved by 1-19 m, 1 route shield was removed, 20 were added (3 boards and 2 shields
+  on the joined NH 109 above Kathgodam, 2 boards on NH 9 near Champawat, a Munsyari town board, boards around Narendranagar / Rishikesh / New Tehri / Pauri / Dhumakot).
+  Earlier road run uk1 (a dev network): its junction arms were off their road ends (575 of 27 570 arms more than 40 m, up to 300 m); uk13 and later have 2 of 54 000 (the weld was fixed); `gen_sign_manifest.py` still skips such arms.
+- **Unreal not done / not touched**: import the FBX of `Data/Furniture/SignKit` (one StaticMesh each, materials by slot name) and spawn `signs_instances.json`. NOTE `SpawnInstancedFromJson` makes one actor per mesh per cell: the 749 Uttarakhand signs
+  give 9 405 actors with 500 m cells, 2 682 with 2 km cells. Use `signs_cells.json` instead: ONE actor per 1 km cell (149 cells) with one HISM component per mesh (5 646 components, at most 705 instances in a cell). Letters are unreadable beyond ~150 m: give
+  glyph / arrow / word meshes a cull distance of about 250 m. The letters are 4 mm out of the board: if they flicker at a distance, raise `RAISE` in `make_sign_kit.py` (and `raise_` is read back from `kit_manifest.json`) and rebuild the kit.
+- Hindi uses the Windows font Nirmala UI Bold through WPF. The outlines become geometry in our FBX; **check the font licence before shipping** (producer). Not Windows = Latin only.
+- Limits of the data: the prepared network has holes (distances are capped, free road ends are bridged for routing only); NH / SH pieces without an ref get no shield (39 in the old test, 113 in uk1); about half of the junction approaches in the hills
+  get no board (steep verge, river, another road, bridge: listed with reasons in `signs_unplaced.json` / `signs_report.json`); places without `name:hi` get an English-only line (the report lists them); the projection is the centre-based
+  equirectangular one of `geo.py` (checked against `mapspec.py`); blue local-information boards do not exist.
+
+# Phase 1 (Kumaon, one FBX per sign)
+
+## What exists
+| File | What |
+|---|---|
+| `Data/Furniture/SM_HTS_Sign_*.fbx` (178) | the signs: 125 direction boards `SM_HTS_Sign_Dir_<Place><km><arrow>_...`, 32 town entry boards `SM_HTS_Sign_Town_<Place>`, 21 route shields `SM_HTS_Sign_Route_<NH109K>` |
+| `Data/Generated/kumaon_signs.json` | 216 placements: `{mesh, x, y, z, yaw_deg, lines, type, dests, w, h, junction, road, ref, before_m, lateral_m}` |
+| `Data/Generated/kumaon_signs_instances.json` | the same as `{mesh: [[x, y, z, yaw], ...]}` (format of `HtsMapBuildLibrary.SpawnInstancedFromJson`) |
+| `Data/Generated/kumaon_signs_spec.json` | one record per distinct mesh (text, arrows, board size): input of the Blender generator |
+| `Tools/roads/place_signs.py` | placement: network -> junctions -> destinations -> verge search on the carved ground |
+| `Tools/blender/make_road_signs.py` (+ `sign_preview.py`) | the Blender generator: builds and exports every sign of the spec |
+| `Tools/roads/verify_signs.py`, `plot_signs.py` | independent offline check, top-down plan pictures |
+| `Tools/roads/ue_signs_import.py` | editor import (NOT RUN, see below) |
+
+## Conventions (same as the furniture props)
+- Same FBX export call as `Tools/blender/make_road_furniture.py`: 1 unit = 1 m, Z up, `axis_forward='-Y'`, `FBX_SCALE_ALL`, one mesh named like the file.
+- **Pivot** = foot of the post(s) on the ground, centre of the board. The posts reach 1.6 m below it (buried: one post may stand lower on a slope).
+- **The board face is +X in the mesh.** Text reads left to right along +Y seen from +X. The FBX importer flips Y but not X, so in Unreal the face still points along +X:
+  `yaw_deg` = the direction the face points to, `atan2(dy, dx)` in game axes (x east, y south) = the Unreal yaw (`FRotator(0, yaw_deg, 0)`).
+  The face points back at the approaching traffic. `z` = ground height (carved ground) at the lower post. Metres x 100 = Unreal cm. Scale 1.
+- Boards: direction board 3.7-4.4 m wide (3 lines 2.26 m tall, 2 lines 1.64 m), bottom edge 2.2 m above the foot; town board 2.4-3.7 m x 1.05 m; route shield 0.66-0.85 m x 0.78-1.00 m on one post.
+- Lettering is REAL GEOMETRY (Blender text, Inter bold, set a little narrow, flat letters 4 mm out of the face). 3 material slots: `M_HTS_Sign_Green` (board face), `M_HTS_Sign_White`
+  (border, arrows, letters), `M_HTS_Sign_Metal` (posts, rails, back); NH shield `M_HTS_Sign_Yellow` / `M_HTS_Sign_Black`. UV: one map, board face = the board rectangle (0..1).
+- Triangles: direction boards 701-800, town boards 308-524, route shields 151-262 (the outline of the letters is simplified until it fits 800).
+- Arrows: U ahead, UL / UR slight left / right, L / R left / right. Lines are ordered left to right as the driver sees the junction.
+
+## Rules used for the positions
+India drives on the LEFT: every board stands on the LEFT verge in the direction of travel and faces the approaching traffic.
+Direction boards 80-150 m before a junction (fallback 55-230 m), town boards 100-170 m before the town centre, route shields 45-100 m after a junction where two numbered routes meet.
+A sign is only placed where ALL of this holds (checked twice, `verify_signs.py`): every point of the board stays >= 3.0 m from the edge of any road (carriageway + paved shoulder, junction pads as discs),
+not on / within 12 m of a bridge or tunnel, the posts stand within 1.3 m height of each other and not in a cut face or fill slope (carved ground `carved_r18.r16`), not in a river (river width from
+`kumaon_rivers.json`) or lake, 28 m from any other sign, direction boards 140 m apart when facing the same way. Result: 216 of 216 pass all checks.
+
+## Destinations and kilometres
+Per junction approach on an NH / SH road: shortest path over the prepared network (`scratch/dev_out/net_prepared_r18.json`) from the junction to every place; each place belongs to the exit it is reached through;
+per exit the nearest place of importance 1-2 (importance 3 only if nothing better), plus the nearest importance-1 city beyond it; at most 3 lines, at least 2 exits (NH / SH / MDR). 41 places appear.
+**km = path length in game metres x 19 / 1000** (the odometer / job rule), from the sign, not from the junction. Lines shorter than 1.5 km are dropped.
+Decision 2026-10-21 (producer): keep this scale (same as the odometer and job km), not the real-road scale.
+Checks you should know: (1) `real_m` in the road data is the length of the whole OSM way, not of a piece; for NH / SH ways it is about 1.29 x (19 x game length) (median; 10-90 %: 0.71-1.81),
+so the in-game roads are shorter than the real ones. My spot check of 18 town pairs against real road distances (from memory) gave a median ratio of 1.0 but a spread of 0.14-1.8.
+Use `--km-scale 1.29` to show real-road kilometres instead (the boards must then be exported again). (2) The prepared network still has holes (e.g. no NH link Haldwani-Kathgodam):
+a few routes came out absurdly long, so a line is capped at 2.6 x the straight-line distance (10 of 371 lines; flag `capped` in `dests`). 32 free road ends were bridged for routing only.
+
+## What the Unreal import needs (later step)
+1. Run `python Tools/kumaon/ue_run.py Tools/roads/ue_signs_import.py` in the open Kumaon map. First with `TEST_WINDOW = (-1700, 2200, 700)` (Haldwani-Kathgodam), look at it, then `None`.
+   It imports the 178 FBX into `/Game/HimalayanTruckSim/Roads/Signs`, builds plain colour materials `M_HTS_Sign_*` in `.../Signs/Materials` and assigns them by slot name, and spawns one StaticMeshActor per sign
+   in the outliner folder `Roads/Signs` (emptied on every run). NOT RUN: written without the editor. The old `Tools/kumaon/ue_import_furniture.py` would import these FBX too (it takes every FBX in `Data/Furniture`, into Roads/Furniture): do not use it for the signs.
+2. Check once in the editor that a board faces the oncoming traffic (yaw rule above) and that the size is right (Almora 3-line board about 400 x 226 cm).
+3. Artists can swap the materials (retro-reflective paint, night glow) without touching the meshes.
+
+## Regenerate (after the roads or the places change)
+```
+python -I Tools/roads/place_signs.py --spec-copy          # --net, --ground, --km-scale K ; writes the three files in Data/Generated (+ scratch/signs/signs_spec.json)
+# Blender (MCP or text editor): exec(open('Tools/blender/make_road_signs.py').read()); build_all('Data/Generated/kumaon_signs_spec.json', 'Data/Furniture')
+python -I Tools/roads/verify_signs.py                      # must print 0 violations
+python -I Tools/roads/plot_signs.py --junctions 1026,91 --window 340 --out <dir>
+```
+Delete old `SM_HTS_Sign_*.fbx` that are no longer in the spec first (a changed distance gives a new file name).
+
+## Not done / limits
+- No Hindi line in these phase-1 FBX (Blender text objects cannot form Devanagari conjuncts); the region kit above has it (shaped by Windows WPF).
+- No overhead gantry, no blue local-information boards.
+- 90 of 216 direction approaches and 25 of 70 town boards got no sign: steep verge (cut face or drop within the 5-9 m the board needs), another road or a river next to the road, a junction cluster (chain shorter than 55 m), a bridge.
+  The list is `scratch/signs/signs_unplaced.json`. The rule "never closer than 3 m" is kept for the whole board, not only for the posts.
+- 52 NH / SH road pieces have no ref (new generator roads that could not inherit one): no route shield there.
+- Positions follow network r18. If the other session changes the roads or the carve, run the commands above again.
