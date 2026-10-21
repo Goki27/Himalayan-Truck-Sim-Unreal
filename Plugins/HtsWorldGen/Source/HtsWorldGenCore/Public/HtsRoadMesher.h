@@ -38,6 +38,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsDuplicateOptions Duplicates;         // roads that lie on a wider road of the data are dropped
 	FHtsStubOptions Stubs;                   // dead-end spurs and islands that are too short to be roads are removed
 	FHtsLinkOptions Link;                    // free ends that can reach a road with a sane grade join it
+	FHtsRefLinkOptions RefLink;              // the free ends of one highway that lie within reach of each other are joined (steep and turning back included)
 	FHtsWidthOptions Widen;                  // carriageway widths for a truck
 	FHtsStackOptions Stack;                  // a road that runs over another one becomes a viaduct over the stretch
 	FHtsCrossOptions Cross;                  // roads that cross at one level without a node get one
@@ -111,6 +112,7 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	TArray<FNarrowSpot> NarrowSpots;     // stretches of road that a tight bend squeezes below the width two trucks need to pass
 	TArray<FHtsPadNote> PadNotes;
 	FHtsLinkStats Link;              // what the link step did and why the free ends that are left could not be joined
+	FHtsRefLinkStats RefLink;        // what joining the broken highways did
 	FString ToString() const;
 };
 

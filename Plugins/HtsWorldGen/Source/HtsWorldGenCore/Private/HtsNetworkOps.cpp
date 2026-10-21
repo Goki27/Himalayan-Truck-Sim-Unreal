@@ -676,11 +676,20 @@ namespace
 		FVector3d P = FVector3d::ZeroVector;
 		FVector2d Out = FVector2d(1, 0);          // unit direction leaving the road at this end
 		int32 Cls = 0;
+		FString Ref;                              // the ref of a highway end (class 0-2), spaces removed and upper case: it may join a road of its own ref by a steeper link
 	};
 
 	struct FSegRef { int32 Road; int32 Seg; };
 
 	uint64 CellKey2(int32 X, int32 Y) { return (static_cast<uint64>(static_cast<uint32>(X + 1000000)) << 32) | static_cast<uint32>(Y + 1000000); }
+
+	FString NormRefKey(const FString& Ref)
+	{
+		FString S = Ref;
+		S.ReplaceInline(TEXT(" "), TEXT(""));
+		S.ToUpperInline();
+		return S;
+	}
 
 	FVector2d OutwardDir(const FHtsRoad& R, int32 Side)
 	{
@@ -1067,6 +1076,9 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 				EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / GE), FMath::FloorToInt(P.Y / GE))).Add(r * 2 + k);
 			}
 		}
+		TArray<FString> RefKeys;
+		RefKeys.SetNum(Out.Roads.Num());
+		for (int32 r = 0; r < Out.Roads.Num(); ++r) { if (Out.Roads[r].Cls <= 2) RefKeys[r] = NormRefKey(Out.Roads[r].Ref); }
 		TArray<FFreeEnd> Free;
 		for (int32 r = 0; r < Out.Roads.Num(); ++r)
 		{
@@ -1085,7 +1097,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 				}
 				if (bTouch) continue;
 				FFreeEnd F;
-				F.Road = r; F.Side = k; F.P = P; F.Out = OutwardDir(R, k); F.Cls = R.Cls;
+				F.Road = r; F.Side = k; F.P = P; F.Out = OutwardDir(R, k); F.Cls = R.Cls; F.Ref = RefKeys[r];
 				Free.Add(F);
 			}
 		}
@@ -1104,17 +1116,19 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 				for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) SegGrid.FindOrAdd(CellKey2(X, Y)).Add({ r, i });
 			}
 		}
-		struct FCand { double Score; int32 Free; int32 Target; int32 Seg; double T; double D; };
+		struct FCand { double Score; int32 Free; int32 Target; int32 Seg; double T; double D; double GradeLimit; bool bRelaxed; bool bSameRef; };
 		TArray<FCand> Cands;
 		for (int32 f = 0; f < Free.Num(); ++f)
 		{
 			const FFreeEnd& E = Free[f];
 			const int32 Ci = FMath::Clamp(E.Cls, 0, 5);
 			const double Reach = Opt.ReachM[Ci], MaxGrade = Opt.MaxGrade[Ci];
-			FCand Best{ 1e30, f, -1, -1, 0.0, 0.0 };
+			const bool bRefEnd = !E.Ref.IsEmpty();
+			const double ReachMax = bRefEnd ? FMath::Max(Reach, Opt.RefReachM) : Reach;
+			FCand Best{ 1e30, f, -1, -1, 0.0, 0.0, 0.0, false, false };
 			bool bSteep = false;
 			double SteepGrade = 1e9, SteepDist = 0.0;
-			const int32 Gx = FMath::FloorToInt(E.P.X / GS), Gy = FMath::FloorToInt(E.P.Y / GS), Span = FMath::CeilToInt(Reach / GS);
+			const int32 Gx = FMath::FloorToInt(E.P.X / GS), Gy = FMath::FloorToInt(E.P.Y / GS), Span = FMath::CeilToInt(ReachMax / GS);
 			for (int32 dx = -Span; dx <= Span; ++dx) for (int32 dy = -Span; dy <= Span; ++dy)
 			{
 				const TArray<FSegRef>* L = SegGrid.Find(CellKey2(Gx + dx, Gy + dy));
@@ -1131,16 +1145,18 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 					if (L2 < 1e-9) continue;
 					const double Tt = FMath::Clamp(FVector2d::DotProduct(HtsXy(E.P) - HtsXy(A), AB) / L2, 0.0, 1.0);
 					const FVector2d Fp = HtsXy(A) + AB * Tt;
+					const bool bSameRef = bRefEnd && RefKeys[Sr.Road] == E.Ref;                // a highway end looks further and takes a steeper link to a road of its own ref
 					const double D = FVector2d::Distance(Fp, HtsXy(E.P));
-					if (D > Reach) continue;
+					if (D > (bSameRef ? ReachMax : Reach)) continue;
 					const double Zf = A.Z + (B.Z - A.Z) * Tt;
 					const double Grade = FMath::Abs(Zf - E.P.Z) / FMath::Max(D, 3.0);
-					if (Grade > MaxGrade) { bSteep = true; if (Grade < SteepGrade) { SteepGrade = Grade; SteepDist = D; } continue; }
+					const double GradeT = bSameRef ? FMath::Max(MaxGrade, Opt.RefMaxGrade) : MaxGrade;
+					if (Grade > GradeT) { bSteep = true; if (Grade < SteepGrade) { SteepGrade = Grade; SteepDist = D; } continue; }
 					double Ang = 0.0;
 					if (D > 6.0) Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(E.Out, (Fp - HtsXy(E.P)) / D), -1.0, 1.0)));
 					if (Ang > Opt.MaxAngleDeg) continue;
 					const double Score = D + 0.12 * Ang + 150.0 * Grade;
-					if (Score < Best.Score) Best = { Score, f, Sr.Road, Sr.Seg, Tt, D };
+					if (Score < Best.Score) Best = { Score, f, Sr.Road, Sr.Seg, Tt, D, GradeT, bSameRef && (D > Reach || Grade > MaxGrade), bSameRef };
 				}
 			}
 			if (Best.Target >= 0) Cands.Add(Best);
@@ -1204,7 +1220,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 					Follow[k].Z = Gs[k] + Off0 + (Off1 - Off0) * (static_cast<double>(k) / N);
 					if (k > 0) MaxG = FMath::Max(MaxG, FMath::Abs(Follow[k].Z - Follow[k - 1].Z) / FMath::Max(FVector2d::Distance(HtsXy(Follow[k]), HtsXy(Follow[k - 1])), 0.5));
 				}
-				if (MaxG <= 1.25 * Opt.MaxGrade[FMath::Clamp(E.Cls, 0, 5)]) Curve = MoveTemp(Follow);          // too steep for its class: the straight ramp stays
+				if (MaxG <= 1.25 * FMath::Max(C.GradeLimit, Opt.MaxGrade[FMath::Clamp(E.Cls, 0, 5)])) Curve = MoveTemp(Follow);          // too steep for its class: the straight ramp stays
 			}
 			// the link must not cross another road (at about its height)
 			bool bCross = false;
@@ -1261,7 +1277,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 						const double Tt = L2 > 1e-9 ? FMath::Clamp(FVector2d::DotProduct(HtsXy(Cp) - HtsXy(A), AB) / L2, 0.0, 1.0) : 0.0;
 						const double D = FVector2d::Distance(HtsXy(A) + AB * Tt, HtsXy(Cp));
 						const double Dz = FMath::Abs(Cp.Z - (A.Z + (B.Z - A.Z) * Tt));
-						const double Need = 0.5 * R.Width + 0.5 * Out.Roads[E.Road].Width + 3.0 + FMath::Min(Dz, 15.0);
+						const double Need = (0.5 * R.Width + 0.5 * Out.Roads[E.Road].Width + 3.0 + FMath::Min(Dz, 15.0)) * (C.bSameRef ? 0.7 : 1.0);        // the link of a highway to a road of its own ref may lie closer to it: a main road that ends in the open is worse than a carve that buries an edge here and there
 						if (D < Need && Dz > 1.0) { bClose = true; FHtsEndNote Nt; Nt.Uid = Out.Roads[E.Road].Uid; Nt.Side = E.Side; Nt.Pos = E.P; Nt.Cls = E.Cls; Nt.Reason = FString::Printf(TEXT("the link to road %d (%.0f m) would lie %.0f m from road %d in plan and %.0f m above or under it: the carve cannot hold both"), Out.Roads[C.Target].Uid, Lc, D, R.Uid, Dz); NoteMap.Add(static_cast<int64>(Nt.Uid) * 2 + Nt.Side, Nt); break; }
 					}
 				}
@@ -1277,6 +1293,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 			NoteMap.Remove(static_cast<int64>(From.Uid) * 2 + E.Side);
 			UsedTarget.Add(C.Target);
 			UsedFrom.Add(E.Road);
+			if (C.bRelaxed) ++Stats.RefLinked;
 			++Stats.Linked;
 			Stats.Metres += Lc;
 			++Applied;
@@ -1287,6 +1304,172 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 	Stats.Notes.Reset();
 	for (const TPair<int64, FHtsEndNote>& KV : NoteMap) Stats.Notes.Add(KV.Value);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: link free ends: %s"), *Stats.ToString());
+}
+
+void HtsNetworkOps::LinkSameRefEnds(const FHtsRoadNetwork& In, const FHtsRefLinkOptions& Opt, FHtsRoadNetwork& Out, FHtsRefLinkStats& Stats)
+{
+	Stats = FHtsRefLinkStats();
+	Out = In;
+	Out.Reindex();
+	if (!Opt.bEnabled) return;
+	TSet<int64> Armed;
+	for (const FHtsJunction& J : Out.Junctions) { if (J.Arms.Num() >= 2) for (const FHtsJunctionArm& A : J.Arms) Armed.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
+	const double GE = 8.0;
+	TMap<FIntPoint, TArray<int32>> EndGrid;                                 // every road end: a free end that touches another end is no free end
+	for (int32 r = 0; r < Out.Roads.Num(); ++r)
+	{
+		if (Out.Roads[r].Pts.Num() < 2) continue;
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const FVector3d& P = k == 0 ? Out.Roads[r].Pts[0] : Out.Roads[r].Pts.Last();
+			EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / GE), FMath::FloorToInt(P.Y / GE))).Add(r * 2 + k);
+		}
+	}
+	struct FRefEnd { int32 Road; int32 Side; FVector3d P; FVector2d Dir; FString Ref; };
+	TArray<FRefEnd> Ends;
+	for (int32 r = 0; r < Out.Roads.Num(); ++r)
+	{
+		const FHtsRoad& R = Out.Roads[r];
+		if (R.Pts.Num() < 2 || IsDeck(R) || R.Cls > 2 || R.Ref.IsEmpty()) continue;
+		for (int32 k = 0; k < 2; ++k)
+		{
+			if (Armed.Contains(static_cast<int64>(R.Uid) * 2 + k)) continue;
+			const FVector3d& P = k == 0 ? R.Pts[0] : R.Pts.Last();
+			bool bTouch = false;
+			for (int32 dx = -1; dx <= 1 && !bTouch; ++dx) for (int32 dy = -1; dy <= 1 && !bTouch; ++dy)
+			{
+				const TArray<int32>* C = EndGrid.Find(FIntPoint(FMath::FloorToInt(P.X / GE) + dx, FMath::FloorToInt(P.Y / GE) + dy));
+				if (!C) continue;
+				for (int32 E : *C) { if ((E >> 1) != r && FVector2d::Distance(HtsXy(P), HtsXy((E & 1) ? Out.Roads[E >> 1].Pts.Last() : Out.Roads[E >> 1].Pts[0])) <= 3.5) { bTouch = true; break; } }
+			}
+			if (bTouch) continue;
+			Ends.Add({ r, k, P, OutwardDir(R, k), NormRefKey(R.Ref) });
+		}
+	}
+	Stats.FreeEnds = Ends.Num();
+	if (Ends.Num() < 2) return;
+	const double GS = 64.0;
+	TMap<uint64, TArray<int32>> Grid;
+	for (int32 i = 0; i < Ends.Num(); ++i) Grid.FindOrAdd(CellKey2(FMath::FloorToInt(Ends[i].P.X / GS), FMath::FloorToInt(Ends[i].P.Y / GS))).Add(i);
+	struct FPair { double Score; int32 A, B; };
+	TArray<FPair> Pairs;
+	TSet<int32> HadPartner;
+	const int32 Span = FMath::CeilToInt(Opt.ReachM / GS);
+	for (int32 i = 0; i < Ends.Num(); ++i)
+	{
+		const FRefEnd& A = Ends[i];
+		for (int32 dx = -Span; dx <= Span; ++dx) for (int32 dy = -Span; dy <= Span; ++dy)
+		{
+			const TArray<int32>* L = Grid.Find(CellKey2(FMath::FloorToInt(A.P.X / GS) + dx, FMath::FloorToInt(A.P.Y / GS) + dy));
+			if (!L) continue;
+			for (int32 j : *L)
+			{
+				if (j <= i) continue;
+				const FRefEnd& B = Ends[j];
+				if (A.Road == B.Road || A.Ref != B.Ref) continue;
+				const double D = FVector2d::Distance(HtsXy(A.P), HtsXy(B.P));
+				if (D < 2.5 || D > Opt.ReachM) continue;
+				HadPartner.Add(i); HadPartner.Add(j);
+				const FVector2d V = (HtsXy(B.P) - HtsXy(A.P)) / D;
+				const double AngA = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(A.Dir, V), -1.0, 1.0)));
+				const double AngB = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(B.Dir, -V), -1.0, 1.0)));
+				if (D > 8.0 && (AngA > Opt.MaxAngleDeg || AngB > Opt.MaxAngleDeg)) { ++Stats.BadAngle; continue; }
+				const double Grade = FMath::Abs(A.P.Z - B.P.Z) / FMath::Max(D, 3.0);
+				if (Grade > Opt.MaxGrade) { ++Stats.TooSteep; continue; }
+				Pairs.Add({ D + 0.10 * (AngA + AngB) + 100.0 * Grade, i, j });
+			}
+		}
+	}
+	Stats.NoPartner = Ends.Num() - HadPartner.Num();
+	Pairs.Sort([](const FPair& A, const FPair& B) { return A.Score < B.Score; });
+	// segments of every road: a link that passes another road at a very different height is refused
+	const double SG = 16.0;
+	TMap<uint64, TArray<FSegRef>> SegGrid;
+	for (int32 r = 0; r < Out.Roads.Num(); ++r)
+	{
+		const FHtsRoad& R = Out.Roads[r];
+		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+		{
+			const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+			const int32 X0 = FMath::FloorToInt(FMath::Min(A.X, B.X) / SG), X1 = FMath::FloorToInt(FMath::Max(A.X, B.X) / SG);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min(A.Y, B.Y) / SG), Y1 = FMath::FloorToInt(FMath::Max(A.Y, B.Y) / SG);
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) SegGrid.FindOrAdd(CellKey2(X, Y)).Add({ r, i });
+		}
+	}
+	TSet<int32> Used;
+	for (const FPair& Pr : Pairs)
+	{
+		if (Used.Contains(Pr.A) || Used.Contains(Pr.B)) continue;
+		const FRefEnd &A = Ends[Pr.A], &B = Ends[Pr.B];
+		if (A.Road == B.Road) continue;
+		const double Lc = FVector2d::Distance(HtsXy(A.P), HtsXy(B.P));
+		TArray<FVector3d> Curve;
+		const int32 N = FMath::Max(3, FMath::CeilToInt(Lc / 4.0));
+		const FVector2d Ta = A.Dir * (0.9 * Lc), Tb = -B.Dir * (0.9 * Lc);
+		for (int32 k = 0; k <= N; ++k)
+		{
+			const double t = static_cast<double>(k) / N, t2 = t * t, t3 = t2 * t;
+			const double H00 = 2.0 * t3 - 3.0 * t2 + 1.0, H10 = t3 - 2.0 * t2 + t, H01 = -2.0 * t3 + 3.0 * t2, H11 = t3 - t2;
+			const FVector2d Q = H00 * HtsXy(A.P) + H10 * Ta + H01 * HtsXy(B.P) + H11 * Tb;
+			Curve.Add(FVector3d(Q.X, Q.Y, A.P.Z + (B.P.Z - A.P.Z) * t));
+		}
+		if (Opt.Ground && Opt.Ground->IsValid() && N >= 3)                        // follow the lie of the land between the two end heights (smoothed over about 24 m), as the side links do
+		{
+			TArray<double> Gs;
+			Gs.SetNum(N + 1);
+			for (int32 k = 0; k <= N; ++k) Gs[k] = Opt.Ground->At(Curve[k].X, Curve[k].Y);
+			const double G0 = Gs[0], G1 = Gs[N];
+			for (int32 Sm = 0; Sm < 3; ++Sm)
+			{
+				TArray<double> Next2 = Gs;
+				for (int32 k = 1; k < N; ++k) Next2[k] = 0.25 * Gs[k - 1] + 0.5 * Gs[k] + 0.25 * Gs[k + 1];
+				Gs = MoveTemp(Next2);
+			}
+			const double Off0 = A.P.Z - G0, Off1 = B.P.Z - G1;
+			TArray<FVector3d> Follow = Curve;
+			double MaxG = 0.0;
+			for (int32 k = 0; k <= N; ++k)
+			{
+				Follow[k].Z = Gs[k] + Off0 + (Off1 - Off0) * (static_cast<double>(k) / N);
+				if (k > 0) MaxG = FMath::Max(MaxG, FMath::Abs(Follow[k].Z - Follow[k - 1].Z) / FMath::Max(FVector2d::Distance(HtsXy(Follow[k]), HtsXy(Follow[k - 1])), 0.5));
+			}
+			if (MaxG <= 1.25 * Opt.MaxGrade) Curve = MoveTemp(Follow);
+		}
+		bool bConflict = false;
+		for (int32 k = 1; k < N && !bConflict; ++k)
+		{
+			const FVector3d& Cp = Curve[k];
+			const int32 Gx = FMath::FloorToInt(Cp.X / SG), Gy = FMath::FloorToInt(Cp.Y / SG);
+			for (int32 dx = -1; dx <= 1 && !bConflict; ++dx) for (int32 dy = -1; dy <= 1 && !bConflict; ++dy)
+			{
+				const TArray<FSegRef>* L = SegGrid.Find(CellKey2(Gx + dx, Gy + dy));
+				if (!L) continue;
+				for (const FSegRef& Sr : *L)
+				{
+					if (Sr.Road == A.Road || Sr.Road == B.Road) continue;
+					const FHtsRoad& R = Out.Roads[Sr.Road];
+					if (Sr.Seg + 1 >= R.Pts.Num()) continue;
+					const FVector3d &P0 = R.Pts[Sr.Seg], &P1 = R.Pts[Sr.Seg + 1];
+					const FVector2d AB = HtsXy(P1) - HtsXy(P0);
+					const double L2 = AB.X * AB.X + AB.Y * AB.Y;
+					const double Tt = L2 > 1e-9 ? FMath::Clamp(FVector2d::DotProduct(HtsXy(Cp) - HtsXy(P0), AB) / L2, 0.0, 1.0) : 0.0;
+					const double D = FVector2d::Distance(HtsXy(P0) + AB * Tt, HtsXy(Cp));
+					if (D < 0.5 * R.Width + 6.0 && FMath::Abs(Cp.Z - (P0.Z + (P1.Z - P0.Z) * Tt)) > Opt.MaxLevelGapM) { bConflict = true; break; }
+				}
+			}
+		}
+		if (bConflict) { ++Stats.LevelConflict; continue; }
+		Curve.Last() = B.P;
+		FHtsRoad& From = Out.Roads[A.Road];
+		if (A.Side == 1) { for (int32 k = 1; k <= N; ++k) From.Pts.Add(Curve[k]); }
+		else { for (int32 k = 1; k <= N; ++k) From.Pts.Insert(Curve[k], 0); }
+		From.RealMetres += Lc * 19.0;
+		Used.Add(Pr.A); Used.Add(Pr.B);
+		++Stats.Linked;
+		Stats.Metres += Lc;
+	}
+	Out.Reindex();
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: link broken highways: %s"), *Stats.ToString());
 }
 
 int32 HtsNetworkOps::WidenRoads(FHtsRoadNetwork& Net, const FHtsWidthOptions& Opt)

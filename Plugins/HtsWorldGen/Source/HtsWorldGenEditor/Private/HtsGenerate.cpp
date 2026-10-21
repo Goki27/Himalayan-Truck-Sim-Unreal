@@ -59,6 +59,9 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Mesher.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
 	O.Mesher.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));
 	O.Mesher.Link.bEnabled = !FParse::Param(*Params, TEXT("NoLink"));
+	O.Mesher.RefLink.bEnabled = !FParse::Param(*Params, TEXT("NoRefLink"));
+	if (FParse::Param(*Params, TEXT("NoRefRelax"))) { O.Mesher.Link.RefReachM = 0.0; O.Mesher.Link.RefMaxGrade = 0.0; }     // a highway end takes the plain reach and grade of its class, whatever road it joins
+	FParse::Value(*Params, TEXT("RefLinkGrade="), O.Mesher.RefLink.MaxGrade);
 	O.Mesher.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
 	O.Mesher.bTrueArmAngle = !FParse::Param(*Params, TEXT("OldArmAngle"));
 	{ int32 ME = 0; if (FParse::Value(*Params, TEXT("MaxExamples="), ME)) FHtsAcceptance::SetMaxExamples(ME); }
@@ -98,6 +101,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	MesherOpt.Sanity.MinXY = Geo.LandscapeCornerM() + 1.0;                    // a road that leaves the landscape is cut at its border
 	MesherOpt.Sanity.MaxXY = Geo.LandscapeCornerM() + Geo.LandscapeExtentM() - 1.0;
 	MesherOpt.Link.Ground = &NaturalField;
+	MesherOpt.RefLink.Ground = &NaturalField;
 
 	if (!Stage(TEXT("Preparing the road network"), 0.10)) return false;
 	// 1. the network the mesh and the carve both use
@@ -225,6 +229,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			Out.MeshStats.Crossings = PrepStats.Crossings;
 			Out.MeshStats.Input = PrepStats.Input;
 		Out.MeshStats.Link = PrepStats.Link;
+		Out.MeshStats.RefLink = PrepStats.RefLink;
 	}
 	if (!Stage(TEXT("Healing the seams and auditing the mesh"), 0.80)) return false;
 	const bool bReport = !Opt.QualityFile.IsEmpty() || Opt.bCheck;

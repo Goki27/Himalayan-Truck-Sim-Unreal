@@ -8,6 +8,7 @@
 #include "Misc/Paths.h"
 
 static bool GOldArmAngle = false;      // -OldArmAngle: build every scenario with the old cut-back rule, to compare
+static bool GNoRefLink = false;         // -NoRefLink: build every scenario without the broken-highway link and the ref rule of the plain link (a scenario of those stages must fail then: proves that they are what makes it pass)
 
 namespace HtsSelfTest
 {
@@ -185,6 +186,8 @@ namespace HtsSelfTest
 		BuildBase(S.Geo, S.Ground, Base);
 		Opt.BaseIn = &Base;
 		Opt.Mesher.bTrueArmAngle = !GOldArmAngle;
+		Opt.Mesher.RefLink.bEnabled = !GNoRefLink;
+		if (GNoRefLink) { Opt.Mesher.Link.RefReachM = 0.0; Opt.Mesher.Link.RefMaxGrade = 0.0; }
 		Opt.bCheck = true;
 		Opt.bKeepGround = true;                               // the acceptance tests and the defect register, no files
 		if (S.Tweak) S.Tweak(Opt);
@@ -294,6 +297,7 @@ namespace
 		FParse::Value(*Params, TEXT("Group="), GroupOnly);
 		FParse::Value(*Params, TEXT("Dump="), DumpName);       // -Dump=<scenario>: write its cells, carved ground and prepared network to Saved/HtsWorldGen/selftest/dump_<scenario> (for scratch/scen3d.py)
 		GOldArmAngle = FParse::Param(*Params, TEXT("OldArmAngle"));
+		GNoRefLink = FParse::Param(*Params, TEXT("NoRefLink"));
 		const bool bList = FParse::Param(*Params, TEXT("List")), bNoTransforms = FParse::Param(*Params, TEXT("NoTransforms")), bVerbose = FParse::Param(*Params, TEXT("Verbose"));
 		int32 FuzzCount = 6;
 		FParse::Value(*Params, TEXT("Fuzz="), FuzzCount);

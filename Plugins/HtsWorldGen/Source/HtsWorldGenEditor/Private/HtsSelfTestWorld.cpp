@@ -342,6 +342,108 @@ HTS_SCENARIO(water_short_road_between_decks)
 	return Sc;
 }
 
+HTS_SCENARIO(link_same_ref_hairpin)
+{
+	// the two legs of a hairpin: the lower leg ends at the apex and the upper leg starts 41 m beside it, 12 m higher (29 %) and runs back the way the lower came. The plain link refuses both ways (it may turn
+	// by 80 degrees, here 90 and 104), the broken-highway link joins the two ends by a U-turn. The NH109 above Kathgodam ended in the open at such a gap (hairpin squeezed by 1:19, two levels, no router path)
+	FScenario Sc(TEXT("link_same_ref_hairpin"));
+	TArray<FVector3d> Lower, Upper;
+	for (double X = -200.0; X <= 0.0 + 1e-6; X += 20.0) Lower.Add(FVector3d(X, 0, 100.3));
+	for (double X = 10.0; X >= -390.0 - 1e-6; X -= 20.0) Upper.Add(FVector3d(X, 40, 112.3));         // the upper leg is longer: the far ends of the two legs are out of reach of each other (194 m)
+	AddRoad3(Sc, 1, 0, 7.2, Lower);
+	AddRoad3(Sc, 2, 0, 7.2, Upper);
+	Road(Sc, 1).Ref = TEXT("NH9");
+	Road(Sc, 2).Ref = TEXT("NH 9");                                                              // the refs are compared without spaces
+	Sc.AllowFail = { TEXT("N06"), TEXT("N10"), TEXT("N12"), TEXT("N19"), TEXT("G01"), TEXT("G03"), TEXT("M04"), TEXT("M08"), TEXT("M07"), TEXT("M03") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the broken highway is joined"), R.MeshStats.RefLink.Linked, 1);
+		// the ends that touch no other road end: without the join the two middle ends are open as well (four), with it only the two outer ends of the highway are
+		int32 Open = 0;
+		const TArray<FHtsRoad>& Rs = R.Prepared.Roads;
+		for (int32 a = 0; a < Rs.Num(); ++a)
+		{
+			if (Rs[a].Pts.Num() < 2) continue;
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const FVector3d& E = k == 0 ? Rs[a].Pts[0] : Rs[a].Pts.Last();
+				bool bTouch = false;
+				for (int32 b = 0; b < Rs.Num() && !bTouch; ++b)
+				{
+					if (b == a || Rs[b].Pts.Num() < 2) continue;
+					for (int32 m = 0; m < 2; ++m)
+					{
+						const FVector3d& F = m == 0 ? Rs[b].Pts[0] : Rs[b].Pts.Last();
+						if (FVector2d::Distance(FVector2d(E.X, E.Y), FVector2d(F.X, F.Y)) <= 3.5) bTouch = true;
+					}
+				}
+				if (!bTouch) ++Open;
+			}
+		}
+		ExpectAtMost(C, S, TEXT("only the two outer ends of the highway are left in the open (the middle ends are joined)"), Open, 2);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(link_same_ref_steep)
+{
+	// the end of a highway stands 100 m from the side of another road of its own ref, 22 m higher (22 %): the plain link refuses it (16 % for a main road), the highway takes the steeper link,
+	// as a highway that ends in the open is worse than a steep one (the NH109 above Kathgodam: 25 % over 120 m to the junction of its other half)
+	FScenario Sc(TEXT("link_same_ref_steep"));
+	TArray<FVector3d> Stem, Cross;
+	for (double Y = 260.0; Y >= 100.0 - 1e-6; Y -= 20.0) Stem.Add(FVector3d(0, Y, 100.3));
+	for (double X = -75.0; X <= 75.0 + 1e-6; X += 25.0) Cross.Add(FVector3d(X, 0, 122.3));          // short: no point of it is far enough from the stem end for a plain grade
+	AddRoad3(Sc, 1, 0, 7.2, Stem);
+	AddRoad3(Sc, 2, 0, 7.2, Cross);
+	Road(Sc, 1).Ref = TEXT("NH9");
+	Road(Sc, 2).Ref = TEXT("NH 9");
+	Sc.AllowFail = { TEXT("N06"), TEXT("N10"), TEXT("N12"), TEXT("N19"), TEXT("G01"), TEXT("G03"), TEXT("M04"), TEXT("M08"), TEXT("M07"), TEXT("M03") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the highway end joins the highway beside it by the steeper link"), R.MeshStats.Link.RefLinked, 1);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(link_other_ref_steep_refused)
+{
+	// the same geometry with another highway beside it: the longer reach and the steeper grade are for a road of the highway's own ref only
+	FScenario Sc(TEXT("link_other_ref_steep_refused"));
+	TArray<FVector3d> Stem, Cross;
+	for (double Y = 260.0; Y >= 100.0 - 1e-6; Y -= 20.0) Stem.Add(FVector3d(0, Y, 100.3));
+	for (double X = -75.0; X <= 75.0 + 1e-6; X += 25.0) Cross.Add(FVector3d(X, 0, 122.3));          // short: no point of it is far enough from the stem end for a plain grade
+	AddRoad3(Sc, 1, 0, 7.2, Stem);
+	AddRoad3(Sc, 2, 0, 7.2, Cross);
+	Road(Sc, 1).Ref = TEXT("NH9");
+	Road(Sc, 2).Ref = TEXT("NH10");
+	Sc.AllowFail = { TEXT("N06"), TEXT("N10"), TEXT("N12"), TEXT("N19"), TEXT("G01"), TEXT("G03"), TEXT("M04"), TEXT("M08"), TEXT("M07"), TEXT("M03") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtMost(C, S, TEXT("a steep link to the side of another highway is refused"), R.MeshStats.Link.Linked, 0);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(link_same_ref_close_leg)
+{
+	// a highway end that has to join its own highway at a shallow angle: the link runs beside the other road for a stretch, 8 m below it. The plain closeness rule (the carve needs the width of both roads plus
+	// the height difference in plan between them) refuses that for a link to any road; a link to a road of its own ref may come 30 % closer (the NH109 above Kathgodam: 15 m from its other leg, 5 m below it)
+	FScenario Sc(TEXT("link_same_ref_close_leg"));
+	TArray<FVector3d> Stem, Cross;
+	for (double X = 700.0; X >= 0.0 - 1e-6; X -= 25.0) Stem.Add(FVector3d(X, 24, 100.3));                  // the stem comes from far away: only its west end is near the highway
+	for (double X = -250.0; X <= 250.0 + 1e-6; X += 25.0) Cross.Add(FVector3d(X, 0, 108.3));
+	AddRoad3(Sc, 1, 0, 7.2, Stem);
+	AddRoad3(Sc, 2, 0, 7.2, Cross);
+	Road(Sc, 1).Ref = TEXT("NH9");
+	Road(Sc, 2).Ref = TEXT("NH 9");
+	Sc.AllowFail = { TEXT("N06"), TEXT("N10"), TEXT("N12"), TEXT("N19"), TEXT("G01"), TEXT("G03"), TEXT("G06"), TEXT("M04"), TEXT("M08"), TEXT("M07"), TEXT("M03") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the highway end joins its highway although the link runs close beside it"), R.MeshStats.Link.RefLinked, 1);
+	};
+	return Sc;
+}
+
 HTS_SCENARIO(water_river_under_junction)
 {
 	FScenario Sc(TEXT("water_river_under_junction"));

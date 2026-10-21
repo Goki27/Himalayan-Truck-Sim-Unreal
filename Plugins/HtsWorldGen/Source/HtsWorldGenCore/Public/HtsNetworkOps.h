@@ -149,8 +149,32 @@ struct HTSWORLDGENCORE_API FHtsLinkOptions
 	double MaxGrade[6] = { 0.16, 0.16, 0.16, 0.13, 0.14, 0.14 };      // steepest link (height difference over length): a highway that ends in the open is worse than a short steep link (50 of 141 main road ends were 'too steep' at 11 %)
 	double MaxAngleDeg = 80.0;       // the link may turn away from the direction of the road by this much
 	double EndSnapM = 5.0;           // a foot point this close to an end of the other road joins that end
+	double RefReachM = 200.0;        // a free end of a highway (class 0-2 with a ref) looks this far for a road of its OWN ref ...
+	double RefMaxGrade = 0.30;       // ... and takes a link this steep to it (the NH109 above Kathgodam needs 25 % over 120 m to reach its other half: a highway that ends in the open is worse than a steep one)
 	int32 Passes = 3;
 	const FHtsHeightField* Ground = nullptr;   // natural ground: a link keeps the height over the ground that the two roads it joins have at their ends (a straight ramp would cut through hills and float over valleys)
+};
+
+/**
+ * Broken highways: two free ends of ONE highway (the same ref, class 0-2) that lie within reach of each other are joined by a piece of the highway, whatever the heading and a steeper grade than a link
+ * to the side of a road may have. The 1:19 squeeze puts 1,700 real metres of switchbacks into 77 m where the router found no path, the data's pieces end up on two levels with a gap between them, and the
+ * cleaning removes what is left as a remnant: the NH109 above Kathgodam (the road of the showcase) ended in the open twice. A highway that climbs 20-30 % for 80 m is a better road than one that ends.
+ */
+struct HTSWORLDGENCORE_API FHtsRefLinkOptions
+{
+	bool bEnabled = true;
+	double ReachM = 170.0;           // how far apart two free ends of one highway may be
+	double MaxGrade = 0.32;          // steepest link (height difference over plan distance)
+	double MaxAngleDeg = 115.0;      // each end must point within this of the other end (a hairpin turns the road back on itself)
+	double MaxLevelGapM = 8.0;       // the link is refused where it passes another road within 12 m at a height this different (the carve could not hold both)
+	const FHtsHeightField* Ground = nullptr;   // natural ground: the link follows the lie of the land between the two end heights
+};
+
+struct HTSWORLDGENCORE_API FHtsRefLinkStats
+{
+	int32 FreeEnds = 0, Linked = 0, NoPartner = 0, TooSteep = 0, BadAngle = 0, LevelConflict = 0;
+	double Metres = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d free highway ends, %d joined to the other end of their highway (%.0f m of new road); no partner in reach %d, too steep %d, pointing away %d, over another road %d"), FreeEnds, Linked, Metres, NoPartner, TooSteep, BadAngle, LevelConflict); }
 };
 
 /** A road end that is still free after the link step, and why it could not be joined. */
@@ -165,10 +189,10 @@ struct HTSWORLDGENCORE_API FHtsEndNote
 
 struct HTSWORLDGENCORE_API FHtsLinkStats
 {
-	int32 FreeEnds = 0, Linked = 0, NoTarget = 0, TooSteep = 0, Crossed = 0;
+	int32 FreeEnds = 0, Linked = 0, RefLinked = 0, NoTarget = 0, TooSteep = 0, Crossed = 0;
 	double Metres = 0.0;
 	TArray<FHtsEndNote> Notes;
-	FString ToString() const { return FString::Printf(TEXT("%d free ends, %d linked to a road (%.0f m of new road); attempts without a road in reach %d, too steep %d, would cross a road %d"), FreeEnds, Linked, Metres, NoTarget, TooSteep, Crossed); }
+	FString ToString() const { return FString::Printf(TEXT("%d free ends, %d linked to a road (%.0f m of new road, %d of them to a road of their own ref beyond the plain reach or grade); attempts without a road in reach %d, too steep %d, would cross a road %d"), FreeEnds, Linked, Metres, RefLinked, NoTarget, TooSteep, Crossed); }
 };
 
 /**
@@ -328,6 +352,9 @@ namespace HtsNetworkOps
 	HTSWORLDGENCORE_API int32 WidenRoads(FHtsRoadNetwork& Net, const FHtsWidthOptions& Options);
 	HTSWORLDGENCORE_API void MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOptions& Options, FHtsRoadNetwork& Out, FHtsStackStats& Stats);
 	HTSWORLDGENCORE_API void LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOptions& Options, FHtsRoadNetwork& Out, FHtsLinkStats& Stats);
+
+	/** Joins free ends of one highway (same ref, class 0-2) across the gap between them (FHtsRefLinkOptions). The link is appended to the first road, ending exactly at the end point of the other. */
+	HTSWORLDGENCORE_API void LinkSameRefEnds(const FHtsRoadNetwork& In, const FHtsRefLinkOptions& Options, FHtsRoadNetwork& Out, FHtsRefLinkStats& Stats);
 	HTSWORLDGENCORE_API void DropDeadEndStubs(const FHtsRoadNetwork& In, const FHtsStubOptions& Options, FHtsRoadNetwork& Out, FHtsStubStats& Stats);
 	HTSWORLDGENCORE_API void ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOptions& Options, FHtsRoadNetwork& Out, FHtsSnapStats& Stats);
 	HTSWORLDGENCORE_API int32 DropDuplicateRoads(const FHtsRoadNetwork& In, const FHtsDuplicateOptions& Options, FHtsRoadNetwork& Out);

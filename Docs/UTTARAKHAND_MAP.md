@@ -45,7 +45,7 @@ counts (HTS_WORLDGEN_PLUGIN.md, issue rows I31-I48): 112-121 main road ends in t
 10 % of it), pad overlaps (invisible: same material), short bridge decks that leave a fill ridge (I46).
 
 ## Known limits and the next steps
-- Highways that end in the open: 119 main road ends (acceptance N06), of them about 25 are real data ends, the others broken chains at compressed hairpins: HTS_WORLDGEN_PLUGIN.md I50 has the diagnosis (the NH109 above Kathgodam, 945 / 3554) and the debugging recipe (a 10 s window run of the finalize step).
+- Highways that end in the open: 100 main road ends (acceptance N06, 119 before the plugin joined broken highways, HTS_WORLDGEN_PLUGIN.md I51), of them about 25 are real data ends (at the border of the map or where the data stops), the others broken chains at compressed hairpins or links that the carve could not hold: I50 has the diagnosis (the NH109 above Kathgodam, 945 / 3554, is one road again) and the debugging recipe (a 10 s window run of the finalize step).
 - Towns are thin: the density cap of the Python stage keeps about 600 m of road per 256 m cell, so Dehradun (118 km of streets in one game square kilometre in the data) keeps its main roads only. The cap is a number in `finalize_roads.py`.
 - Houses are placed by type and population (OpenStreetMap has few buildings in the hills); they use the producer's models, three of the pack's meshes (House_Village_A, Shop_B, Shop_Kiosk_A, Shop_PaanKiosk_A) have no textures and are not used.
 - Forest density follows `--conifer` / `--broadleaf` (stems per hectare in full forest, now 190 / 150; the real stand is 200-400); the far hills show the canopy colour of the landscape material beyond 2.8 km. The editor

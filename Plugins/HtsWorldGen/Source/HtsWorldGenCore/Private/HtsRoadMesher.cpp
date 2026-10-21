@@ -76,8 +76,8 @@ namespace
 
 FString FHtsMesherStats::ToString() const
 {
-	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris (%d retried, %d ear clipped, %d holes plugged); %d free ends linked, %d dead-end pads, %d roads widened, %d stack decks; %d duplicate roads, %d ends joined, %d gaps bridged, %d dead-end spurs removed, %d rounded corners, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
-		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, PadsRetried, PadsEarClipped, PadHolesPlugged, Linked, DeadEndPads, Widened, StackDecks, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
+	return FString::Printf(TEXT("strips %d (%d poor), %d strip tris; pads %d of %d, %d tris (%d retried, %d ear clipped, %d holes plugged); %d free ends linked, %d broken highways joined, %d dead-end pads, %d roads widened, %d stack decks; %d duplicate roads, %d ends joined, %d gaps bridged, %d dead-end spurs removed, %d rounded corners, %d nodes, %d micro roads contracted, %d connector roads dropped, %d bends merged; %d arms cut back (%.0f m); joints %d, corner joints %d; tips %d (%d tris); %d stub loops skipped; bridges %d, tunnels %d (%d tris); %.1f s"),
+		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, PadsRetried, PadsEarClipped, PadHolesPlugged, Linked, RefLink.Linked, DeadEndPads, Widened, StackDecks, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
 void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)
@@ -218,6 +218,7 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			if (Before.FreeEnds > 0) Stats->Link.FreeEnds = Before.FreeEnds;
 			Stats->Link.Linked += Before.Linked;
 			Stats->Link.Metres += Before.Metres;
+			Stats->Link.RefLinked += Before.RefLinked;
 			Stats->Linked = Stats->Link.Linked;
 		}
 		Cur = MoveTemp(Next);
@@ -256,8 +257,21 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		Report(TEXT("facing-end connections"), Cur);
 		Topology();
 	}
+	auto RefLinkStep = [&]()
+	{
+		if (!Options.RefLink.bEnabled) return;
+		FHtsRoadNetwork Next;
+		FHtsRefLinkStats RS;
+		HtsNetworkOps::LinkSameRefEnds(Cur, Options.RefLink, Next, RS);
+		if (Stats) { const int32 Before = Stats->RefLink.Linked; Stats->RefLink = RS; Stats->RefLink.Linked += Before; }
+		if (RS.Linked == 0) return;
+		Cur = MoveTemp(Next);
+		Report(TEXT("broken highways joined"), Cur);
+		Topology();
+	};
 	LinkStep();
-	if (Stubs() > 0) LinkStep();                                  // the spurs that were removed leave new free ends: they get their own chance to join a road
+	RefLinkStep();                                                // the free ends of one highway that lie within reach of each other: join them, steep and turning back if need be
+	if (Stubs() > 0) { LinkStep(); RefLinkStep(); }               // the spurs that were removed leave new free ends: they get their own chance to join a road
 	if (Options.Merge.bEnabled)
 	{
 		FHtsRoadNetwork Next;
