@@ -56,6 +56,25 @@ EARTHWORK_MAX_M = 15.0         # minor roads (class 3+) needing more cut or fill
 OVERLAP_DROP_M = 4.0           # pass 2 drops a road that overlaps a higher-priority one over at least this length (or 12 % of its own)
 FAKE_KEY0 = -1.0e4
 DEBUG_PT = tuple(float(v) for v in os.environ['HTS_DEBUG_PT'].split(',')) if os.environ.get('HTS_DEBUG_PT') else None
+TRACE_UIDS = {int(v) for v in os.environ['HTS_TRACE_UIDS'].split(',')} if os.environ.get('HTS_TRACE_UIDS') else set()
+WINDOW = tuple(float(v) for v in os.environ['HTS_WINDOW'].split(',')) if os.environ.get('HTS_WINDOW') else None       # cx, cy, r (game m): debug run on the roads of one spot (10 s), outputs get the suffix _win
+OUT_SUFFIX = '_win' if WINDOW else ''
+
+
+def _trace(out, label):
+    """Debug (env HTS_TRACE_UIDS=4189,2095): after each stage print which of these road uids are still alive; (env HTS_DEBUG_PT=x,y): the highway pieces within 70 m of the spot with their ends.
+    Together with HTS_WINDOW=cx,cy,r this answers 'why does this highway end here?' in seconds instead of a 12 minute run."""
+    if TRACE_UIDS:
+        alive = sorted(r['uid'] for r in out if r['uid'] in TRACE_UIDS)
+        print('  [trace] %-34s alive: %s' % (label, alive), flush=True)
+    if DEBUG_PT:
+        rows = []
+        for r in out:
+            if r['cls'] > 2: continue
+            p = r['pts']
+            if min(math.hypot(q[0] - DEBUG_PT[0], q[1] - DEBUG_PT[1]) for q in p) < 70.0:
+                rows.append((r['uid'], round(seg_len(p)), tuple(round(v) for v in p[0][:2]), tuple(round(v) for v in p[-1][:2])))
+        print('  [trace] %-26s %s' % (label, sorted(rows, key=lambda t: t[2])), flush=True)
 
 
 def seg_len(p):
@@ -669,6 +688,10 @@ def main():
     t0 = time.time()
     data = json.load(open(os.path.join(OUT, 'kumaon_roads_raw.json')))
     roads = data['roads']
+    if WINDOW:
+        roads = [r for r in roads if any(math.hypot(q[0] - WINDOW[0], q[1] - WINDOW[1]) <= WINDOW[2] for q in r['pts'])]
+        data['roads'] = roads
+        print(f'window run: {len(roads)} roads within {WINDOW[2]:.0f} m of ({WINDOW[0]:.0f}, {WINDOW[1]:.0f})', flush=True)
     n0 = len(roads)
     key_components(roads, 'raw input', max_cls=2); key_components(roads, 'raw input', max_cls=4)
     thin_loss = collections.defaultdict(collections.Counter)
@@ -1076,7 +1099,9 @@ def main():
     # ---- level clearance: a road whose flat shelf overlaps the shelf of a road at another level (and the ground cannot climb the difference in the room
     # between them) gives way: its end is trimmed back, or the minor road dropped. Without this the later carve stamp buried / undercut it (a lane stopping
     # 8 m from a highway and 4.5 m above it lost half its width to the highway's shelf and hung in the air)
+    _trace(out, 'before clearance')
     out, clr_left = clearance.apply(out, junctions, loss)
+    _trace(out, 'after clearance')
 
     # ---- pass 2: nothing lies on top of a higher-priority road outside the pads
     pad_arr_ = np.array([[j_['x'], j_['y'], j_['r']] for j_ in junctions], np.float64) if junctions else np.zeros((0, 3))
@@ -1099,7 +1124,9 @@ def main():
         for i in kill: loss['overlap pass'][out[i]['cls']] += 1; loss.note('overlap pass', out[i])
         out = [r for i, r in enumerate(out) if i not in kill]
 
+    _trace(out, 'after overlap passes')
     out = drop_stubs(out, junctions, loss)
+    _trace(out, 'after stubs 1')
 
     # ---- late gaps: the stages above (pad trimming, clearance, overlap, stubs) can leave two road ends facing each other across a gap that was not there
     # at the start. Close them now, before the islands are judged. Arms of pads are not loose ends. The dead branches removed below can open new ones: the
@@ -1130,19 +1157,23 @@ def main():
         return out, junctions, n_late + n_short + n_pad + n_t + n_ext
 
     out, junctions, _n1 = late_repair(out, junctions, 'late repair 1')
+    _trace(out, 'after late repair 1')
     n_br = 0
     for _it in range(3):
         out, nb_ = tjoin.drop_dead_branches(out, junctions)
         n_br += nb_
         if not nb_: break
     print(f'{n_br} short dead-end highway branches (under 170 m, ending in the open) removed back to their junction', flush=True)
+    _trace(out, 'after dead highway branches')
     n_dl = 0
     for _it in range(3):                                                       # the same for lanes and tracks: a short branch that stops in a field leads nowhere (the producer: "roads which don't go anywhere")
         out, nb_ = tjoin.drop_dead_branches(out, junctions, max_len=DEAD_LANE_MAX_M, max_cls=4)
         n_dl += nb_
         if not nb_: break
     print(f'{n_dl} short dead-end lanes and tracks (under {DEAD_LANE_MAX_M:.0f} m, ending in the open) removed back to their junction', flush=True)
+    _trace(out, 'after dead lanes')
     out, junctions, _n2 = late_repair(out, junctions, 'late repair 2')
+    _trace(out, 'after late repair 2')
     out, n_merge = tjoin.merge_heights(out, junctions)
     print(f'{n_merge} pairs of highway pieces that overlap at nearly the same height brought to one height there', flush=True)
     out, n_nudge = tjoin.nudge_apart(out, junctions)
@@ -1151,6 +1182,7 @@ def main():
     print(f'{n_pin} joints with a height step brought to one height', flush=True)
     out = drop_pad_loops(out, junctions, loss)
     out = drop_stubs(out, junctions, loss)                                     # the repairs and drops above can leave a stub of a few metres: it goes
+    _trace(out, 'after stubs 2')
 
     # ---- islands: a few hundred metres of road that nothing else reaches is a floating strip, not a road
     drop_i, info_i = islands.island_roads(out, junctions)
@@ -1169,7 +1201,7 @@ def main():
         print(f'{len(flat)} roads that collapsed to a single point dropped', flush=True)
 
     for stage, cnt in loss.items(): print('  lost at %-14s: %s' % (stage, dict(sorted(cnt.items()))))
-    json.dump(loss.lost, open(os.path.join(OUT, 'kumaon_roads_lost.json'), 'w'))
+    json.dump(loss.lost, open(os.path.join(OUT, 'kumaon_roads_lost%s.json' % OUT_SUFFIX), 'w'))
     alive = {r['uid']: r for r in out}
     for j in junctions:
         j['arms'] = [a for a in j['arms'] if a[0] in alive]; j['n'] = len(j['arms'])
@@ -1193,7 +1225,7 @@ def main():
         j['curves'] = curves
     junctions = [j for j in junctions if len(j['arms']) >= 2]
     data2 = dict(data); data2['roads'] = out; data2['junctions'] = junctions
-    json.dump(data2, open(os.path.join(OUT, 'kumaon_roads_pre.json'), 'w'))
+    json.dump(data2, open(os.path.join(OUT, 'kumaon_roads_pre%s.json' % OUT_SUFFIX), 'w'))
     arms = np.array([j['n'] for j in junctions])
     km = collections.Counter()
     for r in out: km[CLASSES[r['cls']]['name']] += seg_len(r['pts']) / 1000

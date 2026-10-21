@@ -5,7 +5,7 @@ arms (the two halves and the loose road), and the loose road is carried to the p
 finalize_roads.py runs it after the gap bridging and the pad joins, before the isolated islands are judged: a lane that now reaches a road is no island.
 Works on the finished road list (dicts with 'pts' [x, y, z], 'uid', 'a' / 'b' end keys, 'cls', 'width') and the pad list (dicts with 'arms' [[uid, side]]).
 Usage inside the pipeline:  roads, junctions, n = tjoin.t_joins(roads, junctions, grade, skip=arm_set, uid_base=...)"""
-import collections, math
+import collections, math, os
 import numpy as np
 import bridge_gaps as bg
 
@@ -294,6 +294,12 @@ def drop_dead_branches(roads, junctions, max_len=170.0, max_cls=2):
                 if roads[nxt]['cls'] > max_cls or nxt in chain: break
                 chain.append(nxt); total += plen(roads[nxt]); cur = nxt; end_side = 1 - nside
             if ok and total < max_len:
+                dbg = os.environ.get('HTS_DEBUG_PT')
+                if dbg:
+                    dx, dy = [float(v) for v in dbg.split(',')]
+                    pts_free = np.asarray(r['pts'][0 if side == 0 else -1])
+                    if math.hypot(pts_free[0] - dx, pts_free[1] - dy) < 80.0:
+                        print('  [dead branch] free end of road %s side %d at (%.0f, %.0f), chain %s, %.0f m' % (r['uid'], side, pts_free[0], pts_free[1], [roads[c]['uid'] for c in chain], total), flush=True)
                 drop |= set(chain); n += 1
     if not drop: return roads, 0
     return [r for i, r in enumerate(roads) if i not in drop], n

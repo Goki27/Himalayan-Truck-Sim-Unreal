@@ -1943,7 +1943,8 @@ int32 HtsNetworkOps::MarkWaterCrossings(FHtsRoadNetwork& Net, const FHtsCarveInp
 		for (int32 k = M.Num() - 1; k >= 0; --k)                              // from the far end so that the arclengths of the earlier stretches stay valid
 		{
 			const FRange X = M[k];
-			if (X.S1 - X.S0 < 12.0) continue;
+			const bool bWholeRoad = X.S0 <= 0.0 && X.S1 >= Len;                  // a piece of road shorter than the deck minimum that lies wholly inside the crossing (a bridge on either side of it: 16 of them on the Uttarakhand map) is a deck too
+			if (X.S1 - X.S0 < 12.0 && !bWholeRoad) continue;
 			const double CurLen = Len2D(Net.Roads[r].Pts);
 			if (X.S1 < CurLen - 0.5) SplitRoadAt(Net, r, X.S1, NextUid);
 			int32 DeckIdx = r;

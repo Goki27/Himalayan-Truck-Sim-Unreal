@@ -318,6 +318,30 @@ HTS_SCENARIO(water_wide_river_30m)
 	return Sc;
 }
 
+HTS_SCENARIO(water_short_road_between_decks)
+{
+	// a 6 m piece of road lies wholly inside the margin of a river crossing (a road cut into pieces by the junctions of the data, a different class beside it so the weld keeps it a piece of
+	// its own): it must become a deck too, not stay a stretch of road across the river (16 of these on the Uttarakhand map failed N16)
+	FScenario Sc(TEXT("water_short_road_between_decks"));
+	AddRoad(Sc, 1, 1, 6.0, Line(FVector2d(-200, 0), FVector2d(-23, 0)));
+	AddRoad(Sc, 2, 3, 5.4, Line(FVector2d(-23, 0), FVector2d(-17, 0)));
+	AddRoad(Sc, 3, 1, 6.0, Line(FVector2d(-17, 0), FVector2d(200, 0)));
+	FHtsCarveRiver Rv;
+	Rv.Name = TEXT("test river"); Rv.Width = 8.0;
+	Rv.Pts = { FVector3d(-20, -250, 100.2), FVector3d(-20, 250, 100.2) };
+	Sc.Inputs.Rivers.Add(Rv);
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		FHtsRoadNetwork N = S.Net;
+		HtsNetworkOps::MarkWaterCrossings(N, S.Inputs);
+		int32 Open = 0;
+		for (const FHtsRoad& Rd : N.Roads) { if (Rd.Length() < 12.0 && !Rd.bBridge && Rd.Structure.IsEmpty()) ++Open; }
+		ExpectAtMost(C, S, TEXT("the short piece of road over the river is a deck"), Open, 0);
+		ExpectAtLeast(C, S, TEXT("the crossing is built as a deck"), R.MeshStats.WaterDecks, 1);
+	};
+	return Sc;
+}
+
 HTS_SCENARIO(water_river_under_junction)
 {
 	FScenario Sc(TEXT("water_river_under_junction"));
