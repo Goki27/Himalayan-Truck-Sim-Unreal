@@ -32,6 +32,8 @@ SPRUCE = [('CO_Spruce_Full_01', 3.0, 1.3, 2.3), ('CO_Spruce_Full_02', 3.0, 1.3, 
 PINE = [('CO_Pine_%02d' % i, 1.0, 1.5, 2.3) for i in range(1, 6)]
 BROAD = [('BL_%02d' % i, 1.0, 0.8, 1.15) for i in range(1, 11)] + [('BL_G1', 0.9, 1.5, 2.3), ('BL_G2', 0.9, 1.5, 2.3)]
 CROWN_CON_M, CROWN_BRO_M = 2.6, 3.4          # radius a tree keeps free (overlap of the real crowns is wanted: the forest is closed)
+# slope fall-off of the stand density (dz / dx, game metres; see build_biome.py): HTS_SLOPE_MODE=real (default) holds the forest to about 45 degrees real, =game is the first version
+S_FALL = (0.9, 1.5) if os.environ.get('HTS_SLOPE_MODE', 'real') == 'game' else (1.3, 2.2)
 FLOOR = 0.22                                 # biome density (x clustering noise) below this: no tree; full stem density from FULL up
 FULL = 0.50
 
@@ -218,7 +220,7 @@ def main():
         ok = inside & (A > 0.85) & ~blocked[np.clip(tv.round().astype(np.int32), 0, TEX - 1), np.clip(tu.round().astype(np.int32), 0, TEX - 1)]
         n = 0.6 * vnoise(X, Y, 90.0, 11) + 0.4 * vnoise(X, Y, 420.0, 12)                                  # glades and dense stands
         mult = 0.55 + 0.7 * n
-        fall = 1.0 - smoothstep(slope, 0.9, 1.5)
+        fall = 1.0 - smoothstep(slope, *S_FALL)
         vc = R * mult * fall; vb = G * mult * fall
         is_con = vc * (0.6 + 0.8 * hrand(I, J, 3)) > vb * (0.6 + 0.8 * hrand(I, J, 4))
         val = np.where(is_con, vc, vb)

@@ -6,6 +6,17 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-21
 
+**D24 Roads: a highway that cannot reach its other half by a drivable grade joins it by a steep one instead of ending in the open (2026-10-21)**
+- Producer: "fix all the roads, check them" - the NH109 above Kathgodam, the hero road of the showcase, ended in a turning disc 78 m below its own other half; 121 main road ends were open on the
+  whole map. The 1:19 / 1:10 squeeze puts the real switchbacks (1,700 real m) into about 80 m of plan; the Python router found no path for 64 main roads and the cleaning removed the remnant.
+- Options: (a) leave it open and mark it (a closed barrier at the end, what the furniture generator does now); (b) re-lay the road with real switchbacks (needs a corridor router with hairpin
+  synthesis: the right fix, a week of work, not done); (c) join the ends by a steeper piece than the design grade (16 % for main roads) - decided.
+- Decision: a highway end (class 0-2 with a ref) takes up to 30 % (32 % end to end) to a road of its own ref within 200 m (170 m), may turn 115 degrees at either end (a hairpin turns the road
+  back), and may lie closer to another leg of its own road than a link to a stranger. Switchable (`-NoRefLink`, `-NoRefRelax`), tested by four bench scenarios, logged by name.
+- Price: 21 more main road ends are joined (N06 121 -> 100), the joined pieces are steep: the NH109 ramp is 29 % mean, 35 % steepest segment, NH109K 25 % over 227 m, F175 35 % over 65 m; a
+  loaded KrAZ will not climb them. A switchback generator for these 29 pieces replaces them later (Docs/HTS_WORLDGEN_PLUGIN.md I50 / I51 list them: `Tools/region/review_new_links.py <old run> <new run>`).
+- How others do it: ETS2 / ATS lay roads by hand with the real switchbacks; SnowRunner lets the terrain follow the road. Nobody ships a dead-end highway in the showcase corridor.
+
 **D23 Environment: the forest is baked from the biome and the carved ground, the ground paints itself from two mask textures, grass is landscape grass (2026-10-21)**
 - Producer: "the rest of the map, grass, realistic textures, optimisation". Trees from the PCG surface sampler stood tilted to the slope (the sampler aligns every point to the surface
   normal; this map's slopes are steep) and the graph could not be run over 264 km2 without a partitioned runtime volume.
@@ -25,6 +36,14 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   field keeps every rock at least its footprint radius + 2.5 m from the road edge (clear lane rule).
 - Others: AAA open worlds bake or procedurally place foliage offline (Far Cry, Horizon: density maps painted / derived from data, instances streamed per cell); PCG at runtime is for authored
   volumes, not for a 264 km2 map. Revisit when PCG hierarchical generation covers a partitioned landscape at this size.
+- Addendum (2026-10-21, later): the hills of the Nainital corridor stood half bare (brown faces round Nainital, Almora and Dehradun) because the vegetation limits were written in GAME slope: the game's
+  slopes are ~1.9x the real ones (1:19 horizontal, 1:10 vertical), a 35 degree forest in reality is a 53 degree face here, and the forest stopped at 54 degrees game = 36 real. Second cause: every district
+  HQ cleared a 220 m disc (440 m = 8 km of real ground) and every town 90 m for "the town that comes later", although houses and roads clear their own ground. Now `build_biome.py` / `build_forest.py`
+  limit the forest by the REAL slope (`HTS_SLOPE_MODE=real`, default: thinning from 1.3 to 2.0 dz/dx, never above 2.1 = 65 degrees game / 45 real; `=game` is the first version), town centres keep 45 m / 25 m,
+  and the landscape paints rock from 65 to 78 degrees game (RockSlopeStart 0.58, Full 0.80) with less rock under tree cover (RockUnderForest 0.85). 897,000 trees (487,000 conifer, 410,000 broadleaf; was
+  635,000), GPU 19-24 ms in the densest views (was 17-24). Pictures 13 / 14 of the benchmark folder (before / after). Cut and fill faces of the road carve stay bare by design (|carved - natural| > 0.4 m:
+  23 % of the Nainital hills): a revegetation rule for their outer parts is the next step.
+
 **D21 World: a set of 309 km region maps, the whole landscape square is the area of interest, every tool is region-aware (2026-10-21)**
 - Producer: almost the whole of Uttarakhand now (tracks, farm roads, forest trails, dirt paths included), later Himachal, Leh-Ladakh and Nepal: "plan everything accordingly".
 - Decision: one region = one 8129 x 8129 landscape (16.256 km game = 309 km real at 1:19 / 1:10) centred on its own point; `Data/Regions/regions.json` is the registry (centre, download box,

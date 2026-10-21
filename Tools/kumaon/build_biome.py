@@ -22,6 +22,13 @@ from pngio import write_png
 OUT = geo.GEN
 RES = 4096
 
+# Vegetation limits in slope (dz / dx, game metres). The game's slopes are ~1.9x the real ones (1:19 horizontal, 1:10 vertical): a hillside that is a 35 degree forest in reality is a 53 degree face here.
+# HTS_SLOPE_MODE=real (default): the limits follow the REAL slope, forest holds to about 45 degrees real (the hills of the Nainital corridor stood half bare with the first version);
+# HTS_SLOPE_MODE=game: the first version (forest thins from 42 to 52 degrees game and stops at 54 = 36 real).
+MODE = os.environ.get('HTS_SLOPE_MODE', 'real')
+if MODE == 'game': S_THIN, S_ALLOW, S_UNDER = (0.9, 1.3), 1.4, (0.5, 0.9)
+else: S_THIN, S_ALLOW, S_UNDER = (1.3, 2.0), 2.1, (0.8, 1.4)
+
 
 def ramp(x, a, b):
     return np.clip((x - a) / (b - a), 0.0, 1.0)
@@ -55,8 +62,8 @@ def main():
 
     conifer = np.maximum(ramp(alt, 1600, 2000) * (1 - ramp(alt, 3200, 3700)), 0.35 * ramp(alt, 1000, 1150) * (1 - ramp(alt, 1600, 2000)))
     broad = ramp(alt, 250, 350) * (1 - ramp(alt, 1500, 1800)) * (0.35 + 0.65 * ramp(alt, 350, 700))
-    conifer *= clear * (1 - 0.5 * ramp(slope, 0.9, 1.3))
-    broad *= clear * (1 - 0.5 * ramp(slope, 0.9, 1.3))
+    conifer *= clear * (1 - 0.5 * ramp(slope, *S_THIN))
+    broad *= clear * (1 - 0.5 * ramp(slope, *S_THIN))
     # OpenStreetMap land cover (build_landcover.py), where the region has it: mapped forest carries trees at full strength (the altitude says which kind), fields, meadows, towns, bare rock and
     # wetland carry none, scrub a third; unmapped land keeps the altitude-based forest with its clearings (the data is patchy in the hills)
     lc_path = os.path.join(OUT, 'kumaon_landcover.npy')
@@ -65,7 +72,7 @@ def main():
         if lc.shape != (RES, RES): raise SystemExit('landcover raster is %s, the biome %d' % (lc.shape, RES))
         alt_c = np.maximum(ramp(alt, 1600, 2000) * (1 - ramp(alt, 3200, 3700)), 0.35 * ramp(alt, 1000, 1150) * (1 - ramp(alt, 1600, 2000)))
         alt_b = ramp(alt, 250, 350) * (1 - ramp(alt, 1500, 1800)) * (0.35 + 0.65 * ramp(alt, 350, 700))
-        steep = 1 - 0.5 * ramp(slope, 0.9, 1.3)
+        steep = 1 - 0.5 * ramp(slope, *S_THIN)
         forest = lc == 1
         # mapped forest: no clearing noise; where the altitude belt would be empty (mapped forest at 1,200 m is chir pine, at 3,600 m birch) a floor keeps it a forest
         fc = np.maximum(alt_c, np.where(alt > 1000, 0.45, 0.0)) * (1 - ramp(alt, 3700, 4000)) * steep
@@ -76,12 +83,12 @@ def main():
         none = np.isin(lc, [3, 4, 5, 6, 7])
         conifer = np.where(none, 0.0, conifer); broad = np.where(none, 0.0, broad)
         print('land cover applied: forest %.3f scrub %.3f none %.3f of the landscape' % (forest.mean(), scrub.mean(), none.mean()))
-    under = np.clip(conifer + broad, 0, 1) * (1 - ramp(slope, 0.5, 0.9))
+    under = np.clip(conifer + broad, 0, 1) * (1 - ramp(slope, *S_UNDER))
 
     # exclusion: roads, pads, earthworks, cliffs, high ground, district HQ centres
     allow = np.ones((RES, RES), np.float32)
     allow[np.abs(z - zb) > 0.4] = 0.0                           # carved cut / fill faces and road beds
-    allow[slope > 1.4] = 0.0
+    allow[slope > S_ALLOW] = 0.0
     allow[alt > 4000] = 0.0
     rp = os.path.join(OUT, 'kumaon_roads_prepared.json')                    # the plugin's prepared network (what is really built), when the region has one
     data = json.load(open(rp if os.path.exists(rp) else os.path.join(OUT, 'kumaon_roads.json')))
@@ -116,9 +123,11 @@ def main():
     for j in data.get('junctions', []):
         stamp(j['x'], j['y'], j['r'] + 1.5 + 4.0)
     places = json.load(open(os.path.join(OUT, 'kumaon_places.json')))['places']
+    # town centres: the first version cleared 220 m (district HQ) and 90 m (towns) of every tree round a place for "the town that comes later": a 440 m disc is 8 km of real ground, the
+    # hills round Nainital, Almora and Dehradun stood bare. The houses (build_villages.py) and roads clear their own ground in build_forest.py now, a town square keeps a small disc.
     for p in places:
-        if p['hq']: stamp(p['x'], p['y'], 220.0)
-        elif p['importance'] <= 2: stamp(p['x'], p['y'], 90.0)
+        if p['hq']: stamp(p['x'], p['y'], 45.0)
+        elif p['importance'] <= 2: stamp(p['x'], p['y'], 25.0)
 
     rgba = np.stack([conifer, broad, under, allow], -1)
     write_png(os.path.join(OUT, 'kumaon_biome.png'), (rgba * 255).round().astype(np.uint8))

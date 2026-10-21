@@ -165,8 +165,8 @@ rock = mul(rock, vector('RockTint', (0.38, 0.36, 0.33), -600, 520), -350, 460)
 
 # ---- masks -----------------------------------------------------------------------------------------------------------------------------------------------------
 forest_alt = smooth(alt, 'ForestStartAltM', 900.0, 'ForestFullAltM', 1500.0, -800, -800)
-rock_mask0 = smooth(steep, 'RockSlopeStart', 0.42, 'RockSlopeFull', 0.62, -800, 1300)                   # (game slopes are ~1.9x the real ones)
-rock_keep = one_minus(mul(cover, scalar('RockUnderForest', 0.6, -900, -1450), -750, -1450), -600, -1450)
+rock_mask0 = smooth(steep, 'RockSlopeStart', 0.58, 'RockSlopeFull', 0.80, -800, 1300)                   # steep = 1 - normal.z: rock from 65 to 78 degrees GAME slope (the forest holds to 65, build_biome.py; game slopes are ~1.9x the real ones)
+rock_keep = one_minus(mul(cover, scalar('RockUnderForest', 0.85, -900, -1450), -750, -1450), -600, -1450)
 rock_mask = mul(rock_mask0, rock_keep, -450, 1300)                                                       # trees hold the slope: less rock under forest
 snow_alt = smooth(alt, 'SnowLineAltM', 4300.0, 'SnowFullAltM', 4900.0, -800, 1450)
 snow_slope = smooth(steep, 'SnowSlopeStart', 0.55, 'SnowSlopeFull', 0.75, -1000, 1700)
@@ -253,7 +253,7 @@ mel.set_material_instance_parent(mi, m)
 # values the previous versions of this script stored on the instance (rock / grass colours were tuned for other textures): the new defaults apply
 for k, v in (('RockTint', (0.38, 0.36, 0.33)), ('GrassTint', (0.50, 0.66, 0.30)), ('ForestTint', (0.80, 0.75, 0.65)), ('DirtTint', (1.00, 0.92, 0.82))):
     mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
-for k, v in (('RockSlopeStart', 0.42), ('RockSlopeFull', 0.62)):                       # (the instance of an earlier version overrode these: the tuned defaults apply)
+for k, v in (('RockSlopeStart', 0.58), ('RockSlopeFull', 0.80), ('RockUnderForest', 0.85)):          # (the instance of an earlier version overrode these: the tuned defaults apply; 2026-10-21: forest on steep slopes, less rock under it)
     mel.set_material_instance_scalar_parameter_value(mi, k, v)
 mel.update_material_instance(mi)
 unreal.EditorAssetLibrary.save_loaded_asset(mi)
