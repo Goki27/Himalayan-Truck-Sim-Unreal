@@ -97,6 +97,7 @@ struct HTSWORLDGENCORE_API FHtsGraphJunction
 	int32 NetJunction = -1;                      // index in the prepared network, -1 for a junction made here (joint, dead end); not written
 	int32 Hull = -1;                             // index of its pad in the mesher's pad hulls (the pad height grid), -1 none; not written
 	int32 FirstConnector = 0, NumConnectors = 0; // the connectors of this junction are contiguous; not written
+	bool bThrough = false;                       // a joint (two arms) whose roads continue each other: a plain road, no junction logic needed (written as "through": true, an additive optional key)
 };
 
 struct HTSWORLDGENCORE_API FHtsGraphConflict
@@ -183,6 +184,7 @@ struct HTSWORLDGENCORE_API FHtsRoadGraphStats
 	int32 Connectors = 0, Conflicts = 0, ConnectorsByKind[6] = { 0, 0, 0, 0, 0, 0 };
 	int32 JunctionsByKind[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	int32 ArmPairs = 0;                          // ordered pairs of arms of every junction, each a movement the traffic can make
+	int32 SightExtended = 0, ThroughJoints = 0, LoopRoads = 0;   // stations whose sight goes on through a junction, joints that are plain continuations, roads with both ends at one junction
 	int32 Places = 0, PlacesByKind[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, NarrowRoadsWithoutPlace = 0;
 	int32 Components = 0, SpawnComponents = 0;
 	double RoadKm = 0.0, LaneKm = 0.0, SpawnKm = 0.0, NarrowKm = 0.0;
@@ -220,6 +222,10 @@ struct HTSWORLDGENCORE_API FHtsRoadGraphOptions
 	double EyeM = 1.1;
 	double ObjectM = 0.6;
 	double SightChordStepM = 1.5;
+	bool bSightThroughJunctions = true;          // at a road end the look goes on along the connector that turns least and onto the road it leads to (up to SightCapM, through at most SightHops junctions)
+	int32 SightHops = 16;
+	double SightGroupAngle = 0.003;              // ... plus this share of the distance (the ground is smooth at that scale)
+	double SightGroupLateralM = 0.25;            // the long looks through junctions share the ground profile of one ray between the points that lie within this of it
 	// verge and what lies beyond
 	double VergeScanM = 6.0;                     // usable verge looked for up to this far beyond the carriageway edge
 	double VergeSlope = 0.18;                    // steepest cross slope of ground a vehicle can stand on
@@ -244,6 +250,10 @@ struct HTSWORLDGENCORE_API FHtsRoadGraphOptions
 	double ShallowDeg = 45.0;                    // turns up to this at a junction of three or more arms are a merge or a diverge
 	double LateralAccel = 3.0;                   // m/s2 a driver accepts in a turn
 	double MinTurnKmh = 6.0;
+	double TurnWindowM = 4.0;                    // the bend of a connector is averaged over this length (the length of a vehicle) when its speed is worked out: the cubic's tightest point alone is no bend a vehicle drives
+	double TurnMinPathM = 2.0;                   // a connector shorter than this (a joint whose road ends coincide) has no bend: the speed is the roads' limit
+	double UTurnMaxKmh = 10.0;                   // a vehicle turning round does not carry speed
+	double ThroughMaxTurnDeg = 35.0;             // a joint whose roads continue each other within this turn (lanes, one-way and roundabout flags agreeing) is "through"
 	double UTurnPadM = 18.0;                     // a pad whose narrowest width is at least this lets vehicles turn round
 	double ConflictSepM = 1.8;                   // two paths closer than this share the space (merge and diverge conflicts)
 	int32 ConnectorSamples = 32;                 // segments of the polyline a connector is sampled into for the conflicts (the audit uses the same)
@@ -320,6 +330,9 @@ namespace HtsRoadGraphAudit
 
 	/** T18 (every control is placed within reach of its road or listed), T19 (one-way roads have no backward lane and no backward connector, and match the network), T20 (keys are unique and the same on a second build): called by Run. SecondKeys (the road keys of the build on one thread that T12 makes) may be null. */
 	HTSWORLDGENCORE_API void RunTags(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& Out, FHtsQualityReport* Defects, const TArray<FString>* SecondKeys);
+
+	/** Acceptance tests T21-T23 (connector speeds and shapes, loop roads, joints that are plain continuations). */
+	HTSWORLDGENCORE_API void RunFindings(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& Out, FHtsQualityReport* Defects);
 }
 
 /** Traffic controls (traffic signals, stop and give-way signs, crossings, toll booths, gates, level crossings, calming) snapped to the graph; the file format of controls.json (game metres). */

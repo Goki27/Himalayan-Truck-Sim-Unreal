@@ -476,5 +476,7 @@ bool HtsSelfTest::RoadGraphAllows(const FString& Scenario, const FString& TestId
 	// junctions the data makes degenerate on purpose: a side road that overshoots the highway (its end row lies inside the highway), a star of twelve tracks 30 degrees apart in a pad of a few metres, roads
 	// clamped onto the border of the landscape. The lanes of their arms lie on top of each other, so do the connectors (T15).
 	if (TestId == TEXT("T15")) return Scenario == TEXT("junction_overshoot") || Scenario == TEXT("track_star_12") || Scenario == TEXT("geometry_at_landscape_edge");
+	// scenarios that keep a loop road (both ends at one junction) on purpose: T22 is a note about them
+	if (TestId == TEXT("T22")) return Scenario.Contains(TEXT("loop")) || Scenario.Contains(TEXT("over_itself"));
 	return false;
 }

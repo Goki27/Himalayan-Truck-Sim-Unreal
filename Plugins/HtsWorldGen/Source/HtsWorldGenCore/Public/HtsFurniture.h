@@ -45,6 +45,16 @@ struct HTSWORLDGENCORE_API FHtsFurnitureStats
 	FString ToString() const;
 };
 
+/** What counts as "standing on a road": a vertex of the piece inside a road triangle by at least MinDepthM, at the height of the surface (ZBelowM under it, 0.4 m over it). OnlySlot >= 0: only the triangles of that slot
+ *  and only the low ones (MaxHeightM): the walls and parapets of the structures against the road surfaces of the same cells. */
+struct HTSWORLDGENCORE_API FHtsOnRoadRule
+{
+	int32 OnlySlot = -1;
+	double MinDepthM = 0.15;
+	double ZBelowM = 0.6;
+	double MaxHeightM = 2.5;
+};
+
 class HTSWORLDGENCORE_API FHtsFurniture
 {
 public:
@@ -59,7 +69,7 @@ public:
 	 * The last word: every furniture triangle that the audit would count (AuditOnRoad) is taken out, and with it the rest of its piece when the piece is small (a post, a short rail: bounding box
 	 * diagonal up to PieceM), so no half posts stay behind; long rails and walls lose only the offending triangles. Returns the triangles removed.
 	 */
-	static int32 RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, double PieceM = 3.0);
+	static int32 RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, double PieceM = 3.0, const FHtsOnRoadRule& Rule = FHtsOnRoadRule());
 
-	static int32 AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport = 200);
+	static int32 AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport = 200, const FHtsOnRoadRule& Rule = FHtsOnRoadRule());
 };

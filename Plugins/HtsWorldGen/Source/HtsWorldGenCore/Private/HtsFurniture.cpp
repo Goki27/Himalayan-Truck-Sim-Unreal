@@ -1,6 +1,7 @@
 #include "HtsFurniture.h"
 
 #include "Async/ParallelFor.h"
+#include "HtsDrivability.h"
 #include "HtsMath.h"
 #include "HtsNetworkOps.h"
 #include "HtsRoadClasses.h"
@@ -678,7 +679,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 }
 
 /** Counts the furniture triangles on a road surface; with `Flagged` also lists them (cell -> slot -> triangle numbers). */
-static int32 ScanOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport, TMap<FIntPoint, TMap<int32, TArray<int32>>>* Flagged)
+static int32 ScanOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport, TMap<FIntPoint, TMap<int32, TArray<int32>>>* Flagged, const FHtsOnRoadRule& Rule)
 {
 	OutAt.Reset();
 	auto IsSurface = [](int32 Slot) { return Slot <= HtsSlots::TRK || Slot == HtsSlots::Junction || (Slot >= HtsSlots::JunctionNH && Slot <= HtsSlots::JunctionTRK); };
@@ -736,17 +737,19 @@ static int32 ScanOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roa
 				// inside by 15 cm or more (distance to the nearest edge of the triangle): a piece that touches the edge, or the strip's own chord on a bend, is beside the road
 				const double AbsDen = FMath::Abs(Den);
 				const double H0 = AbsDen / FMath::Max(FVector2d::Distance(HtsXy(T.B), HtsXy(T.C)), 1e-6), H1 = AbsDen / FMath::Max(FVector2d::Distance(HtsXy(T.A), HtsXy(T.C)), 1e-6), H2 = AbsDen / FMath::Max(FVector2d::Distance(HtsXy(T.A), HtsXy(T.B)), 1e-6);
-				if (FMath::Min3(L0 * H0, L1 * H1, L2 * H2) < 0.15) continue;
+				if (FMath::Min3(L0 * H0, L1 * H1, L2 * H2) < Rule.MinDepthM) continue;
 				const double Z = L0 * T.A.Z + L1 * T.B.Z + L2 * T.C.Z;
-				if (Q.Z >= Z - 0.6 && Q.Z <= Z + 0.4) return true;                  // on the surface (a footing is sunk 0.25 m); a road 1 m above or below it is another level
+				if (Q.Z >= Z - Rule.ZBelowM && Q.Z <= Z + 0.4) return true;                  // on the surface (a footing is sunk 0.25 m); a road 1 m above or below it is another level
 			}
 			return false;
 		};
 		for (const TPair<int32, TArray<int32>>& S : F.TrisBySlot)
 		{
+			if (Rule.OnlySlot >= 0 && S.Key != Rule.OnlySlot) continue;
 			for (int32 i = 0; i + 2 < S.Value.Num(); i += 3)
 			{
 				const FVector3d &A = F.P[S.Value[i]], &B = F.P[S.Value[i + 1]], &C = F.P[S.Value[i + 2]];
+				if (Rule.OnlySlot >= 0 && FMath::Max3(A.Z, B.Z, C.Z) - FMath::Min3(A.Z, B.Z, C.Z) > Rule.MaxHeightM) continue;       // (structures: only the low pieces, walls and parapets, not piers or tunnel tubes)
 				const FVector3d Pts[4] = { A, B, C, (A + B + C) / 3.0 };
 				for (const FVector3d& Q : Pts)
 				{
@@ -771,16 +774,16 @@ static int32 ScanOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roa
 	return Total;
 }
 
-int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport)
+int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport, const FHtsOnRoadRule& Rule)
 {
-	return ScanOnRoad(Furniture, Roads, EndSpots, OutAt, MaxReport, nullptr);
+	return ScanOnRoad(Furniture, Roads, EndSpots, OutAt, MaxReport, nullptr, Rule);
 }
 
-int32 FHtsFurniture::RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, double PieceM)
+int32 FHtsFurniture::RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, double PieceM, const FHtsOnRoadRule& Rule)
 {
 	TArray<FVector3d> At;
 	TMap<FIntPoint, TMap<int32, TArray<int32>>> Flagged;
-	if (ScanOnRoad(Furniture, Roads, EndSpots, At, 0, &Flagged) == 0) return 0;
+	if (ScanOnRoad(Furniture, Roads, EndSpots, At, 0, &Flagged, Rule) == 0) return 0;
 	int32 Removed = 0;
 	for (TPair<FIntPoint, TMap<int32, TArray<int32>>>& CP : Flagged)
 	{
@@ -816,7 +819,7 @@ int32 FHtsFurniture::RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells&
 			{
 				const int32 R = Find(Idx[3 * t]);
 				bool bDrop = Hit.Contains(t);
-				if (!bDrop && PieceHit.Contains(R)) { const FBox2d* B = Box.Find(R); bDrop = B && B->GetSize().Size() <= PieceM; }
+				if (!bDrop && Rule.OnlySlot < 0 && PieceHit.Contains(R)) { const FBox2d* B = Box.Find(R); bDrop = B && B->GetSize().Size() <= PieceM; }
 				if (bDrop) { ++Removed; continue; }
 				Kept.Add(Idx[3 * t]); Kept.Add(Idx[3 * t + 1]); Kept.Add(Idx[3 * t + 2]);
 			}
@@ -824,4 +827,449 @@ int32 FHtsFurniture::RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells&
 		}
 	}
 	return Removed;
+}
+
+// ======================================================================================================================================================================================
+// The drivability audit (HtsDrivability.h)
+// ======================================================================================================================================================================================
+namespace
+{
+	/** One triangle that a vehicle must not meet inside a lane: a wall, barrier, rail or rock of the furniture, a parapet, pier or end wall of the structures. */
+	struct FObsTri
+	{
+		FVector3d A, B, C;
+		FIntPoint Cell;
+		int32 Slot = 0;
+		int32 Num = 0;
+		bool bFurniture = false;
+		float MinZ = 0.f, Height = 0.f;
+	};
+
+	struct FSurfTile
+	{
+		uint64 Mask = 0;
+		float ZLo[64];
+		float ZHi[64];
+	};
+
+	inline uint64 TileKey(int32 X, int32 Y) { return (static_cast<uint64>(static_cast<uint32>(X + 1000000)) << 32) | static_cast<uint32>(Y + 1000000); }
+
+	bool IsRoadSurfaceSlot(int32 Slot) { return Slot <= HtsSlots::TRK || Slot == HtsSlots::Junction || (Slot >= HtsSlots::JunctionNH && Slot <= HtsSlots::JunctionTRK); }
+
+	/** The mesh height of the road surfaces on a 1 m raster (two layers per pixel: lowest and highest), to say whether there is road under a lane and how high. */
+	struct FSurfaceRaster
+	{
+		TMap<uint64, FSurfTile> Tiles;
+
+		void Put(TMap<uint64, FSurfTile>& Into, int32 Px, int32 Py, float Z) const
+		{
+			FSurfTile& T = Into.FindOrAdd(TileKey(FMath::FloorToInt(Px / 8.0), FMath::FloorToInt(Py / 8.0)));
+			if (T.Mask == 0) { for (int32 i = 0; i < 64; ++i) { T.ZLo[i] = 1e9f; T.ZHi[i] = -1e9f; } }
+			const int32 Lx = Px - 8 * FMath::FloorToInt(Px / 8.0), Ly = Py - 8 * FMath::FloorToInt(Py / 8.0);
+			const int32 B = Ly * 8 + Lx;
+			T.Mask |= (1ull << B);
+			T.ZLo[B] = FMath::Min(T.ZLo[B], Z);
+			T.ZHi[B] = FMath::Max(T.ZHi[B], Z);
+		}
+
+		void Rasterize(TMap<uint64, FSurfTile>& Into, const FVector3d& A, const FVector3d& B, const FVector3d& C) const
+		{
+			const int32 X0 = FMath::FloorToInt(FMath::Min3(A.X, B.X, C.X)), X1 = FMath::FloorToInt(FMath::Max3(A.X, B.X, C.X));
+			const int32 Y0 = FMath::FloorToInt(FMath::Min3(A.Y, B.Y, C.Y)), Y1 = FMath::FloorToInt(FMath::Max3(A.Y, B.Y, C.Y));
+			const double Den = (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X);
+			if (FMath::Abs(Den) < 1e-9) return;
+			for (int32 Py = Y0; Py <= Y1; ++Py) for (int32 Px = X0; Px <= X1; ++Px)
+			{
+				const double Cx = Px + 0.5, Cy = Py + 0.5;
+				const double L1 = ((Cx - A.X) * (C.Y - A.Y) - (Cy - A.Y) * (C.X - A.X)) / Den, L2 = ((B.X - A.X) * (Cy - A.Y) - (B.Y - A.Y) * (Cx - A.X)) / Den, L0 = 1.0 - L1 - L2;
+				if (L0 < -0.3 || L1 < -0.3 || L2 < -0.3) continue;                    // a pixel whose centre is within 0.3 of the triangle's size counts: thin strips and seams must not leave holes
+				Put(Into, Px, Py, static_cast<float>(L0 * A.Z + L1 * B.Z + L2 * C.Z));
+			}
+		}
+
+		/** The surface height at (x, y) nearest to ZHint (within 1.5 m), looking at the pixel and its four neighbours; false when there is none. */
+		bool Height(double X, double Y, double ZHint, double& OutZ) const
+		{
+			const int32 Px = FMath::FloorToInt(X), Py = FMath::FloorToInt(Y);
+			double Best = 1e9;
+			bool bFound = false;
+			static const int32 Off[5][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for (int32 k = 0; k < 5; ++k)
+			{
+				const int32 Qx = Px + Off[k][0], Qy = Py + Off[k][1];
+				const FSurfTile* T = Tiles.Find(TileKey(FMath::FloorToInt(Qx / 8.0), FMath::FloorToInt(Qy / 8.0)));
+				if (!T) continue;
+				const int32 B = (Qy - 8 * FMath::FloorToInt(Qy / 8.0)) * 8 + (Qx - 8 * FMath::FloorToInt(Qx / 8.0));
+				if (!(T->Mask & (1ull << B))) continue;
+				for (const float Z : { T->ZLo[B], T->ZHi[B] })
+				{
+					const double D = FMath::Abs(Z - ZHint);
+					if (D < Best) { Best = D; OutZ = Z; bFound = true; }
+				}
+			}
+			return bFound && Best <= 1.5;
+		}
+	};
+
+	struct FObsGrid
+	{
+		TArray<FObsTri> Tris;
+		TMap<uint64, TArray<int32>> Grid;
+		static constexpr double G = 4.0;
+
+		void Build()
+		{
+			Grid.Empty();
+			for (int32 t = 0; t < Tris.Num(); ++t)
+			{
+				const FObsTri& T = Tris[t];
+				const int32 X0 = FMath::FloorToInt(FMath::Min3(T.A.X, T.B.X, T.C.X) / G), X1 = FMath::FloorToInt(FMath::Max3(T.A.X, T.B.X, T.C.X) / G);
+				const int32 Y0 = FMath::FloorToInt(FMath::Min3(T.A.Y, T.B.Y, T.C.Y) / G), Y1 = FMath::FloorToInt(FMath::Max3(T.A.Y, T.B.Y, T.C.Y) / G);
+				for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) Grid.FindOrAdd(TileKey(X, Y)).Add(t);
+			}
+		}
+	};
+
+	/** The obstacle triangles found inside the truck box at one sample (indices into FObsGrid::Tris). */
+	void BoxHits(const FObsGrid& O, const FVector2d& P, const FVector2d& Fwd, double Z, const FHtsDriveOptions& Opt, TArray<int32>& Out)
+	{
+		const FVector2d Right(-Fwd.Y, Fwd.X);
+		const double Reach = 0.5 * Opt.BoxLenM + Opt.HalfWidthM + 0.3;
+		const int32 X0 = FMath::FloorToInt((P.X - Reach) / FObsGrid::G), X1 = FMath::FloorToInt((P.X + Reach) / FObsGrid::G);
+		const int32 Y0 = FMath::FloorToInt((P.Y - Reach) / FObsGrid::G), Y1 = FMath::FloorToInt((P.Y + Reach) / FObsGrid::G);
+		for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y)
+		{
+			const TArray<int32>* L = O.Grid.Find(TileKey(X, Y));
+			if (!L) continue;
+			for (const int32 Ti : *L)
+			{
+				const FObsTri& T = O.Tris[Ti];
+				if (T.MinZ + T.Height < Z + Opt.ClearLowM || T.MinZ > Z + Opt.ClearHighM) continue;
+				const double Edge = FMath::Max3(FVector3d::Distance(T.A, T.B), FVector3d::Distance(T.B, T.C), FVector3d::Distance(T.C, T.A));
+				const int32 N = FMath::Clamp(FMath::CeilToInt(Edge / 0.5), 1, 14);
+				bool bHit = false;
+				for (int32 i = 0; i <= N && !bHit; ++i) for (int32 j = 0; i + j <= N && !bHit; ++j)
+				{
+					const double Wb = static_cast<double>(i) / N, Wc = static_cast<double>(j) / N, Wa = 1.0 - Wb - Wc;
+					const FVector3d Q = T.A * Wa + T.B * Wb + T.C * Wc;
+					const FVector2d D(Q.X - P.X, Q.Y - P.Y);
+					const double U = D.X * Fwd.X + D.Y * Fwd.Y, V = D.X * Right.X + D.Y * Right.Y, W = Q.Z - Z;
+					if (FMath::Abs(U) <= 0.5 * Opt.BoxLenM && FMath::Abs(V) <= Opt.HalfWidthM && W >= Opt.ClearLowM && W <= Opt.ClearHighM) bHit = true;
+				}
+				if (bHit) Out.AddUnique(Ti);
+			}
+		}
+	}
+
+	struct FLaneSample
+	{
+		FVector2d P, Fwd;
+		double Z = 0.0;
+		int32 Road = -1, Connector = -1;
+	};
+
+	void ApplyGone(FHtsMeshCells& Cells, TMap<FIntPoint, TMap<int32, TSet<int32>>>& Gone)
+	{
+		for (TPair<FIntPoint, TMap<int32, TSet<int32>>>& CG : Gone)
+		{
+			FHtsMeshCells::FCell* C = Cells.AllMutable().Find(CG.Key);
+			if (!C) continue;
+			for (TPair<int32, TSet<int32>>& SG : CG.Value)
+			{
+				TArray<int32>* Idx = C->TrisBySlot.Find(SG.Key);
+				if (!Idx) continue;
+				TArray<int32> Kept;
+				Kept.Reserve(Idx->Num());
+				for (int32 i = 0; i + 2 < Idx->Num(); i += 3) { if (!SG.Value.Contains(i / 3)) { Kept.Add((*Idx)[i]); Kept.Add((*Idx)[i + 1]); Kept.Add((*Idx)[i + 2]); } }
+				*Idx = MoveTemp(Kept);
+			}
+		}
+	}
+}
+
+void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHtsMeshCells* Furniture, const TArray<FVector3d>& EndSpots, const FHtsDriveOptions& Opt, TArray<FHtsDriveIssue>& OutIssues, FHtsDriveStats& OutStats)
+{
+	const double T0 = FPlatformTime::Seconds();
+	OutIssues.Reset();
+	OutStats = FHtsDriveStats();
+	if (!Opt.bEnabled || Graph.Roads.Num() == 0) return;
+
+	// ---- the road surface on a raster
+	FSurfaceRaster Raster;
+	{
+		TArray<FIntPoint> Keys;
+		Roads.All().GetKeys(Keys);
+		TArray<TMap<uint64, FSurfTile>> Local;
+		Local.SetNum(Keys.Num());
+		ParallelFor(Keys.Num(), [&](int32 k)
+		{
+			const FHtsMeshCells::FCell& C = Roads.All().FindChecked(Keys[k]);
+			for (const TPair<int32, TArray<int32>>& S : C.TrisBySlot)
+			{
+				if (!IsRoadSurfaceSlot(S.Key)) continue;
+				for (int32 i = 0; i + 2 < S.Value.Num(); i += 3) Raster.Rasterize(Local[k], C.P[S.Value[i]], C.P[S.Value[i + 1]], C.P[S.Value[i + 2]]);
+			}
+		});
+		for (TMap<uint64, FSurfTile>& L : Local)
+		{
+			for (TPair<uint64, FSurfTile>& KV : L)
+			{
+				FSurfTile* Dst = Raster.Tiles.Find(KV.Key);
+				if (!Dst) { Raster.Tiles.Add(KV.Key, KV.Value); continue; }
+				for (int32 b = 0; b < 64; ++b)
+				{
+					if (!(KV.Value.Mask & (1ull << b))) continue;
+					if (!(Dst->Mask & (1ull << b))) { Dst->ZLo[b] = KV.Value.ZLo[b]; Dst->ZHi[b] = KV.Value.ZHi[b]; }
+					else { Dst->ZLo[b] = FMath::Min(Dst->ZLo[b], KV.Value.ZLo[b]); Dst->ZHi[b] = FMath::Max(Dst->ZHi[b], KV.Value.ZHi[b]); }
+				}
+				Dst->Mask |= KV.Value.Mask;
+			}
+		}
+	}
+
+	// ---- the things that must not stand in a lane
+	auto CollectObstacles = [&](FObsGrid& O)
+	{
+		O.Tris.Reset();
+		auto Add = [&](const FHtsMeshCells& Cells, bool bFurn)
+		{
+			for (const TPair<FIntPoint, FHtsMeshCells::FCell>& KV : Cells.All())
+			{
+				const FHtsMeshCells::FCell& C = KV.Value;
+				for (const TPair<int32, TArray<int32>>& S : C.TrisBySlot)
+				{
+					if (!bFurn && S.Key != HtsSlots::Struct) continue;
+					if (bFurn && (S.Key <= HtsSlots::TRK || IsRoadSurfaceSlot(S.Key) || S.Key == HtsSlots::Skirt)) continue;
+					for (int32 i = 0; i + 2 < S.Value.Num(); i += 3)
+					{
+						FObsTri T;
+						T.A = C.P[S.Value[i]]; T.B = C.P[S.Value[i + 1]]; T.C = C.P[S.Value[i + 2]];
+						T.Cell = KV.Key; T.Slot = S.Key; T.Num = i / 3; T.bFurniture = bFurn;
+						T.MinZ = static_cast<float>(FMath::Min3(T.A.Z, T.B.Z, T.C.Z));
+						T.Height = static_cast<float>(FMath::Max3(T.A.Z, T.B.Z, T.C.Z)) - T.MinZ;
+						O.Tris.Add(T);
+					}
+				}
+			}
+		};
+		Add(Roads, false);
+		if (Furniture) Add(*Furniture, true);
+		O.Build();
+	};
+	FObsGrid Obs;
+	CollectObstacles(Obs);
+
+	// ---- every lane of every road and every connector, one sample every SampleM
+	const int32 NR = Graph.Roads.Num(), NC = Graph.Connectors.Num();
+	TArray<TArray<FLaneSample>> RoadSamples;
+	RoadSamples.SetNum(NR + NC);
+	ParallelFor(NR + NC, [&](int32 Idx)
+	{
+		TArray<FLaneSample>& Out = RoadSamples[Idx];
+		if (Idx < NR)
+		{
+			const FHtsGraphRoad& R = Graph.Roads[Idx];
+			const int32 NS = R.S.Num();
+			if (NS < 2 || R.X.Num() != NS || R.Hw.Num() != NS) return;
+			const double Len = R.S.Last();
+			const int32 Lanes = FMath::Max(1, R.LanesFwd + R.LanesBwd);
+			int32 K = 0;
+			for (double S = 0.0; S <= Len; S += Opt.SampleM)
+			{
+				while (K + 2 < NS && R.S[K + 1] < S) ++K;
+				const double Seg = FMath::Max(R.S[K + 1] - R.S[K], 1e-6);
+				const double Tt = FMath::Clamp((S - R.S[K]) / Seg, 0.0, 1.0);
+				const FVector2d P(FMath::Lerp(R.X[K], R.X[K + 1], Tt), FMath::Lerp(R.Y[K], R.Y[K + 1], Tt));
+				FVector2d D(R.X[K + 1] - R.X[K], R.Y[K + 1] - R.Y[K]);
+				if (D.SizeSquared() < 1e-12) continue;
+				D.Normalize();
+				const double Z = FMath::Lerp(R.Z[K], R.Z[K + 1], Tt);
+				const double Hw = FMath::Max(1.0, FMath::Lerp(R.Hw[K], R.Hw[K + 1], Tt));
+				if ((R.FromJ < 0 && S < Opt.EndSkipM) || (R.ToJ < 0 && S > Len - Opt.EndSkipM)) continue;
+				const FVector2d N(-D.Y, D.X);
+				if (Lanes <= 2)
+				{
+					// a road of one or two lanes: a truck drives its middle (the lane offsets of a narrow road put the box against the kerb and the parapet, where nothing blocks a truck that keeps to the road)
+					FLaneSample Sm;
+					Sm.P = P; Sm.Fwd = D; Sm.Z = Z; Sm.Road = R.Uid;
+					Out.Add(Sm);
+					continue;
+				}
+				const double Lw = 2.0 * Hw / Lanes;
+				for (int32 L = 0; L < Lanes; ++L)
+				{
+					FLaneSample Sm;
+					Sm.P = P + N * (-Hw + (L + 0.5) * Lw);
+					Sm.Fwd = D; Sm.Z = Z; Sm.Road = R.Uid;
+					Out.Add(Sm);
+				}
+			}
+		}
+		else
+		{
+			const FHtsGraphConnector& Cn = Graph.Connectors[Idx - NR];
+			const int32 Ns = FMath::Max(2, FMath::CeilToInt(Cn.Len / Opt.SampleM));
+			auto Bz = [&](double T, int32 Axis)
+			{
+				const double U = 1.0 - T;
+				return U * U * U * Cn.Bez[Axis] + 3.0 * U * U * T * Cn.Bez[3 + Axis] + 3.0 * U * T * T * Cn.Bez[6 + Axis] + T * T * T * Cn.Bez[9 + Axis];
+			};
+			for (int32 k = 0; k <= Ns; ++k)
+			{
+				const double T = static_cast<double>(k) / Ns, T2 = FMath::Min(1.0, T + 0.02), T1 = FMath::Max(0.0, T - 0.02);
+				FVector2d D(Bz(T2, 0) - Bz(T1, 0), Bz(T2, 1) - Bz(T1, 1));
+				if (D.SizeSquared() < 1e-12) continue;
+				D.Normalize();
+				FLaneSample Sm;
+				Sm.P = FVector2d(Bz(T, 0), Bz(T, 1)); Sm.Fwd = D; Sm.Z = Bz(T, 2); Sm.Connector = Idx - NR;
+				Out.Add(Sm);
+			}
+		}
+	});
+
+	// ---- the test of every sample
+	struct FFound { TArray<FHtsDriveIssue> Issues; TArray<int32> Hits; TArray<int32> BlockedSamples; int64 Samples = 0; };
+	TArray<FFound> Found;
+	Found.SetNum(NR + NC);
+	ParallelFor(NR + NC, [&](int32 Idx)
+	{
+		const TArray<FLaneSample>& Sm = RoadSamples[Idx];
+		FFound& F = Found[Idx];
+		TArray<int32> Hits;
+		double PrevZm = 0.0, PrevZd = 0.0;
+		bool bPrev = false;
+		for (int32 s = 0; s < Sm.Num(); ++s)
+		{
+			const FLaneSample& L = Sm[s];
+			++F.Samples;
+			bool bSpot = false;
+			for (const FVector3d& E : EndSpots) { if (FVector2d::DistSquared(FVector2d(E.X, E.Y), L.P) <= FMath::Square(E.Z + 2.0)) { bSpot = true; break; } }
+			if (bSpot) { bPrev = false; continue; }
+			double Zm = 0.0;
+			const bool bSurf = Raster.Height(L.P.X, L.P.Y, L.Z, Zm);
+			if (!bSurf)
+			{
+				FHtsDriveIssue I; I.At = FVector3d(L.P.X, L.P.Y, L.Z); I.Kind = TEXT("hole"); I.Road = L.Road; I.Connector = L.Connector;
+				F.Issues.Add(I);
+				bPrev = false;
+			}
+			else
+			{
+				if (bPrev && s > 0 && FVector2d::DistSquared(Sm[s - 1].P, L.P) < 9.0 * Opt.SampleM * Opt.SampleM)
+				{
+					const double Jump = FMath::Abs((Zm - PrevZm) - (L.Z - PrevZd));
+					if (Jump > Opt.MaxGrade * Opt.SampleM)
+					{
+						FHtsDriveIssue I; I.At = FVector3d(L.P.X, L.P.Y, Zm); I.Kind = TEXT("step"); I.Value = Jump; I.Road = L.Road; I.Connector = L.Connector;
+						F.Issues.Add(I);
+					}
+				}
+				PrevZm = Zm; PrevZd = L.Z; bPrev = true;
+			}
+			Hits.Reset();
+			BoxHits(Obs, L.P, L.Fwd, bSurf ? Zm : L.Z, Opt, Hits);
+			if (Hits.Num() > 0)
+			{
+				FHtsDriveIssue I; I.At = FVector3d(L.P.X, L.P.Y, L.Z); I.Kind = TEXT("blocked"); I.Value = Hits.Num(); I.Road = L.Road; I.Connector = L.Connector; I.ObsTri = Hits[0]; I.ZMesh = bSurf ? Zm : L.Z;
+				F.Issues.Add(I);
+				F.BlockedSamples.Add(s);
+				for (const int32 H : Hits) F.Hits.AddUnique(H);
+			}
+		}
+	});
+
+	// ---- removal: walls, barriers, rails and rocks (standing on the lane, not taller than a wall) leave; the rest is reported
+	TArray<FHtsDriveIssue> All;
+	TSet<int32> Remove;
+	for (int32 i = 0; i < Found.Num(); ++i)
+	{
+		OutStats.Samples += Found[i].Samples;
+		All.Append(Found[i].Issues);
+		for (const int32 H : Found[i].Hits)
+		{
+			const FObsTri& T = Obs.Tris[H];
+			double LaneZ = 0.0;
+			// the lane height under the triangle: the lowest sample height of the samples it blocked is a good enough reference; use the road's design height at its first blocked sample
+			bool bGround = false;
+			for (const int32 S : Found[i].BlockedSamples) { LaneZ = RoadSamples[i][S].Z; if (T.MinZ <= LaneZ + 1.2) { bGround = true; break; } }
+			if (bGround && T.Height <= Opt.WallMaxHeightM) Remove.Add(H);
+		}
+	}
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_DRIVE")).Len() > 0)
+	{
+		int32 Shown = 0;
+		TMap<FString, int32> BySlot;
+		for (const FHtsDriveIssue& I : All)
+		{
+			if (I.Kind != TEXT("blocked") || I.ObsTri < 0) continue;
+			const FObsTri& T = Obs.Tris[I.ObsTri];
+			BySlot.FindOrAdd(FString::Printf(TEXT("%s%s%s"), T.bFurniture ? TEXT("furniture ") : TEXT("struct "), I.Connector >= 0 ? TEXT("connector ") : TEXT("road "), T.Height > 2.5f ? TEXT("tall") : TEXT("low")))++;
+			if (I.Connector < 0 && Shown < 40 && (Shown % 1) == 0)
+			{
+				UE_LOG(LogHtsWorldGen, Log, TEXT("drive debug: blocked at (%.1f, %.1f, %.1f) road %d by %s slot %d: tri z %.2f..%.2f, lane z %.2f, mesh z %.2f, tri xy (%.1f, %.1f) (%.1f, %.1f) (%.1f, %.1f)"), I.At.X, I.At.Y, I.At.Z, I.Road, T.bFurniture ? TEXT("furniture") : TEXT("struct"), T.Slot, T.MinZ, T.MinZ + T.Height, I.At.Z, I.ZMesh, T.A.X, T.A.Y, T.B.X, T.B.Y, T.C.X, T.C.Y);
+				++Shown;
+			}
+		}
+		for (const TPair<FString, int32>& KV : BySlot) UE_LOG(LogHtsWorldGen, Log, TEXT("drive debug: %s: %d samples"), *KV.Key, KV.Value);
+	}
+
+	int32 Blocked = 0, Holes = 0, Steps = 0;
+	for (const FHtsDriveIssue& I : All)
+	{
+		const bool bConn = I.Connector >= 0;
+		if (I.Kind == TEXT("blocked")) { ++Blocked; (bConn ? OutStats.BlockedOnConnectors : OutStats.BlockedOnRoads)++; }
+		else if (I.Kind == TEXT("hole")) { ++Holes; (bConn ? OutStats.HolesOnConnectors : OutStats.HolesOnRoads)++; }
+		else { ++Steps; if (!bConn) ++OutStats.StepsOnRoads; }
+	}
+	OutStats.Blocked = Blocked; OutStats.Holes = Holes; OutStats.Steps = Steps;
+
+	if (Opt.bRemove && Remove.Num() > 0)
+	{
+		TMap<FIntPoint, TMap<int32, TSet<int32>>> GoneRoads, GoneFurn;
+		for (const int32 H : Remove)
+		{
+			const FObsTri& T = Obs.Tris[H];
+			(T.bFurniture ? GoneFurn : GoneRoads).FindOrAdd(T.Cell).FindOrAdd(T.Slot).Add(T.Num);
+		}
+		ApplyGone(Roads, GoneRoads);
+		if (Furniture) ApplyGone(*Furniture, GoneFurn);
+		OutStats.Removed = Remove.Num();
+		for (const int32 H : Remove) { if (Obs.Tris[H].bFurniture) ++OutStats.RemovedFurniture; else ++OutStats.RemovedStruct; }
+		// again, only where it was blocked
+		CollectObstacles(Obs);
+		TArray<TArray<FVector3d>> Left;
+		Left.SetNum(Found.Num());
+		ParallelFor(Found.Num(), [&](int32 i)
+		{
+			TArray<int32> Hits;
+			for (const int32 S : Found[i].BlockedSamples)
+			{
+				const FLaneSample& L = RoadSamples[i][S];
+				double Zm = 0.0;
+				const bool bSurf = Raster.Height(L.P.X, L.P.Y, L.Z, Zm);
+				Hits.Reset();
+				BoxHits(Obs, L.P, L.Fwd, bSurf ? Zm : L.Z, Opt, Hits);
+				if (Hits.Num() > 0) Left[i].Add(FVector3d(L.P.X, L.P.Y, L.Z));
+			}
+		});
+		for (const TArray<FVector3d>& N : Left) { OutStats.BlockedLeft += N.Num(); OutStats.LeftAt.Append(N); }
+	}
+	else
+	{
+		OutStats.BlockedLeft = Blocked;
+		for (const FHtsDriveIssue& I : All) { if (I.Kind == TEXT("blocked")) OutStats.LeftAt.Add(I.At); }
+	}
+
+	// ---- the issues, merged within 6 m per kind
+	TMap<FString, FHtsDriveIssue> Merged;
+	for (const FHtsDriveIssue& I : All)
+	{
+		const FString Key = FString::Printf(TEXT("%s|%d|%d"), *I.Kind, FMath::FloorToInt(I.At.X / 6.0), FMath::FloorToInt(I.At.Y / 6.0));
+		FHtsDriveIssue* M = Merged.Find(Key);
+		if (!M) { Merged.Add(Key, I); continue; }
+		M->Value = FMath::Max(M->Value, I.Value);
+	}
+	for (TPair<FString, FHtsDriveIssue>& KV : Merged) OutIssues.Add(KV.Value);
+	OutIssues.Sort([](const FHtsDriveIssue& A, const FHtsDriveIssue& B) { return A.Kind == B.Kind ? A.Value > B.Value : A.Kind < B.Kind; });
+	OutStats.Seconds = FPlatformTime::Seconds() - T0;
 }

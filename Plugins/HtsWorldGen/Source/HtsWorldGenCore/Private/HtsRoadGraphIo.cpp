@@ -196,7 +196,9 @@ void HtsRoadGraphIo::WriteJson(const FHtsRoadGraph& G, TArray<uint8>& OutBytes, 
 			O.Raw("\",\"hdg\":"); O.Num(A.Hdg, 6);
 			O.Ch('}');
 		}
-		O.Raw(i + 1 < G.Junctions.Num() ? "]},\n" : "]}\n");
+		O.Raw("]");
+		if (J.bThrough) O.Raw(",\"through\":true");                                  // optional, only on joints that are plain continuations (a reader that does not know the key ignores it)
+		O.Raw(i + 1 < G.Junctions.Num() ? "},\n" : "}\n");
 	}
 	O.Raw("],\n\"connectors\":[\n");
 	for (int32 i = 0; i < G.Connectors.Num(); ++i)
@@ -551,6 +553,7 @@ bool HtsRoadGraphIo::ParseJson(TArray<uint8>& Bytes, FHtsRoadGraph& G, TArray<FS
 			}
 		}
 		else F.Add(FString::Printf(TEXT("%s: no arms"), *W));
+		if (const rapidjson::Value* Tv = Member(E, "through")) { if (Tv->IsBool()) J.bThrough = Tv->GetBool(); else F.Add(FString::Printf(TEXT("%s: through is not a boolean"), *W)); }
 	}
 	G.Connectors.SetNum(NC);
 	for (int32 i = 0; i < NC; ++i)

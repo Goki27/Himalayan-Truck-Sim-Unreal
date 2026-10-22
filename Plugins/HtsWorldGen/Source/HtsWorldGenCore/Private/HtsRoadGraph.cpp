@@ -172,12 +172,11 @@ namespace
 		return true;
 	}
 
-	/** How far the road can be seen from station K along its lane (Dir +1 forward, -1 backward): eye above the lane, object on it, over the carved ground and the road's own crests. */
-	double SightAlong(const FHtsGraphRoad& G, const FLaneLine& Lane, int32 K, int32 Dir, double CorridorHalf, bool bCorridor, const FHtsRoadGraphOptions& O, const FHtsHeightField* Ground)
+	/** How far a lane line can be seen from station K, looking along the line (Dir +1 or -1 in the order of its stations; S = distance along it): eye above the lane, object on it, over the carved ground and the line's own crests. MaxD is the longest look. */
+	double SightOnLine(const TArray<double>& S, const FLaneLine& Lane, int32 K, int32 Dir, double MaxD, double CorridorHalf, bool bCorridor, const FHtsRoadGraphOptions& O, const FHtsHeightField* Ground)
 	{
-		const int32 N = G.S.Num();
-		const double S0 = G.S[K];
-		const double MaxD = FMath::Min(O.SightCapM, Dir > 0 ? G.S.Last() - S0 : S0);
+		const int32 N = S.Num();
+		const double S0 = S[K];
 		if (MaxD <= 1e-9) return 0.0;
 		const double Ez = Lane.Z[K] + O.EyeM;
 		const FVector2d E = Lane.P[K];
@@ -185,8 +184,9 @@ namespace
 		bool bBlocked = false;
 		for (int32 J = K + Dir; J >= 0 && J < N; J += Dir)
 		{
-			const double D = FMath::Abs(G.S[J] - S0);
+			const double D = FMath::Abs(S[J] - S0);
 			if (D > MaxD + 1e-9) break;
+			if (D < 0.05) continue;                                                  // a point on top of the eye (a connector of no length) has no slope
 			const double SlopeSurface = (Lane.Z[J] - Ez) / D;
 			const double SlopeObject = (Lane.Z[J] + O.ObjectM - Ez) / D;
 			bool bVisible = SlopeObject >= MaxSlope - 1e-9;                          // the road surface between the two points (a crest) does not hide the object
@@ -200,6 +200,71 @@ namespace
 			MaxSlope = FMath::Max(MaxSlope, SlopeSurface);
 		}
 		return bBlocked ? Seen : MaxD;
+	}
+
+	/**
+	 * The same look as SightOnLine (Dir +1, K to the end of the line) for the long looks of the pass through the junctions, about 100 points each. Phase 1: the first point the line's own crests hide (cheap). Phase 2: the first point
+	 * the ground hides. Along one ray from the eye the ground hides a point when the running maximum of the elevation angle of the samples before it (every SightChordStepM) is above the slope to the point, so the profile of
+	 * one ray serves every point whose lateral offset from it is at most SightGroupLateralM + SightGroupAngle * distance; a point further off starts a new ray. The answer is the distance of the point before the first hidden one.
+	 */
+	double SightOnLineFast(const TArray<double>& S, const FLaneLine& Lane, int32 K, double MaxD, const FHtsRoadGraphOptions& O, const FHtsHeightField* Ground)
+	{
+		const int32 N = S.Num();
+		const double S0 = S[K];
+		if (MaxD <= 1e-9) return 0.0;
+		const double Ez = Lane.Z[K] + O.EyeM;
+		const FVector2d E = Lane.P[K];
+		// phase 1
+		int32 JLim = K, FirstHidden = -1;
+		double MaxSlope = -1e30;
+		for (int32 J = K + 1; J < N; ++J)
+		{
+			const double D = S[J] - S0;
+			if (D > MaxD + 1e-9) break;
+			JLim = J;
+			if (D < 0.05) continue;
+			if ((Lane.Z[J] + O.ObjectM - Ez) / D < MaxSlope - 1e-9) { FirstHidden = J; break; }
+			MaxSlope = FMath::Max(MaxSlope, (Lane.Z[J] - Ez) / D);
+		}
+		// phase 2
+		if (Ground && Ground->IsValid())
+		{
+			const int32 Last = FirstHidden >= 0 ? FirstHidden - 1 : JLim;
+			const double Step = O.SightChordStepM;
+			TArray<double> Prof;                                               // Prof[q - 1]: the largest elevation angle of the ground samples 1..q (at q * Step) along the current ray
+			FVector2d U = FVector2d::ZeroVector;
+			bool bRay = false;
+			for (int32 J = K + 1; J <= Last; ++J)
+			{
+				const double D = S[J] - S0;
+				if (D <= 5.0) continue;
+				const FVector2d V = Lane.P[J] - E;
+				const double L = V.Size();
+				if (L < 1e-6) continue;
+				if (!bRay || FMath::Abs(V.X * U.Y - V.Y * U.X) > O.SightGroupLateralM + O.SightGroupAngle * L || FVector2d::DotProduct(V, U) <= 0.0) { U = V / L; Prof.Reset(); bRay = true; }
+				const int32 Need = FMath::CeilToInt(L / Step) - 1;                  // the samples nearer than the point
+				while (Prof.Num() < Need)
+				{
+					const int32 q = Prof.Num() + 1;
+					const double R = q * Step;
+					const double A = (Ground->At(E.X + U.X * R, E.Y + U.Y * R) - Ez) / R;
+					Prof.Add(q == 1 ? A : FMath::Max(Prof.Last(), A));
+				}
+				if (Need >= 1 && Prof[Need - 1] > (Lane.Z[J] + O.ObjectM - Ez) / L) { FirstHidden = J; break; }
+			}
+		}
+		if (FirstHidden < 0) return MaxD;
+		return FirstHidden - 1 > K ? FMath::Max(0.0, S[FirstHidden - 1] - S0) : 0.0;
+	}
+
+	/** How far the road can be seen from station K along its lane (Dir +1 forward, -1 backward), up to the end of the road. bToEnd: nothing hid the road up to its end and the end lies within the sight cap, so the look can go on through the junction there. */
+	double SightAlong(const FHtsGraphRoad& G, const FLaneLine& Lane, int32 K, int32 Dir, double CorridorHalf, bool bCorridor, const FHtsRoadGraphOptions& O, const FHtsHeightField* Ground, bool& bToEnd)
+	{
+		const double ToEnd = Dir > 0 ? G.S.Last() - G.S[K] : G.S[K];
+		const double MaxD = FMath::Min(O.SightCapM, ToEnd);
+		const double V = SightOnLine(G.S, Lane, K, Dir, MaxD, CorridorHalf, bCorridor, O, Ground);
+		bToEnd = ToEnd < O.SightCapM - 1e-9 && V >= MaxD - 1e-9;
+		return V;
 	}
 
 	/** Beside one edge of a road: how wide the ground a vehicle can stand on is, and what lies beyond it (open ground, a rock cut, a drop with its height). */
@@ -228,8 +293,17 @@ namespace
 		else if (bDrop) { OutBeyond = EBeyond::Drop; OutDrop = FMath::Min(Fall, 60.0); }
 	}
 
+	/** What the sight pass after the junctions needs of a road: its two lane lines (centre of lane 0 of each direction) and the stations from which the look along a lane reached the end of the road. */
+	struct FRoadAux
+	{
+		FLaneLine Fwd, Bwd;
+		TArray<uint8> ToEndF, ToEndB;
+		double Corridor = 1.0;
+		bool bTunnel = false;
+	};
+
 	/** The stations of one road, from its strip. Graph stations are placed along the strip's centre line by an equal share of "how many stations this stretch wants" (a bend wants more), so the spacing is never above StepM and never below about half of what the bend asks. */
-	void BuildStations(const FHtsStrip& St, const FHtsRoad& R, const FHtsRoadGraphOptions& O, const FHtsHeightField* Ground, FHtsGraphRoad& G)
+	void BuildStations(const FHtsStrip& St, const FHtsRoad& R, const FHtsRoadGraphOptions& O, const FHtsHeightField* Ground, FHtsGraphRoad& G, FRoadAux& Aux)
 	{
 		const int32 Ns = St.P.Num(), Nc = St.Lat.Num();
 		TArray<double> Cs;
@@ -363,13 +437,18 @@ namespace
 			Fwd.P[k] = C + Left * Df; Fwd.Z[k] = G.Z[k] - Crown * FMath::Min(FMath::Abs(Df), Hw);
 			Bwd.P[k] = C + Left * Db; Bwd.Z[k] = G.Z[k] - Crown * FMath::Min(FMath::Abs(Db), Hw);
 		}
+		Aux.ToEndF.Init(0, Count); Aux.ToEndB.Init(0, Count);
+		Aux.bTunnel = bTunnel;
+		Aux.Fwd = Fwd; Aux.Bwd = Bwd;
 		if (O.bSight)
 		{
 			const double Corridor = FMath::Max(Half - 0.3, 1.0);
+			Aux.Corridor = Corridor;
 			for (int32 k = 0; k < Count; ++k)
 			{
-				G.Sf[k] = SightAlong(G, Fwd, k, +1, Corridor, bTunnel, O, Ground);
-				G.Sb[k] = SightAlong(G, Bwd, k, -1, Corridor, bTunnel, O, Ground);
+				bool bEnd = false;
+				G.Sf[k] = SightAlong(G, Fwd, k, +1, Corridor, bTunnel, O, Ground, bEnd); Aux.ToEndF[k] = bEnd ? 1 : 0;
+				G.Sb[k] = SightAlong(G, Bwd, k, -1, Corridor, bTunnel, O, Ground, bEnd); Aux.ToEndB[k] = bEnd ? 1 : 0;
 			}
 		}
 	}
@@ -489,26 +568,53 @@ namespace
 		}
 		const double Bz[12] = { P0.X, P0.Y, P0.Z, P1.X, P1.Y, Z1, P2.X, P2.Y, Z2, P3.X, P3.Y, P3.Z };
 		for (int32 i = 0; i < 12; ++i) C.Bez[i] = Bz[i];
-		// length and the tightest bend of the path
+		// the length, and the speed the bend allows: the turning over a window of TurnWindowM (the length of a vehicle) at the sharpest place, not the Bezier's curvature at one point (the ends of the cubic peak much tighter than any vehicle drives)
 		{
 			const int32 Ns = FMath::Max(8, O.ConnectorSamples);
-			double Len = 0.0, MaxK = 0.0;
+			TArray<double> Sd, Hd;
+			Sd.SetNumUninitialized(Ns + 1); Hd.SetNumUninitialized(Ns + 1);
+			double Len = 0.0, LenXY = 0.0;                                           // the length (3D, as written) and the length in plan (the bend is a matter of the plan)
 			FVector3d Prev = HtsRoadGraphMath::Bezier(C.Bez, 0.0);
-			for (int32 i = 1; i <= Ns; ++i)
+			Sd[0] = 0.0;
+			for (int32 i = 0; i <= Ns; ++i)
 			{
 				const double T = static_cast<double>(i) / Ns;
 				const FVector3d Q = HtsRoadGraphMath::Bezier(C.Bez, T);
-				Len += FVector3d::Distance(Q, Prev);
+				if (i) { Len += FVector3d::Distance(Q, Prev); LenXY += FVector2d::Distance(FVector2d(Q.X, Q.Y), FVector2d(Prev.X, Prev.Y)); Sd[i] = LenXY; }
 				Prev = Q;
 				FVector2d D1, D2;
 				HtsRoadGraphMath::BezierDerivs(C.Bez, T, D1, D2);
-				const double Sp = D1.Size();
-				if (Sp > 1e-6) MaxK = FMath::Max(MaxK, FMath::Abs(D1.X * D2.Y - D1.Y * D2.X) / (Sp * Sp * Sp));
+				Hd[i] = FMath::Atan2(D1.Y, D1.X);
 			}
 			C.Len = FMath::Max(Len, MinConnectorLenM);
+			double MaxK = 0.0;
+			if (Sd[Ns] >= O.TurnMinPathM)                                            // (a connector of no length has no bend)
+			{
+				TArray<double> Un;                                                   // the turning along the path, summed (an S-shaped path turns twice, it does not turn back to where it started)
+				Un.SetNumUninitialized(Ns + 1);
+				Un[0] = 0.0;
+				for (int32 i = 1; i <= Ns; ++i) Un[i] = Un[i - 1] + FMath::Abs(WrapPi(Hd[i] - Hd[i - 1]));
+				const double Window = FMath::Min(O.TurnWindowM, Sd[Ns]);
+				int32 W = 0;
+				auto UnAt = [&](double Sx)
+				{
+					while (W + 1 < Ns && Sd[W + 1] < Sx) ++W;
+					const double Den = Sd[W + 1] - Sd[W];
+					return Un[W] + (Un[W + 1] - Un[W]) * (Den > 1e-9 ? FMath::Clamp((Sx - Sd[W]) / Den, 0.0, 1.0) : 0.0);
+				};
+				for (int32 i = 0; i <= Ns; ++i)
+				{
+					const double S1 = Sd[i] + Window;
+					if (S1 > Sd[Ns] + 1e-9) break;
+					MaxK = FMath::Max(MaxK, FMath::Abs(UnAt(S1) - Un[i]) / Window);
+				}
+				W = 0;
+				MaxK = FMath::Max(MaxK, FMath::Abs(Un[Ns] - UnAt(Sd[Ns] - Window)) / Window);   // the window that ends where the path ends
+			}
 			const double Vroads = FMath::Min(Ra.SpeedKmh, Rb.SpeedKmh);
 			double V = Vroads;
 			if (MaxK > 1e-6) V = FMath::Min(Vroads, 3.6 * FMath::Sqrt(O.LateralAccel / MaxK));
+			if (Kind == EConnectorKind::UTurn) V = FMath::Min(V, O.UTurnMaxKmh);
 			C.VmaxKmh = FMath::Max(V, FMath::Min(O.MinTurnKmh, Vroads));
 		}
 	}
@@ -531,6 +637,113 @@ namespace
 			for (int32 k = 0; k < La; ++k) Out.Add({ k, FMath::Min(k, Lb - 1) });
 			break;
 		}
+	}
+}
+
+// ============================================================================================================================================================ sight through the junctions
+namespace
+{
+	/** The turn of a connector: the heading change between its first and its last tangent. */
+	double ConnectorTurn(const FHtsGraphConnector& C)
+	{
+		const double H0 = FMath::Atan2(C.Bez[4] - C.Bez[1], C.Bez[3] - C.Bez[0]), H1 = FMath::Atan2(C.Bez[10] - C.Bez[7], C.Bez[9] - C.Bez[6]);
+		return FMath::Abs(WrapPi(H1 - H0));
+	}
+
+	/** For every road end (graph road * 2 + end) the connector a driver looking straight ahead follows through the junction: of the connectors that start in arrival lane 0, U-turns left out, the one that turns least (the first of equals); where lane 0 has none (the arm of a divided road that only turns right), of the connectors of the other lanes. -1 where there is none (dead end, free end). */
+	void ContinuationTable(const FHtsRoadGraph& G, TArray<int32>& Cont)
+	{
+		Cont.Init(-1, G.Roads.Num() * 2);
+		TArray<double> Best;
+		Best.Init(1e30, G.Roads.Num() * 2);
+		TArray<uint8> Tier;                                                      // 0: the connector starts in lane 0, 1: in another lane
+		Tier.Init(2, G.Roads.Num() * 2);
+		for (int32 c = 0; c < G.Connectors.Num(); ++c)
+		{
+			const FHtsGraphConnector& C = G.Connectors[c];
+			if (C.Kind == EConnectorKind::UTurn) continue;
+			const int32 Slot = C.FromRoad * 2 + C.FromEnd;
+			const uint8 T0 = C.FromLane == 0 ? 0 : 1;
+			const double T = ConnectorTurn(C);
+			if (T0 < Tier[Slot] || (T0 == Tier[Slot] && T < Best[Slot] - 1e-9)) { Tier[Slot] = T0; Best[Slot] = T; Cont[Slot] = c; }
+		}
+	}
+
+	/**
+	 * The sight of the last stations of a road used to stop at the end of the road. A driver looks on through the junction: the line of sight of every station from which the road was seen to its end (and the end lies within the cap) is
+	 * continued along the straightest connector of arrival lane 0 and onto the road it leads to, and on through the next junction, up to the sight cap, with the same eye, object, carved ground and crest rules. Tunnels keep the end of the tube.
+	 */
+	void ExtendSight(FHtsRoadGraph& G, const TArray<FRoadAux>& Aux, const FHtsRoadGraphOptions& O, const FHtsHeightField* Ground, EParallelForFlags Flags, int32& OutExtended)
+	{
+		const int32 NG = G.Roads.Num();
+		TArray<int32> Cont;
+		ContinuationTable(G, Cont);
+		TArray<int32> Counts;
+		Counts.Init(0, NG * 2);
+		ParallelFor(NG * 2, [&](int32 Slot)
+		{
+			const int32 g = Slot / 2, e = Slot % 2;
+			FHtsGraphRoad& R = G.Roads[g];
+			const FRoadAux& A = Aux[g];
+			if (A.bTunnel || Cont[Slot] < 0) return;
+			const TArray<uint8>& Flag = e == 1 ? A.ToEndF : A.ToEndB;
+			const int32 N = R.Stations();
+			bool bAny = false;
+			for (int32 k = 0; k < N && !bAny; ++k) bAny = Flag[k] != 0;
+			if (!bAny) return;
+			const FLaneLine& Own = e == 1 ? A.Fwd : A.Bwd;
+			// the stations of this road within the cap of the end, in the order of travel
+			TArray<int32> Idx;
+			if (e == 1) { int32 i0 = N - 1; while (i0 > 0 && R.S.Last() - R.S[i0 - 1] <= O.SightCapM) --i0; for (int32 i = i0; i < N; ++i) Idx.Add(i); }
+			else { int32 i1 = 0; while (i1 + 1 < N && R.S[i1 + 1] <= O.SightCapM) ++i1; for (int32 i = i1; i >= 0; --i) Idx.Add(i); }
+			TArray<double> S;
+			FLaneLine L;
+			for (const int32 i : Idx) { S.Add(FMath::Abs(R.S[i] - R.S[Idx[0]])); L.P.Add(Own.P[i]); L.Z.Add(Own.Z[i]); }
+			const double OwnLen = S.Last();
+			double Acc = OwnLen;
+			FVector2d PrevP = L.P.Last();
+			int32 CurG = g, CurE = e;
+			for (int32 Hop = 0; Hop < O.SightHops && Acc - OwnLen < O.SightCapM; ++Hop)
+			{
+				const int32 CI = Cont[CurG * 2 + CurE];
+				if (CI < 0) break;
+				const FHtsGraphConnector& C = G.Connectors[CI];
+				const int32 Ns = FMath::Max(2, FMath::CeilToInt(C.Len / 2.5));
+				for (int32 q = 1; q <= Ns; ++q)
+				{
+					const FVector3d Q = HtsRoadGraphMath::Bezier(C.Bez, static_cast<double>(q) / Ns);
+					const FVector2d P(Q.X, Q.Y);
+					Acc += FVector2d::Distance(PrevP, P);
+					PrevP = P;
+					S.Add(Acc); L.P.Add(P); L.Z.Add(Q.Z);
+				}
+				const int32 NextG = C.ToRoad, NextE = C.ToEnd;
+				const FHtsGraphRoad& Rn = G.Roads[NextG];
+				const FLaneLine& NL = NextE == 0 ? Aux[NextG].Fwd : Aux[NextG].Bwd;
+				const int32 Nn = Rn.Stations();
+				int32 m = 1;                                                         // station 0 of the order of travel lies where the connector ends
+				for (; m < Nn && Acc - OwnLen < O.SightCapM; ++m)
+				{
+					const int32 si = NextE == 0 ? m : Nn - 1 - m;
+					Acc += FVector2d::Distance(PrevP, NL.P[si]);
+					PrevP = NL.P[si];
+					S.Add(Acc); L.P.Add(NL.P[si]); L.Z.Add(NL.Z[si]);
+				}
+				if (m < Nn) break;                                                   // the cap was reached inside this road
+				CurG = NextG; CurE = 1 - NextE;
+			}
+			for (int32 m = 0; m < Idx.Num(); ++m)
+			{
+				const int32 k = Idx[m];
+				if (!Flag[k]) continue;
+				const double MaxD = FMath::Min(O.SightCapM, S.Last() - S[m]);
+				const double V = SightOnLineFast(S, L, m, MaxD, O, Ground);
+				if (e == 1) R.Sf[k] = V; else R.Sb[k] = V;
+				++Counts[Slot];
+			}
+		}, Flags);
+		OutExtended = 0;
+		for (const int32 C : Counts) OutExtended += C;
 	}
 }
 
@@ -571,7 +784,9 @@ bool FHtsRoadGraphBuilder::Build(const FHtsRoadGraphInputs& In, FHtsRoadGraph& O
 		G.NetIndex = i;
 	}
 	const int32 NG = Out.Roads.Num();
-	ParallelFor(NG, [&](int32 g) { const int32 I = Out.Roads[g].NetIndex; BuildStations(Strips[I], Net.Roads[I], O, In.Ground, Out.Roads[g]); }, Flags);
+	TArray<FRoadAux> Aux;
+	Aux.SetNum(NG);
+	ParallelFor(NG, [&](int32 g) { const int32 I = Out.Roads[g].NetIndex; BuildStations(Strips[I], Net.Roads[I], O, In.Ground, Out.Roads[g], Aux[g]); }, Flags);
 	for (FHtsGraphRoad& G : Out.Roads)
 	{
 		double SumHw = 0.0;
@@ -968,6 +1183,26 @@ bool FHtsRoadGraphBuilder::Build(const FHtsRoadGraphInputs& In, FHtsRoadGraph& O
 		}, Flags);
 		for (const FHtsGraphConnector& C : Out.Connectors) Stats.Conflicts += C.Conflicts.Num();
 	}
+	// the look from the last stations of a road goes on through the junction
+	if (O.bSight && O.bSightThroughJunctions) ExtendSight(Out, Aux, O, In.Ground, Flags, Stats.SightExtended);
+	// joints that are the plain continuation of one road into the other: one lane count, one-way and roundabout flag on both sides, the roads turn by no more than ThroughMaxTurnDeg
+	{
+		const double MaxTurn = FMath::DegreesToRadians(O.ThroughMaxTurnDeg);
+		for (FHtsGraphJunction& J : Out.Junctions)
+		{
+			if (J.Kind != EJunctionKind::Joint || J.Arms.Num() != 2) continue;
+			const FHtsGraphArm &A = J.Arms[0], &B = J.Arms[1];
+			if (A.Road == B.Road) continue;
+			const FHtsGraphRoad &Ra = Out.Roads[A.Road], &Rb = Out.Roads[B.Road];
+			if (Ra.bRoundabout != Rb.bRoundabout) continue;
+			const int32 LaneAB = FHtsRoadGraphBuilder::LaneCount(Ra, A.End, true), LaneBA = FHtsRoadGraphBuilder::LaneCount(Rb, B.End, true);
+			if (LaneAB != FHtsRoadGraphBuilder::LaneCount(Rb, B.End, false) || LaneBA != FHtsRoadGraphBuilder::LaneCount(Ra, A.End, false) || LaneAB + LaneBA == 0) continue;
+			if (FMath::Abs(WrapPi(B.Hdg + PI - A.Hdg)) > MaxTurn) continue;
+			J.bThrough = true;
+			++Stats.ThroughJoints;
+		}
+	}
+	for (const FHtsGraphRoad& R : Out.Roads) { if (R.FromJ >= 0 && R.FromJ == R.ToJ) ++Stats.LoopRoads; }
 	Stats.SecondsJunctions = FPlatformTime::Seconds() - T1;
 	const double T2 = FPlatformTime::Seconds();
 

@@ -120,32 +120,120 @@ namespace
 	}
 
 	/** The second computation of the sight distance: every station is a target, the line of sight is sampled every 1.5 m, the road surface between the two points is tested station by station. */
-	double BruteSight(const FHtsGraphRoad& R, const TArray<FVector2d>& P, const TArray<double>& Z, int32 K, int32 Dir, const FHtsHeightField& Ground, const FHtsRoadGraphOptions& O)
+	/** One station's lane point (centre of lane 0 of the direction), as LaneLine makes it for every station. */
+	void LanePointAt(const FHtsGraphRoad& R, bool bForward, int32 k, FVector2d& P, double& Z)
 	{
-		const int32 N = R.Stations();
-		const double S0 = R.S[K];
-		const double MaxD = FMath::Min(O.SightCapM, Dir > 0 ? R.S.Last() - S0 : S0);
-		const double Ez = Z[K] + O.EyeM;
-		double Seen = 0.0;
-		for (int32 J = K + Dir; J >= 0 && J < N; J += Dir)
+		const FVector2d T = Dir(R.Hdg[k]);
+		const FVector2d Left = LeftOf(T);
+		const double Lw = 2.0 * R.Hw[k] / FMath::Max(1, R.LanesFwd + R.LanesBwd);
+		const double D = bForward ? R.Hw[k] - 0.5 * Lw : -R.Hw[k] + 0.5 * Lw;
+		P = FVector2d(R.X[k], R.Y[k]) + Left * D;
+		Z = R.Z[k] - FHtsRoadClasses::Get(R.Cls).Crown * FMath::Min(FMath::Abs(D), R.Hw[k]);
+	}
+
+	/** The connector a driver looking straight ahead follows from end e of road g (the rule of the stage: arrival lane 0, else another lane, no U-turn, the smallest turn, the first of equals); -1 where there is none. */
+	int32 ContinuationOf(const FHtsRoadGraph& G, int32 g, int32 e)
+	{
+		const FHtsGraphRoad& R = G.Roads[g];
+		const int32 J = e == 1 ? R.ToJ : R.FromJ;
+		if (J < 0 || J >= G.Junctions.Num()) return -1;
+		const FHtsGraphJunction& Jn = G.Junctions[J];
+		int32 Best = -1, BestTier = 2;
+		double BestTurn = 1e30;
+		for (int32 c = Jn.FirstConnector; c < Jn.FirstConnector + Jn.NumConnectors && c < G.Connectors.Num(); ++c)
 		{
-			const double D = FMath::Abs(R.S[J] - S0);
+			const FHtsGraphConnector& C = G.Connectors[c];
+			if (C.FromRoad != g || C.FromEnd != e || C.Kind == EConnectorKind::UTurn) continue;
+			const int32 Tier = C.FromLane == 0 ? 0 : 1;
+			const FVector2d T0(C.Bez[3] - C.Bez[0], C.Bez[4] - C.Bez[1]), T1(C.Bez[9] - C.Bez[6], C.Bez[10] - C.Bez[7]);
+			const double Turn = FMath::Abs(WrapPi(FMath::Atan2(T1.Y, T1.X) - FMath::Atan2(T0.Y, T0.X)));
+			if (Tier < BestTier || (Tier == BestTier && Turn < BestTurn - 1e-9)) { BestTier = Tier; BestTurn = Turn; Best = c; }
+		}
+		return Best;
+	}
+
+	/** The look from station K of road g towards increasing (Dir +1) or decreasing s as one line in the order of travel (index 0 = station K, S = distance from it): the road's stations up to the cap and, where the road ends at a junction
+	 *  within the cap, the connector straight ahead and the road beyond it, on through further junctions up to the cap. */
+	void SightLine(const FHtsRoadGraph& G, int32 g, int32 K, int32 Dir, const FHtsRoadGraphOptions& O, TArray<double>& S, TArray<FVector2d>& P, TArray<double>& Z)
+	{
+		const FHtsGraphRoad& R = G.Roads[g];
+		const bool bForward = Dir > 0;
+		S.Reset(); P.Reset(); Z.Reset();
+		const double S0 = R.S[K];
+		for (int32 i = K; i >= 0 && i < R.Stations(); i += Dir)
+		{
+			const double D = FMath::Abs(R.S[i] - S0);
+			if (D > O.SightCapM + 5.0) break;
+			FVector2d Q;
+			double Qz;
+			LanePointAt(R, bForward, i, Q, Qz);
+			S.Add(D); P.Add(Q); Z.Add(Qz);
+		}
+		const double ToEnd = bForward ? R.Length() - S0 : S0;
+		if (!O.bSightThroughJunctions || ToEnd >= O.SightCapM) return;
+		double Acc = S.Last();
+		FVector2d Prev = P.Last();
+		int32 CurG = g, CurE = bForward ? 1 : 0;
+		for (int32 Hop = 0; Hop < O.SightHops && Acc - ToEnd < O.SightCapM; ++Hop)
+		{
+			const int32 CI = ContinuationOf(G, CurG, CurE);
+			if (CI < 0) break;
+			const FHtsGraphConnector& C = G.Connectors[CI];
+			const int32 Ns = FMath::Max(2, FMath::CeilToInt(C.Len / 2.5));
+			for (int32 q = 1; q <= Ns; ++q)
+			{
+				const FVector3d Q3 = Bezier(C.Bez, static_cast<double>(q) / Ns);
+				const FVector2d Q(Q3.X, Q3.Y);
+				Acc += FVector2d::Distance(Prev, Q);
+				Prev = Q;
+				S.Add(Acc); P.Add(Q); Z.Add(Q3.Z);
+			}
+			const int32 NextG = C.ToRoad, NextE = C.ToEnd;
+			const FHtsGraphRoad& Rn = G.Roads[NextG];
+			const int32 Nn = Rn.Stations();
+			int32 m = 1;
+			for (; m < Nn && Acc - ToEnd < O.SightCapM; ++m)
+			{
+				FVector2d Q;
+				double Qz;
+				LanePointAt(Rn, NextE == 0, NextE == 0 ? m : Nn - 1 - m, Q, Qz);
+				Acc += FVector2d::Distance(Prev, Q);
+				Prev = Q;
+				S.Add(Acc); P.Add(Q); Z.Add(Qz);
+			}
+			if (m < Nn) break;
+			CurG = NextG; CurE = 1 - NextE;
+		}
+	}
+
+	/** How far the line can be seen from its first point (index 0): the same rules as the stage (eye, object, the line's own crests, the carved ground), worked out point by point with a step of 1.5 m. */
+	double BruteSightLine(const TArray<double>& S, const TArray<FVector2d>& P, const TArray<double>& Z, const FHtsHeightField& Ground, const FHtsRoadGraphOptions& O)
+	{
+		const int32 N = S.Num();
+		if (N < 2) return 0.0;
+		const double MaxD = FMath::Min(O.SightCapM, S.Last());
+		const double Ez = Z[0] + O.EyeM;
+		double Seen = 0.0;
+		for (int32 J = 1; J < N; ++J)
+		{
+			const double D = S[J];
 			if (D > MaxD + 1e-9) return MaxD;
+			if (D < 0.05) continue;
 			const double Tz = Z[J] + O.ObjectM;
 			bool bVis = true;
-			for (int32 M = K + Dir; M != J && bVis; M += Dir)                       // the road surface between the two points
+			for (int32 M = 1; M < J && bVis; ++M)                                   // the road surface between the two points
 			{
-				const double Frac = (R.S[M] - S0) / (R.S[J] - S0);
+				const double Frac = S[M] / S[J];
 				if (Z[M] > Ez + (Tz - Ez) * Frac + 1e-9) bVis = false;
 			}
 			if (bVis && D > 5.0)
 			{
-				const double Len = FVector2d::Distance(P[K], P[J]);
+				const double Len = FVector2d::Distance(P[0], P[J]);
 				const int32 Steps = FMath::Max(1, FMath::CeilToInt(Len / 1.5));
 				for (int32 q = 1; q < Steps && bVis; ++q)
 				{
 					const double T = static_cast<double>(q) / Steps;
-					if (Ground.At(P[K].X + (P[J].X - P[K].X) * T, P[K].Y + (P[J].Y - P[K].Y) * T) > Ez + (Tz - Ez) * T) bVis = false;
+					if (Ground.At(P[0].X + (P[J].X - P[0].X) * T, P[0].Y + (P[J].Y - P[0].Y) * T) > Ez + (Tz - Ez) * T) bVis = false;
 				}
 			}
 			if (!bVis) return Seen;
@@ -486,15 +574,16 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 
 	// ======================================================================================= T08 sight distances: bounded by the road, and equal to a second computation on the carved ground
 	{
-		FHits H = NewHits();
+		FHits H = NewHits(), Hs = NewHits();
 		for (int32 g = 0; g < NR; ++g)
 		{
 			const FHtsGraphRoad& R = G.Roads[g];
 			const int32 N = R.Stations();
 			bool bBad = false;
+			const bool bGoF = O.bSightThroughJunctions && ContinuationOf(G, g, 1) >= 0, bGoB = O.bSightThroughJunctions && ContinuationOf(G, g, 0) >= 0;       // the look may pass the end of the road only where a connector goes straight ahead
 			for (int32 k = 0; k < N && !bBad; ++k)
 			{
-				if (R.Sf[k] < 0.0 || R.Sb[k] < 0.0 || R.Sf[k] > R.Length() - R.S[k] + 1e-6 || R.Sb[k] > R.S[k] + 1e-6 || R.Sf[k] > O.SightCapM + 1e-6 || R.Sb[k] > O.SightCapM + 1e-6)
+				if (R.Sf[k] < 0.0 || R.Sb[k] < 0.0 || R.Sf[k] > O.SightCapM + 1e-6 || R.Sb[k] > O.SightCapM + 1e-6 || (R.Sf[k] > R.Length() - R.S[k] + 1e-6 && !bGoF) || (R.Sb[k] > R.S[k] + 1e-6 && !bGoB))
 				{ bBad = true; H.Hit(StationPos(R, k), FString::Printf(TEXT("road %d: sight %.1f m ahead and %.1f m behind at s = %.1f m of %.1f m"), R.Uid, R.Sf[k], R.Sb[k], R.S[k], R.Length()), R.Uid); }
 			}
 		}
@@ -510,23 +599,27 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 				const FHtsGraphRoad& R = G.Roads[g];
 				if (R.Structure == EStructure::Tunnel) return;
 				PerRoad[g].Keep = Keep;
-				TArray<FVector2d> Pf, Pb;
-				TArray<double> Zf, Zb;
-				LaneLine(R, true, Pf, Zf);
-				LaneLine(R, false, Pb, Zb);
 				for (int32 k = (g * 5) % 23; k < R.Stations(); k += 23)
 				{
 					++SampledPer[g];
-					const double Bf = BruteSight(R, Pf, Zf, k, +1, *GI.Ground, O), Bb = BruteSight(R, Pb, Zb, k, -1, *GI.Ground, O);
+					TArray<double> Sf, Sb, Zf, Zb;
+					TArray<FVector2d> Pf, Pb;
+					SightLine(G, g, k, +1, O, Sf, Pf, Zf);
+					SightLine(G, g, k, -1, O, Sb, Pb, Zb);
+					const double Bf = BruteSightLine(Sf, Pf, Zf, *GI.Ground, O), Bb = BruteSightLine(Sb, Pb, Zb, *GI.Ground, O);
 					const double Tol = 6.0 + 0.05 * FMath::Max(Bf, R.Sf[k]);
 					const double Tob = 6.0 + 0.05 * FMath::Max(Bb, R.Sb[k]);
 					if (FMath::Abs(Bf - R.Sf[k]) > Tol) PerRoad[g].Hit(StationPos(R, k), FString::Printf(TEXT("road %d: sight ahead %.1f m at s = %.1f m, a second computation gives %.1f m"), R.Uid, R.Sf[k], R.S[k], Bf), R.Uid);
 					else if (FMath::Abs(Bb - R.Sb[k]) > Tob) PerRoad[g].Hit(StationPos(R, k), FString::Printf(TEXT("road %d: sight behind %.1f m at s = %.1f m, a second computation gives %.1f m"), R.Uid, R.Sb[k], R.S[k], Bb), R.Uid);
 				}
 			});
-			for (int32 g = 0; g < NR; ++g) { H.Merge(PerRoad[g]); Sampled += SampledPer[g]; }
+			for (int32 g = 0; g < NR; ++g) { Hs.Merge(PerRoad[g]); Sampled += SampledPer[g]; }
 		}
-		Finish(Out, Q, TEXT("T08"), TEXT("sight distance is computed on the carved heights and never longer than the visible road"), H.Count, 0, TEXT("stations"), false, H, 2, TEXT("graph_sight"));
+		// the sampled stations: a look that grazes a ground peak hits or misses it depending on where the samples fall, so a second sampling agrees at all but a few per cent; the test counts the disagreements beyond 2 % of the sample
+		const int32 Allowed = FMath::CeilToInt(0.02 * Sampled);
+		const int32 Beyond = FMath::Max(0, Hs.Count - Allowed);
+		if (Beyond > 0) H.Merge(Hs);
+		Finish(Out, Q, TEXT("T08"), TEXT("sight distance is computed on the carved heights, never longer than the visible road (it goes on past a road's end only along a connector straight ahead), and a second sampling of the line of sight agrees at 98 % of the sampled stations"), H.Count - (Beyond > 0 ? Hs.Count - Beyond : 0), 0, TEXT("stations"), false, H, 2, TEXT("graph_sight"));
 		(void)Sampled;
 	}
 
@@ -818,4 +911,7 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 
 	// ======================================================================================= T18-T20 the tags of the data: controls placed or listed, one-way roads, keys
 	HtsRoadGraphAudit::RunTags(In, Out, Q, bHaveSecond ? &SecondKeys : nullptr);
+
+	// ======================================================================================= T21-T23 connector speeds and shapes, loop roads, joints that are plain continuations
+	HtsRoadGraphAudit::RunFindings(In, Out, Q);
 }

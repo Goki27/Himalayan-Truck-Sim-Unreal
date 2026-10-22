@@ -56,6 +56,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	if (FParse::Param(*Params, TEXT("NoOpeningJoin"))) O.Carve.bOpeningJoin = false;
 	O.TunnelPlan.bEnabled = !FParse::Param(*Params, TEXT("NoTerrainTunnels"));
 	O.bLostEnds = !FParse::Param(*Params, TEXT("NoLostEnds"));
+	O.Drive.bEnabled = !FParse::Param(*Params, TEXT("NoDrive"));
 	O.Mesher.Bends.bEnabled = !FParse::Param(*Params, TEXT("NoOpenBends"));
 	FParse::Value(*Params, TEXT("BendMaxShift="), O.Mesher.Bends.MaxShiftM);
 	O.Mesher.Grades.bEnabled = !FParse::Param(*Params, TEXT("NoRelaxGrades"));
@@ -394,6 +395,22 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		Out.FurnitureStats.RemovedOnRoad = FHtsFurniture::RemoveOnRoad(*Out.Furniture, *Out.Cells, Out.FurnitureStats.EndSpots);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: furniture: %d triangles taken off road surfaces (last-resort pass)"), Out.FurnitureStats.RemovedOnRoad);
 	}
+	if (Opt.Drive.bEnabled)
+	{
+		// a wall or parapet of a structure that stands on a road surface (a viaduct's parapet across the pad of a junction, the inner wall of a stacked hairpin): out (the same test as the furniture's F01, for the structures)
+		FHtsOnRoadRule Rule;
+		Rule.OnlySlot = HtsSlots::Struct; Rule.MinDepthM = 0.5; Rule.ZBelowM = 0.15;
+		Out.StructWallsRemoved = FHtsFurniture::RemoveOnRoad(*Out.Cells, *Out.Cells, Out.FurnitureStats.EndSpots, 3.0, Rule);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: structures: %d wall triangles taken off road surfaces"), Out.StructWallsRemoved);
+	}
+	if (Out.Graph.IsValid() && Opt.Drive.bEnabled)
+	{
+		// the drivability audit: a truck drives every lane and every junction path of the final mesh
+		if (!Stage(TEXT("Driving every lane"), 0.82)) return false;
+		static const TArray<FVector3d> NoEndSpots;
+		FHtsDrivability::Run(*Out.Graph, *Out.Cells, Out.Furniture.Get(), Out.Furniture.IsValid() ? Out.FurnitureStats.EndSpots : NoEndSpots, Opt.Drive, Out.DriveIssues, Out.DriveStats);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %s"), *Out.DriveStats.ToString());
+	}
 	if (Opt.bAudit && Opt.bHeal || bReport)
 	{
 		FHtsAuditOptions AO;
@@ -439,6 +456,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			if (Out.Graph.IsValid()) { AI.Graph = Out.Graph.Get(); AI.GraphInputs = &GraphIn; } AI.CarveOptions = &Opt.Carve; AI.OsmBridges = &Opt.Mesher.OsmBridges;
 			AI.Destinations = MesherOpt.Destinations;
 			AI.Furniture = Out.Furniture.Get(); AI.FurnitureEnds = &Out.FurnitureStats.EndSpots;
+			if (Out.Graph.IsValid() && Opt.Drive.bEnabled) { AI.Drive = &Out.DriveStats; AI.DriveIssues = &Out.DriveIssues; }
 			FHtsAcceptance::Run(AI, Out.Acceptance, &Q);
 			TArray<FString> TLines;
 			Out.Acceptance.Table().ParseIntoArrayLines(TLines);

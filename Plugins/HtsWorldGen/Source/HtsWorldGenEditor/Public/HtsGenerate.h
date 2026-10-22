@@ -11,6 +11,7 @@
 #include "HtsRoadAudit.h"
 #include "HtsRoadGraph.h"
 #include "HtsFurniture.h"
+#include "HtsDrivability.h"
 #include "HtsRoadMesher.h"
 #include "HtsRoadNetwork.h"
 
@@ -36,6 +37,7 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	FString PlacesFile;              // building_places.json: the places of the map are where a road may end (-Places=); a road that ends anywhere else leads nowhere
 	bool bLostEnds = true;           // late link pass over the free ends that lead nowhere, then removal of the short roads that still do (off: -NoLostEnds)
 	FString FurnitureOut;            // folder for the roadside furniture cells (-FurnitureOut=); empty: no furniture is built
+	FHtsDriveOptions Drive;           // the drivability audit (needs -RoadGraph): a truck drives every lane and every junction path of the final mesh, what stands in the way is taken out (-NoDrive)
 	FHtsFurnitureOptions Furniture;  // crash barriers, parapets, guard stones, breast walls beside the real road surface
 	FString QualityFile;             // the defect register (json; a markdown report is written next to it); empty: not written
 	bool bKeepGround = false;        // keep the carved ground in the result (Carved): the self test reads heights from it; a whole-map run does not need the 260 MB
@@ -59,6 +61,9 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateResult
 	TUniquePtr<FHtsMeshCells> Cells;
 	TUniquePtr<FHtsMeshCells> Furniture;      // only when the options name a furniture folder
 	FHtsFurnitureStats FurnitureStats;
+	int32 StructWallsRemoved = 0;     // triangles of structure walls / parapets that stood on a road surface (taken out again)
+	FHtsDriveStats DriveStats;
+	TArray<FHtsDriveIssue> DriveIssues;
 	FHtsRoadNetwork Prepared;
 	FHtsMesherStats MeshStats;
 	FHtsCarveStats CarveStats;

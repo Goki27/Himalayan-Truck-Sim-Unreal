@@ -1,5 +1,6 @@
 #include "HtsAcceptance.h"
 #include "HtsFurniture.h"
+#include "HtsDrivability.h"
 
 #include "HtsGeoRef.h"
 #include "HtsMath.h"
@@ -196,6 +197,36 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		for (const FVector3d& P : At) H.Hit(P, TEXT("a piece of furniture stands on the surface of a road"), -1);
 		H.Count = N;
 		Finish(Out, Q, TEXT("F01"), TEXT("furniture"), TEXT("no piece of roadside furniture stands on a road surface (triangles)"), N, 0, TEXT("triangles"), false, H, 3, TEXT("furniture_on_road"));
+	}
+	if (In.Cells && In.Drive)
+	{
+		// no wall or parapet of a structure stands on the surface of a road (F01 for the structures): the inner wall of a stacked hairpin, a parapet across a junction pad
+		FHits H;
+		TArray<FVector3d> At;
+		static const TArray<FVector3d> NoEnds2;
+		FHtsOnRoadRule Rule;
+		Rule.OnlySlot = HtsSlots::Struct; Rule.MinDepthM = 0.5; Rule.ZBelowM = 0.15;
+		const int32 N = FHtsFurniture::AuditOnRoad(*In.Cells, *In.Cells, In.FurnitureEnds ? *In.FurnitureEnds : NoEnds2, At, 100000, Rule);
+		for (const FVector3d& P : At) H.Hit(P, TEXT("a wall or parapet of a structure stands on the surface of a road"), -1);
+		H.Count = N;
+		Finish(Out, Q, TEXT("F02"), TEXT("furniture"), TEXT("no wall or parapet of a structure stands on a road surface (triangles)"), N, 0, TEXT("triangles"), false, H, 3, TEXT("struct_on_road"));
+	}
+	if (In.Drive && In.DriveIssues)
+	{
+		// a truck can drive every lane of every road and every turn through every junction: nothing solid in its box (wall, barrier, rail, rock, pier), road surface under it, no step in the surface
+		FHits Hb, Hh, Hs;
+		for (const FVector3d& P : In.Drive->LeftAt) Hb.Hit(P, TEXT("a solid object stands in a lane (a wall, barrier, rail, rock or pier a truck would hit)"), -1);
+		Hb.Count = In.Drive->BlockedLeft;
+		for (const FHtsDriveIssue& I : *In.DriveIssues)
+		{
+			if (I.Connector >= 0) continue;                                    // the paths through a junction are the traffic plugin's business (its pads and its curves are checked by T01-T20); here the lanes of the roads
+			if (I.Kind == TEXT("hole")) Hh.Hit(I.At, TEXT("a lane runs over a place without road surface"), I.Road);
+			else if (I.Kind == TEXT("step")) Hs.Hit(I.At, FString::Printf(TEXT("the surface jumps %.2f m within 2 m along a lane"), I.Value), I.Road);
+		}
+		Hh.Count = In.Drive->HolesOnRoads; Hs.Count = In.Drive->StepsOnRoads;
+		Finish(Out, Q, TEXT("N23"), TEXT("drive"), TEXT("every lane and every junction path is free of solid objects (samples every 2 m, a 2.5 m x 3 m box up to 3.4 m)"), In.Drive->BlockedLeft, 0, TEXT("samples"), false, Hb, 2, TEXT("lane_blocked"));
+		Finish(Out, Q, TEXT("N24"), TEXT("drive"), TEXT("every lane of every road has road surface under it (no hole)"), In.Drive->HolesOnRoads, 0, TEXT("samples"), false, Hh, 2, TEXT("lane_hole"));
+		Finish(Out, Q, TEXT("N25"), TEXT("drive"), TEXT("no step in the road surface along a lane of a road (a jump of 0.9 m or more over 2 m beyond the design profile)"), In.Drive->StepsOnRoads, 0, TEXT("samples"), false, Hs, 2, TEXT("lane_step"));
 	}
 	if (In.Cells)
 	{

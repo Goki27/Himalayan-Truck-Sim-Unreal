@@ -49,7 +49,7 @@ The contract between the generator stage N14 (HtsWorldGen, writes the file) and 
 | `vl`, `vr` | number[n] | width of usable verge ground beyond the left / right edge (0 where there is none) |
 | `bl`, `br` | int[n] | what lies beyond the verge, left / right: 0 open ground, 1 wall or barrier, 2 rock cut, 3 drop |
 | `dl`, `dr` | number[n] | height of the drop in metres where `bl` / `br` is 3, else 0 |
-| `sf`, `sb` | number[n] | sight distance in metres along the lane of the direction of increasing `s` (`sf`) and of decreasing `s` (`sb`): how far the road can be seen before a bend or crest hides it, computed on the carved heights |
+| `sf`, `sb` | number[n] | sight distance in metres along the lane of the direction of increasing `s` (`sf`) and of decreasing `s` (`sb`): how far the road can be seen before a bend or crest hides it, computed on the carved heights; at a road end the look goes on through the junction (along the arriving lane's straightest connector, onto the next road, through up to 16 roads, at most 300 m in all), so a station near the end of a road sees into the junction; it is 0 only at a dead end or at the end of a tunnel |
 
 ## junctions[j]
 | Key | Type | Meaning |
@@ -60,6 +60,7 @@ The contract between the generator stage N14 (HtsWorldGen, writes the file) and 
 | `signal` | int | index into `signals` or -1 |
 | `outline` | number[][] | pad outline, `[[x, y], ...]` counter-clockwise on the map, may be empty |
 | `arms` | object[] | one per road end at this junction: `road`, `end` (0 start, 1 end), `width`, `rank` (priority rank: 0 is the highest, equal ranks share), `control` (`"priority"`, `"giveway"`, `"stop"`, `"signal"`), `hdg` (heading of the direction INTO the junction) |
+| `through` | bool | optional (added after version 1, additive: a reader of version 1 ignores it; written only where true): a joint (two arms) whose two roads continue each other: the same lane count each way, the same one-way and roundabout flag, a heading change of at most 35 degrees. The connectors of such a joint are the straight movements and need no priority or conflict handling |
 
 ## connectors[k]
 A path through a junction from the end of one road to the start of another, along the lane centres, with the lane of the arriving direction on the left.
@@ -71,7 +72,7 @@ A path through a junction from the end of one road to the start of another, alon
 | `kind` | string | `"straight"`, `"left"`, `"right"`, `"uturn"`, `"merge"`, `"diverge"` (left turn is the short inside turn, right turn crosses the oncoming stream) |
 | `bez` | number[12] | cubic Bezier through the pad: four control points `x0 y0 z0 x1 y1 z1 x2 y2 z2 x3 y3 z3`; the first lies at the lane centre of the arriving road end, the last at the lane centre of the leaving road end |
 | `len` | number | length in metres |
-| `vmax_kmh` | number | speed limit of the turn (from its radius) |
+| `vmax_kmh` | number | speed limit of the turn: from the sharpest bend of the path over a window of 4 m (3 m/s2 lateral), at most the roads' limit, at least 6 km/h, a U-turn at most 10 km/h |
 | `rank` | int | priority rank of the movement (0 highest) |
 | `conflicts` | object[] | `other` (connector index), `s` (arc length on this connector), `so` (on the other), `kind` (`"cross"`, `"merge"`, `"diverge"`) |
 

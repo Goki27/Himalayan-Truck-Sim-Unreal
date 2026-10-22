@@ -60,6 +60,8 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 	const FHtsOsmBridgeOptions* OsmBridges = nullptr;    // the rule for the decks of OpenStreetMap bridges (N20)
 	const FHtsDestinations* Destinations = nullptr;      // where a road may end (the places of the map, the border of the landscape): N06 and N21 do not count an end in one of them
 	const FHtsMeshCells* Furniture = nullptr;            // the roadside furniture of this run (F01: none of it stands on a road surface)
+	const struct FHtsDriveStats* Drive = nullptr;         // the drivability audit of this run (N23-N25: a truck can drive every lane and every junction path)
+	const TArray<struct FHtsDriveIssue>* DriveIssues = nullptr;
 	const TArray<FVector3d>* FurnitureEnds = nullptr;    // where a road-closed barrier stands across a road on purpose
 };
 
