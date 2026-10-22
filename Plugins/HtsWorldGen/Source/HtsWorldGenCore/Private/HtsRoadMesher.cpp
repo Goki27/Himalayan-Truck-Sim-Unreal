@@ -315,6 +315,13 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		Cur = MoveTemp(Next);
 		Report(TEXT("bend merge"), Cur);
 	}
+	if (Options.Bends.bEnabled)
+	{
+		// before the stacked legs and crossings are looked for: they must see the geometry the roads will really have
+		FHtsBendStats BS;
+		HtsNetworkOps::OpenBends(Cur, Options.Bends, BS);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s"), *BS.ToString());
+	}
 	if (Options.Stack.bEnabled)
 	{
 		// a deck splits its road: the pieces that are left between decks can lie over another road as a whole, so the pass repeats until it finds nothing new (the acceptance test N14 asks for exactly that)

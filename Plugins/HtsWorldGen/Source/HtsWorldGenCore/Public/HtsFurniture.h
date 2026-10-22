@@ -36,6 +36,7 @@ struct HTSWORLDGENCORE_API FHtsFurnitureStats
 {
 	double KmWBeam = 0.0, KmConcrete = 0.0, KmParapet = 0.0, KmGuard = 0.0, KmNone = 0.0, KmBreast = 0.0;
 	int32 EndBarriers = 0;
+	int32 RemovedOnRoad = 0;          // triangles taken out again because they stood on a road surface (the last-resort pass, RemoveOnRoad)
 	int32 Roads = 0;
 	int32 Triangles = 0;
 	double Seconds = 0.0;
@@ -54,5 +55,11 @@ public:
 	 * The independent check: reads the finished furniture cells and the finished road cells and counts every furniture triangle whose footprint lies on the surface of a road (a vertex inside a road
 	 * triangle at about the same height). The road-closed barriers (FHtsFurnitureStats::EndSpots) are on the road by design. Offenders are returned in `OutAt` (x, y, z of the first vertex found).
 	 */
+	/**
+	 * The last word: every furniture triangle that the audit would count (AuditOnRoad) is taken out, and with it the rest of its piece when the piece is small (a post, a short rail: bounding box
+	 * diagonal up to PieceM), so no half posts stay behind; long rails and walls lose only the offending triangles. Returns the triangles removed.
+	 */
+	static int32 RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, double PieceM = 3.0);
+
 	static int32 AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport = 200);
 };

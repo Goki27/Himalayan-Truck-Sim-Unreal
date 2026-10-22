@@ -56,6 +56,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	if (FParse::Param(*Params, TEXT("NoOpeningJoin"))) O.Carve.bOpeningJoin = false;
 	O.TunnelPlan.bEnabled = !FParse::Param(*Params, TEXT("NoTerrainTunnels"));
 	O.bLostEnds = !FParse::Param(*Params, TEXT("NoLostEnds"));
+	O.Mesher.Bends.bEnabled = !FParse::Param(*Params, TEXT("NoOpenBends"));
+	FParse::Value(*Params, TEXT("BendMinRadius="), O.Mesher.Bends.MinRadiusM[3]);
 	{ FString Fu; if (FParse::Value(*Params, TEXT("FurnitureOut="), Fu) && !Fu.IsEmpty()) O.FurnitureOut = FPaths::ConvertRelativePathToFull(Fu); }
 	O.Furniture.bEnabled = !FParse::Param(*Params, TEXT("NoFurniture"));
 	FParse::Value(*Params, TEXT("FurnitureOutside="), O.Furniture.OutsideM);
@@ -379,6 +381,12 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	{
 		FHtsRoadAudit::Heal(*Out.Cells, Opt.Heal, Out.HealStats);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: heal: %s"), *Out.HealStats.ToString());
+	}
+	if (Out.Furniture.IsValid())
+	{
+		// the heal paves holes and bridges seams: furniture that stood beside the road before may stand on road surface now (nothing solid stays on a road)
+		Out.FurnitureStats.RemovedOnRoad = FHtsFurniture::RemoveOnRoad(*Out.Furniture, *Out.Cells, Out.FurnitureStats.EndSpots);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: furniture: %d triangles taken off road surfaces (last-resort pass)"), Out.FurnitureStats.RemovedOnRoad);
 	}
 	if (Opt.bAudit && Opt.bHeal || bReport)
 	{

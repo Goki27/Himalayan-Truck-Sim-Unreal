@@ -103,4 +103,24 @@ private:
 	bool bScriptDone = false;
 	TArray<float> ShotTimes;                   // "shots": [seconds, ...]: the game viewport is saved as a picture at these script times (Saved/Screenshots)
 	int32 NextShot = 0;
+
+	// drive-through QA (Data/Generated/ue_drive_args.json: "route": [[x, y], ...] in game metres, "route_speed": m/s, "log": file): a pure-pursuit driver follows the route and logs what a driver would feel
+	// (jolts, wheels in the air, stuck, off the road, a fall through the ground); the truck is put back on the route after a stuck / off-road / fall so the run goes on
+	void RunRoute(float Dt);
+	void NoteAnomaly(const TCHAR* Kind, float Value);
+	void PutOnRoute(float S);
+	bool RoutePointAt(float S, FVector2D& OutP, FVector2D& OutDir) const;
+	bool bRoute = false;
+	bool bRouteDone = false;
+	TArray<FVector2D> Route;                   // cm
+	TArray<float> RouteS;                      // arclength of every route point, cm
+	float RouteSpeedMs = 9.f;
+	float RouteMaxSeconds = 1800.f;
+	int32 RouteIdx = 0;
+	float RouteProgressCm = 0.f;
+	float RouteLateralCm = 0.f;
+	float PrevVz = 0.f, AirT = 0.f, StuckT = 0.f, OffT = 0.f, FallT = 0.f, LastTrack = -10.f;
+	int32 AnomalyCount = 0;
+	TMap<FName, double> AnomalyLast;
+	TMap<FName, int32> AnomalyKinds;
 };

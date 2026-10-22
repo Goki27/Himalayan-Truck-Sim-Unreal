@@ -164,3 +164,244 @@ void HtsNetworkOps::CollapseShortGaps(const FHtsRoadNetwork& In, const FHtsGapOp
 	Stats.Junctions = CS.Junctions;
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: short gaps: %s"), *Stats.ToString());
 }
+
+// ---------------------------------------------------------------- bends tighter than a truck can turn (FHtsBendOptions)
+namespace
+{
+	/** Radius of the circle through three points (1e9 for a straight run or points that are too close together). */
+	double Radius3(const FVector2d& A, const FVector2d& B, const FVector2d& C)
+	{
+		const double Ab = FVector2d::Distance(A, B), Bc = FVector2d::Distance(B, C), Ca = FVector2d::Distance(C, A);
+		const double Cr = FMath::Abs((B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X));
+		if (Ab < 0.3 || Bc < 0.3) return 1e9;
+		if (Cr < 1e-9) return FVector2d::DotProduct(A - B, C - B) > 0.0 ? 0.5 * FMath::Min(Ab, Bc) : 1e9;      // a spike (the road turns back on itself) is as tight as can be, a straight run is not tight
+		return Ab * Bc * Ca / (2.0 * Cr);
+	}
+
+	/** Douglas-Peucker over the points [A, B]: marks the points to keep. */
+	void Simplify(const TArray<FVector2d>& P, const TArray<double>& Z, int32 A, int32 B, double Eps, TArray<uint8>& Keep)
+	{
+		TArray<TPair<int32, int32>> Stack;
+		Stack.Add(TPair<int32, int32>(A, B));
+		while (Stack.Num() > 0)
+		{
+			const TPair<int32, int32> Seg = Stack.Pop();
+			if (Seg.Value - Seg.Key < 2) continue;
+			const FVector2d &S = P[Seg.Key], &E = P[Seg.Value];
+			const FVector2d D = E - S;
+			const double L = D.Size();
+			double Worst = -1.0;
+			int32 At = -1;
+			for (int32 i = Seg.Key + 1; i < Seg.Value; ++i)
+			{
+				double Dist = L < 1e-9 ? FVector2d::Distance(P[i], S) : FMath::Abs(D.X * (P[i].Y - S.Y) - D.Y * (P[i].X - S.X)) / L;
+				const double T = L < 1e-9 ? 0.0 : FMath::Clamp(FVector2d::DotProduct(P[i] - S, D) / (L * L), 0.0, 1.0);
+				Dist = FMath::Max(Dist, 0.5 * FMath::Abs(Z[i] - FMath::Lerp(Z[Seg.Key], Z[Seg.Value], T)));      // the height profile of the data stays too (a point where the grade changes is kept)
+				if (Dist > Worst) { Worst = Dist; At = i; }
+			}
+			if (Worst > Eps)
+			{
+				Keep[At] = 1;
+				Stack.Add(TPair<int32, int32>(Seg.Key, At));
+				Stack.Add(TPair<int32, int32>(At, Seg.Value));
+			}
+		}
+	}
+}
+
+int32 HtsNetworkOps::OpenBends(FHtsRoadNetwork& Net, const FHtsBendOptions& Opt, FHtsBendStats& Stats)
+{
+	Stats = FHtsBendStats();
+	if (!Opt.bEnabled) return 0;
+	int32 Changed = 0;
+
+	// where the other roads run: a bend that is opened must not carry the road across another one
+	const double Gs = 16.0;
+	struct FSegRec { int32 Road; FVector2d A, B; };
+	TMap<FIntPoint, TArray<FSegRec>> SegGrid;
+	auto BuildGrid = [&]()
+	{
+		SegGrid.Empty();
+		for (int32 ri = 0; ri < Net.Roads.Num(); ++ri)
+		{
+			const FHtsRoad& O = Net.Roads[ri];
+			for (int32 i = 0; i + 1 < O.Pts.Num(); ++i)
+			{
+				const FVector2d A = HtsXy(O.Pts[i]), B = HtsXy(O.Pts[i + 1]);
+				const int32 X0 = FMath::FloorToInt(FMath::Min(A.X, B.X) / Gs), X1 = FMath::FloorToInt(FMath::Max(A.X, B.X) / Gs);
+				const int32 Y0 = FMath::FloorToInt(FMath::Min(A.Y, B.Y) / Gs), Y1 = FMath::FloorToInt(FMath::Max(A.Y, B.Y) / Gs);
+				for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) SegGrid.FindOrAdd(FIntPoint(X, Y)).Add({ ri, A, B });
+			}
+		}
+	};
+	BuildGrid();
+	TMap<int32, TArray<FVector3d>> Backup;                                  // the roads that were changed, as the data has them
+	// the roads that a line crosses (proper intersections of segments); the stretch within EndSkip of the line's ends is the junction's business
+	auto Partners = [&](int32 Self, const TArray<FVector2d>& L, const TArray<double>& Arc, double EndSkip, TSet<int32>& Out)
+	{
+		auto Side = [](const FVector2d& A, const FVector2d& B, const FVector2d& C) { return (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X); };
+		for (int32 i = 0; i + 1 < L.Num(); ++i)
+		{
+			if (Arc[i] < EndSkip || Arc[i + 1] > Arc.Last() - EndSkip) continue;
+			const FVector2d &A = L[i], &B = L[i + 1];
+			const int32 X0 = FMath::FloorToInt(FMath::Min(A.X, B.X) / Gs), X1 = FMath::FloorToInt(FMath::Max(A.X, B.X) / Gs);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min(A.Y, B.Y) / Gs), Y1 = FMath::FloorToInt(FMath::Max(A.Y, B.Y) / Gs);
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y)
+			{
+				const TArray<FSegRec>* Cell = SegGrid.Find(FIntPoint(X, Y));
+				if (!Cell) continue;
+				for (const FSegRec& S : *Cell)
+				{
+					if (S.Road == Self) continue;
+					if (Side(A, B, S.A) * Side(A, B, S.B) < 0.0 && Side(S.A, S.B, A) * Side(S.A, S.B, B) < 0.0) Out.Add(S.Road);
+				}
+			}
+		}
+	};
+	auto LineOf = [](const TArray<FVector3d>& Pts, TArray<FVector2d>& L, TArray<double>& Arc)
+	{
+		L.Reset(); Arc.Reset();
+		for (int32 i = 0; i < Pts.Num(); ++i) { L.Add(HtsXy(Pts[i])); Arc.Add(i ? Arc.Last() + FVector2d::Distance(L[i], L[i - 1]) : 0.0); }
+	};
+	auto PairKey = [](int32 A, int32 B) { return (static_cast<int64>(FMath::Min(A, B)) << 32) | static_cast<int64>(FMath::Max(A, B)); };
+	// which roads cross which in the data: an opened bend may not make a pair that is not in this list
+	TSet<int64> PairsBefore;
+	{
+		TArray<FVector2d> L;
+		TArray<double> Arc;
+		TSet<int32> Other;
+		for (int32 ri = 0; ri < Net.Roads.Num(); ++ri)
+		{
+			if (Net.Roads[ri].Pts.Num() < 2) continue;
+			LineOf(Net.Roads[ri].Pts, L, Arc);
+			Other.Reset();
+			Partners(ri, L, Arc, 1.5, Other);
+			for (int32 o : Other) PairsBefore.Add(PairKey(ri, o));
+		}
+	}
+	for (FHtsRoad& R : Net.Roads)
+	{
+		if (R.Pts.Num() < 3 || R.bBridge || R.bTunnel || !R.Structure.IsEmpty()) continue;
+		++Stats.Roads;
+		const double Rmin = FMath::Max(Opt.MinRadiusM[FMath::Clamp(R.Cls, 0, 5)], Opt.PerHalf * (0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder));
+
+		// the road resampled to a fixed spacing (every original point stays: the corners are what has to be found)
+		TArray<FVector3d> Q;
+		Q.Reserve(R.Pts.Num() * 2);
+		Q.Add(R.Pts[0]);
+		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+		{
+			const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+			const int32 N = FMath::Max(1, FMath::CeilToInt(FVector2d::Distance(HtsXy(A), HtsXy(B)) / Opt.SpacingM));
+			for (int32 k = 1; k <= N; ++k)
+			{
+				const FVector3d V = A + (B - A) * (static_cast<double>(k) / N);
+				if (FVector2d::Distance(HtsXy(V), HtsXy(Q.Last())) < 0.05 && (k < N || i + 2 < R.Pts.Num())) continue;       // a doubled point is dropped (the last point of the road stays)
+				Q.Add(V);
+			}
+		}
+		const int32 M = Q.Num();
+		if (M < 5) continue;
+		TArray<double> Arc;
+		Arc.SetNumUninitialized(M);
+		Arc[0] = 0.0;
+		for (int32 i = 1; i < M; ++i) Arc[i] = Arc[i - 1] + FVector2d::Distance(HtsXy(Q[i]), HtsXy(Q[i - 1]));
+		TArray<uint8> Free;
+		Free.Init(0, M);
+		for (int32 i = 1; i + 1 < M; ++i) Free[i] = (Arc[i] >= Opt.EndKeepM && Arc[i] <= Arc[M - 1] - Opt.EndKeepM) ? 1 : 0;
+		TArray<FVector2d> P, Orig;
+		P.SetNumUninitialized(M);
+		for (int32 i = 0; i < M; ++i) P[i] = HtsXy(Q[i]);
+		Orig = P;
+		bool bTight = false;
+		for (int32 i = 1; i + 1 < M && !bTight; ++i) bTight = Free[i] && Radius3(P[i - 1], P[i], P[i + 1]) < Rmin * 0.98;
+		if (!bTight) continue;
+		++Stats.Tight;
+
+		// curvature-limited smoothing: only the points whose circle is under the target move, halfway to the middle of their neighbours
+		TArray<FVector2d> Next;
+		bool bClamped = false;
+		for (int32 Pass = 0; Pass < Opt.MaxPasses && !bClamped; ++Pass)
+		{
+			Next = P;
+			bool bAny = false;
+			for (int32 i = 1; i + 1 < M; ++i)
+			{
+				if (!Free[i] || Radius3(P[i - 1], P[i], P[i + 1]) >= Rmin) continue;
+				FVector2d New = P[i] + 0.5 * (0.5 * (P[i - 1] + P[i + 1]) - P[i]);
+				const FVector2d Off = New - Orig[i];
+				const double Dist = Off.Size();
+				if (Dist > Opt.MaxShiftM) { New = Orig[i] + Off * (Opt.MaxShiftM / Dist); bClamped = true; }
+				if (FVector2d::DistSquared(New, P[i]) > 1e-8) { Next[i] = New; bAny = true; }
+			}
+			if (!bAny) break;
+			P = Next;
+		}
+
+		if (bClamped) { ++Stats.StillTight; continue; }         // the bend cannot be opened within the shift limit (a hairpin whose legs are too close): the road stays as the data has it, a clamped point would leave a kink
+		bool bStill = false;
+		for (int32 i = 1; i + 1 < M && !bStill; ++i) bStill = Free[i] && Radius3(P[i - 1], P[i], P[i + 1]) < Rmin * 0.9;
+		if (bStill) ++Stats.StillTight; else ++Stats.Opened;
+		double Shift = 0.0;
+		for (int32 i = 0; i < M; ++i)
+		{
+			const double D = FVector2d::Distance(P[i], Orig[i]);
+			Shift = FMath::Max(Shift, D);
+			if (D > 0.05) ++Stats.Moved;
+		}
+		Stats.MaxShiftM = FMath::Max(Stats.MaxShiftM, Shift);
+
+
+		// fewer points again where the line is straight
+		TArray<uint8> Keep;
+		Keep.Init(0, M);
+		Keep[0] = 1; Keep[M - 1] = 1;
+		TArray<double> Zs;
+		Zs.SetNumUninitialized(M);
+		for (int32 i = 0; i < M; ++i) Zs[i] = Q[i].Z;
+		Simplify(P, Zs, 0, M - 1, Opt.SimplifyM, Keep);
+		// never a long segment next to the dense points of a bend: the strip's spline would swing out there (a segment of 80 m beside 2 m ones gave radii of 0.2 m); at most MaxSegM between two points
+		{
+			double LastArc = 0.0;
+			for (int32 i = 1; i < M; ++i)
+			{
+				if (Keep[i]) { LastArc = Arc[i]; continue; }
+				if (Arc[i] - LastArc >= Opt.MaxSegM) { Keep[i] = 1; LastArc = Arc[i]; }
+			}
+		}
+		TArray<FVector3d> Out;
+		for (int32 i = 0; i < M; ++i) { if (Keep[i]) Out.Add(FVector3d(P[i].X, P[i].Y, Q[i].Z)); }
+		Backup.Add(static_cast<int32>(&R - Net.Roads.GetData()), R.Pts);
+		R.Pts = MoveTemp(Out);
+		++Changed;
+	}
+	// the check against the final geometry of every road: a road that crosses one the data does not let it cross goes back to its original course (together with the other road when that was opened too)
+	for (int32 Round = 0; Round < 4 && Backup.Num() > 0; ++Round)
+	{
+		BuildGrid();
+		TArray<int32> Undo;
+		TArray<FVector2d> L;
+		TArray<double> Arc;
+		TSet<int32> Other;
+		for (const TPair<int32, TArray<FVector3d>>& B : Backup)
+		{
+			LineOf(Net.Roads[B.Key].Pts, L, Arc);
+			Other.Reset();
+			Partners(B.Key, L, Arc, 1.5, Other);
+			for (int32 o : Other)
+			{
+				if (PairsBefore.Contains(PairKey(B.Key, o))) continue;
+				Undo.AddUnique(B.Key);
+				if (Backup.Contains(o)) Undo.AddUnique(o);
+			}
+		}
+		if (Undo.Num() == 0) break;
+		for (int32 ri : Undo)
+		{
+			Net.Roads[ri].Pts = Backup.FindChecked(ri);
+			Backup.Remove(ri);
+			++Stats.Reverted; --Stats.Opened; --Changed;
+		}
+	}
+	return Changed;
+}

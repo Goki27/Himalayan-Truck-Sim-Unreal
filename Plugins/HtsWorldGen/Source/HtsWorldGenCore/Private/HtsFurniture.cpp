@@ -677,7 +677,8 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 	Stats.Seconds = FPlatformTime::Seconds() - T0;
 }
 
-int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport)
+/** Counts the furniture triangles on a road surface; with `Flagged` also lists them (cell -> slot -> triangle numbers). */
+static int32 ScanOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport, TMap<FIntPoint, TMap<int32, TArray<int32>>>* Flagged)
 {
 	OutAt.Reset();
 	auto IsSurface = [](int32 Slot) { return Slot <= HtsSlots::TRK || Slot == HtsSlots::Junction || (Slot >= HtsSlots::JunctionNH && Slot <= HtsSlots::JunctionTRK); };
@@ -687,6 +688,8 @@ int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshC
 	Counts.Init(0, Keys.Num());
 	TArray<TArray<FVector3d>> Found;
 	Found.SetNum(Keys.Num());
+	TArray<TArray<TPair<int32, int32>>> FlagList;
+	FlagList.SetNum(Keys.Num());
 	ParallelFor(Keys.Num(), [&](int32 ki)
 	{
 		const FHtsMeshCells::FCell& F = Furniture.All().FindChecked(Keys[ki]);
@@ -747,7 +750,7 @@ int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshC
 				const FVector3d Pts[4] = { A, B, C, (A + B + C) / 3.0 };
 				for (const FVector3d& Q : Pts)
 				{
-					if (OnRoad(Q)) { ++Counts[ki]; if (Found[ki].Num() < 8) Found[ki].Add(Q); break; }
+					if (OnRoad(Q)) { ++Counts[ki]; if (Found[ki].Num() < 8) Found[ki].Add(Q); if (Flagged) FlagList[ki].Add(TPair<int32, int32>(S.Key, i / 3)); break; }
 				}
 			}
 		}
@@ -756,6 +759,7 @@ int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshC
 	for (int32 k = 0; k < Keys.Num(); ++k)
 	{
 		Total += Counts[k];
+		if (Flagged) for (const TPair<int32, int32>& F : FlagList[k]) Flagged->FindOrAdd(Keys[k]).FindOrAdd(F.Key).Add(F.Value);
 		for (const FVector3d& Q : Found[k])
 		{
 			if (OutAt.Num() >= MaxReport) break;
@@ -765,4 +769,59 @@ int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshC
 		}
 	}
 	return Total;
+}
+
+int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport)
+{
+	return ScanOnRoad(Furniture, Roads, EndSpots, OutAt, MaxReport, nullptr);
+}
+
+int32 FHtsFurniture::RemoveOnRoad(FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, double PieceM)
+{
+	TArray<FVector3d> At;
+	TMap<FIntPoint, TMap<int32, TArray<int32>>> Flagged;
+	if (ScanOnRoad(Furniture, Roads, EndSpots, At, 0, &Flagged) == 0) return 0;
+	int32 Removed = 0;
+	for (TPair<FIntPoint, TMap<int32, TArray<int32>>>& CP : Flagged)
+	{
+		FHtsMeshCells::FCell& F = Furniture.AllMutable().FindChecked(CP.Key);
+		for (TPair<int32, TArray<int32>>& SP : CP.Value)
+		{
+			TArray<int32>& Idx = F.TrisBySlot.FindChecked(SP.Key);
+			const int32 NT = Idx.Num() / 3;
+			// pieces: triangles that share a vertex belong together
+			TArray<int32> Parent;
+			Parent.SetNum(F.P.Num());
+			for (int32 v = 0; v < Parent.Num(); ++v) Parent[v] = v;
+			auto Find = [&Parent](int32 X) { while (Parent[X] != X) { Parent[X] = Parent[Parent[X]]; X = Parent[X]; } return X; };
+			for (int32 t = 0; t < NT; ++t)
+			{
+				Parent[Find(Idx[3 * t + 1])] = Find(Idx[3 * t]);
+				Parent[Find(Idx[3 * t + 2])] = Find(Idx[3 * t]);
+			}
+			TSet<int32> Hit(SP.Value);
+			TSet<int32> PieceHit;
+			for (int32 t : SP.Value) PieceHit.Add(Find(Idx[3 * t]));
+			TMap<int32, FBox2d> Box;
+			for (int32 t = 0; t < NT; ++t)
+			{
+				const int32 R = Find(Idx[3 * t]);
+				if (!PieceHit.Contains(R)) continue;
+				FBox2d& B = Box.FindOrAdd(R);
+				for (int32 k = 0; k < 3; ++k) B += HtsXy(F.P[Idx[3 * t + k]]);
+			}
+			TArray<int32> Kept;
+			Kept.Reserve(Idx.Num());
+			for (int32 t = 0; t < NT; ++t)
+			{
+				const int32 R = Find(Idx[3 * t]);
+				bool bDrop = Hit.Contains(t);
+				if (!bDrop && PieceHit.Contains(R)) { const FBox2d* B = Box.Find(R); bDrop = B && B->GetSize().Size() <= PieceM; }
+				if (bDrop) { ++Removed; continue; }
+				Kept.Add(Idx[3 * t]); Kept.Add(Idx[3 * t + 1]); Kept.Add(Idx[3 * t + 2]);
+			}
+			Idx = MoveTemp(Kept);
+		}
+	}
+	return Removed;
 }

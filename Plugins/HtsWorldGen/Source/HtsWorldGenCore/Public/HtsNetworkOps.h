@@ -170,6 +170,39 @@ struct HTSWORLDGENCORE_API FHtsMergeOptions
 	double FilletMinM = 4.5;            // ... and never tighter than this
 };
 
+/**
+ * Bends tighter than a truck can turn. The real map is squeezed about 19 times into the game, the roads keep their real width: every real bend arrives as a corner of two or three metres radius.
+ * The opener smooths the centre line only where its radius is under the target (the target is the larger of the class radius and PerHalf half widths), with a limit on how far a point may move;
+ * the ends of a road (pads) stay, so every junction record stays valid. Roads that are fine are not touched at all.
+ */
+struct HTSWORLDGENCORE_API FHtsBendOptions
+{
+	bool bEnabled = true;
+	double MinRadiusM[6] = { 9.0, 9.0, 8.5, 8.0, 7.0, 6.0 };   // the tightest bend of the centre line, by class (a 6x4 truck turns in about 8 m on the outer front wheel)
+	double PerHalf = 1.25;           // ... and never tighter than this many half widths of the strip (carriageway and shoulder): the fold guard of the strip narrows the road below 1.18 of them (acceptance tests N12, N19)
+	double SpacingM = 2.0;           // the road is resampled to this spacing while it is smoothed
+	double EndKeepM = 6.0;           // the first and last metres of a road stay where they are (the junction surface lies there)
+	double MaxShiftM = 6.0;          // no point moves farther than this from its place in the data
+	int32 MaxPasses = 400;
+	double SimplifyM = 0.03;         // afterwards points that lie within this of the line through their neighbours are dropped
+	double MaxSegM = 6.0;            // ... but no segment gets longer than this (the strip's spline swings out beside a long segment)
+};
+
+struct HTSWORLDGENCORE_API FHtsBendStats
+{
+	int32 Roads = 0;                 // roads looked at (no bridges or tunnels)
+	int32 Tight = 0;                 // of them with a bend under the target
+	int32 Opened = 0;                // opened completely
+	int32 StillTight = 0;            // moved as far as the limit allows and still under 0.9 x the target (hairpins whose legs are too close)
+	int32 Reverted = 0;              // left as the data has it because the opened line would have crossed another road
+	int64 Moved = 0;                 // points moved by more than 5 cm
+	double MaxShiftM = 0.0;
+	FString ToString() const
+	{
+		return FString::Printf(TEXT("bends: %d roads looked at, %d with a bend tighter than a truck turns, %d opened, %d still tight at the shift limit, %d left alone because they would have crossed a road; %lld points moved, the most by %.1f m"), Roads, Tight, Opened, StillTight, Reverted, Moved, MaxShiftM);
+	}
+};
+
 struct HTSWORLDGENCORE_API FHtsMergeStats
 {
 	int32 TwoArm = 0;                // junctions with exactly two arms
@@ -541,6 +574,8 @@ namespace HtsNetworkOps
 	HTSWORLDGENCORE_API int32 DropDuplicateRoads(const FHtsRoadNetwork& In, const FHtsDuplicateOptions& Options, FHtsRoadNetwork& Out);
 	HTSWORLDGENCORE_API void RepairTopology(const FHtsRoadNetwork& In, const FHtsTopologyOptions& Options, FHtsRoadNetwork& Out, FHtsTopologyStats& Stats);
 	HTSWORLDGENCORE_API void CollapseShortConnectors(const FHtsRoadNetwork& In, const FHtsCollapseOptions& Options, FHtsRoadNetwork& Out, FHtsCollapseStats& Stats);
+	/** Rounds the bends that are tighter than a truck can turn (FHtsBendOptions); changes the roads in place, returns the roads changed. Source: HtsNetworkSimplify.cpp. */
+	HTSWORLDGENCORE_API int32 OpenBends(FHtsRoadNetwork& Net, const FHtsBendOptions& Options, FHtsBendStats& Stats);
 	HTSWORLDGENCORE_API void MergeThroughNodes(const FHtsRoadNetwork& In, const FHtsMergeOptions& Options, FHtsRoadNetwork& Out, FHtsMergeStats& Stats);
 	/** Drops the roads whose two ends are arms of one junction and that are shorter than the mesher's loop limit, with their arms (FHtsLoopOptions). Source: HtsNetworkSimplify.cpp. */
 	HTSWORLDGENCORE_API void DropStubLoops(const FHtsRoadNetwork& In, const FHtsLoopOptions& Options, FHtsRoadNetwork& Out, FHtsLoopStats& Stats);

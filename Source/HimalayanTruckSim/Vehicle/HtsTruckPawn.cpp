@@ -153,6 +153,23 @@ void AHtsTruckPawn::BeginPlay()
 				bScript = Script.Num() > 0;
 				if (bScript) { Input.bParkingBrake = false; LogTest(TEXT("START")); }
 			}
+			const TArray<TSharedPtr<FJsonValue>>* RoutePts = nullptr;
+			if (Root->TryGetArrayField(TEXT("route"), RoutePts) && RoutePts->Num() >= 2)
+			{
+				for (const TSharedPtr<FJsonValue>& Pt : *RoutePts)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = Pt->AsArray();
+					if (A.Num() >= 2) Route.Add(FVector2D(A[0]->AsNumber() * 100.0, A[1]->AsNumber() * 100.0));
+				}
+				double Num = 0.0;
+				if (Root->TryGetNumberField(TEXT("route_speed"), Num)) RouteSpeedMs = static_cast<float>(Num);
+				if (Root->TryGetNumberField(TEXT("route_max_s"), Num)) RouteMaxSeconds = static_cast<float>(Num);
+				Root->TryGetStringField(TEXT("log"), LogFile);
+				RouteS.SetNum(Route.Num());
+				for (int32 i = 0; i < Route.Num(); ++i) RouteS[i] = i ? RouteS[i - 1] + static_cast<float>(FVector2D::Distance(Route[i], Route[i - 1])) : 0.f;
+				bRoute = Route.Num() >= 2 && RouteS.Last() > 1000.f;
+				if (bRoute) { Input.bParkingBrake = false; LogTest(TEXT("ROUTE START")); }
+			}
 		}
 	}
 }
@@ -294,6 +311,156 @@ void AHtsTruckPawn::RunTestScript(float Dt)
 	if (!bScriptDone && ScriptTime > Script.Last().X) { bScriptDone = true; LogTest(TEXT("DONE")); }
 }
 
+bool AHtsTruckPawn::RoutePointAt(float S, FVector2D& OutP, FVector2D& OutDir) const
+{
+	if (Route.Num() < 2) return false;
+	S = FMath::Clamp(S, 0.f, RouteS.Last());
+	int32 Lo = 0, Hi = Route.Num() - 1;
+	while (Hi - Lo > 1) { const int32 Mid = (Lo + Hi) / 2; if (RouteS[Mid] <= S) Lo = Mid; else Hi = Mid; }
+	const float Len = FMath::Max(RouteS[Lo + 1] - RouteS[Lo], 1e-3f);
+	OutP = FMath::Lerp(Route[Lo], Route[Lo + 1], (S - RouteS[Lo]) / Len);
+	OutDir = (Route[Lo + 1] - Route[Lo]) / Len;
+	return true;
+}
+
+void AHtsTruckPawn::NoteAnomaly(const TCHAR* Kind, float Value)
+{
+	const FName K(Kind);
+	AnomalyKinds.FindOrAdd(K)++;
+	const double* Last = AnomalyLast.Find(K);
+	if (Last && ScriptTime - *Last < 4.0) return;                    // one line per kind and 4 s: the same bump is not written fifty times
+	AnomalyLast.Add(K, ScriptTime);
+	++AnomalyCount;
+	if (LogFile.IsEmpty()) return;
+	const FVector P = GetActorLocation() * 0.01;
+	const FString Line = FString::Printf(TEXT("ANOM %s t %.1f s %.0f pos %.1f %.1f %.1f value %.2f speed %.1f"), Kind, ScriptTime, RouteProgressCm * 0.01f, P.X, P.Y, P.Z, Value, LastOutput.SpeedMs);
+	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+
+void AHtsTruckPawn::PutOnRoute(float S)
+{
+	FVector2D P, D;
+	if (!RoutePointAt(S, P, D)) return;
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsTruckRecover), false);
+	Q.AddIgnoredActor(this);
+	float Z = GetActorLocation().Z;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, 600000.0), FVector(P.X, P.Y, -80000.0), ECC_Visibility, Q)) Z = Hit.ImpactPoint.Z;
+	const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+	SetActorLocationAndRotation(FVector(P.X, P.Y, Z + 95.0), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	SteerSmooth = 0.f; AirT = 0.f; StuckT = 0.f; OffT = 0.f; FallT = 0.f;
+	for (int32 i = 0; i + 1 < Route.Num(); ++i) { if (RouteS[i + 1] >= S) { RouteIdx = i; break; } }
+}
+
+void AHtsTruckPawn::RunRoute(float Dt)
+{
+	ScriptTime += Dt;
+	const FVector Pos = GetActorLocation();
+	const FVector2D P2(Pos.X, Pos.Y);
+	const float V = LastOutput.SpeedMs;
+	const float Total = RouteS.Last();
+
+	// where on the route the truck is (a window of segments around the last one; the whole route when it has lost the thread)
+	auto Nearest = [&](int32 From, int32 To, float& OutDist, float& OutProg, int32& OutIdx)
+	{
+		OutDist = 1e12f;
+		for (int32 j = FMath::Max(From, 0); j <= FMath::Min(To, Route.Num() - 2); ++j)
+		{
+			const FVector2D A = Route[j], B = Route[j + 1], AB = B - A;
+			const float L2 = FMath::Max(static_cast<float>(AB.SizeSquared()), 1e-3f);
+			const float T = FMath::Clamp(static_cast<float>(FVector2D::DotProduct(P2 - A, AB)) / L2, 0.f, 1.f);
+			const float D = static_cast<float>(FVector2D::Distance(P2, A + AB * T));
+			if (D < OutDist) { OutDist = D; OutProg = RouteS[j] + T * FMath::Sqrt(L2); OutIdx = j; }
+		}
+	};
+	float Dist = 0.f, Prog = RouteProgressCm;
+	int32 Idx = RouteIdx;
+	Nearest(RouteIdx - 4, RouteIdx + 80, Dist, Prog, Idx);
+	if (Dist > 3000.f) Nearest(0, Route.Num() - 2, Dist, Prog, Idx);
+	RouteIdx = Idx; RouteProgressCm = FMath::Max(Prog, RouteProgressCm - 500.f); RouteLateralCm = Dist;
+
+	if (bRouteDone || RouteProgressCm > Total - 800.f || ScriptTime > RouteMaxSeconds)
+	{
+		if (!bRouteDone)
+		{
+			bRouteDone = true;
+			FString Kinds;
+			for (const TPair<FName, int32>& K : AnomalyKinds) Kinds += FString::Printf(TEXT(" %s=%d"), *K.Key.ToString(), K.Value);
+			LogTest(TEXT("ROUTE DONE"));
+			if (!LogFile.IsEmpty())
+			{
+				const FString Line = FString::Printf(TEXT("SUMMARY s %.0f m of %.0f m in %.0f s, %d anomaly lines;%s"), RouteProgressCm * 0.01f, Total * 0.01f, ScriptTime, AnomalyCount, *Kinds);
+				FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+			}
+		}
+		Input.Throttle = 0.f; Input.Brake = 1.f; Input.Steer = 0.f; Input.bParkingBrake = FMath::Abs(V) < 0.5f;
+		return;
+	}
+
+	// steering: pure pursuit on a point ahead of the truck on the route
+	const float Ld = FMath::Clamp(450.f + 60.f * FMath::Max(V, 0.f), 600.f, 2600.f);
+	FVector2D Tgt, Dir;
+	RoutePointAt(RouteProgressCm + Ld, Tgt, Dir);
+	FVector2D F2(GetActorForwardVector().X, GetActorForwardVector().Y);
+	F2.Normalize();
+	FVector2D To = Tgt - P2;
+	const float ToLen = FMath::Max(static_cast<float>(To.Size()), 1.f);
+	To /= ToLen;
+	const float Alpha = FMath::Atan2(F2.X * To.Y - F2.Y * To.X, F2.X * To.X + F2.Y * To.Y);          // + = the target is on the right
+	float MaxSteerRad = 0.5f;
+	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered && Ax.MaxSteerDeg > 1.f) { MaxSteerRad = FMath::DegreesToRadians(Ax.MaxSteerDeg); break; } }
+	const float Delta = FMath::Atan(2.f * Spec->SteerWheelbase() * FMath::Sin(Alpha) / (ToLen * 0.01f));
+	SteerSmooth = FMath::FInterpConstantTo(SteerSmooth, FMath::Clamp(Delta / MaxSteerRad, -1.f, 1.f), Dt, 2.5f);
+
+	// speed: the route speed, slower for the bends ahead (about 2.2 m/s2 sideways) and at the end
+	FVector2D A1, D1, A2, D2;
+	RoutePointAt(RouteProgressCm + 800.f, A1, D1);
+	RoutePointAt(RouteProgressCm + 3800.f, A2, D2);
+	const float Turn = FMath::Abs(FMath::Atan2(D1.X * D2.Y - D1.Y * D2.X, D1.X * D2.X + D1.Y * D2.Y));
+	const float Kappa = Turn / 30.f;
+	float Vt = RouteSpeedMs;
+	if (Kappa > 1e-4f) Vt = FMath::Min(Vt, FMath::Max(3.f, FMath::Sqrt(2.2f / Kappa)));
+	Vt = FMath::Min(Vt, FMath::Sqrt(2.f * 1.5f * FMath::Max(0.f, (Total - RouteProgressCm) * 0.01f - 8.f)) + 1.5f);
+	const float Err = Vt - V;
+	Input.Throttle = FMath::Clamp(Err * 0.45f, 0.f, 1.f);
+	Input.Brake = Err < -0.4f ? FMath::Clamp(-Err * 0.35f, 0.f, 0.9f) : 0.f;
+	Input.Steer = SteerSmooth;
+	Input.bParkingBrake = false;
+
+	// what a driver would feel
+	const FVector Vel = Hull->GetPhysicsLinearVelocity() * 0.01;
+	const float Az = (static_cast<float>(Vel.Z) - PrevVz) / FMath::Max(Dt, 1e-3f);
+	PrevVz = static_cast<float>(Vel.Z);
+	int32 Grounded = 0;
+	for (const FHtsWheelOutput& W : LastOutput.Wheels) Grounded += W.bContact ? 1 : 0;
+	const FRotator R = GetActorRotation();
+	if (ScriptTime > 3.0)
+	{
+		if (FMath::Abs(Az) > 14.f) NoteAnomaly(TEXT("jolt"), Az);
+		AirT = Grounded <= 3 ? AirT + Dt : 0.f;
+		if (AirT > 0.35f) NoteAnomaly(TEXT("airborne"), static_cast<float>(Grounded));
+		if (FMath::Abs(R.Roll) > 9.f) NoteAnomaly(TEXT("roll"), R.Roll);
+		if (FMath::Abs(R.Pitch) > 16.f) NoteAnomaly(TEXT("pitch"), R.Pitch);
+		StuckT = (V < 0.35f && Vt > 2.f) ? StuckT + Dt : 0.f;
+		OffT = RouteLateralCm > 700.f ? OffT + Dt : 0.f;
+		FallT = Grounded == 0 ? FallT + Dt : 0.f;
+		if (StuckT > 5.f) { NoteAnomaly(TEXT("stuck"), Vt); PutOnRoute(RouteProgressCm + 1500.f); }
+		else if (OffT > 3.f) { NoteAnomaly(TEXT("offroad"), RouteLateralCm * 0.01f); PutOnRoute(RouteProgressCm + 1000.f); }
+		else if (FallT > 1.5f) { NoteAnomaly(TEXT("fall"), 0.f); PutOnRoute(RouteProgressCm + 1500.f); }
+	}
+	if (ScriptTime - LastTrack >= 5.f)
+	{
+		LastTrack = static_cast<float>(ScriptTime);
+		if (!LogFile.IsEmpty())
+		{
+			const FString Line = FString::Printf(TEXT("TRACK t %.0f s %.0f of %.0f pos %.1f %.1f %.1f speed %.1f target %.1f lateral %.1f grounded %d/%d"), ScriptTime, RouteProgressCm * 0.01f, Total * 0.01f, Pos.X * 0.01, Pos.Y * 0.01, Pos.Z * 0.01, V, Vt, RouteLateralCm * 0.01f, Grounded, LastOutput.Wheels.Num());
+			FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+		}
+	}
+}
+
 void AHtsTruckPawn::UpdateWheels()
 {
 	if (!Sim.IsValid()) return;
@@ -328,7 +495,8 @@ void AHtsTruckPawn::Tick(float Dt)
 	}
 	if (!Sim.IsValid()) return;
 	LastOutput = Sim->ReadOutput();
-	if (bScript) RunTestScript(Dt);
+	if (bRoute) RunRoute(Dt);
+	else if (bScript) RunTestScript(Dt);
 	else ReadDriverInput(Dt);
 	Sim->PushInput(Input);
 	Hull->WakeRigidBody();                        // a body that rests on its springs falls asleep, and a sleeping body is not stepped by the sim
