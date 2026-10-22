@@ -58,6 +58,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.bLostEnds = !FParse::Param(*Params, TEXT("NoLostEnds"));
 	O.Mesher.Bends.bEnabled = !FParse::Param(*Params, TEXT("NoOpenBends"));
 	FParse::Value(*Params, TEXT("BendMaxShift="), O.Mesher.Bends.MaxShiftM);
+	O.Mesher.Grades.bEnabled = !FParse::Param(*Params, TEXT("NoRelaxGrades"));
+	FParse::Value(*Params, TEXT("GradeLimit="), O.Mesher.Grades.LimitGrade);
 	O.Mesher.JointGaps.bEnabled = !FParse::Param(*Params, TEXT("NoJointGaps"));
 	FParse::Value(*Params, TEXT("JointGapMin="), O.Mesher.JointGaps.MinGapM);
 	FParse::Value(*Params, TEXT("PadMaxArm="), O.Mesher.PadMaxArmM);

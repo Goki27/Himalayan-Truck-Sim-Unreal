@@ -1,0 +1,23 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsRoadBuild.h"
+
+/** A road the overlap removal dropped whole (the entries of kumaon_roads_dropped.json that the Python builder lists). */
+struct FHtsDroppedRoad
+{
+	int32 Cls = 0;
+	FString Ref;
+	double Frac = 0.0;               // rounded to 2 decimals
+	double LenM = 0.0;               // rounded to 0.1 m
+	int64 KeyA[2] = { 0, 0 };
+	int64 KeyB[2] = { 0, 0 };
+	TArray<FVector2d> Pts;           // every third point, rounded to 0.1 m
+};
+
+namespace HtsRoadBuildIo
+{
+	/** Appends the JSON text of the raw network, one road per line: the layout of kumaon_roads_raw.json (json.dump of the Python builder) with the tag fields after "smoothness" where bTags. */
+	bool WriteRawNetwork(const FString& File, const TArray<FHtsBuiltRoad>& Roads, bool bTags, double StepM, FString& OutError);
+	bool WriteDropped(const FString& File, const TArray<FHtsDroppedRoad>& Dropped, FString& OutError);
+}

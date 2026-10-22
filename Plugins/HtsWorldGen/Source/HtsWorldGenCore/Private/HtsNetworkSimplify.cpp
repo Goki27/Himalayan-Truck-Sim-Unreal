@@ -447,3 +447,48 @@ int32 HtsNetworkOps::BridgeJointGaps(FHtsRoadNetwork& Net, const FHtsJointGapOpt
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: joint gaps: %d joints whose ends lie %.0f-%.0f m apart got a road of their own"), Added.Num(), Opt.MinGapM, Opt.MaxGapM);
 	return Added.Num();
 }
+
+int32 HtsNetworkOps::RelaxGrades(FHtsRoadNetwork& Net, const FHtsGradeOptions& Opt, FHtsGradeStats& Stats)
+{
+	Stats = FHtsGradeStats();
+	if (!Opt.bEnabled) return 0;
+	int32 Changed = 0;
+	for (FHtsRoad& R : Net.Roads)
+	{
+		const int32 N = R.Pts.Num();
+		if (N < 3 || R.bBridge || R.bTunnel || !R.Structure.IsEmpty()) continue;
+		TArray<double> D;                                                     // segment lengths
+		D.SetNumUninitialized(N - 1);
+		bool bSteep = false;
+		for (int32 i = 0; i + 1 < N; ++i)
+		{
+			D[i] = FVector2d::Distance(HtsXy(R.Pts[i]), HtsXy(R.Pts[i + 1]));
+			if (D[i] > 2.0 && FMath::Abs(R.Pts[i + 1].Z - R.Pts[i].Z) > Opt.TriggerGrade * D[i]) bSteep = true;
+		}
+		if (!bSteep) continue;
+		++Stats.Candidates;
+		TArray<double> Z;
+		Z.SetNumUninitialized(N);
+		for (int32 i = 0; i < N; ++i) Z[i] = R.Pts[i].Z;
+		const TArray<double> Z0 = Z;
+		// alternating projections onto "no segment steeper than the limit", ends fixed
+		double Worst = 0.0;
+		for (int32 Sweep = 0; Sweep < Opt.Sweeps; ++Sweep)
+		{
+			for (int32 i = 1; i + 1 < N; ++i) Z[i] = FMath::Clamp(Z[i], Z[i - 1] - Opt.LimitGrade * D[i - 1], Z[i - 1] + Opt.LimitGrade * D[i - 1]);
+			for (int32 i = N - 2; i >= 1; --i) Z[i] = FMath::Clamp(Z[i], Z[i + 1] - Opt.LimitGrade * D[i], Z[i + 1] + Opt.LimitGrade * D[i]);
+			Worst = 0.0;
+			for (int32 i = 0; i + 1 < N; ++i) { if (D[i] > 1e-3) Worst = FMath::Max(Worst, FMath::Abs(Z[i + 1] - Z[i]) - Opt.LimitGrade * D[i]); }
+			if (Worst < 0.01) break;
+		}
+		if (Worst >= 0.05) { ++Stats.TooSteep; continue; }                     // the climb between the ends is more than the limit allows
+		double Delta = 0.0;
+		for (int32 i = 0; i < N; ++i) Delta = FMath::Max(Delta, FMath::Abs(Z[i] - Z0[i]));
+		if (Delta > Opt.MaxDeltaM) { ++Stats.TooFar; continue; }
+		for (int32 i = 0; i < N; ++i) R.Pts[i].Z = Z[i];
+		Stats.MaxDeltaM = FMath::Max(Stats.MaxDeltaM, Delta);
+		++Stats.Relaxed;
+		++Changed;
+	}
+	return Changed;
+}

@@ -180,7 +180,8 @@ void FHtsVehicleSim::AutoShift(float Fuel, float Rpm, bool bEngaged, float Resis
 	// pedal, downshift on low rpm, never upshift on a slipping clutch, pre-select while braking. The full Unity rule set
 	// (lift-off hold, kickdown guards, hairpin retarget) comes over after the proof sprint.
 	const int32 NumGears = S.GearRatios.Num();
-	if (Gear <= 0 || ShiftTimer > 0.f || SinceShift < 1.5f) return;
+	if (Gear <= 0 || ShiftTimer > 0.f || SinceShift < 0.7f) return;
+	const bool bInterlock = SinceShift < 1.5f;                       // upshifts wait 1.5 s after a shift, a downshift on a lugging engine only 0.7 s (a climb that gets steeper cannot wait)
 	const int32 Start = FMath::Clamp(S.StartGear, 1, NumGears);
 	const float Resist = FMath::Max(0.f, ResistN);
 	if (!bEngaged)
@@ -190,11 +191,11 @@ void FHtsVehicleSim::AutoShift(float Fuel, float Rpm, bool bEngaged, float Resis
 		return;
 	}
 	const float UpRpm = FMath::Lerp(S.UpshiftRpmLight, S.UpshiftRpm, FMath::Clamp(FuelSmooth, 0.f, 1.f));
-	if (Gear < NumGears && Rpm > UpRpm && Fuel > 0.05f)
+	if (!bInterlock && Gear < NumGears && Rpm > UpRpm && Fuel > 0.05f)
 	{
 		const float NextRpm = Rpm * Ratio(Gear + 1) / Ratio(Gear);
 		const float NextPull = PullAt(Gear + 1, NextRpm) * FMath::Max(FuelSmooth, 0.35f);
-		if (NextRpm > S.DownshiftRpm + 120.f && NextPull > Resist + 0.02f * MassKg * G)
+		if (NextRpm > S.DownshiftRpm + 120.f && NextPull > 1.25f * Resist + 0.03f * MassKg * G)           // headroom: the road may get steeper in the next gear's first seconds
 		{
 			BeginShift(Gear + 1, SpeedMs);
 			return;
@@ -448,6 +449,16 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	bool bAnySpin = false, bAnyLock = false;
 	const float PeakSlip = FMath::Atan(FMath::Tan(UE_PI / (2.f * FMath::Max(1.05f, S.SlipC)))) / FMath::Max(0.1f, S.SlipB);
 	(void)PeakSlip;
+	// the drive torque goes where the grip is (a locked differential, as the off-road trucks have it): shared by grip, not equally, so that a lightly loaded wheel on a cross slope does not throw away
+	// its share (the KrAZ stopped on a 30 % climb with 7 degrees of roll: 4 equal shares, two of them on wheels with 1-8 kN on them, the force of the other two was not enough)
+	float GripSumDriven = 0.f;
+	for (int32 i = 0; i < NW; ++i)
+	{
+		const FWheel& Wd = Wheels[i];
+		if (!Wd.bContact || !Axles[Wd.Axle].bDriven) continue;
+		const float N0d = FMath::Max(1.f, Wd.StaticLoad);
+		GripSumDriven += S.TyreGrip * FMath::Clamp(1.f - S.LoadSensitivity * (Wd.Load / N0d - 1.f), 0.5f, 1.3f) * Wd.Load;
+	}
 	for (int32 i = 0; i < NW; ++i)
 	{
 		FWheel& Wh = Wheels[i];
@@ -486,7 +497,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 
 		// longitudinal demands
 		float DriveF = 0.f;
-		if (A.bDriven && NDrivenGrounded > 0) DriveF = DriveN / NDrivenGrounded;
+		if (A.bDriven && NDrivenGrounded > 0) DriveF = GripSumDriven > 1.f ? DriveN * MuN / GripSumDriven : DriveN / NDrivenGrounded;
 		float BrakeCap = LoadSum > 0.f ? ServiceTotal * Load / LoadSum : 0.f;
 		if (A.bParkingBrake && ParkLoad > 0.f) BrakeCap += ParkingTotal * Load / ParkLoad;
 		const float RollF = S.RollingResistance * Load;

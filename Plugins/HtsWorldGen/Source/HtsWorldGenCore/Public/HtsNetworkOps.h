@@ -216,6 +216,33 @@ struct HTSWORLDGENCORE_API FHtsJointGapOptions
 	double SpacingM = 4.0;
 };
 
+/**
+ * Climbs a truck cannot make. The height profile of the data (and of the links) has stretches of 30 % and more inside roads whose whole climb is modest (the autopilot drive of 2026-10-22 stopped a
+ * 12.7 t KrAZ on NH 109 at 31-34 %). Inside every road that has a stretch steeper than TriggerGrade the profile is pressed down to LimitGrade, the two ends stay (they belong to the junctions),
+ * and a road whose whole climb cannot be made within the limit, or that would have to move more than MaxDeltaM, is left as it is.
+ */
+struct HTSWORLDGENCORE_API FHtsGradeOptions
+{
+	bool bEnabled = true;
+	double TriggerGrade = 0.22;      // a stretch steeper than this (over at least 2 m) makes the road a candidate
+	double LimitGrade = 0.20;        // the profile is pressed down to this grade
+	double MaxDeltaM = 8.0;          // no point moves farther than this in height
+	int32 Sweeps = 400;
+};
+
+struct HTSWORLDGENCORE_API FHtsGradeStats
+{
+	int32 Candidates = 0;            // roads with a stretch over the trigger grade
+	int32 Relaxed = 0;               // of them re-profiled
+	int32 TooSteep = 0;              // left alone: the climb between the two ends is more than the limit allows
+	int32 TooFar = 0;                // left alone: a point would move more than MaxDeltaM
+	double MaxDeltaM = 0.0;
+	FString ToString() const
+	{
+		return FString::Printf(TEXT("grades: %d roads with a stretch over the trigger grade, %d re-profiled (the most by %.1f m), %d left (the climb between their ends is too much), %d left (would move too far)"), Candidates, Relaxed, MaxDeltaM, TooSteep, TooFar);
+	}
+};
+
 struct HTSWORLDGENCORE_API FHtsMergeStats
 {
 	int32 TwoArm = 0;                // junctions with exactly two arms
@@ -591,6 +618,8 @@ namespace HtsNetworkOps
 	HTSWORLDGENCORE_API int32 OpenBends(FHtsRoadNetwork& Net, const FHtsBendOptions& Options, FHtsBendStats& Stats);
 	/** Adds a road between the two ends of every two-arm joint whose ends are MinGapM to MaxGapM apart (FHtsJointGapOptions); returns the roads added. Source: HtsNetworkSimplify.cpp. */
 	HTSWORLDGENCORE_API int32 BridgeJointGaps(FHtsRoadNetwork& Net, const FHtsJointGapOptions& Options);
+	/** Presses the height profile of every road with a stretch steeper than FHtsGradeOptions::TriggerGrade down to LimitGrade (ends fixed); returns the roads changed. Source: HtsNetworkSimplify.cpp. */
+	HTSWORLDGENCORE_API int32 RelaxGrades(FHtsRoadNetwork& Net, const FHtsGradeOptions& Options, FHtsGradeStats& Stats);
 	HTSWORLDGENCORE_API void MergeThroughNodes(const FHtsRoadNetwork& In, const FHtsMergeOptions& Options, FHtsRoadNetwork& Out, FHtsMergeStats& Stats);
 	/** Drops the roads whose two ends are arms of one junction and that are shorter than the mesher's loop limit, with their arms (FHtsLoopOptions). Source: HtsNetworkSimplify.cpp. */
 	HTSWORLDGENCORE_API void DropStubLoops(const FHtsRoadNetwork& In, const FHtsLoopOptions& Options, FHtsRoadNetwork& Out, FHtsLoopStats& Stats);

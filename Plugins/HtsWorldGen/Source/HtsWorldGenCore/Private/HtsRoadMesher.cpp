@@ -327,6 +327,12 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		HtsNetworkOps::OpenBends(Cur, Options.Bends, BS);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s"), *BS.ToString());
 	}
+	if (Options.Grades.bEnabled)
+	{
+		FHtsGradeStats GS;
+		HtsNetworkOps::RelaxGrades(Cur, Options.Grades, GS);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s"), *GS.ToString());
+	}
 	if (Options.Stack.bEnabled)
 	{
 		// a deck splits its road: the pieces that are left between decks can lie over another road as a whole, so the pass repeats until it finds nothing new (the acceptance test N14 asks for exactly that)
