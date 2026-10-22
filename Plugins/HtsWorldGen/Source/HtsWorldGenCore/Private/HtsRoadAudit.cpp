@@ -623,6 +623,33 @@ void FHtsRoadAudit::Run(const FHtsMeshCells& Cells, const FHtsRoadNetwork* Net, 
 	Out.Seconds = FPlatformTime::Seconds() - T0;
 }
 
+/** Takes the flagged triangles of the welded surface S out of the cells; returns how many, adds their ground area to M2. */
+static int32 RemoveTriangles(FHtsMeshCells& Cells, const FSurf& S, const TArray<uint8>& Remove, double& M2)
+{
+	TMap<FIntPoint, TMap<int32, TSet<int32>>> Gone;
+	int32 Count = 0;
+	for (int32 t = 0; t < S.Tri.Num(); ++t)
+	{
+		if (!Remove[t]) continue;
+		Gone.FindOrAdd(S.TriCell[t]).FindOrAdd(S.TriSlot[t]).Add(S.TriNum[t]);
+		++Count;
+		M2 += 0.5 * FMath::Abs(Cross2(HtsXy(S.Pos[S.Tri[t].Y]) - HtsXy(S.Pos[S.Tri[t].X]), HtsXy(S.Pos[S.Tri[t].Z]) - HtsXy(S.Pos[S.Tri[t].X])));
+	}
+	for (TPair<FIntPoint, TMap<int32, TSet<int32>>>& CG : Gone)
+	{
+		FHtsMeshCells::FCell& C = Cells.AllMutable().FindChecked(CG.Key);
+		for (TPair<int32, TSet<int32>>& SG : CG.Value)
+		{
+			TArray<int32>& Idx = C.TrisBySlot.FindChecked(SG.Key);
+			TArray<int32> Kept;
+			Kept.Reserve(Idx.Num());
+			for (int32 i = 0; i + 2 < Idx.Num(); i += 3) { if (!SG.Value.Contains(i / 3)) { Kept.Add(Idx[i]); Kept.Add(Idx[i + 1]); Kept.Add(Idx[i + 2]); } }
+			Idx = MoveTemp(Kept);
+		}
+	}
+	return Count;
+}
+
 void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsHealStats& Stats)
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -644,6 +671,65 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 					if (Cross2(B - A, D - A) < -1e-9) { Swap(Idx[i + 1], Idx[i + 2]); ++Stats.Oriented; }
 				}
 			}
+		}
+	}
+
+	// ---- 0b. road strip triangles that lie wholly on a junction surface: where the nodes of a junction cluster (a squeezed interchange) are closer than the surfaces are wide, short roads end up
+	// inside the surface of a neighbouring node; the junction surface is the road there, the strip piece only adds its lane paint and z-fights with it
+	if (Opt.bCoverStrips)
+	{
+		FSurf S;
+		S.Build(Cells);
+		const int32 NT = S.Tri.Num();
+		const double Cell = 4.0;
+		FGrid Grid;
+		for (int32 t = 0; t < NT; ++t)
+		{
+			if (S.TriSlot[t] <= HtsSlots::TRK) continue;                                  // the covers are junction surfaces
+			const FVector2d P0 = HtsXy(S.Pos[S.Tri[t].X]), P1 = HtsXy(S.Pos[S.Tri[t].Y]), P2 = HtsXy(S.Pos[S.Tri[t].Z]);
+			const int32 X0 = FMath::FloorToInt(FMath::Min3(P0.X, P1.X, P2.X) / Cell), X1 = FMath::FloorToInt(FMath::Max3(P0.X, P1.X, P2.X) / Cell);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min3(P0.Y, P1.Y, P2.Y) / Cell), Y1 = FMath::FloorToInt(FMath::Max3(P0.Y, P1.Y, P2.Y) / Cell);
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) Grid.E.Add({ CellKey(X, Y), t });
+		}
+		Grid.Sort();
+		if (Grid.E.Num() > 0)
+		{
+			TArray<uint8> Remove;
+			Remove.Init(0, NT);
+			const int32 N = FMath::Max(1, Opt.CoverSamples);
+			ParallelFor(NT, [&](int32 t)
+			{
+				if (S.TriSlot[t] > Opt.CoverMaxClass) return;                              // only strips of the painted classes are taken out
+				const FVector3d &A = S.Pos[S.Tri[t].X], &B = S.Pos[S.Tri[t].Y], &C = S.Pos[S.Tri[t].Z];
+				if (0.5 * FMath::Abs(Cross2(HtsXy(B) - HtsXy(A), HtsXy(C) - HtsXy(A))) < 0.01) return;
+				for (int32 i = 0; i <= N; ++i)
+				{
+					for (int32 j = 0; i + j <= N; ++j)
+					{
+						const double Wb = static_cast<double>(i) / N, Wc = static_cast<double>(j) / N, Wa = 1.0 - Wb - Wc;
+						const FVector3d Q = A * Wa + B * Wb + C * Wc;
+						int32 R0, R1;
+						bool bCovered = false;
+						if (Grid.Range(CellKey(FMath::FloorToInt(Q.X / Cell), FMath::FloorToInt(Q.Y / Cell)), R0, R1))
+						{
+							for (int32 r = R0; r < R1 && !bCovered; ++r)
+							{
+								const int32 u = Grid.E[r].Idx;
+								const FVector3d &PA = S.Pos[S.Tri[u].X], &PB = S.Pos[S.Tri[u].Y], &PC = S.Pos[S.Tri[u].Z];
+								const FVector2d V0 = HtsXy(PB) - HtsXy(PA), V1 = HtsXy(PC) - HtsXy(PA), V2 = HtsXy(Q) - HtsXy(PA);
+								const double Den = Cross2(V0, V1);
+								if (FMath::Abs(Den) < 1e-9) continue;
+								const double L1 = Cross2(V2, V1) / Den, L2 = Cross2(V0, V2) / Den, L0 = 1.0 - L1 - L2;
+								if (L0 < -1e-6 || L1 < -1e-6 || L2 < -1e-6) continue;
+								if (FMath::Abs(L0 * PA.Z + L1 * PB.Z + L2 * PC.Z - Q.Z) <= Opt.OverlapZ) bCovered = true;
+							}
+						}
+						if (!bCovered) return;
+					}
+				}
+				Remove[t] = 1;
+			});
+			Stats.StripsCovered += RemoveTriangles(Cells, S, Remove, Stats.StripsCoveredM2);
 		}
 	}
 
@@ -700,27 +786,7 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 			}
 			Remove[t] = 1;
 		});
-		// apply: rebuild the triangle lists of the cells without the removed ones
-		TMap<FIntPoint, TMap<int32, TSet<int32>>> Gone;
-		for (int32 t = 0; t < NT; ++t)
-		{
-			if (!Remove[t]) continue;
-			Gone.FindOrAdd(S.TriCell[t]).FindOrAdd(S.TriSlot[t]).Add(S.TriNum[t]);
-			++Stats.Removed;
-			Stats.RemovedM2 += 0.5 * FMath::Abs(Cross2(HtsXy(S.Pos[S.Tri[t].Y]) - HtsXy(S.Pos[S.Tri[t].X]), HtsXy(S.Pos[S.Tri[t].Z]) - HtsXy(S.Pos[S.Tri[t].X])));
-		}
-		for (TPair<FIntPoint, TMap<int32, TSet<int32>>>& CG : Gone)
-		{
-			FHtsMeshCells::FCell& C = Cells.AllMutable().FindChecked(CG.Key);
-			for (TPair<int32, TSet<int32>>& SG : CG.Value)
-			{
-				TArray<int32>& Idx = C.TrisBySlot.FindChecked(SG.Key);
-				TArray<int32> Kept;
-				Kept.Reserve(Idx.Num());
-				for (int32 i = 0; i + 2 < Idx.Num(); i += 3) { if (!SG.Value.Contains(i / 3)) { Kept.Add(Idx[i]); Kept.Add(Idx[i + 1]); Kept.Add(Idx[i + 2]); } }
-				Idx = MoveTemp(Kept);
-			}
-		}
+		Stats.Removed += RemoveTriangles(Cells, S, Remove, Stats.RemovedM2);
 	}
 
 	// ---- 2. seams that stayed open (hairline cracks, slivers, steps up to GapMaxM wide) are bridged with a strip of junction surface
