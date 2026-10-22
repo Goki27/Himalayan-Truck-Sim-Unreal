@@ -7,6 +7,7 @@
 #include "Dom/JsonObject.h"
 #include "CollisionQueryParams.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -333,7 +334,28 @@ void AHtsTruckPawn::NoteAnomaly(const TCHAR* Kind, float Value)
 	++AnomalyCount;
 	if (LogFile.IsEmpty()) return;
 	const FVector P = GetActorLocation() * 0.01;
-	const FString Line = FString::Printf(TEXT("ANOM %s t %.1f s %.0f pos %.1f %.1f %.1f value %.2f speed %.1f"), Kind, ScriptTime, RouteProgressCm * 0.01f, P.X, P.Y, P.Z, Value, LastOutput.SpeedMs);
+	const FString Line = FString::Printf(TEXT("ANOM %s t %.1f s %.0f pos %.1f %.1f %.1f value %.2f speed %.1f gear %d rpm %.0f thr %.2f brk %.2f grade %.0f %%"), Kind, ScriptTime, RouteProgressCm * 0.01f, P.X, P.Y, P.Z, Value, LastOutput.SpeedMs, LastOutput.Gear, LastOutput.EngineRpm, Input.Throttle, Input.Brake, LastOutput.GradePct);
+	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	if (K == FName(TEXT("stuck")) || K == FName(TEXT("offroad")) || (K == FName(TEXT("jolt")) && FMath::Abs(Value) > 30.f)) LogContacts(Kind);
+}
+
+void AHtsTruckPawn::LogContacts(const TCHAR* Why)
+{
+	if (LogFile.IsEmpty() || !GetWorld()) return;
+	TArray<FOverlapResult> Hits;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsTruckContacts), false);
+	Q.AddIgnoredActor(this);
+	const FTransform T = GetActorTransform();
+	const FVector Centre = T.TransformPosition(FVector(-60.f, 0.f, 175.f));
+	GetWorld()->OverlapMultiByObjectType(Hits, Centre, T.GetRotation(), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects), FCollisionShape::MakeBox(FVector(440.f, 150.f, 110.f)), Q);
+	FString Names;
+	int32 N = 0;
+	for (const FOverlapResult& H : Hits)
+	{
+		if (N++ >= 8) break;
+		Names += FString::Printf(TEXT(" [%s / %s]"), H.GetActor() ? *H.GetActor()->GetName() : TEXT("?"), H.GetComponent() ? *H.GetComponent()->GetName() : TEXT("?"));
+	}
+	const FString Line = FString::Printf(TEXT("CONTACT %s t %.1f s %.0f overlaps %d%s"), Why, ScriptTime, RouteProgressCm * 0.01f, Hits.Num(), *Names);
 	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 
@@ -455,7 +477,7 @@ void AHtsTruckPawn::RunRoute(float Dt)
 		LastTrack = static_cast<float>(ScriptTime);
 		if (!LogFile.IsEmpty())
 		{
-			const FString Line = FString::Printf(TEXT("TRACK t %.0f s %.0f of %.0f pos %.1f %.1f %.1f speed %.1f target %.1f lateral %.1f grounded %d/%d"), ScriptTime, RouteProgressCm * 0.01f, Total * 0.01f, Pos.X * 0.01, Pos.Y * 0.01, Pos.Z * 0.01, V, Vt, RouteLateralCm * 0.01f, Grounded, LastOutput.Wheels.Num());
+			const FString Line = FString::Printf(TEXT("TRACK t %.0f s %.0f of %.0f pos %.1f %.1f %.1f speed %.1f target %.1f lateral %.1f grounded %d/%d gear %d rpm %.0f thr %.2f brk %.2f grade %.0f %%"), ScriptTime, RouteProgressCm * 0.01f, Total * 0.01f, Pos.X * 0.01, Pos.Y * 0.01, Pos.Z * 0.01, V, Vt, RouteLateralCm * 0.01f, Grounded, LastOutput.Wheels.Num(), LastOutput.Gear, LastOutput.EngineRpm, Input.Throttle, Input.Brake, LastOutput.GradePct);
 			FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 		}
 	}

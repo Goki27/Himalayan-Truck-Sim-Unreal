@@ -70,7 +70,12 @@ namespace
 		if (!(A.bBridge || A.bTunnel || B.bBridge || B.bTunnel)) return false;
 		if (A.bDual != B.bDual || FMath::Abs(A.Width - B.Width) > 1.5) return false;
 		const FVector2d Da = ArmOut(A, J.Arms[0].Side), Db = ArmOut(B, J.Arms[1].Side);
-		return FVector2d::DotProduct(Da, Db) < -0.5;                      // the roads leave the node at more than 120 degrees to each other
+		if (FVector2d::DotProduct(Da, Db) >= -0.5) return false;          // the roads leave the node at more than 120 degrees to each other
+		// ... and their ends really meet: a junction made by a link or a collapsed short road keeps the two ends where they were, up to 45 m apart (607 joints on the Uttarakhand map): no strip would
+		// reach across, and without a junction surface there is a hole with a rounded dead end on each side (producer, 2026-10-22, the viaduct end at 1295 / 3806)
+		const FVector3d& Ea = J.Arms[0].Side == 0 ? A.Pts[0] : A.Pts.Last();
+		const FVector3d& Eb = J.Arms[1].Side == 0 ? B.Pts[0] : B.Pts.Last();
+		return FVector2d::Distance(HtsXy(Ea), HtsXy(Eb)) <= 2.5;
 	}
 }
 

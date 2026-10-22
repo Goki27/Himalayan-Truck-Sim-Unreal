@@ -197,6 +197,55 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		H.Count = N;
 		Finish(Out, Q, TEXT("F01"), TEXT("furniture"), TEXT("no piece of roadside furniture stands on a road surface (triangles)"), N, 0, TEXT("triangles"), false, H, 3, TEXT("furniture_on_road"));
 	}
+	if (In.Cells)
+	{
+		// the two ends of every two-arm junction are joined by road surface: a strip that reaches across, or a junction surface that spans the gap. A joint whose ends lie apart and that got no surface
+		// leaves a hole with a rounded dead end on each side (607 on the Uttarakhand map until 2026-10-22: deck ends and links, the rule that "the roads meet end to end" was wrong for them)
+		FHits H;
+		auto Covered = [&](double X, double Y, double Z) -> bool
+		{
+			const FIntPoint K = In.Cells->KeyOf(X, Y);
+			for (int32 Cx = K.X - 1; Cx <= K.X + 1; ++Cx) for (int32 Cy = K.Y - 1; Cy <= K.Y + 1; ++Cy)
+			{
+				const FHtsMeshCells::FCell* C = In.Cells->All().Find(FIntPoint(Cx, Cy));
+				if (!C) continue;
+				for (const TPair<int32, TArray<int32>>& S : C->TrisBySlot)
+				{
+					if (!(S.Key <= HtsSlots::TRK || S.Key == HtsSlots::Junction || (S.Key >= HtsSlots::JunctionNH && S.Key <= HtsSlots::JunctionTRK))) continue;
+					for (int32 i = 0; i + 2 < S.Value.Num(); i += 3)
+					{
+						const FVector3d &A = C->P[S.Value[i]], &B = C->P[S.Value[i + 1]], &D = C->P[S.Value[i + 2]];
+						const double Den = (B.X - A.X) * (D.Y - A.Y) - (B.Y - A.Y) * (D.X - A.X);
+						if (FMath::Abs(Den) < 1e-9) continue;
+						const double L1 = ((X - A.X) * (D.Y - A.Y) - (Y - A.Y) * (D.X - A.X)) / Den, L2 = ((B.X - A.X) * (Y - A.Y) - (B.Y - A.Y) * (X - A.X)) / Den, L0 = 1.0 - L1 - L2;
+						if (L0 < -0.02 || L1 < -0.02 || L2 < -0.02) continue;
+						if (FMath::Abs(L0 * A.Z + L1 * B.Z + L2 * D.Z - Z) < 2.0) return true;
+					}
+				}
+			}
+			return false;
+		};
+		for (const FHtsJunction& J : Net.Junctions)
+		{
+			if (J.Arms.Num() != 2 || J.bDeadEnd) continue;
+			const int32 Ia = Net.FindRoad(J.Arms[0].Uid), Ib = Net.FindRoad(J.Arms[1].Uid);
+			if (Ia == INDEX_NONE || Ib == INDEX_NONE || Ia == Ib) continue;
+			const FHtsRoad &A = Net.Roads[Ia], &B = Net.Roads[Ib];
+			if (A.Pts.Num() < 2 || B.Pts.Num() < 2) continue;
+			const FVector3d& Ea = J.Arms[0].Side == 0 ? A.Pts[0] : A.Pts.Last();
+			const FVector3d& Eb = J.Arms[1].Side == 0 ? B.Pts[0] : B.Pts.Last();
+			const double Gap = FVector2d::Distance(HtsXy(Ea), HtsXy(Eb));
+			if (Gap <= 2.5) continue;
+			bool bHole = false;
+			for (const double T : { 0.2, 0.5, 0.8 })
+			{
+				const FVector3d Q3 = Ea + (Eb - Ea) * T;
+				if (!Covered(Q3.X, Q3.Y, Q3.Z)) { bHole = true; break; }
+			}
+			if (bHole) H.Hit(FVector3d(J.X, J.Y, J.Z), FString::Printf(TEXT("the two roads of this joint (%d and %d) end %.1f m apart and no road surface lies between them (a hole with a dead end on each side)"), A.Uid, B.Uid, Gap), A.Uid, Gap);
+		}
+		Finish(Out, Q, TEXT("N22"), TEXT("network"), TEXT("the two road ends of every joint are joined by road surface (no hole between a deck end and the road)"), H.Count, 0, TEXT("joints"), false, H, 2, TEXT("joint_gap"));
+	}
 	if (In.Mesh)
 	{
 		FHits H;

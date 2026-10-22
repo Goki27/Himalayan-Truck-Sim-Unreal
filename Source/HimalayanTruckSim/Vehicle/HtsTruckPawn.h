@@ -108,6 +108,7 @@ private:
 	// (jolts, wheels in the air, stuck, off the road, a fall through the ground); the truck is put back on the route after a stuck / off-road / fall so the run goes on
 	void RunRoute(float Dt);
 	void NoteAnomaly(const TCHAR* Kind, float Value);
+	void LogContacts(const TCHAR* Why);                         // what the body of the truck overlaps (names of the actors and components): why it stands
 	void PutOnRoute(float S);
 	bool RoutePointAt(float S, FVector2D& OutP, FVector2D& OutDir) const;
 	bool bRoute = false;
