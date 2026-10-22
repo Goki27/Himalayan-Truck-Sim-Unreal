@@ -249,6 +249,7 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 	if (In.Mesh)
 	{
 		FHits H;
+		for (int32 i = 0; i < In.Mesh->TipSpots.Num(); ++i) H.Hit(In.Mesh->TipSpots[i], TEXT("a road ends in a tapered tip or a rounded cap (no turning area)"), In.Mesh->TipRoads.IsValidIndex(i) ? In.Mesh->TipRoads[i] : -1);
 		H.Count = In.Mesh->Tips;
 		Finish(Out, Q, TEXT("N08"), TEXT("network"), TEXT("no road end is a tapered tip or cap (every end has a turning area)"), In.Mesh->Tips, 0, TEXT("ends"), false, H, 1, TEXT("tip"));
 	}

@@ -114,6 +114,8 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 CornerJoints = 0;
 	int32 Tips = 0;
 	int32 TipTris = 0;
+	TArray<FVector3d> TipSpots;      // where the tips and caps are (x, y, z) and the road (in the Z of a second array would do: kept simple, the audit names them by position)
+	TArray<int32> TipRoads;
 	int32 Loops = 0;
 	int32 LoopsDropped = 0;          // stub loops removed from the network by the preparation (the mesher then finds none to skip)
 	int32 GapRoads = 0;              // roads collapsed because the road between their two pads was too short

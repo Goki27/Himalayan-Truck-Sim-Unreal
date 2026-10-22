@@ -856,6 +856,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			if (bMeets) continue;
 			const int32 T = St.Cls >= 3 ? HtsRoadEnds::AddTip(OutCells, St, bAtStart, Ground) : HtsRoadEnds::AddCap(OutCells, St, bAtStart, Ground);
 			++Stats.Tips; Stats.TipTris += T;
+			Stats.TipSpots.Add(P); Stats.TipRoads.Add(Net.Roads[i].Uid);
 		}
 	}
 	// ---- bridges and tunnels
