@@ -501,6 +501,28 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			if (Changed == 0) break;
 		}
 	}
+	if (Options.JointGaps.bEnabled && HtsNetworkOps::BridgeJointGaps(Cur, Options.JointGaps) > 0)
+	{
+		Topology();
+		// the new roads are ordinary roads: they cross other roads, rivers and OSM bridges like any, and the stages that handle that run once more
+		auto Rep = [&]() { FHtsRoadNetwork R2; FHtsTopologyStats T2; HtsNetworkOps::RepairTopology(Cur, Options.Topology, R2, T2); Cur = MoveTemp(R2); };
+		if (Options.Cross.bEnabled && HtsNetworkOps::SplitCrossings(Cur, Options.Cross) > 0) Rep();
+		if (Options.Water && (Options.Water->Rivers.Num() > 0 || Options.Water->Lakes.Num() > 0) && HtsNetworkOps::MarkWaterCrossings(Cur, *Options.Water) > 0) Rep();
+		if (Options.OsmBridges.bEnabled && Options.Water && Options.Water->OsmBridges.Num() > 0)
+		{
+			FHtsOsmBridgeStats OS2;
+			if (HtsNetworkOps::MarkOsmBridges(Cur, *Options.Water, Options.OsmBridges, OS2) > 0) Rep();
+		}
+		if (Options.Stack.bEnabled)
+		{
+			FHtsRoadNetwork Next;
+			FHtsStackStats SS;
+			HtsNetworkOps::MarkStackedLegs(Cur, Options.Stack, Next, SS);
+			Cur = MoveTemp(Next);
+			if (SS.Decks > 0) Rep();
+		}
+		Report(TEXT("joint gap roads"), Cur);
+	}
 	{
 		const int32 NR2 = HtsNetworkOps::ReconcileStructureHeights(Cur);
 		if (Stats) Stats->StructureRamps = NR2;

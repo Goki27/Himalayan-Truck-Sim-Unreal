@@ -203,6 +203,19 @@ struct HTSWORLDGENCORE_API FHtsBendStats
 	}
 };
 
+/**
+ * Joints whose two road ends lie far apart. A link or a collapsed short road makes a two-arm junction between ends that stay where they were (up to 76 m on the Uttarakhand map). A junction surface
+ * covers up to about 20 m of that and looks like a floating slab beyond; a road of its own between the two ends is what the carve, the lane graph and the driver need. The op adds that road
+ * (class of the better arm, width of the wider, straight, height interpolated) and drops the junction record; the topology repair that follows makes the two new nodes.
+ */
+struct HTSWORLDGENCORE_API FHtsJointGapOptions
+{
+	bool bEnabled = true;
+	double MinGapM = 20.0;           // up to this the junction surface covers the gap
+	double MaxGapM = 120.0;
+	double SpacingM = 4.0;
+};
+
 struct HTSWORLDGENCORE_API FHtsMergeStats
 {
 	int32 TwoArm = 0;                // junctions with exactly two arms
@@ -576,6 +589,8 @@ namespace HtsNetworkOps
 	HTSWORLDGENCORE_API void CollapseShortConnectors(const FHtsRoadNetwork& In, const FHtsCollapseOptions& Options, FHtsRoadNetwork& Out, FHtsCollapseStats& Stats);
 	/** Rounds the bends that are tighter than a truck can turn (FHtsBendOptions); changes the roads in place, returns the roads changed. Source: HtsNetworkSimplify.cpp. */
 	HTSWORLDGENCORE_API int32 OpenBends(FHtsRoadNetwork& Net, const FHtsBendOptions& Options, FHtsBendStats& Stats);
+	/** Adds a road between the two ends of every two-arm joint whose ends are MinGapM to MaxGapM apart (FHtsJointGapOptions); returns the roads added. Source: HtsNetworkSimplify.cpp. */
+	HTSWORLDGENCORE_API int32 BridgeJointGaps(FHtsRoadNetwork& Net, const FHtsJointGapOptions& Options);
 	HTSWORLDGENCORE_API void MergeThroughNodes(const FHtsRoadNetwork& In, const FHtsMergeOptions& Options, FHtsRoadNetwork& Out, FHtsMergeStats& Stats);
 	/** Drops the roads whose two ends are arms of one junction and that are shorter than the mesher's loop limit, with their arms (FHtsLoopOptions). Source: HtsNetworkSimplify.cpp. */
 	HTSWORLDGENCORE_API void DropStubLoops(const FHtsRoadNetwork& In, const FHtsLoopOptions& Options, FHtsRoadNetwork& Out, FHtsLoopStats& Stats);

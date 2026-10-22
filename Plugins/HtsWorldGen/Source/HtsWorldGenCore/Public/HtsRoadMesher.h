@@ -58,6 +58,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsGapOptions Gaps;                     // two junctions whose pads leave a road of under 6.5 m between them become one junction (register row I58)
 	FHtsLoopOptions Loops;                   // a road whose two ends are arms of one junction and that is under LoopMaxM / LoopMainMaxM long is dropped (the mesher builds no strip for it, register row I57)
 	FHtsMergeOptions Merge;                  // a node where two roads of one kind meet at a gentle angle becomes a smooth through road (no pad)
+	FHtsJointGapOptions JointGaps;           // two-arm joints whose ends lie more than 20 m apart get a road of their own (a junction surface looks like a floating slab beyond about 20 m)
 	FHtsBendOptions Bends;                   // bends tighter than a truck can turn are rounded (the data's corners come out of the 19:1 squeeze with two metres radius)
 };
 

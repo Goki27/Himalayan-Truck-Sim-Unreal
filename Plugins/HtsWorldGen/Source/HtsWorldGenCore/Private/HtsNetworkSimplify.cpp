@@ -405,3 +405,45 @@ int32 HtsNetworkOps::OpenBends(FHtsRoadNetwork& Net, const FHtsBendOptions& Opt,
 	}
 	return Changed;
 }
+
+int32 HtsNetworkOps::BridgeJointGaps(FHtsRoadNetwork& Net, const FHtsJointGapOptions& Opt)
+{
+	if (!Opt.bEnabled) return 0;
+	int32 NextUid = 0;
+	for (const FHtsRoad& R : Net.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	TArray<FHtsRoad> Added;
+	TSet<int32> Drop;
+	for (int32 ji = 0; ji < Net.Junctions.Num(); ++ji)
+	{
+		const FHtsJunction& J = Net.Junctions[ji];
+		if (J.Arms.Num() != 2 || J.bDeadEnd) continue;
+		const int32 Ia = Net.FindRoad(J.Arms[0].Uid), Ib = Net.FindRoad(J.Arms[1].Uid);
+		if (Ia == INDEX_NONE || Ib == INDEX_NONE || Ia == Ib) continue;
+		const FHtsRoad &A = Net.Roads[Ia], &B = Net.Roads[Ib];
+		if (A.Pts.Num() < 2 || B.Pts.Num() < 2) continue;
+		const FVector3d Ea = J.Arms[0].Side == 0 ? A.Pts[0] : A.Pts.Last();
+		const FVector3d Eb = J.Arms[1].Side == 0 ? B.Pts[0] : B.Pts.Last();
+		const double Gap = FVector2d::Distance(HtsXy(Ea), HtsXy(Eb));
+		if (Gap < Opt.MinGapM || Gap > Opt.MaxGapM) continue;
+		FHtsRoad C;
+		C.Uid = NextUid++;
+		C.Cls = FMath::Min(A.Cls, B.Cls);
+		C.Width = FMath::Max(A.Width, B.Width);
+		C.bDual = A.bDual && B.bDual;
+		C.Lanes = A.Cls <= B.Cls ? A.Lanes : B.Lanes;
+		C.Ref = A.Cls <= B.Cls ? A.Ref : B.Ref;
+		const int32 N = FMath::Max(2, FMath::CeilToInt(Gap / Opt.SpacingM));
+		for (int32 k = 0; k <= N; ++k) C.Pts.Add(Ea + (Eb - Ea) * (static_cast<double>(k) / N));
+		C.RealMetres = Gap;
+		Added.Add(C);
+		Drop.Add(ji);
+	}
+	if (Added.Num() == 0) return 0;
+	TArray<FHtsJunction> Kept;
+	for (int32 ji = 0; ji < Net.Junctions.Num(); ++ji) { if (!Drop.Contains(ji)) Kept.Add(Net.Junctions[ji]); }
+	Net.Junctions = MoveTemp(Kept);
+	Net.Roads.Append(Added);
+	Net.Reindex();
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: joint gaps: %d joints whose ends lie %.0f-%.0f m apart got a road of their own"), Added.Num(), Opt.MinGapM, Opt.MaxGapM);
+	return Added.Num();
+}
