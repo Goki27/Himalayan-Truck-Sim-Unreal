@@ -62,6 +62,13 @@ public:
 	static void Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const FHtsHeightField& Ground, const FHtsFurnitureOptions& Options, FHtsMeshCells& Out, FHtsFurnitureStats& Stats);
 
 	/**
+	 * A stone retaining wall (slot ROCK, the material of the breast walls): the footing line `Footing` (the foot of the wall: z of the ground it stands on), `Normals` the unit direction in which the mass of the
+	 * wall lies behind its face (the face looks the other way), `Heights` the height of the wall over its footing at every point; the base is sunk 0.3 x height into the ground. Returns the triangles added.
+	 * Used by the buildings stage for the terraces of the hill towns.
+	 */
+	static int32 AddWall(FHtsMeshCells& Cells, const TArray<FVector3d>& Footing, const TArray<FVector2d>& Normals, const TArray<double>& Heights, double Thick, uint32 Seed);
+
+	/**
 	 * The independent check: reads the finished furniture cells and the finished road cells and counts every furniture triangle whose footprint lies on the surface of a road (a vertex inside a road
 	 * triangle at about the same height). The road-closed barriers (FHtsFurnitureStats::EndSpots) are on the road by design. Offenders are returned in `OutAt` (x, y, z of the first vertex found).
 	 */

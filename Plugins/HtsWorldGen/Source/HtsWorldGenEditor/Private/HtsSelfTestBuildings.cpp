@@ -221,6 +221,38 @@ HTS_SCENARIO(bld_terraced_slope)
 	return Sc;
 }
 
+HTS_SCENARIO(bld_hill_town_rows_walls)
+{
+	// a 30 % slope across the road, a town on it: the hill rules set houses behind the road row on their own shelves and build stone retaining walls where a shelf cuts or fills by more than a metre; the walls are simplified along straight runs and
+	// can be switched off (no rows, no walls)
+	FScenario Sc(TEXT("bld_hill_town_rows_walls"));
+	Sc.Ground = Slope(100.0, 0.0, 0.30);
+	AddRoad(Sc, 1, 3, 5.6, Line(FVector2d(-170, 0), FVector2d(170, 0)));
+	Sc.AllowFail = { TEXT("G01"), TEXT("N10"), TEXT("G02") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		FHtsBuildingOptions O;
+		O.Density = 1.5;
+		const FBldRun B = RunBuildings(S, R, { MakePlace(TEXT("town"), FVector2d(0, 0), 600, 30000, 2) }, {}, O);
+		ExpectClean(C, S, B);
+		ExpectAtLeast(C, S, TEXT("buildings are set down on the hill"), B.Res.Instances.Num(), 12);
+		ExpectAtLeast(C, S, TEXT("houses stand in rows behind the road row"), B.Res.Stats.Rows, 1);
+		ExpectAtLeast(C, S, TEXT("the shelves got retaining walls"), B.Res.Stats.WallRuns, 2);
+		C.Expect(B.Res.Walls.IsValid() && B.Res.Walls->TriangleCount() > 0, FString::Printf(TEXT("%s: the walls are in the result"), *S.Name));
+		if (B.Res.Walls.IsValid() && B.Res.Stats.WallM > 1.0)
+		{
+			const double PerM = static_cast<double>(B.Res.Walls->TriangleCount()) / B.Res.Stats.WallM;
+			C.Expect(PerM < 2.0, FString::Printf(TEXT("%s: straight runs of wall are simplified (triangles per metre of wall)"), *S.Name), FString::Printf(TEXT("%.2f per m (a point every 2 m without the simplification gives 3)"), PerM));
+		}
+		FHtsBuildingOptions Off = O;
+		Off.bRows = false; Off.bWalls = false;
+		const FBldRun B2 = RunBuildings(S, R, { MakePlace(TEXT("town"), FVector2d(0, 0), 600, 30000, 2) }, {}, Off);
+		ExpectClean(C, S, B2);
+		C.Expect(B2.Res.Stats.Rows == 0 && !B2.Res.Walls.IsValid(), FString::Printf(TEXT("%s: with rows and walls switched off there are none"), *S.Name), FString::Printf(TEXT("rows %d"), B2.Res.Stats.Rows));
+	};
+	return Sc;
+}
+
 HTS_SCENARIO(bld_cut_face)
 {
 	// a hill beside the road: the carve makes a cut face at its foot; buildings stand on the flat top or the plain, never on the face

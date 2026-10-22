@@ -5,6 +5,7 @@
 #include "HtsCarver.h"
 #include "HtsGeoRef.h"
 #include "HtsHeightField.h"
+#include "HtsMeshCells.h"
 #include "HtsQuality.h"
 #include "HtsRoadNetwork.h"
 
@@ -103,6 +104,17 @@ struct HTSWORLDGENCORE_API FHtsBuildingOptions
 	double PlainAltitudeM = 600.0;       // real altitude below which the plains houses belong (game z * 10)
 	double SinkM = 0.05;                 // the floor lies this far below the shelf (no terrace: below the lowest ground of the footprint)
 	bool bTerraces = true;               // flatten a shelf under every building (off: buildings stand on level ground only)
+	// the hill towns (real altitude over PlainAltitudeM): stepped terraces. Houses climb the slope row on row behind the houses along the road, each row on a shelf of its own held by a stone wall.
+	double HillCutFactor = 1.8;          // a house in the hills may need a cut or fill this many times deeper than the plains (MaxCutM of its kit x this)
+	double HillBoost = 1.3;              // hill places ask for this many more buildings than the plains (the size hints of OpenStreetMap undercount the dense old towns)
+	double HillSlope = 0.22;             // a place whose ground falls at least this much (mean over its area: about 12 degrees) counts as hilly whatever its altitude (Srinagar lies at 550 m on a river terrace and a hill)
+	bool bRows = true;                   // set houses behind and beside the houses along the road (hill places only)
+	int32 MaxRows = 3;                   // rows behind the road row
+	double RowStepM = 2.2;               // gap between a row and the next (a flight of steps) on top of BuildingGapM
+	double MaxRearM = 38.0;              // the farthest a row house may stand from the nearest road (footpaths and stairs reach that far)
+	bool bWalls = true;                  // stone retaining walls along the shelves that need a cut or fill of WallMinM or more
+	double WallMinM = 1.2;
+	double WallMaxM = 3.4;               // the wall is at most this high (a deeper cut keeps its bank above the wall)
 	double PadM = 2.9;                   // the shelf is flat this far beyond the footprint: the ground is a grid of 2 m, a footprint corner reads vertices up to 2 x 1.41 m away (diagonal of one quad)
 	double BlendMinM = 0.6;              // the shelf blends back into the slope over at least this ...
 	double BlendMaxM = 3.0;              // ... and at most this (a deeper cut needs a longer bank)
@@ -164,6 +176,9 @@ struct HTSWORLDGENCORE_API FHtsBuildingStats
 	int32 Candidates = 0;                // spots tried
 	int32 RejOverlap = 0, RejRoad = 0, RejPad = 0, RejWater = 0, RejLandmark = 0, RejSlope = 0, RejCarve = 0, RejEdge = 0, RejCouple = 0;
 	int32 Terraced = 0;                  // buildings that needed more than a few centimetres of cut or fill under them
+	int32 Rows = 0;                      // buildings set behind or beside the houses along the road (stepped terraces of the hill towns)
+	int32 WallRuns = 0;                  // retaining walls
+	double WallM = 0.0;                  // their length
 	int32 Markets = 0;                   // market zones
 	TArray<int32> PerKit;
 	double Seconds = 0.0;
@@ -175,6 +190,7 @@ struct HTSWORLDGENCORE_API FHtsBuildingResult
 {
 	TArray<FHtsBuildingInstance> Instances;
 	FHtsBuildingStats Stats;
+	TSharedPtr<FHtsMeshCells> Walls;           // the retaining walls of the terraces (slot ROCK), cells like the road furniture; null when none
 	TSharedPtr<FHtsHeightField> FinalGround;   // the ground of the input with the shelves flattened (what the landscape is made from); the same ground when no building needed one
 	FHtsQualityReport Quality;           // notes: places that got fewer buildings than they asked for and why; the audit adds its offenders
 	FHtsAcceptanceReport Acceptance;     // H01 ... (FHtsBuildingAudit::Run)

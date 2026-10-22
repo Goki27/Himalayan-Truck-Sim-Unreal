@@ -106,6 +106,11 @@ void FHtsBuildingOptions::ParseParams(const FString& Params)
 	if (FParse::Value(*Params, TEXT("BuildBuildingGap="), F)) BuildingGapM = F;
 	if (FParse::Value(*Params, TEXT("BuildMaxPerPlace="), I)) MaxPerPlace = I;
 	if (FParse::Param(*Params, TEXT("BuildNoTerraces"))) bTerraces = false;
+	if (FParse::Value(*Params, TEXT("BuildHillCut="), F)) HillCutFactor = F;
+	if (FParse::Value(*Params, TEXT("BuildHillBoost="), F)) HillBoost = F;
+	if (FParse::Value(*Params, TEXT("BuildMaxRows="), I)) MaxRows = I;
+	if (FParse::Param(*Params, TEXT("BuildNoRows"))) bRows = false;
+	if (FParse::Param(*Params, TEXT("BuildNoWalls"))) bWalls = false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------- inputs
@@ -266,8 +271,8 @@ bool FHtsBuildingInputs::LoadPois(const FString& File, FString& OutError)
 
 FString FHtsBuildingStats::ToString() const
 {
-	return FString::Printf(TEXT("%d buildings in %d of %d places (%d on terraces; %d places got less than half of what they asked for, %d market zones); %d spots tried, rejected: %d overlap, %d road, %d junction surface, %d water, %d landmark, %d too steep, %d on a carve face, %d neighbour shelf at another height, %d at the map edge; %.1f s"),
-		Placed, PlacesWithBuildings, Places, Terraced, PlacesShort, Markets, Candidates, RejOverlap, RejRoad, RejPad, RejWater, RejLandmark, RejSlope, RejCarve, RejCouple, RejEdge, Seconds);
+	return FString::Printf(TEXT("%d buildings in %d of %d places (%d on terraces, %d of them in rows behind the road; %d retaining walls, %.0f m; %d places got less than half of what they asked for, %d market zones); %d spots tried, rejected: %d overlap, %d road, %d junction surface, %d water, %d landmark, %d too steep, %d on a carve face, %d neighbour shelf at another height, %d at the map edge; %.1f s"),
+		Placed, PlacesWithBuildings, Places, Terraced, Rows, WallRuns, WallM, PlacesShort, Markets, Candidates, RejOverlap, RejRoad, RejPad, RejWater, RejLandmark, RejSlope, RejCarve, RejCouple, RejEdge, Seconds);
 }
 
 bool FHtsBuildingResult::WriteInstancesJson(const TArray<FHtsBuildingKit>& Kits, const FString& File, FString& OutError) const

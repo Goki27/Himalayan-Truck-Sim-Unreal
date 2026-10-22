@@ -17,7 +17,7 @@ namespace
 	/** Sweeps the cross-section Prof (lateral, up; a convex outline) along the footing line P with unit tangent T and outward lateral axis N. One quad strip per profile edge (own vertices, flat normals
 	 *  across the face), end caps are fans. Same construction as barriers.py extrude(). Returns the triangle count. */
 	int32 Extrude(FHtsMeshCells& Cells, const FIntPoint& Key, const TArray<FVector3d>& P, const TArray<FVector2d>& T, const TArray<FVector2d>& N, FProf Prof, int32 Slot, const FColor& Colour,
-		const TArray<double>* Hs = nullptr, const TArray<double>* Lean = nullptr, bool bClosed = true, bool bCaps = true, double U0 = 0.0)
+		const TArray<double>* Hs = nullptr, const TArray<double>* Lean = nullptr, bool bClosed = true, bool bCaps = true, double U0 = 0.0, bool bSkipBottom = false)
 	{
 		const int32 M = P.Num();
 		if (M < 2) return 0;
@@ -30,6 +30,8 @@ namespace
 		const int32 NC = bClosed ? Prof.Num() - 1 : Prof.Num();
 		for (int32 k = 0; k < NC; ++k) { Cen.X += Prof[k].Lat; Cen.Y += Prof[k].Up; }
 		Cen /= FMath::Max(NC, 1);
+		double MinUp = Prof[0].Up;
+		for (const FProfPt& Pp : Prof) MinUp = FMath::Min(MinUp, Pp.Up);
 		auto At = [&](int32 i, double Lat, double Up) -> FVector3d
 		{
 			const double H = Hs ? (*Hs)[i] : 1.0, Ln = Lean ? (*Lean)[i] : 0.0;
@@ -43,6 +45,9 @@ namespace
 			const FVector2d Edge = B - A;
 			FVector2d Out(Edge.Y, -Edge.X);
 			if (Dot2(Out, 0.5 * (A + B) - Cen) < 0.0) Out = -Out;
+			if (bSkipBottom && Edge.Y == 0.0 && A.Y <= MinUp + 1e-9) continue;     // the underside lies in the ground: nobody sees it
+			const bool bFlat = FMath::Abs(Edge.X) > FMath::Abs(Edge.Y);       // a top / bottom face: V runs across it, not up (else the texture smears into stripes)
+			const float Va = static_cast<float>(bFlat ? A.X : A.Y), Vb = static_cast<float>(bFlat ? B.X : B.Y);
 			FHtsMeshBatch Bt;
 			Bt.P.Reserve(2 * M); Bt.N.Reserve(2 * M); Bt.UV.Reserve(2 * M); Bt.C.Reserve(2 * M);
 			for (int32 i = 0; i < M; ++i)
@@ -52,7 +57,7 @@ namespace
 				Nn = Nn.GetSafeNormal();
 				const FVector3f Nf(static_cast<float>(Nn.X), static_cast<float>(Nn.Y), static_cast<float>(Nn.Z));
 				Bt.P.Add(Pa); Bt.P.Add(Pb); Bt.N.Add(Nf); Bt.N.Add(Nf);
-				Bt.UV.Add(FVector2f(static_cast<float>(U0 + S[i]), static_cast<float>(A.Y))); Bt.UV.Add(FVector2f(static_cast<float>(U0 + S[i]), static_cast<float>(B.Y)));
+				Bt.UV.Add(FVector2f(static_cast<float>(U0 + S[i]), Va)); Bt.UV.Add(FVector2f(static_cast<float>(U0 + S[i]), Vb));
 				Bt.C.Add(Colour); Bt.C.Add(Colour);
 			}
 			for (int32 i = 0; i + 1 < M; ++i)
@@ -772,6 +777,30 @@ static int32 ScanOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roa
 		}
 	}
 	return Total;
+}
+
+int32 FHtsFurniture::AddWall(FHtsMeshCells& Cells, const TArray<FVector3d>& Footing, const TArray<FVector2d>& Normals, const TArray<double>& Heights, double Thick, uint32 Seed)
+{
+	const int32 M = Footing.Num();
+	if (M < 2 || Normals.Num() != M || Heights.Num() != M) return 0;
+	FRandomStream Rng(static_cast<int32>(Seed & 0x7fffffff));
+	TArray<FVector2d> T2;
+	T2.SetNum(M);
+	for (int32 i = 0; i < M; ++i)
+	{
+		const int32 A = FMath::Max(0, i - 1), B = FMath::Min(M - 1, i + 1);
+		FVector2d D(Footing[B].X - Footing[A].X, Footing[B].Y - Footing[A].Y);
+		if (D.SizeSquared() < 1e-12) D = FVector2d(1.0, 0.0);
+		D.Normalize();
+		T2[i] = D;
+	}
+	TArray<double> S2;
+	S2.SetNum(M);
+	S2[0] = 0.0;
+	for (int32 i = 1; i < M; ++i) S2[i] = S2[i - 1] + FVector2d::Distance(HtsXy(Footing[i]), HtsXy(Footing[i - 1]));
+	const FProf Prof = { { -0.12, -0.3 }, { 0.0, 1.0 }, { Thick - 0.05, 1.0 }, { Thick + 0.15, -0.3 } };
+	const FColor Col(32, static_cast<uint8>(Rng.RandRange(60, 189)), static_cast<uint8>(Rng.RandRange(0, 255)), 0);
+	return Extrude(Cells, Cells.KeyOf(Footing[0].X, Footing[0].Y), Footing, T2, Normals, Prof, HtsSlots::Rock, Col, &Heights, nullptr, true, true, S2[0], true);
 }
 
 int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport, const FHtsOnRoadRule& Rule)

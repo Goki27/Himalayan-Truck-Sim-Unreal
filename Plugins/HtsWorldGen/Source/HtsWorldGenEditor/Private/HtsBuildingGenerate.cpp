@@ -55,6 +55,7 @@ void FHtsBuildingGenerator::ParseOptions(const FString& Params, FHtsBuildingGene
 	Path(TEXT("Pois="), O.PoisFile);
 	Path(TEXT("Out="), O.OutFile);
 	Path(TEXT("OutGround="), O.OutGroundFile);
+	Path(TEXT("WallsOut="), O.WallsOut);
 	Path(TEXT("Report="), O.ReportFile);
 	Path(TEXT("QualityOut="), O.QualityFile);
 	O.Place.ParseParams(Params);
@@ -146,6 +147,12 @@ bool FHtsBuildingGenerator::Run(const FHtsBuildingGenerateOptions& Opt, FHtsBuil
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Opt.OutGroundFile), true);
 		if (!FHtsCarver::SaveR16(Opt.OutGroundFile, U16, OutError)) return false;
 		UE_LOG(LogHtsWorldGen, Log, TEXT("buildings: ground with the shelves written to %s"), *Opt.OutGroundFile);
+	}
+	if (!Opt.WallsOut.IsEmpty() && Out.Result.Walls.IsValid())
+	{
+		FString WallError;
+		if (Out.Result.Walls->WriteHrc(Opt.WallsOut, WallError)) { UE_LOG(LogHtsWorldGen, Log, TEXT("buildings: retaining walls written to %s (%d triangles)"), *Opt.WallsOut, Out.Result.Walls->TriangleCount()); }
+		else { UE_LOG(LogHtsWorldGen, Warning, TEXT("buildings: walls not written: %s"), *WallError); }
 	}
 	if (!Opt.ReportFile.IsEmpty()) Out.Result.WriteReportJson(In.Kits, Opt.ReportFile);
 	if (!Opt.QualityFile.IsEmpty())

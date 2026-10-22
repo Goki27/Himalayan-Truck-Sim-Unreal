@@ -15,6 +15,7 @@ struct HTSWORLDGENEDITOR_API FHtsBuildingGenerateOptions
 	FString KitsFile;                // building_kits.json: the buildings with their footprints and colours (missing: the six of the Indian pack)
 	FString PoisFile;                // building_pois.json: marketplaces (optional)
 	FString OutFile;                 // villages_instances.json (empty: not written)
+	FString WallsOut;                // the folder for the retaining walls of the terraces (cells like the road furniture, slot ROCK; empty: not written)
 	FString OutGroundFile;           // the ground with the shelves of the buildings flattened, 16 bit raw: the landscape is made from this one (empty: not written)
 	FString ReportFile;              // buildings_report.json (empty: not written)
 	FString QualityFile;             // the defect register of the stage (json, a markdown file is written next to it; empty: not written)

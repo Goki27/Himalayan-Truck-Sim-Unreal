@@ -1,6 +1,7 @@
 #include "HtsBuildingLibrary.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "UObject/UnrealType.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
@@ -51,6 +52,11 @@ int32 FHtsBuildingImporter::Import(const FString& InstanceFile, const FString& K
 	else Kits.Kits = FHtsBuildingInputs::DefaultKits();
 	TMap<FString, const FHtsBuildingKit*> ByMesh;
 	for (const FHtsBuildingKit& K : Kits.Kits) ByMesh.Add(K.Mesh, &K);
+
+	// the instanced mesh of the game module that hides the higher tiers at a lower quality level (hts.VillageQuality); without the game module a plain hierarchical instanced mesh is made
+	UClass* TierClass = FindObject<UClass>(nullptr, TEXT("/Script/HimalayanTruckSim.HtsVillageTierHISM"));
+	if (!TierClass) UE_LOG(LogHtsWorldGen, Warning, TEXT("import buildings: the game module has no HtsVillageTierHISM: the tiers will not follow the quality level"));
+	FIntProperty* TierProp = TierClass ? FindFProperty<FIntProperty>(TierClass, TEXT("Tier")) : nullptr;
 
 	FScopedSlowTask Slow(3.0f, FText::FromString(TEXT("Importing the buildings into the level ...")));
 	Slow.MakeDialog(true);
@@ -106,7 +112,8 @@ int32 FHtsBuildingImporter::Import(const FString& InstanceFile, const FString& K
 				UStaticMesh* Mesh = Found ? *Found : LoadObject<UStaticMesh>(nullptr, *(Asset + TEXT(".") + FPaths::GetBaseFilename(Asset)));
 				if (!Found) Meshes.Add(M.Key, Mesh);
 				if (!Mesh) { UE_LOG(LogHtsWorldGen, Warning, TEXT("import buildings: no mesh %s (%s)"), *M.Key, *Asset); continue; }
-				UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor, *(M.Key + TEXT("_Instances")));
+				UHierarchicalInstancedStaticMeshComponent* H = TierClass ? NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor, TierClass, *(M.Key + TEXT("_Instances"))) : NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor, *(M.Key + TEXT("_Instances")));
+				if (TierProp) TierProp->SetPropertyValue_InContainer(H, TierPair.Key);
 				H->SetupAttachment(Anchor);
 				H->SetMobility(EComponentMobility::Static);
 				H->NumCustomDataFloats = CustomFloats;
@@ -120,6 +127,7 @@ int32 FHtsBuildingImporter::Import(const FString& InstanceFile, const FString& K
 				H->MarkRenderStateDirty();
 				InActor += Idx.Num();
 			}
+			Actor->Tags.AddUnique(FName(*FString::Printf(TEXT("HtsVillageTier%d"), TierPair.Key)));
 			Actor->SetFolderPath(FName(*(Folder / TierFolder(TierPair.Key))));
 			Actor->SetActorLabel(FString::Printf(TEXT("Cell_%d_%d_%s"), Cell.Key.X, Cell.Key.Y, TierFolder(TierPair.Key)));
 			Total += InActor;

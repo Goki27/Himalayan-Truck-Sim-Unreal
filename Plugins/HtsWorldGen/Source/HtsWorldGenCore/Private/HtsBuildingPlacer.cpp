@@ -1,6 +1,7 @@
 #include "HtsBuildings.h"
 
 #include "HtsBuildingGeom.h"
+#include "HtsFurniture.h"
 #include "HtsRoadClasses.h"
 #include "HtsWorldGenCore.h"
 #include "Async/ParallelFor.h"
@@ -70,6 +71,25 @@ namespace
 		void NextTick() const
 		{
 			if (++Tick == 0) { Seen.Init(0, Segs.Num()); Tick = 1; }
+		}
+
+		/** The distance from a point to the nearest segment (centre line) within MaxR, MaxR + 1 when there is none. */
+		double NearestDistance(double X, double Y, double MaxR) const
+		{
+			if (Segs.Num() == 0) return MaxR + 1.0;
+			double Best = MaxR + 1.0;
+			Grid.ForCells(X - MaxR, Y - MaxR, X + MaxR, Y + MaxR, [&](int32 C)
+			{
+				for (int32 K = Grid.Start[C]; K < Grid.Start[C + 1]; ++K)
+				{
+					const FSeg& S = Segs[Grid.Items[K]];
+					const double Dx = S.Bx - S.Ax, Dy = S.By - S.Ay;
+					const double L2 = Dx * Dx + Dy * Dy;
+					const double T = L2 > 1e-12 ? FMath::Clamp(((X - S.Ax) * Dx + (Y - S.Ay) * Dy) / L2, 0.0, 1.0) : 0.0;
+					Best = FMath::Min(Best, FMath::Sqrt(FMath::Square(S.Ax + Dx * T - X) + FMath::Square(S.Ay + Dy * T - Y)));
+				}
+			});
+			return Best;
 		}
 
 		/** The first segment whose distance to the rectangle is below its Keep, INDEX_NONE when there is none. */
@@ -386,7 +406,117 @@ namespace
 			Inst.Age = static_cast<float>(FMath::Square(Rng.Next()));
 		}
 
-		bool TryPlace(const FStation& S, int32 Side, int32 PlaceIdx, const FHtsBuildingPlace& P, const FHtsSettlementSpec& Spec, bool bPlain, FRng& Rng, FReject& Rej)
+		/** What a candidate is: the kit with its scale and the rules it is judged by. */
+		struct FCand
+		{
+			int32 KitIdx = 0;
+			double Sx = 1.0, Sy = 1.0, Sz = 1.0, Hu = 1.0, Hv = 1.0, Yaw = 0.0;
+			double Gap = 1.2, CoupleDist = 6.0, BaseExtra = 0.0, MaxCut = 3.0;
+			bool bShelf = true;
+			int32 RoadIdx = 0, Side = 1, Tier = 1, PlaceIdx = 0;
+			double MaxRear = 0.0;                          // > 0: the building must stand within this of a road (row houses)
+		};
+
+		/** Judges one spot and sets the building down when it passes. 1 placed, 0 rejected, -1 the spot lies at the edge of the map (the caller stops looking along this line). */
+		int32 TryAt(double Cx, double Cy, const FCand& C, FRng& Rng, FReject& Rej)
+		{
+			const FHtsBuildingKit& K = In.Kits[C.KitIdx];
+			const double Radius = FMath::Sqrt(C.Hu * C.Hu + C.Hv * C.Hv);
+			++Rej.Tried;
+			if (Cx - Radius < Low || Cx + Radius > Limit || Cy - Radius < Low || Cy + Radius > Limit) { ++Rej.Edge; return -1; }
+			const FRect R(Cx, Cy, C.Yaw, C.Hu, C.Hv);
+			bool bOverlap = false, bConflict = false, bHave = false;
+			double NeighbourZ = 0.0;
+			Neighbours(R, C.Gap, C.CoupleDist, bOverlap, bConflict, bHave, NeighbourZ);
+			if (bOverlap) { ++Rej.Overlap; return 0; }
+			if (bConflict) { ++Rej.Couple; return 0; }
+			if (W.Roads.FirstViolation(R, C.BaseExtra) != INDEX_NONE) { ++Rej.Road; return 0; }
+			if (W.Pads.FirstViolation(R, C.BaseExtra) != INDEX_NONE) { ++Rej.Pad; return 0; }
+			if (W.InWater(R, C.BaseExtra)) { ++Rej.Water; return 0; }
+			if (W.Landmarks.FirstViolation(R) != INDEX_NONE) { ++Rej.Landmark; return 0; }
+			if (C.MaxRear > 0.0 && W.Roads.NearestDistance(Cx, Cy, C.MaxRear) > C.MaxRear) { ++Rej.Road; return 0; }
+
+			// the ground under the footprint: a shelf (flattened ground) or level ground
+			double Lo = 0.0, Hi = 0.0, Mean = 0.0;
+			SampleGround(R, Lo, Hi, Mean);
+			double ShelfZ = Mean, BlendM = 0.0, Ring = 1.0, FloorZ = Lo - Opt.SinkM;
+			if (C.bShelf)
+			{
+				if (bHave) ShelfZ = NeighbourZ;
+				const double Delta = FMath::Max(Hi - ShelfZ, ShelfZ - Lo);
+				if (Delta > C.MaxCut) { ++Rej.Slope; return 0; }
+				BlendM = FMath::Clamp(Delta * 1.2 + Opt.BlendMinM, Opt.BlendMinM, Opt.BlendMaxM);
+				// the slope the shelf blends into must keep clear of roads, junction surfaces, water and landmarks too
+				if (W.Roads.FirstViolation(R, BlendM) != INDEX_NONE) { ++Rej.Road; return 0; }
+				if (W.Pads.FirstViolation(R, BlendM) != INDEX_NONE) { ++Rej.Pad; return 0; }
+				if (W.InWater(R, BlendM)) { ++Rej.Water; return 0; }
+				if (W.Landmarks.FirstViolation(R, BlendM) != INDEX_NONE) { ++Rej.Landmark; return 0; }
+				Ring = Opt.PadM + BlendM;
+				FloorZ = ShelfZ - Opt.SinkM;
+			}
+			else
+			{
+				if (Hi - Lo > K.MaxRangeM) { ++Rej.Slope; return 0; }
+				if (bHave && FMath::Abs(Mean - NeighbourZ) > Opt.CoupleZTolM) { ++Rej.Couple; return 0; }
+			}
+			if (!CarveRingOk(R, Ring)) { ++Rej.Carve; return 0; }
+
+			FHtsBuildingInstance Inst;
+			Inst.Kit = C.KitIdx;
+			Inst.Place = C.PlaceIdx;
+			Inst.Road = In.Net->Roads[C.RoadIdx].Uid;
+			Inst.Tier = C.Tier;
+			Inst.X = Cx; Inst.Y = Cy; Inst.Z = FloorZ;
+			Inst.bTerrace = C.bShelf; Inst.ShelfZ = C.bShelf ? ShelfZ : Lo; Inst.BlendM = static_cast<float>(BlendM);
+			Inst.YawDeg = FMath::UnwindDegrees(FMath::RadiansToDegrees(C.Yaw));
+			Inst.Sx = C.Sx; Inst.Sy = C.Sy; Inst.Sz = C.Sz;
+			ChooseLook(C.KitIdx, Rng, Inst);
+			Out.Instances.Add(Inst);
+			if (C.bShelf && FMath::Max(Hi - ShelfZ, ShelfZ - Lo) > 0.25) ++Rej.Terraced;
+			const int32 Q = Rects.Add(R);
+			RectZ.Add(C.bShelf ? ShelfZ : Mean);
+			const int32 I0 = CellOf(Cx - Radius), I1 = CellOf(Cx + Radius), J0 = CellOf(Cy - Radius), J1 = CellOf(Cy + Radius);
+			for (int32 J = J0; J <= J1; ++J) { for (int32 I = I0; I <= I1; ++I) Occupied.FindOrAdd(J * 100003 + I).Add(Q); }
+			MaxRadius = FMath::Max(MaxRadius, Radius);
+			return 1;
+		}
+
+		/** The mean fall of the ground within the place (rise over run, on a lattice of 5 x 5 points). */
+		double PlaceSlope(const FHtsBuildingPlace& P, double RadiusM) const
+		{
+			const double Step = FMath::Max(RadiusM * 0.3, 6.0);
+			double Sum = 0.0;
+			int32 N = 0;
+			for (int32 I = -2; I <= 2; ++I)
+			{
+				for (int32 J = -2; J <= 2; ++J)
+				{
+					const double X = P.X + I * Step, Y = P.Y + J * Step;
+					if (X < Low || X > Limit || Y < Low || Y > Limit) continue;
+					const double Gx = (In.Ground->At(X + 3.0, Y) - In.Ground->At(X - 3.0, Y)) / 6.0, Gy = (In.Ground->At(X, Y + 3.0) - In.Ground->At(X, Y - 3.0)) / 6.0;
+					Sum += FMath::Sqrt(Gx * Gx + Gy * Gy);
+					++N;
+				}
+			}
+			return N > 0 ? Sum / N : 0.0;
+		}
+
+		/** A house kit with a smaller footprint than the kit given (a random one of the smaller ones), INDEX_NONE when this is the smallest. */
+		int32 SmallerKit(int32 KitIdx, FRng& Rng) const
+		{
+			const FHtsBuildingKit& K = In.Kits[KitIdx];
+			TArray<int32, TInlineAllocator<8>> Small;
+			for (const int32 Q : KindKits[static_cast<int32>(EHtsBuildingKind::House)])
+			{
+				if (Q != KitIdx && In.Kits[Q].HalfY * In.Kits[Q].HalfX < 0.85 * K.HalfY * K.HalfX) Small.Add(Q);
+			}
+			return Small.Num() == 0 ? INDEX_NONE : Small[Rng.Int(Small.Num())];
+		}
+
+		/** The cut limit of a kit at this place: the hills allow deeper shelves (stepped terraces held by walls). */
+		double CutLimit(const FHtsBuildingKit& K, bool bPlain) const { return bPlain ? K.MaxCutM : K.MaxCutM * FMath::Max(Opt.HillCutFactor, 1.0); }
+
+		bool TryPlace(const FStation& S, int32 Side, int32 PlaceIdx, const FHtsBuildingPlace& P, const FHtsSettlementSpec& Spec, bool bPlain, bool bHilly, FRng& Rng, FReject& Rej)
 		{
 			const bool bMain = S.Cls <= 2;
 			const bool bMarket = InMarket(S.X, S.Y);
@@ -397,88 +527,267 @@ namespace
 			if (KitIdx == INDEX_NONE) return false;
 			const FHtsBuildingKit& K = In.Kits[KitIdx];
 
+			FCand C;
+			C.KitIdx = KitIdx;
 			const double Sc = Rng.Range(K.ScaleMin, K.ScaleMax);
-			const double Sx = Sc * (1.0 + K.AspectJitter * (2.0 * Rng.Next() - 1.0));
-			const double Sy = Sc * (1.0 + K.AspectJitter * (2.0 * Rng.Next() - 1.0));
-			const double Sz = Sc * Rng.Range(0.97, 1.05);
-			const double Hu = K.HalfX * Sx, Hv = K.HalfY * Sy;
+			C.Sx = Sc * (1.0 + K.AspectJitter * (2.0 * Rng.Next() - 1.0));
+			C.Sy = Sc * (1.0 + K.AspectJitter * (2.0 * Rng.Next() - 1.0));
+			C.Sz = Sc * Rng.Range(0.97, 1.05);
+			C.Hu = K.HalfX * C.Sx; C.Hv = K.HalfY * C.Sy;
 
 			// the side of the road, the front of the building looks at the road
 			const double Nx = -S.Ty * Side, Ny = S.Tx * Side;
-			const double Yaw = FMath::Atan2(Nx, -Ny) + FMath::DegreesToRadians(K.FrontYawDeg + Rng.Range(-Opt.YawJitterDeg, Opt.YawJitterDeg));
+			C.Yaw = FMath::Atan2(Nx, -Ny) + FMath::DegreesToRadians(K.FrontYawDeg + Rng.Range(-Opt.YawJitterDeg, Opt.YawJitterDeg));
 			const bool bRow = bMarket && K.Kind != EHtsBuildingKind::House;
-			const double Gap = bRow ? Opt.RowGapM : Opt.BuildingGapM;
+			C.Gap = bRow ? Opt.RowGapM : Opt.BuildingGapM;
 			const double B0 = Opt.RoadGapM + Rng.Range(K.SetbackMinM, K.SetbackMaxM);
 			const double BMax = Opt.RoadGapM + K.SetbackMaxM + K.MaxOffsetM;
-			const double Radius = FMath::Sqrt(Hu * Hu + Hv * Hv);
-			const bool bShelf = K.bTerrace && Opt.bTerraces;
-			const double CoupleDist = 2.0 * In.Geo.LandscapeQuadM * 1.4143 + 0.3;           // two quad diagonals: a footprint corner reads vertices that far away, so two shelves closer than this share vertices
-			const double BaseExtra = bShelf ? 0.0 : -(Opt.RoadGapM - Opt.LightRoadGapM);       // a stall stands closer to the road than a house with its shelf
+			C.bShelf = K.bTerrace && Opt.bTerraces;
+			C.CoupleDist = 2.0 * In.Geo.LandscapeQuadM * 1.4143 + 0.3;           // two quad diagonals: a footprint corner reads vertices that far away, so two shelves closer than this share vertices
+			C.BaseExtra = C.bShelf ? 0.0 : -(Opt.RoadGapM - Opt.LightRoadGapM);       // a stall stands closer to the road than a house with its shelf
+			C.MaxCut = CutLimit(K, !bHilly);
+			C.RoadIdx = S.Road; C.Side = Side; C.PlaceIdx = PlaceIdx;
+			C.Tier = K.Kind == EHtsBuildingKind::Stall ? 2 : ((bMarket || (bMain && S.Dc < 0.45 * Spec.RadiusM)) ? 0 : 1);
 
 			for (double B = B0; B <= BMax; B += Opt.OffsetStepM)
 			{
-				const double Dist = S.Half + B + Hv;
-				const double Cx = S.X + Nx * Dist, Cy = S.Y + Ny * Dist;
-				++Rej.Tried;
-				if (Cx - Radius < Low || Cx + Radius > Limit || Cy - Radius < Low || Cy + Radius > Limit) { ++Rej.Edge; break; }
-				const FRect R(Cx, Cy, Yaw, Hu, Hv);
-				bool bOverlap = false, bConflict = false, bHave = false;
-				double NeighbourZ = 0.0;
-				Neighbours(R, Gap, CoupleDist, bOverlap, bConflict, bHave, NeighbourZ);
-				if (bOverlap) { ++Rej.Overlap; continue; }
-				if (bConflict) { ++Rej.Couple; continue; }
-				if (W.Roads.FirstViolation(R, BaseExtra) != INDEX_NONE) { ++Rej.Road; continue; }
-				if (W.Pads.FirstViolation(R, BaseExtra) != INDEX_NONE) { ++Rej.Pad; continue; }
-				if (W.InWater(R, BaseExtra)) { ++Rej.Water; continue; }
-				if (W.Landmarks.FirstViolation(R) != INDEX_NONE) { ++Rej.Landmark; continue; }
-
-				// the ground under the footprint: a shelf (flattened ground) or level ground
-				double Lo = 0.0, Hi = 0.0, Mean = 0.0;
-				SampleGround(R, Lo, Hi, Mean);
-				double ShelfZ = Mean, BlendM = 0.0, Ring = 1.0, FloorZ = Lo - Opt.SinkM;
-				if (bShelf)
+				const double Dist = S.Half + B + C.Hv;
+				const int32 SlopeBefore = Rej.Slope;
+				int32 Res = TryAt(S.X + Nx * Dist, S.Y + Ny * Dist, C, Rng, Rej);
+				if (Res == 0 && bHilly && Rej.Slope > SlopeBefore && K.Kind == EHtsBuildingKind::House)
 				{
-					if (bHave) ShelfZ = NeighbourZ;
-					const double Delta = FMath::Max(Hi - ShelfZ, ShelfZ - Lo);
-					if (Delta > K.MaxCutM) { ++Rej.Slope; continue; }
-					BlendM = FMath::Clamp(Delta * 1.2 + Opt.BlendMinM, Opt.BlendMinM, Opt.BlendMaxM);
-					// the slope the shelf blends into must keep clear of roads, junction surfaces, water and landmarks too
-					if (W.Roads.FirstViolation(R, BlendM) != INDEX_NONE) { ++Rej.Road; continue; }
-					if (W.Pads.FirstViolation(R, BlendM) != INDEX_NONE) { ++Rej.Pad; continue; }
-					if (W.InWater(R, BlendM)) { ++Rej.Water; continue; }
-					if (W.Landmarks.FirstViolation(R, BlendM) != INDEX_NONE) { ++Rej.Landmark; continue; }
-					Ring = Opt.PadM + BlendM;
-					FloorZ = ShelfZ - Opt.SinkM;
+					// too steep for this house: a smaller one may fit the same spot (the narrow houses of a hillside)
+					const int32 Small = SmallerKit(KitIdx, Rng);
+					if (Small != INDEX_NONE)
+					{
+						FCand C2 = C;
+						const FHtsBuildingKit& K2 = In.Kits[Small];
+						C2.KitIdx = Small;
+						C2.Hu = K2.HalfX * C.Sx; C2.Hv = K2.HalfY * C.Sy;
+						C2.MaxCut = CutLimit(K2, !bHilly);
+						C2.Yaw = C.Yaw - FMath::DegreesToRadians(K.FrontYawDeg) + FMath::DegreesToRadians(K2.FrontYawDeg);
+						C2.bShelf = K2.bTerrace && Opt.bTerraces;
+						C2.BaseExtra = C2.bShelf ? 0.0 : -(Opt.RoadGapM - Opt.LightRoadGapM);
+						const double Dist2 = S.Half + B + C2.Hv;
+						Res = TryAt(S.X + Nx * Dist2, S.Y + Ny * Dist2, C2, Rng, Rej);
+						if (Res > 0) { RecentByRoadSide.FindOrAdd(S.Road * 2 + (Side > 0 ? 1 : 0)).Last = Small; return true; }
+					}
 				}
-				else
-				{
-					if (Hi - Lo > K.MaxRangeM) { ++Rej.Slope; continue; }
-					if (bHave && FMath::Abs(Mean - NeighbourZ) > Opt.CoupleZTolM) { ++Rej.Couple; continue; }
-				}
-				if (!CarveRingOk(R, Ring)) { ++Rej.Carve; continue; }
-
-				FHtsBuildingInstance Inst;
-				Inst.Kit = KitIdx;
-				Inst.Place = PlaceIdx;
-				Inst.Road = In.Net->Roads[S.Road].Uid;
-				Inst.Tier = K.Kind == EHtsBuildingKind::Stall ? 2 : ((bMarket || (bMain && S.Dc < 0.45 * Spec.RadiusM)) ? 0 : 1);
-				Inst.X = Cx; Inst.Y = Cy; Inst.Z = FloorZ;
-				Inst.bTerrace = bShelf; Inst.ShelfZ = bShelf ? ShelfZ : Lo; Inst.BlendM = static_cast<float>(BlendM);
-				Inst.YawDeg = FMath::UnwindDegrees(FMath::RadiansToDegrees(Yaw));
-				Inst.Sx = Sx; Inst.Sy = Sy; Inst.Sz = Sz;
-				ChooseLook(KitIdx, Rng, Inst);
-				Out.Instances.Add(Inst);
-				if (bShelf && FMath::Max(Hi - ShelfZ, ShelfZ - Lo) > 0.25) ++Rej.Terraced;
-				const int32 Q = Rects.Add(R);
-				RectZ.Add(bShelf ? ShelfZ : Mean);
-				const int32 I0 = CellOf(Cx - Radius), I1 = CellOf(Cx + Radius), J0 = CellOf(Cy - Radius), J1 = CellOf(Cy + Radius);
-				for (int32 J = J0; J <= J1; ++J) { for (int32 I = I0; I <= I1; ++I) Occupied.FindOrAdd(J * 100003 + I).Add(Q); }
-				MaxRadius = FMath::Max(MaxRadius, Radius);
+				if (Res < 0) break;
+				if (Res == 0) continue;
 				FRecentKits& Rec = RecentByRoadSide.FindOrAdd(S.Road * 2 + (Side > 0 ? 1 : 0));
 				Rec.Prev = Rec.Last; Rec.Last = KitIdx;
 				return true;
 			}
 			return false;
+		}
+
+		/**
+		 * The stepped terraces of a hill town: houses behind and beside the houses along the road, row on row up the slope. Every row stands on a shelf of its own at the height of the ground it is cut into;
+		 * the rows keep a gap for steps, stay within MaxRearM of a road and have the front of their parent. Returns the buildings set.
+		 */
+		int32 FillRows(int32 FirstInst, int32 PlaceIdx, const FHtsSettlementSpec& Spec, bool bPlain, bool bHilly, int32 Missing, FRng& Rng, FReject& Rej)
+		{
+			(void)Spec;
+			int32 Added = 0;
+			TArray<int32> Queue, Lvl;
+			for (int32 I = FirstInst; I < Out.Instances.Num(); ++I)
+			{
+				const FHtsBuildingKit& Kp = In.Kits[Out.Instances[I].Kit];
+				if (Kp.Kind != EHtsBuildingKind::House) continue;
+				Queue.Add(I); Lvl.Add(0);
+			}
+			for (int32 Q = 0; Q < Queue.Num() && Added < Missing; ++Q)
+			{
+				const FHtsBuildingInstance Par = Out.Instances[Queue[Q]];
+				const FHtsBuildingKit& Kp = In.Kits[Par.Kit];
+				double Pcx, Pcy, PAng, Phu, Phv;
+				FHtsBuildingAudit::Footprint(Kp, Par, Pcx, Pcy, PAng, Phu, Phv);
+				const double Ux = FMath::Cos(PAng), Uy = FMath::Sin(PAng);
+				const double Vx = -FMath::Sin(PAng), Vy = FMath::Cos(PAng);           // the front of the parent looks along +v: the rows go the other way
+				for (int32 Try = 0; Try < 5 && Added < Missing; ++Try)
+				{
+					// 0, 1: behind the parent (staggered), 2, 3: beside it, 4: behind again with the other stagger
+					const bool bRear = Try == 0 || Try == 1 || Try == 4;
+					if (bRear && Lvl[Q] >= Opt.MaxRows) continue;
+					const int32 KitIdx = ChooseKit(EHtsBuildingKind::House, bPlain, Par.Road, 1 + (Try & 1), Rng);
+					if (KitIdx == INDEX_NONE) break;
+					const FHtsBuildingKit& K = In.Kits[KitIdx];
+					FCand C;
+					C.KitIdx = KitIdx;
+					const double Sc = Rng.Range(K.ScaleMin, K.ScaleMax);
+					C.Sx = Sc * (1.0 + K.AspectJitter * (2.0 * Rng.Next() - 1.0));
+					C.Sy = Sc * (1.0 + K.AspectJitter * (2.0 * Rng.Next() - 1.0));
+					C.Sz = Sc * Rng.Range(0.97, 1.05);
+					C.Hu = K.HalfX * C.Sx; C.Hv = K.HalfY * C.Sy;
+					C.Yaw = PAng - FMath::DegreesToRadians(Kp.FrontYawDeg) + FMath::DegreesToRadians(K.FrontYawDeg + Rng.Range(-Opt.YawJitterDeg, Opt.YawJitterDeg));
+					C.Gap = Opt.BuildingGapM;
+					C.bShelf = K.bTerrace && Opt.bTerraces;
+					C.CoupleDist = 2.0 * In.Geo.LandscapeQuadM * 1.4143 + 0.3;
+					C.BaseExtra = C.bShelf ? 0.0 : -(Opt.RoadGapM - Opt.LightRoadGapM);
+					C.MaxCut = CutLimit(K, !bHilly);
+					C.RoadIdx = In.Net->FindRoad(Par.Road); if (C.RoadIdx < 0) C.RoadIdx = 0;
+					C.PlaceIdx = PlaceIdx;
+					C.MaxRear = Opt.MaxRearM;
+					const int32 NewLvl = bRear ? Lvl[Q] + 1 : Lvl[Q];
+					C.Tier = NewLvl >= 2 ? 2 : 1;
+					double Cx, Cy;
+					if (bRear)
+					{
+						const double D = Phv + C.Hv + Opt.BuildingGapM + Opt.RowStepM + Rng.Range(0.0, 1.5);
+						const double Stagger = (Try == 4 ? -1.0 : 1.0) * Rng.Range(0.0, 0.55) * (Phu + C.Hu);
+						Cx = Pcx - Vx * D + Ux * Stagger; Cy = Pcy - Vy * D + Uy * Stagger;
+					}
+					else
+					{
+						const double Sg = Try == 2 ? 1.0 : -1.0;
+						const double D = Phu + C.Hu + Opt.BuildingGapM + Rng.Range(0.0, 1.2);
+						Cx = Pcx + Sg * Ux * D; Cy = Pcy + Sg * Uy * D;
+					}
+					const int32 First = Out.Instances.Num();
+					const int32 SlopeBefore = Rej.Slope;
+					int32 Res = TryAt(Cx, Cy, C, Rng, Rej);
+					if (Res == 0 && Rej.Slope > SlopeBefore)
+					{
+						const int32 Small = SmallerKit(KitIdx, Rng);
+						if (Small != INDEX_NONE)
+						{
+							const FHtsBuildingKit& K2 = In.Kits[Small];
+							C.KitIdx = Small; C.Hu = K2.HalfX * C.Sx; C.Hv = K2.HalfY * C.Sy; C.MaxCut = CutLimit(K2, !bHilly);
+							C.Yaw = C.Yaw - FMath::DegreesToRadians(K.FrontYawDeg) + FMath::DegreesToRadians(K2.FrontYawDeg);
+							C.bShelf = K2.bTerrace && Opt.bTerraces;
+							Res = TryAt(Cx, Cy, C, Rng, Rej);
+						}
+					}
+					if (Res > 0)
+					{
+						++Added;
+						Queue.Add(First); Lvl.Add(NewLvl);
+					}
+				}
+			}
+			return Added;
+		}
+
+		/**
+		 * Stone retaining walls along the shelves: where the ground beside a shelf is higher than the shelf (a cut: the wall holds the hill back, its face looks at the building) or lower (a fill: the wall holds
+		 * the platform up, its face looks down the slope). One wall per run of samples along a side of the shelf; samples near another building's shelf, a road, water or the edge of the map are left out.
+		 */
+		TSet<int32> HillyPlaces;                           // the places that got the hill rules (their shelves get walls)
+
+		void BuildWalls(FHtsMeshCells& Walls)
+		{
+			if (!Out.FinalGround.IsValid()) return;
+			const FHtsHeightField& Orig = *In.Ground;
+			uint32 Seed = static_cast<uint32>(Opt.Seed) * 2654435761u;
+			const double Off = Opt.PadM + 0.15;
+			const FRect* Dummy = nullptr; (void)Dummy;
+			for (int32 Bi = 0; Bi < Out.Instances.Num(); ++Bi)
+			{
+				const FHtsBuildingInstance& B = Out.Instances[Bi];
+				if (!B.bTerrace || !Rects.IsValidIndex(Bi) || !HillyPlaces.Contains(B.Place)) continue;
+				const FRect& R = Rects[Bi];
+				// the four sides of the rectangle grown by Off; side k runs from corner k to corner k + 1, the outward normal is n
+				const double Hu = R.Hu + Off, Hv = R.Hv + Off;
+				const double Cu[4][2] = { { -Hu, -Hv }, { Hu, -Hv }, { Hu, Hv }, { -Hu, Hv } };
+				const double Nu[4][2] = { { 0.0, -1.0 }, { 1.0, 0.0 }, { 0.0, 1.0 }, { -1.0, 0.0 } };
+				for (int32 Side = 0; Side < 4; ++Side)
+				{
+					const double Len = FMath::Sqrt(FMath::Square(Cu[(Side + 1) % 4][0] - Cu[Side][0]) + FMath::Square(Cu[(Side + 1) % 4][1] - Cu[Side][1]));
+					const int32 N = FMath::Max(2, FMath::CeilToInt(Len / 2.0));
+					double Nwx, Nwy;
+					{
+						// outward normal in the world
+						const double Nx = Nu[Side][0] * R.Ca - Nu[Side][1] * R.Sa, Ny = Nu[Side][0] * R.Sa + Nu[Side][1] * R.Ca;
+						Nwx = Nx; Nwy = Ny;
+					}
+					int32 RunKind = 0;                             // 0 none, 1 cut, 2 fill
+					TArray<FVector3d> Foot;
+					TArray<FVector2d> Nrm;
+					TArray<double> Hs;
+					auto Flush = [&]()
+					{
+						if (RunKind != 0 && Foot.Num() >= 3)
+						{
+							const double RunLen = FVector2d::Distance(FVector2d(Foot[0].X, Foot[0].Y), FVector2d(Foot.Last().X, Foot.Last().Y));
+							if (RunLen >= 3.0)
+							{
+								Out.Stats.WallM += RunLen;
+								++Out.Stats.WallRuns;
+								// the ground under a straight wall changes slowly: keep only the points where the foot or the top leaves the straight line by more than 15 cm (the walls were 4.2 M triangles)
+								{
+									const int32 Np = Foot.Num();
+									TArray<int32> Keep;
+									Keep.Add(0);
+									int32 Anchor = 0;
+									for (int32 End = 2; End < Np; ++End)
+									{
+										bool bFits = true;
+										for (int32 Kk = Anchor + 1; Kk < End && bFits; ++Kk)
+										{
+											const double F = static_cast<double>(Kk - Anchor) / (End - Anchor);
+											const double T0 = Foot[Anchor].Z + Hs[Anchor], T1 = Foot[End].Z + Hs[End];
+											if (FMath::Abs(Foot[Kk].Z - FMath::Lerp(Foot[Anchor].Z, Foot[End].Z, F)) > 0.15 || FMath::Abs(Foot[Kk].Z + Hs[Kk] - FMath::Lerp(T0, T1, F)) > 0.15) bFits = false;
+										}
+										if (!bFits) { Keep.Add(End - 1); Anchor = End - 1; }
+									}
+									Keep.Add(Np - 1);
+									if (Keep.Num() < Np)
+									{
+										TArray<FVector3d> F2; TArray<FVector2d> N2; TArray<double> H2;
+										for (const int32 Kp : Keep) { F2.Add(Foot[Kp]); N2.Add(Nrm[Kp]); H2.Add(Hs[Kp]); }
+										Foot = MoveTemp(F2); Nrm = MoveTemp(N2); Hs = MoveTemp(H2);
+									}
+								}
+								FHtsFurniture::AddWall(Walls, Foot, Nrm, Hs, 0.55, Seed + static_cast<uint32>(Bi) * 7919u + static_cast<uint32>(Side));
+							}
+						}
+						RunKind = 0; Foot.Reset(); Nrm.Reset(); Hs.Reset();
+					};
+					for (int32 K = 0; K <= N; ++K)
+					{
+						const double T = static_cast<double>(K) / N;
+						const double U = FMath::Lerp(Cu[Side][0], Cu[(Side + 1) % 4][0], T), V = FMath::Lerp(Cu[Side][1], Cu[(Side + 1) % 4][1], T);
+						double Px, Py;
+						R.ToWorld(U, V, Px, Py);
+						const FRect Tiny(Px, Py, 0.0, 0.3, 0.3);
+						bool bOk = W.Roads.FirstViolation(Tiny, 0.4) == INDEX_NONE && W.Pads.FirstViolation(Tiny, 0.4) == INDEX_NONE && !W.InWater(Tiny, 0.4) && W.Landmarks.FirstViolation(Tiny) == INDEX_NONE
+							&& Px > Low + 2.0 && Px < Limit - 2.0 && Py > Low + 2.0 && Py < Limit - 2.0;
+						if (bOk)
+						{
+							// not inside the shelf of another building
+							const int32 I0 = CellOf(Px - 12.0), I1 = CellOf(Px + 12.0), J0 = CellOf(Py - 12.0), J1 = CellOf(Py + 12.0);
+							for (int32 J = J0; J <= J1 && bOk; ++J) for (int32 I = I0; I <= I1 && bOk; ++I)
+							{
+								const TArray<int32>* Cell = Occupied.Find(J * 100003 + I);
+								if (!Cell) continue;
+								for (const int32 Q : *Cell) { if (Q != Bi && PointRectDistance(Rects[Q], Px, Py) < Opt.PadM + 0.4) { bOk = false; break; } }
+							}
+						}
+						int32 Kind = 0;
+						double H = 0.0, FootZ = 0.0;
+						if (bOk)
+						{
+							const double Dz = Orig.At(Px + Nwx * 1.4, Py + Nwy * 1.4) - B.ShelfZ;
+							if (Dz >= Opt.WallMinM) { Kind = 1; FootZ = B.ShelfZ - 0.02; H = FMath::Min(Dz, Opt.WallMaxM); }
+							else if (Dz <= -Opt.WallMinM)
+							{
+								Kind = 2;
+								FootZ = FMath::Max(Orig.At(Px + Nwx * 0.9, Py + Nwy * 0.9), B.ShelfZ - Opt.WallMaxM);
+								H = B.ShelfZ + 0.1 - FootZ;
+							}
+						}
+						if (Kind != RunKind) Flush();
+						if (Kind == 0) continue;
+						RunKind = Kind;
+						Foot.Add(FVector3d(Px, Py, FootZ));
+						// the mass of a cut wall lies behind the face, uphill (outward); of a fill wall under the platform (inward)
+						Nrm.Add(Kind == 1 ? FVector2d(Nwx, Nwy) : FVector2d(-Nwx, -Nwy));
+						Hs.Add(FMath::Max(H, 0.4));
+					}
+					Flush();
+				}
+			}
 		}
 
 	private:
@@ -650,21 +959,30 @@ bool FHtsBuildingPlacer::Place(const FHtsBuildingInputs& In, const FHtsBuildingO
 			continue;
 		}
 		++St.PlacesWithRoad;
-		const int32 Want = WantOf(P, Spec, Opt);
+		const bool bPlain = P.Z * 10.0 < Opt.PlainAltitudeM;
+		const bool bHilly = !bPlain || B.PlaceSlope(P, Spec.RadiusM) >= Opt.HillSlope;
+		if (bHilly) B.HillyPlaces.Add(Pi);
+		const int32 Want = FMath::Min(Opt.MaxPerPlace, FMath::RoundToInt(WantOf(P, Spec, Opt) * (bHilly ? FMath::Max(Opt.HillBoost, 0.1) : 1.0)));
 		St.Wanted += Want;
 		for (FStation& S : Stations) S.Key = S.Dc * Rng.Range(0.75, 1.3);
 		Stations.Sort([](const FStation& A, const FStation& C) { return A.Key < C.Key; });
-		const bool bPlain = P.Z * 10.0 < Opt.PlainAltitudeM;
 		FReject Rej;
 		int32 Placed = 0;
+		const int32 FirstInst = Out.Instances.Num();
 		for (const FStation& S : Stations)
 		{
 			if (Placed >= Want) break;
 			const int32 First = Rng.Int(2) ? 1 : -1;
 			for (int32 Pass = 0; Pass < 2 && Placed < Want; ++Pass)
 			{
-				if (B.TryPlace(S, Pass == 0 ? First : -First, Pi, P, Spec, bPlain, Rng, Rej)) ++Placed;
+				if (B.TryPlace(S, Pass == 0 ? First : -First, Pi, P, Spec, bPlain, bHilly, Rng, Rej)) ++Placed;
 			}
+		}
+		if (bHilly && Opt.bRows && Opt.bTerraces && Placed < Want)
+		{
+			const int32 Rows = B.FillRows(FirstInst, Pi, Spec, bPlain, bHilly, Want - Placed, Rng, Rej);
+			Placed += Rows;
+			St.Rows += Rows;
 		}
 		St.Candidates += Rej.Tried;
 		St.RejOverlap += Rej.Overlap; St.RejRoad += Rej.Road; St.RejPad += Rej.Pad; St.RejWater += Rej.Water; St.RejLandmark += Rej.Landmark; St.RejSlope += Rej.Slope; St.RejCarve += Rej.Carve; St.RejEdge += Rej.Edge; St.RejCouple += Rej.Couple; St.Terraced += Rej.Terraced;
@@ -684,6 +1002,12 @@ bool FHtsBuildingPlacer::Place(const FHtsBuildingInputs& In, const FHtsBuildingO
 	}
 	for (const FHtsBuildingInstance& I : Out.Instances) { if (St.PerKit.IsValidIndex(I.Kit)) ++St.PerKit[I.Kit]; }
 	if (Opt.bTerraces) ApplyTerraces(In, Opt, Out);
+	if (Opt.bTerraces && Opt.bWalls)
+	{
+		Out.Walls = MakeShared<FHtsMeshCells>(In.Geo);
+		B.BuildWalls(*Out.Walls);
+		if (Out.Walls->TriangleCount() == 0) Out.Walls.Reset();
+	}
 	St.Seconds = FPlatformTime::Seconds() - T0;
 	UE_LOG(LogHtsWorldGen, Log, TEXT("buildings: %s"), *St.ToString());
 	return true;
