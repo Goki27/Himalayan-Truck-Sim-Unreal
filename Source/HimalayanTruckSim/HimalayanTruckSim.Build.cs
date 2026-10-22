@@ -9,7 +9,7 @@ public class HimalayanTruckSim : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicIncludePaths.Add(ModuleDirectory);   // includes are written from the module root: "Vehicle/HtsVehicleSim.h"
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "ProceduralMeshComponent" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "ProceduralMeshComponent", "Json" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "ChaosSolverEngine" });
 

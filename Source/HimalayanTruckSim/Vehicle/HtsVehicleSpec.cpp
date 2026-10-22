@@ -48,6 +48,52 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeMonal6x4(UObject* Outer)
 	return S;
 }
 
+UHtsVehicleSpec* UHtsVehicleSpec::MakeKraz250(UObject* Outer)
+{
+	UHtsVehicleSpec* S = NewObject<UHtsVehicleSpec>(Outer, TEXT("Spec_Kraz250"));
+	S->DisplayName = FText::FromString(TEXT("KrAZ-250 flatbed 6x4"));
+	S->bHasEngine = true;
+	S->KerbTonnes = 12.7f;
+	S->MaxCargoTonnes = 14.5f;
+	S->CogHeightEmpty = 1.25f;
+	S->CogHeightLoaded = 1.65f;
+	S->CogXEmpty = 0.75f;               // the engine and cab ahead of the tandem: about 36 % of the kerb weight on the steer axle
+	S->CogXLoaded = -0.55f;
+
+	// Unity rig report (hubs of Kraz250_report.json): front axle +3.389, tandem -1.530 / -2.981; the model runs from -4.88 to +4.70 m, 3.0 m wide with the mirrors
+	S->BodyBoxCentre = FVector(-1.85f, 0.f, 1.55f);     // frame, tank and flatbed with tarp
+	S->BodyBoxSize = FVector(6.6f, 2.5f, 1.1f);
+	S->CabBoxCentre = FVector(2.75f, 0.f, 2.0f);        // cab and bonnet
+	S->CabBoxSize = FVector(3.1f, 2.4f, 2.0f);
+
+	FHtsAxle Front;
+	Front.X = 3.389f; Front.HalfTrack = 1.0866f; Front.TyreRadius = 0.5468f; Front.TyreWidth = 0.329f;
+	Front.bSteered = true; Front.MaxSteerDeg = 36.f; Front.Travel = 0.22f; Front.AntiRoll = 0.8f;
+	FHtsAxle Mid;
+	Mid.X = -1.530f; Mid.HalfTrack = 1.033f; Mid.TyreRadius = 0.5461f; Mid.TyreWidth = 0.677f;
+	Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24f;
+	FHtsAxle Rear = Mid;
+	Rear.X = -2.981f;
+	S->Axles = { Front, Mid, Rear };
+
+	S->TyreGrip = 0.8f;
+	S->RollingResistance = 0.009f;
+	S->DragArea = 7.6f;
+
+	S->PeakTorqueNm = 1570.f; S->Horsepower = 400.f; S->bTurbo = true;      // YaMZ-7511 class V8 diesel
+	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1300.f; S->RatedRpm = 1900.f; S->RedlineRpm = 2200.f;
+	S->IdleTorqueFraction = 0.72f; S->FrictionTorqueFraction = 0.12f; S->RevUpTime = 1.5f;
+	S->TurboLag = 0.8f; S->TurboOffTorque = 0.65f;
+	S->GearRatios = { 11.2f, 7.9f, 5.6f, 4.0f, 2.9f, 2.05f, 1.45f, 1.0f, 0.75f };      // a 9-speed box: the 13-speed list of the tractor shifts too often for an unladen 12.7 t truck
+	S->ReverseRatio = 11.0f; S->FinalDrive = 5.11f; S->DrivetrainEfficiency = 0.87f; S->ShiftTime = 0.6f;
+	S->UpshiftRpm = 1850.f; S->UpshiftRpmLight = 1450.f; S->DownshiftRpm = 1000.f; S->ClutchEngageRpm = 850.f;
+	S->StartGear = 1; S->GovernorKmh = 85.f;
+
+	S->MaxBrakeDecelG = 0.40f; S->BrakeApplyTime = 0.5f; S->bABS = false; S->ParkingBrakeG = 0.3f;
+	S->EngineBrakeLevels = 3; S->ExhaustBrakeTorqueFraction = 0.7f;
+	return S;
+}
+
 UHtsVehicleSpec* UHtsVehicleSpec::MakeBox136(UObject* Outer)
 {
 	UHtsVehicleSpec* S = NewObject<UHtsVehicleSpec>(Outer, TEXT("Spec_Box136"));

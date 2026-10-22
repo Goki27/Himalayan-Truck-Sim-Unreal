@@ -174,6 +174,9 @@ public:
 	/** Monal 6x4 Day Cab (Unity artic_ct680 + CT680 rig report, 2026-10-17). */
 	static UHtsVehicleSpec* MakeMonal6x4(UObject* Outer);
 
+	/** KrAZ-250 flatbed with tarp, 6x4 (Unity Kraz250 rig report, the player truck of the first drive). */
+	static UHtsVehicleSpec* MakeKraz250(UObject* Outer);
+
 	/** 13.6 m box semi-trailer, tandem axle (Unity Trailer_Box136 report). */
 	static UHtsVehicleSpec* MakeBox136(UObject* Outer);
 

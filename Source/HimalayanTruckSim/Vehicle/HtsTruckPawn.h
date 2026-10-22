@@ -1,0 +1,106 @@
+// AHtsTruckPawn: a drivable truck. The physics body is a simulating Chaos body (welded collision boxes) that FHtsVehicleSim steps every
+// physics substep (wheels = traces, springs, tyres, drivetrain); this actor only creates the body, feeds the driver input and shows the
+// result (body mesh, six wheels that follow the sim, two cameras, a small HUD).
+// Vehicle space = actor space: X forward, Y right, Z up, origin on the ground under the truck at rest (the sim's convention).
+// The art (Kraz250 FBX of the Unity game) is modelled facing +Y with its left side at +X: the visual root is turned by -90 degrees yaw.
+// Input is polled from the player controller (keyboard / gamepad), no input assets are needed. Test drives without hands: Data/Generated/ue_drive_args.json.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "Vehicle/HtsVehicleSim.h"
+#include "HtsTruckPawn.generated.h"
+
+class UBoxComponent;
+class UStaticMeshComponent;
+class USceneComponent;
+class USpringArmComponent;
+class UCameraComponent;
+class UHtsVehicleSpec;
+
+UCLASS()
+class HIMALAYANTRUCKSIM_API AHtsTruckPawn : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AHtsTruckPawn();
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float Dt) override;
+
+	/** The tuning numbers; empty: the Kraz250 spec of the C++ factory. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck")
+	TObjectPtr<UHtsVehicleSpec> Spec;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck", meta = (ClampMin = "0", Units = "t"))
+	float CargoTonnes = 0.f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UBoxComponent> Hull;           // root, simulating
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UBoxComponent> HullBody;       // welded collision: frame and bed
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UBoxComponent> HullCab;        // welded collision: cab and bonnet
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<USceneComponent> VisualRoot;
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UStaticMeshComponent> BodyMesh;
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TArray<TObjectPtr<USceneComponent>> HubPivots;
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TArray<TObjectPtr<UStaticMeshComponent>> WheelMeshes;
+
+	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	TObjectPtr<USpringArmComponent> Arm;
+
+	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	TObjectPtr<UCameraComponent> ChaseCam;
+
+	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	TObjectPtr<UCameraComponent> CockpitCam;
+
+	/** Latest sim output (for the HUD). */
+	const FHtsVehicleOutput& GetOutput() const { return LastOutput; }
+	bool IsParkingBrakeOn() const { return Input.bParkingBrake; }
+	bool IsAutomatic() const { return Input.bAutomatic; }
+	bool IsWaitingForGround() const { return !bGroundReady; }
+
+	/** Stands the truck upright on the spot (Backspace / gamepad Y). */
+	void ResetUpright();
+
+private:
+	void BuildFromSpec();
+	void SetupSim();
+	bool FindGround(FVector& OutCm) const;
+	void ReadDriverInput(float Dt);
+	void RunTestScript(float Dt);
+	void UpdateWheels();
+	void SetCamera(bool bCockpit);
+	void LogTest(const TCHAR* Tag);
+
+	TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe> Sim;
+	FHtsDriverInput Input;
+	FHtsVehicleOutput LastOutput;
+	float SteerSmooth = 0.f;
+	bool bCockpitView = false;
+	bool bReverseMode = false;
+	bool bGroundReady = false;                 // the physics body is dormant until the ground under the truck has streamed in
+	float WaitedForGround = 0.f;
+
+	// hands-free test drive (Data/Generated/ue_drive_args.json: "script": [[t, throttle, brake, steer], ...], "log": "<file>")
+	bool bScript = false;
+	TArray<FVector4> Script;
+	FString LogFile;
+	double ScriptTime = 0.0, LastLog = -10.0;
+	bool bScriptDone = false;
+	TArray<float> ShotTimes;                   // "shots": [seconds, ...]: the game viewport is saved as a picture at these script times (Saved/Screenshots)
+	int32 NextShot = 0;
+};

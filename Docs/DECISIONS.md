@@ -6,6 +6,11 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-21
 
+**D31 Driving: the first truck drives on the new roads - our own C++ sim in a pawn, KrAZ-250, keyboard / gamepad, test script (2026-10-22)**
+- Producer: "after fixing the road work on the driving part". The physics core of the proof sprint (own wheel / spring / tyre / drivetrain sim on the Chaos physics thread, Docs/PROOF_SPRINT.md) got its pawn, the KrAZ meshes of the Unity game (FBX, six tyre pieces, a
+  pivot rebuilt in the pawn) and a game mode with a HUD: `Docs/DRIVING.md` has the controls, the files, the hands-free test drive and the first numbers. Found and fixed on the way: the tiny root box of the body touched the road and held the whole truck (collision off on it), a body that rests
+  on its springs falls asleep and is then not stepped (kept awake), and the map streams in after the spawn (the truck waits for the ground under it). Not a decision against Chaos Vehicles: that stays the fallback.
+
 **D30 Plugin: roads lead somewhere, nothing stands in a road, gaps between roads are paved - the road plugin owns all of it (2026-10-22)**
 - Producer, three pictures: white guard stones in the middle of the roads, grass and ferns in the road, bare holes inside junctions, "many roads go till the end and then they go nowhere", and "the road plugin must identify that no object
   stands in the road, trees or anything". Lesson: the plugin had widened 81,548 roads to truck widths (7.2 / 6.6 / 6.0 / 5.6 / 5.4 / 4.4 m) but the furniture script (`Tools/roads/barriers.py`) still read the RAW network with the old

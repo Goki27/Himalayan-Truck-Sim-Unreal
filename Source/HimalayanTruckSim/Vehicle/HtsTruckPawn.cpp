@@ -1,0 +1,338 @@
+#include "Vehicle/HtsTruckPawn.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "CollisionQueryParams.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "HAL/FileManager.h"
+#include "InputCoreTypes.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Vehicle/HtsVehiclePhysicsSubsystem.h"
+#include "Vehicle/HtsVehicleSpec.h"
+
+namespace
+{
+	// the Kraz250 rig report (Unity game): hub centres in vehicle space, cm (X forward, Y right, Z up); wheel order: front L, front R, middle L, middle R, rear L, rear R
+	const FVector KrazHubs[6] = {
+		FVector(338.93, -108.66, 54.68), FVector(338.94, 108.66, 54.68),
+		FVector(-153.03, -103.30, 54.61), FVector(-153.06, 103.30, 54.61),
+		FVector(-298.11, -103.30, 54.61), FVector(-298.14, 103.30, 54.61) };
+	const TCHAR* KrazWheelMesh[6] = { TEXT("Tyre_FL"), TEXT("Tyre_FR"), TEXT("Tyre_ML"), TEXT("Tyre_MR"), TEXT("Tyre_RL"), TEXT("Tyre_RR") };
+	const TCHAR* KrazFolder = TEXT("/Game/HimalayanTruckSim/Vehicles/Kraz250/");
+	constexpr float RadToDeg = 57.2957795f;
+}
+
+AHtsTruckPawn::AHtsTruckPawn()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+
+	// the body: a tiny simulating box at the origin (the actor origin = the vehicle origin on the ground), the real collision boxes are welded to it
+	Hull = CreateDefaultSubobject<UBoxComponent>(TEXT("Hull"));
+	Hull->SetBoxExtent(FVector(4.f, 4.f, 4.f));
+	Hull->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+	Hull->SetCollisionResponseToAllChannels(ECR_Ignore);     // the root box only carries the body: it sits on the ground and must not touch it (it dragged the whole truck)
+	Hull->SetSimulatePhysics(false);               // switched on in SetupSim, when the ground under the truck exists
+	Hull->SetEnableGravity(true);
+	Hull->SetLinearDamping(0.f);
+	Hull->SetAngularDamping(0.15f);
+	Hull->SetNotifyRigidBodyCollision(true);
+	RootComponent = Hull;
+
+	HullBody = CreateDefaultSubobject<UBoxComponent>(TEXT("HullBody"));
+	HullBody->SetupAttachment(Hull);
+	HullBody->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+	HullBody->BodyInstance.bAutoWeld = true;
+	HullBody->SetBoxExtent(FVector(330.f, 125.f, 55.f));
+	HullBody->SetRelativeLocation(FVector(-185.f, 0.f, 155.f));
+
+	HullCab = CreateDefaultSubobject<UBoxComponent>(TEXT("HullCab"));
+	HullCab->SetupAttachment(Hull);
+	HullCab->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+	HullCab->BodyInstance.bAutoWeld = true;
+	HullCab->SetBoxExtent(FVector(155.f, 120.f, 100.f));
+	HullCab->SetRelativeLocation(FVector(275.f, 0.f, 200.f));
+
+	// the art: modelled facing +Y with the left side at +X; the vehicle faces +X with the right side at +Y
+	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualRoot"));
+	VisualRoot->SetupAttachment(Hull);
+	VisualRoot->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+
+	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
+	BodyMesh->SetupAttachment(VisualRoot);
+	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BodyMesh->SetGenerateOverlapEvents(false);
+	BodyMesh->SetCastShadow(true);
+	{
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(*(FString(KrazFolder) + TEXT("Body.Body")));
+		if (Mesh.Succeeded()) BodyMesh->SetStaticMesh(Mesh.Object);
+	}
+
+	for (int32 i = 0; i < 6; ++i)
+	{
+		USceneComponent* Pivot = CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("HubPivot%d"), i));
+		Pivot->SetupAttachment(Hull);
+		Pivot->SetRelativeLocation(KrazHubs[i]);
+		HubPivots.Add(Pivot);
+		UStaticMeshComponent* W = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Wheel%d"), i));
+		W->SetupAttachment(Pivot);
+		W->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+		W->SetRelativeLocation(-KrazHubs[i]);         // the tyre meshes keep the pivot at the model origin: pulled back so that the pivot is the hub
+		W->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		W->SetGenerateOverlapEvents(false);
+		static const FString Folder(KrazFolder);
+		ConstructorHelpers::FObjectFinder<UStaticMesh> Finder(*(Folder + KrazWheelMesh[i] + TEXT(".") + KrazWheelMesh[i]));
+		if (Finder.Succeeded()) W->SetStaticMesh(Finder.Object);
+		WheelMeshes.Add(W);
+	}
+
+	// cameras: a chase camera on a spring arm (follows the heading, not the pitch or roll of the body) and the driver's eye (Loc_CamEye of the rig report: 2.05 m ahead, 0.55 m left, 2.45 m up)
+	Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
+	Arm->SetupAttachment(Hull);
+	Arm->SetRelativeLocation(FVector(0.f, 0.f, 280.f));
+	Arm->SetRelativeRotation(FRotator(-11.f, 0.f, 0.f));
+	Arm->TargetArmLength = 1450.f;
+	Arm->bDoCollisionTest = false;
+	Arm->bInheritPitch = false;
+	Arm->bInheritRoll = false;
+	Arm->bInheritYaw = true;
+	Arm->bEnableCameraRotationLag = true;
+	Arm->CameraRotationLagSpeed = 5.f;
+	Arm->bEnableCameraLag = true;
+	Arm->CameraLagSpeed = 12.f;
+	ChaseCam = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCam"));
+	ChaseCam->SetupAttachment(Arm, USpringArmComponent::SocketName);
+	ChaseCam->FieldOfView = 72.f;
+	CockpitCam = CreateDefaultSubobject<UCameraComponent>(TEXT("CockpitCam"));
+	CockpitCam->SetupAttachment(Hull);
+	CockpitCam->SetRelativeLocation(FVector(205.f, -55.f, 245.f));
+	CockpitCam->FieldOfView = 80.f;
+	CockpitCam->SetAutoActivate(false);
+	AutoPossessPlayer = EAutoReceiveInput::Disabled;
+
+	Input.bParkingBrake = true;
+}
+
+void AHtsTruckPawn::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!Spec) Spec = UHtsVehicleSpec::MakeKraz250(this);
+	BuildFromSpec();
+
+	// hands-free test drive
+	const FString ArgFile = FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json");
+	FString Text;
+	if (FFileHelper::LoadFileToString(Text, *ArgFile))
+	{
+		TSharedPtr<FJsonObject> Root;
+		if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid())
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+			if (Root->TryGetArrayField(TEXT("script"), Rows))
+			{
+				for (const TSharedPtr<FJsonValue>& R : *Rows)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = R->AsArray();
+					if (A.Num() >= 4) Script.Add(FVector4(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber(), A[3]->AsNumber()));
+				}
+				Script.Sort([](const FVector4& A, const FVector4& B) { return A.X < B.X; });
+				Root->TryGetStringField(TEXT("log"), LogFile);
+				const TArray<TSharedPtr<FJsonValue>>* Shots = nullptr;
+				if (Root->TryGetArrayField(TEXT("shots"), Shots)) { for (const TSharedPtr<FJsonValue>& V : *Shots) ShotTimes.Add(static_cast<float>(V->AsNumber())); ShotTimes.Sort(); }
+				bScript = Script.Num() > 0;
+				if (bScript) { Input.bParkingBrake = false; LogTest(TEXT("START")); }
+			}
+		}
+	}
+}
+
+void AHtsTruckPawn::BuildFromSpec()
+{
+	const UHtsVehicleSpec& S = *Spec;
+	HullBody->SetRelativeLocation(S.BodyBoxCentre * 100.0);
+	HullBody->SetBoxExtent(S.BodyBoxSize * 50.0);
+	if (S.CabBoxSize.IsNearlyZero()) HullCab->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	else { HullCab->SetRelativeLocation(S.CabBoxCentre * 100.0); HullCab->SetBoxExtent(S.CabBoxSize * 50.0); }
+
+}
+
+void AHtsTruckPawn::SetupSim()
+{
+	const UHtsVehicleSpec& S = *Spec;
+	const float CargoShare = S.MaxCargoTonnes > 0.f ? FMath::Clamp(CargoTonnes / S.MaxCargoTonnes, 0.f, 1.f) : 0.f;
+	const float MassKg = (S.KerbTonnes + FMath::Min(CargoTonnes, S.MaxCargoTonnes)) * 1000.f;
+	const FVector Cog(FMath::Lerp(S.CogXEmpty, S.CogXLoaded, CargoShare), 0.f, FMath::Lerp(S.CogHeightEmpty, S.CogHeightLoaded, CargoShare));
+	Hull->SetSimulatePhysics(true);
+	Hull->SetMassOverrideInKg(NAME_None, MassKg, true);
+	FBodyInstance* BI = Hull->GetBodyInstance();
+	if (BI)
+	{
+		// the centre of mass where the spec has it (the welded boxes would put it somewhere between them)
+		const FVector Current = GetActorTransform().InverseTransformPosition(BI->GetCOMPosition());
+		BI->COMNudge += (Cog * 100.0 - Current);
+		BI->UpdateMassProperties();
+	}
+
+	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S);
+	Sim->SetIgnoredActors({ this });
+	Sim->SetMassLayout(MassKg, Cog);
+	if (BI) Sim->SetProxy(BI->GetPhysicsActor());
+	if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Register(Sim);
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z, BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"));
+}
+
+void AHtsTruckPawn::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Sim.IsValid() && GetWorld())
+	{
+		if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Unregister(Sim);
+	}
+	Sim.Reset();
+	Super::EndPlay(Reason);
+}
+
+bool AHtsTruckPawn::FindGround(FVector& OutCm) const
+{
+	if (!GetWorld()) return false;
+	const FVector P = GetActorLocation();
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsTruckGround), false);
+	Q.AddIgnoredActor(this);
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, 600000.0), FVector(P.X, P.Y, -80000.0), ECC_Visibility, Q)) return false;
+	OutCm = Hit.ImpactPoint;
+	return true;
+}
+
+void AHtsTruckPawn::SetCamera(bool bCockpit)
+{
+	bCockpitView = bCockpit;
+	ChaseCam->SetActive(!bCockpit);
+	CockpitCam->SetActive(bCockpit);
+}
+
+void AHtsTruckPawn::ResetUpright()
+{
+	FRotator R = GetActorRotation();
+	R.Pitch = 0.f; R.Roll = 0.f;
+	SetActorLocationAndRotation(GetActorLocation() + FVector(0.f, 0.f, 120.f), R, false, nullptr, ETeleportType::TeleportPhysics);
+	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+}
+
+void AHtsTruckPawn::ReadDriverInput(float Dt)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC) return;
+	auto Down = [&](const FKey& K) { return PC->IsInputKeyDown(K); };
+	const float Speed = LastOutput.SpeedMs;
+	const float Throttle = FMath::Max(Down(EKeys::W) || Down(EKeys::Up) ? 1.f : 0.f, PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis));
+	const float Brake = FMath::Max(Down(EKeys::S) || Down(EKeys::Down) ? 1.f : 0.f, PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis));
+	float Axis = (Down(EKeys::D) || Down(EKeys::Right) ? 1.f : 0.f) - (Down(EKeys::A) || Down(EKeys::Left) ? 1.f : 0.f);
+	if (FMath::Abs(Axis) < 0.01f) Axis = PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
+	// at speed the lock comes in: full lock at walking pace, a third at 20 m/s
+	const float Limit = 1.f / (1.f + FMath::Square(FMath::Abs(Speed) / 11.f));
+	const float Target = Axis * FMath::Max(0.12f, Limit);
+	const float Rate = FMath::Abs(Axis) > 0.01f ? 1.8f : 3.2f;
+	SteerSmooth = FMath::FInterpConstantTo(SteerSmooth, Target, Dt, Rate);
+
+	Input.Throttle = Throttle;
+	Input.Brake = Brake;
+	Input.Steer = SteerSmooth;
+	if (Throttle > 0.05f) Input.bParkingBrake = false;
+	if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) Input.bParkingBrake = !Input.bParkingBrake;
+	if (PC->WasInputKeyJustPressed(EKeys::R) && FMath::Abs(Speed) < 1.5f)
+	{
+		bReverseMode = !bReverseMode;
+		Input.ForceGear = bReverseMode ? -1 : FMath::Max(1, Spec ? Spec->StartGear : 2);
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::T)) Input.bAutomatic = !Input.bAutomatic;
+	Input.ShiftRequest = (PC->WasInputKeyJustPressed(EKeys::E) ? 1 : 0) - (PC->WasInputKeyJustPressed(EKeys::Q) ? 1 : 0);
+	Input.EngineBrakeLevel = Down(EKeys::LeftShift) ? 2 : 0;
+	if (PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)) SetCamera(!bCockpitView);
+	if (PC->WasInputKeyJustPressed(EKeys::BackSpace) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right)) ResetUpright();
+}
+
+void AHtsTruckPawn::LogTest(const TCHAR* Tag)
+{
+	if (LogFile.IsEmpty()) return;
+	const FVector P = GetActorLocation() * 0.01;
+	const FRotator R = GetActorRotation();
+	int32 Contact = 0;
+	for (const FHtsWheelOutput& W : LastOutput.Wheels) Contact += W.bContact ? 1 : 0;
+	FString Comp;
+	for (const FHtsWheelOutput& W : LastOutput.Wheels) Comp += FString::Printf(TEXT(" %.2f/%.0fk"), W.Compression, W.Load * 0.001f);
+	const FString Line = FString::Printf(TEXT("%s t %.2f pos %.2f %.2f %.2f yaw %.1f pitch %.1f roll %.1f | speed %.2f m/s %.1f km/h rpm %.0f gear %d grounded %d/%d grade %.1f %% throttle %.2f brake %.2f steer %.2f | drive %.0f N brake %.0f N resist %.0f N steps %lld | comp/load%s"),
+		Tag, ScriptTime, P.X, P.Y, P.Z, R.Yaw, R.Pitch, R.Roll, LastOutput.SpeedMs, LastOutput.SpeedMs * 3.6f, LastOutput.EngineRpm, LastOutput.Gear, Contact, LastOutput.Wheels.Num(), LastOutput.GradePct,
+		Input.Throttle, Input.Brake, Input.Steer, LastOutput.DriveN, LastOutput.BrakeN, LastOutput.ResistN, LastOutput.Steps, *Comp);
+	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+
+void AHtsTruckPawn::RunTestScript(float Dt)
+{
+	ScriptTime += Dt;
+	FVector4 Cur(0, 0, 1, 0);
+	for (const FVector4& Row : Script) { if (Row.X <= ScriptTime) Cur = Row; else break; }
+	Input.Throttle = Cur.Y; Input.Brake = Cur.Z; Input.Steer = Cur.W;
+	if (ScriptTime - LastLog >= 0.5) { LastLog = ScriptTime; LogTest(TEXT("DRIVE")); }
+	if (NextShot < ShotTimes.Num() && ScriptTime >= ShotTimes[NextShot])
+	{
+		++NextShot;
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(FString::Printf(TEXT("HighResShot 1920x1080")));
+		LogTest(TEXT("SHOT"));
+	}
+	if (!bScriptDone && ScriptTime > Script.Last().X) { bScriptDone = true; LogTest(TEXT("DONE")); }
+}
+
+void AHtsTruckPawn::UpdateWheels()
+{
+	if (!Sim.IsValid()) return;
+	const int32 N = FMath::Min3(Sim->NumWheels(), HubPivots.Num(), LastOutput.Wheels.Num());
+	for (int32 i = 0; i < N; ++i)
+	{
+		const FHtsWheelOutput& Wo = LastOutput.Wheels[i];
+		const FHtsAxle& Ax = Spec->Axles[i / 2];
+		const FVector Hub = Sim->HubRestLocal(i) * 100.0;
+		const float Up = (Wo.Compression - Ax.Travel * 0.5f) * 100.f;              // 0 = at rest, > 0 = the wheel is pushed up into the body
+		HubPivots[i]->SetRelativeLocation(Hub + FVector(0.f, 0.f, FMath::Clamp(Up, -30.f, 30.f)));
+		HubPivots[i]->SetRelativeRotation(FRotator(-Wo.SpinAngle * RadToDeg, Wo.SteerRad * RadToDeg, 0.f));
+	}
+}
+
+void AHtsTruckPawn::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	if (!bGroundReady)
+	{
+		// the map streams in around the truck: it waits, frozen, until the ground (road, landscape) under it answers a trace, then it is set down on it
+		WaitedForGround += Dt;
+		FVector G;
+		if (WaitedForGround > 0.5f && FindGround(G))
+		{
+			bGroundReady = true;
+			SetActorLocation(G + FVector(0.0, 0.0, 95.0), false, nullptr, ETeleportType::TeleportPhysics);
+			SetupSim();
+			UE_LOG(LogTemp, Log, TEXT("HtsTruck: ground found after %.1f s at z %.1f m"), WaitedForGround, G.Z * 0.01);
+		}
+		return;
+	}
+	if (!Sim.IsValid()) return;
+	LastOutput = Sim->ReadOutput();
+	if (bScript) RunTestScript(Dt);
+	else ReadDriverInput(Dt);
+	Sim->PushInput(Input);
+	Hull->WakeRigidBody();                        // a body that rests on its springs falls asleep, and a sleeping body is not stepped by the sim
+	Input.ShiftRequest = 0;
+	Input.ForceGear = INT32_MIN;
+	UpdateWheels();
+}

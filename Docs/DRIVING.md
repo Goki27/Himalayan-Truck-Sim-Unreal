@@ -1,0 +1,33 @@
+# Driving - the first drivable truck (2026-10-22)
+
+The KrAZ-250 flatbed drives on the roads of the Kumaon / Uttarakhand map in the editor: press **Play** (the map's game mode is `HtsDriveGameMode`).
+The truck is put down on the state road west of Haldwani (game metres 516 / 4197, heading -176 degrees); it waits, frozen, until the ground under it has streamed in, then sits down on its springs.
+
+## Controls
+| key | action |
+|---|---|
+| W / Up, gamepad right trigger | throttle (the parking brake comes off) |
+| S / Down, gamepad left trigger | service brake; held at a stop the automatic box selects reverse and the pedals swap |
+| A / D / arrows, gamepad left stick | steering (full lock at walking pace, a third of it at 20 m/s) |
+| Space | parking brake on / off |
+| R | reverse / forward when stopped |
+| T | automatic / manual box; E / Q shift up / down |
+| Left Shift | exhaust brake |
+| C | camera: chase / driver's eye |
+| Backspace, gamepad Y | stand the truck upright on the spot |
+
+## What is where
+- `Source/HimalayanTruckSim/Vehicle/HtsVehicleSim.*` - the physics (wheel traces, springs, tyres, drivetrain), stepped on the Chaos physics thread every substep. `HtsVehicleSpec.*` holds every tuning number (`MakeKraz250` is the first truck).
+- `HtsTruckPawn.*` - the pawn: a tiny simulating box at the vehicle origin with the collision boxes welded to it, the KrAZ body and six wheels (tyres follow the sim: compression, steering, spin), a spring-arm chase camera and the driver's eye (`Loc_CamEye` of the rig report), polled keyboard / gamepad input, the hands-free test script. It waits for the ground (a trace under it) before the physics starts, and keeps the body awake (a sleeping body is not stepped).
+- `HtsDriveGameMode.*` - the spawn spot (`Data/Generated/ue_drive_args.json`: `x`, `y` in game metres, `yaw`, `cargo` in tonnes) and the HUD (speed, gear, rpm, grade, wheels on the ground, keys).
+- Art: `/Game/HimalayanTruckSim/Vehicles/Kraz250/` (FBX of the Unity game, imported as separate static meshes: Body and Tyre_FL .. Tyre_RR; the art faces +Y with its left side at +X, the pawn turns it by -90 degrees).
+
+## Hands-free test drive (no keyboard)
+Put `"script": [[t, throttle, brake, steer], ...]`, `"log": "<file>"` and optionally `"shots": [seconds, ...]` into `Data/Generated/ue_drive_args.json` and press Play (`Tools/kumaon/ue_run.py` with `LevelEditorSubsystem.editor_request_begin_play()`): the pawn drives the script, writes a line every 0.5 s (position, attitude, speed, rpm, gear, wheels on the ground, load and compression of every wheel) and saves the game view as a picture at the shot times (Saved/Screenshots/WindowsEditor). **Remove the `script` key afterwards**, or every Play is a scripted drive.
+
+## First numbers (road 270463, unladen 12.7 t)
+Full throttle: 11 km/h after 2.5 s, 21 km/h after 5.5 s, 33 km/h after 10 s (9-speed box, 0.6 s shifts); a turn at 33 km/h with 0.35 steer gives 17 degrees of yaw per second; braking at 0.5 stops 9 m/s in 3 s. The wheels stay on the ground (6 / 6) on the road; off the road on a cross slope the body rolls 10-15 degrees (the anti-roll bars are not tuned yet).
+
+## Open
+- ride on the "poor" roads (potholes) is rough: wheel loads jump between 0 and 200 kN, the suspension damping and the bump stops want tuning; engine sound, steering wheel and gauges, trailers, the Magirus and the dump / mixer / tanker variants, a menu to choose truck and cargo.
+- the gearbox is the first simple port of the Unity logic; the start of a 14 t load on a slope has not been tried.
