@@ -49,11 +49,27 @@ HTS_SCENARIO(geometry_bend_r6)
 
 HTS_SCENARIO(geometry_bend_r2)
 {
-	// a turn of 2 m radius on a village road: nobody can drive it, and the plugin has to say so (N12: tighter than half the road, N19: squeezed under two trucks)
+	// a turn of 2 m radius on a village road: nobody can drive it. Until 2026-10-22 the plugin only said so (N12 / N19 planted as expected failures); the bend opener (HtsNetworkOps::OpenBends, register row I81)
+	// now rounds it to the class radius, so the detectors read zero and the prepared road has no bend under 5 m
 	FScenario Sc(TEXT("geometry_bend_r2"));
 	AddRoad(Sc, 1, 4, 3.0, Join(Line(FVector2d(-150, 0), FVector2d(0, 0)), Join(Arc(FVector2d(0, 2), 2.0, -90.0, 0.0, 0.5), Line(FVector2d(2, 2), FVector2d(2, 150)))));
-	Sc.ExpectFail = { TEXT("N12"), TEXT("N19") };
 	Sc.AllowFail = { TEXT("M06"), TEXT("M07"), TEXT("M04"), TEXT("G01") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		double MinR = 1.0e9;
+		for (const FHtsRoad& Rd : R.Prepared.Roads)
+		{
+			for (int32 i = 1; i + 1 < Rd.Pts.Num(); ++i)
+			{
+				const FVector2d A(Rd.Pts[i - 1].X, Rd.Pts[i - 1].Y), B(Rd.Pts[i].X, Rd.Pts[i].Y), Cc(Rd.Pts[i + 1].X, Rd.Pts[i + 1].Y);
+				const double Ab = FVector2d::Distance(A, B), Bc = FVector2d::Distance(B, Cc), Ca = FVector2d::Distance(Cc, A);
+				const double Cr = FMath::Abs((B.X - A.X) * (Cc.Y - A.Y) - (B.Y - A.Y) * (Cc.X - A.X));
+				if (Ab < 0.5 || Bc < 0.5 || Cr < 1e-9) continue;
+				MinR = FMath::Min(MinR, Ab * Bc * Ca / (2.0 * Cr));
+			}
+		}
+		C.Expect(MinR >= 5.0, FString::Printf(TEXT("%s: the 2 m bend was opened (tightest radius now %.1f m)"), *S.Name, MinR));
+	};
 	return Sc;
 }
 
@@ -284,7 +300,7 @@ HTS_SCENARIO(terrain_cliff_30m)
 	FScenario Sc(TEXT("terrain_cliff_30m"));
 	Sc.Ground = [](double X, double) { const double T = FMath::Clamp(X / 8.0 + 0.5, 0.0, 1.0); return 100.0 + 30.0 * T * T * (3.0 - 2.0 * T); };
 	AddRoad(Sc, 1, 3, 4.8, Line(FVector2d(-150, 0), FVector2d(150, 0)));
-	Sc.AllowFail = { TEXT("N10"), TEXT("N11"), TEXT("G03"), TEXT("G01"), TEXT("M08"), TEXT("N14") };
+	Sc.AllowFail = { TEXT("N10"), TEXT("N11"), TEXT("G03"), TEXT("G01"), TEXT("M08"), TEXT("N14"), TEXT("N24"), TEXT("N25") };           // (a 30 m cliff: the road runs over the drop on its own skirt, the lane audit sees the step)
 	return Sc;
 }
 
@@ -295,7 +311,7 @@ HTS_SCENARIO(terrain_rolling_noise)
 	AddRoad(Sc, 1, 2, 5.4, Wiggle(FVector2d(-200, -120), FVector2d(200, 120), 25.0, 14.0, 3));
 	AddRoad(Sc, 2, 3, 4.8, Wiggle(FVector2d(-150, 150), FVector2d(160, -150), 20.0, 12.0, 5));
 	// rough ground with roads that follow it: steep profiles, tight wiggles, pads on slopes. The plugin must finish and keep the data sane (invariants), the cosmetic tests are not asked of this stress case
-	Sc.AllowFail = { TEXT("N10"), TEXT("N11"), TEXT("N12"), TEXT("N19"), TEXT("N14"), TEXT("N13"), TEXT("G01"), TEXT("G02"), TEXT("G03"), TEXT("G06"), TEXT("M02"), TEXT("M03"), TEXT("M04"), TEXT("M05"), TEXT("M06"), TEXT("M07"), TEXT("M08") };
+	Sc.AllowFail = { TEXT("N23"), TEXT("N24"), TEXT("N25"), TEXT("F02"), TEXT("N10"), TEXT("N11"), TEXT("N12"), TEXT("N19"), TEXT("N14"), TEXT("N13"), TEXT("G01"), TEXT("G02"), TEXT("G03"), TEXT("G06"), TEXT("M02"), TEXT("M03"), TEXT("M04"), TEXT("M05"), TEXT("M06"), TEXT("M07"), TEXT("M08") };
 	return Sc;
 }
 

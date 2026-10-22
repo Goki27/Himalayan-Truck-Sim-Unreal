@@ -338,6 +338,16 @@ int32 HtsNetworkOps::OpenBends(FHtsRoadNetwork& Net, const FHtsBendOptions& Opt,
 			P = Next;
 		}
 
+		{
+			// never tighter than the data had it: smoothing a half circle between two fixed ends can leave a corner at the seam (a hairpin of 6 m radius came out with 2 m); the road then stays as it is
+			double MinOrig = 1e9, MinNew = 1e9;
+			for (int32 i = 1; i + 1 < M; ++i)
+			{
+				MinOrig = FMath::Min(MinOrig, Radius3(Orig[i - 1], Orig[i], Orig[i + 1]));
+				MinNew = FMath::Min(MinNew, Radius3(P[i - 1], P[i], P[i + 1]));
+			}
+			if (MinNew < MinOrig - 0.05) { ++Stats.StillTight; continue; }
+		}
 		if (bClamped) { ++Stats.StillTight; continue; }         // the bend cannot be opened within the shift limit (a hairpin whose legs are too close): the road stays as the data has it, a clamped point would leave a kink
 		bool bStill = false;
 		for (int32 i = 1; i + 1 < M && !bStill; ++i) bStill = Free[i] && Radius3(P[i - 1], P[i], P[i + 1]) < Rmin * 0.9;
