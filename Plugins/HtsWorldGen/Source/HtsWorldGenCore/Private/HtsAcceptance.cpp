@@ -1,8 +1,10 @@
 #include "HtsAcceptance.h"
+#include "HtsFurniture.h"
 
 #include "HtsGeoRef.h"
 #include "HtsMath.h"
 #include "HtsRoadClasses.h"
+#include "HtsRoadGraph.h"
 #include "HtsWorldGenCore.h"
 #include "Misc/FileHelper.h"
 
@@ -90,6 +92,8 @@ bool FHtsAcceptanceReport::WriteMarkdown(const FString& File) const
 
 void FHtsAcceptance::SetMaxExamples(int32 N) { GMaxExamples = FMath::Clamp(N, 1, 1000000); }
 
+int32 FHtsAcceptance::GetMaxExamples() { return GMaxExamples; }
+
 void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& Out, FHtsQualityReport* Q)
 {
 	Out = FHtsAcceptanceReport();
@@ -157,12 +161,41 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 					for (const TPair<int32, int32>& E : *L) { if (E.Key != r && FVector2d::Distance(HtsXy(P), HtsXy(Net.Roads[E.Key].Pts[E.Value == 0 ? 0 : Net.Roads[E.Key].Pts.Num() - 1])) < 1.5) { bTouch = true; break; } }
 				}
 				if (bTouch) continue;
-				if (IsDeckRoad(R)) Deck.Hit(P, FString::Printf(TEXT("%s road %d: a bridge or tunnel ends in the open"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid), R.Uid);
-				else if (R.Cls <= 2) Main.Hit(P, FString::Printf(TEXT("%s road %d ends in the open (a main road should lead somewhere)"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid), R.Uid);
+				if (IsDeckRoad(R))
+				{
+					// a tunnel end under the hill (the ground covers the tube) is closed by an end wall: nothing ends in the open there
+					if (R.bTunnel && In.Natural && In.Natural->IsValid() && In.Natural->At(P.X, P.Y) - P.Z >= 6.2) continue;
+					Deck.Hit(P, FString::Printf(TEXT("%s road %d: a bridge or tunnel ends in the open"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid), R.Uid);
+				}
+				else if (R.Cls <= 2 && !(In.Destinations && In.Destinations->Contains(P.X, P.Y))) Main.Hit(P, FString::Printf(TEXT("%s road %d ends in the open (a main road should lead somewhere)"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid), R.Uid);
 			}
 		}
 		Finish(Out, Q, TEXT("N06"), TEXT("network"), TEXT("no main road (class 0-2) ends in the open"), Main.Count, 0, TEXT("ends"), false, Main, 2, TEXT("free_end"));
 		Finish(Out, Q, TEXT("N07"), TEXT("network"), TEXT("no bridge or tunnel ends in the open"), Deck.Count, 0, TEXT("ends"), false, Deck, 3, TEXT("deck_end"));
+	}
+	if (In.Destinations)
+	{
+		// a road of any class that runs out in the open, away from every place of the map and from the border of the landscape, leads nowhere
+		FHits Lost;
+		TArray<FHtsLostEnd> Ends;
+		HtsNetworkOps::FindLostEnds(Net, In.Destinations, Ends);
+		for (const FHtsLostEnd& E : Ends)
+		{
+			if (E.bDestination || E.bDeck) continue;
+			Lost.Hit(E.P, FString::Printf(TEXT("%s road %d runs out in the open after %.0f m, no place of the map is near (it leads nowhere)"), *FHtsRoadClasses::Get(E.Cls).Name, E.Uid, E.RoadM), E.Uid);
+		}
+		Finish(Out, Q, TEXT("N21"), TEXT("network"), TEXT("no road of any class leads nowhere (an end in the open, away from every place of the map)"), Lost.Count, 0, TEXT("ends"), false, Lost, 2, TEXT("lost_end"));
+	}
+	if (In.Furniture && In.Cells)
+	{
+		// nothing of the roadside furniture (guard stones, parapets, rails, walls) stands on the surface of a road: the check reads the finished furniture and the finished road cells, not the code that built them
+		FHits H;
+		TArray<FVector3d> At;
+		static const TArray<FVector3d> NoEnds;
+		const int32 N = FHtsFurniture::AuditOnRoad(*In.Furniture, *In.Cells, In.FurnitureEnds ? *In.FurnitureEnds : NoEnds, At, 100000);
+		for (const FVector3d& P : At) H.Hit(P, TEXT("a piece of furniture stands on the surface of a road"), -1);
+		H.Count = N;
+		Finish(Out, Q, TEXT("F01"), TEXT("furniture"), TEXT("no piece of roadside furniture stands on a road surface (triangles)"), N, 0, TEXT("triangles"), false, H, 3, TEXT("furniture_on_road"));
 	}
 	if (In.Mesh)
 	{
@@ -369,7 +402,7 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 						const double Ta = Cross(HtsXy(Q0) - HtsXy(P0), D2) / Den, Tb = Cross(HtsXy(Q0) - HtsXy(P0), D1) / Den;
 						if (Ta < -1e-9 || Ta >= 1.0 - 1e-9 || Tb < -1e-9 || Tb >= 1.0 - 1e-9) continue;          // half open: a crossing at a vertex of a road or of a river is found once, not never
 						const double Zr = Q0.Z + (Q1.Z - Q0.Z) * Tb, Zw = P0.Z + (P1.Z - P0.Z) * Ta;
-						if (Zr < Zw + 3.0 && Zr > Zw - 8.0) River.Hit(FVector3d(P0.X + D1.X * Ta, P0.Y + D1.Y * Ta, Zr), FString::Printf(TEXT("road %d crosses river %s without a bridge (road %.1f m, water %.1f m)"), R.Uid, *Rv.Name, Zr, Zw), R.Uid);
+						if (Zr < Zw + HtsWaterWindowUpM && Zr > Zw - 8.0) River.Hit(FVector3d(P0.X + D1.X * Ta, P0.Y + D1.Y * Ta, Zr), FString::Printf(TEXT("road %d crosses river %s without a bridge (road %.1f m, water %.1f m)"), R.Uid, *Rv.Name, Zr, Zw), R.Uid);
 					}
 				}
 			}
@@ -380,6 +413,151 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		FHits H;
 		for (const FHtsRoad& R : Net.Roads) for (const FVector3d& P : R.Pts) { if (P.X < Lo || P.X > Hi || P.Y < Lo || P.Y > Hi) { H.Hit(P, FString::Printf(TEXT("road %d leaves the landscape"), R.Uid), R.Uid); break; } }
 		Finish(Out, Q, TEXT("N17"), TEXT("network"), TEXT("every road lies inside the landscape"), H.Count, 0, TEXT("roads"), true, H, 3, TEXT("outside"));
+	}
+	// ======================================================================================= network: the bridges OpenStreetMap knows
+	if (In.Carve && In.OsmBridges && In.OsmBridges->bEnabled && In.Carve->OsmBridges.Num() > 0)
+	{
+		// N20: an OSM bridge of MinRealM real metres or more that lies on a road of the game (its middle within 2 m of a ground road of its class group that goes the way it goes) is a deck: the road there must not be
+		// an ordinary road (register row I54). And a deck made for an OSM bridge is at least as long as the minimum of its class (a real 20 m bridge is 1 m at 1:19), unless the road it lies on ends at both of its
+		// ends in a junction, a dead end or another structure (a piece of road that is shorter than the minimum is as long as it can be).
+		const FHtsOsmBridgeOptions& Ob = *In.OsmBridges;
+		auto Group = [](int32 Cls) { return Cls <= 1 ? FMath::Max(Cls, 0) : (Cls <= 3 ? 2 : 3); };
+		const double TightM = 2.0, CosTurn = FMath::Cos(FMath::DegreesToRadians(Ob.MaxTurnDeg));
+		FHits H;
+		TMap<uint64, TArray<TPair<int32, int32>>> Ground;
+		for (int32 r = 0; r < Net.Roads.Num(); ++r)
+		{
+			const FHtsRoad& R = Net.Roads[r];
+			if (IsDeckRoad(R) || R.bRoundabout || R.Pts.Num() < 2) continue;
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const int32 X0 = FMath::FloorToInt(FMath::Min(R.Pts[i].X, R.Pts[i + 1].X) / 32.0), X1 = FMath::FloorToInt(FMath::Max(R.Pts[i].X, R.Pts[i + 1].X) / 32.0);
+				const int32 Y0 = FMath::FloorToInt(FMath::Min(R.Pts[i].Y, R.Pts[i + 1].Y) / 32.0), Y1 = FMath::FloorToInt(FMath::Max(R.Pts[i].Y, R.Pts[i + 1].Y) / 32.0);
+				for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) Ground.FindOrAdd(Key2(X, Y)).Add(TPair<int32, int32>(r, i));
+			}
+		}
+		// the decks of the network (every structure): a bridge with a deck near its middle is a bridge with a deck. Near = as far as the stage looks for a deck that is there already, or half a minimum deck and
+		// 2 m (a deck on the other side of the node the bridge lies at starts at the bridge, half of it is on either side of the snap point)
+		TMap<uint64, TArray<TPair<int32, int32>>> DeckSegs;
+		for (int32 r = 0; r < Net.Roads.Num(); ++r)
+		{
+			const FHtsRoad& R = Net.Roads[r];
+			if (!IsDeckRoad(R)) continue;
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const int32 X0 = FMath::FloorToInt(FMath::Min(R.Pts[i].X, R.Pts[i + 1].X) / 32.0), X1 = FMath::FloorToInt(FMath::Max(R.Pts[i].X, R.Pts[i + 1].X) / 32.0);
+				const int32 Y0 = FMath::FloorToInt(FMath::Min(R.Pts[i].Y, R.Pts[i + 1].Y) / 32.0), Y1 = FMath::FloorToInt(FMath::Max(R.Pts[i].Y, R.Pts[i + 1].Y) / 32.0);
+				for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) DeckSegs.FindOrAdd(Key2(X, Y)).Add(TPair<int32, int32>(r, i));
+			}
+		}
+		auto DeckWithin = [&](const FVector2d& P, double Reach)
+		{
+			const int32 X0 = FMath::FloorToInt((P.X - Reach) / 32.0), X1 = FMath::FloorToInt((P.X + Reach) / 32.0), Y0 = FMath::FloorToInt((P.Y - Reach) / 32.0), Y1 = FMath::FloorToInt((P.Y + Reach) / 32.0);
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y)
+			{
+				const TArray<TPair<int32, int32>>* Lst = DeckSegs.Find(Key2(X, Y));
+				if (!Lst) continue;
+				for (const TPair<int32, int32>& Sg : *Lst)
+				{
+					const FHtsRoad& R = Net.Roads[Sg.Key];
+					const FVector2d A(R.Pts[Sg.Value].X, R.Pts[Sg.Value].Y), E(R.Pts[Sg.Value + 1].X, R.Pts[Sg.Value + 1].Y), AE = E - A;
+					const double L2 = AE.X * AE.X + AE.Y * AE.Y;
+					const double Tt = L2 > 1e-12 ? FMath::Clamp(FVector2d::DotProduct(P - A, AE) / L2, 0.0, 1.0) : 0.0;
+					if (FVector2d::Distance(P, A + AE * Tt) <= Reach) return true;
+				}
+			}
+			return false;
+		};
+		// the ends of roads that belong to a junction of two arms or more (the roads end at the edge of the junction surface, not at its centre: the arms of the records tell); the other ends are free
+		TSet<int64> JoinedEnds;
+		TMap<int64, int32> EndJunction;
+		for (int32 j = 0; j < Net.Junctions.Num(); ++j)
+		{
+			const FHtsJunction& J = Net.Junctions[j];
+			if (J.Arms.Num() < 2 || J.bDeadEnd) continue;
+			for (const FHtsJunctionArm& A : J.Arms) { JoinedEnds.Add(static_cast<int64>(A.Uid) * 2 + (A.Side == 0 ? 0 : 1)); EndJunction.Add(static_cast<int64>(A.Uid) * 2 + (A.Side == 0 ? 0 : 1), j); }
+		}
+		auto FreeEnd = [&](const FHtsRoad& R, int32 Side) { return !JoinedEnds.Contains(static_cast<int64>(R.Uid) * 2 + Side); };
+		auto PointAt = [](const TArray<FVector2d>& P, double S)
+		{
+			double Acc = 0.0;
+			for (int32 i = 0; i + 1 < P.Num(); ++i)
+			{
+				const double L = FVector2d::Distance(P[i], P[i + 1]);
+				if (Acc + L >= S) return L > 1e-9 ? P[i] + (P[i + 1] - P[i]) * ((S - Acc) / L) : P[i];
+				Acc += L;
+			}
+			return P.Last();
+		};
+		for (const FHtsOsmBridge& B : In.Carve->OsmBridges)
+		{
+			bool bUsable = B.Pts.Num() >= 2 && B.Cls >= 0 && B.Cls <= 5 && FMath::IsFinite(B.RealM);          // the records the stage can use (HtsNetworkOps::MarkOsmBridges)
+			for (const FVector2d& P : B.Pts) { if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || FMath::Abs(P.X) > 1.0e7 || FMath::Abs(P.Y) > 1.0e7) { bUsable = false; break; } }
+			if (!bUsable || B.RealM < Ob.MinRealM) continue;
+			double L = 0.0;
+			for (int32 i = 0; i + 1 < B.Pts.Num(); ++i) L += FVector2d::Distance(B.Pts[i], B.Pts[i + 1]);
+			const FVector2d M = PointAt(B.Pts, 0.5 * L);
+			const double Dl = FMath::Min(0.5 * L, 2.0);
+			const FVector2d Way = PointAt(B.Pts, 0.5 * L + Dl) - PointAt(B.Pts, 0.5 * L - Dl);
+			const bool bHaveWay = Way.Size() >= 0.1;
+			const FVector2d T = bHaveWay ? Way / Way.Size() : FVector2d(1.0, 0.0);
+			const int32 G0 = FMath::FloorToInt((M.X - TightM) / 32.0), G1 = FMath::FloorToInt((M.X + TightM) / 32.0), H0 = FMath::FloorToInt((M.Y - TightM) / 32.0), H1 = FMath::FloorToInt((M.Y + TightM) / 32.0);
+			const FHtsRoad* On = nullptr;
+			for (int32 X = G0; X <= G1 && !On; ++X) for (int32 Y = H0; Y <= H1 && !On; ++Y)
+			{
+				const TArray<TPair<int32, int32>>* Lst = Ground.Find(Key2(X, Y));
+				if (!Lst) continue;
+				for (const TPair<int32, int32>& Sg : *Lst)
+				{
+					const FHtsRoad& R = Net.Roads[Sg.Key];
+					if (Group(R.Cls) != Group(B.Cls)) continue;
+					const FVector2d A(R.Pts[Sg.Value].X, R.Pts[Sg.Value].Y), E(R.Pts[Sg.Value + 1].X, R.Pts[Sg.Value + 1].Y), AE = E - A;
+					const double L2 = AE.X * AE.X + AE.Y * AE.Y;
+					const double Tt = L2 > 1e-12 ? FMath::Clamp(FVector2d::DotProduct(M - A, AE) / L2, 0.0, 1.0) : 0.0;
+					if (FVector2d::Distance(M, A + AE * Tt) > TightM) continue;
+					if (bHaveWay && L2 > 1e-12 && FMath::Abs(FVector2d::DotProduct(AE / FMath::Sqrt(L2), T)) < CosTurn) continue;
+					double RoadLen = 0.0;
+					for (int32 i = 0; i + 1 < R.Pts.Num(); ++i) RoadLen += FVector2d::Distance(FVector2d(R.Pts[i].X, R.Pts[i].Y), FVector2d(R.Pts[i + 1].X, R.Pts[i + 1].Y));
+					if (RoadLen < Ob.MinPieceM) continue;                                      // a piece of road too short for a deck
+					On = &R;
+					break;
+				}
+			}
+			if (On && DeckWithin(M, FMath::Max(Ob.KnownDeckM, 0.5 * Ob.MinDeckM[Group(B.Cls)] + 2.0))) On = nullptr;
+			if (On)
+			{
+				// a bridge near the free end of its road: the deck would lead nowhere (the stage leaves it out)
+				const double NearM = 0.5 * Ob.MinDeckM[Group(B.Cls)] + 2.0;
+				if ((FVector2d::Distance(M, FVector2d(On->Pts[0].X, On->Pts[0].Y)) <= NearM && FreeEnd(*On, 0)) || (FVector2d::Distance(M, FVector2d(On->Pts.Last().X, On->Pts.Last().Y)) <= NearM && FreeEnd(*On, 1))) On = nullptr;
+			}
+			if (On) H.Hit(FVector3d(M.X, M.Y, 0.0), FString::Printf(TEXT("OSM bridge way %lld (%s, %.0f real m) lies on %s road %d and no deck is near it"), B.Id, *B.Name, B.RealM, *FHtsRoadClasses::Get(On->Cls).Name, On->Uid), On->Uid);
+		}
+		// is the road still going on beyond this end of a deck? (the end belongs to a junction of two arms where the other arm is a ground road; no junction: the end is free, the road does not go on)
+		auto GoesOn = [&](const FHtsRoad& R, int32 Side)
+		{
+			const int32* Jp = EndJunction.Find(static_cast<int64>(R.Uid) * 2 + Side);
+			if (!Jp) return false;
+			const FHtsJunction& J = Net.Junctions[*Jp];
+			if (J.Arms.Num() != 2) return false;
+			for (const FHtsJunctionArm& A : J.Arms)
+			{
+				if (A.Uid == R.Uid) continue;
+				const int32 Oi = Net.FindRoad(A.Uid);
+				if (Oi != INDEX_NONE && !IsDeckRoad(Net.Roads[Oi]) && Group(Net.Roads[Oi].Cls) == Group(R.Cls)) return true;
+			}
+			return false;
+		};
+		for (const FHtsRoad& R : Net.Roads)
+		{
+			if (!R.bBridge || R.bTunnel || R.Structure != TEXT("osm") || R.Pts.Num() < 2) continue;
+			double Len = 0.0;
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i) Len += FVector2d::Distance(FVector2d(R.Pts[i].X, R.Pts[i].Y), FVector2d(R.Pts[i + 1].X, R.Pts[i + 1].Y));
+			const double Want = Ob.MinDeckM[Group(R.Cls)];
+			if (Len >= Want - 0.5) continue;
+			if (!GoesOn(R, 0) && !GoesOn(R, 1)) continue;
+			H.Hit(R.Pts[R.Pts.Num() / 2], FString::Printf(TEXT("%s road %d: the deck made for an OSM bridge is %.1f m long, the minimum of its class is %.0f m, and the road goes on at one end"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, Len, Want), R.Uid);
+		}
+		Finish(Out, Q, TEXT("N20"), TEXT("network"), TEXT("every OSM bridge of 20 real metres or more that lies on a road is a deck, at least as long as its class minimum"), H.Count, 0, TEXT("bridges"), false, H, 2, TEXT("osm_bridge"));
 	}
 
 	// ======================================================================================= ground: the road against the carved terrain
@@ -433,6 +611,130 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		Finish(Out, Q, TEXT("G05"), TEXT("ground"), TEXT("every carved height is a number inside the natural range +- 100 m"), static_cast<double>(Bad), 0, TEXT("vertices"), true, H, 3, TEXT("heights"));
 	}
 
+	// ======================================================================================= ground: the span under a bridge deck
+	if (In.Ground && In.Ground->IsValid() && In.CarveOptions && In.CarveOptions->OpeningClearM > 0.0)
+	{
+		// G07: the span of a bridge is open (register rows I46 and I55). A deck that stands on the ground reads as a road with two walls and dams the river: under the middle of every deck the carved ground lies
+		// as far under the deck surface as the carve was asked to leave it (less 1.0 m for the filter of the anti-aliased carve), and where a river crosses the deck the ground is at the river bed (0.4 m of play).
+		// Left out: a spot that another road or a junction surface holds (the carve leaves the ground under what other roads stand on; the carve reports the decks where that is at the middle, and a road within
+		// 4.5 m of the spot plus its own half width counts as holding it): a road beside a bridge, the road that joins it at an acute angle, the junction surface at its end.
+		const FHtsCarveOptions& CO = *In.CarveOptions;
+		const double BedDepthM = 1.2;                                    // FHtsCarver: RiverDepthM, the flat bed under the water surface of a river spline
+		FHits Closed;
+		TArray<double> DeckLen;
+		DeckLen.Init(0.0, Net.Roads.Num());
+		TMap<uint64, TArray<TPair<int32, int32>>> DGrid;
+		int32 NChecked = 0;
+		// another road under the middle of the deck (a village road in the gully under a highway bridge, an underpass): the opening does not cut under it, the deck stands as high over it as the roads are apart. The grid of
+		// all the road segments is made when the first deck fails the plain test.
+		TMap<uint64, TArray<TPair<int32, int32>>> AllGrid;
+		bool bAllGrid = false;
+		auto OtherRoadUnder = [&](int32 DeckIdx, const FVector3d& P, double Within)
+		{
+			if (!bAllGrid)
+			{
+				bAllGrid = true;
+				for (int32 q = 0; q < Net.Roads.Num(); ++q)
+				{
+					const FHtsRoad& Rq = Net.Roads[q];
+					for (int32 i = 0; i + 1 < Rq.Pts.Num(); ++i)
+					{
+						const int32 X0 = FMath::FloorToInt(FMath::Min(Rq.Pts[i].X, Rq.Pts[i + 1].X) / 32.0), X1 = FMath::FloorToInt(FMath::Max(Rq.Pts[i].X, Rq.Pts[i + 1].X) / 32.0);
+						const int32 Y0 = FMath::FloorToInt(FMath::Min(Rq.Pts[i].Y, Rq.Pts[i + 1].Y) / 32.0), Y1 = FMath::FloorToInt(FMath::Max(Rq.Pts[i].Y, Rq.Pts[i + 1].Y) / 32.0);
+						for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) AllGrid.FindOrAdd(Key2(X, Y)).Add(TPair<int32, int32>(q, i));
+					}
+				}
+			}
+			const int32 Cx = FMath::FloorToInt(P.X / 32.0), Cy = FMath::FloorToInt(P.Y / 32.0);
+			for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+			{
+				const TArray<TPair<int32, int32>>* Lst = AllGrid.Find(Key2(Cx + dx, Cy + dy));
+				if (!Lst) continue;
+				for (const TPair<int32, int32>& Sg : *Lst)
+				{
+					if (Sg.Key == DeckIdx) continue;
+					const FHtsRoad& Ro = Net.Roads[Sg.Key];
+					const FVector2d A(Ro.Pts[Sg.Value].X, Ro.Pts[Sg.Value].Y), E(Ro.Pts[Sg.Value + 1].X, Ro.Pts[Sg.Value + 1].Y), AE = E - A;
+					const double L2 = AE.X * AE.X + AE.Y * AE.Y;
+					const double Tt = L2 > 1e-12 ? FMath::Clamp(FVector2d::DotProduct(FVector2d(P.X, P.Y) - A, AE) / L2, 0.0, 1.0) : 0.0;
+					if (FVector2d::Distance(FVector2d(P.X, P.Y), A + AE * Tt) <= Within + HalfOfRoad(Ro)) return true;
+				}
+			}
+			return false;
+		};
+		for (int32 r = 0; r < Net.Roads.Num(); ++r)
+		{
+			const FHtsRoad& R = Net.Roads[r];
+			if (!R.bBridge || R.bTunnel || R.Pts.Num() < 2) continue;
+			double Len = 0.0;
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i) Len += FVector2d::Distance(FVector2d(R.Pts[i].X, R.Pts[i].Y), FVector2d(R.Pts[i + 1].X, R.Pts[i + 1].Y));
+			DeckLen[r] = Len;
+			if (Len < 2.0 * CO.OpeningInsetM + 2.0) continue;
+			// the middle of the deck
+			double Acc = 0.0;
+			FVector3d Mid = R.Pts.Last();
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const double L = FVector2d::Distance(FVector2d(R.Pts[i].X, R.Pts[i].Y), FVector2d(R.Pts[i + 1].X, R.Pts[i + 1].Y));
+				if (Acc + L >= 0.5 * Len) { Mid = R.Pts[i] + (R.Pts[i + 1] - R.Pts[i]) * ((0.5 * Len - Acc) / FMath::Max(L, 1e-9)); break; }
+				Acc += L;
+			}
+			const double U = FMath::Clamp((0.5 * Len - CO.OpeningInsetM) / FMath::Max(CO.OpeningTaperM, 0.5), 0.0, 1.0);
+			const double Want = 0.45 + (CO.OpeningClearM - 0.45) * (U * U * (3.0 - 2.0 * U));
+			if (Want >= 1.0)
+			{
+				++NChecked;
+				const double Gap = Mid.Z - In.Ground->At(Mid.X, Mid.Y);
+				if (Gap < Want - 1.0 && !OtherRoadUnder(r, Mid, 4.5) && !(In.CarveStats && In.CarveStats->ShieldedMiddleUids.Contains(R.Uid))) Closed.Hit(Mid, FString::Printf(TEXT("%s road %d (%s): the ground under the middle of the %.0f m deck is only %.1f m under the deck surface (wanted %.1f m)"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, *R.Structure, Len, Gap, Want), R.Uid);
+			}
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+				const int32 X0 = FMath::FloorToInt(FMath::Min(A.X, B.X) / 32.0), X1 = FMath::FloorToInt(FMath::Max(A.X, B.X) / 32.0);
+				const int32 Y0 = FMath::FloorToInt(FMath::Min(A.Y, B.Y) / 32.0), Y1 = FMath::FloorToInt(FMath::Max(A.Y, B.Y) / 32.0);
+				for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) DGrid.FindOrAdd(Key2(X, Y)).Add(TPair<int32, int32>(r, i));
+			}
+		}
+		if (In.Carve)
+		{
+			for (const FHtsCarveRiver& Rv : In.Carve->Rivers)
+			{
+				for (int32 s = 0; s + 1 < Rv.Pts.Num(); ++s)
+				{
+					const FVector3d &P0 = Rv.Pts[s], &P1 = Rv.Pts[s + 1];
+					const int32 X0 = FMath::FloorToInt(FMath::Min(P0.X, P1.X) / 32.0), X1 = FMath::FloorToInt(FMath::Max(P0.X, P1.X) / 32.0);
+					const int32 Y0 = FMath::FloorToInt(FMath::Min(P0.Y, P1.Y) / 32.0), Y1 = FMath::FloorToInt(FMath::Max(P0.Y, P1.Y) / 32.0);
+					for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y)
+					{
+						const TArray<TPair<int32, int32>>* L = DGrid.Find(Key2(X, Y));
+						if (!L) continue;
+						for (const TPair<int32, int32>& Sg : *L)
+						{
+							const FHtsRoad& R = Net.Roads[Sg.Key];
+							const FVector3d &Q0 = R.Pts[Sg.Value], &Q1 = R.Pts[Sg.Value + 1];
+							const FVector2d D1(P1.X - P0.X, P1.Y - P0.Y), D2(Q1.X - Q0.X, Q1.Y - Q0.Y);
+							const double Den = D1.X * D2.Y - D1.Y * D2.X;
+							if (FMath::Abs(Den) < 1e-9) continue;
+							const FVector2d W(Q0.X - P0.X, Q0.Y - P0.Y);
+							const double Ta = (W.X * D2.Y - W.Y * D2.X) / Den, Tb = (W.X * D1.Y - W.Y * D1.X) / Den;
+							if (Ta < -1e-9 || Ta >= 1.0 - 1e-9 || Tb < -1e-9 || Tb >= 1.0 - 1e-9) continue;
+							double Along = 0.0;                                                            // plan distance of the crossing from the start of the deck
+							for (int32 i = 0; i < Sg.Value; ++i) Along += FVector2d::Distance(FVector2d(R.Pts[i].X, R.Pts[i].Y), FVector2d(R.Pts[i + 1].X, R.Pts[i + 1].Y));
+							Along += Tb * FVector2d::Distance(FVector2d(Q0.X, Q0.Y), FVector2d(Q1.X, Q1.Y));
+							const double Len = DeckLen[Sg.Key];
+							if (Len < 2.0 * CO.OpeningInsetM + 2.0 || FMath::Min(Along, Len - Along) < CO.OpeningInsetM + 1.5) continue;       // the ends of a deck are carved like a road
+							const double Zw = P0.Z + (P1.Z - P0.Z) * Ta;
+							const FVector3d At(P0.X + D1.X * Ta, P0.Y + D1.Y * Ta, Zw);
+							const double G = In.Ground->At(At.X, At.Y);
+							if (G > Zw - BedDepthM + 0.4 && !OtherRoadUnder(Sg.Key, At, 4.5)) Closed.Hit(At, FString::Printf(TEXT("%s road %d (%s): the river %s crosses under the deck but the ground there is %.1f m over its bed"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, *R.Structure, *Rv.Name, G - (Zw - BedDepthM)), R.Uid);
+						}
+					}
+				}
+			}
+		}
+		Finish(Out, Q, TEXT("G07"), TEXT("ground"), TEXT("the span under a bridge deck is open (clearance under the middle, the river bed where a river crosses)"), Closed.Count, 0, TEXT("spans"), false, Closed, 2, TEXT("span_closed"));
+	}
+
 	// ======================================================================================= mesh
 	if (In.Audit)
 	{
@@ -475,6 +777,102 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		Finish(Out, Q, TEXT("M11"), TEXT("mesh"), TEXT("triangles of all cells (millions, budget 4 + 0.018 per km of road)"), Total / 1.0e6, 4.0 + 0.018 * Net.TotalKm(), TEXT("million"), false, Budget, 1, TEXT("budget"));
 	}
 
+	// ======================================================================================= structures
+	if (In.Cells)
+	{
+		// M12: the wing walls of the tunnel portals never stand in a road (the centre line of every road with its carriageway and shoulder)
+		if (In.Mesh && In.Mesh->Tunnel.WingLines.Num() > 0)
+		{
+			struct FBox { double X0, Y0, X1, Y1, Half; };
+			TArray<FBox> Boxes;
+			Boxes.SetNum(Net.Roads.Num());
+			for (int32 Ri = 0; Ri < Net.Roads.Num(); ++Ri)
+			{
+				const FHtsRoad& R = Net.Roads[Ri];
+				FBox& B = Boxes[Ri];
+				B.Half = HalfOfRoad(R) + 0.2;
+				B.X0 = B.Y0 = 1e18; B.X1 = B.Y1 = -1e18;
+				for (const FVector3d& Q3 : R.Pts) { B.X0 = FMath::Min(B.X0, Q3.X); B.Y0 = FMath::Min(B.Y0, Q3.Y); B.X1 = FMath::Max(B.X1, Q3.X); B.Y1 = FMath::Max(B.Y1, Q3.Y); }
+				B.X0 -= B.Half; B.Y0 -= B.Half; B.X1 += B.Half; B.Y1 += B.Half;
+			}
+			FHits H;
+			for (const TArray<FVector3d>& Line : In.Mesh->Tunnel.WingLines)
+			{
+				for (const FVector3d& P : Line)
+				{
+					bool bIn = false;
+					for (int32 Ri = 0; Ri < Net.Roads.Num() && !bIn; ++Ri)
+					{
+						const FBox& B = Boxes[Ri];
+						if (P.X < B.X0 || P.X > B.X1 || P.Y < B.Y0 || P.Y > B.Y1) continue;
+						const TArray<FVector3d>& Pts = Net.Roads[Ri].Pts;
+						for (int32 k = 0; k + 1 < Pts.Num(); ++k)
+						{
+							const double Dx = Pts[k + 1].X - Pts[k].X, Dy = Pts[k + 1].Y - Pts[k].Y;
+							const double L2 = Dx * Dx + Dy * Dy;
+							const double T = L2 > 1e-12 ? FMath::Clamp(((P.X - Pts[k].X) * Dx + (P.Y - Pts[k].Y) * Dy) / L2, 0.0, 1.0) : 0.0;
+							if (FMath::Sqrt(FMath::Square(Pts[k].X + Dx * T - P.X) + FMath::Square(Pts[k].Y + Dy * T - P.Y)) < B.Half) { bIn = true; break; }
+						}
+					}
+					if (bIn) { H.Hit(P, TEXT("a wing wall of a tunnel portal stands in a road"), -1); break; }
+				}
+			}
+			Finish(Out, Q, TEXT("M12"), TEXT("mesh"), TEXT("wing walls of tunnel portals keep out of every road"), H.Count, 0, TEXT("wing walls"), false, H, 3, TEXT("wing_in_road"));
+		}
+		// M13: the normals of bridges and tunnels agree with their winding: a triangle whose normal looks the other way is lit from the wrong side (black)
+		{
+			FHits H;
+			int64 NStruct = 0;
+			for (const TPair<FIntPoint, FHtsMeshCells::FCell>& CP : In.Cells->All())
+			{
+				const TArray<int32>* Tr = CP.Value.TrisBySlot.Find(HtsSlots::Struct);
+				if (!Tr || CP.Value.N.Num() != CP.Value.P.Num()) continue;
+				NStruct += Tr->Num() / 3;
+				for (int32 k = 0; k + 2 < Tr->Num(); k += 3)
+				{
+					const int32 A = (*Tr)[k], B = (*Tr)[k + 1], C = (*Tr)[k + 2];
+					const FVector3d Ng = FVector3d::CrossProduct(CP.Value.P[B] - CP.Value.P[A], CP.Value.P[C] - CP.Value.P[A]);
+					const FVector3f Nv3 = CP.Value.N[A] + CP.Value.N[B] + CP.Value.N[C];
+					if (Ng.SizeSquared() > 1e-10 && FVector3d(Nv3.X, Nv3.Y, Nv3.Z).Dot(Ng) < 0.0) H.Hit(CP.Value.P[A], TEXT("a bridge or tunnel triangle whose normal looks away from its face"));
+				}
+			}
+			// before the fix 70 % of the structure triangles had a normal against their winding; a few sliver triangles at the tube ends (0.03 %) are folded and cannot agree with anything
+			Finish(Out, Q, TEXT("M13"), TEXT("mesh"), TEXT("normals of bridges and tunnels agree with their faces (share of structure triangles lit from the wrong side)"), 100.0 * H.Count / FMath::Max<int64>(NStruct, 1), 0.1, TEXT("%"), false, H, 2, TEXT("normal_flip"));
+		}
+	}
+
+	// ======================================================================================= structures: the hill over the tunnels
+	if (In.Natural && In.Natural->IsValid())
+	{
+		// S01: the hill stays over every tunnel: past the 10 m of each portal the natural ground lies at least the height of the tube over the road (clear height 5.2 m plus the lining).
+		// A tube that pokes out of the slope is a tunnel in the open: the stretch is no tunnel, or the road has to be lower there.
+		FHits H;
+		constexpr double RoofM = 6.2;
+		for (const FHtsRoad& R : Net.Roads)
+		{
+			if (!R.bTunnel || R.Pts.Num() < 2) continue;
+			double Len = 0.0;
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i) Len += FVector2d::Distance(HtsXy(R.Pts[i]), HtsXy(R.Pts[i + 1]));
+			double Acc = 0.0, Next = 10.0, Open = 0.0, Worst = 1e30;
+			FVector3d WorstAt = R.Pts[0];
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+				const double L = FVector2d::Distance(HtsXy(A), HtsXy(B));
+				while (Next <= Acc + L && Next <= Len - 10.0 && L > 1e-6)
+				{
+					const FVector3d P = A + (B - A) * ((Next - Acc) / L);
+					const double Cover = In.Natural->At(P.X, P.Y) - P.Z;
+					if (Cover < RoofM) { Open += 4.0; if (Cover < Worst) { Worst = Cover; WorstAt = P; } }
+					Next += 4.0;
+				}
+				Acc += L;
+			}
+			if (Open >= 8.0) H.Hit(WorstAt, FString::Printf(TEXT("tunnel road %d: the tube is in the open over %.0f m (the hill is only %.1f m over the road at the worst spot, the tube needs %.1f m)"), R.Uid, Open, Worst, RoofM), R.Uid, Open);
+		}
+		Finish(Out, Q, TEXT("S01"), TEXT("structure"), TEXT("the hill stays over every tunnel (no tube pokes out of the slope)"), H.Count, 0, TEXT("tunnels"), false, H, 3, TEXT("tunnel_open"));
+	}
+
 	// ======================================================================================= pads
 	if (In.Mesh)
 	{
@@ -488,4 +886,7 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		Mode.Count = In.Mesh->PadsRetried + In.Mesh->PadsEarClipped;
 		Finish(Out, Q, TEXT("P03"), TEXT("pad"), TEXT("junction outlines that needed a fallback to be triangulated"), Mode.Count, 0, TEXT("pads"), false, Mode, 2, TEXT("pad_fallback"));
 	}
+
+	// ======================================================================================= road graph (stage N14): T01-T17
+	if (In.Graph) HtsRoadGraphAudit::Run(In, Out, Q);
 }

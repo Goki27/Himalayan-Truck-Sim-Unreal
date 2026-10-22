@@ -8,6 +8,7 @@
 #include "HtsNetworkOps.h"
 #include "HtsRoadNetwork.h"
 #include "HtsStrip.h"
+#include "HtsStructures.h"
 
 /** The ground plan of a built junction surface (convex hull of its outline) and its height: the carve shapes the terrain to it. */
 struct HTSWORLDGENCORE_API FHtsPadHull
@@ -38,6 +39,10 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsDuplicateOptions Duplicates;         // roads that lie on a wider road of the data are dropped
 	FHtsStubOptions Stubs;                   // dead-end spurs and islands that are too short to be roads are removed
 	FHtsLinkOptions Link;                    // free ends that can reach a road with a sane grade join it
+	bool bLateLinks = true;                  // after all the decks are made: every free end that leads nowhere looks once more, farther and over a steeper link (no crossings, no water), then ...
+	double LateReachM[6] = { 300.0, 300.0, 240.0, 120.0, 90.0, 90.0 };
+	double LateGrade[6] = { 0.22, 0.22, 0.20, 0.16, 0.16, 0.16 };
+	const FHtsDestinations* Destinations = nullptr;   // ... the roads that still lead nowhere (a free end outside every destination) are removed when shorter than FHtsStubOptions::LostMaxM; null: the pass is off
 	FHtsRefLinkOptions RefLink;              // the free ends of one highway that lie within reach of each other are joined (steep and turning back included)
 	FHtsWidthOptions Widen;                  // carriageway widths for a truck
 	FHtsStackOptions Stack;                  // a road that runs over another one becomes a viaduct over the stretch
@@ -45,10 +50,13 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsSanitizeOptions Sanity;               // the landscape and the profile limits the data is checked against (the generator sets the landscape)
 	bool bSanitize = true;                   // the data is made safe first (points that are not numbers, duplicate ids, missing roads in junction arms)
 	bool bDeadEnds = true;                   // a road that still ends in the open gets a turning area (pad with one arm) instead of a tapered tip
-	const FHtsCarveInputs* Water = nullptr;       // lakes and rivers: a road that crosses one becomes a deck
+	const FHtsCarveInputs* Water = nullptr;       // lakes and rivers: a road that crosses one becomes a deck (and the OSM bridges, FHtsCarveInputs::OsmBridges)
+	FHtsOsmBridgeOptions OsmBridges;         // a road that an OSM bridge lies on becomes a deck over the stretch
 	FHtsSnapOptions Snap;                    // loose road ends join the side of another road or the end that faces them
 	FHtsTopologyOptions Topology;            // road ends that meet become nodes, micro roads are contracted, every node gets a junction record
 	FHtsCollapseOptions Collapse;            // two junctions joined by a short road become one junction
+	FHtsGapOptions Gaps;                     // two junctions whose pads leave a road of under 6.5 m between them become one junction (register row I58)
+	FHtsLoopOptions Loops;                   // a road whose two ends are arms of one junction and that is under LoopMaxM / LoopMainMaxM long is dropped (the mesher builds no strip for it, register row I57)
 	FHtsMergeOptions Merge;                  // a node where two roads of one kind meet at a gentle angle becomes a smooth through road (no pad)
 };
 
@@ -77,6 +85,8 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Linked = 0;                // free road ends joined to a road
 	int32 Widened = 0;               // roads made wider
 	int32 WaterDecks = 0;            // decks made where a road ran through a lake or crossed a river
+	int32 OsmDecks = 0;              // decks made where an OpenStreetMap bridge lies on a road
+	FHtsOsmBridgeStats Osm;          // what became of the OSM bridges
 	int32 Crossings = 0;             // places where two roads crossed at one level without a node
 	FHtsSanitizeStats Input;         // what was wrong in the data and was repaired
 	int32 StackDecks = 0;            // viaduct decks made where a road ran over another one
@@ -84,6 +94,9 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 PadHolesPlugged = 0;       // small bare holes between a pad and the roads that run into it, paved over
 	int32 Duplicates = 0;
 	int32 StubsDropped = 0;
+	int32 LateLinked = 0;            // free ends that found a road in the late pass
+	int32 LostDropped = 0;           // roads that led nowhere and were removed
+	double LostMetres = 0.0;
 	int32 Fillets = 0;
 	int32 Snapped = 0;
 	int32 Bridged = 0;
@@ -101,9 +114,12 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Tips = 0;
 	int32 TipTris = 0;
 	int32 Loops = 0;
+	int32 LoopsDropped = 0;          // stub loops removed from the network by the preparation (the mesher then finds none to skip)
+	int32 GapRoads = 0;              // roads collapsed because the road between their two pads was too short
 	int32 Bridges = 0;
 	int32 Tunnels = 0;
 	int32 StructTris = 0;
+	FHtsTunnelStats Tunnel;              // portals, wing walls (and where they were cut short)
 	double Seconds = 0.0;
 	TArray<FHtsGroundCheck::FSpot> GroundSpots;
 	struct FNarrowSpot { FVector3d P; int32 RoadUid; double UseM; double LengthM; double RadiusM; };
@@ -114,6 +130,13 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	FHtsLinkStats Link;              // what the link step did and why the free ends that are left could not be joined
 	FHtsRefLinkStats RefLink;        // what joining the broken highways did
 	FString ToString() const;
+};
+
+/** The swept strips of a mesh run, handed to the road graph stage (N14): index = road index of the network the mesh was built from, a road without a strip has an empty one. `Road` pointers are cleared (use `Idx`). */
+struct HTSWORLDGENCORE_API FHtsMeshedStrips
+{
+	TArray<FHtsStrip> Strips;
+	TArray<double> CutStart, CutEnd;         // metres taken off the start / end of each road where a junction surface takes over
 };
 
 /**
@@ -133,5 +156,5 @@ public:
 	/** Marks the pads that are the end of a deck and lie above a lower road within the reach of their fill (the embankment would bury that road): they span instead. Returns how many. */
 	static int32 FlagSpanPads(const FHtsRoadNetwork& Net, TArray<FHtsPadHull>& Hulls);
 
-	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats, FHtsRoadNetwork* OutPrepared = nullptr, TArray<FHtsPadHull>* OutPadHulls = nullptr);
+	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats, FHtsRoadNetwork* OutPrepared = nullptr, TArray<FHtsPadHull>* OutPadHulls = nullptr, FHtsMeshedStrips* OutStrips = nullptr);
 };

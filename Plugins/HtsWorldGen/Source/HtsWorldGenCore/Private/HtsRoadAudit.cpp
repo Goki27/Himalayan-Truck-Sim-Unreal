@@ -628,6 +628,25 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 	const double T0 = FPlatformTime::Seconds();
 	Stats = FHtsHealStats();
 
+	// ---- 0. every surface triangle faces up: a pad fan or a folded strip leaves triangles turned over (the audit's 'flip': two neighbours run an edge the same way)
+	if (Opt.bOrient)
+	{
+		for (TPair<FIntPoint, FHtsMeshCells::FCell>& KV : Cells.AllMutable())
+		{
+			FHtsMeshCells::FCell& C = KV.Value;
+			for (TPair<int32, TArray<int32>>& Sl : C.TrisBySlot)
+			{
+				if (!IsSurfaceSlot(Sl.Key)) continue;
+				TArray<int32>& Idx = Sl.Value;
+				for (int32 i = 0; i + 2 < Idx.Num(); i += 3)
+				{
+					const FVector2d A = HtsXy(C.P[Idx[i]]), B = HtsXy(C.P[Idx[i + 1]]), D = HtsXy(C.P[Idx[i + 2]]);
+					if (Cross2(B - A, D - A) < -1e-9) { Swap(Idx[i + 1], Idx[i + 2]); ++Stats.Oriented; }
+				}
+			}
+		}
+	}
+
 	// ---- 1. ground that is covered twice stays with the surface of higher priority
 	if (Opt.bOverlap)
 	{
@@ -803,7 +822,7 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 				if (!Nx || Nx->Num() != 1) break;                               // open or pinched outline: not a clean hole
 				d = (*Nx)[0];
 				if (d == d0) { bClosed = true; break; }
-				if (Loop.Num() > 400) break;
+				if (Loop.Num() > Opt.HoleMaxLoop) break;
 			}
 			if (!bClosed || Loop.Num() < 3) continue;
 			double Area2 = 0.0, Perim = 0.0;
@@ -817,6 +836,12 @@ void FHtsRoadAudit::Heal(FHtsMeshCells& Cells, const FHtsHealOptions& Opt, FHtsH
 			if (Area < 0.2 || Area > Opt.HoleMaxM2) continue;
 			const double Thick = 2.0 * Area / FMath::Max(Perim, 1e-6);
 			if (Area > Opt.HoleSmallM2 && Thick >= Opt.HoleThinM) continue;     // an island between roads
+			if (Area > Opt.HoleSmallM2)
+			{
+				double Z0 = 1.0e30, Z1 = -1.0e30;
+				for (int32 V : Loop) { Z0 = FMath::Min(Z0, S.Pos[V].Z); Z1 = FMath::Max(Z1, S.Pos[V].Z); }
+				if (Z1 - Z0 > Opt.HoleMaxDzM) continue;                         // the road round it climbs: a loop round a hill, no gap between two roads
+			}
 			// the hole is paved with the junction surface of the best class around it
 			TArray<FVector2d> Poly;
 			for (int32 i = Loop.Num() - 1; i >= 0; --i) Poly.Add(HtsXy(S.Pos[Loop[i]]));       // counter-clockwise for the triangulation

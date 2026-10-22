@@ -1,0 +1,768 @@
+#include "HtsFurniture.h"
+
+#include "Async/ParallelFor.h"
+#include "HtsMath.h"
+#include "HtsNetworkOps.h"
+#include "HtsRoadClasses.h"
+#include "HtsWorldGenCore.h"
+
+namespace
+{
+	struct FProfPt { double Lat, Up; };
+	typedef TArray<FProfPt> FProf;
+
+	double Dot2(const FVector2d& A, const FVector2d& B) { return A.X * B.X + A.Y * B.Y; }
+
+	/** Sweeps the cross-section Prof (lateral, up; a convex outline) along the footing line P with unit tangent T and outward lateral axis N. One quad strip per profile edge (own vertices, flat normals
+	 *  across the face), end caps are fans. Same construction as barriers.py extrude(). Returns the triangle count. */
+	int32 Extrude(FHtsMeshCells& Cells, const FIntPoint& Key, const TArray<FVector3d>& P, const TArray<FVector2d>& T, const TArray<FVector2d>& N, FProf Prof, int32 Slot, const FColor& Colour,
+		const TArray<double>* Hs = nullptr, const TArray<double>* Lean = nullptr, bool bClosed = true, bool bCaps = true, double U0 = 0.0)
+	{
+		const int32 M = P.Num();
+		if (M < 2) return 0;
+		if (bClosed && (FMath::Abs(Prof[0].Lat - Prof.Last().Lat) > 1e-9 || FMath::Abs(Prof[0].Up - Prof.Last().Up) > 1e-9)) { const FProfPt First = Prof[0]; Prof.Add(First); }
+		TArray<double> S;
+		S.SetNum(M);
+		S[0] = 0.0;
+		for (int32 i = 1; i < M; ++i) S[i] = S[i - 1] + FVector2d::Distance(HtsXy(P[i]), HtsXy(P[i - 1]));
+		FVector2d Cen(0, 0);
+		const int32 NC = bClosed ? Prof.Num() - 1 : Prof.Num();
+		for (int32 k = 0; k < NC; ++k) { Cen.X += Prof[k].Lat; Cen.Y += Prof[k].Up; }
+		Cen /= FMath::Max(NC, 1);
+		auto At = [&](int32 i, double Lat, double Up) -> FVector3d
+		{
+			const double H = Hs ? (*Hs)[i] : 1.0, Ln = Lean ? (*Lean)[i] : 0.0;
+			const double L = Lat + Ln * Up;
+			return FVector3d(P[i].X + N[i].X * L, P[i].Y + N[i].Y * L, P[i].Z + Up * H);
+		};
+		int32 NTri = 0;
+		for (int32 e = 0; e + 1 < Prof.Num(); ++e)
+		{
+			const FVector2d A(Prof[e].Lat, Prof[e].Up), B(Prof[e + 1].Lat, Prof[e + 1].Up);
+			const FVector2d Edge = B - A;
+			FVector2d Out(Edge.Y, -Edge.X);
+			if (Dot2(Out, 0.5 * (A + B) - Cen) < 0.0) Out = -Out;
+			FHtsMeshBatch Bt;
+			Bt.P.Reserve(2 * M); Bt.N.Reserve(2 * M); Bt.UV.Reserve(2 * M); Bt.C.Reserve(2 * M);
+			for (int32 i = 0; i < M; ++i)
+			{
+				const FVector3d Pa = At(i, A.X, A.Y), Pb = At(i, B.X, B.Y);
+				FVector3d Nn(N[i].X * Out.X, N[i].Y * Out.X, Out.Y);
+				Nn = Nn.GetSafeNormal();
+				const FVector3f Nf(static_cast<float>(Nn.X), static_cast<float>(Nn.Y), static_cast<float>(Nn.Z));
+				Bt.P.Add(Pa); Bt.P.Add(Pb); Bt.N.Add(Nf); Bt.N.Add(Nf);
+				Bt.UV.Add(FVector2f(static_cast<float>(U0 + S[i]), static_cast<float>(A.Y))); Bt.UV.Add(FVector2f(static_cast<float>(U0 + S[i]), static_cast<float>(B.Y)));
+				Bt.C.Add(Colour); Bt.C.Add(Colour);
+			}
+			for (int32 i = 0; i + 1 < M; ++i)
+			{
+				const int32 Q[4] = { 2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3 };
+				const int32 Tr[2][3] = { { Q[0], Q[1], Q[3] }, { Q[0], Q[3], Q[2] } };
+				for (int32 t = 0; t < 2; ++t)
+				{
+					const FVector3d Cr = FVector3d::CrossProduct(Bt.P[Tr[t][1]] - Bt.P[Tr[t][0]], Bt.P[Tr[t][2]] - Bt.P[Tr[t][0]]);
+					if (Cr.SizeSquared() < 1e-14) continue;
+					const FVector3d W(Bt.N[Tr[t][0]].X, Bt.N[Tr[t][0]].Y, Bt.N[Tr[t][0]].Z);
+					Bt.Tris.Add(FVector3d::DotProduct(Cr, W) >= 0.0 ? FIntVector(Tr[t][0], Tr[t][1], Tr[t][2]) : FIntVector(Tr[t][0], Tr[t][2], Tr[t][1]));
+				}
+			}
+			if (Bt.Tris.Num() > 0) NTri += Cells.Add(Key, Bt, Slot);
+		}
+		if (bCaps && bClosed)
+		{
+			for (int32 End = 0; End < 2; ++End)
+			{
+				const int32 i = End == 0 ? 0 : M - 1;
+				const double Sgn = End == 0 ? -1.0 : 1.0;
+				FHtsMeshBatch Bt;
+				FVector3d Ctr(0, 0, 0);
+				for (int32 k = 0; k < NC; ++k)
+				{
+					const FVector3d Q = At(i, Prof[k].Lat, Prof[k].Up);
+					Bt.P.Add(Q); Ctr += Q;
+					Bt.UV.Add(FVector2f(static_cast<float>(Prof[k].Lat), static_cast<float>(Prof[k].Up)));
+				}
+				Ctr /= FMath::Max(NC, 1);
+				Bt.P.Add(Ctr); Bt.UV.Add(FVector2f(0.f, 0.f));
+				const FVector3d Nrm(T[i].X * Sgn, T[i].Y * Sgn, 0.0);
+				const FVector3f Nf(static_cast<float>(Nrm.X), static_cast<float>(Nrm.Y), 0.f);
+				for (int32 k = 0; k < Bt.P.Num(); ++k) { Bt.N.Add(Nf); Bt.C.Add(Colour); }
+				for (int32 k = 0; k < NC; ++k)
+				{
+					const int32 A = k, B = (k + 1) % NC, C = NC;
+					const FVector3d Cr = FVector3d::CrossProduct(Bt.P[B] - Bt.P[A], Bt.P[C] - Bt.P[A]);
+					Bt.Tris.Add(FVector3d::DotProduct(Cr, Nrm) >= 0.0 ? FIntVector(A, B, C) : FIntVector(A, C, B));
+				}
+				NTri += Cells.Add(Key, Bt, Slot);
+			}
+		}
+		return NTri;
+	}
+
+	/** A stone block / post: centre c (xyz at the foot), tangent t and outward axis n, tapering a little to the top, leaning by Lean (m per m). */
+	int32 Box(FHtsMeshCells& Cells, const FIntPoint& Key, const FVector3d& C, const FVector2d& T, const FVector2d& N, double HalfT, double HalfN, double H, int32 Slot, const FColor& Colour,
+		double Lean = 0.0, double TopShrink = 0.85, double Sink = 0.25)
+	{
+		TArray<FVector3d> P;
+		P.Add(FVector3d(C.X - T.X * HalfT, C.Y - T.Y * HalfT, C.Z));
+		P.Add(FVector3d(C.X + T.X * HalfT, C.Y + T.Y * HalfT, C.Z));
+		TArray<FVector2d> Tv = { T, T }, Nv = { N, N };
+		TArray<double> Ln = { Lean, Lean };
+		FProf Prof = { { -HalfN, -Sink }, { -HalfN * TopShrink, H }, { HalfN * TopShrink, H }, { HalfN, -Sink } };
+		return Extrude(Cells, Key, P, Tv, Nv, Prof, Slot, Colour, nullptr, &Ln, true, true);
+	}
+
+	void MovingAverage(TArray<double>& X, int32 K)
+	{
+		if (X.Num() < 3) return;
+		TArray<double> Y;
+		Y.SetNum(X.Num());
+		const int32 N = X.Num();
+		for (int32 i = 0; i < N; ++i)
+		{
+			double S = 0.0;
+			for (int32 d = -K; d <= K; ++d) S += X[FMath::Clamp(i + d, 0, N - 1)];
+			Y[i] = S / (2 * K + 1);
+		}
+		X = MoveTemp(Y);
+	}
+
+	/** Hysteresis runs of X >= On that continue while X >= Off, bridging gaps shorter than Gap metres; (first, last) sample pairs at least MinLen metres long. */
+	void Runs(const TArray<double>& X, double On, double Off, const TArray<double>& S, double MinLen, double Gap, TArray<TPair<int32, int32>>& Out)
+	{
+		Out.Reset();
+		const int32 N = X.Num();
+		TArray<TPair<int32, int32>> Raw;
+		int32 i = 0;
+		while (i < N)
+		{
+			if (X[i] < On) { ++i; continue; }
+			int32 j = i;
+			while (j + 1 < N && X[j + 1] >= Off) ++j;
+			Raw.Add(TPair<int32, int32>(i, j));
+			i = j + 1;
+		}
+		TArray<TPair<int32, int32>> Merged;
+		for (const TPair<int32, int32>& R : Raw)
+		{
+			if (Merged.Num() > 0 && S[R.Key] - S[Merged.Last().Value] <= Gap) Merged.Last().Value = R.Value;
+			else Merged.Add(R);
+		}
+		for (const TPair<int32, int32>& R : Merged) { if (S[R.Value] - S[R.Key] >= MinLen) Out.Add(R); }
+	}
+
+	enum class EKind : uint8 { None, WBeam, Concrete, Parapet, Guard };
+
+	/** Valley-side barrier type of a stretch and its paint style. */
+	void PickStyle(FRandomStream& Rng, int32 Cls, double Drop, EKind& Kind, int32& Style)
+	{
+		struct FW { EKind K; double W; };
+		TArray<FW> W;
+		switch (FMath::Min(Cls, 4))
+		{
+		case 0: W = { { EKind::WBeam, 0.45 }, { EKind::Concrete, 0.22 }, { EKind::Parapet, 0.25 }, { EKind::None, 0.08 } }; break;
+		case 1: W = { { EKind::Parapet, 0.38 }, { EKind::WBeam, 0.27 }, { EKind::Guard, 0.18 }, { EKind::Concrete, 0.07 }, { EKind::None, 0.10 } }; break;
+		case 2: W = { { EKind::Guard, 0.38 }, { EKind::Parapet, 0.34 }, { EKind::None, 0.28 } }; break;
+		case 3: W = { { EKind::Guard, 0.42 }, { EKind::Parapet, 0.26 }, { EKind::None, 0.32 } }; break;
+		default: W = { { EKind::Guard, 0.30 }, { EKind::Parapet, 0.08 }, { EKind::None, 0.62 } }; break;
+		}
+		if (Drop > 8.0) { TArray<FW> NoNone; for (const FW& X : W) { if (X.K != EKind::None) NoNone.Add(X); } if (NoNone.Num() > 0) W = NoNone; }
+		double Sum = 0.0;
+		for (const FW& X : W) Sum += X.W;
+		double Pick = Rng.FRand() * Sum;
+		Kind = W.Last().K;
+		for (const FW& X : W) { if (Pick < X.W) { Kind = X.K; break; } Pick -= X.W; }
+		Style = 0;
+		if (Kind == EKind::Parapet || Kind == EKind::Guard)
+		{
+			const double R = Rng.FRand();
+			Style = R < 0.28 ? 0 : R < 0.62 ? 64 : R < 0.84 ? 128 : 192;
+		}
+	}
+
+	/** One road, resampled every StepM metres from its swept strip: centre, tangent, left axis, the true edge of the surface on both sides (after the fold guard) and the height there. */
+	struct FSamples
+	{
+		TArray<double> S;
+		TArray<FVector3d> P;
+		TArray<FVector2d> T, N;
+		TArray<double> HalfL, HalfR;       // distance from the centre to the left / right edge of the surface
+		TArray<double> ZL, ZR;             // surface height at those edges
+		int32 Num() const { return S.Num(); }
+	};
+
+	bool Resample(const FHtsStrip& St, double Step, FSamples& Out)
+	{
+		const int32 NS = St.Stations(), NC = St.Columns();
+		if (NS < 2 || NC < 3) return false;
+		const double L = St.S.Last();
+		if (L < 6.0) return false;
+		// per station: the edge distances
+		TArray<double> HL, HR, ZL, ZR;
+		HL.SetNum(NS); HR.SetNum(NS); ZL.SetNum(NS); ZR.SetNum(NS);
+		for (int32 j = 0; j < NS; ++j)
+		{
+			const FVector2d Nj(-St.T[j].Y, St.T[j].X);
+			double Mx = -1e30, Mn = 1e30, Zx = St.P[j].Z, Zn = St.P[j].Z;
+			for (int32 c = 0; c < NC; ++c)
+			{
+				const FVector3d& V = St.Vert(j, c);
+				const double Lc = Dot2(HtsXy(V) - HtsXy(St.P[j]), Nj);
+				if (Lc > Mx) { Mx = Lc; Zx = V.Z; }
+				if (Lc < Mn) { Mn = Lc; Zn = V.Z; }
+			}
+			HL[j] = FMath::Max(Mx, 0.5); HR[j] = FMath::Max(-Mn, 0.5); ZL[j] = Zx; ZR[j] = Zn;
+		}
+		// the surface edge is not smooth (worn roads have crumbled edges, the fold guard pulls the inside of a bend in): the furniture keeps clear of the widest edge within 2 m
+		{
+			TArray<double> HL2 = HL, HR2 = HR;
+			for (int32 j = 0; j < NS; ++j)
+			{
+				for (int32 k = j - 1; k >= 0 && St.S[j] - St.S[k] <= 2.0; --k) { HL2[j] = FMath::Max(HL2[j], HL[k]); HR2[j] = FMath::Max(HR2[j], HR[k]); }
+				for (int32 k = j + 1; k < NS && St.S[k] - St.S[j] <= 2.0; ++k) { HL2[j] = FMath::Max(HL2[j], HL[k]); HR2[j] = FMath::Max(HR2[j], HR[k]); }
+			}
+			HL = MoveTemp(HL2); HR = MoveTemp(HR2);
+		}
+		const int32 N = FMath::FloorToInt(L / Step) + 1;
+		Out.S.Reserve(N); Out.P.Reserve(N); Out.T.Reserve(N); Out.N.Reserve(N); Out.HalfL.Reserve(N); Out.HalfR.Reserve(N); Out.ZL.Reserve(N); Out.ZR.Reserve(N);
+		int32 j = 0;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const double s = FMath::Min(i * Step, L);
+			while (j + 2 < NS && St.S[j + 1] < s) ++j;
+			const double Span = FMath::Max(St.S[j + 1] - St.S[j], 1e-9);
+			const double F = FMath::Clamp((s - St.S[j]) / Span, 0.0, 1.0);
+			const FVector3d Pc = FMath::Lerp(St.P[j], St.P[j + 1], F);
+			FVector2d Tt = FMath::Lerp(St.T[j], St.T[j + 1], F);
+			if (Tt.SizeSquared() < 1e-12) Tt = St.T[j];
+			Tt = Tt.GetSafeNormal();
+			Out.S.Add(s); Out.P.Add(Pc); Out.T.Add(Tt); Out.N.Add(FVector2d(-Tt.Y, Tt.X));
+			Out.HalfL.Add(FMath::Lerp(HL[j], HL[j + 1], F)); Out.HalfR.Add(FMath::Lerp(HR[j], HR[j + 1], F));
+			Out.ZL.Add(FMath::Lerp(ZL[j], ZL[j + 1], F)); Out.ZR.Add(FMath::Lerp(ZR[j], ZR[j + 1], F));
+		}
+		return Out.Num() >= 2;
+	}
+
+	struct FCtx
+	{
+		const FHtsHeightField* Ground = nullptr;
+		const FHtsFurnitureOptions* Opt = nullptr;
+		FHtsMeshCells* Cells = nullptr;
+		FHtsFurnitureStats* Stats = nullptr;
+	};
+
+	/** The lateral position of the furniture line of sample i on `Side` (+1 left, -1 right) and the surface height there. */
+	double LatOf(const FSamples& Sm, int32 i, double Side, double Beyond) { return (Side > 0 ? Sm.HalfL[i] : Sm.HalfR[i]) + Beyond; }
+	double ZAt(const FSamples& Sm, int32 i, double Side, double Beyond) { return (Side > 0 ? Sm.ZL[i] : Sm.ZR[i]) - 0.04 * Beyond; }
+	FVector3d PointAt(const FSamples& Sm, int32 i, double Side, double Beyond)
+	{
+		const double L = LatOf(Sm, i, Side, Beyond);
+		return FVector3d(Sm.P[i].X + Sm.N[i].X * Side * L, Sm.P[i].Y + Sm.N[i].Y * Side * L, ZAt(Sm, i, Side, Beyond));
+	}
+
+	FIntPoint KeyOfPoint(const FHtsMeshCells& Cells, const FVector3d& P) { return Cells.KeyOf(P.X, P.Y); }
+
+	/** The footing line of a stretch [I0, I1] on one side, with its tangents and outward axes. */
+	void Slice(const FSamples& Sm, int32 I0, int32 I1, double Side, double Beyond, TArray<FVector3d>& Q, TArray<FVector2d>& T2, TArray<FVector2d>& N2, TArray<double>& S2)
+	{
+		Q.Reset(); T2.Reset(); N2.Reset(); S2.Reset();
+		for (int32 i = I0; i <= I1; ++i)
+		{
+			Q.Add(PointAt(Sm, i, Side, Beyond));
+			T2.Add(Sm.T[i]);
+			N2.Add(Sm.N[i] * Side);
+			S2.Add(Sm.S[i]);
+		}
+	}
+
+	void BuildValley(const FCtx& X, const FSamples& Sm, int32 I0, int32 I1, double Side, EKind Kind, int32 Style, FRandomStream& Rng)
+	{
+		FHtsMeshCells& Cells = *X.Cells;
+		const double Beyond = X.Opt->OutsideM;
+		const double StepM = X.Opt->StepM;
+		const int32 Weather = Rng.RandRange(40, 199);
+		TArray<FVector3d> Q; TArray<FVector2d> T2, N2; TArray<double> S2;
+		if (Kind == EKind::Parapet || Kind == EKind::Concrete)
+		{
+			const double Thick = Kind == EKind::Parapet ? Rng.FRandRange(0.42, 0.50) : 0.60;
+			const double HBase = Kind == EKind::Parapet ? Rng.FRandRange(0.78, 0.98) : 0.80;
+			int32 SegI = 0;
+			int32 i = I0;
+			while (i < I1)
+			{
+				const double Ln = Kind == EKind::Parapet ? Rng.FRandRange(1.8, 5.5) : 3.0;
+				const int32 J = FMath::Min(I1, i + FMath::Max(2, FMath::RoundToInt(Ln / StepM)));
+				double Gap = 0.02;
+				if (Kind == EKind::Parapet)
+				{
+					const double R = Rng.FRand();
+					Gap = R < 0.4 ? 0.0 : R < 0.6 ? 0.0 : R < 0.8 ? 0.06 : R < 0.95 ? 0.18 : 0.35;
+				}
+				const bool bMissing = Kind == EKind::Parapet && Rng.FRand() < 0.045;
+				Slice(Sm, i, J, Side, Beyond, Q, T2, N2, S2);
+				if (!bMissing && Q.Num() >= 2)
+				{
+					const double H = HBase + 0.05 * Rng.GetFraction() * (Rng.FRand() < 0.5 ? -1.0 : 1.0);
+					const double Lean = 0.02 * (Rng.FRand() - 0.5) * 2.0;
+					const FColor Col(static_cast<uint8>(Kind == EKind::Parapet ? Style : 0), static_cast<uint8>(FMath::Clamp(Weather + Rng.RandRange(-25, 24), 0, 255)), static_cast<uint8>(Rng.RandRange(0, 255)), (SegI % 2) ? 255 : 0);
+					TArray<double> Hs, Lns;
+					for (int32 k = 0; k < Q.Num(); ++k) { Hs.Add(H * (1.0 + 0.01 * FMath::Sin(k * 2.3))); Lns.Add(Lean); }
+					FProf Prof;
+					int32 Slot;
+					if (Kind == EKind::Parapet)
+					{
+						Prof = { { -Thick / 2, -0.25 }, { -Thick / 2, 1.0 - 0.08 }, { -Thick / 2 + 0.04, 1.0 }, { Thick / 2 - 0.04, 1.0 }, { Thick / 2, 1.0 - 0.08 }, { Thick / 2, -0.25 } };
+						Slot = HtsSlots::Parapet;
+					}
+					else
+					{
+						Prof = { { -0.30, -0.2 }, { -0.30, 0.06 }, { -0.17, 0.35 }, { -0.10, 1.0 }, { 0.10, 1.0 }, { 0.17, 0.35 }, { 0.30, 0.06 }, { 0.30, -0.2 } };
+						Slot = HtsSlots::Concrete;
+					}
+					X.Stats->Triangles += Extrude(Cells, KeyOfPoint(Cells, Q[0]), Q, T2, N2, Prof, Slot, Col, &Hs, &Lns, true, true, S2[0]);
+				}
+				else if (bMissing)
+				{
+					const int32 Stones = Rng.RandRange(2, 5);
+					for (int32 n = 0; n < Stones; ++n)
+					{
+						const int32 K = Rng.RandRange(0, Q.Num() - 1);
+						const double Off = Rng.FRandRange(0.2, 1.0);
+						FVector3d C = Q[K];
+						C.X += N2[K].X * Off; C.Y += N2[K].Y * Off;
+						X.Stats->Triangles += Box(Cells, KeyOfPoint(Cells, Q[0]), C, T2[K], N2[K], Rng.FRandRange(0.15, 0.3), Rng.FRandRange(0.12, 0.22), Rng.FRandRange(0.12, 0.3), HtsSlots::Rock,
+							FColor(0, 120, static_cast<uint8>(Rng.RandRange(0, 255)), 0), 0.15 * (Rng.FRand() - 0.5) * 2.0, 0.8, 0.1);
+					}
+				}
+				if (Gap >= StepM) i = J + 1; else i = J;
+				++SegI;
+				if (J >= I1) break;
+			}
+		}
+		else if (Kind == EKind::Guard)
+		{
+			const double Spacing = Rng.FRandRange(2.2, 3.2);
+			double SAcc = Sm.S[I0];
+			while (SAcc <= Sm.S[I1])
+			{
+				int32 K = I0;
+				while (K < I1 && Sm.S[K] < SAcc) ++K;
+				if (Rng.FRand() > 0.06)
+				{
+					const FVector3d C = PointAt(Sm, K, Side, Beyond);
+					const FColor Col(static_cast<uint8>((Style == 64 || Style == 192) ? Style : 64), static_cast<uint8>(FMath::Clamp(Weather + Rng.RandRange(-25, 24), 0, 255)), static_cast<uint8>(Rng.RandRange(0, 255)), 0);
+					X.Stats->Triangles += Box(Cells, KeyOfPoint(Cells, C), C, Sm.T[K], Sm.N[K] * Side, 0.14 + 0.01 * (Rng.FRand() - 0.5) * 2.0, 0.14, 0.55 + 0.05 * (Rng.FRand() - 0.5) * 2.0, HtsSlots::Parapet, Col,
+						0.05 * (Rng.FRand() - 0.5) * 2.0, 0.78, 0.25);
+				}
+				SAcc += Spacing + 0.45 * (Rng.FRand() - 0.5) * 2.0;
+			}
+		}
+		else if (Kind == EKind::WBeam)
+		{
+			Slice(Sm, I0, I1, Side, Beyond, Q, T2, N2, S2);
+			TArray<double> Bend;
+			Bend.Init(0.0, Q.Num());
+			const int32 NBend = FMath::Max(0, static_cast<int32>((Sm.S[I1] - Sm.S[I0]) / 90.0));
+			for (int32 b = 0; b < NBend; ++b)
+			{
+				if (Rng.FRand() < 0.6)
+				{
+					const int32 C = Rng.RandRange(0, Q.Num() - 1), W = Rng.RandRange(2, 4);
+					const double V = Rng.FRandRange(0.08, 0.30);
+					for (int32 k = FMath::Max(0, C - W); k <= FMath::Min(Q.Num() - 1, C + W); ++k) Bend[k] = V;
+				}
+			}
+			TArray<FVector3d> Qb = Q;
+			for (int32 k = 0; k < Qb.Num(); ++k) { Qb[k].X += N2[k].X * Bend[k]; Qb[k].Y += N2[k].Y * Bend[k]; }
+			const FProf Prof = { { -0.025, 0.55 }, { -0.025, 0.85 }, { 0.025, 0.85 }, { 0.025, 0.55 } };
+			const FColor Col(0, static_cast<uint8>(Weather), static_cast<uint8>(Rng.RandRange(0, 255)), 0);
+			const int32 Step = 12;
+			for (int32 a = 0; a + 1 < Qb.Num(); a += Step)
+			{
+				const int32 b = FMath::Min(Qb.Num(), a + Step + 1);
+				TArray<FVector3d> Pa; TArray<FVector2d> Ta, Na;
+				for (int32 k = a; k < b; ++k) { Pa.Add(Qb[k]); Ta.Add(T2[k]); Na.Add(N2[k]); }
+				if (Pa.Num() < 2) continue;
+				X.Stats->Triangles += Extrude(Cells, KeyOfPoint(Cells, Pa[0]), Pa, Ta, Na, Prof, HtsSlots::Steel, Col, nullptr, nullptr, true, true, S2[a]);
+			}
+			double SAcc = Sm.S[I0];
+			while (SAcc <= Sm.S[I1])
+			{
+				int32 K = I0;
+				while (K < I1 && Sm.S[K] < SAcc) ++K;
+				if (Rng.FRand() > 0.05)
+				{
+					const int32 Kk = FMath::Clamp(K - I0, 0, Qb.Num() - 1);
+					FVector3d C = Qb[Kk];
+					C.X += N2[Kk].X * 0.07; C.Y += N2[Kk].Y * 0.07;
+					X.Stats->Triangles += Box(Cells, KeyOfPoint(Cells, C), C, Sm.T[K], Sm.N[K] * Side, 0.05, 0.09, 0.92, HtsSlots::Steel, FColor(0, static_cast<uint8>(Weather), 0, 0), 0.0, 1.0, 0.35);
+				}
+				SAcc += 4.0;
+			}
+		}
+	}
+
+	/** Rubble breast wall on the hill side: pieces 3-8 m long, 1.0-2.4 m high, battered (leaning back), coping on top. */
+	void BuildBreast(const FCtx& X, const FSamples& Sm, int32 I0, int32 I1, double Side, const TArray<double>& Hill, FRandomStream& Rng)
+	{
+		const double StepM = X.Opt->StepM;
+		int32 i = I0;
+		TArray<FVector3d> Q; TArray<FVector2d> T2, N2; TArray<double> S2;
+		while (i < I1)
+		{
+			const double Ln = Rng.FRandRange(3.0, 8.0);
+			const int32 J = FMath::Min(I1, i + FMath::Max(2, FMath::RoundToInt(Ln / StepM)));
+			if (Rng.FRand() < 0.06) { i = J; continue; }
+			double Mean = 0.0;
+			for (int32 k = i; k <= J; ++k) Mean += Hill[k];
+			Mean /= (J - i + 1);
+			const double H = FMath::Clamp(Mean - 0.3, 1.0, 2.4) + 0.1 * (Rng.FRand() - 0.5) * 2.0;
+			Slice(Sm, i, J, Side, 0.25, Q, T2, N2, S2);
+			const double Thick = 0.55;
+			const FProf Prof = { { -0.12, -0.3 }, { 0.0, 1.0 }, { Thick - 0.05, 1.0 }, { Thick + 0.15, -0.3 } };
+			const FColor Col(32, static_cast<uint8>(Rng.RandRange(60, 189)), static_cast<uint8>(Rng.RandRange(0, 255)), 0);
+			TArray<double> Hs;
+			Hs.Init(H, Q.Num());
+			if (Q.Num() >= 2) X.Stats->Triangles += Extrude(*X.Cells, KeyOfPoint(*X.Cells, Q[0]), Q, T2, N2, Prof, HtsSlots::Rock, Col, &Hs, nullptr, true, true, S2[0]);
+			i = J;
+		}
+	}
+
+	/** A road-closed barrier across a free highway end: a row of concrete blocks across the whole surface, EndBackM before the end of the road, painted yellow-black in turns. */
+	bool BuildEnd(const FCtx& X, const FSamples& Sm, bool bEndAtLast, FRandomStream& Rng)
+	{
+		const int32 N = Sm.Num();
+		const int32 K = FMath::Max(1, FMath::RoundToInt(X.Opt->EndBackM / X.Opt->StepM));
+		const int32 i = bEndAtLast ? N - 1 - K : K;
+		if (i < 1 || i > N - 2) return false;
+		const FVector2d Fwd = bEndAtLast ? Sm.T[i] : -Sm.T[i];
+		const FVector2d Lat = Sm.N[i];
+		const double SpanL = Sm.HalfL[i] - 0.30, SpanR = Sm.HalfR[i] - 0.30;
+		if (SpanL + SpanR < 1.0) return false;
+		TArray<FVector3d> Q;
+		TArray<double> Ls;
+		for (double L = -SpanR; L <= SpanL + 1e-6; L += 0.5)
+		{
+			const double F = (L + SpanR) / (SpanL + SpanR);
+			const double Z = FMath::Lerp(Sm.ZR[i], Sm.ZL[i], F) * 1.0;
+			Q.Add(FVector3d(Sm.P[i].X + Lat.X * L, Sm.P[i].Y + Lat.Y * L, FMath::Min(Z, FMath::Max(Sm.ZL[i], Sm.ZR[i]))));
+			Ls.Add(L);
+		}
+		const int32 Weather = Rng.RandRange(40, 199);
+		const FProf Prof = { { -0.30, -0.2 }, { -0.30, 0.06 }, { -0.17, 0.35 }, { -0.10, 1.0 }, { 0.10, 1.0 }, { 0.17, 0.35 }, { 0.30, 0.06 }, { 0.30, -0.2 } };
+		const int32 Per = FMath::Max(2, FMath::RoundToInt(X.Opt->EndBlockM / 0.5));
+		int32 Bi = 0;
+		for (int32 a = 0; a + 1 < Q.Num(); a += Per, ++Bi)
+		{
+			const int32 b = FMath::Min(Q.Num(), a + Per + 1);
+			TArray<FVector3d> Qb; TArray<FVector2d> Tb, Nb;
+			for (int32 k = a; k < b; ++k) { Qb.Add(Q[k]); Tb.Add(Lat); Nb.Add(Fwd); }
+			if (Qb.Num() < 2) continue;
+			TArray<double> Hs;
+			Hs.Init(0.8, Qb.Num());
+			const FColor Col(128, static_cast<uint8>(FMath::Clamp(Weather + Rng.RandRange(-25, 24), 0, 255)), static_cast<uint8>(Rng.RandRange(0, 255)), (Bi % 2) ? 255 : 0);
+			X.Stats->Triangles += Extrude(*X.Cells, KeyOfPoint(*X.Cells, Qb[0]), Qb, Tb, Nb, Prof, HtsSlots::Concrete, Col, &Hs, nullptr, true, true, Ls[a] + SpanR);
+		}
+		X.Stats->EndSpots.Add(FVector3d(Sm.P[i].X, Sm.P[i].Y, 0.5 * (Sm.HalfL[i] + Sm.HalfR[i]) + 4.0));
+		return true;
+	}
+}
+
+FString FHtsFurnitureStats::ToString() const
+{
+	return FString::Printf(TEXT("furniture: W-beam %.1f km, concrete %.1f km, parapet %.1f km, guard stones %.1f km, nothing %.1f km, breast walls %.1f km; %d road-closed barriers; %d roads, %d triangles, %.1f s"),
+		KmWBeam, KmConcrete, KmParapet, KmGuard, KmNone, KmBreast, EndBarriers, Roads, Triangles, Seconds);
+}
+
+void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const FHtsHeightField& Ground, const FHtsFurnitureOptions& Opt, FHtsMeshCells& Out, FHtsFurnitureStats& Stats)
+{
+	const double T0 = FPlatformTime::Seconds();
+	Stats = FHtsFurnitureStats();
+	if (!Opt.bEnabled) return;
+	FCtx X;
+	X.Ground = &Ground; X.Opt = &Opt; X.Cells = &Out; X.Stats = &Stats;
+	// junction surfaces: nothing stands within PadClearM of one
+	const double GJ = 160.0;
+	TMap<FIntPoint, TArray<int32>> JGrid;
+	for (int32 j = 0; j < Net.Junctions.Num(); ++j) JGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(Net.Junctions[j].X / GJ), FMath::FloorToInt(Net.Junctions[j].Y / GJ))).Add(j);
+	auto NearPad = [&](double Px, double Py) -> bool
+	{
+		const int32 Cx = FMath::FloorToInt(Px / GJ), Cy = FMath::FloorToInt(Py / GJ);
+		for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+		{
+			const TArray<int32>* L = JGrid.Find(FIntPoint(Cx + dx, Cy + dy));
+			if (!L) continue;
+			for (int32 j : *L) { const FHtsJunction& J = Net.Junctions[j]; if (FVector2d::Distance(FVector2d(J.X, J.Y), FVector2d(Px, Py)) <= J.R + Opt.PadClearM) return true; }
+		}
+		return false;
+	};
+	// the other roads: furniture beside one road must not stand on the surface of another that runs close by (two roads that meet at a shallow angle, a hairpin leg under the next one)
+	struct FSeg { float X0, Y0, Z0, X1, Y1, Z1, Half, S0; int32 Road; };
+	TArray<FSeg> Segs;
+	const double GS = 16.0;
+	TMap<FIntPoint, TArray<int32>> SegGrid;
+	for (int32 r = 0; r < Net.Roads.Num(); ++r)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		const double Half = 0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder;
+		double Acc = 0.0;
+		for (int32 k = 0; k + 1 < R.Pts.Num(); ++k)
+		{
+			const FVector3d &A = R.Pts[k], &B = R.Pts[k + 1];
+			const double L = FVector2d::Distance(HtsXy(A), HtsXy(B));
+			FSeg Sg = { static_cast<float>(A.X), static_cast<float>(A.Y), static_cast<float>(A.Z), static_cast<float>(B.X), static_cast<float>(B.Y), static_cast<float>(B.Z), static_cast<float>(Half), static_cast<float>(Acc), r };
+			const int32 Id = Segs.Add(Sg);
+			for (int32 Gx = FMath::FloorToInt(FMath::Min(A.X, B.X) / GS); Gx <= FMath::FloorToInt(FMath::Max(A.X, B.X) / GS); ++Gx)
+				for (int32 Gy = FMath::FloorToInt(FMath::Min(A.Y, B.Y) / GS); Gy <= FMath::FloorToInt(FMath::Max(A.Y, B.Y) / GS); ++Gy) SegGrid.FindOrAdd(FIntPoint(Gx, Gy)).Add(Id);
+			Acc += L;
+		}
+	}
+	auto OnOtherRoad = [&](const FVector3d& Q, int32 Road, double S) -> bool
+	{
+		const int32 Cx = FMath::FloorToInt(Q.X / GS), Cy = FMath::FloorToInt(Q.Y / GS);
+		for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+		{
+			const TArray<int32>* L = SegGrid.Find(FIntPoint(Cx + dx, Cy + dy));
+			if (!L) continue;
+			for (int32 Id : *L)
+			{
+				const FSeg& Sg = Segs[Id];
+				const bool bSame = Sg.Road == Road;
+				if (bSame && FMath::Abs(Sg.S0 - S) < 4.0) continue;                           // the road itself, right where the sample stands
+				const double Vx = Sg.X1 - Sg.X0, Vy = Sg.Y1 - Sg.Y0, L2 = Vx * Vx + Vy * Vy;
+				const double T = L2 < 1e-9 ? 0.0 : FMath::Clamp(((Q.X - Sg.X0) * Vx + (Q.Y - Sg.Y0) * Vy) / L2, 0.0, 1.0);
+				const double Px = Sg.X0 + T * Vx, Py = Sg.Y0 + T * Vy, Pz = Sg.Z0 + T * (Sg.Z1 - Sg.Z0);
+				if (FMath::Square(Q.X - Px) + FMath::Square(Q.Y - Py) > FMath::Square(Sg.Half + (bSame ? 0.15 : 0.6))) continue;      // (a later stretch of the same road, round a tight bend, counts too)
+				if (FMath::Abs(Q.Z - Pz) <= 1.0) return true;                                  // at the height of the other road (a road 2 m under or over it is another level)
+			}
+		}
+		return false;
+	};
+	// the free highway ends: a road-closed barrier across them
+	TSet<int64> FreeMain;
+	{
+		TArray<FHtsLostEnd> Ends;
+		HtsNetworkOps::FindLostEnds(Net, nullptr, Ends, 1.5);
+		for (const FHtsLostEnd& E : Ends) { if (E.Cls <= 2 && !E.bDeck) FreeMain.Add(static_cast<int64>(E.Uid) * 2 + E.Side); }
+	}
+	const int32 NR = FMath::Min(Net.Roads.Num(), Strips.Strips.Num());
+	for (int32 r = 0; r < NR; ++r)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		if (R.bBridge || R.bTunnel || !R.Structure.IsEmpty()) continue;
+		FSamples Sm;
+		if (!Resample(Strips.Strips[r], Opt.StepM, Sm)) continue;
+		++Stats.Roads;
+		{
+			// debugging aid: HTS_DEBUG_FURN=x,y,radius logs the samples of the roads near a spot (where the furniture line lies against the surface edge)
+			static TArray<FString> Dbg;
+			static bool bRead = false;
+			if (!bRead) { FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_FURN")).ParseIntoArray(Dbg, TEXT(","), true); bRead = true; }
+			if (Dbg.Num() == 3)
+			{
+				const FVector2d Spot(FCString::Atod(*Dbg[0]), FCString::Atod(*Dbg[1]));
+				const double Rad = FCString::Atod(*Dbg[2]);
+				for (int32 i = 0; i < Sm.Num(); ++i)
+				{
+					if (FVector2d::Distance(HtsXy(Sm.P[i]), Spot) > Rad) continue;
+					{
+						const FHtsStrip& Stp = Strips.Strips[r];
+						int32 J = 0;
+						for (int32 k = 0; k < Stp.Stations(); ++k) { if (FMath::Abs(Stp.S[k] - Sm.S[i]) < FMath::Abs(Stp.S[J] - Sm.S[i])) J = k; }
+						UE_LOG(LogHtsWorldGen, Log, TEXT("FURNDBG   station %d s %.2f centre (%.2f, %.2f) col0 (%.2f, %.2f, %.2f) colLast (%.2f, %.2f, %.2f) col1 (%.2f, %.2f)"), J, Stp.S[J], Stp.P[J].X, Stp.P[J].Y,
+							Stp.Vert(J, 0).X, Stp.Vert(J, 0).Y, Stp.Vert(J, 0).Z, Stp.Vert(J, Stp.Columns() - 1).X, Stp.Vert(J, Stp.Columns() - 1).Y, Stp.Vert(J, Stp.Columns() - 1).Z, Stp.Vert(J, 1).X, Stp.Vert(J, 1).Y);
+					}
+					UE_LOG(LogHtsWorldGen, Log, TEXT("FURNDBG road %d s %.1f centre (%.2f, %.2f, %.2f) tangent (%.3f, %.3f) halfL %.2f halfR %.2f zL %.2f zR %.2f | strip stations %d cols %d, road width %.1f cls %d"),
+						R.Uid, Sm.S[i], Sm.P[i].X, Sm.P[i].Y, Sm.P[i].Z, Sm.T[i].X, Sm.T[i].Y, Sm.HalfL[i], Sm.HalfR[i], Sm.ZL[i], Sm.ZR[i], Strips.Strips[r].Stations(), Strips.Strips[r].Columns(), R.Width, R.Cls);
+				}
+			}
+		}
+		FRandomStream Rng(static_cast<int32>((static_cast<uint32>(R.Uid) * 2654435761u) ^ static_cast<uint32>(Opt.Seed)));
+		const int32 N = Sm.Num();
+		const double CutS = r < Strips.CutStart.Num() ? Strips.CutStart[r] : 0.0, CutE = r < Strips.CutEnd.Num() ? Strips.CutEnd[r] : 0.0;
+		// where the ground lies beside the furniture line: valley depth and hill rise per side
+		TArray<double> Drops[2], Rises[2];
+		for (int32 sd = 0; sd < 2; ++sd)
+		{
+			const double Side = sd == 0 ? 1.0 : -1.0;
+			Drops[sd].SetNum(N); Rises[sd].SetNum(N);
+			for (int32 i = 0; i < N; ++i)
+			{
+				const double Lb = LatOf(Sm, i, Side, Opt.OutsideM);
+				const double Zr = ZAt(Sm, i, Side, Opt.OutsideM);
+				const double Zo = Ground.At(Sm.P[i].X + Sm.N[i].X * Side * (Lb + Opt.Out1M), Sm.P[i].Y + Sm.N[i].Y * Side * (Lb + Opt.Out1M));
+				const double Zf = Ground.At(Sm.P[i].X + Sm.N[i].X * Side * (Lb + Opt.Out2M), Sm.P[i].Y + Sm.N[i].Y * Side * (Lb + Opt.Out2M));
+				Drops[sd][i] = Zr - FMath::Min(Zo, Zf + 0.3);
+				Rises[sd][i] = FMath::Max(Zo, Zf) - Zr;
+			}
+			MovingAverage(Drops[sd], 4);
+			MovingAverage(Rises[sd], 4);
+		}
+		TArray<uint8> Clear;
+		Clear.Init(1, N);
+		for (int32 i = 0; i < N; ++i)
+		{
+			if (Sm.S[i] < 5.0 || Sm.S[i] > Sm.S.Last() - 5.0 || Sm.S[i] < CutS + Opt.PadClearM || Sm.S[i] > Sm.S.Last() - CutE - Opt.PadClearM || NearPad(Sm.P[i].X, Sm.P[i].Y)) Clear[i] = 0;
+		}
+		for (int32 End = 0; End < 2; ++End)
+		{
+			if (FreeMain.Contains(static_cast<int64>(R.Uid) * 2 + End) && Sm.S.Last() >= 10.0)
+			{
+				if (BuildEnd(X, Sm, End == 1, Rng)) ++Stats.EndBarriers;
+			}
+		}
+		// signed curvature of the road (positive: turns to the left): on the inside of a bend tighter than the furniture line is far from the centre the offset line folds over itself and lands in the road
+		TArray<double> Kappa;
+		Kappa.Init(0.0, N);
+		for (int32 i = 1; i + 1 < N; ++i)
+		{
+			const double Cr = Sm.T[i - 1].X * Sm.T[i + 1].Y - Sm.T[i - 1].Y * Sm.T[i + 1].X, Dt = Dot2(Sm.T[i - 1], Sm.T[i + 1]);
+			Kappa[i] = FMath::Atan2(Cr, Dt) / FMath::Max(Sm.S[i + 1] - Sm.S[i - 1], 1e-6);
+		}
+		for (int32 sd = 0; sd < 2; ++sd)
+		{
+			const double Side = sd == 0 ? 1.0 : -1.0;
+			TArray<double> Mask, Hill;
+			TArray<uint8> Blocked;
+			Mask.SetNum(N); Hill.SetNum(N); Blocked.Init(0, N);
+			for (int32 i = 0; i < N; ++i)
+			{
+				const bool bFolds = Side * Kappa[i] > 1e-4 && 1.0 / FMath::Abs(Kappa[i]) < LatOf(Sm, i, Side, Opt.OutsideM) + 1.5;
+				const bool bOk = Clear[i] && !bFolds && !OnOtherRoad(PointAt(Sm, i, Side, Opt.OutsideM), r, Sm.S[i]);
+				Mask[i] = bOk ? Drops[sd][i] : 0.0; Hill[i] = bOk ? Rises[sd][i] : 0.0;
+				Blocked[i] = bOk ? 0 : 1;
+			}
+			// a run bridges gaps of up to 14 m: the pieces are built only on the samples that are free (not on a pad, not inside a bend, not on another road)
+			auto BuildFree = [&](int32 R0, int32 R1, TFunctionRef<void(int32, int32)> Fn)
+			{
+				int32 a = R0;
+				while (a <= R1)
+				{
+					if (Blocked[a]) { ++a; continue; }
+					int32 b = a;
+					while (b + 1 <= R1 && !Blocked[b + 1]) ++b;
+					if (Sm.S[b] - Sm.S[a] >= 4.0) Fn(a, b);
+					a = b + 1;
+				}
+			};
+			TArray<TPair<int32, int32>> Rs;
+			Runs(Mask, Opt.ValleyDropM, Opt.ValleyDropM * 0.65, Sm.S, Opt.MinRunM, 14.0, Rs);
+			for (const TPair<int32, int32>& Run : Rs)
+			{
+				double MaxDrop = 0.0;
+				for (int32 k = Run.Key; k <= Run.Value; ++k) MaxDrop = FMath::Max(MaxDrop, Drops[sd][k]);
+				EKind Kind; int32 Style;
+				PickStyle(Rng, R.Cls, MaxDrop, Kind, Style);
+				const double Len = Sm.S[Run.Value] - Sm.S[Run.Key];
+				switch (Kind)
+				{
+				case EKind::WBeam: Stats.KmWBeam += Len / 1000.0; break;
+				case EKind::Concrete: Stats.KmConcrete += Len / 1000.0; break;
+				case EKind::Parapet: Stats.KmParapet += Len / 1000.0; break;
+				case EKind::Guard: Stats.KmGuard += Len / 1000.0; break;
+				default: Stats.KmNone += Len / 1000.0; break;
+				}
+				if (Kind == EKind::None) continue;
+				BuildFree(Run.Key, Run.Value, [&](int32 A, int32 B) { BuildValley(X, Sm, A, B, Side, Kind, Style, Rng); });
+			}
+			Runs(Hill, Opt.HillRiseM, Opt.HillRiseM * 0.7, Sm.S, 20.0, 10.0, Rs);
+			for (const TPair<int32, int32>& Run : Rs)
+			{
+				if (Rng.FRand() < (R.Cls <= 1 ? 0.35 : R.Cls <= 3 ? 0.7 : 0.9)) continue;         // breast walls only on some of the high cuts
+				Stats.KmBreast += (Sm.S[Run.Value] - Sm.S[Run.Key]) / 1000.0;
+				BuildFree(Run.Key, Run.Value, [&](int32 A, int32 B) { BuildBreast(X, Sm, A, B, Side, Hill, Rng); });
+			}
+		}
+	}
+	Stats.Seconds = FPlatformTime::Seconds() - T0;
+}
+
+int32 FHtsFurniture::AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport)
+{
+	OutAt.Reset();
+	auto IsSurface = [](int32 Slot) { return Slot <= HtsSlots::TRK || Slot == HtsSlots::Junction || (Slot >= HtsSlots::JunctionNH && Slot <= HtsSlots::JunctionTRK); };
+	TArray<FIntPoint> Keys;
+	Furniture.All().GetKeys(Keys);
+	TArray<int32> Counts;
+	Counts.Init(0, Keys.Num());
+	TArray<TArray<FVector3d>> Found;
+	Found.SetNum(Keys.Num());
+	ParallelFor(Keys.Num(), [&](int32 ki)
+	{
+		const FHtsMeshCells::FCell& F = Furniture.All().FindChecked(Keys[ki]);
+		// the road triangles around this cell (the furniture of a cell may reach into the next ones), in a local grid of 8 m
+		struct FTri { FVector3d A, B, C; };
+		TArray<FTri> Tris;
+		double X0 = 1e30, Y0 = 1e30, X1 = -1e30, Y1 = -1e30;
+		for (const FVector3d& P : F.P) { X0 = FMath::Min(X0, P.X); Y0 = FMath::Min(Y0, P.Y); X1 = FMath::Max(X1, P.X); Y1 = FMath::Max(Y1, P.Y); }
+		if (F.P.Num() == 0) return;
+		const FIntPoint K0 = Roads.KeyOf(X0 - 8.0, Y0 - 8.0), K1 = Roads.KeyOf(X1 + 8.0, Y1 + 8.0);
+		for (int32 Cx = K0.X; Cx <= K1.X; ++Cx) for (int32 Cy = K0.Y; Cy <= K1.Y; ++Cy)
+		{
+			const FHtsMeshCells::FCell* RC = Roads.All().Find(FIntPoint(Cx, Cy));
+			if (!RC) continue;
+			for (const TPair<int32, TArray<int32>>& S : RC->TrisBySlot)
+			{
+				if (!IsSurface(S.Key)) continue;
+				for (int32 i = 0; i + 2 < S.Value.Num(); i += 3) Tris.Add({ RC->P[S.Value[i]], RC->P[S.Value[i + 1]], RC->P[S.Value[i + 2]] });
+			}
+		}
+		if (Tris.Num() == 0) return;
+		const double G = 8.0;
+		TMap<FIntPoint, TArray<int32>> Grid;
+		for (int32 t = 0; t < Tris.Num(); ++t)
+		{
+			const FTri& T = Tris[t];
+			const int32 Gx0 = FMath::FloorToInt(FMath::Min3(T.A.X, T.B.X, T.C.X) / G), Gx1 = FMath::FloorToInt(FMath::Max3(T.A.X, T.B.X, T.C.X) / G);
+			const int32 Gy0 = FMath::FloorToInt(FMath::Min3(T.A.Y, T.B.Y, T.C.Y) / G), Gy1 = FMath::FloorToInt(FMath::Max3(T.A.Y, T.B.Y, T.C.Y) / G);
+			for (int32 Gx = Gx0; Gx <= Gx1; ++Gx) for (int32 Gy = Gy0; Gy <= Gy1; ++Gy) Grid.FindOrAdd(FIntPoint(Gx, Gy)).Add(t);
+		}
+		auto OnRoad = [&](const FVector3d& Q) -> bool
+		{
+			for (const FVector3d& E : EndSpots) { if (FVector2d::DistSquared(FVector2d(E.X, E.Y), FVector2d(Q.X, Q.Y)) <= E.Z * E.Z) return false; }
+			const TArray<int32>* L = Grid.Find(FIntPoint(FMath::FloorToInt(Q.X / G), FMath::FloorToInt(Q.Y / G)));
+			if (!L) return false;
+			for (int32 t : *L)
+			{
+				const FTri& T = Tris[t];
+				const FVector2d V0 = HtsXy(T.B) - HtsXy(T.A), V1 = HtsXy(T.C) - HtsXy(T.A), V2 = FVector2d(Q.X, Q.Y) - HtsXy(T.A);
+				const double Den = V0.X * V1.Y - V0.Y * V1.X;
+				if (FMath::Abs(Den) < 1e-9) continue;
+				const double L1 = (V2.X * V1.Y - V2.Y * V1.X) / Den, L2 = (V0.X * V2.Y - V0.Y * V2.X) / Den, L0 = 1.0 - L1 - L2;
+				if (L0 < 0.0 || L1 < 0.0 || L2 < 0.0) continue;
+				// inside by 15 cm or more (distance to the nearest edge of the triangle): a piece that touches the edge, or the strip's own chord on a bend, is beside the road
+				const double AbsDen = FMath::Abs(Den);
+				const double H0 = AbsDen / FMath::Max(FVector2d::Distance(HtsXy(T.B), HtsXy(T.C)), 1e-6), H1 = AbsDen / FMath::Max(FVector2d::Distance(HtsXy(T.A), HtsXy(T.C)), 1e-6), H2 = AbsDen / FMath::Max(FVector2d::Distance(HtsXy(T.A), HtsXy(T.B)), 1e-6);
+				if (FMath::Min3(L0 * H0, L1 * H1, L2 * H2) < 0.15) continue;
+				const double Z = L0 * T.A.Z + L1 * T.B.Z + L2 * T.C.Z;
+				if (Q.Z >= Z - 0.6 && Q.Z <= Z + 0.4) return true;                  // on the surface (a footing is sunk 0.25 m); a road 1 m above or below it is another level
+			}
+			return false;
+		};
+		for (const TPair<int32, TArray<int32>>& S : F.TrisBySlot)
+		{
+			for (int32 i = 0; i + 2 < S.Value.Num(); i += 3)
+			{
+				const FVector3d &A = F.P[S.Value[i]], &B = F.P[S.Value[i + 1]], &C = F.P[S.Value[i + 2]];
+				const FVector3d Pts[4] = { A, B, C, (A + B + C) / 3.0 };
+				for (const FVector3d& Q : Pts)
+				{
+					if (OnRoad(Q)) { ++Counts[ki]; if (Found[ki].Num() < 8) Found[ki].Add(Q); break; }
+				}
+			}
+		}
+	});
+	int32 Total = 0;
+	for (int32 k = 0; k < Keys.Num(); ++k)
+	{
+		Total += Counts[k];
+		for (const FVector3d& Q : Found[k])
+		{
+			if (OutAt.Num() >= MaxReport) break;
+			bool bNear = false;
+			for (const FVector3d& O : OutAt) { if (FVector2d::DistSquared(FVector2d(O.X, O.Y), FVector2d(Q.X, Q.Y)) < 9.0) { bNear = true; break; } }
+			if (!bNear) OutAt.Add(Q);
+		}
+	}
+	return Total;
+}

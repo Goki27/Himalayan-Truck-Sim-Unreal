@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "HtsBuildingLibrary.h"
 #include "HtsCellImport.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
@@ -71,6 +72,19 @@ struct SHtsWorldGenPanel::FJob
 	FString Stage;
 	double Fraction = 0.0;
 	TSharedPtr<FHtsGenerateResult> Result = MakeShared<FHtsGenerateResult>();
+};
+
+struct SHtsWorldGenPanel::FBuildJob
+{
+	std::atomic<bool> bDone{ false };
+	std::atomic<bool> bCancel{ false };
+	bool bOk = false;
+	FString Error;
+	FCriticalSection Lock;
+	FString Stage;
+	double Fraction = 0.0;
+	TSharedPtr<FHtsBuildingGenerateResult> Result = MakeShared<FHtsBuildingGenerateResult>();
+	FHtsRoadNetwork Net;                // a copy of the prepared network of the last road run (the buildings stand on it)
 };
 
 namespace
@@ -226,6 +240,13 @@ void SHtsWorldGenPanel::Construct(const FArguments& InArgs)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(10, 4)
 		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(STextBlock).Text(LOCTEXT("BuildingsLabel", "Buildings")).Font(FAppStyle::GetFontStyle("BoldFont"))]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(LOCTEXT("GenB", "Generate buildings"), LOCTEXT("GenBTip", "Sets houses, shops and market stalls down along the roads of the places of the map with their real footprints: clear of roads, junction surfaces, water, landmarks and the cut and fill faces of the road carve, never overlapping, front to the road, varied in size and wall colour. Uses the prepared network and the carved ground of the last road run (files in the Settings tab)."), [this]() { StartBuildings(); }, [this]() { return !IsRunning() && !IsBuilding(); })]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(LOCTEXT("ImpB", "Import buildings into level"), LOCTEXT("ImpBTip", "Creates the instanced building actors of the last buildings result in the open level (folder Villages, one actor per cell and tier) and replaces the old ones."), [this]() { ImportBuildings(); }, [this]() { return HasBuildings() && !IsBuilding(); })]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(10, 4)
+		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SProgressBar).Percent_Raw(this, &SHtsWorldGenPanel::ProgressValue)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)[SNew(STextBlock).Text_Raw(this, &SHtsWorldGenPanel::StatusText)]
@@ -333,16 +354,21 @@ void SHtsWorldGenPanel::OnSearchChanged(const FText& Text)
 
 // ================================================================================================================================================================ state
 bool SHtsWorldGenPanel::IsRunning() const { return Job.IsValid() && !Job->bDone; }
+bool SHtsWorldGenPanel::IsBuilding() const { return BJob.IsValid() && !BJob->bDone; }
+bool SHtsWorldGenPanel::HasBuildings() const { return BResult.IsValid() && BError.IsEmpty() && BResult->Result.Acceptance.Tests.Num() > 0; }
 bool SHtsWorldGenPanel::HasResult() const { return Result.IsValid() && Result->Cells.IsValid(); }
 
 TOptional<float> SHtsWorldGenPanel::ProgressValue() const
 {
+	if (IsBuilding()) return static_cast<float>(FMath::Clamp(BFraction, 0.0, 1.0));
 	if (IsRunning()) return static_cast<float>(FMath::Clamp(Fraction, 0.0, 1.0));
 	return HasResult() ? TOptional<float>(1.0f) : TOptional<float>(0.0f);
 }
 
 FText SHtsWorldGenPanel::StatusText() const
 {
+	if (IsBuilding()) return FText::FromString(FString::Printf(TEXT("Buildings: %s ... %.0f s"), *BStage, FPlatformTime::Seconds() - BStartedAt));
+	if (!BError.IsEmpty() && !IsRunning()) return FText::FromString(FString::Printf(TEXT("Buildings stopped: %s"), *BError));
 	if (IsRunning()) return FText::FromString(FString::Printf(TEXT("%s ... %.0f s"), *Stage, FPlatformTime::Seconds() - StartedAt));
 	if (!LastError.IsEmpty()) return FText::FromString(FString::Printf(TEXT("Stopped: %s"), *LastError));
 	if (HasResult()) return FText::FromString(FString::Printf(TEXT("Done in %.0f s. %d tests failed, %d of them critical; %d defects in the register."), FinishedAt - StartedAt, Result->Acceptance.Failed(), Result->Acceptance.CriticalFailed(), Result->Quality.Defects.Num()));
@@ -351,19 +377,36 @@ FText SHtsWorldGenPanel::StatusText() const
 
 FText SHtsWorldGenPanel::OverviewText() const
 {
+	FString BuildingsText;
+	if (HasBuildings())
+	{
+		const FHtsBuildingResult& B = BResult->Result;
+		int32 Sev[4] = { 0, 0, 0, 0 };
+		for (const FHtsDefect& D : B.Quality.Defects) ++Sev[FMath::Clamp(D.Severity, 0, 3)];
+		BuildingsText = FString::Printf(TEXT("\nBuildings: %s\nAcceptance tests of the buildings: %d, %d failed (%d critical); %d entries in the register (%d broken, %d visible, %d minor, %d notes). Result file: %s\n"),
+			*B.Stats.ToString(), B.Acceptance.Tests.Num(), B.Acceptance.Failed(), B.Acceptance.CriticalFailed(), B.Quality.Defects.Num(), Sev[3], Sev[2], Sev[1], Sev[0], *BOptions.OutFile);
+	}
+	if (!HasResult() && !BuildingsText.IsEmpty()) return FText::FromString(BuildingsText);
 	if (!HasResult()) return LOCTEXT("NoResult", "No result yet.\n\nPress Generate roads. The road network file, the ground and the road width are set in the Settings tab (Project Settings > Plugins > HTS World Generator).");
 	const FHtsGenerateResult& R = *Result;
 	const FHtsMesherStats& M = R.MeshStats;
 	int32 Sev[4] = { 0, 0, 0, 0 };
 	for (const FHtsDefect& D : R.Quality.Defects) ++Sev[FMath::Clamp(D.Severity, 0, 3)];
 	FString S;
+	{
+		// the report card first: the defect register is the plugin's own list of what is wrong, it has to reach zero (producer, 2026-10-21: "it should be perfect, that is why we build it")
+		const int32 Open = Sev[3] + Sev[2] + Sev[1];
+		if (R.Acceptance.Failed() == 0 && Open == 0) S += TEXT("PERFECT: every acceptance test passes and the defect register is empty.\n\n");
+		else S += FString::Printf(TEXT("NOT PERFECT YET: %d of %d acceptance tests fail, %d defects in the register (%d broken, %d visible, %d minor). The list below is what the plugin still has to fix - in the generator, not by hand in the level.\n\n"), R.Acceptance.Failed(), R.Acceptance.Tests.Num(), Open, Sev[3], Sev[2], Sev[1]);
+	}
 	S += FString::Printf(TEXT("Roads built: %d (%.1f km), junctions %d, junction surfaces %d of %d, dead-end turning areas %d, bridges %d, tunnels %d\n\n"), R.Prepared.Roads.Num(), R.Prepared.TotalKm(), R.Prepared.Junctions.Num(), M.PadsBuilt, M.Pads, M.DeadEndPads, M.Bridges, M.Tunnels);
+	S += FString::Printf(TEXT("Structures: %d tunnels (%d of them planned from deep cuts, %.0f m; the others come from the data), %d portals with %d wing walls, %d bridges; %d bridge or tunnel ends in the open were linked to a road\n\n"), M.Tunnels, R.TunnelPlan.Tunnels, R.TunnelPlan.Metres, M.Tunnel.Portals, M.Tunnel.WingWalls, M.Bridges, M.Link.DeckLinked);
 	S += FString::Printf(TEXT("What the plugin did to the data: %d roads widened to the class minimum, %d free ends joined to a road, %d decks over water, %d viaduct decks over stacked legs, %d crossings given a node, %d bridges or tunnels continue a road without a junction surface, %d road ends took the height of a structure\n\n"), M.Widened, M.Linked, M.WaterDecks, M.StackDecks, M.Crossings, M.StructureJoints, M.StructureRamps);
 	S += FString::Printf(TEXT("Repairs of the input: %s\n\n"), *M.Input.ToString());
 	S += FString::Printf(TEXT("Acceptance tests: %d, %d passed, %d failed (%d critical)\n"), R.Acceptance.Tests.Num(), R.Acceptance.Tests.Num() - R.Acceptance.Failed(), R.Acceptance.Failed(), R.Acceptance.CriticalFailed());
 	S += FString::Printf(TEXT("Defect register: %d entries - %d broken, %d visible, %d minor, %d notes\n\n"), R.Quality.Defects.Num(), Sev[3], Sev[2], Sev[1], Sev[0]);
 	S += FString::Printf(TEXT("Mesh: %d cells, %d triangles. Carved ground written to %s\n"), R.Cells->CellCount(), R.Cells->TriangleCount(), *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/kumaon_carved_cpp.r16")));
-	return FText::FromString(S);
+	return FText::FromString(S + BuildingsText);
 }
 
 void SHtsWorldGenPanel::RebuildDefectList()
@@ -379,26 +422,60 @@ void SHtsWorldGenPanel::RebuildDefectList()
 	if (DefectList.IsValid()) DefectList->RequestListRefresh();
 }
 
-void SHtsWorldGenPanel::AdoptResult()
+void SHtsWorldGenPanel::RefreshLists()
 {
-	Result = Job->Result;
-	LastError = Job->bOk ? FString() : Job->Error;
-	FinishedAt = FPlatformTime::Seconds();
 	Tests.Reset(); AllDefects.Reset();
-	if (Job->bOk)
+	if (HasResult() && LastError.IsEmpty())
 	{
 		for (const FHtsTestResult& T : Result->Acceptance.Tests) Tests.Add(MakeShared<FHtsTestResult>(T));
-		FHtsQualityReport& Q = Result->Quality;
-		Q.SortWorstFirst();
-		for (const FHtsDefect& D : Q.Defects) AllDefects.Add(MakeShared<FHtsDefect>(D));
-		SetTab(0);
+		for (const FHtsDefect& D : Result->Quality.Defects) AllDefects.Add(MakeShared<FHtsDefect>(D));
+	}
+	if (HasBuildings())
+	{
+		for (const FHtsTestResult& T : BResult->Result.Acceptance.Tests) Tests.Add(MakeShared<FHtsTestResult>(T));
+		for (const FHtsDefect& D : BResult->Result.Quality.Defects) AllDefects.Add(MakeShared<FHtsDefect>(D));
 	}
 	RebuildDefectList();
 	if (TestList.IsValid()) TestList->RequestListRefresh();
 }
 
+void SHtsWorldGenPanel::AdoptResult()
+{
+	Result = Job->Result;
+	LastError = Job->bOk ? FString() : Job->Error;
+	FinishedAt = FPlatformTime::Seconds();
+	if (Job->bOk)
+	{
+		Result->Quality.SortWorstFirst();
+		SetTab(0);
+	}
+	RefreshLists();
+}
+
+void SHtsWorldGenPanel::AdoptBuildings()
+{
+	BResult = BJob->Result;
+	BError = BJob->bOk ? FString() : BJob->Error;
+	BFinishedAt = FPlatformTime::Seconds();
+	if (BJob->bOk) SetTab(0);
+	RefreshLists();
+}
+
 EActiveTimerReturnType SHtsWorldGenPanel::Poll(double, float)
 {
+	if (BJob.IsValid())
+	{
+		if (BJob->bDone)
+		{
+			AdoptBuildings();
+			BJob.Reset();
+		}
+		else
+		{
+			FScopeLock L(&BJob->Lock);
+			BStage = BJob->Stage; BFraction = BJob->Fraction;
+		}
+	}
 	if (Job.IsValid())
 	{
 		if (Job->bDone)
@@ -451,6 +528,39 @@ void SHtsWorldGenPanel::StartGenerate()
 void SHtsWorldGenPanel::Cancel()
 {
 	if (Job.IsValid()) Job->bCancel = true;
+	if (BJob.IsValid()) BJob->bCancel = true;
+}
+
+void SHtsWorldGenPanel::StartBuildings()
+{
+	if (IsRunning() || IsBuilding()) return;
+	BJob = MakeShared<FBuildJob>();
+	BError.Reset();
+	BStage = TEXT("Starting");
+	BFraction = 0.0;
+	BStartedAt = FPlatformTime::Seconds();
+	FHtsBuildingGenerateOptions Opt = FHtsBuildingGenerator::DefaultOptions();
+	TSharedPtr<FBuildJob> J = BJob;
+	if (HasResult()) { J->Net = Result->Prepared; Opt.NetworkIn = &J->Net; }          // the roads of the last run: no need to read the network file again
+	BOptions = Opt;
+	Opt.OnProgress = [J](const TCHAR* S, double F) { FScopeLock L(&J->Lock); J->Stage = S; J->Fraction = F; };
+	Opt.Cancel = &J->bCancel;
+	Async(EAsyncExecution::ThreadPool, [J, Opt]()
+	{
+		FString Err;
+		J->bOk = FHtsBuildingGenerator::Run(Opt, *J->Result, Err);
+		J->Error = Err;
+		J->bDone = true;
+	});
+}
+
+void SHtsWorldGenPanel::ImportBuildings()
+{
+	if (!HasBuildings()) return;
+	FString Err;
+	const int32 N = FHtsBuildingImporter::Import(BOptions.OutFile, BOptions.KitsFile, TEXT("Villages"), 500.0, Err);
+	if (N < 0) { UE_LOG(LogHtsWorldGen, Error, TEXT("panel: buildings not imported: %s"), *Err); }
+	else { UE_LOG(LogHtsWorldGen, Log, TEXT("panel: %d buildings imported into the level"), N); }
 }
 
 void SHtsWorldGenPanel::ImportIntoLevel()

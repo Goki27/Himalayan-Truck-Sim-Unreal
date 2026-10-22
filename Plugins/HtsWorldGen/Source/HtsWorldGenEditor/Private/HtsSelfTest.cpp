@@ -8,6 +8,12 @@
 #include "Misc/Paths.h"
 
 static bool GOldArmAngle = false;      // -OldArmAngle: build every scenario with the old cut-back rule, to compare
+static bool GNoOpening = false;         // -NoOpening: build every scenario without the bridge span openings (the scenarios of the span rule must fail then)
+static bool GNoJoin = false;            // -NoOpeningJoin: two decks that meet end to end keep their abutments at the node (the scenario of the joined decks must fail then)
+static bool GNoShield = false;          // -NoOpeningShield: the span openings cut under every road in their footprint (the scenarios of the shield must fail then)
+static bool GNoOsmBridges = false;      // -NoOsmBridges: build every scenario without the decks for OpenStreetMap bridges (the scenarios of that stage must fail then)
+static bool GNoStubLoops = false;       // -NoStubLoops: build every scenario without dropping the stub loops (the scenarios of that rule must fail then)
+static bool GNoGapCollapse = false;     // -NoGapCollapse: build every scenario without merging the junctions of a road that is too short between its pads (the scenarios of that rule must fail then)
 static bool GNoRefLink = false;         // -NoRefLink: build every scenario without the broken-highway link and the ref rule of the plain link (a scenario of those stages must fail then: proves that they are what makes it pass)
 
 namespace HtsSelfTest
@@ -187,13 +193,35 @@ namespace HtsSelfTest
 		Opt.BaseIn = &Base;
 		Opt.Mesher.bTrueArmAngle = !GOldArmAngle;
 		Opt.Mesher.RefLink.bEnabled = !GNoRefLink;
+		if (GNoOpening) Opt.Carve.OpeningClearM = 0.0;
+		if (GNoShield) Opt.Carve.bOpeningShield = false;
+		if (GNoJoin) Opt.Carve.bOpeningJoin = false;
+		if (GNoOsmBridges) Opt.Mesher.OsmBridges.bEnabled = false;
+		if (GNoStubLoops) Opt.Mesher.Loops.bEnabled = false;
+		if (GNoGapCollapse) Opt.Mesher.Gaps.bEnabled = false;
 		if (GNoRefLink) { Opt.Mesher.Link.RefReachM = 0.0; Opt.Mesher.Link.RefMaxGrade = 0.0; }
 		Opt.bCheck = true;
 		Opt.bKeepGround = true;                               // the acceptance tests and the defect register, no files
+		Opt.bRoadGraph = true;                                // stage N14: every scenario also draws its lanes and passes T01-T17 (turned and mirrored copies too)
+		Opt.GraphRegion = TEXT("selftest");
+		Opt.GraphRun = S.Name;
 		if (S.Tweak) S.Tweak(Opt);
 		const double T0 = FPlatformTime::Seconds();
 		const bool bOk = FHtsGenerator::Run(Opt, Out, Error);
 		Seconds = FPlatformTime::Seconds() - T0;
+		// debugging aid: HTS_GRAPH_DUMP=<folder> writes the road graph of every scenario (the first run of each name: the original, not the turned copies) there
+		if (bOk && Out.Graph.IsValid())
+		{
+			const FString Dir = FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_GRAPH_DUMP"));
+			const FString File = Dir / (S.Name + TEXT(".json"));
+			if (!Dir.IsEmpty() && !IFileManager::Get().FileExists(*File))
+			{
+				FHtsRoadGraph Copy = *Out.Graph;
+				FString DumpErr;
+				IFileManager::Get().MakeDirectory(*Dir, true);
+				HtsRoadGraphIo::SaveJson(Copy, File, DumpErr);
+			}
+		}
 		return bOk;
 	}
 
@@ -218,7 +246,7 @@ namespace
 
 	// ======================================================================================================================================================== the invariants of every scenario
 	/** Tests that no synthetic scenario can pass: N06 (a main road ends in the open) - every road of a small map has two ends and some of them lie in the open by construction. The plugin's answer to such an end (turning area, barrier, a note in the register) is checked by P02 and the dead-end scenarios. */
-	bool GlobalAllow(const FString& Id) { return Id == TEXT("N06"); }
+	bool GlobalAllow(const FString& Id) { return Id == TEXT("N06") || Id == TEXT("T06"); }      // (T06, the free ends of the road graph, is N06 again: a synthetic map has road ends in the open by construction)
 
 	void Invariants(FChecks& C, const FScenario& S, const FString& Tag, bool bRan, const FString& Err, const FHtsGenerateResult& R, double Secs)
 	{
@@ -232,7 +260,7 @@ namespace
 		{
 			const FString Detail = FString::Printf(TEXT("%.2f %s (limit %.2f) %s"), T.Value, *T.Unit, T.Limit, *T.Examples);
 			if (S.ExpectFail.Contains(T.Id)) { C.Expect(!T.bPass, FString::Printf(TEXT("%s: the detector %s sees the defect the scenario plants (%s)"), *N, *T.Id, *T.Name), Detail); continue; }
-			if (S.AllowFail.Contains(T.Id) || GlobalAllow(T.Id) || (S.bOnlyCritical && !T.bCritical)) continue;
+			if (S.AllowFail.Contains(T.Id) || GlobalAllow(T.Id) || RoadGraphAllows(S.Name, T.Id) || (S.bOnlyCritical && !T.bCritical)) continue;
 			C.Expect(T.bPass, FString::Printf(TEXT("%s: %s %s"), *N, *T.Id, *T.Name), Detail);
 		}
 	}
@@ -256,6 +284,7 @@ namespace
 		for (FHtsJunction& J : T.Net.Junctions) { const FVector2d Q = X.Fwd(J.X, J.Y); J.X = Q.X; J.Y = Q.Y; }
 		for (FHtsCarveLake& L : T.Inputs.Lakes) for (FVector2d& P : L.Pts) P = X.Fwd(P.X, P.Y);
 		for (FHtsCarveRiver& Rv : T.Inputs.Rivers) for (FVector3d& P : Rv.Pts) { const FVector2d Q = X.Fwd(P.X, P.Y); P.X = Q.X; P.Y = Q.Y; }
+		for (FHtsOsmBridge& Ob : T.Inputs.OsmBridges) for (FVector2d& P : Ob.Pts) P = X.Fwd(P.X, P.Y);
 		const FGroundFn G0 = S.Ground;
 		T.Ground = [G0, X](double Px, double Py) { const FVector2d Q = X.Inv(Px, Py); return G0(Q.X, Q.Y); };
 		return T;
@@ -263,17 +292,28 @@ namespace
 
 	struct FSignature
 	{
-		int32 Roads = 0, Junctions = 0, Pads = 0, DeadEnds = 0, WaterDecks = 0, Crossings = 0, StackDecks = 0, Tunnels = 0, Bridges = 0;
-		FString ToString() const { return FString::Printf(TEXT("roads %d, junctions %d, pads %d, dead ends %d, water decks %d, crossings %d, stack decks %d, tunnels %d, bridges %d"), Roads, Junctions, Pads, DeadEnds, WaterDecks, Crossings, StackDecks, Tunnels, Bridges); }
+		int32 GConn = 0, GStraight = 0, GTurn = 0, GOther = 0, GJunctions = 0, GComponents = 0;       // the road graph (stage N14)
+		int32 Roads = 0, Junctions = 0, Pads = 0, DeadEnds = 0, WaterDecks = 0, Crossings = 0, StackDecks = 0, Tunnels = 0, Bridges = 0, OsmDecks = 0;
+		FString ToString() const { return FString::Printf(TEXT("roads %d, junctions %d, pads %d, dead ends %d, water decks %d, crossings %d, stack decks %d, tunnels %d, bridges %d, OSM decks %d"), Roads, Junctions, Pads, DeadEnds, WaterDecks, Crossings, StackDecks, Tunnels, Bridges, OsmDecks); }
 	};
 
 	FSignature SignatureOf(const FHtsGenerateResult& R)
 	{
 		FSignature G;
 		G.Roads = R.Prepared.Roads.Num();
+		if (R.Graph.IsValid())
+		{
+			G.GConn = R.Graph->Connectors.Num(); G.GJunctions = R.Graph->Junctions.Num(); G.GComponents = R.Graph->Components.Num();
+			for (const FHtsGraphConnector& K : R.Graph->Connectors)
+			{
+				if (K.Kind == HtsGraph::EConnectorKind::Straight) ++G.GStraight;
+				else if (K.Kind == HtsGraph::EConnectorKind::Left || K.Kind == HtsGraph::EConnectorKind::Right) ++G.GTurn;       // (a mirrored left turn is a right turn: they are counted together)
+				else ++G.GOther;
+			}
+		}
 		for (const FHtsJunction& J : R.Prepared.Junctions) if (!J.bDeadEnd) ++G.Junctions;
 		G.Pads = R.MeshStats.PadsBuilt; G.DeadEnds = R.MeshStats.DeadEndPads; G.WaterDecks = R.MeshStats.WaterDecks; G.Crossings = R.MeshStats.Crossings;
-		G.StackDecks = R.MeshStats.StackDecks; G.Tunnels = R.MeshStats.Tunnels; G.Bridges = R.MeshStats.Bridges;
+		G.StackDecks = R.MeshStats.StackDecks; G.Tunnels = R.MeshStats.Tunnels; G.Bridges = R.MeshStats.Bridges; G.OsmDecks = R.MeshStats.OsmDecks;
 		return G;
 	}
 
@@ -282,7 +322,12 @@ namespace
 	void CompareSignatures(FChecks& C, const FScenario& S, const FString& Tag, const FSignature& A, const FSignature& B)
 	{
 		const bool bOk = Similar(A.Roads, B.Roads) && Similar(A.Junctions, B.Junctions) && Similar(A.Pads, B.Pads) && Similar(A.DeadEnds, B.DeadEnds) && Similar(A.WaterDecks, B.WaterDecks) && Similar(A.Crossings, B.Crossings)
-			&& Similar(A.StackDecks, B.StackDecks) && Similar(A.Tunnels, B.Tunnels) && Similar(A.Bridges, B.Bridges);
+			&& Similar(A.StackDecks, B.StackDecks) && Similar(A.Tunnels, B.Tunnels) && Similar(A.Bridges, B.Bridges) && Similar(A.OsmDecks, B.OsmDecks);
+		// the road graph scenarios are small and exact: connectors, junctions and components of the turned and of the mirrored copy are the same
+		if (S.Group == TEXT("roadgraph"))
+			C.Expect(A.GConn == B.GConn && A.GStraight == B.GStraight && A.GTurn == B.GTurn && A.GOther == B.GOther && A.GJunctions == B.GJunctions && A.GComponents == B.GComponents,
+				FString::Printf(TEXT("%s [%s]: the road graph does not depend on the direction of the map"), *S.Name, *Tag),
+				FString::Printf(TEXT("%d / %d connectors (%d / %d straight, %d / %d turns, %d / %d other), %d / %d junctions, %d / %d components"), A.GConn, B.GConn, A.GStraight, B.GStraight, A.GTurn, B.GTurn, A.GOther, B.GOther, A.GJunctions, B.GJunctions, A.GComponents, B.GComponents));
 		C.Expect(bOk, FString::Printf(TEXT("%s [%s]: the result does not depend on the direction of the map"), *S.Name, *Tag), FString::Printf(TEXT("original: %s | copy: %s"), *A.ToString(), *B.ToString()));
 	}
 
@@ -298,6 +343,12 @@ namespace
 		FParse::Value(*Params, TEXT("Dump="), DumpName);       // -Dump=<scenario>: write its cells, carved ground and prepared network to Saved/HtsWorldGen/selftest/dump_<scenario> (for scratch/scen3d.py)
 		GOldArmAngle = FParse::Param(*Params, TEXT("OldArmAngle"));
 		GNoRefLink = FParse::Param(*Params, TEXT("NoRefLink"));
+		GNoOpening = FParse::Param(*Params, TEXT("NoOpening"));
+		GNoShield = FParse::Param(*Params, TEXT("NoOpeningShield"));
+		GNoJoin = FParse::Param(*Params, TEXT("NoOpeningJoin"));
+		GNoOsmBridges = FParse::Param(*Params, TEXT("NoOsmBridges"));
+		GNoStubLoops = FParse::Param(*Params, TEXT("NoStubLoops"));
+		GNoGapCollapse = FParse::Param(*Params, TEXT("NoGapCollapse"));
 		const bool bList = FParse::Param(*Params, TEXT("List")), bNoTransforms = FParse::Param(*Params, TEXT("NoTransforms")), bVerbose = FParse::Param(*Params, TEXT("Verbose"));
 		int32 FuzzCount = 6;
 		FParse::Value(*Params, TEXT("Fuzz="), FuzzCount);

@@ -185,14 +185,14 @@ uv_fieldp = tiled(xy_w, 'FieldPatchM', 150.0, -1800, 1550)
 uv_fieldc = tiled(xy_w, 'FieldColorM', 60.0, -1800, 1700)
 vp = cmask(tex('macro', uv_fieldp, -1400, 1550), 'r', -1100, 1550)
 vc = cmask(tex('macro', uv_fieldc, -1400, 1700), 'r', -1100, 1700)
-patch = smooth(vp, 'FieldPatchLo', 0.38, 'FieldPatchHi', 0.46, -800, 1550)
+patch = smooth(vp, 'FieldPatchLo', 0.28, 'FieldPatchHi', 0.72, -800, 1550)        # a wide blend (0.38-0.46 gave hard polygon edges from the air, 2026-10-21)
 field_proc = mul(mul(flat, lowalt, -150, -1750), mul(one_minus(cover, -450, -1500), patch, -150, -1600), 0, -1700)
 field_amt = op(E.MaterialExpressionMax, field_proc, mul(farm_t, one_minus(bare, -300, -1900), -150, -1900), 150, -1750)       # procedural patches on flat low ground, OpenStreetMap farmland where mapped
 
 # ---- colours -----------------------------------------------------------------------------------------------------------------------------------------------------
 grass_mix = lerp(mul(grass_a, vector('GrassTint', (0.50, 0.66, 0.30), -1100, -950), -900, -900),
                  mul(grass_b, vector('Grass2Tint', (1.35, 1.45, 1.00), -1100, -650), -900, -600), mr2, -700, -800)    # fresh grass blades / mossy dark grass, patchy
-field_tint = lerp(vector('FieldColorA', (1.25, 1.08, 0.55), -800, 1850), vector('FieldColorB', (0.90, 0.62, 0.45), -800, 1950), vc, -600, 1900)
+field_tint = lerp(vector('FieldColorA', (1.12, 1.04, 0.62), -800, 1850), vector('FieldColorB', (0.98, 0.82, 0.56), -800, 1950), vc, -600, 1900)
 grass_f = lerp(grass_mix, mul(grass_mix, field_tint, -450, -650), field_amt, -300, -700)
 forest_lit = mul(forest, vector('ForestTint', (0.80, 0.75, 0.65), -1100, -330), -900, -300)
 canopy_t = smooth(op(E.MaterialExpressionDivide, node(E.MaterialExpressionPixelDepth, -1300, -2100), const(100.0, -1300, -2000), -1100, -2050),
@@ -255,6 +255,10 @@ for k, v in (('RockTint', (0.38, 0.36, 0.33)), ('GrassTint', (0.50, 0.66, 0.30))
     mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
 for k, v in (('RockSlopeStart', 0.58), ('RockSlopeFull', 0.80), ('RockUnderForest', 0.85)):          # (the instance of an earlier version overrode these: the tuned defaults apply; 2026-10-21: forest on steep slopes, less rock under it)
     mel.set_material_instance_scalar_parameter_value(mi, k, v)
+for k, v in (('FieldPatchLo', 0.28), ('FieldPatchHi', 0.72)):
+    mel.set_material_instance_scalar_parameter_value(mi, k, v)
+for k, v in (('FieldColorA', (1.12, 1.04, 0.62)), ('FieldColorB', (0.98, 0.82, 0.56))):
+    mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
 mel.update_material_instance(mi)
 unreal.EditorAssetLibrary.save_loaded_asset(mi)
 

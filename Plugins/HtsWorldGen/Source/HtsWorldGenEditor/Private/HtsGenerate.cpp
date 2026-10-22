@@ -1,5 +1,6 @@
 #include "HtsGenerate.h"
 
+#include "HtsBuildings.h"
 #include "HtsGeoRef.h"
 #include "HtsHeightField.h"
 #include "HtsWorldGenCore.h"
@@ -17,11 +18,16 @@ FHtsGenerateOptions FHtsGenerator::DefaultOptions()
 	O.NetworkFile = Gen / TEXT("kumaon_roads.json");
 	O.BaseFile = Gen / TEXT("kumaon_base.r16");
 	O.InputsDir = Gen;
+	O.PlacesFile = (Settings ? Settings->RegionsFolder() : FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Regions/kumaon"))) / TEXT("building_places.json");
 	O.QualityFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/quality.json"));
 	O.OutR16 = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/kumaon_carved_cpp.r16"));
 	if (Settings)
 	{
 		Settings->ApplyTo(O.Mesher.Widen);                                                                                 // the width slider of Project Settings
+		Settings->ApplyTo(O.TunnelPlan);                                                                                   // the structures of Project Settings
+		Settings->ApplyTo(O.Mesher.Link);
+		Settings->ApplyTo(O.Mesher.OsmBridges);                                                                            // the decks of OpenStreetMap bridges and the opening under every deck
+		Settings->ApplyTo(O.Carve);
 		if (!Settings->NetworkFile.FilePath.IsEmpty()) O.NetworkFile = FPaths::ConvertRelativePathToFull(Settings->NetworkFile.FilePath);
 		if (!Settings->BaseHeightmap.FilePath.IsEmpty()) O.BaseFile = FPaths::ConvertRelativePathToFull(Settings->BaseHeightmap.FilePath);
 		if (!Settings->InputsDirectory.Path.IsEmpty()) O.InputsDir = FPaths::ConvertRelativePathToFull(Settings->InputsDirectory.Path);
@@ -44,10 +50,25 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.bRepair = !FParse::Param(*Params, TEXT("NoRepair"));
 	O.Fill.bEnabled = !FParse::Param(*Params, TEXT("NoFillBridges"));
 	FParse::Value(*Params, TEXT("FillM="), O.Fill.FillM);
+	if (FParse::Param(*Params, TEXT("NoOpening"))) O.Carve.OpeningClearM = 0.0;
+	FParse::Value(*Params, TEXT("OpeningClear="), O.Carve.OpeningClearM);
+	if (FParse::Param(*Params, TEXT("NoOpeningShield"))) O.Carve.bOpeningShield = false;
+	if (FParse::Param(*Params, TEXT("NoOpeningJoin"))) O.Carve.bOpeningJoin = false;
+	O.TunnelPlan.bEnabled = !FParse::Param(*Params, TEXT("NoTerrainTunnels"));
+	O.bLostEnds = !FParse::Param(*Params, TEXT("NoLostEnds"));
+	{ FString Fu; if (FParse::Value(*Params, TEXT("FurnitureOut="), Fu) && !Fu.IsEmpty()) O.FurnitureOut = FPaths::ConvertRelativePathToFull(Fu); }
+	O.Furniture.bEnabled = !FParse::Param(*Params, TEXT("NoFurniture"));
+	FParse::Value(*Params, TEXT("FurnitureOutside="), O.Furniture.OutsideM);
+	{ FString Pl; if (FParse::Value(*Params, TEXT("Places="), Pl)) O.PlacesFile = FPaths::ConvertRelativePathToFull(Pl); }
+	{ double LM = 0.0; if (FParse::Value(*Params, TEXT("LostMaxM="), LM)) { for (int32 c = 0; c < 6; ++c) O.Mesher.Stubs.LostMaxM[c] = LM; } }
+	FParse::Value(*Params, TEXT("TunnelEnterM="), O.TunnelPlan.EnterM);
+	FParse::Value(*Params, TEXT("TunnelExitM="), O.TunnelPlan.ExitM);
+	FParse::Value(*Params, TEXT("TunnelMinM="), O.TunnelPlan.MinLenM);
 	FParse::Value(*Params, TEXT("Soften="), O.SoftenPasses);
 	FParse::Value(*Params, TEXT("SoftenMax="), O.SoftenMaxM);
 	FParse::Value(*Params, TEXT("SuperSample="), O.SuperSample);
 	O.bHeal = !FParse::Param(*Params, TEXT("NoHeal"));
+	O.Heal.bOverlap = FParse::Param(*Params, TEXT("HealOverlap"));
 	O.bAudit = FParse::Param(*Params, TEXT("Audit"));
 	O.Mesher.bCondition = !FParse::Param(*Params, TEXT("NoCondition"));
 	O.Mesher.bPads = !FParse::Param(*Params, TEXT("NoPads"));
@@ -57,6 +78,13 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Mesher.Merge.bFillets = !FParse::Param(*Params, TEXT("NoFillets"));
 	O.Mesher.Topology.bEnabled = !FParse::Param(*Params, TEXT("NoTopology"));
 	O.Mesher.Collapse.bEnabled = !FParse::Param(*Params, TEXT("NoCollapse"));
+	O.Mesher.Gaps.bEnabled = !FParse::Param(*Params, TEXT("NoGapCollapse"));
+	FParse::Value(*Params, TEXT("GapClear="), O.Mesher.Gaps.MinClearM);
+	FParse::Value(*Params, TEXT("GapMaxArms="), O.Mesher.Gaps.MaxArms);
+	FParse::Value(*Params, TEXT("GapMaxFar="), O.Mesher.Gaps.MaxFarM);
+	O.Mesher.Gaps.bSkipStructures = !FParse::Param(*Params, TEXT("GapStructures"));
+	O.Mesher.Loops.bEnabled = !FParse::Param(*Params, TEXT("NoStubLoops"));
+	O.Mesher.Topology.bCoincidentEnds = FParse::Param(*Params, TEXT("CoincidentJoin"));
 	O.Mesher.Merge.bEnabled = !FParse::Param(*Params, TEXT("NoMerge"));
 	O.Mesher.Link.bEnabled = !FParse::Param(*Params, TEXT("NoLink"));
 	O.Mesher.RefLink.bEnabled = !FParse::Param(*Params, TEXT("NoRefLink"));
@@ -70,7 +98,16 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	FParse::Value(*Params, TEXT("TruckWidth="), O.Mesher.Widen.TruckM);
 	FParse::Value(*Params, TEXT("PassGap="), O.Mesher.Widen.PassGapM);
 	O.Mesher.Stack.bEnabled = !FParse::Param(*Params, TEXT("NoStack"));
+	O.Mesher.OsmBridges.bEnabled = !FParse::Param(*Params, TEXT("NoOsmBridges"));
+	FParse::Value(*Params, TEXT("OsmMinReal="), O.Mesher.OsmBridges.MinRealM);
+	FParse::Value(*Params, TEXT("OsmSnap="), O.Mesher.OsmBridges.SnapM);
 	O.Mesher.bDeadEnds = !FParse::Param(*Params, TEXT("NoDeadEnds"));
+	O.bRoadGraph = FParse::Param(*Params, TEXT("RoadGraph"));
+	FParse::Value(*Params, TEXT("Region="), O.GraphRegion);
+	FParse::Value(*Params, TEXT("RunTag="), O.GraphRun);
+	O.Graph.bCheckDeterminism = !FParse::Param(*Params, TEXT("NoGraphDeterminism"));
+	O.Graph.bCheckRoundTrip = !FParse::Param(*Params, TEXT("NoGraphRoundTrip"));
+	O.Graph.bSight = !FParse::Param(*Params, TEXT("NoGraphSight"));
 }
 
 bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out, FString& OutError)
@@ -102,6 +139,22 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	MesherOpt.Sanity.MaxXY = Geo.LandscapeCornerM() + Geo.LandscapeExtentM() - 1.0;
 	MesherOpt.Link.Ground = &NaturalField;
 	MesherOpt.RefLink.Ground = &NaturalField;
+	// where a road may end: the places of the map and the border of the landscape; anything else that a road runs into leads nowhere
+	FHtsDestinations Dest;
+	if (Opt.bLostEnds && !Opt.NetworkIn && !Opt.PlacesFile.IsEmpty() && IFileManager::Get().FileExists(*Opt.PlacesFile))      // (a run on the data of the self test has its own places or none)
+	{
+		FHtsBuildingInputs PlaceIn;
+		FString PlaceErr;
+		if (PlaceIn.LoadPlaces(Opt.PlacesFile, PlaceErr))
+		{
+			for (const FHtsBuildingPlace& P : PlaceIn.Places) Dest.Add(P.X, P.Y, FHtsDestinations::RadiusOfType(P.Type));
+			Dest.EdgeLo = Geo.LandscapeCornerM(); Dest.EdgeHi = Geo.LandscapeCornerM() + Geo.LandscapeExtentM();
+			Dest.Build();
+			MesherOpt.Destinations = &Dest;
+			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d destinations (places) for the roads that lead nowhere"), Dest.Items.Num());
+		}
+		else UE_LOG(LogHtsWorldGen, Warning, TEXT("generate: places not read (%s): roads that lead nowhere are kept"), *PlaceErr);
+	}
 
 	if (!Stage(TEXT("Preparing the road network"), 0.10)) return false;
 	// 1. the network the mesh and the carve both use
@@ -121,6 +174,49 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			Out.Prepared = MoveTemp(Rep);
 		}
 	}
+	{
+		// ... and a road in a deep cut becomes a tunnel (the hill stays over it, the portals stand in cuttings of ExitM): the terrain decides the structures, like the data does
+		FHtsTunnelPlanOptions TP = Opt.TunnelPlan;
+		TP.Ground = &NaturalField;
+		if (HtsNetworkOps::PlanTerrainTunnels(Out.Prepared, TP, Out.TunnelPlan) > 0)
+		{
+			FHtsRoadNetwork Rep;
+			FHtsTopologyStats TS;
+			HtsNetworkOps::RepairTopology(Out.Prepared, Opt.Mesher.Topology, Rep, TS);          // the nodes of the portals get their junction records
+			Out.Prepared = MoveTemp(Rep);
+		}
+		if (Opt.Mesher.Stubs.bEnabled)
+		{
+			// a deck that leads nowhere (the road beyond it was a spur that is gone) is removed: the road ends before it and gets its turning area
+			FHtsStubOptions DeckStubs = Opt.Mesher.Stubs;
+			DeckStubs.bDecksOnly = true;
+			FHtsRoadNetwork Next;
+			FHtsStubStats SS;
+			HtsNetworkOps::DropDeadEndStubs(Out.Prepared, DeckStubs, Next, SS);
+			if (SS.Roads > 0) { Out.Prepared = MoveTemp(Next); PrepStats.StubsDropped += SS.Roads; }
+		}
+	}
+
+	// roads that lead nowhere, once more: what the steps above and the ground repair below cut away leaves new free ends. Returns how many roads went.
+	auto PruneLost = [&](const TCHAR* Why) -> int32
+	{
+		if (!MesherOpt.Destinations || !Opt.Mesher.Stubs.bEnabled) return 0;
+		FHtsStubOptions Lost = Opt.Mesher.Stubs;
+		Lost.Keep = MesherOpt.Destinations;
+		Lost.Passes = 12;
+		FHtsRoadNetwork Next;
+		FHtsStubStats SS;
+		HtsNetworkOps::DropDeadEndStubs(Out.Prepared, Lost, Next, SS);
+		if (SS.Roads == 0) return 0;
+		FHtsRoadNetwork Rep;
+		FHtsTopologyStats TS;
+		HtsNetworkOps::RepairTopology(Next, Opt.Mesher.Topology, Rep, TS);
+		Out.Prepared = MoveTemp(Rep);
+		PrepStats.StubsDropped += SS.Roads; PrepStats.LostDropped += SS.LostRoads; PrepStats.LostMetres += SS.LostMetres;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %s: %s"), Why, *SS.ToString());
+		return SS.Roads;
+	};
+	PruneLost(TEXT("after the structure steps"));
 
 	// 2. a first mesh on the natural ground (only for the ground plans of the junction surfaces), 3. the terrain follows the roads and the junction surfaces that are built
 	TArray<float> CarvedZ;
@@ -164,7 +260,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 				}
 			}
 		}
-		FHtsCarveOptions CO;
+		FHtsCarveOptions CO = Opt.Carve;
 		CO.SoftenPasses = Opt.SoftenPasses;
 		CO.SoftenMaxM = Opt.SoftenMaxM;
 		CO.SuperSample = Opt.SuperSample;
@@ -188,7 +284,12 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			FHtsTopologyStats TS;
 			HtsNetworkOps::RepairTopology(Fixed, Opt.Mesher.Topology, Rep, TS);          // the new nodes where a deck starts and ends get their junction records
 			Out.Prepared = MoveTemp(Rep);
+			PruneLost(TEXT("after the ground repair"));
 			if (!HullsAndCarve()) return false;
+		}
+		else if (PruneLost(TEXT("after the first carve")) > 0)
+		{
+			if (!HullsAndCarve()) return false;                      // the terrain follows the network that is left
 		}
 	}
 	if (!Opt.DumpNetwork.IsEmpty())
@@ -209,10 +310,13 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	// 4. the real mesh on the carved ground
 	Out.Cells = MakeUnique<FHtsMeshCells>(Geo);
 	FHtsHeightField Ground(Geo, MoveTemp(CarvedZ));
+	TArray<FHtsPadHull> GraphHulls;                          // what the road graph stage reads from the final mesh (strips, pad surfaces)
+	FHtsMeshedStrips GraphStrips;
 	{
 		FHtsMesherOptions Second = MesherOpt;
 		Second.bSkipPreparation = true;
-		FHtsRoadMesher::Build(Out.Prepared, Geo, &Ground, Second, *Out.Cells, Out.MeshStats);
+		const bool bKeepStrips = Opt.bRoadGraph || (!Opt.FurnitureOut.IsEmpty() && Opt.Furniture.bEnabled);
+		FHtsRoadMesher::Build(Out.Prepared, Geo, &Ground, Second, *Out.Cells, Out.MeshStats, nullptr, Opt.bRoadGraph ? &GraphHulls : nullptr, bKeepStrips ? &GraphStrips : nullptr);
 		Out.MeshStats.Duplicates = PrepStats.Duplicates;
 		Out.MeshStats.Snapped = PrepStats.Snapped;
 		Out.MeshStats.StubsDropped = PrepStats.StubsDropped;
@@ -221,18 +325,44 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		Out.MeshStats.Nodes = PrepStats.Nodes;
 		Out.MeshStats.Contracted = PrepStats.Contracted;
 		Out.MeshStats.Collapsed = PrepStats.Collapsed;
+		Out.MeshStats.LoopsDropped = PrepStats.LoopsDropped;
+		Out.MeshStats.GapRoads = PrepStats.GapRoads;
 		Out.MeshStats.BendsMerged = PrepStats.BendsMerged;
 		Out.MeshStats.Linked = PrepStats.Linked;
 		Out.MeshStats.Widened = PrepStats.Widened;
 		Out.MeshStats.StackDecks = PrepStats.StackDecks;
 			Out.MeshStats.WaterDecks = PrepStats.WaterDecks;
+			Out.MeshStats.OsmDecks = PrepStats.OsmDecks;
+			Out.MeshStats.Osm = PrepStats.Osm;
 			Out.MeshStats.Crossings = PrepStats.Crossings;
 			Out.MeshStats.Input = PrepStats.Input;
 		Out.MeshStats.Link = PrepStats.Link;
+		Out.MeshStats.LateLinked = PrepStats.LateLinked;
+		Out.MeshStats.LostDropped = PrepStats.LostDropped;
+		Out.MeshStats.LostMetres = PrepStats.LostMetres;
 		Out.MeshStats.RefLink = PrepStats.RefLink;
 	}
-	if (!Stage(TEXT("Healing the seams and auditing the mesh"), 0.80)) return false;
 	const bool bReport = !Opt.QualityFile.IsEmpty() || Opt.bCheck;
+	if (!Opt.FurnitureOut.IsEmpty() && Opt.Furniture.bEnabled && GraphStrips.Strips.Num() > 0)
+	{
+		// roadside furniture on the real surface of the final mesh: beside every road, never on it
+		if (!Stage(TEXT("Building the roadside furniture"), 0.70)) return false;
+		Out.Furniture = MakeUnique<FHtsMeshCells>(Geo);
+		FHtsFurniture::Build(Out.Prepared, GraphStrips, Ground, Opt.Furniture, *Out.Furniture, Out.FurnitureStats);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %s"), *Out.FurnitureStats.ToString());
+	}
+	FHtsRoadGraphInputs GraphIn;
+	if (Opt.bRoadGraph)
+	{
+		// stage N14: the lanes the traffic drives on, from the strips and pad surfaces of the final mesh and the carved ground
+		if (!Stage(TEXT("Drawing the lanes (road graph)"), 0.78)) return false;
+		GraphIn.Net = &Out.Prepared; GraphIn.Strips = &GraphStrips; GraphIn.Hulls = &GraphHulls; GraphIn.Ground = &Ground;
+		GraphIn.Geo = Geo; GraphIn.Region = Opt.GraphRegion; GraphIn.Run = Opt.GraphRun; GraphIn.Options = Opt.Graph;
+		Out.Graph = MakeUnique<FHtsRoadGraph>();
+		if (!FHtsRoadGraphBuilder::Build(GraphIn, *Out.Graph, Out.GraphStats)) { OutError = TEXT("road graph: no strips to draw lanes on"); return false; }
+		if (!bReport && !Out.Furniture.IsValid()) GraphStrips = FHtsMeshedStrips();           // nothing else reads them
+	}
+	if (!Stage(TEXT("Healing the seams and auditing the mesh"), 0.80)) return false;
 	if (Opt.bAudit)
 	{
 		FHtsAuditOptions AO;
@@ -247,7 +377,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	bool bHaveFinal = false;
 	if (Opt.bHeal)
 	{
-		FHtsRoadAudit::Heal(*Out.Cells, FHtsHealOptions(), Out.HealStats);
+		FHtsRoadAudit::Heal(*Out.Cells, Opt.Heal, Out.HealStats);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: heal: %s"), *Out.HealStats.ToString());
 	}
 	if (Opt.bAudit && Opt.bHeal || bReport)
@@ -292,6 +422,9 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			FHtsAcceptanceInputs AI;
 			AI.Net = &Out.Prepared; AI.Carve = &Inputs; AI.Ground = &Ground; AI.Natural = &Natural; AI.Mesh = &Out.MeshStats; AI.Audit = bHaveFinal ? &Final : nullptr;
 			AI.Cells = Out.Cells.Get(); AI.CarveStats = &Out.CarveStats; AI.Repair = &Out.Repair; AI.Stack = &Opt.Mesher.Stack; AI.Widths = &Opt.Mesher.Widen;
+			if (Out.Graph.IsValid()) { AI.Graph = Out.Graph.Get(); AI.GraphInputs = &GraphIn; } AI.CarveOptions = &Opt.Carve; AI.OsmBridges = &Opt.Mesher.OsmBridges;
+			AI.Destinations = MesherOpt.Destinations;
+			AI.Furniture = Out.Furniture.Get(); AI.FurnitureEnds = &Out.FurnitureStats.EndSpots;
 			FHtsAcceptance::Run(AI, Out.Acceptance, &Q);
 			TArray<FString> TLines;
 			Out.Acceptance.Table().ParseIntoArrayLines(TLines);
@@ -344,6 +477,11 @@ namespace
 			OutDir = FPaths::ConvertRelativePathToFull(OutDir);
 			if (!R.Cells->WriteHrc(OutDir, Error)) { UE_LOG(LogHtsWorldGen, Error, TEXT("generate: %s"), *Error); return 4; }
 			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d cells, %d triangles written to %s"), R.Cells->CellCount(), R.Cells->TriangleCount(), *OutDir);
+		}
+		if (R.Furniture.IsValid() && !Opt.FurnitureOut.IsEmpty())
+		{
+			if (!R.Furniture->WriteHrc(Opt.FurnitureOut, Error)) { UE_LOG(LogHtsWorldGen, Error, TEXT("generate: %s"), *Error); return 4; }
+			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d furniture cells, %d triangles written to %s"), R.Furniture->CellCount(), R.Furniture->TriangleCount(), *Opt.FurnitureOut);
 		}
 		return 0;
 	}

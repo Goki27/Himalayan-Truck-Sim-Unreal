@@ -175,6 +175,38 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		if (Stats) Stats->Welded = NWeld;
 		if (NWeld > 0) Report(TEXT("chains welded"), Cur);
 	}
+	// stub loops (register row I57): a road whose two ends are arms of one junction and that is shorter than the loop limit gets no strip from the mesher, so the network does not keep it
+	auto DropLoops = [&]()
+	{
+		if (!Options.Loops.bEnabled) return;
+		FHtsLoopOptions LO = Options.Loops;
+		LO.MaxM = Options.LoopMaxM;
+		LO.MaxMainM = Options.LoopMainMaxM;
+		FHtsRoadNetwork Next;
+		FHtsLoopStats LS;
+		HtsNetworkOps::DropStubLoops(Cur, LO, Next, LS);
+		if (LS.Roads == 0) return;
+		if (Stats) Stats->LoopsDropped += LS.Roads;
+		Cur = MoveTemp(Next);
+		Report(TEXT("stub loops"), Cur);
+	};
+	// short gaps (register row I58): two junctions with less than a vehicle's waiting room between their pads become one (the cut-backs of the pads decide, so they are computed on the network as it is now)
+	auto CollapseGaps = [&]()
+	{
+		if (!Options.Gaps.bEnabled) return;
+		for (int32 Pass = 0; Pass < Options.Gaps.Passes; ++Pass)
+		{
+			TMap<TPair<int32, int32>, double> Trims;
+			ComputeTrims(Cur, Options, Trims);
+			FHtsRoadNetwork Next;
+			FHtsGapStats GS;
+			HtsNetworkOps::CollapseShortGaps(Cur, Options.Gaps, Trims, Next, GS);
+			if (GS.Roads == 0) break;
+			if (Stats) Stats->GapRoads += GS.Roads;
+			Cur = MoveTemp(Next);
+			Report(TEXT("short gaps"), Cur);
+		}
+	};
 	// every stage reads Cur and writes Next (the stages take distinct in / out objects)
 	auto Topology = [&]()
 	{
@@ -192,6 +224,7 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			if (Stats) Stats->Collapsed += CS.Roads;
 			Cur = MoveTemp(Col);
 		}
+		DropLoops();
 		Report(TEXT("topology repair"), Cur);
 	};
 	auto Stubs = [&]() -> int32
@@ -219,6 +252,7 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			Stats->Link.Linked += Before.Linked;
 			Stats->Link.Metres += Before.Metres;
 			Stats->Link.RefLinked += Before.RefLinked;
+			Stats->Link.DeckLinked += Before.DeckLinked;
 			Stats->Linked = Stats->Link.Linked;
 		}
 		Cur = MoveTemp(Next);
@@ -329,6 +363,132 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			Report(TEXT("water crossings"), Cur);
 		}
 	}
+	if (Options.OsmBridges.bEnabled && Options.Water && Options.Water->OsmBridges.Num() > 0)
+	{
+		FHtsOsmBridgeStats OS;
+		const int32 D = HtsNetworkOps::MarkOsmBridges(Cur, *Options.Water, Options.OsmBridges, OS);
+		if (Stats) { Stats->OsmDecks = D; Stats->Osm = OS; }
+		if (D > 0)
+		{
+			FHtsRoadNetwork Rep;
+			FHtsTopologyStats TS;
+			HtsNetworkOps::RepairTopology(Cur, Options.Topology, Rep, TS);          // the new nodes where a deck starts and ends get their junction records
+			Cur = MoveTemp(Rep);
+			Report(TEXT("OSM bridges"), Cur);
+		}
+	}
+	if (Options.Link.bEnabled && Options.Link.bDeckEnds)
+	{
+		// the decks that the stacking, the water crossings and the OSM bridges made can end in the open (the road beyond them is a gap of the data): like the ends of the data they look for the road beyond
+		// them first; a link that would cross another road is refused at any height (nothing follows that could make a deck of it)
+		FHtsLinkOptions Late = Options.Link;
+		Late.bOnlyDecks = true;
+		Late.bRefuseAnyCrossing = true;
+		Late.Water = Options.Water;
+		FHtsRoadNetwork Next;
+		FHtsLinkStats LS;
+		HtsNetworkOps::LinkFreeEnds(Cur, Late, Next, LS);
+		if (LS.DeckLinked > 0)
+		{
+			if (Stats) { Stats->Link.DeckLinked += LS.DeckLinked; Stats->Link.Linked += LS.Linked; Stats->Link.Metres += LS.Metres; Stats->Linked = Stats->Link.Linked; }
+			Cur = MoveTemp(Next);
+			Report(TEXT("links of the new decks"), Cur);
+			Topology();
+		}
+	}
+	if (Options.Stubs.bEnabled)
+	{
+		// the decks that the stacking and the water crossings made can hang at a dead end (the road beyond them was a spur that is gone): a bridge to nowhere is removed, the road ends before it
+		FHtsStubOptions DeckStubs = Options.Stubs;
+		DeckStubs.bDecksOnly = true;
+		FHtsRoadNetwork Next;
+		FHtsStubStats SS;
+		HtsNetworkOps::DropDeadEndStubs(Cur, DeckStubs, Next, SS);
+		if (SS.Roads > 0)
+		{
+			if (Stats) Stats->StubsDropped += SS.Roads;
+			Cur = MoveTemp(Next);
+			Report(TEXT("decks that led nowhere"), Cur);
+		}
+	}
+	{
+		// the last word on the pieces the lane graph cannot use: roads too short between their pads, then the loops that the merging left (and the decks of the water and bridge stages made)
+		CollapseGaps();
+		DropLoops();
+	}
+	if (Options.Destinations && Options.bLateLinks)
+	{
+		// roads that go nowhere (producer: "many roads go till the end and then they go nowhere"): what still has a free end outside every destination looks for a road once more (farther, steeper,
+		// no crossings, no water); what cannot join one is removed when it is short enough (pass by pass, what hangs on it goes with it); an end inside a destination is a real dead end and stays
+		for (int32 Round = 0; Round < 3; ++Round)
+		{
+			int32 Changed = 0;
+			{
+				FHtsLinkOptions L = Options.Link;
+				L.bDeckEnds = false; L.bOnlyDecks = false; L.bRefuseAnyCrossing = true; L.Water = Options.Water; L.SkipDestinations = Options.Destinations; L.Passes = 2;
+				for (int32 c = 0; c < 6; ++c) { L.ReachM[c] = FMath::Max(L.ReachM[c], Options.LateReachM[c]); L.MaxGrade[c] = FMath::Max(L.MaxGrade[c], Options.LateGrade[c]); }
+				FHtsRoadNetwork Next;
+				FHtsLinkStats LS;
+				HtsNetworkOps::LinkFreeEnds(Cur, L, Next, LS);
+				if (LS.Linked > 0)
+				{
+					if (Stats) { Stats->LateLinked += LS.Linked; Stats->Link.Linked += LS.Linked; Stats->Link.Metres += LS.Metres; Stats->Linked = Stats->Link.Linked; }
+					Cur = MoveTemp(Next);
+					Changed += LS.Linked;
+					Report(TEXT("late links"), Cur);
+					Topology();
+				}
+			}
+			{
+				FHtsStubOptions Lost = Options.Stubs;
+				Lost.Keep = Options.Destinations; Lost.Passes = 12;
+				FHtsRoadNetwork Next;
+				FHtsStubStats SS;
+				HtsNetworkOps::DropDeadEndStubs(Cur, Lost, Next, SS);
+				if (SS.Roads > 0)
+				{
+					if (Stats) { Stats->StubsDropped += SS.Roads; Stats->LostDropped += SS.LostRoads; Stats->LostMetres += SS.LostMetres; }
+					Cur = MoveTemp(Next);
+					Changed += SS.Roads;
+					Report(TEXT("roads that led nowhere"), Cur);
+					Topology();
+					if (Options.Merge.bEnabled)
+					{
+						FHtsRoadNetwork Mg;
+						FHtsMergeStats MS;
+						HtsNetworkOps::MergeThroughNodes(Cur, Options.Merge, Mg, MS);
+						if (Stats) { Stats->BendsMerged += MS.Merged; Stats->Fillets += MS.Fillets; }
+						Cur = MoveTemp(Mg);
+					}
+				}
+			}
+			if (Options.Water && (Options.Water->Rivers.Num() > 0 || Options.Water->Lakes.Num() > 0))
+			{
+				// what the pruning and the links changed may run through water without a deck (a road whose bridge was removed as a bridge to nowhere, then joined across): the deck goes back
+				const int32 D = HtsNetworkOps::MarkWaterCrossings(Cur, *Options.Water);
+				if (D > 0)
+				{
+					if (Stats) Stats->WaterDecks += D;
+					Changed += D;
+					FHtsRoadNetwork Rep;
+					FHtsTopologyStats TS;
+					HtsNetworkOps::RepairTopology(Cur, Options.Topology, Rep, TS);
+					Cur = MoveTemp(Rep);
+					Report(TEXT("water crossings (after the pruning)"), Cur);
+				}
+			}
+			if (Options.Stubs.bEnabled)
+			{
+				FHtsStubOptions DeckStubs = Options.Stubs;
+				DeckStubs.bDecksOnly = true;
+				FHtsRoadNetwork Next;
+				FHtsStubStats SS;
+				HtsNetworkOps::DropDeadEndStubs(Cur, DeckStubs, Next, SS);
+				if (SS.Roads > 0) { if (Stats) Stats->StubsDropped += SS.Roads; Cur = MoveTemp(Next); Changed += SS.Roads; Report(TEXT("decks that led nowhere (after the pruning)"), Cur); }
+			}
+			if (Changed == 0) break;
+		}
+	}
 	{
 		const int32 NR2 = HtsNetworkOps::ReconcileStructureHeights(Cur);
 		if (Stats) Stats->StructureRamps = NR2;
@@ -427,7 +587,7 @@ int32 FHtsRoadMesher::FlagSpanPads(const FHtsRoadNetwork& Net, TArray<FHtsPadHul
 	return Flagged;
 }
 
-bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, FHtsRoadNetwork* OutPrepared, TArray<FHtsPadHull>* OutPadHulls)
+bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, FHtsRoadNetwork* OutPrepared, TArray<FHtsPadHull>* OutPadHulls, FHtsMeshedStrips* OutStrips)
 {
 	const double T0 = FPlatformTime::Seconds();
 	Stats = FHtsMesherStats();
@@ -658,13 +818,28 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 	{
 		FHtsStructures Structures;
 		Structures.BuildPierBlock(Strips);
+		TSet<int64> ArmedEnds;                                       // (uid, side) of every arm of a junction of two or more: a tunnel end that is none of them has no road leading out of it
+		for (const FHtsJunction& Jn : Net.Junctions) { if (Jn.Arms.Num() >= 2) for (const FHtsJunctionArm& A : Jn.Arms) ArmedEnds.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
 		for (int32 i = 0; i < NR; ++i)
 		{
 			const FHtsStrip& St = Strips[i];
 			if (St.P.Num() < 2) continue;
-			if (Net.Roads[i].bTunnel) { Stats.StructTris += Structures.AddTunnel(OutCells, St, Ground); ++Stats.Tunnels; }
+			if (Net.Roads[i].bTunnel)
+			{
+				const int64 U2 = static_cast<int64>(Net.Roads[i].Uid) * 2;
+				Stats.StructTris += Structures.AddTunnel(OutCells, St, i, Ground, &Stats.Tunnel, !ArmedEnds.Contains(U2), !ArmedEnds.Contains(U2 + 1));
+				++Stats.Tunnels;
+			}
 			else if (Net.Roads[i].bBridge && St.Length > 1.0) { Stats.StructTris += Structures.AddBridge(OutCells, St, i, Ground); ++Stats.Bridges; }
 		}
+	}
+	if (OutStrips)
+	{
+		// the road graph stage (N14) reads the finished strips: it gets them as they are, with the cut-backs (`Road` points into this function's copy of the network, so it is cleared)
+		for (FHtsStrip& St : Strips) St.Road = nullptr;
+		OutStrips->CutStart = CutStart;
+		OutStrips->CutEnd = CutEnd;
+		OutStrips->Strips = MoveTemp(Strips);
 	}
 	Stats.Seconds = FPlatformTime::Seconds() - T0;
 	UE_LOG(LogHtsWorldGen, Log, TEXT("meshes: %s"), *Stats.ToString());

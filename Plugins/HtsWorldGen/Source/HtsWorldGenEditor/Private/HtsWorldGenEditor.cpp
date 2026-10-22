@@ -15,6 +15,10 @@ void FHtsWorldGenEditorModule::StartupModule()
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::BuildRoads)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.ImportCells"), TEXT("Imports the road cells of a folder written by the headless generator (manifest.json and RoadCell_*.hrc) as cell static meshes and actors. Args: <folder>"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::ImportCells)));
+	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.Buildings"), TEXT("Sets houses, shops and stalls down along the roads of the places of the map (clear of roads, junction surfaces, water, landmarks and carve faces) and imports them into the open level. Options as the headless Buildings task."),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::BuildBuildings)));
+	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.ImportBuildings"), TEXT("Imports villages_instances.json (the result of the buildings stage) into the open level as instanced actors. Optional: the instance file and the kit file."),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::ImportBuildings)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.ClearOverlay"), TEXT("Removes the road network overlay drawn by Hts.WorldGen.P1."),
 		FConsoleCommandDelegate::CreateStatic(&FHtsWorldGenEditorModule::ClearOverlay)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.Panel"), TEXT("Opens the dockable HTS World Generator panel."), FConsoleCommandDelegate::CreateStatic(&SHtsWorldGenPanel::OpenTab)));

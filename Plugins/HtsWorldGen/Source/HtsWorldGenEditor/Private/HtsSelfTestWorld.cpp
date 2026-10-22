@@ -167,6 +167,28 @@ HTS_SCENARIO(structure_tunnel_curved)
 	return Sc;
 }
 
+HTS_SCENARIO(structure_tunnel_hairpin_exit)
+{
+	// the road bends sharply (14 m radius) right after the portal: the wing wall on the inside of the bend must stop before it stands in the road, the other wing may run its full length
+	FScenario Sc(TEXT("structure_tunnel_hairpin_exit"));
+	Sc.Ground = WithHill(Flat(100.0), 0.0, 0.0, 40.0, 60.0);
+	AddTunnelRoad(Sc, 1, 1, 6.0, -45, 45, 100.3);
+	Sc.Net.Roads.RemoveAll([](const FHtsRoad& R) { return R.Uid == 3; });
+	const FVector2d Centre(45, 14);
+	const double EndAng = 10.0;
+	const FVector2d ArcEnd = Centre + FVector2d(14.0 * FMath::Cos(FMath::DegreesToRadians(EndAng)), 14.0 * FMath::Sin(FMath::DegreesToRadians(EndAng)));
+	const FVector2d Dir(-FMath::Sin(FMath::DegreesToRadians(EndAng)), FMath::Cos(FMath::DegreesToRadians(EndAng)));
+	AddRoadZ(Sc, 3, 1, 6.0, Join(Arc(Centre, 14.0, -90.0, EndAng, 2.0), Line(ArcEnd, ArcEnd + Dir * 110.0)), 100.3);
+	Sc.AllowFail = { TEXT("N12"), TEXT("N19"), TEXT("N10") };                                            // a 14 m bend is tighter than the half width allows: the data's doing, not the portal's
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the tunnel has its two portals"), R.MeshStats.Tunnel.Portals, 2);
+		ExpectAtLeast(C, S, TEXT("wing walls are built where there is room"), R.MeshStats.Tunnel.WingWalls, 1);
+		C.Expect(FindTest(R.Acceptance, TEXT("M12")) == nullptr || FindTest(R.Acceptance, TEXT("M12"))->bPass, FString::Printf(TEXT("%s: no wing wall stands in the road"), *S.Name));
+	};
+	return Sc;
+}
+
 HTS_SCENARIO(structure_tunnel_two_in_row)
 {
 	FScenario Sc(TEXT("structure_tunnel_two_in_row"));
@@ -214,6 +236,7 @@ HTS_SCENARIO(structure_tunnel_no_hill)
 	FScenario Sc(TEXT("structure_tunnel_no_hill"));
 	AddTunnelRoad(Sc, 1, 2, 5.4, -30, 30, 100.3);
 	Sc.AllowFail = { TEXT("G03"), TEXT("G01") };
+	Sc.ExpectFail = { TEXT("S01") };                                       // the detector has to see it: a tube on flat ground pokes out of it
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R) { ExpectAtLeast(C, S, TEXT("the tunnel is built"), R.MeshStats.Tunnels, 1); };
 	return Sc;
 }
@@ -441,6 +464,103 @@ HTS_SCENARIO(link_same_ref_close_leg)
 	{
 		ExpectAtLeast(C, S, TEXT("the highway end joins its highway although the link runs close beside it"), R.MeshStats.Link.RefLinked, 1);
 	};
+	return Sc;
+}
+
+HTS_SCENARIO(link_deck_end_to_road)
+{
+	// the data lost the road beyond a bridge: its far end stands 48 m before the side of another road. The end links to that road like any free end (the bridge is never lengthened: the link is a
+	// road of its own that starts at the end of the deck), so no bridge ends in the open (N07, 27 bridges of the Uttarakhand map did)
+	FScenario Sc(TEXT("link_deck_end_to_road"));
+	Sc.Ground = WithGully(Flat(100.0), 0.0, 6.0, 12.0);
+	AddRoad(Sc, 1, 3, 5.4, Line(FVector2d(-200, 0), FVector2d(-22, 0)));
+	TArray<FVector3d> Deck = { FVector3d(-22, 0, 100.3), FVector3d(-11, 0, 100.3), FVector3d(0, 0, 100.3), FVector3d(11, 0, 100.3), FVector3d(22, 0, 100.3) };
+	AddRoad3(Sc, 2, 3, 5.4, Deck);
+	Road(Sc, 2).bBridge = true; Road(Sc, 2).Structure = TEXT("river");
+	AddRoad(Sc, 3, 3, 5.4, Line(FVector2d(70, -150), FVector2d(70, 150)));
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the end of the bridge is linked to the road beyond it"), R.MeshStats.Link.DeckLinked, 1);
+		C.Expect(FindTest(R.Acceptance, TEXT("N07")) == nullptr || FindTest(R.Acceptance, TEXT("N07"))->bPass, FString::Printf(TEXT("%s: no bridge ends in the open"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(link_tunnel_end_to_road)
+{
+	// a tunnel whose far portal has no road behind it, another road 40 m ahead: the end links to it (a tunnel with a free end was a portal in the open, 2 of 26 on the Uttarakhand map)
+	FScenario Sc(TEXT("link_tunnel_end_to_road"));
+	Sc.Ground = WithHill(Flat(100.0), 0.0, 0.0, 40.0, 60.0);
+	AddTunnelRoad(Sc, 1, 3, 5.4, -45, 45, 100.3);
+	Sc.Net.Roads.RemoveAll([](const FHtsRoad& R) { return R.Uid == 3; });                            // no road behind the far portal
+	AddRoad(Sc, 5, 3, 5.4, Line(FVector2d(85, -150), FVector2d(85, 150)));
+	Sc.AllowFail = { TEXT("N12"), TEXT("N19"), TEXT("N10") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the end of the tunnel is linked to the road ahead"), R.MeshStats.Link.DeckLinked, 1);
+		ExpectAtLeast(C, S, TEXT("the tunnel is built"), R.MeshStats.Tunnels, 1);
+		C.Expect(FindTest(R.Acceptance, TEXT("N07")) == nullptr || FindTest(R.Acceptance, TEXT("N07"))->bPass, FString::Printf(TEXT("%s: no tunnel ends in the open"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(water_dead_end_deck_removed)
+{
+	// a lane that ends inside the margin of a river: the water step makes a deck of its last stretch, and the deck would end in the open (nothing beyond it). The late decks-only pass removes it: the
+	// lane ends before the river and gets its turning area
+	FScenario Sc(TEXT("water_dead_end_deck_removed"));
+	AddRoad(Sc, 1, 4, 4.8, Line(FVector2d(-250, 0), FVector2d(4, 0)));
+	FHtsCarveRiver Rv;
+	Rv.Name = TEXT("test river"); Rv.Width = 8.0;
+	Rv.Pts = { FVector3d(0, -300, 100.2), FVector3d(0, 300, 100.2) };
+	Sc.Inputs.Rivers.Add(Rv);
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the deck that led nowhere is removed"), R.MeshStats.StubsDropped, 1);
+		C.Expect(FindTest(R.Acceptance, TEXT("N07")) == nullptr || FindTest(R.Acceptance, TEXT("N07"))->bPass, FString::Printf(TEXT("%s: no bridge ends in the open"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(tunnel_plan_deep_cut)
+{
+	// a district road runs at one height through a hill that stands 45 m over it: the cut would be a canyon (the road climbs nothing), so the terrain asks for a tunnel; the plan finds the run,
+	// the road is cut into road - tunnel - road, the hill stays over the tube (S01) and the portals stand where the cut is only 10 m deep
+	FScenario Sc(TEXT("tunnel_plan_deep_cut"));
+	Sc.Ground = WithHill(Flat(100.0), 0.0, 0.0, 45.0, 90.0);
+	AddRoadZ(Sc, 1, 2, 6.0, Line(FVector2d(-300, 0), FVector2d(300, 0)), 100.3);
+	Sc.AllowFail = { TEXT("N06"), TEXT("N12"), TEXT("N19"), TEXT("N10") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the deep cut is planned as a tunnel"), R.TunnelPlan.Tunnels, 1);
+		ExpectAtLeast(C, S, TEXT("the tunnel is built"), R.MeshStats.Tunnels, 1);
+		ExpectAtLeast(C, S, TEXT("the tunnel has its two portals"), R.MeshStats.Tunnel.Portals, 2);
+		C.Expect(FindTest(R.Acceptance, TEXT("S01")) == nullptr || FindTest(R.Acceptance, TEXT("S01"))->bPass, FString::Printf(TEXT("%s: the hill stays over the tunnel"), *S.Name));
+		ExpectTunnelCovered(C, S, R, 0.0, 0.0, 100.3, 8.0);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(tunnel_plan_shallow_cut_stays)
+{
+	// the same hill only 12 m high: a cutting is fine, no tunnel is planned
+	FScenario Sc(TEXT("tunnel_plan_shallow_cut_stays"));
+	Sc.Ground = WithHill(Flat(100.0), 0.0, 0.0, 12.0, 90.0);
+	AddRoadZ(Sc, 1, 2, 6.0, Line(FVector2d(-300, 0), FVector2d(300, 0)), 100.3);
+	Sc.AllowFail = { TEXT("N06") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R) { ExpectAtMost(C, S, TEXT("a shallow cut is no tunnel"), R.TunnelPlan.Tunnels, 0); };
+	return Sc;
+}
+
+HTS_SCENARIO(tunnel_plan_near_junction_stays)
+{
+	// a deep cut that reaches to a junction: the portal would stand in the fork, so the cut stays a cutting (no tunnel within 24 m of a node)
+	FScenario Sc(TEXT("tunnel_plan_near_junction_stays"));
+	Sc.Ground = WithHill(Flat(100.0), -60.0, 0.0, 45.0, 90.0);
+	AddRoadZ(Sc, 1, 2, 6.0, Line(FVector2d(-300, 0), FVector2d(300, 0)), 100.3);
+	AddRoadZ(Sc, 2, 3, 4.8, Line(FVector2d(-70, 0), FVector2d(-70, 200)), 100.3);                  // a side road leaves in the middle of the cut
+	Sc.AllowFail = { TEXT("N06"), TEXT("N12"), TEXT("N19"), TEXT("N10") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R) { ExpectAtMost(C, S, TEXT("no tunnel over a fork"), R.TunnelPlan.Tunnels, 0); };
 	return Sc;
 }
 

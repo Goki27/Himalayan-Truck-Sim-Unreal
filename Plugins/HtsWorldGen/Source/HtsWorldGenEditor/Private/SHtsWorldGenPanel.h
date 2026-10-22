@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HtsBuildingGenerate.h"
 #include "HtsGenerate.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -37,6 +38,7 @@ public:
 private:
 	static TWeakPtr<SHtsWorldGenPanel> Live;
 	struct FJob;
+	struct FBuildJob;
 	using FDefectPtr = TSharedPtr<FHtsDefect>;
 	using FTestPtr = TSharedPtr<FHtsTestResult>;
 
@@ -45,6 +47,12 @@ private:
 	void Cancel();
 	void ImportIntoLevel();
 	void RunSelfTest();
+	void StartBuildings();
+	void ImportBuildings();
+	void AdoptBuildings();
+	void RefreshLists();
+	bool IsBuilding() const;
+	bool HasBuildings() const;
 	void OpenReportFolder();
 	void ShowMarkers(bool bShow);
 	void GoTo(const FHtsDefect& D);
@@ -76,6 +84,13 @@ private:
 	double Fraction = 0.0;
 	double StartedAt = 0.0, FinishedAt = 0.0;
 	bool bSelfTestRunning = false;
+
+	// the buildings stage: its own job, result and options (the files the import reads)
+	TSharedPtr<FBuildJob> BJob;
+	TSharedPtr<FHtsBuildingGenerateResult> BResult;
+	FHtsBuildingGenerateOptions BOptions;
+	FString BStage, BError;
+	double BFraction = 0.0, BStartedAt = 0.0, BFinishedAt = 0.0;
 
 	TArray<FTestPtr> Tests;
 	TArray<FDefectPtr> AllDefects, Shown;

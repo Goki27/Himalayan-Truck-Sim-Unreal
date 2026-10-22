@@ -25,6 +25,19 @@ namespace
 	}
 }
 
+void FHtsRoad::ReverseTags()
+{
+	OneWayDir = static_cast<int8>(-OneWayDir);
+	if (WayId == 0) return;
+	WayOff += WayDir * RealMetres;
+	WayDir = static_cast<int8>(-WayDir);
+}
+
+double FHtsRoad::WayLow() const
+{
+	return FMath::Max(0.0, WayDir >= 0 ? WayOff : WayOff - RealMetres);
+}
+
 double FHtsRoad::Length() const
 {
 	double L = 0.0;
@@ -107,6 +120,14 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 		R.Surface = Str(E, "surface");
 		R.Lanes = Str(E, "lanes");
 		R.RealMetres = Num(E, "real_m");
+		R.WayId = static_cast<int64>(Num(E, "way"));
+		R.WayOff = Num(E, "way_off");
+		R.WayDir = Num(E, "way_dir", 1.0) < 0.0 ? -1 : 1;
+		R.MaxKmh = static_cast<int32>(Num(E, "maxspeed"));
+		R.OneWayDir = static_cast<int8>(FMath::Clamp(static_cast<int32>(Num(E, "oneway_dir")), -1, 1));
+		R.Access = static_cast<uint8>(FMath::Clamp(static_cast<int32>(Num(E, "access")), 0, 255));
+		R.MaxWeightT = static_cast<float>(Num(E, "maxweight"));
+		R.MaxHeightM = static_cast<float>(Num(E, "maxheight"));
 		const auto PtsIt = E.FindMember("pts");
 		if (PtsIt != E.MemberEnd() && PtsIt->value.IsArray())
 		{
@@ -171,6 +192,14 @@ bool FHtsRoadNetwork::SaveJson(const FString& File, FString& OutError) const
 		const FHtsRoad& R = Roads[i];
 		Out += FString::Printf(TEXT("{\"uid\": %d, \"cls\": %d, \"width\": %.2f, \"dual\": %s, \"bridge\": %s, \"tunnel\": %s, \"roundabout\": %s, \"real_m\": %.1f, "),
 			R.Uid, R.Cls, R.Width, R.bDual ? TEXT("true") : TEXT("false"), R.bBridge ? TEXT("true") : TEXT("false"), R.bTunnel ? TEXT("true") : TEXT("false"), R.bRoundabout ? TEXT("true") : TEXT("false"), R.RealMetres);
+		// the tags of the data (way, posted speed, one-way, access, limits) are written only where they are set: a network without them is written as it always was
+		if (R.WayId != 0) Out += FString::Printf(TEXT("\"way\": %lld, \"way_off\": %.1f, "), R.WayId, R.WayOff);
+		if (R.WayId != 0 && R.WayDir < 0) Out += TEXT("\"way_dir\": -1, ");
+		if (R.MaxKmh > 0) Out += FString::Printf(TEXT("\"maxspeed\": %d, "), R.MaxKmh);
+		if (R.OneWayDir != 0) Out += FString::Printf(TEXT("\"oneway_dir\": %d, "), static_cast<int32>(R.OneWayDir));
+		if (R.Access != 0) Out += FString::Printf(TEXT("\"access\": %d, "), static_cast<int32>(R.Access));
+		if (R.MaxWeightT > 0.0f) Out += FString::Printf(TEXT("\"maxweight\": %.2f, "), R.MaxWeightT);
+		if (R.MaxHeightM > 0.0f) Out += FString::Printf(TEXT("\"maxheight\": %.2f, "), R.MaxHeightM);
 		// the text fields the reader knows (route number, name, structure kind, surface, lanes): a prepared network that is read again by another tool must not lose them
 		auto Field = [&Out](const TCHAR* Key, const FString& V)
 		{

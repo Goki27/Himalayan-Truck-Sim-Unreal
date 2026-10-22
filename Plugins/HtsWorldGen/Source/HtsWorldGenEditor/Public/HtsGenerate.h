@@ -9,6 +9,8 @@
 #include "HtsNetworkOps.h"
 #include "HtsQuality.h"
 #include "HtsRoadAudit.h"
+#include "HtsRoadGraph.h"
+#include "HtsFurniture.h"
 #include "HtsRoadMesher.h"
 #include "HtsRoadNetwork.h"
 
@@ -23,17 +25,27 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	double SoftenMaxM = 2.5;
 	int32 SuperSample = 3;           // anti-aliased carve (1 = off)
 	bool bHeal = true;
+	FHtsHealOptions Heal;            // what the heal step does (the holes between roads, the seams, the doubly covered ground: -HealOverlap)
 	bool bAudit = false;
 	FString AuditFile;
 	bool bRepair = true;             // roads that float over the carved ground (viaduct decks, dead-end tails) are repaired and the carve runs again
 	FHtsGroundRepairOptions Repair;
 	FHtsFillOptions Fill;            // deep embankments become viaduct decks before the first carve (off: -NoFillBridges)
+	FHtsCarveOptions Carve;          // the carve's own options: the bridge span openings (off: -NoOpening, depth -OpeningClear=); face softening and super sampling below are applied on top
+	FHtsTunnelPlanOptions TunnelPlan;   // deep cuts become tunnels before the first carve (off: -NoTerrainTunnels)
+	FString PlacesFile;              // building_places.json: the places of the map are where a road may end (-Places=); a road that ends anywhere else leads nowhere
+	bool bLostEnds = true;           // late link pass over the free ends that lead nowhere, then removal of the short roads that still do (off: -NoLostEnds)
+	FString FurnitureOut;            // folder for the roadside furniture cells (-FurnitureOut=); empty: no furniture is built
+	FHtsFurnitureOptions Furniture;  // crash barriers, parapets, guard stones, breast walls beside the real road surface
 	FString QualityFile;             // the defect register (json; a markdown report is written next to it); empty: not written
 	bool bKeepGround = false;        // keep the carved ground in the result (Carved): the self test reads heights from it; a whole-map run does not need the 260 MB
 	bool bCheck = false;             // run the acceptance tests and make the defect register even when no file is written (self test, editor panel)
 	TFunction<void(const TCHAR* Stage, double Fraction)> OnProgress;   // called from the generating thread at the start of every stage (the editor panel shows it)
 	std::atomic<bool>* Cancel = nullptr;                                 // set to true to stop at the next stage boundary (Run then returns false: "cancelled")
 	FHtsMesherOptions Mesher;
+	bool bRoadGraph = false;         // stage N14: draw the lanes (road graph) after the final mesh and run its acceptance tests T01-T17 (-RoadGraph; the bench and the ExportRoadGraph task turn it on)
+	FHtsRoadGraphOptions Graph;
+	FString GraphRegion, GraphRun;   // written into the header of road_graph.json (-Region=, -Run=)
 
 	// the landscape of the run (the Kumaon landscape by default) and, for the self test, the inputs in memory instead of files
 	FHtsGeoRef Geo;
@@ -45,15 +57,20 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 struct HTSWORLDGENEDITOR_API FHtsGenerateResult
 {
 	TUniquePtr<FHtsMeshCells> Cells;
+	TUniquePtr<FHtsMeshCells> Furniture;      // only when the options name a furniture folder
+	FHtsFurnitureStats FurnitureStats;
 	FHtsRoadNetwork Prepared;
 	FHtsMesherStats MeshStats;
 	FHtsCarveStats CarveStats;
 	FHtsHealStats HealStats;
 	FHtsAuditReport Audit;
 	FHtsGroundRepairStats Repair;
+	FHtsTunnelPlanStats TunnelPlan;      // the tunnels the terrain asked for
 	FHtsQualityReport Quality;
 	FHtsAcceptanceReport Acceptance;
 	TUniquePtr<FHtsHeightField> Carved;   // only when the options say bKeepGround
+	TUniquePtr<FHtsRoadGraph> Graph;      // only when the options say bRoadGraph
+	FHtsRoadGraphStats GraphStats;
 	double Seconds = 0.0;
 };
 

@@ -7,6 +7,14 @@
  * This is the contract between the stages (cleanup -> profile -> carve -> meshes). It is read from / written to the same JSON as the Python pipeline
  * (Data/Generated/kumaon_roads.json, kumaon_roads_pre.json) so each C++ stage can be compared with the Python stage that makes it (the oracle).
  */
+/** Bits of FHtsRoad::Access (the access tags of OpenStreetMap, boiled down by the network builder). */
+namespace HtsRoadAccess
+{
+	constexpr uint8 NoMotor = 1;     // no motor vehicles (access, motor_vehicle or vehicle is no, private, customers or permit)
+	constexpr uint8 NoGoods = 2;     // no goods vehicles (hgv or goods is no)
+	constexpr uint8 DestOnly = 4;    // destination traffic only
+}
+
 struct HTSWORLDGENCORE_API FHtsRoad
 {
 	int32 Uid = -1;
@@ -24,7 +32,23 @@ struct HTSWORLDGENCORE_API FHtsRoad
 	double RealMetres = 0.0;
 	TArray<FVector3d> Pts;           // x, y, z (game metres)
 
+	// tags of the data the road comes from: the network builder carries them, the operations keep them, stage N14 reads them. All optional, zero means not known
+	int64 WayId = 0;                 // OpenStreetMap way of the first piece of the road (0: none, a road made by an operation)
+	double WayOff = 0.0;             // real metres from the start of that way to the first point of Pts
+	int8 WayDir = 1;                 // +1: the offset grows along Pts, -1: it shrinks (the points run against the way)
+	int32 MaxKmh = 0;                // posted speed limit, km/h
+	int8 OneWayDir = 0;              // 0 two-way, +1 only along Pts, -1 only against Pts
+	uint8 Access = 0;                // HtsRoadAccess bits
+	float MaxWeightT = 0.0f;         // posted weight limit, tonnes
+	float MaxHeightM = 0.0f;         // posted height limit, metres
+
 	double Length() const;
+
+	/** Pts were turned round: the one-way direction and the way offset follow. */
+	void ReverseTags();
+
+	/** The lowest way offset the road covers: the number its stable key carries. */
+	double WayLow() const;
 };
 
 struct HTSWORLDGENCORE_API FHtsJunctionArm

@@ -1,7 +1,7 @@
 """Step 5b of the map build: the ground-use texture the landscape material reads next to the biome texture.
 
 One RGBA texture over the whole landscape (4096 px, ~4 m per texel), row 0 = north, written as Data/Generated/<region>/kumaon_ground.png:
-  R  road distance   signed distance from the EDGE of the nearest road (road width / 2 or a junction pad radius), metres, encoded v = (d + 4) / 32 x 255 (d from -4 to +28 m,
+  R  road distance   signed distance from the EDGE of the nearest road surface (road width / 2 + shoulder, or a junction pad radius), metres, encoded v = (d + 4) / 32 x 255 (d from -4 to +28 m,
                      0.125 m per step; bilinear filtering of a distance field keeps the edge sharp although the texel is 4 m): the material keeps grass off the road, its shoulders
                      and a verge strip (the road surface is a separate mesh above the landscape: grass there would poke through it) and paints the verge as gravel
   G  farmland        OpenStreetMap farmland / orchard / vineyard (build_landcover.py class 4)
@@ -14,8 +14,10 @@ import json, os, sys, time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'roads'))
 import geo, mapspec as ms
 from pngio import write_png
+from roadspec import CLASSES
 
 OUT = geo.GEN
 RES = 4096
@@ -50,8 +52,9 @@ def main():
 
     n_pts = 0
     for road in data['roads']:
+        if road.get('tunnel'): continue                                      # under the hill: nothing on the surface changes
         p = np.asarray(road['pts'])
-        hw = road['width'] * 0.5
+        hw = road['half'] if 'half' in road else road['width'] * 0.5 + CLASSES[road['cls']]['shoulder']     # the edge of the road SURFACE (carriageway + shoulder), as the mesh has it
         for a, b in zip(p[:-1], p[1:]):
             n = max(1, int(np.hypot(b[0] - a[0], b[1] - a[1]) / SPACING_M))
             for t in np.linspace(0, 1, n, endpoint=False):

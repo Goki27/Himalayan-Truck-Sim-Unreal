@@ -52,18 +52,22 @@ struct HTSWORLDGENCORE_API FHtsHealOptions
 {
 	double GapMaxM = 0.8;          // outline edges that face each other closer than this (and are not welded) are bridged
 	double MaxDz = 0.5;            // ... as long as they are at about the same height
+	bool bOrient = false;          // off (it made the audit's flips 7 times worse: a folded strip is consistent in its index order, turning single triangles breaks that): every road surface triangle looks up (counter-clockwise seen from above): a triangle that a pad fan or a folded strip turned over is turned back
 	bool bSeal = true;
 	bool bOverlap = false;         // a triangle whose ground is entirely covered by a surface of higher priority (strips before pads, better class first) is removed (off: it can punch holes where the cover is itself cut)
 	double OverlapZ = 0.10;        // two surfaces closer than this in height count as the same ground
 	bool bFillHoles = true;        // a bare hole enclosed by road surface (a bite in a pad, a notch between two strips) is paved over when it is small or thin
-	double HoleMaxM2 = 60.0;       // larger holes are islands between roads and stay
-	double HoleSmallM2 = 12.0;     // holes up to this size are filled whatever their shape
-	double HoleThinM = 3.0;        // bigger ones are filled when they are thinner than this (2 x area / perimeter)
+	double HoleMaxM2 = 260.0;      // larger holes are islands between roads and stay
+	double HoleSmallM2 = 40.0;     // holes up to this size are filled whatever their shape
+	double HoleThinM = 10.0;       // bigger ones are filled when they are thinner than this (2 x area / perimeter): the wedges between the arms of a junction, a notch between two roads
+	double HoleMaxDzM = 1.5;       // ... and the road around them lies at about one height (a loop that climbs round a hill is an island, not a gap)
+	int32 HoleMaxLoop = 1500;      // outline vertices of the longest hole that is looked at
 };
 
 struct HTSWORLDGENCORE_API FHtsHealStats
 {
 	int32 Removed = 0;             // overlapped triangles removed
+	int32 Oriented = 0;            // triangles turned back to face up
 	double RemovedM2 = 0.0;
 	int32 SealPairs = 0;
 	int32 SealTris = 0;
@@ -71,7 +75,7 @@ struct HTSWORLDGENCORE_API FHtsHealStats
 	int32 HolesFilled = 0;         // bare holes paved over
 	double HoleM2 = 0.0;
 	double Seconds = 0.0;
-	FString ToString() const { return FString::Printf(TEXT("%d covered triangles removed (%.0f m2); %d seams bridged (%.0f m, %d triangles); %d holes paved over (%.0f m2) in %.1f s"), Removed, RemovedM2, SealPairs, SealedM, SealTris, HolesFilled, HoleM2, Seconds); }
+	FString ToString() const { return FString::Printf(TEXT("%d triangles turned to face up; %d covered triangles removed (%.0f m2); %d seams bridged (%.0f m, %d triangles); %d holes paved over (%.0f m2) in %.1f s"), Oriented, Removed, RemovedM2, SealPairs, SealedM, SealTris, HolesFilled, HoleM2, Seconds); }
 };
 
 /**

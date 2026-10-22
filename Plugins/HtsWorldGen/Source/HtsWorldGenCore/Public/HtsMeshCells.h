@@ -8,7 +8,9 @@ namespace HtsSlots
 {
 	enum Type : int32
 	{
-		NH = 0, SH, MDR, ODR, VIL, TRK, Junction, Skirt, Struct, JunctionNH, JunctionSH, JunctionMDR, JunctionODR, JunctionVIL, JunctionTRK, Count
+		NH = 0, SH, MDR, ODR, VIL, TRK, Junction, Skirt, Struct, JunctionNH, JunctionSH, JunctionMDR, JunctionODR, JunctionVIL, JunctionTRK,
+		Parapet, Steel, Concrete, Rock,          // roadside furniture (HtsFurniture): the same cell files, other materials
+		Count
 	};
 	HTSWORLDGENCORE_API const TCHAR* Name(int32 Slot);
 	/** Surface slot of a road class (0..5 = NH ... TRK). */

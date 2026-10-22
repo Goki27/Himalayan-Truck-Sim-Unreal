@@ -26,6 +26,50 @@ void UHtsWorldGenSettings::ApplyTo(FHtsWidthOptions& Out) const
 	Out.MinM[5] = MinTrkM;
 }
 
+void UHtsWorldGenSettings::ApplyTo(FHtsTunnelPlanOptions& Out) const
+{
+	Out.bEnabled = bPlanTerrainTunnels;
+	Out.EnterM = TunnelEnterCutM;
+	Out.ExitM = FMath::Min<double>(TunnelExitCutM, TunnelEnterCutM);
+	Out.MinLenM = TunnelMinLengthM;
+}
+
+void UHtsWorldGenSettings::ApplyTo(FHtsLinkOptions& Out) const
+{
+	Out.bDeckEnds = bLinkDeckEnds;
+	Out.DeckReachM = DeckLinkReachM;
+}
+
+void UHtsWorldGenSettings::ApplyTo(FHtsOsmBridgeOptions& Out) const
+{
+	Out.bEnabled = bOsmBridges;
+	Out.MinRealM = OsmBridgeMinRealM;
+	Out.SnapM = OsmBridgeSnapM;
+	Out.MinDeckM[0] = OsmDeckMinNhM;
+	Out.MinDeckM[1] = OsmDeckMinShM;
+	Out.MinDeckM[2] = OsmDeckMinDistrictM;
+	Out.MinDeckM[3] = OsmDeckMinVillageM;
+}
+
+void UHtsWorldGenSettings::ApplyTo(FHtsCarveOptions& Out) const
+{
+	Out.OpeningClearM = BridgeClearanceM;
+}
+
+void UHtsWorldGenSettings::ApplyTo(FHtsBuildingOptions& Out) const
+{
+	Out.Seed = BuildingSeed;
+	Out.Density = BuildingDensity;
+	Out.RoadGapM = BuildingRoadGapM;
+	Out.BuildingGapM = BuildingGapM;
+	Out.MaxCarveM = BuildingMaxCarveM;
+}
+
+FString UHtsWorldGenSettings::RegionsFolder() const
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Regions") / (Region.IsEmpty() ? FString(TEXT("kumaon")) : Region));
+}
+
 FString UHtsWorldGenSettings::GeneratedFolder() const
 {
 	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Generated"));

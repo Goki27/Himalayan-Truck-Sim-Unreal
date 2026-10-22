@@ -58,11 +58,24 @@ struct HTSWORLDGENCORE_API FHtsCarveLandmark
 	double X = 0.0, Y = 0.0, Z = 0.0, R = 0.0;
 };
 
+/** A bridge way of OpenStreetMap (osm_bridges.json, Tools/roads/osm_bridges.py): where a real bridge is, in game space. HtsNetworkOps::MarkOsmBridges puts a deck on the road that lies nearest to it. */
+struct HTSWORLDGENCORE_API FHtsOsmBridge
+{
+	int64 Id = 0;                    // OpenStreetMap way id
+	int32 Cls = 0;                   // road class of the way, 0 NH ... 5 TRK
+	int32 Layer = 0;
+	double RealM = 0.0;              // real length of the way in metres
+	FString Name;
+	FString Ref;
+	TArray<FVector2d> Pts;           // game metres, x east, y south
+};
+
 /** Everything the carve reads besides the road network. A missing file means none of that kind (like the Python). */
 struct HTSWORLDGENCORE_API FHtsCarveInputs
 {
 	TArray<FHtsCarveLake> Lakes;
 	TArray<FHtsCarveRiver> Rivers;
+	TArray<FHtsOsmBridge> OsmBridges;                // osm_bridges.json: read for the road network stages (decks), not by the carve itself
 	TArray<FHtsCarveRibbon> Ribbons;
 	TArray<FHtsCarveLandmark> Landmarks;
 	TArray<FHtsCarvePadHull> PadHulls;               // from the mesher (FHtsRoadMesher::Build): the carve then needs no `ends` in the junction records
@@ -76,6 +89,7 @@ struct HTSWORLDGENCORE_API FHtsCarveInputs
 	bool LoadRivers(const FString& File, FString& OutError);
 	bool LoadRibbons(const FString& File, FString& OutError);
 	bool LoadLandmarks(const FString& File, FString& OutError);
+	bool LoadOsmBridges(const FString& File, FString& OutError);
 };
 
 struct HTSWORLDGENCORE_API FHtsCarveOptions
@@ -95,6 +109,19 @@ struct HTSWORLDGENCORE_API FHtsCarveOptions
 	int32 SuperSample = 1;
 	double DrainExtraM = 0.0;        // internal: widens the flat verge (set by the super sampled carve)
 	double SoftenMaxM = 2.5;         // no vertex moves more than this from where the faces left it (a cliff keeps its height)
+
+	/** Bridge span openings (not in the Python; register rows I46 and I55). The Python carves the first and last 6 m of every deck like a road, with the round cap of the carve reaching into the
+	 *  span: under a deck shorter than about 40 m that fills the valley (97 % of the river decks of the Uttarakhand map had the channel filled, the deck lay on a dam). With the opening a deck's
+	 *  abutment is OpeningEndsM long, the carve of the abutment does not reach into the span, and the last stage cuts the ground under the deck to OpeningClearM under the deck surface over the
+	 *  deck width plus OpeningMarginM, with banks of OpeningBankSlope (m up per m out). Cut only: a river bed or a gorge that is deeper stays. 0 = off (the Python's span as it was). */
+	double OpeningClearM = 3.5;      // ground under the deck surface at the middle of the deck; the pier rule of the mesher needs 3.4 m for a pier
+	double OpeningEndsM = 2.0;       // length of the deck ends that are carved like a road (the Python: 6 m)
+	double OpeningInsetM = 1.5;      // the opening starts this far in from each deck end ...
+	double OpeningTaperM = 3.0;      // ... and reaches its full depth over this length
+	double OpeningMarginM = 0.5;     // the opening is this much wider than the deck on each side
+	double OpeningBankSlope = 1.0 / 1.5;
+	bool bOpeningJoin = true;        // two decks that meet end to end at a node of two arms are one bridge: no abutment at the node, the span goes on through it; false: each deck has its abutments there (a dam across the valley in the middle of the bridge)
+	bool bOpeningShield = true;      // the opening is not cut where another road or a junction surface holds the ground (a road 8 m beside a viaduct stays on its ground); false: the opening cuts under everything in its footprint
 };
 
 struct HTSWORLDGENCORE_API FHtsCarveStageTime
@@ -114,6 +141,10 @@ struct HTSWORLDGENCORE_API FHtsCarveStats
 	int32 RoadChunks = 0;            // (road, chunk of 24 segments) operations
 	int32 SpanChunks = 0;
 	int64 SpanVerticesCut = 0;       // ground vertices lowered at bridge decks (same count as the Python: one per vertex and chunk that lowered it)
+	int32 OpeningDecks = 0;          // decks that got a span opening
+	int64 OpeningVerticesCut = 0;    // ground vertices the openings lowered below what the Python's span cut leaves
+	int64 OpeningVerticesShielded = 0;   // ground vertices an opening would have cut that another road or a junction surface holds (left as the Python's span cut leaves them)
+	TArray<int32> ShieldedMiddleUids;    // decks (road uids) where such ground lies within 3 m of the middle of the deck: no gap under the middle there, by design (acceptance test G07 leaves them out)
 	int64 VerticesMovedOver05 = 0;   // vertices that moved more than 0.5 m against the natural ground
 	int64 VerticesSoftened = 0;      // face vertices the softening filter worked on
 	double MaxMovedM = 0.0;

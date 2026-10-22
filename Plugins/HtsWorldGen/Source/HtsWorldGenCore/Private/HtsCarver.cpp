@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 /*
  * Port of Tools/kumaon/carve.py. Every function below names the Python function it replaces. The arithmetic follows the Python expression by expression (same constants, same order of
@@ -202,6 +203,40 @@ bool FHtsCarveInputs::LoadLandmarks(const FString& File, FString& OutError)
 	return true;
 }
 
+bool FHtsCarveInputs::LoadOsmBridges(const FString& File, FString& OutError)
+{
+	OsmBridges.Reset();
+	TArray<uint8> Bytes;
+	rapidjson::Document Doc;
+	if (!HtsCarveImpl::ParseFile(File, Bytes, Doc, OutError)) return false;
+	const auto It = Doc.IsObject() ? Doc.FindMember("bridges") : Doc.MemberEnd();
+	if (!Doc.IsObject() || It == Doc.MemberEnd() || !It->value.IsArray())
+	{
+		OutError = FString::Printf(TEXT("%s: no bridges array"), *File);
+		return false;
+	}
+	for (const rapidjson::Value& E : It->value.GetArray())
+	{
+		FHtsOsmBridge B;
+		B.Id = static_cast<int64>(HtsCarveImpl::Num(E, "id"));
+		B.Cls = static_cast<int32>(HtsCarveImpl::Num(E, "cls"));
+		B.Layer = static_cast<int32>(HtsCarveImpl::Num(E, "layer"));
+		B.RealM = HtsCarveImpl::Num(E, "real");
+		B.Name = HtsCarveImpl::Str(E, "name");
+		B.Ref = HtsCarveImpl::Str(E, "ref");
+		const auto PtsIt = E.FindMember("pts");
+		if (PtsIt != E.MemberEnd() && PtsIt->value.IsArray())
+		{
+			for (const rapidjson::Value& P : PtsIt->value.GetArray())
+			{
+				if (P.IsArray() && P.Size() >= 2) B.Pts.Add(FVector2d(P[0].GetDouble(), P[1].GetDouble()));
+			}
+		}
+		if (B.Pts.Num() >= 2) OsmBridges.Add(MoveTemp(B));
+	}
+	return true;
+}
+
 bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutError)
 {
 	struct FKind
@@ -214,6 +249,7 @@ bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutErr
 		{ TEXT("kumaon_rivers.json"), &FHtsCarveInputs::LoadRivers },
 		{ TEXT("pad_ribbons.json"), &FHtsCarveInputs::LoadRibbons },
 		{ TEXT("landmark_placements.json"), &FHtsCarveInputs::LoadLandmarks },
+		{ TEXT("osm_bridges.json"), &FHtsCarveInputs::LoadOsmBridges },
 	};
 	for (const FKind& K : Kinds)
 	{
@@ -225,7 +261,7 @@ bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutErr
 		}
 		if (!(this->*K.Load)(Path, OutError)) return false;
 	}
-	UE_LOG(LogHtsWorldGen, Log, TEXT("carve inputs from %s: %d lakes, %d rivers, %d ribbon pads, %d landmarks"), *GeneratedDir, Lakes.Num(), Rivers.Num(), Ribbons.Num(), Landmarks.Num());
+	UE_LOG(LogHtsWorldGen, Log, TEXT("carve inputs from %s: %d lakes, %d rivers, %d ribbon pads, %d landmarks, %d OSM bridges"), *GeneratedDir, Lakes.Num(), Rivers.Num(), Ribbons.Num(), Landmarks.Num(), OsmBridges.Num());
 	return true;
 }
 
@@ -264,6 +300,7 @@ namespace HtsCarveImpl
 	{
 		double Ax = 0, Ay = 0, Bx = 0, By = 0, Az = 0, Dz = 0;
 		double Abx = 0, Aby = 0, L2 = 0;
+		double Cum = 0;                                   // plan arclength of the road at the start of the segment (the span opening needs the distance to the deck ends)
 		uint8 Flags = 0;
 	};
 
@@ -285,6 +322,27 @@ namespace HtsCarveImpl
 		int32 NSeg = 0;
 		const TArray<FVector3d>* Pts = nullptr;
 		TArray<FSeg> Segs;
+		double Total = 0;                             // plan length of the road
+		bool bOpening = false;                        // a bridge deck whose span gets an opening (FHtsCarveOptions::OpeningClearM)
+		TArray<FVector3d> OwnPts;                     // a deck with an opening: its points with two more where the abutments end (Pts then points here)
+		double MinX = 1e30, MinY = 1e30, MaxX = -1e30, MaxY = -1e30;   // box of the points
+		double MidX = 0, MidY = 0;                    // the point at half the plan length
+		bool bTaperA = true, bTaperB = true;          // the end has an abutment (the opening grows from there); a deck that runs on into another deck at that end has none
+	};
+
+	/** A segment of another road under the footprint of a deck's span opening: the ground within Reach of it (measured across the segment, no round ends) is held by that road and is not cut. */
+	struct FShieldSeg
+	{
+		double Ax = 0, Ay = 0, Abx = 0, Aby = 0, InvLen = 0, Reach = 0;
+		bool bCapA = false, bCapB = false;            // the start / end is a bend of the road (not its end, not the end of an abutment): the claim is round there, so that no wedge is left open on the outside of a bend
+	};
+
+	/** What other roads and junction surfaces hold under the footprint of one deck's span opening. */
+	struct FShield
+	{
+		TArray<FShieldSeg> Segs;
+		TArray<int32> Pads;                           // indices into the pad polygons
+		TArray<int32> RiverOps;                       // indices into the river chunks whose window touches the footprint of the deck (the river bed is cut again under the deck)
 	};
 
 	/** One chunk of a road: CarveChunk segments it owns, measured together with CarveMargin segments each side. */
@@ -465,6 +523,14 @@ namespace HtsCarveImpl
 			SoftenPasses = InOptions.SoftenPasses;
 			DrainM += InOptions.DrainExtraM;
 			SoftenMaxM = static_cast<float>(InOptions.SoftenMaxM);
+			OpeningClearM = InOptions.OpeningClearM;
+			OpeningEndsM = InOptions.OpeningEndsM;
+			OpeningInsetM = InOptions.OpeningInsetM;
+			OpeningTaperM = FMath::Max(InOptions.OpeningTaperM, 0.5);
+			OpeningMarginM = InOptions.OpeningMarginM;
+			OpeningBankSlope = FMath::Max(InOptions.OpeningBankSlope, 0.05);
+			bOpeningShield = InOptions.bOpeningShield;
+			bOpeningJoin = InOptions.bOpeningJoin;
 		}
 
 		void Prepare();
@@ -486,6 +552,8 @@ namespace HtsCarveImpl
 		int32 SoftenPasses = 0;
 		float SoftenMaxM = 2.5f;
 		double DrainM = HtsCarveImpl::DrainM;       // the flat verge: wider when the result is filtered (the filter must not reach the road edge)
+		double OpeningClearM = 0.0, OpeningEndsM = 6.0, OpeningInsetM = 1.5, OpeningTaperM = 3.0, OpeningMarginM = 0.5, OpeningBankSlope = 1.0 / 1.5;      // FHtsCarveOptions: the span openings (0 clear = off)
+		bool bOpeningShield = true, bOpeningJoin = true;
 		TArray<uint8> Mask;                           // face softening: 1 = moved by a cut / fill face, 2 = stamped flat (verge, surface, landmark flat), 4 = lake or river bed
 		uint8* MaskP = nullptr;
 
@@ -495,6 +563,8 @@ namespace HtsCarveImpl
 		TArray<FRoadOp> RoadOps;                      // in the global order of the Python
 		TArray<FRoadOp> SpanOps;
 		TArray<FPadPoly> PadPolys;
+		TArray<FShield> Shields;                      // per deck with an opening: what other roads hold under it
+		TArray<int32> ShieldOf;                       // work road -> index in Shields, -1 for none
 		TArray<FLandmarkOp> LandmarkOps;
 		TArray<FLakeOp> LakeOps;
 		TArray<TArray<FEdge>> LakeEdges;              // per lake: the ring edges that are long enough
@@ -536,9 +606,11 @@ namespace HtsCarveImpl
 		}
 
 		// ---- preparation
-		void BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA = false, bool bNoCapB = false, bool bPortalCut = false);
+		void BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA = false, bool bNoCapB = false, bool bPortalCut = false, bool bDeckOpening = false, bool bFreeA = false, bool bFreeB = false);
 		void MakeChunks(int32 WorkIdx, TArray<FRoadOp>& Out) const;
 		void BuildPadPolys();
+		void BuildShields();
+		bool Claimed(const FShield& Sh, double X, double Y) const;
 		void BuildLandmarks();
 		void BuildLakes();
 		void BuildRivers();
@@ -574,43 +646,91 @@ namespace HtsCarveImpl
 		void PadTile(int32 Tile, int32 Stage);
 		void LandmarkTile(int32 Tile, bool bFlats);
 		void SpanTile(int32 Tile, std::atomic<int64>& Count);
+		std::atomic<int64> OpenedCount{ 0 };                       // ground vertices the span openings lowered (the Python's span cut leaves them)
+		std::atomic<int64> ShieldedCount{ 0 };                     // ... and the ones another road or a junction surface held
+		std::unique_ptr<std::atomic<uint8>[]> MidShield;           // per work road: ground within 3 m of the middle of the deck was held by another road or a junction surface
 		void SoftenFaces();
 	};
 
 	// ------------------------------------------------------------------------------------------------------------------------------------------------------ preparation
 
 	/** One road of the working list: band numbers and its segments, with the bridge / tunnel spans flagged (carve() preamble). */
-	void FCarveJob::BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA, bool bNoCapB, bool bPortalCut)
+	void FCarveJob::BuildRoad(int32 WorkIdx, const TArray<FVector3d>& Pin, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA, bool bNoCapB, bool bPortalCut, bool bDeckOpening, bool bFreeA, bool bFreeB)
 	{
 		FWorkRoad& R = Roads[WorkIdx];
 		R.Cls = Cls;
 		R.Half = Width * 0.5 + ClassShoulder(Cls);
 		R.Flat = R.Half + DrainM;
 		R.Band = R.Flat + MaxBandM;
+		const TArray<FVector3d>* Src = &Pin;
+		if (bDeckOpening && bAllSpan && Pin.Num() >= 2)
+		{
+			// the deck is cut at the ends of its abutments (OpeningEndsM from each end), so that the span is made of whole segments: a segment is a span only when both its points are, and a deck of 8 to 12 m has one
+			// or two points of the data between its abutments (a deck like that stayed an ordinary road: no span, no opening)
+			TArray<double> Cum;
+			Cum.SetNumUninitialized(Pin.Num());
+			Cum[0] = 0.0;
+			for (int32 i = 1; i < Pin.Num(); ++i) Cum[i] = Cum[i - 1] + std::hypot(Pin[i].X - Pin[i - 1].X, Pin[i].Y - Pin[i - 1].Y);
+			const double Tot = Cum.Last();
+			if (Tot > 2.0 * OpeningEndsM + 0.5)
+			{
+				const double Cut0 = OpeningEndsM, Cut1 = Tot - OpeningEndsM;
+				R.OwnPts.Reset();
+				for (int32 i = 0; i < Pin.Num(); ++i)
+				{
+					R.OwnPts.Add(Pin[i]);
+					if (i + 1 >= Pin.Num()) break;
+					for (const double C : { Cut0, Cut1 })
+					{
+						if (C > Cum[i] + 1e-6 && C < Cum[i + 1] - 1e-6) R.OwnPts.Add(Pin[i] + (Pin[i + 1] - Pin[i]) * ((C - Cum[i]) / (Cum[i + 1] - Cum[i])));
+					}
+				}
+				Src = &R.OwnPts;
+			}
+		}
+		const TArray<FVector3d>& P = *Src;
 		R.Pts = &P;
 		const int32 NP = P.Num();
 		R.NSeg = NP - 1;
 		if (NP < 2) return;
 		TArray<uint8> SpanPt;                             // per point: inside a span (the ground stays)
+		TArray<double> Dcum;                              // plan arclength of every point
+		Dcum.SetNumUninitialized(NP);
+		Dcum[0] = 0.0;
+		for (int32 i = 1; i < NP; ++i) Dcum[i] = Dcum[i - 1] + std::hypot(P[i].X - P[i - 1].X, P[i].Y - P[i - 1].Y);
+		const double Total = Dcum[NP - 1];
+		R.Total = Total;
+		for (int32 i = 0; i < NP; ++i) { R.MinX = FMath::Min(R.MinX, P[i].X); R.MaxX = FMath::Max(R.MaxX, P[i].X); R.MinY = FMath::Min(R.MinY, P[i].Y); R.MaxY = FMath::Max(R.MaxY, P[i].Y); }
+		R.MidX = P[0].X; R.MidY = P[0].Y;
+		for (int32 i = 1; i < NP; ++i)
+		{
+			if (Dcum[i] >= 0.5 * Total)
+			{
+				const double L = FMath::Max(Dcum[i] - Dcum[i - 1], 1e-9), T = (0.5 * Total - Dcum[i - 1]) / L;
+				R.MidX = P[i - 1].X + (P[i].X - P[i - 1].X) * T; R.MidY = P[i - 1].Y + (P[i].Y - P[i - 1].Y) * T;
+				break;
+			}
+		}
 		if (bAllSpan)
 		{
 			SpanPt.Init(1, NP);
-			if (bStructure)
+			if (bStructure || bDeckOpening)
 			{
-				// the first / last SpanEndsM of a bridge or tunnel are carved like a road: the abutment platform, the portal cutting
-				TArray<double> Dcum;
-				Dcum.SetNumUninitialized(NP);
-				Dcum[0] = 0.0;
-				for (int32 i = 1; i < NP; ++i) Dcum[i] = Dcum[i - 1] + std::hypot(P[i].X - P[i - 1].X, P[i].Y - P[i - 1].Y);
-				const double Total = Dcum[NP - 1];
-				for (int32 i = 0; i < NP; ++i) SpanPt[i] = (Dcum[i] > SpanEndsM && Dcum[i] < Total - SpanEndsM) ? 1 : 0;
+				// the first / last SpanEndsM of a bridge or tunnel are carved like a road: the abutment platform, the portal cutting. A deck with a span opening has a short abutment (OpeningEndsM): the
+				// Python's 6 m reach the middle of a deck of 12 m, and the round cap of the carve of such an abutment fills the valley under the span
+				const double Ends = bDeckOpening ? OpeningEndsM : SpanEndsM;
+				const double EndA = bFreeA ? -1.0 : Ends, EndB = bFreeB ? -1.0 : Ends;          // a tunnel end that no road leads out of is closed inside the hill: no portal cutting there
+				if (bDeckOpening) { for (int32 i = 0; i < NP; ++i) SpanPt[i] = (Dcum[i] >= EndA - 1e-6 && Dcum[i] <= Total - EndB + 1e-6) ? 1 : 0; }          // (the points at the ends of the abutments belong to the span)
+				else { for (int32 i = 0; i < NP; ++i) SpanPt[i] = (Dcum[i] > EndA && Dcum[i] < Total - EndB) ? 1 : 0; }
 			}
 		}
 		R.Segs.SetNumUninitialized(R.NSeg);
+		bool bAnySpan = false;
 		for (int32 k = 0; k < R.NSeg; ++k)
 		{
 			R.Segs[k] = MakeSeg(P[k], P[k + 1]);
-			if (SpanPt.Num() > 0 && SpanPt[k] && SpanPt[k + 1]) R.Segs[k].Flags |= SegSpan;
+			R.Segs[k].Cum = Dcum[k];
+			if (SpanPt.Num() > 0 && SpanPt[k] && SpanPt[k + 1]) { R.Segs[k].Flags |= SegSpan; bAnySpan = true; }
 		}
 		if (R.NSeg > 0)
 		{
@@ -620,6 +740,19 @@ namespace HtsCarveImpl
 		if (bPortalCut && SpanPt.Num() > 0)
 		{
 			// a tunnel: its first and last SpanEndsM are carved like a road (the portal cutting) but the cut stops where the stretch ends, so the hill face stands right behind the portal gallery
+			for (int32 k = 0; k < R.NSeg; ++k)
+			{
+				if (!SpanPt[k] && SpanPt[k + 1]) R.Segs[k].Flags |= SegNoCapB;
+				if (SpanPt[k] && !SpanPt[k + 1]) R.Segs[k].Flags |= SegNoCapA;
+			}
+		}
+		R.bTaperA = !(bDeckOpening && bFreeA);
+		R.bTaperB = !(bDeckOpening && bFreeB);
+		if (bDeckOpening && bAnySpan)
+		{
+			// a bridge: the abutment is carved like a road but the carve stops where the span starts (no round cap, no fill faces into the span): the valley under the deck stays, and the span
+			// opening of the last stage digs the clearance. Same rule as the tunnel portal above.
+			R.bOpening = true;
 			for (int32 k = 0; k < R.NSeg; ++k)
 			{
 				if (!SpanPt[k] && SpanPt[k + 1]) R.Segs[k].Flags |= SegNoCapB;
@@ -751,6 +884,79 @@ namespace HtsCarveImpl
 	}
 
 	/** carve_junctions(): the landmark terraces. */
+	/** For every deck with an opening: the segments of other roads and the junction surfaces that lie under its footprint. A hill road or a village street 8 m from a viaduct keeps its ground; the opening is cut where nothing else stands. */
+	void FCarveJob::BuildShields()
+	{
+		ShieldOf.Init(-1, Roads.Num());
+		MidShield = std::make_unique<std::atomic<uint8>[]>(Roads.Num());
+		for (int32 i = 0; i < Roads.Num(); ++i) MidShield[i].store(0);
+		if (!bOpeningShield) return;
+		TArray<int32> Decks;
+		for (int32 i = 0; i < Roads.Num(); ++i) { if (Roads[i].bOpening) { ShieldOf[i] = Decks.Num(); Decks.Add(i); } }
+		Shields.SetNum(Decks.Num());
+		if (Decks.Num() == 0) return;
+		ParallelFor(TEXT("HtsCarveShields"), Decks.Num(), 16, [&](int32 K)
+		{
+			const int32 Di = Decks[K];
+			const FWorkRoad& D = Roads[Di];
+			const double Reach = D.Half + OpeningMarginM + (OpeningClearM - SinkM) / OpeningBankSlope + 12.0;       // plus the widest flat band of another road
+			const double X0 = D.MinX - Reach, X1 = D.MaxX + Reach, Y0 = D.MinY - Reach, Y1 = D.MaxY + Reach;
+			FShield& Sh = Shields[K];
+			for (int32 J = 0; J < Roads.Num(); ++J)
+			{
+				if (J == Di) continue;
+				const FWorkRoad& O = Roads[J];
+				if (O.NSeg < 1 || O.MaxX < X0 || O.MinX > X1 || O.MaxY < Y0 || O.MinY > Y1) continue;
+				for (int32 k = 0; k < O.Segs.Num(); ++k)
+				{
+					const FSeg& S = O.Segs[k];
+					if (S.Flags & (SegDegenerate | SegSpan)) continue;
+					if (FMath::Max(S.Ax, S.Bx) < X0 || FMath::Min(S.Ax, S.Bx) > X1 || FMath::Max(S.Ay, S.By) < Y0 || FMath::Min(S.Ay, S.By) > Y1) continue;
+					FShieldSeg C;
+					C.Ax = S.Ax; C.Ay = S.Ay; C.Abx = S.Abx; C.Aby = S.Aby; C.InvLen = 1.0 / std::sqrt(S.L2); C.Reach = O.Half + 1.2;      // the carriageway and its shoulders and a little more: the road edge must not hang over the trench
+					C.bCapA = k > 0 && !(O.Segs[k - 1].Flags & (SegDegenerate | SegSpan)) && !(S.Flags & SegNoCapA);
+					C.bCapB = k + 1 < O.Segs.Num() && !(O.Segs[k + 1].Flags & (SegDegenerate | SegSpan)) && !(S.Flags & SegNoCapB);
+					Sh.Segs.Add(C);
+				}
+			}
+			for (int32 P = 0; P < PadPolys.Num(); ++P)
+			{
+				const FPadPoly& Pg = PadPolys[P];
+				if (Pg.MaxX < X0 || Pg.MinX > X1 || Pg.MaxY < Y0 || Pg.MinY > Y1) continue;
+				Sh.Pads.Add(P);
+			}
+			FRect Win;
+			if (MakeWindow(X0, Y0, X1, Y1, Win))
+			{
+				for (int32 Rk = 0; Rk < RiverOps.Num(); ++Rk) { if (!Intersect(Win, RiverOps[Rk].Win).IsEmpty()) Sh.RiverOps.Add(Rk); }
+			}
+		}, PFlags);
+		int64 NSegs = 0, NPads = 0, NRivers = 0;
+		for (const FShield& Sh : Shields) { NSegs += Sh.Segs.Num(); NPads += Sh.Pads.Num(); NRivers += Sh.RiverOps.Num(); }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("carve: %d decks get a span opening; under their footprints %lld road segments and %lld junction surfaces hold ground, %lld river chunks are cut again"), Decks.Num(), NSegs, NPads, NRivers);
+	}
+
+	bool FCarveJob::Claimed(const FShield& Sh, double X, double Y) const
+	{
+		for (const FShieldSeg& C : Sh.Segs)
+		{
+			const double Dx = X - C.Ax, Dy = Y - C.Ay;
+			const double T = (Dx * C.Abx + Dy * C.Aby) * C.InvLen * C.InvLen;           // where the vertex projects on the segment: 0 to 1 = beside it
+			double Dist;
+			if (T < 0.0) { if (!C.bCapA) continue; Dist = std::hypot(Dx, Dy); }          // beyond the start: only at a bend (the round end of a road that runs into the deck is no claim)
+			else if (T > 1.0) { if (!C.bCapB) continue; Dist = std::hypot(Dx - C.Abx, Dy - C.Aby); }
+			else Dist = FMath::Abs(Dx * C.Aby - Dy * C.Abx) * C.InvLen;
+			if (Dist <= C.Reach) return true;
+		}
+		for (const int32 P : Sh.Pads)
+		{
+			double Dd, Bx, By;
+			PolyDistance(PadPolys[P], X, Y, Dd, Bx, By);
+			if (Dd <= 0.6) return true;                                                  // the junction surface itself
+		}
+		return false;
+	}
+
 	void FCarveJob::BuildLandmarks()
 	{
 		for (const FHtsCarveLandmark& Lm : Inputs.Landmarks)
@@ -842,9 +1048,37 @@ namespace HtsCarveImpl
 			for (const FHtsJunctionArm& A : Jn.Arms)
 			{
 				const int32 Ri = Net.FindRoad(A.Uid);
+				if (Ri != INDEX_NONE && OpeningClearM > 0.0 && Net.Roads[Ri].bBridge && !Net.Roads[Ri].bTunnel && Jn.Arms.Num() == 2)
+				{
+					// a bridge with a span opening: the road that leads to it stops its round cap and fill faces at the abutment (they would reach 10 m and more under the deck and dam the valley)
+					for (const FHtsJunctionArm& B : Jn.Arms)
+					{
+						const int32 Rb = Net.FindRoad(B.Uid);
+						if (Rb != INDEX_NONE && !(B.Uid == A.Uid && B.Side == A.Side) && !Net.Roads[Rb].bBridge && !Net.Roads[Rb].bTunnel) PortalEnds.Add(static_cast<int64>(B.Uid) * 2 + B.Side);
+					}
+					continue;
+				}
 				if (Ri == INDEX_NONE || !Net.Roads[Ri].bTunnel) continue;
 				PortalEnds.Add(static_cast<int64>(A.Uid) * 2 + A.Side);
 				if (Jn.Arms.Num() == 2) { for (const FHtsJunctionArm& B : Jn.Arms) PortalEnds.Add(static_cast<int64>(B.Uid) * 2 + B.Side); }
+			}
+		}
+		// a deck whose end meets the end of another deck at a node of two arms is one bridge with the other: no abutment there, the span goes on through the node (without it the two abutments back to back, with
+		// their faces, are a dam of 4 m across the valley in the middle of the bridge)
+		TSet<int64> JoinedDecks;
+		if (OpeningClearM > 0.0 && bOpeningJoin)
+		{
+			for (const FHtsJunction& Jn : Net.Junctions)
+			{
+				if (Jn.Arms.Num() != 2) continue;
+				const int32 Ra = Net.FindRoad(Jn.Arms[0].Uid), Rb = Net.FindRoad(Jn.Arms[1].Uid);
+				if (Ra == INDEX_NONE || Rb == INDEX_NONE || Ra == Rb) continue;
+				const FHtsRoad &A = Net.Roads[Ra], &B = Net.Roads[Rb];
+				if (A.bBridge && !A.bTunnel && B.bBridge && !B.bTunnel)
+				{
+					JoinedDecks.Add(static_cast<int64>(A.Uid) * 2 + Jn.Arms[0].Side);
+					JoinedDecks.Add(static_cast<int64>(B.Uid) * 2 + Jn.Arms[1].Side);
+				}
 			}
 		}
 		TSet<int32> SkipUids;
@@ -870,7 +1104,8 @@ namespace HtsCarveImpl
 			{
 				const FHtsRoad& R = Net.Roads[i];
 				// bridge / tunnel decks: `span = bridge, or tunnel when bridge is false`, all points; a structure keeps SpanEndsM at both ends carved like a road
-				BuildRoad(i, R.Pts, R.Cls, R.Width, R.bBridge || R.bTunnel, !R.Structure.IsEmpty(), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1), R.bTunnel);
+				BuildRoad(i, R.Pts, R.Cls, R.Width, R.bBridge || R.bTunnel, !R.Structure.IsEmpty(), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1), R.bTunnel, OpeningClearM > 0.0 && R.bBridge && !R.bTunnel,
+					R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2), R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2 + 1));          // an end of a tunnel that no road leads out of is closed inside the hill
 				if (SkipUids.Contains(R.Uid)) { for (FSeg& Sg : Roads[i].Segs) Sg.Flags |= SegDegenerate; }          // debugging aid: HTS_CARVE_SKIP_UIDS=25154,103 leaves these roads out of the carve
 				if (R.bTunnel)
 				{
@@ -887,6 +1122,7 @@ namespace HtsCarveImpl
 		}, PFlags);
 		Stats.Roads = NumNet;
 		Stats.Ribbons = LiveRibbons.Num();
+		for (int32 i = 0; i < NumNet; ++i) { if (Roads[i].bOpening) ++Stats.OpeningDecks; }
 
 		// minor class first, highways last; equal classes keep their order (Python sorted() is stable)
 		Order.Reset();
@@ -905,6 +1141,7 @@ namespace HtsCarveImpl
 		BuildLandmarks();
 		BuildLakes();
 		BuildRivers();
+		BuildShields();
 		Stats.PadPolygons = PadPolysBuilt;
 		Stats.Landmarks = LandmarkOps.Num();
 		Stats.Lakes = LakeOps.Num();
@@ -1253,8 +1490,8 @@ namespace HtsCarveImpl
 	void FCarveJob::SpanTile(int32 Tile, std::atomic<int64>& Count)
 	{
 		const FRect T = TileRect(Tile);
-		FScratch Sc;
-		int64 Lowered = 0;
+		FScratch Sc, Sc2;
+		int64 Lowered = 0, Opened = 0, Shielded = 0;
 		for (const int32 OpIdx : SpanBins.Get(Tile))
 		{
 			const FRoadOp& Op = SpanOps[OpIdx];
@@ -1262,6 +1499,12 @@ namespace HtsCarveImpl
 			const FRect Rc = Intersect(T, Op.Win);
 			if (Rc.IsEmpty()) continue;
 			Scan(R.Segs.GetData(), Op.S0, Op.S1, SegDegenerate, R.Band, Rc, 0, R.NSeg - 1, Sc);
+			// the span opening of this deck: ground under the deck down to OpeningClearM under its surface (full depth from OpeningInsetM + OpeningTaperM in from each end), over the deck width plus
+			// the margin, banks beyond it; cut only, so a deeper river bed or gorge stays
+			const bool bDeckOpen = R.bOpening && OpeningClearM > SinkM + 0.05 && R.Total >= 2.0 * OpeningInsetM + 2.0;
+			const FShield* Shield = (ShieldOf.IsValidIndex(Op.Road) && ShieldOf[Op.Road] >= 0) ? &Shields[ShieldOf[Op.Road]] : nullptr;
+			const double OpenHalf = R.Half + OpeningMarginM;
+			const double OpenReach = OpenHalf + (OpeningClearM - SinkM) / OpeningBankSlope;
 			const int32 Wd = Rc.Width();
 			for (int32 J = Rc.J0; J <= Rc.J1; ++J)
 			{
@@ -1276,17 +1519,80 @@ namespace HtsCarveImpl
 					const double Tt = FMath::Clamp(((X - G.Ax) * G.Abx + (Y - G.Ay) * G.Aby) / G.L2, 0.0, 1.0);
 					const double D = std::hypot(X - (G.Ax + Tt * G.Abx), Y - (G.Ay + Tt * G.Aby));
 					if (D > R.Band) continue;
-					const double Bound = (G.Az + Tt * G.Dz) - SinkM + FMath::Max(D - R.Flat, 0.0) * SpanSlope;
+					const double ZDeck = G.Az + Tt * G.Dz;
+					const double OldBound = ZDeck - SinkM + FMath::Max(D - R.Flat, 0.0) * SpanSlope;
+					double Bound = OldBound;
+					if (bDeckOpen && D <= OpenReach)
+					{
+						const double S = G.Cum + Tt * std::sqrt(G.L2);                                         // plan distance from the start of the deck
+						const double E = FMath::Min(R.bTaperA ? S : 1.0e9, R.bTaperB ? R.Total - S : 1.0e9);   // from the nearer end that has an abutment
+						const double U = FMath::Clamp((E - OpeningInsetM) / OpeningTaperM, 0.0, 1.0);
+						const double Depth = SinkM + (OpeningClearM - SinkM) * (U * U * (3.0 - 2.0 * U));      // smooth step: the bank under the abutment, then the full depth
+						if (Depth > SinkM + 0.02)
+						{
+							const double Floor = ZDeck - Depth + FMath::Max(D - OpenHalf, 0.0) * OpeningBankSlope;
+							if (Floor < Bound && static_cast<double>(ZP[static_cast<int64>(J) * N + I]) > Floor)
+							{
+								if (Shield && Claimed(*Shield, X, Y))                                // another road or a junction surface holds this ground
+								{
+									++Shielded;
+									if (std::hypot(X - R.MidX, Y - R.MidY) <= 3.0) MidShield[Op.Road].store(1);
+								}
+								else Bound = Floor;
+							}
+						}
+					}
 					const int64 V = static_cast<int64>(J) * N + I;
 					if (static_cast<double>(ZP[V]) > Bound)
 					{
+						if (Bound < OldBound && static_cast<double>(ZP[V]) <= OldBound) ++Opened;               // cut by the opening and by nothing the Python's span cut would have done
 						ZP[V] = static_cast<float>(Bound);
 						++Lowered;
 					}
 				}
 			}
+			// the river bed under the deck: the river stage cut it first, the faces of roads may have filled it since, and the opening above only goes down to the clearance. Where the opening is made (the width of
+			// the deck and its margin, from the end of the abutment on, not under what another road holds) the bed is cut again, with the rule of the river stage (cut only).
+			if (bDeckOpen && Shield && Shield->RiverOps.Num() > 0)
+			{
+				for (const int32 Rk : Shield->RiverOps)
+				{
+					const FRiverOp& RO = RiverOps[Rk];
+					const FRect R2 = Intersect(Rc, RO.Win);
+					if (R2.IsEmpty()) continue;
+					const FRiverWork& RW = RiverWork[RO.River];
+					Scan(RW.Segs.GetData(), RO.S0, RO.S1, SegDegenerate, RW.Band, R2, -1, -1, Sc2);
+					const int32 W2 = R2.Width();
+					for (int32 J = R2.J0; J <= R2.J1; ++J)
+					{
+						const double Y = Corner + static_cast<double>(J) * Quad;
+						for (int32 I = R2.I0; I <= R2.I1; ++I)
+						{
+							const int32 Kr = Sc2.K[(J - R2.J0) * W2 + (I - R2.I0)];
+							if (Kr < 0) continue;
+							const int32 K = Sc.K[(J - Rc.J0) * Wd + (I - Rc.I0)];                          // the deck's own nearest segment here
+							if (K < Op.C0 || K >= Op.C0 + CarveChunk) continue;
+							const double X = Corner + static_cast<double>(I) * Quad;
+							const FSeg& G = R.Segs[K];
+							const double Tt = FMath::Clamp(((X - G.Ax) * G.Abx + (Y - G.Ay) * G.Aby) / G.L2, 0.0, 1.0);
+							if (std::hypot(X - (G.Ax + Tt * G.Abx), Y - (G.Ay + Tt * G.Aby)) > OpenHalf) continue;
+							const double S = G.Cum + Tt * std::sqrt(G.L2);
+							if (FMath::Min(R.bTaperA ? S : 1.0e9, R.bTaperB ? R.Total - S : 1.0e9) <= OpeningInsetM + 0.02) continue;      // under the abutment the ground stays
+							const FSeg& H = RW.Segs[Kr];
+							const double Tr = FMath::Clamp(((X - H.Ax) * H.Abx + (Y - H.Ay) * H.Aby) / H.L2, 0.0, 1.0);
+							const double Dr = std::hypot(X - (H.Ax + Tr * H.Abx), Y - (H.Ay + Tr * H.Aby));
+							if (Dr > RW.Band) continue;
+							const double Upper = (H.Az + Tr * H.Dz) - RiverDepthM + FMath::Max(Dr - RW.Hb, 0.0) * BankSlope;
+							const int64 V = static_cast<int64>(J) * N + I;
+							if (static_cast<double>(ZP[V]) > Upper && !Claimed(*Shield, X, Y)) { ZP[V] = static_cast<float>(Upper); ++Opened; }
+						}
+					}
+				}
+			}
 		}
 		Count.fetch_add(Lowered, std::memory_order_relaxed);
+		OpenedCount.fetch_add(Opened, std::memory_order_relaxed);
+		ShieldedCount.fetch_add(Shielded, std::memory_order_relaxed);
 	}
 
 	/**
@@ -1364,6 +1670,11 @@ namespace HtsCarveImpl
 		std::atomic<int64> SpanCount(0);
 		TimedStage(TEXT("bridge spans"), [this, &SpanCount] { ForTiles(SpanBins, [this, &SpanCount](int32 Tile) { SpanTile(Tile, SpanCount); }); });   // LAST: what the road stages left above a deck
 		Stats.SpanVerticesCut = SpanCount.load();
+		Stats.OpeningVerticesCut = OpenedCount.load();
+		Stats.OpeningVerticesShielded = ShieldedCount.load();
+		Stats.ShieldedMiddleUids.Reset();
+		for (int32 i = 0; i < Net.Roads.Num() && i < Roads.Num(); ++i) { if (MidShield && MidShield[i].load()) Stats.ShieldedMiddleUids.Add(Net.Roads[i].Uid); }
+		if (Stats.OpeningDecks > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("carve: span openings of %d decks cut %lld ground vertices below what the span cut leaves; %lld vertices were held by other roads or junction surfaces (%d decks hold ground at their middle)"), Stats.OpeningDecks, Stats.OpeningVerticesCut, Stats.OpeningVerticesShielded, Stats.ShieldedMiddleUids.Num());
 	}
 
 	void FCarveJob::FinishStatsStatic(const TArray<float>& BaseZ, const TArray<float>& Z, const FHtsGeoRef& Geo, FHtsCarveStats& Stats)

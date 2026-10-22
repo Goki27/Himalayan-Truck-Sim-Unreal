@@ -228,6 +228,7 @@ namespace HtsCarveCommandImpl
 
 		FHtsCarveOptions Options;
 		Options.bForceSingleThread = Threads == 1;
+		Options.OpeningClearM = FParse::Param(*Params, TEXT("Opening")) ? Options.OpeningClearM : 0.0;       // the comparison with the Python carve is made without the span openings (they are not in the Python); -Opening switches them on
 		FParse::Value(*Params, TEXT("Soften="), Options.SoftenPasses);
 		FParse::Value(*Params, TEXT("SoftenMax="), Options.SoftenMaxM);
 		FParse::Value(*Params, TEXT("SuperSample="), Options.SuperSample);

@@ -83,6 +83,9 @@ namespace HtsSelfTest
 	/** The least and the largest ground height over the stretch of a road, for the checks about tunnels (a hill must stay over the tube). */
 	double GroundAt(const FScenario& S, double X, double Y);
 
+	/** The road graph tests (T01-T17) a scenario may fail because its data is degenerate on purpose (HtsSelfTestRoadGraph.cpp). */
+	bool RoadGraphAllows(const FString& Scenario, const FString& TestId);
+
 	/** A random network on rolling ground made from a seed (HtsSelfTestFuzz.cpp): the same seed gives the same scenario. */
 	FScenario MakeFuzzScenario(int32 Seed);
 

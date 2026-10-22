@@ -38,8 +38,13 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceReport
 	bool WriteMarkdown(const FString& File) const;
 };
 
+struct FHtsRoadGraph;              // stage N14 (HtsRoadGraph.h): its tests T01-T17 run with the others when a graph is given
+struct FHtsRoadGraphInputs;
+
 struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 {
+	const FHtsRoadGraph* Graph = nullptr;                // the road graph of this run (tests T01-T17, group graph)
+	const FHtsRoadGraphInputs* GraphInputs = nullptr;    // what it was built from (strips, pad hulls, carved ground): the tests compare the graph with them
 	const FHtsRoadNetwork* Net = nullptr;                // the prepared network
 	const FHtsCarveInputs* Carve = nullptr;              // lakes and rivers (optional)
 	const FHtsHeightField* Ground = nullptr;             // carved ground
@@ -51,6 +56,11 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 	const FHtsGroundRepairStats* Repair = nullptr;
 	const FHtsStackOptions* Stack = nullptr;
 	const FHtsWidthOptions* Widths = nullptr;
+	const FHtsCarveOptions* CarveOptions = nullptr;      // the span openings the carve was asked for (G07)
+	const FHtsOsmBridgeOptions* OsmBridges = nullptr;    // the rule for the decks of OpenStreetMap bridges (N20)
+	const FHtsDestinations* Destinations = nullptr;      // where a road may end (the places of the map, the border of the landscape): N06 and N21 do not count an end in one of them
+	const FHtsMeshCells* Furniture = nullptr;            // the roadside furniture of this run (F01: none of it stands on a road surface)
+	const TArray<FVector3d>* FurnitureEnds = nullptr;    // where a road-closed barrier stands across a road on purpose
 };
 
 class HTSWORLDGENCORE_API FHtsAcceptance
@@ -61,4 +71,5 @@ public:
 
 	/** How many offenders of one failed test go into the defect register (25 by default; analysis runs ask for all of them). */
 	static void SetMaxExamples(int32 N);
+	static int32 GetMaxExamples();
 };

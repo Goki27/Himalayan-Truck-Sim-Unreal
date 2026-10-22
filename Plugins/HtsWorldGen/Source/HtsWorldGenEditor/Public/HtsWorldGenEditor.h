@@ -20,6 +20,12 @@ public:
 	/** Imports the cells of a folder written by the headless generator (Hts.WorldGen.ImportCells <folder with manifest.json and the .hrc files>): the same import as BuildRoads, without generating. */
 	static void ImportCells(const TArray<FString>& Args);
 
+	/** Sets the buildings down along the roads (Hts.WorldGen.Buildings [-Network=..] [-Ground=..] [-BuildSeed=..] ...: the same options as the headless task) and imports them into the open level. */
+	static void BuildBuildings(const TArray<FString>& Args);
+
+	/** Imports the instance file of the buildings stage into the open level (Hts.WorldGen.ImportBuildings [villages_instances.json] [building_kits.json]). */
+	static void ImportBuildings(const TArray<FString>& Args);
+
 private:
 	void RegisterMenus();
 

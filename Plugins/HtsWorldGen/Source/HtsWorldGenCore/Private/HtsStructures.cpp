@@ -38,11 +38,13 @@ namespace
 					if (Nn.SizeSquared() < 1e-12) continue;
 					const FVector3d Want = Toward((B.P[T[0]] + B.P[T[1]] + B.P[T[2]]) / 3.0);
 					FIntVector Tri(T[0], T[1], T[2]);
-					if (FVector3d::DotProduct(Nn, Want) < 0.0) Swap(Tri.Y, Tri.Z);
+					const bool bFlip = FVector3d::DotProduct(Nn, Want) < 0.0;
+					if (bFlip) Swap(Tri.Y, Tri.Z);
 					B.Tris.Add(Tri);
+					const FVector3d Nf = bFlip ? -Nn : Nn;                          // the normal of the triangle as it is wound now: it looks where Want looks (a flipped triangle with its old normal was lit from the wrong side: black wing walls)
 					for (int32 v : { T[0], T[1], T[2] })
 					{
-						B.N[v] += FVector3f(static_cast<float>(Nn.X), static_cast<float>(Nn.Y), static_cast<float>(Nn.Z));
+						B.N[v] += FVector3f(static_cast<float>(Nf.X), static_cast<float>(Nf.Y), static_cast<float>(Nf.Z));
 					}
 				}
 			}
@@ -178,7 +180,7 @@ int32 FHtsStructures::AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32
 	return NTri;
 }
 
-int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, const FHtsHeightField* Ground) const
+int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, int32 StripIndex, const FHtsHeightField* Ground, FHtsTunnelStats* Stats, bool bClosedStart, bool bClosedEnd) const
 {
 	const int32 N = St.Stations();
 	const int32 Nc = St.Columns();
@@ -224,7 +226,7 @@ int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, const
 		const FVector3d Cn = St.Vert(Nx, Nc / 2);
 		const double Dn = FMath::Max(FVector2d::Distance(FVector2d(E.C.X, E.C.Y), FVector2d(Cn.X, Cn.Y)), 0.1);
 		E.Grade = FMath::Clamp((E.C.Z - Cn.Z) / Dn, -0.12, 0.12);                 // height gained per metre going out of the tunnel
-		if (Ground && Ground->IsValid())
+		if (Ground && Ground->IsValid() && !(e == 0 ? bClosedStart : bClosedEnd))
 		{
 			for (double S = 0.0; S <= PortalSearchM + 1e-9; S += 0.5)
 			{
@@ -251,19 +253,44 @@ int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, const
 		int32 Best = 0; double BestD = 1e30;
 		for (int32 k = 0; k < St.P.Num(); ++k) { const double D = FMath::Square(St.P[k].X - Pt.X) + FMath::Square(St.P[k].Y - Pt.Y); if (D < BestD) { BestD = D; Best = k; } }
 		const FVector3d& C = St.P[Best];
-		return FVector3d(C.X - Pt.X, C.Y - Pt.Y, C.Z + 2.2 - Pt.Z);
+		FVector3d V(C.X - Pt.X, C.Y - Pt.Y, C.Z + 2.2 - Pt.Z);
+		const FVector3d Tn(St.T[Best].X, St.T[Best].Y, 0.0);
+		V -= Tn * FVector3d::DotProduct(V, Tn);                                    // inward across the tube only: along the axis the nearest point jumps and two neighbouring triangles would look opposite ways
+		return V;
 	};
 	NTri += Oriented(Cells, Key, Rows, FColor(70, 60, 0, 255), TowardAxis);
+
+	// a closed end: no road leads out of it, so no portal stands in the open - the tube ends in a wall inside the hill (the carve keeps the hill over the whole end)
+	for (int32 e = 0; e < 2; ++e)
+	{
+		if (!(e == 0 ? bClosedStart : bClosedEnd)) continue;
+		const FEnd& E = Ends[e];
+		const int32 Row = e == 0 ? 0 : N - 1;
+		const TArray<FVector3d> Ring = RingAt(St.Vert(Row, Nc / 2), LatAt(Row));
+		FVector3d Sum = FVector3d::ZeroVector;
+		for (const FVector3d& P : Ring) Sum += P;
+		TArray<FVector3d> Fan;
+		Fan.Init(Sum / FMath::Max(Ring.Num(), 1), Ring.Num());
+		const FVector3d Into(-E.Out.X, -E.Out.Y, 0.0);
+		NTri += Oriented(Cells, Key, { Ring, Fan }, FColor(70, 60, 0, 255), [Into](const FVector3d&) { return Into; });
+		if (Stats) ++Stats->ClosedEnds;
+	}
 
 	// the portals: a headwall with the arch opening, thick enough to sit in the hill, a frame round the opening, wing walls that follow the cutting
 	const double Wo = W + HeadSideM, Ho = TunnelWallH + TunnelArchH + HeadTopM, Hb = -1.2;
 	for (int32 e = 0; e < 2; ++e)
 	{
+		if (e == 0 ? bClosedStart : bClosedEnd) continue;                              // closed: the wall above is all there is
 		const FEnd& E = Ends[e];
 		const FVector3d Cp(E.C.X + E.Out.X * E.Off, E.C.Y + E.Out.Y * E.Off, E.C.Z + E.Grade * E.Off);
 		const FVector3d Want(E.Out.X, E.Out.Y, 0.0);
+		if (Stats) ++Stats->Portals;
+		// the face stands square to the road: its lateral axis is the horizontal perpendicular of the direction out of the hill (the last row of the strip can be skewed by a junction next to it)
+		FVector2d Lp(-E.Out.Y, E.Out.X);
+		if (FVector2d::DotProduct(Lp, E.L) < 0.0) Lp = -Lp;
+		Lp /= FMath::Max(Lp.Size(), 1e-9);
 		// a point of the portal: lateral U, height H over the road, Back metres into the hill (negative: in front of the face)
-		auto Pt = [&](double U, double H, double Back) -> FVector3d { return FVector3d(Cp.X + E.L.X * U - E.Out.X * Back, Cp.Y + E.L.Y * U - E.Out.Y * Back, Cp.Z - 0.05 + H); };
+		auto Pt = [&](double U, double H, double Back) -> FVector3d { return FVector3d(Cp.X + Lp.X * U - E.Out.X * Back, Cp.Y + Lp.Y * U - E.Out.Y * Back, Cp.Z - 0.05 + H); };
 		const TArray<TPair<double, double>> Opening = Profile(W);
 		TArray<FVector3d> InF, OutF, OutB;
 		for (const TPair<double, double>& P : Opening)
@@ -294,30 +321,50 @@ int32 FHtsStructures::AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, const
 		NTri += Oriented(Cells, Key, { FrIn, FrOut }, FColor(150, 40, 0, 255), [Want](const FVector3d&) { return Want; });
 		const FVector3d Centre = Pt(0.0, TunnelWallH, 0.0);
 		NTri += Oriented(Cells, Key, { FrOut, FrBase }, FColor(130, 40, 0, 255), [Centre](const FVector3d& Q) { return Q - Centre; });
-		// wing walls: from the sides of the headwall out along the cutting, as high as the earth beside the road, outer face, inner face and the top
+		// wing walls: retaining walls beside the headwall, flush with its sides, along the cutting. Their top never rises above the ground at their outer face (the wall only turns the foot of the
+		// slope into a vertical face: no fins in the air), it only ever falls away from the headwall (no saw teeth), and a wall ends where the ground is down to the road or where the road beyond the
+		// portal bends into its way (checked against the centre lines of every other road).
 		for (const double Sgn : { -1.0, 1.0 })
 		{
-			constexpr int32 Rws = 6;
-			const double Ang = FMath::DegreesToRadians(32.0);
-			TArray<FVector3d> Bot, Top, BotIn, TopIn;
-			for (int32 j = 0; j <= Rws; ++j)
+			const double Ui = Sgn * Wo, Uo = Sgn * (Wo + WingThickM);
+			const int32 Steps = FMath::CeilToInt(WingLenM);
+			TArray<FVector3d> PIn, POut;
+			TArray<double> Zr, Hs;
+			bool bBlocked = false;
+			for (int32 j = 0; j <= Steps; ++j)
 			{
-				const double Tt = WingLenM * j / Rws;
-				const double Along = Tt * FMath::Cos(Ang);                            // out along the road
-				const double U = Sgn * (Wo + Tt * FMath::Sin(Ang)), Ui = U - Sgn * WingThickM;
-				const double Zr = Cp.Z + E.Grade * Along;
-				double H = Ho * (1.0 - static_cast<double>(j) / Rws) + 0.8 * (static_cast<double>(j) / Rws);
-				const FVector3d P = Pt(U, 0.0, -Along);
-				if (Ground && Ground->IsValid()) H = FMath::Min(H, Ground->At(P.X, P.Y) - Zr + 0.5);
-				H = FMath::Max(H, 0.4);
-				const FVector3d Pi = Pt(Ui, 0.0, -Along);
-				Bot.Add(FVector3d(P.X, P.Y, Zr - 0.8)); Top.Add(FVector3d(P.X, P.Y, Zr + H));
-				BotIn.Add(FVector3d(Pi.X, Pi.Y, Zr - 0.8)); TopIn.Add(FVector3d(Pi.X, Pi.Y, Zr + H));
+				const double Along = WingLenM * j / Steps;
+				const FVector3d Pi = Pt(Ui, 0.0, -Along), Po = Pt(Uo, 0.0, -Along);
+				if (j > 0 && PierBlocked(StripIndex, Pi.X, Pi.Y, 0.5)) { bBlocked = true; break; }
+				const double Z = Cp.Z + E.Grade * Along;
+				PIn.Add(Pi); POut.Add(Po); Zr.Add(Z);
+				Hs.Add(Ground && Ground->IsValid() ? FMath::Clamp(Ground->At(Po.X, Po.Y) - Z - 0.05, 0.0, Ho) : Ho * (1.0 - Along / WingLenM));
 			}
-			const FVector3d Side(E.L.X * Sgn, E.L.Y * Sgn, 0.0);
-			NTri += Oriented(Cells, Key, { Bot, Top }, FColor(125, 40, 0, 255), [Side](const FVector3d&) { return Side; });
-			NTri += Oriented(Cells, Key, { BotIn, TopIn }, FColor(125, 40, 0, 255), [Side](const FVector3d&) { return -Side; });
-			NTri += Oriented(Cells, Key, { TopIn, Top }, FColor(110, 40, 0, 255), [](const FVector3d&) { return FVector3d(0, 0, 1); });
+			// smooth, then only ever falling; the wall stops where it is lower than 0.3 m
+			TArray<double> Hm;
+			double Prev = Ho;
+			for (int32 j = 0; j < Hs.Num(); ++j)
+			{
+				const double A = Hs[FMath::Max(j - 1, 0)], B = Hs[j], C = Hs[FMath::Min(j + 1, Hs.Num() - 1)];
+				Prev = FMath::Min(Prev, 0.25 * A + 0.5 * B + 0.25 * C);
+				Hm.Add(Prev);
+			}
+			int32 Cnt = 0;
+			while (Cnt < Hm.Num() && Hm[Cnt] >= 0.3) ++Cnt;
+			if (Cnt < 2) { if (Stats) ++Stats->WingsDropped; continue; }
+			if (Stats && (bBlocked || Cnt < Hm.Num())) ++Stats->WingsShortened;
+			TArray<FVector3d> Bot, Top, BotO, TopO, Line;
+			for (int32 j = 0; j < Cnt; ++j)
+			{
+				Bot.Add(FVector3d(PIn[j].X, PIn[j].Y, Zr[j] - 1.0)); Top.Add(FVector3d(PIn[j].X, PIn[j].Y, Zr[j] + Hm[j]));
+				BotO.Add(FVector3d(POut[j].X, POut[j].Y, Zr[j] - 1.0)); TopO.Add(FVector3d(POut[j].X, POut[j].Y, Zr[j] + Hm[j]));
+				Line.Add(FVector3d(PIn[j].X, PIn[j].Y, Zr[j]));
+			}
+			const FVector3d Side(Lp.X * Sgn, Lp.Y * Sgn, 0.0);
+			NTri += Oriented(Cells, Key, { Bot, Top }, FColor(110, 40, 0, 255), [Side](const FVector3d&) { return -Side; });                       // the face toward the road
+			NTri += Oriented(Cells, Key, { Top, TopO }, FColor(110, 40, 0, 255), [](const FVector3d&) { return FVector3d(0, 0, 1); });             // the top
+			NTri += Oriented(Cells, Key, { { Bot[Cnt - 1], BotO[Cnt - 1] }, { Top[Cnt - 1], TopO[Cnt - 1] } }, FColor(110, 40, 0, 255), [Want](const FVector3d&) { return Want; });   // the end
+			if (Stats) { ++Stats->WingWalls; Stats->WingLines.Add(MoveTemp(Line)); }
 		}
 	}
 	return NTri;

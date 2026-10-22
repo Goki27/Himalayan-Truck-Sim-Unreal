@@ -32,6 +32,7 @@ HILL_RISE_M = 4.5            # the ground this far above the road beyond the ver
 OUT1_M = 4.5; OUT2_M = 7.0   # where the ground is measured, metres outside the barrier line (the verge ends about 2.5 m out)
 STEP = 1.0                   # sampling along the road (m)
 MIN_RUN_M = 12.0
+OUTSIDE_M = 0.36             # centre line of the valley furniture beyond the edge of the road surface (width / 2 + shoulder)
 PAD_CLEAR_M = 6.0            # no furniture this close to a junction pad
 STYLES = {0: 'plain', 64: 'whitewash', 128: 'bro', 192: 'blocks'}
 END_BARRIER_BACK_M = 1.5     # a road-closed barrier stands this far before the end of a free highway end
@@ -167,6 +168,11 @@ def surf_z(P, lat, hw, crown):
     return P[2] - crown * min(al, hw) - 0.04 * max(al - hw, 0.0)
 
 
+def is_structure(r):
+    """A bridge or tunnel piece: the raw network marks it 'structure', the plugin's prepared network 'bridge' / 'tunnel'. Their rails and walls are built with the structure."""
+    return bool(r.get('structure') or r.get('bridge') or r.get('tunnel'))
+
+
 def free_main_ends(roads, pads):
     """(uid, side) of the ends of class 0-2 roads that touch nothing: not an arm of a pad that still has two arms, no other road end within 1.5 m. These are the
     highway ends in the open (the district edge of the data, or a gap the pipeline could not close): they get a road-closed barrier instead of just stopping."""
@@ -179,7 +185,7 @@ def free_main_ends(roads, pads):
             eg[(int(e[0] // G), int(e[1] // G))].append((r['uid'], sd, e))
     out = set()
     for r in roads:
-        if r['cls'] > 2 or r.get('structure') or len(r['pts']) < 2: continue
+        if r['cls'] > 2 or is_structure(r) or len(r['pts']) < 2: continue
         for sd in (0, 1):
             if (r['uid'], sd) in arm: continue
             e = r['pts'][0] if sd == 0 else r['pts'][-1]
@@ -221,7 +227,7 @@ def build_road(cells, r, ground, pads, rng, stats, free_ends=()):
     cls = r['cls']; spec = CLASSES[cls]
     hw = r['width'] * 0.5; half = hw + spec['shoulder']; crown = spec['crown']
     n = len(s)
-    lat_b = half - 0.30
+    lat_b = half + OUTSIDE_M                    # the furniture stands beside the surface, never on it (the widest piece, a concrete barrier, is 0.60 m thick)
     # --- ground beside both edges (the carved heightmap the landscape is built from)
     drops = {}; rises = {}
     for side in (+1.0, -1.0):
@@ -366,7 +372,7 @@ def main():
     pads = data.get('junctions', [])
     trims = g.mouth_trims(data['roads'], pads)                          # the road meshes are cut back at crowded junctions (gen_roads.mouth_trims): so are the barriers
     roads = [g.trim_road(r, trims.get((r['uid'], 0), 0.0), trims.get((r['uid'], 1), 0.0)) if ((r['uid'], 0) in trims or (r['uid'], 1) in trims) else r
-             for r in data['roads'] if not r.get('structure')]
+             for r in data['roads'] if not is_structure(r)]
     if limit: roads = roads[:limit]
     os.makedirs(out_dir, exist_ok=True)
     for f in os.listdir(out_dir):

@@ -120,6 +120,7 @@ def main():
             width = float(np.min(np.hypot(l[:, 0] - m[0], l[:, 1] - m[1])) + np.min(np.hypot(r_[:, 0] - m[0], r_[:, 1] - m[1])))
             roads.append(dict(width=width, pts=c.tolist()))
     for road in roads:
+        if road.get('tunnel'): continue                                      # under the hill: the forest keeps the ground above it
         p = np.asarray(road['pts'])
         rad = road['width'] * 0.5 + 1.5 + 4.0
         for a, b in zip(p[:-1], p[1:]):

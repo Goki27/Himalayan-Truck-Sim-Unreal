@@ -1,0 +1,58 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsGeoRef.h"
+#include "HtsHeightField.h"
+#include "HtsMeshCells.h"
+#include "HtsRoadMesher.h"
+#include "HtsRoadNetwork.h"
+
+/**
+ * Roadside furniture of the plugin (port of Tools/roads/barriers.py, producer 2026-10-22: "the plugin must know that nothing may stand in the road"): crash barriers, parapets, guard stones and breast walls,
+ * built from the swept strips of the final mesh, so they stand beside the REAL surface of every road (its width after the widening, its fold guard in tight bends), never on it. The Python script read the raw
+ * network with the old narrow widths and put its guard stones 1.5 m inside the widened roads.
+ *
+ * Rules (producer feedback 2026-10-19: the same yellow-black block on both sides everywhere looked wrong): only the VALLEY side gets a barrier (the ground falls away at least ValleyDropM within a few metres of
+ * the road edge: the outer edge of every hairpin too), the hill side gets a rubble breast wall where a cut face rises close to the road; the type follows the class and the drop; nothing is regular (lengths,
+ * gaps, heights, lean, a missing piece with its rubble, bent W-beam, paint); none inside a junction surface, on a bridge or in a tunnel; a main road that ends in the open gets a road-closed barrier.
+ * Slots: PARAPET, STEEL, CONCRETE, ROCK. Vertex colour: R = paint style (0 plain, 64 whitewash + black base, 128 BRO yellow-black blocks, 192 white-black blocks), G = weathering, B = random per piece, A = alternating-block flag.
+ */
+struct HTSWORLDGENCORE_API FHtsFurnitureOptions
+{
+	bool bEnabled = true;
+	double ValleyDropM = 1.8;        // the ground this far (or more) below the road edge, beyond the flat verge, is a valley side
+	double HillRiseM = 4.5;          // the ground this far above the road beyond the verge is a high cut face worth a breast wall
+	double Out1M = 4.5, Out2M = 7.0; // where the ground is measured, metres beyond the barrier line
+	double StepM = 1.0;              // sampling along the road
+	double MinRunM = 12.0;
+	double PadClearM = 6.0;          // none this close to a junction surface
+	double OutsideM = 0.55;          // the centre line of the valley furniture lies this far beyond the edge of the road surface (the widest piece, a concrete barrier, is 0.60 m thick)
+	double EndBackM = 1.5;           // a road-closed barrier stands this far before the end of a free highway end
+	double EndBlockM = 3.0;
+	int32 Seed = 1;
+};
+
+struct HTSWORLDGENCORE_API FHtsFurnitureStats
+{
+	double KmWBeam = 0.0, KmConcrete = 0.0, KmParapet = 0.0, KmGuard = 0.0, KmNone = 0.0, KmBreast = 0.0;
+	int32 EndBarriers = 0;
+	int32 Roads = 0;
+	int32 Triangles = 0;
+	double Seconds = 0.0;
+	/** Where a road-closed barrier stands across the road on purpose (x, y, radius): the audit does not count it. */
+	TArray<FVector3d> EndSpots;
+	FString ToString() const;
+};
+
+class HTSWORLDGENCORE_API FHtsFurniture
+{
+public:
+	/** Builds the furniture into `Out` (slots HtsSlots::Parapet / Steel / Concrete / Rock). `Net` is the network the strips were built from (index = strip index). */
+	static void Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const FHtsHeightField& Ground, const FHtsFurnitureOptions& Options, FHtsMeshCells& Out, FHtsFurnitureStats& Stats);
+
+	/**
+	 * The independent check: reads the finished furniture cells and the finished road cells and counts every furniture triangle whose footprint lies on the surface of a road (a vertex inside a road
+	 * triangle at about the same height). The road-closed barriers (FHtsFurnitureStats::EndSpots) are on the road by design. Offenders are returned in `OutAt` (x, y, z of the first vertex found).
+	 */
+	static int32 AuditOnRoad(const FHtsMeshCells& Furniture, const FHtsMeshCells& Roads, const TArray<FVector3d>& EndSpots, TArray<FVector3d>& OutAt, int32 MaxReport = 200);
+};
