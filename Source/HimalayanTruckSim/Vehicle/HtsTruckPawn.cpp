@@ -20,18 +20,13 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Vehicle/HtsVehiclePhysicsSubsystem.h"
+#include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSpec.h"
 
 namespace
 {
-	// the Kraz250 rig report (Unity game): hub centres in vehicle space, cm (X forward, Y right, Z up); wheel order: front L, front R, middle L, middle R, rear L, rear R
-	const FVector KrazHubs[6] = {
-		FVector(338.93, -108.66, 54.68), FVector(338.94, 108.66, 54.68),
-		FVector(-153.03, -103.30, 54.61), FVector(-153.06, 103.30, 54.61),
-		FVector(-298.11, -103.30, 54.61), FVector(-298.14, 103.30, 54.61) };
-	const TCHAR* KrazWheelMesh[6] = { TEXT("Tyre_FL"), TEXT("Tyre_FR"), TEXT("Tyre_ML"), TEXT("Tyre_MR"), TEXT("Tyre_RL"), TEXT("Tyre_RR") };
-	const TCHAR* KrazFolder = TEXT("/Game/HimalayanTruckSim/Vehicles/Kraz250/");
 	constexpr float RadToDeg = 57.2957795f;
+	const TCHAR* DefaultVehicleId = TEXT("heavy_kraz250");
 }
 
 AHtsTruckPawn::AHtsTruckPawn()
@@ -65,38 +60,10 @@ AHtsTruckPawn::AHtsTruckPawn()
 	HullCab->SetBoxExtent(FVector(155.f, 120.f, 100.f));
 	HullCab->SetRelativeLocation(FVector(275.f, 0.f, 200.f));
 
-	// the art: modelled facing +Y with the left side at +X; the vehicle faces +X with the right side at +Y
+	// the art (body, wheels, parts) is built from the vehicle def in BeginPlay; VisualRoot carries the def's art yaw (the Unity-export meshes face +Y: -90)
 	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualRoot"));
 	VisualRoot->SetupAttachment(Hull);
 	VisualRoot->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-
-	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
-	BodyMesh->SetupAttachment(VisualRoot);
-	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	BodyMesh->SetGenerateOverlapEvents(false);
-	BodyMesh->SetCastShadow(true);
-	{
-		static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(*(FString(KrazFolder) + TEXT("Body.Body")));
-		if (Mesh.Succeeded()) BodyMesh->SetStaticMesh(Mesh.Object);
-	}
-
-	for (int32 i = 0; i < 6; ++i)
-	{
-		USceneComponent* Pivot = CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("HubPivot%d"), i));
-		Pivot->SetupAttachment(Hull);
-		Pivot->SetRelativeLocation(KrazHubs[i]);
-		HubPivots.Add(Pivot);
-		UStaticMeshComponent* W = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Wheel%d"), i));
-		W->SetupAttachment(Pivot);
-		W->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-		W->SetRelativeLocation(-KrazHubs[i]);         // the tyre meshes keep the pivot at the model origin: pulled back so that the pivot is the hub
-		W->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		W->SetGenerateOverlapEvents(false);
-		static const FString Folder(KrazFolder);
-		ConstructorHelpers::FObjectFinder<UStaticMesh> Finder(*(Folder + KrazWheelMesh[i] + TEXT(".") + KrazWheelMesh[i]));
-		if (Finder.Succeeded()) W->SetStaticMesh(Finder.Object);
-		WheelMeshes.Add(W);
-	}
 
 	// cameras: a chase camera on a spring arm (follows the heading, not the pitch or roll of the body) and the driver's eye (Loc_CamEye of the rig report: 2.05 m ahead, 0.55 m left, 2.45 m up)
 	Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
@@ -128,16 +95,21 @@ AHtsTruckPawn::AHtsTruckPawn()
 void AHtsTruckPawn::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!Spec) Spec = UHtsVehicleSpec::MakeKraz250(this);
-	BuildFromSpec();
 
-	// hands-free test drive
+	// the arguments file (hands-free test drive, vehicle choice)
 	const FString ArgFile = FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json");
 	FString Text;
+	TSharedPtr<FJsonObject> Root;
 	if (FFileHelper::LoadFileToString(Text, *ArgFile))
 	{
-		TSharedPtr<FJsonObject> Root;
-		if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid())
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root)) Root.Reset();
+	}
+	FString VehicleId = DefaultVehicleId;
+	if (Root.IsValid()) Root->TryGetStringField(TEXT("vehicle"), VehicleId);
+	BuildFromDef(FName(*VehicleId));
+
+	{
+		if (Root.IsValid())
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 			if (Root->TryGetArrayField(TEXT("script"), Rows))
@@ -175,14 +147,64 @@ void AHtsTruckPawn::BeginPlay()
 	}
 }
 
-void AHtsTruckPawn::BuildFromSpec()
+void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 {
+	// the def: the property when set, else the catalogue entry of the id (the arguments file's "vehicle"); without a catalogue the first KrAZ spec of the C++ factory drives with no art
+	LoadedDef = Def.IsNull() ? nullptr : Def.LoadSynchronous();
+	if (!LoadedDef)
+	{
+		if (const UHtsVehicleCatalogue* Cat = UHtsVehicleCatalogue::Get()) LoadedDef = Cat->Find(VehicleId);
+		if (!LoadedDef) UE_LOG(LogTemp, Warning, TEXT("HtsTruck: no vehicle def '%s' (catalogue %s): driving the factory KrAZ spec without art"), *VehicleId.ToString(), UHtsVehicleCatalogue::Get() ? TEXT("loaded") : TEXT("MISSING"));
+	}
+	if (!Spec && LoadedDef) Spec = LoadedDef->LoadSpec();
+	if (!Spec) Spec = UHtsVehicleSpec::MakeKraz250(this);
+
 	const UHtsVehicleSpec& S = *Spec;
 	HullBody->SetRelativeLocation(S.BodyBoxCentre * 100.0);
 	HullBody->SetBoxExtent(S.BodyBoxSize * 50.0);
 	if (S.CabBoxSize.IsNearlyZero()) HullCab->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	else { HullCab->SetRelativeLocation(S.CabBoxCentre * 100.0); HullCab->SetBoxExtent(S.CabBoxSize * 50.0); }
+	if (!LoadedDef) return;
 
+	// cameras
+	Arm->SetRelativeLocation(FVector(0.f, 0.f, LoadedDef->ChasePivotHeight * 100.f));
+	Arm->TargetArmLength = LoadedDef->ChaseDistance * 100.f;
+	CockpitCam->SetRelativeLocation(LoadedDef->CameraEye * 100.0);
+
+	// art: the body and the parts at the model origin, the wheels on pivots at the hubs (pivot at the rest hub; the mesh is pulled back by the hub so that the model stays assembled)
+	VisualRoot->SetRelativeRotation(FRotator(0.f, LoadedDef->ArtYawDeg, 0.f));
+	VisualRoot->SetRelativeLocation(LoadedDef->ArtOffset * 100.0);
+	auto MakeMesh = [this](USceneComponent* Parent, const TSoftObjectPtr<UStaticMesh>& Soft, const FName Name) -> UStaticMeshComponent*
+	{
+		UStaticMesh* Mesh = Soft.IsNull() ? nullptr : Soft.LoadSynchronous();
+		if (!Mesh) return nullptr;
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, Name);
+		C->SetStaticMesh(Mesh);
+		C->SetupAttachment(Parent);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetGenerateOverlapEvents(false);
+		C->SetCastShadow(true);
+		C->RegisterComponent();
+		return C;
+	};
+	BodyMesh = MakeMesh(VisualRoot, LoadedDef->Body, TEXT("BodyMesh"));
+	for (const FHtsVehiclePart& P : LoadedDef->Parts) MakeMesh(VisualRoot, P.Mesh, P.Name);
+	const int32 NumWheels = LoadedDef->Wheels.Num();
+	for (int32 i = 0; i < NumWheels; ++i)
+	{
+		USceneComponent* Pivot = NewObject<USceneComponent>(this, *FString::Printf(TEXT("HubPivot%d"), i));
+		Pivot->SetupAttachment(Hull);
+		Pivot->RegisterComponent();
+		HubPivots.Add(Pivot);
+		const FVector Rest = i / 2 < S.Axles.Num() ? FVector(S.Axles[i / 2].X, (i % 2 ? 1.f : -1.f) * S.Axles[i / 2].HalfTrack, S.Axles[i / 2].TyreRadius) : FVector::ZeroVector;
+		Pivot->SetRelativeLocation(Rest * 100.0);
+		if (UStaticMeshComponent* W = MakeMesh(Pivot, LoadedDef->Wheels[i].Mesh, *FString::Printf(TEXT("Wheel%d"), i)))
+		{
+			W->SetRelativeRotation(FRotator(0.f, LoadedDef->ArtYawDeg, 0.f));
+			W->SetRelativeLocation((LoadedDef->ArtOffset - Rest) * 100.0);
+			WheelMeshes.Add(W);
+		}
+	}
 }
 
 void AHtsTruckPawn::SetupSim()

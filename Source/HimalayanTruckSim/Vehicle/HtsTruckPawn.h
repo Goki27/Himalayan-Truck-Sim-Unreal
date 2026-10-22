@@ -2,7 +2,7 @@
 // physics substep (wheels = traces, springs, tyres, drivetrain); this actor only creates the body, feeds the driver input and shows the
 // result (body mesh, six wheels that follow the sim, two cameras, a small HUD).
 // Vehicle space = actor space: X forward, Y right, Z up, origin on the ground under the truck at rest (the sim's convention).
-// The art (Kraz250 FBX of the Unity game) is modelled facing +Y with its left side at +X: the visual root is turned by -90 degrees yaw.
+// The art comes from a UHtsVehicleDef (Unity-export trucks are modelled facing +Y with the left side at +X: the def's ArtYawDeg turns the visual root by -90 degrees).
 // Input is polled from the player controller (keyboard / gamepad), no input assets are needed. Test drives without hands: Data/Generated/ue_drive_args.json.
 #pragma once
 
@@ -17,6 +17,7 @@ class USceneComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UHtsVehicleSpec;
+class UHtsVehicleDef;
 
 UCLASS()
 class HIMALAYANTRUCKSIM_API AHtsTruckPawn : public APawn
@@ -30,7 +31,14 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float Dt) override;
 
-	/** The tuning numbers; empty: the Kraz250 spec of the C++ factory. */
+	/** The vehicle (art, cameras, spec); empty: the catalogue entry named by the arguments file's "vehicle" (default heavy_kraz250). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck")
+	TSoftObjectPtr<UHtsVehicleDef> Def;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHtsVehicleDef> LoadedDef;
+
+	/** The tuning numbers; empty: the spec of the def (or, without a def, the Kraz250 spec of the C++ factory). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck")
 	TObjectPtr<UHtsVehicleSpec> Spec;
 
@@ -77,7 +85,7 @@ public:
 	void ResetUpright();
 
 private:
-	void BuildFromSpec();
+	void BuildFromDef(FName VehicleId);
 	void SetupSim();
 	bool FindGround(FVector& OutCm) const;
 	void ReadDriverInput(float Dt);

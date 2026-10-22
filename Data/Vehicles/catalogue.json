@@ -1,0 +1,1946 @@
+{
+ "vehicles": [
+  {
+   "id": "heavy_kraz250",
+   "folder": "Kraz250",
+   "name": "Yak 6x4 Flatbed",
+   "role": "PlayerTruck",
+   "tier": 2,
+   "description": "Ex-army 6x4 flatbed with a tarp, bought cheap at auction. Heavy, slow and unstoppable. Max 14 t of cargo.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Kraz250/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Kraz250/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Kraz250/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Kraz250/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      3.3893,
+      -1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      3.3894,
+      1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -1.5303,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -1.5306,
+      1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.9811,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.9814,
+      1.033,
+      0.5461
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_Air1",
+    "Gauge_Air2",
+    "Gauge_Amp",
+    "Gauge_Fuel",
+    "Gauge_Temp",
+    "Gauge_Oil",
+    "Gauge_Rpm",
+    "Gauge_Speed"
+   ],
+   "camera_eye": [
+    2.05,
+    -0.549,
+    2.45
+   ],
+   "camera_hood": [
+    3.0,
+    -0.0,
+    2.6
+   ],
+   "size_m": [
+    9.572,
+    3.019,
+    3.261
+   ],
+   "tris_lod0": 126191,
+   "source": "KrAZ-250 flatbed with tarp (purchased pack, D:/assetseuro/truck/kraz-250)",
+   "notes": "Unity export 2026-10-17 12:51 (rig report Kraz250_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "spec": {
+    "DisplayName": "Yak 6x4 Flatbed",
+    "bHasEngine": true,
+    "KerbTonnes": 12.7,
+    "MaxCargoTonnes": 14.5,
+    "CogHeightEmpty": 1.25,
+    "CogHeightLoaded": 1.65,
+    "CogXEmpty": -0.167,
+    "CogXLoaded": -1.064,
+    "BodyBoxCentre": [
+     -1.796,
+     -0.0,
+     2.106
+    ],
+    "BodyBoxSize": [
+     6.159,
+     2.812,
+     2.311
+    ],
+    "CabBoxCentre": [
+     3.025,
+     0.0,
+     1.885
+    ],
+    "CabBoxSize": [
+     2.85,
+     2.5,
+     1.771
+    ],
+    "Axles": [
+     {
+      "X": 3.3894,
+      "HalfTrack": 1.0866,
+      "TyreRadius": 0.5468,
+      "TyreWidth": 0.329,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 36.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -1.5305,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -2.9813,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.009,
+    "DragArea": 7.2,
+    "PeakTorqueNm": 1570.0,
+    "Horsepower": 400.0,
+    "bTurbo": true,
+    "IdleRpm": 600.0,
+    "PeakTorqueRpm": 1300.0,
+    "RatedRpm": 1900.0,
+    "RedlineRpm": 2200.0,
+    "GearRatios": [
+     11.2,
+     7.9,
+     5.6,
+     4.0,
+     2.9,
+     2.05,
+     1.45,
+     1.0,
+     0.75
+    ],
+    "ReverseRatio": 11.0,
+    "FinalDrive": 5.11,
+    "DrivetrainEfficiency": 0.87,
+    "ShiftTime": 0.6,
+    "UpshiftRpm": 1850.0,
+    "UpshiftRpmLight": 1450.0,
+    "DownshiftRpm": 1000.0,
+    "ClutchEngageRpm": 850.0,
+    "StartGear": 1,
+    "GovernorKmh": 85.0,
+    "MaxBrakeDecelG": 0.4,
+    "BrakeApplyTime": 0.5,
+    "ExhaustBrakeTorqueFraction": 0.7,
+    "bABS": false,
+    "LoadSensitivity": 0.1,
+    "_unity": {
+     "brakeThermalMassKJ": "81.200005",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.2",
+     "drivenLoadShare": "0.7"
+    }
+   }
+  },
+  {
+   "id": "heavy_kraz250_dump",
+   "folder": "Kraz250Dump",
+   "name": "Yak 6x4 Tipper",
+   "role": "PlayerTruck",
+   "tier": 2,
+   "description": "Ex-army 6x4 tipper. Takes quarry and road-works loads. Max 11.5 t.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Kraz250Dump/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Kraz250Dump/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Kraz250Dump/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Kraz250Dump/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      3.3893,
+      -1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      3.3894,
+      1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -0.9278,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -0.928,
+      1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.3785,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.3788,
+      1.033,
+      0.5461
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_Air1",
+    "Gauge_Air2",
+    "Gauge_Amp",
+    "Gauge_Fuel",
+    "Gauge_Temp",
+    "Gauge_Oil",
+    "Gauge_Rpm",
+    "Gauge_Speed"
+   ],
+   "camera_eye": [
+    2.05,
+    -0.549,
+    2.45
+   ],
+   "camera_hood": [
+    3.0,
+    -0.0,
+    2.6
+   ],
+   "size_m": [
+    8.747,
+    3.019,
+    2.962
+   ],
+   "tris_lod0": 120307,
+   "source": "KrAZ-250 dump truck (purchased pack, D:/assetseuro/truck/kraz-250-dump-truck)",
+   "notes": "Unity export 2026-10-17 12:57 (rig report Kraz250Dump_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "spec": {
+    "DisplayName": "Yak 6x4 Tipper",
+    "bHasEngine": true,
+    "KerbTonnes": 12.9,
+    "MaxCargoTonnes": 11.5,
+    "CogHeightEmpty": 1.25,
+    "CogHeightLoaded": 1.7,
+    "CogXEmpty": 0.263,
+    "CogXLoaded": -0.379,
+    "BodyBoxCentre": [
+     -1.383,
+     -0.0,
+     1.956
+    ],
+    "BodyBoxSize": [
+     5.333,
+     2.8,
+     2.012
+    ],
+    "CabBoxCentre": [
+     3.025,
+     0.0,
+     1.885
+    ],
+    "CabBoxSize": [
+     2.85,
+     2.5,
+     1.771
+    ],
+    "Axles": [
+     {
+      "X": 3.3894,
+      "HalfTrack": 1.0866,
+      "TyreRadius": 0.5468,
+      "TyreWidth": 0.329,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 36.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -0.9279,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -2.3786,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.009,
+    "DragArea": 7.2,
+    "PeakTorqueNm": 1570.0,
+    "Horsepower": 400.0,
+    "bTurbo": true,
+    "IdleRpm": 600.0,
+    "PeakTorqueRpm": 1300.0,
+    "RatedRpm": 1900.0,
+    "RedlineRpm": 2200.0,
+    "GearRatios": [
+     11.2,
+     7.9,
+     5.6,
+     4.0,
+     2.9,
+     2.05,
+     1.45,
+     1.0,
+     0.75
+    ],
+    "ReverseRatio": 11.0,
+    "FinalDrive": 5.11,
+    "DrivetrainEfficiency": 0.87,
+    "ShiftTime": 0.6,
+    "UpshiftRpm": 1850.0,
+    "UpshiftRpmLight": 1450.0,
+    "DownshiftRpm": 1000.0,
+    "ClutchEngageRpm": 850.0,
+    "StartGear": 1,
+    "GovernorKmh": 85.0,
+    "MaxBrakeDecelG": 0.4,
+    "BrakeApplyTime": 0.5,
+    "ExhaustBrakeTorqueFraction": 0.7,
+    "bABS": false,
+    "LoadSensitivity": 0.1,
+    "_unity": {
+     "brakeThermalMassKJ": "81.200005",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.2",
+     "drivenLoadShare": "0.7"
+    }
+   }
+  },
+  {
+   "id": "heavy_kraz250_tanker",
+   "folder": "Kraz250Tanker",
+   "name": "Yak 6x4 Water Tanker",
+   "role": "PlayerTruck",
+   "tier": 2,
+   "description": "6x4 water tanker. Villages above the pipeline depend on it in May. Max 11.5 t.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Kraz250Tanker/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Kraz250Tanker/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Kraz250Tanker/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Kraz250Tanker/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      3.3893,
+      -1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      3.3894,
+      1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -1.5303,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -1.5306,
+      1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.9811,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.9814,
+      1.033,
+      0.5461
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_Air1",
+    "Gauge_Air2",
+    "Gauge_Amp",
+    "Gauge_Fuel",
+    "Gauge_Temp",
+    "Gauge_Oil",
+    "Gauge_Rpm",
+    "Gauge_Speed"
+   ],
+   "camera_eye": [
+    2.05,
+    -0.549,
+    2.45
+   ],
+   "camera_hood": [
+    3.0,
+    -0.0,
+    2.6
+   ],
+   "size_m": [
+    9.778,
+    3.019,
+    2.772
+   ],
+   "tris_lod0": 120017,
+   "source": "KrAZ-250 water tanker (purchased pack, D:/assetseuro/truck/kraz-250-water-tanker)",
+   "notes": "Unity export 2026-10-17 12:58 (rig report Kraz250Tanker_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "spec": {
+    "DisplayName": "Yak 6x4 Water Tanker",
+    "bHasEngine": true,
+    "KerbTonnes": 12.9,
+    "MaxCargoTonnes": 11.5,
+    "CogHeightEmpty": 1.25,
+    "CogHeightLoaded": 1.651,
+    "CogXEmpty": -0.224,
+    "CogXLoaded": -1.014,
+    "BodyBoxCentre": [
+     -1.898,
+     -0.0,
+     1.831
+    ],
+    "BodyBoxSize": [
+     6.365,
+     2.774,
+     1.761
+    ],
+    "CabBoxCentre": [
+     3.025,
+     0.0,
+     1.885
+    ],
+    "CabBoxSize": [
+     2.85,
+     2.5,
+     1.771
+    ],
+    "Axles": [
+     {
+      "X": 3.3894,
+      "HalfTrack": 1.0866,
+      "TyreRadius": 0.5468,
+      "TyreWidth": 0.329,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 36.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -1.5305,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -2.9813,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.009,
+    "DragArea": 7.2,
+    "PeakTorqueNm": 1570.0,
+    "Horsepower": 400.0,
+    "bTurbo": true,
+    "IdleRpm": 600.0,
+    "PeakTorqueRpm": 1300.0,
+    "RatedRpm": 1900.0,
+    "RedlineRpm": 2200.0,
+    "GearRatios": [
+     11.2,
+     7.9,
+     5.6,
+     4.0,
+     2.9,
+     2.05,
+     1.45,
+     1.0,
+     0.75
+    ],
+    "ReverseRatio": 11.0,
+    "FinalDrive": 5.11,
+    "DrivetrainEfficiency": 0.87,
+    "ShiftTime": 0.6,
+    "UpshiftRpm": 1850.0,
+    "UpshiftRpmLight": 1450.0,
+    "DownshiftRpm": 1000.0,
+    "ClutchEngageRpm": 850.0,
+    "StartGear": 1,
+    "GovernorKmh": 85.0,
+    "MaxBrakeDecelG": 0.4,
+    "BrakeApplyTime": 0.5,
+    "ExhaustBrakeTorqueFraction": 0.7,
+    "bABS": false,
+    "LoadSensitivity": 0.1,
+    "_unity": {
+     "brakeThermalMassKJ": "81.200005",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.2",
+     "drivenLoadShare": "0.7"
+    }
+   }
+  },
+  {
+   "id": "heavy_kraz250_cement",
+   "folder": "Kraz250Cement",
+   "name": "Yak 6x4 Cement Bulker",
+   "role": "PlayerTruck",
+   "tier": 2,
+   "description": "6x4 bulk cement carrier. Pressurised tank for the hydro-project batching plants. Max 13 t.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Kraz250Cement/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Kraz250Cement/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Kraz250Cement/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Kraz250Cement/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      3.3893,
+      -1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      3.3894,
+      1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -1.5303,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -1.5306,
+      1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.9811,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.9814,
+      1.033,
+      0.5461
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_Air1",
+    "Gauge_Air2",
+    "Gauge_Amp",
+    "Gauge_Fuel",
+    "Gauge_Temp",
+    "Gauge_Oil",
+    "Gauge_Rpm",
+    "Gauge_Speed"
+   ],
+   "camera_eye": [
+    2.05,
+    -0.549,
+    2.45
+   ],
+   "camera_hood": [
+    3.0,
+    -0.0,
+    2.6
+   ],
+   "size_m": [
+    9.572,
+    3.019,
+    3.407
+   ],
+   "tris_lod0": 124483,
+   "source": "KrAZ-250 cement bulker (purchased pack, D:/assetseuro/truck/kraz-250-cement-carrier)",
+   "notes": "Unity export 2026-10-17 12:58 (rig report Kraz250Cement_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "spec": {
+    "DisplayName": "Yak 6x4 Cement Bulker",
+    "bHasEngine": true,
+    "KerbTonnes": 13.4,
+    "MaxCargoTonnes": 13.0,
+    "CogHeightEmpty": 1.3,
+    "CogHeightLoaded": 1.8,
+    "CogXEmpty": -0.224,
+    "CogXLoaded": -1.049,
+    "BodyBoxCentre": [
+     -1.796,
+     -0.0,
+     2.179
+    ],
+    "BodyBoxSize": [
+     6.159,
+     2.774,
+     2.457
+    ],
+    "CabBoxCentre": [
+     3.025,
+     0.0,
+     1.885
+    ],
+    "CabBoxSize": [
+     2.85,
+     2.5,
+     1.771
+    ],
+    "Axles": [
+     {
+      "X": 3.3894,
+      "HalfTrack": 1.0866,
+      "TyreRadius": 0.5468,
+      "TyreWidth": 0.329,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 36.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -1.5305,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -2.9813,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.009,
+    "DragArea": 7.2,
+    "PeakTorqueNm": 1570.0,
+    "Horsepower": 400.0,
+    "bTurbo": true,
+    "IdleRpm": 600.0,
+    "PeakTorqueRpm": 1300.0,
+    "RatedRpm": 1900.0,
+    "RedlineRpm": 2200.0,
+    "GearRatios": [
+     11.2,
+     7.9,
+     5.6,
+     4.0,
+     2.9,
+     2.05,
+     1.45,
+     1.0,
+     0.75
+    ],
+    "ReverseRatio": 11.0,
+    "FinalDrive": 5.11,
+    "DrivetrainEfficiency": 0.87,
+    "ShiftTime": 0.6,
+    "UpshiftRpm": 1850.0,
+    "UpshiftRpmLight": 1450.0,
+    "DownshiftRpm": 1000.0,
+    "ClutchEngageRpm": 850.0,
+    "StartGear": 1,
+    "GovernorKmh": 85.0,
+    "MaxBrakeDecelG": 0.4,
+    "BrakeApplyTime": 0.5,
+    "ExhaustBrakeTorqueFraction": 0.7,
+    "bABS": false,
+    "LoadSensitivity": 0.1,
+    "_unity": {
+     "brakeThermalMassKJ": "81.200005",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.2",
+     "drivenLoadShare": "0.7"
+    }
+   }
+  },
+  {
+   "id": "heavy_kraz250_mixer",
+   "folder": "Kraz250Mixer",
+   "name": "Yak 6x4 Mixer",
+   "role": "PlayerTruck",
+   "tier": 2,
+   "description": "6x4 concrete mixer. Dam and bridge sites pay well for a full drum. Max 12.5 t.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Kraz250Mixer/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Kraz250Mixer/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Kraz250Mixer/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Kraz250Mixer/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      3.3893,
+      -1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      3.3894,
+      1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -0.9278,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -0.928,
+      1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.3785,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.3788,
+      1.033,
+      0.5461
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_Air1",
+    "Gauge_Air2",
+    "Gauge_Amp",
+    "Gauge_Fuel",
+    "Gauge_Temp",
+    "Gauge_Oil",
+    "Gauge_Rpm",
+    "Gauge_Speed"
+   ],
+   "camera_eye": [
+    2.05,
+    -0.549,
+    2.45
+   ],
+   "camera_hood": [
+    3.0,
+    -0.0,
+    2.6
+   ],
+   "size_m": [
+    8.821,
+    3.019,
+    3.473
+   ],
+   "tris_lod0": 132077,
+   "source": "KrAZ-250 concrete mixer (purchased pack, D:/assetseuro/truck/kraz-250-mixer)",
+   "notes": "Unity export 2026-10-17 12:57 (rig report Kraz250Mixer_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "spec": {
+    "DisplayName": "Yak 6x4 Mixer",
+    "bHasEngine": true,
+    "KerbTonnes": 14.0,
+    "MaxCargoTonnes": 12.5,
+    "CogHeightEmpty": 1.4,
+    "CogHeightLoaded": 1.9,
+    "CogXEmpty": 0.263,
+    "CogXLoaded": -0.474,
+    "BodyBoxCentre": [
+     -1.42,
+     -0.0,
+     2.211
+    ],
+    "BodyBoxSize": [
+     5.408,
+     2.774,
+     2.523
+    ],
+    "CabBoxCentre": [
+     3.025,
+     0.0,
+     1.885
+    ],
+    "CabBoxSize": [
+     2.85,
+     2.5,
+     1.771
+    ],
+    "Axles": [
+     {
+      "X": 3.3894,
+      "HalfTrack": 1.0866,
+      "TyreRadius": 0.5468,
+      "TyreWidth": 0.329,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 36.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -0.9279,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -2.3786,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.009,
+    "DragArea": 7.2,
+    "PeakTorqueNm": 1570.0,
+    "Horsepower": 400.0,
+    "bTurbo": true,
+    "IdleRpm": 600.0,
+    "PeakTorqueRpm": 1300.0,
+    "RatedRpm": 1900.0,
+    "RedlineRpm": 2200.0,
+    "GearRatios": [
+     11.2,
+     7.9,
+     5.6,
+     4.0,
+     2.9,
+     2.05,
+     1.45,
+     1.0,
+     0.75
+    ],
+    "ReverseRatio": 11.0,
+    "FinalDrive": 5.11,
+    "DrivetrainEfficiency": 0.87,
+    "ShiftTime": 0.6,
+    "UpshiftRpm": 1850.0,
+    "UpshiftRpmLight": 1450.0,
+    "DownshiftRpm": 1000.0,
+    "ClutchEngageRpm": 850.0,
+    "StartGear": 1,
+    "GovernorKmh": 85.0,
+    "MaxBrakeDecelG": 0.4,
+    "BrakeApplyTime": 0.5,
+    "ExhaustBrakeTorqueFraction": 0.7,
+    "bABS": false,
+    "LoadSensitivity": 0.1,
+    "_unity": {
+     "brakeThermalMassKJ": "81.200005",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.2",
+     "drivenLoadShare": "0.7"
+    }
+   }
+  },
+  {
+   "id": "heavy_magirus290",
+   "folder": "Magirus290",
+   "name": "Markhor V10 Tipper",
+   "role": "PlayerTruck",
+   "tier": 2,
+   "description": "German bonneted 6x4 tipper with an air-cooled V10. A legend on dam sites. Max 15 t.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Magirus290/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Magirus290/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Magirus290/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Magirus290/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      2.2711,
+      -1.1343,
+      0.5759
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      2.2711,
+      1.1319,
+      0.5759
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -1.5066,
+      -0.9727,
+      0.5724
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -1.5021,
+      0.9669,
+      0.5724
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.8477,
+      -0.9646,
+      0.5833
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.8477,
+      0.9565,
+      0.5833
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_Speed",
+    "Gauge_Rpm",
+    "Gauge_Temp",
+    "Gauge_Temp2",
+    "Gauge_Fuel",
+    "Gauge_Oil",
+    "Gauge_Air"
+   ],
+   "camera_eye": [
+    1.303,
+    -0.621,
+    2.43
+   ],
+   "camera_hood": [
+    2.126,
+    -0.0,
+    2.616
+   ],
+   "size_m": [
+    7.884,
+    2.862,
+    3.048
+   ],
+   "tris_lod0": 263626,
+   "source": "Magirus-Deutz 290 D 26 tipper (purchased pack, D:/assetseuro/truck/magirus-290-dump-truck)",
+   "notes": "Unity export 2026-10-17 12:56 (rig report Magirus290_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "spec": {
+    "DisplayName": "Markhor V10 Tipper",
+    "bHasEngine": true,
+    "KerbTonnes": 11.0,
+    "MaxCargoTonnes": 15.0,
+    "CogHeightEmpty": 1.2,
+    "CogHeightLoaded": 1.719,
+    "CogXEmpty": -0.397,
+    "CogXLoaded": -1.183,
+    "BodyBoxCentre": [
+     -1.758,
+     -0.002,
+     2.024
+    ],
+    "BodyBoxSize": [
+     5.2,
+     2.752,
+     2.048
+    ],
+    "CabBoxCentre": [
+     2.219,
+     -0.002,
+     1.603
+    ],
+    "CabBoxSize": [
+     2.655,
+     2.323,
+     2.227
+    ],
+    "Axles": [
+     {
+      "X": 2.2711,
+      "HalfTrack": 1.1331,
+      "TyreRadius": 0.5759,
+      "TyreWidth": 0.368,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 36.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -1.5044,
+      "HalfTrack": 0.9698,
+      "TyreRadius": 0.5724,
+      "TyreWidth": 0.681,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -2.8477,
+      "HalfTrack": 0.9606,
+      "TyreRadius": 0.5833,
+      "TyreWidth": 0.7,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.008,
+    "DragArea": 7.2,
+    "PeakTorqueNm": 1030.0,
+    "Horsepower": 290.0,
+    "bTurbo": false,
+    "IdleRpm": 650.0,
+    "PeakTorqueRpm": 1300.0,
+    "RatedRpm": 2100.0,
+    "RedlineRpm": 2500.0,
+    "IdleTorqueFraction": 0.72,
+    "FrictionTorqueFraction": 0.12,
+    "RevUpTime": 1.4,
+    "TurboLag": 0.8,
+    "TurboOffTorque": 0.65,
+    "GearRatios": [
+     12.65,
+     8.38,
+     6.22,
+     4.57,
+     3.4,
+     2.46,
+     1.83,
+     1.34,
+     1.0
+    ],
+    "ReverseRatio": 11.7,
+    "FinalDrive": 4.3,
+    "DrivetrainEfficiency": 0.88,
+    "ShiftTime": 1.1,
+    "UpshiftRpm": 2000.0,
+    "UpshiftRpmLight": 1500.0,
+    "DownshiftRpm": 1050.0,
+    "ClutchEngageRpm": 1000.0,
+    "StartGear": 2,
+    "GovernorKmh": 80.0,
+    "MaxBrakeDecelG": 0.45,
+    "BrakeApplyTime": 0.45,
+    "EngineBrakeLevels": 3,
+    "ExhaustBrakeTorqueFraction": 0.55,
+    "ParkingBrakeG": 0.3,
+    "bABS": false,
+    "LoadSensitivity": 0.1,
+    "_unity": {
+     "brakeThermalMassKJ": "81.200005",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.2",
+     "drivenLoadShare": "0.7"
+    }
+   }
+  },
+  {
+   "id": "artic_ct680",
+   "folder": "CT680",
+   "name": "Monal 6x4 Day Cab",
+   "role": "Tractor",
+   "tier": 3,
+   "description": "American-style 6x4 day-cab tractor: 13-litre straight six, 13-speed manual, compression brake, a full working cab. Pulls the trailer jobs.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/CT680/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/CT680/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/CT680/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/CT680/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      3.096,
+      -1.0628,
+      0.5479
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      3.096,
+      1.0628,
+      0.5479
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -2.297,
+      -0.997,
+      0.5479
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -2.297,
+      0.997,
+      0.5479
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -3.707,
+      -0.997,
+      0.5479
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -3.707,
+      0.997,
+      0.5479
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_EngOil",
+    "Gauge_Trans",
+    "Gauge_Oil",
+    "Gauge_Water",
+    "Gauge_Rpm",
+    "Gauge_Speed",
+    "Gauge_Volts",
+    "Gauge_Fuel",
+    "Gauge_Air1",
+    "Gauge_Air2",
+    "Gauge_FrAxle",
+    "Gauge_RrAxle",
+    "Gauge_Boost",
+    "Gauge_Susp"
+   ],
+   "camera_eye": [
+    1.136,
+    -0.481,
+    2.58
+   ],
+   "camera_hood": [
+    2.35,
+    -0.0,
+    2.75
+   ],
+   "size_m": [
+    8.439,
+    3.034,
+    3.942
+   ],
+   "tris_lod0": 133404,
+   "source": "Caterpillar CT680 6x4 tractor (Sketchfab, geyges, Sketchfab Standard licence) (purchased pack, D:/assetseuro/truck/)",
+   "notes": "Unity export 2026-10-17 12:45 (rig report CT680_report.json); LHD as modelled. Public name is fictional (never the maker). OPEN: the chrome badge on the grille of the FBX body is still there (the Unity game swapped in CT680_Body*_NoBadge meshes, 171/42/13 triangles cut): cut it before any public shot.",
+   "spec": {
+    "DisplayName": "Monal 6x4 Day Cab",
+    "bHasEngine": true,
+    "KerbTonnes": 9.1,
+    "MaxCargoTonnes": 0.0,
+    "CogHeightEmpty": 1.15,
+    "CogHeightLoaded": 1.15,
+    "CogXEmpty": 0.657,
+    "CogXLoaded": 0.657,
+    "BodyBoxCentre": [
+     -0.25,
+     0.0,
+     0.85
+    ],
+    "BodyBoxSize": [
+     8.3,
+     2.5,
+     0.7
+    ],
+    "CabBoxCentre": [
+     1.9,
+     0.0,
+     1.85
+    ],
+    "CabBoxSize": [
+     4.0,
+     2.5,
+     2.3
+    ],
+    "FifthWheel": [
+     -3.1,
+     -0.0,
+     1.39
+    ],
+    "Axles": [
+     {
+      "X": 3.096,
+      "HalfTrack": 1.0628,
+      "TyreRadius": 0.5479,
+      "TyreWidth": 0.383,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 38.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -2.297,
+      "HalfTrack": 0.997,
+      "TyreRadius": 0.5479,
+      "TyreWidth": 0.672,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -3.707,
+      "HalfTrack": 0.997,
+      "TyreRadius": 0.5479,
+      "TyreWidth": 0.672,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.008,
+    "DragArea": 8.5,
+    "PeakTorqueNm": 2305.0,
+    "Horsepower": 475.0,
+    "bTurbo": true,
+    "IdleRpm": 600.0,
+    "PeakTorqueRpm": 1200.0,
+    "RatedRpm": 1800.0,
+    "RedlineRpm": 2100.0,
+    "IdleTorqueFraction": 0.72,
+    "FrictionTorqueFraction": 0.12,
+    "RevUpTime": 1.5,
+    "TurboLag": 0.8,
+    "TurboOffTorque": 0.65,
+    "GearRatios": [
+     12.57,
+     8.38,
+     6.22,
+     4.57,
+     3.4,
+     2.46,
+     2.0,
+     1.83,
+     1.48,
+     1.34,
+     1.09,
+     1.0,
+     0.82
+    ],
+    "ReverseRatio": 12.08,
+    "FinalDrive": 4.1,
+    "DrivetrainEfficiency": 0.88,
+    "ShiftTime": 1.0,
+    "UpshiftRpm": 1700.0,
+    "UpshiftRpmLight": 1350.0,
+    "DownshiftRpm": 1050.0,
+    "ClutchEngageRpm": 900.0,
+    "StartGear": 2,
+    "GovernorKmh": 80.0,
+    "MaxBrakeDecelG": 0.43,
+    "BrakeApplyTime": 0.45,
+    "EngineBrakeLevels": 3,
+    "ExhaustBrakeTorqueFraction": 0.75,
+    "ParkingBrakeG": 0.3,
+    "bABS": false,
+    "LoadSensitivity": 0.1,
+    "_unity": {
+     "brakeThermalMassKJ": "142.1",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8.6",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.4",
+     "drivenLoadShare": "0.72"
+    }
+   }
+  },
+  {
+   "id": "traffic_autorickshaw_a",
+   "folder": "AutoRickshaw_A",
+   "name": "Auto-rickshaw",
+   "role": "ThreeWheeler",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/AutoRickshaw_A/SM_IN_AutoRickshaw_A",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    2.52,
+    1.31,
+    1.67
+   ],
+   "tris_lod0": 8127,
+   "materials": 1,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: autorikshaw-indian-tuk-tuk",
+   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180)",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_bike_sport_a",
+   "folder": "Bike_Sport_A",
+   "name": "Sport motorbike",
+   "role": "TwoWheeler",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Bike_Sport_A/SM_IN_Bike_Sport_A",
+   "art_yaw": 180.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    2.19,
+    0.69,
+    0.99
+   ],
+   "tris_lod0": 29112,
+   "materials": 7,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: suzuki-hayabusa-gsx-1300r-k8",
+   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: car_license_plates_new.png; turned 90 deg: long axis -> X; nose on +X (yaw 180); scaled by measured ratio 0.8383 (no clean unit)",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_car_hatch_a",
+   "folder": "Car_Hatch_A",
+   "name": "Small hatchback A",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_Hatch_A/SM_IN_Car_Hatch_A",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    3.53,
+    1.83,
+    1.48
+   ],
+   "tris_lod0": 604441,
+   "materials": 50,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: 2016-maruti-suzuki-alto-k10",
+   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180); scaled by measured ratio 0.8059 (no clean unit) Lime paint; windows are opaque grey (glass material not transparent); 604k triangles / 50 materials: too heavy for traffic as is.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_car_hatch_b",
+   "folder": "Car_Hatch_B",
+   "name": "Small hatchback B",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_Hatch_B/SM_IN_Car_Hatch_B",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    3.4,
+    1.77,
+    1.63
+   ],
+   "tris_lod0": 20139,
+   "materials": 13,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: 2017-suzuki-alto-works",
+   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: RearPlate1_diff.png; maker names in parts (renamed, check textures for logos): 1; turned 90 deg: long axis -> X; nose on +X (yaw 180); scaled by measured ratio 0.2594 (no clean unit)",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_car_hatch_c",
+   "folder": "Car_Hatch_C",
+   "name": "Small hatchback C",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_Hatch_C/SM_IN_Car_Hatch_C",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    3.43,
+    1.75,
+    1.51
+   ],
+   "tris_lod0": 633969,
+   "materials": 32,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: 2020-maruti-suzuki-alto-800",
+   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180); scaled by measured ratio 0.7877 (no clean unit) Lime paint; windows opaque grey; 634k triangles.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_car_mpv_a",
+   "folder": "Car_MPV_A",
+   "name": "People carrier A",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_MPV_A/SM_IN_Car_MPV_A",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    4.55,
+    2.02,
+    1.73
+   ],
+   "tris_lod0": 519304,
+   "materials": 118,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: kia-carens",
+   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: 65430154_kia_logo; maker names in parts (renamed, check textures for logos): 1; nose on +X (yaw 180) Maker logo and model name are in the textures: remove before any public shot.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_car_mpv_b",
+   "folder": "Car_MPV_B",
+   "name": "People carrier B",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_MPV_B/SM_IN_Car_MPV_B",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    5.17,
+    2.28,
+    1.8
+   ],
+   "tris_lod0": 536595,
+   "materials": 126,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: kia-carnival",
+   "notes": "One mesh (wheels not separate). nose on +X (yaw 180) Maker logo and model name are in the textures: remove before any public shot; windows black.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_car_suv_a",
+   "folder": "Car_SUV_A",
+   "name": "SUV A",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_SUV_A/SM_IN_Car_SUV_A",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    5.09,
+    0.74,
+    1.6
+   ],
+   "tris_lod0": 687877,
+   "materials": 17,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: 2026-kia-sportage",
+   "notes": "One mesh (wheels not separate). stood up: Y-up source; turned 90 deg: long axis -> X; nose on +X (yaw 180) BROKEN: the prepared mesh is 5.1 x 0.7 x 1.6 m and lies on its side (the prep script rotated it wrongly); needs a re-prep from the source before it can be used.",
+   "spec": null,
+   "broken": true
+  },
+  {
+   "id": "traffic_car_suv_b",
+   "folder": "Car_SUV_B",
+   "name": "SUV B",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_SUV_B/SM_IN_Car_SUV_B",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    4.37,
+    2.03,
+    1.65
+   ],
+   "tris_lod0": 497495,
+   "materials": 119,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: kia-seltos-2022",
+   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: 143722268_wheel_logo; brand texture replaced by flat paint: 145938933_steering-wheel-logo; maker names in parts (renamed, check textures for logos): 1; nose on +X (yaw 180) Maker logo and model name are in the textures (badge, plate lettering): remove before any public shot.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_car_suv_c",
+   "folder": "Car_SUV_C",
+   "name": "Compact SUV",
+   "role": "TrafficCar",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_SUV_C/SM_IN_Car_SUV_C",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    3.99,
+    1.96,
+    1.65
+   ],
+   "tris_lod0": 565088,
+   "materials": 113,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: kia-sonet",
+   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: 139655176_steering-wheel-logo; brand texture replaced by flat paint: 139664898_Wheel_logo; brand texture replaced by flat paint: 160833332_seatlogo; nose on +X (yaw 180) Maker logo and model name are in the textures: remove before any public shot.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_van_cargo_a",
+   "folder": "Van_Cargo_A",
+   "name": "Mini cargo van",
+   "role": "TrafficVan",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Van_Cargo_A/SM_IN_Van_Cargo_A",
+   "art_yaw": 180.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    3.46,
+    1.68,
+    1.77
+   ],
+   "tris_lod0": 158069,
+   "materials": 32,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: suzuki-carry-blind-van",
+   "notes": "One mesh (wheels not separate). maker names in parts (renamed, check textures for logos): 1; turned 90 deg: long axis -> X; nose on +X (yaw 180)",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_van_mini_a",
+   "folder": "Van_Mini_A",
+   "name": "Minibus van",
+   "role": "TrafficVan",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Van_Mini_A/SM_IN_Van_Mini_A",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    3.66,
+    1.77,
+    1.76
+   ],
+   "tris_lod0": 941934,
+   "materials": 18,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: suzuki_eeco__3d_model_pbr_real-time.glb",
+   "notes": "One mesh (wheels not separate). nose on +X (yaw 180) 942k triangles.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_van_panel_a",
+   "folder": "Van_Panel_A",
+   "name": "Panel van A",
+   "role": "TrafficVan",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Van_Panel_A/SM_IN_Van_Panel_A",
+   "art_yaw": 180.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    5.54,
+    2.5,
+    2.76
+   ],
+   "tris_lod0": 273538,
+   "materials": 32,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: ford_transit_l2h2.glb",
+   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180)",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_van_panel_b",
+   "folder": "Van_Panel_B",
+   "name": "Panel van B",
+   "role": "TrafficVan",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Van_Panel_B/SM_IN_Van_Panel_B",
+   "art_yaw": 180.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    5.71,
+    2.35,
+    2.15
+   ],
+   "tris_lod0": 184936,
+   "materials": 18,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: gmc_savana_2003.glb",
+   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180)",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_van_panel_c",
+   "folder": "Van_Panel_C",
+   "name": "Passenger van",
+   "role": "TrafficVan",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Van_Panel_C/SM_IN_Van_Panel_C",
+   "art_yaw": 0.0,
+   "wheels": [],
+   "parts": [],
+   "size_m": [
+    5.62,
+    1.82,
+    2.01
+   ],
+   "tris_lod0": 1000782,
+   "materials": 102,
+   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: volkswagen-crafter",
+   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180) Maker name on the plate and bonnet; 1.0 M triangles.",
+   "spec": null,
+   "broken": false
+  }
+ ]
+}
