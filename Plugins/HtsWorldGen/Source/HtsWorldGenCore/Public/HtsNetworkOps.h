@@ -182,7 +182,7 @@ struct HTSWORLDGENCORE_API FHtsBendOptions
 	double PerHalf = 1.25;           // ... and never tighter than this many half widths of the strip (carriageway and shoulder): the fold guard of the strip narrows the road below 1.18 of them (acceptance tests N12, N19)
 	double SpacingM = 2.0;           // the road is resampled to this spacing while it is smoothed
 	double EndKeepM = 6.0;           // the first and last metres of a road stay where they are (the junction surface lies there)
-	double MaxShiftM = 6.0;          // no point moves farther than this from its place in the data
+	double MaxShiftM = 12.0;         // no point moves farther than this from its place in the data (6 m left 171 hairpins, 12 m leaves 110)
 	int32 MaxPasses = 400;
 	double SimplifyM = 0.03;         // afterwards points that lie within this of the line through their neighbours are dropped
 	double MaxSegM = 6.0;            // ... but no segment gets longer than this (the strip's spline swings out beside a long segment)

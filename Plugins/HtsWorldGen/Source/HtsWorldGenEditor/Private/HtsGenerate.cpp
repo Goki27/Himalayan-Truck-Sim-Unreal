@@ -57,6 +57,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.TunnelPlan.bEnabled = !FParse::Param(*Params, TEXT("NoTerrainTunnels"));
 	O.bLostEnds = !FParse::Param(*Params, TEXT("NoLostEnds"));
 	O.Mesher.Bends.bEnabled = !FParse::Param(*Params, TEXT("NoOpenBends"));
+	FParse::Value(*Params, TEXT("BendMaxShift="), O.Mesher.Bends.MaxShiftM);
 	FParse::Value(*Params, TEXT("BendMinRadius="), O.Mesher.Bends.MinRadiusM[3]);
 	{ FString Fu; if (FParse::Value(*Params, TEXT("FurnitureOut="), Fu) && !Fu.IsEmpty()) O.FurnitureOut = FPaths::ConvertRelativePathToFull(Fu); }
 	O.Furniture.bEnabled = !FParse::Param(*Params, TEXT("NoFurniture"));

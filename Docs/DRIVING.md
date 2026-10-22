@@ -29,7 +29,7 @@ Put `"script": [[t, throttle, brake, steer], ...]`, `"log": "<file>"` and option
 Full throttle: 11 km/h after 2.5 s, 21 km/h after 5.5 s, 33 km/h after 10 s (9-speed box, 0.6 s shifts); a turn at 33 km/h with 0.35 steer gives 17 degrees of yaw per second; braking at 0.5 stops 9 m/s in 3 s. The wheels stay on the ground (6 / 6) on the road; off the road on a cross slope the body rolls 10-15 degrees (the anti-roll bars are not tuned yet).
 
 ## Open
-- ride on the "poor" roads (potholes) is rough: wheel loads jump between 0 and 200 kN, the suspension damping and the bump stops want tuning; engine sound, steering wheel and gauges, trailers, the Magirus and the dump / mixer / tanker variants, a menu to choose truck and cargo.
+- ride on the "poor" roads (potholes) was rough (a wheel was one ray, it fell into every hole): since 2026-10-22 every wheel takes the mean of three rays along its 0.6 m contact patch (`HtsVehicleSim.cpp`, `Foot`); the dampers and bump stops still want tuning once the autopilot has measured the new ride (jolt count on the same route); engine sound, steering wheel and gauges, trailers, the Magirus and the dump / mixer / tanker variants, a menu to choose truck and cargo.
 - the gearbox is the first simple port of the Unity logic; the start of a 14 t load on a slope has not been tried.
 
 ## Autopilot drive-through (road QA by driving, 2026-10-22)

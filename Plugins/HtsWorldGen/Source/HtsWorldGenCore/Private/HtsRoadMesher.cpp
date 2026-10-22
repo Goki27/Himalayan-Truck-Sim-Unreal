@@ -800,6 +800,39 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			}
 		}
 		FHtsPadBuilder::BuildAll(Net, Junctions, Geo, Strips, CutStart, CutEnd, Ground, Options, OutCells, Stats, Covered, OutPadHulls);
+
+		// joints of two roads whose ends lie apart and that no pad took in (the pad reaches 30 m from its centre and fails on a few shapes; the data has gaps of up to 76 m): a straight connector strip
+		// between the two ends, of the better class and the wider width, so that no road ends in a hole (acceptance test N22)
+		int32 Connectors = 0;
+		for (const FHtsJunction& Jn : Net.Junctions)
+		{
+			if (Jn.Arms.Num() != 2 || Jn.bDeadEnd) continue;
+			const int32 Ia = Net.FindRoad(Jn.Arms[0].Uid), Ib = Net.FindRoad(Jn.Arms[1].Uid);
+			if (Ia == INDEX_NONE || Ib == INDEX_NONE || Ia == Ib || Strips[Ia].P.Num() < 2 || Strips[Ib].P.Num() < 2) continue;
+			if (IsStructureJoint(Net, Jn)) continue;
+			const bool bAStart = Jn.Arms[0].Side == 0, bBStart = Jn.Arms[1].Side == 0;
+			const uint64 Ka = (static_cast<uint64>(Ia) << 1) | (bAStart ? 1u : 0u), Kb = (static_cast<uint64>(Ib) << 1) | (bBStart ? 1u : 0u);
+			if (Covered.Contains(Ka) || Covered.Contains(Kb)) continue;                                       // a pad took the arm in
+			const FVector3d Ea = bAStart ? Strips[Ia].P[0] : Strips[Ia].P.Last();
+			const FVector3d Eb = bBStart ? Strips[Ib].P[0] : Strips[Ib].P.Last();
+			const double Gap = FVector2d::Distance(HtsXy(Ea), HtsXy(Eb));
+			if (Gap < 2.5 || Gap > 120.0) continue;
+			const FHtsRoad &A = Net.Roads[Ia], &B = Net.Roads[Ib];
+			FHtsRoad C;
+			C.Uid = -1; C.Cls = FMath::Min(A.Cls, B.Cls); C.Width = FMath::Max(A.Width, B.Width); C.bDual = A.bDual && B.bDual;
+			TArray<FVector3d> Course;
+			const int32 Ns = FMath::Max(1, FMath::CeilToInt(Gap / 3.0));
+			for (int32 k = 0; k <= Ns; ++k) Course.Add(Ea + (Eb - Ea) * (static_cast<double>(k) / Ns));
+			C.Pts = Course;
+			FHtsStrip Conn;
+			Conn.Init(C, Course, NR + Connectors, Options.bCondition);
+			if (Conn.P.Num() < 2) continue;
+			Conn.Build();
+			Stats.StripTris += Conn.AddToCells(OutCells, Ground, &GroundCheck);
+			Covered.Add(Ka); Covered.Add(Kb);                                                                  // no cap or tip on the two ends
+			++Connectors;
+		}
+		if (Connectors > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("meshes: %d joints whose ends lie apart and got no junction surface were joined by a connector strip"), Connectors);
 	}
 
 	// ---- free ends: not an arm of a built pad and not meeting another road: lanes and tracks narrow to a point, highways get a rounded bulb

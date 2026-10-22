@@ -262,17 +262,32 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		// the trace starts 0.3 m above the top of travel, so a wheel pushed into the ground still finds it (bump stop)
 		constexpr float Lead = 0.3f;
 		const float Len = Lead + A.Travel + A.TyreRadius + 0.05f;
-		FHitResult Hit;
-		const bool bHit = World->LineTraceSingleByChannel(Hit, (Top + Up * Lead) * M2Cm, (Top + Up * Lead - Up * Len) * M2Cm, ECC_Visibility, Params);
+		// a tyre does not feel a hole shorter than its contact patch: three traces along the wheel (the patch is about 0.6 m long) and their mean height; a single ray fell into every pothole
+		constexpr float Foot = 0.3f;
+		float DistSum = 0.f;
+		int32 NHit = 0;
+		FVector PtSum = FVector::ZeroVector, NrmSum = FVector::ZeroVector;
+		for (int32 Kf = -1; Kf <= 1; ++Kf)
+		{
+			const FVector Off = Fwd * (Foot * Kf);
+			FHitResult H3;
+			if (World->LineTraceSingleByChannel(H3, (Top + Up * Lead + Off) * M2Cm, (Top + Up * Lead - Up * Len + Off) * M2Cm, ECC_Visibility, Params))
+			{
+				DistSum += static_cast<float>(H3.Distance) * Cm2M; ++NHit;
+				PtSum += FVector(H3.ImpactPoint) * Cm2M; NrmSum += FVector(H3.ImpactNormal);
+			}
+		}
+		const bool bHit = NHit > 0;
+		const float HitDist = bHit ? DistSum / NHit : 0.f;
 		const float PrevC = Wh.Compression;
 		const bool bWasContact = Wh.bContact;
-		if (bHit && Hit.Distance * Cm2M - Lead <= A.Travel + A.TyreRadius)
+		if (bHit && HitDist - Lead <= A.Travel + A.TyreRadius)
 		{
-			const float Dist = Hit.Distance * Cm2M - Lead;
+			const float Dist = HitDist - Lead;
 			Wh.Compression = A.Travel - (Dist - A.TyreRadius);      // > Travel: on the bump stop
 			Wh.bContact = true;
-			Wh.Point = FVector(Hit.ImpactPoint) * Cm2M;
-			Wh.Normal = FVector(Hit.ImpactNormal);
+			Wh.Point = PtSum / static_cast<float>(NHit);
+			Wh.Normal = NrmSum.GetSafeNormal();
 			++Grounded;
 			NormalSum += Wh.Normal;
 		}
