@@ -27,7 +27,9 @@ public:
 	static void ImportBuildings(const TArray<FString>& Args);
 
 private:
+	void RegisterLevelTools();
 	void RegisterMenus();
+	FDelegateHandle PostEngineInitHandle;
 
 	TArray<TUniquePtr<FAutoConsoleCommand>> Commands;
 };

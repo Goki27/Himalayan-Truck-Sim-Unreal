@@ -25,6 +25,8 @@
 #include "Materials/Material.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -1167,6 +1169,32 @@ bool FHtsLevelToolsLiveTest::RunTest(const FString& Parameters)
 
 	const FString After = CountsOfLoadedActors(Parse(UHtsLevelTools::ActorCounts(false)));
 	TestEqual(TEXT("not one loaded actor changed"), After, Before);
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------- the toolset in the editor's registry (what the MCP sees)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsRegisteredTest, "Hts.LevelTools.Registered", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsRegisteredTest::RunTest(const FString& Parameters)
+{
+	AddExpectedError(TEXT("level tools:"), EAutomationExpectedErrorFlags::Contains, -1);
+	// found live on 2026-10-24: registered in StartupModule the toolset never reached the MCP ("Editor is not available": the registry subsystem does not exist yet at that point)
+	if (!TestTrue(TEXT("the toolset registry is available"), UToolsetRegistry::IsAvailable())) return true;
+	TestTrue(TEXT("the toolset class is registered"), UToolsetRegistry::IsToolsetClassRegistered(UHtsLevelTools::StaticClass()));
+	TestTrue(TEXT("the toolset is registered by name"), UToolsetRegistry::IsToolsetRegistered(TEXT("HtsWorldGenEditor.HtsLevelTools")));
+	const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(UHtsLevelTools::StaticClass());
+	for (const TCHAR* Tool : { TEXT("ActorCounts"), TEXT("CleanEnvActors"), TEXT("CleanFolders"), TEXT("ImportSigns"), TEXT("ImportGantries"), TEXT("ImportCells"), TEXT("ReplaceLandscape"), TEXT("ImportFurniture"),
+		TEXT("BuildWaterBodies"), TEXT("ImportVillages"), TEXT("ImportVillageWalls"), TEXT("BakeForest"), TEXT("BakeRocks"), TEXT("ShowRegion"), TEXT("SaveAll") })
+		TestTrue(*FString::Printf(TEXT("the registry lists %s"), Tool), Schema.Contains(Tool));
+	// called the way the MCP calls it: a refused call (blank folder list) answers ok:false, changes nothing, whatever map is open
+	UToolCallAsyncResultString* Result = UToolsetRegistry::ExecuteTool(TEXT("HtsWorldGenEditor.HtsLevelTools"), TEXT("CleanFolders"), TEXT(R"({"FoldersCsv": " "})"));
+	if (TestNotNull(TEXT("ExecuteTool returns a result"), Result))
+	{
+		TestTrue(TEXT("the call completed (tools run synchronously)"), Result->bIsComplete);
+		TestTrue(*FString::Printf(TEXT("no transport error (%s)"), *Result->Error), Result->Error.IsEmpty());
+		TestTrue(*FString::Printf(TEXT("the answer is the tool's ok:false (%s)"), *Result->Value.Left(200)), Result->Value.Contains(TEXT("ok")) && Result->Value.Contains(TEXT("false")));
+	}
 	return true;
 }
 

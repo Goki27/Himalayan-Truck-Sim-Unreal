@@ -1,5 +1,8 @@
 #include "HtsWorldGenEditor.h"
 
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "SHtsWorldGenPanel.h"
@@ -11,7 +14,8 @@
 
 void FHtsWorldGenEditorModule::StartupModule()
 {
-	UToolsetRegistry::RegisterToolsetClass(UHtsLevelTools::StaticClass());      // the level refresh tools for the editor's MCP (HtsLevelTools.h)
+	// the level refresh tools for the editor's MCP (HtsLevelTools.h). The toolset registry needs the editor, which does not exist while modules load ("Editor is not available": the toolset never reached the MCP): register once the engine is up
+	if (!IsRunningCommandlet()) { if (GEngine && GEngine->IsInitialized()) RegisterLevelTools(); else PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FHtsWorldGenEditorModule::RegisterLevelTools); }
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.P1"), TEXT("Phase 1: read the OSM file, build the raw road network, write the statistics, draw the network over the landscape. Optional args: <osm json> <r16 heightmap>"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::RunPhase1)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.BuildRoads"), TEXT("Builds the road meshes of the network file (C++ generator) and imports them as cell static meshes and actors. Optional args: <network json> <carved r16>"),
@@ -33,11 +37,17 @@ void FHtsWorldGenEditorModule::StartupModule()
 
 void FHtsWorldGenEditorModule::ShutdownModule()
 {
-	UToolsetRegistry::UnregisterToolsetClass(UHtsLevelTools::StaticClass());
+	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	if (UToolsetRegistry::IsAvailable()) UToolsetRegistry::UnregisterToolsetClass(UHtsLevelTools::StaticClass());
 	SHtsWorldGenPanel::UnregisterTab();
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
 	Commands.Reset();
+}
+
+void FHtsWorldGenEditorModule::RegisterLevelTools()
+{
+	UToolsetRegistry::RegisterToolsetClass(UHtsLevelTools::StaticClass());
 }
 
 void FHtsWorldGenEditorModule::RegisterMenus()
