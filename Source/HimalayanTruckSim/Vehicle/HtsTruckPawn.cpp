@@ -160,7 +160,7 @@ void AHtsTruckPawn::BeginPlay()
 				Script.Sort([](const FVector4& A, const FVector4& B) { return A.X < B.X; });
 				Root->TryGetStringField(TEXT("log"), LogFile);
 				bScript = Script.Num() > 0;
-				if (bScript) { Input.bParkingBrake = false; EngineState = EEngineState::Running; LogTest(TEXT("START")); }
+				if (bScript) { Input.bParkingBrake = false; Engine.S = HtsVeh::EngineStarter::State::Running; LogTest(TEXT("START")); }
 			}
 			const TArray<TSharedPtr<FJsonValue>>* Shots = nullptr;
 			if (Root->TryGetArrayField(TEXT("shots"), Shots)) { for (const TSharedPtr<FJsonValue>& V : *Shots) ShotTimes.Add(static_cast<float>(V->AsNumber())); ShotTimes.Sort(); }
@@ -209,7 +209,7 @@ void AHtsTruckPawn::BeginPlay()
 				RouteS.SetNum(Route.Num());
 				for (int32 i = 0; i < Route.Num(); ++i) RouteS[i] = i ? RouteS[i - 1] + static_cast<float>(FVector2D::Distance(Route[i], Route[i - 1])) : 0.f;
 				bRoute = Route.Num() >= 2 && RouteS.Last() > 1000.f;
-				if (bRoute) { Input.bParkingBrake = false; EngineState = EEngineState::Running; BuildPilot(); LogTest(TEXT("ROUTE START")); }
+				if (bRoute) { Input.bParkingBrake = false; Engine.S = HtsVeh::EngineStarter::State::Running; BuildPilot(); LogTest(TEXT("ROUTE START")); }
 			}
 		}
 	}
@@ -275,6 +275,10 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		const FVector FwdMesh = FRotator(0.f, LoadedDef->ArtYawDeg, 0.f).UnrotateVector(FVector::ForwardVector);
 		if (FVector::DotProduct(Axis, FwdMesh) < 0.0) Axis = -Axis;
 		SteerAxis = Axis;
+	{
+		double R = 0.0; for (int32 k = 0; k < 3; ++k) if (k != Min) R = FMath::Max(R, B.BoxExtent[k]);
+		SteerRadius = static_cast<float>(R);
+	}
 		bSteerWheelOk = true;
 	}
 	const int32 NumWheels = LoadedDef->Wheels.Num();
@@ -582,8 +586,9 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 	// body and cab sway (the Unity eye: 1.6 Hz, damping ratio 0.35, 0.5 / 0.4 degrees per m/s2): here a little heavier, the whole body mesh and the driver's eye move, the wheels stay on the hull
 	const FVector A = LastOutput.AccelLocal;                                   // m/s2 in vehicle axes: X forward, Y right
 	SwayAcc = FMath::VInterpTo(SwayAcc, A, Dt, 8.f);
-	const float RollT = FMath::Clamp(-SwayRollGain * static_cast<float>(SwayAcc.Y), -SwayLimit, SwayLimit);      // a left turn (a < 0) rolls the body to the right: + roll
-	const float PitchT = FMath::Clamp(SwayPitchGain * static_cast<float>(SwayAcc.X), -SwayLimit, SwayLimit);     // braking (a < 0) dives the nose: - pitch
+	const HtsVeh::SwayTarget Tgt = HtsVeh::SwayTargetFor(SwayAcc.X, SwayAcc.Y, SwayRollGain, SwayPitchGain, SwayLimit);       // the signs are pinned by Test_Feel.cpp: a bend rolls the body outwards, braking dives the nose
+	const float RollT = static_cast<float>(Tgt.RollDeg);
+	const float PitchT = static_cast<float>(Tgt.PitchDeg);
 	const float W = 2.f * PI * 1.3f, Z = 0.45f;
 	const int32 N = FMath::Clamp(FMath::CeilToInt(Dt / 0.01f), 1, 10);
 	const float H = Dt / N;
@@ -605,27 +610,21 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 	// the steering wheel follows the road wheels (450 degrees at the full lock of 36), the right-hand turn turns it clockwise for the driver
 	if (bSteerWheelOk && SteeringWheelMesh && LastOutput.Wheels.Num() > 0)
 	{
-		const float Angle = FMath::Clamp(LastOutput.Wheels[0].SteerRad * 12.5f, -PI * 2.5f, PI * 2.5f);
-		const FQuat Q(SteerAxis, -Angle);
+		const FQuat Q(SteerAxis, static_cast<float>(HtsVeh::SteeringWheelAngle(LastOutput.Wheels[0].SteerRad)));       // pinned by Test_Feel.cpp: a right turn turns the wheel clockwise for the driver
 		SteeringWheelMesh->SetRelativeLocationAndRotation(SteerPivot - Q.RotateVector(SteerPivot), Q);
 	}
 }
 
 void AHtsTruckPawn::ToggleEngine()
 {
-	if (EngineState == EEngineState::Off) { EngineState = EEngineState::Cranking; CrankT = 0.f; }
-	else if (EngineState == EEngineState::Running) EngineState = EEngineState::Off;      // E while cranking does nothing
+	Engine.Toggle();                                        // E: off -> cranking; E while cranking does nothing; running -> off
 }
 
 void AHtsTruckPawn::UpdateEngine(float Dt)
 {
-	if (EngineState == EEngineState::Cranking)
-	{
-		CrankT += Dt;
-		if (CrankT >= CrankSeconds) EngineState = EEngineState::Running;
-	}
-	Input.bStarter = EngineState == EEngineState::Cranking;       // the starter turns the engine, no fuel
-	Input.bIgnition = EngineState == EEngineState::Running;       // then the fuel and the idle governor take it
+	Engine.Update(Dt);
+	Input.bStarter = Engine.Starter();                    // the starter turns the engine, no fuel
+	Input.bIgnition = Engine.Ignition();                  // then the fuel and the idle governor take it
 }
 
 void AHtsTruckPawn::LogTest(const TCHAR* Tag)
@@ -840,6 +839,14 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (KeyScript.Num() == 0 || !bGroundReady || !PC) return;
+	if (!bConventionLogged && !LogFile.IsEmpty())
+	{
+		// the rotation sense of the engine, measured once (HtsVehFeel.h assumes: positive roll = right side down, positive pitch = nose up, positive turn about +X = counter-clockwise for the driver)
+		bConventionLogged = true;
+		const double RightZ = FRotator(0.f, 0.f, 10.f).RotateVector(FVector::RightVector).Z, FwdZ = FRotator(10.f, 0.f, 0.f).RotateVector(FVector::ForwardVector).Z, UpY = FQuat(FVector::ForwardVector, 0.3).RotateVector(FVector::UpVector).Y;
+		const FString L = FString::Printf(TEXT("CONVENTION roll+10: right vector z %.3f (negative = right side down) | pitch+10: forward vector z %.3f (positive = nose up) | turn+0.3 about +X: up vector y %.3f (negative = up tips to the left)"), RightZ, FwdZ, UpY);
+		FFileHelper::SaveStringToFile(L + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	}
 	KeyTime += RealDt;
 	FViewport* Viewport = PC->GetLocalPlayer() && PC->GetLocalPlayer()->ViewportClient ? PC->GetLocalPlayer()->ViewportClient->Viewport : nullptr;
 	while (NextKey < KeyScript.Num() && KeyScript[NextKey].T <= KeyTime)
@@ -933,12 +940,23 @@ void AHtsTruckPawn::UpdateTestObstacles(float Dt)
 	}
 }
 
+double AHtsTruckPawn::SteeringWheelRimY() const
+{
+	// the sideways position (vehicle Y, cm) of the top of the steering wheel rim relative to its centre: a right turn must move it to the right (positive)
+	if (!bSteerWheelOk || !SteeringWheelMesh) return 0.0;
+	FVector Up = FVector::UpVector; Up -= SteerAxis * FVector::DotProduct(Up, SteerAxis);
+	if (!Up.Normalize()) return 0.0;
+	const FTransform& C = SteeringWheelMesh->GetComponentTransform();
+	const FTransform V = GetActorTransform();
+	return V.InverseTransformPosition(C.TransformPosition(SteerPivot + Up * SteerRadius)).Y - V.InverseTransformPosition(C.TransformPosition(SteerPivot)).Y;
+}
+
 void AHtsTruckPawn::LogKeyState(const TCHAR* Tag)
 {
 	if (LogFile.IsEmpty()) return;
-	const TCHAR* Eng = EngineState == EEngineState::Running ? TEXT("running") : (EngineState == EEngineState::Cranking ? TEXT("cranking") : TEXT("off"));
-	const FString Line = FString::Printf(TEXT("KEYSTATE t %.2f [%s] engine %s paused %d auto %d gear %d rpm %.0f speed %.1f throttle %.2f brake %.2f steer %.2f parking %d reverse %d exhaust %d lock %d cockpit %d lookyaw %.0f back %.2f pad %d"),
-		KeyTime, Tag, Eng, bPaused ? 1 : 0, Input.bAutomatic ? 1 : 0, LastOutput.Gear, LastOutput.EngineRpm, LastOutput.SpeedMs, Input.Throttle, Input.Brake, Input.Steer, Input.bParkingBrake ? 1 : 0, bReverseMode ? 1 : 0, Input.EngineBrakeLevel, Input.bDiffLock ? 1 : 0, bCockpitView ? 1 : 0, LookYaw, LookBackBlend, bUsingPad ? 1 : 0);
+	const TCHAR* Eng = Engine.Ignition() ? TEXT("running") : (Engine.Starter() ? TEXT("cranking") : TEXT("off"));
+	const FString Line = FString::Printf(TEXT("KEYSTATE t %.2f [%s] engine %s paused %d auto %d gear %d rpm %.0f speed %.1f throttle %.2f brake %.2f steer %.2f parking %d reverse %d exhaust %d lock %d cockpit %d lookyaw %.0f back %.2f pad %d swayroll %.2f swaypitch %.2f bodyroll %.2f bodypitch %.2f wheelY %.1f ax %.2f ay %.2f"),
+		KeyTime, Tag, Eng, bPaused ? 1 : 0, Input.bAutomatic ? 1 : 0, LastOutput.Gear, LastOutput.EngineRpm, LastOutput.SpeedMs, Input.Throttle, Input.Brake, Input.Steer, Input.bParkingBrake ? 1 : 0, bReverseMode ? 1 : 0, Input.EngineBrakeLevel, Input.bDiffLock ? 1 : 0, bCockpitView ? 1 : 0, LookYaw, LookBackBlend, bUsingPad ? 1 : 0, SwayRoll, SwayPitch, GetActorRotation().Roll, GetActorRotation().Pitch, SteeringWheelRimY(), LastOutput.AccelLocal.X, LastOutput.AccelLocal.Y);
 	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 #endif

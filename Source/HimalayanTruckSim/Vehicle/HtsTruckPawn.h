@@ -11,6 +11,7 @@
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/Core/HtsVehAutopilot.h"
 #include "Vehicle/Core/HtsVehControls.h"
+#include "Vehicle/Core/HtsVehFeel.h"
 #include "HtsTruckPawn.generated.h"
 
 class UBoxComponent;
@@ -112,18 +113,15 @@ public:
 	bool IsWaitingForGround() const { return !bGroundReady; }
 	bool IsPaused() const { return bPaused; }
 	bool IsUsingGamepad() const { return bUsingPad; }
-	bool IsEngineRunning() const { return EngineState == EEngineState::Running; }
-	bool IsEngineCranking() const { return EngineState == EEngineState::Cranking; }
+	bool IsEngineRunning() const { return Engine.Ignition(); }
+	bool IsEngineCranking() const { return Engine.Starter(); }
 
 	/** Stands the truck upright on the spot (Backspace / gamepad Y). */
 	void ResetUpright();
 
 private:
 	/** The engine is OFF when the level starts; E cranks it (the starter, 1.5 s), then it idles; E again stops it. Test drives (script / route) start with the engine running. */
-	enum class EEngineState : uint8 { Off, Cranking, Running };
-	EEngineState EngineState = EEngineState::Off;
-	float CrankT = 0.f;
-	static constexpr float CrankSeconds = 1.5f;
+	HtsVeh::EngineStarter Engine;                              // the state machine is plain C++ (Core/HtsVehFeel.h), tested
 	void ToggleEngine();
 	void UpdateEngine(float Dt);
 
@@ -141,6 +139,8 @@ private:
 	FVector EyeRest = FVector::ZeroVector;
 	bool bSteerWheelOk = false;
 	FVector SteerPivot = FVector::ZeroVector, SteerAxis = FVector::ForwardVector;
+	float SteerRadius = 20.f;
+	double SteeringWheelRimY() const;
 
 	void BuildFromDef(FName VehicleId);
 	void AddLowShapes(const UHtsVehicleSpec& S);
@@ -196,6 +196,7 @@ private:
 	int32 NextKey = 0;
 	double KeyTime = 0.0, LastKeyLog = -1.0;
 	FString LastKeyName;
+	bool bConventionLogged = false;
 	void RunKeyScript(float RealDt);
 	void LogKeyState(const TCHAR* Tag);
 

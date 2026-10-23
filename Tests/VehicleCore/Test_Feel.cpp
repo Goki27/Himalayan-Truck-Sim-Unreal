@@ -138,3 +138,71 @@ HTS_TEST(Feel_Profile_Is_Applied_Over_The_Axles)
 	HTS_CHECK_NEAR(Same.Axles[0].Travel, 0.22, 1e-9);
 	HTS_CHECK_NEAR(Same.ShiftTime, 0.6, 1e-9);
 }
+
+// ---- the directions: the producer's rule "write a check that measures the wheel and sway direction" (2026-10-24). Unreal: positive roll = right side down, positive pitch = nose up.
+#include "Vehicle/Core/HtsVehFeel.h"
+
+HTS_TEST(Feel_Sway_Leans_Out_Of_A_Bend_And_Dives_Under_The_Brake)
+{
+	// a RIGHT bend: the acceleration points right (+Y), the body leans left: left side down = NEGATIVE roll
+	const SwayTarget Right = SwayTargetFor(0.0, +3.0, 0.55, 0.8, 4.0);
+	const SwayTarget Left = SwayTargetFor(0.0, -3.0, 0.55, 0.8, 4.0);
+	HTS_CHECK(Right.RollDeg < -1.0);
+	HTS_CHECK(Left.RollDeg > 1.0);
+	HTS_CHECK_NEAR(Right.RollDeg, -Left.RollDeg, 1e-9);
+	// braking: acceleration backwards, nose DOWN = negative pitch; accelerating: nose up
+	HTS_CHECK(SwayTargetFor(-4.0, 0.0, 0.55, 0.8, 4.0).PitchDeg < -2.0);
+	HTS_CHECK(SwayTargetFor(+2.0, 0.0, 0.55, 0.8, 4.0).PitchDeg > 1.0);
+	// the limit holds
+	HTS_CHECK_NEAR(SwayTargetFor(-50.0, +50.0, 0.55, 0.8, 4.0).PitchDeg, -4.0, 1e-9);
+	HTS_CHECK_NEAR(SwayTargetFor(-50.0, +50.0, 0.55, 0.8, 4.0).RollDeg, -4.0, 1e-9);
+}
+
+HTS_TEST(Feel_Physical_Roll_Agrees_With_The_Sway_Direction)
+{
+	// the physics of the core and the visual sway lean the same way: a steady right bend (steer +) rolls the body to the left in the harness convention (negative roll), the sway target is negative too
+	const Spec S = MakeSpec(true);
+	const double Steer = SteerFor(S, 0.3 * Gravity);
+	const Turn Right = SteadyTurn(S, +Steer);
+	const Turn Left = SteadyTurn(S, -Steer);
+	std::printf("    right bend: roll %.1f deg, left bend: roll %.1f deg\n", Right.RollDeg, Left.RollDeg);
+	HTS_CHECK(Right.RollDeg < -0.5);
+	HTS_CHECK(Left.RollDeg > 0.5);
+	HTS_CHECK(SwayTargetFor(0.0, +0.3 * Gravity, 0.55, 0.8, 4.0).RollDeg < 0.0);
+}
+
+HTS_TEST(Feel_Steering_Wheel_Turns_Clockwise_For_A_Right_Turn)
+{
+	// the road wheels turned right (+): the wheel turns clockwise for the driver = negative angle about the forward axis; 450 degrees at the full lock of 36 degrees
+	HTS_CHECK(SteeringWheelAngle(+0.3) < 0.0);
+	HTS_CHECK(SteeringWheelAngle(-0.3) > 0.0);
+	HTS_CHECK_NEAR(SteeringWheelAngle(Deg2Rad(36.0)), -Deg2Rad(450.0), 1e-6);
+	HTS_CHECK_NEAR(SteeringWheelAngle(0.0), 0.0, 1e-12);
+	HTS_CHECK(std::fabs(SteeringWheelAngle(10.0)) <= 7.86);
+}
+
+HTS_TEST(Feel_Engine_Starter_Cannot_Be_Broken_By_Key_Spam)
+{
+	// the E key: off at the start; E cranks 1.5 s, then runs; E while cranking does nothing; E while running stops; spam and odd timing never leave an impossible state
+	EngineStarter E;
+	HTS_CHECK(!E.Ignition() && !E.Starter());
+	E.Toggle();
+	HTS_CHECK(E.Starter() && !E.Ignition());
+	for (int I = 0; I < 20; ++I) { E.Toggle(); E.Update(0.01); }          // spam while cranking: nothing changes
+	HTS_CHECK(E.Starter() && !E.Ignition());
+	E.Update(1.4);
+	HTS_CHECK(E.Ignition() && !E.Starter());
+	E.Toggle();                                                           // stop
+	HTS_CHECK(!E.Ignition() && !E.Starter());
+	E.Update(10.0);                                                       // time passing while off changes nothing
+	HTS_CHECK(!E.Ignition() && !E.Starter());
+	E.Toggle(); E.Update(0.5); E.Toggle(); E.Update(0.5);                 // a second start with a press in the middle of the crank
+	HTS_CHECK(E.Starter());
+	E.Update(0.6);
+	HTS_CHECK(E.Ignition());
+	E.Update(1e9);                                                        // a hitch of any size
+	HTS_CHECK(E.Ignition());
+	E.Toggle(); E.Toggle();                                               // stop then start again at once
+	HTS_CHECK(E.Starter());
+	for (int I = 0; I < 1000; ++I) { E.Toggle(); E.Update(0.07); HTS_CHECK(!(E.Starter() && E.Ignition())); }
+}
