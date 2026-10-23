@@ -117,7 +117,7 @@ Roads session, 2026-10-23 (a side session of the connectivity work): "make the r
 | gaps by the stage's rule (drive round over 3 x gap + 100 m) | 1 region (0.7 km) | 2 regions (1.3 km) |
 | numbered free ends outside the border strip | 27 | 34 |
 | N07 (bridge or tunnel end in the open) | 14 | 16 (3 new, 1 gone) |
-| N10 (road length steeper than 1.3 x class grade, prepare only) | 0.89 % | 0.82 % |
+| N10 (road length steeper than 1.3 x class grade, limit 1 %, prepare only) | 0.89 % | 0.90 % |
 | G02 (floating over 3 m, limit 0.02 %) | 0.028 % | 0.024 % |
 | G03 (spots buried or floating over 3 m) | 122 | 106 |
 | M04 / N28 | 2,650 / 76 | 2,644 / 67 |
