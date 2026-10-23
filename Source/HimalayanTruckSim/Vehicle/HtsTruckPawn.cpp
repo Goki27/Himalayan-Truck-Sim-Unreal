@@ -20,6 +20,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Vehicle/HtsVehiclePhysicsSubsystem.h"
+#include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSpec.h"
 
@@ -88,6 +89,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 	CockpitCam->FieldOfView = 80.f;
 	CockpitCam->SetAutoActivate(false);
 	AutoPossessPlayer = EAutoReceiveInput::Disabled;
+	Audio = CreateDefaultSubobject<UHtsVehicleAudio>(TEXT("Audio"));
 
 	Input.bParkingBrake = true;
 }
@@ -124,11 +126,11 @@ void AHtsTruckPawn::BeginPlay()
 				}
 				Script.Sort([](const FVector4& A, const FVector4& B) { return A.X < B.X; });
 				Root->TryGetStringField(TEXT("log"), LogFile);
-				const TArray<TSharedPtr<FJsonValue>>* Shots = nullptr;
-				if (Root->TryGetArrayField(TEXT("shots"), Shots)) { for (const TSharedPtr<FJsonValue>& V : *Shots) ShotTimes.Add(static_cast<float>(V->AsNumber())); ShotTimes.Sort(); }
 				bScript = Script.Num() > 0;
 				if (bScript) { Input.bParkingBrake = false; LogTest(TEXT("START")); }
 			}
+			const TArray<TSharedPtr<FJsonValue>>* Shots = nullptr;
+			if (Root->TryGetArrayField(TEXT("shots"), Shots)) { for (const TSharedPtr<FJsonValue>& V : *Shots) ShotTimes.Add(static_cast<float>(V->AsNumber())); ShotTimes.Sort(); }
 			const TArray<TSharedPtr<FJsonValue>>* RoutePts = nullptr;
 			if (Root->TryGetArrayField(TEXT("route"), RoutePts) && RoutePts->Num() >= 2)
 			{
@@ -227,12 +229,13 @@ void AHtsTruckPawn::SetupSim()
 		BI->UpdateMassProperties();
 	}
 
+	if (Audio) Audio->Setup(S);
 	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S, DrivelineMode);
 	Sim->SetIgnoredActors({ this });
 	Sim->SetMassLayout(MassKg, Cog);
 	if (BI) Sim->SetProxy(BI->GetPhysicsActor());
 	if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Register(Sim);
-	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s, driveline %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z, BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"), Sim->ReadOutput().bSlipDriveline ? TEXT("slip") : TEXT("legacy"));
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s, driveline %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z, BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"), Sim->UsesSlipDriveline() ? TEXT("slip") : TEXT("legacy"));
 }
 
 void AHtsTruckPawn::EndPlay(const EEndPlayReason::Type Reason)
@@ -324,6 +327,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		Input.ForceGear = bReverseMode ? -1 : FMath::Max(1, Spec ? Spec->StartGear : 2);
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::T)) Input.bAutomatic = !Input.bAutomatic;
+	if (PC->WasInputKeyJustPressed(EKeys::H) && Audio) Audio->Horn();
 	Input.ShiftRequest = (PC->WasInputKeyJustPressed(EKeys::E) ? 1 : 0) - (PC->WasInputKeyJustPressed(EKeys::Q) ? 1 : 0);
 	Input.EngineBrakeLevel = Down(EKeys::LeftShift) ? 2 : 0;
 	if (PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)) SetCamera(!bCockpitView);
@@ -345,6 +349,14 @@ void AHtsTruckPawn::LogTest(const TCHAR* Tag)
 	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 
+void AHtsTruckPawn::TakeShot(const TCHAR* Tag)
+{
+	if (ShotsTaken >= 16) return;
+	++ShotsTaken;
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("HighResShot 1920x1080"));
+	LogTest(Tag);
+}
+
 void AHtsTruckPawn::RunTestScript(float Dt)
 {
 	ScriptTime += Dt;
@@ -355,8 +367,7 @@ void AHtsTruckPawn::RunTestScript(float Dt)
 	if (NextShot < ShotTimes.Num() && ScriptTime >= ShotTimes[NextShot])
 	{
 		++NextShot;
-		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(FString::Printf(TEXT("HighResShot 1920x1080")));
-		LogTest(TEXT("SHOT"));
+		TakeShot(TEXT("SHOT"));
 	}
 	if (!bScriptDone && ScriptTime > Script.Last().X) { bScriptDone = true; LogTest(TEXT("DONE")); }
 }
@@ -385,7 +396,7 @@ void AHtsTruckPawn::NoteAnomaly(const TCHAR* Kind, float Value)
 	const FVector P = GetActorLocation() * 0.01;
 	const FString Line = FString::Printf(TEXT("ANOM %s t %.1f s %.0f pos %.1f %.1f %.1f value %.2f speed %.1f gear %d rpm %.0f thr %.2f brk %.2f grade %.0f %%"), Kind, ScriptTime, RouteProgressCm * 0.01f, P.X, P.Y, P.Z, Value, LastOutput.SpeedMs, LastOutput.Gear, LastOutput.EngineRpm, Input.Throttle, Input.Brake, LastOutput.GradePct);
 	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
-	if (K == FName(TEXT("stuck")) || K == FName(TEXT("offroad")) || (K == FName(TEXT("jolt")) && FMath::Abs(Value) > 30.f)) LogContacts(Kind);
+	if (K == FName(TEXT("stuck")) || K == FName(TEXT("offroad")) || (K == FName(TEXT("jolt")) && FMath::Abs(Value) > 30.f)) { LogContacts(Kind); TakeShot(*FString::Printf(TEXT("SHOT-%s"), Kind)); }
 }
 
 void AHtsTruckPawn::LogContacts(const TCHAR* Why)
@@ -429,6 +440,7 @@ void AHtsTruckPawn::PutOnRoute(float S)
 void AHtsTruckPawn::RunRoute(float Dt)
 {
 	ScriptTime += Dt;
+	if (NextShot < ShotTimes.Num() && ScriptTime >= ShotTimes[NextShot]) { ++NextShot; TakeShot(TEXT("SHOT")); }
 	const FVector Pos = GetActorLocation();
 	const FVector2D P2(Pos.X, Pos.Y);
 	const float V = LastOutput.SpeedMs;
@@ -557,4 +569,5 @@ void AHtsTruckPawn::Tick(float Dt)
 	Input.ShiftRequest = 0;
 	Input.ForceGear = INT32_MIN;
 	UpdateWheels();
+	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Dt, bCockpitView);
 }

@@ -171,6 +171,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "Hold the service brake while the truck pulls away on a grade until the drive force carries the load (no roll-back while the clutch bites)."))
 	bool bHillStartAssist = true;
 
+	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "Traction control (ASR): cuts the throttle while the driven wheels spin well past the peak of the tyre curve (a spinning wheel is at the lower sliding force)."))
+	bool bTractionControl = true;
+
 	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "kg m2 of engine, flywheel and clutch; 0 = derived from RevUpTime."))
 	float EngineInertia = 0.f;
 

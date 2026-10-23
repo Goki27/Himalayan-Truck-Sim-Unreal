@@ -202,6 +202,8 @@ namespace HtsVeh
 		DriveForceOut = G != 0.0 ? ClutchT * G * Eta / S.DriveRadius : 0.0;
 		bAnySpin = false;
 		bAnyLock = false;
+		double KappaSum = 0.0;                    // slip speeds of the driven wheels
+		int32_t KappaN = 0;
 		for (int32_t i = 0; i < NW; ++i)
 		{
 			Wheel& Wh = Wheels[i];
@@ -215,6 +217,7 @@ namespace HtsVeh
 				continue;
 			}
 			const double Kappa = (Wh.Omega * P.Radius - P.VLong) / L[i].Vd;
+			if (L[i].bDriven && !Wh.bHeld) { KappaSum += Wh.Omega * P.Radius - P.VLong; ++KappaN; }
 			const TyreForce T = EvalTyre(Tyre, P.MuN, Kappa, Wh.SlipLat);
 			Wh.SlipAngle = std::atan2(P.VLat, std::max(std::fabs(P.VLong), 1.0));
 			double LongF = T.Fx, LatF = T.Fy;
@@ -257,5 +260,6 @@ namespace HtsVeh
 			Acc.Torque += Cross(Wh.Point - Com, Total);
 			Wh.SpinAngle = std::fmod(Wh.SpinAngle + Wh.Omega * Dt, 1000.0 * TwoPi);
 		}
+		DrivenSlipMean = KappaN > 0 ? KappaSum / KappaN : 0.0;
 	}
 }

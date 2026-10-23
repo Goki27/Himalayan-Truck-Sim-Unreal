@@ -357,6 +357,15 @@ namespace HtsVeh
 			const double Kmh = std::fabs(Speed) * 3.6;
 			const double Limit = Gear < 0 ? 12.0 : S.GovernorKmh;
 			Fuel = Accel * Clamp((Limit + 1.5 - Kmh) / 2.5, 0.0, 1.0);
+			if (S.bSlipDriveline && S.bTractionControl)
+			{
+				// ASR: wheels that spin well past the peak of the tyre curve are at the (lower) sliding force and the engine keeps them there; the throttle is cut until they bite again
+				const double SlipFrom = S.TcSlipStart + S.TcSlipPerSpeed * std::fabs(Speed);
+				const double Target = 1.0 - SmoothStep01(SlipFrom, SlipFrom + S.TcSlipRange, DrivenSlipMean) * (1.0 - S.TcMinFuel);
+				TcScale = MoveToward(TcScale, Target, Dt * (Target < TcScale ? 8.0 : 1.5));
+				Fuel *= TcScale;
+			}
+			else TcScale = 1.0;
 			if (EngineRpm > S.RedlineRpm || bShifting) Fuel = 0.0;
 			if (Gear < 0 && EngineRpm > S.RedlineRpm + 50.0) BrakePedal = std::max(BrakePedal, Clamp((EngineRpm - S.RedlineRpm - 50.0) / 400.0, 0.0, 1.0));
 
@@ -430,7 +439,7 @@ namespace HtsVeh
 		}
 
 		// ---------------------------------------------------------------- hill-start assist
-		// on a grade the service brake stays on while the truck is stopped and the driver pulls away, until the drive force carries the load with a margin (or 2.5 s have passed: a truck that
+		// on a grade the service brake stays on while the truck is stopped and the driver pulls away, until the drive force carries the load with a margin (or 4 s have passed: a truck that
 		// cannot pull the grade is not held for ever); it arms again when the pedal is lifted or the truck rolls above 1 m/s
 		if (S.bHillStartAssist && S.bHasEngine)
 		{
@@ -440,8 +449,13 @@ namespace HtsVeh
 			if (bHillHold)
 			{
 				HillHoldT += Dt;
-				if (DriveN > 1.08 * ResistSmooth || HillHoldT > 2.5) { bHillHold = false; bHillArmed = false; }
-				else BrakePedal = std::max(BrakePedal, 0.8);
+				if (DriveN > 1.08 * ResistSmooth || HillHoldT > 4.0) { bHillHold = false; bHillArmed = false; }
+				else
+				{
+					// just the force the drive still misses (a full hold kept the wheels from turning although the clutch already delivered more than the load: the truck sat 2.5 s after a restart)
+					const double Cap = std::max(1.0, S.MaxBrakeDecelG * G * Mass);
+					BrakePedal = std::max(BrakePedal, Clamp((1.05 * ResistSmooth - DriveN) / Cap + 0.05, 0.0, 0.8));
+				}
 			}
 		}
 
@@ -690,6 +704,8 @@ namespace HtsVeh
 		Out.AngVelLocal = R.Unrotate(Wv);
 		Out.AccelLocal = R.Unrotate(AccelW);
 		Out.ClutchSlipRpm = ClutchSlipRad / RpmToRad;
+		Out.TractionControl = TcScale;
+		Out.DrivenSlip = DrivenSlipMean;
 		Out.AirBar = AirBar;
 		Out.BrakeTempMax = *std::max_element(AxleTemp.begin(), AxleTemp.end());
 		Out.BrakeEffectiveness = *std::min_element(AxleEff.begin(), AxleEff.end());

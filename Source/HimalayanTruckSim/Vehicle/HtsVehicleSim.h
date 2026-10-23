@@ -63,6 +63,7 @@ struct FHtsVehicleOutput
 	float BrakeTempMax = 0.f;                    // hottest axle, degrees C
 	float BrakeEffectiveness = 1.f;              // of the most faded axle, 1 = cold
 	float AirBar = 0.f;
+	float TractionControl = 1.f;                 // share of the throttle the traction control lets through (1 = not acting)
 	bool bSlipDriveline = false;                 // which model is running
 };
 
@@ -89,6 +90,7 @@ public:
 	FHtsVehicleOutput ReadOutput() const;
 
 	int32 NumWheels() const { return NumWheelsCached; }
+	bool UsesSlipDriveline() const { return bSlip; }
 	/** Hub at rest (half travel), vehicle space, m. */
 	FVector HubRestLocal(int32 Wheel) const;
 	float WheelRadius(int32 Wheel) const;

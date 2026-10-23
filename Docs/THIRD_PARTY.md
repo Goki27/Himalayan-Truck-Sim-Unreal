@@ -30,3 +30,6 @@
 12. CDT `Triangulation.hpp` `refineTriangles`: skip non-finite circumcenters (near-degenerate triangles; the original only
     asserted, compiled out in Development). CDT `KDTree.h` `insert`: non-finite points rejected (extendTree looped forever
     and allocated 71 GB), split depth capped at 64 (coincident points).
+
+## Vehicle sounds (2026-10-23)
+`assets/audio/unity_set/` (copied from the Unity project, `Assets/_MAIN_DoNotDelete/HimalayanTruckSim/Audio/Derived`) and `Content/HimalayanTruckSim/Audio/` (imported): EngineIdle / EngineMid / EngineRun / EngineLoad loops, Horn_* , AirPuff, AirRelease, ReverseBeeper_Loop, Starter_PV3S_Loop. The sources named in the Unity project's `LICENSE.txt` (verified there on 2026-10-13, all **CC0**, no credit needed): Freesound 187564 qubodup (truck engine idle loops), 637514 kyles (big truck diesel engine), 131930 mcpable (industrial air horn), 165167 goose278 (tractor connecting to a trailer with air brake). Not used: 157451 qubodup car gear shift (**CC-BY 4.0**, credit required: not imported, so no credit line is due). The origin of `ReverseBeeper_Loop` and `Starter_PV3S_Loop` is not written in that licence file: check before shipping.

@@ -51,6 +51,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	// the slip driveline needs an engine (a trailer keeps the old model); the mode argument overrides the spec's flag for a test drive
 	S.bSlipDriveline = In.bHasEngine && (DrivelineMode < 0 ? In.bSlipDriveline : DrivelineMode > 0);
 	S.bHillStartAssist = S.bSlipDriveline && In.bHillStartAssist;
+	S.bTractionControl = S.bSlipDriveline && In.bTractionControl;
 	S.EngineInertia = In.EngineInertia; S.WheelInertia = In.WheelInertia; S.ClutchStrength = In.ClutchStrength; S.ClutchCapacity = In.ClutchCapacity;
 	S.TyrePeakSlipLong = In.TyrePeakSlipLong; S.TyrePeakSlipLat = In.TyrePeakSlipLat; S.TyreCLong = In.TyreCLong; S.TyreCLat = In.TyreCLat;
 	S.TyreRelaxation = In.TyreRelaxation; S.TyreSlipFloor = In.TyreSlipFloor;
@@ -210,5 +211,6 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.BrakeTempMax = static_cast<float>(C.BrakeTempMax);
 	Output.BrakeEffectiveness = static_cast<float>(C.BrakeEffectiveness);
 	Output.AirBar = static_cast<float>(C.AirBar);
+	Output.TractionControl = static_cast<float>(C.TractionControl);
 	Output.bSlipDriveline = bSlip;
 }

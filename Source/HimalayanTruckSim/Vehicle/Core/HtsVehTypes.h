@@ -61,6 +61,8 @@ namespace HtsVeh
 
 		// ---- slip driveline (the Jolt / KinetiForge style model: wheel angular velocities, engine inertia, clutch, differentials, slip-ratio tyres); false = the legacy demand model
 		bool bSlipDriveline = false;
+		bool bTractionControl = false;    // ASR: cuts the throttle while the driven wheels spin well beyond the peak of the tyre curve (a wheel that spins is at the sliding force, below the peak)
+		double TcSlipStart = 0.3, TcSlipPerSpeed = 0.25, TcSlipRange = 1.8, TcMinFuel = 0.2;   // the cut starts at a mean slip SPEED of the driven wheels (rim speed minus ground speed, m/s) of TcSlipStart + TcSlipPerSpeed x speed (about twice the peak of the curve) and is full TcSlipRange above it; TcMinFuel is the fuel left at the full cut
 		bool bHillStartAssist = false;    // hold the service brake while the truck pulls away on a grade until the drive force carries the load (no roll-back while the clutch bites)
 		double EngineInertia = 0.0;       // kg m^2 incl. flywheel and clutch; 0 = derived from RevUpTime
 		double WheelInertia = 22.0;       // kg m^2 per single wheel with its brake drum; a dual wheel (tyre width over 0.5 m) counts double
@@ -123,6 +125,8 @@ namespace HtsVeh
 		double BrakeEffectiveness = 1.0;  // of the most faded axle, 1 = cold
 		double AirBar = 0.0;
 		double WheelOmegaMax = 0.0;   // largest driven wheel angular velocity, rad/s (slip driveline)
+		double TractionControl = 1.0; // share of the throttle the traction control lets through (1 = not acting)
+		double DrivenSlip = 0.0;      // mean slip speed of the driven wheels in contact, m/s
 	};
 
 	/** The rigid body the vehicle acts on, in world space, SI. */

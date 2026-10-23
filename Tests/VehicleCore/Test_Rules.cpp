@@ -233,3 +233,33 @@ HTS_TEST(Rule_DiffLocks_Cost_Turning)
 	std::printf("    full lock turn: open differentials %.1f m/s radius %.1f m, locked %.1f m/s radius %.1f m\n", Speed[0], Radius[0], Speed[1], Radius[1]);
 	HTS_CHECK(Radius[1] > Radius[0] * 1.03);
 }
+
+HTS_TEST(Rule_TractionControl_Acts_On_Spinning_Wheels)
+{
+	// an empty truck pulling away on 18 % with the tyres at mu 0.5, open differentials, the pedal flat: the wheels spin; the traction control cuts the throttle (it must act, and must not make the truck slower)
+	double Dist[2] = {}, Slip[2] = {}, MinTc[2] = { 1.0, 1.0 };
+	for (int Tc = 0; Tc < 2; ++Tc)
+	{
+		Terrain G = SlopedGround(0.18);
+		G.Mu = [](double, double) { return 0.5; };
+		Rig R;
+		InitWith(R, G, [Tc](Spec& S) { S.bTractionControl = Tc != 0; });
+		Settle(R, 3.0);
+		R.In.Throttle = 1.0;
+		const double X0 = R.B.Origin.X;
+		double SlipMax = 0.0;
+		for (int I = 0; I < 120 * 12; ++I)
+		{
+			R.Step();
+			SlipMax = std::max(SlipMax, R.Veh->Output().DrivenSlip);
+			MinTc[Tc] = std::min(MinTc[Tc], R.Veh->Output().TractionControl);
+		}
+		Dist[Tc] = R.B.Origin.X - X0;
+		Slip[Tc] = SlipMax;
+		HTS_CHECK(Finite(R));
+	}
+	std::printf("    18 %% slope, mu 0.5, open diffs, pedal flat for 12 s: without the traction control %.1f m (wheels up to %.1f m/s over the ground), with it %.1f m (%.1f m/s, throttle cut to %.0f %%)\n", Dist[0], Slip[0], Dist[1], Slip[1], 100.0 * MinTc[1]);
+	HTS_CHECK(MinTc[0] > 0.99);
+	HTS_CHECK(MinTc[1] < 0.9);
+	HTS_CHECK(Dist[1] > Dist[0] - 1.0);
+}

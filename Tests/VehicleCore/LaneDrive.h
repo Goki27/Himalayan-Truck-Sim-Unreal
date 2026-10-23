@@ -237,6 +237,7 @@ namespace HtsVeh
 		double MaxSeconds = 1800.0;
 		double RouteSpeed = 14.0;           // m/s cap
 		bool bTractionAid = true;           // the autopilot locks the differentials on a spinning climb
+		bool bTractionControl = true;       // the vehicle cuts the throttle while the driven wheels spin (ASR)
 		bool bTeleport = true;              // put the truck back on the route 12 m ahead after a stuck / off-road / fall
 		double Wetness = 0.0;
 	};
@@ -260,7 +261,9 @@ namespace HtsVeh
 		std::vector<V2> Pts(N);
 		std::vector<double> Lim(N);
 		for (size_t I = 0; I < N; ++I) { Pts[I] = V2{ Ln.X[I], Ln.Y[I] }; Lim[I] = std::min<double>(O.RouteSpeed, Ln.SpeedKmh / 3.6 * 1.0 + 2.0); }
-		const Spec Sp = MakeKrazSpec(O.bSlip);
+		Spec Sp = MakeKrazSpec(O.bSlip);
+		Sp.bTractionControl = O.bTractionControl;
+		if (std::getenv("HTS_NOHILL")) Sp.bHillStartAssist = false;                 // debug: the lane drive without the hill-start hold
 		Rig R;
 		const double Yaw0 = std::atan2(Pts[1].Y - Pts[0].Y, Pts[1].X - Pts[0].X);
 		{
@@ -312,8 +315,8 @@ namespace HtsVeh
 			R.B.R.ToYawPitchRoll(Yw, Pt, Rl);
 			const double GradeDeg = Rad2Deg(std::atan(O2.GradePct * 0.01));
 			if (Trace && (Step % 60) == 0)
-				std::printf("      t %5.1f s %6.1f v %5.2f target %5.2f gear %d rpm %4.0f thr %.2f brk %.2f steer %5.2f lat %4.1f grounded %d grade %5.1f drive %6.0f hf %.2f slip %.0f\n", R.Time - TStart, Pilot.Progress, O2.SpeedMs, Pilot.TargetSpeed, O2.Gear, O2.EngineRpm,
-					R.In.Throttle, R.In.Brake, R.In.Steer, Pilot.Lateral, O2.GroundedWheels, O2.GradePct, O2.DriveN, Res.Mon.HfDeg(), O2.ClutchSlipRpm);
+				std::printf("      t %5.1f s %6.1f v %5.2f target %5.2f gear %d rpm %4.0f thr %.2f brk %.2f steer %5.2f lat %4.1f grounded %d grade %5.1f drive %6.0f hf %.2f slip %.0f dslip %.1f tc %.2f\n", R.Time - TStart, Pilot.Progress, O2.SpeedMs, Pilot.TargetSpeed, O2.Gear, O2.EngineRpm,
+					R.In.Throttle, R.In.Brake, R.In.Steer, Pilot.Lateral, O2.GroundedWheels, O2.GradePct, O2.DriveN, Res.Mon.HfDeg(), O2.ClutchSlipRpm, O2.DrivenSlip, O2.TractionControl);
 			Res.MaxSpeed = std::max(Res.MaxSpeed, O2.SpeedMs);
 			Res.MaxGradePct = std::max(Res.MaxGradePct, std::fabs(O2.GradePct));
 			Res.MaxLateral = std::max(Res.MaxLateral, Pilot.Lateral);

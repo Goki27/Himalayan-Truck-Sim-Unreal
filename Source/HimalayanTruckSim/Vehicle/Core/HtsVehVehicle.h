@@ -103,6 +103,8 @@ namespace HtsVeh
 		double EngineRpm = 600.0;
 		double EngineOmega = 0.0;       // rad/s (slip driveline)
 		double ClutchRamp = 1.0;        // 0..1, torque capacity after a shift
+		double DrivenSlipMean = 0.0;    // mean slip speed (rim speed minus ground speed, m/s) of the driven wheels in contact, from the last step (traction control)
+		double TcScale = 1.0;           // traction control: share of the throttle let through
 		double ClutchSlipRad = 0.0;     // rad/s, engine minus gearbox input
 		bool bHillHold = false, bHillArmed = true;
 		double HillHoldT = 0.0;
