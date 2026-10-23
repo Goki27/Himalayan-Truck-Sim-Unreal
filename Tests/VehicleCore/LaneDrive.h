@@ -269,6 +269,7 @@ namespace HtsVeh
 		Sp.bTractionControl = O.bTractionControl;
 		Sp.BrakeHeatScale = O.HeatScale;
 		if (O.bFeel) ApplyFeel(Sp, FeelProfile());
+		Sp.BrakeRefMass = 27200.0;                                                  // the brakes of the game are sized for the laden truck (ToCoreSpec: kerb + max cargo)
 		if (std::getenv("HTS_NOHILL")) Sp.bHillStartAssist = false;                 // debug: the lane drive without the hill-start hold
 		Rig R;
 		const double Yaw0 = std::atan2(Pts[1].Y - Pts[0].Y, Pts[1].X - Pts[0].X);
