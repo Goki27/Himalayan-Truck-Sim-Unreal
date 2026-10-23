@@ -1,0 +1,150 @@
+// Plain data of the vehicle core: the spec numbers, the driver's input, what the vehicle reports, the body state it is given and the ground it asks for.
+// No Unreal types. The Unreal glue (Vehicle/HtsVehicleSim) fills the spec from a UHtsVehicleSpec asset and the body state from the Chaos particle.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+#include "Vehicle/Core/HtsVehMath.h"
+
+namespace HtsVeh
+{
+	struct AxleSpec
+	{
+		double X = 0.0;               // m forward of the vehicle origin
+		double HalfTrack = 1.0;       // m, centre line to wheel centre
+		double TyreRadius = 0.548;
+		double TyreWidth = 0.38;
+		bool bSteered = false;
+		bool bDriven = false;
+		bool bParkingBrake = false;
+		double MaxSteerDeg = 0.0;
+		double Travel = 0.24;         // m, total wheel travel (the wheel sits at half travel at rest with any load)
+		double DampingBump = 0.25;    // ratio of critical, compression
+		double DampingRebound = 0.4;
+		double AntiRoll = 0.6;        // fraction of one wheel's spring rate
+	};
+
+	struct Spec
+	{
+		bool bHasEngine = true;
+		std::vector<AxleSpec> Axles;
+		std::vector<double> GearRatios;
+
+		// tyres
+		double TyreGrip = 0.8, LoadSensitivity = 0.1, SlipB = 10.0, SlipC = 1.6, RollingResistance = 0.008, DragArea = 8.5;
+		// engine
+		double PeakTorqueNm = 2305.0, Horsepower = 475.0;
+		bool bTurbo = true;
+		double IdleRpm = 600.0, PeakTorqueRpm = 1200.0, RatedRpm = 1800.0, RedlineRpm = 2100.0;
+		double IdleTorqueFraction = 0.72, FrictionTorqueFraction = 0.12, RevUpTime = 1.5, TurboLag = 0.8, TurboOffTorque = 0.65;
+		// gearbox
+		double ReverseRatio = 12.08, FinalDrive = 4.1, DrivetrainEfficiency = 0.88, ShiftTime = 1.0;
+		double UpshiftRpm = 1700.0, UpshiftRpmLight = 1350.0, DownshiftRpm = 1050.0, ClutchEngageRpm = 900.0;
+		int32_t StartGear = 2;
+		double GovernorKmh = 80.0;
+		// brakes
+		double MaxBrakeDecelG = 0.43, BrakeApplyTime = 0.45;
+		bool bABS = false;
+		double ParkingBrakeG = 0.3;
+		int32_t EngineBrakeLevels = 3;
+		double ExhaustBrakeTorqueFraction = 0.75;
+		// trailer
+		V3 Kingpin;                   // non-zero: this is a semi-trailer, the kingpin plate underside in vehicle space
+		double SteerWheelbase = 5.0;  // steered axle to the middle of the other axles (Ackermann)
+		double DriveRadius = 0.548;   // driven wheel radius (gearing)
+
+		// ---- slip driveline (the Jolt / KinetiForge style model: wheel angular velocities, engine inertia, clutch, differentials, slip-ratio tyres); false = the legacy demand model
+		bool bSlipDriveline = false;
+		double EngineInertia = 0.0;       // kg m^2 incl. flywheel and clutch; 0 = derived from RevUpTime
+		double WheelInertia = 22.0;       // kg m^2 per single wheel with its brake drum; a dual wheel (tyre width over 0.5 m) counts double
+		double ClutchStrength = 0.0;      // N m per rad/s of slip when locked; 0 = the peak torque
+		double ClutchCapacity = 1.35;     // clutch torque capacity, times the peak torque
+		double TyrePeakSlipLong = 0.11;   // slip ratio of the peak longitudinal force
+		double TyrePeakSlipLat = 0.315;   // tan(slip angle) of the peak lateral force (17.5 degrees)
+		double TyreCLong = 1.5, TyreCLat = 1.5;  // curve shape (sliding force = sin(C pi/2) of the peak: 0.71)
+		double TyreRelaxation = 0.5;      // m, lateral relaxation length (0 = none)
+		double TyreSlipFloor = 1.0;       // m/s, speed under which the slip denominators stop shrinking
+	};
+
+	struct DriverInput
+	{
+		double Throttle = 0.0;        // 0..1
+		double Brake = 0.0;           // 0..1 service brake pedal (a trailer gets the tractor's pedal: the brake line)
+		double Steer = 0.0;           // -1..1, + = right
+		bool bParkingBrake = true;
+		bool bAutomatic = true;
+		int32_t EngineBrakeLevel = 0; // 0 = off .. spec levels
+		bool bAutoEngineBrake = true; // the exhaust brake comes on with the brake pedal
+		int32_t ShiftRequest = 0;     // +1 up / -1 down, consumed by the caller after the step
+		int32_t ForceGear = INT32_MIN;// tests: put it in this gear now (consumed by the caller)
+		bool bDiffLock = false;       // locks the left / right differentials of the driven axles (slip driveline)
+		bool bInterAxleLock = false;  // locks the differential between the driven axles (slip driveline)
+	};
+
+	struct WheelOut
+	{
+		bool bContact = false;
+		double Compression = 0.0;     // m, 0 = fully extended
+		double SteerRad = 0.0;
+		double SpinAngle = 0.0;       // rad, accumulated
+		double Load = 0.0;            // N
+		double SlipAngle = 0.0;       // rad
+		bool bLocked = false;
+		bool bSpinning = false;
+	};
+
+	struct VehicleOut
+	{
+		std::vector<WheelOut> Wheels;
+		double SpeedMs = 0.0;         // along the body, + = forward
+		double EngineRpm = 0.0;
+		int32_t Gear = 0;             // -1 R, 0 N, 1..
+		bool bShifting = false;
+		double DriveN = 0.0, BrakeN = 0.0, ResistN = 0.0;
+		double GradePct = 0.0;
+		double BrakeApplied = 0.0;
+		bool bWheelspin = false, bLocked = false, bEngineBrake = false;
+		int32_t GroundedWheels = 0;
+		double MassKg = 0.0;
+		double SimTime = 0.0;
+		double LastDt = 0.0;
+		int64_t Steps = 0;
+		V3 AngVelLocal;               // rad/s in body axes (x roll, y pitch, z yaw) at the last step
+		V3 AccelLocal;                // m/s^2 in body axes at the last step
+		double ClutchSlipRpm = 0.0;   // engine rpm minus the rpm the wheels impose (slip driveline)
+		double WheelOmegaMax = 0.0;   // largest driven wheel angular velocity, rad/s (slip driveline)
+	};
+
+	/** The rigid body the vehicle acts on, in world space, SI. */
+	struct BodyState
+	{
+		V3 Origin;                    // vehicle origin (on the ground under the vehicle at rest)
+		V3 Com;                       // centre of mass
+		Mat3 R;                       // vehicle axes in world space
+		V3 V;                         // velocity of the centre of mass
+		V3 W;                         // angular velocity, world, rad/s
+		double Mass = 10000.0;
+	};
+
+	/** One ground query result along a segment (distance from the segment's start). */
+	struct GroundHit
+	{
+		double Dist = 0.0;
+		V3 Point;
+		V3 Normal = V3(0, 0, 1);
+		double Mu = 1.0;              // friction multiplier of the surface (1 = dry asphalt)
+		int32_t Surface = 0;
+	};
+
+	/** First hit of the segment From -> To; false when nothing is hit. Called from the physics thread: no Unreal object may be touched by it except plain queries. */
+	using GroundFn = std::function<bool(const V3& From, const V3& To, GroundHit& Out)>;
+
+	/** Force on the body (world, N) and torque about its centre of mass (world, N m). */
+	struct ForceTorque
+	{
+		V3 Force;
+		V3 Torque;
+	};
+}

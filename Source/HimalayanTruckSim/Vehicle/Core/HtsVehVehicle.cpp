@@ -1,0 +1,623 @@
+#include "Vehicle/Core/HtsVehVehicle.h"
+
+namespace HtsVeh
+{
+	namespace
+	{
+		constexpr double G = Gravity;
+	}
+
+	Vehicle::Vehicle(const Spec& InSpec) : S(InSpec)
+	{
+		for (size_t A = 0; A < S.Axles.size(); ++A)
+		{
+			for (int32_t Side = 0; Side < 2; ++Side)
+			{
+				Wheel W;
+				W.Axle = static_cast<int32_t>(A);
+				W.Side = Side == 0 ? -1.0 : 1.0;
+				W.Compression = S.Axles[A].Travel * 0.5;
+				Wheels.push_back(W);
+			}
+		}
+		for (const AxleSpec& A : S.Axles)
+		{
+			if (A.bDriven) { S.DriveRadius = A.TyreRadius; break; }
+		}
+		Out.Wheels.resize(Wheels.size());
+		const int32_t NumGears = static_cast<int32_t>(S.GearRatios.size());
+		Gear = S.bHasEngine ? std::clamp(S.StartGear, 1, std::max(1, NumGears)) : 0;
+		EngineRpm = S.bHasEngine ? S.IdleRpm : 0.0;
+		EngineOmega = EngineRpm * RpmToRad;
+		// engine inertia from the free rev-up: full fuel takes the engine from idle to 95 % of the redline in RevUpTime at about 70 % of the peak torque
+		EngineInertia = S.EngineInertia > 0.0 ? S.EngineInertia
+			: std::max(1.0, 0.7 * S.PeakTorqueNm * std::max(0.1, S.RevUpTime) / std::max(10.0, (0.95 * S.RedlineRpm - S.IdleRpm) * RpmToRad));
+		for (Wheel& W : Wheels)
+		{
+			const AxleSpec& A = S.Axles[W.Axle];
+			W.Inertia = S.WheelInertia * (A.TyreWidth > 0.5 ? 2.0 : 1.0);
+		}
+		Tyre.PeakSlipLong = S.TyrePeakSlipLong; Tyre.PeakSlipLat = S.TyrePeakSlipLat; Tyre.CLong = S.TyreCLong; Tyre.CLat = S.TyreCLat;
+	}
+
+	void Vehicle::SetMassLayout(double MassKg, const V3& CogLocal)
+	{
+		LayoutMass = std::max(100.0, MassKg);
+		LayoutCog = CogLocal;
+		bLoadsDirty = true;
+	}
+
+	void Vehicle::SetExternalLoad(double Newtons, double XLocal)
+	{
+		ExternalLoadN = std::max(0.0, Newtons);
+		ExternalLoadX = XLocal;
+		bLoadsDirty = true;
+	}
+
+	V3 Vehicle::HubRestLocal(int32_t Wheel) const
+	{
+		const Vehicle::Wheel& W = Wheels[Wheel];
+		const AxleSpec& A = S.Axles[W.Axle];
+		return V3(A.X, W.Side * A.HalfTrack, A.TyreRadius);
+	}
+
+	double Vehicle::WheelRadius(int32_t Wheel) const { return S.Axles[Wheels[Wheel].Axle].TyreRadius; }
+
+	double Vehicle::Ratio(int32_t G_) const
+	{
+		if (G_ == 0 || S.GearRatios.empty()) return 0.0;
+		if (G_ < 0) return -S.ReverseRatio * S.FinalDrive;
+		return S.GearRatios[std::clamp<size_t>(static_cast<size_t>(G_ - 1), 0, S.GearRatios.size() - 1)] * S.FinalDrive;
+	}
+
+	double Vehicle::MaxTorque(double Rpm) const
+	{
+		// rises from idle to the peak, held until rated power caps it, then droops to the redline (Unity TruckController)
+		const double PowerW = S.Horsepower * 745.7;
+		double T = 1.0;
+		if (Rpm <= S.PeakTorqueRpm)
+		{
+			const double X = Clamp((Rpm - S.IdleRpm * 0.8) / std::max(1.0, S.PeakTorqueRpm - S.IdleRpm * 0.8), 0.0, 1.0);
+			T = Lerp(S.IdleTorqueFraction, 1.0, X * X * (3.0 - 2.0 * X));
+		}
+		double Torque = S.PeakTorqueNm * T;
+		Torque = std::min(Torque, PowerW / (std::max(Rpm, 1.0) * RpmToRad));
+		if (Rpm > S.RatedRpm) Torque *= Clamp(1.0 - (Rpm - S.RatedRpm) / (S.RedlineRpm - S.RatedRpm + 1.0), 0.0, 1.0);
+		return Torque;
+	}
+
+	double Vehicle::PullAt(int32_t G_, double Rpm) const
+	{
+		return MaxTorque(std::max(Rpm, S.IdleRpm)) * std::fabs(Ratio(G_)) * S.DrivetrainEfficiency / S.DriveRadius;
+	}
+
+	void Vehicle::ComputeStaticLoads()
+	{
+		// Two support groups and the lever rule: a truck's steer axles vs the rest; a trailer's kingpin vs its axles.
+		const double Weight = LayoutMass * G;
+		const bool bTrailer = S.Kingpin.SizeSq() > 1e-6;
+		double XA = 0.0, XB = 0.0;
+		int32_t NA = 0, NB = 0;
+		for (const AxleSpec& A : S.Axles)
+		{
+			if (!bTrailer && A.bSteered) { XA += A.X; ++NA; }
+			else { XB += A.X; ++NB; }
+		}
+		if (bTrailer) { XA = S.Kingpin.X; NA = 0; }
+		else XA = NA > 0 ? XA / NA : LayoutCog.X + 1.0;
+		XB = NB > 0 ? XB / NB : LayoutCog.X - 1.0;
+		// load carried by group B (moments about group A), then A gets the rest
+		double LoadB = (Weight * (XA - LayoutCog.X) + ExternalLoadN * (XA - ExternalLoadX)) / (XA - XB);
+		LoadB = Clamp(LoadB, 0.05 * Weight, Weight + ExternalLoadN);
+		const double LoadA = Weight + ExternalLoadN - LoadB;
+		for (Wheel& W : Wheels)
+		{
+			const AxleSpec& A = S.Axles[W.Axle];
+			const bool bInA = !bTrailer && A.bSteered;
+			W.StaticLoad = bInA ? LoadA / std::max(1, NA * 2) : LoadB / std::max(1, NB * 2);
+		}
+	}
+
+	void Vehicle::BeginShift(int32_t To, double SpeedMs)
+	{
+		if (To == Gear) return;
+		const int32_t From = Gear;
+		Gear = To;
+		AccelAvg = std::max(AccelAvg, 0.2);
+		ShiftTimer = ((From <= 0 || To <= 0) && std::fabs(SpeedMs) < 1.0) ? 0.4 : S.ShiftTime;
+		SinceShift = 0.0;
+	}
+
+	void Vehicle::AutoShift(double Fuel, double Rpm, bool bEngaged, double ResistN, double MassKg, double SpeedMs, double BrakePedal)
+	{
+		// A first, simple port of the Unity AutoShift: upshift when the next gear can still pull the load at the driver's pedal, downshift on low rpm,
+		// never upshift on a slipping clutch, pre-select while braking.
+		const int32_t NumGears = static_cast<int32_t>(S.GearRatios.size());
+		if (Gear <= 0 || ShiftTimer > 0.0 || SinceShift < 0.7) return;
+		const bool bInterlock = SinceShift < 1.5;                         // upshifts wait 1.5 s after a shift, a downshift on a lugging engine only 0.7 s
+		const int32_t Start = std::clamp(S.StartGear, 1, NumGears);
+		const double Resist = std::max(0.0, ResistN);
+		if (!bEngaged)
+		{
+			// clutch slipping: a gear too tall for the speed drops back towards the start gear when the driver pulls
+			if (Gear > Start && Fuel > 0.3) BeginShift(std::max(Start, Gear - 1), SpeedMs);
+			return;
+		}
+		const double UpRpm = Lerp(S.UpshiftRpmLight, S.UpshiftRpm, Clamp(FuelSmooth, 0.0, 1.0));
+		if (!bInterlock && Gear < NumGears && Rpm > UpRpm && Fuel > 0.05)
+		{
+			const double NextRpm = Rpm * Ratio(Gear + 1) / Ratio(Gear);
+			const double NextPull = PullAt(Gear + 1, NextRpm) * std::max(FuelSmooth, 0.35);
+			// no torque flows during the shift: on a climb the truck slows by Resist / mass for the whole shift time. The upshift is only taken when the speed that is left after the
+			// gap still lets the next gear pull (a 30 % climb in first gear used to upshift at 5 km/h, roll back during the gap, downshift, and repeat for ever)
+			const double LossMs = Resist / std::max(1.0, MassKg) * S.ShiftTime;
+			const double SpeedAfter = SpeedMs - LossMs;
+			const double NextRpmAfter = SpeedMs > 0.2 ? NextRpm * std::max(0.0, SpeedAfter) / SpeedMs : 0.0;
+			if (NextRpm > S.DownshiftRpm + 120.0 && NextRpmAfter > S.DownshiftRpm + 150.0 && NextPull > 1.25 * Resist + 0.03 * MassKg * G)           // headroom: the road may get steeper in the next gear's first seconds
+			{
+				BeginShift(Gear + 1, SpeedMs);
+				return;
+			}
+		}
+		const bool bLugging = Rpm < S.DownshiftRpm && Gear > 1;
+		const bool bBrakeDown = BrakePedal > 0.1 && Rpm < S.DownshiftRpm + 200.0 && Gear > Start;
+		if (bLugging || bBrakeDown)
+		{
+			// on a climb skip to the gear whose rpm lands near the torque peak
+			int32_t To = Gear - 1;
+			if (Resist > 0.03 * MassKg * G)
+			{
+				while (To > 1 && Rpm * Ratio(To) / Ratio(Gear) < S.PeakTorqueRpm * 1.05) --To;
+				while (To < Gear - 1 && Rpm * Ratio(To) / Ratio(Gear) > S.RatedRpm) ++To;
+			}
+			BeginShift(std::max(1, To), SpeedMs);
+		}
+	}
+
+	ForceTorque Vehicle::Step(const BodyState& Body, const DriverInput& In, const GroundFn& Ground, double Dt)
+	{
+		ForceTorque Result;
+		if (Dt <= 0.0) return Result;
+		if (bLoadsDirty) { ComputeStaticLoads(); bLoadsDirty = false; }
+
+		// ---------------------------------------------------------------- body state
+		const Mat3& R = Body.R;
+		const V3 Xm = Body.Origin;
+		const V3 V = Body.V;
+		const V3 Wv = Body.W;
+		const double Mass = Body.Mass;
+		const V3 Com = Body.Com;
+		const V3 Up = R.Up, Fwd = R.Fwd, Right = R.Right;
+
+		V3 ForceSum, TorqueSum;
+		auto AddForceAt = [&](const V3& F, const V3& P)
+		{
+			ForceSum += F;
+			TorqueSum += Cross(P - Com, F);
+		};
+
+		// ---------------------------------------------------------------- suspension: trace, spring, damper, bump stop
+		const int32_t NW = static_cast<int32_t>(Wheels.size());
+		std::vector<double> SpringN(NW, 0.0);
+		int32_t Grounded = 0;
+		V3 NormalSum;
+		for (int32_t i = 0; i < NW; ++i)
+		{
+			Wheel& Wh = Wheels[i];
+			const AxleSpec& A = S.Axles[Wh.Axle];
+			const V3 TopLocal(A.X, Wh.Side * A.HalfTrack, A.TyreRadius + A.Travel * 0.5);
+			const V3 Top = Xm + R.Rotate(TopLocal);
+			// the trace starts 0.3 m above the top of travel, so a wheel pushed into the ground still finds it (bump stop)
+			constexpr double Lead = 0.3;
+			const double Len = Lead + A.Travel + A.TyreRadius + 0.05;
+			// a tyre does not feel a hole shorter than its contact patch: three traces along the wheel (the patch is about 0.6 m long) and their mean height
+			constexpr double Foot = 0.3;
+			double DistSum = 0.0;
+			int32_t NHit = 0;
+			V3 PtSum, NrmSum;
+			double MuSum = 0.0;
+			for (int32_t Kf = -1; Kf <= 1; ++Kf)
+			{
+				const V3 Off = Fwd * (Foot * Kf);
+				GroundHit H3;
+				if (Ground(Top + Up * Lead + Off, Top + Up * Lead - Up * Len + Off, H3))
+				{
+					DistSum += H3.Dist; ++NHit;
+					PtSum += H3.Point; NrmSum += H3.Normal; MuSum += H3.Mu;
+				}
+			}
+			const bool bHit = NHit > 0;
+			const double HitDist = bHit ? DistSum / NHit : 0.0;
+			const double PrevC = Wh.Compression;
+			const bool bWasContact = Wh.bContact;
+			if (bHit && HitDist - Lead <= A.Travel + A.TyreRadius)
+			{
+				const double Dist = HitDist - Lead;
+				Wh.Compression = A.Travel - (Dist - A.TyreRadius);      // > Travel: on the bump stop
+				Wh.bContact = true;
+				Wh.Point = PtSum / static_cast<double>(NHit);
+				Wh.Normal = NrmSum.Normalized();
+				Wh.Mu = MuSum / NHit;
+				++Grounded;
+				NormalSum += Wh.Normal;
+			}
+			else
+			{
+				Wh.Compression = 0.0;
+				Wh.bContact = false;
+				Wh.bAnchor = false;
+				Wh.Load = 0.0;
+				continue;
+			}
+
+			// spring sized so the static load sits at half travel; dampers by ratio of critical for the corner mass
+			const double K = Wh.StaticLoad / std::max(0.01, A.Travel * 0.5);
+			const double CornerMass = Wh.StaticLoad / G;
+			const double Crit = 2.0 * std::sqrt(std::max(1.0, K * CornerMass));
+			double CVel;
+			if (bWasContact) CVel = (Wh.Compression - PrevC) / Dt;
+			else
+			{
+				const V3 PV = V + Cross(Wv, Wh.Point - Com);
+				CVel = -Dot(PV, Up);
+			}
+			CVel = Clamp(CVel, -5.0, 5.0);
+			const double Zeta = CVel > 0.0 ? A.DampingBump : A.DampingRebound;
+			double F = K * std::min(Wh.Compression, A.Travel) + Zeta * Crit * CVel;
+			if (Wh.Compression > A.Travel) F += 10.0 * K * (Wh.Compression - A.Travel) + Crit * std::max(0.0, CVel);
+			SpringN[i] = std::max(0.0, F);
+		}
+
+		// anti-roll bars: each axle's left/right compression difference
+		for (size_t a = 0; a < S.Axles.size(); ++a)
+		{
+			const size_t L = a * 2, Rr = a * 2 + 1;
+			if (!Wheels[L].bContact || !Wheels[Rr].bContact) continue;
+			const double K = Wheels[L].StaticLoad / std::max(0.01, S.Axles[a].Travel * 0.5);
+			const double D = S.Axles[a].AntiRoll * K * (Wheels[L].Compression - Wheels[Rr].Compression);
+			SpringN[L] = std::max(0.0, SpringN[L] + D);
+			SpringN[Rr] = std::max(0.0, SpringN[Rr] - D);
+		}
+
+		const V3 GroundUp = Grounded > 0 ? NormalSum.Normalized() : Up;
+		const V3 Along = ProjectOnPlane(Fwd, GroundUp).Normalized();
+		const double Speed = Dot(V, Along);
+		const double Horiz = std::sqrt(Along.X * Along.X + Along.Y * Along.Y);
+		const double GradePct = Horiz > 0.01 ? Along.Z / Horiz * 100.0 : 0.0;
+		double LoadSum = 0.0;
+		for (int32_t i = 0; i < NW; ++i) { Wheels[i].Load = SpringN[i]; LoadSum += SpringN[i]; }
+
+		// ---------------------------------------------------------------- drivetrain (Unity TruckController, simplified)
+		double DriveN = 0.0;
+		double Fuel = 0.0;
+		bool bEngineBrake = false;
+		EngineIn Eng;
+		double Accel = Clamp(In.Throttle, 0.0, 1.0);
+		double BrakePedal = Clamp(In.Brake, 0.0, 1.0);
+		const int32_t NumGears = static_cast<int32_t>(S.GearRatios.size());
+		if (S.bHasEngine && NumGears > 0)
+		{
+			if (In.ForceGear != INT32_MIN) { Gear = std::clamp(In.ForceGear, -1, NumGears); ShiftTimer = 0.0; SinceShift = 10.0; }
+			if (In.ShiftRequest > 0 && ShiftTimer <= 0.0)
+			{
+				if (Gear < 0) { if (std::fabs(Speed) < 1.0) BeginShift(0, Speed); }
+				else if (Gear < NumGears) BeginShift(Gear + 1, Speed);
+			}
+			else if (In.ShiftRequest < 0 && ShiftTimer <= 0.0)
+			{
+				if (Gear > 0) BeginShift(Gear - 1, Speed);
+				else if (Gear == 0 && std::fabs(Speed) < 1.0) BeginShift(-1, Speed);
+			}
+
+			// automatic: holding the brake at a stop selects reverse and the pedals swap (S drives back)
+			if (In.bAutomatic)
+			{
+				const bool bStopped = std::fabs(Speed) < 0.4;
+				const int32_t Start = std::clamp(S.StartGear, 1, NumGears);
+				if (Gear > 0)
+				{
+					StopTimer = (bStopped && BrakePedal > 0.5 && Accel < 0.05) ? StopTimer + Dt : 0.0;
+					if (StopTimer > 0.4) { BeginShift(-1, Speed); StopTimer = 0.0; }
+				}
+				else if (Gear < 0)
+				{
+					StopTimer = (bStopped && Accel > 0.5 && BrakePedal < 0.05) ? StopTimer + Dt : 0.0;
+					if (StopTimer > 0.15) { BeginShift(Start, Speed); StopTimer = 0.0; }
+					std::swap(Accel, BrakePedal);
+				}
+				else if (Accel > 0.5) BeginShift(Start, Speed);
+			}
+
+			if (ShiftTimer > 0.0) ShiftTimer -= Dt;
+			SinceShift += Dt;
+			const bool bShifting = ShiftTimer > 0.0;
+			const double Kmh = std::fabs(Speed) * 3.6;
+			const double Limit = Gear < 0 ? 12.0 : S.GovernorKmh;
+			Fuel = Accel * Clamp((Limit + 1.5 - Kmh) / 2.5, 0.0, 1.0);
+			if (EngineRpm > S.RedlineRpm || bShifting) Fuel = 0.0;
+			if (Gear < 0 && EngineRpm > S.RedlineRpm + 50.0) BrakePedal = std::max(BrakePedal, Clamp((EngineRpm - S.RedlineRpm - 50.0) / 400.0, 0.0, 1.0));
+
+			const double Rat = Ratio(Gear);
+			const double WheelRpm = Speed / (TwoPi * S.DriveRadius) * 60.0;
+			const double DrivenRpm = WheelRpm * Rat;
+			const bool bInGear = Gear != 0 && !bShifting;
+			if (S.bSlipDriveline) EngineRpm = EngineOmega / RpmToRad;
+			// legacy: the clutch slips while the wheels turn the box slower than the engage rpm; slip driveline: the engaged clutch has kept slipping (25 rad/s) for 0.4 s
+			// (the slip while it closes after a shift, ClutchRamp < 1, is not a reason to shift back)
+			if (S.bSlipDriveline) SlipTimer = (bInGear && ClutchRamp >= 1.0 && std::fabs(ClutchSlipRad) >= 25.0) ? SlipTimer + Dt : 0.0;
+			const bool bSlipping = S.bSlipDriveline ? (bInGear && SlipTimer > 0.4) : (bInGear && DrivenRpm < S.ClutchEngageRpm);
+			const bool bEngaged = bInGear && !bSlipping;
+
+			const double BoostTarget = Clamp(Fuel * 1.2, 0.0, 1.0) * Clamp((EngineRpm - S.IdleRpm) / 500.0, 0.0, 1.0);
+			TurboBoost = S.bTurbo ? MoveToward(TurboBoost, BoostTarget, Dt / std::max(0.05, S.TurboLag)) : 1.0;
+			const double MaxT = MaxTorque(EngineRpm) * (S.bTurbo ? Lerp(S.TurboOffTorque, 1.0, TurboBoost) : 1.0);
+			const double Combustion = MaxT * Fuel;
+			const double RpmNorm = Clamp((EngineRpm - S.IdleRpm) / (S.RedlineRpm - S.IdleRpm), 0.0, 1.0);
+			const double Friction = S.PeakTorqueNm * S.FrictionTorqueFraction * (0.25 + 0.75 * RpmNorm) * (1.0 - Fuel);
+			const int32_t EBLevel = (In.bAutoEngineBrake && BrakePedal > 0.1) ? S.EngineBrakeLevels : std::clamp(In.EngineBrakeLevel, 0, S.EngineBrakeLevels);
+			bEngineBrake = EBLevel > 0 && bEngaged && Fuel < 0.05 && EngineRpm > S.IdleRpm + 150.0;
+			const double Exhaust = bEngineBrake ? S.PeakTorqueNm * S.ExhaustBrakeTorqueFraction * EBLevel / std::max(1, S.EngineBrakeLevels) * Clamp(EngineRpm / S.RatedRpm, 0.0, 1.0) : 0.0;
+
+			if (S.bSlipDriveline)
+			{
+				// the engine is a state with inertia (EngineOmega): its net torque goes into the implicit solve with the clutch, the differentials and the wheels (StepSlipWheels)
+				double Te = Combustion - Friction - Exhaust;
+				if (EngineRpm < S.IdleRpm + 30.0)        // idle governor: holds the idle against the friction and lifts a lugging engine
+					Te += Friction * Clamp((S.IdleRpm + 30.0 - EngineRpm) / 30.0, 0.0, 1.0) + Clamp((S.IdleRpm - EngineRpm) / 50.0, 0.0, 1.0) * 0.6 * S.PeakTorqueNm;
+				Eng.Te = Te; Eng.Ratio = Rat; Eng.bInGear = bInGear; Eng.Fuel = Fuel;
+				ClutchRamp = bShifting ? 0.0 : std::min(1.0, ClutchRamp + Dt / 0.35);
+			}
+			else
+			{
+				double Crank = 0.0;
+				if (bEngaged)
+				{
+					EngineRpm = std::max(DrivenRpm, S.IdleRpm * 0.9);
+					Crank = Combustion - Friction - Exhaust;
+				}
+				else
+				{
+					const double Target = bSlipping ? Lerp(S.IdleRpm, S.ClutchEngageRpm + 250.0, Fuel)
+						: (bShifting && Gear != 0) ? Clamp(DrivenRpm, S.IdleRpm, S.RedlineRpm)
+						: Lerp(S.IdleRpm, S.RedlineRpm * 0.95, Fuel);
+					const double Rate = (S.RedlineRpm - S.IdleRpm) / std::max(0.1, S.RevUpTime);
+					EngineRpm = MoveToward(EngineRpm, Target, Dt * Rate * (Target > EngineRpm ? 1.0 : 0.7));
+					Crank = bSlipping ? Combustion : 0.0;
+				}
+				DriveN = bInGear ? Crank * Rat * S.DrivetrainEfficiency / S.DriveRadius : 0.0;
+			}
+
+			// shift decisions see the driver's intent, filtered (Unity: 0.6 s pedal, 0.5 s resistance)
+			const double GravityAlong = Dot(V3(0, 0, -G), Along) * Mass;
+			const double RollingN = S.RollingResistance * LoadSum;
+			const double AeroN = 0.5 * AirDensity * S.DragArea * Speed * Speed;
+			FuelSmooth = Lerp(FuelSmooth, Accel, Clamp(Dt / 0.6, 0.0, 1.0));
+			ResistSmooth = Lerp(ResistSmooth, RollingN + AeroN - GravityAlong, Clamp(Dt / 0.5, 0.0, 1.0));
+			if (In.bAutomatic && Gear > 0 && !bShifting) AutoShift(Accel, S.bSlipDriveline ? EngineRpm : (bEngaged ? DrivenRpm : 0.0), bEngaged, ResistSmooth, Mass, Speed, BrakePedal);
+		}
+
+		// ---------------------------------------------------------------- brakes: air lag, load-shared service, parking
+		const double ApplyRate = 1.0 / std::max(0.02, S.BrakeApplyTime);
+		BrakeApplied = MoveToward(BrakeApplied, BrakePedal, Dt * (BrakePedal > BrakeApplied ? ApplyRate : ApplyRate * 1.6));
+		const double ServiceTotal = BrakeApplied * S.MaxBrakeDecelG * G * Mass;
+		const double ParkingTotal = In.bParkingBrake ? S.ParkingBrakeG * G * Mass : 0.0;
+		double ParkLoad = 0.0;
+		int32_t NDrivenGrounded = 0;
+		for (int32_t i = 0; i < NW; ++i)
+		{
+			if (!Wheels[i].bContact) continue;
+			if (S.Axles[Wheels[i].Axle].bParkingBrake) ParkLoad += Wheels[i].Load;
+			if (S.Axles[Wheels[i].Axle].bDriven) ++NDrivenGrounded;
+		}
+
+		// ---------------------------------------------------------------- contact patches (both tyre models use them)
+		const double SteerIn = Clamp(In.Steer, -1.0, 1.0);
+		double BrakeOut = 0.0;
+		bool bAnySpin = false, bAnyLock = false;
+		std::vector<Patch> Patches(NW);
+		std::vector<double> BrakeForce(NW, 0.0);
+		for (int32_t i = 0; i < NW; ++i)
+		{
+			Wheel& Wh = Wheels[i];
+			const AxleSpec& A = S.Axles[Wh.Axle];
+			Patch& Pa = Patches[i];
+			Pa.Radius = A.TyreRadius;
+			// steering with Ackermann: the inner wheel turns more
+			Wh.SteerRad = 0.0;
+			if (A.bSteered && std::fabs(SteerIn) > 1e-3)
+			{
+				const double Delta = Deg2Rad(A.MaxSteerDeg) * SteerIn;
+				const double Rt = S.SteerWheelbase / std::tan(std::fabs(Delta));
+				const bool bInner = (Delta > 0.0) == (Wh.Side > 0.0);
+				Wh.SteerRad = Sign(Delta) * std::atan(S.SteerWheelbase / std::max(0.5, Rt + (bInner ? -A.HalfTrack : A.HalfTrack)));
+			}
+			if (!Wh.bContact) continue;
+			Pa.bContact = true;
+			Pa.N = Wh.Normal;
+			const V3 HeadBody = Fwd * std::cos(Wh.SteerRad) + Right * std::sin(Wh.SteerRad);
+			Pa.F = ProjectOnPlane(HeadBody, Pa.N).Normalized();
+			Pa.Rt = Cross(Pa.N, Pa.F);
+			const V3 PV = V + Cross(Wv, Wh.Point - Com);
+			Pa.VLong = Dot(PV, Pa.F);
+			Pa.VLat = Dot(PV, Pa.Rt);
+			Pa.Load = Wh.Load;
+			Pa.N0 = std::max(1.0, Wh.StaticLoad);
+			Pa.MuN = S.TyreGrip * Wh.Mu * Clamp(1.0 - S.LoadSensitivity * (Wh.Load / Pa.N0 - 1.0), 0.5, 1.3) * Wh.Load;
+			BrakeForce[i] = (LoadSum > 0.0 ? ServiceTotal * Wh.Load / LoadSum : 0.0) + ((A.bParkingBrake && ParkLoad > 0.0) ? ParkingTotal * Wh.Load / ParkLoad : 0.0);
+		}
+
+		if (S.bSlipDriveline)
+		{
+			ForceTorque Acc;
+			double DriveForce = 0.0;
+			StepSlipWheels(Body, In, Dt, Patches, BrakeForce, Eng, Acc, bAnySpin, bAnyLock, BrakeOut, DriveForce);
+			ForceSum += Acc.Force;
+			TorqueSum += Acc.Torque;
+			DriveN = DriveForce;
+		}
+		else
+		{
+			// the drive torque goes where the grip is (a locked differential, as the off-road trucks have it): shared by grip, not equally
+			double GripSumDriven = 0.0;
+			for (int32_t i = 0; i < NW; ++i)
+			{
+				const Wheel& Wd = Wheels[i];
+				if (!Wd.bContact || !S.Axles[Wd.Axle].bDriven) continue;
+				const double N0d = std::max(1.0, Wd.StaticLoad);
+				GripSumDriven += S.TyreGrip * Wd.Mu * Clamp(1.0 - S.LoadSensitivity * (Wd.Load / N0d - 1.0), 0.5, 1.3) * Wd.Load;
+			}
+			for (int32_t i = 0; i < NW; ++i)
+			{
+				Wheel& Wh = Wheels[i];
+				const AxleSpec& A = S.Axles[Wh.Axle];
+
+				// steering with Ackermann: the inner wheel turns more
+				Wh.SteerRad = 0.0;
+				if (A.bSteered && std::fabs(SteerIn) > 1e-3)
+				{
+					const double Delta = Deg2Rad(A.MaxSteerDeg) * SteerIn;
+					const double Rt = S.SteerWheelbase / std::tan(std::fabs(Delta));
+					const bool bInner = (Delta > 0.0) == (Wh.Side > 0.0);
+					Wh.SteerRad = Sign(Delta) * std::atan(S.SteerWheelbase / std::max(0.5, Rt + (bInner ? -A.HalfTrack : A.HalfTrack)));
+				}
+
+				const double Radius = A.TyreRadius;
+				if (!Wh.bContact)
+				{
+					Wh.bLocked = false; Wh.bSpinning = false; Wh.SlipAngle = 0.0;
+					Wh.SpinAngle += Dot(V, Fwd) / Radius * Dt;
+					continue;
+				}
+
+				const V3 N = Wh.Normal;
+				const V3 HeadBody = Fwd * std::cos(Wh.SteerRad) + Right * std::sin(Wh.SteerRad);
+				const V3 F = ProjectOnPlane(HeadBody, N).Normalized();
+				const V3 Rt = Cross(N, F);
+				const V3 PV = V + Cross(Wv, Wh.Point - Com);
+				const double VLong = Dot(PV, F);
+				const double VLat = Dot(PV, Rt);
+				const double Load = Wh.Load;
+				const double N0 = std::max(1.0, Wh.StaticLoad);
+				const double Mu = S.TyreGrip * Wh.Mu * Clamp(1.0 - S.LoadSensitivity * (Load / N0 - 1.0), 0.5, 1.3);
+				const double MuN = Mu * Load;
+				const double WheelMass = std::max(50.0, Wh.StaticLoad / G);
+
+				// longitudinal demands
+				double DriveF = 0.0;
+				if (A.bDriven && NDrivenGrounded > 0) DriveF = GripSumDriven > 1.0 ? DriveN * MuN / GripSumDriven : DriveN / NDrivenGrounded;
+				double BrakeCap = LoadSum > 0.0 ? ServiceTotal * Load / LoadSum : 0.0;
+				if (A.bParkingBrake && ParkLoad > 0.0) BrakeCap += ParkingTotal * Load / ParkLoad;
+				const double RollF = S.RollingResistance * Load;
+				bool bLocked = false;
+				if (S.bABS) BrakeCap = std::min(BrakeCap, 0.95 * MuN);
+				else if (BrakeCap > 0.95 * MuN && std::fabs(VLong) > 1.0) bLocked = true;
+
+				// side force: slip curve at speed
+				const double Alpha = std::atan2(VLat, std::max(std::fabs(VLong), 1.0));
+				Wh.SlipAngle = Alpha;
+				double LatSlip = -MuN * std::sin(S.SlipC * std::atan(S.SlipB * Alpha));
+				if (bLocked) LatSlip *= 0.25;
+
+				double LongMove;
+				if (bLocked) LongMove = -Sign(VLong) * 0.75 * MuN;
+				else
+				{
+					const double Hold = BrakeCap + RollF;
+					LongMove = DriveF - Sign(VLong) * std::min(Hold, WheelMass * std::fabs(VLong) / Dt);
+				}
+
+				// low speed: the contact patch sticks (spring + damper to an anchor), so a parked truck neither creeps nor shimmers; blended out between 0.5 and 1.5 m/s
+				const double Blend = SmoothStep01(0.5, 1.5, std::fabs(VLong));
+				double LatF = LatSlip, LongF = LongMove;
+				if (Blend < 1.0)
+				{
+					if (!Wh.bAnchor) { Wh.Anchor = Wh.Point; Wh.bAnchor = true; }
+					V3 D = ProjectOnPlane(Wh.Point - Wh.Anchor, N);
+					double DLong = Dot(D, F), DLat = Dot(D, Rt);
+					const double KAnchor = std::max(1000.0, Load) / 0.02;       // 2 cm of give at 1 g
+					const double CAnchor = 2.0 * std::sqrt(KAnchor * WheelMass);
+					const double HoldCap = std::min(BrakeCap + 0.3 * RollF, MuN);
+					if (HoldCap <= 1.0) DLong = 0.0;                               // free-rolling wheel: no longitudinal anchor
+					double AL = -KAnchor * DLat - CAnchor * VLat;
+					double AO = HoldCap > 1.0 ? (-KAnchor * DLong - CAnchor * VLong) : 0.0;
+					if (std::fabs(AL) > MuN) { AL = Sign(AL) * MuN; DLat = -(AL + CAnchor * VLat) / KAnchor; }
+					if (std::fabs(AO) > HoldCap) { AO = Sign(AO) * HoldCap; DLong = -(AO + CAnchor * VLong) / KAnchor; }
+					Wh.Anchor = Wh.Point - F * DLong - Rt * DLat;
+					LatF = Lerp(AL, LatSlip, Blend);
+					const double LongStick = DriveF + AO - (HoldCap > 1.0 ? 0.0 : Sign(VLong) * std::min(RollF, WheelMass * std::fabs(VLong) / Dt));
+					LongF = Lerp(LongStick, LongMove, Blend);
+				}
+				else Wh.bAnchor = false;
+
+				// friction circle; a drive force over the grip spins the wheel
+				const double Tot = std::sqrt(LongF * LongF + LatF * LatF);
+				bool bSpin = false;
+				if (Tot > MuN && Tot > 1.0)
+				{
+					bSpin = std::fabs(DriveF) > 0.5 * MuN && std::fabs(LongF) > 0.5 * Tot && !bLocked;
+					const double Sc = MuN / Tot;
+					LongF *= Sc; LatF *= Sc;
+				}
+				Wh.bLocked = bLocked; Wh.bSpinning = bSpin;
+				bAnySpin |= bSpin; bAnyLock |= bLocked;
+				BrakeOut += std::min(BrakeCap, std::fabs(LongF - DriveF));
+
+				const V3 Total = Up * Wh.Load + F * LongF + Rt * LatF;
+				AddForceAt(Total, Wh.Point);
+
+				// wheel spin for the visuals
+				double Omega = VLong / Radius;
+				if (bLocked) Omega = 0.0;
+				else if (bSpin && S.bHasEngine && Gear != 0) Omega = Sign(DriveF) * std::max(std::fabs(Omega), EngineRpm * RpmToRad / std::max(0.1, std::fabs(Ratio(Gear))));
+				Wh.SpinAngle = std::fmod(Wh.SpinAngle + Omega * Dt, 1000.0 * TwoPi);
+			}
+
+		}
+
+		// aerodynamic drag at the centre of mass
+		if (S.DragArea > 0.0)
+		{
+			const double Vs = V.Size();
+			if (Vs > 0.1) ForceSum += V * (-0.5 * AirDensity * S.DragArea * Vs);
+		}
+
+		// ---------------------------------------------------------------- output
+		SimTime += Dt;
+		++Steps;
+		const V3 AccelW = (V - LastVel) / Dt;
+		LastVel = V;
+		Out.Wheels.resize(NW);
+		for (int32_t i = 0; i < NW; ++i)
+		{
+			const Wheel& Wh = Wheels[i];
+			WheelOut& O = Out.Wheels[i];
+			O.bContact = Wh.bContact; O.Compression = Wh.Compression; O.SteerRad = Wh.SteerRad; O.SpinAngle = Wh.SpinAngle;
+			O.Load = Wh.Load; O.SlipAngle = Wh.SlipAngle; O.bLocked = Wh.bLocked; O.bSpinning = Wh.bSpinning;
+		}
+		Out.SpeedMs = Speed;
+		Out.EngineRpm = EngineRpm;
+		Out.Gear = Gear;
+		Out.bShifting = ShiftTimer > 0.0;
+		Out.DriveN = DriveN;
+		Out.BrakeN = BrakeOut;
+		Out.ResistN = ResistSmooth;
+		Out.GradePct = GradePct;
+		Out.BrakeApplied = BrakeApplied;
+		Out.bWheelspin = bAnySpin;
+		Out.bLocked = bAnyLock;
+		Out.bEngineBrake = bEngineBrake;
+		Out.GroundedWheels = Grounded;
+		Out.MassKg = Mass;
+		Out.SimTime = SimTime;
+		Out.LastDt = Dt;
+		Out.Steps = Steps;
+		Out.AngVelLocal = R.Unrotate(Wv);
+		Out.AccelLocal = R.Unrotate(AccelW);
+		Out.ClutchSlipRpm = ClutchSlipRad / RpmToRad;
+		if (S.bSlipDriveline) Out.EngineRpm = EngineOmega / RpmToRad;
+
+		Result.Force = ForceSum;
+		Result.Torque = TorqueSum;
+		return Result;
+	}
+}

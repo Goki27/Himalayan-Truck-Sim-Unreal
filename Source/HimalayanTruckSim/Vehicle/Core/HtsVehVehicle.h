@@ -1,0 +1,115 @@
+// HtsVeh::Vehicle: one truck's or trailer's wheels, suspension, tyres and drivetrain, stepped once per physics step. Plain C++ (no Unreal types, doubles, SI):
+// the Unreal glue (Vehicle/HtsVehicleSim) hands it the body state and a ground query, applies the returned force and torque to the Chaos particle.
+// The test harness (Tests/VehicleCore) hands it a simulated body and an analytic ground and checks numbers (climbs, braking, hairpins) without the editor.
+#pragma once
+
+#include "Vehicle/Core/HtsVehTypes.h"
+#include "Vehicle/Core/HtsVehTyre.h"
+
+namespace HtsVeh
+{
+	class Vehicle
+	{
+	public:
+		explicit Vehicle(const Spec& InSpec);
+
+		/** Mass the springs are sized for (kg) and the centre of gravity (m, vehicle space). */
+		void SetMassLayout(double MassKg, const V3& CogLocal);
+		/** Extra static load on this vehicle (a trailer's kingpin on the fifth wheel), N at a vehicle-space x (m). */
+		void SetExternalLoad(double Newtons, double XLocal);
+
+		/** One physics step: reads the body, writes nothing to it. */
+		ForceTorque Step(const BodyState& Body, const DriverInput& In, const GroundFn& Ground, double Dt);
+
+		const VehicleOut& Output() const { return Out; }
+		const Spec& GetSpec() const { return S; }
+		int32_t NumWheels() const { return static_cast<int32_t>(Wheels.size()); }
+		/** Hub at rest (half travel), vehicle space, m. */
+		V3 HubRestLocal(int32_t Wheel) const;
+		double WheelRadius(int32_t Wheel) const;
+		/** Full-throttle torque (Nm) at an rpm. */
+		double MaxTorque(double Rpm) const;
+		double Ratio(int32_t Gear) const;
+		/** Static load per wheel from the mass layout (N), for tests and the HUD. */
+		double StaticLoadOfWheel(int32_t Wheel) const { return Wheels[Wheel].StaticLoad; }
+
+	private:
+		struct Wheel
+		{
+			int32_t Axle = 0;
+			double Side = 1.0;          // -1 left, +1 right
+			double Compression = 0.0;
+			bool bContact = false;
+			bool bAnchor = false;
+			V3 Anchor;                  // m, world: where the tyre's contact patch sticks at low speed
+			double SpinAngle = 0.0;
+			double SteerRad = 0.0;
+			double Load = 0.0;
+			double SlipAngle = 0.0;
+			bool bLocked = false, bSpinning = false;
+			// per-step scratch
+			V3 Point, Normal = V3(0, 0, 1);
+			double StaticLoad = 0.0;
+			double Mu = 1.0;
+			// slip driveline
+			double Omega = 0.0;         // rad/s, + = rolling forward
+			double SlipLat = 0.0;       // relaxed tan(slip angle)
+			double Inertia = 22.0;      // kg m^2
+			bool bHeld = false;         // stopped by its brake: the contact patch is anchored
+		};
+
+		/** What a wheel's contact patch looks like this step (computed once, used by both tyre models). */
+		struct Patch
+		{
+			bool bContact = false;
+			V3 F, Rt, N;                // heading, right and normal at the patch
+			double VLong = 0.0, VLat = 0.0;
+			double Load = 0.0, N0 = 1.0, MuN = 0.0, Radius = 0.5;
+		};
+
+		/** The engine side of the slip driveline for this step. */
+		struct EngineIn
+		{
+			double Te = 0.0;            // N m, combustion minus friction minus exhaust brake at the current speed
+			double Ratio = 0.0;         // signed total ratio (gear x final drive); 0 in neutral
+			bool bInGear = false;       // a gear is selected and no shift is running
+			double Fuel = 0.0;
+		};
+
+		void ComputeStaticLoads();
+		/** The slip driveline: implicit engine - clutch - differential - wheel solve and slip-ratio tyres; adds the tyre forces to Acc. */
+		void StepSlipWheels(const BodyState& Body, const DriverInput& In, double Dt, const std::vector<Patch>& Patches, const std::vector<double>& BrakeForce,
+			const EngineIn& Eng, ForceTorque& Acc, bool& bAnySpin, bool& bAnyLock, double& BrakeOut, double& DriveForceOut);
+		void BeginShift(int32_t To, double SpeedMs);
+		void AutoShift(double Fuel, double Rpm, bool bEngaged, double ResistN, double MassKg, double SpeedMs, double BrakePedal);
+		double PullAt(int32_t G, double Rpm) const;
+
+		Spec S;
+		std::vector<Wheel> Wheels;
+
+		// mass layout
+		double LayoutMass = 10000.0;
+		V3 LayoutCog = V3(0, 0, 1);
+		double ExternalLoadN = 0.0, ExternalLoadX = 0.0;
+		bool bLoadsDirty = true;
+
+		// drivetrain state
+		int32_t Gear = 2;
+		double ShiftTimer = 0.0, SinceShift = 10.0;
+		double EngineRpm = 600.0;
+		double EngineOmega = 0.0;       // rad/s (slip driveline)
+		double ClutchRamp = 1.0;        // 0..1, torque capacity after a shift
+		double ClutchSlipRad = 0.0;     // rad/s, engine minus gearbox input
+		double SlipTimer = 0.0;         // s the engaged clutch has been slipping
+		double EngineInertia = 8.0;
+		TyreParams Tyre;
+		double TurboBoost = 0.0;
+		double BrakeApplied = 0.0;
+		double FuelSmooth = 0.0, ResistSmooth = 0.0, AccelAvg = 0.0, LastSpeed = 0.0;
+		double StopTimer = 0.0;
+		double SimTime = 0.0;
+		int64_t Steps = 0;
+		V3 LastVel;
+		VehicleOut Out;
+	};
+}

@@ -1,0 +1,2 @@
+route_base_cogfix_old_sim.log: autopilot route, 3.08 km of real roads from the state road west of Haldwani (scratch/run_route_test.sh uk60 517 4197 3100 2 12), Yak flatbed, OLD sim (demand model), centre of gravity corrected (front share 0.37) - 603 s, 1 stuck (a scenery StaticMeshActor at the hairpin apex, s 1939), pitch anomalies 87.
+Before the correction (DRIVING.md, 2026-10-22 morning, uk32 roads, same route): 499 s, 3 stuck places (31-35 % grade, hairpin), pitch anomalies 1618.

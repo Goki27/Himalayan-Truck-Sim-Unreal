@@ -1,0 +1,251 @@
+// The slip driveline of the vehicle core (Vehicle::StepSlipWheels): wheel angular velocities, engine inertia, clutch, differentials and slip-ratio tyres.
+// Structure after Jolt's WheeledVehicleController (one implicit solve of engine + clutch + wheels per step, brake torque that can stop a wheel but not turn it round) and
+// KinetiForge (slip ratio with a floor speed, relaxation of the slip angle, a patch anchor at low speed); tyre curve and numbers in HtsVehTyre.h (Chrono TMeasy truck set).
+// Equations of one step (dt): engine   (Ie/dt + S) we - S G sum(w_k wk) = Ie we0/dt + Te
+//                             wheel k  (Ik/dt + R ck)(wk - wk0) = Tk - Tb_k - Trr_k - R Fx0_k   with Tk = w_k G eta S (we - G sum(w_j wj)) (+ locked-differential couplings)
+// where the tyre force is linearised as Fx = Fx0 + ck (wk - wk0). The clutch torque is clamped to its capacity (then it is a fixed torque and the system is solved again).
+#include "Vehicle/Core/HtsVehVehicle.h"
+
+namespace HtsVeh
+{
+	namespace
+	{
+		/** Solves A x = b (n x n, row-major) by Gaussian elimination with partial pivoting, the solution replaces b; false when singular. */
+		bool SolveDense(std::vector<double>& A, std::vector<double>& B, int N)
+		{
+			for (int C = 0; C < N; ++C)
+			{
+				int Piv = C;
+				for (int R = C + 1; R < N; ++R) if (std::fabs(A[R * N + C]) > std::fabs(A[Piv * N + C])) Piv = R;
+				if (std::fabs(A[Piv * N + C]) < 1e-12) return false;
+				if (Piv != C) { for (int K = 0; K < N; ++K) std::swap(A[C * N + K], A[Piv * N + K]); std::swap(B[C], B[Piv]); }
+				for (int R = C + 1; R < N; ++R)
+				{
+					const double F = A[R * N + C] / A[C * N + C];
+					if (F == 0.0) continue;
+					for (int K = C; K < N; ++K) A[R * N + K] -= F * A[C * N + K];
+					B[R] -= F * B[C];
+				}
+			}
+			for (int R = N - 1; R >= 0; --R)
+			{
+				double Sum = B[R];
+				for (int K = R + 1; K < N; ++K) Sum -= A[R * N + K] * B[K];
+				B[R] = Sum / A[R * N + R];
+			}
+			return true;
+		}
+	}
+
+	void Vehicle::StepSlipWheels(const BodyState& Body, const DriverInput& In, double Dt, const std::vector<Patch>& Patches, const std::vector<double>& BrakeForce,
+		const EngineIn& Eng, ForceTorque& Acc, bool& bAnySpin, bool& bAnyLock, double& BrakeOut, double& DriveForceOut)
+	{
+		const int32_t NW = static_cast<int32_t>(Wheels.size());
+		const V3 Com = Body.Com;
+
+		// ---- the tyre at the current wheel speed, linearised for the implicit step: F = F0 + c (omega - omega0)
+		struct Lin { double Fx0 = 0.0, C = 0.0, Tb = 0.0, Trr = 0.0, Vd = 1.0; bool bDriven = false; };
+		std::vector<Lin> L(NW);
+		int32_t NDrivenTotal = 0;
+		for (int32_t i = 0; i < NW; ++i)
+		{
+			Wheel& Wh = Wheels[i];
+			const AxleSpec& A = S.Axles[Wh.Axle];
+			const Patch& P = Patches[i];
+			Lin& Li = L[i];
+			Li.bDriven = A.bDriven && S.bHasEngine;
+			if (Li.bDriven) ++NDrivenTotal;
+			Li.Tb = BrakeForce[i] * P.Radius;
+			if (!P.bContact) continue;
+			Li.Vd = std::max(std::fabs(P.VLong), S.TyreSlipFloor);
+			const double Kappa = (Wh.Omega * P.Radius - P.VLong) / Li.Vd;
+			const double TanRaw = P.VLat / Li.Vd;
+			// lateral relaxation: the slip angle the tyre feels follows the real one over a rolling distance (implicit form)
+			const double Rel = S.TyreRelaxation > 1e-3 ? Clamp(std::max(std::fabs(P.VLong), 0.5) * Dt / S.TyreRelaxation, 0.0, 1.0) : 1.0;
+			Wh.SlipLat = (Wh.SlipLat + Rel * TanRaw) / (1.0 + Rel);
+			const TyreForce T = EvalTyre(Tyre, P.MuN, Kappa, Wh.SlipLat);
+			Li.Fx0 = T.Fx;
+			const double KEff = std::max(T.DFxDKappa, 0.02 * P.MuN / Tyre.PeakSlipLong);
+			Li.C = KEff * P.Radius / Li.Vd;
+			Li.Trr = S.RollingResistance * P.Load * P.Radius * std::tanh(Wh.Omega / 0.5);
+		}
+		// the wheels' share of the shaft torque is fixed by the layout (every driven wheel 1 / N); a held wheel just absorbs its share in its brake
+		const double W1 = NDrivenTotal > 0 ? 1.0 / NDrivenTotal : 0.0;
+		const double G = Eng.Ratio;
+		const double Eta = S.DrivetrainEfficiency;
+		const double PeakT = std::max(1.0, S.PeakTorqueNm);
+		const double ClutchS = S.bHasEngine && Eng.bInGear && G != 0.0 ? (S.ClutchStrength > 0.0 ? S.ClutchStrength : PeakT) : 0.0;
+		const double RpmNow = EngineOmega / RpmToRad;
+		const double Ce = SmoothStep01(S.IdleRpm + 50.0, S.ClutchEngageRpm + 250.0, RpmNow);
+		const double TCap = S.bHasEngine && Eng.bInGear ? S.ClutchCapacity * PeakT * Ce * ClutchRamp : 0.0;
+		const double KLock = 4.0 * (Wheels.empty() ? 22.0 : Wheels[0].Inertia) / Dt;       // stiff but implicit-stable coupling of a locked differential
+
+		// brakes can stop a wheel, not turn it round: a wheel that comes to rest under its brake is held (its contact patch anchored)
+		std::vector<char> Held(NW, 0);
+		for (int32_t i = 0; i < NW; ++i)
+			if (L[i].Tb > 1.0 && std::fabs(Wheels[i].Omega) < 0.3 && std::fabs(Patches[i].VLong) < 0.8) Held[i] = 1;
+
+		std::vector<double> OmegaNew(NW, 0.0);
+		double EngineNew = EngineOmega;
+		double ClutchT = 0.0;
+		for (int Pass = 0; Pass < 3; ++Pass)
+		{
+			// driven wheels that take part in the solve
+			std::vector<int32_t> D;
+			for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven && !Held[i]) D.push_back(i);
+			const int N = static_cast<int>(D.size()) + 1;
+			auto SolveWith = [&](double Sc, bool bFixedTc, double TcFixed, std::vector<double>& X)
+			{
+				std::vector<double> A(static_cast<size_t>(N) * N, 0.0), B(N, 0.0);
+				A[0] = EngineInertia / Dt + Sc;
+				B[0] = EngineInertia * EngineOmega / Dt + Eng.Te - (bFixedTc ? TcFixed : 0.0);
+				for (int K = 1; K < N; ++K)
+				{
+					const int32_t I = D[K - 1];
+					const Wheel& Wh = Wheels[I];
+					const double Diag = Wh.Inertia / Dt + Patches[I].Radius * L[I].C;
+					A[K * N + K] += Diag;
+					const double Sb = std::fabs(Wh.Omega) > 0.05 ? Sign(Wh.Omega) : Sign(Patches[I].VLong);
+					B[K] = Diag * Wh.Omega - Sb * L[I].Tb - L[I].Trr - Patches[I].Radius * L[I].Fx0;
+					if (bFixedTc) B[K] += W1 * G * Eta * TcFixed;
+					else
+					{
+						A[K * N + 0] -= W1 * G * Eta * Sc;
+						for (int J = 1; J < N; ++J) A[K * N + J] += W1 * G * Eta * Sc * G * W1;
+						A[0 * N + K] -= Sc * G * W1;
+					}
+				}
+				// locked differentials: stiff coupling of the two wheels of an axle (and of the two driven axles' wheels)
+				auto Couple = [&](int KA, int KB, double Kc) { A[KA * N + KA] += Kc; A[KB * N + KB] += Kc; A[KA * N + KB] -= Kc; A[KB * N + KA] -= Kc; };
+				if (In.bDiffLock)
+				{
+					for (int K = 1; K < N; ++K)
+						for (int J = K + 1; J < N; ++J)
+							if (Wheels[D[K - 1]].Axle == Wheels[D[J - 1]].Axle) Couple(K, J, KLock);
+				}
+				if (In.bInterAxleLock)
+				{
+					for (int K = 1; K < N; ++K)
+						for (int J = K + 1; J < N; ++J)
+							if (Wheels[D[K - 1]].Axle != Wheels[D[J - 1]].Axle) Couple(K, J, KLock * 0.5);
+				}
+				X = B;
+				return SolveDense(A, X, N);
+			};
+			std::vector<double> X;
+			bool bOk = SolveWith(ClutchS, false, 0.0, X);
+			if (bOk)
+			{
+				double Wp = 0.0;
+				for (int K = 1; K < N; ++K) Wp += W1 * X[K];
+				ClutchT = ClutchS * (X[0] - G * Wp);
+				if (std::fabs(ClutchT) > TCap)
+				{
+					ClutchT = Sign(ClutchT) * TCap;
+					bOk = SolveWith(0.0, true, ClutchT, X);
+				}
+			}
+			if (!bOk)
+			{
+				// singular: leave the speeds as they are this step
+				X.assign(N, 0.0);
+				X[0] = EngineOmega;
+				for (int K = 1; K < N; ++K) X[K] = Wheels[D[K - 1]].Omega;
+				ClutchT = 0.0;
+			}
+			EngineNew = X[0];
+			for (int K = 1; K < N; ++K) OmegaNew[D[K - 1]] = X[K];
+			// the wheels outside the solve: free or braked, each on its own
+			for (int32_t i = 0; i < NW; ++i)
+			{
+				if (L[i].bDriven && !Held[i]) continue;
+				if (Held[i]) { OmegaNew[i] = 0.0; continue; }
+				const Wheel& Wh = Wheels[i];
+				const double Diag = Wh.Inertia / Dt + Patches[i].Radius * L[i].C;
+				const double Sb = std::fabs(Wh.Omega) > 0.05 ? Sign(Wh.Omega) : Sign(Patches[i].VLong);
+				OmegaNew[i] = (Diag * Wh.Omega - Sb * L[i].Tb - L[i].Trr - Patches[i].Radius * L[i].Fx0) / Diag;
+			}
+			// brake overshoot: a braked wheel that crossed zero is held; a held wheel is released when its drive share beats the brake
+			bool bChanged = false;
+			for (int32_t i = 0; i < NW; ++i)
+			{
+				const Wheel& Wh = Wheels[i];
+				if (!Held[i])
+				{
+					if (L[i].Tb > 1.0 && Wh.Omega * OmegaNew[i] <= 0.0 && std::fabs(Wh.Omega) < 2.0 && std::fabs(Patches[i].VLong) < 1.5) { Held[i] = 1; bChanged = true; }
+				}
+				else if (L[i].bDriven)
+				{
+					const double Share = W1 * G * Eta * ClutchT;
+					if (std::fabs(Share) > L[i].Tb * 1.02) { Held[i] = 0; bChanged = true; }
+				}
+				else if (L[i].Tb < 1.0) { Held[i] = 0; bChanged = true; }
+			}
+			if (!bChanged) break;
+		}
+
+		// ---- apply: engine state, wheel speeds, forces at the patches
+		EngineOmega = std::max(0.0, EngineNew);
+		double Wp = 0.0;
+		for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven) Wp += W1 * OmegaNew[i];
+		ClutchSlipRad = EngineOmega - G * Wp;
+		DriveForceOut = G != 0.0 ? ClutchT * G * Eta / S.DriveRadius : 0.0;
+		bAnySpin = false;
+		bAnyLock = false;
+		for (int32_t i = 0; i < NW; ++i)
+		{
+			Wheel& Wh = Wheels[i];
+			const Patch& P = Patches[i];
+			Wh.bHeld = Held[i] != 0;
+			Wh.Omega = OmegaNew[i];
+			if (!P.bContact)
+			{
+				Wh.bLocked = false; Wh.bSpinning = false; Wh.SlipAngle = 0.0;
+				Wh.SpinAngle = std::fmod(Wh.SpinAngle + Wh.Omega * Dt, 1000.0 * TwoPi);
+				continue;
+			}
+			const double Kappa = (Wh.Omega * P.Radius - P.VLong) / L[i].Vd;
+			const TyreForce T = EvalTyre(Tyre, P.MuN, Kappa, Wh.SlipLat);
+			Wh.SlipAngle = std::atan2(P.VLat, std::max(std::fabs(P.VLong), 1.0));
+			double LongF = T.Fx, LatF = T.Fy;
+
+			// low speed: the contact patch sticks (spring + damper to an anchor): a parked truck neither creeps nor shimmers. Blended out between 0.5 and 1.5 m/s.
+			const double Blend = SmoothStep01(0.5, 1.5, std::fabs(P.VLong));
+			const double WheelMass = std::max(50.0, Wh.StaticLoad / Gravity);
+			if (Blend < 1.0)
+			{
+				if (!Wh.bAnchor) { Wh.Anchor = Wh.Point; Wh.bAnchor = true; }
+				const V3 Dd = ProjectOnPlane(Wh.Point - Wh.Anchor, P.N);
+				double DLong = Dot(Dd, P.F), DLat = Dot(Dd, P.Rt);
+				const double KAnchor = std::max(1000.0, P.Load) / 0.02;       // 2 cm of give at 1 g
+				const double CAnchor = 2.0 * std::sqrt(KAnchor * WheelMass);
+				const double HoldCap = Wh.bHeld ? std::min(BrakeForce[i] + 0.3 * S.RollingResistance * P.Load, P.MuN) : 0.0;
+				if (HoldCap <= 1.0) DLong = 0.0;
+				double AL = -KAnchor * DLat - CAnchor * P.VLat;
+				double AO = HoldCap > 1.0 ? (-KAnchor * DLong - CAnchor * P.VLong) : 0.0;
+				if (std::fabs(AL) > P.MuN) { AL = Sign(AL) * P.MuN; DLat = -(AL + CAnchor * P.VLat) / KAnchor; }
+				if (std::fabs(AO) > HoldCap) { AO = Sign(AO) * HoldCap; DLong = -(AO + CAnchor * P.VLong) / KAnchor; }
+				Wh.Anchor = Wh.Point - P.F * DLong - P.Rt * DLat;
+				LatF = Lerp(AL, T.Fy, Blend);
+				if (Wh.bHeld) LongF = Lerp(AO, T.Fx, Blend);
+			}
+			else Wh.bAnchor = false;
+
+			// the friction circle caps the sum of the two
+			const double Tot = std::sqrt(LongF * LongF + LatF * LatF);
+			if (Tot > P.MuN && Tot > 1.0) { const double Sc = P.MuN / Tot; LongF *= Sc; LatF *= Sc; }
+			const bool bSpin = L[i].bDriven && Kappa > 1.3 * Tyre.PeakSlipLong && !Wh.bHeld;
+			const bool bLock = !L[i].bDriven && std::fabs(P.VLong) > 1.0 && std::fabs(Wh.Omega) < 0.05 * std::fabs(P.VLong) / P.Radius;
+			Wh.bSpinning = bSpin;
+			Wh.bLocked = bLock;
+			bAnySpin |= bSpin;
+			bAnyLock |= bLock;
+			BrakeOut += std::min(BrakeForce[i], std::fabs(LongF));
+
+			const V3 Total = P.N * Wh.Load + P.F * LongF + P.Rt * LatF;
+			Acc.Force += Total;
+			Acc.Torque += Cross(Wh.Point - Com, Total);
+			Wh.SpinAngle = std::fmod(Wh.SpinAngle + Wh.Omega * Dt, 1000.0 * TwoPi);
+		}
+	}
+}
