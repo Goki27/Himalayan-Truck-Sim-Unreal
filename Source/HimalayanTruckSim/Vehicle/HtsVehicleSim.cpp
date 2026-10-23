@@ -107,10 +107,10 @@ void FHtsVehicleSim::PushInput(const FHtsDriverInput& In)
 	if (In.ForceGear == INT32_MIN) Input.ForceGear = PendingForce;
 }
 
-void FHtsVehicleSim::RequestTeleport()
+void FHtsVehicleSim::RequestTeleport(float SpeedMs)
 {
 	FScopeLock L(&Lock);
-	bTeleportPending = true;
+	bTeleportPending = true; TeleportSpeed = SpeedMs;
 }
 
 FHtsVehicleOutput FHtsVehicleSim::ReadOutput() const
@@ -139,6 +139,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	HtsVeh::DriverInput In;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HtsWheelTrace), false);
 	bool bTeleported = false;
+	float TeleSpeed = 0.f;
 	{
 		FScopeLock L(&Lock);
 		In.Throttle = Input.Throttle; In.Brake = Input.Brake; In.Steer = Input.Steer;
@@ -146,7 +147,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
 		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter;
-		bTeleported = bTeleportPending; bTeleportPending = false;
+		bTeleported = bTeleportPending; bTeleportPending = false; TeleSpeed = TeleportSpeed;
 		Input.ShiftRequest = 0;
 		Input.ForceGear = INT32_MIN;
 		for (const uint32 Id : IgnoredIds) Params.AddIgnoredActor(Id);
@@ -178,7 +179,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		return true;
 	};
 
-	if (bTeleported) Core.OnTeleport();
+	if (bTeleported) Core.OnTeleport(static_cast<double>(TeleSpeed));
 	const HtsVeh::ForceTorque FT = Core.Step(Body, In, Ground, static_cast<double>(Dt));
 	H->AddForce(Chaos::FVec3(ToFVector(FT.Force) * M2Cm), false);
 	H->AddTorque(Chaos::FVec3(ToFVector(FT.Torque) * M2Cm * M2Cm), false);

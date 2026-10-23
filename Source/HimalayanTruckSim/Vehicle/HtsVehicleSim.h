@@ -89,7 +89,7 @@ public:
 	void SetExternalLoad(float Newtons, float XLocal);
 	void PushInput(const FHtsDriverInput& In);
 	/** The body was put somewhere else (recovery, reset upright): the wheels forget where they were anchored. */
-	void RequestTeleport();
+	void RequestTeleport(float SpeedMs = 0.f);       // SpeedMs: the vehicle was thrown onto the road at this speed (a test hook): the wheels turn with it
 	FHtsVehicleOutput ReadOutput() const;
 
 	int32 NumWheels() const { return NumWheelsCached; }
@@ -124,6 +124,7 @@ private:
 	bool bExternalDirty = false;
 	double ExternalLoadN = 0.0, ExternalLoadX = 0.0;
 	bool bTeleportPending = false;
+	float TeleportSpeed = 0.f;
 	float StepMsAvg = 0.f;
 	bool bSlip = false;
 };

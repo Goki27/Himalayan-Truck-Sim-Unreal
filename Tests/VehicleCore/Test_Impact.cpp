@@ -234,3 +234,25 @@ HTS_TEST(Impact_Hard_Landing_Does_Not_Strand_The_Truck)
 		HTS_CHECK(NewZ > -0.06);
 	}
 }
+
+HTS_TEST(Impact_Start_Speed_Keeps_The_Speed)
+{
+	// the test hook "start_speed" (a hit at 60 km/h in the level): the truck is thrown onto the road at speed and its wheels must turn with the road, not start from rest and brake it
+	for (const bool bWithSpeed : { false, true })
+	{
+		Terrain G = FlatGround();
+		Spec S = MakeKrazSpec(true);
+		Rig R;
+		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0);
+		R.In.bParkingBrake = false;
+		R.In.Throttle = 0.3;
+		R.Run(1.5);
+		R.B.V = V3(16.7, 0.0, 0.0);
+		R.Veh->OnTeleport(bWithSpeed ? 16.7 : 0.0);
+		R.Run(1.0);
+		const double Speed = R.SpeedMs();
+		std::printf("    start speed %s: %.1f m/s one second after the throw (16.7 m/s)\n", bWithSpeed ? "given to the wheels" : "not given", Speed);
+		if (bWithSpeed) HTS_CHECK(Speed > 15.0);
+		else HTS_CHECK(Speed < 14.0);                                  // the control: without the wheel speed the throw is braked at once (this is what the test hook has to avoid)
+	}
+}

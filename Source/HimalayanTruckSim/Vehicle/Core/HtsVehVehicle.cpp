@@ -54,16 +54,22 @@ namespace HtsVeh
 		bLoadsDirty = true;
 	}
 
-	void Vehicle::OnTeleport()
+	void Vehicle::OnTeleport(double SpeedMs)
 	{
 		for (Wheel& W : Wheels)
 		{
-			W.bAnchor = false; W.bHeld = false; W.SlipLat = 0.0; W.Omega = 0.0; W.bContact = false; W.Load = 0.0;
+			W.bAnchor = false; W.bHeld = false; W.SlipLat = 0.0; W.bContact = false; W.Load = 0.0;
+			W.Omega = SpeedMs / std::max(0.1, S.Axles[W.Axle].TyreRadius);                    // the wheels turn with the road when the vehicle is thrown at speed (a test hook), not from rest
 			W.Compression = S.Axles[W.Axle].Travel * 0.5;
 		}
 		LastVel = V3();
 		ShiftTimer = 0.0; SlipTimer = 0.0;
 		bHillHold = false; bHillArmed = true; HillHoldT = 0.0;
+		if (SpeedMs > 1.0 && S.bSlipDriveline && S.bHasEngine && S.DriveRadius > 0.0)
+		{
+			const double GearTotal = Gear > 0 && Gear <= static_cast<int32_t>(S.GearRatios.size()) ? S.GearRatios[Gear - 1] * S.FinalDrive : 0.0;
+			if (GearTotal > 0.0) EngineOmega = std::clamp(SpeedMs / S.DriveRadius * GearTotal, S.IdleRpm * RpmToRad, S.RedlineRpm * RpmToRad);
+		}
 	}
 
 	void Vehicle::SetExternalLoad(double Newtons, double XLocal)

@@ -206,3 +206,95 @@ HTS_TEST(Feel_Engine_Starter_Cannot_Be_Broken_By_Key_Spam)
 	HTS_CHECK(E.Starter());
 	for (int I = 0; I < 1000; ++I) { E.Toggle(); E.Update(0.07); HTS_CHECK(!(E.Starter() && E.Ignition())); }
 }
+
+// ---- the ride on the bumpy road of the real level (editor, 2026-10-24: +-10 degrees of roll at 40 km/h with 2 of 6 wheels on the ground for a moment): cells of 12 m with a step of up to +-5 cm at each joint and a cross slope of up to +-3 %
+namespace
+{
+	struct RoughRoad
+	{
+		std::vector<double> Step, Cross;
+		explicit RoughRoad(uint32_t Seed, int Cells = 40, double StepCm = 5.0, double CrossPct = 3.0)
+		{
+			uint32_t S = Seed;
+			auto Rnd = [&S]() { S = S * 1664525u + 1013904223u; return (static_cast<double>(S >> 8) / 16777216.0) * 2.0 - 1.0; };
+			for (int I = 0; I < Cells; ++I) { Step.push_back(Rnd() * StepCm * 0.01); Cross.push_back(Rnd() * CrossPct * 0.01); }
+		}
+		double Height(double X, double Y) const
+		{
+			double H = 0.0;
+			const double Cell = 12.0;
+			for (size_t I = 0; I < Step.size(); ++I)
+			{
+				const double T = Clamp((X - static_cast<double>(I) * Cell) / 0.3, 0.0, 1.0);
+				const double Sm = T * T * (3.0 - 2.0 * T);
+				H += Step[I] * Sm;
+				if (X >= static_cast<double>(I) * Cell && X < static_cast<double>(I + 1) * Cell) H += Cross[I] * Y;
+			}
+			return H;
+		}
+	};
+
+	struct Ride { double PeakRoll = 0.0, PeakPitch = 0.0, PeakUp = 0.0; int MinGrounded = 6; double AirSeconds = 0.0; };
+
+	/** A straight drive at MetersPerSecond over the rough road for 14 s. */
+	Ride RoughDrive(const Spec& S, uint32_t Seed, double MetersPerSecond, double StepCm = 5.0)
+	{
+		const RoughRoad Road(Seed, 40, StepCm);
+		Terrain G;
+		G.Height = [&Road](double X, double Y) { return Road.Height(X, Y); };
+		Rig R;
+		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 1.0, 0.0, 0.0);
+		R.B.V = V3(MetersPerSecond, 0.0, 0.0);
+		R.In.bParkingBrake = false;
+		Ride Out;
+		for (int I = 0; I < 120 * 14; ++I)
+		{
+			R.In.Throttle = Clamp(0.3 + 0.35 * (MetersPerSecond - R.SpeedMs()), 0.0, 1.0);
+			R.Step();
+			if (I > 120)
+			{
+				Out.PeakRoll = std::max(Out.PeakRoll, std::fabs(R.RollDeg()));
+				Out.PeakPitch = std::max(Out.PeakPitch, std::fabs(R.PitchDeg()));
+				Out.PeakUp = std::max(Out.PeakUp, R.B.V.Z);
+				const int Gr = R.Veh->Output().GroundedWheels;
+				Out.MinGrounded = std::min(Out.MinGrounded, Gr);
+				if (Gr < 4) Out.AirSeconds += R.Dt;
+			}
+		}
+		return Out;
+	}
+}
+
+HTS_TEST(Feel_Bumpy_Road_Does_Not_Throw_The_Truck_Around)
+{
+	double WorstRoll = 0.0, WorstPitch = 0.0, WorstAir = 0.0;
+	for (const bool bFeel : { false, true })
+	{
+		double Roll = 0.0, Pitch = 0.0, Air = 0.0, Up = 0.0;
+		int Min = 6;
+		for (uint32_t Seed = 1; Seed <= 6; ++Seed)
+		{
+			const Ride R = RoughDrive(MakeSpec(bFeel, true), Seed, 11.5);
+			Roll = std::max(Roll, R.PeakRoll); Pitch = std::max(Pitch, R.PeakPitch); Air = std::max(Air, R.AirSeconds); Up = std::max(Up, R.PeakUp); Min = std::min(Min, R.MinGrounded);
+		}
+		std::printf("    %-22s 41 km/h over cells with 5 cm steps: peak roll %.1f deg, peak pitch %.1f deg, peak up %.2f m/s, fewest wheels on the ground %d, seconds with under 4 wheels down %.2f\n", bFeel ? "feel profile" : "proof-sprint numbers", Roll, Pitch, Up, Min, Air);
+		if (bFeel) { WorstRoll = Roll; WorstPitch = Pitch; WorstAir = Air; }
+	}
+	HTS_CHECK(WorstRoll < 6.0);
+	HTS_CHECK(WorstPitch < 6.0);
+	HTS_CHECK(WorstAir < 0.15);
+}
+
+HTS_TEST(Feel_Bumpy_Road_Sensitivity_To_The_Step_Height)
+{
+	for (const double Cm : { 10.0, 15.0, 25.0 })
+	{
+		double Roll = 0.0, Air = 0.0, Up = 0.0; int Min = 6;
+		for (uint32_t Seed = 1; Seed <= 4; ++Seed)
+		{
+			const Ride R = RoughDrive(MakeSpec(true, true), Seed, 11.5, Cm);
+			Roll = std::max(Roll, R.PeakRoll); Air = std::max(Air, R.AirSeconds); Up = std::max(Up, R.PeakUp); Min = std::min(Min, R.MinGrounded);
+		}
+		std::printf("    steps up to %.0f cm at 41 km/h: peak roll %.1f deg, peak up %.2f m/s, fewest wheels down %d, seconds under 4 wheels %.2f\n", Cm, Roll, Up, Min, Air);
+	}
+}

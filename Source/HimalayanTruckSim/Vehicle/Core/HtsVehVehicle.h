@@ -22,7 +22,7 @@ namespace HtsVeh
 		ForceTorque Step(const BodyState& Body, const DriverInput& In, const GroundFn& Ground, double Dt);
 
 		/** The vehicle was put somewhere else (recovery, spawn): the contact anchors and the slip states belong to the old place. */
-		void OnTeleport();
+		void OnTeleport(double SpeedMs = 0.0);   // SpeedMs: the vehicle is thrown onto the road at this forward speed (a test hook): the wheels and the engine turn with it
 
 		const VehicleOut& Output() const { return Out; }
 		const Spec& GetSpec() const { return S; }

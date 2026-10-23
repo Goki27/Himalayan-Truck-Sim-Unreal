@@ -179,6 +179,8 @@ void AHtsTruckPawn::BeginPlay()
 				KeyScript.StableSort([](const FKeyEvent& A, const FKeyEvent& B) { return A.T < B.T; });
 				Root->TryGetStringField(TEXT("log"), LogFile);
 			}
+			double StartSpeedArg = 0.0;
+			if (Root->TryGetNumberField(TEXT("start_speed"), StartSpeedArg)) StartSpeedMs = static_cast<float>(FMath::Clamp(StartSpeedArg, 0.0, 40.0));        // m/s along the heading, a hit test at 60 km/h = 16.7
 			const TArray<TSharedPtr<FJsonValue>>* ObsRows = nullptr;
 			if (Root->TryGetArrayField(TEXT("obstacles"), ObsRows))
 			{
@@ -983,6 +985,14 @@ void AHtsTruckPawn::Tick(float Dt)
 			bGroundReady = true;
 			SetActorLocation(G + FVector(0.0, 0.0, 45.0), false, nullptr, ETeleportType::TeleportPhysics);
 			SetupSim();
+#if !UE_BUILD_SHIPPING
+			if (StartSpeedMs > 0.5f)
+			{
+				// the hit test throws the truck at speed along its heading; the wheels turn with the road (the sim's teleport carries the speed)
+				Hull->SetPhysicsLinearVelocity(GetActorForwardVector() * StartSpeedMs * 100.f);
+				if (Sim.IsValid()) Sim->RequestTeleport(StartSpeedMs);
+			}
+#endif
 			UE_LOG(LogTemp, Log, TEXT("HtsTruck: ground found after %.1f s at z %.1f m"), WaitedForGround, G.Z * 0.01);
 		}
 		return;

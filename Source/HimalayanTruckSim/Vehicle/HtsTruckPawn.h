@@ -206,6 +206,7 @@ private:
 	TArray<FTestObstacle> PendingObstacles;
 	TArray<FVector2D> SpawnedObstaclesM;
 	float ObstacleCheckT = 0.f, ImpactLogT = 0.f, WheelRayLogT = 0.f;
+	float StartSpeedMs = 0.f;                                  // "start_speed": the truck is thrown onto the road at this speed (m/s) when the ground is ready
 	void UpdateTestObstacles(float Dt);
 #endif
 	double ScriptTime = 0.0, LastLog = -10.0;
