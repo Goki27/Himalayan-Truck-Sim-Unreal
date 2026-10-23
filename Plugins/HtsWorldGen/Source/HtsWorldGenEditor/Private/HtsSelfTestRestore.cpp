@@ -46,6 +46,84 @@ namespace
 
 	/** The acceptance tests that the plain roads of these scenarios may fail: their outer ends stop in the open (N06), and a lane ends at a road end (N08, P02). */
 	TSet<FString> Allowed() { return { TEXT("N06"), TEXT("N08"), TEXT("P02") }; }
+
+	/** A course along y = Y from X0 to X1 with a point every 5 m and the height ZAt(x): a road at levels of its own (AddRoad3). */
+	TArray<FVector3d> Levels(double X0, double X1, double Y, const TFunction<double(double)>& ZAt)
+	{
+		TArray<FVector3d> P;
+		const int32 N = FMath::CeilToInt(FMath::Abs(X1 - X0) / 5.0);
+		for (int32 k = 0; k <= N; ++k) { const double X = X0 + (X1 - X0) * k / N; P.Add(FVector3d(X, Y, ZAt(X))); }
+		return P;
+	}
+
+	/** A plan course with a point every 5 m whose height runs evenly from Z0 to Z1 along its length. */
+	TArray<FVector3d> Ramp(const TArray<FVector2d>& Course, double Z0, double Z1)
+	{
+		TArray<FVector2d> P;
+		for (int32 i = 0; i + 1 < Course.Num(); ++i)
+		{
+			const int32 N = FMath::Max(1, FMath::CeilToInt(FVector2d::Distance(Course[i], Course[i + 1]) / 5.0));
+			for (int32 k = (i == 0 ? 0 : 1); k <= N; ++k) P.Add(Course[i] + (Course[i + 1] - Course[i]) * (static_cast<double>(k) / N));
+		}
+		double Len = 0.0;
+		for (int32 i = 0; i + 1 < P.Num(); ++i) Len += FVector2d::Distance(P[i], P[i + 1]);
+		TArray<FVector3d> Out;
+		double At = 0.0;
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			if (i > 0) At += FVector2d::Distance(P[i - 1], P[i]);
+			Out.Add(FVector3d(P[i].X, P[i].Y, Z0 + (Z1 - Z0) * (Len > 1e-9 ? At / Len : 0.0)));
+		}
+		return Out;
+	}
+
+	/** The steepest segment (over 1 m of plan) of the roads of the result that lie between X0 and X1 within 8 m of y = 0. */
+	double SteepestSegment(const FHtsGenerateResult& R, double X0, double X1)
+	{
+		double Worst = 0.0;
+		for (const FHtsRoad& Rd : R.Prepared.Roads)
+		{
+			for (int32 i = 0; i + 1 < Rd.Pts.Num(); ++i)
+			{
+				const FVector3d &A = Rd.Pts[i], &B = Rd.Pts[i + 1];
+				if (A.X < X0 || A.X > X1 || B.X < X0 || B.X > X1 || FMath::Abs(A.Y) > 8.0 || FMath::Abs(B.Y) > 8.0) continue;
+				const double D = FVector2d::Distance(FVector2d(A.X, A.Y), FVector2d(B.X, B.Y));
+				if (D > 1.0) Worst = FMath::Max(Worst, FMath::Abs(B.Z - A.Z) / D);
+			}
+		}
+		return Worst;
+	}
+
+	/** Two pieces of a state highway with 40 m missing between them, the second piece Rise metres higher than the first; the skeleton is the whole highway, its height StepAt(x) (null: flat at the height of the first piece). */
+	FScenario RiseGap(const TCHAR* Name, double Rise, const TFunction<double(double)>& SkeletonZ)
+	{
+		FScenario Sc(Name, TEXT("restore"));
+		Sc.bTransforms = false;
+		AddRoad3(Sc, 1, 1, 7.0, Levels(-300, -20, 0, [](double) { return 100.3; }));
+		AddRoad3(Sc, 2, 1, 7.0, Levels(20, 300, 0, [Rise](double) { return 100.3 + Rise; }));
+		FScenario Sk(TEXT("skeleton"));
+		AddRoad3(Sk, 101, 1, 7.0, Levels(-300, 300, 0, SkeletonZ ? SkeletonZ : TFunction<double(double)>([](double) { return 100.3; })));
+		SetSkeleton(Sc, Sk, { FVector2d(-290, 0), FVector2d(290, 0) });
+		Sc.AllowFail = Allowed();
+		return Sc;
+	}
+
+	/** Two pieces of a state highway with the gap 2 * HalfGap m wide between them, on ground that climbs Rise m across the gap and has a cliff of Step m at x = 0; the pieces and the skeleton (the whole highway) lie on the ground. */
+	FScenario RampGap(const TCHAR* Name, double HalfGap, double Rise, double Step)
+	{
+		FScenario Sc(Name, TEXT("restore"));
+		Sc.bTransforms = false;
+		Sc.Ground = [=](double X, double) { return 100.0 + Rise * FMath::Clamp((X + HalfGap) / (2.0 * HalfGap), 0.0, 1.0) + (X > 0.0 ? Step : 0.0); };
+		AddRoad(Sc, 1, 1, 7.0, Line(FVector2d(-300, 0), FVector2d(-HalfGap, 0)));
+		AddRoad(Sc, 2, 1, 7.0, Line(FVector2d(HalfGap, 0), FVector2d(300, 0)));
+		FScenario Sk(TEXT("skeleton"));
+		Sk.Ground = Sc.Ground;
+		AddRoad(Sk, 101, 1, 7.0, Line(FVector2d(-300, 0), FVector2d(300, 0)));
+		SetSkeleton(Sc, Sk, { FVector2d(-290, 0), FVector2d(290, 0) });
+		Sc.AllowFail = Allowed();
+		Sc.AllowFail.Add(TEXT("N10"));                                                                       // (the climb is the point: steeper than 1.3 x the class grade)
+		return Sc;
+	}
 }
 
 HTS_SCENARIO(restore_joins_two_pieces)
@@ -182,6 +260,67 @@ HTS_SCENARIO(restore_border_end_stays)
 	{
 		C.Expect(R.MeshStats.Restore.EndStretches == 0 && R.MeshStats.Restore.RoadsAdded == 0, FString::Printf(TEXT("%s: nothing was added (%d roads)"), *S.Name, R.MeshStats.Restore.RoadsAdded));
 		ExpectAtLeast(C, S, TEXT("the end was seen at the border"), R.MeshStats.Restore.EndsBorder, 1);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(restore_ladder_detour_left_out)
+{
+	// a highway cut in two pieces, the second 12 m above the first (the skeleton goes on at the height of the first: the road that lies there is the other level of a stacked hairpin), and a lane that joins the pieces
+	// the long way round (640 m for a gap of 40 m): taking the gap back would be a ladder of 12 m over 40 m, and the way round is not long enough to be worth a steep road: the stretch is left out
+	FScenario Sc = RiseGap(TEXT("restore_ladder_detour_left_out"), 12.0, nullptr);
+	AddRoad3(Sc, 3, 3, 5.6, Ramp(Polyline({ FVector2d(-20, 0), FVector2d(-20, -300), FVector2d(20, -300), FVector2d(20, 0) }), 100.3, 112.3));
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		C.Expect(R.MeshStats.Restore.Detours == 0 && R.MeshStats.Restore.RoadsAdded == 0, FString::Printf(TEXT("%s: nothing was taken back (%d detours, %d roads)"), *S.Name, R.MeshStats.Restore.Detours, R.MeshStats.Restore.RoadsAdded));
+		ExpectAtLeast(C, S, TEXT("the stretch was seen and left out as too steep"), R.MeshStats.Restore.TooSteep, 1);
+		C.Expect(!RoadNear(R, 0, 0, 6.0), FString::Printf(TEXT("%s: the gap is left"), *S.Name));
+		C.Expect(Passed(R, TEXT("N29")), FString::Printf(TEXT("%s: every main road belongs to the one network (N29)"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(restore_skeleton_step_pressed)
+{
+	// a gap of 300 m on ground that climbs 30 m across it and has a cliff of 12 m in the middle (the skeleton's profile follows the ground: a step of 12 m within 5 m): the stretch is made and its heights are pressed
+	// down to a grade that can be driven (the 42 m between the two ends are 14 % over the 300 m); the step as it is would be a wall (acceptance N11)
+	FScenario Sc = RampGap(TEXT("restore_skeleton_step_pressed"), 150.0, 30.0, 12.0);
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("a stretch joined the two pieces"), R.MeshStats.Restore.Links, 1);
+		const double Steepest = SteepestSegment(R, -148, 148);
+		C.Expect(Steepest <= 0.25, FString::Printf(TEXT("%s: no segment of the stretch climbs more than 25 %% (%.0f %%)"), *S.Name, 100.0 * Steepest));
+		C.Expect(Passed(R, TEXT("N11")), FString::Printf(TEXT("%s: no step in the height profile (N11)"), *S.Name));
+		C.Expect(Passed(R, TEXT("N29")), FString::Printf(TEXT("%s: every main road belongs to the one network (N29)"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(restore_steep_link_least_steep)
+{
+	// the ground climbs 24 m across a gap of 80 m (30 %: the skeleton climbs with it) and nothing else joins the two pieces: the stretch is the only way, it is made as the least steep road the two ends allow (30 %, not
+	// the 20 % of a road that can choose), by the second pass of the stage
+	FScenario Sc = RampGap(TEXT("restore_steep_link_least_steep"), 40.0, 24.0, 0.0);
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("a stretch joined the two pieces"), R.MeshStats.Restore.Links, 1);
+		const double Steepest = SteepestSegment(R, -38, 38);
+		C.Expect(Steepest <= 0.36, FString::Printf(TEXT("%s: the stretch is as gentle as its ends allow (%.0f %%, at most 36 %%)"), *S.Name, 100.0 * Steepest));
+		C.Expect(Passed(R, TEXT("N29")), FString::Printf(TEXT("%s: every main road belongs to the one network (N29)"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(restore_link_over_limit_stays_open)
+{
+	// the ground climbs 40 m across a gap of 80 m: 50 % is more than any road is made with, the stretch is not made, the break stays and the detectors see it (N29, N30)
+	FScenario Sc = RampGap(TEXT("restore_link_over_limit_stays_open"), 40.0, 40.0, 0.0);
+	Sc.ExpectFail = { TEXT("N29"), TEXT("N30") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		C.Expect(R.MeshStats.Restore.RoadsAdded == 0, FString::Printf(TEXT("%s: nothing was added (%d roads)"), *S.Name, R.MeshStats.Restore.RoadsAdded));
+		ExpectAtLeast(C, S, TEXT("the stretch was seen and left out as too steep"), R.MeshStats.Restore.TooSteep, 1);
+		C.Expect(!RoadNear(R, 0, 0, 6.0), FString::Printf(TEXT("%s: the gap is left"), *S.Name));
 	};
 	return Sc;
 }

@@ -730,6 +730,53 @@ namespace
 		TArray<double> Len;
 	};
 
+	/** The steepest climb over any 10 m (plan) of a polyline, as a fraction. */
+	double MaxGrade10(const TArray<FVector3d>& P)
+	{
+		TArray<double> Cum;
+		Cum.Add(0.0);
+		for (int32 i = 0; i + 1 < P.Num(); ++i) Cum.Add(Cum.Last() + FVector2d::Distance(HtsXy(P[i]), HtsXy(P[i + 1])));
+		double Worst = 0.0;
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			for (int32 j = i + 1; j < P.Num(); ++j)
+			{
+				const double Ds = Cum[j] - Cum[i];
+				if (Ds < 10.0 && j + 1 < P.Num()) continue;
+				if (Ds > 1.0) Worst = FMath::Max(Worst, FMath::Abs(P[j].Z - P[i].Z) / Ds);
+				break;
+			}
+		}
+		return Worst;
+	}
+
+	/** Presses the heights of a stretch down to Opt.MaxGrade with its two ends fixed (RelaxGrades on a network of this one road); false when the climb between the ends is more than the grade allows or a point would have to
+	 *  move farther than Opt.MaxDeltaM: the two contacts of the stretch then lie at two levels of a stacked hairpin and the stretch is a ladder, not a road. */
+	bool PressStretchGrade(TArray<FVector3d>& P, const FHtsRestoreOptions& Opt, bool bMust, double* OutDelta = nullptr, int32* OutWhy = nullptr)
+	{
+		if (Opt.MaxGrade <= 0.0) return true;
+		double Limit = Opt.MaxGrade;
+		if (bMust)                                                           // a link that nothing else replaces: the least steep road its two contacts allow
+		{
+			double Plan = 0.0;
+			for (int32 i = 0; i + 1 < P.Num(); ++i) Plan += FVector2d::Distance(HtsXy(P[i]), HtsXy(P[i + 1]));
+			if (Plan > 1.0) Limit = FMath::Clamp(1.15 * FMath::Abs(P.Last().Z - P[0].Z) / Plan, Opt.MaxGrade, FMath::Max(Opt.MaxGrade, Opt.LinkGrade));
+		}
+		FHtsRoadNetwork One;
+		FHtsRoad R;
+		R.Pts = P;
+		One.Roads.Add(R);
+		FHtsGradeOptions Go;
+		Go.TriggerGrade = Limit; Go.LimitGrade = Limit; Go.MaxDeltaM = bMust ? 2.0 * Opt.MaxDeltaM : Opt.MaxDeltaM;           // (the skeleton's own profile has a step of 20 m or more at some hairpins: a link that must be made may move farther)
+		FHtsGradeStats St;
+		HtsNetworkOps::RelaxGrades(One, Go, St);
+		if (OutDelta) *OutDelta = St.MaxDeltaM;
+		if (St.TooSteep > 0 || St.TooFar > 0) { if (OutWhy) *OutWhy = St.TooSteep > 0 ? 1 : 2; return false; }
+		P = One.Roads[0].Pts;
+		if (MaxGrade10(P) > Limit + 0.05) { if (OutWhy) *OutWhy = 3; return false; }
+		return true;                    // (RelaxGrades looks at segments over 2 m of a road of three points or more: the window catches the short end segments)
+	}
+
 	int32 UfFind(TArray<int32>& Parent, int32 X)
 	{
 		while (Parent[X] != X) { Parent[X] = Parent[Parent[X]]; X = Parent[X]; }
@@ -843,7 +890,7 @@ void HtsNetworkOps::RestoreMainRoads(FHtsRoadNetwork& Net, const FHtsRestoreOpti
 	TArray<FSplitJob> SplitJobs;                                                 // new road ends that lie in the middle of a road of the network: the road is cut there at the end of the call
 
 	// the road(s) of a stretch: Nodes = the skeleton points between two contacts with the network, StartPt / EndPt on the roads they join; the height runs from the one to the other
-	auto Apply = [&](const TArray<int32>& Nodes, const FVector3d& StartPt, double ZsStart, int32 StartRoad, int32 StartSide, const FVector3d& EndPt, double ZsEnd, int32 EndRoad, int32 EndSide) -> double
+	auto Apply = [&](const TArray<int32>& Nodes, const FVector3d& StartPt, double ZsStart, int32 StartRoad, int32 StartSide, const FVector3d& EndPt, double ZsEnd, int32 EndRoad, int32 EndSide, const TCHAR* Kind, bool bSteepOk) -> double
 	{
 		TArray<FVector3d> Pts;
 		TArray<int32> RoadOf;
@@ -859,11 +906,21 @@ void HtsNetworkOps::RestoreMainRoads(FHtsRoadNetwork& Net, const FHtsRestoreOpti
 		}
 		S += FVector2d::Distance(Prev, HtsXy(EndPt));
 		Pts.Add(EndPt); RoadOf.Add(G.Pts[Nodes.Last()].Road); Arc.Add(S);
-		// shortcut: the heights run in a straight line between the heights of the two roads at the contacts, and a contact is the road nearest in plan: at stacked hairpin legs a stretch can join the other level (28 pieces of the
-		// whole map climb more than 40 %, acceptance N11); two tries gave nothing back: a coverage that also asks for the height (12 m: 25 pieces, more metres, and one numbered piece stays cut off) and a contact chosen by height among the roads within 6 m (the same 28 pieces: the right level has no road there); upgrade: restore the missing leg of the hairpin first
+		// the heights follow the skeleton's profile, moved by a straight line from the offset at the one contact to the offset at the other (the heights of the two roads), then pressed down to the grade limit with both ends fixed
+		// (PressStretchGrade). A contact is the road nearest in plan: at stacked hairpin legs it can be the other level (the contacts lie 10-22 m apart in height over a stretch of 20 m: a ladder, 28 pieces of the whole map
+		// climbed over 40 %, acceptance N11); such a stretch is not made when anything drivable does the work, see the two passes below.
+		// shortcut: the right level of such a hairpin has no road and the missing leg is not restored (two tries failed: a coverage that also asks for the height, a contact chosen by height among the roads within 6 m); a
+		// stretch that must be made takes the least steep road the contacts allow (up to LinkGrade: 18 of the 418 stretches of the whole map are over 30 %, each one the only way or a drive round of 19 km or more); upgrade: restore the missing leg of the hairpin first
 		const double E0 = StartPt.Z - ZsStart, E1 = EndPt.Z - ZsEnd;
-		if (!FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_RESTORE_DIR")).IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("restore debug: stretch %.0f m from (%.0f, %.0f) to (%.0f, %.0f): the roads are %.1f m and %.1f m off the heights of the skeleton at the two contacts"), S, StartPt.X, StartPt.Y, EndPt.X, EndPt.Y, E0, E1);
+		const bool bDebugStretch = !FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_RESTORE_DIR")).IsEmpty();
+		double GSkel = 0.0;
+		if (bDebugStretch) { TArray<FVector3d> Sk = Pts; Sk[0].Z = ZsStart; Sk.Last().Z = ZsEnd; GSkel = MaxGrade10(Sk); }
 		for (int32 k = 1; k + 1 < Pts.Num(); ++k) Pts[k].Z += E0 + (E1 - E0) * (S > 1e-6 ? Arc[k] / S : 0.0);
+		const double GBlend = bDebugStretch ? MaxGrade10(Pts) : 0.0;
+		double Delta = 0.0; int32 Why = 0;
+		const bool bDrivable = PressStretchGrade(Pts, Opt, bSteepOk, &Delta, &Why);
+		if (bDebugStretch) UE_LOG(LogHtsWorldGen, Log, TEXT("restore debug: stretch %.0f m (%s) from (%.0f, %.0f) to (%.0f, %.0f): the roads are %.1f m and %.1f m off the heights of the skeleton at the two contacts, grade %.0f %% on the skeleton, %.0f %% blended, %.0f %% as made%s, the contacts lie at %.1f m and %.1f m, moved by %.1f m, why not %d"), S, Kind, StartPt.X, StartPt.Y, EndPt.X, EndPt.Y, E0, E1, GSkel * 100.0, GBlend * 100.0, MaxGrade10(Pts) * 100.0, bDrivable ? TEXT("") : TEXT(" (NOT MADE: too steep)"), StartPt.Z, EndPt.Z, Delta, Why);
+		if (!bDrivable) return -1.0;
 		for (const FVector3d& P : Pts) Used.Add(HtsXy(P));
 		const int32 FreshBefore = Fresh.Num();
 		Stats.RoadsAdded += AddStretchRoads(Fresh, Skel, Pts, RoadOf, Opt, NextUid);
@@ -941,8 +998,21 @@ void HtsNetworkOps::RestoreMainRoads(FHtsRoadNetwork& Net, const FHtsRestoreOpti
 			const int32 Ri = FootRoad[Node];
 			return FootSide[Node] == 0 ? 0.0 : FootSide[Node] == 1 ? Driving.Length(Ri) : ArcOnRoad(Net.Roads[Ri], Foot[Node]);
 		};
-		for (const FCand& C : Sorted)
+		// two passes over the candidates, the shortest first: the first takes only stretches that can be driven (MaxGrade between the heights of their two contacts); the second takes the ones it left out as too steep, by the
+		// least steep road the contacts allow (up to LinkGrade), when they join two components that are still apart or close a drive round of more than SteepDetourM: the only way, after every drivable way has been tried
+		TArray<int32> LeftOut;
+		auto Order = [&](int32 Pass) -> TArray<int32>
 		{
+			TArray<int32> Out;
+			if (Pass == 0) { for (int32 Ci = 0; Ci < Sorted.Num(); ++Ci) Out.Add(Ci); return Out; }
+			Out = LeftOut;                                                                                  // the second pass: the least steep first, so that of several ways between two components the gentlest is taken, not the shortest
+			auto Steepness = [&](int32 Ci) { return FMath::Abs(Foot[Sorted[Ci].Sa].Z - Foot[Sorted[Ci].Sb].Z) / FMath::Max(Sorted[Ci].L, 1.0); };
+			Out.Sort([&](int32 X, int32 Y) { const double Gx = Steepness(X), Gy = Steepness(Y); return Gx < Gy || (Gx == Gy && X < Y); });
+			return Out;
+		};
+		for (int32 Pass = 0; Pass < 2; ++Pass) for (const int32 Ci : Order(Pass))
+		{
+			const FCand& C = Sorted[Ci];
 			if (UfFind(Uf, Lab[C.Sa]) == UfFind(Uf, Lab[C.Sb]) && !Opt.bDetours) { if (bDebug) UE_LOG(LogHtsWorldGen, Log, TEXT("restore debug: candidate %d - %d, %.0f m, near (%.0f, %.0f): already joined"), C.Sa, C.Sb, C.L, G.Pts[C.Na].P.X, G.Pts[C.Na].P.Y); continue; }
 			// the path: contact of the one side, the uncovered points, contact of the other
 			TArray<int32> Path;
@@ -967,12 +1037,13 @@ void HtsNetworkOps::RestoreMainRoads(FHtsRoadNetwork& Net, const FHtsRestoreOpti
 				{
 					const int32 Ra = FootRoad[Path[I0]], Rb = FootRoad[Path[I1]];
 					if (!Opt.bDetours || Ra < 0 || Rb < 0) return;                                  // (a contact on a stretch of this call: the next call sees it as a road)
-					const double Limit = Opt.DetourFactor * L + Opt.DetourM;
+					const double Limit = Pass == 1 ? FMath::Max(Opt.DetourFactor * L + Opt.DetourM, Opt.SteepDetourM) : Opt.DetourFactor * L + Opt.DetourM;
 					if (Driving.Drive(Ra, ArcOf(Path[I0]), Rb, ArcOf(Path[I1]), Limit) <= Limit) return;
 				}
 				TArray<int32> Mid;
 				for (int32 k = I0 + 1; k < I1; ++k) Mid.Add(Path[k]);
-				const double S = Apply(Mid, Foot[Path[I0]], G.Pts[Path[I0]].P.Z, FootRoad[Path[I0]], FootSide[Path[I0]], Foot[Path[I1]], G.Pts[Path[I1]].P.Z, FootRoad[Path[I1]], FootSide[Path[I1]]);
+				const double S = Apply(Mid, Foot[Path[I0]], G.Pts[Path[I0]].P.Z, FootRoad[Path[I0]], FootSide[Path[I0]], Foot[Path[I1]], G.Pts[Path[I1]].P.Z, FootRoad[Path[I1]], FootSide[Path[I1]], bJoined ? TEXT("detour") : TEXT("link"), Pass == 1);
+				if (S < 0.0) { if (Pass == 0) LeftOut.AddUnique(Ci); return; }                                // (too steep to drive: not made yet; the second pass takes it when nothing drivable did)
 				if (bJoined) { ++Stats.Detours; Stats.DetourM += S; }
 				else { Uf[UfFind(Uf, Ca)] = UfFind(Uf, Cb); ++Stats.Links; Stats.LinkM += S; }
 				for (int32 k : Mid) Lab[k] = Ca;
@@ -984,6 +1055,7 @@ void HtsNetworkOps::RestoreMainRoads(FHtsRoadNetwork& Net, const FHtsRestoreOpti
 				if (Start >= 0) Sub(Start, k);
 				Start = k;
 			}
+			if (Pass == 1 && Runs == 0) ++Stats.TooSteep;                                                   // (left out as too steep in the first pass, and the second pass did not need it)
 			if (bDebug) UE_LOG(LogHtsWorldGen, Log, TEXT("restore debug: candidate %d - %d, %.0f m, from (%.0f, %.0f) to (%.0f, %.0f): %d runs, %.0f m"), C.Sa, C.Sb, C.L, G.Pts[Path[0]].P.X, G.Pts[Path[0]].P.Y, G.Pts[Path.Last()].P.X, G.Pts[Path.Last()].P.Y, Runs, Metres);
 		}
 	}
@@ -1070,7 +1142,8 @@ void HtsNetworkOps::RestoreMainRoads(FHtsRoadNetwork& Net, const FHtsRestoreOpti
 			if (L > Opt.LoopMaxM) { ++Stats.EndsTooLong; Note(E, TEXT("too long"), L); continue; }
 			TArray<int32> Mid;
 			for (int32 k = First; k <= Last; ++k) Mid.Add(Path[k]);
-			const double S = Apply(Mid, E.P, G.Pts[S0].P.Z, -1, -1, Foot[Found], G.Pts[Found].P.Z, FootRoad[Found], FootSide[Found]);
+			const double S = Apply(Mid, E.P, G.Pts[S0].P.Z, -1, -1, Foot[Found], G.Pts[Found].P.Z, FootRoad[Found], FootSide[Found], TEXT("end"), false);
+			if (S < 0.0) { ++Stats.TooSteep; Note(E, TEXT("too steep to drive"), L); continue; }
 			for (int32 k : Mid) Lab[k] = MyComp;
 			++Stats.EndStretches;
 			Stats.EndM += S;

@@ -608,6 +608,10 @@ struct HTSWORLDGENCORE_API FHtsRestoreOptions
 	double SkeletonJoinM = 60.0;     // a free end of the skeleton (a way that ends where the other carriageway of the data goes on: the dual-carriageway rule keeps one side, and the two sides do not begin at the same place, 35 m apart at the NH34 north of Haridwar) joins the nearest point of another road this close
 	double EdgeLo = -1.0e30, EdgeHi = 1.0e30, EdgeM = 40.0;   // the landscape square: a road end within EdgeM of its border is the end of the data, not a break
 	double MinPieceM = 1.0;          // a piece of a stretch shorter than this is not made a road of its own
+	double MaxGrade = 0.20;          // the heights of a stretch (its two ends are the heights of the roads it joins) are pressed down to this grade; 0: not at all
+	double MaxDeltaM = 15.0;         // a stretch that cannot be pressed down to MaxGrade, or would have to move a point farther than this (twice this when it is made steep, see LinkGrade), is not made: its two contacts lie at two levels of a stacked hairpin
+	double LinkGrade = 0.40;         // a stretch that is too steep for MaxGrade is made as the least steep road its two contacts allow, up to this grade, when it joins two components that nothing drivable joins ...
+	double SteepDetourM = 1000.0;    // ... or when the drive round it is longer than this (plan metres: about 19 km of the real road) and nothing drivable closes the gap
 };
 
 struct HTSWORLDGENCORE_API FHtsRestoreStats
@@ -622,6 +626,7 @@ struct HTSWORLDGENCORE_API FHtsRestoreStats
 	double EndM = 0.0;
 	int32 EndsBorder = 0, EndsNoWay = 0, EndsNone = 0, EndsTouching = 0, EndsReached = 0, EndsTooLong = 0;
 	int32 RoadsAdded = 0;
+	int32 TooSteep = 0;              // stretches not made: the heights of the two roads they would join lie too far apart for the grade limit
 	double CoveredShare = 0.0;       // share of the skeleton points that a numbered road of the network covers
 	/** Adds the numbers of a second call (the connect step and the ends step run as two calls with the topology repair between them). */
 	void Add(const FHtsRestoreStats& O)
@@ -629,12 +634,12 @@ struct HTSWORLDGENCORE_API FHtsRestoreStats
 		if (SkeletonRoads == 0) { SkeletonRoads = O.SkeletonRoads; Components = O.Components; CoveredShare = O.CoveredShare; }
 		Candidates += O.Candidates; Links += O.Links; LinkM += O.LinkM; Detours += O.Detours; DetourM += O.DetourM; Ends += O.Ends; EndStretches += O.EndStretches; EndM += O.EndM;
 		EndsBorder += O.EndsBorder; EndsNoWay += O.EndsNoWay; EndsNone += O.EndsNone; EndsTouching += O.EndsTouching; EndsReached += O.EndsReached; EndsTooLong += O.EndsTooLong;
-		RoadsAdded += O.RoadsAdded;
+		RoadsAdded += O.RoadsAdded; TooSteep += O.TooSteep;
 	}
 	FString ToString() const
 	{
-		return FString::Printf(TEXT("%d skeleton roads, %.0f %% covered, %d components; connect: %d candidates, %d stretches joined components (%.0f m), %d closed a long detour (%.0f m); ends: %d looked at, %d took a stretch (%.0f m), %d at the border, %d where the skeleton ends too, %d without a continuation, %d touching a road, %d reached by a stretch already, %d continuations too long; %d roads added"),
-			SkeletonRoads, 100.0 * CoveredShare, Components, Candidates, Links, LinkM, Detours, DetourM, Ends, EndStretches, EndM, EndsBorder, EndsNoWay, EndsNone, EndsTouching, EndsReached, EndsTooLong, RoadsAdded);
+		return FString::Printf(TEXT("%d skeleton roads, %.0f %% covered, %d components; connect: %d candidates, %d stretches joined components (%.0f m), %d closed a long detour (%.0f m); ends: %d looked at, %d took a stretch (%.0f m), %d at the border, %d where the skeleton ends too, %d without a continuation, %d touching a road, %d reached by a stretch already, %d continuations too long; %d roads added, %d stretches left out as too steep"),
+			SkeletonRoads, 100.0 * CoveredShare, Components, Candidates, Links, LinkM, Detours, DetourM, Ends, EndStretches, EndM, EndsBorder, EndsNoWay, EndsNone, EndsTouching, EndsReached, EndsTooLong, RoadsAdded, TooSteep);
 	}
 };
 

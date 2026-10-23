@@ -112,6 +112,10 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	FParse::Value(*Params, TEXT("RestoreDetour="), O.Mesher.Restore.DetourM);
 	FParse::Value(*Params, TEXT("RestoreCover="), O.Mesher.Restore.CoverM);
 	FParse::Value(*Params, TEXT("RestoreLoop="), O.Mesher.Restore.LoopMaxM);
+	FParse::Value(*Params, TEXT("RestoreGrade="), O.Mesher.Restore.MaxGrade);
+	FParse::Value(*Params, TEXT("RestoreDelta="), O.Mesher.Restore.MaxDeltaM);
+	FParse::Value(*Params, TEXT("RestoreLinkGrade="), O.Mesher.Restore.LinkGrade);
+	FParse::Value(*Params, TEXT("RestoreSteepDetour="), O.Mesher.Restore.SteepDetourM);
 	{ FString Sk; if (FParse::Value(*Params, TEXT("Skeleton="), Sk) && !Sk.IsEmpty()) O.SkeletonFile = FPaths::ConvertRelativePathToFull(Sk); }
 	{ FString Mr; if (FParse::Value(*Params, TEXT("MustReach="), Mr) && !Mr.IsEmpty()) O.MustReachFile = FPaths::ConvertRelativePathToFull(Mr); }
 	if (FParse::Value(*Params, TEXT("Lat0="), O.Geo.Lat0) | FParse::Value(*Params, TEXT("Lon0="), O.Geo.Lon0)) O.Geo.Update();            // the centre of the map where the project settings do not hold the region (a build copy)
