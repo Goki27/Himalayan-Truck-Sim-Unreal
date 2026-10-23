@@ -162,7 +162,7 @@ namespace Hts
 		DriverSettings Settings;
 		std::vector<DriverEvent> Events;
 
-		void Init(const Network& InNet, const WorldParams& InParams = WorldParams());
+		HTSTRAFFICCORE_API void Init(const Network& InNet, const WorldParams& InParams = WorldParams());
 		const Network& Net() const { return *NetPtr; }
 		/** The id the player's vehicle is given in the junction control (see SetPlayer): an AI vehicle gives way to it like to any other, but it is never asked
 		 *  for a verdict of its own (the player's driving comes from outside). Negative and far from any id a vehicle or a ghost can have. */
@@ -200,7 +200,7 @@ namespace Hts
 		void ClearPlayer();
 
 		// ---- time ----
-		void Step(double Dt);
+		HTSTRAFFICCORE_API void Step(double Dt);
 		/** Puts the pairs that are still touching into WorldStats::ContactPeakBins (call it before reading the stats at the end of a run). */
 		void FlushContactStats();
 		double Now() const { return Time; }

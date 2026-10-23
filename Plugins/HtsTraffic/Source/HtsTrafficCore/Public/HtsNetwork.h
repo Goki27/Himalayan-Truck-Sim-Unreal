@@ -87,7 +87,7 @@ namespace Hts
 	{
 	public:
 		/** Builds the network from a graph that the loader accepted. False (with faults) when something cannot be built. */
-		bool Build(const RoadGraph& InGraph, const NetworkOptions& Options, FaultList& Faults);
+		HTSTRAFFICCORE_API bool Build(const RoadGraph& InGraph, const NetworkOptions& Options, FaultList& Faults);
 
 		const RoadGraph& Graph() const { return *GraphPtr; }
 		/** Roads of the network that are not junction paths (after the joining of roads at joints). */

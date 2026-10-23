@@ -12,6 +12,21 @@
 #include <string>
 #include <vector>
 
+// UBT defines this (dllexport building HtsTrafficCore itself, dllimport for a module that depends on it); the standalone
+// test executable (Tests/run_tests.bat) links everything into one binary and never defines it, so it falls back to nothing.
+#ifndef HTSTRAFFICCORE_API
+#define HTSTRAFFICCORE_API
+#endif
+// UBT's _API macros expand to the bare tokens DLLEXPORT/DLLIMPORT, normally defined by Platform.h (via CoreMinimal.h); this
+// header takes no engine include, so when it is the first thing a translation unit sees (any HtsTrafficCore .cpp, which are
+// plain C++ too), those tokens are still undefined. Engine TUs include CoreMinimal.h first and already have them.
+#ifndef DLLEXPORT
+#define DLLEXPORT __declspec(dllexport)
+#endif
+#ifndef DLLIMPORT
+#define DLLIMPORT __declspec(dllimport)
+#endif
+
 namespace Hts
 {
 	constexpr double Pi = 3.14159265358979323846;

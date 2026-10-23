@@ -216,10 +216,10 @@ namespace Hts
 	 * Reads road_graph.json text. Returns true when there is no error-level fault; the graph is then complete. With any error the
 	 * graph is left empty. Never throws, never crashes on bad input; warnings and infos are kept in the fault list.
 	 */
-	bool LoadRoadGraph(std::string_view Text, RoadGraph& Out, FaultList& Faults, const LoadOptions& Options = LoadOptions());
+	HTSTRAFFICCORE_API bool LoadRoadGraph(std::string_view Text, RoadGraph& Out, FaultList& Faults, const LoadOptions& Options = LoadOptions());
 
 	/** Writes the graph as road_graph.json text (stable key order and number format), including the hash. */
-	std::string WriteRoadGraph(const RoadGraph& Graph, bool bPretty = false);
+	HTSTRAFFICCORE_API std::string WriteRoadGraph(const RoadGraph& Graph, bool bPretty = false);
 
 	/** FNV-1a 64 of the text with the 16 digits of the "hash" value replaced by zeros; false when the key is not found near the top. */
 	bool ComputeGraphTextHash(std::string_view Text, uint64_t& OutHash, size_t* OutValueOffset = nullptr);

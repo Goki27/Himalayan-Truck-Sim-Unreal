@@ -65,9 +65,9 @@ namespace Hts
 	};
 
 	/** Careful, Normal, Rash and Sleepy drivers with the shares and numbers of the first brain. */
-	std::vector<Personality> DefaultPersonalities();
+	HTSTRAFFICCORE_API std::vector<Personality> DefaultPersonalities();
 	/** The default vehicle table (fictional, brand-free placeholders; the producer's look decisions are pending). */
-	std::vector<VehicleType> DefaultVehicleTypes();
+	HTSTRAFFICCORE_API std::vector<VehicleType> DefaultVehicleTypes();
 
 	/** Weighted pick; never returns null when the table is not empty. */
 	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R);

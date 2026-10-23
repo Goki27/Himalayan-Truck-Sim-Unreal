@@ -1,5 +1,19 @@
 # Traffic tier clocks: the decision for Tier B and Tier C
 
+## Rule above everything else: nothing the player can see may be fake (D43, 2026-10-23, producer studio decision)
+
+Every tier, spawn, throttle and "director" decision below is bound by this first. The cost plan pays for it; it never trades against it.
+
+1. **No in-view phantom pass-through.** The 60-second give-up that lets a column drive through another vehicle is out *in sight*: replace it with a real manoeuvre (the vehicle with the lower claim backs to the last lay-by or wide point, with the horn / hazard sequence already built). Out of sight the old removal rule may stay. Test: 1,000 randomised narrow-road runs, zero phantoms in view.
+2. **Spawn and despawn only out of sight** (behind terrain, beyond the far radius, never in a mirror). No teleport, no pop, no rubber-banding of position.
+3. **A tier changes nothing visible.** Same driver code in every tier (settled below), LOD cross-fade for meshes, the same materials, wheels turning wherever a wheel reads as more than about 3 pixels at Low, engine sound fading by distance with no sudden loudness jump.
+4. **The decision-rate throttle only applies where the player cannot tell.** Far and mid vehicles only, smoothly interpolated every frame with stop-aware extrapolation between decisions; any vehicle within the player's sight distance decides every tick.
+5. **Quality level (Low..Epic) scales counts and radii only, never behaviour.** A Low game has fewer cars, not dumber near ones.
+6. **Density follows the real per-km table** (NH 8, SH 5, MDR 3, ODR 1.5, VIL 0.5, TRK 0.1): a lonely mountain road is both the realistic and the cheap choice. Never pad a road with traffic to look busy.
+7. **A "director" may only bias *when and where* an out-of-sight vehicle starts** (an oncoming bus timed to appear round a bend) — once spawned it obeys the same rules as every other vehicle. No scripted theatre.
+
+The cost plan that pays for the above, in order: profile first (per-phase timers, 300/600 vehicles, no cut before the numbers exist) — the decision-rate throttle below, with a safe between-decisions rule — worker threads over independent road/tier groups (ParallelFor; game thread only interpolates and draws) — tier-based engine-side rendering (actors only for tier A, instanced meshes for B/C, physics shells only in the contact ring) — a performance gate test (300/600 vehicles under a stored ms limit, like the roads benchmark).
+
 Written 2026-10-23, before building it, so the next working session on `HtsTraffic` starts from a decision, not an open question. Background: the spawn planner and the budget governor (`Docs/TRAFFIC_SYSTEM.md` 13.1) exist; the thing they are meant to protect — the per-step cost of the traffic system — is not yet under control, because every vehicle the planner spawns still runs the full Tier A driver (meeting director, junction control, IDM, overtaking) regardless of how far it is from an observer. Measured on the hero road (NH109, High quality, ~290 vehicles, a loaded machine): 3.0-9.5 ms per 0.05 s step, against a High budget of 1.2 ms (section 11). The budget governor can shrink the population under load, but cannot by itself make the per-vehicle cost small enough that the population it allows is worth having.
 
 ## What section 7.4 already settled

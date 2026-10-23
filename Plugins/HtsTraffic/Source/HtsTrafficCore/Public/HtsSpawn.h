@@ -32,7 +32,7 @@ namespace Hts
 	};
 
 	/** The numbers of section 11 of the plan for a quality level. */
-	SpawnProfile ProfileFor(QualityLevel Level);
+	HTSTRAFFICCORE_API SpawnProfile ProfileFor(QualityLevel Level);
 
 	struct SpawnObserver
 	{
@@ -94,11 +94,11 @@ namespace Hts
 		SpawnParams Params;
 		std::vector<SpawnEvent> Log;
 
-		void Init(const Network& InNet, const SpawnParams& InParams = SpawnParams());
+		HTSTRAFFICCORE_API void Init(const Network& InNet, const SpawnParams& InParams = SpawnParams());
 		/** Time passes. Observers with a non-finite position are ignored; with none the planner does nothing (and removes nothing). IsVisible: true where an observer can see a place. */
-		void Update(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, double Dt, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
+		HTSTRAFFICCORE_API void Update(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, double Dt, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
 		/** Puts in the whole population the density asks for, at once, nearer than the ring allows (PrefillInner), out of sight. */
-		void Prefill(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
+		HTSTRAFFICCORE_API void Prefill(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
 
 		SimTier TierOf(double Distance) const { return Distance <= Params.Profile.Radius[0] ? SimTier::Near : Distance <= Params.Profile.Radius[1] ? SimTier::Mid : SimTier::Far; }
 		const SpawnStats& Stats() const { return StatsData; }
