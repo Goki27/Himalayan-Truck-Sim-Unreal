@@ -2,7 +2,7 @@
 #include "HtsRoadGraph.h"
 
 /**
- * The lane path across the node of a switchback (register row I114, the hero road of the producer: Kathgodam - Nainital, game 882, 3488): two arms leave a T node side by side, one falls away from the node and one
+ * The lane path across the node of a switchback (register row I115, the hero road of the producer: Kathgodam - Nainital, game 882, 3488): two arms leave a T node side by side, one falls away from the node and one
  * climbs, so their mouths lie a few metres apart and 3 m or more apart in height, and a connector straight from the one to the other climbs the whole difference in a few metres (46 % at the real node: a lane drive stopped
  * there). The road goes through the node; the connector does too (HairpinChordGrade), and the acceptance test T24 sees a path that does not.
  */
