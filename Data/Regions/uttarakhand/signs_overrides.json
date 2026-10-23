@@ -1,0 +1,32 @@
+{
+  "_note": "Corrections for the sign generator (Tools/roads/gen_sign_manifest.py), region uttarakhand. Names are matched without diacritics or case. importance: 1 = district HQ / big city (also shown as the far destination), 2 = town, 3 = village or hamlet that may appear when nothing better is on that road, 4 = never a destination. hindi: Devanagari spelling for the board where OSM name:hi is missing or not the sign spelling. skip: places that are never used. Why they are needed: the OSM extract has no wikidata, most towns have no population tag and the admin relations carry no admin_centre node, so the generator only knows a district HQ when the place is named like its district.",
+  "importance": {
+    "Gopeshwar": 1,
+    "Pauri": 1,
+    "New Tehri": 1,
+    "Bageshwar": 1,
+    "Srinagar": 1,
+    "Rishikesh": 1,
+    "Kashipur": 1,
+    "Rudrapur": 1,
+    "Haldwani": 1,
+    "Kotdwar": 1,
+    "Joshimath": 2,
+    "Mussoorie": 2,
+    "Munsyari": 2,
+    "Karnaprayag": 2,
+    "Lohaghat": 2,
+    "Narendranagar": 2,
+    "Kausani": 3,
+    "Mukteshwar": 3,
+    "Dhanaulti": 3,
+    "Garur": 3,
+    "Jauljibi": 3
+  },
+  "hindi": {
+    "Gopeshwar": "गोपेश्वर"
+  },
+  "skip": [
+    "Central Hope Town"
+  ]
+}

@@ -257,6 +257,11 @@ struct HTSWORLDGENCORE_API FHtsRoadGraphOptions
 	double UTurnPadM = 18.0;                     // a pad whose narrowest width is at least this lets vehicles turn round
 	double ConflictSepM = 1.8;                   // two paths closer than this share the space (merge and diverge conflicts)
 	int32 ConnectorSamples = 32;                 // segments of the polyline a connector is sampled into for the conflicts (the audit uses the same)
+	double HairpinChordGrade = 0.25;             // a turn of more than HairpinTurnDeg between two arms whose mouths lie at heights that the chord between them would climb at more than this (the legs of a switchback that meet at one node: a left turn of 5 m over 3.6 m of rise) goes through the node, as the road does, not across the cliff between the mouths; 0 = never
+	double HairpinTurnDeg = 100.0;
+	double HairpinHandleMaxM = 14.0;             // the longest handle of such a path
+	double PathGradeMax = 0.35;                  // test T24: no connector climbs more than this over any PathGradeWindowM of its path
+	double PathGradeWindowM = 5.0;
 	// components
 	double SpawnMinLengthM = 3000.0;
 	// what the acceptance tests do besides checking the graph against its sources
@@ -331,7 +336,7 @@ namespace HtsRoadGraphAudit
 	/** T18 (every control is placed within reach of its road or listed), T19 (one-way roads have no backward lane and no backward connector, and match the network), T20 (keys are unique and the same on a second build): called by Run. SecondKeys (the road keys of the build on one thread that T12 makes) may be null. */
 	HTSWORLDGENCORE_API void RunTags(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& Out, FHtsQualityReport* Defects, const TArray<FString>* SecondKeys);
 
-	/** Acceptance tests T21-T23 (connector speeds and shapes, loop roads, joints that are plain continuations). */
+	/** Acceptance tests T21-T24 (connector speeds and shapes, loop roads, joints that are plain continuations, connector grades). */
 	HTSWORLDGENCORE_API void RunFindings(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& Out, FHtsQualityReport* Defects);
 }
 

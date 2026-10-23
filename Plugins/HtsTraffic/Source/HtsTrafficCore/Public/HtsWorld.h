@@ -105,6 +105,7 @@ namespace Hts
 		bool bJamPhantom = false;   // ... and the phantom is also nobody to the junction control (it waits for nobody, nobody waits for it)
 		double PhantomTravel = 0.0; // metres driven as a phantom
 		int LeadAgent = -1;         // the vehicle ahead beyond the end of its road that it follows this step (-1: none, or a wreck or obstacle)
+		bool bConvoy = false;       // set by the caller (see TrafficWorld::SetVehicleConvoy): nobody tries to overtake it
 		int Junctions = 0;          // junctions it has driven through
 		std::vector<int> Plan;      // connectors still to take, next first (the world picks when the plan is empty or does not fit)
 		bool bRemove = false;
@@ -181,6 +182,20 @@ namespace Hts
 		/** Standing obstacles and wrecks (they are bodies on a road like any other). */
 		void AddObstacle(const Body& B);
 		void ClearObstacles();
+		/** Closes a graph road to one direction (Dir = +1 or -1) or both (Dir = 0) at once: nobody is given a route through it from here on (a route already
+		 *  chosen is not revoked, so nothing already on the closed stretch is turned back there); a vehicle that finds every way out of a junction closed
+		 *  stops and queues before it, exactly as it would at a dead end. Debris, a washout, a gate or a one-way window are all this, plus a reason to tell
+		 *  the engine layer. Reopen with bClosed = false for the same Dir (0 reopens both). */
+		void SetRoadClosed(int RoadId, int Dir, bool bClosed);
+		/** Marks a vehicle as travelling in a convoy (army, escorted): other drivers never try to overtake it (see Driver::TryOvertake); it still follows and
+		 *  gives way exactly as any vehicle of its type would. Pair with a closure of the opposite direction (SetRoadClosed) for a convoy's own window on a
+		 *  road it needs alone. Does nothing for an unknown id. */
+		void SetVehicleConvoy(int VehicleId, bool bConvoy);
+		/** True while any direction of RoadId is closed. */
+		bool IsRoadClosed(int RoadId) const;
+		/** True when RoadId may be driven in Dir right now: the graph's own one-way flag and no runtime closure. */
+		bool RoadAllowsDir(int RoadId, int Dir) const;
+		void ClearAllClosures() { RoadClosure.clear(); }
 		void SetPlayer(const Body& B);
 		void ClearPlayer();
 
@@ -245,6 +260,7 @@ namespace Hts
 		std::vector<std::unique_ptr<WorldVehicle>> Vehicles;
 		std::unordered_map<int, size_t> IndexOfId;
 		std::vector<Body> Obstacles;
+		std::unordered_map<int, std::pair<bool, bool>> RoadClosure; // graph road -> (the +1 direction closed, the -1 direction closed); absent = open both ways
 		bool bHasPlayer = false;
 		Body Player;
 		MeetingDirector Meetings;
@@ -278,6 +294,9 @@ namespace Hts
 		int PickConnector(WorldVehicle& W, int RoadId, int Dir, size_t PlanSkip = 0);
 		bool NextFits(const NetConnector& From, int NextK) const;
 		bool IsVisibleToPlayer(const WorldVehicle& W) const;
+		/** True when RoadId has at least one connector leaving it in Dir and every one of them is currently closed (RoadAllowsDir false): not a true dead
+		 *  end, just nowhere open to go right now. */
+		bool EveryExitClosed(int RoadId, int Dir) const;
 		static constexpr int VirtualOffset = 1 << 28; // the id a vehicle has at the junction after the one it is about to drive: Id + VirtualOffset
 		bool FindLead(size_t Index, Body& OutLead, double& OutGap) const;
 		int LikelyConnector(int RoadId, int Dir) const;

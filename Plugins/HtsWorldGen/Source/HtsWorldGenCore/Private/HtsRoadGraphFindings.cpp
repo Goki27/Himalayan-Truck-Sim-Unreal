@@ -9,11 +9,12 @@ using namespace HtsRoadGraphMath;
 using namespace HtsGraph;
 
 /**
- * Acceptance tests T21-T23 of the road graph (what the traffic core found when it drove 300-600 vehicles on the real graph):
+ * Acceptance tests T21-T24 of the road graph (what the traffic core found when it drove 300-600 vehicles on the real graph):
  *  T21 the speed limit of every connector follows from the bend of its path (worked out here from a polyline of 64 segments, the bend averaged over a vehicle length) and stays between the floor and the roads' limits; no path
  *      loops (length at most twice the chord);
  *  T22 no road has both ends at one junction (a loop: a vehicle on it is its own rival at the junction);
- *  T23 a joint is marked "through" exactly when it is the plain continuation of one road into the other (worked out again from the roads' lanes and headings).
+ *  T23 a joint is marked "through" exactly when it is the plain continuation of one road into the other (worked out again from the roads' lanes and headings);
+ *  T24 no connector climbs more than 35 % over any 5 m of its path (the lane drive of the whole map stopped at a left turn of 5 m over 3.6 m of rise: the chord between the mouths of two switchback legs).
  */
 namespace
 {
@@ -124,6 +125,14 @@ void HtsRoadGraphAudit::RunFindings(const FHtsAcceptanceInputs& In, FHtsAcceptan
 			double Len = 0.0, Chord = 0.0;
 			const double Expected = WindowedSpeedKmh(C, O, Len, Chord);
 			const double Vroads = FMath::Min(G.Roads[C.FromRoad].SpeedKmh, G.Roads[C.ToRoad].SpeedKmh);
+			// a path may be longer than twice its chord where it goes through the node because the chord would climb a cliff (the switchback rule of the connectors, HairpinChordGrade): up to 1.5 x the way over the node
+			double Allowed = 2.0 * Chord;
+			if (O.HairpinChordGrade > 0.0 && G.Junctions.IsValidIndex(C.J) && FMath::Abs(C.Bez[11] - C.Bez[2]) > O.HairpinChordGrade * Chord
+				&& FMath::Abs(WrapPi(FMath::Atan2(C.Bez[10] - C.Bez[7], C.Bez[9] - C.Bez[6]) - FMath::Atan2(C.Bez[4] - C.Bez[1], C.Bez[3] - C.Bez[0]))) > FMath::DegreesToRadians(O.HairpinTurnDeg))
+			{
+				const FVector2d Cn(G.Junctions[C.J].X, G.Junctions[C.J].Y);
+				Allowed = FMath::Max(Allowed, 1.5 * (FVector2d::Distance(FVector2d(C.Bez[0], C.Bez[1]), Cn) + FVector2d::Distance(Cn, FVector2d(C.Bez[9], C.Bez[10]))));
+			}
 			double V = FMath::Min(Vroads, Expected);
 			if (C.Kind == EConnectorKind::UTurn) V = FMath::Min(V, O.UTurnMaxKmh);
 			V = FMath::Max(V, FMath::Min(O.MinTurnKmh, Vroads));
@@ -131,7 +140,7 @@ void HtsRoadGraphAudit::RunFindings(const FHtsAcceptanceInputs& In, FHtsAcceptan
 				Per[c].Hit(At, FString::Printf(TEXT("connector %d (%s, junction %d): speed limit %.1f km/h, the bend of its path allows %.1f km/h (roads %.0f km/h, floor %.0f km/h)"), c, UTF8_TO_TCHAR(HtsGraph::Name(C.Kind)), C.J, C.VmaxKmh, V, Vroads, O.MinTurnKmh));
 			else if (C.VmaxKmh > Vroads + 1e-6 || C.VmaxKmh < 1.0)
 				Per[c].Hit(At, FString::Printf(TEXT("connector %d: speed limit %.1f km/h with roads at %.0f km/h"), c, C.VmaxKmh, Vroads));
-			else if (C.Kind != EConnectorKind::UTurn && Chord >= 3.0 && Len > 2.0 * Chord)
+			else if (C.Kind != EConnectorKind::UTurn && Chord >= 3.0 && Len > Allowed)
 				Per[c].Hit(At, FString::Printf(TEXT("connector %d (%s, junction %d): the path is %.1f m long between points %.1f m apart (it loops)"), c, UTF8_TO_TCHAR(HtsGraph::Name(C.Kind)), C.J, Len, Chord));
 		});
 		FHits H = NewHits();
@@ -176,5 +185,36 @@ void HtsRoadGraphAudit::RunFindings(const FHtsAcceptanceInputs& In, FHtsAcceptan
 				H.Hit(At, FString::Printf(TEXT("junction %d (%s, %d arms): marked through %d, the roads' lanes and headings say %d"), j, UTF8_TO_TCHAR(HtsGraph::Name(J.Kind)), J.Arms.Num(), J.bThrough ? 1 : 0, bExpected ? 1 : 0));
 		}
 		Finish(Out, Q, TEXT("T23"), TEXT("a joint is marked through exactly when it is the plain continuation of one road into the other (same lanes, one-way and roundabout flags, a turn of at most 35 degrees)"), TEXT("junctions"), H, 3, TEXT("graph_through"));
+	}
+	// ======================================================================================= T24 no connector climbs more than PathGradeMax over any PathGradeWindowM of its path
+	{
+		TArray<FHits> Per;
+		Per.SetNum(NC);
+		ParallelFor(NC, [&](int32 c)
+		{
+			const FHtsGraphConnector& C = G.Connectors[c];
+			Per[c].Keep = Keep;
+			const int32 Ns = 32;
+			FVector3d P[Ns + 1];
+			double S[Ns + 1];
+			S[0] = 0.0;
+			for (int32 i = 0; i <= Ns; ++i) { P[i] = Bezier(C.Bez, static_cast<double>(i) / Ns); if (i) S[i] = S[i - 1] + FVector2d::Distance(FVector2d(P[i].X, P[i].Y), FVector2d(P[i - 1].X, P[i - 1].Y)); }
+			if (S[Ns] < 2.0) return;                                                 // (a joint whose road ends coincide has no path to climb)
+			const double Window = FMath::Min(O.PathGradeWindowM, S[Ns]);
+			double Worst = 0.0;
+			int32 WorstAt = 0;
+			for (int32 a = 0, b = 0; a <= Ns; ++a)
+			{
+				while (b < Ns && S[b] - S[a] < Window) ++b;
+				if (S[b] - S[a] < 0.5 * Window) break;
+				const double Grade = FMath::Abs(P[b].Z - P[a].Z) / (S[b] - S[a]);
+				if (Grade > Worst) { Worst = Grade; WorstAt = a; }
+			}
+			if (Worst > O.PathGradeMax)
+				Per[c].Hit(P[WorstAt], FString::Printf(TEXT("connector %d (%s, junction %d): the path climbs %.0f %% over %.1f m (%.1f m long, from %.2f to %.2f m)"), c, UTF8_TO_TCHAR(HtsGraph::Name(C.Kind)), C.J, 100.0 * Worst, Window, S[Ns], C.Bez[2], C.Bez[11]));
+		});
+		FHits H = NewHits();
+		for (int32 c = 0; c < NC; ++c) H.Merge(Per[c]);
+		Finish(Out, Q, TEXT("T24"), TEXT("no connector climbs more than 35 % over any 5 m of its path (a vehicle on the lane stops at the wall between the mouths of two arms at different heights)"), TEXT("connectors"), H, 2, TEXT("graph_connector_grade"));
 	}
 }

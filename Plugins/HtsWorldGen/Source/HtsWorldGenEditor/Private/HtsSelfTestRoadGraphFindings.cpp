@@ -63,12 +63,12 @@ HTS_SCENARIO(roadgraph_sight_through)
 	AddRoad(Sc, 1, 1, 6.6, Line(FVector2d(-190, 0), FVector2d(0, 0)));
 	AddRoad(Sc, 2, 1, 6.6, Line(FVector2d(0, 0), FVector2d(190, 0)));
 	AddRoad(Sc, 3, 3, 5.0, Line(FVector2d(0, 0), FVector2d(0, -150)));
-	AddRoad(Sc, 4, 3, 5.0, Line(FVector2d(-120, -130), FVector2d(-60, -130)));
+	AddRoad(Sc, 4, 3, 5.0, Line(FVector2d(-190, -130), FVector2d(-130, -130)));      // (100 m from the side road: out of reach of the free-end link; nothing is removed since 2026-10-23, so a lone road must lie out of reach to stay a lone road)
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
 	{
 		if (!HaveGraph(C, S, R)) return;
 		const FHtsRoadGraph& G = *R.Graph;
-		const int32 Main = RoadNear(G, -95, 0), Side = RoadNear(G, 0, -75), Lone = RoadNear(G, -90, -130);
+		const int32 Main = RoadNear(G, -95, 0), Side = RoadNear(G, 0, -75), Lone = RoadNear(G, -160, -130);
 		if (Main < 0 || Side < 0 || Lone < 0) { C.Expect(false, S.Name + TEXT(": the roads are there")); return; }
 		const double AlongMain = SightIntoJunction(G.Roads[Main], 0, 0), AlongSide = SightIntoJunction(G.Roads[Side], 0, 0);
 		C.Expect(AlongMain >= 170.0, S.Name + TEXT(": a driver on the main road at the mouth of the junction sees straight on over it, onto the road beyond (about 190 m)"), FString::Printf(TEXT("%.1f m"), AlongMain));

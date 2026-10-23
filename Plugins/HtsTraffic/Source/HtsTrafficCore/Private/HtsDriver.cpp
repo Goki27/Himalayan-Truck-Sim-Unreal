@@ -904,6 +904,7 @@ namespace Hts
 	{
 		if (Type->bHeavy && VL > 3.0) return; // trucks do not race each other uphill
 		if (Env.Bodies == nullptr) return;
+		if (Lead.bConvoy) return; // a convoy moves as a block: nobody overtakes it
 		// a gap to cut back into in front of the one I pass: never past a standing queue, never past someone the meeting director is holding,
 		// never past the end of the road
 		if (Lead.bIsAgent() && !(Lead.State == DriverState::Cruise || Lead.State == DriverState::Follow)) return;

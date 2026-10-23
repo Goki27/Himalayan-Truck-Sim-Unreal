@@ -95,7 +95,7 @@ namespace Hts
 		if (NetPtr == nullptr || RoadId < 0 || RoadId >= NetPtr->GraphRoadCount()) return -1;
 		if (Dir != 1 && Dir != -1) return -1;
 		if (TypeIndex < 0 || TypeIndex >= static_cast<int>(Types.size()) || PersonalityIndex < 0 || PersonalityIndex >= static_cast<int>(Personalities.size())) return -1;
-		if (!NetPtr->AllowsDir(RoadId, Dir) || !IsFinite(S) || !IsFinite(V0)) return -1;
+		if (!RoadAllowsDir(RoadId, Dir) || !IsFinite(S) || !IsFinite(V0)) return -1;
 		const double Len = RoadLength(RoadId);
 		if (!(S > 0.0 && S < Len)) return -1;
 		const VehicleType& T = Types[static_cast<size_t>(TypeIndex)];
@@ -127,6 +127,48 @@ namespace Hts
 	{
 		const auto It = IndexOfId.find(VehicleId);
 		if (It != IndexOfId.end()) Vehicles[It->second]->bRemove = true;
+	}
+
+	void TrafficWorld::SetVehicleConvoy(int VehicleId, bool bConvoy)
+	{
+		const auto It = IndexOfId.find(VehicleId);
+		if (It != IndexOfId.end()) Vehicles[It->second]->bConvoy = bConvoy;
+	}
+
+	void TrafficWorld::SetRoadClosed(int RoadId, int Dir, bool bClosed)
+	{
+		auto& C = RoadClosure[RoadId];
+		if (Dir >= 0) C.first = bClosed;
+		if (Dir <= 0) C.second = bClosed;
+		if (!C.first && !C.second) RoadClosure.erase(RoadId); // keep the map to the roads that are actually closed
+	}
+
+	bool TrafficWorld::IsRoadClosed(int RoadId) const
+	{
+		const auto It = RoadClosure.find(RoadId);
+		return It != RoadClosure.end() && (It->second.first || It->second.second);
+	}
+
+	bool TrafficWorld::RoadAllowsDir(int RoadId, int Dir) const
+	{
+		if (NetPtr == nullptr || !NetPtr->AllowsDir(RoadId, Dir)) return false;
+		const auto It = RoadClosure.find(RoadId);
+		if (It == RoadClosure.end()) return true;
+		return Dir > 0 ? !It->second.first : !It->second.second;
+	}
+
+	/** True when RoadId has at least one connector leaving it in Dir (so it is not a true dead end) and every one of them leads somewhere currently closed. */
+	bool TrafficWorld::EveryExitClosed(int RoadId, int Dir) const
+	{
+		const Network& N = *NetPtr;
+		const std::vector<int>& All = N.ConnectorsFrom(RoadId, Network::ExitEnd(Dir));
+		if (All.empty()) return false; // a true dead end: not a closure, nothing to queue for
+		for (int K : All)
+		{
+			const NetConnector& C = N.Connector(K);
+			if (RoadAllowsDir(C.ToRoad, C.ToEnd == 0 ? 1 : -1)) return false; // at least one way out is open, whether or not routing would pick it
+		}
+		return true;
 	}
 
 	void TrafficWorld::AddObstacle(const Body& B)
@@ -245,7 +287,9 @@ namespace Hts
 			Touch(B.RoadId);
 			if (W.bPhantom) continue; // a phantom is nobody's lead and nobody's obstacle
 			OnRoad[static_cast<size_t>(B.RoadId)].push_back(static_cast<int>(I));
-			BodiesOf[static_cast<size_t>(B.RoadId)].push_back(B.ToBody());
+			Body Bd = B.ToBody();
+			Bd.bConvoy = W.bConvoy;
+			BodiesOf[static_cast<size_t>(B.RoadId)].push_back(Bd);
 		}
 		for (const Body& O : Obstacles)
 			if (O.Road >= 0 && O.Road < NumRoads)
@@ -291,12 +335,12 @@ namespace Hts
 		{
 			const NetConnector& C = N.Connector(K);
 			if (C.FromLane != W.Lane) continue;
-			if (!N.AllowsDir(C.ToRoad, C.ToEnd == 0 ? 1 : -1)) continue;
+			if (!RoadAllowsDir(C.ToRoad, C.ToEnd == 0 ? 1 : -1)) continue;
 			Cands.push_back(K);
 		}
 		if (Cands.empty()) // no connector from this lane: any lane will do rather than a vehicle that cannot go on
 			for (int K : All)
-				if (N.AllowsDir(N.Connector(K).ToRoad, N.Connector(K).ToEnd == 0 ? 1 : -1)) Cands.push_back(K);
+				if (RoadAllowsDir(N.Connector(K).ToRoad, N.Connector(K).ToEnd == 0 ? 1 : -1)) Cands.push_back(K);
 		// A loop road (both ends at one junction) with a connector that takes the vehicle round onto the road it has just driven is a ring: nobody drives a
 		// ring a second time (two vehicles on a ring of a few metres wait for each other for ever); a vehicle that has no other way leaves the world there
 		Cands.erase(std::remove_if(Cands.begin(), Cands.end(), [&](int K) { return Params.bAvoidRings && IsRingConnector(N.Connector(K)); }), Cands.end());
@@ -335,7 +379,7 @@ namespace Hts
 		for (int K : N.ConnectorsFrom(RoadId, Network::ExitEnd(Dir)))
 		{
 			const NetConnector& C = N.Connector(K);
-			if (!N.AllowsDir(C.ToRoad, C.ToEnd == 0 ? 1 : -1) || (Params.bAvoidRings && IsRingConnector(C))) continue;
+			if (!RoadAllowsDir(C.ToRoad, C.ToEnd == 0 ? 1 : -1) || (Params.bAvoidRings && IsRingConnector(C))) continue;
 			const int Rank = C.Kind == ConnectorKind::Straight ? 0 : (C.Kind == ConnectorKind::Left || C.Kind == ConnectorKind::Right) ? 1 : 2;
 			if (Rank < BestRank)
 			{
@@ -952,7 +996,7 @@ namespace Hts
 			{
 				const JunctionVerdict& Vd = Control.VerdictFor(Me.Id);
 				if (Vd.bStop) StopFinal = Vd.StopIn;
-				else if (W.Connector < 0 && !Params.bDeadEndsAreExits) StopFinal = Max(FrontToEnd - 1.0, 0.0);
+				else if (W.Connector < 0 && (!Params.bDeadEndsAreExits || EveryExitClosed(Me.Road, Me.Dir))) StopFinal = Max(FrontToEnd - 1.0, 0.0); // no route chosen: a real dead end (or a ring with nothing else) exits as usual, but a road that only looks like one because every way out is closed right now must still queue, not run past its own end
 			}
 			// The junction after the next road holds it back: it may wait on the road between when the whole vehicle fits there, else it waits before
 			// this junction (standing inside one junction for the next is how a cluster of junctions locks up).

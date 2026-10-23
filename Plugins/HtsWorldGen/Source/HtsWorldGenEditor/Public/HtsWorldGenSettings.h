@@ -85,7 +85,7 @@ public:
 
 	/** A cut deeper than this at the centre of the road wants a tunnel. */
 	UPROPERTY(Config, EditAnywhere, Category = "Structures", meta = (EditCondition = "bPlanTerrainTunnels", ClampMin = "8.0", ClampMax = "60.0", Units = "m"))
-	float TunnelEnterCutM = 15.0f;
+	float TunnelEnterCutM = 12.0f;
 
 	/** The tunnel reaches out to where the cut is only this deep: the portals stand in cuttings of this depth (the headwall is about 9 m high, so not less than 9). */
 	UPROPERTY(Config, EditAnywhere, Category = "Structures", meta = (EditCondition = "bPlanTerrainTunnels", ClampMin = "9.0", ClampMax = "30.0", Units = "m"))
@@ -93,7 +93,7 @@ public:
 
 	/** A deep cut shorter than this stays a cutting. */
 	UPROPERTY(Config, EditAnywhere, Category = "Structures", meta = (EditCondition = "bPlanTerrainTunnels", ClampMin = "20.0", ClampMax = "400.0", Units = "m"))
-	float TunnelMinLengthM = 40.0f;
+	float TunnelMinLengthM = 24.0f;
 
 	/** A bridge or tunnel that ends in the open is joined to the road beyond it (a road of its own that starts at the end of the structure). Off: such ends stay and are reported (N07). */
 	UPROPERTY(Config, EditAnywhere, Category = "Structures")

@@ -465,6 +465,21 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			Report(TEXT("OSM bridges"), Cur);
 		}
 	}
+	if (Options.OsmTunnels.bEnabled && Options.Water && Options.Water->OsmTunnels.Num() > 0)
+	{
+		// the real tunnels (the data stage dropped their flag): a hill over the road makes the stretch a tunnel, the road ends in portals
+		FHtsOsmBridgeStats OT;
+		const int32 D = HtsNetworkOps::MarkOsmTunnels(Cur, *Options.Water, Options.Link.Ground, Options.OsmTunnels, OT);
+		if (Stats) { Stats->OsmTunnelsMade += D; Stats->OsmTunnelStats = OT; }
+		if (D > 0)
+		{
+			FHtsRoadNetwork Rep;
+			FHtsTopologyStats TS;
+			HtsNetworkOps::RepairTopology(Cur, Options.Topology, Rep, TS);          // the nodes of the portals get their junction records
+			Cur = MoveTemp(Rep);
+			Report(TEXT("OSM tunnels"), Cur);
+		}
+	}
 	if (Options.Link.bEnabled && Options.Link.bDeckEnds)
 	{
 		// the decks that the stacking, the water crossings and the OSM bridges made can end in the open (the road beyond them is a gap of the data): like the ends of the data they look for the road beyond
@@ -484,19 +499,17 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			Topology();
 		}
 	}
-	if (Options.Stubs.bEnabled)
+	if (Options.DeckEnds.bEnabled)
 	{
-		// the decks that the stacking and the water crossings made can hang at a dead end (the road beyond them was a spur that is gone): a bridge to nowhere is removed, the road ends before it
-		FHtsStubOptions DeckStubs = Options.Stubs;
-		DeckStubs.bDecksOnly = true;
-		FHtsRoadNetwork Next;
-		FHtsStubStats SS;
-		HtsNetworkOps::DropDeadEndStubs(Cur, DeckStubs, Next, SS);
-		if (SS.Roads > 0)
+		// the decks that the stacking and the water crossings made can hang at a free end (the road beyond them is missing in the data): nothing is removed (producer, 2026-10-23), the deck gets a road beyond it
+		FHtsDeckEndOptions DE = Options.DeckEnds;
+		DE.Ground = Options.Link.Ground;
+		FHtsDeckEndStats DS;
+		if (HtsNetworkOps::ExtendDeckEnds(Cur, DE, DS) > 0)
 		{
-			if (Stats) Stats->StubsDropped += SS.Roads;
-			Cur = MoveTemp(Next);
-			Report(TEXT("decks that led nowhere"), Cur);
+			if (Stats) Stats->DeckEndsExtended += DS.Extended;
+			Topology();
+			Report(TEXT("roads beyond the deck ends"), Cur);
 		}
 	}
 	{
@@ -565,14 +578,13 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 					Report(TEXT("water crossings (after the pruning)"), Cur);
 				}
 			}
-			if (Options.Stubs.bEnabled)
+			if (Options.DeckEnds.bEnabled)
 			{
-				FHtsStubOptions DeckStubs = Options.Stubs;
-				DeckStubs.bDecksOnly = true;
-				FHtsRoadNetwork Next;
-				FHtsStubStats SS;
-				HtsNetworkOps::DropDeadEndStubs(Cur, DeckStubs, Next, SS);
-				if (SS.Roads > 0) { if (Stats) Stats->StubsDropped += SS.Roads; Cur = MoveTemp(Next); Changed += SS.Roads; Report(TEXT("decks that led nowhere (after the pruning)"), Cur); }
+				FHtsDeckEndOptions DE = Options.DeckEnds;
+				DE.Ground = Options.Link.Ground;
+				FHtsDeckEndStats DS;
+				const int32 Ext = HtsNetworkOps::ExtendDeckEnds(Cur, DE, DS);
+				if (Ext > 0) { if (Stats) Stats->DeckEndsExtended += Ext; Changed += Ext; Topology(); Report(TEXT("roads beyond the deck ends (after the links)"), Cur); }
 			}
 			if (Changed == 0) break;
 		}
@@ -588,6 +600,11 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		{
 			FHtsOsmBridgeStats OS2;
 			if (HtsNetworkOps::MarkOsmBridges(Cur, *Options.Water, Options.OsmBridges, OS2) > 0) Rep();
+		}
+		if (Options.OsmTunnels.bEnabled && Options.Water && Options.Water->OsmTunnels.Num() > 0)
+		{
+			FHtsOsmBridgeStats OT2;
+			if (HtsNetworkOps::MarkOsmTunnels(Cur, *Options.Water, Options.Link.Ground, Options.OsmTunnels, OT2) > 0) Rep();
 		}
 		if (Options.Stack.bEnabled)
 		{
@@ -616,6 +633,13 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			if (SS.Decks > 0) Rep();
 		}
 		Report(TEXT("restored roads (second call)"), Cur);
+	}
+	if (Options.Clearance.bEnabled)
+	{
+		FHtsClearanceStats CS;
+		HtsNetworkOps::LiftDecksOverRoads(Cur, Options.Clearance, CS);
+		if (Stats) Stats->ClearanceLifts = CS.Decks;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: clearance: %s"), *CS.ToString());
 	}
 	{
 		const int32 NR2 = HtsNetworkOps::ReconcileStructureHeights(Cur);
@@ -980,6 +1004,22 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 	{
 		FHtsStructures Structures;
 		Structures.BuildPierBlock(Strips);
+		TSet<int64> ContinuedEnds;                                       // (uid, side) of a deck end at a node where another deck goes on at the same height: no abutment there (the deck is high over the ground, and whatever road lies under the node would be walled in)
+		for (const FHtsJunction& Jn : Net.Junctions)
+		{
+			TArray<TPair<int64, double>, TInlineAllocator<6>> DeckArms;
+			for (const FHtsJunctionArm& A : Jn.Arms)
+			{
+				const int32 Ri = Net.FindRoad(A.Uid);
+				if (Ri == INDEX_NONE || !Net.Roads[Ri].bBridge || Net.Roads[Ri].bTunnel || Net.Roads[Ri].Pts.Num() < 2) continue;
+				DeckArms.Add(TPair<int64, double>(static_cast<int64>(A.Uid) * 2 + A.Side, A.Side == 0 ? Net.Roads[Ri].Pts[0].Z : Net.Roads[Ri].Pts.Last().Z));
+			}
+			if (DeckArms.Num() < 2) continue;
+			for (const TPair<int64, double>& D : DeckArms)
+			{
+				for (const TPair<int64, double>& O : DeckArms) { if (O.Key != D.Key && FMath::Abs(O.Value - D.Value) <= 0.6) { ContinuedEnds.Add(D.Key); break; } }
+			}
+		}
 		TSet<int64> ArmedEnds;                                       // (uid, side) of every arm of a junction of two or more: a tunnel end that is none of them has no road leading out of it
 		for (const FHtsJunction& Jn : Net.Junctions) { if (Jn.Arms.Num() >= 2) for (const FHtsJunctionArm& A : Jn.Arms) ArmedEnds.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
 		for (int32 i = 0; i < NR; ++i)
@@ -992,7 +1032,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 				Stats.StructTris += Structures.AddTunnel(OutCells, St, i, Ground, &Stats.Tunnel, !ArmedEnds.Contains(U2), !ArmedEnds.Contains(U2 + 1));
 				++Stats.Tunnels;
 			}
-			else if (Net.Roads[i].bBridge && St.Length > 1.0) { Stats.StructTris += Structures.AddBridge(OutCells, St, i, Ground); ++Stats.Bridges; }
+			else if (Net.Roads[i].bBridge && St.Length > 1.0) { Stats.StructTris += Structures.AddBridge(OutCells, St, i, Ground, ContinuedEnds.Contains(static_cast<int64>(Net.Roads[i].Uid) * 2), ContinuedEnds.Contains(static_cast<int64>(Net.Roads[i].Uid) * 2 + 1)); ++Stats.Bridges; }
 		}
 	}
 	if (OutStrips)

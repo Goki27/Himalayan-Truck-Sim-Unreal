@@ -102,7 +102,7 @@ bool FHtsStructures::PierBlocked(int32 StripIndex, double X, double Y, double Ma
 	return false;
 }
 
-int32 FHtsStructures::AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32 StripIndex, const FHtsHeightField* Ground) const
+int32 FHtsStructures::AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32 StripIndex, const FHtsHeightField* Ground, bool bContinuesAtStart, bool bContinuesAtEnd) const
 {
 	const int32 N = St.Stations();
 	const int32 Nc = St.Columns();
@@ -170,6 +170,7 @@ int32 FHtsStructures::AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32
 	}
 	for (const TPair<double, double>& End : { TPair<double, double>(0.0, 1.0), TPair<double, double>(L, -1.0) })
 	{
+		if (End.Key == 0.0 ? bContinuesAtStart : bContinuesAtEnd) continue;                  // the deck goes on over the road there: an abutment would stand in whatever lies under the node
 		FVector3d P; FVector2d Tt;
 		AtS(End.Key, P, Tt);
 		const double Zg = bGround ? Ground->At(P.X, P.Y) : P.Z - 2.0;

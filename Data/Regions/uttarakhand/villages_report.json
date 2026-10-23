@@ -1,0 +1,22 @@
+{
+ "places": 18902,
+ "with_buildings": 5236,
+ "buildings": 28889,
+ "rejected": {
+  "road": 197576,
+  "overlap": 132083,
+  "spacing": 15450,
+  "pad": 5754,
+  "water": 41136,
+  "slope": 385494,
+  "landmark": 1073
+ },
+ "per_mesh": {
+  "SM_IN_Shop_TinShed_A": 5866,
+  "SM_IN_House_Village_C": 4556,
+  "SM_IN_House_Village_B": 2415,
+  "SM_IN_House_Plains_A": 4882,
+  "SM_IN_Shop_Kirana_A": 5703,
+  "SM_IN_Shop_TeaStall_A": 5467
+ }
+}

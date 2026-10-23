@@ -541,12 +541,21 @@ namespace
 		const double Theta = FMath::Abs(WrapPi(FMath::Atan2(D3.Y, D3.X) - FMath::Atan2(D0.Y, D0.X)));
 		double Handle = Chord * (1.0 / 3.0 + (1.0 / 3.0) * Theta / PI);
 		if (Kind == EConnectorKind::UTurn) Handle = FMath::Clamp(0.35 * FMath::Max(PadWidthM, Chord), 0.667 * Chord, 12.0);
+		double Handle0 = Handle, Handle3 = Handle;
+		if (O.HairpinChordGrade > 0.0 && Kind != EConnectorKind::UTurn && Chord > 0.5 && Theta > FMath::DegreesToRadians(O.HairpinTurnDeg) && FMath::Abs(P3.Z - P0.Z) > O.HairpinChordGrade * Chord)
+		{
+			// the two arms of a switchback leave the node side by side at heights that part with every metre: the chord between their mouths is a few metres long and climbs the whole difference (a lane drive stopped at one: 3.6 m of rise
+			// over 5 m of chord, the cliff between the legs), while the road itself goes through the node. The handles reach for the node, the cubic loops round it (game 882, 3488: 8 m long, 46 %, becomes 25 m, 17 %)
+			const FVector2d Cn(J.X, J.Y), Q0(P0.X, P0.Y), Q3(P3.X, P3.Y);
+			Handle0 = FMath::Max(Handle, FMath::Min(1.2 * FVector2d::DotProduct(Cn - Q0, D0), O.HairpinHandleMaxM));
+			Handle3 = FMath::Max(Handle, FMath::Min(1.2 * FVector2d::DotProduct(Q3 - Cn, D3), O.HairpinHandleMaxM));
+		}
 		C.J = JIndex;
 		C.FromRoad = A.Road; C.FromEnd = A.End; C.FromLane = La;
 		C.ToRoad = B.Road; C.ToEnd = B.End; C.ToLane = Lb;
 		C.Kind = Kind;
 		C.Rank = A.Rank;
-		const FVector2d P1 = FVector2d(P0.X, P0.Y) + D0 * Handle, P2 = FVector2d(P3.X, P3.Y) - D3 * Handle;
+		const FVector2d P1 = FVector2d(P0.X, P0.Y) + D0 * Handle0, P2 = FVector2d(P3.X, P3.Y) - D3 * Handle3;
 		// heights of the inner control points: the curve follows the junction surface (a pad's height grid, else a straight ramp between the two end rows)
 		double Z1, Z2;
 		{

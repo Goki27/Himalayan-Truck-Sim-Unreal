@@ -6,7 +6,8 @@
 
 /**
  * Roads that lead nowhere (producer, 2026-10-22: "many roads go till the end and then they go nowhere"). A road may end in a place of the map (a destination) or at the border of the landscape; a free end
- * anywhere else first looks for a road once more (farther, no crossings), and a short road that still leads nowhere is removed. The scenarios give the run its own destinations (the places of the map
+ * anywhere else first looks for a road once more (farther, no crossings); a road that still leads nowhere STAYS (producer, 2026-10-23: "keep all the roads, no need to remove anything"), is counted (N21, stats DeadEndsKept /
+ * LostKept) and gets its turning area. The scenarios give the run its own destinations (the places of the map
  * are not in the data of a scenario); they cannot be turned or moved (the destinations stay where they are).
  */
 using namespace HtsSelfTest;
@@ -25,16 +26,52 @@ namespace
 		for (const FHtsRoad& Rd : R.Prepared.Roads) for (const FVector3d& P : Rd.Pts) M = FMath::Min(M, P.Y);
 		return M;
 	}
+	double MaxX(const FHtsGenerateResult& R)
+	{
+		double M = -1.0e30;
+		for (const FHtsRoad& Rd : R.Prepared.Roads) for (const FVector3d& P : Rd.Pts) M = FMath::Max(M, P.X);
+		return M;
+	}
+	/** An OSM tunnel of RealM real metres at Mid going the way Dir goes (a way of three points, 1 m per 19 real metres): the input of MarkOsmTunnels. */
+	void AddOsmTunnel(FScenario& S, int64 Id, int32 Cls, double RealM, const FVector2d& Mid, const FVector2d& Dir)
+	{
+		FHtsOsmBridge B;
+		B.Id = Id; B.Cls = Cls; B.RealM = RealM;
+		const double Half = 0.5 * RealM / 19.0;
+		const FVector2d D = Dir.GetSafeNormal();
+		B.Pts = { Mid - D * Half, Mid, Mid + D * Half };
+		S.Inputs.OsmTunnels.Add(MoveTemp(B));
+	}
+	/** Length of the tunnel road of the prepared network that lies within 3 m of (X, Y); 0 when there is none. */
+	double TunnelLengthAt(const FHtsGenerateResult& R, double X, double Y)
+	{
+		for (const FHtsRoad& Rd : R.Prepared.Roads)
+		{
+			if (!Rd.bTunnel) continue;
+			bool bNear = false;
+			for (const FVector3d& P : Rd.Pts) { if (FVector2d::Distance(FVector2d(P.X, P.Y), FVector2d(X, Y)) <= 3.0) { bNear = true; break; } }
+			if (bNear) return Rd.Length();
+		}
+		return 0.0;
+	}
+	/** Is a point of some road of the prepared network within D of (X, Y)? */
+	bool RoadNear(const FHtsGenerateResult& R, double X, double Y, double D)
+	{
+		for (const FHtsRoad& Rd : R.Prepared.Roads) for (const FVector3d& P : Rd.Pts) { if (FVector2d::Distance(FVector2d(P.X, P.Y), FVector2d(X, Y)) <= D) return true; }
+		return false;
+	}
 }
 
-HTS_SCENARIO(lost_end_branch_removed)
+HTS_SCENARIO(lost_end_branch_kept)
 {
-	// a village lane of 160 m branches off a district road and stops in the forest, no place of the map near its end: it leads nowhere and is removed (the ends of the district road are places)
-	FScenario Sc(TEXT("lost_end_branch_removed"), TEXT("ends"));
+	// a village lane of 160 m branches off a district road and stops in the forest, no place of the map near its end: it leads nowhere, N21 sees it, and the lane STAYS with a turning area at its end
+	// (the ends of the district road are places); it used to be removed
+	FScenario Sc(TEXT("lost_end_branch_kept"), TEXT("ends"));
 	Sc.bTransforms = false;
 	AddRoad(Sc, 1, 3, 5.6, Line(FVector2d(-250, 0), FVector2d(250, 0)));
 	AddRoad(Sc, 2, 4, 5.4, Line(FVector2d(0, 0), FVector2d(0, -160)));
 	Sc.AllowFail = { TEXT("N08"), TEXT("P02") };
+	Sc.ExpectFail = { TEXT("N21") };                                          // (the detector must still see a road that leads nowhere: it is kept, not hidden)
 	Sc.Tweak = [](FHtsGenerateOptions& O)
 	{
 		FHtsDestinations& D = Dest();
@@ -43,9 +80,12 @@ HTS_SCENARIO(lost_end_branch_removed)
 	};
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
 	{
-		ExpectAtLeast(C, S, TEXT("the lane that led nowhere was removed"), R.MeshStats.LostDropped, 1);
-		C.Expect(MinY(R) > -60.0, FString::Printf(TEXT("%s: nothing of the lane is left (lowest y %.0f)"), *S.Name, MinY(R)));
-		C.Expect(FindTest(R.Acceptance, TEXT("N21")) && FindTest(R.Acceptance, TEXT("N21"))->bPass, FString::Printf(TEXT("%s: no road leads nowhere (N21)"), *S.Name));
+		C.Expect(R.MeshStats.LostDropped == 0 && R.MeshStats.StubsDropped == 0, FString::Printf(TEXT("%s: nothing was removed (%d, %d)"), *S.Name, R.MeshStats.LostDropped, R.MeshStats.StubsDropped));
+		ExpectAtLeast(C, S, TEXT("the stage counted the lane that leads nowhere"), R.MeshStats.LostKept, 1);
+		C.Expect(MinY(R) < -140.0, FString::Printf(TEXT("%s: the whole lane is still there (lowest y %.0f)"), *S.Name, MinY(R)));
+		const FHtsTestResult* N40 = FindTest(R.Acceptance, TEXT("N40"));
+		C.Expect(N40 && N40->bPass, FString::Printf(TEXT("%s: no road of the data is missing (N40 %.0f m)"), *S.Name, N40 ? N40->Value : -1.0));
+		ExpectAtLeast(C, S, TEXT("the lane's end got a turning area"), R.MeshStats.DeadEndPads, 1);
 	};
 	return Sc;
 }
@@ -93,6 +133,121 @@ HTS_SCENARIO(lost_end_late_link)
 		ExpectAtLeast(C, S, TEXT("the end joined the road ahead in the late pass"), R.MeshStats.LateLinked, 1);
 		C.Expect(R.MeshStats.LostDropped == 0, FString::Printf(TEXT("%s: nothing was removed (%d)"), *S.Name, R.MeshStats.LostDropped));
 		C.Expect(FindTest(R.Acceptance, TEXT("N21")) && FindTest(R.Acceptance, TEXT("N21"))->bPass, FString::Printf(TEXT("%s: no road leads nowhere (N21)"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(keep_spur_and_island_kept)
+{
+	// producer, 2026-10-23: "keep all the roads, no need to remove anything". A district road, a 30 m spur off it and an island lane of 60 m next to it: the old pass removed both (spurs under 60 m, islands under 90 m).
+	// Now both stay, N21 sees their ends, every free end gets a turning area, and N40 (every road of the data is still on the map) holds
+	FScenario Sc(TEXT("keep_spur_and_island_kept"), TEXT("ends"));
+	Sc.bTransforms = false;
+	AddRoad(Sc, 1, 3, 5.6, Line(FVector2d(-250, 0), FVector2d(250, 0)));
+	AddRoad(Sc, 2, 4, 5.4, Line(FVector2d(0, 0), FVector2d(0, -30)));
+	AddRoad(Sc, 3, 4, 5.4, Line(FVector2d(-100, -120), FVector2d(-40, -120)));
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02") };
+	Sc.ExpectFail = { TEXT("N21") };
+	Sc.Tweak = [](FHtsGenerateOptions& O)
+	{
+		FHtsDestinations& D = Dest();
+		D.Add(-250, 0, 40); D.Add(250, 0, 40); D.Build();
+		O.Mesher.Destinations = &D;
+	};
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		C.Expect(R.MeshStats.StubsDropped == 0 && R.MeshStats.LostDropped == 0, FString::Printf(TEXT("%s: nothing was removed (%d, %d)"), *S.Name, R.MeshStats.StubsDropped, R.MeshStats.LostDropped));
+		C.Expect(RoadNear(R, 0.0, -28.0, 3.0), FString::Printf(TEXT("%s: the spur is still there"), *S.Name));
+		C.Expect(RoadNear(R, -70.0, -120.0, 3.0), FString::Printf(TEXT("%s: the island is still there"), *S.Name));
+		ExpectAtLeast(C, S, TEXT("the stage counted the spur and the island it used to remove"), R.MeshStats.DeadEndsKept, 2);
+		ExpectAtLeast(C, S, TEXT("every free end got a turning area"), R.MeshStats.DeadEndPads, 3);
+		const FHtsTestResult* N40 = FindTest(R.Acceptance, TEXT("N40"));
+		C.Expect(N40 && N40->bPass, FString::Printf(TEXT("%s: no road of the data is missing (N40 %.0f m)"), *S.Name, N40 ? N40->Value : -1.0));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(keep_n40_sees_a_removed_road)
+{
+	// the detector test: with the old removal switched on again (Stubs.bRemove) the 30 m spur and the 60 m island vanish and N40 must see the missing metres
+	FScenario Sc(TEXT("keep_n40_sees_a_removed_road"), TEXT("ends"));
+	Sc.bTransforms = false;
+	AddRoad(Sc, 1, 3, 5.6, Line(FVector2d(-250, 0), FVector2d(250, 0)));
+	AddRoad(Sc, 2, 4, 5.4, Line(FVector2d(0, 0), FVector2d(0, -30)));
+	AddRoad(Sc, 3, 4, 5.4, Line(FVector2d(-100, -120), FVector2d(-40, -120)));
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02") };
+	Sc.ExpectFail = { TEXT("N40") };
+	Sc.Tweak = [](FHtsGenerateOptions& O) { O.Mesher.Stubs.bRemove = true; };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the old pass removed the spur and the island"), R.MeshStats.StubsDropped, 2);
+		const FHtsTestResult* N40 = FindTest(R.Acceptance, TEXT("N40"));
+		ExpectAtLeast(C, S, TEXT("N40 counts the metres of the island that are gone"), N40 ? N40->Value : 0.0, 40.0);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(osm_tunnel_under_hill)
+{
+	// producer, 2026-10-23: "the tunnels are still not build". The data stage dropped the flag of every OSM tunnel under 60 game metres: the road climbed over the hill. A highway crosses a hill, an OSM tunnel of
+	// 400 real metres lies under it (21 m at 1:19): the road becomes a tunnel there, at least the class minimum (NH 40 m), a straight tube between its portals; the hill stays over it (S01)
+	FScenario Sc(TEXT("osm_tunnel_under_hill"), TEXT("ends"));
+	Sc.bTransforms = false;
+	Sc.Ground = WithHill(Flat(100.0), 0.0, 0.0, 40.0, 50.0);
+	AddRoad(Sc, 1, 1, 6.6, Line(FVector2d(-250, 0), FVector2d(250, 0)));
+	AddOsmTunnel(Sc, 7001, 1, 400.0, FVector2d(0, 0), FVector2d(1, 0));
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("N10"), TEXT("N11"), TEXT("G01"), TEXT("G02"), TEXT("G03"), TEXT("G06"), TEXT("M08"), TEXT("N12"), TEXT("N19"), TEXT("N25") };       // (a road over a 40 m hill of 25 m sigma is steep: only the tunnel is asked of this scenario)
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the stage made a tunnel of the OSM tunnel"), R.MeshStats.OsmTunnelsMade, 1);
+		ExpectAtLeast(C, S, TEXT("the road at the middle of the hill is a tunnel of at least the class minimum (40 m)"), TunnelLengthAt(R, 0.0, 0.0), 38.0);
+		const FHtsTestResult* S01 = FindTest(R.Acceptance, TEXT("S01"));
+		C.Expect(S01 && S01->bPass, FString::Printf(TEXT("%s: the hill stays over the tube (S01 %.0f)"), *S.Name, S01 ? S01->Value : -1.0));
+		const FHtsTestResult* N40 = FindTest(R.Acceptance, TEXT("N40"));
+		C.Expect(N40 && N40->bPass, FString::Printf(TEXT("%s: no road of the data is missing (N40 %.0f m)"), *S.Name, N40 ? N40->Value : -1.0));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(osm_tunnel_in_the_plains_stays_a_road)
+{
+	// an OSM tunnel on flat ground is an underpass, no hill stands over it: the road stays a road (nothing is removed, nothing is buried), the stage counts the refusal
+	FScenario Sc(TEXT("osm_tunnel_in_the_plains_stays_a_road"), TEXT("ends"));
+	Sc.bTransforms = false;
+	Sc.Ground = Flat(100.0);
+	AddRoad(Sc, 1, 1, 6.6, Line(FVector2d(-250, 0), FVector2d(250, 0)));
+	AddOsmTunnel(Sc, 7002, 1, 400.0, FVector2d(0, 0), FVector2d(1, 0));
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtMost(C, S, TEXT("no tunnel was made"), R.MeshStats.OsmTunnelsMade, 0);
+		ExpectAtLeast(C, S, TEXT("the stage counted the refusal (no hill)"), R.MeshStats.OsmTunnelStats.NoHill, 1);
+		C.Expect(RoadNear(R, 0.0, 0.0, 2.0), FString::Printf(TEXT("%s: the road is still there"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(deck_end_gets_a_road)
+{
+	// a bridge of 44 m whose far end lies in the open (no road behind it in the data): it is not removed (producer, 2026-10-23), the deck gets a road beyond its end, the free end of that road its turning area;
+	// acceptance N07 (no bridge ends in the open) holds and the deck keeps its length
+	FScenario Sc(TEXT("deck_end_gets_a_road"), TEXT("ends"));
+	Sc.bTransforms = false;
+	Sc.Ground = WithGully(Flat(100.0), 0.0, 6.0, 12.0);
+	AddRoad(Sc, 1, 1, 6.0, Line(FVector2d(-200, 0), FVector2d(-22, 0)));
+	TArray<FVector3d> Deck = { FVector3d(-22, 0, 100.3), FVector3d(-11, 0, 100.3), FVector3d(0, 0, 100.3), FVector3d(11, 0, 100.3), FVector3d(22, 0, 100.3) };
+	AddRoad3(Sc, 2, 1, 6.0, Deck);
+	Road(Sc, 2).bBridge = true; Road(Sc, 2).Structure = TEXT("river");
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("G03") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("the stage gave the deck end a road"), R.MeshStats.DeckEndsExtended, 1);
+		ExpectAtLeast(C, S, TEXT("the road beyond the deck reaches 40 m"), MaxX(R), 40.0);
+		C.Expect(R.MeshStats.StubsDropped == 0, FString::Printf(TEXT("%s: nothing was removed (%d)"), *S.Name, R.MeshStats.StubsDropped));
+		const FHtsTestResult* N07 = FindTest(R.Acceptance, TEXT("N07"));
+		C.Expect(N07 && N07->bPass, FString::Printf(TEXT("%s: no bridge ends in the open (N07 %.0f)"), *S.Name, N07 ? N07->Value : -1.0));
+		const FHtsTestResult* N40 = FindTest(R.Acceptance, TEXT("N40"));
+		C.Expect(N40 && N40->bPass, FString::Printf(TEXT("%s: no road of the data is missing (N40 %.0f m)"), *S.Name, N40 ? N40->Value : -1.0));
 	};
 	return Sc;
 }

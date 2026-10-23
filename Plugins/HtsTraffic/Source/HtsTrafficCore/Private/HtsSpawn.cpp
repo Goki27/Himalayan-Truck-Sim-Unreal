@@ -193,8 +193,8 @@ namespace Hts
 				const double D = NearestObserver(P, Obs);
 				if (D < Inner || D > Outer || Seen(P)) continue;
 				int Dir = Random.Chance(0.5) ? 1 : -1;
-				if (!Net->AllowsDir(S.Road, Dir)) Dir = -Dir;
-				if (!Net->AllowsDir(S.Road, Dir)) continue;
+				if (!W.RoadAllowsDir(S.Road, Dir)) Dir = -Dir;
+				if (!W.RoadAllowsDir(S.Road, Dir)) continue;
 				const double Limit = Net->SpeedLimitMs(S.Road, At);
 				const double V0 = Clamp(Params.FlowSpeedShare * (Limit > 0.0 ? Limit : 11.0), 2.0, 16.0);
 				const int Id = W.SpawnRandom(S.Road, Dir, At, V0);

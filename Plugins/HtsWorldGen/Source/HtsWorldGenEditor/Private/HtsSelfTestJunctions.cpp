@@ -194,6 +194,7 @@ HTS_SCENARIO(junction_hairpin_joint)
 	FScenario Sc(TEXT("junction_hairpin_joint"));
 	AddRoad(Sc, 1, 3, 4.8, Line(FVector2d(-150, 0), FVector2d(0, 0)));
 	AddRoad(Sc, 2, 3, 4.8, Line(FVector2d(0, 0), FVector2d(-150, 26.4)));          // the second road leaves at 10 degrees to the first: a hairpin made of two roads
+	Sc.AllowFail = { TEXT("N40") };                                                // (the rounded tip of a 10 degree hairpin is 57 m back from the node: both legs end there by design, N40 sees the 100 m between)
 	return Sc;
 }
 

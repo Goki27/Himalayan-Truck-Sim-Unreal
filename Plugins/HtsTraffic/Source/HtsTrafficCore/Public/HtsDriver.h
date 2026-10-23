@@ -38,6 +38,7 @@ namespace Hts
 		int Road = -1;       // s and d only compare on the same road
 		int AgentId = -1;    // the driver behind this body, -1 for the player, wrecks and shadows
 		DriverState State = DriverState::Cruise; // of that driver
+		bool bConvoy = false; // travelling as part of a convoy (army, escorted): nobody tries to overtake it, see Driver::TryOvertake
 
 		bool bIsAgent() const { return AgentId >= 0; }
 		bool bYielding() const { return State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse; }

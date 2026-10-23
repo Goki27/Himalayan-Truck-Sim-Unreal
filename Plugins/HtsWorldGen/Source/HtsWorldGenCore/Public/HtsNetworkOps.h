@@ -77,6 +77,9 @@ struct HTSWORLDGENCORE_API FHtsStubOptions
 	const FHtsDestinations* Keep = nullptr;
 	double LostMaxM[6] = { 1200.0, 1200.0, 1200.0, 1200.0, 1200.0, 1200.0 };
 	double LostIslandM = 3000.0;     // a road that is connected to nothing at both ends (no destination at either) is no road of the network, however long
+	// producer, 2026-10-23: "keep all the roads, no need to remove anything". false (default): nothing is deleted - the pass only finds the spurs, islands, roads that lead nowhere and decks that hang at a free end
+	// and counts them (FHtsStubStats::Kept*); they stay in the network, the late links try to join them and the mesher gives every free end its turning area. true: the old behaviour (the bench uses it to test the counting).
+	bool bRemove = false;
 };
 
 struct HTSWORLDGENCORE_API FHtsStubStats
@@ -85,7 +88,37 @@ struct HTSWORLDGENCORE_API FHtsStubStats
 	double Metres = 0.0;
 	int32 LostRoads = 0;             // ... of which led nowhere (outside every destination)
 	double LostMetres = 0.0;
-	FString ToString() const { return FString::Printf(TEXT("%d dead-end spurs and islands removed (%.0f m), %d of them led nowhere (%.0f m)"), Roads, Metres, LostRoads, LostMetres); }
+	int32 KeptRoads = 0;             // roads the pass would have removed and kept (bRemove = false): spurs, islands, roads that lead nowhere, decks at a free end
+	double KeptMetres = 0.0;
+	int32 KeptLostRoads = 0;         // ... of which lead nowhere (outside every destination)
+	double KeptLostMetres = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d dead-end spurs and islands removed (%.0f m), %d of them led nowhere (%.0f m); kept: %d (%.0f m), %d of them lead nowhere (%.0f m)"), Roads, Metres, LostRoads, LostMetres, KeptRoads, KeptMetres, KeptLostRoads, KeptLostMetres); }
+};
+
+/**
+ * A bridge that ends in the open (producer, 2026-10-23: "keep all the roads, no need to remove anything"): the road beyond it is missing in the data, or it was a spur that the old pass removed and a deck was left hanging
+ * on it. The deck is not removed: it gets a road of its own beyond its end, ExtendM long in the direction the deck leaves, following the natural ground (grade limited) from the height of the deck end; the new
+ * end gets its turning area like any dead end. Nothing is added where another road lies within ClearM of the new piece (the end stays and acceptance test N07 reports it). Tunnels are left alone (a tunnel end
+ * under the hill is closed by its end wall).
+ */
+struct HTSWORLDGENCORE_API FHtsDeckEndOptions
+{
+	bool bEnabled = true;
+	double ExtendM = 30.0;
+	double ShortM = 16.0;            // when the long piece is blocked a shorter one is tried
+	double StepM = 5.0;
+	double MaxGrade = 0.12;          // the piece follows the ground but climbs or falls at most this much per metre
+	double ClearM = 8.0;
+	const FHtsHeightField* Ground = nullptr;   // natural ground (null: the piece stays at the height of the deck end)
+};
+
+struct HTSWORLDGENCORE_API FHtsDeckEndStats
+{
+	int32 FreeEnds = 0;
+	int32 Extended = 0;
+	int32 Blocked = 0;
+	double Metres = 0.0;
+	FString ToString() const { return FString::Printf(TEXT("%d deck ends without a road: %d got one (%.0f m), %d blocked by another road"), FreeEnds, Extended, Metres, Blocked); }
 };
 
 /** A road end that is free (no other road, no junction) and what it is: at a destination, or leading nowhere (with the length of the road that hangs on it). */
@@ -369,6 +402,35 @@ struct HTSWORLDGENCORE_API FHtsStackStats
 };
 
 /**
+ * Clearance under decks (the producer's rule "nothing solid in a lane", acceptance N23): where a deck runs over another road or a junction surface with less than ClearM between its surface and the road below
+ * (a truck is 3.4 m high, the deck 0.9 m thick: the stacked legs of a hairpin and the crossings of the data are often only 1 to 3 m apart in height, a truck would drive into the deck), the deck is lifted.
+ * The lift fades out along the deck by at most MaxGrade; an end that meets other roads may keep EndLiftM of it (the roads follow: ReconcileStructureHeights); the decks of one viaduct that meet at a node keep one height.
+ */
+struct HTSWORLDGENCORE_API FHtsClearanceOptions
+{
+	bool bEnabled = false;            // OFF by default (register I98): on the Uttarakhand map it lifted 50 decks (up to 3.4 m), cleared 8 of the 182 blocked lane samples and made 20 new defects (steps of 3 to 4 m at the deck ends, 8 spots floating, 4 pads buried); the clearance test N28 measures without it (switch -Clearance turns it on)
+	double ClearM = 4.7;             // the deck surface is at least this far above the road under it: 3.4 m truck + 0.9 m deck + 0.4 m margin
+	double MinDz = 1.0;              // a deck less than this above another road is a crossing at one height (the crossing repair makes a junction of it), not an overpass
+	double MaxLiftM = 4.0;           // the most a deck is raised
+	double MaxGrade = 0.06;          // the lift fades out at most this steeply along the deck
+	double EndLiftM = 2.0;           // the lift an end of a deck may keep where it meets ground roads
+	double ReachM = 1.0;             // plan distance beyond the two half widths that still counts as "under" (the lane box of a truck is wider than the lane line)
+	double SameRoadArcM = 45.0;      // two parts of one road conflict only when they are this far apart along it (a hairpin)
+	double JunctionM = 22.0;         // two roads that meet at a junction this close to the place are not looked at (they join, they do not cross)
+};
+
+struct HTSWORLDGENCORE_API FHtsClearanceStats
+{
+	int32 Decks = 0;                 // decks lifted
+	int32 Short = 0;                 // decks that could not be lifted as far as needed (an end too close to the crossing)
+	double MaxLiftM = 0.0;
+	double LiftedM = 0.0;            // metres of deck that were raised
+	TArray<FVector3d> ShortAt;          // where a deck still lacks room (the worst sample of each), and the uid of its road
+	TArray<int32> ShortUid;
+	FString ToString() const { return FString::Printf(TEXT("%d decks lifted (up to %.1f m, %.0f m of deck), %d could not be lifted as far as needed"), Decks, MaxLiftM, LiftedM, Short); }
+};
+
+/**
  * Roads that do not lie on the carved ground: a stretch of road more than FloatM above the ground (a gorge the fill face cannot follow) becomes a viaduct deck (padded by its abutments); the floating tail of a dead end is cut
  * back to where the ground is. Needs the carved ground, so it runs after the first carve; the generator then carves again.
  */
@@ -493,6 +555,7 @@ struct HTSWORLDGENCORE_API FHtsOsmBridgeStats
 	int32 WrongDirection = 0;        // roads within SnapM, none of them runs the way the bridge does
 	int32 PieceTooShort = 0;         // the road piece is shorter than MinPieceM
 	int32 DeadEnd = 0;               // the deck would run to the free end of its road: a bridge to nowhere (the stub rule would remove it)
+	int32 NoHill = 0;                // (tunnels) no hill over the straight tunnel line: an underpass or a cutting, the road stays a road
 	int32 Snapped = 0;               // bridges that found their road
 	int32 ByName = 0;                // ... of which the road with the name or the ref won over a nearer one
 	int32 Merged = 0;                // ... of which share a deck with another bridge
@@ -505,6 +568,20 @@ struct HTSWORLDGENCORE_API FHtsOsmBridgeStats
 };
 
 /**
+ * The tunnels OpenStreetMap knows (register row I105; producer, 2026-10-23: "the tunnels are still not build"). structures.py dropped the tunnel flag of every OSM tunnel piece under 60 game metres (1,140 real
+ * metres): none of the 32 real tunnels of 60 real metres or more on the Uttarakhand map was a tunnel in the game, the road climbed over the hill instead. MarkOsmTunnels does what MarkOsmBridges does for bridges
+ * (osm_tunnels.json, FHtsCarveInputs::OsmTunnels): the road of the class group nearest to the tunnel, going the way it goes, becomes a tunnel over the length of the real tunnel, at least the class minimum
+ * (a real 350 m tunnel is 18 m long at 1:19; a tunnel must be seen: MinDeckM), a straight tube between its portals. A tunnel needs a hill (HillM of natural ground over the straight line, 6.2 m of cover
+ * beyond 10 m of each portal like acceptance test S01): an underpass in the plains stays a road. Structure value "tunnel".
+ */
+struct HTSWORLDGENCORE_API FHtsOsmTunnelOptions : FHtsOsmBridgeOptions
+{
+	double HillM = 8.0;              // the natural ground stands at least this high over the straight tunnel line somewhere along it
+	double RoofM = 6.2;              // ... and at least this high everywhere beyond 10 m of each portal (acceptance S01); at most 8 m of the tube may lie in the open
+	FHtsOsmTunnelOptions() { MinRealM = 60.0; SnapM = 30.0; MinDeckM[0] = 40.0; MinDeckM[1] = 40.0; MinDeckM[2] = 36.0; MinDeckM[3] = 32.0; }
+};
+
+/**
  * Tunnels where the terrain asks for them (producer, 2026-10-21: "a road builder has the tunnel and the bridge systems, all of them"): a cut deeper than EnterM at the centre line of a road would stand as a rock face
  * tens of metres high beside the road (the 1:19 squeeze puts 60 m cuts into the map). The stretch becomes a tunnel instead: from where the cut is only ExitM deep (the portal stands in a cutting of that depth) to the
  * same on the other side. It keeps clear of the ends of its road (junctions, dead ends) and of every other road, so a portal never meets a fork and a tunnel never runs under a road.
@@ -513,11 +590,11 @@ struct HTSWORLDGENCORE_API FHtsTunnelPlanOptions
 {
 	bool bEnabled = true;
 	int32 MaxCls = 2;                // NH, SH, MDR (the others keep their cuttings, as in Tools/roads/structures.py)
-	double EnterM = 15.0;            // natural ground this far over the road centre wants a tunnel ...
+	double EnterM = 12.0;            // natural ground this far over the road centre wants a tunnel (15 m until 2026-10-23: 15 tunnels on the Uttarakhand map; producer: "the tunnels are still not build": 12 m, MinLenM 24, NodeGapM 14 give 42, 3.1 km) ...
 	double ExitM = 10.0;             // ... which reaches out to where the ground is only this far over it (the portal's headwall stands about 9 m high)
-	double MinLenM = 40.0;           // a shorter run stays a cutting
+	double MinLenM = 24.0;           // a shorter run stays a cutting
 	double MaxLenM = 1500.0;
-	double NodeGapM = 24.0;          // a portal keeps this far from the end of its road
+	double NodeGapM = 14.0;          // a portal keeps this far from the end of its road
 	double RoadGapM = 14.0;          // the stretch (plus 8 m each side) keeps this far from every other road and from other legs of its own road
 	double MergeGapM = 30.0;         // two runs this close merge when the ground between them still covers a tube (MergeCoverM)
 	double MergeCoverM = 6.5;
@@ -659,6 +736,10 @@ namespace HtsNetworkOps
 	HTSWORLDGENCORE_API int32 MarkWaterCrossings(FHtsRoadNetwork& Net, const FHtsCarveInputs& Water, double* OutMetres = nullptr);
 	/** The OSM bridges of the inputs that no deck covers yet become decks on the roads nearest to them (FHtsOsmBridgeOptions); RepairTopology then makes the nodes. Returns the number of decks. */
 	HTSWORLDGENCORE_API int32 MarkOsmBridges(FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const FHtsOsmBridgeOptions& Options, FHtsOsmBridgeStats& Stats);
+	/** The OSM tunnels of the inputs become tunnels on the roads nearest to them where a hill stands over the road (FHtsOsmTunnelOptions); RepairTopology then makes the nodes. Returns the number of tunnels. */
+	HTSWORLDGENCORE_API int32 MarkOsmTunnels(FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const FHtsHeightField* Natural, const FHtsOsmTunnelOptions& Options, FHtsOsmBridgeStats& Stats);
+	/** The common part of MarkOsmBridges and MarkOsmTunnels. */
+	HTSWORLDGENCORE_API int32 MarkOsmWays(FHtsRoadNetwork& Net, const TArray<FHtsOsmBridge>& Ways, const FHtsOsmBridgeOptions& Options, FHtsOsmBridgeStats& Stats, const FHtsOsmTunnelOptions* Tunnel, const FHtsHeightField* Natural);
 	/** Stretches of a road where the natural ground lies far over the road (a deep cut) become tunnels (FHtsTunnelPlanOptions); RepairTopology then makes the nodes of the portals. Returns the number of tunnels. */
 	HTSWORLDGENCORE_API int32 PlanTerrainTunnels(FHtsRoadNetwork& Net, const FHtsTunnelPlanOptions& Options, FHtsTunnelPlanStats& Stats);
 	/** Where a bridge or a tunnel meets a road (a node of the network), the road takes the height of the structure's end over BlendM, so that the two surfaces meet without a step (data whose structures were drawn at
@@ -673,11 +754,17 @@ namespace HtsNetworkOps
 	/** In place: every single road gets at least the carriageway width of its class. Returns the number of roads widened. */
 	HTSWORLDGENCORE_API int32 WidenRoads(FHtsRoadNetwork& Net, const FHtsWidthOptions& Options);
 	HTSWORLDGENCORE_API void MarkStackedLegs(const FHtsRoadNetwork& In, const FHtsStackOptions& Options, FHtsRoadNetwork& Out, FHtsStackStats& Stats);
+	/** In place: decks that run over another road or a junction with less than FHtsClearanceOptions::ClearM between them are lifted (see there); call it after all decks exist and before ReconcileStructureHeights. */
+	/** With bMeasureOnly nothing is changed: Stats.Short / ShortAt list the decks that lack room now (acceptance N28). */
+	HTSWORLDGENCORE_API void LiftDecksOverRoads(FHtsRoadNetwork& Net, const FHtsClearanceOptions& Options, FHtsClearanceStats& Stats, bool bMeasureOnly = false);
 	HTSWORLDGENCORE_API void LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOptions& Options, FHtsRoadNetwork& Out, FHtsLinkStats& Stats);
 
 	/** Joins free ends of one highway (same ref, class 0-2) across the gap between them (FHtsRefLinkOptions). The link is appended to the first road, ending exactly at the end point of the other. */
 	HTSWORLDGENCORE_API void LinkSameRefEnds(const FHtsRoadNetwork& In, const FHtsRefLinkOptions& Options, FHtsRoadNetwork& Out, FHtsRefLinkStats& Stats);
 	HTSWORLDGENCORE_API void DropDeadEndStubs(const FHtsRoadNetwork& In, const FHtsStubOptions& Options, FHtsRoadNetwork& Out, FHtsStubStats& Stats);
+
+	/** Gives every bridge that ends in the open a road beyond its end (FHtsDeckEndOptions); roads are appended to Net, the caller repairs the topology afterwards. Returns the roads added. */
+	HTSWORLDGENCORE_API int32 ExtendDeckEnds(FHtsRoadNetwork& Net, const FHtsDeckEndOptions& Options, FHtsDeckEndStats& Stats);
 
 	/** Every free road end (no junction with two arms, no other road end within TouchM) of the network: at a destination or leading nowhere. The rule of the acceptance tests N06 / N21 and of the pruning above. */
 	HTSWORLDGENCORE_API void FindLostEnds(const FHtsRoadNetwork& Net, const FHtsDestinations* Destinations, TArray<FHtsLostEnd>& Out, double TouchM = 1.5);

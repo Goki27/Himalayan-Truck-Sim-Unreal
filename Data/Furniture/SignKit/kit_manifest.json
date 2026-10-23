@@ -1,0 +1,1216 @@
+{
+ "version": 1,
+ "units": "m",
+ "face_x": 0.125,
+ "raise_": 0.004,
+ "xscale": 0.9,
+ "bold": 0.01,
+ "cap_ref_size": 0.50871,
+ "post_inset": 0.55,
+ "post_sink": 1.6,
+ "board_bottom": 2.2,
+ "shield_bottom": 2.0,
+ "frames": [
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W24_H105",
+   "w": 2.4,
+   "h": 1.05,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W24_H130",
+   "w": 2.4,
+   "h": 1.3,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W24_H145",
+   "w": 2.4,
+   "h": 1.45,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W24_H190",
+   "w": 2.4,
+   "h": 1.9,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W24_H270",
+   "w": 2.4,
+   "h": 2.7,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W28_H105",
+   "w": 2.8,
+   "h": 1.05,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W28_H130",
+   "w": 2.8,
+   "h": 1.3,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W28_H145",
+   "w": 2.8,
+   "h": 1.45,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W28_H190",
+   "w": 2.8,
+   "h": 1.9,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W28_H270",
+   "w": 2.8,
+   "h": 2.7,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W32_H105",
+   "w": 3.2,
+   "h": 1.05,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W32_H130",
+   "w": 3.2,
+   "h": 1.3,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W32_H145",
+   "w": 3.2,
+   "h": 1.45,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W32_H190",
+   "w": 3.2,
+   "h": 1.9,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W32_H270",
+   "w": 3.2,
+   "h": 2.7,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W36_H105",
+   "w": 3.6,
+   "h": 1.05,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W36_H130",
+   "w": 3.6,
+   "h": 1.3,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W36_H145",
+   "w": 3.6,
+   "h": 1.45,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W36_H190",
+   "w": 3.6,
+   "h": 1.9,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W36_H270",
+   "w": 3.6,
+   "h": 2.7,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W40_H105",
+   "w": 4.0,
+   "h": 1.05,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W40_H130",
+   "w": 4.0,
+   "h": 1.3,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W40_H145",
+   "w": 4.0,
+   "h": 1.45,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W40_H190",
+   "w": 4.0,
+   "h": 1.9,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W40_H270",
+   "w": 4.0,
+   "h": 2.7,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W44_H105",
+   "w": 4.4,
+   "h": 1.05,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W44_H130",
+   "w": 4.4,
+   "h": 1.3,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W44_H145",
+   "w": 4.4,
+   "h": 1.45,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W44_H190",
+   "w": 4.4,
+   "h": 1.9,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W44_H270",
+   "w": 4.4,
+   "h": 2.7,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W48_H105",
+   "w": 4.8,
+   "h": 1.05,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W48_H130",
+   "w": 4.8,
+   "h": 1.3,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W48_H145",
+   "w": 4.8,
+   "h": 1.45,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W48_H190",
+   "w": 4.8,
+   "h": 1.9,
+   "bottom": 2.2,
+   "tris": 128
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Frame_W48_H270",
+   "w": 4.8,
+   "h": 2.7,
+   "bottom": 2.2,
+   "tris": 128
+  }
+ ],
+ "plates": [
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W24_H105",
+   "w": 2.4,
+   "h": 1.05,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W24_H130",
+   "w": 2.4,
+   "h": 1.3,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W24_H145",
+   "w": 2.4,
+   "h": 1.45,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W24_H190",
+   "w": 2.4,
+   "h": 1.9,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W24_H270",
+   "w": 2.4,
+   "h": 2.7,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W28_H105",
+   "w": 2.8,
+   "h": 1.05,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W28_H130",
+   "w": 2.8,
+   "h": 1.3,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W28_H145",
+   "w": 2.8,
+   "h": 1.45,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W28_H190",
+   "w": 2.8,
+   "h": 1.9,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W28_H270",
+   "w": 2.8,
+   "h": 2.7,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W32_H105",
+   "w": 3.2,
+   "h": 1.05,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W32_H130",
+   "w": 3.2,
+   "h": 1.3,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W32_H145",
+   "w": 3.2,
+   "h": 1.45,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W32_H190",
+   "w": 3.2,
+   "h": 1.9,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W32_H270",
+   "w": 3.2,
+   "h": 2.7,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W36_H105",
+   "w": 3.6,
+   "h": 1.05,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W36_H130",
+   "w": 3.6,
+   "h": 1.3,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W36_H145",
+   "w": 3.6,
+   "h": 1.45,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W36_H190",
+   "w": 3.6,
+   "h": 1.9,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W36_H270",
+   "w": 3.6,
+   "h": 2.7,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W40_H105",
+   "w": 4.0,
+   "h": 1.05,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W40_H130",
+   "w": 4.0,
+   "h": 1.3,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W40_H145",
+   "w": 4.0,
+   "h": 1.45,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W40_H190",
+   "w": 4.0,
+   "h": 1.9,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W40_H270",
+   "w": 4.0,
+   "h": 2.7,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W44_H105",
+   "w": 4.4,
+   "h": 1.05,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W44_H130",
+   "w": 4.4,
+   "h": 1.3,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W44_H145",
+   "w": 4.4,
+   "h": 1.45,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W44_H190",
+   "w": 4.4,
+   "h": 1.9,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W44_H270",
+   "w": 4.4,
+   "h": 2.7,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W48_H105",
+   "w": 4.8,
+   "h": 1.05,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W48_H130",
+   "w": 4.8,
+   "h": 1.3,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W48_H145",
+   "w": 4.8,
+   "h": 1.45,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W48_H190",
+   "w": 4.8,
+   "h": 1.9,
+   "tris": 68
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Plate_W48_H270",
+   "w": 4.8,
+   "h": 2.7,
+   "tris": 68
+  }
+ ],
+ "shields": [
+  {
+   "mesh": "SM_HTS_SignKit_Shield_NH_W66",
+   "family": "NH",
+   "w": 0.66,
+   "h": 0.779,
+   "bottom": 2.0,
+   "tris": 92
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Shield_NH_W78",
+   "family": "NH",
+   "w": 0.78,
+   "h": 0.92,
+   "bottom": 2.0,
+   "tris": 92
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Shield_NH_W90",
+   "family": "NH",
+   "w": 0.9,
+   "h": 1.062,
+   "bottom": 2.0,
+   "tris": 92
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Shield_SH_W66",
+   "family": "SH",
+   "w": 0.66,
+   "h": 0.779,
+   "bottom": 2.0,
+   "tris": 92
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Shield_SH_W78",
+   "family": "SH",
+   "w": 0.78,
+   "h": 0.92,
+   "bottom": 2.0,
+   "tris": 92
+  },
+  {
+   "mesh": "SM_HTS_SignKit_Shield_SH_W90",
+   "family": "SH",
+   "w": 0.9,
+   "h": 1.062,
+   "bottom": 2.0,
+   "tris": 92
+  }
+ ],
+ "glyphs": {
+  "A": {
+   "mesh": "SM_HTS_SignGlyph_UC_A",
+   "advance": 0.84865,
+   "tris": 12,
+   "ink": [
+    0.00373,
+    0.8444
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_A"
+  },
+  "B": {
+   "mesh": "SM_HTS_SignGlyph_UC_B",
+   "advance": 0.80697,
+   "tris": 29,
+   "ink": [
+    0.08862,
+    0.75704
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_B"
+  },
+  "C": {
+   "mesh": "SM_HTS_SignGlyph_UC_C",
+   "advance": 0.90241,
+   "tris": 31,
+   "ink": [
+    0.05689,
+    0.85849
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_C"
+  },
+  "D": {
+   "mesh": "SM_HTS_SignGlyph_UC_D",
+   "advance": 0.88852,
+   "tris": 20,
+   "ink": [
+    0.08862,
+    0.82153
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_D"
+  },
+  "E": {
+   "mesh": "SM_HTS_SignGlyph_UC_E",
+   "advance": 0.74053,
+   "tris": 10,
+   "ink": [
+    0.08862,
+    0.68151
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_E"
+  },
+  "F": {
+   "mesh": "SM_HTS_SignGlyph_UC_F",
+   "advance": 0.72543,
+   "tris": 8,
+   "ink": [
+    0.08862,
+    0.67064
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_F"
+  },
+  "G": {
+   "mesh": "SM_HTS_SignGlyph_UC_G",
+   "advance": 0.92053,
+   "tris": 33,
+   "ink": [
+    0.05683,
+    0.97154
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_G"
+  },
+  "H": {
+   "mesh": "SM_HTS_SignGlyph_UC_H",
+   "advance": 0.91449,
+   "tris": 10,
+   "ink": [
+    0.08862,
+    0.82587
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_H"
+  },
+  "I": {
+   "mesh": "SM_HTS_SignGlyph_UC_I",
+   "advance": 0.53154,
+   "tris": 8,
+   "ink": [
+    0.03727,
+    0.49427
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_I"
+  },
+  "J": {
+   "mesh": "SM_HTS_SignGlyph_UC_J",
+   "advance": 0.70127,
+   "tris": 13,
+   "ink": [
+    0.0409,
+    0.61265
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_J"
+  },
+  "K": {
+   "mesh": "SM_HTS_SignGlyph_UC_K",
+   "advance": 0.8257,
+   "tris": 10,
+   "ink": [
+    0.08862,
+    0.83377
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_K"
+  },
+  "L": {
+   "mesh": "SM_HTS_SignGlyph_UC_L",
+   "advance": 0.69523,
+   "tris": 4,
+   "ink": [
+    0.08862,
+    0.65675
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_L"
+  },
+  "M": {
+   "mesh": "SM_HTS_SignGlyph_UC_M",
+   "advance": 1.1114,
+   "tris": 11,
+   "ink": [
+    0.08862,
+    1.02218
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_M"
+  },
+  "N": {
+   "mesh": "SM_HTS_SignGlyph_UC_N",
+   "advance": 0.92597,
+   "tris": 9,
+   "ink": [
+    0.08862,
+    0.83735
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_N"
+  },
+  "O": {
+   "mesh": "SM_HTS_SignGlyph_UC_O",
+   "advance": 0.94348,
+   "tris": 33,
+   "ink": [
+    0.05356,
+    0.87664
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_O"
+  },
+  "P": {
+   "mesh": "SM_HTS_SignGlyph_UC_P",
+   "advance": 0.78644,
+   "tris": 20,
+   "ink": [
+    0.08862,
+    0.73853
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_P"
+  },
+  "Q": {
+   "mesh": "SM_HTS_SignGlyph_UC_Q",
+   "advance": 0.94348,
+   "tris": 39,
+   "ink": [
+    0.05356,
+    0.88992
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_Q"
+  },
+  "R": {
+   "mesh": "SM_HTS_SignGlyph_UC_R",
+   "advance": 0.79429,
+   "tris": 22,
+   "ink": [
+    0.08862,
+    0.78664
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_R"
+  },
+  "S": {
+   "mesh": "SM_HTS_SignGlyph_UC_S",
+   "advance": 0.79006,
+   "tris": 35,
+   "ink": [
+    0.04763,
+    0.7385
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_S"
+  },
+  "T": {
+   "mesh": "SM_HTS_SignGlyph_UC_T",
+   "advance": 0.79369,
+   "tris": 4,
+   "ink": [
+    0.03848,
+    0.7552
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_T"
+  },
+  "U": {
+   "mesh": "SM_HTS_SignGlyph_UC_U",
+   "advance": 0.91509,
+   "tris": 15,
+   "ink": [
+    0.08862,
+    0.82648
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_U"
+  },
+  "V": {
+   "mesh": "SM_HTS_SignGlyph_UC_V",
+   "advance": 0.84865,
+   "tris": 6,
+   "ink": [
+    0.00362,
+    0.84432
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_V"
+  },
+  "W": {
+   "mesh": "SM_HTS_SignGlyph_UC_W",
+   "advance": 1.21408,
+   "tris": 12,
+   "ink": [
+    0.00584,
+    1.20767
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_W"
+  },
+  "X": {
+   "mesh": "SM_HTS_SignGlyph_UC_X",
+   "advance": 0.83899,
+   "tris": 10,
+   "ink": [
+    -0.00196,
+    0.83999
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_X"
+  },
+  "Y": {
+   "mesh": "SM_HTS_SignGlyph_UC_Y",
+   "advance": 0.83476,
+   "tris": 8,
+   "ink": [
+    -0.00287,
+    0.83702
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_Y"
+  },
+  "Z": {
+   "mesh": "SM_HTS_SignGlyph_UC_Z",
+   "advance": 0.77556,
+   "tris": 8,
+   "ink": [
+    0.05358,
+    0.7244
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_UC_Z"
+  },
+  "a": {
+   "mesh": "SM_HTS_SignGlyph_LC_a",
+   "advance": 0.68859,
+   "tris": 33,
+   "ink": [
+    0.03808,
+    0.61326
+   ]
+  },
+  "b": {
+   "mesh": "SM_HTS_SignGlyph_LC_b",
+   "advance": 0.7508,
+   "tris": 28,
+   "ink": [
+    0.07533,
+    0.70577
+   ]
+  },
+  "c": {
+   "mesh": "SM_HTS_SignGlyph_LC_c",
+   "advance": 0.70006,
+   "tris": 25,
+   "ink": [
+    0.04519,
+    0.66468
+   ]
+  },
+  "d": {
+   "mesh": "SM_HTS_SignGlyph_LC_d",
+   "advance": 0.7508,
+   "tris": 28,
+   "ink": [
+    0.05208,
+    0.67547
+   ]
+  },
+  "e": {
+   "mesh": "SM_HTS_SignGlyph_LC_e",
+   "advance": 0.71456,
+   "tris": 28,
+   "ink": [
+    0.04511,
+    0.67426
+   ]
+  },
+  "f": {
+   "mesh": "SM_HTS_SignGlyph_LC_f",
+   "advance": 0.44879,
+   "tris": 14,
+   "ink": [
+    -0.00622,
+    0.45105
+   ]
+  },
+  "g": {
+   "mesh": "SM_HTS_SignGlyph_LC_g",
+   "advance": 0.75201,
+   "tris": 39,
+   "ink": [
+    0.04509,
+    0.67668
+   ]
+  },
+  "h": {
+   "mesh": "SM_HTS_SignGlyph_LC_h",
+   "advance": 0.72543,
+   "tris": 15,
+   "ink": [
+    0.07533,
+    0.6495
+   ]
+  },
+  "i": {
+   "mesh": "SM_HTS_SignGlyph_LC_i",
+   "advance": 0.29476,
+   "tris": 8,
+   "ink": [
+    0.06226,
+    0.23431
+   ]
+  },
+  "j": {
+   "mesh": "SM_HTS_SignGlyph_LC_j",
+   "advance": 0.29476,
+   "tris": 12,
+   "ink": [
+    -0.03521,
+    0.23895
+   ]
+  },
+  "k": {
+   "mesh": "SM_HTS_SignGlyph_LC_k",
+   "advance": 0.67348,
+   "tris": 10,
+   "ink": [
+    0.07533,
+    0.69494
+   ]
+  },
+  "l": {
+   "mesh": "SM_HTS_SignGlyph_LC_l",
+   "advance": 0.33463,
+   "tris": 7,
+   "ink": [
+    0.07533,
+    0.34041
+   ]
+  },
+  "m": {
+   "mesh": "SM_HTS_SignGlyph_LC_m",
+   "advance": 1.07878,
+   "tris": 27,
+   "ink": [
+    0.07533,
+    1.00285
+   ]
+  },
+  "n": {
+   "mesh": "SM_HTS_SignGlyph_LC_n",
+   "advance": 0.72483,
+   "tris": 15,
+   "ink": [
+    0.07533,
+    0.6495
+   ]
+  },
+  "o": {
+   "mesh": "SM_HTS_SignGlyph_LC_o",
+   "advance": 0.73449,
+   "tris": 28,
+   "ink": [
+    0.04519,
+    0.68932
+   ]
+  },
+  "p": {
+   "mesh": "SM_HTS_SignGlyph_LC_p",
+   "advance": 0.7508,
+   "tris": 28,
+   "ink": [
+    0.07533,
+    0.69871
+   ]
+  },
+  "q": {
+   "mesh": "SM_HTS_SignGlyph_LC_q",
+   "advance": 0.7508,
+   "tris": 29,
+   "ink": [
+    0.04505,
+    0.67547
+   ]
+  },
+  "r": {
+   "mesh": "SM_HTS_SignGlyph_LC_r",
+   "advance": 0.45845,
+   "tris": 9,
+   "ink": [
+    0.07533,
+    0.44836
+   ]
+  },
+  "s": {
+   "mesh": "SM_HTS_SignGlyph_LC_s",
+   "advance": 0.6457,
+   "tris": 29,
+   "ink": [
+    0.04114,
+    0.60365
+   ]
+  },
+  "t": {
+   "mesh": "SM_HTS_SignGlyph_LC_t",
+   "advance": 0.40228,
+   "tris": 13,
+   "ink": [
+    -0.00622,
+    0.39767
+   ]
+  },
+  "u": {
+   "mesh": "SM_HTS_SignGlyph_LC_u",
+   "advance": 0.72543,
+   "tris": 15,
+   "ink": [
+    0.07533,
+    0.6495
+   ]
+  },
+  "v": {
+   "mesh": "SM_HTS_SignGlyph_LC_v",
+   "advance": 0.68859,
+   "tris": 5,
+   "ink": [
+    0.0051,
+    0.68289
+   ]
+  },
+  "w": {
+   "mesh": "SM_HTS_SignGlyph_LC_w",
+   "advance": 1.00328,
+   "tris": 11,
+   "ink": [
+    0.01601,
+    0.98727
+   ]
+  },
+  "x": {
+   "mesh": "SM_HTS_SignGlyph_LC_x",
+   "advance": 0.66986,
+   "tris": 11,
+   "ink": [
+    0.00314,
+    0.66691
+   ]
+  },
+  "y": {
+   "mesh": "SM_HTS_SignGlyph_LC_y",
+   "advance": 0.68859,
+   "tris": 9,
+   "ink": [
+    0.00513,
+    0.68289
+   ]
+  },
+  "z": {
+   "mesh": "SM_HTS_SignGlyph_LC_z",
+   "advance": 0.67288,
+   "tris": 8,
+   "ink": [
+    0.056,
+    0.61688
+   ]
+  },
+  "0": {
+   "mesh": "SM_HTS_SignGlyph_D_0",
+   "advance": 0.80154,
+   "tris": 30,
+   "ink": [
+    0.06926,
+    0.73468
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_0"
+  },
+  "1": {
+   "mesh": "SM_HTS_SignGlyph_D_1",
+   "advance": 0.80154,
+   "tris": 9,
+   "ink": [
+    0.11761,
+    0.7093
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_1"
+  },
+  "2": {
+   "mesh": "SM_HTS_SignGlyph_D_2",
+   "advance": 0.80154,
+   "tris": 20,
+   "ink": [
+    0.09526,
+    0.70628
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_2"
+  },
+  "3": {
+   "mesh": "SM_HTS_SignGlyph_D_3",
+   "advance": 0.80154,
+   "tris": 24,
+   "ink": [
+    0.05721,
+    0.71296
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_3"
+  },
+  "4": {
+   "mesh": "SM_HTS_SignGlyph_D_4",
+   "advance": 0.80154,
+   "tris": 11,
+   "ink": [
+    0.05237,
+    0.74856
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_4"
+  },
+  "5": {
+   "mesh": "SM_HTS_SignGlyph_D_5",
+   "advance": 0.80154,
+   "tris": 27,
+   "ink": [
+    0.08598,
+    0.70932
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_5"
+  },
+  "6": {
+   "mesh": "SM_HTS_SignGlyph_D_6",
+   "advance": 0.80154,
+   "tris": 24,
+   "ink": [
+    0.10218,
+    0.7057
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_6"
+  },
+  "7": {
+   "mesh": "SM_HTS_SignGlyph_D_7",
+   "advance": 0.80154,
+   "tris": 5,
+   "ink": [
+    0.09224,
+    0.70869
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_7"
+  },
+  "8": {
+   "mesh": "SM_HTS_SignGlyph_D_8",
+   "advance": 0.80154,
+   "tris": 43,
+   "ink": [
+    0.07565,
+    0.72525
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_8"
+  },
+  "9": {
+   "mesh": "SM_HTS_SignGlyph_D_9",
+   "advance": 0.80154,
+   "tris": 25,
+   "ink": [
+    0.09689,
+    0.7057
+   ],
+   "mesh_black": "SM_HTS_SignGlyphK_D_9"
+  },
+  ".": {
+   "mesh": "SM_HTS_SignGlyph_P_period",
+   "advance": 0.33221,
+   "tris": 6,
+   "ink": [
+    0.07712,
+    0.26002
+   ]
+  },
+  "-": {
+   "mesh": "SM_HTS_SignGlyph_P_hyphen",
+   "advance": 0.80154,
+   "tris": 2,
+   "ink": [
+    0.18405,
+    0.61386
+   ]
+  },
+  "'": {
+   "mesh": "SM_HTS_SignGlyph_P_apos",
+   "advance": 0.36483,
+   "tris": 2,
+   "ink": [
+    0.10603,
+    0.25816
+   ]
+  },
+  "/": {
+   "mesh": "SM_HTS_SignGlyph_P_slash",
+   "advance": 0.44094,
+   "tris": 2,
+   "ink": [
+    0.00229,
+    0.43865
+   ]
+  },
+  "(": {
+   "mesh": "SM_HTS_SignGlyph_P_lparen",
+   "advance": 0.48322,
+   "tris": 9,
+   "ink": [
+    0.14245,
+    0.44521
+   ]
+  },
+  ")": {
+   "mesh": "SM_HTS_SignGlyph_P_rparen",
+   "advance": 0.48322,
+   "tris": 10,
+   "ink": [
+    0.03788,
+    0.34073
+   ]
+  },
+  "&": {
+   "mesh": "SM_HTS_SignGlyph_P_amp",
+   "advance": 0.79187,
+   "tris": 42,
+   "ink": [
+    0.04501,
+    0.81184
+   ]
+  },
+  ",": {
+   "mesh": "SM_HTS_SignGlyph_P_comma",
+   "advance": 0.33221,
+   "tris": 2,
+   "ink": [
+    0.04574,
+    0.26545
+   ]
+  }
+ },
+ "arrows": {
+  "U": {
+   "mesh": "SM_HTS_SignArrow_U",
+   "tris": 3
+  },
+  "UL": {
+   "mesh": "SM_HTS_SignArrow_UL",
+   "tris": 5
+  },
+  "UR": {
+   "mesh": "SM_HTS_SignArrow_UR",
+   "tris": 5
+  },
+  "L": {
+   "mesh": "SM_HTS_SignArrow_L",
+   "tris": 5
+  },
+  "R": {
+   "mesh": "SM_HTS_SignArrow_R",
+   "tris": 5
+  }
+ },
+ "words": {},
+ "space_advance": 0.33221,
+ "mesh_count": 187,
+ "tris_total": 9270
+}

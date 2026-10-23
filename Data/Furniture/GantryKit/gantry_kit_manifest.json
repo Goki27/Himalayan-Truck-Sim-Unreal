@@ -1,0 +1,108 @@
+{
+ "version": 1,
+ "units": "m",
+ "note": "Tools/blender/make_gantry_kit.py",
+ "spec": {
+  "spans": [
+   17.0,
+   17.5,
+   21.0,
+   24.0
+  ],
+  "truss_h": 0.85,
+  "hang": 0.14,
+  "leg_sink": 2.0,
+  "leg_h0": 14.0,
+  "leg_top": 0.78,
+  "back_x": 0.59,
+  "clamp_inset": 0.7
+ },
+ "meshes": {
+  "SM_HTS_GantryLeg": {
+   "tris": 22,
+   "bbox": [
+    -0.21,
+    0.21,
+    -0.21,
+    0.21,
+    -2.0,
+    14.0
+   ]
+  },
+  "SM_HTS_GantryClamp": {
+   "tris": 12,
+   "bbox": [
+    0.4,
+    0.59,
+    -0.07,
+    0.07,
+    -0.74,
+    0.09
+   ]
+  },
+  "SM_HTS_GantryTruss_S17": {
+   "tris": 244,
+   "bbox": [
+    -0.55,
+    0.55,
+    -8.969,
+    8.969,
+    -1.738,
+    0.911
+   ]
+  },
+  "SM_HTS_GantryTruss_S17p5": {
+   "tris": 244,
+   "bbox": [
+    -0.55,
+    0.55,
+    -9.219,
+    9.219,
+    -1.738,
+    0.911
+   ]
+  },
+  "SM_HTS_GantryTruss_S21": {
+   "tris": 268,
+   "bbox": [
+    -0.55,
+    0.55,
+    -10.968,
+    10.968,
+    -1.738,
+    0.911
+   ]
+  },
+  "SM_HTS_GantryTruss_S24": {
+   "tris": 292,
+   "bbox": [
+    -0.55,
+    0.55,
+    -12.468,
+    12.468,
+    -1.738,
+    0.911
+   ]
+  }
+ },
+ "leg_h0": 14.0,
+ "leg_sink": 2.0,
+ "trusses": [
+  {
+   "span": 17.0,
+   "mesh": "SM_HTS_GantryTruss_S17"
+  },
+  {
+   "span": 17.5,
+   "mesh": "SM_HTS_GantryTruss_S17p5"
+  },
+  {
+   "span": 21.0,
+   "mesh": "SM_HTS_GantryTruss_S21"
+  },
+  {
+   "span": 24.0,
+   "mesh": "SM_HTS_GantryTruss_S24"
+  }
+ ]
+}

@@ -1,0 +1,2491 @@
+{
+"region": "uttarakhand",
+"generated": "2026-10-23 11:30",
+"net": "D:\\HimalayanTruckSim_UE\\scratch\\uk_out\\uk71\\net_prepared.json",
+"ground": "D:\\HimalayanTruckSim_UE\\scratch\\uk_out\\uk71\\carved.r16",
+"kit": "SignKit",
+"gantry_kit": "GantryKit",
+"count": 21,
+"gantries": [
+{
+"id": "G0001",
+"type": "gantry",
+"x": -4193.34,
+"y": 1390.11,
+"z": 33.52,
+"yaw_deg": 152.15,
+"span": 17.5,
+"road": 233,
+"approach_road": 270987,
+"ref": "NH 534",
+"junction": 6847,
+"before_m": 212.0,
+"road_width": 7.2,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17p5",
+"truss_z": 42.606,
+"legs": [
+[
+-4197.424,
+1382.372,
+33.512
+],
+[
+-4189.249,
+1397.845,
+33.375
+]
+],
+"z_road": 33.96,
+"turn_deg": 4.2,
+"city": "Kotdwar",
+"city_dist_m": 103,
+"score": 18.79,
+"repeats": "D00275",
+"repeats_lines": [
+"Haridwar 52 km",
+"Kotdwar 5 km",
+"Pauri 74 km"
+],
+"lines": [
+"Haridwar 52 km",
+"Kotdwar 6 km",
+"Pauri 74 km"
+],
+"dests": [
+{
+"name": "Haridwar",
+"name_hi": "हरिद्वार",
+"hi": "Haridwar_f8e6",
+"km": 52,
+"arrow": "L",
+"imp": 1,
+"km_route": 52.0,
+"capped": false,
+"place": 1211180500,
+"exit": [
+81291,
+0
+]
+},
+{
+"name": "Kotdwar",
+"name_hi": "कोटद्वार",
+"hi": "Kotdwar_7a5a",
+"km": 6,
+"arrow": "U",
+"imp": 1,
+"km_route": 5.6,
+"capped": false,
+"place": 342114073,
+"exit": [
+269500,
+1
+]
+},
+{
+"name": "Pauri",
+"name_hi": "पौड़ी",
+"hi": "Pauri_6cb2",
+"km": 74,
+"arrow": "U",
+"imp": 1,
+"km_route": 74.3,
+"capped": false,
+"place": 342110039,
+"exit": [
+269500,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -2.8,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"Haridwar 52 km"
+]
+},
+{
+"side": "right",
+"cu": 2.8,
+"w": 4.8,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W32_H190",
+"lines": [
+"Kotdwar 6 km",
+"Pauri 74 km"
+]
+}
+],
+"instances": 46
+},
+{
+"id": "G0002",
+"type": "gantry",
+"x": -2986.19,
+"y": 3282.32,
+"z": 23.6,
+"yaw_deg": -167.51,
+"span": 24.0,
+"road": 271201,
+"approach_road": 1587,
+"ref": "NH 734",
+"junction": 1154,
+"before_m": 186.0,
+"road_width": 14.0,
+"dual": true,
+"board_centre": -3.5,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 11.21,
+"truss": "SM_HTS_GantryTruss_S24",
+"truss_z": 33.888,
+"legs": [
+[
+-2983.596,
+3270.601,
+23.83
+],
+[
+-2988.787,
+3294.033,
+23.761
+]
+],
+"z_road": 24.05,
+"turn_deg": 5.2,
+"city": "Kashipur",
+"city_dist_m": 1451,
+"score": 17.5,
+"repeats": "D00331",
+"repeats_lines": [
+"Jaspur 29 km",
+"Amroha 82 km",
+"Ramnagar 47 km"
+],
+"lines": [
+"Jaspur 29 km",
+"Amroha 82 km",
+"Ramnagar 48 km"
+],
+"dests": [
+{
+"name": "Jaspur",
+"name_hi": "जसपुर",
+"hi": "Jaspur_1e42",
+"km": 29,
+"arrow": "U",
+"imp": 2,
+"km_route": 29.3,
+"capped": false,
+"place": 342112639,
+"exit": [
+2013,
+0
+]
+},
+{
+"name": "Amroha",
+"name_hi": "अमरोहा",
+"hi": "Amroha_d78b",
+"km": 82,
+"arrow": "U",
+"imp": 1,
+"km_route": 82.2,
+"capped": false,
+"place": 1209148825,
+"exit": [
+2013,
+0
+]
+},
+{
+"name": "Ramnagar",
+"name_hi": "रामनगर",
+"hi": "Ramnagar_732b",
+"km": 48,
+"arrow": "UR",
+"imp": 2,
+"km_route": 47.7,
+"capped": false,
+"place": 245768140,
+"exit": [
+1972,
+0
+]
+}
+],
+"boards": [
+{
+"side": "single",
+"cu": -3.5,
+"w": 5.4,
+"h": 4.05,
+"plate": "SM_HTS_SignKit_Plate_W36_H270",
+"lines": [
+"Jaspur 29 km",
+"Amroha 82 km",
+"Ramnagar 48 km"
+]
+}
+],
+"instances": 45
+},
+{
+"id": "G0003",
+"type": "gantry",
+"x": -7274.94,
+"y": 530.26,
+"z": 26.22,
+"yaw_deg": -7.79,
+"span": 24.0,
+"road": 271189,
+"approach_road": 1362,
+"ref": "NH 344",
+"junction": 1068,
+"before_m": 200.0,
+"road_width": 14.0,
+"dual": true,
+"board_centre": -3.5,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 11.21,
+"truss": "SM_HTS_GantryTruss_S24",
+"truss_z": 36.508,
+"legs": [
+[
+-7273.312,
+542.146,
+26.348
+],
+[
+-7276.566,
+518.367,
+26.385
+]
+],
+"z_road": 26.66,
+"turn_deg": 0.5,
+"city": "Roorkee",
+"city_dist_m": 214,
+"score": 16.66,
+"repeats": "D00055",
+"repeats_lines": [
+"Chhutmalpur 26 km",
+"Roorkee 8 km",
+"Haridwar 41 km"
+],
+"lines": [
+"Chhutmalpur 27 km",
+"Roorkee 7 km",
+"Haridwar 41 km"
+],
+"dests": [
+{
+"name": "Chhutmalpur",
+"name_hi": "छुटमलपुर",
+"hi": "Chhutmalpur_a127",
+"km": 27,
+"arrow": "U",
+"imp": 2,
+"km_route": 26.9,
+"capped": false,
+"place": 342116536,
+"exit": [
+271180,
+1
+]
+},
+{
+"name": "Roorkee",
+"name_hi": "रुड़की",
+"hi": "Roorkee_ebac",
+"km": 7,
+"arrow": "UR",
+"imp": 1,
+"km_route": 8.7,
+"capped": true,
+"place": 4373395280,
+"exit": [
+79137,
+0
+]
+},
+{
+"name": "Haridwar",
+"name_hi": "हरिद्वार",
+"hi": "Haridwar_f8e6",
+"km": 41,
+"arrow": "UR",
+"imp": 1,
+"km_route": 41.4,
+"capped": false,
+"place": 1211180500,
+"exit": [
+79137,
+0
+]
+}
+],
+"boards": [
+{
+"side": "single",
+"cu": -3.5,
+"w": 6.0,
+"h": 4.05,
+"plate": "SM_HTS_SignKit_Plate_W40_H270",
+"lines": [
+"Chhutmalpur 27 km",
+"Roorkee 7 km",
+"Haridwar 41 km"
+]
+}
+],
+"instances": 50
+},
+{
+"id": "G0004",
+"type": "gantry",
+"x": -7325.65,
+"y": 80.95,
+"z": 26.35,
+"yaw_deg": -176.32,
+"span": 17.0,
+"road": 12381,
+"approach_road": 11584,
+"ref": "SH 68",
+"junction": 2185,
+"before_m": 200.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 11.21,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 36.642,
+"legs": [
+[
+-7325.101,
+72.471,
+26.548
+],
+[
+-7326.191,
+89.436,
+26.501
+]
+],
+"z_road": 26.8,
+"turn_deg": 0.1,
+"city": "Roorkee",
+"city_dist_m": 357,
+"score": 16.57,
+"repeats": "D00059",
+"repeats_lines": [
+"Haridwar 32 km",
+"Kotdwar 79 km",
+"Roorkee 9 km"
+],
+"lines": [
+"Haridwar 34 km",
+"Kotdwar 80 km",
+"Roorkee 11 km"
+],
+"dests": [
+{
+"name": "Haridwar",
+"name_hi": "हरिद्वार",
+"hi": "Haridwar_f8e6",
+"km": 34,
+"arrow": "U",
+"imp": 1,
+"km_route": 33.6,
+"capped": false,
+"place": 1211180500,
+"exit": [
+12399,
+1
+]
+},
+{
+"name": "Kotdwar",
+"name_hi": "कोटद्वार",
+"hi": "Kotdwar_7a5a",
+"km": 80,
+"arrow": "U",
+"imp": 1,
+"km_route": 80.4,
+"capped": false,
+"place": 342114073,
+"exit": [
+12399,
+1
+]
+},
+{
+"name": "Roorkee",
+"name_hi": "रुड़की",
+"hi": "Roorkee_ebac",
+"km": 11,
+"arrow": "UR",
+"imp": 1,
+"km_route": 10.9,
+"capped": false,
+"place": 4373395280,
+"exit": [
+68146,
+1
+]
+}
+],
+"boards": [
+{
+"side": "single",
+"cu": 0.0,
+"w": 4.8,
+"h": 4.05,
+"plate": "SM_HTS_SignKit_Plate_W32_H270",
+"lines": [
+"Haridwar 34 km",
+"Kotdwar 80 km",
+"Roorkee 11 km"
+]
+}
+],
+"instances": 46
+},
+{
+"id": "G0005",
+"type": "gantry",
+"x": 2260.25,
+"y": 707.68,
+"z": 102.06,
+"yaw_deg": 130.2,
+"span": 17.0,
+"road": 11587,
+"approach_road": 12173,
+"ref": "SH 58",
+"junction": 1283,
+"before_m": 168.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 111.147,
+"legs": [
+[
+2253.755,
+702.192,
+102.495
+],
+[
+2266.739,
+713.165,
+102.724
+]
+],
+"z_road": 102.51,
+"turn_deg": 9.4,
+"city": "Bageshwar",
+"city_dist_m": 5,
+"score": 15.11,
+"repeats": "D00539",
+"repeats_lines": [
+"Bageshwar 2 km",
+"Kapkot 25 km",
+"Pithoragarh 92 km"
+],
+"lines": [
+"Bageshwar 3 km",
+"Kapkot 26 km",
+"Pithoragarh 94 km"
+],
+"dests": [
+{
+"name": "Bageshwar",
+"name_hi": "बागेश्वर",
+"hi": "Bageshwar_cd66",
+"km": 3,
+"arrow": "L",
+"imp": 1,
+"km_route": 3.4,
+"capped": false,
+"place": 245768966,
+"exit": [
+273286,
+1
+]
+},
+{
+"name": "Kapkot",
+"name_hi": "कपकोट",
+"hi": "Kapkot_9d03",
+"km": 26,
+"arrow": "R",
+"imp": 2,
+"km_route": 26.1,
+"capped": false,
+"place": 342104626,
+"exit": [
+1932,
+0
+]
+},
+{
+"name": "Pithoragarh",
+"name_hi": "पिथौरागढ़",
+"hi": "Pithoragarh_fde3",
+"km": 94,
+"arrow": "R",
+"imp": 1,
+"km_route": 93.5,
+"capped": false,
+"place": 245768598,
+"exit": [
+1932,
+0
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -3.1,
+"w": 5.4,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W36_H145",
+"lines": [
+"Bageshwar 3 km"
+]
+},
+{
+"side": "right",
+"cu": 3.1,
+"w": 5.4,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W36_H190",
+"lines": [
+"Kapkot 26 km",
+"Pithoragarh 94 km"
+]
+}
+],
+"instances": 54
+},
+{
+"id": "G0006",
+"type": "gantry",
+"x": 4044.13,
+"y": 3358.46,
+"z": 174.89,
+"yaw_deg": 115.85,
+"span": 17.5,
+"road": 279,
+"approach_road": 271182,
+"ref": "NH 9",
+"junction": 589,
+"before_m": 240.0,
+"road_width": 7.2,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 11.21,
+"truss": "SM_HTS_GantryTruss_S17p5",
+"truss_z": 185.185,
+"legs": [
+[
+4036.252,
+3354.644,
+175.572
+],
+[
+4052.001,
+3362.274,
+174.468
+]
+],
+"z_road": 175.35,
+"turn_deg": 9.5,
+"city": "Champawat",
+"city_dist_m": 421,
+"score": 14.84,
+"repeats": "D00582",
+"repeats_lines": [
+"Almora 80 km",
+"Bageshwar 129 km",
+"Gangolihat 50 km"
+],
+"lines": [
+"Almora 82 km",
+"Bageshwar 130 km",
+"Gangolihat 52 km"
+],
+"dests": [
+{
+"name": "Almora",
+"name_hi": "अल्मोड़ा",
+"hi": "Almora_f642",
+"km": 82,
+"arrow": "U",
+"imp": 1,
+"km_route": 82.0,
+"capped": false,
+"place": 245768522,
+"exit": [
+11783,
+1
+]
+},
+{
+"name": "Bageshwar",
+"name_hi": "बागेश्वर",
+"hi": "Bageshwar_cd66",
+"km": 130,
+"arrow": "U",
+"imp": 1,
+"km_route": 130.4,
+"capped": false,
+"place": 245768966,
+"exit": [
+11783,
+1
+]
+},
+{
+"name": "Gangolihat",
+"name_hi": "गंगोलीहाट",
+"hi": "Gangolihat_279d",
+"km": 52,
+"arrow": "UR",
+"imp": 2,
+"km_route": 52.2,
+"capped": false,
+"place": 342101342,
+"exit": [
+443,
+1
+]
+}
+],
+"boards": [
+{
+"side": "single",
+"cu": 0.0,
+"w": 6.0,
+"h": 4.05,
+"plate": "SM_HTS_SignKit_Plate_W40_H270",
+"lines": [
+"Almora 82 km",
+"Bageshwar 130 km",
+"Gangolihat 52 km"
+]
+}
+],
+"instances": 51
+},
+{
+"id": "G0007",
+"type": "gantry",
+"x": -4926.43,
+"y": 1779.31,
+"z": 26.47,
+"yaw_deg": -16.22,
+"span": 24.0,
+"road": 272815,
+"approach_road": 1031,
+"ref": "NH 34",
+"junction": 930,
+"before_m": 192.0,
+"road_width": 14.0,
+"dual": true,
+"board_centre": -3.5,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S24",
+"truss_z": 35.562,
+"legs": [
+[
+-4923.083,
+1790.831,
+26.874
+],
+[
+-4929.786,
+1767.786,
+26.592
+]
+],
+"z_road": 26.93,
+"turn_deg": 3.0,
+"city": "Kotdwar",
+"city_dist_m": 1307,
+"score": 14.73,
+"repeats": null,
+"repeats_lines": null,
+"lines": [
+"Kiratpur 19 km",
+"Bijnor 39 km",
+"Haridwar 58 km"
+],
+"dests": [
+{
+"name": "Kiratpur",
+"name_hi": "किरतपुर",
+"hi": "Kiratpur_c6db",
+"km": 19,
+"arrow": "UL",
+"imp": 2,
+"km_route": 19.3,
+"capped": false,
+"place": 1210709356,
+"exit": [
+1032,
+0
+]
+},
+{
+"name": "Bijnor",
+"name_hi": "बिजनौर",
+"hi": "Bijnor_c5ef",
+"km": 39,
+"arrow": "UL",
+"imp": 1,
+"km_route": 38.8,
+"capped": false,
+"place": 1209740205,
+"exit": [
+1032,
+0
+]
+},
+{
+"name": "Haridwar",
+"name_hi": "हरिद्वार",
+"hi": "Haridwar_f8e6",
+"km": 58,
+"arrow": "R",
+"imp": 1,
+"km_route": 58.3,
+"capped": false,
+"place": 1211180500,
+"exit": [
+271097,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -6.3,
+"w": 4.8,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W32_H190",
+"lines": [
+"Kiratpur 19 km",
+"Bijnor 39 km"
+]
+},
+{
+"side": "right",
+"cu": -0.7,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"Haridwar 58 km"
+]
+}
+],
+"instances": 49
+},
+{
+"id": "G0008",
+"type": "gantry",
+"x": -1352.99,
+"y": 3838.14,
+"z": 26.09,
+"yaw_deg": -54.36,
+"span": 17.5,
+"road": 2382,
+"approach_road": 4163,
+"ref": "NH 309",
+"junction": 1586,
+"before_m": 210.0,
+"road_width": 7.2,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17p5",
+"truss_z": 35.183,
+"legs": [
+[
+-1345.883,
+3843.241,
+25.932
+],
+[
+-1360.104,
+3833.043,
+26.399
+]
+],
+"z_road": 26.55,
+"turn_deg": 2.2,
+"city": "Kashipur",
+"city_dist_m": 376,
+"score": 14.04,
+"repeats": "D00371",
+"repeats_lines": [
+"Sultanpur 21 km",
+"Shaktigarh 102 km",
+"Kashipur 11 km"
+],
+"lines": [
+"Sultanpur 23 km",
+"Shaktigarh 104 km",
+"Kashipur 13 km"
+],
+"dests": [
+{
+"name": "Sultanpur",
+"name_hi": "सुल्तानपुर",
+"hi": "Sultanpur_4edc",
+"km": 23,
+"arrow": "L",
+"imp": 2,
+"km_route": 22.8,
+"capped": false,
+"place": 10832342305,
+"exit": [
+271967,
+1
+]
+},
+{
+"name": "Shaktigarh",
+"name_hi": "शक्तिगढ़",
+"hi": "Shaktigarh_cb27",
+"km": 104,
+"arrow": "L",
+"imp": 1,
+"km_route": 104.0,
+"capped": false,
+"place": 13410595650,
+"exit": [
+271967,
+1
+]
+},
+{
+"name": "Kashipur",
+"name_hi": "काशीपुर",
+"hi": "Kashipur_307c",
+"km": 13,
+"arrow": "U",
+"imp": 1,
+"km_route": 13.0,
+"capped": false,
+"place": 1209752072,
+"exit": [
+4431,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -2.8,
+"w": 5.4,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W36_H190",
+"lines": [
+"Sultanpur 23 km",
+"Shaktigarh 104 km"
+]
+},
+{
+"side": "right",
+"cu": 3.1,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"Kashipur 13 km"
+]
+}
+],
+"instances": 56
+},
+{
+"id": "G0009",
+"type": "gantry",
+"x": -7522.86,
+"y": 1729.29,
+"z": 25.12,
+"yaw_deg": -59.67,
+"span": 24.0,
+"road": 786,
+"approach_road": 460,
+"ref": "NH 334",
+"junction": 600,
+"before_m": 166.0,
+"road_width": 14.0,
+"dual": true,
+"board_centre": -3.5,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S24",
+"truss_z": 34.212,
+"legs": [
+[
+-7512.499,
+1735.353,
+25.35
+],
+[
+-7533.213,
+1723.232,
+25.316
+]
+],
+"z_road": 25.57,
+"turn_deg": 6.5,
+"city": "Roorkee",
+"city_dist_m": 1476,
+"score": 13.39,
+"repeats": "D00038",
+"repeats_lines": [
+"Bijnor 54 km",
+"Amroha 112 km",
+"Barla 4 km"
+],
+"lines": [
+"Bijnor 55 km",
+"Amroha 113 km",
+"Barla 6 km"
+],
+"dests": [
+{
+"name": "Bijnor",
+"name_hi": "बिजनौर",
+"hi": "Bijnor_c5ef",
+"km": 55,
+"arrow": "L",
+"imp": 1,
+"km_route": 55.0,
+"capped": false,
+"place": 1209740205,
+"exit": [
+1910,
+1
+]
+},
+{
+"name": "Amroha",
+"name_hi": "अमरोहा",
+"hi": "Amroha_d78b",
+"km": 113,
+"arrow": "L",
+"imp": 1,
+"km_route": 113.0,
+"capped": false,
+"place": 1209148825,
+"exit": [
+1910,
+1
+]
+},
+{
+"name": "Barla",
+"name_hi": "बारला",
+"hi": "Barla_7ceb",
+"km": 6,
+"arrow": "UR",
+"imp": 2,
+"km_route": 5.5,
+"capped": false,
+"place": 342115618,
+"exit": [
+272962,
+0
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -6.0,
+"w": 4.8,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W32_H190",
+"lines": [
+"Bijnor 55 km",
+"Amroha 113 km"
+]
+},
+{
+"side": "right",
+"cu": -0.7,
+"w": 4.2,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W28_H145",
+"lines": [
+"Barla 6 km"
+]
+}
+],
+"instances": 44
+},
+{
+"id": "G0010",
+"type": "gantry",
+"x": 1101.38,
+"y": 6277.8,
+"z": 19.83,
+"yaw_deg": 96.07,
+"span": 17.0,
+"road": 12165,
+"approach_road": 1139,
+"ref": "NH 9",
+"junction": 966,
+"before_m": 204.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 28.915,
+"legs": [
+[
+1092.93,
+6276.898,
+19.872
+],
+[
+1109.835,
+6278.695,
+19.893
+]
+],
+"z_road": 20.28,
+"turn_deg": 0.1,
+"city": "Rudrapur",
+"city_dist_m": 838,
+"score": 11.95,
+"repeats": "D00491",
+"repeats_lines": [
+"Shaktigarh 18 km",
+"Sitarganj 21 km"
+],
+"lines": [
+"Shaktigarh 20 km",
+"Sitarganj 23 km"
+],
+"dests": [
+{
+"name": "Shaktigarh",
+"name_hi": "शक्तिगढ़",
+"hi": "Shaktigarh_cb27",
+"km": 20,
+"arrow": "U",
+"imp": 1,
+"km_route": 20.1,
+"capped": false,
+"place": 13410595650,
+"exit": [
+65914,
+0
+]
+},
+{
+"name": "Sitarganj",
+"name_hi": "सितारगंज",
+"hi": "Sitarganj_24d9",
+"km": 23,
+"arrow": "R",
+"imp": 2,
+"km_route": 23.0,
+"capped": false,
+"place": 245767231,
+"exit": [
+1118,
+0
+]
+}
+],
+"boards": [
+{
+"side": "single",
+"cu": 0.0,
+"w": 5.4,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W36_H190",
+"lines": [
+"Shaktigarh 20 km",
+"Sitarganj 23 km"
+]
+}
+],
+"instances": 38
+},
+{
+"id": "G0011",
+"type": "gantry",
+"x": -5161.59,
+"y": 2215.5,
+"z": 25.74,
+"yaw_deg": 134.54,
+"span": 24.0,
+"road": 271000,
+"approach_road": 271001,
+"ref": "NH 34",
+"junction": 15788,
+"before_m": 200.0,
+"road_width": 14.0,
+"dual": true,
+"board_centre": -3.5,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S24",
+"truss_z": 34.835,
+"legs": [
+[
+-5170.141,
+2207.079,
+25.767
+],
+[
+-5153.034,
+2223.912,
+25.802
+]
+],
+"z_road": 26.19,
+"turn_deg": 0.1,
+"city": "Kotdwar",
+"city_dist_m": 1387,
+"score": 11.75,
+"repeats": "D00204",
+"repeats_lines": [
+"Sahanpur 8 km",
+"Kotdwar 32 km",
+"Nagina 24 km"
+],
+"lines": [
+"Sahanpur 9 km",
+"Kotdwar 33 km",
+"Nagina 25 km"
+],
+"dests": [
+{
+"name": "Sahanpur",
+"name_hi": null,
+"hi": null,
+"km": 9,
+"arrow": "L",
+"imp": 2,
+"km_route": 9.1,
+"capped": false,
+"place": 5910112582,
+"exit": [
+269409,
+1
+]
+},
+{
+"name": "Kotdwar",
+"name_hi": "कोटद्वार",
+"hi": "Kotdwar_7a5a",
+"km": 33,
+"arrow": "L",
+"imp": 1,
+"km_route": 32.7,
+"capped": false,
+"place": 342114073,
+"exit": [
+269409,
+1
+]
+},
+{
+"name": "Nagina",
+"name_hi": "नगीना",
+"hi": "Nagina_a316",
+"km": 25,
+"arrow": "R",
+"imp": 2,
+"km_route": 24.8,
+"capped": false,
+"place": 1210121545,
+"exit": [
+268375,
+0
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -6.3,
+"w": 5.4,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W36_H190",
+"lines": [
+"Sahanpur 9 km",
+"Kotdwar 33 km"
+]
+},
+{
+"side": "right",
+"cu": -0.4,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"Nagina 25 km"
+]
+}
+],
+"instances": 47
+},
+{
+"id": "G0012",
+"type": "gantry",
+"x": -4659.64,
+"y": -2190.31,
+"z": 134.96,
+"yaw_deg": -163.68,
+"span": 17.5,
+"road": 222,
+"approach_road": 566,
+"ref": "NH 34",
+"junction": 680,
+"before_m": 158.0,
+"road_width": 7.2,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 9.33,
+"truss": "SM_HTS_GantryTruss_S17p5",
+"truss_z": 143.375,
+"legs": [
+[
+-4657.181,
+-2198.706,
+134.351
+],
+[
+-4662.099,
+-2181.912,
+135.173
+]
+],
+"z_road": 135.41,
+"turn_deg": 11.9,
+"city": "New Tehri",
+"city_dist_m": 251,
+"score": 11.54,
+"repeats": "D00243",
+"repeats_lines": [
+"Chinyalisaur 44 km",
+"New Tehri 8 km"
+],
+"lines": [
+"Chinyalisaur 46 km",
+"New Tehri 9 km"
+],
+"dests": [
+{
+"name": "Chinyalisaur",
+"name_hi": "चिन्यालीसौड़",
+"hi": "Chinyalisaur_f737",
+"km": 46,
+"arrow": "L",
+"imp": 2,
+"km_route": 45.6,
+"capped": false,
+"place": 342114133,
+"exit": [
+913,
+1
+]
+},
+{
+"name": "New Tehri",
+"name_hi": "नई टिहरी",
+"hi": "NewTehri_89d9",
+"km": 9,
+"arrow": "R",
+"imp": 1,
+"km_route": 8.9,
+"capped": false,
+"place": 245770131,
+"exit": [
+893,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -2.8,
+"w": 6.0,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W40_H145",
+"lines": [
+"Chinyalisaur 46 km"
+]
+},
+{
+"side": "right",
+"cu": 3.4,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"New Tehri 9 km"
+]
+}
+],
+"instances": 41
+},
+{
+"id": "G0013",
+"type": "gantry",
+"x": 4600.99,
+"y": 2092.95,
+"z": 159.63,
+"yaw_deg": -151.38,
+"span": 17.0,
+"road": 11604,
+"approach_road": 554,
+"ref": "NH 9",
+"junction": 669,
+"before_m": 260.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 11.21,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 169.924,
+"legs": [
+[
+4605.063,
+2085.485,
+159.763
+],
+[
+4596.921,
+2100.409,
+159.245
+]
+],
+"z_road": 160.08,
+"turn_deg": 5.3,
+"city": "Pithoragarh",
+"city_dist_m": 180,
+"score": 11.32,
+"repeats": "D00591",
+"repeats_lines": [
+"Thal 39 km",
+"Bageshwar 89 km",
+"Didihat 32 km"
+],
+"lines": [
+"Thal 42 km",
+"Bageshwar 92 km",
+"Didihat 35 km"
+],
+"dests": [
+{
+"name": "Thal",
+"name_hi": "थल",
+"hi": "Thal_6a47",
+"km": 42,
+"arrow": "U",
+"imp": 2,
+"km_route": 42.3,
+"capped": false,
+"place": 342102080,
+"exit": [
+273610,
+1
+]
+},
+{
+"name": "Bageshwar",
+"name_hi": "बागेश्वर",
+"hi": "Bageshwar_cd66",
+"km": 92,
+"arrow": "U",
+"imp": 1,
+"km_route": 92.0,
+"capped": false,
+"place": 245768966,
+"exit": [
+273610,
+1
+]
+},
+{
+"name": "Didihat",
+"name_hi": "डीडीहाट",
+"hi": "Didihat_733b",
+"km": 35,
+"arrow": "U",
+"imp": 2,
+"km_route": 35.0,
+"capped": false,
+"place": 342101301,
+"exit": [
+269705,
+1
+]
+}
+],
+"boards": [
+{
+"side": "single",
+"cu": 0.0,
+"w": 5.4,
+"h": 4.05,
+"plate": "SM_HTS_SignKit_Plate_W36_H270",
+"lines": [
+"Thal 42 km",
+"Bageshwar 92 km",
+"Didihat 35 km"
+]
+}
+],
+"instances": 45
+},
+{
+"id": "G0014",
+"type": "gantry",
+"x": -1064.97,
+"y": 3434.81,
+"z": 30.61,
+"yaw_deg": -43.33,
+"span": 17.5,
+"road": 944,
+"approach_road": 3884,
+"ref": "NH 309",
+"junction": 1577,
+"before_m": 194.0,
+"road_width": 7.2,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17p5",
+"truss_z": 39.696,
+"legs": [
+[
+-1058.963,
+3441.172,
+30.779
+],
+[
+-1070.971,
+3428.442,
+30.838
+]
+],
+"z_road": 31.06,
+"turn_deg": 0.2,
+"city": "Kashipur",
+"city_dist_m": 891,
+"score": 11.26,
+"repeats": "D00388",
+"repeats_lines": [
+"Bajpur 25 km",
+"Kashipur 20 km",
+"Jaspur 39 km"
+],
+"lines": [
+"Bajpur 27 km",
+"Kashipur 21 km",
+"Jaspur 41 km"
+],
+"dests": [
+{
+"name": "Bajpur",
+"name_hi": "बाजपुर",
+"hi": "Bajpur_be6b",
+"km": 27,
+"arrow": "L",
+"imp": 2,
+"km_route": 26.9,
+"capped": false,
+"place": 4342034596,
+"exit": [
+269466,
+1
+]
+},
+{
+"name": "Kashipur",
+"name_hi": "काशीपुर",
+"hi": "Kashipur_307c",
+"km": 21,
+"arrow": "U",
+"imp": 1,
+"km_route": 21.4,
+"capped": false,
+"place": 1209752072,
+"exit": [
+4983,
+1
+]
+},
+{
+"name": "Jaspur",
+"name_hi": "जसपुर",
+"hi": "Jaspur_1e42",
+"km": 41,
+"arrow": "R",
+"imp": 2,
+"km_route": 40.9,
+"capped": false,
+"place": 342112639,
+"exit": [
+30834,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -2.8,
+"w": 4.2,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W28_H145",
+"lines": [
+"Bajpur 27 km"
+]
+},
+{
+"side": "right",
+"cu": 2.5,
+"w": 4.8,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W32_H190",
+"lines": [
+"Kashipur 21 km",
+"Jaspur 41 km"
+]
+}
+],
+"instances": 47
+},
+{
+"id": "G0015",
+"type": "gantry",
+"x": 725.43,
+"y": 4905.61,
+"z": 28.01,
+"yaw_deg": 109.89,
+"span": 17.0,
+"road": 11834,
+"approach_road": 11834,
+"ref": "SH 5",
+"junction": 2375,
+"before_m": 154.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 37.098,
+"legs": [
+[
+717.436,
+4902.717,
+28.017
+],
+[
+733.422,
+4908.501,
+28.201
+]
+],
+"z_road": 28.46,
+"turn_deg": 1.0,
+"city": "Haldwani",
+"city_dist_m": 613,
+"score": 11.0,
+"repeats": "D00459",
+"repeats_lines": [
+"Dineshpur 20 km",
+"Kashipur 61 km",
+"Haldwani 15 km"
+],
+"lines": [
+"Dineshpur 21 km",
+"Kashipur 62 km",
+"Haldwani 16 km"
+],
+"dests": [
+{
+"name": "Dineshpur",
+"name_hi": "दिनेशपुर",
+"hi": "Dineshpur_0a2e",
+"km": 21,
+"arrow": "L",
+"imp": 2,
+"km_route": 20.8,
+"capped": false,
+"place": 11083744599,
+"exit": [
+246927,
+1
+]
+},
+{
+"name": "Kashipur",
+"name_hi": "काशीपुर",
+"hi": "Kashipur_307c",
+"km": 62,
+"arrow": "L",
+"imp": 1,
+"km_route": 62.5,
+"capped": false,
+"place": 1209752072,
+"exit": [
+246927,
+1
+]
+},
+{
+"name": "Haldwani",
+"name_hi": "हल्द्वानी",
+"hi": "Haldwani_989a",
+"km": 16,
+"arrow": "U",
+"imp": 1,
+"km_route": 15.7,
+"capped": false,
+"place": 342104598,
+"exit": [
+12056,
+0
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -2.8,
+"w": 5.4,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W36_H190",
+"lines": [
+"Dineshpur 21 km",
+"Kashipur 62 km"
+]
+},
+{
+"side": "right",
+"cu": 3.1,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"Haldwani 16 km"
+]
+}
+],
+"instances": 53
+},
+{
+"id": "G0016",
+"type": "gantry",
+"x": 1044.9,
+"y": 6703.4,
+"z": 19.37,
+"yaw_deg": 104.55,
+"span": 17.0,
+"road": 12332,
+"approach_road": 12363,
+"ref": "SH 37",
+"junction": 2556,
+"before_m": 226.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 28.457,
+"legs": [
+[
+1036.675,
+6701.268,
+19.419
+],
+[
+1053.13,
+6705.539,
+19.408
+]
+],
+"z_road": 19.82,
+"turn_deg": 0.1,
+"city": "Rudrapur",
+"city_dist_m": 977,
+"score": 10.77,
+"repeats": "D00485",
+"repeats_lines": [
+"Baheri 7 km",
+"Rudrapur 28 km",
+"Shaktigarh 25 km"
+],
+"lines": [
+"Baheri 7 km",
+"Rudrapur 30 km",
+"Shaktigarh 27 km"
+],
+"dests": [
+{
+"name": "Baheri",
+"name_hi": "बहेरी",
+"hi": "Baheri_0828",
+"km": 7,
+"arrow": "L",
+"imp": 2,
+"km_route": 9.8,
+"capped": true,
+"place": 1201706157,
+"exit": [
+38322,
+1
+]
+},
+{
+"name": "Rudrapur",
+"name_hi": "रुद्रपुर",
+"hi": "Rudrapur_41bb",
+"km": 30,
+"arrow": "L",
+"imp": 1,
+"km_route": 30.3,
+"capped": false,
+"place": 342104645,
+"exit": [
+38322,
+1
+]
+},
+{
+"name": "Shaktigarh",
+"name_hi": "शक्तिगढ़",
+"hi": "Shaktigarh_cb27",
+"km": 27,
+"arrow": "U",
+"imp": 1,
+"km_route": 27.4,
+"capped": false,
+"place": 13410595650,
+"exit": [
+12113,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -3.1,
+"w": 4.8,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W32_H190",
+"lines": [
+"Baheri 7 km",
+"Rudrapur 30 km"
+]
+},
+{
+"side": "right",
+"cu": 2.8,
+"w": 5.4,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W36_H145",
+"lines": [
+"Shaktigarh 27 km"
+]
+}
+],
+"instances": 51
+},
+{
+"id": "G0017",
+"type": "gantry",
+"x": 2719.28,
+"y": 2005.81,
+"z": 192.74,
+"yaw_deg": -75.42,
+"span": 17.5,
+"road": 385,
+"approach_road": 385,
+"ref": "NH 309B",
+"junction": 545,
+"before_m": 198.0,
+"road_width": 7.2,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17p5",
+"truss_z": 201.833,
+"legs": [
+[
+2727.75,
+2008.012,
+192.758
+],
+[
+2710.814,
+2003.607,
+191.856
+]
+],
+"z_road": 193.19,
+"turn_deg": 7.5,
+"city": "Almora",
+"city_dist_m": 953,
+"score": 10.23,
+"repeats": "D00555",
+"repeats_lines": [
+"Lohaghat 53 km",
+"Almora 29 km",
+"Bageshwar 73 km"
+],
+"lines": [
+"Lohaghat 55 km",
+"Almora 31 km",
+"Bageshwar 69 km"
+],
+"dests": [
+{
+"name": "Lohaghat",
+"name_hi": null,
+"hi": null,
+"km": 55,
+"arrow": "L",
+"imp": 2,
+"km_route": 54.6,
+"capped": false,
+"place": 299449589,
+"exit": [
+1154,
+0
+]
+},
+{
+"name": "Almora",
+"name_hi": "अल्मोड़ा",
+"hi": "Almora_f642",
+"km": 31,
+"arrow": "R",
+"imp": 1,
+"km_route": 31.3,
+"capped": false,
+"place": 245768522,
+"exit": [
+11206,
+1
+]
+},
+{
+"name": "Bageshwar",
+"name_hi": "बागेश्वर",
+"hi": "Bageshwar_cd66",
+"km": 69,
+"arrow": "R",
+"imp": 1,
+"km_route": 79.7,
+"capped": true,
+"place": 245768966,
+"exit": [
+11206,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -3.1,
+"w": 4.8,
+"h": 1.575,
+"plate": "SM_HTS_SignKit_Plate_W32_H105",
+"lines": [
+"Lohaghat 55 km"
+]
+},
+{
+"side": "right",
+"cu": 2.8,
+"w": 5.4,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W36_H190",
+"lines": [
+"Almora 31 km",
+"Bageshwar 69 km"
+]
+}
+],
+"instances": 50
+},
+{
+"id": "G0018",
+"type": "gantry",
+"x": -1221.29,
+"y": 6706.86,
+"z": 18.46,
+"yaw_deg": 88.93,
+"span": 21.0,
+"road": 269682,
+"approach_road": 272765,
+"ref": "NH 9",
+"junction": 1578,
+"before_m": 162.0,
+"road_width": 11.0,
+"dual": true,
+"board_centre": -2.75,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S21",
+"truss_z": 27.549,
+"legs": [
+[
+-1231.788,
+6707.06,
+18.653
+],
+[
+-1210.791,
+6706.669,
+18.755
+]
+],
+"z_road": 18.91,
+"turn_deg": 0.1,
+"city": "Rudrapur",
+"city_dist_m": 1884,
+"score": 9.55,
+"repeats": "D00381",
+"repeats_lines": [
+"Rampur 7 km",
+"Gadarpur 30 km",
+"Haldwani 63 km"
+],
+"lines": [
+"Rampur 8 km",
+"Gadarpur 31 km",
+"Haldwani 64 km"
+],
+"dests": [
+{
+"name": "Rampur",
+"name_hi": "रामपुर",
+"hi": "Rampur_8abf",
+"km": 8,
+"arrow": "L",
+"imp": 2,
+"km_route": 7.9,
+"capped": true,
+"place": 1207414283,
+"exit": [
+3922,
+0
+]
+},
+{
+"name": "Gadarpur",
+"name_hi": "गदरपुर",
+"hi": "Gadarpur_e3ab",
+"km": 31,
+"arrow": "U",
+"imp": 2,
+"km_route": 30.9,
+"capped": false,
+"place": 342107816,
+"exit": [
+271263,
+1
+]
+},
+{
+"name": "Haldwani",
+"name_hi": "हल्द्वानी",
+"hi": "Haldwani_989a",
+"km": 64,
+"arrow": "U",
+"imp": 1,
+"km_route": 63.9,
+"capped": false,
+"place": 342104598,
+"exit": [
+271263,
+1
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -5.85,
+"w": 4.2,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W28_H145",
+"lines": [
+"Rampur 8 km"
+]
+},
+{
+"side": "right",
+"cu": -0.25,
+"w": 5.4,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W36_H190",
+"lines": [
+"Gadarpur 31 km",
+"Haldwani 64 km"
+]
+}
+],
+"instances": 49
+},
+{
+"id": "G0019",
+"type": "gantry",
+"x": 1888.8,
+"y": 3156.46,
+"z": 214.08,
+"yaw_deg": 120.05,
+"span": 17.0,
+"road": 11479,
+"approach_road": 11689,
+"ref": "SH 10",
+"junction": 2205,
+"before_m": 246.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 223.169,
+"legs": [
+[
+1881.439,
+3152.203,
+213.486
+],
+[
+1896.153,
+3160.717,
+214.543
+]
+],
+"z_road": 214.52,
+"turn_deg": 8.8,
+"city": "Haldwani",
+"city_dist_m": 1434,
+"score": 9.22,
+"repeats": "D00519",
+"repeats_lines": [
+"Bhowali 21 km",
+"Haldwani 70 km",
+"Almora 32 km"
+],
+"lines": [
+"Bhowali 23 km",
+"Haldwani 66 km",
+"Almora 35 km"
+],
+"dests": [
+{
+"name": "Bhowali",
+"name_hi": "भवाली",
+"hi": "Bhowali_5a18",
+"km": 23,
+"arrow": "UL",
+"imp": 2,
+"km_route": 23.5,
+"capped": false,
+"place": 342105819,
+"exit": [
+12440,
+1
+]
+},
+{
+"name": "Haldwani",
+"name_hi": "हल्द्वानी",
+"hi": "Haldwani_989a",
+"km": 66,
+"arrow": "UL",
+"imp": 1,
+"km_route": 80.5,
+"capped": true,
+"place": 342104598,
+"exit": [
+12440,
+1
+]
+},
+{
+"name": "Almora",
+"name_hi": "अल्मोड़ा",
+"hi": "Almora_f642",
+"km": 35,
+"arrow": "R",
+"imp": 1,
+"km_route": 34.6,
+"capped": false,
+"place": 245768522,
+"exit": [
+11607,
+0
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -2.8,
+"w": 4.8,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W32_H190",
+"lines": [
+"Bhowali 23 km",
+"Haldwani 66 km"
+]
+},
+{
+"side": "right",
+"cu": 2.8,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"Almora 35 km"
+]
+}
+],
+"instances": 48
+},
+{
+"id": "G0020",
+"type": "gantry",
+"x": -5394.23,
+"y": 1755.8,
+"z": 25.98,
+"yaw_deg": 12.15,
+"span": 17.0,
+"road": 11909,
+"approach_road": 11649,
+"ref": "NH 34",
+"junction": 2237,
+"before_m": 188.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 10.01,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 35.065,
+"legs": [
+[
+-5396.017,
+1764.108,
+26.202
+],
+[
+-5392.439,
+1747.488,
+26.198
+]
+],
+"z_road": 26.42,
+"turn_deg": 0.1,
+"city": "Haridwar",
+"city_dist_m": 1659,
+"score": 6.81,
+"repeats": "D00165",
+"repeats_lines": [
+"Kiratpur 19 km",
+"Bijnor 34 km",
+"Haridwar 55 km"
+],
+"lines": [
+"Kiratpur 21 km",
+"Bijnor 36 km",
+"Haridwar 56 km"
+],
+"dests": [
+{
+"name": "Kiratpur",
+"name_hi": "किरतपुर",
+"hi": "Kiratpur_c6db",
+"km": 21,
+"arrow": "UL",
+"imp": 2,
+"km_route": 20.7,
+"capped": false,
+"place": 1210709356,
+"exit": [
+12467,
+0
+]
+},
+{
+"name": "Bijnor",
+"name_hi": "बिजनौर",
+"hi": "Bijnor_c5ef",
+"km": 36,
+"arrow": "UL",
+"imp": 1,
+"km_route": 35.8,
+"capped": false,
+"place": 1209740205,
+"exit": [
+12467,
+0
+]
+},
+{
+"name": "Haridwar",
+"name_hi": "हरिद्वार",
+"hi": "Haridwar_f8e6",
+"km": 56,
+"arrow": "R",
+"imp": 1,
+"km_route": 56.3,
+"capped": false,
+"place": 1211180500,
+"exit": [
+67075,
+0
+]
+}
+],
+"boards": [
+{
+"side": "left",
+"cu": -2.8,
+"w": 4.8,
+"h": 2.85,
+"plate": "SM_HTS_SignKit_Plate_W32_H190",
+"lines": [
+"Kiratpur 21 km",
+"Bijnor 36 km"
+]
+},
+{
+"side": "right",
+"cu": 2.8,
+"w": 4.8,
+"h": 2.175,
+"plate": "SM_HTS_SignKit_Plate_W32_H145",
+"lines": [
+"Haridwar 56 km"
+]
+}
+],
+"instances": 49
+},
+{
+"id": "G0021",
+"type": "gantry",
+"x": -5823.5,
+"y": 2104.91,
+"z": 25.39,
+"yaw_deg": 111.38,
+"span": 17.0,
+"road": 11374,
+"approach_road": 11374,
+"ref": "NH 34",
+"junction": 1974,
+"before_m": 174.0,
+"road_width": 6.6,
+"dual": false,
+"board_centre": 0.0,
+"board_scale": 1.5,
+"bilingual": true,
+"clear_m": 6.1,
+"clear_road_m": 5.65,
+"height_m": 11.21,
+"truss": "SM_HTS_GantryTruss_S17",
+"truss_z": 35.68,
+"legs": [
+[
+-5831.414,
+2101.807,
+25.297
+],
+[
+-5815.584,
+2108.004,
+25.283
+]
+],
+"z_road": 25.84,
+"turn_deg": 2.5,
+"city": "Haridwar",
+"city_dist_m": 1883,
+"score": 6.42,
+"repeats": "D00149",
+"repeats_lines": [
+"Haridwar 60 km",
+"Kiratpur 14 km",
+"Kotdwar 40 km"
+],
+"lines": [
+"Haridwar 62 km",
+"Kiratpur 15 km",
+"Kotdwar 42 km"
+],
+"dests": [
+{
+"name": "Haridwar",
+"name_hi": "हरिद्वार",
+"hi": "Haridwar_f8e6",
+"km": 62,
+"arrow": "U",
+"imp": 1,
+"km_route": 61.5,
+"capped": false,
+"place": 1211180500,
+"exit": [
+11815,
+1
+]
+},
+{
+"name": "Kiratpur",
+"name_hi": "किरतपुर",
+"hi": "Kiratpur_c6db",
+"km": 15,
+"arrow": "R",
+"imp": 2,
+"km_route": 15.0,
+"capped": false,
+"place": 1210709356,
+"exit": [
+31551,
+0
+]
+},
+{
+"name": "Kotdwar",
+"name_hi": "कोटद्वार",
+"hi": "Kotdwar_7a5a",
+"km": 42,
+"arrow": "R",
+"imp": 1,
+"km_route": 41.9,
+"capped": false,
+"place": 342114073,
+"exit": [
+31551,
+0
+]
+}
+],
+"boards": [
+{
+"side": "single",
+"cu": 0.0,
+"w": 4.8,
+"h": 4.05,
+"plate": "SM_HTS_SignKit_Plate_W32_H270",
+"lines": [
+"Haridwar 62 km",
+"Kiratpur 15 km",
+"Kotdwar 42 km"
+]
+}
+],
+"instances": 47
+}
+]
+}

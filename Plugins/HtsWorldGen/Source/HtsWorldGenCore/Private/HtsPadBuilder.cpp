@@ -23,7 +23,7 @@ namespace
 	constexpr double GridM = 3.2;
 	constexpr double GridMargin = 1.0;
 	constexpr double CenterStep = 2.5;
-	constexpr double SkirtMinM = 0.6, SkirtMaxM = 24.0;       // (a pad above a drop that the carve does not fill - a span pad - needs a deep wall)
+	constexpr double SkirtMinM = 0.6, SkirtMaxM = 40.0;       // (a pad above a drop that the carve does not fill - a span pad - needs a deep wall)
 	constexpr double HoleFillM2 = 60.0;         // holes of the pad outline smaller than this (m2) are filled
 	constexpr double SealM = 0.9;                // roads this close to a pad (m) are reached by it: no slit between them
 	constexpr double GoreMaxGapM = 6.0, GoreMaxLenM = 14.0, GoreMaxAngleDeg = 100.0, GoreMinDepthM = 1.2;     // the wedge between two arms is paved on while their outer edges are closer than this, up to this far from the rows, where the ground in it lies this far below the road
@@ -53,6 +53,7 @@ namespace
 		int32 Slot = HtsSlots::Junction;
 		FHtsMeshBatch Pad;
 		FHtsMeshBatch Skirt;
+		int32 WallTris = 0;                   // triangles of the surface steeper than Opt.PadWallDeg that went to the skirt slot
 		FHtsPadHull Hull;
 	};
 
@@ -818,6 +819,13 @@ namespace
 		if (bDbg) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG areas m2: stubs %.1f union %.1f closed %.1f spill %.1f final %.1f (stub polygons %d, union %d, closed %d, final %d); fillet %.1f core %.2f"), PolyArea(Stubs), PolyArea(Union), PolyArea(Closed), PolyArea(SpillU), PolyArea(Final), Stubs.Num(), Union.Num(), Closed.Num(), Final.Num(), Fillet, CoreR);
 		if (bDbg)
 		{
+			auto RingText = [&](const FPolygon2d& Pg) { FString T; for (const FVector2d& V : Pg.GetVertices()) T += FString::Printf(TEXT("%.2f,%.2f "), C0.X + V.X / CM, C0.Y + V.Y / CM); return T; };
+			for (const FGeneralPolygon2d& GP : Closed) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG closed ring %s"), *RingText(GP.GetOuter()));
+			for (const FGeneralPolygon2d& GP : SpillU) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG spill ring %s"), *RingText(GP.GetOuter()));
+			for (const FGeneralPolygon2d& GP : Final) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG final ring %s"), *RingText(GP.GetOuter()));
+		}
+		if (bDbg)
+		{
 			for (const FGeneralPolygon2d& GP : Final)
 			{
 				const FVector2d Oc = C0 + GP.GetOuter().Bounds().Center() / CM;
@@ -1151,8 +1159,16 @@ namespace
 			const FVector2d Mid = 0.5 * (HtsXy(P0) + HtsXy(P1));
 			if (FVector2d::DotProduct(O, Mid - HtsXy(Pk)) < 0.0) O = -O;
 			const bool bGround = Ground && Ground->IsValid();
-			const double D0 = bGround ? FMath::Clamp(P0.Z - Ground->At(P0.X, P0.Y) + 0.05, SkirtMinM, SkirtMaxM) : SkirtMinM;      // down to the carved ground
-			const double D1 = bGround ? FMath::Clamp(P1.Z - Ground->At(P1.X, P1.Y) + 0.05, SkirtMinM, SkirtMaxM) : SkirtMinM;
+			// down to the lowest carved ground within 3 m outside the rim: the ground may fall away just beyond the pad edge, and a hem that stops at the ground under the rim hangs over a drop
+			// (producer, 2026-10-23: the pale slab with the orange hem over a void, game 4826 / -845)
+			auto Depth = [&](const FVector3d& P) -> double
+			{
+				if (!bGround) return SkirtMinM;
+				double Low = Ground->At(P.X, P.Y);
+				for (const double Outward : { 1.5, 3.0 }) Low = FMath::Min(Low, Ground->At(P.X + O.X * Outward, P.Y + O.Y * Outward));
+				return FMath::Clamp(P.Z - Low + 0.05, SkirtMinM, SkirtMaxM);
+			};
+			const double D0 = Depth(P0), D1 = Depth(P1);
 			const int32 Base = Sk.P.Num();
 			Sk.P.Add(P0); Sk.P.Add(P1); Sk.P.Add(P0 - FVector3d(0, 0, D0)); Sk.P.Add(P1 - FVector3d(0, 0, D1));
 			for (int32 q = 0; q < 4; ++q) Sk.N.Add(FVector3f(static_cast<float>(O.X), static_cast<float>(O.Y), 0.f));
@@ -1162,6 +1178,39 @@ namespace
 			const FVector3d Cr = FVector3d::CrossProduct(P1 - P0, (P1 - FVector3d(0, 0, D1)) - P0);
 			if (Cr.X * O.X + Cr.Y * O.Y < 0.0) { Swap(T1.Y, T1.Z); Swap(T2.Y, T2.Z); }
 			Sk.Tris.Add(T1); Sk.Tris.Add(T2);
+		}
+		// a triangle steeper than PadWallDeg is not a surface to drive on: a junction on a slope whose arms lie at very different heights (a viaduct arm and a road far below it) is draped between them, and the wedge between the two
+		// arms became a wall of road surface (producer, 2026-10-23: the pale slab with the jagged hem, game 4826 / -845, 103 m2 steeper than 50 degrees): it is a retaining wall, so it gets the wall material (the skirt slot), the same geometry
+		if (Opt.PadWallDeg > 0.0)
+		{
+			const double MinNz = FMath::Cos(FMath::DegreesToRadians(Opt.PadWallDeg));
+			TArray<FIntVector> Keep, Wall;
+			for (const FIntVector& Tr : B.Tris)
+			{
+				FVector3d Nr = FVector3d::CrossProduct(B.P[Tr.Y] - B.P[Tr.X], B.P[Tr.Z] - B.P[Tr.X]);
+				const double Len = Nr.Size();
+				if (Len > 1e-9 && Nr.Z / Len < MinNz && 0.5 * Len >= 1.0) Wall.Add(Tr); else Keep.Add(Tr);      // (only a triangle of a square metre or more: the shoulder falls and the crown at the edge of every pad are steeper than 45 degrees over a few centimetres and stay road)
+			}
+			if (Wall.Num() > 0 && Keep.Num() > 0)
+			{
+				for (const FIntVector& Tr : Wall)
+				{
+					const FVector3d &P0 = B.P[Tr.X], &P1 = B.P[Tr.Y], &P2 = B.P[Tr.Z];
+					FVector3d Nr = FVector3d::CrossProduct(P1 - P0, P2 - P0);
+					Nr.Normalize();
+					const int32 Base = Sk.P.Num();
+					for (const FVector3d* P : { &P0, &P1, &P2 })
+					{
+						Sk.P.Add(*P);
+						Sk.N.Add(FVector3f(static_cast<float>(Nr.X), static_cast<float>(Nr.Y), static_cast<float>(Nr.Z)));
+						Sk.UV.Add(FVector2f(static_cast<float>(P->Z), static_cast<float>(0.7 * (P->X + P->Y))));
+						Sk.C.Add(FColor(100, 255, 255, 255));
+					}
+					Sk.Tris.Add(FIntVector(Base, Base + 1, Base + 2));
+				}
+				B.Tris = MoveTemp(Keep);
+				Out.WallTris = Wall.Num();
+			}
 		}
 		for (const FArm& A : Arms) Out.ArmKeys.Add((static_cast<uint64>(A.Road) << 1) | (A.bAtStart ? 1u : 0u));
 		Out.bOk = true;
@@ -1288,11 +1337,13 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		if (R.Mode == 1 || R.Mode == 2) ++Stats.PadsRetried;
 		if (R.Mode == 3) ++Stats.PadsEarClipped;
 		Stats.PadHolesPlugged += R.Plugged;
+		Stats.PadWallTris += R.WallTris;
 		if (R.Mode > 0 && Reported < 30) { ++Reported; UE_LOG(LogHtsWorldGen, Log, TEXT("pad at (%.1f, %.1f): outline needed mode %d"), R.At.X, R.At.Y, R.Mode); }
 		for (uint64 K : R.ArmKeys) OutCovered.Add(K);
 		if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) { FillHullArms(R.Hull, Junctions[Ji], Net); OutHulls->Add(R.Hull); }
 		Stats.PadTris += OutCells.Add(R.Key, R.Pad, R.Slot);
 		if (R.Skirt.Tris.Num() > 0) Stats.PadTris += OutCells.Add(R.Key, R.Skirt, HtsSlots::Skirt);
 	}
+	UE_LOG(LogHtsWorldGen, Log, TEXT("pads: %d triangles steeper than %.0f degrees became wall (skirt slot)"), Stats.PadWallTris, Options.PadWallDeg);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("pads not built: fewer than two arms in reach %d, no stubs %d, union failed %d, empty after close %d, no rings %d, triangulation failed %d, no triangles %d, covered by the roads themselves %d, not tried %d"), Why[1], Why[2], Why[3], Why[4], Why[5], Why[6], Why[7], Why[8], Why[0]);
 }

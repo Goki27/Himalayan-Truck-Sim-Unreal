@@ -1,5 +1,6 @@
 #include "HtsRoadBuildIo.h"
 
+#include "HtsJsonText.h"
 #include "HtsRoadBuildMath.h"
 #include "HtsWorldGenCore.h"
 #include "Async/ParallelFor.h"
@@ -10,92 +11,6 @@
 #include <cmath>
 
 using namespace HtsRoadBuildMath;
-
-namespace HtsRoadBuildIoImpl
-{
-	void Put(TArray<char>& B, const char* S) { B.Append(S, static_cast<int32>(FCStringAnsi::Strlen(S))); }
-
-	void PutInt(TArray<char>& B, int64 V)
-	{
-		char Buf[32];
-		const int32 N = FCStringAnsi::Snprintf(Buf, sizeof(Buf), "%lld", V);
-		B.Append(Buf, N);
-	}
-
-	/** The text Python prints for a double that was rounded to Digits decimals (json.dump: repr, so at least one decimal and no trailing zeros). */
-	void PutScaled(TArray<char>& B, int64 Scaled, int32 Digits, bool bNegativeZero = false)
-	{
-		int64 Pow = 1;
-		for (int32 i = 0; i < Digits; ++i) Pow *= 10;
-		const bool bNeg = Scaled < 0 || (Scaled == 0 && bNegativeZero);
-		uint64 Abs = Scaled < 0 ? static_cast<uint64>(-Scaled) : static_cast<uint64>(Scaled);
-		const uint64 Whole = Abs / static_cast<uint64>(Pow);
-		uint64 Frac = Abs % static_cast<uint64>(Pow);
-		char Buf[48];
-		int32 N = FCStringAnsi::Snprintf(Buf, sizeof(Buf), "%s%llu.", bNeg ? "-" : "", Whole);
-		char FracBuf[16];
-		int32 Len = Digits;
-		for (int32 i = Digits - 1; i >= 0; --i) { FracBuf[i] = static_cast<char>('0' + (Frac % 10)); Frac /= 10; }
-		while (Len > 1 && FracBuf[Len - 1] == '0') --Len;
-		if (Digits == 0) { FracBuf[0] = '0'; Len = 1; }
-		B.Append(Buf, N);
-		B.Append(FracBuf, Len);
-	}
-
-	void PutDouble(TArray<char>& B, double V, int32 Digits) { PutScaled(B, RoundPyScaled(V, Digits), Digits, std::signbit(V)); }
-
-	/** A value that is already rounded to Digits decimals (the points): no second rounding decision. */
-	void PutRounded(TArray<char>& B, double V, int32 Digits)
-	{
-		double Pow = 1.0;
-		for (int32 i = 0; i < Digits; ++i) Pow *= 10.0;
-		PutScaled(B, static_cast<int64>(std::llround(V * Pow)), Digits, std::signbit(V));
-	}
-
-	void PutKey(TArray<char>& B, const int64* K)
-	{
-		Put(B, "[");
-		PutScaled(B, K[0], 7);
-		Put(B, ", ");
-		PutScaled(B, K[1], 7);
-		Put(B, "]");
-	}
-
-	/** json.dump with ensure_ascii: everything outside space..tilde is escaped. */
-	void PutString(TArray<char>& B, const FString& S)
-	{
-		B.Add('"');
-		for (int32 i = 0; i < S.Len(); ++i)
-		{
-			const uint32 C = static_cast<uint32>(S[i]);
-			switch (C)
-			{
-			case '"': Put(B, "\\\""); break;
-			case '\\': Put(B, "\\\\"); break;
-			case '\n': Put(B, "\\n"); break;
-			case '\r': Put(B, "\\r"); break;
-			case '\t': Put(B, "\\t"); break;
-			case '\b': Put(B, "\\b"); break;
-			case '\f': Put(B, "\\f"); break;
-			default:
-				if (C >= 0x20 && C <= 0x7e) B.Add(static_cast<char>(C));
-				else { char Buf[12]; const int32 N = FCStringAnsi::Snprintf(Buf, sizeof(Buf), "\\u%04x", C & 0xffff); B.Append(Buf, N); }
-			}
-		}
-		B.Add('"');
-	}
-
-	void PutBool(TArray<char>& B, bool V) { Put(B, V ? "true" : "false"); }
-
-	bool WriteChunks(const FString& File, TArray<TArray<char>>& Chunks, FString& OutError)
-	{
-		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*File));
-		if (!Ar) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
-		for (TArray<char>& C : Chunks) { if (C.Num() > 0) Ar->Serialize(C.GetData(), C.Num()); }
-		Ar->Close();
-		return !Ar->IsError();
-	}
-}
 
 using namespace HtsRoadBuildIoImpl;
 
@@ -155,6 +70,9 @@ bool HtsRoadBuildIo::WriteRawNetwork(const FString& File, const TArray<FHtsBuilt
 			}
 			Put(B, "], \"max_cut\": "); PutRounded(B, R.MaxCut, 2);
 			Put(B, ", \"max_fill\": "); PutRounded(B, R.MaxFill, 2);
+			if (R.bBridgedGap) Put(B, ", \"bridged_gap\": true");
+			if (R.bTight) Put(B, ", \"tight\": true");
+			if (R.Routed >= 0) Put(B, R.Routed ? ", \"routed\": true" : ", \"routed\": false");
 			Put(B, "}");
 		}
 	});
@@ -262,6 +180,11 @@ namespace HtsRoadBuildIoImpl
 			R.bTunnel = Flag(E, "tunnel"); R.bBridge = Flag(E, "bridge"); R.bRoundabout = Flag(E, "roundabout");
 			R.TrackType = Str(E, "tracktype"); R.Smoothness = Str(E, "smoothness");
 			R.MaxCut = Num(E, "max_cut"); R.MaxFill = Num(E, "max_fill");
+			R.bBridgedGap = Flag(E, "bridged_gap");
+			R.Uid = static_cast<int32>(Num(E, "uid", -1.0));
+			{ const auto St = E.FindMember("structure"); if (St != E.MemberEnd() && St->value.IsString()) { R.bHasStructure = true; R.Structure = FString(UTF8_TO_TCHAR(St->value.GetString())); } }
+			R.bTight = Flag(E, "tight");
+			{ const auto Ro = E.FindMember("routed"); R.Routed = (Ro != E.MemberEnd() && Ro->value.IsBool()) ? (Ro->value.GetBool() ? 1 : 0) : -1; }
 			R.Way = static_cast<int64>(Num(E, "way")); R.WayOff = Num(E, "way_off"); R.WayDir = static_cast<int32>(Num(E, "way_dir", 1.0));
 			R.MaxSpeed = static_cast<int32>(Num(E, "maxspeed")); R.OneWayDir = static_cast<int32>(Num(E, "oneway_dir")); R.Access = static_cast<int32>(Num(E, "access"));
 			R.MaxWeight = Num(E, "maxweight"); R.MaxHeight = Num(E, "maxheight");
@@ -310,7 +233,50 @@ FString HtsRoadBuild::FCompareResult::ToString(double PointTolerance) const
 	return S;
 }
 
-bool HtsRoadBuild::CompareNetworks(const FString& ReferenceFile, const FString& CandidateFile, FCompareResult& Out, FString& OutError)
+bool HtsRoadBuildIo::ReadRawNetwork(const FString& File, TArray<FHtsBuiltRoad>& Roads, FString& OutError)
+{
+	return HtsRoadBuildIoImpl::LoadNetwork(File, Roads, OutError);
+}
+
+bool HtsRoadBuildIo::ReadJunctions(const FString& File, TArray<HtsFinalizeState::FJunction>& Out, FString& OutError)
+{
+	using namespace HtsRoadBuildIoImpl;
+	FJsonFile J;
+	if (!J.Load(File, OutError)) return false;
+	Out.Reset();
+	const auto It = J.Doc.IsObject() ? J.Doc.FindMember("junctions") : J.Doc.MemberEnd();
+	if (It == J.Doc.MemberEnd() || !It->value.IsArray()) return true;
+	for (const rapidjson::Value& E : It->value.GetArray())
+	{
+		HtsFinalizeState::FJunction Jn;
+		Jn.X = Num(E, "x"); Jn.Y = Num(E, "y"); Jn.Z = Num(E, "z"); Jn.R = Num(E, "r"); Jn.W = Num(E, "w");
+		Jn.N = static_cast<int32>(Num(E, "n")); Jn.Cls = static_cast<int32>(Num(E, "cls"));
+		const auto Arms = E.FindMember("arms");
+		if (Arms != E.MemberEnd() && Arms->value.IsArray())
+		{
+			for (const rapidjson::Value& A : Arms->value.GetArray()) Jn.Arms.Emplace(static_cast<int32>(A[0].GetInt()), static_cast<int32>(A[1].GetInt()));
+		}
+		Jn.CoreR = Num(E, "core_r");
+		const auto Ends = E.FindMember("ends");
+		if (Ends != E.MemberEnd() && Ends->value.IsArray())
+		{
+			for (const rapidjson::Value& A : Ends->value.GetArray()) Jn.Ends.Add(FVector4d(A[0].GetDouble(), A[1].GetDouble(), A[2].GetDouble(), A[3].GetDouble()));
+		}
+		const auto Curves = E.FindMember("curves");
+		if (Curves != E.MemberEnd() && Curves->value.IsArray())
+		{
+			for (const rapidjson::Value& C : Curves->value.GetArray())
+			{
+				TArray<FVector3d>& Line = Jn.Curves.AddDefaulted_GetRef();
+				for (const rapidjson::Value& P : C.GetArray()) Line.Add(FVector3d(P[0].GetDouble(), P[1].GetDouble(), P[2].GetDouble()));
+			}
+		}
+		Out.Add(MoveTemp(Jn));
+	}
+	return true;
+}
+
+bool HtsRoadBuild::CompareNetworks(const FString& ReferenceFile, const FString& CandidateFile, FCompareResult& Out, FString& OutError, bool bExactKeys)
 {
 	Out = FCompareResult();
 	TArray<FHtsBuiltRoad> Ref, Cand;
@@ -320,9 +286,9 @@ bool HtsRoadBuild::CompareNetworks(const FString& ReferenceFile, const FString& 
 	auto Note = [&](const FString& S) { if (Out.Examples.Num() < 16) Out.Examples.Add(S); };
 
 	// candidate lists by (class, end nodes); a cut end has a fake node, which only says "cut"
-	auto KeyOf = [](const FHtsBuiltRoad& R)
+	auto KeyOf = [bExactKeys](const FHtsBuiltRoad& R)
 	{
-		const bool Fa = IsFake(R.KeyA), Fb = IsFake(R.KeyB);
+		const bool Fa = IsFake(R.KeyA) && !bExactKeys, Fb = IsFake(R.KeyB) && !bExactKeys;
 		return FString::Printf(TEXT("%d|%lld,%lld|%lld,%lld"), R.Cls, Fa ? 0LL : R.KeyA[0], Fa ? 0LL : R.KeyA[1], Fb ? 0LL : R.KeyB[0], Fb ? 0LL : R.KeyB[1]);
 	};
 	TMap<FString, TArray<FCand, TInlineAllocator<2>>> ByKey;
@@ -359,9 +325,9 @@ bool HtsRoadBuild::CompareNetworks(const FString& ReferenceFile, const FString& 
 		++Out.Matched;
 		if (Best->Index < LastCand) ++Out.OrderDiffs; else LastCand = Best->Index;
 		bool bFields = R.bDual == C.bDual && R.Width == C.Width && R.bNeedsSwitchbacks == C.bNeedsSwitchbacks && R.Ref == C.Ref && R.Name == C.Name && R.Surface == C.Surface && R.Lanes == C.Lanes
-			&& R.bTunnel == C.bTunnel && R.bBridge == C.bBridge && R.bRoundabout == C.bRoundabout && R.TrackType == C.TrackType && R.Smoothness == C.Smoothness && FMath::Abs(R.RealM - C.RealM) <= 0.1001;
-		if (!IsFake(R.KeyA) && !IsFake(C.KeyA)) bFields = bFields && R.KeyA[0] == C.KeyA[0] && R.KeyA[1] == C.KeyA[1];
-		if (!IsFake(R.KeyB) && !IsFake(C.KeyB)) bFields = bFields && R.KeyB[0] == C.KeyB[0] && R.KeyB[1] == C.KeyB[1];
+			&& R.bTunnel == C.bTunnel && R.bBridge == C.bBridge && R.bRoundabout == C.bRoundabout && R.bTight == C.bTight && R.bBridgedGap == C.bBridgedGap && R.Routed == C.Routed && R.TrackType == C.TrackType && R.Smoothness == C.Smoothness && FMath::Abs(R.RealM - C.RealM) <= 0.1001;
+		if (bExactKeys || (!IsFake(R.KeyA) && !IsFake(C.KeyA))) bFields = bFields && R.KeyA[0] == C.KeyA[0] && R.KeyA[1] == C.KeyA[1];
+		if (bExactKeys || (!IsFake(R.KeyB) && !IsFake(C.KeyB))) bFields = bFields && R.KeyB[0] == C.KeyB[0] && R.KeyB[1] == C.KeyB[1];
 		bFields = bFields && IsFake(R.KeyA) == IsFake(C.KeyA) && IsFake(R.KeyB) == IsFake(C.KeyB);
 		if (!bFields) { ++Out.FieldDiffs; Note(FString::Printf(TEXT("road %d (class %d, %.1f m / %.1f m): a field differs"), ri, R.Cls, R.RealM, C.RealM)); }
 		Out.MaxCutDiff = FMath::Max(Out.MaxCutDiff, FMath::Abs(R.MaxCut - C.MaxCut));

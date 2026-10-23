@@ -82,6 +82,45 @@ void HtsRoadBuildMath::NpLinspace(double Stop, int32 N, TArray<double>& Out)
 	Out[N - 1] = Stop;
 }
 
+double HtsRoadBuildMath::PyFloorDiv(double X, double W)
+{
+	double Mod = std::fmod(X, W);
+	double Div = (X - Mod) / W;
+	if (Mod != 0.0)
+	{
+		if ((W < 0.0) != (Mod < 0.0)) { Mod += W; Div -= 1.0; }
+	}
+	double FloorDiv;
+	if (Div != 0.0)
+	{
+		FloorDiv = std::floor(Div);
+		if (Div - FloorDiv > 0.5) FloorDiv += 1.0;
+	}
+	else FloorDiv = std::copysign(0.0, X / W);
+	return FloorDiv;
+}
+
+void HtsRoadBuildMath::NpArange(double Stop, double Step, TArray<double>& Out)
+{
+	const double Len = std::ceil(Stop / Step);
+	const int32 N = Len > 0.0 ? static_cast<int32>(Len) : 0;
+	Out.SetNumUninitialized(N);
+	for (int32 i = 0; i < N; ++i) Out[i] = static_cast<double>(i) * Step;
+}
+
+void HtsRoadBuildMath::NpLinspaceRange(double Start, double Stop, int32 N, TArray<double>& Out)
+{
+	Out.SetNumUninitialized(N);
+	if (N <= 0) return;
+	if (N == 1) { Out[0] = Start; return; }
+	const double Div = N - 1;
+	const double Delta = Stop - Start;
+	const double Step = Delta / Div;
+	if (Step == 0.0) { for (int32 i = 0; i < N; ++i) Out[i] = (static_cast<double>(i) / Div) * Delta + Start; }
+	else { for (int32 i = 0; i < N; ++i) Out[i] = static_cast<double>(i) * Step + Start; }
+	Out[N - 1] = Stop;
+}
+
 int64 HtsRoadBuildMath::RoundPyScaled(double V, int32 Digits)
 {
 	double Pow = 1.0;

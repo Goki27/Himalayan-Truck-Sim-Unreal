@@ -24,7 +24,7 @@ public:
 	/** Prepares the hash of all road centre lines: a pier is never built on another road (a deck over a hairpin leg). */
 	void BuildPierBlock(const TArray<FHtsStrip>& Strips);
 
-	int32 AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32 StripIndex, const FHtsHeightField* Ground) const;
+	int32 AddBridge(FHtsMeshCells& Cells, const FHtsStrip& St, int32 StripIndex, const FHtsHeightField* Ground, bool bContinuesAtStart = false, bool bContinuesAtEnd = false) const;   // bContinues*: another deck goes on at that end (a node of two decks): the deck is over the ground there, no abutment
 	/** bClosedStart / bClosedEnd: no road leads out of that end of the tunnel (a dead end of the data that could not be linked): the tube is closed inside the hill by an end wall instead of a portal. */
 	int32 AddTunnel(FHtsMeshCells& Cells, const FHtsStrip& St, int32 StripIndex, const FHtsHeightField* Ground, FHtsTunnelStats* Stats = nullptr, bool bClosedStart = false, bool bClosedEnd = false) const;
 

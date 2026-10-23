@@ -17,11 +17,21 @@ namespace HtsRoadBuildMath
 	/** np.linspace(0, Stop, N). */
 	void NpLinspace(double Stop, int32 N, TArray<double>& Out);
 
+	/** np.linspace(Start, Stop, N) (N >= 2). */
+	void NpLinspaceRange(double Start, double Stop, int32 N, TArray<double>& Out);
+
 	/** Python's round(v, digits): the decimal rounding of the exact binary value (ties to even), as the double nearest to that decimal. */
 	double RoundPy(double V, int32 Digits);
 
 	/** round(v, digits) as the integer number of units of 10^-digits (what the JSON text prints). */
 	int64 RoundPyScaled(double V, int32 Digits);
+
+	/** Python's x // w for floats (CPython float_divmod: exact floor of the true quotient, not floor(x / w)); the integer cell index of int(x // w). */
+	double PyFloorDiv(double X, double W);
+	FORCEINLINE int64 PyCell(double X, double W) { return static_cast<int64>(PyFloorDiv(X, W)); }
+
+	/** np.arange(0.0, Stop, Step). */
+	void NpArange(double Stop, double Step, TArray<double>& Out);
 
 	/** np.pad(x, k, mode='reflect', reflect_type='odd') of one column: Out has N + 2k values. */
 	void PadReflectOdd(const double* In, int32 N, int32 K, TArray<double>& Out);

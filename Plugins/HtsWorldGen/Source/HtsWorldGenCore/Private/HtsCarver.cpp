@@ -203,9 +203,9 @@ bool FHtsCarveInputs::LoadLandmarks(const FString& File, FString& OutError)
 	return true;
 }
 
-bool FHtsCarveInputs::LoadOsmBridges(const FString& File, FString& OutError)
+static bool ReadOsmWays(const FString& File, TArray<FHtsOsmBridge>& Out, FString& OutError)
 {
-	OsmBridges.Reset();
+	Out.Reset();
 	TArray<uint8> Bytes;
 	rapidjson::Document Doc;
 	if (!HtsCarveImpl::ParseFile(File, Bytes, Doc, OutError)) return false;
@@ -232,10 +232,13 @@ bool FHtsCarveInputs::LoadOsmBridges(const FString& File, FString& OutError)
 				if (P.IsArray() && P.Size() >= 2) B.Pts.Add(FVector2d(P[0].GetDouble(), P[1].GetDouble()));
 			}
 		}
-		if (B.Pts.Num() >= 2) OsmBridges.Add(MoveTemp(B));
+		if (B.Pts.Num() >= 2) Out.Add(MoveTemp(B));
 	}
 	return true;
 }
+
+bool FHtsCarveInputs::LoadOsmBridges(const FString& File, FString& OutError) { return ReadOsmWays(File, OsmBridges, OutError); }
+bool FHtsCarveInputs::LoadOsmTunnels(const FString& File, FString& OutError) { return ReadOsmWays(File, OsmTunnels, OutError); }
 
 bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutError)
 {
@@ -250,6 +253,7 @@ bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutErr
 		{ TEXT("pad_ribbons.json"), &FHtsCarveInputs::LoadRibbons },
 		{ TEXT("landmark_placements.json"), &FHtsCarveInputs::LoadLandmarks },
 		{ TEXT("osm_bridges.json"), &FHtsCarveInputs::LoadOsmBridges },
+		{ TEXT("osm_tunnels.json"), &FHtsCarveInputs::LoadOsmTunnels },
 	};
 	for (const FKind& K : Kinds)
 	{
@@ -261,7 +265,7 @@ bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutErr
 		}
 		if (!(this->*K.Load)(Path, OutError)) return false;
 	}
-	UE_LOG(LogHtsWorldGen, Log, TEXT("carve inputs from %s: %d lakes, %d rivers, %d ribbon pads, %d landmarks, %d OSM bridges"), *GeneratedDir, Lakes.Num(), Rivers.Num(), Ribbons.Num(), Landmarks.Num(), OsmBridges.Num());
+	UE_LOG(LogHtsWorldGen, Log, TEXT("carve inputs from %s: %d lakes, %d rivers, %d ribbon pads, %d landmarks, %d OSM bridges, %d OSM tunnels"), *GeneratedDir, Lakes.Num(), Rivers.Num(), Ribbons.Num(), Landmarks.Num(), OsmBridges.Num(), OsmTunnels.Num());
 	return true;
 }
 

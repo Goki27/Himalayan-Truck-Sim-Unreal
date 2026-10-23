@@ -349,6 +349,13 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		Finish(Out, Q, TEXT("N23"), TEXT("drive"), TEXT("every lane and every junction path is free of solid objects (samples every 2 m, a 2.5 m x 3 m box up to 3.4 m)"), In.Drive->BlockedLeft, 0, TEXT("samples"), false, Hb, 2, TEXT("lane_blocked"));
 		Finish(Out, Q, TEXT("N24"), TEXT("drive"), TEXT("every lane of every road has road surface under it (no hole)"), In.Drive->HolesOnRoads, 0, TEXT("samples"), false, Hh, 2, TEXT("lane_hole"));
 		Finish(Out, Q, TEXT("N25"), TEXT("drive"), TEXT("no step in the road surface along a lane of a road (a jump of 0.9 m or more over 2 m beyond the design profile)"), In.Drive->StepsOnRoads, 0, TEXT("samples"), false, Hs, 2, TEXT("lane_step"));
+		// the paths through a junction too: the pad surface between the mouths of two arms at different heights is a wall that the lane path of the graph crosses (the hero road, game 886, 3497: the surface 2.4 m under the path)
+		FHits Hj;
+		for (const FHtsDriveIssue& I : *In.DriveIssues)
+		{
+			if (I.Connector >= 0 && I.Kind == TEXT("step")) Hj.Hit(I.At, FString::Printf(TEXT("the surface jumps %.2f m within 2 m along a junction path"), I.Value), -1);
+		}
+		Finish(Out, Q, TEXT("N41"), TEXT("drive"), TEXT("no step in the road surface along a junction path (a jump of 0.9 m or more over 2 m: the pad surface between two arms at different heights)"), Hj.Count, 0, TEXT("places"), false, Hj, 2, TEXT("lane_step_junction"));
 	}
 	if (In.Cells)
 	{
@@ -618,6 +625,80 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		for (const FHtsRoad& R : Dry.Roads) { if (R.bBridge && R.Structure == TEXT("viaduct")) { bool bWas = false; const int32 Wi = Net.FindRoad(R.Uid); if (Wi != INDEX_NONE && Net.Roads[Wi].bBridge) bWas = true; if (!bWas && R.Pts.Num()) H.Hit(R.Pts[R.Pts.Num() / 2], FString::Printf(TEXT("road %d still lies over another road"), R.Uid), R.Uid); } }
 		H.Count = H.At.Num() > 0 ? FMath::Max(H.Count, H.At.Num()) : SS.Decks;
 		Finish(Out, Q, TEXT("N14"), TEXT("network"), TEXT("no road leg lies over another one without a deck"), SS.Decks, 0, TEXT("stretches"), false, H, 3, TEXT("stacked"));
+	}
+	if (In.Clearance)
+	{
+		// a deck that runs over a road with less than a truck's height under it (N23 finds the lanes it blocks; this finds the decks on the network alone, in seconds)
+		FHtsRoadNetwork Probe = Net;
+		FHtsClearanceStats CS;
+		HtsNetworkOps::LiftDecksOverRoads(Probe, *In.Clearance, CS, true);
+		FHits H;
+		for (int32 k = 0; k < CS.ShortAt.Num(); ++k) H.Hit(CS.ShortAt[k], FString::Printf(TEXT("road %d is a deck over a road with less than %.1f m between the two surfaces"), CS.ShortUid[k], In.Clearance->ClearM), CS.ShortUid[k]);
+		Finish(Out, Q, TEXT("N28"), TEXT("network"), TEXT("a truck fits under every deck that runs over a road (surface 4.7 m above the road under it)"), H.Count, 0, TEXT("decks"), false, H, 2, TEXT("low_deck"));
+	}
+	if (In.Source && In.Source->Roads.Num() > 0)
+	{
+		// producer, 2026-10-23, "keep all the roads, no need to remove anything": every road of the data is still on the map. Each road of the input is walked in steps of StepM; a sample that lies farther than CoverM
+		// from every road of the prepared network is a stretch that was lost (a spur, an island, a road that led nowhere ...). Duplicates lie on the road that is kept, collapsed connectors and loops within a pad's reach of
+		// it, the bend opener moves a line by 12 m at most. The test reads the two networks only (a whole map takes about a second).
+		constexpr double CoverM = 24.0, StepM = 6.0, MinLostM = 12.0, CellM = 32.0;
+		TMap<uint64, TArray<TPair<int32, int32>>> SegGrid;
+		for (int32 r = 0; r < Net.Roads.Num(); ++r)
+		{
+			const TArray<FVector3d>& P = Net.Roads[r].Pts;
+			for (int32 i = 0; i + 1 < P.Num(); ++i)
+			{
+				const int32 X0 = FMath::FloorToInt(FMath::Min(P[i].X, P[i + 1].X) / CellM), X1 = FMath::FloorToInt(FMath::Max(P[i].X, P[i + 1].X) / CellM);
+				const int32 Y0 = FMath::FloorToInt(FMath::Min(P[i].Y, P[i + 1].Y) / CellM), Y1 = FMath::FloorToInt(FMath::Max(P[i].Y, P[i + 1].Y) / CellM);
+				for (int32 cx = X0; cx <= X1; ++cx) for (int32 cy = Y0; cy <= Y1; ++cy) SegGrid.FindOrAdd(Key2(cx, cy)).Add(TPair<int32, int32>(r, i));
+			}
+		}
+		auto OnMap = [&](const FVector2d& Pt) -> bool
+		{
+			const int32 Cx = FMath::FloorToInt(Pt.X / CellM), Cy = FMath::FloorToInt(Pt.Y / CellM);
+			for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+			{
+				const TArray<TPair<int32, int32>>* L = SegGrid.Find(Key2(Cx + dx, Cy + dy));
+				if (!L) continue;
+				for (const TPair<int32, int32>& S : *L)
+				{
+					const TArray<FVector3d>& P = Net.Roads[S.Key].Pts;
+					const FVector2d A = HtsXy(P[S.Value]), AB = HtsXy(P[S.Value + 1]) - A;
+					const double L2 = AB.X * AB.X + AB.Y * AB.Y;
+					const double T = L2 > 1e-9 ? FMath::Clamp(FVector2d::DotProduct(Pt - A, AB) / L2, 0.0, 1.0) : 0.0;
+					if (FVector2d::DistSquared(Pt, A + AB * T) <= CoverM * CoverM) return true;
+				}
+			}
+			return false;
+		};
+		FHits H;
+		for (const FHtsRoad& R : In.Source->Roads)
+		{
+			double Run = 0.0, Carry = 0.0;
+			FVector3d RunAt = FVector3d::ZeroVector;
+			auto Flush = [&]()
+			{
+				if (Run >= MinLostM) H.Hit(RunAt, FString::Printf(TEXT("%s road %d of the data: %.0f m of it are not on the map any more"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, Run), R.Uid, Run);
+				Run = 0.0;
+			};
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const FVector2d A = HtsXy(R.Pts[i]), B = HtsXy(R.Pts[i + 1]);
+				const double L = FVector2d::Distance(A, B);
+				if (!(L > 1e-6)) continue;
+				double S = Carry;
+				for (; S < L; S += StepM)
+				{
+					const FVector2d Pt = A + (B - A) * (S / L);
+					const bool bInside = Pt.X >= In.SourceMinXY && Pt.X <= In.SourceMaxXY && Pt.Y >= In.SourceMinXY && Pt.Y <= In.SourceMaxXY;
+					if (bInside && !OnMap(Pt)) { if (Run <= 0.0) RunAt = FVector3d(Pt.X, Pt.Y, R.Pts[i].Z); Run += StepM; }
+					else Flush();
+				}
+				Carry = S - L;
+			}
+			Flush();
+		}
+		Finish(Out, Q, TEXT("N40"), TEXT("network"), TEXT("no road of the data is missing from the result (every 6 m of every input road lies within 24 m of a road of the prepared network)"), H.Sum, 0, TEXT("m"), false, H, 3, TEXT("road_lost"));
 	}
 	if (In.Carve)
 	{

@@ -53,6 +53,8 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 	const FHtsRoadGraph* Graph = nullptr;                // the road graph of this run (tests T01-T17, group graph)
 	const FHtsRoadGraphInputs* GraphInputs = nullptr;    // what it was built from (strips, pad hulls, carved ground): the tests compare the graph with them
 	const FHtsRoadNetwork* Net = nullptr;                // the prepared network
+	const FHtsRoadNetwork* Source = nullptr;             // the network as the data gave it (before the preparation): N40 checks that no road of it is missing from the result
+	double SourceMinXY = -1.0e30, SourceMaxXY = 1.0e30;  // the landscape square: a road outside it was cut at the border on purpose
 	const FHtsCarveInputs* Carve = nullptr;              // lakes and rivers (optional)
 	const FHtsHeightField* Ground = nullptr;             // carved ground
 	const FHtsHeightField* Natural = nullptr;            // natural ground
@@ -62,6 +64,7 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 	const FHtsCarveStats* CarveStats = nullptr;
 	const FHtsGroundRepairStats* Repair = nullptr;
 	const FHtsStackOptions* Stack = nullptr;
+	const struct FHtsClearanceOptions* Clearance = nullptr;    // the clearance rule of the run (N28: a truck fits under every deck over a road)
 	const FHtsWidthOptions* Widths = nullptr;
 	const FHtsCarveOptions* CarveOptions = nullptr;      // the span openings the carve was asked for (G07)
 	const FHtsOsmBridgeOptions* OsmBridges = nullptr;    // the rule for the decks of OpenStreetMap bridges (N20)

@@ -1,0 +1,1289 @@
+{
+ "Haldwani_989a": {
+  "mesh": "SM_HTS_SignWord_hi_Haldwani_989a",
+  "width": 3.07277,
+  "ink": [
+   -0.0171,
+   3.0898,
+   -0.1431,
+   1.0303
+  ],
+  "tris": 178
+ },
+ "Rudrapur_41bb": {
+  "mesh": "SM_HTS_SignWord_hi_Rudrapur_41bb",
+  "width": 2.5259,
+  "ink": [
+   -0.0171,
+   2.543,
+   -0.2554,
+   0.728
+  ],
+  "tris": 141
+ },
+ "Bhimdatta_8da2": {
+  "mesh": "SM_HTS_SignWord_hi_Bhimdatta_8da2",
+  "width": 3.89017,
+  "ink": [
+   -0.0171,
+   3.9072,
+   -0.2729,
+   1.0303
+  ],
+  "tris": 149
+ },
+ "Shaktigarh_cb27": {
+  "mesh": "SM_HTS_SignWord_hi_Shaktigarh_cb27",
+  "width": 3.69387,
+  "ink": [
+   -0.0171,
+   3.711,
+   -0.1919,
+   1.0396
+  ],
+  "tris": 193
+ },
+ "Almora_f642": {
+  "mesh": "SM_HTS_SignWord_hi_Almora_f642",
+  "width": 3.39163,
+  "ink": [
+   0.0288,
+   3.4087,
+   -0.1919,
+   1.0498
+  ],
+  "tris": 175
+ },
+ "Bageshwar_cd66": {
+  "mesh": "SM_HTS_SignWord_hi_Bageshwar_cd66",
+  "width": 2.87697,
+  "ink": [
+   -0.0171,
+   2.8941,
+   -0.1309,
+   1.0498
+  ],
+  "tris": 146
+ },
+ "Champawat_61f1": {
+  "mesh": "SM_HTS_SignWord_hi_Champawat_61f1",
+  "width": 3.35743,
+  "ink": [
+   -0.0171,
+   3.3745,
+   -0.0151,
+   0.728
+  ],
+  "tris": 120
+ },
+ "Nainital_5e13": {
+  "mesh": "SM_HTS_SignWord_hi_Nainital_5e13",
+  "width": 3.41943,
+  "ink": [
+   -0.0171,
+   3.4365,
+   -0.0225,
+   1.0791
+  ],
+  "tris": 135
+ },
+ "Thakurdwara_1bae": {
+  "mesh": "SM_HTS_SignWord_hi_Thakurdwara_1bae",
+  "width": 4.25787,
+  "ink": [
+   -0.0171,
+   4.2749,
+   -0.2554,
+   0.728
+  ],
+  "tris": 239
+ },
+ "Kichha_c189": {
+  "mesh": "SM_HTS_SignWord_hi_Kichha_c189",
+  "width": 2.73293,
+  "ink": [
+   -0.0171,
+   2.75,
+   -0.0171,
+   1.0303
+  ],
+  "tris": 160
+ },
+ "Ranikhet_6f01": {
+  "mesh": "SM_HTS_SignWord_hi_Ranikhet_6f01",
+  "width": 3.45263,
+  "ink": [
+   -0.0171,
+   3.4697,
+   -0.0313,
+   1.0498
+  ],
+  "tris": 158
+ },
+ "Baheri_0828": {
+  "mesh": "SM_HTS_SignWord_hi_Baheri_0828",
+  "width": 2.13087,
+  "ink": [
+   -0.0171,
+   2.1479,
+   -0.1431,
+   1.0498
+  ],
+  "tris": 135
+ },
+ "Bhimtal_b0b8": {
+  "mesh": "SM_HTS_SignWord_hi_Bhimtal_b0b8",
+  "width": 3.55033,
+  "ink": [
+   0.0488,
+   3.5674,
+   -0.0225,
+   1.0303
+  ],
+  "tris": 144
+ },
+ "Didihat_733b": {
+  "mesh": "SM_HTS_SignWord_hi_Didihat_733b",
+  "width": 3.6734,
+  "ink": [
+   -0.0171,
+   3.6905,
+   -0.1431,
+   1.0303
+  ],
+  "tris": 211
+ },
+ "Ramnagar_732b": {
+  "mesh": "SM_HTS_SignWord_hi_Ramnagar_732b",
+  "width": 3.46047,
+  "ink": [
+   -0.0171,
+   3.4776,
+   -0.0313,
+   0.728
+  ],
+  "tris": 98
+ },
+ "Pithoragarh_fde3": {
+  "mesh": "SM_HTS_SignWord_hi_Pithoragarh_fde3",
+  "width": 4.11527,
+  "ink": [
+   -0.0171,
+   4.1324,
+   -0.1919,
+   1.0791
+  ],
+  "tris": 201
+ },
+ "Baijnath_4b91": {
+  "mesh": "SM_HTS_SignWord_hi_Baijnath_4b91",
+  "width": 3.17527,
+  "ink": [
+   -0.0171,
+   3.1924,
+   0.0,
+   1.0791
+  ],
+  "tris": 143
+ },
+ "Tanakpur_080d": {
+  "mesh": "SM_HTS_SignWord_hi_Tanakpur_080d",
+  "width": 3.40137,
+  "ink": [
+   -0.0171,
+   3.4185,
+   -0.2554,
+   0.728
+  ],
+  "tris": 169
+ },
+ "Sitarganj_24d9": {
+  "mesh": "SM_HTS_SignWord_hi_Sitarganj_24d9",
+  "width": 4.085,
+  "ink": [
+   -0.0171,
+   4.1021,
+   -0.0313,
+   1.0303
+  ],
+  "tris": 146
+ },
+ "Munsyari_c236": {
+  "mesh": "SM_HTS_SignWord_hi_Munsyari_c236",
+  "width": 3.70707,
+  "ink": [
+   -0.0171,
+   3.7241,
+   -0.2554,
+   1.0303
+  ],
+  "tris": 162
+ },
+ "Khatima_a736": {
+  "mesh": "SM_HTS_SignWord_hi_Khatima_a736",
+  "width": 2.92583,
+  "ink": [
+   -0.0171,
+   2.9429,
+   -0.0212,
+   1.0303
+  ],
+  "tris": 136
+ },
+ "Pantnagar_246d": {
+  "mesh": "SM_HTS_SignWord_hi_Pantnagar_246d",
+  "width": 3.542,
+  "ink": [
+   -0.0171,
+   3.5591,
+   -0.0313,
+   0.728
+  ],
+  "tris": 103
+ },
+ "Gangolihat_279d": {
+  "mesh": "SM_HTS_SignWord_hi_Gangolihat_279d",
+  "width": 4.31503,
+  "ink": [
+   -0.0171,
+   4.3321,
+   -0.1431,
+   1.0498
+  ],
+  "tris": 184
+ },
+ "Thal_6a47": {
+  "mesh": "SM_HTS_SignWord_hi_Thal_6a47",
+  "width": 1.47607,
+  "ink": [
+   0.0516,
+   1.4931,
+   -0.0225,
+   0.7451
+  ],
+  "tris": 78
+ },
+ "Berinag_c8a0": {
+  "mesh": "SM_HTS_SignWord_hi_Berinag_c8a0",
+  "width": 3.17727,
+  "ink": [
+   -0.0171,
+   3.1943,
+   -0.0313,
+   1.0498
+  ],
+  "tris": 126
+ },
+ "Dharchula_62df": {
+  "mesh": "SM_HTS_SignWord_hi_Dharchula_62df",
+  "width": 3.33453,
+  "ink": [
+   0.0566,
+   3.3516,
+   -0.2603,
+   0.7559
+  ],
+  "tris": 150
+ },
+ "Kapkot_9d03": {
+  "mesh": "SM_HTS_SignWord_hi_Kapkot_9d03",
+  "width": 3.39067,
+  "ink": [
+   -0.0171,
+   3.4077,
+   -0.0054,
+   1.0498
+  ],
+  "tris": 174
+ },
+ "Lalkuan_ccfe": {
+  "mesh": "SM_HTS_SignWord_hi_Lalkuan_ccfe",
+  "width": 3.90823,
+  "ink": [
+   -0.0171,
+   3.9781,
+   -0.2554,
+   1.0791
+  ],
+  "tris": 235
+ },
+ "Kathgodam_46b6": {
+  "mesh": "SM_HTS_SignWord_hi_Kathgodam_46b6",
+  "width": 4.5914,
+  "ink": [
+   -0.0171,
+   4.6085,
+   -0.126,
+   1.0498
+  ],
+  "tris": 192
+ },
+ "Bhowali_5a18": {
+  "mesh": "SM_HTS_SignWord_hi_Bhowali_5a18",
+  "width": 2.81547,
+  "ink": [
+   0.0488,
+   2.8325,
+   -0.0225,
+   1.0303
+  ],
+  "tris": 137
+ },
+ "Gadarpur_e3ab": {
+  "mesh": "SM_HTS_SignWord_hi_Gadarpur_e3ab",
+  "width": 3.01467,
+  "ink": [
+   -0.0171,
+   3.0318,
+   -0.2554,
+   0.728
+  ],
+  "tris": 140
+ },
+ "Gairsain_b0df": {
+  "mesh": "SM_HTS_SignWord_hi_Gairsain_b0df",
+  "width": 2.82767,
+  "ink": [
+   -0.0171,
+   2.8447,
+   -0.0313,
+   1.0791
+  ],
+  "tris": 114
+ },
+ "NaraynBagar_9ba9": {
+  "mesh": "SM_HTS_SignWord_hi_NaraynBagar_9ba9",
+  "width": 5.39943,
+  "ink": [
+   -0.0171,
+   5.418,
+   -0.1919,
+   0.728
+  ],
+  "tris": 194
+ },
+ "Betalghat_e443": {
+  "mesh": "SM_HTS_SignWord_hi_Betalghat_e443",
+  "width": 4.00787,
+  "ink": [
+   -0.0171,
+   4.0249,
+   -0.0225,
+   1.0498
+  ],
+  "tris": 171
+ },
+ "Kaladhungi_dd85": {
+  "mesh": "SM_HTS_SignWord_hi_Kaladhungi_dd85",
+  "width": 3.9068,
+  "ink": [
+   -0.0171,
+   3.9239,
+   -0.2603,
+   1.0303
+  ],
+  "tris": 220
+ },
+ "Dhumakot_f0f0": {
+  "mesh": "SM_HTS_SignWord_hi_Dhumakot_f0f0",
+  "width": 3.5865,
+  "ink": [
+   0.0566,
+   3.6036,
+   -0.2554,
+   1.0498
+  ],
+  "tris": 197
+ },
+ "Nainidanda_f35c": {
+  "mesh": "SM_HTS_SignWord_hi_Nainidanda_f35c",
+  "width": 3.79103,
+  "ink": [
+   -0.0171,
+   3.8081,
+   -0.0213,
+   1.0791
+  ],
+  "tris": 170
+ },
+ "Jaspur_1e42": {
+  "mesh": "SM_HTS_SignWord_hi_Jaspur_1e42",
+  "width": 2.77393,
+  "ink": [
+   -0.0171,
+   2.791,
+   -0.2554,
+   0.728
+  ],
+  "tris": 122
+ },
+ "Tanda_6b74": {
+  "mesh": "SM_HTS_SignWord_hi_Tanda_6b74",
+  "width": 1.99077,
+  "ink": [
+   -0.0171,
+   2.0078,
+   -0.0213,
+   0.9536
+  ],
+  "tris": 84
+ },
+ "Kashipur_307c": {
+  "mesh": "SM_HTS_SignWord_hi_Kashipur_307c",
+  "width": 3.5391,
+  "ink": [
+   -0.0171,
+   3.5562,
+   -0.2554,
+   1.0303
+  ],
+  "tris": 193
+ },
+ "Bajpur_be6b": {
+  "mesh": "SM_HTS_SignWord_hi_Bajpur_be6b",
+  "width": 2.9419,
+  "ink": [
+   -0.0171,
+   2.959,
+   -0.2554,
+   0.728
+  ],
+  "tris": 137
+ },
+ "Dasharathchand_fdbc": {
+  "mesh": "SM_HTS_SignWord_hi_Dasharathchand_fdbc",
+  "width": 4.4126,
+  "ink": [
+   -0.0171,
+   4.4297,
+   -0.126,
+   0.7451
+  ],
+  "tris": 210
+ },
+ "Majhola_3aa8": {
+  "mesh": "SM_HTS_SignWord_hi_Majhola_3aa8",
+  "width": 2.94487,
+  "ink": [
+   -0.0171,
+   2.9619,
+   -0.1958,
+   1.0498
+  ],
+  "tris": 128
+ },
+ "Gokuleshwar_6656": {
+  "mesh": "SM_HTS_SignWord_hi_Gokuleshwar_6656",
+  "width": 3.89017,
+  "ink": [
+   -0.0171,
+   3.9073,
+   -0.2554,
+   1.0498
+  ],
+  "tris": 239
+ },
+ "Sultanpur_4edc": {
+  "mesh": "SM_HTS_SignWord_hi_Sultanpur_4edc",
+  "width": 4.1216,
+  "ink": [
+   -0.0171,
+   4.1387,
+   -0.2554,
+   0.728
+  ],
+  "tris": 190
+ },
+ "KotaBagh_0381": {
+  "mesh": "SM_HTS_SignWord_hi_KotaBagh_0381",
+  "width": 3.80037,
+  "ink": [
+   -0.0171,
+   3.8174,
+   -0.0054,
+   1.0498
+  ],
+  "tris": 157
+ },
+ "Dineshpur_0a2e": {
+  "mesh": "SM_HTS_SignWord_hi_Dineshpur_0a2e",
+  "width": 3.65187,
+  "ink": [
+   -0.0171,
+   3.669,
+   -0.2554,
+   1.0498
+  ],
+  "tris": 192
+ },
+ "Haridwar_f8e6": {
+  "mesh": "SM_HTS_SignWord_hi_Haridwar_f8e6",
+  "width": 2.94583,
+  "ink": [
+   -0.0171,
+   2.9629,
+   -0.1431,
+   1.0303
+  ],
+  "tris": 172
+ },
+ "Roorkee_ebac": {
+  "mesh": "SM_HTS_SignWord_hi_Roorkee_ebac",
+  "width": 2.67287,
+  "ink": [
+   -0.0171,
+   2.6899,
+   -0.1919,
+   1.0303
+  ],
+  "tris": 166
+ },
+ "Bijnor_c5ef": {
+  "mesh": "SM_HTS_SignWord_hi_Bijnor_c5ef",
+  "width": 3.3042,
+  "ink": [
+   -0.0171,
+   3.3213,
+   -0.0313,
+   1.0791
+  ],
+  "tris": 150
+ },
+ "Dhangadhi_cb58": {
+  "mesh": "SM_HTS_SignWord_hi_Dhangadhi_cb58",
+  "width": 3.02687,
+  "ink": [
+   0.0566,
+   3.0439,
+   -0.0103,
+   1.0303
+  ],
+  "tris": 149
+ },
+ "Rudraprayag_6d1a": {
+  "mesh": "SM_HTS_SignWord_hi_Rudraprayag_6d1a",
+  "width": 3.6485,
+  "ink": [
+   -0.0171,
+   3.6656,
+   -0.0874,
+   0.728
+  ],
+  "tris": 137
+ },
+ "NewTehri_89d9": {
+  "mesh": "SM_HTS_SignWord_hi_NewTehri_89d9",
+  "width": 3.9927,
+  "ink": [
+   -0.0171,
+   4.0098,
+   -0.1958,
+   1.0625
+  ],
+  "tris": 217
+ },
+ "Kotdwar_7a5a": {
+  "mesh": "SM_HTS_SignWord_hi_Kotdwar_7a5a",
+  "width": 3.32037,
+  "ink": [
+   -0.0171,
+   3.3375,
+   -0.103,
+   1.0498
+  ],
+  "tris": 181
+ },
+ "Rishikesh_e3db": {
+  "mesh": "SM_HTS_SignWord_hi_Rishikesh_e3db",
+  "width": 3.64603,
+  "ink": [
+   -0.0171,
+   3.6631,
+   -0.0225,
+   1.0498
+  ],
+  "tris": 190
+ },
+ "Najibabad_b92e": {
+  "mesh": "SM_HTS_SignWord_hi_Najibabad_b92e",
+  "width": 4.3721,
+  "ink": [
+   -0.0171,
+   4.3892,
+   -0.126,
+   1.0303
+  ],
+  "tris": 193
+ },
+ "Mussoorie_6ffc": {
+  "mesh": "SM_HTS_SignWord_hi_Mussoorie_6ffc",
+  "width": 2.35453,
+  "ink": [
+   -0.0171,
+   2.3716,
+   -0.2603,
+   1.0303
+  ],
+  "tris": 107
+ },
+ "Rohru_d735": {
+  "mesh": "SM_HTS_SignWord_hi_Rohru_d735",
+  "width": 2.20947,
+  "ink": [
+   -0.0171,
+   2.228,
+   -0.5044,
+   1.0498
+  ],
+  "tris": 153
+ },
+ "Karnaprayag_d9ca": {
+  "mesh": "SM_HTS_SignWord_hi_Karnaprayag_d9ca",
+  "width": 4.01617,
+  "ink": [
+   -0.0171,
+   4.0332,
+   -0.0327,
+   1.0625
+  ],
+  "tris": 159
+ },
+ "Nagina_a316": {
+  "mesh": "SM_HTS_SignWord_hi_Nagina_a316",
+  "width": 2.6797,
+  "ink": [
+   -0.0171,
+   2.6968,
+   -0.0005,
+   1.0303
+  ],
+  "tris": 76
+ },
+ "Devprayag_1559": {
+  "mesh": "SM_HTS_SignWord_hi_Devprayag_1559",
+  "width": 3.56207,
+  "ink": [
+   -0.0171,
+   3.5791,
+   -0.126,
+   1.0498
+  ],
+  "tris": 144
+ },
+ "Chakrata_4916": {
+  "mesh": "SM_HTS_SignWord_hi_Chakrata_4916",
+  "width": 3.4141,
+  "ink": [
+   -0.0171,
+   3.4312,
+   -0.0313,
+   0.728
+  ],
+  "tris": 133
+ },
+ "Afzalgarh_d642": {
+  "mesh": "SM_HTS_SignWord_hi_Afzalgarh_d642",
+  "width": 4.67337,
+  "ink": [
+   0.0288,
+   4.6905,
+   -0.1919,
+   0.7451
+  ],
+  "tris": 231
+ },
+ "Nandaprayag_e888": {
+  "mesh": "SM_HTS_SignWord_hi_Nandaprayag_e888",
+  "width": 3.6182,
+  "ink": [
+   -0.0171,
+   3.6353,
+   -0.126,
+   0.9536
+  ],
+  "tris": 122
+ },
+ "Pokhri_63e4": {
+  "mesh": "SM_HTS_SignWord_hi_Pokhri_63e4",
+  "width": 2.74417,
+  "ink": [
+   -0.0171,
+   2.7612,
+   -0.0313,
+   1.0498
+  ],
+  "tris": 141
+ },
+ "Lansdowne_14a8": {
+  "mesh": "SM_HTS_SignWord_hi_Lansdowne_14a8",
+  "width": 4.01613,
+  "ink": [
+   -0.0171,
+   4.0332,
+   -0.0313,
+   1.0791
+  ],
+  "tris": 183
+ },
+ "Jaiharikhal_a10f": {
+  "mesh": "SM_HTS_SignWord_hi_Jaiharikhal_a10f",
+  "width": 4.97903,
+  "ink": [
+   -0.0171,
+   4.9961,
+   -0.1431,
+   1.0303
+  ],
+  "tris": 243
+ },
+ "Chinyalisaur_f737": {
+  "mesh": "SM_HTS_SignWord_hi_Chinyalisaur_f737",
+  "width": 5.2447,
+  "ink": [
+   -0.0171,
+   5.2633,
+   -0.1919,
+   1.0791
+  ],
+  "tris": 247
+ },
+ "Tiuni_a4ef": {
+  "mesh": "SM_HTS_SignWord_hi_Tiuni_a4ef",
+  "width": 2.11527,
+  "ink": [
+   -0.0171,
+   2.1323,
+   -0.2603,
+   1.0303
+  ],
+  "tris": 111
+ },
+ "Barla_7ceb": {
+  "mesh": "SM_HTS_SignWord_hi_Barla_7ceb",
+  "width": 2.57083,
+  "ink": [
+   -0.0171,
+   2.5879,
+   -0.0313,
+   0.728
+  ],
+  "tris": 101
+ },
+ "Chhutmalpur_a127": {
+  "mesh": "SM_HTS_SignWord_hi_Chhutmalpur_a127",
+  "width": 4.1343,
+  "ink": [
+   -0.0171,
+   4.1514,
+   -0.2554,
+   0.728
+  ],
+  "tris": 241
+ },
+ "Purkaji_0004": {
+  "mesh": "SM_HTS_SignWord_hi_Purkaji_0004",
+  "width": 3.4971,
+  "ink": [
+   -0.0171,
+   3.5142,
+   -0.2554,
+   1.0303
+  ],
+  "tris": 183
+ },
+ "Kiratpur_c6db": {
+  "mesh": "SM_HTS_SignWord_hi_Kiratpur_c6db",
+  "width": 3.56837,
+  "ink": [
+   -0.0171,
+   3.5855,
+   -0.2554,
+   1.0303
+  ],
+  "tris": 190
+ },
+ "Manglaur_b0d5": {
+  "mesh": "SM_HTS_SignWord_hi_Manglaur_b0d5",
+  "width": 3.002,
+  "ink": [
+   -0.0171,
+   3.0191,
+   -0.0313,
+   1.0791
+  ],
+  "tris": 119
+ },
+ "Laksar_de42": {
+  "mesh": "SM_HTS_SignWord_hi_Laksar_de42",
+  "width": 2.61867,
+  "ink": [
+   -0.0171,
+   2.6358,
+   -0.0313,
+   0.728
+  ],
+  "tris": 121
+ },
+ "Barkot_90bc": {
+  "mesh": "SM_HTS_SignWord_hi_Barkot_90bc",
+  "width": 3.2422,
+  "ink": [
+   -0.0171,
+   3.2593,
+   -0.1919,
+   1.0498
+  ],
+  "tris": 183
+ },
+ "Virbhadra_f835": {
+  "mesh": "SM_HTS_SignWord_hi_Virbhadra_f835",
+  "width": 2.90773,
+  "ink": [
+   -0.0171,
+   2.9248,
+   -0.0874,
+   1.0303
+  ],
+  "tris": 158
+ },
+ "Chhapar_d408": {
+  "mesh": "SM_HTS_SignWord_hi_Chhapar_d408",
+  "width": 2.3252,
+  "ink": [
+   -0.0171,
+   2.3423,
+   -0.0313,
+   0.728
+  ],
+  "tris": 113
+ },
+ "Amargadhi_863f": {
+  "mesh": "SM_HTS_SignWord_hi_Amargadhi_863f",
+  "width": 3.72513,
+  "ink": [
+   0.0288,
+   3.7422,
+   -0.0313,
+   1.0303
+  ],
+  "tris": 180
+ },
+ "Syauli_8cb6": {
+  "mesh": "SM_HTS_SignWord_hi_Syauli_8cb6",
+  "width": 3.24223,
+  "ink": [
+   -0.0171,
+   3.2593,
+   -0.0313,
+   1.0303
+  ],
+  "tris": 152
+ },
+ "Babathan_41f3": {
+  "mesh": "SM_HTS_SignWord_hi_Babathan_41f3",
+  "width": 3.6421,
+  "ink": [
+   -0.0171,
+   3.6592,
+   0.0,
+   0.7451
+  ],
+  "tris": 143
+ },
+ "Amraiya_6532": {
+  "mesh": "SM_HTS_SignWord_hi_Amraiya_6532",
+  "width": 3.07963,
+  "ink": [
+   0.0288,
+   3.0967,
+   -0.0313,
+   1.0791
+  ],
+  "tris": 140
+ },
+ "Attairya_6e00": {
+  "mesh": "SM_HTS_SignWord_hi_Attairya_6e00",
+  "width": 3.41167,
+  "ink": [
+   0.0288,
+   3.4287,
+   -0.0313,
+   1.0498
+  ],
+  "tris": 158
+ },
+ "Mukteshwar_5c58": {
+  "mesh": "SM_HTS_SignWord_hi_Mukteshwar_5c58",
+  "width": 3.17383,
+  "ink": [
+   -0.0171,
+   3.1909,
+   -0.2554,
+   1.0498
+  ],
+  "tris": 200
+ },
+ "Sambhal_1136": {
+  "mesh": "SM_HTS_SignWord_hi_Sambhal_1136",
+  "width": 2.7056,
+  "ink": [
+   -0.0171,
+   2.7227,
+   -0.0313,
+   0.7451
+  ],
+  "tris": 109
+ },
+ "Amroha_d78b": {
+  "mesh": "SM_HTS_SignWord_hi_Amroha_d78b",
+  "width": 3.35357,
+  "ink": [
+   0.0288,
+   3.3706,
+   -0.1431,
+   1.0498
+  ],
+  "tris": 156
+ },
+ "Srinagar_6ce1": {
+  "mesh": "SM_HTS_SignWord_hi_Srinagar_6ce1",
+  "width": 2.91113,
+  "ink": [
+   0.0454,
+   2.9282,
+   -0.0313,
+   1.0303
+  ],
+  "tris": 115
+ },
+ "Pauri_6cb2": {
+  "mesh": "SM_HTS_SignWord_hi_Pauri_6cb2",
+  "width": 1.98977,
+  "ink": [
+   -0.0171,
+   2.0068,
+   -0.1919,
+   1.0791
+  ],
+  "tris": 115
+ },
+ "Chandpur_cd7a": {
+  "mesh": "SM_HTS_SignWord_hi_Chandpur_cd7a",
+  "width": 2.8184,
+  "ink": [
+   -0.0171,
+   2.8355,
+   -0.2554,
+   0.9536
+  ],
+  "tris": 138
+ },
+ "Khatauli_d7b3": {
+  "mesh": "SM_HTS_SignWord_hi_Khatauli_d7b3",
+  "width": 2.99417,
+  "ink": [
+   -0.0171,
+   3.0112,
+   -0.0225,
+   1.0791
+  ],
+  "tris": 165
+ },
+ "Hapur_c9c0": {
+  "mesh": "SM_HTS_SignWord_hi_Hapur_c9c0",
+  "width": 2.31543,
+  "ink": [
+   -0.0171,
+   2.334,
+   -0.2554,
+   0.728
+  ],
+  "tris": 141
+ },
+ "NaugawanSadat_ecb4": {
+  "mesh": "SM_HTS_SignWord_hi_NaugawanSadat_ecb4",
+  "width": 5.9078,
+  "ink": [
+   -0.0171,
+   5.9249,
+   -0.126,
+   1.0791
+  ],
+  "tris": 211
+ },
+ "Hastinapur_7c51": {
+  "mesh": "SM_HTS_SignWord_hi_Hastinapur_7c51",
+  "width": 4.25247,
+  "ink": [
+   -0.0171,
+   4.2696,
+   -0.2554,
+   1.0396
+  ],
+  "tris": 198
+ },
+ "Kanth_2fd4": {
+  "mesh": "SM_HTS_SignWord_hi_Kanth_2fd4",
+  "width": 1.94533,
+  "ink": [
+   -0.0171,
+   1.9624,
+   -0.0103,
+   1.0791
+  ],
+  "tris": 126
+ },
+ "Joshimath_e670": {
+  "mesh": "SM_HTS_SignWord_hi_Joshimath_e670",
+  "width": 3.71977,
+  "ink": [
+   -0.0171,
+   3.7369,
+   -0.022,
+   1.0498
+  ],
+  "tris": 172
+ },
+ "Hasanpur_55e6": {
+  "mesh": "SM_HTS_SignWord_hi_Hasanpur_55e6",
+  "width": 3.29297,
+  "ink": [
+   -0.0171,
+   3.3101,
+   -0.2554,
+   0.728
+  ],
+  "tris": 152
+ },
+ "Seohara_72b5": {
+  "mesh": "SM_HTS_SignWord_hi_Seohara_72b5",
+  "width": 3.23833,
+  "ink": [
+   -0.0171,
+   3.2554,
+   -0.1431,
+   1.0498
+  ],
+  "tris": 135
+ },
+ "Siyana_6ca0": {
+  "mesh": "SM_HTS_SignWord_hi_Siyana_6ca0",
+  "width": 3.08013,
+  "ink": [
+   -0.0171,
+   3.0972,
+   -0.0313,
+   1.0303
+  ],
+  "tris": 99
+ },
+ "Ukhimath_ca60": {
+  "mesh": "SM_HTS_SignWord_hi_Ukhimath_ca60",
+  "width": 3.69143,
+  "ink": [
+   -0.0171,
+   3.7085,
+   -0.0225,
+   1.0303
+  ],
+  "tris": 203
+ },
+ "Garhmuktesar_d956": {
+  "mesh": "SM_HTS_SignWord_hi_Garhmuktesar_d956",
+  "width": 4.48633,
+  "ink": [
+   -0.0171,
+   4.5034,
+   -0.2554,
+   1.0498
+  ],
+  "tris": 266
+ },
+ "Babugarh_bc43": {
+  "mesh": "SM_HTS_SignWord_hi_Babugarh_bc43",
+  "width": 2.93653,
+  "ink": [
+   -0.0171,
+   2.9536,
+   -0.2603,
+   0.728
+  ],
+  "tris": 156
+ },
+ "Sahaspur_2b0f": {
+  "mesh": "SM_HTS_SignWord_hi_Sahaspur_2b0f",
+  "width": 3.7061,
+  "ink": [
+   -0.0171,
+   3.7232,
+   -0.2554,
+   0.728
+  ],
+  "tris": 165
+ },
+ "Miranpur_de39": {
+  "mesh": "SM_HTS_SignWord_hi_Miranpur_de39",
+  "width": 3.03373,
+  "ink": [
+   -0.0171,
+   3.0508,
+   -0.2554,
+   1.0303
+  ],
+  "tris": 140
+ },
+ "Badrinath_baad": {
+  "mesh": "SM_HTS_SignWord_hi_Badrinath_baad",
+  "width": 3.31007,
+  "ink": [
+   -0.0171,
+   3.3272,
+   -0.0874,
+   1.0303
+  ],
+  "tris": 164
+ },
+ "Satpuli_4437": {
+  "mesh": "SM_HTS_SignWord_hi_Satpuli_4437",
+  "width": 3.16263,
+  "ink": [
+   -0.0171,
+   3.1797,
+   -0.2554,
+   1.0303
+  ],
+  "tris": 155
+ },
+ "Rampur_8abf": {
+  "mesh": "SM_HTS_SignWord_hi_Rampur_8abf",
+  "width": 2.7261,
+  "ink": [
+   -0.0171,
+   2.7432,
+   -0.2554,
+   0.728
+  ],
+  "tris": 114
+ },
+ "Gajraula_86db": {
+  "mesh": "SM_HTS_SignWord_hi_Gajraula_86db",
+  "width": 3.39897,
+  "ink": [
+   -0.0171,
+   3.416,
+   -0.0313,
+   1.0791
+  ],
+  "tris": 126
+ },
+ "Noorpur_c036": {
+  "mesh": "SM_HTS_SignWord_hi_Noorpur_c036",
+  "width": 2.39353,
+  "ink": [
+   -0.0171,
+   2.4106,
+   -0.2603,
+   0.728
+  ],
+  "tris": 120
+ },
+ "Sawra_ed21": {
+  "mesh": "SM_HTS_SignWord_hi_Sawra_ed21",
+  "width": 2.27347,
+  "ink": [
+   -0.0171,
+   2.2905,
+   -0.0313,
+   0.728
+  ],
+  "tris": 87
+ },
+ "Beldadi_a955": {
+  "mesh": "SM_HTS_SignWord_hi_Beldadi_a955",
+  "width": 3.5225,
+  "ink": [
+   -0.0171,
+   3.5396,
+   -0.0225,
+   1.0791
+  ],
+  "tris": 216
+ },
+ "Laksmipur_d7df": {
+  "mesh": "SM_HTS_SignWord_hi_Laksmipur_d7df",
+  "width": 3.45413,
+  "ink": [
+   -0.0171,
+   3.4712,
+   -0.2554,
+   1.0303
+  ],
+  "tris": 212
+ },
+ "Dehradun_6c6e": {
+  "mesh": "SM_HTS_SignWord_hi_Dehradun_6c6e",
+  "width": 3.43263,
+  "ink": [
+   -0.0171,
+   3.4497,
+   -0.2881,
+   1.0498
+  ],
+  "tris": 190
+ },
+ "Gopeshwar_e301": {
+  "mesh": "SM_HTS_SignWord_hi_Gopeshwar_e301",
+  "width": 2.85647,
+  "ink": [
+   -0.0171,
+   2.8736,
+   -0.1309,
+   1.0498
+  ],
+  "tris": 140
+ },
+ "Uttarkashi_c039": {
+  "mesh": "SM_HTS_SignWord_hi_Uttarkashi_c039",
+  "width": 4.35403,
+  "ink": [
+   -0.0171,
+   4.3711,
+   -0.0313,
+   1.0303
+  ],
+  "tris": 208
+ },
+ "Moradabad_fec2": {
+  "mesh": "SM_HTS_SignWord_hi_Moradabad_fec2",
+  "width": 4.09773,
+  "ink": [
+   -0.0171,
+   4.1148,
+   -0.2554,
+   0.728
+  ],
+  "tris": 189
+ },
+ "Dakpathar_0da5": {
+  "mesh": "SM_HTS_SignWord_hi_Dakpathar_0da5",
+  "width": 4.07327,
+  "ink": [
+   -0.0171,
+   4.0904,
+   -0.0313,
+   0.7451
+  ],
+  "tris": 202
+ },
+ "Chirgoan_38aa": {
+  "mesh": "SM_HTS_SignWord_hi_Chirgoan_38aa",
+  "width": 3.17047,
+  "ink": [
+   -0.0171,
+   3.1876,
+   -0.0313,
+   1.0303
+  ],
+  "tris": 131
+ }
+}

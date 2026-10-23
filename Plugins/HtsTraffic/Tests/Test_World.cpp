@@ -230,6 +230,95 @@ HTS_TEST(World_SoakCrossRoadsWithTrafficFromEveryArm)
 	HTS_CHECK_MSG(R.WorstStand < 90.0, R.Summary());
 }
 
+HTS_TEST(World_AVehicleGoesAnotherWayWhenItsChosenRoadIsClosed)
+{
+	// a T junction (west rank 0, east rank 0, south rank 1 give way); a vehicle on the south arm plans to turn onto the west arm, but that way is closed
+	// before it ever gets there (debris, a gate, a one-way window: all the same to the routing layer) - it must pick the other way instead of waiting for ever
+	WorldRig R(MakeTJunction());
+	const int ToWest = R.Conn(2, 0), ToEast = R.Conn(2, 1);
+	HTS_REQUIRE(ToWest >= 0 && ToEast >= 0);
+	R.W.SetRoadClosed(0, 1, true); // road 0 (west arm), the direction a vehicle leaving the junction onto it travels
+	const int Id = R.W.Spawn(2, -1, 140.0, R.Type("Sedan"), R.Pers("Normal"), 10.0, 0, { ToWest });
+	HTS_REQUIRE(Id > 0);
+	R.Run(40.0);
+	HTS_CHECK_MSG(R.W.Find(Id) == nullptr && R.W.Stats().Exited == 1, "should have gone the other way and exited: still there " + std::to_string(R.W.Find(Id) != nullptr) + ", exited " + std::to_string(R.W.Stats().Exited));
+	HTS_CHECK_EQ(R.W.Stats().Contacts, 0);
+}
+
+HTS_TEST(World_AVehicleQueuesRatherThanRunPastItsOwnEndWhenEveryWayOutIsClosed)
+{
+	// both arms a south-arm vehicle could leave by are closed: it must stop and queue before the junction, never drive past the end of its own road, and go
+	// on once one of them reopens
+	WorldRig R(MakeTJunction());
+	R.W.SetRoadClosed(0, 1, true); // west arm
+	R.W.SetRoadClosed(1, 1, true); // east arm
+	const int Id = R.W.Spawn(2, -1, 140.0, R.Type("Sedan"), R.Pers("Normal"), 10.0);
+	HTS_REQUIRE(Id > 0);
+	const double RoadLen = R.Net.RoadOf(2).Length();
+	for (int Step = 0; Step < 1200; ++Step) // 60 s: long enough to reach the line and stand there
+	{
+		R.W.Step(0.05);
+		const WorldVehicle* V = R.W.Find(Id);
+		HTS_REQUIRE(V != nullptr);
+		HTS_CHECK_MSG(V->Brain.S >= -1.0 && V->Brain.S <= RoadLen + 1.0, "ran past the end of its own road: s " + Show(V->Brain.S) + " of " + Show(RoadLen));
+	}
+	const WorldVehicle* Q = R.W.Find(Id);
+	HTS_REQUIRE(Q != nullptr);
+	HTS_CHECK_MSG(std::fabs(Q->Brain.V) < 0.3, "should be standing, queued: v " + Show(Q->Brain.V));
+	HTS_CHECK_EQ(R.W.Stats().Contacts, 0);
+	// reopen one way: it goes on and exits
+	R.W.SetRoadClosed(0, 1, false);
+	R.Run(30.0);
+	HTS_CHECK_MSG(R.W.Find(Id) == nullptr && R.W.Stats().Exited == 1, "did not leave once a way reopened");
+}
+
+HTS_TEST(World_ClosingARoadDoesNotTurnBackAVehicleAlreadyOnIt)
+{
+	// a closure only keeps a vehicle from being routed onto a road from here on; it is not pulled back off a road it is already driving
+	WorldRig R(MakeTJunction());
+	const int Id = R.W.Spawn(0, 1, 60.0, R.Type("Sedan"), R.Pers("Normal"), 10.0); // already on the west arm, heading away from the junction
+	HTS_REQUIRE(Id > 0);
+	const double S0 = R.W.Find(Id)->Brain.S;
+	R.W.SetRoadClosed(0, 0, true); // close the road it is already on, both ways
+	R.Run(2.0);
+	const WorldVehicle* V = R.W.Find(Id);
+	HTS_REQUIRE(V != nullptr);
+	HTS_CHECK_MSG(V->Brain.V > 5.0, "should still be driving normally: v " + Show(V->Brain.V));
+	HTS_CHECK_MSG(V->Brain.S > S0, "should have moved on: s " + Show(V->Brain.S) + " from " + Show(S0));
+}
+
+HTS_TEST(World_AnAlternatingGateDrainsBothQueuesWithoutALetter)
+{
+	// a one-way window on a single-lane link between two junctions (Joshimath, Zoji La, Sinthan: alternating direction every so often): the core provides the
+	// mechanism (SetRoadClosed, already tested on its own above), the schedule itself is a calendar concept driven from outside, exactly as a test drives it
+	// here. 30 s each way, generous next to the 80 m link's own 8-10 s crossing time, as a real gate's cycle is generous next to its own clearing time.
+	const double Link = 80.0;
+	WorldRig R(MakeStaggeredPair(Link, 1.6)); // single lane (half width 1.6 < 3)
+	const int MidRoad = 2;
+	const double CycleHalf = 30.0;
+	Rng Feed;
+	Feed.Seed(HtsTest::G.Seed + 80, 5);
+	const double Dt = 0.05;
+	const int FeedSteps = RoundToInt(360.0 / Dt); // 6 full cycles
+	for (int Step = 0; Step < FeedSteps; ++Step)
+	{
+		const double T = Step * Dt;
+		const bool bEastOpen = std::fmod(T, 2.0 * CycleHalf) < CycleHalf;
+		R.W.SetRoadClosed(MidRoad, 1, !bEastOpen);
+		R.W.SetRoadClosed(MidRoad, -1, bEastOpen);
+		FeedEntries(R, Feed, 150.0, Dt);
+		R.W.Step(Dt);
+	}
+	R.W.ClearAllClosures(); // the gate stands open at the end: nothing should still be waiting for a schedule that is no longer enforced
+	for (int Step = 0; Step < RoundToInt(240.0 / Dt) && R.W.VehicleCount() > 0; ++Step) R.W.Step(Dt);
+	const WorldStats& S = R.W.Stats();
+	if (HtsTest::G.bVerbose) std::printf("    gate: spawned %d, exited %d, left %d, contacts %d (deepest %.2f), worst stand %.0f s\n", S.Spawned, S.Exited, R.W.VehicleCount(), S.Contacts, S.DeepestContact, S.WorstStand);
+	HTS_CHECK_MSG(S.Contacts == 0, "deepest " + Show(S.DeepestContact));
+	HTS_CHECK_MSG(R.W.VehicleCount() == 0, "did not drain: " + std::to_string(R.W.VehicleCount()) + " left");
+	HTS_CHECK_MSG(S.Spawned > 30, "spawned " + std::to_string(S.Spawned));
+	HTS_CHECK_MSG(S.WorstStand < 2.0 * CycleHalf + 20.0, "a vehicle waited longer than one full closed window plus slack: " + Show(S.WorstStand) + " s");
+}
+
 HTS_TEST(World_ADisconnectedIslandWorksOnItsOwnAndNeverTouchesTheMainNetwork)
 {
 	// the producer's "keep all roads" rule means the real graph carries parts that nothing else connects to: a T junction as the main network, plus a
@@ -907,6 +996,31 @@ HTS_TEST(World_NoPassIsUnderWayWithinReachOfTheJunctionAtTheEndOfTheRoad)
 	HTS_CHECK_MSG(Worst == 0, "the car was passing within 40 m of the junction for " + std::to_string(Worst) + " steps");
 	HTS_CHECK_EQ(R.W.Stats().Contacts, 0);
 	HTS_CHECK_EQ(R.W.Stats().Exited, 2);
+}
+
+HTS_TEST(World_NobodyOvertakesAConvoyVehicle)
+{
+	// the same slow-leader, fast-follower scene as the test above, far enough from the junction to overtake in: flagged as a convoy, the follower never
+	// tries; unflagged (the control, proving the scene would otherwise produce an overtake), it does
+	for (const bool bConvoy : { false, true })
+	{
+		WorldRig R(MakeTJunction());
+		const int K = R.Conn(1, 0);
+		const int Lead = R.W.Spawn(1, -1, 90.0, R.Type("Road roller"), R.Pers("Normal"), 4.0, 0, { K });
+		const int Fast = R.W.Spawn(1, -1, 110.0, R.Type("Sedan"), R.Pers("Rash"), 12.0, 0, { K });
+		HTS_REQUIRE(Lead > 0 && Fast > 0);
+		if (bConvoy) R.W.SetVehicleConvoy(Lead, true);
+		bool bOvertook = false;
+		for (int Step = 0; Step < 3600 && R.W.VehicleCount() > 0; ++Step)
+		{
+			R.W.Step(0.05);
+			const WorldVehicle* F = R.W.Find(Fast);
+			if (F != nullptr && F->Brain.State == DriverState::Overtake) bOvertook = true;
+		}
+		if (bConvoy) HTS_CHECK_MSG(!bOvertook, "overtook a vehicle flagged as a convoy");
+		else HTS_CHECK_MSG(bOvertook, "control: the unflagged scene should still produce an overtake (otherwise this proves nothing)");
+		HTS_CHECK_EQ(R.W.Stats().Contacts, 0);
+	}
 }
 
 HTS_TEST(World_TheCollisionGuardStopsTwoVehiclesThatTheJunctionRulesLetCollide)

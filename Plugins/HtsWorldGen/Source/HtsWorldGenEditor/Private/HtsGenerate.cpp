@@ -36,6 +36,7 @@ FHtsGenerateOptions FHtsGenerator::DefaultOptions()
 		if (!Settings->InputsDirectory.Path.IsEmpty()) O.InputsDir = FPaths::ConvertRelativePathToFull(Settings->InputsDirectory.Path);
 		double Lat = 0.0, Lon = 0.0;
 		if (Settings->RegionCentre(Lat, Lon)) { O.Geo.Lat0 = Lat; O.Geo.Lon0 = Lon; O.Geo.Update(); }
+		else UE_LOG(LogHtsWorldGen, Warning, TEXT("generate: the centre of region '%s' is not known (Data/Regions/regions.json not found under the project or the region is not in it): the map centre stays at Kumaon (%.2f, %.2f), so every lat/lon of the reports and the must-reach list is wrong; pass -Lat0= -Lon0="), *Settings->Region, O.Geo.Lat0, O.Geo.Lon0);
 	}
 	return O;
 }
@@ -69,6 +70,9 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	FParse::Value(*Params, TEXT("PadMaxArm="), O.Mesher.PadMaxArmM);
 	if (FParse::Param(*Params, TEXT("NoForkBands"))) O.Mesher.bForkBands = false;
 	if (FParse::Param(*Params, TEXT("NoPadWedge"))) O.Mesher.bPadWedge = false;
+	FParse::Value(*Params, TEXT("PadWallDeg="), O.Mesher.PadWallDeg);
+	if (FParse::Param(*Params, TEXT("NoPadWall"))) O.Mesher.PadWallDeg = 0.0;
+	O.Mesher.Clearance.bEnabled = FParse::Param(*Params, TEXT("Clearance"));
 	FParse::Value(*Params, TEXT("BendMinRadius="), O.Mesher.Bends.MinRadiusM[3]);
 	{ FString Fu; if (FParse::Value(*Params, TEXT("FurnitureOut="), Fu) && !Fu.IsEmpty()) O.FurnitureOut = FPaths::ConvertRelativePathToFull(Fu); }
 	O.Furniture.bEnabled = !FParse::Param(*Params, TEXT("NoFurniture"));
@@ -78,6 +82,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	FParse::Value(*Params, TEXT("TunnelEnterM="), O.TunnelPlan.EnterM);
 	FParse::Value(*Params, TEXT("TunnelExitM="), O.TunnelPlan.ExitM);
 	FParse::Value(*Params, TEXT("TunnelMinM="), O.TunnelPlan.MinLenM);
+	FParse::Value(*Params, TEXT("TunnelNodeGapM="), O.TunnelPlan.NodeGapM);
+	FParse::Value(*Params, TEXT("TunnelRoadGapM="), O.TunnelPlan.RoadGapM);
 	FParse::Value(*Params, TEXT("Soften="), O.SoftenPasses);
 	FParse::Value(*Params, TEXT("SoftenMax="), O.SoftenMaxM);
 	FParse::Value(*Params, TEXT("SuperSample="), O.SuperSample);
@@ -105,6 +111,11 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	if (FParse::Param(*Params, TEXT("NoRefRelax"))) { O.Mesher.Link.RefReachM = 0.0; O.Mesher.Link.RefMaxGrade = 0.0; }     // a highway end takes the plain reach and grade of its class, whatever road it joins
 	FParse::Value(*Params, TEXT("RefLinkGrade="), O.Mesher.RefLink.MaxGrade);
 	O.bPrepareOnly = FParse::Param(*Params, TEXT("PrepareOnly"));
+	{
+		FString W;
+		TArray<FString> Wp;
+		if (FParse::Value(*Params, TEXT("Window="), W)) { W.ParseIntoArray(Wp, TEXT(","), true); if (Wp.Num() == 3) { O.WindowX = FCString::Atod(*Wp[0]); O.WindowY = FCString::Atod(*Wp[1]); O.WindowHalfM = FCString::Atod(*Wp[2]); } }
+	}
 	O.Mesher.Restore.bEnabled = !FParse::Param(*Params, TEXT("NoRestore"));
 	O.Mesher.Restore.bConnect = !FParse::Param(*Params, TEXT("NoRestoreConnect"));
 	O.Mesher.Restore.bDetours = !FParse::Param(*Params, TEXT("NoRestoreDetours"));
@@ -128,6 +139,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	FParse::Value(*Params, TEXT("PassGap="), O.Mesher.Widen.PassGapM);
 	O.Mesher.Stack.bEnabled = !FParse::Param(*Params, TEXT("NoStack"));
 	O.Mesher.OsmBridges.bEnabled = !FParse::Param(*Params, TEXT("NoOsmBridges"));
+	O.Mesher.OsmTunnels.bEnabled = !FParse::Param(*Params, TEXT("NoOsmTunnels"));
+	FParse::Value(*Params, TEXT("OsmTunnelHill="), O.Mesher.OsmTunnels.HillM);
 	FParse::Value(*Params, TEXT("OsmMinReal="), O.Mesher.OsmBridges.MinRealM);
 	FParse::Value(*Params, TEXT("OsmSnap="), O.Mesher.OsmBridges.SnapM);
 	O.Mesher.bDeadEnds = !FParse::Param(*Params, TEXT("NoDeadEnds"));
@@ -137,6 +150,9 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Graph.bCheckDeterminism = !FParse::Param(*Params, TEXT("NoGraphDeterminism"));
 	O.Graph.bCheckRoundTrip = !FParse::Param(*Params, TEXT("NoGraphRoundTrip"));
 	O.Graph.bSight = !FParse::Param(*Params, TEXT("NoGraphSight"));
+	if (FParse::Param(*Params, TEXT("NoHairpinRoute"))) O.Graph.HairpinChordGrade = 0.0;            // the connectors of a switchback across the chord between the mouths (the old rule: test T24 sees them)
+	FParse::Value(*Params, TEXT("HairpinGrade="), O.Graph.HairpinChordGrade);
+	FParse::Value(*Params, TEXT("HairpinTurn="), O.Graph.HairpinTurnDeg);
 }
 
 bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out, FString& OutError)
@@ -154,6 +170,20 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	FHtsRoadNetwork Net;
 	if (Opt.NetworkIn) Net = *Opt.NetworkIn;
 	else if (!Net.LoadJson(Opt.NetworkFile, OutError)) return false;
+	if (Opt.WindowHalfM > 0.0)
+	{
+		auto In = [&](double X, double Y) { return FMath::Abs(X - Opt.WindowX) <= Opt.WindowHalfM && FMath::Abs(Y - Opt.WindowY) <= Opt.WindowHalfM; };
+		TSet<int32> Keep;
+		for (const FHtsRoad& R : Net.Roads) { for (const FVector3d& P : R.Pts) { if (In(P.X, P.Y)) { Keep.Add(R.Uid); break; } } }
+		TArray<FHtsJunction> Js;
+		for (const FHtsJunction& J : Net.Junctions) { if (In(J.X, J.Y)) { Js.Add(J); for (const FHtsJunctionArm& A : J.Arms) Keep.Add(A.Uid); } }
+		TArray<FHtsRoad> Rs;
+		for (FHtsRoad& R : Net.Roads) { if (Keep.Contains(R.Uid)) Rs.Add(MoveTemp(R)); }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: window (%.0f, %.0f) +-%.0f m: %d roads and %d junctions kept of %d and %d"), Opt.WindowX, Opt.WindowY, Opt.WindowHalfM, Rs.Num(), Js.Num(), Net.Roads.Num(), Net.Junctions.Num());
+		Net.Roads = MoveTemp(Rs);
+		Net.Junctions = MoveTemp(Js);
+		Net.Reindex();
+	}
 	FHtsCarveInputs Inputs;
 	if (Opt.InputsIn) Inputs = *Opt.InputsIn;
 	else if (!Inputs.LoadDirectory(Opt.InputsDir, OutError)) return false;
@@ -256,15 +286,20 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			HtsNetworkOps::RepairTopology(Out.Prepared, Opt.Mesher.Topology, Rep, TS);          // the nodes of the portals get their junction records
 			Out.Prepared = MoveTemp(Rep);
 		}
-		if (Opt.Mesher.Stubs.bEnabled)
+		if (Opt.Mesher.DeckEnds.bEnabled)
 		{
-			// a deck that leads nowhere (the road beyond it was a spur that is gone) is removed: the road ends before it and gets its turning area
-			FHtsStubOptions DeckStubs = Opt.Mesher.Stubs;
-			DeckStubs.bDecksOnly = true;
-			FHtsRoadNetwork Next;
-			FHtsStubStats SS;
-			HtsNetworkOps::DropDeadEndStubs(Out.Prepared, DeckStubs, Next, SS);
-			if (SS.Roads > 0) { Out.Prepared = MoveTemp(Next); PrepStats.StubsDropped += SS.Roads; }
+			// a deck that leads nowhere is not removed (producer, 2026-10-23): it gets a road beyond its end
+			FHtsDeckEndOptions DE = Opt.Mesher.DeckEnds;
+			DE.Ground = &NaturalField;
+			FHtsDeckEndStats DS;
+			if (HtsNetworkOps::ExtendDeckEnds(Out.Prepared, DE, DS) > 0)
+			{
+				FHtsRoadNetwork Rep;
+				FHtsTopologyStats TS;
+				HtsNetworkOps::RepairTopology(Out.Prepared, Opt.Mesher.Topology, Rep, TS);
+				Out.Prepared = MoveTemp(Rep);
+				PrepStats.DeckEndsExtended += DS.Extended;
+			}
 		}
 	}
 
@@ -288,10 +323,22 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		return SS.Roads;
 	};
 	PruneLost(TEXT("after the structure steps"));
+	// what the old pass removed stays (producer, 2026-10-23: keep all the roads); counted on the network as it stands
+	auto CountKept = [&](FHtsMesherStats& Into)
+	{
+		if (!Opt.Mesher.Stubs.bEnabled) return;
+		FHtsStubOptions Meas = Opt.Mesher.Stubs;
+		Meas.Keep = MesherOpt.Destinations; Meas.bRemove = false; Meas.Passes = 1;
+		FHtsRoadNetwork Unused;
+		FHtsStubStats SS;
+		HtsNetworkOps::DropDeadEndStubs(Out.Prepared, Meas, Unused, SS);
+		Into.DeadEndsKept = SS.KeptRoads; Into.LostKept = SS.KeptLostRoads; Into.LostKeptMetres = SS.KeptLostMetres;
+	};
 	if (Opt.bPrepareOnly)
 	{
 		// the network preparation alone: the connectivity and the free ends of the main roads can be judged on it (the acceptance tests that need a mesh do not run)
 		Out.MeshStats = PrepStats;
+		CountKept(Out.MeshStats);
 		if (!Opt.DumpNetwork.IsEmpty())
 		{
 			FString Err;
@@ -303,7 +350,8 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			FHtsQualityReport& Q = Out.Quality;
 			Q = FHtsQualityReport();
 			FHtsAcceptanceInputs AI;
-			AI.Net = &Out.Prepared; AI.Carve = &Inputs; AI.Natural = &NaturalField; AI.Mesh = &Out.MeshStats; AI.Stack = &Opt.Mesher.Stack; AI.Widths = &Opt.Mesher.Widen; AI.Destinations = MesherOpt.Destinations;
+			AI.Net = &Out.Prepared; AI.Carve = &Inputs; AI.Natural = &NaturalField; AI.Mesh = &Out.MeshStats; AI.Stack = &Opt.Mesher.Stack; AI.Clearance = &Opt.Mesher.Clearance; AI.Widths = &Opt.Mesher.Widen; AI.Destinations = MesherOpt.Destinations;
+			AI.Source = &Net; AI.SourceMinXY = Geo.LandscapeCornerM() + 1.0; AI.SourceMaxXY = Geo.LandscapeCornerM() + Geo.LandscapeExtentM() - 1.0;
 			if (MustReach.Num() > 0) AI.MustReach = &MustReach;
 			if (MesherOpt.Restore.Skeleton) AI.Restore = &MesherOpt.Restore;
 			FHtsAcceptance::Run(AI, Out.Acceptance, &Q);
@@ -448,6 +496,10 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		Out.MeshStats.LateLinked = PrepStats.LateLinked;
 		Out.MeshStats.LostDropped = PrepStats.LostDropped;
 		Out.MeshStats.LostMetres = PrepStats.LostMetres;
+		Out.MeshStats.DeckEndsExtended = PrepStats.DeckEndsExtended;
+		Out.MeshStats.OsmTunnelsMade = PrepStats.OsmTunnelsMade;
+		Out.MeshStats.OsmTunnelStats = PrepStats.OsmTunnelStats;
+		CountKept(Out.MeshStats);
 		Out.MeshStats.RefLink = PrepStats.RefLink;
 		Out.MeshStats.Restore = PrepStats.Restore;
 	}
@@ -552,9 +604,10 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		{
 			FHtsAcceptanceInputs AI;
 			AI.Net = &Out.Prepared; AI.Carve = &Inputs; AI.Ground = &Ground; AI.Natural = &Natural; AI.Mesh = &Out.MeshStats; AI.Audit = bHaveFinal ? &Final : nullptr;
-			AI.Cells = Out.Cells.Get(); AI.CarveStats = &Out.CarveStats; AI.Repair = &Out.Repair; AI.Stack = &Opt.Mesher.Stack; AI.Widths = &Opt.Mesher.Widen;
+			AI.Cells = Out.Cells.Get(); AI.CarveStats = &Out.CarveStats; AI.Repair = &Out.Repair; AI.Stack = &Opt.Mesher.Stack; AI.Clearance = &Opt.Mesher.Clearance; AI.Widths = &Opt.Mesher.Widen;
 			if (Out.Graph.IsValid()) { AI.Graph = Out.Graph.Get(); AI.GraphInputs = &GraphIn; } AI.CarveOptions = &Opt.Carve; AI.OsmBridges = &Opt.Mesher.OsmBridges;
 			AI.Destinations = MesherOpt.Destinations;
+			AI.Source = &Net; AI.SourceMinXY = Geo.LandscapeCornerM() + 1.0; AI.SourceMaxXY = Geo.LandscapeCornerM() + Geo.LandscapeExtentM() - 1.0;
 			if (MustReach.Num() > 0) AI.MustReach = &MustReach;
 			if (MesherOpt.Restore.Skeleton) AI.Restore = &MesherOpt.Restore;
 			AI.Furniture = Out.Furniture.Get(); AI.FurnitureEnds = &Out.FurnitureStats.EndSpots;

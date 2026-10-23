@@ -118,7 +118,7 @@ HTS_SCENARIO(structure_bridge_free_end)
 	TArray<FVector3d> Deck = { FVector3d(-22, 0, 100.3), FVector3d(-11, 0, 100.3), FVector3d(0, 0, 100.3), FVector3d(11, 0, 100.3), FVector3d(22, 0, 100.3) };
 	AddRoad3(Sc, 2, 1, 6.0, Deck);
 	Road(Sc, 2).bBridge = true; Road(Sc, 2).Structure = TEXT("river");          // the bridge ends in the open: no road behind it
-	Sc.Tweak = [](FHtsGenerateOptions& O) { O.Mesher.Stubs.bEnabled = false; };            // (a dangling piece of 44 m would be removed as a spur: the test is about the bridge that is kept)
+	Sc.Tweak = [](FHtsGenerateOptions& O) { O.Mesher.Stubs.bEnabled = false; O.Mesher.DeckEnds.bEnabled = false; };            // (the detector test: without the road beyond the deck, N07 must see the end)
 	Sc.ExpectFail = { TEXT("N07") };
 	return Sc;
 }
@@ -309,7 +309,7 @@ HTS_SCENARIO(water_road_ends_in_lake)
 	Lk.Name = TEXT("test lake"); Lk.Z = 100.0; Lk.Depth = 3.0;
 	Lk.Pts = { FVector2d(-60, -60), FVector2d(60, -60), FVector2d(60, 60), FVector2d(-60, 60) };
 	Sc.Inputs.Lakes.Add(Lk);
-	Sc.AllowFail = { TEXT("N06"), TEXT("N07"), TEXT("N08"), TEXT("P02") };                // the road ends in the water as a deck, there is nothing to join
+	Sc.AllowFail = { TEXT("N06"), TEXT("N07"), TEXT("N08"), TEXT("N15"), TEXT("P02") };                // the road ends in the water, nothing is removed any more (producer 2026-10-23): N15 sees the 35 m in the lake, open: a shore turning area / boat ramp
 	return Sc;
 }
 
@@ -504,11 +504,11 @@ HTS_SCENARIO(link_tunnel_end_to_road)
 	return Sc;
 }
 
-HTS_SCENARIO(water_dead_end_deck_removed)
+HTS_SCENARIO(water_dead_end_deck_kept)
 {
-	// a lane that ends inside the margin of a river: the water step makes a deck of its last stretch, and the deck would end in the open (nothing beyond it). The late decks-only pass removes it: the
-	// lane ends before the river and gets its turning area
-	FScenario Sc(TEXT("water_dead_end_deck_removed"));
+	// a lane that ends inside the margin of a river: the water step makes a deck of its last stretch, and the deck would end in the open (nothing beyond it). Nothing is removed (producer, 2026-10-23); N07 sees
+	// the deck end, the whole lane stays
+	FScenario Sc(TEXT("water_dead_end_deck_kept"));
 	AddRoad(Sc, 1, 4, 4.8, Line(FVector2d(-250, 0), FVector2d(4, 0)));
 	FHtsCarveRiver Rv;
 	Rv.Name = TEXT("test river"); Rv.Width = 8.0;
@@ -516,8 +516,9 @@ HTS_SCENARIO(water_dead_end_deck_removed)
 	Sc.Inputs.Rivers.Add(Rv);
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
 	{
-		ExpectAtLeast(C, S, TEXT("the deck that led nowhere is removed"), R.MeshStats.StubsDropped, 1);
-		C.Expect(FindTest(R.Acceptance, TEXT("N07")) == nullptr || FindTest(R.Acceptance, TEXT("N07"))->bPass, FString::Printf(TEXT("%s: no bridge ends in the open"), *S.Name));
+		ExpectAtMost(C, S, TEXT("nothing was removed"), R.MeshStats.StubsDropped, 0);
+		const FHtsTestResult* N40 = FindTest(R.Acceptance, TEXT("N40"));
+		C.Expect(N40 && N40->bPass, FString::Printf(TEXT("%s: no road of the data is missing (N40 %.0f m)"), *S.Name, N40 ? N40->Value : -1.0));
 	};
 	return Sc;
 }
@@ -543,9 +544,9 @@ HTS_SCENARIO(tunnel_plan_deep_cut)
 
 HTS_SCENARIO(tunnel_plan_shallow_cut_stays)
 {
-	// the same hill only 12 m high: a cutting is fine, no tunnel is planned
+	// the same hill only 10 m high (the planner wants a tunnel from 12 m over the road): a cutting is fine, no tunnel is planned
 	FScenario Sc(TEXT("tunnel_plan_shallow_cut_stays"));
-	Sc.Ground = WithHill(Flat(100.0), 0.0, 0.0, 12.0, 90.0);
+	Sc.Ground = WithHill(Flat(100.0), 0.0, 0.0, 10.0, 90.0);
 	AddRoadZ(Sc, 1, 2, 6.0, Line(FVector2d(-300, 0), FVector2d(300, 0)), 100.3);
 	Sc.AllowFail = { TEXT("N06") };
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R) { ExpectAtMost(C, S, TEXT("a shallow cut is no tunnel"), R.TunnelPlan.Tunnels, 0); };

@@ -34,12 +34,14 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	double ExtraMaxM = 24.0;                 // the most a road is cut back from its pad
 	bool bForkBands = true;                  // two arms that leave a node at a small angle are cut back until their bands part, measured on the real directions of the roads beyond their ends (the chord model under-cuts bending arms: 3,174 junctions of the Uttarakhand map kept bands on top of each other)
 	bool bPadWedge = true;                   // the wedge between two neighbouring arms is paved on along the two roads where the ground in it lies well below the road (a pit with vertical walls: acceptance N26 beside a deck, N27 at other forks)
+	double PadWallDeg = 0.0;                 // OFF (producer, 2026-10-23: the junction surface stays road, no wall instead of it; the apron to the lowest ground is the fix of the hem over a void). On (-PadWallDeg=45): a triangle of a junction surface of 1 m2 or more that is steeper than this is the gore between two arms that leave at very different heights: it goes to the skirt slot (the wall material) with the same geometry, nothing is removed; it makes bare slits (M05) next to it, which is why it is off
 	double LoopMaxM = 25.0;                  // a road whose two ends are arms of one pad and that is shorter than this is a stub loop of the data: no mesh (main roads: LoopMainMaxM)
 	double LoopMainMaxM = 8.0;
 	bool bStructures = true;                 // bridge decks (piers, rails), tunnels
 	double FilletM[6] = { 5.0, 5.0, 4.5, 3.5, 2.6, 2.6 };   // kerb return radius by the best class at a pad
 	FHtsDuplicateOptions Duplicates;         // roads that lie on a wider road of the data are dropped
-	FHtsStubOptions Stubs;                   // dead-end spurs and islands that are too short to be roads are removed
+	FHtsStubOptions Stubs;                   // dead-end spurs and islands that are too short to be roads (since 2026-10-23 only counted: nothing is removed)
+	FHtsDeckEndOptions DeckEnds;             // a bridge that ends in the open gets a road beyond its end
 	FHtsLinkOptions Link;                    // free ends that can reach a road with a sane grade join it
 	bool bLateLinks = true;                  // after all the decks are made: every free end that leads nowhere looks once more, farther and over a steeper link (no crossings, no water), then ...
 	double LateReachM[6] = { 300.0, 300.0, 240.0, 120.0, 90.0, 90.0 };
@@ -48,12 +50,14 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsRefLinkOptions RefLink;              // the free ends of one highway that lie within reach of each other are joined (steep and turning back included)
 	FHtsWidthOptions Widen;                  // carriageway widths for a truck
 	FHtsStackOptions Stack;                  // a road that runs over another one becomes a viaduct over the stretch
+	FHtsClearanceOptions Clearance;         // a deck that runs over a road with less than a truck's height under it is lifted (-NoClearance)
 	FHtsCrossOptions Cross;                  // roads that cross at one level without a node get one
 	FHtsSanitizeOptions Sanity;               // the landscape and the profile limits the data is checked against (the generator sets the landscape)
 	bool bSanitize = true;                   // the data is made safe first (points that are not numbers, duplicate ids, missing roads in junction arms)
 	bool bDeadEnds = true;                   // a road that still ends in the open gets a turning area (pad with one arm) instead of a tapered tip
 	const FHtsCarveInputs* Water = nullptr;       // lakes and rivers: a road that crosses one becomes a deck (and the OSM bridges, FHtsCarveInputs::OsmBridges)
 	FHtsOsmBridgeOptions OsmBridges;         // a road that an OSM bridge lies on becomes a deck over the stretch
+	FHtsOsmTunnelOptions OsmTunnels;         // a road that an OSM tunnel lies on becomes a tunnel over the stretch where a hill stands over it (register row I105)
 	FHtsSnapOptions Snap;                    // loose road ends join the side of another road or the end that faces them
 	FHtsTopologyOptions Topology;            // road ends that meet become nodes, micro roads are contracted, every node gets a junction record
 	FHtsCollapseOptions Collapse;            // two junctions joined by a short road become one junction
@@ -92,17 +96,25 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 Widened = 0;               // roads made wider
 	int32 WaterDecks = 0;            // decks made where a road ran through a lake or crossed a river
 	int32 OsmDecks = 0;              // decks made where an OpenStreetMap bridge lies on a road
+	int32 OsmTunnelsMade = 0;        // tunnels made where an OpenStreetMap tunnel lies on a road under a hill
+	FHtsOsmBridgeStats OsmTunnelStats;
 	FHtsOsmBridgeStats Osm;          // what became of the OSM bridges
 	int32 Crossings = 0;             // places where two roads crossed at one level without a node
 	FHtsSanitizeStats Input;         // what was wrong in the data and was repaired
 	int32 StackDecks = 0;            // viaduct decks made where a road ran over another one
+	int32 ClearanceLifts = 0;           // decks lifted so that a truck fits under them
+	int32 PadWallTris = 0;              // triangles of junction surfaces steeper than PadWallDeg that became wall (skirt slot)
 	int32 DeadEndPads = 0;           // dead ends that were given a turning area
 	int32 PadHolesPlugged = 0;       // small bare holes between a pad and the roads that run into it, paved over
 	int32 Duplicates = 0;
 	int32 StubsDropped = 0;
 	int32 LateLinked = 0;            // free ends that found a road in the late pass
-	int32 LostDropped = 0;           // roads that led nowhere and were removed
+	int32 LostDropped = 0;           // roads that led nowhere and were removed (always 0 since 2026-10-23: no road is removed)
 	double LostMetres = 0.0;
+	int32 DeckEndsExtended = 0;      // bridges that ended in the open and got a road beyond the end
+	int32 DeadEndsKept = 0;          // spurs, islands, roads that lead nowhere and decks at a free end that the old pass removed: all stay, every free end gets its turning area
+	int32 LostKept = 0;              // ... of which lead nowhere (a free end outside every place of the map)
+	double LostKeptMetres = 0.0;
 	int32 Fillets = 0;
 	int32 Snapped = 0;
 	int32 Bridged = 0;

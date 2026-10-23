@@ -40,6 +40,12 @@ struct HTSWORLDGENCORE_API FHtsBuiltRoad
 	TArray<FVector3d> Pts;
 	double MaxCut = 0.0;
 	double MaxFill = 0.0;
+	bool bBridgedGap = false;             // a connector made by the repair between two loose road ends that face each other (only written when true)
+	bool bTight = false;                  // the router found a hairpin the road is too wide for (only written when true)
+	int32 Routed = -1;                    // router: 1 laid again along the contours, 0 laid again and put back, -1 never routed (key absent)
+	int32 Uid = -1;                       // finalize: the number the pads name the road by (its index before the height solve; -1 = none; the later stages give new roads new numbers)
+	FString Structure;                    // structures.py: 'viaduct', 'river', 'osm', 'tunnel' or empty for the pieces it cut a road into (the key is absent on a road it did not cut)
+	bool bHasStructure = false;
 
 	// the tags of OpenStreetMap (written only where set)
 	int64 Way = 0;                        // id of the way of the first piece (0 = none)
@@ -132,8 +138,8 @@ namespace HtsRoadBuild
 		FString ToString(double PointTolerance) const;
 	};
 
-	/** Compares two kumaon_roads_raw.json files (and the dropped lists next to them when both exist), road by road: the discrete fields must be equal, the points within a tolerance. */
-	HTSWORLDGENCORE_API bool CompareNetworks(const FString& ReferenceFile, const FString& CandidateFile, FCompareResult& Out, FString& OutError);
+	/** Compares two kumaon_roads_raw.json files (and the dropped lists next to them when both exist), road by road: the discrete fields must be equal, the points within a tolerance. bExactKeys: the numbers of the keys of cut ends count (a port that makes the same cuts in the same order), not only that an end is cut. */
+	HTSWORLDGENCORE_API bool CompareNetworks(const FString& ReferenceFile, const FString& CandidateFile, FCompareResult& Out, FString& OutError, bool bExactKeys = false);
 
 	/** Checks the tags of a candidate network against the ways of roads.json they name (speed, one-way direction, access, limits, offsets inside the way). Adds to TagMismatches / TagsChecked. */
 	HTSWORLDGENCORE_API bool CheckTags(const FString& NetworkFile, const FString& RoadsFile, const FHtsGeoRef& Geo, FCompareResult& InOut, FString& OutError);

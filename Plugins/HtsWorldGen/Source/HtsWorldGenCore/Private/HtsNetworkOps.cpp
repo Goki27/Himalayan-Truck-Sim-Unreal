@@ -1056,6 +1056,17 @@ void HtsNetworkOps::DropDeadEndStubs(const FHtsRoadNetwork& In, const FHtsStubOp
 			}
 		}
 		if (Drop.Num() == 0) break;
+		if (!Opt.bRemove)
+		{
+			// producer, 2026-10-23: no road is removed; count what would have gone (the first pass only: without a removal the next pass finds the same roads again)
+			for (const FHtsRoad& R : Out.Roads)
+			{
+				if (!Drop.Contains(R.Uid)) continue;
+				++Stats.KeptRoads; Stats.KeptMetres += R.Length();
+				if (LostDrop.Contains(R.Uid)) { ++Stats.KeptLostRoads; Stats.KeptLostMetres += R.Length(); }
+			}
+			break;
+		}
 		FHtsRoadNetwork Next;
 		for (const FHtsRoad& R : Out.Roads)
 		{
@@ -1073,6 +1084,115 @@ void HtsNetworkOps::DropDeadEndStubs(const FHtsRoadNetwork& In, const FHtsStubOp
 		Out = MoveTemp(Next);
 	}
 	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: stubs: %s"), *Stats.ToString());
+}
+
+int32 HtsNetworkOps::ExtendDeckEnds(FHtsRoadNetwork& Net, const FHtsDeckEndOptions& Opt, FHtsDeckEndStats& Stats)
+{
+	Stats = FHtsDeckEndStats();
+	if (!Opt.bEnabled) return 0;
+	Net.Reindex();
+	TSet<int64> Armed;
+	for (const FHtsJunction& J : Net.Junctions) { if (J.Arms.Num() >= 2) for (const FHtsJunctionArm& A : J.Arms) Armed.Add(static_cast<int64>(A.Uid) * 2 + A.Side); }
+	int32 NextUid = 0;
+	for (const FHtsRoad& R : Net.Roads) NextUid = FMath::Max(NextUid, R.Uid + 1);
+	const double GE = 8.0, GS = 16.0;
+	TMap<FIntPoint, TArray<int32>> EndGrid;                                       // road ends by cell (road * 2 + end)
+	TMap<FIntPoint, TArray<TPair<int32, int32>>> SegGrid;                          // road segments by cell (road, segment)
+	for (int32 r = 0; r < Net.Roads.Num(); ++r)
+	{
+		const TArray<FVector3d>& P = Net.Roads[r].Pts;
+		if (P.Num() < 2) continue;
+		for (int32 k = 0; k < 2; ++k) { const FVector3d& E = k == 0 ? P[0] : P.Last(); EndGrid.FindOrAdd(FIntPoint(FMath::FloorToInt(E.X / GE), FMath::FloorToInt(E.Y / GE))).Add(r * 2 + k); }
+		for (int32 i = 0; i + 1 < P.Num(); ++i)
+		{
+			const int32 X0 = FMath::FloorToInt(FMath::Min(P[i].X, P[i + 1].X) / GS), X1 = FMath::FloorToInt(FMath::Max(P[i].X, P[i + 1].X) / GS);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min(P[i].Y, P[i + 1].Y) / GS), Y1 = FMath::FloorToInt(FMath::Max(P[i].Y, P[i + 1].Y) / GS);
+			for (int32 cx = X0; cx <= X1; ++cx) for (int32 cy = Y0; cy <= Y1; ++cy) SegGrid.FindOrAdd(FIntPoint(cx, cy)).Add(TPair<int32, int32>(r, i));
+		}
+	}
+	// a piece is blocked where another road lies within ClearM of it (the first 2 m next to the deck end are the deck's own ground)
+	auto Blocked = [&](int32 Own, const TArray<FVector3d>& Piece) -> bool
+	{
+		for (int32 k = 1; k < Piece.Num(); ++k)
+		{
+			const FVector2d Q = HtsXy(Piece[k]);
+			const int32 Cx = FMath::FloorToInt(Q.X / GS), Cy = FMath::FloorToInt(Q.Y / GS);
+			for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+			{
+				const TArray<TPair<int32, int32>>* L = SegGrid.Find(FIntPoint(Cx + dx, Cy + dy));
+				if (!L) continue;
+				for (const TPair<int32, int32>& S : *L)
+				{
+					if (S.Key == Own) continue;
+					const TArray<FVector3d>& P = Net.Roads[S.Key].Pts;
+					const FVector2d A = HtsXy(P[S.Value]), AB = HtsXy(P[S.Value + 1]) - A;
+					const double L2 = AB.X * AB.X + AB.Y * AB.Y;
+					const double T = L2 > 1e-9 ? FMath::Clamp(FVector2d::DotProduct(Q - A, AB) / L2, 0.0, 1.0) : 0.0;
+					if (FVector2d::DistSquared(Q, A + AB * T) < Opt.ClearM * Opt.ClearM) return true;
+				}
+			}
+		}
+		return false;
+	};
+	TArray<FHtsRoad> Added;
+	for (int32 r = 0; r < Net.Roads.Num(); ++r)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		if (R.Pts.Num() < 2 || R.bTunnel || !(R.bBridge || !R.Structure.IsEmpty())) continue;
+		for (int32 k = 0; k < 2; ++k)
+		{
+			if (Armed.Contains(static_cast<int64>(R.Uid) * 2 + k)) continue;
+			const FVector3d& E = k == 0 ? R.Pts[0] : R.Pts.Last();
+			bool bTouch = false;
+			for (int32 dx = -1; dx <= 1 && !bTouch; ++dx) for (int32 dy = -1; dy <= 1 && !bTouch; ++dy)
+			{
+				const TArray<int32>* L = EndGrid.Find(FIntPoint(FMath::FloorToInt(E.X / GE) + dx, FMath::FloorToInt(E.Y / GE) + dy));
+				if (!L) continue;
+				for (int32 X : *L) { if ((X >> 1) != r && FVector2d::Distance(HtsXy(E), HtsXy((X & 1) ? Net.Roads[X >> 1].Pts.Last() : Net.Roads[X >> 1].Pts[0])) < 1.5) { bTouch = true; break; } }
+			}
+			if (bTouch) continue;
+			++Stats.FreeEnds;
+			FVector2d Dir = FVector2d::ZeroVector;
+			for (int32 j = 1; j < R.Pts.Num() && Dir.IsZero(); ++j)
+			{
+				const FVector3d& Q = k == 0 ? R.Pts[j] : R.Pts[R.Pts.Num() - 1 - j];
+				const FVector2d D = HtsXy(E) - HtsXy(Q);
+				if (D.Size() > 2.0) Dir = D / D.Size();
+			}
+			if (Dir.IsZero()) { ++Stats.Blocked; continue; }
+			TArray<FVector3d> Piece;
+			for (const double Len : { Opt.ExtendM, Opt.ShortM })
+			{
+				Piece.Reset();
+				Piece.Add(E);
+				double Z = E.Z;
+				const int32 N = FMath::Max(2, FMath::RoundToInt(Len / Opt.StepM));
+				for (int32 s = 1; s <= N; ++s)
+				{
+					const FVector2d P = HtsXy(E) + Dir * (s * Opt.StepM);
+					const double Target = Opt.Ground && Opt.Ground->IsValid() ? Opt.Ground->At(P.X, P.Y) + 0.3 : Z;
+					Z += FMath::Clamp(Target - Z, -Opt.MaxGrade * Opt.StepM, Opt.MaxGrade * Opt.StepM);
+					Piece.Add(FVector3d(P.X, P.Y, Z));
+				}
+				if (!Blocked(r, Piece)) break;
+				Piece.Reset();
+			}
+			if (Piece.Num() < 2) { ++Stats.Blocked; continue; }
+			FHtsRoad C = R;                                                           // the class, the width and the name of the deck's road go on
+			C.Uid = NextUid++;
+			C.Pts = Piece;
+			C.Structure.Reset(); C.bBridge = false; C.bTunnel = false; C.bRoundabout = false;
+			C.RealMetres = (Piece.Num() - 1) * Opt.StepM * 19.0;
+			C.WayId = 0; C.WayOff = 0.0; C.WayDir = 1; C.OneWayDir = 0; C.MaxWeightT = 0.0f; C.MaxHeightM = 0.0f;       // a piece made here: two-way, no way of its own
+			Stats.Metres += (Piece.Num() - 1) * Opt.StepM;
+			++Stats.Extended;
+			Added.Add(MoveTemp(C));
+		}
+	}
+	for (FHtsRoad& R : Added) Net.Roads.Add(MoveTemp(R));
+	if (Added.Num() > 0) Net.Reindex();
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: deck ends: %s"), *Stats.ToString());
+	return Stats.Extended;
 }
 
 double FHtsDestinations::RadiusOfType(const FString& Type)
@@ -2383,8 +2503,19 @@ namespace
 
 int32 HtsNetworkOps::MarkOsmBridges(FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const FHtsOsmBridgeOptions& Opt, FHtsOsmBridgeStats& Stats)
 {
+	return MarkOsmWays(Net, Inputs.OsmBridges, Opt, Stats, nullptr, nullptr);
+}
+
+int32 HtsNetworkOps::MarkOsmTunnels(FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const FHtsHeightField* Natural, const FHtsOsmTunnelOptions& Opt, FHtsOsmBridgeStats& Stats)
+{
+	if (!Natural || !Natural->IsValid()) { Stats = FHtsOsmBridgeStats(); return 0; }                        // no ground, no hill to judge
+	return MarkOsmWays(Net, Inputs.OsmTunnels, Opt, Stats, &Opt, Natural);
+}
+
+int32 HtsNetworkOps::MarkOsmWays(FHtsRoadNetwork& Net, const TArray<FHtsOsmBridge>& Ways, const FHtsOsmBridgeOptions& Opt, FHtsOsmBridgeStats& Stats, const FHtsOsmTunnelOptions* Tunnel, const FHtsHeightField* Natural)
+{
 	Stats = FHtsOsmBridgeStats();
-	if (!Opt.bEnabled || Inputs.OsmBridges.Num() == 0) return 0;
+	if (!Opt.bEnabled || Ways.Num() == 0) return 0;
 	static const TCHAR* const ClassNames[6] = { TEXT("NH"), TEXT("SH"), TEXT("MDR"), TEXT("ODR"), TEXT("VIL"), TEXT("TRK") };
 	constexpr double GridM = 32.0;
 	const double SnapM = FMath::Clamp(Opt.SnapM, 1.0, 400.0);              // (a reach of kilometres would walk the grid for ever)
@@ -2432,14 +2563,14 @@ int32 HtsNetworkOps::MarkOsmBridges(FHtsRoadNetwork& Net, const FHtsCarveInputs&
 
 	// ---- every bridge looks for its road (in the order of the OSM ids: the same data gives the same decks)
 	TArray<int32> Order;
-	for (int32 i = 0; i < Inputs.OsmBridges.Num(); ++i) Order.Add(i);
-	Order.Sort([&](int32 A, int32 B) { return Inputs.OsmBridges[A].Id < Inputs.OsmBridges[B].Id; });
+	for (int32 i = 0; i < Ways.Num(); ++i) Order.Add(i);
+	Order.Sort([&](int32 A, int32 B) { return Ways[A].Id < Ways[B].Id; });
 	struct FSnap { int32 Bridge = 0; int32 Road = 0; double Sc = 0.0; double Dist = 0.0; double DeckM = 0.0; bool bNamed = false; };
 	TArray<FSnap> Snaps;
 	const double CosTurn = FMath::Cos(FMath::DegreesToRadians(Opt.MaxTurnDeg));
 	for (const int32 bi : Order)
 	{
-		const FHtsOsmBridge& B = Inputs.OsmBridges[bi];
+		const FHtsOsmBridge& B = Ways[bi];
 		++Stats.Ways;
 		bool bUsable = B.Pts.Num() >= 2 && B.Cls >= 0 && B.Cls <= 5 && FMath::IsFinite(B.RealM);
 		for (const FVector2d& P : B.Pts) { if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || FMath::Abs(P.X) > 1.0e7 || FMath::Abs(P.Y) > 1.0e7) { bUsable = false; break; } }
@@ -2483,7 +2614,12 @@ int32 HtsNetworkOps::MarkOsmBridges(FHtsRoadNetwork& Net, const FHtsCarveInputs&
 			const double Score = D - (bNamed ? Opt.NameBonusM : 0.0);
 			if (!bFound || Score < BestScore - 1e-9) { bFound = true; BestScore = Score; BestDist = D; BestT = Tt; Best = S; bBestNamed = bNamed; }
 		});
-		if (!bFound) { if (bTurned) ++Stats.WrongDirection; else ++Stats.NoRoad; continue; }
+		if (!bFound)
+		{
+			if (bTurned) ++Stats.WrongDirection; else ++Stats.NoRoad;
+			if (Tunnel) UE_LOG(LogHtsWorldGen, Log, TEXT("osm tunnel without a road: way %lld (%s, %.0f real m) at (%.0f, %.0f): %s"), B.Id, ClassNames[FMath::Clamp(B.Cls, 0, 5)], B.RealM, M.X, M.Y, bTurned ? TEXT("the roads near it go another way") : TEXT("no road of its class group within reach"));
+			continue;
+		}
 		const FHtsRoad& BR = Net.Roads[Best.Road];
 		double Sc = 0.0;
 		for (int32 i = 0; i < Best.Seg; ++i) Sc += FVector2d::Distance(HtsXy(BR.Pts[i]), HtsXy(BR.Pts[i + 1]));
@@ -2537,12 +2673,36 @@ int32 HtsNetworkOps::MarkOsmBridges(FHtsRoadNetwork& Net, const FHtsCarveInputs&
 			double Cut0 = X.S0, Cut1 = X.S1;                                       // the deck is cut at a vertex where there is one within 1.5 m (outwards: the deck never gets shorter than it was asked to be)
 			if (Cut1 < CurLen - 0.5) Cut1 = SnapToVertex(Net.Roads[r].Pts, Cut1, 1.5, 1);
 			if (Cut0 > 0.5) Cut0 = SnapToVertex(Net.Roads[r].Pts, Cut0, 1.5, -1);
+			if (Tunnel)
+			{
+				// a tunnel needs a hill: the natural ground stands HillM over the straight tube line somewhere, and RoofM over it beyond 10 m of each portal (acceptance S01); an underpass in the plains is no tunnel
+				const FHtsRoad& Rr = Net.Roads[r];
+				const double Span = Cut1 - Cut0;
+				const FVector3d P0 = PointAtDist(Rr.Pts, Cut0), P1 = PointAtDist(Rr.Pts, Cut1);
+				double Best = -1.0e30, Open = 0.0;
+				const int32 Ns = FMath::Max(4, FMath::CeilToInt(Span / 2.0));
+				for (int32 q = 0; q <= Ns; ++q)
+				{
+					const double T = static_cast<double>(q) / Ns;
+					const double Sd = Span * T;
+					const FVector3d P = PointAtDist(Rr.Pts, Cut0 + Sd);
+					const double Cover = Natural->At(P.X, P.Y) - (P0.Z + (P1.Z - P0.Z) * T);
+					Best = FMath::Max(Best, Cover);
+					if (Sd >= 10.0 && Sd <= Span - 10.0 && Cover < Tunnel->RoofM) Open += Span / Ns;
+				}
+				if (Best < Tunnel->HillM || Open > 8.0)
+				{
+					Stats.NoHill += X.Snaps.Num();
+					UE_LOG(LogHtsWorldGen, Log, TEXT("osm tunnel refused: road %d (%s) s %.0f to %.0f at (%.0f, %.0f): the hill over the straight tube is %.1f m high at most (needs %.1f), %.0f m of the tube would lie in the open (at most 8)"), Rr.Uid, ClassNames[FMath::Clamp(Rr.Cls, 0, 5)], Cut0, Cut1, P0.X, P0.Y, Best, Tunnel->HillM, Open);
+					continue;
+				}
+			}
 			if (Cut1 < CurLen - 0.5) SplitRoadAt(Net, r, Cut1, NextUid);
 			int32 DeckIdx = r;
 			if (Cut0 > 0.5) { SplitRoadAt(Net, r, Cut0, NextUid); DeckIdx = Net.Roads.Num() - 1; }
 			FHtsRoad& D = Net.Roads[DeckIdx];
-			D.bBridge = true;
-			D.Structure = TEXT("osm");
+			if (Tunnel) { D.bTunnel = true; D.bBridge = false; D.Structure = TEXT("tunnel"); }
+			else { D.bBridge = true; D.Structure = TEXT("osm"); }
 			ResampleMax(D.Pts, 4.0);
 			const int32 Np = D.Pts.Num();
 			TArray<double> Sd;
@@ -2559,7 +2719,7 @@ int32 HtsNetworkOps::MarkOsmBridges(FHtsRoadNetwork& Net, const FHtsCarveInputs&
 			for (const int32 si : X.Snaps)
 			{
 				const FSnap& Sn = Snaps[si];
-				const FHtsOsmBridge& B = Inputs.OsmBridges[Sn.Bridge];
+				const FHtsOsmBridge& B = Ways[Sn.Bridge];
 				++Stats.Snapped;
 				if (Sn.bNamed) ++Stats.ByName;
 				SnapSum += Sn.Dist;
@@ -2571,7 +2731,7 @@ int32 HtsNetworkOps::MarkOsmBridges(FHtsRoadNetwork& Net, const FHtsCarveInputs&
 	}
 	Stats.MeanSnapM = Stats.Snapped > 0 ? SnapSum / Stats.Snapped : 0.0;
 	Net.Reindex();
-	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: OSM bridges: %s"), *Stats.ToString());
+	UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s: %s"), Tunnel ? TEXT("OSM tunnels") : TEXT("OSM bridges"), *Stats.ToString());
 	return Stats.Decks;
 }
 
@@ -2943,6 +3103,266 @@ int32 HtsNetworkOps::WeldChains(FHtsRoadNetwork& Net, double JoinM, double MaxTu
 	}
 	if (Total > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: weld: %d joints between pieces of one road removed"), Total);
 	return Total;
+}
+
+void HtsNetworkOps::LiftDecksOverRoads(FHtsRoadNetwork& Net, const FHtsClearanceOptions& Opt, FHtsClearanceStats& Stats, bool bMeasureOnly)
+{
+	Stats = FHtsClearanceStats();
+	if (!Opt.bEnabled && !bMeasureOnly) return;
+	Net.Reindex();
+	const int32 NR = Net.Roads.Num();
+	const double G = FMath::Max(Opt.MaxGrade, 0.01);
+	auto IsLiftDeck = [](const FHtsRoad& R) { return R.bBridge && !R.bTunnel && R.Pts.Num() >= 2; };
+	// every road (decks pass under decks too) and every junction surface, sampled: the things a deck may lie over
+	struct FSample { float X, Y, Z, S, Half; int32 Road, Junction; };
+	TArray<FSample> Samples;
+	TArray<TArray<int32>> RoadSamples;
+	RoadSamples.SetNum(NR);
+	TArray<double> LenOf;
+	LenOf.Init(0.0, NR);
+	TArray<double> HalfOf;
+	for (const FHtsRoad& R : Net.Roads) HalfOf.Add(HalfWidthOf(R));
+	for (int32 r = 0; r < NR; ++r)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		LenOf[r] = Len2D(R.Pts);
+		if (R.bTunnel || R.Pts.Num() < 2) continue;
+		double Acc = 0.0, Next = 0.0;
+		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+		{
+			const FVector3d &A = R.Pts[i], &B = R.Pts[i + 1];
+			const double L = FVector2d::Distance(HtsXy(A), HtsXy(B));
+			while (Next <= Acc + L && L > 1e-6)
+			{
+				const FVector3d Q = A + (B - A) * ((Next - Acc) / L);
+				RoadSamples[r].Add(Samples.Num());
+				Samples.Add({ static_cast<float>(Q.X), static_cast<float>(Q.Y), static_cast<float>(Q.Z), static_cast<float>(Next), static_cast<float>(HalfOf[r]), r, -1 });
+				Next += 2.0;
+			}
+			Acc += L;
+		}
+	}
+	for (int32 j = 0; j < Net.Junctions.Num(); ++j)                                // the surface of every junction
+	{
+		const FHtsJunction& J = Net.Junctions[j];
+		Samples.Add({ static_cast<float>(J.X), static_cast<float>(J.Y), static_cast<float>(J.Z), 0.0f, static_cast<float>(FMath::Max(0.6 * J.R, 3.0)), -1, j });
+	}
+	const double GS = 12.0;
+	TMap<uint64, TArray<int32>> Grid;
+	for (int32 i = 0; i < Samples.Num(); ++i) Grid.FindOrAdd(CellKey2(FMath::FloorToInt(Samples[i].X / GS), FMath::FloorToInt(Samples[i].Y / GS))).Add(i);
+	TMap<uint64, TArray<int32>> JGrid;
+	for (int32 j = 0; j < Net.Junctions.Num(); ++j) JGrid.FindOrAdd(CellKey2(FMath::FloorToInt(Net.Junctions[j].X / 40.0), FMath::FloorToInt(Net.Junctions[j].Y / 40.0))).Add(j);
+	auto JoinedAt = [&](int32 Ra, int32 Rb, double X, double Y)                  // the two roads are arms of one junction near the place: they join there
+	{
+		const int32 UidA = Net.Roads[Ra].Uid, UidB = Net.Roads[Rb].Uid;
+		const int32 Gx = FMath::FloorToInt(X / 40.0), Gy = FMath::FloorToInt(Y / 40.0);
+		for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+		{
+			const TArray<int32>* Lj = JGrid.Find(CellKey2(Gx + dx, Gy + dy));
+			if (!Lj) continue;
+			for (int32 j : *Lj)
+			{
+				const FHtsJunction& Jn = Net.Junctions[j];
+				if (FVector2d::Distance(FVector2d(Jn.X, Jn.Y), FVector2d(X, Y)) >= Opt.JunctionM + Jn.R * 0.5) continue;
+				bool bA = false, bB = false;
+				for (const FHtsJunctionArm& Arm : Jn.Arms) { if (Arm.Uid == UidA) bA = true; if (Arm.Uid == UidB) bB = true; }
+				if (bA && bB) return true;
+			}
+		}
+		return false;
+	};
+	// the ends of the decks: where a deck meets a junction of other roads it may keep EndLiftM of its lift (they follow), at a tunnel it keeps none, a free end may keep all
+	TMap<int64, int32> EndJunction;                                              // (uid, side) -> junction index
+	TSet<int32> TunnelJunction;
+	for (int32 j = 0; j < Net.Junctions.Num(); ++j)
+	{
+		const FHtsJunction& J = Net.Junctions[j];
+		if (J.Arms.Num() < 2) continue;
+		for (const FHtsJunctionArm& A : J.Arms)
+		{
+			EndJunction.Add(static_cast<int64>(A.Uid) * 2 + A.Side, j);
+			const int32 Ri = Net.FindRoad(A.Uid);
+			if (Ri != INDEX_NONE && Net.Roads[Ri].bTunnel) TunnelJunction.Add(j);
+		}
+	}
+	auto EndCap = [&](int32 r, int32 Side)
+	{
+		const int32* Jp = EndJunction.Find(static_cast<int64>(Net.Roads[r].Uid) * 2 + Side);
+		if (!Jp) return Opt.MaxLiftM;
+		return TunnelJunction.Contains(*Jp) ? 0.0 : Opt.EndLiftM;
+	};
+	TArray<TArray<double>> Need, Lift;
+	Need.SetNum(NR);
+	Lift.SetNum(NR);
+	TArray<double> EndOf0, EndOf1;                                               // the lift each deck ends with
+	EndOf0.Init(0.0, NR);
+	EndOf1.Init(0.0, NR);
+	TSet<int32> LiftedRoads, ShortRoads;
+	for (int32 Pass = 0; Pass < 2; ++Pass)                                        // a second pass sees the decks that the first one raised (three levels)
+	{
+		// 1. what every deck sample needs: the lift that puts it ClearM above the highest road under it
+		bool bAnyNeed = false;
+		for (int32 r = 0; r < NR; ++r)
+		{
+			Need[r].Reset();
+			Lift[r].Reset();
+			if (!IsLiftDeck(Net.Roads[r]) || RoadSamples[r].Num() < 2) continue;
+			const TArray<int32>& Ix = RoadSamples[r];
+			Need[r].Init(0.0, Ix.Num());
+			for (int32 q = 0; q < Ix.Num(); ++q)
+			{
+				const FSample& a = Samples[Ix[q]];
+				const int32 Gx = FMath::FloorToInt(a.X / GS), Gy = FMath::FloorToInt(a.Y / GS);
+				for (int32 dx = -3; dx <= 3; ++dx) for (int32 dy = -3; dy <= 3; ++dy)
+				{
+					const TArray<int32>* Lc = Grid.Find(CellKey2(Gx + dx, Gy + dy));
+					if (!Lc) continue;
+					for (int32 bi : *Lc)
+					{
+						const FSample& b = Samples[bi];
+						if (b.Road == r && FMath::Abs(b.S - a.S) < Opt.SameRoadArcM) continue;
+						const double Dz = static_cast<double>(a.Z) - b.Z;
+						if (Dz < Opt.MinDz || Dz >= Opt.ClearM) continue;
+						const double D = FMath::Sqrt(FMath::Square(static_cast<double>(a.X - b.X)) + FMath::Square(static_cast<double>(a.Y - b.Y)));
+						if (D >= a.Half + b.Half + Opt.ReachM) continue;
+						if (b.Junction >= 0)
+						{
+							bool bArm = false;
+							for (const FHtsJunctionArm& Arm : Net.Junctions[b.Junction].Arms) { if (Arm.Uid == Net.Roads[r].Uid) { bArm = true; break; } }
+							if (bArm) continue;
+						}
+						else if (JoinedAt(r, b.Road, a.X, a.Y) || JoinedAt(r, b.Road, b.X, b.Y)) continue;
+						Need[r][q] = FMath::Max(Need[r][q], FMath::Min(static_cast<double>(b.Z) + Opt.ClearM - a.Z, Opt.MaxLiftM));
+						bAnyNeed = true;
+					}
+				}
+			}
+		}
+		if (!bAnyNeed) break;
+		if (bMeasureOnly)
+		{
+			for (int32 r = 0; r < NR; ++r)
+			{
+				int32 Worst = -1;
+				for (int32 q = 0; q < Need[r].Num(); ++q) { if (Need[r][q] >= 0.2 && (Worst < 0 || Need[r][q] > Need[r][Worst])) Worst = q; }
+				if (Worst < 0) continue;
+				const FSample& W = Samples[RoadSamples[r][Worst]];
+				++Stats.Short; Stats.ShortAt.Add(FVector3d(W.X, W.Y, W.Z)); Stats.ShortUid.Add(Net.Roads[r].Uid);
+			}
+			return;
+		}
+		// 2. the lift of every deck: the need, faded out at most MaxGrade, never more than the ends allow
+		auto Shape = [&](int32 r, double E0, double E1)
+		{
+			const TArray<int32>& Ix = RoadSamples[r];
+			const int32 Ns = Ix.Num();
+			TArray<double>& Lf = Lift[r];
+			Lf = Need[r];
+			const double Len = LenOf[r];
+			const double SLast = Samples[Ix.Last()].S;
+			Lf[0] = FMath::Max(Lf[0], E0);
+			Lf[Ns - 1] = FMath::Max(Lf[Ns - 1], E1 - G * (Len - SLast));
+			for (int32 q = 1; q < Ns; ++q) Lf[q] = FMath::Max(Lf[q], Lf[q - 1] - G * (Samples[Ix[q]].S - Samples[Ix[q - 1]].S));
+			for (int32 q = Ns - 2; q >= 0; --q) Lf[q] = FMath::Max(Lf[q], Lf[q + 1] - G * (Samples[Ix[q + 1]].S - Samples[Ix[q]].S));
+			const double Cap0 = EndCap(r, 0), Cap1 = EndCap(r, 1);
+			for (int32 q = 0; q < Ns; ++q)
+			{
+				const double S = Samples[Ix[q]].S;
+				Lf[q] = FMath::Clamp(Lf[q], 0.0, FMath::Min(Cap0 + G * S, Cap1 + G * (Len - S)));
+			}
+			EndOf0[r] = Lf[0];
+			EndOf1[r] = FMath::Clamp(FMath::Max(E1, Lf[Ns - 1] - G * (Len - SLast)), 0.0, Cap1);
+		};
+		for (int32 r = 0; r < NR; ++r) { if (Need[r].Num() > 0) Shape(r, 0.0, 0.0); }
+		// the decks that meet at a node (one viaduct cut into pieces) end at one height
+		for (int32 Round = 0; Round < 4; ++Round)
+		{
+			bool bChanged = false;
+			for (const FHtsJunction& J : Net.Junctions)
+			{
+				if (J.Arms.Num() < 2) continue;
+				TArray<TPair<int32, int32>, TInlineAllocator<8>> Decks;           // (road index, side)
+				double E = 0.0;
+				for (const FHtsJunctionArm& A : J.Arms)
+				{
+					const int32 Ri = Net.FindRoad(A.Uid);
+					if (Ri == INDEX_NONE || Need[Ri].Num() == 0) continue;
+					Decks.Add(TPair<int32, int32>(Ri, A.Side));
+					E = FMath::Max(E, A.Side == 0 ? EndOf0[Ri] : EndOf1[Ri]);
+				}
+				if (Decks.Num() < 2 || E < 0.01) continue;
+				for (const TPair<int32, int32>& D : Decks)
+				{
+					const double Have = D.Value == 0 ? EndOf0[D.Key] : EndOf1[D.Key];
+					if (Have >= E - 0.01) continue;
+					Shape(D.Key, D.Value == 0 ? E : EndOf0[D.Key], D.Value == 1 ? E : EndOf1[D.Key]);
+					bChanged = true;
+				}
+			}
+			if (!bChanged) break;
+		}
+		// 3. the lift is applied to the points of the deck (a deck with few points gets some, so that the lift can follow its shape)
+		for (int32 r = 0; r < NR; ++r)
+		{
+			if (Lift[r].Num() == 0) continue;
+			double Mx = 0.0;
+			for (const double V : Lift[r]) Mx = FMath::Max(Mx, V);
+			if (Mx < 0.02 && EndOf0[r] < 0.02 && EndOf1[r] < 0.02) continue;
+			FHtsRoad& R = Net.Roads[r];
+			TArray<FVector3d> Dense;
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				Dense.Add(R.Pts[i]);
+				const double L = FVector2d::Distance(HtsXy(R.Pts[i]), HtsXy(R.Pts[i + 1]));
+				const int32 Extra = FMath::Min(static_cast<int32>(L / 4.0), 40);
+				for (int32 k = 1; k <= Extra; ++k) Dense.Add(R.Pts[i] + (R.Pts[i + 1] - R.Pts[i]) * (static_cast<double>(k) / (Extra + 1)));
+			}
+			Dense.Add(R.Pts.Last());
+			const TArray<int32>& Ix = RoadSamples[r];
+			const double SLast = Samples[Ix.Last()].S, Len = LenOf[r];
+			double S = 0.0;
+			for (int32 i = 0; i < Dense.Num(); ++i)
+			{
+				if (i > 0) S += FVector2d::Distance(HtsXy(Dense[i - 1]), HtsXy(Dense[i]));
+				double V;
+				if (S >= SLast)
+				{
+					const double T = Len - SLast > 1e-6 ? FMath::Clamp((S - SLast) / (Len - SLast), 0.0, 1.0) : 1.0;
+					V = Lift[r].Last() + (EndOf1[r] - Lift[r].Last()) * T;
+				}
+				else
+				{
+					const int32 K = FMath::Clamp(static_cast<int32>(S / 2.0), 0, Ix.Num() - 2);
+					const double T = (S - Samples[Ix[K]].S) / FMath::Max(Samples[Ix[K + 1]].S - Samples[Ix[K]].S, 1e-6);
+					V = Ix.Num() >= 2 ? Lift[r][K] + (Lift[r][K + 1] - Lift[r][K]) * FMath::Clamp(T, 0.0, 1.0) : Lift[r][0];
+				}
+				Dense[i].Z += V;
+			}
+			R.Pts = MoveTemp(Dense);
+			for (int32 q = 0; q < Ix.Num(); ++q) Samples[Ix[q]].Z = static_cast<float>(Samples[Ix[q]].Z + Lift[r][q]);          // the next pass sees the new heights
+			if (!LiftedRoads.Contains(r)) { LiftedRoads.Add(r); ++Stats.Decks; Stats.LiftedM += Len; }
+			Stats.MaxLiftM = FMath::Max(Stats.MaxLiftM, Mx);
+			for (int32 q = 0; q < Ix.Num() && !ShortRoads.Contains(r); ++q) { if (Need[r][q] - Lift[r][q] > 0.2) { ShortRoads.Add(r); ++Stats.Short; const FSample& W = Samples[Ix[q]]; Stats.ShortAt.Add(FVector3d(W.X, W.Y, W.Z)); Stats.ShortUid.Add(Net.Roads[r].Uid); } }
+		}
+	}
+	// the junctions at the ends of lifted decks take the height of the decks (the other roads follow in ReconcileStructureHeights)
+	if (Stats.Decks > 0)
+	{
+		for (FHtsJunction& J : Net.Junctions)
+		{
+			double Zs = 0.0;
+			int32 NS = 0;
+			for (const FHtsJunctionArm& A : J.Arms)
+			{
+				const int32 Ri = Net.FindRoad(A.Uid);
+				if (Ri == INDEX_NONE || !LiftedRoads.Contains(Ri)) continue;
+				Zs += A.Side == 0 ? Net.Roads[Ri].Pts[0].Z : Net.Roads[Ri].Pts.Last().Z;
+				++NS;
+			}
+			if (NS > 0 && FMath::Abs(Zs / NS - J.Z) > 0.02) J.Z = Zs / NS;
+		}
+		Net.Reindex();
+	}
 }
 
 int32 HtsNetworkOps::ReconcileStructureHeights(FHtsRoadNetwork& Net, double BlendM, double MaxStepM)

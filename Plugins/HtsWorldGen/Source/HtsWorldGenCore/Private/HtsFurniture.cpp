@@ -1266,6 +1266,8 @@ void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHts
 		for (const int32 H : Remove) { if (Obs.Tris[H].bFurniture) ++OutStats.RemovedFurniture; else ++OutStats.RemovedStruct; }
 		// again, only where it was blocked
 		CollectObstacles(Obs);
+		const bool bDebugLeft = FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_DRIVE")).Len() > 0;
+		FThreadSafeCounter LeftLogged;
 		TArray<TArray<FVector3d>> Left;
 		Left.SetNum(Found.Num());
 		ParallelFor(Found.Num(), [&](int32 i)
@@ -1278,7 +1280,15 @@ void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHts
 				const bool bSurf = Raster.Height(L.P.X, L.P.Y, L.Z, Zm);
 				Hits.Reset();
 				BoxHits(Obs, L.P, L.Fwd, bSurf ? Zm : L.Z, Opt, Hits);
-				if (Hits.Num() > 0) Left[i].Add(FVector3d(L.P.X, L.P.Y, L.Z));
+				if (Hits.Num() > 0)
+				{
+					Left[i].Add(FVector3d(L.P.X, L.P.Y, L.Z));
+					if (bDebugLeft && LeftLogged.Increment() <= 80)
+					{
+						const FObsTri& T = Obs.Tris[Hits[0]];
+						UE_LOG(LogHtsWorldGen, Log, TEXT("drive debug: LEFT at (%.1f, %.1f, %.2f) %s %d by %s slot %d: tri z %.2f..%.2f (height %.2f), mesh z %.2f, %d hits"), L.P.X, L.P.Y, L.Z, L.Connector >= 0 ? TEXT("connector") : TEXT("road"), L.Connector >= 0 ? L.Connector : L.Road, T.bFurniture ? TEXT("furniture") : TEXT("struct"), T.Slot, T.MinZ, T.MinZ + T.Height, T.Height, bSurf ? Zm : L.Z, Hits.Num());
+					}
+				}
 			}
 		});
 		for (const TArray<FVector3d>& N : Left) { OutStats.BlockedLeft += N.Num(); OutStats.LeftAt.Append(N); }

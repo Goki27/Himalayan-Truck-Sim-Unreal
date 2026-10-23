@@ -241,6 +241,30 @@ bool FHtsBuildingInputs::LoadPlaces(const FString& File, FString& OutError)
 		P.Commercial = static_cast<int32>(Num(E, "com"));
 		Places.Add(MoveTemp(P));
 	}
+	// census figures for towns whose population the data lacks (the hills are barely mapped: Nainital has none and 58 mapped buildings, so its building count fell to the minimum of a town): the file next to the places,
+	// {"populations": {"Nainital": 41000, ...}}, applied to cities and towns of that name; the number of buildings of a place follows log10 of its population (HtsBuildingPlacer WantOf)
+	{
+		const FString PopFile = FPaths::GetPath(File) / TEXT("places_population.json");
+		TArray<uint8> PopBytes;
+		rapidjson::Document PopDoc;
+		FString PopError;
+		if (IFileManager::Get().FileExists(*PopFile) && ParseFile(PopFile, PopBytes, PopDoc, PopError) && PopDoc.IsObject())
+		{
+			const auto Pm = PopDoc.FindMember("populations");
+			if (Pm != PopDoc.MemberEnd() && Pm->value.IsObject())
+			{
+				int32 Applied = 0;
+				for (FHtsBuildingPlace& Pl : Places)
+				{
+					if (Pl.Type != TEXT("city") && Pl.Type != TEXT("town")) continue;
+					const FTCHARToUTF8 Key(*Pl.Name);
+					const auto V = Pm->value.FindMember(Key.Get());
+					if (V != Pm->value.MemberEnd() && V->value.IsNumber()) { Pl.Population = static_cast<int32>(V->value.GetDouble()); ++Applied; }
+				}
+				UE_LOG(LogHtsWorldGen, Log, TEXT("buildings: %d town populations taken from %s"), Applied, *PopFile);
+			}
+		}
+	}
 	return true;
 }
 

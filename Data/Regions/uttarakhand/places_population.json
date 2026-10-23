@@ -1,0 +1,15 @@
+{
+ "_note": "Population of towns that the OpenStreetMap data lacks or holds as a placeholder (the hills are barely mapped). Approximate 2011 census figures, used only to size the number of buildings of the town (log10 of the population, HtsBuildingPlacer WantOf); never shown to the player. Applied to cities and towns of that exact name by FHtsBuildingInputs::LoadPlaces.",
+ "populations": {
+  "Nainital": 41000,
+  "Kashipur": 121000,
+  "Rishikesh": 102000,
+  "Kotdwar": 33000,
+  "Pithoragarh": 56000,
+  "Uttarkashi": 16000,
+  "Gopeshwar": 21000,
+  "Pauri": 25000,
+  "Tanakpur": 17000,
+  "Lansdowne": 6000
+ }
+}

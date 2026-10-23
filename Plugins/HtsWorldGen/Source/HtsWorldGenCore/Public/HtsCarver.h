@@ -76,6 +76,7 @@ struct HTSWORLDGENCORE_API FHtsCarveInputs
 	TArray<FHtsCarveLake> Lakes;
 	TArray<FHtsCarveRiver> Rivers;
 	TArray<FHtsOsmBridge> OsmBridges;                // osm_bridges.json: read for the road network stages (decks), not by the carve itself
+	TArray<FHtsOsmBridge> OsmTunnels;                // osm_tunnels.json (written by -Task=OsmTunnels): the tunnel ways, same record, for HtsNetworkOps::MarkOsmTunnels
 	TArray<FHtsCarveRibbon> Ribbons;
 	TArray<FHtsCarveLandmark> Landmarks;
 	TArray<FHtsCarvePadHull> PadHulls;               // from the mesher (FHtsRoadMesher::Build): the carve then needs no `ends` in the junction records
@@ -90,6 +91,7 @@ struct HTSWORLDGENCORE_API FHtsCarveInputs
 	bool LoadRibbons(const FString& File, FString& OutError);
 	bool LoadLandmarks(const FString& File, FString& OutError);
 	bool LoadOsmBridges(const FString& File, FString& OutError);
+	bool LoadOsmTunnels(const FString& File, FString& OutError);
 };
 
 struct HTSWORLDGENCORE_API FHtsCarveOptions
