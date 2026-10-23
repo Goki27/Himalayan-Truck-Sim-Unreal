@@ -47,6 +47,8 @@ void TestLandmarks(FRun& T, const FString& Work)
 			T.Expect(L.Z == 50.0, TEXT("LM02 at the height of the road"));
 			T.Expect(FHtsEnvGen::LandmarkClearance(Net, L.X, L.Y, L.R) >= 3.0, TEXT("LM02 the terrace is at least 3 m clear of the verge"), FString::Printf(TEXT("%.2f"), FHtsEnvGen::LandmarkClearance(Net, L.X, L.Y, L.R)));
 			T.Expect(FHtsEnvGen::LandmarkClearance(Net, 0.0, 0.0, 16.5) < 0.0, TEXT("LM02 a terrace on the road has a negative gap"));
+			const TArray<double> Batch = FHtsEnvGen::LandmarkClearances(Net, { FVector3d(L.X, L.Y, L.R), FVector3d(0.0, 0.0, 16.5) });
+			T.Expect(Batch.Num() == 2 && Batch[0] == FHtsEnvGen::LandmarkClearance(Net, L.X, L.Y, L.R) && Batch[1] < 0.0, TEXT("LM02 the batch call gives the same gaps as the single call"));
 		}
 	}
 	// ---- no room between two roads

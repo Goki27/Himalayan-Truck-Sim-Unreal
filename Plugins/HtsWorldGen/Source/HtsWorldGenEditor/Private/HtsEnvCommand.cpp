@@ -221,6 +221,7 @@ namespace
 		{
 			FHtsInstanceFile I;
 			if (!I.Load(Folder / F, Err)) return false;
+			for (int32 M = 0; M < I.MeshCount(); ++M) if (I.Stride[M] < 5) { Err = FString::Printf(TEXT("%s: %s has %d numbers per instance, the block files of trees and rocks have 7"), *F, *I.Names[M], I.Stride[M]); return false; }
 			for (int32 M = 0; M < I.MeshCount(); ++M)
 				for (int32 K = 0; K + I.Stride[M] <= I.Data[M].Num(); K += I.Stride[M])
 				{
@@ -424,9 +425,13 @@ namespace
 		FHtsRoadNetwork Net;
 		if (Placements.IsEmpty() || Roads.IsEmpty() || !FHtsEnvGen::LoadLandmarkPlacements(Placements, Placed, Err) || !Net.LoadJson(Roads, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landmark audit: %s"), Err.IsEmpty() ? TEXT("usage: -Placements= -Roads=") : *Err); return 2; }
 		int32 Bad = 0;
-		for (const FHtsLandmarkPlacement& L : Placed)
+		TArray<FVector3d> Xyr;
+		for (const FHtsLandmarkPlacement& P : Placed) Xyr.Add(FVector3d(P.X, P.Y, P.R));
+		const TArray<double> Gaps = FHtsEnvGen::LandmarkClearances(Net, Xyr);
+		for (int32 Li = 0; Li < Placed.Num(); ++Li)
 		{
-			const double Gap = FHtsEnvGen::LandmarkClearance(Net, L.X, L.Y, L.R);
+			const FHtsLandmarkPlacement& L = Placed[Li];
+			const double Gap = Gaps[Li];
 			const bool bBad = Gap < 3.0;
 			Bad += bBad ? 1 : 0;
 			UE_LOG(LogHtsWorldGen, Log, TEXT("landmark audit: %-22s at %8.1f %8.1f: gap to the nearest road verge %6.1f m %s"), *L.Name, L.X, L.Y, Gap, bBad ? TEXT("<-- TOO CLOSE") : TEXT(""));

@@ -76,7 +76,6 @@ struct FHtsRockOptions
 	double BlockM = 2000.0;
 	double BigPerHa = 6.0;                          // cliff faces and large boulders per hectare of full rock terrain
 	double SmallPerKm = 34.0;                       // boulders per kilometre of verge side
-	int32 BandRows = 300;
 };
 
 /** What a forest or rock run made: the instances by block and the counts. */
@@ -152,6 +151,8 @@ public:
 		TArray<FHtsLandmarkPlacement>& Out, TArray<FString>& Log, FString& OutError);
 	/** Smallest gap (m) between the terrace of a landmark of radius R at (X, Y) and the verge of any road; negative: the terrace covers a road. */
 	static double LandmarkClearance(const FHtsRoadNetwork& Roads, double X, double Y, double R);
+	/** The same for many landmarks (x, y, r): the road grid is built once. */
+	static TArray<double> LandmarkClearances(const FHtsRoadNetwork& Roads, const TArray<FVector3d>& Xyr);
 	static bool SaveLandmarkSites(const TArray<TPair<FString, FVector2d>>& Sites, const TMap<FString, FString>& Models, const FString& SitesFile, const FString& ModelsFile, FString& OutError);
 	static bool SaveLandmarkPlacements(const TArray<FHtsLandmarkPlacement>& Placed, const FString& File, FString& OutError);
 	static bool LoadLandmarkPlacements(const FString& File, TArray<FHtsLandmarkPlacement>& Out, FString& OutError);

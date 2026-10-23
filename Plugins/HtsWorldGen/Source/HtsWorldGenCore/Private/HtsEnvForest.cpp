@@ -1,7 +1,7 @@
 #include "HtsEnvGen.h"
 
 #include "HtsEnvCommon.h"
-#include "HtsJsonText.h"
+#include "HtsEnvJson.h"
 #include "Misc/FileHelper.h"
 
 // the results must be the ones of numpy: every float operation rounds as written (the engine builds with /fp:fast, which reorders sums and fuses multiplications)
@@ -88,7 +88,7 @@ bool FHtsEnvGen::SaveBlock(const FHtsInstanceFile& File, const FString& Path, FS
 	for (int32 M = 0; M < File.Names.Num(); ++M)
 	{
 		if (M) Put(B, ",");
-		Put(B, "\""); Put(B, TCHAR_TO_UTF8(*File.Names[M])); Put(B, "\":[");
+		PutString(B, File.Names[M]); Put(B, ":[");
 		const int32 St = FMath::Max(1, File.Stride[M]);
 		for (int32 I = 0; I + St <= File.Data[M].Num(); I += St)
 		{
@@ -100,8 +100,7 @@ bool FHtsEnvGen::SaveBlock(const FHtsInstanceFile& File, const FString& Path, FS
 		Put(B, "]");
 	}
 	Put(B, "}");
-	if (!FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(B.GetData()), B.Num()), *Path)) { OutError = FString::Printf(TEXT("cannot write %s"), *Path); return false; }
-	return true;
+	return HtsEnv::WriteBytes(Path, B, OutError);
 }
 
 namespace
@@ -281,7 +280,7 @@ bool FHtsEnvGen::Forest(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const F
 	const int32 Res = L.Res;
 	if (!CheckHeights(T, Err)) return false;
 	if (Biome.W != Res || Biome.H != Res || Biome.C != 4) { Err = FString::Printf(TEXT("the biome texture is %d x %d x %d, expected %d x %d x 4"), Biome.W, Biome.H, Biome.C, Res, Res); return false; }
-	if (Res < 8) { Err = FString::Printf(TEXT("forest: a %d texel texture is too small"), Res); return false; }
+	if (Res < 8 || Res > 16384) { Err = FString::Printf(TEXT("forest: a %d texel texture is outside 8 .. 16384"), Res); return false; }
 	if (Opt.CellM < 1.0 || Opt.BandRows < 1 || Opt.BlockM < 1.0) { Err = TEXT("forest: the cell must be at least 1 m, a block at least 1 m and a band at least 1 row"); return false; }
 	const double Half = T.Geo.LandscapeExtentM() * 0.5, Texel = 2.0 * Half / Res, S = Opt.CellM, Jit = 0.34;
 	FChannels Bio;
@@ -364,8 +363,8 @@ bool FHtsEnvGen::Rocks(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const FH
 	const int32 Res = L.Res;
 	if (!CheckHeights(T, Err)) return false;
 	if (Ground.W != Res || Ground.H != Res || Ground.C != 4) { Err = FString::Printf(TEXT("the ground texture is %d x %d x %d, expected %d x %d x 4"), Ground.W, Ground.H, Ground.C, Res, Res); return false; }
-	if (Res < 8) { Err = FString::Printf(TEXT("rocks: a %d texel texture is too small"), Res); return false; }
-	if (Opt.BandRows < 1 || Opt.BlockM < 1.0) { Err = TEXT("rocks: a band needs at least 1 row and a block at least 1 m"); return false; }
+	if (Res < 8 || Res > 16384) { Err = FString::Printf(TEXT("rocks: a %d texel texture is outside 8 .. 16384"), Res); return false; }
+	if (Opt.BlockM < 1.0) { Err = TEXT("rocks: a block must be at least 1 m"); return false; }
 	const double Half = T.Geo.LandscapeExtentM() * 0.5, Texel = 2.0 * Half / Res;
 	FChannels Gnd;
 	Split(Ground, Gnd);
@@ -379,47 +378,43 @@ bool FHtsEnvGen::Rocks(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const FH
 		const double PCell = bBig ? Opt.BigPerHa * S * S / 10000.0 : Opt.SmallPerKm / 1000.0 * S * 2.0;      // small: per cell along the verge (2 sides)
 		const int64 Salt = bBig ? 21 : 41;
 		FHtsEnvInstances& Out = bBig ? Big : Small;
-		for (int32 R0 = 0; R0 < N; R0 += Opt.BandRows)
+		for (int32 J = 0; J < N; ++J)
 		{
-			const int32 R1 = FMath::Min(N, R0 + Opt.BandRows);
-			for (int32 J = R0; J < R1; ++J)
+			for (int32 I = 0; I < N; ++I)
 			{
-				for (int32 I = 0; I < N; ++I)
+				const double X = -Half + (I + 0.5 + (HRand(I, J, Salt) - 0.5) * 0.8) * S, Y = -Half + (J + 0.5 + (HRand(I, J, Salt + 1) - 0.5) * 0.8) * S;
+				if (!(FMath::Abs(X) < Half - EdgeM && FMath::Abs(Y) < Half - EdgeM)) continue;
+				const double Tu = (X + Half) / Texel - 0.5, Tv = (Y + Half) / Texel - 0.5;
+				if (Blocked[FMath::Clamp(RoundEven(Tv), 0, Res - 1) * Res + FMath::Clamp(RoundEven(Tu), 0, Res - 1)]) continue;
+				const double RoadD = static_cast<double>(Bilinear(Gnd.R.GetData(), Res, Res, Tu, Tv) / 255.0f * 32.0f - 4.0f);      // metres from the road edge
+				const double Cut = static_cast<double>(Bilinear(Gnd.A.GetData(), Res, Res, Tu, Tv) / 255.0f);
+				const FGround Gr = ReadGround(T, X, Y);
+				const double Alt = Gr.Z * T.Geo.VScale;
+				const double Cluster = SmoothStep(VNoise(X, Y, 45.0, bBig ? 51 : 52) * 0.6 + VNoise(X, Y, 180.0, 53) * 0.4, 0.42, 0.70);
+				double Prob, Rad, Sc, Height;
+				int32 M;
+				bool bOk;
+				if (bBig)
 				{
-					const double X = -Half + (I + 0.5 + (HRand(I, J, Salt) - 0.5) * 0.8) * S, Y = -Half + (J + 0.5 + (HRand(I, J, Salt + 1) - 0.5) * 0.8) * S;
-					if (!(FMath::Abs(X) < Half - EdgeM && FMath::Abs(Y) < Half - EdgeM)) continue;
-					const double Tu = (X + Half) / Texel - 0.5, Tv = (Y + Half) / Texel - 0.5;
-					if (Blocked[FMath::Clamp(RoundEven(Tv), 0, Res - 1) * Res + FMath::Clamp(RoundEven(Tu), 0, Res - 1)]) continue;
-					const double RoadD = static_cast<double>(Bilinear(Gnd.R.GetData(), Res, Res, Tu, Tv) / 255.0f * 32.0f - 4.0f);      // metres from the road edge
-					const double Cut = static_cast<double>(Bilinear(Gnd.A.GetData(), Res, Res, Tu, Tv) / 255.0f);
-					const FGround Gr = ReadGround(T, X, Y);
-					const double Alt = Gr.Z * T.Geo.VScale;
-					const double Cluster = SmoothStep(VNoise(X, Y, 45.0, bBig ? 51 : 52) * 0.6 + VNoise(X, Y, 180.0, 53) * 0.4, 0.42, 0.70);
-					double Prob, Rad, Sc, Height;
-					int32 M;
-					bool bOk;
-					if (bBig)
-					{
-						const double Rocky = FMath::Max(SmoothStep(Gr.Slope, 0.8, 1.5), 0.9 * Cut) * (0.35 + 0.65 * SmoothStep(Alt, 300.0, 1800.0) + 0.0);
-						Prob = PCell * Rocky * (0.25 + 0.75 * Cluster) * 6.0;
-						M = PickRock(GBig, HRand(I, J, Salt + 3));
-						Sc = GBig[M].Smin + (GBig[M].Smax - GBig[M].Smin) * HRand(I, J, Salt + 4);
-						Rad = GBig[M].Radius * Sc; Height = GBig[M].Height;
-						bOk = RoadD >= Rad + RoadMarginM && Gr.Slope < 3.2;
-					}
-					else
-					{
-						const double NearRoad = SmoothStep(20.0 - RoadD, 0.0, 12.0) * (RoadD > 0.0 ? 1.0 : 0.0);      // 1 at the verge, 0 at 20 m
-						const double Rocky = FMath::Max(0.35 + 0.65 * SmoothStep(Gr.Slope, 0.3, 1.2), Cut);
-						Prob = PCell * Rocky * (0.2 + 0.8 * Cluster) * (NearRoad * 3.0 + 0.15);
-						M = PickRock(GSmall, HRand(I, J, Salt + 3));
-						Sc = GSmall[M].Smin + (GSmall[M].Smax - GSmall[M].Smin) * HRand(I, J, Salt + 4);
-						Rad = GSmall[M].Radius * Sc; Height = GSmall[M].Height;
-						bOk = RoadD >= Rad + RoadMarginM && Gr.Slope < 2.4;
-					}
-					if (!bOk || !(HRand(I, J, Salt + 5) < FMath::Clamp(Prob, 0.0, 1.0))) continue;
-					Out.Add(bBig ? GBig[M].Name : GSmall[M].Name, X, Y, Gr.Z - SinkFrac * Height * Sc, HRand(I, J, Salt + 6) * 360.0, Sc, Opt.BlockM, Half);
+					const double Rocky = FMath::Max(SmoothStep(Gr.Slope, 0.8, 1.5), 0.9 * Cut) * (0.35 + 0.65 * SmoothStep(Alt, 300.0, 1800.0) + 0.0);
+					Prob = PCell * Rocky * (0.25 + 0.75 * Cluster) * 6.0;
+					M = PickRock(GBig, HRand(I, J, Salt + 3));
+					Sc = GBig[M].Smin + (GBig[M].Smax - GBig[M].Smin) * HRand(I, J, Salt + 4);
+					Rad = GBig[M].Radius * Sc; Height = GBig[M].Height;
+					bOk = RoadD >= Rad + RoadMarginM && Gr.Slope < 3.2;
 				}
+				else
+				{
+					const double NearRoad = SmoothStep(20.0 - RoadD, 0.0, 12.0) * (RoadD > 0.0 ? 1.0 : 0.0);      // 1 at the verge, 0 at 20 m
+					const double Rocky = FMath::Max(0.35 + 0.65 * SmoothStep(Gr.Slope, 0.3, 1.2), Cut);
+					Prob = PCell * Rocky * (0.2 + 0.8 * Cluster) * (NearRoad * 3.0 + 0.15);
+					M = PickRock(GSmall, HRand(I, J, Salt + 3));
+					Sc = GSmall[M].Smin + (GSmall[M].Smax - GSmall[M].Smin) * HRand(I, J, Salt + 4);
+					Rad = GSmall[M].Radius * Sc; Height = GSmall[M].Height;
+					bOk = RoadD >= Rad + RoadMarginM && Gr.Slope < 2.4;
+				}
+				if (!bOk || !(HRand(I, J, Salt + 5) < FMath::Clamp(Prob, 0.0, 1.0))) continue;
+				Out.Add(bBig ? GBig[M].Name : GSmall[M].Name, X, Y, Gr.Z - SinkFrac * Height * Sc, HRand(I, J, Salt + 6) * 360.0, Sc, Opt.BlockM, Half);
 			}
 		}
 	}

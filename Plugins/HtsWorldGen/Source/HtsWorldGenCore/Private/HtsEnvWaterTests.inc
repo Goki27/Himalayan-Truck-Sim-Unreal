@@ -49,6 +49,8 @@ void TestWater(FRun& T, const FString& Work)
 		T.Expect(R.Num() == 4 && std::fabs(R[1].X - 100.0 / 3.0) < 1e-12, TEXT("W03 resample: 100 m in steps of 30 m is four points, evenly spread over the whole length"));
 		R = Resample({ FVector2d(0, 0), FVector2d(0, 0), FVector2d(3, 4) }, 100.0, S);
 		T.Expect(R.Num() == 2 && R[0].X == 0.0 && R[1].X == 3.0 && R[1].Y == 4.0, TEXT("W03 resample: a repeated point and a line shorter than the step still give both ends"));
+		R = Resample({}, 25.0, S);
+		T.Expect(R.Num() == 0 && S.Num() == 0, TEXT("W03 resample: an empty polyline gives an empty result, no crash"));
 		T.Near(Percentile({ 5, 1, 4, 2, 3 }, 15.0), 1.6, 1e-12, TEXT("W04 percentile 15 of 1..5 (numpy: 1.6)"));
 		T.Near(Percentile({ 1, 2, 3, 4 }, 50.0), 2.5, 1e-12, TEXT("W04 percentile 50 of 1..4"));
 		T.Expect(Percentile({ 7 }, 15.0) == 7.0 && Percentile({ 1, 2, 3 }, 0.0) == 1.0 && Percentile({ 1, 2, 3 }, 100.0) == 3.0 && Percentile({}, 15.0) == 0.0, TEXT("W04 percentile: one value, the ends, none"));

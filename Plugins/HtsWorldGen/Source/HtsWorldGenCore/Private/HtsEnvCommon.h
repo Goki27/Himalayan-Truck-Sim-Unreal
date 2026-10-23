@@ -6,6 +6,12 @@
 #include <cstdint>
 
 /** The small numeric helpers of the environment generators: the random numbers of numpy, the counter hash of build_forest.py, value noise, smooth steps, bilinear reads. */
+// the results must be the ones of numpy: every float operation rounds as written (the engine builds with /fp:fast, which reorders sums and fuses multiplications); the pragma has to sit here, a pragma in the
+// .cpp after the includes does not reach the inline helpers defined in this header
+#if defined(_MSC_VER)
+#pragma float_control(precise, on, push)
+#endif
+
 namespace HtsEnv
 {
 	/**
@@ -133,3 +139,7 @@ namespace HtsEnv
 	/** numpy.percentile (linear interpolation) of values, Q in percent. */
 	double Percentile(TArray<double> V, double Q);
 }
+
+#if defined(_MSC_VER)
+#pragma float_control(pop)
+#endif

@@ -402,6 +402,8 @@ namespace
 			T.Expect(!FHtsEnvGen::Rocks(Plain, PlainLayers(), Wrong, FHtsRockOptions(), B, S, Err) && Err.Contains(TEXT("ground")), TEXT("B02 a ground texture of the wrong size: rocks refused"), Err);
 			FHtsForestOptions Bad; Bad.CellM = 0.1;
 			T.Expect(!FHtsEnvGen::Forest(Plain, PlainLayers(), Wrong, Bad, Out, Err), TEXT("B02 a cell of 10 cm: refused"), Err);
+			FHtsEnvLayers Giant = PlainLayers(); Giant.Res = 100000;
+			T.Expect(!FHtsEnvGen::Biome(Plain, Giant, Img, Rep, Err) && !FHtsEnvGen::Ground(Plain, Giant, Img, Rep, Err) && !FHtsEnvGen::Forest(Plain, Giant, Wrong, FHtsForestOptions(), Out, Err), TEXT("B02 a texture of 100,000 texels: refused (Res * Res would overflow int32)"), Err);
 			FHtsEnvLayers Missing;
 			T.Expect(!Missing.LoadAll(Work / TEXT("does_not_exist.json"), Work, FString(), Err) && Err.Contains(TEXT("does_not_exist")), TEXT("B03 a missing road file: a clear message"), Err);
 			FHtsEnvTerrain Loaded;
@@ -454,7 +456,7 @@ namespace
 			FHtsEnvInstances F2, Rb, Rs;
 			FHtsForestOptions Huge; Huge.CellM = 5000.0; Huge.BlockM = 10.0; Huge.BandRows = 100000;
 			T.Expect(FHtsEnvGen::Forest(Plain, L, B1, Huge, F2, Err), TEXT("B07 a cell larger than the landscape, a block of 10 m, a band of 100,000 rows"), Err);
-			FHtsRockOptions Ro; Ro.BlockM = 1.0; Ro.BigPerHa = 1e9; Ro.SmallPerKm = 1e9; Ro.BandRows = 1;
+			FHtsRockOptions Ro; Ro.BlockM = 1.0; Ro.BigPerHa = 1e9; Ro.SmallPerKm = 1e9;
 			FHtsEnvImage G;
 			FHtsEnvGen::Ground(Plain, L, G, Rep, Err);
 			T.Expect(FHtsEnvGen::Rocks(Plain, L, G, Ro, Rb, Rs, Err), TEXT("B07 rocks with absurd densities and blocks of 1 m"), Err);
@@ -473,6 +475,15 @@ namespace
 			FString Text;
 			FFileHelper::LoadFileToString(Text, *File);
 			T.Expect(Text.StartsWith(TEXT("{\"BL_01\":[[10.12,-20.46,30.0,45.55,1.0,1.0,1.0],")), TEXT("B08 two decimals, trailing zeros dropped, like the Python files"), Text.Left(80));
+			FHtsEnvInstances Odd;
+			const TCHAR Dq = 34, Bsl = 92;                                                                    // the mesh name holds a double quote and a backslash
+			const FString OddName = FString::Printf(TEXT("Odd%cName%cx"), Dq, Bsl);
+			Odd.Add(OddName, 1.0, 2.0, 3.0, 4.0, 1.0, 2000.0, 8128.0);
+			T.Expect(FHtsEnvGen::SaveBlock(Odd.Blocks.CreateConstIterator().Value(), Work / TEXT("block_odd.json"), Err), TEXT("B08 a block with a quote and a backslash in a mesh name is written"), Err);
+			FString OddText;
+			FFileHelper::LoadFileToString(OddText, *(Work / TEXT("block_odd.json")));
+			const FString WantName = FString::Printf(TEXT("{%cOdd%c%cName%c%cx%c:[["), Dq, Bsl, Dq, Bsl, Bsl, Dq);
+			T.Expect(OddText.StartsWith(WantName), TEXT("B08 and the name is escaped like json.dump does"), OddText.Left(40));
 		}
 	}
 	// -------------------------------------------------------------------------------------------- break: layer files with odd content
@@ -497,6 +508,11 @@ namespace
 		FFileHelper::SaveStringToFile(TEXT("[1,2,3]"), *(Dir / TEXT("array_roads.json")));
 		FHtsEnvLayers L2;
 		T.Expect(!L2.LoadAll(Dir / TEXT("array_roads.json"), Dir, FString(), Err), TEXT("B09 a road file that is an array: refused"), Err);
+		FFileHelper::SaveStringToFile(TEXT("{\"landmarks\": []}"), *(Dir / TEXT("landmark_placements.json")));
+		FHtsEnvLayers L3;
+		T.Expect(!L3.LoadAll(Dir / TEXT("roads.json"), Dir, FString(), Err) && Err.Contains(TEXT("list of landmarks")), TEXT("B09 a landmark file that is not a list: refused with a message, not silently empty"), Err);
+		FFileHelper::SaveStringToFile(TEXT("[{\"x\":1,\"y\":2,\"r\":3}]"), *(Dir / TEXT("landmark_placements.json")));
+		T.Expect(L.LoadAll(Dir / TEXT("roads.json"), Dir, Dir / TEXT("villages.json"), Err) && L.Landmarks.Num() == 1 && L.Houses.Num() == 2, TEXT("B09 a second LoadAll on the same object replaces the layers, it does not append"), FString::Printf(TEXT("%d landmarks %d houses"), L.Landmarks.Num(), L.Houses.Num()));
 	}
 
 	// -------------------------------------------------------------------------------------------- land cover

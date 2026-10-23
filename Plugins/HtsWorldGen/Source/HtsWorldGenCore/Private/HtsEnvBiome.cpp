@@ -19,7 +19,7 @@ namespace
 	{
 		const int32 Ls = T.Geo.LandscapeVerts;
 		const int64 Need = static_cast<int64>(Ls) * Ls;
-		if (Res < 8 || Ls < 2) { Err = FString::Printf(TEXT("a %d texel texture of a %d vertex landscape is not possible"), Res, Ls); return false; }
+		if (Res < 8 || Res > 16384 || Ls < 2) { Err = FString::Printf(TEXT("a %d texel texture of a %d vertex landscape is not possible"), Res, Ls); return false; }
 		if (T.Carved.Num() != Need) { Err = FString::Printf(TEXT("the carved heights have %d values, a %d x %d landscape needs %lld"), T.Carved.Num(), Ls, Ls, Need); return false; }
 		if (bNeedBase && T.Base.Num() != Need) { Err = FString::Printf(TEXT("the natural heights have %d values, a %d x %d landscape needs %lld"), T.Base.Num(), Ls, Ls, Need); return false; }
 		const double Step = (Ls - 1.0) / Res;

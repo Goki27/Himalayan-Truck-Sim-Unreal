@@ -2,6 +2,7 @@
 
 #include "Algo/StableSort.h"
 #include "HtsEnvCommon.h"
+#include "HtsEnvJson.h"
 #include "HtsJsonText.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -60,21 +61,6 @@ namespace
 		}
 	};
 
-	bool ParseFile(const FString& File, TArray<uint8>& Bytes, rapidjson::Document& Doc, FString& Err)
-	{
-		if (!FFileHelper::LoadFileToArray(Bytes, *File)) { Err = FString::Printf(TEXT("cannot read %s"), *File); return false; }
-		Bytes.Add(0);
-		Doc.ParseInsitu(reinterpret_cast<char*>(Bytes.GetData()));
-		if (Doc.HasParseError()) { Err = FString::Printf(TEXT("%s: JSON error at byte %d"), *File, static_cast<int32>(Doc.GetErrorOffset())); return false; }
-		return true;
-	}
-
-	bool Write(const FString& File, const TArray<char>& B, FString& Err)
-	{
-		IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
-		if (!FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(B.GetData()), B.Num()), *File)) { Err = TEXT("cannot write ") + File; return false; }
-		return true;
-	}
 }
 
 bool FHtsEnvGen::LoadLandmarkSites(const FString& LandmarksJson, const FHtsGeoRef& Geo, TArray<TPair<FString, FVector2d>>& Sites, TMap<FString, FString>& Models, TArray<FString>& Outside, FString& Err)
@@ -102,7 +88,15 @@ bool FHtsEnvGen::LoadLandmarkSites(const FString& LandmarksJson, const FHtsGeoRe
 
 double FHtsEnvGen::LandmarkClearance(const FHtsRoadNetwork& Roads, double X, double Y, double R)
 {
-	return FRoadPoints(Roads).Clearance(X, Y, R + FlatExtraM);
+	return LandmarkClearances(Roads, { FVector3d(X, Y, R) })[0];
+}
+
+TArray<double> FHtsEnvGen::LandmarkClearances(const FHtsRoadNetwork& Roads, const TArray<FVector3d>& Xyr)
+{
+	const FRoadPoints Rp(Roads);
+	TArray<double> Out;
+	for (const FVector3d& L : Xyr) Out.Add(Rp.Clearance(L.X, L.Y, L.Z + FlatExtraM));
+	return Out;
 }
 
 bool FHtsEnvGen::PlaceLandmarks(const TArray<TPair<FString, FVector2d>>& Sites, const TMap<FString, FString>& ModelFile, const FHtsRoadNetwork& Roads, const FHtsGeoRef& Geo, const TArray<float>& BaseZ,
@@ -194,7 +188,7 @@ bool FHtsEnvGen::SaveLandmarkSites(const TArray<TPair<FString, FVector2d>>& Site
 		}
 		Put(B, "}");
 	}
-	if (!Write(SitesFile, B, Err)) return false;
+	if (!WriteBytes(SitesFile, B, Err)) return false;
 	B.Reset();
 	TArray<FString> Named;
 	for (const TPair<FString, FVector2d>& S : Sites) if (Models.Contains(S.Key)) Named.Add(S.Key);
@@ -205,7 +199,7 @@ bool FHtsEnvGen::SaveLandmarkSites(const TArray<TPair<FString, FVector2d>>& Site
 		for (int32 I = 0; I < Named.Num(); ++I) { Put(B, " "); PutString(B, Named[I]); Put(B, ": "); PutString(B, Models[Named[I]]); Put(B, I + 1 < Named.Num() ? ",\n" : "\n"); }
 		Put(B, "}");
 	}
-	return Write(ModelsFile, B, Err);
+	return WriteBytes(ModelsFile, B, Err);
 }
 
 bool FHtsEnvGen::SaveLandmarkPlacements(const TArray<FHtsLandmarkPlacement>& Placed, const FString& File, FString& Err)
@@ -227,7 +221,7 @@ bool FHtsEnvGen::SaveLandmarkPlacements(const TArray<FHtsLandmarkPlacement>& Pla
 		}
 		Put(B, "]");
 	}
-	return Write(File, B, Err);
+	return WriteBytes(File, B, Err);
 }
 
 bool FHtsEnvGen::LoadLandmarkPlacements(const FString& File, TArray<FHtsLandmarkPlacement>& Out, FString& Err)

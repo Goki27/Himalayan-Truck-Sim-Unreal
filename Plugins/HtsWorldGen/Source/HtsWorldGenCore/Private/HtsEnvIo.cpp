@@ -1,11 +1,14 @@
 #include "HtsEnvGen.h"
 
 #include "HtsCarver.h"
+#include "HtsEnvJson.h"
 
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RapidJsonIncludes.h"
+
+using namespace HtsEnv;
 
 /** Reading the inputs of the environment generators: the r16 height files, the layer files of Data/Generated/<region>, the villages. */
 namespace
@@ -18,16 +21,6 @@ namespace
 		if (Bytes.Num() != Expected) { Err = FString::Printf(TEXT("%s has %d bytes, expected %lld (%d x %d x 2)"), *File, Bytes.Num(), Expected, Verts, Verts); return false; }
 		Out.SetNumUninitialized(static_cast<int64>(Verts) * Verts);
 		FMemory::Memcpy(Out.GetData(), Bytes.GetData(), Expected);                    // x86: little endian, as written by the plugin and Tools/kumaon/build_heightmap.py
-		return true;
-	}
-
-	/** Parses a JSON file in place; Bytes keeps the text alive as long as the document is used. */
-	bool ParseFile(const FString& File, TArray<uint8>& Bytes, rapidjson::Document& Doc, FString& Err)
-	{
-		if (!FFileHelper::LoadFileToArray(Bytes, *File)) { Err = FString::Printf(TEXT("cannot read %s"), *File); return false; }
-		Bytes.Add(0);
-		Doc.ParseInsitu(reinterpret_cast<char*>(Bytes.GetData()));
-		if (Doc.HasParseError()) { Err = FString::Printf(TEXT("%s: JSON error at byte %d"), *File, static_cast<int32>(Doc.GetErrorOffset())); return false; }
 		return true;
 	}
 
@@ -55,6 +48,7 @@ namespace
 
 bool FHtsEnvTerrain::Load(const FString& CarvedR16, const FString& BaseFile, FString& OutError)
 {
+	Carved.Reset(); Base.Reset();
 	if (!LoadR16(CarvedR16, Geo.LandscapeVerts, Carved, OutError)) return false;
 	if (BaseFile.IsEmpty()) return true;
 	if (BaseFile.EndsWith(TEXT(".npy"), ESearchCase::IgnoreCase)) return FHtsCarver::LoadNpyFloat32(BaseFile, Geo.LandscapeVerts, Base, OutError);
@@ -92,6 +86,7 @@ bool FHtsEnvLayers::LoadNpyU8(const FString& File, int32 Res, TArray<uint8>& Out
 bool FHtsEnvLayers::LoadAll(const FString& RoadsFile, const FString& Gen, const FString& VillagesFile, FString& OutError)
 {
 	if (!Roads.LoadJson(RoadsFile, OutError)) return false;
+	Places.Reset(); LandCover.Reset(); Rivers.Reset(); Lakes.Reset(); bHasLakes = false; Houses.Reset(); Landmarks.Reset();          // a second call replaces, it does not append
 	TArray<uint8> Bytes;
 	const FString PlacesFile = Gen / TEXT("kumaon_places.json");
 	if (FPaths::FileExists(PlacesFile))
@@ -150,7 +145,7 @@ bool FHtsEnvLayers::LoadAll(const FString& RoadsFile, const FString& Gen, const 
 	{
 		rapidjson::Document D;
 		if (!ParseFile(LandmarksFile, Bytes, D, OutError)) return false;
-		if (D.IsArray())
+		if (!D.IsArray()) { OutError = FString::Printf(TEXT("%s is not a list of landmarks"), *LandmarksFile); return false; }
 		{
 			for (const rapidjson::Value& E : D.GetArray())
 			{

@@ -3,6 +3,7 @@
 #include "Algo/Reverse.h"
 #include "Algo/StableSort.h"
 #include "HtsEnvCommon.h"
+#include "HtsEnvJson.h"
 #include "HtsJsonText.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -69,6 +70,8 @@ TArray<FVector2d> HtsEnv::Chaikin(const TArray<FVector2d>& In, int32 Rounds)
 
 TArray<FVector2d> HtsEnv::Resample(const TArray<FVector2d>& P, double Step, TArray<double>& OutS)
 {
+	OutS.Reset();
+	if (P.Num() == 0) return TArray<FVector2d>();
 	TArray<double> S;
 	S.Add(0.0);
 	for (int32 I = 1; I < P.Num(); ++I) S.Add(S.Last() + std::hypot(P[I].X - P[I - 1].X, P[I].Y - P[I - 1].Y));        // np.cumsum: left to right
@@ -175,15 +178,6 @@ namespace
 
 	FString Strip(const FString& S) { return S.TrimStartAndEnd(); }
 
-	/** Python's repr of a float that is not rounded (the river width): the shortest text that reads back as the same number, at least one decimal. */
-	void PutRepr(TArray<char>& B, double V)
-	{
-		char Buf[64];
-		const auto R = std::to_chars(Buf, Buf + sizeof(Buf), V, std::chars_format::fixed);
-		FString S = FString(static_cast<int32>(R.ptr - Buf), Buf);
-		if (!S.Contains(TEXT("."))) S += TEXT(".0");
-		HtsRoadBuildIoImpl::Put(B, TCHAR_TO_UTF8(*S));
-	}
 }
 
 bool FHtsEnvGen::BuildRivers(const FString& WaterJson, const FHtsGeoRef& Geo, const TArray<float>& BaseZ, TArray<FHtsRiver>& Out, FString& Err)

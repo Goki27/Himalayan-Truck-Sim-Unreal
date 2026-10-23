@@ -1,6 +1,8 @@
 #include "HtsEnvGen.h"
 
 #include "HtsEnvCommon.h"
+#include "HtsEnvJson.h"
+#include "HtsWorldGenCore.h"
 #include "HtsJsonText.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -38,6 +40,7 @@ namespace
 		if (Got <= 0) return S;
 		return FString(Got, reinterpret_cast<const TCHAR*>(Out.GetData()));
 #else
+		UE_LOG(LogHtsWorldGen, Warning, TEXT("places: no Unicode normalisation on this platform: the diacritics of Latin names are NOT folded (HtsEnvPlaces.cpp Nfkd)"));
 		return S;
 #endif
 	}
@@ -81,15 +84,6 @@ namespace
 		while (A < B && IsPySpace(S[A])) ++A;
 		while (B > A && IsPySpace(S[B - 1])) --B;
 		return S.Mid(A, B - A);
-	}
-
-	void PutRepr(TArray<char>& B, double V)
-	{
-		char Buf[64];
-		const auto R = std::to_chars(Buf, Buf + sizeof(Buf), V, std::chars_format::fixed);
-		FString S = FString(static_cast<int32>(R.ptr - Buf), Buf);
-		if (!S.Contains(TEXT("."))) S += TEXT(".0");
-		HtsRoadBuildIoImpl::Put(B, TCHAR_TO_UTF8(*S));
 	}
 
 	const TCHAR* GHq[] = { TEXT("dehradun"), TEXT("haridwar"), TEXT("new tehri"), TEXT("tehri"), TEXT("pauri"), TEXT("rudraprayag"), TEXT("gopeshwar"), TEXT("chamoli"), TEXT("uttarkashi"), TEXT("nainital"), TEXT("almora"),
