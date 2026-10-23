@@ -64,6 +64,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Mesher.JointGaps.bEnabled = !FParse::Param(*Params, TEXT("NoJointGaps"));
 	FParse::Value(*Params, TEXT("JointGapMin="), O.Mesher.JointGaps.MinGapM);
 	FParse::Value(*Params, TEXT("PadMaxArm="), O.Mesher.PadMaxArmM);
+	if (FParse::Param(*Params, TEXT("NoForkBands"))) O.Mesher.bForkBands = false;
+	if (FParse::Param(*Params, TEXT("NoPadWedge"))) O.Mesher.bPadWedge = false;
 	FParse::Value(*Params, TEXT("BendMinRadius="), O.Mesher.Bends.MinRadiusM[3]);
 	{ FString Fu; if (FParse::Value(*Params, TEXT("FurnitureOut="), Fu) && !Fu.IsEmpty()) O.FurnitureOut = FPaths::ConvertRelativePathToFull(Fu); }
 	O.Furniture.bEnabled = !FParse::Param(*Params, TEXT("NoFurniture"));

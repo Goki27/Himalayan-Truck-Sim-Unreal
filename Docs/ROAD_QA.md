@@ -38,6 +38,8 @@ Result on uk58: 0 holes and 0 steps on all road lanes; 308 samples on roads were
 | 8 | hole in a junction pad, island between arms | M05 pockets | heal fills holes up to 260 m2 | `junction_*` scenarios |
 | 9 | crossings without node or deck, rivers without deck | N13 N14 N16 | stacked legs, water decks, OSM bridges | `geometry_*`, `bridges_*` scenarios |
 | 10 | steps / cracks / overlaps at seams | M01 - M07 | seal bridges, strip cover; the rest is open (below) | `junction_*` scenarios |
+| 11 | road bands of two arms on top of each other beyond a pad (a fork whose arm bends away) | M04, `scratch/band_scan.py` | `ComputeTrims` fork bands (`-NoForkBands` shows the rule) | `junction_y_30deg`, `junction_tangent_branch`, `junction_hairpin_joint` |
+| 12 | bare wedge 1-5 m wide between two arms of a fork, 1.2 m or more below the road (a pit with vertical walls) | N26 (beside a deck), N27 (elsewhere) | `FHtsPadBuilder` wedge paving (`-NoPadWedge`) | `link_same_ref_steep`, `water_river_under_junction`, `terrain_rolling_noise` allow N26 |
 
 ## Open, stated honestly (uk58)
 N05 25 arms ending 30-42 m from their junction centre, N08 105 tapered ends, N12 637 bends (hairpins the 12 m shift cannot open: legs too close), N15 5 m of road in a lake, N20 / G07 OSM bridges (bridges session), G01 / G03 / G04 / G06 ground against roads, M01 - M07 mesh seams (hairline cracks, 0.5 m gaps, z-fighting overlaps of equal surfaces, folded triangles), N23 166 samples (low-clearance decks of stacked legs: the 1:19 squeeze puts the legs 2.8 - 3.7 m apart, a truck needs 4.5 m).

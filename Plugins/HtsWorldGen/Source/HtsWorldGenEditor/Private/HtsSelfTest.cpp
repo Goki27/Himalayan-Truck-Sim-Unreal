@@ -14,6 +14,8 @@ static bool GNoShield = false;          // -NoOpeningShield: the span openings c
 static bool GNoOsmBridges = false;      // -NoOsmBridges: build every scenario without the decks for OpenStreetMap bridges (the scenarios of that stage must fail then)
 static bool GNoStubLoops = false;       // -NoStubLoops: build every scenario without dropping the stub loops (the scenarios of that rule must fail then)
 static bool GNoGapCollapse = false;     // -NoGapCollapse: build every scenario without merging the junctions of a road that is too short between its pads (the scenarios of that rule must fail then)
+static bool GNoForkBands = false;       // -NoForkBands: build every scenario without the cut-back that parts the bands of two arms leaving a node at a small angle
+static bool GNoPadWedge = false;        // -NoPadWedge: build every scenario without paving the wedge between two arms where the ground in it lies far below the road
 static bool GNoRefLink = false;         // -NoRefLink: build every scenario without the broken-highway link and the ref rule of the plain link (a scenario of those stages must fail then: proves that they are what makes it pass)
 
 namespace HtsSelfTest
@@ -199,6 +201,8 @@ namespace HtsSelfTest
 		if (GNoOsmBridges) Opt.Mesher.OsmBridges.bEnabled = false;
 		if (GNoStubLoops) Opt.Mesher.Loops.bEnabled = false;
 		if (GNoGapCollapse) Opt.Mesher.Gaps.bEnabled = false;
+		if (GNoForkBands) Opt.Mesher.bForkBands = false;
+		if (GNoPadWedge) Opt.Mesher.bPadWedge = false;
 		if (GNoRefLink) { Opt.Mesher.Link.RefReachM = 0.0; Opt.Mesher.Link.RefMaxGrade = 0.0; }
 		Opt.bCheck = true;
 		Opt.bKeepGround = true;                               // the acceptance tests and the defect register, no files
@@ -349,6 +353,8 @@ namespace
 		GNoOsmBridges = FParse::Param(*Params, TEXT("NoOsmBridges"));
 		GNoStubLoops = FParse::Param(*Params, TEXT("NoStubLoops"));
 		GNoGapCollapse = FParse::Param(*Params, TEXT("NoGapCollapse"));
+		GNoForkBands = FParse::Param(*Params, TEXT("NoForkBands"));
+		GNoPadWedge = FParse::Param(*Params, TEXT("NoPadWedge"));
 		const bool bList = FParse::Param(*Params, TEXT("List")), bNoTransforms = FParse::Param(*Params, TEXT("NoTransforms")), bVerbose = FParse::Param(*Params, TEXT("Verbose"));
 		int32 FuzzCount = 6;
 		FParse::Value(*Params, TEXT("Fuzz="), FuzzCount);

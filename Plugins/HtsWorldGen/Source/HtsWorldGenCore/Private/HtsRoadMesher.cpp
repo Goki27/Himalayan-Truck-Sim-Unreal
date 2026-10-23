@@ -85,10 +85,10 @@ FString FHtsMesherStats::ToString() const
 		Strips, PoorStrips, StripTris, PadsBuilt, Pads, PadTris, PadsRetried, PadsEarClipped, PadHolesPlugged, Linked, RefLink.Linked, DeadEndPads, Widened, StackDecks, Duplicates, Snapped, Bridged, StubsDropped, Fillets, Nodes, Contracted, Collapsed, BendsMerged, Trimmed, TrimmedMetres, JointsSquared, CornerJoints, Tips, TipTris, Loops, Bridges, Tunnels, StructTris, Seconds);
 }
 
-void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims)
+void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims, bool bBands)
 {
 	OutTrims.Reset();
-	struct FArm { double Ang, H, Dist; int32 Uid, Side; };
+	struct FArm { double Ang, H, Dist; int32 Uid, Side; FVector2d E, U; bool bDir; };
 	for (const FHtsJunction& J : Net.Junctions)
 	{
 		if (IsStructureJoint(Net, J)) continue;                                   // the roads meet end to end there: nothing is cut back
@@ -108,6 +108,8 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 			double Dist = V.Size();
 			if (Dist > Options.PadMaxArmM) continue;
 			double ArmAng = FMath::Atan2(V.Y, V.X);                                  // the direction the arm leaves the node in: taken from the road below (an arm that ends exactly at the node has no offset to take it from)
+			FVector2d Ud(1, 0);                                                      // the direction of the road beyond its end (the first 6 m), for the fork rule below
+			bool bHaveDir = false;
 			// an arm whose road runs on past the node (the node lies ahead of the road's end, along the road) is cut back by that much more: its first metres belong to the pad
 			{
 				double Acc = 0.0;
@@ -120,12 +122,13 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 				if (UL > 1e-6)
 				{
 					U /= UL;
+					Ud = U; bHaveDir = true;
 					if (bPortalJunction || (Options.bTrueArmAngle && V.Size() < 2.0)) ArmAng = FMath::Atan2(U.Y, U.X);        // the direction of the end from the node means nothing when the end lies on the node
 					const double Along = FVector2d::DotProduct(FVector2d(J.X, J.Y) - HtsXy(E), U);
 					if (Along > 1.0) Dist = -Along;
 				}
 			}
-			Arms.Add({ ArmAng, FHtsRoadClasses::Get(R.Cls).Shoulder + R.Width * 0.5, Dist, A.Uid, A.Side });
+			Arms.Add({ ArmAng, FHtsRoadClasses::Get(R.Cls).Shoulder + R.Width * 0.5, Dist, A.Uid, A.Side, HtsXy(E), Ud, bHaveDir });
 		}
 		const int32 N = Arms.Num();
 		if (N < 2) continue;
@@ -145,9 +148,32 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 				Need[(k + 1) % N] = FMath::Max(Need[(k + 1) % N], Dn);
 			}
 		}
+		// two arms that leave the node at a small angle: the model above takes each arm as the straight line from the node to its end, which under-cuts roads that bend (a viaduct that swings away from
+		// the node: chord angle 75 degrees, real directions 31, producer 2026-10-22, the bridge end at 1562 / 2306). Their bands stayed on top of each other beyond the pad (3,174 junctions of the Uttarakhand
+		// map, 753 by more than 2 m). The real directions beyond the ends decide: both arms are cut back until the distance between their centre lines reaches the sum of the half widths.
+		TArray<double> Bands;
+		Bands.Init(0.0, N);
+		if (bBands && Options.bForkBands)
+		{
+			for (int32 a = 0; a < N; ++a) for (int32 b = a + 1; b < N; ++b)
+			{
+				const FArm &A = Arms[a], &B = Arms[b];
+				if (!A.bDir || !B.bDir) continue;
+				const double Cs = FVector2d::DotProduct(A.U, B.U);
+				if (Cs > 0.99 || Cs < 0.766) continue;                        // only forks (under 40 degrees): (nearly) parallel arms are a matter of duplicate roads, and from 40 degrees on the chord model above holds; star junctions stay as they were
+				const FVector2d D = A.E - B.E, W = A.U - B.U;
+				const double H = A.H + B.H + 0.5;                          // half a metre of ground between the two bands: rows that touch leave slivers in the pad
+				const double Q = FVector2d::DotProduct(W, W), P = FVector2d::DotProduct(D, W), C = FVector2d::DotProduct(D, D) - H * H;
+				const double Disc = P * P - Q * C;
+				if (Q < 1e-9 || Disc <= 0.0) continue;                       // the centre lines never come closer than the half widths
+				const double S1 = (-P - FMath::Sqrt(Disc)) / Q, S2 = (-P + FMath::Sqrt(Disc)) / Q;
+				if (S1 > 0.0 || S2 <= 0.0) continue;                         // the bands do not overlap at the ends (or only where the roads cross later)
+				Bands[a] = FMath::Max(Bands[a], S2); Bands[b] = FMath::Max(Bands[b], S2);
+			}
+		}
 		for (int32 k = 0; k < N; ++k)
 		{
-			const double Extra = Need[k] - Arms[k].Dist;
+			const double Extra = FMath::Max(Need[k] - Arms[k].Dist, Bands[k]);
 			if (Extra > 0.3) OutTrims.Add(TPair<int32, int32>(Arms[k].Uid, Arms[k].Side), FMath::Min(Extra, Options.ExtraMaxM));
 		}
 	}

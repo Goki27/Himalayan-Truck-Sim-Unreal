@@ -246,6 +246,7 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 					for (int32 i = 0; i + 2 < S.Value.Num(); i += 3)
 					{
 						const FVector3d &A = C->P[S.Value[i]], &B = C->P[S.Value[i + 1]], &D = C->P[S.Value[i + 2]];
+						if (X < FMath::Min3(A.X, B.X, D.X) - 0.02 || X > FMath::Max3(A.X, B.X, D.X) + 0.02 || Y < FMath::Min3(A.Y, B.Y, D.Y) - 0.02 || Y > FMath::Max3(A.Y, B.Y, D.Y) + 0.02) continue;
 						const double Den = (B.X - A.X) * (D.Y - A.Y) - (B.Y - A.Y) * (D.X - A.X);
 						if (FMath::Abs(Den) < 1e-9) continue;
 						const double L1 = ((X - A.X) * (D.Y - A.Y) - (Y - A.Y) * (D.X - A.X)) / Den, L2 = ((B.X - A.X) * (Y - A.Y) - (B.Y - A.Y) * (X - A.X)) / Den, L0 = 1.0 - L1 - L2;
@@ -276,6 +277,79 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			if (bHole) H.Hit(FVector3d(J.X, J.Y, J.Z), FString::Printf(TEXT("the two roads of this joint (%d and %d) end %.1f m apart and no road surface lies between them (a hole with a dead end on each side)"), A.Uid, B.Uid, Gap), A.Uid, Gap);
 		}
 		Finish(Out, Q, TEXT("N22"), TEXT("network"), TEXT("the two road ends of every joint are joined by road surface (no hole between a deck end and the road)"), H.Count, 0, TEXT("joints"), false, H, 2, TEXT("joint_gap"));
+
+		// a fork leaves a wedge of bare ground between two neighbouring arms. Where the ground in the wedge lies well below the road (the carve opens the ground under a deck, an embankment does not
+		// reach into a narrow wedge) the wedge is a pit with vertical walls (producer, 2026-10-22, the bridge end at 1562 / 2306). N26 checks the forks of decks, N27 the other forks.
+		if (In.Ground && In.Ground->IsValid())
+		{
+			FHits Hd, Ho;
+			auto ArmAt = [&](const FHtsRoad& R, int32 Side, double Dist, FVector3d& OutP, FVector2d& OutT)
+			{
+				const int32 N = R.Pts.Num();
+				double Acc = 0.0;
+				OutP = Side == 0 ? R.Pts.Last() : R.Pts[0];
+				OutT = FVector2d(1, 0);
+				for (int32 k = 0; k + 1 < N; ++k)
+				{
+					const FVector3d& A = Side == 0 ? R.Pts[k] : R.Pts[N - 1 - k];
+					const FVector3d& B = Side == 0 ? R.Pts[k + 1] : R.Pts[N - 2 - k];
+					const double Len = FVector2d::Distance(HtsXy(A), HtsXy(B));
+					if (Len < 1e-6) continue;
+					OutT = (HtsXy(B) - HtsXy(A)) / Len;
+					if (Acc + Len >= Dist) { OutP = A + (B - A) * ((Dist - Acc) / Len); return; }
+					Acc += Len;
+				}
+			};
+			struct FForkArm { double Ang; int32 Road; int32 Side; };
+			for (const FHtsJunction& J : Net.Junctions)
+			{
+				if (J.Arms.Num() < 2 || J.bDeadEnd) continue;
+				TArray<FForkArm> Arms;
+				for (const FHtsJunctionArm& A : J.Arms)
+				{
+					const int32 Ri = Net.FindRoad(A.Uid);
+					if (Ri == INDEX_NONE || Net.Roads[Ri].Pts.Num() < 2) continue;
+					FVector3d P3; FVector2d T;
+					ArmAt(Net.Roads[Ri], A.Side, 8.0, P3, T);
+					Arms.Add({ FMath::Atan2(T.Y, T.X), Ri, A.Side });
+				}
+				Arms.Sort([](const FForkArm& X, const FForkArm& Y) { return X.Ang < Y.Ang; });
+				const int32 NA = Arms.Num();
+				for (int32 q = 0; q < NA && NA >= 2; ++q)
+				{
+					const FForkArm &A = Arms[q], &B = Arms[(q + 1) % NA];
+					if (NA == 2 && q == 1) break;
+					double Gap = B.Ang - A.Ang;
+					if (Gap <= 0.0) Gap += 2.0 * PI;
+					if (Gap > FMath::DegreesToRadians(100.0)) continue;
+					const FHtsRoad &Ra = Net.Roads[A.Road], &Rb = Net.Roads[B.Road];
+					const double Ha = HalfOfRoad(Ra), Hb = HalfOfRoad(Rb);
+					bool bHit = false;
+					double Wd = 0.0, Dp = 0.0;
+					FVector3d At = FVector3d::ZeroVector;
+					for (double D = 3.0; D <= 30.0 && !bHit; D += 1.5)
+					{
+						FVector3d Pa, Pb; FVector2d Ta, Tb;
+						ArmAt(Ra, A.Side, D, Pa, Ta);
+						ArmAt(Rb, B.Side, D, Pb, Tb);
+						const FVector2d Ea = HtsXy(Pa) + FVector2d(-Ta.Y, Ta.X) * Ha, Eb = HtsXy(Pb) - FVector2d(-Tb.Y, Tb.X) * Hb;      // the outer edges that face each other
+						const double W = FVector2d::Distance(Ea, Eb);
+						if (W < 1.0 || W > 5.5) continue;
+						const FVector2d M = 0.5 * (Ea + Eb);
+						const double Zr = 0.5 * (Pa.Z + Pb.Z);
+						const double Depth = Zr - In.Ground->At(M.X, M.Y);
+						if (Depth < 1.2) continue;
+						if (Covered(M.X, M.Y, Zr)) continue;
+						bHit = true; Wd = W; Dp = Depth; At = FVector3d(M.X, M.Y, Zr);
+					}
+					if (!bHit) continue;
+					const bool bDeck = Ra.bBridge || Rb.bBridge;
+					(bDeck ? Hd : Ho).Hit(At, FString::Printf(TEXT("the wedge between roads %d and %d at this fork is %.1f m wide, bare, and %.1f m below the road (a pit with vertical walls)"), Ra.Uid, Rb.Uid, Wd, Dp), Ra.Uid, Wd);
+				}
+			}
+			Finish(Out, Q, TEXT("N26"), TEXT("network"), TEXT("no bare wedge (under 5.5 m wide) beside a deck at a fork lies 1.2 m or more below the road"), Hd.Count, 0, TEXT("wedges"), false, Hd, 2, TEXT("gore_pit"));
+			Finish(Out, Q, TEXT("N27"), TEXT("network"), TEXT("(note) no bare wedge (under 5.5 m wide) at any other fork lies 1.2 m or more below the road"), Ho.Count, 0, TEXT("wedges"), false, Ho, 1, TEXT("gore_pit_other"));
+		}
 	}
 	if (In.Mesh)
 	{

@@ -26,6 +26,7 @@ namespace
 	constexpr double SkirtMinM = 0.6, SkirtMaxM = 24.0;       // (a pad above a drop that the carve does not fill - a span pad - needs a deep wall)
 	constexpr double HoleFillM2 = 60.0;         // holes of the pad outline smaller than this (m2) are filled
 	constexpr double SealM = 0.9;                // roads this close to a pad (m) are reached by it: no slit between them
+	constexpr double GoreMaxGapM = 6.0, GoreMaxLenM = 14.0, GoreMaxAngleDeg = 100.0, GoreMinDepthM = 1.2;     // the wedge between two arms is paved on while their outer edges are closer than this, up to this far from the rows, where the ground in it lies this far below the road
 
 	struct FArm
 	{
@@ -596,6 +597,41 @@ namespace
 		Ring = MoveTemp(Out);
 	}
 
+	/** The point at arc length S along an open path and the unit tangent there (the end of the path when S runs past it). */
+	void PathAt(const TArray<FVector2d>& Path, double S, FVector2d& OutP, FVector2d& OutT)
+	{
+		OutP = Path.Num() ? Path.Last() : FVector2d(0, 0);
+		OutT = FVector2d(1, 0);
+		double Acc = 0.0;
+		for (int32 i = 0; i + 1 < Path.Num(); ++i)
+		{
+			const FVector2d E = Path[i + 1] - Path[i];
+			const double Len = E.Size();
+			if (Len < 1e-9) continue;
+			OutT = E / Len;
+			if (Acc + Len >= S) { OutP = Path[i] + OutT * (S - Acc); return; }
+			Acc += Len;
+		}
+	}
+
+	/** True when no two edges of the ring (not neighbours) cross: the paving ring along two curved roads may fold over itself where they bend towards each other. */
+	bool RingIsSimple(const TArray<FVector2d>& R)
+	{
+		const int32 N = R.Num();
+		auto Cr = [](const FVector2d& A, const FVector2d& B, const FVector2d& C) { return (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X); };
+		for (int32 i = 0; i < N; ++i)
+		{
+			for (int32 j = i + 2; j < N; ++j)
+			{
+				if (i == 0 && j == N - 1) continue;
+				const FVector2d &A = R[i], &B = R[(i + 1) % N], &C = R[j], &D = R[(j + 1) % N];
+				if (Cr(A, B, C) * Cr(A, B, D) < 0.0 && Cr(C, D, A) * Cr(C, D, B) < 0.0) return false;
+			}
+		}
+		return true;
+	}
+
+
 	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, const TArray<FHtsStrip>& Strips, const TMap<FIntPoint, TArray<int32>>& StripGrid, FPadResult& Out)
 	{
 		const bool bDbg = WantDebug(J);
@@ -609,7 +645,7 @@ namespace
 		if (J.bDeadEnd) CoreR = FMath::Max(CoreR, J.CoreR);                          // the turning area of a dead end is a disc wider than the road
 
 		TArray<FGeneralPolygon2d> Stubs, Spill;
-		TArray<TArray<FVector2d>> Inwards;
+		TArray<TArray<FVector2d>> Inwards, Outwards;
 		for (const FArm& A : Arms)
 		{
 			TArray<FVector2d> In, OutW;
@@ -623,6 +659,7 @@ namespace
 			}
 			StubRing(A, In, C0, Stubs);
 			Inwards.Add(In);
+			Outwards.Add(OutW);
 		}
 		// the wedge between two neighbouring arms (node, the corner of one row, the corner of the next one) is paved up to the rows: no sliver of bare ground is left where two roads leave side by side
 		{
@@ -648,6 +685,39 @@ namespace
 				if (FVector2d::Distance(CA, CB) > 9.0) continue;
 				TArray<FVector2d> Ring = { FVector2d(0, 0), (CA - C0) * CM, (CB - C0) * CM };
 				AddRing(Ring, Stubs);
+				// the wedge goes on along the two roads while their outer edges are closer than GoreMaxGapM, where the ground in it lies below the road: the bare wedge beside a fork was a pit with vertical walls
+				// (acceptance N26 beside a deck, N27 elsewhere: 877 forks on the Uttarakhand map, producer 2026-10-22, the bridge end at 1562 / 2306)
+				const int32 Ia = Order[q].Idx, Ib = Order[(q + 1) % N].Idx;
+				if (Opt.bPadWedge && Gap <= FMath::DegreesToRadians(GoreMaxAngleDeg) && Ground && Ground->IsValid() && Outwards.IsValidIndex(Ia) && Outwards.IsValidIndex(Ib) && Outwards[Ia].Num() >= 2 && Outwards[Ib].Num() >= 2)
+				{
+					auto Sign = [&](const TArray<FVector2d>& Path, const FVector2d& Corner)
+					{
+						const FVector2d T0 = (Path[1] - Path[0]).GetSafeNormal();
+						return FVector2d::DotProduct(Corner - Path[0], FVector2d(-T0.Y, T0.X)) >= 0.0 ? 1.0 : -1.0;
+					};
+					const double Sa = Sign(Outwards[Ia], CA), Sb = Sign(Outwards[Ib], CB);
+					TArray<FVector2d> EdgeA, EdgeB;
+					bool bPit = false;
+					for (double S = 2.0; S <= GoreMaxLenM + 1e-6; S += 2.0)
+					{
+						FVector2d Pa, Ta, Pb, Tb;
+						PathAt(Outwards[Ia], S, Pa, Ta);
+						PathAt(Outwards[Ib], S, Pb, Tb);
+						const FVector2d Ea = Pa + FVector2d(-Ta.Y, Ta.X) * (Sa * A.Half), Eb = Pb + FVector2d(-Tb.Y, Tb.X) * (Sb * B.Half);     // exactly on the outer edge of the roads: the footprints of the strips are cut out afterwards, and an inset left slivers of a few cm in the pad (a non-manifold edge at a five-arm node)
+						EdgeA.Add(Ea); EdgeB.Add(Eb);
+						const FVector2d Mid = 0.5 * (Ea + Eb);
+						if (J.Z - Ground->At(Mid.X, Mid.Y) >= GoreMinDepthM) bPit = true;
+						if (FVector2d::Distance(Ea, Eb) >= GoreMaxGapM) break;
+					}
+					if (bPit)
+					{
+						TArray<FVector2d> Gore = { FVector2d(0, 0), (CA - C0) * CM };
+						for (const FVector2d& E : EdgeA) Gore.Add((E - C0) * CM);
+						for (int32 k = EdgeB.Num() - 1; k >= 0; --k) Gore.Add((EdgeB[k] - C0) * CM);
+						Gore.Add((CB - C0) * CM);
+						if (RingIsSimple(Gore)) AddRing(Gore, Stubs);
+					}
+				}
 			}
 		}
 		Band({ FVector2d(0, 0), FVector2d(2.0, 0) }, CoreR * CM, EPolygonOffsetEndType::Round, EPolygonOffsetJoinType::Round, Stubs);

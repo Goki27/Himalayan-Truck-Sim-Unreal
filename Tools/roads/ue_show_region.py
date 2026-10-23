@@ -1,5 +1,5 @@
 """Leaves the open editor in a light, useful state after a road update: unloads every World Partition actor farther than R from the
-chosen spot (the whole map loaded is 30 GB and makes the editor crawl), keeps the region around the spot loaded, and saves nothing.
+chosen spot (the whole map loaded is 30 GB and makes the editor crawl) except the terrain, which stays loaded everywhere (the far mountains and their snow), keeps the region around the spot loaded, and saves nothing.
 Settings from Data/Generated/ue_show_args.json: {"cx": game m, "cy": game m, "r": game m (default 1500)}.
 Usage: python Tools/kumaon/ue_run.py Tools/roads/ue_show_region.py"""
 import collections, json, os, unreal
@@ -18,7 +18,8 @@ keep, drop = [], []
 for d in wp.get_actor_descs():
     b = d.bounds
     nx = min(max(CX, b.min.x), b.max.x); ny = min(max(CY, b.min.y), b.max.y)
-    (keep if (nx - CX) ** 2 + (ny - CY) ** 2 <= R * R else drop).append(d.guid)
+    terrain = d.native_class.get_name() in ('Landscape', 'LandscapeStreamingProxy')            # the whole terrain stays loaded (257 actors): the far mountains and their snow are part of the view
+    (keep if terrain or (nx - CX) ** 2 + (ny - CY) ** 2 <= R * R else drop).append(d.guid)
 print('actors: %d near (%.0f, %.0f) within %.1f km, %d farther away' % (len(keep), args['cx'], args['cy'], R / 100000.0, len(drop)))
 if hasattr(wp, 'unload_actors'):
     wp.unload_actors(drop)

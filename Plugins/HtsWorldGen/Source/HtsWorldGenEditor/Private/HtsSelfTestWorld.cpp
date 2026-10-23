@@ -420,7 +420,7 @@ HTS_SCENARIO(link_same_ref_steep)
 	AddRoad3(Sc, 2, 0, 7.2, Cross);
 	Road(Sc, 1).Ref = TEXT("NH9");
 	Road(Sc, 2).Ref = TEXT("NH 9");
-	Sc.AllowFail = { TEXT("N06"), TEXT("N10"), TEXT("N12"), TEXT("N19"), TEXT("G01"), TEXT("G03"), TEXT("M04"), TEXT("M08"), TEXT("M07"), TEXT("M03") };
+	Sc.AllowFail = { TEXT("N06"), TEXT("N10"), TEXT("N12"), TEXT("N19"), TEXT("G01"), TEXT("G03"), TEXT("M04"), TEXT("M08"), TEXT("M07"), TEXT("M03"), TEXT("N26") };       // N26: the 22 m steep link leaves a pit beside its deck
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
 	{
 		ExpectAtLeast(C, S, TEXT("the highway end joins the highway beside it by the steeper link"), R.MeshStats.Link.RefLinked, 1);
@@ -573,6 +573,6 @@ HTS_SCENARIO(water_river_under_junction)
 	Rv.Name = TEXT("test river"); Rv.Width = 8.0;
 	Rv.Pts = { FVector3d(-250, 12, 100.2), FVector3d(250, 12, 100.2) };               // the river runs along the highway and under the side road
 	Sc.Inputs.Rivers.Add(Rv);
-	Sc.AllowFail = { TEXT("M08") };                                                 // the side road dips to the water level beside its junction: a few steep triangles
+	Sc.AllowFail = { TEXT("M08"), TEXT("N26") };                                    // the side road dips to the water level beside its junction: a few steep triangles; the river bed lies far below the deck there (N26)
 	return Sc;
 }

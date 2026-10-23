@@ -32,6 +32,8 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	double PadMaxArmM = 30.0;                // an arm whose end row lies farther than this from the pad centre is not part of the pad
 	bool bTrueArmAngle = true;               // the cut-back of an arm uses the direction the road really leaves the node in (false: the direction of the end from the node, which is 0 for every road that ends at it and cut back about half of the arms by the full ExtraMaxM)
 	double ExtraMaxM = 24.0;                 // the most a road is cut back from its pad
+	bool bForkBands = true;                  // two arms that leave a node at a small angle are cut back until their bands part, measured on the real directions of the roads beyond their ends (the chord model under-cuts bending arms: 3,174 junctions of the Uttarakhand map kept bands on top of each other)
+	bool bPadWedge = true;                   // the wedge between two neighbouring arms is paved on along the two roads where the ground in it lies well below the road (a pit with vertical walls: acceptance N26 beside a deck, N27 at other forks)
 	double LoopMaxM = 25.0;                  // a road whose two ends are arms of one pad and that is shorter than this is a stub loop of the data: no mesh (main roads: LoopMainMaxM)
 	double LoopMainMaxM = 8.0;
 	bool bStructures = true;                 // bridge decks (piers, rails), tunnels
@@ -152,8 +154,8 @@ struct HTSWORLDGENCORE_API FHtsMeshedStrips
 class HTSWORLDGENCORE_API FHtsRoadMesher
 {
 public:
-	/** Cut-back (m) of every pad arm, keyed by (road uid, side): see Tools/roads/gen_roads.py mouth_trims. */
-	static void ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims);
+	/** Cut-back (m) of every pad arm, keyed by (road uid, side): see Tools/roads/gen_roads.py mouth_trims. bBands: the fork rule (Options.bForkBands) applies; the gap collapse leaves it out, it must not change the topology. */
+	static void ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOptions& Options, TMap<TPair<int32, int32>, double>& OutTrims, bool bBands = true);
 
 	/** The network as the mesher uses it: duplicates dropped, road ends turned into nodes (micro roads contracted), short connectors collapsed, plain bends merged into through roads. */
 	static void PrepareNetwork(const FHtsRoadNetwork& In, const FHtsMesherOptions& Options, FHtsRoadNetwork& Out, FHtsMesherStats* Stats = nullptr);
