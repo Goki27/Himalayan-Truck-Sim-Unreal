@@ -176,9 +176,9 @@ Needs: the editor open on the Kumaon map with remote Python on, the laptop awake
    - `-Task=Guard` -> `uk_out/<guard>` (10-20 s).
 2. `chain4.sh` only: `python -I Tools/roads/gen_sign_manifest.py --region uttarakhand --tag <road> --out scratch/signs_test_<road>` in the background (8-9 min idle, 40+ min while other jobs run; CPU bound).
 3. A per-run copy `overnight_after_pipeline_<road>.sh` of `overnight_after_pipeline.sh` (the chain makes it with `sed`, which points its waiting line at a fake "done" log: run the chain scripts, not this file). It does:
-   - `env_after_roads2.sh <road> <bld> <guard>` (2 min; log `env_<road>.log`, ends `env after roads done`): guard A (houses against boards / gantries, `uk_out/<guard>_a`)
+   - `env_after_roads3.sh <road> <bld> <guard>` (1 min, no Python since 2026-10-24; log `env_<road>.log`, ends `env after roads done`; `env_after_roads2.sh` is the old Python version): guard A (houses against boards / gantries, `uk_out/<guard>_a`)
      -> install the houses (`Data/Regions/uttarakhand/villages_instances.json`; first time a backup `villages_instances_old_python.json`) and the prepared network (`kumaon_roads_prepared.json`)
-     -> `r16_to_npy.py` (final ground -> `kumaon_carved_z.npy`) -> `build_biome.py`, `build_ground.py`, `build_forest.py --r16`, `build_rocks.py --r16 --big 3.5 --small 12` (they keep clear of the houses)
+     -> `-Task=BuildEnv -R16=<final ground> -Base=kumaon_base_z.npy -Big=3.5 -Small=12` (biome, ground, forest and rocks in C++, 11 s; they keep clear of the houses; `-Task=EnvSelfTest` is its test, `-Task=EnvCompare` compares two runs)
      -> guard B (trees, rocks, `uk_out/<guard>_b`) -> install forest / rocks (the old ones stay as `*_prebuild`).
    - Editor clean: `retry_ue.sh ../scratch/ue_clean_env_actors.py 3000` (1 min; log `clean_<road>.log`). THE RULE: it loads EVERY World Partition actor and destroys all actors of the folders
      Villages, VillageWalls, Forest, Rocks, Roads_Furniture, Roads_Generated (so the road and furniture cells must be imported again: never run it alone).

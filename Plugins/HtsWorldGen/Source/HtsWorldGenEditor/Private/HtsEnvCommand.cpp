@@ -1,0 +1,285 @@
+#include "HtsEnvGen.h"
+#include "HtsWorldGenCommandlet.h"
+#include "HtsWorldGenSettings.h"
+#include "HtsWorldGenCore.h"
+#include "HAL/FileManager.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+
+/**
+ * -Task=BuildEnv -Roads=<kumaon_roads_prepared.json> -R16=<carved.r16> [-Steps=biome,ground,forest,rocks] [-Base=<kumaon_base_z.npy>] [-Gen=<Data/Generated/region>] [-Regions=<Data/Regions/region>]
+ *                [-Villages=<villages_instances.json>] [-Out=<folder>] [-Conifer=190] [-Broadleaf=150] [-Big=6] [-Small=34] [-Res=4096]
+ * The environment data of a map in C++ (the producer's rule: no Python): Out/kumaon_biome.png, kumaon_ground.png, forest/forest_<i>_<j>.json, rocks/rocks_<big|small>_<i>_<j>.json and the reports.
+ * Replaces r16_to_npy.py + build_biome.py + build_ground.py + build_forest.py + build_rocks.py of Tools/kumaon (the chain scratch/env_after_roads2.sh).
+ * -Task=EnvSelfTest [-Work=<folder>]: the unit, integration and break tests on small synthetic landscapes.
+ * -Task=EnvCompare -RefGen=<folder> -NewGen=<folder> [-RefForest=<folder> -NewForest=<folder>] [-RefRocks=<folder> -NewRocks=<folder>]: the output of this code against the output of the Python tools.
+ */
+namespace
+{
+	bool SavePng(const FHtsEnvImage& Img, const FString& File, FString& Err)
+	{
+		IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		const TSharedPtr<IImageWrapper> W = Module.CreateImageWrapper(EImageFormat::PNG);
+		if (!W.IsValid() || !W->SetRaw(Img.Px.GetData(), Img.Px.Num(), Img.W, Img.H, ERGBFormat::RGBA, 8)) { Err = TEXT("the PNG writer refused the image ") + File; return false; }
+		const TArray64<uint8>& Data = W->GetCompressed(0);
+		if (Data.Num() == 0) { Err = TEXT("the PNG writer made nothing for ") + File; return false; }
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+		if (!FFileHelper::SaveArrayToFile(Data, *File)) { Err = TEXT("cannot write ") + File; return false; }
+		return true;
+	}
+
+	bool LoadPng(const FString& File, FHtsEnvImage& Img, FString& Err)
+	{
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *File)) { Err = TEXT("cannot read ") + File; return false; }
+		IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		const TSharedPtr<IImageWrapper> W = Module.CreateImageWrapper(EImageFormat::PNG);
+		TArray64<uint8> Raw;
+		if (!W.IsValid() || !W->SetCompressed(Bytes.GetData(), Bytes.Num()) || !W->GetRaw(ERGBFormat::RGBA, 8, Raw)) { Err = File + TEXT(" is not a PNG that can be read"); return false; }
+		Img.W = W->GetWidth(); Img.H = W->GetHeight(); Img.C = 4;
+		Img.Px.SetNumUninitialized(static_cast<int32>(Raw.Num()));
+		FMemory::Memcpy(Img.Px.GetData(), Raw.GetData(), Raw.Num());
+		return true;
+	}
+
+	/** Writes the blocks of a run as <Prefix><i>_<j>.json after the old files of that kind were removed. */
+	bool WriteBlocks(const FHtsEnvInstances& In, const FString& Folder, const FString& Prefix, FString& Err)
+	{
+		IFileManager::Get().MakeDirectory(*Folder, true);
+		TArray<FString> Old;
+		IFileManager::Get().FindFiles(Old, *(Folder / (Prefix + TEXT("*.json"))), true, false);
+		for (const FString& F : Old) IFileManager::Get().Delete(*(Folder / F));
+		for (const TPair<FIntPoint, FHtsInstanceFile>& B : In.Blocks)
+			if (!FHtsEnvGen::SaveBlock(B.Value, Folder / FString::Printf(TEXT("%s%d_%d.json"), *Prefix, B.Key.X, B.Key.Y), Err)) return false;
+		return true;
+	}
+
+	FString PerMeshJson(const FHtsEnvInstances& In)
+	{
+		TArray<FString> Names;
+		In.PerMesh.GetKeys(Names);
+		Names.Sort();
+		FString S;
+		for (const FString& N : Names) S += FString::Printf(TEXT("%s\"%s\": %lld"), S.IsEmpty() ? TEXT("") : TEXT(", "), *N, In.PerMesh[N]);
+		return S;
+	}
+
+	int32 BuildEnvMain(const FString& Params)
+	{
+		const UHtsWorldGenSettings* Settings = GetDefault<UHtsWorldGenSettings>();
+		FString Gen = Settings ? Settings->GeneratedFolder() : FString(), Regions = Settings ? Settings->RegionsFolder() : FString();
+		FString Roads, R16, Base, Villages, Out, Steps = TEXT("biome,ground,forest,rocks");
+		FParse::Value(*Params, TEXT("Gen="), Gen);
+		FParse::Value(*Params, TEXT("Regions="), Regions);
+		FParse::Value(*Params, TEXT("Roads="), Roads);
+		FParse::Value(*Params, TEXT("R16="), R16);
+		FParse::Value(*Params, TEXT("Base="), Base);
+		FParse::Value(*Params, TEXT("Villages="), Villages);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Steps="), Steps);
+		if (Out.IsEmpty()) Out = Gen;
+		if (Base.IsEmpty()) Base = Gen / TEXT("kumaon_base_z.npy");
+		if (Villages.IsEmpty()) Villages = Regions / TEXT("villages_instances.json");
+		if (Roads.IsEmpty()) Roads = Gen / TEXT("kumaon_roads_prepared.json");
+		if (R16.IsEmpty()) R16 = Gen / TEXT("kumaon_carved.r16");
+		FHtsForestOptions Forest;
+		FHtsRockOptions Rocks;
+		int32 Res = 4096;
+		FParse::Value(*Params, TEXT("Conifer="), Forest.ConiferPerHa);
+		FParse::Value(*Params, TEXT("Broadleaf="), Forest.BroadleafPerHa);
+		FParse::Value(*Params, TEXT("Big="), Rocks.BigPerHa);
+		FParse::Value(*Params, TEXT("Small="), Rocks.SmallPerKm);
+		FParse::Value(*Params, TEXT("Res="), Res);
+		TArray<FString> Step;
+		Steps.ParseIntoArray(Step, TEXT(","));
+		const bool bBiome = Step.Contains(TEXT("biome")), bGround = Step.Contains(TEXT("ground")), bForest = Step.Contains(TEXT("forest")), bRocks = Step.Contains(TEXT("rocks"));
+		if (!bBiome && !bGround && !bForest && !bRocks) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: -Steps=<biome,ground,forest,rocks> names no known step: %s"), *Steps); return 2; }
+
+		const double T0 = FPlatformTime::Seconds();
+		FString Err;
+		FHtsEnvTerrain Terrain;
+		if (!Terrain.Load(R16, (bBiome || bGround) ? Base : FString(), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: %s"), *Err); return 3; }
+		FHtsEnvLayers Layers;
+		Layers.Res = Res;
+		if (!Layers.LoadAll(Roads, Gen, Villages, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: %s"), *Err); return 3; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("env: heights %s, %d roads, %d junctions, %d places, land cover %s, %d rivers, %d lakes, %d houses, %d landmarks (%.0f s)"), *R16, Layers.Roads.Roads.Num(), Layers.Roads.Junctions.Num(), Layers.Places.Num(),
+			Layers.LandCover.Num() ? TEXT("yes") : TEXT("no"), Layers.Rivers.Num(), Layers.Lakes.Num(), Layers.Houses.Num(), Layers.Landmarks.Num(), FPlatformTime::Seconds() - T0);
+
+		FHtsEnvImage Biome, Ground;
+		FString Report;
+		if (bBiome)
+		{
+			if (!FHtsEnvGen::Biome(Terrain, Layers, Biome, Report, Err) || !SavePng(Biome, Out / TEXT("kumaon_biome.png"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: biome: %s"), *Err); return 4; }
+			UE_LOG(LogHtsWorldGen, Log, TEXT("env: %s"), *Report);
+		}
+		if (bGround)
+		{
+			if (!FHtsEnvGen::Ground(Terrain, Layers, Ground, Report, Err) || !SavePng(Ground, Out / TEXT("kumaon_ground.png"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: ground: %s"), *Err); return 4; }
+			UE_LOG(LogHtsWorldGen, Log, TEXT("env: %s"), *Report);
+		}
+		if (bForest)
+		{
+			if (!bBiome && !LoadPng(Out / TEXT("kumaon_biome.png"), Biome, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: forest needs the biome texture: %s"), *Err); return 4; }
+			const double T1 = FPlatformTime::Seconds();
+			FHtsEnvInstances Trees;
+			if (!FHtsEnvGen::Forest(Terrain, Layers, Biome, Forest, Trees, Err) || !WriteBlocks(Trees, Out / TEXT("forest"), TEXT("forest_"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: forest: %s"), *Err); return 4; }
+			int64 Con = 0, Bro = 0;
+			for (const TPair<FString, int64>& P : Trees.PerMesh) (P.Key.StartsWith(TEXT("CO_")) ? Con : Bro) += P.Value;
+			const double Half = Terrain.Geo.LandscapeExtentM() * 0.5, Texel = 2.0 * Half / Res;
+			int64 Treed = 0;
+			for (int32 I = 0; I < Trees.Hist.Num() / 2; ++I) Treed += (Trees.Hist[I * 2] + Trees.Hist[I * 2 + 1]) > 0 ? 1 : 0;
+			FString J = FString::Printf(TEXT("{\n \"trees\": %lld,\n \"files\": %d,\n \"per_mesh\": {%s},\n \"cell_m\": %.1f,\n \"block_m\": %.1f,\n \"stems_per_ha_conifer_target\": %.1f,\n \"stems_per_ha_broadleaf_target\": %.1f,\n \"r16\": \"%s\",\n \"treed_16m_texels_ha\": %.0f,\n \"seconds\": %.0f\n}\n"),
+				Trees.Total, Trees.Blocks.Num(), *PerMeshJson(Trees), Forest.CellM, Forest.BlockM, Forest.ConiferPerHa, Forest.BroadleafPerHa, *R16.Replace(TEXT("\\"), TEXT("/")), Treed * (4 * Texel) * (4 * Texel) / 10000.0, FPlatformTime::Seconds() - T1);
+			FFileHelper::SaveStringToFile(J, *(Out / TEXT("forest_report.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			FHtsEnvImage Preview;
+			const int32 HRes = Res / 4;
+			Preview.Init(HRes, HRes, 4);
+			for (int32 I = 0; I < HRes * HRes; ++I)
+			{
+				Preview.Px[I * 4] = static_cast<uint8>(FMath::Min(255, Trees.Hist[I * 2] * 40)); Preview.Px[I * 4 + 1] = static_cast<uint8>(FMath::Min(255, Trees.Hist[I * 2 + 1] * 40)); Preview.Px[I * 4 + 2] = 12; Preview.Px[I * 4 + 3] = 255;
+			}
+			SavePng(Preview, Out / TEXT("forest_preview.png"), Err);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("env: %lld trees in %d files (%lld conifer, %lld broadleaf), %.0f s"), Trees.Total, Trees.Blocks.Num(), Con, Bro, FPlatformTime::Seconds() - T1);
+		}
+		if (bRocks)
+		{
+			if (!bGround && !LoadPng(Out / TEXT("kumaon_ground.png"), Ground, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("env: rocks need the ground texture: %s"), *Err); return 4; }
+			const double T1 = FPlatformTime::Seconds();
+			FHtsEnvInstances Big, Small;
+			if (!FHtsEnvGen::Rocks(Terrain, Layers, Ground, Rocks, Big, Small, Err) || !WriteBlocks(Big, Out / TEXT("rocks"), TEXT("rocks_big_"), Err) || !WriteBlocks(Small, Out / TEXT("rocks"), TEXT("rocks_small_"), Err))
+			{ UE_LOG(LogHtsWorldGen, Error, TEXT("env: rocks: %s"), *Err); return 4; }
+			FHtsEnvInstances All;
+			All.PerMesh = Big.PerMesh;
+			for (const TPair<FString, int64>& P : Small.PerMesh) All.PerMesh.FindOrAdd(P.Key) += P.Value;
+			FString J = FString::Printf(TEXT("{\n \"rocks\": %lld,\n \"files\": %d,\n \"per_mesh\": {%s},\n \"seconds\": %.0f\n}\n"), Big.Total + Small.Total, Big.Blocks.Num() + Small.Blocks.Num(), *PerMeshJson(All), FPlatformTime::Seconds() - T1);
+			FFileHelper::SaveStringToFile(J, *(Out / TEXT("rocks_report.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("env: %lld rocks in %d files (%lld big, %lld small), %.0f s"), Big.Total + Small.Total, Big.Blocks.Num() + Small.Blocks.Num(), Big.Total, Small.Total, FPlatformTime::Seconds() - T1);
+		}
+		UE_LOG(LogHtsWorldGen, Log, TEXT("env: done in %.0f s"), FPlatformTime::Seconds() - T0);
+		return 0;
+	}
+
+	int32 EnvSelfTestMain(const FString& Params)
+	{
+		FString Work;
+		FParse::Value(*Params, TEXT("Work="), Work);
+		if (Work.IsEmpty()) Work = FPaths::ProjectSavedDir() / TEXT("HtsEnvSelfTest");
+		FString Report;
+		const bool bOk = HtsEnvTest::RunSelfTest(Work, Report);
+		TArray<FString> Lines;
+		Report.ParseIntoArrayLines(Lines);
+		for (const FString& L : Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("%s"), *L);
+		return bOk ? 0 : 5;
+	}
+
+	// ---------------------------------------------------------------------------------------------------- the comparison with the Python output
+	struct FDiff { int64 Same = 0, One = 0, More = 0, MaxD = 0; double SumAbs = 0.0; };
+
+	bool ComparePng(const FString& Ref, const FString& New, const TCHAR* Name, int32& Exit)
+	{
+		FHtsEnvImage A, B;
+		FString Err;
+		if (!LoadPng(Ref, A, Err) || !LoadPng(New, B, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("compare %s: %s"), Name, *Err); Exit = 3; return false; }
+		if (A.W != B.W || A.H != B.H) { UE_LOG(LogHtsWorldGen, Error, TEXT("compare %s: sizes %d x %d and %d x %d differ"), Name, A.W, A.H, B.W, B.H); Exit = 5; return false; }
+		const TCHAR* Ch[4] = { TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A") };
+		bool bOk = true;
+		for (int32 C = 0; C < 4; ++C)
+		{
+			FDiff D;
+			for (int32 I = 0; I < A.W * A.H; ++I)
+			{
+				const int32 Delta = FMath::Abs(static_cast<int32>(A.Px[I * 4 + C]) - static_cast<int32>(B.Px[I * 4 + C]));
+				if (Delta == 0) ++D.Same; else if (Delta == 1) ++D.One; else ++D.More;
+				D.MaxD = FMath::Max<int64>(D.MaxD, Delta);
+				D.SumAbs += Delta;
+			}
+			const double N = static_cast<double>(A.W) * A.H;
+			const bool bGood = (D.Same + D.One) / N >= 0.999;
+			bOk &= bGood;
+			UE_LOG(LogHtsWorldGen, Log, TEXT("compare %s %s: identical %.4f %%, off by one %.4f %%, more %.4f %% (max %lld), mean difference %.5f -> %s"), Name, Ch[C], 100.0 * D.Same / N, 100.0 * D.One / N, 100.0 * D.More / N, D.MaxD, D.SumAbs / N, bGood ? TEXT("same") : TEXT("DIFFERENT"));
+		}
+		if (!bOk) Exit = 5;
+		return bOk;
+	}
+
+	/** Every instance of a folder of block files as "mesh x y" (two decimals) -> the rest of the numbers. */
+	bool LoadAllInstances(const FString& Folder, const FString& Prefix, TMap<FString, TArray<double>>& Out, FString& Err)
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFiles(Files, *(Folder / (Prefix + TEXT("*.json"))), true, false);
+		Files.Sort();
+		if (Files.Num() == 0) { Err = FString::Printf(TEXT("no %s*.json in %s"), *Prefix, *Folder); return false; }
+		for (const FString& F : Files)
+		{
+			FHtsInstanceFile I;
+			if (!I.Load(Folder / F, Err)) return false;
+			for (int32 M = 0; M < I.MeshCount(); ++M)
+				for (int32 K = 0; K + I.Stride[M] <= I.Data[M].Num(); K += I.Stride[M])
+				{
+					const double* P = &I.Data[M][K];
+					Out.Add(FString::Printf(TEXT("%s %.2f %.2f"), *I.Names[M], P[0], P[1]), TArray<double>(P + 2, I.Stride[M] - 2));
+				}
+		}
+		return true;
+	}
+
+	bool CompareInstances(const FString& RefDir, const FString& NewDir, const FString& Prefix, const TCHAR* Name, int32& Exit)
+	{
+		TMap<FString, TArray<double>> A, B;
+		FString Err;
+		if (!LoadAllInstances(RefDir, Prefix, A, Err) || !LoadAllInstances(NewDir, Prefix, B, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("compare %s: %s"), Name, *Err); Exit = 3; return false; }
+		int64 Both = 0, OnlyA = 0, OnlyB = 0, ZOff = 0;
+		double MaxZ = 0.0, MaxYaw = 0.0, MaxS = 0.0;
+		for (const TPair<FString, TArray<double>>& P : A)
+		{
+			if (const TArray<double>* Q = B.Find(P.Key))
+			{
+				++Both;
+				MaxZ = FMath::Max(MaxZ, FMath::Abs(P.Value[0] - (*Q)[0]));
+				MaxYaw = FMath::Max(MaxYaw, FMath::Abs(P.Value[1] - (*Q)[1]));
+				MaxS = FMath::Max(MaxS, FMath::Abs(P.Value[2] - (*Q)[2]));
+				ZOff += FMath::Abs(P.Value[0] - (*Q)[0]) > 0.02 ? 1 : 0;
+			}
+			else ++OnlyA;
+		}
+		for (const TPair<FString, TArray<double>>& P : B) if (!A.Contains(P.Key)) ++OnlyB;
+		const double Larger = FMath::Max<double>(A.Num(), B.Num());
+		const bool bOk = Larger > 0 && Both / Larger >= 0.999;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("compare %s: reference %d, new %d, same mesh and place %lld (%.4f %%), only in reference %lld, only in new %lld; of the same: height differs by more than 2 cm in %lld (max %.3f m), yaw max %.2f, scale max %.2f -> %s"),
+			Name, A.Num(), B.Num(), Both, 100.0 * Both / FMath::Max(1.0, Larger), OnlyA, OnlyB, ZOff, MaxZ, MaxYaw, MaxS, bOk ? TEXT("same") : TEXT("DIFFERENT"));
+		if (!bOk) Exit = 5;
+		return bOk;
+	}
+
+	int32 EnvCompareMain(const FString& Params)
+	{
+		FString RefGen, NewGen, RefForest, NewForest, RefRocks, NewRocks;
+		FParse::Value(*Params, TEXT("RefGen="), RefGen);
+		FParse::Value(*Params, TEXT("NewGen="), NewGen);
+		FParse::Value(*Params, TEXT("RefForest="), RefForest);
+		FParse::Value(*Params, TEXT("NewForest="), NewForest);
+		FParse::Value(*Params, TEXT("RefRocks="), RefRocks);
+		FParse::Value(*Params, TEXT("NewRocks="), NewRocks);
+		int32 Exit = 0;
+		if (!RefGen.IsEmpty() && !NewGen.IsEmpty())
+		{
+			if (FPaths::FileExists(RefGen / TEXT("kumaon_biome.png")) && FPaths::FileExists(NewGen / TEXT("kumaon_biome.png"))) ComparePng(RefGen / TEXT("kumaon_biome.png"), NewGen / TEXT("kumaon_biome.png"), TEXT("biome"), Exit);
+			if (FPaths::FileExists(RefGen / TEXT("kumaon_ground.png")) && FPaths::FileExists(NewGen / TEXT("kumaon_ground.png"))) ComparePng(RefGen / TEXT("kumaon_ground.png"), NewGen / TEXT("kumaon_ground.png"), TEXT("ground"), Exit);
+		}
+		if (!RefForest.IsEmpty() && !NewForest.IsEmpty()) CompareInstances(RefForest, NewForest, TEXT("forest_"), TEXT("forest"), Exit);
+		if (!RefRocks.IsEmpty() && !NewRocks.IsEmpty())
+		{
+			CompareInstances(RefRocks, NewRocks, TEXT("rocks_big_"), TEXT("rocks big"), Exit);
+			CompareInstances(RefRocks, NewRocks, TEXT("rocks_small_"), TEXT("rocks small"), Exit);
+		}
+		return Exit;
+	}
+
+	FHtsCommandRegistrar GBuildEnv(TEXT("BuildEnv"), &BuildEnvMain);
+	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
+	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);
+}
