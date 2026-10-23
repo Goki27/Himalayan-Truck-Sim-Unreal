@@ -150,9 +150,9 @@ ue_build_tree_materials,ue_forest_meshes,ue_tree_lods}.py`; the probes `scratch/
   demo levels, rescans the registry, `regroup_pack.py`, `update_paths.py`, `missing_refs.py`, byte scan of our assets, leftovers, `viewport_refresh.sh`).
 - `AsphaltMat` and `TileableForestRoad` can follow once `HtsCellImport.cpp` takes the two road material paths from data (a C++ change in
   the plugin: not made here).
-- The old `D:\HimalayanTruckSim_UE\HtsDevRun_1,3..11` snapshot folders (0.2 GB each, 2.3 GB, newest file 38 to 47 hours old, no process names
-  them) were NOT moved: the permission classifier blocked the move twice (the second time on the main session's explicit request). Move them to `_quarantine\2026-10-23\dev_runs\` (or delete them) when you
-  decide; `scratch/bridges/dev/rsnap.sh` creates a new `HtsDevRun_<name>` on demand. `HtsDev`, `HtsDevAcc`, `HtsDevBridges`, `HtsDevConn`,
+- The old `D:\HimalayanTruckSim_UE\HtsDevRun_1,3..11` snapshot folders of the private dev copies (10 folders, 541 files, 2.3 GB, newest file 38 to 48 hours old,
+  no process named them) were moved on the producer's yes (15:27 IST) to `_quarantine\2026-10-23\dev_runs\HtsDevRun_<n>`, same names; move one back to the
+  disk root if a script needs it; `scratch/bridges/dev/rsnap.sh` creates a new `HtsDevRun_<name>` on demand. `HtsDev`, `HtsDevAcc`, `HtsDevBridges`, `HtsDevConn`,
   `HtsDevGraph`, `HtsDevOsm`, `HtsDevReg`, `HtsDevSl`, `staging`, `Share`, `assets`, `ForKaram_Assets` (+ `.7z`), `HimalayanTruckSim.7z`, `scratch` were not touched.
 - Decide whether the quarantine can be deleted (18.2 GB) once the traffic and audio work no longer needs `CitySampleVehicles`,
   `VehicleVarietyPack` and `GranularToolkit`.
