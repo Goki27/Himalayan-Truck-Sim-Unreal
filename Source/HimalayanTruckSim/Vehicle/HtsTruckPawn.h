@@ -187,6 +187,18 @@ private:
 	bool bScript = false;
 	TArray<FVector4> Script;
 	FString LogFile;
+
+#if !UE_BUILD_SHIPPING
+	// key test (Data/Generated/ue_drive_args.json: "keys": [[seconds, "KeyName", 1 = down / 0 = up], ...], "log": "<file>"): the keys are injected into the player controller like real ones
+	// (FKey names of Vehicle/Core/HtsVehControls.h, gamepad keys too) and the state of the truck is logged every 0.25 s (KEYSTATE lines); the times run from the moment the ground is ready, also while paused
+	struct FKeyEvent { double T = 0.0; FKey Key; bool bDown = false; FString Name; };
+	TArray<FKeyEvent> KeyScript;
+	int32 NextKey = 0;
+	double KeyTime = 0.0, LastKeyLog = -1.0;
+	FString LastKeyName;
+	void RunKeyScript(float RealDt);
+	void LogKeyState(const TCHAR* Tag);
+#endif
 	double ScriptTime = 0.0, LastLog = -10.0;
 	bool bScriptDone = false;
 	TArray<float> ShotTimes;                   // "shots": [seconds, ...]: the game viewport is saved as a picture at these script times (Saved/Screenshots)

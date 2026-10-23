@@ -51,6 +51,9 @@ Paused: Esc / P / Menu resume; R / X restart the level; Q / B quit to the world 
 ## Hands-free test drive (no keyboard)
 Put `"script": [[t, throttle, brake, steer], ...]`, `"log": "<file>"` and optionally `"shots": [seconds, ...]` into `Data/Generated/ue_drive_args.json` and press Play (`Tools/kumaon/ue_run.py` with `LevelEditorSubsystem.editor_request_begin_play()`): the pawn drives the script, writes a line every 0.5 s (position, attitude, speed, rpm, gear, wheels on the ground, load and compression of every wheel) and saves the game view as a picture at the shot times (Saved/Screenshots/WindowsEditor). **Remove the `script` key afterwards**, or every Play is a scripted drive.
 
+## Key test (every key of the table, no typing into the desktop)
+`"keys": [[seconds, "KeyName", 1 or 0], ...]` and `"log": "<file>"` in `Data/Generated/ue_drive_args.json` (not in a shipping build): after the ground is ready the pawn injects these key events into the player controller like real ones (FKey names of the table, gamepad keys and the mouse wheel included, also while paused) and writes a `KEYSTATE` line every 0.25 s (engine off / cranking / running, paused, automatic, gear, rpm, speed, pedals, steer, parking brake, reverse, exhaust brake, diff lock, camera, look, gamepad). `scratch/make_keytest.sh` writes the file for all keys (about 90 s); put the default args back afterwards. This tests everything behind the key press; the path from the keyboard through Slate to the controller is the engine's.
+
 ## First numbers (road 270463, unladen 12.7 t)
 Full throttle: 11 km/h after 2.5 s, 21 km/h after 5.5 s, 33 km/h after 10 s (9-speed box, 0.6 s shifts); a turn at 33 km/h with 0.35 steer gives 17 degrees of yaw per second; braking at 0.5 stops 9 m/s in 3 s. The wheels stay on the ground (6 / 6) on the road; off the road on a cross slope the body rolls 10-15 degrees (the anti-roll bars are not tuned yet).
 

@@ -7,6 +7,10 @@
 #include "Dom/JsonObject.h"
 #include "CollisionQueryParams.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/App.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -158,6 +162,22 @@ void AHtsTruckPawn::BeginPlay()
 			}
 			const TArray<TSharedPtr<FJsonValue>>* Shots = nullptr;
 			if (Root->TryGetArrayField(TEXT("shots"), Shots)) { for (const TSharedPtr<FJsonValue>& V : *Shots) ShotTimes.Add(static_cast<float>(V->AsNumber())); ShotTimes.Sort(); }
+#if !UE_BUILD_SHIPPING
+			const TArray<TSharedPtr<FJsonValue>>* KeyRows = nullptr;
+			if (Root->TryGetArrayField(TEXT("keys"), KeyRows))
+			{
+				for (const TSharedPtr<FJsonValue>& R : *KeyRows)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = R->AsArray();
+					if (A.Num() < 3) continue;
+					FKeyEvent E;
+					E.T = A[0]->AsNumber(); E.Name = A[1]->AsString(); E.Key = FKey(FName(*E.Name)); E.bDown = A[2]->AsNumber() > 0.5;
+					if (E.Key.IsValid()) KeyScript.Add(E); else UE_LOG(LogTemp, Warning, TEXT("HtsTruck key test: '%s' is not a key name"), *E.Name);
+				}
+				KeyScript.StableSort([](const FKeyEvent& A, const FKeyEvent& B) { return A.T < B.T; });
+				Root->TryGetStringField(TEXT("log"), LogFile);
+			}
+#endif
 			const TArray<TSharedPtr<FJsonValue>>* RoutePts = nullptr;
 			if (Root->TryGetArrayField(TEXT("route"), RoutePts) && RoutePts->Num() >= 2)
 			{
@@ -797,9 +817,45 @@ void AHtsTruckPawn::UpdateWheels()
 	}
 }
 
+#if !UE_BUILD_SHIPPING
+void AHtsTruckPawn::RunKeyScript(float RealDt)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (KeyScript.Num() == 0 || !bGroundReady || !PC) return;
+	KeyTime += RealDt;
+	FViewport* Viewport = PC->GetLocalPlayer() && PC->GetLocalPlayer()->ViewportClient ? PC->GetLocalPlayer()->ViewportClient->Viewport : nullptr;
+	while (NextKey < KeyScript.Num() && KeyScript[NextKey].T <= KeyTime)
+	{
+		const FKeyEvent& E = KeyScript[NextKey++];
+		const bool bAxis = E.Key.IsAxis1D() && !E.Key.IsButtonAxis();                                       // mouse X / Y, sticks: the "down" value is the amount, the event an axis event
+		FInputKeyEventArgs Args(Viewport, FInputDeviceId::CreateFromInternalId(0), E.Key, bAxis ? IE_Axis : (E.bDown ? IE_Pressed : IE_Released), E.bDown ? 1.f : 0.f, false, FPlatformTime::Cycles64());
+		PC->InputKey(Args);
+		LastKeyName = FString::Printf(TEXT("%s %s"), *E.Name, E.bDown ? TEXT("down") : TEXT("up"));
+		LogKeyState(*LastKeyName);
+	}
+	if (KeyTime - LastKeyLog >= 0.25)
+	{
+		LastKeyLog = KeyTime;
+		LogKeyState(TEXT("tick"));
+	}
+}
+
+void AHtsTruckPawn::LogKeyState(const TCHAR* Tag)
+{
+	if (LogFile.IsEmpty()) return;
+	const TCHAR* Eng = EngineState == EEngineState::Running ? TEXT("running") : (EngineState == EEngineState::Cranking ? TEXT("cranking") : TEXT("off"));
+	const FString Line = FString::Printf(TEXT("KEYSTATE t %.2f [%s] engine %s paused %d auto %d gear %d rpm %.0f speed %.1f throttle %.2f brake %.2f steer %.2f parking %d reverse %d exhaust %d lock %d cockpit %d lookyaw %.0f back %.2f pad %d"),
+		KeyTime, Tag, Eng, bPaused ? 1 : 0, Input.bAutomatic ? 1 : 0, LastOutput.Gear, LastOutput.EngineRpm, LastOutput.SpeedMs, Input.Throttle, Input.Brake, Input.Steer, Input.bParkingBrake ? 1 : 0, bReverseMode ? 1 : 0, Input.EngineBrakeLevel, Input.bDiffLock ? 1 : 0, bCockpitView ? 1 : 0, LookYaw, LookBackBlend, bUsingPad ? 1 : 0);
+	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+#endif
+
 void AHtsTruckPawn::Tick(float Dt)
 {
 	Super::Tick(Dt);
+#if !UE_BUILD_SHIPPING
+	RunKeyScript(FApp::GetDeltaTime());
+#endif
 	if (bPaused)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController())) HandlePauseKeys(PC);
