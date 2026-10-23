@@ -1,0 +1,81 @@
+{
+ "name": "Bike_Sport_A",
+ "source": "suzuki-hayabusa-gsx-1300r-k8/source/hayab.fbx",
+ "notes": [
+  "0 hidden parts removed (0 triangles)",
+  "524 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "lights_position_front_and_back_glows",
+  "Wheel_F_Motion_pivot_tyres",
+  "lights_position_back_glows",
+  "Wheel_F_Motion_pivot_rims_motion",
+  "detach_element_B_25_pivot_licenseplate",
+  "Wheel_F_Motion_pivot_rims",
+  "Wheel_B_Motion_pivot_rims",
+  "Wheel_B_Motion_pivot_tyres",
+  "lights_reverse_glows",
+  "lights_brakes_glows",
+  "Wheel_B_Motion_pivot_rims_motion"
+ ],
+ "hint": "path",
+ "nose_import": "-Y",
+ "scale": 1.01347,
+ "lods": true,
+ "glass_materials": [],
+ "textures": 3,
+ "materials": 5,
+ "size_m": [
+  2.19,
+  0.833,
+  1.193
+ ],
+ "tris": {
+  "Body": [
+   22576,
+   9998,
+   2998
+  ],
+  "total_lod0": 25490
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_F",
+   "hub": [
+    0.7502,
+    -0.0,
+    0.2933
+   ],
+   "radius": 0.2933,
+   "width": 0.123,
+   "runout_mm": 0.34,
+   "ring_spread_mm": 19.5,
+   "tris": [
+    1686,
+    899,
+    249
+   ]
+  },
+  {
+   "mesh": "Tyre_R",
+   "hub": [
+    -0.7502,
+    0.0,
+    0.3034
+   ],
+   "radius": 0.3034,
+   "width": 0.195,
+   "runout_mm": 0.14,
+   "ring_spread_mm": 14.3,
+   "tris": [
+    1228,
+    899,
+    250
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 68.7
+}

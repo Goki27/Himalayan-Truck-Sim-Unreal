@@ -3,8 +3,8 @@
  "source": "kia-seltos-2022/source/Mexico_Seltos_PE_pc13.glb",
  "notes": [
   "197 hidden parts removed (202372 triangles)",
-  "169 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
-  "no LOD1 / LOD2: exterior source has 199686 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+  "715 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 199140 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
  ],
  "textures_relinked": 0,
  "removed_parts": [
@@ -58,9 +58,9 @@
  ],
  "tris": {
   "Body": [
-   43315
+   43318
   ],
-  "total_lod0": 55193
+  "total_lod0": 55196
  },
  "art_yaw": 0.0,
  "wheels": [
@@ -126,5 +126,5 @@
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 85.0
+ "seconds": 182.5
 }

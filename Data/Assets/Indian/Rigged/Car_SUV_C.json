@@ -3,8 +3,8 @@
  "source": "kia-sonet/source/India_Sonet_pc2.glb",
  "notes": [
   "84 hidden parts removed (61145 triangles)",
-  "835 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
-  "no LOD1 / LOD2: exterior source has 310873 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+  "2921 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 308787 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
  ],
  "textures_relinked": 0,
  "removed_parts": [
@@ -37,8 +37,8 @@
   "Rearlamp_Glass_Occ [160096658]",
   "Fromtlamp_Glass_Occ [160064208]"
  ],
- "textures": 19,
- "materials": 37,
+ "textures": 18,
+ "materials": 36,
  "size_m": [
   3.99,
   1.957,
@@ -46,9 +46,9 @@
  ],
  "tris": {
   "Body": [
-   43639
+   43712
   ],
-  "total_lod0": 55296
+  "total_lod0": 55369
  },
  "art_yaw": 0.0,
  "wheels": [
@@ -114,5 +114,5 @@
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 198.1
+ "seconds": 195.2
 }

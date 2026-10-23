@@ -1,0 +1,104 @@
+{
+ "name": "Van_Panel_A",
+ "source": "ford_transit_l2h2.glb",
+ "notes": [
+  "102 hidden parts removed (60716 triangles)",
+  "8180 hub-cap faces removed (maker marks)",
+  "7488 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 76797 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "Object_246",
+  "Object_705",
+  "Object_744",
+  "Object_789",
+  "Object_792"
+ ],
+ "hint": "path",
+ "nose_import": "-Y",
+ "scale": 0.99809,
+ "lods": false,
+ "glass_materials": [
+  "Glass_Window_LightTinted",
+  "Mirror_Glass_split_from_Metal_Chrome_R0.0"
+ ],
+ "textures": 3,
+ "materials": 16,
+ "size_m": [
+  5.53,
+  2.492,
+  2.757
+ ],
+ "tris": {
+  "Body": [
+   45711
+  ],
+  "total_lod0": 57698
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.6565,
+    0.8475,
+    0.3552
+   ],
+   "radius": 0.3552,
+   "width": 0.214,
+   "runout_mm": 0.03,
+   "ring_spread_mm": 22.7,
+   "tris": [
+    2997
+   ]
+  },
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.6565,
+    -0.8475,
+    0.3552
+   ],
+   "radius": 0.3552,
+   "width": 0.214,
+   "runout_mm": 0.03,
+   "ring_spread_mm": 22.7,
+   "tris": [
+    2997
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.6565,
+    -0.8475,
+    0.3552
+   ],
+   "radius": 0.3552,
+   "width": 0.214,
+   "runout_mm": 0.03,
+   "ring_spread_mm": 22.7,
+   "tris": [
+    2996
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.6565,
+    0.8475,
+    0.3552
+   ],
+   "radius": 0.3552,
+   "width": 0.214,
+   "runout_mm": 0.03,
+   "ring_spread_mm": 22.7,
+   "tris": [
+    2997
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 162.5
+}

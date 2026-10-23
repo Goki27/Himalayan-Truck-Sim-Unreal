@@ -1,0 +1,108 @@
+{
+ "name": "Van_Mini_A",
+ "source": "suzuki_eeco__3d_model_pbr_real-time.glb",
+ "notes": [
+  "5 hidden parts removed (7040 triangles)",
+  "nose found from the lights: -X",
+  "18432 hub-cap faces removed (maker marks)",
+  "1280 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 511200 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "Object_54",
+  "Object_55",
+  "Object_57",
+  "3728 faces of brand materials in Object_15",
+  "24096 faces of brand materials in Object_27",
+  "4496 faces of brand materials in Object_38",
+  "4496 faces of brand materials in Object_40"
+ ],
+ "hint": "path",
+ "nose_import": "-X",
+ "scale": 1.00672,
+ "lods": false,
+ "glass_materials": [
+  "glass_headlight",
+  "glass_orange_indicator",
+  "glass"
+ ],
+ "textures": 3,
+ "materials": 12,
+ "size_m": [
+  3.68,
+  1.781,
+  1.769
+ ],
+ "tris": {
+  "Body": [
+   46000
+  ],
+  "total_lod0": 58000
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.1711,
+    -0.6263,
+    0.272
+   ],
+   "radius": 0.272,
+   "width": 0.158,
+   "runout_mm": 0.21,
+   "ring_spread_mm": 20.6,
+   "tris": [
+    3000
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.1711,
+    0.6263,
+    0.272
+   ],
+   "radius": 0.272,
+   "width": 0.158,
+   "runout_mm": 0.13,
+   "ring_spread_mm": 20.6,
+   "tris": [
+    3000
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.1711,
+    -0.6263,
+    0.272
+   ],
+   "radius": 0.272,
+   "width": 0.158,
+   "runout_mm": 0.13,
+   "ring_spread_mm": 20.6,
+   "tris": [
+    3000
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.1711,
+    0.6263,
+    0.272
+   ],
+   "radius": 0.272,
+   "width": 0.158,
+   "runout_mm": 0.13,
+   "ring_spread_mm": 20.6,
+   "tris": [
+    3000
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 181.1
+}

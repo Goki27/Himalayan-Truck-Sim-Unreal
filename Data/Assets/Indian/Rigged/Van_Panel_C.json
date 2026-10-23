@@ -1,0 +1,113 @@
+{
+ "name": "Van_Panel_C",
+ "source": "volkswagen-crafter/source/crafter_custom.glb",
+ "notes": [
+  "62 hidden parts removed (201418 triangles)",
+  "512 hub-cap faces removed (maker marks)",
+  "26496 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 465818 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "e_signShape_back",
+  "e_logo_chromeShape",
+  "e_signShape",
+  "wheelLogo1_back_plasticBlack_matteShape",
+  "wheelLogo2_back_plasticBlack_matteShape",
+  "wheelLogo_front_plasticBlack_matteShape",
+  "6 faces of brand materials in i_trunk_18_seats"
+ ],
+ "hint": "path",
+ "nose_import": "-Y",
+ "scale": 1.06511,
+ "lods": false,
+ "glass_materials": [
+  "glassTint",
+  "windowShape",
+  "glassShape.001",
+  "glassMate",
+  "glassShape",
+  "e_headlight_orangeGlassShape",
+  "glassClear",
+  "e_Rearlams_redGlassShape",
+  "whiteGlassShape"
+ ],
+ "textures": 7,
+ "materials": 40,
+ "size_m": [
+  5.985,
+  1.943,
+  2.139
+ ],
+ "tris": {
+  "Body": [
+   45431
+  ],
+  "total_lod0": 56733
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.7862,
+    0.7241,
+    0.2655
+   ],
+   "radius": 0.2655,
+   "width": 0.168,
+   "runout_mm": 0.1,
+   "ring_spread_mm": 17.6,
+   "tris": [
+    2875
+   ]
+  },
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.7862,
+    -0.7241,
+    0.2655
+   ],
+   "radius": 0.2655,
+   "width": 0.168,
+   "runout_mm": 0.05,
+   "ring_spread_mm": 18.5,
+   "tris": [
+    2875
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.7862,
+    0.6338,
+    0.2655
+   ],
+   "radius": 0.2655,
+   "width": 0.349,
+   "runout_mm": 0.08,
+   "ring_spread_mm": 18.7,
+   "tris": [
+    2772
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.7862,
+    -0.6335,
+    0.2655
+   ],
+   "radius": 0.2655,
+   "width": 0.349,
+   "runout_mm": 0.18,
+   "ring_spread_mm": 18.8,
+   "tris": [
+    2780
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 175.2
+}

@@ -44,22 +44,25 @@ CARS = {
     'Car_Hatch_C': dict(src='2020-maruti-suzuki-alto-800/source/alto.zip|alto/alto.fbx', length=3.43, wheels=4, nose='+Y', cut=[('steering.1', 'rear', 0.6, 1.25, 0.25), ('seat.0', 'front', 0.35, 0.9, 0.2), ('', 'front', 0.62, 0.78, 0, 0.07)]),
     'Car_SUV_B': dict(src='kia-seltos-2022/source/Mexico_Seltos_PE_pc13.glb', length=4.37, wheels=4, nose='-X', drop=('new_kai_front', 'extract')),
     'Car_SUV_C': dict(src='kia-sonet/source/India_Sonet_pc2.glb', length=3.99, wheels=4, nose='-X', drop=('86300j5000_1', 'gsmbidim.10', 'object009')),
-    'Car_MPV_A': dict(src='kia-carens/source/India_Carens_pc3.glb', length=4.54, wheels=4, nose='-X'),
-    'Car_MPV_B': dict(src='kia-carnival/source/kia_carnival.glb', length=5.16, wheels=4, nose='-X'),
-    'Van_Mini_A': dict(src='suzuki_eeco__3d_model_pbr_real-time.glb', length=3.68, wheels=4, nose='-Y'),
-    'Van_Cargo_A': dict(src='suzuki-carry-blind-van/source/sucock.glb', length=3.40, wheels=4, nose='-Y'),
-    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, nose='-Y'),
-    'Bike_Sport_A': dict(src='suzuki-hayabusa-gsx-1300r-k8/source/hayab.fbx', length=2.19, wheels=2, nose='-Y'),
-    'Car_SUV_A': dict(src='2026-kia-sportage/source/2026kiasportage_obj.zip', length=4.66, wheels=4),
-    'Van_Panel_A': dict(src='ford_transit_l2h2.glb', length=5.53, wheels=4, nose='-Y'),
-    'Van_Panel_B': dict(src='gmc_savana_2003.glb', length=5.69, wheels=4, nose='-Y'),
-    'Van_Panel_C': dict(src='volkswagen-crafter/source/crafter_custom.glb', length=5.99, wheels=4, nose='-Y'),
+    'Car_MPV_A': dict(src='kia-carens/source/India_Carens_pc3.glb', length=4.54, wheels=4, nose='-X', dropname=('carens',)),
+    'Car_MPV_B': dict(src='kia-carnival/source/kia_carnival.glb', length=5.16, wheels=4, nose='-X', dropexact=('mi24',)),
+    'Van_Mini_A': dict(src='suzuki_eeco__3d_model_pbr_real-time.glb', length=3.68, wheels=4, noweld=True),
+    'Van_Cargo_A': dict(src='suzuki-carry-blind-van/source/sucock.glb', length=3.40, wheels=4),
+    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects'),
+    'Bike_Sport_A': dict(src='suzuki-hayabusa-gsx-1300r-k8/source/hayab.fbx', length=2.19, wheels=2, nose='-Y', drop=('motion', 'glow')),
+    'Car_SUV_A': dict(src='2026-kia-sportage/source/2026kiasportage_obj.zip', length=4.66, wheels=4, nose='-Y', outliers=True, hint='geometry'),
+    'Van_Panel_A': dict(src='ford_transit_l2h2.glb', length=5.53, wheels=4, nose='-Y', dropexact=('object_246',)),
+    'Van_Panel_B': dict(src='gmc_savana_2003.glb', length=5.69, wheels=4, nose='-Y', dropexact=('object_123', 'object_173', 'object_164')),
+    'Van_Panel_C': dict(src='volkswagen-crafter/source/crafter_custom.glb', length=5.99, wheels=4, nose='-Y', dropname=('signshape',)),
 }
 LOD0_EXT, LOD0_INT = 40000, 6000
 LOD_SRC_MAX = 25000
-WHEEL_LOD = (3000, 900, 250)
+WELD = True                                       # weld before the collapse (per car: some smooth, layered wheels collapse into shards when welded)
+WHEEL_LOD = (int(opt('--wheel-tris', 3000)), 900, 250)
 EXT_LOD = (LOD0_EXT, 10000, 3000)
 
+HEAD_RE = re.compile(r'headl|head_l|front_?l|grill|bonnet|hood')
+TAIL_RE = re.compile(r'tail|rear_?l|rearlam|brake_?l|trunk|boot')
 WHEEL_RE = re.compile(r'(?<![a-z])(tire|tyre|wheel|rim|roda|alloy|hubcap|rueda)')
 INT_RE = re.compile(r'(?<![a-z])(int|interior|dash|seat|pedal|steer|carpet|console|gauge|belt|cluster|speaker|airbag|handbrake|gearplate|floor|inside|cabin|bose)')
 BRAND_RE = re.compile(r'(decal|sticker|logo|badge|emblem|numberplate|licenseplate|licence|license|frontplate|rearplate|nameplate|monogram|plate)')
@@ -87,7 +90,8 @@ def hit(rx, s):
 
 def is_wheel(s):
     tk = tokens(s)
-    return any(WHEEL_RE.search(t) for t in tk) and not any(t.startswith("steer") for t in tk)     # a steering wheel is not a wheel
+    own = tokens(s.split(" / ")[-1])                                                                  # the part itself, not its parents: the front wheel hangs under a steering fork
+    return any(WHEEL_RE.search(t) for t in tk) and not any(t.startswith("steer") for t in own)     # a steering wheel is not a wheel
 
 
 # ------------------------------------------------------------------------------------------------ import
@@ -113,13 +117,15 @@ def find_model(entry):
     return p, os.path.dirname(p)
 
 
-def import_model(path):
+def import_model(path, entry=None):
     ext = os.path.splitext(path)[1].lower()
     if ext in ('.glb', '.gltf'): bpy.ops.import_scene.gltf(filepath=path)
     elif ext == '.fbx':
         try: bpy.ops.wm.fbx_import(filepath=path)
         except Exception: bpy.ops.import_scene.fbx(filepath=path)
-    elif ext == '.obj': bpy.ops.wm.obj_import(filepath=path)
+    elif ext == '.obj':
+        if entry and entry.get('obj_zup'): bpy.ops.wm.obj_import(filepath=path, forward_axis='Y', up_axis='Z')     # a SketchUp export is Z up already
+        else: bpy.ops.wm.obj_import(filepath=path)
     else: raise RuntimeError('unsupported model format ' + ext)
 
 
@@ -175,7 +181,7 @@ def collect(entry, rec):
     removed, kept = [], []
     for o in meshes:
         ch = chains.get(o.name, o.name)
-        if hit(BRAND_RE, ch) or any(w in ch.lower() for w in drop) or o.hide_get() or o.hide_viewport:
+        if hit(BRAND_RE, ch) or any(w in ch.lower() for w in drop) or any(w in o.name.lower() for w in entry.get('dropname', ())) or o.name.lower() in entry.get('dropexact', ()) or o.hide_get() or o.hide_viewport:
             removed.append(o.name); bpy.data.objects.remove(o, do_unlink=True); continue
         o['hts_chain'] = ch; kept.append(o)
     # ground / shadow planes
@@ -205,17 +211,32 @@ def collect(entry, rec):
     n_path = sum(1 for o in final if is_wheel(o['hts_chain']))
     if mode is None: mode = 'path' if n_path >= 2 else 'material'
     rec['hint'] = mode
-    for o in final:
+    for oi, o in enumerate(final):
         me = o.data; n = len(me.polygons)
+        tag_face_attr(me, 'hts_obj', np.full(n, oi, np.int32))                           # which source object a face came from (the 'objects' hint: wheels welded to the body)
         mi = np.zeros(n, np.int32); me.polygons.foreach_get('material_index', mi)
         mats = [m.name if m else '' for m in me.materials] or ['']
         mi = np.clip(mi, 0, len(mats) - 1)
         mat_w = np.array([is_wheel(s) for s in mats], bool)[mi]
         mat_i = np.array([hit(INT_RE, s) for s in mats], bool)[mi]
         path_w = is_wheel(o['hts_chain']); path_i = hit(INT_RE, o['hts_chain'])
-        tag_face_attr(me, 'hts_whl', np.full(n, path_w, bool) if mode == 'path' else mat_w)
+        tag_face_attr(me, 'hts_whl', np.ones(n, bool) if mode in ('geometry', 'objects') else (np.full(n, path_w, bool) if mode == 'path' else mat_w))
         tag_face_attr(me, 'hts_int', np.full(n, path_i, bool) if path_i else (mat_i & ~(np.full(n, path_w, bool) if mode == 'path' else mat_w)))
     return final
+
+
+def drop_outliers(objs, rec):
+    """A stray vertex far from the car (a SketchUp scene leftover) would fool every bounding box: faces with a vertex outside the 0.2 - 99.8 % box (+ 15 %) go."""
+    for o in objs:
+        me = o.data; v = verts(me)
+        lo, hi = np.percentile(v, 0.2, axis=0), np.percentile(v, 99.8, axis=0); pad = (hi - lo) * 0.15
+        out = ((v < lo - pad) | (v > hi + pad)).any(1)
+        if not out.any(): continue
+        lv, start, tot = poly_verts(me)
+        bad = np.maximum.reduceat(out[lv].astype(np.uint8), start).astype(bool)
+        bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.faces[int(i)] for i in np.nonzero(bad)[0]], context='FACES'); bm.to_mesh(me); bm.free(); me.update()
+        rec['notes'].append('%d faces with stray vertices far outside the car removed' % int(bad.sum()))
 
 
 def join_all(objs):
@@ -267,9 +288,18 @@ def orient(car, entry, rec):
         me.transform(Matrix.Rotation(math.radians(90), 4, 'X')); v = verts(me); ext = v.max(0) - v.min(0); rec['notes'].append('stood up (Y-up import)')
         if nose: nose = {'+X': '+X', '-X': '-X', '+Y': '+Z', '-Y': '-Z'}.get(nose, nose)
     # rotate so the nose axis becomes +X
-    if nose is None:
-        nose = '+X' if ext[0] >= ext[1] else '+Y'
-        rec['notes'].append('nose not set: guessed ' + nose)
+    if nose is None:                                    # nose side from the lights: the mean position of head-light material faces against tail-light ones along the long axis
+        ax = 0 if ext[0] >= ext[1] else 1
+        c = centres(me); mi = np.zeros(len(me.polygons), np.int32); me.polygons.foreach_get('material_index', mi)
+
+        def mean_pos(rx):
+            sel = np.isin(mi, [i for i, m in enumerate(me.materials) if m and rx.search(m.name.lower())])
+            return float(c[sel, ax].mean()) if sel.sum() >= 20 else None
+        head, tail, mid = mean_pos(HEAD_RE), mean_pos(TAIL_RE), float(c[:, ax].mean())
+        sign = '+' if (head is not None and tail is not None and head > tail) or (head is None and tail is not None and tail < mid) or (tail is None and head is not None and head > mid) else '-'
+        if head is None and tail is None: sign = '+'; rec['notes'].append('nose: no light materials to tell, guessed +; check the side render')
+        nose = sign + 'XY'[ax]
+        rec['notes'].append('nose found from the lights: ' + nose)
     rot = {'+X': 0, '-X': 180, '+Y': -90, '-Y': 90}[nose]
     if rot: me.transform(Matrix.Rotation(math.radians(rot), 4, 'Z'))
     rec['nose_import'] = nose
@@ -278,6 +308,7 @@ def orient(car, entry, rec):
     f = entry['length'] / ext[0]
     me.transform(Matrix.Scale(f, 4))
     rec['scale'] = round(f, 5)
+    log('  orient: nose', nose, 'extent after the turn %.3f x %.3f x %.3f' % tuple(ext), 'scale', round(f, 5))
     me.update(); bpy.context.view_layer.update()
     return f
 
@@ -318,6 +349,7 @@ def islands(me, v, mask):
     lv, start, tot = poly_verts(me)
     fol = np.repeat(np.arange(len(tot)), tot)
     lm = mask[fol]
+    if not lm.any(): return []
     lverts, lfaces = lv[lm], fol[lm]
     uv_ids, inv = np.unique(lverts, return_inverse=True)
     key = np.round(v[uv_ids] / 0.001).astype(np.int64)                          # weld by position (1 mm): OBJ / GLB importers split vertices per normal and per piece
@@ -342,6 +374,20 @@ def islands(me, v, mask):
     return [(np.unique(lfaces[g]), v[np.unique(lverts_orig[g])]) for g in np.split(order, cuts)]
 
 
+def islands_by_object(me, v):
+    """The source objects as islands (a wheel that is welded to the axle of the body is not an island of its own by position)."""
+    oid = np.zeros(len(me.polygons), np.int32)
+    a = me.attributes.get('hts_obj')
+    if a is not None: a.data.foreach_get('value', oid)
+    lv, start, tot = poly_verts(me)
+    fol = np.repeat(np.arange(len(tot)), tot)
+    out = []
+    for k in np.unique(oid):
+        faces = np.nonzero(oid == k)[0]
+        out.append((faces, v[np.unique(lv[np.isin(fol, faces)])]))
+    return out
+
+
 def circle_fit(x, z):
     """Least-squares circle through the points: centre (a, b), radius."""
     A = np.c_[2 * x, 2 * z, np.ones(len(x))]
@@ -352,7 +398,7 @@ def circle_fit(x, z):
 
 def detect_wheels(me, entry, rec):
     v = verts(me)
-    isl = islands(me, v, face_attr(me, 'hts_whl'))
+    isl = islands_by_object(me, v) if rec['hint'] == 'objects' else islands(me, v, face_attr(me, 'hts_whl'))
     cand = []
     for g, pts in isl:
         lo, hi = pts.min(0), pts.max(0)
@@ -370,7 +416,7 @@ def detect_wheels(me, entry, rec):
     for g, pts, lo, hi in tyres:
         c = (lo + hi) / 2
         for w in wheels:
-            if np.linalg.norm(w['c0'] - c) < 0.25 * dmax: w['pts'].append(pts); break
+            if math.hypot(w['c0'][0] - c[0], w['c0'][2] - c[2]) < 0.12 * dmax and abs(w['c0'][1] - c[1]) < 0.45 * dmax: w['pts'].append(pts); break     # also the twin tyres of a rear axle
         else: wheels.append(dict(c0=c, pts=[pts]))
     out = []
     for w in wheels:
@@ -398,7 +444,7 @@ def strip_wordmarks(car, rec):
     for g, pts in islands(me, v, np.ones(len(me.polygons), bool)):
         a, b = pts.min(0), pts.max(0); d = b - a; c = (a + b) / 2
         if np.linalg.norm(d) > 0.30 or d[0] > 0.045: continue                     # a relief of at most 4.5 cm along the car, at most 30 cm across
-        if abs(c[1] - (lo[1] + hi[1]) / 2) > 0.28 or c[2] - lo[2] < 0.25: continue
+        if abs(c[1] - (lo[1] + hi[1]) / 2) > 0.55 or c[2] - lo[2] < 0.25: continue
         if lo[0] + 0.5 < c[0] < hi[0] - 0.5: continue                              # only within 50 cm of the nose / the tail
         kill.append(g)
     if not kill: return
@@ -526,7 +572,8 @@ def collapse(o, target):
     if n <= target: return
     if o.data.users > 1: o.data = o.data.copy()
     v0 = verts(o.data); lo, hi = v0.min(0), v0.max(0)
-    bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004); bm.to_mesh(o.data); bm.free()     # importers split vertices per normal / UV: welded, the collapse does not tear along those seams
+    if WELD:
+        bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004); bm.to_mesh(o.data); bm.free()     # importers split vertices per normal / UV: welded, the collapse does not tear along those seams
     bpy.context.view_layer.objects.active = o
     md = o.modifiers.new('d', 'DECIMATE'); md.decimate_type = 'COLLAPSE'; md.ratio = max(target / n, 0.002); md.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=md.name)
@@ -641,14 +688,19 @@ def mat_fix(objs, rec):
     for o in objs:
         for m in o.data.materials:
             if not m or m.name in done: continue
-            if hit(GLASS_RE, m.name) and m.use_nodes:
+            if hit(GLASS_RE, m.name):
+                if not m.use_nodes: m.use_nodes = True
                 b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
-                if b is not None:
-                    b.inputs['Alpha'].default_value = 0.28
-                    for l in list(m.node_tree.links):
-                        if l.to_socket == b.inputs['Alpha']: m.node_tree.links.remove(l)
+                if b is None:                                   # a glass of some other shader (emission, transparent mix): replaced by a plain dark glass the exporter understands
+                    nt = m.node_tree; nt.nodes.clear()
+                    b = nt.nodes.new('ShaderNodeBsdfPrincipled'); out = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(b.outputs['BSDF'], out.inputs['Surface'])
+                    b.inputs['Base Color'].default_value = (0.05, 0.07, 0.08, 1)
+                b.inputs['Alpha'].default_value = 0.28
+                for l in list(m.node_tree.links):
+                    if l.to_socket == b.inputs['Alpha']: m.node_tree.links.remove(l)
                 try: m.surface_render_method = 'BLENDED'
                 except Exception: pass
+                m['hts_glass'] = True
                 done[m.name] = 'glass'
             else: done[m.name] = 'opaque'
     rec['glass_materials'] = [k for k, v in done.items() if v == 'glass']
@@ -661,7 +713,7 @@ def save_textures(objs, name, adir):
         for m in o.data.materials:
             if m and m not in mats: mats.append(m)
     for mi, m in enumerate(mats):
-        m.name = 'M_%s_%02d' % (name, mi)
+        m.name = ('M_%s_Glass_%02d' if m.get('hts_glass') else 'M_%s_%02d') % (name, mi)             # the engine side finds the glass by its name
         if not m.node_tree: continue
         for n in m.node_tree.nodes:
             if n.type != 'TEX_IMAGE' or not n.image or n.image.name in seen: continue
@@ -729,6 +781,11 @@ def qa_renders(name, adir, body_objs, wheel_objs, dims, steer_deg=28):
     for o in wheel_objs: o.hide_render = True
     render_set(scn, os.path.join(qa, 'body_only.png'), (0, -L * 2.2, H * 0.5), mid, ortho=L * 1.35)
     for o in wheel_objs: o.hide_render = False
+    first = next((o for o in wheel_objs if o.name in ('Tyre_FL', 'Tyre_F')), wheel_objs[0])      # one wheel alone, close: the decimation shows here first
+    for o in bpy.context.scene.objects: o.hide_render = o is not first
+    hub = first.location
+    render_set(scn, os.path.join(qa, 'wheel.png'), (hub.x, hub.y - 2.0, hub.z), tuple(hub), ortho=first.dimensions.z * 1.4)
+    for o in bpy.context.scene.objects: o.hide_render = '__Lv' in o.name
     for lv in ('__Lv1', '__Lv2'):
         if not any(lv in o.name for o in bpy.context.scene.objects): continue
         for o in bpy.context.scene.objects: o.hide_render = lv not in o.name
@@ -738,14 +795,17 @@ def qa_renders(name, adir, body_objs, wheel_objs, dims, steer_deg=28):
 # ------------------------------------------------------------------------------------------------ main per car
 def rig(name):
     entry = CARS[name]
+    global WELD
+    WELD = not entry.get('noweld')
     t0 = time.time()
     rec = dict(name=name, source=entry['src'], notes=[])
     path, folder = find_model(entry)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    import_model(path)
+    import_model(path, entry)
     rec['textures_relinked'], miss = relink_textures(folder)
     if miss: rec['notes'].append('missing textures: ' + ', '.join(miss[:6]))
     objs = collect(entry, rec)
+    if entry.get('outliers'): drop_outliers(objs, rec)
     objs = cull_hidden(objs, rec)
     log(name, 'meshes', len(objs), 'hint', rec['hint'], 'removed', len(rec['removed_parts']))
     car = join_all(objs)

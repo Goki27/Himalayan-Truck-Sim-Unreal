@@ -4,11 +4,11 @@
  "notes": [
   "4 hidden parts removed (74145 triangles)",
   "3040 hub-cap faces removed (maker marks)",
-  "5775 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
-  "17199 faces of marks cut by material and place",
+  "20414 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "10412 faces of marks cut by material and place",
   "Tyre_RL hub moved -32.9 mm to touch the ground",
   "Tyre_RR hub moved -32.9 mm to touch the ground",
-  "no LOD1 / LOD2: exterior source has 183261 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+  "no LOD1 / LOD2: exterior source has 175726 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
  ],
  "textures_relinked": 0,
  "removed_parts": [
@@ -21,8 +21,8 @@
  "scale": 0.80585,
  "lods": false,
  "glass_materials": [
-  "glass.001",
   "glass",
+  "glass.001",
   "glass.002",
   "glass.003"
  ],
@@ -35,9 +35,9 @@
  ],
  "tris": {
   "Body": [
-   45215
+   45334
   ],
-  "total_lod0": 57214
+  "total_lod0": 57333
  },
  "art_yaw": 0.0,
  "wheels": [
@@ -103,5 +103,5 @@
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 93.0
+ "seconds": 74.9
 }

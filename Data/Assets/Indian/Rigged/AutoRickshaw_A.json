@@ -1,0 +1,88 @@
+{
+ "name": "AutoRickshaw_A",
+ "source": "autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx",
+ "notes": [
+  "missing textures: Autorikshaw_Roughness_.png, Image_1.png",
+  "nose: no light materials to tell, guessed +; check the side render",
+  "nose found from the lights: +Y",
+  "1 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [],
+ "hint": "objects",
+ "nose_import": "+Y",
+ "scale": 0.26365,
+ "lods": true,
+ "glass_materials": [],
+ "textures": 3,
+ "materials": 1,
+ "size_m": [
+  2.63,
+  1.36,
+  1.731
+ ],
+ "tris": {
+  "Body": [
+   7467,
+   7467,
+   3000
+  ],
+  "total_lod0": 8117
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_F",
+   "hub": [
+    0.9058,
+    -0.0055,
+    0.2139
+   ],
+   "radius": 0.2139,
+   "width": 0.169,
+   "runout_mm": 2.14,
+   "ring_spread_mm": 15.1,
+   "tris": [
+    231,
+    231,
+    231
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -0.9058,
+    -0.5206,
+    0.2142
+   ],
+   "radius": 0.2142,
+   "width": 0.142,
+   "runout_mm": 3.51,
+   "ring_spread_mm": 15.0,
+   "tris": [
+    196,
+    196,
+    196
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -0.9058,
+    0.5206,
+    0.2142
+   ],
+   "radius": 0.2142,
+   "width": 0.169,
+   "runout_mm": 1.21,
+   "ring_spread_mm": 14.6,
+   "tris": [
+    223,
+    223,
+    223
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 1.7
+}

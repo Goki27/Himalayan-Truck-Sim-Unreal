@@ -1,0 +1,111 @@
+{
+ "name": "Car_MPV_A",
+ "source": "kia-carens/source/India_Carens_pc3.glb",
+ "notes": [
+  "135 hidden parts removed (177288 triangles)",
+  "16 hub-cap faces removed (maker marks)",
+  "77 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 201377 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "00_mi008 nameplate01",
+  "00_mi043 nameplate002",
+  "00_mi052 carens",
+  "00_mi093 str whl logo",
+  "00_mi127 str whl logo1",
+  "00_mi128 str whl logo1",
+  "16 faces of brand materials in 00_mi330 048",
+  "16 faces of brand materials in 00_mi333 046",
+  "16 faces of brand materials in 00_mi335 045",
+  "16 faces of brand materials in 00_mi352 047"
+ ],
+ "hint": "path",
+ "nose_import": "-X",
+ "scale": 0.99995,
+ "lods": false,
+ "glass_materials": [
+  "headlamp_glass [65371871]",
+  "front rear glass [153294475] (UV-limited)",
+  "redglass [65371876] (UV-limited)",
+  "redglass [65371876]"
+ ],
+ "textures": 17,
+ "materials": 38,
+ "size_m": [
+  4.539,
+  2.017,
+  1.732
+ ],
+ "tris": {
+  "Body": [
+   43374
+  ],
+  "total_lod0": 54492
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.3879,
+    -0.7838,
+    0.3218
+   ],
+   "radius": 0.3218,
+   "width": 0.236,
+   "runout_mm": 0.06,
+   "ring_spread_mm": 18.9,
+   "tris": [
+    2779
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.3879,
+    0.7838,
+    0.3218
+   ],
+   "radius": 0.3218,
+   "width": 0.236,
+   "runout_mm": 0.06,
+   "ring_spread_mm": 18.9,
+   "tris": [
+    2780
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.3879,
+    -0.7838,
+    0.3218
+   ],
+   "radius": 0.3218,
+   "width": 0.236,
+   "runout_mm": 0.06,
+   "ring_spread_mm": 18.9,
+   "tris": [
+    2779
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.3879,
+    0.7838,
+    0.3218
+   ],
+   "radius": 0.3218,
+   "width": 0.236,
+   "runout_mm": 0.06,
+   "ring_spread_mm": 18.9,
+   "tris": [
+    2780
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 185.9
+}

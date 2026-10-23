@@ -1,0 +1,100 @@
+{
+ "name": "Car_MPV_B",
+ "source": "kia-carnival/source/kia_carnival.glb",
+ "notes": [
+  "79 hidden parts removed (65768 triangles)",
+  "40 hub-cap faces removed (maker marks)",
+  "1667 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 181181 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "mi24",
+  "mi168",
+  "mi10",
+  "mi41"
+ ],
+ "hint": "path",
+ "nose_import": "-X",
+ "scale": 1.00136,
+ "lods": false,
+ "glass_materials": [],
+ "textures": 9,
+ "materials": 39,
+ "size_m": [
+  5.159,
+  2.281,
+  1.8
+ ],
+ "tris": {
+  "Body": [
+   42630
+  ],
+  "total_lod0": 53937
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.5432,
+    -0.8552,
+    0.3705
+   ],
+   "radius": 0.3705,
+   "width": 0.235,
+   "runout_mm": 0.18,
+   "ring_spread_mm": 21.4,
+   "tris": [
+    2836
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.5432,
+    0.8552,
+    0.3705
+   ],
+   "radius": 0.3705,
+   "width": 0.235,
+   "runout_mm": 0.18,
+   "ring_spread_mm": 21.4,
+   "tris": [
+    2835
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.5432,
+    -0.8552,
+    0.3705
+   ],
+   "radius": 0.3705,
+   "width": 0.235,
+   "runout_mm": 0.18,
+   "ring_spread_mm": 21.4,
+   "tris": [
+    2819
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.5432,
+    0.8552,
+    0.3705
+   ],
+   "radius": 0.3705,
+   "width": 0.235,
+   "runout_mm": 0.18,
+   "ring_spread_mm": 21.4,
+   "tris": [
+    2817
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 176.5
+}

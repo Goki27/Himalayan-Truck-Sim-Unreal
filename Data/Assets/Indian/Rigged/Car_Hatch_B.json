@@ -2,9 +2,10 @@
  "name": "Car_Hatch_B",
  "source": "2017-suzuki-alto-works/source/2017 Suzuki Alto Works.zip|2017 Suzuki Alto Works.obj",
  "notes": [
-  "nose not set: guessed +Y",
+  "nose: no light materials to tell, guessed +; check the side render",
+  "nose found from the lights: +Y",
   "448 hub-cap faces removed (maker marks)",
-  "562 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
+  "950 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
  ],
  "textures_relinked": 0,
  "removed_parts": [
@@ -26,11 +27,11 @@
  ],
  "tris": {
   "Body": [
-   12537,
+   12149,
    9976,
-   2995
+   2996
   ],
-  "total_lod0": 19129
+  "total_lod0": 18741
  },
  "art_yaw": 0.0,
  "wheels": [
@@ -104,5 +105,5 @@
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 5.0
+ "seconds": 4.5
 }

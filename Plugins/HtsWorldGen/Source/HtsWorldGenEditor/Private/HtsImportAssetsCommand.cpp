@@ -8,6 +8,9 @@
 #include "Engine/StaticMesh.h"
 #include "Factories/FbxImportUI.h"
 #include "Factories/FbxStaticMeshImportData.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialInterface.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
@@ -265,6 +268,25 @@ namespace
 					else if (USkeletalMesh* Skeletal = Cast<USkeletalMesh>(Object))
 					{
 						Info += FString::Printf(TEXT("%s: skeletal mesh, %d bones; "), *Skeletal->GetName(), Skeletal->GetRefSkeleton().GetNum());
+					}
+					else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
+					{
+						// the FBX carries no scalar opacity: a material named *_Glass_* (the rig script names the glass so) becomes translucent with a constant opacity
+						UMaterial* Base = Cast<UMaterial>(Material);
+						if (Base && Base->GetName().Contains(TEXT("_Glass_")) && !IsTranslucentBlendMode(Base->BlendMode) && Base->GetEditorOnlyData())
+						{
+							UMaterialExpressionConstant* Opacity = NewObject<UMaterialExpressionConstant>(Base);
+							Opacity->R = 0.3f;
+							Base->GetExpressionCollection().AddExpression(Opacity);
+							Base->GetEditorOnlyData()->Opacity.Expression = Opacity;
+							Base->BlendMode = BLEND_Translucent;
+							Base->PreEditChange(nullptr);
+							Base->PostEditChange();
+							Base->MarkPackageDirty();
+							ToSave.AddUnique(Base->GetOutermost());
+							Info += FString::Printf(TEXT("%s: made translucent; "), *Base->GetName());
+						}
+						else if (Material->GetName().Contains(TEXT("_Glass_"))) Info += FString::Printf(TEXT("%s: glass, %s, blend %d; "), *Material->GetName(), Base ? TEXT("material") : TEXT("instance"), static_cast<int32>(Material->GetBlendMode()));
 					}
 					else if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object))
 					{
