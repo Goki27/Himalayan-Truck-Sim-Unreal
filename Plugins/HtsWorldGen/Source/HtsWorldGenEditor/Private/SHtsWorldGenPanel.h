@@ -10,6 +10,7 @@
 class IDetailsView;
 class SWidgetSwitcher;
 class FHtsLogCapture;
+class FHtsProjectZip;
 
 /**
  * The dockable "HTS World Generator" panel (Window > Tools > HTS World Generator): generate the roads of a map, see how healthy they are, jump to every defect, import the result into the level.
@@ -54,6 +55,10 @@ private:
 	bool IsBuilding() const;
 	bool HasBuildings() const;
 	void OpenReportFolder();
+	void StartZip();
+	void CancelZip();
+	void OpenZipFolder();
+	bool IsZipping() const;
 	void ShowMarkers(bool bShow);
 	void GoTo(const FHtsDefect& D);
 	void AdoptResult();
@@ -77,6 +82,8 @@ private:
 	void OnDefectDoubleClick(FDefectPtr Item);
 	void OnSearchChanged(const FText& Text);
 
+	TSharedPtr<FHtsProjectZip> Zip;                 // "Create project zip": the whole project as one zip with a progress bar
+	FString ZipFolderUsed;
 	TSharedPtr<FJob> Job;
 	TSharedPtr<FHtsGenerateResult> Result;
 	FString LastError;

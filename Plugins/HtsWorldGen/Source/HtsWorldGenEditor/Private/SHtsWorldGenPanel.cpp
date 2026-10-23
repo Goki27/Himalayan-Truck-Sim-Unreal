@@ -15,6 +15,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HtsBuildingLibrary.h"
 #include "HtsCellImport.h"
+#include "HtsProjectZip.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
 #include "HtsWorldGenSettings.h"
@@ -250,6 +251,16 @@ void SHtsWorldGenPanel::Construct(const FArguments& InArgs)
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SProgressBar).Percent_Raw(this, &SHtsWorldGenPanel::ProgressValue)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)[SNew(STextBlock).Text_Raw(this, &SHtsWorldGenPanel::StatusText)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(STextBlock).Text(LOCTEXT("ZipLabel", "Project zip")).Font(FAppStyle::GetFontStyle("BoldFont"))]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(LOCTEXT("ZipGo", "Create project zip"), LOCTEXT("ZipGoTip", "Collects every file of the project that the engine does not rebuild (Content, Data, Plugins with their sources, Source, Config, Docs, Tools) and writes them into one zip that you can hand to the team. At the end the zip is listed again and its files are counted against the list, so nothing is missed. Left out: Intermediate, DerivedDataCache, solution files, and by default Binaries, Saved and .git (Settings > Project zip). The folder is Settings > Project zip, by default ../zips next to the project."), [this]() { StartZip(); }, [this]() { return !IsZipping(); })]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(LOCTEXT("ZipCancel", "Cancel zip"), LOCTEXT("ZipCancelTip", "Stops the zip and deletes the partial file."), [this]() { CancelZip(); }, [this]() { return IsZipping(); })]
+				+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("ZipFolder", "Open zip folder"), LOCTEXT("ZipFolderTip", "Opens the folder the zips are written to."), [this]() { OpenZipFolder(); }, []() { return true; })]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SNew(SProgressBar).Percent_Lambda([this]() -> TOptional<float> { return Zip.IsValid() ? Zip->Progress() : TOptional<float>(0.0f); })]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)[SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]() { return FText::FromString(Zip.IsValid() ? Zip->Status() : FString(TEXT("Create project zip writes the whole project into one zip and checks that nothing is missing."))); })]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(10, 4)
 		[
@@ -586,6 +597,33 @@ void SHtsWorldGenPanel::RunSelfTest()
 void SHtsWorldGenPanel::OpenReportFolder()
 {
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("HtsWorldGen"));
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	FPlatformProcess::ExploreFolder(*Dir);
+}
+
+bool SHtsWorldGenPanel::IsZipping() const { return Zip.IsValid() && Zip->IsRunning(); }
+
+void SHtsWorldGenPanel::StartZip()
+{
+	if (IsZipping()) return;
+	const UHtsWorldGenSettings* S = GetDefault<UHtsWorldGenSettings>();
+	ZipFolderUsed = S->ZipFolder.Path.IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../zips")) : FPaths::ConvertRelativePathToFull(S->ZipFolder.Path);
+	FHtsZipOptions O;
+	O.RootDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	O.ZipFile = FHtsProjectZip::DefaultZipFile(ZipFolderUsed);
+	O.bIncludeBinaries = S->bZipIncludeBinaries;
+	O.bIncludeGit = S->bZipIncludeGit;
+	O.bIncludeSaved = S->bZipIncludeSaved;
+	O.bStoreOnly = S->bZipStoreOnly;
+	Zip = MakeShared<FHtsProjectZip>();
+	Zip->Start(O);
+}
+
+void SHtsWorldGenPanel::CancelZip() { if (Zip.IsValid()) Zip->Cancel(); }
+
+void SHtsWorldGenPanel::OpenZipFolder()
+{
+	const FString Dir = ZipFolderUsed.IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../zips")) : ZipFolderUsed;
 	IFileManager::Get().MakeDirectory(*Dir, true);
 	FPlatformProcess::ExploreFolder(*Dir);
 }

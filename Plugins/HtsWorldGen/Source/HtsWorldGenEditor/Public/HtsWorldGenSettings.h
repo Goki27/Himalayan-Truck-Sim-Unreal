@@ -181,6 +181,26 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Buildings|Clearances", meta = (ClampMin = "0.05", ClampMax = "3.0", Units = "m"))
 	float BuildingMaxCarveM = 0.4f;
 
+	/** Where "Create project zip" (panel) writes the archive. Empty: the folder "zips" next to the project folder. */
+	UPROPERTY(Config, EditAnywhere, Category = "Project zip")
+	FDirectoryPath ZipFolder;
+
+	/** Also zip the built code (the Binaries folders of the project and the plugins). Off: the team builds it again from the sources, which are always in. */
+	UPROPERTY(Config, EditAnywhere, Category = "Project zip")
+	bool bZipIncludeBinaries = false;
+
+	/** Also zip the .git folder (history and the LFS store: many GB). */
+	UPROPERTY(Config, EditAnywhere, Category = "Project zip")
+	bool bZipIncludeGit = false;
+
+	/** Also zip the Saved folder (logs, autosaves, crash dumps). */
+	UPROPERTY(Config, EditAnywhere, Category = "Project zip")
+	bool bZipIncludeSaved = false;
+
+	/** No compression: much faster, and the asset files are compressed already (the zip is a little bigger). */
+	UPROPERTY(Config, EditAnywhere, Category = "Project zip")
+	bool bZipStoreOnly = false;
+
 	/** The folder of the region in Data/Regions. */
 	FString RegionsFolder() const;
 
