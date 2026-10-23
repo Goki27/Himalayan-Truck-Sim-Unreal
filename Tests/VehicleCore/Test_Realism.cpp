@@ -600,3 +600,34 @@ HTS_TEST(Realism_Roll_Gradient_And_Tyre_Load_Sensitivity)
 	const SkidPad With = SkidPadRun(MakeTruck(true), 45.0), Without = SkidPadRun(NoSens, 45.0);
 	HTS_BAND("laden skid pad: lateral g without / with the tyre load sensitivity", Without.MaxLatG / With.MaxLatG, 1.0, 1.12);
 }
+
+HTS_TEST(Realism_Understeer)
+{
+	// a loaded truck understeers: the same steering that gives a 45 m circle at walking pace gives a wider one at 0.15-0.3 g (the understeer gradient of a truck is 1-4 degrees per g); it must not oversteer
+	// (a path tighter than the kinematic circle) at any speed up to the limit
+	for (const bool bLaden : { false, true })
+	{
+		const Truck T = MakeTruck(bLaden);
+		for (const double Speed : { 8.5, 11.0 })
+		{
+			Terrain G = FlatGround();
+			Rig R;
+			Init(R, T, G);
+			R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
+			constexpr double Radius = 45.0;
+			const double Steer = std::atan(T.S.SteerWheelbase / Radius) / Deg2Rad(T.S.Axles[0].MaxSteerDeg);
+			R.B.V = V3(Speed, 0.0, 0.0); R.Veh->OnTeleport(Speed);
+			for (int I = 0; I < 120 * 25; ++I)
+			{
+				R.In.Throttle = Clamp(0.35 + 0.5 * (Speed - R.SpeedMs()), 0.0, 1.0);
+				R.In.Steer = I > 120 * 3 ? Steer : 0.0;
+				R.Step();
+			}
+			const double Rr = R.SpeedMs() / std::max(1e-3, std::fabs(R.B.W.Z));
+			const double LatG = R.SpeedMs() * R.SpeedMs() / Rr / Gravity;
+			char Label[120];
+			std::snprintf(Label, sizeof(Label), "%s at %.2f g: path radius / kinematic radius (understeer > 1)", bLaden ? "laden" : "empty", LatG);
+			HTS_BAND(Label, Rr / Radius, 1.0, 1.5);
+		}
+	}
+}
