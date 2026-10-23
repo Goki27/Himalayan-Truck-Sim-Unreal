@@ -204,3 +204,32 @@ HTS_TEST(Rule_HillStart_Assist_Stops_Rollback)
 	HTS_CHECK(Back[1] < 0.25);
 	HTS_CHECK(Back[1] < Back[0]);
 }
+
+HTS_TEST(Rule_DiffLocks_Cost_Turning)
+{
+	// locked differentials force the left and right wheels to turn together: in a full-lock turn the tyres scrub, so the truck turns wider (the felt cost of the locks, as in SnowRunner)
+	double Radius[2] = {}, Speed[2] = {};
+	for (int Lock = 0; Lock < 2; ++Lock)
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		InitWith(R, G, nullptr);
+		Settle(R, 2.0);
+		R.In.Throttle = 0.45;
+		R.In.Steer = 1.0;
+		R.In.bDiffLock = R.In.bInterAxleLock = Lock != 0;
+		R.Run(16.0);
+		const double Yaw0 = R.YawDeg();
+		double Sp = 0.0; int N = 0;
+		for (int I = 0; I < 120 * 4; ++I) { R.Step(); Sp += R.SpeedMs(); ++N; }
+		double Dyaw = R.YawDeg() - Yaw0;
+		while (Dyaw > 180) Dyaw -= 360;
+		while (Dyaw < -180) Dyaw += 360;
+		const double Omega = std::fabs(Deg2Rad(Dyaw)) / 4.0;
+		Speed[Lock] = Sp / N;
+		Radius[Lock] = Omega > 1e-3 ? Speed[Lock] / Omega : 1e9;
+		HTS_CHECK(Finite(R));
+	}
+	std::printf("    full lock turn: open differentials %.1f m/s radius %.1f m, locked %.1f m/s radius %.1f m\n", Speed[0], Radius[0], Speed[1], Radius[1]);
+	HTS_CHECK(Radius[1] > Radius[0] * 1.03);
+}
