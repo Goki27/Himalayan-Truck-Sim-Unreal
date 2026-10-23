@@ -133,14 +133,25 @@ ue_build_tree_materials,ue_forest_meshes,ue_tree_lods}.py`; the probes `scratch/
 
 ## Left for later
 
-- Move `STF` and `Iceland_Environment` into `ThirdParty` in a quiet 15 minutes with no refresh running: write `run`, `STF`, `Iceland_Environment`
-  (one per line) into `scratch/structure/regroup_args.txt`, run `python Tools/kumaon/ue_run.py ../scratch/structure/regroup_pack.py 1500`,
-  then `python scratch/structure/update_paths.py run STF Iceland_Environment`, then `missing_refs.py`, `bin_grep2.py "Game/STF/|Game/Iceland_Environment/" Content/HimalayanTruckSim`
-  and `move_leftovers.py <Pack>` for what the editor leaves. Expect the landscape and road master materials to recompile their shaders afterwards.
+- **Planned for the editor window after the final road refresh (target 16:25 to 16:55 IST): move `Iceland_Environment` and `STF` into `ThirdParty`.**
+  Path map: `/Game/Iceland_Environment` -> `/Game/ThirdParty/Iceland_Environment`, `/Game/STF` -> `/Game/ThirdParty/STF`
+  (`Desktop_Trees_60` and `PN_interactiveSpruceForest` are done; `AsphaltMat` and `TileableForestRoad` stay).
+  Disk-only analysis (no editor; `scratch/structure/ref_paths.py`, 20,974 files): outside the packs only 5 Iceland textures (`T_Iceland_Grass` base
+  colour and normal, `T_Snow` base colour and normal, `T_Voronoi_Perturbed_4k`) and 89 STF assets (81 under `Pack03-LandscapePro/Environment/Foliage`,
+  8 under `Environment/Landscape`) are named; nothing names the demo levels. So the demo levels go to the quarantine first
+  (`STF/Pack03-LandscapePro/Maps`: 4 worlds up to 370 MB with build data and shared assets, 58 files; `Iceland_Environment/Example_Map`: 2 files,
+  180 MB world), because the editor's rename would have to load them. Neither pack has Blueprints or skeletal assets (the source of the PN leftovers).
+  Referencing scripts that the path update will rewrite: `Tools/kumaon/ue_build_level.py`, `ue_grass_types.py`, `ue_landscape_material.py`,
+  `ue_rock_meshes.py`, `ue_structure_material.py`, `ue_forest_meshes.py`, `Tools/roads/ue_furn_material.py`, `ue_road_material.py`, their snapshot
+  copies in `scratch/dev` and `scratch/osm_cpp/chain_tools`, and the probes in `scratch`. Assets that get re-saved: about 30 of ours (`M_HTS_LandscapeAuto`,
+  `M_HTS_Road`, `M_HTS_Structure`, `M_HTS_Furn_*`, `Vegetation/Grass/GT_HTS_*`, `Vegetation/Rocks/RK_*`, ...); expect the landscape and road master
+  materials to recompile their shaders afterwards.
+  The whole run is scripted and stops at the first failed check: `scratch/structure/regroup_window.sh` (checks 0 unsaved packages, quarantines the
+  demo levels, rescans the registry, `regroup_pack.py`, `update_paths.py`, `missing_refs.py`, byte scan of our assets, leftovers, `viewport_refresh.sh`).
 - `AsphaltMat` and `TileableForestRoad` can follow once `HtsCellImport.cpp` takes the two road material paths from data (a C++ change in
   the plugin: not made here).
 - The old `D:\HimalayanTruckSim_UE\HtsDevRun_1,3..11` snapshot folders (0.2 GB each, 2.3 GB, newest file 38 to 47 hours old, no process names
-  them) were NOT moved: the permission classifier blocked the move. Move them to `_quarantine\2026-10-23\dev_runs\` (or delete them) when you
+  them) were NOT moved: the permission classifier blocked the move twice (the second time on the main session's explicit request). Move them to `_quarantine\2026-10-23\dev_runs\` (or delete them) when you
   decide; `scratch/bridges/dev/rsnap.sh` creates a new `HtsDevRun_<name>` on demand. `HtsDev`, `HtsDevAcc`, `HtsDevBridges`, `HtsDevConn`,
   `HtsDevGraph`, `HtsDevOsm`, `HtsDevReg`, `HtsDevSl`, `staging`, `Share`, `assets`, `ForKaram_Assets` (+ `.7z`), `HimalayanTruckSim.7z`, `scratch` were not touched.
 - Decide whether the quarantine can be deleted (18.2 GB) once the traffic and audio work no longer needs `CitySampleVehicles`,
