@@ -2,6 +2,7 @@
 
 #include "Components/AudioComponent.h"
 #include "GameFramework/Actor.h"
+#include "Misc/PackageName.h"
 #include "Sound/SoundWave.h"
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/HtsVehicleSpec.h"
@@ -27,20 +28,27 @@ UHtsVehicleAudio::UHtsVehicleAudio()
 	AirPuff = Asset(AudioDir, TEXT("AirPuff"));
 	AirRelease = Asset(AudioDir, TEXT("AirRelease"));
 	ReverseBeeper = Asset(AudioDir, TEXT("ReverseBeeper_Loop"));
-	// the producer's drop (names as the editor import made them from the file names)
-	EngineStart = Asset(DropDir, TEXT("freesound_community_truck_starting_83415"));
-	EngineStall = Asset(DropDir, TEXT("freesound_community_oldtruckcutsoff_79844"));
-	BrakeSqueal = Asset(DropDir, TEXT("freesound_community_truck_brakes_33606"));
-	ShiftClunk = Asset(DropDir, TEXT("ElevenLabs_Heavy_truck_gear_change__deep_mechanical_clunk_and_air_brake_hiss"));
-	ShiftGrind = Asset(DropDir, TEXT("ElevenLabs_Grinding_manual_transmission_shift__harsh_metal_scrape_and_engine_stumble"));
-	HornSoundB = Asset(DropDir, TEXT("audley_fergine_truck_horn_2_280800"));
-	HornSoundC = Asset(DropDir, TEXT("universfield_truck_horn_153263"));
+	// the producer's drop (fixed asset names of the importer; SW_PD_DieselIdle, SW_PD_TruckPassing and SW_PD_ReverseBeeper are not used here: the Unity idle layer and beeper stay, the passing truck is the traffic's)
+	EngineStart = Asset(DropDir, TEXT("SW_PD_EngineStart"));
+	EngineStall = Asset(DropDir, TEXT("SW_PD_EngineStall"));
+	BrakeSqueal = Asset(DropDir, TEXT("SW_PD_BrakeSqueal"));
+	ShiftClunk = Asset(DropDir, TEXT("SW_PD_ShiftClunkHiss"));
+	ShiftGrind = Asset(DropDir, TEXT("SW_PD_ShiftGrind"));
+	HornSoundB = Asset(DropDir, TEXT("SW_PD_HornA"));
+	HornSoundC = Asset(DropDir, TEXT("SW_PD_HornB"));
 }
 
 UAudioComponent* UHtsVehicleAudio::MakeVoice(const TSoftObjectPtr<USoundBase>& Sound, const TCHAR* Name, bool bLoop)
 {
-	USoundBase* S = Sound.IsNull() ? nullptr : Sound.LoadSynchronous();
-	if (!S || !GetOwner()) return nullptr;
+	if (Sound.IsNull() || !GetOwner()) return nullptr;
+	// a sound that is not imported (yet) is skipped quietly: one log line, no load error, no crash; the voice stays empty and the old sounds play on
+	if (!FPackageName::DoesPackageExist(Sound.ToSoftObjectPath().GetLongPackageName()))
+	{
+		UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: %s not imported yet (%s), the voice stays silent"), Name, *Sound.ToSoftObjectPath().ToString());
+		return nullptr;
+	}
+	USoundBase* S = Sound.LoadSynchronous();
+	if (!S) return nullptr;
 	if (USoundWave* W = Cast<USoundWave>(S)) W->bLooping = bLoop;
 	UAudioComponent* C = NewObject<UAudioComponent>(GetOwner(), Name);
 	C->SetSound(S);
