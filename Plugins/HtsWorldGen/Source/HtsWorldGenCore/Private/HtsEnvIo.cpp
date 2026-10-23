@@ -43,6 +43,14 @@ namespace
 		const rapidjson::Value* M = Member(V, Key);
 		return M && M->IsNumber() ? M->GetDouble() : Default;
 	}
+
+	/** An array of at least N numbers (a point of a river or a lake): the readers skip anything else instead of tripping the asserts of RapidJSON. */
+	bool IsNums(const rapidjson::Value& Q, rapidjson::SizeType N)
+	{
+		if (!Q.IsArray() || Q.Size() < N) return false;
+		for (rapidjson::SizeType I = 0; I < N; ++I) if (!Q[I].IsNumber()) return false;
+		return true;
+	}
 }
 
 bool FHtsEnvTerrain::Load(const FString& CarvedR16, const FString& BaseFile, FString& OutError)
@@ -116,7 +124,7 @@ bool FHtsEnvLayers::LoadAll(const FString& RoadsFile, const FString& Gen, const 
 				const rapidjson::Value* Pts = Member(E, "pts");
 				if (!Pts || !Pts->IsArray()) continue;
 				TArray<FVector4d>& Line = Rivers.AddDefaulted_GetRef();
-				for (const rapidjson::Value& Q : Pts->GetArray()) if (Q.IsArray() && Q.Size() >= 4) Line.Add(FVector4d(Q[0].GetDouble(), Q[1].GetDouble(), Q[2].GetDouble(), Q[3].GetDouble()));
+				for (const rapidjson::Value& Q : Pts->GetArray()) if (IsNums(Q, 4)) Line.Add(FVector4d(Q[0].GetDouble(), Q[1].GetDouble(), Q[2].GetDouble(), Q[3].GetDouble()));
 			}
 		}
 	}
@@ -133,7 +141,7 @@ bool FHtsEnvLayers::LoadAll(const FString& RoadsFile, const FString& Gen, const 
 				const rapidjson::Value* Pts = Member(E, "pts");
 				if (!Pts || !Pts->IsArray()) continue;
 				TArray<FVector2d>& Poly = Lakes.AddDefaulted_GetRef();
-				for (const rapidjson::Value& Q : Pts->GetArray()) if (Q.IsArray() && Q.Size() >= 2) Poly.Add(FVector2d(Q[0].GetDouble(), Q[1].GetDouble()));
+				for (const rapidjson::Value& Q : Pts->GetArray()) if (IsNums(Q, 2)) Poly.Add(FVector2d(Q[0].GetDouble(), Q[1].GetDouble()));
 			}
 		}
 	}

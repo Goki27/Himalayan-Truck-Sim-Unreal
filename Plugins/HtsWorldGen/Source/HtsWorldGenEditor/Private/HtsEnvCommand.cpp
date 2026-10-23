@@ -1,4 +1,5 @@
 #include "HtsEnvGen.h"
+#include "HtsRoadBuild.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenSettings.h"
 #include "HtsWorldGenCore.h"
@@ -9,6 +10,8 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+
+#include <cmath>
 
 /**
  * -Task=BuildEnv -Roads=<kumaon_roads_prepared.json> -R16=<carved.r16> [-Steps=biome,ground,forest,rocks] [-Base=<kumaon_base_z.npy>] [-Gen=<Data/Generated/region>] [-Regions=<Data/Regions/region>]
@@ -279,6 +282,59 @@ namespace
 		return Exit;
 	}
 
+	/**
+	 * -Task=BuildLandCover -Raw=<landcover.json of the OpenStreetMap extract> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0=<> -Lon0=<>) [-Res=4096]
+	 * The land cover raster (kumaon_landcover.npy and kumaon_landcover.json with the share of each class); replaces Tools/kumaon/build_landcover.py. The frame of the map has to be given: the Kumaon centre is
+	 * not assumed (the first dev runs of a region used it by mistake, I113).
+	 */
+	int32 BuildLandCoverMain(const FString& Params)
+	{
+		FString Raw, Out, RegionsFile, Region;
+		int32 Res = 4096;
+		double Lat0 = 0.0, Lon0 = 0.0;
+		FParse::Value(*Params, TEXT("Raw="), Raw);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		FParse::Value(*Params, TEXT("Res="), Res);
+		const bool bFrame = FParse::Value(*Params, TEXT("Lat0="), Lat0) && FParse::Value(*Params, TEXT("Lon0="), Lon0);
+		if (Raw.IsEmpty() || Out.IsEmpty() || (!bFrame && (RegionsFile.IsEmpty() || Region.IsEmpty())) || Res < 8)
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildLandCover -Raw=<landcover.json> -Out=<folder> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=) [-Res=4096]"));
+			return 2;
+		}
+		const double T0 = FPlatformTime::Seconds();
+		FString Err;
+		FHtsGeoRef Geo;
+		if (bFrame) { Geo.Lat0 = Lat0; Geo.Lon0 = Lon0; }
+		else if (!HtsRoadBuild::LoadRegionCentre(RegionsFile, Region, Geo.Lat0, Geo.Lon0, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landcover: %s"), *Err); return 3; }
+		Geo.Update();
+		TArray<FHtsLandPoly> Polys;
+		if (!FHtsEnvGen::LoadLandCover(Raw, Geo, Res, Polys, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landcover: %s"), *Err); return 3; }
+		static const TCHAR* Names[8] = { TEXT("not mapped"), TEXT("forest"), TEXT("scrub"), TEXT("grass"), TEXT("farmland"), TEXT("built-up"), TEXT("bare"), TEXT("wetland") };
+		int64 Count[8] = {};
+		for (const FHtsLandPoly& P : Polys) ++Count[FMath::Clamp(P.Class, 0, 7)];
+		UE_LOG(LogHtsWorldGen, Log, TEXT("landcover: %d polygons inside the landscape (%.0f s): forest %lld, scrub %lld, grass %lld, farmland %lld, built-up %lld, bare %lld, wetland %lld"), Polys.Num(), FPlatformTime::Seconds() - T0, Count[1], Count[2], Count[3], Count[4], Count[5], Count[6], Count[7]);
+		TArray<uint8> Img;
+		FHtsEnvGen::PaintLandCover(Polys, Res, Img);
+		if (!FHtsEnvGen::SaveNpyU8(Out / TEXT("kumaon_landcover.npy"), Res, Img, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landcover: %s"), *Err); return 4; }
+		int64 Cls[8] = {};
+		for (uint8 V : Img) ++Cls[V & 7];
+		FString J = TEXT("{\n");
+		for (int32 C = 0; C < 8; ++C)
+		{
+			const double Share = std::nearbyint(static_cast<double>(Cls[C]) / Img.Num() * 10000.0) / 10000.0;
+			FString Num = FString::Printf(TEXT("%.4f"), Share);
+			while (Num.EndsWith(TEXT("0")) && !Num.EndsWith(TEXT(".0"))) Num.LeftChopInline(1);          // the way Python prints a rounded float
+			J += FString::Printf(TEXT(" \"%s\": %s%s\n"), Names[C], *Num, C < 7 ? TEXT(",") : TEXT(""));
+		}
+		J += TEXT("}");
+		FFileHelper::SaveStringToFile(J, *(Out / TEXT("kumaon_landcover.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("landcover: raster %d^2 written to %s (%.0f s)"), Res, *Out, FPlatformTime::Seconds() - T0);
+		return 0;
+	}
+
+	FHtsCommandRegistrar GBuildLandCover(TEXT("BuildLandCover"), &BuildLandCoverMain);
 	FHtsCommandRegistrar GBuildEnv(TEXT("BuildEnv"), &BuildEnvMain);
 	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
 	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);

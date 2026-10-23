@@ -475,6 +475,130 @@ namespace
 			T.Expect(Text.StartsWith(TEXT("{\"BL_01\":[[10.12,-20.46,30.0,45.55,1.0,1.0,1.0],")), TEXT("B08 two decimals, trailing zeros dropped, like the Python files"), Text.Left(80));
 		}
 	}
+	// -------------------------------------------------------------------------------------------- break: layer files with odd content
+	void TestOddLayers(FRun& T, const FString& Work)
+	{
+		const FString Dir = Work / TEXT("odd_layers");
+		IFileManager::Get().MakeDirectory(*Dir, true);
+		auto Put = [&](const TCHAR* Name, const TCHAR* Text) { FFileHelper::SaveStringToFile(FString(Text), *(Dir / Name)); };
+		Put(TEXT("roads.json"), TEXT("{\"roads\":[1,null,\"x\",{\"uid\":1,\"pts\":[[1,2,3],[\"a\",2,3],[1,2],5,null,[1,2,\"c\"]]},{\"uid\":2,\"cls\":99,\"width\":-3,\"pts\":5}],\"junctions\":[7,{\"x\":1,\"y\":2,\"arms\":[[1,0],[\"a\",1],5],\"ends\":[[1,2,3,4],[1,2,\"x\",4],7]}]}"));
+		Put(TEXT("kumaon_places.json"), TEXT("{\"places\":[3,null,{\"x\":\"a\",\"y\":null,\"hq\":5,\"importance\":\"b\"},{\"x\":1,\"y\":2,\"hq\":true}]}"));
+		Put(TEXT("kumaon_rivers.json"), TEXT("{\"rivers\":[5,{\"pts\":5},{\"pts\":[[1,2,3,4],[1,2,3],[\"a\",2,3,4],null,[1,2,3,\"w\"]]},{\"name\":\"no points\"}]}"));
+		Put(TEXT("kumaon_lakes.json"), TEXT("{\"lakes\":[1,{\"pts\":\"x\"},{\"pts\":[[1,2],[3],[\"q\",1],[4,5],[6,7]]}]}"));
+		Put(TEXT("landmark_placements.json"), TEXT("[1,null,{\"x\":\"a\"},{\"x\":1,\"y\":2,\"r\":3}]"));
+		Put(TEXT("villages.json"), TEXT("{\"TestHouse\":[[1,2,3],[4,5,6]],\"Empty\":[],\"Short\":[[1]]}"));
+		FHtsEnvLayers L;
+		L.Res = 64;
+		FString Err;
+		T.Expect(L.LoadAll(Dir / TEXT("roads.json"), Dir, Dir / TEXT("villages.json"), Err), TEXT("B09 layer files full of odd entries are read without a crash"), Err);
+		T.Expect(L.Roads.Roads.Num() >= 1 && L.Places.Num() >= 1 && L.Rivers.Num() >= 1 && L.Lakes.Num() >= 1 && L.Landmarks.Num() >= 1 && L.Houses.Num() == 2, TEXT("B09 and what is good in them is kept"),
+			FString::Printf(TEXT("roads %d places %d rivers %d lakes %d landmarks %d houses %d"), L.Roads.Roads.Num(), L.Places.Num(), L.Rivers.Num(), L.Lakes.Num(), L.Landmarks.Num(), L.Houses.Num()));
+		T.Expect(L.Roads.Roads[0].Pts.Num() == 1, TEXT("B09 of the road points only the one made of three numbers stays"), FString::Printf(TEXT("%d"), L.Roads.Roads[0].Pts.Num()));
+		FFileHelper::SaveStringToFile(TEXT("[1,2,3]"), *(Dir / TEXT("array_roads.json")));
+		FHtsEnvLayers L2;
+		T.Expect(!L2.LoadAll(Dir / TEXT("array_roads.json"), Dir, FString(), Err), TEXT("B09 a road file that is an array: refused"), Err);
+	}
+
+	// -------------------------------------------------------------------------------------------- land cover
+	FString LcRing(double X0, double Y0, double X1, double Y1, const FHtsGeoRef& Geo)
+	{
+		const double Pts[5][2] = { { X0, Y0 }, { X1, Y0 }, { X1, Y1 }, { X0, Y1 }, { X0, Y0 } };
+		FString S = TEXT("[");
+		for (int32 I = 0; I < 5; ++I)
+		{
+			const FVector2d L = Geo.GameToLatLon(FVector2d(Pts[I][0], Pts[I][1]));
+			S += FString::Printf(TEXT("%s{\"lat\":%.8f,\"lon\":%.8f}"), I ? TEXT(",") : TEXT(""), L.X, L.Y);
+		}
+		return S + TEXT("]");
+	}
+
+	FString LcEl(const TCHAR* Tags, double X0, double Y0, double X1, double Y1, const FHtsGeoRef& Geo)
+	{
+		return FString::Printf(TEXT("{\"type\":\"way\",\"tags\":{%s},\"geometry\":%s}"), Tags, *LcRing(X0, Y0, X1, Y1, Geo));
+	}
+
+	void TestLandCover(FRun& T, const FString& Work)
+	{
+		IFileManager::Get().MakeDirectory(*Work, true);
+		FHtsGeoRef Geo;
+		Geo.LandscapeVerts = 129; Geo.LandscapeQuadM = 2.0;                              // 256 m, 64 texels of 4 m
+		const int32 Res = 64;
+		auto Class = [&](const TArray<uint8>& Img, double X, double Y) { return static_cast<int32>(Img[FMath::Clamp(static_cast<int32>((Y + 128.0) / 4.0), 0, Res - 1) * Res + FMath::Clamp(static_cast<int32>((X + 128.0) / 4.0), 0, Res - 1)]); };
+		auto Load = [&](const FString& Elements, TArray<FHtsLandPoly>& Out, FString& Err)
+		{
+			const FString File = Work / TEXT("landcover_test.json");
+			FFileHelper::SaveStringToFile(TEXT("{\"version\":0.6,\"elements\":[") + Elements + TEXT("]}"), *File);
+			return FHtsEnvGen::LoadLandCover(File, Geo, Res, Out, Err);
+		};
+		FString Err;
+		TArray<FHtsLandPoly> Polys;
+		TArray<uint8> Img;
+		const FString E1 = LcEl(TEXT("\"landuse\":\"farmland\""), -100, -100, 20, 20, Geo) + TEXT(",") + LcEl(TEXT("\"landuse\":\"forest\""), -60, -60, 60, 60, Geo) + TEXT(",") +
+			LcEl(TEXT("\"landuse\":\"residential\""), -20, -20, 20, 20, Geo) + TEXT(",") + LcEl(TEXT("\"natural\":\"bare_rock\""), 70, 70, 110, 110, Geo) + TEXT(",") +
+			LcEl(TEXT("\"landuse\":\"reservoir\""), -120, 70, -80, 110, Geo) + TEXT(",") + LcEl(TEXT("\"landuse\":\"reservoir\",\"natural\":\"wood\""), 30, -110, 70, -70, Geo) + TEXT(",") +
+			LcEl(TEXT("\"landuse\":\"residential\",\"natural\":\"wood\""), -120, 30, -80, 60, Geo) + TEXT(",") + LcEl(TEXT("\"leisure\":\"park\""), 80, -110, 120, -70, Geo) + TEXT(",") +
+			LcEl(TEXT("\"natural\":\"scrub\""), -90, -90, -70, -70, Geo) + TEXT(",") + LcEl(TEXT("\"highway\":\"residential\""), 0, 100, 20, 120, Geo);
+		T.Expect(Load(E1, Polys, Err), TEXT("L01 land cover file with ten elements"), Err);
+		T.Expect(Polys.Num() == 8, TEXT("L01 eight polygons: the reservoir and the road are not land cover"), FString::Printf(TEXT("%d"), Polys.Num()));
+		FHtsEnvGen::PaintLandCover(Polys, Res, Img);
+		T.Expect(Class(Img, -90, -30) == 4 && Class(Img, 0, 40) == 1 && Class(Img, 0, 0) == 5 && Class(Img, 90, 90) == 6, TEXT("L02 farmland, forest, built-up and bare rock in their places, the built-up land and the rock on top"));
+		T.Expect(Class(Img, -50, -50) == 1, TEXT("L02 forest paints over farmland"));
+		T.Expect(Class(Img, -80, -80) == 4, TEXT("L02 farmland paints over scrub (the order is grass, scrub, farmland, forest, wetland, bare, built-up)"), FString::Printf(TEXT("%d"), Class(Img, -80, -80)));
+		T.Expect(Class(Img, -100, 90) == 0, TEXT("L02 a reservoir is not land cover"));
+		T.Expect(Class(Img, 50, -90) == 1, TEXT("L02 a reservoir that is also a wood falls through to the wood"));
+		T.Expect(Class(Img, -100, 45) == 5, TEXT("L02 landuse comes before natural"));
+		T.Expect(Class(Img, 100, -90) == 3 && Class(Img, 10, 110) == 0, TEXT("L02 a park is grass, a road is nothing"));
+		TArray<uint8> Img2;
+		FHtsEnvGen::PaintLandCover(Polys, Res, Img2);
+		T.Expect(Img == Img2, TEXT("L02 painting is deterministic"));
+		{   // a square of 40 x 40 texels paints 1,600 texels, whatever order the polygons of its class come in
+			TArray<FHtsLandPoly> Two;
+			FHtsLandPoly Small; Small.Class = 4; Small.Px = { FVector2d(30, 30), FVector2d(34, 30), FVector2d(34, 34), FVector2d(30, 34) };
+			FHtsLandPoly Large; Large.Class = 4; Large.Px = { FVector2d(10, 10), FVector2d(50, 10), FVector2d(50, 50), FVector2d(10, 50) };
+			Two.Add(Small); Two.Add(Large);
+			TArray<uint8> I3;
+			FHtsEnvGen::PaintLandCover(Two, Res, I3);
+			int32 N = 0;
+			for (uint8 V : I3) N += V == 4 ? 1 : 0;
+			T.Expect(N == 40 * 40, TEXT("L03 a square of 40 x 40 texels paints 1,600 texels"), FString::Printf(TEXT("%d"), N));
+		}
+		{   // numpy file round trip
+			const FString File = Work / TEXT("landcover_test.npy");
+			T.Expect(FHtsEnvGen::SaveNpyU8(File, Res, Img, Err), TEXT("L04 .npy written"), Err);
+			TArray<uint8> Back;
+			T.Expect(FHtsEnvLayers::LoadNpyU8(File, Res, Back, Err) && Back == Img, TEXT("L04 and read back identical"), Err);
+			TArray<uint8> Bytes;
+			FFileHelper::LoadFileToArray(Bytes, *File);
+			T.Expect((Bytes.Num() - Res * Res) % 64 == 0 && Bytes[0] == 0x93 && Bytes[Bytes.Num() - Res * Res - 1] == '\n', TEXT("L04 the header is a multiple of 64 bytes and ends in a line feed (as numpy writes it)"));
+			TArray<uint8> Wrong;
+			T.Expect(!FHtsEnvLayers::LoadNpyU8(File, 32, Wrong, Err) && Err.Contains(TEXT("shape")), TEXT("L04 a raster of another size is refused"), Err);
+			T.Expect(!FHtsEnvGen::SaveNpyU8(File, Res, Wrong, Err), TEXT("L04 an image of the wrong size is not written"), Err);
+		}
+		{   // break attempts
+			T.Expect(!FHtsEnvGen::LoadLandCover(Work / TEXT("none.json"), Geo, Res, Polys, Err) && Err.Contains(TEXT("none.json")), TEXT("L05 missing file: a clear message"), Err);
+			FFileHelper::SaveStringToFile(TEXT("{\"version\":1}"), *(Work / TEXT("noelements.json")));
+			T.Expect(!FHtsEnvGen::LoadLandCover(Work / TEXT("noelements.json"), Geo, Res, Polys, Err) && Err.Contains(TEXT("elements")), TEXT("L05 no elements array: a clear message"), Err);
+			FFileHelper::SaveStringToFile(TEXT("{\"elements\":[{\"tags\":{\"landuse\":\"fo"), *(Work / TEXT("cut.json")));
+			T.Expect(!FHtsEnvGen::LoadLandCover(Work / TEXT("cut.json"), Geo, Res, Polys, Err), TEXT("L05 a cut off file: refused"), Err);
+			const FString Odd = FString(TEXT("1,null,\"x\",[],{},{\"tags\":5,\"geometry\":[]},{\"tags\":{\"landuse\":\"forest\"}},{\"tags\":{\"landuse\":\"forest\"},\"geometry\":5},{\"tags\":{\"landuse\":\"forest\"},\"geometry\":[1,2,3,4]},")) +
+				TEXT("{\"tags\":{\"landuse\":\"forest\"},\"geometry\":[{\"lat\":\"a\",\"lon\":1},{\"lat\":1,\"lon\":1},{\"lat\":1,\"lon\":2},{\"lat\":2,\"lon\":2}]},{\"tags\":{\"landuse\":7},\"geometry\":[{\"lat\":1,\"lon\":1},{\"lat\":1,\"lon\":2},{\"lat\":2,\"lon\":2},{\"lat\":1,\"lon\":1}]},") +
+				TEXT("{\"tags\":{\"landuse\":\"forest\"},\"geometry\":[{\"lat\":1e300,\"lon\":1e300},{\"lat\":1e300,\"lon\":-1e300},{\"lat\":-1e300,\"lon\":-1e300},{\"lat\":1e300,\"lon\":1e300}]},") +
+				TEXT("{\"tags\":{\"landuse\":\"forest\"},\"geometry\":[{\"lat\":0,\"lon\":0},{\"lat\":0,\"lon\":0},{\"lat\":0,\"lon\":0},{\"lat\":0,\"lon\":0}]}");
+			T.Expect(Load(Odd, Polys, Err), TEXT("L05 odd elements (numbers, nulls, wrong types, missing parts, far away, no area): no crash, no failure"), Err);
+			FHtsEnvGen::PaintLandCover(Polys, Res, Img);
+			T.Expect(Img.Num() == Res * Res, TEXT("L05 and the raster is painted"));
+			FHtsLandPoly Huge; Huge.Class = 5; Huge.Px = { FVector2d(-1e12, -1e12), FVector2d(1e12, -1e12), FVector2d(1e12, 1e12), FVector2d(-1e12, 1e12) };
+			TArray<FHtsLandPoly> One = { Huge };
+			FHtsEnvGen::PaintLandCover(One, Res, Img);
+			T.Expect(Img[0] == 5 && Img[Res * Res - 1] == 5, TEXT("L05 a polygon far larger than the landscape fills it"));
+			FHtsLandPoly Flat; Flat.Class = 5; Flat.Px = { FVector2d(5, 5), FVector2d(9, 5), FVector2d(12, 5) };
+			One = { Flat };
+			FHtsEnvGen::PaintLandCover(One, Res, Img);
+			int32 Painted = 0;
+			for (uint8 V : Img) Painted += V ? 1 : 0;
+			T.Expect(Painted == 0, TEXT("L05 a polygon without area paints nothing"));
+		}
+	}
 }
 
 bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
@@ -488,6 +612,8 @@ bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
 	TestBlocked(T);
 	TestForestAndRocks(T);
 	TestBreak(T, WorkFolder);
+	TestOddLayers(T, WorkFolder);
+	TestLandCover(T, WorkFolder);
 	OutReport = FString::Printf(TEXT("environment generators self test: %d checks, %d failed, %.1f s"), T.Pass + T.Fail, T.Fail, FPlatformTime::Seconds() - T0);
 	for (const FString& L : T.Lines) OutReport += TEXT("\n  ") + L;
 	return T.Fail == 0;

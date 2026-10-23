@@ -106,6 +106,7 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 	}
 	for (const rapidjson::Value& E : RoadsIt->value.GetArray())
 	{
+		if (!E.IsObject()) continue;                                  // an entry that is not an object is not a road
 		FHtsRoad R;
 		R.Uid = static_cast<int32>(Num(E, "uid", static_cast<double>(Roads.Num())));          // a file without ids (the raw network of the map builder) numbers its roads
 		R.Cls = static_cast<int32>(Num(E, "cls"));
@@ -134,7 +135,7 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 			R.Pts.Reserve(PtsIt->value.Size());
 			for (const rapidjson::Value& P : PtsIt->value.GetArray())
 			{
-				if (P.IsArray() && P.Size() >= 3) R.Pts.Add(FVector3d(P[0].GetDouble(), P[1].GetDouble(), P[2].GetDouble()));
+				if (P.IsArray() && P.Size() >= 3 && P[0].IsNumber() && P[1].IsNumber() && P[2].IsNumber()) R.Pts.Add(FVector3d(P[0].GetDouble(), P[1].GetDouble(), P[2].GetDouble()));
 			}
 		}
 		UidToIndex.Add(R.Uid, Roads.Num());
@@ -145,6 +146,7 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 	{
 		for (const rapidjson::Value& E : JIt->value.GetArray())
 		{
+			if (!E.IsObject()) continue;
 			FHtsJunction J;
 			J.X = Num(E, "x"); J.Y = Num(E, "y"); J.Z = Num(E, "z"); J.R = Num(E, "r", 3.0);
 			J.CoreR = Num(E, "core_r", 3.0); J.W = Num(E, "w"); J.Cls = static_cast<int32>(Num(E, "cls"));
@@ -153,7 +155,7 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 			{
 				for (const rapidjson::Value& A : ArmsIt->value.GetArray())
 				{
-					if (A.IsArray() && A.Size() >= 2)
+					if (A.IsArray() && A.Size() >= 2 && A[0].IsNumber() && A[1].IsNumber())
 					{
 						FHtsJunctionArm Arm;
 						Arm.Uid = static_cast<int32>(A[0].GetDouble());
@@ -167,7 +169,7 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 			{
 				for (const rapidjson::Value& En : EndsIt->value.GetArray())
 				{
-					if (En.IsArray() && En.Size() >= 4)
+					if (En.IsArray() && En.Size() >= 4 && En[0].IsNumber() && En[1].IsNumber() && En[2].IsNumber() && En[3].IsNumber())
 					{
 						FHtsJunctionEnd End;
 						End.X = En[0].GetDouble(); End.Y = En[1].GetDouble(); End.Width = En[2].GetDouble(); End.Cls = static_cast<int32>(En[3].GetDouble());

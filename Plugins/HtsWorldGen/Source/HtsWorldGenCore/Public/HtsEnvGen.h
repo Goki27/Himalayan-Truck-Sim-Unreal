@@ -91,9 +91,26 @@ struct HTSWORLDGENCORE_API FHtsEnvInstances
 	void Add(const FString& Mesh, double X, double Y, double Z, double Yaw, double S, double BlockM, double Half);
 };
 
+/** A land cover polygon in texel coordinates of the Res x Res raster (row 0 = north). */
+struct FHtsLandPoly
+{
+	int32 Class = 0;
+	TArray<FVector2d> Px;
+};
+
 class HTSWORLDGENCORE_API FHtsEnvGen
 {
 public:
+	/**
+	 * Land cover raster (port of Tools/kumaon/build_landcover.py): landcover.json of the OpenStreetMap extract (elements with tags and a closed geometry of lat / lon) -> polygons in texels.
+	 * Classes: 0 not mapped, 1 forest / wood, 2 scrub / heath, 3 grass / meadow / park, 4 farmland / orchard, 5 built-up, 6 bare rock / scree / sand / quarry, 7 wetland.
+	 */
+	static bool LoadLandCover(const FString& File, const FHtsGeoRef& Geo, int32 Res, TArray<FHtsLandPoly>& Out, FString& OutError);
+	/** Paints the polygons in the order grass, scrub, farmland, forest, wetland, bare, built-up (built-up land and bare rock win), the large ones of a class first. Img: Res x Res classes. */
+	static void PaintLandCover(const TArray<FHtsLandPoly>& Polys, int32 Res, TArray<uint8>& Img);
+	/** A numpy .npy file (version 1.0) of a Res x Res uint8 raster, C order. */
+	static bool SaveNpyU8(const FString& File, int32 Res, const TArray<uint8>& Img, FString& OutError);
+
 	static bool Biome(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, FHtsEnvImage& Out, FString& Report, FString& OutError);
 	static bool Ground(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, FHtsEnvImage& Out, FString& Report, FString& OutError);
 
