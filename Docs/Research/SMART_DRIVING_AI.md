@@ -42,14 +42,22 @@ was lateral positioning, not priority logic — the junction control itself was 
 deadlock is currently known; the mandate's explicit callout ("the D44 contact case must be fixed by the rule, not by
 deleting a car") is satisfied — the rule now checks the lead's real body before steering there.
 
-## 5. Reaction to the player's truck — **partial**
+## 5. Reaction to the player's truck — **done tonight (found and fixed a severe bug: D46)**
 Player-aware behavior exists in several places: the hairpin yield rule treats the player's truck as "big" like a bus
 (`bBigOther = Onc.bIsPlayer || Onc.HalfLen > 3.0`), `Driver_CourtesyMakesRoomWhenThePlayerHonksBehind`, and
-`Driver_HonksBeforeABlindBendAndTheBudgetCanSilenceIt`. **Not yet directly tested:** going around a *stopped* player
-truck (vs. a stopped AI vehicle, which `Driver_StopsShortOfAWreckInHisWay` /
-`Driver_PassesAStandingBodyOnTheOtherHalfOfTheRoad` cover for AI-only scenes), and "no phantom braking from far away"
-specifically against the player (braking too early/too hard just because the player is visible, not because gap or
-speed actually demands it) has no dedicated test. **Open test to write.**
+`Driver_HonksBeforeABlindBendAndTheBudgetCanSilenceIt`. Wrote the two tests this audit flagged as missing:
+- **"Go around a stopped player truck"**: found a real, severe bug (**D46**, fixed tonight, logged in DECISIONS.md) —
+  an AI car braked correctly to a stop behind a stopped player, correctly decided to overtake after its patience ran
+  out, and then stuck forever (frozen in place, drifting sideways, never actually passing). Root cause: the
+  following-law relief that lets a car creep forward while swinging around a stationary obstacle explicitly excluded
+  the player, so the longitudinal law kept it braked to a dead stop while the lateral logic tried to swing it anyway.
+  A player stopping anywhere could have frozen all AI traffic behind them, forever — a severe, directly player-visible
+  bug, fixed and verified (`Driver_GoesAroundAStoppedPlayerTruckOnAWideRoad`, full suite clean across 6 seeds).
+- **"No phantom braking from far away"**: tested and confirmed fine, no code change needed
+  (`Driver_DoesNotBrakeForThePlayerFarAheadAndNotActuallyInTheWay`). First draft of the test gave a false alarm —
+  used a `FixedBody` for the player, which does not move on its own even with `VAlong` set, so the "player pulling
+  away" was actually a stationary obstacle the AI was correctly braking for. Rewritten to drive the player's `S`
+  forward each tick; passes cleanly.
 
 ## 6. Stopping for a blocked road; recovery when stuck — **done (corrected: this audit first called it partial, wrongly)**
 `RoadClosure` (built this session, `TrafficWorld`) handles a closed road; `DriverState::Reverse` and
@@ -77,9 +85,8 @@ out tonight's batch of fixes.**
    — left open for whoever picks it up with more time, repro steps in DECISIONS.md.
 2. ~~Point 6~~ — turned out to already be done (`World_OverloadedJunctionsStillDrainAndNeverTouch`); corrected above,
    no new work needed.
-3. **Point 5** (player-specific reaction tests) — "go around a stopped player truck" and "no phantom braking from far"
-   as two small, fast, dedicated tests. Next up.
-4. Re-measure performance after tonight's D44 change against the 0.69 ms/320-vehicle reference.
+3. ~~Point 5~~ — done; found and fixed a severe bug (D46, see above).
+4. Re-measure performance after tonight's D44 + D46 changes against the 0.69 ms/320-vehicle reference. Next up.
 5. Then the mandate's own break-list proper: teleport into a queue, a parked-truck roadblock, a graph edge removed at
    runtime, corrupt/missing graph (already covered by tonight's earlier `Hts.Traffic.BadGraphNeverCrashes` /
    `DensityScaleExtremes` / `TeleportNoSpawnSpike` / `PauseDuringFill` editor tests), 10 PIE sessions (needs real PIE,
