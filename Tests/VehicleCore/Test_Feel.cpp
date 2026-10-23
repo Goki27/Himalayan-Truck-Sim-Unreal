@@ -319,3 +319,26 @@ HTS_TEST(Feel_Automatic_Box_Gets_Out_Of_First_Gear_On_An_11_Percent_Grade)
 		HTS_CHECK(R.SpeedMs() > (CargoT > 0.0 ? 5.0 : 8.0));
 	}
 }
+
+HTS_TEST(Feel_Steer_Limit_Follows_The_Speed)
+{
+	// the lock a driver gets: full at walking pace, falling with the square of the speed, a few percent at 80 km/h; never zero (the truck can always be steered), never above full
+	constexpr double Wb = 4.6, Max = 0.6283;      // wheelbase 4.6 m, 36 degrees
+	HTS_CHECK_NEAR(SteerLimitFor(0.0, Wb, Max), 1.0, 1e-9);
+	HTS_CHECK_NEAR(SteerLimitFor(2.0, Wb, Max), 1.0, 1e-9);
+	HTS_CHECK(SteerLimitFor(10.0, Wb, Max) < SteerLimitFor(6.0, Wb, Max));
+	HTS_CHECK(SteerLimitFor(22.0, Wb, Max) < SteerLimitFor(16.0, Wb, Max));
+	HTS_CHECK_NEAR(SteerLimitFor(22.2, Wb, Max), 0.058, 0.01);       // 80 km/h: 2.1 degrees of the road wheels
+	HTS_CHECK_NEAR(SteerLimitFor(-22.2, Wb, Max), SteerLimitFor(22.2, Wb, Max), 1e-12);      // reversing is the same
+	HTS_CHECK(SteerLimitFor(1000.0, Wb, Max) >= 0.04);
+	// the lateral acceleration of the bend the limit allows stays at 0.4 g from 7 m/s up, the same for any wheelbase
+	for (const double V : { 8.0, 12.0, 16.0, 22.0 })
+		for (const double L : { 3.0, 4.6, 6.5 })
+		{
+			const double Delta = SteerLimitFor(V, L, Max) * Max;
+			HTS_CHECK_NEAR(V * V * std::tan(Delta) / L, 3.9, 0.05 * 3.9 + (SteerLimitFor(V, L, Max) <= 0.04 ? 3.0 : 0.0));
+		}
+	// bad numbers do not produce one
+	HTS_CHECK(std::isfinite(SteerLimitFor(0.0, 0.0, 0.0)));
+	HTS_CHECK(SteerLimitFor(10.0, 4.6, 0.0) <= 1.0);
+}

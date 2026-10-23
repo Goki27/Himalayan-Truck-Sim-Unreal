@@ -30,6 +30,17 @@ namespace HtsVeh
 		return std::clamp(-RoadWheelSteerRad * Ratio, -MaxRad, MaxRad);
 	}
 
+	/** The steering lock the driver gets at a speed, as a fraction of the full lock: the road-wheel angle at which the lateral acceleration of the bend, v^2 tan(delta) / L, stays at MaxLatMs2 (default 0.4 g:
+	 *  the most a laden truck can take without tipping on dry asphalt, measured by Robust_Player_Slams_The_Steering_At_Speed); full lock up to walking pace, 4 % of it at the highest speeds. The pawn multiplies the
+	 *  key or the stick by it. A real driver does the same with the hands: a few degrees of the wheel at 80 km/h. */
+	inline double SteerLimitFor(double SpeedMs, double WheelbaseM, double MaxSteerRad, double MaxLatMs2 = 3.9)
+	{
+		const double V2 = std::max(SpeedMs * SpeedMs, 1e-3);
+		const double Delta = std::atan(std::max(0.1, WheelbaseM) * MaxLatMs2 / V2);
+		return std::clamp(Delta / std::max(0.05, MaxSteerRad), 0.04, 1.0);
+	}
+
+
 	/** The state of the engine as the driver sees it: off at the start, E cranks it (the starter, no fuel) for CrankSeconds, then it runs; E while it runs stops it, E while it cranks does nothing. */
 	struct EngineStarter
 	{

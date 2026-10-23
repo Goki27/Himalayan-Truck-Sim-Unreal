@@ -544,9 +544,11 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	for (const FKey& K : ActionKeys[static_cast<int32>(Action::SteerLeft)]) if (PC->IsInputKeyDown(K)) Axis -= 1.f;
 	Axis = FMath::Clamp(Axis, -1.f, 1.f);
 	if (FMath::Abs(Axis) < 0.01f) Axis = PC->GetInputAnalogKeyState(ActionPad[static_cast<int32>(Action::SteerRight)]);      // the stick steers both ways
-	// at speed the lock comes in: full lock at walking pace, a third at 20 m/s
-	const float Limit = 1.f / (1.f + FMath::Square(FMath::Abs(Speed) / 11.f));
-	const float Target = Axis * FMath::Max(0.12f, Limit);
+	// at speed the lock comes in: the angle that keeps the bend under 0.4 g (full lock up to about 5 m/s, 2 degrees of the road wheels at 80 km/h): a held key at 80 km/h used to tip a laden truck over
+	float MaxSteerDeg = 36.f;
+	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered) { MaxSteerDeg = Ax.MaxSteerDeg; break; } }
+	const float Limit = static_cast<float>(HtsVeh::SteerLimitFor(Speed, Spec->SteerWheelbase(), FMath::DegreesToRadians(MaxSteerDeg)));
+	const float Target = Axis * Limit;
 	// a heavy truck's steering (the Unity numbers): the key ramps to full lock in 1.1 s and returns in 0.7 s, and the road wheels follow with a lag of about 0.2 s
 	const float Rate = bUsingPad ? 6.f : (FMath::Abs(Axis) > 0.01f ? 0.9f : 1.45f);              // the stick is not ramped (the lag below still is)
 	SteerSmooth = FMath::FInterpConstantTo(SteerSmooth, Target, Dt, Rate);

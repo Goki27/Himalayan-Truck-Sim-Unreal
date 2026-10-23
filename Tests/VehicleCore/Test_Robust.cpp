@@ -3,6 +3,7 @@
 // forces stay bounded (never more than 40 times the weight), and a truck that is put right afterwards drives like a new one. Plain C++, no Unreal.
 #include "HtsTest.h"
 #include "Harness.h"
+#include "Vehicle/Core/HtsVehFeel.h"
 
 using namespace HtsVeh;
 
@@ -312,4 +313,54 @@ HTS_TEST(Robust_Hundreds_Of_Resets)
 	R.Run(2.0);
 	HTS_CHECK_NEAR(DriveAwaySpeed(R, 12.0), FreshDriveAway(12.0), 3.0);
 	HTS_CHECK(OutputFinite(R.Veh->Output()));
+}
+
+namespace
+{
+	struct SlamResult { double MaxRollDeg = 0.0, MaxLatG = 0.0, SlidAt = 0.0; int MinGrounded = 6; bool bFlipped = false; };
+
+	/** The player holds the steering key for HoldSeconds at Kmh, with the pawn's shaping (the lock the speed allows, the key ramp 0.9 per second, the lag of the road wheels) and no brake. */
+	SlamResult SlamSteer(double CargoT, double Kmh, double HoldSeconds, double Sign, double Mu = 1.0)
+	{
+		Terrain G = FlatGround();
+		G.Mu = [Mu](double, double) { return Mu; };
+		Rig R;
+		NewRig(R, G, CargoT);
+		R.B.V = V3(Kmh / 3.6, 0, 0);
+		R.Veh->OnTeleport(Kmh / 3.6);
+		SlamResult Out;
+		double Smooth = 0.0, Lagged = 0.0;
+		for (int I = 0; I < 120 * 12; ++I)
+		{
+			const double T = I / 120.0;
+			const double Target = (T > 2.0 && T < 2.0 + HoldSeconds) ? Sign * SteerLimitFor(R.SpeedMs(), R.S.SteerWheelbase, Deg2Rad(R.S.Axles[0].MaxSteerDeg)) : 0.0;
+			const double Rate = std::fabs(Target) > 0.01 ? 0.9 : 1.45;
+			Smooth += Clamp(Target - Smooth, -Rate * R.Dt, Rate * R.Dt);
+			Lagged += (Smooth - Lagged) * Clamp(5.0 * R.Dt, 0.0, 1.0);
+			R.In.Steer = Lagged;
+			R.In.Throttle = Clamp(0.3 + 0.5 * (Kmh / 3.6 - R.SpeedMs()), 0.0, 1.0);
+			R.In.ForceGear = INT32_MIN;
+			if (!SafeStep(R, "slam steer")) break;
+			Out.MaxRollDeg = std::max(Out.MaxRollDeg, std::fabs(R.RollDeg()));
+			Out.MaxLatG = std::max(Out.MaxLatG, R.SpeedMs() * std::fabs(R.B.W.Z) / Gravity);
+			if (T > 2.0) Out.MinGrounded = std::min(Out.MinGrounded, static_cast<int>(R.Veh->Output().GroundedWheels));
+			if (std::fabs(R.RollDeg()) > 45.0) { Out.bFlipped = true; break; }
+		}
+		return Out;
+	}
+}
+
+HTS_TEST(Robust_Player_Slams_The_Steering_At_Speed)
+{
+	// the player at 80 km/h presses and holds A (or D) for 3 s with the pawn's steering shaping: the truck may slide wide or lean, it must not tip over. (A real driver does not do this; the keyboard player does.)
+	for (const double CargoT : { 0.0, 14.5 })
+		for (const double Kmh : { 40.0, 60.0, 80.0 })
+			for (const double Sign : { 1.0, -1.0 })
+			{
+				const SlamResult S = SlamSteer(CargoT, Kmh, 3.0, Sign);
+				std::printf("    %s at %.0f km/h, key %s held 3 s: peak roll %.1f deg, peak lateral %.2f g, fewest wheels down %d%s\n", CargoT > 0 ? "laden" : "empty", Kmh, Sign > 0 ? "D" : "A", S.MaxRollDeg, S.MaxLatG, S.MinGrounded, S.bFlipped ? "  FLIPPED" : "");
+				HTS_CHECK_MSG(!S.bFlipped, std::string(CargoT > 0 ? "laden" : "empty") + " at " + HtsTest::Show(Kmh) + " km/h: the truck tips over from a held steering key");
+				HTS_CHECK_MSG(S.MaxRollDeg < 20.0, std::string(CargoT > 0 ? "laden" : "empty") + " at " + HtsTest::Show(Kmh) + " km/h: roll " + HtsTest::Show(S.MaxRollDeg) + " deg is too much for a steering key");
+				HTS_CHECK_MSG(S.MinGrounded >= 4, std::string(CargoT > 0 ? "laden" : "empty") + " at " + HtsTest::Show(Kmh) + " km/h: wheels leave the ground");
+			}
 }
