@@ -601,6 +601,7 @@ namespace
 	}
 
 #include "HtsEnvWaterTests.inc"
+#include "HtsEnvLandmarkTests.inc"
 }
 
 bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
@@ -617,6 +618,7 @@ bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
 	TestOddLayers(T, WorkFolder);
 	TestLandCover(T, WorkFolder);
 	TestWater(T, WorkFolder);
+	TestLandmarks(T, WorkFolder);
 	OutReport = FString::Printf(TEXT("environment generators self test: %d checks, %d failed, %.1f s"), T.Pass + T.Fail, T.Fail, FPlatformTime::Seconds() - T0);
 	for (const FString& L : T.Lines) OutReport += TEXT("\n  ") + L;
 	return T.Fail == 0;

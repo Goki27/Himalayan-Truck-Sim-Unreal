@@ -374,8 +374,71 @@ namespace
 		return 0;
 	}
 
+	/**
+	 * -Task=BuildLandmarks -Landmarks=<Data/Regions/region/landmarks.json> -Roads=<kumaon_roads_prepared.json> -Base=<kumaon_base_z.npy> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)
+	 * landmark_sites.json, landmark_models.json and landmark_placements.json (what build_landmark_sites.py and place_landmarks.py wrote). Run it again after the roads changed: the terrace of a landmark must not cover a road.
+	 */
+	int32 BuildLandmarksMain(const FString& Params)
+	{
+		FString Landmarks, Roads, Base, Out, RegionsFile, Region;
+		double Lat0 = 0.0, Lon0 = 0.0;
+		FParse::Value(*Params, TEXT("Landmarks="), Landmarks);
+		FParse::Value(*Params, TEXT("Roads="), Roads);
+		FParse::Value(*Params, TEXT("Base="), Base);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		const bool bFrame = FParse::Value(*Params, TEXT("Lat0="), Lat0) && FParse::Value(*Params, TEXT("Lon0="), Lon0);
+		if (Landmarks.IsEmpty() || Roads.IsEmpty() || Base.IsEmpty() || Out.IsEmpty() || (!bFrame && (RegionsFile.IsEmpty() || Region.IsEmpty())))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildLandmarks -Landmarks=<landmarks.json> -Roads=<prepared roads> -Base=<kumaon_base_z.npy> -Out=<folder> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)"));
+			return 2;
+		}
+		FString Err;
+		FHtsGeoRef Geo;
+		if (bFrame) { Geo.Lat0 = Lat0; Geo.Lon0 = Lon0; }
+		else if (!HtsRoadBuild::LoadRegionCentre(RegionsFile, Region, Geo.Lat0, Geo.Lon0, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landmarks: %s"), *Err); return 3; }
+		Geo.Update();
+		TArray<TPair<FString, FVector2d>> Sites;
+		TMap<FString, FString> Models;
+		TArray<FString> Outside, Log;
+		TArray<float> Z;
+		FHtsRoadNetwork Net;
+		TArray<FHtsLandmarkPlacement> Placed;
+		if (!FHtsEnvGen::LoadLandmarkSites(Landmarks, Geo, Sites, Models, Outside, Err) || !FHtsCarver::LoadNpyFloat32(Base, Geo.LandscapeVerts, Z, Err) || !Net.LoadJson(Roads, Err)
+			|| !FHtsEnvGen::PlaceLandmarks(Sites, Models, Net, Geo, Z, Placed, Log, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landmarks: %s"), *Err); return 3; }
+		for (const FString& O : Outside) UE_LOG(LogHtsWorldGen, Warning, TEXT("landmarks: outside the landscape: %s"), *O);
+		for (const FString& L : Log) UE_LOG(LogHtsWorldGen, Log, TEXT("landmarks: %s"), *L);
+		if (!FHtsEnvGen::SaveLandmarkSites(Sites, Models, Out / TEXT("landmark_sites.json"), Out / TEXT("landmark_models.json"), Err) || !FHtsEnvGen::SaveLandmarkPlacements(Placed, Out / TEXT("landmark_placements.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landmarks: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("landmarks: %d sites, %d placed, %d outside the landscape"), Sites.Num(), Placed.Num(), Outside.Num());
+		return 0;
+	}
+
+	/** -Task=LandmarkAudit -Placements=<landmark_placements.json> -Roads=<kumaon_roads_prepared.json>: the gap between the terrace of every landmark and the verge of the nearest road; exit 5 when a terrace covers a road or comes under 3 m. */
+	int32 LandmarkAuditMain(const FString& Params)
+	{
+		FString Placements, Roads, Err;
+		FParse::Value(*Params, TEXT("Placements="), Placements);
+		FParse::Value(*Params, TEXT("Roads="), Roads);
+		TArray<FHtsLandmarkPlacement> Placed;
+		FHtsRoadNetwork Net;
+		if (Placements.IsEmpty() || Roads.IsEmpty() || !FHtsEnvGen::LoadLandmarkPlacements(Placements, Placed, Err) || !Net.LoadJson(Roads, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("landmark audit: %s"), Err.IsEmpty() ? TEXT("usage: -Placements= -Roads=") : *Err); return 2; }
+		int32 Bad = 0;
+		for (const FHtsLandmarkPlacement& L : Placed)
+		{
+			const double Gap = FHtsEnvGen::LandmarkClearance(Net, L.X, L.Y, L.R);
+			const bool bBad = Gap < 3.0;
+			Bad += bBad ? 1 : 0;
+			UE_LOG(LogHtsWorldGen, Log, TEXT("landmark audit: %-22s at %8.1f %8.1f: gap to the nearest road verge %6.1f m %s"), *L.Name, L.X, L.Y, Gap, bBad ? TEXT("<-- TOO CLOSE") : TEXT(""));
+		}
+		UE_LOG(LogHtsWorldGen, Log, TEXT("landmark audit: %d landmarks, %d too close"), Placed.Num(), Bad);
+		return Bad == 0 ? 0 : 5;
+	}
+
 	FHtsCommandRegistrar GBuildLandCover(TEXT("BuildLandCover"), &BuildLandCoverMain);
 	FHtsCommandRegistrar GBuildEnv(TEXT("BuildEnv"), &BuildEnvMain);
+	FHtsCommandRegistrar GBuildLandmarks(TEXT("BuildLandmarks"), &BuildLandmarksMain);
+	FHtsCommandRegistrar GLandmarkAudit(TEXT("LandmarkAudit"), &LandmarkAuditMain);
 	FHtsCommandRegistrar GBuildWater(TEXT("BuildWater"), &BuildWaterMain);
 	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
 	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);

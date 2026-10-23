@@ -107,6 +107,13 @@ struct FHtsLake
 	TArray<FVector2d> Pts;
 };
 
+/** Where a landmark (a temple) stands: set back from a road on a terrace that the carve flattens. */
+struct FHtsLandmarkPlacement
+{
+	FString Name, Model, Road;
+	double X = 0.0, Y = 0.0, Z = 0.0, Yaw = 0.0, R = 0.0, RoadDist = 0.0;
+};
+
 /** A land cover polygon in texel coordinates of the Res x Res raster (row 0 = north). */
 struct FHtsLandPoly
 {
@@ -117,6 +124,19 @@ struct FHtsLandPoly
 class HTSWORLDGENCORE_API FHtsEnvGen
 {
 public:
+	/**
+	 * Landmarks (port of Tools/kumaon/place_landmarks.py and build_landmark_sites.py): the sites of Data/Regions/<region>/landmarks.json (lat / lon) become game positions, and each landmark gets the place
+	 * beside a road where its flat terrace (radius + 3.2 m) stays 3 m or more clear of every road verge, with the least earthwork and as close to the real site as that allows.
+	 */
+	static bool LoadLandmarkSites(const FString& LandmarksJson, const FHtsGeoRef& Geo, TArray<TPair<FString, FVector2d>>& Sites, TMap<FString, FString>& Models, TArray<FString>& Outside, FString& OutError);
+	static bool PlaceLandmarks(const TArray<TPair<FString, FVector2d>>& Sites, const TMap<FString, FString>& Models, const FHtsRoadNetwork& Roads, const FHtsGeoRef& Geo, const TArray<float>& BaseZ,
+		TArray<FHtsLandmarkPlacement>& Out, TArray<FString>& Log, FString& OutError);
+	/** Smallest gap (m) between the terrace of a landmark of radius R at (X, Y) and the verge of any road; negative: the terrace covers a road. */
+	static double LandmarkClearance(const FHtsRoadNetwork& Roads, double X, double Y, double R);
+	static bool SaveLandmarkSites(const TArray<TPair<FString, FVector2d>>& Sites, const TMap<FString, FString>& Models, const FString& SitesFile, const FString& ModelsFile, FString& OutError);
+	static bool SaveLandmarkPlacements(const TArray<FHtsLandmarkPlacement>& Placed, const FString& File, FString& OutError);
+	static bool LoadLandmarkPlacements(const FString& File, TArray<FHtsLandmarkPlacement>& Out, FString& OutError);
+
 	/**
 	 * Rivers and lakes of the OpenStreetMap water file (ports of Tools/kumaon/build_rivers.py and build_lakes.py): named rivers cut at the landscape border, compressed to game space, smoothed and laid in the
 	 * valley floor of the natural ground (BaseZ, Geo.LandscapeVerts squared, game metres); closed water ways of at least one hectare real with the water level at the 15th percentile of the shore.
