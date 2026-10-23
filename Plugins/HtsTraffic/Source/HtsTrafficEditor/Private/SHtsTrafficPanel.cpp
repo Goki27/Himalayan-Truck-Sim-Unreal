@@ -1,14 +1,17 @@
 #include "SHtsTrafficPanel.h"
 
+#include "DrawDebugHelpers.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "HtsTrafficSubsystem.h"
+#include "LevelEditorViewport.h"
 #include "Styling/AppStyle.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -46,11 +49,14 @@ void SHtsTrafficPanel::Construct(const FArguments& InArgs)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(2)
 		[ SNew(SButton).Text(LOCTEXT("Load", "Load fin4 graph")).OnClicked(this, &SHtsTrafficPanel::OnLoadGraph) ]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(2)
-		[ SNew(SButton).Text(LOCTEXT("Spawn", "Spawn on hero road")).OnClicked(this, &SHtsTrafficPanel::OnSpawnHeroRoad) ]
+		[ SNew(SButton).Text(LOCTEXT("Spawn", "Spawn near camera")).OnClicked(this, &SHtsTrafficPanel::OnSpawnHeroRoad) ]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(2)
 		[ SNew(SButton).Text(LOCTEXT("Clear", "Clear")).OnClicked(this, &SHtsTrafficPanel::OnClear) ]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(2)
 		[ SNew(SButton).Text(this, &SHtsTrafficPanel::PauseLabel).OnClicked(this, &SHtsTrafficPanel::OnTogglePause) ]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 2, 2, 2)
+		[ SNew(SCheckBox).IsChecked(this, &SHtsTrafficPanel::GetDrawLaneGraph).OnCheckStateChanged(this, &SHtsTrafficPanel::OnDrawLaneGraphChanged)
+			[ SNew(STextBlock).Text(LOCTEXT("DrawGraph", "Draw lane graph near camera")) ] ]
 	];
 
 	TSharedRef<SHorizontalBox> QualityRow = SNew(SHorizontalBox);
@@ -102,6 +108,11 @@ void SHtsTrafficPanel::Construct(const FArguments& InArgs)
 		SNew(STextBlock).Text(this, &SHtsTrafficPanel::CountersText)
 	];
 
+	Root->AddSlot().AutoHeight().Padding(4)
+	[
+		SNew(STextBlock).Text(this, &SHtsTrafficPanel::AssetErrorText).ColorAndOpacity(this, &SHtsTrafficPanel::AssetErrorColor).AutoWrapText(true)
+	];
+
 	ChildSlot
 	[
 		SNew(SScrollBox)
@@ -124,7 +135,7 @@ FReply SHtsTrafficPanel::OnSpawnHeroRoad()
 {
 	if (UHtsTrafficSubsystem* Sys = Subsystem())
 	{
-		Sys->SpawnOnHeroRoad(HeroRoadObserver);
+		Sys->SpawnOnHeroRoad();
 		Sys->SetPaused(false);
 	}
 	return FReply::Handled();
@@ -165,8 +176,22 @@ FText SHtsTrafficPanel::CountersText() const
 	int32 Near = 0, Mid = 0, Far = 0, TNear = 0, TMid = 0, TFar = 0;
 	Sys->GetTierCounts(Near, Mid, Far);
 	Sys->GetTierTargets(TNear, TMid, TFar);
-	return FText::FromString(FString::Printf(TEXT("Vehicles: %d  |  near %d/%d, mid %d/%d, far %d/%d  |  step %.2f ms"),
-		Sys->VehicleCount(), Near, TNear, Mid, TMid, Far, TFar, Sys->LastStepMs()));
+	const double NearestM = Sys->NearestVehicleDistanceM();
+	const FString NearestStr = NearestM < 0.0 ? TEXT("none") : FString::Printf(TEXT("%.0f m"), NearestM);
+	// actors/simulated spelled out so an empty viewport is explained (producer feedback: no cars shown, no reason given)
+	return FText::FromString(FString::Printf(TEXT("Vehicles: %d (actors: %d, instanced: %d)  |  nearest: %s  |  near %d/%d, mid %d/%d, far %d/%d  |  step %.2f ms"),
+		Sys->VehicleCount(), Sys->TierAActorCount(), Sys->MidFarInstanceCount(), *NearestStr, Near, TNear, Mid, TMid, Far, TFar, Sys->LastStepMs()));
+}
+
+FText SHtsTrafficPanel::AssetErrorText() const
+{
+	UHtsTrafficSubsystem* Sys = Subsystem();
+	return (Sys && !Sys->LastAssetError.IsEmpty()) ? FText::FromString(Sys->LastAssetError) : FText::GetEmpty();
+}
+
+FSlateColor SHtsTrafficPanel::AssetErrorColor() const
+{
+	return FSlateColor(FLinearColor::Red);
 }
 
 FText SHtsTrafficPanel::PauseLabel() const
@@ -190,10 +215,47 @@ void SHtsTrafficPanel::SetDensity(float Value, int32 ClassIndex)
 	if (D) D[ClassIndex] = Value;
 }
 
+TOptional<FVector2D> SHtsTrafficPanel::GetCameraPosM()
+{
+	if (!GCurrentLevelEditingViewportClient) return TOptional<FVector2D>();
+	const FVector CameraCm = GCurrentLevelEditingViewportClient->GetViewLocation();
+	return FVector2D(CameraCm.X / 100.0, CameraCm.Y / 100.0);
+}
+
 EActiveTimerReturnType SHtsTrafficPanel::TickSim(double InCurrentTime, float InDeltaTime)
 {
-	if (UHtsTrafficSubsystem* Sys = Subsystem()) Sys->StepSimulation(InDeltaTime);
+	// the subsystem now ticks itself (UTickableWorldSubsystem), so a console-driven test runs without this panel open; this
+	// timer's own job is feeding it the live observer (the viewport camera here) and driving the optional debug draw.
+	if (UHtsTrafficSubsystem* Sys = Subsystem())
+	{
+		if (const TOptional<FVector2D> CameraM = GetCameraPosM()) Sys->SetObserverPos(*CameraM);
+	}
+	if (bDrawLaneGraph) DrawLaneGraph();
 	return EActiveTimerReturnType::Continue;
+}
+
+void SHtsTrafficPanel::DrawLaneGraph() const
+{
+	UHtsTrafficSubsystem* Sys = Subsystem();
+	const Hts::RoadGraph* Graph = Sys ? Sys->GetGraph() : nullptr;
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!Graph || !World) return;
+
+	const FVector2D CameraM = Sys->GetObserverPos();
+	const double RadiusSqM = static_cast<double>(DrawRadiusM) * DrawRadiusM;
+
+	for (const Hts::GraphRoad& Road : Graph->Roads)
+	{
+		const int32 N = Road.N();
+		if (N < 2) continue;
+		if (FVector2D::DistSquared(FVector2D(Road.X[0], Road.Y[0]), CameraM) > RadiusSqM) continue; // shortcut: checks the road's start station only, not every point along a long road
+		for (int32 I = 1; I < N; ++I)
+		{
+			const FVector A(Road.X[I - 1] * 100.0, Road.Y[I - 1] * 100.0, Road.Z[I - 1] * 100.0);
+			const FVector B(Road.X[I] * 100.0, Road.Y[I] * 100.0, Road.Z[I] * 100.0);
+			DrawDebugLine(World, A, B, FColor::Green, false, -1.0f, 0, 8.0f);
+		}
+	}
 }
 
 // ==================================================================================================================== the tab

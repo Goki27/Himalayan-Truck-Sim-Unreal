@@ -178,7 +178,7 @@ namespace Hts
 		int SpawnRandom(int RoadId, int Dir, double S, double V0);
 		/** True when a vehicle of this half length fits at s on the road with Gap metres clear to the nearest body ahead and behind. */
 		bool IsFree(int RoadId, int Dir, double S, double HalfLen, double Gap) const;
-		void Remove(int VehicleId);
+		HTSTRAFFICCORE_API void Remove(int VehicleId);
 		/** Standing obstacles and wrecks (they are bodies on a road like any other). */
 		void AddObstacle(const Body& B);
 		void ClearObstacles();
@@ -229,7 +229,7 @@ namespace Hts
 		/** For tests and the inspector: where the collision guard wants this vehicle to stop this step (metres from its front bumper), Unlimited when it does not. */
 		double GuardStopOf(int VehicleId) const { const auto It = IndexOfId.find(VehicleId); return It != IndexOfId.end() && It->second < GuardStopIn.size() ? GuardStopIn[It->second] : Unlimited; }
 		/** Where a vehicle is and which way it faces: its two axles (0.6 of its length apart, centred on it) follow its lane, the body lies along the line between them. */
-		VehiclePose PoseOf(const WorldVehicle& V) const;
+		HTSTRAFFICCORE_API VehiclePose PoseOf(const WorldVehicle& V) const;
 		const WorldStats& Stats() const { return StatsData; }
 		const JunctionControl& Junctions() const { return Control; }
 		/** For tests and the inspector: the junction control writes what it weighed about this vehicle into Junctions().DebugText every step (-1 = none). */

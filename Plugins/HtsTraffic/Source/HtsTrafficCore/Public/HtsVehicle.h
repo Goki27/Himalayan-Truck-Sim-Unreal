@@ -10,7 +10,9 @@
 
 namespace Hts
 {
-	enum class VehicleCategory : uint8_t { Hatchback, Suv, Pickup, MiniTruck, Bus, Truck, Tanker, Motorbike, Scooter, Tractor };
+	// ThreeWheeler, Mpv and Van appended 2026-10-24 for the producer's rigged Indian traffic (auto-rickshaw, Carens/Carnival,
+	// Eeco/Carry/Transit/Savana/Crafter) — appended, not inserted, so no existing value's number changes.
+	enum class VehicleCategory : uint8_t { Hatchback, Suv, Pickup, MiniTruck, Bus, Truck, Tanker, Motorbike, Scooter, Tractor, ThreeWheeler, Mpv, Van };
 
 	struct VehicleType
 	{

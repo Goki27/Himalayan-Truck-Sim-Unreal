@@ -87,6 +87,10 @@ namespace Hts
 			{ "Motorbike", VehicleCategory::Motorbike, 2.0, 0.8, 1.2, 70, 3.0, 2.6, 7.5, 60, 250, 3.0, false, true, 2.0, 0.6 },
 			{ "Scooter", VehicleCategory::Scooter, 1.8, 0.7, 1.4, 55, 2.5, 2.6, 7.5, 45, 200, 2.8, false, true, 1.0, 0.2 },
 			{ "Road roller", VehicleCategory::Tractor, 4.5, 2.3, 3.0, 18, 0.6, 2.0, 5.5, 6, 8000, 1.2, true, false, 0.1, 0.0 },
+			// added for the producer's rigged Indian traffic (2026-10-24): auto-rickshaw, people carrier, panel van
+			{ "Auto-rickshaw", VehicleCategory::ThreeWheeler, 2.6, 1.4, 1.7, 40, 1.8, 2.4, 6.5, 25, 500, 2.2, false, false, 2.5, 1.0 },
+			{ "People carrier", VehicleCategory::Mpv, 4.8, 1.85, 1.7, 75, 2.0, 2.6, 7.5, 45, 1900, 2.5, false, false, 0.8, 0.3 },
+			{ "Panel van", VehicleCategory::Van, 5.0, 1.9, 2.0, 60, 1.6, 2.6, 7.5, 22, 2200, 2.2, false, false, 1.2, 0.5 },
 		};
 		std::vector<VehicleType> Out;
 		for (const Row& R : Rows)
