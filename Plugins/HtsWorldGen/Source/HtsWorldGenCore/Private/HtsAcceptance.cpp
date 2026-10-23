@@ -356,6 +356,13 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			if (I.Connector >= 0 && I.Kind == TEXT("step")) Hj.Hit(I.At, FString::Printf(TEXT("the surface jumps %.2f m within 2 m along a junction path"), I.Value), -1);
 		}
 		Finish(Out, Q, TEXT("N41"), TEXT("drive"), TEXT("no step in the road surface along a junction path (a jump of 0.9 m or more over 2 m: the pad surface between two arms at different heights)"), Hj.Count, 0, TEXT("places"), false, Hj, 2, TEXT("lane_step_junction"));
+			// and no twist: the surface under the two wheel tracks of a truck on a junction path (1.25 m either side) must not differ by more than 6 % across the track (the hero road: +7 %, -12 %, +11 %, +13 % along the turn of 180 degrees at node 242)
+			FHits Ht;
+			for (const FHtsDriveIssue& I : *In.DriveIssues)
+			{
+				if (I.Connector >= 0 && I.Kind == TEXT("twist")) Ht.Hit(I.At, FString::Printf(TEXT("the surface slopes %.0f %% across the wheel tracks along a junction path"), 100.0 * I.Value), -1);
+			}
+			Finish(Out, Q, TEXT("N42"), TEXT("drive"), TEXT("no twist of the surface along a junction path (the surface under the two wheel tracks 1.25 m either side of the path differs by 6 % or less across the track)"), Ht.Count, 0, TEXT("places"), false, Ht, 2, TEXT("lane_twist_junction"));
 	}
 	if (In.Cells)
 	{

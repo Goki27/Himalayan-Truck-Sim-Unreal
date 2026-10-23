@@ -1193,6 +1193,21 @@ void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHts
 						F.Issues.Add(I);
 					}
 				}
+				if (L.Connector >= 0 && Opt.MaxCrossSlope > 0.0)
+				{
+					// the twist of a pad under the wheel tracks of a truck: the surface HalfWidthM to the left and to the right of the path (the hero road: +7 %, -12 %, +11 %, +13 % along a turn of 180 degrees, the truck stood on two of six wheels)
+					const FVector2d Nrm(-L.Fwd.Y, L.Fwd.X);
+					double ZLeft = 0.0, ZRight = 0.0;
+					if (Raster.Height(L.P.X + Nrm.X * Opt.HalfWidthM, L.P.Y + Nrm.Y * Opt.HalfWidthM, L.Z, ZLeft) && Raster.Height(L.P.X - Nrm.X * Opt.HalfWidthM, L.P.Y - Nrm.Y * Opt.HalfWidthM, L.Z, ZRight))
+					{
+						const double Cross = (ZLeft - ZRight) / (2.0 * Opt.HalfWidthM);
+						if (FMath::Abs(Cross) > Opt.MaxCrossSlope)
+						{
+							FHtsDriveIssue I; I.At = FVector3d(L.P.X, L.P.Y, Zm); I.Kind = TEXT("twist"); I.Value = Cross; I.Road = L.Road; I.Connector = L.Connector;
+							F.Issues.Add(I);
+						}
+					}
+				}
 				PrevZm = Zm; PrevZd = L.Z; bPrev = true;
 			}
 			Hits.Reset();
@@ -1248,6 +1263,7 @@ void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHts
 		const bool bConn = I.Connector >= 0;
 		if (I.Kind == TEXT("blocked")) { ++Blocked; (bConn ? OutStats.BlockedOnConnectors : OutStats.BlockedOnRoads)++; }
 		else if (I.Kind == TEXT("hole")) { ++Holes; (bConn ? OutStats.HolesOnConnectors : OutStats.HolesOnRoads)++; }
+		else if (I.Kind == TEXT("twist")) ++OutStats.Twists;
 		else { ++Steps; if (!bConn) ++OutStats.StepsOnRoads; }
 	}
 	OutStats.Blocked = Blocked; OutStats.Holes = Holes; OutStats.Steps = Steps;

@@ -260,7 +260,7 @@ namespace
 
 	// ======================================================================================================================================================== the invariants of every scenario
 	/** Tests that no synthetic scenario can pass: N06 (a main road ends in the open) - every road of a small map has two ends and some of them lie in the open by construction. The plugin's answer to such an end (turning area, barrier, a note in the register) is checked by P02 and the dead-end scenarios. */
-	bool GlobalAllow(const FString& Id) { return Id == TEXT("N06") || Id == TEXT("T06"); }      // (T06, the free ends of the road graph, is N06 again: a synthetic map has road ends in the open by construction)
+	bool GlobalAllow(const FString& Id) { return Id == TEXT("N06") || Id == TEXT("T06") || Id == TEXT("N42"); }      // (T06, the free ends of the road graph, is N06 again: a synthetic map has road ends in the open by construction; N42, the twist of the surface under the wheel tracks along a junction path, is counted on the whole map: the pads of a small scenario on a slope have a cross slope by design)
 
 	void Invariants(FChecks& C, const FScenario& S, const FString& Tag, bool bRan, const FString& Err, const FHtsGenerateResult& R, double Secs)
 	{

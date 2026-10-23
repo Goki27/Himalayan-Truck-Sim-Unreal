@@ -23,6 +23,7 @@ struct HTSWORLDGENCORE_API FHtsDriveOptions
 	double EndSkipM = 5.0;         // the stretch next to a free road end is not tested (a tunnel end wall, a road-closed barrier)
 	double MaxGrade = 0.45;        // a step in the mesh height steeper than this between two samples is a wall of the surface
 	double WallMaxHeightM = 2.5;   // an obstacle taller than this is a pier, a tunnel or a building, not a wall: reported, never removed
+	double MaxCrossSlope = 0.06;   // along a junction path the surface HalfWidthM to the left and to the right of the path may differ by this much per metre (the twist of a pad under the wheel tracks); 0 = not looked at
 };
 
 struct HTSWORLDGENCORE_API FHtsDriveIssue
@@ -45,7 +46,8 @@ struct HTSWORLDGENCORE_API FHtsDriveStats
 	int32 BlockedOnRoads = 0, BlockedOnConnectors = 0, HolesOnRoads = 0, HolesOnConnectors = 0, StepsOnRoads = 0;     // where they were
 	int32 RemovedFurniture = 0, RemovedStruct = 0;
 	int32 SkippedEnds = 0;
-	TArray<FVector3d> LeftAt;                          // where a sample is still blocked after the removal
+	int32 Twists = 0;                                  // junction path samples whose cross slope under the wheel tracks is over MaxCrossSlope
+	TArray<FVector3d> LeftAt;                         // where a sample is still blocked after the removal
 	double Seconds = 0.0;
 	FString ToString() const
 	{

@@ -478,5 +478,7 @@ bool HtsSelfTest::RoadGraphAllows(const FString& Scenario, const FString& TestId
 	if (TestId == TEXT("T15")) return Scenario == TEXT("junction_overshoot") || Scenario == TEXT("track_star_12") || Scenario == TEXT("geometry_at_landscape_edge");
 	// scenarios that keep a loop road (both ends at one junction) on purpose: T22 is a note about them
 	if (TestId == TEXT("T22")) return Scenario.Contains(TEXT("loop")) || Scenario.Contains(TEXT("over_itself"));
+	// a fork whose arms climb and fall away from the node on purpose: its mouths lie at heights that the chord between them climbs over 35 % (T24, N41 see it; the connectors of a switchback go through the node only where the turn is over 100 degrees)
+	if (TestId == TEXT("T24") || TestId == TEXT("N41")) return Scenario == TEXT("pad_fork_climbing_and_falling_arms");
 	return false;
 }
