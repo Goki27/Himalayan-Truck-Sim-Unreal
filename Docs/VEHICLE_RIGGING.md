@@ -6,9 +6,9 @@ The 15 vehicle models the producer put into `D:\HimalayanTruckSim_UE\assets\indi
 ```
 blender.exe -b --factory-startup --python Tools/blender/rig_vehicle.py -- <Name> [<Name> ...] [--stage detect|rig] [--wheel-tris N]
 ```
-`<Name>` is the generic in-game name of `Data/Assets/Indian/names.json` (Car_Hatch_B, Car_SUV_B, Van_Panel_A, ...). Output per car in `assets/indian_rigged/<Name>/`: `<Name>.fbx` (Body, Body__Lv1/2, Tyre_xx, Tyre_xx__Lv1/2), `textures/`, `<Name>_rig.json` (hubs, radius, width, runout, sizes, triangles, notes), `<Name>.blend`, `qa/*.png`. A separate Blender process is always used: never a window the producer has open. Blender's scripting is the one place Python is accepted (`Tools/blender`); nothing in it runs in the game or in a pipeline step. Helpers: `rig_inspect.py` (object tree of a source), `rig_materials.py` (materials with textures and face counts), `rig_region.py` (which parts sit in a box: logo hunting), `rig_wheel_test.py` (decimation recipes on one wheel).
+`<Name>` is the generic in-game name of `Data/Assets/Indian/names.json` (Car_Hatch_B, Car_SUV_B, Van_Panel_A, ...). Output per car in `assets/indian/_ready/<Name>/`: `<Name>.fbx` (Body, Body__Lv1/2, Tyre_xx, Tyre_xx__Lv1/2), `textures/`, `<Name>_rig.json` (hubs, radius, width, runout, sizes, triangles, notes), `<Name>.blend`, `qa/*.png`. A separate Blender process is always used: never a window the producer has open. Blender's scripting is the one place Python is accepted (`Tools/blender`); nothing in it runs in the game or in a pipeline step. Helpers: `rig_inspect.py` (object tree of a source), `rig_materials.py` (materials with textures and face counts), `rig_region.py` (which parts sit in a box: logo hunting), `rig_wheel_test.py` (decimation recipes on one wheel).
 
-Import: `scratch/make_cars_manifest.sh` writes `assets/indian_rigged/import_cars.tsv`, `scratch/run_import_cars.sh private|main` runs `-Task=ImportAssets` (destination `/Game/HimalayanTruckSim/Vehicles/Indian/<Name>`, textures capped 2048). The private copy (`HtsDevAssets`) imports without touching the main editor; the uassets are then copied into the main Content folder. The importer turns every material named `*_Glass_*` translucent (the FBX carries no scalar opacity).
+Import: `scratch/make_cars_manifest.sh` writes `assets/indian/_ready/import_cars.tsv`, `scratch/run_import_cars.sh private|main` runs `-Task=ImportAssets` (destination `/Game/HimalayanTruckSim/Vehicles/Indian/<Name>`, textures capped 2048). The private copy (`HtsDevAssets`) imports without touching the main editor; the uassets are then copied into the main Content folder. The importer turns every material named `*_Glass_*` translucent (the FBX carries no scalar opacity).
 Catalogue: copy the `<Name>_rig.json` to `Data/Assets/Indian/Rigged/<Name>.json`, run `Tests/VehicleCore/run_vehicle_data.bat catalogue` (and `doc`): the entries get body, LODs, `art_dir`, wheels with hubs, size, triangles, notes.
 
 ## Convention (the same as the trucks)
@@ -21,6 +21,29 @@ Catalogue: copy the `<Name>_rig.json` to `Data/Assets/Indian/Rigged/<Name>.json`
 
 ## Clean-up before the reduction
 Hidden parts (ID renders from 14 directions: door mechanics, seals behind the skin, engine bay) are deleted; ground planes; parts and materials with logo / badge / emblem / plate / decal names and textures; hub caps; thin loose pieces on the centre line near the nose and the tail (letters, emblems); per car: parts by name (`drop`, `dropname`, `dropexact`) and marks cut by material and place (`cut`). Importer animations are cleared first (the Kia configurator GLBs animate wheels and doors: a rendered frame moved them).
+
+## Source survey (2026-10-24, `--stage survey`: every ORIGINAL source opened headless, nothing prepared)
+The earlier single-mesh traffic meshes came from our own preparation (`prepare_assets.py` joined everything); the sources keep their wheel parts. Producer files touched on 2026-10-23 and used: `2017 Suzuki Alto Works/01.fbx` (22:29) and `2026kiasportage_obj/01.fbx` (22:41) are his splits (wheels as objects), `Autorikshaw FBX.fbx` was re-saved by him at 22:47.
+
+| car | source file | wheel parts found | split | hub empties | animation clips | how rigged |
+|---|---|---|---|---|---|---|
+| Car_Hatch_A | k10.zip: k10.fbx (604k tris) | roda, roda.001 to .003 (tyre + rim + disc each) | yes | wheel_rf_dummy (one parent of the four) | none | parts; marks cut by hand |
+| Car_Hatch_B | `2017 Suzuki Alto Works/01.fbx` (the OBJ in the zip is one mesh) | `2017 Suzuki Alto Works.002` to `.005` (1,760 tris each) | yes in 01.fbx | none | none | parts |
+| Car_Hatch_C | alto.zip: alto.fbx (634k) | wheel, wheel.001 to .003 | yes | wheel_rf_dummy | none | parts; marks cut by hand |
+| Car_SUV_A | `2026kiasportage_obj/01.fbx` (the OBJ in the zip is one 688k mesh) | Front RIght, Rear right, Rear left, Front left (43k each) | yes in 01.fbx | none | none | parts; one stray vertex 178 units off removed |
+| Car_SUV_B | Mexico_Seltos_PE_pc13.glb (500k, 415 meshes) | groups tire FL / FR / RL / RR: Tire_18inch_lowpol, disc brake, wheel parts, wheel logo (28 meshes) | yes | none | 7: Doors_Close / Open, Front_Wheel_Turn, Lights_On / Off, Mirrors_Fold, Turn_Signal | parts; logo parts dropped |
+| Car_SUV_C | India_Sonet_pc2.glb (566k) | wheel_FL / FR / LR / RR, wheeldisc_L / R / rear, Tire_18inch_lowpol (28) | yes | Rear_Tire_Dummy | the same 7 | parts |
+| Car_MPV_A | India_Carens_pc3.glb (521k) | wheel rear, wheel brake rear, Tire_02 / 004, wheel_Cap (29) | yes | none | the same 7 | parts; lettering part dropped |
+| Car_MPV_B | kia_carnival.glb (537k) | 36 anonymous meshes (mi158 ...) plus tire 1 / tire 2 (the clip targets) | yes | none | 8: Doors_Open, Front_Wheel_Turn, Lights_DRL / HighBeam / LowBeam / Off / TurnSignal, Mirrors_Fold | parts; lettering part dropped |
+| Van_Mini_A | suzuki_eeco glb (987k) | Rim front / Rim rear and Tyre front / Tyre Rear: ONE object per axle holding both wheels (rim 67k tris) | per axle, not per wheel | none | none | cut per wheel by cylinder; decimated unwelded |
+| Van_Cargo_A | sucock.glb | one mesh of 158k tris, wheels are faces of the materials EXT_rim.007 / Tyre.007 | no | none | none | cut by hand (material + cylinder) |
+| Van_Panel_A | ford_transit_l2h2.glb (274k) | 25 meshes: mesh_272 (tyres, Rubber_Tire), steel rims | yes | none | 4: All_Panels_Open, OpenDoors, OpenSide, OpenTailgate | parts; emblem dropped |
+| Van_Panel_B | gmc_savana_2003.glb (187k) | 12: Tire, Aluminum rims | yes | none | 3: OpenBack, OpenDoors, OpenSide | parts; chrome lettering dropped |
+| Van_Panel_C | crafter_custom.glb (1.0 M) | wheel_1_back, wheel_2_back (rear twin), wheel_front_tyre / rim / brakeDisk / bracketBrake (10) | yes | none | 7 door clips | parts; the twin tyres are one wheel; plate parts dropped |
+| AutoRickshaw_A | Autorikshaw FBX.fbx (the producer's save, 4 objects, 8.1k) | Autorickshaw.001 / .002 / .004 (200 to 209 tris, unnamed) | yes | none | none | parts (welded to the body at the axles: taken by object) |
+| Bike_Sport_A | hayab.fbx (29k, 72 nodes) | Wheel_F_pivot_rims / tyres, Wheel_B_pivot_rims / tyres (plus Motion blur copies, dropped) | yes | Wheel_F_pivot, Wheel_B_pivot (and Motion) | none | parts; glow planes dropped |
+
+No source has a skin (armature) or a wheel-spin clip; the Kia clips are doors, lights, mirrors and a steering demonstration (Front_Wheel_Turn), nothing the traffic needs: the wheels are driven by the game. Check pictures per car: `assets/indian/_ready/<Name>/qa/` (side, steer_spin34, steer_spin_top, body_only, wheel, front, rear, lod1 / lod2 where made).
 
 ## Results (2026-10-24)
 Size L x W x H m (with wheels), LOD0 triangles (body + wheels), materials, LOD1 / LOD2, largest wheel runout. Each rig report (`Data/Assets/Indian/Rigged/<Name>.json`) lists what was cut.

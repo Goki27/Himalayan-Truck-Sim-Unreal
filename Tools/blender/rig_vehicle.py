@@ -1,7 +1,7 @@
 """Rig a producer-supplied car / van / bike / rickshaw for the traffic and drive systems (Body + separate wheels, hub origins, 3 LODs).
 
 Run (headless, never in a window the producer has open):
-  blender -b --factory-startup --python rig_vehicle.py -- <Name> [<Name> ...] [--src-root D:/..../assets/indian] [--out D:/..../assets/indian_rigged] [--tmp D:/..../scratch/rig] [--stage inspect|rig]
+  blender -b --factory-startup --python rig_vehicle.py -- <Name> [<Name> ...] [--src-root D:/..../assets/indian] [--out D:/..../assets/indian/_ready] [--tmp D:/..../scratch/rig] [--stage detect|rig|survey]
 
 <Name> is the in-game generic name of Data/Assets/Indian/names.json (Car_Hatch_B, Car_SUV_B, ...); CARS below maps it to the source file, the real length and the
 checked options. Blender's own scripting is the one place Python is accepted: nothing here runs in the game or in a pipeline step.
@@ -30,7 +30,7 @@ def opt(flag, default):
 
 
 SRC_ROOT = opt('--src-root', 'D:/HimalayanTruckSim_UE/assets/indian')
-OUT_ROOT = opt('--out', 'D:/HimalayanTruckSim_UE/assets/indian_rigged')
+OUT_ROOT = opt('--out', 'D:/HimalayanTruckSim_UE/assets/indian/_ready')
 TMP_ROOT = opt('--tmp', 'D:/HimalayanTruckSim_UE/scratch/rig')
 STAGE = opt('--stage', 'rig')
 NAMES = [a for i, a in enumerate(ARGV) if not a.startswith('--') and (i == 0 or not ARGV[i - 1].startswith('--'))]
@@ -39,7 +39,7 @@ NAMES = [a for i, a in enumerate(ARGV) if not a.startswith('--') and (i == 0 or 
 #   nose: '+X' / '-X' / '+Y' / '-Y' = where the nose points in the IMPORTED model (after the importer's own axis conversion); hint: 'path' | 'material' (which names tag the wheels)
 #   lod0_ext / lod0_int: LOD0 budgets of the exterior / interior; drop: part-name words to delete; up: 'Y' when the import stands on its nose
 CARS = {
-    'Car_Hatch_B': dict(src='2017-suzuki-alto-works/source/2017 Suzuki Alto Works.zip|2017 Suzuki Alto Works.obj', length=3.40, wheels=4, hint='material'),
+    'Car_Hatch_B': dict(src='2017-suzuki-alto-works/source/2017 Suzuki Alto Works/01.fbx', length=3.40, wheels=4, hint='objects'),
     'Car_Hatch_A': dict(src='2016-maruti-suzuki-alto-k10/source/k10.zip|k10/k10.fbx', length=3.53, wheels=4, nose='+Y', cut=[('escape.0', 'rear', 0.6, 1.25, 0.25), ('escape.0', 'front', 0.35, 0.9, 0.2), ('', 'front', 0.58, 0.74, 0, 0.07)]),
     'Car_Hatch_C': dict(src='2020-maruti-suzuki-alto-800/source/alto.zip|alto/alto.fbx', length=3.43, wheels=4, nose='+Y', cut=[('steering.1', 'rear', 0.6, 1.25, 0.25), ('seat.0', 'front', 0.35, 0.9, 0.2), ('', 'front', 0.62, 0.78, 0, 0.07)]),
     'Car_SUV_B': dict(src='kia-seltos-2022/source/Mexico_Seltos_PE_pc13.glb', length=4.37, wheels=4, nose='-X', drop=('new_kai_front', 'extract')),
@@ -50,7 +50,7 @@ CARS = {
     'Van_Cargo_A': dict(src='suzuki-carry-blind-van/source/sucock.glb', length=3.40, wheels=4),
     'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects'),
     'Bike_Sport_A': dict(src='suzuki-hayabusa-gsx-1300r-k8/source/hayab.fbx', length=2.19, wheels=2, nose='-Y', drop=('motion', 'glow')),
-    'Car_SUV_A': dict(src='2026-kia-sportage/source/2026kiasportage_obj.zip', length=4.66, wheels=4, nose='-Y', outliers=True, hint='geometry'),
+    'Car_SUV_A': dict(src='2026-kia-sportage/source/2026kiasportage_obj/01.fbx', length=4.66, wheels=4, nose='-Y', outliers=True, hint='objects'),
     'Van_Panel_A': dict(src='ford_transit_l2h2.glb', length=5.53, wheels=4, nose='-Y', dropexact=('object_246',)),
     'Van_Panel_B': dict(src='gmc_savana_2003.glb', length=5.69, wheels=4, nose='-Y', dropexact=('object_123', 'object_173', 'object_164')),
     'Van_Panel_C': dict(src='volkswagen-crafter/source/crafter_custom.glb', length=5.99, wheels=4, nose='-Y', dropname=('signshape',)),
@@ -384,6 +384,7 @@ def islands_by_object(me, v):
     out = []
     for k in np.unique(oid):
         faces = np.nonzero(oid == k)[0]
+        if not faces.size: continue
         out.append((faces, v[np.unique(lv[np.isin(fol, faces)])]))
     return out
 
@@ -792,6 +793,34 @@ def qa_renders(name, adir, body_objs, wheel_objs, dims, steer_deg=28):
         render_set(scn, os.path.join(qa, 'lod%s.png' % lv[-1]), (L * 1.0, -L * 0.95, H * 1.1), mid)
 
 
+def survey(name):
+    """What the ORIGINAL source holds (nothing prepared): mesh objects, wheel-named parts and materials, hub / pivot empties, armatures, animation clips and what they move.
+    Printed as one SURVEY line (json) per car."""
+    entry = CARS[name]
+    path, folder = find_model(entry)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    import_model(path, entry)
+    bpy.context.view_layer.update()
+    objs = list(bpy.context.scene.objects)
+    chain = {}
+    for o in objs:
+        names, p = [], o
+        while p is not None: names.append(p.name); p = p.parent
+        chain[o.name] = ' / '.join(reversed(names))
+    meshes = [o for o in objs if o.type == 'MESH']
+    wheel_meshes = [o.name for o in meshes if is_wheel(chain[o.name])]
+    wheel_mats = sorted({m.name for o in meshes for m in o.data.materials if m and is_wheel(m.name)})
+    hubs = [o.name for o in objs if o.type == 'EMPTY' and re.search(r'(pivot|hub|dummy)', o.name.lower()) and re.search(r'(wheel|tyre|tire|roda|rim)', o.name.lower())]
+    acts = []
+    for a in bpy.data.actions:                              # Blender 5: layered actions, curves live in the channel bags of the strips
+        fcs = [fc for layer in a.layers for strip in layer.strips for cb in strip.channelbags for fc in cb.fcurves]
+        acts.append(dict(name=a.name, frames=[int(a.frame_range[0]), int(a.frame_range[1])], curves=len(fcs), channels=sorted({fc.data_path.split('.')[-1] for fc in fcs}), objects=len(a.slots), object_names=[s.name_display for s in a.slots][:10]))
+    tris_total = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes)
+    info = dict(name=name, source=entry['src'], objects=len(objs), meshes=len(meshes), tris=tris_total, wheel_named_meshes=len(wheel_meshes), wheel_mesh_examples=wheel_meshes[:12],
+                wheel_materials=wheel_mats[:8], hub_empties=hubs[:8], armatures=sum(1 for o in objs if o.type == 'ARMATURE'), animation_clips=acts)
+    print('SURVEY', json.dumps(info))
+
+
 # ------------------------------------------------------------------------------------------------ main per car
 def rig(name):
     entry = CARS[name]
@@ -920,7 +949,7 @@ def rig(name):
 
 def main():
     for n in NAMES:
-        try: rig(n)
+        try: (survey if STAGE == 'survey' else rig)(n)
         except Exception as e:
             log(n, 'FAILED', e); traceback.print_exc()
 

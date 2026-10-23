@@ -1,17 +1,16 @@
 {
  "name": "Car_Hatch_B",
- "source": "2017-suzuki-alto-works/source/2017 Suzuki Alto Works.zip|2017 Suzuki Alto Works.obj",
+ "source": "2017-suzuki-alto-works/source/2017 Suzuki Alto Works/01.fbx",
  "notes": [
   "nose: no light materials to tell, guessed +; check the side render",
   "nose found from the lights: +Y",
-  "448 hub-cap faces removed (maker marks)",
   "950 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
  ],
  "textures_relinked": 0,
  "removed_parts": [
   "491 faces of brand materials in 2017 Suzuki Alto Works"
  ],
- "hint": "material",
+ "hint": "objects",
  "nose_import": "+Y",
  "scale": 0.25943,
  "lods": true,
@@ -31,7 +30,7 @@
    9976,
    2996
   ],
-  "total_lod0": 18741
+  "total_lod0": 19189
  },
  "art_yaw": 0.0,
  "wheels": [
@@ -47,8 +46,8 @@
    "runout_mm": 0.02,
    "ring_spread_mm": 11.2,
    "tris": [
-    1648,
-    899,
+    1760,
+    900,
     250
    ]
   },
@@ -64,7 +63,7 @@
    "runout_mm": 0.02,
    "ring_spread_mm": 11.2,
    "tris": [
-    1648,
+    1760,
     900,
     249
    ]
@@ -81,7 +80,7 @@
    "runout_mm": 0.02,
    "ring_spread_mm": 11.2,
    "tris": [
-    1648,
+    1760,
     899,
     250
    ]
@@ -98,12 +97,12 @@
    "runout_mm": 0.02,
    "ring_spread_mm": 11.2,
    "tris": [
-    1648,
-    900,
-    249
+    1760,
+    899,
+    250
    ]
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 4.5
+ "seconds": 3.2
 }

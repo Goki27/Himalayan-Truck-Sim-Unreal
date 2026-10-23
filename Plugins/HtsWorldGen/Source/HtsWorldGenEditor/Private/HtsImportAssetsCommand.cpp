@@ -5,6 +5,7 @@
 #include "AssetToolsModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
+#include "TextureCompiler.h"
 #include "Engine/StaticMesh.h"
 #include "Factories/FbxImportUI.h"
 #include "Factories/FbxStaticMeshImportData.h"
@@ -29,7 +30,7 @@
  * own importers (UAssetImportTask, the same path as the editor), every asset is saved right after its import, one log line per file, a TSV report. Existing assets are skipped unless -Replace.
  *
  *   -Manifest   tab-separated lines: source file <TAB> destination folder (/Game/...) [<TAB> asset name [<TAB> kind]]; lines starting with # and a first line starting with "source" are ignored.
- *               kind = audio | texture | fbx | skeletal (skeletal = FBX with a rig: character; default: from the extension; fonts are NOT imported here: the font factory needs the Slate application and crashes in a commandlet, import fonts in the editor). An empty name = the file name cleaned to letters, digits and underscores, with the prefix of the kind (audio: SW_).
+ *               kind = audio | texture | mask | fbx | skeletal (mask = a landscape-wide data texture: always replaced, sRGB off, BC7, mip chain, bilinear, never streamed, not capped by -MaxTexture; skeletal = FBX with a rig: character; default: from the extension; fonts are NOT imported here: the font factory needs the Slate application and crashes in a commandlet, import fonts in the editor). An empty name = the file name cleaned to letters, digits and underscores, with the prefix of the kind (audio: SW_).
  *   -Folder     imports every file of the folder with a known extension into -Dest (with -Recursive the sub folders become sub folders of -Dest).
  *   -MaxTexture limits imported textures to that many pixels (MaxTextureSize; 2048 for props and vehicles, 4096 for road and ground sets).
  *   -Prefix     replaces the default name prefix (SW_ for audio, none for the rest).
@@ -181,7 +182,7 @@ namespace
 			for (int32 N = 2; Used.Contains(Item.Dest / Name); ++N) Name = FString::Printf(TEXT("%s_%d"), *Item.Name, N);
 			Item.Name = Name;
 			Used.Add(Item.Dest / Item.Name);
-			if (!bReplace && FPackageName::DoesPackageExist(Item.Dest / Item.Name)) { ++Skipped; continue; }
+			if (!bReplace && Item.Kind != TEXT("mask") && FPackageName::DoesPackageExist(Item.Dest / Item.Name)) { ++Skipped; continue; }
 			Todo.Add(Item);
 		}
 		UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d files listed, %d to import, %d already there, %d missing or unknown"), Items.Num(), Todo.Num(), Skipped, Missing);
@@ -210,7 +211,7 @@ namespace
 				Task->Filename = Todo[I].Source;
 				Task->DestinationPath = Todo[I].Dest;
 				Task->DestinationName = Todo[I].Name;
-				Task->bReplaceExisting = bReplace;
+				Task->bReplaceExisting = bReplace || Todo[I].Kind == TEXT("mask");
 				Task->bAutomated = true;
 				Task->bSave = true;
 				Task->bAsync = false;
@@ -257,7 +258,21 @@ namespace
 					{
 						const int32 Size = FMath::Max(Texture->Source.GetSizeX(), Texture->Source.GetSizeY());
 						Info += FString::Printf(TEXT("texture %d px; "), Size);
-						if (MaxTexture > 0 && Size > MaxTexture && Texture->MaxTextureSize != MaxTexture)
+						if (Todo[I].Kind == TEXT("mask"))
+						{
+							const double TMask = FPlatformTime::Seconds();
+							Texture->SRGB = false;
+							Texture->CompressionSettings = TC_BC7;
+							Texture->MipGenSettings = TMGS_SimpleAverage;
+							Texture->Filter = TF_Bilinear;
+							Texture->NeverStream = true;
+							Texture->PostEditChange();
+							FTextureCompilingManager::Get().FinishAllCompilation();     // the BC7 build on the CPU is the slow part: finished here, not left to the save
+							Texture->MarkPackageDirty();
+							ToSave.AddUnique(Texture->GetOutermost());
+							Info += FString::Printf(TEXT("mask settings applied (sRGB off, BC7, mips, never stream), %.1f s; "), FPlatformTime::Seconds() - TMask);
+						}
+						else if (MaxTexture > 0 && Size > MaxTexture && Texture->MaxTextureSize != MaxTexture)
 						{
 							Texture->MaxTextureSize = MaxTexture;
 							Texture->MarkPackageDirty();

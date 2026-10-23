@@ -1789,10 +1789,10 @@
     1.766,
     1.632
    ],
-   "tris_lod0": 18741,
+   "tris_lod0": 19189,
    "materials": 9,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: 2017-suzuki-alto-works",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. nose: no light materials to tell, guessed +; check the side render; nose found from the lights: +Y; 448 hub-cap faces removed (maker marks); 950 faces of thin loose pieces on the nose / tail centre line removed (badges, letters). Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. nose: no light materials to tell, guessed +; check the side render; nose found from the lights: +Y; 950 faces of thin loose pieces on the nose / tail centre line removed (badges, letters). Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -1983,26 +1983,18 @@
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_A/",
    "wheels": [
     {
-     "mesh": "Tyre_FR",
-     "hub": [
-      1.3826,
-      0.7947,
-      0.3667
-     ]
-    },
-    {
      "mesh": "Tyre_FL",
      "hub": [
       1.3826,
-      -0.7947,
+      -0.7957,
       0.3667
      ]
     },
     {
-     "mesh": "Tyre_RR",
+     "mesh": "Tyre_FR",
      "hub": [
-      -1.3826,
-      0.7947,
+      1.3826,
+      0.7957,
       0.3667
      ]
     },
@@ -2010,21 +2002,29 @@
      "mesh": "Tyre_RL",
      "hub": [
       -1.3826,
-      -0.7947,
+      -0.7957,
+      0.3667
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.3826,
+      0.7957,
       0.3667
      ]
     }
    ],
    "parts": [],
    "size_m": [
-    4.66,
+    4.659,
     2.162,
     1.726
    ],
-   "tris_lod0": 55029,
+   "tris_lod0": 55036,
    "materials": 18,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: 2026-kia-sportage",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. 598 faces with stray vertices far outside the car removed; 1188 hub-cap faces removed (maker marks); 5258 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); no LOD1 / LOD2: exterior source has 486082 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later. Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. 598 faces with stray vertices far outside the car removed; 5258 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); no LOD1 / LOD2: exterior source has 486072 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later. Textures not checked for maker marks.",
    "spec": null,
    "broken": true
   },
