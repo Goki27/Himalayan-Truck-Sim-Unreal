@@ -4,6 +4,7 @@
 
 #include "HtsGeoRef.h"
 #include "HtsMath.h"
+#include "HtsNetworkOps.h"
 #include "HtsRoadClasses.h"
 #include "HtsRoadGraph.h"
 #include "HtsWorldGenCore.h"
@@ -571,6 +572,56 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			}
 		}
 		Finish(Out, Q, TEXT("N12"), TEXT("network"), TEXT("no bend tighter than the half width of its road"), H.Count, 0, TEXT("bends"), false, H, 2, TEXT("tight_bend"));
+	}
+	// the target of the bend opener (FHtsBendOptions::MinRadiusM, the larger of the class radius and 1.25 half widths) measured on the finished network for the numbered roads (class 0-2): the heavy truck of the lane drive
+	// (turning circle 7.7 m) went off the road at the bends of 5.9 m and less that the opener left; the opener's own limits: the first and the last 6 m of a road, no bridges or tunnels
+	{
+		FHits H;
+		const FHtsBendOptions BO;
+		auto Radius3 = [](const FVector2d& A, const FVector2d& B, const FVector2d& C)
+		{
+			const double Ab = FVector2d::Distance(A, B), Bc = FVector2d::Distance(B, C), Ca = FVector2d::Distance(C, A);
+			const double Cr = FMath::Abs((B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X));
+			if (Ab < 0.3 || Bc < 0.3) return 1e9;
+			if (Cr < 1e-9) return FVector2d::DotProduct(A - B, C - B) > 0.0 ? 0.5 * FMath::Min(Ab, Bc) : 1e9;
+			return Ab * Bc * Ca / (2.0 * Cr);
+		};
+		for (const FHtsRoad& R : Net.Roads)
+		{
+			if (R.Cls > 2 || R.Pts.Num() < 3 || R.bBridge || R.bTunnel || !R.Structure.IsEmpty()) continue;
+			const double Rmin = FMath::Max(BO.MinRadiusM[R.Cls], BO.PerHalf * (0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder));
+			TArray<FVector2d> P;                                            // the road at a spacing of 2 m, like the opener
+			TArray<double> Arc;
+			P.Add(HtsXy(R.Pts[0])); Arc.Add(0.0);
+			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
+			{
+				const FVector2d A = HtsXy(R.Pts[i]), B = HtsXy(R.Pts[i + 1]);
+				const int32 N = FMath::Max(1, FMath::CeilToInt(FVector2d::Distance(A, B) / BO.SpacingM));
+				for (int32 k = 1; k <= N; ++k)
+				{
+					const FVector2d V = A + (B - A) * (static_cast<double>(k) / N);
+					if (FVector2d::Distance(V, P.Last()) < 0.05) continue;
+					Arc.Add(Arc.Last() + FVector2d::Distance(V, P.Last())); P.Add(V);
+				}
+			}
+			bool bIn = false;
+			double Worst = 1e9;
+			FVector2d WorstP = P[0];
+			auto Flush = [&]()
+			{
+				if (bIn) H.Hit(FVector3d(WorstP.X, WorstP.Y, R.Pts[0].Z), FString::Printf(TEXT("%s road %d (%s%s) has a bend of radius %.1f m where its class wants %.1f m"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, *R.Ref, R.Name == TEXT("RESTORED") ? TEXT(", restored") : TEXT(""), Worst, Rmin), R.Uid);
+				bIn = false; Worst = 1e9;
+			};
+			for (int32 i = 1; i + 1 < P.Num(); ++i)
+			{
+				const bool bFree = Arc[i] >= BO.EndKeepM && Arc[i] <= Arc.Last() - BO.EndKeepM;
+				const double Rad = bFree ? Radius3(P[i - 1], P[i], P[i + 1]) : 1e9;
+				if (Rad < Rmin * 0.9) { if (Rad < Worst) { Worst = Rad; WorstP = P[i]; } bIn = true; }
+				else Flush();
+			}
+			Flush();
+		}
+		Finish(Out, Q, TEXT("N43"), TEXT("network"), TEXT("no bend of a numbered road (class 0-2) tighter than 0.9 x the class radius of the bend opener (9 m NH / SH, 8.5 m MDR; the first and last 6 m of a road apart)"), H.Count, 0, TEXT("bends"), false, H, 2, TEXT("tight_bend_class"));
 	}
 	// crossings of two roads at the same height without a junction
 	{
