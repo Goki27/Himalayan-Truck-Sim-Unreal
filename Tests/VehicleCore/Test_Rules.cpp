@@ -312,6 +312,27 @@ HTS_TEST(Rule_Starter_Cranks_Without_Fuel_Then_The_Engine_Catches)
 	HTS_CHECK(Finite(R));
 }
 
+HTS_TEST(Rule_Truck_Drives_Away_After_A_Cold_Start_In_Gear)
+{
+	// the game: the engine is off at the level start with the gearbox already in first, E cranks it, the pedal goes down: the truck must pull away (producer's editor test 2026-10-24: it did not move)
+	Terrain G = FlatGround();
+	Rig R;
+	InitWith(R, G, nullptr);
+	R.In.bIgnition = false;
+	R.In.bParkingBrake = true;
+	R.Run(6.0);
+	R.In.bStarter = true;
+	R.Run(1.5);
+	R.In.bStarter = false;
+	R.In.bIgnition = true;
+	R.Run(2.0);
+	R.In.bParkingBrake = false;
+	R.In.Throttle = 1.0;
+	R.Run(8.0);
+	std::printf("    cold start: gear %d, rpm %.0f, speed %.1f m/s after 8 s of full throttle\n", R.Veh->Output().Gear, R.Veh->Output().EngineRpm, R.SpeedMs());
+	HTS_CHECK(R.SpeedMs() > 3.0);
+}
+
 HTS_TEST(Rule_BrakeHeatScale_Multiplies_The_Heat)
 {
 	// the same laden descent with the brakes on: the drums heat in proportion to Spec::BrakeHeatScale (the map's 1:10 vertical scale is made up for with 10 where wanted)

@@ -12,6 +12,8 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/App.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -176,6 +178,20 @@ void AHtsTruckPawn::BeginPlay()
 				}
 				KeyScript.StableSort([](const FKeyEvent& A, const FKeyEvent& B) { return A.T < B.T; });
 				Root->TryGetStringField(TEXT("log"), LogFile);
+			}
+			const TArray<TSharedPtr<FJsonValue>>* ObsRows = nullptr;
+			if (Root->TryGetArrayField(TEXT("obstacles"), ObsRows))
+			{
+				for (const TSharedPtr<FJsonValue>& R : *ObsRows)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = R->AsArray();
+					if (A.Num() < 6) continue;
+					FTestObstacle O;
+					O.PosM = FVector2D(A[0]->AsNumber(), A[1]->AsNumber());
+					O.SizeM = FVector(A[2]->AsNumber(), A[3]->AsNumber(), A[4]->AsNumber());
+					O.YawDeg = static_cast<float>(A[5]->AsNumber());
+					PendingObstacles.Add(O);
+				}
 			}
 #endif
 			const TArray<TSharedPtr<FJsonValue>>* RoutePts = nullptr;
@@ -392,7 +408,9 @@ void AHtsTruckPawn::ApplyLockAid(float Dt)
 {
 	// the driver's lock aid (the rule of the core autopilot): both locks in while a driven wheel spins at crawl speed with the pedal down, out when the truck rolls above 5 m/s
 	const float V = FMath::Abs(LastOutput.SpeedMs);
-	if (LastOutput.bWheelspin && V < 4.f && Input.Throttle > 0.5f) LockAidT = 3.f;
+	// also a truck with a wheel in the air (over a road edge): the free wheel takes the torque of an open differential, the engine revs and the truck stands
+	const bool bFreeWheel = LastOutput.GroundedWheels < LastOutput.Wheels.Num() && V < 0.5f && LastOutput.EngineRpm > 1400.f;
+	if ((LastOutput.bWheelspin || bFreeWheel) && V < 4.f && Input.Throttle > 0.5f) LockAidT = 3.f;
 	else LockAidT = V > 5.f ? 0.f : FMath::Max(0.f, LockAidT - Dt);
 	Input.bDiffLock = Input.bInterAxleLock = bLockAid && LockAidT > 0.f;
 }
@@ -840,6 +858,59 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 	}
 }
 
+void AHtsTruckPawn::UpdateTestObstacles(float Dt)
+{
+	if (PendingObstacles.Num() == 0 && SpawnedObstaclesM.Num() == 0) return;
+	UWorld* World = GetWorld();
+	const FVector2D Me(GetActorLocation().X * 0.01, GetActorLocation().Y * 0.01);
+	ObstacleCheckT += Dt;
+	if (ObstacleCheckT >= 0.5f && World)
+	{
+		ObstacleCheckT = 0.f;
+		for (int32 i = PendingObstacles.Num() - 1; i >= 0; --i)
+		{
+			const FTestObstacle& O = PendingObstacles[i];
+			if (FVector2D::Distance(O.PosM, Me) > 250.0) continue;
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsTestObstacle), false);
+			Q.AddIgnoredActor(this);
+			if (!World->LineTraceSingleByChannel(Hit, FVector(O.PosM.X * 100.0, O.PosM.Y * 100.0, 600000.0), FVector(O.PosM.X * 100.0, O.PosM.Y * 100.0, -80000.0), ECC_Visibility, Q)) continue;
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			if (!Cube) { PendingObstacles.RemoveAt(i); continue; }
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(FVector(O.PosM.X * 100.0, O.PosM.Y * 100.0, Hit.ImpactPoint.Z + O.SizeM.Z * 50.0), FRotator(0.f, O.YawDeg, 0.f), P);
+			if (A)
+			{
+				A->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+				A->GetStaticMeshComponent()->SetStaticMesh(Cube);
+				A->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+				A->SetActorScale3D(O.SizeM);
+				UE_LOG(LogTemp, Log, TEXT("HtsTruck test obstacle %.0f x %.0f x %.1f m at (%.1f, %.1f)"), O.SizeM.X, O.SizeM.Y, O.SizeM.Z, O.PosM.X, O.PosM.Y);
+				SpawnedObstaclesM.Add(O.PosM);
+			}
+			PendingObstacles.RemoveAt(i);
+		}
+	}
+	// the impact log: close to a block, every 0.1 s
+	ImpactLogT += Dt;
+	if (ImpactLogT >= 0.1f && !LogFile.IsEmpty())
+	{
+		double Near = 1e9;
+		for (const FVector2D& P : SpawnedObstaclesM) Near = FMath::Min(Near, static_cast<double>(FVector2D::Distance(P, Me)));
+		if (Near < 15.0)
+		{
+			ImpactLogT = 0.f;
+			const FVector V = Hull->GetPhysicsLinearVelocity() * 0.01;
+			const FRotator R = GetActorRotation();
+			int32 Contact = 0;
+			for (const FHtsWheelOutput& W : LastOutput.Wheels) Contact += W.bContact ? 1 : 0;
+			const FString Line = FString::Printf(TEXT("IMPACT dist %.1f speed %.1f up %.2f pitch %.1f roll %.1f wheels %d/%d pos %.1f %.1f %.2f"), Near, LastOutput.SpeedMs, V.Z, R.Pitch, R.Roll, Contact, LastOutput.Wheels.Num(), Me.X, Me.Y, GetActorLocation().Z * 0.01);
+			FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+		}
+	}
+}
+
 void AHtsTruckPawn::LogKeyState(const TCHAR* Tag)
 {
 	if (LogFile.IsEmpty()) return;
@@ -855,6 +926,7 @@ void AHtsTruckPawn::Tick(float Dt)
 	Super::Tick(Dt);
 #if !UE_BUILD_SHIPPING
 	RunKeyScript(FApp::GetDeltaTime());
+	if (bGroundReady && !bPaused) UpdateTestObstacles(Dt);
 #endif
 	if (bPaused)
 	{

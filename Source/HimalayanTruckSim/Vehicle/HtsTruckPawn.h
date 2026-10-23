@@ -198,6 +198,14 @@ private:
 	FString LastKeyName;
 	void RunKeyScript(float RealDt);
 	void LogKeyState(const TCHAR* Tag);
+
+	// hit test (Data/Generated/ue_drive_args.json: "obstacles": [[x, y, depth, width, height, yawDeg], ...] in game metres, together with a "route" or "script" drive): static blocks (a rock, a parapet, a parked car, a wall)
+	// appear where the ground under them has streamed in; while the truck is within 15 m of one, an IMPACT line (speed, upward speed, pitch, roll, wheels on the ground) is logged every 0.1 s
+	struct FTestObstacle { FVector2D PosM; FVector SizeM; float YawDeg = 0.f; };
+	TArray<FTestObstacle> PendingObstacles;
+	TArray<FVector2D> SpawnedObstaclesM;
+	float ObstacleCheckT = 0.f, ImpactLogT = 0.f;
+	void UpdateTestObstacles(float Dt);
 #endif
 	double ScriptTime = 0.0, LastLog = -10.0;
 	bool bScriptDone = false;
