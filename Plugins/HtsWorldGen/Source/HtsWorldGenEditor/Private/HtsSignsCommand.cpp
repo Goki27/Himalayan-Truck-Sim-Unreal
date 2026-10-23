@@ -115,7 +115,8 @@ int32 HtsRunSignsStage(const FString& Params, const FString& NetFile, const FStr
 	const bool bOk = HtsSigns::Run(O, R, &LogSigns);
 	if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("signs: %s"), *Tc(R.Error)); return 3; }
 	UE_LOG(LogHtsWorldGen, Log, TEXT("signs: %d direction boards, %d town boards, %d route shields, %lld instances, %d not placed, written to %s in %.1f s; acceptance tests of the signs: %d failed, %d of them critical"), R.Dir, R.Town, R.Route, R.Instances, R.Unplaced, *OutDir, R.Seconds, R.AuditFailed, R.AuditCritical);
-	return (R.AuditCritical > 0 && FParse::Param(*Params, TEXT("Gate"))) ? 5 : 0;
+	if (!R.MissingMeshes.empty()) UE_LOG(LogHtsWorldGen, Warning, TEXT("signs: %d kit meshes used by the signs have no FBX in the kit folder (first: %s): the level import skips them"), static_cast<int32>(R.MissingMeshes.size()), *Tc(R.MissingMeshes[0]));
+	return ((R.AuditCritical > 0 || !R.MissingMeshes.empty()) && FParse::Param(*Params, TEXT("Gate"))) ? 5 : 0;
 }
 
 int32 HtsAuditSignsStage(const FString& Params, const FString& ManifestFile, const FString& NetFile, const FString& GroundFile, const FString& OutDir)

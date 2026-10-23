@@ -2,6 +2,7 @@
 //   SignsMain --net N --ground G --out DIR [--region R] [--regions regions.json] [--lat0 A --lon0 B] [--osm DIR] [--kit DIR] [--generated DIR] [--overrides F] [--hindi-cache F] [--shape-script F]
 //             [--no-hindi] [--no-markers] [--parts] [--mouth-clear 12.5] [--max-turn 150]      (--mouth-clear 0 --max-turn 180: the Python reference's rules, byte for byte the same output)
 //   SignsMain --compare A.json B.json [--tol 0.05]       exit code 0 when equal
+//   SignsMain --tests --root <project> --tmp <folder> [--only text]      unit, integration and break tests of the stage (run_sign_tests.bat)
 //   SignsMain --audit manifest.json --net N --ground G [same inputs as a run]      acceptance tests SG01-SG10 of an existing manifest on that network (exit code 0: no critical test failed)
 
 #include "HtsSigns.h"
@@ -11,10 +12,13 @@
 #include <cstring>
 #include <string>
 
+int RunSignTests(const std::string& Root, const std::string& Tmp, const std::string& Only);        // SignsTests.cpp
+
 int main(int Argc, char** Argv)
 {
 	HtsSigns::Options O;
-	std::string CompA, CompB, AuditFile;
+	std::string CompA, CompB, AuditFile, TestRoot, TestTmp, TestOnly;
+	bool Tests = false;
 	double Tol = 0.05;
 	for (int I = 1; I < Argc; ++I)
 	{
@@ -42,9 +46,14 @@ int main(int Argc, char** Argv)
 		else if (A == "--graph") O.GraphFile = Next();
 		else if (A == "--compare") { CompA = Next(); CompB = Next(); }
 		else if (A == "--audit") AuditFile = Next();
+		else if (A == "--tests") Tests = true;
+		else if (A == "--root") TestRoot = Next();
+		else if (A == "--tmp") TestTmp = Next();
+		else if (A == "--only") TestOnly = Next();
 		else { std::fprintf(stderr, "unknown argument %s\n", A.c_str()); return 2; }
 	}
 	const HtsSigns::LogFn Log = [](const std::string& S) { std::printf("%s\n", S.c_str()); std::fflush(stdout); };
+	if (Tests) return RunSignTests(TestRoot, TestTmp, TestOnly);
 	if (!CompA.empty())
 	{
 		const int D = HtsSigns::Compare(CompA, CompB, Tol, Log);

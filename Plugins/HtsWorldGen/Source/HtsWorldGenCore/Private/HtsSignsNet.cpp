@@ -91,7 +91,7 @@ namespace HtsSigns
 		const JValue* Rs = Doc.Get("roads");
 		const JValue* Js = Doc.Get("junctions");
 		if (!Rs || Rs->K != JValue::Kind::Arr || !Js) { Error = File + ": no roads / junctions"; return false; }
-		Roads.clear(); Index.clear(); J.clear();
+		Roads.clear(); Index.clear(); J.clear(); Clamped = 0;
 		Roads.reserve(Rs->A.size());
 		for (const JValue& R : Rs->A)
 		{
@@ -99,12 +99,21 @@ namespace HtsSigns
 			Rd.Uid = static_cast<int64_t>(R.Num("uid", -1.0));
 			Rd.Cls = static_cast<int>(R.Num("cls", 0.0));
 			Rd.Width = R.Num("width", 0.0);
+			if (!(Rd.Width >= 0.0)) { Rd.Width = 0.0; ++Clamped; }                  // a width that is negative or not a number counts as 0, one over 100 m as 100: an absurd width would make every cell of the index list the road (BuildIndex ran for hours)
+			else if (Rd.Width > MAX_ROAD_WIDTH) { Rd.Width = MAX_ROAD_WIDTH; ++Clamped; }
 			Rd.Struct = R.Flag("bridge") || R.Flag("tunnel");
 			Rd.Ref = NormRef(R.Str("ref"));
 			Rd.Name = R.Str("name");
 			const JValue* Pts = R.Get("pts");
-			if (Pts && Pts->K == JValue::Kind::Mat && Pts->Stride >= 2)
+			// the points are a list of [x, y, z] rows (or an empty list): anything else would become a road without points, silently
+			if (!Pts || !((Pts->K == JValue::Kind::Mat && Pts->Stride >= 2) || (Pts->K == JValue::Kind::Arr && Pts->A.empty())))
 			{
+				Error = File + ": road " + std::to_string(static_cast<long long>(R.Num("uid", -1.0))) + ": pts is not a list of [x, y, z] rows";
+				return false;
+			}
+			if (Pts->K == JValue::Kind::Mat)
+			{
+				for (const double Cv : Pts->V) if (!(std::fabs(Cv) <= MAX_COORD)) { Error = File + ": road " + std::to_string(static_cast<long long>(R.Num("uid", -1.0))) + ": a coordinate beyond " + std::to_string(static_cast<long long>(MAX_COORD)) + " m (the map is 16,256 m wide)"; return false; }
 				const size_t N = Pts->Size();
 				Rd.P.resize(N);
 				for (size_t I = 0; I < N; ++I)
@@ -124,6 +133,9 @@ namespace HtsSigns
 		{
 			Junction Jn;
 			Jn.X = Jv.Num("x", 0.0); Jn.Y = Jv.Num("y", 0.0); Jn.Z = Jv.Num("z", 0.0); Jn.R = Jv.Num("r", 0.0); Jn.CoreR = Jv.Num("core_r", 0.0);
+			if (!(Jn.R >= 0.0)) { Jn.R = 0.0; ++Clamped; }                           // the same for the radius of a junction pad (over 300 m: 300)
+			else if (Jn.R > MAX_PAD_RADIUS) { Jn.R = MAX_PAD_RADIUS; ++Clamped; }
+			if (!(std::fabs(Jn.X) <= MAX_COORD) || !(std::fabs(Jn.Y) <= MAX_COORD)) { Error = File + ": a junction beyond " + std::to_string(static_cast<long long>(MAX_COORD)) + " m"; return false; }
 			const JValue* Arms = Jv.Get("arms");
 			if (Arms && Arms->K == JValue::Kind::Mat && Arms->Stride >= 2)
 			{

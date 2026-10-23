@@ -22,7 +22,7 @@ if errorlevel 1 (
 )
 
 rem The shadow and narrowing warnings are errors in engine builds, so they are errors here too.
-cl /nologo /std:c++20 /EHsc /D_CRT_SECURE_NO_WARNINGS /W4 /WX /we4456 /we4457 /we4458 /we4459 /we4244 /we4267 /we4305 /permissive- /utf-8 /O2 /DNDEBUG /MP /I"%PLUG%\Public" /I"%PLUG%\Private" /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%SignsMain.cpp" "%PLUG%\Private\HtsSigns*.cpp"
+cl /nologo /std:c++20 /EHsc /D_CRT_SECURE_NO_WARNINGS /W4 /WX /we4456 /we4457 /we4458 /we4459 /we4244 /we4267 /we4305 /permissive- /utf-8 /O2 /DNDEBUG /MP /I"%PLUG%\Public" /I"%PLUG%\Private" /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%SignsMain.cpp" "%HERE%SignsTests.cpp" "%PLUG%\Private\HtsSigns*.cpp"
 if errorlevel 1 exit /b 1
 "%EXE%" %*
 exit /b %errorlevel%

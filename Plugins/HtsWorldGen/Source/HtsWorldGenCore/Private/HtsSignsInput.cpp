@@ -104,6 +104,7 @@ namespace HtsSigns
 							}
 				}
 		if (O.HaveCenter) { R.Lat0 = O.Lat0; R.Lon0 = O.Lon0; HaveCentre = true; }
+		if (HaveCentre && (!std::isfinite(R.Lat0) || !std::isfinite(R.Lon0) || std::fabs(R.Lat0) > 90.0 || std::fabs(R.Lon0) > 360.0)) { Error = "the centre of the map (" + std::to_string(R.Lat0) + ", " + std::to_string(R.Lon0) + ") is not a place on Earth"; return false; }
 		if (!HaveCentre) { Error = "region " + O.Region + " not found in " + O.RegionsJson + " and no centre given"; return false; }
 		R.KmScale = O.KmScale;
 		R.Update();
@@ -182,14 +183,14 @@ namespace HtsSigns
 		std::unordered_set<int64_t> HqIds;
 		{
 			std::error_code Ec;
-			if (std::filesystem::is_directory(Opt.OsmDir, Ec))
-				for (const auto& De : std::filesystem::directory_iterator(Opt.OsmDir, Ec))
+			if (std::filesystem::is_directory(Path8(Opt.OsmDir), Ec))
+				for (const auto& De : std::filesystem::directory_iterator(Path8(Opt.OsmDir), Ec))
 				{
-					std::string Low = De.path().filename().string();
+					std::string Low = Utf8Of(De.path().filename());
 					for (char& C : Low) if (C >= 'A' && C <= 'Z') C = static_cast<char>(C - 'A' + 'a');
 					if (Low.compare(0, 5, "admin") != 0 || Low.size() < 10 || Low.substr(Low.size() - 5) != ".json") continue;
 					std::string Err;
-					ForEachElement(De.path().string(), [](const char* B, size_t N) { return Contains(B, N, "admin_centre"); }, [&](const JValue& E)
+					ForEachElement(Utf8Of(De.path()), [](const char* B, size_t N) { return Contains(B, N, "admin_centre"); }, [&](const JValue& E)
 					{
 						if (E.Str("type") != "relation") return;
 						const JValue* Tags = E.Get("tags");
@@ -285,16 +286,20 @@ namespace HtsSigns
 		for (const auto& T : Texts) if (!Cache.Get(T.first.c_str())) Need.push_back(T);
 		if (Need.empty()) return;
 		std::error_code Ec;
-		if (Script.empty() || !std::filesystem::exists(Script, Ec)) { Log("WARNING: hindi_outlines.ps1 not found: " + std::to_string(Need.size()) + " words stay Latin only"); return; }
+		if (Script.empty() || !std::filesystem::exists(Path8(Script), Ec)) { Log("WARNING: hindi_outlines.ps1 not found: " + std::to_string(Need.size()) + " words stay Latin only"); return; }
 		const std::string In = CachePath + ".in.json", Out = CachePath + ".out.json";
 		JValue Arr = JValue::Array();
 		for (const auto& T : Need) { JValue O = JValue::Object(); O.Add("key", JValue::Text(T.first)); O.Add("text", JValue::Text(T.second)); Arr.Push(std::move(O)); }
 		std::string Json;
 		Serialize(Arr, Json, false);
 		WriteFile(In, Json);
-		std::filesystem::remove(Out, Ec);
+		std::filesystem::remove(Path8(Out), Ec);
 		const std::string Cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Script + "\" \"" + In + "\" \"" + Out + "\"";
+#ifdef _WIN32
+		const int Rc = _wsystem(Path8(Cmd).wstring().c_str());      // UTF-8 command line: the narrow system() reads the ANSI code page
+#else
 		const int Rc = std::system(Cmd.c_str());
+#endif
 		std::string Text;
 		if (Rc == 0 && ReadFile(Out, Text))
 		{
@@ -304,7 +309,7 @@ namespace HtsSigns
 			else Log("WARNING: Hindi shaping gave no readable result: " + E);
 		}
 		else Log("WARNING: Hindi shaping failed (exit " + std::to_string(Rc) + "): those words stay Latin only");
-		std::filesystem::remove(In, Ec); std::filesystem::remove(Out, Ec);
+		std::filesystem::remove(Path8(In), Ec); std::filesystem::remove(Path8(Out), Ec);
 		std::string Dump;
 		Serialize(Cache, Dump, false);
 		WriteFile(CachePath, Dump);

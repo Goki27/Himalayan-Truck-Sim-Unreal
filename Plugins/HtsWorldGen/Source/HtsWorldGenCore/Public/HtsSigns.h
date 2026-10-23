@@ -41,6 +41,7 @@ namespace HtsSigns
 		double BBox[4] = { 0, 0, 0, 0 };  // x0, y0, x1, y1: only plan signs inside (development)
 		bool WithParts = false;           // the kit parts of every sign in the manifest
 		bool NoAudit = false;             // skip the acceptance tests SG01-SG10 (signs_audit.json)
+		std::function<double(double, double)> GroundFn;   // the carved ground as a function (tests, in-memory runs): used instead of GroundFile when set
 		std::string GraphFile;            // road_graph.json of the run: the audit then also checks every line against the lane graph (SG11)
 		double MaxTurnDeg = 150.0;        // no line names an arm that leaves more than this far back along the approach (the Python reference does: 180 reproduces it)
 		double MouthClear = 12.5;         // no sign closer than this to the end of any bridge or tunnel (the Python reference has no such rule: 0 reproduces it byte for byte)
@@ -51,6 +52,7 @@ namespace HtsSigns
 		int Dir = 0, Town = 0, Route = 0;
 		long long Instances = 0;
 		int Unplaced = 0;
+		std::vector<std::string> MissingMeshes;   // kit meshes the instances use that have no FBX in KitDir: the level import would skip them (a sign without its letters)
 		int AuditFailed = 0, AuditCritical = 0;   // tests SG01-SG10 that failed / failed and are critical
 		double Seconds = 0.0;
 		std::string Error;

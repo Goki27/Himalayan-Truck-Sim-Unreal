@@ -53,12 +53,12 @@ namespace HtsSigns
 			for (const std::string& D : Dirs)
 			{
 				std::error_code Ec;
-				if (!std::filesystem::is_directory(D, Ec)) continue;
+				if (!std::filesystem::is_directory(Path8(D), Ec)) continue;
 				std::vector<std::string> Hits;
-				for (const auto& De : std::filesystem::directory_iterator(D, Ec))
+				for (const auto& De : std::filesystem::directory_iterator(Path8(D), Ec))
 				{
-					const std::string Fn = De.path().filename().string();
-					if (Fn.size() >= Suffix.size() && Fn.compare(Fn.size() - Suffix.size(), Suffix.size(), Suffix) == 0) Hits.push_back(De.path().string());
+					const std::string Fn = Utf8Of(De.path().filename());
+					if (Fn.size() >= Suffix.size() && Fn.compare(Fn.size() - Suffix.size(), Suffix.size(), Suffix) == 0) Hits.push_back(Utf8Of(De.path()));
 				}
 				std::sort(Hits.begin(), Hits.end());
 				if (!Hits.empty()) return Hits[0];
@@ -66,7 +66,7 @@ namespace HtsSigns
 			return std::string();
 		}
 
-		void EnsureDir(const std::string& D) { std::error_code Ec; std::filesystem::create_directories(D, Ec); }
+		bool EnsureDir(const std::string& D) { std::error_code Ec; std::filesystem::create_directories(Path8(D), Ec); return std::filesystem::is_directory(Path8(D), Ec); }
 
 		std::string Dirname(const std::string& P)
 		{
@@ -91,7 +91,7 @@ namespace HtsSigns
 		const std::string OvFile = !Opt.OverridesFile.empty() ? Opt.OverridesFile : (Opt.RegionsJson.empty() ? std::string() : Dirname(Opt.RegionsJson) + "/" + Opt.Region + "/signs_overrides.json");
 		{
 			std::error_code Ec;
-			if (!OvFile.empty() && std::filesystem::exists(OvFile, Ec)) { LoadOverrides(OvFile, C.Ov); Log("overrides: " + OvFile); }
+			if (!OvFile.empty() && std::filesystem::exists(Path8(OvFile), Ec)) { LoadOverrides(OvFile, C.Ov); Log("overrides: " + OvFile); }
 		}
 		if (!LoadPlaces(Opt, C.Rg, C.Ov, C.Places, Err)) return false;
 		{
@@ -102,6 +102,7 @@ namespace HtsSigns
 		Net& N = C.N;
 		if (!N.Load(Opt.NetFile, Err)) return false;
 		N.BuildIndex();
+		if (N.Clamped) Log("WARNING: " + std::to_string(N.Clamped) + " road widths / pad radii of the network were out of range (0-100 m, 0-300 m) and were set to the nearest allowed value");
 		Log("network: " + std::to_string(N.Roads.size()) + " roads, " + std::to_string(N.J.size()) + " junctions, " + std::to_string(N.Free.size()) + " free ends");
 		int Missing = 0;
 		for (const Road& R : N.Roads) if (R.Cls <= 1 && R.Ref.empty()) ++Missing;
@@ -117,7 +118,8 @@ namespace HtsSigns
 		C.At = AttachPlaces(N, St, C.Cand, 160.0);
 		Log("places attached to the network: " + std::to_string(C.At.size()) + " of " + std::to_string(C.Cand.size()) + " (importance <= 3)");
 		for (const Att& A : C.At) if (A.Delta <= 100.0) ++C.Near100;
-		if (!C.G.Load(Opt.GroundFile, Err)) return false;
+		if (Opt.GroundFn) C.G.SetFunction(Opt.GroundFn);
+		else if (!C.G.Load(Opt.GroundFile, Err)) return false;
 		{
 			const std::string Rv = !Opt.RiversFile.empty() ? Opt.RiversFile : FindGenerated(Opt.GeneratedDir, Opt.Region, "_rivers.json");
 			const std::string Lk = !Opt.LakesFile.empty() ? Opt.LakesFile : FindGenerated(Opt.GeneratedDir, Opt.Region, "_lakes.json");
@@ -133,6 +135,14 @@ namespace HtsSigns
 		const auto T0 = std::chrono::steady_clock::now();
 		const LogFn Log = LogIn ? LogIn : LogFn([](const std::string&) {});
 		auto Fail = [&](const std::string& E) { Res.Error = E; Log("ERROR: " + E); return false; };
+		if (!(Opt.CellM > 0.0) || !std::isfinite(Opt.CellM)) return Fail("invalid option: CellM must be a number above 0");
+		if (!(Opt.KmScale > 0.0) || !std::isfinite(Opt.KmScale)) return Fail("invalid option: KmScale must be a number above 0");
+		if (!(Opt.MarkerNH >= 10.0) || !(Opt.MarkerSH >= 10.0) || !std::isfinite(Opt.MarkerNH) || !std::isfinite(Opt.MarkerSH)) return Fail("invalid option: the spacing of the route markers must be at least 10 m");
+		if (Opt.MinMainExits < 0) return Fail("invalid option: MinMainExits must not be negative");
+		if (!std::isfinite(Opt.MouthClear) || !std::isfinite(Opt.MaxTurnDeg)) return Fail("invalid option: MouthClear and MaxTurn must be numbers");
+		std::vector<std::string> WriteErrors;                        // the files that could not be written: the run is not "done" then
+		auto Put = [&](const char* Name, const std::string& Text) { if (!WriteFile(Opt.OutDir + "/" + Name, Text)) WriteErrors.push_back(Name); };
+		if (!EnsureDir(Opt.OutDir)) return Fail("cannot make the output folder " + Opt.OutDir);       // before the work, not after it
 		std::string Err;
 		Context Ctx;
 		if (!Prepare(Opt, Ctx, Log, Err)) return Fail(Err);
@@ -524,7 +534,6 @@ namespace HtsSigns
 			std::snprintf(Id, sizeof(Id), "%c%05lld", S.Type == "dir" ? 'D' : (S.Type == "town" ? 'T' : 'R'), Cnt.Get(S.Type));
 			Ids.push_back(Id);
 		}
-		EnsureDir(Opt.OutDir);
 		// the instances, per mesh in the order of first use, and per cell (all parts of a sign in the cell of its pivot)
 		std::vector<std::vector<std::array<double, 7>>> Inst(K.MeshCount());
 		std::vector<int> InstOrder;
@@ -561,7 +570,7 @@ namespace HtsSigns
 				Out.push_back(']');
 			}
 			Out.push_back('}');
-			WriteFile(Opt.OutDir + "/signs_instances.json", Out);
+			Put("signs_instances.json", Out);
 		}
 		{
 			std::string Out = "{\"region\": ";
@@ -589,7 +598,7 @@ namespace HtsSigns
 				Out += "}}";
 			}
 			Out += "]}";
-			WriteFile(Opt.OutDir + "/signs_cells.json", Out);
+			Put("signs_cells.json", Out);
 		}
 		{
 			JValue M = JValue::Object();
@@ -640,12 +649,12 @@ namespace HtsSigns
 			M.Add("signs", std::move(Arr));
 			std::string Out;
 			Serialize(M, Out, true);
-			WriteFile(Opt.OutDir + "/signs_manifest.json", Out);
+			Put("signs_manifest.json", Out);
 			if (!Opt.NoAudit)
 			{
 				AuditReport Rep;
 				AuditSigns(Ctx, Pn, M, Rep, HaveGraph ? &Graph : nullptr);
-				WriteFile(Opt.OutDir + "/signs_audit.json", AuditJson(Rep));
+				Put("signs_audit.json", AuditJson(Rep));
 				Log("--- acceptance tests of the signs");
 				Log(AuditTable(Rep));
 				Res.AuditFailed = Rep.Failed(); Res.AuditCritical = Rep.CriticalFailed();
@@ -661,12 +670,12 @@ namespace HtsSigns
 				if (UsedMesh.count("SM_HTS_SignWord_hi_" + Key)) { Words.O.emplace_back(Key, *Cache.Get(Key.c_str())); ++WordsUsed; }
 			std::string Out;
 			Serialize(Words, Out, false);
-			WriteFile(Opt.OutDir + "/hindi_words.json", Out);
+			Put("hindi_words.json", Out);
 		}
 		{
 			std::string Out;
 			Serialize(Unplaced, Out, false);
-			WriteFile(Opt.OutDir + "/signs_unplaced.json", Out);
+			Put("signs_unplaced.json", Out);
 		}
 		int NoRef = 0;
 		for (const Road& R : N.Roads) if (R.Cls <= 1 && R.Ref.empty()) ++NoRef;
@@ -677,6 +686,12 @@ namespace HtsSigns
 			for (const Att& A : At) { const std::string& Nm = Cand[static_cast<size_t>(A.Pi)].Name; if (A.HiKey.empty() && InDests.count(Nm)) NoHindi.insert(Nm); }
 		}
 		Res.Seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - T0).count();
+		for (const int M : InstOrder)                                                     // every mesh the instances use must exist as an FBX of the kit, or the import drops it with a log line
+		{
+			std::error_code Ec;
+			if (!std::filesystem::exists(Path8(Opt.KitDir + "/" + K.MeshName(M) + ".fbx"), Ec)) Res.MissingMeshes.push_back(K.MeshName(M));
+		}
+		if (!Res.MissingMeshes.empty()) Log("WARNING: " + std::to_string(Res.MissingMeshes.size()) + " kit meshes used by the signs have no FBX in " + Opt.KitDir + " (first: " + Res.MissingMeshes[0] + "): the level import skips them. Hindi words are built with Tools/blender/make_sign_kit.py build_words(hindi_words.json)");
 		{
 			JValue Rep = JValue::Object();
 			Rep.Add("region", JValue::Text(Opt.Region)); Rep.Add("signs", JValue::Int(static_cast<long long>(Signs.size())));
@@ -695,18 +710,26 @@ namespace HtsSigns
 			JValue Nh = JValue::Array();
 			for (const std::string& S : NoHindi) Nh.Push(JValue::Text(S));
 			Rep.Add("used_places_without_hindi", std::move(Nh));
+			Rep.Add("meshes_without_fbx", StrArray(Res.MissingMeshes));
 			std::string Out;
 			Serialize(Rep, Out, false);
-			WriteFile(Opt.OutDir + "/signs_report.json", Out);
+			Put("signs_report.json", Out);
 			Log(Out);
 		}
 		Res.Dir = static_cast<int>(Cnt.Get("dir")); Res.Town = static_cast<int>(Cnt.Get("town")); Res.Route = static_cast<int>(Cnt.Get("route"));
 		Res.Instances = TotalRows; Res.Unplaced = static_cast<int>(Unplaced.A.size());
+		if (!WriteErrors.empty())
+		{
+			std::string L;
+			for (const std::string& Nm : WriteErrors) L += (L.empty() ? "" : ", ") + Nm;
+			return Fail("cannot write " + L + " into " + Opt.OutDir);
+		}
 		return true;
 	}
 
-	int Compare(const std::string& FileA, const std::string& FileB, double Tolerance, const LogFn& Log)
+	int Compare(const std::string& FileA, const std::string& FileB, double Tolerance, const LogFn& LogIn)
 	{
+		const LogFn Log = LogIn ? LogIn : LogFn([](const std::string&) {});          // a null log function is allowed, like in Run and Audit
 		auto Load = [&](const std::string& F, JValue& Doc) -> bool
 		{
 			std::string Text, E;

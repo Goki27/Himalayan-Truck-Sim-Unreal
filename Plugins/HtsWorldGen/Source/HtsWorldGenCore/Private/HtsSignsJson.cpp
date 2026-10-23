@@ -59,6 +59,8 @@ namespace HtsSigns
 			const char* End;
 			const char* Begin;
 			std::string Err;
+			int Depth = 0;                                                  // lists / objects open at the moment: a limit, so that hostile input cannot overflow the stack
+			static constexpr int MaxDepth = 256;
 
 			bool Fail(const char* Msg)
 			{
@@ -162,12 +164,14 @@ namespace HtsSigns
 				Out = JValue();
 				if (P < End && *P == ']') { ++P; Out.K = JValue::Kind::Arr; return true; }
 				const bool Numeric = P < End && (*P == '-' || (*P >= '0' && *P <= '9'));
+				bool Mixed = false;
 				if (Numeric)
 				{
 					Out.K = JValue::Kind::Nums;
 					while (true)
 					{
 						Ws();
+						if (!Out.V.empty() && !(P < End && (*P == '-' || (*P >= '0' && *P <= '9')))) { Mixed = true; break; }       // a list that goes on with something else than numbers: a plain list of values
 						double D = 0.0;
 						if (!Number(D)) return false;
 						Out.V.push_back(D);
@@ -178,7 +182,10 @@ namespace HtsSigns
 					}
 				}
 				// generic: parse the elements, then fold a list of equal-length number arrays into one matrix
+				std::vector<double> Done;
+				if (Mixed) Done.swap(Out.V);
 				Out.K = JValue::Kind::Arr;
+				for (const double D : Done) { Out.A.push_back(JValue::Dbl(D)); }
 				while (true)
 				{
 					Ws();
@@ -233,8 +240,14 @@ namespace HtsSigns
 				Ws();
 				if (P >= End) return Fail("value expected");
 				const char C = *P;
-				if (C == '{') return Object(Out);
-				if (C == '[') return Array(Out);
+				if (C == '{' || C == '[')
+				{
+					if (Depth >= MaxDepth) return Fail("nested too deep");
+					++Depth;
+					const bool Ok = C == '{' ? Object(Out) : Array(Out);
+					--Depth;
+					return Ok;
+				}
 				if (C == '"') { Out = JValue(); Out.K = JValue::Kind::Str; return String(Out.S); }
 				if (C == 't') { Out = JValue(); Out.K = JValue::Kind::Bool; Out.B = true; return Lit("true", 4); }
 				if (C == 'f') { Out = JValue(); Out.K = JValue::Kind::Bool; Out.B = false; return Lit("false", 5); }
@@ -260,9 +273,20 @@ namespace HtsSigns
 		return true;
 	}
 
+	std::filesystem::path Path8(const std::string& Utf8)
+	{
+		return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(Utf8.data()), Utf8.size()));
+	}
+
+	std::string Utf8Of(const std::filesystem::path& P)
+	{
+		const std::u8string S = P.u8string();
+		return std::string(reinterpret_cast<const char*>(S.data()), S.size());
+	}
+
 	bool ReadFile(const std::string& Path, std::string& Out)
 	{
-		std::ifstream F(Path, std::ios::binary | std::ios::ate);
+		std::ifstream F(Path8(Path), std::ios::binary | std::ios::ate);
 		if (!F) return false;
 		const std::streamoff Size = F.tellg();
 		F.seekg(0, std::ios::beg);
@@ -273,7 +297,7 @@ namespace HtsSigns
 
 	bool WriteFile(const std::string& Path, const std::string& Text)
 	{
-		std::ofstream F(Path, std::ios::binary | std::ios::trunc);
+		std::ofstream F(Path8(Path), std::ios::binary | std::ios::trunc);
 		if (!F) return false;
 		F.write(Text.data(), static_cast<std::streamsize>(Text.size()));
 		return static_cast<bool>(F);

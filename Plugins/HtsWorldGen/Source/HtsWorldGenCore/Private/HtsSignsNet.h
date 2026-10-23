@@ -80,6 +80,8 @@ namespace HtsSigns
 		std::vector<std::pair<int, int>> Free;                // (road, side) of every free end, in node order
 		std::vector<std::vector<Edge>> Adj;
 		int NVirt = 0;                                        // free ends bridged for routing
+		int Clamped = 0;                                      // widths and pad radii that were out of range when the file was read (set to the nearest allowed value)
+		static constexpr double MAX_ROAD_WIDTH = 100.0, MAX_PAD_RADIUS = 300.0, MAX_COORD = 1.0e5;
 
 		// segments of all roads, then one disc per junction (A = B = centre)
 		std::vector<double> Ax, Ay, Bx, By, Hh;

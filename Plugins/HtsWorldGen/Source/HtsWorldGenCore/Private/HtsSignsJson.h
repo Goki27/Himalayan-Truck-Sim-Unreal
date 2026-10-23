@@ -5,6 +5,7 @@
 // so the 25 MB prepared network costs about its own size in memory. Numbers are read with std::from_chars (correctly rounded, like Python's json), strings are UTF-8.
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,6 +50,10 @@ namespace HtsSigns
 
 	/** Writes a value the way Python's json.dump does: Indent0 = one item per line without indentation (indent=0), otherwise one line with ", " and ": " separators. Strings stay UTF-8. */
 	void Serialize(const JValue& V, std::string& Out, bool Indent0);
+
+	/** A file name given as UTF-8 text (as the Editor passes them) as a path: on Windows a narrow file name is read as the ANSI code page, so every file access goes through this. */
+	std::filesystem::path Path8(const std::string& Utf8);
+	std::string Utf8Of(const std::filesystem::path& P);               // and back
 
 	/** Reads a file into a string. */
 	bool ReadFile(const std::string& Path, std::string& Out);
