@@ -1,0 +1,78 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+
+#include "HtsLevelTools.generated.h"
+
+/**
+ * The level refresh of the Kumaon map as editor tools (no Python): every function replaces one editor script of Tools/kumaon, Tools/roads or scratch and runs synchronously in the live
+ * GUI editor with the Kumaon map open. The editor's MCP lists them as the toolset "HtsWorldGenEditor.HtsLevelTools" (call_tool); each returns one JSON text with counts and seconds,
+ * or {"ok": false, "error": ...}. Order of a refresh (scratch/refresh_level.sh): CleanEnvActors, ImportCells, ReplaceLandscape, ImportFurniture, BuildWaterBodies, ImportVillages,
+ * ImportVillageWalls, BakeForest, BakeRocks, ShowRegion, SaveAll. ActorCounts before and after every step shows what changed.
+ */
+UCLASS()
+class UHtsLevelTools : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	/** Counts the actors of the open Kumaon map per top-level outliner folder (loaded actors only) and in total; ForceLoadAll loads every World Partition actor first (slow, 30 GB). */
+	UFUNCTION(meta = (AICallable))
+	static FString ActorCounts(bool ForceLoadAll);
+
+	/** Loads every World Partition actor of the Kumaon map and destroys EVERY actor of the outliner folders Villages, VillageWalls, Forest, Rocks, Roads_Furniture and Roads_Generated
+	 *  (stale actors of older sets in unloaded cells would stay beside the new ones), then saves. Replaces scratch/ue_clean_env_actors.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString CleanEnvActors();
+
+	/** Imports the road cells (manifest.json and the RoadCell_*.hrc files) of a folder written by the headless generator as cell static meshes and actors: the console command
+	 *  Hts.WorldGen.ImportCells. Dir is e.g. D:/HimalayanTruckSim_UE/scratch/uk_out/fin6/cells. */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportCells(const FString& Dir);
+
+	/** Replaces the landscape of the Kumaon map with a fresh import of a carved height map (raw little-endian uint16). R16 is the .r16 file, MetaJson the file with size, quad_m, corner_m,
+	 *  zscale and actor_z_m (Data/Generated/uttarakhand/kumaon_base.json). Keeps the old landscape material. Replaces Tools/kumaon/ue_replace_landscape.py + ue_load_all.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString ReplaceLandscape(const FString& R16, const FString& MetaJson);
+
+	/** Imports the baked road furniture cells of a folder (manifest.json + .hrc: barriers, parapets) into /Game/HimalayanTruckSim/Roads/FurnCells and the outliner folder Roads_Furniture
+	 *  (replaced), takes them out of ray tracing. Replaces Tools/roads/ue_furn_import.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportFurniture(const FString& Dir);
+
+	/** Rivers and lakes of a region: one WaterZone over the map, one river per spline of Data/Generated/<region>/kumaon_rivers.json and one lake per polygon of kumaon_lakes.json
+	 *  (the bodies of an earlier run are removed first), the Water plugin's materials and the zone binding. Region is "uttarakhand" (empty: the value of Data/Generated/ue_region.json).
+	 *  Replaces Tools/kumaon/ue_build_rivers.py + ue_water_fix.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString BuildWaterBodies(const FString& Region);
+
+	/** Imports the village buildings of a region (Data/Regions/<Region>/villages_instances.json + building_kits.json) with the plugin's importer: one actor per CellM cell and tier, outliner
+	 *  folders Villages/Core, Fill, Detail (emptied first). Replaces Tools/kumaon/ue_villages_import_hts.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportVillages(const FString& Region, float CellM);
+
+	/** Imports the retaining walls of the hill-town terraces (a folder with manifest.json + .hrc, buildings stage -WallsOut) into /Game/HimalayanTruckSim/Roads/WallCells and the outliner
+	 *  folder VillageWalls (replaced), out of ray tracing. Replaces Tools/kumaon/ue_village_walls_import.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportVillageWalls(const FString& Dir);
+
+	/** Spawns the baked forest of a region (Data/Generated/<Region>/forest/forest_<i>_<j>.json) as instanced trees: one actor per CellM cell, one component per tree mesh, outliner folder
+	 *  Forest/b_<i>_<j> (a folder is emptied before it is filled), collision off, the PCG test volumes removed. Replaces Tools/kumaon/ue_forest_bake.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString BakeForest(const FString& Region, float CellM, float CullStartM, float CullEndM);
+
+	/** Spawns the baked rocks of a region (Data/Generated/<Region>/rocks/rocks_<big|small>_<i>_<j>.json) as instanced meshes, outliner folder Rocks/<kind>/b_<i>_<j>, collision off.
+	 *  Replaces Tools/kumaon/ue_rocks_bake.py (big rocks are seen from BigStartM to BigEndM, small ones from SmallStartM to SmallEndM). */
+	UFUNCTION(meta = (AICallable))
+	static FString BakeRocks(const FString& Region, float CellM, float BigStartM, float BigEndM, float SmallStartM, float SmallEndM);
+
+	/** Unloads every World Partition actor farther than R metres from (Cx, Cy) game metres except the terrain (the whole map loaded is 30 GB), loads the region around the spot.
+	 *  Replaces Tools/roads/ue_show_region.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString ShowRegion(float Cx, float Cy, float R);
+
+	/** Saves every dirty map and content package. */
+	UFUNCTION(meta = (AICallable))
+	static FString SaveAll();
+};

@@ -4,11 +4,14 @@
 #include "Modules/ModuleManager.h"
 #include "SHtsWorldGenPanel.h"
 #include "ToolMenus.h"
+#include "HtsLevelTools.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #define LOCTEXT_NAMESPACE "HtsWorldGenEditor"
 
 void FHtsWorldGenEditorModule::StartupModule()
 {
+	UToolsetRegistry::RegisterToolsetClass(UHtsLevelTools::StaticClass());      // the level refresh tools for the editor's MCP (HtsLevelTools.h)
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.P1"), TEXT("Phase 1: read the OSM file, build the raw road network, write the statistics, draw the network over the landscape. Optional args: <osm json> <r16 heightmap>"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FHtsWorldGenEditorModule::RunPhase1)));
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.WorldGen.BuildRoads"), TEXT("Builds the road meshes of the network file (C++ generator) and imports them as cell static meshes and actors. Optional args: <network json> <carved r16>"),
@@ -30,6 +33,7 @@ void FHtsWorldGenEditorModule::StartupModule()
 
 void FHtsWorldGenEditorModule::ShutdownModule()
 {
+	UToolsetRegistry::UnregisterToolsetClass(UHtsLevelTools::StaticClass());
 	SHtsWorldGenPanel::UnregisterTab();
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
