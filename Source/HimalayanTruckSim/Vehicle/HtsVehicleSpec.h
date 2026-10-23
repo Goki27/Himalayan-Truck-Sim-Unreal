@@ -208,6 +208,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "kJ per degree for all the drums of the vehicle together."))
 	float BrakeThermalMassKJ = 80.f;
 
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0.1", ToolTip = "The heat the brakes take in is multiplied by this. The map has 1:10 vertical scale: a descent of 145 m in the game is 1,450 m in reality, so 10 makes the drums heat like the real descent (fade, exhaust brake and gear choice matter, the drums of a laden truck on the Kathgodam - Nainital descent reach 1,580 C at 10 against 217 C at 1). Stays 1 until the descent aids exist (gear advice, temperature warning)."))
+	float BrakeHeatScale = 1.f;
+
 	UPROPERTY(EditAnywhere, Category = "Brakes") float BrakeCooling = 0.0065f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float AmbientTemp = 25.f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float FadeStartTemp = 350.f;

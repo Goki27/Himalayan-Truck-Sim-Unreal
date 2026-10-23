@@ -658,7 +658,7 @@ namespace HtsVeh
 			const double Airflow = std::min(0.3 + std::fabs(Speed) / (50.0 / 3.6), 3.0);
 			for (size_t a = 0; a < S.Axles.size(); ++a)
 			{
-				const double Heat = Power[a] / CapJ;
+				const double Heat = Power[a] * S.BrakeHeatScale / CapJ;
 				const double Cool = S.BrakeCooling * Airflow * (AxleTemp[a] - S.AmbientTemp);
 				AxleTemp[a] = std::max(S.AmbientTemp, AxleTemp[a] + (Heat - Cool) * Dt);
 				const double Fade = S.FadeFullTemp <= S.FadeStartTemp ? 0.0 : Clamp01((AxleTemp[a] - S.FadeStartTemp) / (S.FadeFullTemp - S.FadeStartTemp));

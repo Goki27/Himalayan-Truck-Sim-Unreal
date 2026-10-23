@@ -51,6 +51,7 @@ namespace HtsVeh
 		int32_t EngineBrakeLevels = 3;
 		double ExhaustBrakeTorqueFraction = 0.75;
 		// brake heat (Unity BrakeThermalModel): the drums of the whole truck hold BrakeThermalMassKJ per degree, shared equally by the axles; cooling grows with the airflow
+		double BrakeHeatScale = 1.0;      // the heat the brakes take in is multiplied by this: the game map drops 10 times less height than the real road for the same distance (1:10 vertical), so a game descent heats the drums like the real one at 10
 		double BrakeThermalMassKJ = 80.0, BrakeCooling = 0.0065, AmbientTemp = 25.0, FadeStartTemp = 350.0, FadeFullTemp = 600.0, MinBrakeEffectiveness = 0.3;
 		// air tank (Unity AirBrakeModel)
 		double AirMaxBar = 8.0, AirCompressorBarPerSec = 0.15, AirPerApplication = 0.3, AirWeakBar = 3.0;

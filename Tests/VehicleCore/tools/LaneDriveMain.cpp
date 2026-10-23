@@ -63,6 +63,7 @@ int main(int Argc, char** Argv)
 	double MinLen = 120.0, MaxLen = 0.0, Cargo = 0.0, StartSpeed = 6.0;
 	int Limit = 0, Stride = 1, Threads = 3, Top = 30, OnlyUid = -1, OnlyDir = 0;
 	bool SkipTunnel = false, bAid = true, bTc = true, bEb = true;
+	double HeatScale = 1.0;
 	for (int I = 1; I < Argc; ++I)
 	{
 		const std::string A = Argv[I];
@@ -85,6 +86,7 @@ int main(int Argc, char** Argv)
 		else if (A == "--no-aid") bAid = false;
 		else if (A == "--no-tc") bTc = false;
 		else if (A == "--no-engine-brake") bEb = false;
+		else if (A == "--heat-scale") HeatScale = std::atof(Next().c_str());
 		else { std::printf("unknown argument %s\n", A.c_str()); return 2; }
 	}
 	if (Path.empty()) { std::printf("usage: lane_drive --lanes <file.hln> [options]\n"); return 2; }
@@ -125,6 +127,7 @@ int main(int Argc, char** Argv)
 			O.bTractionAid = bAid;
 			O.bTractionControl = bTc;
 			O.bEngineBrake = bEb;
+			O.HeatScale = HeatScale;
 			O.RouteSpeed = 16.0;
 			O.MaxSeconds = std::max(120.0, L.Length() / 1.2);
 			Rows[I].L = &L;

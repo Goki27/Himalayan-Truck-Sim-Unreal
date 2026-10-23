@@ -239,6 +239,7 @@ namespace HtsVeh
 		bool bTractionAid = true;           // the autopilot locks the differentials on a spinning climb
 		bool bTractionControl = true;       // the vehicle cuts the throttle while the driven wheels spin (ASR)
 		bool bEngineBrake = true;           // the autopilot uses the exhaust brake on steep descents
+		double HeatScale = 1.0;             // Spec::BrakeHeatScale (the game uses 10: 1:10 vertical scale)
 		bool bTeleport = true;              // put the truck back on the route 12 m ahead after a stuck / off-road / fall
 		double Wetness = 0.0;
 	};
@@ -265,6 +266,7 @@ namespace HtsVeh
 		for (size_t I = 0; I < N; ++I) { Pts[I] = V2{ Ln.X[I], Ln.Y[I] }; Lim[I] = std::min<double>(O.RouteSpeed, Ln.SpeedKmh / 3.6 * 1.0 + 2.0); }
 		Spec Sp = MakeKrazSpec(O.bSlip);
 		Sp.bTractionControl = O.bTractionControl;
+		Sp.BrakeHeatScale = O.HeatScale;
 		if (std::getenv("HTS_NOHILL")) Sp.bHillStartAssist = false;                 // debug: the lane drive without the hill-start hold
 		Rig R;
 		const double Yaw0 = std::atan2(Pts[1].Y - Pts[0].Y, Pts[1].X - Pts[0].X);

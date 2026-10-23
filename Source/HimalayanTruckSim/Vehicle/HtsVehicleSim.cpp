@@ -44,7 +44,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	S.SteerWheelbase = In.SteerWheelbase();
 
 	// brake heat and air
-	S.BrakeThermalMassKJ = In.BrakeThermalMassKJ; S.BrakeCooling = In.BrakeCooling; S.AmbientTemp = In.AmbientTemp;
+	S.BrakeHeatScale = In.BrakeHeatScale; S.BrakeThermalMassKJ = In.BrakeThermalMassKJ; S.BrakeCooling = In.BrakeCooling; S.AmbientTemp = In.AmbientTemp;
 	S.FadeStartTemp = In.FadeStartTemp; S.FadeFullTemp = In.FadeFullTemp; S.MinBrakeEffectiveness = In.MinBrakeEffectiveness;
 	S.AirMaxBar = In.AirMaxBar; S.AirCompressorBarPerSec = In.AirCompressorBarPerSec; S.AirPerApplication = In.AirPerApplication; S.AirWeakBar = In.AirWeakBar;
 

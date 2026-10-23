@@ -286,3 +286,24 @@ HTS_TEST(Rule_Ignition_Off_Stops_The_Engine_And_The_Starter_Restarts_It)
 	HTS_CHECK(RpmRestart > 500.0 && RpmRestart < 900.0);
 	HTS_CHECK(Finite(R));
 }
+
+HTS_TEST(Rule_BrakeHeatScale_Multiplies_The_Heat)
+{
+	// the same laden descent with the brakes on: the drums heat in proportion to Spec::BrakeHeatScale (the map's 1:10 vertical scale is made up for with 10 where wanted)
+	double Rise[2] = {};
+	for (int Hs = 0; Hs < 2; ++Hs)
+	{
+		Terrain G = SlopedGround(-0.08);
+		Rig R;
+		InitWith(R, G, [Hs](Spec& S) { S.BrakeHeatScale = Hs ? 4.0 : 1.0; }, 0.0, 0.0, 0.0, 14.5);
+		Settle(R, 2.0);
+		R.B.V = R.B.R.Fwd * 8.0;
+		R.In.Brake = 0.25;
+		R.In.Throttle = 0.0;
+		R.Run(20.0);
+		Rise[Hs] = R.Veh->Output().BrakeTempMax - 25.0;
+	}
+	std::printf("    brakes held 20 s on a 8 %% descent with 14.5 t: drums +%.0f C at scale 1, +%.0f C at scale 4\n", Rise[0], Rise[1]);
+	HTS_CHECK(Rise[0] > 2.0);
+	HTS_CHECK(Rise[1] > 3.0 * Rise[0]);
+}
