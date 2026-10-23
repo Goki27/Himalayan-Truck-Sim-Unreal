@@ -398,7 +398,7 @@ void AHtsTruckPawn::ResetUpright()
 {
 	FRotator R = GetActorRotation();
 	R.Pitch = 0.f; R.Roll = 0.f;
-	SetActorLocationAndRotation(GetActorLocation() + FVector(0.f, 0.f, 120.f), R, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorLocationAndRotation(GetActorLocation() + FVector(0.f, 0.f, 60.f), R, false, nullptr, ETeleportType::TeleportPhysics);
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	if (Sim.IsValid()) Sim->RequestTeleport();
@@ -723,7 +723,7 @@ void AHtsTruckPawn::PutOnRoute(float S)
 	float Z = GetActorLocation().Z;
 	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, 600000.0), FVector(P.X, P.Y, -80000.0), ECC_Visibility, Q)) Z = Hit.ImpactPoint.Z;
 	const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
-	SetActorLocationAndRotation(FVector(P.X, P.Y, Z + 95.0), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorLocationAndRotation(FVector(P.X, P.Y, Z + 45.0), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	if (Sim.IsValid()) Sim->RequestTeleport();
@@ -963,7 +963,7 @@ void AHtsTruckPawn::Tick(float Dt)
 		if (WaitedForGround > 0.5f && FindGround(G))
 		{
 			bGroundReady = true;
-			SetActorLocation(G + FVector(0.0, 0.0, 95.0), false, nullptr, ETeleportType::TeleportPhysics);
+			SetActorLocation(G + FVector(0.0, 0.0, 45.0), false, nullptr, ETeleportType::TeleportPhysics);
 			SetupSim();
 			UE_LOG(LogTemp, Log, TEXT("HtsTruck: ground found after %.1f s at z %.1f m"), WaitedForGround, G.Z * 0.01);
 		}

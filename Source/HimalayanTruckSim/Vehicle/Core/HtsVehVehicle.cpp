@@ -223,6 +223,7 @@ namespace HtsVeh
 		std::vector<double> SpringN(NW, 0.0);
 		int32_t Grounded = 0;
 		V3 NormalSum;
+		const double Margin = S.BumpMargin + (S.BumpMarginSlow - S.BumpMargin) * (1.0 - Clamp01((V.Size() - 2.0) / 4.0));      // wide below 2 m/s, the normal margin from 6 m/s
 		for (int32_t i = 0; i < NW; ++i)
 		{
 			Wheel& Wh = Wheels[i];
@@ -244,8 +245,9 @@ namespace HtsVeh
 				GroundHit H3;
 				if (Ground(Top + Up * Lead + Off, Top + Up * Lead - Up * Len + Off, H3))
 				{
-					// a surface far above the top of the travel is a wall or a rock, not ground (the body shapes meet it): it must not push the wheel up
-					if (S.bImpactGuard && H3.Dist < Lead + A.TyreRadius - S.BumpMargin) continue;
+					// a surface far above the top of the travel is a wall or a rock, not ground (the body shapes meet it): it must not push the wheel up. A truck that creeps cannot be thrown by a ledge and
+					// must never be stranded: after a hard landing it can rest on its low body shapes with the wheels sunk into the road, and a ledge rule that rejects the road then takes the springs away for good
+					if (S.bImpactGuard && H3.Dist < Lead + A.TyreRadius - Margin) continue;
 					DistSum += H3.Dist; ++NHit;
 					PtSum += H3.Point; NrmSum += H3.Normal; MuSum += H3.Mu; RollSum += H3.RollMul;
 				}

@@ -193,3 +193,44 @@ HTS_TEST(Impact_Guard_Does_Not_Touch_Normal_Driving)
 		HTS_CHECK_NEAR(Speed[0], Speed[1], 0.15);
 	}
 }
+
+namespace
+{
+	/** A hard landing from DropM on flat ground with the low body shapes emulated as a floor 0.40 m over the wheel bottoms; returns the grounded wheels and the body height after 8 s. */
+	void Landing(double DropM, bool bSlowMargin, int& Grounded, double& OriginZ)
+	{
+		Terrain G = FlatGround();
+		Spec S = MakeKrazSpec(true);
+		ApplyFeel(S, FeelProfile());
+		if (!bSlowMargin) S.BumpMarginSlow = S.BumpMargin;
+		Rig R;
+		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0, DropM);
+		R.In.bParkingBrake = true;
+		for (int I = 0; I < 120 * 8; ++I)
+		{
+			R.Step();
+			if (R.B.Origin.Z < -0.40)                                   // the skirts rest on the road, the wheels are sunk into it
+			{
+				const double D = -0.40 - R.B.Origin.Z;
+				R.B.Origin.Z += D; R.B.Com.Z += D;
+				if (R.B.V.Z < 0.0) R.B.V.Z = 0.0;
+			}
+		}
+		Grounded = R.Veh->Output().GroundedWheels;
+		OriginZ = R.B.Origin.Z;
+	}
+}
+
+HTS_TEST(Impact_Hard_Landing_Does_Not_Strand_The_Truck)
+{
+	// editor test 2026-10-24: the truck set down 0.95 m over the road bottomed out on its low body shapes, the ledge rule rejected the road under the wheels and the truck stood there for good (0 of 6 wheels grounded, 2200 rpm, no motion)
+	for (const double Drop : { 0.95, 0.4 })
+	{
+		int Old, New; double OldZ, NewZ;
+		Landing(Drop, false, Old, OldZ);
+		Landing(Drop, true, New, NewZ);
+		std::printf("    drop %.2f m: ledge rule without the creep margin: %d wheels, body %.2f m; with it: %d wheels, body %.2f m\n", Drop, Old, OldZ, New, NewZ);
+		HTS_CHECK(New >= 5);
+		HTS_CHECK(NewZ > -0.06);
+	}
+}

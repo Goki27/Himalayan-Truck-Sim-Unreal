@@ -78,7 +78,8 @@ namespace HtsVeh
 		// ---- impact guard (a hit must not launch the truck): the wheels are rays, not shapes, so a curb, parapet or rock the wheel ray lands on used to push the truck up through the bump stop
 		bool bImpactGuard = true;
 		double BumpMargin = 0.10;         // m, a ray surface higher than the top of the travel by more than this is an obstacle (the body shapes meet it), not ground
-		double SpringForceCap = 5.0;      // peak force of one spring, times the static load of the wheel
+		double BumpMarginSlow = 0.45;     // m, the margin of a truck that creeps (under 2 m/s): wider than the clearance of the low body shapes, so the springs always reach a truck that rests on them
+		double SpringForceCap = 5.0;     // peak force of one spring, times the static load of the wheel
 		double LaunchSpeedCap = 2.0;      // m/s, upward speed along the ground normal while wheels touch the ground; the part above it is pushed back at once
 	};
 
