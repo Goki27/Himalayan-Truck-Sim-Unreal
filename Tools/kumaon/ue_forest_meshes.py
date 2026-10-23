@@ -11,7 +11,7 @@ import unreal
 DIR = '/Game/HimalayanTruckSim/Vegetation/Trees'
 VEG = '/Game/HimalayanTruckSim/Vegetation'
 STF = '/Game/STF/Pack03-LandscapePro/Environment/Foliage/'
-PN = '/Game/PN_interactiveSpruceForest/Meshes/'
+PN = '/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/'
 eal = unreal.EditorAssetLibrary
 sme = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 eal.make_directory(DIR)
@@ -20,7 +20,7 @@ if leaf is None: raise RuntimeError('run ue_build_tree_materials.py first (M_HTS
 
 jobs = []                                    # (copy name, source mesh, leaf override or None: 'bl' / 'spruce')
 for i in range(1, 11):
-    jobs.append(('BL_%02d' % i, '/Game/Desktop_Trees_60/Meshes/SM_Trees60_%d' % i, 'bl'))
+    jobs.append(('BL_%02d' % i, '/Game/ThirdParty/Desktop_Trees_60/Meshes/SM_Trees60_%d' % i, 'bl'))
 jobs += [('BL_G1', STF + 'GreenTrees/tree01/SM_green-tree01', None), ('BL_G2', STF + 'GreenTrees/tree02/SM_green-tree02', None)]
 for i, (kind, nm) in enumerate((('full/high', 'spruce_full_01'), ('full/high', 'spruce_full_02'), ('full/high', 'spruce_full_03'), ('half/high', 'spruce_half_01'), ('half/high', 'spruce_half_02'))):
     jobs.append(('CO_Spruce_%s_%s' % ('Full' if 'full' in nm else 'Half', nm[-2:]), PN + kind + '/' + nm, 'spruce'))

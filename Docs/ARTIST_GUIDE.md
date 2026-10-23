@@ -5,8 +5,8 @@ How to work in this project without breaking anyone else's work, and without the
 ## Folders
 | Folder | What | Who edits |
 |---|---|---|
-| `/Game/HimalayanTruckSim/` | everything we make: `Maps`, `Roads`, `Materials`, `Meshes`, `Textures`, `Data`, `FX`, `UI`, `Audio`, `Blueprints` | the team |
-| `/Game/<PackName>/` (Iceland_Environment, StylizedBridge, TileableForestRoad, CitySampleVehicles, ...) | Fab packs exactly as Fab installed them | nobody: never edit, move or rename. Make a material instance or a copy under `/Game/HimalayanTruckSim/` instead |
+| `/Game/HimalayanTruckSim/` | everything we make: `Maps`, `Roads`, `Materials`, `Data`, `Indian`, `Landmarks`, `Vegetation`, `PCG`, `Vehicles`, and the homes for the driving work `Blueprints`, `Input`, `UI`, `Audio`, `Effects`, `Physics` | the team |
+| `/Game/ThirdParty/<PackName>/` (Desktop_Trees_60, PN_interactiveSpruceForest) and the packs still at the root (AsphaltMat, TileableForestRoad, Iceland_Environment, STF) | Fab packs exactly as Fab installed them | nobody: never edit them. Make a material instance or a copy under `/Game/HimalayanTruckSim/` instead. Moving or retiring a pack follows `PROJECT_STRUCTURE.md` (unused packs wait in `D:\HimalayanTruckSim_UE\_quarantine\`) |
 | `Data/Raw`, `Data/Generated` (on disk, not in Content) | map pipeline input and output | the pipeline only |
 
 ## Names (Unreal standard prefixes)

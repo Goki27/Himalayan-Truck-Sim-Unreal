@@ -12,7 +12,7 @@ Usage: python Tools/kumaon/ue_run.py Tools/kumaon/ue_build_tree_materials.py
 """
 import unreal
 
-SRC = '/Game/Desktop_Trees_60/Materials/M_Trees60_Leaf'
+SRC = '/Game/ThirdParty/Desktop_Trees_60/Materials/M_Trees60_Leaf'
 DIR = '/Game/HimalayanTruckSim/Vegetation'
 DST = DIR + '/M_HTS_BroadleafLeaf'
 
@@ -122,9 +122,9 @@ print('material ready', DST, 'expressions', mel.get_num_material_expressions(mat
 
 
 # ---- spruce needles: a cooler, darker tint per spruce mesh (instances of the pack's own leaf instances) ----
-SPRUCE_MESHES = ['/Game/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_01', '/Game/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_02',
-                 '/Game/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_03', '/Game/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_01',
-                 '/Game/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_02']
+SPRUCE_MESHES = ['/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_01', '/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_02',
+                 '/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_03', '/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_01',
+                 '/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_02']
 NEEDLE_TINT = unreal.LinearColor(0.78, 0.92, 0.82, 1.0)
 NEEDLE_BRIGHTNESS = 1.15
 for mp in SPRUCE_MESHES:

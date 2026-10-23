@@ -3,7 +3,7 @@ is affordable: LOD1 45 % of the triangles from screen size 0.30, LOD2 18 % from 
 Usage: python Tools/kumaon/ue_run.py Tools/kumaon/ue_tree_lods.py"""
 import unreal
 
-MESHES = ['/Game/Desktop_Trees_60/Meshes/SM_Trees60_%d' % i for i in range(1, 11)]
+MESHES = ['/Game/ThirdParty/Desktop_Trees_60/Meshes/SM_Trees60_%d' % i for i in range(1, 11)]
 STEPS = [(1.00, 1.00), (0.45, 0.30), (0.18, 0.12), (0.06, 0.04)]          # (share of the triangles, screen size)
 
 sme = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)

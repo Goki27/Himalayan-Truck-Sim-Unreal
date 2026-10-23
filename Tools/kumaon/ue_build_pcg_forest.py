@@ -14,16 +14,16 @@ GRAPH = 'PCG_HTS_Forest'
 BIOME = '/Game/HimalayanTruckSim/Data/Kumaon/T_HTS_KumaonBiome'
 VEG = '/Game/HimalayanTruckSim/Vegetation'
 LEAF = VEG + '/M_HTS_BroadleafLeaf'
-TRUNK = '/Game/Desktop_Trees_60/Materials/M_Trees60_Trunk'
+TRUNK = '/Game/ThirdParty/Desktop_Trees_60/Materials/M_Trees60_Trunk'
 HALF_EXTENT_CM = 812800.0
 CULL_START_CM, CULL_END_CM = 90000, 120000
 # Crown size (local half extent, cm) = the stem density: the pruning keeps trees apart by their bounds (x 1.5 for the density bounds, x ~1.27 for the yaw), which gave
 # in the 3 x 3 km Nainital test (simulated on the biome texture, scratch/forest_expect.py): broadleaf 200 -> ~30,000 trees (~80 / ha in the forest), conifer 110 -> ~13,000.
 BROADLEAF_CROWN_CM, CONIFER_CROWN_CM = 200, 110
-SPRUCES = [('/Game/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_01', 3), ('/Game/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_02', 3),
-           ('/Game/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_03', 3), ('/Game/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_01', 1),
-           ('/Game/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_02', 1)]
-BROADLEAF = [('/Game/Desktop_Trees_60/Meshes/SM_Trees60_%d' % i, 1) for i in range(1, 11)]
+SPRUCES = [('/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_01', 3), ('/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_02', 3),
+           ('/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/full/high/spruce_full_03', 3), ('/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_01', 1),
+           ('/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/half/high/spruce_half_02', 1)]
+BROADLEAF = [('/Game/ThirdParty/Desktop_Trees_60/Meshes/SM_Trees60_%d' % i, 1) for i in range(1, 11)]
 
 eal = unreal.EditorAssetLibrary
 path = GRAPH_DIR + '/' + GRAPH
