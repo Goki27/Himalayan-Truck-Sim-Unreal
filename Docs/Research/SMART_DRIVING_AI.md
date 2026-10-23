@@ -1,5 +1,29 @@
 # Smart driving AI: what "smart" means here, and what the core already does (2026-10-24)
 
+## Producer follow-up: "make the traffic AI fully advanced and the best" (2026-10-24, later)
+Broader than the mandate below: per-vehicle-type/personality temperament, India-specific behaviour (already largely
+covered below), reaction to the player, queues/recovery (covered below), time-of-day/weather. Status:
+- **Personality by vehicle kind**: done tonight (see DECISIONS.md) — two-wheelers timid, buses patient, heavy
+  vehicles careful, ordinary cars/taxis more often rash. Tested, TDD red/green confirmed.
+- **Uphill priority at narrow passes/hairpins**: the rule already existed (`ShouldYield`, on by default) but had zero
+  test coverage — added tonight, TDD red/green confirmed, `ShouldYield` made public for direct unit testing.
+- **Player reaction** (flash lights, horn at a slow truck, give way when the player signals): honking and courtesy
+  already covered below. Horn-at-a-slow-truck already exists. "Flash lights" and "give way when the player signals"
+  (an indicator/turn-signal read from the player specifically) do **not** exist — confirmed nothing on a perceived
+  `Body` carries any signal/indicator state at all, only `bIsPlayer`/`bPlayerHonking`. Not attempted: this needs
+  either new core plumbing plus the engine side reading the real player's control state (indicator lever, headlight
+  flash), which is actor/input-level work this session cannot verify without a running PIE session.
+- **Weather (fog slows, as named)**: does not exist anywhere in the plugin. `bNight` is the exact precedent pattern
+  (threaded through `DriverEnv`/`SpawnParams`/`WorldParams`) a fog flag would follow — not attempted tonight, flagged
+  as the next concrete, fully core-testable item in this list.
+- **Multi-lane same-direction overtaking**: `GraphRoad::LanesFwd`/`LanesBwd` exist as data but the driver model never
+  reads them — lateral behaviour is unconditionally "one lane each way, borrow the oncoming lane to pass" regardless
+  of a road's recorded lane count. A real gap, but a materially bigger and riskier change than anything else on this
+  list (it would touch `LaneCentre`/`TryOvertake`'s whole lateral model) — not attempted tonight.
+- **Leftover traffic actors in the level**: not part of the mandate itself, but found via a real editor log the same
+  night — see DECISIONS.md. Code was already correct (RF_Transient everywhere, the sweep works, now has a test); the
+  stale saved actor itself needs removing through the editor, which is level content, not plugin code.
+
 Producer mandate: the driving AI must be genuinely smart and realistic — nothing the player sees may be a fake or a
 visible cheat (D43 still rules). TDD throughout: a standalone unit test or `HTS_SCENARIO` first, then the code, then
 an editor integration test (`Hts.Traffic.*`) with measurements. Be the tester: break it on purpose, keep each break as
