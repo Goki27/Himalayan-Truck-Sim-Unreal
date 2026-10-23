@@ -28,6 +28,7 @@ struct FHtsDriverInput
 	bool bDiffLock = false;        // locks the left / right differentials of the driven axles (slip driveline)
 	bool bInterAxleLock = false;   // locks the differential between the driven axles (slip driveline)
 	bool bIgnition = true;         // false: the engine runs down and stops (slip driveline); true: the fuel is on and the idle governor holds the engine
+	float AltitudeM = 0.f;         // real altitude above sea level (game height x the vertical scale of the map): the thin air derates the engine
 	bool bStarter = false;         // the starter motor cranks the stopped engine (no fuel yet)
 };
 

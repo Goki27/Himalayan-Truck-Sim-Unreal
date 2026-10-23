@@ -627,6 +627,7 @@ void AHtsTruckPawn::UpdateEngine(float Dt)
 	Engine.Update(Dt);
 	Input.bStarter = Engine.Starter();                    // the starter turns the engine, no fuel
 	Input.bIgnition = Engine.Ignition();                  // then the fuel and the idle governor take it
+	Input.AltitudeM = Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f;   // game height in metres x the vertical compression of the map = the real altitude
 }
 
 void AHtsTruckPawn::LogTest(const TCHAR* Tag)

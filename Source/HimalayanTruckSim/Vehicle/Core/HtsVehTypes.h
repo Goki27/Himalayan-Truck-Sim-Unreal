@@ -39,6 +39,7 @@ namespace HtsVeh
 		bool bTurbo = true;
 		double IdleRpm = 600.0, PeakTorqueRpm = 1200.0, RatedRpm = 1800.0, RedlineRpm = 2100.0;
 		double IdleTorqueFraction = 0.72, FrictionTorqueFraction = 0.12, RevUpTime = 1.5, TurboLag = 0.8, TurboOffTorque = 0.65;
+		double AltitudeFullPowerM = 1000.0, AltitudePowerLossPerKm = 0.07;      // the power holds to this altitude and falls by this fraction per 1000 m above it (turbo diesel without compensation: data sheets derate 4-10 % per 1000 m)
 		// gearbox
 		double ReverseRatio = 12.08, FinalDrive = 4.1, DrivetrainEfficiency = 0.88, ShiftTime = 1.0;
 		double UpshiftRpm = 1700.0, UpshiftRpmLight = 1350.0, DownshiftRpm = 1050.0, ClutchEngageRpm = 900.0;
@@ -123,6 +124,7 @@ namespace HtsVeh
 		bool bInterAxleLock = false;  // locks the differential between the driven axles (slip driveline)
 		bool bStarter = false;        // the starter motor turns the stopped engine to about half the idle (no fuel yet: the cranking before the engine catches)
 		bool bIgnition = true;        // false: the fuel is cut and the idle governor is off, the engine runs down and stops; true again: the starter turns it to idle (slip driveline)
+		double AltitudeM = 0.0;       // real altitude above sea level, m: the thin air derates the engine and thins the drag
 	};
 
 	struct WheelOut

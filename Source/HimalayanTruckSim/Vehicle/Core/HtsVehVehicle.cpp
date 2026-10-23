@@ -216,6 +216,10 @@ namespace HtsVeh
 		const double Mass = Body.Mass;
 		// the brake hardware is sized for the laden truck (BrakeRefMass); the load-sensing valve gives an empty one part of the difference
 		const double BrakeMass = S.BrakeRefMass > Mass ? Mass + (1.0 - Clamp01(S.BrakeLoadSensing)) * (S.BrakeRefMass - Mass) : Mass;
+		// thin air: the density of the standard atmosphere at the real altitude thins the drag, and the engine loses power above the altitude it is rated for (a turbo without altitude compensation)
+		const double AltM = Clamp(In.AltitudeM, -400.0, 9000.0);
+		const double AirRho = AirDensity * std::pow(1.0 - 2.2558e-5 * AltM, 4.2559);
+		const double AltitudePower = Clamp(1.0 - S.AltitudePowerLossPerKm * std::max(0.0, (AltM - S.AltitudeFullPowerM) / 1000.0), 0.4, 1.0);
 		const V3 Com = Body.Com;
 		const V3 Up = R.Up, Fwd = R.Fwd, Right = R.Right;
 
@@ -394,7 +398,7 @@ namespace HtsVeh
 
 			const double BoostTarget = Clamp(Fuel * 1.2, 0.0, 1.0) * Clamp((EngineRpm - S.IdleRpm) / 500.0, 0.0, 1.0);
 			TurboBoost = S.bTurbo ? MoveToward(TurboBoost, BoostTarget, Dt / std::max(0.05, S.TurboLag)) : 1.0;
-			const double MaxT = MaxTorque(EngineRpm) * (S.bTurbo ? Lerp(S.TurboOffTorque, 1.0, TurboBoost) : 1.0);
+			const double MaxT = MaxTorque(EngineRpm) * (S.bTurbo ? Lerp(S.TurboOffTorque, 1.0, TurboBoost) : 1.0) * AltitudePower;
 			const double Combustion = MaxT * Fuel;
 			const double RpmNorm = Clamp((EngineRpm - S.IdleRpm) / (S.RedlineRpm - S.IdleRpm), 0.0, 1.0);
 			// engine overspeed protection (a truck rolling down a grade in gear turns its engine faster than the fuel cut can hold): above the redline the losses of the engine climb with the square of the excess speed,
@@ -450,7 +454,7 @@ namespace HtsVeh
 			// shift decisions see the driver's intent, filtered (Unity: 0.6 s pedal, 0.5 s resistance)
 			const double GravityAlong = Dot(V3(0, 0, -G), Along) * Mass;
 			const double RollingN = S.RollingResistance * LoadSum;
-			const double AeroN = 0.5 * AirDensity * S.DragArea * Speed * Speed;
+			const double AeroN = 0.5 * AirRho * S.DragArea * Speed * Speed;
 			FuelSmooth = Lerp(FuelSmooth, Accel, Clamp(Dt / 0.6, 0.0, 1.0));
 			ResistSmooth = Lerp(ResistSmooth, RollingN + AeroN - GravityAlong, Clamp(Dt / 0.5, 0.0, 1.0));
 			if (In.bAutomatic && Gear > 0 && !bShifting) AutoShift(Accel, S.bSlipDriveline ? EngineRpm : (bEngaged ? DrivenRpm : 0.0), bEngaged, ResistSmooth, Mass, Speed, BrakePedal);
@@ -686,7 +690,7 @@ namespace HtsVeh
 		if (S.DragArea > 0.0)
 		{
 			const double Vs = V.Size();
-			if (Vs > 0.1) ForceSum += V * (-0.5 * AirDensity * S.DragArea * Vs);
+			if (Vs > 0.1) ForceSum += V * (-0.5 * AirRho * S.DragArea * Vs);
 		}
 
 		// the launch guard: whatever pushed the body up (a contact the shapes resolved, a ray on a ledge), a truck with wheels on the ground does not leave it faster than LaunchSpeedCap

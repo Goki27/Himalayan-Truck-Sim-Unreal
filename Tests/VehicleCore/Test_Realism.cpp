@@ -43,13 +43,13 @@ namespace
 	struct Accel { double T30 = -1.0, T60 = -1.0, D60 = 0.0, Top = 0.0; };
 
 	/** Standing start on flat ground, full throttle, automatic box: time to 30 and 60 km/h, the distance to 60, the speed after TopSeconds. */
-	Accel Acceleration(const Truck& T, double TopSeconds)
+	Accel Acceleration(const Truck& T, double TopSeconds, double AltitudeM = 0.0)
 	{
 		Terrain G = FlatGround();
 		Rig R;
 		Init(R, T, G);
 		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
-		R.In.Throttle = 1.0;
+		R.In.Throttle = 1.0; R.In.AltitudeM = AltitudeM;
 		Accel A;
 		const V3 P0 = R.B.Origin;
 		const double T0 = R.Time;
@@ -402,4 +402,25 @@ HTS_TEST(Realism_Turning_Circle)
 		const double Rad = TurningRadiusOuterFront(MakeTruck(bLaden));
 		HTS_BAND(bLaden ? "laden: turning circle, outer front wheel (diameter, m)" : "empty: turning circle, outer front wheel (diameter, m)", 2.0 * Rad, 18.0, 26.0);
 	}
+}
+
+HTS_TEST(Realism_Thin_Air)
+{
+	// the Himalayan passes: a turbo diesel without altitude compensation holds its rating to about 1000 m and loses 6-8 % of its power per 1000 m above it (engine data sheets derate 4-10 % per 1000 m);
+	// the thinner air also thins the aerodynamic drag, which a laden truck at 30 km/h hardly notices. The 0-60 km/h time of the laden truck shows the power.
+	const Truck L = MakeTruck(true);
+	const double T0 = Acceleration(L, 80.0, 0.0).T60, T1 = Acceleration(L, 80.0, 1000.0).T60, T3 = Acceleration(L, 80.0, 3000.0).T60, T45 = Acceleration(L, 80.0, 4500.0).T60;
+	HTS_BAND("laden: 0-60 km/h at 1000 m / at sea level", T1 / T0, 0.97, 1.03);
+	HTS_BAND("laden: 0-60 km/h at 3000 m / at sea level", T3 / T0, 1.10, 1.40);
+	HTS_BAND("laden: 0-60 km/h at 4500 m / at sea level", T45 / T0, 1.25, 1.90);
+	HTS_CHECK_MSG(T45 > T3 && T3 > T1, "the higher the slower");
+	// the empty truck still climbs the steepest road with the locks in at 4500 m
+	Truck E = MakeTruck(false);
+	Terrain G = SlopedGround(0.30);
+	Rig R;
+	Init(R, E, G);
+	R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
+	R.In.Throttle = 1.0; R.In.bDiffLock = true; R.In.bInterAxleLock = true; R.In.AltitudeM = 4500.0;
+	R.Run(25.0);
+	HTS_BAND("empty, 30 % grade at 4500 m with the locks in: speed after 25 s (m/s)", R.SpeedMs(), 0.8, 12.0);
 }

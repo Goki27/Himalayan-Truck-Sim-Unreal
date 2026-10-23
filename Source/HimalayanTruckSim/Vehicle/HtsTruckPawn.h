@@ -50,6 +50,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck", meta = (ClampMin = "0", Units = "t"))
 	float CargoTonnes = 0.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck", meta = (ClampMin = "1", ToolTip = "Vertical compression of the map (Data/Regions/regions.json v_scale): the real altitude is the game height times this. It sets the thin-air power loss."))
+	float AltitudeScale = 10.f;
+
 	UPROPERTY(VisibleAnywhere, Category = "Truck")
 	TObjectPtr<UBoxComponent> Hull;           // root, simulating
 
