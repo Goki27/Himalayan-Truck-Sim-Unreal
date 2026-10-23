@@ -3,11 +3,11 @@
 Audit of 2026-10-23 (map: Uttarakhand square, UE 5.8 project, data of that morning: road run `uk71`, carved ground 11:10, OSM extract of the Geofabrik files of 2026-10-19 20:21 UTC, SRTM tiles of 2000).
 Everything below was **measured offline** with numpy on the project's own files; nothing was downloaded, nothing in the level or the plugin was touched.
 "Real" metres = what the player's odometer shows (game metres x 19; heights x 10). "Game" metres = Unreal metres.
-Live numbers: run `python -X utf8 -I D:\HimalayanTruckSim_UE\scratch\accuracy\run_accuracy.py` after every refresh (about 5 minutes); it writes a one-page report and tells you which number got WORSE than the baseline of this audit.
+Live numbers: run `python -X utf8 -I D:\HimalayanTruckSim_UE\scratch\accuracy\run_accuracy.py` after every refresh (3 minutes on a quiet machine, up to 20 while a refresh runs); it writes a one-page report and tells you which number got WORSE than the baseline of this audit.
 
 ## Summary (what you need to read)
 
-1. **No map at 1:19 across / 1:10 up can be 100 % accurate, and this one is not.** What is wrong is now measured and can be re-checked with one command (`run_accuracy.py`, 5 minutes). Section 1 = what is provably true, section 2 = what a player will notice, ranked, with a fix or a decision for each.
+1. **No map at 1:19 across / 1:10 up can be 100 % accurate, and this one is not.** What is wrong is now measured and can be re-checked with one command (`run_accuracy.py`, 3 to 20 minutes). Section 1 = what is provably true, section 2 = what a player will notice, ranked, with a fix or a decision for each.
 2. **Positions:** every place sits exactly where OpenStreetMap puts it (1 m). The flat map is slightly stretched: 1.4 % too wide at the north edge, 1.4 % too narrow at the south edge, 0.25 % too short north-south (corners 2.5 km off a distance-true map). Invisible in play; changing it would shift everything by up to 2.6 km and force a full rebuild, so it stays (for the next regions it can be done right, D5).
 3. **Heights:** flat ground matches the satellite data to 2 m (the game ground is 9 m below one surveyed airport point and 8 m above the other); steep ground carries 30 m of invented rock detail; the high summits are 54 m (0.8 %) too low on median and 200 to 360 m on six steep rock spires of the Gangotri massif (Nanda Devi 7,793 m instead of 7,816 m).
 4. **Hill towns read too low on their boards:** the boards print the game's ground height (Rudraprayag 660 m instead of 895 m, Chakrata 2,015 instead of 2,118 m; median error over 17 towns 28 m).
@@ -44,11 +44,11 @@ Live numbers: run `python -X utf8 -I D:\HimalayanTruckSim_UE\scratch\accuracy\ru
 
 | # | deviation | size | cause | fix or decision |
 |---|---|---|---|---|
-| 1 | **Roads that do not connect**: no route between 15 of 27 known town pairs; Rishikesh, Dehradun, Mussoorie, Nainital, Joshimath, Badrinath each sit on a piece of 9 to 65 km, the main piece is 21,820 km (picture `roads_pieces.png`); NH 7 in 14 pieces | the largest deviation in the data | finalize / link stages drop and cut hill links; the town centres of Rishikesh (2.0 km), Mussoorie (1.0 km), Nainital (0.4 km) are not on a road | owner: connectivity session; this audit re-measures it (gate `roads.routes_found`, `roads.pieces_*`) |
+| 1 | **Roads that do not connect**: no route between 15 of 27 known town pairs; Rishikesh, Dehradun, Mussoorie, Nainital, Joshimath, Badrinath each sit on a piece of 9 to 65 km, the main piece is 21,820 km (picture `roads_pieces.png`); NH 7 in 14 pieces | the largest deviation in the data | the cut is made of 133 loose road ends (NH 66, SH 33, MDR 34): 2 touch a road of another piece (a missing junction: NH 7 at 30.183 N 78.142 E, an MDR at 30.518 N 77.891 E), 7 are within 400 m of one, 41 within 2 km, 75 within 5 km (table in 3.4); the town centres of Rishikesh (2.0 km), Mussoorie (1.0 km), Nainital (0.4 km) are not on a road | owner: connectivity session; closing the 41 gaps under 2 km is the first step; this audit re-measures it (gates `roads.routes_found`, `roads.pieces_*`, `roads.free_ends_*`) |
 | 2 | **"Real km" shown are short**: hill roads 13 to 37 % short of the OSM road distance (Pithoragarh - Dharchula 59 / 90 km, Tanakpur - Champawat 46 / 74, Almora - Bageshwar 49 / 68, Uttarkashi - Gangotri 76 / 98); plains between 0.87 and 1.20 | the odometer and the boards print game km x 19 | the 1:19 squeeze straightens hairpins; `real_m` of the OSM way is kept but not shown | **D1**: keep (decided 2026-10-21), or print real road km: `--km-scale 1.29` (the signs session's median for NH / SH), better the way length `real_m` per route; a one-line change in the sign generator and the odometer |
 | 3 | **Hill towns too low on the boards** (`ALT. xxx m` = game ground x 10): Rudraprayag -235 m, Chakrata -103, Ranikhet -104, Lansdowne -71, Joshimath -70, Bageshwar -65 (median abs. error over 17 towns: 28 m) | up to 235 m | the OSM node sits on the valley side; SRTM smooths the slopes; the rock detail lowers steep ground by 3 to 5 m (real) on average | **D2**: print a curated altitude (OSM `ele`, else a list in `signs_overrides.json`) instead of the ground height; 17 rows to start with are in 3.5 |
 | 4 | **Summits too low**: above 6,000 m the SRTM summit is 54 m low on median (0.8 %), p10 130 m; six rock spires are 200 to 360 m low (Thalay Sagar -361, Bhrigupanth -293, Chamrao Parvat -291, Manda I -220, Vasuki Parvat -214, Shivling -204); at the OSM node the game ground is 81 m low on median because the node is often beside the summit (Bhagirathi I -611 m at the node, but SRTM has a 6,785 m summit within 2 km, 71 m under its 6,856 m) | up to 5 % of the height | SRTM radar shadow on steep faces (the `skadi` tiles arrive void-filled, the fill source is not recorded, so no void is left to find); some OSM summit nodes are 0.5 to 1 km off the DEM summit | **D3**: snap the 171 named summits above 6,000 m to their official height (a smooth lift of about 300 m radius; 5 to 36 game m, about 1 % of a mountain) or accept |
-| 5 | **Missing and wrong places**: 6 of 76 reference places have no OSM place node (Kausani, Hemkund Sahib, Tungnath, Kainchi Dham, Naini Lake, Roopkund; the two airports are not extracted by design); `Kausani` in the game is a hamlet 57 km from the real town | about 8 % of the famous places | `pbf_extract.py` keeps `place=*` nodes only, not places mapped as areas or relations | add centroids of place ways / relations to the extractor (owner: regions session) and an override list for the 20 best known places |
+| 5 | **Missing and wrong places**: 6 of 76 reference places have no OSM place node (Kausani, Hemkund Sahib, Tungnath, Kainchi Dham, Naini Lake, Roopkund; the two airports are not extracted by design); `Kausani` in the game is a hamlet 57 km from the real town, and the `Kausani: 3` entry of `signs_overrides.json` would attach to that hamlet | about 8 % of the famous places | `pbf_extract.py` keeps `place=*` nodes only, not places mapped as areas or relations | add centroids of place ways / relations to the extractor (owner: regions session) and an override list for the 20 best known places |
 | 6 | **Roads missing**: trunk 71 %, primary 74 %, secondary 74 %, tertiary 61 %, minor 34 % of the OSM length have a game road within 200 m; 4,070 + 2,580 km of minor roads and 117 km of NH were dropped as overlaps; finalize took out 1,730 km of NH / SH / MDR pieces (`inside a pad` 568 km, `stub (cascade)` 542 km, `stub under 30 m` 203 km, `trimmed away` 195 km) | see 3.4 | the squeeze: roads 30 m apart in reality lie on top of each other | by design for minor roads; for NH / SH the dropped pieces are the cuts of item 1 |
 | 7 | **Town centres without a road**: Virbhadra 3.8 km, Pilibhit 2.4 km, Bhimtal 2.1, Rishikesh 2.0, Jaspur 1.9, Kichha 1.6, Dakpathar 1.4, Kaladhungi 1.3 (Kedarnath 10.7 km is right: there is no road) | a town the player cannot reach | town streets are among what finalize drops (stage `island`: 97 km of NH / SH / MDR pieces, far more of the minor classes) and the thinning of dense grids | town streets as a protected class (owner: main session) |
 | 8 | **Names**: 3,118 lower-case starts (`naugaon`), 483 diacritics (`Bāgeshwar`, `Rāmnagar`, `Rānikhet`), 41 census codes (`Kandikhal (002)`), 52 names with no Latin letters (21 Chinese peak names, 30 Devanagari, 1 Urdu), 121 duplicates within 300 m, 24 sign destinations without Hindi, `Bhimdatta` = `भिम् डत्ता` | cosmetic, visible on every board and label | OSM spelling | **fixed in code (not yet run): `clean_name()` in `build_places.py`**; **D4**: Hindi forms below |
@@ -313,6 +313,27 @@ OSM source: 365,290 ways, 156,012 km (path / footway / cycleway 16,016 km are no
 | ODR (tertiary) | 19580 | 16774 | 5768 / 7444 | 51 / 61 / 70 % | 39 / 239 / 382 |
 | VIL (unclassified, residential) | 83856 | 125156 | 11264 / 11732 | 21 / 34 / 52 % | 139 / 327 / 392 |
 | TRK (track, service) | 21491 | 30753 | 2753 / 2324 | 21 / 33 / 50 % | 130 / 327 / 392 |
+
+How the network is cut: the ends that belong to no junction, and how far each is from a road of another piece (the connectivity work starts here):
+
+NH / SH / MDR road ends that are in no junction: 133 (NH 66, SH 33, MDR 34). Touching a road of another piece (40 m or less, a missing junction): 2; a foreign piece within 400 m: 7, within 2 km: 41, within 5 km: 75.
+
+| road | class | end of the road at | gap to a road of another piece (m) | its own piece (km) | the other piece (km) |
+|---|---|---|---:|---:|---:|
+| NH7 | NH | 30.1833 N, 78.1422 E | 0 | 16 | 13 |
+| SH | MDR | 30.5181 N, 77.8906 E | 0 | 46 | 513 |
+| NH309 | NH | 30.0761 N, 78.9779 E | 296 | 17 | 21820 |
+| NH507 | NH | 30.5331 N, 77.8877 E | 348 | 32 | 513 |
+| NH334 | NH | 29.9197 N, 78.1156 E | 384 | 11 | 21820 |
+| NH66 | SH | 29.7949 N, 80.4943 E | 385 | 41 | 21820 |
+| NH03 | SH | 29.3572 N, 80.6132 E | 396 | 53 | 234 |
+| NH309A | NH | 29.6705 N, 79.7114 E | 440 | 16 | 21820 |
+| NH107 | NH | 30.4685 N, 79.0820 E | 477 | 108 | 6 |
+| - | MDR | 30.2497 N, 78.4185 E | 491 | 133 | 10 |
+| - | MDR | 30.2531 N, 78.4153 E | 491 | 10 | 133 |
+| NH7 | NH | 30.5663 N, 79.5574 E | 500 | 44 | 13 |
+| NH707A | NH | 30.3510 N, 78.6272 E | 536 | 342 | 133 |
+| NH707 | NH | 30.9570 N, 77.8515 E | 549 | 25 | 513 |
 
 Pictures: `Docs/MAP_ACCURACY_pictures/roads_pieces.png` (game NH / SH / MDR roads, one colour per connected piece, grey = the main piece, blue squares = towns more than 1 km from a road) and `roads_missing.png` (red = OSM main road with no game road within 400 m).
 
@@ -585,7 +606,7 @@ Not changed: the plugin (the main session owns `HtsAcceptance.cpp`, `HtsGenerate
 
 | what | where |
 |---|---|
-| regression (about 5 minutes) | `python -X utf8 -I D:\HimalayanTruckSim_UE\scratch\accuracy\run_accuracy.py [--net <net_prepared.json>] [--write-baseline] [--skip roads,water]` -> `out/accuracy_report.md` (one page), `out/accuracy_summary.json`, `baseline.json` |
+| regression (3 minutes on a quiet machine, up to 20 while a refresh runs) | `python -X utf8 -I D:\HimalayanTruckSim_UE\scratch\accuracy\run_accuracy.py [--net <net_prepared.json>] [--write-baseline] [--skip roads,water]` -> `out/accuracy_report.md` (one page), `out/accuracy_summary.json`, `baseline.json` |
 | the audits | `proj_audit.py`, `dem_audit.py`, `places_audit.py`, `roads_audit.py`, `sign_distances.py`, `names_audit.py`, `water_borders_audit.py` (each prints its table and writes `out/<name>.json`) |
 | shared maths | `acc_common.py` (geodesic, UTM, LCC, Tissot, the game projection), `selftest_maths.py` (10 checks against published values), `net_index.py` (nearest road) |
 | reference places (own knowledge) | `ref_places.py` (edit the list, not the code) |
