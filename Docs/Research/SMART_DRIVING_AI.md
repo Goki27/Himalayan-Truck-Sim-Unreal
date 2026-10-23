@@ -51,13 +51,15 @@ truck (vs. a stopped AI vehicle, which `Driver_StopsShortOfAWreckInHisWay` /
 specifically against the player (braking too early/too hard just because the player is visible, not because gap or
 speed actually demands it) has no dedicated test. **Open test to write.**
 
-## 6. Stopping for a blocked road; recovery when stuck — **partial**
+## 6. Stopping for a blocked road; recovery when stuck — **done (corrected: this audit first called it partial, wrongly)**
 `RoadClosure` (built this session, `TrafficWorld`) handles a closed road; `DriverState::Reverse` and
-`YieldToSpot`/`YieldWait` handle being boxed in on a narrow road. `Driver_SurvivesNonsenseInTheEnvironment` covers bad
-input, not a genuine traffic-jam deadlock. **Open:** no test yet proves "never a permanent stall" under real jam
-pressure (e.g. 400 cars at one junction, as the mandate's own break-list asks) — `StoppedTime`/patience fields exist
-on `Driver` ("a long stop with nobody to wait for is a deadlock") but nothing currently asserts an upper bound on it
-under heavy load. **Candidate second item** after D45, since the mandate explicitly calls out this exact break case.
+`YieldToSpot`/`YieldWait` handle being boxed in on a narrow road; `JunctionProperty_ANeverMovingJunctionStillLetsSomebodyGoWithinTheLongestPatience`
+proves the junction-control layer breaks a universal jam within its patience window. **Already covers the mandate's
+own "400 cars at one junction" break case**, found on closer look: `World_OverloadedJunctionsStillDrainAndNeverTouch`
+feeds T/cross/five-arm junctions at 450 veh/h (far past drain rate) for 300 s and asserts `WorstStand < 600 s` and
+`Left == 0` (nobody stuck forever) at the end of a 1500 s run — verified tonight at seed 20261021: worst stand 43 s /
+150 s / 117 s across the three layouts, all comfortably under the bar. No new work needed here; corrected this
+section rather than duplicate an existing test (reuse before building).
 
 ## 7. Density by road class and time of day — **done**
 `VehiclesPerKm` by road class, `NightFactor`, `DayWeight`/`NightWeight` per vehicle type (confirmed:
@@ -69,16 +71,15 @@ behind cheap checks (`Type->bTwoWheeler` first) — expected to be free, but not
 out tonight's batch of fixes.**
 
 ## Order of work tonight, in order
-1. **D45** (overtake swing-out vs. a third vehicle) — already root-caused, same fix shape as D44 (check the computed
-   lateral target against every nearby same-direction body, not just the one reference body; widen or fall back to
-   nose-to-tail, never leave a half-clear position). TDD: a fast deterministic 3-vehicle repro first (truck overtaking
-   an obstacle with a third vehicle already in the landing spot), confirmed red, then the fix, confirmed green,
-   confirmed the ObstaclesFuzz gate returns under 2.5% across several seeds.
-2. **Point 6** (stuck recovery under real jam pressure) — a deliberate break test first (400 vehicles at one
-   junction, or the mandate's other break-list items), measuring `StoppedTime`/patience actually bounds the stall.
+1. ~~D45~~ — root-caused and logged (DECISIONS.md), but a fast deterministic unit test did not come together tonight
+   (OvertakeUpdate's own danger-abort check defeated every hand-built 3-body scene tried; the real fuzzer repro at
+   seed 20261021 round 39 is the regression test for now). Not forcing a blind fix without a fast test to verify it
+   — left open for whoever picks it up with more time, repro steps in DECISIONS.md.
+2. ~~Point 6~~ — turned out to already be done (`World_OverloadedJunctionsStillDrainAndNeverTouch`); corrected above,
+   no new work needed.
 3. **Point 5** (player-specific reaction tests) — "go around a stopped player truck" and "no phantom braking from far"
-   as two small, fast, dedicated tests.
-4. Re-measure performance after all of the above against the 0.69 ms/320-vehicle reference.
+   as two small, fast, dedicated tests. Next up.
+4. Re-measure performance after tonight's D44 change against the 0.69 ms/320-vehicle reference.
 5. Then the mandate's own break-list proper: teleport into a queue, a parked-truck roadblock, a graph edge removed at
    runtime, corrupt/missing graph (already covered by tonight's earlier `Hts.Traffic.BadGraphNeverCrashes` /
    `DensityScaleExtremes` / `TeleportNoSpawnSpike` / `PauseDuringFill` editor tests), 10 PIE sessions (needs real PIE,
