@@ -298,3 +298,24 @@ HTS_TEST(Feel_Bumpy_Road_Sensitivity_To_The_Step_Height)
 		std::printf("    steps up to %.0f cm at 41 km/h: peak roll %.1f deg, peak up %.2f m/s, fewest wheels down %d, seconds under 4 wheels %.2f\n", Cm, Roll, Up, Min, Air);
 	}
 }
+
+// ---- the editor drive of the fin4 hero road (2026-10-24): the truck crawled at 2 m/s in first gear at the redline on an 11 % grade for minutes. The automatic box refused the upshift because the speed
+// lost during the 0.9 s gear change (1.1 m/s on 11 %) left the engine under 1.3 x idle in the next gear.
+HTS_TEST(Feel_Automatic_Box_Gets_Out_Of_First_Gear_On_An_11_Percent_Grade)
+{
+	for (const double CargoT : { 0.0, 8.0 })
+	{
+		Terrain G = SlopedGround(0.11);
+		Spec S = MakeSpec(true, true);
+		Rig R;
+		const V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
+		R.Init(S, 12700.0 + CargoT * 1000.0, CargoT > 0.0 ? (Cog * 12.7 + V3(-1.85, 0.0, 1.9) * CargoT) / (12.7 + CargoT) : Cog, G, 0, 0, 0);
+		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
+		R.In.Throttle = 1.0;
+		double SpeedAt20 = 0.0;
+		for (int I = 0; I < 120 * 60; ++I) { R.Step(); if (I == 120 * 20) SpeedAt20 = R.SpeedMs(); }
+		std::printf("    11 %% grade, %.0f t cargo: gear %d, speed %.1f m/s after 20 s, %.1f m/s after 60 s\n", CargoT, R.Veh->Output().Gear, SpeedAt20, R.SpeedMs());
+		HTS_CHECK(R.Veh->Output().Gear >= 3);
+		HTS_CHECK(R.SpeedMs() > (CargoT > 0.0 ? 5.0 : 8.0));
+	}
+}

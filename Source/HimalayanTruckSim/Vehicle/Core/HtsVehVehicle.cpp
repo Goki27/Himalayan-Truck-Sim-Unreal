@@ -179,7 +179,7 @@ namespace HtsVeh
 			const double SpeedAfter = SpeedMs - LossMs;
 			const double NextRpmAfter = SpeedMs > 0.2 ? NextRpm * std::max(0.0, SpeedAfter) / SpeedMs : 0.0;
 			const double NextPull = PullAt(Gear + 1, NextRpmAfter) * std::max(FuelSmooth, 0.35);
-			if (NextRpmAfter > S.IdleRpm * 1.3 && NextPull > 1.12 * Resist + 0.015 * MassKg * G)           // headroom: it must still accelerate after the gap
+			if (NextRpmAfter > S.IdleRpm * 1.1 && NextPull > 1.12 * Resist + 0.015 * MassKg * G)           // headroom: it must still accelerate after the gap
 			{
 				BeginShift(Gear + 1, SpeedMs);
 				return;
