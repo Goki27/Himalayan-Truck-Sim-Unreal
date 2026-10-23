@@ -1,9 +1,11 @@
 // HtsVehicleAudio: the sound of the truck, driven by the state of the vehicle sim every frame (no Blueprint logic).
-// Engine: four looped recordings (idle / mid / run / load) cross-faded by the engine rpm and the pedal, each with its own pitch curve; one-shots for the horn, the brake release
-// puff and the parking brake release; the reverse beeper while the truck is in reverse. The cockpit camera darkens and softens everything (a low-pass filter), the chase camera is open air.
+// Engine: four looped recordings (idle / mid / run / load) cross-faded by the engine rpm and the pedal, each with its own pitch curve; the engine voices fade in after the start sound and
+// out with the stall sound when the ignition is switched off. One-shots: the horns (H cycles through three), the gear change clunk with its air hiss on every shift, the grinding of a missed
+// manual shift (Fault), the puff of the brake release and the parking brake hiss; loops: the reverse beeper while in reverse, the brake squeal under firm braking at low speed.
+// The cockpit camera darkens and softens everything (a low-pass filter), the chase camera is open air.
 // Sounds are plain 2D voices (the truck is always the listener): UAudioComponent per voice, volume and pitch set from the sim output.
-// The sound files are the CC0 Freesound set of the Unity project (assets/audio/unity_set, imported by the editor to Content/HimalayanTruckSim/Audio, LICENSE.txt next to them).
-// Missing on purpose until the producer provides files: tyre roll loops by surface (asphalt, gravel, wet), wind, brake squeal, exhaust brake, indicator tick, interior engine.
+// Files: the CC0 Freesound set of the Unity project (assets/audio/unity_set) and the producer's drop (audio/, imported to Content/HimalayanTruckSim/Audio/ProducerDrop). LICENSE notes in Docs/THIRD_PARTY.md.
+// Still missing: tyre roll loops by surface (asphalt, gravel, wet), wind, exhaust brake, indicator tick, interior engine.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -26,10 +28,14 @@ public:
 	/** Loads the sounds and starts the engine voices; the spec gives the idle and redline rpm. Called by the pawn when its sim starts. */
 	void Setup(const UHtsVehicleSpec& Spec);
 
-	/** Every frame: sim output, the throttle pedal, the parking brake, the frame time and the camera. */
-	void Update(const FHtsVehicleOutput& Output, float Throttle, bool bParkingBrake, float Dt, bool bCockpit);
+	/** Every frame: sim output, the throttle pedal, the parking brake, the ignition, the frame time and the camera. */
+	void Update(const FHtsVehicleOutput& Output, float Throttle, bool bParkingBrake, bool bIgnition, float Dt, bool bCockpit);
 
+	/** The next horn (the Unity truck horn, then the two of the producer's drop). */
 	void Horn();
+
+	/** A missed manual shift: the grinding of the gearbox. */
+	void Fault();
 
 	/** Everything at once; 0 = silent. */
 	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "2"))
@@ -39,28 +45,44 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineMid;
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineRun;
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineLoad;
+	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineStart;
+	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineStall;
+	UPROPERTY(EditAnywhere, Category = "Audio|Gearbox") TSoftObjectPtr<USoundBase> ShiftClunk;
+	UPROPERTY(EditAnywhere, Category = "Audio|Gearbox") TSoftObjectPtr<USoundBase> ShiftGrind;
 	UPROPERTY(EditAnywhere, Category = "Audio|Cab") TSoftObjectPtr<USoundBase> HornSound;
+	UPROPERTY(EditAnywhere, Category = "Audio|Cab") TSoftObjectPtr<USoundBase> HornSoundB;
+	UPROPERTY(EditAnywhere, Category = "Audio|Cab") TSoftObjectPtr<USoundBase> HornSoundC;
+	UPROPERTY(EditAnywhere, Category = "Audio|Cab") TSoftObjectPtr<USoundBase> ReverseBeeper;
 	UPROPERTY(EditAnywhere, Category = "Audio|Air") TSoftObjectPtr<USoundBase> AirPuff;
 	UPROPERTY(EditAnywhere, Category = "Audio|Air") TSoftObjectPtr<USoundBase> AirRelease;
-	UPROPERTY(EditAnywhere, Category = "Audio|Cab") TSoftObjectPtr<USoundBase> ReverseBeeper;
+	UPROPERTY(EditAnywhere, Category = "Audio|Brakes") TSoftObjectPtr<USoundBase> BrakeSqueal;
 
 	/** What the last Update computed (for the HUD and the log): the four engine layer volumes and the engine pitch. */
 	float LayerVolume[4] = { 0.f, 0.f, 0.f, 0.f };
 	float LayerPitch[4] = { 1.f, 1.f, 1.f, 1.f };
+	float SquealVolume = 0.f;
 	bool IsReady() const { return bReady; }
 
 private:
 	UAudioComponent* MakeVoice(const TSoftObjectPtr<USoundBase>& Sound, const TCHAR* Name, bool bLoop);
+	void PlayOnce(UAudioComponent* Voice, float Volume);
 
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Layer[4];
-	UPROPERTY(Transient) TObjectPtr<UAudioComponent> HornVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> HornVoice[3];
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> PuffVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ReleaseVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> BeeperVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> StartVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> StallVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ClunkVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> GrindVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> SquealVoice;
 
 	bool bReady = false;
 	float IdleRpm = 600.f, RedlineRpm = 2200.f;
-	float RpmS = 0.f, LoadS = 0.f, PrevBrake = 0.f;
-	bool bPrevParking = true;
+	float RpmS = 0.f, LoadS = 0.f, PrevBrake = 0.f, RunFade = 0.f, SinceStart = 99.f;
+	int32 PrevGear = 0;
+	int32 HornNext = 0;
+	bool bPrevParking = true, bPrevIgnition = true;
 	bool bFirstUpdate = true;
 };

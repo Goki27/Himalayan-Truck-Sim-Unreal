@@ -263,3 +263,26 @@ HTS_TEST(Rule_TractionControl_Acts_On_Spinning_Wheels)
 	HTS_CHECK(MinTc[1] < 0.9);
 	HTS_CHECK(Dist[1] > Dist[0] - 1.0);
 }
+
+HTS_TEST(Rule_Ignition_Off_Stops_The_Engine_And_The_Starter_Restarts_It)
+{
+	// in neutral on flat ground: ignition off, the engine runs down to a stop; ignition on, the starter brings it to the idle
+	Terrain G = FlatGround();
+	Rig R;
+	InitWith(R, G, nullptr);
+	Settle(R, 2.0);
+	R.In.ForceGear = 0;
+	R.Run(1.0);
+	const double RpmOn = R.Veh->Output().EngineRpm;
+	R.In.bIgnition = false;
+	R.Run(5.0);
+	const double RpmOff = R.Veh->Output().EngineRpm;
+	R.In.bIgnition = true;
+	R.Run(3.0);
+	const double RpmRestart = R.Veh->Output().EngineRpm;
+	std::printf("    neutral: idle %.0f rpm, 5 s after the ignition was cut %.0f rpm, 3 s after it was switched on %.0f rpm\n", RpmOn, RpmOff, RpmRestart);
+	HTS_CHECK(RpmOn > 500.0);
+	HTS_CHECK(RpmOff < 60.0);
+	HTS_CHECK(RpmRestart > 500.0 && RpmRestart < 900.0);
+	HTS_CHECK(Finite(R));
+}

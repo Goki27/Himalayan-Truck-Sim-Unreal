@@ -88,6 +88,7 @@ namespace HtsVeh
 		int32_t ForceGear = INT32_MIN;// tests: put it in this gear now (consumed by the caller)
 		bool bDiffLock = false;       // locks the left / right differentials of the driven axles (slip driveline)
 		bool bInterAxleLock = false;  // locks the differential between the driven axles (slip driveline)
+		bool bIgnition = true;        // false: the fuel is cut and the idle governor is off, the engine runs down and stops; true again: the starter turns it to idle (slip driveline)
 	};
 
 	struct WheelOut

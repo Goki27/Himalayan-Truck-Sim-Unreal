@@ -27,6 +27,7 @@ struct FHtsDriverInput
 	int32 ForceGear = INT32_MIN;   // tests: put it in this gear now
 	bool bDiffLock = false;        // locks the left / right differentials of the driven axles (slip driveline)
 	bool bInterAxleLock = false;   // locks the differential between the driven axles (slip driveline)
+	bool bIgnition = true;         // false: the engine runs down and stops (slip driveline); true: the starter brings it to the idle
 };
 
 struct FHtsWheelOutput

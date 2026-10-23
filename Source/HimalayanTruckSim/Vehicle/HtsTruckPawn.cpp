@@ -328,7 +328,16 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::T)) Input.bAutomatic = !Input.bAutomatic;
 	if (PC->WasInputKeyJustPressed(EKeys::H) && Audio) Audio->Horn();
+	if (PC->WasInputKeyJustPressed(EKeys::K)) Input.bIgnition = !Input.bIgnition;                 // key: the engine off / on (the starter)
 	Input.ShiftRequest = (PC->WasInputKeyJustPressed(EKeys::E) ? 1 : 0) - (PC->WasInputKeyJustPressed(EKeys::Q) ? 1 : 0);
+	if (!Input.bAutomatic && Input.ShiftRequest < 0 && Audio && Sim.IsValid() && Spec && LastOutput.Gear > 1)
+	{
+		// a manual downshift that would spin the engine past the redline: the gearbox grinds
+		float WheelR = 0.55f;
+		for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bDriven) { WheelR = Ax.TyreRadius; break; } }
+		const float RpmAfter = FMath::Abs(LastOutput.SpeedMs) / (2.f * PI * WheelR) * 60.f * Sim->Ratio(LastOutput.Gear - 1);
+		if (RpmAfter > Spec->RedlineRpm * 1.02f) Audio->Fault();
+	}
 	Input.EngineBrakeLevel = Down(EKeys::LeftShift) ? 2 : 0;
 	if (PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)) SetCamera(!bCockpitView);
 	if (PC->WasInputKeyJustPressed(EKeys::BackSpace) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right)) ResetUpright();
@@ -569,5 +578,5 @@ void AHtsTruckPawn::Tick(float Dt)
 	Input.ShiftRequest = 0;
 	Input.ForceGear = INT32_MIN;
 	UpdateWheels();
-	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Dt, bCockpitView);
+	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Input.bIgnition, Dt, bCockpitView);
 }

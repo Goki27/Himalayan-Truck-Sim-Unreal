@@ -366,7 +366,7 @@ namespace HtsVeh
 				Fuel *= TcScale;
 			}
 			else TcScale = 1.0;
-			if (EngineRpm > S.RedlineRpm || bShifting) Fuel = 0.0;
+			if (EngineRpm > S.RedlineRpm || bShifting || (S.bSlipDriveline && !In.bIgnition)) Fuel = 0.0;
 			if (Gear < 0 && EngineRpm > S.RedlineRpm + 50.0) BrakePedal = std::max(BrakePedal, Clamp((EngineRpm - S.RedlineRpm - 50.0) / 400.0, 0.0, 1.0));
 
 			const double Rat = Ratio(Gear);
@@ -394,8 +394,10 @@ namespace HtsVeh
 			{
 				// the engine is a state with inertia (EngineOmega): its net torque goes into the implicit solve with the clutch, the differentials and the wheels (StepSlipWheels)
 				double Te = Combustion - Friction - Exhaust;
-				if (EngineRpm < S.IdleRpm + 30.0)        // idle governor: holds the idle against the friction and lifts a lugging engine
+				if (In.bIgnition && EngineRpm < S.IdleRpm + 30.0)        // idle governor: holds the idle against the friction and lifts a lugging engine
 					Te += Friction * Clamp((S.IdleRpm + 30.0 - EngineRpm) / 30.0, 0.0, 1.0) + Clamp((S.IdleRpm - EngineRpm) / 50.0, 0.0, 1.0) * 0.6 * S.PeakTorqueNm;
+				if (!In.bIgnition) Te -= 0.2 * S.PeakTorqueNm * Clamp(EngineRpm / S.IdleRpm, 0.0, 1.0);          // an engine without fuel pumps air through its cylinders: it stops in a few seconds
+				if (In.bIgnition && EngineRpm < S.IdleRpm * 0.55) Te += 0.45 * S.PeakTorqueNm;        // the starter turns a stopped engine up to about half the idle, from where the idle governor takes it
 				if (bShifting && Gear != 0)
 				{
 					// rev matching: while the clutch is open the engine control brings the engine to the speed the new gear needs, so that the clutch closes without a long slip
