@@ -860,7 +860,7 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 
 void AHtsTruckPawn::UpdateTestObstacles(float Dt)
 {
-	if (PendingObstacles.Num() == 0 && SpawnedObstaclesM.Num() == 0) return;
+	if (PendingObstacles.Num() == 0 && SpawnedObstaclesM.Num() == 0 && LogFile.IsEmpty()) return;
 	UWorld* World = GetWorld();
 	const FVector2D Me(GetActorLocation().X * 0.01, GetActorLocation().Y * 0.01);
 	ObstacleCheckT += Dt;
@@ -890,6 +890,28 @@ void AHtsTruckPawn::UpdateTestObstacles(float Dt)
 				SpawnedObstaclesM.Add(O.PosM);
 			}
 			PendingObstacles.RemoveAt(i);
+		}
+	}
+	// why a wheel has no ground: every 2 s while a wheel is without contact and the log is on, a trace like the wheel's own tells what it hits (actor, component, how far, how high above the rest ground)
+	WheelRayLogT += Dt;
+	if (WheelRayLogT >= 2.f && World && !LogFile.IsEmpty() && Sim.IsValid() && LastOutput.Wheels.Num() > 0 && LastOutput.GroundedWheels < LastOutput.Wheels.Num() && Spec)
+	{
+		WheelRayLogT = 0.f;
+		for (int32 i = 0; i < LastOutput.Wheels.Num(); ++i)
+		{
+			if (LastOutput.Wheels[i].bContact) continue;
+			const float Trv = Sim->TravelOf(i), R = Sim->WheelRadius(i);
+			const FVector TopLocal = Sim->HubRestLocal(i) * 100.0 + FVector(0.0, 0.0, 0.5 * Trv * 100.0);
+			const FVector Top = GetActorTransform().TransformPosition(TopLocal);
+			const FVector Up = GetActorUpVector();
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsWheelRayLog), false);
+			Q.AddIgnoredActor(this);
+			const FVector A = Top + Up * 30.0, B = Top + Up * 30.0 - Up * (30.0 + Trv * 100.0 + R * 100.0 + 5.0);
+			const bool bHit = World->LineTraceSingleByChannel(Hit, A, B, ECC_Visibility, Q);
+			const FString Who = bHit && Hit.GetActor() ? FString::Printf(TEXT("%s / %s"), *Hit.GetActor()->GetName(), Hit.GetComponent() ? *Hit.GetComponent()->GetName() : TEXT("-")) : FString(TEXT("nothing"));
+			const FString Line = FString::Printf(TEXT("WHEELRAY wheel %d no contact: %s, hit distance %.2f m (rest %.2f m), grounded %d/%d, pitch %.1f roll %.1f"), i, *Who, bHit ? Hit.Distance * 0.01 : -1.0, 0.3 + Trv * 0.5 + R, LastOutput.GroundedWheels, LastOutput.Wheels.Num(), GetActorRotation().Pitch, GetActorRotation().Roll);
+			FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 		}
 	}
 	// the impact log: close to a block, every 0.1 s

@@ -204,7 +204,7 @@ private:
 	struct FTestObstacle { FVector2D PosM; FVector SizeM; float YawDeg = 0.f; };
 	TArray<FTestObstacle> PendingObstacles;
 	TArray<FVector2D> SpawnedObstaclesM;
-	float ObstacleCheckT = 0.f, ImpactLogT = 0.f;
+	float ObstacleCheckT = 0.f, ImpactLogT = 0.f, WheelRayLogT = 0.f;
 	void UpdateTestObstacles(float Dt);
 #endif
 	double ScriptTime = 0.0, LastLog = -10.0;
