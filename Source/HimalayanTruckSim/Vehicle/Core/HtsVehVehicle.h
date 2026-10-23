@@ -51,6 +51,7 @@ namespace HtsVeh
 			V3 Point, Normal = V3(0, 0, 1);
 			double StaticLoad = 0.0;
 			double Mu = 1.0;
+			double RollMul = 1.0;
 			// slip driveline
 			double Omega = 0.0;         // rad/s, + = rolling forward
 			double SlipLat = 0.0;       // relaxed tan(slip angle)

@@ -142,6 +142,7 @@ namespace HtsVeh
 		V3 Point;
 		V3 Normal = V3(0, 0, 1);
 		double Mu = 1.0;              // friction multiplier of the surface (1 = dry asphalt)
+		double RollMul = 1.0;         // rolling resistance multiplier of the surface
 		int32_t Surface = 0;
 	};
 

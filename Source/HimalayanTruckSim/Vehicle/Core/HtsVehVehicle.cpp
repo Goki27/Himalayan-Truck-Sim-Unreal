@@ -220,7 +220,7 @@ namespace HtsVeh
 			double DistSum = 0.0;
 			int32_t NHit = 0;
 			V3 PtSum, NrmSum;
-			double MuSum = 0.0;
+			double MuSum = 0.0, RollSum = 0.0;
 			for (int32_t Kf = -1; Kf <= 1; ++Kf)
 			{
 				const V3 Off = Fwd * (Foot * Kf);
@@ -228,7 +228,7 @@ namespace HtsVeh
 				if (Ground(Top + Up * Lead + Off, Top + Up * Lead - Up * Len + Off, H3))
 				{
 					DistSum += H3.Dist; ++NHit;
-					PtSum += H3.Point; NrmSum += H3.Normal; MuSum += H3.Mu;
+					PtSum += H3.Point; NrmSum += H3.Normal; MuSum += H3.Mu; RollSum += H3.RollMul;
 				}
 			}
 			const bool bHit = NHit > 0;
@@ -243,6 +243,7 @@ namespace HtsVeh
 				Wh.Point = PtSum / static_cast<double>(NHit);
 				Wh.Normal = NrmSum.Normalized();
 				Wh.Mu = MuSum / NHit;
+				Wh.RollMul = RollSum / NHit;
 				++Grounded;
 				NormalSum += Wh.Normal;
 			}
@@ -522,7 +523,7 @@ namespace HtsVeh
 				if (A.bDriven && NDrivenGrounded > 0) DriveF = GripSumDriven > 1.0 ? DriveN * MuN / GripSumDriven : DriveN / NDrivenGrounded;
 				double BrakeCap = LoadSum > 0.0 ? ServiceTotal * Load / LoadSum : 0.0;
 				if (A.bParkingBrake && ParkLoad > 0.0) BrakeCap += ParkingTotal * Load / ParkLoad;
-				const double RollF = S.RollingResistance * Load;
+				const double RollF = S.RollingResistance * Wh.RollMul * Load;
 				bool bLocked = false;
 				if (S.bABS) BrakeCap = std::min(BrakeCap, 0.95 * MuN);
 				else if (BrakeCap > 0.95 * MuN && std::fabs(VLong) > 1.0) bLocked = true;
