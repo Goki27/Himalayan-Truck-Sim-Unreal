@@ -73,10 +73,23 @@ section rather than duplicate an existing test (reuse before building).
 `VehiclesPerKm` by road class, `NightFactor`, `DayWeight`/`NightWeight` per vehicle type (confirmed:
 `Vehicles_PickRespectsWeightsAndNight`). Solid, no open gap identified.
 
-## 8. Performance budget — **tracked, not yet re-measured after tonight's changes**
-Reference: 0.69 ms/step at 320 vehicles (High quality), budget 1.2 ms. D44's fix is a handful of arithmetic ops gated
-behind cheap checks (`Type->bTwoWheeler` first) — expected to be free, but not yet re-measured. **Do before closing
-out tonight's batch of fixes.**
+## 8. Performance budget — **checked by code inspection; a new standalone stress benchmark added, not directly comparable to the 0.69 ms reference**
+Reference: 0.69 ms/step at 320 vehicles (High quality), budget 1.2 ms, measured by `UHtsTrafficSubsystem::LastStepMs`
+— confirmed tonight that this times exactly `TrafficWorld::Step`, nothing else (actor sync happens after), so a
+standalone-only measurement of the same call is directly comparable in principle. By code inspection, tonight's three
+changes (D44, D46 x2) add no loop, no allocation and no call to anything expensive: D44's new block is gated behind
+`Type->bTwoWheeler` first (false for most vehicles, short-circuits immediately); both D46 changes only *remove* a
+`&& !Lead.bIsPlayer` clause from an existing boolean expression, which can only make it cheaper or equal. No
+measurable per-step cost is plausible from these three changes regardless of topology.
+Added `World_StepTimeAtAboutThreeHundredVehicles` (`Test_World.cpp`) as a lasting, reusable benchmark — but its
+number is **not directly comparable to the 0.69 ms reference**: it uses a dense synthetic 8x8 town grid (64
+junctions) to hold a steady vehicle count, and came out at 4.37 ms/step for 603 vehicles tonight. Junction-priority
+negotiation is the expensive part of a step, not cruising, so a grid this dense is a much harder scenario than the
+real game's mostly-open mountain roads — this is a legitimate stress/regression benchmark in its own right (it will
+catch a real future slowdown), just not an apples-to-apples stand-in for the game's own number. **The real number
+still needs a re-run of `Hts.Traffic.SpawnSmoke`'s own PERFORMANCE line in the actual editor** after this batch of
+fixes lands, which only the main session can do tonight (Live Coding blocked a UBT build from this session, same as
+the D44/D46 reports already noted).
 
 ## Order of work tonight, in order
 1. ~~D45~~ — root-caused and logged (DECISIONS.md), but a fast deterministic unit test did not come together tonight
@@ -86,7 +99,8 @@ out tonight's batch of fixes.**
 2. ~~Point 6~~ — turned out to already be done (`World_OverloadedJunctionsStillDrainAndNeverTouch`); corrected above,
    no new work needed.
 3. ~~Point 5~~ — done; found and fixed a severe bug (D46, see above).
-4. Re-measure performance after tonight's D44 + D46 changes against the 0.69 ms/320-vehicle reference. Next up.
+4. ~~Re-measure performance~~ — done by code inspection (negligible by construction) plus a new standalone stress
+   benchmark; the real apples-to-apples number needs an editor re-run, which this session cannot do tonight (see above).
 5. Then the mandate's own break-list proper: teleport into a queue, a parked-truck roadblock, a graph edge removed at
    runtime, corrupt/missing graph (already covered by tonight's earlier `Hts.Traffic.BadGraphNeverCrashes` /
    `DensityScaleExtremes` / `TeleportNoSpawnSpike` / `PauseDuringFill` editor tests), 10 PIE sessions (needs real PIE,
