@@ -25,6 +25,8 @@ public:
 	static TArray<FString> FailFiles;
 	/** >= 0: SpawnInstancedPerCell returns this instead of the number of rows of the file. */
 	static int32 ForcedSpawnReturn;
+	/** The landscape setting "show a modal dialog when an edit layer is created automatically" as it was when the last river / lake / landscape call ran (the real water step stood at that dialog for ever). */
+	static bool bLayerDialogOnLastCall;
 
 	static void Reset();
 

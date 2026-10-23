@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Landscape.h"
+#include "LandscapeSettings.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -13,9 +14,12 @@
 TArray<FString> UHtsLevelToolsFake::Calls;
 TArray<FString> UHtsLevelToolsFake::FailFiles;
 int32 UHtsLevelToolsFake::ForcedSpawnReturn = -1;
+bool UHtsLevelToolsFake::bLayerDialogOnLastCall = true;
 
 namespace
 {
+	void NoteLayerDialog() { UHtsLevelToolsFake::bLayerDialogOnLastCall = GetDefault<ULandscapeSettings>()->bShowDialogForAutomaticLayerCreation; }
+
 	UWorld* EditorWorld() { return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr; }
 
 	bool Fails(const FString& Text)
@@ -44,6 +48,7 @@ void UHtsLevelToolsFake::Reset()
 	Calls.Reset();
 	FailFiles.Reset();
 	ForcedSpawnReturn = -1;
+	bLayerDialogOnLastCall = true;
 }
 
 int32 UHtsLevelToolsFake::SpawnInstancedPerCell(const FString& JsonFile, const FString& MeshFolder, const FString& Folder, float CellSizeM, float CullStartM, float CullEndM)
@@ -69,6 +74,7 @@ int32 UHtsLevelToolsFake::SpawnInstancedPerCell(const FString& JsonFile, const F
 
 int32 UHtsLevelToolsFake::SpawnRiversFromJson(const FString& JsonFile, float DepthM, float VelocityMps, const FString& Folder)
 {
+	NoteLayerDialog();
 	Calls.Add(FString::Printf(TEXT("SpawnRiversFromJson(%s, %.1f, %.1f, %s)"), *FPaths::GetCleanFilename(JsonFile), DepthM, VelocityMps, *Folder));
 	TSharedPtr<FJsonObject> Json;
 	const TArray<TSharedPtr<FJsonValue>>* Rivers = nullptr;
@@ -78,6 +84,7 @@ int32 UHtsLevelToolsFake::SpawnRiversFromJson(const FString& JsonFile, float Dep
 
 int32 UHtsLevelToolsFake::SpawnLakesFromJson(const FString& JsonFile, const FString& Folder)
 {
+	NoteLayerDialog();
 	Calls.Add(FString::Printf(TEXT("SpawnLakesFromJson(%s, %s)"), *FPaths::GetCleanFilename(JsonFile), *Folder));
 	TSharedPtr<FJsonObject> Json;
 	const TArray<TSharedPtr<FJsonValue>>* Lakes = nullptr;
@@ -87,6 +94,7 @@ int32 UHtsLevelToolsFake::SpawnLakesFromJson(const FString& JsonFile, const FStr
 
 FString UHtsLevelToolsFake::CreateLandscapeFromRaw(const FString& RawFile, int32 Size, int32 QuadsPerSection, int32 SectionsPerComponent, FVector Scale, FVector CornerLocation, int32 GridSizeComponents, UMaterialInterface* Material)
 {
+	NoteLayerDialog();
 	Calls.Add(FString::Printf(TEXT("CreateLandscapeFromRaw(%s, %d, %d, %d, %.0f %.0f %.0f, %.0f %.0f %.0f, %d)"), *FPaths::GetCleanFilename(RawFile), Size, QuadsPerSection, SectionsPerComponent,
 		Scale.X, Scale.Y, Scale.Z, CornerLocation.X, CornerLocation.Y, CornerLocation.Z, GridSizeComponents));
 	UWorld* World = EditorWorld();

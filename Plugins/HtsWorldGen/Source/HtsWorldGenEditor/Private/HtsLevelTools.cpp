@@ -18,6 +18,7 @@
 #include "HAL/FileManager.h"
 #include "Landscape.h"
 #include "LandscapeProxy.h"
+#include "LandscapeSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -56,6 +57,16 @@ namespace
 	{
 		return SavePackages() ? FString() : FString(TEXT("the work is done in the open map but a package could not be saved (a file held open by another program? see the log): fix that, then call SaveAll"));
 	}
+
+	/** Engine code (the Water brush manager) inserts a landscape edit layer through a MODAL drag/drop dialog unless ULandscapeSettings::bShowDialogForAutomaticLayerCreation is off: in a tool call nobody clicks, so the
+	 *  water step of the first real refresh (2026-10-24) stood at "Insert New Landscape Edit Layer" for ever. The setting is off for the length of the scope and put back afterwards. */
+	struct FNoLayerDialog
+	{
+		ULandscapeSettings* Settings = GetMutableDefault<ULandscapeSettings>();
+		bool bWas = Settings && Settings->bShowDialogForAutomaticLayerCreation;
+		FNoLayerDialog() { if (Settings) Settings->bShowDialogForAutomaticLayerCreation = false; }
+		~FNoLayerDialog() { if (Settings) Settings->bShowDialogForAutomaticLayerCreation = bWas; }
+	};
 
 	struct FReport
 	{
@@ -730,6 +741,7 @@ FString UHtsLevelTools::ReplaceLandscape(const FString& R16, const FString& Meta
 	FLandscapePlan Plan;
 	if (!ReadLandscapePlan(R16, MetaJson, Plan, Error)) return Fail(Error);
 	if (!RequireStatic<FCreateLandscapeParams>(GMapBuildLibrary, TEXT("CreateLandscapeFromRaw"), Error)) return Fail(Error);
+	const FNoLayerDialog NoDialog;
 	const int32 Descs = LoadAllActors(Error);
 	if (Descs < 0) return Fail(Error);
 	UMaterialInterface* Material = nullptr;
@@ -797,6 +809,7 @@ FString UHtsLevelTools::BuildWaterBodies(const FString& RegionArg)
 	UMaterialInterface* ToLake = Load(W + TEXT("Transitions/Water_Material_River_To_Lake_Transition")); UMaterialInterface* ToOcean = Load(W + TEXT("Transitions/Water_Material_River_To_Ocean_Transition"));
 	if (!River || !Lake || !RiverLod || !LakeLod || !UnderWater || !ToLake || !ToOcean) return Fail(TEXT("a Water plugin material is missing (is the Water plugin content available?)"));
 
+	const FNoLayerDialog NoDialog;
 	const int32 Descs = LoadAllActors(Error);
 	if (Descs < 0) return Fail(Error);
 	UEditorActorSubsystem* Subsystem = ActorSubsystem();

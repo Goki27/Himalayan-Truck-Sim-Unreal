@@ -17,6 +17,7 @@
 #include "HtsLevelToolsFake.h"
 
 #include <limits>
+#include "LandscapeSettings.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Curves/CurveFloat.h"
@@ -412,7 +413,10 @@ bool FHtsLevelToolsLandscapeTest::RunTest(const FString& Parameters)
 	Run(TEXT("the library is missing"), Good16, GoodMeta, TEXT("not found"));
 	GMapBuildLibrary = FakeLibrary;
 
+	const bool bDialogSetting = GetDefault<ULandscapeSettings>()->bShowDialogForAutomaticLayerCreation;
 	const FResult First = Succeeded(*this, TEXT("a valid replacement"), UHtsLevelTools::ReplaceLandscape(Good16, GoodMeta));
+	TestFalse(TEXT("the landscape layer dialog is off while the library runs (a modal dialog waits for a click for ever)"), UHtsLevelToolsFake::bLayerDialogOnLastCall);
+	TestTrue(TEXT("... and the setting is back afterwards"), GetDefault<ULandscapeSettings>()->bShowDialogForAutomaticLayerCreation == bDialogSetting);
 	TestEqual(TEXT("the old landscape was removed"), First.Num(TEXT("landscape_actors_removed")), 1.0);
 	TestEqual(TEXT("one landscape in the map"), CountOf<ALandscape>(W), 1);
 	TestEqual(TEXT("the library got the numbers of the meta file"), UHtsLevelToolsFake::Calls.Num() == 1 ? UHtsLevelToolsFake::Calls[0] : FString(TEXT("(calls: ") + FString::FromInt(UHtsLevelToolsFake::Calls.Num()) + TEXT(")")),
@@ -790,7 +794,10 @@ bool FHtsLevelToolsWaterTest::RunTest(const FString& Parameters)
 	Refused(*this, TEXT("the library is missing"), Water(), Before, TEXT("not found"));
 	GMapBuildLibrary = FakeLibrary;
 
+	const bool bDialogSetting = GetDefault<ULandscapeSettings>()->bShowDialogForAutomaticLayerCreation;
 	const FResult First = Succeeded(*this, TEXT("two rivers, no lakes"), Water());
+	TestFalse(TEXT("the landscape layer dialog is off while the river and lake calls run (the real water step stood at \"Insert New Landscape Edit Layer\" for ever)"), UHtsLevelToolsFake::bLayerDialogOnLastCall);
+	TestTrue(TEXT("... and the setting is back afterwards"), GetDefault<ULandscapeSettings>()->bShowDialogForAutomaticLayerCreation == bDialogSetting);
 	TestEqual(TEXT("two rivers spawned"), First.Num(TEXT("rivers_spawned")), 2.0);
 	TestEqual(TEXT("no lake"), First.Num(TEXT("lakes_spawned")), 0.0);
 	TestEqual(TEXT("one water zone"), CountOf<AWaterZone>(F.World), 1);
