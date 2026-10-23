@@ -36,7 +36,7 @@ def main():
     fin = os.path.join(ROOT, '..', 'scratch', 'reg', a.region, 'finalize.log')
     if os.path.exists(fin):
         m = [l for l in open(fin, encoding='utf-8', errors='replace') if l.startswith(('%s' % '')) and ' roads (NH ' in l]
-        if m: L.append('- Python chain (finalize): ' + re.sub(r' \(\d+ s\)$', '', m[-1].strip()).replace(', written to kumaon_roads_pre.json (structures.py makes kumaon_roads.json)', ''))
+        if m: L.append('- Python chain (finalize): ' + re.sub(r' \(\d+ s\)$', '', m[-1].strip()).replace(', written to kumaon_roads_pre.json (structures.py makes kumaon_roads.json)', '') + ' [km in game scale, x 19 = real]')
     lg = os.path.join(a.run, 'log.txt')
     if os.path.exists(lg):
         txt = open(lg, encoding='utf-8', errors='replace').read()
@@ -45,7 +45,9 @@ def main():
         d = re.search(r'generate: done in ([\d.]+) s: strips (\d+).*?pads (\d+) of (\d+)', txt)
         j = re.findall(r'network ops: join components: (\d+) free ends, (\d+) linked to a road \((\d+) m.*?highway ends that meet only lanes linked (\d+)', txt)
         if m: L.append('- generator run: %s cells, %.1f million triangles%s%s' % (m.group(1), int(m.group(2)) / 1e6, ('; %s furniture cells' % f.group(1)) if f else '', ('; %.0f s' % float(d.group(1))) if d else ''))
-        if j: L.append('- join pass: %d links in %d passes (%.1f km game of new road, %d highway ends)' % (sum(int(x[1]) for x in j), len(j), sum(int(x[2]) for x in j) / 1000.0, sum(int(x[3]) for x in j)))
+        if j: L.append('- join pass: %d links in %d calls (%.1f km game of new road, %d highway ends)' % (sum(int(x[1]) for x in j), len(j), sum(int(x[2]) for x in j) / 1000.0, sum(int(x[3]) for x in j)))
+        r = re.search(r'restore main roads: (\d+) skeleton roads, (\d+) % covered.*?connect: \d+ candidates, (\d+) stretches joined components \((\d+) m\), (\d+) closed a long detour \((\d+) m\)', txt)
+        if r: L.append('- restore stage (numbered-road skeleton, first call): %s skeleton roads, %s %% covered; %s stretches joined pieces (%.1f km game), %s closed a long detour (%.1f km game)' % (r.group(1), r.group(2), r.group(3), int(r.group(4)) / 1000.0, r.group(5), int(r.group(6)) / 1000.0))
     q = jload(os.path.join(a.run, 'quality.tests.json'))
     if q:
         fails = [t for t in q['tests'] if not t['pass']]

@@ -28,7 +28,7 @@ def block(late):
         '\tJ.bForeignOnly = true; J.bTerminalRefEnds = true; J.bDeckEnds = true; J.bOnlyDecks = false; J.SkipDestinations = nullptr; J.Passes = 4; J.SameRefGapM = 60.0; J.CloseScale = 0.5;',
         '\tJ.bRefuseAnyCrossing = %s; J.Water = %s;' % (('true', 'Options.Water') if late else ('false', 'nullptr')),
         '\tconst double JoinReachM[6] = { %s };' % ('300.0, 300.0, 240.0, 150.0, 120.0, 120.0' if late else '250.0, 250.0, 200.0, 150.0, 120.0, 120.0'),
-        '\tfor (int32 c = 0; c < 6; ++c) J.ReachM[c] = FMath::Max(J.ReachM[c], JoinReachM[c]);             // the grade limits stay those of the plain links; only a highway end that joins its own ref may be steeper (RefMaxGrade)',
+        '\tfor (int32 c = 0; c < 6; ++c) { J.ReachM[c] = FMath::Max(J.ReachM[c], JoinReachM[c]); J.MaxGrade[c] = FMath::Max(J.MaxGrade[c], Options.LateGrade[c]); }       // a join is a last-resort link: the grade limits of the late links (the Khardung La road needed 17 % over 250 m, the plain limit is 16 %); a highway end that joins its own ref may be steeper still (RefMaxGrade)',
         '\tJ.RefReachM = %s; J.RefMaxGrade = 0.32; J.MaxAngleDeg = 130.0;' % ('700.0' if late else '400.0'),
         '\tFHtsRoadNetwork Next;',
         '\tFHtsLinkStats LS;',

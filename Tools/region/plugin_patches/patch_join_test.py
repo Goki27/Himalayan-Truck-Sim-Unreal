@@ -38,6 +38,20 @@ namespace
 		for (int32 i = 0; i < P.Num(); ++i) { if (Root(i) == i) ++N; }
 		return N;
 	}
+
+	/** Pairs of roads with the same two ends (a link made twice). */
+	int32 CopiesOf(const FHtsRoadNetwork& Net)
+	{
+		int32 N = 0;
+		for (int32 a = 0; a < Net.Roads.Num(); ++a) for (int32 b = a + 1; b < Net.Roads.Num(); ++b)
+		{
+			const FHtsRoad &Ra = Net.Roads[a], &Rb = Net.Roads[b];
+			if (Ra.Pts.Num() < 2 || Rb.Pts.Num() < 2) continue;
+			const FVector2d A0(Ra.Pts[0].X, Ra.Pts[0].Y), A1(Ra.Pts.Last().X, Ra.Pts.Last().Y), B0(Rb.Pts[0].X, Rb.Pts[0].Y), B1(Rb.Pts.Last().X, Rb.Pts.Last().Y);
+			if (FMath::Min(FVector2d::Distance(A0, B0) + FVector2d::Distance(A1, B1), FVector2d::Distance(A0, B1) + FVector2d::Distance(A1, B0)) < 2.0) ++N;
+		}
+		return N;
+	}
 }
 
 HTS_SCENARIO(join_broken_highway)
@@ -56,6 +70,27 @@ HTS_SCENARIO(join_broken_highway)
 	{
 		C.Expect(PiecesOf(R.Prepared) == 1, FString::Printf(TEXT("%s: the two pieces of the highway are one network (%d pieces)"), *S.Name, PiecesOf(R.Prepared)));
 		ExpectAtLeast(C, S, TEXT("an end that meets only a lane got a link of the highway"), R.MeshStats.Link.TerminalLinked, 1);
+		C.Expect(CopiesOf(R.Prepared) == 0, FString::Printf(TEXT("%s: no two roads with the same two ends (%d)"), *S.Name, CopiesOf(R.Prepared)));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(join_terminal_link_once)
+{
+	// the same picture with the two ends 40 m apart (inside SameRefGapM, where two ends of one highway join even inside one piece): the end that meets only a lane got its link in the first pass and must not get
+	// the same link again in the next ones (Himachal, 193 copies of links)
+	FScenario Sc(TEXT("join_terminal_link_once"), TEXT("ends"));
+	AddRoad(Sc, 1, 0, 7.2, Line(FVector2d(-250, 0), FVector2d(-20, 0)));
+	AddRoad(Sc, 2, 0, 7.2, Line(FVector2d(20, 0), FVector2d(250, 0)));
+	AddRoad(Sc, 3, 4, 5.4, Line(FVector2d(-20, 0), FVector2d(-20, 100)));
+	AddRoad(Sc, 4, 4, 5.4, Line(FVector2d(20, 0), FVector2d(20, -100)));
+	Road(Sc, 1).Ref = TEXT("NH9"); Road(Sc, 2).Ref = TEXT("NH9");
+	Sc.AllowFail = { TEXT("N06"), TEXT("N08"), TEXT("P02"), TEXT("G01"), TEXT("G03"), TEXT("N21"), TEXT("N05"), TEXT("N19"), TEXT("N12") };
+	Sc.Tweak = [](FHtsGenerateOptions& O) { O.Mesher.bJoinPieces = true; };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		C.Expect(PiecesOf(R.Prepared) == 1, FString::Printf(TEXT("%s: the two pieces of the highway are one network (%d pieces)"), *S.Name, PiecesOf(R.Prepared)));
+		C.Expect(CopiesOf(R.Prepared) == 0, FString::Printf(TEXT("%s: no two roads with the same two ends (%d)"), *S.Name, CopiesOf(R.Prepared)));
 	};
 	return Sc;
 }

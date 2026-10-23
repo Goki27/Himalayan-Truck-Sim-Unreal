@@ -68,6 +68,7 @@ def main():
         rr = jn['r'] + 3.0
         i0 = max(0, int((jn['x'] - rr - ms.LS_CORNER) / RES)); i1 = min(N, int((jn['x'] + rr - ms.LS_CORNER) / RES) + 2)
         j0 = max(0, int((jn['y'] - rr - ms.LS_CORNER) / RES)); j1 = min(N, int((jn['y'] + rr - ms.LS_CORNER) / RES) + 2)
+        if i1 <= i0 or j1 <= j0: continue                     # the pad lies outside the landscape
         X = ms.LS_CORNER + (np.arange(i0, i1) + 0.5) * RES; Y = ms.LS_CORNER + (np.arange(j0, j1) + 0.5) * RES
         m = np.hypot(X[None, :] - jn['x'], Y[:, None] - jn['y']) <= rr
         conflict[j0:j1, i0:i1] &= ~m
