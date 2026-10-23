@@ -1,0 +1,11 @@
+# Engineering rules (producer, 2026-10-24: for all projects, from now)
+
+The producer's words: "always do unit testing; whenever you are building something do integration testing; follow TDD; and when you built a feature you are my tester: break it, see how it breaks, once it breaks you know what to do."
+
+1. **Unit tests always.** Every function, class or rule that is written or changed has unit tests. Here: the standalone C++ test programs (`Plugins/HtsTraffic/Tests`, `Tests/VehicleCore`), the plugin bench (`-Task=SelfTest`, scenarios `HTS_SCENARIO`), the acceptance tests N / T / M / G / SG of the road generator.
+2. **Integration tests whenever something is built.** The pieces together, in the real environment: the live editor through the automation tests (`Hts.Traffic.SpawnSmoke`, `Hts.Traffic.ActorsVisible`, ...; run them with the editor MCP: AutomationTestToolset > DiscoverTests, RunTests, GetTestResults), a headless commandlet task on the real files, a whole-map run of the road generator.
+3. **TDD.** The failing test first (and watch it fail), then the code, then clean up. A bug fix starts with a test that reproduces the bug (as the hit-and-fly fix did: the test with the parapet reproduced 5.96 m/s upward before the fix).
+4. **You are the tester of your own feature: break it.** After it works, attack it: empty, huge and odd input, hostile names, the wrong order, cancel in the middle, a missing or locked file, no free disk, two things at once, a dependency that fails. Look at how it breaks, fix the cause, keep each break as a regression test.
+5. **A report that says "done" names its tests** (unit, integration, break attempts) with the results, and says what was tried and what broke. No tests means not done.
+
+How a test is added here: plugin rules and generator stages get a `HTS_SCENARIO` in `Plugins/HtsWorldGen/Source/HtsWorldGenEditor/Private/HtsSelfTest*.cpp` and an acceptance test where a measurable property exists; traffic gets a standalone test in `Plugins/HtsTraffic/Tests` and an editor automation test in `HtsTrafficAutomationTests.cpp`; vehicle code gets a test in `Tests/VehicleCore`; editor features get an automation test (`IMPLEMENT_SIMPLE_AUTOMATION_TEST`) that runs in the live editor.
