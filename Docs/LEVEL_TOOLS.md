@@ -14,6 +14,11 @@ The refresh of the Kumaon map (clean, cells, landscape, furniture, water, villag
 4. Outliner folders are matched by prefix; an empty name matches nothing, and actors without a folder are in no folder (their path `None` is not a folder name).
 5. A region is a folder name (letters, digits, `_`, `-`), never a path.
 
+## Two things only the live editor showed (2026-10-24, first real refresh)
+
+1. **The toolset must be registered after the engine is up.** Registered in `StartupModule` it never reached the MCP (`IsToolsetClassRegistered: Editor is not available`); `FHtsWorldGenEditorModule` registers on `FCoreDelegates::GetOnPostEngineInit()` and not in commandlets (test `Registered`, which calls the tool through the registry as the MCP does).
+2. **No modal dialog may open in a tool call.** The first Water body of a fresh landscape makes the engine ask "Insert New Landscape Edit Layer" (list Water / Artist_Sculpt / Layer, button Complete) and the call waits for a click for ever. `ReplaceLandscape` and `BuildWaterBodies` switch `ULandscapeSettings::bShowDialogForAutomaticLayerCreation` off for the length of the call (the fake library records it; the tests check it is off during the call and restored after).
+
 ## Tests (`Hts.LevelTools.*`, `HtsLevelToolsTests.inc`, fake libraries `HtsLevelToolsFake.*`)
 
 Run: `bash scratch/hlt_build.sh` (private build copy `HtsDevAssets`, the main editor can stay open), then `bash scratch/hlt_test.sh [filter]` (headless, no rendering: the tests that need a map replace the
