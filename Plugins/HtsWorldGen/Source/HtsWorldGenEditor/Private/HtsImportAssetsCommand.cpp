@@ -3,6 +3,8 @@
 
 #include "AssetImportTask.h"
 #include "AssetToolsModule.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
 #include "Factories/FbxImportUI.h"
 #include "Factories/FbxStaticMeshImportData.h"
@@ -20,12 +22,13 @@
 /**
  * -Task=ImportAssets (-Manifest=<file.tsv> | -Folder=<dir> -Dest=</Game/Folder>) [-Prefix=<text>] [-Ext=wav,mp3,...] [-Recursive] [-Replace] [-DryRun] [-Report=<file.tsv>]
  *
- * Headless asset importer for the producer's drops and the old Unity project (no editor window, no script): audio (wav, mp3, ogg, flac), textures, fonts and FBX models are imported through the engine's
+ * Headless asset importer for the producer's drops and the old Unity project (no editor window, no script): audio (wav, mp3, ogg, flac), textures and FBX models are imported through the engine's
  * own importers (UAssetImportTask, the same path as the editor), every asset is saved right after its import, one log line per file, a TSV report. Existing assets are skipped unless -Replace.
  *
  *   -Manifest   tab-separated lines: source file <TAB> destination folder (/Game/...) [<TAB> asset name [<TAB> kind]]; lines starting with # and a first line starting with "source" are ignored.
- *               kind = audio | texture | font | fbx (default: from the extension). An empty name = the file name cleaned to letters, digits and underscores, with the prefix of the kind (audio: SW_).
+ *               kind = audio | texture | fbx | skeletal (skeletal = FBX with a rig: character; default: from the extension; fonts are NOT imported here: the font factory needs the Slate application and crashes in a commandlet, import fonts in the editor). An empty name = the file name cleaned to letters, digits and underscores, with the prefix of the kind (audio: SW_).
  *   -Folder     imports every file of the folder with a known extension into -Dest (with -Recursive the sub folders become sub folders of -Dest).
+ *   -MaxTexture limits imported textures to that many pixels (MaxTextureSize; 2048 for props and vehicles, 4096 for road and ground sets).
  *   -Prefix     replaces the default name prefix (SW_ for audio, none for the rest).
  *   FBX models become separate static meshes (no combine, no collision, no lightmap UVs, no Nanite): the way the Unity-exported trucks were imported.
  * Exit code: 0 all imported or skipped, 2 usage, 5 at least one file failed.
@@ -46,7 +49,7 @@ namespace
 		const FString Ext = FPaths::GetExtension(FileName).ToLower();
 		if (Ext == TEXT("wav") || Ext == TEXT("mp3") || Ext == TEXT("ogg") || Ext == TEXT("flac")) return TEXT("audio");
 		if (Ext == TEXT("png") || Ext == TEXT("jpg") || Ext == TEXT("jpeg") || Ext == TEXT("tga") || Ext == TEXT("exr") || Ext == TEXT("hdr") || Ext == TEXT("bmp") || Ext == TEXT("tif") || Ext == TEXT("tiff")) return TEXT("texture");
-		if (Ext == TEXT("ttf") || Ext == TEXT("otf")) return TEXT("font");
+		if (Ext == TEXT("ttf") || Ext == TEXT("otf")) return TEXT("font");     // recognised only to be skipped with a warning
 		if (Ext == TEXT("fbx")) return TEXT("fbx");
 		return FString();
 	}
@@ -63,17 +66,17 @@ namespace
 		return Out.IsEmpty() ? FString(TEXT("asset")) : Out;
 	}
 
-	UFbxImportUI* MakeFbxOptions()
+	UFbxImportUI* MakeFbxOptions(bool bSkeletal)
 	{
 		UFbxImportUI* Ui = NewObject<UFbxImportUI>(GetTransientPackage());
 		Ui->AddToRoot();
 		Ui->bImportMesh = true;
-		Ui->bImportAsSkeletal = false;
+		Ui->bImportAsSkeletal = bSkeletal;
 		Ui->bImportMaterials = true;
 		Ui->bImportTextures = true;
 		Ui->bImportAnimations = false;
 		Ui->bAutomatedImportShouldDetectType = false;
-		Ui->MeshTypeToImport = FBXIT_StaticMesh;
+		Ui->MeshTypeToImport = bSkeletal ? FBXIT_SkeletalMesh : FBXIT_StaticMesh;
 		if (Ui->StaticMeshImportData)
 		{
 			Ui->StaticMeshImportData->bCombineMeshes = false;
@@ -96,6 +99,8 @@ namespace
 		const bool bRecursive = FParse::Param(*Params, TEXT("Recursive"));
 		const bool bReplace = FParse::Param(*Params, TEXT("Replace"));
 		const bool bDryRun = FParse::Param(*Params, TEXT("DryRun"));
+		int32 MaxTexture = 0;
+		FParse::Value(*Params, TEXT("MaxTexture="), MaxTexture);                // -MaxTexture=2048: imported textures larger than this get MaxTextureSize = 2048 (video memory), the source stays
 		if (Manifest.IsEmpty() == Folder.IsEmpty() || (!Folder.IsEmpty() && !Dest.StartsWith(TEXT("/Game"))))
 		{
 			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=ImportAssets (-Manifest=<file.tsv> | -Folder=<dir> -Dest=</Game/Folder>) [-Prefix=<text>] [-Ext=wav,mp3,...] [-Recursive] [-Replace] [-DryRun] [-Report=<file.tsv>]"));
@@ -163,6 +168,7 @@ namespace
 		{
 			if (!FPaths::FileExists(Item.Source)) { UE_LOG(LogHtsWorldGen, Warning, TEXT("import: missing file %s"), *Item.Source); ++Missing; continue; }
 			if (Item.Kind.IsEmpty()) { UE_LOG(LogHtsWorldGen, Warning, TEXT("import: unknown file type %s"), *Item.Source); ++Missing; continue; }
+			if (Item.Kind == TEXT("font")) { UE_LOG(LogHtsWorldGen, Warning, TEXT("import: fonts need the editor (the font factory needs Slate): skipped %s"), *Item.Source); ++Missing; continue; }
 			if (Item.Name.IsEmpty())
 			{
 				const FString Pre = bHasPrefix ? Prefix : (Item.Kind == TEXT("audio") ? FString(TEXT("SW_")) : FString());
@@ -184,6 +190,7 @@ namespace
 
 		IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 		UFbxImportUI* FbxOptions = nullptr;
+		UFbxImportUI* FbxSkeletalOptions = nullptr;
 		TArray<FString> Report;
 		TArray<UPackage*> ToSave;
 		int32 Ok = 0, Failed = 0;
@@ -206,8 +213,13 @@ namespace
 				Task->bAsync = false;
 				if (Todo[I].Kind == TEXT("fbx"))
 				{
-					if (!FbxOptions) FbxOptions = MakeFbxOptions();
+					if (!FbxOptions) FbxOptions = MakeFbxOptions(false);
 					Task->Options = FbxOptions;
+				}
+				else if (Todo[I].Kind == TEXT("skeletal"))
+				{
+					if (!FbxSkeletalOptions) FbxSkeletalOptions = MakeFbxOptions(true);
+					Task->Options = FbxSkeletalOptions;
 				}
 				Tasks.Add(Task);
 			}
@@ -229,7 +241,7 @@ namespace
 				{
 					if (USoundWave* Wave = Cast<USoundWave>(Object))
 					{
-						Info += FString::Printf(TEXT("duration=%.2f s channels=%d rate=%d "), Wave->Duration, Wave->NumChannels, Wave->GetSampleRateForCurrentPlatform() > 0 ? static_cast<int32>(Wave->GetSampleRateForCurrentPlatform()) : 0);
+						Info += FString::Printf(TEXT("duration=%.2f s channels=%d rate=%d "), Wave->Duration, static_cast<int32>(Wave->NumChannels), static_cast<int32>(Wave->GetSampleRateForCurrentPlatform()));
 						if (Wave->GetName().Contains(TEXT("loop"), ESearchCase::IgnoreCase) && !Wave->bLooping)
 						{
 							Wave->bLooping = true;
@@ -237,6 +249,22 @@ namespace
 							ToSave.AddUnique(Wave->GetOutermost());
 							Info += TEXT("looping=true ");
 						}
+					}
+					else if (UTexture2D* Texture = Cast<UTexture2D>(Object))
+					{
+						const int32 Size = FMath::Max(Texture->Source.GetSizeX(), Texture->Source.GetSizeY());
+						Info += FString::Printf(TEXT("texture %d px; "), Size);
+						if (MaxTexture > 0 && Size > MaxTexture && Texture->MaxTextureSize != MaxTexture)
+						{
+							Texture->MaxTextureSize = MaxTexture;
+							Texture->MarkPackageDirty();
+							ToSave.AddUnique(Texture->GetOutermost());
+							Info += FString::Printf(TEXT("MaxTextureSize=%d; "), MaxTexture);
+						}
+					}
+					else if (USkeletalMesh* Skeletal = Cast<USkeletalMesh>(Object))
+					{
+						Info += FString::Printf(TEXT("%s: skeletal mesh, %d bones; "), *Skeletal->GetName(), Skeletal->GetRefSkeleton().GetNum());
 					}
 					else if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object))
 					{

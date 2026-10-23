@@ -11,6 +11,9 @@ Entries are valid from the moment the asset is in a shipped build; an asset that
 ## Licence text must ship with the file
 - Rajdhani (Indian Type Foundry), Teko, Noto Sans Devanagari, Noto Sans: SIL Open Font License 1.1 (OFL.txt next to each font in the Unity project).
 
+## Cleared by the producer
+- Producer's audio drop (`D:\HimalayanTruckSim_UE\audio`, 10 MP3 truck sounds, 2026-10-23): cleared by the producer 2026-10-23; source / plan details not recorded. The names `freesound_community-...-NNNN`, `audley_fergine-truck-horn-2-280800` and `universfield-truck-horn-153263` look like Pixabay uploads (source page not confirmed); the two `ElevenLabs_*` files are AI-generated (plan not stated: the producer's own responsibility).
+
 ## Not required, listed for traceability
 - Poly Haven textures, rock models and HDRIs (asphalt, gravel road, road damaged, rock face, rocky terrain, snow, mud, forest ground, boulders; 6 HDRIs), https://polyhaven.com, CC0.
 - ambientCG `Asphalt024A` road material, https://ambientcg.com, CC0 (source taken from the file naming; no licence file was kept).

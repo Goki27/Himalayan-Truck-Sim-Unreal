@@ -59,6 +59,7 @@ ForKaram: result of the comparison by file name + size against every other sourc
 | K09 | D:\HimalayanTruckSim_UE\ForKaram_Assets.7z (3.1 GB) | 7z archive | 3.2 GB (1,813 files) | - | dup | **SKIP: duplicate** | 1,813 entries = the folder above compressed (listed with `7z l`, read only). |
 | K10 | D:\HimalayanTruckSim_UE\HimalayanTruckSim.7z (26.5 GB) | 7z archive of the Unreal project (2026-10-19 00:44) | 26.5 GB (22,951 files) | n/a | dup | **SKIP: backup** | Snapshot of the project with `.git`, `Content` (incl. packs that are now in `_quarantine`), `Data`, `Plugins/RoadBuilder`. Listed read only: no asset in it that is not in the project or in `_quarantine\2026-10-23` (CitySampleVehicles, StylizedBridge, PN_*, Street_Props_Pack_V1 ...). Kept as the producer's backup; not unpacked. |
 | V01 | D:\HimalayanTruckSim_UE\VehicleVarietyPackVolume2 (UE 5.8 project, added by the producer 2026-10-23) | Chaos vehicles (4 skeletal meshes, 88 textures) | 1.4 GB (160 files) | Epic marketplace free pack (Vehicle Variety Pack Volume 2); no licence file in the folder: treated as Epic content, Unreal products only (CREDITS.md); producer to confirm | yes | **DONE (migrated 2026-10-23)** | Copied into Content/VehicleVarietyVol2 (no Maps), loaded and compiled: 0 errors. One LOD, 4096 textures, Western look: scan and role table in `VEHICLE_INVENTORY.md`. |
+| P01 | D:\HimalayanTruckSim_UE\audio (producer drop 2026-10-23 19:44, rescanned every 30-40 min) | audio (10 MP3 truck sounds: 2 horns, 2 gear changes, idle 34 s, brakes 28 s, stall, truck passing, reverse beeper, starting) | 2.6 MB (10 files) | cleared by the producer 2026-10-23; source / plan details not recorded (names look like Pixabay uploads; 2 files AI-generated, ElevenLabs) | no | **IMPORT (drop)** | Import with the C++ importer: `-Folder=D:/HimalayanTruckSim_UE/audio -Dest=/Game/HimalayanTruckSim/Audio/ProducerDrop` (section 8). Originals stay where they are. |
 
 ## 3. Old Unity project, our own folder `_MAIN_DoNotDelete\HimalayanTruckSim`
 
@@ -158,19 +159,27 @@ Licence text taken from each pack's LICENSE.txt / README where one exists, else 
 - **Real brands** in geometry or textures (Indian cars, vans, ZIL, Scania, M725, road roller lettering, soft-drink fridge): game names are generic; logos are removed per asset before any public shot (`TRAFFIC_BRAND_AUDIT.md`).
 - **Not used because of source or licence:** WorldBLD zip (N02, source unconfirmed), RVP audio (mixed Freesound), Pixabay-pattern gravel clip (T03, imported but flagged). Nothing cracked or pirated was found in these folders (no `.exe`, no `Setup`, no loader; the old cracked packs of 2026-10-18 are gone).
 
-## 8. Import batches (editor windows)
+## 8. Import batches (headless C++ importer, since the producer's rule of 2026-10-23 20:25: no Python, no editor scripts)
 
-Each batch: Interchange import in the live editor, save after each sub-batch, missing references from our content must not grow (baseline 10), `scratch/viewport_refresh.sh` at the end. Texture cap: `MaxTextureSize` 2048 for props, vehicles and vegetation, 4096 for road / ground sets; normal maps with NormalMap compression, roughness / AO / displacement linear. Every imported asset is checked (models and textures: `Tools/uecapture.py` screenshot into an absolute folder and a look at it; audio: import log, duration, loop points) and marked keep / remove in section 9.
+Batches 1 and 2 were imported through the editor on 2026-10-23 (before that rule). **Everything else goes through the C++ task `ImportAssets` of the HtsWorldGen commandlet** (`Plugins/HtsWorldGen/Source/HtsWorldGenEditor/Private/HtsImportAssetsCommand.cpp`): no editor window needed, the editor must be closed (the project is opened by the commandlet), every asset is saved right after its import, one log line per file, a report file, existing assets are skipped unless `-Replace`, `-DryRun` lists what would be imported.
 
-| Batch | What | Rows | Size on disk | Content path | Estimated window |
+```
+UnrealEditor-Cmd.exe D:/HimalayanTruckSim_UE/HimalayanTruckSim/HimalayanTruckSim.uproject -run=HtsWorldGen -Task=ImportAssets -Manifest=D:/HimalayanTruckSim_UE/assets/unity_import/manifests/import_b3.tsv -Report=D:/HimalayanTruckSim_UE/scratch/import_b3.tsv -unattended -nosplash -nullrhi -Multiprocess
+UnrealEditor-Cmd.exe ... -run=HtsWorldGen -Task=ImportAssets -Folder=D:/HimalayanTruckSim_UE/audio -Dest=/Game/HimalayanTruckSim/Audio/ProducerDrop -unattended -nosplash -nullrhi -Multiprocess
+```
+Options: `-Manifest=<tsv>` (source file, tab, /Game folder [, name, kind]) or `-Folder=<dir> -Dest=</Game/..>` with `-Recursive`, `-Ext=wav,mp3`, `-Prefix=` (audio gets `SW_` by default). FBX models become separate static meshes without combine, collision, lightmap UVs or Nanite (the way the Unity trucks were imported; kind `skeletal` in a manifest imports a rigged FBX as skeletal mesh); the log gives triangles, LODs and size of every mesh. Fonts are NOT imported by the task (the font factory needs Slate and crashes in a commandlet): the 9 fonts are already in from the editor run. In Git Bash set `MSYS2_ARG_CONV_EXCL=*` first, or `-Dest=/Game/...` is rewritten into a Windows path.
+Manifests for batches 3-7: `assets\unity_import\manifests\import_b<n>.tsv` (generated from the copy manifests by `scratch\asset_migration\make_import_manifests.sh`). Texture caps: add `-MaxTexture=2048` (batches 3, 4, 7: props, vehicles, vegetation) or `-MaxTexture=4096` (batch 5: road and ground sets; the source size stays, only `MaxTextureSize` is set). Not done by the importer, still by hand afterwards: vehicle materials (the traffic FBX carry geometry only), looking at every imported asset and marking keep / remove in section 9.
+
+| Batch | What | Rows | Size on disk | Content path | State |
 |---|---|---|---|---|---|
-| 1 | Audio (DONE 2026-10-23) | B09, T01, T02, T03, E03 | 456 MB (303 files) | `Content/HimalayanTruckSim/Audio/<group>` | 10-15 min |
-| 2 | UI, fonts, small own textures (DONE 2026-10-23) | B07, B10, T17, T18, T26, E05, E06 | 11 MB (2,002 files) | `Content/HimalayanTruckSim/Textures/<set>`; `Content/HimalayanTruckSim/UI/Fonts`; `Content/HimalayanTruckSim/UI/Sprites` | 10 min |
-| 3 | Trailers + traffic vehicles | B02, B03, T28, T29, T30, T31, T32, T33, T34 | 1.0 GB (388 files) | `Content/HimalayanTruckSim/Vehicles/{Trailers,Traffic,Sources}` | 40-60 min (materials by hand) |
-| 4 | Props: fuel station, road works, rocks, bridges | T07, T10, T11, T12, T14, T15, T20, T21, T22 | 2.2 GB (851 files) | `Content/HimalayanTruckSim/Props/<pack>` | 30-45 min |
-| 5 | Road / ground textures, HDRIs | N07, N08, N09, T23, T24 | 3.5 GB (111 files) | `Content/HimalayanTruckSim/Textures/<set>` | 30-40 min |
-| 6 | Character, warehouse, small Indian props | N06, N16, N17 | 510 MB (70 files) | `Content/HimalayanTruckSim/Characters/<name>`; `Content/HimalayanTruckSim/Indian/Village`; `Content/HimalayanTruckSim/Props/<pack>` | 20-30 min |
-| 7 | Vegetation, mud sets, 4x4 truck (low priority) | T04, T05, T06, T09, T25, T35 | 2.3 GB (523 files) | `Content/HimalayanTruckSim/Props/Environment/<pack>`; `Content/HimalayanTruckSim/Textures/<set>`; `Content/HimalayanTruckSim/Vehicles/{Trailers,Traffic,Sources}` | 30-45 min |
+| 1 | Audio | B09, T01, T02, T03, E03 | 456 MB (303 files) | `Content/HimalayanTruckSim/Audio/{Raw,Impacts,UI,Ambience}` | DONE 2026-10-23 (editor) |
+| 2 | UI, fonts, small own textures | B07, B10, T17, T18, T26, E05, E06 | 11 MB | `Content/HimalayanTruckSim/UI/{Sprites,Fonts}`, `Textures/Own` | DONE 2026-10-23 (editor) |
+| 3 | Trailers + traffic vehicles | B02, B03, T28-T34 | 1.0 GB (`import_b3.tsv`, 133 files) | `Content/HimalayanTruckSim/Vehicles/{Trailers,Traffic,Sources}` | importer ready; run after the rebuild |
+| 4 | Props: fuel station, road works, rocks, bridges | T07, T10, T11, T12, T14, T15, T20, T21, T22 | 2.2 GB (`import_b4.tsv`) | `Content/HimalayanTruckSim/Props/<pack>` | importer ready |
+| 5 | Road / ground textures, HDRIs | N07, N08, N09, T23, T24 | 3.5 GB (`import_b5.tsv`) | `Content/HimalayanTruckSim/Textures/<set>` | importer ready (8K sets: set the caps afterwards) |
+| 6 | Character, warehouse, small Indian props | N06, N16, N17 | 510 MB (`import_b6.tsv`) | `Characters/<name>`, `Indian/Village`, `Props/<pack>` | importer ready (the character FBX is listed with kind `skeletal`: skeletal mesh + skeleton; its animations are not imported) |
+| 7 | Vegetation, mud sets, 4x4 truck (low priority) | T04, T05, T06, T09, T25, T35 | 2.3 GB (`import_b7.tsv`) | `Props/Environment/<pack>`, `Textures/<set>`, `Vehicles/Sources` | importer ready |
+| drop | Producer's audio drop `D:\HimalayanTruckSim_UE\audio` (10 MP3 truck sounds, rescanned every 30-40 min: he keeps adding) | P01 | 2.6 MB | `Content/HimalayanTruckSim/Audio/ProducerDrop` | importer ready (`-Folder` command above) |
 
 Copies on disk: `assets\unity_import\<type>\<name>\` (manifests: `assets\unity_import\<type>\MANIFEST.tsv`); audio in `assets\audio\unity_set\{raw, ThirdParty, archive_nature}` next to the driving session's Derived loops (manifest `assets\unity_import\audio\MANIFEST.tsv`).
 
