@@ -21,11 +21,11 @@ namespace
 		V3 Cog;
 	};
 
-	Truck MakeTruck(bool bLaden, bool bAbs = true)
+	Truck MakeTruck(bool bLaden, bool bAbs = true, bool bFeel = true)
 	{
 		Truck T;
 		T.S = MakeKrazSpec(true);
-		ApplyFeel(T.S, FeelProfile());
+		if (bFeel) ApplyFeel(T.S, FeelProfile());
 		T.S.bABS = bAbs;
 		T.S.BrakeRefMass = 27200.0;       // the brakes are sized for the laden truck
 		T.Cog = CogFromFrontShare(T.S, 0.37, 1.25);
@@ -525,4 +525,78 @@ HTS_TEST(Realism_Diff_Lock_On_Split_Mu)
 		if (bLock) HTS_BAND("locked: distance climbed in 25 s (m)", R.B.Origin.X, 20.0, 60.0);
 		else HTS_BAND("open: distance climbed in 25 s (m): the truck rolls back and turns round, it does not climb", R.B.Origin.X, -200.0, 5.0);
 	}
+}
+
+HTS_TEST(Realism_Gear_Ratios)
+{
+	// a nine-speed truck box: a step of 1.2-1.5 between neighbours (below that the box is too close for the weight, above it the revs fall too far at a shift), a span of 12-18 from first to ninth
+	const Spec S = MakeTruck(true).S;
+	for (size_t G = 1; G < S.GearRatios.size(); ++G)
+	{
+		const double Step = S.GearRatios[G - 1] / S.GearRatios[G];
+		HTS_CHECK_MSG(Step >= 1.2 && Step <= 1.5, "gear " + HtsTest::Show(G) + " to " + HtsTest::Show(G + 1) + ": step " + HtsTest::Show(Step) + " outside 1.2 .. 1.5");
+	}
+	HTS_BAND("span of the box, first / last", S.GearRatios.front() / S.GearRatios.back(), 12.0, 18.0);
+	// the speed at the redline of the top gear stays above the governor (the truck can reach it) and under 130 km/h (it is a truck)
+	const double TopKmh = S.RedlineRpm * RpmToRad / (S.GearRatios.back() * S.FinalDrive) * S.DriveRadius * 3.6;
+	HTS_BAND("speed at the redline in the top gear (km/h)", TopKmh, S.GovernorKmh, 130.0);
+}
+
+HTS_TEST(Realism_Axle_Loads)
+{
+	// the lever rule of the sim against the axle loads a 6x4 flatbed is registered for: the steered axle carries 32-45 % of the empty truck and at least 20 % of the laden one (the steering needs the grip), at most 7.5 t
+	for (const bool bLaden : { false, true })
+	{
+		const Truck T = MakeTruck(bLaden);
+		Terrain G = FlatGround();
+		Rig R;
+		Init(R, T, G);
+		R.In.bParkingBrake = true; R.Run(2.0);
+		double Front = 0.0, Sum = 0.0;
+		const auto& W = R.Veh->Output().Wheels;
+		for (size_t I = 0; I < W.size(); ++I) { Sum += W[I].Load; if (I < 2) Front += W[I].Load; }
+		HTS_BAND(bLaden ? "laden: steered axle share of the weight" : "empty: steered axle share of the weight", Front / Sum, bLaden ? 0.20 : 0.32, bLaden ? 0.30 : 0.45);
+		HTS_BAND(bLaden ? "laden: steered axle load (t)" : "empty: steered axle load (t)", Front / Gravity * 1e-3, 3.5, 7.5);
+		HTS_BAND(bLaden ? "laden: sum of the wheel loads / weight" : "empty: sum of the wheel loads / weight", Sum / (T.Mass * Gravity), 0.98, 1.02);
+	}
+}
+
+namespace
+{
+	/** Roll angle per g in a steady turn on a 45 m circle at about 8.5 m/s. */
+	double RollGradient(const Truck& T, double& LatG)
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		Init(R, T, G);
+		R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
+		constexpr double Radius = 45.0;
+		const double Steer = std::atan(T.S.SteerWheelbase / Radius) / Deg2Rad(T.S.Axles[0].MaxSteerDeg);
+		R.B.V = V3(8.0, 0.0, 0.0); R.Veh->OnTeleport(8.0);
+		for (int I = 0; I < 120 * 25; ++I)
+		{
+			R.In.Throttle = Clamp(0.35 + 0.5 * (8.5 - R.SpeedMs()), 0.0, 1.0);
+			R.In.Steer = I > 120 * 3 ? Steer : 0.0;
+			R.Step();
+		}
+		LatG = R.SpeedMs() * std::fabs(R.B.W.Z) / Gravity;
+		return std::fabs(R.RollDeg()) / std::max(0.01, LatG);
+	}
+}
+
+HTS_TEST(Realism_Roll_Gradient_And_Tyre_Load_Sensitivity)
+{
+	// the body of a truck with leaf springs and anti-roll bars rolls 3-8 degrees per g of lateral acceleration in a steady turn. The feel profile of the game halves the anti-roll bars and lengthens the travel
+	// on purpose (the Unity truck the producer liked rolled with the lateral acceleration); it costs realism: the band for the game is wider and the asset's own suspension is the proof of the model
+	double GAsset = 0.0, GFeel = 0.0;
+	const double Asset = RollGradient(MakeTruck(true, true, false), GAsset), Feel = RollGradient(MakeTruck(true), GFeel);
+	HTS_BAND("laden, steady turn at about 0.15 g, asset's own suspension: lateral g", GAsset, 0.10, 0.25);
+	HTS_BAND("laden, asset's own suspension: roll gradient (degrees per g)", Asset, 3.0, 8.0);
+	HTS_BAND("laden, game feel profile: roll gradient (degrees per g)", Feel, 3.0, 14.0);
+	HTS_CHECK_MSG(Feel > Asset, "the feel profile makes the body roll more, not less");
+	// load sensitivity of the tyre: the loaded outer tyres give less grip per newton; at the limit the total is a few percent lower than without it (never higher)
+	Truck NoSens = MakeTruck(true);
+	NoSens.S.LoadSensitivity = 0.0;
+	const SkidPad With = SkidPadRun(MakeTruck(true), 45.0), Without = SkidPadRun(NoSens, 45.0);
+	HTS_BAND("laden skid pad: lateral g without / with the tyre load sensitivity", Without.MaxLatG / With.MaxLatG, 1.0, 1.12);
 }
