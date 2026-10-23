@@ -1,5 +1,7 @@
 #include "Vehicle/Core/HtsVehVehicle.h"
 
+#include <algorithm>
+
 namespace HtsVeh
 {
 	namespace
@@ -37,6 +39,9 @@ namespace HtsVeh
 			const AxleSpec& A = S.Axles[W.Axle];
 			W.Inertia = S.WheelInertia * (A.TyreWidth > 0.5 ? 2.0 : 1.0);
 		}
+		AxleTemp.assign(S.Axles.size(), S.AmbientTemp);
+		AxleEff.assign(S.Axles.size(), 1.0);
+		AirBar = S.AirMaxBar;
 		Tyre.PeakSlipLong = S.TyrePeakSlipLong; Tyre.PeakSlipLat = S.TyrePeakSlipLat; Tyre.CLong = S.TyreCLong; Tyre.CLat = S.TyreCLat;
 	}
 
@@ -399,7 +404,16 @@ namespace HtsVeh
 		// ---------------------------------------------------------------- brakes: air lag, load-shared service, parking
 		const double ApplyRate = 1.0 / std::max(0.02, S.BrakeApplyTime);
 		BrakeApplied = MoveToward(BrakeApplied, BrakePedal, Dt * (BrakePedal > BrakeApplied ? ApplyRate : ApplyRate * 1.6));
-		const double ServiceTotal = BrakeApplied * S.MaxBrakeDecelG * G * Mass;
+		// air tank: the compressor fills it while the engine runs, every application drains it; a low tank weakens the brakes
+		{
+			if (S.bHasEngine) AirBar += S.AirCompressorBarPerSec * (0.6 + 0.8 * Clamp01((EngineRpm - S.IdleRpm) / std::max(1.0, S.RatedRpm - S.IdleRpm))) * Dt;
+			const double Applied = BrakePedal - LastPedalForAir;
+			if (Applied > 0.002) AirBar -= Applied * S.AirPerApplication;
+			AirBar = Clamp(AirBar, 0.0, S.AirMaxBar);
+			LastPedalForAir = BrakePedal;
+		}
+		const double AirFactor = AirBar >= S.AirWeakBar ? 1.0 : 0.25 + 0.75 * (AirBar / std::max(0.1, S.AirWeakBar));
+		const double ServiceTotal = BrakeApplied * S.MaxBrakeDecelG * G * Mass * AirFactor;
 		const double ParkingTotal = In.bParkingBrake ? S.ParkingBrakeG * G * Mass : 0.0;
 		double ParkLoad = 0.0;
 		int32_t NDrivenGrounded = 0;
@@ -443,7 +457,8 @@ namespace HtsVeh
 			Pa.Load = Wh.Load;
 			Pa.N0 = std::max(1.0, Wh.StaticLoad);
 			Pa.MuN = S.TyreGrip * Wh.Mu * Clamp(1.0 - S.LoadSensitivity * (Wh.Load / Pa.N0 - 1.0), 0.5, 1.3) * Wh.Load;
-			BrakeForce[i] = (LoadSum > 0.0 ? ServiceTotal * Wh.Load / LoadSum : 0.0) + ((A.bParkingBrake && ParkLoad > 0.0) ? ParkingTotal * Wh.Load / ParkLoad : 0.0);
+			const double Eff = S.bSlipDriveline ? AxleEff[Wh.Axle] : 1.0;           // a hot drum brakes less (fade)
+			BrakeForce[i] = (LoadSum > 0.0 ? ServiceTotal * Eff * Wh.Load / LoadSum : 0.0) + ((A.bParkingBrake && ParkLoad > 0.0) ? ParkingTotal * Wh.Load / ParkLoad : 0.0);
 		}
 
 		if (S.bSlipDriveline)
@@ -574,6 +589,23 @@ namespace HtsVeh
 
 		}
 
+		// brake heat: the work of the service brakes goes into the drums of the axle, the airflow takes it away (Unity BrakeThermalModel, per axle)
+		if (S.bSlipDriveline)
+		{
+			std::vector<double> Power(S.Axles.size(), 0.0);
+			for (int32_t i = 0; i < NW; ++i) Power[Wheels[i].Axle] += (BrakeForce[i] * (LoadSum > 0.0 ? 1.0 : 0.0)) * std::fabs(Patches[i].VLong);
+			const double CapJ = S.BrakeThermalMassKJ * 1000.0 / std::max<size_t>(1, S.Axles.size());
+			const double Airflow = std::min(0.3 + std::fabs(Speed) / (50.0 / 3.6), 3.0);
+			for (size_t a = 0; a < S.Axles.size(); ++a)
+			{
+				const double Heat = Power[a] / CapJ;
+				const double Cool = S.BrakeCooling * Airflow * (AxleTemp[a] - S.AmbientTemp);
+				AxleTemp[a] = std::max(S.AmbientTemp, AxleTemp[a] + (Heat - Cool) * Dt);
+				const double Fade = S.FadeFullTemp <= S.FadeStartTemp ? 0.0 : Clamp01((AxleTemp[a] - S.FadeStartTemp) / (S.FadeFullTemp - S.FadeStartTemp));
+				AxleEff[a] = 1.0 - Fade * (1.0 - S.MinBrakeEffectiveness);
+			}
+		}
+
 		// aerodynamic drag at the centre of mass
 		if (S.DragArea > 0.0)
 		{
@@ -614,6 +646,9 @@ namespace HtsVeh
 		Out.AngVelLocal = R.Unrotate(Wv);
 		Out.AccelLocal = R.Unrotate(AccelW);
 		Out.ClutchSlipRpm = ClutchSlipRad / RpmToRad;
+		Out.AirBar = AirBar;
+		Out.BrakeTempMax = *std::max_element(AxleTemp.begin(), AxleTemp.end());
+		Out.BrakeEffectiveness = *std::min_element(AxleEff.begin(), AxleEff.end());
 		if (S.bSlipDriveline) Out.EngineRpm = EngineOmega / RpmToRad;
 
 		Result.Force = ForceSum;

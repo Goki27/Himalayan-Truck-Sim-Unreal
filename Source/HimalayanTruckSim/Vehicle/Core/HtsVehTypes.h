@@ -50,6 +50,10 @@ namespace HtsVeh
 		double ParkingBrakeG = 0.3;
 		int32_t EngineBrakeLevels = 3;
 		double ExhaustBrakeTorqueFraction = 0.75;
+		// brake heat (Unity BrakeThermalModel): the drums of the whole truck hold BrakeThermalMassKJ per degree, shared equally by the axles; cooling grows with the airflow
+		double BrakeThermalMassKJ = 80.0, BrakeCooling = 0.0065, AmbientTemp = 25.0, FadeStartTemp = 350.0, FadeFullTemp = 600.0, MinBrakeEffectiveness = 0.3;
+		// air tank (Unity AirBrakeModel)
+		double AirMaxBar = 8.0, AirCompressorBarPerSec = 0.15, AirPerApplication = 0.3, AirWeakBar = 3.0;
 		// trailer
 		V3 Kingpin;                   // non-zero: this is a semi-trailer, the kingpin plate underside in vehicle space
 		double SteerWheelbase = 5.0;  // steered axle to the middle of the other axles (Ackermann)
@@ -114,6 +118,9 @@ namespace HtsVeh
 		V3 AngVelLocal;               // rad/s in body axes (x roll, y pitch, z yaw) at the last step
 		V3 AccelLocal;                // m/s^2 in body axes at the last step
 		double ClutchSlipRpm = 0.0;   // engine rpm minus the rpm the wheels impose (slip driveline)
+		double BrakeTempMax = 0.0;    // hottest axle, degrees C
+		double BrakeEffectiveness = 1.0;  // of the most faded axle, 1 = cold
+		double AirBar = 0.0;
 		double WheelOmegaMax = 0.0;   // largest driven wheel angular velocity, rad/s (slip driveline)
 	};
 

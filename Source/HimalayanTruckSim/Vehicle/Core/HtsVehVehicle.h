@@ -101,6 +101,10 @@ namespace HtsVeh
 		double ClutchRamp = 1.0;        // 0..1, torque capacity after a shift
 		double ClutchSlipRad = 0.0;     // rad/s, engine minus gearbox input
 		double SlipTimer = 0.0;         // s the engaged clutch has been slipping
+		std::vector<double> AxleTemp;   // degrees C, brake drums per axle
+		std::vector<double> AxleEff;    // brake effectiveness per axle (fade)
+		double AirBar = 8.0;            // tank pressure
+		double LastPedalForAir = 0.0;
 		double EngineInertia = 8.0;
 		TyreParams Tyre;
 		double TurboBoost = 0.0;

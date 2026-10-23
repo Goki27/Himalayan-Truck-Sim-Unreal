@@ -57,6 +57,12 @@ namespace HtsVeh
 			if (Li.bDriven) ++NDrivenTotal;
 			Li.Tb = BrakeForce[i] * P.Radius;
 			if (!P.bContact) continue;
+			if (S.bABS && Li.Tb > 1.0)
+			{
+				// ABS: the brake torque falls once the slip passes the peak of the tyre curve (full at 1.1 x the peak slip, zero at 1.8 x)
+				const double K0 = (Wh.Omega * P.Radius - P.VLong) / std::max(std::fabs(P.VLong), S.TyreSlipFloor);
+				if (std::fabs(P.VLong) > 2.0 && K0 < 0.0) Li.Tb *= Clamp01(1.0 - (-K0 - 1.1 * Tyre.PeakSlipLong) / (0.7 * Tyre.PeakSlipLong));
+			}
 			Li.Vd = std::max(std::fabs(P.VLong), S.TyreSlipFloor);
 			const double Kappa = (Wh.Omega * P.Radius - P.VLong) / Li.Vd;
 			const double TanRaw = P.VLat / Li.Vd;
@@ -75,7 +81,11 @@ namespace HtsVeh
 		const double Eta = S.DrivetrainEfficiency;
 		const double PeakT = std::max(1.0, S.PeakTorqueNm);
 		const double ClutchS = S.bHasEngine && Eng.bInGear && G != 0.0 ? (S.ClutchStrength > 0.0 ? S.ClutchStrength : PeakT) : 0.0;
-		const double RpmNow = EngineOmega / RpmToRad;
+		// the clutch of an automated box closes with the revs only while the truck stands (launch); once the wheels turn the box input it is fully engaged: the engine then brakes an
+		// overrunning truck on a descent instead of being left behind at idle
+		double WpNow = 0.0;
+		for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven) WpNow += W1 * Wheels[i].Omega;
+		const double RpmNow = std::max(EngineOmega, std::fabs(G * WpNow)) / RpmToRad;
 		const double Ce = SmoothStep01(S.IdleRpm + 50.0, S.ClutchEngageRpm + 250.0, RpmNow);
 		const double TCap = S.bHasEngine && Eng.bInGear ? S.ClutchCapacity * PeakT * Ce * ClutchRamp : 0.0;
 		const double KLock = 4.0 * (Wheels.empty() ? 22.0 : Wheels[0].Inertia) / Dt;       // stiff but implicit-stable coupling of a locked differential

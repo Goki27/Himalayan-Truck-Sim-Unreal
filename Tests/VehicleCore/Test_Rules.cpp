@@ -1,0 +1,183 @@
+// Rules of the slip driveline that only a model with wheel states, brake heat and an air tank can show. Each test prints the numbers it saw.
+#include "HtsTest.h"
+#include "Harness.h"
+
+using namespace HtsVeh;
+
+namespace
+{
+	void Settle(Rig& R, double Seconds = 3.0) { R.In.bParkingBrake = true; R.Run(Seconds); R.In.bParkingBrake = false; }
+	bool Finite(const Rig& R) { return std::isfinite(R.B.Com.X) && std::isfinite(R.B.V.Size()) && std::isfinite(R.B.W.Size()) && std::isfinite(R.Veh->Output().EngineRpm); }
+
+	/** A KrAZ rig with the slip driveline and a spec tweak. */
+	void InitWith(Rig& R, const Terrain& G, const std::function<void(Spec&)>& Tweak, double X = 0.0, double Y = 0.0, double Yaw = 0.0, double CargoT = 0.0)
+	{
+		Spec S = MakeKrazSpec(true);
+		if (Tweak) Tweak(S);
+		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
+		double Mass = 12700.0;
+		if (CargoT > 0.0)
+		{
+			Cog = (Cog * 12.7 + V3(-1.85, 0, 1.9) * CargoT) / (12.7 + CargoT);
+			Mass += CargoT * 1000.0;
+		}
+		R.Init(S, Mass, Cog, G, X, Y, Yaw);
+	}
+
+	bool AnyLocked(const Rig& R) { for (const WheelOut& W : R.Veh->Output().Wheels) if (W.bLocked) return true; return false; }
+}
+
+HTS_TEST(Rule_Wheelspin_OnIce)
+{
+	Terrain G = FlatGround();
+	G.Mu = [](double, double) { return 0.15; };
+	Rig R;
+	InitWith(R, G, nullptr);
+	Settle(R, 2.0);
+	R.In.Throttle = 1.0;
+	bool bSpun = false;
+	double MaxRpm = 0.0;
+	for (int I = 0; I < 120 * 6; ++I) { R.Step(); bSpun |= R.Veh->Output().bWheelspin; MaxRpm = std::max(MaxRpm, R.Veh->Output().EngineRpm); }
+	const double V = R.SpeedMs();
+	const double Bound = 0.15 * Gravity * 6.0 * 1.3;
+	std::printf("    ice (mu 0.15), full throttle 6 s: %.1f m/s (traction limit ~%.1f), wheelspin %s, max engine rpm %.0f\n", V, 0.15 * Gravity * 6.0, bSpun ? "yes" : "no", MaxRpm);
+	HTS_CHECK(Finite(R));
+	HTS_CHECK(bSpun);
+	HTS_CHECK(V > 0.5 && V < Bound);
+	HTS_CHECK(MaxRpm < R.S.RedlineRpm + 150.0);
+}
+
+HTS_TEST(Rule_SplitMu_DiffLock)
+{
+	double Speed[2] = { 0, 0 };
+	for (int Lock = 0; Lock < 2; ++Lock)
+	{
+		Terrain G = SlopedGround(0.15);
+		G.Mu = [](double, double Y) { return Y < 0.0 ? 0.10 : 0.80; };       // left wheels on ice, right wheels dry
+		Rig R;
+		InitWith(R, G, nullptr);
+		Settle(R, 2.0);
+		R.In.Throttle = 1.0;
+		R.In.bDiffLock = Lock == 1;
+		R.In.bInterAxleLock = Lock == 1;
+		R.Run(12.0);
+		Speed[Lock] = R.SpeedMs();
+		HTS_CHECK(Finite(R));
+	}
+	std::printf("    split friction on a 15 %% climb after 12 s: open differentials %.2f m/s, locked %.2f m/s\n", Speed[0], Speed[1]);
+	HTS_CHECK(Speed[1] > Speed[0] + 1.0);
+	HTS_CHECK(Speed[1] > 1.5);
+}
+
+HTS_TEST(Rule_ABS_vs_Lock)
+{
+	double Dist[2] = { 0, 0 };
+	double LockedShare[2] = { 0, 0 };
+	for (int Abs = 0; Abs < 2; ++Abs)
+	{
+		Terrain G = FlatGround();
+		G.Mu = [](double, double) { return 0.45; };
+		Rig R;
+		InitWith(R, G, [&](Spec& S) { S.bABS = Abs == 1; S.BrakeApplyTime = 0.2; });
+		Settle(R, 2.0);
+		R.In.Throttle = 1.0;
+		while (R.SpeedMs() < 14.0 && R.Time < 60.0) R.Step();
+		R.In.Throttle = 0.0; R.In.Brake = 1.0;
+		const V3 P0 = R.B.Origin;
+		const double T0 = R.Time;
+		int Steps = 0, LockedSteps = 0;
+		while (R.SpeedMs() > 3.0 && R.Time < T0 + 20.0) { R.Step(); ++Steps; LockedSteps += AnyLocked(R) ? 1 : 0; }
+		LockedShare[Abs] = Steps > 0 ? static_cast<double>(LockedSteps) / Steps : 0.0;
+		while (R.SpeedMs() > 0.3 && R.Time < T0 + 20.0) R.Step();
+		Dist[Abs] = (R.B.Origin - P0).Size();
+		HTS_CHECK(Finite(R));
+	}
+	std::printf("    full braking from 14 m/s on wet road (mu 0.45): without ABS %.1f m (a wheel locked %.0f %% of the time), with ABS %.1f m (%.0f %%)\n", Dist[0], 100 * LockedShare[0], Dist[1], 100 * LockedShare[1]);
+	HTS_CHECK(LockedShare[0] > 0.15);
+	HTS_CHECK(LockedShare[1] < 0.2);
+	HTS_CHECK(Dist[1] < Dist[0] * 0.98);
+	HTS_CHECK(Dist[1] > 14.0 * 14.0 / (2.0 * 0.45 * Gravity) * 0.8);        // not shorter than physics allows (v^2 / 2 mu g, with a margin)
+}
+
+HTS_TEST(Rule_EngineBrake_Descent)
+{
+	Terrain G = SlopedGround(-0.10);
+	Rig R;
+	InitWith(R, G, nullptr);
+	Settle(R, 2.0);
+	R.In.bAutomatic = false;
+	R.In.ForceGear = 3;
+	R.In.EngineBrakeLevel = 3;
+	R.In.bAutoEngineBrake = false;
+	R.Step();
+	R.In.ForceGear = INT32_MIN;
+	R.Run(50.0);
+	const double V = R.SpeedMs() * 3.6;
+	std::printf("    10 %% descent, third gear, exhaust brake at level 3, no service brake: %.1f km/h after 50 s, engine %.0f rpm\n", V, R.Veh->Output().EngineRpm);
+	HTS_CHECK(Finite(R));
+	HTS_CHECK(V > 5.0 && V < 45.0);
+	HTS_CHECK(R.Veh->Output().EngineRpm < R.S.RedlineRpm + 100.0);
+}
+
+HTS_TEST(Rule_BrakeFade_LongDescent)
+{
+	Terrain G = SlopedGround(-0.10);
+	Rig R;
+	InitWith(R, G, nullptr, 0, 0, 0, 14.5);
+	Settle(R, 2.0);
+	R.In.bAutomatic = false;
+	R.In.ForceGear = 6;                                    // too tall for the slope: the service brake has to do the work
+	R.In.EngineBrakeLevel = 0;
+	R.In.bAutoEngineBrake = false;
+	R.Step();
+	R.In.ForceGear = INT32_MIN;
+	R.In.Throttle = 1.0;
+	while (R.SpeedMs() < 9.0 && R.Time < 60.0) R.Step();
+	R.In.Throttle = 0.0;
+	// the driver holds 9 m/s with the brake pedal alone (a slow integrator): the pedal he needs shows the fade
+	double Pedal = 0.25, Pedal10 = 0.0, Pedal240 = 0.0, T240 = 0.0, E240 = 1.0, Vmin = 99, Vmax = 0;
+	for (int I = 0; I < 120 * 400; ++I)
+	{
+		R.In.Brake = Pedal;
+		R.Step();
+		Pedal = Clamp(Pedal + (R.SpeedMs() - 9.0) * 0.02 / 120.0, 0.0, 1.0);
+		if (I == 120 * 10) Pedal10 = Pedal;
+		if (I > 120 * 20) { Vmin = std::min(Vmin, R.SpeedMs()); Vmax = std::max(Vmax, R.SpeedMs()); }
+	}
+	Pedal240 = Pedal; T240 = R.Veh->Output().BrakeTempMax; E240 = R.Veh->Output().BrakeEffectiveness;
+	const VehicleOut& O = R.Veh->Output();
+	std::printf("    laden 10 %% descent, gear 6, 9 m/s held with the service brake: pedal %.2f at 10 s, %.2f at 400 s; drums %.0f C, effectiveness %.2f, speed %.1f-%.1f m/s, air %.1f bar\n", Pedal10, Pedal240, T240, E240, Vmin, Vmax, O.AirBar);
+	HTS_CHECK(Finite(R));
+	HTS_CHECK(T240 > 300.0);
+	HTS_CHECK(E240 < 0.85);
+	HTS_CHECK(Pedal240 > Pedal10 * 1.2);                   // he has to press harder as the drums heat
+	HTS_CHECK(O.AirBar > 3.0);
+}
+
+HTS_TEST(Rule_Air_Pumping)
+{
+	Terrain G = FlatGround();
+	Rig R;
+	InitWith(R, G, [](Spec& S) { S.AirCompressorBarPerSec = 0.0; });
+	R.In.bAutomatic = false;
+	Settle(R, 1.0);
+	const double Air0 = R.Veh->Output().AirBar;
+	for (int K = 0; K < 14; ++K)
+	{
+		R.In.Brake = 1.0; R.Run(0.5);
+		R.In.Brake = 0.0; R.Run(0.5);
+	}
+	const double Air1 = R.Veh->Output().AirBar;
+	std::printf("    14 full brake applications without the compressor: tank %.1f -> %.1f bar\n", Air0, Air1);
+	HTS_CHECK(Air1 < Air0 - 3.0);
+	HTS_CHECK(Air1 >= 0.0);
+	// the compressor fills it again
+	Rig R2;
+	InitWith(R2, G, nullptr);
+	R2.In.bAutomatic = false;
+	R2.In.bParkingBrake = true;
+	for (int K = 0; K < 14; ++K) { R2.In.Brake = 1.0; R2.Run(0.5); R2.In.Brake = 0.0; R2.Run(0.5); }
+	const double Low = R2.Veh->Output().AirBar;
+	R2.Run(30.0);
+	HTS_CHECK(R2.Veh->Output().AirBar > Low);
+}
