@@ -1,0 +1,21 @@
+[
+  {"name": "Kargil (hub of the west, 2,676 m)", "lat": 34.5593, "lon": 76.1256, "role": "anchor", "osm": "node 245775021"},
+  {"name": "Mulbekh", "lat": 34.3795, "lon": 76.3689, "role": "target", "osm": "node 342118189"},
+  {"name": "Lamayuru", "lat": 34.2827, "lon": 76.7740, "role": "target", "osm": "node 245774824"},
+  {"name": "Khaltse", "lat": 34.3227, "lon": 76.8819, "role": "target", "osm": "node 912969933"},
+  {"name": "Alchi", "lat": 34.2236, "lon": 77.1741, "role": "target", "osm": "node 3864346257"},
+  {"name": "Leh (3,500 m)", "lat": 34.1642, "lon": 77.5848, "role": "target", "osm": "node 245774579"},
+  {"name": "Khardung La (5,359 m)", "lat": 34.2787, "lon": 77.6047, "role": "target", "osm": "node 2592572318"},
+  {"name": "Diskit (Nubra)", "lat": 34.5512, "lon": 77.5507, "role": "target", "osm": "node 342116571"},
+  {"name": "Hunder (Nubra)", "lat": 34.4930, "lon": 77.4329, "role": "target", "osm": "node 489448423"},
+  {"name": "Turtuk (north end of Nubra)", "lat": 34.8447, "lon": 76.8280, "role": "target", "osm": "node 1290521112"},
+  {"name": "Chang La (5,383 m)", "lat": 34.0472, "lon": 77.9304, "role": "target", "osm": "node 1696732846"},
+  {"name": "Tangtse", "lat": 34.0301, "lon": 78.1677, "role": "target", "osm": "node 342114844"},
+  {"name": "Spangmik (Pangong Lake)", "lat": 33.9077, "lon": 78.4573, "role": "target", "osm": "node 342114930"},
+  {"name": "Merak (Pangong Lake, south shore)", "lat": 33.8002, "lon": 78.5906, "role": "target", "osm": "node 3720122027"},
+  {"name": "Upshi", "lat": 33.8302, "lon": 77.8136, "role": "target", "osm": "node 3345469363"},
+  {"name": "Tanglang La (5,328 m)", "lat": 33.5078, "lon": 77.7699, "role": "target", "osm": "node 582892991"},
+  {"name": "Sarchu (Manali-Leh road, south end in this map)", "lat": 32.9068, "lon": 77.5827, "role": "target", "osm": "node 342116389"},
+  {"name": "Hanle (east end)", "lat": 32.7715, "lon": 78.9832, "role": "target", "osm": "node 787115869"},
+  {"name": "Padum (Zanskar)", "lat": 33.4691, "lon": 76.8782, "role": "target", "osm": "node 245773925"}
+]

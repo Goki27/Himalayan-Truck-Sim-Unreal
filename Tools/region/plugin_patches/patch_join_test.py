@@ -69,7 +69,7 @@ HTS_SCENARIO(join_other_ref_left_alone)
 	AddRoad(Sc, 3, 4, 5.4, Line(FVector2d(-60, 0), FVector2d(-60, 100)));
 	AddRoad(Sc, 4, 4, 5.4, Line(FVector2d(50, 0), FVector2d(50, -100)));
 	Road(Sc, 1).Ref = TEXT("NH9"); Road(Sc, 2).Ref = TEXT("NH7");
-	Sc.AllowFail = { TEXT("N06"), TEXT("N08"), TEXT("P02"), TEXT("G01"), TEXT("G03"), TEXT("N21"), TEXT("N05"), TEXT("N19"), TEXT("N12") };
+	Sc.AllowFail = { TEXT("N06"), TEXT("N08"), TEXT("P02"), TEXT("G01"), TEXT("G03"), TEXT("N21"), TEXT("N05"), TEXT("N19"), TEXT("N12"), TEXT("N29") };       // (N29, one connected network of main roads, is the point of this scenario: two numbers that are NOT joined)
 	Sc.Tweak = [](FHtsGenerateOptions& O) { O.Mesher.bJoinPieces = true; };
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
 	{

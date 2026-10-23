@@ -25,7 +25,7 @@ def block(late):
         ]
     L += [
         '\tFHtsLinkOptions J = Options.Link;',
-        '\tJ.bForeignOnly = true; J.bTerminalRefEnds = true; J.bDeckEnds = false; J.bOnlyDecks = false; J.SkipDestinations = nullptr; J.Passes = 4;',
+        '\tJ.bForeignOnly = true; J.bTerminalRefEnds = true; J.bDeckEnds = true; J.bOnlyDecks = false; J.SkipDestinations = nullptr; J.Passes = 4; J.SameRefGapM = 60.0; J.CloseScale = 0.5;',
         '\tJ.bRefuseAnyCrossing = %s; J.Water = %s;' % (('true', 'Options.Water') if late else ('false', 'nullptr')),
         '\tconst double JoinReachM[6] = { %s };' % ('300.0, 300.0, 240.0, 150.0, 120.0, 120.0' if late else '250.0, 250.0, 200.0, 150.0, 120.0, 120.0'),
         '\tfor (int32 c = 0; c < 6; ++c) J.ReachM[c] = FMath::Max(J.ReachM[c], JoinReachM[c]);             // the grade limits stay those of the plain links; only a highway end that joins its own ref may be steeper (RefMaxGrade)',

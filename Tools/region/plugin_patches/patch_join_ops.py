@@ -18,7 +18,7 @@ def eol(t):
     return '\r\n' if '\r\n' in t else '\n'
 
 
-def sub_in(path, start, end, old, new):
+def sub_in(path, start, end, old, new, count=1):
     """Replace `old` by `new` (LF written, tabs as \\t) exactly once between the first `start` and the next `end` of the file."""
     t = rd(path)
     nl = eol(t)
@@ -26,7 +26,7 @@ def sub_in(path, start, end, old, new):
     a = t.index(start)
     b = t.index(end, a) if end else len(t)
     seg = t[a:b]
-    assert seg.count(old) == 1, '%s: %r found %d times' % (path, old[:70], seg.count(old))
+    assert seg.count(old) == count, '%s: %r found %d times' % (path, old[:70], seg.count(old))
     t = t[:a] + seg.replace(old, new) + t[b:]
     wr(path, t)
 
@@ -40,7 +40,8 @@ sub_in(H, 'struct HTSWORLDGENCORE_API FHtsLinkOptions', 'struct HTSWORLDGENCORE_
        "\tconst FHtsHeightField* Ground = nullptr;   // natural ground: a link keeps the height over the ground that the two roads it joins have at their ends (a straight ramp would cut through hills and float over valleys)\n};",
        "\tconst FHtsHeightField* Ground = nullptr;   // natural ground: a link keeps the height over the ground that the two roads it joins have at their ends (a straight ramp would cut through hills and float over valleys)\n"
        "\tbool bForeignOnly = false;       // the join pass (2026-10-23, regions): a link goes only to a road of ANOTHER connected piece of the network (roads that share a junction), so every link merges two pieces and none makes a loop\n"
-       "\tbool bTerminalRefEnds = false;   // ... and the end of a numbered road (class 0-2 with a ref) that meets only lanes or roads of other refs counts as a free end too: the highway does not go on there, it looks for a road of its own ref; the link is a new piece of that highway\n};")
+       "\tbool bTerminalRefEnds = false;   // ... and the end of a numbered road (class 0-2 with a ref) that meets only lanes or roads of other refs counts as a free end too: the highway does not go on there, it looks for a road of its own ref; the link is a new piece of that highway\n"
+       "\tdouble SameRefGapM = 0.0;        // ... and two ends of one highway that face each other across a gap this short are joined even inside one piece (something else, a detour of lanes, may connect them today and be pruned later)\n};")
 sub_in(H, 'struct HTSWORLDGENCORE_API FHtsLinkStats', 'struct HTSWORLDGENCORE_API FHtsWidthOptions',
        "\tint32 FreeEnds = 0, Linked = 0, RefLinked = 0, NoTarget = 0, TooSteep = 0, Crossed = 0, DeckLinked = 0;\n",
        "\tint32 FreeEnds = 0, Linked = 0, RefLinked = 0, NoTarget = 0, TooSteep = 0, Crossed = 0, DeckLinked = 0, BadAngle = 0, TerminalLinked = 0;\n")
@@ -121,7 +122,7 @@ sub_in(C, F0, F1,
 sub_in(C, F0, F1,
        "\t\t\t\t\tif (E.Cls <= 2 && T.Cls > E.Cls + 1) continue;                      // a main road ends on a road of its own kind, never on a lane\n",
        "\t\t\t\t\tif (E.Cls <= 2 && T.Cls > E.Cls + 1) continue;                      // a main road ends on a road of its own kind, never on a lane\n"
-       "\t\t\t\t\tif (Opt.bForeignOnly && Root(Sr.Road) == Root(E.Road)) continue;     // a join goes to another piece of the network only\n"
+       "\t\t\t\t\tconst bool bSamePiece = Opt.bForeignOnly && Root(Sr.Road) == Root(E.Road);     // a join goes to another piece of the network (see below: except two ends of one highway close to each other)\n"
        "\t\t\t\t\tif (E.bTerminal && !RefsShare(RefKeys[Sr.Road], E.Ref)) continue;     // a highway that does not go on looks for a road of its own ref\n")
 sub_in(C, F0, F1, "const bool bSameRef = bRefEnd && RefKeys[Sr.Road] == E.Ref;",
        "const bool bSameRef = bRefEnd && (Opt.bForeignOnly ? RefsShare(RefKeys[Sr.Road], E.Ref) : RefKeys[Sr.Road] == E.Ref);")
@@ -137,7 +138,10 @@ sub_in(C, F0, F1, "\t\t\t\telse { N.Reason = FString::Printf(TEXT(\"no road with
 sub_in(C, F0, F1,
        "\t\t\tif (UsedTarget.Contains(C.Target) || UsedFrom.Contains(E.Road) || UsedTarget.Contains(E.Road) || UsedFrom.Contains(C.Target)) continue;\n",
        "\t\t\tif (UsedTarget.Contains(C.Target) || UsedFrom.Contains(E.Road) || UsedTarget.Contains(E.Road) || UsedFrom.Contains(C.Target)) continue;\n"
-       "\t\t\tif (Opt.bForeignOnly && Root(E.Road) == Root(C.Target)) continue;          // an earlier link of this pass joined the two pieces already\n")
+       "\t\t\tif (Opt.bForeignOnly && Root(E.Road) == Root(C.Target) && !(C.bSameRef && C.D <= Opt.SameRefGapM)) continue;          // an earlier link of this pass joined the two pieces already\n")
+sub_in(C, F0, F1, "if (D > (bSameRef ? ReachMax : Reach)) continue;\n",
+       "if (D > (bSameRef ? ReachMax : Reach)) continue;\n"
+       "\t\t\t\t\tif (bSamePiece && !(bSameRef && D <= Opt.SameRefGapM)) continue;                 // (only a link to another piece merges pieces)\n")
 sub_in(C, F0, F1, "\t\t\tif (E.bDeck)\n", "\t\t\tif (E.bDeck || E.bTerminal)\n")
 sub_in(C, F0, F1, "\t\t\t\t++Stats.DeckLinked;\n", "\t\t\t\tif (E.bDeck) ++Stats.DeckLinked; else ++Stats.TerminalLinked;\n")
 sub_in(C, F0, F1, "\t\t\tUsedFrom.Add(E.Road);\n\t\t\tif (C.bRelaxed) ++Stats.RefLinked;\n",
@@ -169,3 +173,20 @@ sub_in(C, F0, F1, "\tTMap<int64, FHtsEndNote> NoteMap;                          
        "\tTArray<TPair<int32, int32>> JoinedPairs;                                // the join pass: the roads that links of earlier passes joined (uids)\n")
 sub_in(C, F0, F1, "\t\t\tif (Opt.bForeignOnly) { const int32 Ra = Root(E.Road), Rb = Root(C.Target); if (Ra != Rb) PieceOf[Ra] = Rb; }\n",
        "\t\t\tif (Opt.bForeignOnly) { JoinedPairs.Add(TPair<int32, int32>(Out.Roads[E.Road].Uid, Out.Roads[C.Target].Uid)); const int32 Ra = Root(E.Road), Rb = Root(C.Target); if (Ra != Rb) PieceOf[Ra] = Rb; }\n")
+
+# the notes of a free end accumulate in join mode (every refused candidate says why; the log of the join then shows what stopped an end)
+sub_in(C, F0, F1, "\tTArray<TPair<int32, int32>> JoinedPairs;                                // the join pass: the roads that links of earlier passes joined (uids)\n",
+       "\tTArray<TPair<int32, int32>> JoinedPairs;                                // the join pass: the roads that links of earlier passes joined (uids)\n"
+       "\tauto AddNote = [&NoteMap, &Opt](const FHtsEndNote& N)\n\t{\n"
+       "\t\tconst int64 Key = static_cast<int64>(N.Uid) * 2 + N.Side;\n"
+       "\t\tFHtsEndNote* Old = Opt.bForeignOnly ? NoteMap.Find(Key) : nullptr;\n"
+       "\t\tif (!Old) NoteMap.Add(Key, N);\n"
+       "\t\telse if (!Old->Reason.Contains(N.Reason)) Old->Reason += TEXT(\"; \") + N.Reason;\n\t};\n")
+sub_in(C, F0, F1, "NoteMap.Add(static_cast<int64>(N.Uid) * 2 + N.Side, N);", "AddNote(N);")
+sub_in(C, F0, F1, "NoteMap.Add(static_cast<int64>(Nt.Uid) * 2 + Nt.Side, Nt);", "AddNote(Nt);", 2)
+
+# the clearance a link keeps from other roads can be scaled (the join pass: highways meet lanes in crowded places, a 23 m link was refused for a lane 7 m away at 1 m difference in height)
+sub_in(H, 'struct HTSWORLDGENCORE_API FHtsLinkOptions', 'struct HTSWORLDGENCORE_API FHtsRefLinkOptions',
+       "\tdouble SameRefGapM = 0.0;",
+       "\tdouble CloseScale = 1.0;         // multiplies the clearance a link keeps from the other roads it passes (the join pass uses half: a highway meets the lanes around it in crowded places)\n\tdouble SameRefGapM = 0.0;")
+sub_in(C, F0, F1, "+ FMath::Min(Dz, 15.0)) * Soft;", "+ FMath::Min(Dz, 15.0)) * Soft * Opt.CloseScale;")

@@ -92,6 +92,23 @@
         "nepal",
         "central-zone"
       ]
+    },
+    "ladakh_zoji": {
+      "status": "proposed",
+      "center": [
+        34.2,
+        76.95
+      ],
+      "download_bbox": [
+        32.2,
+        75.1,
+        36.2,
+        80.4
+      ],
+      "pbf": [
+        "northern-zone"
+      ],
+      "note": "the Ladakh square moved 0.65 degrees west so that Zoji La (75.47 E), Dras, Sonamarg, Kargil, Leh, Khardung La, Nubra and the west of Pangong lie inside (the registered centre 77.6 E has Zoji La 41 km outside); loses Hanle and Demchok in the east"
     }
   }
 }
