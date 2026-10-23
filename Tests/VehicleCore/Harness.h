@@ -16,11 +16,12 @@ namespace HtsVeh
 	// ------------------------------------------------------------------------------------------------ ground
 	struct Terrain
 	{
+		virtual ~Terrain() = default;
 		std::function<double(double, double)> Height = [](double, double) { return 0.0; };
 		std::function<double(double, double)> Mu = [](double, double) { return 1.0; };        // extra friction multiplier on top of the surface
 		std::function<Surface(double, double)> Surf = [](double, double) { return Surface::AsphaltDry; };
 
-		V3 NormalAt(double X, double Y) const
+		virtual V3 NormalAt(double X, double Y) const
 		{
 			constexpr double E = 0.05;
 			const double Dx = (Height(X + E, Y) - Height(X - E, Y)) / (2 * E);
@@ -29,7 +30,7 @@ namespace HtsVeh
 		}
 
 		/** First hit of the segment From -> To with the surface (the segment is a near-vertical suspension trace). */
-		bool Ray(const V3& From, const V3& To, GroundHit& Out) const
+		virtual bool Ray(const V3& From, const V3& To, GroundHit& Out) const
 		{
 			const V3 D = To - From;
 			auto F = [&](double T) { const V3 P = From + D * T; return P.Z - Height(P.X, P.Y); };

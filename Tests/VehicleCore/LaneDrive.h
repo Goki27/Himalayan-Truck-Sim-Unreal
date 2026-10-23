@@ -1,0 +1,350 @@
+// Drive-through harness: lanes of the road graph (Tools/vehicles/export_lane_samples.py) as a ribbon of ground around the lane's centre line, the autopilot of the core driving a
+// truck over it at real speed through the vehicle core, and the report of what a driver would feel. Also builds synthetic lanes (straight, arc, climb, hairpin) for the tests.
+// The ground is the lane's own heights: flat across the drivable width, falling away beyond it. It does not know the mesh seams, potholes or the carve of the real level:
+// it shows what the GEOMETRY of the graph asks of a truck (bends tighter than the turning circle, grades past the traction, steps in height between stations).
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "Harness.h"
+#include "Vehicle/Core/HtsVehAutopilot.h"
+
+namespace HtsVeh
+{
+	struct Lane
+	{
+		int32_t Uid = 0, Cls = 0, Structure = 0, Dir = 1;
+		float SpeedKmh = 50.f, LaneWidth = 3.f;
+		std::string Key;
+		// stations, in the order of travel
+		std::vector<float> X, Y, Z, EL, ER, VL, VR, BL, BR, DL, DR, Curv, Grade;
+		size_t N() const { return X.size(); }
+		double Length() const
+		{
+			double L = 0.0;
+			for (size_t I = 1; I < X.size(); ++I) L += std::hypot(double(X[I] - X[I - 1]), double(Y[I] - Y[I - 1]));
+			return L;
+		}
+	};
+
+	inline bool ReadLanes(const std::string& Path, std::vector<Lane>& Out, const std::function<bool(int32_t Cls, int32_t Structure)>& Keep = nullptr)
+	{
+		std::FILE* F = std::fopen(Path.c_str(), "rb");
+		if (!F) return false;
+		char Magic[4];
+		int32_t Count = 0;
+		if (std::fread(Magic, 1, 4, F) != 4 || std::memcmp(Magic, "HLN1", 4) != 0 || std::fread(&Count, 4, 1, F) != 1) { std::fclose(F); return false; }
+		Out.reserve(Count);
+		for (int32_t I = 0; I < Count; ++I)
+		{
+			Lane L;
+			int32_t KeyLen = 0, N = 0;
+			if (std::fread(&L.Uid, 4, 1, F) != 1) break;
+			std::fread(&L.Cls, 4, 1, F); std::fread(&L.Structure, 4, 1, F); std::fread(&L.Dir, 4, 1, F);
+			std::fread(&L.SpeedKmh, 4, 1, F); std::fread(&L.LaneWidth, 4, 1, F); std::fread(&KeyLen, 4, 1, F);
+			L.Key.resize(KeyLen);
+			if (KeyLen > 0) std::fread(&L.Key[0], 1, KeyLen, F);
+			std::fread(&N, 4, 1, F);
+			std::vector<float>* Cols[] = { &L.X, &L.Y, &L.Z, &L.EL, &L.ER, &L.VL, &L.VR, &L.BL, &L.BR, &L.DL, &L.DR, &L.Curv, &L.Grade };
+			for (std::vector<float>* C : Cols) { C->resize(N); if (N > 0) std::fread(C->data(), 4, N, F); }
+			if (!Keep || Keep(L.Cls, L.Structure)) Out.push_back(std::move(L));
+		}
+		std::fclose(F);
+		return true;
+	}
+
+	/** Ground around a lane: the lane's heights across the drivable width, then falling away. */
+	class RibbonTerrain : public Terrain
+	{
+	public:
+		explicit RibbonTerrain(const Lane& InLane) : L(InLane)
+		{
+			for (size_t I = 0; I + 1 < L.N(); ++I)
+			{
+				const double X0 = std::min(L.X[I], L.X[I + 1]), X1 = std::max(L.X[I], L.X[I + 1]), Y0 = std::min(L.Y[I], L.Y[I + 1]), Y1 = std::max(L.Y[I], L.Y[I + 1]);
+				for (int Cx = Cell(X0); Cx <= Cell(X1); ++Cx)
+					for (int Cy = Cell(Y0); Cy <= Cell(Y1); ++Cy) Grid[Key(Cx, Cy)].push_back(static_cast<int>(I));
+			}
+			const Surface Surf0 = SurfaceOfRoadClass(L.Cls, L.Structure == 5);
+			Surf = [Surf0](double, double) { return Surf0; };
+			Height = [this](double X, double Y) { return Eval(X, Y).Z; };
+		}
+
+		struct Eval_t { double Z = -1000.0; double Lateral = 0.0; double T = 0.0; int Seg = -1; };
+
+		Eval_t Eval(double X, double Y) const
+		{
+			Eval_t Best;
+			double BestD = 1e18;
+			const int Cx = Cell(X), Cy = Cell(Y);
+			for (int Ring = 0; Ring <= 4 && Best.Seg < 0; ++Ring)
+			{
+				for (int Dx = -Ring; Dx <= Ring; ++Dx)
+					for (int Dy = -Ring; Dy <= Ring; ++Dy)
+					{
+						if (std::max(std::abs(Dx), std::abs(Dy)) != Ring) continue;
+						const auto It = Grid.find(Key(Cx + Dx, Cy + Dy));
+						if (It == Grid.end()) continue;
+						for (const int I : It->second)
+						{
+							const double Ax = L.X[I], Ay = L.Y[I], Bx = L.X[I + 1], By = L.Y[I + 1];
+							const double Sx = Bx - Ax, Sy = By - Ay;
+							const double Len2 = std::max(Sx * Sx + Sy * Sy, 1e-9);
+							const double TRaw = ((X - Ax) * Sx + (Y - Ay) * Sy) / Len2;
+							// beyond the two ends of the lane the ground goes on along the end segment (the truck stands partly behind the first station at the start)
+							const double T = (I == 0 && TRaw < 0.0) || (I + 2 == static_cast<int>(L.N()) && TRaw > 1.0) ? TRaw : Clamp(TRaw, 0.0, 1.0);
+							const double Px = Ax + Sx * T, Py = Ay + Sy * T;
+							const double D = std::hypot(X - Px, Y - Py);
+							if (D < BestD)
+							{
+								BestD = D;
+								Best.Seg = I; Best.T = T;
+								const double Len = std::sqrt(Len2);
+								Best.Lateral = ((X - Ax) * Sy - (Y - Ay) * Sx) / Len;          // + = left of travel (the schema's left of (dx, dy) is (dy, -dx))
+							}
+						}
+					}
+			}
+			if (Best.Seg < 0) return Best;
+			const int I = Best.Seg;
+			const double T = Best.T;
+			const double Zc = L.Z[I] + (L.Z[I + 1] - L.Z[I]) * T;
+			// height: a Gaussian blend (sigma 2.2 m by distance) of what every segment within reach says at its own nearest point, so that the ground has no step where the nearest segment of a
+			// bend jumps to the other leg of the lane (the inside of a bend folds a plain nearest-segment ribbon into a wall 0.7 m high); a segment says the height at ITS point, so the blend
+			// has no bias on a slope or at the ends of the lane
+			double WSum = 0.0, ZSum = 0.0;
+			int Seen[48], NSeen = 0;
+			for (int Dx = -1; Dx <= 1; ++Dx)
+				for (int Dy = -1; Dy <= 1; ++Dy)
+				{
+					const auto It = Grid.find(Key(Cx + Dx, Cy + Dy));
+					if (It == Grid.end()) continue;
+					for (const int J : It->second)
+					{
+						bool bDup = false;
+						for (int K = 0; K < NSeen; ++K) if (Seen[K] == J) { bDup = true; break; }
+						if (bDup) continue;
+						if (NSeen < 48) Seen[NSeen++] = J;
+						const double Ax = L.X[J], Ay = L.Y[J], Sx = L.X[J + 1] - Ax, Sy = L.Y[J + 1] - Ay;
+						const double Len2 = std::max(Sx * Sx + Sy * Sy, 1e-9);
+						const double TRaw = ((X - Ax) * Sx + (Y - Ay) * Sy) / Len2;
+						const double Tj = (J == 0 && TRaw < 0.0) || (J + 2 == static_cast<int>(L.N()) && TRaw > 1.0) ? TRaw : Clamp(TRaw, 0.0, 1.0);
+						const double D2 = (X - Ax - Sx * Tj) * (X - Ax - Sx * Tj) + (Y - Ay - Sy * Tj) * (Y - Ay - Sy * Tj);
+						if (D2 > 64.0) continue;
+						const double W = std::exp(-D2 / (2.0 * 2.2 * 2.2));
+						WSum += W; ZSum += W * (L.Z[J] + (L.Z[J + 1] - L.Z[J]) * Tj);
+					}
+				}
+			const double ZBlend = WSum > 1e-6 ? ZSum / WSum : Zc;
+			// the drivable surface is the wide side's half width; beyond it the ground falls away from the nearest point
+			const double Edge = std::max(Lerp(L.EL[I], L.EL[I + 1], T), Lerp(L.ER[I], L.ER[I + 1], T));
+			const double Out = std::fabs(Best.Lateral) - Edge;
+			Best.Z = Out <= 0.0 ? ZBlend : ZBlend - std::min(0.30 * Out, 12.0);
+			return Best;
+		}
+
+		bool Ray(const V3& From, const V3& To, GroundHit& Out) const override
+		{
+			// the suspension traces are near vertical: three secant steps on z(x, y) along the segment
+			const V3 D = To - From;
+			double T = 0.5;
+			for (int It = 0; It < 4; ++It)
+			{
+				const V3 P = From + D * T;
+				const double Zg = Height(P.X, P.Y);
+				const double Dz = D.Z;
+				if (std::fabs(Dz) < 1e-9) return false;
+				T = (Zg - From.Z) / Dz;
+				if (T < -0.05 || T > 1.05) { if (It >= 2) return false; T = Clamp(T, 0.0, 1.0); }
+			}
+			if (T < 0.0 || T > 1.0) return false;
+			const V3 P = From + D * T;
+			Out.Dist = D.Size() * T;
+			Out.Point = V3(P.X, P.Y, Height(P.X, P.Y));
+			Out.Normal = NormalAt(P.X, P.Y);
+			Out.Mu = Mu(P.X, P.Y) * SurfaceOf(Surf(P.X, P.Y)).Mu;
+			Out.RollMul = SurfaceOf(Surf(P.X, P.Y)).RollMul;
+			return true;
+		}
+
+	private:
+		const Lane& L;
+		std::unordered_map<int64_t, std::vector<int>> Grid;
+		static constexpr double CellM = 8.0;
+		static int Cell(double V) { return static_cast<int>(std::floor(V / CellM)); }
+		static int64_t Key(int Cx, int Cy) { return (static_cast<int64_t>(Cx) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(Cy)); }
+	};
+
+	// ------------------------------------------------------------------------------------------------ synthetic lanes
+	/** A lane from a polyline with a height function of the arc length; stations every 2.5 m, 7 m of drivable width each side. */
+	inline Lane MakeLane(const std::vector<V2>& Pts, const std::function<double(double)>& ZOfS, int Cls = 1, double Edge = 3.5)
+	{
+		Lane L;
+		L.Cls = Cls; L.Key = "synthetic"; L.SpeedKmh = 50.f;
+		double S = 0.0;
+		V2 Prev = Pts.front();
+		for (size_t I = 0; I < Pts.size(); ++I)
+		{
+			S += std::hypot(Pts[I].X - Prev.X, Pts[I].Y - Prev.Y);
+			Prev = Pts[I];
+			L.X.push_back(static_cast<float>(Pts[I].X)); L.Y.push_back(static_cast<float>(Pts[I].Y)); L.Z.push_back(static_cast<float>(ZOfS(S)));
+			L.EL.push_back(static_cast<float>(Edge)); L.ER.push_back(static_cast<float>(Edge)); L.VL.push_back(0.f); L.VR.push_back(0.f);
+			L.BL.push_back(0.f); L.BR.push_back(0.f); L.DL.push_back(0.f); L.DR.push_back(0.f); L.Curv.push_back(0.f); L.Grade.push_back(0.f);
+		}
+		return L;
+	}
+
+	inline std::vector<V2> StraightPts(double Len, double Step = 2.5)
+	{
+		std::vector<V2> P;
+		for (double S = 0.0; S <= Len + 1e-9; S += Step) P.push_back(V2{ S, 0.0 });
+		return P;
+	}
+
+	/** A lead-in straight, an arc of Radius turning TurnDeg to the right (+) or left (-), a lead-out straight. */
+	inline std::vector<V2> ArcPts(double Lead, double Radius, double TurnDeg, double Out, double Step = 2.5)
+	{
+		std::vector<V2> P;
+		for (double S = 0.0; S < Lead; S += Step) P.push_back(V2{ S, 0.0 });
+		const double Sign_ = TurnDeg >= 0 ? 1.0 : -1.0;
+		const double Ang = std::fabs(Deg2Rad(TurnDeg));
+		const double Cx = Lead, Cy = Sign_ * Radius;                               // centre of the arc (right turn: +y)
+		const int N = std::max(2, static_cast<int>(Radius * Ang / Step));
+		for (int I = 0; I <= N; ++I)
+		{
+			const double A = Ang * I / N;
+			P.push_back(V2{ Cx + Radius * std::sin(A), Cy - Sign_ * Radius * std::cos(A) });
+		}
+		const double Hx = std::cos(Sign_ * Ang), Hy = std::sin(Sign_ * Ang);
+		const V2 E = P.back();
+		for (double S = Step; S <= Out; S += Step) P.push_back(V2{ E.X + Hx * S, E.Y + Hy * S });
+		return P;
+	}
+
+	// ------------------------------------------------------------------------------------------------ the drive
+	struct DriveOptions
+	{
+		double CargoT = 0.0;
+		bool bSlip = true;
+		double StartSpeed = 0.0;            // m/s along the first segment (0 = standing start)
+		double MaxSeconds = 1800.0;
+		double RouteSpeed = 14.0;           // m/s cap
+		bool bTeleport = true;              // put the truck back on the route 12 m ahead after a stuck / off-road / fall
+		double Wetness = 0.0;
+	};
+
+	struct DriveResult
+	{
+		bool bFinished = false;
+		double Seconds = 0.0, Distance = 0.0, Length = 0.0;
+		double MaxSpeed = 0.0, MeanSpeed = 0.0, MaxGradePct = 0.0, MaxLateral = 0.0;
+		int Teleports = 0;
+		DriveMonitor Mon;
+		double StepMicros = 0.0;
+		int64_t Steps = 0;
+	};
+
+	inline DriveResult DriveRoute(const Terrain& T, const Lane& Ln, const DriveOptions& O)
+	{
+		DriveResult Res;
+		const size_t N = Ln.N();
+		if (N < 3) return Res;
+		std::vector<V2> Pts(N);
+		std::vector<double> Lim(N);
+		for (size_t I = 0; I < N; ++I) { Pts[I] = V2{ Ln.X[I], Ln.Y[I] }; Lim[I] = std::min<double>(O.RouteSpeed, Ln.SpeedKmh / 3.6 * 1.0 + 2.0); }
+		const Spec Sp = MakeKrazSpec(O.bSlip);
+		Rig R;
+		const double Yaw0 = std::atan2(Pts[1].Y - Pts[0].Y, Pts[1].X - Pts[0].X);
+		{
+			const V3 Cog0 = CogFromFrontShare(Sp, 0.37, 1.25);
+			double Mass = 12700.0;
+			V3 Cog = Cog0;
+			if (O.CargoT > 0.0) { Cog = (Cog0 * 12.7 + V3(-1.85, 0, 1.9) * O.CargoT) / (12.7 + O.CargoT); Mass += O.CargoT * 1000.0; }
+			R.Init(Sp, Mass, Cog, T, Pts[0].X, Pts[0].Y, Yaw0, 0.15);
+			R.Dt = 1.0 / 120.0;
+		}
+		AutopilotParams AP;
+		AP.MaxSteerRad = Deg2Rad(Sp.Axles[0].MaxSteerDeg);
+		AP.Wheelbase = Sp.SteerWheelbase;
+		AP.RouteSpeed = O.RouteSpeed;
+		Autopilot Pilot;
+		Pilot.Start(Pts, Lim, AP);
+		Res.Length = Pilot.R.Total;
+		R.In.bParkingBrake = true;
+		R.Run(1.5);                                                        // settle on the springs
+		R.In.bParkingBrake = false;
+		if (O.StartSpeed > 0.0)
+		{
+			R.B.V = R.B.R.Fwd * O.StartSpeed;
+			for (int I = 0; I < 10; ++I) { R.In.Throttle = 0.4; R.Step(); }
+		}
+		const bool Trace = std::getenv("HTS_DRIVE_TRACE") != nullptr;
+		double PrevVz = R.B.V.Z, SumV = 0.0;
+		int64_t Ticks = 0;
+		const auto T0 = std::chrono::steady_clock::now();
+		const double TStart = R.Time;
+		V3 Last = R.B.Origin;
+		for (int64_t Step = 0; R.Time - TStart < O.MaxSeconds; ++Step)
+		{
+			const VehicleOut& Out = R.Veh->Output();
+			if ((Step & 1) == 0)
+			{
+				const DriverInput D = Pilot.Update(R.B.Origin.X, R.B.Origin.Y, R.B.R.Fwd.X, R.B.R.Fwd.Y, Out.SpeedMs, 2.0 * R.Dt);
+				const int32_t Gear = R.In.ForceGear;
+				R.In = D;
+				R.In.ForceGear = Gear;
+			}
+			R.Step();
+			++Res.Steps;
+			const VehicleOut& O2 = R.Veh->Output();
+			const double Az = (R.B.V.Z - PrevVz) / R.Dt;
+			PrevVz = R.B.V.Z;
+			double Yw, Pt, Rl;
+			R.B.R.ToYawPitchRoll(Yw, Pt, Rl);
+			const double GradeDeg = Rad2Deg(std::atan(O2.GradePct * 0.01));
+			if (Trace && (Step % 60) == 0)
+				std::printf("      t %5.1f s %6.1f v %5.2f target %5.2f gear %d rpm %4.0f thr %.2f brk %.2f steer %5.2f lat %4.1f grounded %d grade %5.1f drive %6.0f\n", R.Time - TStart, Pilot.Progress, O2.SpeedMs, Pilot.TargetSpeed, O2.Gear, O2.EngineRpm,
+					R.In.Throttle, R.In.Brake, R.In.Steer, Pilot.Lateral, O2.GroundedWheels, O2.GradePct, O2.DriveN);
+			Res.MaxSpeed = std::max(Res.MaxSpeed, O2.SpeedMs);
+			Res.MaxGradePct = std::max(Res.MaxGradePct, std::fabs(O2.GradePct));
+			Res.MaxLateral = std::max(Res.MaxLateral, Pilot.Lateral);
+			SumV += std::fabs(O2.SpeedMs); ++Ticks;
+			Res.Distance += (R.B.Origin - Last).Size(); Last = R.B.Origin;
+			const int Ev = Res.Mon.Tick(R.Dt, R.Time - TStart, Az, O2.GroundedWheels, R.Veh->NumWheels(), Rad2Deg(Rl), Rad2Deg(Pt) - GradeDeg, O2.SpeedMs, Pilot.TargetSpeed,
+				Pilot.Lateral, Pilot.Progress, R.B.Origin.X, R.B.Origin.Y);
+			if (!std::isfinite(R.B.Com.X) || !std::isfinite(R.B.V.Size())) { Res.Mon.K[DriveMonitor::Fall].Count++; break; }
+			if (Ev >= 0 && O.bTeleport)
+			{
+				// put the truck back on the route 12 m ahead, upright, at rest
+				const double S = std::min(Pilot.Progress + 12.0, Pilot.R.Total - 1.0);
+				const V2 P = Pilot.R.At(S), P2 = Pilot.R.At(S + 2.0);
+				const double Yw2 = std::atan2(P2.Y - P.Y, P2.X - P.X);
+				const V3 Nrm = T.NormalAt(P.X, P.Y);
+				Mat3 Rm;
+				Rm.Up = Nrm;
+				Rm.Fwd = ProjectOnPlane(V3(std::cos(Yw2), std::sin(Yw2), 0), Nrm).Normalized();
+				Rm.Right = Cross(Rm.Up, Rm.Fwd).Normalized();
+				R.B.R = Rm;
+				R.B.Origin = V3(P.X, P.Y, T.Height(P.X, P.Y)) + Nrm * 0.25;
+				R.B.V = V3(); R.B.W = V3();
+				R.UpdateCom();
+				R.Veh->OnTeleport();
+				PrevVz = 0.0; Last = R.B.Origin;
+				++Res.Teleports;
+			}
+			if (Pilot.bDone && std::fabs(O2.SpeedMs) < 0.3) { Res.bFinished = true; break; }
+		}
+		Res.Seconds = R.Time - TStart;
+		Res.MeanSpeed = Ticks ? SumV / Ticks : 0.0;
+		const double Us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - T0).count();
+		Res.StepMicros = Res.Steps ? Us / Res.Steps : 0.0;
+		return Res;
+	}
+}

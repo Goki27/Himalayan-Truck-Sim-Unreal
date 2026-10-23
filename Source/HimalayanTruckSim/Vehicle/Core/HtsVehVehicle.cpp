@@ -1,6 +1,8 @@
 #include "Vehicle/Core/HtsVehVehicle.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 namespace HtsVeh
 {
@@ -50,6 +52,17 @@ namespace HtsVeh
 		LayoutMass = std::max(100.0, MassKg);
 		LayoutCog = CogLocal;
 		bLoadsDirty = true;
+	}
+
+	void Vehicle::OnTeleport()
+	{
+		for (Wheel& W : Wheels)
+		{
+			W.bAnchor = false; W.bHeld = false; W.SlipLat = 0.0; W.Omega = 0.0; W.bContact = false; W.Load = 0.0;
+			W.Compression = S.Axles[W.Axle].Travel * 0.5;
+		}
+		LastVel = V3();
+		ShiftTimer = 0.0; SlipTimer = 0.0;
 	}
 
 	void Vehicle::SetExternalLoad(double Newtons, double XLocal)
@@ -152,19 +165,22 @@ namespace HtsVeh
 		if (!bInterlock && Gear < NumGears && Rpm > UpRpm && Fuel > 0.05)
 		{
 			const double NextRpm = Rpm * Ratio(Gear + 1) / Ratio(Gear);
-			const double NextPull = PullAt(Gear + 1, NextRpm) * std::max(FuelSmooth, 0.35);
 			// no torque flows during the shift: on a climb the truck slows by Resist / mass for the whole shift time. The upshift is only taken when the speed that is left after the
-			// gap still lets the next gear pull (a 30 % climb in first gear used to upshift at 5 km/h, roll back during the gap, downshift, and repeat for ever)
+			// gap still keeps the engine above the downshift rpm and the next gear can pull the load from there (a 30 % climb in first gear used to upshift at 5 km/h, roll back
+			// during the gap, downshift, and repeat for ever)
 			const double LossMs = Resist / std::max(1.0, MassKg) * S.ShiftTime;
 			const double SpeedAfter = SpeedMs - LossMs;
 			const double NextRpmAfter = SpeedMs > 0.2 ? NextRpm * std::max(0.0, SpeedAfter) / SpeedMs : 0.0;
-			if (NextRpm > S.DownshiftRpm + 120.0 && NextRpmAfter > S.DownshiftRpm + 150.0 && NextPull > 1.25 * Resist + 0.03 * MassKg * G)           // headroom: the road may get steeper in the next gear's first seconds
+			const double NextPull = PullAt(Gear + 1, NextRpmAfter) * std::max(FuelSmooth, 0.35);
+			if (NextRpmAfter > S.IdleRpm * 1.3 && NextPull > 1.12 * Resist + 0.015 * MassKg * G)           // headroom: it must still accelerate after the gap
 			{
 				BeginShift(Gear + 1, SpeedMs);
 				return;
 			}
 		}
-		const bool bLugging = Rpm < S.DownshiftRpm && Gear > 1;
+		// lugging: the engine is low on revs AND cannot pull the load (a truck that is still accelerating at 970 rpm in a fresh upshift stays in the gear)
+		const bool bCanPull = PullAt(Gear, std::max(Rpm, S.IdleRpm)) * std::max(FuelSmooth, 0.35) > 1.15 * Resist + 0.02 * MassKg * G;
+		const bool bLugging = Rpm < S.DownshiftRpm && Gear > 1 && (!bCanPull || Rpm < S.IdleRpm * 1.25);
 		const bool bBrakeDown = BrakePedal > 0.1 && Rpm < S.DownshiftRpm + 200.0 && Gear > Start;
 		if (bLugging || bBrakeDown)
 		{
@@ -370,6 +386,16 @@ namespace HtsVeh
 				double Te = Combustion - Friction - Exhaust;
 				if (EngineRpm < S.IdleRpm + 30.0)        // idle governor: holds the idle against the friction and lifts a lugging engine
 					Te += Friction * Clamp((S.IdleRpm + 30.0 - EngineRpm) / 30.0, 0.0, 1.0) + Clamp((S.IdleRpm - EngineRpm) / 50.0, 0.0, 1.0) * 0.6 * S.PeakTorqueNm;
+				if (bShifting && Gear != 0)
+				{
+					// rev matching: while the clutch is open the engine control brings the engine to the speed the new gear needs, so that the clutch closes without a long slip
+					double Wp = 0.0;
+					int32_t ND = 0;
+					for (const Wheel& W : Wheels) if (S.Axles[W.Axle].bDriven) { Wp += W.Omega; ++ND; }
+					Wp = ND ? Wp / ND : 0.0;
+					const double Target = std::max(S.IdleRpm * RpmToRad, std::fabs(Rat * Wp));
+					Te = Clamp(EngineInertia / 0.15 * (Target - EngineOmega), -0.6 * S.PeakTorqueNm, 0.6 * S.PeakTorqueNm);
+				}
 				Eng.Te = Te; Eng.Ratio = Rat; Eng.bInGear = bInGear; Eng.Fuel = Fuel;
 				ClutchRamp = bShifting ? 0.0 : std::min(1.0, ClutchRamp + Dt / 0.35);
 			}

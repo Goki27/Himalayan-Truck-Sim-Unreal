@@ -1,0 +1,220 @@
+// Autopilot of the vehicle core: drives a route (a polyline of lane centre points) the way the pawn's route test does (pure pursuit on a point ahead, a speed plan from the bends and the
+// end of the route), and watches what a driver would feel (DriveMonitor: jolts, wheels in the air, roll, pitch against the road grade, stuck, off the road, a fall). Plain C++.
+// Used by the standalone harness (Tests/VehicleCore: synthetic roads, the lane graph of the whole map) and, later, by the pawn's route test so that both run the same driver.
+#pragma once
+
+#include <cmath>
+#include <vector>
+
+#include "Vehicle/Core/HtsVehTypes.h"
+
+namespace HtsVeh
+{
+	struct V2
+	{
+		double X = 0.0, Y = 0.0;
+	};
+
+	struct AutopilotParams
+	{
+		double MaxSteerRad = 0.6;       // lock of the steered axle (inner wheel), rad
+		double Wheelbase = 5.6;         // steered axle to the middle of the driven axles, m
+		double LatAccel = 2.2;          // m/s^2 the speed plan allows sideways
+		double BrakeDecel = 1.5;        // m/s^2 the speed plan brakes with
+		double RouteSpeed = 12.0;       // m/s
+		double EndMargin = 8.0;         // m before the end where the route counts as finished
+		double SteerRate = 2.5;         // steering units per second
+		double MinBendSpeed = 3.0;      // m/s
+	};
+
+	/** The route with its arc length and a speed plan (limit, bends, braking for the end). */
+	class Route
+	{
+	public:
+		std::vector<V2> P;
+		std::vector<double> S;          // arc length of every point
+		std::vector<double> Speed;      // planned speed at every point, m/s
+		double Total = 0.0;
+
+		void Build(const std::vector<V2>& Pts, const std::vector<double>& SpeedLimit, const AutopilotParams& A)
+		{
+			P = Pts;
+			const size_t N = P.size();
+			S.assign(N, 0.0);
+			for (size_t I = 1; I < N; ++I) S[I] = S[I - 1] + std::hypot(P[I].X - P[I - 1].X, P[I].Y - P[I - 1].Y);
+			Total = N ? S.back() : 0.0;
+			Speed.assign(N, A.RouteSpeed);
+			// bends: curvature from the turn over +- 3 m (a window that is short enough not to wrap round a 3 m radius hairpin), the worst of the stations within 5 m
+			std::vector<double> Kap(N, 0.0);
+			for (size_t I = 0; I < N; ++I)
+			{
+				const V2 A0 = At(S[I] - 3.0), A1 = P[I], A2 = At(S[I] + 3.0);
+				const double H0 = std::atan2(A1.Y - A0.Y, A1.X - A0.X), H1 = std::atan2(A2.Y - A1.Y, A2.X - A1.X);
+				double D = H1 - H0;
+				while (D > Pi) D -= TwoPi;
+				while (D < -Pi) D += TwoPi;
+				Kap[I] = std::fabs(D) / 6.0;
+			}
+			for (size_t I = 0; I < N; ++I)
+			{
+				double Kappa = 0.0;
+				for (size_t J = I; J < N && S[J] - S[I] <= 5.0; ++J) Kappa = std::max(Kappa, Kap[J]);
+				for (size_t J = I; J-- > 0 && S[I] - S[J] <= 5.0;) Kappa = std::max(Kappa, Kap[J]);
+				double V = I < SpeedLimit.size() ? std::min(A.RouteSpeed, SpeedLimit[I]) : A.RouteSpeed;
+				if (Kappa > 1e-4) V = std::min(V, std::max(A.MinBendSpeed, std::sqrt(A.LatAccel / Kappa)));
+				Speed[I] = V;
+			}
+			if (N) Speed[N - 1] = 0.0;
+			// braking: no point may be faster than the next one lets it be
+			for (size_t I = N; I-- > 1;)
+			{
+				const double Ds = S[I] - S[I - 1];
+				Speed[I - 1] = std::min(Speed[I - 1], std::sqrt(Speed[I] * Speed[I] + 2.0 * A.BrakeDecel * Ds));
+			}
+		}
+
+		/** Point at arc length s (clamped). */
+		V2 At(double Sq) const
+		{
+			if (P.empty()) return V2();
+			Sq = std::min(std::max(Sq, 0.0), Total);
+			size_t Lo = 0, Hi = P.size() - 1;
+			while (Hi - Lo > 1) { const size_t M = (Lo + Hi) / 2; if (S[M] <= Sq) Lo = M; else Hi = M; }
+			const double Len = std::max(S[Lo + 1] - S[Lo], 1e-9);
+			const double T = (Sq - S[Lo]) / Len;
+			return V2{ P[Lo].X + (P[Lo + 1].X - P[Lo].X) * T, P[Lo].Y + (P[Lo + 1].Y - P[Lo].Y) * T };
+		}
+
+		double SpeedAt(double Sq) const
+		{
+			if (P.empty()) return 0.0;
+			Sq = std::min(std::max(Sq, 0.0), Total);
+			size_t Lo = 0, Hi = P.size() - 1;
+			while (Hi - Lo > 1) { const size_t M = (Lo + Hi) / 2; if (S[M] <= Sq) Lo = M; else Hi = M; }
+			const double Len = std::max(S[Lo + 1] - S[Lo], 1e-9);
+			return Lerp(Speed[Lo], Speed[Lo + 1], (Sq - S[Lo]) / Len);
+		}
+	};
+
+	class Autopilot
+	{
+	public:
+		AutopilotParams A;
+		Route R;
+		double Progress = 0.0;          // arc length of the truck's nearest route point
+		double Lateral = 0.0;           // distance to the route, m
+		double TargetSpeed = 0.0;
+		bool bDone = false;
+
+		void Start(const std::vector<V2>& Pts, const std::vector<double>& SpeedLimit, const AutopilotParams& Params)
+		{
+			A = Params;
+			R.Build(Pts, SpeedLimit, A);
+			Progress = 0.0; Idx = 0; Steer = 0.0; bDone = false; Lateral = 0.0;
+		}
+
+		/** Where the truck is (x, y m), its heading (unit x, y) and speed along it; returns the driver input. */
+		DriverInput Update(double X, double Y, double FwdX, double FwdY, double Speed, double Dt)
+		{
+			DriverInput In;
+			In.bParkingBrake = false;
+			if (R.P.size() < 2) return In;
+			// nearest point of the route in a window of segments (the whole route when the thread is lost)
+			auto Nearest = [&](int From, int To, double& OutDist, double& OutProg, int& OutIdx)
+			{
+				OutDist = 1e12;
+				for (int J = std::max(From, 0); J <= std::min(To, static_cast<int>(R.P.size()) - 2); ++J)
+				{
+					const V2 A0 = R.P[J], B = R.P[J + 1];
+					const double Dx = B.X - A0.X, Dy = B.Y - A0.Y;
+					const double L2 = std::max(Dx * Dx + Dy * Dy, 1e-9);
+					const double T = Clamp(((X - A0.X) * Dx + (Y - A0.Y) * Dy) / L2, 0.0, 1.0);
+					const double D = std::hypot(X - (A0.X + Dx * T), Y - (A0.Y + Dy * T));
+					if (D < OutDist) { OutDist = D; OutProg = R.S[J] + T * std::sqrt(L2); OutIdx = J; }
+				}
+			};
+			double Dist = 0.0, Prog = Progress;
+			int I2 = Idx;
+			Nearest(Idx - 4, Idx + 80, Dist, Prog, I2);
+			if (Dist > 30.0) Nearest(0, static_cast<int>(R.P.size()) - 2, Dist, Prog, I2);
+			Idx = I2; Progress = std::max(Prog, Progress - 5.0); Lateral = Dist;
+			if (bDone || Progress > R.Total - A.EndMargin)
+			{
+				bDone = true;
+				In.Throttle = 0.0; In.Brake = 1.0; In.Steer = 0.0; In.bParkingBrake = std::fabs(Speed) < 0.5;
+				return In;
+			}
+			// pure pursuit
+			const double Ld = Clamp(4.5 + 0.6 * std::max(Speed, 0.0), 6.0, 26.0);
+			const V2 Tgt = R.At(Progress + Ld);
+			double Tx = Tgt.X - X, Ty = Tgt.Y - Y;
+			const double TLen = std::max(std::hypot(Tx, Ty), 1.0);
+			Tx /= TLen; Ty /= TLen;
+			const double FL = std::max(std::hypot(FwdX, FwdY), 1e-9);
+			const double Fx = FwdX / FL, Fy = FwdY / FL;
+			const double Alpha = std::atan2(Fx * Ty - Fy * Tx, Fx * Tx + Fy * Ty);          // + = the target is on the right
+			const double Delta = std::atan(2.0 * A.Wheelbase * std::sin(Alpha) / TLen);
+			Steer = MoveToward(Steer, Clamp(Delta / A.MaxSteerRad, -1.0, 1.0), A.SteerRate * Dt);
+			In.Steer = Steer;
+			// speed from the plan a little ahead
+			TargetSpeed = R.SpeedAt(Progress + 0.5 * std::max(Speed, 2.0));
+			const double Err = TargetSpeed - Speed;
+			In.Throttle = Clamp(Err * 0.45, 0.0, 1.0);
+			In.Brake = Err < -0.4 ? Clamp(-Err * 0.35, 0.0, 0.9) : 0.0;
+			return In;
+		}
+
+	private:
+		int Idx = 0;
+		double Steer = 0.0;
+	};
+
+	/** What a driver would feel on the way: counts per kind, the worst value and where. */
+	struct DriveAnomaly
+	{
+		int Count = 0;
+		double Worst = 0.0;
+		double AtS = 0.0;               // route arc length of the worst one
+		double AtX = 0.0, AtY = 0.0;
+	};
+
+	class DriveMonitor
+	{
+	public:
+		enum Kind { Jolt, Airborne, Roll, Pitch, Stuck, OffRoad, Fall, KindCount };
+		DriveAnomaly K[KindCount];
+		static const char* Name(int Kd) { static const char* N[] = { "jolt", "airborne", "roll", "pitch", "stuck", "offroad", "fall" }; return N[Kd]; }
+
+		/** One tick. Az: vertical acceleration of the body (m/s^2), Grounded wheels of Total, roll / pitch in degrees (pitch against the road grade), Speed along the body, Target planned speed,
+		 *  Lateral the distance to the route, S route progress, X / Y position. Returns the kind of an event that needs the truck put back on the route (Stuck, OffRoad, Fall) or -1. */
+		int Tick(double Dt, double T, double Az, int Grounded, int Total, double RollDeg, double PitchRelDeg, double Speed, double Target, double Lateral, double S, double X, double Y)
+		{
+			if (T < 3.0) return -1;
+			// one event per kind and 2 s of simulated time (a roll of 3 s is one roll, not 360 ticks); the worst value and its place are kept
+			auto Note = [&](int Kd, double V)
+			{
+				DriveAnomaly& A = K[Kd];
+				if (T - LastT[Kd] > 2.0 || A.Count == 0) ++A.Count;
+				LastT[Kd] = T;
+				if (A.Count == 1 && A.Worst == 0.0 && A.AtX == 0.0 && A.AtY == 0.0) { A.Worst = V; A.AtS = S; A.AtX = X; A.AtY = Y; }
+				else if (std::fabs(V) > std::fabs(A.Worst)) { A.Worst = V; A.AtS = S; A.AtX = X; A.AtY = Y; }
+			};
+			if (std::fabs(Az) > 14.0) Note(Jolt, Az);
+			AirT = Grounded <= Total / 2 ? AirT + Dt : 0.0;
+			if (AirT > 0.35) Note(Airborne, Grounded);
+			if (std::fabs(RollDeg) > 9.0) Note(Roll, RollDeg);
+			if (std::fabs(PitchRelDeg) > 12.0) Note(Pitch, PitchRelDeg);
+			StuckT = (Speed < 0.35 && Target > 2.0) ? StuckT + Dt : 0.0;
+			OffT = Lateral > 7.0 ? OffT + Dt : 0.0;
+			FallT = Grounded == 0 ? FallT + Dt : 0.0;
+			if (StuckT > 5.0) { Note(Stuck, Target); StuckT = 0.0; return Stuck; }
+			if (OffT > 3.0) { Note(OffRoad, Lateral); OffT = 0.0; return OffRoad; }
+			if (FallT > 1.5) { Note(Fall, 0.0); FallT = 0.0; return Fall; }
+			return -1;
+		}
+
+	private:
+		double AirT = 0.0, StuckT = 0.0, OffT = 0.0, FallT = 0.0;
+		double LastT[KindCount] = { -100, -100, -100, -100, -100, -100, -100 };
+	};
+}

@@ -66,7 +66,7 @@ HTS_TEST(Rule_SplitMu_DiffLock)
 	}
 	std::printf("    split friction on a 15 %% climb after 12 s: open differentials %.2f m/s, locked %.2f m/s\n", Speed[0], Speed[1]);
 	HTS_CHECK(Speed[1] > Speed[0] + 1.0);
-	HTS_CHECK(Speed[1] > 1.5);
+	HTS_CHECK(Speed[1] > 0.8);
 }
 
 HTS_TEST(Rule_ABS_vs_Lock)

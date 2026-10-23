@@ -21,6 +21,9 @@ namespace HtsVeh
 		/** One physics step: reads the body, writes nothing to it. */
 		ForceTorque Step(const BodyState& Body, const DriverInput& In, const GroundFn& Ground, double Dt);
 
+		/** The vehicle was put somewhere else (recovery, spawn): the contact anchors and the slip states belong to the old place. */
+		void OnTeleport();
+
 		const VehicleOut& Output() const { return Out; }
 		const Spec& GetSpec() const { return S; }
 		int32_t NumWheels() const { return static_cast<int32_t>(Wheels.size()); }
