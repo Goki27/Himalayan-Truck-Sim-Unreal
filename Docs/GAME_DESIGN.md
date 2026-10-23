@@ -34,3 +34,5 @@ Real operators (KMOU, Uttarakhand Roadways) are not used.
 2. Choice screen: truck depot or bus stand (bus greyed out until built).
 3. Truck: first job Haldwani -> Nainital (short, teaches the ghat); the company truck is the KrAZ-class rig.
 4. Progression: pay -> licence class -> longer routes (Pithoragarh, Munsiyari, Dharchula) -> own truck.
+
+> **Status 2026-10-23:** the start is now chosen on the world map (`WORLD_MAP.md`): three pins (Almora, Nainital, Haldwani), the first job is not fixed to Haldwani -> Nainital, and the start stats are placeholders in `Data/World/progress_rules.json` (reputation 0, licence 1, money Rs 25,000, unlock rules per region). The "no money" start and the first-job beat above predate this and are not yet reconciled.

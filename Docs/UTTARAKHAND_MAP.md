@@ -1,5 +1,7 @@
 # The Uttarakhand map: what is in it and how it is built (runbook, 2026-10-21)
 
+> **Status 2026-10-23:** the layer table and the Python data chain below are the 2026-10-21 state (counts moved since: 25,006 road pieces / 17,516 junctions after the plugin, 45,610 houses, 3,753 decks, 809 signs, 21 gantries on run uk71). The data step is being ported to C++ (`OSM_DATA_STEP.md`; the Python chain stays the reference), and the order of a whole refresh is now in `RUNBOOK_ROADS.md` (`chain5.sh`), not in step 5b. Current numbers: the status log of `HTS_WORLDGEN_PLUGIN.md`; index of all documents: `README.md`.
+
 The whole landscape square of region `uttarakhand` (309 km real = 16.256 km game at 1:19 horizontal / 1:10 vertical, centre 29.95 N 79.30 E, 28.55-31.35 N and 77.71-80.89 E): Dehradun, Haridwar,
 Rishikesh, the Char Dham roads (Badrinath, Gangotri), Nainital, Almora, Haldwani, parts of Himachal, the plains of Uttar Pradesh, far-west Nepal and the edge of Tibet. Nothing is placed by hand: every
 layer is made from OpenStreetMap + SRTM by a tool that can be run again, and every tool takes the region from `HTS_REGION` (`Data/Regions/regions.json`), so the next map (Himachal, Ladakh, Nepal) needs

@@ -1,0 +1,286 @@
+# Road plugin runbook: build, run, refresh, check (2026-10-23)
+
+For a newcomer who has to run the road generator of the Uttarakhand map and put the result into the Unreal editor.
+Everything runs on the producer's OFFICE laptop: write only under `D:\HimalayanTruckSim_UE`, no network use, no downloads,
+no pushes (commits stay local), no system changes. Commands are for Git Bash, run from `/d/HimalayanTruckSim_UE` (so `scratch/x.sh` is a relative path) unless a block says otherwise. The run scripts live in
+`D:\HimalayanTruckSim_UE\scratch` (outside the repo); `Tools/region/` holds OLDER reference copies of some of them
+(its `hdev_cmd.sh` lacks `-Multiprocess`, its `editor_import_uk_part2.sh` has no retry): use the `scratch` versions.
+Only the main road session touches the open editor and rebuilds the main binary; other sessions work offline in private
+build copies (`HtsDevSl`, `HtsDevOsm`, `HtsDevReg`, `HtsDevAcc`, `HtsDevConn` ...): never touch those.
+Why the plugin is built the way it is, and every defect ever found: `Docs/HTS_WORLDGEN_PLUGIN.md` (sec. 5b register,
+rows I01..I103), `Docs/ROAD_QA.md`, `Docs/DECISIONS.md` D19, D20, D26-D30.
+
+Words: game metre = 19 real metres along the ground and 10 real metres in height (the map is squeezed); tag = the name of one run (`uk71`);
+cell = a 256 m tile of road mesh; pad = junction surface; deck = a bridge piece of road; acceptance test = a check that
+runs over the whole map after every generate and lists where it fails (ids N, G, M, F, S, P, T); network = the road data as JSON.
+
+Cheat sheet:
+```
+build the dev copy      python scratch/hdev_manual_build2.py 6
+whole-map road run      bash scratch/run_gen_region.sh <tag> D:/HimalayanTruckSim_UE/scratch/uk_out/net_uk_v4.json uttarakhand "-NoDrive -MaxExamples=100000"
+one site in 15 s        python scratch/crop_net.py ... ; bash scratch/run_gen_region.sh ... ; python scratch/hrc_site.py ...
+whole refresh chain     bash scratch/chain4.sh <road tag> <bld tag> <guard tag> <guard tag after signs>
+viewport back           bash scratch/viewport_refresh.sh
+bench                   bash scratch/hdev_cmd.sh "-Task=SelfTest" 400
+```
+
+The picture in six steps (E runs steps 2-6 as one chain):
+1. Data, once per region: OpenStreetMap + SRTM heights -> the raw network `scratch/uk_out/net_uk_v4.json`
+   (Python chain `uk_chain2.sh`, 17 min; the C++ replacement is described in `Docs/OSM_DATA_STEP.md`).
+2. Road run (headless, plugin dev copy `HtsDev`): network -> prepared network, carved ground, road cells, furniture, lane graph, QA tables.
+3. Buildings run + Guard (headless): houses on terraces, walls, final ground; trees / rocks / boards that stand in the way are removed.
+4. Environment data (Python): biome and ground masks, forest, rocks.
+5. Editor refresh (open editor, remote Python): clean old actors, import houses, forest, rocks, road cells, landscape, furniture, water; then signs and gantries.
+6. Viewport refresh: the camera and the loaded region go back to the producer's spot (rule F).
+
+## A. Folder map
+
+```
+D:\HimalayanTruckSim_UE\
+  HimalayanTruckSim\             Unreal project + git repo (a local handover file sits in the project root, not in git)
+    Plugins\HtsWorldGen\Source\  HtsWorldGenCore (generator), HtsWorldGenEditor (commandlet tasks, importer, panel, bench)
+    Docs\                        plugin doc + register, ROAD_QA, DECISIONS, UTTARAKHAND_MAP, OSM_DATA_STEP, Research\BRIDGES ...
+    Tools\roads \kumaon \region \osm   Python: data chain, editor import scripts (ue_*.py), region tools
+    Data\Raw\{osm,dem,world}     downloads (not in git)
+    Data\Regions\<region>\       curated inputs: building_places / _kits / _pois.json, signs_*, gantry_*, landmarks.json,
+                                 must_reach.json, places_population.json, villages_instances.json (the installed houses)
+    Data\Regions\regions.json    the regions: uttarakhand, himachal, ladakh, ladakh_zoji, nepal_west
+    Data\Generated\<region>\     Python-chain output + environment data: kumaon_base.r16 (SRTM ground),
+                                 kumaon_roads.json (= net_uk_v4.json), kumaon_roads_prepared.json (copy of a run's net_prepared.json),
+                                 kumaon_carved_z.npy, forest\, rocks\   (file names still say kumaon; they hold the whole Uttarakhand)
+    Data\Generated\ue_*_args.json  arguments of the editor scripts (ue_show_args, ue_clean_args, ue_landscape_args, ue_region ...);
+                                 they keep their last content until a script overwrites them
+  HtsDev\                        build copy of the plugin (HtsDev.uproject); Saved\HtsWorldGen\kumaon_carved_buildings.r16 = buildings stage output
+  scratch\                       every run script, log and output (about 1,900 files)
+```
+`scratch\uk_out\<tag>\` is one folder per run. Tags by habit: `ukNN` road run, `bldNN` buildings, `guardNN` (+ `_a`, `_b`), `himN` / `ladN` regions, `labX` site labs, `clrN`.
+- Road run: `cells\` (`RoadCell_<x>_<y>.hrc` + `manifest.json`), `carved.r16` (ground after the carve, 132 MB), `net_prepared.json`,
+  `quality.json` (defect register with lat / lon), `quality.tests.json` + `.md` (acceptance table), `audit*.json`, `log.txt`, `summary.txt`.
+- Buildings run: `villages_instances.json`, `walls\`, `buildings_report.json`, `carved_buildings.r16` (ground with the terraces), `carved.r16` (the copy the landscape step reads).
+- Guard run: `villages_instances.json`, `forest\`, `rocks\`, `signs_instances.json`, `guard_report.json`.
+- `uk_out\net_uk_v4.json` beside the tags: the raw network every whole-map run reads since 2026-10-21 08:16 (made by `uk_chain4.sh`), so run numbers are comparable.
+
+Other things in `scratch`: `furn_cells_<road tag>\` (furniture cells of a road run), `signs_test_<tag>\` (sign manifest), `uk_shots\` (pictures),
+`patches\` (plugin patch scripts), `accuracy\` (map accuracy regression), `reg\` and `conn\` (regions), `bridges\`, `traffic_graph\`, and one log per chain step:
+`pipe_<tag>.log`, `env_<tag>.log`, `clean_<tag>.log`, `refresh_<tag>.log`, `overnight_<tag>.log`, `signs_<tag>.log`, `signs_chain_<tag>.log`, `refresh_signs_<guard2>.log`, `chain4_<tag>.log`.
+Plugin logs are in UTC; the laptop shows local time = UTC + 5:30.
+
+## B. Build the plugin dev copy (1-3 minutes)
+
+```
+python D:\HimalayanTruckSim_UE\scratch\hdev_manual_build2.py 6      # argument = compile workers (side sessions: at most 3)
+# in the background:  (python ...\hdev_manual_build2.py 6 > scratch/hdev_build2.log 2>&1; echo BUILD_FINISHED >> scratch/hdev_build2.log) &
+```
+What it does:
+1. `hdev_sync.sh` copies `Plugins\HtsWorldGen` of the project into `HtsDev\Plugins\HtsWorldGen` with robocopy `/MIR`
+   (Binaries and Intermediate are kept; a file deleted in the project is deleted in the copy; half-edited files of other sessions are copied as they are).
+2. Asks UnrealBuildTool which actions are outdated (15-35 s): `dotnet UnrealBuildTool.dll HtsDevEditor Win64 Development -Project=...\HtsDev.uproject -NoMutex -NoHotReloadFromIDE -Log=scratch\ubt_hdev_log.txt -WriteOutdatedActions=scratch\outdated2.json`.
+3. Compiles the outdated files in parallel (10-60 s per file), then links Core lib / dll and Editor lib / dll by hand (about 3 s each).
+4. Success ends with `built in N s` (16-60 s when a few .cpp changed, 1-3 min after a header change). Exit codes: 1 sync failed, 2 outdated query failed, 3 compile error (nothing linked), 4 link error.
+
+Full rebuild: `python scratch/hdev_full_build.py 6` (2026-10-23) is the same script but touches every header of the copy after the sync: robocopy keeps modification times, so a header edited
+while an earlier build was running can leave stale objects (odd link errors or behaviour after a header change: do a full rebuild).
+
+Why not `Build.bat`: it takes a machine-wide lock file and WAITS while any other session's Build.bat runs (30+ minutes on 2026-10-21),
+and UnrealBuildTool's own executor once stalled on a hung `cl.exe` (10+ minutes, antivirus / commit charge 121 of 135 GB).
+`hdev_build.sh` (Build.bat based), `hws_build.sh` (main project via Build.bat; the editor must be closed because Live Coding blocks command line builds) and `hws_cmd.sh` (a commandlet of the MAIN project) are legacy.
+
+`-Multiprocess` (already in `hdev_cmd.sh` and `hdev_cmd3.sh`): without it every `UnrealEditor-Cmd` start launches `Build.bat -Mode=ValidatePlatforms`
+(TargetPlatformManager) and waits for it at the TurnkeySupport module. That Build.bat sits in the same lock, so a headless run froze after
+`InternalLoadLibrary: TurnkeySupport` for as long as another session built. With the switch the engine skips the launch. If a start still hangs there,
+the only process to end is the ValidatePlatforms child of YOUR project (not re-verified since the switch).
+
+Shared sources: other sessions edit the same plugin files, so the copy can be inconsistent for a moment (2026-10-21: one file called `MarkOsmBridges`
+before the other defined it: LNK2019): build again. A running `UnrealEditor-Cmd` of `HtsDev` locks the plugin DLLs: no link while a headless run goes on.
+
+## C. Run the generator headless
+
+```
+bash scratch/hdev_cmd.sh "<-Task=... args>" [lines]                  # one commandlet run of HtsDev; prints the last N plugin log lines (default 25)
+bash scratch/run_gen_region.sh <tag> <network.json> [region=uttarakhand] ["extra args"]
+```
+`hdev_cmd.sh` starts `UnrealEditor-Cmd.exe HtsDev.uproject -run=HtsWorldGen <args> -unattended -nosplash -nullrhi -stdout -FullStdOutLogOutput -Multiprocess`
+(no GPU, the open editor is not involved), writes `scratch/cmd_out_<pid>.txt`, then copies it to `scratch/cmd_dev_out.txt`.
+Two runs at once garble that shared file: use `hdev_cmd3.sh <outfile> "<args>" [lines]` for a parallel run. One heavy job at a time.
+
+`run_gen_region.sh` creates `scratch/uk_out/<tag>/` and runs `-Task=Generate -Network= -Base=<Data/Generated/<region>/kumaon_base.r16> -Inputs=<Data/Generated/<region>>
+-OutR16= -OutDir=<tag>/cells -DumpNetwork=<tag>/net_prepared.json -QualityOut=<tag>/quality.json -Audit -AuditOut=<tag>/audit.json <extra>`, then copies the log to `<tag>/log.txt`. Usual extra arguments:
+- fast check (2-3 min): `"-NoDrive -MaxExamples=100000"`
+- production run, what the chain uses: `"-RoadGraph -Places=D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Regions/uttarakhand/building_places.json -MaxExamples=100000 -FurnitureOut=D:/HimalayanTruckSim_UE/scratch/furn_cells_<tag>"`
+
+Time on the whole Uttarakhand map (uk71, 2026-10-23): generate 130 s, commandlet 2 min 16 s, 8.1 GB peak, 2,580 cells, 77 acceptance tests.
+
+Tasks (`-Task=`; registered in the `HtsCommandRegistrar` lines of `HtsWorldGenEditor`):
+- `Generate` (prepare, mesh, carve, heal, audit, furniture, lane graph), `Buildings` (`run_buildings.sh`), `Guard`, `SelfTest` (the bench).
+- `ExportRoadGraph`, `CheckRoadGraph` (`Docs/ROAD_GRAPH_EXPORT.md`); `AccuracyPlaces` (`Docs/MAP_ACCURACY.md`); `BuildMeshes`, `Carve`, `NetworkInfo`.
+- The C++ data step: `ExtractOsm`, `BuildRoadNetwork`, `RouteRoads`, `FinalizeRepair`, `FinalizePads` and their `*SelfTest` (`Docs/OSM_DATA_STEP.md`).
+
+Switches of `Generate` (the full list is the `FParse` block at the top of `HtsGenerate.cpp`):
+- Rule off, to see what a rule does: `-NoStubLoops -NoGapCollapse -NoForkBands -NoPadWedge -NoPadWall -NoOpening -NoOpeningShield -NoOpeningJoin -NoOsmBridges -NoTerrainTunnels -NoOpenBends -NoRelaxGrades -NoJointGaps -NoLostEnds -NoRefLink -NoHeal -NoFurniture -NoWiden -NoStack`
+- Rule on, off by default: `-Clearance` (lifts decks over low roads: an experiment that makes more defects than it fixes), `-HealOverlap`.
+- Scope and output: `-Window=x,y,half` (crop the network first, game metres), `-NoDrive` (skip the lane audit), `-RoadGraph` (lane graph, T tests, lane audit N23-N25),
+  `-MaxExamples=N` (list every offender of a test), `-FurnitureOut=<dir>`, `-Places=<json>`.
+- Numbers: `-WidthScale= -WidthExtra= -TruckWidth= -PassGap= -TunnelEnterM= -TunnelExitM= -TunnelMinM= -GapClear= -GradeLimit= -BendMinRadius=`.
+
+Reading a result: `log.txt` has one line per test, `LogHtsWorldGen: PASS|FAIL <id> <group> <text> <value> (limit ...) e.g. (x, y); ...` (groups N network, G ground, M mesh, F furniture, S structure, P pad, T lane graph).
+- `python -X utf8 -I scratch/uk_report.py scratch/uk_out/<tag> [top]`: defects by stage / kind / severity and the worst 200 m squares.
+- `python scratch/cmp_runs.py <tagA> <tagB>`: the tests whose value changed; `python scratch/cmp_tests.py <tag> <tag> ...`: runs side by side.
+- Always compare a change with the SAME binary and the rule switched off, never with an older run (the prepared network moves under you).
+- Caution: the `lat` / `lon` in `quality.json` of runs made with `HtsDev` are computed from the KUMAON centre (29.60 N, 79.88 E): `HtsDev` has no `Config/DefaultGame.ini` with `Region=uttarakhand`
+  (the main project has). Locate offenders by `x` / `y` (game metres) only. (Derived from two uk71 entries and the config files, 2026-10-23.)
+
+Another region or new data: `bash Tools/region/region_build.sh <region> [first stage]` (stages `heightmap extract_roads network route finalize extract_other water bridges places structures validate`;
+needs the SRTM tiles and the Geofabrik files named in `Data/Regions/regions.json`; waits while another headless editor runs), then
+`run_gen_region.sh <tag> Data/Generated/<region>/kumaon_roads.json <region> "-Places=..."`. Uttarakhand's Python chain:
+`uk_chain2.sh` (rivers, lakes, network, route, finalize, structures, validate; 17 min), `uk_chain3.sh` (finalize + structures + validate),
+`uk_chain4.sh <tag> <net copy name>` (structures, validate, copy `kumaon_roads.json` to `uk_out/<name>.json`, plugin run).
+
+## D. Site lab: one defect in 15 seconds
+
+```
+cd /d/HimalayanTruckSim_UE/scratch                  # crop_net.py reads uk_out/net_uk_v4.json relative to this folder
+python crop_net.py X Y HALF uk_out/net_crop_<name>.json     # game metres: roads with a point in the window + the arm roads of the junctions in it
+bash run_gen_region.sh lab<name> D:/HimalayanTruckSim_UE/scratch/uk_out/net_crop_<name>.json uttarakhand "-NoDrive -MaxExamples=100000"
+python hrc_site.py uk_out/lab<name>/cells X Y R out.png [furniture cells dir]     # plan view + slot / height summary
+```
+`hrc_site.py` colours: JUNCTION red, roads grey, STRUCT blue, SKIRT brown (no matplotlib on this machine: own PNG writer). `-Window=x,y,half` does the crop inside the plugin.
+A site run gave the same triangle counts as the whole-map run (2026-10-23). The dev build contains other sessions' uncommitted work: compare lab with lab.
+
+Debug switches (environment variables read by the headless run; set them in the shell before `bash hdev_cmd.sh`):
+- `HTS_PAD_DEBUG=x,y`: arms, areas and ring vertices of the junction within 1.5 m. `HTS_DEBUG_HULLS=x,y,radius`: ground plans of the junction surfaces near a spot.
+- `HTS_DEBUG_DRIVE=1`: lane audit: the first blocked samples before the removal and up to 80 `LEFT` samples after, with blocker slot and heights.
+- `HTS_DEBUG_FURN=x,y,radius`: furniture line against the surface edge. `HTS_PAD_HOLES`: log pad holes. `HTS_PAD_NOCLEAN`: skip the pad outline cleaning.
+- `HTS_DEBUG_FACING`: facing free-end pairs within 60 m. `HTS_CARVE_SKIP_UIDS=uid,uid`: carve without those roads. `HTS_GRAPH_DUMP=<dir>`: the bench writes lane graphs there.
+- Python chain: `HTS_REGION`, `HTS_WINDOW=x,y,r`, `HTS_DEBUG_PT=x,y`, `HTS_DEBUG_BRIDGES=1`, `HTS_STOP_AFTER_TRIM=1` (`Docs/DECISIONS.md` D26).
+
+Offline looking tools (no editor needed):
+- `viz_cells.py <cells dir> x y radius out.png [px/m]` top view (`--net` draws centre lines); `montage_net.py` several sites in one picture (environment `NET=<prepared network>`); `pv_at.py <tag> x y` 3D view.
+- `xsec.py <tag> x y [angle]` carved against natural ground; `site_info.py x y [r]` network pieces (environment `NETF`); `pick_sites.py <quality.json> <kind> [n]` sites worth a look.
+- `band_scan.py`, `scan_hairpins.py <net_prepared.json>`, `net_connect.py <net.json>` and `ref_connect.py <net.json> <ref>` (is a highway connected).
+Pictures from the open editor: `shots_sites.sh`, `tour_roads.py` (rule H).
+
+## E. Whole-map pipeline and the full refresh chain
+
+Use `chain4.sh` (generates a new sign manifest: use it when the network changed) or `chain5.sh` (reuses the sign manifest of an earlier run on the same network).
+Start it in the background with a log. Announce it first: the editor is busy for 20-25 minutes and nobody may work in it.
+```
+bash scratch/chain4.sh <road tag> <bld tag> <guard tag> <guard tag after signs>  > scratch/chain4_<road tag>.log 2>&1 &
+bash scratch/chain5.sh <road tag> <bld tag> <guard tag> <guard tag after signs> <net tag of the sign manifest>  > scratch/chain5_<road tag>.log 2>&1 &
+# example: chain4.sh uk71 bld71 guard71 guard72   (2026-10-23: 11:07 -> 11:31, 25 minutes; the chain5 run of 2026-10-22 took 41 minutes, its pipeline 12)
+```
+Needs: the editor open on the Kumaon map with remote Python on, the laptop awake and plugged in, `HtsDev` built. What the chain does, in this order (times from `chain4_uk71.log` and its step logs):
+
+1. `run_structs_pipeline.sh <road> <bld> <guard>` (3 min; log `pipe_<road>.log`):
+   - road run `run_gen_region.sh <road> .../uk_out/net_uk_v4.json uttarakhand "-RoadGraph -Places=... -MaxExamples=100000 -FurnitureOut=scratch/furn_cells_<road>"` (2 min 16 s);
+   - `run_buildings.sh <bld> <road>`: houses, `walls\`, the final ground (about 1 min);
+   - `-Task=Guard` -> `uk_out/<guard>` (10-20 s).
+2. `chain4.sh` only: `python -I Tools/roads/gen_sign_manifest.py --region uttarakhand --tag <road> --out scratch/signs_test_<road>` in the background (8-9 min idle, 40+ min while other jobs run; CPU bound).
+3. A per-run copy `overnight_after_pipeline_<road>.sh` of `overnight_after_pipeline.sh` (the chain makes it with `sed`, which points its waiting line at a fake "done" log: run the chain scripts, not this file). It does:
+   - `env_after_roads2.sh <road> <bld> <guard>` (2 min; log `env_<road>.log`, ends `env after roads done`): guard A (houses against boards / gantries, `uk_out/<guard>_a`)
+     -> install the houses (`Data/Regions/uttarakhand/villages_instances.json`; first time a backup `villages_instances_old_python.json`) and the prepared network (`kumaon_roads_prepared.json`)
+     -> `r16_to_npy.py` (final ground -> `kumaon_carved_z.npy`) -> `build_biome.py`, `build_ground.py`, `build_forest.py --r16`, `build_rocks.py --r16 --big 3.5 --small 12` (they keep clear of the houses)
+     -> guard B (trees, rocks, `uk_out/<guard>_b`) -> install forest / rocks (the old ones stay as `*_prebuild`).
+   - Editor clean: `retry_ue.sh ../scratch/ue_clean_env_actors.py 3000` (1 min; log `clean_<road>.log`). THE RULE: it loads EVERY World Partition actor and destroys all actors of the folders
+     Villages, VillageWalls, Forest, Rocks, Roads_Furniture, Roads_Generated (so the road and furniture cells must be imported again: never run it alone).
+     Why: the importers only remove actors that are LOADED when they run; unloaded cells kept old sets (2026-10-21 the level held three village sets, 2,005 actors for 669 cells, and doubled signs).
+   - `refresh_editor.sh <road> <bld> 900 3600` (17 min; log `refresh_<road>.log`, ends `REFRESH DONE`), step by step: biome textures `ue_import_biome.py` (6 s), houses `ue_villages_import_hts.py` (12 s),
+     village walls `ue_village_walls_import.py` (1 min), forest `ue_forest_bake.py` (30 s), rocks `ue_rocks_bake.py` (30 s), road cells (console `Hts.WorldGen.ImportCells <full path of uk_out/<road>/cells>` through a generated `hws_run_import_cells_<road>.py`, 3 min),
+     then `editor_import_uk_part2.sh <bld> furn_cells_<road> 900 3600`: landscape from `uk_out/<bld>/carved.r16` (`ue_replace_landscape.py`, 5 min), furniture `ue_furn_import.py` (1 min),
+     water `ue_build_rivers.py` + `ue_water_fix.py` (5 min), `ue_show_region.py` (1.5 km around 900 / 3600), camera.
+4. `signs_after_chain.sh <net tag> <road> <bld> <guard2> <chain log>` (1.5 min once the manifest exists):
+   - copies the sign manifest into `Data/Regions/uttarakhand`, runs `Tools/roads/gen_gantries.py --region uttarakhand --tag <road>`, then Guard again (`uk_out/<guard2>`: houses, trees, rocks, boards in the way);
+   - waits until the chain log says `OVERNIGHT REFRESH DONE`, then `refresh_signs.sh <guard2>`: cleans Villages, Roads/Signs, Roads/Gantries; imports houses, `ue_sign_kit_import.py`, `ue_gantry_import.py`
+     (`ue_signs_args.json` / `ue_gantry_args.json` have `import_meshes` false while the sign kit is unchanged), then region and camera.
+5. `chain5.sh` ends with `viewport_refresh.sh` (rule F); `chain4.sh` ends with the camera step of `refresh_signs.sh`.
+
+Only houses / trees / rocks changed, roads untouched: `villages_env_chain.sh <road> <bld> <guard>` (env data, clean of Villages / VillageWalls / Forest / Rocks with `ue_clean_folders.py` + `ue_clean_args.json`, village / wall / forest / rocks import, viewport).
+
+`retry_ue.sh <script> <timeout s> [tries=30]` runs an editor script through `Tools/kumaon/ue_run.py` (the editor's remote execution on 127.0.0.1) and tries again every 20 s while the editor answers
+`ERROR: no Unreal editor answered` (busy saving, or closed). Success = `RESULT True`; after 30 tries it prints `gave up`.
+
+After EVERY refresh:
+- `grep -n "ERROR\|RESULT False\|gave up" scratch/refresh_<road>.log scratch/clean_<road>.log scratch/refresh_signs_<guard2>.log scratch/overnight_<road>.log`.
+  2026-10-22: the landscape step ran once, got `ERROR: no Unreal editor answered`, the refresh went on and the OLD ground stayed under the NEW roads (connectors buried);
+  a part2 of 5 minutes instead of about 60 under load is the tell.
+- Check one place with a line trace: edit the points in `scratch/ue_trace_check.py` (game metres), run `bash scratch/retry_ue.sh ../scratch/ue_trace_check.py 120`; the road mesh z must lie on the landscape z.
+- `scratch/cell_slots_check.py` (editor script; set the `manifest.json` path in its line 2 to `uk_out/<road>/cells/manifest.json`) must print `mismatch 0` (stale cell assets, register row I23).
+  `ue_folder_counts.py` and `ue_count_villages.py` show actors per folder and duplicated labels.
+- LOOK: a lake (Naini Lake 810 / 3286), and one object of every kind (temple, sign, gantry, house) from the front, not only from above.
+
+Older chain scripts, do not use: `overnight_refresh.sh` (chain4 / chain5 call its second half, `overnight_after_pipeline.sh`), `editor_import_uk.sh`, `editor_refresh*.sh`, `editor_update*.sh`,
+`pipelineNN.sh` (Python-era builds), `uk_env_rebuild.sh`, step 5b of `Docs/UTTARAKHAND_MAP.md` (the order of 2026-10-21). `refresh_editor.sh` still says "barriers.py" in its comments:
+furniture now comes from the plugin run (`-FurnitureOut`); the script stops when `furn_cells_<road>` is missing.
+
+## F. After any editor work: viewport refresh (producer rule, 2026-10-22)
+
+```
+bash scratch/viewport_refresh.sh          # prints VIEWPORT REFRESHED <time>
+```
+It writes `Data/Generated/ue_show_args.json` `{"cx": 900, "cy": 3600, "r": 1500.0}`, runs `Tools/roads/ue_show_region.py` (keeps the terrain loaded everywhere, loads and lights the 1.5 km region,
+unloads the rest: the whole map loaded is 30 GB), then `set_cam_user.py` (camera 737 / 3790 m, pitch -10, yaw 355.8), both through `retry_ue.sh`.
+Run it as the LAST step of every job that touched the editor (imports, play tests, traces, photo tours, one-off `ue_run.py` calls) and say so in the closing message.
+A blank viewport reads as "the work is broken". `main_rebuild2.sh`, `run_route_test.sh`, `chain5.sh` and `villages_env_chain.sh` already end with it.
+Never leave hidden actors, a moved camera or unloaded regions behind.
+
+## G. Rebuild the MAIN binary (importers, panel, settings; the editor must be closed)
+
+```
+bash scratch/main_rebuild2.sh             # only when no import or script is running in the editor
+```
+It saves everything (`save_all.py`), quits the editor (`quit_editor.py`; waits up to 5 min for `UnrealEditor.exe` to end), builds with `python scratch/hmain_manual_build.py 5 > scratch/main_build.log`
+(compiles the outdated files in parallel, links in the order the build tool lists them; UnrealBuildTool is called directly, no Build.bat lock), starts the editor with the project,
+waits until `read_cam.py` gets an answer, then runs `viewport_refresh.sh`. If the build fails it prints `MAIN BUILD FAILED` and starts the editor with the OLD binary.
+- The generator itself runs from `HtsDev`; the main binary is needed for `Hts.WorldGen.ImportCells` / `ImportBuildings`, the panel (`Hts.WorldGen.Panel`), the settings and the game module (`UHtsVillageTierHISM` ...).
+- Last main build: 2026-10-22 23:15 (`scratch/main_build.log`). The build compiles everything in the tree, including other sessions' unfinished game-module work: check before you start.
+- Compile check without linking (proves that changed code compiles, changes no binary): `python scratch/main_compile_check.py 5 check`.
+
+## H. QA tools
+
+- Bench: `bash scratch/hdev_cmd.sh "-Task=SelfTest" 400` (about 1 minute, 200+ scenarios; options `-Only=<name prefix>`, `-Group=`, `-List`, `-Dump=<scenario>`, `-NoTransforms`, `-Verbose`, `-Fuzz=N`).
+  Rule-off switches (`-NoOpening -NoForkBands -NoStubLoops ...`) prove that a scenario fails without its rule; `selftest_structs.sh` runs the structure groups. A red bench blocks a change.
+- Whole-map tests: the table in `log.txt` / `quality.tests.md`; `uk_report.py`, `cmp_runs.py`, `cmp_tests.py` (rule C). Lane audit and edge cases: `Docs/ROAD_QA.md`.
+- Map accuracy regression (3 minutes quiet, up to 20 while a refresh runs):
+  `python -X utf8 -I scratch/accuracy/run_accuracy.py [--net <net_prepared.json>] [--write-baseline | --promote] [--skip roads,water,dem]`; it reads data, writes only `scratch/accuracy/out`
+  (`accuracy_report.md`), exit code 1 when a gate is worse than `baseline.json`. Run it after every refresh (`Docs/MAP_ACCURACY.md`).
+- Photos of random places (open editor; moves the camera and puts it back at the end):
+  `python scratch/tour_roads.py <net_prepared.json> <ABSOLUTE out folder> <count> <seed> [max class=3] [any|junction|bend|bridge|file:<json>]`;
+  also `tour_decks.py <run> <out name> <uid> ...`, `tour_places.py <out> name:x:y ...`, `shots_sites.sh OUT "name cx cy dist h" ...`. Look at your own pictures before the producer does and list every visible defect.
+- Autopilot drive-through (the truck drives a route in Play and finds stuck spots; `Docs/DRIVING.md`):
+  `bash scratch/run_route_test.sh <net tag> <x> <y> <length m> <max class> <speed> <name>` (ends with `viewport_refresh.sh`).
+- Independent placement audit of trees / rocks / houses: `HTS_REGION=uttarakhand python Tools/kumaon/audit_placement.py --net <run>/net_prepared.json`; grass on roads: `Tools/kumaon/audit_grass_mask.py`.
+
+## I. Pitfalls
+
+- Python on Windows needs `D:\...` or `D:/...` paths, never Git Bash's `/d/...` (the scripts use `/d/` for bash and `D:/` for programs). Python tools need `HTS_REGION=uttarakhand` in the environment
+  (without it they read the old Kumaon files: the placement audit reported 708 false "houses in water").
+- A Python script with backslashes written through a bash heredoc loses them (`\n` becomes a real newline): write such scripts with the Write tool.
+- Line endings: the repo has `* -text`, files keep their own endings (plugin sources are LF now, some game files CRLF). Patch with python that reads and writes bytes or `newline=''` (`scratch/patchlib.py`),
+  assert the anchor occurs once, check `git ls-files --eol <file>` and `git diff --stat` afterwards. The Edit tool fails on a multi-line match in a CRLF file; `sed -i` flips CRLF files.
+  Other sessions edit the same files: re-read right before editing.
+- A NEW `.cpp` file was not picked up by the hand-run build on 2026-10-22 (cached makefile): put code into an existing file (not re-verified).
+- In the tool shell a foreground `sleep` is blocked: wait with `until grep -q <marker> <log>; do sleep 20; done` inside a script, or a Monitor with ONE watcher per job; `pgrep` does not exist in Git Bash
+  (use `tasklist | grep -i UnrealEditor`). A started chain could not be stopped from the session when the permission layer denied it (2026-10-22): let it finish and queue the next one behind it with a wait script.
+- `tour_roads.py` with a RELATIVE output folder writes into the project folder (`HimalayanTruckSim/uk_shots`, a tracked repo): always give `D:/HimalayanTruckSim_UE/scratch/uk_shots/<name>`.
+  `shots_sites.sh` leaves `ue_show_args.json` on its last site: run `viewport_refresh.sh`.
+- The buildings stage writes `HtsDev\Saved\HtsWorldGen\kumaon_carved_buildings.r16`; the next buildings run overwrites it: copy it to `uk_out/<bld>/carved_buildings.r16` at once.
+  The level's landscape must be that final ground; re-guard trees and rocks after every buildings change.
+- `ue_replace_landscape.py` creates the landscape again, leaves `Artist_Sculpt` empty (artists' sculpting is lost) and must run in the GUI editor, never in a commandlet (with `-nullrhi` it writes a flat landscape).
+- Never delete and recreate an asset that other assets reference (empty material slots appear without a message): check with `Tools/kumaon/ue_scan_empty_materials.py`.
+  In editor Python give `unreal.Rotator(roll=, pitch=, yaw=)` by keyword (the positional order is roll, pitch, yaw).
+- `ue_clean_folders.py` destroys whatever folders `Data/Generated/ue_clean_args.json` names (it keeps the last chain's content, now Villages, Roads/Signs, Roads/Gantries): write the file before every use.
+- `Config/DefaultEngine.ini` is `skip-worktree` in git: local edits stay local. Register rows I63 and I87-I90 exist twice (two sessions): cite a row with its title.
+- A long run dies when the laptop sleeps (Modern Standby ignores keep-awake requests; closing the lid sleeps it): before a long unattended run ask the producer to save and close the editor and keep the charger in;
+  after a silent gap check `powercfg /requests` and the event log (Kernel-Power 506 / 507 / 42), not the background job.
+- With everything loaded the editor is very slow (a rock bake took an hour at 57 GB on 2026-10-21): keep the 1.5 km window loaded (rule F) and never run two editor scripts at once.
+- No road is ever deleted by a stage (acceptance test N40 is the check, as far as it is in your build): a fix that removes a bad road instead of repairing it is wrong.
+
+## J. Added 2026-10-23 from the road session's day (measured, newest first)
+
+- Measured refresh: `chain4.sh uk71 bld71 guard71 guard72` 11:07:00 -> 11:31:50 = 24 min 49 s on an idle machine: pipeline 3 min (11:07:01-11:10:09), editor refresh 20 min (11:10:09-11:30:13; landscape replace "saved 291 s"; the light-region step unloaded 11,198 and loaded 11,842 actors incl. 256 `LandscapeStreamingProxy`), signs 1.5 min. Start it detached and watch the `== ` lines: `(nohup bash scratch/chain4.sh uk71 bld71 guard71 guard72 > scratch/chain4_uk71.log 2>&1 &)`; the log keeps `== step`, `DONE`, `FAILED`, `gave up`, `Error` lines. A whole-map run takes 4-5.5 min idle (fast check `-NoDrive`: 2-3 min). When the CPU is crowded (editor + 3 private build copies + 4 headless runs) everything is about 5 times slower: the bench takes 235-279 s instead of 47-65 s, a dev build after a header edit 198-289 s (54-88 actions) instead of 6-60 s.
+- Command lines used: fast run `(nohup bash scratch/run_gen_region.sh <tag> D:/HimalayanTruckSim_UE/scratch/uk_out/net_uk_v4.json uttarakhand "-NoDrive -MaxExamples=100000" > scratch/run_<tag>.log 2>&1 &)` (the log ends with `RUN <tag> DONE`); full run with lane audit, graph and furniture `HTS_DEBUG_DRIVE=1 bash scratch/run_gen_region.sh clr2 .../net_uk_v4.json uttarakhand "-RoadGraph -Places=D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Regions/uttarakhand/building_places.json -MaxExamples=100000 -FurnitureOut=D:/HimalayanTruckSim_UE/scratch/furn_cells_clr2"`. `-Group=ends` is NOT a bench switch (it runs "0 scenarios, 0 failed", vacuously green): use `-Only=<name or prefix>`. A Generate run does NOT write `road_graph.json` (the graph is built in memory for N23-N25); the file comes from `-Task=ExportRoadGraph -Network=<net_prepared.json> -Base=... -Inputs=Data/Generated/<region> -Out=<dir>/road_graph.json -Region=<id> -RunTag=<tag>` (`ROAD_GRAPH_EXPORT.md`, `scratch/traffic_graph/export_graph2.sh`).
+- The site lab is not faithful where non-local prepare stages matter: a crop of the vertical-fork slab (28 roads, 6 junctions) gave a pad of 82 triangles with 47 m2 steeper than 50 degrees, the whole-map run 166 / 103 m2 at the same place; the other site (a swallowed village deck) matched exactly. Use whole-map runs for such sites, the lab for local pad / strip questions.
+- Shared-tree crashes: two whole-map runs and the bench died with ACCESS_VIOLATION (14:41-14:46) right after a build of the shared tree; probable cause stale objects: `hdev_sync.sh` uses robocopy /MIR, which keeps source mtimes, so a header edited while an earlier build ran leaves objects with an old struct layout. Cure: `python scratch/hdev_full_build.py 8` (= `hdev_manual_build2.py` plus touching every .h of the copy after the sync; 88 actions, 120 s). Not proven. A stage in progress of another session can be switched off (`-NoRestore`, `-NoRestoreConnect`, `-NoRestoreDetours`, `-NoRestoreEnds`, `-Skeleton=`).
+- Patching a shared file: `scratch/patches/pp.py` (`import pp; pp.apply(path, [(old, new), ...], count=1)`) replaces exact text, keeps the file's own line ending and exits with code 2 when an anchor does not match exactly once; write the patch script with the Write tool, not a heredoc. Waiting: one watcher per job (7 identical Monitors for one run made about 20 notifications in one second).
+- Pictures from the open editor: `python Tools/uecapture.py <out.png> x y z pitch yaw [roll]` (cm and degrees) MOVES the live editor camera first and then captures through the editor tool server; `python Tools/shot.py <out.png> camX camY camH targetX targetY targetH` (game metres, heights above ground) is the ground-safe variant; `python -u scratch/tour_roads.py <net_prepared.json> <ABSOLUTE out folder> <count> <seed> <max class> file:<spots.json>` with spots `[[name, x, y], ...]` (examples `spots_start.json`: haldwani_center 1081 / 4273, nainital_center 782 / 3258, almora_center 1822 / 2060) loads 800 m around each spot and takes 2 pictures (12 m up behind, 45 m above); 16 spots = 32 pictures took 3 min 54 s. Every capture moves the camera: run `viewport_refresh.sh` afterwards.
+- After a sleep: a frozen whole-map run writes "generate: done in 37078.0 s" (the sleep time) and finishes its files at the wake second; its raw log is `scratch/cmd_out_<pid>.txt`: copy it to `uk_out/<tag>/log.txt` and treat the cells of that run as incomplete. Power plan of the laptop: Balanced, sleep after 300 s on AC (180 s on battery), not yet set to Never (2026-10-23 14:48): a 40 min refresh needs him to change it first.
+- Snow line: `MI_HTS_Landscape_Kumaon` has `SnowLineAltM` / `SnowFullAltM` (real metres); lowered 2026-10-23 11:32 from 4300 / 4900 to 3700 / 4500 with `python Tools/kumaon/ue_run.py ../scratch/ue_snow_line.py 120`; the default in `Tools/kumaon/ue_landscape_material.py` (line ~171) is still the old value: re-run the script after a material rebuild. The viewport refresh keeps all 257 terrain actors loaded (otherwise the far snow mountains vanish).

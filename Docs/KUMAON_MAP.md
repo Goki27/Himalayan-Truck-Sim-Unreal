@@ -1,5 +1,7 @@
 # Kumaon map (Unreal) - how it is built
 
+> **Status 2026-10-23: partly historic.** Sections 1 (scale), 2 (sources, licences) and 4b (licence notes) are current. The pipeline of section 3 (RoadBuilder era, Python only) and the next steps of section 5 were replaced by the whole-landscape region map `UTTARAKHAND_MAP.md`, the C++ plugin `HTS_WORLDGEN_PLUGIN.md` and the run instructions in `RUNBOOK_ROADS.md`; start from `README.md`.
+
 Producer direction 2026-10-18: build the level and road system before the truck physics; the FULL Kumaon map first,
 with all six districts (Almora, Bageshwar, Champawat, Nainital, Pithoragarh, Udham Singh Nagar), from good research.
 District research: `Docs/Research/KUMAON_DISTRICTS.md` (extends the Unity sheets `ROAD_NETWORK_UTTARAKHAND.md`,
