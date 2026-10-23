@@ -96,6 +96,15 @@ The game maps latitude / longitude to metres with `x = (lon - lon0) * 111320 cos
 | Lambert conformal conic, parallels at centre +-0.93 deg | 0.9999 - 1.0002 | 0.9999 - 1.0002 | 0.00 | 133 | 2.5 |
 | azimuthal equidistant at the centre | 1.0000 - 1.0001 | 1.0000 - 1.0001 | 0.01 | 134 | 2.5 |
 
+The same projection on the regions still to be built (scale of game distances against the true ones over each 309 km square):
+
+| region | centre | current: east-west | current: north-south | exact constants: east-west | exact constants: north-south | transverse Mercator: any direction |
+|---|---|---:|---:|---:|---:|---:|
+| uttarakhand | 29.95 N, 79.30 E | 0.9857 - 1.0136 | 0.9973 - 0.9977 | 0.9865 - 1.0145 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
+| himachal | 31.85 N, 77.35 E | 0.9845 - 1.0147 | 0.9970 - 0.9974 | 0.9854 - 1.0156 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
+| ladakh | 34.15 N, 77.60 E | 0.9831 - 1.0160 | 0.9966 - 0.9971 | 0.9841 - 1.0170 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
+| nepal_west | 28.60 N, 82.00 E | 0.9865 - 1.0129 | 0.9975 - 0.9979 | 0.9872 - 1.0137 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
+
 What a better projection would cost: every Python tool reads the constants through `Tools/kumaon/geo.py` (4 lines) and `mapspec.py`; copies of the formula live in `Tools/region/connectivity.py`, `Tools/roads/gen_sign_manifest.py` (class `Region`), `Tools/osm/pbf_extract.py` and the plugin's `HtsGeoRef.h`. Everything built from them (heightmap, roads, places, forest, rocks, villages, buildings, signs, gantries, landmarks, rivers, lakes, the biome / ground masks, the landscape import and every actor in the level) would move by up to 135 game m at the corners, so the full chain of `region_build.sh` (17 minutes), the plugin run, the environment bakes and the editor import would have to be repeated, and anything an artist placed or sculpted by hand would be off. Not recommended for Uttarakhand; recommended for the regions not yet built.
 
 ### 3.2 Elevation
