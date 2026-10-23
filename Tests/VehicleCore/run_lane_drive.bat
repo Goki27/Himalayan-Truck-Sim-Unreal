@@ -1,5 +1,5 @@
 @echo off
-rem Builds the lane drive-through harness (vehicle core + autopilot + ribbon ground) and runs it on a lane file made by Tools/vehicles/export_lane_samples.py. Everything on D:.
+rem Builds the lane drive-through harness (vehicle core + autopilot + ribbon ground) and runs it on a lane file made by run_lane_export.bat. Everything on D:.
 rem   run_lane_drive.bat --lanes D:\HimalayanTruckSim_UE\scratch\lanes_graph_base.hln --limit 300 --csv D:\HimalayanTruckSim_UE\scratch\lanes_sample.csv
 setlocal
 set "HERE=%~dp0"

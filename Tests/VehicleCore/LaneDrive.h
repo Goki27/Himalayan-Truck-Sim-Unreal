@@ -1,4 +1,4 @@
-// Drive-through harness: lanes of the road graph (Tools/vehicles/export_lane_samples.py) as a ribbon of ground around the lane's centre line, the autopilot of the core driving a
+// Drive-through harness: lanes of the road graph (Tests/VehicleCore/run_lane_export.bat) as a ribbon of ground around the lane's centre line, the autopilot of the core driving a
 // truck over it at real speed through the vehicle core, and the report of what a driver would feel. Also builds synthetic lanes (straight, arc, climb, hairpin) for the tests.
 // The ground is the lane's own heights: flat across the drivable width, falling away beyond it. It does not know the mesh seams, potholes or the carve of the real level:
 // it shows what the GEOMETRY of the graph asks of a truck (bends tighter than the turning circle, grades past the traction, steps in height between stations).
