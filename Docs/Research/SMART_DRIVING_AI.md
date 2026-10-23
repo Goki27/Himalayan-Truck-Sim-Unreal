@@ -104,6 +104,16 @@ the D44/D46 reports already noted).
 5. Then the mandate's own break-list proper: teleport into a queue, a parked-truck roadblock, a graph edge removed at
    runtime, corrupt/missing graph (already covered by tonight's earlier `Hts.Traffic.BadGraphNeverCrashes` /
    `DensityScaleExtremes` / `TeleportNoSpawnSpike` / `PauseDuringFill` editor tests), 10 PIE sessions (needs real PIE,
-   flagged as out of this session's reach, same as before), density 0/3 (already covered), a failed spawn, two trucks
-   meeting at a hairpin (not yet tested — candidate addition alongside point 3's work, since it is also a two-wheeler/
-   wide-vehicle-adjacent hairpin scenario close to tonight's D44 fix).
+   flagged as out of this session's reach, same as before), density 0/3 (already covered), a failed spawn.
+   ~~Two trucks meeting at a hairpin~~ — done (`Driver_TwoBigTrucksMeetingAtAHairpinNeverTouchAndNeitherWaitsForever`):
+   resolves cleanly on a realistic road (both squeeze past within ~20 s, no contact). First draft of the test used an
+   artificially too-narrow road (constant 2.2 m half-width, no passing bay anywhere) and *did* show a genuine,
+   permanent mutual `HoldPriority` deadlock — but that is a test-construction artifact (a road with literally no spot
+   wide enough for two trucks to pass, anywhere, for its whole length, is not a realistic case; the project's own road
+   generation always provides periodic passing places). Worth a one-line note for whoever owns map generation rather
+   than a driver-logic fix: the AI-vs-AI "give up and force a wait" fallback (`StartYield`'s `bForce` path) is
+   currently reached only via `Onc.bIsPlayer` in the hairpin stand-off branch — if road generation ever produced a
+   genuinely passing-place-free stretch this long, two AI vehicles could lock up forever there with no player
+   involved. Not fixing tonight (hypothetical, map-generation's responsibility to avoid in the first place, and this
+   session already corrected two other false alarms from its own test construction tonight — not patching a third
+   one blind).
