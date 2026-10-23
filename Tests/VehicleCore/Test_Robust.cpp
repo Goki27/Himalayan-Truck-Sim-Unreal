@@ -364,3 +364,58 @@ HTS_TEST(Robust_Player_Slams_The_Steering_At_Speed)
 				HTS_CHECK_MSG(S.MinGrounded >= 4, std::string(CargoT > 0 ? "laden" : "empty") + " at " + HtsTest::Show(Kmh) + " km/h: wheels leave the ground");
 			}
 }
+
+HTS_TEST(Robust_Player_Abuses_The_Gearbox_And_The_Parking_Brake)
+{
+	// the keyboard player downshifts with the mouse wheel to first gear at 80 km/h, one click per half second; and pulls the parking brake at 80 km/h. A real box refuses the downshift that would over-rev the engine
+	// (a synchroniser or an automated box does); a real truck with spring brakes does lock the rear axles but the driver does not do it. Nothing may spin the truck round, roll it or stop it harder than the tyres allow.
+	for (const double CargoT : { 0.0, 14.5 })
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		NewRig(R, G, CargoT);
+		R.B.V = V3(80.0 / 3.6, 0, 0);
+		R.Veh->OnTeleport(80.0 / 3.6);
+		R.In.bAutomatic = false;
+		R.In.Throttle = 0.5;
+		R.Run(3.0);
+		double MaxDecelG = 0.0, MaxRpm = 0.0, MaxYawDeg = 0.0, MaxRoll = 0.0;
+		double PrevV = R.SpeedMs();
+		for (int I = 0; I < 120 * 14; ++I)
+		{
+			R.In.ShiftRequest = (I % 60 == 0 && I < 120 * 8) ? -1 : 0;
+			R.In.Throttle = 0.0;
+			if (!SafeStep(R, "gearbox abuse")) return;
+			MaxDecelG = std::max(MaxDecelG, (PrevV - R.SpeedMs()) / R.Dt / Gravity);
+			PrevV = R.SpeedMs();
+			MaxRpm = std::max(MaxRpm, R.Veh->Output().EngineRpm);
+			MaxYawDeg = std::max(MaxYawDeg, std::fabs(R.YawDeg()));
+			MaxRoll = std::max(MaxRoll, std::fabs(R.RollDeg()));
+		}
+		std::printf("    %s, wheel-clicks down to first gear from 80 km/h: peak deceleration %.2f g, peak engine speed %.0f rpm, heading change up to %.1f deg, roll %.1f deg, speed after %.1f m/s, gear %d\n", CargoT > 0 ? "laden" : "empty", MaxDecelG, MaxRpm, MaxYawDeg, MaxRoll, R.SpeedMs(), R.Veh->Output().Gear);
+		HTS_CHECK_MSG(MaxRpm < 1.15 * R.S.RedlineRpm, "the engine is not driven past 1.15 x the redline by a downshift");
+		HTS_CHECK_MSG(MaxDecelG < 0.9, "no downshift stops the truck harder than the tyres can: " + HtsTest::Show(MaxDecelG) + " g");
+		HTS_CHECK_MSG(MaxYawDeg < 15.0 && MaxRoll < 10.0, "the truck stays straight and upright");
+	}
+	for (const double CargoT : { 0.0, 14.5 })
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		NewRig(R, G, CargoT);
+		R.B.V = V3(80.0 / 3.6, 0, 0);
+		R.Veh->OnTeleport(80.0 / 3.6);
+		R.In.Throttle = 0.5;
+		R.Run(3.0);
+		R.In.Throttle = 0.0; R.In.bParkingBrake = true;
+		double MaxYawDeg = 0.0, MaxRoll = 0.0;
+		for (int I = 0; I < 120 * 14; ++I)
+		{
+			if (!SafeStep(R, "parking brake at speed")) return;
+			MaxYawDeg = std::max(MaxYawDeg, std::fabs(R.YawDeg()));
+			MaxRoll = std::max(MaxRoll, std::fabs(R.RollDeg()));
+		}
+		std::printf("    %s, parking brake pulled at 80 km/h: heading change up to %.1f deg, roll %.1f deg, speed after 14 s %.1f m/s\n", CargoT > 0 ? "laden" : "empty", MaxYawDeg, MaxRoll, R.SpeedMs());
+		HTS_CHECK_MSG(MaxYawDeg < 25.0 && MaxRoll < 10.0, "the truck does not spin or tip when the parking brake is pulled at speed");
+		HTS_CHECK_MSG(R.SpeedMs() < 1.0, "it stops");
+	}
+}
