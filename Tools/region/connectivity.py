@@ -62,7 +62,73 @@ class Grid:
         return best if best[0] <= rmax else (math.inf, -1)
 
 
-def analyse(net, geo, waypoints, snap_m, min_km):
+def lost_near(lost, at, gap_m, geo):
+    """The main-road pieces (class 0-2) that the chain dropped (kumaon_roads_lost.json of finalize_roads.py: stage, ends in game metres) near the gap: {stage: [pieces, real km]}."""
+    if lost is None or at is None: return None
+    r = min(600.0, (0.0 if math.isinf(gap_m) else gap_m) + 120.0)
+    near = (np.hypot(lost['a'][:, 0] - at[0], lost['a'][:, 1] - at[1]) < r) | (np.hypot(lost['b'][:, 0] - at[0], lost['b'][:, 1] - at[1]) < r)
+    out = {}
+    for i in np.flatnonzero(near):
+        s = out.setdefault(lost['stage'][i], [0, 0.0]); s[0] += 1; s[1] += lost['len'][i] * geo.h / 1000.0
+    return out
+
+
+def load_join_notes(path):
+    """The 'join left' lines of a generator log (the plugin's join pass says why a highway end stayed as it was): {road uid: [reasons]}."""
+    import re
+    out = collections.defaultdict(list)
+    pat = re.compile(r'join left: class (\d) road (-?\d+) end (\d) at \((-?\d+), (-?\d+)\): (.*)')
+    for line in open(path, encoding='utf-8', errors='replace'):
+        m = pat.search(line)
+        if m: out[int(m.group(2))].append(m.group(6).strip())
+    return out
+
+
+def load_lost(path):
+    rows = json.load(open(path, encoding='utf-8'))
+    return dict(stage=[r['stage'] for r in rows], len=[r['len'] for r in rows], a=np.array([r['a'][:2] for r in rows], float).reshape(-1, 2), b=np.array([r['b'][:2] for r in rows], float).reshape(-1, 2))
+
+
+class RawOwner:
+    """The raw network (the roads between junctions of the data step, before the chain thinned it): which connected piece of the OpenStreetMap data owns every 8 m cell of the map.
+    Two roads of the raw data are joined when they share an end node, as ways do in OpenStreetMap. Tells a gap in the data from a gap that the chain or the plugin made."""
+    CELL = 8.0
+
+    def __init__(self, raw_path):
+        raw = json.load(open(raw_path, encoding='utf-8'))['roads']
+        par = list(range(len(raw)))
+        def find(a):
+            while par[a] != a:
+                par[a] = par[par[a]]; a = par[a]
+            return a
+        first = {}
+        for i, r in enumerate(raw):
+            for k in (tuple(r['a']), tuple(r['b'])):
+                j = first.setdefault(k, i)
+                if j != i:
+                    a, b = find(i), find(j)
+                    if a != b: par[a] = b
+        self.half = 8128.0 + 64.0
+        self.n = int(2 * self.half / self.CELL) + 1
+        self.owner = np.full((self.n, self.n), -1, np.int32)
+        for i, r in enumerate(raw):
+            p = np.asarray(r['pts'], float)
+            ci = ((p[:, 0] + self.half) / self.CELL).astype(int).clip(0, self.n - 1); cj = ((p[:, 1] + self.half) / self.CELL).astype(int).clip(0, self.n - 1)
+            self.owner[cj, ci] = find(i)
+        print('raw network: %d roads, %d connected pieces' % (len(raw), len({find(i) for i in range(len(raw))})), file=sys.stderr)
+
+    def owners(self, xy):
+        """The raw pieces within one cell of the points."""
+        ci = ((xy[:, 0] + self.half) / self.CELL).astype(int).clip(1, self.n - 2); cj = ((xy[:, 1] + self.half) / self.CELL).astype(int).clip(1, self.n - 2)
+        out = set()
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                out |= set(np.unique(self.owner[cj + dj, ci + di]).tolist())
+        out.discard(-1)
+        return out
+
+
+def analyse(net, geo, waypoints, snap_m, min_km, raw=None, lost=None):
     roads = {r['uid']: r for r in net['roads']}
     par = {u: u for u in roads}
     def find(a):
@@ -101,6 +167,9 @@ def analyse(net, geo, waypoints, snap_m, min_km):
                        centre=geo.to_latlon(float(allp[:, 0].mean()), float(allp[:, 1].mean())), z_max=float(zz.max()) * geo.v, z_min=float(zz.min()) * geo.v,
                        main_km=sum(length[u] for u in us if roads[u]['cls'] <= 2))
     main = max(info.values(), key=lambda d: d['km'])['id']
+    if raw is not None:
+        for c, d in info.items():
+            d['raw'] = raw.owners(np.concatenate([np.asarray(roads[u]['pts'], float)[:, :2] for u in comps[c]]))
     out = dict(roads=len(roads), junctions=len(net['junctions']), components=len(info), main=main, main_km=info[main]['km'], total_km=sum(d['km'] for d in info.values()),
                numbered_km=sum(d['main_km'] for d in info.values()), numbered_km_main=info[main]['main_km'])
     # free ends of every component and the nearest foreign road
@@ -113,25 +182,45 @@ def analyse(net, geo, waypoints, snap_m, min_km):
                 dist, k = grid.nearest(p[0], p[1], skip=c)
                 if dist < best[0]: best = (dist, (p[0], p[1], u), (int(pu[k]), int(pc[k])))
         d['gap'] = best
-    # numbered roads cut into several components
+    # numbered roads cut into several components: every piece of a numbered road and its nearest other piece of the same road (the gap), measured from the ends where the highway does not go on
+    # (a free end, or an end that meets only lanes or other numbers: the plugin's join pass treats these ends the same way)
+    junc_arms = {}
+    for j in net['junctions']:
+        arms = [(u, s) for u, s in j['arms'] if u in roads]
+        for a in arms: junc_arms[a] = arms
+    def refset(r):
+        return {x.replace(' ', '').upper() for x in (r.get('ref') or '').split(';') if x.strip()}
+    def terminal(u, side):
+        arms = junc_arms.get((u, side))
+        if not arms or len(arms) < 2: return True
+        mine = refset(roads[u])
+        return not any(v != u and roads[v]['cls'] <= 2 and (refset(roads[v]) & mine) for v, s in arms)
     byref = collections.defaultdict(lambda: collections.defaultdict(list))
     for u, r in roads.items():
-        if r.get('ref'): byref[r['ref']][ids[comp_of[u]]].append(u)
-    cuts = []
+        if r['cls'] > 2: continue
+        for tok in refset(r): byref[tok][ids[comp_of[u]]].append(u)
+    cuts_by = {}
     for ref, per in byref.items():
         if len(per) < 2: continue
-        order = sorted(per, key=lambda c: (c != main, -sum(length[u] for u in per[c])))
-        head = order[0]
-        for c in order[1:]:
-            ends = [(p[0], p[1], u) for u in per[c] for side, p in ((0, roads[u]['pts'][0]), (1, roads[u]['pts'][-1])) if arms_at.get((u, side), 1) <= 1]
-            if not ends: ends = [(p[0], p[1], u) for u in per[c] for p in (roads[u]['pts'][0], roads[u]['pts'][-1])]
-            best = (math.inf, None)
-            for x, y, u in ends:
-                dist, k = grid.nearest(x, y, only=head, rmax=6000.0)
-                if dist < best[0]: best = (dist, (x, y, u, int(pu[k])))
-            km = sum(length[u] for u in per[c])
-            cuts.append(dict(ref=ref, km=km, comp=c, with_comp=head, with_km=sum(length[u] for u in per[head]), gap_m=best[0], at=best[1], comp_km=info[c]['km']))
-    cuts.sort(key=lambda d: -d['km'])
+        P = np.concatenate([np.asarray(roads[u]['pts'], float)[:, :2] for c in per for u in per[c]])
+        PC = np.concatenate([np.full(len(roads[u]['pts']), c) for c in per for u in per[c]])
+        PU = np.concatenate([np.full(len(roads[u]['pts']), u) for c in per for u in per[c]])
+        g = Grid(P, PC)
+        for c in per:
+          for only in ((None,) if c == main or main not in per else (None, main)):
+            best = (math.inf, None, None)
+            for u in per[c]:
+                for side, p in ((0, roads[u]['pts'][0]), (1, roads[u]['pts'][-1])):
+                    if not terminal(u, side): continue
+                    dist, k = g.nearest(p[0], p[1], skip=c, only=only, rmax=6000.0)
+                    if dist < best[0]: best = (dist, (p[0], p[1], u, int(PU[k])), int(PC[k]))
+            other = best[2]
+            if only is not None and other is None: continue
+            key = (ref, c, None) if other is None else (ref, min(c, other), max(c, other))
+            row = dict(ref=ref, km=sum(length[u] for u in per[c]), comp=c, with_comp=other, with_km=0.0 if other is None else sum(length[u] for u in per[other]), gap_m=best[0], at=best[1], comp_km=info[c]['km'],
+                       raw_linked=None if raw is None or other is None else bool(info[c]['raw'] & info[other]['raw']), lost=lost_near(lost, best[1], best[0], geo))
+            if key not in cuts_by or best[0] < cuts_by[key]['gap_m']: cuts_by[key] = row
+    cuts = sorted(cuts_by.values(), key=lambda d: -(d['km'] + d['with_km']))
     out['cuts'] = cuts
     # waypoints
     wp = []
@@ -181,14 +270,17 @@ def report(res, geo, min_km, region):
             L.append('| %s | %s | %.0f | %.0f m | %s %s | %d (%.0f km) | %s | %s |' % (w['name'], w['role'], w['alt'], w['snap_m'], w['cls'], w['ref'], w['comp'], w['comp_km'], 'yes' if w['connected'] else '**NO**',
                      '' if w['connected'] or w.get('gap_to_anchor_m') is None else '%.0f game m (%.1f real km)' % (w['gap_to_anchor_m'], w['gap_to_anchor_m'] * geo.h / 1000)))
         L.append('')
-    L.append('## Numbered roads cut into pieces (every gap, biggest first)\n')
-    L.append('| road | piece km | piece\'s component km | main piece km | gap (game m) | gap (real km) | at (x, y) | at (lat, lon) |\n|---|---|---|---|---|---|---|---|')
+    L.append('## Numbered roads cut into pieces (every piece with its nearest other piece of the same road, biggest first)\n')
+    L.append('| road | piece km | piece\'s component km | neighbour piece km | gap (game m) | gap (real km) | at (x, y) | at (lat, lon) | in the OSM data | main-road pieces the chain dropped near the gap (stage: pieces, real km) | why the join pass left it |\n|---|---|---|---|---|---|---|---|---|---|---|')
     for c in res['cuts']:
         if c['km'] < 0.05 and c['comp_km'] < min_km: continue
         at = c['at']
         pos = '' if at is None else '(%.0f, %.0f)' % (at[0], at[1])
         ll = '' if at is None else '(%.3f, %.3f)' % geo.to_latlon(at[0], at[1])
-        L.append('| %s | %.1f | %.0f | %.1f | %s | %s | %s | %s |' % (c['ref'], c['km'], c['comp_km'], c['with_km'], '-' if math.isinf(c['gap_m']) else '%.0f' % c['gap_m'], '-' if math.isinf(c['gap_m']) else '%.1f' % (c['gap_m'] * geo.h / 1000), pos, ll))
+        L.append('| %s | %.1f | %.0f | %.1f | %s | %s | %s | %s | %s | %s | %s |' % (c['ref'], c['km'], c['comp_km'], c['with_km'], '-' if math.isinf(c['gap_m']) else '%.0f' % c['gap_m'], '-' if math.isinf(c['gap_m']) else '%.1f' % (c['gap_m'] * geo.h / 1000), pos, ll,
+                 '' if c['raw_linked'] is None else ('joined (our pipeline cut it)' if c['raw_linked'] else 'gap in the data'),
+                 '' if not c.get('lost') else '; '.join('%s: %d, %.2f km' % (k, v[0], v[1]) for k, v in sorted(c['lost'].items(), key=lambda kv: -kv[1][1])),
+                 '; '.join(sorted(set(c.get('why') or [])))))
     L.append('')
     L.append('## Components of %.0f km and more (the main one is first)\n' % min_km)
     L.append('| component | km | roads | classes (km) | top refs (km) | centre | highest (m) | nearest other road from a free end |\n|---|---|---|---|---|---|---|---|')
@@ -214,12 +306,19 @@ def main():
     ap.add_argument('--waypoints', default='')
     ap.add_argument('--snap', type=float, default=600.0, help='game metres: how far from its place a waypoint may snap to a road')
     ap.add_argument('--min-km', type=float, default=2.0)
+    ap.add_argument('--log', default='', help='the log of the generator run: the join pass says there why a highway end stayed as it was')
+    ap.add_argument('--lost', default='', help='kumaon_roads_lost.json of finalize_roads.py: the main-road pieces it dropped, with the stage: names the likely cause next to every gap')
+    ap.add_argument('--raw', default='', help='the raw network of the data step (Data/Generated/<region>/kumaon_roads_raw.json): tells a gap in the data from a gap the pipeline made')
     a = ap.parse_args()
     geo = Geo(a.region)
     wp_file = a.waypoints or os.path.join(ROOT, 'Data', 'Regions', a.region, 'waypoints.json')
     waypoints = json.load(open(wp_file, encoding='utf-8')) if os.path.exists(wp_file) else []
     net = json.load(open(a.net, encoding='utf-8'))
-    res, geo = analyse(net, geo, waypoints, a.snap, a.min_km)
+    res, geo = analyse(net, geo, waypoints, a.snap, a.min_km, RawOwner(a.raw) if a.raw else None, load_lost(a.lost) if a.lost else None)
+    if a.log:
+        notes = load_join_notes(a.log)
+        for c in res['cuts']:
+            if c['at'] is not None: c['why'] = notes.get(c['at'][2], [])
     text = report(res, geo, a.min_km, a.region)
     print(text)
     if a.out: open(a.out, 'w', encoding='utf-8').write(text)

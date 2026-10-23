@@ -48,6 +48,7 @@ ARM_OVERLAP = 0.5            # two arms conflict when their footprints overlap b
 MAX_NODE_SHIFT_M = {0: 8.0, 1: 10.0, 2: 12.0, 3: 12.0, 4: 12.0}    # a junction never moves further than this from the natural ground height
 WIDTH_STEP_M = 0.4             # two roads of different width meet in a transition pad
 MIN_STUB_M = 6.0               # a road shorter than this with a loose end is a stub, not a road (a bulb would be bigger than the road)
+STUB_CHAIN = os.environ.get('HTS_STUB_CHAIN', '1') == '1'     # a stub is judged by the whole chain of pieces that hangs on its loose end (0: piece by piece, the old behaviour)
 MIN_STUB_MAIN_M = 30.0         # ... and a national / state / district road piece with a loose end shorter than this is a spur: a highway does not end after 12 m
 STEEP_RAMP_MAX = 0.30          # a main road whose ends need more grade than its class allows keeps a ramp up to this steep; beyond it the link is dropped
 DEAD_LANE_MAX_M = 80.0         # a lane or track branch that runs this short a way from a junction and stops in the open is removed (1 350 dead ends in build 29)
@@ -122,6 +123,21 @@ def drop_pad_loops(out, junctions, loss):
     return keep
 
 
+def dangling_m(r, loose_side, deg, by_end, by_uid, arms):
+    """Length of the chain of road pieces that hangs on a loose end: the piece and, through the nodes where exactly two pieces meet (no pad), the pieces behind it. A highway that the data cuts into 3 m pieces
+    at every driveway is one road of 600 m, not 200 stubs of 3 m: the cascade of drop_stubs ate such chains piece by piece (the NH3 between Manali and the Atal Tunnel, the NH5 above Shimla: 3,254 main-road
+    pieces of Himachal)."""
+    total = seg_len(r['pts']); cur = r; side = 1 - loose_side; seen = {r['uid']}
+    for _ in range(100000):
+        key = tuple(cur['a'] if side == 0 else cur['b'])
+        ends = by_end[key]
+        if deg[key] != 2 or len(ends) != 2 or any(e in arms for e in ends): break
+        nxt = [e for e in ends if e[0] != cur['uid']]
+        if len(nxt) != 1 or nxt[0][0] in seen: break
+        cur = by_uid[nxt[0][0]]; seen.add(cur['uid']); total += seg_len(cur['pts']); side = 1 - nxt[0][1]
+    return total
+
+
 def drop_stubs(out, junctions, loss):
     """Drops the road pieces that became stubs because their neighbour was dropped later in the same loop (the first stub test saw the neighbour still alive):
     a piece shorter than MIN_STUB_M (MIN_STUB_MAIN_M on class 0-2) with a loose end (an end shared with no other road and not an arm of a pad that still has two arms).
@@ -134,13 +150,18 @@ def drop_stubs(out, junctions, loss):
             a_ = [x for x in j['arms'] if x[0] in alive]
             if len(a_) >= 2: arms |= {(x[0], x[1]) for x in a_}
         deg = collections.Counter()
+        by_end = collections.defaultdict(list)
         for r in out:
             deg[tuple(r['a'])] += 1; deg[tuple(r['b'])] += 1
+            by_end[tuple(r['a'])].append((r['uid'], 0)); by_end[tuple(r['b'])].append((r['uid'], 1))
+        by_uid = {r['uid']: r for r in out}
         keep = []
         for r in out:
             lim = MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M
-            loose = (deg[tuple(r['a'])] == 1 and (r['uid'], 0) not in arms) or (deg[tuple(r['b'])] == 1 and (r['uid'], 1) not in arms)
-            if loose and seg_len(r['pts']) < lim:
+            ls0 = deg[tuple(r['a'])] == 1 and (r['uid'], 0) not in arms
+            ls1 = deg[tuple(r['b'])] == 1 and (r['uid'], 1) not in arms
+            loose = ls0 or ls1
+            if loose and seg_len(r['pts']) < lim and (not STUB_CHAIN or dangling_m(r, 0 if ls0 else 1, deg, by_end, by_uid, arms) < lim):
                 loss['stub (cascade)'][r['cls']] += 1; n_dropped += 1; _note(loss, 'stub (cascade)', r)
             else:
                 keep.append(r)
@@ -1168,6 +1189,20 @@ def main():
                     print('  NODE ri %d (uid %d) cls %d side %d at (%.1f, %.1f): node %s z %.2f (arm_of %s, node degree %d, cluster arms %s)' % (
                         ri, ri, roads[ri]['cls'], sd, e_[0], e_[1], nid_, nz[nid_], arm_of.get((ri, sd)), deg[nid_], clusters[nid_[1]].arms if nid_[0] == 'c' else '-'))
     rl = {ri: seg_len(q) for ri, q in trimmed.items()}
+    by_node = collections.defaultdict(list)
+    for (ri_, sd_), nid_ in node_of.items(): by_node[nid_].append((ri_, sd_))
+
+    def dangling_chain_m(ri, loose_side):
+        """The same as dangling_m for the trimmed roads (nodes: ('k', key) = a plain node, ('c', n) = a pad)."""
+        total = rl[ri]; cur = ri; side = 1 - loose_side; seen = {ri}
+        for _ in range(100000):
+            n = node_of[(cur, side)]
+            ends = by_node[n]
+            if n[0] != 'k' or deg[n] != 2 or len(ends) != 2: break
+            nxt = [e for e in ends if e[0] != cur]
+            if len(nxt) != 1 or nxt[0][0] in seen or nxt[0][0] not in rl: break
+            cur = nxt[0][0]; seen.add(cur); total += rl[cur]; side = 1 - nxt[0][1]
+        return total
     z0 = dict(nz)
     for sweep in range(300):
         worst = 0.0
@@ -1224,7 +1259,7 @@ def main():
         r['pts'] = [[round(float(x), 2), round(float(y), 2), round(float(z), 2)] for x, y, z in zip(q[:, 0], q[:, 1], zr)]
         r['max_cut'] = round(float(-diff.min()), 2); r['max_fill'] = round(float(diff.max()), 2)
         r.pop('routed', None); r.pop('needs_switchbacks', None)
-        if seg_len(r['pts']) < (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M) and (deg[na] < 2 or deg[nb] < 2):
+        if seg_len(r['pts']) < (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M) and (deg[na] < 2 or deg[nb] < 2) and (not STUB_CHAIN or dangling_chain_m(ri, 0 if deg[na] < 2 else 1) < (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M)):
             loss['stub under %.0f m' % (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M)][r['cls']] += 1; loss.note('stub under %.0f m' % (MIN_STUB_MAIN_M if r['cls'] <= 2 else MIN_STUB_M), r); continue
         if r['cls'] >= 3 and max(r['max_cut'], r['max_fill']) > EARTHWORK_MAX_M:
             too_deep += 1; loss['earthwork'][r['cls']] += 1; continue                              # a village lane is not worth a 15 m cutting
