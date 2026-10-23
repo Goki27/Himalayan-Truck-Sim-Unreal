@@ -113,7 +113,7 @@ Time on the whole Uttarakhand map (uk71, 2026-10-23): generate 130 s, commandlet
 Tasks (`-Task=`; registered in the `HtsCommandRegistrar` lines of `HtsWorldGenEditor`):
 - `Generate` (prepare, mesh, carve, heal, audit, furniture, lane graph), `Buildings` (`run_buildings.sh`), `Guard`, `SelfTest` (the bench).
 - `ExportRoadGraph`, `CheckRoadGraph` (`Docs/ROAD_GRAPH_EXPORT.md`); `AccuracyPlaces` (`Docs/MAP_ACCURACY.md`); `BuildMeshes`, `Carve`, `NetworkInfo`.
-- The C++ data step: `ExtractOsm`, `BuildRoadNetwork`, `RouteRoads`, `FinalizeRepair`, `FinalizePads` and their `*SelfTest` (`Docs/OSM_DATA_STEP.md`).
+- The C++ data step: `ExtractOsm`, `BuildRoadNetwork`, `RouteRoads`, `FinalizeRepair`, `FinalizePads` (parts 2 to 4 with `-Dump4` / `-Out`), `FinalizeLate` and their `*SelfTest` (`Docs/OSM_DATA_STEP.md`).
 
 Switches of `Generate` (the full list is the `FParse` block at the top of `HtsGenerate.cpp`):
 - Rule off, to see what a rule does: `-NoStubLoops -NoGapCollapse -NoForkBands -NoPadWedge -NoPadWall -NoOpening -NoOpeningShield -NoOpeningJoin -NoOsmBridges -NoTerrainTunnels -NoOpenBends -NoRelaxGrades -NoJointGaps -NoLostEnds -NoRefLink -NoHeal -NoFurniture -NoWiden -NoStack`
