@@ -13,9 +13,11 @@ covered below), reaction to the player, queues/recovery (covered below), time-of
   `Body` carries any signal/indicator state at all, only `bIsPlayer`/`bPlayerHonking`. Not attempted: this needs
   either new core plumbing plus the engine side reading the real player's control state (indicator lever, headlight
   flash), which is actor/input-level work this session cannot verify without a running PIE session.
-- **Weather (fog slows, as named)**: does not exist anywhere in the plugin. `bNight` is the exact precedent pattern
-  (threaded through `DriverEnv`/`SpawnParams`/`WorldParams`) a fog flag would follow — not attempted tonight, flagged
-  as the next concrete, fully core-testable item in this list.
+- **Weather (fog slows, as named)**: done tonight (see DECISIONS.md) — `bFog`/`FogVisibilityM`, following `bNight`'s
+  exact pattern: a flat caution factor plus capping the existing Sight-based stopping-distance speed term. TDD
+  red/green confirmed. At the same readiness level `bNight` already was: neither is actually turned on from the game
+  side yet (confirmed `bNight` is read nowhere in the engine module either) — both need the game's own time-of-day/
+  weather system to set the flag, which is out of this session's reach without PIE.
 - **Multi-lane same-direction overtaking**: `GraphRoad::LanesFwd`/`LanesBwd` exist as data but the driver model never
   reads them — lateral behaviour is unconditionally "one lane each way, borrow the oncoming lane to pass" regardless
   of a road's recorded lane count. A real gap, but a materially bigger and riskier change than anything else on this

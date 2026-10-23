@@ -6,6 +6,20 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-24
 
+**Fog added to the core (producer: "fog slows"), at the same readiness level night already has**
+- New `DriverEnv`/`WorldParams` field pair `bFog`/`FogVisibilityM` (default 60 m), following `bNight`'s exact existing
+  pattern end to end. Two effects, both reusing existing machinery rather than adding a new one: a flat 0.8x caution
+  factor (alongside night's 0.85x), and the road's own `Sight()` term — already the thing that caps speed for a blind
+  corner via stopping-distance physics — is capped to `FogVisibilityM` when fog is on, so a driver in fog can never
+  convince itself it can stop in time from further away than it can actually see. TDD: `Driver_FogSlowsThings`,
+  confirmed red with both effects disabled, green restored.
+- Checked where `bNight` is actually turned on from the game/editor side to wire fog the same way: nowhere yet --
+  `bNight` itself is not read anywhere in `Source/HtsTraffic` (the engine module), only used inside the core when a
+  caller sets it, which nothing currently does from the game side either. Fog is now at exactly the same readiness
+  night already was: both need the game's own time-of-day/weather system to actually set the flag before either one
+  does anything in a real play session. Not a new gap introduced tonight, just matched to the existing one.
+- Local commit of `Plugins/HtsTraffic` + its docs; no push.
+
 **"Best traffic AI" follow-up (producer): personality-by-vehicle-kind, uphill priority tested, leftover-actor regression test**
 - **Personality now follows vehicle kind, not pure chance** (`HtsVehicle.cpp`/`.h`): the producer named it directly — "a patient bus driver, an aggressive taxi, a timid scooter, a truck that lugs uphill and crawls downhill". The last one was already true (grade-aware climb/descent speed, existing). The personality part was not: `PickPersonality` picked Careful/Normal/Rash/Sleepy by a flat weight, completely independent of what was being spawned (confirmed by reading `TrafficWorld::SpawnRandom`, the only real call site — `PickVehicle` and `PickPersonality` ran back to back with no connection). Added an optional `ForType` parameter (defaults to null, so every existing caller is unchanged) and a small bias table keyed off the vehicle's own existing `Category`/`bHeavy`/`bTwoWheeler` flags — no new per-vehicle field: two-wheelers lean Careful/Sleepy (timid), buses lean Careful hard and Rash is rare (patient), heavy vehicles generally lean Careful (mindful of the load and the climb), ordinary cars/SUVs (where the taxi-like vehicles live) lean Rash more than baseline. TDD: `Vehicles_PersonalitySharesAreBiasedByVehicleKind` (40,000-draw statistical check against the unbiased baseline), confirmed red with the bias function forced to 1.0, green with it restored.
 - **Uphill priority was real but completely untested — now has a test.** `Driver::ShouldYield`'s grade rule (`bUphillRightOfWay`, on by default) existed and is exactly the "narrow passes and hairpins with uphill priority" the producer asked for, but neither it nor the `HoldPriority` state it feeds had ever been exercised by a test (confirmed: zero matches for either name anywhere in `Tests/`). Writing that test surfaced a real testability gap: the full narrow-road meeting resolves through `Squeeze`/edge-hugging, where how far each side swings also depends on which one happens to have a passing bay nearby — a geometry detail, not the rule itself, and a first attempt at an integration-level test was quietly measuring the wrong thing (tried, traced, caught before committing to it). Made `ShouldYield` public (pure visibility change, no behaviour change) so it is unit-testable on its own, the same way the rest of the "lazy senior dev" testing discipline expects: `Driver_ShouldYieldGivesUphillPriorityOnAGrade`, confirmed red with the grade sign flipped, green restored; also checks the flat-road fallback (the fixed `Dir < 0` tie-break) so a future change cannot make the grade rule silently fire where it should not.
