@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "_note": "What opens regions and start areas (Docs/WORLD_MAP.md). A rule is a list of stat minimums that must all hold; world_map.json names a rule for every region and start area ('open' = no requirement). Stats are fed by the career code (SetStat); once open, an area stays open. licence: 1 = light vehicles (LMV), 2 = heavy goods (HMV), 3 = HMV with the hill and hazardous endorsement.",
+  "stats": [
+    {"id": "reputation", "label": "Reputation", "start": 0},
+    {"id": "licence", "label": "Licence level", "start": 1},
+    {"id": "money", "label": "Money", "unit": "Rs", "start": 25000},
+    {"id": "deliveries", "label": "Deliveries", "start": 0},
+    {"id": "km_driven", "label": "Distance driven", "unit": "km", "start": 0}
+  ],
+  "rules": {
+    "open": [],
+    "terai_freight": [{"stat": "reputation", "min": 100}],
+    "kumaon_hills": [{"stat": "reputation", "min": 200}, {"stat": "licence", "min": 2}],
+    "kumaon_far": [{"stat": "reputation", "min": 350}, {"stat": "licence", "min": 2}],
+    "nepal_west": [{"stat": "reputation", "min": 600}, {"stat": "licence", "min": 2}, {"stat": "deliveries", "min": 25}],
+    "himachal": [{"stat": "reputation", "min": 500}, {"stat": "licence", "min": 3}],
+    "ladakh": [{"stat": "reputation", "min": 800}, {"stat": "licence", "min": 3}, {"stat": "money", "min": 500000}]
+  }
+}

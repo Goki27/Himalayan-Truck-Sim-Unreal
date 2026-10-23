@@ -1,0 +1,419 @@
+#include "World/HtsWorldMapSubsystem.h"
+
+#include "Blueprint/UserWidget.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "UObject/Package.h"
+#include "UI/HtsWorldMapWidget.h"
+#include "World/HtsProgressSave.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogHtsWorldMap, Log, All);
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarHtsAlwaysChooseStart(TEXT("hts.World.AlwaysChooseStart"), 1,
+		TEXT("1: every start of the game shows the map to choose the start area (until the main menu has a Continue button); 0: a career that has a start area continues at its last position."), ECVF_Default);
+
+	std::string WorldMapUtf8(const FString& S)
+	{
+		const FTCHARToUTF8 Conv(*S);
+		return std::string(Conv.Get(), static_cast<size_t>(Conv.Length()));
+	}
+
+	std::string WorldMapUtf8(FName N)
+	{
+		return WorldMapUtf8(N.ToString());
+	}
+
+	FString WorldMapFromUtf8(const std::string& S)
+	{
+		return FString(FUTF8ToTCHAR(S.c_str(), static_cast<int32>(S.size())).Get());
+	}
+}
+
+UHtsWorldMapSubsystem* UHtsWorldMapSubsystem::Get(const UObject* WorldContext)
+{
+	const UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
+	UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UHtsWorldMapSubsystem>() : nullptr;
+}
+
+void UHtsWorldMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	LoadData();
+	if (bReady) LoadProgress();
+}
+
+void UHtsWorldMapSubsystem::Deinitialize()
+{
+	CloseWorldMap();
+	if (bReady) SaveProgress();
+	Super::Deinitialize();
+}
+
+bool UHtsWorldMapSubsystem::ReadProjectFile(const TCHAR* RelativePath, std::string& OutText) const
+{
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(FPaths::ProjectDir(), RelativePath))) return false;
+	OutText = WorldMapUtf8(Text);
+	return true;
+}
+
+void UHtsWorldMapSubsystem::LoadData()
+{
+	bReady = false;
+	LoadProblem.Empty();
+	std::string WorldText, RulesText, Error;
+	if (!ReadProjectFile(TEXT("Data/World/world_map.json"), WorldText))
+	{
+		LoadProblem = TEXT("Data/World/world_map.json cannot be read");
+	}
+	else if (!HtsWorld::LoadWorldMap(WorldText, Data, Error))
+	{
+		LoadProblem = WorldMapFromUtf8(Error);
+	}
+	else if (!ReadProjectFile(TEXT("Data/World/progress_rules.json"), RulesText))
+	{
+		LoadProblem = TEXT("Data/World/progress_rules.json cannot be read");
+	}
+	else if (!Rules.Load(RulesText, Error))
+	{
+		LoadProblem = WorldMapFromUtf8(Error);
+	}
+	else
+	{
+		for (const std::string& P : HtsWorld::ValidateRules(Data, Rules)) LoadProblem += WorldMapFromUtf8(P) + TEXT("\n");
+	}
+	if (!LoadProblem.IsEmpty())
+	{
+		UE_LOG(LogHtsWorldMap, Error, TEXT("The world map data is unusable: %s"), *LoadProblem);
+		return;
+	}
+
+	// the legal outline of India (Survey of India depiction, Natural Earth India point of view) replaces the typed placeholder as soon as its file is in the project
+	if (!Data.OutlineFile.empty())
+	{
+		std::string GeoJson;
+		if (ReadProjectFile(*WorldMapFromUtf8(Data.OutlineFile), GeoJson))
+		{
+			if (HtsWorld::ApplyOutlineFile(Data, GeoJson, Error))
+			{
+				UE_LOG(LogHtsWorldMap, Log, TEXT("Outline of India read from %s (%d polygons)."), *WorldMapFromUtf8(Data.OutlineFile), static_cast<int32>(Data.Outline.size()));
+			}
+			else
+			{
+				UE_LOG(LogHtsWorldMap, Error, TEXT("The outline file %s is not usable (%s): the typed placeholder stays."), *WorldMapFromUtf8(Data.OutlineFile), *WorldMapFromUtf8(Error));
+			}
+		}
+	}
+	if (Data.bPlaceholderOutline)
+	{
+#if UE_BUILD_SHIPPING
+		LoadProblem = TEXT("The outline of India is the typed placeholder: a shipping build needs the Survey of India outline file (Docs/WORLD_MAP.md).");
+		UE_LOG(LogHtsWorldMap, Error, TEXT("%s"), *LoadProblem);
+		return;
+#else
+		UE_LOG(LogHtsWorldMap, Warning, TEXT("The outline of India is a PLACEHOLDER (typed, coarse): the real outline file is not in the project yet (Docs/WORLD_MAP.md)."));
+#endif
+	}
+
+	Model.Init(Data);
+	bReady = true;
+	UE_LOG(LogHtsWorldMap, Log, TEXT("World map: %d regions, %d start areas, %d cities, %d stats, %d rules."), static_cast<int32>(Data.Regions.size()), static_cast<int32>(Data.Areas.size()),
+		static_cast<int32>(Data.Cities.size()), static_cast<int32>(Rules.Stats.size()), static_cast<int32>(Rules.Rules.size()));
+}
+
+void UHtsWorldMapSubsystem::LoadProgress()
+{
+	Progress = Rules.NewState();
+	if (UGameplayStatics::DoesSaveGameExist(UHtsProgressSave::SlotName(), 0))
+	{
+		if (const UHtsProgressSave* Save = Cast<UHtsProgressSave>(UGameplayStatics::LoadGameFromSlot(UHtsProgressSave::SlotName(), 0)))
+		{
+			HtsWorld::ProgressState Loaded;
+			std::string Error;
+			if (HtsWorld::ProgressState::FromJson(WorldMapUtf8(Save->Payload), Loaded, Error))
+			{
+				Progress = Loaded;
+				for (const HtsWorld::StatDef& D : Rules.Stats)
+					if (!Progress.Stats.count(D.Id)) Progress.Stats[D.Id] = D.Start;   // a stat that a later version added starts at its start value
+			}
+			else
+			{
+				UE_LOG(LogHtsWorldMap, Warning, TEXT("The progress save cannot be read (%s): a new career starts."), *WorldMapFromUtf8(Error));
+			}
+		}
+	}
+	HtsWorld::RefreshUnlocks(Data, Rules, Progress);
+}
+
+void UHtsWorldMapSubsystem::SaveProgress()
+{
+	if (!bReady) return;
+	UHtsProgressSave* Save = Cast<UHtsProgressSave>(UGameplayStatics::CreateSaveGameObject(UHtsProgressSave::StaticClass()));
+	if (!Save) return;
+	Save->Payload = WorldMapFromUtf8(Progress.ToJson());
+	if (!UGameplayStatics::SaveGameToSlot(Save, UHtsProgressSave::SlotName(), 0))
+	{
+		UE_LOG(LogHtsWorldMap, Warning, TEXT("The progress could not be saved."));
+	}
+}
+
+void UHtsWorldMapSubsystem::ResetProgress()
+{
+	if (!bReady) return;
+	Progress = Rules.NewState();
+	bStartChosenThisSession = false;
+	HtsWorld::RefreshUnlocks(Data, Rules, Progress);
+	SaveProgress();
+}
+
+void UHtsWorldMapSubsystem::RefreshAndSave()
+{
+	const std::vector<std::string> Added = HtsWorld::RefreshUnlocks(Data, Rules, Progress);
+	for (const std::string& Id : Added) OnUnlocked.Broadcast(FName(*WorldMapFromUtf8(Id)));
+	if (!Added.empty()) SaveProgress();
+}
+
+bool UHtsWorldMapSubsystem::IsAreaUnlocked(FName AreaId) const
+{
+	const int32 I = bReady ? Data.FindArea(WorldMapUtf8(AreaId)) : -1;
+	return I >= 0 && HtsWorld::AreaStatus(Data, Rules, Progress, I).bAvailable;
+}
+
+bool UHtsWorldMapSubsystem::IsRegionUnlocked(FName RegionId) const
+{
+	const int32 I = bReady ? Data.FindRegion(WorldMapUtf8(RegionId)) : -1;
+	return I >= 0 && HtsWorld::RegionStatus(Data, Rules, Progress, I).bAvailable;
+}
+
+bool UHtsWorldMapSubsystem::UnlockArea(FName AreaId)
+{
+	if (!bReady) return false;
+	const std::string Id = WorldMapUtf8(AreaId);
+	if (Data.FindArea(Id) < 0 && Data.FindRegion(Id) < 0) return false;
+	if (Progress.AddUnlocked(Id))
+	{
+		OnUnlocked.Broadcast(AreaId);
+		SaveProgress();
+	}
+	return true;
+}
+
+void UHtsWorldMapSubsystem::SetStat(FName Stat, double Value)
+{
+	if (!bReady) return;
+	Progress.Stats[WorldMapUtf8(Stat)] = Value;
+	RefreshAndSave();
+}
+
+void UHtsWorldMapSubsystem::AddToStat(FName Stat, double Delta)
+{
+	if (bReady) SetStat(Stat, Progress.Stat(WorldMapUtf8(Stat)) + Delta);
+}
+
+double UHtsWorldMapSubsystem::GetStat(FName Stat) const
+{
+	return Progress.Stat(WorldMapUtf8(Stat));
+}
+
+bool UHtsWorldMapSubsystem::SelectStart(FName AreaId)
+{
+	if (!bReady) return false;
+	const std::string Id = WorldMapUtf8(AreaId);
+	const int32 I = Data.FindArea(Id);
+	if (I < 0 || !HtsWorld::AreaStatus(Data, Rules, Progress, I).bAvailable)
+	{
+		UE_LOG(LogHtsWorldMap, Warning, TEXT("Start area %s cannot be chosen (unknown or not open)."), *AreaId.ToString());
+		return false;
+	}
+	const HtsWorld::StartArea& A = Data.Areas[static_cast<size_t>(I)];
+	Progress.SelectedStart = Id;
+	Progress.CurrentRegion = A.Region;
+	Progress.bHasLastPosition = true;   // the career begins at the spot of the area
+	Progress.LastRegion = A.Region;
+	Progress.LastX = A.X;
+	Progress.LastY = A.Y;
+	Progress.LastZ = A.Z;
+	Progress.LastYawDeg = A.YawDeg;
+	bStartChosenThisSession = true;
+	SaveProgress();
+	UE_LOG(LogHtsWorldMap, Log, TEXT("The career starts at %s (%s)."), *WorldMapFromUtf8(A.Name), *AreaId.ToString());
+	OnStartSelected.Broadcast(AreaId);
+	return true;
+}
+
+FName UHtsWorldMapSubsystem::GetSelectedStart() const
+{
+	return Progress.SelectedStart.empty() ? NAME_None : FName(*WorldMapFromUtf8(Progress.SelectedStart));
+}
+
+FName UHtsWorldMapSubsystem::GetCurrentRegion() const
+{
+	return Progress.CurrentRegion.empty() ? NAME_None : FName(*WorldMapFromUtf8(Progress.CurrentRegion));
+}
+
+bool UHtsWorldMapSubsystem::NeedsStartChoice() const
+{
+	if (!bReady || bStartChosenThisSession) return false;
+	return CVarHtsAlwaysChooseStart.GetValueOnGameThread() != 0 || Progress.SelectedStart.empty();
+}
+
+bool UHtsWorldMapSubsystem::GetSpawnTransform(FVector& OutLocationCm, FRotator& OutRotation) const
+{
+	if (!bReady) return false;
+	double X = 0.0, Y = 0.0, Z = 0.0, Yaw = 0.0;
+	if (Progress.bHasLastPosition)
+	{
+		X = Progress.LastX;
+		Y = Progress.LastY;
+		Z = Progress.LastZ;
+		Yaw = Progress.LastYawDeg;
+	}
+	else
+	{
+		const int32 I = Data.FindArea(Progress.SelectedStart);
+		if (I < 0) return false;
+		const HtsWorld::StartArea& A = Data.Areas[static_cast<size_t>(I)];
+		X = A.X;
+		Y = A.Y;
+		Z = A.Z;
+		Yaw = A.YawDeg;
+	}
+	OutLocationCm = FVector(X * 100.0, Y * 100.0, Z * 100.0);   // game metres to centimetres
+	OutRotation = FRotator(0.0, Yaw, 0.0);
+	return true;
+}
+
+int32 UHtsWorldMapSubsystem::FindRegionOfWorld(const UWorld* ForWorld) const
+{
+	if (!bReady || !ForWorld) return -1;
+	const FString Package = UWorld::RemovePIEPrefix(ForWorld->GetOutermost()->GetName());
+	for (size_t I = 0; I < Data.Regions.size(); ++I)
+		if (Package == WorldMapFromUtf8(Data.Regions[I].Map)) return static_cast<int32>(I);
+	return -1;
+}
+
+bool UHtsWorldMapSubsystem::OpenGameMap(UObject* WorldContext)
+{
+	if (!bReady || !WorldContext) return false;
+	const int32 RI = Data.FindRegion(Progress.CurrentRegion);
+	if (RI < 0 || Data.Regions[static_cast<size_t>(RI)].Map.empty()) return false;
+	if (FindRegionOfWorld(WorldContext->GetWorld()) == RI) return true;   // this level is the one: the game mode puts the truck at the spawn spot
+	UGameplayStatics::OpenLevel(WorldContext, FName(*WorldMapFromUtf8(Data.Regions[static_cast<size_t>(RI)].Map)));
+	return true;
+}
+
+void UHtsWorldMapSubsystem::ReportPlayerPosition(const UWorld* ForWorld, const FVector& LocationCm, float YawDeg)
+{
+	const int32 RI = FindRegionOfWorld(ForWorld);
+	if (RI < 0) return;
+	Progress.bHasLastPosition = true;
+	Progress.LastRegion = Data.Regions[static_cast<size_t>(RI)].Id;
+	Progress.CurrentRegion = Progress.LastRegion;
+	Progress.LastX = LocationCm.X / 100.0;
+	Progress.LastY = LocationCm.Y / 100.0;
+	Progress.LastZ = LocationCm.Z / 100.0;
+	Progress.LastYawDeg = YawDeg;
+}
+
+UHtsWorldMapWidget* UHtsWorldMapSubsystem::ShowWorldMap(APlayerController* Controller, EHtsWorldMapMode Mode)
+{
+	if (!Controller || !Controller->IsLocalController()) return nullptr;
+	CloseWorldMap();
+	UHtsWorldMapWidget* Widget = CreateWidget<UHtsWorldMapWidget>(Controller, UHtsWorldMapWidget::StaticClass());
+	if (!Widget) return nullptr;
+	Widget->Setup(this, Mode);
+	Widget->AddToViewport(1000);
+	OpenWidget = Widget;
+
+	// the screen takes the mouse; a key it does not use still reaches the game, so the truck keeps driving and key M closes the map again
+	FInputModeGameAndUI Input;
+	Input.SetWidgetToFocus(Widget->TakeWidget());
+	Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	Input.SetHideCursorDuringCapture(false);
+	Controller->SetInputMode(Input);
+	Controller->SetShowMouseCursor(true);
+	SaveProgress();
+	return Widget;
+}
+
+void UHtsWorldMapSubsystem::CloseWorldMap()
+{
+	if (!OpenWidget) return;
+	UHtsWorldMapWidget* Widget = OpenWidget;
+	OpenWidget = nullptr;
+	APlayerController* Controller = Widget->GetOwningPlayer();
+	Widget->RemoveFromParent();
+	if (Controller)
+	{
+		Controller->SetInputMode(FInputModeGameOnly());
+		Controller->SetShowMouseCursor(false);
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	UHtsWorldMapSubsystem* WorldMapDebugSubsystem(UWorld* W)
+	{
+		UHtsWorldMapSubsystem* S = UHtsWorldMapSubsystem::Get(W);
+		if (!S)
+		{
+			UE_LOG(LogHtsWorldMap, Warning, TEXT("No world map subsystem here."));
+		}
+		return S;
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsWorldMapCmdMap(TEXT("hts.World.Map"), TEXT("Shows the world map like key M does."), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
+	{
+		if (UHtsWorldMapSubsystem* S = WorldMapDebugSubsystem(W)) S->ShowWorldMap(W ? W->GetFirstPlayerController() : nullptr, EHtsWorldMapMode::View);
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsWorldMapCmdStat(TEXT("hts.World.SetStat"), TEXT("hts.World.SetStat <stat> <value>: sets a stat of the career (reputation, licence, money, deliveries, km_driven) and opens what it reaches."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		if (Args.Num() < 2)
+		{
+			UE_LOG(LogHtsWorldMap, Warning, TEXT("usage: hts.World.SetStat <stat> <value>"));
+			return;
+		}
+		if (UHtsWorldMapSubsystem* S = WorldMapDebugSubsystem(W)) S->SetStat(FName(*Args[0]), FCString::Atod(*Args[1]));
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsWorldMapCmdUnlock(TEXT("hts.World.Unlock"), TEXT("hts.World.Unlock <area or region id>: opens it for good."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		if (Args.Num() < 1)
+		{
+			UE_LOG(LogHtsWorldMap, Warning, TEXT("usage: hts.World.Unlock <id>"));
+			return;
+		}
+		if (UHtsWorldMapSubsystem* S = WorldMapDebugSubsystem(W))
+		{
+			UE_LOG(LogHtsWorldMap, Log, TEXT("Unlock %s: %s"), *Args[0], S->UnlockArea(FName(*Args[0])) ? TEXT("done") : TEXT("unknown id"));
+		}
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsWorldMapCmdReset(TEXT("hts.World.Reset"), TEXT("Starts a new career: stats at their start values, nothing unlocked, no start area chosen (the save is overwritten)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
+	{
+		if (UHtsWorldMapSubsystem* S = WorldMapDebugSubsystem(W)) S->ResetProgress();
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsWorldMapCmdDump(TEXT("hts.World.Dump"), TEXT("Writes the progress of the career (the save text) to the log."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
+	{
+		if (UHtsWorldMapSubsystem* S = WorldMapDebugSubsystem(W))
+		{
+			UE_LOG(LogHtsWorldMap, Log, TEXT("%s"), *WorldMapFromUtf8(S->GetProgress().ToJson()));
+		}
+	}));
+}
+#endif
