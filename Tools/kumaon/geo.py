@@ -10,7 +10,8 @@ KUMAON = ['Almora', 'Bageshwar', 'Champawat', 'Nainital', 'Pithoragarh', 'Udham 
 # The world is a set of 309 km maps (Data/Regions/regions.json). HTS_REGION picks the one the tools work on; without it the tools build the first map, Kumaon, exactly as before.
 REGION = os.environ.get('HTS_REGION', 'kumaon')
 if REGION == 'kumaon':
-    # local tangent plane centred on Kumaon (equirectangular around the centre: < 0.3 % scale error over the region)
+    # local tangent plane centred on Kumaon (equirectangular around the centre). Measured in Docs/MAP_ACCURACY.md: north-south is 0.25 % short (110574 m is the length of a degree at the equator,
+    # 110852 m at 30 N) and east-west drifts with the cosine of the latitude: -0.8 / +1.2 % over Kumaon's 28.7-30.8 N, +-1.4 % over the 309 km Uttarakhand square
     LAT0, LON0 = 29.60, 79.88   # Kumaon (28.72-30.81 N, 78.72-81.05 E) inside the 28-31 N tiles with margins
     DISTRICTS = KUMAON
     RAWOSM = os.path.join(RAW, 'osm')
@@ -26,7 +27,7 @@ else:
     _s, _w, _n, _e = _reg['download_bbox']
     DEM_BOX = (int(math.floor(_s)), int(math.ceil(_n)), int(math.floor(_w)), int(math.ceil(_e)))
 GEN = os.environ.get('HTS_GEN') or GEN               # scratch output folder for a check that must not touch the real data
-M_PER_DEG_LAT = 110574.0
+M_PER_DEG_LAT = 110574.0          # equator value; 110852 m at 30 N. Kept as it is: every generated file of the maps built so far depends on it (Docs/MAP_ACCURACY.md: what a switch would cost)
 M_PER_DEG_LON = 111320.0 * math.cos(math.radians(LAT0))
 
 

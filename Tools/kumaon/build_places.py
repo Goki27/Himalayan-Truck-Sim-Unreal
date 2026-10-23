@@ -5,13 +5,26 @@ and passes as type 'peak' / 'pass', importance 4). Importance 1 = city or popula
 District headquarters (hq) are matched by name against the list below (spelling variants of OpenStreetMap included).
 Usage: HTS_REGION=uttarakhand python -I Tools/kumaon/build_places.py   (needs kumaon_carved_z.npy or kumaon_base_z.npy of the region for the ground height)
 """
-import json, os, re, sys
+import json, os, re, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, geo, mapspec as ms
 
 OUT = os.path.join(geo.GEN, 'kumaon_places.json')
 HQ = {'dehradun', 'haridwar', 'new tehri', 'tehri', 'pauri', 'rudraprayag', 'gopeshwar', 'chamoli', 'uttarkashi', 'nainital', 'almora', 'bageshwar', 'champawat', 'pithoragarh', 'rudrapur', 'gairsain'}
 TYPES = {'city': 1, 'town': 2, 'village': 3, 'hamlet': 4, 'isolated_dwelling': 4, 'suburb': 3, 'locality': 4}
+
+
+def clean_name(nm):
+    """OSM spelling noise out of a place name (Docs/MAP_ACCURACY.md, names audit): a census code at the end ('Kandikhal (002)', 'Pokhri(004)'), diacritics on a Latin name
+    (a macron on the first a of 'Bageshwar': 483 names, 14 of them towns; the sign kit has no accented letters, the signs fold them already, and the district-HQ match below failed for Bageshwar) and an
+    all-lower-case start ('naugaon' -> 'Naugaon', 'badri khot' -> 'Badri Khot'; 3,118 of 19,772 names). Names in Devanagari, Chinese, Arabic or Tibetan are left alone (folding would strip
+    their virama and nukta); every other spelling stays exactly as mapped."""
+    nm = re.sub(r'\s*\(\d{2,4}\)\s*$', '', nm).strip()
+    if re.search('[A-Za-z]', nm) and not re.search('[\u0600-\u06FF\u0900-\u097F\u0F00-\u0FFF\u3400-\u9FFF]', nm):
+        nm = ''.join(c for c in unicodedata.normalize('NFKD', nm) if not unicodedata.combining(c))
+    if nm[:1].islower():
+        nm = ' '.join(w[:1].upper() + w[1:] for w in nm.split(' '))
+    return nm
 
 
 def main():
@@ -21,7 +34,7 @@ def main():
     out = []
     for e in d['elements']:
         t = e.get('tags', {})
-        name = t.get('name:en') or t.get('name') or ''
+        name = clean_name(t.get('name:en') or t.get('name') or '')
         if not name: continue
         kind = t.get('place')
         if kind in TYPES:
