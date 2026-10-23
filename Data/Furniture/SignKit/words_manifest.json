@@ -1285,5 +1285,16 @@
    1.0303
   ],
   "tris": 131
+ },
+ "Pilibhit_8d75": {
+  "mesh": "SM_HTS_SignWord_hi_Pilibhit_8d75",
+  "width": 3.77837,
+  "ink": [
+   -0.0171,
+   3.7955,
+   -0.0225,
+   1.0303
+  ],
+  "tris": 191
  }
 }
