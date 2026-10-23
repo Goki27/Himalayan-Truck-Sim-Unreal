@@ -216,6 +216,7 @@ struct HTSWORLDGENCORE_API FHtsBendOptions
 	double SpacingM = 2.0;           // the road is resampled to this spacing while it is smoothed
 	double EndKeepM = 6.0;           // the first and last metres of a road stay where they are (the junction surface lies there)
 	double MaxShiftM = 12.0;         // no point moves farther than this from its place in the data (6 m left 171 hairpins, 12 m leaves 110)
+	double MaxShiftMainM = 20.0;     // ... on the numbered roads (NH / SH / MDR): the heavy truck must pass every one of them, 202 roads were still tight at 12 m (driving's lane drive: 179 of 227 recoveries were bends under 9 m)
 	int32 MaxPasses = 400;
 	double SimplifyM = 0.03;         // afterwards points that lie within this of the line through their neighbours are dropped
 	double MaxSegM = 6.0;            // ... but no segment gets longer than this (the strip's spline swings out beside a long segment)

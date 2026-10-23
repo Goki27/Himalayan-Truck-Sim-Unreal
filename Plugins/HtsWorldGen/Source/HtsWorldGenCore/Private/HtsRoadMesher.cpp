@@ -634,6 +634,14 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		}
 		Report(TEXT("restored roads (second call)"), Cur);
 	}
+	if (Options.Bends.bEnabled)
+	{
+		// the opener a second time, after the late steps: the roads that the restoration added and the roads that stacking, crossings and joint gaps changed after the first call were never opened (register row I117;
+		// 160 of 513 bends under the class radius lay on restored roads); roads that are fine are not touched, the crossing check of the opener is the same
+		FHtsBendStats BS2;
+		HtsNetworkOps::OpenBends(Cur, Options.Bends, BS2);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: late %s"), *BS2.ToString());
+	}
 	if (Options.Clearance.bEnabled)
 	{
 		FHtsClearanceStats CS;

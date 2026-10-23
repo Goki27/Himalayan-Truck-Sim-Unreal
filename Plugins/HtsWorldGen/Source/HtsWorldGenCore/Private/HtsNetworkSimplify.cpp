@@ -332,7 +332,7 @@ int32 HtsNetworkOps::OpenBends(FHtsRoadNetwork& Net, const FHtsBendOptions& Opt,
 				FVector2d New = P[i] + 0.5 * (0.5 * (P[i - 1] + P[i + 1]) - P[i]);
 				const FVector2d Off = New - Orig[i];
 				const double Dist = Off.Size();
-				if (Dist > Opt.MaxShiftM) { New = Orig[i] + Off * (Opt.MaxShiftM / Dist); bClamped = true; }
+				const double MaxShift = R.Cls <= 2 ? Opt.MaxShiftMainM : Opt.MaxShiftM; if (Dist > MaxShift) { New = Orig[i] + Off * (MaxShift / Dist); bClamped = true; }
 				if (FVector2d::DistSquared(New, P[i]) > 1e-8) { Next[i] = New; bAny = true; }
 			}
 			if (!bAny) break;
