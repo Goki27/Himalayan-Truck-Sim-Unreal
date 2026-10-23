@@ -164,6 +164,57 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Brakes") int32 EngineBrakeLevels = 3;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float ExhaustBrakeTorqueFraction = 0.75f;
 
+	// ---------------------------------------------------------------- driveline (Vehicle/Core: wheel speeds, engine inertia, clutch, differentials, slip-ratio tyres)
+	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "True: the slip model (wheel angular speeds, engine inertia, a clutch with a torque limit, differentials that can be locked, slip-ratio tyres, brake heat, air tank). False: the old demand model, kept as the fallback; the arguments file's driveline = legacy / slip overrides it for a test drive. Trailers always use the old model for now."))
+	bool bSlipDriveline = true;
+
+	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "Hold the service brake while the truck pulls away on a grade until the drive force carries the load (no roll-back while the clutch bites)."))
+	bool bHillStartAssist = true;
+
+	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "kg m2 of engine, flywheel and clutch; 0 = derived from RevUpTime."))
+	float EngineInertia = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "kg m2 per single wheel with its drum; a dual wheel counts double."))
+	float WheelInertia = 22.f;
+
+	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "N m per rad/s of slip when the clutch is locked; 0 = the peak torque."))
+	float ClutchStrength = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "Clutch torque capacity, times the peak torque."))
+	float ClutchCapacity = 1.35f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Slip ratio of the peak longitudinal force (Chrono TMeasy truck set)."))
+	float TyrePeakSlipLong = 0.11f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "tan(slip angle) of the peak lateral force."))
+	float TyrePeakSlipLat = 0.315f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Curve shape; the sliding force is sin(C pi/2) of the peak."))
+	float TyreCLong = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres")
+	float TyreCLat = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (Units = "m", ToolTip = "Lateral relaxation length (0 = none)."))
+	float TyreRelaxation = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "m/s, speed under which the slip denominators stop shrinking."))
+	float TyreSlipFloor = 1.f;
+
+	// ---------------------------------------------------------------- brake heat and air (Unity BrakeThermalModel / AirBrakeModel)
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "kJ per degree for all the drums of the vehicle together."))
+	float BrakeThermalMassKJ = 80.f;
+
+	UPROPERTY(EditAnywhere, Category = "Brakes") float BrakeCooling = 0.0065f;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float AmbientTemp = 25.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float FadeStartTemp = 350.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float FadeFullTemp = 600.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float MinBrakeEffectiveness = 0.3f;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float AirMaxBar = 8.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes") float AirCompressorBarPerSec = 0.15f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Bar used by one full application.")) float AirPerApplication = 0.3f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Under this pressure the brakes weaken.")) float AirWeakBar = 3.f;
+
 	// ---------------------------------------------------------------- coupling
 	UPROPERTY(EditAnywhere, Category = "Coupling", meta = (ToolTip = "Tractor: fifth wheel plate top (m, vehicle space). Zero = cannot pull a semi-trailer."))
 	FVector FifthWheel = FVector::ZeroVector;

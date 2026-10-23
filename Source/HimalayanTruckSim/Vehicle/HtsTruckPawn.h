@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "Vehicle/HtsVehicleSim.h"
+#include "Vehicle/Core/HtsVehAutopilot.h"
 #include "HtsTruckPawn.generated.h"
 
 class UBoxComponent;
@@ -89,6 +90,8 @@ private:
 	void SetupSim();
 	bool FindGround(FVector& OutCm) const;
 	void ReadDriverInput(float Dt);
+	void ApplyLockAid(float Dt);
+	void BuildPilot();
 	void RunTestScript(float Dt);
 	void UpdateWheels();
 	void SetCamera(bool bCockpit);
@@ -98,6 +101,10 @@ private:
 	FHtsDriverInput Input;
 	FHtsVehicleOutput LastOutput;
 	float SteerSmooth = 0.f;
+	int32 DrivelineMode = -1;                  // the arguments file's "driveline": "legacy" = 0, "slip" = 1, absent = what the spec says
+	bool bLockAid = true;                      // locks the differentials while a driven wheel spins at crawl speed with the pedal down
+	float LockAidT = 0.f;
+	HtsVeh::Autopilot Pilot;                   // the route driver of the core (the same one the offline lane drive-through uses)
 	bool bCockpitView = false;
 	bool bReverseMode = false;
 	bool bGroundReady = false;                 // the physics body is dormant until the ground under the truck has streamed in

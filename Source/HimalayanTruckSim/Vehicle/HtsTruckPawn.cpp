@@ -106,6 +106,9 @@ void AHtsTruckPawn::BeginPlay()
 	}
 	FString VehicleId = DefaultVehicleId;
 	if (Root.IsValid()) Root->TryGetStringField(TEXT("vehicle"), VehicleId);
+	FString DrivelineArg;
+	if (Root.IsValid() && Root->TryGetStringField(TEXT("driveline"), DrivelineArg))
+		DrivelineMode = DrivelineArg.Equals(TEXT("legacy"), ESearchCase::IgnoreCase) ? 0 : (DrivelineArg.Equals(TEXT("slip"), ESearchCase::IgnoreCase) ? 1 : -1);
 	BuildFromDef(FName(*VehicleId));
 
 	{
@@ -141,7 +144,7 @@ void AHtsTruckPawn::BeginPlay()
 				RouteS.SetNum(Route.Num());
 				for (int32 i = 0; i < Route.Num(); ++i) RouteS[i] = i ? RouteS[i - 1] + static_cast<float>(FVector2D::Distance(Route[i], Route[i - 1])) : 0.f;
 				bRoute = Route.Num() >= 2 && RouteS.Last() > 1000.f;
-				if (bRoute) { Input.bParkingBrake = false; LogTest(TEXT("ROUTE START")); }
+				if (bRoute) { Input.bParkingBrake = false; BuildPilot(); LogTest(TEXT("ROUTE START")); }
 			}
 		}
 	}
@@ -224,12 +227,12 @@ void AHtsTruckPawn::SetupSim()
 		BI->UpdateMassProperties();
 	}
 
-	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S);
+	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S, DrivelineMode);
 	Sim->SetIgnoredActors({ this });
 	Sim->SetMassLayout(MassKg, Cog);
 	if (BI) Sim->SetProxy(BI->GetPhysicsActor());
 	if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Register(Sim);
-	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z, BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"));
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s, driveline %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z, BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"), Sim->ReadOutput().bSlipDriveline ? TEXT("slip") : TEXT("legacy"));
 }
 
 void AHtsTruckPawn::EndPlay(const EEndPlayReason::Type Reason)
@@ -268,6 +271,28 @@ void AHtsTruckPawn::ResetUpright()
 	SetActorLocationAndRotation(GetActorLocation() + FVector(0.f, 0.f, 120.f), R, false, nullptr, ETeleportType::TeleportPhysics);
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	if (Sim.IsValid()) Sim->RequestTeleport();
+}
+
+void AHtsTruckPawn::ApplyLockAid(float Dt)
+{
+	// the driver's lock aid (the rule of the core autopilot): both locks in while a driven wheel spins at crawl speed with the pedal down, out when the truck rolls above 5 m/s
+	const float V = FMath::Abs(LastOutput.SpeedMs);
+	if (LastOutput.bWheelspin && V < 4.f && Input.Throttle > 0.5f) LockAidT = 3.f;
+	else LockAidT = V > 5.f ? 0.f : FMath::Max(0.f, LockAidT - Dt);
+	Input.bDiffLock = Input.bInterAxleLock = bLockAid && LockAidT > 0.f;
+}
+
+void AHtsTruckPawn::BuildPilot()
+{
+	HtsVeh::AutopilotParams AP;
+	AP.RouteSpeed = RouteSpeedMs;
+	AP.Wheelbase = Spec->SteerWheelbase();
+	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered && Ax.MaxSteerDeg > 1.f) { AP.MaxSteerRad = FMath::DegreesToRadians(Ax.MaxSteerDeg); break; } }
+	std::vector<HtsVeh::V2> Pts;
+	Pts.reserve(Route.Num());
+	for (const FVector2D& P : Route) Pts.push_back(HtsVeh::V2{ P.X * 0.01, P.Y * 0.01 });
+	Pilot.Start(Pts, std::vector<double>(Pts.size(), RouteSpeedMs), AP);
 }
 
 void AHtsTruckPawn::ReadDriverInput(float Dt)
@@ -289,6 +314,8 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	Input.Throttle = Throttle;
 	Input.Brake = Brake;
 	Input.Steer = SteerSmooth;
+	ApplyLockAid(Dt);
+	if (Down(EKeys::L)) Input.bDiffLock = Input.bInterAxleLock = true;                 // L held: the locks stay in
 	if (Throttle > 0.05f) Input.bParkingBrake = false;
 	if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) Input.bParkingBrake = !Input.bParkingBrake;
 	if (PC->WasInputKeyJustPressed(EKeys::R) && FMath::Abs(Speed) < 1.5f)
@@ -394,6 +421,7 @@ void AHtsTruckPawn::PutOnRoute(float S)
 	SetActorLocationAndRotation(FVector(P.X, P.Y, Z + 95.0), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	if (Sim.IsValid()) Sim->RequestTeleport();
 	SteerSmooth = 0.f; AirT = 0.f; StuckT = 0.f; OffT = 0.f; FallT = 0.f;
 	for (int32 i = 0; i + 1 < Route.Num(); ++i) { if (RouteS[i + 1] >= S) { RouteIdx = i; break; } }
 }
@@ -443,35 +471,17 @@ void AHtsTruckPawn::RunRoute(float Dt)
 		return;
 	}
 
-	// steering: pure pursuit on a point ahead of the truck on the route
-	const float Ld = FMath::Clamp(450.f + 60.f * FMath::Max(V, 0.f), 600.f, 2600.f);
-	FVector2D Tgt, Dir;
-	RoutePointAt(RouteProgressCm + Ld, Tgt, Dir);
-	FVector2D F2(GetActorForwardVector().X, GetActorForwardVector().Y);
-	F2.Normalize();
-	FVector2D To = Tgt - P2;
-	const float ToLen = FMath::Max(static_cast<float>(To.Size()), 1.f);
-	To /= ToLen;
-	const float Alpha = FMath::Atan2(F2.X * To.Y - F2.Y * To.X, F2.X * To.X + F2.Y * To.Y);          // + = the target is on the right
-	float MaxSteerRad = 0.5f;
-	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered && Ax.MaxSteerDeg > 1.f) { MaxSteerRad = FMath::DegreesToRadians(Ax.MaxSteerDeg); break; } }
-	const float Delta = FMath::Atan(2.f * Spec->SteerWheelbase() * FMath::Sin(Alpha) / (ToLen * 0.01f));
-	SteerSmooth = FMath::FInterpConstantTo(SteerSmooth, FMath::Clamp(Delta / MaxSteerRad, -1.f, 1.f), Dt, 2.5f);
-
-	// speed: the route speed, slower for the bends ahead (about 2.2 m/s2 sideways) and at the end
-	FVector2D A1, D1, A2, D2;
-	RoutePointAt(RouteProgressCm + 800.f, A1, D1);
-	RoutePointAt(RouteProgressCm + 3800.f, A2, D2);
-	const float Turn = FMath::Abs(FMath::Atan2(D1.X * D2.Y - D1.Y * D2.X, D1.X * D2.X + D1.Y * D2.Y));
-	const float Kappa = Turn / 30.f;
-	float Vt = RouteSpeedMs;
-	if (Kappa > 1e-4f) Vt = FMath::Min(Vt, FMath::Max(3.f, FMath::Sqrt(2.2f / Kappa)));
-	Vt = FMath::Min(Vt, FMath::Sqrt(2.f * 1.5f * FMath::Max(0.f, (Total - RouteProgressCm) * 0.01f - 8.f)) + 1.5f);
-	const float Err = Vt - V;
-	Input.Throttle = FMath::Clamp(Err * 0.45f, 0.f, 1.f);
-	Input.Brake = Err < -0.4f ? FMath::Clamp(-Err * 0.35f, 0.f, 0.9f) : 0.f;
+	// the core's autopilot drives (the driver of the offline lane drive-through: pure pursuit on a point ahead, a speed plan from the bends and the end of the route, the lock aid on a spinning climb)
+	const FVector Fwd = GetActorForwardVector();
+	const HtsVeh::DriverInput D = Pilot.Update(Pos.X * 0.01, Pos.Y * 0.01, Fwd.X, Fwd.Y, V, Dt, LastOutput.bWheelspin);
+	const float Vt = static_cast<float>(Pilot.TargetSpeed);
+	SteerSmooth = static_cast<float>(D.Steer);
+	Input.Throttle = static_cast<float>(D.Throttle);
+	Input.Brake = static_cast<float>(D.Brake);
 	Input.Steer = SteerSmooth;
 	Input.bParkingBrake = false;
+	Input.bDiffLock = D.bDiffLock;
+	Input.bInterAxleLock = D.bInterAxleLock;
 
 	// what a driver would feel
 	const FVector Vel = Hull->GetPhysicsLinearVelocity() * 0.01;
@@ -499,7 +509,7 @@ void AHtsTruckPawn::RunRoute(float Dt)
 		LastTrack = static_cast<float>(ScriptTime);
 		if (!LogFile.IsEmpty())
 		{
-			const FString Line = FString::Printf(TEXT("TRACK t %.0f s %.0f of %.0f pos %.1f %.1f %.1f speed %.1f target %.1f lateral %.1f grounded %d/%d gear %d rpm %.0f thr %.2f brk %.2f grade %.0f %%"), ScriptTime, RouteProgressCm * 0.01f, Total * 0.01f, Pos.X * 0.01, Pos.Y * 0.01, Pos.Z * 0.01, V, Vt, RouteLateralCm * 0.01f, Grounded, LastOutput.Wheels.Num(), LastOutput.Gear, LastOutput.EngineRpm, Input.Throttle, Input.Brake, LastOutput.GradePct);
+			const FString Line = FString::Printf(TEXT("TRACK t %.0f s %.0f of %.0f pos %.1f %.1f %.1f speed %.1f target %.1f lateral %.1f grounded %d/%d gear %d rpm %.0f thr %.2f brk %.2f grade %.0f %% | slip %.0f brakeT %.0f eff %.2f air %.1f lock %d spin %d"), ScriptTime, RouteProgressCm * 0.01f, Total * 0.01f, Pos.X * 0.01, Pos.Y * 0.01, Pos.Z * 0.01, V, Vt, RouteLateralCm * 0.01f, Grounded, LastOutput.Wheels.Num(), LastOutput.Gear, LastOutput.EngineRpm, Input.Throttle, Input.Brake, LastOutput.GradePct, LastOutput.ClutchSlipRpm, LastOutput.BrakeTempMax, LastOutput.BrakeEffectiveness, LastOutput.AirBar, Input.bDiffLock ? 1 : 0, LastOutput.bWheelspin ? 1 : 0);
 			FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 		}
 	}

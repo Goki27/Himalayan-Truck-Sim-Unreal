@@ -14,7 +14,7 @@ namespace
 	FVector ToFVector(const HtsVeh::V3& V) { return FVector(V.X, V.Y, V.Z); }
 }
 
-HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In)
+HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 DrivelineMode)
 {
 	HtsVeh::Spec S;
 	S.bHasEngine = In.bHasEngine;
@@ -42,12 +42,25 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In)
 	S.ExhaustBrakeTorqueFraction = In.ExhaustBrakeTorqueFraction;
 	S.Kingpin = ToV3(In.Kingpin);
 	S.SteerWheelbase = In.SteerWheelbase();
+
+	// brake heat and air
+	S.BrakeThermalMassKJ = In.BrakeThermalMassKJ; S.BrakeCooling = In.BrakeCooling; S.AmbientTemp = In.AmbientTemp;
+	S.FadeStartTemp = In.FadeStartTemp; S.FadeFullTemp = In.FadeFullTemp; S.MinBrakeEffectiveness = In.MinBrakeEffectiveness;
+	S.AirMaxBar = In.AirMaxBar; S.AirCompressorBarPerSec = In.AirCompressorBarPerSec; S.AirPerApplication = In.AirPerApplication; S.AirWeakBar = In.AirWeakBar;
+
+	// the slip driveline needs an engine (a trailer keeps the old model); the mode argument overrides the spec's flag for a test drive
+	S.bSlipDriveline = In.bHasEngine && (DrivelineMode < 0 ? In.bSlipDriveline : DrivelineMode > 0);
+	S.bHillStartAssist = S.bSlipDriveline && In.bHillStartAssist;
+	S.EngineInertia = In.EngineInertia; S.WheelInertia = In.WheelInertia; S.ClutchStrength = In.ClutchStrength; S.ClutchCapacity = In.ClutchCapacity;
+	S.TyrePeakSlipLong = In.TyrePeakSlipLong; S.TyrePeakSlipLat = In.TyrePeakSlipLat; S.TyreCLong = In.TyreCLong; S.TyreCLat = In.TyreCLat;
+	S.TyreRelaxation = In.TyreRelaxation; S.TyreSlipFloor = In.TyreSlipFloor;
 	return S;
 }
 
-FHtsVehicleSim::FHtsVehicleSim(const UHtsVehicleSpec& Spec)
-	: Core(ToCoreSpec(Spec))
+FHtsVehicleSim::FHtsVehicleSim(const UHtsVehicleSpec& Spec, int32 DrivelineMode)
+	: Core(ToCoreSpec(Spec, DrivelineMode))
 {
+	bSlip = Core.GetSpec().bSlipDriveline;
 	NumWheelsCached = Core.NumWheels();
 	Output.Wheels.SetNum(NumWheelsCached);
 }
@@ -87,6 +100,12 @@ void FHtsVehicleSim::PushInput(const FHtsDriverInput& In)
 	if (In.ForceGear == INT32_MIN) Input.ForceGear = PendingForce;
 }
 
+void FHtsVehicleSim::RequestTeleport()
+{
+	FScopeLock L(&Lock);
+	bTeleportPending = true;
+}
+
 FHtsVehicleOutput FHtsVehicleSim::ReadOutput() const
 {
 	FScopeLock L(&Lock);
@@ -111,12 +130,15 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 
 	HtsVeh::DriverInput In;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HtsWheelTrace), false);
+	bool bTeleported = false;
 	{
 		FScopeLock L(&Lock);
 		In.Throttle = Input.Throttle; In.Brake = Input.Brake; In.Steer = Input.Steer;
 		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic;
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
+		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock;
+		bTeleported = bTeleportPending; bTeleportPending = false;
 		Input.ShiftRequest = 0;
 		Input.ForceGear = INT32_MIN;
 		for (const uint32 Id : IgnoredIds) Params.AddIgnoredActor(Id);
@@ -148,6 +170,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		return true;
 	};
 
+	if (bTeleported) Core.OnTeleport();
 	const HtsVeh::ForceTorque FT = Core.Step(Body, In, Ground, static_cast<double>(Dt));
 	H->AddForce(Chaos::FVec3(ToFVector(FT.Force) * M2Cm), false);
 	H->AddTorque(Chaos::FVec3(ToFVector(FT.Torque) * M2Cm * M2Cm), false);
@@ -183,4 +206,9 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.Steps = C.Steps;
 	Output.AngVelLocal = ToFVector(C.AngVelLocal);
 	Output.AccelLocal = ToFVector(C.AccelLocal);
+	Output.ClutchSlipRpm = static_cast<float>(C.ClutchSlipRpm);
+	Output.BrakeTempMax = static_cast<float>(C.BrakeTempMax);
+	Output.BrakeEffectiveness = static_cast<float>(C.BrakeEffectiveness);
+	Output.AirBar = static_cast<float>(C.AirBar);
+	Output.bSlipDriveline = bSlip;
 }

@@ -25,6 +25,8 @@ struct FHtsDriverInput
 	bool bAutoEngineBrake = true;  // the exhaust brake comes on with the brake pedal (ETS2 option)
 	int32 ShiftRequest = 0;        // +1 up / -1 down, consumed once by the physics thread
 	int32 ForceGear = INT32_MIN;   // tests: put it in this gear now
+	bool bDiffLock = false;        // locks the left / right differentials of the driven axles (slip driveline)
+	bool bInterAxleLock = false;   // locks the differential between the driven axles (slip driveline)
 };
 
 struct FHtsWheelOutput
@@ -57,15 +59,21 @@ struct FHtsVehicleOutput
 	int64 Steps = 0;
 	FVector AngVelLocal = FVector::ZeroVector;   // rad/s in body axes (x roll, y pitch, z yaw) at the last step
 	FVector AccelLocal = FVector::ZeroVector;    // m/s^2 in body axes at the last step
+	float ClutchSlipRpm = 0.f;                   // engine rpm minus the rpm the wheels impose (slip driveline)
+	float BrakeTempMax = 0.f;                    // hottest axle, degrees C
+	float BrakeEffectiveness = 1.f;              // of the most faded axle, 1 = cold
+	float AirBar = 0.f;
+	bool bSlipDriveline = false;                 // which model is running
 };
 
 class HIMALAYANTRUCKSIM_API FHtsVehicleSim
 {
 public:
-	explicit FHtsVehicleSim(const UHtsVehicleSpec& InSpec);
+	/** DrivelineMode: -1 = what the spec says, 0 = the old demand model, 1 = the slip model (a vehicle without an engine always runs the old one). */
+	explicit FHtsVehicleSim(const UHtsVehicleSpec& InSpec, int32 DrivelineMode = -1);
 
 	/** The spec asset as plain numbers for the core. */
-	static HtsVeh::Spec ToCoreSpec(const UHtsVehicleSpec& Spec);
+	static HtsVeh::Spec ToCoreSpec(const UHtsVehicleSpec& Spec, int32 DrivelineMode = -1);
 
 	// ---------------------------------------------------------------- game thread
 	void SetProxy(Chaos::FSingleParticlePhysicsProxy* InProxy) { Proxy = InProxy; }
@@ -76,6 +84,8 @@ public:
 	/** Extra static load on this vehicle (a trailer's kingpin on the fifth wheel), N at a vehicle-space x (m). */
 	void SetExternalLoad(float Newtons, float XLocal);
 	void PushInput(const FHtsDriverInput& In);
+	/** The body was put somewhere else (recovery, reset upright): the wheels forget where they were anchored. */
+	void RequestTeleport();
 	FHtsVehicleOutput ReadOutput() const;
 
 	int32 NumWheels() const { return NumWheelsCached; }
@@ -106,4 +116,6 @@ private:
 	FVector LayoutCog = FVector(0, 0, 1);
 	bool bExternalDirty = false;
 	double ExternalLoadN = 0.0, ExternalLoadX = 0.0;
+	bool bTeleportPending = false;
+	bool bSlip = false;
 };

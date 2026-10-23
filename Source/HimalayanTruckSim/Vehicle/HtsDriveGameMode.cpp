@@ -101,8 +101,9 @@ void AHtsDriveHUD::DrawHUD()
 	int32 Grounded = 0;
 	for (const FHtsWheelOutput& W : O.Wheels) Grounded += W.bContact ? 1 : 0;
 	const FString Line1 = FString::Printf(TEXT("%3.0f km/h    gear %s%s    %4.0f rpm"), FMath::Abs(Kmh), *Gear, Truck->IsAutomatic() ? TEXT(" (auto)") : TEXT(" (manual)"), O.EngineRpm);
-	const FString Line2 = FString::Printf(TEXT("%s%s    grade %+.0f %%    wheels on the ground %d / %d"), Truck->IsParkingBrakeOn() ? TEXT("PARKING BRAKE   ") : TEXT(""), O.bWheelspin ? TEXT("wheelspin   ") : TEXT(""), O.GradePct, Grounded, O.Wheels.Num());
-	const FString Help = TEXT("W throttle   S brake   A / D steer   Space parking brake   R reverse   T auto / manual   E / Q shift   Shift exhaust brake   C camera   Backspace upright");
+	const FString Slip = O.bSlipDriveline ? FString::Printf(TEXT("    brakes %.0f C (%.0f %%)    air %.1f bar"), O.BrakeTempMax, O.BrakeEffectiveness * 100.f, O.AirBar) : FString();
+	const FString Line2 = FString::Printf(TEXT("%s%s    grade %+.0f %%    wheels on the ground %d / %d%s"), Truck->IsParkingBrakeOn() ? TEXT("PARKING BRAKE   ") : TEXT(""), O.bWheelspin ? TEXT("wheelspin   ") : TEXT(""), O.GradePct, Grounded, O.Wheels.Num(), *Slip);
+	const FString Help = TEXT("W throttle   S brake   A / D steer   Space parking brake   R reverse   T auto / manual   E / Q shift   Shift exhaust brake   L hold the diff locks (they come in by themselves on wheelspin)   C camera   Backspace upright");
 	UFont* Font = GEngine->GetLargeFont();
 	const float X = Canvas->SizeX * 0.04f, Y = Canvas->SizeY * 0.86f;
 	DrawText(Line1, FLinearColor::White, X, Y, Font, 1.6f);
