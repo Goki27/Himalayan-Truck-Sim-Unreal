@@ -153,7 +153,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (Units = "km/h")) float GovernorKmh = 80.f;
 
 	// ---------------------------------------------------------------- brakes
-	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Service brake at full pedal, in g of the vehicle's own weight."))
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Service brake at full pedal, in g of the LADEN weight (kerb + max cargo): the force of the brake hardware is fixed, so a lighter truck brakes harder until the tyres or ABS decide."))
 	float MaxBrakeDecelG = 0.43f;
 
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (Units = "s", ToolTip = "Air brakes: time for the chambers to reach the pedal's pressure."))
@@ -161,6 +161,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Brakes") bool bABS = false;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float ParkingBrakeG = 0.3f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0", ClampMax = "1", ToolTip = "Load-sensing valve of an air-brake truck: how far the brake force of an empty truck is cut towards the force that matches its mass (0 = full fixed force, 1 = proportional to the load).")) float BrakeLoadSensing = 0.5f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") int32 EngineBrakeLevels = 3;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float ExhaustBrakeTorqueFraction = 0.75f;
 

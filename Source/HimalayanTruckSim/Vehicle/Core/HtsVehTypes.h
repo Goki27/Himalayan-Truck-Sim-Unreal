@@ -48,6 +48,8 @@ namespace HtsVeh
 		double MaxBrakeDecelG = 0.43, BrakeApplyTime = 0.45;
 		bool bABS = false;
 		double ParkingBrakeG = 0.3;
+		double BrakeRefMass = 0.0;        // kg, the laden mass the brake hardware is sized for (MaxBrakeDecelG is the deceleration at that mass; the force is fixed, so an empty truck brakes harder and the tyres decide); 0 = the actual mass (the force follows the load)
+		double BrakeLoadSensing = 0.5;    // the load-sensing valve of an air-brake truck cuts the force of an empty truck this far (0..1) of the way down to the force that matches its mass (0 = full fixed force, 1 = proportional to the load)
 		int32_t EngineBrakeLevels = 3;
 		double ExhaustBrakeTorqueFraction = 0.75;
 		// brake heat (Unity BrakeThermalModel): the drums of the whole truck hold BrakeThermalMassKJ per degree, shared equally by the axles; cooling grows with the airflow

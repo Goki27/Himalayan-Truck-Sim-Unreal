@@ -214,6 +214,8 @@ namespace HtsVeh
 		const V3 V = Body.V;
 		const V3 Wv = Body.W;
 		const double Mass = Body.Mass;
+		// the brake hardware is sized for the laden truck (BrakeRefMass); the load-sensing valve gives an empty one part of the difference
+		const double BrakeMass = S.BrakeRefMass > Mass ? Mass + (1.0 - Clamp01(S.BrakeLoadSensing)) * (S.BrakeRefMass - Mass) : Mass;
 		const V3 Com = Body.Com;
 		const V3 Up = R.Up, Fwd = R.Fwd, Right = R.Right;
 
@@ -395,9 +397,13 @@ namespace HtsVeh
 			const double MaxT = MaxTorque(EngineRpm) * (S.bTurbo ? Lerp(S.TurboOffTorque, 1.0, TurboBoost) : 1.0);
 			const double Combustion = MaxT * Fuel;
 			const double RpmNorm = Clamp((EngineRpm - S.IdleRpm) / (S.RedlineRpm - S.IdleRpm), 0.0, 1.0);
-			const double Friction = S.PeakTorqueNm * S.FrictionTorqueFraction * (0.25 + 0.75 * RpmNorm) * (1.0 - Fuel);
-			const int32_t EBLevel = (In.bAutoEngineBrake && BrakePedal > 0.1) ? S.EngineBrakeLevels : std::clamp(In.EngineBrakeLevel, 0, S.EngineBrakeLevels);
-			bEngineBrake = EBLevel > 0 && bEngaged && Fuel < 0.05 && EngineRpm > S.IdleRpm + 150.0;
+			// engine overspeed protection (a truck rolling down a grade in gear turns its engine faster than the fuel cut can hold): above the redline the losses of the engine climb with the square of the excess speed,
+			// and the engine control calls the exhaust brake in at full level, so a laden truck in a low gear settles near the redline speed of that gear instead of running away
+			const double OverRpm = Clamp((EngineRpm - S.RedlineRpm) / (0.25 * S.RedlineRpm), 0.0, 2.0);
+			const bool bOverspeed = bEngaged && EngineRpm > S.RedlineRpm + 30.0;
+			const double Friction = S.PeakTorqueNm * (S.FrictionTorqueFraction * (0.25 + 0.75 * RpmNorm) * (1.0 - Fuel) + 3.0 * OverRpm * OverRpm);
+			const int32_t EBLevel = bOverspeed ? S.EngineBrakeLevels : (In.bAutoEngineBrake && BrakePedal > 0.1) ? S.EngineBrakeLevels : std::clamp(In.EngineBrakeLevel, 0, S.EngineBrakeLevels);
+			bEngineBrake = bOverspeed || (EBLevel > 0 && bEngaged && Fuel < 0.05 && EngineRpm > S.IdleRpm + 150.0);
 			const double Exhaust = bEngineBrake ? S.PeakTorqueNm * S.ExhaustBrakeTorqueFraction * EBLevel / std::max(1, S.EngineBrakeLevels) * Clamp(EngineRpm / S.RatedRpm, 0.0, 1.0) : 0.0;
 
 			if (S.bSlipDriveline)
@@ -465,7 +471,7 @@ namespace HtsVeh
 				else
 				{
 					// just the force the drive still misses (a full hold kept the wheels from turning although the clutch already delivered more than the load: the truck sat 2.5 s after a restart)
-					const double Cap = std::max(1.0, S.MaxBrakeDecelG * G * Mass);
+					const double Cap = std::max(1.0, S.MaxBrakeDecelG * G * BrakeMass);
 					BrakePedal = std::max(BrakePedal, Clamp((1.05 * ResistSmooth - DriveN) / Cap + 0.05, 0.0, 0.8));
 				}
 			}
@@ -483,7 +489,7 @@ namespace HtsVeh
 			LastPedalForAir = BrakePedal;
 		}
 		const double AirFactor = AirBar >= S.AirWeakBar ? 1.0 : 0.25 + 0.75 * (AirBar / std::max(0.1, S.AirWeakBar));
-		const double ServiceTotal = BrakeApplied * S.MaxBrakeDecelG * G * Mass * AirFactor;
+		const double ServiceTotal = BrakeApplied * S.MaxBrakeDecelG * G * BrakeMass * AirFactor;
 		const double ParkingTotal = In.bParkingBrake ? S.ParkingBrakeG * G * Mass : 0.0;
 		double ParkLoad = 0.0;
 		int32_t NDrivenGrounded = 0;

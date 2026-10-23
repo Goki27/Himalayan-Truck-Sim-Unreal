@@ -1,0 +1,405 @@
+// Realism of the truck against real trucks (producer 2026-10-24: "our driving physics is also realistic", proved with numbers). Each test measures the vehicle core with the spec of the game
+// (slip driveline, the feel profile, the numbers of the Yak 6x4: 12.7 t empty, 27.2 t laden, 400 hp / 1570 Nm, 9 gears) and fails when the number leaves the band of a real truck of that class.
+// The bands and where they come from are in Docs/DRIVING.md ("Realism targets"). Plain C++, no Unreal.
+#include "HtsTest.h"
+#include "Harness.h"
+#include "Vehicle/Core/HtsVehFeel.h"
+
+using namespace HtsVeh;
+
+/** A measured number must lie in the band of the real trucks (Docs/DRIVING.md "Realism targets"); the line shows the number either way so the report reads as a table. */
+#define HTS_BAND(Label, Value, Lo, Hi) \
+	do { const double V_ = (Value); std::printf("    %-62s %9.2f   band %.2f .. %.2f%s\n", Label, V_, static_cast<double>(Lo), static_cast<double>(Hi), (V_ >= (Lo) && V_ <= (Hi)) ? "" : "   <== OUT"); \
+		HTS_CHECK_MSG(V_ >= (Lo) && V_ <= (Hi), std::string(Label) + " = " + HtsTest::Show(V_) + ", band " + HtsTest::Show(static_cast<double>(Lo)) + " .. " + HtsTest::Show(static_cast<double>(Hi))); } while (false)
+
+namespace
+{
+	struct Truck
+	{
+		Spec S;
+		double Mass = 12700.0;
+		V3 Cog;
+	};
+
+	Truck MakeTruck(bool bLaden, bool bAbs = true)
+	{
+		Truck T;
+		T.S = MakeKrazSpec(true);
+		ApplyFeel(T.S, FeelProfile());
+		T.S.bABS = bAbs;
+		T.S.BrakeRefMass = 27200.0;       // the brakes are sized for the laden truck
+		T.Cog = CogFromFrontShare(T.S, 0.37, 1.25);
+		if (bLaden)
+		{
+			const double Cargo = 14.5;
+			T.Cog = (T.Cog * 12.7 + V3(-1.85, 0.0, 1.9) * Cargo) / (12.7 + Cargo);
+			T.Mass = (12.7 + Cargo) * 1000.0;
+		}
+		return T;
+	}
+
+	void Init(Rig& R, const Truck& T, const Terrain& G, double X = 0.0, double Y = 0.0, double Yaw = 0.0) { R.Init(T.S, T.Mass, T.Cog, G, X, Y, Yaw); }
+
+	struct Accel { double T30 = -1.0, T60 = -1.0, D60 = 0.0, Top = 0.0; };
+
+	/** Standing start on flat ground, full throttle, automatic box: time to 30 and 60 km/h, the distance to 60, the speed after TopSeconds. */
+	Accel Acceleration(const Truck& T, double TopSeconds)
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		Init(R, T, G);
+		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
+		R.In.Throttle = 1.0;
+		Accel A;
+		const V3 P0 = R.B.Origin;
+		const double T0 = R.Time;
+		const int N = static_cast<int>(TopSeconds * 120.0);
+		for (int I = 0; I < N; ++I)
+		{
+			R.Step();
+			if (A.T30 < 0.0 && R.SpeedMs() >= 30.0 / 3.6) A.T30 = R.Time - T0;
+			if (A.T60 < 0.0 && R.SpeedMs() >= 60.0 / 3.6) { A.T60 = R.Time - T0; A.D60 = (R.B.Origin - P0).Size(); }
+		}
+		A.Top = R.SpeedMs() * 3.6;
+		return A;
+	}
+
+	struct Stop
+	{
+		double Dist = 0.0, Time = 0.0, PeakDecelG = 0.0, StartKmh = 0.0; bool bLocked = false;
+		double Dist60() const { return Dist * (60.0 / StartKmh) * (60.0 / StartKmh); }      // the run starts a little under 60 km/h: scaled to exactly 60 at the same deceleration
+	};
+
+	/** Full brake application from 60 km/h on a flat road with the given friction multiplier over the dry asphalt; distance from the moment the pedal goes down. */
+	Stop Braking(const Truck& T, double WetFactor)
+	{
+		Terrain G = FlatGround();
+		G.Mu = [WetFactor](double, double) { return WetFactor; };
+		Rig R;
+		Init(R, T, G);
+		double S0 = 0.0;
+		R.B.V = V3(60.0 / 3.6, 0.0, 0.0);
+		R.Veh->OnTeleport(60.0 / 3.6);
+		R.In.bParkingBrake = false;
+		R.In.ForceGear = 7;
+		for (int I = 0; I < 120 * 6; ++I) { R.In.Throttle = Clamp(0.3 + 0.5 * (60.0 / 3.6 - R.SpeedMs()), 0.0, 1.0); R.Step(); }
+		S0 = R.SpeedMs();
+		R.In.Throttle = 0.0; R.In.Brake = 1.0;
+		const V3 P0 = R.B.Origin;
+		const double T0 = R.Time;
+		Stop S;
+		double PrevV = R.SpeedMs();
+		for (int I = 0; I < 120 * 30 && R.SpeedMs() > 0.3; ++I)
+		{
+			R.Step();
+			S.PeakDecelG = std::max(S.PeakDecelG, (PrevV - R.SpeedMs()) / R.Dt / Gravity);
+			PrevV = R.SpeedMs();
+			for (const WheelOut& W : R.Veh->Output().Wheels) S.bLocked |= W.bLocked && R.SpeedMs() > 3.0;
+		}
+		S.Dist = (R.B.Origin - P0).Size();
+		S.Time = R.Time - T0; S.StartKmh = S0 * 3.6;
+		return S;
+	}
+}
+
+HTS_TEST(Realism_Acceleration)
+{
+	// a 400 hp 6x4 at 27 t laden (15 hp/t) pulls 0-60 km/h in about 30 s; empty (31 hp/t) in about 15-20 s (nine gears, a shift every 0.9 s; the governor holds 80-85 km/h)
+	const Accel E = Acceleration(MakeTruck(false), 150.0), L = Acceleration(MakeTruck(true), 150.0);
+	HTS_BAND("empty: 0-30 km/h (s)", E.T30, 6.0, 13.0);
+	HTS_BAND("empty: 0-60 km/h (s)", E.T60, 14.0, 24.0);
+	HTS_BAND("laden: 0-30 km/h (s)", L.T30, 9.0, 18.0);
+	HTS_BAND("laden: 0-60 km/h (s)", L.T60, 26.0, 42.0);
+	HTS_BAND("empty is quicker than laden: ratio of the 0-60 times", E.T60 / L.T60, 0.4, 0.8);
+	HTS_BAND("empty: top speed on the flat (km/h)", E.Top, 75.0, 90.0);
+	HTS_BAND("laden: top speed on the flat (km/h)", L.Top, 75.0, 90.0);
+}
+
+HTS_TEST(Realism_Braking)
+{
+	// brakes are sized for the laden truck: a fixed force. The loaded truck stops in about 0.15 v + v^2/115 = 40 m from 60 km/h at the legal limit (ECE R13 type 0 for N3, from memory: not verified);
+	// the empty one has the same brakes under less than half the mass, so the tyres decide (ABS, 0.65-0.75 g on dry asphalt) and it stops in about 22-30 m. On a wet road the tyres decide for both.
+	const Stop LD = Braking(MakeTruck(true), 1.0), ED = Braking(MakeTruck(false), 1.0), LW = Braking(MakeTruck(true), 0.6), EW = Braking(MakeTruck(false), 0.6);
+	HTS_BAND("laden dry: stop from 60 km/h (m)", LD.Dist60(), 28.0, 40.3);
+	HTS_BAND("empty dry: stop from 60 km/h (m)", ED.Dist60(), 20.0, 32.0);
+	HTS_BAND("laden dry: peak deceleration (g)", LD.PeakDecelG, 0.35, 0.65);
+	HTS_BAND("empty dry: peak deceleration (g)", ED.PeakDecelG, 0.50, 0.85);
+	HTS_BAND("empty stops shorter than laden: ratio of the dry distances", ED.Dist60() / LD.Dist60(), 0.55, 0.9);
+	HTS_BAND("empty: wet stop is longer than dry: ratio", EW.Dist60() / ED.Dist60(), 1.2, 1.9);
+	HTS_BAND("laden: wet stop is not shorter than dry: ratio", LW.Dist60() / LD.Dist60(), 1.0, 1.6);
+	HTS_CHECK_MSG(!ED.bLocked && !EW.bLocked && !LD.bLocked && !LW.bLocked, "ABS keeps the wheels turning in all four stops");
+	// without ABS the empty truck on the wet road locks its wheels and stops later than with ABS
+	const Stop EWNoAbs = Braking(MakeTruck(false, false), 0.6);
+	HTS_CHECK_MSG(EWNoAbs.bLocked, "empty, wet, no ABS: the wheels lock");
+	HTS_BAND("empty wet: without ABS / with ABS stopping distance", EWNoAbs.Dist60() / EW.Dist60(), 1.05, 1.6);
+}
+
+namespace
+{
+	struct SkidPad { double MaxLatG = 0.0, LiftG = -1.0, SlideG = -1.0, SpeedAtLift = 0.0, RollDegAtLift = 0.0; };
+
+	/** A circle of Radius m (steering from the kinematic angle) with the speed ramped up by 0.08 m/s2 until the inner wheels lift or the truck stops following the circle. */
+	SkidPad SkidPadRun(const Truck& T, double Radius, double Mu = 1.0)
+	{
+		Terrain G = FlatGround();
+		G.Mu = [Mu](double, double) { return Mu; };
+		Rig R;
+		Init(R, T, G, 0.0, 0.0, 0.0);
+		R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
+		const double Delta = std::atan(T.S.SteerWheelbase / Radius);
+		const double Steer = Delta / Deg2Rad(T.S.Axles[0].MaxSteerDeg);
+		R.B.V = V3(6.0, 0.0, 0.0);
+		R.Veh->OnTeleport(6.0);
+
+		SkidPad P;
+		double Target = 6.0;
+		for (int I = 0; I < 120 * 330; ++I)
+		{
+			Target = std::min(30.0, 6.0 + 0.08 * I / 120.0);
+			R.In.Throttle = Clamp(0.35 + 0.5 * (Target - R.SpeedMs()), 0.0, 1.0);
+			R.In.Steer = I > 120 * 6 ? Steer : 0.0;
+			R.Step();
+			if (I < 120 * 10) continue;
+			const double V = R.SpeedMs();
+			const double LatG = V * std::fabs(R.B.W.Z) / Gravity;
+			P.MaxLatG = std::max(P.MaxLatG, LatG);
+			// inner wheels: the right turn leans on the left side, the left wheels (even indices) unload
+			double SideA = 0.0, SideB = 0.0;
+			const auto& Wh = R.Veh->Output().Wheels;
+			for (size_t K = 0; K < Wh.size(); ++K) (K % 2 == 0 ? SideA : SideB) += Wh[K].Load;
+			const double Inner = std::min(SideA, SideB);       // the side that unloads, whichever the sign of the steering
+			if (P.LiftG < 0.0 && V > 3.0 && Inner < 0.03 * R.MassKg * Gravity / 2.0) { P.LiftG = LatG; P.SpeedAtLift = V; P.RollDegAtLift = std::fabs(R.RollDeg()); break; }
+			// the truck no longer holds the circle: its path radius is more than a third larger than the circle
+			if (P.SlideG < 0.0 && V > 5.0 && V / std::max(1e-3, std::fabs(R.B.W.Z)) > Radius * 1.35) { P.SlideG = LatG; break; }
+			if (std::fabs(R.RollDeg()) > 40.0) { P.LiftG = LatG; P.SpeedAtLift = V; P.RollDegAtLift = std::fabs(R.RollDeg()); break; }
+		}
+		return P;
+	}
+}
+
+HTS_TEST(Realism_SkidPad)
+{
+	// steady turn on a 45 m circle, the speed creeping up. Normal grip: the tyres reach their limit first (a truck slides before it rolls on dry asphalt unless the load is tall) at 0.4-0.6 g.
+	// Grip no tyre has (mu 2): the body decides, the static rollover threshold (UMTRI: loaded trucks 0.25-0.5 g, an empty one is higher; SAE J2180 tilt-table is accurate below 0.5 g)
+	const SkidPad EG = SkidPadRun(MakeTruck(false), 45.0), LG = SkidPadRun(MakeTruck(true), 45.0);
+	HTS_BAND("empty, dry asphalt: highest lateral acceleration (g)", EG.MaxLatG, 0.40, 0.70);
+	HTS_BAND("laden, dry asphalt: highest lateral acceleration (g)", LG.MaxLatG, 0.30, 0.60);
+	const SkidPad EH = SkidPadRun(MakeTruck(false), 25.0, 2.0), LH = SkidPadRun(MakeTruck(true), 25.0, 2.0);       // a tighter circle: the engine cannot carry the truck to a rollover speed on 45 m
+	std::printf("    (unlimited grip: empty max %.2f g slide %.2f g lift %.2f g roll %.1f deg at %.1f m/s; laden max %.2f g slide %.2f g lift %.2f g roll %.1f deg at %.1f m/s)\n", EH.MaxLatG, EH.SlideG, EH.LiftG, EH.RollDegAtLift, EH.SpeedAtLift, LH.MaxLatG, LH.SlideG, LH.LiftG, LH.RollDegAtLift, LH.SpeedAtLift);
+	HTS_BAND("empty, unlimited grip: inner wheels lift at (g)", EH.LiftG, 0.45, 0.85);
+	HTS_BAND("laden, unlimited grip: inner wheels lift at (g)", LH.LiftG, 0.28, 0.60);
+	HTS_CHECK_MSG(LH.LiftG > 0.0 && LH.LiftG < EH.LiftG, "the laden truck with its high load rolls over at a lower lateral acceleration than the empty one");
+}
+
+HTS_TEST(Realism_Debug_SkidPad_Trace)
+{
+	if (HtsTest::Setting("trace") != "1") return;
+	Truck T = MakeTruck(false);
+	if (HtsTest::Setting("notc") == "1") T.S.bTractionControl = false;
+	Terrain G = FlatGround();
+	Rig R;
+	Init(R, T, G, 0.0, 0.0, 0.0);
+	R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
+	const double Delta = std::atan(T.S.SteerWheelbase / 45.0);
+	const double Steer = Delta / Deg2Rad(T.S.Axles[0].MaxSteerDeg);
+	std::printf("    steer input %.3f (delta %.1f deg, max %.0f deg, wheelbase %.2f)\n", Steer, Rad2Deg(Delta), T.S.Axles[0].MaxSteerDeg, T.S.SteerWheelbase);
+	R.B.V = V3(6.0, 0.0, 0.0); R.Veh->OnTeleport(6.0); if (HtsTest::Setting("fg") != "0") R.In.ForceGear = 5;
+	for (int I = 0; I < 120 * 60; ++I)
+	{
+		const double Target = std::min(30.0, 6.0 + 0.2 * I / 120.0);
+		R.In.Throttle = Clamp(0.35 + 0.5 * (Target - R.SpeedMs()), 0.0, 1.0);
+		R.In.Steer = I > 120 * 2 ? Steer : 0.0;
+		R.Step();
+		if (I % (120 * 5) == 0) std::printf("    t %4.1f speed %5.1f m/s yaw rate %6.3f rad/s lateral %5.2f g roll %5.1f gear %d radius %.1f m | rpm %.0f drive %.0f N brake %.0f N resist %.0f N tc %.2f clutch slip %.0f rpm\n", R.Time, R.SpeedMs(), R.B.W.Z, R.SpeedMs() * std::fabs(R.B.W.Z) / Gravity, R.RollDeg(), R.Veh->Output().Gear, R.SpeedMs() / std::max(1e-3, std::fabs(R.B.W.Z)), R.Veh->Output().EngineRpm, R.Veh->Output().DriveN, R.Veh->Output().BrakeN, R.Veh->Output().ResistN, R.Veh->Output().TractionControl, R.Veh->Output().ClutchSlipRpm);
+	}
+}
+
+namespace
+{
+	/** Standing start on a grade with the locks in: does it pull away (speed over 0.8 m/s after 25 s, no roll back)? */
+	bool Climbs(const Truck& T, double Grade)
+	{
+		Terrain G = SlopedGround(Grade);
+		Rig R;
+		Init(R, T, G);
+		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
+		R.In.Throttle = 1.0; R.In.bDiffLock = true; R.In.bInterAxleLock = true;
+		R.Run(25.0);
+		return R.SpeedMs() > 0.8;
+	}
+
+	/** Steady speed (km/h) on a descent with a fixed gear, the exhaust brake at the level given and no service brake. */
+	double DescentKmh(const Truck& T, double Grade, int Gear, int EngineBrake, double* PeakTemp = nullptr)
+	{
+		Terrain G = SlopedGround(-Grade);
+		Rig R;
+		Init(R, T, G);
+		R.B.V = V3(8.0, 0.0, 0.0);
+		R.Veh->OnTeleport(8.0);
+		R.In.bParkingBrake = false; R.In.bAutomatic = false; R.In.ForceGear = Gear;
+		R.In.EngineBrakeLevel = EngineBrake; R.In.Throttle = 0.0;
+		for (int I = 0; I < 120 * 240; ++I) { R.Step(); if (PeakTemp) *PeakTemp = std::max(*PeakTemp, R.Veh->Output().BrakeTempMax); }
+		return R.SpeedMs() * 3.6;
+	}
+}
+
+HTS_TEST(Realism_Grades)
+{
+	// gradeability at the crawling gear with the locks in: a 400 hp 6x4 claims 35-50 % laden (the data sheets of off-road 6x4 trucks go to 60 %)
+	for (const bool bLaden : { false, true })
+	{
+		double Best = 0.0;
+		for (const double Pct : { 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 60.0 }) if (Climbs(MakeTruck(bLaden), Pct / 100.0)) Best = Pct;
+		HTS_BAND(bLaden ? "laden: steepest grade it pulls away on (%)" : "empty: steepest grade it pulls away on (%)", Best, bLaden ? 30.0 : 35.0, 60.0);
+	}
+}
+
+HTS_TEST(Realism_Engine_Brake_Descent)
+{
+	// 9 % descent, no service brake, a fixed gear (gear 6 of 9 reaches the redline at 41 km/h, gear 5 at 29, gear 4 at 20). The exhaust brake (level 3 = 70 % of the peak torque as drag) holds a laden truck at the redline
+	// speed of a low gear: the real advice is "down the hill in the gear you went up". Without it the engine alone (about 12 % of the peak torque) cannot hold 27 t, but its drag must grow with the over-rev
+	// and the engine control must not let it pass the redline by more than a fifth.
+	const Truck L = MakeTruck(true), E = MakeTruck(false);
+	HTS_BAND("laden, gear 6, exhaust brake 3: steady speed (km/h)", DescentKmh(L, 0.09, 6, 3), 25.0, 50.0);
+	HTS_BAND("laden, gear 5, exhaust brake 3: steady speed (km/h)", DescentKmh(L, 0.09, 5, 3), 12.0, 30.0);
+	HTS_BAND("empty, gear 6, exhaust brake 3: steady speed (km/h)", DescentKmh(E, 0.09, 6, 3), 10.0, 32.0);
+	const double LaWith = DescentKmh(L, 0.09, 6, 3), LaWithout = DescentKmh(L, 0.09, 6, 0);
+	HTS_BAND("laden, gear 6, NO exhaust brake: steady speed (km/h), redline = 41", LaWithout, 30.0, 52.0);
+	HTS_CHECK_MSG(LaWith < LaWithout, "the exhaust brake slows the descent");
+	HTS_BAND("empty, gear 6, NO exhaust brake: steady speed (km/h)", DescentKmh(E, 0.09, 6, 0), 20.0, 52.0);
+	HTS_BAND("laden, gear 8, NO exhaust brake: steady speed (km/h), redline = 85", DescentKmh(L, 0.09, 8, 0), 60.0, 115.0);       // the clutch (1.35 x the peak torque) is what the over-rev drag has to pass: it slips before the engine is dragged further
+}
+
+namespace
+{
+	struct Descent { double PeakTemp = 0.0, EndTemp = 0.0, MinEff = 1.0, EndKmh = 0.0, Seconds = 0.0, MeanBrakeKw = 0.0; };
+
+	/** A long descent at Grade holding TargetKmh with the service brake only (the pedal is a simple controller), the gear fixed. */
+	Descent LongDescent(const Truck& T, double Grade, double TargetKmh, double Seconds, int Gear, int EngineBrake, double HeatScale = 1.0)
+	{
+		Truck Tk = T;
+		Tk.S.BrakeHeatScale = HeatScale;
+		Terrain G = SlopedGround(-Grade);
+		Rig R;
+		Init(R, Tk, G);
+		R.B.V = V3(TargetKmh / 3.6, 0.0, 0.0);
+		R.Veh->OnTeleport(TargetKmh / 3.6);
+		R.In.bParkingBrake = false; R.In.bAutomatic = false; R.In.ForceGear = Gear;
+		R.In.EngineBrakeLevel = EngineBrake; R.In.Throttle = 0.0; R.In.bAutoEngineBrake = EngineBrake > 0;       // level 0 = the service brake alone, the exhaust brake does not come on with the pedal
+		Descent D;
+		double Pedal = 0.0;
+		for (int I = 0; I < static_cast<int>(Seconds * 120.0); ++I)
+		{
+			Pedal = Clamp(Pedal + (R.SpeedMs() * 3.6 - TargetKmh) * 0.0004, 0.0, 1.0);
+			R.In.Brake = Pedal;
+			R.Step();
+			D.PeakTemp = std::max(D.PeakTemp, R.Veh->Output().BrakeTempMax);
+			D.MinEff = std::min(D.MinEff, R.Veh->Output().BrakeEffectiveness);
+			if (I >= static_cast<int>(Seconds * 120.0 * 0.8)) D.MeanBrakeKw += R.Veh->Output().BrakeN * R.SpeedMs() * 1e-3 / (Seconds * 120.0 * 0.2);       // the steady end of the run
+			if (R.SpeedMs() * 3.6 > TargetKmh * 2.0 && D.Seconds == 0.0) D.Seconds = R.Time;      // the truck ran away
+		}
+		D.EndTemp = R.Veh->Output().BrakeTempMax;
+		D.EndKmh = R.SpeedMs() * 3.6;
+		return D;
+	}
+}
+
+HTS_TEST(Realism_Brake_Heat_And_Fade)
+{
+	// laden 27 t on an 8 % descent at 30 km/h puts about 150 kW into the drums: they glow, and the drum temperature decides the fade. Ten stops from 60 km/h are 3.8 MJ each (the cooling between them is the run-up)
+	const Descent S8 = LongDescent(MakeTruck(true), 0.08, 30.0, 480.0, 6, 0);
+	std::printf("    (laden 8 %% descent, service brake only: steady power into the brakes %.0f kW, drums peak %.0f C, lowest effectiveness %.2f; gravity along the road %.0f kN at 30 km/h = %.0f kW)\n", S8.MeanBrakeKw, S8.PeakTemp, S8.MinEff, 27200.0 * Gravity * std::sin(std::atan(0.08)) * 1e-3, 27200.0 * Gravity * std::sin(std::atan(0.08)) * 30.0 / 3.6 * 1e-3);
+	HTS_BAND("laden, 8 % at 30 km/h, 4 km, service brake only: power (kW)", S8.MeanBrakeKw, 110.0, 190.0);
+	HTS_BAND("laden, 8 % at 30 km/h, 4 km, service brake only: drum peak (C)", S8.PeakTemp, 200.0, 500.0);
+	// the exhaust brake in a low gear carries the descent and leaves the service brakes cold: the way a driver is taught
+	const Descent Eb = LongDescent(MakeTruck(true), 0.08, 30.0, 480.0, 5, 3);
+	HTS_BAND("laden, 8 %, exhaust brake 3 in gear 5: drum peak (C)", Eb.PeakTemp, 25.0, 150.0);
+	// a long steep descent on the service brake alone fades: 10 % for 10 minutes at 30 km/h
+	const Descent S10 = LongDescent(MakeTruck(true), 0.10, 30.0, 600.0, 6, 0);
+	HTS_BAND("laden, 10 % at 30 km/h, 5 km, service brake only: drum peak (C)", S10.PeakTemp, 350.0, 700.0);
+	HTS_BAND("laden, 10 % at 30 km/h, 5 km, service brake only: lowest effectiveness", S10.MinEff, 0.3, 0.9);
+	// ten full stops, one after the other
+	Truck T = MakeTruck(true);
+	Terrain G = FlatGround();
+	Rig R;
+	Init(R, T, G);
+	double Peak = 0.0, MinEff = 1.0;
+	R.B.V = V3(60.0 / 3.6, 0.0, 0.0); R.Veh->OnTeleport(60.0 / 3.6);
+	for (int Stop = 0; Stop < 10; ++Stop)
+	{
+		R.In.Brake = 0.0; R.In.Throttle = 1.0;
+		for (int I = 0; I < 120 * 120 && R.SpeedMs() < 60.0 / 3.6; ++I) R.Step();
+		R.In.Throttle = 0.0; R.In.Brake = 1.0;
+		for (int I = 0; I < 120 * 30 && R.SpeedMs() > 0.5; ++I) { R.Step(); Peak = std::max(Peak, R.Veh->Output().BrakeTempMax); MinEff = std::min(MinEff, R.Veh->Output().BrakeEffectiveness); }
+	}
+	HTS_BAND("laden, ten full stops from 60 km/h: drum peak (C)", Peak, 150.0, 450.0);
+	HTS_BAND("laden, ten full stops from 60 km/h: lowest effectiveness", MinEff, 0.6, 1.0);
+}
+
+namespace
+{
+	/** Load on the steered axle (front) and on the rest, N, summed over the wheel outputs. */
+	void AxleLoads(const Rig& R, double& Front, double& Rest)
+	{
+		Front = 0.0; Rest = 0.0;
+		const auto& W = R.Veh->Output().Wheels;
+		for (size_t I = 0; I < W.size(); ++I) (I < 2 ? Front : Rest) += W[I].Load;
+	}
+
+	/** Radius of the outer front wheel in a full lock turn at crawling speed (m). */
+	double TurningRadiusOuterFront(const Truck& T)
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		Init(R, T, G);
+		R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
+		R.In.Throttle = 0.35; R.In.Steer = 1.0;
+		R.Run(14.0);
+		const double Yaw0 = R.YawDeg();
+		double Sp = 0.0; int N = 0;
+		for (int I = 0; I < 120 * 4; ++I) { R.Step(); Sp += R.SpeedMs(); ++N; }
+		double Dyaw = R.YawDeg() - Yaw0;
+		while (Dyaw > 180) Dyaw -= 360;
+		while (Dyaw < -180) Dyaw += 360;
+		const double Omega = std::fabs(Deg2Rad(Dyaw) / 4.0);
+		const double Rcg = Omega > 1e-3 ? (Sp / N) / Omega : 1e9;
+		// the radius of the turn centre to the middle of the rear tandem is about Rcg; the outer front wheel is a wheelbase ahead and half a track out
+		const double Wb = T.S.SteerWheelbase, HalfTrack = T.S.Axles[0].HalfTrack;
+		return std::sqrt(Rcg * Rcg + Wb * Wb) + HalfTrack;
+	}
+}
+
+
+HTS_TEST(Realism_Load_Transfer)
+{
+	// braking at about 0.3 g moves m a h / L of weight onto the steered axle (the lever rule of the wheelbase); the suspension must not add to it or lose it
+	for (const bool bLaden : { false, true })
+	{
+		const Truck T = MakeTruck(bLaden);
+		Terrain G = FlatGround();
+		Rig R;
+		Init(R, T, G);
+		R.B.V = V3(60.0 / 3.6, 0.0, 0.0); R.Veh->OnTeleport(60.0 / 3.6); R.In.ForceGear = 7;
+		for (int I = 0; I < 120 * 6; ++I) { R.In.Throttle = Clamp(0.3 + 0.5 * (60.0 / 3.6 - R.SpeedMs()), 0.0, 1.0); R.Step(); }
+		double F0, Rest0;
+		AxleLoads(R, F0, Rest0);
+		R.In.Throttle = 0.0; R.In.Brake = 0.7;
+		for (int I = 0; I < 120 * 2; ++I) R.Step();
+		double Fb, Rb;
+		AxleLoads(R, Fb, Rb);
+		const double A = (60.0 / 3.6 - R.SpeedMs()) / 2.0 / Gravity;
+		const double Predicted = T.Mass * A * Gravity * T.Cog.Z / T.S.SteerWheelbase;
+		HTS_BAND(bLaden ? "laden: front axle load gain / lever rule (m a h / L)" : "empty: front axle load gain / lever rule (m a h / L)", (Fb - F0) / Predicted, 0.75, 1.25);
+		HTS_BAND(bLaden ? "laden: the load that left the rear axles equals the front gain" : "empty: the load that left the rear axles equals the front gain", (Rest0 - Rb) / (Fb - F0), 0.9, 1.1);
+	}
+}
+
+HTS_TEST(Realism_Turning_Circle)
+{
+	// a 6x4 with a 4.6 m wheelbase turns in a circle of 21-24 m kerb to kerb (Mercedes Zetros 6x4 21 m, Eicher 6x4 tipper 23.7 m, from data sheets); the outer front wheel runs at about half of it
+	for (const bool bLaden : { false, true })
+	{
+		const double Rad = TurningRadiusOuterFront(MakeTruck(bLaden));
+		HTS_BAND(bLaden ? "laden: turning circle, outer front wheel (diameter, m)" : "empty: turning circle, outer front wheel (diameter, m)", 2.0 * Rad, 18.0, 26.0);
+	}
+}
