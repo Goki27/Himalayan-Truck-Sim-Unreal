@@ -1,0 +1,733 @@
+// vehicle_data: builds Data/Vehicles/catalogue.json from the Unity truck exports (rig reports, TruckSpec assets, TruckCatalog) and the prepared Indian vehicles (Data/Assets/Indian/manifest.json),
+// and writes Docs/VEHICLE_CATALOGUE.md from it. C++ port of Tools/vehicles/build_vehicle_data.py and make_catalogue_doc.py (the output is character for character the same as the Python one, which
+// is why the JSON writer reproduces Python's json.dump(indent=1): key order, float repr, \uXXXX escapes).
+// The JSON is the readable source of the vehicle data assets: the UHtsVehicleSpec / UHtsVehicleDef / UHtsVehicleCatalogue assets are made from it in the editor (Tools/vehicles/ue_make_vehicle_assets.py
+// for now, to be ported with the other Unreal automation scripts).
+// Usage: vehicle_data catalogue     (writes Data/Vehicles/catalogue.json)
+//        vehicle_data doc           (writes Docs/VEHICLE_CATALOGUE.md from the catalogue)
+// Conventions: vehicle space X forward, Y right, Z up, metres, origin on the ground. The Unity reports are Unity space (x right, y up, z forward).
+// Numbers that differ from the Unity game on purpose are marked 'UE:' (real engine / axle numbers of the proof sprint, centre of gravity from the front axle share).
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cstdarg>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+	const std::string UNITY = "D:/HimalayanTruckSim/Assets/_MAIN_DoNotDelete/HimalayanTruckSim";
+	const std::string ROOT = "D:/HimalayanTruckSim_UE/HimalayanTruckSim";
+	const std::string OUT = ROOT + "/Data/Vehicles/catalogue.json";
+	const std::string INDIAN = ROOT + "/Data/Assets/Indian";
+
+	// ------------------------------------------------------------------------------------------------ a JSON value that keeps the order of the keys and the difference between int and float
+	struct Jv
+	{
+		enum Kind { Null, Bool, Int, Float, Str, Arr, Obj } K = Null;
+		bool B = false;
+		long long I = 0;
+		double D = 0.0;
+		std::string S;
+		std::vector<Jv> A;
+		std::vector<std::pair<std::string, Jv>> O;
+
+		Jv() = default;
+		static Jv Boolean(bool V) { Jv J; J.K = Bool; J.B = V; return J; }
+		static Jv Integer(long long V) { Jv J; J.K = Int; J.I = V; return J; }
+		static Jv Real(double V) { Jv J; J.K = Float; J.D = V; return J; }
+		static Jv Text(const std::string& V) { Jv J; J.K = Str; J.S = V; return J; }
+		static Jv Array() { Jv J; J.K = Arr; return J; }
+		static Jv Object() { Jv J; J.K = Obj; return J; }
+		static Jv Reals(std::initializer_list<double> L) { Jv J = Array(); for (double V : L) J.A.push_back(Real(V)); return J; }
+
+		/** Python dict assignment: replaces the value of a key in place, appends a new key. */
+		Jv& Set(const std::string& Key, Jv V)
+		{
+			for (auto& KV : O) if (KV.first == Key) { KV.second = std::move(V); return KV.second; }
+			O.emplace_back(Key, std::move(V));
+			return O.back().second;
+		}
+		const Jv* Get(const std::string& Key) const { for (const auto& KV : O) if (KV.first == Key) return &KV.second; return nullptr; }
+		const Jv& At(const std::string& Key) const { const Jv* V = Get(Key); if (!V) { std::fprintf(stderr, "missing key %s\n", Key.c_str()); std::exit(3); } return *V; }
+		double Num() const { return K == Int ? static_cast<double>(I) : D; }
+		bool Truthy() const { switch (K) { case Null: return false; case Bool: return B; case Int: return I != 0; case Float: return D != 0.0; case Str: return !S.empty(); case Arr: return !A.empty(); default: return !O.empty(); } }
+	};
+
+	// ---- the number text of Python's repr(float)
+	std::string PyRepr(double X)
+	{
+		if (std::isnan(X)) return "NaN";
+		if (std::isinf(X)) return X > 0 ? "Infinity" : "-Infinity";
+		if (X == 0.0) return std::signbit(X) ? "-0.0" : "0.0";
+		char Buf[64];
+		const auto R = std::to_chars(Buf, Buf + sizeof(Buf), X, std::chars_format::scientific);
+		const std::string Sci(Buf, R.ptr);
+		const bool bNeg = Sci[0] == '-';
+		const size_t Epos = Sci.find('e');
+		std::string Mant = Sci.substr(bNeg ? 1 : 0, Epos - (bNeg ? 1 : 0));
+		const int Exp = std::atoi(Sci.c_str() + Epos + 1);
+		std::string Digits;
+		for (char C : Mant) if (C != '.') Digits += C;
+		const int DecPt = Exp + 1;
+		std::string Out;
+		if (Exp >= -4 && Exp < 16)
+		{
+			if (DecPt <= 0) Out = "0." + std::string(-DecPt, '0') + Digits;
+			else if (DecPt >= static_cast<int>(Digits.size())) Out = Digits + std::string(DecPt - Digits.size(), '0') + ".0";
+			else Out = Digits.substr(0, DecPt) + "." + Digits.substr(DecPt);
+		}
+		else
+		{
+			Out = Digits.substr(0, 1) + (Digits.size() > 1 ? "." + Digits.substr(1) : "") + "e" + (Exp < 0 ? "-" : "+");
+			const int AE = std::abs(Exp);
+			if (AE < 10) Out += "0";
+			Out += std::to_string(AE);
+		}
+		return (bNeg ? "-" : "") + Out;
+	}
+
+	/** Python round(x, n) for n digits: the correctly rounded decimal of the exact binary value. */
+	double PyRound(double X, int Digits)
+	{
+		char Buf[64];
+		std::snprintf(Buf, sizeof(Buf), "%.*f", Digits, X);
+		return std::strtod(Buf, nullptr);
+	}
+
+	// ---- json.dump(..., indent=1) with ensure_ascii
+	void DumpString(std::string& Out, const std::string& S)
+	{
+		Out += '"';
+		for (size_t I = 0; I < S.size();)
+		{
+			const unsigned char C = static_cast<unsigned char>(S[I]);
+			uint32_t Cp = C;
+			size_t Len = 1;
+			if (C >= 0xF0) { Cp = C & 0x07; Len = 4; } else if (C >= 0xE0) { Cp = C & 0x0F; Len = 3; } else if (C >= 0xC0) { Cp = C & 0x1F; Len = 2; }
+			for (size_t K = 1; K < Len && I + K < S.size(); ++K) Cp = (Cp << 6) | (static_cast<unsigned char>(S[I + K]) & 0x3F);
+			I += Len;
+			char Esc[16];
+			if (Cp == '"') Out += "\\\"";
+			else if (Cp == '\\') Out += "\\\\";
+			else if (Cp == '\n') Out += "\\n";
+			else if (Cp == '\r') Out += "\\r";
+			else if (Cp == '\t') Out += "\\t";
+			else if (Cp == '\b') Out += "\\b";
+			else if (Cp == '\f') Out += "\\f";
+			else if (Cp >= 0x20 && Cp <= 0x7E) Out += static_cast<char>(Cp);
+			else if (Cp < 0x10000) { std::snprintf(Esc, sizeof(Esc), "\\u%04x", Cp); Out += Esc; }
+			else { const uint32_t V = Cp - 0x10000; std::snprintf(Esc, sizeof(Esc), "\\u%04x\\u%04x", 0xD800 + (V >> 10), 0xDC00 + (V & 0x3FF)); Out += Esc; }
+		}
+		Out += '"';
+	}
+
+	void Dump(std::string& Out, const Jv& V, int Depth)
+	{
+		const std::string Pad(static_cast<size_t>(Depth + 1), ' '), PadEnd(static_cast<size_t>(Depth), ' ');
+		switch (V.K)
+		{
+		case Jv::Null: Out += "null"; break;
+		case Jv::Bool: Out += V.B ? "true" : "false"; break;
+		case Jv::Int: Out += std::to_string(V.I); break;
+		case Jv::Float: Out += PyRepr(V.D); break;
+		case Jv::Str: DumpString(Out, V.S); break;
+		case Jv::Arr:
+			if (V.A.empty()) { Out += "[]"; break; }
+			Out += "[\n";
+			for (size_t I = 0; I < V.A.size(); ++I) { Out += Pad; Dump(Out, V.A[I], Depth + 1); Out += I + 1 < V.A.size() ? ",\n" : "\n"; }
+			Out += PadEnd + "]";
+			break;
+		case Jv::Obj:
+			if (V.O.empty()) { Out += "{}"; break; }
+			Out += "{\n";
+			for (size_t I = 0; I < V.O.size(); ++I) { Out += Pad; DumpString(Out, V.O[I].first); Out += ": "; Dump(Out, V.O[I].second, Depth + 1); Out += I + 1 < V.O.size() ? ",\n" : "\n"; }
+			Out += PadEnd + "}";
+			break;
+		}
+	}
+
+	// ---- a strict JSON reader (the Unity reports and the manifest)
+	struct Reader
+	{
+		const std::string& T;
+		size_t P = 0;
+		bool bFail = false;
+		explicit Reader(const std::string& Text) : T(Text) {}
+		void Ws() { while (P < T.size() && (T[P] == ' ' || T[P] == '\n' || T[P] == '\r' || T[P] == '\t')) ++P; }
+		static void Utf8(std::string& S, uint32_t Cp)
+		{
+			if (Cp < 0x80) S += static_cast<char>(Cp);
+			else if (Cp < 0x800) { S += static_cast<char>(0xC0 | (Cp >> 6)); S += static_cast<char>(0x80 | (Cp & 0x3F)); }
+			else if (Cp < 0x10000) { S += static_cast<char>(0xE0 | (Cp >> 12)); S += static_cast<char>(0x80 | ((Cp >> 6) & 0x3F)); S += static_cast<char>(0x80 | (Cp & 0x3F)); }
+			else { S += static_cast<char>(0xF0 | (Cp >> 18)); S += static_cast<char>(0x80 | ((Cp >> 12) & 0x3F)); S += static_cast<char>(0x80 | ((Cp >> 6) & 0x3F)); S += static_cast<char>(0x80 | (Cp & 0x3F)); }
+		}
+		std::string Str()
+		{
+			std::string S;
+			++P;                                       // the opening quote
+			while (P < T.size() && T[P] != '"')
+			{
+				if (T[P] != '\\') { S += T[P++]; continue; }
+				++P;
+				const char E = T[P++];
+				switch (E)
+				{
+				case 'n': S += '\n'; break; case 'r': S += '\r'; break; case 't': S += '\t'; break; case 'b': S += '\b'; break; case 'f': S += '\f'; break;
+				case 'u':
+				{
+					uint32_t Cp = static_cast<uint32_t>(std::strtoul(T.substr(P, 4).c_str(), nullptr, 16));
+					P += 4;
+					if (Cp >= 0xD800 && Cp < 0xDC00 && T.compare(P, 2, "\\u") == 0) { const uint32_t Lo = static_cast<uint32_t>(std::strtoul(T.substr(P + 2, 4).c_str(), nullptr, 16)); P += 6; Cp = 0x10000 + ((Cp - 0xD800) << 10) + (Lo - 0xDC00); }
+					Utf8(S, Cp);
+					break;
+				}
+				default: S += E; break;
+				}
+			}
+			++P;                                       // the closing quote
+			return S;
+		}
+		Jv Value()
+		{
+			Ws();
+			if (P >= T.size()) { bFail = true; return Jv(); }
+			const char C = T[P];
+			if (C == '{')
+			{
+				Jv V = Jv::Object();
+				++P; Ws();
+				if (T[P] == '}') { ++P; return V; }
+				while (true)
+				{
+					Ws();
+					std::string Key = Str();
+					Ws(); ++P;                         // the colon
+					V.Set(Key, Value());
+					Ws();
+					if (T[P] == ',') { ++P; continue; }
+					++P; break;
+				}
+				return V;
+			}
+			if (C == '[')
+			{
+				Jv V = Jv::Array();
+				++P; Ws();
+				if (T[P] == ']') { ++P; return V; }
+				while (true)
+				{
+					V.A.push_back(Value());
+					Ws();
+					if (T[P] == ',') { ++P; continue; }
+					++P; break;
+				}
+				return V;
+			}
+			if (C == '"') return Jv::Text(Str());
+			if (T.compare(P, 4, "true") == 0) { P += 4; return Jv::Boolean(true); }
+			if (T.compare(P, 5, "false") == 0) { P += 5; return Jv::Boolean(false); }
+			if (T.compare(P, 4, "null") == 0) { P += 4; return Jv(); }
+			const size_t Start = P;
+			bool bFloat = false;
+			while (P < T.size() && (std::isdigit(static_cast<unsigned char>(T[P])) || T[P] == '-' || T[P] == '+' || T[P] == '.' || T[P] == 'e' || T[P] == 'E')) { if (T[P] == '.' || T[P] == 'e' || T[P] == 'E') bFloat = true; ++P; }
+			const std::string N = T.substr(Start, P - Start);
+			if (N.empty()) { bFail = true; return Jv(); }
+			return bFloat ? Jv::Real(std::strtod(N.c_str(), nullptr)) : Jv::Integer(std::strtoll(N.c_str(), nullptr, 10));
+		}
+	};
+
+	bool ReadFile(const std::string& Path, std::string& Out)
+	{
+		std::ifstream In(Path, std::ios::binary);
+		if (!In) { std::fprintf(stderr, "cannot read %s\n", Path.c_str()); return false; }
+		Out.assign((std::istreambuf_iterator<char>(In)), std::istreambuf_iterator<char>());
+		if (Out.size() >= 3 && static_cast<unsigned char>(Out[0]) == 0xEF && static_cast<unsigned char>(Out[1]) == 0xBB && static_cast<unsigned char>(Out[2]) == 0xBF) Out.erase(0, 3);
+		return true;
+	}
+
+	bool ReadJson(const std::string& Path, Jv& Out)
+	{
+		std::string Text;
+		if (!ReadFile(Path, Text)) return false;
+		Reader R(Text);
+		Out = R.Value();
+		if (R.bFail) { std::fprintf(stderr, "%s is not valid JSON\n", Path.c_str()); return false; }
+		return true;
+	}
+
+	std::vector<std::string> Lines(const std::string& Text)
+	{
+		std::vector<std::string> L;
+		std::string Cur;
+		for (char C : Text) { if (C == '\n') { if (!Cur.empty() && Cur.back() == '\r') Cur.pop_back(); L.push_back(Cur); Cur.clear(); } else Cur += C; }
+		if (!Cur.empty()) { if (Cur.back() == '\r') Cur.pop_back(); L.push_back(Cur); }
+		return L;
+	}
+
+	bool IsWord(char C) { return std::isalnum(static_cast<unsigned char>(C)) || C == '_'; }
+
+	// ------------------------------------------------------------------------------------------------ the Unity assets: flat 'key: value' lists plus the list gearRatios
+	struct Flat
+	{
+		std::map<std::string, std::string> V;
+		std::map<std::string, std::vector<double>> List;
+		bool Has(const std::string& K) const { return V.count(K) > 0 || List.count(K) > 0; }
+	};
+
+	Flat ParseYamlFlat(const std::string& Text)
+	{
+		Flat F;
+		std::string Key;
+		bool bListKey = false;
+		for (const std::string& Line : Lines(Text))
+		{
+			// '^  (\w+):\s*(.*)$'
+			if (Line.size() > 2 && Line.compare(0, 2, "  ") == 0 && IsWord(Line[2]))
+			{
+				size_t E = 2;
+				while (E < Line.size() && IsWord(Line[E])) ++E;
+				if (E < Line.size() && Line[E] == ':')
+				{
+					Key = Line.substr(2, E - 2);
+					size_t S = E + 1;
+					while (S < Line.size() && std::isspace(static_cast<unsigned char>(Line[S]))) ++S;
+					std::string V = Line.substr(S);
+					while (!V.empty() && std::isspace(static_cast<unsigned char>(V.back()))) V.pop_back();        // Python: .strip()
+					if (V.empty()) { bListKey = true; F.List[Key]; F.V.erase(Key); }
+					else { bListKey = false; F.V[Key] = V; F.List.erase(Key); }
+					continue;
+				}
+			}
+			// '^  - (.*)$'
+			if (Line.compare(0, 4, "  - ") == 0 && !Key.empty() && bListKey) F.List[Key].push_back(std::strtod(Line.substr(4).c_str(), nullptr));
+		}
+		return F;
+	}
+
+	double Num(const Flat& F, const std::string& K, double Default = 0.0)
+	{
+		const auto It = F.V.find(K);
+		if (It == F.V.end()) return Default;
+		char* End = nullptr;
+		const double V = std::strtod(It->second.c_str(), &End);
+		return End == It->second.c_str() ? Default : V;
+	}
+
+	std::map<std::string, std::map<std::string, std::string>> Catalog()
+	{
+		std::string T;
+		ReadFile(UNITY + "/Resources/Content/TruckCatalog.asset", T);
+		std::map<std::string, std::map<std::string, std::string>> Out;
+		std::string Id;
+		for (const std::string& L : Lines(T))
+		{
+			if (L.compare(0, 8, "  - id: ") == 0)
+			{
+				size_t E = 8;
+				while (E < L.size() && IsWord(L[E])) ++E;
+				Id = L.substr(8, E - 8);
+				Out[Id];
+				continue;
+			}
+			if (L.compare(0, 4, "    ") == 0 && !Id.empty())
+			{
+				size_t E = 4;
+				while (E < L.size() && IsWord(L[E])) ++E;
+				if (E > 4 && E + 1 < L.size() && L[E] == ':' && L[E + 1] == ' ') Out[Id][L.substr(4, E - 4)] = L.substr(E + 2);
+				continue;
+			}
+			Id.clear();                                            // a line that is not indented four spaces ends the block
+		}
+		return Out;
+	}
+
+	std::string StripQuotes(const std::string& S)
+	{
+		size_t A = 0, B = S.size();
+		while (A < B && S[A] == '\'') ++A;
+		while (B > A && S[B - 1] == '\'') --B;
+		return S.substr(A, B - A);
+	}
+
+	// ------------------------------------------------------------------------------------------------ the trucks
+	struct Truck { const char *Id, *Folder, *Spec; double Kerb, Cargo, Front, CargoX, CargoZ, CogZ0, CogZ1; };
+	const Truck TRUCKS[] = {
+		{ "heavy_kraz250", "Kraz250", "heavy_kraz250", 12.7, 14.5, 0.37, -1.85, 1.9, 1.25, 1.65 },
+		{ "heavy_kraz250_dump", "Kraz250Dump", "heavy_kraz250_dump", 12.9, 11.5, 0.38, -1.1, 2.2, 1.25, 1.7 },
+		{ "heavy_kraz250_tanker", "Kraz250Tanker", "heavy_kraz250_tanker", 12.9, 11.5, 0.36, -1.9, 2.1, 1.25, 1.65 },
+		{ "heavy_kraz250_cement", "Kraz250Cement", "heavy_kraz250_cement", 13.4, 13.0, 0.36, -1.9, 2.3, 1.3, 1.8 },
+		{ "heavy_kraz250_mixer", "Kraz250Mixer", "heavy_kraz250_mixer", 14.0, 12.5, 0.38, -1.3, 2.4, 1.4, 1.9 },
+		{ "heavy_magirus290", "Magirus290", "heavy_magirus290", 11.0, 15.0, 0.40, -1.76, 2.1, 1.2, 1.65 },
+		{ "artic_ct680", "CT680", "artic_ct680", 9.1, 0.0, 0.60, 0.0, 1.0, 1.15, 1.15 },
+	};
+
+	struct Axle { double X, HalfTrack, TyreRadius, TyreWidth; };
+	struct Hub { std::string Mesh; Jv Pos; };            // art hub in vehicle space (as the Unity numbers are, copied)
+
+	Jv BoxSizeJ(double A, double B, double C) { return Jv::Reals({ A, B, C }); }
+
+	Jv BuildTruck(const Truck& T, const std::map<std::string, std::map<std::string, std::string>>& Cat)
+	{
+		Jv Rep;
+		ReadJson(UNITY + "/Art/Trucks/" + T.Folder + "/" + T.Folder + "_report.json", Rep);
+		std::string SpecText;
+		ReadFile(UNITY + "/Data/Specs/" + T.Spec + ".asset", SpecText);
+		const Flat Us = ParseYamlFlat(SpecText);
+		const std::map<std::string, std::string>& Ce = Cat.at(T.Id);
+		const std::string Id = T.Id;
+
+		// hubs_to_axles: sim wheel order: axle 0 left, axle 0 right, axle 1 left ..., axles from the front
+		struct W { std::string Name; double Ux, Uy, Uz, Radius, Width; Jv RawUx, RawUy, RawUz; };         // the raw JSON values are copied to the art hub as they are
+		std::map<double, std::vector<W>> ByX;
+		for (const auto& KV : Rep.At("hubs").O)
+		{
+			const Jv& U = KV.second.At("unity");
+			const double Uz = U.A[2].Num();
+			ByX[PyRound(Uz, 1)].push_back({ KV.first, U.A[0].Num(), U.A[1].Num(), Uz, KV.second.At("radius").Num(), KV.second.At("width").Num(), U.A[0], U.A[1], U.A[2] });
+		}
+		std::vector<Axle> Axles;
+		std::vector<std::pair<std::string, Jv>> Art;       // mesh, hub
+		for (auto It = ByX.rbegin(); It != ByX.rend(); ++It)            // sorted(by_x, reverse=True)
+		{
+			std::vector<W> Wheels = It->second;
+			std::stable_sort(Wheels.begin(), Wheels.end(), [](const W& A, const W& B) { return A.Ux < B.Ux; });          // left (negative unity x) first
+			if (Wheels.size() != 2) { std::fprintf(stderr, "%s: an axle with %zu wheels\n", T.Id, Wheels.size()); std::exit(3); }
+			const W &L = Wheels[0], &Rw = Wheels[1];
+			Axles.push_back({ PyRound((L.Uz + Rw.Uz) / 2, 4), PyRound((std::fabs(L.Ux) + std::fabs(Rw.Ux)) / 2, 4), PyRound((L.Radius + Rw.Radius) / 2, 4), PyRound((L.Width + Rw.Width) / 2, 3) });
+			auto Hub = [](const W& X) { Jv H = Jv::Array(); H.A = { X.RawUz, X.RawUx, X.RawUy }; return H; };
+			Art.push_back({ L.Name, Hub(L) });
+			Art.push_back({ Rw.Name, Hub(Rw) });
+		}
+		// colliders (Unity centre x right, y up, z forward) -> vehicle space (centre, size)
+		std::map<std::string, std::pair<std::vector<double>, std::vector<double>>> Cols;
+		for (const Jv& C : Rep.At("colliders").A)
+		{
+			const Jv &Ce_ = C.At("centre"), &Sz = C.At("size");
+			Cols[C.At("name").S] = { { Ce_.A[2].Num(), Ce_.A[0].Num(), Ce_.A[1].Num() }, { Sz.A[2].Num(), Sz.A[0].Num(), Sz.A[1].Num() } };
+		}
+		const bool bTractor = Id.rfind("artic", 0) == 0;
+		const bool bKraz = Id.find("kraz") != std::string::npos;
+
+		Jv Spec = Jv::Object();
+		Spec.Set("DisplayName", Jv::Text(Ce.at("displayName")));
+		Spec.Set("bHasEngine", Jv::Boolean(true));
+		Spec.Set("KerbTonnes", Jv::Real(T.Kerb)); Spec.Set("MaxCargoTonnes", Jv::Real(T.Cargo));
+		Spec.Set("CogHeightEmpty", Jv::Real(T.CogZ0)); Spec.Set("CogHeightLoaded", Jv::Real(T.CogZ1));
+		// centre of gravity along the truck from the share of the weight on the steer axle (lever rule over the steer axle and the mean of the others)
+		const double Xa = Axles[0].X;
+		double SumB = 0.0;
+		for (size_t I = 1; I < Axles.size(); ++I) SumB += Axles[I].X;
+		const double Xb = SumB / static_cast<double>(Axles.size() - 1);
+		const double CogE = Xb + T.Front * (Xa - Xb);
+		double CogL = CogE;
+		if (T.Cargo > 0)
+		{
+			CogL = (T.Kerb * CogE + T.Cargo * T.CargoX) / (T.Kerb + T.Cargo);
+			const double CogZl = (T.Kerb * T.CogZ0 + T.Cargo * T.CargoZ) / (T.Kerb + T.Cargo);
+			Spec.Set("CogHeightLoaded", Jv::Real(PyRound(std::max(T.CogZ1, CogZl), 3)));
+		}
+		Spec.Set("CogXEmpty", Jv::Real(PyRound(CogE, 3))); Spec.Set("CogXLoaded", Jv::Real(PyRound(CogL, 3)));
+		if (bTractor)
+		{
+			Spec.Set("BodyBoxCentre", Jv::Reals({ -0.25, 0.0, 0.85 })); Spec.Set("BodyBoxSize", Jv::Reals({ 8.3, 2.5, 0.7 }));         // proof-sprint boxes (frame and tanks, floored 0.5 m over the road)
+			Spec.Set("CabBoxCentre", Jv::Reals({ 1.9, 0.0, 1.85 })); Spec.Set("CabBoxSize", Jv::Reals({ 4.0, 2.5, 2.3 }));
+			const Jv& Fw = Rep.At("lamps").At("Loc_FifthWheel");
+			Jv Fwj = Jv::Array();
+			Fwj.A = { Fw.A[2], Fw.A[0], Fw.A[1] };
+			Spec.Set("FifthWheel", Fwj);
+		}
+		else
+		{
+			const auto& Body = Cols.at("Collider_Body");
+			Jv BC = Jv::Array(), BS = Jv::Array();
+			for (double V : Body.first) BC.A.push_back(Jv::Real(PyRound(V, 3)));
+			for (double V : Body.second) BS.A.push_back(Jv::Real(PyRound(V, 3)));
+			Spec.Set("BodyBoxCentre", BC); Spec.Set("BodyBoxSize", BS);
+			// union of the cab and bonnet boxes
+			const auto& Cab = Cols.at("Collider_Cab"); const auto& Bon = Cols.at("Collider_Bonnet");
+			Jv CC = Jv::Array(), CS = Jv::Array();
+			for (int I = 0; I < 3; ++I)
+			{
+				const double Lo = std::min(Cab.first[I] - Cab.second[I] / 2, Bon.first[I] - Bon.second[I] / 2), Hi = std::max(Cab.first[I] + Cab.second[I] / 2, Bon.first[I] + Bon.second[I] / 2);
+				CC.A.push_back(Jv::Real(PyRound((Lo + Hi) / 2, 3))); CS.A.push_back(Jv::Real(PyRound(Hi - Lo, 3)));
+			}
+			Spec.Set("CabBoxCentre", CC); Spec.Set("CabBoxSize", CS);
+		}
+		// axles: steer front axle, driven tandem
+		Jv AxJ = Jv::Array();
+		for (size_t I = 0; I < Axles.size(); ++I)
+		{
+			Jv A = Jv::Object();
+			A.Set("X", Jv::Real(Axles[I].X)); A.Set("HalfTrack", Jv::Real(Axles[I].HalfTrack)); A.Set("TyreRadius", Jv::Real(Axles[I].TyreRadius)); A.Set("TyreWidth", Jv::Real(Axles[I].TyreWidth));
+			A.Set("bSteered", Jv::Boolean(I == 0)); A.Set("bDriven", Jv::Boolean(I > 0)); A.Set("bParkingBrake", Jv::Boolean(I > 0));
+			A.Set("MaxSteerDeg", Jv::Real((I == 0 && bTractor) ? 38.0 : I == 0 ? 36.0 : 0.0));
+			A.Set("Travel", Jv::Real(I == 0 ? 0.22 : 0.24));
+			A.Set("DampingBump", Jv::Real(0.25)); A.Set("DampingRebound", Jv::Real(0.4));
+			A.Set("AntiRoll", Jv::Real(I == 0 ? 0.8 : 0.6));
+			AxJ.A.push_back(A);
+		}
+		Spec.Set("Axles", AxJ);
+		Spec.Set("TyreGrip", Jv::Real(Num(Us, "tyreGrip", 0.8))); Spec.Set("RollingResistance", Jv::Real(Num(Us, "rollingResistance", 0.008))); Spec.Set("DragArea", Jv::Real(Num(Us, "dragArea", 7.6)));
+		auto GearJ = [](const std::vector<double>& G) { Jv A = Jv::Array(); for (double V : G) A.A.push_back(Jv::Real(V)); return A; };
+		if (bKraz)
+		{
+			Spec.Set("PeakTorqueNm", Jv::Real(1570.0)); Spec.Set("Horsepower", Jv::Real(400.0)); Spec.Set("bTurbo", Jv::Boolean(true));         // UE: the real YaMZ-7511 class engine
+			Spec.Set("IdleRpm", Jv::Real(600.0)); Spec.Set("PeakTorqueRpm", Jv::Real(1300.0)); Spec.Set("RatedRpm", Jv::Real(1900.0)); Spec.Set("RedlineRpm", Jv::Real(2200.0));
+			Spec.Set("GearRatios", GearJ({ 11.2, 7.9, 5.6, 4.0, 2.9, 2.05, 1.45, 1.0, 0.75 }));                                           // UE: proof-sprint 9-speed box
+			Spec.Set("ReverseRatio", Jv::Real(11.0)); Spec.Set("FinalDrive", Jv::Real(5.11));
+			Spec.Set("DrivetrainEfficiency", Jv::Real(0.87)); Spec.Set("ShiftTime", Jv::Real(0.6)); Spec.Set("UpshiftRpm", Jv::Real(1850.0)); Spec.Set("UpshiftRpmLight", Jv::Real(1450.0));
+			Spec.Set("DownshiftRpm", Jv::Real(1000.0)); Spec.Set("ClutchEngageRpm", Jv::Real(850.0)); Spec.Set("StartGear", Jv::Integer(1));
+			Spec.Set("GovernorKmh", Jv::Real(85.0)); Spec.Set("MaxBrakeDecelG", Jv::Real(0.40)); Spec.Set("BrakeApplyTime", Jv::Real(0.5)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.7));
+			Spec.Set("RollingResistance", Jv::Real(0.009));
+		}
+		else
+		{
+			Spec.Set("PeakTorqueNm", Jv::Real(std::strtod(Ce.at("torqueNm").c_str(), nullptr))); Spec.Set("Horsepower", Jv::Real(std::strtod(Ce.at("horsepower").c_str(), nullptr)));
+			Spec.Set("bTurbo", Jv::Boolean(Ce.count("turbo") ? Ce.at("turbo") == "1" : false));
+			Spec.Set("IdleRpm", Jv::Real(Num(Us, "idleRpm"))); Spec.Set("PeakTorqueRpm", Jv::Real(Num(Us, "peakTorqueRpm"))); Spec.Set("RatedRpm", Jv::Real(Num(Us, "ratedRpm"))); Spec.Set("RedlineRpm", Jv::Real(Num(Us, "redlineRpm")));
+			Spec.Set("IdleTorqueFraction", Jv::Real(Num(Us, "idleTorqueFraction"))); Spec.Set("FrictionTorqueFraction", Jv::Real(Num(Us, "frictionTorqueFraction"))); Spec.Set("RevUpTime", Jv::Real(Num(Us, "revUpTime")));
+			Spec.Set("TurboLag", Jv::Real(Num(Us, "turboLag"))); Spec.Set("TurboOffTorque", Jv::Real(Num(Us, "turboOffTorque")));
+			Spec.Set("GearRatios", GearJ(Us.List.at("gearRatios"))); Spec.Set("ReverseRatio", Jv::Real(Num(Us, "reverseRatio")));
+			Spec.Set("FinalDrive", Jv::Real(Num(Us, "finalDrive"))); Spec.Set("DrivetrainEfficiency", Jv::Real(Num(Us, "drivetrainEfficiency"))); Spec.Set("ShiftTime", Jv::Real(Num(Us, "shiftTime")));
+			Spec.Set("UpshiftRpm", Jv::Real(Num(Us, "upshiftRpm"))); Spec.Set("UpshiftRpmLight", Jv::Real(Num(Us, "upshiftRpmLight"))); Spec.Set("DownshiftRpm", Jv::Real(Num(Us, "downshiftRpm"))); Spec.Set("ClutchEngageRpm", Jv::Real(Num(Us, "clutchEngageRpm")));
+			Spec.Set("StartGear", Jv::Integer(static_cast<long long>(Num(Us, "startGear")))); Spec.Set("GovernorKmh", Jv::Real(Num(Us, "governorKmh"))); Spec.Set("MaxBrakeDecelG", Jv::Real(Num(Us, "maxBrakeDecelG"))); Spec.Set("BrakeApplyTime", Jv::Real(Num(Us, "brakeApplyTime")));
+			Spec.Set("EngineBrakeLevels", Jv::Integer(static_cast<long long>(Num(Us, "engineBrakeLevels")))); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(Num(Us, "exhaustBrakeTorqueFraction"))); Spec.Set("ParkingBrakeG", Jv::Real(Num(Us, "parkingBrakeG")));
+		}
+		Spec.Set("bABS", Jv::Boolean(false));
+		Spec.Set("LoadSensitivity", Jv::Real(0.1));
+		// the Unity-only numbers kept for the brake / air / fuel models
+		Jv Un = Jv::Object();
+		for (const char* K : { "brakeThermalMassKJ", "brakeCooling", "ambientTemperature", "warningTemperature", "fadeStartTemperature", "fadeFullTemperature", "minBrakeEffectiveness",
+			"airMaxBar", "airCompressorBarPerSec", "airPerApplication", "airWarningBar", "airWeakBar", "bsfc", "idleFuelLitresPerHour", "drivenLoadShare" })
+			if (Us.V.count(K)) Un.Set(K, Jv::Text(Us.V.at(K)));
+		Spec.Set("_unity", Un);
+
+		Jv Parts = Jv::Array();
+		for (const char* P : { "Steering_Wheel", "Mirror_L", "Mirror_R" }) Parts.A.push_back(Jv::Text(P));
+		for (const auto& O : Rep.At("lods").At("Lv0").At("objects").O) if (O.first.rfind("Gauge_", 0) == 0) Parts.A.push_back(Jv::Text(O.first));       // "objects" maps a mesh name to its triangles
+		const Jv& Sz = Rep.At("size_unity");
+		const Jv& Lamps = Rep.At("lamps");
+		const std::string Base = std::string("/Game/HimalayanTruckSim/Vehicles/") + T.Folder;
+		Jv D = Jv::Object();
+		D.Set("id", Jv::Text(Id)); D.Set("folder", Jv::Text(T.Folder)); D.Set("name", Jv::Text(Ce.at("displayName"))); D.Set("role", Jv::Text(bTractor ? "Tractor" : "PlayerTruck"));
+		D.Set("tier", Jv::Integer(static_cast<long long>(std::strtod(Ce.at("tier").c_str(), nullptr))));
+		D.Set("description", Jv::Text(Ce.count("description") ? StripQuotes(Ce.at("description")) : ""));
+		D.Set("drivable", Jv::Boolean(true));
+		D.Set("body", Jv::Text(Base + "/Body")); D.Set("body_lod1", Jv::Text(Base + "/Body__Lv1")); D.Set("body_lod2", Jv::Text(Base + "/Body__Lv2"));
+		D.Set("art_yaw", Jv::Real(-90.0)); D.Set("art_dir", Jv::Text(Base + "/"));
+		Jv Wh = Jv::Array();
+		for (const auto& A : Art)
+		{
+			Jv W = Jv::Object();
+			W.Set("mesh", Jv::Text(A.first));
+			W.Set("hub", A.second);
+			Wh.A.push_back(W);
+		}
+		D.Set("wheels", Wh); D.Set("parts", Parts);
+		auto Loc = [&](const char* Name) { const Jv& L = Lamps.At(Name); Jv R = Jv::Array(); R.A = { L.A[2], L.A[0], L.A[1] }; return R; };
+		D.Set("camera_eye", Loc("Loc_CamEye")); D.Set("camera_hood", Loc("Loc_CamHood"));
+		{ Jv M = Jv::Array(); M.A = { Sz.At("length_z"), Sz.At("width_x"), Sz.At("height_y") }; D.Set("size_m", M); }
+		D.Set("tris_lod0", Rep.At("lods").At("Lv0").At("tris"));
+		D.Set("source", Rep.Get("source") ? *Rep.Get("source") : Jv::Text(""));
+		const std::string Exported = Rep.Get("exported") ? Rep.At("exported").S : "";
+		std::string Notes = "Unity export " + Exported + " (rig report " + T.Folder + "_report.json); LHD as modelled. Public name is fictional (never the maker).";
+		if (Id == "artic_ct680") Notes += " OPEN: the chrome badge on the grille of the FBX body is still there (the Unity game swapped in CT680_Body*_NoBadge meshes, 171/42/13 triangles cut): cut it before any public shot.";
+		D.Set("notes", Jv::Text(Notes));
+		D.Set("spec", Spec);
+		return D;
+	}
+
+	// ------------------------------------------------------------------------------------------------ the traffic vehicles
+	const std::map<std::string, std::string> VEH_ROLES = { { "Car_Hatch_A", "TrafficCar" }, { "Car_Hatch_B", "TrafficCar" }, { "Car_Hatch_C", "TrafficCar" }, { "Car_SUV_A", "TrafficCar" }, { "Car_SUV_B", "TrafficCar" }, { "Car_SUV_C", "TrafficCar" },
+		{ "Car_MPV_A", "TrafficCar" }, { "Car_MPV_B", "TrafficCar" }, { "Van_Cargo_A", "TrafficVan" }, { "Van_Mini_A", "TrafficVan" }, { "Van_Panel_A", "TrafficVan" }, { "Van_Panel_B", "TrafficVan" },
+		{ "Van_Panel_C", "TrafficVan" }, { "AutoRickshaw_A", "ThreeWheeler" }, { "Bike_Sport_A", "TwoWheeler" } };
+	// facing found in the showroom (Maps/Showroom, 2026-10-22): these meshes have the nose on -X after the Blender prep
+	const std::map<std::string, double> ART_YAW = { { "Van_Cargo_A", 180.0 }, { "Van_Panel_A", 180.0 }, { "Van_Panel_B", 180.0 }, { "Bike_Sport_A", 180.0 } };
+	// open issues seen in the showroom
+	const std::map<std::string, std::string> VEH_ISSUES = {
+		{ "Car_SUV_A", "BROKEN: the prepared mesh is 5.1 x 0.7 x 1.6 m and lies on its side (the prep script rotated it wrongly); needs a re-prep from the source before it can be used." },
+		{ "Car_Hatch_A", "Lime paint; windows are opaque grey (glass material not transparent); 604k triangles / 50 materials: too heavy for traffic as is." },
+		{ "Car_Hatch_C", "Lime paint; windows opaque grey; 634k triangles." },
+		{ "Car_SUV_B", "Maker logo and model name are in the textures (badge, plate lettering): remove before any public shot." },
+		{ "Car_SUV_C", "Maker logo and model name are in the textures: remove before any public shot." },
+		{ "Car_MPV_A", "Maker logo and model name are in the textures: remove before any public shot." },
+		{ "Car_MPV_B", "Maker logo and model name are in the textures: remove before any public shot; windows black." },
+		{ "Van_Panel_C", "Maker name on the plate and bonnet; 1.0 M triangles." },
+		{ "Van_Mini_A", "942k triangles." } };
+	const std::map<std::string, std::string> VEH_NAMES = { { "Car_Hatch_A", "Small hatchback A" }, { "Car_Hatch_B", "Small hatchback B" }, { "Car_Hatch_C", "Small hatchback C" }, { "Car_SUV_A", "SUV A" }, { "Car_SUV_B", "SUV B" },
+		{ "Car_SUV_C", "Compact SUV" }, { "Car_MPV_A", "People carrier A" }, { "Car_MPV_B", "People carrier B" }, { "Van_Cargo_A", "Mini cargo van" }, { "Van_Mini_A", "Minibus van" }, { "Van_Panel_A", "Panel van A" },
+		{ "Van_Panel_B", "Panel van B" }, { "Van_Panel_C", "Passenger van" }, { "AutoRickshaw_A", "Auto-rickshaw" }, { "Bike_Sport_A", "Sport motorbike" } };
+
+	std::string Lower(std::string S) { for (char& C : S) C = static_cast<char>(std::tolower(static_cast<unsigned char>(C))); return S; }
+
+	std::vector<Jv> BuildIndian()
+	{
+		Jv Man;
+		ReadJson(INDIAN + "/manifest.json", Man);
+		std::vector<const std::pair<std::string, Jv>*> Items;
+		for (const auto& KV : Man.O) Items.push_back(&KV);
+		auto NameOf = [](const std::pair<std::string, Jv>* P) { const Jv* N = P->second.Get("name"); return N && N->K == Jv::Str ? N->S : std::string(); };
+		std::stable_sort(Items.begin(), Items.end(), [&](const auto* A, const auto* B) { return NameOf(A) < NameOf(B); });
+		std::vector<Jv> Out;
+		for (const auto* P : Items)
+		{
+			const Jv& Rec = P->second;
+			const std::string N = NameOf(P);
+			const Jv* Cat = Rec.Get("category");
+			if (!Cat || Cat->S != "Vehicles" || !VEH_ROLES.count(N)) continue;
+			const Jv* Dims = Rec.Get("dims_m");
+			Jv DimsJ = (Dims && Dims->Truthy()) ? *Dims : Jv::Array();
+			if (!(Dims && Dims->Truthy())) { for (int I = 0; I < 3; ++I) DimsJ.A.push_back(Jv::Integer(0)); }
+			const Jv* Tris = Rec.Get("tris"); const Jv* Mats = Rec.Get("materials"); const Jv* Src = Rec.Get("source"); const Jv* Notes = Rec.Get("notes");
+			Jv D = Jv::Object();
+			D.Set("id", Jv::Text("traffic_" + Lower(N))); D.Set("folder", Jv::Text(N)); D.Set("name", Jv::Text(VEH_NAMES.at(N))); D.Set("role", Jv::Text(VEH_ROLES.at(N)));
+			D.Set("tier", Jv::Integer(0)); D.Set("description", Jv::Text("")); D.Set("drivable", Jv::Boolean(false));
+			D.Set("body", Jv::Text("/Game/HimalayanTruckSim/Indian/Vehicles/" + N + "/SM_IN_" + N));
+			D.Set("art_yaw", Jv::Real(ART_YAW.count(N) ? ART_YAW.at(N) : 0.0));
+			D.Set("wheels", Jv::Array()); D.Set("parts", Jv::Array());
+			D.Set("size_m", DimsJ);
+			D.Set("tris_lod0", (Tris && Tris->Truthy()) ? *Tris : Jv::Integer(0));
+			D.Set("materials", (Mats && Mats->Truthy()) ? *Mats : Jv::Integer(0));
+			// 'original: %s' % rec.get('source'): Python prints None for a missing source
+			std::string SrcText = "None";
+			if (Src && Src->K == Jv::Str) SrcText = Src->S;
+			D.Set("source", Jv::Text("Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: " + SrcText));
+			std::string NotesText = "One mesh (wheels not separate). ";
+			if (Notes && Notes->K == Jv::Arr) for (size_t I = 0; I < Notes->A.size(); ++I) NotesText += (I ? "; " : "") + Notes->A[I].S;
+			if (VEH_ISSUES.count(N)) NotesText += " " + VEH_ISSUES.at(N);
+			D.Set("notes", Jv::Text(NotesText));
+			D.Set("spec", Jv());
+			D.Set("broken", Jv::Boolean(N == "Car_SUV_A"));
+			Out.push_back(D);
+		}
+		return Out;
+	}
+
+	int BuildCatalogue()
+	{
+		const auto Cat = Catalog();
+		Jv Vehicles = Jv::Array();
+		for (const Truck& T : TRUCKS) Vehicles.A.push_back(BuildTruck(T, Cat));
+		for (Jv& V : BuildIndian()) Vehicles.A.push_back(std::move(V));
+		Jv Root = Jv::Object();
+		Root.Set("vehicles", Vehicles);
+		std::string Text;
+		Dump(Text, Root, 0);
+		std::ofstream Out(OUT, std::ios::binary);
+		if (!Out) { std::fprintf(stderr, "cannot write %s\n", OUT.c_str()); return 1; }
+		Out << Text;                                                    // json.dump writes no trailing newline
+		for (const Jv& V : Vehicles.A)
+		{
+			const Jv* S = V.Get("spec");
+			const Jv& Sz = V.At("size_m");
+			char Line[512];
+			int N = std::snprintf(Line, sizeof(Line), "%-24s %-12s %5.1f x %4.1f x %4.1f m  tris %7lld  ", V.At("id").S.c_str(), V.At("role").S.c_str(), Sz.A[0].Num(), Sz.A[1].Num(), Sz.A[2].Num(), static_cast<long long>(V.At("tris_lod0").Num()));
+			if (S && S->K == Jv::Obj) std::snprintf(Line + N, sizeof(Line) - N, "kerb %.1f t cargo %.1f t cogX %.2f/%.2f axles %zu", S->At("KerbTonnes").Num(), S->At("MaxCargoTonnes").Num(), S->At("CogXEmpty").Num(), S->At("CogXLoaded").Num(), S->At("Axles").A.size());
+			std::printf("%s\n", Line);
+		}
+		std::printf("wrote %s\n", OUT.c_str());
+		return 0;
+	}
+
+	// ------------------------------------------------------------------------------------------------ Docs/VEHICLE_CATALOGUE.md
+	std::string Commas(long long V)
+	{
+		std::string S = std::to_string(V), Out;
+		int C = 0;
+		for (size_t I = S.size(); I-- > 0;) { Out += S[I]; if (++C % 3 == 0 && I > 0 && S[I - 1] != '-') Out += ','; }
+		std::reverse(Out.begin(), Out.end());
+		return Out;
+	}
+
+	std::string Fmt(const char* F, ...)
+	{
+		char Buf[2048];
+		va_list Ap;
+		va_start(Ap, F);
+		std::vsnprintf(Buf, sizeof(Buf), F, Ap);
+		va_end(Ap);
+		return Buf;
+	}
+
+	std::string Strip(const std::string& S)
+	{
+		size_t A = 0, B = S.size();
+		while (A < B && std::isspace(static_cast<unsigned char>(S[A]))) ++A;
+		while (B > A && std::isspace(static_cast<unsigned char>(S[B - 1]))) --B;
+		return S.substr(A, B - A);
+	}
+
+	int BuildDoc()
+	{
+		Jv Root;
+		if (!ReadJson(OUT, Root)) return 1;
+		const std::vector<Jv>& D = Root.At("vehicles").A;
+		std::vector<std::string> L;
+		L.push_back("# Vehicle catalogue (generated by vehicle_data doc (Tests/VehicleCore) from Data/Vehicles/catalogue.json, 2026-10-22)\n");
+		L.push_back("Every vehicle is a `UHtsVehicleDef` data asset (`/Game/HimalayanTruckSim/Vehicles/Defs/DA_<id>`) listed in the `UHtsVehicleCatalogue` (`/Game/HimalayanTruckSim/Vehicles/VehicleCatalogue`); trucks also have a `UHtsVehicleSpec` (`/Game/HimalayanTruckSim/Vehicles/Specs/DS_<id>`). "
+			"The drive pawn builds itself from a def: put `\"vehicle\": \"<id>\"` into `Data/Generated/ue_drive_args.json` (default `heavy_kraz250`). Traffic reads the same defs (role, size, mesh, yaw, weight). Re-run `vehicle_data catalogue`, then `ue_make_vehicle_assets.py` in the editor (create-once: existing assets are kept unless `scratch/ue_make_vehicle_assets_args.json` says `{\"force\": true}`).\n");
+		L.push_back("Player-visible names are fictional; the model sources are never named in anything public. Art frame: the Unity-export trucks face +Y in their mesh (art yaw -90); the prepared Indian vehicles face +X (art yaw 0) except those marked 180. "
+			"Check any new vehicle in `Maps/Showroom` (`scratch/ue_showroom_build.py`, `scratch/showroom_shots.py`).\n");
+		L.push_back("## Player trucks and the tractor (rigged: Body + Tyre_xx at the hubs + steering wheel + mirrors + gauges, 3 LODs)\n");
+		L.push_back("| id | name | role | kerb / cargo t | axles | engine | box | size L x W x H m | tris LOD0 | notes |");
+		L.push_back("|---|---|---|---|---|---|---|---|---|---|");
+		for (const Jv& V : D)
+		{
+			const Jv* S = V.Get("spec");
+			if (!S || S->K != Jv::Obj) continue;
+			const Jv& Sz = V.At("size_m");
+			const std::string Notes = V.At("notes").S;
+			const size_t Open = Notes.find(" OPEN: ");
+			// split(' OPEN: ')[1]: the text between the first and the second occurrence
+			std::string After;
+			if (Open != std::string::npos) { const size_t Start = Open + 7; const size_t Next = Notes.find(" OPEN: ", Start); After = Strip(Notes.substr(Start, Next == std::string::npos ? std::string::npos : Next - Start)); }
+			L.push_back(Fmt("| `%s` | %s | %s | %.1f / %.1f | %zu (%s) | %.0f hp, %.0f Nm | %zu-speed | %.1f x %.1f x %.1f | %s | %s |", V.At("id").S.c_str(), V.At("name").S.c_str(), V.At("role").S.c_str(),
+				S->At("KerbTonnes").Num(), S->At("MaxCargoTonnes").Num(), S->At("Axles").A.size(), "steer + driven tandem", S->At("Horsepower").Num(), S->At("PeakTorqueNm").Num(), S->At("GearRatios").A.size(),
+				Sz.A[0].Num(), Sz.A[1].Num(), Sz.A[2].Num(), Commas(static_cast<long long>(V.At("tris_lod0").Num())).c_str(), After.c_str()));
+		}
+		L.push_back("\nOpen: the Monal (artic_ct680) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. "
+			"The Unity-exported truck meshes carried up to three UV sets; `Tools/vehicles/ue_fix_uv_sets.py` merges them into set 0 (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas).\n");
+		L.push_back("## Traffic vehicles (one mesh each, no sim spec, Nanite where over 50k triangles)\n");
+		L.push_back("| id | name | role | size L x W x H m | tris | art yaw | issues |");
+		L.push_back("|---|---|---|---|---|---|---|");
+		for (const Jv& V : D)
+		{
+			const Jv* S = V.Get("spec");
+			if (S && S->K == Jv::Obj) continue;
+			const Jv& Sz = V.At("size_m");
+			const Jv* Broken = V.Get("broken");
+			L.push_back(Fmt("| `%s` | %s | %s | %.1f x %.1f x %.1f | %s | %d | %s |", V.At("id").S.c_str(), V.At("name").S.c_str(), V.At("role").S.c_str(), Sz.A[0].Num(), Sz.A[1].Num(), Sz.A[2].Num(),
+				Commas(static_cast<long long>(V.At("tris_lod0").Num())).c_str(), static_cast<int>(V.At("art_yaw").Num()), ((Broken && Broken->B ? std::string("BROKEN: ") : std::string()) + V.At("notes").S).c_str()));
+		}
+		L.push_back("\nTraffic weight is 0 for every entry: the traffic session decides what spawns. Not imported (still in the Unity project, accepted there): hill bus A / B, medium / goods / army truck, ambulance, road roller (`D:\\HimalayanTruckSim\\Assets\\_MAIN_DoNotDelete\\HimalayanTruckSim\\Art\\Traffic`).\n");
+		std::string Text;
+		for (size_t I = 0; I < L.size(); ++I) Text += L[I] + (I + 1 < L.size() ? "\n" : "");
+		Text += "\n";
+		const std::string Path = ROOT + "/Docs/VEHICLE_CATALOGUE.md";
+		std::ofstream Out(Path, std::ios::binary);
+		if (!Out) { std::fprintf(stderr, "cannot write %s\n", Path.c_str()); return 1; }
+		Out << Text;
+		std::printf("wrote Docs/VEHICLE_CATALOGUE.md %zu lines\n", L.size());
+		return 0;
+	}
+}
+
+int main(int Argc, char** Argv)
+{
+	if (Argc >= 2 && std::strcmp(Argv[1], "catalogue") == 0) return BuildCatalogue();
+	if (Argc >= 2 && std::strcmp(Argv[1], "doc") == 0) return BuildDoc();
+	std::printf("usage: vehicle_data catalogue | doc\n");
+	return 2;
+}

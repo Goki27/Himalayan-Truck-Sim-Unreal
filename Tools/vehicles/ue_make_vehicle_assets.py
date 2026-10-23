@@ -1,4 +1,4 @@
-"""Editor script: creates the vehicle data assets from Data/Vehicles/catalogue.json (Tools/vehicles/build_vehicle_data.py):
+"""Editor script: creates the vehicle data assets from Data/Vehicles/catalogue.json (Tests/VehicleCore/run_vehicle_data.bat catalogue):
   /Game/HimalayanTruckSim/Vehicles/Specs/DS_<id>   UHtsVehicleSpec (tuning numbers; trucks only)
   /Game/HimalayanTruckSim/Vehicles/Defs/DA_<id>    UHtsVehicleDef  (art, cameras, facts, licence notes)
   /Game/HimalayanTruckSim/Vehicles/VehicleCatalogue  UHtsVehicleCatalogue (every def)
