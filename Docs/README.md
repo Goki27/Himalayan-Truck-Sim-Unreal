@@ -33,7 +33,7 @@ horizontally and 10:1 vertically like ETS2 (`KUMAON_MAP.md` section 1); nothing 
 | Driving and vehicles | `DRIVING.md`, `VEHICLE_CATALOGUE.md`, `Research/DRIVING_PLUGINS.md` | the drivable truck, controls, autopilot test, 7 trucks + 15 traffic vehicles, reference study |
 | World map and start towns | `WORLD_MAP.md` | the map of India, three start pins, unlock rules (data) |
 | Map accuracy | `MAP_ACCURACY.md` | what is true and what is not, decisions D1-D7, the regression `scratch/accuracy/run_accuracy.py` |
-| Regions, connectivity | `../Data/Regions/regions.json`, `UTTARAKHAND_MAP.md`; the regions and the connectivity work are writing their own documents | squares and data; the join pass; making the numbered roads one network |
+| Regions, connectivity | `ROAD_CONNECTIVITY.md`, `../Data/Regions/regions.json`, `UTTARAKHAND_MAP.md`; the regions work is still writing its own document | making the numbered roads one network (277 -> 192 pieces, 14 of 23 places reachable -> all), squares and data, the join pass |
 | Tough roads, player wishes | `Research/TOUGH_ROADS.md`, `Research/PLAYER_WANTS_TRUCK_SIMS.md`, `Research/RESEARCH_METHODS.md` | 58 roads on one scale; what players want and cannot get (our differentiators D1-D11); which sources can be read and how (Reddit archive, Steam reviews, forum search) |
 | Design, licences, history | `GAME_DESIGN.md`, `THIRD_PARTY.md`, `UNREAL_EVALUATION.md`, `Research/KUMAON_DISTRICTS.md`, `Research/TRAFFIC_SYSTEMS.md` (superseded by `TRAFFIC_SYSTEM.md`, kept because the plan cites it) | premise and careers, credits (OSM, SRTM, Natural Earth), why Unreal |
 
