@@ -26,6 +26,18 @@ public:
 	UFUNCTION(meta = (AICallable))
 	static FString CleanEnvActors();
 
+	/** Like CleanEnvActors for the outliner folders you name (comma separated, prefix match, e.g. "Villages,Roads/Signs,Roads/Gantries"): loads every World Partition actor, destroys the actors of those folders, saves. Replaces scratch/ue_clean_folders.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString CleanFolders(const FString& FoldersCsv);
+
+	/** Spawns the roadside signs of a region (Data/Regions/<Region>/signs_instances.json, mesh -> rows of x, y, z, yaw, sx, sy, sz in game metres) from the sign kit assets in /Game/HimalayanTruckSim/Roads/Signs/Kit: one actor per 1 km cell, outliner folder Roads/Signs (emptied first), cull 500 to 900 m. The kit meshes must be imported (Tools/roads/ue_sign_kit_import.py with import_meshes: not ported). Replaces the sign step of Tools/roads/ue_sign_kit_import.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportSigns(const FString& Region);
+
+	/** Spawns the overhead gantries of a region (Data/Regions/<Region>/gantry_instances.json) in four groups (structure, plates, lettering of the kit, lettering of the gantry kit) in the outliner folders Roads/Gantries/*; the kit meshes must already be imported. Replaces the gantry step of Tools/roads/ue_gantry_import.py (import_meshes false). */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportGantries(const FString& Region);
+
 	/** Imports the road cells (manifest.json and the RoadCell_*.hrc files) of a folder written by the headless generator as cell static meshes and actors: the console command
 	 *  Hts.WorldGen.ImportCells. Dir is e.g. D:/HimalayanTruckSim_UE/scratch/uk_out/fin6/cells. */
 	UFUNCTION(meta = (AICallable))

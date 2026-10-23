@@ -294,33 +294,139 @@ FString UHtsLevelTools::ActorCounts(bool ForceLoadAll)
 	return R.Done();
 }
 
+namespace
+{
+	/** Loads every World Partition actor and destroys the actors of the outliner folders (prefix match: the importers only remove the actors that are LOADED when they run), then saves. */
+	FString CleanFoldersImpl(const TArray<FString>& Folders)
+	{
+		FReport R;
+		FString Error;
+		if (!KumaonWorld(false, Error)) return Fail(Error);
+		const int32 Descs = LoadAllActors(Error);
+		if (Descs < 0) return Fail(Error);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: clean folders: %d actor descriptors loaded (%.0f s)"), Descs, FPlatformTime::Seconds() - R.T0);
+		const TArray<AActor*> All = ActorSubsystem()->GetAllLevelActors();
+		TMap<FString, TArray<AActor*>> Selected;
+		for (AActor* Actor : All)
+			for (const FString& Folder : Folders)
+				if (InFolder(Actor, Folder)) Selected.FindOrAdd(Folder).Add(Actor);
+		TSharedRef<FJsonObject> Removed = MakeShared<FJsonObject>();
+		for (const TPair<FString, TArray<AActor*>>& S : Selected) Removed->SetNumberField(S.Key, S.Value.Num());
+		for (TPair<FString, TArray<AActor*>>& S : Selected)
+		{
+			DestroyInChunks(S.Value);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: clean folders: removed %d actors of %s (%.0f s)"), S.Value.Num(), *S.Key, FPlatformTime::Seconds() - R.T0);
+		}
+		UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+		R.Json->SetNumberField(TEXT("descs_loaded"), Descs);
+		R.Json->SetNumberField(TEXT("actors_before"), All.Num());
+		R.Json->SetObjectField(TEXT("removed"), Removed);
+		R.Json->SetNumberField(TEXT("actors_after"), ActorSubsystem()->GetAllLevelActors().Num());
+		return R.Done();
+	}
+
+	/** Total number of instances in an instance file {mesh: [[x, y, z, ...], ...]}. */
+	int32 CountInstances(const TSharedPtr<FJsonObject>& Json)
+	{
+		int32 N = 0;
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Mesh : Json->Values) N += Mesh.Value->AsArray().Num();
+		return N;
+	}
+}
+
 FString UHtsLevelTools::CleanEnvActors()
 {
+	return CleanFoldersImpl({ TEXT("Villages"), TEXT("VillageWalls"), TEXT("Forest"), TEXT("Rocks"), TEXT("Roads_Furniture"), TEXT("Roads_Generated") });
+}
+
+FString UHtsLevelTools::CleanFolders(const FString& FoldersCsv)
+{
+	TArray<FString> Folders;
+	FoldersCsv.ParseIntoArray(Folders, TEXT(","), true);
+	for (FString& Folder : Folders) Folder.TrimStartAndEndInline();
+	if (Folders.IsEmpty()) return Fail(TEXT("no folders named"));
+	return CleanFoldersImpl(Folders);
+}
+
+FString UHtsLevelTools::ImportSigns(const FString& RegionArg)
+{
 	FReport R;
-	FString Error;
+	FString Error, Region;
 	if (!KumaonWorld(false, Error)) return Fail(Error);
-	const int32 Descs = LoadAllActors(Error);
-	if (Descs < 0) return Fail(Error);
-	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: CleanEnvActors: %d actor descriptors loaded (%.0f s)"), Descs, FPlatformTime::Seconds() - R.T0);
-	static const TCHAR* const Folders[] = { TEXT("Villages"), TEXT("VillageWalls"), TEXT("Forest"), TEXT("Rocks"), TEXT("Roads_Furniture"), TEXT("Roads_Generated") };
-	const TArray<AActor*> All = ActorSubsystem()->GetAllLevelActors();
-	TMap<FString, TArray<AActor*>> Selected;
-	for (AActor* Actor : All)
-		for (const TCHAR* Folder : Folders)
-			if (InFolder(Actor, Folder)) Selected.FindOrAdd(Folder).Add(Actor);
-	TSharedRef<FJsonObject> Removed = MakeShared<FJsonObject>();
-	for (const TPair<FString, TArray<AActor*>>& S : Selected) Removed->SetNumberField(S.Key, S.Value.Num());
-	for (TPair<FString, TArray<AActor*>>& S : Selected)
+	if (!ResolveRegion(RegionArg, Region, Error)) return Fail(Error);
+	const FString File = Root() / TEXT("Data/Regions") / Region / TEXT("signs_instances.json");
+	TSharedPtr<FJsonObject> Json;
+	if (!ReadJsonFile(File, Json, Error)) return Fail(Error);
+	FSpawnInstancedParams P;
+	P.JsonFile = File; P.MeshFolder = TEXT("/Game/HimalayanTruckSim/Roads/Signs/Kit"); P.Folder = TEXT("Roads/Signs"); P.CellSizeM = 1000.f; P.CullStartM = 500.f; P.CullEndM = 900.f;
+	if (!CallStatic(MapBuildLibrary, TEXT("SpawnInstancedPerCell"), P, Error)) return Fail(Error);
+	if (P.Return < 0) return Fail(TEXT("the sign import failed (see the log): is the sign kit imported? (Tools/roads/ue_sign_kit_import.py with import_meshes)"));
+	UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+	R.Json->SetStringField(TEXT("region"), Region);
+	R.Json->SetNumberField(TEXT("instances_in_file"), CountInstances(Json));
+	R.Json->SetNumberField(TEXT("instances_spawned"), P.Return);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: ImportSigns: %d of %d sign instances (%.0f s)"), P.Return, CountInstances(Json), FPlatformTime::Seconds() - R.T0);
+	return R.Done();
+}
+
+FString UHtsLevelTools::ImportGantries(const FString& RegionArg)
+{
+	FReport R;
+	FString Error, Region;
+	if (!KumaonWorld(false, Error)) return Fail(Error);
+	if (!ResolveRegion(RegionArg, Region, Error)) return Fail(Error);
+	const FString KitDst = TEXT("/Game/HimalayanTruckSim/Roads/Signs/Kit"), GantryDst = TEXT("/Game/HimalayanTruckSim/Roads/Signs/GantryKit");
+	TSet<FString> GantryMeshes, KitMeshes;
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Root() / TEXT("Data/Furniture/GantryKit/*.fbx")), true, false);
+	for (const FString& F : Files) GantryMeshes.Add(FPaths::GetBaseFilename(F));
+	Files.Reset();
+	IFileManager::Get().FindFiles(Files, *(Root() / TEXT("Data/Furniture/SignKit/*.fbx")), true, false);
+	for (const FString& F : Files) KitMeshes.Add(FPaths::GetBaseFilename(F));
+	TSharedPtr<FJsonObject> Json;
+	if (!ReadJsonFile(Root() / TEXT("Data/Regions") / Region / TEXT("gantry_instances.json"), Json, Error)) return Fail(Error + TEXT(" (Tools/roads/gen_gantries.py)"));
+	struct FGroup { FString Key; FString Folder; FString MeshFolder; float CullStart; float CullEnd; TSharedRef<FJsonObject> Meshes = MakeShared<FJsonObject>(); int32 Rows = 0; };
+	TArray<FGroup> Groups;
+	Groups.Add({ TEXT("structure"), TEXT("Roads/Gantries/Structure"), GantryDst, 1500.f, 2000.f });
+	Groups.Add({ TEXT("plates"), TEXT("Roads/Gantries/Plates"), KitDst, 1500.f, 2000.f });
+	Groups.Add({ TEXT("lettering_kit"), TEXT("Roads/Gantries/Lettering_Kit"), KitDst, 600.f, 900.f });
+	Groups.Add({ TEXT("lettering_gantry"), TEXT("Roads/Gantries/Lettering_Gantry"), GantryDst, 600.f, 900.f });
+	TArray<FString> Missing;
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Mesh : Json->Values)
 	{
-		TArray<AActor*>& List = S.Value;
-		DestroyInChunks(List);
-		UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: CleanEnvActors: removed %d actors of %s (%.0f s)"), List.Num(), *S.Key, FPlatformTime::Seconds() - R.T0);
+		const bool bGantry = GantryMeshes.Contains(Mesh.Key);
+		if (!bGantry && !KitMeshes.Contains(Mesh.Key)) return Fail(FString::Printf(TEXT("no FBX for mesh %s"), *Mesh.Key));
+		int32 Group;
+		if (Mesh.Key.StartsWith(TEXT("SM_HTS_Gantry"))) { if (!bGantry) return Fail(FString::Printf(TEXT("no gantry FBX for mesh %s"), *Mesh.Key)); Group = 0; }
+		else if (Mesh.Key.StartsWith(TEXT("SM_HTS_SignKit_Plate_"))) Group = 1;
+		else Group = bGantry ? 3 : 2;
+		if (!UEditorAssetLibrary::DoesAssetExist(Groups[Group].MeshFolder / Mesh.Key)) Missing.Add(Mesh.Key);
+		Groups[Group].Meshes->SetField(Mesh.Key, Mesh.Value);
+		Groups[Group].Rows += Mesh.Value->AsArray().Num();
+	}
+	if (!Missing.IsEmpty()) return Fail(FString::Printf(TEXT("%d meshes are not imported as assets (the kit import is not ported: run Tools/roads/ue_gantry_import.py once with import_meshes): %s"), Missing.Num(), *FString::Join(Missing, TEXT(", "))));
+	const FString Tmp = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()) / TEXT("HtsGantry");
+	IFileManager::Get().MakeDirectory(*Tmp, true);
+	int32 Spawned = 0, Wanted = 0;
+	TSharedRef<FJsonObject> PerGroup = MakeShared<FJsonObject>();
+	for (const FGroup& G : Groups)
+	{
+		const FString File = Tmp / FString::Printf(TEXT("%s_gantry_%s.json"), *Region, *G.Key);
+		FFileHelper::SaveStringToFile(FReport::Write(G.Meshes), *File);
+		FSpawnInstancedParams P;
+		P.JsonFile = File; P.MeshFolder = G.MeshFolder; P.Folder = G.Folder; P.CellSizeM = 1000.f; P.CullStartM = G.CullStart; P.CullEndM = G.CullEnd;
+		if (!CallStatic(MapBuildLibrary, TEXT("SpawnInstancedPerCell"), P, Error)) return Fail(Error);
+		TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetNumberField(TEXT("in_file"), G.Rows); Entry->SetNumberField(TEXT("spawned"), P.Return);
+		PerGroup->SetObjectField(G.Key, Entry);
+		Spawned += FMath::Max(P.Return, 0); Wanted += G.Rows;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: ImportGantries: %s: %d of %d (%.0f s)"), *G.Key, P.Return, G.Rows, FPlatformTime::Seconds() - R.T0);
 	}
 	UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
-	R.Json->SetNumberField(TEXT("descs_loaded"), Descs);
-	R.Json->SetNumberField(TEXT("actors_before"), All.Num());
-	R.Json->SetObjectField(TEXT("removed"), Removed);
-	R.Json->SetNumberField(TEXT("actors_after"), ActorSubsystem()->GetAllLevelActors().Num());
+	R.Json->SetStringField(TEXT("region"), Region);
+	R.Json->SetObjectField(TEXT("groups"), PerGroup);
+	R.Json->SetNumberField(TEXT("instances_in_file"), Wanted);
+	R.Json->SetNumberField(TEXT("instances_spawned"), Spawned);
 	return R.Done();
 }
 
