@@ -122,4 +122,14 @@ namespace HtsEnv
 	 * changes (at most 40). Only the eight neighbouring cells are compared: with the jitter of the forest grid trees two cells apart cannot touch.
 	 */
 	void Thin(int32 Rows, int32 Cols, const TArray<uint8>& Acc, const TArray<double>& X, const TArray<double>& Y, const TArray<double>& Rad, const TArray<double>& Pri, TArray<uint8>& Kept);
+
+	// polyline helpers of Tools/kumaon/build_roads.py (the river and lake builders use them): the same arithmetic as numpy
+	/** Douglas-Peucker: the points whose distance from the chord is over Tol stay (plus both ends). */
+	TArray<FVector2d> DouglasPeucker(const TArray<FVector2d>& P, double Tol);
+	/** Corner cutting: every segment (a, b) becomes 0.75a + 0.25b and 0.25a + 0.75b, the ends stay; N rounds (stops under 3 points). */
+	TArray<FVector2d> Chaikin(const TArray<FVector2d>& P, int32 Rounds);
+	/** Equal steps along the line (numpy.linspace over the cumulative length, numpy.interp); OutS gets the distances. At least 2 points. */
+	TArray<FVector2d> Resample(const TArray<FVector2d>& P, double Step, TArray<double>& OutS);
+	/** numpy.percentile (linear interpolation) of values, Q in percent. */
+	double Percentile(TArray<double> V, double Q);
 }

@@ -91,6 +91,22 @@ struct HTSWORLDGENCORE_API FHtsEnvInstances
 	void Add(const FString& Mesh, double X, double Y, double Z, double Yaw, double S, double BlockM, double Half);
 };
 
+/** A river as a spline of the valley floor: x, y, z (water surface) and width per point, game metres. */
+struct FHtsRiver
+{
+	FString Name;
+	double Width = 0.0;
+	TArray<FVector4d> Pts;
+};
+
+/** A lake: the shore ring (open), the water level, the depth the carve cuts. */
+struct FHtsLake
+{
+	FString Name;
+	double Z = 0.0, Depth = 0.0, AreaHa = 0.0;
+	TArray<FVector2d> Pts;
+};
+
 /** A land cover polygon in texel coordinates of the Res x Res raster (row 0 = north). */
 struct FHtsLandPoly
 {
@@ -101,6 +117,17 @@ struct FHtsLandPoly
 class HTSWORLDGENCORE_API FHtsEnvGen
 {
 public:
+	/**
+	 * Rivers and lakes of the OpenStreetMap water file (ports of Tools/kumaon/build_rivers.py and build_lakes.py): named rivers cut at the landscape border, compressed to game space, smoothed and laid in the
+	 * valley floor of the natural ground (BaseZ, Geo.LandscapeVerts squared, game metres); closed water ways of at least one hectare real with the water level at the 15th percentile of the shore.
+	 * The area of interest is the landscape square of the region (the district outlines of the Kumaon map are not used).
+	 */
+	static bool BuildRivers(const FString& WaterJson, const FHtsGeoRef& Geo, const TArray<float>& BaseZ, TArray<FHtsRiver>& Out, FString& OutError);
+	static bool BuildLakes(const FString& WaterJson, const FHtsGeoRef& Geo, const TArray<float>& BaseZ, TArray<FHtsLake>& Out, FString& OutError);
+	/** The files in the layout of json.dump of the Python tools (kumaon_rivers.json, kumaon_lakes.json). */
+	static bool SaveRiversJson(const TArray<FHtsRiver>& Rivers, const FString& File, FString& OutError);
+	static bool SaveLakesJson(const TArray<FHtsLake>& Lakes, const FString& File, FString& OutError);
+
 	/**
 	 * Land cover raster (port of Tools/kumaon/build_landcover.py): landcover.json of the OpenStreetMap extract (elements with tags and a closed geometry of lat / lon) -> polygons in texels.
 	 * Classes: 0 not mapped, 1 forest / wood, 2 scrub / heath, 3 grass / meadow / park, 4 farmland / orchard, 5 built-up, 6 bare rock / scree / sand / quarry, 7 wetland.

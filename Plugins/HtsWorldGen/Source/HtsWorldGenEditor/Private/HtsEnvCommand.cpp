@@ -1,3 +1,4 @@
+#include "HtsCarver.h"
 #include "HtsEnvGen.h"
 #include "HtsRoadBuild.h"
 #include "HtsWorldGenCommandlet.h"
@@ -334,8 +335,48 @@ namespace
 		return 0;
 	}
 
+	/**
+	 * -Task=BuildWater -Raw=<water.json of the OpenStreetMap extract> -Base=<kumaon_base_z.npy> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)
+	 * Rivers and lakes of the map (kumaon_rivers.json, kumaon_lakes.json); replaces Tools/kumaon/build_rivers.py and build_lakes.py. The frame of the map has to be given.
+	 */
+	int32 BuildWaterMain(const FString& Params)
+	{
+		FString Raw, Base, Out, RegionsFile, Region;
+		double Lat0 = 0.0, Lon0 = 0.0;
+		FParse::Value(*Params, TEXT("Raw="), Raw);
+		FParse::Value(*Params, TEXT("Base="), Base);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		const bool bFrame = FParse::Value(*Params, TEXT("Lat0="), Lat0) && FParse::Value(*Params, TEXT("Lon0="), Lon0);
+		if (Raw.IsEmpty() || Base.IsEmpty() || Out.IsEmpty() || (!bFrame && (RegionsFile.IsEmpty() || Region.IsEmpty())))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildWater -Raw=<water.json> -Base=<kumaon_base_z.npy> -Out=<folder> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)"));
+			return 2;
+		}
+		const double T0 = FPlatformTime::Seconds();
+		FString Err;
+		FHtsGeoRef Geo;
+		if (bFrame) { Geo.Lat0 = Lat0; Geo.Lon0 = Lon0; }
+		else if (!HtsRoadBuild::LoadRegionCentre(RegionsFile, Region, Geo.Lat0, Geo.Lon0, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("water: %s"), *Err); return 3; }
+		Geo.Update();
+		TArray<float> Z;
+		if (!FHtsCarver::LoadNpyFloat32(Base, Geo.LandscapeVerts, Z, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("water: %s"), *Err); return 3; }
+		TArray<FHtsRiver> Rivers;
+		TArray<FHtsLake> Lakes;
+		if (!FHtsEnvGen::BuildRivers(Raw, Geo, Z, Rivers, Err) || !FHtsEnvGen::BuildLakes(Raw, Geo, Z, Lakes, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("water: %s"), *Err); return 3; }
+		if (!FHtsEnvGen::SaveRiversJson(Rivers, Out / TEXT("kumaon_rivers.json"), Err) || !FHtsEnvGen::SaveLakesJson(Lakes, Out / TEXT("kumaon_lakes.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("water: %s"), *Err); return 4; }
+		double Km = 0.0;
+		for (const FHtsRiver& R : Rivers) for (int32 I = 1; I < R.Pts.Num(); ++I) Km += std::hypot(R.Pts[I].X - R.Pts[I - 1].X, R.Pts[I].Y - R.Pts[I - 1].Y);
+		FString Big;
+		for (int32 I = 0; I < FMath::Min(8, Lakes.Num()); ++I) Big += FString::Printf(TEXT("%s%s %.0f ha"), I ? TEXT(", ") : TEXT(""), Lakes[I].Name.IsEmpty() ? TEXT("?") : *Lakes[I].Name, Lakes[I].AreaHa);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("water: %d river splines, %.1f km game; %d lakes; largest: %s (%.0f s)"), Rivers.Num(), Km / 1000.0, Lakes.Num(), *Big, FPlatformTime::Seconds() - T0);
+		return 0;
+	}
+
 	FHtsCommandRegistrar GBuildLandCover(TEXT("BuildLandCover"), &BuildLandCoverMain);
 	FHtsCommandRegistrar GBuildEnv(TEXT("BuildEnv"), &BuildEnvMain);
+	FHtsCommandRegistrar GBuildWater(TEXT("BuildWater"), &BuildWaterMain);
 	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
 	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);
 }
