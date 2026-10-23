@@ -27,14 +27,14 @@ horizontally and 10:1 vertically like ETS2 (`KUMAON_MAP.md` section 1); nothing 
 | Run, build, refresh | `RUNBOOK_ROADS.md` | dev build, headless runs, site lab, the whole refresh chain, QA tools, pitfalls |
 | Data: OSM to road network | `OSM_DATA_STEP.md`, `UTTARAKHAND_MAP.md`, `KUMAON_MAP.md` | the C++ data step (stages 1 to 3b part 2 done, part 3 running), what the map holds and the Python chain that is still the reference, the first map |
 | Bridges and tunnels | `Research/BRIDGES.md` + register rows, `DECISIONS.md` D36 | audit, first slice (decks, span opening, water window), open: channel blocked, style kit, OSM tunnels |
-| Signs and gantries | `ROAD_SIGNS.md`, `ROAD_SIGNS_GANTRY.md` | Indian direction boards in Hindi + English, region kit, manifest generator |
+| Signs and gantries | `ROAD_SIGNS.md`, `ROAD_SIGNS_GANTRY.md` | Indian direction boards in Hindi + English, region kit, manifest generator; imported into the level by the refresh chain (status blocks 2026-10-23 in both docs) |
 | Villages, towns, landmarks | register rows I91-I93, `LANDMARKS_MODELS.md`, `ASSET_INVENTORY.md` | houses on terraces, tiers, landmark model list, pack inventory (packs moved by the clean-up: see `PROJECT_STRUCTURE.md`) |
 | Traffic | `TRAFFIC_SYSTEM.md`, `ROAD_GRAPH_EXPORT.md`, `ROAD_GRAPH_SCHEMA.md` | decision, plan, 40-row complaint register, state (13.1); the lane graph `road_graph.json` |
 | Driving and vehicles | `DRIVING.md`, `VEHICLE_CATALOGUE.md`, `Research/DRIVING_PLUGINS.md` | the drivable truck, controls, autopilot test, 7 trucks + 15 traffic vehicles, reference study |
 | World map and start towns | `WORLD_MAP.md` | the map of India, three start pins, unlock rules (data) |
 | Map accuracy | `MAP_ACCURACY.md` | what is true and what is not, decisions D1-D7, the regression `scratch/accuracy/run_accuracy.py` |
 | Regions, connectivity | `../Data/Regions/regions.json`, `UTTARAKHAND_MAP.md`; the regions and the connectivity work are writing their own documents | squares and data; the join pass; making the numbered roads one network |
-| Tough roads, player wishes | `Research/TOUGH_ROADS.md`, `Research/PLAYER_WANTS_TRUCK_SIMS.md` | 58 roads on one scale; what players want and cannot get (our differentiators D1-D11) |
+| Tough roads, player wishes | `Research/TOUGH_ROADS.md`, `Research/PLAYER_WANTS_TRUCK_SIMS.md`, `Research/RESEARCH_METHODS.md` | 58 roads on one scale; what players want and cannot get (our differentiators D1-D11); which sources can be read and how (Reddit archive, Steam reviews, forum search) |
 | Design, licences, history | `GAME_DESIGN.md`, `THIRD_PARTY.md`, `UNREAL_EVALUATION.md`, `Research/KUMAON_DISTRICTS.md`, `Research/TRAFFIC_SYSTEMS.md` (superseded by `TRAFFIC_SYSTEM.md`, kept because the plan cites it) | premise and careers, credits (OSM, SRTM, Natural Earth), why Unreal |
 
 Docs that are GENERATED (edit their source, not the file, or the next run loses the change): `TRAFFIC_SYSTEM.md` (from `scratch/traffic_research/parts/` by `assemble_doc.py`), `MAP_ACCURACY.md` (from `scratch/accuracy/MAP_ACCURACY.template.md`), `Research/TOUGH_ROADS.md` (from `scratch/tough/build_doc.py`).

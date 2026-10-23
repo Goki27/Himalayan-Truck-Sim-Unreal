@@ -1,0 +1,16 @@
+# Research methods - how the player-voice research was done and how to repeat it (2026-10-23)
+
+Why this file: `PLAYER_WANTS_TRUCK_SIMS.md`, `../TRAFFIC_SYSTEM.md` and `BRIDGES.md` rest on reading what players said. The sources that work, the ones that do not, and the limits of the reading are written here so the next sweep does not start from zero. Raw notes of the player-wants research: `scratch/player_research` (about 600 KB, 24 note files, 200+ entries: the full Steam hardware survey of September 2026, 20 ranked India patterns with "where nothing was found", Truck Masters India data, lists of blocked sources).
+
+## Sources that work (read only, no downloads, no accounts)
+- **Reddit** (the site itself refuses): the Arctic Shift archive: `https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=<name>&limit=100&after=YYYY-MM-DD&before=YYYY-MM-DD` and `/api/comments/search?subreddit=<name>&link_id=<postid>&limit=50`. Keyword or title search often answers HTTP 422, the `fields=` parameter 400, parallel calls 429. Use the RAW `created_utc` of the answer (2026-10-21 00:00 UTC = 1792540800): converted dates were wrong.
+- **Steam reviews**: `https://store.steampowered.com/appreviews/<APPID>?json=1&filter=all&language=english&review_type=negative&purchase_type=all&day_range=365&num_per_page=20` (`filter=all` = most helpful within `day_range` up to 365; `filter=recent` = by date; pass the URL-encoded `cursor` for the next page).
+- **SCS forum wishlist boards** (ETS2 f=5, 7,004 topics; ATS f=185, 2,680 topics): title-only search `https://forum.scssoft.com/search.php?keywords=<word>&terms=all&fid[]=5&fid[]=185&sf=titleonly&sr=topics&sk=t&sd=d`; HTTP 429 after about 10 searches in a row. A count of the word "bridge" in the titles has not been run.
+- Blocked or unreadable: YouTube, Google Play, Fab listings and reviews, Modland, the ProMods blog, Team-BHP, mod.io, pcgameshardware.de (403), the Epic EULA body; Reddit only through the archive above.
+
+## Evidence quality
+- The page reader summarises with a small model: it shortens verbatim text (a review of about 125 characters), reads about 100,000 characters per call and numbers can carry paraphrase error. So: no verbatim quote is claimed unless read directly, and the key numbers were spot-checked by direct reads (the HUD poll thread t=348491: 89 votes, 55 / 22 / 16 / 7 %; the India map thread t=349153).
+- Rules of the briefs: ONE quote per source and under 15 words, no tool wording in the documents, no Steam ids, "reality background" labelled apart from player voice, LF line endings, run `check_doc.py`.
+- The shared web-search budget is 200 searches per turn for ALL parallel agents (six agents used it in about 20 minutes): give each agent an allowance of about 30 and put the highest-value topics first. The toughest-roads research used four agents, 537 tool calls, about 1.0 M tokens, about 110 searches and 200 page reads.
+- A wrong assumption caught in the briefs: Truck Driver (Soedesco) has no "Alps" DLC, the DLC is "Heading North" (April 2024); the Roadcraft / SnowRunner boycott of August 2026 is worded "studio conduct (public statements about staffing and content creation)".
+- Monthly re-pull (section 9.4 of `PLAYER_WANTS_TRUCK_SIMS.md`): rerun the Steam endpoint for ETS2, ATS, SnowRunner, The Bus and BS27; watch ETS2 Coaches / Road Kings (2027-03-11).
