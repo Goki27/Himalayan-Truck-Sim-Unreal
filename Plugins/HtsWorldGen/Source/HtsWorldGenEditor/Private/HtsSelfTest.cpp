@@ -16,6 +16,7 @@ static bool GNoStubLoops = false;       // -NoStubLoops: build every scenario wi
 static bool GNoGapCollapse = false;     // -NoGapCollapse: build every scenario without merging the junctions of a road that is too short between its pads (the scenarios of that rule must fail then)
 static bool GNoForkBands = false;       // -NoForkBands: build every scenario without the cut-back that parts the bands of two arms leaving a node at a small angle
 static bool GNoPadWedge = false;        // -NoPadWedge: build every scenario without paving the wedge between two arms where the ground in it lies far below the road
+static bool GNoRestore = false;        // -NoRestore: build every scenario without taking the main roads back from the skeleton (the scenarios of the restoration must fail then)
 static bool GNoRefLink = false;         // -NoRefLink: build every scenario without the broken-highway link and the ref rule of the plain link (a scenario of those stages must fail then: proves that they are what makes it pass)
 
 namespace HtsSelfTest
@@ -210,6 +211,7 @@ namespace HtsSelfTest
 		Opt.GraphRegion = TEXT("selftest");
 		Opt.GraphRun = S.Name;
 		if (S.Tweak) S.Tweak(Opt);
+		if (GNoRestore) Opt.Mesher.Restore.bEnabled = false;
 		const double T0 = FPlatformTime::Seconds();
 		const bool bOk = FHtsGenerator::Run(Opt, Out, Error);
 		Seconds = FPlatformTime::Seconds() - T0;
@@ -355,6 +357,7 @@ namespace
 		GNoGapCollapse = FParse::Param(*Params, TEXT("NoGapCollapse"));
 		GNoForkBands = FParse::Param(*Params, TEXT("NoForkBands"));
 		GNoPadWedge = FParse::Param(*Params, TEXT("NoPadWedge"));
+		GNoRestore = FParse::Param(*Params, TEXT("NoRestore"));
 		const bool bList = FParse::Param(*Params, TEXT("List")), bNoTransforms = FParse::Param(*Params, TEXT("NoTransforms")), bVerbose = FParse::Param(*Params, TEXT("Verbose"));
 		int32 FuzzCount = 6;
 		FParse::Value(*Params, TEXT("Fuzz="), FuzzCount);

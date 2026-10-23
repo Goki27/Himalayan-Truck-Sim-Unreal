@@ -578,8 +578,74 @@ struct HTSWORLDGENCORE_API FHtsGapStats
 	FString ToString() const { return FString::Printf(TEXT("%d roads under the clear length between two junctions: %d collapsed (%d junctions merged), left: %d at a bridge or tunnel, %d for the arm limit, %d for the width limit"), Short, Roads, Junctions, NearStructure, TooManyArms, TooWide); }
 };
 
+/**
+ * Main roads that the data step cut out (register row I112, Docs/ROAD_CONNECTIVITY.md). The OpenStreetMap data holds one connected piece of trunk, primary and secondary ways that reaches every place of the map, but the
+ * chain that makes the network (overlap removal, router, finalize_roads.py: stub cascades, pads that swallow the roads of a town, crowded pads, islands) cut 112 breaks into it, and the plugin's own links reach 300 m at
+ * most and refuse where the carve cannot hold both roads. Straight links cannot bring a highway back through a town or around a hairpin; the road itself can: the SKELETON (Tools/roads/numbered_roads.py, one file
+ * Data/Generated/<region>/kumaon_roads_numbered.json) is the main-road network of the data built like the chain's network builder builds it, without the overlap removal and without the lower classes.
+ * Two steps, both only where the network has no numbered road within CoverM of a skeleton point:
+ *   1. connect: the stretches of the skeleton that join the components of the network (multi-source Dijkstra over the uncovered points from the covered ones, Kruskal over the components: the shortest set that joins
+ *      everything the data can join) are added as roads; and the stretches whose gap lies inside one component but can only be driven round far (the drive from the road on the one side of the gap to the road on the
+ *      other is longer than DetourFactor times the gap plus DetourM: a highway cut where the rest of the map still joins both sides, 146 km round for the 24 km from Haridwar to Rishikesh);
+ *   2. ends: a numbered road (class 0-2) that ends in the open, or at a junction that holds no other numbered road, walks along the skeleton away from its road to the first numbered road it meets again and takes
+ *      the stretch (not longer than LoopMaxM). An end whose skeleton ends there too is a real end of the road and stays; an end at the border of the landscape stays.
+ * The added roads start and end exactly on the roads they join; the snapping and the topology repair that follow make the junctions.
+ */
+struct HTSWORLDGENCORE_API FHtsRestoreOptions
+{
+	bool bEnabled = true;
+	const FHtsRoadNetwork* Skeleton = nullptr;   // null: the stage does nothing
+	bool bConnect = true;            // step 1
+	bool bDetours = true;            // step 1 also takes back the stretches whose gap can only be driven round far (see above)
+	bool bEnds = true;               // step 2
+	double DetourFactor = 3.0;       // the drive round a gap may be this many times the gap ...
+	double DetourM = 100.0;          // ... plus this much (plan metres: about 2 km of the real road at the map's scale)
+	double CoverM = 6.0;             // a skeleton point is covered when a numbered road of the network lies this close (in plan)
+	double DeadM = 20.0;             // a free end's walk may not stop this close to the end
+	double LoopMaxM = 600.0;         // a free end takes the stretch to the road it meets again when it is not longer than this
+	double MinStretchM = 2.0;        // a stretch of the skeleton shorter than this between two roads is not made a road (the two ends are as good as touching)
+	double LinkCost = 3.0;           // a slip road costs this much more per metre than a carriageway when the way is searched
+	double SkeletonJoinM = 60.0;     // a free end of the skeleton (a way that ends where the other carriageway of the data goes on: the dual-carriageway rule keeps one side, and the two sides do not begin at the same place, 35 m apart at the NH34 north of Haridwar) joins the nearest point of another road this close
+	double EdgeLo = -1.0e30, EdgeHi = 1.0e30, EdgeM = 40.0;   // the landscape square: a road end within EdgeM of its border is the end of the data, not a break
+	double MinPieceM = 1.0;          // a piece of a stretch shorter than this is not made a road of its own
+};
+
+struct HTSWORLDGENCORE_API FHtsRestoreStats
+{
+	int32 SkeletonRoads = 0, Components = 0, Candidates = 0;
+	int32 Links = 0;                 // step 1: stretches added that join two components
+	double LinkM = 0.0;
+	int32 Detours = 0;               // step 1: stretches added inside one component because the drive round the gap was long
+	double DetourM = 0.0;
+	int32 Ends = 0;                  // step 2: numbered road ends looked at
+	int32 EndStretches = 0;          // ... that took a stretch of the skeleton
+	double EndM = 0.0;
+	int32 EndsBorder = 0, EndsNoWay = 0, EndsNone = 0, EndsTouching = 0, EndsReached = 0, EndsTooLong = 0;
+	int32 RoadsAdded = 0;
+	double CoveredShare = 0.0;       // share of the skeleton points that a numbered road of the network covers
+	/** Adds the numbers of a second call (the connect step and the ends step run as two calls with the topology repair between them). */
+	void Add(const FHtsRestoreStats& O)
+	{
+		if (SkeletonRoads == 0) { SkeletonRoads = O.SkeletonRoads; Components = O.Components; CoveredShare = O.CoveredShare; }
+		Candidates += O.Candidates; Links += O.Links; LinkM += O.LinkM; Detours += O.Detours; DetourM += O.DetourM; Ends += O.Ends; EndStretches += O.EndStretches; EndM += O.EndM;
+		EndsBorder += O.EndsBorder; EndsNoWay += O.EndsNoWay; EndsNone += O.EndsNone; EndsTouching += O.EndsTouching; EndsReached += O.EndsReached; EndsTooLong += O.EndsTooLong;
+		RoadsAdded += O.RoadsAdded;
+	}
+	FString ToString() const
+	{
+		return FString::Printf(TEXT("%d skeleton roads, %.0f %% covered, %d components; connect: %d candidates, %d stretches joined components (%.0f m), %d closed a long detour (%.0f m); ends: %d looked at, %d took a stretch (%.0f m), %d at the border, %d where the skeleton ends too, %d without a continuation, %d touching a road, %d reached by a stretch already, %d continuations too long; %d roads added"),
+			SkeletonRoads, 100.0 * CoveredShare, Components, Candidates, Links, LinkM, Detours, DetourM, Ends, EndStretches, EndM, EndsBorder, EndsNoWay, EndsNone, EndsTouching, EndsReached, EndsTooLong, RoadsAdded);
+	}
+};
+
 namespace HtsNetworkOps
 {
+	/** Splits road RoadIndex at the 2D arclength Arclength: the road keeps the first part, a new road (uid NextUid, counted up) gets the rest, junction arms at the old last end move to it; returns the point of the cut. Source: HtsNetworkOps.cpp. */
+	HTSWORLDGENCORE_API FVector3d SplitRoad(FHtsRoadNetwork& Net, int32 RoadIndex, double Arclength, int32& NextUid);
+
+	/** Takes back the stretches of the numbered-road skeleton that join the components of the network and that close its numbered road ends (FHtsRestoreOptions); changes Net in place, the nodes of the new roads are made by RepairTopology afterwards. Source: HtsNetworkSimplify.cpp. */
+	HTSWORLDGENCORE_API void RestoreMainRoads(FHtsRoadNetwork& Net, const FHtsRestoreOptions& Options, FHtsRestoreStats& Stats);
+
 	/** Makes the data safe to build from: points that are not numbers cut out, roads without a course dropped, road ids made unique, junction arms that name a missing road removed, class and width fields in range. Every change is a note. */
 	HTSWORLDGENCORE_API void Sanitize(FHtsRoadNetwork& Net, FHtsSanitizeStats& Stats, const FHtsSanitizeOptions& Options = FHtsSanitizeOptions());
 	/** Splits both roads where they cross at one level without a node (returns the number of crossings); RepairTopology then makes the node. */

@@ -41,6 +41,13 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceReport
 struct FHtsRoadGraph;              // stage N14 (HtsRoadGraph.h): its tests T01-T17 run with the others when a graph is given
 struct FHtsRoadGraphInputs;
 
+/** A place that a driver must be able to reach on the roads (Data/Regions/<region>/must_reach.json: the lowland start, the towns, the far ends of the high roads), in game coordinates: test N30. */
+struct HTSWORLDGENCORE_API FHtsMustReachPlace
+{
+	FString Name;
+	double X = 0.0, Y = 0.0;
+};
+
 struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 {
 	const FHtsRoadGraph* Graph = nullptr;                // the road graph of this run (tests T01-T17, group graph)
@@ -58,7 +65,9 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 	const FHtsWidthOptions* Widths = nullptr;
 	const FHtsCarveOptions* CarveOptions = nullptr;      // the span openings the carve was asked for (G07)
 	const FHtsOsmBridgeOptions* OsmBridges = nullptr;    // the rule for the decks of OpenStreetMap bridges (N20)
-	const FHtsDestinations* Destinations = nullptr;      // where a road may end (the places of the map, the border of the landscape): N06 and N21 do not count an end in one of them
+	const FHtsDestinations* Destinations = nullptr;      // where a road may end (the places of the map, the border of the landscape): N06 and N21 do not count an end in one of them; N29 takes the border of the landscape from it
+	const TArray<FHtsMustReachPlace>* MustReach = nullptr;   // N30: these places lie on the main network (null: the test is left out)
+	const FHtsRestoreOptions* Restore = nullptr;          // N31: the restoration of the main roads, run once more on a copy of the finished network, finds nothing left to take back (null or without skeleton: left out)
 	const FHtsMeshCells* Furniture = nullptr;            // the roadside furniture of this run (F01: none of it stands on a road surface)
 	const struct FHtsDriveStats* Drive = nullptr;         // the drivability audit of this run (N23-N25: a truck can drive every lane and every junction path)
 	const TArray<struct FHtsDriveIssue>* DriveIssues = nullptr;

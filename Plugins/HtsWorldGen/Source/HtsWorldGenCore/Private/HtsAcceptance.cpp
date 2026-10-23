@@ -19,6 +19,51 @@ namespace
 
 	bool IsDeckRoad(const FHtsRoad& R) { return R.bBridge || R.bTunnel || !R.Structure.IsEmpty(); }
 
+	/** The connected pieces of the network: roads that meet at a junction, or whose ends lie within TouchM of each other (the rule of N06). The piece (root road index) of every road. */
+	TArray<int32> RoadComponents(const FHtsRoadNetwork& Net, double TouchM)
+	{
+		TArray<int32> P;
+		P.SetNumUninitialized(Net.Roads.Num());
+		for (int32 i = 0; i < P.Num(); ++i) P[i] = i;
+		auto Find = [&P](int32 X) { while (P[X] != X) { P[X] = P[P[X]]; X = P[X]; } return X; };
+		for (const FHtsJunction& J : Net.Junctions)
+		{
+			int32 First = INDEX_NONE;
+			for (const FHtsJunctionArm& A : J.Arms)
+			{
+				const int32 r = Net.FindRoad(A.Uid);
+				if (r == INDEX_NONE) continue;
+				if (First == INDEX_NONE) First = r; else P[Find(r)] = Find(First);
+			}
+		}
+		auto EndOf = [&Net](int32 r, int32 k) -> const FVector3d& { return k == 0 ? Net.Roads[r].Pts[0] : Net.Roads[r].Pts.Last(); };
+		TMap<uint64, TArray<int32>> Grid;
+		for (int32 r = 0; r < Net.Roads.Num(); ++r)
+		{
+			if (Net.Roads[r].Pts.Num() < 2) continue;
+			for (int32 k = 0; k < 2; ++k) Grid.FindOrAdd(Key2(FMath::FloorToInt(EndOf(r, k).X / 8.0), FMath::FloorToInt(EndOf(r, k).Y / 8.0))).Add(r);
+		}
+		for (int32 r = 0; r < Net.Roads.Num(); ++r)
+		{
+			if (Net.Roads[r].Pts.Num() < 2) continue;
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const FVector2d E = HtsXy(EndOf(r, k));
+				for (int32 dx = -1; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+				{
+					const TArray<int32>* L = Grid.Find(Key2(FMath::FloorToInt(E.X / 8.0) + dx, FMath::FloorToInt(E.Y / 8.0) + dy));
+					if (!L) continue;
+					for (int32 o : *L)
+					{
+						if (o != r && Find(o) != Find(r) && (FVector2d::Distance(E, HtsXy(EndOf(o, 0))) <= TouchM || FVector2d::Distance(E, HtsXy(EndOf(o, 1))) <= TouchM)) P[Find(o)] = Find(r);
+					}
+				}
+			}
+		}
+		for (int32 i = 0; i < P.Num(); ++i) P[i] = Find(i);
+		return P;
+	}
+
 	double HalfOfRoad(const FHtsRoad& R) { return 0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder; }
 
 	FString Esc(const FString& S)
@@ -186,6 +231,83 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			Lost.Hit(E.P, FString::Printf(TEXT("%s road %d runs out in the open after %.0f m, no place of the map is near (it leads nowhere)"), *FHtsRoadClasses::Get(E.Cls).Name, E.Uid, E.RoadM), E.Uid);
 		}
 		Finish(Out, Q, TEXT("N21"), TEXT("network"), TEXT("no road of any class leads nowhere (an end in the open, away from every place of the map)"), Lost.Count, 0, TEXT("ends"), false, Lost, 2, TEXT("lost_end"));
+	}
+	if (In.Destinations || In.MustReach)                  // (a run on a map: the small synthetic networks of the bench have several roads that are not meant to meet)
+	{
+		// the main roads are one network (register row I112, Docs/ROAD_CONNECTIVITY.md): a driver can go from the lowlands to the high roads. Main = the connected piece with the most road; every numbered road (class 0-2)
+		// belongs to it, except the pieces that run out of the landscape (the data of the next map starts there), and every place of the must-reach list lies on it
+		const TArray<int32> Comp = RoadComponents(Net, 1.5);
+		TMap<int32, double> LenOf, NumberedM;
+		TMap<int32, int32> FirstNumbered;
+		for (int32 r = 0; r < Net.Roads.Num(); ++r)
+		{
+			const double L = Net.Roads[r].Length();
+			LenOf.FindOrAdd(Comp[r]) += L;
+			if (Net.Roads[r].Cls <= 2 && Net.Roads[r].Pts.Num() >= 2) { NumberedM.FindOrAdd(Comp[r]) += L; if (!FirstNumbered.Contains(Comp[r])) FirstNumbered.Add(Comp[r], r); }
+		}
+		int32 Main = INDEX_NONE;
+		double MainM = -1.0;
+		for (const TPair<int32, double>& KV : LenOf) { if (KV.Value > MainM || (KV.Value == MainM && KV.Key < Main)) { MainM = KV.Value; Main = KV.Key; } }
+		const bool bEdge = In.Destinations && In.Destinations->EdgeLo > -1.0e29;
+		const double BLo = bEdge ? In.Destinations->EdgeLo : Lo, BHi = bEdge ? In.Destinations->EdgeHi : Hi, BM = bEdge ? In.Destinations->EdgeM : 40.0;
+		TSet<int32> AtBorder;
+		if (BHi > BLo)
+		{
+			for (int32 r = 0; r < Net.Roads.Num(); ++r)
+			{
+				if (Net.Roads[r].Pts.Num() < 2) continue;
+				for (const FVector3d* E : { &Net.Roads[r].Pts[0], &Net.Roads[r].Pts.Last() })
+					if (E->X < BLo + BM || E->X > BHi - BM || E->Y < BLo + BM || E->Y > BHi - BM) AtBorder.Add(Comp[r]);
+			}
+		}
+		FHits Cut;
+		for (const TPair<int32, int32>& KV : FirstNumbered)
+		{
+			if (KV.Key == Main || AtBorder.Contains(KV.Key)) continue;
+			const FHtsRoad& R = Net.Roads[KV.Value];
+			Cut.Hit(R.Pts[R.Pts.Num() / 2], FString::Printf(TEXT("%s road %d (%s) and %.0f m of main road with it are cut off from the main network"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, *R.Ref, NumberedM[KV.Key]), R.Uid, NumberedM[KV.Key]);
+		}
+		Finish(Out, Q, TEXT("N29"), TEXT("network"), TEXT("every main road (class 0-2) belongs to the one connected network (pieces at the border of the landscape apart)"), Cut.Count, 0, TEXT("pieces"), false, Cut, 2, TEXT("main_island"));
+		if (In.MustReach && In.MustReach->Num() > 0)
+		{
+			constexpr double ReachM = 150.0;
+			FHits Far;
+			for (const FHtsMustReachPlace& Pl : *In.MustReach)
+			{
+				const FVector2d Q2(Pl.X, Pl.Y);
+				int32 Best = INDEX_NONE;
+				double BestD = ReachM;
+				for (int32 r = 0; r < Net.Roads.Num(); ++r)
+				{
+					const TArray<FVector3d>& P = Net.Roads[r].Pts;
+					for (int32 i = 0; i + 1 < P.Num(); ++i)
+					{
+						const FVector2d A = HtsXy(P[i]), AB = HtsXy(P[i + 1]) - A;
+						const double L2 = AB.X * AB.X + AB.Y * AB.Y;
+						const double T = L2 > 1e-9 ? FMath::Clamp(FVector2d::DotProduct(Q2 - A, AB) / L2, 0.0, 1.0) : 0.0;
+						const double D = FVector2d::Distance(Q2, A + AB * T);
+						if (D < BestD) { BestD = D; Best = r; }
+					}
+				}
+				if (Best == INDEX_NONE) Far.Hit(FVector3d(Pl.X, Pl.Y, 0.0), FString::Printf(TEXT("%s: no road within %.0f m"), *Pl.Name, ReachM));
+				else if (Comp[Best] != Main) Far.Hit(FVector3d(Pl.X, Pl.Y, 0.0), FString::Printf(TEXT("%s: the road %d %.0f m away is not part of the main network"), *Pl.Name, Net.Roads[Best].Uid, BestD), Net.Roads[Best].Uid);
+			}
+			Finish(Out, Q, TEXT("N30"), TEXT("network"), TEXT("every place of the must-reach list lies on the main network (a road within 150 m)"), Far.Count, 0, TEXT("places"), false, Far, 2, TEXT("place_unreached"));
+		}
+	}
+	if (In.Restore && In.Restore->bEnabled && In.Restore->Skeleton)
+	{
+		// the stage that takes the main roads back runs once more, on a copy of the finished network: what it would still add is a main road that a later step took away again, or a break it could not close
+		FHtsRoadNetwork Copy = Net;
+		FHtsRestoreOptions Opt = *In.Restore;
+		const bool bEdge = In.Destinations && In.Destinations->EdgeLo > -1.0e29;
+		Opt.EdgeLo = (bEdge ? In.Destinations->EdgeLo : Lo) + 1.0; Opt.EdgeHi = (bEdge ? In.Destinations->EdgeHi : Hi) - 1.0;
+		FHtsRestoreStats St;
+		HtsNetworkOps::RestoreMainRoads(Copy, Opt, St);
+		FHits Left;
+		for (int32 r = Net.Roads.Num(); r < Copy.Roads.Num(); ++r)
+			Left.Hit(Copy.Roads[r].Pts[Copy.Roads[r].Pts.Num() / 2], FString::Printf(TEXT("%s (%s): %.0f m of the numbered road is missing here (the restoration would take it back)"), *FHtsRoadClasses::Get(Copy.Roads[r].Cls).Name, *Copy.Roads[r].Ref, Copy.Roads[r].Length()), -1, Copy.Roads[r].Length());
+		Finish(Out, Q, TEXT("N31"), TEXT("network"), TEXT("the restoration of the main roads finds nothing left to take back (a dry run on the finished network)"), St.Links + St.Detours + St.EndStretches, 0, TEXT("stretches"), false, Left, 2, TEXT("restore_left"));
 	}
 	if (In.Furniture && In.Cells)
 	{

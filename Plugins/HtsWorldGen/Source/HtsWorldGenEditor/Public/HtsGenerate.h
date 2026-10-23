@@ -35,6 +35,9 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	FHtsCarveOptions Carve;          // the carve's own options: the bridge span openings (off: -NoOpening, depth -OpeningClear=); face softening and super sampling below are applied on top
 	FHtsTunnelPlanOptions TunnelPlan;   // deep cuts become tunnels before the first carve (off: -NoTerrainTunnels)
 	FString PlacesFile;              // building_places.json: the places of the map are where a road may end (-Places=); a road that ends anywhere else leads nowhere
+	bool bPrepareOnly = false;       // -PrepareOnly: stop after the network is prepared (seconds instead of minutes), write the prepared network and, with a quality file, the acceptance tests that need no mesh: the connectivity of the main roads can be judged on it
+	FString SkeletonFile;            // the numbered-road skeleton (-Skeleton=; default: kumaon_roads_numbered.json in the inputs folder): the main roads the data step cut out are taken back from it (off: -NoRestore)
+	FString MustReachFile;           // the places a driver must reach (-MustReach=; default: must_reach.json beside the places file): acceptance test N30; [{name, lat, lon, role}]
 	bool bLostEnds = true;           // late link pass over the free ends that lead nowhere, then removal of the short roads that still do (off: -NoLostEnds)
 	FString FurnitureOut;            // folder for the roadside furniture cells (-FurnitureOut=); empty: no furniture is built
 	FHtsDriveOptions Drive;           // the drivability audit (needs -RoadGraph): a truck drives every lane and every junction path of the final mesh, what stands in the way is taken out (-NoDrive)
@@ -54,6 +57,8 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	const FHtsRoadNetwork* NetworkIn = nullptr;
 	const TArray<float>* BaseIn = nullptr;
 	const FHtsCarveInputs* InputsIn = nullptr;
+	const FHtsRoadNetwork* SkeletonIn = nullptr;
+	const TArray<FHtsMustReachPlace>* MustReachIn = nullptr;
 };
 
 struct HTSWORLDGENEDITOR_API FHtsGenerateResult

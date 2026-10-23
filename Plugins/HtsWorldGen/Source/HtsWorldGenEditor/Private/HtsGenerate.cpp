@@ -9,6 +9,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 FHtsGenerateOptions FHtsGenerator::DefaultOptions()
 {
@@ -101,6 +104,17 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Mesher.RefLink.bEnabled = !FParse::Param(*Params, TEXT("NoRefLink"));
 	if (FParse::Param(*Params, TEXT("NoRefRelax"))) { O.Mesher.Link.RefReachM = 0.0; O.Mesher.Link.RefMaxGrade = 0.0; }     // a highway end takes the plain reach and grade of its class, whatever road it joins
 	FParse::Value(*Params, TEXT("RefLinkGrade="), O.Mesher.RefLink.MaxGrade);
+	O.bPrepareOnly = FParse::Param(*Params, TEXT("PrepareOnly"));
+	O.Mesher.Restore.bEnabled = !FParse::Param(*Params, TEXT("NoRestore"));
+	O.Mesher.Restore.bConnect = !FParse::Param(*Params, TEXT("NoRestoreConnect"));
+	O.Mesher.Restore.bDetours = !FParse::Param(*Params, TEXT("NoRestoreDetours"));
+	O.Mesher.Restore.bEnds = !FParse::Param(*Params, TEXT("NoRestoreEnds"));
+	FParse::Value(*Params, TEXT("RestoreDetour="), O.Mesher.Restore.DetourM);
+	FParse::Value(*Params, TEXT("RestoreCover="), O.Mesher.Restore.CoverM);
+	FParse::Value(*Params, TEXT("RestoreLoop="), O.Mesher.Restore.LoopMaxM);
+	{ FString Sk; if (FParse::Value(*Params, TEXT("Skeleton="), Sk) && !Sk.IsEmpty()) O.SkeletonFile = FPaths::ConvertRelativePathToFull(Sk); }
+	{ FString Mr; if (FParse::Value(*Params, TEXT("MustReach="), Mr) && !Mr.IsEmpty()) O.MustReachFile = FPaths::ConvertRelativePathToFull(Mr); }
+	if (FParse::Value(*Params, TEXT("Lat0="), O.Geo.Lat0) | FParse::Value(*Params, TEXT("Lon0="), O.Geo.Lon0)) O.Geo.Update();            // the centre of the map where the project settings do not hold the region (a build copy)
 	O.Mesher.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
 	O.Mesher.bTrueArmAngle = !FParse::Param(*Params, TEXT("OldArmAngle"));
 	{ int32 ME = 0; if (FParse::Value(*Params, TEXT("MaxExamples="), ME)) FHtsAcceptance::SetMaxExamples(ME); }
@@ -150,6 +164,22 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	MesherOpt.Sanity.MaxXY = Geo.LandscapeCornerM() + Geo.LandscapeExtentM() - 1.0;
 	MesherOpt.Link.Ground = &NaturalField;
 	MesherOpt.RefLink.Ground = &NaturalField;
+	// the numbered-road skeleton of the data (register row I112): the stretches of the main roads that the chain cut out are taken back from it; no file, no restoration
+	FHtsRoadNetwork Skeleton;
+	if (Opt.Mesher.Restore.bEnabled)
+	{
+		if (Opt.SkeletonIn) { Skeleton = *Opt.SkeletonIn; MesherOpt.Restore.Skeleton = &Skeleton; }
+		else if (!Opt.NetworkIn)
+		{
+			const FString SkelFile = !Opt.SkeletonFile.IsEmpty() ? Opt.SkeletonFile : Opt.InputsDir / TEXT("kumaon_roads_numbered.json");
+			FString SkelErr;
+			if (IFileManager::Get().FileExists(*SkelFile))
+			{
+				if (Skeleton.LoadJson(SkelFile, SkelErr)) { MesherOpt.Restore.Skeleton = &Skeleton; UE_LOG(LogHtsWorldGen, Log, TEXT("generate: numbered-road skeleton %s: %d roads, %.1f km"), *SkelFile, Skeleton.Roads.Num(), Skeleton.TotalKm()); }
+				else UE_LOG(LogHtsWorldGen, Warning, TEXT("generate: skeleton not read (%s): the main roads the data step cut are not taken back"), *SkelErr);
+			}
+		}
+	}
 	// where a road may end: the places of the map and the border of the landscape; anything else that a road runs into leads nowhere
 	FHtsDestinations Dest;
 	if (Opt.bLostEnds && !Opt.NetworkIn && !Opt.PlacesFile.IsEmpty() && IFileManager::Get().FileExists(*Opt.PlacesFile))      // (a run on the data of the self test has its own places or none)
@@ -165,6 +195,32 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d destinations (places) for the roads that lead nowhere"), Dest.Items.Num());
 		}
 		else UE_LOG(LogHtsWorldGen, Warning, TEXT("generate: places not read (%s): roads that lead nowhere are kept"), *PlaceErr);
+	}
+	// the places a driver must reach (acceptance test N30): the must-reach list beside the places file (a place outside the landscape square is left out: the roads of the next map reach it)
+	TArray<FHtsMustReachPlace> MustReach;
+	if (Opt.MustReachIn) MustReach = *Opt.MustReachIn;
+	else if (!Opt.NetworkIn)
+	{
+		const FString MrFile = !Opt.MustReachFile.IsEmpty() ? Opt.MustReachFile : (Opt.PlacesFile.IsEmpty() ? FString() : FPaths::GetPath(Opt.PlacesFile) / TEXT("must_reach.json"));
+		FString Txt;
+		TArray<TSharedPtr<FJsonValue>> Arr;
+		if (!MrFile.IsEmpty() && FFileHelper::LoadFileToString(Txt, *MrFile) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Txt), Arr))
+		{
+			const double Lo = Geo.LandscapeCornerM(), Hi = Geo.LandscapeCornerM() + Geo.LandscapeExtentM();
+			for (const TSharedPtr<FJsonValue>& V : Arr)
+			{
+				const TSharedPtr<FJsonObject>* O = nullptr;
+				double Lat = 0.0, Lon = 0.0;
+				if (!V.IsValid() || !V->TryGetObject(O) || !(*O)->TryGetNumberField(TEXT("lat"), Lat) || !(*O)->TryGetNumberField(TEXT("lon"), Lon)) continue;
+				const FVector2d G = Geo.LatLonToGame(Lat, Lon);
+				if (G.X < Lo || G.X > Hi || G.Y < Lo || G.Y > Hi) continue;
+				FHtsMustReachPlace P;
+				(*O)->TryGetStringField(TEXT("name"), P.Name);
+				P.X = G.X; P.Y = G.Y;
+				MustReach.Add(P);
+			}
+			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d must-reach places (%s)"), MustReach.Num(), *MrFile);
+		}
 	}
 
 	if (!Stage(TEXT("Preparing the road network"), 0.10)) return false;
@@ -228,6 +284,43 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		return SS.Roads;
 	};
 	PruneLost(TEXT("after the structure steps"));
+	if (Opt.bPrepareOnly)
+	{
+		// the network preparation alone: the connectivity and the free ends of the main roads can be judged on it (the acceptance tests that need a mesh do not run)
+		Out.MeshStats = PrepStats;
+		if (!Opt.DumpNetwork.IsEmpty())
+		{
+			FString Err;
+			if (!Out.Prepared.SaveJson(Opt.DumpNetwork, Err)) { UE_LOG(LogHtsWorldGen, Warning, TEXT("generate: %s"), *Err); }
+			else { UE_LOG(LogHtsWorldGen, Log, TEXT("generate: prepared network written to %s"), *Opt.DumpNetwork); }
+		}
+		if (!Opt.QualityFile.IsEmpty() || Opt.bCheck)
+		{
+			FHtsQualityReport& Q = Out.Quality;
+			Q = FHtsQualityReport();
+			FHtsAcceptanceInputs AI;
+			AI.Net = &Out.Prepared; AI.Carve = &Inputs; AI.Natural = &NaturalField; AI.Mesh = &Out.MeshStats; AI.Stack = &Opt.Mesher.Stack; AI.Widths = &Opt.Mesher.Widen; AI.Destinations = MesherOpt.Destinations;
+			if (MustReach.Num() > 0) AI.MustReach = &MustReach;
+			if (MesherOpt.Restore.Skeleton) AI.Restore = &MesherOpt.Restore;
+			FHtsAcceptance::Run(AI, Out.Acceptance, &Q);
+			TArray<FString> TLines;
+			Out.Acceptance.Table().ParseIntoArrayLines(TLines);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("---- acceptance tests (network only)"));
+			for (const FString& L : TLines) { UE_LOG(LogHtsWorldGen, Log, TEXT("%s"), *L); }
+			if (!Opt.QualityFile.IsEmpty())
+			{
+				IFileManager::Get().MakeDirectory(*FPaths::GetPath(Opt.QualityFile), true);
+				Out.Acceptance.WriteJson(FPaths::ChangeExtension(Opt.QualityFile, TEXT("tests.json")));
+				HtsQuality::ExplainNetwork(PrepStats.Link, Out.MeshStats, Out.Repair, Q);
+				Q.SortWorstFirst();
+				Q.Geo = Geo;
+				Q.WriteJson(Opt.QualityFile);
+			}
+		}
+		Out.Seconds = FPlatformTime::Seconds() - T0;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: prepared the network in %.1f s: %s"), Out.Seconds, *Out.MeshStats.ToString());
+		return true;
+	}
 
 	// 2. a first mesh on the natural ground (only for the ground plans of the junction surfaces), 3. the terrain follows the roads and the junction surfaces that are built
 	TArray<float> CarvedZ;
@@ -352,6 +445,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		Out.MeshStats.LostDropped = PrepStats.LostDropped;
 		Out.MeshStats.LostMetres = PrepStats.LostMetres;
 		Out.MeshStats.RefLink = PrepStats.RefLink;
+		Out.MeshStats.Restore = PrepStats.Restore;
 	}
 	const bool bReport = !Opt.QualityFile.IsEmpty() || Opt.bCheck;
 	if (!Opt.FurnitureOut.IsEmpty() && Opt.Furniture.bEnabled && GraphStrips.Strips.Num() > 0)
@@ -457,6 +551,8 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			AI.Cells = Out.Cells.Get(); AI.CarveStats = &Out.CarveStats; AI.Repair = &Out.Repair; AI.Stack = &Opt.Mesher.Stack; AI.Widths = &Opt.Mesher.Widen;
 			if (Out.Graph.IsValid()) { AI.Graph = Out.Graph.Get(); AI.GraphInputs = &GraphIn; } AI.CarveOptions = &Opt.Carve; AI.OsmBridges = &Opt.Mesher.OsmBridges;
 			AI.Destinations = MesherOpt.Destinations;
+			if (MustReach.Num() > 0) AI.MustReach = &MustReach;
+			if (MesherOpt.Restore.Skeleton) AI.Restore = &MesherOpt.Restore;
 			AI.Furniture = Out.Furniture.Get(); AI.FurnitureEnds = &Out.FurnitureStats.EndSpots;
 			if (Out.Graph.IsValid() && Opt.Drive.bEnabled) { AI.Drive = &Out.DriveStats; AI.DriveIssues = &Out.DriveIssues; }
 			FHtsAcceptance::Run(AI, Out.Acceptance, &Q);

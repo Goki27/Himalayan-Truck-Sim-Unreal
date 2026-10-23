@@ -755,6 +755,8 @@ namespace
 	}
 }
 
+FVector3d HtsNetworkOps::SplitRoad(FHtsRoadNetwork& Net, int32 RoadIndex, double Arclength, int32& NextUid) { return SplitRoadAt(Net, RoadIndex, Arclength, NextUid); }
+
 void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOptions& Opt, FHtsRoadNetwork& Out, FHtsSnapStats& Stats)
 {
 	Stats = FHtsSnapStats();

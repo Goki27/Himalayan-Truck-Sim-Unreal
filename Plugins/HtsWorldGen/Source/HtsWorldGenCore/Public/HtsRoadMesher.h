@@ -63,6 +63,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsJointGapOptions JointGaps;           // two-arm joints whose ends lie more than 20 m apart get a road of their own (a junction surface looks like a floating slab beyond about 20 m)
 	FHtsGradeOptions Grades;                 // stretches steeper than 22 % are pressed down to 20 % inside their road (a truck cannot climb 30 %)
 	FHtsBendOptions Bends;                   // bends tighter than a truck can turn are rounded (the data's corners come out of the 19:1 squeeze with two metres radius)
+	FHtsRestoreOptions Restore;              // the main roads that the data step cut out are taken back from the numbered-road skeleton (Restore.Skeleton; register row I112)
 };
 
 /** A junction whose surface could not be built, with the reason code of the pad builder. */
@@ -136,6 +137,7 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	TArray<FHtsPadNote> PadNotes;
 	FHtsLinkStats Link;              // what the link step did and why the free ends that are left could not be joined
 	FHtsRefLinkStats RefLink;        // what joining the broken highways did
+	FHtsRestoreStats Restore;        // what the restoration of the main roads did (connect step and ends step added up)
 	FString ToString() const;
 };
 

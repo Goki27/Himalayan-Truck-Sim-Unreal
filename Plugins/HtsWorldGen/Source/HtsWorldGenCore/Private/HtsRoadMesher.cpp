@@ -334,9 +334,53 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		Report(TEXT("broken highways joined"), Cur);
 		Topology();
 	};
+	// the main roads that the data step cut out are taken back from the numbered-road skeleton (register row I112): first the stretches that join the components of the network, then, with the junctions of those made,
+	// the numbered road ends that are still open. After the links and the dead-end removal: what is left is what a straight link cannot do (farther than it reaches, refused where the carve cannot hold both roads,
+	// a highway through a town or around a hairpin), and the road itself can.
+	int32 RestoreCalls = 0;
+	auto RestoreStep = [&]() -> int32
+	{
+		const int32 Call = RestoreCalls++;
+		if (!Options.Restore.bEnabled || !Options.Restore.Skeleton) return 0;
+		int32 Added = 0;
+		FHtsRestoreOptions RO = Options.Restore;
+		RO.EdgeLo = Options.Sanity.MinXY; RO.EdgeHi = Options.Sanity.MaxXY;
+		const FString DebugDir = FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_RESTORE_DIR"));       // debugging aid: the network before and between the two phases is written there
+		// the connect step repeats while it finds something (a stretch whose end did not join leaves a short gap to the road it was meant for, and a stretch that crosses another one's contact is judged by the next round,
+		// which sees the first as a road: the later rounds add only what is still missing), then the ends step
+		constexpr int32 ConnectRounds = 5;
+		for (int32 Phase = 0; Phase <= ConnectRounds; ++Phase)
+		{
+			if (!DebugDir.IsEmpty()) { FString Err; Cur.SaveJson(DebugDir / FString::Printf(TEXT("restore_c%d_phase%d.json"), Call, Phase), Err); }
+			RO.bConnect = Options.Restore.bConnect && Phase < ConnectRounds;
+			RO.bEnds = Options.Restore.bEnds && Phase == ConnectRounds;
+			if (!RO.bConnect && !RO.bEnds) continue;
+			FHtsRestoreStats RS;
+			HtsNetworkOps::RestoreMainRoads(Cur, RO, RS);
+			if (Stats) Stats->Restore.Add(RS);
+			Added += RS.RoadsAdded;
+			if (RS.RoadsAdded == 0) { if (Phase < ConnectRounds) Phase = ConnectRounds - 1; continue; }                // nothing to connect any more: on to the ends
+			if (!DebugDir.IsEmpty() && Phase == 0) { FString Err; Cur.SaveJson(DebugDir / FString::Printf(TEXT("restore_c%d_applied0.json"), Call), Err); }
+			if (Options.Widen.bEnabled) HtsNetworkOps::WidenRoads(Cur, Options.Widen);
+			if (Options.Snap.bEnabled)
+			{
+				FHtsSnapOptions SidesOnly = Options.Snap;                  // the ends of the new roads lie on the roads they join: the ones that land on a side split it
+				SidesOnly.bFacing = false;
+				FHtsRoadNetwork Next;
+				FHtsSnapStats SS;
+				HtsNetworkOps::ConnectFreeEnds(Cur, SidesOnly, Next, SS);
+				Cur = MoveTemp(Next);
+			}
+			if (!DebugDir.IsEmpty() && Phase == 0) { FString Err; Cur.SaveJson(DebugDir / FString::Printf(TEXT("restore_c%d_snapped0.json"), Call), Err); }
+			Report(Phase < ConnectRounds ? TEXT("restored connections") : TEXT("restored road ends"), Cur);
+			Topology();
+		}
+		return Added;
+	};
 	LinkStep();
 	RefLinkStep();                                                // the free ends of one highway that lie within reach of each other: join them, steep and turning back if need be
 	if (Stubs() > 0) { LinkStep(); RefLinkStep(); }               // the spurs that were removed leave new free ends: they get their own chance to join a road
+	RestoreStep();                                                // what the links could not close (farther than they reach, or refused where the carve cannot hold both roads) is taken back along the real road
 	if (Options.Merge.bEnabled)
 	{
 		FHtsRoadNetwork Next;
@@ -554,6 +598,24 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 			if (SS.Decks > 0) Rep();
 		}
 		Report(TEXT("joint gap roads"), Cur);
+	}
+	if (Options.Restore.bEnabled && Options.Restore.Skeleton && RestoreStep() > 0)
+	{
+		// the restoration a second time: the stacking of hairpin legs whose levels do not meet, the crossings, the decks and the late links cut main roads that the first call had joined (NH03 at a hairpin: a viaduct
+		// that ends in the open, 262 km round); the new roads are ordinary roads, they get their grades and cross other roads, rivers and bridges like any, and the steps that handle that run once more
+		auto Rep = [&]() { FHtsRoadNetwork R2; FHtsTopologyStats T2; HtsNetworkOps::RepairTopology(Cur, Options.Topology, R2, T2); Cur = MoveTemp(R2); };
+		if (Options.Grades.bEnabled) { FHtsGradeStats GS; HtsNetworkOps::RelaxGrades(Cur, Options.Grades, GS); }
+		if (Options.Cross.bEnabled && HtsNetworkOps::SplitCrossings(Cur, Options.Cross) > 0) Rep();
+		if (Options.Water && (Options.Water->Rivers.Num() > 0 || Options.Water->Lakes.Num() > 0) && HtsNetworkOps::MarkWaterCrossings(Cur, *Options.Water) > 0) Rep();
+		if (Options.Stack.bEnabled)
+		{
+			FHtsRoadNetwork Next;
+			FHtsStackStats SS;
+			HtsNetworkOps::MarkStackedLegs(Cur, Options.Stack, Next, SS);
+			Cur = MoveTemp(Next);
+			if (SS.Decks > 0) Rep();
+		}
+		Report(TEXT("restored roads (second call)"), Cur);
 	}
 	{
 		const int32 NR2 = HtsNetworkOps::ReconcileStructureHeights(Cur);
