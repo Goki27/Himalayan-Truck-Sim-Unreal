@@ -1,4 +1,4 @@
-// UHtsWorldMapSubsystem: the world map and the career's start. Loads Data/World/world_map.json and progress_rules.json (plain C++ core, World/Core), keeps the progress of the career in a save slot (UHtsProgressSave),
+// UHtsWorldMapSubsystem: the world map and the career's start. Loads Data/World/world_map.json, the outline of India (Data/World/outline_ne10m_ind.geojson, a cut of the Natural Earth India point-of-view file) and progress_rules.json (plain C++ core, World/Core), keeps the progress of the career in a save slot (UHtsProgressSave),
 // knows which regions and start areas are open (rules in data, not in code), remembers the start area the player chose, gives the spawn spot for it and shows the map screen (UI/HtsWorldMapWidget).
 // Docs/WORLD_MAP.md. Flow: AHtsCareerGameMode holds the truck back until a start area is chosen; AHtsCareerPlayerController shows the map (key M shows it again in game).
 #pragma once
@@ -47,8 +47,9 @@ public:
 	/** The projected map and its zoom (one screen at a time): the widget drives it. */
 	HtsWorld::MapModel& GetModel() { return Model; }
 	const HtsWorld::MapModel& GetModel() const { return Model; }
-	/** True while the outline of India is the typed placeholder, not the Survey of India depiction file. */
-	bool IsPlaceholderOutline() const { return Data.bPlaceholderOutline; }
+	/** The credit lines of the map data ("Made with Natural Earth ..."), one per line, for the credits screen. */
+	UFUNCTION(BlueprintPure, Category = "Hts|World")
+	FString GetCreditsText() const;
 
 	// ---------------------------------------------------------------- unlocks
 	/** Open and playable: the player may choose it. */

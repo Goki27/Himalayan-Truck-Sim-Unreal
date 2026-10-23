@@ -115,60 +115,134 @@ namespace HtsWorld
 		size_t N = Ring.size();
 		while (N > 1 && GeoSamePoint(Ring[N - 1], Ring[0])) --N;
 		if (N < 3) return Out;
-
-		std::vector<uint32_t> V(N);
-		for (size_t I = 0; I < N; ++I) V[I] = static_cast<uint32_t>(I);
 		double Area = 0.0;
 		for (size_t I = 0, J = N - 1; I < N; J = I++) Area += Ring[J].X * Ring[I].Y - Ring[I].X * Ring[J].Y;
 		if (Area == 0.0) return Out;
-		if (Area < 0.0) std::reverse(V.begin(), V.end());   // clip counter-clockwise
+
+		// the corners in counter-clockwise order, as a ring of links (a clipped ear is unlinked in constant time)
+		std::vector<uint32_t> Order(N);
+		for (size_t I = 0; I < N; ++I) Order[I] = static_cast<uint32_t>(Area > 0.0 ? I : N - 1 - I);
+		std::vector<uint32_t> Prev(N), Next(N);
+		std::vector<char> Alive(N, 1);
+		for (size_t I = 0; I < N; ++I)
+		{
+			Prev[I] = static_cast<uint32_t>((I + N - 1) % N);
+			Next[I] = static_cast<uint32_t>((I + 1) % N);
+		}
+		auto P = [&](uint32_t Link) -> const Vec2& { return Ring[Order[Link]]; };
+
+		// a grid over the corners: an ear is tested against the corners of the cells it covers
+		Bounds2 Box;
+		for (size_t I = 0; I < N; ++I) Box.Add(Ring[I]);
+		const int G = static_cast<int>(std::clamp(std::sqrt(static_cast<double>(N)), 1.0, 256.0));
+		const double Cw = std::max(Box.Size().X, 1e-12) / G, Ch = std::max(Box.Size().Y, 1e-12) / G;
+		auto Cell = [&](double V, double Min, double Size) { return std::clamp(static_cast<int>((V - Min) / Size), 0, G - 1); };
+		std::vector<std::vector<uint32_t>> Cells(static_cast<size_t>(G) * static_cast<size_t>(G));
+		for (size_t I = 0; I < N; ++I) Cells[static_cast<size_t>(Cell(P(static_cast<uint32_t>(I)).Y, Box.Min.Y, Ch)) * static_cast<size_t>(G) + static_cast<size_t>(Cell(P(static_cast<uint32_t>(I)).X, Box.Min.X, Cw))].push_back(static_cast<uint32_t>(I));
+
+		auto NoCornerInside = [&](uint32_t A, uint32_t B, uint32_t C)
+		{
+			const Vec2 &Pa = P(A), &Pb = P(B), &Pc = P(C);
+			const int X0 = Cell(std::min({ Pa.X, Pb.X, Pc.X }), Box.Min.X, Cw), X1 = Cell(std::max({ Pa.X, Pb.X, Pc.X }), Box.Min.X, Cw);
+			const int Y0 = Cell(std::min({ Pa.Y, Pb.Y, Pc.Y }), Box.Min.Y, Ch), Y1 = Cell(std::max({ Pa.Y, Pb.Y, Pc.Y }), Box.Min.Y, Ch);
+			for (int Cy = Y0; Cy <= Y1; ++Cy)
+				for (int Cx = X0; Cx <= X1; ++Cx)
+					for (const uint32_t Q : Cells[static_cast<size_t>(Cy) * static_cast<size_t>(G) + static_cast<size_t>(Cx)])
+					{
+						if (!Alive[Q] || Q == A || Q == B || Q == C) continue;
+						const Vec2& Pq = P(Q);
+						if (GeoSamePoint(Pq, Pa) || GeoSamePoint(Pq, Pb) || GeoSamePoint(Pq, Pc)) continue;   // a pinched ring touches itself: that does not block
+						if (GeoInTriangle(Pa, Pb, Pc, Pq)) return false;
+					}
+			return true;
+		};
 
 		Out.reserve((N - 2) * 3);
-		size_t I = 0, Misses = 0;
-		while (V.size() > 3)
+		size_t Left = N, Misses = 0;
+		uint32_t B = 0;
+		while (Left > 3)
 		{
-			const size_t M = V.size();
-			if (I >= M) I = 0;
-			const uint32_t A = V[(I + M - 1) % M], B = V[I], C = V[(I + 1) % M];
-			const double Cr = GeoCross(Ring[A], Ring[B], Ring[C]);
-			bool bEar = false;
-			if (Cr > 0.0)
+			const uint32_t A = Prev[B], C = Next[B];
+			const double Cr = GeoCross(P(A), P(B), P(C));
+			if (Cr > 0.0 && NoCornerInside(A, B, C))
 			{
-				bEar = true;
-				for (size_t K = 0; K < M && bEar; ++K)
+				Out.push_back(Order[A]);
+				Out.push_back(Order[B]);
+				Out.push_back(Order[C]);
+			}
+			else if (Cr != 0.0)
+			{
+				B = C;   // not an ear (yet): look at the next corner
+				if (++Misses > Left) return std::vector<uint32_t>();   // no ear left: the ring crosses itself
+				continue;
+			}
+			// an ear is clipped, or a corner on a straight run (or a zero-width spike) goes without a triangle: no area is lost
+			Alive[B] = 0;
+			Next[A] = C;
+			Prev[C] = A;
+			--Left;
+			Misses = 0;
+			B = A;   // the corner before it may have become an ear
+		}
+		const uint32_t A = Prev[B], C = Next[B];
+		if (GeoCross(P(A), P(B), P(C)) > 0.0)
+		{
+			Out.push_back(Order[A]);
+			Out.push_back(Order[B]);
+			Out.push_back(Order[C]);
+		}
+		return Out;
+	}
+
+	std::vector<Vec2> SimplifyRing(const std::vector<Vec2>& Ring, double Tolerance)
+	{
+		size_t N = Ring.size();
+		while (N > 1 && GeoSamePoint(Ring[N - 1], Ring[0])) --N;
+		if (Tolerance <= 0.0 || N < 8) return std::vector<Vec2>(Ring.begin(), Ring.begin() + static_cast<std::ptrdiff_t>(N));
+		// the ring is cut at its first corner and at the corner farthest from it; each half is an open line for Douglas-Peucker
+		size_t Far = 0;
+		double FarDist = -1.0;
+		for (size_t I = 1; I < N; ++I)
+		{
+			const double D = (Ring[I] - Ring[0]).Size();
+			if (D > FarDist)
+			{
+				FarDist = D;
+				Far = I;
+			}
+		}
+		std::vector<char> Keep(N, 0);
+		Keep[0] = Keep[Far] = 1;
+		std::vector<std::pair<size_t, size_t>> Stack = { { 0, Far }, { Far, N } };   // a chain from I to J (N stands for corner 0 again)
+		while (!Stack.empty())
+		{
+			const auto [I, J] = Stack.back();
+			Stack.pop_back();
+			if (J <= I + 1) continue;
+			const Vec2& A = Ring[I];
+			const Vec2& B = Ring[J % N];
+			size_t Worst = 0;
+			double WorstDist = -1.0;
+			for (size_t K = I + 1; K < J; ++K)
+			{
+				const double D = GeoSegmentDistance(A, B, Ring[K]);
+				if (D > WorstDist)
 				{
-					const uint32_t Q = V[K];
-					if (Q == A || Q == B || Q == C) continue;
-					const Vec2& Pq = Ring[Q];
-					if (GeoSamePoint(Pq, Ring[A]) || GeoSamePoint(Pq, Ring[B]) || GeoSamePoint(Pq, Ring[C])) continue;   // a pinched ring touches itself: that does not block
-					if (GeoInTriangle(Ring[A], Ring[B], Ring[C], Pq)) bEar = false;
+					WorstDist = D;
+					Worst = K;
 				}
 			}
-			if (bEar)
+			if (WorstDist > Tolerance)
 			{
-				Out.push_back(A);
-				Out.push_back(B);
-				Out.push_back(C);
-				V.erase(V.begin() + static_cast<std::ptrdiff_t>(I));
-				Misses = 0;
-			}
-			else if (Cr == 0.0)
-			{
-				V.erase(V.begin() + static_cast<std::ptrdiff_t>(I));   // a straight run or a zero-width spike: the corner goes, no area is lost
-				Misses = 0;
-			}
-			else
-			{
-				++I;
-				if (++Misses > M) return std::vector<uint32_t>();   // no ear left: the ring crosses itself
+				Keep[Worst] = 1;
+				Stack.push_back({ I, Worst });
+				Stack.push_back({ Worst, J });
 			}
 		}
-		if (GeoCross(Ring[V[0]], Ring[V[1]], Ring[V[2]]) > 0.0)
-		{
-			Out.push_back(V[0]);
-			Out.push_back(V[1]);
-			Out.push_back(V[2]);
-		}
+		std::vector<Vec2> Out;
+		for (size_t I = 0; I < N; ++I)
+			if (Keep[I]) Out.push_back(Ring[I]);
+		if (Out.size() < 4) return std::vector<Vec2>(Ring.begin(), Ring.begin() + static_cast<std::ptrdiff_t>(N));
 		return Out;
 	}
 

@@ -1,6 +1,6 @@
-// Data model of the world map (Data/World/world_map.json): the outline of India, the cities, the playable regions (the 309 km landscape squares of Data/Regions/regions.json) and the start areas
-// (a spot on a real road of a region where a career can begin), plus the loaders and the data checks. No Unreal types: the game, the editor tools and the standalone tests (Tests/WorldCore) load the file with the same code.
-// Order of every latitude / longitude pair in this file format: objects {"lat", "lon"} everywhere, except the ring points of an outline, which are GeoJSON's [lon, lat].
+// Data model of the world map (Data/World/world_map.json): the outline of India and its neighbours, the cities, the playable regions (the 309 km landscape squares of Data/Regions/regions.json) and the start areas
+// (a town of a region with the spot on a real road where the career begins), plus the loaders and the data checks. No Unreal types: the game, the editor tools and the standalone tests (Tests/WorldCore) load the files with the same code.
+// Order of every latitude / longitude pair in this file format: objects {"lat", "lon"} everywhere; GeoJSON files have their own [lon, lat].
 #pragma once
 
 #include <array>
@@ -42,23 +42,46 @@ namespace HtsWorld
 	struct StartArea
 	{
 		std::string Id, Name, Blurb;
+		std::string Drive;              // one line for the pin: what you drive there
 		std::string Region;             // region id
 		std::string Unlock;             // rule id of progress_rules.json
-		LatLon Pos;                     // in the game frame of its region
-		double X = 0.0, Y = 0.0, Z = 0.0;   // game metres (x east, y south, z up): the spawn spot in the lane
+		LatLon Pos;                     // the town: where the pin stands
+		double X = 0.0, Y = 0.0, Z = 0.0;   // game metres (x east, y south, z up): the spawn spot in the lane of a road in or at the town
 		double YawDeg = 0.0;            // heading: 0 = east (+x), positive turns towards +y (south)
 		int64_t RoadUid = -1;           // the road of the network (net_prepared.json of the run in Network) the spot lies on
 		std::string RoadClass, RoadRef, Network;
-		std::string Spot;               // "flat" or "hill": how level and straight the tests expect the stretch of road around the spot to be
+		std::string Spot;               // "flat", "town" or "hill": how level and straight the tests expect the stretch of road around the spot to be
 	};
+
+	/** The land of a country around India, drawn faint for orientation (its lines are the ones of the Natural Earth India point-of-view file). */
+	struct CountryPolygons
+	{
+		std::string Name;
+		std::vector<Polygon> Polys;
+	};
+
+	/** The view the map opens with: the middle of the start areas of this region, this many times as close as the view of the whole of India. */
+	struct HomeView
+	{
+		std::string Region;
+		double Zoom = 1.0;
+	};
+
+	/** A start spot has to be in or at its town: no farther than this (real km) from the pin. */
+	constexpr double MaxSpawnFromPinKm = 6.0;
 
 	struct WorldMap
 	{
-		std::string OutlineSource;      // "PLACEHOLDER", or what the outline was read from
-		std::string OutlineFile;        // project-relative GeoJSON that replaces the typed placeholder when it exists
-		bool bPlaceholderOutline = true;
+		std::string OutlineSource;      // where the outline comes from
+		std::string OutlineFile;        // project-relative GeoJSON with India and its neighbours (a cut of the Natural Earth India point-of-view file)
+		std::string OutlineCountry = "India";
+		std::string OutlineCredit;      // shown on the map: "Made with Natural Earth"
+		std::vector<std::string> NeighbourNames;
+		std::vector<std::string> Credits;
+		HomeView Home;
 		Lcc Projection;
-		std::vector<Polygon> Outline;
+		std::vector<Polygon> Outline;               // India (LoadOutline)
+		std::vector<CountryPolygons> Neighbours;    // the countries of NeighbourNames (LoadOutline)
 		std::vector<City> Cities;
 		std::vector<Region> Regions;
 		std::vector<StartArea> Areas;
@@ -68,18 +91,20 @@ namespace HtsWorld
 		int FindArea(std::string_view Id) const;
 	};
 
-	/** world_map.json. False with Error (every problem found, one per line) when the file is unusable. */
+	/** world_map.json (without the outline polygons: LoadOutline reads those). False with Error (every problem found, one per line) when the file is unusable. */
 	bool LoadWorldMap(std::string_view Text, WorldMap& Out, std::string& Error);
 
 	/**
-	 * The India outline of a GeoJSON text: a FeatureCollection (the Natural Earth India-point-of-view countries file: the feature whose ADM0_A3 or ISO_A3 is IND), a Feature, or a bare Polygon / MultiPolygon.
-	 * Rings are [lon, lat] as GeoJSON has them.
+	 * The polygons of the named countries of a GeoJSON FeatureCollection (Natural Earth: the feature whose property ADMIN, or else NAME, is the name; a Polygon or a MultiPolygon). Rings are [lon, lat] as GeoJSON has them.
+	 * False when a name is not in the file or a polygon cannot be read.
 	 */
-	bool LoadGeoJsonOutline(std::string_view Text, std::vector<Polygon>& Out, std::string& Error);
+	bool LoadGeoJsonCountries(std::string_view Text, const std::vector<std::string>& Names, std::vector<CountryPolygons>& Out, std::string& Error);
 
-	/** Replaces the typed placeholder outline by the one of a GeoJSON text; the world is not changed when the text is no usable outline of India. */
-	bool ApplyOutlineFile(WorldMap& World, std::string_view GeoJsonText, std::string& Error);
+	/** Reads India (OutlineCountry) and its neighbours (NeighbourNames) from the GeoJSON text of OutlineFile into the world; the world is not changed when the text is no usable outline of India. */
+	bool LoadOutline(WorldMap& World, std::string_view GeoJsonText, std::string& Error);
 
-	/** Problems with the data, empty when it is fine: duplicate or empty ids, unknown regions, areas outside their region, latitude / longitude that does not match game x / y, rings that are no rings. */
+	/** Problems with the data, empty when it is fine: duplicate or empty ids, unknown regions, a pin or a spot outside its region, a spot far from its town, rings that are no rings (the outline is checked by ValidateOutline). */
 	std::vector<std::string> ValidateWorldMap(const WorldMap& World);
+	/** Problems with the outline: no polygon, a ring of fewer than three points, points outside the globe, a land that does not look like India. */
+	std::vector<std::string> ValidateOutline(const WorldMap& World);
 }

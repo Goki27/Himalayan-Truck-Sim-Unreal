@@ -24,6 +24,8 @@ namespace
 	const FLinearColor MapSea(0.030f, 0.045f, 0.070f, 1.f);
 	const FLinearColor MapGraticule(0.35f, 0.50f, 0.65f, 0.10f);
 	const FLinearColor MapLand(0.105f, 0.170f, 0.150f, 1.f);
+	const FLinearColor MapNeighbourLand(0.062f, 0.082f, 0.094f, 1.f);
+	const FLinearColor MapNeighbourLine(0.45f, 0.55f, 0.62f, 0.32f);
 	const FLinearColor MapCoast(0.78f, 0.90f, 0.84f, 0.95f);
 	const FLinearColor MapGold(1.00f, 0.78f, 0.25f, 1.f);
 	const FLinearColor MapGrey(0.55f, 0.60f, 0.66f, 1.f);
@@ -48,6 +50,11 @@ namespace
 		return FVector2f(static_cast<float>(P.X), static_cast<float>(P.Y));
 	}
 
+	bool MapBoxesOverlap(const HtsWorld::Bounds2& A, const HtsWorld::Bounds2& B)
+	{
+		return A.Min.X <= B.Max.X && A.Max.X >= B.Min.X && A.Min.Y <= B.Max.Y && A.Max.Y >= B.Min.Y;
+	}
+
 	const TCHAR* MapRoadClassWords(const std::string& Cls)
 	{
 		if (Cls == "NH") return TEXT("national highway");
@@ -56,10 +63,10 @@ namespace
 		return TEXT("district road");
 	}
 
-	/** Everything the painting needs in one place: the element list, the geometry, the layers above the widget's own layer, fonts and the plain white brush. */
+	/** Everything the painting needs in one place: the element list, the geometry, the layers above the widget's own and the plain white brush. */
 	struct FHtsMapPaint
 	{
-		static constexpr int32 LayerCount = 16;
+		static constexpr int32 LayerCount = 20;
 
 		FSlateWindowElementList& Out;
 		const FGeometry& G;
@@ -112,12 +119,35 @@ namespace
 			TArray<SlateIndex> Tri = { 0, 1, 2, 0, 2, 3 };
 			Fill(P, Tri, C, Layer);
 		}
+
+		/** A disc of Radius pixels (a fan of triangles) and, when Edge has any opacity, its ring. */
+		void Disc(const FVector2f& Centre, float Radius, const FLinearColor& C, const FLinearColor& Edge, float EdgeThickness, int32 Layer) const
+		{
+			constexpr int32 Segments = 18;
+			TArray<FVector2f> P;
+			TArray<SlateIndex> Tri;
+			P.Add(Centre);
+			for (int32 K = 0; K < Segments; ++K) P.Add(Centre + FVector2f(FMath::Cos(K * UE_TWO_PI / Segments), FMath::Sin(K * UE_TWO_PI / Segments)) * Radius);
+			for (int32 K = 1; K <= Segments; ++K)
+			{
+				Tri.Add(0);
+				Tri.Add(static_cast<SlateIndex>(K));
+				Tri.Add(static_cast<SlateIndex>(K % Segments + 1));
+			}
+			Fill(P, Tri, C, Layer);
+			if (Edge.A > 0.f)
+			{
+				P.RemoveAt(0);
+				P.Add(P[0]);
+				Lines(P, Edge, EdgeThickness, Layer + 1);   // the ring on the layer above the disc
+			}
+		}
 	};
 
 	/** Layers above the widget's own, in painting order. */
 	enum EMapLayer : int32
 	{
-		LayerSea = 0, LayerGraticule, LayerLand, LayerCoast, LayerRegionFill, LayerRegionBorder, LayerCityDot, LayerCityText, LayerLabelPlate, LayerAreaMarker, LayerAreaText, LayerPlayer, LayerTipPlate, LayerTipText,
+		LayerSea = 0, LayerGraticule, LayerNeighbour, LayerNeighbourLine, LayerLand, LayerCoast, LayerRegionFill, LayerRegionBorder, LayerCityDot, LayerCityText, LayerLeader, LayerDot, LayerCardPlate, LayerCardLine, LayerCardText, LayerPlayer, LayerTipPlate, LayerTipText,
 	};
 }
 
@@ -132,16 +162,24 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 	FontNormal = FCoreStyle::GetDefaultFontStyle("Regular", 14);
 	FontBold = FCoreStyle::GetDefaultFontStyle("Bold", 14);
 	FontLabel = FCoreStyle::GetDefaultFontStyle("Bold", 13);
+	FontCard = FCoreStyle::GetDefaultFontStyle("Bold", 16);
 	SetClipping(EWidgetClipping::ClipToBounds);
 
 	if (UHtsWorldMapSubsystem* S = Sys())
 	{
 		if (S->IsReady())
 		{
-			S->GetModel().ZoomTo(-1, false);   // every opening starts with the whole of India
+			HtsWorld::MapModel& M = S->GetModel();
+			M.SetCardSize(HtsWorld::Vec2(MeasureCard().X, MeasureCard().Y));
+			M.ResetHome();   // every opening starts at the home view: the whole of India, a little closer on Uttarakhand
 			const HtsWorld::WorldMap& W = S->GetWorldMap();
 			CityOrder.Reserve(static_cast<int32>(W.Cities.size()));
-			for (size_t I = 0; I < W.Cities.size(); ++I) CityOrder.Add(static_cast<int32>(I));
+			for (size_t I = 0; I < W.Cities.size(); ++I)
+			{
+				CityOrder.Add(static_cast<int32>(I));
+				for (const HtsWorld::StartArea& A : W.Areas)
+					if (HtsWorld::DistanceKm(W.Cities[I].Pos, A.Pos) < 8.0) PinTowns.Add(static_cast<int32>(I));
+			}
 			CityOrder.Sort([&W](int32 A, int32 B) { return W.Cities[static_cast<size_t>(A)].Population > W.Cities[static_cast<size_t>(B)].Population; });
 		}
 	}
@@ -168,6 +206,42 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(HeaderHint()); }).Font(FontNormal).ColorAndOpacity(MapGrey)
+			]
+		]
+		// the zoom buttons, bottom right of the map
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, MapPanelWidth + 22.f, 62.f))
+		[
+			SNew(SBox).WidthOverride(92.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+				[
+					SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 2.f)).OnClicked(this, &SHtsWorldMapView::OnZoomInClicked)
+					[
+						SNew(STextBlock).Text(INVTEXT("+")).Font(ButtonFont)
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 10.f)
+				[
+					SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 2.f)).OnClicked(this, &SHtsWorldMapView::OnZoomOutClicked)
+					[
+						SNew(STextBlock).Text(INVTEXT("-")).Font(ButtonFont)
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+				[
+					SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 4.f)).OnClicked(this, &SHtsWorldMapView::OnHomeClicked)
+					[
+						SNew(STextBlock).Text(INVTEXT("UTTARAKHAND")).Font(FontSmall)
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 4.f)).OnClicked(this, &SHtsWorldMapView::OnWorldClicked)
+					[
+						SNew(STextBlock).Text(INVTEXT("ALL INDIA")).Font(FontSmall)
+					]
+				]
 			]
 		]
 		// the panel, right
@@ -216,15 +290,6 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
 					[
 						SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 6.f))
-							.Visibility_Lambda([this]() { UHtsWorldMapSubsystem* S = Sys(); return S && S->GetModel().ZoomedRegion() >= 0 ? EVisibility::Visible : EVisibility::Collapsed; })
-							.OnClicked(this, &SHtsWorldMapView::OnBackClicked)
-						[
-							SNew(STextBlock).Text(INVTEXT("BACK TO INDIA  (Esc)")).Font(FontNormal)
-						]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
-					[
-						SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 6.f))
 							.Visibility_Lambda([this]() { return Mode == EHtsWorldMapMode::View ? EVisibility::Visible : EVisibility::Collapsed; })
 							.OnClicked(this, &SHtsWorldMapView::OnCloseClicked)
 						[
@@ -245,19 +310,13 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 
 FString SHtsWorldMapView::HeaderTitle() const
 {
-	const UHtsWorldMapSubsystem* S = Sys();
-	if (S && S->IsReady() && S->GetModel().ZoomedRegion() >= 0) return MapUtf8(S->GetWorldMap().Regions[static_cast<size_t>(S->GetModel().ZoomedRegion())].Name);
 	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("Choose where your career starts") : TEXT("World map");
 }
 
 FString SHtsWorldMapView::HeaderHint() const
 {
-	const UHtsWorldMapSubsystem* S = Sys();
-	const bool bZoomed = S && S->IsReady() && S->GetModel().ZoomedRegion() >= 0;
-	if (Mode == EHtsWorldMapMode::ChooseStart)
-		return bZoomed ? TEXT("Click a start area, then START HERE. Grey areas unlock with progress. Right click or Esc: back to India.")
-		               : TEXT("Click an open region (gold) to look closer. Grey regions unlock with progress.");
-	return bZoomed ? TEXT("Right click or Esc: back to India. M closes the map.") : TEXT("Click a region to look closer. M or Esc closes the map.");
+	if (Mode == EHtsWorldMapMode::ChooseStart) return TEXT("Click a town, then START HERE. Drag the map to move it, scroll to zoom.");
+	return TEXT("Drag the map to move it, scroll to zoom. M or Esc closes the map.");
 }
 
 FString SHtsWorldMapView::PanelKind() const
@@ -278,7 +337,7 @@ FString SHtsWorldMapView::PanelTitle() const
 	const HtsWorld::WorldMap& W = S->GetWorldMap();
 	if (SelectedArea >= 0) return MapUtf8(W.Areas[static_cast<size_t>(SelectedArea)].Name);
 	if (SelectedRegion >= 0) return MapUtf8(W.Regions[static_cast<size_t>(SelectedRegion)].Name);
-	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("Pick a start area") : TEXT("The whole of India");
+	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("Pick a town") : TEXT("The whole of India");
 }
 
 FString SHtsWorldMapView::PanelStatus(FSlateColor& OutColor) const
@@ -320,7 +379,7 @@ FString SHtsWorldMapView::PanelBlurb() const
 	const HtsWorld::WorldMap& W = S->GetWorldMap();
 	if (SelectedArea >= 0) return MapUtf8(W.Areas[static_cast<size_t>(SelectedArea)].Blurb);
 	if (SelectedRegion >= 0) return MapUtf8(W.Regions[static_cast<size_t>(SelectedRegion)].Blurb);
-	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("Your first job is waiting. Choose the road where it begins; the other areas open as your reputation, licence and money grow.")
+	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("Your first job is waiting. Choose the town where it begins; more areas open as your reputation, licence and money grow.")
 	                                             : TEXT("Open regions are gold, regions that come later or unlock with progress are grey.");
 }
 
@@ -333,28 +392,17 @@ FString SHtsWorldMapView::PanelDetails() const
 	{
 		const HtsWorld::StartArea& A = W.Areas[static_cast<size_t>(SelectedArea)];
 		const HtsWorld::RegionFrame& F = W.Regions[static_cast<size_t>(W.FindRegion(A.Region))].Frame;
-		FString Road = A.RoadRef.empty() ? FString(MapRoadClassWords(A.RoadClass)) : FString::Printf(TEXT("%s, %s"), *MapUtf8(A.RoadRef), MapRoadClassWords(A.RoadClass));
-		// the name of an area can say more than its spot does: the panel tells which city lies nearest
-		const HtsWorld::City* Nearest = nullptr;
-		double NearestKm = 1.0e9;
-		for (const HtsWorld::City& C : W.Cities)
-		{
-			const double D = HtsWorld::DistanceKm(C.Pos, A.Pos);
-			if (D < NearestKm)
-			{
-				NearestKm = D;
-				Nearest = &C;
-			}
-		}
-		const FString Near = Nearest ? FString::Printf(TEXT("Near: %s (%.0f km)\n"), *MapUtf8(Nearest->Name), NearestKm) : FString();
-		return FString::Printf(TEXT("%sRoad: %s\nAltitude: %.0f m\nPosition: %.4f N, %.4f E"), *Near, *Road, F.AltitudeM(A.Z), A.Pos.Lat, A.Pos.Lon);
+		const FString Road = A.RoadRef.empty() ? FString(MapRoadClassWords(A.RoadClass)) : FString::Printf(TEXT("%s, %s"), *MapUtf8(A.RoadRef), MapRoadClassWords(A.RoadClass));
+		// the spot is on a road in or at the town: the panel says how far from the town it lies
+		const HtsWorld::LatLon Spot = F.ToLatLon(A.X, A.Y);
+		const double Km = HtsWorld::DistanceKm(A.Pos, Spot);
+		return FString::Printf(TEXT("You drive: %s\nStart: %s, %.1f km from the town centre\nStart altitude: %s m\nPosition: %.4f N, %.4f E"), *MapUtf8(A.Drive), *Road, Km, *FText::AsNumber(FMath::RoundToInt(F.AltitudeM(A.Z))).ToString(), Spot.Lat, Spot.Lon);
 	}
 	if (SelectedRegion >= 0)
 	{
 		const HtsWorld::Region& R = W.Regions[static_cast<size_t>(SelectedRegion)];
 		return FString::Printf(TEXT("Landscape of 309 x 309 km (game scale 1:%.0f)\nCentre: %.2f N, %.2f E"), R.Frame.HScale, R.Frame.Lat0, R.Frame.Lon0);
 	}
-	if (W.bPlaceholderOutline) return TEXT("PLACEHOLDER OUTLINE of India (typed, coarse): not the Survey of India boundary.");
 	return FString();
 }
 
@@ -372,30 +420,57 @@ FString SHtsWorldMapView::StatsLine() const
 	return Out;
 }
 
+void SHtsWorldMapView::CardLines(int32 AreaIndex, FString& OutName, FString& OutInfo, bool& bOutOpen) const
+{
+	const UHtsWorldMapSubsystem* S = Sys();
+	OutName.Reset();
+	OutInfo.Reset();
+	bOutOpen = false;
+	if (!S || !S->IsReady()) return;
+	const HtsWorld::WorldMap& W = S->GetWorldMap();
+	const HtsWorld::StartArea& A = W.Areas[static_cast<size_t>(AreaIndex)];
+	const HtsWorld::UnlockStatus St = HtsWorld::AreaStatus(W, S->GetRules(), S->GetProgress(), AreaIndex);
+	OutName = MapUtf8(A.Name);
+	bOutOpen = St.bAvailable;
+	if (St.bAvailable)
+	{
+		const HtsWorld::RegionFrame& F = W.Regions[static_cast<size_t>(W.FindRegion(A.Region))].Frame;
+		OutInfo = FString::Printf(TEXT("Start at %s m  -  %s"), *FText::AsNumber(FMath::RoundToInt(F.AltitudeM(A.Z))).ToString(), *MapUtf8(A.Drive));
+	}
+	else OutInfo = MapUtf8(St.Why);
+}
+
+FVector2f SHtsWorldMapView::MeasureCard() const
+{
+	const UHtsWorldMapSubsystem* S = Sys();
+	float Width = 220.f;
+	const TSharedRef<FSlateFontMeasure> Service = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FVector2f NameSize = Service->Measure(FString(TEXT("Hg")), FontCard);
+	const FVector2f InfoSize = Service->Measure(FString(TEXT("Hg")), FontSmall);
+	if (S && S->IsReady())
+		for (size_t I = 0; I < S->GetWorldMap().Areas.size(); ++I)
+		{
+			FString Name, Info;
+			bool bOpen = false;
+			CardLines(static_cast<int32>(I), Name, Info, bOpen);
+			const FVector2f A = Service->Measure(Name, FontCard), B = Service->Measure(Info, FontSmall);
+			Width = FMath::Max(Width, FMath::Max(A.X, B.X) + 34.f);
+		}
+	return FVector2f(FMath::Min(Width, 460.f), NameSize.Y + InfoSize.Y + 20.f);
+}
+
 TArray<FString> SHtsWorldMapView::HoverLines(FLinearColor& OutStatusColor) const
 {
 	TArray<FString> Lines;
 	OutStatusColor = MapGrey;
 	const UHtsWorldMapSubsystem* S = Sys();
-	if (!S || !S->IsReady() || Hover.Kind == HtsWorld::HitKind::None) return Lines;
+	if (!S || !S->IsReady() || Hover.Kind != HtsWorld::HitKind::Region) return Lines;   // a pin has its card: only the squares of the regions get a tooltip
 	const HtsWorld::WorldMap& W = S->GetWorldMap();
-	if (Hover.Kind == HtsWorld::HitKind::Area)
-	{
-		const HtsWorld::StartArea& A = W.Areas[static_cast<size_t>(Hover.Index)];
-		const HtsWorld::UnlockStatus St = HtsWorld::AreaStatus(W, S->GetRules(), S->GetProgress(), Hover.Index);
-		Lines.Add(MapUtf8(A.Name));
-		Lines.Add(St.bAvailable ? FString(TEXT("Open")) : MapUtf8(St.Why));
-		OutStatusColor = St.bAvailable ? MapGreen : MapWarn;
-		Lines.Add(A.RoadRef.empty() ? FString(MapRoadClassWords(A.RoadClass)) : MapUtf8(A.RoadRef));
-	}
-	else
-	{
-		const HtsWorld::Region& R = W.Regions[static_cast<size_t>(Hover.Index)];
-		const HtsWorld::UnlockStatus St = HtsWorld::RegionStatus(W, S->GetRules(), S->GetProgress(), Hover.Index);
-		Lines.Add(MapUtf8(R.Name));
-		Lines.Add(St.bAvailable ? FString(TEXT("Open: click to look closer")) : MapUtf8(St.Why));
-		OutStatusColor = St.bAvailable ? MapGreen : MapWarn;
-	}
+	const HtsWorld::Region& R = W.Regions[static_cast<size_t>(Hover.Index)];
+	const HtsWorld::UnlockStatus St = HtsWorld::RegionStatus(W, S->GetRules(), S->GetProgress(), Hover.Index);
+	Lines.Add(MapUtf8(R.Name));
+	Lines.Add(St.bAvailable ? FString(TEXT("Open")) : MapUtf8(St.Why));
+	OutStatusColor = St.bAvailable ? MapGreen : MapWarn;
 	return Lines;
 }
 
@@ -417,11 +492,21 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 	const HtsWorld::WorldMap& W = S->GetWorldMap();
 	const HtsWorld::MapModel& M = S->GetModel();
 	const HtsWorld::MapView V = M.View();
-	const float Amount = static_cast<float>(M.RegionAmount());
-	const int32 Zoomed = M.ZoomedRegion();
+	const float Detail = static_cast<float>(M.DetailAmount());
 	auto Scr = [&V](const HtsWorld::Vec2& Plane) { return MapPoint(V.ToScreen(Plane)); };
+	const HtsWorld::Bounds2 VisiblePlane = M.VisiblePlane();
 	const FBox2f Visible(FVector2f(-40.f, -40.f), Size + FVector2f(40.f, 40.f));
 	TArray<FBox2f> Taken;   // label rectangles that are placed: later labels keep clear of them
+
+	// the pins first: their cards claim their room, so no label lies under a card
+	const std::vector<HtsWorld::PinCard> Pins = M.LayoutPins();
+	for (const HtsWorld::PinCard& C : Pins)
+	{
+		const FVector2f Min = MapPoint(C.CardMin), Max = Min + MapPoint(C.CardSize);
+		Taken.Add(FBox2f(Min - FVector2f(4.f, 4.f), Max + FVector2f(4.f, 4.f)));
+		const FVector2f Dot = MapPoint(C.Dot);
+		Taken.Add(FBox2f(Dot - FVector2f(12.f, 12.f), Dot + FVector2f(12.f, 12.f)));
+	}
 
 	// the lines of latitude and longitude
 	for (const std::vector<HtsWorld::Vec2>& Line : M.GraticuleCoarse)
@@ -430,65 +515,97 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		for (const HtsWorld::Vec2& Q : Line) Pts.Add(Scr(Q));
 		P.Lines(Pts, MapGraticule, 1.f, LayerGraticule);
 	}
-	if (Amount > 0.02f)
+	if (Detail > 0.02f)
 		for (const std::vector<HtsWorld::Vec2>& Line : M.GraticuleFine)
 		{
 			TArray<FVector2f> Pts;
 			for (const HtsWorld::Vec2& Q : Line) Pts.Add(Scr(Q));
-			P.Lines(Pts, MapAlpha(MapGraticule, Amount * 0.8f), 1.f, LayerGraticule);
+			P.Lines(Pts, MapAlpha(MapGraticule, Detail * 0.8f), 1.f, LayerGraticule);
 		}
 
-	// India: filled, then its outline
-	for (size_t I = 0; I < M.OutlineRings.size(); ++I)
+	// the land: the neighbours faint, India filled and outlined (every ring at the level of detail that fits the zoom, rings out of view are skipped)
+	if (IndexCache.Num() != static_cast<int32>(M.Rings.size())) IndexCache.SetNum(static_cast<int32>(M.Rings.size()));
+	for (size_t R = 0; R < M.Rings.size(); ++R)
 	{
+		const HtsWorld::MapRing& Ring = M.Rings[R];
+		if (!MapBoxesOverlap(Ring.Box, VisiblePlane)) continue;
+		const size_t Lv = M.LevelFor(Ring);
+		const HtsWorld::MapRing::Level& Level = Ring.Levels[Lv];
 		TArray<FVector2f> Pts;
-		Pts.Reserve(static_cast<int32>(M.OutlineRings[I].size()) + 1);
-		for (const HtsWorld::Vec2& Q : M.OutlineRings[I]) Pts.Add(Scr(Q));
-		TArray<SlateIndex> Tri;
-		Tri.Reserve(static_cast<int32>(M.OutlineTriangles[I].size()));
-		for (const uint32_t K : M.OutlineTriangles[I]) Tri.Add(static_cast<SlateIndex>(K));
-		P.Fill(Pts, Tri, MapLand, LayerLand);
+		Pts.Reserve(static_cast<int32>(Level.Points.size()) + 1);
+		for (const HtsWorld::Vec2& Q : Level.Points) Pts.Add(Scr(Q));
+		TArray<TArray<SlateIndex>>& Cache = IndexCache[static_cast<int32>(R)];
+		if (Cache.Num() != static_cast<int32>(Ring.Levels.size())) Cache.SetNum(static_cast<int32>(Ring.Levels.size()));
+		if (Cache[static_cast<int32>(Lv)].Num() == 0 && !Level.Triangles.empty())
+		{
+			Cache[static_cast<int32>(Lv)].Reserve(static_cast<int32>(Level.Triangles.size()));
+			for (const uint32_t K : Level.Triangles) Cache[static_cast<int32>(Lv)].Add(static_cast<SlateIndex>(K));
+		}
+		const bool bIndia = Ring.Neighbour < 0;
+		P.Fill(Pts, Cache[static_cast<int32>(Lv)], bIndia ? MapLand : MapNeighbourLand, bIndia ? LayerLand : LayerNeighbour);
 		if (Pts.Num() > 0) Pts.Add(Pts[0]);
-		P.Lines(Pts, MapAlpha(MapCoast, 0.18f), 5.f, LayerCoast);
-		P.Lines(Pts, MapCoast, 1.6f, LayerCoast);
+		if (bIndia)
+		{
+			P.Lines(Pts, MapAlpha(MapCoast, 0.18f), 5.f, LayerCoast);
+			P.Lines(Pts, MapCoast, 1.6f, LayerCoast);
+		}
+		else P.Lines(Pts, MapNeighbourLine, 1.f, LayerNeighbourLine);
 	}
 
-	// the region squares
+	// the region squares, their names above them
 	for (size_t I = 0; I < W.Regions.size(); ++I)
 	{
 		const HtsWorld::Region& R = W.Regions[I];
 		const HtsWorld::UnlockStatus St = HtsWorld::RegionStatus(W, S->GetRules(), S->GetProgress(), static_cast<int32>(I));
 		const bool bHover = Hover.Kind == HtsWorld::HitKind::Region && Hover.Index == static_cast<int32>(I);
 		const bool bSelected = SelectedRegion == static_cast<int32>(I);
-		const bool bIsZoomed = Zoomed == static_cast<int32>(I);
 		const FLinearColor Tone = St.bAvailable ? MapGold : MapGrey;
-		const float Fade = bIsZoomed ? 1.f - 0.45f * Amount : 1.f - Amount * 0.85f;
+		const float Fade = 1.f - 0.45f * Detail;
 		FVector2f Q[4];
 		for (size_t K = 0; K < 4; ++K) Q[K] = Scr(M.RegionQuads[I][K]);
-		P.FillQuad(Q, MapAlpha(Tone, (bHover ? 0.26f : St.bAvailable ? 0.13f : 0.07f) * (bIsZoomed ? 0.35f : Fade)), LayerRegionFill);
+		P.FillQuad(Q, MapAlpha(Tone, (bHover ? 0.22f : St.bAvailable ? 0.10f : 0.06f) * (1.f - 0.6f * Detail)), LayerRegionFill);
 		TArray<FVector2f> Border = { Q[0], Q[1], Q[2], Q[3], Q[0] };
-		P.Lines(Border, MapAlpha(Tone, (bHover || bSelected ? 1.f : 0.75f) * Fade), bSelected ? 3.f : 2.f, LayerRegionBorder);
-		if (Fade > 0.15f && !bIsZoomed)
+		P.Lines(Border, MapAlpha(Tone, (bHover || bSelected ? 1.f : 0.7f) * Fade), bSelected ? 3.f : 2.f, LayerRegionBorder);
+		const FString Name = MapUtf8(R.Name);
+		const FString StateWord = St.bAvailable ? FString(TEXT("OPEN")) : (R.bPlayable ? FString(TEXT("LOCKED")) : FString(TEXT("COMING LATER")));
+		const FVector2f NameSize = P.Measure(Name, FontLabel), StateSize = P.Measure(StateWord, FontSmall);
+		const FVector2f TopMid = (Q[0] + Q[1]) * 0.5f;
+		const FVector2f At(TopMid.X - (NameSize.X + 8.f + StateSize.X) * 0.5f, TopMid.Y - NameSize.Y - 4.f);
+		if (Visible.IsInside(At))
 		{
-			const FVector2f Centre = MapPoint(V.ToScreen(M.RegionCentres[I]));
-			const FString Name = MapUtf8(R.Name);
-			const FVector2f NameSize = P.Measure(Name, FontLabel);
-			const FVector2f At(Centre.X - NameSize.X * 0.5f, Centre.Y - NameSize.Y);
 			P.Text(Name, At, FontLabel, MapAlpha(Tone, Fade), LayerCityText);
-			Taken.Add(FBox2f(At, At + NameSize));
-			const FString StateWord = St.bAvailable ? FString(TEXT("OPEN")) : (R.bPlayable ? FString(TEXT("LOCKED")) : FString(TEXT("COMING LATER")));
-			const FVector2f StateSize = P.Measure(StateWord, FontSmall);
-			const FVector2f StateAt(Centre.X - StateSize.X * 0.5f, Centre.Y + 1.f);
-			P.Text(StateWord, StateAt, FontSmall, MapAlpha(Tone, 0.85f * Fade), LayerCityText);
-			Taken.Add(FBox2f(StateAt, StateAt + StateSize));
+			P.Text(StateWord, At + FVector2f(NameSize.X + 8.f, NameSize.Y - StateSize.Y), FontSmall, MapAlpha(Tone, 0.85f * Fade), LayerCityText);
+			Taken.Add(FBox2f(At, At + FVector2f(NameSize.X + 8.f + StateSize.X, NameSize.Y)));
 		}
 	}
 
-	// the cities: a dot each, a name where there is room (the biggest cities choose first)
+	// the neighbours by name (faint), where there is room
+	for (size_t N = 0; N < W.Neighbours.size(); ++N)
+	{
+		const HtsWorld::MapRing* Biggest = nullptr;
+		for (const HtsWorld::MapRing& Ring : M.Rings)
+			if (Ring.Neighbour == static_cast<int>(N) && (!Biggest || Ring.Levels[0].Points.size() > Biggest->Levels[0].Points.size())) Biggest = &Ring;
+		if (!Biggest) continue;
+		const FString Name = MapUtf8(W.Neighbours[N].Name).ToUpper();
+		const FVector2f NameSize = P.Measure(Name, FontSmall);
+		const FVector2f Centre = Scr(Biggest->Box.Centre());
+		const FVector2f At = Centre - NameSize * 0.5f;
+		const FBox2f Rect(At - FVector2f(3.f, 2.f), At + NameSize + FVector2f(3.f, 2.f));
+		if (!Visible.IsInside(Centre)) continue;
+		bool bFree = true;
+		for (const FBox2f& T : Taken)
+			if (Rect.Intersect(T)) { bFree = false; break; }
+		if (!bFree) continue;
+		P.Text(Name, At, FontSmall, MapAlpha(MapNeighbourLine, 1.8f), LayerCityText);
+		Taken.Add(Rect);
+	}
+
+	// the cities: a dot each, a name where there is room (the biggest cities choose first); the towns of the pins are named by their cards
 	for (const int32 CityIndex : CityOrder)
 	{
+		if (PinTowns.Contains(CityIndex)) continue;
 		const HtsWorld::City& C = W.Cities[static_cast<size_t>(CityIndex)];
-		const float CityFade = C.Tier == 1 ? 1.f : Amount;
+		const float CityFade = C.Tier == 1 ? 1.f : Detail;
 		if (CityFade < 0.05f) continue;
 		const FVector2f At = Scr(M.CityPoints[static_cast<size_t>(CityIndex)]);
 		if (!Visible.IsInside(At)) continue;
@@ -506,47 +623,39 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		Taken.Add(Rect);
 	}
 
-	// the start areas of the zoomed region
-	if (Zoomed >= 0 && Amount > 0.5f)
+	// the pins: a line from the town to its card, the dot on the town, the card with the name and what you drive
+	for (const HtsWorld::PinCard& C : Pins)
 	{
-		const float Show = FMath::Clamp((Amount - 0.5f) * 2.f, 0.f, 1.f);
-		for (size_t I = 0; I < W.Areas.size(); ++I)
+		const bool bHover = Hover.Kind == HtsWorld::HitKind::Area && Hover.Index == C.Area;
+		const bool bSelected = SelectedArea == C.Area;
+		FString Name, Info;
+		bool bOpen = false;
+		CardLines(C.Area, Name, Info, bOpen);
+		const FLinearColor Tone = bOpen ? MapGold : MapGrey;
+		const FVector2f Dot = MapPoint(C.Dot), Min = MapPoint(C.CardMin), CardSize = MapPoint(C.CardSize);
+		TArray<FVector2f> Leader = { Dot, MapPoint(C.LeaderEnd) };
+		P.Lines(Leader, MapAlpha(bSelected || bHover ? FLinearColor::White : Tone, 0.85f), 1.5f, LayerLeader);
+		P.Disc(Dot, bSelected || bHover ? 7.f : 5.5f, MapAlpha(Tone, 1.f), FLinearColor::White, 1.5f, LayerDot);
+		if (bSelected)
 		{
-			const HtsWorld::StartArea& A = W.Areas[I];
-			if (W.FindRegion(A.Region) != Zoomed) continue;
-			const HtsWorld::UnlockStatus St = HtsWorld::AreaStatus(W, S->GetRules(), S->GetProgress(), static_cast<int32>(I));
-			const bool bHover = Hover.Kind == HtsWorld::HitKind::Area && Hover.Index == static_cast<int32>(I);
-			const bool bSelected = SelectedArea == static_cast<int32>(I);
-			const FVector2f At = Scr(M.AreaPoints[I]);
-			const float Rad = (bHover || bSelected ? 11.f : 9.f);
-			const FLinearColor Tone = St.bAvailable ? MapGold : MapGrey;
-			FVector2f D[4] = { At + FVector2f(0.f, -Rad), At + FVector2f(Rad, 0.f), At + FVector2f(0.f, Rad), At + FVector2f(-Rad, 0.f) };
-			P.FillQuad(D, MapAlpha(Tone, Show * (St.bAvailable ? 1.f : 0.65f)), LayerAreaMarker);
-			TArray<FVector2f> Edge = { D[0], D[1], D[2], D[3], D[0] };
-			P.Lines(Edge, MapAlpha(FLinearColor::White, Show * (bSelected || bHover ? 1.f : 0.7f)), bSelected ? 2.5f : 1.5f, LayerAreaMarker);
-			if (bSelected)
-			{
-				TArray<FVector2f> Ring;
-				const float Pulse = 17.f + 3.f * FMath::Sin(static_cast<float>(Seconds) * 4.f);
-				for (int32 K = 0; K <= 24; ++K) Ring.Add(At + FVector2f(FMath::Cos(K * UE_TWO_PI / 24.f), FMath::Sin(K * UE_TWO_PI / 24.f)) * Pulse);
-				P.Lines(Ring, MapAlpha(MapGold, Show * 0.8f), 2.f, LayerAreaMarker);
-			}
-			const FString Name = MapUtf8(A.Name);
-			const FVector2f NameSize = P.Measure(Name, FontLabel);
-			const FVector2f Pos(At.X + Rad + 8.f, At.Y - NameSize.Y * 0.5f);
-			P.Box(Pos - FVector2f(5.f, 2.f), NameSize + FVector2f(10.f, 4.f), FLinearColor(0.f, 0.f, 0.f, 0.55f * Show), LayerLabelPlate);
-			P.Text(Name, Pos, FontLabel, MapAlpha(St.bAvailable ? MapText : MapGrey, Show), LayerAreaText);
-			if (!St.bAvailable)
-			{
-				P.Text(TEXT("LOCKED"), FVector2f(Pos.X, Pos.Y + NameSize.Y + 3.f), FontSmall, MapAlpha(MapWarn, Show), LayerAreaText);
-			}
+			TArray<FVector2f> Ring;
+			const float Pulse = 12.f + 2.5f * FMath::Sin(static_cast<float>(Seconds) * 4.f);
+			for (int32 K = 0; K <= 24; ++K) Ring.Add(Dot + FVector2f(FMath::Cos(K * UE_TWO_PI / 24.f), FMath::Sin(K * UE_TWO_PI / 24.f)) * Pulse);
+			P.Lines(Ring, MapAlpha(MapGold, 0.8f), 2.f, LayerDot);
 		}
+		P.Box(Min, CardSize, FLinearColor(0.01f, 0.015f, 0.025f, bHover ? 0.97f : 0.90f), LayerCardPlate);
+		P.Box(Min, FVector2f(4.f, CardSize.Y), Tone, LayerCardLine);
+		TArray<FVector2f> Frame = { Min, Min + FVector2f(CardSize.X, 0.f), Min + CardSize, Min + FVector2f(0.f, CardSize.Y), Min };
+		P.Lines(Frame, MapAlpha(bSelected || bHover ? MapGold : MapGrey, bSelected ? 1.f : 0.6f), bSelected ? 2.5f : 1.2f, LayerCardLine);
+		const FVector2f NameSize = P.Measure(Name, FontCard);
+		P.Text(Name, Min + FVector2f(14.f, 6.f), FontCard, bOpen ? MapText : MapGrey, LayerCardText);
+		P.Text(Info, Min + FVector2f(14.f, 6.f + NameSize.Y + 3.f), FontSmall, bOpen ? MapGrey : MapWarn, LayerCardText);
 	}
 
 	// the truck
 	if (bPlayerValid)
 	{
-		const FVector2f At = Scr(HtsWorld::Vec2(S->GetWorldMap().Projection.Forward(PlayerPos)));
+		const FVector2f At = Scr(W.Projection.Forward(PlayerPos));
 		if (Visible.IsInside(At))
 		{
 			const float Angle = FMath::DegreesToRadians(static_cast<float>(PlayerBearing));
@@ -561,20 +670,20 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		}
 	}
 
-	// the legend and, while the outline is a placeholder, the warning
+	// the legend and the credit of the land
 	const float Left = 28.f;
 	float Y = Size.Y - 30.f;
-	if (W.bPlaceholderOutline)
+	if (!W.OutlineCredit.empty())
 	{
-		P.Text(TEXT("PLACEHOLDER OUTLINE: typed and coarse, not the Survey of India boundary. The legal outline file is not in the project yet."), FVector2f(Left, Y), FontBold, MapWarn, LayerCityText);
-		Y -= 24.f;
+		P.Text(MapUtf8(W.OutlineCredit) + TEXT("  (public domain, India point of view)"), FVector2f(Left, Y), FontSmall, MapGrey, LayerCityText);
+		Y -= 18.f;
 	}
 	P.Text(TEXT("Gold: open    Grey: locked or coming later    Game scale 1:19 across, 1:10 up"), FVector2f(Left, Y), FontSmall, MapGrey, LayerCityText);
 
-	// the tooltip of whatever is under the mouse
+	// the tooltip of the region square under the mouse
 	FLinearColor StatusColor;
 	const TArray<FString> Tip = HoverLines(StatusColor);
-	if (bMouseInside && Tip.Num() > 0 && !M.IsAnimating())
+	if (bMouseInside && !bDragging && Tip.Num() > 0 && !M.IsGliding())
 	{
 		float Width = 0.f, Height = 0.f;
 		for (int32 I = 0; I < Tip.Num(); ++I)
@@ -591,7 +700,7 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		for (int32 I = 0; I < Tip.Num(); ++I)
 		{
 			const FSlateFontInfo& F = I == 0 ? FontBold : FontSmall;
-			P.Text(Tip[I], FVector2f(At.X, Line), F, I == 0 ? MapText : (I == 1 ? StatusColor : MapGrey), LayerTipText);
+			P.Text(Tip[I], FVector2f(At.X, Line), F, I == 0 ? MapText : StatusColor, LayerTipText);
 			Line += P.Measure(Tip[I], F).Y + 2.f;
 		}
 	}
@@ -611,11 +720,15 @@ void SHtsWorldMapView::Tick(const FGeometry& AllottedGeometry, const double InCu
 
 	const FVector2f Size = AllottedGeometry.GetLocalSize();
 	HtsWorld::MapModel& M = S->GetModel();
-	M.SetMapRect(HtsWorld::Vec2(0.0, 0.0), HtsWorld::Vec2(FMath::Max(200.f, Size.X - MapPanelWidth), Size.Y));
-	const bool bWasAnimating = M.IsAnimating();
+	if (Size != LastMapSize)
+	{
+		LastMapSize = Size;
+		M.SetMapRect(HtsWorld::Vec2(0.0, 0.0), HtsWorld::Vec2(FMath::Max(200.f, Size.X - MapPanelWidth), Size.Y));
+	}
+	const bool bWasGliding = M.IsGliding();
 	M.Update(InDeltaTime);
-	if (bWasAnimating) Hover = HtsWorld::Hit();
-	else if (bMouseInside) UpdateHover(MouseLocal);
+	if (bWasGliding) Hover = HtsWorld::Hit();
+	else if (bMouseInside && !bDragging) UpdateHover(MouseLocal);
 
 	// the keys go to this widget once it is on the screen (the input mode asks for it too)
 	if (!bFocused && FocusTries < 30)
@@ -640,6 +753,15 @@ void SHtsWorldMapView::Tick(const FGeometry& AllottedGeometry, const double InCu
 			bPlayerValid = true;
 		}
 	}
+	// the map of the running game opens on the truck
+	if (Mode == EHtsWorldMapMode::View && bPlayerValid && !bCenteredOnPlayer)
+	{
+		bCenteredOnPlayer = true;
+		HtsWorld::MapView V = M.View();
+		V.Centre = S->GetWorldMap().Projection.Forward(PlayerPos);
+		V.PixelsPerMetre = FMath::Max(V.PixelsPerMetre, M.ViewOfWorld().PixelsPerMetre * 6.0);
+		M.SetView(V);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------ what the player does
@@ -654,30 +776,42 @@ void SHtsWorldMapView::ClickAt(const FVector2f& Local)
 {
 	UHtsWorldMapSubsystem* S = Sys();
 	if (!S || !S->IsReady()) return;
-	HtsWorld::MapModel& M = S->GetModel();
 	const HtsWorld::WorldMap& W = S->GetWorldMap();
-	const HtsWorld::Hit H = M.HitTest(HtsWorld::Vec2(Local.X, Local.Y));
-	if (H.Kind == HtsWorld::HitKind::Region)
-	{
-		SelectedRegion = H.Index;
-		SelectedArea = -1;
-		if (HtsWorld::RegionStatus(W, S->GetRules(), S->GetProgress(), H.Index).bAvailable) M.ZoomTo(H.Index);
-	}
-	else if (H.Kind == HtsWorld::HitKind::Area)
+	const HtsWorld::Hit H = S->GetModel().HitTest(HtsWorld::Vec2(Local.X, Local.Y));
+	if (H.Kind == HtsWorld::HitKind::Area)
 	{
 		SelectedArea = H.Index;
 		SelectedRegion = W.FindRegion(W.Areas[static_cast<size_t>(H.Index)].Region);
 	}
+	else if (H.Kind == HtsWorld::HitKind::Region)
+	{
+		SelectedRegion = H.Index;
+		SelectedArea = -1;
+	}
+	// a click on empty map keeps the selection: START HERE stays where it is
 }
 
-void SHtsWorldMapView::ZoomOut()
+void SHtsWorldMapView::GoHome()
+{
+	if (UHtsWorldMapSubsystem* S = Sys())
+		if (S->IsReady()) S->GetModel().GlideTo(S->GetModel().ViewHome());
+}
+
+void SHtsWorldMapView::GoWorld()
+{
+	if (UHtsWorldMapSubsystem* S = Sys())
+		if (S->IsReady()) S->GetModel().GlideTo(S->GetModel().ViewOfWorld());
+}
+
+void SHtsWorldMapView::ZoomBy(double Factor)
 {
 	if (UHtsWorldMapSubsystem* S = Sys())
 		if (S->IsReady())
 		{
-			S->GetModel().ZoomTo(-1);
-			SelectedArea = -1;
-			Hover = HtsWorld::Hit();
+			const HtsWorld::MapModel& M = S->GetModel();
+			HtsWorld::MapView Target = M.View();
+			Target.PixelsPerMetre *= Factor;
+			S->GetModel().GlideTo(Target);   // clamped to the limits by the model; the middle of the map stays where it is
 		}
 }
 
@@ -707,9 +841,27 @@ FReply SHtsWorldMapView::OnStartClicked()
 	return FReply::Handled();
 }
 
-FReply SHtsWorldMapView::OnBackClicked()
+FReply SHtsWorldMapView::OnZoomInClicked()
 {
-	ZoomOut();
+	ZoomBy(1.6);
+	return FReply::Handled();
+}
+
+FReply SHtsWorldMapView::OnZoomOutClicked()
+{
+	ZoomBy(1.0 / 1.6);
+	return FReply::Handled();
+}
+
+FReply SHtsWorldMapView::OnHomeClicked()
+{
+	GoHome();
+	return FReply::Handled();
+}
+
+FReply SHtsWorldMapView::OnWorldClicked()
+{
+	GoWorld();
 	return FReply::Handled();
 }
 
@@ -725,34 +877,53 @@ FReply SHtsWorldMapView::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 	MouseLocal = Local;
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		ZoomOut();
+		GoHome();
 		return FReply::Handled();
 	}
 	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
-	ClickAt(Local);
-	return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+	// a press may become a drag of the map or a click: that is known when the mouse is released
+	bLeftDown = true;
+	bDragging = false;
+	DragStart = DragLast = Local;
+	return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
 }
 
-FReply SHtsWorldMapView::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply SHtsWorldMapView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// a double click on an open start area starts the career there
-	const FVector2f Local = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
-	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
-	ClickAt(Local);
-	StartSelected();
-	return FReply::Handled();
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || !bLeftDown) return FReply::Unhandled();
+	bLeftDown = false;
+	const bool bWasDrag = bDragging;
+	bDragging = false;
+	const FVector2f Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MouseLocal = Local;
+	if (!bWasDrag) ClickAt(Local);
+	return FReply::Handled().ReleaseMouseCapture();
 }
 
 FReply SHtsWorldMapView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	MouseLocal = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	const FVector2f Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	MouseLocal = Local;
 	bMouseInside = true;
-	UpdateHover(MouseLocal);
+	if (bLeftDown)
+	{
+		if (!bDragging && (Local - DragStart).Size() > 5.f) bDragging = true;   // a few pixels of wobble are still a click
+		if (bDragging)
+		{
+			if (UHtsWorldMapSubsystem* S = Sys())
+				if (S->IsReady()) S->GetModel().Pan(HtsWorld::Vec2(Local.X - DragLast.X, Local.Y - DragLast.Y));
+			Hover = HtsWorld::Hit();
+		}
+		DragLast = Local;
+		return FReply::Handled();
+	}
+	UpdateHover(Local);
 	return FReply::Unhandled();
 }
 
 void SHtsWorldMapView::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
+	if (bLeftDown) return;   // the mouse is captured: the drag goes on outside the map
 	bMouseInside = false;
 	Hover = HtsWorld::Hit();
 }
@@ -761,12 +932,9 @@ FReply SHtsWorldMapView::OnMouseWheel(const FGeometry& MyGeometry, const FPointe
 {
 	UHtsWorldMapSubsystem* S = Sys();
 	if (!S || !S->IsReady()) return FReply::Unhandled();
-	if (MouseEvent.GetWheelDelta() > 0.f)
-	{
-		// away from the player: look closer at the region under the mouse
-		if (Hover.Kind == HtsWorld::HitKind::Region) ClickAt(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
-	}
-	else if (MouseEvent.GetWheelDelta() < 0.f) ZoomOut();
+	const FVector2f Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	S->GetModel().ZoomAt(HtsWorld::Vec2(Local.X, Local.Y), FMath::Pow(1.2, static_cast<double>(MouseEvent.GetWheelDelta())));   // the point under the mouse stays under it
+	Hover = HtsWorld::Hit();
 	return FReply::Handled();
 }
 
@@ -774,7 +942,6 @@ FReply SHtsWorldMapView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 {
 	const FKey Key = InKeyEvent.GetKey();
 	const UHtsWorldMapSubsystem* S = Sys();
-	const bool bZoomed = S && S->IsReady() && S->GetModel().ZoomedRegion() >= 0;
 	if (Key == EKeys::M)
 	{
 		RequestClose();
@@ -782,8 +949,28 @@ FReply SHtsWorldMapView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 	}
 	if (Key == EKeys::Escape || Key == EKeys::BackSpace)
 	{
-		if (bZoomed) ZoomOut();
+		if (S && S->IsReady() && !S->GetModel().IsHome()) GoHome();
 		else RequestClose();
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Home)
+	{
+		GoHome();
+		return FReply::Handled();
+	}
+	if (Key == EKeys::End)
+	{
+		GoWorld();
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Equals || Key == EKeys::Add || Key == EKeys::PageUp)
+	{
+		ZoomBy(1.6);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Hyphen || Key == EKeys::Subtract || Key == EKeys::PageDown)
+	{
+		ZoomBy(1.0 / 1.6);
 		return FReply::Handled();
 	}
 	if ((Key == EKeys::Enter || Key == EKeys::SpaceBar) && CanStart())
@@ -796,6 +983,7 @@ FReply SHtsWorldMapView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 
 FCursorReply SHtsWorldMapView::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
+	if (bDragging) return FCursorReply::Cursor(EMouseCursor::GrabHandClosed);
 	if (Hover.Kind != HtsWorld::HitKind::None) return FCursorReply::Cursor(EMouseCursor::Hand);
-	return FCursorReply::Unhandled();
+	return FCursorReply::Cursor(EMouseCursor::GrabHand);
 }

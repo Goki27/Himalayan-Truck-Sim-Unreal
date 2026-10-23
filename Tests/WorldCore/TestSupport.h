@@ -46,8 +46,8 @@ namespace HtsWorldTest
 		HtsWorld::RuleBook Rules;
 	};
 
-	/** Data/World/world_map.json and progress_rules.json exactly as the game loads them. */
-	inline LoadedWorld MustLoadWorld()
+	/** Data/World/world_map.json, its outline file and progress_rules.json exactly as the game loads them. */
+	inline LoadedWorld MustLoadWorld(bool bWithOutline = true)
 	{
 		LoadedWorld L;
 		std::string Error;
@@ -59,6 +59,11 @@ namespace HtsWorldTest
 		if (!L.Rules.Load(MustReadProjectFile("Data/World/progress_rules.json"), Error))
 		{
 			HtsTest::Report(__FILE__, __LINE__, "progress_rules.json does not load: " + Error);
+			throw HtsTest::Abort();
+		}
+		if (bWithOutline && !HtsWorld::LoadOutline(L.World, MustReadProjectFile(L.World.OutlineFile), Error))
+		{
+			HtsTest::Report(__FILE__, __LINE__, "the outline file " + L.World.OutlineFile + " does not load: " + Error);
 			throw HtsTest::Abort();
 		}
 		return L;

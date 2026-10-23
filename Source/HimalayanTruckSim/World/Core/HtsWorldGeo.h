@@ -98,9 +98,15 @@ namespace HtsWorld
 	double DistanceToRing(const std::vector<Vec2>& Ring, const Vec2& P);
 	/**
 	 * Ear clipping of a simple ring without holes: corner indices, three per triangle, all counter-clockwise. A repeated last point is ignored.
+	 * A grid over the corners keeps the "is another corner inside this ear" test local, so a coastline of ten thousand corners takes milliseconds.
 	 * Empty when the ring has fewer than three distinct corners or crosses itself so that no ear is left.
 	 */
 	std::vector<uint32_t> Triangulate(const std::vector<Vec2>& Ring);
+	/**
+	 * Douglas-Peucker on a closed ring (no repeated last point in the result): every dropped corner lies within Tolerance of the simplified line.
+	 * A ring that would shrink below four corners (an island smaller than the tolerance) is returned unchanged, so no island disappears.
+	 */
+	std::vector<Vec2> SimplifyRing(const std::vector<Vec2>& Ring, double Tolerance);
 
 	/** The pixel view of the map: which plane point (metres) sits at the middle of the map area, and how many pixels one metre is. North is up. */
 	struct MapView

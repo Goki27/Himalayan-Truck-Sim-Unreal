@@ -286,7 +286,7 @@ namespace HtsWorldTest
 		std::unordered_map<int64_t, std::vector<int>> JunGrid;
 	};
 
-	/** What makes a stretch of road a fair place to put a truck down (game metres and degrees). The default is the flat start; Hill() is for areas in the mountains, where a long straight flat stretch hardly exists. */
+	/** What makes a stretch of road a fair place to put a truck down (game metres and degrees). The default is the flat start; Town() and Hill() are for areas in the mountains, where a long straight flat stretch hardly exists. */
 	struct StretchLimits
 	{
 		double Half = 25.0;           // the stretch reaches this far along the road on both sides of the spot (a truck with a trailer is 18 m)
@@ -297,6 +297,18 @@ namespace HtsWorldTest
 		double MinWidth = 6.5;
 
 		static StretchLimits Flat() { return StretchLimits(); }
+		/** In or at a hill town: a short straight piece is all there is (a 24 m stretch). */
+		static StretchLimits Town()
+		{
+			StretchLimits L;
+			L.Half = 12.0;
+			L.MaxTurnDeg = 8.0;
+			L.MaxGradePct = 4.0;
+			L.JunctionClear = 12.0;
+			L.OtherRoadClear = 8.0;
+			L.MinWidth = 6.5;
+			return L;
+		}
 		static StretchLimits Hill()
 		{
 			StretchLimits L;
@@ -308,9 +320,11 @@ namespace HtsWorldTest
 			L.MinWidth = 5.5;
 			return L;
 		}
+		/** The limits a start area is held to: the spot word of world_map.json ("flat", "town" or "hill"). */
+		static StretchLimits ForSpot(const std::string& Spot) { return Spot == "hill" ? Hill() : Spot == "town" ? Town() : Flat(); }
 	};
 
-struct StretchResult
+	struct StretchResult
 	{
 		bool bOk = false;
 		std::string Why;

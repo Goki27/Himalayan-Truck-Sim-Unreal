@@ -96,37 +96,20 @@ void UHtsWorldMapSubsystem::LoadData()
 		return;
 	}
 
-	// the legal outline of India (Survey of India depiction, Natural Earth India point of view) replaces the typed placeholder as soon as its file is in the project
-	if (!Data.OutlineFile.empty())
+	// the outline of India: the Survey of India depiction of the Natural Earth India point-of-view file (a cut with India and its neighbours), nothing else draws the land
+	std::string GeoJson;
+	if (!ReadProjectFile(*WorldMapFromUtf8(Data.OutlineFile), GeoJson)) LoadProblem = WorldMapFromUtf8(Data.OutlineFile) + TEXT(" cannot be read (the outline of India)");
+	else if (!HtsWorld::LoadOutline(Data, GeoJson, Error)) LoadProblem = WorldMapFromUtf8(Error);
+	if (!LoadProblem.IsEmpty())
 	{
-		std::string GeoJson;
-		if (ReadProjectFile(*WorldMapFromUtf8(Data.OutlineFile), GeoJson))
-		{
-			if (HtsWorld::ApplyOutlineFile(Data, GeoJson, Error))
-			{
-				UE_LOG(LogHtsWorldMap, Log, TEXT("Outline of India read from %s (%d polygons)."), *WorldMapFromUtf8(Data.OutlineFile), static_cast<int32>(Data.Outline.size()));
-			}
-			else
-			{
-				UE_LOG(LogHtsWorldMap, Error, TEXT("The outline file %s is not usable (%s): the typed placeholder stays."), *WorldMapFromUtf8(Data.OutlineFile), *WorldMapFromUtf8(Error));
-			}
-		}
-	}
-	if (Data.bPlaceholderOutline)
-	{
-#if UE_BUILD_SHIPPING
-		LoadProblem = TEXT("The outline of India is the typed placeholder: a shipping build needs the Survey of India outline file (Docs/WORLD_MAP.md).");
-		UE_LOG(LogHtsWorldMap, Error, TEXT("%s"), *LoadProblem);
+		UE_LOG(LogHtsWorldMap, Error, TEXT("The world map has no outline of India: %s"), *LoadProblem);
 		return;
-#else
-		UE_LOG(LogHtsWorldMap, Warning, TEXT("The outline of India is a PLACEHOLDER (typed, coarse): the real outline file is not in the project yet (Docs/WORLD_MAP.md)."));
-#endif
 	}
 
 	Model.Init(Data);
 	bReady = true;
-	UE_LOG(LogHtsWorldMap, Log, TEXT("World map: %d regions, %d start areas, %d cities, %d stats, %d rules."), static_cast<int32>(Data.Regions.size()), static_cast<int32>(Data.Areas.size()),
-		static_cast<int32>(Data.Cities.size()), static_cast<int32>(Rules.Stats.size()), static_cast<int32>(Rules.Rules.size()));
+	UE_LOG(LogHtsWorldMap, Log, TEXT("World map: %d regions, %d start areas, %d cities, %d stats, %d rules; outline of India with %d polygons and %d neighbours."), static_cast<int32>(Data.Regions.size()), static_cast<int32>(Data.Areas.size()),
+		static_cast<int32>(Data.Cities.size()), static_cast<int32>(Rules.Stats.size()), static_cast<int32>(Rules.Rules.size()), static_cast<int32>(Data.Outline.size()), static_cast<int32>(Data.Neighbours.size()));
 }
 
 void UHtsWorldMapSubsystem::LoadProgress()
@@ -247,6 +230,13 @@ bool UHtsWorldMapSubsystem::SelectStart(FName AreaId)
 	UE_LOG(LogHtsWorldMap, Log, TEXT("The career starts at %s (%s)."), *WorldMapFromUtf8(A.Name), *AreaId.ToString());
 	OnStartSelected.Broadcast(AreaId);
 	return true;
+}
+
+FString UHtsWorldMapSubsystem::GetCreditsText() const
+{
+	FString Out;
+	for (const std::string& Line : Data.Credits) Out += (Out.IsEmpty() ? FString() : FString(TEXT("\n"))) + WorldMapFromUtf8(Line);
+	return Out;
 }
 
 FName UHtsWorldMapSubsystem::GetSelectedStart() const

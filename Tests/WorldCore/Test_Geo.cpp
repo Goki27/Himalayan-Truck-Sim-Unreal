@@ -1,6 +1,7 @@
 #include "HtsTest.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <random>
 
@@ -369,4 +370,93 @@ HTS_TEST(Geo_MapViewBlend)
 	// equal scales: a plain slide
 	B.PixelsPerMetre = A.PixelsPerMetre;
 	HTS_CHECK_NEAR(MapView::Blend(A, B, 0.25).Centre.X, 0.25 * B.Centre.X, 1e-6);
+}
+
+namespace
+{
+	/** A coast: a ring around the origin whose radius wiggles at several scales (star-shaped, so it never crosses itself). */
+	std::vector<Vec2> WigglyCoast(size_t Count, std::mt19937_64& Rng, double Radius = 1.0e6)
+	{
+		std::uniform_real_distribution<double> Noise(-1.0, 1.0);
+		std::vector<Vec2> R;
+		for (size_t I = 0; I < Count; ++I)
+		{
+			const double A = 2.0 * Pi * static_cast<double>(I) / static_cast<double>(Count);
+			const double Rr = Radius * (1.0 + 0.20 * std::sin(3.0 * A) + 0.06 * std::sin(17.0 * A + 1.0) + 0.02 * std::sin(61.0 * A) + 0.01 * Noise(Rng));
+			R.push_back(Vec2(Rr * std::cos(A), Rr * std::sin(A)));
+		}
+		return R;
+	}
+}
+
+HTS_TEST(Geo_SimplifyKeepsTheShapeWithinTheTolerance)
+{
+	std::mt19937_64 Rng(HtsTest::G.Seed + 11);
+	const std::vector<Vec2> Coast = WigglyCoast(4000, Rng);
+	for (const double Tol : { 500.0, 3000.0, 20000.0 })
+	{
+		const std::vector<Vec2> S = SimplifyRing(Coast, Tol);
+		HTS_CHECK_MSG(S.size() >= 4 && S.size() <= Coast.size() && (Tol < 5000.0 || S.size() < Coast.size() / 2), "tolerance " + std::to_string(Tol) + " leaves " + std::to_string(S.size()) + " of 4000 corners");
+		// every corner of the data is within the tolerance of the simplified ring, and the simplified ring keeps its corners from the data
+		for (const Vec2& P : Coast) HTS_CHECK(DistanceToRing(S, P) <= Tol * (1.0 + 1e-9));
+		for (const Vec2& P : S)
+			HTS_CHECK(std::any_of(Coast.begin(), Coast.end(), [&P](const Vec2& Q) { return Q.X == P.X && Q.Y == P.Y; }));
+		// the land does not change by more than the strip of the tolerance along the whole coast
+		double Perimeter = 0.0;
+		for (size_t I = 0; I < Coast.size(); ++I) Perimeter += (Coast[(I + 1) % Coast.size()] - Coast[I]).Size();
+		HTS_CHECK(std::fabs(SignedArea(S) - SignedArea(Coast)) <= Perimeter * Tol);
+		HTS_CHECK(SignedArea(S) > 0.0);   // the winding is kept
+	}
+	// no tolerance, no change; a closing corner that repeats the first is dropped
+	std::vector<Vec2> Closed = Coast;
+	Closed.push_back(Closed.front());
+	HTS_CHECK_EQ(SimplifyRing(Closed, 0.0).size(), Coast.size());
+	HTS_CHECK_EQ(SimplifyRing(Closed, 1.0e-9).size(), Coast.size());
+	// small rings stay as they are
+	const std::vector<Vec2> Tiny = { Vec2(0, 0), Vec2(10, 0), Vec2(10, 10), Vec2(0, 10) };
+	HTS_CHECK_EQ(SimplifyRing(Tiny, 1.0e9).size(), size_t(4));
+}
+
+HTS_TEST(Geo_AnIslandSmallerThanTheToleranceIsNotLost)
+{
+	// 20 corners within 100 m, simplified with a tolerance of 27 km: still a ring of at least four corners (the island stays on the map as a speck)
+	std::vector<Vec2> Island;
+	for (int I = 0; I < 20; ++I) Island.push_back(Vec2(50.0 * std::cos(2.0 * Pi * I / 20.0), 50.0 * std::sin(2.0 * Pi * I / 20.0)));
+	const std::vector<Vec2> S = SimplifyRing(Island, 27000.0);
+	HTS_CHECK(S.size() >= 4);
+	HTS_CHECK(!Triangulate(S).empty());
+}
+
+#ifdef __SANITIZE_ADDRESS__
+constexpr double CoastBudgetMs = 3000.0;   // the address sanitizer makes the code 2 to 3 times slower; that run looks for memory errors, not for speed
+#else
+constexpr double CoastBudgetMs = 400.0;
+#endif
+
+HTS_TEST(Geo_TriangulateACoastlineInMilliseconds)
+{
+	std::mt19937_64 Rng(HtsTest::G.Seed + 12);
+	for (const size_t Count : { size_t(2000), size_t(8000), size_t(40000) })
+	{
+		const std::vector<Vec2> Coast = WigglyCoast(Count, Rng);
+		const auto T0 = std::chrono::steady_clock::now();
+		const std::vector<uint32_t> T = Triangulate(Coast);
+		const double Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - T0).count();
+		int Bad = 0;
+		HTS_CHECK_EQ(T.size(), 3 * (Count - 2));
+		HTS_CHECK_NEAR(TriangleArea(Coast, T, Bad) / SignedArea(Coast), 1.0, 1e-9);
+		HTS_CHECK_EQ(Bad, 0);
+		HTS_CHECK_MSG(Ms < CoastBudgetMs, std::to_string(Count) + " corners took " + std::to_string(Ms) + " ms");
+	}
+}
+
+HTS_TEST(Geo_TriangulateAPinchedRing)
+{
+	// two squares that touch in one corner: a ring that visits the touching point twice. It has no area problem, so it fills; the two halves are covered.
+	const std::vector<Vec2> Pinched = { Vec2(0, 0), Vec2(10, 0), Vec2(10, 10), Vec2(20, 10), Vec2(20, 20), Vec2(10, 20), Vec2(10, 10), Vec2(0, 10) };
+	int Bad = 0;
+	const std::vector<uint32_t> T = Triangulate(Pinched);
+	HTS_CHECK(!T.empty());
+	HTS_CHECK_NEAR(TriangleArea(Pinched, T, Bad), 200.0, 1e-9);
+	HTS_CHECK_EQ(Bad, 0);
 }

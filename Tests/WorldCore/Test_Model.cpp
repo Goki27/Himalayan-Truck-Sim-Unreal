@@ -1,6 +1,7 @@
 #include "HtsTest.h"
 
 #include <cmath>
+#include <random>
 
 #include "TestSupport.h"
 #include "World/Core/HtsWorldMapModel.h"
@@ -11,145 +12,299 @@ using namespace HtsWorldTest;
 namespace
 {
 	const Vec2 RectMin(40.0, 30.0), RectSize(1500.0, 900.0);
+	const Vec2 Card(260.0, 58.0);
 
 	void Prepare(MapModel& M, const WorldMap& W)
 	{
 		M.Init(W);
 		M.SetMapRect(RectMin, RectSize);
-		M.ZoomTo(-1, false);
+		M.SetCardSize(Card);
 	}
 
 	bool InRect(const Vec2& P, double Margin = 0.0)
 	{
 		return P.X >= RectMin.X - Margin && P.X <= RectMin.X + RectSize.X + Margin && P.Y >= RectMin.Y - Margin && P.Y <= RectMin.Y + RectSize.Y + Margin;
 	}
-}
 
-HTS_TEST(Model_TheWholeOfIndiaFitsTheMapArea)
-{
-	const LoadedWorld L = MustLoadWorld();
-	MapModel M;
-	Prepare(M, L.World);
-	const MapView V = M.View();
-	Bounds2 B;
-	for (const std::vector<Vec2>& Ring : M.OutlineRings)
-		for (const Vec2& P : Ring)
-		{
-			const Vec2 S = V.ToScreen(P);
-			HTS_CHECK(InRect(S));
-			B.Add(S);
-		}
-	// it fills most of the area and sits in the middle of it
-	HTS_CHECK(B.Size().X > RectSize.X * 0.5 || B.Size().Y > RectSize.Y * 0.85);
-	HTS_CHECK_NEAR(B.Centre().X, RectMin.X + RectSize.X / 2, RectSize.X * 0.2);
-	HTS_CHECK_NEAR(B.Centre().Y, RectMin.Y + RectSize.Y / 2, RectSize.Y * 0.1);
-	// every region square is on the screen too
-	for (const std::array<Vec2, 4>& Q : M.RegionQuads)
-		for (const Vec2& P : Q) HTS_CHECK(InRect(V.ToScreen(P)));
-	HTS_CHECK_EQ(M.OutlineRings.size(), L.World.Outline.size());
-	HTS_CHECK_EQ(M.OutlineTriangles.size(), L.World.Outline.size());
-	// the typed outline is a simple ring: every polygon has a fill
-	for (size_t I = 0; I < M.OutlineRings.size(); ++I) HTS_CHECK_MSG(!M.OutlineTriangles[I].empty(), "outline polygon " + std::to_string(I) + " has no fill triangles");
-	// north is up on the screen
-	HTS_CHECK(M.ToScreen(LatLon{ 30.0, 78.0 }).Y < M.ToScreen(LatLon{ 10.0, 78.0 }).Y);
-	HTS_CHECK(M.ToScreen(LatLon{ 20.0, 90.0 }).X > M.ToScreen(LatLon{ 20.0, 72.0 }).X);
-}
-
-HTS_TEST(Model_TheFillCoversTheOutline)
-{
-	const LoadedWorld L = MustLoadWorld();
-	MapModel M;
-	Prepare(M, L.World);
-	for (size_t I = 0; I < M.OutlineRings.size(); ++I)
+	bool CardsOverlap(const PinCard& A, const PinCard& B)
 	{
-		double Sum = 0.0;
-		const std::vector<uint32_t>& T = M.OutlineTriangles[I];
-		for (size_t K = 0; K + 2 < T.size(); K += 3)
+		return A.CardMin.X < B.CardMin.X + B.CardSize.X && B.CardMin.X < A.CardMin.X + A.CardSize.X && A.CardMin.Y < B.CardMin.Y + B.CardSize.Y && B.CardMin.Y < A.CardMin.Y + A.CardSize.Y;
+	}
+
+	/** A small world for the pin layout: a square of India, one region, and start areas at the given towns (degrees). */
+	WorldMap MiniWorld(const std::vector<LatLon>& Towns)
+	{
+		WorldMap W;
+		W.OutlineFile = "x";
+		Polygon P;
+		P.Outer = { LatLon{ 8, 68 }, LatLon{ 8, 97 }, LatLon{ 37, 97 }, LatLon{ 37, 68 } };
+		W.Outline.push_back(P);
+		Region R;
+		R.Id = "uttarakhand";
+		R.Name = "Uttarakhand";
+		R.Frame = RegionFrame{ 29.95, 79.3, 19.0, 10.0 };
+		R.Corners = R.Frame.Corners();
+		R.Unlock = "open";
+		W.Regions.push_back(R);
+		for (size_t I = 0; I < Towns.size(); ++I)
 		{
-			const Vec2 &A = M.OutlineRings[I][T[K]], &B = M.OutlineRings[I][T[K + 1]], &C = M.OutlineRings[I][T[K + 2]];
-			Sum += 0.5 * ((B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X));
+			StartArea A;
+			A.Id = "town" + std::to_string(I);
+			A.Name = A.Id;
+			A.Region = "uttarakhand";
+			A.Unlock = "open";
+			A.Pos = Towns[I];
+			W.Areas.push_back(A);
 		}
-		HTS_CHECK_NEAR(Sum / std::fabs(SignedArea(M.OutlineRings[I])), 1.0, 1e-9);
+		W.Home.Region = "uttarakhand";
+		W.Home.Zoom = 2.6;
+		return W;
 	}
 }
 
-HTS_TEST(Model_ARegionFillsTheMapAreaWhenZoomed)
+HTS_TEST(Model_TheMapOpensAtHomeWithTheThreePinsInView)
 {
 	const LoadedWorld L = MustLoadWorld();
 	MapModel M;
 	Prepare(M, L.World);
-	const int Uk = L.World.FindRegion("uttarakhand");
-	M.ZoomTo(Uk, false);
-	HTS_CHECK_EQ(M.ZoomedRegion(), Uk);
-	HTS_CHECK(!M.IsAnimating());
-	HTS_CHECK_NEAR(M.RegionAmount(), 1.0, 0.0);
+	HTS_CHECK(M.IsHome());
+	HTS_CHECK_NEAR(M.Zoom(), L.World.Home.Zoom, 1e-9);
+	HTS_CHECK(!M.IsGliding());
 	const MapView V = M.View();
-	Bounds2 B;
-	for (const Vec2& P : M.RegionQuads[static_cast<size_t>(Uk)]) B.Add(V.ToScreen(P));
-	for (const Vec2& P : M.RegionQuads[static_cast<size_t>(Uk)]) HTS_CHECK(InRect(V.ToScreen(P)));
-	HTS_CHECK(B.Size().Y > RectSize.Y * 0.8 || B.Size().X > RectSize.X * 0.78);
-	HTS_CHECK_NEAR(B.Centre().X, RectMin.X + RectSize.X / 2, 1.0);
-	HTS_CHECK_NEAR(B.Centre().Y, RectMin.Y + RectSize.Y / 2, 1.0);
-	// the start areas of the region are inside the square, so on the screen
-	for (size_t I = 0; I < L.World.Areas.size(); ++I)
-		if (L.World.Areas[I].Region == "uttarakhand") HTS_CHECK_MSG(InRect(V.ToScreen(M.AreaPoints[I])), "area " + L.World.Areas[I].Id + " is off the screen");
-	// the zoom factor between the two views is large: the whole of India is about ten times the region
-	HTS_CHECK(V.PixelsPerMetre / M.ViewOfWorld().PixelsPerMetre > 6.0);
-	// a number outside the list means the whole of India
-	M.ZoomTo(99, false);
-	HTS_CHECK_EQ(M.ZoomedRegion(), -1);
-	M.ZoomTo(-5, false);
-	HTS_CHECK_EQ(M.ZoomedRegion(), -1);
+	HTS_REQUIRE(L.World.Areas.size() == 3);
+	const Vec2 Middle = RectMin + RectSize * 0.5;
+	for (size_t I = 0; I < 3; ++I)
+	{
+		const Vec2 At = V.ToScreen(M.AreaPoints[I]);
+		HTS_CHECK_MSG(InRect(At) && (At - Middle).Size() < 200.0, "the pin of " + L.World.Areas[I].Name + " is not near the middle of the map at the start");
+	}
+	// slightly zoomed in, India still in view: Delhi, Dehradun and the Himalaya are on the screen, the south of India is a drag away
+	HTS_CHECK(InRect(M.ToScreen(LatLon{ 28.6139, 77.2090 })));
+	HTS_CHECK(InRect(M.ToScreen(LatLon{ 34.1526, 77.5771 })));
+	HTS_CHECK(!InRect(M.ToScreen(LatLon{ 8.0883, 77.5385 })));
+	HTS_CHECK(M.Zoom() > 2.0 && M.Zoom() < 4.0);
+	// the three towns are the producer's: Almora, Nainital, Haldwani
+	HTS_CHECK_NEAR(L.World.Areas[static_cast<size_t>(L.World.FindArea("almora"))].Pos.Lat, 29.597, 1e-9);
+	HTS_CHECK_NEAR(L.World.Areas[static_cast<size_t>(L.World.FindArea("nainital"))].Pos.Lon, 79.463, 1e-9);
+	HTS_CHECK_NEAR(L.World.Areas[static_cast<size_t>(L.World.FindArea("haldwani"))].Pos.Lat, 29.218, 1e-9);
 }
 
-HTS_TEST(Model_TheZoomGlidesAndArrives)
+HTS_TEST(Model_TheWholeOfIndiaFitsAtTheLowestZoom)
 {
 	const LoadedWorld L = MustLoadWorld();
 	MapModel M;
 	Prepare(M, L.World);
-	const double Start = M.View().PixelsPerMetre;
-	const int Uk = L.World.FindRegion("uttarakhand");
-	M.ZoomTo(Uk, true);
-	HTS_CHECK(M.IsAnimating());
-	HTS_CHECK_EQ(M.ZoomedRegion(), Uk);
-	HTS_CHECK_NEAR(M.RegionAmount(), 0.0, 1e-12);
-	HTS_CHECK_NEAR(M.View().PixelsPerMetre, Start, 1e-15);
-	double Prev = Start, PrevAmount = 0.0;
-	const double End = M.ViewOfRegion(Uk).PixelsPerMetre;
+	M.SetView(M.ViewOfWorld());
+	HTS_CHECK_NEAR(M.Zoom(), 1.0, 1e-9);
+	const MapView V = M.View();
+	Bounds2 B;
+	for (const MapRing& R : M.Rings)
+		if (R.Neighbour < 0)
+			for (const Vec2& P : R.Levels[0].Points)
+			{
+				const Vec2 S = V.ToScreen(P);
+				HTS_CHECK(InRect(S));
+				B.Add(S);
+			}
+	HTS_CHECK(B.Size().Y > RectSize.Y * 0.85 || B.Size().X > RectSize.X * 0.85);
+	HTS_CHECK_NEAR(B.Centre().Y, RectMin.Y + RectSize.Y / 2, RectSize.Y * 0.08);
+	for (const std::array<Vec2, 4>& Q : M.RegionQuads)
+		for (const Vec2& P : Q) HTS_CHECK(InRect(V.ToScreen(P)));
+	// north is up on the screen
+	HTS_CHECK(M.ToScreen(LatLon{ 30.0, 78.0 }).Y < M.ToScreen(LatLon{ 10.0, 78.0 }).Y);
+	HTS_CHECK(M.ToScreen(LatLon{ 20.0, 90.0 }).X > M.ToScreen(LatLon{ 20.0, 72.0 }).X);
+	// there is no zooming out beyond it
+	M.ZoomAt(RectMin + RectSize * 0.5, 0.2);
+	HTS_CHECK_NEAR(M.Zoom(), 1.0, 1e-9);
+}
+
+HTS_TEST(Model_ZoomingKeepsThePointUnderTheMouse)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	std::mt19937_64 Rng(HtsTest::G.Seed);
+	std::uniform_real_distribution<double> Ux(RectMin.X + 200, RectMin.X + RectSize.X - 200), Uy(RectMin.Y + 150, RectMin.Y + RectSize.Y - 150), Uf(0.8, 1.25);
+	for (int I = 0; I < 300 * HtsTest::G.Scale; ++I)
+	{
+		M.SetView(M.ViewHome());
+		const Vec2 Mouse(Ux(Rng), Uy(Rng));
+		const Vec2 Under = M.View().ToPlane(Mouse);
+		M.ZoomAt(Mouse, Uf(Rng));
+		const Vec2 Back = M.View().ToScreen(Under);
+		HTS_CHECK_NEAR(Back.X, Mouse.X, 1e-6);
+		HTS_CHECK_NEAR(Back.Y, Mouse.Y, 1e-6);
+	}
+	// the limits: all of India at the least, 40 times that at the most
+	M.SetView(M.ViewHome());
+	for (int I = 0; I < 60; ++I) M.ZoomAt(RectMin + RectSize * 0.5, 1.5);
+	HTS_CHECK_NEAR(M.Zoom(), MapModel::MaxZoom, 1e-6);
+	for (int I = 0; I < 60; ++I) M.ZoomAt(RectMin + RectSize * 0.5, 0.5);
+	HTS_CHECK_NEAR(M.Zoom(), 1.0, 1e-9);
+}
+
+HTS_TEST(Model_DraggingMovesTheMapWithTheMouse)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	const Vec2 Mouse(RectMin.X + 700, RectMin.Y + 400);
+	const Vec2 Under = M.View().ToPlane(Mouse);
+	M.Pan(Vec2(30.0, -20.0));
+	const Vec2 Now = M.View().ToScreen(Under);
+	HTS_CHECK_NEAR(Now.X, Mouse.X + 30.0, 1e-6);   // the map follows the mouse
+	HTS_CHECK_NEAR(Now.Y, Mouse.Y - 20.0, 1e-6);
+	HTS_CHECK(!M.IsHome());
+	// far to the south: the map can be moved over all of India, never away from it
+	for (int I = 0; I < 200; ++I) M.Pan(Vec2(0.0, -400.0));
+	Bounds2 Land;   // India and the region squares: the middle of the map never leaves them
+	for (const MapRing& R : M.Rings)
+		if (R.Neighbour < 0)
+		{
+			Land.Add(R.Box.Min);
+			Land.Add(R.Box.Max);
+		}
+	for (const std::array<Vec2, 4>& Q : M.RegionQuads)
+		for (const Vec2& P : Q) Land.Add(P);
+	const Vec2 Centre = M.View().ToPlane(RectMin + RectSize * 0.5);
+	HTS_CHECK(Centre.Y >= Land.Min.Y - 1e-6);
+	HTS_CHECK(M.ToScreen(LatLon{ 8.0883, 77.5385 }).Y < RectMin.Y + RectSize.Y);   // Kanyakumari has come into view
+	for (int I = 0; I < 400; ++I) M.Pan(Vec2(-900.0, 0.0));
+	const Vec2 East = M.View().ToPlane(RectMin + RectSize * 0.5);
+	HTS_CHECK(East.X <= Land.Max.X + 1e-6);   // it stops over the east, it does not run off
+	for (int I = 0; I < 400; ++I) M.Pan(Vec2(900.0, 0.0));
+	HTS_CHECK(M.View().ToPlane(RectMin + RectSize * 0.5).X >= Land.Min.X - 1e-6);
+	// back home
+	M.SetView(M.ViewHome());
+	HTS_CHECK(M.IsHome());
+}
+
+HTS_TEST(Model_TheViewGlidesAndArrives)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	const MapView Home = M.View();
+	const MapView World = M.ViewOfWorld();
+	M.GlideTo(World);
+	HTS_CHECK(M.IsGliding());
+	HTS_CHECK_NEAR(M.View().PixelsPerMetre, Home.PixelsPerMetre, 1e-15);
+	double Prev = Home.PixelsPerMetre;
 	int Steps = 0;
-	while (M.IsAnimating() && Steps < 200)
+	while (M.IsGliding() && Steps < 200)
 	{
 		M.Update(1.0 / 60.0);
 		++Steps;
 		const double S = M.View().PixelsPerMetre;
-		HTS_CHECK_MSG(S >= Prev - 1e-15 && S <= End * (1 + 1e-12), "the zoom overshoots or turns back");
-		HTS_CHECK(M.RegionAmount() >= PrevAmount - 1e-12);
+		HTS_CHECK_MSG(S <= Prev + 1e-15 && S >= World.PixelsPerMetre * (1 - 1e-12), "the glide overshoots or turns back");
 		Prev = S;
-		PrevAmount = M.RegionAmount();
 	}
-	HTS_CHECK_MSG(Steps >= 40 && Steps <= 44, "the glide of 0.7 s takes about 42 frames at 60 per second, took " + std::to_string(Steps));
-	HTS_CHECK(!M.IsAnimating());
-	HTS_CHECK_NEAR(M.View().PixelsPerMetre, End, End * 1e-12);
-	HTS_CHECK_NEAR(M.RegionAmount(), 1.0, 1e-12);
-
-	// and back
-	M.ZoomTo(-1, true);
-	HTS_CHECK(M.IsAnimating());
-	HTS_CHECK_NEAR(M.RegionAmount(), 1.0, 1e-12);
-	M.Update(10.0);   // one long frame arrives at once
-	HTS_CHECK(!M.IsAnimating());
-	HTS_CHECK_NEAR(M.View().PixelsPerMetre, Start, Start * 1e-12);
-	HTS_CHECK_NEAR(M.RegionAmount(), 0.0, 1e-12);
-
-	// asking for the view that is already shown does nothing
-	M.ZoomTo(-1, true);
-	HTS_CHECK(!M.IsAnimating());
-	// changing the target in the middle of a glide starts from where the view is
-	M.ZoomTo(Uk, true);
+	HTS_CHECK_MSG(Steps >= 40 && Steps <= 44, "the glide of 0.7 s takes about 42 frames, took " + std::to_string(Steps));
+	HTS_CHECK_NEAR(M.Zoom(), 1.0, 1e-9);
+	HTS_CHECK(!M.IsGliding());
+	// and home again, in one long frame
+	M.GlideTo(M.ViewHome());
+	M.Update(10.0);
+	HTS_CHECK(M.IsHome());
+	// the hand takes over from a glide where the view is
+	M.GlideTo(World);
 	M.Update(0.3);
 	const double Mid = M.View().PixelsPerMetre;
-	M.ZoomTo(-1, true);
+	M.Pan(Vec2(10, 10));
+	HTS_CHECK(!M.IsGliding());
 	HTS_CHECK_NEAR(M.View().PixelsPerMetre, Mid, Mid * 1e-12);
+	// a jump
+	M.GlideTo(World, false);
+	HTS_CHECK(!M.IsGliding());
+	HTS_CHECK_NEAR(M.Zoom(), 1.0, 1e-9);
+}
+
+HTS_TEST(Model_PinsFanOutWithoutOverlap)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	const std::vector<PinCard> Pins = M.LayoutPins();
+	HTS_REQUIRE(Pins.size() == 3);
+	for (size_t I = 0; I < Pins.size(); ++I)
+	{
+		const PinCard& P = Pins[I];
+		HTS_CHECK(P.CardMin.X >= RectMin.X && P.CardMin.X + P.CardSize.X <= RectMin.X + RectSize.X);
+		HTS_CHECK(P.CardMin.Y >= RectMin.Y && P.CardMin.Y + P.CardSize.Y <= RectMin.Y + RectSize.Y);
+		HTS_CHECK_NEAR(P.LeaderEnd.Y, P.CardMin.Y + P.CardSize.Y / 2, 1e-9);
+		for (size_t J = I + 1; J < Pins.size(); ++J) HTS_CHECK_MSG(!CardsOverlap(P, Pins[J]), "two pin cards overlap");
+	}
+	// the three cards stand in one column beside the cluster of towns, with a line to each dot
+	HTS_CHECK_NEAR(Pins[0].CardMin.X, Pins[1].CardMin.X, 1e-9);
+	HTS_CHECK_NEAR(Pins[1].CardMin.X, Pins[2].CardMin.X, 1e-9);
+	for (const PinCard& P : Pins) HTS_CHECK(P.CardMin.X >= P.Dot.X + 18.0 - 1e-9);
+	// north to south: the card of the northern town is above the card of the southern town
+	const auto Above = [&](const char* A, const char* B)
+	{
+		const PinCard *Pa = nullptr, *Pb = nullptr;
+		for (const PinCard& P : Pins)
+		{
+			if (L.World.Areas[static_cast<size_t>(P.Area)].Id == A) Pa = &P;
+			if (L.World.Areas[static_cast<size_t>(P.Area)].Id == B) Pb = &P;
+		}
+		return Pa && Pb && Pa->CardMin.Y < Pb->CardMin.Y;
+	};
+	HTS_CHECK(Above("almora", "nainital"));
+	HTS_CHECK(Above("nainital", "haldwani"));
+	// close up the towns are far apart and every card sits right beside its town
+	MapView Close = M.ViewHome();
+	Close.PixelsPerMetre = M.ViewOfWorld().PixelsPerMetre * 30.0;
+	M.SetView(Close);
+	for (const PinCard& P : M.LayoutPins())
+	{
+		HTS_CHECK_NEAR(P.CardMin.Y, P.Dot.Y - Card.Y / 2, 1e-9);
+		HTS_CHECK(P.CardMin.X > P.Dot.X);
+	}
+	// away from the towns there are no pins
+	MapView South = M.ViewHome();
+	South.Centre = M.ViewOfWorld().Centre + Vec2(0.0, -1.0e6);
+	South.PixelsPerMetre = M.ViewOfWorld().PixelsPerMetre * 6.0;
+	M.SetView(South);
+	HTS_CHECK(M.LayoutPins().empty());
+}
+
+HTS_TEST(Model_PinCardsAreKeptInsideAndApart)
+{
+	// six towns on top of each other, a pin near the right edge, a pin at the bottom: whatever the crowd, cards stay apart and in the rectangle
+	std::vector<LatLon> Towns;
+	for (int I = 0; I < 6; ++I) Towns.push_back(LatLon{ 29.40 + 0.01 * I, 79.46 + 0.004 * I });
+	const WorldMap W = MiniWorld(Towns);
+	MapModel M;
+	Prepare(M, W);
+	std::vector<PinCard> Pins = M.LayoutPins();
+	HTS_REQUIRE(Pins.size() == 6);
+	for (size_t I = 0; I < Pins.size(); ++I)
+	{
+		HTS_CHECK(Pins[I].CardMin.Y >= RectMin.Y && Pins[I].CardMin.Y + Pins[I].CardSize.Y <= RectMin.Y + RectSize.Y);
+		for (size_t J = I + 1; J < Pins.size(); ++J) HTS_CHECK(!CardsOverlap(Pins[I], Pins[J]));
+	}
+	// the cluster moved to the right edge of the rectangle: the cards go to the left of their dots
+	MapView V = M.View();
+	V.Centre = V.Centre - Vec2(RectSize.X * 0.46 / V.PixelsPerMetre, 0.0);   // the towns appear near the right edge
+	M.SetView(V);
+	Pins = M.LayoutPins();
+	HTS_REQUIRE(!Pins.empty());
+	for (const PinCard& P : Pins)
+	{
+		HTS_CHECK(P.CardMin.X + P.CardSize.X <= RectMin.X + RectSize.X);
+		HTS_CHECK(P.CardMin.X < P.Dot.X);   // on the left
+		HTS_CHECK_NEAR(P.LeaderEnd.X, P.CardMin.X + P.CardSize.X, 1e-9);
+	}
+	for (size_t I = 0; I < Pins.size(); ++I)
+		for (size_t J = I + 1; J < Pins.size(); ++J) HTS_CHECK(!CardsOverlap(Pins[I], Pins[J]));
+	// a stack that is taller than the rectangle is still laid out from the top without moving the cards over each other
+	MapModel Small;
+	Small.Init(W);
+	Small.SetMapRect(Vec2(0, 0), Vec2(900, 200));
+	Small.SetCardSize(Card);
+	const std::vector<PinCard> Tall = Small.LayoutPins();
+	for (size_t I = 0; I < Tall.size(); ++I)
+		for (size_t J = I + 1; J < Tall.size(); ++J) HTS_CHECK(!CardsOverlap(Tall[I], Tall[J]));
 }
 
 HTS_TEST(Model_WhatIsUnderTheMouse)
@@ -157,71 +312,82 @@ HTS_TEST(Model_WhatIsUnderTheMouse)
 	const LoadedWorld L = MustLoadWorld();
 	MapModel M;
 	Prepare(M, L.World);
-	const MapView V = M.View();
-	// at the whole of India a click on the middle of a square finds that region
-	for (size_t I = 0; I < L.World.Regions.size(); ++I)
+	const std::vector<PinCard> Pins = M.LayoutPins();
+	HTS_REQUIRE(Pins.size() == 3);
+	for (const PinCard& P : Pins)
 	{
-		const Hit H = M.HitTest(V.ToScreen(M.RegionCentres[I]));
-		HTS_CHECK_MSG(H.Kind == HitKind::Region && H.Index == static_cast<int>(I), "the middle of region " + L.World.Regions[I].Id + " finds something else");
+		Hit H = M.HitTest(P.Dot);
+		HTS_CHECK_MSG(H.Kind == HitKind::Area && H.Index == P.Area, "the dot of a town does not find its town");
+		H = M.HitTest(P.CardMin + P.CardSize * 0.5);
+		HTS_CHECK_MSG(H.Kind == HitKind::Area && H.Index == P.Area, "a card does not find its town");
 	}
-	// Mumbai is in no region, a corner of the map neither
+	// outside the map rectangle (the side panel) nothing is hit; Mumbai is in no region and no pin
+	HTS_CHECK(M.HitTest(Vec2(RectMin.X + RectSize.X + 50, RectMin.Y + 100)).Kind == HitKind::None);
+	HTS_CHECK(M.HitTest(Vec2(5, 5)).Kind == HitKind::None);
+	MapView World = M.ViewOfWorld();
+	M.SetView(World);
 	HTS_CHECK(M.HitTest(M.ToScreen(LatLon{ 19.0760, 72.8777 })).Kind == HitKind::None);
-	HTS_CHECK(M.HitTest(Vec2(RectMin.X + 2, RectMin.Y + 2)).Kind == HitKind::None);
-	// where two squares overlap the nearer middle wins
-	const int Uk = L.World.FindRegion("uttarakhand"), Him = L.World.FindRegion("himachal");
-	const Vec2 InBoth = (M.RegionCentres[static_cast<size_t>(Uk)] + M.RegionCentres[static_cast<size_t>(Him)]) * 0.5;
-	const Vec2 NearUk = M.RegionCentres[static_cast<size_t>(Uk)] + (InBoth - M.RegionCentres[static_cast<size_t>(Uk)]) * 0.6;   // 60 % of the way: nearer to Uttarakhand
-	const Hit Overlap = M.HitTest(V.ToScreen(NearUk));
-	HTS_CHECK_EQ(Overlap.Index, Uk);
-	// start areas cannot be hit at the whole of India
-	for (size_t I = 0; I < L.World.Areas.size(); ++I) HTS_CHECK(M.HitTest(V.ToScreen(M.AreaPoints[I])).Kind != HitKind::Area);
+	// the squares: a point inside Himachal and outside every card finds Himachal, one in the overlap of two squares finds the nearer middle
+	const int Him = L.World.FindRegion("himachal"), Uk = L.World.FindRegion("uttarakhand");
+	HTS_REQUIRE(Him >= 0 && Uk >= 0);
+	const std::vector<PinCard> Far = M.LayoutPins();
+	auto Clear = [&](const Vec2& P)
+	{
+		for (const PinCard& C : Far)
+			if ((C.Dot - P).Size() < 40.0 || (P.X >= C.CardMin.X - 4 && P.X <= C.CardMin.X + C.CardSize.X + 4 && P.Y >= C.CardMin.Y - 4 && P.Y <= C.CardMin.Y + C.CardSize.Y + 4)) return false;
+		return true;
+	};
+	const Vec2 HimMiddle = World.ToScreen(M.RegionCentres[static_cast<size_t>(Him)]);
+	HTS_REQUIRE(Clear(HimMiddle));
+	HTS_CHECK(M.HitTest(HimMiddle) == (Hit{ HitKind::Region, Him }));
+	const Vec2 Overlap = World.ToScreen((M.RegionCentres[static_cast<size_t>(Uk)] * 0.4 + M.RegionCentres[static_cast<size_t>(Him)] * 0.6));
+	if (Clear(Overlap)) HTS_CHECK(M.HitTest(Overlap).Index == Him);
 	// nothing is hit while the view glides
-	M.ZoomTo(Uk, true);
+	M.GlideTo(M.ViewHome());
 	M.Update(0.1);
-	HTS_CHECK(M.HitTest(M.View().ToScreen(M.RegionCentres[static_cast<size_t>(Uk)])).Kind == HitKind::None);
+	HTS_CHECK(M.HitTest(M.LayoutPins().empty() ? Vec2(100, 100) : M.LayoutPins()[0].Dot).Kind == HitKind::None);
 }
 
-HTS_TEST(Model_StartAreaMarkersAreFoundInARegion)
+HTS_TEST(Model_DetailComesWithTheZoom)
 {
 	const LoadedWorld L = MustLoadWorld();
 	MapModel M;
 	Prepare(M, L.World);
-	const int Uk = L.World.FindRegion("uttarakhand");
-	M.ZoomTo(Uk, false);
-	const MapView V = M.View();
-	for (size_t I = 0; I < L.World.Areas.size(); ++I)
+	M.SetView(M.ViewOfWorld());
+	HTS_CHECK_NEAR(M.DetailAmount(), 0.0, 1e-12);
+	double Prev = 0.0;
+	for (int I = 0; I < 40; ++I)
 	{
-		const Vec2 At = V.ToScreen(M.AreaPoints[I]);
-		const Hit H = M.HitTest(At);
-		HTS_CHECK_MSG(H.Kind == HitKind::Area && H.Index == static_cast<int>(I), "the marker of " + L.World.Areas[I].Id + " is not found at its own spot");
-		HTS_CHECK(M.HitTest(At + Vec2(8, 8)).Index == static_cast<int>(I) || M.HitTest(At + Vec2(8, 8)).Kind == HitKind::Area);   // a marker is about 16 px wide
-		const Hit Far = M.HitTest(At + Vec2(60, 0));
-		HTS_CHECK(Far.Kind != HitKind::Area || Far.Index != static_cast<int>(I));
+		M.ZoomAt(RectMin + RectSize * 0.5, 1.15);
+		HTS_CHECK(M.DetailAmount() >= Prev - 1e-12);
+		Prev = M.DetailAmount();
 	}
-	// empty ground inside the square finds nothing, the squares of other regions are not clickable any more
-	HTS_CHECK(M.HitTest(Vec2(RectMin.X + 5, RectMin.Y + 5)).Kind == HitKind::None);
-	HTS_CHECK(M.HitTest(V.ToScreen(M.RegionCentres[static_cast<size_t>(L.World.FindRegion("himachal"))])).Kind == HitKind::None);
+	HTS_CHECK_NEAR(M.DetailAmount(), 1.0, 1e-12);
+	M.SetView(M.ViewHome());
+	HTS_CHECK(M.DetailAmount() > 0.05 && M.DetailAmount() < 0.95);   // the small towns are on their way in at the home view
 }
 
-HTS_TEST(Model_TheMapAreaCanChange)
+HTS_TEST(Model_TheMapRectCanChange)
 {
 	const LoadedWorld L = MustLoadWorld();
 	MapModel M;
 	Prepare(M, L.World);
 	const double Before = M.View().PixelsPerMetre;
-	M.SetMapRect(Vec2(0, 0), Vec2(800, 450));   // a smaller window
-	const double After = M.View().PixelsPerMetre;
-	HTS_CHECK(After < Before * 0.6);
-	const MapView V = M.View();
-	for (const std::vector<Vec2>& Ring : M.OutlineRings)
-		for (const Vec2& P : Ring)
-		{
-			const Vec2 S = V.ToScreen(P);
-			HTS_CHECK(S.X >= 0 && S.X <= 800 && S.Y >= 0 && S.Y <= 450);
-		}
+	// untouched: the map opens the way it opens in the new rectangle
+	M.SetMapRect(Vec2(0, 0), Vec2(900, 520));
+	HTS_CHECK(M.IsHome());
+	HTS_CHECK_NEAR(M.View().ScreenCentre.X, 450.0, 1e-9);
+	HTS_CHECK(M.View().PixelsPerMetre < Before);
+	for (size_t I = 0; I < 3; ++I) HTS_CHECK(M.View().ToScreen(M.AreaPoints[I]).X > 0 && M.View().ToScreen(M.AreaPoints[I]).X < 900);
+	// moved by the player: the view keeps what it shows
+	M.Pan(Vec2(40, 10));
+	const Vec2 Plane = M.View().ToPlane(Vec2(450, 260));
+	M.SetMapRect(Vec2(0, 0), Vec2(1200, 700));
+	HTS_CHECK_NEAR(M.View().ScreenCentre.X, 600.0, 1e-9);
+	HTS_CHECK_NEAR(M.View().ToPlane(Vec2(600, 350)).X, Plane.X, 1.0);
 }
 
-HTS_TEST(Model_AreaPointsAreTheProjectedLatLon)
+HTS_TEST(Model_PinsAreTheProjectedTowns)
 {
 	const LoadedWorld L = MustLoadWorld();
 	MapModel M;
@@ -231,14 +397,9 @@ HTS_TEST(Model_AreaPointsAreTheProjectedLatLon)
 		const Vec2 P = L.World.Projection.Forward(L.World.Areas[I].Pos);
 		HTS_CHECK_NEAR(M.AreaPoints[I].X, P.X, 1e-6);
 		HTS_CHECK_NEAR(M.AreaPoints[I].Y, P.Y, 1e-6);
-		// and back: the plane point is the latitude / longitude of the spot (and, through the game frame, its x / y)
 		const LatLon Back = L.World.Projection.Inverse(M.AreaPoints[I]);
 		HTS_CHECK_NEAR(Back.Lat, L.World.Areas[I].Pos.Lat, 1e-9);
 		HTS_CHECK_NEAR(Back.Lon, L.World.Areas[I].Pos.Lon, 1e-9);
-		const Region& R = L.World.Regions[static_cast<size_t>(L.World.FindRegion(L.World.Areas[I].Region))];
-		const Vec2 Game = R.Frame.ToGame(Back);
-		HTS_CHECK_NEAR(Game.X, L.World.Areas[I].X, 0.01);   // latitude and longitude are stored to 1e-6 degree: 0.006 game m
-		HTS_CHECK_NEAR(Game.Y, L.World.Areas[I].Y, 0.01);
 	}
 	for (size_t I = 0; I < L.World.Cities.size(); ++I) HTS_CHECK_NEAR(M.CityPoints[I].X, L.World.Projection.Forward(L.World.Cities[I].Pos).X, 1e-6);
 }

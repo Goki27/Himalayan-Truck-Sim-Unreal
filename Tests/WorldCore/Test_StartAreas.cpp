@@ -34,7 +34,7 @@ namespace
 		StretchResult Res;
 	};
 
-	std::vector<Candidate> FindCandidates(const RoadNet& Net, const RegionFrame& F, const LatLon& Anchor, double Radius, int MaxClass, bool bMainOnly, const StretchLimits& Limits, double Separation, size_t Count)
+	std::vector<Candidate> FindCandidates(const RoadNet& Net, const RegionFrame& F, const LatLon& Anchor, double Radius, int MaxClass, bool bMainOnly, const StretchLimits& Limits, double Separation, size_t Count, bool bRankByQuality = false)
 	{
 		const Vec2 A = F.ToGame(Anchor);
 		std::vector<Candidate> All;
@@ -60,7 +60,12 @@ namespace
 				if (C.Res.bOk) All.push_back(C);
 			}
 		}
-		std::sort(All.begin(), All.end(), [](const Candidate& L, const Candidate& R) { return L.Dist < R.Dist; });
+		// nearest first, or (rank=quality) the best stretch first: distance to the anchor in 25 m steps against 4 degrees of turn, 3 % of grade, a pad closer than 12 m, another road closer than 8 m
+		auto Cost = [bRankByQuality](const Candidate& C) {
+			if (!bRankByQuality) return C.Dist;
+			return C.Dist / 25.0 + C.Res.TurnDeg / 4.0 + C.Res.GradePct / 3.0 + std::max(0.0, 12.0 - C.Res.JunctionEdge) / 3.0 + std::max(0.0, 8.0 - C.Res.OtherRoad) / 2.0;
+		};
+		std::sort(All.begin(), All.end(), [&Cost](const Candidate& L, const Candidate& R) { return Cost(L) < Cost(R); });
 		std::vector<Candidate> Picked;
 		for (const Candidate& C : All)
 		{
@@ -80,7 +85,7 @@ namespace
 }
 
 /**
- * Finds spawn spots for a start area: --filter Debug_PickStart --set anchor=29.22,79.51 [--set toward=29.39,79.45] [--set radius=700] [--set cls=1] [--set net=...] [--set frame=29.95,79.3] [--set count=8] [--set hill=1] [--set half=25] [--set turn=5] [--set grade=3] [--set junction=14] [--set other=10] [--set width=6.5]
+ * Finds spawn spots for a start area: --filter Debug_PickStart --set anchor=29.22,79.51 [--set toward=29.39,79.45] [--set radius=700] [--set cls=1] [--set net=...] [--set frame=29.95,79.3] [--set count=8] [--set spot=flat|town|hill] [--set rank=quality] [--set half=25] [--set turn=5] [--set grade=3] [--set junction=14] [--set other=10] [--set width=6.5]
  * radius is in game metres around the anchor (1 km real = 52.6 game m), cls the largest road class (0 NH, 1 SH, 2 MDR, 3 ODR), toward the place the truck should face. Prints a JSON line per spot for world_map.json.
  */
 HTS_TEST(Debug_PickStart)
@@ -96,7 +101,7 @@ HTS_TEST(Debug_PickStart)
 	if (!ReadWholeFile(Path, Text)) { std::printf("    cannot read %s\n", Path.c_str()); return; }
 	RoadNet Net;
 	HTS_REQUIRE(Net.Load(Text, Error));
-	StretchLimits Limits = HtsTest::Setting("hill") == "1" ? StretchLimits::Hill() : StretchLimits::Flat();
+	StretchLimits Limits = StretchLimits::ForSpot(HtsTest::Setting("spot", HtsTest::Setting("hill") == "1" ? "hill" : "flat"));
 	if (!HtsTest::Setting("half").empty()) Limits.Half = std::atof(HtsTest::Setting("half").c_str());
 	if (!HtsTest::Setting("turn").empty()) Limits.MaxTurnDeg = std::atof(HtsTest::Setting("turn").c_str());
 	if (!HtsTest::Setting("grade").empty()) Limits.MaxGradePct = std::atof(HtsTest::Setting("grade").c_str());
@@ -104,7 +109,7 @@ HTS_TEST(Debug_PickStart)
 	if (!HtsTest::Setting("other").empty()) Limits.OtherRoadClear = std::atof(HtsTest::Setting("other").c_str());
 	if (!HtsTest::Setting("width").empty()) Limits.MinWidth = std::atof(HtsTest::Setting("width").c_str());
 	const std::vector<Candidate> Found = FindCandidates(Net, F, Anchor, std::atof(HtsTest::Setting("radius", "700").c_str()), std::atoi(HtsTest::Setting("cls", "1").c_str()), true, Limits, 150.0,
-		static_cast<size_t>(std::atoi(HtsTest::Setting("count", "8").c_str())));
+		static_cast<size_t>(std::atoi(HtsTest::Setting("count", "8").c_str())), HtsTest::Setting("rank") == "quality");
 	std::printf("    %zu spots near (%.4f, %.4f) = game (%.0f, %.0f), main component %d of %zu (%.0f km game)\n", Found.size(), Anchor.Lat, Anchor.Lon, F.ToGame(Anchor).X, F.ToGame(Anchor).Y, Net.Main, Net.CompKm.size(),
 		Net.Main >= 0 ? Net.CompKm[static_cast<size_t>(Net.Main)] : 0.0);
 	for (const Candidate& C : Found)
@@ -171,9 +176,11 @@ HTS_TEST(StartAreas_LieOnTheRealRoads)
 		HTS_CHECK_MSG(std::fabs(Side - Road.LaneOffset()) < 0.35, Who + "the spot is " + HtsTest::Show(Side) + " m left of the centre line, the lane is at " + HtsTest::Show(Road.LaneOffset()));
 		HTS_CHECK_MSG(std::fabs(R.Z - A.Z) < 0.35, Who + "height " + HtsTest::Show(A.Z) + " but the road is at " + HtsTest::Show(R.Z));
 		// level, straight, no junction
-		const StretchLimits Limits = A.Spot == "hill" ? StretchLimits::Hill() : StretchLimits::Flat();
+		const StretchLimits Limits = StretchLimits::ForSpot(A.Spot);
 		const StretchResult S = EvaluateStretch(Net, R.Road, R.S, Limits);
 		HTS_CHECK_MSG(S.bOk, Who + "the stretch of road is not fit: " + S.Why);
+		const HtsWorld::Region& Reg = L.World.Regions[static_cast<size_t>(L.World.FindRegion(A.Region))];
+		HTS_CHECK_MSG(DistanceKm(A.Pos, Reg.Frame.ToLatLon(A.X, A.Y)) <= 4.0, Who + "the spot is more than 4 km from the town");
 	}
 	// no two start areas on top of each other
 	for (size_t I = 0; I < L.World.Areas.size(); ++I)

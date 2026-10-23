@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <set>
 
 #include "World/Core/HtsWorldJson.h"
@@ -83,11 +84,13 @@ namespace HtsWorld
 			return true;
 		}
 
-		bool DataIsIndia(const Json& Feature)
+		/** The box (longitude, latitude) of the outer rings: enough for "this looks like India". */
+		Bounds2 DataLonLatBox(const std::vector<Polygon>& Polys)
 		{
-			const Json* Props = Feature.Find("properties");
-			if (!Props || !Props->IsObject()) return false;
-			return Props->StringOr("ADM0_A3") == "IND" || Props->StringOr("ISO_A3") == "IND";
+			Bounds2 B;
+			for (const Polygon& P : Polys)
+				for (const LatLon& L : P.Outer) B.Add(Vec2(L.Lon, L.Lat));
+			return B;
 		}
 	}
 
@@ -125,21 +128,24 @@ namespace HtsWorld
 			Out.Projection = Lcc(P->NumberOr("lat0", 24.0), P->NumberOr("lon0", 80.0), P->NumberOr("lat1", 12.472955), P->NumberOr("lat2", 35.172805));
 
 		const Json* OutlineJ = Root.Find("outline");
-		if (!OutlineJ || !OutlineJ->IsObject()) Problems.push_back("outline is missing");
+		if (!OutlineJ || !OutlineJ->IsObject() || OutlineJ->StringOr("file").empty()) Problems.push_back("outline.file is missing (the GeoJSON with India and its neighbours)");
 		else
 		{
-			Out.OutlineSource = OutlineJ->StringOr("source", "PLACEHOLDER");
+			Out.OutlineSource = OutlineJ->StringOr("source");
 			Out.OutlineFile = OutlineJ->StringOr("file");
-			Out.bPlaceholderOutline = Out.OutlineSource == "PLACEHOLDER";
-			const Json* Rings = OutlineJ->Find("polygons");
-			if (!Rings || !Rings->IsArray()) Problems.push_back("outline.polygons is missing");
-			else
-				for (const Json& R : Rings->Items)
-				{
-					Polygon P;
-					if (!DataReadRing(R, P.Outer)) Problems.push_back("outline.polygons holds something that is not a ring of [lon, lat]");
-					else Out.Outline.push_back(std::move(P));
-				}
+			Out.OutlineCountry = OutlineJ->StringOr("country", "India");
+			Out.OutlineCredit = OutlineJ->StringOr("credit");
+			if (const Json* N = OutlineJ->Find("neighbours"))
+				for (const Json& Name : N->Items)
+					if (Name.IsString()) Out.NeighbourNames.push_back(Name.Text);
+		}
+		if (const Json* Credits = Root.Find("credits"))
+			for (const Json& C : Credits->Items)
+				if (C.IsString()) Out.Credits.push_back(C.Text);
+		if (const Json* Home = Root.Find("home"))
+		{
+			Out.Home.Region = Home->StringOr("region");
+			Out.Home.Zoom = Home->NumberOr("zoom", 1.0);
 		}
 
 		if (const Json* Cities = Root.Find("cities"))
@@ -181,6 +187,7 @@ namespace HtsWorld
 				Item.Id = A.StringOr("id");
 				Item.Name = A.StringOr("name");
 				Item.Blurb = A.StringOr("blurb");
+				Item.Drive = A.StringOr("drive");
 				Item.Region = A.StringOr("region");
 				Item.Unlock = A.StringOr("unlock");
 				Item.Pos = LatLon{ A.NumberOr("lat", 0.0), A.NumberOr("lon", 0.0) };
@@ -205,7 +212,7 @@ namespace HtsWorld
 		return true;
 	}
 
-	bool LoadGeoJsonOutline(std::string_view Text, std::vector<Polygon>& Out, std::string& Error)
+	bool LoadGeoJsonCountries(std::string_view Text, const std::vector<std::string>& Names, std::vector<CountryPolygons>& Out, std::string& Error)
 	{
 		Out.clear();
 		Json Root;
@@ -215,69 +222,88 @@ namespace HtsWorld
 			Error = "GeoJSON: " + ParseError;
 			return false;
 		}
-		const std::string Type = Root.StringOr("type");
-		bool bOk = true;
-		if (Type == "FeatureCollection")
+		const Json* Features = Root.Find("features");
+		if (Root.StringOr("type") != "FeatureCollection" || !Features)
 		{
-			const Json* Features = Root.Find("features");
-			if (Features)
-				for (const Json& F : Features->Items)
-					if (DataIsIndia(F))
-					{
-						const Json* G = F.Find("geometry");
-						if (G) bOk = DataReadGeometry(*G, Out) && bOk;
-					}
-		}
-		else if (Type == "Feature")
-		{
-			if (const Json* G = Root.Find("geometry")) bOk = DataReadGeometry(*G, Out);
-		}
-		else bOk = DataReadGeometry(Root, Out);
-
-		if (!bOk)
-		{
-			Out.clear();
-			Error = "GeoJSON: a polygon of the outline cannot be read";
+			Error = "GeoJSON: not a FeatureCollection (the countries file of Natural Earth)";
 			return false;
 		}
-		if (Out.empty())
+		for (const std::string& Name : Names)
 		{
-			Error = "GeoJSON: no polygon of India found (a feature with ADM0_A3 or ISO_A3 IND)";
-			return false;
+			CountryPolygons Country;
+			Country.Name = Name;
+			bool bFound = false;
+			for (const Json& F : Features->Items)
+			{
+				const Json* Props = F.Find("properties");
+				if (!Props || !Props->IsObject()) continue;
+				std::string Admin = Props->StringOr("ADMIN");
+				if (Admin.empty()) Admin = Props->StringOr("NAME");
+				if (Admin != Name) continue;
+				bFound = true;
+				const Json* G = F.Find("geometry");
+				if (G && !DataReadGeometry(*G, Country.Polys))
+				{
+					Out.clear();
+					Error = "GeoJSON: a polygon of " + Name + " cannot be read";
+					return false;
+				}
+			}
+			if (!bFound || Country.Polys.empty())
+			{
+				Out.clear();
+				Error = "GeoJSON: no polygon of " + Name + " found (a feature whose ADMIN is " + Name + ")";
+				return false;
+			}
+			Out.push_back(std::move(Country));
 		}
 		return true;
 	}
 
-	bool ApplyOutlineFile(WorldMap& World, std::string_view GeoJsonText, std::string& Error)
+	bool LoadOutline(WorldMap& World, std::string_view GeoJsonText, std::string& Error)
 	{
-		std::vector<Polygon> Polys;
-		if (!LoadGeoJsonOutline(GeoJsonText, Polys, Error)) return false;
-		// a cheap plausibility check: the outline of India lies between 6 and 38 N and 67 and 98 E and the biggest piece is large
-		Bounds2 B;
-		for (const Polygon& P : Polys)
-			for (const LatLon& L : P.Outer) B.Add(Vec2(L.Lon, L.Lat));
+		std::vector<std::string> Names;
+		Names.push_back(World.OutlineCountry);
+		for (const std::string& N : World.NeighbourNames) Names.push_back(N);
+		std::vector<CountryPolygons> Countries;
+		if (!LoadGeoJsonCountries(GeoJsonText, Names, Countries, Error)) return false;
+		// a cheap plausibility check: the outline of India lies between 6 and 38 N and 67 and 98 E and spans more than 20 degrees each way
+		const Bounds2 B = DataLonLatBox(Countries[0].Polys);
 		if (!B.Valid() || B.Min.Y < 5.0 || B.Max.Y > 39.0 || B.Min.X < 66.0 || B.Max.X > 99.0 || B.Size().X < 20.0 || B.Size().Y < 20.0)
 		{
 			Error = "GeoJSON: the outline does not look like India (latitude 6-38 N, longitude 67-98 E)";
 			return false;
 		}
-		World.Outline = std::move(Polys);
-		World.bPlaceholderOutline = false;
-		World.OutlineSource = "GeoJSON " + World.OutlineFile;
+		World.Outline = std::move(Countries[0].Polys);
+		World.Neighbours.assign(std::make_move_iterator(Countries.begin() + 1), std::make_move_iterator(Countries.end()));
 		return true;
+	}
+
+	std::vector<std::string> ValidateOutline(const WorldMap& W)
+	{
+		std::vector<std::string> P;
+		if (W.Outline.empty()) P.push_back("the outline has no polygon");
+		auto CheckPolys = [&P](const std::vector<Polygon>& Polys, const std::string& Who)
+		{
+			for (const Polygon& Poly : Polys)
+			{
+				if (Poly.Outer.size() < 3) P.push_back(Who + ": a polygon has fewer than three points");
+				for (const LatLon& L : Poly.Outer)
+					if (!(L.Lat >= -90.0 && L.Lat <= 90.0 && L.Lon >= -180.0 && L.Lon <= 180.0)) { P.push_back(Who + ": a point is outside the globe"); break; }
+			}
+		};
+		CheckPolys(W.Outline, W.OutlineCountry);
+		for (const CountryPolygons& C : W.Neighbours) CheckPolys(C.Polys, C.Name);
+		return P;
 	}
 
 	std::vector<std::string> ValidateWorldMap(const WorldMap& W)
 	{
 		std::vector<std::string> P;
 		std::set<std::string> Seen;
-		if (W.Outline.empty()) P.push_back("the outline has no polygon");
-		for (const Polygon& Poly : W.Outline)
-		{
-			if (Poly.Outer.size() < 3) P.push_back("an outline polygon has fewer than three points");
-			for (const LatLon& L : Poly.Outer)
-				if (!(L.Lat >= -90.0 && L.Lat <= 90.0 && L.Lon >= -180.0 && L.Lon <= 180.0)) { P.push_back("an outline point is outside the globe"); break; }
-		}
+		if (W.OutlineFile.empty()) P.push_back("outline.file is empty");
+		if (!W.Home.Region.empty() && W.FindRegion(W.Home.Region) < 0) P.push_back("home names the unknown region " + W.Home.Region);
+		if (!(W.Home.Zoom >= 1.0 && W.Home.Zoom <= 20.0)) P.push_back("home.zoom must be between 1 (all of India) and 20");
 		for (const City& C : W.Cities)
 		{
 			if (C.Name.empty()) P.push_back("a city has no name");
@@ -308,9 +334,11 @@ namespace HtsWorld
 				continue;
 			}
 			const RegionFrame& F = W.Regions[static_cast<size_t>(RI)].Frame;
-			if (!F.Contains(A.X, A.Y)) P.push_back("start area " + A.Id + " lies outside the square of region " + A.Region);
-			const LatLon Ll = F.ToLatLon(A.X, A.Y);
-			if (std::fabs(Ll.Lat - A.Pos.Lat) > 2e-6 || std::fabs(Ll.Lon - A.Pos.Lon) > 2e-6) P.push_back("start area " + A.Id + ": lat / lon do not match its game x / y");
+			if (!F.Contains(A.X, A.Y)) P.push_back("start area " + A.Id + ": the spot lies outside the square of region " + A.Region);
+			const Vec2 Pin = F.ToGame(A.Pos);
+			if (!F.Contains(Pin.X, Pin.Y)) P.push_back("start area " + A.Id + ": the town lies outside the square of region " + A.Region);
+			const double Km = DistanceKm(A.Pos, F.ToLatLon(A.X, A.Y));
+			if (Km > MaxSpawnFromPinKm) P.push_back("start area " + A.Id + ": the spot is " + std::to_string(static_cast<int>(Km)) + " km from its town (at most " + std::to_string(static_cast<int>(MaxSpawnFromPinKm)) + ")");
 		}
 		return P;
 	}

@@ -17,6 +17,22 @@ namespace
 		return I;
 	}
 
+	/** The real world plus three start areas that open later (the game's three towns are open from the start): the rules of progress_rules.json are exercised on these. */
+	LoadedWorld WorldWithLockedAreas()
+	{
+		LoadedWorld L = MustLoadWorld(false);
+		const StartArea Template = L.World.Areas[0];
+		for (const auto& Spec : { std::pair<const char*, const char*>{ "test_terai", "terai_freight" }, { "test_hills", "kumaon_hills" }, { "test_far", "kumaon_far" } })
+		{
+			StartArea A = Template;
+			A.Id = Spec.first;
+			A.Name = Spec.first;
+			A.Unlock = Spec.second;
+			L.World.Areas.push_back(A);
+		}
+		return L;
+	}
+
 	const char* SmallRules()
 	{
 		return R"({"version":1,"stats":[{"id":"reputation","label":"Reputation"},{"id":"licence","label":"Licence level","start":1},{"id":"money","label":"Money","unit":"Rs","start":100}],
@@ -26,7 +42,7 @@ namespace
 
 HTS_TEST(Progress_RuleBookOfTheGameLoads)
 {
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = MustLoadWorld(false);
 	HTS_CHECK_EQ(L.Rules.Stats.size(), size_t(5));
 	HTS_REQUIRE(L.Rules.Find("open") != nullptr);
 	HTS_CHECK(L.Rules.Find("open")->All.empty());
@@ -100,12 +116,12 @@ HTS_TEST(Progress_MissingRequirementsAreSaidInPlainWords)
 
 HTS_TEST(Progress_StartAreasOpenAndCloseWithTheRules)
 {
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = WorldWithLockedAreas();
 	ProgressState S = L.Rules.NewState();
-	const int Hald = AreaIndex(L.World, "haldwani_kathgodam"), Deh = AreaIndex(L.World, "dehradun_rishikesh"), Tan = AreaIndex(L.World, "tanakpur_banbasa");
-	const int Kash = AreaIndex(L.World, "kashipur"), Ran = AreaIndex(L.World, "ranikhet");
-	// a new career: the three default areas are open, the others say what they need
-	for (const int I : { Hald, Deh, Tan })
+	const int Hald = AreaIndex(L.World, "haldwani"), Nai = AreaIndex(L.World, "nainital"), Alm = AreaIndex(L.World, "almora");
+	const int Kash = AreaIndex(L.World, "test_terai"), Ran = AreaIndex(L.World, "test_hills");
+	// a new career: the three towns are open, the others say what they need
+	for (const int I : { Hald, Nai, Alm })
 	{
 		const UnlockStatus St = AreaStatus(L.World, L.Rules, S, I);
 		HTS_CHECK(St.bUnlocked);
@@ -129,7 +145,7 @@ HTS_TEST(Progress_StartAreasOpenAndCloseWithTheRules)
 
 HTS_TEST(Progress_RegionsWithoutAMapSayComingLater)
 {
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = MustLoadWorld(false);
 	ProgressState S = L.Rules.NewState();
 	const int Uk = L.World.FindRegion("uttarakhand"), Him = L.World.FindRegion("himachal"), Lad = L.World.FindRegion("ladakh");
 	HTS_REQUIRE(Uk >= 0 && Him >= 0 && Lad >= 0);
@@ -158,10 +174,10 @@ HTS_TEST(Progress_RegionsWithoutAMapSayComingLater)
 
 HTS_TEST(Progress_AnAreaOfARegionWithoutAMapIsNotAvailable)
 {
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = MustLoadWorld(false);
 	WorldMap W = L.World;
 	ProgressState S = L.Rules.NewState();
-	const int A = AreaIndex(W, "haldwani_kathgodam");
+	const int A = AreaIndex(W, "haldwani");
 	W.Areas[static_cast<size_t>(A)].Region = "himachal";   // a start area in a region that is not built yet
 	const UnlockStatus St = AreaStatus(W, L.Rules, S, A);
 	HTS_CHECK(!St.bAvailable);
@@ -170,20 +186,20 @@ HTS_TEST(Progress_AnAreaOfARegionWithoutAMapIsNotAvailable)
 
 HTS_TEST(Progress_AnUnlockIsForGood)
 {
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = WorldWithLockedAreas();
 	ProgressState S = L.Rules.NewState();
-	const int Kash = AreaIndex(L.World, "kashipur");
+	const int Kash = AreaIndex(L.World, "test_terai");
 	HTS_CHECK(RefreshUnlocks(L.World, L.Rules, S).size() >= 1);   // the open regions and areas are remembered first
 	const size_t Known = S.Unlocked.size();
-	HTS_CHECK(S.IsUnlocked("haldwani_kathgodam"));
+	HTS_CHECK(S.IsUnlocked("haldwani"));
 	HTS_CHECK(S.IsUnlocked("uttarakhand"));
-	HTS_CHECK(!S.IsUnlocked("kashipur"));
+	HTS_CHECK(!S.IsUnlocked("test_terai"));
 	HTS_CHECK(RefreshUnlocks(L.World, L.Rules, S).empty());       // nothing new: nothing is reported twice
 
 	S.Stats["reputation"] = 120;
 	const std::vector<std::string> New = RefreshUnlocks(L.World, L.Rules, S);
 	HTS_REQUIRE(New.size() == 1);
-	HTS_CHECK_EQ(New[0], std::string("kashipur"));
+	HTS_CHECK_EQ(New[0], std::string("test_terai"));
 	HTS_CHECK_EQ(S.Unlocked.size(), Known + 1);
 
 	S.Stats["reputation"] = 0;   // reputation falls: the area stays open
@@ -193,12 +209,12 @@ HTS_TEST(Progress_AnUnlockIsForGood)
 
 HTS_TEST(Progress_AnAreaCanBeOpenedByHand)
 {
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = WorldWithLockedAreas();
 	ProgressState S = L.Rules.NewState();
-	const int Ran = AreaIndex(L.World, "ranikhet");
+	const int Ran = AreaIndex(L.World, "test_hills");
 	HTS_CHECK(!AreaStatus(L.World, L.Rules, S, Ran).bAvailable);
-	HTS_CHECK(S.AddUnlocked("ranikhet"));      // a story event, or the debug command
-	HTS_CHECK(!S.AddUnlocked("ranikhet"));     // the second time it is already there
+	HTS_CHECK(S.AddUnlocked("test_hills"));    // a story event, or the debug command
+	HTS_CHECK(!S.AddUnlocked("test_hills"));   // the second time it is already there
 	HTS_CHECK(AreaStatus(L.World, L.Rules, S, Ran).bAvailable);
 	HTS_CHECK_EQ(S.Unlocked.size(), size_t(1));
 }
@@ -215,7 +231,7 @@ HTS_TEST(Progress_SaveRoundTrip)
 			if (Rng() % 2) S.Stats[N] = (Rng() % 3 == 0) ? static_cast<double>(Rng() % 100000) : U(Rng);
 		const size_t Ids = Rng() % 6;
 		for (size_t I = 0; I < Ids; ++I) S.AddUnlocked(std::string(Names[Rng() % 8]) + std::to_string(Rng() % 4));
-		if (Rng() % 2) S.SelectedStart = "haldwani_kathgodam";
+		if (Rng() % 2) S.SelectedStart = "haldwani";
 		if (Rng() % 2) S.CurrentRegion = "uttarakhand";
 		S.bHasLastPosition = Rng() % 2 == 0;
 		if (S.bHasLastPosition)
@@ -243,7 +259,7 @@ HTS_TEST(Progress_SaveTextIsStable)
 	S.Stats["money"] = 25000;
 	S.AddUnlocked("a");
 	S.AddUnlocked("b");
-	S.SelectedStart = "haldwani_kathgodam";
+	S.SelectedStart = "haldwani";
 	S.CurrentRegion = "uttarakhand";
 	S.bHasLastPosition = true;
 	S.LastRegion = "uttarakhand";
@@ -252,7 +268,7 @@ HTS_TEST(Progress_SaveTextIsStable)
 	S.LastZ = 46;
 	S.LastYawDeg = -83;
 	HTS_CHECK_EQ(S.ToJson(),
-		std::string(R"({"version":1,"stats":{"licence":2,"money":25000,"reputation":150.5},"unlocked":["a","b"],"selected_start":"haldwani_kathgodam","current_region":"uttarakhand","last":{"region":"uttarakhand","x":1169.52,"y":4182.93,"z":46,"yaw":-83}})"));
+		std::string(R"({"version":1,"stats":{"licence":2,"money":25000,"reputation":150.5},"unlocked":["a","b"],"selected_start":"haldwani","current_region":"uttarakhand","last":{"region":"uttarakhand","x":1169.52,"y":4182.93,"z":46,"yaw":-83}})"));
 	// a career without a last position writes none
 	S.bHasLastPosition = false;
 	HTS_CHECK(S.ToJson().find("\"last\"") == std::string::npos);

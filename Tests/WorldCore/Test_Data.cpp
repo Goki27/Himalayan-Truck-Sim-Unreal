@@ -19,23 +19,44 @@ namespace
 		return false;
 	}
 
-	std::vector<Vec2> PlaneRing(const WorldMap& W, const Polygon& P)
+	/** India's rings on the plane of the map, made once for a test. */
+	struct IndiaPlane
 	{
-		std::vector<Vec2> R;
-		for (const LatLon& L : P.Outer) R.push_back(W.Projection.Forward(L));
-		return R;
-	}
-
-	/** Inside the outline, or within Km kilometres of it (the placeholder outline is coarse). */
-	bool InsideOrNear(const WorldMap& W, const LatLon& P, double Km)
-	{
-		const Vec2 Q = W.Projection.Forward(P);
-		for (const Polygon& Poly : W.Outline)
+		std::vector<std::vector<Vec2>> Rings;
+		explicit IndiaPlane(const WorldMap& W)
 		{
-			const std::vector<Vec2> R = PlaneRing(W, Poly);
-			if (PointInRing(R, Q) || DistanceToRing(R, Q) <= Km * 1000.0) return true;
+			for (const Polygon& P : W.Outline)
+			{
+				std::vector<Vec2> R;
+				for (const LatLon& L : P.Outer) R.push_back(W.Projection.Forward(L));
+				Rings.push_back(std::move(R));
+			}
 		}
-		return false;
+		bool Inside(const Vec2& P) const
+		{
+			for (const std::vector<Vec2>& R : Rings)
+				if (PointInRing(R, P)) return true;
+			return false;
+		}
+		/** Inside, or within Km kilometres of a coast or border. */
+		bool InsideOrNear(const Vec2& P, double Km) const
+		{
+			if (Inside(P)) return true;
+			for (const std::vector<Vec2>& R : Rings)
+				if (DistanceToRing(R, P) <= Km * 1000.0) return true;
+			return false;
+		}
+	};
+
+	/** A little Natural Earth style countries file: India (two polygons, the first with a hole), Nepal and a third country; the names are in ADMIN. Rings are [lon, lat]. */
+	const char* CountriesFile()
+	{
+		return R"({"type":"FeatureCollection","features":[
+		  {"type":"Feature","properties":{"ADMIN":"Nepal","ADM0_A3":"NPL"},"geometry":{"type":"Polygon","coordinates":[[[81,28],[88,28],[88,30],[81,30],[81,28]]]}},
+		  {"type":"Feature","properties":{"ADMIN":"India","ADM0_A3":"IND","ISO_A3":"IND","NAME":"India"},"geometry":{"type":"MultiPolygon","coordinates":[
+		     [[[68,8],[97,8],[97,37],[68,37],[68,8]],[[80,20],[82,20],[82,22],[80,22],[80,20]]],
+		     [[[92,11],[93,11],[93,13],[92,13],[92,11]]]]}},
+		  {"type":"Feature","properties":{"ADMIN":"Atlantis"},"geometry":{"type":"Polygon","coordinates":[[[70,40],[90,40],[90,45],[70,45],[70,40]]]}}]})";
 	}
 }
 
@@ -44,7 +65,6 @@ HTS_TEST(WorldData_FileLoadsAndHasWhatTheScreenNeeds)
 	const LoadedWorld L = MustLoadWorld();
 	const WorldMap& W = L.World;
 	HTS_CHECK(!W.Outline.empty());
-	HTS_CHECK(W.Outline[0].Outer.size() >= 60);   // a placeholder of about 60 points or more, or the real outline
 	size_t Tier1 = 0;
 	for (const City& C : W.Cities) Tier1 += C.Tier == 1 ? 1 : 0;
 	HTS_CHECK_MSG(Tier1 >= 45 && Tier1 <= 70, "about 50 major cities, got " + std::to_string(Tier1));
@@ -52,33 +72,35 @@ HTS_TEST(WorldData_FileLoadsAndHasWhatTheScreenNeeds)
 	for (const char* Id : { "uttarakhand", "himachal", "ladakh", "nepal_west" }) HTS_CHECK_MSG(W.FindRegion(Id) >= 0, std::string("region missing: ") + Id);
 	HTS_CHECK(W.Regions[static_cast<size_t>(W.FindRegion("uttarakhand"))].bPlayable);
 	for (const char* Id : { "himachal", "ladakh", "nepal_west" }) HTS_CHECK(!W.Regions[static_cast<size_t>(W.FindRegion(Id))].bPlayable);
-	// the three start areas of the producer's brief, open from the beginning, and some that unlock later
-	for (const char* Id : { "haldwani_kathgodam", "dehradun_rishikesh", "tanakpur_banbasa" })
+	// exactly the three towns of the producer, all open from the beginning, each with the line the pin shows
+	HTS_REQUIRE(W.Areas.size() == 3);
+	for (const char* Id : { "almora", "nainital", "haldwani" })
 	{
 		const int I = W.FindArea(Id);
 		HTS_REQUIRE(I >= 0);
-		HTS_CHECK_EQ(W.Areas[static_cast<size_t>(I)].Unlock, std::string("open"));
-		HTS_CHECK_EQ(W.Areas[static_cast<size_t>(I)].Region, std::string("uttarakhand"));
+		const StartArea& A = W.Areas[static_cast<size_t>(I)];
+		HTS_CHECK_EQ(A.Unlock, std::string("open"));
+		HTS_CHECK_EQ(A.Region, std::string("uttarakhand"));
+		HTS_CHECK_MSG(!A.Drive.empty() && A.Drive.size() < 80, "the pin of " + A.Name + " needs a short line about what you drive there");
+		HTS_CHECK(!A.Blurb.empty());
 	}
-	size_t Later = 0;
-	for (const StartArea& A : W.Areas) Later += A.Unlock != "open" ? 1 : 0;
-	HTS_CHECK(Later >= 3);
-	HTS_CHECK_EQ(W.bPlaceholderOutline, W.OutlineSource == "PLACEHOLDER");
+	HTS_CHECK_EQ(W.Home.Region, std::string("uttarakhand"));
+	HTS_CHECK(W.Home.Zoom >= 1.5 && W.Home.Zoom <= 5.0);   // slightly zoomed in
+	HTS_CHECK(!W.Credits.empty());
 }
 
 HTS_TEST(WorldData_HasNoProblems)
 {
 	const LoadedWorld L = MustLoadWorld();
-	const std::vector<std::string> A = ValidateWorldMap(L.World);
-	for (const std::string& P : A) HTS_FAIL(P);
-	const std::vector<std::string> B = ValidateRules(L.World, L.Rules);
-	for (const std::string& P : B) HTS_FAIL(P);
+	for (const std::string& P : ValidateWorldMap(L.World)) HTS_FAIL(P);
+	for (const std::string& P : ValidateOutline(L.World)) HTS_FAIL(P);
+	for (const std::string& P : ValidateRules(L.World, L.Rules)) HTS_FAIL(P);
 }
 
 HTS_TEST(WorldData_RegionsAreTheSquaresOfRegionsJson)
 {
 	// regions.json is the master of every region centre; the squares on the map follow it. When it changes this fails: Debug_PrintRegions prints the right lines.
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = MustLoadWorld(false);
 	Json Master;
 	std::string Error;
 	HTS_REQUIRE(ParseJson(MustReadProjectFile("Data/Regions/regions.json"), Master, Error));
@@ -131,21 +153,45 @@ HTS_TEST(Debug_PrintRegions)
 HTS_TEST(WorldData_CitiesAndStartAreasLieInIndia)
 {
 	const LoadedWorld L = MustLoadWorld();
-	const double Km = L.World.bPlaceholderOutline ? 60.0 : 15.0;   // the typed placeholder is good to about 30 km, the real outline to a few
+	const IndiaPlane India(L.World);
 	const std::set<std::string> Abroad = { "Kathmandu", "Mahendranagar" };
 	for (const City& C : L.World.Cities)
 	{
 		if (Abroad.count(C.Name)) continue;
-		HTS_CHECK_MSG(InsideOrNear(L.World, C.Pos, Km), "city " + C.Name + " is not inside the outline of India");
+		HTS_CHECK_MSG(India.InsideOrNear(L.World.Projection.Forward(C.Pos), 15.0), "city " + C.Name + " is not inside the outline of India");   // a coast of 10 m scale is good to a few km
 	}
-	for (const StartArea& A : L.World.Areas) HTS_CHECK_MSG(InsideOrNear(L.World, A.Pos, Km), "start area " + A.Id + " is not inside the outline of India");
-	// a city that lies far outside would be a typed lat / lon swapped: swapped coordinates of Delhi are in the sea of nothing
-	HTS_CHECK(!InsideOrNear(L.World, LatLon{ 77.2090, 28.6139 }, Km));
+	for (const std::string& Name : Abroad)
+		for (const City& C : L.World.Cities)
+			if (C.Name == Name) HTS_CHECK_MSG(!India.Inside(L.World.Projection.Forward(C.Pos)), "city " + Name + " lies inside India");
+	// the towns and their spots are well inside, not on a border
+	for (const StartArea& A : L.World.Areas)
+	{
+		const Region& R = L.World.Regions[static_cast<size_t>(L.World.FindRegion(A.Region))];
+		HTS_CHECK_MSG(India.Inside(L.World.Projection.Forward(A.Pos)), "the town of " + A.Name + " is not inside the outline of India");
+		HTS_CHECK_MSG(India.Inside(L.World.Projection.Forward(R.Frame.ToLatLon(A.X, A.Y))), "the spot of " + A.Name + " is not inside the outline of India");
+	}
+	// a lat / lon that was typed the wrong way round is far outside
+	HTS_CHECK(!India.InsideOrNear(L.World.Projection.Forward(LatLon{ 77.2090, 28.6139 }), 15.0));
+}
+
+/** The outline is the depiction of India that the Survey of India publishes (Natural Earth "India point of view"): Jammu and Kashmir, Ladakh with Aksai Chin and Gilgit-Baltistan, and Arunachal Pradesh lie inside it, the capitals of the neighbours outside. A file with other borders fails here. */
+HTS_TEST(WorldData_TheOutlineIsTheSurveyOfIndiaDepiction)
+{
+	const LoadedWorld L = MustLoadWorld();
+	const IndiaPlane India(L.World);
+	struct Place { const char* Name; double Lat, Lon; bool bInside; };
+	const Place Places[] = {
+		{ "Leh", 34.153, 77.577, true }, { "Srinagar", 34.084, 74.797, true }, { "Gilgit", 35.921, 74.308, true }, { "Aksai Chin", 35.0, 79.5, true },
+		{ "Tawang", 27.586, 91.859, true }, { "Itanagar", 27.084, 93.605, true },
+		{ "Kathmandu", 27.717, 85.324, false }, { "Thimphu", 27.473, 89.639, false }, { "Dhaka", 23.810, 90.412, false },
+		{ "Islamabad", 33.684, 73.048, false }, { "Lhasa", 29.650, 91.100, false }, { "Colombo", 6.927, 79.861, false } };
+	for (const Place& P : Places)
+		HTS_CHECK_MSG(India.Inside(L.World.Projection.Forward(LatLon{ P.Lat, P.Lon })) == P.bInside, std::string(P.Name) + (P.bInside ? " must lie inside the outline of India" : " must lie outside the outline of India"));
 }
 
 HTS_TEST(WorldData_CitiesAreSane)
 {
-	const LoadedWorld L = MustLoadWorld();
+	const LoadedWorld L = MustLoadWorld(false);
 	std::set<std::string> Names;
 	for (const City& C : L.World.Cities)
 	{
@@ -158,7 +204,7 @@ HTS_TEST(WorldData_CitiesAreSane)
 	for (size_t I = 0; I < L.World.Cities.size(); ++I)
 		for (size_t J = I + 1; J < L.World.Cities.size(); ++J)
 			HTS_CHECK_MSG(DistanceKm(L.World.Cities[I].Pos, L.World.Cities[J].Pos) > 5.0, L.World.Cities[I].Name + " and " + L.World.Cities[J].Name + " are less than 5 km apart");
-	// known places: a few cities against their well-known coordinates (to 0.05 degree)
+	// known places: a few cities against their well-known coordinates (to 0.06 degree)
 	struct Known { const char* Name; double Lat, Lon; };
 	for (const Known& K : { Known{ "Delhi", 28.61, 77.21 }, Known{ "Mumbai", 19.08, 72.88 }, Known{ "Chennai", 13.08, 80.27 }, Known{ "Kolkata", 22.57, 88.36 }, Known{ "Leh", 34.15, 77.58 }, Known{ "Dehradun", 30.32, 78.04 } })
 	{
@@ -192,13 +238,17 @@ HTS_TEST(WorldData_FaultsAreFoundByTheChecks)
 	{
 		WorldMap W = Good.World;
 		W.Areas[0].X = 9000.0;
-		W.Areas[0].Pos = W.Regions[static_cast<size_t>(W.FindRegion(W.Areas[0].Region))].Frame.ToLatLon(W.Areas[0].X, W.Areas[0].Y);
 		HTS_CHECK(HasProblem(ValidateWorldMap(W), "outside the square"));
 	}
 	{
 		WorldMap W = Good.World;
-		W.Areas[0].Pos.Lat += 0.01;
-		HTS_CHECK(HasProblem(ValidateWorldMap(W), "do not match its game x / y"));
+		W.Areas[0].Pos.Lat += 0.2;   // the town moves 22 km away from its spot
+		HTS_CHECK(HasProblem(ValidateWorldMap(W), "km from its town"));
+	}
+	{
+		WorldMap W = Good.World;
+		W.Areas[0].Pos = LatLon{ 40.0, 79.3 };   // a town beyond the square of the region
+		HTS_CHECK(HasProblem(ValidateWorldMap(W), "the town lies outside the square"));
 	}
 	{
 		WorldMap W = Good.World;
@@ -215,8 +265,22 @@ HTS_TEST(WorldData_FaultsAreFoundByTheChecks)
 	}
 	{
 		WorldMap W = Good.World;
+		W.Home.Region = "atlantis";
+		HTS_CHECK(HasProblem(ValidateWorldMap(W), "home names the unknown region"));
+		W = Good.World;
+		W.Home.Zoom = 0.5;
+		HTS_CHECK(HasProblem(ValidateWorldMap(W), "home.zoom"));
+	}
+	{
+		WorldMap W = Good.World;
 		W.Outline.clear();
-		HTS_CHECK(HasProblem(ValidateWorldMap(W), "no polygon"));
+		HTS_CHECK(HasProblem(ValidateOutline(W), "no polygon"));
+		W = Good.World;
+		W.Neighbours[0].Polys[0].Outer.resize(2);
+		HTS_CHECK(HasProblem(ValidateOutline(W), "fewer than three points"));
+		W = Good.World;
+		W.Outline[0].Outer[0].Lat = 95.0;
+		HTS_CHECK(HasProblem(ValidateOutline(W), "outside the globe"));
 	}
 	{
 		WorldMap W = Good.World;
@@ -234,89 +298,63 @@ HTS_TEST(WorldData_LoaderRefusesBrokenText)
 	HTS_CHECK(Error.find("line ") != std::string::npos);
 	HTS_CHECK(!LoadWorldMap("[]", W, Error));
 	HTS_CHECK(!LoadWorldMap("{\"version\": 2}", W, Error));
-	HTS_CHECK(!LoadWorldMap("{\"version\": 1}", W, Error));   // no outline
-	HTS_CHECK(Error.find("outline") != std::string::npos);
-	// a ring point that is not [lon, lat]
-	HTS_CHECK(!LoadWorldMap("{\"version\":1,\"outline\":{\"polygons\":[[[1],[2,3],[4,5]]]}}", W, Error));
-	HTS_CHECK(Error.find("ring") != std::string::npos);
+	HTS_CHECK(!LoadWorldMap("{\"version\": 1}", W, Error));   // no outline file
+	HTS_CHECK(Error.find("outline.file") != std::string::npos);
+	HTS_CHECK(LoadWorldMap(Text, W, Error));   // the real one loads without its outline polygons: LoadOutline reads those
+	HTS_CHECK(W.Outline.empty());
 }
 
-namespace
+HTS_TEST(WorldData_GeoJsonCountriesArePickedByName)
 {
-	/** A little Natural Earth style countries file: a country, India (two polygons, the first with a hole) and a third country. Rings are [lon, lat]. */
-	const char* CountriesFile()
-	{
-		return R"({"type":"FeatureCollection","features":[
-		  {"type":"Feature","properties":{"ADM0_A3":"NPL","NAME":"Nepal"},"geometry":{"type":"Polygon","coordinates":[[[81,28],[88,28],[88,30],[81,30],[81,28]]]}},
-		  {"type":"Feature","properties":{"ADM0_A3":"IND","ISO_A3":"IND","NAME":"India"},"geometry":{"type":"MultiPolygon","coordinates":[
-		     [[[68,8],[97,8],[97,37],[68,37],[68,8]],[[80,20],[82,20],[82,22],[80,22],[80,20]]],
-		     [[[92,11],[93,11],[93,13],[92,13],[92,11]]]]}},
-		  {"type":"Feature","properties":{"ADM0_A3":"CHN"},"geometry":{"type":"Polygon","coordinates":[[[70,40],[90,40],[90,45],[70,45],[70,40]]]}}]})";
-	}
-}
-
-HTS_TEST(WorldData_GeoJsonOutlinePicksIndia)
-{
-	std::vector<Polygon> P;
+	std::vector<CountryPolygons> C;
 	std::string Error;
-	HTS_REQUIRE(LoadGeoJsonOutline(CountriesFile(), P, Error));
-	HTS_REQUIRE(P.size() == 2);
-	HTS_CHECK_EQ(P[0].Outer.size(), size_t(5));
-	HTS_CHECK_EQ(P[0].Holes.size(), size_t(1));
-	HTS_CHECK_EQ(P[1].Holes.size(), size_t(0));
-	HTS_CHECK_NEAR(P[0].Outer[2].Lon, 97.0, 0.0);   // GeoJSON is [lon, lat]
-	HTS_CHECK_NEAR(P[0].Outer[2].Lat, 37.0, 0.0);
-	HTS_CHECK_NEAR(P[1].Outer[0].Lon, 92.0, 0.0);
+	HTS_REQUIRE(LoadGeoJsonCountries(CountriesFile(), { "India", "Nepal" }, C, Error));
+	HTS_REQUIRE(C.size() == 2);
+	HTS_CHECK_EQ(C[0].Name, std::string("India"));
+	HTS_REQUIRE(C[0].Polys.size() == 2);
+	HTS_CHECK_EQ(C[0].Polys[0].Outer.size(), size_t(5));
+	HTS_CHECK_EQ(C[0].Polys[0].Holes.size(), size_t(1));
+	HTS_CHECK_EQ(C[0].Polys[1].Holes.size(), size_t(0));
+	HTS_CHECK_NEAR(C[0].Polys[0].Outer[2].Lon, 97.0, 0.0);   // GeoJSON is [lon, lat]
+	HTS_CHECK_NEAR(C[0].Polys[0].Outer[2].Lat, 37.0, 0.0);
+	HTS_CHECK_NEAR(C[0].Polys[1].Outer[0].Lon, 92.0, 0.0);
+	HTS_CHECK_EQ(C[1].Name, std::string("Nepal"));
+	HTS_CHECK_EQ(C[1].Polys.size(), size_t(1));
+	// the name is looked for in NAME when there is no ADMIN
+	HTS_CHECK(LoadGeoJsonCountries(R"({"type":"FeatureCollection","features":[{"type":"Feature","properties":{"NAME":"India"},"geometry":{"type":"Polygon","coordinates":[[[68,8],[97,8],[97,37]]]}}]})", { "India" }, C, Error));
 
-	// a file with only India, as a Feature or a bare geometry
-	HTS_CHECK(LoadGeoJsonOutline(R"({"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[68,8],[97,8],[97,37],[68,37]]]}})", P, Error));
-	HTS_CHECK_EQ(P.size(), size_t(1));
-	HTS_CHECK(LoadGeoJsonOutline(R"({"type":"MultiPolygon","coordinates":[[[[68,8],[97,8],[97,37]]],[[[1,1],[2,1],[2,2]]]]})", P, Error));
-	HTS_CHECK_EQ(P.size(), size_t(2));
-
-	// no India in the file, bad text, bad geometry
-	HTS_CHECK(!LoadGeoJsonOutline(R"({"type":"FeatureCollection","features":[{"type":"Feature","properties":{"ADM0_A3":"NPL"},"geometry":{"type":"Polygon","coordinates":[[[1,1],[2,1],[2,2]]]}}]})", P, Error));
-	HTS_CHECK(Error.find("no polygon of India") != std::string::npos);
-	HTS_CHECK(P.empty());
-	HTS_CHECK(!LoadGeoJsonOutline("{\"type\": ", P, Error));
-	HTS_CHECK(!LoadGeoJsonOutline(R"({"type":"FeatureCollection","features":[{"type":"Feature","properties":{"ADM0_A3":"IND"},"geometry":{"type":"Polygon","coordinates":[[[1],[2]]]}}]})", P, Error));
+	// a name that is not in the file, bad text, a file that is no collection, a polygon that cannot be read
+	HTS_CHECK(!LoadGeoJsonCountries(CountriesFile(), { "India", "Wakanda" }, C, Error));
+	HTS_CHECK(Error.find("Wakanda") != std::string::npos);
+	HTS_CHECK(C.empty());
+	HTS_CHECK(!LoadGeoJsonCountries("{\"type\": ", { "India" }, C, Error));
+	HTS_CHECK(Error.find("line ") != std::string::npos);
+	HTS_CHECK(!LoadGeoJsonCountries(R"({"type":"Polygon","coordinates":[[[1,1],[2,1],[2,2]]]})", { "India" }, C, Error));
+	HTS_CHECK(!LoadGeoJsonCountries(R"({"type":"FeatureCollection","features":[{"type":"Feature","properties":{"ADMIN":"India"},"geometry":{"type":"Polygon","coordinates":[[[1],[2]]]}}]})", { "India" }, C, Error));
 }
 
-HTS_TEST(WorldData_OutlineFileReplacesThePlaceholderOnlyWhenItLooksLikeIndia)
+HTS_TEST(WorldData_TheOutlineLoadsOnlyWhenItLooksLikeIndia)
 {
-	LoadedWorld L = MustLoadWorld();
-	WorldMap& W = L.World;
-	const size_t Before = W.Outline.size();
+	WorldMap W;
+	W.OutlineCountry = "India";
+	W.NeighbourNames = { "Nepal" };
 	std::string Error;
-	// a country-sized square is not India
-	HTS_CHECK(!ApplyOutlineFile(W, R"({"type":"Polygon","coordinates":[[[70,10],[71,10],[71,11],[70,11]]]})", Error));
+	// a country-sized square is not India: the world is left as it was
+	HTS_CHECK(!LoadOutline(W, R"({"type":"FeatureCollection","features":[{"type":"Feature","properties":{"ADMIN":"India"},"geometry":{"type":"Polygon","coordinates":[[[70,10],[71,10],[71,11],[70,11]]]}},)"
+		R"({"type":"Feature","properties":{"ADMIN":"Nepal"},"geometry":{"type":"Polygon","coordinates":[[[81,28],[88,28],[88,30]]]}}]})", Error));
 	HTS_CHECK(Error.find("does not look like India") != std::string::npos);
-	HTS_CHECK_EQ(W.Outline.size(), Before);
-	// a polygon in the wrong hemisphere of the file (lat / lon swapped)
-	HTS_CHECK(!ApplyOutlineFile(W, R"({"type":"Polygon","coordinates":[[[8,68],[8,97],[37,97],[37,68]]]})", Error));
-	HTS_CHECK_EQ(W.Outline.size(), Before);
-	// the real kind of file
-	HTS_REQUIRE(ApplyOutlineFile(W, CountriesFile(), Error));
-	HTS_CHECK(!W.bPlaceholderOutline);
+	HTS_CHECK(W.Outline.empty() && W.Neighbours.empty());
+	// latitude and longitude the wrong way round
+	HTS_CHECK(!LoadOutline(W, R"({"type":"FeatureCollection","features":[{"type":"Feature","properties":{"ADMIN":"India"},"geometry":{"type":"Polygon","coordinates":[[[8,68],[8,97],[37,97],[37,68]]]}},)"
+		R"({"type":"Feature","properties":{"ADMIN":"Nepal"},"geometry":{"type":"Polygon","coordinates":[[[81,28],[88,28],[88,30]]]}}]})", Error));
+	// the right kind of file
+	HTS_REQUIRE(LoadOutline(W, CountriesFile(), Error));
 	HTS_CHECK_EQ(W.Outline.size(), size_t(2));
-	HTS_CHECK(W.OutlineSource.find("GeoJSON") == 0);
-}
-
-HTS_TEST(WorldData_RealOutlineFileIsReadWhenPresent)
-{
-	// Data/Raw/world/<file named in world_map.json>, once the producer has approved the download: the outline must load, look like India and hold every city and start area
-	const LoadedWorld L = MustLoadWorld();
-	std::string Text;
-	if (L.World.OutlineFile.empty() || !ReadWholeFile(ProjectFile(L.World.OutlineFile), Text))
-	{
-		std::printf("    (no real outline file yet: %s; the typed placeholder is in use)\n", L.World.OutlineFile.c_str());
-		return;
-	}
-	LoadedWorld R = MustLoadWorld();
-	std::string Error;
-	HTS_REQUIRE(ApplyOutlineFile(R.World, Text, Error));
-	HTS_CHECK(!R.World.bPlaceholderOutline);
-	for (const City& C : R.World.Cities)
-		if (C.Name != "Kathmandu" && C.Name != "Mahendranagar") HTS_CHECK_MSG(InsideOrNear(R.World, C.Pos, 15.0), "city " + C.Name + " is not inside the real outline");
-	for (const StartArea& A : R.World.Areas) HTS_CHECK_MSG(InsideOrNear(R.World, A.Pos, 15.0), "start area " + A.Id + " is not inside the real outline");
+	HTS_REQUIRE(W.Neighbours.size() == 1);
+	HTS_CHECK_EQ(W.Neighbours[0].Name, std::string("Nepal"));
+	// a neighbour that the file lacks is an error, nothing half loaded
+	WorldMap V;
+	V.NeighbourNames = { "Nepal", "Wakanda" };
+	HTS_CHECK(!LoadOutline(V, CountriesFile(), Error));
+	HTS_CHECK(V.Outline.empty());
 }
