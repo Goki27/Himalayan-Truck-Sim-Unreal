@@ -646,6 +646,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 }
 
 #include "HtsWorldGenCommandlet.h"
+#include "HtsSignsCommand.h"
 
 namespace
 {
@@ -669,6 +670,14 @@ namespace
 		{
 			if (!R.Furniture->WriteHrc(Opt.FurnitureOut, Error)) { UE_LOG(LogHtsWorldGen, Error, TEXT("generate: %s"), *Error); return 4; }
 			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d furniture cells, %d triangles written to %s"), R.Furniture->CellCount(), R.Furniture->TriangleCount(), *Opt.FurnitureOut);
+		}
+		if (FParse::Param(*Params, TEXT("Signs")))                   // the signs of the roads this run just made (stage Signs; -SignsOut=<folder>, default <folder of -OutR16>/signs)
+		{
+			if (Opt.DumpNetwork.IsEmpty() || Opt.OutR16.IsEmpty()) { UE_LOG(LogHtsWorldGen, Error, TEXT("generate: -Signs needs -DumpNetwork=<net_prepared.json> and -OutR16=<carved.r16>")); return 2; }
+			FString SignsOut;
+			if (!FParse::Value(*Params, TEXT("SignsOut="), SignsOut) || SignsOut.IsEmpty()) SignsOut = FPaths::GetPath(Opt.OutR16) / TEXT("signs");
+			const int32 SignsRc = HtsRunSignsStage(Params, Opt.DumpNetwork, Opt.OutR16, FPaths::ConvertRelativePathToFull(SignsOut));
+			if (SignsRc != 0) return SignsRc;
 		}
 		return 0;
 	}
