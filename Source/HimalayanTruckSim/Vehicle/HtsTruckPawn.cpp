@@ -557,7 +557,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	Input.Steer = SteerLagged;
 	ApplyLockAid(Dt);
 	if (ActionDown(PC, Action::DiffLock)) Input.bDiffLock = Input.bInterAxleLock = true;                 // held: the locks stay in
-	if (Throttle > 0.05f) Input.bParkingBrake = false;
+	if (Throttle > 0.05f && Engine.Ignition()) Input.bParkingBrake = false;                  // W releases the parking brake only with the engine running: a touch of W must not roll a parked truck away
 	if (ActionPressed(PC, Action::ParkingBrake)) Input.bParkingBrake = !Input.bParkingBrake;
 	if (ActionPressed(PC, Action::ReverseToggle) && FMath::Abs(Speed) < 1.5f)
 	{
