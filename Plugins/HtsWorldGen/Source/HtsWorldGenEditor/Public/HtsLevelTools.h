@@ -79,6 +79,12 @@ public:
 	UFUNCTION(meta = (AICallable))
 	static FString BakeRocks(const FString& Region, float CellM, float BigStartM, float BigEndM, float SmallStartM, float SmallEndM);
 
+	/** Puts the landmark models (temples) of a region on their terraces: Data/Generated/<Region>/landmark_placements.json (array of {name, model, x, y, z, yaw, r, road, road_dist}, metres and degrees) ->
+	 *  one StaticMeshActor "LM <name>" per entry in the outliner folder Landmarks (emptied first, after the actors labelled "LM " of unloaded cells are loaded), at (x, y, z - 0.45 m) with the given yaw, the mesh
+	 *  /Game/HimalayanTruckSim/Landmarks/<model>/<model>. A missing model, a placement outside the map or a bad file is an error before anything is removed. Replaces Tools/kumaon/ue_landmarks_region.py. */
+	UFUNCTION(meta = (AICallable))
+	static FString PlaceLandmarks(const FString& Region);
+
 	/** Unloads every World Partition actor farther than R metres from (Cx, Cy) game metres except the terrain (the whole map loaded is 30 GB), loads the region around the spot.
 	 *  Replaces Tools/roads/ue_show_region.py. */
 	UFUNCTION(meta = (AICallable))

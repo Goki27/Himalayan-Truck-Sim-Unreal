@@ -272,7 +272,8 @@ namespace HtsLevelToolsTests
 		Tools.Emplace(TEXT("ImportVillageWalls"), [] { return UHtsLevelTools::ImportVillageWalls(TEXT("D:/hts_test_nowhere")); });
 		Tools.Emplace(TEXT("BakeForest"), [] { return UHtsLevelTools::BakeForest(TEXT("_hts_test_nowhere"), 500.f, 2200.f, 2800.f); });
 		Tools.Emplace(TEXT("BakeRocks"), [] { return UHtsLevelTools::BakeRocks(TEXT("_hts_test_nowhere"), 500.f, 2200.f, 2800.f, 700.f, 1000.f); });
-		Tools.Emplace(TEXT("ShowRegion"), [] { return UHtsLevelTools::ShowRegion(900.f, 3600.f, 1500.f); });
+		Tools.Emplace(TEXT("PlaceLandmarks"), [] { return UHtsLevelTools::PlaceLandmarks(TEXT("_hts_test_nowhere")); });
+	Tools.Emplace(TEXT("ShowRegion"), [] { return UHtsLevelTools::ShowRegion(900.f, 3600.f, 1500.f); });
 		return Tools;
 	}
 
@@ -1103,6 +1104,13 @@ bool FHtsLevelToolsRealDataTest::RunTest(const FString& Parameters)
 	for (const FString& File : Small) Check(Gen / TEXT("rocks") / File);
 	AddInfo(FString::Printf(TEXT("%d instance files accepted, %d rows (forest %d, big rocks %d, small rocks %d cell files)"), Files, Rows, Forest.Num(), Big.Num(), Small.Num()));
 	TestTrue(TEXT("there are forest cell files"), Forest.Num() > 0);
+	{	// the landmark placements (the 15 temples)
+		TArray<FPlacement> Temples;
+		FString Error;
+		const bool bRead = ReadPlacements(Gen / TEXT("landmark_placements.json"), Temples, Error);
+		TestTrue(*FString::Printf(TEXT("landmark_placements.json is accepted (%s)"), *Error), bRead);
+		TestEqual(TEXT("15 temples"), Temples.Num(), 15);
+	}
 	{	// rivers and lakes
 		TSharedPtr<FJsonObject> Json;
 		FString Error;
@@ -1173,6 +1181,8 @@ bool FHtsLevelToolsLiveTest::RunTest(const FString& Parameters)
 	Refuse(TEXT("ImportVillages(region without data)"), UHtsLevelTools::ImportVillages(TEXT("_hts_test_none"), 500.f));
 	Refuse(TEXT("BakeForest(region without data)"), UHtsLevelTools::BakeForest(TEXT("_hts_test_none"), 500.f, 2200.f, 2800.f));
 	Refuse(TEXT("BakeRocks(region without data)"), UHtsLevelTools::BakeRocks(TEXT("_hts_test_none"), 500.f, 2200.f, 2800.f, 700.f, 1000.f));
+	Refuse(TEXT("PlaceLandmarks(region without data)"), UHtsLevelTools::PlaceLandmarks(TEXT("_hts_test_none")));
+	Refuse(TEXT("PlaceLandmarks(../x)"), UHtsLevelTools::PlaceLandmarks(TEXT("../x")));
 
 	const FString After = CountsOfLoadedActors(Parse(UHtsLevelTools::ActorCounts(false)));
 	TestEqual(TEXT("not one loaded actor changed"), After, Before);
@@ -1202,6 +1212,89 @@ bool FHtsLevelToolsRegisteredTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("no transport error (%s)"), *Result->Error), Result->Error.IsEmpty());
 		TestTrue(*FString::Printf(TEXT("the answer is the tool's ok:false (%s)"), *Result->Value.Left(200)), Result->Value.Contains(TEXT("ok")) && Result->Value.Contains(TEXT("false")));
 	}
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------- PlaceLandmarks
+
+namespace HtsLevelToolsTests
+{
+	const FString LandmarkModels = TEXT("/Game/HimalayanTruckSim/Landmarks");
+
+	AStaticMeshActor* FindLandmark(const FString& Label)
+	{
+		for (AActor* Actor : ActorSubsystem()->GetAllLevelActors())
+			if (AStaticMeshActor* Found = Cast<AStaticMeshActor>(Actor)) if (InFolder(Found, TEXT("Landmarks")) && Found->GetActorLabel() == Label) return Found;
+		return nullptr;
+	}
+
+	const TCHAR* const TwoLandmarks = TEXT(R"([{"name": "A", "model": "LM_TestA", "x": 1003.36, "y": 3035.12, "z": 155.23, "yaw": -56.2, "r": 13.0, "road": "", "road_dist": 57.2},
+		{"name": "B", "model": "KIT_TestB", "x": -2827.15, "y": 1863.79, "z": 177.57, "yaw": 140.8, "r": 16.5, "road": "SH 58", "road_dist": 61.3}])");
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsLandmarksTest, "Hts.LevelTools.PlaceLandmarks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsLandmarksTest::RunTest(const FString& Parameters)
+{
+	FFixture F(*this);
+	if (!F.bReady) return true;
+	UWorld* W = F.World;
+	F.Mesh(LandmarkModels / TEXT("LM_TestA"), TEXT("LM_TestA")); F.Mesh(LandmarkModels / TEXT("KIT_TestB"), TEXT("KIT_TestB"));
+	MarkDestructiveFolders(W);
+	for (const TCHAR* Label : { TEXT("LM Old1"), TEXT("LM Old2") })       // the temples of an earlier run
+	{
+		AStaticMeshActor* Old = W->SpawnActor<AStaticMeshActor>();
+		Old->SetFolderPath(TEXT("Landmarks")); Old->SetActorLabel(Label);
+	}
+	Mark(W, TEXT("Landmarks/Sub"));
+	const FSnapshot Before = Snapshot();
+	const FString R = F.Region(TEXT("landmarks"));
+	const FString File = F.GeneratedDir(R) / TEXT("landmark_placements.json");
+	const auto Bad = [&](const FString& What, const TCHAR* Json, const TCHAR* Contains = nullptr) { F.Put(File, Json); Refused(*this, What, UHtsLevelTools::PlaceLandmarks(R), Before, Contains); };
+
+	Refused(*this, TEXT("no placements file"), UHtsLevelTools::PlaceLandmarks(R), Before);
+	Bad(TEXT("not JSON"), TEXT("[{{{"));
+	Bad(TEXT("an object instead of a list"), TEXT(R"({"name": "A"})"));
+	Bad(TEXT("an empty list (would remove every temple)"), TEXT("[]"), TEXT("no landmark"));
+	Bad(TEXT("an entry that is a number"), TEXT("[1]"));
+	Bad(TEXT("no model"), TEXT(R"([{"name": "A", "x": 1, "y": 2, "z": 3, "yaw": 4}])"), TEXT("model"));
+	Bad(TEXT("a model with a path"), TEXT(R"([{"name": "A", "model": "../x", "x": 1, "y": 2, "z": 3, "yaw": 4}])"), TEXT("model"));
+	Bad(TEXT("a model with a slash"), TEXT(R"([{"name": "A", "model": "a/b", "x": 1, "y": 2, "z": 3, "yaw": 4}])"), TEXT("model"));
+	Bad(TEXT("an empty name"), TEXT(R"([{"name": "", "model": "LM_TestA", "x": 1, "y": 2, "z": 3, "yaw": 4}])"), TEXT("name"));
+	Bad(TEXT("x is text"), TEXT(R"([{"name": "A", "model": "LM_TestA", "x": "1", "y": 2, "z": 3, "yaw": 4}])"), TEXT("x"));
+	Bad(TEXT("z is missing"), TEXT(R"([{"name": "A", "model": "LM_TestA", "x": 1, "y": 2, "yaw": 4}])"), TEXT("z"));
+	Bad(TEXT("yaw is null"), TEXT(R"([{"name": "A", "model": "LM_TestA", "x": 1, "y": 2, "z": 3, "yaw": null}])"), TEXT("yaw"));
+	Bad(TEXT("a placement east of the map"), TEXT(R"([{"name": "A", "model": "LM_TestA", "x": 9000, "y": 2, "z": 3, "yaw": 4}])"), TEXT("map"));
+	Bad(TEXT("a placement south of the map"), TEXT(R"([{"name": "A", "model": "LM_TestA", "x": 1, "y": -8129, "z": 3, "yaw": 4}])"), TEXT("map"));
+	Bad(TEXT("two landmarks with one name"), TEXT(R"([{"name": "A", "model": "LM_TestA", "x": 1, "y": 2, "z": 3, "yaw": 4}, {"name": "A", "model": "KIT_TestB", "x": 5, "y": 6, "z": 7, "yaw": 8}])"), TEXT("A"));
+	Bad(TEXT("a model that is not in the project"), TEXT(R"([{"name": "A", "model": "LM_TestA", "x": 1, "y": 2, "z": 3, "yaw": 4}, {"name": "B", "model": "LM_Nope", "x": 5, "y": 6, "z": 7, "yaw": 8}])"), TEXT("LM_Nope"));
+	for (const TCHAR* BadRegion : { TEXT("../x"), TEXT("a/b"), TEXT("..") }) Refused(*this, FString::Printf(TEXT("region '%s'"), BadRegion), UHtsLevelTools::PlaceLandmarks(BadRegion), Before, TEXT("region"));
+
+	F.Put(File, TwoLandmarks);
+	const FResult First = Succeeded(*this, TEXT("two landmarks"), UHtsLevelTools::PlaceLandmarks(R));
+	TestEqual(TEXT("two placed"), First.Num(TEXT("placed")), 2.0);
+	TestEqual(TEXT("the two old temples and the actor in a sub folder were removed"), First.Num(TEXT("old_removed")), 3.0);
+	TestEqual(TEXT("two actors in Landmarks now"), CountIn(TEXT("Landmarks")), 2);
+	TestTrue(TEXT("the old temples are gone"), !FindLandmark(TEXT("LM Old1")) && !FindLandmark(TEXT("LM Old2")));
+	if (AStaticMeshActor* A = FindLandmark(TEXT("LM A")))
+	{
+		TestTrue(*FString::Printf(TEXT("A stands at (x, y, z - 0.45 m) in cm (at %s)"), *A->GetActorLocation().ToString()), A->GetActorLocation().Equals(FVector(100336.0, 303512.0, 15478.0), 0.01));
+		TestTrue(*FString::Printf(TEXT("A faces yaw -56.2 (%.2f)"), A->GetActorRotation().Yaw), FMath::IsNearlyEqual(A->GetActorRotation().Yaw, -56.2, 0.01) && FMath::IsNearlyZero(A->GetActorRotation().Pitch) && FMath::IsNearlyZero(A->GetActorRotation().Roll));
+		TestTrue(TEXT("A carries the model of the project"), A->GetStaticMeshComponent()->GetStaticMesh() && A->GetStaticMeshComponent()->GetStaticMesh()->GetName() == TEXT("LM_TestA"));
+		TestEqual(TEXT("A sits in the folder Landmarks"), A->GetFolderPath().ToString(), FString(TEXT("Landmarks")));
+	}
+	else AddError(TEXT("no actor labelled 'LM A'"));
+	if (AStaticMeshActor* B = FindLandmark(TEXT("LM B")))
+	{
+		TestTrue(*FString::Printf(TEXT("B stands at (-282715, 186379, 17712) cm (at %s)"), *B->GetActorLocation().ToString()), B->GetActorLocation().Equals(FVector(-282715.0, 186379.0, 17712.0), 0.01));
+		TestTrue(TEXT("B carries its model"), B->GetStaticMeshComponent()->GetStaticMesh() && B->GetStaticMeshComponent()->GetStaticMesh()->GetName() == TEXT("KIT_TestB"));
+	}
+	else AddError(TEXT("no actor labelled 'LM B'"));
+
+	const FSnapshot AfterFirst = Snapshot();
+	const FResult Second = Succeeded(*this, TEXT("the same file twice in a row"), UHtsLevelTools::PlaceLandmarks(R));
+	TestTrue(TEXT("no duplicates"), Same(AfterFirst, Snapshot()));
+	TestEqual(TEXT("the second run removes the two temples of the first"), Second.Num(TEXT("old_removed")), 2.0);
 	return true;
 }
 

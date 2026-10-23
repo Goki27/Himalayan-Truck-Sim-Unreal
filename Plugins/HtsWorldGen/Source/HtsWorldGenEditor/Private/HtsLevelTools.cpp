@@ -370,6 +370,47 @@ namespace
 		return true;
 	}
 
+	/** An asset name: ASCII letters, digits and _, 1 to 128 (no path, no dot). */
+	bool ValidAssetName(const FString& Name)
+	{
+		if (Name.IsEmpty() || Name.Len() > 128) return false;
+		for (const TCHAR C : Name) if (!((C >= TEXT('a') && C <= TEXT('z')) || (C >= TEXT('A') && C <= TEXT('Z')) || (C >= TEXT('0') && C <= TEXT('9')) || C == TEXT('_'))) return false;
+		return true;
+	}
+
+	/** One landmark of landmark_placements.json: metres and degrees. */
+	struct FPlacement { FString Name; FString Model; double X = 0.0, Y = 0.0, Z = 0.0, Yaw = 0.0; };
+
+	/** Half the side of the Kumaon landscape in metres (centred on the origin, mapspec.LS_CORNER = -8128 m): a placement outside it is a mistake of the data. */
+	constexpr double MapHalfM = 8128.0;
+
+	/** The array of landmark placements of a region, read and CHECKED: a non-empty list of objects with a name (once), a model that is an asset name, and x, y, z, yaw as numbers, x and y inside the map. */
+	bool ReadPlacements(const FString& File, TArray<FPlacement>& Out, FString& Error)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *File)) { Error = FString::Printf(TEXT("cannot read %s"), *File); return false; }
+		TArray<TSharedPtr<FJsonValue>> List;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), List)) { Error = FString::Printf(TEXT("%s is not a valid JSON list"), *File); return false; }
+		if (List.IsEmpty()) { Error = FString::Printf(TEXT("%s has no landmark (refusing to remove every temple)"), *File); return false; }
+		TSet<FString> Names;
+		for (int32 I = 0; I < List.Num(); ++I)
+		{
+			const TSharedPtr<FJsonObject>* Entry = nullptr;
+			if (!List[I]->TryGetObject(Entry)) { Error = FString::Printf(TEXT("%s: entry %d is not an object"), *File, I); return false; }
+			FPlacement P;
+			if (!(*Entry)->TryGetStringField(TEXT("name"), P.Name) || P.Name.IsEmpty()) { Error = FString::Printf(TEXT("%s: entry %d has no name"), *File, I); return false; }
+			if (!(*Entry)->TryGetStringField(TEXT("model"), P.Model) || !ValidAssetName(P.Model)) { Error = FString::Printf(TEXT("%s: landmark %s has no valid model (an asset name: letters, digits, _)"), *File, *P.Name); return false; }
+			const TPair<const TCHAR*, double*> Fields[] = { { TEXT("x"), &P.X }, { TEXT("y"), &P.Y }, { TEXT("z"), &P.Z }, { TEXT("yaw"), &P.Yaw } };
+			for (const TPair<const TCHAR*, double*>& Field : Fields)
+				if (!NumberField(*Entry, Field.Key, *Field.Value)) { Error = FString::Printf(TEXT("%s: landmark %s: \"%s\" is missing or not a number"), *File, *P.Name, Field.Key); return false; }
+			if (FMath::Abs(P.X) > MapHalfM || FMath::Abs(P.Y) > MapHalfM) { Error = FString::Printf(TEXT("%s: landmark %s at (%g, %g) m lies outside the map (+-%g m)"), *File, *P.Name, P.X, P.Y, MapHalfM); return false; }
+			if (Names.Contains(P.Name)) { Error = FString::Printf(TEXT("%s: the name %s is used twice"), *File, *P.Name); return false; }
+			Names.Add(P.Name);
+			Out.Add(MoveTemp(P));
+		}
+		return true;
+	}
+
 	bool SetPropertyByName(UObject* Object, const TCHAR* Name, const void* Value)
 	{
 		FProperty* Property = Object->GetClass()->FindPropertyByName(Name);
@@ -977,6 +1018,60 @@ FString UHtsLevelTools::BakeRocks(const FString& RegionArg, float CellM, float B
 	R.Json->SetNumberField(TEXT("components_collision_off"), NoCollision);
 	const FString BakeError = BakeFailure(TEXT("rocks"), Jobs.Num(), Failed);
 	return R.Done(BakeError.IsEmpty() ? SaveError : BakeError);
+}
+
+FString UHtsLevelTools::PlaceLandmarks(const FString& RegionArg)
+{
+	FReport R;
+	FString Error, Region;
+	UWorld* World = KumaonWorld(false, Error);
+	if (!World) return Fail(Error);
+	if (!ResolveRegion(RegionArg, Region, Error)) return Fail(Error);
+	const FString LandmarkFolder = TEXT("/Game/HimalayanTruckSim/Landmarks");
+	TArray<FPlacement> Placements;
+	if (!ReadPlacements(Root() / TEXT("Data/Generated") / Region / TEXT("landmark_placements.json"), Placements, Error)) return Fail(Error);
+	TArray<UStaticMesh*> Meshes;
+	TSet<FString> Missing;
+	for (const FPlacement& P : Placements)
+	{
+		UStaticMesh* Mesh = UEditorAssetLibrary::DoesAssetExist(LandmarkFolder / P.Model / P.Model) ? Cast<UStaticMesh>(UEditorAssetLibrary::LoadAsset(LandmarkFolder / P.Model / P.Model)) : nullptr;
+		if (!Mesh) Missing.Add(P.Model);
+		Meshes.Add(Mesh);
+	}
+	if (!Missing.IsEmpty()) return Fail(FString::Printf(TEXT("landmark models not in the project as static meshes (%s/<model>/<model>): %s"), *LandmarkFolder, *FString::Join(Missing.Array(), TEXT(", "))));
+
+	// the temples of an earlier run that lie outside the loaded window are not in the level until they are loaded: load the actors labelled "LM " first (no duplicates)
+	TArray<FActorDesc> Descs;
+	if (!GetActorDescs(Descs, Error)) return Fail(Error);
+	TArray<FGuid> Labelled;
+	for (const FActorDesc& D : Descs) if (D.Label.ToString().StartsWith(TEXT("LM "))) Labelled.Add(D.Guid);
+	if (!LoadActors(Labelled, Error)) return Fail(Error);
+	UEditorActorSubsystem* Subsystem = ActorSubsystem();
+	TArray<AActor*> Old;
+	for (AActor* Actor : Subsystem->GetAllLevelActors()) if (InFolder(Actor, TEXT("Landmarks"))) Old.Add(Actor);
+	const int32 OldRemoved = Old.Num();
+	const int32 Alive = DestroyInChunks(Old);
+	if (Alive > 0) return Fail(FString::Printf(TEXT("%d old landmark actors could not be removed; the open map is changed in memory"), Alive));
+	constexpr double SinkM = 0.45;                                  // the terrace is the road height minus 0.45 m
+	int32 Placed = 0;
+	for (int32 I = 0; I < Placements.Num(); ++I)
+	{
+		const FPlacement& P = Placements[I];
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(FRotator(0.0, P.Yaw, 0.0), FVector(P.X * 100.0, P.Y * 100.0, (P.Z - SinkM) * 100.0)));
+		if (!Actor) continue;
+		Actor->GetStaticMeshComponent()->SetStaticMesh(Meshes[I]);
+		Actor->SetActorLabel(FString::Printf(TEXT("LM %s"), *P.Name));
+		Actor->SetFolderPath(TEXT("Landmarks"));
+		++Placed;
+	}
+	const FString SaveError = SaveProblem();
+	R.Json->SetStringField(TEXT("region"), Region);
+	R.Json->SetNumberField(TEXT("old_removed"), OldRemoved);
+	R.Json->SetNumberField(TEXT("placed"), Placed);
+	R.Json->SetNumberField(TEXT("in_file"), Placements.Num());
+	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: PlaceLandmarks: %d of %d landmarks placed, %d old actors removed (%.0f s)"), Placed, Placements.Num(), OldRemoved, FPlatformTime::Seconds() - R.T0);
+	if (Placed != Placements.Num()) return R.Done(FString::Printf(TEXT("%d of %d landmarks placed (see the log)"), Placed, Placements.Num()));
+	return R.Done(SaveError);
 }
 
 FString UHtsLevelTools::ShowRegion(float Cx, float Cy, float R)

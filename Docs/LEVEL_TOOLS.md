@@ -1,6 +1,6 @@
 # Level tools: the level refresh in C++ (2026-10-24)
 
-The refresh of the Kumaon map (clean, cells, landscape, furniture, water, villages, walls, forest, rocks, signs, gantries, region, save) is no longer Python: `UHtsLevelTools`
+The refresh of the Kumaon map (clean, cells, landscape, furniture, water, villages, walls, forest, rocks, signs, gantries, landmarks, region, save) is no longer Python: `UHtsLevelTools`
 (`Plugins/HtsWorldGen/Source/HtsWorldGenEditor/Private/HtsLevelTools.cpp`, tools listed in `Public/HtsLevelTools.h`) is a toolset of the editor's MCP server (`HtsWorldGenEditor.HtsLevelTools`,
 `call_tool`), and `scratch/refresh_level.sh <road tag> <buildings tag> <guard tag> [step ...]` drives it with curl (steps and environment: the head of that script). Every tool answers one JSON text:
 `{"ok": true, "seconds": ..., counts}` or `{"ok": false, "error": ...}`; a step that did its work but met a problem on the way (a cell file that failed, a package that could not be saved) answers
@@ -36,6 +36,7 @@ all of them are still there and that the library was not called.
 | `ImportSigns`, `ImportGantries` | empty / corrupt / short-row files, missing meshes and FBX, bad region names, library missing, too few spawned, failing library; production arguments; twice |
 | `BakeForest`, `BakeRocks` | missing / empty folder, names without a cell, one bad file among three (all or nothing), missing mesh, bad culling, library missing; one file failing in the middle and the rerun; empty cells |
 | `BuildWaterBodies` | missing / corrupt / empty rivers and lakes, library missing (no zone made, nothing removed); one zone after two runs |
+| `PlaceLandmarks` | 17 bad inputs (missing / corrupt / empty list, bad entries, model with a path, text numbers, outside the map, duplicate names, a model not in the project, bad region): the old temples stay; two temples at (x, y, z - 0.45 m) with yaw, label `LM <name>`, folder `Landmarks`, the three old actors replaced, twice without duplicates |
 | `ImportVillages`, `ImportCells` | bad files, NaN cell size, an empty manifest is no success |
 | `LockedFiles` | a signs file another program holds open; a package that cannot be saved: `SaveAll` says so |
 | `Signatures` | the parameter blocks of every call by name match the real libraries and the fake (names, types, offsets) |
