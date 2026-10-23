@@ -107,6 +107,17 @@ struct FHtsLake
 	TArray<FVector2d> Pts;
 };
 
+/** A place of the map from an OpenStreetMap node (kumaon_places.json): where, how important, what the sign kit may call it. */
+struct FHtsPlace
+{
+	FString Id, Name, Type;
+	int32 Importance = 3;                    // 1 city or over 100,000, 2 town or over 5,000, 3 village, 4 hamlet / isolated dwelling / peak / pass
+	double Lat = 0.0, Lon = 0.0, AltM = FLT_MAX;     // AltM: FLT_MAX = not given
+	int64 Population = 0;
+	double X = 0.0, Y = 0.0, Z = 0.0;        // game metres, z = the ground
+	bool bHq = false;                        // district headquarters
+};
+
 /** Where a landmark (a temple) stands: set back from a road on a terrace that the carve flattens. */
 struct FHtsLandmarkPlacement
 {
@@ -124,6 +135,14 @@ struct FHtsLandPoly
 class HTSWORLDGENCORE_API FHtsEnvGen
 {
 public:
+	/**
+	 * Places (port of Tools/kumaon/build_places.py): the place nodes of the OpenStreetMap extract in game coordinates with their importance, the ground height and the district headquarters.
+	 * CleanPlaceName: the spelling noise out of a name (a census code at the end, diacritics on a Latin name, an all-lower-case start); names in Devanagari, Arabic, Tibetan or Chinese are left alone.
+	 */
+	static FString CleanPlaceName(const FString& Name);
+	static bool BuildPlaces(const FString& PlacesJson, const FHtsGeoRef& Geo, const TArray<float>& GroundZ, TArray<FHtsPlace>& Out, FString& OutError);
+	static bool SavePlacesJson(const TArray<FHtsPlace>& Places, const FString& File, FString& OutError);
+
 	/**
 	 * Landmarks (port of Tools/kumaon/place_landmarks.py and build_landmark_sites.py): the sites of Data/Regions/<region>/landmarks.json (lat / lon) become game positions, and each landmark gets the place
 	 * beside a road where its flat terrace (radius + 3.2 m) stays 3 m or more clear of every road verge, with the least earthwork and as close to the real site as that allows.

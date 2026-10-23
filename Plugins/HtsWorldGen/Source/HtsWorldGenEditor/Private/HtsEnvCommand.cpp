@@ -435,8 +435,54 @@ namespace
 		return Bad == 0 ? 0 : 5;
 	}
 
+	/**
+	 * -Task=BuildPlaces -Raw=<places.json of the OpenStreetMap extract> -Ground=<kumaon_carved_z.npy | kumaon_base_z.npy | an r16> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)
+	 * kumaon_places.json (replaces Tools/kumaon/build_places.py): the places of the map in game coordinates. The frame of the map has to be given.
+	 */
+	int32 BuildPlacesMain(const FString& Params)
+	{
+		FString Raw, Ground, Out, RegionsFile, Region;
+		double Lat0 = 0.0, Lon0 = 0.0;
+		FParse::Value(*Params, TEXT("Raw="), Raw);
+		FParse::Value(*Params, TEXT("Ground="), Ground);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		const bool bFrame = FParse::Value(*Params, TEXT("Lat0="), Lat0) && FParse::Value(*Params, TEXT("Lon0="), Lon0);
+		if (Raw.IsEmpty() || Ground.IsEmpty() || Out.IsEmpty() || (!bFrame && (RegionsFile.IsEmpty() || Region.IsEmpty())))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildPlaces -Raw=<places.json> -Ground=<npy or r16> -Out=<folder> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)"));
+			return 2;
+		}
+		FString Err;
+		FHtsGeoRef Geo;
+		if (bFrame) { Geo.Lat0 = Lat0; Geo.Lon0 = Lon0; }
+		else if (!HtsRoadBuild::LoadRegionCentre(RegionsFile, Region, Geo.Lat0, Geo.Lon0, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("places: %s"), *Err); return 3; }
+		Geo.Update();
+		FHtsEnvTerrain T;
+		T.Geo = Geo;
+		TArray<float> Z;
+		if (Ground.EndsWith(TEXT(".npy"), ESearchCase::IgnoreCase)) { if (!FHtsCarver::LoadNpyFloat32(Ground, Geo.LandscapeVerts, Z, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("places: %s"), *Err); return 3; } }
+		else
+		{
+			if (!T.Load(Ground, FString(), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("places: %s"), *Err); return 3; }
+			Z.SetNumUninitialized(T.Carved.Num());
+			for (int32 I = 0; I < T.Carved.Num(); ++I) Z[I] = static_cast<float>(T.Z(T.Carved[I]));
+		}
+		TArray<FHtsPlace> Places;
+		if (!FHtsEnvGen::BuildPlaces(Raw, Geo, Z, Places, Err) || !FHtsEnvGen::SavePlacesJson(Places, Out / TEXT("kumaon_places.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("places: %s"), *Err); return 4; }
+		TMap<FString, int32> Count;
+		FString Hq;
+		for (const FHtsPlace& P : Places) { ++Count.FindOrAdd(P.Type); if (P.bHq) Hq += (Hq.IsEmpty() ? TEXT("") : TEXT(", ")) + P.Name; }
+		FString Types;
+		for (const TPair<FString, int32>& C : Count) Types += FString::Printf(TEXT("%s%s %d"), Types.IsEmpty() ? TEXT("") : TEXT(", "), *C.Key, C.Value);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("places: %d places (%s); HQ: %s"), Places.Num(), *Types, *Hq);
+		return 0;
+	}
+
 	FHtsCommandRegistrar GBuildLandCover(TEXT("BuildLandCover"), &BuildLandCoverMain);
 	FHtsCommandRegistrar GBuildEnv(TEXT("BuildEnv"), &BuildEnvMain);
+	FHtsCommandRegistrar GBuildPlaces(TEXT("BuildPlaces"), &BuildPlacesMain);
 	FHtsCommandRegistrar GBuildLandmarks(TEXT("BuildLandmarks"), &BuildLandmarksMain);
 	FHtsCommandRegistrar GLandmarkAudit(TEXT("LandmarkAudit"), &LandmarkAuditMain);
 	FHtsCommandRegistrar GBuildWater(TEXT("BuildWater"), &BuildWaterMain);

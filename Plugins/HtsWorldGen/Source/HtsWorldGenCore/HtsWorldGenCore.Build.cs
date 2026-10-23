@@ -9,5 +9,6 @@ public class HtsWorldGenCore : ModuleRules
 		bUseUnity = false;                      // every .cpp keeps its own helpers (anonymous namespaces); a merged build clashed on equal names
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "RapidJSON", "GeometryCore", "GeometryAlgorithms" });
+		if (Target.Platform == UnrealTargetPlatform.Win64) PublicSystemLibraries.Add("Normaliz.lib");      // NormalizeString: the names of the places lose their diacritics (HtsEnvPlaces.cpp)
 	}
 }
