@@ -19,12 +19,13 @@ if REGION == 'kumaon':
 else:
     _reg = json.load(open(os.path.join(ROOT, 'Data', 'Regions', 'regions.json'), encoding='utf-8'))['regions'][REGION]
     LAT0, LON0 = _reg['center']
-    DISTRICTS = _reg['districts']
+    DISTRICTS = _reg.get('districts', [])             # a region may have none (no district borders in the preview)
     RAWOSM = os.path.join(RAW, 'osm', REGION)
     GEN = os.path.join(ROOT, 'Data', 'Generated', REGION)
     os.makedirs(GEN, exist_ok=True)
     _s, _w, _n, _e = _reg['download_bbox']
     DEM_BOX = (int(math.floor(_s)), int(math.ceil(_n)), int(math.floor(_w)), int(math.ceil(_e)))
+GEN = os.environ.get('HTS_GEN') or GEN               # scratch output folder for a check that must not touch the real data
 M_PER_DEG_LAT = 110574.0
 M_PER_DEG_LON = 111320.0 * math.cos(math.radians(LAT0))
 

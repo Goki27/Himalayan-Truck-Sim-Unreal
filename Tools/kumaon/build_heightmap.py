@@ -1,11 +1,11 @@
 """Step 1 of the Kumaon map build: real elevation -> game landscape heightmap.
 
-Reads the SRTM-based 1-arcsecond tiles in Data/Raw/dem (N28-N30 x E078-E081), compresses 1:19 horizontally and 1:10
+Reads the SRTM-based 1-arcsecond tiles of the region (geo.DEM_BOX: the tiles of its download box in Data/Raw/dem), compresses 1:19 horizontally and 1:10
 vertically (mapspec.py), and writes:
   Data/Generated/kumaon_base.r16        raw little-endian uint16, 8129 x 8129, row 0 = north (Unreal landscape import)
   Data/Generated/kumaon_base_z.npy      float32 game heights (m) for the road and dressing steps
   Data/Generated/kumaon_preview.png     2032 px hillshade with the six district borders (for review)
-Usage: python -I build_heightmap.py
+Usage: HTS_REGION=<region> python -I build_heightmap.py      (without HTS_REGION: Kumaon; HTS_GEN=<folder> writes somewhere else)
 """
 import gzip, json, os, sys, time
 import numpy as np
@@ -117,7 +117,7 @@ def main():
     hs = hillshade(zp * 1.0, ms.LS_QUAD_M * step)
     t = np.clip(zp / 500.0, 0, 1)
     rgb = np.stack([0.35 + 0.5 * t, 0.45 + 0.35 * t, 0.25 + 0.6 * t], -1) * (0.35 + 0.65 * hs[..., None]) * 255
-    d = geo.districts()
+    d = geo.districts() if geo.DISTRICTS else {}
     P = zp.shape[0]
     for name in geo.DISTRICTS:
         for ring in d[name]:
@@ -135,7 +135,7 @@ def main():
     meta = dict(size=N, quad_m=ms.LS_QUAD_M, corner_m=ms.LS_CORNER, actor_z_m=ms.LS_ACTOR_Z_M, zscale=ms.LS_ZSCALE,
                 h_scale=ms.H_SCALE, v_scale=ms.V_SCALE, lat0=geo.LAT0, lon0=geo.LON0,
                 z_min=float(z.min()), z_max=float(z.max()), clipped_vertices=clipped, voids_filled=voids,
-                source='SRTM-based 1 arcsec skadi tiles (AWS Open Data elevation-tiles-prod), N28-N30 E078-E081')
+                source='SRTM-based 1 arcsec skadi tiles (AWS Open Data elevation-tiles-prod), N%02d-N%02d E%03d-E%03d' % (LAT_MIN, LAT_MAX - 1, LON_MIN, LON_MAX - 1))
     json.dump(meta, open(os.path.join(OUT, 'kumaon_base.json'), 'w'), indent=1)
     print(json.dumps(meta, indent=1))
     print(f'done in {time.time() - t0:.0f} s')

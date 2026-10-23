@@ -56,7 +56,8 @@
         79.2
       ],
       "pbf": [
-        "northern-zone"
+        "northern-zone",
+        "central-zone"
       ]
     },
     "ladakh": {
@@ -88,7 +89,8 @@
         84.0
       ],
       "pbf": [
-        "nepal"
+        "nepal",
+        "central-zone"
       ]
     }
   }
