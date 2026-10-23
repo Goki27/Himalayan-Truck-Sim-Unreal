@@ -1,0 +1,24 @@
+# Credits
+
+One line per asset that needs attribution, and the licence texts that must ship with the game. Created 2026-10-23 by the asset-migration pass (`ASSET_MIGRATION.md`); the Unity project had the same file (`D:\HimalayanTruckSim\Docs\CREDITS.md`). Code and plugin licences stay in `THIRD_PARTY.md`.
+Entries are valid from the moment the asset is in a shipped build; an asset that is imported and then removed on look loses its line here.
+
+## Credit required
+- Gear shift sound (`gear_shift_qubodup_157451.wav`), qubodup, https://freesound.org/people/qubodup/sounds/157451/, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Credit on the in-game credits screen and on the store page.
+- Caterpillar CT680 truck model (player tractor "Monal 6x4 Day Cab"), geyges, https://sketchfab.com/3d-models/caterpillar-ct680-67cba8df57094b34ab83d4c67680f926, Sketchfab Standard licence (licence text kept next to the Unity copy: `ThirdParty/Vehicles/Caterpillar_CT680/LICENSE.txt`). Real maker badge: cut or replace before any public shot.
+- Material Icons font (HUD icon font), Google, https://github.com/google/material-design-icons, Apache License 2.0: ship the licence text with the font (`Fonts/MaterialIcons/LICENSE.txt` of the Unity project).
+
+## Licence text must ship with the file
+- Rajdhani (Indian Type Foundry), Teko, Noto Sans Devanagari, Noto Sans: SIL Open Font License 1.1 (OFL.txt next to each font in the Unity project).
+
+## Not required, listed for traceability
+- Poly Haven textures, rock models and HDRIs (asphalt, gravel road, road damaged, rock face, rocky terrain, snow, mud, forest ground, boulders; 6 HDRIs), https://polyhaven.com, CC0.
+- ambientCG `Asphalt024A` road material, https://ambientcg.com, CC0 (source taken from the file naming; no licence file was kept).
+- Kenney Impact Sounds, Interface Sounds, Game Icons, Input Prompts, UI Pack, https://kenney.nl, CC0.
+- Freesound clips (air horn 131930 mcpable, air-brake coupling 165167 goose278, truck idle loops 187564 qubodup, Delhi street 336468 SoundEnsemble, crash + squeal 426021 hobotrails, mountain storm 615440 inchristalone, creek + birds 634516 soundsandrebounds, diesel idle 637514 kyles), CC0 (verified on each Freesound page 2026-10-13).
+- Natural Earth (map outline): see `THIRD_PARTY.md`.
+
+## Used under a store licence (no credit line, but not freely redistributable)
+- Unity Asset Store packs: NatureSoundFX (lumino), CoolWorks PV3S truck sounds and model, SingleDetailedTruck, ZNS3D free vegetation, Mud and Dirt Material, Countryside Gas Station, Hill Rock Mountain, FoliageFree, Conifers [BOTD] (Forst). Engine use outside Unity is not stated in the packs: verify each store page before the Steam build (`ASSET_MIGRATION.md`, section 7).
+- Fab Standard licence (producer's library): Dekogon Construction Site Vol 1, Simple Street Props, Pole Barrier, Concrete Bridges, Rocks High Poly, plus the Unreal packs listed in `ASSET_INVENTORY.md`.
+- Sketchfab downloads (Indian cars, vans, shops, houses, trailers, army / ambulance / bus models): licence text was not kept for most of them; re-open each page and record the licence line before release (`ASSET_MIGRATION.md`, section 7).

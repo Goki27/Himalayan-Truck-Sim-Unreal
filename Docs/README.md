@@ -29,6 +29,7 @@ horizontally and 10:1 vertically like ETS2 (`KUMAON_MAP.md` section 1); nothing 
 | Bridges and tunnels | `Research/BRIDGES.md` + register rows, `DECISIONS.md` D36 | audit, first slice (decks, span opening, water window), open: channel blocked, style kit, OSM tunnels |
 | Signs and gantries | `ROAD_SIGNS.md`, `ROAD_SIGNS_GANTRY.md` | Indian direction boards in Hindi + English, region kit, manifest generator; imported into the level by the refresh chain (status blocks 2026-10-23 in both docs) |
 | Villages, towns, landmarks | register rows I91-I93, `LANDMARKS_MODELS.md`, `ASSET_INVENTORY.md` | houses on terraces, tiers, landmark model list, pack inventory (packs moved by the clean-up: see `PROJECT_STRUCTURE.md`) |
+| Asset migration (old Unity project + producer drop) | `ASSET_MIGRATION.md`, `CREDITS.md` | every asset found on disk: licence, in Unreal or not, decision, import batches and log; attribution lines |
 | Traffic | `TRAFFIC_SYSTEM.md`, `ROAD_GRAPH_EXPORT.md`, `ROAD_GRAPH_SCHEMA.md` | decision, plan, 40-row complaint register, state (13.1); the lane graph `road_graph.json` |
 | Driving and vehicles | `DRIVING.md`, `VEHICLE_CATALOGUE.md`, `Research/DRIVING_PLUGINS.md` | the drivable truck, controls, autopilot test, 7 trucks + 15 traffic vehicles, reference study |
 | World map and start towns | `WORLD_MAP.md` | the map of India, three start pins, unlock rules (data) |
