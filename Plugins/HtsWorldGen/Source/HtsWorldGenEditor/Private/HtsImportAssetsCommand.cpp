@@ -269,7 +269,8 @@ namespace
 					else if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object))
 					{
 						const FBoxSphereBounds Bounds = Mesh->GetBounds();
-						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02);
+						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
+							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num());   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
 					}
 				}
 				UE_LOG(LogHtsWorldGen, Log, TEXT("import ok %s -> %s/%s (%d objects) %s"), *Todo[I].Source, *Todo[I].Dest, *Todo[I].Name, Objects.Num(), *Info);

@@ -1,0 +1,108 @@
+{
+ "name": "Car_Hatch_B",
+ "source": "2017-suzuki-alto-works/source/2017 Suzuki Alto Works.zip|2017 Suzuki Alto Works.obj",
+ "notes": [
+  "nose not set: guessed +Y",
+  "448 hub-cap faces removed (maker marks)",
+  "562 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "491 faces of brand materials in 2017 Suzuki Alto Works"
+ ],
+ "hint": "material",
+ "nose_import": "+Y",
+ "scale": 0.25943,
+ "lods": true,
+ "glass_materials": [
+  "RlGlass1Mtl"
+ ],
+ "textures": 3,
+ "materials": 9,
+ "size_m": [
+  3.4,
+  1.766,
+  1.632
+ ],
+ "tris": {
+  "Body": [
+   12537,
+   9976,
+   2995
+  ],
+  "total_lod0": 19129
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.2299,
+    0.5995,
+    0.277
+   ],
+   "radius": 0.277,
+   "width": 0.223,
+   "runout_mm": 0.02,
+   "ring_spread_mm": 11.2,
+   "tris": [
+    1648,
+    899,
+    250
+   ]
+  },
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.2299,
+    -0.5995,
+    0.277
+   ],
+   "radius": 0.277,
+   "width": 0.223,
+   "runout_mm": 0.02,
+   "ring_spread_mm": 11.2,
+   "tris": [
+    1648,
+    900,
+    249
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.2299,
+    0.5995,
+    0.277
+   ],
+   "radius": 0.277,
+   "width": 0.223,
+   "runout_mm": 0.02,
+   "ring_spread_mm": 11.2,
+   "tris": [
+    1648,
+    899,
+    250
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.2299,
+    -0.5995,
+    0.277
+   ],
+   "radius": 0.277,
+   "width": 0.223,
+   "runout_mm": 0.02,
+   "ring_spread_mm": 11.2,
+   "tris": [
+    1648,
+    900,
+    249
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 5.0
+}

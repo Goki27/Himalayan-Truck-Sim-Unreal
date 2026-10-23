@@ -1638,19 +1638,53 @@
    "tier": 0,
    "description": "",
    "drivable": false,
-   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_Hatch_A/SM_IN_Car_Hatch_A",
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_A/Body",
    "art_yaw": 0.0,
-   "wheels": [],
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      1.1766,
+      -0.6593,
+      0.2666
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      1.1766,
+      0.6593,
+      0.2666
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -1.1766,
+      -0.6593,
+      0.2666
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.1766,
+      0.6593,
+      0.2666
+     ]
+    }
+   ],
    "parts": [],
    "size_m": [
-    3.53,
-    1.83,
-    1.48
+    3.529,
+    1.826,
+    1.482
    ],
-   "tris_lod0": 604441,
-   "materials": 50,
-   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: 2016-maruti-suzuki-alto-k10",
-   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180); scaled by measured ratio 0.8059 (no clean unit) Lime paint; windows are opaque grey (glass material not transparent); 604k triangles / 50 materials: too heavy for traffic as is.",
+   "tris_lod0": 57214,
+   "materials": 14,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: 2016-maruti-suzuki-alto-k10",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. 4 hidden parts removed (74145 triangles); 3040 hub-cap faces removed (maker marks); 5775 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); 17199 faces of marks cut by material and place; Tyre_RL hub moved -32.9 mm to touch the ground; Tyre_RR hub moved -32.9 mm to touch the ground; no LOD1 / LOD2: exterior source has 183261 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -1662,19 +1696,55 @@
    "tier": 0,
    "description": "",
    "drivable": false,
-   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_Hatch_B/SM_IN_Car_Hatch_B",
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_B/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_B/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_B/Body__Lv2",
    "art_yaw": 0.0,
-   "wheels": [],
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_B/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      1.2299,
+      0.5995,
+      0.277
+     ]
+    },
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      1.2299,
+      -0.5995,
+      0.277
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.2299,
+      0.5995,
+      0.277
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -1.2299,
+      -0.5995,
+      0.277
+     ]
+    }
+   ],
    "parts": [],
    "size_m": [
     3.4,
-    1.77,
-    1.63
+    1.766,
+    1.632
    ],
-   "tris_lod0": 20139,
-   "materials": 13,
-   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: 2017-suzuki-alto-works",
-   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: RearPlate1_diff.png; maker names in parts (renamed, check textures for logos): 1; turned 90 deg: long axis -> X; nose on +X (yaw 180); scaled by measured ratio 0.2594 (no clean unit)",
+   "tris_lod0": 19129,
+   "materials": 9,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: 2017-suzuki-alto-works",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. nose not set: guessed +Y; 448 hub-cap faces removed (maker marks); 562 faces of thin loose pieces on the nose / tail centre line removed (badges, letters). Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -1686,19 +1756,53 @@
    "tier": 0,
    "description": "",
    "drivable": false,
-   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_Hatch_C/SM_IN_Car_Hatch_C",
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_C/Body",
    "art_yaw": 0.0,
-   "wheels": [],
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_C/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      1.1783,
+      -0.6457,
+      0.2463
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      1.1783,
+      0.6457,
+      0.2463
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.1783,
+      0.6457,
+      0.2463
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -1.1783,
+      -0.6457,
+      0.2463
+     ]
+    }
+   ],
    "parts": [],
    "size_m": [
-    3.43,
-    1.75,
-    1.51
+    3.429,
+    1.755,
+    1.517
    ],
-   "tris_lod0": 633969,
-   "materials": 32,
-   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: 2020-maruti-suzuki-alto-800",
-   "notes": "One mesh (wheels not separate). turned 90 deg: long axis -> X; nose on +X (yaw 180); scaled by measured ratio 0.7877 (no clean unit) Lime paint; windows opaque grey; 634k triangles.",
+   "tris_lod0": 55772,
+   "materials": 23,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: 2020-maruti-suzuki-alto-800",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. 1 hidden parts removed (239 triangles); 5760 hub-cap faces removed (maker marks); 4929 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); 6711 faces of marks cut by material and place; no LOD1 / LOD2: exterior source has 372820 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -1782,19 +1886,53 @@
    "tier": 0,
    "description": "",
    "drivable": false,
-   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_SUV_B/SM_IN_Car_SUV_B",
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_B/Body",
    "art_yaw": 0.0,
-   "wheels": [],
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_B/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      1.3083,
+      -0.7747,
+      0.3447
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      1.3083,
+      0.7747,
+      0.3447
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -1.3083,
+      -0.7747,
+      0.3447
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.3083,
+      0.7747,
+      0.3447
+     ]
+    }
+   ],
    "parts": [],
    "size_m": [
-    4.37,
-    2.03,
-    1.65
+    4.368,
+    2.033,
+    1.658
    ],
-   "tris_lod0": 497495,
-   "materials": 119,
-   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: kia-seltos-2022",
-   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: 143722268_wheel_logo; brand texture replaced by flat paint: 145938933_steering-wheel-logo; maker names in parts (renamed, check textures for logos): 1; nose on +X (yaw 180) Maker logo and model name are in the textures (badge, plate lettering): remove before any public shot.",
+   "tris_lod0": 55193,
+   "materials": 44,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: kia-seltos-2022",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. 197 hidden parts removed (202372 triangles); 169 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); no LOD1 / LOD2: exterior source has 199686 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -1806,19 +1944,53 @@
    "tier": 0,
    "description": "",
    "drivable": false,
-   "body": "/Game/HimalayanTruckSim/Indian/Vehicles/Car_SUV_C/SM_IN_Car_SUV_C",
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_C/Body",
    "art_yaw": 0.0,
-   "wheels": [],
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_C/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      1.2481,
+      0.7846,
+      0.3279
+     ]
+    },
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      1.2481,
+      -0.7846,
+      0.3279
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -1.2481,
+      -0.7847,
+      0.3279
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.2481,
+      0.7847,
+      0.3279
+     ]
+    }
+   ],
    "parts": [],
    "size_m": [
     3.99,
-    1.96,
-    1.65
+    1.957,
+    1.653
    ],
-   "tris_lod0": 565088,
-   "materials": 113,
-   "source": "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: kia-sonet",
-   "notes": "One mesh (wheels not separate). brand texture replaced by flat paint: 139655176_steering-wheel-logo; brand texture replaced by flat paint: 139664898_Wheel_logo; brand texture replaced by flat paint: 160833332_seatlogo; nose on +X (yaw 180) Maker logo and model name are in the textures: remove before any public shot.",
+   "tris_lod0": 55296,
+   "materials": 37,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: kia-sonet",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. 84 hidden parts removed (61145 triangles); 835 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); no LOD1 / LOD2: exterior source has 310873 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },

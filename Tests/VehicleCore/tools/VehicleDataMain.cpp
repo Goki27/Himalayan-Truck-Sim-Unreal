@@ -594,19 +594,30 @@ namespace
 			Jv D = Jv::Object();
 			D.Set("id", Jv::Text("traffic_" + Lower(N))); D.Set("folder", Jv::Text(N)); D.Set("name", Jv::Text(VEH_NAMES.at(N))); D.Set("role", Jv::Text(VEH_ROLES.at(N)));
 			D.Set("tier", Jv::Integer(0)); D.Set("description", Jv::Text("")); D.Set("drivable", Jv::Boolean(false));
-			D.Set("body", Jv::Text("/Game/HimalayanTruckSim/Indian/Vehicles/" + N + "/SM_IN_" + N));
-			D.Set("art_yaw", Jv::Real(ART_YAW.count(N) ? ART_YAW.at(N) : 0.0));
-			D.Set("wheels", Jv::Array()); D.Set("parts", Jv::Array());
-			D.Set("size_m", DimsJ);
-			D.Set("tris_lod0", (Tris && Tris->Truthy()) ? *Tris : Jv::Integer(0));
-			D.Set("materials", (Mats && Mats->Truthy()) ? *Mats : Jv::Integer(0));
+			// a car rigged by Tools/blender/rig_vehicle.py has a report in Data/Assets/Indian/Rigged/<Name>.json (hubs in vehicle space X forward / Y right / Z up, size, triangles, LODs)
+			Jv Rig;
+			const std::string RigPath = INDIAN + "/Rigged/" + N + ".json";
+			const bool bRig = std::ifstream(RigPath).good() && ReadJson(RigPath, Rig);
+			const std::string RigDir = "/Game/HimalayanTruckSim/Vehicles/Indian/" + N + "/";
+			D.Set("body", Jv::Text(bRig ? RigDir + "Body" : "/Game/HimalayanTruckSim/Indian/Vehicles/" + N + "/SM_IN_" + N));
+			if (bRig && Rig.At("lods").Truthy()) { D.Set("body_lod1", Jv::Text(RigDir + "Body__Lv1")); D.Set("body_lod2", Jv::Text(RigDir + "Body__Lv2")); }
+			D.Set("art_yaw", Jv::Real(bRig ? Rig.At("art_yaw").Num() : (ART_YAW.count(N) ? ART_YAW.at(N) : 0.0)));
+			if (bRig) D.Set("art_dir", Jv::Text(RigDir));
+			Jv Wheels = Jv::Array();
+			if (bRig) for (const Jv& W : Rig.At("wheels").A) { Jv E = Jv::Object(); E.Set("mesh", W.At("mesh")); E.Set("hub", W.At("hub")); Wheels.A.push_back(E); }
+			D.Set("wheels", Wheels); D.Set("parts", Jv::Array());
+			D.Set("size_m", bRig ? Rig.At("size_m") : DimsJ);
+			D.Set("tris_lod0", bRig ? Rig.At("tris").At("total_lod0") : ((Tris && Tris->Truthy()) ? *Tris : Jv::Integer(0)));
+			D.Set("materials", bRig ? Rig.At("materials") : ((Mats && Mats->Truthy()) ? *Mats : Jv::Integer(0)));
 			// 'original: %s' % rec.get('source'): Python prints None for a missing source
 			std::string SrcText = "None";
 			if (Src && Src->K == Jv::Str) SrcText = Src->S;
-			D.Set("source", Jv::Text("Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: " + SrcText));
-			std::string NotesText = "One mesh (wheels not separate). ";
-			if (Notes && Notes->K == Jv::Arr) for (size_t I = 0; I < Notes->A.size(); ++I) NotesText += (I ? "; " : "") + Notes->A[I].S;
-			if (VEH_ISSUES.count(N)) NotesText += " " + VEH_ISSUES.at(N);
+			D.Set("source", Jv::Text(bRig ? "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: " + SrcText
+				: "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: " + SrcText));
+			std::string NotesText = bRig ? "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. " : "One mesh (wheels not separate). ";
+			if (bRig) { const Jv& RN = Rig.At("notes"); for (size_t I = 0; I < RN.A.size(); ++I) NotesText += (I ? "; " : "") + RN.A[I].S; NotesText += ". Textures not checked for maker marks."; }
+			else if (Notes && Notes->K == Jv::Arr) for (size_t I = 0; I < Notes->A.size(); ++I) NotesText += (I ? "; " : "") + Notes->A[I].S;
+			if (!bRig && VEH_ISSUES.count(N)) NotesText += " " + VEH_ISSUES.at(N);
 			D.Set("notes", Jv::Text(NotesText));
 			D.Set("spec", Jv());
 			D.Set("broken", Jv::Boolean(N == "Car_SUV_A"));
@@ -699,7 +710,7 @@ namespace
 		}
 		L.push_back("\nOpen: the Monal (artic_ct680) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. "
 			"The Unity-exported truck meshes carried up to three UV sets; they were merged into set 0 once (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas); a new Unity-export mesh needs the same fix.\n");
-		L.push_back("## Traffic vehicles (one mesh each, no sim spec, Nanite where over 50k triangles)\n");
+		L.push_back("## Traffic vehicles (no sim spec; the rigged ones are Body + Tyre_xx at the hubs (art dir, hubs in the catalogue), the others one mesh; Nanite where over 50k triangles)\n");
 		L.push_back("| id | name | role | size L x W x H m | tris | art yaw | issues |");
 		L.push_back("|---|---|---|---|---|---|---|");
 		for (const Jv& V : D)

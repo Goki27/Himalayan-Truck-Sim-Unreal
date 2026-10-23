@@ -1,0 +1,130 @@
+{
+ "name": "Car_SUV_B",
+ "source": "kia-seltos-2022/source/Mexico_Seltos_PE_pc13.glb",
+ "notes": [
+  "197 hidden parts removed (202372 triangles)",
+  "169 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 199686 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "00_mi027 SELTOS EMBLEM DATA",
+  "00_mi028 SELTOS EMBLEM DATA",
+  "00_mi033 Extract.2",
+  "00_mi035 Extract.5",
+  "00_mi036 Extract.3",
+  "00_mi037 Multiple Extract.5",
+  "00_mi038 Multiple Extract.4",
+  "00_mi040 MOLDING ASSY-FR BPR L/PLATE",
+  "00_mi078 steeringwheel logo",
+  "00_mi128 TGDI_LOGO",
+  "00_mi129 TGDI_LOGO",
+  "00_mi132 New_kai_front",
+  "00_mi136 EMBLEM",
+  "00_mi152 SKID PLATE-RR BUMPER",
+  "00_mi210 wheel_logo002",
+  "00_mi215 wheel_logo004",
+  "00_mi223 wheel_logo001",
+  "00_mi232 wheel_logo003",
+  "00_mi388 Extract.11",
+  "00_mi389 Extract.2.001",
+  "00_mi390 Extract.4",
+  "00_mi391 Extract.1",
+  "00_mi392 Extract.3.001",
+  "64 faces of brand materials in 00_mi021 Object873fdfd",
+  "64 faces of brand materials in 00_mi024 Object873fdfd001",
+  "48 faces of brand materials in 00_mi216 wheel002",
+  "48 faces of brand materials in 00_mi229 wheel003"
+ ],
+ "hint": "path",
+ "nose_import": "-X",
+ "scale": 1.00243,
+ "lods": false,
+ "glass_materials": [
+  "Side_Glass_AO [143560957]",
+  "Front_Glass_AO [143560866]",
+  "sunroof glass [143722155] (UV-limited)",
+  "redglass [143722150] (UV-limited)",
+  "glass [143720358] (UV-limited)",
+  "rearglass [143722102] (UV-limited)",
+  "Mookwang_windowframe [148145447]"
+ ],
+ "textures": 18,
+ "materials": 44,
+ "size_m": [
+  4.368,
+  2.033,
+  1.658
+ ],
+ "tris": {
+  "Body": [
+   43315
+  ],
+  "total_lod0": 55193
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.3083,
+    -0.7747,
+    0.3447
+   ],
+   "radius": 0.3447,
+   "width": 0.236,
+   "runout_mm": 0.03,
+   "ring_spread_mm": 19.5,
+   "tris": [
+    2946
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.3083,
+    0.7747,
+    0.3447
+   ],
+   "radius": 0.3447,
+   "width": 0.236,
+   "runout_mm": 0.03,
+   "ring_spread_mm": 19.5,
+   "tris": [
+    2944
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.3083,
+    -0.7747,
+    0.3447
+   ],
+   "radius": 0.3447,
+   "width": 0.236,
+   "runout_mm": 0.21,
+   "ring_spread_mm": 20.3,
+   "tris": [
+    2994
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.3083,
+    0.7747,
+    0.3447
+   ],
+   "radius": 0.3447,
+   "width": 0.236,
+   "runout_mm": 0.21,
+   "ring_spread_mm": 20.3,
+   "tris": [
+    2994
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 85.0
+}

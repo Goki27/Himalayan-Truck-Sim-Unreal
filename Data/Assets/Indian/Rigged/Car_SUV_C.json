@@ -1,0 +1,118 @@
+{
+ "name": "Car_SUV_C",
+ "source": "kia-sonet/source/India_Sonet_pc2.glb",
+ "notes": [
+  "84 hidden parts removed (61145 triangles)",
+  "835 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "no LOD1 / LOD2: exterior source has 310873 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later"
+ ],
+ "textures_relinked": 0,
+ "removed_parts": [
+  "00_mi013 86300J5000_1",
+  "00_mi025 Object009",
+  "00_mi053 gearplate",
+  "00_mi055 steeringwheel logo",
+  "00_mi114 GSMBiDim.1078",
+  "00_mi117 GSMBiDim.1074",
+  "00_mi198 GSMBiDim.1083",
+  "00_mi225 GSMBiDim.10",
+  "00_mi226 GSMBiDim.10",
+  "10 faces of brand materials in 00_mi021 Plane002",
+  "10 faces of brand materials in 00_mi023 Plane003",
+  "100 faces of brand materials in 00_mi156 wheel_FL",
+  "100 faces of brand materials in 00_mi164 wheel_FR]]",
+  "100 faces of brand materials in 00_mi252 wheel_LR",
+  "100 faces of brand materials in 00_mi255 wheel_RR",
+  "38 faces of brand materials in 00_mi316 gtline.001"
+ ],
+ "hint": "path",
+ "nose_import": "-X",
+ "scale": 0.99974,
+ "lods": false,
+ "glass_materials": [
+  "Front_Glass_Occ [160064210]",
+  "Rear_Glass_Occ [160096652]",
+  "Side_Glass_Occ [160096692]",
+  "Sunloof_Glass_Occ [160096907]",
+  "Rearlamp_Glass_Occ [160096658]",
+  "Fromtlamp_Glass_Occ [160064208]"
+ ],
+ "textures": 19,
+ "materials": 37,
+ "size_m": [
+  3.99,
+  1.957,
+  1.653
+ ],
+ "tris": {
+  "Body": [
+   43639
+  ],
+  "total_lod0": 55296
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.2481,
+    0.7846,
+    0.3279
+   ],
+   "radius": 0.3279,
+   "width": 0.21,
+   "runout_mm": 0.07,
+   "ring_spread_mm": 19.4,
+   "tris": [
+    2917
+   ]
+  },
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.2481,
+    -0.7846,
+    0.3279
+   ],
+   "radius": 0.3279,
+   "width": 0.21,
+   "runout_mm": 0.07,
+   "ring_spread_mm": 19.4,
+   "tris": [
+    2916
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.2481,
+    -0.7847,
+    0.3279
+   ],
+   "radius": 0.3279,
+   "width": 0.207,
+   "runout_mm": 0.02,
+   "ring_spread_mm": 18.5,
+   "tris": [
+    2912
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.2481,
+    0.7847,
+    0.3279
+   ],
+   "radius": 0.3279,
+   "width": 0.207,
+   "runout_mm": 0.02,
+   "ring_spread_mm": 18.5,
+   "tris": [
+    2912
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 198.1
+}

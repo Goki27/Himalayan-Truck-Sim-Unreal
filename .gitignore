@@ -39,3 +39,6 @@ Data/Assets/**
 !Data/Assets/*/
 !Data/Assets/*/names.json
 !Data/Assets/*/manifest.json
+# rig reports of the rigged cars (Tools/blender/rig_vehicle.py): hubs, sizes, triangle counts; the catalogue generator reads them
+!Data/Assets/*/Rigged/
+!Data/Assets/*/Rigged/*.json
