@@ -72,6 +72,20 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	IdleRpm = Spec.IdleRpm;
 	RedlineRpm = FMath::Max(Spec.RedlineRpm, Spec.IdleRpm + 100.f);
 	if (bReady || !GetOwner()) return;
+	// the producer's drop has two naming schemes in play (SW_PD_* of the brief, SW_<file name> of the importer): the first one that exists is used
+	auto UseAlt = [](TSoftObjectPtr<USoundBase>& Sound, const TCHAR* AltName)
+	{
+		if (FPackageName::DoesPackageExist(Sound.ToSoftObjectPath().GetLongPackageName())) return;
+		const TSoftObjectPtr<USoundBase> Alt = Asset(DropDir, AltName);
+		if (FPackageName::DoesPackageExist(Alt.ToSoftObjectPath().GetLongPackageName())) Sound = Alt;
+	};
+	UseAlt(EngineStart, TEXT("SW_freesound_community_truck_starting_83415"));
+	UseAlt(EngineStall, TEXT("SW_freesound_community_oldtruckcutsoff_79844"));
+	UseAlt(BrakeSqueal, TEXT("SW_freesound_community_truck_brakes_33606"));
+	UseAlt(ShiftClunk, TEXT("SW_ElevenLabs_Heavy_truck_gear_change_deep_mechanical_clunk_and_air_brake_hiss"));
+	UseAlt(ShiftGrind, TEXT("SW_ElevenLabs_Grinding_manual_transmission_shift_harsh_metal_scrape_and_engine_stumble"));
+	UseAlt(HornSoundB, TEXT("SW_audley_fergine_truck_horn_2_280800"));
+	UseAlt(HornSoundC, TEXT("SW_universfield_truck_horn_153263"));
 	Layer[0] = MakeVoice(EngineIdle, TEXT("EngineIdleVoice"), true);
 	Layer[1] = MakeVoice(EngineMid, TEXT("EngineMidVoice"), true);
 	Layer[2] = MakeVoice(EngineRun, TEXT("EngineRunVoice"), true);
