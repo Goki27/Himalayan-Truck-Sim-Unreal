@@ -106,6 +106,7 @@ The same projection on the regions still to be built (scale of game distances ag
 | himachal | 31.85 N, 77.35 E | 0.9845 - 1.0147 | 0.9970 - 0.9974 | 0.9854 - 1.0156 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
 | ladakh | 34.15 N, 77.60 E | 0.9831 - 1.0160 | 0.9966 - 0.9971 | 0.9841 - 1.0170 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
 | nepal_west | 28.60 N, 82.00 E | 0.9865 - 1.0129 | 0.9975 - 0.9979 | 0.9872 - 1.0137 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
+| ladakh_zoji | 34.20 N, 76.95 E | 0.9830 - 1.0160 | 0.9966 - 0.9971 | 0.9841 - 1.0171 | 0.9998 - 1.0002 | 1.0000 - 1.0003 |
 
 What a better projection would cost: every Python tool reads the constants through `Tools/kumaon/geo.py` (4 lines) and `mapspec.py`; copies of the formula live in `Tools/region/connectivity.py`, `Tools/roads/gen_sign_manifest.py` (class `Region`), `Tools/osm/pbf_extract.py` and the plugin's `HtsGeoRef.h`. Everything built from them (heightmap, roads, places, forest, rocks, villages, buildings, signs, gantries, landmarks, rivers, lakes, the biome / ground masks, the landscape import and every actor in the level) would move by up to 135 game m at the corners, so the full chain of `region_build.sh` (17 minutes), the plugin run, the environment bakes and the editor import would have to be repeated, and anything an artist placed or sculpted by hand would be off. Not recommended for Uttarakhand; recommended for the regions not yet built.
 
@@ -132,19 +133,19 @@ Against the elevation tags OpenStreetMap carries (`ele`, typed in by mappers fro
 |---|---:|---:|---:|---:|---:|---:|---:|
 | peaks | 458 | SRTM at the node | -54 | -28 | 108 | 142 | 964 |
 |  |  | SRTM, highest sample within 500 m | -23 | -15 | 93 | 121 | 954 |
-|  |  | game ground at the node | -60 | -34 | 112 | 153 | 958 |
-|  |  | game ground, highest of 9 x 9 m around | -41 | -23 | 94 | 127 | 958 |
+|  |  | game ground at the node | -59 | -34 | 112 | 147 | 958 |
+|  |  | game ground, highest of 9 x 9 m around | -40 | -23 | 94 | 127 | 958 |
 | passes | 39 | SRTM at the node | -8 | +0 | 45 | 67 | 130 |
 |  |  | SRTM, highest sample within 500 m | +163 | +151 | 194 | 281 | 435 |
-|  |  | game ground at the node | -7 | +8 | 49 | 80 | 120 |
-|  |  | game ground, highest of 9 x 9 m around | +20 | +31 | 55 | 91 | 115 |
+|  |  | game ground at the node | -9 | +8 | 50 | 101 | 120 |
+|  |  | game ground, highest of 9 x 9 m around | +17 | +30 | 56 | 95 | 115 |
 | villages / towns | 8 | SRTM at the node | -69 | -67 | 126 | 197 | 256 |
 |  |  | SRTM, highest sample within 500 m | +288 | +276 | 342 | 551 | 627 |
-|  |  | game ground at the node | -96 | -88 | 146 | 206 | 322 |
-|  |  | game ground, highest of 9 x 9 m around | -58 | -35 | 128 | 183 | 293 |
+|  |  | game ground at the node | -96 | -88 | 147 | 208 | 327 |
+|  |  | game ground, highest of 9 x 9 m around | -56 | -35 | 125 | 180 | 284 |
 | all | 505 | SRTM at the node | -50 | -23 | 104 | 138 | 964 |
 |  |  | SRTM, highest sample within 500 m | -4 | -11 | 113 | 163 | 954 |
-|  |  | game ground at the node | -56 | -30 | 109 | 145 | 958 |
+|  |  | game ground at the node | -56 | -31 | 109 | 144 | 958 |
 |  |  | game ground, highest of 9 x 9 m around | -36 | -21 | 92 | 125 | 958 |
 
 | peak height (OSM tag) | n | SRTM at the node minus tag, median (m) | p90 abs. error (m) | highest SRTM within 500 m minus tag, median (m) | p10 / p90 (m) |
@@ -188,35 +189,35 @@ The OSM node of a summit is often beside the summit: the largest errors at the n
 
 | OSM place type | places | nearest game road: median (m) | p90 (m) | within 500 m | within 2 km | none within 11 km |
 |---|---:|---:|---:|---:|---:|---:|
-| city | 17 | 89 | 629 | 76 % | 94 % | 0 |
-| town | 123 | 164 | 629 | 85 % | 98 % | 0 |
-| village | 3790 | 279 | 1943 | 63 % | 91 % | 0 |
-| hamlet | 13226 | 608 | 2623 | 44 % | 85 % | 19 |
-| suburb | 61 | 324 | 1581 | 59 % | 93 % | 0 |
-| isolated_dwelling | 1358 | 1528 | 4823 | 19 % | 61 % | 18 |
-| locality | 327 | 1189 | 7802 | 34 % | 57 % | 23 |
-| peak | 434 | 5394 | 11634 | 3 % | 13 % | 144 |
-| pass | 436 | 2286 | 9071 | 28 % | 43 % | 35 |
+| city | 17 | 135 | 629 | 76 % | 100 % | 0 |
+| town | 123 | 159 | 571 | 86 % | 98 % | 0 |
+| village | 3790 | 248 | 1754 | 66 % | 92 % | 0 |
+| hamlet | 13226 | 566 | 2466 | 46 % | 86 % | 17 |
+| suburb | 61 | 289 | 1455 | 64 % | 97 % | 0 |
+| isolated_dwelling | 1358 | 1444 | 4683 | 20 % | 62 % | 11 |
+| locality | 327 | 1042 | 7498 | 35 % | 57 % | 20 |
+| peak | 434 | 5374 | 11915 | 4 % | 15 % | 120 |
+| pass | 436 | 2269 | 8874 | 29 % | 45 % | 20 |
 
 Towns and cities farthest from any game road (any class):
 
 | town / city | type | nearest game road (m real) |
 |---|---|---:|
-| Kedarnath | town | 10714 |
-| Virbhadra | town | 3790 |
-| Pilibhit | city | 2425 |
-| Bhimtal | town | 2094 |
-| Rishikesh | town | 1986 |
+| Kedarnath | town | 9466 |
+| Virbhadra | town | 2853 |
 | Jaspur | town | 1880 |
 | Kichha | town | 1559 |
-| Dakpathar | town | 1391 |
+| Pilibhit | city | 1550 |
+| Rishikesh | town | 1452 |
+| Bhimtal | town | 1305 |
 | Kaladhungi | town | 1269 |
-| Mussoorie | town | 971 |
 | Sultanpur | town | 967 |
 | Thakurdwara | town | 962 |
+| Mussoorie | town | 911 |
 | Gopeshwar | town | 789 |
 | Bhimdatta | city | 646 |
-| Uttarkashi | town | 642 |
+| Roorkee | city | 617 |
+| Hasanpur | town | 586 |
 
 The reference list (own knowledge: Wikipedia-style coordinates and altitudes from memory, +-1 to 3 km and +-50 to 150 m; the aerodromes are surveyed reference points). Columns: the OSM node of the same name against my position; my altitude, OSM's `ele`; SRTM and the game ground at the OSM node; error of the game ground; nearest game road.
 
@@ -225,29 +226,29 @@ The reference list (own knowledge: Wikipedia-style coordinates and altitudes fro
 | Dehradun | city | 273 | - | 435 | 648 | 654 | - | 217 |
 | Haridwar | city | 912 | 249 | - | 285 | 286 | +37 | 899 |
 | Rishikesh | town | 3014 | 372 | - | 372 | 372 | +0 | 1770 |
-| Roorkee | city | 1288 | 268 | - | 270 | 264 | -4 | 263 |
+| Roorkee | city | 1288 | 268 | - | 270 | 265 | -3 | 263 |
 | Mussoorie | town | 703 | 2005 | - | 2046 | 2057 | +52 | 1411 |
 | Chakrata | town | 378 | 2118 | - | 2134 | 2015 | -103 | 9 |
-| Vikasnagar | town | 294 | - | - | 468 | 468 | - | 2686 |
+| Vikasnagar | town | 294 | - | - | 468 | 468 | - | 991 |
 | New Tehri | town | 551 | - | - | 1791 | 1761 | - | 3 |
-| Uttarkashi | town | 539 | 1158 | - | 1129 | 1132 | -26 | 644 |
+| Uttarkashi | town | 539 | 1158 | - | 1129 | 1132 | -26 | 502 |
 | Harsil | village | 528 | 2620 | - | 2493 | 2533 | -87 | 199 |
-| Guptkashi | town | 981 | 1319 | - | 1394 | 1326 | +7 | 224 |
+| Guptkashi | town | 981 | 1319 | - | 1394 | 1280 | -39 | 235 |
 | Rudraprayag | town | 228 | 895 | - | 663 | 662 | -233 | 57 |
 | Karnaprayag | town | 554 | - | - | 801 | 781 | - | 117 |
 | Gopeshwar | town | 279 | - | - | 1464 | 1479 | - | 789 |
 | Joshimath | town | 336 | 1890 | - | 1896 | 1822 | -68 | 33 |
-| Pauri | town | 638 | 1650 | - | 1623 | 1630 | -20 | 392 |
+| Pauri | town | 638 | 1650 | - | 1623 | 1624 | -26 | 392 |
 | Srinagar | town | 640 | 560 | - | 570 | 569 | +9 | 270 |
 | Devprayag | town | 139 | 475 | - | 487 | 438 | -37 | 75 |
 | Lansdowne | town | 269 | 1706 | - | 1654 | 1641 | -65 | 170 |
 | Kotdwar | town | 280 | 404 | - | 381 | 382 | -22 | 202 |
-| Nainital | town | 665 | - | - | 2057 | 2050 | - | 432 |
-| Bhimtal | town | 441 | 1370 | - | 1341 | 1332 | -38 | 2094 |
+| Nainital | town | 665 | - | - | 2057 | 2103 | - | 290 |
+| Bhimtal | town | 441 | 1370 | - | 1341 | 1332 | -38 | 1305 |
 | Haldwani | city | 1509 | 424 | - | 439 | 433 | +9 | 198 |
 | Kathgodam | town | 208 | 554 | - | 518 | 524 | -30 | 60 |
 | Ramnagar | town | 58 | 344 | - | 368 | 369 | +25 | 570 |
-| Kashipur | city | 151 | 210 | - | 236 | 232 | +22 | 163 |
+| Kashipur | city | 151 | 210 | - | 236 | 232 | +22 | 124 |
 | Rudrapur | city | 543 | - | - | 213 | 209 | - | 34 |
 | Sitarganj | town | 378 | - | - | 215 | 214 | - | 76 |
 | Khatima | town | 41 | - | - | 213 | 207 | - | 299 |
@@ -256,33 +257,33 @@ The reference list (own knowledge: Wikipedia-style coordinates and altitudes fro
 | Pithoragarh | town | 441 | 1514 | - | 1617 | 1539 | +25 | 91 |
 | Dharchula | town | 732 | 915 | - | 893 | 951 | +36 | 227 |
 | Munsiyari | town | 182 | 2200 | - | 2277 | 2246 | +46 | 150 |
-| Almora | town | 650 | 1638 | - | 1621 | 1504 | -134 | 89 |
-| Ranikhet | town | 363 | 1869 | - | 1760 | 1716 | -153 | 663 |
+| Almora | town | 650 | 1638 | - | 1621 | 1620 | -18 | 379 |
+| Ranikhet | town | 363 | 1869 | - | 1760 | 1716 | -153 | 574 |
 | Kausani | village | no OSM node | 1890 | - | - | - | - | - |
 | Bageshwar | town | 87 | 960 | - | 884 | 893 | -67 | 257 |
 | Mukteshwar | village | 228 | 2286 | - | 2344 | 2241 | -45 | 144 |
-| Moradabad | city | 565 | 190 | - | 201 | 200 | +10 | 275 |
+| Moradabad | city | 565 | 190 | - | 201 | 202 | +12 | 275 |
 | Bijnor | city | 345 | - | - | 238 | 232 | - | 89 |
 | Najibabad | town | 78 | - | - | 273 | 268 | - | 19 |
 | Rampur | city | 369 | - | - | 195 | 195 | - | 251 |
-| Pilibhit | city | 216 | - | - | 190 | 189 | - | 2426 |
-| Gangotri | temple | 37 | 3100 | 3300 | 3044 | 2978 | -122 | 322 |
+| Pilibhit | city | 216 | - | - | 190 | 189 | - | 1550 |
+| Gangotri | temple | 37 | 3100 | 3300 | 3044 | 2973 | -127 | 27 |
 | Yamunotri | temple | 1881 | 3293 | - | 3213 | 3151 | -142 | 5101 |
-| Kedarnath | temple | 145 | 3583 | - | 3539 | 3471 | -112 | 10714 |
+| Kedarnath | temple | 145 | 3583 | - | 3539 | 3471 | -112 | 9466 |
 | Badrinath | temple | 131 | 3133 | - | 3110 | 3113 | -20 | 37 |
 | Hemkund Sahib | temple | no OSM node | 4329 | - | - | - | - | - |
 | Tungnath | temple | no OSM node | 3680 | - | - | - | - | - |
-| Har Ki Pauri | temple | 85 | - | - | 290 | 317 | - | 215 |
+| Har Ki Pauri | temple | 85 | - | - | 290 | 305 | - | 29 |
 | Kainchi Dham | temple | no OSM node | - | - | - | - | - | - |
 | Jageshwar | temple | 241 | 1870 | - | 1808 | 1750 | -120 | 60 |
 | Jolly Grant Airport | airport | no OSM node | 558 | - | - | - | - | - |
 | Pantnagar Airport | airport | no OSM node | 230 | - | - | - | - | - |
 | Naini Lake | lake | no OSM node | 1938 | - | - | - | - | - |
-| Bhimtal Lake | lake | 378 | 1370 | - | 1341 | 1332 | -38 | 2094 |
+| Bhimtal Lake | lake | 378 | 1370 | - | 1341 | 1332 | -38 | 1305 |
 | Roopkund | lake | no OSM node | 5029 | - | - | - | - | - |
-| Gaumukh | glacier | 717 | 3892 | - | 4094 | 4101 | +209 | 16232 |
+| Gaumukh | glacier | 717 | 3892 | - | 4094 | 4101 | +209 | 15308 |
 | Nanda Devi | peak | 108 | 7816 | 7816 | 7790 | 7784 | -32 | - |
-| Kamet | peak | 117 | 7756 | 7756 | 7610 | 7651 | -105 | 13629 |
+| Kamet | peak | 117 | 7756 | 7756 | 7610 | 7651 | -105 | 12693 |
 | Trisul | peak | 1165 | 7120 | 7120 | 7062 | 7081 | -39 | 16044 |
 | Chaukhamba I | peak | 317 | 7138 | 7138 | 7074 | 7076 | -62 | - |
 | Nanda Kot | peak | 246 | 6861 | 6861 | 6832 | 6828 | -34 | - |
@@ -290,15 +291,15 @@ The reference list (own knowledge: Wikipedia-style coordinates and altitudes fro
 | Kedarnath Main | peak | 872 | 6940 | 6940 | 6870 | 6886 | -54 | - |
 | Dunagiri | peak | 127 | 7066 | 7066 | 7034 | 6978 | -88 | 11042 |
 | Hardeol | peak | 139 | 7151 | 7151 | 7077 | 7081 | -70 | 16243 |
-| Changabang | peak | 168 | 6864 | 6864 | 6668 | 6667 | -197 | 16854 |
-| Abi Gamin | peak | 10 | 7355 | 7355 | 7233 | 7274 | -81 | 14855 |
+| Changabang | peak | 168 | 6864 | 6864 | 6668 | 6667 | -197 | 16292 |
+| Abi Gamin | peak | 10 | 7355 | 7355 | 7233 | 7274 | -81 | 13702 |
 | Mana Peak | peak | 2 | 7272 | 7272 | 7019 | 7054 | -218 | 13209 |
 | Neelkanth | peak | 1602 | 6596 | 6596 | 6506 | 6500 | -96 | 8114 |
-| Shivling | peak | 1 | 6543 | 6543 | 6330 | 6325 | -218 | 17653 |
+| Shivling | peak | 1 | 6543 | 6543 | 6330 | 6325 | -218 | 16754 |
 | Satopanth | peak | 5 | 7075 | 7075 | 6553 | 6528 | -548 | - |
 | Bhagirathi I | peak | 5 | 6856 | 6856 | 6224 | 6245 | -611 | - |
-| Mana Pass | pass | 1515 | 5545 | 5674 | 5623 | 5606 | +61 | - |
-| Niti Pass | pass | 9560 | 5068 | 5023 | 5062 | 5063 | -5 | - |
+| Mana Pass | pass | 1515 | 5545 | 5674 | 5623 | 5575 | +30 | 27 |
+| Niti Pass | pass | 9560 | 5068 | 5023 | 5062 | 5045 | -23 | 12 |
 | Bali Pass | pass | 4187 | 4800 | 4800 | 4844 | 4851 | +51 | 7689 |
 
 Reading it: OSM and my own knowledge agree to 326 m (median); towns on steep ground differ by 100 to 230 m from the altitude of the town's upper part (Rudraprayag, Almora, Ranikhet: the node is on the valley side), which is a property of the definition as much as of the data; the high peaks are 100 to 600 m low (3.2). The two aerodromes, whose coordinates are surveyed, are the cleanest check: the game ground is 9 m below Jolly Grant's published 558 m and 8 m above Pantnagar's 230 m.
@@ -309,33 +310,33 @@ OSM source: 365,290 ways, 156,012 km (path / footway / cycleway 16,016 km are no
 
 | class | OSM km (all ways) | OSM km sampled in the square | game roads / km x 19 | OSM length with a game road of the same or better class within 100 / 200 / 400 m | distance game road to OSM line p50 / p90 / p99 (m) |
 |---|---:|---:|---:|---:|---:|
-| NH (trunk, motorway) | 6665 | 5635 | 2212 / 2816 | 61 / 71 / 80 % | 34 / 209 / 372 |
-| SH (primary) | 4709 | 4239 | 1654 / 2561 | 61 / 74 / 84 % | 43 / 223 / 373 |
-| MDR (secondary) | 3696 | 3003 | 1355 / 1762 | 64 / 74 / 84 % | 32 / 211 / 371 |
-| ODR (tertiary) | 19580 | 16774 | 5768 / 7444 | 51 / 61 / 70 % | 39 / 239 / 382 |
-| VIL (unclassified, residential) | 83856 | 125156 | 11264 / 11732 | 21 / 34 / 52 % | 139 / 327 / 392 |
-| TRK (track, service) | 21491 | 30753 | 2753 / 2324 | 21 / 33 / 50 % | 130 / 327 / 392 |
+| NH (trunk, motorway) | 6665 | 5635 | 2374 / 2874 | 63 / 74 / 83 % | 34 / 205 / 370 |
+| SH (primary) | 4709 | 4239 | 1789 / 2577 | 62 / 76 / 86 % | 43 / 222 / 373 |
+| MDR (secondary) | 3696 | 3003 | 1460 / 1797 | 66 / 76 / 85 % | 32 / 207 / 370 |
+| ODR (tertiary) | 19580 | 16774 | 6419 / 7859 | 53 / 64 / 74 % | 38 / 233 / 380 |
+| VIL (unclassified, residential) | 83856 | 125156 | 13065 / 13139 | 24 / 39 / 58 % | 133 / 323 / 391 |
+| TRK (track, service) | 21491 | 30753 | 3491 / 2804 | 25 / 38 / 56 % | 123 / 324 / 392 |
 
 How the network is cut: the ends that belong to no junction, and how far each is from a road of another piece (the connectivity work starts here):
 
-NH / SH / MDR road ends that are in no junction: 133 (NH 66, SH 33, MDR 34). Touching a road of another piece (40 m or less, a missing junction): 2; a foreign piece within 400 m: 7, within 2 km: 41, within 5 km: 75.
+NH / SH / MDR road ends that are in no junction: 158 (NH 73, SH 48, MDR 37). Touching a road of another piece (40 m or less, a missing junction): 4; a foreign piece within 400 m: 16, within 2 km: 69, within 5 km: 95.
 
 | road | class | end of the road at | gap to a road of another piece (m) | its own piece (km) | the other piece (km) |
 |---|---|---|---:|---:|---:|
-| NH7 | NH | 30.1833 N, 78.1422 E | 0 | 16 | 13 |
-| SH | MDR | 30.5181 N, 77.8906 E | 0 | 46 | 513 |
-| NH309 | NH | 30.0761 N, 78.9779 E | 296 | 17 | 21820 |
-| NH507 | NH | 30.5331 N, 77.8877 E | 348 | 32 | 513 |
-| NH334 | NH | 29.9197 N, 78.1156 E | 384 | 11 | 21820 |
-| NH66 | SH | 29.7949 N, 80.4943 E | 385 | 41 | 21820 |
-| NH03 | SH | 29.3572 N, 80.6132 E | 396 | 53 | 234 |
-| NH309A | NH | 29.6705 N, 79.7114 E | 440 | 16 | 21820 |
-| NH107 | NH | 30.4685 N, 79.0820 E | 477 | 108 | 6 |
-| - | MDR | 30.2497 N, 78.4185 E | 491 | 133 | 10 |
-| - | MDR | 30.2531 N, 78.4153 E | 491 | 10 | 133 |
-| NH7 | NH | 30.5663 N, 79.5574 E | 500 | 44 | 13 |
-| NH707A | NH | 30.3510 N, 78.6272 E | 536 | 342 | 133 |
-| NH707 | NH | 30.9570 N, 77.8515 E | 549 | 25 | 513 |
+| NH7 | NH | 30.1833 N, 78.1422 E | 0 | 26 | 15 |
+| NH9 | SH | 28.7303 N, 77.9056 E | 0 | 6 | 22944 |
+| SH | MDR | 30.5181 N, 77.8906 E | 0 | 112 | 523 |
+| NH9 | SH | 28.7561 N, 77.9561 E | 0 | 6 | 22944 |
+| NH03 | SH | 29.3548 N, 80.6128 E | 164 | 144 | 31 |
+| NH507 | NH | 30.5381 N, 77.8958 E | 180 | 7 | 523 |
+| NH34 | NH | 30.5515 N, 78.3193 E | 185 | 233 | 523 |
+| SH 37 | SH | 29.5721 N, 79.6778 E | 236 | 22944 | 15 |
+| NH707 | NH | 30.9510 N, 77.8518 E | 247 | 27 | 523 |
+| NH109 | NH | 29.4279 N, 79.5086 E | 249 | 22944 | 32 |
+| NH309 | NH | 30.0761 N, 78.9779 E | 296 | 19 | 22944 |
+| NH9 | NH | 28.7548 N, 77.9588 E | 297 | 22944 | 6 |
+| NH107 | NH | 30.4540 N, 79.0741 E | 377 | 353 | 111 |
+| - | MDR | 30.1555 N, 78.6128 E | 383 | 353 | 120 |
 
 Pictures: `Docs/MAP_ACCURACY_pictures/roads_pieces.png` (game NH / SH / MDR roads, one colour per connected piece, grey = the main piece, blue squares = towns more than 1 km from a road) and `roads_missing.png` (red = OSM main road with no game road within 400 m).
 
@@ -343,29 +344,29 @@ Numbered roads (OSM sums every way of a ref, both carriageways of a dual road in
 
 | ref | OSM km (ways, pieces) | game km x 19 (roads, pieces) | covered by a game road of that ref within 200 m |
 |---|---:|---:|---:|
-| NH9 | 927 (615, 13) | 420 (345, 1) | 69 % |
-| NH34 | 652 (565, 11) | 288 (212, 6) | 72 % |
-| NH7 | 524 (460, 4) | 256 (227, 14) | 61 % |
-| NH334 | 450 (545, 14) | 88 (110, 4) | 50 % |
-| NH309 | 393 (274, 3) | 215 (169, 5) | 72 % |
-| NH109 | 363 (155, 5) | 217 (135, 3) | 76 % |
-| NH707A | 305 (98, 2) | 155 (75, 7) | 73 % |
-| NH109K | 287 (94, 3) | 199 (129, 1) | 86 % |
-| NH66 | 283 (97, 4) | 171 (95, 4) | 68 % |
-| NH734 | 259 (230, 2) | 97 (94, 3) | 70 % |
-| SH10 | 224 (55, 6) | 130 (74, 2) | 67 % |
-| NH03 | 210 (67, 2) | 101 (56, 6) | 81 % |
-| SH64 | 208 (33, 3) | 126 (59, 1) | 76 % |
-| NH309A | 204 (49, 1) | 128 (57, 2) | 70 % |
-| SH32 | 202 (65, 6) | 107 (56, 3) | 73 % |
-| SH51 | 179 (30, 6) | 120 (81, 1) | 89 % |
+| NH9 | 927 (615, 13) | 441 (377, 4) | 73 % |
+| NH34 | 652 (565, 11) | 292 (224, 6) | 75 % |
+| NH7 | 524 (460, 4) | 276 (246, 15) | 67 % |
+| NH334 | 450 (545, 14) | 91 (123, 5) | 53 % |
+| NH309 | 393 (274, 3) | 218 (179, 5) | 73 % |
+| NH109 | 363 (155, 5) | 215 (138, 4) | 76 % |
+| NH707A | 305 (98, 2) | 163 (93, 8) | 77 % |
+| NH109K | 287 (94, 3) | 199 (128, 1) | 86 % |
+| NH66 | 283 (97, 4) | 169 (110, 6) | 68 % |
+| NH734 | 259 (230, 2) | 94 (97, 3) | 70 % |
+| SH10 | 224 (55, 6) | 137 (84, 2) | 69 % |
+| NH03 | 210 (67, 2) | 102 (76, 7) | 83 % |
+| SH64 | 208 (33, 3) | 126 (62, 1) | 76 % |
+| NH309A | 204 (49, 1) | 129 (59, 3) | 72 % |
+| SH32 | 202 (65, 6) | 110 (63, 3) | 76 % |
+| SH51 | 179 (30, 6) | 119 (82, 1) | 90 % |
 | SH60 | 174 (18, 3) | 123 (64, 1) | 66 % |
-| SH15 | 164 (52, 18) | 114 (88, 2) | 85 % |
-| NH707 | 158 (59, 1) | 64 (31, 3) | 85 % |
-| SH52 | 148 (64, 4) | 97 (52, 1) | 80 % |
-| NH05 | 146 (133, 4) | 66 (64, 1) | 78 % |
-| SH57 | 143 (46, 3) | 58 (30, 2) | 78 % |
-| NH534 | 141 (55, 3) | 97 (69, 2) | 81 % |
+| SH15 | 164 (52, 18) | 115 (90, 3) | 87 % |
+| NH707 | 158 (59, 1) | 65 (35, 3) | 86 % |
+| SH52 | 148 (64, 4) | 97 (54, 1) | 80 % |
+| NH05 | 146 (133, 4) | 71 (71, 1) | 80 % |
+| SH57 | 143 (46, 3) | 58 (31, 2) | 78 % |
+| NH534 | 141 (55, 3) | 97 (73, 2) | 81 % |
 | NH530 | 141 (71, 2) | 20 (16, 1) | 60 % |
 
 The OSM sums over-count: both carriageways of a dual road are separate ways (NH 7: 164 of its 460 ways are one-way) and the ref sits on every alignment that carries it (NH 7 = 524 km of ways, of which 473 km form the main piece from Vikasnagar / Dehradun through Rishikesh to Badrinath and Mana, plus three short ones). I do not know the official lengths of the national highways reliably enough to use them (the 2010 renumbering and the Char Dham upgrades changed them), so the length of a numbered road is tested through signposted distances along it, in the next table (Rishikesh - Badrinath on NH 7: OSM 292 km, signposted 295 to 299; Haridwar - Rishikesh: 26 against 24). A second session measured the same squeeze from the curve side: map roads turn 80 to 118 degrees per km where the real ones turn 529 to 772 (`Docs/Research/TOUGH_ROADS.md`), which is why hill roads come out shorter.
@@ -378,29 +379,29 @@ Distances between well known towns (the "known" column is my own knowledge of si
 | Dehradun - Rishikesh | 43 +- 3 | 40 | NO ROUTE | - | 34 |
 | Dehradun - Haridwar | 53 +- 4 | 52 | NO ROUTE | - | 44 |
 | Dehradun - Mussoorie | 33 +- 8 | 25 | NO ROUTE | - | 15 |
-| Haridwar - Roorkee | 32 +- 4 | 28 | 33 | 1.04 | 26 |
+| Haridwar - Roorkee | 32 +- 4 | 28 | 31 | 0.98 | 26 |
 | Rishikesh - Devprayag | 70 +- 4 | 70 | NO ROUTE | - | 30 |
-| Devprayag - Srinagar | 35 +- 3 | 33 | 28 | 0.81 | 20 |
+| Devprayag - Srinagar | 35 +- 3 | 33 | NO ROUTE | - | 20 |
 | Srinagar - Rudraprayag | 34 +- 3 | 32 | NO ROUTE | - | 20 |
 | Rishikesh - Rudraprayag | 140 +- 6 | 135 | NO ROUTE | - | 69 |
 | Rishikesh - Joshimath | 252 +- 8 | 249 | NO ROUTE | - | 132 |
 | Joshimath - Badrinath | 44 +- 4 | 43 | NO ROUTE | - | 22 |
 | Rishikesh - Badrinath | 297 +- 8 | 292 | NO ROUTE | - | 135 |
 | Haridwar - Badrinath | 322 +- 8 | 317 | NO ROUTE | - | 157 |
-| Uttarkashi - Gangotri | 99 +- 6 | 98 | 76 | 0.76 | 56 |
+| Uttarkashi - Gangotri | 99 +- 6 | 98 | NO ROUTE | - | 56 |
 | Rudraprayag - Guptkashi | 41 +- 5 | 42 | NO ROUTE | - | 29 |
 | Haldwani - Kathgodam | 6 +- 2 | 6 | 5 | 0.89 | 6 |
 | Kathgodam - Nainital | 35 +- 3 | 36 | NO ROUTE | - | 16 |
 | Haldwani - Nainital | 40 +- 5 | 42 | NO ROUTE | - | 21 |
 | Nainital - Almora | 68 +- 8 | 73 | NO ROUTE | - | 31 |
-| Haldwani - Almora | 92 +- 8 | 97 | 353 | 3.84 | 45 |
-| Almora - Ranikhet | 50 +- 4 | 47 | 56 | 1.11 | 23 |
-| Almora - Bageshwar | 70 +- 6 | 68 | 49 | 0.70 | 28 |
+| Haldwani - Almora | 92 +- 8 | 97 | 348 | 3.79 | 45 |
+| Almora - Ranikhet | 50 +- 4 | 47 | 55 | 1.10 | 23 |
+| Almora - Bageshwar | 70 +- 6 | 68 | 49 | 0.69 | 28 |
 | Almora - Pithoragarh | 125 +- 10 | 113 | 139 | 1.11 | 53 |
 | Pithoragarh - Dharchula | 92 +- 8 | 90 | 59 | 0.65 | 42 |
-| Pithoragarh - Champawat | 77 +- 8 | 74 | 242 | 3.14 | 30 |
-| Tanakpur - Champawat | 75 +- 8 | 74 | 46 | 0.62 | 29 |
-| Haldwani - Ramnagar | 60 +- 8 | 53 | 54 | 0.91 | 44 |
+| Pithoragarh - Champawat | 77 +- 8 | 74 | 276 | 3.58 | 30 |
+| Tanakpur - Champawat | 75 +- 8 | 74 | NO ROUTE | - | 29 |
+| Haldwani - Ramnagar | 60 +- 8 | 53 | 52 | 0.87 | 44 |
 
 Kilometres printed on the direction boards (sign km = game route x 19) against the OSM road distance from the board to the destination (a seeded sample):
 
@@ -454,12 +455,12 @@ Height of the game roads against the SRTM terrain at the same place (what a driv
 
 | class | vertices | bias (m) | abs. error median (m) | p90 (m) | p99 (m) | max (m) |
 |---|---:|---:|---:|---:|---:|---:|
-| NH (trunk, motorway) | 13213 | -4 | 13 | 69 | 141 | 473 |
-| SH (primary) | 13624 | -11 | 18 | 81 | 148 | 546 |
-| MDR (secondary) | 9150 | -6 | 3 | 62 | 132 | 332 |
-| ODR (tertiary) | 41755 | -3 | 3 | 52 | 114 | 235 |
-| VIL (unclassified, residential) | 67395 | -2 | 1 | 41 | 111 | 250 |
-| TRK (track, service) | 13085 | -2 | 1 | 16 | 103 | 238 |
+| NH (trunk, motorway) | 13348 | -3 | 12 | 68 | 133 | 362 |
+| SH (primary) | 13566 | -10 | 18 | 79 | 145 | 546 |
+| MDR (secondary) | 9216 | -6 | 3 | 61 | 127 | 332 |
+| ODR (tertiary) | 43807 | -3 | 3 | 52 | 115 | 256 |
+| VIL (unclassified, residential) | 75077 | -2 | 1 | 42 | 110 | 325 |
+| TRK (track, service) | 15661 | -2 | 1 | 24 | 107 | 238 |
 
 ### 3.5 Names
 
@@ -587,20 +588,20 @@ Highest points of the game roads by class: NH (trunk) 4,059 m (NH7 near Mana), S
 
 | class | above 3000 m: OSM / game km | above 3500 m: OSM / game km | above 4000 m: OSM / game km | above 4500 m: OSM / game km | above 5000 m: OSM / game km |
 |---|---:|---:|---:|---:|---:|
-| NH (trunk, motorway) | 41 / 20 | 27 / 11 | 16 / 1 | 7 / 0 | 0 / 0 |
+| NH (trunk, motorway) | 41 / 33 | 27 / 24 | 16 / 14 | 7 / 4 | 0 / 0 |
 | SH (primary) | 55 / 42 | 24 / 17 | 10 / 6 | 0 / 0 | 0 / 0 |
-| MDR (secondary) | 17 / 0 | 17 / 0 | 17 / 0 | 17 / 0 | 10 / 0 |
-| ODR (tertiary) | 163 / 56 | 111 / 33 | 82 / 15 | 60 / 0 | 40 / 0 |
-| VIL (unclassified, residential) | 263 / 82 | 208 / 68 | 152 / 30 | 101 / 8 | 26 / 0 |
-| TRK (track, service) | 92 / 30 | 47 / 19 | 47 / 19 | 42 / 15 | 15 / 1 |
+| MDR (secondary) | 17 / 15 | 17 / 15 | 17 / 15 | 17 / 15 | 10 / 10 |
+| ODR (tertiary) | 163 / 94 | 111 / 71 | 82 / 53 | 60 / 33 | 40 / 18 |
+| VIL (unclassified, residential) | 263 / 171 | 208 / 153 | 152 / 104 | 101 / 68 | 26 / 7 |
+| TRK (track, service) | 92 / 38 | 47 / 26 | 47 / 26 | 42 / 22 | 15 / 6 |
 
 | highest road points | altitude (m) | class | lat, lon |
 |---|---:|---|---|
-| game | 5075 | 5 | 31.341, 78.746 |
-| game | 5062 | 5 | 31.346, 79.207 |
-| game | 4692 | 4 | 30.769, 80.095 |
-| game | 4670 | 4 | 30.764, 80.099 |
-| game | 4593 | 4 | 30.753, 80.134 |
+| game | 5583 | 2 | 31.069, 79.414 |
+| game | 5495 | 3 | 31.075, 79.421 |
+| game | 5403 | 2 | 31.047, 79.399 |
+| game | 5357 | 2 | 31.041, 79.394 |
+| game | 5328 | 2 | 31.039, 79.391 |
 | OSM (DEM at the sample) | 5614 | secondary | 31.068, 79.412 |
 | OSM (DEM at the sample) | 5608 | tertiary | 31.260, 79.362 |
 | OSM (DEM at the sample) | 5513 | tertiary | 31.077, 79.421 |
@@ -615,10 +616,33 @@ Region squares of `regions.json` as they are today (landmarks of the auditor's o
 | himachal | planned | 30.45 - 33.25 N, 75.72 - 78.98 E | - | 0 |
 | ladakh | planned | 32.75 - 35.55 N, 75.92 - 79.28 E | Zoji La, Kunzum La, Umling La | 0 |
 | nepal_west | planned | 27.20 - 30.00 N, 80.42 - 83.58 E | Jomsom, Muktinath, Pokhara, Lo Manthang, Mahendranagar, Annapurna I | 0 |
+| ladakh_zoji | proposed | 32.80 - 35.60 N, 75.27 - 78.63 E | - | 0 |
 
 The landmark sets: Ladakh spans 241 km north-south and 365 km east-west (Zoji La 75.47 E to Umling La 79.40 E), Nepal-west 213 x 371 km (Mahendranagar 80.18 E to Pokhara 83.99 E), Himachal 162 x 228 km (fits), Uttarakhand 223 x 273 km (fits). A 309 km square cannot hold the first two: drop the extremes or use two squares. Also: the heightmap range ends at 8,096 m, below Dhaulagiri (8,167 m, inside the Nepal-west square).
 
-## 4. What I changed, and what I did not
+## 4. The regression at work: later runs of 2026-10-23
+
+The same 3-minute run on two later networks (the machine's numbers, nothing retyped): the run adopted at 16:03 (after this audit) and the candidate of the road-connectivity session (`scratch/conn/runs/p_cut`, byte-identical to `g_B2`, the "restore" stage that puts back what the cleaning cut). The first made the cut worse (nine of the 27 town pairs routable, NH 9 in 4 pieces after 1), the second joins all of them. The shortfall of the hill-road km is not touched by either (median 0.76 of the signposted distance on the candidate: D1).
+
+| measure | uk71 (11:10, this audit) | adopted run of 16:03 | connectivity candidate p_cut (16:32) |
+|---|---:|---:|---:|
+| known town pairs with a route (of 27) | 12 | 9 | 27 |
+| NH7 pieces (OSM 4) | 14 | 15 | 1 |
+| NH9 pieces (OSM 13) | 1 | 4 | 1 |
+| NH34 pieces (OSM 11) | 6 | 6 | 1 |
+| NH109 pieces (OSM 5) | 3 | 4 | 1 |
+| NH / SH / MDR loose ends touching another piece | 2 | 4 | 0 |
+| loose ends with another piece within 400 m | 7 | 16 | 0 |
+| NH covered within 200 m (%) | 71.4 | 73.9 | 84.7 |
+| SH covered within 200 m (%) | 74.1 | 75.5 | 82.3 |
+| MDR covered within 200 m (%) | 74.4 | 76.3 | 83.3 |
+| distance of kept roads to the OSM line, median (m) | 36.4 | 36.4 | 31.7 |
+| towns within 500 m of a road (%) | 84.6 | 86.2 | 93.5 |
+| towns more than 1 km from a road | 9 | 8 | 3 |
+| game route / known km, median over the pairs that have a route | 0.90 | 0.98 | 0.76 |
+| highest game road (m) | 5075 | 5583 | - |
+
+## 5. What I changed, and what I did not
 
 Changed (local commits of this audit, not pushed; `git log -- Docs/MAP_ACCURACY.md` lists them; only these files):
 - `Tools/kumaon/geo.py`: two comments only (the old text said "< 0.3 % scale error"; the true figure is above). No constant changed.
@@ -627,7 +651,7 @@ Changed (local commits of this audit, not pushed; `git log -- Docs/MAP_ACCURACY.
 
 Not changed: the plugin (the main session owns `HtsAcceptance.cpp`, `HtsGenerate.cpp`, the mesher), the connectivity code, the extractor, the level, any generated data. The plugin task `-Task=AccuracyPlaces` is in the plugin as one new file, `Plugins/HtsWorldGen/Source/HtsWorldGenEditor/Private/HtsAccuracyCommand.cpp` (register row I103): A01 the C++ and the Python projection agree (0.5 m), A02 the carved ground is within the altitude tolerance at the places, A03 no height moved by 100 m, A04 every town has a road within its tolerance. It was built in the private copy `HtsDevAcc` (git HEAD plus the file, 3 compile workers, 10 minutes) and passes on the whole-map run uk71: A01 0.13 m, A02 0, A03 0, A04 0; with the wrong region centre all four fail (A01 281.5 km, A02 104 places, A03 112, A04 63), so the test can fail. The main project has not been rebuilt by me.
 
-## 5. Files and how to run
+## 6. Files and how to run
 
 | what | where |
 |---|---|
