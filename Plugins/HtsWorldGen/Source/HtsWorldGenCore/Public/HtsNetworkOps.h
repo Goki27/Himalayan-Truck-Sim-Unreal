@@ -687,7 +687,7 @@ struct HTSWORLDGENCORE_API FHtsRestoreOptions
 	double MinPieceM = 1.0;          // a piece of a stretch shorter than this is not made a road of its own
 	double MaxGrade = 0.20;          // the heights of a stretch (its two ends are the heights of the roads it joins) are pressed down to this grade; 0: not at all
 	double MaxDeltaM = 15.0;         // a stretch that cannot be pressed down to MaxGrade, or would have to move a point farther than this (twice this when it is made steep, see LinkGrade), is not made: its two contacts lie at two levels of a stacked hairpin
-	double LinkGrade = 0.40;         // a stretch that is too steep for MaxGrade is made as the least steep road its two contacts allow, up to this grade, when it joins two components that nothing drivable joins ...
+	double LinkGrade = 0.50;         // a stretch that is too steep for MaxGrade is made as the least steep road its two contacts allow, up to this grade, when it joins two components that nothing drivable joins ...
 	double SteepDetourM = 1000.0;    // ... or when the drive round it is longer than this (plan metres: about 19 km of the real road) and nothing drivable closes the gap
 };
 

@@ -311,10 +311,24 @@ HTS_SCENARIO(restore_steep_link_least_steep)
 	return Sc;
 }
 
+HTS_SCENARIO(restore_link_up_to_limit_is_made)
+{
+	// the ground climbs 36 m across a gap of 80 m (45 %: the NH134 link behind the river bridge at (-4767, -5557) of net_uk_v5, 44 %, left a piece cut off at the old limit of 40 %): the only way, made as the gentlest road the two ends allow
+	FScenario Sc = RampGap(TEXT("restore_link_up_to_limit_is_made"), 40.0, 36.0, 0.0);
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("a stretch joined the two pieces"), R.MeshStats.Restore.Links, 1);
+		const double Steepest = SteepestSegment(R, -38, 38);
+		C.Expect(Steepest <= 0.52, FString::Printf(TEXT("%s: the stretch is as gentle as its ends allow (%.0f %%, at most 52 %%)"), *S.Name, 100.0 * Steepest));
+		C.Expect(Passed(R, TEXT("N29")), FString::Printf(TEXT("%s: every main road belongs to the one network (N29)"), *S.Name));
+	};
+	return Sc;
+}
+
 HTS_SCENARIO(restore_link_over_limit_stays_open)
 {
-	// the ground climbs 40 m across a gap of 80 m: 50 % is more than any road is made with, the stretch is not made, the break stays and the detectors see it (N29, N30)
-	FScenario Sc = RampGap(TEXT("restore_link_over_limit_stays_open"), 40.0, 40.0, 0.0);
+	// the ground climbs 48 m across a gap of 80 m: 60 % is more than any road is made with (LinkGrade 50 %), the stretch is not made, the break stays and the detectors see it (N29, N30)
+	FScenario Sc = RampGap(TEXT("restore_link_over_limit_stays_open"), 40.0, 48.0, 0.0);
 	Sc.ExpectFail = { TEXT("N29"), TEXT("N30") };
 	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
 	{
