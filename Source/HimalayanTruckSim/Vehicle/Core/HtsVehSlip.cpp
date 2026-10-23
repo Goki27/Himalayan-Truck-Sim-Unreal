@@ -73,7 +73,8 @@ namespace HtsVeh
 			Li.Fx0 = T.Fx;
 			const double KEff = std::max(T.DFxDKappa, 0.02 * P.MuN / Tyre.PeakSlipLong);
 			Li.C = KEff * P.Radius / Li.Vd;
-			Li.Trr = S.RollingResistance * Wh.RollMul * P.Load * P.Radius * std::tanh(Wh.Omega / 0.5);
+			const double RimSpeed = std::fabs(Wh.Omega) * P.Radius;
+			Li.Trr = S.RollingResistance * Wh.RollMul * (1.0 + S.RollingSpeedGain * std::min(9.0, (RimSpeed / 25.0) * (RimSpeed / 25.0))) * P.Load * P.Radius * std::tanh(Wh.Omega / 0.5);
 		}
 		// the wheels' share of the shaft torque is fixed by the layout (every driven wheel 1 / N); a held wheel just absorbs its share in its brake
 		const double W1 = NDrivenTotal > 0 ? 1.0 / NDrivenTotal : 0.0;

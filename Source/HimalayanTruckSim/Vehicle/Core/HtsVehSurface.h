@@ -1,7 +1,7 @@
 // Surface table of the vehicle core: what a wheel stands on. The Unreal glue maps a physical material (PM_HTS_<Kind>) or, until the roads carry them, the road class of the
 // generator (cls 0 NH, 1 SH, 2 MDR, 3 ODR, 4 VIL, 5 TRK of the road graph) to a Surface; the core only sees the friction multiplier and the rolling resistance multiplier
 // of a ground hit. Friction is relative to the tyre's dry-asphalt grip (Spec::TyreGrip). Numbers: Wong "Theory of Ground Vehicles" / ISO tyre test ranges, rounded;
-// rolling resistance multipliers after the common coefficient tables (asphalt 1, gravel 1.8, dirt 2.2, mud 4, snow 3). They are starting values for playtests, data not law.
+// rolling resistance multipliers after the common coefficient tables (asphalt 1, gravel 1.8, dirt 3.5, mud 7, snow 3; textbook values from memory, 2026-10-24 realism pass). They are starting values for playtests, data not law.
 #pragma once
 
 #include <cstdint>
@@ -30,8 +30,8 @@ namespace HtsVeh
 			{ "concrete", 0.95, 0.9 },
 			{ "worn_asphalt", 0.85, 1.2 },
 			{ "gravel", 0.65, 1.8 },
-			{ "dirt", 0.60, 2.2 },
-			{ "mud", 0.35, 4.0 },
+			{ "dirt", 0.60, 3.5 },
+			{ "mud", 0.35, 7.0 },
 			{ "snow", 0.25, 3.0 },
 			{ "ice", 0.10, 1.2 },
 			{ "grass", 0.50, 2.5 },

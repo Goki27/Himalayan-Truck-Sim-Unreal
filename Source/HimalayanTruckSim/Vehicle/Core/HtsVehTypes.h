@@ -34,6 +34,7 @@ namespace HtsVeh
 
 		// tyres
 		double TyreGrip = 0.8, LoadSensitivity = 0.1, SlipB = 10.0, SlipC = 1.6, RollingResistance = 0.008, DragArea = 8.5;
+		double RollingSpeedGain = 0.5;    // the rolling resistance grows with the rim speed v by 1 + gain x (v / 25 m/s)^2 (the tyre heats: about +40 % between 0 and 90 km/h)
 		// engine
 		double PeakTorqueNm = 2305.0, Horsepower = 475.0;
 		bool bTurbo = true;

@@ -465,7 +465,7 @@ namespace HtsVeh
 
 			// shift decisions see the driver's intent, filtered (Unity: 0.6 s pedal, 0.5 s resistance)
 			const double GravityAlong = Dot(V3(0, 0, -G), Along) * Mass;
-			const double RollingN = S.RollingResistance * LoadSum;
+			const double RollingN = S.RollingResistance * (1.0 + S.RollingSpeedGain * std::min(9.0, (Speed / 25.0) * (Speed / 25.0))) * LoadSum;
 			const double AeroN = 0.5 * AirRho * S.DragArea * Speed * Speed;
 			FuelSmooth = Lerp(FuelSmooth, Accel, Clamp(Dt / 0.6, 0.0, 1.0));
 			ResistSmooth = Lerp(ResistSmooth, RollingN + AeroN - GravityAlong, Clamp(Dt / 0.5, 0.0, 1.0));
@@ -614,7 +614,7 @@ namespace HtsVeh
 				if (A.bDriven && NDrivenGrounded > 0) DriveF = GripSumDriven > 1.0 ? DriveN * MuN / GripSumDriven : DriveN / NDrivenGrounded;
 				double BrakeCap = LoadSum > 0.0 ? ServiceTotal * Load / LoadSum : 0.0;
 				if (A.bParkingBrake && ParkLoad > 0.0) BrakeCap += ParkingTotal * Load / ParkLoad;
-				const double RollF = S.RollingResistance * Wh.RollMul * Load;
+				const double RollF = S.RollingResistance * Wh.RollMul * (1.0 + S.RollingSpeedGain * std::min(9.0, (VLong / 25.0) * (VLong / 25.0))) * Load;
 				bool bLocked = false;
 				if (S.bABS) BrakeCap = std::min(BrakeCap, 0.95 * MuN);
 				else if (BrakeCap > 0.95 * MuN && std::fabs(VLong) > 1.0) bLocked = true;

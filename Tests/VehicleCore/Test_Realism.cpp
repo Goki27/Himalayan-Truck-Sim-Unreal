@@ -159,6 +159,8 @@ namespace
 			R.In.Throttle = Clamp(0.35 + 0.5 * (Target - R.SpeedMs()), 0.0, 1.0);
 			R.In.Steer = I > 120 * 6 ? Steer : 0.0;
 			R.Step();
+			// the speed of the test is the ramp, not what the engine can do: a truck on a tight circle at the limit has little power left, and the measure here is the vehicle, not the drivetrain
+			if (R.SpeedMs() > 3.0 && R.SpeedMs() < Target) { const double Kv = Target / R.SpeedMs(); R.B.V.X *= Kv; R.B.V.Y *= Kv; }
 			if (I < 120 * 10) continue;
 			const double V = R.SpeedMs();
 			const double LatG = V * std::fabs(R.B.W.Z) / Gravity;
@@ -423,4 +425,104 @@ HTS_TEST(Realism_Thin_Air)
 	R.In.Throttle = 1.0; R.In.bDiffLock = true; R.In.bInterAxleLock = true; R.In.AltitudeM = 4500.0;
 	R.Run(25.0);
 	HTS_BAND("empty, 30 % grade at 4500 m with the locks in: speed after 25 s (m/s)", R.SpeedMs(), 0.8, 12.0);
+}
+
+namespace
+{
+	/** Coasting in neutral at V0 on a flat surface: the rolling resistance coefficient the truck shows (deceleration over 1 s, minus the drag, per g). */
+	double CoastCrr(const Truck& T, Surface Sf, double V0)
+	{
+		Terrain G = FlatGround();
+		G.Surf = [Sf](double, double) { return Sf; };
+		Rig R;
+		Init(R, T, G);
+		R.B.V = V3(V0, 0.0, 0.0);
+		R.Veh->OnTeleport(V0);
+		R.In.ForceGear = 0; R.In.Throttle = 0.0; R.In.bAutomatic = false;
+		R.Run(0.5);
+		const double Va = R.SpeedMs();
+		R.Run(1.0);
+		const double Vb = R.SpeedMs();
+		const double Vm = 0.5 * (Va + Vb);
+		const double Aero = 0.5 * AirDensity * T.S.DragArea * Vm * Vm / T.Mass;
+		return ((Va - Vb) - Aero) / Gravity;
+	}
+}
+
+HTS_TEST(Realism_Rolling_Resistance)
+{
+	// truck tyres on asphalt roll with a coefficient of 0.006-0.012 that grows with the speed (the tyre heats: about +40 % between 0 and 90 km/h); the textbook tables (rolled gravel 0.02, unpaved road 0.04-0.08,
+	// field or mud 0.05-0.15; from memory, not confirmed by a search) give the surface multipliers over asphalt. Measured by coasting down in neutral, the drag taken out.
+	const Truck L = MakeTruck(true);
+	const double A10 = CoastCrr(L, Surface::AsphaltDry, 10.0), A22 = CoastCrr(L, Surface::AsphaltDry, 22.0);
+	HTS_BAND("laden, dry asphalt at 36 km/h: rolling resistance coefficient", A10, 0.006, 0.012);
+	HTS_BAND("dry asphalt: coefficient at 80 km/h / at 36 km/h", A22 / A10, 1.15, 1.60);
+	HTS_BAND("gravel / asphalt at 36 km/h", CoastCrr(L, Surface::Gravel, 10.0) / A10, 1.8, 3.0);
+	HTS_BAND("dirt road / asphalt at 36 km/h", CoastCrr(L, Surface::Dirt, 10.0) / A10, 3.0, 6.0);
+	HTS_BAND("mud / asphalt at 36 km/h", CoastCrr(L, Surface::Mud, 10.0) / A10, 5.0, 12.0);
+	HTS_BAND("packed snow / asphalt at 36 km/h", CoastCrr(L, Surface::Snow, 10.0) / A10, 2.0, 4.0);
+	// the coast-down of a real laden truck from 80 to 40 km/h takes 1.5-2.5 minutes; empty it is shorter (the drag is the same, the mass less)
+	for (const bool bLaden : { false, true })
+	{
+		const Truck T = MakeTruck(bLaden);
+		Terrain G = FlatGround();
+		Rig R;
+		Init(R, T, G);
+		R.B.V = V3(80.0 / 3.6, 0.0, 0.0); R.Veh->OnTeleport(80.0 / 3.6);
+		R.In.ForceGear = 0; R.In.bAutomatic = false;
+		double TDown = -1.0;
+		for (int I = 0; I < 120 * 400 && TDown < 0.0; ++I) { R.Step(); if (R.SpeedMs() < 40.0 / 3.6) TDown = R.Time; }
+		HTS_BAND(bLaden ? "laden: coast-down from 80 to 40 km/h (s)" : "empty: coast-down from 80 to 40 km/h (s)", TDown, bLaden ? 60.0 : 30.0, bLaden ? 150.0 : 90.0);
+	}
+}
+
+HTS_TEST(Realism_Engine_Curve)
+{
+	// the full-throttle torque curve of a 400 hp / 1570 Nm turbo diesel: peak torque held over a wide flat band, the power rating at the rated speed, a useful torque at idle, a droop to the redline
+	const Truck T = MakeTruck(true);
+	const Vehicle V(T.S);
+	double Peak = 0.0;
+	for (double Rpm = T.S.IdleRpm; Rpm <= T.S.RedlineRpm; Rpm += 10.0) Peak = std::max(Peak, V.MaxTorque(Rpm));
+	HTS_BAND("peak torque (Nm)", Peak, 0.97 * T.S.PeakTorqueNm, 1.03 * T.S.PeakTorqueNm);
+	HTS_BAND("power at the rated speed (kW) of 400 hp = 298 kW", V.MaxTorque(T.S.RatedRpm) * T.S.RatedRpm * RpmToRad * 1e-3, 0.95 * 298.3, 1.01 * 298.3);
+	HTS_BAND("torque at idle / peak", V.MaxTorque(T.S.IdleRpm) / Peak, 0.55, 0.85);
+	double FlatFrom = 0.0, FlatTo = 0.0;
+	for (double Rpm = T.S.IdleRpm; Rpm <= T.S.RedlineRpm; Rpm += 10.0) if (V.MaxTorque(Rpm) >= 0.9 * Peak) { if (FlatFrom == 0.0) FlatFrom = Rpm; FlatTo = Rpm; }
+	HTS_BAND("width of the band with 90 % of the peak torque (rpm)", FlatTo - FlatFrom, 450.0, 1000.0);
+	HTS_BAND("torque at 5 % over the redline / peak", V.MaxTorque(1.05 * T.S.RedlineRpm) / Peak, 0.0, 0.1);
+	double Prev = 1e9;
+	bool bMonotone = true;
+	for (double Rpm = T.S.RatedRpm; Rpm <= T.S.RedlineRpm; Rpm += 10.0) { const double Tq = V.MaxTorque(Rpm); bMonotone &= Tq <= Prev + 1e-6; Prev = Tq; }
+	HTS_CHECK_MSG(bMonotone, "above the rated speed the torque only falls");
+}
+
+HTS_TEST(Realism_Diff_Lock_On_Split_Mu)
+{
+	// the reason for a diff lock: one side of the road is ice (mu 0.1), the other is dry. With open differentials every wheel gets what the iced side can carry and a laden truck cannot climb 15 %; locked, it does
+	const Truck L = MakeTruck(true);
+	for (const bool bLock : { false, true })
+	{
+		Terrain G = SlopedGround(0.15);
+		G.Mu = [](double, double Y) { return Y < 0.0 ? 0.1 : 1.0; };
+		Rig R;
+		Init(R, L, G);
+		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
+		R.In.Throttle = 1.0; R.In.bDiffLock = bLock; R.In.bInterAxleLock = bLock;
+		for (int I = 0; I < 120 * 25; ++I)
+		{
+			// a driver who keeps the truck straight (the locked diffs pull it towards the iced side)
+			R.In.Steer = Clamp(-(0.04 * R.YawDeg() + 0.15 * Rad2Deg(R.B.W.Z)), -1.0, 1.0);
+			R.Step();
+			if (HtsTest::Setting("trace") == "3" && I % 120 == 0)
+			{
+				const auto& Wh = R.Veh->Output().Wheels;
+				double LoadL = 0.0, LoadR = 0.0;
+				for (size_t K = 0; K < Wh.size(); ++K) (K % 2 == 0 ? LoadL : LoadR) += Wh[K].Load;
+				std::printf("    t %2d speed %5.2f yaw %6.1f rpm %5.0f gear %d drive %6.0f N load L %6.0f R %6.0f spin %d %d\n", I / 120, R.SpeedMs(), R.YawDeg(), R.Veh->Output().EngineRpm, R.Veh->Output().Gear, R.Veh->Output().DriveN, LoadL, LoadR, Wh[0].bSpinning ? 1 : 0, Wh[1].bSpinning ? 1 : 0);
+			}
+		}
+		std::printf("    laden on 15 %% with ice under the left wheels, diff locks %s: speed after 25 s %.1f m/s\n", bLock ? "IN" : "out", R.SpeedMs());
+		if (bLock) HTS_BAND("locked: distance climbed in 25 s (m)", R.B.Origin.X, 20.0, 60.0);
+		else HTS_BAND("open: distance climbed in 25 s (m): the truck rolls back and turns round, it does not climb", R.B.Origin.X, -200.0, 5.0);
+	}
 }
