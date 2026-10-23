@@ -15,12 +15,12 @@ One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehC
 | parking brake on / off | Space | X |
 | reverse / forward (when stopped) | R | D-pad right |
 | automatic / manual gearbox | T | L3 |
-| shift up (manual gearbox) | E | D-pad up |
-| shift down (manual gearbox) | Q | D-pad down |
+| shift up (manual gearbox) | Wheel up / . | D-pad up |
+| shift down (manual gearbox) | Wheel down / , | D-pad down |
 | exhaust brake | Shift (hold) | LB (hold) |
 | differential locks (they also come in by themselves on wheelspin) | L (hold) | RB (hold) |
 | horn (each press the next of three) | H | A |
-| engine off / on (the starter) | K | D-pad left |
+| engine start / stop (the engine is off when the level starts; the starter cranks 1.5 s) | E | D-pad left |
 | camera: chase / driver's eye | C | Y |
 | look back | B (hold) | R3 (hold) |
 | look around in the cab, orbit in the chase view (it swings back by itself after 3 s) | mouse | right stick |
@@ -34,6 +34,13 @@ One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehC
 | hazard lights (parked) | V | - |
 | wipers (parked) | N | - |
 Paused: Esc / P / Menu resume; R / X restart the level; Q / B quit to the world map (or end the game); 
+
+## What changed on 2026-10-24 (the producer played it: hit = fly, no truck feel, bad gear sound, E for the engine)
+
+- **Hit = fly, root cause and fix.** The wheels are rays, not shapes. A parapet, rock or wall lower than the body boxes (0.95 m over the road) passed under the body and met only the wheel rays; the ray landed on its top, the bump stop pushed with up to 60 times the static load of the wheel and the truck flew (test, 60 km/h at 15 degrees into a 0.8 m parapet, before the fix: 5.96 m/s up, roll 42, pitch 69 degrees; into a 3 m wall at 20 degrees: 14.3 m/s up, roll 87). Now: (1) the core rejects a ray surface more than 0.10 m above the top of the travel (a wall is not ground), caps one spring at 5 times the static load and pushes back any upward speed over 2 m/s while wheels touch the ground (`Spec::bImpactGuard`, test `Test_Impact.cpp`: 0.29 m/s up, no flip); (2) the pawn welds low shapes to the hull (front and rear bumper, a skirt along each side, 0.40 .. 0.95 m over the road) so such an obstacle meets the body and stops it; (3) the body shapes use a material without bounce (restitution 0, minimum combine), the depenetration speed is capped at 1.5 m/s, angular damping 0.4, angular speed at most 120 deg/s. The traffic vehicles have no collision at all today (`NoCollision` in `HtsTrafficVehicleActor`): the contact with the player is the traffic core's job (the Unity truck: kinematic traffic until the closing speed along the contact normal passes 3 m/s, then an inelastic wreck sharing the momentum by mass).
+- **E starts the engine** (it is off when the level starts; the HUD says ENGINE OFF - press E): the starter cranks 1.5 s without fuel (the Unity starter loop), then the fuel and the idle governor take the engine, the note blips above the idle and settles; E again stops it (stall sound). The gears moved to the mouse wheel and `,` `.` (manual gearbox, T switches); K and Q are free in the game. Hands-free test drives start with the engine running.
+- **Gear sound.** No more clunk + hiss: a short quiet click (Freesound 157451 by qubodup, CC-BY 4.0, credited in `Docs/THIRD_PARTY.md`) with a new pitch and volume every shift, only a soft tone on an automatic shift, and the engine note dips on an upshift and blips on a downshift (the main cue). The grinding of a missed downshift stays, quieter.
+- **Feel of a truck** (the numbers of the Unity project, table in `Docs/Research/UNITY_PARITY.md`): long-travel suspension 0.28 m, damping 0.45 / 0.6 of critical, anti-roll bars cut to a fifth (`UHtsVehicleSpec`, group Feel; the same numbers in the core as `FeelProfile`, also used by the lane drive: `--no-feel` gives the old numbers), gear change without drive 0.9 s, keyboard steering ramp 1.1 s to full lock and 0.7 s back with a 0.2 s lag of the road wheels, body and cab sway on the lateral and longitudinal acceleration (1.3 Hz, damping ratio 0.45, 0.55 / 0.8 degrees per m/s2: the whole body mesh and the driver's eye move, the wheels stay on the springs), the steering wheel follows the road wheels (450 degrees at full lock). Tests: `Test_Feel.cpp`.
 
 ## What is where
 - `Source/HimalayanTruckSim/Vehicle/HtsVehicleSim.*` - the physics (wheel traces, springs, tyres, drivetrain), stepped on the Chaos physics thread every substep. `HtsVehicleSpec.*` holds every tuning number (`MakeKraz250` is the first truck).

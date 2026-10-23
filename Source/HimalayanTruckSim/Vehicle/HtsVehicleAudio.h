@@ -28,8 +28,8 @@ public:
 	/** Loads the sounds and starts the engine voices; the spec gives the idle and redline rpm. Called by the pawn when its sim starts. */
 	void Setup(const UHtsVehicleSpec& Spec);
 
-	/** Every frame: sim output, the throttle pedal, the parking brake, the ignition, the frame time and the camera. */
-	void Update(const FHtsVehicleOutput& Output, float Throttle, bool bParkingBrake, bool bIgnition, float Dt, bool bCockpit);
+	/** Every frame: sim output, the throttle pedal, the parking brake, the ignition (fuel on: the engine runs), the starter (cranking), the automatic box, the frame time and the camera. */
+	void Update(const FHtsVehicleOutput& Output, float Throttle, bool bParkingBrake, bool bIgnition, bool bStarter, bool bAutoBox, float Dt, bool bCockpit);
 
 	/** The next horn (the Unity truck horn, then the two of the producer's drop). */
 	void Horn();
@@ -49,8 +49,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineRun;
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineLoad;
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineStart;
+	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> StarterLoop;      // the Unity starter motor loop: plays while the engine cranks
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineStall;
-	UPROPERTY(EditAnywhere, Category = "Audio|Gearbox") TSoftObjectPtr<USoundBase> ShiftClunk;
+	UPROPERTY(EditAnywhere, Category = "Audio|Gearbox") TSoftObjectPtr<USoundBase> ShiftClick;      // a short mechanical click (qubodup 157451, CC-BY): quiet, new pitch and volume every shift
 	UPROPERTY(EditAnywhere, Category = "Audio|Gearbox") TSoftObjectPtr<USoundBase> ShiftGrind;
 	UPROPERTY(EditAnywhere, Category = "Audio|Cab") TSoftObjectPtr<USoundBase> HornSound;
 	UPROPERTY(EditAnywhere, Category = "Audio|Cab") TSoftObjectPtr<USoundBase> HornSoundB;
@@ -68,7 +69,7 @@ public:
 
 private:
 	UAudioComponent* MakeVoice(const TSoftObjectPtr<USoundBase>& Sound, const TCHAR* Name, bool bLoop);
-	void PlayOnce(UAudioComponent* Voice, float Volume);
+	void PlayOnce(UAudioComponent* Voice, float Volume, float Pitch = 1.f);
 
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Layer[4];
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> HornVoice[3];
@@ -76,8 +77,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ReleaseVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> BeeperVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> StartVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> StarterVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> StallVoice;
-	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ClunkVoice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ClickVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> GrindVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> SquealVoice;
 
@@ -86,6 +88,7 @@ private:
 	float RpmS = 0.f, LoadS = 0.f, PrevBrake = 0.f, RunFade = 0.f, SinceStart = 99.f;
 	int32 PrevGear = 0;
 	int32 HornNext = 0;
-	bool bPrevParking = true, bPrevIgnition = true;
+	bool bPrevParking = true, bPrevIgnition = true, bPrevStarter = false;
 	bool bFirstUpdate = true;
+	float BlipT = 0.f, BlipLen = 0.3f, BlipDir = 0.f, BlipAmp = 0.07f;                     // the rev blip of a shift: the engine note dips on an upshift and blips on a downshift (the main cue of a gear change)
 };

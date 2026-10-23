@@ -18,6 +18,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -47,8 +48,9 @@ AHtsTruckPawn::AHtsTruckPawn()
 	Hull->SetSimulatePhysics(false);               // switched on in SetupSim, when the ground under the truck exists
 	Hull->SetEnableGravity(true);
 	Hull->SetLinearDamping(0.f);
-	Hull->SetAngularDamping(0.15f);
+	Hull->SetAngularDamping(0.4f);                  // a heavy truck does not spin freely: a hit rotates it, the suspension and this settle it
 	Hull->SetNotifyRigidBodyCollision(true);
+	Hull->BodyInstance.SetMaxDepenetrationVelocity(150.f);      // cm/s: a body that overlaps a wall is eased out at 1.5 m/s, never thrown out of it (set again in SetupSim, on the live body)
 	RootComponent = Hull;
 
 	HullBody = CreateDefaultSubobject<UBoxComponent>(TEXT("HullBody"));
@@ -65,9 +67,28 @@ AHtsTruckPawn::AHtsTruckPawn()
 	HullCab->SetBoxExtent(FVector(155.f, 120.f, 100.f));
 	HullCab->SetRelativeLocation(FVector(275.f, 0.f, 200.f));
 
+	// the low shapes (bumpers and side skirts), sized from the spec in BuildFromDef
+	auto MakeLow = [this](const TCHAR* Name) -> UBoxComponent*
+	{
+		UBoxComponent* B = CreateDefaultSubobject<UBoxComponent>(Name);
+		B->SetupAttachment(Hull);
+		B->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+		B->BodyInstance.bAutoWeld = true;
+		B->SetBoxExtent(FVector(10.f, 10.f, 10.f));
+		return B;
+	};
+	LowFront = MakeLow(TEXT("LowFront"));
+	LowRear = MakeLow(TEXT("LowRear"));
+	LowSideL = MakeLow(TEXT("LowSideL"));
+	LowSideR = MakeLow(TEXT("LowSideR"));
+
 	// the art (body, wheels, parts) is built from the vehicle def in BeginPlay; VisualRoot carries the def's art yaw (the Unity-export meshes face +Y: -90)
+	SwayRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SwayRoot"));
+	SwayRoot->SetupAttachment(Hull);
+	SwayRoot->SetRelativeLocation(FVector(0.f, 0.f, SwayPivotZ));
 	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualRoot"));
-	VisualRoot->SetupAttachment(Hull);
+	VisualRoot->SetupAttachment(SwayRoot);
+	VisualRoot->SetRelativeLocation(FVector(0.f, 0.f, -SwayPivotZ));
 	VisualRoot->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 
 	// cameras: a chase camera on a spring arm (follows the heading, not the pitch or roll of the body) and the driver's eye (Loc_CamEye of the rig report: 2.05 m ahead, 0.55 m left, 2.45 m up)
@@ -96,6 +117,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 	Audio = CreateDefaultSubobject<UHtsVehicleAudio>(TEXT("Audio"));
 
 	Input.bParkingBrake = true;
+	Input.bIgnition = false;                       // the engine is off when the level starts: the driver presses E
 }
 
 void AHtsTruckPawn::BeginPlay()
@@ -132,7 +154,7 @@ void AHtsTruckPawn::BeginPlay()
 				Script.Sort([](const FVector4& A, const FVector4& B) { return A.X < B.X; });
 				Root->TryGetStringField(TEXT("log"), LogFile);
 				bScript = Script.Num() > 0;
-				if (bScript) { Input.bParkingBrake = false; LogTest(TEXT("START")); }
+				if (bScript) { Input.bParkingBrake = false; EngineState = EEngineState::Running; LogTest(TEXT("START")); }
 			}
 			const TArray<TSharedPtr<FJsonValue>>* Shots = nullptr;
 			if (Root->TryGetArrayField(TEXT("shots"), Shots)) { for (const TSharedPtr<FJsonValue>& V : *Shots) ShotTimes.Add(static_cast<float>(V->AsNumber())); ShotTimes.Sort(); }
@@ -151,7 +173,7 @@ void AHtsTruckPawn::BeginPlay()
 				RouteS.SetNum(Route.Num());
 				for (int32 i = 0; i < Route.Num(); ++i) RouteS[i] = i ? RouteS[i - 1] + static_cast<float>(FVector2D::Distance(Route[i], Route[i - 1])) : 0.f;
 				bRoute = Route.Num() >= 2 && RouteS.Last() > 1000.f;
-				if (bRoute) { Input.bParkingBrake = false; BuildPilot(); LogTest(TEXT("ROUTE START")); }
+				if (bRoute) { Input.bParkingBrake = false; EngineState = EEngineState::Running; BuildPilot(); LogTest(TEXT("ROUTE START")); }
 			}
 		}
 	}
@@ -174,6 +196,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	HullBody->SetBoxExtent(S.BodyBoxSize * 50.0);
 	if (S.CabBoxSize.IsNearlyZero()) HullCab->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	else { HullCab->SetRelativeLocation(S.CabBoxCentre * 100.0); HullCab->SetBoxExtent(S.CabBoxSize * 50.0); }
+	AddLowShapes(S);
 	if (!LoadedDef) return;
 
 	// cameras
@@ -183,7 +206,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 
 	// art: the body and the parts at the model origin, the wheels on pivots at the hubs (pivot at the rest hub; the mesh is pulled back by the hub so that the model stays assembled)
 	VisualRoot->SetRelativeRotation(FRotator(0.f, LoadedDef->ArtYawDeg, 0.f));
-	VisualRoot->SetRelativeLocation(LoadedDef->ArtOffset * 100.0);
+	VisualRoot->SetRelativeLocation(LoadedDef->ArtOffset * 100.0 - FVector(0.0, 0.0, SwayPivotZ));
 	auto MakeMesh = [this](USceneComponent* Parent, const TSoftObjectPtr<UStaticMesh>& Soft, const FName Name) -> UStaticMeshComponent*
 	{
 		UStaticMesh* Mesh = Soft.IsNull() ? nullptr : Soft.LoadSynchronous();
@@ -198,7 +221,26 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		return C;
 	};
 	BodyMesh = MakeMesh(VisualRoot, LoadedDef->Body, TEXT("BodyMesh"));
-	for (const FHtsVehiclePart& P : LoadedDef->Parts) MakeMesh(VisualRoot, P.Mesh, P.Name);
+	for (const FHtsVehiclePart& P : LoadedDef->Parts)
+	{
+		UStaticMeshComponent* C = MakeMesh(VisualRoot, P.Mesh, P.Name);
+		if (C && P.Name == FName(TEXT("Steering_Wheel"))) SteeringWheelMesh = C;
+	}
+	if (SteeringWheelMesh && SteeringWheelMesh->GetStaticMesh())
+	{
+		// the wheel turns about its centre (the bounds) on its axle (the thinnest side of the disc, pointing forward); the mesh pivot is the model origin, so the rotation carries the pivot
+		const FBoxSphereBounds B = SteeringWheelMesh->GetStaticMesh()->GetBounds();
+		SteerPivot = B.Origin;
+		int32 Min = 0;
+		if (B.BoxExtent.Y < B.BoxExtent[Min]) Min = 1;
+		if (B.BoxExtent.Z < B.BoxExtent[Min]) Min = 2;
+		FVector Axis = FVector::ZeroVector;
+		Axis[Min] = 1.0;
+		const FVector FwdMesh = FRotator(0.f, LoadedDef->ArtYawDeg, 0.f).UnrotateVector(FVector::ForwardVector);
+		if (FVector::DotProduct(Axis, FwdMesh) < 0.0) Axis = -Axis;
+		SteerAxis = Axis;
+		bSteerWheelOk = true;
+	}
 	const int32 NumWheels = LoadedDef->Wheels.Num();
 	for (int32 i = 0; i < NumWheels; ++i)
 	{
@@ -217,6 +259,48 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	}
 }
 
+void AHtsTruckPawn::AddLowShapes(const UHtsVehicleSpec& S)
+{
+	// The wheels are rays, not shapes, and the body boxes start about 0.95 m over the road: a parapet, rock or bumper-high wall of 0.4 .. 0.95 m used to pass under the body and
+	// met only the wheel rays, which pushed the truck up (it flew). Low shapes (bumper, rear bumper, a skirt along each side, z 0.40 .. 0.95 m) meet such an obstacle with the body;
+	// curbs under 0.4 m still go under them and are the suspension's business. A material without bounce (and minimum restitution) makes every contact a slow-down, not a rebound.
+	if (!HitMaterial)
+	{
+		HitMaterial = NewObject<UPhysicalMaterial>(this, TEXT("HitMaterial"));
+		HitMaterial->Restitution = 0.f;
+		HitMaterial->bOverrideRestitutionCombineMode = true;
+		HitMaterial->RestitutionCombineMode = EFrictionCombineMode::Min;
+		HitMaterial->Friction = 0.3f;
+		HitMaterial->StaticFriction = 0.4f;
+		HitMaterial->bOverrideFrictionCombineMode = true;
+		HitMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
+	}
+	HullBody->SetPhysMaterialOverride(HitMaterial);
+	HullCab->SetPhysMaterialOverride(HitMaterial);
+	for (UBoxComponent* B : { LowFront.Get(), LowRear.Get(), LowSideL.Get(), LowSideR.Get() }) B->SetPhysMaterialOverride(HitMaterial);
+	if (S.Axles.Num() == 0) return;
+	float XFront = -1e9f, XRear = 1e9f, HalfW = 0.f;
+	for (const FHtsAxle& A : S.Axles) { XFront = FMath::Max(XFront, A.X); XRear = FMath::Min(XRear, A.X); HalfW = FMath::Max(HalfW, A.HalfTrack + 0.5f * A.TyreWidth); }
+	const float CabFront = S.CabBoxSize.IsNearlyZero() ? XFront + 1.f : static_cast<float>(S.CabBoxCentre.X + 0.5 * S.CabBoxSize.X);
+	const float BodyRear = static_cast<float>(S.BodyBoxCentre.X - 0.5 * S.BodyBoxSize.X);
+	constexpr float Z0 = 0.40f, Z1 = 0.95f;                 // m over the road
+	const float Zc = 0.5f * (Z0 + Z1), Zh = 0.5f * (Z1 - Z0);
+	auto Set = [](UBoxComponent* B, const FVector& CentreM, const FVector& HalfM)
+	{
+		B->SetBoxExtent(HalfM * 100.0);
+		B->SetRelativeLocation(CentreM * 100.0);
+	};
+	Set(LowFront, FVector(CabFront - 0.2f, 0.f, Zc), FVector(0.2f, HalfW, Zh));
+	Set(LowRear, FVector(BodyRear + 0.2f, 0.f, Zc), FVector(0.2f, HalfW, Zh));
+	const float SideX0 = BodyRear + 0.4f, SideX1 = CabFront - 0.4f;
+	if (SideX1 > SideX0)
+	{
+		Set(LowSideL, FVector(0.5f * (SideX0 + SideX1), -(HalfW - 0.10f), Zc), FVector(0.5f * (SideX1 - SideX0), 0.10f, Zh));
+		Set(LowSideR, FVector(0.5f * (SideX0 + SideX1), HalfW - 0.10f, Zc), FVector(0.5f * (SideX1 - SideX0), 0.10f, Zh));
+	}
+	else for (UBoxComponent* B : { LowSideL.Get(), LowSideR.Get() }) B->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
 void AHtsTruckPawn::SetupSim()
 {
 	const UHtsVehicleSpec& S = *Spec;
@@ -225,9 +309,11 @@ void AHtsTruckPawn::SetupSim()
 	const FVector Cog(FMath::Lerp(S.CogXEmpty, S.CogXLoaded, CargoShare), 0.f, FMath::Lerp(S.CogHeightEmpty, S.CogHeightLoaded, CargoShare));
 	Hull->SetSimulatePhysics(true);
 	Hull->SetMassOverrideInKg(NAME_None, MassKg, true);
+	Hull->SetPhysicsMaxAngularVelocityInDegrees(120.f);        // a hit can roll the truck at most this fast
 	FBodyInstance* BI = Hull->GetBodyInstance();
 	if (BI)
 	{
+		BI->SetMaxDepenetrationVelocity(150.f);
 		// the centre of mass where the spec has it (the welded boxes would put it somewhere between them)
 		const FVector Current = GetActorTransform().InverseTransformPosition(BI->GetCOMPosition());
 		BI->COMNudge += (Cog * 100.0 - Current);
@@ -383,7 +469,7 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	LookPitch = FMath::Clamp(LookPitch, bCockpitView ? -35.f : -45.f, bCockpitView ? 30.f : 25.f);
 	LookBackBlend = FMath::FInterpConstantTo(LookBackBlend, bBack ? 1.f : 0.f, Dt, 4.f);
 	const float Yaw = FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend);
-	if (bCockpitView) CockpitCam->SetRelativeRotation(FRotator(LookPitch, Yaw, 0.f));
+	if (bCockpitView) CockpitCam->SetRelativeRotation(FRotator(LookPitch + SwayPitch, Yaw, SwayRoll));          // the head rides with the cab
 	else Arm->SetRelativeRotation(FRotator(-11.f + LookPitch, Yaw, 0.f));
 }
 
@@ -417,12 +503,14 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	// at speed the lock comes in: full lock at walking pace, a third at 20 m/s
 	const float Limit = 1.f / (1.f + FMath::Square(FMath::Abs(Speed) / 11.f));
 	const float Target = Axis * FMath::Max(0.12f, Limit);
-	const float Rate = FMath::Abs(Axis) > 0.01f ? 1.8f : 3.2f;
+	// a heavy truck's steering (the Unity numbers): the key ramps to full lock in 1.1 s and returns in 0.7 s, and the road wheels follow with a lag of about 0.2 s
+	const float Rate = bUsingPad ? 6.f : (FMath::Abs(Axis) > 0.01f ? 0.9f : 1.45f);              // the stick is not ramped (the lag below still is)
 	SteerSmooth = FMath::FInterpConstantTo(SteerSmooth, Target, Dt, Rate);
+	SteerLagged = FMath::FInterpTo(SteerLagged, SteerSmooth, Dt, 5.f);
 
 	Input.Throttle = Throttle;
 	Input.Brake = Brake;
-	Input.Steer = SteerSmooth;
+	Input.Steer = SteerLagged;
 	ApplyLockAid(Dt);
 	if (ActionDown(PC, Action::DiffLock)) Input.bDiffLock = Input.bInterAxleLock = true;                 // held: the locks stay in
 	if (Throttle > 0.05f) Input.bParkingBrake = false;
@@ -434,7 +522,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	}
 	if (ActionPressed(PC, Action::GearboxMode)) Input.bAutomatic = !Input.bAutomatic;
 	if (ActionPressed(PC, Action::Horn) && Audio) Audio->Horn();
-	if (ActionPressed(PC, Action::Ignition)) Input.bIgnition = !Input.bIgnition;                           // the engine off / on (the starter)
+	if (ActionPressed(PC, Action::Ignition)) ToggleEngine();                                                 // the engine start / stop (E)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	if (!Input.bAutomatic && Input.ShiftRequest < 0 && Audio && Sim.IsValid() && Spec && LastOutput.Gear > 1)
 	{
@@ -448,6 +536,58 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	if (ActionPressed(PC, Action::CameraToggle)) SetCamera(!bCockpitView);
 	if (ActionPressed(PC, Action::ResetUpright)) ResetUpright();
 	UpdateLook(PC, Dt);
+}
+
+void AHtsTruckPawn::UpdateFeel(float Dt)
+{
+	if (!SwayRoot || Dt <= 0.f) return;
+	// body and cab sway (the Unity eye: 1.6 Hz, damping ratio 0.35, 0.5 / 0.4 degrees per m/s2): here a little heavier, the whole body mesh and the driver's eye move, the wheels stay on the hull
+	const FVector A = LastOutput.AccelLocal;                                   // m/s2 in vehicle axes: X forward, Y right
+	SwayAcc = FMath::VInterpTo(SwayAcc, A, Dt, 8.f);
+	const float RollT = FMath::Clamp(-SwayRollGain * static_cast<float>(SwayAcc.Y), -SwayLimit, SwayLimit);      // a left turn (a < 0) rolls the body to the right: + roll
+	const float PitchT = FMath::Clamp(SwayPitchGain * static_cast<float>(SwayAcc.X), -SwayLimit, SwayLimit);     // braking (a < 0) dives the nose: - pitch
+	const float W = 2.f * PI * 1.3f, Z = 0.45f;
+	const int32 N = FMath::Clamp(FMath::CeilToInt(Dt / 0.01f), 1, 10);
+	const float H = Dt / N;
+	for (int32 i = 0; i < N; ++i)
+	{
+		SwayRollV += (W * W * (RollT - SwayRoll) - 2.f * Z * W * SwayRollV) * H;
+		SwayRoll += SwayRollV * H;
+		SwayPitchV += (W * W * (PitchT - SwayPitch) - 2.f * Z * W * SwayPitchV) * H;
+		SwayPitch += SwayPitchV * H;
+	}
+	SwayRoot->SetRelativeRotation(FRotator(SwayPitch, 0.f, SwayRoll));
+	if (CockpitCam)
+	{
+		if (!bEyeInit) { EyeRest = CockpitCam->GetRelativeLocation(); bEyeInit = true; }
+		const FVector Pivot(0.0, 0.0, SwayPivotZ);
+		CockpitCam->SetRelativeLocation(Pivot + FQuat(FRotator(SwayPitch, 0.f, SwayRoll)).RotateVector(EyeRest - Pivot));
+	}
+
+	// the steering wheel follows the road wheels (450 degrees at the full lock of 36), the right-hand turn turns it clockwise for the driver
+	if (bSteerWheelOk && SteeringWheelMesh && LastOutput.Wheels.Num() > 0)
+	{
+		const float Angle = FMath::Clamp(LastOutput.Wheels[0].SteerRad * 12.5f, -PI * 2.5f, PI * 2.5f);
+		const FQuat Q(SteerAxis, -Angle);
+		SteeringWheelMesh->SetRelativeLocationAndRotation(SteerPivot - Q.RotateVector(SteerPivot), Q);
+	}
+}
+
+void AHtsTruckPawn::ToggleEngine()
+{
+	if (EngineState == EEngineState::Off) { EngineState = EEngineState::Cranking; CrankT = 0.f; }
+	else if (EngineState == EEngineState::Running) EngineState = EEngineState::Off;      // E while cranking does nothing
+}
+
+void AHtsTruckPawn::UpdateEngine(float Dt)
+{
+	if (EngineState == EEngineState::Cranking)
+	{
+		CrankT += Dt;
+		if (CrankT >= CrankSeconds) EngineState = EEngineState::Running;
+	}
+	Input.bStarter = EngineState == EEngineState::Cranking;       // the starter turns the engine, no fuel
+	Input.bIgnition = EngineState == EEngineState::Running;       // then the fuel and the idle governor take it
 }
 
 void AHtsTruckPawn::LogTest(const TCHAR* Tag)
@@ -650,9 +790,8 @@ void AHtsTruckPawn::UpdateWheels()
 	for (int32 i = 0; i < N; ++i)
 	{
 		const FHtsWheelOutput& Wo = LastOutput.Wheels[i];
-		const FHtsAxle& Ax = Spec->Axles[i / 2];
 		const FVector Hub = Sim->HubRestLocal(i) * 100.0;
-		const float Up = (Wo.Compression - Ax.Travel * 0.5f) * 100.f;              // 0 = at rest, > 0 = the wheel is pushed up into the body
+		const float Up = (Wo.Compression - Sim->TravelOf(i) * 0.5f) * 100.f;      // 0 = at rest, > 0 = the wheel is pushed up into the body (the travel is the sim's: the feel profile changes it)
 		HubPivots[i]->SetRelativeLocation(Hub + FVector(0.f, 0.f, FMath::Clamp(Up, -30.f, 30.f)));
 		HubPivots[i]->SetRelativeRotation(FRotator(-Wo.SpinAngle * RadToDeg, Wo.SteerRad * RadToDeg, 0.f));
 	}
@@ -685,10 +824,25 @@ void AHtsTruckPawn::Tick(float Dt)
 	if (bRoute) RunRoute(Dt);
 	else if (bScript) RunTestScript(Dt);
 	else ReadDriverInput(Dt);
+	UpdateEngine(Dt);
 	Sim->PushInput(Input);
 	Hull->WakeRigidBody();                        // a body that rests on its springs falls asleep, and a sleeping body is not stepped by the sim
 	Input.ShiftRequest = 0;
 	Input.ForceGear = INT32_MIN;
+	const double TFeel = FPlatformTime::Seconds();
 	UpdateWheels();
-	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Input.bIgnition, Dt, bCockpitView);
+	UpdateFeel(Dt);
+	const double TAudio = FPlatformTime::Seconds();
+	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Input.bIgnition, Input.bStarter, Input.bAutomatic, Dt, bCockpitView);
+	// what the truck costs per frame (written to the log every 10 s of play: HtsTruck perf ...)
+	const double TEnd = FPlatformTime::Seconds();
+	PerfFeelMs += (static_cast<float>((TAudio - TFeel) * 1000.0) - PerfFeelMs) * 0.05f;
+	PerfAudioMs += (static_cast<float>((TEnd - TAudio) * 1000.0) - PerfAudioMs) * 0.05f;
+	PerfLogT += Dt;
+	if (PerfLogT >= 10.f)
+	{
+		PerfLogT = 0.f;
+		UE_LOG(LogTemp, Log, TEXT("HtsTruck perf: sim step %.3f ms on the physics thread (about %.0f steps a second, %.2f ms a frame at 60 fps), wheels + feel %.3f ms, audio %.3f ms per frame (game thread)"),
+			LastOutput.StepMs, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f), LastOutput.StepMs * FMath::Max(1.f, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f) / 60.f), PerfFeelMs, PerfAudioMs);
+	}
 }

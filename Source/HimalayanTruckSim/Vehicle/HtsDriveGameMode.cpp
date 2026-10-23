@@ -103,7 +103,8 @@ void AHtsDriveHUD::DrawHUD()
 	for (const FHtsWheelOutput& W : O.Wheels) Grounded += W.bContact ? 1 : 0;
 	const FString Line1 = FString::Printf(TEXT("%3.0f km/h    gear %s%s    %4.0f rpm"), FMath::Abs(Kmh), *Gear, Truck->IsAutomatic() ? TEXT(" (auto)") : TEXT(" (manual)"), O.EngineRpm);
 	const FString Slip = O.bSlipDriveline ? FString::Printf(TEXT("    brakes %.0f C (%.0f %%)    air %.1f bar%s"), O.BrakeTempMax, O.BrakeEffectiveness * 100.f, O.AirBar, O.TractionControl < 0.9f ? TEXT("    traction control") : TEXT("")) : FString();
-	const FString Line2 = FString::Printf(TEXT("%s%s    grade %+.0f %%    wheels on the ground %d / %d%s"), Truck->IsParkingBrakeOn() ? TEXT("PARKING BRAKE   ") : TEXT(""), O.bWheelspin ? TEXT("wheelspin   ") : TEXT(""), O.GradePct, Grounded, O.Wheels.Num(), *Slip);
+	const FString EngineNote = Truck->IsEngineRunning() ? FString() : (Truck->IsEngineCranking() ? FString(TEXT("STARTING ...   ")) : FString(TEXT("ENGINE OFF - press E   ")));
+	const FString Line2 = FString::Printf(TEXT("%s%s%s    grade %+.0f %%    wheels on the ground %d / %d%s"), *EngineNote, Truck->IsParkingBrakeOn() ? TEXT("PARKING BRAKE   ") : TEXT(""), O.bWheelspin ? TEXT("wheelspin   ") : TEXT(""), O.GradePct, Grounded, O.Wheels.Num(), *Slip);
 	const FString HelpDrive = UTF8_TO_TCHAR(HtsVeh::HelpLine(Truck->IsUsingGamepad(), "drive").c_str());
 	const FString HelpView = UTF8_TO_TCHAR(HtsVeh::HelpLine(Truck->IsUsingGamepad(), "view", "system").c_str());
 	UFont* Font = GEngine->GetLargeFont();

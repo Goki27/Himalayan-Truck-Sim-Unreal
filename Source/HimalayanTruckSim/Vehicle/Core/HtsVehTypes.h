@@ -74,7 +74,36 @@ namespace HtsVeh
 		double TyreCLong = 1.5, TyreCLat = 1.5;  // curve shape (sliding force = sin(C pi/2) of the peak: 0.71)
 		double TyreRelaxation = 0.5;      // m, lateral relaxation length (0 = none)
 		double TyreSlipFloor = 1.0;       // m/s, speed under which the slip denominators stop shrinking
+
+		// ---- impact guard (a hit must not launch the truck): the wheels are rays, not shapes, so a curb, parapet or rock the wheel ray lands on used to push the truck up through the bump stop
+		bool bImpactGuard = true;
+		double BumpMargin = 0.10;         // m, a ray surface higher than the top of the travel by more than this is an obstacle (the body shapes meet it), not ground
+		double SpringForceCap = 5.0;      // peak force of one spring, times the static load of the wheel
+		double LaunchSpeedCap = 2.0;      // m/s, upward speed along the ground normal while wheels touch the ground; the part above it is pushed back at once
 	};
+
+	/** The ride and the gearbox of the Unity truck the producer liked (2026-10-24 "do everything like our Unity project"): long-travel leaf-spring suspension (0.28 m), damping well above the proof-sprint
+	 *  numbers (the Unity truck sat at a damping ratio of about 0.55 and settled in one bounce), a body that rolls with the lateral acceleration (anti-roll bars cut to half), a slow gear change.
+	 *  Applied over the per-axle numbers of the asset; a value of 0 leaves the asset's own number. The UHtsVehicleSpec property of the same name carries the numbers into the game. */
+	struct FeelProfile
+	{
+		double Travel = 0.28;
+		double DampingBump = 0.45, DampingRebound = 0.6;
+		double AntiRollScale = 0.2;
+		double ShiftTime = 0.9;
+	};
+
+	inline void ApplyFeel(Spec& S, const FeelProfile& F)
+	{
+		for (AxleSpec& A : S.Axles)
+		{
+			if (F.Travel > 0.0) A.Travel = F.Travel;
+			if (F.DampingBump > 0.0) A.DampingBump = F.DampingBump;
+			if (F.DampingRebound > 0.0) A.DampingRebound = F.DampingRebound;
+			if (F.AntiRollScale > 0.0) A.AntiRoll *= F.AntiRollScale;
+		}
+		if (F.ShiftTime > 0.0 && S.bHasEngine) S.ShiftTime = F.ShiftTime;
+	}
 
 	struct DriverInput
 	{
@@ -89,6 +118,7 @@ namespace HtsVeh
 		int32_t ForceGear = INT32_MIN;// tests: put it in this gear now (consumed by the caller)
 		bool bDiffLock = false;       // locks the left / right differentials of the driven axles (slip driveline)
 		bool bInterAxleLock = false;  // locks the differential between the driven axles (slip driveline)
+		bool bStarter = false;        // the starter motor turns the stopped engine to about half the idle (no fuel yet: the cranking before the engine catches)
 		bool bIgnition = true;        // false: the fuel is cut and the idle governor is off, the engine runs down and stops; true again: the starter turns it to idle (slip driveline)
 	};
 

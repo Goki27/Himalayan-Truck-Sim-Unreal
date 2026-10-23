@@ -44,3 +44,26 @@ HTS_TEST(Controls_Gamepad_Reaches_Every_Drive_Action)
 	std::printf("    gamepad help:  %s\n", HelpLine(true, "drive").c_str());
 	if (HtsTest::Setting("md") == "1") std::printf("%s", MarkdownTable().c_str());
 }
+
+HTS_TEST(Controls_Engine_Start_On_E_Gears_On_Wheel_And_Comma_Period)
+{
+	// producer 2026-10-24: E starts / stops the engine; the gears moved to the mouse wheel and the keys , . ; R stays reverse; K and Q are free in the game
+	const Binding* Ign = Find(Action::Ignition);
+	HTS_REQUIRE(Ign && Ign->Key1);
+	HTS_CHECK_EQ(std::string(Ign->Key1), std::string("E"));
+	const Binding* Up = Find(Action::ShiftUp);
+	const Binding* Down = Find(Action::ShiftDown);
+	HTS_REQUIRE(Up && Down && Up->Key1 && Up->Key2 && Down->Key1 && Down->Key2);
+	HTS_CHECK_EQ(std::string(Up->Key1), std::string("MouseScrollUp"));
+	HTS_CHECK_EQ(std::string(Up->Key2), std::string("Period"));
+	HTS_CHECK_EQ(std::string(Down->Key1), std::string("MouseScrollDown"));
+	HTS_CHECK_EQ(std::string(Down->Key2), std::string("Comma"));
+	const Binding* Rev = Find(Action::ReverseToggle);
+	HTS_CHECK(Rev && std::string(Rev->Key1) == "R");
+	for (int I = 0; I < static_cast<int>(Action::Count); ++I)
+	{
+		const Binding* B = Find(static_cast<Action>(I));
+		if (!B || std::string(B->Group) == "pause") continue;
+		for (const char* K : { B->Key1, B->Key2 }) { HTS_CHECK(!K || std::string(K) != "K"); HTS_CHECK(!K || std::string(K) != "Q"); }
+	}
+}

@@ -221,6 +221,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Bar used by one full application.")) float AirPerApplication = 0.3f;
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Under this pressure the brakes weaken.")) float AirWeakBar = 3.f;
 
+	// ---------------------------------------------------------------- feel (the ride of the Unity truck the producer liked, 2026-10-24; applied over the per-axle numbers above; 0 = use the axle's own number)
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (Units = "m", ClampMin = "0", ToolTip = "Suspension travel of every axle (the Unity truck: 0.28 m, long-travel leaf springs)."))
+	float FeelTravel = 0.28f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0", ToolTip = "Damping ratio in bump (the Unity truck sat at about 0.55 and settled in one bounce)."))
+	float FeelDampingBump = 0.45f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0", ToolTip = "Damping ratio in rebound."))
+	float FeelDampingRebound = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0", ToolTip = "Multiplies the anti-roll bars: a truck rolls in a bend (the Unity truck had none)."))
+	float FeelAntiRollScale = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (Units = "s", ClampMin = "0", ToolTip = "Gear change time without drive (the Unity truck: 1.1 s)."))
+	float FeelShiftTime = 0.9f;
+
 	// ---------------------------------------------------------------- coupling
 	UPROPERTY(EditAnywhere, Category = "Coupling", meta = (ToolTip = "Tractor: fifth wheel plate top (m, vehicle space). Zero = cannot pull a semi-trailer."))
 	FVector FifthWheel = FVector::ZeroVector;

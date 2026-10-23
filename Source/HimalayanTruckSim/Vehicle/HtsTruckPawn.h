@@ -14,6 +14,7 @@
 #include "HtsTruckPawn.generated.h"
 
 class UBoxComponent;
+class UPhysicalMaterial;
 class UStaticMeshComponent;
 class USceneComponent;
 class USpringArmComponent;
@@ -57,6 +58,29 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Truck")
 	TObjectPtr<UBoxComponent> HullCab;        // welded collision: cab and bonnet
 
+	/** Welded low shapes (bumper front and rear, a skirt along each side, 0.40 .. 0.95 m over the road): the wheels are rays, so these meet a parapet or rock that passes under the body boxes. */
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UBoxComponent> LowFront;
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UBoxComponent> LowRear;
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UBoxComponent> LowSideL;
+
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<UBoxComponent> LowSideR;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPhysicalMaterial> HitMaterial;   // restitution 0, minimum combine: a contact slows the truck, it does not bounce it
+
+	/** The body and cab sway: the art hangs below this (a spring-damper on the longitudinal and lateral acceleration, about the roll centre 0.6 m up); the wheels stay on the hull. */
+	UPROPERTY(VisibleAnywhere, Category = "Truck")
+	TObjectPtr<USceneComponent> SwayRoot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> SteeringWheelMesh;   // turns with the road wheels (450 degrees at full lock)
+
 	UPROPERTY(VisibleAnywhere, Category = "Truck")
 	TObjectPtr<USceneComponent> VisualRoot;
 
@@ -88,12 +112,38 @@ public:
 	bool IsWaitingForGround() const { return !bGroundReady; }
 	bool IsPaused() const { return bPaused; }
 	bool IsUsingGamepad() const { return bUsingPad; }
+	bool IsEngineRunning() const { return EngineState == EEngineState::Running; }
+	bool IsEngineCranking() const { return EngineState == EEngineState::Cranking; }
 
 	/** Stands the truck upright on the spot (Backspace / gamepad Y). */
 	void ResetUpright();
 
 private:
+	/** The engine is OFF when the level starts; E cranks it (the starter, 1.5 s), then it idles; E again stops it. Test drives (script / route) start with the engine running. */
+	enum class EEngineState : uint8 { Off, Cranking, Running };
+	EEngineState EngineState = EEngineState::Off;
+	float CrankT = 0.f;
+	static constexpr float CrankSeconds = 1.5f;
+	void ToggleEngine();
+	void UpdateEngine(float Dt);
+
+	// the feel layer: body / cab sway, the eye that rides with the cab, the steering wheel, a steering that answers like a heavy truck's (the Unity numbers, see Docs/DRIVING.md)
+	void UpdateFeel(float Dt);
+	static constexpr float SwayPivotZ = 60.f;                  // cm, the roll centre of the sway
+	static constexpr float SwayRollGain = 0.55f;               // degrees per m/s2 of lateral acceleration
+	static constexpr float SwayPitchGain = 0.8f;               // degrees per m/s2 of longitudinal acceleration
+	static constexpr float SwayLimit = 4.f;                    // degrees
+	FVector SwayAcc = FVector::ZeroVector;
+	float SwayRoll = 0.f, SwayRollV = 0.f, SwayPitch = 0.f, SwayPitchV = 0.f;
+	float SteerLagged = 0.f;
+	float PerfFeelMs = 0.f, PerfAudioMs = 0.f, PerfLogT = 0.f;
+	bool bEyeInit = false;
+	FVector EyeRest = FVector::ZeroVector;
+	bool bSteerWheelOk = false;
+	FVector SteerPivot = FVector::ZeroVector, SteerAxis = FVector::ForwardVector;
+
 	void BuildFromDef(FName VehicleId);
+	void AddLowShapes(const UHtsVehicleSpec& S);
 	void SetupSim();
 	bool FindGround(FVector& OutCm) const;
 	void ReadDriverInput(float Dt);

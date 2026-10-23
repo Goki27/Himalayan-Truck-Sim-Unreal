@@ -244,6 +244,8 @@ namespace HtsVeh
 				GroundHit H3;
 				if (Ground(Top + Up * Lead + Off, Top + Up * Lead - Up * Len + Off, H3))
 				{
+					// a surface far above the top of the travel is a wall or a rock, not ground (the body shapes meet it): it must not push the wheel up
+					if (S.bImpactGuard && H3.Dist < Lead + A.TyreRadius - S.BumpMargin) continue;
 					DistSum += H3.Dist; ++NHit;
 					PtSum += H3.Point; NrmSum += H3.Normal; MuSum += H3.Mu; RollSum += H3.RollMul;
 				}
@@ -288,7 +290,7 @@ namespace HtsVeh
 			const double Zeta = CVel > 0.0 ? A.DampingBump : A.DampingRebound;
 			double F = K * std::min(Wh.Compression, A.Travel) + Zeta * Crit * CVel;
 			if (Wh.Compression > A.Travel) F += 10.0 * K * (Wh.Compression - A.Travel) + Crit * std::max(0.0, CVel);
-			SpringN[i] = std::max(0.0, F);
+			SpringN[i] = std::max(0.0, S.bImpactGuard ? std::min(F, S.SpringForceCap * Wh.StaticLoad) : F);
 		}
 
 		// anti-roll bars: each axle's left/right compression difference
@@ -397,7 +399,7 @@ namespace HtsVeh
 				if (In.bIgnition && EngineRpm < S.IdleRpm + 30.0)        // idle governor: holds the idle against the friction and lifts a lugging engine
 					Te += Friction * Clamp((S.IdleRpm + 30.0 - EngineRpm) / 30.0, 0.0, 1.0) + Clamp((S.IdleRpm - EngineRpm) / 50.0, 0.0, 1.0) * 0.6 * S.PeakTorqueNm;
 				if (!In.bIgnition) Te -= 0.2 * S.PeakTorqueNm * Clamp(EngineRpm / S.IdleRpm, 0.0, 1.0);          // an engine without fuel pumps air through its cylinders: it stops in a few seconds
-				if (In.bIgnition && EngineRpm < S.IdleRpm * 0.55) Te += 0.45 * S.PeakTorqueNm;        // the starter turns a stopped engine up to about half the idle, from where the idle governor takes it
+				if ((In.bIgnition || In.bStarter) && EngineRpm < S.IdleRpm * 0.55) Te += 0.45 * S.PeakTorqueNm;        // the starter turns a stopped engine up to about half the idle, from where the idle governor takes it
 				if (bShifting && Gear != 0)
 				{
 					// rev matching: while the clutch is open the engine control brings the engine to the speed the new gear needs, so that the clutch closes without a long slip
@@ -671,6 +673,13 @@ namespace HtsVeh
 		{
 			const double Vs = V.Size();
 			if (Vs > 0.1) ForceSum += V * (-0.5 * AirDensity * S.DragArea * Vs);
+		}
+
+		// the launch guard: whatever pushed the body up (a contact the shapes resolved, a ray on a ledge), a truck with wheels on the ground does not leave it faster than LaunchSpeedCap
+		if (S.bImpactGuard && Grounded > 0)
+		{
+			const double Vn = Dot(V, GroundUp);
+			if (Vn > S.LaunchSpeedCap) ForceSum -= GroundUp * std::min(Mass * (Vn - S.LaunchSpeedCap) / Dt, 4.0 * Mass * G);
 		}
 
 		// ---------------------------------------------------------------- output

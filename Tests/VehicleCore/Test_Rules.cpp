@@ -287,6 +287,31 @@ HTS_TEST(Rule_Ignition_Off_Stops_The_Engine_And_The_Starter_Restarts_It)
 	HTS_CHECK(Finite(R));
 }
 
+HTS_TEST(Rule_Starter_Cranks_Without_Fuel_Then_The_Engine_Catches)
+{
+	// the E key: from a dead engine the starter cranks it (no fuel, 1.5 s: it reaches about half the idle and stays there), then the fuel comes on and the idle governor takes it to the idle
+	Terrain G = FlatGround();
+	Rig R;
+	InitWith(R, G, nullptr);
+	Settle(R, 1.0);
+	R.In.ForceGear = 0;
+	R.In.bIgnition = false;
+	R.Run(8.0);
+	const double RpmDead = R.Veh->Output().EngineRpm;
+	R.In.bStarter = true;
+	R.Run(1.5);
+	const double RpmCrank = R.Veh->Output().EngineRpm;
+	R.In.bStarter = false;
+	R.In.bIgnition = true;
+	R.Run(2.0);
+	const double RpmIdle = R.Veh->Output().EngineRpm;
+	std::printf("    dead %.0f rpm, cranking %.0f rpm, 2 s after the fuel came on %.0f rpm\n", RpmDead, RpmCrank, RpmIdle);
+	HTS_CHECK(RpmDead < 30.0);
+	HTS_CHECK(RpmCrank > 150.0 && RpmCrank < 450.0);
+	HTS_CHECK(RpmIdle > 500.0 && RpmIdle < 800.0);
+	HTS_CHECK(Finite(R));
+}
+
 HTS_TEST(Rule_BrakeHeatScale_Multiplies_The_Heat)
 {
 	// the same laden descent with the brakes on: the drums heat in proportion to Spec::BrakeHeatScale (the map's 1:10 vertical scale is made up for with 10 where wanted)

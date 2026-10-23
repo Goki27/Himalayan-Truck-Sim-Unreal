@@ -1,6 +1,7 @@
 #include "Vehicle/HtsVehicleSim.h"
 
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 #include "GameFramework/Actor.h"
 #include "CollisionQueryParams.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
@@ -55,6 +56,11 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	S.EngineInertia = In.EngineInertia; S.WheelInertia = In.WheelInertia; S.ClutchStrength = In.ClutchStrength; S.ClutchCapacity = In.ClutchCapacity;
 	S.TyrePeakSlipLong = In.TyrePeakSlipLong; S.TyrePeakSlipLat = In.TyrePeakSlipLat; S.TyreCLong = In.TyreCLong; S.TyreCLat = In.TyreCLat;
 	S.TyreRelaxation = In.TyreRelaxation; S.TyreSlipFloor = In.TyreSlipFloor;
+
+	// the ride and the gearbox of the truck the producer liked, over the asset's per-axle numbers (a trailer has no gearbox: ApplyFeel leaves ShiftTime of an engine-less spec alone)
+	HtsVeh::FeelProfile Feel;
+	Feel.Travel = In.FeelTravel; Feel.DampingBump = In.FeelDampingBump; Feel.DampingRebound = In.FeelDampingRebound; Feel.AntiRollScale = In.FeelAntiRollScale; Feel.ShiftTime = In.FeelShiftTime;
+	HtsVeh::ApplyFeel(S, Feel);
 	return S;
 }
 
@@ -126,6 +132,7 @@ float FHtsVehicleSim::WheelRadius(int32 Wheel) const
 void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 {
 	if (!Proxy || !World || Dt <= 0.f) return;
+	const double T0 = FPlatformTime::Seconds();
 	Chaos::FRigidBodyHandle_Internal* H = Proxy->GetPhysicsThreadAPI();
 	if (!H || H->ObjectState() != Chaos::EObjectStateType::Dynamic) return;
 
@@ -138,7 +145,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic;
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
-		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.bIgnition = Input.bIgnition;
+		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter;
 		bTeleported = bTeleportPending; bTeleportPending = false;
 		Input.ShiftRequest = 0;
 		Input.ForceGear = INT32_MIN;
@@ -205,6 +212,8 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.SimTime = C.SimTime;
 	Output.LastDt = static_cast<float>(C.LastDt);
 	Output.Steps = C.Steps;
+	StepMsAvg += (static_cast<float>((FPlatformTime::Seconds() - T0) * 1000.0) - StepMsAvg) * 0.02f;
+	Output.StepMs = StepMsAvg;
 	Output.AngVelLocal = ToFVector(C.AngVelLocal);
 	Output.AccelLocal = ToFVector(C.AccelLocal);
 	Output.ClutchSlipRpm = static_cast<float>(C.ClutchSlipRpm);

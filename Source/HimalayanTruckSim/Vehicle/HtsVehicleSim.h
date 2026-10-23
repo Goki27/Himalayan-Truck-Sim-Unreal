@@ -27,7 +27,8 @@ struct FHtsDriverInput
 	int32 ForceGear = INT32_MIN;   // tests: put it in this gear now
 	bool bDiffLock = false;        // locks the left / right differentials of the driven axles (slip driveline)
 	bool bInterAxleLock = false;   // locks the differential between the driven axles (slip driveline)
-	bool bIgnition = true;         // false: the engine runs down and stops (slip driveline); true: the starter brings it to the idle
+	bool bIgnition = true;         // false: the engine runs down and stops (slip driveline); true: the fuel is on and the idle governor holds the engine
+	bool bStarter = false;         // the starter motor cranks the stopped engine (no fuel yet)
 };
 
 struct FHtsWheelOutput
@@ -57,6 +58,7 @@ struct FHtsVehicleOutput
 	float MassKg = 0.f;
 	double SimTime = 0.0;
 	float LastDt = 0.f;
+	float StepMs = 0.f;                          // physics-thread time of one sim step (moving average), ms: the 18 wheel traces and the core
 	int64 Steps = 0;
 	FVector AngVelLocal = FVector::ZeroVector;   // rad/s in body axes (x roll, y pitch, z yaw) at the last step
 	FVector AccelLocal = FVector::ZeroVector;    // m/s^2 in body axes at the last step
@@ -95,6 +97,8 @@ public:
 	/** Hub at rest (half travel), vehicle space, m. */
 	FVector HubRestLocal(int32 Wheel) const;
 	float WheelRadius(int32 Wheel) const;
+	/** Suspension travel of the wheel's axle as the sim uses it (the asset's number with the feel profile over it), m. */
+	float TravelOf(int32 Wheel) const { const auto& Ax = Core.GetSpec().Axles; return Ax.empty() ? 0.f : static_cast<float>(Ax[FMath::Min<int32>(Wheel / 2, static_cast<int32>(Ax.size()) - 1)].Travel); }
 
 	// ---------------------------------------------------------------- physics thread
 	void Step_PT(UWorld* World, float Dt);
@@ -120,5 +124,6 @@ private:
 	bool bExternalDirty = false;
 	double ExternalLoadN = 0.0, ExternalLoadX = 0.0;
 	bool bTeleportPending = false;
+	float StepMsAvg = 0.f;
 	bool bSlip = false;
 };
