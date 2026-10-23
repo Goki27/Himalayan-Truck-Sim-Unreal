@@ -20,6 +20,16 @@ namespace
 		return S >= 3600 ? FString::Printf(TEXT("%d h %d min"), S / 3600, (S % 3600) / 60) : (S >= 60 ? FString::Printf(TEXT("%d min %d s"), S / 60, S % 60) : FString::Printf(TEXT("%d s"), S));
 	}
 
+	/** The killed tar.exe (or its antivirus scan) still holds the half-written file for a moment: found by the break test BreakCancel, the plain delete failed. */
+	void DeleteWithRetry(const FString& File)
+	{
+		for (int32 Try = 0; Try < 40 && IFileManager::Get().FileExists(*File); ++Try)
+		{
+			if (Try > 0) FPlatformProcess::Sleep(0.1f);
+			IFileManager::Get().Delete(*File, false, true, true);
+		}
+	}
+
 	bool HasNonAscii(const FString& S)
 	{
 		for (const TCHAR C : S) if (C > 127) return true;
@@ -43,7 +53,10 @@ void FHtsProjectZip::Start(const FHtsZipOptions& Options)
 bool FHtsProjectZip::Run(const FHtsZipOptions& Options)
 {
 	bDone = false; bOk = false; bRunning = true;
+	WrittenZip.Reset();
 	const bool bGood = Work(Options);
+	if (!bGood && !WrittenZip.IsEmpty()) DeleteWithRetry(WrittenZip);       // a failed run never leaves a half-written (or unchecked) zip that could be handed over
+	WrittenZip.Reset();
 	bOk = bGood;
 	Phase = static_cast<int32>(EPhase::Done);
 	bRunning = false;
@@ -127,7 +140,7 @@ int32 FHtsProjectZip::RunTar(const FString& Args, const FString& WorkDir, TFunct
 	while (FPlatformProcess::IsProcRunning(H))
 	{
 		Pump();
-		if (bCancel) { FPlatformProcess::TerminateProc(H, true); break; }
+		if (bCancel) { FPlatformProcess::TerminateProc(H, true); FPlatformProcess::WaitForProc(H); break; }
 		FPlatformProcess::Sleep(0.05f);
 	}
 	Pump();
@@ -164,6 +177,7 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 	{
 		TMap<FString, TPair<int64, int32>> PerTop;
 		int32 NonAscii = 0;
+		TArray<FString> NonAsciiNames;
 		for (const FEntry& E : Entries)
 		{
 			int32 Slash = INDEX_NONE;
@@ -171,14 +185,19 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 			TPair<int64, int32>& P = PerTop.FindOrAdd(Top);
 			P.Key += E.Size;
 			++P.Value;
-			if (HasNonAscii(E.Rel)) ++NonAscii;
+			if (HasNonAscii(E.Rel)) { ++NonAscii; if (NonAsciiNames.Num() < 5) NonAsciiNames.Add(E.Rel); }
 		}
 		PerTop.ValueSort([](const TPair<int64, int32>& A, const TPair<int64, int32>& B) { return A.Key > B.Key; });
 		Say(FString::Printf(TEXT("%d files, %s, from %s"), Entries.Num(), *Gb(TotalBytes), *O.RootDir));
 		for (const TPair<FString, TPair<int64, int32>>& It : PerTop) Say(FString::Printf(TEXT("  %-34s %9s  %d files"), *It.Key, *Gb(It.Value.Key), It.Value.Value));
 		Say(FString::Printf(TEXT("left out: Intermediate, DerivedDataCache, .vs, solution files%s%s%s"),
 			O.bIncludeBinaries ? TEXT("") : TEXT(", Binaries (built code, the team builds it)"), O.bIncludeSaved ? TEXT("") : TEXT(", Saved"), O.bIncludeGit ? TEXT("") : TEXT(", .git")));
-		if (NonAscii > 0) Say(FString::Printf(TEXT("WARNING: %d file names have letters outside ASCII; the check at the end shows whether tar kept them"), NonAscii));
+		if (NonAscii > 0)
+		{
+			// found by the break test BreakNames: the tar.exe of Windows cannot read such names from a file list (it fails or drops them); Unreal asset names are ASCII anyway: say so before writing anything
+			Fail(FString::Printf(TEXT("%d file names have letters outside ASCII (tar.exe of Windows cannot zip them from a list): rename them, first ones: %s"), NonAscii, *FString::Join(NonAsciiNames, TEXT(" | "))));
+			return false;
+		}
 	}
 
 	// 2. room for it
@@ -198,6 +217,7 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 		if (!FFileHelper::SaveStringToFile(Text, *ListFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { Fail(TEXT("the file list could not be written: ") + ListFile); return false; }
 	}
 	IFileManager::Get().Delete(*O.ZipFile, false, true, true);
+	WrittenZip = O.ZipFile;
 	TMap<FString, int64> SizeOf;
 	SizeOf.Reserve(Entries.Num());
 	for (const FEntry& E : Entries) SizeOf.Add(E.Rel, E.Size);
@@ -217,7 +237,7 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 		else if (TarErrors.Num() < 20) TarErrors.Add(Line);
 	});
 	IFileManager::Get().Delete(*ListFile, false, true, true);
-	if (bCancel) { IFileManager::Get().Delete(*O.ZipFile, false, true, true); Fail(TEXT("cancelled; the partial zip was deleted")); return false; }
+	if (bCancel) { DeleteWithRetry(O.ZipFile); Fail(TEXT("cancelled; the partial zip was deleted")); return false; }
 	if (Code != 0)
 	{
 		for (const FString& L : TarErrors) Say(TEXT("  tar: ") + L);

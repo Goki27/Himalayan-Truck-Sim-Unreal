@@ -69,6 +69,7 @@ private:
 	mutable FCriticalSection Lock;
 	FString Error, Result;
 	TArray<FString> Lines;
+	FString WrittenZip;                 // the archive this run has started to write: deleted again when the run fails
 	int64 ZipBytes = 0;
 	double Seconds = 0.0;
 };
