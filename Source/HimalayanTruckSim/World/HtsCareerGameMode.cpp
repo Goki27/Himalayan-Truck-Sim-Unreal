@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "InputCoreTypes.h"
+#include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/HtsTruckPawn.h"
 #include "World/HtsWorldMapSubsystem.h"
 
@@ -37,7 +38,15 @@ void AHtsCareerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReaso
 void AHtsCareerPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
-	if (InputComponent) InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AHtsCareerPlayerController::ToggleWorldMap);
+	if (InputComponent)
+	{
+		// the world map key and button come from the control table (Vehicle/Core/HtsVehControls.h)
+		if (const HtsVeh::Binding* B = HtsVeh::Find(HtsVeh::Action::WorldMap))
+		{
+			if (B->Key1) InputComponent->BindKey(FKey(FName(B->Key1)), IE_Pressed, this, &AHtsCareerPlayerController::ToggleWorldMap);
+			if (B->Pad) InputComponent->BindKey(FKey(FName(B->Pad)), IE_Pressed, this, &AHtsCareerPlayerController::ToggleWorldMap);
+		}
+	}
 }
 
 void AHtsCareerPlayerController::ReportPosition()

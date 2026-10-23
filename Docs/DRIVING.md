@@ -4,17 +4,36 @@ The KrAZ-250 flatbed drives on the roads of the Kumaon / Uttarakhand map in the 
 The truck is put down on the state road west of Haldwani (game metres 516 / 4197, heading -176 degrees); it waits, frozen, until the ground under it has streamed in, then sits down on its springs.
 
 ## Controls
-| key | action |
-|---|---|
-| W / Up, gamepad right trigger | throttle (the parking brake comes off) |
-| S / Down, gamepad left trigger | service brake; held at a stop the automatic box selects reverse and the pedals swap |
-| A / D / arrows, gamepad left stick | steering (full lock at walking pace, a third of it at 20 m/s) |
-| Space | parking brake on / off |
-| R | reverse / forward when stopped |
-| T | automatic / manual box; E / Q shift up / down |
-| Left Shift | exhaust brake |
-| C | camera: chase / driver's eye |
-| Backspace, gamepad Y | stand the truck upright on the spot |
+One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehControls.h` (the pawn reads its input through it, the HUD help lines and the pause menu are built from it, a test checks that no key is used twice: `Tests/VehicleCore` `--filter Controls`). The table below is its output (`run_tests.bat --filter Controls --verbose --set md=1`); no keys collide in the cab or the chase view (all actions work in both). The parked keys (lights, indicators, hazards, wipers) are reserved and have no effect yet. A gamepad is detected by use: the HUD shows the gamepad labels as soon as a stick or button moves, the keyboard labels as soon as a key is pressed.
+
+| action | keyboard / mouse | gamepad |
+|---|---|---|
+| throttle (the parking brake comes off) | W / Up | RT |
+| service brake; held at a stop the automatic box selects reverse | S / Down | LT |
+| steer left (full lock at walking pace, a third of it at 20 m/s) | A / Left | - |
+| steer right; the left stick steers both ways | D / Right | left stick |
+| parking brake on / off | Space | X |
+| reverse / forward (when stopped) | R | D-pad right |
+| automatic / manual gearbox | T | L3 |
+| shift up (manual gearbox) | E | D-pad up |
+| shift down (manual gearbox) | Q | D-pad down |
+| exhaust brake | Shift (hold) | LB (hold) |
+| differential locks (they also come in by themselves on wheelspin) | L (hold) | RB (hold) |
+| horn (each press the next of three) | H | A |
+| engine off / on (the starter) | K | D-pad left |
+| camera: chase / driver's eye | C | Y |
+| look back | B (hold) | R3 (hold) |
+| look around in the cab, orbit in the chase view (it swings back by itself after 3 s) | mouse | right stick |
+| stand the truck upright on the spot | Backspace | B |
+| world map | M | View |
+| pause menu (P in the editor, where Esc ends the play session) | Esc / P | Menu |
+| headlights (parked: needs model parts and emissive materials) | F | - |
+| high beam (parked) | G | - |
+| indicator left (parked) | Z | - |
+| indicator right (parked) | X | - |
+| hazard lights (parked) | V | - |
+| wipers (parked) | N | - |
+Paused: Esc / P / Menu resume; R / X restart the level; Q / B quit to the world map (or end the game); 
 
 ## What is where
 - `Source/HimalayanTruckSim/Vehicle/HtsVehicleSim.*` - the physics (wheel traces, springs, tyres, drivetrain), stepped on the Chaos physics thread every substep. `HtsVehicleSpec.*` holds every tuning number (`MakeKraz250` is the first truck).

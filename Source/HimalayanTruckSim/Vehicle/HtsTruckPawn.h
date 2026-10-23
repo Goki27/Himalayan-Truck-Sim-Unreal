@@ -10,6 +10,7 @@
 #include "GameFramework/Pawn.h"
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/Core/HtsVehAutopilot.h"
+#include "Vehicle/Core/HtsVehControls.h"
 #include "HtsTruckPawn.generated.h"
 
 class UBoxComponent;
@@ -85,6 +86,8 @@ public:
 	bool IsParkingBrakeOn() const { return Input.bParkingBrake; }
 	bool IsAutomatic() const { return Input.bAutomatic; }
 	bool IsWaitingForGround() const { return !bGroundReady; }
+	bool IsPaused() const { return bPaused; }
+	bool IsUsingGamepad() const { return bUsingPad; }
 
 	/** Stands the truck upright on the spot (Backspace / gamepad Y). */
 	void ResetUpright();
@@ -95,6 +98,14 @@ private:
 	bool FindGround(FVector& OutCm) const;
 	void ReadDriverInput(float Dt);
 	void ApplyLockAid(float Dt);
+	// controls: every key comes from the table in Vehicle/Core/HtsVehControls.h (FKey lists built once)
+	void BuildControlKeys();
+	bool ActionDown(const APlayerController* PC, HtsVeh::Action A) const;
+	bool ActionPressed(const APlayerController* PC, HtsVeh::Action A) const;
+	float ActionValue(const APlayerController* PC, HtsVeh::Action A) const;
+	void UpdateLook(APlayerController* PC, float Dt);
+	void SetPaused(APlayerController* PC, bool bOn);
+	void HandlePauseKeys(APlayerController* PC);
 	void TakeShot(const TCHAR* Tag);                            // HighResShot of the game viewport (Saved/Screenshots), logged with the truck's state; at most 16 per run
 	void BuildPilot();
 	void RunTestScript(float Dt);
@@ -106,6 +117,13 @@ private:
 	FHtsDriverInput Input;
 	FHtsVehicleOutput LastOutput;
 	float SteerSmooth = 0.f;
+	static constexpr int32 NumActions = static_cast<int32>(HtsVeh::Action::Count);
+	TArray<FKey> ActionKeys[NumActions];
+	FKey ActionPad[NumActions];
+	float LookYaw = 0.f, LookPitch = 0.f, LookIdle = 99.f, LookBackBlend = 0.f;   // free look: degrees, seconds since the last look input, 0..1 while the look-back key is held
+	bool bPaused = false;
+	bool bUsingPad = false;
+	bool bInputModeSet = false;
 	int32 DrivelineMode = -1;                  // the arguments file's "driveline": "legacy" = 0, "slip" = 1, absent = what the spec says
 	bool bLockAid = true;                      // locks the differentials while a driven wheel spins at crawl speed with the pedal down
 	float LockAidT = 0.f;

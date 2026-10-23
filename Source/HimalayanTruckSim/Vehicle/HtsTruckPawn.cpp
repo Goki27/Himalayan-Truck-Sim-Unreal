@@ -14,6 +14,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "HAL/FileManager.h"
 #include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -23,6 +25,7 @@
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSpec.h"
+#include "World/HtsCareerGameMode.h"
 
 namespace
 {
@@ -34,6 +37,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	PrimaryActorTick.bTickEvenWhenPaused = true;          // the pause menu reads its keys while the game is paused
 
 	// the body: a tiny simulating box at the origin (the actor origin = the vehicle origin on the ground), the real collision boxes are welded to it
 	Hull = CreateDefaultSubobject<UBoxComponent>(TEXT("Hull"));
@@ -97,6 +101,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 void AHtsTruckPawn::BeginPlay()
 {
 	Super::BeginPlay();
+	BuildControlKeys();
 
 	// the arguments file (hands-free test drive, vehicle choice)
 	const FString ArgFile = FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json");
@@ -298,16 +303,117 @@ void AHtsTruckPawn::BuildPilot()
 	Pilot.Start(Pts, std::vector<double>(Pts.size(), RouteSpeedMs), AP);
 }
 
+void AHtsTruckPawn::BuildControlKeys()
+{
+	for (const HtsVeh::Binding& B : HtsVeh::Bindings())
+	{
+		const int32 I = static_cast<int32>(B.Id);
+		if (B.Key1) ActionKeys[I].Add(FKey(FName(B.Key1)));
+		if (B.Key2) ActionKeys[I].Add(FKey(FName(B.Key2)));
+		if (B.Pad) ActionPad[I] = FKey(FName(B.Pad));
+	}
+}
+
+bool AHtsTruckPawn::ActionDown(const APlayerController* PC, HtsVeh::Action A) const
+{
+	const int32 I = static_cast<int32>(A);
+	for (const FKey& K : ActionKeys[I]) if (PC->IsInputKeyDown(K)) return true;
+	return ActionPad[I].IsValid() && PC->GetInputAnalogKeyState(ActionPad[I]) > 0.5f;
+}
+
+bool AHtsTruckPawn::ActionPressed(const APlayerController* PC, HtsVeh::Action A) const
+{
+	const int32 I = static_cast<int32>(A);
+	for (const FKey& K : ActionKeys[I]) if (PC->WasInputKeyJustPressed(K)) return true;
+	return ActionPad[I].IsValid() && PC->WasInputKeyJustPressed(ActionPad[I]);
+}
+
+float AHtsTruckPawn::ActionValue(const APlayerController* PC, HtsVeh::Action A) const
+{
+	const int32 I = static_cast<int32>(A);
+	float V = 0.f;
+	for (const FKey& K : ActionKeys[I]) V = FMath::Max(V, PC->GetInputAnalogKeyState(K));
+	if (ActionPad[I].IsValid()) V = FMath::Max(V, PC->GetInputAnalogKeyState(ActionPad[I]));
+	return V;
+}
+
+void AHtsTruckPawn::SetPaused(APlayerController* PC, bool bOn)
+{
+	bPaused = bOn;
+	UGameplayStatics::SetGamePaused(this, bOn);
+	if (Audio) Audio->SetPaused(bOn);
+	if (!PC) return;
+	PC->bShowMouseCursor = bOn;
+	if (bOn) PC->SetInputMode(FInputModeGameAndUI()); else PC->SetInputMode(FInputModeGameOnly());
+}
+
+void AHtsTruckPawn::HandlePauseKeys(APlayerController* PC)
+{
+	using HtsVeh::Action;
+	if (ActionPressed(PC, Action::PauseResume)) SetPaused(PC, false);
+	else if (ActionPressed(PC, Action::PauseRestart)) { SetPaused(PC, false); PC->ConsoleCommand(TEXT("RestartLevel")); }
+	else if (ActionPressed(PC, Action::PauseQuit))
+	{
+		SetPaused(PC, false);
+		if (AHtsCareerPlayerController* Career = Cast<AHtsCareerPlayerController>(PC)) Career->ToggleWorldMap();       // the career: back to the world map
+		else UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
+	}
+}
+
+void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
+{
+	// free look: the mouse and the right stick turn the view (in the cab the driver's head, in the chase view an orbit round the truck); it swings back after 3 s without input
+	float Dx = 0.f, Dy = 0.f;
+	PC->GetInputMouseDelta(Dx, Dy);
+	const float StickX = PC->GetInputAnalogKeyState(ActionPad[static_cast<int32>(HtsVeh::Action::Look)]);
+	const float StickY = PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY);
+	const float DYaw = Dx * 0.15f + StickX * 140.f * Dt;
+	const float DPitch = Dy * 0.15f + StickY * 100.f * Dt;
+	const bool bBack = ActionDown(PC, HtsVeh::Action::LookBack);
+	if (FMath::Abs(DYaw) + FMath::Abs(DPitch) > 0.01f || bBack) LookIdle = 0.f; else LookIdle += Dt;
+	LookYaw += DYaw;
+	LookPitch += DPitch;
+	if (LookIdle > 3.f)
+	{
+		LookYaw = FMath::FInterpConstantTo(LookYaw, 0.f, Dt, 120.f);
+		LookPitch = FMath::FInterpConstantTo(LookPitch, 0.f, Dt, 90.f);
+	}
+	const float YawLimit = bCockpitView ? 110.f : 180.f;
+	LookYaw = FMath::Clamp(LookYaw, -YawLimit, YawLimit);
+	LookPitch = FMath::Clamp(LookPitch, bCockpitView ? -35.f : -45.f, bCockpitView ? 30.f : 25.f);
+	LookBackBlend = FMath::FInterpConstantTo(LookBackBlend, bBack ? 1.f : 0.f, Dt, 4.f);
+	const float Yaw = FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend);
+	if (bCockpitView) CockpitCam->SetRelativeRotation(FRotator(LookPitch, Yaw, 0.f));
+	else Arm->SetRelativeRotation(FRotator(-11.f + LookPitch, Yaw, 0.f));
+}
+
 void AHtsTruckPawn::ReadDriverInput(float Dt)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC) return;
-	auto Down = [&](const FKey& K) { return PC->IsInputKeyDown(K); };
+	using HtsVeh::Action;
+	if (!bInputModeSet) { bInputModeSet = true; PC->SetInputMode(FInputModeGameOnly()); PC->bShowMouseCursor = false; }
+
+	// which device the driver uses: a key down = the keyboard, a stick or button moved = the gamepad (the help line follows)
+	{
+		bool bKey = false, bPad = false;
+		for (int32 I = 0; I < NumActions && !bKey; ++I)
+			for (const FKey& K : ActionKeys[I]) if (PC->IsInputKeyDown(K)) { bKey = true; break; }
+		if (!bKey)
+			for (int32 I = 0; I < NumActions; ++I)
+				if (ActionPad[I].IsValid() && FMath::Abs(PC->GetInputAnalogKeyState(ActionPad[I])) > 0.3f) { bPad = true; break; }
+		if (bKey) bUsingPad = false; else if (bPad) bUsingPad = true;
+	}
+	if (ActionPressed(PC, Action::Pause)) { SetPaused(PC, true); return; }
+
 	const float Speed = LastOutput.SpeedMs;
-	const float Throttle = FMath::Max(Down(EKeys::W) || Down(EKeys::Up) ? 1.f : 0.f, PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis));
-	const float Brake = FMath::Max(Down(EKeys::S) || Down(EKeys::Down) ? 1.f : 0.f, PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis));
-	float Axis = (Down(EKeys::D) || Down(EKeys::Right) ? 1.f : 0.f) - (Down(EKeys::A) || Down(EKeys::Left) ? 1.f : 0.f);
-	if (FMath::Abs(Axis) < 0.01f) Axis = PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
+	const float Throttle = FMath::Clamp(ActionValue(PC, Action::Throttle), 0.f, 1.f);
+	const float Brake = FMath::Clamp(ActionValue(PC, Action::Brake), 0.f, 1.f);
+	float Axis = 0.f;
+	for (const FKey& K : ActionKeys[static_cast<int32>(Action::SteerRight)]) if (PC->IsInputKeyDown(K)) Axis += 1.f;
+	for (const FKey& K : ActionKeys[static_cast<int32>(Action::SteerLeft)]) if (PC->IsInputKeyDown(K)) Axis -= 1.f;
+	Axis = FMath::Clamp(Axis, -1.f, 1.f);
+	if (FMath::Abs(Axis) < 0.01f) Axis = PC->GetInputAnalogKeyState(ActionPad[static_cast<int32>(Action::SteerRight)]);      // the stick steers both ways
 	// at speed the lock comes in: full lock at walking pace, a third at 20 m/s
 	const float Limit = 1.f / (1.f + FMath::Square(FMath::Abs(Speed) / 11.f));
 	const float Target = Axis * FMath::Max(0.12f, Limit);
@@ -318,18 +424,18 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	Input.Brake = Brake;
 	Input.Steer = SteerSmooth;
 	ApplyLockAid(Dt);
-	if (Down(EKeys::L)) Input.bDiffLock = Input.bInterAxleLock = true;                 // L held: the locks stay in
+	if (ActionDown(PC, Action::DiffLock)) Input.bDiffLock = Input.bInterAxleLock = true;                 // held: the locks stay in
 	if (Throttle > 0.05f) Input.bParkingBrake = false;
-	if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) Input.bParkingBrake = !Input.bParkingBrake;
-	if (PC->WasInputKeyJustPressed(EKeys::R) && FMath::Abs(Speed) < 1.5f)
+	if (ActionPressed(PC, Action::ParkingBrake)) Input.bParkingBrake = !Input.bParkingBrake;
+	if (ActionPressed(PC, Action::ReverseToggle) && FMath::Abs(Speed) < 1.5f)
 	{
 		bReverseMode = !bReverseMode;
 		Input.ForceGear = bReverseMode ? -1 : FMath::Max(1, Spec ? Spec->StartGear : 2);
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::T)) Input.bAutomatic = !Input.bAutomatic;
-	if (PC->WasInputKeyJustPressed(EKeys::H) && Audio) Audio->Horn();
-	if (PC->WasInputKeyJustPressed(EKeys::K)) Input.bIgnition = !Input.bIgnition;                 // key: the engine off / on (the starter)
-	Input.ShiftRequest = (PC->WasInputKeyJustPressed(EKeys::E) ? 1 : 0) - (PC->WasInputKeyJustPressed(EKeys::Q) ? 1 : 0);
+	if (ActionPressed(PC, Action::GearboxMode)) Input.bAutomatic = !Input.bAutomatic;
+	if (ActionPressed(PC, Action::Horn) && Audio) Audio->Horn();
+	if (ActionPressed(PC, Action::Ignition)) Input.bIgnition = !Input.bIgnition;                           // the engine off / on (the starter)
+	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	if (!Input.bAutomatic && Input.ShiftRequest < 0 && Audio && Sim.IsValid() && Spec && LastOutput.Gear > 1)
 	{
 		// a manual downshift that would spin the engine past the redline: the gearbox grinds
@@ -338,9 +444,10 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		const float RpmAfter = FMath::Abs(LastOutput.SpeedMs) / (2.f * PI * WheelR) * 60.f * Sim->Ratio(LastOutput.Gear - 1);
 		if (RpmAfter > Spec->RedlineRpm * 1.02f) Audio->Fault();
 	}
-	Input.EngineBrakeLevel = Down(EKeys::LeftShift) ? 2 : 0;
-	if (PC->WasInputKeyJustPressed(EKeys::C) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)) SetCamera(!bCockpitView);
-	if (PC->WasInputKeyJustPressed(EKeys::BackSpace) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right)) ResetUpright();
+	Input.EngineBrakeLevel = ActionDown(PC, Action::ExhaustBrake) ? 2 : 0;
+	if (ActionPressed(PC, Action::CameraToggle)) SetCamera(!bCockpitView);
+	if (ActionPressed(PC, Action::ResetUpright)) ResetUpright();
+	UpdateLook(PC, Dt);
 }
 
 void AHtsTruckPawn::LogTest(const TCHAR* Tag)
@@ -554,6 +661,11 @@ void AHtsTruckPawn::UpdateWheels()
 void AHtsTruckPawn::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	if (bPaused)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController())) HandlePauseKeys(PC);
+		return;
+	}
 	if (!bGroundReady)
 	{
 		// the map streams in around the truck: it waits, frozen, until the ground (road, landscape) under it answers a trace, then it is set down on it

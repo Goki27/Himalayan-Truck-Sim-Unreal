@@ -109,6 +109,13 @@ void UHtsVehicleAudio::Fault()
 	PlayOnce(GrindVoice, 0.9f);
 }
 
+void UHtsVehicleAudio::SetPaused(bool bPaused)
+{
+	for (UAudioComponent* L : Layer) if (L) L->SetPaused(bPaused);
+	for (UAudioComponent* V : { PuffVoice.Get(), ReleaseVoice.Get(), BeeperVoice.Get(), StartVoice.Get(), StallVoice.Get(), ClunkVoice.Get(), GrindVoice.Get(), SquealVoice.Get(), HornVoice[0].Get(), HornVoice[1].Get(), HornVoice[2].Get() })
+		if (V) V->SetPaused(bPaused);
+}
+
 void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool bParkingBrake, bool bIgnition, float Dt, bool bCockpit)
 {
 	if (!bReady) return;

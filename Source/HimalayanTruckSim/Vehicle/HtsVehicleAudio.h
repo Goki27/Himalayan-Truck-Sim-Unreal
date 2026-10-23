@@ -37,6 +37,9 @@ public:
 	/** A missed manual shift: the grinding of the gearbox. */
 	void Fault();
 
+	/** The game is paused: every voice is held. */
+	void SetPaused(bool bPaused);
+
 	/** Everything at once; 0 = silent. */
 	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "2"))
 	float MasterVolume = 1.f;

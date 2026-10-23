@@ -10,6 +10,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/HtsTruckPawn.h"
 
 AHtsDriveGameMode::AHtsDriveGameMode()
@@ -103,10 +104,28 @@ void AHtsDriveHUD::DrawHUD()
 	const FString Line1 = FString::Printf(TEXT("%3.0f km/h    gear %s%s    %4.0f rpm"), FMath::Abs(Kmh), *Gear, Truck->IsAutomatic() ? TEXT(" (auto)") : TEXT(" (manual)"), O.EngineRpm);
 	const FString Slip = O.bSlipDriveline ? FString::Printf(TEXT("    brakes %.0f C (%.0f %%)    air %.1f bar%s"), O.BrakeTempMax, O.BrakeEffectiveness * 100.f, O.AirBar, O.TractionControl < 0.9f ? TEXT("    traction control") : TEXT("")) : FString();
 	const FString Line2 = FString::Printf(TEXT("%s%s    grade %+.0f %%    wheels on the ground %d / %d%s"), Truck->IsParkingBrakeOn() ? TEXT("PARKING BRAKE   ") : TEXT(""), O.bWheelspin ? TEXT("wheelspin   ") : TEXT(""), O.GradePct, Grounded, O.Wheels.Num(), *Slip);
-	const FString Help = TEXT("W throttle   S brake   A / D steer   Space parking brake   R reverse   T auto / manual   E / Q shift   Shift exhaust brake   H horn (cycles)   K engine off / on   L hold the diff locks (they come in by themselves on wheelspin)   C camera   Backspace upright");
+	const FString HelpDrive = UTF8_TO_TCHAR(HtsVeh::HelpLine(Truck->IsUsingGamepad(), "drive").c_str());
+	const FString HelpView = UTF8_TO_TCHAR(HtsVeh::HelpLine(Truck->IsUsingGamepad(), "view", "system").c_str());
 	UFont* Font = GEngine->GetLargeFont();
 	const float X = Canvas->SizeX * 0.04f, Y = Canvas->SizeY * 0.86f;
 	DrawText(Line1, FLinearColor::White, X, Y, Font, 1.6f);
 	DrawText(Line2, FLinearColor(1.f, 0.85f, 0.4f), X, Y + 44.f, Font, 1.0f);
-	DrawText(Help, FLinearColor(0.8f, 0.8f, 0.8f, 0.7f), X, Canvas->SizeY * 0.96f, Font, 0.6f);
+	DrawText(HelpDrive, FLinearColor(0.8f, 0.8f, 0.8f, 0.7f), X, Canvas->SizeY * 0.945f, Font, 0.5f);
+	DrawText(HelpView, FLinearColor(0.8f, 0.8f, 0.8f, 0.7f), X, Canvas->SizeY * 0.965f, Font, 0.5f);
+	if (Truck->IsPaused())
+	{
+		// the pause menu: a dark veil and the three actions of the table
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), 0.f, 0.f, Canvas->SizeX, Canvas->SizeY);
+		const bool bPad = Truck->IsUsingGamepad();
+		float Y2 = Canvas->SizeY * 0.30f;
+		DrawText(TEXT("PAUSED"), FLinearColor::White, Canvas->SizeX * 0.40f, Y2, Font, 2.4f);
+		Y2 += 110.f;
+		for (const HtsVeh::Binding& B : HtsVeh::Bindings())
+		{
+			if (std::string(B.Group) != "pause") continue;
+			const FString Line = FString::Printf(TEXT("%s    %s"), UTF8_TO_TCHAR(bPad ? B.PadLabel : B.KeyLabel), UTF8_TO_TCHAR(B.Help));
+			DrawText(Line, FLinearColor(1.f, 0.85f, 0.4f), Canvas->SizeX * 0.36f, Y2, Font, 1.3f);
+			Y2 += 56.f;
+		}
+	}
 }
