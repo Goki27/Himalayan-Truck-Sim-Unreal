@@ -10,6 +10,12 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 namespace
 {
 	FString Gb(int64 Bytes) { return FString::Printf(TEXT("%.1f GB"), static_cast<double>(Bytes) / 1073741824.0); }
@@ -30,10 +36,27 @@ namespace
 		}
 	}
 
-	bool HasNonAscii(const FString& S)
+	/**
+	 * The file list of tar.exe (Windows) is read in the ANSI code page of the machine, not in UTF-8: a name with an en dash or an accent (the Fab downloads have them: "Model - Hi...") works when the
+	 * code page has the letters, a name with letters it has not (Devanagari on a Western machine) cannot be written. Found by zipping the real project: 91 such names, 0 of them outside the code page.
+	 */
+	bool ToListBytes(const FString& S, TArray<uint8>& Out)
 	{
-		for (const TCHAR C : S) if (C > 127) return true;
-		return false;
+#if PLATFORM_WINDOWS
+		if (S.IsEmpty()) return true;
+		BOOL bDefault = 0;
+		const int32 Need = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, reinterpret_cast<LPCWCH>(*S), S.Len(), nullptr, 0, nullptr, &bDefault);
+		if (Need <= 0) return false;
+		const int32 At = Out.AddUninitialized(Need);
+		bDefault = 0;
+		WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, reinterpret_cast<LPCWCH>(*S), S.Len(), reinterpret_cast<LPSTR>(Out.GetData() + At), Need, nullptr, &bDefault);
+		if (bDefault) { Out.SetNum(At); return false; }              // a letter the code page does not have
+		return true;
+#else
+		FTCHARToUTF8 Utf8(*S);
+		Out.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		return true;
+#endif
 	}
 }
 
@@ -176,7 +199,7 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 	TotalFiles = Entries.Num();
 	{
 		TMap<FString, TPair<int64, int32>> PerTop;
-		int32 NonAscii = 0;
+		int32 NonAscii = 0, Accented = 0;
 		TArray<FString> NonAsciiNames;
 		for (const FEntry& E : Entries)
 		{
@@ -185,17 +208,20 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 			TPair<int64, int32>& P = PerTop.FindOrAdd(Top);
 			P.Key += E.Size;
 			++P.Value;
-			if (HasNonAscii(E.Rel)) { ++NonAscii; if (NonAsciiNames.Num() < 5) NonAsciiNames.Add(E.Rel); }
+			TArray<uint8> Bytes;
+			if (!ToListBytes(E.Rel, Bytes)) { ++NonAscii; if (NonAsciiNames.Num() < 5) NonAsciiNames.Add(E.Rel); }
+			else if (Bytes.Num() != E.Rel.Len()) ++Accented;
 		}
 		PerTop.ValueSort([](const TPair<int64, int32>& A, const TPair<int64, int32>& B) { return A.Key > B.Key; });
 		Say(FString::Printf(TEXT("%d files, %s, from %s"), Entries.Num(), *Gb(TotalBytes), *O.RootDir));
 		for (const TPair<FString, TPair<int64, int32>>& It : PerTop) Say(FString::Printf(TEXT("  %-34s %9s  %d files"), *It.Key, *Gb(It.Value.Key), It.Value.Value));
 		Say(FString::Printf(TEXT("left out: Intermediate, DerivedDataCache, .vs, solution files%s%s%s"),
 			O.bIncludeBinaries ? TEXT("") : TEXT(", Binaries (built code, the team builds it)"), O.bIncludeSaved ? TEXT("") : TEXT(", Saved"), O.bIncludeGit ? TEXT("") : TEXT(", .git")));
+		if (Accented > 0) Say(FString::Printf(TEXT("%d file names have accents or dashes outside ASCII (written through the ANSI code page of this machine)"), Accented));
 		if (NonAscii > 0)
 		{
-			// found by the break test BreakNames: the tar.exe of Windows cannot read such names from a file list (it fails or drops them); Unreal asset names are ASCII anyway: say so before writing anything
-			Fail(FString::Printf(TEXT("%d file names have letters outside ASCII (tar.exe of Windows cannot zip them from a list): rename them, first ones: %s"), NonAscii, *FString::Join(NonAsciiNames, TEXT(" | "))));
+			// the tar.exe of Windows reads its file list in the ANSI code page: a name with a letter that code page does not have cannot be written (found by the break test BreakNames); say so before anything is written
+			Fail(FString::Printf(TEXT("%d file names have letters that the ANSI code page of this machine cannot write into the tar file list: rename them, first ones: %s"), NonAscii, *FString::Join(NonAsciiNames, TEXT(" | "))));
 			return false;
 		}
 	}
@@ -211,10 +237,9 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 	// 3. the list for tar (relative paths, forward slashes) and the zip
 	const FString ListFile = O.ZipFile + TEXT(".files.txt");
 	{
-		FString Text;
-		Text.Reserve(Entries.Num() * 80);
-		for (const FEntry& E : Entries) { Text += E.Rel; Text += TEXT('\n'); }
-		if (!FFileHelper::SaveStringToFile(Text, *ListFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { Fail(TEXT("the file list could not be written: ") + ListFile); return false; }
+		TArray<uint8> Bytes;
+		for (const FEntry& E : Entries) { ToListBytes(E.Rel, Bytes); Bytes.Add('\n'); }
+		if (!FFileHelper::SaveArrayToFile(Bytes, *ListFile)) { Fail(TEXT("the file list could not be written: ") + ListFile); return false; }
 	}
 	IFileManager::Get().Delete(*O.ZipFile, false, true, true);
 	WrittenZip = O.ZipFile;
@@ -225,7 +250,8 @@ bool FHtsProjectZip::Work(const FHtsZipOptions& Options)
 	Phase = static_cast<int32>(EPhase::Zipping);
 	ZipStartedAt = FPlatformTime::Seconds();
 	TArray<FString> TarErrors;
-	const FString ZipArgs = FString::Printf(TEXT("-a -c -v %s-f \"%s\" -T \"%s\""), O.bStoreOnly ? TEXT("--options zip:compression=store ") : TEXT(""), *O.ZipFile, *ListFile);
+	// hdrcharset=UTF-8: the names go into the zip as UTF-8 with the flag set; without it tar writes the console code page (437) and an en dash comes back as a hyphen (found by BreakNames)
+	const FString ZipArgs = FString::Printf(TEXT("-a -c -v --options %szip:hdrcharset=UTF-8 -f \"%s\" -T \"%s\""), O.bStoreOnly ? TEXT("zip:compression=store,") : TEXT(""), *O.ZipFile, *ListFile);
 	const int32 Code = RunTar(ZipArgs, O.RootDir, [&](const FString& Line)
 	{
 		if (Line.StartsWith(TEXT("a ")))

@@ -193,6 +193,27 @@ bool FHtsZipBreakNamesTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("a failed zip is not left behind"), IFileManager::Get().FileExists(*O.ZipFile));
 		}
 	}
+	{   // accents and an en dash, as the Fab downloads have them (Content/Fab/Model - Hi...): the real project has 91 such names; the zip has to hold them under the same names (or fail loudly where the code page lacks a letter)
+		const FString Root = HtsZipTestDir(TEXT("breaknames/root3"));
+		const TCHAR Dash = 0x2013, EAcute = 0x00E9, AGrave = 0x00E0;
+		const FString Name = FString::Printf(TEXT("Fab/Model %c Hi/caf%c %c.txt"), Dash, EAcute, AGrave);
+		HtsZipPut(Root, TEXT("a.txt"));
+		HtsZipPut(Root, Name);
+		FHtsZipOptions O; O.RootDir = Root; O.ZipFile = Out / TEXT("acc.zip");
+		TSharedRef<FHtsProjectZip> Z = HtsZipRun(O, bOk);
+		if (bOk)
+		{
+			TestTrue(TEXT("unpack"), HtsZipUnpack(O.ZipFile, Out / TEXT("unpacked3")));
+			const TSet<FString> Got = HtsZipFilesIn(Out / TEXT("unpacked3"));
+			const TSet<FString> Want = HtsZipFilesIn(Root);
+			TestTrue(*FString::Printf(TEXT("names with accents and an en dash survive: want [%s] got [%s]"), *HtsZipDump(Want), *HtsZipDump(Got)), Want.Num() == Got.Num() && Want.Difference(Got).Num() == 0);
+		}
+		else
+		{
+			TestTrue(*FString::Printf(TEXT("accents: if it fails it says why (%s)"), *Z->Status()), Z->Status().StartsWith(TEXT("Failed: ")) && Z->Status().Contains(TEXT("code page")));
+			TestFalse(TEXT("accents: a failed zip is not left behind"), IFileManager::Get().FileExists(*O.ZipFile));
+		}
+	}
 	{   // a path longer than 260 characters
 		FString Deep = HtsZipTestDir(TEXT("breaknames/root2"));
 		const FString Root = Deep;
