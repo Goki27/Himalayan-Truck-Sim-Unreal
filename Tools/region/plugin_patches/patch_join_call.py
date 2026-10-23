@@ -21,7 +21,7 @@ def block(late):
         L += [
             '\t// the pieces the data and the clean-up left apart (2026-10-23, the regions: Himachal\'s NH5 and NH3 came out in 6 and 9 pieces, a gap of 30-250 m where the finalize step dropped what lay between, a village that hangs',
             '\t// on one lane): every free end, and the end of a numbered road that meets only lanes, joins the nearest road of ANOTHER piece of the network within reach (its own ref first, steeper and farther). Every link merges',
-            '\t// two pieces; the stacking, crossing and water steps follow and handle what a link meets; -NoJoinPieces switches the step off (to compare)',
+            '\t// two pieces; the stacking, crossing and water steps follow and handle what a link meets; the step runs only with -JoinPieces (off by default)',
         ]
     L += [
         '\tFHtsLinkOptions J = Options.Link;',

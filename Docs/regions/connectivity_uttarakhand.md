@@ -1,19 +1,19 @@
 # Connectivity of the road network: uttarakhand
 
-29548 roads, 20167 junctions, **89 components**; the main one holds 30549 of 32078 road km (95.2 %) and 8029 of 8037 km of numbered roads (class NH / SH / MDR, 99.9 %).
+29523 roads, 20152 junctions, **89 components**; the main one holds 30543 of 32072 road km (95.2 %) and 8023 of 8031 km of numbered roads (class NH / SH / MDR, 99.9 %).
 
 ## Numbered roads cut into pieces (every piece with its nearest other piece of the same road, biggest first)
 
 | road | piece km | piece's component km | neighbour piece km | gap (game m) | gap (real km) | at (x, y) | at (lat, lon) | in the OSM data | main-road pieces the chain dropped near the gap (stage: pieces, real km) | why the join pass left it |
 |---|---|---|---|---|---|---|---|---|---|---|
-| NH707 | 60.8 | 30549 | 8.0 | 123 | 2.3 | (-8124, -4523) | (30.727, 77.700) | gap in the data | trimmed away: 1, 0.26 km; inside a pad: 1, 0.10 km; stub under 30 m: 1, 0.08 km |  |
+| NH707 | 60.8 | 30543 | 8.0 | 123 | 2.3 | (-8124, -4523) | (30.727, 77.700) | gap in the data | trimmed away: 1, 0.26 km; inside a pad: 1, 0.10 km; stub under 30 m: 1, 0.08 km |  |
 | NH707 | 8.0 | 9 | 0.0 | - | - |  |  |  |  |  |
 
 ## Components of 2 km and more (the main one is first)
 
 | component | km | roads | classes (km) | top refs (km) | centre | highest (m) | nearest other road from a free end |
 |---|---|---|---|---|---|---|---|
-| MAIN 87 | 30549 | 28733 | {'NH': 3225.7, 'SH': 2818.7, 'MDR': 1984.9, 'ODR': 7429.4, 'VIL': 12393.0, 'TRK': 2697.1} | [('NH9', 489.9), ('NH7', 333.0), ('NH34', 313.0)] | (29.46, 78.98) | 5583 | 11 m (0.2 real km) at (-7969, -6880) to component 39 |
+| MAIN 87 | 30543 | 28708 | {'NH': 3224.8, 'SH': 2817.7, 'MDR': 1980.6, 'ODR': 7429.6, 'VIL': 12393.0, 'TRK': 2697.1} | [('NH9', 489.3), ('NH7', 333.0), ('NH34', 313.2)] | (29.46, 78.98) | 5583 | 11 m (0.2 real km) at (-7969, -6880) to component 39 |
 | 9 | 162 | 86 | {'ODR': 109.8, 'VIL': 46.3, 'TRK': 6.2} | [] | (30.16, 79.05) | 2269 | 19 m (0.4 real km) at (-1897, -960) to component 87 |
 | 38 | 49 | 25 | {'ODR': 11.0, 'VIL': 32.5, 'TRK': 5.4} | [] | (30.42, 78.94) | 1820 | 24 m (0.5 real km) at (-2038, -2559) to component 87 |
 | 25 | 49 | 38 | {'ODR': 24.7, 'VIL': 22.0, 'TRK': 1.9} | [('73DR001', 11.7), ('F176', 8.7), ('73DR014', 4.3)] | (29.31, 80.52) | 1760 | 50 m (1.0 real km) at (6437, 3817) to component 87 |
@@ -108,18 +108,18 @@
 
 | altitude (m) | road | component | in the main network | at (lat, lon) |
 |---|---|---|---|---|
-| 5583 | MDR  Mana Pass Road | 87 (30549 km) | yes | (31.069, 79.414) |
-| 5495 | ODR  Mana Pass road | 87 (30549 km) | yes | (31.075, 79.421) |
-| 5403 | MDR  Mana Pass Road | 87 (30549 km) | yes | (31.047, 79.399) |
-| 5357 | MDR  Mana Pass Road | 87 (30549 km) | yes | (31.041, 79.394) |
-| 5328 | MDR  Mana Pass Road | 87 (30549 km) | yes | (31.039, 79.391) |
-| 5291 | MDR  Mana Pass Road | 87 (30549 km) | yes | (31.035, 79.386) |
+| 5583 | MDR  Mana Pass Road | 87 (30543 km) | yes | (31.069, 79.414) |
+| 5495 | ODR  Mana Pass road | 87 (30543 km) | yes | (31.075, 79.421) |
+| 5403 | MDR  Mana Pass Road | 87 (30543 km) | yes | (31.047, 79.399) |
+| 5357 | MDR  Mana Pass Road | 87 (30543 km) | yes | (31.041, 79.394) |
+| 5328 | MDR  Mana Pass Road | 87 (30543 km) | yes | (31.039, 79.391) |
+| 5291 | MDR  Mana Pass Road | 87 (30543 km) | yes | (31.035, 79.386) |
 | 5117 | VIL  Niti Highway | 8 (12 km) | **NO** | (30.945, 79.875) |
-| 5100 | MDR  Mana Pass Road | 87 (30549 km) | yes | (31.010, 79.377) |
+| 5100 | MDR  Mana Pass Road | 87 (30543 km) | yes | (31.010, 79.377) |
 | 5091 | TRK   | 18 (17 km) | **NO** | (30.489, 80.615) |
 | 5075 | TRK   | 66 (40 km) | **NO** | (31.341, 78.746) |
 | 5070 | VIL   | 11 (30 km) | **NO** | (30.678, 80.249) |
 | 5064 | VIL  Karnali valley road | 7 (9 km) | **NO** | (30.454, 80.695) |
-| 5062 | TRK   | 87 (30549 km) | yes | (31.346, 79.207) |
-| 5057 | MDR  Mana Pass Road | 87 (30549 km) | yes | (31.005, 79.377) |
-| 5018 | MDR  Mana Pass Road | 87 (30549 km) | yes | (30.999, 79.379) |
+| 5062 | TRK   | 87 (30543 km) | yes | (31.346, 79.207) |
+| 5057 | MDR  Mana Pass Road | 87 (30543 km) | yes | (31.005, 79.377) |
+| 5018 | MDR  Mana Pass Road | 87 (30543 km) | yes | (30.999, 79.379) |

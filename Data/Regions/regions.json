@@ -63,52 +63,37 @@
     "ladakh": {
       "status": "planned",
       "center": [
-        34.15,
-        77.6
+        34.2,
+        76.95
       ],
       "download_bbox": [
-        32.2,
+        32.6,
         75.1,
-        36.2,
-        80.4
+        35.8,
+        78.8
       ],
       "pbf": [
         "northern-zone"
-      ]
+      ],
+      "note": "2026-10-23 (main session, option b): the square sits 0.65 degrees west of the first plan (34.15 N 77.6 E) so that Zoji La (75.47 E), Dras, Sonamarg, Kargil, Leh, Khardung La, Nubra and the west of Pangong lie inside (the old centre had Zoji La 41 km outside); it loses Hanle and Demchok in the east. The 309 km square reaches 32.80-35.60 N, 75.27-78.63 E. The data of the old centre are in the folders ladakh_old_centre."
     },
     "nepal_west": {
       "status": "planned",
       "center": [
         28.6,
-        82.0
+        82.5
       ],
       "download_bbox": [
         27.0,
-        80.0,
-        30.5,
-        84.0
+        80.7,
+        30.2,
+        84.3
       ],
       "pbf": [
         "nepal",
         "central-zone"
-      ]
-    },
-    "ladakh_zoji": {
-      "status": "proposed",
-      "center": [
-        34.2,
-        76.95
       ],
-      "download_bbox": [
-        32.2,
-        75.1,
-        36.2,
-        80.4
-      ],
-      "pbf": [
-        "northern-zone"
-      ],
-      "note": "the Ladakh square moved 0.65 degrees west so that Zoji La (75.47 E), Dras, Sonamarg, Kargil, Leh, Khardung La, Nubra and the west of Pangong lie inside (the registered centre 77.6 E has Zoji La 41 km outside); loses Hanle and Demchok in the east"
+      "note": "2026-10-23 (main session, option b): the square sits 0.5 degrees east of the first plan (28.6 N 82.0 E) so that Kali Gandaki, Jomsom, Muktinath, Mustang and Pokhara lie inside; its west edge (80.92 E) meets the Uttarakhand square (east edge 80.89 E) for stitching later. It reaches 27.20-30.00 N, 80.92-84.08 E and loses the far west (Mahendranagar side). The data of the old centre are in the folders nepal_west_old_centre."
     }
   }
 }

@@ -4,7 +4,7 @@ The join pass (a numbered road that the data chain cut into pieces is joined aga
 
 ```
 python -I patch_join_ops.py   <plugin root>   # LinkFreeEnds in join mode (HtsNetworkOps.h / .cpp)
-python -I patch_join_main.py  <plugin root>   # FHtsMesherOptions::bJoinPieces, -NoJoinPieces in HtsGenerate.cpp, the bench switches the pass off for all old scenarios
+python -I patch_join_main.py  <plugin root>   # FHtsMesherOptions::bJoinPieces (default OFF), -JoinPieces in HtsGenerate.cpp (the join scenarios switch it on themselves)
 python -I patch_join_call.py  <plugin root>   # the two calls in PrepareNetwork (early after the link steps, late after the pruning)
 python -I patch_join_gap.py   <plugin root>   # two ends of one highway within 60 m join end to end even over a steep step
 python -I patch_join_hill.py  <plugin root>   # a link that would run more than 45 m off the lie of the land is refused
