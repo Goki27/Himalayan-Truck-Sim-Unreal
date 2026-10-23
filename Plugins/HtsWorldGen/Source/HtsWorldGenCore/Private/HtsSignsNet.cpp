@@ -447,6 +447,30 @@ namespace HtsSigns
 		return true;
 	}
 
+	double Water::RiverClearance(const std::vector<std::array<double, 2>>& Pts) const
+	{
+		if (Pts.empty() || Ax.empty()) return 1e9;
+		double Mnx = Pts[0][0], Mxx = Pts[0][0], Mny = Pts[0][1], Mxy = Pts[0][1];
+		for (const auto& P : Pts) { Mnx = std::min(Mnx, P[0]); Mxx = std::max(Mxx, P[0]); Mny = std::min(Mny, P[1]); Mxy = std::max(Mxy, P[1]); }
+		const double Cx = 0.5 * (Mnx + Mxx), Cy = 0.5 * (Mny + Mxy);
+		const auto It = Cells.find(Net::CellKey(CellOf(Cx, Cell), CellOf(Cy, Cell)));
+		if (It == Cells.end()) return 1e9;
+		double Best = 1e300;
+		for (const int K : It->second)
+		{
+			const size_t Ki = static_cast<size_t>(K);
+			const double Abx = Bx[Ki] - Ax[Ki], Aby = By[Ki] - Ay[Ki];
+			const double L2 = std::max(Abx * Abx + Aby * Aby, 1e-9);
+			for (const auto& P : Pts)
+			{
+				const double T = std::min(1.0, std::max(0.0, ((P[0] - Ax[Ki]) * Abx + (P[1] - Ay[Ki]) * Aby) / L2));
+				const double Qx = Ax[Ki] + T * Abx, Qy = Ay[Ki] + T * Aby;
+				Best = std::min(Best, std::hypot(P[0] - Qx, P[1] - Qy) - Hh[Ki]);
+			}
+		}
+		return Best;
+	}
+
 	bool Water::RiverClearanceBelow(const std::vector<std::array<double, 2>>& Pts, double Threshold) const
 	{
 		if (Pts.empty() || Ax.empty()) return false;
@@ -525,7 +549,7 @@ namespace HtsSigns
 			if (P.size() >= 2)
 			{
 				Piece Pc;
-				Pc.Road = CurU; Pc.P = P; Pc.Struct = R.Struct; Pc.Cls = R.Cls; Pc.Half = R.Width * 0.5 + Shoulder(R.Cls);
+				Pc.Road = CurU; Pc.Uid = R.Uid; Pc.P = P; Pc.Struct = R.Struct; Pc.Cls = R.Cls; Pc.Half = R.Width * 0.5 + Shoulder(R.Cls);
 				Pieces.push_back(std::move(Pc));
 				for (size_t I = 1; I < P.size(); ++I) Total += std::hypot(P[I].X - P[I - 1].X, P[I].Y - P[I - 1].Y);
 			}
@@ -565,17 +589,19 @@ namespace HtsSigns
 		std::vector<Pt3> P;
 		std::vector<char> St;
 		std::vector<double> Hf;
-		if (ExtraFirst) { P.push_back(*ExtraFirst); St.push_back(0); Hf.push_back(0.0); }
+		std::vector<int64_t> Ud;
+		std::vector<int> Cl;
+		if (ExtraFirst) { P.push_back(*ExtraFirst); St.push_back(0); Hf.push_back(0.0); Ud.push_back(-1); Cl.push_back(0); }
 		for (const Piece& Pc : Pieces)
-			for (const Pt3& Q : Pc.P) { P.push_back(Q); St.push_back(Pc.Struct ? 1 : 0); Hf.push_back(Pc.Half); }
+			for (const Pt3& Q : Pc.P) { P.push_back(Q); St.push_back(Pc.Struct ? 1 : 0); Hf.push_back(Pc.Half); Ud.push_back(Pc.Uid); Cl.push_back(Pc.Cls); }
 		Chain Ch;
 		if (P.empty()) return Ch;
 		// keep a row only when it is more than 1e-6 from the row before it (compared on the unfiltered list)
-		std::vector<Pt3> P2; std::vector<char> S2; std::vector<double> H2;
+		std::vector<Pt3> P2; std::vector<char> S2; std::vector<double> H2; std::vector<int64_t> U2; std::vector<int> C2;
 		for (size_t I = 0; I < P.size(); ++I)
 		{
 			if (I > 0 && !(std::hypot(P[I].X - P[I - 1].X, P[I].Y - P[I - 1].Y) > 1e-6)) continue;
-			P2.push_back(P[I]); S2.push_back(St[I]); H2.push_back(Hf[I]);
+			P2.push_back(P[I]); S2.push_back(St[I]); H2.push_back(Hf[I]); U2.push_back(Ud[I]); C2.push_back(Cl[I]);
 		}
 		std::vector<double> D(P2.size(), 0.0);
 		for (size_t I = 1; I < P2.size(); ++I) D[I] = D[I - 1] + std::hypot(P2[I].X - P2[I - 1].X, P2[I].Y - P2[I - 1].Y);
@@ -597,11 +623,11 @@ namespace HtsSigns
 			for (const double Sv : S) { Pt3 Q; Q.X = Interp(Sv, D, Fx); Q.Y = Interp(Sv, D, Fy); Q.Z = Interp(Sv, D, Fz); Ch.P.push_back(Q); Ch.U.push_back(Sv); }
 		}
 		const size_t N = Ch.P.size();
-		Ch.Struct.assign(N, 0); Ch.Half.assign(N, 0.0);
+		Ch.Struct.assign(N, 0); Ch.Half.assign(N, 0.0); Ch.Uid.assign(N, -1); Ch.Cls.assign(N, 0);
 		for (size_t I = 0; I < N; ++I)
 		{
 			const size_t Idx = std::min(SearchRight(D, Ch.U[I]) == 0 ? size_t(0) : SearchRight(D, Ch.U[I]) - 1, P2.size() - 1);
-			Ch.Struct[I] = S2[Idx]; Ch.Half[I] = H2[Idx];
+			Ch.Struct[I] = S2[Idx]; Ch.Half[I] = H2[Idx]; Ch.Uid[I] = U2[Idx]; Ch.Cls[I] = C2[Idx];
 		}
 		// the structure flag spreads 12 m (6 samples) to both sides
 		std::vector<char> Dil(N, 0);
@@ -626,18 +652,43 @@ namespace HtsSigns
 		Chain R;
 		const size_t N = C.P.size();
 		R.P.assign(C.P.rbegin(), C.P.rend());
-		R.U.resize(N); R.Struct.resize(N); R.Half.resize(N); R.T.resize(N);
+		R.U.resize(N); R.Struct.resize(N); R.Half.resize(N); R.T.resize(N); R.Uid.resize(N); R.Cls.resize(N);
 		for (size_t I = 0; I < N; ++I)
 		{
 			R.U[I] = C.U.back() - C.U[N - 1 - I];
 			R.Struct[I] = C.Struct[N - 1 - I];
 			R.Half[I] = C.Half[N - 1 - I];
+			R.Uid[I] = C.Uid[N - 1 - I];
+			R.Cls[I] = C.Cls[N - 1 - I];
 			R.T[I] = { -C.T[N - 1 - I][0], -C.T[N - 1 - I][1] };
 		}
 		return R;
 	}
 
 	// ================================================================================ placer
+	void Placer::SetMouthClear(double D)
+	{
+		MouthD = D;
+		MouthCells.clear();
+		if (D <= 0.0) return;
+		for (const Road& R : Nt.Roads)
+			if (R.Struct && !R.P.empty())
+				for (const Pt3* P : { &R.P.front(), &R.P.back() }) MouthCells[Net::CellKey(CellOf(P->X, 64.0), CellOf(P->Y, 64.0))].push_back({ P->X, P->Y });
+	}
+
+	bool Placer::NearMouth(double X, double Y) const
+	{
+		const int Gx = CellOf(X, 64.0), Gy = CellOf(Y, 64.0);
+		for (int A = -1; A <= 1; ++A)
+			for (int B = -1; B <= 1; ++B)
+			{
+				const auto It = MouthCells.find(Net::CellKey(Gx + A, Gy + B));
+				if (It == MouthCells.end()) continue;
+				for (const auto& P : It->second) if (std::hypot(P[0] - X, P[1] - Y) < MouthD) return true;
+			}
+		return false;
+	}
+
 	bool Placer::TooClose(double X, double Y, double D) const
 	{
 		const int Gx = CellOf(X, 64.0), Gy = CellOf(Y, 64.0);
@@ -689,6 +740,7 @@ namespace HtsSigns
 		for (int K = 0; K < 9; ++K) Foot2.push_back({ Foot2[static_cast<size_t>(K)][0] + Fx * 0.4, Foot2[static_cast<size_t>(K)][1] + Fy * 0.4 });
 		for (int K = 0; K < 9; ++K) Foot2.push_back({ Foot2[static_cast<size_t>(K)][0] - Fx * 0.4, Foot2[static_cast<size_t>(K)][1] - Fy * 0.4 });
 		if (Nt.ClearanceBelow(Foot2, CLEAR_EDGE + CLEAR_MARGIN)) { Fail.Add("road edge < 3 m"); return false; }
+		if (MouthD > 0.0 && NearMouth(Px, Py)) { Fail.Add("bridge / tunnel mouth"); return false; }
 		double Zp[2];
 		int NPost;
 		if (Posts == 2)

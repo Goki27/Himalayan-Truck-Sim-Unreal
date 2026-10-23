@@ -7,6 +7,7 @@
 
 #include "HtsSigns.h"
 
+#include "HtsSignsGraph.h"
 #include "HtsSignsInput.h"
 #include "HtsSignsJson.h"
 #include "HtsSignsKit.h"
@@ -207,9 +208,19 @@ namespace HtsSigns
 			if (K.Words.count(Key)) A.HiKey = Key;
 		}
 		Placer Pl(N, G, W);
+		Pl.SetMouthClear(Opt.MouthClear);
 		Planner Pn(N, At, Cand);
 		Pn.Build();
 		Pn.MinMain = Opt.MinMainExits;
+		Pn.MaxTurnDeg = Opt.MaxTurnDeg;
+		RoadGraphIndex Graph;                      // the lane graph of the run, when given: a line whose arm the graph does not let a vehicle enter (or turns the other way than the arrow) is dropped
+		bool HaveGraph = false;
+		if (!Opt.GraphFile.empty())
+		{
+			std::string GErr;
+			if (Graph.Load(Opt.GraphFile, GErr)) { HaveGraph = true; Log("lane graph: " + std::to_string(Graph.JunctionCount()) + " junctions, " + std::to_string(Graph.ConnectorCount()) + " connectors"); }
+			else Log("WARNING: " + GErr);
+		}
 		auto InBox = [&](double X, double Y) { return !Opt.HaveBBox || (Opt.BBox[0] <= X && X <= Opt.BBox[2] && Opt.BBox[1] <= Y && Y <= Opt.BBox[3]); };
 		const double KmF = Rg.H / 1000.0 * Rg.KmScale;
 		std::vector<SignOut> Signs;
@@ -240,6 +251,15 @@ namespace HtsSigns
 				if (!ArmOk(N, J, A)) { Stats.Add("dir: junction arm far from its road end"); continue; }
 				std::vector<Chosen> Lines = Pn.Plan(J, Ia, Via);
 				Stats.Add("dir approaches considered");
+				if (HaveGraph && !Lines.empty())
+				{
+					const size_t Before = Lines.size();
+					Lines.erase(std::remove_if(Lines.begin(), Lines.end(), [&](const Chosen& Ch) { return !GraphMovementOk(Graph, N, Jn, A, Ch.Exit, Ch.Arrow); }), Lines.end());
+					Stats.Add("dir lines dropped: the lane graph has no such movement", static_cast<long long>(Before - Lines.size()));
+					std::vector<std::pair<int, int>> Ex;
+					for (const Chosen& Ch : Lines) { const auto E = std::make_pair(Ch.Exit.Idx, Ch.Exit.Side); if (std::find(Ex.begin(), Ex.end(), E) == Ex.end()) Ex.push_back(E); }
+					if (Ex.size() < 2) { Lines.clear(); Pn.Why = "the lane graph allows fewer than two of the exits"; }
+				}
 				if (!Lines.empty()) Jobs.push_back({ J, A, std::move(Lines) });
 				else Stats.Add("dir no plan: " + Pn.Why);
 			}
@@ -348,6 +368,7 @@ namespace HtsSigns
 			Signs.push_back(std::move(S));
 			Stats.Add("dir placed");
 		}
+		Stats.Add("dir exits not announced: the arm turns back (> " + std::to_string(static_cast<int>(Opt.MaxTurnDeg)) + " deg)", Pn.TurnedBack);
 
 		// ---------------------------------------------------------------- town entry boards
 		Log("--- town boards");
@@ -623,7 +644,7 @@ namespace HtsSigns
 			if (!Opt.NoAudit)
 			{
 				AuditReport Rep;
-				AuditSigns(Ctx, Pn, M, Rep);
+				AuditSigns(Ctx, Pn, M, Rep, HaveGraph ? &Graph : nullptr);
 				WriteFile(Opt.OutDir + "/signs_audit.json", AuditJson(Rep));
 				Log("--- acceptance tests of the signs");
 				Log(AuditTable(Rep));

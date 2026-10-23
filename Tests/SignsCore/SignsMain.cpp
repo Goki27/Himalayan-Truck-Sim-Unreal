@@ -1,6 +1,6 @@
 // Standalone driver of the sign stage (Plugins/HtsWorldGen/.../HtsSigns*.cpp): runs it on a prepared network or compares two manifests. Built by run_signs.bat (no Unreal needed).
 //   SignsMain --net N --ground G --out DIR [--region R] [--regions regions.json] [--lat0 A --lon0 B] [--osm DIR] [--kit DIR] [--generated DIR] [--overrides F] [--hindi-cache F] [--shape-script F]
-//             [--no-hindi] [--no-markers] [--parts]
+//             [--no-hindi] [--no-markers] [--parts] [--mouth-clear 12.5] [--max-turn 150]      (--mouth-clear 0 --max-turn 180: the Python reference's rules, byte for byte the same output)
 //   SignsMain --compare A.json B.json [--tol 0.05]       exit code 0 when equal
 //   SignsMain --audit manifest.json --net N --ground G [same inputs as a run]      acceptance tests SG01-SG10 of an existing manifest on that network (exit code 0: no critical test failed)
 
@@ -37,6 +37,9 @@ int main(int Argc, char** Argv)
 		else if (A == "--no-markers") O.NoRouteMarkers = true;
 		else if (A == "--parts") O.WithParts = true;
 		else if (A == "--tol") Tol = std::atof(Next().c_str());
+		else if (A == "--mouth-clear") O.MouthClear = std::atof(Next().c_str());
+		else if (A == "--max-turn") O.MaxTurnDeg = std::atof(Next().c_str());
+		else if (A == "--graph") O.GraphFile = Next();
 		else if (A == "--compare") { CompA = Next(); CompB = Next(); }
 		else if (A == "--audit") AuditFile = Next();
 		else { std::fprintf(stderr, "unknown argument %s\n", A.c_str()); return 2; }

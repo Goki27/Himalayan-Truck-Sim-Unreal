@@ -10,7 +10,7 @@
 
 /**
  * -Task=Signs -Network=<net_prepared.json> -Ground=<carved.r16> -OutDir=<folder> [-Region=<id>] [-Lat0= -Lon0=] [-Root=<project root with Data/>] [-Osm=<folder>] [-Kit=<folder>] [-Regions=<regions.json>]
- *             [-Overrides=<json>] [-Rivers=<json>] [-Lakes=<json>] [-HindiCache=<json>] [-NoHindi] [-NoRouteMarkers] [-MinMainExits=1] [-KmScale=1] [-CellM=1000] [-BBox=x0,y0,x1,y1] [-Parts]
+ *             [-Overrides=<json>] [-Rivers=<json>] [-Lakes=<json>] [-HindiCache=<json>] [-NoHindi] [-NoRouteMarkers] [-MinMainExits=1] [-MouthClear=12.5] [-MaxTurn=150] (0 and 180: like the Python) [-Graph=<road_graph.json>: the audit also checks the lines against the lane graph] [-KmScale=1] [-CellM=1000] [-BBox=x0,y0,x1,y1] [-Parts]
  * -Task=Signs -Compare=<signs_manifest.json> -With=<signs_manifest.json> [-Tol=0.05]       the same signs? (exit 0: yes)
  * -Task=Signs -Audit=<signs_manifest.json> -Network=<net_prepared.json> -Ground=<carved.r16> [-OutDir=<folder for signs_audit.json>] [the inputs of a run]      acceptance tests SG01-SG10 of a manifest on that network
  *                   (exit 5: a critical test failed). A run runs them on its own result (signs_audit.json); -Gate makes a critical failure exit 5.
@@ -92,6 +92,9 @@ namespace
 		O.NoRouteMarkers = FParse::Param(*Params, TEXT("NoRouteMarkers"));
 		O.WithParts = FParse::Param(*Params, TEXT("Parts"));
 		FParse::Value(*Params, TEXT("MinMainExits="), O.MinMainExits);
+		FParse::Value(*Params, TEXT("MouthClear="), O.MouthClear);
+		FParse::Value(*Params, TEXT("MaxTurn="), O.MaxTurnDeg);
+		O.GraphFile = Utf8(Path(TEXT("Graph="), FString()));
 		FParse::Value(*Params, TEXT("KmScale="), O.KmScale);
 		FParse::Value(*Params, TEXT("CellM="), O.CellM);
 		FString BBox;

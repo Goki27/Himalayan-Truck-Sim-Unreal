@@ -4,6 +4,7 @@
 // and the inputs that both stages read (Context / Prepare). C++ port of the middle of Tools/roads/gen_sign_manifest.py. Plain C++ (no engine types).
 
 #include "HtsSigns.h"
+#include "HtsSignsGraph.h"
 #include "HtsSignsInput.h"
 #include "HtsSignsNet.h"
 
@@ -145,6 +146,8 @@ namespace HtsSigns
 		std::unordered_map<int, std::vector<int>> RoadPlaces;
 		std::unordered_map<int64_t, std::array<double, 2>> ArmCache;
 		int MinMain = 1;
+		double MaxTurnDeg = 180.0;           // an exit that leaves more than this far back along the approach is not announced (the reference lists it: 180)
+		long long TurnedBack = 0;            // exits dropped for that
 		std::string Why;
 
 		Planner(const Net& Nt, const std::vector<Att>& A, const std::vector<Place>& C) : N(Nt), At(A), Cand(C) {}
@@ -228,6 +231,7 @@ namespace HtsSigns
 				std::stable_sort(Idx.begin(), Idx.end(), [&](int A, int B) { return Bd[static_cast<size_t>(A)] < Bd[static_cast<size_t>(B)]; });
 				const std::array<double, 2> Te = ArmDirOf(Arms[static_cast<size_t>(Ei)]);
 				const double Theta = Deg(std::atan2(Ta[0] * Te[1] - Ta[1] * Te[0], Ta[0] * Te[0] + Ta[1] * Te[1]));
+				if (std::fabs(Theta) > MaxTurnDeg) { ++TurnedBack; continue; }
 				int P1 = -1;
 				for (const int I : Idx) if (Imp[static_cast<size_t>(I)] <= 2) { P1 = I; break; }
 				if (P1 < 0) for (const int I : Idx) if (Imp[static_cast<size_t>(I)] == 3) { P1 = I; break; }
@@ -299,6 +303,22 @@ namespace HtsSigns
 		return std::hypot(P.X - Jn.X, P.Y - Jn.Y) <= std::max(1.5 * Jn.R, 40.0);
 	}
 
+	/** The lane graph lets a vehicle go from the approach arm onto the exit arm (a connector exists) and the movement does not contradict the arrow (L / UL not onto a right turn, R / UR not onto a left turn).
+	    Why: what is wrong, empty when it is fine. */
+	inline bool GraphMovementOk(const RoadGraphIndex& G, const Net& N, const Junction& Jn, const Arm& Appr, const Arm& Exit, const std::string& Arrow, std::string* Why = nullptr)
+	{
+		const int Ga = G.RoadOfUid(Appr.Uid), Ge = G.RoadOfUid(Exit.Uid);
+		const int Gj = Ga >= 0 ? G.FindJunction(Jn.X, Jn.Y, Ga, Appr.Side) : -1;
+		if (Ga < 0 || Ge < 0 || Gj < 0) { if (Why) *Why = "the approach or the named arm is not in the lane graph"; return false; }
+		const uint32_t Mv = G.Movements(Gj, Ga, Appr.Side, Ge, Exit.Side);
+		if (!Mv) { if (Why) *Why = "no connector from the approach to the named arm"; return false; }
+		const uint32_t Ahead = RoadGraphIndex::Straight | RoadGraphIndex::Diverge | RoadGraphIndex::Merge | RoadGraphIndex::UTurn;
+		if ((Arrow == "L" || Arrow == "UL") && !(Mv & (RoadGraphIndex::Left | Ahead))) { if (Why) *Why = "shows " + Arrow + " but the connector turns right"; return false; }
+		if ((Arrow == "R" || Arrow == "UR") && !(Mv & (RoadGraphIndex::Right | Ahead))) { if (Why) *Why = "shows " + Arrow + " but the connector turns left"; return false; }
+		(void)N;
+		return true;
+	}
+
 	/** Everything the sign stage reads, loaded once: region, places on the network, network (with refs and bridged free ends), ground and water. */
 	struct Context
 	{
@@ -316,6 +336,7 @@ namespace HtsSigns
 	bool Prepare(const Options& Opt, Context& C, const LogFn& Log, std::string& Error);
 
 	struct JValue;
-	/** The acceptance tests SG01-SG10 of a manifest document (HtsSignsAudit.cpp); Pn is built on C.At. */
-	void AuditSigns(const Context& C, Planner& Pn, const JValue& Manifest, AuditReport& Out);
+	class RoadGraphIndex;
+	/** The acceptance tests SG01-SG10 of a manifest document (HtsSignsAudit.cpp); Pn is built on C.At. With a lane graph SG11 as well. */
+	void AuditSigns(const Context& C, Planner& Pn, const JValue& Manifest, AuditReport& Out, const RoadGraphIndex* Graph = nullptr);
 }

@@ -3,6 +3,7 @@
 
 #include "HtsSigns.h"
 
+#include "HtsSignsGraph.h"
 #include "HtsSignsInput.h"
 #include "HtsSignsJson.h"
 #include "HtsSignsNet.h"
@@ -21,6 +22,7 @@ namespace HtsSigns
 	namespace
 	{
 		constexpr double kBig = std::numeric_limits<double>::infinity();
+		constexpr double TURN_BACK_DEG = 150.0;           // a line that names an arm turning back more than this is a U-turn, which no arrow of the kit announces
 		double Radians(double D) { return D * (3.14159265358979323846 / 180.0); }
 
 		/** The first offenders of a test, for the log. */
@@ -109,7 +111,7 @@ namespace HtsSigns
 	int AuditReport::Failed() const { int N = 0; for (const AuditTest& T : Tests) N += T.Pass ? 0 : 1; return N; }
 	int AuditReport::CriticalFailed() const { int N = 0; for (const AuditTest& T : Tests) N += (!T.Pass && T.Critical) ? 1 : 0; return N; }
 
-	void AuditSigns(const Context& C, Planner& Pn, const JValue& Manifest, AuditReport& R)
+	void AuditSigns(const Context& C, Planner& Pn, const JValue& Manifest, AuditReport& R, const RoadGraphIndex* Graph)
 	{
 		const Net& N = C.N;
 		const JValue* Signs = Manifest.Get("signs");
@@ -122,7 +124,8 @@ namespace HtsSigns
 		for (const Road& Rd : N.Roads)
 			if (Rd.Struct && !Rd.P.empty()) { Mouths.push_back({ Rd.P.front().X, Rd.P.front().Y }); Mouths.push_back({ Rd.P.back().X, Rd.P.back().Y }); }
 
-		Offenders OnRoad, TightEdge, OnDeck, Floating, Buried, WrongRoad, WrongFace, WrongArm, WrongArrow, NearMouth;
+		Offenders OnRoad, TightEdge, OnDeck, Floating, Buried, WrongRoad, WrongFace, WrongArm, WrongArrow, NearMouth, GraphBad, TurnsBack;
+		long long GraphLines = 0;
 		long long Lines = 0, Dir = 0;
 		double MinClear = kBig, MinMouth = kBig;
 		long long Mouth25 = 0, Mouth50 = 0;
@@ -274,7 +277,15 @@ namespace HtsSigns
 					double Dx, Dy;
 					N.ArmDir(Jn.Arms[static_cast<size_t>(Ei)].Idx, Jn.Arms[static_cast<size_t>(Ei)].Side, Dx, Dy);
 					const double Theta = Deg(std::atan2(Ta[0] * Dy - Ta[1] * Dx, Ta[0] * Dx + Ta[1] * Dy));
+					if (std::fabs(Theta) > TURN_BACK_DEG) TurnsBack.Add(Where(S) + " '" + Name + "' names an arm that leaves " + std::to_string(std::fabs(Theta)).substr(0, 5) + " deg back along the approach");
 					if (D.Str("arrow") != ArrowOf(Theta)) WrongArrow.Add(Where(S) + " '" + Name + "' shows " + D.Str("arrow") + ", the arm turns " + std::to_string(Theta).substr(0, 6) + " deg (" + ArrowOf(Theta) + ")");
+					if (Graph)
+					{
+						// the lane graph: the approach and the named arm are roads of the graph, a connector leads from the one to the other, and its kind does not contradict the arrow
+						++GraphLines;
+						std::string GWhy;
+						if (!GraphMovementOk(*Graph, N, Jn, Appr, Jn.Arms[static_cast<size_t>(Ei)], D.Str("arrow"), &GWhy)) GraphBad.Add(Where(S) + " '" + Name + "': " + GWhy);
+					}
 				}
 		}
 		Add(R, "SG01", "no board stands in a lane, on a shoulder or on a junction surface", static_cast<double>(OnRoad.Count), 0, "boards", true, &OnRoad);
@@ -286,7 +297,9 @@ namespace HtsSigns
 		Add(R, "SG07", "every direction board faces the oncoming traffic of its road", static_cast<double>(WrongFace.Count), 0, "boards", false, &WrongFace);
 		Add(R, "SG08", "every line of a direction board names an arm along which its place is reached by the shortest way", static_cast<double>(WrongArm.Count), 0, "lines", true, &WrongArm);
 		Add(R, "SG09", "every arrow is the turn onto the arm its line names", static_cast<double>(WrongArrow.Count), 0, "lines", true, &WrongArrow);
-		Add(R, "SG10", "no board within 12 m of a bridge or tunnel mouth", static_cast<double>(NearMouth.Count), 0, "boards", false, &NearMouth);
+		Add(R, "SG10", "no board within 12 m of a bridge or tunnel mouth", static_cast<double>(NearMouth.Count), 0, "boards", true, &NearMouth);
+		Add(R, "SG12", "no line names an arm that turns back more than 150 degrees along the approach (a U-turn)", static_cast<double>(TurnsBack.Count), 0, "lines", true, &TurnsBack);
+		if (Graph) Add(R, "SG11", "every line's arm is a movement of the lane graph (a connector from the approach to it) that agrees with the arrow", static_cast<double>(GraphBad.Count), 0, "lines", false, &GraphBad);
 		R.Metrics.emplace_back("direction boards", static_cast<double>(Dir));
 		R.Metrics.emplace_back("direction board lines", static_cast<double>(Lines));
 		R.Metrics.emplace_back("boards within 25 m of a bridge or tunnel mouth", static_cast<double>(Mouth25));
@@ -342,7 +355,13 @@ namespace HtsSigns
 		if (!Prepare(Opt, C, Log, Err)) { Log("ERROR: " + Err); return false; }
 		Planner Pn(C.N, C.At, C.Cand);
 		Pn.Build();
-		AuditSigns(C, Pn, Manifest, Out);
+		RoadGraphIndex Graph;
+		if (!Opt.GraphFile.empty())
+		{
+			if (!Graph.Load(Opt.GraphFile, Err)) { Log("ERROR: " + Err); return false; }
+			Log("lane graph: " + std::to_string(Graph.JunctionCount()) + " junctions, " + std::to_string(Graph.ConnectorCount()) + " connectors");
+		}
+		AuditSigns(C, Pn, Manifest, Out, Opt.GraphFile.empty() ? nullptr : &Graph);
 		return true;
 	}
 

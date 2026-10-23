@@ -129,6 +129,8 @@ namespace HtsSigns
 		bool Load(const std::string& RiversFile, const std::string& LakesFile, std::string& Error);   // an empty name means none
 		/** True when some point is closer than Threshold to a river EDGE (centre-line distance minus half the width); negative distance = in the river. */
 		bool RiverClearanceBelow(const std::vector<std::array<double, 2>>& Pts, double Threshold) const;
+		/** The smallest such distance itself (1e9: no river near). */
+		double RiverClearance(const std::vector<std::array<double, 2>>& Pts) const;
 		bool InLake(const std::vector<std::array<double, 2>>& Pts) const;
 		size_t RiverSegments() const { return Ax.size(); }
 		size_t LakeCount() const { return Lakes.size(); }
@@ -144,6 +146,7 @@ namespace HtsSigns
 	struct Piece
 	{
 		int Road = -1;
+		int64_t Uid = -1;                     // uid of that road
 		std::vector<Pt3> P;                   // oriented along the walk
 		bool Struct = false;
 		int Cls = 0;
@@ -160,6 +163,8 @@ namespace HtsSigns
 		std::vector<char> Struct;
 		std::vector<double> Half;
 		std::vector<std::array<double, 2>> T; // unit tangent
+		std::vector<int64_t> Uid;             // road uid of every sample (-1: the junction centre put in front)
+		std::vector<int> Cls;                 // road class of every sample
 	};
 
 	/** The pieces as one resampled (2 m) polyline in travel order; ExtraFirst: a point put in front (the junction centre). */
@@ -193,6 +198,8 @@ namespace HtsSigns
 		bool TooClose(double X, double Y, double D = MIN_SIGN_SPACING) const;
 		void Add(double X, double Y);
 		bool EvalSpot(const Chain& Ch, int I, double W, double L, int Posts, Spot& Out);
+		/** No sign within D metres of the end of a bridge or tunnel (any road of the network, not only the one the chain walks along). 0: off, the rule of the Python reference. */
+		void SetMouthClear(double D);
 		/** Direction -1: a station before URef (approach), +1: after it. */
 		bool Search(const Chain& Ch, double URef, int Direction, double RangeLo, double RangeHi, double Range2Lo, double Range2Hi, double Pref, double W, int Posts, const std::function<bool(const Spot&)>* Accept, Spot& Out);
 	private:
@@ -200,6 +207,9 @@ namespace HtsSigns
 		const Ground& Gr;
 		const Water& Wa;
 		std::unordered_map<int64_t, std::vector<std::array<double, 2>>> CellP;
+		double MouthD = 0.0;
+		std::unordered_map<int64_t, std::vector<std::array<double, 2>>> MouthCells;
+		bool NearMouth(double X, double Y) const;
 	};
 
 	/** The reason that stopped most candidate spots of the search that just failed: the first largest increase of Fail since Before. */
