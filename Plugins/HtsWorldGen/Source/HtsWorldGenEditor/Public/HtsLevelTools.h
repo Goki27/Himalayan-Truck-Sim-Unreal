@@ -8,7 +8,7 @@
 /**
  * The level refresh of the Kumaon map as editor tools (no Python): every function replaces one editor script of Tools/kumaon, Tools/roads or scratch and runs synchronously in the live
  * GUI editor with the Kumaon map open. The editor's MCP lists them as the toolset "HtsWorldGenEditor.HtsLevelTools" (call_tool); each returns one JSON text with counts and seconds,
- * or {"ok": false, "error": ...}. Order of a refresh (scratch/refresh_level.sh): CleanEnvActors, ImportCells, ReplaceLandscape, ImportFurniture, BuildWaterBodies, ImportVillages,
+ * or {"ok": false, "error": ...} (also when a step did its work but met a problem on the way: then with its counts). ALL input is checked before anything is removed. Rules and tests: Docs/LEVEL_TOOLS.md. Order of a refresh (scratch/refresh_level.sh): CleanEnvActors, ImportCells, ReplaceLandscape, ImportFurniture, BuildWaterBodies, ImportVillages,
  * ImportVillageWalls, BakeForest, BakeRocks, ShowRegion, SaveAll. ActorCounts before and after every step shows what changed.
  */
 UCLASS()

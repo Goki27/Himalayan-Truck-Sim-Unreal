@@ -25,6 +25,7 @@ horizontally and 10:1 vertically like ETS2 (`KUMAON_MAP.md` section 1); nothing 
 | Roads, junctions, carve, structures (plugin) | `HTS_WORLDGEN_PLUGIN.md` | needs, architecture, the issue register I01.. (every problem we hit as a rule AND an automated check; ids I63 and I87-I90 exist twice, cite a row with its title) and the status log |
 | Is the road right? | `ROAD_QA.md`, `DECISIONS.md` | the lane audit, the edge-case catalogue, the decisions log (D1..D37, newest first) |
 | Run, build, refresh | `RUNBOOK_ROADS.md`, `ROAD_PLUGIN_REFERENCE.md` | dev build, headless runs, site lab, the whole refresh chain, QA tools, pitfalls; cell and ground file formats, baseline numbers of the runs, engine pitfalls |
+| Level refresh in C++ and its tests | `LEVEL_TOOLS.md` | the editor toolset that replaced the Python refresh scripts, its rules, the `Hts.LevelTools.*` tests |
 | Data: OSM to road network | `OSM_DATA_STEP.md`, `UTTARAKHAND_MAP.md`, `KUMAON_MAP.md` | the C++ data step (stages 1 to 3b part 2 done, part 3 running), what the map holds and the Python chain that is still the reference, the first map |
 | Bridges and tunnels | `Research/BRIDGES.md` + register rows, `DECISIONS.md` D36 | audit, first slice (decks, span opening, water window), open: channel blocked, style kit, OSM tunnels |
 | Signs and gantries | `ROAD_SIGNS.md`, `ROAD_SIGNS_GANTRY.md` | Indian direction boards in Hindi + English, region kit, manifest generator; imported into the level by the refresh chain (status blocks 2026-10-23 in both docs) |
