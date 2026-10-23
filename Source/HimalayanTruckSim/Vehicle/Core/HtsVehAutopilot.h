@@ -26,6 +26,7 @@ namespace HtsVeh
 		double SteerRate = 2.5;         // steering units per second
 		double MinBendSpeed = 3.0;      // m/s
 		bool bTractionAid = true;       // lock the differentials while a driven wheel spins on a climb (what a driver does on a steep gravel road)
+		bool bEngineBrake = true;       // the exhaust brake on descents steeper than 6 %
 	};
 
 	/** The route with its arc length and a speed plan (limit, bends, braking for the end). */
@@ -114,8 +115,8 @@ namespace HtsVeh
 			Progress = 0.0; Idx = 0; Steer = 0.0; LockT = 0.0; bDone = false; Lateral = 0.0;
 		}
 
-		/** Where the truck is (x, y m), its heading (unit x, y) and speed along it, whether a driven wheel spins; returns the driver input. */
-		DriverInput Update(double X, double Y, double FwdX, double FwdY, double Speed, double Dt, bool bWheelspin = false)
+		/** Where the truck is (x, y m), its heading (unit x, y) and speed along it, whether a driven wheel spins and the road grade under it (% , + = uphill); returns the driver input. */
+		DriverInput Update(double X, double Y, double FwdX, double FwdY, double Speed, double Dt, bool bWheelspin = false, double GradePct = 0.0)
 		{
 			DriverInput In;
 			In.bParkingBrake = false;
@@ -161,7 +162,10 @@ namespace HtsVeh
 			TargetSpeed = R.SpeedAt(Progress + 0.5 * std::max(Speed, 2.0));
 			const double Err = TargetSpeed - Speed;
 			In.Throttle = Clamp(Err * 0.45, 0.0, 1.0);
-			In.Brake = Err < -0.4 ? Clamp(-Err * 0.35, 0.0, 0.9) : 0.0;
+			In.Brake = Err < -0.4 ? Clamp(-Err * 0.5, 0.0, 0.9) : 0.0;
+			// a long steep descent: the exhaust brake carries the truck (what a driver does before the service brakes fade); full level when it is picking up speed, level 2 otherwise
+			if (A.bEngineBrake && GradePct < -6.0 && Speed > 1.5)
+				In.EngineBrakeLevel = (Err < 0.5 || GradePct < -12.0) ? 3 : 2;
 			// traction aid: wheelspin at crawl speed with the pedal down puts both locks in for at least 3 s; they come out when the truck is rolling (above 5 m/s) so that bends stay easy
 			if (A.bTractionAid)
 			{
@@ -189,17 +193,18 @@ namespace HtsVeh
 	class DriveMonitor
 	{
 	public:
-		enum Kind { Jolt, Airborne, Roll, Pitch, Chatter, Stuck, OffRoad, Fall, KindCount };
+		enum Kind { Jolt, Airborne, Roll, Pitch, Chatter, Fade, Runaway, Stuck, OffRoad, Fall, KindCount };
 		DriveAnomaly K[KindCount];
 		double ChatterDeg = 0.3;            // smallest swing (degrees, from the slow part to the peak) of a pitch or roll oscillation that counts as shaking
 		/** After the truck was put somewhere else: forget the slow part of the pitch and roll. */
 		void Reseed() { Pitch_.Reset(); Roll_.Reset(); HfAmp = 0.0; }
 		double HfDeg() const { return HfAmp; }
-		static const char* Name(int Kd) { static const char* N[] = { "jolt", "airborne", "roll", "pitch", "chatter", "stuck", "offroad", "fall" }; return N[Kd]; }
+		static const char* Name(int Kd) { static const char* N[] = { "jolt", "airborne", "roll", "pitch", "chatter", "fade", "runaway", "stuck", "offroad", "fall" }; return N[Kd]; }
 
 		/** One tick. Az: vertical acceleration of the body (m/s^2), Grounded wheels of Total, roll / pitch in degrees (pitch against the road grade), Speed along the body, Target planned speed,
-		 *  Lateral the distance to the route, S route progress, X / Y position. Returns the kind of an event that needs the truck put back on the route (Stuck, OffRoad, Fall) or -1. */
-		int Tick(double Dt, double T, double Az, int Grounded, int Total, double RollDeg, double PitchRelDeg, double Speed, double Target, double Lateral, double S, double X, double Y)
+		 *  Lateral the distance to the route, S route progress, X / Y position, BrakeEff the effectiveness of the most faded axle, BrakeTempC the hottest drum, BrakeCmd the pedal. Returns the kind of an event that needs the truck put back on the route (Stuck, OffRoad, Fall) or -1. */
+		int Tick(double Dt, double T, double Az, int Grounded, int Total, double RollDeg, double PitchRelDeg, double Speed, double Target, double Lateral, double S, double X, double Y,
+			double BrakeEff = 1.0, double BrakeTempC = 0.0, double BrakeCmd = 0.0)
 		{
 			// chatter: the body shaking at 3 Hz or more where the road is smooth (pitch or roll crossing their own slow part five times within 0.8 s, every swing above ChatterDeg); a step of the
 			// road or a brake application is a transient and crosses once. The road of the harness has no roughness, so this is the model's own oscillation (a damper or tyre loop that is not
@@ -216,6 +221,10 @@ namespace HtsVeh
 				else if (std::fabs(V) > std::fabs(A.Worst)) { A.Worst = V; A.AtS = S; A.AtX = X; A.AtY = Y; }
 			};
 			if (T > 6.0 && std::fabs(Speed) > 1.0 && HfAmp > 0.0) Note(Chatter, HfAmp);
+			// brakes: fade = the hottest axle brakes at less than 85 % (the worst value kept is the drum temperature); runaway = more than 4 m/s over the planned speed on full brakes for 3 s
+			if (BrakeEff < 0.85) Note(Fade, BrakeTempC);
+			RunT = (Speed > Target + 4.0 && Speed > 4.0 && BrakeCmd > 0.8) ? RunT + Dt : 0.0;
+			if (RunT > 3.0) Note(Runaway, Speed - Target);
 			if (std::fabs(Az) > 14.0) Note(Jolt, Az);
 			AirT = Grounded <= Total / 2 ? AirT + Dt : 0.0;
 			if (AirT > 0.35) Note(Airborne, Grounded);
@@ -231,8 +240,8 @@ namespace HtsVeh
 		}
 
 	private:
-		double AirT = 0.0, StuckT = 0.0, OffT = 0.0, FallT = 0.0;
-		double LastT[KindCount] = { -100, -100, -100, -100, -100, -100, -100, -100 };
+		double AirT = 0.0, StuckT = 0.0, OffT = 0.0, FallT = 0.0, RunT = 0.0;
+		double LastT[KindCount] = { -100, -100, -100, -100, -100, -100, -100, -100, -100, -100 };
 		double HfAmp = 0.0;
 
 		/** Zero crossings of a signal about its own slow part (time constant 0.4 s). */

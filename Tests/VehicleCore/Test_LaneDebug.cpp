@@ -16,6 +16,24 @@ HTS_TEST(LaneDebug_Probe)
 	for (const Lane& L : All)
 	{
 		if (L.Uid != Uid || L.Dir != Dir) continue;
+		// the speed plan of the autopilot along the same stretch: station, radius of the circle through three stations 6 m apart, planned speed
+		{
+			std::vector<V2> Pts(L.N());
+			std::vector<double> Lim(L.N());
+			for (size_t K = 0; K < L.N(); ++K) { Pts[K] = V2{ L.X[K], L.Y[K] }; Lim[K] = std::min(16.0, L.SpeedKmh / 3.6 + 2.0); }
+			AutopilotParams AP;
+			Route Rt;
+			Rt.Build(Pts, Lim, AP);
+			for (size_t K = 0; K < Rt.P.size(); ++K)
+			{
+				if (Rt.S[K] < S0 || Rt.S[K] > S1) continue;
+				const V2 A = Rt.At(Rt.S[K] - 3.0), B = Rt.P[K], C = Rt.At(Rt.S[K] + 3.0);
+				const double Ab = std::hypot(B.X - A.X, B.Y - A.Y), Bc = std::hypot(C.X - B.X, C.Y - B.Y), Ca = std::hypot(A.X - C.X, A.Y - C.Y);
+				const double Area2 = std::fabs((B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X));
+				const double Rad = Area2 > 1e-6 ? Ab * Bc * Ca / (2.0 * Area2) : 1e9;
+				std::printf("    plan s %6.1f radius %7.1f m planned speed %5.2f m/s\n", Rt.S[K], Rad, Rt.Speed[K]);
+			}
+		}
 		RibbonTerrain T(L);
 		double Acc = 0.0;
 		for (size_t I = 1; I < L.N(); ++I)

@@ -62,7 +62,7 @@ int main(int Argc, char** Argv)
 	std::vector<int> Cls = { 0, 1, 2, 3, 4, 5 };
 	double MinLen = 120.0, MaxLen = 0.0, Cargo = 0.0, StartSpeed = 6.0;
 	int Limit = 0, Stride = 1, Threads = 3, Top = 30, OnlyUid = -1, OnlyDir = 0;
-	bool SkipTunnel = false, bAid = true, bTc = true;
+	bool SkipTunnel = false, bAid = true, bTc = true, bEb = true;
 	for (int I = 1; I < Argc; ++I)
 	{
 		const std::string A = Argv[I];
@@ -84,6 +84,7 @@ int main(int Argc, char** Argv)
 		else if (A == "--trace") _putenv("HTS_DRIVE_TRACE=1");
 		else if (A == "--no-aid") bAid = false;
 		else if (A == "--no-tc") bTc = false;
+		else if (A == "--no-engine-brake") bEb = false;
 		else { std::printf("unknown argument %s\n", A.c_str()); return 2; }
 	}
 	if (Path.empty()) { std::printf("usage: lane_drive --lanes <file.hln> [options]\n"); return 2; }
@@ -123,6 +124,7 @@ int main(int Argc, char** Argv)
 			O.StartSpeed = StartSpeed;
 			O.bTractionAid = bAid;
 			O.bTractionControl = bTc;
+			O.bEngineBrake = bEb;
 			O.RouteSpeed = 16.0;
 			O.MaxSeconds = std::max(120.0, L.Length() / 1.2);
 			Rows[I].L = &L;
@@ -161,11 +163,14 @@ int main(int Argc, char** Argv)
 		Steps += R.R.Steps;
 	}
 	static const char* ClsName[] = { "NH", "SH", "MDR", "ODR", "VIL", "TRK" };
-	std::printf("\nclass   lanes  finished  km driven  hours  teleports | jolts  airborne  roll  pitch  chatter  stuck  offroad  fall   (events: one per kind and 2 s)\n");
+	std::printf("\nclass   lanes  finished  km driven  hours  teleports |");
+	for (int K = 0; K < DriveMonitor::KindCount; ++K) std::printf(" %8s", DriveMonitor::Name(K));
+	std::printf("   (events: one per kind and 2 s)\n");
 	auto Line = [&](const char* Name, const Tot& T)
 	{
-		std::printf("%-6s %6d %8d %10.1f %6.1f %9d | %5d %8d %5d %6d %8d %6d %7d %5d\n", Name, T.Lanes, T.Finished, T.Km, T.Secs / 3600.0, T.Teleports,
-			T.Cnt[0], T.Cnt[1], T.Cnt[2], T.Cnt[3], T.Cnt[4], T.Cnt[5], T.Cnt[6], T.Cnt[7]);
+		std::printf("%-6s %6d %8d %10.1f %6.1f %9d |", Name, T.Lanes, T.Finished, T.Km, T.Secs / 3600.0, T.Teleports);
+		for (int K = 0; K < DriveMonitor::KindCount; ++K) std::printf(" %8d", T.Cnt[K]);
+		std::printf("\n");
 	};
 	for (const auto& KV : ByCls) Line(KV.first >= 0 && KV.first < 6 ? ClsName[KV.first] : "?", KV.second);
 	Line("all", Sum);
@@ -233,7 +238,9 @@ int main(int Argc, char** Argv)
 		std::FILE* F = std::fopen(Csv.c_str(), "wb");
 		if (F)
 		{
-			std::fprintf(F, "uid,key,cls,dir,structure,length,seconds,finished,teleports,jolt,airborne,roll,pitch,chatter,stuck,offroad,fall,fail_kind,fail_s,fail_x,fail_y,max_grade_pct,max_lateral\n");
+			std::fprintf(F, "uid,key,cls,dir,structure,length,seconds,finished,teleports");
+			for (int K = 0; K < DriveMonitor::KindCount; ++K) std::fprintf(F, ",%s", DriveMonitor::Name(K));
+			std::fprintf(F, ",fail_kind,fail_s,fail_x,fail_y,max_grade_pct,max_lateral,max_brake_c,min_brake_eff\n");
 			for (const Row& R : Rows)
 			{
 				// the place of the failure: the failure kind (stuck, off the line, fall) with the most events
@@ -241,9 +248,9 @@ int main(int Argc, char** Argv)
 				for (int K = DriveMonitor::Stuck; K < DriveMonitor::KindCount; ++K)
 					if (R.R.Mon.K[K].Count > 0 && (Fk < 0 || R.R.Mon.K[K].Count > R.R.Mon.K[Fk].Count)) Fk = K;
 				const DriveAnomaly Fa = Fk >= 0 ? R.R.Mon.K[Fk] : DriveAnomaly();
-				std::fprintf(F, "%d,%s,%d,%d,%d,%.0f,%.0f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%.0f,%.1f,%.1f,%.1f,%.1f\n", R.L->Uid, R.L->Key.c_str(), R.L->Cls, R.L->Dir, R.L->Structure, R.R.Length, R.R.Seconds,
-					R.R.bFinished ? 1 : 0, R.R.Teleports, R.R.Mon.K[0].Count, R.R.Mon.K[1].Count, R.R.Mon.K[2].Count, R.R.Mon.K[3].Count, R.R.Mon.K[4].Count, R.R.Mon.K[5].Count, R.R.Mon.K[6].Count,
-					R.R.Mon.K[7].Count, Fk >= 0 ? DriveMonitor::Name(Fk) : "-", Fa.AtS, Fa.AtX, Fa.AtY, R.R.MaxGradePct, R.R.MaxLateral);
+				std::fprintf(F, "%d,%s,%d,%d,%d,%.0f,%.0f,%d,%d", R.L->Uid, R.L->Key.c_str(), R.L->Cls, R.L->Dir, R.L->Structure, R.R.Length, R.R.Seconds, R.R.bFinished ? 1 : 0, R.R.Teleports);
+				for (int K = 0; K < DriveMonitor::KindCount; ++K) std::fprintf(F, ",%d", R.R.Mon.K[K].Count);
+				std::fprintf(F, ",%s,%.0f,%.1f,%.1f,%.1f,%.1f,%.0f,%.2f\n", Fk >= 0 ? DriveMonitor::Name(Fk) : "-", Fa.AtS, Fa.AtX, Fa.AtY, R.R.MaxGradePct, R.R.MaxLateral, R.R.MaxBrakeTemp, R.R.MinBrakeEff);
 			}
 			std::fclose(F);
 			std::printf("\nwrote %s\n", Csv.c_str());

@@ -238,6 +238,7 @@ namespace HtsVeh
 		double RouteSpeed = 14.0;           // m/s cap
 		bool bTractionAid = true;           // the autopilot locks the differentials on a spinning climb
 		bool bTractionControl = true;       // the vehicle cuts the throttle while the driven wheels spin (ASR)
+		bool bEngineBrake = true;           // the autopilot uses the exhaust brake on steep descents
 		bool bTeleport = true;              // put the truck back on the route 12 m ahead after a stuck / off-road / fall
 		double Wetness = 0.0;
 	};
@@ -248,6 +249,7 @@ namespace HtsVeh
 		double Seconds = 0.0, Distance = 0.0, Length = 0.0;
 		double MaxSpeed = 0.0, MeanSpeed = 0.0, MaxGradePct = 0.0, MaxLateral = 0.0;
 		int Teleports = 0;
+		double MaxBrakeTemp = 0.0, MinBrakeEff = 1.0;
 		DriveMonitor Mon;
 		double StepMicros = 0.0;
 		int64_t Steps = 0;
@@ -279,6 +281,7 @@ namespace HtsVeh
 		AP.Wheelbase = Sp.SteerWheelbase;
 		AP.RouteSpeed = O.RouteSpeed;
 		AP.bTractionAid = O.bTractionAid;
+		AP.bEngineBrake = O.bEngineBrake;
 		Autopilot Pilot;
 		Pilot.Start(Pts, Lim, AP);
 		Res.Length = Pilot.R.Total;
@@ -301,7 +304,7 @@ namespace HtsVeh
 			const VehicleOut& Out = R.Veh->Output();
 			if ((Step & 1) == 0)
 			{
-				const DriverInput D = Pilot.Update(R.B.Origin.X, R.B.Origin.Y, R.B.R.Fwd.X, R.B.R.Fwd.Y, Out.SpeedMs, 2.0 * R.Dt, Out.bWheelspin);
+				const DriverInput D = Pilot.Update(R.B.Origin.X, R.B.Origin.Y, R.B.R.Fwd.X, R.B.R.Fwd.Y, Out.SpeedMs, 2.0 * R.Dt, Out.bWheelspin, Out.GradePct);
 				const int32_t Gear = R.In.ForceGear;
 				R.In = D;
 				R.In.ForceGear = Gear;
@@ -323,7 +326,9 @@ namespace HtsVeh
 			SumV += std::fabs(O2.SpeedMs); ++Ticks;
 			Res.Distance += (R.B.Origin - Last).Size(); Last = R.B.Origin;
 			const int Ev = Res.Mon.Tick(R.Dt, R.Time - TStart, Az, O2.GroundedWheels, R.Veh->NumWheels(), Rad2Deg(Rl), Rad2Deg(Pt) - GradeDeg, O2.SpeedMs, Pilot.TargetSpeed,
-				Pilot.Lateral, Pilot.Progress, R.B.Origin.X, R.B.Origin.Y);
+				Pilot.Lateral, Pilot.Progress, R.B.Origin.X, R.B.Origin.Y, O2.BrakeEffectiveness, O2.BrakeTempMax, R.In.Brake);
+			Res.MaxBrakeTemp = std::max(Res.MaxBrakeTemp, O2.BrakeTempMax);
+			Res.MinBrakeEff = std::min(Res.MinBrakeEff, O2.BrakeEffectiveness);
 			if (!std::isfinite(R.B.Com.X) || !std::isfinite(R.B.V.Size())) { Res.Mon.K[DriveMonitor::Fall].Count++; break; }
 			if (Ev >= 0 && O.bTeleport)
 			{
