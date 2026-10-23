@@ -6,6 +6,7 @@
 #include <array>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace HtsSigns
@@ -39,6 +40,8 @@ namespace HtsSigns
 		double FaceX = 0.0, Raise = 0.0, Off = 0.0, Space = 0.0;
 		std::unordered_map<char, KitGlyph> Glyphs;
 		std::vector<KitFrame> Frames;         // sorted by (w, h)
+		std::vector<KitFrame> Plates;         // the same boards without posts (gantries), sorted by (w, h)
+		std::unordered_set<std::string> WordKeys;   // the Hindi words that have a mesh in the kit (words_manifest.json); Words holds their entries and, added by a generator, others
 		std::vector<KitShield> Shields;
 		std::unordered_map<std::string, std::string> Arrows;      // kind -> mesh
 		std::vector<double> Widths;           // distinct frame widths, ascending

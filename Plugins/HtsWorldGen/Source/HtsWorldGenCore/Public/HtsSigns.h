@@ -41,6 +41,7 @@ namespace HtsSigns
 		double BBox[4] = { 0, 0, 0, 0 };  // x0, y0, x1, y1: only plan signs inside (development)
 		bool WithParts = false;           // the kit parts of every sign in the manifest
 		bool NoAudit = false;             // skip the acceptance tests SG01-SG10 (signs_audit.json)
+		bool MatchRefs = true;            // give NH / SH pieces without a ref the ref of the nearest OSM way (the sign stage does, the gantry stage reads the refs of the network only)
 		std::function<double(double, double)> GroundFn;   // the carved ground as a function (tests, in-memory runs): used instead of GroundFile when set
 		std::string GraphFile;            // road_graph.json of the run: the audit then also checks every line against the lane graph (SG11)
 		double MaxTurnDeg = 150.0;        // no line names an arm that leaves more than this far back along the approach (the Python reference does: 180 reproduces it)
@@ -94,6 +95,35 @@ namespace HtsSigns
 	HTSWORLDGENCORE_API bool AuditText(const AuditInputs& In, const std::string& ManifestJson, AuditReport& Out, std::string& Error);
 	HTSWORLDGENCORE_API std::string AuditJson(const AuditReport& R);
 	HTSWORLDGENCORE_API std::string AuditTable(const AuditReport& R);
+
+	/** The overhead gantries (the second stage after the signs): reads the signs_manifest.json of the SAME network and writes gantry_manifest.json, gantry_instances.json, gantry_hindi_words.json, gantry_kit_spec.json, gantry_report.json. */
+	struct HTSWORLDGENCORE_API GantryOptions
+	{
+		Options Base;                      // region, centre, network, ground, OSM, kit, overrides, water, Hindi cache, rules of the planner ...; Base.OutDir = where the gantry files go
+		std::string ManifestFile;          // signs_manifest.json (empty: <Base.OutDir>/signs_manifest.json)
+		std::string GantryKitDir;          // Data/Furniture/GantryKit
+		std::string VillagesFile;          // villages_instances.json: a leg keeps 7 m from the centre of a house (empty / missing: no houses)
+		int Max = 30, PerCity = 3, PerJunction = 1;
+		double Radius = 2000.0, RadiusOther = 1200.0;     // junction to city centre (core cities / the other importance-1 cities of Uttarakhand), game m
+		double Spacing = 400.0;            // gantries at least this far apart
+		double BetweenR = 8.0;             // a big junction (>= 3 arms, pad radius >= this) may not lie between the gantry and the junction it announces (0: off)
+		double K = 1.5;                    // board = kit board x K
+		bool NoBuildings = false;
+	};
+
+	struct HTSWORLDGENCORE_API GantryResult
+	{
+		int Gantries = 0, Candidates = 0, WithSpot = 0;
+		long long Instances = 0;
+		std::vector<std::string> MissingMeshes;
+		int AuditFailed = 0, AuditCritical = 0;   // tests GT01-GT08 that failed / failed and are critical
+		double Seconds = 0.0;
+		std::string Error;
+	};
+
+	/** Measures every gantry of a gantry_manifest.json against the network, ground, water and signs of Opt (GT01-GT08, see Docs/ROAD_SIGNS_GANTRY.md). */
+	HTSWORLDGENCORE_API bool AuditGantries(const GantryOptions& Opt, const std::string& GantryManifestFile, AuditReport& Out, const LogFn& Log);
+	HTSWORLDGENCORE_API bool RunGantries(const GantryOptions& Opt, GantryResult& Res, const LogFn& Log);
 
 	/** Compares two signs_manifest.json files: signs of the same type within Tolerance metres (and the same lines) are the same. Returns the number of differences (0: equal); Log gets the details. */
 	HTSWORLDGENCORE_API int Compare(const std::string& FileA, const std::string& FileB, double Tolerance, const LogFn& Log);

@@ -132,3 +132,81 @@ int32 HtsAuditSignsStage(const FString& Params, const FString& ManifestFile, con
 	if (!OutDir.IsEmpty()) { IFileManager::Get().MakeDirectory(*OutDir, true); FFileHelper::SaveStringToFile(Tc(HtsSigns::AuditJson(Rep)), *(OutDir / TEXT("signs_audit.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
 	return Rep.CriticalFailed() == 0 ? 0 : 5;
 }
+
+namespace
+{
+	/** The options of the gantry stage from the command line (the shared ones like the sign stage, then the gantry's own). */
+	HtsSigns::GantryOptions GantryOptionsOf(const FString& Params, const FString& NetFile, const FString& GroundFile, const FString& OutDir, const FString& ManifestFile)
+	{
+		HtsSigns::GantryOptions Go;
+		Go.Base = OptionsOf(Params, NetFile, GroundFile, OutDir);
+		FString Root = FPaths::ProjectDir(), Region = Tc(Go.Base.Region);
+		FParse::Value(*Params, TEXT("Root="), Root);
+		Root = FPaths::ConvertRelativePathToFull(Root);
+		auto Path = [&](const TCHAR* Key, const FString& Default) { FString V; return (FParse::Value(*Params, Key, V) && !V.IsEmpty()) ? FPaths::ConvertRelativePathToFull(V) : Default; };
+		Go.ManifestFile = Utf8(Path(TEXT("Manifest="), ManifestFile));
+		Go.GantryKitDir = Utf8(Path(TEXT("GantryKit="), Root / TEXT("Data/Furniture/GantryKit")));
+		Go.VillagesFile = Utf8(Path(TEXT("Villages="), Root / TEXT("Data/Regions") / Region / TEXT("villages_instances.json")));
+		Go.NoBuildings = FParse::Param(*Params, TEXT("NoBuildings"));
+		FParse::Value(*Params, TEXT("Max="), Go.Max);
+		FParse::Value(*Params, TEXT("PerCity="), Go.PerCity);
+		FParse::Value(*Params, TEXT("PerJunction="), Go.PerJunction);
+		FParse::Value(*Params, TEXT("Radius="), Go.Radius);
+		FParse::Value(*Params, TEXT("RadiusOther="), Go.RadiusOther);
+		FParse::Value(*Params, TEXT("Spacing="), Go.Spacing);
+		FParse::Value(*Params, TEXT("BetweenR="), Go.BetweenR);
+		FParse::Value(*Params, TEXT("K="), Go.K);
+		return Go;
+	}
+}
+
+int32 HtsRunGantriesStage(const FString& Params, const FString& NetFile, const FString& GroundFile, const FString& OutDir, const FString& ManifestFile)
+{
+	const HtsSigns::GantryOptions Go = GantryOptionsOf(Params, NetFile, GroundFile, OutDir, ManifestFile);
+	HtsSigns::GantryResult R;
+	if (!HtsSigns::RunGantries(Go, R, &LogSigns)) { UE_LOG(LogHtsWorldGen, Error, TEXT("gantries: %s"), *Tc(R.Error)); return 3; }
+	UE_LOG(LogHtsWorldGen, Log, TEXT("gantries: %d gantries, %lld instances (%d approaches near a city, %d with a spot), written to %s in %.1f s; acceptance tests of the gantries: %d failed, %d of them critical"), R.Gantries, R.Instances, R.Candidates, R.WithSpot, *OutDir, R.Seconds, R.AuditFailed, R.AuditCritical);
+	if (!R.MissingMeshes.empty()) UE_LOG(LogHtsWorldGen, Warning, TEXT("gantries: %d meshes used by the gantries have no FBX in the kits (first: %s): the level import skips them"), static_cast<int32>(R.MissingMeshes.size()), *Tc(R.MissingMeshes[0]));
+	return ((R.AuditCritical > 0 || !R.MissingMeshes.empty()) && FParse::Param(*Params, TEXT("Gate"))) ? 5 : 0;
+}
+
+namespace
+{
+	/**
+	 * -Task=Gantries -Network=<net_prepared.json> -Ground=<carved.r16> -OutDir=<folder> [-Manifest=<signs_manifest.json>] [-Villages=<villages_instances.json>] [-GantryKit=<folder>] [-Max=30 -PerCity=3 -PerJunction=1 -Radius=2000
+	 *             -RadiusOther=1200 -Spacing=400 -BetweenR=8 -K=1.5 -NoBuildings] [-Graph=..] [-MaxTurn=150] [-Root=..] [-Region=..] [-Lat0= -Lon0=] [-Gate]
+	 * -Task=Gantries -Audit=<gantry_manifest.json> -Network=.. -Ground=.. [-Manifest=<signs_manifest.json>] [-OutDir=<folder for gantry_audit.json>]       the acceptance tests GT01-GT08 of existing gantries on that network
+	 *
+	 * The overhead gantries (C++ port of Tools/roads/gen_gantries.py + gantry_core.py): they repeat the direction boards of the NH / SH approaches of the junctions near the big cities. The manifest of the roadside signs of the SAME
+	 * network is read (-Manifest, default <OutDir>/signs_manifest.json): its boards are obstacles and the lines a gantry repeats are compared with them. -Task=Generate -Signs -Gantries runs both after the whole-map run.
+	 */
+	int32 GantriesMain(const FString& Params)
+	{
+		FString NetFile, GroundFile, OutDir, Manifest, AuditFile;
+		FParse::Value(*Params, TEXT("Network="), NetFile);
+		FParse::Value(*Params, TEXT("Ground="), GroundFile);
+		FParse::Value(*Params, TEXT("OutDir="), OutDir);
+		FParse::Value(*Params, TEXT("Manifest="), Manifest);
+		if (NetFile.IsEmpty() || GroundFile.IsEmpty() || (OutDir.IsEmpty() && !FParse::Value(*Params, TEXT("Audit="), AuditFile)))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Gantries -Network=<net_prepared.json> -Ground=<carved.r16> -OutDir=<folder> [-Manifest=<signs_manifest.json>] [-Villages=..] [-GantryKit=..] [-Max= -PerCity= -Spacing= -NoBuildings] [-Gate]  |  -Task=Gantries -Audit=<gantry_manifest.json> -Network=.. -Ground=.."));
+			return 2;
+		}
+		NetFile = FPaths::ConvertRelativePathToFull(NetFile); GroundFile = FPaths::ConvertRelativePathToFull(GroundFile);
+		if (FParse::Value(*Params, TEXT("Audit="), AuditFile) && !AuditFile.IsEmpty())
+		{
+			const FString Out = OutDir.IsEmpty() ? OutDir : FPaths::ConvertRelativePathToFull(OutDir);
+			const HtsSigns::GantryOptions Go = GantryOptionsOf(Params, NetFile, GroundFile, Out, Manifest.IsEmpty() ? (Out / TEXT("signs_manifest.json")) : FPaths::ConvertRelativePathToFull(Manifest));
+			HtsSigns::AuditReport Rep;
+			if (!HtsSigns::AuditGantries(Go, Utf8(FPaths::ConvertRelativePathToFull(AuditFile)), Rep, &LogSigns)) return 3;
+			UE_LOG(LogHtsWorldGen, Log, TEXT("---- acceptance tests of the gantries (%d gantries)"), Rep.Signs);
+			LogSigns(HtsSigns::AuditTable(Rep));
+			if (!Out.IsEmpty()) { IFileManager::Get().MakeDirectory(*Out, true); FFileHelper::SaveStringToFile(Tc(HtsSigns::AuditJson(Rep)), *(Out / TEXT("gantry_audit.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
+			return Rep.CriticalFailed() == 0 ? 0 : 5;
+		}
+		const FString Out = FPaths::ConvertRelativePathToFull(OutDir);
+		return HtsRunGantriesStage(Params, NetFile, GroundFile, Out, Manifest.IsEmpty() ? (Out / TEXT("signs_manifest.json")) : FPaths::ConvertRelativePathToFull(Manifest));
+	}
+
+	FHtsCommandRegistrar GGantries(TEXT("Gantries"), &GantriesMain);
+}

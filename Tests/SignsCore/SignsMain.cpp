@@ -1,6 +1,8 @@
 // Standalone driver of the sign stage (Plugins/HtsWorldGen/.../HtsSigns*.cpp): runs it on a prepared network or compares two manifests. Built by run_signs.bat (no Unreal needed).
 //   SignsMain --net N --ground G --out DIR [--region R] [--regions regions.json] [--lat0 A --lon0 B] [--osm DIR] [--kit DIR] [--generated DIR] [--overrides F] [--hindi-cache F] [--shape-script F]
 //             [--no-hindi] [--no-markers] [--parts] [--mouth-clear 12.5] [--max-turn 150]      (--mouth-clear 0 --max-turn 180: the Python reference's rules, byte for byte the same output)
+//   SignsMain --gantries --manifest M --gantry-kit D --villages F [--max N --per-city N --spacing M --no-buildings] + the inputs of a run      overhead gantries (writes into --out)
+//   SignsMain --audit-gantries gantry_manifest.json --manifest signs_manifest.json --net N --ground G [...]      GT01-GT08 of an existing gantry manifest
 //   SignsMain --compare A.json B.json [--tol 0.05]       exit code 0 when equal
 //   SignsMain --tests --root <project> --tmp <folder> [--only text]      unit, integration and break tests of the stage (run_sign_tests.bat)
 //   SignsMain --audit manifest.json --net N --ground G [same inputs as a run]      acceptance tests SG01-SG10 of an existing manifest on that network (exit code 0: no critical test failed)
@@ -17,8 +19,9 @@ int RunSignTests(const std::string& Root, const std::string& Tmp, const std::str
 int main(int Argc, char** Argv)
 {
 	HtsSigns::Options O;
-	std::string CompA, CompB, AuditFile, TestRoot, TestTmp, TestOnly;
-	bool Tests = false;
+	std::string CompA, CompB, AuditFile, AuditGantriesFile, TestRoot, TestTmp, TestOnly;
+	bool Tests = false, Gantries = false;
+	HtsSigns::GantryOptions Go;
 	double Tol = 0.05;
 	for (int I = 1; I < Argc; ++I)
 	{
@@ -47,6 +50,15 @@ int main(int Argc, char** Argv)
 		else if (A == "--compare") { CompA = Next(); CompB = Next(); }
 		else if (A == "--audit") AuditFile = Next();
 		else if (A == "--tests") Tests = true;
+		else if (A == "--gantries") Gantries = true;
+		else if (A == "--audit-gantries") AuditGantriesFile = Next();
+		else if (A == "--manifest") Go.ManifestFile = Next();
+		else if (A == "--gantry-kit") Go.GantryKitDir = Next();
+		else if (A == "--villages") Go.VillagesFile = Next();
+		else if (A == "--no-buildings") Go.NoBuildings = true;
+		else if (A == "--max") Go.Max = std::atoi(Next().c_str());
+		else if (A == "--per-city") Go.PerCity = std::atoi(Next().c_str());
+		else if (A == "--spacing") Go.Spacing = std::atof(Next().c_str());
 		else if (A == "--root") TestRoot = Next();
 		else if (A == "--tmp") TestTmp = Next();
 		else if (A == "--only") TestOnly = Next();
@@ -58,6 +70,23 @@ int main(int Argc, char** Argv)
 	{
 		const int D = HtsSigns::Compare(CompA, CompB, Tol, Log);
 		return D == 0 ? 0 : 1;
+	}
+	if (!AuditGantriesFile.empty())
+	{
+		Go.Base = O;
+		HtsSigns::AuditReport Rep;
+		if (!HtsSigns::AuditGantries(Go, AuditGantriesFile, Rep, Log)) return 1;
+		std::printf("%s", HtsSigns::AuditTable(Rep).c_str());
+		return Rep.CriticalFailed() == 0 ? 0 : 5;
+	}
+	if (Gantries)
+	{
+		if (O.NetFile.empty() || O.GroundFile.empty() || O.OutDir.empty()) { std::fprintf(stderr, "needs --net --ground --out\n"); return 2; }
+		Go.Base = O;
+		HtsSigns::GantryResult R;
+		if (!HtsSigns::RunGantries(Go, R, Log)) return 1;
+		std::printf("gantries: %d, instances %lld, candidates %d, with a spot %d, %.1f s\n", R.Gantries, R.Instances, R.Candidates, R.WithSpot, R.Seconds);
+		return 0;
 	}
 	if (!AuditFile.empty())
 	{

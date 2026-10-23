@@ -164,7 +164,7 @@ namespace HtsSigns
 			std::unordered_set<int> Allowed;
 			Chain ArmChain;                                                        // dir boards: the approach, ending at the junction centre
 			int Ia = -1, J = -1;
-			const int64_t Uid = static_cast<int64_t>(S.Num("road", -1));
+			const int64_t Uid = ToInt64(S.Num("road", -1));
 			if (Type == "dir")
 			{
 				++Dir;
@@ -264,10 +264,10 @@ namespace HtsSigns
 					double ExUid = -1.0, ExSide = -1.0;                         // [road uid, end]: a parsed file holds it as a number list, a document made by Run as an array of values
 					if (Ex && Ex->K == JValue::Kind::Nums && Ex->V.size() >= 2) { ExUid = Ex->V[0]; ExSide = Ex->V[1]; }
 					else if (Ex && Ex->K == JValue::Kind::Arr && Ex->A.size() >= 2) { ExUid = Ex->A[0].N; ExSide = Ex->A[1].N; }
-					for (size_t Ai = 0; Ai < Na; ++Ai) if (Jn.Arms[Ai].Uid == static_cast<int64_t>(ExUid) && Jn.Arms[Ai].Side == static_cast<int>(ExSide)) { Ei = static_cast<int>(Ai); break; }
+					for (size_t Ai = 0; Ai < Na; ++Ai) if (Jn.Arms[Ai].Uid == ToInt64(ExUid) && Jn.Arms[Ai].Side == ToInt(ExSide)) { Ei = static_cast<int>(Ai); break; }
 					if (Ei < 0) { WrongArm.Add(Where(S) + " '" + Name + "' names an arm that is not at the junction"); continue; }
 					if (Ei == Ia) { WrongArm.Add(Where(S) + " '" + Name + "' names the road the board stands on"); continue; }
-					const auto It = AtOfPlace.find(static_cast<int64_t>(D.Num("place", -1)));
+					const auto It = AtOfPlace.find(ToInt64(D.Num("place", -1)));
 					if (It == AtOfPlace.end()) { WrongArm.Add(Where(S) + " '" + Name + "' is not on the network any more"); continue; }
 					double Best = kBig;
 					for (size_t Ai = 0; Ai < Na; ++Ai) Best = std::min(Best, static_cast<double>(Via[Ai * static_cast<size_t>(Pn.P) + static_cast<size_t>(It->second)]));

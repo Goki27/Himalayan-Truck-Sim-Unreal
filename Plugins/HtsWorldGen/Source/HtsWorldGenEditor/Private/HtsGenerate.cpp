@@ -678,6 +678,13 @@ namespace
 			if (!FParse::Value(*Params, TEXT("SignsOut="), SignsOut) || SignsOut.IsEmpty()) SignsOut = FPaths::GetPath(Opt.OutR16) / TEXT("signs");
 			const int32 SignsRc = HtsRunSignsStage(Params, Opt.DumpNetwork, Opt.OutR16, FPaths::ConvertRelativePathToFull(SignsOut));
 			if (SignsRc != 0) return SignsRc;
+			if (FParse::Param(*Params, TEXT("Gantries")))              // the overhead gantries against these signs (-GantriesOut=<folder>, default <folder of -OutR16>/gantries)
+			{
+				FString GantriesOut;
+				if (!FParse::Value(*Params, TEXT("GantriesOut="), GantriesOut) || GantriesOut.IsEmpty()) GantriesOut = FPaths::GetPath(Opt.OutR16) / TEXT("gantries");
+				const int32 GantryRc = HtsRunGantriesStage(Params, Opt.DumpNetwork, Opt.OutR16, FPaths::ConvertRelativePathToFull(GantriesOut), FPaths::ConvertRelativePathToFull(SignsOut) / TEXT("signs_manifest.json"));
+				if (GantryRc != 0) return GantryRc;
+			}
 		}
 		return 0;
 	}

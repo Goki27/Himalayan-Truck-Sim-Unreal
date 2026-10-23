@@ -69,6 +69,15 @@ namespace HtsSigns
 				Kf.Mesh = E.Str("mesh"); Kf.W = E.Num("w", 0.0); Kf.H = E.Num("h", 0.0); Kf.Bottom = E.Num("bottom", 2.2);
 				Frames.push_back(Kf);
 			}
+		Plates.clear();
+		if (const JValue* Pl = Doc.Get("plates"))
+			for (const JValue& E : Pl->A)
+			{
+				KitFrame Kf;
+				Kf.Mesh = E.Str("mesh"); Kf.W = E.Num("w", 0.0); Kf.H = E.Num("h", 0.0); Kf.Bottom = E.Num("bottom", 0.0);
+				Plates.push_back(Kf);
+			}
+		std::stable_sort(Plates.begin(), Plates.end(), [](const KitFrame& A, const KitFrame& B) { return A.W < B.W || (A.W == B.W && A.H < B.H); });
 		std::stable_sort(Frames.begin(), Frames.end(), [](const KitFrame& A, const KitFrame& B) { return A.W < B.W || (A.W == B.W && A.H < B.H); });
 		for (const KitFrame& F : Frames) if (Widths.empty() || Widths.back() != F.W) Widths.push_back(F.W);
 		std::sort(Widths.begin(), Widths.end());
@@ -83,6 +92,22 @@ namespace HtsSigns
 		if (const JValue* A = Doc.Get("arrows"))
 			for (const auto& M : A->O) Arrows[M.first] = M.second.Str("mesh");
 		if (Frames.empty() || Glyphs.empty()) { Error = File + ": no frames or glyphs"; return false; }
+		// the Hindi words of the kit (an earlier region's words included): mesh and ink extent; a missing file means none
+		Words.clear(); WordKeys.clear();
+		std::string WText;
+		if (ReadFile(KitDir + "/words_manifest.json", WText))
+		{
+			JValue Wd;
+			std::string WErr;
+			if (ParseJson(WText.data(), WText.size(), Wd, WErr) && Wd.K == JValue::Kind::Obj)
+				for (const auto& M : Wd.O)
+				{
+					KitWord Kw;
+					Kw.Mesh = M.second.Str("mesh");
+					if (const JValue* Ink = M.second.Get("ink")) if (Ink->K == JValue::Kind::Nums && Ink->V.size() >= 2) { Kw.InkL = Ink->V[0]; Kw.InkR = Ink->V[1]; }
+					Words[M.first] = Kw; WordKeys.insert(M.first);
+				}
+		}
 		return true;
 	}
 

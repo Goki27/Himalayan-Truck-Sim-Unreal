@@ -4,6 +4,7 @@
 // A small DOM tuned for the big files of the map: an array of numbers is ONE flat vector (Nums), an array of equal-length number arrays (a polyline) is ONE flat matrix (Mat),
 // so the 25 MB prepared network costs about its own size in memory. Numbers are read with std::from_chars (correctly rounded, like Python's json), strings are UTF-8.
 
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -50,6 +51,10 @@ namespace HtsSigns
 
 	/** Writes a value the way Python's json.dump does: Indent0 = one item per line without indentation (indent=0), otherwise one line with ", " and ": " separators. Strings stay UTF-8. */
 	void Serialize(const JValue& V, std::string& Out, bool Indent0);
+
+	/** A number of a document as an integer: -1 when it is not a number or too big for the type (a cast of such a double is undefined). */
+	inline int64_t ToInt64(double V) { return std::fabs(V) < 9.0e15 ? static_cast<int64_t>(V) : -1; }
+	inline int ToInt(double V) { return std::fabs(V) < 2.0e9 ? static_cast<int>(V) : -1; }
 
 	/** A file name given as UTF-8 text (as the Editor passes them) as a path: on Windows a narrow file name is read as the ANSI code page, so every file access goes through this. */
 	std::filesystem::path Path8(const std::string& Utf8);

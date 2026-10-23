@@ -4,6 +4,7 @@
 //   SignsMain --tests [--root <project>] [--tmp <folder>] [--only <text>]
 
 #include "HtsSigns.h"
+#include "HtsSignsGantry.h"
 #include "HtsSignsInput.h"
 #include "HtsSignsJson.h"
 #include "HtsSignsNet.h"
@@ -887,6 +888,442 @@ namespace
 		t.Check(ReadFile(R.Dir + "/signs_report.json", Rep) && ParseJson(Rep.data(), Rep.size(), RV, E) && RV.Get("meshes_without_fbx") && RV.Get("meshes_without_fbx")->Size() == R.Res.MissingMeshes.size(), "signs_report.json lists them");
 		const Out Good = RunScene(t, "with_fbx", S);
 		t.Check(Good.Ok && Good.Res.MissingMeshes.empty(), "with the real kit folder no mesh is missing", Good.Res.MissingMeshes.empty() ? std::string() : Good.Res.MissingMeshes[0]);
+	}
+
+	// ================================================================================ gantries
+	SIGN_TEST(unit_gantry_numbers)
+	{
+		using namespace Gantry;
+		// numpy's pairwise sum is not a plain loop: three vectors whose numpy sums are known (np.sum of the array)
+		const double A9[9] = { 51.182, 95.046, 14.416, 94.865, 31.183, 42.333, 82.77, 40.92, 54.959 };
+		const double A16[16] = { 2.756, 75.351, 53.814, 32.973, 78.843, 30.319, 45.35, 13.404, 40.311, 20.346, 26.231, 75.036, 28.041, 48.519, 98.074, 96.166 };
+		const double A40[40] = { 72.479, 54.123, 27.689, 16.065, 96.993, 51.607, 11.587, 62.349, 77.668, 61.3, 91.73, 3.959, 52.859, 45.934, 6.235, 64.133, 85.263, 59.294, 26.01, 83.988, 50.95, 51.089, 75.303, 14.792, 81.963, 68.329, 78.71, 19.162, 80.236, 19.132, 8.155, 85.523, 86.128, 87.654, 47.191, 27.405, 0.709, 64.572, 71.991, 83.557 };
+		t.Check(NpSum(A9, 9) == 507.67400000000004 && NpSum(A16, 16) == 765.534 && NpSum(A40, 40) == 2153.8160000000003, "NpSum gives numpy's numbers", D(NpSum(A9, 9), 14) + " " + D(NpSum(A16, 16), 14) + " " + D(NpSum(A40, 40), 14));
+		t.Check(NpSum(A9, 0) == 0.0 && NpSum(A9, 1) == 51.182 && NpSum(A9, 2) == 51.182 + 95.046, "NpSum of 0, 1 and 2 numbers");
+		t.Check(PyMod(-1.0, 360.0) == 359.0 && PyMod(370.0, 360.0) == 10.0 && PyMod(-370.0, 360.0) == 350.0 && PyMod(5.0, -3.0) == -1.0 && PyMod(0.0, 360.0) == 0.0, "PyMod takes the sign of the divisor");
+		const std::vector<double> Ls = LinSpace(100.3 - 20, 100.3 + 20, 5);
+		t.Check(Ls.size() == 5 && Ls[0] == 80.3 && Ls[1] == 90.3 && Ls[2] == 100.3 && Ls[3] == 110.3 && Ls[4] == 120.3, "LinSpace = numpy.linspace", D(Ls[1], 15));
+		const std::vector<double> L7 = LinSpace(0.0, 1.0, 7);
+		t.Check(L7[1] == 0.16666666666666666 && L7[2] == 0.3333333333333333 && L7[4] == 0.6666666666666666 && L7[5] == 0.8333333333333333 && L7[6] == 1.0, "LinSpace of 7 numbers");
+		t.Check(LinSpace(0, 1, 1).size() == 1 && LinSpace(0, 1, 0).empty(), "LinSpace of 1 and 0 numbers");
+		t.Check(SpanFor(5.1) == 17.5 && SpanFor(5.5) == 18.0 && SpanFor(4.8) == 17.0, "SpanFor rounds the leg axis distance up to 0.5 m", D(SpanFor(5.5), 2));
+		const double P[2] = { 0, 0 }, Q[2] = { 10, 0 };
+		const double A1[2] = { 5, -5 }, B1[2] = { 5, 5 }, A2[2] = { 0, 5 }, B2[2] = { 10, 5 }, A3[2] = { 20, 0 }, B3[2] = { 30, 0 }, A4[2] = { 10, 0 }, B4[2] = { 10, 8 };
+		t.Check(SegSegDist(P, Q, A1, B1) == 0.0, "crossing segments are 0 apart");
+		t.Check(SegSegDist(P, Q, A2, B2) == 5.0, "parallel segments 5 m apart");
+		t.Check(SegSegDist(P, Q, A3, B3) == 10.0, "segments in line, 10 m between their ends");
+		t.Check(SegSegDist(P, Q, A4, B4) == 0.0, "segments that touch at an end are 0 apart");
+		t.Check(DistPtSeg(5, 3, P, Q) == 3.0 && DistPtSeg(-4, 3, P, Q) == 5.0 && DistPtSeg(5, 0, P, Q) == 0.0, "distance of a point to a segment (beside it, beyond its end, on it)");
+		const double Dg[2] = { 3, 3 };
+		t.Check(DistPtSeg(1, 1, Dg, Dg) < 3.0 && std::fabs(DistPtSeg(1, 1, Dg, Dg) - std::hypot(2.0, 2.0)) < 1e-9, "a segment of zero length is a point");
+	}
+
+	SIGN_TEST(unit_gantry_chain)
+	{
+		using namespace Gantry;
+		// a straight road along x, 1 km, and a road that turns 90 degrees at x = 500
+		Net Straight;
+		{
+			Scene S;
+			S.Line(1, 0, 7.2, 0, 0, 1000, 0, "NH 9");
+			std::string Text = S.NetJson(), E;
+			t.Check(Straight.LoadText(Text, "straight", E), "the straight network loads", E);
+			Straight.BuildIndex();
+		}
+		std::vector<Piece> Pieces = Walk(Straight, 0, 0, 1100.0);
+		const Chain Ch = MakeChain(Pieces, nullptr);
+		const XYChain G(Ch);
+		const auto P = G.At(250.0);
+		t.Check(std::fabs(P[0] - 250.0) < 1e-9 && std::fabs(P[1]) < 1e-9, "the chain is where the road is", D(P[0]));
+		t.Check(TurnDeg(G, 500.0) == 0.0, "a straight road turns 0 degrees", D(TurnDeg(G, 500.0)));
+		Net Bend;
+		{
+			Scene S;
+			S.Line(1, 0, 7.2, 0, 0, 500, 0, "NH 9");
+			S.Line(2, 0, 7.2, 500, 0, 500, 500, "NH 9");
+			S.Junction(500, 0, { { 1, 1 }, { 2, 0 } });
+			std::string Text = S.NetJson(), E;
+			t.Check(Bend.LoadText(Text, "bend", E), "the network with a corner loads", E);
+			Bend.BuildIndex();
+		}
+		const Chain Cb = MakeChain(Walk(Bend, 0, 0, 2000.0), nullptr);
+		const XYChain Gb(Cb);
+		t.Check(TurnDeg(Gb, 250.0) < 1.0, "far from the corner a road turns nothing", D(TurnDeg(Gb, 250.0)));
+		t.Check(TurnDeg(Gb, 500.0) > 80.0 && TurnDeg(Gb, 500.0) <= 90.0 + 1e-9, "at a 90 degree corner the turn over 40 m is about 90 degrees", D(TurnDeg(Gb, 500.0)));
+		// the chain carries the road number and class of every sample; the junction centre put in front has none
+		const Pt3 Jc{ 0, 0, 0 };
+		const Chain Cj = MakeChain(Pieces, &Jc);
+		t.Check(Cj.Uid.front() == -1 && Cj.Uid.back() == 1 && Cj.Cls.back() == 0, "chain samples carry the road uid and class, the front point none");
+		Net Tn;
+		{
+			Scene S = Base();
+			std::string Text = S.NetJson(), E;
+			Tn.LoadText(Text, "t", E);
+			Tn.BuildIndex();
+		}
+		t.Check(JunctionSize(Tn, 0) == 3.0 + 3.0 + 1.0, "the T junction of two NH and an MDR weighs 3 + 3 + 1", D(JunctionSize(Tn, 0)));
+		// the touching ends: two NH roads whose ends are 1.5 m apart and no junction between them are walked as one
+		Net Touch;
+		{
+			Scene S;
+			S.Line(1, 0, 7.2, 0, 0, 300, 0, "NH 9");
+			S.Line(2, 0, 7.2, 301.5, 0, 700, 0, "NH 9");
+			S.Line(3, 0, 7.2, -400, 0, 0, 0, "NH 9");
+			S.Junction(0, 0, { { 1, 0 }, { 3, 1 } });
+			std::string Text = S.NetJson(), E;
+			Touch.LoadText(Text, "touch", E);
+			Touch.BuildIndex();
+		}
+		const EndIndex Ends(Touch);
+		const int Ri = Touch.RoadOfUid(1);
+		Arm A; A.Uid = 1; A.Idx = Ri; A.Side = 0;
+		const std::vector<Piece> Ext = ExtendedWalk(Touch, Ends, A, 600.0);
+		bool Joined = false;
+		for (const Piece& Pc : Ext) if (Pc.Uid == 2) Joined = true;
+		t.Check(Joined, "a road end 1.5 m from the end of the chain continues it (no junction between them)");
+		Scene Far;
+		Far.Line(1, 0, 7.2, 0, 0, 300, 0, "NH 9");
+		Far.Line(2, 0, 7.2, 306.0, 0, 700, 0, "NH 9");
+		Net Apart;
+		{ std::string Text = Far.NetJson(), E; Apart.LoadText(Text, "far", E); Apart.BuildIndex(); }
+		const EndIndex Ends2(Apart);
+		Arm A2; A2.Uid = 1; A2.Idx = Apart.RoadOfUid(1); A2.Side = 0;
+		bool Joined2 = false;
+		for (const Piece& Pc : ExtendedWalk(Apart, Ends2, A2, 600.0)) if (Pc.Uid == 2) Joined2 = true;
+		t.Check(!Joined2, "a road end 6 m away does not");
+	}
+
+	// ---------------------------------------------------------------- the stage on a small map
+	struct GOut
+	{
+		bool Ok = false;
+		GantryResult Res;
+		std::string Dir, Log, Error;
+		JValue Manifest;
+		bool Have = false;
+		int Count() const { const JValue* G = Have ? Manifest.Get("gantries") : nullptr; return G ? static_cast<int>(G->A.size()) : -1; }
+	};
+
+	/** The base map with the cities the gantry stage looks for (importance 1, in its list of cities). */
+	Scene GantryBase()
+	{
+		Scene S;
+		S.Line(1, 0, 7.2, -1500, 0, 0, 0, "NH 9");
+		S.Line(2, 0, 7.2, 0, 0, 1500, 0, "NH 9");
+		S.Line(3, 2, 6.0, 0, 0, 0, -1200);
+		S.Junction(0, 0, { { 1, 1 }, { 2, 0 }, { 3, 0 } });
+		S.Place(101, "Haldwani", "city", 1400, 12, 100000);
+		S.Place(102, "Rudrapur", "city", -1400, 12, 90000);
+		S.Place(103, "Almora", "city", 6, -1100, 60000);
+		return S;
+	}
+
+	/** Makes the signs of the scene, then the gantries; SignsJson (when not empty) replaces the manifest of the signs. */
+	GOut RunGantryScene(T& t, const std::string& Case, const Scene& S, const std::function<void(GantryOptions&)>& Tweak = nullptr, const std::string& SignsJson = std::string(), bool RunSigns = true)
+	{
+		GOut R;
+		const fs::path Dir = fs::path(t.Tmp) / Case;
+		if (RunSigns)
+		{
+			Out Signs = RunScene(t, Case, S);        // wipes the folder, writes the scene, plans the signs into <case>/out
+			if (!Signs.Ok) { R.Log = "the sign stage failed: " + Signs.Error; return R; }
+		}
+		else
+		{
+			std::error_code Ec; fs::remove_all(Dir, Ec); fs::create_directories(Dir / "osm", Ec);
+			WriteText(Dir / "net_prepared.json", S.NetJson());
+			WriteText(Dir / "osm" / "places.json", S.PlacesJson());
+		}
+		GantryOptions Go;
+		Go.Base = OptionsFor(t, Case, S);
+		Go.Base.OutDir = (Dir / "gout").string();
+		Go.Base.HindiCacheFile = (Dir / "gout" / "hindi_cache.json").string();
+		Go.ManifestFile = (Dir / "signs_for_gantries.json").string();
+		Go.GantryKitDir = (fs::path(t.Root) / "Data/Furniture/GantryKit").string();
+		Go.NoBuildings = true;
+		if (SignsJson.empty()) { std::string Text; ReadFile((Dir / "out" / "signs_manifest.json").string(), Text); WriteText(Dir / "signs_for_gantries.json", Text.empty() ? std::string("{\"signs\": []}") : Text); }
+		else WriteText(Dir / "signs_for_gantries.json", SignsJson);
+		if (Tweak) Tweak(Go);
+		R.Dir = Go.Base.OutDir;
+		R.Ok = HtsSigns::RunGantries(Go, R.Res, [&](const std::string& L) { R.Log += L + "\n"; });
+		R.Error = R.Res.Error;
+		std::string Text, E;
+		if (ReadFile((fs::path(R.Dir) / "gantry_manifest.json").string(), Text)) R.Have = ParseJson(Text.data(), Text.size(), R.Manifest, E);
+		return R;
+	}
+
+	bool GJsonFilesValid(const GOut& R, std::string& Bad)
+	{
+		for (const char* F : { "gantry_manifest.json", "gantry_instances.json", "gantry_hindi_words.json", "gantry_kit_spec.json", "gantry_report.json", "gantry_audit.json" })
+		{
+			std::string Text, E;
+			JValue V;
+			if (!ReadFile((fs::path(R.Dir) / F).string(), Text) || !ParseJson(Text.data(), Text.size(), V, E)) { Bad = F; return false; }
+		}
+		return true;
+	}
+
+	SIGN_TEST(integration_gantry_base_map)
+	{
+		const Scene S = GantryBase();
+		const GOut R = RunGantryScene(t, "g_base", S);
+		t.Check(R.Ok, "the stage runs", R.Error + R.Log.substr(0, 300));
+		t.Check(R.Count() >= 1, "the NH approaches of the T junction near a city get a gantry", std::to_string(R.Count()));
+		std::string Bad;
+		t.Check(GJsonFilesValid(R, Bad), "every output file is valid JSON", Bad);
+		t.Check(R.Res.AuditCritical == 0 && R.Res.AuditFailed == 0, "the acceptance tests GT01-GT08 pass on the result", std::to_string(R.Res.AuditFailed));
+		t.Check(R.Res.MissingMeshes.empty(), "every mesh the gantries use exists as an FBX", R.Res.MissingMeshes.empty() ? std::string() : R.Res.MissingMeshes[0]);
+		bool Ok = true;
+		if (const JValue* Gs = R.Manifest.Get("gantries"))
+			for (const JValue& G : Gs->A)
+			{
+				const double B = G.Num("before_m", 0.0);
+				if (B < 150.0 || B > 260.0 + 1e-6) Ok = false;
+				if (G.Num("span", 0.0) < 16.0 || G.Num("clear_road_m", 0.0) < 5.5) Ok = false;
+				if (!G.Get("legs") || G.Get("legs")->Size() != 2) Ok = false;
+			}
+		t.Check(Ok, "every gantry stands 150-260 m before its junction, spans the road and clears it by 5.5 m, with two legs");
+	}
+
+	// BREAK: the gantry stage on an empty network, with no signs list in the manifest, a garbage manifest, no manifest.
+	SIGN_TEST(break_gantry_empty_and_bad_manifest)
+	{
+		const Scene Empty;
+		GOut R = RunGantryScene(t, "g_empty", Empty);
+		t.Check(R.Ok && R.Count() == 0, "an empty network: 0 gantries, no crash", R.Log.substr(0, 200));
+		std::string Bad;
+		t.Check(GJsonFilesValid(R, Bad), "the files of an empty run are valid JSON", Bad);
+		const Scene S = GantryBase();
+		R = RunGantryScene(t, "g_no_signs_key", S, nullptr, "{}");
+		t.Check(!R.Ok && !R.Res.Error.empty(), "a manifest without a signs list is an error", R.Res.Error);
+		R = RunGantryScene(t, "g_garbage_manifest", S, nullptr, "[[[ not json");
+		t.Check(!R.Ok && !R.Res.Error.empty(), "a manifest that is not JSON is an error", R.Res.Error);
+		R = RunGantryScene(t, "g_signs_not_list", S, nullptr, "{\"signs\": 5}");
+		t.Check(!R.Ok && !R.Res.Error.empty(), "a signs member that is not a list is an error", R.Res.Error);
+		R = RunGantryScene(t, "g_odd_signs", S, nullptr, "{\"signs\": [{}, {\"x\": 1e300, \"y\": -1e300, \"type\": \"dir\"}, 7, \"a\", null, {\"type\": \"dir\", \"junction\": -5, \"road\": 1e30}]}");
+		t.Check(R.Ok, "signs with missing, huge or no fields: the stage runs", R.Error + R.Res.Error);
+		GantryOptions Go;
+		Go.Base = OptionsFor(t, "g_no_manifest_file", S);
+		Go.Base.OutDir = (fs::path(t.Tmp) / "g_no_manifest_file" / "gout").string();
+		Go.ManifestFile = (fs::path(t.Tmp) / "g_no_manifest_file" / "nope.json").string();
+		GantryResult Res;
+		t.Check(!HtsSigns::RunGantries(Go, Res, nullptr) && !Res.Error.empty(), "a manifest file that does not exist is an error", Res.Error);
+	}
+
+	// BREAK: roadside signs along the whole approach (every 10 m on the verge): no spot keeps 15 m from every sign, so no gantry. The stage says why and writes valid empty files.
+	SIGN_TEST(break_gantry_signs_everywhere)
+	{
+		const Scene S = GantryBase();
+		std::string Json = "{\"signs\": [";
+		bool First = true;
+		for (int X = -700; X <= 700; X += 10) { if (!First) Json += ", "; First = false; Json += "{\"type\": \"town\", \"x\": " + std::to_string(X) + ", \"y\": -11, \"w\": 3.2}"; }
+		Json += "]}";
+		const GOut R = RunGantryScene(t, "g_signs_everywhere", S, nullptr, Json);
+		t.Check(R.Ok, "the stage runs", R.Error + R.Res.Error);
+		t.Check(R.Count() == 0, "no gantry where signs stand every 10 m along the verge", std::to_string(R.Count()));
+		std::string Rep;
+		ReadFile(R.Dir + "/gantry_report.json", Rep);
+		t.Check(Rep.find("other sign within 15 m") != std::string::npos, "the report names the reason: other sign within 15 m");
+		std::string Inst;
+		ReadFile(R.Dir + "/gantry_instances.json", Inst);
+		t.Check(Inst == "{}", "gantry_instances.json is an empty object", Inst.substr(0, 30));
+	}
+
+	// BREAK: the NH is a tunnel; the NH is a bridge deck for 360 m before the junction (no gantry on it, none within 12 m of it).
+	SIGN_TEST(break_gantry_tunnel_and_deck)
+	{
+		Scene Tun = GantryBase();
+		Tun.Roads[0].Tunnel = true; Tun.Roads[1].Tunnel = true;
+		GOut R = RunGantryScene(t, "g_tunnel", Tun);
+		t.Check(R.Ok && R.Count() == 0, "a tunnel carries no gantry", std::to_string(R.Count()));
+		Scene S;
+		S.Line(1, 0, 7.2, -1500, 0, -420, 0, "NH 9");
+		S.Line(4, 0, 7.2, -420, 0, -60, 0, "NH 9", true, false);
+		S.Line(5, 0, 7.2, -60, 0, 0, 0, "NH 9");
+		S.Line(2, 0, 7.2, 0, 0, 1500, 0, "NH 9");
+		S.Line(3, 2, 6.0, 0, 0, 0, -1200);
+		S.Junction(-420, 0, { { 1, 1 }, { 4, 0 } });
+		S.Junction(-60, 0, { { 4, 1 }, { 5, 0 } });
+		S.Junction(0, 0, { { 5, 1 }, { 2, 0 }, { 3, 0 } });
+		S.Place(101, "Haldwani", "city", 1400, 12, 100000);
+		S.Place(102, "Rudrapur", "city", -1400, 12, 90000);
+		S.Place(103, "Almora", "city", 6, -1100, 60000);
+		R = RunGantryScene(t, "g_deck", S);
+		t.Check(R.Ok, "the stage runs", R.Error + R.Res.Error);
+		bool Near = false;
+		if (const JValue* Gs = R.Manifest.Get("gantries")) for (const JValue& G : Gs->A) { const double X = G.Num("x", 0.0); if (X > -432.0 && X < -48.0) Near = true; }
+		t.Check(!Near, "no gantry on the deck or within 12 m of it");
+		t.Check(R.Res.AuditCritical == 0, "the audit is clean", std::to_string(R.Res.AuditCritical));
+	}
+
+	// BREAK: 100 % unplaced (saw-tooth ground: the legs never stand on level ground), invalid options, a missing gantry kit, a garbage villages file.
+	SIGN_TEST(break_gantry_unplaced_options_kit)
+	{
+		Scene Saw = GantryBase();
+		Saw.Ground = [](double X, double Y) { return 100.0 + 6.0 * std::sin(X * 1.7) + 6.0 * std::cos(Y * 2.3); };
+		GOut R = RunGantryScene(t, "g_sawtooth", Saw);
+		t.Check(R.Ok && R.Count() == 0, "saw-tooth ground: 0 gantries, the stage says so", R.Error + std::to_string(R.Count()));
+		std::string Bad;
+		t.Check(GJsonFilesValid(R, Bad), "the files are valid JSON", Bad);
+		const Scene S = GantryBase();
+		struct Case { const char* What; std::function<void(GantryOptions&)> Tweak; };
+		const Case Cases[] = {
+			{ "Spacing 0", [](GantryOptions& G) { G.Spacing = 0.0; } }, { "Spacing -5", [](GantryOptions& G) { G.Spacing = -5.0; } }, { "K 0", [](GantryOptions& G) { G.K = 0.0; } },
+			{ "Radius 0", [](GantryOptions& G) { G.Radius = 0.0; } }, { "RadiusOther -1", [](GantryOptions& G) { G.RadiusOther = -1.0; } }, { "Max -1", [](GantryOptions& G) { G.Max = -1; } },
+			{ "PerCity -1", [](GantryOptions& G) { G.PerCity = -1; } },
+		};
+		int K = 0;
+		for (const Case& C : Cases)
+		{
+			R = RunGantryScene(t, "g_bad_option_" + std::to_string(K++), S, C.Tweak);
+			t.Check(!R.Ok && !R.Res.Error.empty(), std::string("option ") + C.What + " is refused with a text", R.Res.Error);
+		}
+		R = RunGantryScene(t, "g_no_gantry_kit", S, [&](GantryOptions& G) { G.GantryKitDir = (fs::path(t.Tmp) / "no_such_gantry_kit").string(); });
+		t.Check(R.Ok && !R.Res.MissingMeshes.empty(), "a missing gantry kit: the run goes on and lists the meshes the import would miss", std::to_string(R.Res.MissingMeshes.size()));
+		R = RunGantryScene(t, "g_garbage_villages", S, [&](GantryOptions& G) { G.NoBuildings = false; G.VillagesFile = (fs::path(t.Tmp) / "g_garbage_villages" / "villages.json").string(); WriteText(G.VillagesFile, "{{{ garbage"); });
+		t.Check(R.Ok && R.Count() >= 1, "a villages file that is not JSON is ignored", R.Error + R.Res.Error);
+		R = RunGantryScene(t, "g_max_zero", S, [](GantryOptions& G) { G.Max = 0; });
+		t.Check(R.Ok && R.Count() == 0, "Max 0: no gantry, no crash", std::to_string(R.Count()));
+	}
+
+	// BREAK: a house where the gantry wants its leg: the legs keep 7 m from every house centre, so the gantry moves or does not come.
+	std::vector<std::array<double, 2>> LegsOf(const GOut& R)
+	{
+		std::vector<std::array<double, 2>> L;
+		if (const JValue* Gs = R.Have ? R.Manifest.Get("gantries") : nullptr)
+			for (const JValue& G : Gs->A)
+				if (const JValue* Lg = G.Get("legs"))
+					if (Lg->K == JValue::Kind::Mat) for (size_t I = 0; I < Lg->Size(); ++I) L.push_back({ Lg->V[I * static_cast<size_t>(Lg->Stride)], Lg->V[I * static_cast<size_t>(Lg->Stride) + 1] });
+		return L;
+	}
+
+	SIGN_TEST(break_gantry_houses_in_the_way)
+	{
+		const Scene S = GantryBase();
+		const GOut Free = RunGantryScene(t, "g_no_houses", S);
+		t.Check(Free.Ok && Free.Count() >= 1, "without houses the gantries come", std::to_string(Free.Count()));
+		const std::vector<std::array<double, 2>> Spots = LegsOf(Free);
+		std::string V = "{\"House\": [";
+		for (size_t I = 0; I < Spots.size(); ++I) { if (I) V += ", "; V += "[" + D(Spots[I][0]) + ", " + D(Spots[I][1]) + ", 100, 0, 1, 1, 1]"; }
+		V += "]}";
+		const GOut Houses = RunGantryScene(t, "g_houses", S, [&](GantryOptions& G) { G.NoBuildings = false; G.VillagesFile = (fs::path(t.Tmp) / "g_houses" / "villages.json").string(); WriteText(G.VillagesFile, V); });
+		t.Check(Houses.Ok, "the stage runs with houses", Houses.Error + Houses.Res.Error);
+		bool OnHouse = false;
+		for (const auto& L : LegsOf(Houses)) for (const auto& H : Spots) if (std::hypot(L[0] - H[0], L[1] - H[1]) < 7.0) OnHouse = true;
+		t.Check(Houses.Count() >= 1, "the gantries come somewhere else (stations are 2 m apart, the range is 110 m)", std::to_string(Houses.Count()));
+		t.Check(!OnHouse, "no leg stands within 7 m of a house centre");
+		t.Check(Houses.Res.AuditCritical == 0, "the audit is clean", std::to_string(Houses.Res.AuditCritical));
+	}
+
+	// BREAK: the same stage twice and four at once: identical output. The gantries of a network that changed after they were made: the audit has to see it (the roads moved 30 m, the junction gone).
+	SIGN_TEST(break_gantry_twice_parallel_and_stale)
+	{
+		const Scene S = GantryBase();
+		const GOut A = RunGantryScene(t, "g_twice_a", S);
+		const GOut B = RunGantryScene(t, "g_twice_b", S);
+		t.Check(A.Ok && B.Ok && A.Count() >= 1, "both runs finish with gantries", std::to_string(A.Count()));
+		for (const char* F : { "gantry_instances.json", "gantry_hindi_words.json", "gantry_kit_spec.json" }) t.Check(SameFile(A.Dir + "/" + F, B.Dir + "/" + F), std::string(F) + " is identical");
+		std::string MA, MB;
+		ReadFile(A.Dir + "/gantry_manifest.json", MA); ReadFile(B.Dir + "/gantry_manifest.json", MB);
+		auto Strip = [](std::string S2) { for (const char* Key : { "\"generated\"", "\"net\"", "\"ground\"" }) { const size_t P = S2.find(Key); if (P != std::string::npos) { const size_t Q = S2.find('\n', P); S2.erase(P, Q - P); } } return S2; };
+		t.Check(!MA.empty() && Strip(MA) == Strip(MB), "gantry_manifest.json is identical apart from the time stamp and the paths");
+		std::vector<std::thread> Th;
+		std::vector<GOut> Outs(3);
+		for (int K = 0; K < 3; ++K)
+		{
+			const std::string Case = "g_par_" + std::to_string(K);
+			const fs::path Dir = fs::path(t.Tmp) / Case;
+			std::error_code Ec; fs::remove_all(Dir, Ec); fs::create_directories(Dir / "osm", Ec);
+			WriteText(Dir / "net_prepared.json", S.NetJson());
+			WriteText(Dir / "osm" / "places.json", S.PlacesJson());
+			std::string Text;
+			ReadFile(A.Dir + "/../signs_for_gantries.json", Text);
+			WriteText(Dir / "signs_for_gantries.json", Text);
+		}
+		for (int K = 0; K < 3; ++K)
+			Th.emplace_back([&, K]()
+			{
+				const std::string Case = "g_par_" + std::to_string(K);
+				GantryOptions Go;
+				Go.Base = OptionsFor(t, Case, S);
+				Go.Base.OutDir = (fs::path(t.Tmp) / Case / "gout").string();
+				Go.ManifestFile = (fs::path(t.Tmp) / Case / "signs_for_gantries.json").string();
+				Go.GantryKitDir = (fs::path(t.Root) / "Data/Furniture/GantryKit").string();
+				Go.NoBuildings = true;
+				Outs[static_cast<size_t>(K)].Ok = HtsSigns::RunGantries(Go, Outs[static_cast<size_t>(K)].Res, nullptr);
+				Outs[static_cast<size_t>(K)].Dir = Go.Base.OutDir;
+			});
+		for (std::thread& X : Th) X.join();
+		for (int K = 0; K < 3; ++K) t.Check(Outs[static_cast<size_t>(K)].Ok && SameFile(Outs[static_cast<size_t>(K)].Dir + "/gantry_instances.json", A.Dir + "/gantry_instances.json"), "the gantry run in thread " + std::to_string(K) + " equals the serial run");
+		// the roads moved 30 m north after the gantries were made
+		Scene Moved = S;
+		for (FRoad& R : Moved.Roads) for (auto& P : R.Pts) P[1] -= 30.0;
+		for (FJunction& J : Moved.Junctions) J.Y -= 30.0;
+		const fs::path MovedDir = fs::path(t.Tmp) / "g_stale";
+		std::error_code Ec; fs::remove_all(MovedDir, Ec); fs::create_directories(MovedDir / "osm", Ec);
+		WriteText(MovedDir / "net_prepared.json", Moved.NetJson());
+		WriteText(MovedDir / "osm" / "places.json", Moved.PlacesJson());
+		GantryOptions Go;
+		Go.Base = OptionsFor(t, "g_stale", Moved);
+		Go.ManifestFile = (fs::path(t.Tmp) / "g_twice_a" / "signs_for_gantries.json").string();
+		Go.GantryKitDir = (fs::path(t.Root) / "Data/Furniture/GantryKit").string();
+		Go.NoBuildings = true;
+		AuditReport Stale;
+		t.Check(HtsSigns::AuditGantries(Go, A.Dir + "/gantry_manifest.json", Stale, nullptr), "the audit of the old gantries on the moved network runs");
+		t.Check(Stale.CriticalFailed() >= 1, "the audit fails on gantries made for roads that moved", AuditTable(Stale).substr(0, 500));
+		bool GT06 = false, GT01 = false;
+		for (const AuditTest& T2 : Stale.Tests) { if (T2.Id == "GT06" && !T2.Pass) GT06 = true; if ((T2.Id == "GT01" || T2.Id == "GT03") && !T2.Pass) GT01 = true; }
+		t.Check(GT06 && GT01, "GT06 (a rule of the placer) and GT03 (the road is not under the gantry any more) see it");
+		// and a network without the junction at all
+		Scene NoJ = S;
+		NoJ.Junctions.clear();
+		const fs::path NoDir = fs::path(t.Tmp) / "g_stale2";
+		fs::remove_all(NoDir, Ec); fs::create_directories(NoDir / "osm", Ec);
+		WriteText(NoDir / "net_prepared.json", NoJ.NetJson());
+		WriteText(NoDir / "osm" / "places.json", NoJ.PlacesJson());
+		GantryOptions Go2 = Go;
+		Go2.Base = OptionsFor(t, "g_stale2", NoJ);
+		AuditReport Stale2;
+		t.Check(HtsSigns::AuditGantries(Go2, A.Dir + "/gantry_manifest.json", Stale2, nullptr), "the audit on a network without the junction runs");
+		t.Check(Stale2.CriticalFailed() >= 1, "and fails (the junction it announces is gone)", AuditTable(Stale2).substr(0, 300));
+	}
+
+	// BREAK: the gantry stage with UTF-8 file names (spaces, non-ASCII letters) for the output folder.
+	SIGN_TEST(break_gantry_unicode_path)
+	{
+		const Scene S = GantryBase();
+		const std::string Odd = "G\xC3\xA4ntry Ordner \xC3\xBC";
+		const GOut R = RunGantryScene(t, "g_unicode", S, [&](GantryOptions& G)
+		{
+			const fs::path Dir = fs::path(t.Tmp) / "g_unicode";
+			G.Base.OutDir = Utf8Of(Dir) + "/" + Odd;
+			G.Base.HindiCacheFile = G.Base.OutDir + "/hindi_cache.json";
+		});
+		t.Check(R.Ok, "an output folder with spaces and non-ASCII letters", R.Error + R.Res.Error);
+		std::string Text;
+		t.Check(ReadFile(Utf8Of(fs::path(t.Tmp) / "g_unicode") + "/" + Odd + "/gantry_manifest.json", Text) && !Text.empty(), "the manifest is where the UTF-8 name says");
+		const fs::path Real = fs::path(t.Tmp) / "g_unicode" / fs::path(std::u8string(reinterpret_cast<const char8_t*>(Odd.data()), Odd.size()));
+		std::error_code Ec;
+		t.Check(fs::exists(Real / "gantry_instances.json", Ec), "the folder has its real (wide) name");
+	}
+
+	SIGN_TEST(unit_to_int)
+	{
+		t.Check(ToInt64(5.9) == 5 && ToInt64(-3.2) == -3 && ToInt64(1e300) == -1 && ToInt64(-1e300) == -1 && ToInt64(std::nan("")) == -1 && ToInt64(9.1e15) == -1, "ToInt64 truncates and refuses what does not fit");
+		t.Check(ToInt(5.9) == 5 && ToInt(2.5e9) == -1 && ToInt(std::nan("")) == -1 && ToInt(-7.0) == -7, "ToInt truncates and refuses what does not fit");
+	}
+
+	// BREAK: numbers in a manifest that no integer can hold (road 1e300, junction 1e300, place 1e300, an arm [1e300, NaN-like]): the audits read them as "no such road", they do not cast them blindly.
+	SIGN_TEST(break_huge_numbers_in_manifests)
+	{
+		const Scene S = Base();
+		const Out R = RunScene(t, "huge_numbers", S);
+		const fs::path F = fs::path(t.Tmp) / "huge_numbers" / "huge.json";
+		WriteText(F, "{\"signs\": [{\"type\": \"dir\", \"x\": 5, \"y\": 5, \"z\": 100, \"road\": 1e300, \"junction\": 1e300, \"before_m\": 1e300, \"lateral_m\": 1e300, \"dests\": [{\"place\": 1e300, \"exit\": [1e300, 1e300], \"arrow\": \"U\"}]}, {\"type\": \"town\", \"road\": -1e300, \"x\": 1e300, \"y\": 1e300}]}");
+		AuditReport A;
+		t.Check(HtsSigns::Audit(OptionsFor(t, "huge_numbers", S), F.string(), A, nullptr), "the sign audit reads a manifest with huge numbers");
+		t.Check(A.CriticalFailed() >= 1, "and reports the signs that name no road (SG06)", AuditTable(A).substr(0, 200));
+		(void)R;
 	}
 
 	// ================================================================================ runner

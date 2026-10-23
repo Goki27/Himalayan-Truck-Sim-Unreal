@@ -106,7 +106,7 @@ namespace HtsSigns
 		Log("network: " + std::to_string(N.Roads.size()) + " roads, " + std::to_string(N.J.size()) + " junctions, " + std::to_string(N.Free.size()) + " free ends");
 		int Missing = 0;
 		for (const Road& R : N.Roads) if (R.Cls <= 1 && R.Ref.empty()) ++Missing;
-		if (Missing) MatchRefs(Opt, C.Rg, N, Log);
+		if (Missing && Opt.MatchRefs) HtsSigns::MatchRefs(Opt, C.Rg, N, Log);
 		int Miss0 = 0;
 		const int Miss1 = N.InheritRefs(Miss0);
 		Log("NH/SH pieces without a ref: " + std::to_string(Miss0) + " -> " + std::to_string(Miss1) + " after inheriting from neighbours");
@@ -161,6 +161,7 @@ namespace HtsSigns
 		std::vector<std::pair<std::string, std::string>> Texts;
 		std::unordered_map<std::string, size_t> TextAt;
 		std::vector<std::string> HindiOrder;
+		std::unordered_set<std::string> Shaped;
 		if (Opt.Hindi)
 		{
 			for (const Att& A : At)
@@ -191,22 +192,9 @@ namespace HtsSigns
 				if (!Wd) continue;
 				++Have;
 				HindiOrder.push_back(T.first);
-				double Mn = kInf, Mx = -kInf;
-				bool Any = false;
-				auto Scan = [&](const JValue& L)
-				{
-					if (L.K != JValue::Kind::Mat) return;
-					for (size_t I = 0; I < L.Size(); ++I) { const double X = L.V[I * static_cast<size_t>(L.Stride)]; Mn = std::min(Mn, X); Mx = std::max(Mx, X); Any = true; }
-				};
-				if (const JValue* Loops = Wd->Get("loops"))
-				{
-					if (Loops->K == JValue::Kind::Mat) Scan(*Loops);
-					else for (const JValue& L : Loops->A) Scan(L);
-				}
 				KitWord Kw;
-				Kw.Mesh = "SM_HTS_SignWord_hi_" + T.first;
-				Kw.InkL = Any ? RoundN(Mn / 100.0, 4) : 0.0; Kw.InkR = Any ? RoundN(Mx / 100.0, 4) : 0.0;
-				K.Words[T.first] = Kw;
+				KitWordFromCache(T.first, *Wd, Kw);
+				K.Words[T.first] = Kw; Shaped.insert(T.first);
 			}
 			Log("Hindi words shaped: " + std::to_string(Have) + " of " + std::to_string(Texts.size()));
 		}
@@ -215,7 +203,7 @@ namespace HtsSigns
 			const Place& P = Cand[static_cast<size_t>(A.Pi)];
 			if (P.Hi.empty() || !Opt.Hindi) continue;
 			const std::string Key = HindiKey(P.Name, P.Hi);
-			if (K.Words.count(Key)) A.HiKey = Key;
+			if (Shaped.count(Key)) A.HiKey = Key;           // only words that came out of the cache / shaping of this run (the kit's older words are in K.Words too)
 		}
 		Placer Pl(N, G, W);
 		Pl.SetMouthClear(Opt.MouthClear);

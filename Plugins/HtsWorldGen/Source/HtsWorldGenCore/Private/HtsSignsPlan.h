@@ -6,7 +6,9 @@
 #include "HtsSigns.h"
 #include "HtsSignsGraph.h"
 #include "HtsSignsInput.h"
+#include "HtsSignsKit.h"
 #include "HtsSignsNet.h"
+#include "HtsSignsText.h"
 
 #include <algorithm>
 #include <array>
@@ -319,6 +321,26 @@ namespace HtsSigns
 		return true;
 	}
 
+	/** The kit entry of a Hindi word from the outline cache (word_entry of the reference): the mesh name and the ink extent along the board (px at em 100 -> m, 4 decimals). */
+	inline bool KitWordFromCache(const std::string& Key, const JValue& W, KitWord& Out)
+	{
+		double Mn = std::numeric_limits<double>::infinity(), Mx = -std::numeric_limits<double>::infinity();
+		bool Any = false;
+		auto Scan = [&](const JValue& L)
+		{
+			if (L.K != JValue::Kind::Mat) return;
+			for (size_t I = 0; I < L.Size(); ++I) { const double X = L.V[I * static_cast<size_t>(L.Stride)]; Mn = std::min(Mn, X); Mx = std::max(Mx, X); Any = true; }
+		};
+		if (const JValue* Loops = W.Get("loops"))
+		{
+			if (Loops->K == JValue::Kind::Mat) Scan(*Loops);
+			else for (const JValue& L : Loops->A) Scan(L);
+		}
+		Out.Mesh = "SM_HTS_SignWord_hi_" + Key;
+		Out.InkL = Any ? RoundN(Mn / 100.0, 4) : 0.0; Out.InkR = Any ? RoundN(Mx / 100.0, 4) : 0.0;
+		return true;
+	}
+
 	/** Everything the sign stage reads, loaded once: region, places on the network, network (with refs and bridged free ends), ground and water. */
 	struct Context
 	{
@@ -337,6 +359,8 @@ namespace HtsSigns
 
 	struct JValue;
 	class RoadGraphIndex;
+	/** The acceptance tests GT01-GT08 of a gantry manifest document (HtsSignsGantryAudit.cpp). Obstacles: building centres (legs keep 7 m from them), null: none. */
+	void AuditGantriesDoc(const Context& C, Planner& Pn, const JValue& SignsDoc, const JValue& GantryDoc, const std::vector<std::array<double, 2>>* Obstacles, double BetweenR, double Spacing, AuditReport& R);
 	/** The acceptance tests SG01-SG10 of a manifest document (HtsSignsAudit.cpp); Pn is built on C.At. With a lane graph SG11 as well. */
 	void AuditSigns(const Context& C, Planner& Pn, const JValue& Manifest, AuditReport& Out, const RoadGraphIndex* Graph = nullptr);
 }
