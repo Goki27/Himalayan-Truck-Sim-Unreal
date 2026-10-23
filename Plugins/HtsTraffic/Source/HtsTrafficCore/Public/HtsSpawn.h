@@ -1,0 +1,128 @@
+#pragma once
+
+// SpawnPlanner: keeps the right number of vehicles around the observers (the player's vehicle, a photo camera), by road class, time of day and quality level.
+//   rings   : a vehicle is put on a road between RingInner and the outer radius of the far tier from every observer, never where an observer can see it, and
+//             taken out again only when it is beyond the outer radius (plus a margin) of every observer and out of sight;
+//   tiers   : near (A), mid (B) and far (C) by the distance to the nearest observer; each tier has its radius, its most vehicles and its clock (section 7.4 and
+//             11 of Docs/TRAFFIC_SYSTEM.md); a tier that is full takes no new vehicle;
+//   density : vehicles per kilometre of road by road class (both directions), times the quality level's scale, times the night factor at night;
+//   rate    : at most Profile.SpawnsPerSecond spawns (and as many removals) per second, so nothing pops in a crowd; Prefill puts the whole population in at once
+//             (start of the game, a teleport);
+//   replay  : every random choice comes from the planner's own seeded generator, in a fixed order: the same seed and the same observers give the same spawns.
+// The vehicles themselves are made and removed through the TrafficWorld; what the observers can see comes from the caller (IsVisible).
+// Plain C++, no engine types.
+
+#include "HtsWorld.h"
+
+#include <functional>
+
+namespace Hts
+{
+	enum class QualityLevel { Low, Medium, High, Epic };
+	/** Simulation tier by distance: near = full driver, mid = coarser clock, far = one-dimensional flow (the engine layer drives the clocks; the planner counts). */
+	enum class SimTier { Near = 0, Mid = 1, Far = 2 };
+
+	struct SpawnProfile
+	{
+		double Radius[3] = { 250.0, 1200.0, 4000.0 };   // outer radius of tier A, B, C, metres
+		int MaxVehicles[3] = { 28, 100, 200 };          // most vehicles in tier A, B, C
+		double ClockHz[3] = { 30.0, 10.0, 2.0 };        // how often a vehicle of the tier decides
+		double DensityScale = 1.0;                      // on the vehicles-per-kilometre table
+		double SpawnsPerSecond = 6.0;                   // most spawns, and most removals, per second
+	};
+
+	/** The numbers of section 11 of the plan for a quality level. */
+	SpawnProfile ProfileFor(QualityLevel Level);
+
+	struct SpawnObserver
+	{
+		Vec2 Position;
+		Vec2 Velocity;
+	};
+
+	struct SpawnParams
+	{
+		SpawnProfile Profile = ProfileFor(QualityLevel::High);
+		uint64_t Seed = 1;
+		/** No vehicle is put nearer than this to an observer (metres); Prefill uses PrefillInner. */
+		double RingInner = 150.0;
+		double PrefillInner = 60.0;
+		/** A vehicle is taken out only when it is farther than the far tier's radius plus this from every observer. */
+		double DespawnMargin = 80.0;
+		/** Vehicles per kilometre of road, both directions, at density scale 1 in daytime: NH, SH, MDR, ODR, VIL, TRK (a hill NH carries 40-120 vehicles an hour a way off peak at 25-35 km/h). */
+		double VehiclesPerKm[6] = { 8.0, 5.0, 3.0, 1.5, 0.5, 0.1 };
+		bool bNight = false;
+		double NightFactor = 0.35;
+		/** Road shorter than this (metres) takes no vehicle; the road is sampled every SampleSpacing metres. */
+		double MinRoadLength = 30.0;
+		double SampleSpacing = 40.0;
+		/** A new vehicle drives at this share of the speed limit (the lane flow), at most 16 m/s. */
+		double FlowSpeedShare = 0.7;
+		/** The planner looks at the world this often (seconds); the credit for spawns and removals accumulates in between. */
+		double PlanInterval = 0.5;
+		int MaxTriesPerSpawn = 12;
+		/** Spawn events kept for tests and the inspector. */
+		size_t LogLimit = 2000;
+		/** Each tier's cap (SpawnProfile::MaxVehicles) times this, 0..1: the caller sets it from a BudgetGovernor (see HtsBudget.h) to trim the population under
+		 *  load, farthest tier first. 1.0 = the quality level's own cap, unchanged. */
+		double TierScale[3] = { 1.0, 1.0, 1.0 };
+	};
+
+	struct SpawnEvent
+	{
+		double Time = 0.0;
+		int VehicleId = -1;
+		int Road = -1;
+		int Dir = 1;
+		double S = 0.0;
+		double Speed = 0.0;
+		double NearestObserver = 0.0; // metres
+		SimTier Tier = SimTier::Far;
+	};
+
+	struct SpawnStats
+	{
+		int Spawned = 0, Removed = 0;
+		int Refused = 0;           // a place was found and the world said no (not free)
+		int TierCount[3] = { 0, 0, 0 };   // vehicles per tier at the last planning pass
+		int TierTarget[3] = { 0, 0, 0 };  // what the density asks for there, capped by the tier's most
+	};
+
+	class SpawnPlanner
+	{
+	public:
+		SpawnParams Params;
+		std::vector<SpawnEvent> Log;
+
+		void Init(const Network& InNet, const SpawnParams& InParams = SpawnParams());
+		/** Time passes. Observers with a non-finite position are ignored; with none the planner does nothing (and removes nothing). IsVisible: true where an observer can see a place. */
+		void Update(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, double Dt, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
+		/** Puts in the whole population the density asks for, at once, nearer than the ring allows (PrefillInner), out of sight. */
+		void Prefill(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
+
+		SimTier TierOf(double Distance) const { return Distance <= Params.Profile.Radius[0] ? SimTier::Near : Distance <= Params.Profile.Radius[1] ? SimTier::Mid : SimTier::Far; }
+		const SpawnStats& Stats() const { return StatsData; }
+		/** The distance from a point to the nearest observer of the last update (infinite with none). */
+		static double NearestObserver(const Vec2& P, const std::vector<SpawnObserver>& Observers);
+
+	private:
+		struct Sample
+		{
+			int Road = -1;
+			double S = 0.0;
+			Vec2 Where;
+			float PerSample = 0.0f; // vehicles this sample stands for at density scale 1 and in daytime
+		};
+
+		const Network* Net = nullptr;
+		std::vector<Sample> Samples;
+		std::unordered_map<int64_t, std::vector<int>> Grid; // 400 m cells -> samples
+		Rng Random;
+		double Clock = 0.0, Since = 0.0, SpawnCredit = 0.0, RemoveCredit = 0.0;
+		SpawnStats StatsData;
+
+		static constexpr double CellSize = 400.0;
+		static int64_t CellKey(double X, double Y);
+		void Plan(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, double Interval, bool bPrefill, const std::function<bool(const Vec2&)>& IsVisible);
+	};
+}

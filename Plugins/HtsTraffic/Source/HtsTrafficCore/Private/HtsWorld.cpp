@@ -1,0 +1,1314 @@
+#include "HtsWorld.h"
+
+#include <algorithm>
+
+namespace Hts
+{
+	/** A connector that takes a vehicle round a loop road (both ends at one junction) back onto the road it has just driven, by the other end of it. */
+	static bool IsRingConnector(const NetConnector& C)
+	{
+		return C.ToRoad == C.FromRoad && C.ToEnd != C.FromEnd;
+	}
+
+	void TrafficWorld::AdvanceStall(double& StandFor, double& Anchor, double Travelled, double Speed, double Dt, double Progress)
+	{
+		if (std::fabs(Speed) < 0.3)
+		{
+			if (StandFor <= 0.0) Anchor = Travelled;
+			StandFor += Dt;
+		}
+		else if (StandFor > 0.0 && Travelled - Anchor < Progress)
+		{
+			StandFor += Dt; // creeping a few centimetres at a time is still standing
+		}
+		else
+		{
+			StandFor = 0.0;
+		}
+	}
+
+	// ---- setup ------------------------------------------------------------------------------------------------------------------------
+
+	void TrafficWorld::Init(const Network& InNet, const WorldParams& InParams)
+	{
+		NetPtr = &InNet;
+		Params = InParams;
+		Control.Init(InNet, Params.Junction);
+		Meetings = MeetingDirector();
+		Vehicles.clear();
+		IndexOfId.clear();
+		Obstacles.clear();
+		bHasPlayer = false;
+		StatsData = WorldStats();
+		Events.clear();
+		Random.Seed(Params.Seed, 11);
+		Time = 0.0;
+		NextId = 1;
+		Meetings.Params = InParams.Director;
+		OnRoad.assign(static_cast<size_t>(InNet.RoadCount()), std::vector<int>());
+		BodiesOf.assign(static_cast<size_t>(InNet.RoadCount()), std::vector<Body>());
+		ActiveRoads.clear();
+		ContactNow.clear();
+		ContactBefore.clear();
+		PairPeak.clear();
+		EntryList.clear();
+		// a road end is a way into or out of the world only when nothing is joined to it: no connector starts there and none ends there (the start of a
+		// one-way ring road has no connector leaving it, but the ring road before it feeds it)
+		std::vector<char> Joined(static_cast<size_t>(InNet.GraphRoadCount()) * 2u, 0);
+		for (int K = 0; K < InNet.ConnectorCount(); ++K)
+		{
+			const NetConnector& C = InNet.Connector(K);
+			if (C.ToRoad >= 0 && C.ToRoad < InNet.GraphRoadCount() && (C.ToEnd == 0 || C.ToEnd == 1)) Joined[static_cast<size_t>(C.ToRoad) * 2u + static_cast<size_t>(C.ToEnd)] = 1;
+		}
+		for (int R = 0; R < InNet.GraphRoadCount(); ++R)
+			for (int End = 0; End < 2; ++End)
+				if (InNet.IsDeadEnd(R, End) && Joined[static_cast<size_t>(R) * 2u + static_cast<size_t>(End)] == 0)
+				{
+					Entry E;
+					E.Road = R;
+					E.End = End;
+					E.Dir = End == 0 ? 1 : -1; // traffic comes in at the start travelling with the road and at the end travelling against it
+					E.bCanEnter = InNet.AllowsDir(R, E.Dir);
+					E.bCanLeave = InNet.AllowsDir(R, -E.Dir);
+					EntryList.push_back(E);
+				}
+	}
+
+	// ---- vehicles in and out ----------------------------------------------------------------------------------------------------------
+
+	bool TrafficWorld::IsFree(int RoadId, int Dir, double S, double HalfLen, double Gap) const
+	{
+		(void)Dir;
+		for (const auto& W : Vehicles)
+		{
+			const Driver& B = W->Brain;
+			if (B.RoadId != RoadId) continue;
+			if (std::fabs(B.S - S) - B.HalfLen() - HalfLen < Gap) return false;
+		}
+		for (const Body& O : Obstacles)
+			if (O.Road == RoadId && std::fabs(O.S - S) - O.HalfLen - HalfLen < Gap) return false;
+		return true;
+	}
+
+	int TrafficWorld::Spawn(int RoadId, int Dir, double S, int TypeIndex, int PersonalityIndex, double V0, int Lane, const std::vector<int>& Plan)
+	{
+		if (NetPtr == nullptr || RoadId < 0 || RoadId >= NetPtr->GraphRoadCount()) return -1;
+		if (Dir != 1 && Dir != -1) return -1;
+		if (TypeIndex < 0 || TypeIndex >= static_cast<int>(Types.size()) || PersonalityIndex < 0 || PersonalityIndex >= static_cast<int>(Personalities.size())) return -1;
+		if (!NetPtr->AllowsDir(RoadId, Dir) || !IsFinite(S) || !IsFinite(V0)) return -1;
+		const double Len = RoadLength(RoadId);
+		if (!(S > 0.0 && S < Len)) return -1;
+		const VehicleType& T = Types[static_cast<size_t>(TypeIndex)];
+		if (!IsFree(RoadId, Dir, S, T.Length * 0.5, 3.0)) return -1;
+		auto W = std::make_unique<WorldVehicle>();
+		const int Id = NextId++;
+		W->Brain.Id = Id;
+		W->Brain.RoadId = RoadId;
+		W->Lane = Lane;
+		W->Plan = Plan;
+		W->Brain.Init(T, Personalities[static_cast<size_t>(PersonalityIndex)], S, NetPtr->LaneCoreD(RoadId, Dir, Lane, S), Dir, Max(V0, 0.0), Params.Seed * 1000003ull + static_cast<uint64_t>(Id));
+		IndexOfId[Id] = Vehicles.size();
+		Vehicles.push_back(std::move(W));
+		++StatsData.Spawned;
+		return Id;
+	}
+
+	int TrafficWorld::SpawnRandom(int RoadId, int Dir, double S, double V0)
+	{
+		if (NetPtr == nullptr || RoadId < 0 || RoadId >= NetPtr->GraphRoadCount()) return -1;
+		const bool bSingle = NetPtr->RoadOf(RoadId).SingleLane(S);
+		const VehicleType* T = PickVehicle(Types, Random, Params.bNight, bSingle);
+		const Personality* P = PickPersonality(Personalities, Random);
+		if (T == nullptr || P == nullptr) return -1;
+		return Spawn(RoadId, Dir, S, static_cast<int>(T - Types.data()), static_cast<int>(P - Personalities.data()), V0);
+	}
+
+	void TrafficWorld::Remove(int VehicleId)
+	{
+		const auto It = IndexOfId.find(VehicleId);
+		if (It != IndexOfId.end()) Vehicles[It->second]->bRemove = true;
+	}
+
+	void TrafficWorld::AddObstacle(const Body& B)
+	{
+		Obstacles.push_back(B);
+	}
+
+	void TrafficWorld::ClearObstacles()
+	{
+		Obstacles.clear();
+	}
+
+	void TrafficWorld::SetPlayer(const Body& B)
+	{
+		Player = B;
+		bHasPlayer = true;
+	}
+
+	void TrafficWorld::ClearPlayer()
+	{
+		bHasPlayer = false;
+	}
+
+	std::vector<TrafficWorld::StuckInfo> TrafficWorld::StuckVehicles(double MinStand) const
+	{
+		std::vector<StuckInfo> Out;
+		for (const auto& W : Vehicles)
+		{
+			if (W->bRemove || W->StandFor < MinStand) continue;
+			StuckInfo I;
+			I.Id = W->Brain.Id;
+			I.Road = W->Brain.RoadId;
+			I.S = W->Brain.S;
+			I.StandFor = W->StandFor;
+			I.State = W->Brain.State;
+			const JunctionVerdict& Vd = Control.VerdictFor(W->Brain.Id);
+			I.Why = Vd.bStop ? Vd.Why : JunctionVerdict::Reason::None;
+			I.bInView = IsVisibleToPlayer(*W);
+			I.LeadAgent = W->LeadAgent;
+			I.bPhantom = W->bPhantom;
+			Out.push_back(I);
+		}
+		std::sort(Out.begin(), Out.end(), [](const StuckInfo& A, const StuckInfo& B) { return A.StandFor > B.StandFor; });
+		return Out;
+	}
+
+	const WorldVehicle* TrafficWorld::Find(int VehicleId) const
+	{
+		const auto It = IndexOfId.find(VehicleId);
+		return It != IndexOfId.end() ? Vehicles[It->second].get() : nullptr;
+	}
+
+	namespace
+	{
+		/** The two axles of a vehicle follow its lane, 0.6 of its length apart and centred on it; the body lies along the line between them. */
+		void BodyPose(const Road& R, double S, double D, int Dir, double HalfLen, Vec2& Centre, Vec2& Forward)
+		{
+			const double H = 0.6 * HalfLen; // half the wheelbase (0.6 of the length is 1.2 half lengths)
+			const Vec2 Front = R.PosExtended(S + Dir * H, D), Rear = R.PosExtended(S - Dir * H, D);
+			Centre = (Front + Rear) * 0.5;
+			const Vec2 Along = Front - Rear;
+			Forward = Along.LengthSq() > 1e-9 ? Along.Normalized() : R.Tangent(S) * static_cast<double>(Dir);
+		}
+	}
+
+	VehiclePose TrafficWorld::PoseOf(const WorldVehicle& W) const
+	{
+		VehiclePose P;
+		const Driver& B = W.Brain;
+		if (NetPtr == nullptr || B.RoadId < 0 || B.RoadId >= NetPtr->RoadCount()) return P;
+		const Road& R = NetPtr->RoadOf(B.RoadId);
+		Vec2 Centre, Forward;
+		BodyPose(R, B.S, B.D, B.Dir, B.HalfLen(), Centre, Forward);
+		P.Position = Vec3(Centre.X, Centre.Y, R.Pos(B.S, B.D).Z);
+		P.Forward = Forward;
+		P.Heading = HeadingOf(P.Forward);
+		P.Speed = B.V;
+		return P;
+	}
+
+	// ---- one step ---------------------------------------------------------------------------------------------------------------------
+
+	void TrafficWorld::BuildSnapshot()
+	{
+		for (int R : ActiveRoads)
+		{
+			OnRoad[static_cast<size_t>(R)].clear();
+			BodiesOf[static_cast<size_t>(R)].clear();
+		}
+		ActiveRoads.clear();
+		const int NumRoads = NetPtr->RoadCount();
+		const auto Touch = [&](int R)
+		{
+			if (OnRoad[static_cast<size_t>(R)].empty() && BodiesOf[static_cast<size_t>(R)].empty()) ActiveRoads.push_back(R);
+		};
+		Snaps.assign(Vehicles.size(), Snap());
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+		{
+			WorldVehicle& W = *Vehicles[I];
+			const Driver& B = W.Brain;
+			Snap& S = Snaps[I];
+			S.Road = B.RoadId;
+			S.S = B.S;
+			S.D = B.D;
+			S.V = B.V;
+			S.Dir = B.Dir;
+			S.HalfLen = B.HalfLen();
+			S.HalfWidth = B.HalfWidth();
+			S.Id = B.Id;
+			S.bWreck = B.State == DriverState::Crashed;
+			if (B.RoadId < 0 || B.RoadId >= NumRoads || !IsFinite(B.S) || !IsFinite(B.D) || !IsFinite(B.V))
+			{
+				W.bRemove = true;
+				continue;
+			}
+			Touch(B.RoadId);
+			if (W.bPhantom) continue; // a phantom is nobody's lead and nobody's obstacle
+			OnRoad[static_cast<size_t>(B.RoadId)].push_back(static_cast<int>(I));
+			BodiesOf[static_cast<size_t>(B.RoadId)].push_back(B.ToBody());
+		}
+		for (const Body& O : Obstacles)
+			if (O.Road >= 0 && O.Road < NumRoads)
+			{
+				Touch(O.Road);
+				BodiesOf[static_cast<size_t>(O.Road)].push_back(O);
+			}
+		if (bHasPlayer && Player.Road >= 0 && Player.Road < NumRoads)
+		{
+			Touch(Player.Road);
+			BodiesOf[static_cast<size_t>(Player.Road)].push_back(Player);
+		}
+	}
+
+	void TrafficWorld::ChooseRoute(WorldVehicle& W, const Snap& Me)
+	{
+		W.Connector = PickConnector(W, Me.Road, Me.Dir);
+	}
+
+	bool TrafficWorld::NextFits(const NetConnector& From, int NextK) const
+	{
+		if (NextK < 0 || NextK >= NetPtr->ConnectorCount()) return false;
+		const NetConnector& Next = NetPtr->Connector(NextK);
+		return Next.FromRoad == From.ToRoad && Next.FromEnd == Network::ExitEnd(From.ToEnd == 0 ? 1 : -1);
+	}
+
+	bool TrafficWorld::IsVisibleToPlayer(const WorldVehicle& W) const
+	{
+	if (Params.bAllVisible) return true;
+		if (!bHasPlayer || NetPtr == nullptr || Player.Road < 0 || Player.Road >= NetPtr->RoadCount() || W.Brain.RoadId < 0 || W.Brain.RoadId >= NetPtr->RoadCount()) return false;
+		const Vec2 P = NetPtr->RoadOf(Player.Road).Pos(Player.S, Player.D).XY();
+		const Vec2 Q = NetPtr->RoadOf(W.Brain.RoadId).Pos(W.Brain.S, W.Brain.D).XY();
+		return (P - Q).Length() < Params.VisibleRange;
+	}
+
+	int TrafficWorld::PickConnector(WorldVehicle& W, int RoadId, int Dir, size_t PlanSkip)
+	{
+		const Network& N = *NetPtr;
+		const std::vector<int>& All = N.ConnectorsFrom(RoadId, Network::ExitEnd(Dir));
+		if (All.empty()) return -1;
+		std::vector<int> Cands;
+		for (int K : All)
+		{
+			const NetConnector& C = N.Connector(K);
+			if (C.FromLane != W.Lane) continue;
+			if (!N.AllowsDir(C.ToRoad, C.ToEnd == 0 ? 1 : -1)) continue;
+			Cands.push_back(K);
+		}
+		if (Cands.empty()) // no connector from this lane: any lane will do rather than a vehicle that cannot go on
+			for (int K : All)
+				if (N.AllowsDir(N.Connector(K).ToRoad, N.Connector(K).ToEnd == 0 ? 1 : -1)) Cands.push_back(K);
+		// A loop road (both ends at one junction) with a connector that takes the vehicle round onto the road it has just driven is a ring: nobody drives a
+		// ring a second time (two vehicles on a ring of a few metres wait for each other for ever); a vehicle that has no other way leaves the world there
+		Cands.erase(std::remove_if(Cands.begin(), Cands.end(), [&](int K) { return Params.bAvoidRings && IsRingConnector(N.Connector(K)); }), Cands.end());
+		if (Cands.empty()) return -1;
+		if (W.Plan.size() > PlanSkip)
+		{
+			for (int K : Cands)
+				if (K == W.Plan[PlanSkip]) return K;
+			W.Plan.resize(PlanSkip); // the plan does not fit this junction: the world picks from here on
+		}
+		double Total = 0.0;
+		std::vector<double> Weights;
+		for (int K : Cands)
+		{
+			const ConnectorKind Kind = N.Connector(K).Kind;
+			const double Wt = Kind == ConnectorKind::UTurn ? Params.UTurnWeight : (Kind == ConnectorKind::Left || Kind == ConnectorKind::Right) ? Params.TurnWeight : Params.StraightWeight;
+			Weights.push_back(Max(Wt, 0.0));
+			Total += Weights.back();
+		}
+		if (!(Total > 0.0)) return Cands[0];
+		double Pick = Random.NextDouble() * Total;
+		for (size_t I = 0; I < Cands.size(); ++I)
+		{
+			Pick -= Weights[I];
+			if (Pick <= 0.0 || I + 1 == Cands.size()) return Cands[I];
+		}
+		return Cands[0];
+	}
+
+	/** The connector a vehicle most likely takes at the end of a road when nothing is known about its plan: the straightest one it may drive. */
+	int TrafficWorld::LikelyConnector(int RoadId, int Dir) const
+	{
+		const Network& N = *NetPtr;
+		int Best = -1;
+		int BestRank = 99;
+		for (int K : N.ConnectorsFrom(RoadId, Network::ExitEnd(Dir)))
+		{
+			const NetConnector& C = N.Connector(K);
+			if (!N.AllowsDir(C.ToRoad, C.ToEnd == 0 ? 1 : -1) || (Params.bAvoidRings && IsRingConnector(C))) continue;
+			const int Rank = C.Kind == ConnectorKind::Straight ? 0 : (C.Kind == ConnectorKind::Left || C.Kind == ConnectorKind::Right) ? 1 : 2;
+			if (Rank < BestRank)
+			{
+				Best = K;
+				BestRank = Rank;
+			}
+		}
+		return Best;
+	}
+
+	/**
+	 * The vehicle ahead beyond the end of this vehicle's road: inside the junction, or on the road after it, and on from there, hop by hop along the route it
+	 * will drive (its plan for the first junction and the next, the straightest way after that) until the range is used up. A short road between two junctions
+	 * is no end to what a driver sees.
+	 */
+	bool TrafficWorld::FindLead(size_t Index, Body& OutLead, double& OutGap) const
+	{
+		const Network& N = *NetPtr;
+		const Snap& Me = Snaps[Index];
+		const WorldVehicle& W = *Vehicles[Index];
+		const double Len = RoadLength(Me.Road);
+		const double FrontToEnd = (Me.Dir > 0 ? Len - Me.S : Me.S) - Me.HalfLen;
+		if (FrontToEnd > Params.LeadRange) return false;
+
+		double Best = Unlimited;
+		const Snap* BestSnap = nullptr;
+		const Body* BestBody = nullptr;
+		// the vehicles (and obstacles) on a road that I will drive onto: Offset = from my front to where that road begins for me
+		const auto Scan = [&](int RoadId, int TravDir, double Offset, double RefD, double Reach)
+		{
+			const double RLen = RoadLength(RoadId);
+			for (int J : OnRoad[static_cast<size_t>(RoadId)])
+			{
+				const Snap& O = Snaps[static_cast<size_t>(J)];
+				if (O.Id == Me.Id || O.Dir != TravDir) continue;
+				const double FromEntry = TravDir > 0 ? O.S : RLen - O.S; // its centre, from where the road begins for me
+				const double Rear = FromEntry - O.HalfLen;
+				if (Rear > Reach) continue;
+				const double Gap = Offset + Rear;
+				if (Gap < Best)
+				{
+					Best = Gap;
+					BestSnap = &O;
+					BestBody = nullptr;
+				}
+			}
+			for (const Body& O : Obstacles)
+			{
+				if (O.Road != RoadId || std::fabs(O.D - RefD) >= O.HalfWidth + Me.HalfWidth + 0.5) continue;
+				const double FromEntry = TravDir > 0 ? O.S : RLen - O.S;
+				const double Rear = FromEntry - O.HalfLen;
+				if (Rear < -O.HalfLen * 2.0 || Rear > Reach) continue;
+				const double Gap = Offset + Rear;
+				if (Gap < Best)
+				{
+					Best = Gap;
+					BestSnap = nullptr;
+					BestBody = &O;
+				}
+			}
+		};
+
+		// where the walk starts: the connector path I am about to drive (on a road), or the road after the path I am on
+		int PathK = -1;      // the connector whose path comes next, -1 when the next piece is a road
+		int RoadNext = -1;   // the road that comes next (when PathK < 0)
+		int RoadDir = 0, RoadLane = 0;
+		int Planned = -1;    // the connector the vehicle has chosen for the junction after the next road
+		double Offset = FrontToEnd;
+		if (N.IsConnectorRoad(Me.Road))
+		{
+			const NetConnector& C = N.Connector(N.ConnectorOfRoad(Me.Road));
+			RoadNext = C.ToRoad;
+			RoadDir = C.ToEnd == 0 ? 1 : -1;
+			RoadLane = C.ToLane;
+			if (W.NextConnector >= 0 && NextFits(C, W.NextConnector)) Planned = W.NextConnector;
+		}
+		else if (W.Connector >= 0)
+		{
+			PathK = W.Connector;
+			const NetConnector& C = N.Connector(PathK);
+			if (W.NextConnector >= 0 && NextFits(C, W.NextConnector)) Planned = W.NextConnector;
+			// a vehicle that has just entered another connector from my arm is still on my way until the paths part
+			for (int K2 : N.ConnectorsFrom(C.FromRoad, C.FromEnd))
+			{
+				if (K2 == PathK) continue;
+				for (int J : OnRoad[static_cast<size_t>(N.Connector(K2).PathRoadId)])
+				{
+					const Snap& O = Snaps[static_cast<size_t>(J)];
+					if (O.Id == Me.Id || O.S - O.HalfLen > 8.0) continue;
+					const double Gap = FrontToEnd + (O.S - O.HalfLen);
+					if (Gap < Best)
+					{
+						Best = Gap;
+						BestSnap = &O;
+						BestBody = nullptr;
+					}
+				}
+			}
+		}
+		else
+		{
+			return false;
+		}
+		for (int Hop = 0; Hop < 8 && Offset < Params.LeadRange; ++Hop)
+		{
+			if (PathK >= 0)
+			{
+				const NetConnector& C = N.Connector(PathK);
+				Scan(C.PathRoadId, 1, Offset, 0.0, Max(Params.LeadRange - Offset, 0.0));
+				Offset += C.Length;
+				RoadNext = C.ToRoad;
+				RoadDir = C.ToEnd == 0 ? 1 : -1;
+				RoadLane = C.ToLane;
+				PathK = -1;
+				if (Offset >= Params.LeadRange) break;
+			}
+			if (RoadNext < 0) break;
+			const double Start = RoadDir > 0 ? 0.0 : RoadLength(RoadNext);
+			Scan(RoadNext, RoadDir, Offset, N.LaneCoreD(RoadNext, RoadDir, RoadLane, Start), Max(Params.LeadRange - Offset, 0.0));
+			Offset += RoadLength(RoadNext);
+			// the junction at the end of that road: the vehicle's own choice when it has made one, else the way a driver most likely goes
+			const int Next = Planned >= 0 ? Planned : LikelyConnector(RoadNext, RoadDir);
+			Planned = -1;
+			if (Next < 0 || N.Connector(Next).FromRoad != RoadNext || N.Connector(Next).FromEnd != Network::ExitEnd(RoadDir)) break;
+			PathK = Next;
+		}
+		if (BestSnap == nullptr && BestBody == nullptr) return false;
+		OutLead = Body();
+		if (BestSnap != nullptr)
+		{
+			OutLead.VAlong = BestSnap->V;
+			OutLead.HalfLen = BestSnap->HalfLen;
+			OutLead.HalfWidth = BestSnap->HalfWidth;
+			OutLead.AgentId = BestSnap->Id;
+			OutLead.State = BestSnap->bWreck ? DriverState::Crashed : DriverState::Cruise;
+		}
+		else
+		{
+			OutLead.VAlong = 0.0;
+			OutLead.HalfLen = BestBody->HalfLen;
+			OutLead.HalfWidth = BestBody->HalfWidth;
+			OutLead.State = DriverState::Crashed;
+		}
+		OutLead.Dir = Me.Dir;
+		OutLead.Road = -1;
+		OutGap = Best;
+		return true;
+	}
+
+	/** A vehicle that was held by a chain stop is moving again (or no longer held): the length of the hold goes in the histogram. */
+	void TrafficWorld::NoteChainHold(WorldVehicle& W)
+	{
+		if (W.ChainHeldFor > 0.5)
+		{
+			const double H = W.ChainHeldFor;
+			++StatsData.ChainHoldBins[H < 2.0 ? 0 : H < 5.0 ? 1 : H < 10.0 ? 2 : H < Params.ChainPatience - 0.5 ? 3 : 4];
+		}
+		W.ChainHeldFor = 0.0;
+	}
+
+	/** The driver's centre has passed the end of its road: it goes on along the connector path, or from the end of that onto the next road. */
+	void TrafficWorld::Handover(WorldVehicle& W)
+	{
+		const Network& N = *NetPtr;
+		Driver& B = W.Brain;
+		for (int Guard = 0; Guard < 6; ++Guard)
+		{
+			if (B.RoadId < 0 || B.RoadId >= N.RoadCount())
+			{
+				W.bRemove = true;
+				return;
+			}
+			const double Len = RoadLength(B.RoadId);
+			const bool bPast = B.Dir > 0 ? B.S >= Len : B.S <= 0.0;
+			if (!bPast) return;
+			const double Over = B.Dir > 0 ? B.S - Len : -B.S; // metres past the end
+			if (N.IsConnectorRoad(B.RoadId))
+			{
+				const NetConnector& C = N.Connector(N.ConnectorOfRoad(B.RoadId));
+				const int ToDir = C.ToEnd == 0 ? 1 : -1;
+				const double ToLen = RoadLength(C.ToRoad);
+				const double S2 = Clamp(ToDir > 0 ? Over : ToLen - Over, 0.0, ToLen);
+				const double Centre = N.LaneCoreD(C.ToRoad, ToDir, C.ToLane, S2);
+				B.OnRoadChanged(C.ToRoad, S2, Centre + ToDir * Clamp(B.D, -1.2, 1.2), ToDir);
+				W.Connector = W.NextConnector >= 0 && NextFits(C, W.NextConnector) ? W.NextConnector : -1;
+				W.NextConnector = -1;
+				++W.Junctions;
+				++StatsData.JunctionPasses;
+			}
+			else
+			{
+				int K = W.Connector;
+				if (K >= 0)
+				{
+					const NetConnector& C = N.Connector(K);
+					if (C.FromRoad != B.RoadId || C.FromEnd != Network::ExitEnd(B.Dir)) K = -1;
+				}
+				if (K < 0)
+				{
+					Snap Me;
+					Me.Road = B.RoadId;
+					Me.Dir = B.Dir;
+					ChooseRoute(W, Me);
+					K = W.Connector;
+				}
+				if (K < 0)
+				{
+					// a dead end
+					if (Params.bDeadEndsAreExits)
+					{
+						W.bRemove = true;
+						++StatsData.Exited;
+					}
+					else
+					{
+						B.S = B.Dir > 0 ? Len : 0.0;
+						B.V = 0.0;
+					}
+					return;
+				}
+				const NetConnector& C = N.Connector(K);
+				if (Control.ColorOf(K, Time) == SignalColor::Red && Control.ColorOf(K, Time - 1.0) == SignalColor::Red)
+				{
+					if (Control.VerdictFor(B.Id).Why == JunctionVerdict::Reason::Committed) ++StatsData.CommittedRedRuns;
+					else ++StatsData.RedLightRuns;
+				}
+				const double SEnd = B.Dir > 0 ? Len : 0.0;
+				const double Centre = N.LaneCoreD(B.RoadId, B.Dir, C.FromLane, SEnd);
+				const double Deviation = Clamp(B.Dir * (B.D - Centre), -1.2, 1.2);
+				B.OnRoadChanged(C.PathRoadId, Clamp(Over, 0.0, C.Length), Deviation, 1);
+				if (!W.Plan.empty() && W.Plan.front() == K) W.Plan.erase(W.Plan.begin());
+				W.Connector = -1;
+				if (!(W.NextConnector >= 0 && NextFits(C, W.NextConnector))) W.NextConnector = PickConnector(W, C.ToRoad, C.ToEnd == 0 ? 1 : -1); // the next junction may be close
+			}
+		}
+	}
+
+	/**
+	 * The last line of defence against two bodies running into each other where the rules of the junction did not keep them apart (a long vehicle sweeping over one that waits
+	 * at its line, two vehicles that merge side by side, two that cross and both thought they could pass). Every vehicle that moves near a junction is driven ahead for a few
+	 * seconds along its own route (the road, the connector path, the road after it) at its present speed, and so is every other body near it; where the two bodies would first touch,
+	 * the one that would have to travel further to get there gives way and stops short of the place (a tie goes to the lower id, a standing body never gives way). The vehicle that
+	 * goes on is never held by the one that gives way, which cannot make two vehicles wait for each other.
+	 */
+	void TrafficWorld::ComputeGuard()
+	{
+		GuardStopIn.assign(Vehicles.size(), Unlimited);
+		if (!Params.bCollisionGuard || Vehicles.empty()) return;
+		const Network& N = *NetPtr;
+		constexpr int Steps = 9;        // poses ahead: 0 (now) .. Steps
+		constexpr double Tick = 0.3;    // seconds between them
+		struct Item
+		{
+			Vec2 Centre;
+			double HalfLen = 0.0, HalfWidth = 0.0, Radius = 0.0, V = 0.0;
+			int Vehicle = -1, Id = -1;
+			bool bTraj = false;               // the poses ahead have been worked out
+			bool bMoving = false;
+			Vec2 C[Steps + 1], F[Steps + 1];  // the centre and the facing after k ticks
+			double Z[Steps + 1] = {};         // the height of the road under the centre then
+		};
+		std::vector<Item> Items;
+		Items.reserve(Vehicles.size() + Obstacles.size());
+		std::vector<int> ItemOf(Vehicles.size(), -1);
+		const auto Add = [&](int RoadId, double S, double D, int Dir, double HalfLen, double HalfWidth, double V, int Vehicle, int Id, bool bHeld)
+		{
+			if (RoadId < 0 || RoadId >= N.RoadCount()) return;
+			Item It;
+			BodyPose(N.RoadOf(RoadId), S, D, Dir, HalfLen, It.C[0], It.F[0]);
+			It.Z[0] = N.RoadOf(RoadId).Point(S).Z;
+			It.Centre = It.C[0];
+			It.HalfLen = HalfLen;
+			It.HalfWidth = HalfWidth;
+			It.Radius = std::sqrt(HalfLen * HalfLen + HalfWidth * HalfWidth);
+			It.Vehicle = Vehicle;
+			It.Id = Id;
+			if (bHeld && V < Params.GuardCreepSpeed) V = Params.GuardCreepSpeed;
+			It.V = V;
+			It.bMoving = Vehicle >= 0 && V >= Params.GuardMinSpeed;
+			if (Vehicle >= 0) ItemOf[static_cast<size_t>(Vehicle)] = static_cast<int>(Items.size());
+			Items.push_back(It);
+		};
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+		{
+			const WorldVehicle& W = *Vehicles[I];
+			if (W.bRemove || W.bPhantom) continue;
+			const Driver& B = W.Brain;
+			Add(B.RoadId, B.S, B.D, B.Dir, B.HalfLen(), B.HalfWidth(), B.State == DriverState::Crashed ? 0.0 : B.V, static_cast<int>(I), B.Id, Params.GuardCreepSpeed > 0.0 && W.GuardHeldFor > 0.0);
+		}
+		for (const Body& O : Obstacles) Add(O.Road, O.S, O.D, O.Dir, O.HalfLen, O.HalfWidth, 0.0, -1, -1, false);
+		if (Items.size() < 2) return;
+
+		// where a moving vehicle's centre is after each tick: along its route at its present speed (a standing body stays where it is)
+		const auto MakeTraj = [&](Item& It)
+		{
+			if (It.bTraj) return;
+			It.bTraj = true;
+			for (int K = 1; K <= Steps; ++K)
+			{
+				It.C[K] = It.C[0];
+				It.F[K] = It.F[0];
+				It.Z[K] = It.Z[0];
+				}
+				if (!It.bMoving) return;
+			const WorldVehicle& W = *Vehicles[static_cast<size_t>(It.Vehicle)];
+			const Driver& B = W.Brain;
+			int Road = B.RoadId, Dir = B.Dir, Hop = 0;
+			double S = B.S, D = B.D;
+			int Conn = N.IsConnectorRoad(Road) ? -1 : W.Connector;
+			int Planned = W.NextConnector;
+			const double StepLen = It.V * Tick;
+			for (int K = 1; K <= Steps; ++K)
+			{
+				double Step = StepLen;
+				bool bLost = false;
+				while (Step > 1e-9)
+				{
+					const double Len = RoadLength(Road);
+					const double ToEnd = Dir > 0 ? Len - S : S;
+					if (Step <= ToEnd)
+					{
+						S += Dir * Step;
+						break;
+					}
+					Step -= ToEnd;
+					if (++Hop > 8)
+					{
+						bLost = true;
+						break;
+					}
+					if (N.IsConnectorRoad(Road))
+					{
+						const NetConnector& C = N.Connector(N.ConnectorOfRoad(Road));
+						Road = C.ToRoad;
+						Dir = C.ToEnd == 0 ? 1 : -1;
+						S = Dir > 0 ? 0.0 : RoadLength(Road);
+						D = N.LaneCoreD(Road, Dir, C.ToLane, S);
+						Conn = Planned >= 0 && NextFits(C, Planned) ? Planned : LikelyConnector(Road, Dir);
+						Planned = -1;
+					}
+					else
+					{
+						if (Conn < 0) Conn = LikelyConnector(Road, Dir);
+						if (Conn < 0 || N.Connector(Conn).FromRoad != Road || N.Connector(Conn).FromEnd != Network::ExitEnd(Dir))
+						{
+							bLost = true; // a dead end, or a route nobody knows: it stops being followed
+							break;
+						}
+						Road = N.Connector(Conn).PathRoadId;
+						Dir = 1;
+						S = 0.0;
+						D = 0.0;
+					}
+				}
+				if (bLost)
+				{
+					for (int Q = K; Q <= Steps; ++Q)
+					{
+						It.C[Q] = It.C[K - 1];
+						It.F[Q] = It.F[K - 1];
+						It.Z[Q] = It.Z[K - 1];
+					}
+					return;
+				}
+				BodyPose(N.RoadOf(Road), S, D, Dir, It.HalfLen, It.C[K], It.F[K]);
+				It.Z[K] = N.RoadOf(Road).Point(S).Z;
+			}
+		};
+
+		constexpr double Cell = 20.0;
+		std::unordered_map<int64_t, std::vector<int>> Grid;
+		const auto CellOf = [&](double X) { return static_cast<int64_t>(std::floor(X / Cell)); };
+		const auto Key = [](int64_t Cx, int64_t Cy) { return Cx * 1000003 + Cy; };
+		for (size_t K = 0; K < Items.size(); ++K) Grid[Key(CellOf(Items[K].Centre.X), CellOf(Items[K].Centre.Y))].push_back(static_cast<int>(K));
+		std::vector<int> Candidates;
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+		{
+			if (ItemOf[I] < 0) continue;
+			const WorldVehicle& W = *Vehicles[I];
+			const Driver& B = W.Brain;
+			Item& Me = Items[static_cast<size_t>(ItemOf[I])];
+			if (!Me.bMoving || B.State == DriverState::Crashed) continue;
+			if (!N.IsConnectorRoad(B.RoadId))
+			{
+				const double Len = RoadLength(B.RoadId);
+				const double ToEnd = B.Dir > 0 ? Len - B.S : B.S;
+				if (ToEnd > Params.GuardNear && Len - ToEnd > 0.7 * Params.GuardNear) continue; // far from both ends: the road's own rules rule
+			}
+			const double Brake = 0.8 * Max(B.Type->MaxBrake, 2.0);
+			const double TNeed = 0.8 + B.V / Brake; // seconds before a touch that the vehicle must start to act: the delay of the brakes, then the braking itself
+			const double Around = Me.Radius + B.V * (TNeed + 0.3) + 16.0;
+			Candidates.clear();
+			const int64_t Cx0 = CellOf(Me.Centre.X - Around), Cx1 = CellOf(Me.Centre.X + Around), Cy0 = CellOf(Me.Centre.Y - Around), Cy1 = CellOf(Me.Centre.Y + Around);
+			for (int64_t Cx = Cx0; Cx <= Cx1; ++Cx)
+				for (int64_t Cy = Cy0; Cy <= Cy1; ++Cy)
+				{
+					const auto It = Grid.find(Key(Cx, Cy));
+					if (It == Grid.end()) continue;
+					for (int J : It->second)
+						if (J != ItemOf[I] && (Items[static_cast<size_t>(J)].Centre - Me.Centre).Length() < Around + Items[static_cast<size_t>(J)].Radius) Candidates.push_back(J);
+				}
+			if (Candidates.empty()) continue;
+			MakeTraj(Me);
+			const int KMax = std::min(Steps, static_cast<int>(std::ceil((TNeed + 0.3) / Tick)));
+			double BestStop = Unlimited;
+			for (int J : Candidates)
+			{
+				Item& O = Items[static_cast<size_t>(J)];
+				MakeTraj(O);
+				for (int K = 0; K <= KMax; ++K)
+				{
+					if ((Me.C[K] - O.C[K]).Length() > Me.Radius + O.Radius) continue;
+					if (std::fabs(Me.Z[K] - O.Z[K]) > Params.ContactDz) continue; // roads stacked above each other
+					Vec2 Ca[4], Cb[4];
+					RectCorners(Me.C[K], Me.F[K], Me.HalfLen, Max(Me.HalfWidth - 0.08, 0.2), Ca);
+					RectCorners(O.C[K], O.F[K], O.HalfLen, O.HalfWidth, Cb);
+					if (RectOverlapDepth(Ca, Cb) <= Params.GuardDepth) continue;
+					// they touch after K ticks: whoever would have to travel further to get there gives way (a tie: the higher id; a standing or fixed body never does)
+					const double Mine = Me.V * K * Tick, His = O.bMoving ? O.V * K * Tick : 0.0;
+					const bool bTie = std::fabs(Mine - His) <= 0.5;
+					const bool bIGiveWay = Mine > His + 0.5 || (bTie && (!O.bMoving || Me.Id > O.Id));
+					if (bIGiveWay)
+					{
+						const double Stop = K == 0 ? 0.0 : Max(Me.V * (K - 1) * Tick - 0.3, 0.0);
+						BestStop = Min(BestStop, Stop);
+					}
+					break; // the first touch with this body decides
+				}
+			}
+			GuardStopIn[I] = BestStop;
+		}
+	}
+
+	void TrafficWorld::Step(double Dt)
+	{
+		if (NetPtr == nullptr || !IsFinite(Dt) || Dt <= 0.0) return;
+		const Network& N = *NetPtr;
+		BuildSnapshot();
+		ComputeGuard();
+
+		// the meeting director plans the narrow-road encounters of every graph road
+		{
+			std::vector<Participant> Parts;
+			Parts.reserve(Vehicles.size() + 1);
+			for (const auto& W : Vehicles)
+				if (!W->bRemove && !W->bPhantom && W->Brain.State != DriverState::Crashed && !N.IsConnectorRoad(W->Brain.RoadId)) Parts.push_back(W->Brain.ToParticipant(IsVisibleToPlayer(*W)));
+			if (bHasPlayer)
+			{
+				Participant P;
+				P.Id = -1;
+				P.Road = Player.Road;
+				P.S = Player.S;
+				P.D = Player.D;
+				P.V = Player.VAlong * Player.Dir;
+				P.Dir = Player.Dir;
+				P.HalfLen = Player.HalfLen;
+				P.HalfWidth = Player.HalfWidth;
+				P.bIsPlayer = true;
+				P.bHeavy = true;
+				P.bVisible = true;
+				Parts.push_back(P);
+			}
+			Meetings.Step(Parts, [&N](int RoadId) { return N.PlacesOf(RoadId); }, Time);
+		}
+
+		// route choice on the way to a junction, then the junction control for everybody near one
+		JunctionVehicles.clear();
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+		{
+			WorldVehicle& W = *Vehicles[I];
+			if (W.bRemove) continue;
+			const Snap& Me = Snaps[I];
+			const bool bPath = N.IsConnectorRoad(Me.Road);
+			if (!bPath)
+			{
+				if (W.Connector >= 0)
+				{
+					const NetConnector& C = N.Connector(W.Connector);
+					if (C.FromRoad != Me.Road || C.FromEnd != Network::ExitEnd(Me.Dir)) W.Connector = -1;
+				}
+				if (W.Connector < 0)
+				{
+					const double ToEnd = Me.Dir > 0 ? RoadLength(Me.Road) - Me.S : Me.S;
+					if (ToEnd - Me.HalfLen < Params.RouteLookAhead) ChooseRoute(W, Me);
+				}
+				if (W.Connector < 0) continue;
+			}
+			if (W.bJamPhantom) continue; // a vehicle that goes through a jam is nobody to the junction control: it waits for nobody and nobody waits for it
+			const Driver& B = W.Brain;
+			JunctionVehicle JV;
+			JV.Id = Me.Id;
+			JV.Owner = Me.Id;
+			JV.RoadId = Me.Road;
+			JV.Dir = Me.Dir;
+			JV.S = Me.S;
+			JV.V = Max(Me.V, 0.0);
+			JV.HalfLen = Me.HalfLen;
+			JV.HalfWidth = Me.HalfWidth;
+			JV.Connector = bPath ? N.ConnectorOfRoad(Me.Road) : W.Connector;
+			JV.MaxBrake = B.Type->MaxBrake;
+			JV.ComfortBrake = B.Type->ComfortBrake;
+			JV.Accel = B.Acceleration();
+			JV.VWanted = B.CruiseSpeed();
+			if (!bPath)
+			{
+				const double Limit = N.SpeedLimitMs(Me.Road, Me.S);
+				if (Limit > 0.0) JV.VWanted = Min(JV.VWanted, Limit);
+			}
+			JunctionVehicles.push_back(JV);
+			// Already on its way to the junction after this one (the link between them may be a few metres): seen there as a vehicle behind the start of
+			// the road beyond, under another id, so that the vehicles there make room for it and it makes room for them
+			const int ThisConnector = bPath ? N.ConnectorOfRoad(Me.Road) : W.Connector;
+			const NetConnector& From = N.Connector(ThisConnector);
+			if (W.NextConnector < 0 && !bPath) W.NextConnector = PickConnector(W, From.ToRoad, From.ToEnd == 0 ? 1 : -1, !W.Plan.empty() && W.Plan.front() == ThisConnector ? 1 : 0);
+			if (W.NextConnector >= 0 && NextFits(From, W.NextConnector))
+			{
+				const double ToEndCentre = Me.Dir > 0 ? RoadLength(Me.Road) - Me.S : Me.S;
+				const double Remaining = bPath ? Max(From.Length - Me.S, 0.0) : Max(ToEndCentre, 0.0) + From.Length; // from its centre to the end of this junction
+				const int ToDir = From.ToEnd == 0 ? 1 : -1;
+				JunctionVehicle Virtual = JV;
+				Virtual.Id = Me.Id + VirtualOffset;
+				Virtual.Owner = Me.Id;
+				Virtual.RoadId = From.ToRoad;
+				Virtual.Dir = ToDir;
+				Virtual.S = ToDir > 0 ? -Remaining : RoadLength(From.ToRoad) + Remaining;
+				Virtual.Connector = W.NextConnector;
+				Virtual.bGhost = !bPath; // a vehicle that is still outside the first junction is asked about the next one but does not hold up anybody there
+				Virtual.StoodFor = !bPath && std::fabs(Me.V) < 0.3 ? W.StandFor : 0.0;
+				const double RoadLimit = N.SpeedLimitMs(From.ToRoad, ToDir > 0 ? 0.0 : RoadLength(From.ToRoad));
+				if (RoadLimit > 0.0) Virtual.VWanted = Min(B.CruiseSpeed(), RoadLimit);
+				JunctionVehicles.push_back(Virtual);
+			}
+		}
+		// the player is a real road user at a junction too: seen in the zones and on the roads a movement feeds, so an AI vehicle gives way to a player who has
+		// got there first or is already crossing, exactly as it would to another vehicle (the player gets no verdict back: his driving comes from outside)
+		if (bHasPlayer && Player.Road >= 0 && Player.Road < N.RoadCount() && IsFinite(Player.S) && IsFinite(Player.VAlong))
+		{
+			const bool bPath = N.IsConnectorRoad(Player.Road);
+			const int Conn = bPath ? N.ConnectorOfRoad(Player.Road) : LikelyConnector(Player.Road, Player.Dir);
+			if (Conn >= 0)
+			{
+				JunctionVehicle JV;
+				JV.Id = PlayerJunctionId;
+				JV.RoadId = Player.Road;
+				JV.Dir = Player.Dir;
+				JV.S = Player.S;
+				JV.V = Max(Player.VAlong * Player.Dir, 0.0); // VAlong is signed along the road's own direction; Dir turns it into a forward speed
+				JV.HalfLen = Player.HalfLen;
+				JV.HalfWidth = Player.HalfWidth;
+				JV.Connector = Conn;
+				JunctionVehicles.push_back(JV);
+			}
+		}
+		Control.Step(Time, JunctionVehicles);
+		PhaseThroughJams();
+
+		// every driver thinks and moves; then the handover to the next road
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+		{
+			WorldVehicle& W = *Vehicles[I];
+			if (W.bRemove) continue;
+			Driver& B = W.Brain;
+			const Snap& Me = Snaps[I];
+			const bool bPath = N.IsConnectorRoad(Me.Road);
+			const double ToEnd = Me.Dir > 0 ? RoadLength(Me.Road) - Me.S : Me.S;
+			const double FrontToEnd = ToEnd - Me.HalfLen;
+
+			DriverEnv Env;
+			Env.TheRoad = &N.RoadOf(Me.Road);
+			if (!W.bPhantom && Meetings.PlanFor(Me.Id).Role == BrainRole::PhaseThrough)
+			{
+				W.bPhantom = true;
+				W.PhantomTravel = 0.0;
+				++StatsData.PhaseThroughs;
+			}
+			static const std::vector<Body> NoBodies;
+			Env.Bodies = W.bPhantom ? &NoBodies : &BodiesOf[static_cast<size_t>(Me.Road)];
+			Env.Director = &Meetings;
+			Env.Time = Time;
+			Env.bNight = Params.bNight;
+			Env.Shoulder = Params.Shoulder;
+			Env.bHasPlayer = bHasPlayer;
+			Env.Player = Player;
+			Env.Settings = Settings;
+			Env.Events = &Events;
+			Env.bDebug = Params.bDebug && (Params.DebugVehicleId < 0 || Params.DebugVehicleId == Me.Id);
+			Env.bEndsHandledOutside = true;
+			Env.OvertakeEndMargin = !bPath && W.Connector >= 0 ? Params.OvertakeEndMargin : 10.0;
+
+			// the speed of the road, and of the turn to come
+			double Limit = Unlimited;
+			if (bPath)
+			{
+				Limit = N.Connector(N.ConnectorOfRoad(Me.Road)).VmaxMs;
+			}
+			else
+			{
+				const double RoadLimit = N.SpeedLimitMs(Me.Road, Me.S);
+				if (RoadLimit > 0.0) Limit = RoadLimit;
+				if (W.Connector >= 0)
+				{
+					// comfortable braking from here to the speed the connector allows at its start
+					const double Vc = N.Connector(W.Connector).VmaxMs;
+					Limit = Min(Limit, std::sqrt(Vc * Vc + 2.0 * 2.0 * Max(FrontToEnd, 0.0)));
+				}
+			}
+			Env.SpeedLimit = Limit;
+
+			// a stop line, or the end of a dead end the vehicle may not drive out of
+			double StopFinal = Unlimited;
+			bool bChainBinding = false;
+			int ChainWhy = 0;
+			if (!bPath)
+			{
+				const JunctionVerdict& Vd = Control.VerdictFor(Me.Id);
+				if (Vd.bStop) StopFinal = Vd.StopIn;
+				else if (W.Connector < 0 && !Params.bDeadEndsAreExits) StopFinal = Max(FrontToEnd - 1.0, 0.0);
+			}
+			// The junction after the next road holds it back: it may wait on the road between when the whole vehicle fits there, else it waits before
+			// this junction (standing inside one junction for the next is how a cluster of junctions locks up).
+			if (Params.bChainStops && W.NextConnector >= 0 && W.StandFor < Params.ChainPatience)
+			{
+				const int ThisConnector = bPath ? N.ConnectorOfRoad(Me.Road) : W.Connector;
+				if (ThisConnector >= 0 && NextFits(N.Connector(ThisConnector), W.NextConnector))
+				{
+					const NetConnector& From = N.Connector(ThisConnector);
+					const JunctionVerdict& Vb = Control.VerdictFor(Me.Id + VirtualOffset);
+					if (Vb.bStop && (Params.bChainHoldOnPriority || Vb.Why != JunctionVerdict::Reason::Priority))
+					{
+						const double ToEndOfJunction = bPath ? Max(From.Length - Me.S - Me.HalfLen, 0.0) : FrontToEnd + From.Length; // from its front to where this junction ends
+						const double Room = Vb.StopIn - ToEndOfJunction;                                                    // road between that and the next stop mark
+						const double Before = StopFinal;
+						if (Room >= 2.0 * Me.HalfLen + 1.0) StopFinal = Min(StopFinal, Vb.StopIn);
+						else if (!bPath) StopFinal = Min(StopFinal, Max(FrontToEnd - Params.Junction.StopMargin - From.Setback, 0.0));
+						bChainBinding = StopFinal < Before;
+						ChainWhy = static_cast<int>(Vb.Why);
+					}
+				}
+			}
+			bool bGuardBinding = false;
+			if (I < GuardStopIn.size() && GuardStopIn[I] < StopFinal && Time >= W.GuardExemptUntil)
+			{
+				StopFinal = GuardStopIn[I];
+				bGuardBinding = true;
+			}
+			if (StopFinal < Unlimited) Env.ExternalStopIn = StopFinal;
+
+			Body Lead;
+			double LeadGap = 0.0;
+			W.LeadAgent = -1;
+			if (!W.bPhantom && FindLead(I, Lead, LeadGap))
+			{
+				Env.bHasVirtualLead = true;
+				Env.VirtualLead = Lead;
+				Env.VirtualLeadGap = LeadGap;
+				W.LeadAgent = Lead.AgentId;
+			}
+
+			if (!B.Tick(Env, Dt))
+			{
+				W.bRemove = true;
+				++StatsData.RemovedByDirector;
+				continue;
+			}
+
+			if (bGuardBinding)
+			{
+				++StatsData.GuardBrakings;
+				if (std::fabs(B.V) < 0.3)
+				{
+					W.GuardHeldFor += Dt;
+					StatsData.GuardHeldSeconds += Dt;
+					StatsData.WorstGuardHold = Max(StatsData.WorstGuardHold, W.GuardHeldFor);
+					if (Params.GuardPatience > 0.0 && W.GuardHeldFor >= Params.GuardPatience)
+					{
+						W.GuardExemptUntil = Time + Params.GuardGrace;
+						W.GuardHeldFor = 0.0;
+					}
+				}
+				else
+				{
+					W.GuardHeldFor = 0.0;
+				}
+			}
+			else
+			{
+				W.GuardHeldFor = 0.0;
+			}
+			const double Moved = std::fabs(B.V) * Dt;
+			if (W.bPhantom)
+			{
+				W.PhantomTravel += Moved;
+				if (W.PhantomTravel >= Params.PhaseDistance && (W.PhantomTravel >= 3.0 * Params.PhaseDistance || !OverlapsOthers(I)))
+				{
+					W.bPhantom = false;
+					W.bJamPhantom = false;
+				}
+			}
+			W.Travelled += Moved;
+			W.Age += Dt;
+			StatsData.Distance += Moved;
+			AdvanceStall(W.StandFor, W.StallAnchor, W.Travelled, B.V, Dt, Params.StallProgress);
+			if (W.StandFor > 0.0)
+			{
+				const JunctionVerdict& Sv = Control.VerdictFor(B.Id);
+				if (Sv.bStop && Sv.Why == JunctionVerdict::Reason::Signal) W.NonSignalStand = 0.0;
+				else W.NonSignalStand += Dt;
+			}
+			else
+			{
+				W.NonSignalStand = 0.0;
+			}
+			if (W.StandFor > 0.0)
+			{
+				W.LongestStand = Max(W.LongestStand, W.StandFor);
+				if (bChainBinding)
+				{
+					W.ChainHeldFor += Dt;
+					StatsData.ChainHeldSeconds += Dt;
+					StatsData.ChainHeldBy[ChainWhy & 7] += Dt;
+					StatsData.WorstChainHold = Max(StatsData.WorstChainHold, W.ChainHeldFor);
+				}
+				else
+				{
+					NoteChainHold(W);
+				}
+				StatsData.WorstStand = Max(StatsData.WorstStand, W.StandFor);
+				if (W.StandFor >= 60.0 && W.StandFor - Dt < 60.0) ++StatsData.LongStands;
+				if (W.StandFor >= Params.JamRemoveAfter && !IsVisibleToPlayer(W) && !(Control.VerdictFor(B.Id).bStop && Control.VerdictFor(B.Id).Why == JunctionVerdict::Reason::Signal))
+				{
+					W.bRemove = true;
+					++StatsData.JamRemovals;
+					continue;
+				}
+			}
+			else
+			{
+				NoteChainHold(W);
+			}
+			Handover(W);
+		}
+
+		DetectContacts();
+		RemoveMarked();
+		Time += Dt;
+	}
+
+	bool TrafficWorld::OverlapsOthers(size_t Index) const
+	{
+		const Snap& Me = Snaps[Index];
+		if (Me.Road < 0 || static_cast<size_t>(Me.Road) >= OnRoad.size()) return false;
+		for (int J : OnRoad[static_cast<size_t>(Me.Road)])
+		{
+			if (static_cast<size_t>(J) == Index) continue;
+			const Snap& O = Snaps[static_cast<size_t>(J)];
+			if (std::fabs(O.S - Me.S) < O.HalfLen + Me.HalfLen + 0.3 && std::fabs(O.D - Me.D) < O.HalfWidth + Me.HalfWidth + 0.1) return true;
+		}
+		return false;
+	}
+
+	void TrafficWorld::PhaseThroughJams()
+	{
+		if (!(Params.JamPhaseAfter > 0.0)) return;
+		struct Candidate
+		{
+			size_t Index;
+			double Stand;
+			Vec2 Where;
+		};
+		std::vector<Candidate> Candidates;
+		std::vector<Vec2> Taken; // where a vehicle is already going through: the rest of that knot waits for it
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+		{
+			const WorldVehicle& W = *Vehicles[I];
+			if (W.bRemove) continue;
+			if (W.bPhantom)
+			{
+				Taken.push_back(PoseOf(W).Position.XY());
+				continue;
+			}
+			if (W.NonSignalStand < Params.JamPhaseAfter || W.Brain.State == DriverState::Crashed || !IsVisibleToPlayer(W)) continue;
+			const JunctionVerdict& Vd = Control.VerdictFor(W.Brain.Id);
+			if (Vd.bStop && Vd.Why == JunctionVerdict::Reason::Signal) continue; // a red light is not a jam
+			Candidates.push_back({ I, W.NonSignalStand, PoseOf(W).Position.XY() });
+		}
+		if (Candidates.empty()) return;
+		std::sort(Candidates.begin(), Candidates.end(), [](const Candidate& A, const Candidate& B) { return A.Stand != B.Stand ? A.Stand > B.Stand : A.Index < B.Index; });
+		Vec2 PlayerAt;
+		const bool bPlayerHere = bHasPlayer && Player.Road >= 0 && Player.Road < NetPtr->RoadCount();
+		if (bPlayerHere) PlayerAt = NetPtr->RoadOf(Player.Road).Pos(Player.S, Player.D).XY();
+		for (const Candidate& C : Candidates)
+		{
+			bool bSkip = bPlayerHere && (PlayerAt - C.Where).Length() < 15.0; // never with the player in it
+			for (const Vec2& T : Taken)
+				if ((T - C.Where).Length() < 40.0) bSkip = true;
+			if (bSkip) continue;
+			Taken.push_back(C.Where);
+			WorldVehicle& W = *Vehicles[C.Index];
+			W.bPhantom = true;
+			W.bJamPhantom = true;
+			W.PhantomTravel = 0.0;
+			++StatsData.JamPhantoms;
+		}
+	}
+
+	// ---- contact ----------------------------------------------------------------------------------------------------------------------
+
+	void TrafficWorld::DetectContacts()
+	{
+		struct Item
+		{
+			Vec2 Corners[4];
+			Vec2 Centre;
+			double Radius = 0.0;
+			double Z = 0.0;
+			int Id = 0;
+			int Vehicle = -1; // index in Vehicles, -1 for an obstacle or the player
+		};
+		const Network& N = *NetPtr;
+		std::vector<Item> Items;
+		Items.reserve(Vehicles.size() + Obstacles.size() + 1);
+		const auto MakeItem = [&](int RoadId, double S, double D, int Dir, double HalfLen, double HalfWidth, int Id, int Vehicle)
+		{
+			if (RoadId < 0 || RoadId >= N.RoadCount()) return;
+			const Road& R = N.RoadOf(RoadId);
+			Item It;
+			Vec2 Forward;
+			BodyPose(R, S, D, Dir, HalfLen, It.Centre, Forward);
+			It.Z = R.Point(S).Z;
+			RectCorners(It.Centre, Forward, HalfLen, HalfWidth, It.Corners);
+			It.Radius = std::sqrt(HalfLen * HalfLen + HalfWidth * HalfWidth);
+			It.Id = Id;
+			It.Vehicle = Vehicle;
+			Items.push_back(It);
+		};
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+		{
+			const WorldVehicle& W = *Vehicles[I];
+			if (W.bRemove) continue;
+			const Driver& B = W.Brain;
+			if (W.bPhantom) continue;
+			MakeItem(B.RoadId, B.S, B.D, B.Dir, B.HalfLen(), B.HalfWidth(), B.Id, static_cast<int>(I));
+		}
+		int ObstacleId = -2;
+		for (const Body& O : Obstacles) MakeItem(O.Road, O.S, O.D, O.Dir, O.HalfLen, O.HalfWidth, ObstacleId--, -1);
+		if (bHasPlayer) MakeItem(Player.Road, Player.S, Player.D, Player.Dir, Player.HalfLen, Player.HalfWidth, -1, -1);
+
+		const double Cell = Max(Params.ContactCell, 4.0);
+		std::unordered_map<int64_t, std::vector<int>> Grid;
+		const auto Key = [](int64_t Cx, int64_t Cy) { return Cx * 1000003 + Cy; };
+		for (size_t I = 0; I < Items.size(); ++I)
+			Grid[Key(static_cast<int64_t>(std::floor(Items[I].Centre.X / Cell)), static_cast<int64_t>(std::floor(Items[I].Centre.Y / Cell)))].push_back(static_cast<int>(I));
+
+		ContactNow.clear();
+		bool bAny = false;
+		for (size_t I = 0; I < Items.size(); ++I)
+		{
+			const Item& A = Items[I];
+			if (A.Vehicle < 0) continue; // two obstacles never "collide"
+			const int64_t Cx = static_cast<int64_t>(std::floor(A.Centre.X / Cell)), Cy = static_cast<int64_t>(std::floor(A.Centre.Y / Cell));
+			for (int64_t Dx = -1; Dx <= 1; ++Dx)
+				for (int64_t Dy = -1; Dy <= 1; ++Dy)
+				{
+					const auto It = Grid.find(Key(Cx + Dx, Cy + Dy));
+					if (It == Grid.end()) continue;
+					for (int J : It->second)
+					{
+						const Item& B = Items[static_cast<size_t>(J)];
+						if (B.Vehicle >= 0 && B.Vehicle <= A.Vehicle) continue; // each vehicle pair once
+						if ((A.Centre - B.Centre).Length() > A.Radius + B.Radius) continue;
+						if (std::fabs(A.Z - B.Z) > Params.ContactDz) continue; // on roads stacked above each other
+						const double Depth = RectOverlapDepth(A.Corners, B.Corners);
+						StatsData.DeepestContact = Max(StatsData.DeepestContact, Depth);
+						if (Depth <= Params.ContactTolerance) continue;
+						bAny = true;
+						const uint64_t PairId = PairKey(A.Id, B.Id);
+						ContactNow.insert(PairId);
+						{
+							double& Peak = PairPeak[PairId];
+							Peak = Max(Peak, Depth);
+						}
+						if (ContactBefore.count(PairId) != 0)
+						{
+							double& Seen = PairDepth[PairId];
+							if (Depth > Seen + 0.4 && StatsData.ContactLog.size() < 30)
+							{
+								const auto Describe2 = [&](const Item& X)
+								{
+									if (X.Vehicle < 0) return Fmt("obstacle/player %d", X.Id);
+									const Driver& D = Vehicles[static_cast<size_t>(X.Vehicle)]->Brain;
+									return Fmt("#%d (%s, road %d, s %.1f, v %.1f, %s)", D.Id, D.Type != nullptr ? D.Type->Name.c_str() : "?", D.RoadId, D.S, D.V, ToString(D.State));
+								};
+								StatsData.ContactLog.push_back(Fmt("t %.1f, DEEPENED to %.2f: ", Time, Depth) + Describe2(A) + " with " + Describe2(B));
+						Seen = Depth;
+							}
+							
+						}
+						if (ContactBefore.count(PairId) == 0)
+						{
+							PairDepth[PairId] = Depth;
+							++StatsData.Contacts;
+							{
+								const auto Speed = [&](const Item& X) { return X.Vehicle < 0 ? 0.0 : std::fabs(Vehicles[static_cast<size_t>(X.Vehicle)]->Brain.V); };
+								const auto IsLong = [&](const Item& X) { return X.Vehicle >= 0 && Vehicles[static_cast<size_t>(X.Vehicle)]->Brain.HalfLen() >= 3.5; };
+								const auto OnPath = [&](const Item& X) { return X.Vehicle >= 0 && N.IsConnectorRoad(Vehicles[static_cast<size_t>(X.Vehicle)]->Brain.RoadId); };
+								const double Fast = Max(Speed(A), Speed(B)), Slow = Min(Speed(A), Speed(B));
+								++StatsData.ContactClass[Slow < 0.3 && Fast >= 0.3 ? 1 : Fast >= 1.0 ? 0 : 2];
+								StatsData.ContactLong += IsLong(A) || IsLong(B) ? 1 : 0;
+								StatsData.ContactInJunction += OnPath(A) || OnPath(B) ? 1 : 0;
+								++StatsData.ContactPlace[(OnPath(A) ? 1 : 0) + (OnPath(B) ? 1 : 0)];
+								if (OnPath(A) != OnPath(B))
+								{
+									const WorldVehicle& OnRoadV = *Vehicles[static_cast<size_t>(OnPath(A) ? B.Vehicle : A.Vehicle)];
+									const double Len = N.RoadOf(OnRoadV.Brain.RoadId).Length();
+									const double ToEnd = OnRoadV.Brain.Dir > 0 ? Len - OnRoadV.Brain.S : OnRoadV.Brain.S;
+									if (ToEnd < 12.0 || ToEnd > Len - 12.0) ++StatsData.ContactAtLine;
+								}
+							}
+							{
+								const auto Describe = [&](const Item& X)
+								{
+									if (X.Vehicle < 0) return Fmt("obstacle/player %d", X.Id);
+									const Driver& D = Vehicles[static_cast<size_t>(X.Vehicle)]->Brain;
+									const JunctionVerdict& Vd = Control.VerdictFor(D.Id);
+									return Fmt("#%d (%s, road %d%s, s %.1f, d %.2f, dir %d, v %.1f, %s, junction %s%s, at %.1f/%.1f facing %.0f deg)", D.Id, D.Type != nullptr ? D.Type->Name.c_str() : "?", D.RoadId,
+										N.IsConnectorRoad(D.RoadId) ? " (in a junction)" : "", D.S, D.D, D.Dir, D.V, ToString(D.State), Vd.bStop ? "STOP " : "go ", Vd.bStop || Vd.Why != JunctionVerdict::Reason::None ? ToString(Vd.Why) : "-",
+										X.Centre.X, X.Centre.Y, RadToDeg(HeadingOf(X.Corners[1] - X.Corners[0] + X.Corners[2] - X.Corners[3])));
+								};
+								const std::string Line = Fmt("t %.1f, depth %.2f: ", Time, Depth) + Describe(A) + " with " + Describe(B);
+								if (StatsData.FirstContact.empty()) StatsData.FirstContact = Line;
+								if (StatsData.ContactLog.size() < 30) StatsData.ContactLog.push_back(Line);
+							}
+							if (Params.bWreckOnContact)
+							{
+								Vehicles[static_cast<size_t>(A.Vehicle)]->Brain.Crash();
+								if (B.Vehicle >= 0) Vehicles[static_cast<size_t>(B.Vehicle)]->Brain.Crash();
+							}
+						}
+					}
+				}
+		}
+		if (bAny) ++StatsData.ContactSteps;
+		std::swap(ContactNow, ContactBefore);
+		for (auto It = PairPeak.begin(); It != PairPeak.end();)
+		{
+			if (ContactBefore.count(It->first) != 0)
+			{
+				++It;
+				continue;
+			}
+			++StatsData.ContactPeakBins[It->second < 0.5 ? 0 : It->second < 1.0 ? 1 : It->second < 1.5 ? 2 : 3];
+			It = PairPeak.erase(It);
+		}
+	}
+
+	void TrafficWorld::FlushContactStats()
+	{
+		for (const auto& KV : PairPeak) ++StatsData.ContactPeakBins[KV.second < 0.5 ? 0 : KV.second < 1.0 ? 1 : KV.second < 1.5 ? 2 : 3];
+		PairPeak.clear();
+	}
+
+	void TrafficWorld::RemoveMarked()
+	{
+		size_t Out = 0;
+		for (size_t I = 0; I < Vehicles.size(); ++I)
+			if (!Vehicles[I]->bRemove)
+			{
+				if (Out != I) Vehicles[Out] = std::move(Vehicles[I]);
+				++Out;
+			}
+		if (Out == Vehicles.size()) return;
+		Vehicles.resize(Out);
+		IndexOfId.clear();
+		for (size_t I = 0; I < Vehicles.size(); ++I) IndexOfId[Vehicles[I]->Brain.Id] = I;
+	}
+}

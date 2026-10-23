@@ -1,0 +1,19 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Hts Traffic",
+	"Description": "Cargo Craft Games traffic: a lane graph from the road generator, drivers with hill etiquette, meeting of vehicles on narrow roads, junction rules, near / mid / far levels of detail. The simulation core is plain C++ with its own fast tests (Plugins/HtsTraffic/Tests). Plan and register: Docs/TRAFFIC_SYSTEM.md, file format: Docs/ROAD_GRAPH_SCHEMA.md.",
+	"Category": "Cargo Craft Games",
+	"CreatedBy": "Cargo Craft Games",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"EnabledByDefault": false,
+	"Modules": [
+		{
+			"Name": "HtsTrafficCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

@@ -1,0 +1,589 @@
+#include "HtsTest.h"
+
+#include "HtsSpawn.h"
+#include "HtsWorld.h"
+
+#include <chrono>
+#include <map>
+#include <set>
+#include <cstdio>
+
+using namespace Hts;
+
+namespace
+{
+	double Elapsed(std::chrono::steady_clock::time_point From)
+	{
+		return std::chrono::duration<double>(std::chrono::steady_clock::now() - From).count();
+	}
+
+	bool ReadWhole(const std::string& Path, std::string& Out)
+	{
+		FILE* F = std::fopen(Path.c_str(), "rb");
+		if (F == nullptr) return false;
+		std::fseek(F, 0, SEEK_END);
+		const long Size = std::ftell(F);
+		std::fseek(F, 0, SEEK_SET);
+		Out.resize(static_cast<size_t>(Size));
+		const size_t Got = Size > 0 ? std::fread(&Out[0], 1, static_cast<size_t>(Size), F) : 0;
+		std::fclose(F);
+		return Got == static_cast<size_t>(Size);
+	}
+}
+
+/** Reads a real road_graph.json: --filter Debug_RealGraph --set graph=D:\...\road_graph.json [--set run=1 to build the network too]. Only when asked for. */
+HTS_TEST(Debug_RealGraph)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty()) return;
+	std::string Text;
+	auto T0 = std::chrono::steady_clock::now();
+	if (!ReadWhole(Path, Text))
+	{
+		std::printf("    cannot read %s\n", Path.c_str());
+		return;
+	}
+	std::printf("    read %.1f MB in %.2f s\n", static_cast<double>(Text.size()) / 1.0e6, Elapsed(T0));
+	RoadGraph G;
+	FaultList Faults;
+	T0 = std::chrono::steady_clock::now();
+	const bool bOk = LoadRoadGraph(Text, G, Faults);
+	std::printf("    loaded: %s in %.2f s: %d roads, %d junctions, %d connectors, %d places, %d signals, %d components\n", bOk ? "ok" : "REFUSED", Elapsed(T0), static_cast<int>(G.Roads.size()),
+		static_cast<int>(G.Junctions.size()), static_cast<int>(G.Connectors.size()), static_cast<int>(G.Places.size()), static_cast<int>(G.Signals.size()), static_cast<int>(G.Components.size()));
+	std::printf("%s\n", Faults.ToText(25).c_str());
+	if (!bOk || HtsTest::Setting("run").empty()) return;
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	T0 = std::chrono::steady_clock::now();
+	Net.Build(G, NetworkOptions(), NetFaults);
+	std::printf("    network built in %.2f s: %d roads, %d connectors; %s\n", Elapsed(T0), Net.RoadCount(), Net.ConnectorCount(), NetFaults.ToText(5).c_str());
+}
+
+/** Drives a crowd on the real graph: --filter Debug_RealWorld --set graph=... [--set vehicles=150 --set seconds=300 --set dt=0.1 --set seed=1]. Only when asked for. */
+HTS_TEST(Debug_RealWorld)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty() || HtsTest::Setting("world").empty()) return;
+	std::string Text;
+	if (!ReadWhole(Path, Text))
+	{
+		std::printf("    cannot read %s\n", Path.c_str());
+		return;
+	}
+	RoadGraph G;
+	FaultList Faults;
+	if (!LoadRoadGraph(Text, G, Faults))
+	{
+		std::printf("    graph refused\n");
+		return;
+	}
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	NetworkOptions NO;
+	NO.DesignHalfLen = std::atof(HtsTest::Setting("designhl", "2.6").c_str());
+	NO.MaxSetback = std::atof(HtsTest::Setting("maxsetback", "8").c_str());
+	NO.SwingHalfLen = std::atof(HtsTest::Setting("swinghl", "4.0").c_str());
+	Net.Build(G, NO, NetFaults);
+	// --set cstats=1: how fast the connectors of the graph let a vehicle through, and how long they are
+	if (!HtsTest::Setting("cstats").empty())
+	{
+		int VBins[8] = {}, LBins[7] = {};
+		const double VEdge[7] = { 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0 }, LEdge[6] = { 8.0, 12.0, 20.0, 30.0, 45.0, 70.0 };
+		for (int K = 0; K < Net.ConnectorCount(); ++K)
+		{
+			const NetConnector& C = Net.Connector(K);
+			int I = 0;
+			while (I < 7 && C.VmaxMs >= VEdge[I]) ++I;
+			++VBins[I];
+			int J = 0;
+			while (J < 6 && C.Length >= LEdge[J]) ++J;
+			++LBins[J];
+		}
+		std::printf("    connectors by through speed (m/s): <1.5: %d, <2: %d, <2.5: %d, <3: %d, <4: %d, <5: %d, <6: %d, more: %d\n", VBins[0], VBins[1], VBins[2], VBins[3], VBins[4], VBins[5], VBins[6], VBins[7]);
+		std::printf("    connectors by length (m): <8: %d, <12: %d, <20: %d, <30: %d, <45: %d, <70: %d, more: %d\n", LBins[0], LBins[1], LBins[2], LBins[3], LBins[4], LBins[5], LBins[6]);
+		return;
+	}
+	// --set zones=14871,14869: the two connectors of the graph (network numbering), what the graph says about them and the zone the junction control works with
+	if (!HtsTest::Setting("zones").empty())
+	{
+		const std::string Z = HtsTest::Setting("zones");
+		const int A = std::atoi(Z.substr(0, Z.find(',')).c_str()), B = std::atoi(Z.substr(Z.find(',') + 1).c_str());
+		for (int K : { A, B })
+		{
+			const NetConnector& C = Net.Connector(K);
+			const GraphConnector& GC = G.Connectors[static_cast<size_t>(C.Graph)];
+			std::printf("    connector %d (graph %d, junction %d, kind %d): road %d end %d lane %d -> road %d end %d lane %d, rank %d, length %.1f, vmax %.1f m/s, setback %.1f, from (%.1f, %.1f) to (%.1f, %.1f)\n", K, C.Graph, C.Junction, static_cast<int>(GC.Kind),
+				C.FromRoad, C.FromEnd, C.FromLane, C.ToRoad, C.ToEnd, C.ToLane, C.Rank, C.Length, C.VmaxMs, C.Setback, C.StartPoint.X, C.StartPoint.Y, C.EndPoint.X, C.EndPoint.Y);
+			for (const GraphConflict& X : GC.Conflicts)
+				if (Net.NetConnectorOfGraph(X.Other) == (K == A ? B : A)) std::printf("      the graph's conflict with the other: kind %d at %.1f / %.1f\n", static_cast<int>(X.Kind), X.S, X.So);
+		}
+		const NetZone Zn = Net.ZoneBetween(A, B, 2.0 * 0.95 + 0.3, 2.3, 2.3, 2.5);
+		std::printf("    zone for two cars: any %d, A %.1f..%.1f, B %.1f..%.1f\n", Zn.bAny ? 1 : 0, Zn.AEnter, Zn.AExit, Zn.BEnter, Zn.BExit);
+		return;
+	}
+	const int Target = std::atoi(HtsTest::Setting("vehicles", "150").c_str());
+	const double Seconds = std::atof(HtsTest::Setting("seconds", "300").c_str());
+	const double Dt = std::atof(HtsTest::Setting("dt", "0.1").c_str());
+	WorldParams P;
+	P.Seed = static_cast<uint64_t>(std::atoi(HtsTest::Setting("seed", "1").c_str()));
+	P.bDebug = !HtsTest::Setting("debug").empty();
+	P.DebugVehicleId = std::atoi(HtsTest::Setting("jwatch", "-1").c_str());
+	P.bChainStops = HtsTest::Setting("chain", "1") != "0";
+	P.bAllVisible = !HtsTest::Setting("allvisible").empty();
+	P.ChainPatience = std::atof(HtsTest::Setting("chainpat", "20").c_str());
+	P.bChainHoldOnPriority = HtsTest::Setting("chainprio", "0") != "0";
+	TrafficWorld W;
+	W.Init(Net, P);
+	// roads of the spawn components, weighted by length
+	std::vector<int> Roads;
+	std::vector<double> Cum;
+	double Total = 0.0;
+	std::vector<char> Seen(static_cast<size_t>(Net.GraphRoadCount()), 0);
+	for (const GraphComponent& C : G.Components)
+		if (C.bSpawn)
+			for (int GraphRoad : C.Roads)
+			{
+				const int R = Net.ChainOf(GraphRoad);
+				if (Seen[static_cast<size_t>(R)] != 0 || Net.RoadOf(R).Length() <= 60.0) continue;
+				Seen[static_cast<size_t>(R)] = 1;
+				Roads.push_back(R);
+				Total += Net.RoadOf(R).Length();
+				Cum.push_back(Total);
+			}
+	std::printf("    %d roads in the spawn components, %.0f km\n", static_cast<int>(Roads.size()), Total / 1000.0);
+	Rng Pick;
+	Pick.Seed(P.Seed + 99, 7);
+	const auto Fill = [&]()
+	{
+		int Tries = 0;
+		while (W.VehicleCount() < Target && Tries++ < 50 * Target)
+		{
+			const double X = Pick.NextDouble() * Total;
+			const size_t I = static_cast<size_t>(std::lower_bound(Cum.begin(), Cum.end(), X) - Cum.begin());
+			if (I >= Roads.size()) continue;
+			const int R = Roads[I];
+			const double Len = Net.RoadOf(R).Length();
+			const int Dir = Pick.Chance(0.5) ? 1 : -1;
+			W.SpawnRandom(R, Dir, Pick.Range(10.0, Len - 10.0), 4.0);
+		}
+	};
+	const auto T0 = std::chrono::steady_clock::now();
+	double StepSeconds = 0.0;
+	const int Steps = RoundToInt(Seconds / Dt);
+	// --set watch=76,127 --set jwatch=76 --set until=126.5 --set history=24: the lead-up to a contact, twice a second, for those vehicles
+	// --set speedstats=1: where the vehicles are slow: by distance to the end of the road they drive towards (0: under 15 m, 1: 15-40, 2: 40-100, 3: 100-250, 4: more, 5: inside a junction) and by driver state
+	const bool bSpeedStats = !HtsTest::Setting("speedstats").empty();
+	struct SpeedBucket
+	{
+		double Count = 0.0, VSum = 0.0, LimitSum = 0.0, Standing = 0.0;
+	};
+	SpeedBucket Buckets[6];
+	double StateCount[16] = {}, StateStanding[16] = {};
+	std::map<std::string, double> StandReason;
+	const std::string Watch = "," + HtsTest::Setting("watch") + ",";
+	const int JWatch = std::atoi(HtsTest::Setting("jwatch", "-1").c_str());
+	const double Until = std::atof(HtsTest::Setting("until", "-1").c_str());
+	const size_t HistoryLen = static_cast<size_t>(std::atoi(HtsTest::Setting("history", "20").c_str()));
+	std::vector<std::string> History;
+	std::set<int> Reported; // --set stuckreport=1: vehicles that have stood for a minute, said once
+	for (int I = 0; I < Steps; ++I)
+	{
+		if (I % 20 == 0) Fill();
+		if (!HtsTest::Setting("watch").empty() && I % RoundToInt(0.5 / Dt) == 0)
+		{
+			std::string Block = Fmt("    t %.2f\n", W.Now());
+			for (int K = 0; K < W.VehicleCount(); ++K)
+			{
+				const WorldVehicle& V = W.VehicleAt(K);
+				if (Watch.find("," + std::to_string(V.Brain.Id) + ",") == std::string::npos) continue;
+				const JunctionVerdict& Vd = W.Junctions().VerdictFor(V.Brain.Id);
+				const VehiclePose Pz = W.PoseOf(V);
+				Block += Fmt("      #%d %s road %d%s s %.1f d %.2f dir %d v %.1f %s conn %d stand %.0f | junction %s%s stopin %.1f | at %.1f/%.1f\n", V.Brain.Id, V.Brain.Type->Name.c_str(), V.Brain.RoadId,
+					Net.IsConnectorRoad(V.Brain.RoadId) ? " (in a junction)" : "", V.Brain.S, V.Brain.D, V.Brain.Dir, V.Brain.V, ToString(V.Brain.State), V.Connector, V.StandFor, Vd.bStop ? "STOP " : "go ",
+					Vd.bStop || Vd.Why != JunctionVerdict::Reason::None ? ToString(Vd.Why) : "-", Vd.bStop ? Vd.StopIn : -1.0, Pz.Position.X, Pz.Position.Y);
+				{
+					Block += Fmt("        collision guard: stop in %.1f\n", std::min(W.GuardStopOf(V.Brain.Id), 999.0));
+					const JunctionVerdict& Vv = W.Junctions().VerdictFor(V.Brain.Id + (1 << 28)); // the id it has at the junction after the next road
+					Block += Fmt("        next junction: %s%s stopin %.1f, next conn %d, road length %.1f\n", Vv.bStop ? "STOP " : "go ", Vv.bStop || Vv.Why != JunctionVerdict::Reason::None ? ToString(Vv.Why) : "-", Vv.bStop ? Vv.StopIn : -1.0, V.NextConnector, Net.RoadOf(V.Brain.RoadId).Length());
+				}
+				if (P.bDebug) Block += "        driver: " + V.Brain.DebugText + std::string(1, 10);
+			}
+			if (JWatch > 0) Block += "      junction control about #" + std::to_string(JWatch) + ":" + std::string(1, 10) + W.Junctions().DebugText;
+			History.push_back(Block);
+			if (History.size() > HistoryLen) History.erase(History.begin());
+		}
+		W.WatchJunctionVerdict(JWatch);
+		if (Until > 0.0 && W.Now() >= Until)
+		{
+			for (const std::string& H : History) std::printf("%s", H.c_str());
+			return;
+		}
+		const auto S0 = std::chrono::steady_clock::now();
+		W.Step(Dt);
+		StepSeconds += Elapsed(S0);
+		if (bSpeedStats && I % 10 == 0)
+			for (int K = 0; K < W.VehicleCount(); ++K)
+			{
+				const WorldVehicle& V = W.VehicleAt(K);
+				const bool bPath = Net.IsConnectorRoad(V.Brain.RoadId);
+				const double Len = Net.RoadOf(V.Brain.RoadId).Length();
+				const double ToEnd = V.Brain.Dir > 0 ? Len - V.Brain.S : V.Brain.S;
+				const int Bucket = bPath ? 5 : ToEnd < 15.0 ? 0 : ToEnd < 40.0 ? 1 : ToEnd < 100.0 ? 2 : ToEnd < 250.0 ? 3 : 4;
+				const double Limit = bPath ? Net.Connector(V.Brain.RoadId - Net.GraphRoadCount()).VmaxMs : Net.SpeedLimitMs(V.Brain.RoadId, V.Brain.S);
+				SpeedBucket& B = Buckets[Bucket];
+				B.Count += 1.0;
+				B.VSum += std::fabs(V.Brain.V);
+				B.LimitSum += Limit;
+				if (std::fabs(V.Brain.V) < 0.5) B.Standing += 1.0;
+				StateCount[static_cast<int>(V.Brain.State)] += 1.0;
+				if (std::fabs(V.Brain.V) < 0.5)
+				{
+					StateStanding[static_cast<int>(V.Brain.State)] += 1.0;
+					const JunctionVerdict& Vd = W.Junctions().VerdictFor(V.Brain.Id);
+					std::string Key = std::string(Bucket == 5 ? "in junction, " : Bucket == 0 ? "at the end, " : "elsewhere, ") + (Vd.bStop ? "STOP " : "go ") + ToString(Vd.Why);
+					StandReason[Key] += 1.0;
+				}
+			}
+		if (I % RoundToInt(60.0 / Dt) == 0)
+		{
+			const WorldStats& S = W.Stats();
+			double VSum = 0.0;
+			for (int K = 0; K < W.VehicleCount(); ++K) VSum += std::fabs(W.VehicleAt(K).Brain.V);
+			std::printf("    t %5.0f: vehicles %d, mean speed %.1f m/s, spawned %d, exited %d, passes %d, contacts %d (deepest %.2f), worst stand %.0f s, removed %d, %.2f ms per step\n", W.Now(), W.VehicleCount(),
+				W.VehicleCount() > 0 ? VSum / W.VehicleCount() : 0.0, S.Spawned, S.Exited, S.JunctionPasses, S.Contacts, S.DeepestContact, S.WorstStand, S.RemovedByDirector + S.JamRemovals, 1000.0 * StepSeconds / (I + 1));
+			if (!HtsTest::Setting("stuckreport").empty())
+				for (int K = 0; K < W.VehicleCount(); ++K)
+				{
+					const WorldVehicle& V = W.VehicleAt(K);
+					if (V.StandFor < 60.0 || Reported.count(V.Brain.Id) != 0) continue;
+					Reported.insert(V.Brain.Id);
+					const JunctionVerdict& Vd = W.Junctions().VerdictFor(V.Brain.Id);
+					const JunctionVerdict& Vv = W.Junctions().VerdictFor(V.Brain.Id + (1 << 28));
+					const VehiclePose Pz = W.PoseOf(V);
+					std::printf("      STUCK at t %.0f for %.0f s: #%d %s road %d%s (length %.1f) s %.1f d %.2f dir %d %s v %.1f conn %d next %d | junction %s%s | next junction %s%s | guard %.1f | at %.1f/%.1f\n", W.Now(), V.StandFor, V.Brain.Id, V.Brain.Type->Name.c_str(), V.Brain.RoadId,
+						Net.IsConnectorRoad(V.Brain.RoadId) ? " (in a junction)" : "", Net.RoadOf(V.Brain.RoadId).Length(), V.Brain.S, V.Brain.D, V.Brain.Dir, ToString(V.Brain.State), V.Brain.V, V.Connector, V.NextConnector, Vd.bStop ? "STOP " : "go ",
+						Vd.bStop || Vd.Why != JunctionVerdict::Reason::None ? ToString(Vd.Why) : "-", Vv.bStop ? "STOP " : "go ", Vv.bStop || Vv.Why != JunctionVerdict::Reason::None ? ToString(Vv.Why) : "-", std::min(W.GuardStopOf(V.Brain.Id), 999.0), Pz.Position.X, Pz.Position.Y);
+				}
+		}
+	}
+	const WorldStats& S = W.Stats();
+	std::printf("    done in %.1f s of computing: %d contacts\n", Elapsed(T0), S.Contacts);
+	std::printf("    held by a chain stop: %.0f vehicle-seconds (%.2f %% of all vehicle time), worst %.1f s; worst stand %.0f s\n", S.ChainHeldSeconds, 100.0 * S.ChainHeldSeconds / std::max(1.0, Seconds * Target), S.WorstChainHold, S.WorstStand);
+	std::printf("    chain holds: %d under 2 s, %d of 2-5 s, %d of 5-10 s, %d of 10-19 s, %d until the patience ran out\n", S.ChainHoldBins[0], S.ChainHoldBins[1], S.ChainHoldBins[2], S.ChainHoldBins[3], S.ChainHoldBins[4]);
+	std::printf("    collision guard: %d braking steps, %.0f vehicle-seconds standing because of it, worst %.1f s\n", S.GuardBrakings, S.GuardHeldSeconds, S.WorstGuardHold);
+	std::printf("    held by what the next junction said: signal %.0f s, stop sign %.0f s, occupied %.0f s, priority %.0f s, exit blocked %.0f s\n", S.ChainHeldBy[1], S.ChainHeldBy[2], S.ChainHeldBy[3], S.ChainHeldBy[4], S.ChainHeldBy[5]);
+	for (const std::string& Line : S.ContactLog) std::printf("      %s\n", Line.c_str());
+	int Stuck = 0;
+	const double StandMin = std::atof(HtsTest::Setting("standmin", "100").c_str());
+	for (int K = 0; K < W.VehicleCount(); ++K)
+	{
+		const WorldVehicle& V = W.VehicleAt(K);
+		if (V.StandFor < StandMin) continue;
+		const JunctionVerdict& Vd = W.Junctions().VerdictFor(V.Brain.Id);
+		const VehiclePose Pz = W.PoseOf(V);
+		if (++Stuck <= 40)
+			std::printf("      standing %.0f s: #%d %s road %d%s s %.1f d %.2f dir %d %s conn %d next %d | junction %s%s | at %.1f/%.1f\n", V.StandFor, V.Brain.Id, V.Brain.Type->Name.c_str(), V.Brain.RoadId,
+				Net.IsConnectorRoad(V.Brain.RoadId) ? " (in a junction)" : "", V.Brain.S, V.Brain.D, V.Brain.Dir, ToString(V.Brain.State), V.Connector, V.NextConnector, Vd.bStop ? "STOP " : "go ",
+				Vd.bStop || Vd.Why != JunctionVerdict::Reason::None ? ToString(Vd.Why) : "-", Pz.Position.X, Pz.Position.Y);
+	}
+	std::printf("    vehicles standing for more than 100 s: %d\n", Stuck);
+	if (bSpeedStats)
+	{
+		double All = 0.0;
+		for (const SpeedBucket& B : Buckets) All += B.Count;
+		static const char* Names[6] = { "under 15 m to the end", "15-40 m", "40-100 m", "100-250 m", "over 250 m", "inside a junction" };
+		for (int K = 0; K < 6; ++K)
+		{
+			const SpeedBucket& B = Buckets[K];
+			if (B.Count > 0.0)
+				std::printf("    %-22s %5.1f %% of the time: mean speed %.1f m/s, mean limit %.1f m/s, standing %.1f %%\n", Names[K], 100.0 * B.Count / All, B.VSum / B.Count, B.LimitSum / B.Count, 100.0 * B.Standing / B.Count);
+		}
+		for (int K = 0; K < 10; ++K)
+			if (StateCount[K] > 0.0) std::printf("    state %-12s %5.1f %% of the time, standing %.1f %% of it\n", ToString(static_cast<DriverState>(K)), 100.0 * StateCount[K] / All, 100.0 * StateStanding[K] / StateCount[K]);
+		for (const auto& KV : StandReason) std::printf("    standing: %-50s %5.2f %% of the time\n", KV.first.c_str(), 100.0 * KV.second / All);
+	}
+}
+
+/** Several runs of a crowd on the real graph, one world per seed, the numbers added up: --filter Debug_RealBatch --set graph=... --set world=1 [--set seeds=4 --set vehicles=300 --set seconds=1800 --set allvisible=1 ...].
+ *  Contacts and jams vary a lot from one seed to the next; a change is judged on the sum over several. */
+HTS_TEST(Debug_RealBatch)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty() || HtsTest::Setting("batch").empty()) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults))
+	{
+		std::printf("    cannot read or load %s\n", Path.c_str());
+		return;
+	}
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	NetworkOptions NO;
+	NO.DesignHalfLen = std::atof(HtsTest::Setting("designhl", "2.6").c_str());
+	NO.MaxSetback = std::atof(HtsTest::Setting("maxsetback", "8").c_str());
+	NO.SwingHalfLen = std::atof(HtsTest::Setting("swinghl", "4.0").c_str());
+	Net.Build(G, NO, NetFaults);
+	const int Seeds = std::atoi(HtsTest::Setting("seeds", "4").c_str());
+	const int Target = std::atoi(HtsTest::Setting("vehicles", "300").c_str());
+	const double Seconds = std::atof(HtsTest::Setting("seconds", "1800").c_str());
+	const double Dt = std::atof(HtsTest::Setting("dt", "0.1").c_str());
+	std::vector<int> Roads;
+	std::vector<double> Cum;
+	double Total = 0.0;
+	std::vector<char> Seen(static_cast<size_t>(Net.GraphRoadCount()), 0);
+	for (const GraphComponent& C : G.Components)
+		if (C.bSpawn)
+			for (int GraphRoad : C.Roads)
+			{
+				const int R = Net.ChainOf(GraphRoad);
+				if (Seen[static_cast<size_t>(R)] != 0 || Net.RoadOf(R).Length() <= 60.0) continue;
+				Seen[static_cast<size_t>(R)] = 1;
+				Roads.push_back(R);
+				Total += Net.RoadOf(R).Length();
+				Cum.push_back(Total);
+			}
+	struct Sum
+	{
+		int Contacts = 0, Deep = 0, Removed = 0, Standing = 0, Phase = 0, JamPh = 0, AtLine = 0, Place[3] = { 0, 0, 0 }, Peak[4] = { 0, 0, 0, 0 }, Passes = 0, Exited = 0, Stuck60 = 0;
+		int Class[3] = { 0, 0, 0 }, Long = 0, InJunction = 0;
+		double Deepest = 0.0, Speed = 0.0, Ms = 0.0;
+	} All;
+	const int FirstSeed = std::atoi(HtsTest::Setting("first", "1").c_str());
+	const int JWatch = std::atoi(HtsTest::Setting("jwatch", "-1").c_str());
+	for (int Seed = FirstSeed; Seed <= Seeds; ++Seed)
+	{
+		WorldParams P;
+		P.Seed = static_cast<uint64_t>(Seed);
+		P.bAllVisible = !HtsTest::Setting("allvisible").empty();
+		P.bDebug = JWatch > 0;
+		P.DebugVehicleId = JWatch;
+		P.StallProgress = std::atof(HtsTest::Setting("stall", "1.5").c_str());
+		P.bAvoidRings = HtsTest::Setting("rings", "1") != "0";
+		P.JamPhaseAfter = std::atof(HtsTest::Setting("jamphase", "100").c_str());
+		P.Junction.BehindSkipDistance = std::atof(HtsTest::Setting("behind", "6").c_str());
+		P.GuardCreepSpeed = std::atof(HtsTest::Setting("guardcreep", "0.6").c_str());
+		P.GuardPatience = std::atof(HtsTest::Setting("guardpat", "15").c_str());
+		P.GuardGrace = std::atof(HtsTest::Setting("guardgrace", "8").c_str());
+		P.Junction.PassMargin = std::atof(HtsTest::Setting("passmargin", "0.3").c_str());
+		P.Junction.MaxSwing = std::atof(HtsTest::Setting("maxswing", "2.5").c_str());
+		P.Junction.ClearMargin = std::atof(HtsTest::Setting("clearmargin", "1.0").c_str());
+		P.Junction.MinTimeGap = std::atof(HtsTest::Setting("mintimegap", "1.8").c_str());
+		P.Junction.EqualTimeGap = std::atof(HtsTest::Setting("equalgap", "0.9").c_str());
+		P.bChainStops = HtsTest::Setting("chain", "1") != "0";
+		P.GuardMinSpeed = std::atof(HtsTest::Setting("guardmin", "0.3").c_str());
+		P.GuardDepth = std::atof(HtsTest::Setting("guarddepth", "0.02").c_str());
+		TrafficWorld W;
+		W.Init(Net, P);
+		Rng Pick;
+		Pick.Seed(P.Seed + 99, 7);
+		const int Steps = RoundToInt(Seconds / Dt);
+		double StepSeconds = 0.0, VSum = 0.0;
+		long VCount = 0;
+		for (int I = 0; I < Steps; ++I)
+		{
+			if (I % std::max(1, RoundToInt(2.0 / Dt)) == 0) // every 2 s of simulated time
+			{
+				int Tries = 0;
+				while (W.VehicleCount() < Target && Tries++ < 50 * Target)
+				{
+					const double X = Pick.NextDouble() * Total;
+					const size_t K = static_cast<size_t>(std::lower_bound(Cum.begin(), Cum.end(), X) - Cum.begin());
+					if (K >= Roads.size()) continue;
+					const double Len = Net.RoadOf(Roads[K]).Length();
+					W.SpawnRandom(Roads[K], Pick.Chance(0.5) ? 1 : -1, Pick.Range(10.0, Len - 10.0), 4.0);
+				}
+			}
+			W.WatchJunctionVerdict(JWatch);
+			if (!HtsTest::Setting("trace").empty() && I % 20 == 0 && W.Now() >= std::atof(HtsTest::Setting("tracefrom", "0").c_str()))
+			{
+				const std::string Tr = "," + HtsTest::Setting("trace") + ",";
+				for (int K = 0; K < W.VehicleCount(); ++K)
+				{
+					const WorldVehicle& V = W.VehicleAt(K);
+					if (Tr.find("," + std::to_string(V.Brain.Id) + ",") == std::string::npos) continue;
+					const JunctionVerdict& Vd = W.Junctions().VerdictFor(V.Brain.Id);
+					std::printf("      trace t %.1f #%d road %d%s s %.2f v %.2f stand %.1f lead #%d junction %s%s guard %.1f state %s%c", W.Now(), V.Brain.Id, V.Brain.RoadId, Net.IsConnectorRoad(V.Brain.RoadId) ? " (path)" : "", V.Brain.S, V.Brain.V, V.StandFor,
+						V.LeadAgent, Vd.bStop ? "STOP " : "go ", Vd.bStop || Vd.Why != JunctionVerdict::Reason::None ? ToString(Vd.Why) : "-", std::min(W.GuardStopOf(V.Brain.Id), 999.0), ToString(V.Brain.State), 10);
+				}
+			}
+			const auto S0 = std::chrono::steady_clock::now();
+			W.Step(Dt);
+			StepSeconds += Elapsed(S0);
+			if (I % 50 == 0)
+				for (int K = 0; K < W.VehicleCount(); ++K)
+				{
+					VSum += std::fabs(W.VehicleAt(K).Brain.V);
+					++VCount;
+				}
+		}
+		W.FlushContactStats();
+		const WorldStats& S = W.Stats();
+		int Standing = 0, Stuck60 = 0;
+		for (int K = 0; K < W.VehicleCount(); ++K)
+		{
+			Standing += W.VehicleAt(K).StandFor >= 100.0 ? 1 : 0;
+			Stuck60 += W.VehicleAt(K).StandFor >= 60.0 ? 1 : 0;
+		}
+		const int Deep = static_cast<int>(std::count_if(S.ContactLog.begin(), S.ContactLog.end(), [](const std::string& L) { return L.find("DEEPENED") != std::string::npos; }));
+		std::printf("    seed %d: contacts %d (deepest %.2f), removed %d (jam %d, director %d), phase-throughs %d, jam phantoms %d, standing >100 s at the end %d, mean speed %.1f m/s, %.2f ms per step\n", Seed, S.Contacts, S.DeepestContact,
+			S.RemovedByDirector + S.JamRemovals, S.JamRemovals, S.RemovedByDirector, S.PhaseThroughs, S.JamPhantoms, Standing, VCount > 0 ? VSum / static_cast<double>(VCount) : 0.0, 1000.0 * StepSeconds / Steps);
+		if (!HtsTest::Setting("standreport").empty())
+			for (int K = 0; K < W.VehicleCount(); ++K)
+			{
+				const WorldVehicle& V = W.VehicleAt(K);
+				if (V.StandFor < 100.0) continue;
+				const JunctionVerdict& Vd = W.Junctions().VerdictFor(V.Brain.Id);
+				const JunctionVerdict& Vv = W.Junctions().VerdictFor(V.Brain.Id + (1 << 28));
+				std::printf("      seed %d standing %.0f s: #%d %s road %d%s (length %.1f) s %.1f d %.2f dir %d %s conn %d next %d | junction %s%s | next junction %s%s\n", Seed, V.StandFor, V.Brain.Id, V.Brain.Type->Name.c_str(), V.Brain.RoadId,
+					Net.IsConnectorRoad(V.Brain.RoadId) ? " (in a junction)" : "", Net.RoadOf(V.Brain.RoadId).Length(), V.Brain.S, V.Brain.D, V.Brain.Dir, ToString(V.Brain.State), V.Connector, V.NextConnector, Vd.bStop ? "STOP " : "go ",
+					Vd.bStop || Vd.Why != JunctionVerdict::Reason::None ? ToString(Vd.Why) : "-", Vv.bStop ? "STOP " : "go ", Vv.bStop || Vv.Why != JunctionVerdict::Reason::None ? ToString(Vv.Why) : "-");
+			}
+		if (!HtsTest::Setting("watch").empty())
+		{
+			const std::string Watch = "," + HtsTest::Setting("watch") + ",";
+			for (int K = 0; K < W.VehicleCount(); ++K)
+			{
+				const WorldVehicle& V = W.VehicleAt(K);
+				if (Watch.find("," + std::to_string(V.Brain.Id) + ",") == std::string::npos) continue;
+				const JunctionVerdict& Vd = W.Junctions().VerdictFor(V.Brain.Id);
+				const JunctionVerdict& Vv = W.Junctions().VerdictFor(V.Brain.Id + (1 << 28));
+				const VehiclePose Pz = W.PoseOf(V);
+				std::printf("      seed %d watch #%d %s road %d%s (length %.1f) s %.1f d %.2f dir %d v %.1f %s conn %d next %d stand %.0f lead #%d | junction %s%s stopin %.1f | next junction %s%s | guard %.1f | at %.1f/%.1f\n", Seed, V.Brain.Id, V.Brain.Type->Name.c_str(), V.Brain.RoadId,
+					Net.IsConnectorRoad(V.Brain.RoadId) ? " (in a junction)" : "", Net.RoadOf(V.Brain.RoadId).Length(), V.Brain.S, V.Brain.D, V.Brain.Dir, V.Brain.V, ToString(V.Brain.State), V.Connector, V.NextConnector, V.StandFor, V.LeadAgent, Vd.bStop ? "STOP " : "go ",
+					Vd.bStop || Vd.Why != JunctionVerdict::Reason::None ? ToString(Vd.Why) : "-", Vd.bStop ? Vd.StopIn : -1.0, Vv.bStop ? "STOP " : "go ", Vv.bStop || Vv.Why != JunctionVerdict::Reason::None ? ToString(Vv.Why) : "-", std::min(W.GuardStopOf(V.Brain.Id), 999.0), Pz.Position.X, Pz.Position.Y);
+				if (V.Brain.Id == JWatch) std::printf("        driver: %s%c", V.Brain.DebugText.c_str(), 10);
+				if (V.Brain.Id == JWatch)
+					for (int K2 = 0; K2 < W.VehicleCount(); ++K2)
+					{
+						const WorldVehicle& O = W.VehicleAt(K2);
+						const VehiclePose Po = W.PoseOf(O);
+						if (O.Brain.Id == V.Brain.Id || (Po.Position.XY() - Pz.Position.XY()).Length() > 25.0) continue;
+						const JunctionVerdict& Vo = W.Junctions().VerdictFor(O.Brain.Id);
+						std::printf("        near #%d %s %.1f m away: road %d%s s %.1f d %.2f dir %d v %.2f %s stand %.0f lead #%d phantom %d | junction %s%s%c", O.Brain.Id, O.Brain.Type->Name.c_str(), (Po.Position.XY() - Pz.Position.XY()).Length(), O.Brain.RoadId,
+							Net.IsConnectorRoad(O.Brain.RoadId) ? " (in a junction)" : "", O.Brain.S, O.Brain.D, O.Brain.Dir, O.Brain.V, ToString(O.Brain.State), O.StandFor, O.LeadAgent, O.bPhantom ? 1 : 0, Vo.bStop ? "STOP " : "go ",
+							Vo.bStop || Vo.Why != JunctionVerdict::Reason::None ? ToString(Vo.Why) : "-", 10);
+					}
+			}
+			if (JWatch > 0) std::printf("      junction control about #%d:%c%s", JWatch, 10, W.Junctions().DebugText.c_str());
+		}
+		All.Contacts += S.Contacts;
+		All.Class[0] += S.ContactClass[0];
+		All.Class[1] += S.ContactClass[1];
+		All.Class[2] += S.ContactClass[2];
+		All.Long += S.ContactLong;
+		All.InJunction += S.ContactInJunction;
+		All.Deep += Deep;
+		All.Removed += S.RemovedByDirector + S.JamRemovals;
+		All.Standing += Standing;
+		All.Stuck60 += Stuck60;
+		All.Phase += S.PhaseThroughs;
+		All.JamPh += S.JamPhantoms;
+		All.AtLine += S.ContactAtLine;
+		for (int K = 0; K < 4; ++K) All.Peak[K] += S.ContactPeakBins[K];
+		for (int K = 0; K < 3; ++K) All.Place[K] += S.ContactPlace[K];
+		All.Passes += S.JunctionPasses;
+		All.Exited += S.Exited;
+		All.Deepest = std::max(All.Deepest, S.DeepestContact);
+		All.Speed += VCount > 0 ? VSum / static_cast<double>(VCount) : 0.0;
+		All.Ms += 1000.0 * StepSeconds / Steps;
+	}
+	std::printf("    TOTAL over %d seeds of %d vehicles for %.0f s: contacts %d (deepest %.2f; %d that deepened), removed %d, phase-throughs %d, jam phantoms %d, standing >100 s at the end %d (>60 s: %d), junction passes %d, exited %d, mean speed %.2f m/s, %.2f ms per step\n",
+		Seeds, Target, Seconds, All.Contacts, All.Deepest, All.Deep, All.Removed, All.Phase, All.JamPh, All.Standing, All.Stuck60, All.Passes, All.Exited, All.Speed / Seeds, All.Ms / Seeds);
+	std::printf("    contacts by place: %d both on roads, %d one in a junction and one on a road (%d of them the road one within 12 m of a road end), %d both in junctions\n", All.Place[0], All.Place[1], All.AtLine, All.Place[2]);
+	std::printf("    how deep each pair went at its worst: %d of 0.3-0.5 m, %d of 0.5-1 m, %d of 1-1.5 m, %d deeper than 1.5 m\n", All.Peak[0], All.Peak[1], All.Peak[2], All.Peak[3]);
+	std::printf("    contacts by kind: %d both moving over 1 m/s, %d one of them standing, %d both crawling; %d with a long vehicle, %d with somebody on a junction path\n", All.Class[0], All.Class[1], All.Class[2], All.Long, All.InJunction);
+}
+
+/** The spawn planner on the real graph: an observer drives along a road (--set ref=NH109 --set speed=12) and the planner keeps the traffic round it:
+ *  --filter Debug_SpawnHero --set graph=... --set hero=1 [--set seconds=600 --set level=low|medium|high|epic --set ref=NH109 --set night=1 --set seed=1]. Only when asked for. */
+HTS_TEST(Debug_SpawnHero)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty() || HtsTest::Setting("hero").empty()) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults))
+	{
+		std::printf("    cannot read or load %s\n", Path.c_str());
+		return;
+	}
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	// the longest road of the network with this ref
+	const std::string Ref = HtsTest::Setting("ref", "NH109");
+	int Hero = -1;
+	for (int R = 0; R < Net.GraphRoadCount(); ++R)
+		if (Net.GraphRoadOf(R).Ref.compare(0, Ref.size(), Ref) == 0 && (Hero < 0 || Net.RoadOf(R).Length() > Net.RoadOf(Hero).Length())) Hero = R;
+	if (Hero < 0)
+	{
+		std::printf("    no road with ref %s\n", Ref.c_str());
+		return;
+	}
+	const Road& HeroRoad = Net.RoadOf(Hero);
+	const std::string Level = HtsTest::Setting("level", "high");
+	SpawnParams SP;
+	SP.Profile = ProfileFor(Level == "low" ? QualityLevel::Low : Level == "medium" ? QualityLevel::Medium : Level == "epic" ? QualityLevel::Epic : QualityLevel::High);
+	SP.Seed = static_cast<uint64_t>(std::atoi(HtsTest::Setting("seed", "1").c_str()));
+	SP.bNight = !HtsTest::Setting("night").empty();
+	WorldParams WP;
+	WP.Seed = SP.Seed;
+	WP.bNight = SP.bNight;
+	TrafficWorld W;
+	W.Init(Net, WP);
+	SpawnPlanner Planner;
+	Planner.Init(Net, SP);
+	const double Seconds = std::atof(HtsTest::Setting("seconds", "600").c_str());
+	const double Speed = std::atof(HtsTest::Setting("speed", "12").c_str());
+	std::printf("    hero road %d (%s, %.0f m), level %s, %s\n", Hero, Net.GraphRoadOf(Hero).Ref.c_str(), HeroRoad.Length(), Level.c_str(), SP.bNight ? "night" : "day");
+	double S = 30.0, Dir = 1.0, PlannerSeconds = 0.0, WorldSeconds = 0.0, WorstGap = Unlimited;
+	const auto Where = [&]() { return Vec2(HeroRoad.Pos(S, 0.0).X, HeroRoad.Pos(S, 0.0).Y); };
+	std::vector<SpawnObserver> Obs(1);
+	Obs[0].Position = Where();
+	const auto T0 = std::chrono::steady_clock::now();
+	Planner.Prefill(W, Obs);
+	std::printf("    prefill: %d vehicles in %.0f ms\n", W.VehicleCount(), 1000.0 * Elapsed(T0));
+	int Steps = 0;
+	for (double T = 0.0; T < Seconds; T += 0.05, ++Steps)
+	{
+		S += Dir * Speed * 0.05;
+		if (S > HeroRoad.Length() - 30.0 || S < 30.0)
+		{
+			Dir = -Dir;
+			S = Clamp(S, 30.0, HeroRoad.Length() - 30.0);
+		}
+		const Vec2 Before = Obs[0].Position;
+		Obs[0].Position = Where();
+		Obs[0].Velocity = (Obs[0].Position - Before) * (1.0 / 0.05);
+		const auto P0 = std::chrono::steady_clock::now();
+		Planner.Update(W, Obs, 0.05);
+		PlannerSeconds += Elapsed(P0);
+		const auto W0 = std::chrono::steady_clock::now();
+		W.Step(0.05);
+		WorldSeconds += Elapsed(W0);
+		if (Steps % 600 == 0)
+		{
+			const SpawnStats& St = Planner.Stats();
+			std::printf("    t %5.0f: vehicles %d (near %d/%d, mid %d/%d, far %d/%d), spawned %d, removed %d, refused %d, contacts %d, planner %.3f ms and world %.2f ms per step\n", T, W.VehicleCount(), St.TierCount[0], St.TierTarget[0],
+				St.TierCount[1], St.TierTarget[1], St.TierCount[2], St.TierTarget[2], St.Spawned, St.Removed, St.Refused, W.Stats().Contacts, 1000.0 * PlannerSeconds / (Steps + 1), 1000.0 * WorldSeconds / (Steps + 1));
+		}
+	}
+	const SpawnStats& St = Planner.Stats();
+	int InRing = 0;
+	for (const SpawnEvent& E : Planner.Log) InRing += E.NearestObserver >= SP.RingInner - 1e-9 ? 1 : 0;
+	std::printf("    done: spawned %d (%d in the ring of %zu logged), removed %d, exited %d, contacts %d (deepest %.2f), standing over 100 s: %zu, jam removals %d, planner %.3f ms and world %.2f ms per step (%d steps)\n", St.Spawned, InRing,
+		Planner.Log.size(), St.Removed, W.Stats().Exited, W.Stats().Contacts, W.Stats().DeepestContact, W.StuckVehicles(100.0).size(), W.Stats().JamRemovals, 1000.0 * PlannerSeconds / std::max(1, Steps), 1000.0 * WorldSeconds / std::max(1, Steps), Steps);
+	for (const std::string& Line : W.Stats().ContactLog) std::printf("      %s\n", Line.c_str());
+	(void)WorstGap;
+}

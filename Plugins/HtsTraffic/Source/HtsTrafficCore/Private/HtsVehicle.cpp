@@ -1,0 +1,149 @@
+#include "HtsVehicle.h"
+
+namespace Hts
+{
+	std::vector<Personality> DefaultPersonalities()
+	{
+		std::vector<Personality> Out;
+		Personality Careful;
+		Careful.Name = "Careful";
+		Careful.Weight = 3.0;
+		Careful.SpeedFactor = Range(0.75, 0.9);
+		Careful.TimeHeadway = Range(1.8, 2.4);
+		Careful.ReactionTime = Range(0.9, 1.3);
+		Careful.OvertakeSafety = 1.4;
+		Careful.Patience = Range(20.0, 45.0);
+		Careful.Cornering = 0.85;
+		Careful.HornAtBends = 0.35;
+		Careful.Impatience = 0.1;
+		Careful.Courtesy = 0.9;
+		Careful.Wander = 0.05;
+		Out.push_back(Careful);
+
+		Personality Normal;
+		Normal.Name = "Normal";
+		Normal.Weight = 5.0;
+		Out.push_back(Normal);
+
+		Personality Rash;
+		Rash.Name = "Rash";
+		Rash.Weight = 1.5;
+		Rash.SpeedFactor = Range(1.0, 1.15);
+		Rash.TimeHeadway = Range(0.7, 1.0);
+		Rash.ReactionTime = Range(0.5, 0.8);
+		Rash.OvertakeSafety = 0.6;
+		Rash.Patience = Range(3.0, 7.0);
+		Rash.Cornering = 1.3;
+		Rash.HornAtBends = 0.3;
+		Rash.Impatience = 0.9;
+		Rash.Courtesy = 0.2;
+		Rash.Wander = 0.12;
+		Out.push_back(Rash);
+
+		Personality Sleepy;
+		Sleepy.Name = "Sleepy";
+		Sleepy.Weight = 0.5;
+		Sleepy.SpeedFactor = Range(0.8, 0.95);
+		Sleepy.TimeHeadway = Range(1.5, 2.0);
+		Sleepy.ReactionTime = Range(1.5, 2.2);
+		Sleepy.OvertakeSafety = 1.1;
+		Sleepy.Patience = Range(25.0, 60.0);
+		Sleepy.Cornering = 0.9;
+		Sleepy.HornAtBends = 0.05;
+		Sleepy.Impatience = 0.05;
+		Sleepy.Courtesy = 0.4;
+		Sleepy.Wander = 0.35;
+		Out.push_back(Sleepy);
+		return Out;
+	}
+
+	std::vector<VehicleType> DefaultVehicleTypes()
+	{
+		struct Row
+		{
+			const char* Name;
+			VehicleCategory Cat;
+			double Len, Wid, Hei, VMax, Acc, CBr, MBr, PW, Mass, Lat;
+			bool bHeavy, bTwo;
+			double Day, Night;
+		};
+		static const Row Rows[] = {
+			{ "Hatchback", VehicleCategory::Hatchback, 3.8, 1.7, 1.5, 70, 2.4, 2.6, 7.5, 55, 900, 2.8, false, false, 3.0, 1.0 },
+			{ "Sedan", VehicleCategory::Hatchback, 4.5, 1.8, 1.45, 75, 2.4, 2.6, 7.5, 60, 1200, 2.8, false, false, 1.0, 0.4 },
+			{ "Tourist car", VehicleCategory::Hatchback, 4.6, 1.85, 1.5, 80, 2.8, 2.6, 7.5, 80, 1400, 3.0, false, false, 0.5, 0.1 },
+			{ "SUV", VehicleCategory::Suv, 4.6, 1.85, 1.75, 75, 2.2, 2.6, 7.5, 50, 2000, 2.6, false, false, 1.0, 0.4 },
+			{ "Hill taxi", VehicleCategory::Suv, 4.4, 1.8, 1.8, 70, 2.1, 2.6, 7.5, 45, 1800, 2.6, false, false, 1.5, 0.6 },
+			{ "Pickup", VehicleCategory::Pickup, 5.2, 1.9, 1.8, 60, 1.8, 2.6, 7.5, 28, 2600, 2.3, false, false, 0.7, 0.4 },
+			{ "Van", VehicleCategory::MiniTruck, 4.6, 1.8, 1.8, 60, 1.6, 2.6, 7.5, 24, 1800, 2.2, false, false, 0.5, 0.3 },
+			{ "Shared van", VehicleCategory::MiniTruck, 5.0, 1.9, 2.1, 60, 1.6, 2.6, 7.5, 25, 2800, 2.2, false, false, 0.4, 0.2 },
+			{ "Mini truck", VehicleCategory::MiniTruck, 5.8, 2.0, 2.0, 55, 1.5, 2.6, 7.5, 20, 1800, 2.2, false, false, 1.0, 0.8 },
+			{ "Medium truck", VehicleCategory::Truck, 7.2, 2.4, 2.7, 50, 0.8, 2.0, 5.5, 8, 10000, 1.5, true, false, 1.5, 2.5 },
+			{ "Goods truck", VehicleCategory::Truck, 8.0, 2.5, 3.6, 50, 0.8, 2.0, 5.5, 8, 11000, 1.5, true, false, 1.0, 2.0 },
+			{ "Army truck", VehicleCategory::Truck, 6.6, 2.4, 2.7, 45, 0.8, 2.0, 5.5, 9, 9000, 1.5, true, false, 0.3, 0.15 },
+			{ "Lorry", VehicleCategory::Truck, 7.6, 2.5, 3.2, 55, 0.9, 2.0, 5.5, 9, 9000, 1.6, true, false, 0.6, 0.8 },
+			{ "Hill bus", VehicleCategory::Bus, 11.0, 2.5, 3.0, 55, 0.9, 2.0, 5.5, 11, 12000, 1.6, true, false, 1.0, 0.25 },
+			{ "Old bus", VehicleCategory::Bus, 10.5, 2.5, 3.1, 50, 0.8, 2.0, 5.5, 9, 11000, 1.5, true, false, 0.5, 0.1 },
+			{ "Fuel tanker", VehicleCategory::Tanker, 8.5, 2.5, 3.2, 45, 0.7, 2.0, 5.5, 7, 16000, 1.4, true, false, 0.3, 0.5 },
+			{ "Motorbike", VehicleCategory::Motorbike, 2.0, 0.8, 1.2, 70, 3.0, 2.6, 7.5, 60, 250, 3.0, false, true, 2.0, 0.6 },
+			{ "Scooter", VehicleCategory::Scooter, 1.8, 0.7, 1.4, 55, 2.5, 2.6, 7.5, 45, 200, 2.8, false, true, 1.0, 0.2 },
+			{ "Road roller", VehicleCategory::Tractor, 4.5, 2.3, 3.0, 18, 0.6, 2.0, 5.5, 6, 8000, 1.2, true, false, 0.1, 0.0 },
+		};
+		std::vector<VehicleType> Out;
+		for (const Row& R : Rows)
+		{
+			VehicleType T;
+			T.Name = R.Name;
+			T.Category = R.Cat;
+			T.Length = R.Len;
+			T.Width = R.Wid;
+			T.Height = R.Hei;
+			T.MaxSpeedKmh = R.VMax;
+			T.Acceleration = R.Acc;
+			T.ComfortBrake = R.CBr;
+			T.MaxBrake = R.MBr;
+			T.PowerToWeight = R.PW;
+			T.MassKg = R.Mass;
+			T.ComfortLateral = R.Lat;
+			T.bHeavy = R.bHeavy;
+			T.bTwoWheeler = R.bTwo;
+			T.DayWeight = R.Day;
+			T.NightWeight = R.Night;
+			Out.push_back(T);
+		}
+		return Out;
+	}
+
+	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R)
+	{
+		if (Table.empty()) return nullptr;
+		double Total = 0.0;
+		for (const Personality& P : Table) Total += Max(0.0, P.Weight);
+		double X = R.NextDouble() * Total;
+		for (const Personality& P : Table)
+		{
+			X -= Max(0.0, P.Weight);
+			if (X <= 0.0) return &P;
+		}
+		return &Table.back();
+	}
+
+	const VehicleType* PickVehicle(const std::vector<VehicleType>& Table, Rng& R, bool bNight, bool bSingleLane)
+	{
+		double Total = 0.0;
+		for (const VehicleType& V : Table)
+			if (!(bSingleLane && V.bAvoidSingleLane)) Total += Max(0.0, bNight ? V.NightWeight : V.DayWeight);
+		if (!(Total > 0.0)) return nullptr;
+		double X = R.NextDouble() * Total;
+		const VehicleType* Last = nullptr;
+		for (const VehicleType& V : Table)
+		{
+			if (bSingleLane && V.bAvoidSingleLane) continue;
+			const double W = Max(0.0, bNight ? V.NightWeight : V.DayWeight);
+			if (W <= 0.0) continue;
+			Last = &V;
+			X -= W;
+			if (X <= 0.0) return &V;
+		}
+		return Last;
+	}
+}
