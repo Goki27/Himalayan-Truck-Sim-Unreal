@@ -565,7 +565,7 @@ The landmark sets: Ladakh spans 241 km north-south and 365 km east-west (Zoji La
 
 ## 4. What I changed, and what I did not
 
-Changed (repo, uncommitted by others; one local commit of mine with exactly these files):
+Changed (local commits of this audit, not pushed; `git log -- Docs/MAP_ACCURACY.md` lists them; only these files):
 - `Tools/kumaon/geo.py`: two comments only (the old text said "< 0.3 % scale error"; the true figure is above). No constant changed.
 - `Tools/kumaon/build_places.py`: `clean_name()` strips a census code, folds diacritics on Latin names (so Bageshwar becomes a district HQ) and capitalises an all-lower-case start (3,657 of the 22,788 raw names change; Devanagari, Chinese and Arabic names are untouched). **Not run**: the next `build_places.py` run (after the chain) picks it up and also refreshes the stale `z` values.
 - New: `Docs/MAP_ACCURACY.md`, `Docs/MAP_ACCURACY_pictures/`, `Data/Regions/uttarakhand/accuracy_places.json` (161 places, 116 with an altitude, 71 with a road tolerance; 8 known altitude misses and 5 towns known to be far from a road are flagged), and everything in `D:\HimalayanTruckSim_UE\scratch\accuracy\`.
@@ -582,6 +582,6 @@ Not changed: the plugin (the main session owns `HtsAcceptance.cpp`, `HtsGenerate
 | reference places (own knowledge) | `ref_places.py` (edit the list, not the code) |
 | accuracy places for the plugin | `make_accuracy_places.py` -> `Data/Regions/uttarakhand/accuracy_places.json` |
 | pictures, this document | `make_pictures.py`, `make_doc.py` + `MAP_ACCURACY.template.md` |
-| plugin task (not built) | `plugin/HtsAccuracyCommand.cpp` |
+| plugin task (not built) | `plugin/HtsAccuracyCommand.cpp`; its Python twin `check_accuracy_places.py` runs the same four tests on the same JSON today (all four pass: projection worst 0.13 m, 0 altitude misses outside the flagged ones, 0 heights moved, 0 towns without a road outside the flagged ones) |
 
 Limits of this audit: my own reference coordinates and altitudes are good to 1 to 3 km / 50 to 150 m, so they find gross errors, not small ones; SRTM and OSM are each checked against the other and against my memory, but not against a survey; the road distances I call "known" are signpost values from memory; the legal paragraph is not legal advice.
