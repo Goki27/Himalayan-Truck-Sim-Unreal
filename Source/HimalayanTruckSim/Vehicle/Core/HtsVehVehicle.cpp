@@ -63,6 +63,7 @@ namespace HtsVeh
 		}
 		LastVel = V3();
 		ShiftTimer = 0.0; SlipTimer = 0.0;
+		bHillHold = false; bHillArmed = true; HillHoldT = 0.0;
 	}
 
 	void Vehicle::SetExternalLoad(double Newtons, double XLocal)
@@ -426,6 +427,22 @@ namespace HtsVeh
 			FuelSmooth = Lerp(FuelSmooth, Accel, Clamp(Dt / 0.6, 0.0, 1.0));
 			ResistSmooth = Lerp(ResistSmooth, RollingN + AeroN - GravityAlong, Clamp(Dt / 0.5, 0.0, 1.0));
 			if (In.bAutomatic && Gear > 0 && !bShifting) AutoShift(Accel, S.bSlipDriveline ? EngineRpm : (bEngaged ? DrivenRpm : 0.0), bEngaged, ResistSmooth, Mass, Speed, BrakePedal);
+		}
+
+		// ---------------------------------------------------------------- hill-start assist
+		// on a grade the service brake stays on while the truck is stopped and the driver pulls away, until the drive force carries the load with a margin (or 2.5 s have passed: a truck that
+		// cannot pull the grade is not held for ever); it arms again when the pedal is lifted or the truck rolls above 1 m/s
+		if (S.bHillStartAssist && S.bHasEngine)
+		{
+			const bool bWantsGo = Gear > 0 && In.Throttle > 0.05 && In.Brake < 0.05 && !In.bParkingBrake;
+			if (!bWantsGo || Speed > 1.0) { bHillHold = false; bHillArmed = true; HillHoldT = 0.0; }
+			else if (bHillArmed && Speed < 0.5 && ResistSmooth > 0.04 * Mass * G) bHillHold = true;
+			if (bHillHold)
+			{
+				HillHoldT += Dt;
+				if (DriveN > 1.08 * ResistSmooth || HillHoldT > 2.5) { bHillHold = false; bHillArmed = false; }
+				else BrakePedal = std::max(BrakePedal, 0.8);
+			}
 		}
 
 		// ---------------------------------------------------------------- brakes: air lag, load-shared service, parking

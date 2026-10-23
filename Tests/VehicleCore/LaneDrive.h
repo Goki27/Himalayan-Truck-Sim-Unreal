@@ -236,6 +236,7 @@ namespace HtsVeh
 		double StartSpeed = 0.0;            // m/s along the first segment (0 = standing start)
 		double MaxSeconds = 1800.0;
 		double RouteSpeed = 14.0;           // m/s cap
+		bool bTractionAid = true;           // the autopilot locks the differentials on a spinning climb
 		bool bTeleport = true;              // put the truck back on the route 12 m ahead after a stuck / off-road / fall
 		double Wetness = 0.0;
 	};
@@ -274,6 +275,7 @@ namespace HtsVeh
 		AP.MaxSteerRad = Deg2Rad(Sp.Axles[0].MaxSteerDeg);
 		AP.Wheelbase = Sp.SteerWheelbase;
 		AP.RouteSpeed = O.RouteSpeed;
+		AP.bTractionAid = O.bTractionAid;
 		Autopilot Pilot;
 		Pilot.Start(Pts, Lim, AP);
 		Res.Length = Pilot.R.Total;
@@ -296,7 +298,7 @@ namespace HtsVeh
 			const VehicleOut& Out = R.Veh->Output();
 			if ((Step & 1) == 0)
 			{
-				const DriverInput D = Pilot.Update(R.B.Origin.X, R.B.Origin.Y, R.B.R.Fwd.X, R.B.R.Fwd.Y, Out.SpeedMs, 2.0 * R.Dt);
+				const DriverInput D = Pilot.Update(R.B.Origin.X, R.B.Origin.Y, R.B.R.Fwd.X, R.B.R.Fwd.Y, Out.SpeedMs, 2.0 * R.Dt, Out.bWheelspin);
 				const int32_t Gear = R.In.ForceGear;
 				R.In = D;
 				R.In.ForceGear = Gear;
@@ -310,8 +312,8 @@ namespace HtsVeh
 			R.B.R.ToYawPitchRoll(Yw, Pt, Rl);
 			const double GradeDeg = Rad2Deg(std::atan(O2.GradePct * 0.01));
 			if (Trace && (Step % 60) == 0)
-				std::printf("      t %5.1f s %6.1f v %5.2f target %5.2f gear %d rpm %4.0f thr %.2f brk %.2f steer %5.2f lat %4.1f grounded %d grade %5.1f drive %6.0f\n", R.Time - TStart, Pilot.Progress, O2.SpeedMs, Pilot.TargetSpeed, O2.Gear, O2.EngineRpm,
-					R.In.Throttle, R.In.Brake, R.In.Steer, Pilot.Lateral, O2.GroundedWheels, O2.GradePct, O2.DriveN);
+				std::printf("      t %5.1f s %6.1f v %5.2f target %5.2f gear %d rpm %4.0f thr %.2f brk %.2f steer %5.2f lat %4.1f grounded %d grade %5.1f drive %6.0f hf %.2f slip %.0f\n", R.Time - TStart, Pilot.Progress, O2.SpeedMs, Pilot.TargetSpeed, O2.Gear, O2.EngineRpm,
+					R.In.Throttle, R.In.Brake, R.In.Steer, Pilot.Lateral, O2.GroundedWheels, O2.GradePct, O2.DriveN, Res.Mon.HfDeg(), O2.ClutchSlipRpm);
 			Res.MaxSpeed = std::max(Res.MaxSpeed, O2.SpeedMs);
 			Res.MaxGradePct = std::max(Res.MaxGradePct, std::fabs(O2.GradePct));
 			Res.MaxLateral = std::max(Res.MaxLateral, Pilot.Lateral);
@@ -336,7 +338,7 @@ namespace HtsVeh
 				R.B.V = V3(); R.B.W = V3();
 				R.UpdateCom();
 				R.Veh->OnTeleport();
-				PrevVz = 0.0; Last = R.B.Origin;
+				PrevVz = 0.0; Last = R.B.Origin; Res.Mon.Reseed();
 				++Res.Teleports;
 			}
 			if (Pilot.bDone && std::fabs(O2.SpeedMs) < 0.3) { Res.bFinished = true; break; }

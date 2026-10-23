@@ -88,6 +88,7 @@ namespace HtsVeh
 		S.MaxBrakeDecelG = 0.40; S.BrakeApplyTime = 0.5; S.bABS = false; S.ParkingBrakeG = 0.3; S.EngineBrakeLevels = 3; S.ExhaustBrakeTorqueFraction = 0.7;
 		S.SteerWheelbase = S.Axles[0].X - 0.5 * (S.Axles[1].X + S.Axles[2].X);
 		S.bSlipDriveline = bSlip;
+		S.bHillStartAssist = bSlip;
 		return S;
 	}
 

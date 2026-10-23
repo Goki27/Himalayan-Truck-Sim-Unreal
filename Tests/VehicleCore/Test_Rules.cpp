@@ -181,3 +181,26 @@ HTS_TEST(Rule_Air_Pumping)
 	R2.Run(30.0);
 	HTS_CHECK(R2.Veh->Output().AirBar > Low);
 }
+
+HTS_TEST(Rule_HillStart_Assist_Stops_Rollback)
+{
+	// pulling away on 30 % with 8 t on board: without the assist the truck rolls back while the clutch bites; with it the service brake holds until the drive force carries the load
+	double Back[2] = {};
+	for (int Assist = 0; Assist < 2; ++Assist)
+	{
+		Terrain G = SlopedGround(0.30);
+		Rig R;
+		InitWith(R, G, [Assist](Spec& S) { S.bHillStartAssist = Assist != 0; }, 0.0, 0.0, 0.0, 8.0);
+		Settle(R, 3.0);
+		R.In.Throttle = 1.0;
+		const double X0 = R.B.Origin.X;
+		double MinX = X0;
+		for (int I = 0; I < 120 * 8; ++I) { R.Step(); MinX = std::min(MinX, R.B.Origin.X); }
+		Back[Assist] = X0 - MinX;
+		HTS_CHECK(Finite(R));
+		if (Assist) HTS_CHECK(R.SpeedKmh() > 1.0);
+	}
+	std::printf("    pulling away on 30 %% with 8 t: rolled back %.2f m without the assist, %.2f m with it\n", Back[0], Back[1]);
+	HTS_CHECK(Back[1] < 0.25);
+	HTS_CHECK(Back[1] < Back[0]);
+}

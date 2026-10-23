@@ -61,6 +61,7 @@ namespace HtsVeh
 
 		// ---- slip driveline (the Jolt / KinetiForge style model: wheel angular velocities, engine inertia, clutch, differentials, slip-ratio tyres); false = the legacy demand model
 		bool bSlipDriveline = false;
+		bool bHillStartAssist = false;    // hold the service brake while the truck pulls away on a grade until the drive force carries the load (no roll-back while the clutch bites)
 		double EngineInertia = 0.0;       // kg m^2 incl. flywheel and clutch; 0 = derived from RevUpTime
 		double WheelInertia = 22.0;       // kg m^2 per single wheel with its brake drum; a dual wheel (tyre width over 0.5 m) counts double
 		double ClutchStrength = 0.0;      // N m per rad/s of slip when locked; 0 = the peak torque

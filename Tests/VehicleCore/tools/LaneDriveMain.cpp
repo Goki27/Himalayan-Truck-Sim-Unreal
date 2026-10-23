@@ -157,11 +157,11 @@ int main(int Argc, char** Argv)
 		Steps += R.R.Steps;
 	}
 	static const char* ClsName[] = { "NH", "SH", "MDR", "ODR", "VIL", "TRK" };
-	std::printf("\nclass   lanes  finished  km driven  hours  teleports | jolts  airborne  roll  pitch  stuck  offroad  fall   (raw counts of the monitor ticks)\n");
+	std::printf("\nclass   lanes  finished  km driven  hours  teleports | jolts  airborne  roll  pitch  chatter  stuck  offroad  fall   (events: one per kind and 2 s)\n");
 	auto Line = [&](const char* Name, const Tot& T)
 	{
-		std::printf("%-6s %6d %8d %10.1f %6.1f %9d | %5d %8d %5d %6d %6d %7d %5d\n", Name, T.Lanes, T.Finished, T.Km, T.Secs / 3600.0, T.Teleports,
-			T.Cnt[0], T.Cnt[1], T.Cnt[2], T.Cnt[3], T.Cnt[4], T.Cnt[5], T.Cnt[6]);
+		std::printf("%-6s %6d %8d %10.1f %6.1f %9d | %5d %8d %5d %6d %8d %6d %7d %5d\n", Name, T.Lanes, T.Finished, T.Km, T.Secs / 3600.0, T.Teleports,
+			T.Cnt[0], T.Cnt[1], T.Cnt[2], T.Cnt[3], T.Cnt[4], T.Cnt[5], T.Cnt[6], T.Cnt[7]);
 	};
 	for (const auto& KV : ByCls) Line(KV.first >= 0 && KV.first < 6 ? ClsName[KV.first] : "?", KV.second);
 	Line("all", Sum);
@@ -209,16 +209,38 @@ int main(int Argc, char** Argv)
 		const std::string RadS = Rad > 1e8 ? std::string("straight") : std::to_string(static_cast<int>(Rad));
 		std::printf("%-8s %6d %7.1f  %-44s %6.0f %6.0f %9.1f %9.1f   %5.1f   %s\n", DriveMonitor::Name(S.Kind), S.A.Count, S.A.Worst, Name.c_str(), S.L->Length(), S.A.AtS, S.A.AtX, S.A.AtY, G, RadS.c_str());
 	}
+	{
+		// shaking of the body on smooth ground: the model's own oscillation or a kink in the road geometry; worst RMS of the fast pitch + roll first
+		std::vector<Spot> Shake;
+		for (const Spot& Sp : Spots) if (Sp.Kind == DriveMonitor::Chatter) Shake.push_back(Sp);
+		std::sort(Shake.begin(), Shake.end(), [](const Spot& A, const Spot& B) { return A.A.Worst > B.A.Worst; });
+		std::printf("\nchatter (fast pitch + roll RMS above %.1f deg): %zu lanes, worst first\n", DriveMonitor().ChatterDeg, Shake.size());
+		for (size_t I = 0; I < Shake.size() && I < static_cast<size_t>(Top); ++I)
+		{
+			const Spot& S = Shake[I];
+			double G, Rad;
+			LocalFacts(*S.L, S.A.AtS, G, Rad);
+			const std::string RadS = Rad > 1e8 ? std::string("straight") : std::to_string(static_cast<int>(Rad));
+			std::printf("  %5.2f deg x%-3d %-40s cls%d dir%d at s %5.0f (%9.1f, %9.1f) grade %4.1f %% bend %s m\n", S.A.Worst, S.A.Count, S.L->Key.c_str(), S.L->Cls, S.L->Dir, S.A.AtS, S.A.AtX, S.A.AtY, G, RadS.c_str());
+		}
+	}
 	if (!Csv.empty())
 	{
 		std::FILE* F = std::fopen(Csv.c_str(), "wb");
 		if (F)
 		{
-			std::fprintf(F, "uid,key,cls,dir,structure,length,seconds,finished,teleports,jolt,airborne,roll,pitch,stuck,offroad,fall,stuck_s,stuck_x,stuck_y,max_grade_pct,max_lateral\n");
+			std::fprintf(F, "uid,key,cls,dir,structure,length,seconds,finished,teleports,jolt,airborne,roll,pitch,chatter,stuck,offroad,fall,fail_kind,fail_s,fail_x,fail_y,max_grade_pct,max_lateral\n");
 			for (const Row& R : Rows)
-				std::fprintf(F, "%d,%s,%d,%d,%d,%.0f,%.0f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.0f,%.1f,%.1f,%.1f,%.1f\n", R.L->Uid, R.L->Key.c_str(), R.L->Cls, R.L->Dir, R.L->Structure, R.R.Length, R.R.Seconds,
+			{
+				// the place of the failure: the failure kind (stuck, off the line, fall) with the most events
+				int Fk = -1;
+				for (int K = DriveMonitor::Stuck; K < DriveMonitor::KindCount; ++K)
+					if (R.R.Mon.K[K].Count > 0 && (Fk < 0 || R.R.Mon.K[K].Count > R.R.Mon.K[Fk].Count)) Fk = K;
+				const DriveAnomaly Fa = Fk >= 0 ? R.R.Mon.K[Fk] : DriveAnomaly();
+				std::fprintf(F, "%d,%s,%d,%d,%d,%.0f,%.0f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%.0f,%.1f,%.1f,%.1f,%.1f\n", R.L->Uid, R.L->Key.c_str(), R.L->Cls, R.L->Dir, R.L->Structure, R.R.Length, R.R.Seconds,
 					R.R.bFinished ? 1 : 0, R.R.Teleports, R.R.Mon.K[0].Count, R.R.Mon.K[1].Count, R.R.Mon.K[2].Count, R.R.Mon.K[3].Count, R.R.Mon.K[4].Count, R.R.Mon.K[5].Count, R.R.Mon.K[6].Count,
-					R.R.Mon.K[4].AtS, R.R.Mon.K[4].AtX, R.R.Mon.K[4].AtY, R.R.MaxGradePct, R.R.MaxLateral);
+					R.R.Mon.K[7].Count, Fk >= 0 ? DriveMonitor::Name(Fk) : "-", Fa.AtS, Fa.AtX, Fa.AtY, R.R.MaxGradePct, R.R.MaxLateral);
+			}
 			std::fclose(F);
 			std::printf("\nwrote %s\n", Csv.c_str());
 		}

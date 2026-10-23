@@ -104,6 +104,8 @@ namespace HtsVeh
 		double EngineOmega = 0.0;       // rad/s (slip driveline)
 		double ClutchRamp = 1.0;        // 0..1, torque capacity after a shift
 		double ClutchSlipRad = 0.0;     // rad/s, engine minus gearbox input
+		bool bHillHold = false, bHillArmed = true;
+		double HillHoldT = 0.0;
 		double SlipTimer = 0.0;         // s the engaged clutch has been slipping
 		std::vector<double> AxleTemp;   // degrees C, brake drums per axle
 		std::vector<double> AxleEff;    // brake effectiveness per axle (fade)

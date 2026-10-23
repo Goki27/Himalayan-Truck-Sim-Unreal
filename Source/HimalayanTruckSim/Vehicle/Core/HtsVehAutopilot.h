@@ -25,6 +25,7 @@ namespace HtsVeh
 		double EndMargin = 8.0;         // m before the end where the route counts as finished
 		double SteerRate = 2.5;         // steering units per second
 		double MinBendSpeed = 3.0;      // m/s
+		bool bTractionAid = true;       // lock the differentials while a driven wheel spins on a climb (what a driver does on a steep gravel road)
 	};
 
 	/** The route with its arc length and a speed plan (limit, bends, braking for the end). */
@@ -110,11 +111,11 @@ namespace HtsVeh
 		{
 			A = Params;
 			R.Build(Pts, SpeedLimit, A);
-			Progress = 0.0; Idx = 0; Steer = 0.0; bDone = false; Lateral = 0.0;
+			Progress = 0.0; Idx = 0; Steer = 0.0; LockT = 0.0; bDone = false; Lateral = 0.0;
 		}
 
-		/** Where the truck is (x, y m), its heading (unit x, y) and speed along it; returns the driver input. */
-		DriverInput Update(double X, double Y, double FwdX, double FwdY, double Speed, double Dt)
+		/** Where the truck is (x, y m), its heading (unit x, y) and speed along it, whether a driven wheel spins; returns the driver input. */
+		DriverInput Update(double X, double Y, double FwdX, double FwdY, double Speed, double Dt, bool bWheelspin = false)
 		{
 			DriverInput In;
 			In.bParkingBrake = false;
@@ -161,12 +162,19 @@ namespace HtsVeh
 			const double Err = TargetSpeed - Speed;
 			In.Throttle = Clamp(Err * 0.45, 0.0, 1.0);
 			In.Brake = Err < -0.4 ? Clamp(-Err * 0.35, 0.0, 0.9) : 0.0;
+			// traction aid: wheelspin at crawl speed with the pedal down puts both locks in for at least 3 s; they come out when the truck is rolling (above 5 m/s) so that bends stay easy
+			if (A.bTractionAid)
+			{
+				if (bWheelspin && Speed < 4.0 && In.Throttle > 0.5) LockT = 3.0;
+				else LockT = Speed > 5.0 ? 0.0 : std::max(0.0, LockT - Dt);
+				In.bDiffLock = In.bInterAxleLock = LockT > 0.0;
+			}
 			return In;
 		}
 
 	private:
 		int Idx = 0;
-		double Steer = 0.0;
+		double Steer = 0.0, LockT = 0.0;
 	};
 
 	/** What a driver would feel on the way: counts per kind, the worst value and where. */
@@ -181,14 +189,22 @@ namespace HtsVeh
 	class DriveMonitor
 	{
 	public:
-		enum Kind { Jolt, Airborne, Roll, Pitch, Stuck, OffRoad, Fall, KindCount };
+		enum Kind { Jolt, Airborne, Roll, Pitch, Chatter, Stuck, OffRoad, Fall, KindCount };
 		DriveAnomaly K[KindCount];
-		static const char* Name(int Kd) { static const char* N[] = { "jolt", "airborne", "roll", "pitch", "stuck", "offroad", "fall" }; return N[Kd]; }
+		double ChatterDeg = 0.3;            // smallest swing (degrees, from the slow part to the peak) of a pitch or roll oscillation that counts as shaking
+		/** After the truck was put somewhere else: forget the slow part of the pitch and roll. */
+		void Reseed() { Pitch_.Reset(); Roll_.Reset(); HfAmp = 0.0; }
+		double HfDeg() const { return HfAmp; }
+		static const char* Name(int Kd) { static const char* N[] = { "jolt", "airborne", "roll", "pitch", "chatter", "stuck", "offroad", "fall" }; return N[Kd]; }
 
 		/** One tick. Az: vertical acceleration of the body (m/s^2), Grounded wheels of Total, roll / pitch in degrees (pitch against the road grade), Speed along the body, Target planned speed,
 		 *  Lateral the distance to the route, S route progress, X / Y position. Returns the kind of an event that needs the truck put back on the route (Stuck, OffRoad, Fall) or -1. */
 		int Tick(double Dt, double T, double Az, int Grounded, int Total, double RollDeg, double PitchRelDeg, double Speed, double Target, double Lateral, double S, double X, double Y)
 		{
+			// chatter: the body shaking at 3 Hz or more where the road is smooth (pitch or roll crossing their own slow part five times within 0.8 s, every swing above ChatterDeg); a step of the
+			// road or a brake application is a transient and crosses once. The road of the harness has no roughness, so this is the model's own oscillation (a damper or tyre loop that is not
+			// stable) or a kink of the road geometry
+			HfAmp = std::max(Pitch_.Update(PitchRelDeg, T, Dt, ChatterDeg), Roll_.Update(RollDeg, T, Dt, ChatterDeg));
 			if (T < 3.0) return -1;
 			// one event per kind and 2 s of simulated time (a roll of 3 s is one roll, not 360 ticks); the worst value and its place are kept
 			auto Note = [&](int Kd, double V)
@@ -199,6 +215,7 @@ namespace HtsVeh
 				if (A.Count == 1 && A.Worst == 0.0 && A.AtX == 0.0 && A.AtY == 0.0) { A.Worst = V; A.AtS = S; A.AtX = X; A.AtY = Y; }
 				else if (std::fabs(V) > std::fabs(A.Worst)) { A.Worst = V; A.AtS = S; A.AtX = X; A.AtY = Y; }
 			};
+			if (T > 6.0 && std::fabs(Speed) > 1.0 && HfAmp > 0.0) Note(Chatter, HfAmp);
 			if (std::fabs(Az) > 14.0) Note(Jolt, Az);
 			AirT = Grounded <= Total / 2 ? AirT + Dt : 0.0;
 			if (AirT > 0.35) Note(Airborne, Grounded);
@@ -215,6 +232,42 @@ namespace HtsVeh
 
 	private:
 		double AirT = 0.0, StuckT = 0.0, OffT = 0.0, FallT = 0.0;
-		double LastT[KindCount] = { -100, -100, -100, -100, -100, -100, -100 };
+		double LastT[KindCount] = { -100, -100, -100, -100, -100, -100, -100, -100 };
+		double HfAmp = 0.0;
+
+		/** Zero crossings of a signal about its own slow part (time constant 0.4 s). */
+		struct Osc
+		{
+			double Ema = 0.0, Peak = 0.0;
+			int Sign = 0, N = 0;
+			double CrossT[5] = {}, CrossPeak[5] = {};
+			bool bInit = false;
+			void Reset() { bInit = false; Sign = 0; N = 0; Peak = 0.0; }
+			/** Returns the mean swing when the last five crossings lie within 0.8 s and every swing between them is above MinSwing, else 0. */
+			double Update(double V, double T, double Dt, double MinSwing)
+			{
+				if (!bInit) { Ema = V; bInit = true; }
+				Ema += (V - Ema) * std::min(Dt / 0.4, 1.0);
+				const double H = V - Ema;
+				Peak = std::max(Peak, std::fabs(H));
+				const int Sg = H > 0.05 * MinSwing ? 1 : (H < -0.05 * MinSwing ? -1 : 0);
+				if (Sg == 0 || Sg == Sign) return Last(T, MinSwing);
+				if (Sign != 0)
+				{
+					for (int I = 0; I < 4; ++I) { CrossT[I] = CrossT[I + 1]; CrossPeak[I] = CrossPeak[I + 1]; }
+					CrossT[4] = T; CrossPeak[4] = Peak; N = std::min(N + 1, 5);
+					Peak = 0.0;
+				}
+				Sign = Sg;
+				return Last(T, MinSwing);
+			}
+			double Last(double T, double MinSwing) const
+			{
+				if (N < 5 || CrossT[4] - CrossT[0] > 0.8 || T - CrossT[4] > 0.3) return 0.0;
+				double Sum = 0.0;
+				for (int I = 1; I < 5; ++I) { if (CrossPeak[I] < MinSwing) return 0.0; Sum += CrossPeak[I]; }
+				return Sum / 4.0;
+			}
+		} Pitch_, Roll_;
 	};
 }

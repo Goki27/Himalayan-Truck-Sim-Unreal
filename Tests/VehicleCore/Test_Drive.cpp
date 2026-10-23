@@ -56,7 +56,7 @@ HTS_TEST(Drive_Climb_12pct_And_30pct)
 	{
 		const Lane L = MakeLane(StraightPts(400.0), [Grade](double S) { return Grade * S; });
 		RibbonTerrain T(L);
-		DriveOptions O; O.CargoT = 8.0;
+		DriveOptions O; O.CargoT = 8.0; O.bTractionAid = HtsTest::Setting("aid", "1") == "1";
 		const DriveResult R = DriveRoute(T, L, O);
 		char Name[64]; std::snprintf(Name, sizeof(Name), "climb %.0f %%, 8 t cargo, standing start", Grade * 100.0);
 		Print(Name, R);
@@ -89,4 +89,36 @@ HTS_TEST(Drive_Hairpin_Too_Tight)
 	const DriveResult R = DriveRoute(T, L, O);
 	Print("hairpin R 6 m (too tight)", R);
 	HTS_CHECK(R.MaxLateral > 2.0 || R.Teleports > 0 || !R.bFinished);
+}
+
+HTS_TEST(Monitor_Chatter_Is_An_Oscillation_Not_A_Step)
+{
+	// pitch 4 Hz +-0.6 deg is shaking; a 1.2 Hz swing of +-3 deg (a normal bounce after a grade break) and a 3 deg step are not; a 6 Hz swing under the swing limit is not
+	auto Run = [](const std::function<double(double)>& Pitch)
+	{
+		DriveMonitor M;
+		const double Dt = 1.0 / 120.0;
+		for (double T = 0.0; T < 12.0; T += Dt) M.Tick(Dt, T, 0.0, 6, 6, 0.0, Pitch(T), 8.0, 8.0, 0.0, T * 8.0, T * 8.0, 0.0);
+		return M.K[DriveMonitor::Chatter].Count;
+	};
+	HTS_CHECK(Run([](double T) { return 0.6 * std::sin(TwoPi * 4.0 * T); }) > 0);
+	HTS_CHECK(Run([](double T) { return 3.0 * std::sin(TwoPi * 1.2 * T); }) == 0);
+	HTS_CHECK(Run([](double T) { return T > 7.0 ? 3.0 : 0.0; }) == 0);
+	HTS_CHECK(Run([](double T) { return 0.1 * std::sin(TwoPi * 6.0 * T); }) == 0);
+}
+
+HTS_TEST(Drive_Gravel_Climb_Needs_The_Locks)
+{
+	// a gravel track at 18 % with the truck empty: with open differentials a driven wheel spins away and the truck stops and rolls back; the driver's lock aid (both locks in while a wheel spins
+	// at crawl speed) gets it up
+	for (const bool bAid : { false, true })
+	{
+		const Lane L = MakeLane(StraightPts(300.0), [](double S) { return 0.18 * S; }, 5, 3.0);
+		RibbonTerrain T(L);
+		DriveOptions O; O.bTractionAid = bAid;
+		const DriveResult R = DriveRoute(T, L, O);
+		Print(bAid ? "gravel 18 %, empty, lock aid" : "gravel 18 %, empty, open diffs", R);
+		if (bAid) { HTS_CHECK(R.bFinished); HTS_CHECK(R.Teleports == 0); }
+		else HTS_CHECK(R.Teleports > 0 || !R.bFinished);
+	}
 }
