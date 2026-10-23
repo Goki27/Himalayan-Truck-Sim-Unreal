@@ -151,12 +151,12 @@ namespace
 		HTS_CHECK_MSG(New.PeakRollDeg < 20.0 && New.PeakPitchDeg < 20.0, std::string(Name) + ": no flip, roll and pitch stay under 20 degrees");
 	}
 
-	void Case(const char* Name, double Kmh, double H, double Len)
+	void Case(const char* Name, double Kmh, double H, double Len, double MaxUp = 1.5)
 	{
 		const Hit Old = Run(Kmh, H, Len, false);
 		const Hit New = Run(Kmh, H, Len, true);
 		std::printf("    %-22s %2.0f km/h: unguarded up %.2f m/s roll %.0f pitch %.0f | guard up %.2f m/s roll %.0f pitch %.0f, speed after %.1f m/s, wheels down >= %.0f\n", Name, Kmh, Old.PeakUp, Old.PeakRollDeg, Old.PeakPitchDeg, New.PeakUp, New.PeakRollDeg, New.PeakPitchDeg, New.MinSpeedAfter, New.WheelsUpMin);
-		HTS_CHECK_MSG(New.PeakUp < 1.5, std::string(Name) + ": the truck must not leave the ground faster than 1.5 m/s after the hit");
+		HTS_CHECK_MSG(New.PeakUp < MaxUp, std::string(Name) + ": the truck must not leave the ground faster than " + HtsTest::Show(MaxUp) + " m/s after the hit");
 		HTS_CHECK_MSG(New.PeakRollDeg < 20.0 && New.PeakPitchDeg < 20.0, std::string(Name) + ": no flip, roll and pitch stay under 20 degrees");
 	}
 }
@@ -172,6 +172,10 @@ HTS_TEST(Impact_Rock_1_0m)     { Case("rock 1.0 m", 60.0, 1.0, 1.5); }
 HTS_TEST(Impact_ParkedCar)     { Case("parked car 1.4 m", 60.0, 1.4, 4.2); }
 HTS_TEST(Impact_Wall_3m)       { Case("wall 3 m", 60.0, 3.0, 0.4); }
 HTS_TEST(Impact_Wall_30kmh)    { Case("wall 3 m", 30.0, 3.0, 0.4); }
+// 100 km/h into a wall is a crash: the truck must not flip and must stay under the launch cap of the guard (2 m/s) plus the bounce of its springs; 1.5 m/s was the limit of the 60 km/h cases
+HTS_TEST(Impact_Wall_100kmh)   { Case("wall 3 m", 100.0, 3.0, 0.4, 2.5); }
+HTS_TEST(Impact_Rock_80kmh)    { Case("rock 1.0 m", 80.0, 1.0, 1.5); }
+HTS_TEST(Impact_Barrier_0_5m_100kmh) { Case("barrier 0.5 m", 100.0, 0.5, 0.4, 2.5); }
 
 HTS_TEST(Impact_Guard_Does_Not_Touch_Normal_Driving)
 {

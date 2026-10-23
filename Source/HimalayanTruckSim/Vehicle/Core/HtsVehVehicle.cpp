@@ -9,6 +9,9 @@ namespace HtsVeh
 	namespace
 	{
 		constexpr double G = Gravity;
+
+		bool IsFinite(const V3& V) { return std::isfinite(V.X) && std::isfinite(V.Y) && std::isfinite(V.Z); }
+		bool IsFinite(const BodyState& B) { return IsFinite(B.Origin) && IsFinite(B.Com) && IsFinite(B.V) && IsFinite(B.W) && IsFinite(B.R.Fwd) && IsFinite(B.R.Right) && IsFinite(B.R.Up) && std::isfinite(B.Mass); }
 	}
 
 	Vehicle::Vehicle(const Spec& InSpec) : S(InSpec)
@@ -54,8 +57,9 @@ namespace HtsVeh
 		bLoadsDirty = true;
 	}
 
-	void Vehicle::OnTeleport(double SpeedMs)
+	void Vehicle::OnTeleport(double SpeedMsIn)
 	{
+		const double SpeedMs = std::isfinite(SpeedMsIn) ? std::clamp(SpeedMsIn, -150.0, 150.0) : 0.0;
 		for (Wheel& W : Wheels)
 		{
 			W.bAnchor = false; W.bHeld = false; W.SlipLat = 0.0; W.bContact = false; W.Load = 0.0;
@@ -202,10 +206,18 @@ namespace HtsVeh
 		}
 	}
 
-	ForceTorque Vehicle::Step(const BodyState& Body, const DriverInput& In, const GroundFn& Ground, double Dt)
+	ForceTorque Vehicle::Step(const BodyState& BodyIn, const DriverInput& InRaw, const GroundFn& Ground, double DtRaw)
 	{
 		ForceTorque Result;
-		if (Dt <= 0.0) return Result;
+		// a broken call (a body the physics engine blew up, NaN in the input, a frame time of zero, NaN or longer than a second) answers with no force and leaves the state of the truck as it was; what is
+		// merely odd (a huge frame time, a mass of zero, input out of range) is brought into range, so that nothing non-finite can get into the state of the engine, the clutch or the wheels
+		if (!(DtRaw > 0.0) || !std::isfinite(DtRaw) || !IsFinite(BodyIn)) return Result;
+		const double Dt = std::min(DtRaw, 1.0 / 30.0);
+		BodyState Body = BodyIn;
+		Body.Mass = Clamp(Body.Mass, 100.0, 1.0e6);
+		DriverInput In = InRaw;
+		auto Sane = [](double X, double Lo, double Hi) { return std::isnan(X) ? 0.0 : Clamp(X, Lo, Hi); };
+		In.Throttle = Sane(In.Throttle, 0.0, 1.0); In.Brake = Sane(In.Brake, 0.0, 1.0); In.Steer = Sane(In.Steer, -1.0, 1.0); In.AltitudeM = Sane(In.AltitudeM, -400.0, 9000.0);
 		if (bLoadsDirty) { ComputeStaticLoads(); bLoadsDirty = false; }
 
 		// ---------------------------------------------------------------- body state
@@ -217,7 +229,7 @@ namespace HtsVeh
 		// the brake hardware is sized for the laden truck (BrakeRefMass); the load-sensing valve gives an empty one part of the difference
 		const double BrakeMass = S.BrakeRefMass > Mass ? Mass + (1.0 - Clamp01(S.BrakeLoadSensing)) * (S.BrakeRefMass - Mass) : Mass;
 		// thin air: the density of the standard atmosphere at the real altitude thins the drag, and the engine loses power above the altitude it is rated for (a turbo without altitude compensation)
-		const double AltM = Clamp(In.AltitudeM, -400.0, 9000.0);
+		const double AltM = In.AltitudeM;
 		const double AirRho = AirDensity * std::pow(1.0 - 2.2558e-5 * AltM, 4.2559);
 		const double AltitudePower = Clamp(1.0 - S.AltitudePowerLossPerKm * std::max(0.0, (AltM - S.AltitudeFullPowerM) / 1000.0), 0.4, 1.0);
 		const V3 Com = Body.Com;
@@ -255,7 +267,7 @@ namespace HtsVeh
 			{
 				const V3 Off = Fwd * (Foot * Kf);
 				GroundHit H3;
-				if (Ground(Top + Up * Lead + Off, Top + Up * Lead - Up * Len + Off, H3))
+				if (Ground(Top + Up * Lead + Off, Top + Up * Lead - Up * Len + Off, H3) && std::isfinite(H3.Dist) && IsFinite(H3.Point) && IsFinite(H3.Normal) && H3.Normal.SizeSq() > 0.25 && std::isfinite(H3.Mu) && std::isfinite(H3.RollMul))      // a hit that is not a number (a broken query) is no hit
 				{
 					// a surface far above the top of the travel is a wall or a rock, not ground (the body shapes meet it): it must not push the wheel up. A truck that creeps cannot be thrown by a ledge and
 					// must never be stranded: after a hard landing it can rest on its low body shapes with the wheels sunk into the road, and a ledge rule that rejects the road then takes the springs away for good
