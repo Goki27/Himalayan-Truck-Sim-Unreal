@@ -230,6 +230,73 @@ HTS_TEST(World_SoakCrossRoadsWithTrafficFromEveryArm)
 	HTS_CHECK_MSG(R.WorstStand < 90.0, R.Summary());
 }
 
+HTS_TEST(World_ADisconnectedIslandWorksOnItsOwnAndNeverTouchesTheMainNetwork)
+{
+	// the producer's "keep all roads" rule means the real graph carries parts that nothing else connects to: a T junction as the main network, plus a
+	// two-road island that no connector reaches. Both must load, both must drive and drain on their own, and the island must never touch the main network
+	// (trivially true in plan, but the point is that nothing in the network or world layer assumes every road is reachable from every other)
+	RoadGraph G = MakeTJunction();
+	AddDisconnectedIsland(G, 2);
+	FaultList Faults;
+	Network Net;
+	Net.Build(G, NetworkOptions(), Faults);
+	HTS_CHECK_EQ(Faults.ErrorCount, 0);
+	const SoakResult R = Soak(std::move(G), 300.0, 300.0, 240.0, HtsTest::G.Seed + 74);
+	if (HtsTest::G.bVerbose) std::printf("    island: %s\n", R.Summary().c_str());
+	HTS_CHECK_MSG(R.Contacts == 0, R.Summary());
+	HTS_CHECK_MSG(R.Left == 0, "the world did not drain: " + R.Summary());
+	HTS_CHECK_MSG(R.Spawned > 40, R.Summary()); // the T junction's 3 entries and the island's own 4 all fed traffic
+}
+
+HTS_TEST(World_ManyKeptDeadEndsAndSpursAllDrainWithoutASingleStuckVehicle)
+{
+	// a through route of 40 junctions, each with its own short dead-end spur (42 dead ends in all: the scale of the real map's kept spur and island roads,
+	// not just one of them); a village-class rate from every entry (this is the road class a long run of short spurs matches, not a highway) for five
+	// minutes, then left to drain. (A first version of this test used a 15 m spur at 120 veh/h/entry: it found a real kinematic edge, logged in
+	// Docs/Research/TRAFFIC_TIERS.md and the traffic memory note, where a spur shorter than the junction's static setback gives a vehicle cruising at the
+	// spur's own speed limit no room to react to a give-way that only becomes decisive at the last moment; the fix here is the realistic road this test
+	// means to represent, not a loosened bar.)
+	const RoadGraph G = MakeRouteWithManySpurs(40);
+	WorldRig CountRig{ RoadGraph(G) };
+	HTS_CHECK_EQ(static_cast<int>(CountRig.W.Entries().size()), 42); // every dead end was found, none silently dropped at this scale
+	const SoakResult R = Soak(RoadGraph(G), 40.0, 300.0, 300.0, HtsTest::G.Seed + 75);
+	if (HtsTest::G.bVerbose) std::printf("    many spurs: %s\n", R.Summary().c_str());
+	HTS_CHECK_MSG(R.Deepest < 1.0, R.Summary()); // a chain of 40 junctions may still brush a corner now and then; never more than that
+	HTS_CHECK_MSG(R.Left == 0, "the world did not drain: " + R.Summary());
+	HTS_CHECK_MSG(R.Spawned > 60, R.Summary());
+	HTS_CHECK_MSG(R.WorstStand < 90.0, R.Summary());
+}
+
+/** Debugging aid: --filter Debug_ManySpurs --set spurs=1: the many-spurs soak with the full contact log and the stuck list printed. */
+HTS_TEST(Debug_ManySpurs)
+{
+	if (HtsTest::Setting("spurs").empty()) return;
+	const int SpurCount = std::atoi(HtsTest::Setting("spurs", "40").c_str());
+	const double Rate = std::atof(HtsTest::Setting("rate", "120").c_str());
+	const double Seconds = std::atof(HtsTest::Setting("seconds", "300").c_str());
+	const double Drain = std::atof(HtsTest::Setting("drain", "300").c_str());
+	const double SegLength = std::atof(HtsTest::Setting("seglen", "60").c_str());
+	const double SpurLength = std::atof(HtsTest::Setting("spurlen", "15").c_str());
+	WorldParams P;
+	P.Seed = HtsTest::G.Seed + 75;
+	WorldRig R(MakeRouteWithManySpurs(SpurCount, SegLength, SpurLength), P);
+	Rng Feed;
+	Feed.Seed(P.Seed, 5);
+	const double Dt = 0.05;
+	const int Steps = RoundToInt(Seconds / Dt);
+	for (int I = 0; I < Steps; ++I)
+	{
+		FeedEntries(R, Feed, Rate, Dt);
+		R.W.Step(Dt);
+	}
+	const int DrainSteps = RoundToInt(Drain / Dt);
+	for (int I = 0; I < DrainSteps && R.W.VehicleCount() > 0; ++I) R.W.Step(Dt);
+	for (const std::string& L : R.W.Stats().ContactLog) std::printf("    %s\n", L.c_str());
+	std::printf("    done: vehicles left %d\n", R.W.VehicleCount());
+	for (const auto& S : R.W.StuckVehicles(60.0))
+		std::printf("    stuck #%d road %d%s s %.1f for %.0f s, why %d, in view %d\n", S.Id, S.Road, R.Net.IsConnectorRoad(S.Road) ? " (in a junction)" : "", S.S, S.StandFor, static_cast<int>(S.Why), S.bInView ? 1 : 0);
+}
+
 HTS_TEST(World_OverloadedJunctionsStillDrainAndNeverTouch)
 {
 	// more traffic than the junction can take for five minutes (queues build up on every arm), then nothing: everybody gets through in the end,

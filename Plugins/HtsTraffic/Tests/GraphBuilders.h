@@ -623,6 +623,64 @@ namespace HtsTestUtil
 	}
 
 	/**
+	 * A through route of Count 3-way junctions in a row, each with a short dead-end spur to the south: Count + 1 through segments laid end to end along +x,
+	 * each interior junction giving the spur rank 1 (give way) against the through route's rank 0. The route's own two far ends are plain dead ends, so the
+	 * whole graph has Count + 2 dead ends in all (reproduces a long route kept with every spur and no road removed).
+	 */
+	inline RoadGraph MakeRouteWithManySpurs(int Count, double SegLength = 60.0, double SpurLength = 40.0, double Pad = 8.0)
+	{
+		RoadGraph G;
+		G.Version = 1;
+		G.Region = "spurs";
+		G.Run = "t";
+		G.DriveSide = "left";
+		std::vector<GraphRoad> Roads;
+		for (int I = 0; I <= Count; ++I)
+		{
+			GraphRoad R = StraightRoad(Vec2(I * SegLength, 0.0), 0.0, SegLength, 3.0);
+			SetDefaults(R, 10 + I, ("Seg" + std::to_string(I)).c_str(), 2, 50.0);
+			SetCrossSection(R, 3.0, 1.0, 1.0);
+			Roads.push_back(R);
+		}
+		const int SpurBase = Count + 1; // index of the first spur in G.Roads, once the through segments are in
+		for (int I = 0; I < Count; ++I)
+		{
+			GraphRoad R = StraightRoad(Vec2((I + 1) * SegLength, Pad), Pi / 2.0, SpurLength, 3.0);
+			SetDefaults(R, 1000 + I, ("Spur" + std::to_string(I)).c_str(), 2, 15.0); // a short approach to a junction is sign-posted slow in life as in the data
+			SetCrossSection(R, 2.4, 1.0, 1.0);
+			Roads.push_back(R);
+		}
+		G.Roads = Roads;
+		AddComponentOfAllRoads(G, true);
+		for (int I = 0; I < Count; ++I)
+			AddJunction(G, Vec2((I + 1) * SegLength, 0.0), Pad, JunctionKind::T, ControlKind::Priority,
+				{ { I, 1, 0, ControlKind::Priority }, { I + 1, 0, 0, ControlKind::Priority }, { SpurBase + I, 0, 1, ControlKind::GiveWay } });
+		return G;
+	}
+
+	/**
+	 * Appends Count short road segments to G that join nothing (no junction references them, so both ends of each are plain dead ends) and registers them as
+	 * their own spawn component: an island that the rest of the network cannot be reached from, and that cannot reach the rest of the network. Placed well away
+	 * from the existing roads in plan, which is cosmetic only (the network layer never does a spatial search across components).
+	 */
+	inline void AddDisconnectedIsland(RoadGraph& G, int Count = 1, double Length = 40.0)
+	{
+		const int Base = static_cast<int>(G.Roads.size());
+		GraphComponent C;
+		for (int I = 0; I < Count; ++I)
+		{
+			GraphRoad R = StraightRoad(Vec2(1.0e5, I * 100.0), 0.0, Length, 3.0);
+			SetDefaults(R, 9000 + I, ("Island" + std::to_string(I)).c_str(), 4, 30.0);
+			SetCrossSection(R, 2.6, 1.0, 1.0);
+			G.Roads.push_back(R);
+			C.Roads.push_back(Base + I);
+			C.Length += R.Length();
+		}
+		C.bSpawn = true;
+		G.Components.push_back(C);
+	}
+
+	/**
 	 * The mini graph of the golden file: a T junction (signalised, three arms), a west and an east arm on a straight main road
 	 * (one with a bus bay, one with a lay-by) and a village road to the south with a rock cut on one side and a drop on the other.
 	 */
