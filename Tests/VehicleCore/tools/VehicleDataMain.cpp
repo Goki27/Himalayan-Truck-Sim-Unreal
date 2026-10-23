@@ -698,7 +698,7 @@ namespace
 				Sz.A[0].Num(), Sz.A[1].Num(), Sz.A[2].Num(), Commas(static_cast<long long>(V.At("tris_lod0").Num())).c_str(), After.c_str()));
 		}
 		L.push_back("\nOpen: the Monal (artic_ct680) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. "
-			"The Unity-exported truck meshes carried up to three UV sets; `Tools/vehicles/ue_fix_uv_sets.py` merges them into set 0 (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas).\n");
+			"The Unity-exported truck meshes carried up to three UV sets; they were merged into set 0 once (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas); a new Unity-export mesh needs the same fix.\n");
 		L.push_back("## Traffic vehicles (one mesh each, no sim spec, Nanite where over 50k triangles)\n");
 		L.push_back("| id | name | role | size L x W x H m | tris | art yaw | issues |");
 		L.push_back("|---|---|---|---|---|---|---|");

@@ -16,7 +16,7 @@ Player-visible names are fictional; the model sources are never named in anythin
 | `heavy_magirus290` | Markhor V10 Tipper | PlayerTruck | 11.0 / 15.0 | 3 (steer + driven tandem) | 290 hp, 1030 Nm | 9-speed | 7.9 x 2.9 x 3.0 | 263,626 |  |
 | `artic_ct680` | Monal 6x4 Day Cab | Tractor | 9.1 / 0.0 | 3 (steer + driven tandem) | 475 hp, 2305 Nm | 13-speed | 8.4 x 3.0 x 3.9 | 133,404 | the chrome badge on the grille of the FBX body is still there (the Unity game swapped in CT680_Body*_NoBadge meshes, 171/42/13 triangles cut): cut it before any public shot. |
 
-Open: the Monal (artic_ct680) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. The Unity-exported truck meshes carried up to three UV sets; `Tools/vehicles/ue_fix_uv_sets.py` merges them into set 0 (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas).
+Open: the Monal (artic_ct680) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. The Unity-exported truck meshes carried up to three UV sets; they were merged into set 0 once (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas); a new Unity-export mesh needs the same fix.
 
 ## Traffic vehicles (one mesh each, no sim spec, Nanite where over 50k triangles)
 
