@@ -68,6 +68,10 @@ feeds T/cross/five-arm junctions at 450 veh/h (far past drain rate) for 300 s an
 `Left == 0` (nobody stuck forever) at the end of a 1500 s run — verified tonight at seed 20261021: worst stand 43 s /
 150 s / 117 s across the three layouts, all comfortably under the bar. No new work needed here; corrected this
 section rather than duplicate an existing test (reuse before building).
+"A failed spawn" (break-list) is also already reasonably covered, on closer look: `Spawn_ThePlannerKeepsClearOfBadInput`
+(core level: NaN/infinite observers, an empty network, a planner never given one, bad `Dt` — nothing crashes, nothing
+spawns) plus the editor-level `Hts.Traffic.MissingMeshFallsBackGracefully` from earlier this session (a bogus mesh
+path falls back gracefully). No new work needed here either.
 
 ## 7. Density by road class and time of day — **done**
 `VehiclesPerKm` by road class, `NightFactor`, `DayWeight`/`NightWeight` per vehicle type (confirmed:
@@ -104,7 +108,8 @@ the D44/D46 reports already noted).
 5. Then the mandate's own break-list proper: teleport into a queue, a parked-truck roadblock, a graph edge removed at
    runtime, corrupt/missing graph (already covered by tonight's earlier `Hts.Traffic.BadGraphNeverCrashes` /
    `DensityScaleExtremes` / `TeleportNoSpawnSpike` / `PauseDuringFill` editor tests), 10 PIE sessions (needs real PIE,
-   flagged as out of this session's reach, same as before), density 0/3 (already covered), a failed spawn.
+   flagged as out of this session's reach, same as before), density 0/3 (already covered), a failed spawn (already
+   covered too — see point 6's correction above).
    ~~Two trucks meeting at a hairpin~~ — done (`Driver_TwoBigTrucksMeetingAtAHairpinNeverTouchAndNeitherWaitsForever`):
    resolves cleanly on a realistic road (both squeeze past within ~20 s, no contact). First draft of the test used an
    artificially too-narrow road (constant 2.2 m half-width, no passing bay anywhere) and *did* show a genuine,
