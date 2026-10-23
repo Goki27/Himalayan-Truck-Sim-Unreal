@@ -8,7 +8,7 @@ Densities are instances per 10 x 10 m; start / end cull distances in cm. The lan
 Usage: python Tools/kumaon/ue_run.py Tools/kumaon/ue_grass_types.py"""
 import unreal
 
-SRC = '/Game/STF/Pack03-LandscapePro/Base/LandscapeGrassType/'
+SRC = '/Game/ThirdParty/STF/Pack03-LandscapePro/Base/LandscapeGrassType/'
 DST = '/Game/HimalayanTruckSim/Vegetation/Grass'
 eal = unreal.EditorAssetLibrary
 eal.make_directory(DST)

@@ -8,7 +8,8 @@ reference photos before it goes in front of the player, and a rejected one is no
 **Update 2026-10-23:** the table below is the 2026-10-18 snapshot. Since then packs were added (Desktop_Trees_60, PN_*, STF, AsphaltMat,
 Modular_Rural_Cabin, Fab) and the Content root was cleaned: CitySampleVehicles, VehicleVarietyPack, StylizedBridge, Street_Props_Pack_V1,
 TrafficSignPackVOL1, IndustrialPropsPack, JVAD3D_SimpleWaterPuddles, GranularToolkit (and 4 more) sit in `D:\HimalayanTruckSim_UE\_quarantine\2026-10-23\Content`
-because nothing referenced them; Desktop_Trees_60 and PN_interactiveSpruceForest live in `Content/ThirdParty`. Which pack is used by what, and how to put one
+because nothing referenced them; Desktop_Trees_60, PN_interactiveSpruceForest, Iceland_Environment and STF live in `Content/ThirdParty` (AsphaltMat and
+TileableForestRoad stay at the root: their paths are hard-coded in the plugin C++). Which pack is used by what, and how to put one
 back: `PROJECT_STRUCTURE.md`.
 
 Checked 2026-10-18 evening (asset registry counts; the producer added these from his Fab account).

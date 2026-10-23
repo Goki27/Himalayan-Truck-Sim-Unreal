@@ -20,8 +20,8 @@ import unreal
 DIR = '/Game/HimalayanTruckSim/Materials/Landscape'
 MAT = 'M_HTS_LandscapeAuto'
 MI = 'MI_HTS_Landscape_Kumaon'
-ICE = '/Game/Iceland_Environment/Textures/'
-STF = '/Game/STF/Pack03-LandscapePro/Environment/Landscape/Landscape/'
+ICE = '/Game/ThirdParty/Iceland_Environment/Textures/'
+STF = '/Game/ThirdParty/STF/Pack03-LandscapePro/Environment/Landscape/Landscape/'
 GRASS_TYPES = '/Game/HimalayanTruckSim/Vegetation/Grass/'                  # tuned copies of the pack's grass types (ue_grass_types.py)
 T = dict(
     grass=ICE + 'T_Iceland_Grass/T_Iceland_Grass_BaseColor', grass_n=ICE + 'T_Iceland_Grass/T_Iceland_Grass_Normal',

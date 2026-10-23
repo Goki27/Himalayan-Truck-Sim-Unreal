@@ -10,7 +10,7 @@ import unreal
 
 DIR = '/Game/HimalayanTruckSim/Vegetation/Trees'
 VEG = '/Game/HimalayanTruckSim/Vegetation'
-STF = '/Game/STF/Pack03-LandscapePro/Environment/Foliage/'
+STF = '/Game/ThirdParty/STF/Pack03-LandscapePro/Environment/Foliage/'
 PN = '/Game/ThirdParty/PN_interactiveSpruceForest/Meshes/'
 eal = unreal.EditorAssetLibrary
 sme = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)

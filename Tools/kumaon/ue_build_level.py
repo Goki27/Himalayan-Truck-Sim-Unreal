@@ -10,7 +10,7 @@ import unreal
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
 GEN = ROOT + '/Data/Generated'
 MAP = '/Game/HimalayanTruckSim/Maps/Kumaon'
-LANDSCAPE_MAT = '/Game/Iceland_Environment/Materials/MI_Landscape_Mountain'
+LANDSCAPE_MAT = '/Game/ThirdParty/Iceland_Environment/Materials/MI_Landscape_Mountain'
 ROAD_MAT = '/Game/AsphaltMat/Materials/MI_AsphaltMat_Inst1'
 SHOULDER_MAT = '/Game/TileableForestRoad/SM_Forest_Path_Base_Mat'
 

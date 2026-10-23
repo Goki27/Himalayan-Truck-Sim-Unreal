@@ -17,7 +17,7 @@ MAT = 'M_HTS_Road'
 E = unreal
 mel = unreal.MaterialEditingLibrary
 at = unreal.AssetToolsHelpers.get_asset_tools()
-IC = '/Game/Iceland_Environment/Textures/'
+IC = '/Game/ThirdParty/Iceland_Environment/Textures/'
 PH = '/Game/HimalayanTruckSim/Roads/Textures/T_%s_%s'
 SIZE_M = dict(asphalt_02=3.0, asphalt_snow=2.0, brick_gravel=2.0, cobblestone_embedded_asphalt=1.9, dry_river_pebbles=2.0, ganges_river_pebbles=2.16,
               gravel_road=2.0, river_small_rocks=2.9, road_damaged=2.2, road_damaged_2=2.2)          # real size of each scan (metres), from the packs' own .blend

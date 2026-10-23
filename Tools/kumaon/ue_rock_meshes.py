@@ -9,7 +9,7 @@ Usage: python Tools/kumaon/ue_run.py Tools/kumaon/ue_rock_meshes.py"""
 import unreal
 
 DIR = '/Game/HimalayanTruckSim/Vegetation/Rocks'
-STF = '/Game/STF/Pack03-LandscapePro/Environment/Foliage/'
+STF = '/Game/ThirdParty/STF/Pack03-LandscapePro/Environment/Foliage/'
 eal = unreal.EditorAssetLibrary
 sme = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 eal.make_directory(DIR)

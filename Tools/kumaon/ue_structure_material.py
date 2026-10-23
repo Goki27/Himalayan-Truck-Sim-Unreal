@@ -8,7 +8,7 @@ DIR = '/Game/HimalayanTruckSim/Roads/Materials'
 MAT = 'M_HTS_Structure'
 MI = 'MI_HTS_Road_STRUCT'
 TEX = '/Game/HimalayanTruckSim/Roads/Textures/'
-NOISE = '/Game/Iceland_Environment/Textures/T_Voronoi_Perturbed_4k'
+NOISE = '/Game/ThirdParty/Iceland_Environment/Textures/T_Voronoi_Perturbed_4k'
 
 mel = unreal.MaterialEditingLibrary
 at = unreal.AssetToolsHelpers.get_asset_tools()

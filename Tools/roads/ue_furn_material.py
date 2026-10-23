@@ -12,7 +12,7 @@ E = unreal
 mel = unreal.MaterialEditingLibrary
 at = unreal.AssetToolsHelpers.get_asset_tools()
 PH = '/Game/HimalayanTruckSim/Roads/Textures/T_%s_%s'
-IC = '/Game/Iceland_Environment/Textures/'
+IC = '/Game/ThirdParty/Iceland_Environment/Textures/'
 TEX = dict(
     ConcBC=PH % ('asphalt_02', 'BC'), ConcN=PH % ('asphalt_02', 'N'), ConcR=PH % ('asphalt_02', 'R'),
     RockBC=PH % ('river_small_rocks', 'BC'), RockN=PH % ('river_small_rocks', 'N'), RockR=PH % ('river_small_rocks', 'R'),
