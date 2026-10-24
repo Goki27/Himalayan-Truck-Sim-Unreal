@@ -71,8 +71,10 @@ namespace Hts
 	/** The default vehicle table (fictional, brand-free placeholders; the producer's look decisions are pending). */
 	HTSTRAFFICCORE_API std::vector<VehicleType> DefaultVehicleTypes();
 
-	/** Weighted pick; never returns null when the table is not empty. */
-	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R);
+	/** Weighted pick; never returns null when the table is not empty. With a vehicle type, the weights are biased by
+	 *  its driving temperament (producer, 2026-10-24: a patient bus driver, a timid scooter, a car or taxi more often
+	 *  driven rash) -- the same personalities throughout, just not equally likely for every kind of vehicle. */
+	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R, const VehicleType* ForType = nullptr);
 	/** Weighted pick by day or night, skipping types that avoid single lanes when asked; null when no type qualifies. */
 	const VehicleType* PickVehicle(const std::vector<VehicleType>& Table, Rng& R, bool bNight, bool bSingleLane);
 }

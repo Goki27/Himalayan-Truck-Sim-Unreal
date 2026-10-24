@@ -41,6 +41,9 @@ namespace Hts
 		/** Two bodies are in contact when they overlap by more than this, metres (the width of a wing mirror: the boxes are the vehicles' bodies, not their mirrors). */
 		double ContactTolerance = 0.3;
 		bool bNight = false;
+		/** Fog (or similar: heavy rain, dust) -- see DriverEnv::bFog for what it does. */
+		bool bFog = false;
+		double FogVisibilityM = 60.0;
 		double Shoulder = 0.8;
 		/** A vehicle never drives a loop road round a second time: a connector that takes it from the end of a loop road onto the start of the same road is not on its list. */
 		bool bAvoidRings = true;
@@ -104,6 +107,8 @@ namespace Hts
 		bool bPhantom = false;      // a stand-off in view ended by driving through the other vehicle: nobody sees it as a body for PhaseDistance metres
 		bool bJamPhantom = false;   // ... and the phantom is also nobody to the junction control (it waits for nobody, nobody waits for it)
 		double PhantomTravel = 0.0; // metres driven as a phantom
+		bool bPhantomEncountered = false; // it has actually overlapped somebody while a phantom: "nobody is overlapping me" is also true before it has ever
+		                                   // reached whoever it was meant to pass -- only counts as clear, and so eligible to end the phantom early, once it really did
 		int LeadAgent = -1;         // the vehicle ahead beyond the end of its road that it follows this step (-1: none, or a wreck or obstacle)
 		bool bConvoy = false;       // set by the caller (see TrafficWorld::SetVehicleConvoy): nobody tries to overtake it
 		int Junctions = 0;          // junctions it has driven through
@@ -198,6 +203,11 @@ namespace Hts
 		void ClearAllClosures() { RoadClosure.clear(); }
 		void SetPlayer(const Body& B);
 		void ClearPlayer();
+		/** The player's horn/headlight-flash/hazards this tick (see Hts::DriverEnv for what each does); the game side calls this
+		 *  once per tick, before Step, from whatever reads the player vehicle's own input state. bHeadlightFlash is momentary:
+		 *  the caller is expected to pass true for exactly the tick(s) the flash happened (an edge, not a held state) -- this
+		 *  class does no debouncing of its own. */
+		HTSTRAFFICCORE_API void SetPlayerSignals(bool bHonking, bool bHeadlightFlash, bool bHazards);
 
 		// ---- time ----
 		HTSTRAFFICCORE_API void Step(double Dt);
@@ -263,6 +273,9 @@ namespace Hts
 		std::unordered_map<int, std::pair<bool, bool>> RoadClosure; // graph road -> (the +1 direction closed, the -1 direction closed); absent = open both ways
 		bool bHasPlayer = false;
 		Body Player;
+		bool bPlayerHonking = false;
+		bool bPlayerHeadlightFlash = false;
+		bool bPlayerHazards = false;
 		MeetingDirector Meetings;
 		JunctionControl Control;
 		WorldStats StatsData;

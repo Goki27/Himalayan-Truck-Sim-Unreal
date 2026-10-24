@@ -59,6 +59,17 @@ HTS_TEST(Debug_RealGraph)
 	T0 = std::chrono::steady_clock::now();
 	Net.Build(G, NetworkOptions(), NetFaults);
 	std::printf("    network built in %.2f s: %d roads, %d connectors; %s\n", Elapsed(T0), Net.RoadCount(), Net.ConnectorCount(), NetFaults.ToText(5).c_str());
+	int DeadEnds = 0, Ends = 0;
+	for (int R = 0; R < Net.RoadCount(); ++R)
+	{
+		if (Net.IsConnectorRoad(R)) continue; // a junction's internal path, not a real road: its "ends" are not dead ends
+		for (int End = 0; End < 2; ++End)
+		{
+			++Ends;
+			if (Net.IsDeadEnd(R, End)) ++DeadEnds;
+		}
+	}
+	std::printf("    dead ends: %d of %d real-road ends (%.2f %%)\n", DeadEnds, Ends, 100.0 * DeadEnds / Max(1, Ends));
 }
 
 /** Drives a crowd on the real graph: --filter Debug_RealWorld --set graph=... [--set vehicles=150 --set seconds=300 --set dt=0.1 --set seed=1]. Only when asked for. */
@@ -435,6 +446,8 @@ HTS_TEST(Debug_RealBatch)
 		const int Deep = static_cast<int>(std::count_if(S.ContactLog.begin(), S.ContactLog.end(), [](const std::string& L) { return L.find("DEEPENED") != std::string::npos; }));
 		std::printf("    seed %d: contacts %d (deepest %.2f), removed %d (jam %d, director %d), phase-throughs %d, jam phantoms %d, standing >100 s at the end %d, mean speed %.1f m/s, %.2f ms per step\n", Seed, S.Contacts, S.DeepestContact,
 			S.RemovedByDirector + S.JamRemovals, S.JamRemovals, S.RemovedByDirector, S.PhaseThroughs, S.JamPhantoms, Standing, VCount > 0 ? VSum / static_cast<double>(VCount) : 0.0, 1000.0 * StepSeconds / Steps);
+		if (!HtsTest::Setting("contactlog").empty())
+			for (const std::string& Line : S.ContactLog) std::printf("      seed %d: %s\n", Seed, Line.c_str());
 		if (!HtsTest::Setting("standreport").empty())
 			for (int K = 0; K < W.VehicleCount(); ++K)
 			{

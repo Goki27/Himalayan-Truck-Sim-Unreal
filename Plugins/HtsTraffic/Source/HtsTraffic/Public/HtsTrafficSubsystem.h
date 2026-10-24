@@ -137,6 +137,22 @@ public:
 	/** NH, SH, MDR, ODR, VIL, TRK — vehicles per km (both directions) at density scale 1; the panel's sliders bind straight to these. Null until a graph is loaded. */
 	double* DensityByClass() { return Planner.IsValid() ? Planner->Params.VehiclesPerKm : nullptr; }
 
+	/** The player's horn / headlight-flash / hazards this tick, read from the player vehicle's own input state on the game
+	 *  side (agreed interface, 2026-10-24, Docs/DRIVING.md "Player signals"): call once per tick, before traffic steps, e.g.
+	 *  from HtsDriveGameMode::Tick using HtsVeh::PlayerSignals -- bHonking = HornHeldSeconds > 0, bHeadlightFlash = Flashes
+	 *  grew since last tick (an edge, not held), bHazards = bHazards. A no-op before a graph is loaded. */
+	void SetPlayerSignals(bool bHonking, bool bHeadlightFlash, bool bHazards)
+	{
+		if (World.IsValid()) World->SetPlayerSignals(bHonking, bHeadlightFlash, bHazards);
+	}
+
+	/** Destroys every traffic actor already in InWorld before this subsystem has spawned anything of its own this session:
+	 *  a PIE world starts as a frozen duplicate of the editor world's own actors (producer, 2026-10-23: "the cars are not
+	 *  moving" was exactly this), and one got saved into the Kumaon level itself. Called from Initialize (cleans the editor
+	 *  world too, the moment this code is loaded) and OnWorldBeginPlay (covers the PIE-duplicate case). Public so it is
+	 *  directly unit-testable without a saved level or a PIE session (Hts.Traffic.LeftoverActorsAreSwept). */
+	void DestroyLeftoverTrafficActors(UWorld& InWorld);
+
 private:
 	void SyncTierAActors(float Dt);
 	void SyncMidFarInstances();
@@ -145,12 +161,6 @@ private:
 	/** A catalogue.json part-mesh vehicle for this category, picked stably per vehicle id (so one simulated vehicle keeps
 	 *  the same mesh for its life); false when the category has no catalogue match yet (falls back to the pack mesh). */
 	const FHtsCataloguePart* PartForCategory(Hts::VehicleCategory Category, int32 VehicleId) const;
-
-	/** Destroys every traffic actor already in InWorld before this subsystem has spawned anything of its own this session:
-	 *  a PIE world starts as a frozen duplicate of the editor world's own actors (producer, 2026-10-23: "the cars are not
-	 *  moving" was exactly this), and one got saved into the Kumaon level itself. Called from Initialize (cleans the editor
-	 *  world too, the moment this code is loaded) and OnWorldBeginPlay (covers the PIE-duplicate case). */
-	void DestroyLeftoverTrafficActors(UWorld& InWorld);
 
 	/** ObserverPos from the first player's pawn (or its camera, if it has no pawn yet); a no-op without one. */
 	void UpdateObserverFromPlayer();

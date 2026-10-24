@@ -105,7 +105,13 @@ namespace Hts
 		double StageAfter[5] = { 4.0, 8.0, 15.0, 40.0, 90.0 };
 		/** Seconds without progress after which a stand-off that both sides stand in view of is ended by one column going through the other (PhaseThrough). */
 		double PhaseAfter = 60.0;
-		double SqueezeSpeed = 12.0 / 3.6, CrawlSpeed = 4.0 / 3.6, PassSpeedNearParked = 15.0 / 3.6;
+		// D47 (2026-10-24): PassSpeedNearParked was 15 km/h -- faster than SqueezeSpeed (12) and CrawlSpeed (4), even though
+		// this is the ONLY speed FitsPlans::Assign's passing column ever gets once a yield was genuinely needed (FitsPlans's
+		// own comfortable "fits" case uses no cap at all; this one only fires after that already failed), and despite its own
+		// comment above ("passes it at walking pace"). At 15 km/h the margin between PassLine's own max-tuck line and the
+		// driver's independent lateral-clearance check can be too close to react to in time on an exceptionally narrow
+		// stretch -- a genuine contact (see DECISIONS.md). Walking pace, literally: ~6 km/h.
+		double SqueezeSpeed = 12.0 / 3.6, CrawlSpeed = 4.0 / 3.6, PassSpeedNearParked = 6.0 / 3.6;
 		/** Build the human-readable reasons (Plan::Why, Meeting::Why). Off in shipping builds: it only costs time. */
 		bool bExplain = true;
 	};

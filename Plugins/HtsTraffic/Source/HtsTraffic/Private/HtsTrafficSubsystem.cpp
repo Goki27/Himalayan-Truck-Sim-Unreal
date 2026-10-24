@@ -133,7 +133,10 @@ void UHtsTrafficSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	if (!InWorld.GetFirstPlayerController()) return; // no local player: a dedicated server, or a test world with nobody in it
 
 	FString LoadError;
-	const FString FullPath = FPaths::ProjectDir() / Settings->GraphPath;
+	// GraphPath is normally project-relative (its default and what the refresh writes), but an absolute path (e.g. a
+	// staging copy outside the project, for testing a new graph before the day's refresh lands it in place) also
+	// works as-is -- switching which graph the editor loads is then always a settings change, never a code change.
+	const FString FullPath = FPaths::IsRelative(Settings->GraphPath) ? FPaths::ProjectDir() / Settings->GraphPath : Settings->GraphPath;
 	if (!LoadGraph(FullPath, LoadError))
 	{
 		UE_LOG(LogTemp, Error, TEXT("Hts.Traffic: auto-start could not load %s: %s"), *FullPath, *LoadError);

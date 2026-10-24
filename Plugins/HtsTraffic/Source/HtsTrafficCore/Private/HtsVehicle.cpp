@@ -117,15 +117,32 @@ namespace Hts
 		return Out;
 	}
 
-	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R)
+	namespace
+	{
+		/** How much more (or less) likely a personality is for a kind of vehicle, producer 2026-10-24: "a patient bus
+		 *  driver, an aggressive taxi, a timid scooter, a truck that lugs uphill and crawls downhill" -- temperament by
+		 *  vehicle kind, not pure chance. Matched by name against DefaultPersonalities(); an unmatched or custom
+		 *  personality (a name this does not recognise) is left at 1.0, unbiased. */
+		double PersonalityBiasFor(const VehicleType& T, const Personality& P)
+		{
+			if (T.bTwoWheeler) return P.Name == "Careful" ? 2.0 : P.Name == "Sleepy" ? 1.5 : P.Name == "Rash" ? 0.4 : 1.0; // timid scooter/motorbike
+			if (T.Category == VehicleCategory::Bus) return P.Name == "Careful" ? 2.5 : P.Name == "Rash" ? 0.3 : 1.0;       // patient bus driver
+			if (T.bHeavy) return P.Name == "Careful" ? 1.8 : P.Name == "Rash" ? 0.5 : 1.0;                                 // truck/tanker: mindful of the load and the climb
+			if (T.Category == VehicleCategory::Hatchback || T.Category == VehicleCategory::Suv) return P.Name == "Rash" ? 1.6 : P.Name == "Careful" ? 0.7 : 1.0; // ordinary cars and taxis: the ones weaving through
+			return 1.0;
+		}
+	}
+
+	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R, const VehicleType* ForType)
 	{
 		if (Table.empty()) return nullptr;
+		const auto Share = [&](const Personality& P) { return Max(0.0, P.Weight) * (ForType != nullptr ? PersonalityBiasFor(*ForType, P) : 1.0); };
 		double Total = 0.0;
-		for (const Personality& P : Table) Total += Max(0.0, P.Weight);
+		for (const Personality& P : Table) Total += Share(P);
 		double X = R.NextDouble() * Total;
 		for (const Personality& P : Table)
 		{
-			X -= Max(0.0, P.Weight);
+			X -= Share(P);
 			if (X <= 0.0) return &P;
 		}
 		return &Table.back();

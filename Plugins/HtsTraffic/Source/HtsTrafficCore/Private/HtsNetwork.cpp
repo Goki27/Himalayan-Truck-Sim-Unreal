@@ -285,6 +285,8 @@ namespace Hts
 			}
 			Road R(MakeRoadSamples(*RoadInfo[C], RO));
 			if (R.bRepaired()) Faults.Warning("road_repaired", "roads[" + std::to_string(Chain[0].Road) + "]", "the road model had to repair its samples");
+			R.LanesFwd = RoadInfo[C]->LanesFwd > 1 ? RoadInfo[C]->LanesFwd : 1;
+			R.LanesBwd = RoadInfo[C]->LanesBwd > 1 ? RoadInfo[C]->LanesBwd : 1;
 			Roads.push_back(std::make_unique<Road>(std::move(R)));
 		}
 

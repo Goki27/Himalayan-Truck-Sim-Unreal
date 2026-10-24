@@ -61,6 +61,11 @@ namespace Hts
 		double Length() const { return Step * static_cast<double>(Count() - 1); }
 		/** Where the road is closed (a barricade); traffic going that way stops before it. Defaults to the length. */
 		double EndS = 0.0;
+		/** Lanes in each direction over the road's WHOLE length (the road graph's own field is one count per road, not per
+		 *  sample -- a lane that ends is a different, narrower road joined at a junction, not a mid-road change here).
+		 *  1 unless the loader/a test sets it: every existing road keeps today's one-lane-each-way behaviour unchanged. */
+		int LanesFwd = 1, LanesBwd = 1;
+		int LanesInDir(int Dir) const { return Dir > 0 ? LanesFwd : LanesBwd; }
 
 		// ---- by sample index
 		const Vec3& PointAtIndex(int I) const { return Pts[static_cast<size_t>(ClampInt(I, 0, Count() - 1))]; }

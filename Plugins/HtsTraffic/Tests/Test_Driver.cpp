@@ -133,6 +133,36 @@ HTS_TEST(Vehicles_PickPersonalityShares)
 	for (int I = 0; I < 4; ++I) HTS_CHECK_MSG(std::fabs(Count[I] - Expected[I]) < 5.0 * std::sqrt(Expected[I]) + 10.0, P[static_cast<size_t>(I)].Name);
 }
 
+HTS_TEST(Vehicles_PersonalitySharesAreBiasedByVehicleKind)
+{
+	// producer, 2026-10-24: "a patient bus driver, an aggressive taxi, a timid scooter, a truck that lugs uphill and
+	// crawls downhill" -- driving temperament should follow the kind of vehicle, not be pure chance.
+	const std::vector<Personality> P = DefaultPersonalities();
+	const std::vector<VehicleType> V = DefaultVehicleTypes();
+	const auto Named = [&](const char* Name) -> const VehicleType*
+	{
+		for (const VehicleType& T : V)
+			if (T.Name == Name) return &T;
+		return nullptr;
+	};
+	const VehicleType *Bus = Named("Hill bus"), *Scooter = Named("Scooter"), *Hatchback = Named("Hatchback");
+	HTS_REQUIRE(Bus != nullptr && Scooter != nullptr && Hatchback != nullptr);
+	const auto ShareOf = [&](const char* PersonalityName, const VehicleType* ForType) -> double
+	{
+		Rng R(HtsTest::G.Seed + 52);
+		const int N = 40000;
+		int Count = 0;
+		for (int I = 0; I < N; ++I)
+			if (PickPersonality(P, R, ForType)->Name == PersonalityName) ++Count;
+		return static_cast<double>(Count) / N;
+	};
+	const double BaselineCareful = ShareOf("Careful", nullptr), BaselineRash = ShareOf("Rash", nullptr);
+	HTS_CHECK_MSG(ShareOf("Careful", Bus) > BaselineCareful + 0.08, "a bus driver should be careful more often than the baseline");
+	HTS_CHECK_MSG(ShareOf("Rash", Bus) < BaselineRash - 0.02, "and rash less often");
+	HTS_CHECK_MSG(ShareOf("Careful", Scooter) > BaselineCareful + 0.08, "a scooter should be timid (careful) more often");
+	HTS_CHECK_MSG(ShareOf("Rash", Hatchback) > BaselineRash + 0.03, "an ordinary car/taxi should be rash more often than the baseline");
+}
+
 // ---- speed -----------------------------------------------------------------------------------------------------------------------
 
 HTS_TEST(Driver_FreeFlatRoadReachesTheTopSpeedOfItsHabit)
@@ -289,6 +319,25 @@ HTS_TEST(Driver_NightAndMudSlowThingsDown)
 	HTS_CHECK_MSG(TM.Max <= 3.5 + 0.05, "mud " + Show(TM.Max));
 }
 
+HTS_TEST(Driver_FogSlowsThings)
+{
+	// producer, 2026-10-24: "fog slows" (alongside "night fewer cars", already covered separately by spawn density).
+	// Checked two ways: the flat caution factor on an open, fast road, and the sight-distance cap biting on a road that
+	// would otherwise allow a much higher speed than fog visibility permits.
+	DriveSim Clear(MakeRoad(5000.0, 3.5));
+	Driver& A = Clear.Add("Sedan", "Normal", 100.0, +1, 0.0, NoValue, 0, 77);
+	const double VClear = Trace(Clear, A, 120.0, 90.0).Last;
+	DriveSim Foggy(MakeRoad(5000.0, 3.5));
+	Foggy.bFog = true;
+	Foggy.FogVisibilityM = 60.0;
+	Driver& B = Foggy.Add("Sedan", "Normal", 100.0, +1, 0.0, NoValue, 0, 77);
+	const double VFoggy = Trace(Foggy, B, 120.0, 90.0).Last;
+	HTS_CHECK_MSG(VFoggy < VClear * 0.85, "clear " + Show(VClear) + " fog " + Show(VFoggy));
+	// the sight cap itself: at B/2.5 comfort braking, 60 m of sight caps speed well under a Sedan's 75 km/h top speed
+	const double ExpectedCap = std::sqrt(2.0 * 2.5 * 60.0 * 0.5); // Share floor ~0.45-0.75, use 0.5 as a safe middle bound
+	HTS_CHECK_MSG(VFoggy < ExpectedCap + 2.0, "fog did not cap speed by sight distance: " + Show(VFoggy) + " vs cap " + Show(ExpectedCap));
+}
+
 // ---- following and stopping ----------------------------------------------------------------------------------------------------------
 
 HTS_TEST(Driver_FollowsALeadAtItsOwnTimeGap)
@@ -310,6 +359,26 @@ HTS_TEST(Driver_FollowsALeadAtItsOwnTimeGap)
 	HTS_CHECK_MSG(MinGap > 1.0, "closest approach " + Show(MinGap));
 	HTS_CHECK(W.Collisions == 0);
 	HTS_CHECK(Fol.State == DriverState::Follow || Fol.State == DriverState::Cruise);
+}
+
+HTS_TEST(Driver_TwoWheelerKeepsClearOfACarQueuedInItsLaneSplit)
+{
+	// D44 (2026-10-24): a 165 s roundabout soak at seed 20261021 could land a Scooter's own lane-split line only
+	// ~0.84 m from a Hatchback stopped dead ahead in the same lane, short of their combined half-width -- a real
+	// contact. This is the minimal, fast, non-chaotic shape of that same geometry (no multi-minute soak needed):
+	// a car stopped in its own lane on a 3 m half-width road (matching the roundabout's arms), a two-wheeler
+	// catching up to it from behind in its own lane-split line.
+	// Safe here means either a real lateral split (clear of the car by their combined half-width) or no split at all
+	// (the same D line as the car, queuing nose-to-tail behind it like a car would) -- never something in between.
+	DriveSim W(MakeRoad(400.0, 3.0));
+	W.bUseDirector = false; // plain following: LaneCentre's two-wheeler lane-split line is what is under test, not the director
+	Driver& Car = W.Add("Hatchback", "Normal", 200.0, +1, 0.0);
+	Driver& Bike = W.Add("Scooter", "Normal", 150.0, +1, 8.0);
+	W.Run(40.0);
+	HTS_CHECK(W.Collisions == 0);
+	HTS_CHECK_MSG(W.MinGap > -0.01, "closest approach " + Show(W.MinGap));
+	const double Lateral = std::fabs(Bike.D - Car.D);
+	HTS_CHECK_MSG(Lateral < 0.3 || Lateral >= Car.HalfWidth() + Bike.HalfWidth(), "half-clear lateral gap " + Show(Lateral));
 }
 
 HTS_TEST(Driver_QueuesAtTheMarkAtTheStandstillGap)
@@ -445,6 +514,103 @@ HTS_TEST(Driver_DoesNotOvertakeOnANarrowRoadOrWithoutSight)
 	}
 }
 
+HTS_TEST(Driver_OvertakesOnASecondLaneOfHisOwnWithoutWaitingForSightOfTheOncomingLane)
+{
+	// producer, 2026-10-24: 1,108 of 29,345 roads in the real graph (3.8 %) genuinely carry 2 lanes in one direction.
+	// The whole point of a second lane going my own way is that passing on it never risks meeting an oncoming car, so
+	// it should not need the sight distance a normal (one-lane-each-way) overtake needs to spot one from far enough
+	// away -- same low-sight road as the test above, which already proved a one-lane overtake refuses it.
+	RoadSamples S;
+	S.Spacing = 2.0;
+	for (int I = 0; I <= 2500; ++I)
+	{
+		S.Points.push_back(Vec3(I * 2.0, 0.0, 0.0));
+		S.LaneHalfWidth.push_back(3.6);
+		S.SightFwd.push_back(40.0);
+		S.SightBack.push_back(40.0);
+	}
+	auto Road = std::make_unique<TestRoad>(std::move(S), PassingPlacesConfig());
+	Road->TheRoad.LanesFwd = 2;
+	DriveSim W(std::move(Road));
+	W.Add("Road roller", "Normal", 400.0, +1, 4.5);
+	Driver& Rash = W.Add("Hatchback", "Rash", 250.0, +1, 12.0);
+	bool bOvertook = false;
+	for (int I = 0; I < 3600 && !bOvertook; ++I)
+	{
+		W.Step(0.05);
+		bOvertook |= Rash.State == DriverState::Overtake;
+	}
+	HTS_CHECK_MSG(bOvertook, "a second lane of his own should let him overtake despite only 40 m of sight");
+	HTS_CHECK_EQ(W.Collisions, 0);
+}
+
+HTS_TEST(Driver_KeepsToTheOuterLaneOfHisOwnOnARealTwoLaneRoadWithNothingToPass)
+{
+	// producer, 2026-10-24: "keep-right, overtake on the second lane..." -- India drives on the LEFT (this file's own
+	// header comment: dir +1 keeps to negative d), so the equivalent default here is keep-LEFT, i.e. the outer lane,
+	// away from the centre line; the inner lane (closer to the centre) is for TryOvertake/OvertakeUpdate's own line
+	// only, not somewhere to cruise. Nothing to overtake here, so if he settles anywhere near the centre line instead
+	// of out near his own edge, the default is wrong.
+	DriveSim W(MakeRoad(2000.0, 3.6));
+	W.MainRoad().TheRoad.LanesFwd = 2;
+	Driver& D = W.Add("Hatchback", "Normal", 250.0, +1, 12.0);
+	W.Run(60.0);
+	// his own outer lane centre (half width 3.6, 2 lanes => each 1.8 wide): the far lane's centre sits at d ~= -(3.6-0.9) = -2.7
+	HTS_CHECK_MSG(D.D < -2.0, "should be out in the outer lane, not near the centre line: d " + Show(D.D));
+	HTS_CHECK_EQ(W.Collisions, 0);
+}
+
+HTS_TEST(Driver_ASecondLaneDoesNotOverrideTheRoadActuallyBeingTooNarrow)
+{
+	// Break test: LanesFwd=2 only ever means "skip the sight-distance rule, there is no oncoming risk" -- it must never
+	// let a pass through a genuinely too-narrow road (bad/inconsistent map data, or a lane count that does not match
+	// the real paved width) override the physical UsableWidth check, which is unconditional and untouched by this.
+	DriveSim W(MakeRoad(5000.0, 2.1)); // same half-width as the narrow-road case above, which already proves 2.1 m refuses a one-lane overtake
+	W.MainRoad().TheRoad.LanesFwd = 2;
+	W.Add("Road roller", "Normal", 400.0, +1, 4.5);
+	Driver& Rash = W.Add("Hatchback", "Rash", 250.0, +1, 12.0);
+	bool bOvertook = false;
+	for (int I = 0; I < 3600; ++I)
+	{
+		W.Step(0.05);
+		bOvertook |= Rash.State == DriverState::Overtake;
+	}
+	HTS_CHECK_MSG(!bOvertook, "LanesFwd=2 must not override a road that is physically too narrow to pass on");
+	HTS_CHECK_EQ(W.Collisions, 0);
+}
+
+HTS_TEST(Driver_DoesNotStartASecondLaneOvertakeItCannotFinishBeforeTheLaneEnds)
+{
+	// A lane that ends is a narrower road joined at the next junction (LanesFwd/LanesBwd are per road, not per sample):
+	// EndS stands in for "the junction is here, do not count on this lane past it". Same low-sight road and the same
+	// LanesFwd=2 as the test above, but EndS cut well short of where the pass could finish: the second-lane shortcut
+	// must refuse it (falling back to the ordinary sight-distance rule, which the low sight also refuses) rather than
+	// start a pass that would carry him into the merge still beside the vehicle he is passing.
+	RoadSamples S;
+	S.Spacing = 2.0;
+	for (int I = 0; I <= 2500; ++I)
+	{
+		S.Points.push_back(Vec3(I * 2.0, 0.0, 0.0));
+		S.LaneHalfWidth.push_back(3.6);
+		S.SightFwd.push_back(40.0);
+		S.SightBack.push_back(40.0);
+	}
+	auto Road = std::make_unique<TestRoad>(std::move(S), PassingPlacesConfig());
+	Road->TheRoad.LanesFwd = 2;
+	Road->TheRoad.EndS = 500.0; // the lead is at 400, a two-lane road this short cannot fit a whole overtake before it ends
+	DriveSim W(std::move(Road));
+	W.Add("Road roller", "Normal", 400.0, +1, 4.5);
+	Driver& Rash = W.Add("Hatchback", "Rash", 250.0, +1, 12.0);
+	bool bOvertook = false;
+	for (int I = 0; I < 3600; ++I)
+	{
+		W.Step(0.05);
+		bOvertook |= Rash.State == DriverState::Overtake;
+	}
+	HTS_CHECK_MSG(!bOvertook, "should not start a pass it cannot finish before the lane ends");
+	HTS_CHECK_EQ(W.Collisions, 0);
+}
+
 HTS_TEST(Driver_CarefulDriverWaitsMuchLongerBeforeOvertaking)
 {
 	auto TimeToOvertake = [](const char* Personality) -> double
@@ -465,6 +631,23 @@ HTS_TEST(Driver_CarefulDriverWaitsMuchLongerBeforeOvertaking)
 }
 
 // ---- horn and courtesy ------------------------------------------------------------------------------------------------------------
+
+HTS_TEST(Driver_TwoBigTrucksMeetingAtAHairpinNeverTouchAndNeitherWaitsForever)
+{
+	// smart-AI mandate break-list: "two trucks meeting at a hairpin". Both count as the hairpin rule's "big other"
+	// (HalfLen > 3.0): one must wait before the bend while the other goes through, and it must resolve -- not a
+	// stand-off where both wait for each other forever.
+	auto Road = MakeBendRoad(500.0, 18.0, Pi * 0.6, 500.0, 3.5);
+	const double TotalLen = Road->TheRoad.EndS;
+	DriveSim W(std::move(Road));
+	Driver& A = W.Add("Lorry", "Normal", 400.0, +1, 10.0);
+	Driver& B = W.Add("Medium truck", "Normal", TotalLen - 400.0, -1, 10.0);
+	W.Run(180.0);
+	HTS_CHECK(W.Collisions == 0);
+	HTS_CHECK_MSG(W.MinGap > 0.3, "closest approach " + Show(W.MinGap));
+	HTS_CHECK_MSG(A.S > TotalLen - 50.0, "A got clear through: s " + Show(A.S) + " of " + Show(TotalLen));
+	HTS_CHECK_MSG(B.S < 50.0, "B got clear through: s " + Show(B.S));
+}
 
 HTS_TEST(Driver_HonksBeforeABlindBendAndTheBudgetCanSilenceIt)
 {
@@ -516,6 +699,143 @@ HTS_TEST(Driver_CourtesyMakesRoomWhenThePlayerHonksBehind)
 	HTS_CHECK_MSG(Honked.first < Quiet.first - 0.2, "he moved left: " + Show(Honked.first) + " vs " + Show(Quiet.first));
 	HTS_CHECK_MSG(Honked.second < Quiet.second, "and eased off: " + Show(Honked.second) + " vs " + Show(Quiet.second));
 	HTS_CHECK_MSG(std::fabs(Rude.first - Quiet.first) < 0.15, "a driver with no courtesy does not move: " + Show(Rude.first) + " vs " + Show(Quiet.first));
+}
+
+HTS_TEST(Driver_CourtesyMakesRoomWhenThePlayerFlashesHeadlightsBehind)
+{
+	// "Player reaction" (producer, 2026-10-24): a headlight flash is the same courtesy ask as a horn tap -- a second way
+	// to ask, same effect (the tiny interface agreed with the driving-vehicles session: DriverEnv::bPlayerHeadlightFlash,
+	// alongside the existing bPlayerHonking).
+	DriveSim W(MakeRoad(6000.0, 3.6));
+	Personality P;
+	P.Name = "Polite";
+	P.Courtesy = 1.0;
+	P.Patience = Range(1000.0, 1000.0);
+	W.Personalities.push_back(P);
+	Driver& D = W.Add("Sedan", "Polite", 400.0, +1, 14.0);
+	W.bHasPlayer = true;
+	W.Player = FixedBody(370.0, -1.0, 4.5, 1.25, +1);
+	W.Player.State = DriverState::Cruise;
+	W.Player.VAlong = 14.0;
+	W.bPlayerHeadlightFlash = true;
+	double MinD = 0.0;
+	for (int I = 0; I < 120; ++I)
+	{
+		W.Step(0.05);
+		W.Player.S = D.S - 30.0;
+		MinD = Min(MinD, D.D);
+	}
+	HTS_CHECK_MSG(MinD < -0.2, "a headlight flash from behind should make room too: " + Show(MinD));
+}
+
+HTS_TEST(Driver_TriesToPassAPlayerWithHazardsOnSoonerThanNormalPatience)
+{
+	// "Player reaction" (producer, 2026-10-24): hazards mean "something is wrong, go around me", not just a momentary
+	// slow-down -- a driver stuck behind should not wait out his usual patience first.
+	auto TimeToOvertake = [](bool bHazards) -> double
+	{
+		DriveSim W(MakeRoad(2000.0, 3.6));
+		Personality P;
+		P.Name = "Steady";
+		P.Patience = Range(40.0, 40.0); // long enough that a 10 s run never times out on its own without the hazards shortcut
+		W.Personalities.push_back(P);
+		Driver& D = W.Add("Hatchback", "Steady", 100.0, +1, 14.0);
+		W.bHasPlayer = true;
+		W.Player = FixedBody(140.0, 0.0, 4.5, 1.25, +1);
+		W.Player.State = DriverState::Cruise;
+		W.Player.VAlong = 4.0; // slow, but moving: not the already-covered "stopped player" case
+		W.Player.bIsPlayer = true;
+		W.bPlayerHazards = bHazards;
+		for (int I = 0; I < 200; ++I)
+		{
+			W.Step(0.05);
+			W.Player.S += W.Player.VAlong * 0.05;
+			if (D.State == DriverState::Overtake) return W.Time;
+		}
+		return -1.0;
+	};
+	const double WithHazards = TimeToOvertake(true), Without = TimeToOvertake(false);
+	HTS_CHECK_MSG(WithHazards > 0.0, "should have tried to pass the hazarded player within 10 s");
+	HTS_CHECK_MSG(Without < 0.0 || WithHazards < Without - 2.0, "hazards should prompt an earlier overtake attempt: with " + Show(WithHazards) + " vs without " + Show(Without));
+}
+
+HTS_TEST(Driver_GoesAroundAStoppedPlayerTruckOnAWideRoad)
+{
+	// smart-AI mandate, point 5: reaction to the player's truck includes going around it when it is stopped in the
+	// way, the same as any other standing obstacle (Driver_ABodyStandingInHisLaneIsPassedOnTheOtherHalfOfAWideRoad),
+	// not waiting behind it forever just because it is the player.
+	DriveSim W(MakeRoad(1200.0, 3.6));
+	W.bHasPlayer = true;
+	W.Player = FixedBody(600.0, -1.2, 4.5, 1.25, +1);
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	Driver& D = W.Add("Hatchback", "Normal", 100.0, +1, 15.0);
+	W.Run(80.0);
+	HTS_CHECK_MSG(D.S > 700.0, "he got past: s " + Show(D.S));
+	HTS_CHECK_MSG(D.D < -0.5, "and is back in his own lane: d " + Show(D.D));
+	HTS_CHECK(W.Collisions == 0);
+	HTS_CHECK_MSG(W.MinGap > 0.3, "closest approach " + Show(W.MinGap));
+}
+
+HTS_TEST(Driver_DoesNotBrakeForThePlayerFarAheadAndNotActuallyInTheWay)
+{
+	// smart-AI mandate, point 5: "no phantom braking from far away" -- a player truck well ahead and genuinely
+	// pulling away (its own S actually advances, unlike a FixedBody, which never moves despite a VAlong set on it)
+	// must not make a free-flowing AI driver slow down or brake just because the player is somewhere in view.
+	DriveSim W(MakeRoad(8000.0, 3.5));
+	W.bHasPlayer = true;
+	W.Player = FixedBody(900.0, -1.0, 4.5, 1.25, +1); // 800 m ahead at the start
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	W.Player.VAlong = 20.0;
+	Driver& D = W.Add("Sedan", "Normal", 100.0, +1, 0.0);
+	double MinV = Unlimited, MinAcc = Unlimited;
+	for (int I = 0; I < 1200; ++I)
+	{
+		W.Step(0.05);
+		W.Player.S += W.Player.VAlong * 0.05; // a FixedBody does not move on its own: drive it forward each tick
+		if (W.Time > 30.0)
+		{
+			MinV = Min(MinV, D.V);
+			MinAcc = Min(MinAcc, D.LastA);
+		}
+	}
+	const double VMax = 75.0 / 3.6;
+	HTS_CHECK_MSG(MinV >= 0.9 * VMax * 0.97, "slowed for a player far away and pulling off: slowest " + Show(MinV) + " m/s");
+	HTS_CHECK_MSG(MinAcc >= -0.5, "phantom braking for the distant, moving-off player: " + Show(MinAcc));
+	HTS_CHECK(D.State == DriverState::Cruise);
+}
+
+// ---- hill priority ----------------------------------------------------------------------------------------------------------------
+
+HTS_TEST(Driver_ShouldYieldGivesUphillPriorityOnAGrade)
+{
+	// India-specific hill convention, producer: yielding to the bigger vehicle at narrow passes and hairpins "with uphill
+	// priority" -- a heavy vehicle re-starting on a climb is the harder case, so the one going downhill gives way.
+	// Driver::ShouldYield already implements this (bUphillRightOfWay, on by default) but had no test before tonight.
+	// Unit-tests the rule directly rather than through a full narrow-road meeting: tried that first, but the real
+	// meeting resolves through Squeeze/edge-hugging, where how far each one swings also depends on which side happens
+	// to have a passing bay -- a geometry detail, not the rule itself, and it was confounding the two. ShouldYield was
+	// made public tonight for exactly this: it is a pure decision, testable on its own.
+	auto Road = MakeRoad(500.0, 3.0, 0.08); // climbs in +S
+	DriveSim W(std::move(Road));
+	Driver& GoingUp = W.Add("Hatchback", "Normal", 250.0, +1, 10.0);   // travels toward +S: climbing
+	Driver& GoingDown = W.Add("Hatchback", "Normal", 250.0, -1, 10.0); // travels toward -S: descending
+	DriverEnv Env;
+	Env.TheRoad = &W.MainRoad().TheRoad;
+	HTS_CHECK_MSG(GoingDown.ShouldYield(Env, *Env.TheRoad, GoingUp.ToBody()), "the downhill driver should give way to the uphill one");
+	HTS_CHECK_MSG(!GoingUp.ShouldYield(Env, *Env.TheRoad, GoingDown.ToBody()), "the uphill driver should not give way");
+
+	// on a flat road the grade rule does not apply at all (|grade| <= 0.015): it falls through to the fixed tie-break
+	// (Dir < 0 gives way) -- checked here too, so a future change cannot silently make the grade rule fire on a flat road
+	auto FlatRoad = MakeRoad(500.0, 3.0, 0.0);
+	DriveSim WFlat(std::move(FlatRoad));
+	Driver& A = WFlat.Add("Hatchback", "Normal", 250.0, +1, 10.0);
+	Driver& B = WFlat.Add("Hatchback", "Normal", 250.0, -1, 10.0);
+	DriverEnv FlatEnv;
+	FlatEnv.TheRoad = &WFlat.MainRoad().TheRoad;
+	HTS_CHECK_MSG(B.ShouldYield(FlatEnv, *FlatEnv.TheRoad, A.ToBody()), "on a flat road, the fixed Dir < 0 tie-break still applies");
+	HTS_CHECK_MSG(!A.ShouldYield(FlatEnv, *FlatEnv.TheRoad, B.ToBody()), "and only one of an equal pair should give way");
 }
 
 // ---- robustness -------------------------------------------------------------------------------------------------------------------

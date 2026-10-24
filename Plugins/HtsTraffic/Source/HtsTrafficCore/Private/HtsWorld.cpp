@@ -118,7 +118,7 @@ namespace Hts
 		if (NetPtr == nullptr || RoadId < 0 || RoadId >= NetPtr->GraphRoadCount()) return -1;
 		const bool bSingle = NetPtr->RoadOf(RoadId).SingleLane(S);
 		const VehicleType* T = PickVehicle(Types, Random, Params.bNight, bSingle);
-		const Personality* P = PickPersonality(Personalities, Random);
+		const Personality* P = PickPersonality(Personalities, Random, T);
 		if (T == nullptr || P == nullptr) return -1;
 		return Spawn(RoadId, Dir, S, static_cast<int>(T - Types.data()), static_cast<int>(P - Personalities.data()), V0);
 	}
@@ -190,6 +190,13 @@ namespace Hts
 	void TrafficWorld::ClearPlayer()
 	{
 		bHasPlayer = false;
+	}
+
+	void TrafficWorld::SetPlayerSignals(bool bHonking, bool bHeadlightFlash, bool bHazards)
+	{
+		bPlayerHonking = bHonking;
+		bPlayerHeadlightFlash = bHeadlightFlash;
+		bPlayerHazards = bHazards;
 	}
 
 	std::vector<TrafficWorld::StuckInfo> TrafficWorld::StuckVehicles(double MinStand) const
@@ -960,9 +967,14 @@ namespace Hts
 			Env.Director = &Meetings;
 			Env.Time = Time;
 			Env.bNight = Params.bNight;
+			Env.bFog = Params.bFog;
+			Env.FogVisibilityM = Params.FogVisibilityM;
 			Env.Shoulder = Params.Shoulder;
 			Env.bHasPlayer = bHasPlayer;
 			Env.Player = Player;
+			Env.bPlayerHonking = bPlayerHonking;
+			Env.bPlayerHeadlightFlash = bPlayerHeadlightFlash;
+			Env.bPlayerHazards = bPlayerHazards;
 			Env.Settings = Settings;
 			Env.Events = &Events;
 			Env.bDebug = Params.bDebug && (Params.DebugVehicleId < 0 || Params.DebugVehicleId == Me.Id);
@@ -1072,10 +1084,17 @@ namespace Hts
 			if (W.bPhantom)
 			{
 				W.PhantomTravel += Moved;
-				if (W.PhantomTravel >= Params.PhaseDistance && (W.PhantomTravel >= 3.0 * Params.PhaseDistance || !OverlapsOthers(I)))
+				const bool bOverlapsNow = OverlapsOthers(I);
+				if (bOverlapsNow) W.bPhantomEncountered = true;
+				// "not overlapping anyone" also holds before a phantom has ever reached whoever it was meant to get past (on a short link,
+				// PhaseDistance alone can be covered while still approaching): that is not a clear pass, so it only ends the phantom early
+				// once it has actually overlapped somebody and come out the other side. The 3x hard cap still ends it regardless (a false
+				// trigger, or truly nobody in the way, must not phase a vehicle for ever).
+				if (W.PhantomTravel >= Params.PhaseDistance && ((W.bPhantomEncountered && !bOverlapsNow) || W.PhantomTravel >= 3.0 * Params.PhaseDistance))
 				{
 					W.bPhantom = false;
 					W.bJamPhantom = false;
+					W.bPhantomEncountered = false;
 				}
 			}
 			W.Travelled += Moved;

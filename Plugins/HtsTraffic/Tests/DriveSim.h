@@ -21,11 +21,15 @@ namespace HtsTestUtil
 		bool bHasPlayer = false;
 		Body Player;
 		bool bPlayerHonking = false;
+		bool bPlayerHeadlightFlash = false;
+		bool bPlayerHazards = false;
 		MeetingDirector Dir;
 		std::vector<VehicleType> Types = DefaultVehicleTypes();
 		std::vector<Personality> Personalities = DefaultPersonalities();
 		DriverSettings Settings;
 		bool bNight = false;
+		bool bFog = false;
+		double FogVisibilityM = 60.0;
 		double Time = 0.0;
 		int Collisions = 0;
 		int Removed = 0; // vehicles the director asked to remove
@@ -126,9 +130,13 @@ namespace HtsTestUtil
 				Env.Director = bUseDirector ? &Dir : nullptr;
 				Env.Time = Time;
 				Env.bNight = bNight;
+				Env.bFog = bFog;
+				Env.FogVisibilityM = FogVisibilityM;
 				Env.bHasPlayer = bHasPlayer;
 				Env.Player = Player;
 				Env.bPlayerHonking = bPlayerHonking;
+				Env.bPlayerHeadlightFlash = bPlayerHeadlightFlash;
+				Env.bPlayerHazards = bPlayerHazards;
 				Env.Settings = Settings;
 				Env.HornSlot = HornSlot;
 				Env.Events = &Events;

@@ -7,11 +7,14 @@
 #include "Editor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/FileManager.h"
+#include "HtsTrafficMidFarActor.h"
 #include "HtsTrafficPartVehicleActor.h"
 #include "HtsTrafficSettings.h"
 #include "HtsTrafficSubsystem.h"
 #include "HtsTrafficVehicleActor.h"
 #include "LevelEditorViewport.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
 // Runs in the live editor with no click needed (AutomationTestToolset can discover and run these by name): loads the real
@@ -206,6 +209,35 @@ bool FHtsTrafficAutoStartTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficLeftoverActorsTest, "Hts.Traffic.LeftoverActorsAreSwept", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficLeftoverActorsTest::RunTest(const FString& Parameters)
+{
+	// 2026-10-24, from a real editor log: a stale HtsTrafficPartVehicleActor saved into the Kumaon level (from before
+	// RF_Transient was added to every spawn) warned at load ("Array bound exceeded", an old property layout) until
+	// OnWorldBeginPlay's own sweep destroyed it -- proven live, but never by an automation test. DestroyLeftoverTrafficActors
+	// is public and editor-world-safe precisely so this does not need a saved level or a PIE session: stand a stray actor
+	// in for "one saved into a level", call the real sweep, and check it is gone.
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+
+	FActorSpawnParameters Params; // deliberately not transient: standing in for an actor a level actually saved
+	AHtsTrafficMidFarActor* Stray = World->SpawnActor<AHtsTrafficMidFarActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("stray actor spawned"), Stray)) return false;
+
+	int32 Before = 0;
+	for (TActorIterator<AHtsTrafficMidFarActor> It(World); It; ++It) ++Before;
+	TestTrue(TEXT("the stray actor is really there before the sweep"), Before >= 1);
+
+	Sys->DestroyLeftoverTrafficActors(*World);
+
+	int32 After = 0;
+	for (TActorIterator<AHtsTrafficMidFarActor> It(World); It; ++It) ++After;
+	TestEqual(TEXT("the sweep destroys every leftover traffic actor found in the world"), After, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficNoSpawnNearPlayerTest, "Hts.Traffic.NoSpawnNearPlayer", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FHtsTrafficNoSpawnNearPlayerTest::RunTest(const FString& Parameters)
@@ -233,6 +265,164 @@ bool FHtsTrafficNoSpawnNearPlayerTest::RunTest(const FString& Parameters)
 	const double NearestM = Sys->NearestVehicleDistanceM();
 	AddInfo(FString::Printf(TEXT("%d vehicles simulated, nearest to the player spawn: %s"), Sys->VehicleCount(), NearestM < 0.0 ? TEXT("none") : *FString::Printf(TEXT("%.0f m"), NearestM)));
 	TestTrue(FString::Printf(TEXT("nearest vehicle (%.0f m) is at least 120 m from the player"), NearestM), NearestM < 0.0 || NearestM >= 120.0);
+
+	Sys->ClearVehicles();
+	return true;
+}
+
+// ==================================================================================================================== break attempts (producer, 2026-10-24, Docs/ENGINEERING_RULES.md rule 4: "you are the tester of your own feature")
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficBadGraphTest, "Hts.Traffic.BadGraphNeverCrashes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficBadGraphTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+
+	// a path that does not exist
+	{
+		FString Error;
+		const bool bLoaded = Sys->LoadGraph(TEXT("D:\\HimalayanTruckSim_UE\\scratch\\this_file_does_not_exist_hts_test.json"), Error);
+		TestFalse(TEXT("a missing graph file is refused, not crashed on"), bLoaded);
+		TestFalse(TEXT("a missing graph file leaves the subsystem unloaded"), Sys->IsLoaded());
+		TestFalse(TEXT("a missing graph file reports a clear error"), Error.IsEmpty());
+	}
+
+	// corrupt JSON (not valid JSON at all) — the core's own fuzz tests (Test_Graph.cpp) already hammer malformed JSON text
+	// extensively; this just confirms the engine-side wrapper surfaces that refusal the same way, with a readable error.
+	{
+		const FString BadPath = FPaths::ProjectSavedDir() / TEXT("HtsTrafficTest_corrupt.json");
+		FFileHelper::SaveStringToFile(TEXT("{ this is not valid json at all "), *BadPath);
+		FString Error;
+		const bool bLoaded = Sys->LoadGraph(BadPath, Error);
+		TestFalse(TEXT("corrupt JSON is refused, not crashed on"), bLoaded);
+		TestFalse(TEXT("corrupt JSON reports a clear error"), Error.IsEmpty());
+		IFileManager::Get().Delete(*BadPath);
+	}
+
+	// a well-formed graph with zero roads: tested at the Network/TrafficWorld level directly (bypassing JSON and its hash
+	// check, which is not what this is about) — Network::Build and TrafficWorld::Init must not crash on an empty graph.
+	{
+		Hts::RoadGraph EmptyGraph;
+		Hts::FaultList Faults;
+		Hts::Network Net;
+		const bool bBuilt = Net.Build(EmptyGraph, Hts::NetworkOptions(), Faults);
+		AddInfo(FString::Printf(TEXT("0-road graph: Network::Build returned %s, %d error fault(s)"), bBuilt ? TEXT("true") : TEXT("false"), Faults.ErrorCount));
+		Hts::TrafficWorld EmptyWorld;
+		EmptyWorld.Init(Net, Hts::WorldParams()); // must not crash
+		TestEqual(TEXT("a 0-road graph has zero vehicles"), EmptyWorld.VehicleCount(), 0);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficMissingMeshTest, "Hts.Traffic.MissingMeshFallsBackGracefully", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficMissingMeshTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+
+	FString Error;
+	if (!TestTrue(TEXT("graph loaded for the missing-mesh test"), Sys->LoadGraph(GHtsTestGraphPath, Error))) return false;
+
+	// a deliberately bogus path, restored at the end so this does not poison another test run in the same editor session
+	const TSoftObjectPtr<USkeletalMesh> OriginalSedanMesh = Sys->SedanMesh;
+	Sys->SedanMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/HtsTestDoesNotExist/Nope.Nope")));
+
+	Sys->SetObserverPos(GHtsTestObserverM);
+	Sys->SetDensityScale(GetDefault<UHtsTrafficSettings>()->DensityScale);
+	Sys->SpawnOnHeroRoad();
+	Sys->SetPaused(false);
+	for (int32 I = 0; I < 40; ++I) Sys->StepSimulation(0.05); // 2 simulated seconds: enough for a Hatchback to need SedanMesh at least once
+
+	AddInfo(FString::Printf(TEXT("%d vehicles simulated with a bogus SedanMesh path, %d tier-A actors, no crash"), Sys->VehicleCount(), Sys->TierAActorCount()));
+	TestFalse(TEXT("a missing mesh path is reported, not silent"), Sys->LastAssetError.IsEmpty());
+
+	Sys->ClearVehicles();
+	Sys->SedanMesh = OriginalSedanMesh;
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficDensityExtremesTest, "Hts.Traffic.DensityScaleExtremes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficDensityExtremesTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+
+	FString Error;
+	if (!TestTrue(TEXT("graph loaded for the density-extremes test"), Sys->LoadGraph(GHtsTestGraphPath, Error))) return false;
+	Sys->SetObserverPos(GHtsTestObserverM);
+
+	Sys->SetDensityScale(0.0f);
+	Sys->SpawnOnHeroRoad();
+	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
+	TestEqual(TEXT("density scale 0 produces no vehicles"), Sys->VehicleCount(), 0);
+	Sys->ClearVehicles();
+
+	Sys->SetDensityScale(3.0f); // the settings' own clamp maximum
+	Sys->SpawnOnHeroRoad();
+	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
+	AddInfo(FString::Printf(TEXT("density scale 3.0: %d vehicles, step cost %.2f ms, no crash"), Sys->VehicleCount(), Sys->LastStepMs()));
+	TestTrue(TEXT("density scale 3 produces a sane, bounded count"), Sys->VehicleCount() >= 0 && Sys->VehicleCount() < 5000);
+	Sys->ClearVehicles();
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficTeleportTest, "Hts.Traffic.TeleportNoSpawnSpike", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficTeleportTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+
+	FString Error;
+	if (!TestTrue(TEXT("graph loaded for the teleport test"), Sys->LoadGraph(GHtsTestGraphPath, Error))) return false;
+	Sys->SetDensityScale(GetDefault<UHtsTrafficSettings>()->DensityScale);
+	Sys->SetObserverPos(GHtsTestObserverM);
+	Sys->SpawnOnHeroRoad();
+	Sys->SetPaused(false);
+	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
+	const int32 BeforeJump = Sys->VehicleCount();
+
+	// a 5+ km jump, the way a player teleport or a fast-travel would move the observer in one frame
+	Sys->SetObserverPos(GHtsTestObserverM + FVector2D(5000.0, 5000.0));
+	const double StepStart = FPlatformTime::Seconds();
+	Sys->StepSimulation(0.05); // the one tick right after the jump: must not spawn hundreds at once or crash
+	const double StepMs = (FPlatformTime::Seconds() - StepStart) * 1000.0;
+
+	AddInfo(FString::Printf(TEXT("before jump: %d vehicles; one tick after a 5+ km jump: %d vehicles, %.2f ms, no crash"), BeforeJump, Sys->VehicleCount(), StepMs));
+	TestTrue(TEXT("a large teleport does not spawn hundreds of vehicles in one tick"), Sys->VehicleCount() < BeforeJump + 50);
+
+	Sys->ClearVehicles();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficPauseDuringFillTest, "Hts.Traffic.PauseDuringFill", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficPauseDuringFillTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+
+	FString Error;
+	if (!TestTrue(TEXT("graph loaded for the pause test"), Sys->LoadGraph(GHtsTestGraphPath, Error))) return false;
+	Sys->SetObserverPos(GHtsTestObserverM);
+	Sys->SetDensityScale(1.0f);
+
+	Sys->SetPaused(true);
+	Sys->PrefillAwayFromObserver(60.0); // a one-shot fill, not a per-tick step: must work even while paused
+	const int32 AfterFill = Sys->VehicleCount();
+	TestTrue(TEXT("a fill while paused still populates"), AfterFill > 0);
+
+	Sys->StepSimulation(0.05); // paused: must be a strict no-op
+	TestEqual(TEXT("stepping while paused changes nothing"), Sys->VehicleCount(), AfterFill);
+
+	Sys->SetPaused(false);
+	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
+	AddInfo(FString::Printf(TEXT("after unpausing a paused fill: %d vehicles, step cost %.2f ms, no crash"), Sys->VehicleCount(), Sys->LastStepMs()));
 
 	Sys->ClearVehicles();
 	return true;

@@ -232,10 +232,11 @@ namespace Hts
 		if ((Flags & RoadFlag::Mud) != 0) V0 = Min(V0, Type->bTwoWheeler ? 2.5 : 3.5);
 		if (bSingle) V0 = Min(V0, (Type->bTwoWheeler ? 38.0 : 30.0) / 3.6 * SpeedFactor);
 		if (Env.bNight) V0 *= 0.85;
+		if (Env.bFog) V0 *= 0.8; // on top of the sight-distance cap below: a driver slows for fog even where the road itself has plenty of sight
 		if (CourtesyTimer > 0.0) V0 *= 0.7;
 		V0 = Min(V0, CurveSpeed(R, B));
 		if (Env.SpeedLimit < Unlimited) V0 = Min(V0, Env.SpeedLimit * Clamp(SpeedFactor, 0.8, 1.1)); // the limit is a flow target: careful drivers stay under it, rash ones go over a little
-		const double Sight = R.Sight(S, Dir);
+		const double Sight = Env.bFog ? Min(R.Sight(S, Dir), Env.FogVisibilityM) : R.Sight(S, Dir);
 		const double Share = Lerp(0.45, 0.75, InverseLerp(1.4, 0.6, Pers.OvertakeSafety));
 		if (!bOvertaking) V0 = Min(V0, std::sqrt(2.0 * B * Max(4.0, Sight * Share)));
 		if (bOvertaking) V0 = Max(V0, Type->MaxSpeedKmh / 3.6 * SpeedFactor * 1.05);
@@ -414,7 +415,11 @@ namespace Hts
 			// when the way is clear (a driver behind a queue at a junction waits; a queue is made of agents)
 			const bool bObstacleAhead = !bLeadIsVirtual && !Lead.bIsAgent() && !Lead.bIsPlayer && std::fabs(VL) < 0.5 && Gap < 25.0 + 2.5 * Max(V, 0.0);
 			if (!bHeldUp && HornSituation == "heldup" && FollowTimer <= 0.0) HornSituationOver();
-			if (bThink && (FollowTimer > Patience || bObstacleAhead) && (State == DriverState::Cruise || State == DriverState::Follow) && Pl.Role == BrainRole::None && !bLeadIsVirtual) TryOvertake(Env, R, Lead, Gap, VL, V0);
+			// A player with hazards on is not just slowing for a moment -- something is wrong, or he means to let traffic by; a driver
+			// stuck behind him tries to pass as though patience had already run out, rather than waiting out the usual timer.
+			const bool bPlayerHazardsAhead = Env.bPlayerHazards && Lead.bIsPlayer;
+			if (bThink && (FollowTimer > Patience || bObstacleAhead || bPlayerHazardsAhead) && (State == DriverState::Cruise || State == DriverState::Follow) && Pl.Role == BrainRole::None && !bLeadIsVirtual)
+				TryOvertake(Env, R, Lead, Gap, VL, V0);
 			if (bThink && bHeldUp && Lead.bIsPlayer && FollowTimer > Patience * 0.5) Honk(Env, false, "heldup");
 		}
 		else
@@ -422,8 +427,8 @@ namespace Hts
 			FollowTimer = Max(0.0, FollowTimer - Dt);
 		}
 
-		// ---- 5. courtesy: the player honks behind me -> make room
-		if (bThink && Env.bPlayerHonking && Env.bHasPlayer && CourtesyTimer <= 0.0 && Env.Player.Dir == Dir)
+		// ---- 5. courtesy: the player honks or flashes his lights behind me -> make room (producer: "give way when the player signals")
+		if (bThink && (Env.bPlayerHonking || Env.bPlayerHeadlightFlash) && Env.bHasPlayer && CourtesyTimer <= 0.0 && Env.Player.Dir == Dir)
 		{
 			const double Behind = (S - Env.Player.S) * Dir;
 			if (Behind > 0.0 && Behind < 70.0 && !bSingle && !bPath && Random.NextDouble() < Pers.Courtesy) CourtesyTimer = 8.0;
@@ -482,7 +487,14 @@ namespace Hts
 			{
 				if (!Usable(O)) continue;
 				if ((O.AgentId == Id && O.AgentId >= 0) || O.Road != RoadId || O.Dir != Dir) continue;
-				if (std::fabs(O.VAlong) < 0.5) continue; // standing: handled above
+				// Standing was "handled above" only for what loop 1 actually computed a clearance against: a true fixed body, or an
+				// agent that crashed. A same-direction agent that is standing but still driving (queued ahead, not crashed) is
+				// explicitly skipped by loop 1 on the assumption the following law keeps me off him -- true once he is my FindAhead
+				// lead, which needs our D values already close. Until then (D45: a trailing vehicle whose own DTarget swings toward a
+				// parked obstacle, with a slower lead mid-way through its own avoidance swing sitting unseen in that path) nothing else
+				// stops me steering straight into him, so he still needs the same-beside-me check below.
+				const bool bLoop1Covered = !O.bIsAgent() || O.State == DriverState::Crashed;
+				if (std::fabs(O.VAlong) < 0.5 && bLoop1Covered) continue; // genuinely handled above
 				const double AlongNow = (O.S - S) * Dir; // + = ahead
 				const double LongGap = std::fabs(AlongNow) - O.HalfLen - HalfLen();
 				const double Closing = AlongNow < 0.0 ? Max(0.0, O.VAlong * Dir - V) : Max(0.0, V - O.VAlong * Dir);
@@ -497,6 +509,31 @@ namespace Hts
 				const double Drift = Toward * Toward / (2.0 * LatAccEst);
 				if (Sep > 0.0) DTarget = Min(DTarget, Max(D, O.D - Edge - Drift));
 				else DTarget = Max(DTarget, Min(D, O.D + Edge + Drift));
+			}
+		}
+
+		// A two-wheeler's own lane-split line (LaneCentre's bTwoWheeler branch) is sized purely from the road's half-width,
+		// with no reference to where a real wide vehicle happens to be queued: it can undershoot the clearance a car or
+		// truck actually needs. If there is room on the paved width to widen it (push further toward the edge; never
+		// narrows it, never crosses to the other side) to a safe split past the lead, do that; if the road is simply too
+		// narrow for a full-clearance split (the lead already fills it), fall back to the lead's own line instead of a
+		// half-clear position between the two -- the same nose-to-tail queuing a car would do, safe by construction.
+		// Cars and trucks already follow nose-to-tail by design (their own DTarget lands on the lead's D), so this only
+		// touches two-wheelers; and it only engages against a lead at least as wide as a three-wheeler (HalfWidth >=
+		// 0.5 m), never against another narrow two-wheeler -- two of those can legitimately filter past an obstacle
+		// close side by side (ObstaclesFuzz's own gate exists for exactly that case; a flat clearance rule here grew it
+		// from ~2% to ~4% before this guard). Root cause of the 2026-10-24 roundabout contact (D44): a Scooter's own
+		// split line put it 0.84 m from a queued Hatchback's D, short of their combined half-width.
+		if (Type->bTwoWheeler && !bOvertaking && (State == DriverState::Cruise || State == DriverState::Follow) &&
+			(R.FlagsAt(S) & RoadFlag::Junction) == 0 && bHasLead && !bLeadIsVirtual && Lead.Dir == Dir && Lead.HalfWidth >= 0.5)
+		{
+			const double Side = Dir > 0 ? -1.0 : 1.0; // the side LaneCentre's own bTwoWheeler branch always picks
+			const double NeedGap = Lead.HalfWidth + HalfWidth() + 0.25;
+			if (Side * (DTarget - Lead.D) < NeedGap)
+			{
+				const double MaxOut = Max(0.3, Hw - HalfWidth() - 0.1); // never off the paved width
+				const double WantedOut = Side * Lead.D + NeedGap;
+				DTarget = WantedOut <= MaxOut ? Side * WantedOut : Lead.D;
 			}
 		}
 
@@ -520,8 +557,11 @@ namespace Hts
 			if (VMax < 0.2) Free = -Max(V, 0.0) * 2.0; // must stop here
 			double Inter = 0.0;
 			// going round something that stands in the road: the speed towards it is the obstacle rule's business (it comes up slowly and moves out on the way), the following law would hold him
-			// standing there until the sideways move is made, and a car cannot make it standing
-			const bool bPassingObstacle = bObstacleCap && bOvertaking && bHasLead && !Lead.bIsAgent() && !Lead.bIsPlayer && std::fabs(VL) < 0.5 && Gap > 1.5;
+			// standing there until the sideways move is made, and a car cannot make it standing. Once already committed to the pass (bOvertaking, which for a player only ever becomes true after
+			// the patience timer gives up on it moving -- bObstacleAhead above stays player-excluded, so a briefly-slowing player is never rushed) a stationary player needs this relief exactly like
+			// a stationary wreck does, or the car brakes to a dead stop on approach and then can never finish the sideways move at all -- a permanent stall behind any player who stops anywhere
+			// (D46, 2026-10-24: found via Driver_GoesAroundAStoppedPlayerTruckOnAWideRoad, a direct player-vs-wreck analogue of ABodyStandingInHisLaneIsPassedOnTheOtherHalfOfAWideRoad).
+			const bool bPassingObstacle = bObstacleCap && bOvertaking && bHasLead && !Lead.bIsAgent() && std::fabs(VL) < 0.5 && Gap > 1.5;
 			if (bHasLead && !bPassingObstacle)
 			{
 				const double S0 = StandstillGap;
@@ -610,6 +650,15 @@ namespace Hts
 	{
 		if ((R.FlagsAt(S) & RoadFlag::Junction) != 0) return 0.0; // the path is the lane
 		if (bSingle) return -Dir * Clamp(Hw - HalfWidth() - 0.9 - LaneBias * 0.5, 0.2, 0.8);
+		// A real second lane of my own (producer, 2026-10-24): keep to the outer lane, away from the centre line -- the
+		// one closer to the centre is for TryOvertake/OvertakeUpdate's own line, not for cruising in. Two-wheelers keep
+		// their existing lane-split line below unchanged (filtering already hugs the edge, the same side this would pick).
+		const int MyLanes = R.LanesInDir(Dir);
+		if (!Type->bTwoWheeler && MyLanes >= 2)
+		{
+			const double LaneWidth = Hw / static_cast<double>(MyLanes);
+			return -Dir * Clamp(Hw - LaneWidth * 0.5, HalfWidth() + 0.2, Hw - 0.2);
+		}
 		if (Type->bTwoWheeler) return -Dir * Max(0.3, Hw - HalfWidth() - 0.5 - LaneBias);
 		// each driver has a line of his own: some hug the edge, some sit towards the middle (LaneBias)
 		return -Dir * Clamp(Min(Hw * 0.5, Hw - HalfWidth() - 0.15) - LaneBias, 0.2, Max(0.2, Hw - HalfWidth() - 0.1));
@@ -966,11 +1015,17 @@ namespace Hts
 		const double TAcc = (Rel - U) / AccPass;
 		const double DAcc = 0.5 * (U + Rel) * TAcc;
 		double T = DAcc >= PassLen ? (-U + std::sqrt(U * U + 2.0 * AccPass * PassLen)) / AccPass : TAcc + (PassLen - DAcc) / Rel;
-		// round something that stands in the road he comes up to it slowly and makes the sideways move on the way (see the obstacle rule below): the pass takes as long as that
-		if (!Lead.bIsAgent() && !Lead.bIsPlayer && std::fabs(VL) < 0.5) T = Max(T, PassLen / 4.0);
+		// round something that stands in the road he comes up to it slowly and makes the sideways move on the way (see the obstacle rule below): the pass takes as long as that; a stationary
+		// player is no different from a stationary wreck here (D46) -- only an AgentId (a steerable AI driver, which can itself move again any moment) is excluded
+		if (!Lead.bIsAgent() && std::fabs(VL) < 0.5) T = Max(T, PassLen / 4.0);
 		const double MyTravel = Max(VL, 0.0) * T + PassLen;
 		const double Required = MyTravel + 13.0 * T; // + an unseen car coming at ~50 km/h
-		if (R.Sight(S, Dir) < Required * Pers.OvertakeSafety) return;
+		// A second lane of my own (producer, 2026-10-24): the whole pass stays on my own side of the road, so there is no
+		// oncoming risk to see far enough for -- but only while the lane genuinely holds for the whole manoeuvre; a lane
+		// that ends is a narrower road joined at the next junction (LanesFwd/LanesBwd are per road, not per sample), so
+		// requiring the pass to finish before R.EndS is also "never start a pass you cannot finish before it merges back".
+		const bool bOwnSecondLane = R.LanesInDir(Dir) >= 2 && (Dir > 0 ? S + MyTravel <= R.EndS : S - MyTravel >= 0.0);
+		if (!bOwnSecondLane && R.Sight(S, Dir) < Required * Pers.OvertakeSafety) return;
 		if (Dir > 0 ? S + MyTravel > R.EndS - Env.OvertakeEndMargin : S - MyTravel < Env.OvertakeEndMargin) return;
 		for (double X = 0.0; X < MyTravel; X += 6.0) // the whole move on a wide enough road
 		{

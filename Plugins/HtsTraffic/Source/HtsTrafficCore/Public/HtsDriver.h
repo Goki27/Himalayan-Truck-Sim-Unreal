@@ -68,10 +68,25 @@ namespace Hts
 		const MeetingDirector* Director = nullptr;       // for the driver's plan
 		double Time = 0.0;
 		bool bNight = false;
+		/** Fog (or heavy rain/dust -- any atmosphere that shortens how far ahead a driver can really see, as opposed to
+		 *  the road's own Sight() concept, which is about terrain blind corners): a flat caution slow-down plus a cap
+		 *  on effective sight distance, so the existing stopping-distance speed cap (CurveSpeed's Sight term) does the
+		 *  rest. Producer, 2026-10-24: "fog slows". */
+		bool bFog = false;
+		double FogVisibilityM = 60.0;
 		double Shoulder = 0.8;
 		bool bHasPlayer = false;
 		Body Player;
 		bool bPlayerHonking = false;
+		/** The player flashing headlights at traffic (day or night, "after you" / "I'm coming through" on a hill road): the same
+		 *  courtesy trigger as a horn (Env.bPlayerHonking), a second way to ask. Producer, 2026-10-24: "give way when the player
+		 *  signals". Tiny interface agreed with the driving-vehicles session: true for the tick(s) the player's headlight-flash
+		 *  input is active (a momentary press reads as a short pulse, same as a horn tap). */
+		bool bPlayerHeadlightFlash = false;
+		/** The player's hazard lights are on: "I am not just slowing, something is wrong, go around me" -- shortens how long a
+		 *  driver stuck behind the player waits before trying to pass, rather than waiting out its usual patience. Held true for
+		 *  as long as the player has them switched on (unlike the horn/flash, which are momentary). */
+		bool bPlayerHazards = false;
 		DriverSettings Settings;
 		/** A place the driver must stand at, given from outside: the distance from his front bumper to the mark (a junction stop line). NaN = none. */
 		double ExternalStopIn = NoValue;
@@ -124,6 +139,10 @@ namespace Hts
 		double HalfLen() const { return HalfLenReal > 0.0 ? HalfLenReal : Type->Length * 0.5; }
 		double HalfWidth() const { return HalfWidthReal > 0.0 ? HalfWidthReal : Type->Width * 0.5; }
 		bool IsYielding() const { return State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse; }
+		/** Who gives way to whom, judged on grade (uphill has priority -- restarting a heavy vehicle on a climb is the
+		 *  harder case) first, then on size, then (for an exact tie) a fixed rule. Public so it is unit-testable on its
+		 *  own, apart from the full meeting negotiation that calls it. */
+		bool ShouldYield(const DriverEnv& Env, const Road& R, const Body& Onc) const;
 		Body ToBody() const;
 		/** The meeting director's view of this driver. */
 		Participant ToParticipant(bool bVisible) const;
@@ -167,7 +186,6 @@ namespace Hts
 		bool RearOccupied(const DriverEnv& Env, double Clear) const;
 		bool BehindBlocked(const DriverEnv& Env, double Clear) const;
 		bool ExecutePlan(const DriverEnv& Env, const Plan& P, double Dt, bool bThink, double& DTarget, double& VCap);
-		bool ShouldYield(const DriverEnv& Env, const Road& R, const Body& Onc) const;
 		bool StartYield(const DriverEnv& Env, const Road& R, double OncGap, double Need, bool bForce = false, double MaxReverse = 80.0);
 		void YieldUpdate(const DriverEnv& Env, const Road& R, const Body& Onc, double OncGap, double& DTarget, double& VCap);
 		void TryOvertake(const DriverEnv& Env, const Road& R, const Body& Lead, double Gap, double VL, double V0);
