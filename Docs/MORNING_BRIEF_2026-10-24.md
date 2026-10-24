@@ -14,7 +14,7 @@
    - Disclosure: the fin6 data of the night used five Python builders once (land cover, biome, ground, forest, rocks); they are C++ now and the result is proven identical.
    - Road data: part 4 of the C++ data step removes 354 km of islands, dead lanes and stubs (I111) against your "keep all roads"; the map still uses the Python-chain network; the switch to net_uk_v5 is your step.
    - World-map start towns (re-pick / link GO), tough roads (nothing started: real hairpins at game scale, natural cliffs beside hard roads, the NH7 gap: `Docs/NEXT_STEPS.md` section A; real hairpins have a radius of 10-25 m, 0.5-1.3 m at 1:19, so they must be rebuilt at truck scale, not copied; the proposal with a first slice and the decision it needs is `Research/TOUGH_ROADS_GAME_SCALE.md`).
-   - `Tools/roads/validate_network.py` (a diagnostic nothing reads) and `gen_sign_manifest.py` (the signs session's C++ stage replaces it): retire or port.
+   - `Tools/roads/validate_network.py` (a diagnostic nothing reads) and `gen_sign_manifest.py` (the signs session's C++ stage replaces it): retire or port. Checked tonight for the first: its four checks are covered in substance by acceptance tests N04-N07 / N21 / N22 (road ends, joints), N10 (grade), N12 / N43 (tight bends), N13 / N14 / N19 (overlap, crossings, squeeze); only the number "m2 of footprint overlap on a 2 m raster" has no twin. Recommendation: retire (copy to scratch/unused_from_repo), add the footprint number to N14 later if wanted.
 
 ## 2. Done tonight
 
