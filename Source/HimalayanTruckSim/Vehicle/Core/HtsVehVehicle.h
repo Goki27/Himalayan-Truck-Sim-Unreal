@@ -59,6 +59,9 @@ namespace HtsVeh
 			double Omega = 0.0;         // rad/s, + = rolling forward
 			double SlipLat = 0.0;       // relaxed tan(slip angle)
 			double Inertia = 22.0;      // kg m^2
+			// wheel hop (Spec::UnsprungMassKg > 0): the hub state, the tyre load and the force the spring puts on the body
+			double HopC = 0.0, HopV = 0.0, PrevCg = 0.0, ArbN = 0.0, TyreLoad = 0.0, NormalToBody = 0.0;
+			bool bHopInit = false;
 			bool bHeld = false;         // stopped by its brake: the contact patch is anchored
 		};
 

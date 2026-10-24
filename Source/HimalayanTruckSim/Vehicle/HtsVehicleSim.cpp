@@ -64,6 +64,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	S.EngineInertia = In.EngineInertia; S.WheelInertia = In.WheelInertia; S.ClutchStrength = In.ClutchStrength; S.ClutchCapacity = In.ClutchCapacity;
 	S.TyrePeakSlipLong = In.TyrePeakSlipLong; S.TyrePeakSlipLat = In.TyrePeakSlipLat; S.TyreCLong = In.TyreCLong; S.TyreCLat = In.TyreCLat;
 	S.TyreRelaxation = In.TyreRelaxation; S.TyreSlipFloor = In.TyreSlipFloor;
+	S.UnsprungMassKg = In.UnsprungMassKg;       // wheel hop (0 = off; only the slip driveline has it)
 
 	// the ride and the gearbox of the truck the producer liked, over the asset's per-axle numbers (a trailer has no gearbox: ApplyFeel leaves ShiftTime of an engine-less spec alone)
 	HtsVeh::FeelProfile Feel;
@@ -104,6 +105,20 @@ void FHtsVehicleSim::SetExternalLoad(float Newtons, float XLocal)
 	bExternalDirty = true;
 }
 
+void FHtsVehicleSim::SetTrailer(const TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe>& InTrailer, const FVector& FifthLocal, const FVector& KingpinLocal)
+{
+	FScopeLock L(&Lock);
+	TrailerSim = InTrailer;
+	JointFifth = ToV3(FifthLocal);
+	JointKingpin = ToV3(KingpinLocal);
+}
+
+void FHtsVehicleSim::ClearTrailer()
+{
+	FScopeLock L(&Lock);
+	TrailerSim.Reset();
+}
+
 void FHtsVehicleSim::PushInput(const FHtsDriverInput& In)
 {
 	FScopeLock L(&Lock);
@@ -137,8 +152,36 @@ float FHtsVehicleSim::WheelRadius(int32 Wheel) const
 	return static_cast<float>(Core.WheelRadius(Wheel));
 }
 
+void FHtsVehicleSim::Couple_PT(float Dt)
+{
+	TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe> Trailer;
+	HtsVeh::V3 Fifth, Kingpin;
+	{
+		FScopeLock L(&Lock);
+		Trailer = TrailerSim.Pin();
+		Fifth = JointFifth; Kingpin = JointKingpin;
+	}
+	if (!Trailer.IsValid() || Trailer.Get() == this || !Cache.bValid || !Trailer->Cache.bValid || !Proxy || !Trailer->Proxy || Dt <= 0.f) return;
+	Chaos::FRigidBodyHandle_Internal* HA = Proxy->GetPhysicsThreadAPI();
+	Chaos::FRigidBodyHandle_Internal* HB = Trailer->Proxy->GetPhysicsThreadAPI();
+	if (!HA || !HB || HA->ObjectState() != Chaos::EObjectStateType::Dynamic || HB->ObjectState() != Chaos::EObjectStateType::Dynamic) return;
+
+	// both bodies as they will be after their own vehicle's force and gravity; the joint takes the relative motion of the two hitch points out of that, as a force over the step on each
+	HtsVeh::JointBody A = Cache.Body, B = Trailer->Cache.Body;
+	HtsVeh::PredictVelocities(A, Cache.Force, Cache.Torque, static_cast<double>(Dt));
+	HtsVeh::PredictVelocities(B, Trailer->Cache.Force, Trailer->Cache.Torque, static_cast<double>(Dt));
+	const HtsVeh::V3 PA = Cache.Origin + Cache.Axes.Rotate(Fifth), PB = Trailer->Cache.Origin + Trailer->Cache.Axes.Rotate(Kingpin);
+	const HtsVeh::V3 F = HtsVeh::SolveBallJoint(A, PA, B, PB, static_cast<double>(Dt)) * (1.0 / static_cast<double>(Dt));
+	const HtsVeh::V3 TorqueB = HtsVeh::Cross(PB - B.Com, F), TorqueA = HtsVeh::Cross(PA - A.Com, F * -1.0);
+	HB->AddForce(Chaos::FVec3(ToFVector(F) * M2Cm), false);
+	HB->AddTorque(Chaos::FVec3(ToFVector(TorqueB) * M2Cm * M2Cm), false);
+	HA->AddForce(Chaos::FVec3(ToFVector(F * -1.0) * M2Cm), false);
+	HA->AddTorque(Chaos::FVec3(ToFVector(TorqueA) * M2Cm * M2Cm), false);
+}
+
 void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 {
+	Cache.bValid = false;
 	if (!Proxy || !World || Dt <= 0.f) return;
 	const double T0 = FPlatformTime::Seconds();
 	Chaos::FRigidBodyHandle_Internal* H = Proxy->GetPhysicsThreadAPI();
@@ -191,6 +234,18 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	const HtsVeh::ForceTorque FT = Core.Step(Body, In, Ground, static_cast<double>(Dt));
 	H->AddForce(Chaos::FVec3(ToFVector(FT.Force) * M2Cm), false);
 	H->AddTorque(Chaos::FVec3(ToFVector(FT.Torque) * M2Cm * M2Cm), false);
+
+	// what the joint with a trailer needs (Couple_PT): the body before the step on its principal axes, the inverse inertia in SI (Chaos keeps kg cm2), the vehicle's force and torque
+	{
+		const FQuat Principal = R * FQuat(H->RotationOfMass());
+		Cache.Body.Com = Body.Com; Cache.Body.V = Body.V; Cache.Body.W = Body.W; Cache.Body.Mass = Body.Mass;
+		Cache.Body.R.Fwd = ToV3(Principal.GetForwardVector()); Cache.Body.R.Right = ToV3(Principal.GetRightVector()); Cache.Body.R.Up = ToV3(Principal.GetUpVector());
+		const FVector InvI(H->InvI());
+		Cache.Body.InvInertia = ToV3(InvI * (M2Cm * M2Cm));
+		Cache.Origin = Body.Origin; Cache.Axes = Body.R;
+		Cache.Force = FT.Force; Cache.Torque = FT.Torque;
+		Cache.bValid = true;
+	}
 
 	// ---------------------------------------------------------------- output
 	const HtsVeh::VehicleOut& C = Core.Output();

@@ -118,6 +118,8 @@ public:
 	float DragArea = 8.5f;
 	UPROPERTY(EditAnywhere, Category = "Aero", meta = (ClampMin = "0", ToolTip = "Cy x side area in m2 (a flatbed with cab about 16, a 13.6 m box about 46): the crosswind pushes with 0.5 rho x this x v2. 0 = derived from the body and cab boxes (1.2 x their side areas)."))
 	float SideDragArea = 0.f;
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ClampMin = "0", ToolTip = "Wheel hop: kg of one single wheel with its share of the axle (a truck front wheel 250-350; a dual wheel counts 1.6 x). 0 = massless wheels, the model of today. Above 0 every wheel is a mass on the suspension spring standing on a tyre spring, and the body is the total mass minus the wheels. Slip driveline only. Off in every spec until the producer decides."))
+	float UnsprungMassKg = 0.f;
 
 	// ---------------------------------------------------------------- engine (Unity TruckSpec / TruckDef)
 	UPROPERTY(EditAnywhere, Category = "Engine")
@@ -253,6 +255,9 @@ public:
 	// ---------------------------------------------------------------- coupling
 	UPROPERTY(EditAnywhere, Category = "Coupling", meta = (ToolTip = "Tractor: fifth wheel plate top (m, vehicle space). Zero = cannot pull a semi-trailer."))
 	FVector FifthWheel = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Coupling", meta = (ToolTip = "Tractor: join the trailer pawn (AHtsTruckPawn::Trailer) to the fifth wheel with the ball joint of the physics thread (Core/HtsVehCoupling.h), pass it the brake line and size the springs for its kingpin load. Off in every spec until the producer decides; needs FifthWheel."))
+	bool bTrailerJoint = false;
 
 	UPROPERTY(EditAnywhere, Category = "Coupling", meta = (ToolTip = "Trailer: kingpin plate underside (m, vehicle space)."))
 	FVector Kingpin = FVector::ZeroVector;

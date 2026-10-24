@@ -349,8 +349,9 @@ void AHtsTruckPawn::SetupSim()
 	const float CargoShare = S.MaxCargoTonnes > 0.f ? FMath::Clamp(CargoTonnes / S.MaxCargoTonnes, 0.f, 1.f) : 0.f;
 	const float MassKg = (S.KerbTonnes + FMath::Min(CargoTonnes, S.MaxCargoTonnes)) * 1000.f;
 	const FVector Cog(FMath::Lerp(S.CogXEmpty, S.CogXLoaded, CargoShare), 0.f, FMath::Lerp(S.CogHeightEmpty, S.CogHeightLoaded, CargoShare));
+	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S, DrivelineMode);
 	Hull->SetSimulatePhysics(true);
-	Hull->SetMassOverrideInKg(NAME_None, MassKg, true);
+	Hull->SetMassOverrideInKg(NAME_None, MassKg - Sim->UnsprungTotalKg(), true);       // wheel hop: the wheels are their own masses in the core, the body is what is left (0 unsprung = the whole truck)
 	Hull->SetPhysicsMaxAngularVelocityInDegrees(120.f);        // a hit can roll the truck at most this fast
 	FBodyInstance* BI = Hull->GetBodyInstance();
 	if (BI)
@@ -363,7 +364,6 @@ void AHtsTruckPawn::SetupSim()
 	}
 
 	if (Audio) Audio->Setup(S);
-	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S, DrivelineMode);
 	Sim->SetIgnoredActors({ this });
 	Sim->SetMassLayout(MassKg, Cog);
 	{ HtsVeh::WindParams WP; WP.Seed = static_cast<uint32_t>(WindSeed); WP.RegionScale = WindRegionScale; WP.PrevailingToDeg = WindToDeg; WindModel = HtsVeh::WindField(WP); }       // the wind model of this truck (used when bWindModel)
@@ -378,6 +378,7 @@ void AHtsTruckPawn::EndPlay(const EEndPlayReason::Type Reason)
 	{
 		if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Unregister(Sim);
 	}
+	if (bTrailerCoupled && Sim.IsValid()) Sim->ClearTrailer();
 	Sim.Reset();
 	Super::EndPlay(Reason);
 }
@@ -979,6 +980,40 @@ void AHtsTruckPawn::LogKeyState(const TCHAR* Tag)
 }
 #endif
 
+void AHtsTruckPawn::UpdateTrailer()
+{
+	// off unless the spec says so (no spec does yet): the trailer pawn is joined to the fifth wheel by the physics thread (FHtsVehicleSim::Couple_PT, tested offline in Test_Coupling.cpp)
+	if (!Spec || !Spec->bTrailerJoint || !Sim.IsValid()) return;
+	AHtsTruckPawn* T = Trailer;
+	if (!T || T == this || !T->bGroundReady || !T->Sim.IsValid() || !T->Spec || T->Spec->bHasEngine || T->Spec->Kingpin.IsNearlyZero() || Spec->FifthWheel.IsNearlyZero())
+	{
+		if (bTrailerCoupled) { Sim->ClearTrailer(); Sim->SetExternalLoad(0.f, 0.f); bTrailerCoupled = false; }
+		return;
+	}
+	if (!bTrailerCoupled)
+	{
+		const UHtsVehicleSpec& TS = *T->Spec;
+		T->bTowed = true;
+		// the springs of the tractor are sized for the weight the kingpin puts on the fifth wheel (the trailer's own are sized by its kingpin: Vehicle::ComputeStaticLoads)
+		const float TrailerKg = (TS.KerbTonnes + FMath::Min(T->CargoTonnes, TS.MaxCargoTonnes)) * 1000.f;
+		const float Share = TS.MaxCargoTonnes > 0.f ? FMath::Clamp(T->CargoTonnes / TS.MaxCargoTonnes, 0.f, 1.f) : 0.f;
+		float AxlesX = 0.f;
+		for (const FHtsAxle& A : TS.Axles) AxlesX += A.X;
+		AxlesX /= static_cast<float>(FMath::Max(1, TS.Axles.Num()));
+		Sim->SetExternalLoad(static_cast<float>(HtsVeh::KingpinLoadN(TrailerKg, FMath::Lerp(TS.CogXEmpty, TS.CogXLoaded, Share), AxlesX, TS.Kingpin.X)), Spec->FifthWheel.X);
+		Sim->SetTrailer(T->Sim, Spec->FifthWheel, TS.Kingpin);
+		bTrailerCoupled = true;
+	}
+	// the brake line: the pedal and the spring brakes of this truck, the same air over both
+	HtsVeh::DriverInput Mine;
+	Mine.Brake = Input.Brake; Mine.bParkingBrake = Input.bParkingBrake;
+	const HtsVeh::DriverInput Line = HtsVeh::BrakeLine(Mine);
+	FHtsDriverInput L;
+	L.Throttle = 0.f; L.Brake = static_cast<float>(Line.Brake); L.bParkingBrake = Line.bParkingBrake; L.bIgnition = false; L.Wind = Input.Wind;
+	T->Sim->PushInput(L);
+	T->Hull->WakeRigidBody();
+}
+
 void AHtsTruckPawn::Tick(float Dt)
 {
 	Super::Tick(Dt);
@@ -1015,11 +1050,13 @@ void AHtsTruckPawn::Tick(float Dt)
 	}
 	if (!Sim.IsValid()) return;
 	LastOutput = Sim->ReadOutput();
+	if (bTowed) { UpdateWheels(); return; }                      // a trailer: the tractor that pulls it gives it the brake line (UpdateTrailer); no driver, engine or audio
 	if (bRoute) RunRoute(Dt);
 	else if (bScript) RunTestScript(Dt);
 	else ReadDriverInput(Dt);
 	UpdateEngine(Dt);
 	Sim->PushInput(Input);
+	UpdateTrailer();
 	Hull->WakeRigidBody();                        // a body that rests on its springs falls asleep, and a sleeping body is not stepped by the sim
 	Input.ShiftRequest = 0;
 	Input.ForceGear = INT32_MIN;

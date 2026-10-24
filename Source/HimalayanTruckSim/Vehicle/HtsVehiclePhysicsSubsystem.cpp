@@ -30,6 +30,11 @@ public:
 		{
 			if (Sim.IsValid()) Sim->Step_PT(World, Dt);
 		}
+		// a tractor and its trailer: every sim has worked out its force, now the joint (it adds to the same step)
+		for (const TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe>& Sim : Local)
+		{
+			if (Sim.IsValid()) Sim->Couple_PT(Dt);
+		}
 	}
 };
 

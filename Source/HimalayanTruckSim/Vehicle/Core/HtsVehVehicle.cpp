@@ -62,7 +62,7 @@ namespace HtsVeh
 		const double SpeedMs = std::isfinite(SpeedMsIn) ? std::clamp(SpeedMsIn, -150.0, 150.0) : 0.0;
 		for (Wheel& W : Wheels)
 		{
-			W.bAnchor = false; W.bHeld = false; W.SlipLat = 0.0; W.bContact = false; W.Load = 0.0;
+			W.bAnchor = false; W.bHeld = false; W.SlipLat = 0.0; W.bContact = false; W.Load = 0.0; W.bHopInit = false; W.ArbN = 0.0; W.TyreLoad = 0.0; W.NormalToBody = 0.0;
 			W.Omega = SpeedMs / std::max(0.1, S.Axles[W.Axle].TyreRadius);                    // the wheels turn with the road when the vehicle is thrown at speed (a test hook), not from rest
 			W.Compression = S.Axles[W.Axle].Travel * 0.5;
 		}
@@ -124,7 +124,7 @@ namespace HtsVeh
 	void Vehicle::ComputeStaticLoads()
 	{
 		// Two support groups and the lever rule: a truck's steer axles vs the rest; a trailer's kingpin vs its axles.
-		const double Weight = LayoutMass * G;
+		const double Weight = std::max(100.0, LayoutMass - UnsprungTotalKg(S)) * G;       // the springs carry the sprung part; the unsprung part (wheel hop) stands on the tyres
 		const bool bTrailer = S.Kingpin.SizeSq() > 1e-6;
 		double XA = 0.0, XB = 0.0;
 		int32_t NA = 0, NB = 0;
@@ -249,6 +249,7 @@ namespace HtsVeh
 		int32_t Grounded = 0;
 		V3 NormalSum;
 		const double Margin = S.BumpMargin + (S.BumpMarginSlow - S.BumpMargin) * (1.0 - Clamp01((V.Size() - 2.0) / 4.0));      // wide below 2 m/s, the normal margin from 6 m/s
+		const bool bHop = S.UnsprungMassKg > 0.0 && S.bSlipDriveline;       // wheel hop: an unsprung mass per wheel
 		for (int32_t i = 0; i < NW; ++i)
 		{
 			Wheel& Wh = Wheels[i];
@@ -281,7 +282,8 @@ namespace HtsVeh
 			const double HitDist = bHit ? DistSum / NHit : 0.0;
 			const double PrevC = Wh.Compression;
 			const bool bWasContact = Wh.bContact;
-			if (bHit && HitDist - Lead <= A.Travel + A.TyreRadius)
+			const bool bRay = bHit && HitDist - Lead <= A.Travel + A.TyreRadius;       // the ground is within the reach of the wheel
+			if (bRay)
 			{
 				const double Dist = HitDist - Lead;
 				Wh.Compression = A.Travel - (Dist - A.TyreRadius);      // > Travel: on the bump stop
@@ -293,7 +295,7 @@ namespace HtsVeh
 				++Grounded;
 				NormalSum += Wh.Normal;
 			}
-			else
+			else if (!bHop)
 			{
 				Wh.Compression = 0.0;
 				Wh.bContact = false;
@@ -301,11 +303,52 @@ namespace HtsVeh
 				Wh.Load = 0.0;
 				continue;
 			}
+			else { Wh.bContact = false; Wh.bAnchor = false; }       // wheel hop: the wheel hangs from the suspension, the state below droops it
 
 			// spring sized so the static load sits at half travel; dampers by ratio of critical for the corner mass
 			const double K = Wh.StaticLoad / std::max(0.01, A.Travel * 0.5);
 			const double CornerMass = Wh.StaticLoad / G;
 			const double Crit = 2.0 * std::sqrt(std::max(1.0, K * CornerMass));
+
+			if (bHop)
+			{
+				// ---- wheel hop: the wheel is a mass on the spring of the suspension (HopC = its compression, HopV its speed) standing on the tyre spring; the ground pushes the tyre up to Cg (the compression the
+				// ground implies, as the massless wheel took it, raised by the static squash of the tyre so that the ride height at rest stays what it was). The tyre force is the load the ground feels (friction, braking);
+				// the spring force is what the body feels. The dampers are treated implicitly (a stiff small mass on a strong damper must not blow up). shortcut: a wheel that hangs in the air pulls nothing on the body,
+				// its weight (a few kN per wheel) is not carried by the body; upgrade when a test needs a truck that hangs from its axles.
+				const bool bDual = A.TyreWidth > 0.5;
+				const double Mw = WheelUnsprungKg(S, A);
+				const double Kt = S.TyreStiffnessNpm * (bDual ? 2.0 : 1.0);
+				const double Ct = 2.0 * S.TyreDampingRatio * std::sqrt(Kt * Mw);
+				const double DeltaStatic = (Wh.StaticLoad + Mw * G) / Kt;
+				const double Cg = bRay ? Wh.Compression + DeltaStatic : -1.0;
+				if (!Wh.bHopInit) { Wh.bHopInit = true; Wh.HopC = std::clamp(bRay ? Wh.Compression : 0.5 * A.Travel, 0.0, A.Travel + 0.1); Wh.HopV = 0.0; Wh.PrevCg = Cg; }
+				double CgDot = (Cg - Wh.PrevCg) / Dt;
+				if (Cg < 0.0 || Wh.PrevCg < 0.0) CgDot = 0.0;
+				CgDot = Clamp(CgDot, -6.0, 6.0);
+				Wh.PrevCg = Cg;
+				const double Zeta = Wh.HopV > 0.0 ? A.DampingBump : A.DampingRebound;
+				const double Cs = Zeta * Crit;
+				const double Delta0 = Cg - Wh.HopC;
+				const bool bTyre = Cg >= 0.0 && Delta0 > 0.0;
+				const double A0 = ((bTyre ? Kt * Delta0 + Ct * CgDot : 0.0) - K * std::min(Wh.HopC, A.Travel) - (Wh.HopC > A.Travel ? 10.0 * K * (Wh.HopC - A.Travel) : 0.0) - Wh.ArbN - Mw * G) / Mw;
+				const double Damp = ((bTyre ? Ct : 0.0) + Cs) / Mw;
+				Wh.HopV = Clamp((Wh.HopV + Dt * A0) / (1.0 + Dt * Damp), -6.0, 6.0);
+				Wh.HopC += Wh.HopV * Dt;
+				if (Wh.HopC < 0.0) { Wh.HopC = 0.0; Wh.HopV = std::max(Wh.HopV, 0.0); }            // the rebound stop
+				const double CMax = A.Travel + 0.12;
+				if (Wh.HopC > CMax) { Wh.HopC = CMax; Wh.HopV = std::min(Wh.HopV, 0.0); }          // the bump stop's end
+				const double Delta = Cg - Wh.HopC;
+				const double Ft = (Cg >= 0.0 && Delta > 0.0) ? std::max(0.0, Kt * Delta + Ct * (CgDot - Wh.HopV)) : 0.0;
+				double Fs = K * std::min(Wh.HopC, A.Travel) + Cs * Wh.HopV;
+				if (Wh.HopC > A.Travel) Fs += 10.0 * K * (Wh.HopC - A.Travel);
+				const double CapS = S.bImpactGuard ? S.SpringForceCap * Wh.StaticLoad : 1e30, CapT = S.bImpactGuard ? S.SpringForceCap * (Wh.StaticLoad + Mw * G) : 1e30;
+				SpringN[i] = std::max(0.0, std::min(Fs, CapS));
+				Wh.TyreLoad = std::min(Ft, CapT);
+				Wh.Compression = Wh.HopC;
+				continue;
+			}
+
 			double CVel;
 			if (bWasContact) CVel = (Wh.Compression - PrevC) / Dt;
 			else
@@ -324,11 +367,13 @@ namespace HtsVeh
 		for (size_t a = 0; a < S.Axles.size(); ++a)
 		{
 			const size_t L = a * 2, Rr = a * 2 + 1;
+			Wheels[L].ArbN = 0.0; Wheels[Rr].ArbN = 0.0;
 			if (!Wheels[L].bContact || !Wheels[Rr].bContact) continue;
 			const double K = Wheels[L].StaticLoad / std::max(0.01, S.Axles[a].Travel * 0.5);
 			const double D = S.Axles[a].AntiRoll * K * (Wheels[L].Compression - Wheels[Rr].Compression);
 			SpringN[L] = std::max(0.0, SpringN[L] + D);
 			SpringN[Rr] = std::max(0.0, SpringN[Rr] - D);
+			Wheels[L].ArbN = D; Wheels[Rr].ArbN = -D;       // the hub feels the bar too (wheel hop)
 		}
 
 		const V3 GroundUp = Grounded > 0 ? NormalSum.Normalized() : Up;
@@ -337,7 +382,7 @@ namespace HtsVeh
 		const double Horiz = std::sqrt(Along.X * Along.X + Along.Y * Along.Y);
 		const double GradePct = Horiz > 0.01 ? Along.Z / Horiz * 100.0 : 0.0;
 		double LoadSum = 0.0;
-		for (int32_t i = 0; i < NW; ++i) { Wheels[i].Load = SpringN[i]; LoadSum += SpringN[i]; }
+		for (int32_t i = 0; i < NW; ++i) { Wheels[i].NormalToBody = SpringN[i]; Wheels[i].Load = bHop ? (Wheels[i].bContact ? Wheels[i].TyreLoad : 0.0) : SpringN[i]; LoadSum += Wheels[i].Load; }       // wheel hop: the tyre load is what the ground feels, the spring force what the body feels
 
 		// ---------------------------------------------------------------- drivetrain (Unity TruckController, simplified)
 		double DriveN = 0.0;
@@ -596,7 +641,7 @@ namespace HtsVeh
 			Pa.VLong = Dot(PV, Pa.F);
 			Pa.VLat = Dot(PV, Pa.Rt);
 			Pa.Load = Wh.Load;
-			Pa.N0 = std::max(1.0, Wh.StaticLoad);
+			Pa.N0 = std::max(1.0, Wh.StaticLoad + WheelUnsprungKg(S, A) * G);       // the load of the tyre at rest, the unsprung weight included
 			Pa.MuN = S.TyreGrip * Wh.Mu * Clamp(1.0 - S.LoadSensitivity * (Wh.Load / Pa.N0 - 1.0), 0.5, 1.3) * Wh.Load;
 			const double Eff = S.bSlipDriveline ? AxleEff[Wh.Axle] : 1.0;           // a hot drum brakes less (fade)
 			BrakeForce[i] = (LoadSum > 0.0 ? ServiceTotal * Eff * Wh.Load / LoadSum : 0.0) + ((A.bParkingBrake && ParkLoad > 0.0) ? ParkingTotal * Wh.Load / ParkLoad : 0.0);

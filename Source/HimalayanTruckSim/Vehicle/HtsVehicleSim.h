@@ -10,6 +10,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxyFwd.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "Vehicle/Core/HtsVehVehicle.h"
+#include "Vehicle/Core/HtsVehCoupling.h"
 
 class UWorld;
 class AActor;
@@ -90,6 +91,10 @@ public:
 	void SetMassLayout(float MassKg, const FVector& CogLocal);
 	/** Extra static load on this vehicle (a trailer's kingpin on the fifth wheel), N at a vehicle-space x (m). */
 	void SetExternalLoad(float Newtons, float XLocal);
+	/** The trailer this tractor pulls (off until called): after every step the physics thread joins the two Chaos bodies at the fifth wheel (FifthLocal, this vehicle's space, m) and the trailer's kingpin
+	 *  (KingpinLocal, the trailer's space, m) with the ball joint of Core/HtsVehCoupling.h, in the order the tests run it (Test_Coupling.cpp). Only a weak reference is kept. */
+	void SetTrailer(const TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe>& InTrailer, const FVector& FifthLocal, const FVector& KingpinLocal);
+	void ClearTrailer();
 	void PushInput(const FHtsDriverInput& In);
 	/** The body was put somewhere else (recovery, reset upright): the wheels forget where they were anchored. */
 	void RequestTeleport(float SpeedMs = 0.f);       // SpeedMs: the vehicle was thrown onto the road at this speed (a test hook): the wheels turn with it
@@ -97,6 +102,8 @@ public:
 
 	int32 NumWheels() const { return NumWheelsCached; }
 	bool UsesSlipDriveline() const { return bSlip; }
+	/** The mass of all wheels together when wheel hop is on (the body of the truck is its total mass minus this), else 0. */
+	float UnsprungTotalKg() const { return static_cast<float>(HtsVeh::UnsprungTotalKg(Core.GetSpec())); }
 	/** Hub at rest (half travel), vehicle space, m. */
 	FVector HubRestLocal(int32 Wheel) const;
 	float WheelRadius(int32 Wheel) const;
@@ -105,6 +112,8 @@ public:
 
 	// ---------------------------------------------------------------- physics thread
 	void Step_PT(UWorld* World, float Dt);
+	/** After every sim has stepped (the same physics step): the joint with the trailer, if there is one. */
+	void Couple_PT(float Dt);
 
 	/** Full-throttle torque (Nm) at an rpm. */
 	float MaxTorque(float Rpm) const { return static_cast<float>(Core.MaxTorque(Rpm)); }
@@ -126,6 +135,20 @@ private:
 	FVector LayoutCog = FVector(0, 0, 1);
 	bool bExternalDirty = false;
 	double ExternalLoadN = 0.0, ExternalLoadX = 0.0;
+	TWeakPtr<FHtsVehicleSim, ESPMode::ThreadSafe> TrailerSim;      // under Lock
+	HtsVeh::V3 JointFifth, JointKingpin;                           // under Lock
+
+	/** The last Step_PT as the joint needs it (physics thread only): the body before the step, and the force and torque of the vehicle. */
+	struct FStepCache
+	{
+		bool bValid = false;
+		HtsVeh::JointBody Body;
+		HtsVeh::V3 Origin;
+		HtsVeh::Mat3 Axes;
+		HtsVeh::V3 Force, Torque;
+	};
+	FStepCache Cache;
+
 	bool bTeleportPending = false;
 	float TeleportSpeed = 0.f;
 	float StepMsAvg = 0.f;

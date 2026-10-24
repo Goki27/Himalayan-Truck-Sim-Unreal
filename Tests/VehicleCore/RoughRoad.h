@@ -188,4 +188,13 @@ namespace HtsVeh
 		}
 		return BestF;
 	}
+
+	/** The rms of the part of a series between Lo and Hi Hz. */
+	inline double BandRms(const std::vector<double>& X, double Rate, double Lo, double Hi)
+	{
+		const Spectrum S = PowerSpectrum(X, Rate);
+		double Sum = 0.0;
+		for (size_t K = 1; K < S.Power.size(); ++K) { const double F = static_cast<double>(K) * S.Df; if (F >= Lo && F <= Hi) Sum += S.Power[K]; }
+		return std::sqrt(Sum);
+	}
 }

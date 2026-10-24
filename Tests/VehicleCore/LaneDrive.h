@@ -243,6 +243,7 @@ namespace HtsVeh
 		bool bFeel = true;                  // the ride and gearbox numbers of the game (FeelProfile: 0.28 m travel, damping, slow shift); false = the proof-sprint numbers
 		bool bTeleport = true;              // put the truck back on the route 12 m ahead after a stuck / off-road / fall
 		double Wetness = 0.0;
+		double UnsprungKg = 0.0;            // Spec::UnsprungMassKg (wheel hop; 0 = the massless wheel of the game today)
 	};
 
 	struct DriveResult
@@ -269,6 +270,7 @@ namespace HtsVeh
 		Sp.bTractionControl = O.bTractionControl;
 		Sp.BrakeHeatScale = O.HeatScale;
 		if (O.bFeel) ApplyFeel(Sp, FeelProfile());
+		Sp.UnsprungMassKg = O.UnsprungKg;
 		Sp.BrakeRefMass = 27200.0;                                                  // the brakes of the game are sized for the laden truck (ToCoreSpec: kerb + max cargo)
 		if (std::getenv("HTS_NOHILL")) Sp.bHillStartAssist = false;                 // debug: the lane drive without the hill-start hold
 		Rig R;

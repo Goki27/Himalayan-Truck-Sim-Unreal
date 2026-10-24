@@ -73,6 +73,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck|Wind", meta = (EditCondition = "bWindModel", ToolTip = "0 sheltered bend .. 1 exposed ridge or pass; -1 = from the altitude alone."))
 	float WindExposure = -1.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck|Coupling", meta = (ToolTip = "The trailer this truck pulls: a second truck pawn whose spec has a kingpin. Used only when this truck's spec has bTrailerJoint on (off in every spec): then the physics thread joins the two bodies at the fifth wheel, the trailer gets this truck's brake line and no input of its own. Whoever spawns the trailer sets this and puts its kingpin on the fifth wheel (a trailer put down away from the plate is pulled in at 2 m/s)."))
+	TObjectPtr<AHtsTruckPawn> Trailer;
+
 	UPROPERTY(VisibleAnywhere, Category = "Truck")
 	TObjectPtr<UBoxComponent> Hull;           // root, simulating
 
@@ -155,6 +158,9 @@ public:
 private:
 	void ToggleEngine();
 	void UpdateEngine(float Dt);
+	void UpdateTrailer();                                      // joins the trailer (bTrailerJoint) on the first tick it can, and gives it the brake line every tick
+	bool bTowed = false;                                       // set by the tractor that pulls this truck: it reads no input of its own (the brake line comes from the tractor)
+	bool bTrailerCoupled = false;
 
 	// the feel layer: body / cab sway, the eye that rides with the cab, the steering wheel, a steering that answers like a heavy truck's (the Unity numbers, see Docs/DRIVING.md)
 	void UpdateFeel(float Dt);

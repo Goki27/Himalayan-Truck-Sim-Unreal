@@ -1,8 +1,10 @@
-// A test bed for the articulated lorry: the Monal tractor and the 13.6 m box semi-trailer, two rigid bodies of the harness joined by a ball joint at the fifth wheel (a sequential impulse
-// with position correction, like the physics constraint the game will use). The core vehicles are the real ones; only the joint is the harness's. Plain C++, no Unreal.
+// A test bed for the articulated lorry: the Monal tractor and the 13.6 m box semi-trailer, two rigid bodies of the harness joined by a ball joint at the fifth wheel (the core's SolveBallJoint:
+// an impulse with position correction). The core vehicles are the real ones. Two orders of a step: the test bed's (each body integrates, the joint corrects the velocities, the positions move) and the
+// game's (bGameOrder: both vehicles compute, the joint solves on the predicted velocities and goes in as a force, both integrate: FHtsVehicleSim::Couple_PT). Plain C++, no Unreal.
 #pragma once
 
 #include "Harness.h"
+#include "Vehicle/Core/HtsVehCoupling.h"
 
 namespace HtsVeh
 {
@@ -17,6 +19,7 @@ namespace HtsVeh
 		bool bRsc = false;                         // the tractor has roll stability control; RscG is the trailer-aware lateral acceleration it holds
 		bool bEsc = false;                         // the tractor has yaw stability control
 		double RscG = 0.17;
+		bool bGameOrder = false;                   // the step in the order of the game's physics thread (see Step)
 
 		/** Tractor at X, Y facing YawRad, the trailer hitched behind it with CargoT tonnes (0..24) of cargo at the cog height of the spec (1.76 m empty, 2.36 m full). */
 		void Init(const Terrain& G, double X, double Y, double YawRad, double CargoT, bool bAbsTractor = false, bool bAbsTrailer = false)
@@ -41,9 +44,7 @@ namespace HtsVeh
 			const double L = 13.6, W = 2.55, H = 2.8;
 			Trailer.Inertia = V3(TrailerMassKg * (W * W + H * H) / 12.0, TrailerMassKg * (L * L + H * H) / 12.0, TrailerMassKg * (L * L + W * W) / 12.0);
 			// the weight of the trailer on the kingpin by the lever rule: the tractor's springs are sized for it
-			const double XAxles = -0.5 * (9.8113 + 11.0142);
-			const double KingpinN = TrailerMassKg * Gravity * (XAxles - TrailerCog.X) / XAxles;
-			Tractor.Veh->SetExternalLoad(KingpinN, FifthLocal.X);
+			Tractor.Veh->SetExternalLoad(KingpinLoadN(TrailerMassKg, TrailerCog.X, -0.5 * (9.8113 + 11.0142)), FifthLocal.X);
 			Tractor.In.bParkingBrake = false;
 			Trailer.In.bParkingBrake = false;
 		}
@@ -68,13 +69,31 @@ namespace HtsVeh
 
 		void Step()
 		{
-			Trailer.In.Brake = Tractor.In.Brake;                // the brake line: the trailer gets the tractor's pedal
-			Trailer.In.bParkingBrake = Tractor.In.bParkingBrake;
-			Trailer.In.Throttle = 0.0;
-			Trailer.In.Wind = Tractor.In.Wind;                  // the same air over both
-			Tractor.StepVelocities();
-			Trailer.StepVelocities();
-			SolveJoint();
+			const DriverInput Line = BrakeLine(Tractor.In);     // the brake line: the trailer gets the tractor's pedal, the spring brakes and the same air
+			Trailer.In.Brake = Line.Brake; Trailer.In.bParkingBrake = Line.bParkingBrake; Trailer.In.Throttle = Line.Throttle; Trailer.In.Wind = Line.Wind;
+			if (bGameOrder)
+			{
+				Tractor.ComputeForces();
+				Trailer.ComputeForces();
+				const double Dt = Tractor.Dt;
+				JointBody A = BodyOf(Tractor), B = BodyOf(Trailer);
+				PredictVelocities(A, Tractor.Force, Tractor.Torque, Dt);
+				PredictVelocities(B, Trailer.Force, Trailer.Torque, Dt);
+				const V3 PA = FifthWorld(), PB = KingpinWorld();
+				const V3 J = SolveBallJoint(A, PA, B, PB, Dt, Baumgarte);
+				const V3 F = J * (1.0 / Dt);                     // the impulse as a force over the step, on the trailer at the kingpin and back on the tractor at the plate
+				Trailer.ExtraForce = F; Trailer.ExtraTorque = Cross(PB - Trailer.B.Com, F);
+				Tractor.ExtraForce = F * -1.0; Tractor.ExtraTorque = Cross(PA - Tractor.B.Com, F * -1.0);
+				LastImpulse = J;
+				Tractor.IntegrateVelocities();
+				Trailer.IntegrateVelocities();
+			}
+			else
+			{
+				Tractor.StepVelocities();
+				Trailer.StepVelocities();
+				SolveJoint();
+			}
 			Tractor.StepPositions();
 			Trailer.StepPositions();
 		}
@@ -82,23 +101,22 @@ namespace HtsVeh
 		void Run(double Seconds) { const int N = static_cast<int>(Seconds / Tractor.Dt + 0.5); for (int I = 0; I < N; ++I) Step(); }
 
 	private:
+		/** A harness body as the joint sees it. */
+		static JointBody BodyOf(const Rig& R)
+		{
+			JointBody B;
+			B.Com = R.B.Com; B.V = R.B.V; B.W = R.B.W; B.Mass = R.MassKg; B.R = R.B.R;
+			B.InvInertia = V3(1.0 / R.Inertia.X, 1.0 / R.Inertia.Y, 1.0 / R.Inertia.Z);
+			return B;
+		}
+
 		void SolveJoint()
 		{
 			const double Dt = Tractor.Dt;
 			const double MA = Tractor.MassKg, MB = Trailer.MassKg;
 			const V3 PA = FifthWorld(), PB = KingpinWorld();
 			const V3 RA = PA - Tractor.B.Com, RB = PB - Trailer.B.Com;
-			const V3 UA = Tractor.B.V + Cross(Tractor.B.W, RA), UB = Trailer.B.V + Cross(Trailer.B.W, RB);
-			const V3 U = UB - UA + (PB - PA) * (Baumgarte / Dt);
-			auto Map = [&](const V3& J)
-			{
-				return J * (1.0 / MA + 1.0 / MB) + Cross(Trailer.InvInertiaWorld(Cross(RB, J)), RB) + Cross(Tractor.InvInertiaWorld(Cross(RA, J)), RA);
-			};
-			const V3 C0 = Map(V3(1, 0, 0)), C1 = Map(V3(0, 1, 0)), C2 = Map(V3(0, 0, 1));
-			const V3 B = U * -1.0;
-			const double Det = Dot(C0, Cross(C1, C2));
-			if (std::fabs(Det) < 1e-18) return;
-			const V3 J(Dot(B, Cross(C1, C2)) / Det, Dot(C0, Cross(B, C2)) / Det, Dot(C0, Cross(C1, B)) / Det);
+			const V3 J = SolveBallJoint(BodyOf(Tractor), PA, BodyOf(Trailer), PB, Dt, Baumgarte);
 			Trailer.B.V += J * (1.0 / MB);
 			Trailer.B.W += Trailer.InvInertiaWorld(Cross(RB, J));
 			Tractor.B.V -= J * (1.0 / MA);

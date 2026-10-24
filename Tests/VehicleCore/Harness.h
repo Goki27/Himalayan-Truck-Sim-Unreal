@@ -157,15 +157,16 @@ namespace HtsVeh
 		double Time = 0.0;
 		double Dt = 1.0 / 120.0;
 		V3 Force, Torque;                  // last step, for tests
+		V3 ExtraForce, ExtraTorque;        // a joint's force and torque for the next integration (world, torque about the Com)
 
 		void Init(const Spec& InSpec, double Mass, const V3& Cog, const Terrain& G, double X, double Y, double YawRad, double DropHeight = 0.12)
 		{
 			S = InSpec;
 			Veh = std::make_unique<Vehicle>(S);
 			Ground = &G;
-			MassKg = Mass;
+			MassKg = Mass - UnsprungTotalKg(S);       // wheel hop: the wheels are their own masses, the body is what is left
 			CogLocal = Cog;
-			Veh->SetMassLayout(MassKg, CogLocal);
+			Veh->SetMassLayout(Mass, CogLocal);        // the layout knows the total
 			// a box-like inertia of a 9 m x 2.5 m x 3 m vehicle
 			Inertia = V3(MassKg * (2.5 * 2.5 + 3.0 * 3.0) / 12.0 * 1.2, MassKg * (9.0 * 9.0 + 3.0 * 3.0) / 12.0, MassKg * (9.0 * 9.0 + 2.5 * 2.5) / 12.0);
 			// aligned to the ground under it
@@ -197,12 +198,25 @@ namespace HtsVeh
 		/** The first half of a step: the vehicle's force and torque, gravity, the new velocities (a joint between two rigs corrects them before the positions move). */
 		void StepVelocities()
 		{
+			ComputeForces();
+			IntegrateVelocities();
+		}
+
+		/** The vehicle's force and torque of this step (Force, Torque). The game's order for a coupled pair: both vehicles compute, the joint solves on the predicted velocities, then both integrate. */
+		void ComputeForces()
+		{
 			const ForceTorque FT = Veh->Step(B, In, Ground->AsFn(), Dt);
 			Force = FT.Force; Torque = FT.Torque;
-			const V3 F = FT.Force + V3(0, 0, -MassKg * Gravity);
+		}
+
+		/** Gravity, the vehicle's force and torque and the extra force and torque of a joint (world, about the Com; cleared here) change the velocities. */
+		void IntegrateVelocities()
+		{
+			const V3 F = Force + ExtraForce + V3(0, 0, -MassKg * Gravity);
 			B.V += F * (Dt / MassKg);
 			// angular: body-frame Euler equations with the diagonal inertia
-			const V3 TauL = B.R.Unrotate(FT.Torque);
+			const V3 TauL = B.R.Unrotate(Torque + ExtraTorque);
+			ExtraForce = V3(); ExtraTorque = V3();
 			const V3 WL = B.R.Unrotate(B.W);
 			const V3 IW(Inertia.X * WL.X, Inertia.Y * WL.Y, Inertia.Z * WL.Z);
 			const V3 Gyro = Cross(WL, IW);

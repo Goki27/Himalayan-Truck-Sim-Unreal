@@ -38,6 +38,10 @@ namespace HtsVeh
 		double SideDragArea = 0.0;        // m^2, Cy x side area (a flatbed with cab about 16, a 13.6 m box 46): the crosswind pushes the body with 0.5 rho SideDragArea v^2; 0 = no crosswind effect
 		double SideAreaHeight = 1.8;      // m, height of the centre of the side area above the ground (the lever of the wind about the roll axis)
 		double PneumaticTrail = 0.10;     // m, the distance behind the middle of the contact patch where the lateral force of a steered tyre acts at a small slip angle (truck tyres 0.05-0.12 m); it shrinks to nothing at the peak of the slip curve: the steering goes light at the limit
+		// ---- wheel hop (an unsprung mass per wheel on a tyre spring; slip driveline only): 0 = the wheel is a massless ray that follows the ground (the old model)
+		double UnsprungMassKg = 0.0;      // kg of one single wheel with its share of the axle (a truck front wheel 250-350 kg; a dual wheel counts 1.6 x); the axle hops at about sqrt((kt + ks) / m) / 2 pi = 10-14 Hz
+		double TyreStiffnessNpm = 1.1e6;  // N per m of tyre deflection of a single wheel (a truck tyre 0.9-1.3 MN/m; a dual wheel counts 2 x)
+		double TyreDampingRatio = 0.06;   // of critical, the damping of the tyre itself
 		bool bStabilityControl = false;   // roll stability control of a modern truck: when the lateral acceleration nears the rollover threshold the engine is cut and the service brake comes on, so that the wheels stay down
 		bool bYawControl = false;         // yaw stability control (ESC): the yaw rate against the one the steering asks for; an oversteering truck gets its outer front wheel braked and the engine cut, an understeering one its inner rear wheels braked
 		double RscLatG = 0.0;             // g, the lateral acceleration the control holds (0 = 0.8 x 0.75 x half track / cog height of the layout; a tractor that pulls a trailer needs the number of the trailer)
@@ -94,6 +98,17 @@ namespace HtsVeh
 		double SpringForceCap = 5.0;     // peak force of one spring, times the static load of the wheel
 		double LaunchSpeedCap = 2.0;      // m/s, upward speed along the ground normal while wheels touch the ground; the part above it is pushed back at once
 	};
+
+	/** The unsprung mass of the wheels of one axle (kg per wheel): a dual wheel carries 1.6 x the mass of a single one. 0 without wheel hop. */
+	inline double WheelUnsprungKg(const Spec& S, const AxleSpec& A) { return (S.UnsprungMassKg > 0.0 && S.bSlipDriveline) ? S.UnsprungMassKg * (A.TyreWidth > 0.5 ? 1.6 : 1.0) : 0.0; }
+
+	/** The unsprung mass of the whole vehicle (kg). The physics body of a vehicle with wheel hop weighs its total mass minus this: the wheels are their own masses in the model. */
+	inline double UnsprungTotalKg(const Spec& S)
+	{
+		double T = 0.0;
+		for (const AxleSpec& A : S.Axles) T += 2.0 * WheelUnsprungKg(S, A);
+		return T;
+	}
 
 	/** The ride and the gearbox of the Unity truck the producer liked (2026-10-24 "do everything like our Unity project"): long-travel leaf-spring suspension (0.28 m), damping well above the proof-sprint
 	 *  numbers (the Unity truck sat at a damping ratio of about 0.55 and settled in one bounce), a body that rolls with the lateral acceleration (anti-roll bars cut to half), a slow gear change.

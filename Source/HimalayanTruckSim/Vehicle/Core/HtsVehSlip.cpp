@@ -268,7 +268,7 @@ namespace HtsVeh
 			bAnyLock |= bLock;
 			BrakeOut += std::min(BrakeForce[i], std::fabs(LongF));
 
-			const V3 Total = P.N * Wh.Load + P.F * LongF + P.Rt * LatF;
+			const V3 Total = P.N * Wh.NormalToBody + P.F * LongF + P.Rt * LatF;
 			Acc.Force += Total;
 			Acc.Torque += Cross(Wh.Point - Com, Total);
 			Wh.SpinAngle = std::fmod(Wh.SpinAngle + Wh.Omega * Dt, 1000.0 * TwoPi);
