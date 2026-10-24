@@ -40,7 +40,7 @@ stage route          $PY Tools/kumaon/route_roads.py --workers 16 --budget-min 3
 stage finalize       $PY Tools/kumaon/finalize_roads.py
 stage extract_other  $PY Tools/osm/pbf_extract.py --region $R --no-roads
 stage water          cpp "-Task=BuildWater -Raw=$P/Data/Raw/osm/$R/water.json -Base=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
-stage bridges        $PY Tools/roads/osm_bridges.py
+stage bridges        cpp "-Task=BuildOsmBridges -Roads=$P/Data/Raw/osm/$R/roads.json -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage places         cpp "-Task=BuildPlaces -Raw=$P/Data/Raw/osm/$R/places.json -Ground=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage building_inputs cpp "-Task=BuildBuildingInputs -Places=$P/Data/Generated/$R/kumaon_places.json -Buildings=$P/Data/Raw/osm/$R/buildings.npz -Pois=$P/Data/Raw/osm/$R/pois.json -Out=$P/Data/Regions/$R -Regions=$P/Data/Regions/regions.json -Region=$R -Kits=$P/Data/Regions/building_kits.json"
 stage structures     $PY Tools/roads/structures.py

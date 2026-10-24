@@ -23,62 +23,6 @@ namespace
 	uint16 U16(const TArray<uint8>& B, int64 At) { return static_cast<uint16>(B[At] | (B[At + 1] << 8)); }
 	uint32 U32(const TArray<uint8>& B, int64 At) { return static_cast<uint32>(B[At]) | (static_cast<uint32>(B[At + 1]) << 8) | (static_cast<uint32>(B[At + 2]) << 16) | (static_cast<uint32>(B[At + 3]) << 24); }
 
-	/** The text Python prints for a float (repr: the shortest digits that read back the same; fixed notation from 1e-4 up to 1e16, exponent form outside). */
-	void PutPyFloat(TArray<char>& B, double V)
-	{
-		if (std::isnan(V)) { Put(B, "NaN"); return; }                                    // what json.dump writes
-		if (std::isinf(V)) { Put(B, V > 0 ? "Infinity" : "-Infinity"); return; }
-		char Buf[64];
-		const auto R = std::to_chars(Buf, Buf + sizeof(Buf), V, std::chars_format::scientific);
-		const FString S(static_cast<int32>(R.ptr - Buf), Buf);                           // [-]d[.ddd]e[+-]XX
-		int32 At = 0;
-		const bool bNeg = S.StartsWith(TEXT("-"));
-		if (bNeg) At = 1;
-		const int32 EAt = S.Find(TEXT("e"));
-		const int32 Exp = FCString::Atoi(*S.Mid(EAt + 1));
-		FString Digits;
-		for (int32 I = At; I < EAt; ++I) if (S[I] != TEXT('.')) Digits.AppendChar(S[I]);
-		FString Out = bNeg ? TEXT("-") : TEXT("");
-		const int32 Decpt = Exp + 1;
-		if (Digits == TEXT("0")) Out += TEXT("0.0");
-		else if (Decpt > -4 && Decpt <= 16)
-		{
-			if (Decpt <= 0) Out += TEXT("0.") + FString::ChrN(-Decpt, TEXT('0')) + Digits;
-			else if (Decpt >= Digits.Len()) Out += Digits + FString::ChrN(Decpt - Digits.Len(), TEXT('0')) + TEXT(".0");
-			else Out += Digits.Left(Decpt) + TEXT(".") + Digits.Mid(Decpt);
-		}
-		else
-		{
-			Out += Digits.Left(1);
-			if (Digits.Len() > 1) Out += TEXT(".") + Digits.Mid(1);
-			Out += FString::Printf(TEXT("e%c%02d"), Exp < 0 ? TEXT('-') : TEXT('+'), FMath::Abs(Exp));
-		}
-		Put(B, TCHAR_TO_UTF8(*Out));
-	}
-
-	/** A JSON string the way json.dump writes it with ensure_ascii: everything outside space .. tilde as \uXXXX (UTF-16 code units, so letters beyond the BMP become surrogate pairs like Python's). */
-	void PutPyString(TArray<char>& B, const FString& S)
-	{
-		Put(B, "\"");
-		for (const TCHAR C : S)
-		{
-			switch (C)
-			{
-			case TEXT('"'): Put(B, "\\\""); break;
-			case TEXT('\\'): Put(B, "\\\\"); break;
-			case TEXT('\n'): Put(B, "\\n"); break;
-			case TEXT('\r'): Put(B, "\\r"); break;
-			case TEXT('\t'): Put(B, "\\t"); break;
-			case 8: Put(B, "\\b"); break;
-			case 12: Put(B, "\\f"); break;
-			default:
-				if (C < 0x20 || C > 0x7e) Put(B, TCHAR_TO_UTF8(*FString::Printf(TEXT("\\u%04x"), static_cast<uint32>(C))));
-				else { const char One[2] = { static_cast<char>(C), 0 }; Put(B, One); }
-			}
-		}
-		Put(B, "\"");
-	}
-
 	const rapidjson::Value* Member(const rapidjson::Value& V, const char* Key)
 	{
 		if (!V.IsObject()) return nullptr;

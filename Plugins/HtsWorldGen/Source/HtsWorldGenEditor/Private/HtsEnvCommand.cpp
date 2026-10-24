@@ -1,6 +1,7 @@
 #include "HtsBuildingInputFiles.h"
 #include "HtsCarver.h"
 #include "HtsEnvGen.h"
+#include "HtsOsmBridgeFile.h"
 #include "HtsRoadBuild.h"
 #include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
@@ -458,6 +459,40 @@ namespace
 	}
 
 	/**
+	 * -Task=BuildOsmBridges -Roads=<roads.json of the OpenStreetMap extract> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0= -Name=<region id>)
+	 * The bridge ways of the game classes in game metres (osm_bridges.json) for the bridge stage; replaces Tools/roads/osm_bridges.py. The frame of the map has to be given.
+	 */
+	int32 BuildOsmBridgesMain(const FString& Params)
+	{
+		FString Roads, Out, RegionsFile, Region, Name;
+		double Lat0 = 0.0, Lon0 = 0.0;
+		FParse::Value(*Params, TEXT("Roads="), Roads);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		FParse::Value(*Params, TEXT("Name="), Name);
+		const bool bFrame = FParse::Value(*Params, TEXT("Lat0="), Lat0) && FParse::Value(*Params, TEXT("Lon0="), Lon0);
+		if (Roads.IsEmpty() || Out.IsEmpty() || (!bFrame && (RegionsFile.IsEmpty() || Region.IsEmpty())) || (bFrame && Name.IsEmpty()))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildOsmBridges -Roads=<roads.json> -Out=<folder> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0= -Name=<region id>)"));
+			return 2;
+		}
+		const double T0 = FPlatformTime::Seconds();
+		FString Err;
+		FHtsGeoRef Geo;
+		if (bFrame) { Geo.Lat0 = Lat0; Geo.Lon0 = Lon0; }
+		else if (!HtsRoadBuild::LoadRegionCentre(RegionsFile, Region, Geo.Lat0, Geo.Lon0, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("osm bridges: %s"), *Err); return 3; }
+		Geo.Update();
+		TArray<FHtsOsmBridgeWay> Bridges;
+		TArray<FString> Skipped;
+		if (!FHtsOsmBridgeFile::Extract(Roads, Geo, Bridges, Skipped, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("osm bridges: %s"), *Err); return 3; }
+		if (!FHtsOsmBridgeFile::Write(Out / TEXT("osm_bridges.json"), bFrame ? Name : Region, Geo, Bridges, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("osm bridges: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("osm bridges: %d bridge ways of the game classes written to %s (%.0f s)"), Bridges.Num(), *(Out / TEXT("osm_bridges.json")), FPlatformTime::Seconds() - T0);
+		for (const FString& S : Skipped) UE_LOG(LogHtsWorldGen, Log, TEXT("osm bridges:   left out, %s"), *S);
+		return 0;
+	}
+
+	/**
 	 * -Task=BuildLandmarks -Landmarks=<Data/Regions/region/landmarks.json> -Roads=<kumaon_roads_prepared.json> -Base=<kumaon_base_z.npy> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)
 	 * landmark_sites.json, landmark_models.json and landmark_placements.json (what build_landmark_sites.py and place_landmarks.py wrote). Run it again after the roads changed: the terrace of a landmark must not cover a road.
 	 */
@@ -575,6 +610,7 @@ namespace
 	FHtsCommandRegistrar GBuildWater(TEXT("BuildWater"), &BuildWaterMain);
 	FHtsCommandRegistrar GBuildHeightmap(TEXT("BuildHeightmap"), &BuildHeightmapMain);
 	FHtsCommandRegistrar GBuildBuildingInputs(TEXT("BuildBuildingInputs"), &BuildBuildingInputsMain);
+	FHtsCommandRegistrar GBuildOsmBridges(TEXT("BuildOsmBridges"), &BuildOsmBridgesMain);
 	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
 	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);
 }
