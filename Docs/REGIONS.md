@@ -136,7 +136,7 @@ All of it is committed locally (no push) except the plugin patches, which wait i
 ```
 python -I Tools/osm/fetch_srtm.py --region <id>                          # the tiles (approved download of 2026-10-23, anonymous AWS elevation-tiles-prod only, D: only)
 bash Tools/region/region_build.sh <id> [first stage]                     # heightmap, C++ ExtractOsm + BuildRoadNetwork, Python route / finalize / water / places / structures / validate (SKIP="stage ..."); the Python extraction (extract_other, 20-80 min) can run beside the other stages
-HTS_REGION=<id> python -I Tools/roads/numbered_roads.py                  # the numbered-road skeleton for the restore stage (1-12 s)
+-Task=BuildRoadNetwork -Numbered -Roads=Data/Raw/osm/<id>/roads.json -Terrain=Data/Generated/<id>/kumaon_base_z.npy -Out=Data/Generated/<id> -Regions=Data/Regions/regions.json -Region=<id>     # the numbered-road skeleton for the restore stage (C++ since 2026-10-24, I126)
 cp Data/Regions/<id>/waypoints.json Data/Regions/<id>/must_reach.json    # (done for the three regions)
 bash scratch/run_gen_region.sh <tag> Data/Generated/<id>/kumaon_roads.json <id> "-RoadGraph -Places=Data/Regions/<id>/building_places.json -MaxExamples=100000 -Region=<id> -Lat0=<centre lat> -Lon0=<centre lon> -RunTag=<tag> -JoinPieces -CoincidentJoin"
 python -I Tools/region/connectivity.py <id> <run>/net_prepared.json --raw Data/Generated/<id>/kumaon_roads_raw.json --lost Data/Generated/<id>/kumaon_roads_lost.json --log <run>/log.txt --out report.md --json report.json
