@@ -79,7 +79,7 @@ namespace HtsVeh
 		AxleSpec Mid; Mid.X = -1.530; Mid.HalfTrack = 1.033; Mid.TyreRadius = 0.5461; Mid.TyreWidth = 0.677; Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24;
 		AxleSpec Rear = Mid; Rear.X = -2.981;
 		S.Axles = { Front, Mid, Rear };
-		S.TyreGrip = 0.8; S.RollingResistance = 0.009; S.DragArea = 7.6;
+		S.TyreGrip = 0.8; S.RollingResistance = 0.009; S.DragArea = 7.2;       // the catalogue of the game (the factory KrAZ spec says 7.6)
 		S.PeakTorqueNm = 1570.0; S.Horsepower = 400.0; S.bTurbo = true;
 		S.IdleRpm = 600.0; S.PeakTorqueRpm = 1300.0; S.RatedRpm = 1900.0; S.RedlineRpm = 2200.0;
 		S.GearRatios = { 11.2, 7.9, 5.6, 4.0, 2.9, 2.05, 1.45, 1.0, 0.75 };

@@ -57,8 +57,8 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeKraz250(UObject* Outer)
 	S->MaxCargoTonnes = 14.5f;
 	S->CogHeightEmpty = 1.25f;
 	S->CogHeightLoaded = 1.65f;
-	S->CogXEmpty = 0.75f;               // the engine and cab ahead of the tandem: about 36 % of the kerb weight on the steer axle
-	S->CogXLoaded = -0.55f;
+	S->CogXEmpty = -0.167f;               // the engine and cab ahead of the tandem: 37 % of the kerb weight on the steer axle by the lever rule (the catalogue value; 0.75 here was 53 %)
+	S->CogXLoaded = -1.064f;
 
 	// Unity rig report (hubs of Kraz250_report.json): front axle +3.389, tandem -1.530 / -2.981; the model runs from -4.88 to +4.70 m, 3.0 m wide with the mirrors
 	S->BodyBoxCentre = FVector(-1.85f, 0.f, 1.55f);     // frame, tank and flatbed with tarp
