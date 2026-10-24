@@ -836,3 +836,60 @@ HTS_TEST(Realism_Braking_As_The_Game_Specs_Have_It_No_ABS)
 	HTS_BAND("wet, empty: without ABS / with ABS (the locked wheels lengthen the stop)", EWN.Dist60() / EWA.Dist60(), 1.03, 1.6);
 	HTS_BAND("wet, laden: without ABS / with ABS", LWN.Dist60() / LWA.Dist60(), 0.97, 1.3);
 }
+
+HTS_TEST(Realism_Automatic_Box_Does_Not_Hunt)
+{
+	// the automatic box of a truck: no gear hunting at a steady speed (a real AMT changes 0-2 times a minute on a flat road and 0-3 on a steady grade), and a shift takes the 0.9 s of the feel profile
+	for (const bool bLaden : { false, true })
+		for (const double Grade : { 0.0, 0.05, -0.04 })
+		{
+			const Truck T = MakeTruck(bLaden);
+			Terrain G = SlopedGround(Grade);
+			Rig R;
+			Init(R, T, G);
+			R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
+			const double Target = Grade > 0.0 ? 5.0 : 13.0;        // 18 km/h up a 5 % grade, 47 km/h otherwise
+			R.In.bAutoEngineBrake = true;
+			for (int I = 0; I < 120 * 60; ++I) { R.In.Throttle = Clamp(0.4 + 0.6 * (Target - R.SpeedMs()), 0.0, 1.0); R.In.Brake = Grade < 0.0 && R.SpeedMs() > Target + 1.0 ? 0.4 : 0.0; R.Step(); }
+			int Shifts = 0, Last = R.Veh->Output().Gear;
+			double Longest = 0.0, ShiftStart = -1.0;
+			for (int I = 0; I < 120 * 120; ++I)
+			{
+				R.In.Throttle = Clamp(0.4 + 0.6 * (Target - R.SpeedMs()), 0.0, 1.0);
+				R.In.Brake = Grade < 0.0 && R.SpeedMs() > Target + 1.0 ? 0.4 : 0.0;
+				R.Step();
+				const VehicleOut& O = R.Veh->Output();
+				if (O.Gear != Last) { ++Shifts; Last = O.Gear; }
+				if (O.bShifting) { if (ShiftStart < 0.0) ShiftStart = R.Time; } else if (ShiftStart >= 0.0) { Longest = std::max(Longest, R.Time - ShiftStart); ShiftStart = -1.0; }
+			}
+			char Label[120];
+			std::snprintf(Label, sizeof(Label), "%s, grade %+.0f %% at %.0f km/h: gear changes in 2 minutes", bLaden ? "laden" : "empty", Grade * 100.0, Target * 3.6);
+			HTS_BAND(Label, Shifts, 0, 6);
+			if (Longest > 0.0) HTS_BAND("  the longest shift (s)", Longest, 0.5, 1.2);
+		}
+}
+
+HTS_TEST(Realism_Shift_Time_And_Gear_Sequence)
+{
+	// pulling away laden through the box: every shift takes the 0.9 s of the feel profile (a real AMT 0.5-1.2 s), the gears go up one at a time (a truck box skips only when empty), nothing is shifted back during the pull
+	const Truck T = MakeTruck(true);
+	Terrain G = FlatGround();
+	Rig R;
+	Init(R, T, G);
+	R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
+	R.In.Throttle = 1.0;
+	int Last = R.Veh->Output().Gear, Ups = 0, Downs = 0, Skips = 0;
+	double ShiftStart = -1.0, Sum = 0.0;
+	int N = 0;
+	for (int I = 0; I < 120 * 90; ++I)
+	{
+		R.Step();
+		const VehicleOut& O = R.Veh->Output();
+		if (O.Gear != Last) { if (O.Gear > Last) { ++Ups; if (O.Gear - Last > 1) ++Skips; } else ++Downs; Last = O.Gear; }
+		if (O.bShifting) { if (ShiftStart < 0.0) ShiftStart = R.Time; } else if (ShiftStart >= 0.0) { Sum += R.Time - ShiftStart; ++N; ShiftStart = -1.0; }
+	}
+	std::printf("    laden pull-away for 90 s: %d upshifts (%d skipping a gear), %d downshifts, %d shifts timed, top gear %d\n", Ups, Skips, Downs, N, Last);
+	HTS_BAND("mean shift time (s)", N > 0 ? Sum / N : 0.0, 0.5, 1.2);
+	HTS_BAND("upshifts while pulling away to the governor", Ups, 6, 9);
+	HTS_BAND("downshifts during the pull", Downs, 0, 1);
+}
