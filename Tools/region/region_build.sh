@@ -33,7 +33,7 @@ stage() {                                   # stage <name> <command...>: runs it
 }
 cpp() { wait_idle; bash $S/hdev_cmd.sh "$1" 40; }
 
-stage heightmap      $PY Tools/kumaon/build_heightmap.py
+stage heightmap      cpp "-Task=BuildHeightmap -Dem=$P/Data/Raw/dem -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage extract_roads  cpp "-Task=ExtractOsm -Pbf=$PBFS -Bbox=$BBOX -Out=$P/Data/Raw/osm/$R"
 stage network        cpp "-Task=BuildRoadNetwork -Roads=$P/Data/Raw/osm/$R/roads.json -Terrain=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage route          $PY Tools/kumaon/route_roads.py --workers 16 --budget-min 30

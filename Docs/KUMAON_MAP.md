@@ -31,7 +31,7 @@ Raw files: `Data/Raw/dem`, `Data/Raw/osm` (not in git; re-download with the URLs
 ## 3. Pipeline (re-runnable; every step is a script)
 | Step | Script | Output |
 |---|---|---|
-| 1 terrain | `Tools/kumaon/build_heightmap.py` | `Data/Generated/kumaon_base.r16` (8129 x 8129, 2 m quads), `kumaon_base_z.npy`, `kumaon_preview.png` |
+| 1 terrain | `-Task=BuildHeightmap` (C++, I121; was `Tools/kumaon/build_heightmap.py`) | `Data/Generated/kumaon_base.r16` (8129 x 8129, 2 m quads), `kumaon_base_z.npy`, `kumaon_base.json` (the preview picture of the Python tool is not made any more) |
 | 2 roads | `Tools/kumaon/build_roads.py` | `kumaon_roads.json`: OSM trunk / primary / secondary inside Kumaon + 15 km beyond the border, joined between junctions, compressed, smoothed (DP 4 m + Chaikin), profile fitted to <= 10 / 11 / 12 % with one shared height per junction |
 | 3 carving | `Tools/kumaon/carve.py` | `kumaon_carved.r16`: carriageway + 1.5 m shoulders + 1 m drain flat, cut faces 1 : 0.6, fill 1 : 1.5, max 40 m out; `kumaon_roads_preview.png` |
 | 4 level | `Tools/kumaon/ue_build_level.py` (run in the editor: `python Tools/kumaon/ue_run.py Tools/kumaon/ue_build_level.py`) | `/Game/HimalayanTruckSim/Maps/Kumaon`: World Partition map, landscape (edit layer "Layer" = pipeline, "Artist_Sculpt" = artists), sky/sun/fog, one `HtsRoad` actor per road under Roads/NH, Roads/SH, Roads/ODR |

@@ -10,7 +10,7 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 ## What the map holds now
 | Layer | Source | Amount | Tool |
 |---|---|---|---|
-| Ground | SRTM 1 arcsec, 20 tiles | 8129 x 8129 vertices of 2 m, 11-779 m game height | `Tools/kumaon/build_heightmap.py` |
+| Ground | SRTM 1 arcsec, 20 tiles | 8129 x 8129 vertices of 2 m, 11-779 m game height | `-Task=BuildHeightmap` (C++, I121) |
 | Roads | OSM highways trunk ... track | 66,823 pieces, 19,744 junction pads, 1,620 km game (NH 140, SH 127, MDR 83, ODR 399, VIL 733, TRK 138) -> 27,483 roads, 16,046 pads after the plugin; 2,678 mesh cells | python chain + plugin |
 | Structures | roads x rivers, deep fills, stacked legs | 28 tunnels, 832 viaducts, 935 river bridges, 296 water decks | `structures.py`, plugin passes |
 | Road furniture | barriers, walls, posts | 1,311 cells, 3.2 million triangles | `Tools/roads/barriers.py` |
@@ -29,7 +29,7 @@ only its own extract and tiles. Why this layout: DECISIONS.md D21 / D22.
 
 ## Build it again (about 35 minutes of machine time, one command per step; `Tools/region/` holds reference copies of the scripts, the working copies live in `scratch/`)
 1. **Data** (once, D: only): `Tools/osm/fetch_geofabrik.py` (central-zone, northern-zone, nepal), `Tools/osm/fetch_srtm.py`; `Tools/osm/pbf_extract.py --region uttarakhand` (roads, water, places, admin, land cover, buildings, points
-   of interest; 16 minutes), `HTS_REGION=uttarakhand python Tools/kumaon/build_heightmap.py`.
+   of interest; 16 minutes), `-Task=BuildHeightmap -Dem=Data/Raw/dem -Out=Data/Generated/uttarakhand -Regions=Data/Regions/regions.json -Region=uttarakhand` (C++, 6 s).
 2. **Python chain** (`uk_chain2.sh`, 17 minutes): rivers, lakes, `network.py` (OSM -> network, clipped to the landscape), `route_roads.py`, `finalize_roads.py` (pads, trims, heights, thinning), `structures.py`, `validate_network.py`.
 3. **Plugin run** (`run_gen_region.sh <tag> <network json>`, 64 seconds, 8 GB): prepares the network, carves the ground, builds 2,661 cells, writes `scratch/uk_out/<tag>/` (carved.r16, net_prepared.json, cells, quality.json = the
    defect register with lat / lon, quality.tests.json = the 39 acceptance tests). `uk_report.py <dir>` prints the tables; `-MaxExamples=N` lists every offender of a test.

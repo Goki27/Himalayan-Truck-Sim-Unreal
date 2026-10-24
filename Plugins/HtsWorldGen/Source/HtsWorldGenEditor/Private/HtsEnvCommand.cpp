@@ -1,6 +1,7 @@
 #include "HtsCarver.h"
 #include "HtsEnvGen.h"
 #include "HtsRoadBuild.h"
+#include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenSettings.h"
 #include "HtsWorldGenCore.h"
@@ -376,6 +377,50 @@ namespace
 	}
 
 	/**
+	 * -Task=BuildHeightmap -Dem=<Data/Raw/dem> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0= -Box=<latMin,latMax,lonMin,lonMax>) [-Box=...]
+	 * The terrain of the map: SRTM tiles -> kumaon_base.r16, kumaon_base_z.npy, kumaon_base.json; replaces Tools/kumaon/build_heightmap.py (the preview picture is not made). The box of tiles comes from the
+	 * download_bbox of the region unless -Box is given; without a region the frame has to be given (-Lat0 -Lon0 -Box), no map centre is assumed.
+	 */
+	int32 BuildHeightmapMain(const FString& Params)
+	{
+		FString Dem, Out, RegionsFile, Region, BoxText;
+		double Lat0 = 0.0, Lon0 = 0.0;
+		FParse::Value(*Params, TEXT("Dem="), Dem);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		FParse::Value(*Params, TEXT("Box="), BoxText, false);                                  // not stopping at the commas
+		const bool bFrame = FParse::Value(*Params, TEXT("Lat0="), Lat0) && FParse::Value(*Params, TEXT("Lon0="), Lon0);
+		const bool bRegion = !RegionsFile.IsEmpty() && !Region.IsEmpty();
+		if (Dem.IsEmpty() || Out.IsEmpty() || (!bFrame && !bRegion) || (!bRegion && BoxText.IsEmpty()))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildHeightmap -Dem=<folder of N28E078.hgt.gz ...> -Out=<folder> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0= -Box=<latMin,latMax,lonMin,lonMax>) [-Box=...]"));
+			return 2;
+		}
+		FString Err;
+		FHtsGeoRef Geo;
+		if (bFrame) { Geo.Lat0 = Lat0; Geo.Lon0 = Lon0; }
+		else if (!HtsRoadBuild::LoadRegionCentre(RegionsFile, Region, Geo.Lat0, Geo.Lon0, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("heightmap: %s"), *Err); return 3; }
+		Geo.Update();
+		int32 LatMin = 0, LatMax = 0, LonMin = 0, LonMax = 0;
+		if (!BoxText.IsEmpty())
+		{
+			TArray<FString> P;
+			BoxText.ParseIntoArray(P, TEXT(","));
+			if (P.Num() != 4) { UE_LOG(LogHtsWorldGen, Error, TEXT("heightmap: -Box needs four whole degrees: latMin,latMax,lonMin,lonMax")); return 2; }
+			LatMin = FCString::Atoi(*P[0]); LatMax = FCString::Atoi(*P[1]); LonMin = FCString::Atoi(*P[2]); LonMax = FCString::Atoi(*P[3]);
+		}
+		else if (!FHtsTerrainGen::LoadRegionBox(RegionsFile, Region, LatMin, LatMax, LonMin, LonMax, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("heightmap: %s"), *Err); return 3; }
+		FString Report;
+		const bool bOk = FHtsTerrainGen::Build(Dem, Out, Geo, LatMin, LatMax, LonMin, LonMax, Report, Err);
+		TArray<FString> Lines;
+		Report.ParseIntoArrayLines(Lines);
+		for (const FString& L : Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("heightmap: %s"), *L);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("heightmap: %s"), *Err); return 4; }
+		return 0;
+	}
+
+	/**
 	 * -Task=BuildLandmarks -Landmarks=<Data/Regions/region/landmarks.json> -Roads=<kumaon_roads_prepared.json> -Base=<kumaon_base_z.npy> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)
 	 * landmark_sites.json, landmark_models.json and landmark_placements.json (what build_landmark_sites.py and place_landmarks.py wrote). Run it again after the roads changed: the terrace of a landmark must not cover a road.
 	 */
@@ -491,6 +536,7 @@ namespace
 	FHtsCommandRegistrar GBuildLandmarks(TEXT("BuildLandmarks"), &BuildLandmarksMain);
 	FHtsCommandRegistrar GLandmarkAudit(TEXT("LandmarkAudit"), &LandmarkAuditMain);
 	FHtsCommandRegistrar GBuildWater(TEXT("BuildWater"), &BuildWaterMain);
+	FHtsCommandRegistrar GBuildHeightmap(TEXT("BuildHeightmap"), &BuildHeightmapMain);
 	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
 	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);
 }

@@ -177,6 +177,8 @@ public:
 	static void PaintLandCover(const TArray<FHtsLandPoly>& Polys, int32 Res, TArray<uint8>& Img);
 	/** A numpy .npy file (version 1.0) of a Res x Res uint8 raster, C order. */
 	static bool SaveNpyU8(const FString& File, int32 Res, const TArray<uint8>& Img, FString& OutError);
+	/** A numpy .npy file (version 1.0) of a Rows x Cols array, C order, little endian; Descr is the numpy type text ('|u1', '<f4'). Data is Bytes long (checked against the shape and the type size by the callers). */
+	static bool SaveNpy(const FString& File, const TCHAR* Descr, int32 Rows, int32 Cols, const void* Data, int64 Bytes, FString& OutError);
 
 	static bool Biome(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, FHtsEnvImage& Out, FString& Report, FString& OutError);
 	static bool Ground(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, FHtsEnvImage& Out, FString& Report, FString& OutError);

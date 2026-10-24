@@ -131,16 +131,24 @@ void FHtsEnvGen::PaintLandCover(const TArray<FHtsLandPoly>& Polys, int32 Res, TA
 bool FHtsEnvGen::SaveNpyU8(const FString& File, int32 Res, const TArray<uint8>& Img, FString& Err)
 {
 	if (Img.Num() != Res * Res) { Err = FString::Printf(TEXT("the raster has %d values, %d x %d needed"), Img.Num(), Res, Res); return false; }
-	FString Dict = FString::Printf(TEXT("{'descr': '|u1', 'fortran_order': False, 'shape': (%d, %d), }"), Res, Res);
+	return SaveNpy(File, TEXT("|u1"), Res, Res, Img.GetData(), Img.Num(), Err);
+}
+
+bool FHtsEnvGen::SaveNpy(const FString& File, const TCHAR* Descr, int32 Rows, int32 Cols, const void* Data, int64 Bytes, FString& Err)
+{
+	FString Dict = FString::Printf(TEXT("{'descr': '%s', 'fortran_order': False, 'shape': (%d, %d), }"), Descr, Rows, Cols);
 	while ((10 + Dict.Len() + 1) % 64 != 0) Dict.AppendChar(' ');
 	Dict.AppendChar('\n');
-	TArray<uint8> B;
+	TArray<uint8> Head;
 	const uint8 Magic[8] = { 0x93, 'N', 'U', 'M', 'P', 'Y', 1, 0 };
-	B.Append(Magic, 8);
-	B.Add(static_cast<uint8>(Dict.Len() & 255)); B.Add(static_cast<uint8>(Dict.Len() >> 8));
-	for (int32 I = 0; I < Dict.Len(); ++I) B.Add(static_cast<uint8>(Dict[I]));
-	B.Append(Img);
+	Head.Append(Magic, 8);
+	Head.Add(static_cast<uint8>(Dict.Len() & 255)); Head.Add(static_cast<uint8>(Dict.Len() >> 8));
+	for (int32 I = 0; I < Dict.Len(); ++I) Head.Add(static_cast<uint8>(Dict[I]));
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
-	if (!FFileHelper::SaveArrayToFile(B, *File)) { Err = TEXT("cannot write ") + File; return false; }
+	const TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*File));        // header and data one after the other: a 260 MB array is not copied once more
+	if (!Ar) { Err = TEXT("cannot write ") + File; return false; }
+	Ar->Serialize(Head.GetData(), Head.Num());
+	Ar->Serialize(const_cast<void*>(Data), Bytes);
+	if (!Ar->Close()) { Err = TEXT("cannot write ") + File; return false; }
 	return true;
 }

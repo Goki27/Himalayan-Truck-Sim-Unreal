@@ -40,23 +40,6 @@ namespace
 		return true;
 	}
 
-	/** numpy.gradient(z, cell) of a float32 image: central differences inside, one sided at the edges; Gy along the rows, Gx along the columns. */
-	void Gradient(const TArray<float>& Z, int32 N, double Cell, TArray<float>& Gy, TArray<float>& Gx)
-	{
-		Gy.SetNumUninitialized(N * N);
-		Gx.SetNumUninitialized(N * N);
-		const float C1 = static_cast<float>(Cell), C2 = static_cast<float>(2.0 * Cell);
-		for (int32 R = 0; R < N; ++R)
-		{
-			for (int32 C = 0; C < N; ++C)
-			{
-				const int32 I = R * N + C;
-				Gy[I] = R == 0 ? (Z[I + N] - Z[I]) / C1 : (R == N - 1 ? (Z[I] - Z[I - N]) / C1 : (Z[I + N] - Z[I - N]) / C2);
-				Gx[I] = C == 0 ? (Z[I + 1] - Z[I]) / C1 : (C == N - 1 ? (Z[I] - Z[I - 1]) / C1 : (Z[I + 1] - Z[I - 1]) / C2);
-			}
-		}
-	}
-
 	inline float RampF(float X, float A, float B) { const float V = (X - A) / (B - A); return V < 0.0f ? 0.0f : (V > 1.0f ? 1.0f : V); }
 
 	/** value_noise of build_biome.py: a lattice of Cells + 2 numpy random numbers (float32), smooth interpolation, float64. */

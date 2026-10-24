@@ -1,7 +1,10 @@
 #include "HtsEnvGen.h"
 
+#include "HtsCarver.h"
 #include "HtsEnvCommon.h"
 #include "HtsRoadClasses.h"
+#include "HtsTerrainGen.h"
+#include "Misc/Compression.h"
 
 /**
  * Tests of the environment generators on small synthetic landscapes (producer's rules of 2026-10-24: unit tests, an integration test of the whole chain, and break attempts):
@@ -619,6 +622,7 @@ namespace
 #include "HtsEnvWaterTests.inc"
 #include "HtsEnvLandmarkTests.inc"
 #include "HtsEnvPlacesTests.inc"
+#include "HtsTerrainTests.inc"
 }
 
 bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
@@ -637,6 +641,7 @@ bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
 	TestWater(T, WorkFolder);
 	TestLandmarks(T, WorkFolder);
 	TestPlaces(T, WorkFolder);
+	TestTerrain(T, WorkFolder);
 	OutReport = FString::Printf(TEXT("environment generators self test: %d checks, %d failed, %.1f s"), T.Pass + T.Fail, T.Fail, FPlatformTime::Seconds() - T0);
 	for (const FString& L : T.Lines) OutReport += TEXT("\n  ") + L;
 	return T.Fail == 0;
