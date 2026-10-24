@@ -331,6 +331,48 @@ namespace HtsRoadBuildSelfTestImpl
 			FFileHelper::LoadFileToString(Text, *(O.OutFolder / TEXT("kumaon_roads_raw.json")));
 			T.Check(!Text.Contains(TEXT("\"way\"")) && !Text.Contains(TEXT("maxspeed")) && !Text.Contains(TEXT("oneway_dir")), TEXT("no tag keys in the file"));
 		}
+		// the numbered-road skeleton: classes 0-2 and every way with a highway number in its ref, links marked, no overlap removal, no tags
+		{
+			TArray<FWayText> Num;
+			Num.Add(MakeWay(301, TEXT("primary"), 29.982, { 79.998, 80.000, 80.002 }, { { TEXT("ref"), TEXT("NH 109") } }));
+			Num.Add(MakeWay(302, TEXT("primary_link"), 29.986, { 79.998, 80.000 }, { { TEXT("ref"), TEXT("LINK") }, { TEXT("surface"), TEXT("asphalt") } }));
+			Num.Add(MakeWay(303, TEXT("residential"), 29.990, { 79.996, 79.998, 80.000 }, { { TEXT("ref"), TEXT("NH7") } }));
+			Num.Add(MakeWay(304, TEXT("residential"), 29.994, { 79.996, 79.998, 80.000 }, { { TEXT("ref"), TEXT("XNH7") } }));            // a letter in front: no number
+			Num.Add(MakeWay(305, TEXT("track"), 29.998, { 79.996, 79.998, 80.000 }, { { TEXT("ref"), TEXT("sh-12") } }));              // any case
+			Num.Add(MakeWay(306, TEXT("service"), 30.002, { 79.996, 79.998, 80.000 }, { { TEXT("ref"), TEXT("MDR 5") } }));
+			Num.Add(MakeWay(307, TEXT("tertiary_link"), 30.006, { 79.996, 79.998, 80.000 }));                                           // a lower class without a number
+			Num.Add(MakeWay(308, TEXT("residential"), 30.010, { 79.996, 79.998, 80.000 }, { { TEXT("ref"), TEXT("5") } }));
+			Num.Add(MakeWay(309, TEXT("secondary"), 30.014, { 79.996, 79.998, 80.000, 80.002, 80.004 }, { { TEXT("ref"), TEXT("I") } }));
+			Num.Add(MakeWay(310, TEXT("secondary"), 30.01402, { 79.994, 79.996, 79.998, 80.000, 80.002, 80.004, 80.006 }, { { TEXT("ref"), TEXT("J") } }));   // on top of 309: both stay
+			Num.Add(MakeWay(311, TEXT("trunk"), 30.018, { 79.996, 79.998, 80.000, 80.002 }, { { TEXT("oneway"), TEXT("yes") }, { TEXT("ref"), TEXT("K") } }));
+			Num.Add(MakeWay(312, TEXT("trunk"), 30.018, { 80.002, 80.000, 79.998, 79.996 }, { { TEXT("oneway"), TEXT("yes") }, { TEXT("ref"), TEXT("K") } }));   // the carriageway against the main direction
+			Num.Add(MakeWay(313, TEXT("path"), 30.022, { 79.996, 79.998 }, { { TEXT("ref"), TEXT("NH1") } }));                            // not a road of ours whatever its ref
+			const FString NumFile = Work / TEXT("roads_numbered.json");
+			T.Check(FFileHelper::SaveStringToFile(WaysJson(Num), *NumFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM), TEXT("the numbered test roads are written"));
+			FHtsRoadBuildOptions O;
+			O.RoadsFile = NumFile; O.TerrainFile = Terrain; O.OutFolder = Work / TEXT("numbered"); O.bNumbered = true; O.bTags = false;
+			FHtsRoadBuilder B;
+			FString Err;
+			T.Check(B.Run(Geo, O, Err), FString::Printf(TEXT("the numbered build runs: %s"), *Err));
+			auto Has = [&B](const TCHAR* Ref) { for (const FHtsBuiltRoad& R : B.Roads) { if (R.Ref == Ref) return true; } return false; };
+			T.Check(B.Roads.Num() == 8 && B.Stats.RoadsDropped == 0, FString::Printf(TEXT("8 numbered roads (NH 109, the link, NH7, sh-12, MDR 5, I, J, K), none dropped, got %d"), B.Roads.Num()));
+			T.Check(Has(TEXT("NH 109")) && Has(TEXT("NH7")) && Has(TEXT("sh-12")) && Has(TEXT("MDR 5")) && Has(TEXT("LINK")), TEXT("class 0-2 ways and lower ways with NH / SH / MDR (any case, not glued to a letter) are in"));
+			T.Check(!Has(TEXT("XNH7")) && !Has(TEXT("5")) && !Has(TEXT("NH1")), TEXT("XNH7, a plain number and a path are out"));
+			T.Check(Has(TEXT("I")) && Has(TEXT("J")), TEXT("two roads on top of each other both stay (no overlap removal)"));
+			int32 Duals = 0;
+			for (const FHtsBuiltRoad& R : B.Roads) Duals += R.bDual ? 1 : 0;
+			T.Check(Has(TEXT("K")) && Duals == 1 && B.Stats.WaysDualDropped == 1, TEXT("the dual carriageway rule is the same: one road of the pair, twice as wide"));
+			T.Check(IFileManager::Get().FileExists(*(O.OutFolder / TEXT("kumaon_roads_numbered.json"))) && !IFileManager::Get().FileExists(*(O.OutFolder / TEXT("kumaon_roads_raw.json"))), TEXT("kumaon_roads_numbered.json is written, no raw network"));
+			FString Text;
+			FFileHelper::LoadFileToString(Text, *(O.OutFolder / TEXT("kumaon_roads_numbered.json")));
+			T.Check(Text.Contains(TEXT("\"uid\": 0,")) && Text.Contains(TEXT("\"uid\": 7,")) && !Text.Contains(TEXT("\"uid\": 8")) && Text.Contains(TEXT("\"surface\": \"asphalt|link\"")) && Text.Contains(TEXT("\"link\": true")) && Text.Contains(TEXT("\"link\": false")) && !Text.Contains(TEXT("needs_switchbacks")) && !Text.Contains(TEXT("max_cut")), TEXT("uid 0 to 7, the link keeps '|link' in its surface and the flag, no cut / fill / switchback keys"));
+			T.Check(Text.Contains(TEXT("\"junctions\": []")) && Text.Contains(TEXT("the numbered-road skeleton, no overlap removal")), TEXT("no pads, the note says what it is"));
+			// without the flag the same file is the ordinary network (the overlap removal drops the road on top of another one)
+			FHtsRoadBuildOptions O2;
+			O2.RoadsFile = NumFile; O2.TerrainFile = Terrain; O2.OutFolder = Work / TEXT("numbered_ordinary"); O2.bTags = false;
+			FHtsRoadBuilder B2;
+			T.Check(B2.Run(Geo, O2, Err) && B2.Roads.Num() > 8 && B2.Stats.RoadsDropped >= 1, TEXT("without the flag every class is built and the overlap removal runs"));
+		}
 	}
 }
 

@@ -142,6 +142,18 @@ namespace HtsRoadBuildImpl
 		return false;
 	}
 
+	/** re.search(r'(?:^|[^A-Z])(NH|SH|MDR)', ref, re.I) of numbered_roads.py: a highway number (NH 7, SH-12, MDR5) not glued to a letter in front. */
+	bool HasHighwayNumber(const FString& Ref)
+	{
+		const FString U = Ref.ToUpper();
+		for (int32 I = 0; I < U.Len(); ++I)
+		{
+			const bool bHead = I == 0 || !(U[I - 1] >= TEXT('A') && U[I - 1] <= TEXT('Z'));
+			if (bHead && (U.Mid(I, 2) == TEXT("NH") || U.Mid(I, 2) == TEXT("SH") || U.Mid(I, 3) == TEXT("MDR"))) return true;
+		}
+		return false;
+	}
+
 	int32 ClassOfHighway(const FString& Highway)
 	{
 		FString Hw = Highway;
@@ -304,6 +316,7 @@ bool FHtsRoadBuilder::Run(const FHtsGeoRef& Geo, const FHtsRoadBuildOptions& Opt
 		const FString Highway = TagText(T, "highway");
 		const int32 Cls = ClassOfHighway(Highway);
 		if (Cls < 0 || !Wanted.Contains(Cls)) continue;
+		if (Options.bNumbered && Cls > 2 && !HasHighwayNumber(TagText(T, "ref"))) continue;
 
 		const rapidjson::Value& G = GeomIt->value;
 		const int32 N = static_cast<int32>(G.Size());
@@ -368,6 +381,7 @@ bool FHtsRoadBuilder::Run(const FHtsGeoRef& Geo, const FHtsRoadBuildOptions& Opt
 			W.Name = !NameEn.IsEmpty() ? NameEn : TagText(T, "name");
 		}
 		W.Surface = TagText(T, "surface");
+		if (Options.bNumbered && Highway.EndsWith(TEXT("_link"), ESearchCase::CaseSensitive)) W.Surface += TEXT("|link");          // keeps slip roads apart from the carriageway in the chain merge
 		W.Lanes = TagText(T, "lanes");
 		W.bTunnel = OneOf(TagText(T, "tunnel"), { TEXT("yes"), TEXT("building_passage"), TEXT("avalanche_protector") });
 		W.bBridge = OneOf(TagText(T, "bridge"), { TEXT("yes"), TEXT("viaduct"), TEXT("movable"), TEXT("covered"), TEXT("aqueduct") });
@@ -652,7 +666,19 @@ bool FHtsRoadBuilder::Run(const FHtsGeoRef& Geo, const FHtsRoadBuildOptions& Opt
 
 	// ---- remove overlaps: priority = class, then length. A road that lies mostly on top of earlier roads is dropped; one that only runs along them for a stretch is cut
 	const double TOverlap = FPlatformTime::Seconds();
-	TArray<int32> Order;
+	TArray<FHtsDroppedRoad> Dropped;
+	if (Options.bNumbered)
+	{
+		Roads = MoveTemp(RoadList);                            // the skeleton keeps every road
+		for (const FHtsBuiltRoad& R : Roads)
+		{
+			double Game = 0.0;
+			for (int32 k = 1; k < R.Pts.Num(); ++k) Game += std::hypot(R.Pts[k].X - R.Pts[k - 1].X, R.Pts[k].Y - R.Pts[k - 1].Y);
+			Stats.Kept[R.Cls]++; Stats.KeptKm[R.Cls] += Game / 1000.0;
+		}
+	}
+	else
+	{	TArray<int32> Order;
 	Order.SetNumUninitialized(RoadList.Num());
 	for (int32 i = 0; i < Order.Num(); ++i) Order[i] = i;
 	std::stable_sort(Order.GetData(), Order.GetData() + Order.Num(), [&](int32 L, int32 R)
@@ -668,7 +694,6 @@ bool FHtsRoadBuilder::Run(const FHtsGeoRef& Geo, const FHtsRoadBuildOptions& Opt
 		NodeRoads.FindOrAdd(FNodeKey{ RoadList[i].KeyB[0], RoadList[i].KeyB[1] }).AddUnique(i);
 	}
 	FOccupancy Occ(Corner, Extent);
-	TArray<FHtsDroppedRoad> Dropped;
 	int64 Fake = 0;
 	TArray<double> D, T;
 	TArray<FVector2d> Q;
@@ -830,6 +855,7 @@ bool FHtsRoadBuilder::Run(const FHtsGeoRef& Geo, const FHtsRoadBuildOptions& Opt
 			Occ.Paint(Sel, R.Width * 0.5 + Spec.Shoulder + GapM[Cls], Rid);
 		}
 	}
+	}                                                                    // (the end of the overlap removal, which the numbered skeleton does not do)
 	Stats.RoadsKept = Roads.Num();
 	Stats.SecondsOverlap = FPlatformTime::Seconds() - TOverlap;
 	for (const FHtsBuiltRoad& R : Roads)
@@ -844,12 +870,19 @@ bool FHtsRoadBuilder::Run(const FHtsGeoRef& Geo, const FHtsRoadBuildOptions& Opt
 	{
 		if (Options.OutFolder.IsEmpty()) { OutError = TEXT("no output folder"); return false; }
 		IFileManager::Get().MakeDirectory(*Options.OutFolder, true);
-		if (!HtsRoadBuildIo::WriteDropped(Options.OutFolder / TEXT("kumaon_roads_dropped.json"), Dropped, OutError)) return false;
-		if (!HtsRoadBuildIo::WriteRawNetwork(Options.OutFolder / TEXT("kumaon_roads_raw.json"), Roads, bTags, StepM, OutError)) return false;
+		if (Options.bNumbered)
+		{
+			if (!HtsRoadBuildIo::WriteNumberedNetwork(Options.OutFolder / TEXT("kumaon_roads_numbered.json"), Roads, StepM, OutError)) return false;
+		}
+		else
+		{
+			if (!HtsRoadBuildIo::WriteDropped(Options.OutFolder / TEXT("kumaon_roads_dropped.json"), Dropped, OutError)) return false;
+			if (!HtsRoadBuildIo::WriteRawNetwork(Options.OutFolder / TEXT("kumaon_roads_raw.json"), Roads, bTags, StepM, OutError)) return false;
+		}
 	}
 	Stats.SecondsWrite = FPlatformTime::Seconds() - TWrite;
 	Stats.SecondsTotal = FPlatformTime::Seconds() - T0;
-	if (Options.bWrite) FFileHelper::SaveStringToFile(Stats.ToString() + TEXT("\n"), *(Options.OutFolder / TEXT("road_build_stats.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	if (Options.bWrite) FFileHelper::SaveStringToFile(Stats.ToString() + TEXT("\n"), *(Options.OutFolder / (Options.bNumbered ? TEXT("road_build_stats_numbered.txt") : TEXT("road_build_stats.txt"))), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("road build: %lld roads written (%.1f s in all)"), Stats.RoadsKept, Stats.SecondsTotal);
 	return true;
 }

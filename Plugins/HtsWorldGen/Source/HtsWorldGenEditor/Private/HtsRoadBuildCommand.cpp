@@ -37,7 +37,7 @@ namespace
 	}
 
 	/**
-	 * -Task=BuildRoadNetwork -Roads=<roads.json> -Terrain=<kumaon_base_z.npy> -Out=<folder> -Regions=<regions.json> -Region=<id> [-NoTags] [-NoRoundaboutOneWay] [-Classes=0,1,2,3,4,5] [-MaxWays=N]
+	 * -Task=BuildRoadNetwork -Roads=<roads.json> -Terrain=<kumaon_base_z.npy> -Out=<folder> -Regions=<regions.json> -Region=<id> [-NoTags] [-Numbered] [-NoRoundaboutOneWay] [-Classes=0,1,2,3,4,5] [-MaxWays=N]
 	 * The road network of the map from its roads (step 2 of the C++ data pipeline, the twin of Tools/roads/network.py): <Out>/kumaon_roads_raw.json, <Out>/kumaon_roads_dropped.json, <Out>/road_build_stats.txt.
 	 * Nothing outside the folder is written. -NoTags builds the network the Python builder builds (no tags, roads of one kind joined whatever their speed or flow).
 	 */
@@ -52,6 +52,8 @@ namespace
 		O.OutFolder = FPaths::ConvertRelativePathToFull(Out);
 		O.bTags = !FParse::Param(*Params, TEXT("NoTags"));
 		O.bRoundaboutOneWay = !FParse::Param(*Params, TEXT("NoRoundaboutOneWay"));
+		O.bNumbered = FParse::Param(*Params, TEXT("Numbered"));                 // the numbered-road skeleton (kumaon_roads_numbered.json, Tools/roads/numbered_roads.py in C++): no tags, no overlap removal
+		if (O.bNumbered) O.bTags = false;
 		FParse::Value(*Params, TEXT("MaxWays="), O.MaxWays);
 		FString Classes;
 		if (FParse::Value(*Params, TEXT("Classes="), Classes, false))

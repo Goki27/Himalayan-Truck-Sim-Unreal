@@ -83,6 +83,51 @@ bool HtsRoadBuildIo::WriteRawNetwork(const FString& File, const TArray<FHtsBuilt
 	return WriteChunks(File, Chunks, OutError);
 }
 
+bool HtsRoadBuildIo::WriteNumberedNetwork(const FString& File, const TArray<FHtsBuiltRoad>& Roads, double StepM, FString& OutError)
+{
+	TArray<TArray<char>> Chunks;
+	Chunks.SetNum(2);
+	TArray<char>& B = Chunks[0];
+	Put(B, "{\"roads\": [\n");
+	for (int32 ri = 0; ri < Roads.Num(); ++ri)
+	{
+		const FHtsBuiltRoad& R = Roads[ri];
+		Put(B, ri == 0 ? "" : ",\n");
+		Put(B, "{\"uid\": "); PutInt(B, ri);
+		Put(B, ", \"cls\": "); PutInt(B, R.Cls);
+		Put(B, ", \"ref\": "); PutString(B, R.Ref);
+		Put(B, ", \"name\": "); PutString(B, R.Name);
+		Put(B, ", \"dual\": "); PutBool(B, R.bDual);
+		Put(B, ", \"width\": "); PutDouble(B, R.Width, 2);
+		Put(B, ", \"real_m\": "); PutRounded(B, R.RealM, 1);
+		Put(B, ", \"a\": "); PutKey(B, R.KeyA);
+		Put(B, ", \"b\": "); PutKey(B, R.KeyB);
+		Put(B, ", \"surface\": "); PutString(B, R.Surface);
+		Put(B, ", \"lanes\": "); PutString(B, R.Lanes);
+		Put(B, ", \"tunnel\": "); PutBool(B, R.bTunnel);
+		Put(B, ", \"bridge\": "); PutBool(B, R.bBridge);
+		Put(B, ", \"roundabout\": "); PutBool(B, R.bRoundabout);
+		Put(B, ", \"tracktype\": "); PutString(B, R.TrackType);
+		Put(B, ", \"smoothness\": "); PutString(B, R.Smoothness);
+		Put(B, ", \"link\": "); PutBool(B, R.Surface.EndsWith(TEXT("|link"), ESearchCase::CaseSensitive));
+		Put(B, ", \"pts\": [");
+		for (int32 k = 0; k < R.Pts.Num(); ++k)
+		{
+			Put(B, k == 0 ? "[" : ", [");
+			PutRounded(B, R.Pts[k].X, 2); Put(B, ", ");
+			PutRounded(B, R.Pts[k].Y, 2); Put(B, ", ");
+			PutRounded(B, R.Pts[k].Z, 2);
+			Put(B, "]");
+		}
+		Put(B, "]}");
+	}
+	TArray<char>& Tail = Chunks[1];
+	Put(Tail, "], \"junctions\": [], \"step_m\": ");
+	PutDouble(Tail, StepM, 2);
+	Put(Tail, ", \"note\": \"game metres; x east, y south, z road surface; the numbered-road skeleton, no overlap removal\"}");
+	return WriteChunks(File, Chunks, OutError);
+}
+
 bool HtsRoadBuildIo::WriteDropped(const FString& File, const TArray<FHtsDroppedRoad>& Dropped, FString& OutError)
 {
 	TArray<TArray<char>> Chunks;

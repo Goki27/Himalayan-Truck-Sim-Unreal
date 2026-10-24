@@ -1,4 +1,5 @@
 #include "HtsOsmExtract.h"
+#include "HtsOsmLayerExtract.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
 #include "HtsWorldGenSettings.h"
@@ -24,7 +25,7 @@ namespace
 	}
 
 	/**
-	 * -Task=ExtractOsm -Pbf=<a.osm.pbf,b.osm.pbf,...> -Bbox=<south,west,north,east> -Out=<folder> [-MaxBlobs=N] [-NoControls] [-NoRoads]
+	 * -Task=ExtractOsm (-Pbf=<a.osm.pbf,b.osm.pbf,...> -Bbox=<south,west,north,east> | -Regions=<regions.json> -Region=<id> -PbfFolder=<folder of the .osm.pbf files>) -Out=<folder> [-MaxBlobs=N] [-NoControls] [-NoRoads]
 	 * Cuts the roads and the traffic control nodes of the box out of the .osm.pbf files (the road and control part of Tools/osm/pbf_extract.py, in C++): <Out>/roads.json, <Out>/controls.json, <Out>/extract_stats.txt.
 	 * The folder is the one named; nothing outside it is written, so the files of the Python extractor stay as they are. -MaxBlobs=N reads only the first N blocks of each file (a test).
 	 */
@@ -34,10 +35,22 @@ namespace
 		FString Pbf, Out;
 		FParse::Value(*Params, TEXT("Pbf="), Pbf, false);          // false: the value holds commas
 		FParse::Value(*Params, TEXT("Out="), Out);
-		Pbf.ParseIntoArray(O.PbfFiles, TEXT(","));
-		if (O.PbfFiles.Num() == 0 || Out.IsEmpty() || !ParseBox(Params, O.South, O.West, O.North, O.East))
+		FString RegionsFile, Region, PbfFolder;
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		FParse::Value(*Params, TEXT("PbfFolder="), PbfFolder);
+		if (!RegionsFile.IsEmpty() && !Region.IsEmpty() && !PbfFolder.IsEmpty())                 // the files and the box of a region of regions.json; -Pbf and -Bbox still override them
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("extract osm: -Pbf=<files>, -Bbox=<south,west,north,east> and -Out=<folder> are needed"));
+			FHtsOsmLayerOptions R;
+			FString RegionError;
+			if (!FHtsOsmLayerExtractor::LoadRegion(RegionsFile, Region, PbfFolder, R, RegionError)) { UE_LOG(LogHtsWorldGen, Error, TEXT("extract osm: %s"), *RegionError); return 3; }
+			O.PbfFiles = R.PbfFiles; O.South = R.South; O.West = R.West; O.North = R.North; O.East = R.East;
+		}
+		if (!Pbf.IsEmpty()) { O.PbfFiles.Reset(); Pbf.ParseIntoArray(O.PbfFiles, TEXT(",")); }
+		const bool bBox = ParseBox(Params, O.South, O.West, O.North, O.East) || (!RegionsFile.IsEmpty() && !Region.IsEmpty() && !PbfFolder.IsEmpty());
+		if (O.PbfFiles.Num() == 0 || Out.IsEmpty() || !bBox)
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("extract osm: -Pbf=<files>, -Bbox=<south,west,north,east> (or -Regions, -Region, -PbfFolder) and -Out=<folder> are needed"));
 			return 2;
 		}
 		FParse::Value(*Params, TEXT("MaxBlobs="), O.MaxBlobs);

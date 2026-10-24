@@ -65,6 +65,7 @@ struct HTSWORLDGENCORE_API FHtsRoadBuildOptions
 	FString OutFolder;                    // kumaon_roads_raw.json, kumaon_roads_dropped.json, road_build_stats.txt
 	TArray<int32> Classes = { 0, 1, 2, 3, 4, 5 };
 	bool bTags = true;                    // carry the tags, and keep roads apart where the flow, the posted speed or the access differs
+	bool bNumbered = false;                // the numbered-road skeleton (Tools/roads/numbered_roads.py): every way of class 0-2 and every lower way whose ref holds NH / SH / MDR, links marked '|link' in the surface, no overlap removal, no tags; written as kumaon_roads_numbered.json with a uid
 	bool bRoundaboutOneWay = true;        // a way tagged junction=roundabout without a oneway tag is one-way along its points (OpenStreetMap rule)
 	int32 MaxWays = 0;                    // test: only the first N ways of the file
 	bool bWrite = true;
