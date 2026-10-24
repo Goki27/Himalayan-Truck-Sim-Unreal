@@ -1,5 +1,32 @@
 # Smart driving AI: what "smart" means here, and what the core already does (2026-10-24)
 
+## Producer follow-up, continued: "keep working, D45, a general stuck watchdog, a soak test, player reaction, perf, multi-lane" (2026-10-24, still later)
+Worked in the order given. Full detail and numbers in DECISIONS.md; summary here against this file's own checklist below.
+- **D45 (item 1 of 6)**: fixed. Used the exact fuzzer repro (seed 20261021, `ObstacleRound` round 39) as the failing
+  test first, confirmed red, root-caused (a trailing Follow-state vehicle's own lateral target was unprotected
+  against a lead mid-swing around the same obstacle), fixed with a one-line condition change, stress-tested at 8x
+  scale across 8 seeds with zero failures. Updates `## 3` below from "one open bug (D45)" to closed.
+- **General stuck watchdog (item 2 of 6)**: one real bug found and fixed (the `PhaseThrough`/jam-phantom escape hatch
+  could end early before actually reaching whoever it was meant to get past); a second, deeper one found and
+  root-caused but **not fixed tonight** — D47 in DECISIONS.md, a MeetingDirector verdict that can leave a yielder
+  with no real stop line on an exceptionally narrow stretch. Regression test gated off by default
+  (`D47_Fuzz_..., --set run=1`) so the suite stays green over this known, open issue, same as D45 stood before today.
+- **2h soak test at 3 densities (item 3 of 6)**: fin7 not ready, used fin4 (the named fallback). Light 100 veh: 8
+  contacts/1.79 m deepest; medium 300: 20/1.90 m; heavy 600: 103/2.50 m; 0 vehicles stuck over 100 s at any density;
+  speed vs. limit consistent across densities (~6-7 vs ~9.3-10.5 m/s open road, ~4.2-4.3 vs ~4.8 m/s in junctions);
+  compute 0.2-2.0 ms/step scaling with vehicle count. **Open finding**: contacts grow faster than linearly with
+  density and most are a recurring pattern — two vehicles on *different connector paths at the same junction*
+  colliding, a plausible junction/connector-path sibling of the D44/D45 bug class, not root-caused tonight (see
+  DECISIONS.md for exact repro coordinates).
+- **Player reaction (item 4 of 6)**: done. Horn and headlight flash both trigger the existing "make room" courtesy
+  behaviour; hazards shorten how long a driver waits behind a slow (not stopped) player before trying to pass.
+  "Slow player blocking a lane" needed no new code — already covered by the existing Follow/TryOvertake path, not
+  player-specific. Updates `## 5` below.
+- **Real apples-to-apples performance (item 5 of 6)**: see `## 8` below.
+- **Multi-lane overtaking (item 6 of 6)**: checked the real graph first, as asked. 1,108 of 29,345 roads (3.8 %)
+  genuinely carry 2 lanes in one direction (none 3+) — a real, if minority, case, not a tagging artefact. Not
+  attempted tonight: same conclusion as the entry below, now with the actual scale measured.
+
 ## Producer follow-up: "make the traffic AI fully advanced and the best" (2026-10-24, later)
 Broader than the mandate below: per-vehicle-type/personality temperament, India-specific behaviour (already largely
 covered below), reaction to the player, queues/recovery (covered below), time-of-day/weather. Status:
@@ -7,12 +34,12 @@ covered below), reaction to the player, queues/recovery (covered below), time-of
   vehicles careful, ordinary cars/taxis more often rash. Tested, TDD red/green confirmed.
 - **Uphill priority at narrow passes/hairpins**: the rule already existed (`ShouldYield`, on by default) but had zero
   test coverage — added tonight, TDD red/green confirmed, `ShouldYield` made public for direct unit testing.
-- **Player reaction** (flash lights, horn at a slow truck, give way when the player signals): honking and courtesy
-  already covered below. Horn-at-a-slow-truck already exists. "Flash lights" and "give way when the player signals"
-  (an indicator/turn-signal read from the player specifically) do **not** exist — confirmed nothing on a perceived
-  `Body` carries any signal/indicator state at all, only `bIsPlayer`/`bPlayerHonking`. Not attempted: this needs
-  either new core plumbing plus the engine side reading the real player's control state (indicator lever, headlight
-  flash), which is actor/input-level work this session cannot verify without a running PIE session.
+- **Player reaction** (flash lights, horn at a slow truck, give way when the player signals): **done, later the same
+  night** — see the "continued" section above and DECISIONS.md. `bPlayerHeadlightFlash` and `bPlayerHazards` added
+  alongside the existing `bPlayerHonking`, wired into the existing courtesy/overtake-trigger logic, TDD-tested. The
+  game-side half of the interface (reading the player vehicle's real horn/flash/hazard state into these fields each
+  tick) is still the driving-vehicles session's side to wire up — this session can verify the core reaction headless,
+  not the real input plumbing.
 - **Weather (fog slows, as named)**: done tonight (see DECISIONS.md) — `bFog`/`FogVisibilityM`, following `bNight`'s
   exact pattern: a flat caution factor plus capping the existing Sight-based stopping-distance speed term. TDD
   red/green confirmed. At the same readiness level `bNight` already was: neither is actually turned on from the game
@@ -21,7 +48,9 @@ covered below), reaction to the player, queues/recovery (covered below), time-of
 - **Multi-lane same-direction overtaking**: `GraphRoad::LanesFwd`/`LanesBwd` exist as data but the driver model never
   reads them — lateral behaviour is unconditionally "one lane each way, borrow the oncoming lane to pass" regardless
   of a road's recorded lane count. A real gap, but a materially bigger and riskier change than anything else on this
-  list (it would touch `LaneCentre`/`TryOvertake`'s whole lateral model) — not attempted tonight.
+  list (it would touch `LaneCentre`/`TryOvertake`'s whole lateral model) — not attempted tonight. Checked the real
+  graph later the same night (see the "continued" section above): 1,108 of 29,345 roads (3.8 %) really do carry 2
+  lanes one way, so this is not a hypothetical gap, just still not this session's to build yet.
 - **Leftover traffic actors in the level**: not part of the mandate itself, but found via a real editor log the same
   night — see DECISIONS.md. Code was already correct (RF_Transient everywhere, the sweep works, now has a test); the
   stale saved actor itself needs removing through the editor, which is level content, not plugin code.
@@ -51,15 +80,14 @@ vehicles crawl, `Driver_HeavyVehiclesHoldALowGearDownASteepHill`), `Driver_Slows
 `Driver_ClimbSpeedFollowsPowerToWeight`, `Driver_SingleLaneCapsTheSpeed`, `Driver_NightAndMudSlowThingsDown`. This is
 the most mature of the eight points. No open work identified here beyond keeping it green.
 
-## 3. Lane-keeping and overtaking (2-lane roads only, clear-oncoming rule, indicator) — **partial, one open bug (D45)**
+## 3. Lane-keeping and overtaking (2-lane roads only, clear-oncoming rule, indicator) — **done (D45 fixed); multi-lane confirmed a real, minority gap**
 `TryOvertake`/`OvertakeUpdate` exist, gated by sight distance and road width
 (`Driver_DoesNotOvertakeOnANarrowRoadOrWithoutSight`, `Driver_RashDriverOvertakesASlowRollerOnAWideClearRoad`,
-`Driver_CarefulDriverWaitsMuchLongerBeforeOvertaking`); `Indicator` is a real field. **D45 (open, logged in
-DECISIONS.md):** `OvertakeUpdate`'s swing-out line (`DTarget = Passing.D + Dir * (Passing.HalfWidth + HalfWidth() +
-0.7)`) is computed from the one vehicle being passed only, with no check against any other nearby same-direction body
-— the same class of bug D44 was, in a different function. Repro: seed 20261021, round 39 of
-`World_ObstaclesFuzz_...`, a truck swings onto an Auto-rickshaw it never looked at. **First item of this work**, since
-it is already root-caused.
+`Driver_CarefulDriverWaitsMuchLongerBeforeOvertaking`); `Indicator` is a real field. **D45: fixed** (see the
+"continued" section above and DECISIONS.md) — the real mechanism was not `OvertakeUpdate`'s own swing-out line (that
+theory, from the original log, did not survive tracing the real repro) but a trailing Follow-state vehicle's own
+lateral target left unprotected against a lead mid-swing; fixed, stress-tested at scale. Multi-lane same-direction
+overtaking remains **open, not attempted**, now confirmed a real (3.8 % of roads), not hypothetical, gap.
 
 ## 4. Priority / yielding at junctions and roundabouts, no deadlock — **done tonight (lateral), solid otherwise**
 `HtsJunction`'s rank/FCFS/zones/ghosts/signals/stop-signs/keep-clear logic is extensively tested
@@ -68,7 +96,7 @@ was lateral positioning, not priority logic — the junction control itself was 
 deadlock is currently known; the mandate's explicit callout ("the D44 contact case must be fixed by the rule, not by
 deleting a car") is satisfied — the rule now checks the lead's real body before steering there.
 
-## 5. Reaction to the player's truck — **done tonight (found and fixed a severe bug: D46)**
+## 5. Reaction to the player's truck — **done (D46 severe-bug fix, plus headlight flash / hazards added later the same night)**
 Player-aware behavior exists in several places: the hairpin yield rule treats the player's truck as "big" like a bus
 (`bBigOther = Onc.bIsPlayer || Onc.HalfLen > 3.0`), `Driver_CourtesyMakesRoomWhenThePlayerHonksBehind`, and
 `Driver_HonksBeforeABlindBendAndTheBudgetCanSilenceIt`. Wrote the two tests this audit flagged as missing:
@@ -85,7 +113,7 @@ Player-aware behavior exists in several places: the hairpin yield rule treats th
   away" was actually a stationary obstacle the AI was correctly braking for. Rewritten to drive the player's `S`
   forward each tick; passes cleanly.
 
-## 6. Stopping for a blocked road; recovery when stuck — **done (corrected: this audit first called it partial, wrongly)**
+## 6. Stopping for a blocked road; recovery when stuck — **done off-screen/when not near the player; D47 (new, open) when a deadlock happens right in front of him**
 `RoadClosure` (built this session, `TrafficWorld`) handles a closed road; `DriverState::Reverse` and
 `YieldToSpot`/`YieldWait` handle being boxed in on a narrow road; `JunctionProperty_ANeverMovingJunctionStillLetsSomebodyGoWithinTheLongestPatience`
 proves the junction-control layer breaks a universal jam within its patience window. **Already covers the mandate's
