@@ -705,6 +705,20 @@ namespace HtsVeh
 			if (Vs > 0.1) ForceSum += V * (-0.5 * AirRho * S.DragArea * Vs);
 		}
 
+		// the wind: the air that moves past the body is the body speed minus the wind. The isotropic drag above stays as it was (no wind = the same numbers as before); with wind the change of the anisotropic force
+		// (the drag area along the body, the side drag area across it, 0.5 rho A |u| u) is added, at the height of the centre of the side area: a gale on a pass pushes a truck and rolls it about its roll axis
+		// shortcut: the wind is horizontal and the same over the whole body, the side force has no yaw-angle dependence (a box has a peak at 30 degrees), upgrade when a wind field exists in the game
+		if (S.SideDragArea > 0.0 && In.Wind.SizeSq() > 1e-9)
+		{
+			auto Aero = [&](const V3& U)
+			{
+				const double Uf = Dot(U, Fwd), Us = Dot(U, Right);
+				return (Fwd * (S.DragArea * Uf) + Right * (S.SideDragArea * Us)) * (-0.5 * AirRho * std::sqrt(Uf * Uf + Us * Us));
+			};
+			const V3 Delta = Aero(V - In.Wind) - Aero(V);
+			AddForceAt(Delta, Xm + R.Rotate(V3(LayoutCog.X, 0.0, S.SideAreaHeight)));
+		}
+
 		// the launch guard: whatever pushed the body up (a contact the shapes resolved, a ray on a ledge), a truck with wheels on the ground does not leave it faster than LaunchSpeedCap
 		if (S.bImpactGuard && Grounded > 0)
 		{

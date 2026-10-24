@@ -66,6 +66,7 @@ namespace HtsVeh
 			Trailer.In.Brake = Tractor.In.Brake;                // the brake line: the trailer gets the tractor's pedal
 			Trailer.In.bParkingBrake = Tractor.In.bParkingBrake;
 			Trailer.In.Throttle = 0.0;
+			Trailer.In.Wind = Tractor.In.Wind;                  // the same air over both
 			Tractor.StepVelocities();
 			Trailer.StepVelocities();
 			SolveJoint();

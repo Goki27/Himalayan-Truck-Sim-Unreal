@@ -35,6 +35,8 @@ namespace HtsVeh
 		// tyres
 		double TyreGrip = 0.8, LoadSensitivity = 0.1, SlipB = 10.0, SlipC = 1.6, RollingResistance = 0.008, DragArea = 8.5;
 		double RollingSpeedGain = 0.5;    // the rolling resistance grows with the rim speed v by 1 + gain x (v / 25 m/s)^2 (the tyre heats: about +40 % between 0 and 90 km/h)
+		double SideDragArea = 0.0;        // m^2, Cy x side area (a flatbed with cab about 16, a 13.6 m box 46): the crosswind pushes the body with 0.5 rho SideDragArea v^2; 0 = no crosswind effect
+		double SideAreaHeight = 1.8;      // m, height of the centre of the side area above the ground (the lever of the wind about the roll axis)
 		// engine
 		double PeakTorqueNm = 2305.0, Horsepower = 475.0;
 		bool bTurbo = true;
@@ -126,6 +128,7 @@ namespace HtsVeh
 		bool bStarter = false;        // the starter motor turns the stopped engine to about half the idle (no fuel yet: the cranking before the engine catches)
 		bool bIgnition = true;        // false: the fuel is cut and the idle governor is off, the engine runs down and stops; true again: the starter turns it to idle (slip driveline)
 		double AltitudeM = 0.0;       // real altitude above sea level, m: the thin air derates the engine and thins the drag
+		V3 Wind;                      // the wind over the road, world m/s (a gust on a pass): the relative air speed of the body, with Spec::SideDragArea
 	};
 
 	struct WheelOut

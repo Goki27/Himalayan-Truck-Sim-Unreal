@@ -116,6 +116,8 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Drag coefficient x frontal area, m2."))
 	float DragArea = 8.5f;
+	UPROPERTY(EditAnywhere, Category = "Aero", meta = (ClampMin = "0", ToolTip = "Cy x side area in m2 (a flatbed with cab about 16, a 13.6 m box about 46): the crosswind pushes with 0.5 rho x this x v2. 0 = derived from the body and cab boxes (1.2 x their side areas)."))
+	float SideDragArea = 0.f;
 
 	// ---------------------------------------------------------------- engine (Unity TruckSpec / TruckDef)
 	UPROPERTY(EditAnywhere, Category = "Engine")

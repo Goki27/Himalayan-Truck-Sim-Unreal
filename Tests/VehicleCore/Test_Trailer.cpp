@@ -316,3 +316,32 @@ HTS_TEST(Trailer_Break_Reverse_Reset_And_Garbage)
 		HTS_CHECK(Fin(A.Trailer.Veh->Output().BrakeTempMax));
 	}
 }
+
+HTS_TEST(Trailer_Crosswind_Overturns_An_Empty_Box_Before_A_Loaded_One)
+{
+	// a gale on a pass: an empty 13.6 m box trailer (7.4 t, 46 m2 of side drag area at 2.7 m) is overturned by a crosswind of 25-30 m/s (accident analyses of empty trailers on bridges and passes, from memory, not
+	// confirmed by a search; (derived) tipping about the wheels: F h = m g half track -> 28 m/s); loaded with 24 t it stands far longer. The lorry stands with the parking brake on, the wind rises by 1 m/s per second.
+	Terrain G = FlatGround();
+	for (const double CargoT : { 0.0, 24.0 })
+	{
+		Artic A;
+		A.Init(G, 0.0, 0.0, 0.0, CargoT);
+		A.Tractor.In.bParkingBrake = true;
+		A.Run(3.0);                                              // settle on the springs first
+		double TipAt = -1.0;
+		for (int I = 0; I < 120 * 70 && TipAt < 0.0; ++I)
+		{
+			const double Wind = I / 120.0;
+			A.Tractor.In.Wind = V3(0.0, Wind, 0.0);                    // blowing towards +y, onto the right side of the lorry
+			A.Step();
+			double Sa = 0.0, Sb = 0.0;
+			const auto& W = A.Trailer.Veh->Output().Wheels;
+			for (size_t K = 0; K < W.size(); ++K) (K % 2 == 0 ? Sa : Sb) += W[K].Load;
+			if (std::min(Sa, Sb) < 0.03 * A.Trailer.MassKg * Gravity * 0.25) TipAt = Wind;
+			if (std::fabs(A.Trailer.RollDeg()) > 25.0) TipAt = Wind;
+		}
+		std::printf("    %.0f t cargo: the windward side of the trailer lifts at a crosswind of %.1f m/s\n", CargoT, TipAt);
+		if (CargoT == 0.0) HTS_BAND("empty box trailer: crosswind that lifts a wheel side (m/s)", TipAt, 20.0, 35.0);
+		else HTS_BAND("loaded trailer (24 t): crosswind that lifts a wheel side (m/s)", TipAt < 0.0 ? 99.0 : TipAt, 35.0, 120.0);
+	}
+}

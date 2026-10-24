@@ -53,6 +53,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck", meta = (ClampMin = "1", ToolTip = "Vertical compression of the map (Data/Regions/regions.json v_scale): the real altitude is the game height times this. It sets the thin-air power loss."))
 	float AltitudeScale = 10.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck", meta = (ToolTip = "The wind over the road in world m/s (the weather sets it; a gale on a pass is 25 m/s): it pushes the truck sideways through its side drag area and changes the drag."))
+	FVector WindMs = FVector::ZeroVector;
+
 	UPROPERTY(VisibleAnywhere, Category = "Truck")
 	TObjectPtr<UBoxComponent> Hull;           // root, simulating
 

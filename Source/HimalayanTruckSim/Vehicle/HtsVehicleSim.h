@@ -29,6 +29,7 @@ struct FHtsDriverInput
 	bool bInterAxleLock = false;   // locks the differential between the driven axles (slip driveline)
 	bool bIgnition = true;         // false: the engine runs down and stops (slip driveline); true: the fuel is on and the idle governor holds the engine
 	float AltitudeM = 0.f;         // real altitude above sea level (game height x the vertical scale of the map): the thin air derates the engine
+	FVector Wind = FVector::ZeroVector;   // the wind over the road, world m/s (the weather sets it): the relative air speed of the body, the crosswind
 	bool bStarter = false;         // the starter motor cranks the stopped engine (no fuel yet)
 };
 

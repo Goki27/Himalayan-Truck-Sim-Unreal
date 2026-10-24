@@ -108,6 +108,7 @@ namespace HtsVeh
 		S.UpshiftRpm = 1700.0; S.UpshiftRpmLight = 1350.0; S.DownshiftRpm = 1050.0; S.ClutchEngageRpm = 900.0; S.StartGear = 2; S.GovernorKmh = 80.0;
 		S.MaxBrakeDecelG = 0.43; S.BrakeApplyTime = 0.45; S.bABS = false; S.ParkingBrakeG = 0.3; S.EngineBrakeLevels = 3; S.ExhaustBrakeTorqueFraction = 0.75;
 		S.BrakeRefMass = 9100.0;
+		S.SideDragArea = 1.2 * (8.3 * 0.7 + 4.0 * 2.3); S.SideAreaHeight = 1.9;
 		S.SteerWheelbase = S.Axles[0].X - 0.5 * (S.Axles[1].X + S.Axles[2].X);
 		S.bSlipDriveline = bSlip;
 		S.bHillStartAssist = bSlip;
@@ -125,6 +126,7 @@ namespace HtsVeh
 		S.TyreGrip = 0.8; S.RollingResistance = 0.007; S.DragArea = 2.0;
 		S.MaxBrakeDecelG = 0.45; S.BrakeApplyTime = 0.6; S.ParkingBrakeG = 0.3;
 		S.BrakeRefMass = 31400.0;
+		S.SideDragArea = 1.2 * 13.8 * 2.8; S.SideAreaHeight = 1.26 + 1.4;
 		S.Kingpin = V3(0.0, 0.0, 1.26);
 		S.SteerWheelbase = 5.0;
 		S.bSlipDriveline = false;

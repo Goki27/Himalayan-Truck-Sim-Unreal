@@ -30,6 +30,12 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	for (float R : In.GearRatios) S.GearRatios.push_back(R);
 	S.TyreGrip = In.TyreGrip; S.LoadSensitivity = In.LoadSensitivity; S.SlipB = In.SlipB; S.SlipC = In.SlipC;
 	S.RollingResistance = In.RollingResistance; S.DragArea = In.DragArea;
+	{
+		// the side area for the crosswind: the box sides of the body and the cab (metres), 1.2 for the shape
+		const double A1 = In.BodyBoxSize.X * In.BodyBoxSize.Z, A2 = In.CabBoxSize.X * In.CabBoxSize.Z;
+		S.SideDragArea = In.SideDragArea > 0.f ? In.SideDragArea : 1.2 * (A1 + A2);
+		S.SideAreaHeight = (A1 + A2) > 0.0 ? (A1 * In.BodyBoxCentre.Z + A2 * In.CabBoxCentre.Z) / (A1 + A2) : 1.8;
+	}
 	S.PeakTorqueNm = In.PeakTorqueNm; S.Horsepower = In.Horsepower; S.bTurbo = In.bTurbo;
 	S.IdleRpm = In.IdleRpm; S.PeakTorqueRpm = In.PeakTorqueRpm; S.RatedRpm = In.RatedRpm; S.RedlineRpm = In.RedlineRpm;
 	S.IdleTorqueFraction = In.IdleTorqueFraction; S.FrictionTorqueFraction = In.FrictionTorqueFraction;
@@ -147,7 +153,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic;
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
-		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM;
+		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM; In.Wind = ToV3(Input.Wind);
 		bTeleported = bTeleportPending; bTeleportPending = false; TeleSpeed = TeleportSpeed;
 		Input.ShiftRequest = 0;
 		Input.ForceGear = INT32_MIN;

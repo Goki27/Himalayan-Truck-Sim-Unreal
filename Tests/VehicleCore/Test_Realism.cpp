@@ -631,3 +631,31 @@ HTS_TEST(Realism_Understeer)
 		}
 	}
 }
+
+HTS_TEST(Realism_Crosswind_Force)
+{
+	// a crosswind pushes with 0.5 rho Cy A v^2: the flatbed with cab (Cy x A = 16 m2) at 25 m/s (a gale on a pass, 90 km/h) gets 6.2 kN sideways, at the height of the side area (a rolling moment about the centre of
+	// mass); no wind, no side force; a headwind adds to the drag. Measured on a body in the air (no ground under it) so that no tyre force hides the push.
+	const Truck T0 = MakeTruck(false);
+	Truck T = T0;
+	T.S.SideDragArea = 1.2 * (6.6 * 1.1 + 3.1 * 2.0);
+	T.S.SideAreaHeight = 1.8;
+	Terrain G = FlatGround();
+	G.Height = [](double, double) { return -100.0; };
+	Rig R;
+	Init(R, T, G);
+	R.B.Origin = V3(0.0, 0.0, 20.0); R.UpdateCom();
+	R.In.bParkingBrake = false;
+	const double Expect = 0.5 * 1.225 * T.S.SideDragArea * 625.0;
+	R.In.Wind = V3(0.0, 25.0, 0.0);
+	const ForceTorque Side = R.Veh->Step(R.B, R.In, G.AsFn(), R.Dt);
+	HTS_BAND("crosswind 25 m/s from the left: sideways force (kN)", Side.Force.Y * 1e-3, 0.85 * Expect * 1e-3, 1.15 * Expect * 1e-3);
+	HTS_BAND("  rolling moment about the centre of mass / force x arm (side area height - cog height; a force to the right above the cog rolls the body to the left: negative about +x)", -Side.Torque.X / (Side.Force.Y * (1.8 - R.CogLocal.Z)), 0.8, 1.2);
+	R.In.Wind = V3();
+	const ForceTorque Calm = R.Veh->Step(R.B, R.In, G.AsFn(), R.Dt);
+	HTS_CHECK_MSG(std::fabs(Calm.Force.Y) < 1.0 && std::fabs(Calm.Torque.X) < 1.0, "no wind, no side force");
+	// a 10 m/s headwind on a truck standing still pushes it back with the drag area
+	R.In.Wind = V3(-10.0, 0.0, 0.0);
+	const ForceTorque Head = R.Veh->Step(R.B, R.In, G.AsFn(), R.Dt);
+	HTS_BAND("headwind 10 m/s on a standing truck: force pushing it back (kN), from the drag area", -Head.Force.X * 1e-3, 0.85 * 0.5 * 1.225 * T.S.DragArea * 100.0 * 1e-3, 1.15 * 0.5 * 1.225 * T.S.DragArea * 100.0 * 1e-3);
+}
