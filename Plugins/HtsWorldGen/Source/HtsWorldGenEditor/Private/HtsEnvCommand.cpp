@@ -1,3 +1,4 @@
+#include "HtsBuildingInputFiles.h"
 #include "HtsCarver.h"
 #include "HtsEnvGen.h"
 #include "HtsRoadBuild.h"
@@ -421,6 +422,42 @@ namespace
 	}
 
 	/**
+	 * -Task=BuildBuildingInputs -Places=<kumaon_places.json> -Buildings=<buildings.npz> -Pois=<pois.json> -Out=<Data/Regions/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=) [-Kits=<building_kits.json to copy>]
+	 * The inputs of the buildings stage (building_places.json with the counts of mapped buildings and shops around every place, building_pois.json, the kit table); replaces
+	 * Tools/kumaon/export_building_inputs.py. The frame of the map has to be given.
+	 */
+	int32 BuildBuildingInputsMain(const FString& Params)
+	{
+		FString Places, Buildings, Pois, Out, Kits, RegionsFile, Region;
+		double Lat0 = 0.0, Lon0 = 0.0;
+		FParse::Value(*Params, TEXT("Places="), Places);
+		FParse::Value(*Params, TEXT("Buildings="), Buildings);
+		FParse::Value(*Params, TEXT("Pois="), Pois);
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Kits="), Kits);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		const bool bFrame = FParse::Value(*Params, TEXT("Lat0="), Lat0) && FParse::Value(*Params, TEXT("Lon0="), Lon0);
+		if (Places.IsEmpty() || Buildings.IsEmpty() || Pois.IsEmpty() || Out.IsEmpty() || (!bFrame && (RegionsFile.IsEmpty() || Region.IsEmpty())))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildBuildingInputs -Places=<kumaon_places.json> -Buildings=<buildings.npz> -Pois=<pois.json> -Out=<folder> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=) [-Kits=<kit table>]"));
+			return 2;
+		}
+		FString Err;
+		FHtsGeoRef Geo;
+		if (bFrame) { Geo.Lat0 = Lat0; Geo.Lon0 = Lon0; }
+		else if (!HtsRoadBuild::LoadRegionCentre(RegionsFile, Region, Geo.Lat0, Geo.Lon0, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("building inputs: %s"), *Err); return 3; }
+		Geo.Update();
+		FString Report;
+		const bool bOk = FHtsBuildingInputFiles::Build(Places, Buildings, Pois, Kits, Geo, Out, Report, Err);
+		TArray<FString> Lines;
+		Report.ParseIntoArrayLines(Lines);
+		for (const FString& L : Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("building inputs: %s"), *L);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("building inputs: %s"), *Err); return 4; }
+		return 0;
+	}
+
+	/**
 	 * -Task=BuildLandmarks -Landmarks=<Data/Regions/region/landmarks.json> -Roads=<kumaon_roads_prepared.json> -Base=<kumaon_base_z.npy> -Out=<Data/Generated/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=)
 	 * landmark_sites.json, landmark_models.json and landmark_placements.json (what build_landmark_sites.py and place_landmarks.py wrote). Run it again after the roads changed: the terrace of a landmark must not cover a road.
 	 */
@@ -537,6 +574,7 @@ namespace
 	FHtsCommandRegistrar GLandmarkAudit(TEXT("LandmarkAudit"), &LandmarkAuditMain);
 	FHtsCommandRegistrar GBuildWater(TEXT("BuildWater"), &BuildWaterMain);
 	FHtsCommandRegistrar GBuildHeightmap(TEXT("BuildHeightmap"), &BuildHeightmapMain);
+	FHtsCommandRegistrar GBuildBuildingInputs(TEXT("BuildBuildingInputs"), &BuildBuildingInputsMain);
 	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
 	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);
 }

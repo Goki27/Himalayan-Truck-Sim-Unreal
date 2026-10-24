@@ -15,7 +15,7 @@ mkdir -p $L
 cd $PB || exit 1
 export HTS_REGION=$R
 PY="python -X utf8 -u -I"
-ORDER="heightmap extract_roads network route finalize extract_other water bridges places structures validate"
+ORDER="heightmap extract_roads network route finalize extract_other water bridges places building_inputs structures validate"
 GO=0
 [[ " $ORDER " == *" $FROM "* ]] || { echo "unknown stage $FROM"; exit 2; }
 
@@ -39,9 +39,10 @@ stage network        cpp "-Task=BuildRoadNetwork -Roads=$P/Data/Raw/osm/$R/roads
 stage route          $PY Tools/kumaon/route_roads.py --workers 16 --budget-min 30
 stage finalize       $PY Tools/kumaon/finalize_roads.py
 stage extract_other  $PY Tools/osm/pbf_extract.py --region $R --no-roads
-stage water          bash -c "$PY Tools/kumaon/build_rivers.py && $PY Tools/kumaon/build_lakes.py"
+stage water          cpp "-Task=BuildWater -Raw=$P/Data/Raw/osm/$R/water.json -Base=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage bridges        $PY Tools/roads/osm_bridges.py
-stage places         bash -c "$PY Tools/kumaon/build_places.py && $PY Tools/kumaon/export_building_inputs.py"
+stage places         cpp "-Task=BuildPlaces -Raw=$P/Data/Raw/osm/$R/places.json -Ground=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
+stage building_inputs cpp "-Task=BuildBuildingInputs -Places=$P/Data/Generated/$R/kumaon_places.json -Buildings=$P/Data/Raw/osm/$R/buildings.npz -Pois=$P/Data/Raw/osm/$R/pois.json -Out=$P/Data/Regions/$R -Regions=$P/Data/Regions/regions.json -Region=$R -Kits=$P/Data/Regions/building_kits.json"
 stage structures     $PY Tools/roads/structures.py
 stage validate       $PY Tools/roads/validate_network.py
 echo "== region $R done $(date +%T)"

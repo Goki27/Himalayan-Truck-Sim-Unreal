@@ -1,0 +1,334 @@
+{
+ "kits": [
+  {
+   "mesh": "SM_IN_House_Village_B",
+   "kind": "house",
+   "half": [
+    4.18,
+    5.68
+   ],
+   "height": 6.5,
+   "weight_hill": 1.0,
+   "weight_plain": 0.3,
+   "max_cut": 3.0,
+   "wall_mode": 0,
+   "tints": [
+    [
+     1.0,
+     0.97,
+     0.9
+    ],
+    [
+     1.0,
+     0.93,
+     0.76
+    ],
+    [
+     1.0,
+     0.95,
+     0.66
+    ],
+    [
+     0.84,
+     0.94,
+     0.8
+    ],
+    [
+     0.8,
+     0.9,
+     1.0
+    ],
+    [
+     1.0,
+     0.83,
+     0.86
+    ],
+    [
+     1.0,
+     0.86,
+     0.72
+    ],
+    [
+     0.95,
+     0.82,
+     0.55
+    ],
+    [
+     0.88,
+     0.86,
+     0.95
+    ],
+    [
+     0.93,
+     0.86,
+     0.72
+    ]
+   ],
+   "asset": "/Game/HimalayanTruckSim/Indian/Village/SM_IN_House_Village_B"
+  },
+  {
+   "mesh": "SM_IN_House_Village_C",
+   "kind": "house",
+   "half": [
+    4.11,
+    4.08
+   ],
+   "height": 5.0,
+   "weight_hill": 0.9,
+   "weight_plain": 0.5,
+   "max_cut": 3.0,
+   "wall_mode": 2,
+   "tints": [
+    [
+     1.0,
+     1.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.96,
+     0.9
+    ],
+    [
+     0.92,
+     0.98,
+     1.0
+    ],
+    [
+     0.98,
+     0.92,
+     0.85
+    ]
+   ],
+   "asset": "/Game/HimalayanTruckSim/Indian/Village/SM_IN_House_Village_C"
+  },
+  {
+   "mesh": "SM_IN_House_Plains_A",
+   "kind": "house",
+   "half": [
+    5.02,
+    6.03
+   ],
+   "height": 6.5,
+   "weight_hill": 0.0,
+   "weight_plain": 1.0,
+   "max_cut": 3.0,
+   "wall_mode": 0,
+   "tints": [
+    [
+     1.0,
+     0.97,
+     0.9
+    ],
+    [
+     1.0,
+     0.93,
+     0.76
+    ],
+    [
+     1.0,
+     0.95,
+     0.66
+    ],
+    [
+     0.84,
+     0.94,
+     0.8
+    ],
+    [
+     0.8,
+     0.9,
+     1.0
+    ],
+    [
+     1.0,
+     0.83,
+     0.86
+    ],
+    [
+     1.0,
+     0.86,
+     0.72
+    ],
+    [
+     0.95,
+     0.82,
+     0.55
+    ],
+    [
+     0.88,
+     0.86,
+     0.95
+    ],
+    [
+     0.93,
+     0.86,
+     0.72
+    ]
+   ],
+   "asset": "/Game/HimalayanTruckSim/Indian/Village/SM_IN_House_Plains_A"
+  },
+  {
+   "mesh": "SM_IN_Shop_TinShed_A",
+   "kind": "shop",
+   "half": [
+    2.92,
+    2.98
+   ],
+   "height": 3.6,
+   "weight_hill": 0.8,
+   "weight_plain": 0.6,
+   "max_cut": 2.0,
+   "wall_mode": 1,
+   "tints": [
+    [
+     1.0,
+     1.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.96,
+     0.9
+    ],
+    [
+     0.92,
+     0.98,
+     1.0
+    ],
+    [
+     0.98,
+     0.92,
+     0.85
+    ]
+   ],
+   "hue_shifts": [
+    0.0,
+    0.08,
+    -0.12,
+    -0.22,
+    0.3,
+    0.42
+   ],
+   "asset": "/Game/HimalayanTruckSim/Indian/Village/SM_IN_Shop_TinShed_A"
+  },
+  {
+   "mesh": "SM_IN_Shop_Kirana_A",
+   "kind": "shop",
+   "half": [
+    3.83,
+    2.71
+   ],
+   "height": 4.0,
+   "weight_hill": 0.7,
+   "weight_plain": 0.9,
+   "max_cut": 2.0,
+   "wall_mode": 1,
+   "tints": [
+    [
+     1.0,
+     1.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.96,
+     0.9
+    ],
+    [
+     0.92,
+     0.98,
+     1.0
+    ],
+    [
+     0.98,
+     0.92,
+     0.85
+    ]
+   ],
+   "hue_shifts": [
+    0.0,
+    0.08,
+    -0.12,
+    -0.22,
+    0.3,
+    0.42
+   ],
+   "asset": "/Game/HimalayanTruckSim/Indian/Village/SM_IN_Shop_Kirana_A"
+  },
+  {
+   "mesh": "SM_IN_Shop_TeaStall_A",
+   "kind": "stall",
+   "half": [
+    1.24,
+    0.57
+   ],
+   "height": 3.2,
+   "weight_hill": 0.5,
+   "weight_plain": 0.4,
+   "max_range": 0.35,
+   "terrace": false,
+   "wall_mode": 0,
+   "tints": [
+    [
+     1.0,
+     0.97,
+     0.9
+    ],
+    [
+     1.0,
+     0.93,
+     0.76
+    ],
+    [
+     1.0,
+     0.95,
+     0.66
+    ],
+    [
+     0.84,
+     0.94,
+     0.8
+    ],
+    [
+     0.8,
+     0.9,
+     1.0
+    ],
+    [
+     1.0,
+     0.83,
+     0.86
+    ],
+    [
+     1.0,
+     0.86,
+     0.72
+    ],
+    [
+     0.95,
+     0.82,
+     0.55
+    ],
+    [
+     0.88,
+     0.86,
+     0.95
+    ],
+    [
+     0.93,
+     0.86,
+     0.72
+    ]
+   ],
+   "setback": [
+    0.1,
+    1.0
+   ],
+   "max_offset": 2.5,
+   "cull": 450.0,
+   "asset": "/Game/HimalayanTruckSim/Indian/Village/SM_IN_Shop_TeaStall_A"
+  }
+ ],
+ "note": "footprints measured in the editor (StaticMesh.get_bounds, pivot at the bottom centre, the front looks along +Y); tints are sRGB multipliers"
+}
