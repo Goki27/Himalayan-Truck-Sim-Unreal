@@ -3,7 +3,7 @@
 Studio: Cargo Craft Games. A realistic PC truck simulator on the mountain roads of Uttarakhand (Kumaon first, then Himachal, Ladakh and western Nepal), Unreal Engine 5.8.3, game code in C++.
 The player is a young unemployed man from Kumaon who takes a truck driving job (bus career later): `GAME_DESIGN.md`. The map is real: roads from OpenStreetMap, heights from SRTM, squeezed 19:1
 horizontally and 10:1 vertically like ETS2 (`KUMAON_MAP.md` section 1); nothing is placed by hand, every layer comes from a tool that can be run again. Real km are shown and paid, the drive is compressed.
-(The handover file of the first days sits in the project root, local only. This README wins where they disagree.)
+(The handover file of the first days sits in the project root, local only. This README wins where they disagree.) The night of 2026-10-24 (what needs a decision, what was done): `MORNING_BRIEF_2026-10-24.md`.
 
 ## 1. Folder map (the newest structure work: `PROJECT_STRUCTURE.md`)
 | Where | What |
