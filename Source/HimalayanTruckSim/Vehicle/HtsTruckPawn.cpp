@@ -366,6 +366,7 @@ void AHtsTruckPawn::SetupSim()
 	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S, DrivelineMode);
 	Sim->SetIgnoredActors({ this });
 	Sim->SetMassLayout(MassKg, Cog);
+	{ HtsVeh::WindParams WP; WP.Seed = static_cast<uint32_t>(WindSeed); WP.RegionScale = WindRegionScale; WP.PrevailingToDeg = WindToDeg; WindModel = HtsVeh::WindField(WP); }       // the wind model of this truck (used when bWindModel)
 	if (BI) Sim->SetProxy(BI->GetPhysicsActor());
 	if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Register(Sim);
 	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s, driveline %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z, BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"), Sim->UsesSlipDriveline() ? TEXT("slip") : TEXT("legacy"));
@@ -634,7 +635,14 @@ void AHtsTruckPawn::UpdateEngine(float Dt)
 	Input.bStarter = Engine.Starter();                    // the starter turns the engine, no fuel
 	Input.bIgnition = Engine.Ignition();                  // then the fuel and the idle governor take it
 	Input.AltitudeM = Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f;   // game height in metres x the vertical compression of the map = the real altitude
-	Input.Wind = WindMs;
+	if (bWindModel && Hull)
+	{
+		// the wind model: the place (game metres), the real altitude, the exposure and the game time give the wind vector; the gusts travel with the mean wind
+		const FVector Loc = Hull->GetComponentLocation();
+		const HtsVeh::V3 Wv = WindModel.WindAt(Loc.X * 0.01, Loc.Y * 0.01, Loc.Z * 0.01 * AltitudeScale, WindExposure, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
+		Input.Wind = FVector(Wv.X, Wv.Y, 0.0);
+	}
+	else Input.Wind = WindMs;
 }
 
 void AHtsTruckPawn::LogTest(const TCHAR* Tag)

@@ -13,6 +13,7 @@
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehFeel.h"
 #include "Vehicle/Core/HtsVehSignals.h"
+#include "Vehicle/Core/HtsVehWind.h"
 #include "HtsTruckPawn.generated.h"
 
 class UBoxComponent;
@@ -56,6 +57,21 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck", meta = (ToolTip = "The wind over the road in world m/s (the weather sets it; a gale on a pass is 25 m/s): it pushes the truck sideways through its side drag area and changes the drag."))
 	FVector WindMs = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck|Wind", meta = (ToolTip = "True: the wind comes from the deterministic Himalayan wind model (altitude, exposure, gusts that travel with the wind, seed; Core/HtsVehWind.h) instead of WindMs. False (default) = the old behaviour: WindMs, calm unless something sets it."))
+	bool bWindModel = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck|Wind", meta = (EditCondition = "bWindModel"))
+	int32 WindSeed = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck|Wind", meta = (EditCondition = "bWindModel", ClampMin = "0", ToolTip = "Times the mean wind: 1 = Uttarakhand, about 1.4 for the Ladakh plateau, more for a storm."))
+	float WindRegionScale = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck|Wind", meta = (EditCondition = "bWindModel", Units = "deg", ToolTip = "The direction the wind blows towards, in game axes: 0 = +X (east), 90 = +Y (south)."))
+	float WindToDeg = 90.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck|Wind", meta = (EditCondition = "bWindModel", ToolTip = "0 sheltered bend .. 1 exposed ridge or pass; -1 = from the altitude alone."))
+	float WindExposure = -1.f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Truck")
 	TObjectPtr<UBoxComponent> Hull;           // root, simulating
@@ -130,6 +146,7 @@ private:
 	/** The engine is OFF when the level starts; E cranks it (the starter, 1.5 s), then it idles; E again stops it. Test drives (script / route) start with the engine running. */
 	HtsVeh::EngineStarter Engine;                              // the state machine is plain C++ (Core/HtsVehFeel.h), tested
 	HtsVeh::SignalState Signals;                               // what the player says to the other road users (Core/HtsVehSignals.h, tested)
+	HtsVeh::WindField WindModel;                               // the wind model (Core/HtsVehWind.h), built from the Wind properties in SetupSim
 
 public:
 	/** The snapshot of the horn, flashes, lights, indicators and hazards; the game mode hands it to the traffic once per tick. */
