@@ -27,7 +27,9 @@
 | inputs of the buildings stage | `BuildBuildingInputs` | four maps byte-identical |
 | OpenStreetMap bridges | `BuildOsmBridges` | three maps byte-identical (Ladakh: only the old region name) |
 | all other OSM layers (water, land cover, places, points of interest, buildings, admin) | `BuildOsmLayers` | 7 s against 17 minutes; identical for four maps |
-Self tests: `EnvSelfTest` 400 checks, `PbfSelfTest` 60, the road bench 231 scenarios / 44,086 checks, 0 failed. Left in Python: `validate_network.py`, `gen_sign_manifest.py`, the three downloaders (network). Register rows I118-I124 in `Docs/HTS_WORLDGEN_PLUGIN.md`.
+| numbered-road skeleton (input of the restore stage) | `BuildRoadNetwork -Numbered` | four maps: every road matched, 0 differences, 0.0000 m |
+| the whole chain of a region | `Tools/region/region_build.sh <region>` (C++ only, `OUT_ROOT=<folder>` for a trial run) | Himachal and Ladakh from the SRTM tiles and the Geofabrik files to the network in 2-2.5 minutes; base heights and layers byte-identical to the live data, 73,027 roads / 16,420 junctions like the live Himachal network |
+Self tests: `EnvSelfTest` 402 checks, `PbfSelfTest` 60, `RoadBuildSelfTest` 134, the road bench 231 scenarios / 44,086 checks, 0 failed. The data step needs no Python any more; left in Python: `validate_network.py` (a diagnostic, covered by the acceptance tests), `gen_sign_manifest.py` (the signs session's C++ stage replaces it), the three downloaders (network). A code review (xhigh) of the new code found 14 points, 12 fixed. Register rows I118-I126 in `Docs/HTS_WORLDGEN_PLUGIN.md`.
 
 **Project zip** (panel button and `-Task=ZipProject`): 5 break tests, no half-written zip left, accented and en-dash names stored as UTF-8 (the 91 Fab folders), whole project 25,896 files / 31.7 GB in 1 min 31 s, listed again and complete.
 
