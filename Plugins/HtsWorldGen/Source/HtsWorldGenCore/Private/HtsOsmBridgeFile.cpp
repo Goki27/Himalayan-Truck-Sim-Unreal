@@ -28,7 +28,7 @@ namespace
 		return V && V->IsString() ? FString(UTF8_TO_TCHAR(V->GetString())) : FString();
 	}
 
-	/** int(text) of Python for a layer tag: optional blanks and sign, digits; anything else (a list "1;2", "yes") is the ValueError that osm_bridges.py turns into 0. */
+	/** shortcut: no underscores like Python's int("1_0"), and a layer clamps at 1,000,000; upgrade if a map ever tags that. int(text) of Python for a layer tag: optional blanks and sign, digits; anything else (a list "1;2", "yes") is the ValueError that osm_bridges.py turns into 0. */
 	int32 LayerOf(const FString& Text)
 	{
 		const FString T = Text.TrimStartAndEnd();
@@ -66,7 +66,7 @@ bool FHtsOsmBridgeFile::Extract(const FString& RoadsFile, const FHtsGeoRef& Geo,
 		const FString Kind = TagText(Tags, "bridge");
 		if (Kind.IsEmpty() || Kind.Equals(TEXT("no"), ESearchCase::CaseSensitive)) continue;
 		const FString Highway = TagText(Tags, "highway");
-		const int32 Cls = FHtsRoadClasses::FromHighway(Highway);
+		const int32 Cls = Highway.Equals(Highway.ToLower(), ESearchCase::CaseSensitive) ? FHtsRoadClasses::FromHighway(Highway) : -1;          // (FromHighway ignores the case, osm_bridges.py did not: "Primary" is no highway value)
 		if (Cls < 0) { ++NotRoad; continue; }
 		const rapidjson::Value* G = Member(E, "geometry");
 		const rapidjson::Value* IdV = Member(E, "id");

@@ -255,6 +255,11 @@ void TestTerrain(FRun& T, const FString& Work)
 		FFileHelper::SaveStringToFile(TEXT("x"), *BlockedOut);                                // a file where the output folder should be
 		T.Expect(!FHtsTerrainGen::Build(Dem, BlockedOut, Geo, 29, 30, 79, 80, Rep3, Err) && !Err.IsEmpty(), TEXT("TR12 an output folder that is a file is an error, not a crash"), Err);
 	}
+	// ---- Python's repr of a float, the one number writer of the files
+	{
+		auto Rep = [](double V) { TArray<char> B; HtsEnv::PutRepr(B, V); B.Add(0); return FString(UTF8_TO_TCHAR(B.GetData())); };
+		T.Expect(Rep(29.0) == TEXT("29.0") && Rep(0.1) == TEXT("0.1") && Rep(-8128.0) == TEXT("-8128.0") && Rep(0.0001) == TEXT("0.0001") && Rep(5e-5) == TEXT("5e-05") && Rep(1e16) == TEXT("1e+16") && Rep(1e15) == TEXT("1000000000000000.0") && Rep(-0.0) == TEXT("-0.0") && Rep(123456789012345.6) == TEXT("123456789012345.6") && Rep(1.5e300) == TEXT("1.5e+300"), TEXT("TR14 the number writer prints floats like Python's repr: 29.0, 0.1, 0.0001, 5e-05, 1e+16, 1e15 in full, -0.0"));
+	}
 	// ---- the tile box of a region
 	{
 		const FString File = Dir / TEXT("regions.json");

@@ -65,7 +65,8 @@ void TestOsmBridges(FRun& T, const FString& Work)
 			+ TEXT(",") + ObWay(11, TEXT("\"bridge\":\"yes\""), { FVector2d(0, 0), FVector2d(40, 0) }, Geo)
 			+ TEXT(",") + ObWay(12, P + TEXT("\"bridge\":\"viaduct\""), { FVector2d(100, 0), FVector2d(120, 0), FVector2d(200, 0) }, Geo)
 			+ TEXT(",") + ObWay(13, P + TEXT("\"bridge\":\"yes\""), { FVector2d(-140, 0), FVector2d(-120, 0), FVector2d(-100, 0) }, Geo)
-			+ TEXT(",") + ObWay(14, P + TEXT("\"bridge\":\"No\""), { FVector2d(-20, 0), FVector2d(0, 0), FVector2d(20, 0) }, Geo);          // "No" is a kind of bridge, only "no" means none (Python compares exactly)
+			+ TEXT(",") + ObWay(14, P + TEXT("\"bridge\":\"No\""), { FVector2d(-20, 0), FVector2d(0, 0), FVector2d(20, 0) }, Geo)          // "No" is a kind of bridge, only "no" means none (Python compares exactly)
+			+ TEXT(",") + ObWay(15, TEXT("\"highway\":\"Primary\",\"bridge\":\"yes\""), { FVector2d(-20, 0), FVector2d(0, 0), FVector2d(20, 0) }, Geo);          // a highway value in capitals is no road of the game
 		TArray<FHtsOsmBridgeWay> B;
 		TArray<FString> Skipped;
 		FString Err;
@@ -74,7 +75,7 @@ void TestOsmBridges(FRun& T, const FString& Work)
 		for (const FHtsOsmBridgeWay& X : B) Ids.Add(X.Id);
 		T.Expect(Ids == TArray<int64>({ 6, 12, 13, 14 }), TEXT("OB03 kept: 6 (once: the repeat is dropped), 12 (its far end is outside, its middle at 120 m is inside: the middle point decides), 13 (middle -120), 14 (bridge = No in capitals is a kind)"), FString::Printf(TEXT("%d kept"), B.Num()));
 		const FString All = FString::Join(Skipped, TEXT(" | "));
-		T.Expect(All.Contains(TEXT("not a road of the game: 2")) && All.Contains(TEXT("no geometry or a repeat: 2")) && All.Contains(TEXT("shorter than 1 m: 1")) && All.Contains(TEXT("outside the landscape: 1")), TEXT("OB03 the reasons are counted: a footway and a way without highway tag, a one point way and a repeat, a way under 1 m, one outside"), All);
+		T.Expect(All.Contains(TEXT("not a road of the game: 3")) && All.Contains(TEXT("no geometry or a repeat: 2")) && All.Contains(TEXT("shorter than 1 m: 1")) && All.Contains(TEXT("outside the landscape: 1")), TEXT("OB03 the reasons are counted: a footway and a way without highway tag, a one point way and a repeat, a way under 1 m, one outside"), All);
 	}
 	// ---- classes, layers, order, texts
 	{

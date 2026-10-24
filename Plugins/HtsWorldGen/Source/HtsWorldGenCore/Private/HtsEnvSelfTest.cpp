@@ -3,6 +3,7 @@
 #include "HtsBuildingInputFiles.h"
 #include "HtsCarver.h"
 #include "HtsEnvCommon.h"
+#include "HtsEnvJson.h"
 #include "HtsOsmBridgeFile.h"
 #include "HtsRoadClasses.h"
 #include "HtsTerrainGen.h"

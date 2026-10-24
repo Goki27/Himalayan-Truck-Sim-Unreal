@@ -24,15 +24,10 @@ namespace HtsEnv
 		return true;
 	}
 
-	/** Python's repr of a float that is not rounded (a river width, a latitude): the shortest text that reads back as the same number, at least one decimal. */
-	inline void PutRepr(TArray<char>& B, double V)
-	{
-		char Buf[64];
-		const auto R = std::to_chars(Buf, Buf + sizeof(Buf), V, std::chars_format::fixed);
-		FString S = FString(static_cast<int32>(R.ptr - Buf), Buf);
-		if (!S.Contains(TEXT("."))) S += TEXT(".0");
-		HtsRoadBuildIoImpl::Put(B, TCHAR_TO_UTF8(*S));
-	}
+	inline void PutPyFloat(TArray<char>& B, double V);
+
+	/** Python's repr of a float that is not rounded (a river width, a latitude): the one writer of such numbers, PutPyFloat (the old fixed-notation version printed 5e-05 as 0.00005). */
+	inline void PutRepr(TArray<char>& B, double V) { PutPyFloat(B, V); }
 
 	/** The text Python prints for a float (repr: the shortest digits that read back the same; fixed notation from 1e-4 up to 1e16, exponent form outside). */
 	inline void PutPyFloat(TArray<char>& B, double V)

@@ -180,7 +180,7 @@ void TestBuildingInputs(FRun& T, const FString& Work)
 		T.Expect(FFileHelper::LoadFileToArray(Kits, *(Out / TEXT("building_kits.json"))) && Kits == KitsIn && KitsIn.Num() > 20 && Report.Contains(TEXT("1 kits copied")), TEXT("TB08 the kit table is copied as it is, byte for byte"), Report);
 		// the text of names and the numbers of Python's repr
 		const FString Odd = TEXT("{\"places\":[{\"id\":7,\"name\":\"") + FString(TEXT("\\u00e9")) + TEXT("\",\"type\":\"village\",\"lat\":29.0,\"lon\":79.0,\"x\":0.00001,\"y\":1e16,\"z\":-0.0,\"population\":12.7},")
-			+ TEXT("{\"id\":\"b\",\"name\":\"\\u091f \\ud83d\\ude00 \\\" \\\\ \\t \\n \\u0001 \\u007f\",\"type\":\"hamlet\",\"lat\":29.0,\"lon\":79.0,\"x\":123456789012345.6,\"y\":0.0001,\"z\":5,\"importance\":2.5,\"population\":null}]}");
+			+ TEXT("{\"id\":\"b\",\"name\":\"\\u091f \\ud83d\\ude00 \\\" \\\\ \\t \\n \\u0001 \\u007f\",\"type\":\"hamlet\",\"lat\":29.0,\"lon\":79.0,\"x\":123456789012345.6,\"y\":0.0001,\"z\":5,\"importance\":2.5,\"population\":null},{\"id\":\"c\",\"name\":\"\",\"type\":\"hamlet\",\"lat\":29.0,\"lon\":79.0,\"x\":1,\"y\":2,\"z\":3,\"importance\":null,\"population\":1e30}]}");
 		FFileHelper::SaveStringToFile(Odd, *(Dir / TEXT("odd_places.json")));
 		T.Expect(FHtsBuildingInputFiles::Build(Dir / TEXT("odd_places.json"), Npz, PoisFile, FString(), Geo, Dir / TEXT("out_odd"), Report, Err), TEXT("TB09 places with odd numbers and texts"), Err);
 		FString OddJson;
@@ -189,6 +189,7 @@ void TestBuildingInputs(FRun& T, const FString& Work)
 		T.Expect(OddJson.Contains(TEXT("\"name\":\"\\u091f \\ud83d\\ude00 \\\" \\\\ \\t \\n \\u0001 \\u007f\"")), TEXT("TB09 names are written as ASCII: Devanagari and a letter beyond the BMP as \\u escapes (surrogate pair), quote, backslash, tab, newline, control characters"), OddJson);
 		T.Expect(OddJson.Contains(TEXT("\"x\":123456789012345.6,\"y\":0.0001,\"z\":5,\"population\":0,")) && OddJson.Contains(TEXT("\"importance\":2.5")), TEXT("TB09 a float of 15 digits keeps them, 0.0001 is not in exponent form, an integer z stays an integer, a null population is 0, a float importance stays a float"), OddJson);
 		T.Expect(!IFileManager::Get().FileExists(*(Dir / TEXT("out_odd") / TEXT("building_kits.json"))), TEXT("TB09 without a kit template no kit file is written"));
+		T.Expect(OddJson.Contains(TEXT("\"importance\":null,")) && OddJson.Contains(TEXT("\"x\":1,\"y\":2,\"z\":3,\"population\":9000000000000000000,")), TEXT("TB09 a null importance is written as null like Python, a population of 1e30 clamps instead of an undefined cast, integers stay integers"), OddJson.Right(300));
 		// breaks
 		struct FBad { const TCHAR* Places; const TCHAR* Needle; const TCHAR* Name; };
 		const FBad Bads[] =

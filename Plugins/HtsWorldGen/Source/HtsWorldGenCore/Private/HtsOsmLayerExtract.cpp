@@ -123,7 +123,6 @@ namespace
 		}
 	}
 
-	struct FTagText { FString Key, Value; };
 	using FTagList = TArray<TPair<FString, FString>>;
 
 	bool Eq(const FString& A, const TCHAR* B) { return A.Equals(B, ESearchCase::CaseSensitive); }
@@ -171,7 +170,6 @@ namespace
 	void ReadRelations(const FBlock& Blk, const TArray<FString>& Names, TArray<FRel>& Out)
 	{
 		FKeyCache KC(Blk);
-		const FKeys& K = Keys();
 		TArray<uint64> Ks, Vs, Roles, Types;
 		TArray<int64> Mem;
 		FTags Tags;
@@ -240,7 +238,6 @@ namespace
 				Out.Add(MoveTemp(Rel));
 			}
 		}
-		(void)K;
 	}
 
 	// ======================================================================================================================================================= member ways, nodes
@@ -659,6 +656,8 @@ bool FHtsOsmLayerExtractor::LoadRegion(const FString& RegionsFile, const FString
 bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats& Stats, FString& Err)
 {
 	Stats = FHtsOsmLayerStats();
+	Err.Reset();                                                                                // (Pass() reports a failure by a non-empty Err)
+	const int32 BatchBlobs = FMath::Max(1, O.BatchBlobs);
 	const double T0 = FPlatformTime::Seconds();
 	FLayerFile Water, Land, PlacesFile, PoisFile, AdminFile;
 	TSet<int64> SeenWater, SeenLand, SeenBuilding;
@@ -671,13 +670,13 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 	TArray<TArray<TPair<int64, TArray<FVector2d>>>> AdminGeometry;                           // per admin relation: its members with geometry (ref, nodes)
 	TArray<TArray<TPair<int64, FString>>> AdminMembers;
 
-	auto Pass = [&](const FString& Path, auto&& Decode, auto&& Merge) -> bool
+	auto Pass = [&](const FString& Path, bool bCountBad, auto&& Decode, auto&& Merge) -> bool
 	{
 		FFileReader Reader;
 		if (!Reader.Open(Path, Err)) return false;
 		TArray<FRawBlob> Batch;
 		int32 Read = 0;
-		while (Reader.NextBatch(O.MaxBlobs > 0 ? FMath::Min(O.BatchBlobs, O.MaxBlobs - Read) : O.BatchBlobs, Batch, Err))
+		while (Reader.NextBatch(O.MaxBlobs > 0 ? FMath::Min(BatchBlobs, O.MaxBlobs - Read) : BatchBlobs, Batch, Err))
 		{
 			Read += Batch.Num();
 			TArray<uint8> Bad;
@@ -688,7 +687,7 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 				if (!DecodeBlob(Batch[b], Blk)) { Bad[b] = 1; return; }
 				Decode(b, Blk);
 			});
-			for (int32 b = 0; b < Batch.Num(); ++b) { if (Bad[b]) ++Stats.BadBlobs; else Merge(b); }
+			for (int32 b = 0; b < Batch.Num(); ++b) { if (Bad[b]) { if (bCountBad) ++Stats.BadBlobs; } else Merge(b); }
 			if (O.MaxBlobs > 0 && Read >= O.MaxBlobs) break;
 		}
 		return Err.IsEmpty();
@@ -702,8 +701,8 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 		TMap<int64, int32> RelIndex;
 		{
 			TArray<TArray<FRel>> Out;
-			Out.SetNum(O.BatchBlobs);
-			if (!Pass(Path, [&](int32 b, const FBlock& Blk) { Out[b].Reset(); ReadRelations(Blk, O.AdminNames, Out[b]); },
+			Out.SetNum(BatchBlobs);
+			if (!Pass(Path, true, [&](int32 b, const FBlock& Blk) { Out[b].Reset(); ReadRelations(Blk, O.AdminNames, Out[b]); },
 				[&](int32 b) { ++Stats.Blobs; for (FRel& R : Out[b]) { const int32 Key = static_cast<int32>(R.Kind); const int64 K2 = (R.Id << 2) | Key; if (const int32* At = RelIndex.Find(K2)) FileRels[*At] = MoveTemp(R); else { RelIndex.Add(K2, FileRels.Num()); FileRels.Add(MoveTemp(R)); } } })) return false;
 		}
 		// ---- scan 2: the nodes of the member ways
@@ -714,8 +713,8 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 		{
 			TMap<int64, TArray<int64>> Refs;
 			TArray<TArray<FWayRefs>> Out;
-			Out.SetNum(O.BatchBlobs);
-			if (!Pass(Path, [&](int32 b, const FBlock& Blk) { Out[b].Reset(); ReadMemberWays(Blk, Want, Out[b]); },
+			Out.SetNum(BatchBlobs);
+			if (!Pass(Path, false, [&](int32 b, const FBlock& Blk) { Out[b].Reset(); ReadMemberWays(Blk, Want, Out[b]); },
 				[&](int32 b) { for (FWayRefs& R : Out[b]) Refs.Add(R.Id, MoveTemp(R.Refs)); })) return false;
 			TSet<int64> Nodes;
 			for (const TPair<int64, TArray<int64>>& R : Refs) for (int64 N : R.Value) Nodes.Add(N);
@@ -728,8 +727,8 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 		TArray<double> NodeLat, NodeLon;
 		{
 			TArray<FNodeBlock> Out;
-			Out.SetNum(O.BatchBlobs);
-			if (!Pass(Path, [&](int32 b, const FBlock& Blk) { Out[b] = FNodeBlock(); ReadNodes(Blk, O, Extra, Out[b]); },
+			Out.SetNum(BatchBlobs);
+			if (!Pass(Path, false, [&](int32 b, const FBlock& Blk) { Out[b] = FNodeBlock(); ReadNodes(Blk, O, Extra, Out[b]); },
 				[&](int32 b)
 				{
 					NodeIds.Append(Out[b].Id); NodeLat.Append(Out[b].Lat); NodeLon.Append(Out[b].Lon);
@@ -757,8 +756,8 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 		TMap<int64, TArray<FVector2d>> Boundary;
 		{
 			TArray<FWayBlock> Out;
-			Out.SetNum(O.BatchBlobs);
-			if (!Pass(Path, [&](int32 b, const FBlock& Blk) { Out[b] = FWayBlock(); ReadWays(Blk, Want, NodeIds, NodeLat, NodeLon, Out[b]); },
+			Out.SetNum(BatchBlobs);
+			if (!Pass(Path, false, [&](int32 b, const FBlock& Blk) { Out[b] = FWayBlock(); ReadWays(Blk, Want, NodeIds, NodeLat, NodeLon, Out[b]); },
 				[&](int32 b)
 				{
 					FWayBlock& WB = Out[b];
@@ -881,7 +880,8 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 	}
 	if (!Water.Save(O.OutFolder / TEXT("water.json"), Err) || !Land.Save(O.OutFolder / TEXT("landcover.json"), Err) || !PlacesFile.Save(O.OutFolder / TEXT("places.json"), Err)
 		|| !PoisFile.Save(O.OutFolder / TEXT("pois.json"), Err) || !AdminFile.Save(O.OutFolder / TEXT("admin.json"), Err)) return false;
-	if (Buildings.Num() > 0)
+	if (Buildings.Num() == 0) IFileManager::Get().Delete(*(O.OutFolder / TEXT("buildings.npz")), false, true, true);          // a file of an earlier run would stay next to the fresh layers
+	else
 	{
 		TArray<double> Lat, Lon;
 		TArray<float> Area;

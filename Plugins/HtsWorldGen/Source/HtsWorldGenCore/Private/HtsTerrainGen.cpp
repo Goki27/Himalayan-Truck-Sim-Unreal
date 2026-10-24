@@ -1,5 +1,7 @@
 #include "HtsTerrainGen.h"
 
+#include "Async/ParallelFor.h"
+
 #include "HtsEnvCommon.h"
 #include "HtsEnvGen.h"
 #include "HtsEnvJson.h"
@@ -152,12 +154,12 @@ void FHtsTerrainGen::SampleLandscape(const FHtsDemMosaic& M, const FHtsGeoRef& G
 	TArray<double> Col;
 	Col.SetNumUninitialized(N);
 	for (int32 I = 0; I < N; ++I) Col[I] = (Geo.GameToLatLon(FVector2d(Corner + I * Quad, 0.0)).Y - M.LonMin) * 3600.0;
-	for (int32 R = 0; R < N; ++R)
+	ParallelFor(N, [&](int32 R)                                                          // the rows are independent
 	{
 		const double Row = (M.LatMax - Geo.GameToLatLon(FVector2d(0.0, Corner + R * Quad)).X) * 3600.0;
 		float* Dst = OutZ.GetData() + static_cast<int64>(R) * N;
 		for (int32 C = 0; C < N; ++C) Dst[C] = Bilinear(M.Grid.GetData(), M.Cols, M.Rows, Col[C], Row) / VScale;
-	}
+	});
 }
 
 void FHtsTerrainGen::AddDetail(const FHtsGeoRef& Geo, TArray<float>& Z, uint32 Seed)
@@ -169,7 +171,8 @@ void FHtsTerrainGen::AddDetail(const FHtsGeoRef& Geo, TArray<float>& Z, uint32 S
 	FDetailLayer L[6];
 	for (int32 K = 0; K < 6; ++K)                                                     // the random grids are drawn one after the other from the one generator, the coarsest first
 	{
-		const int32 Step = FMath::Max(1, static_cast<int32>(CellM[K] / Geo.LandscapeQuadM));
+		const double Ratio = CellM[K] / Geo.LandscapeQuadM;                                  // (a quad of 0 or less: no division by zero, one coarse cell per vertex)
+		const int32 Step = std::isfinite(Ratio) ? static_cast<int32>(FMath::Clamp(Ratio, 1.0, 1.0e6)) : 1;
 		FDetailLayer& D = L[K];
 		D.Amp = Amp[K];
 		D.Cells = N / Step + 3;
@@ -244,8 +247,9 @@ bool FHtsTerrainGen::LoadRegionBox(const FString& RegionsFile, const FString& Re
 	const auto Box = One->value.FindMember("download_bbox");
 	if (Box == One->value.MemberEnd() || !Box->value.IsArray() || Box->value.Size() < 4) { Err = FString::Printf(TEXT("region '%s' has no download_bbox [south, west, north, east]"), *RegionId); return false; }
 	for (int32 I = 0; I < 4; ++I) if (!Box->value[I].IsNumber()) { Err = FString::Printf(TEXT("region '%s': download_bbox must be four numbers"), *RegionId); return false; }
-	LatMin = static_cast<int32>(std::floor(Box->value[0].GetDouble())); LonMin = static_cast<int32>(std::floor(Box->value[1].GetDouble()));
-	LatMax = static_cast<int32>(std::ceil(Box->value[2].GetDouble())); LonMax = static_cast<int32>(std::ceil(Box->value[3].GetDouble()));
+	auto Whole = [](double V, bool bUp) { return static_cast<int32>(FMath::Clamp(bUp ? std::ceil(V) : std::floor(V), -1.0e6, 1.0e6)); };          // a box of 1e300 is not an undefined cast, LoadMosaic refuses it
+	LatMin = Whole(Box->value[0].GetDouble(), false); LonMin = Whole(Box->value[1].GetDouble(), false);
+	LatMax = Whole(Box->value[2].GetDouble(), true); LonMax = Whole(Box->value[3].GetDouble(), true);
 	return true;
 }
 

@@ -37,7 +37,7 @@ namespace
 		return true;
 	}
 
-	/** Points on a grid of 500 m cells: how many lie within a radius of a position (the cells that the circle touches are searched, the distance is exact). */
+	/** Points on a grid of 500 m cells: how many lie within a radius of a position (the cells that the circle touches are searched, the distance is exact). shortcut: a cell key packs the cell numbers with offsets of 100000 (maps up to 50,000 km wide), upgrade for a larger map. */
 	class FGridCounter
 	{
 	public:
@@ -60,7 +60,6 @@ namespace
 			int32 N = 0;
 			const int64 X0 = static_cast<int64>(std::floor((Cx - R) / Cell)), X1 = static_cast<int64>(std::floor((Cx + R) / Cell));
 			const int64 Y0 = static_cast<int64>(std::floor((Cy - R) / Cell)), Y1 = static_cast<int64>(std::floor((Cy + R) / Cell));
-			if (X1 - X0 > 4000 || Y1 - Y0 > 4000) return 0;                              // a radius of thousands of cells is not a place
 			for (int64 Gx = X0; Gx <= X1; ++Gx)
 				for (int64 Gy = Y0; Gy <= Y1; ++Gy)
 				{
@@ -139,6 +138,7 @@ bool FHtsBuildingInputFiles::ReadNpzMember(const FString& File, const FString& M
 		if (Data + PackedSize > Z.Num() || PackedSize == 0xFFFFFFFFu || Size == 0xFFFFFFFFu) { Err = FString::Printf(TEXT("%s: %s is cut off or too large"), *File, *Name); return false; }
 		if (Size > 1500000000u) { Err = FString::Printf(TEXT("%s: %s is larger than 1.5 GB"), *File, *Name); return false; }
 		TArray<uint8> Npy;
+		// shortcut: no zip64, no CRC check of a stored member (a deflated one is checked by the inflate), first entry of a name only, 1.5 GB cap per member; upgrade when an .npz of that kind turns up
 		Npy.SetNumUninitialized(Size);
 		if (Method == 0)
 		{
@@ -260,7 +260,7 @@ bool FHtsBuildingInputFiles::Build(const FString& PlacesFile, const FString& Bui
 		const FString Name = NameV ? FString(UTF8_TO_TCHAR(NameV->GetString())) : FString();
 		double Importance = 4.0, Pop = 0.0;
 		const rapidjson::Value* ImpV = Member(P, "importance");
-		if (ImpV && !NumberOf(ImpV, Importance)) { Err = FString::Printf(TEXT("%s: the importance of place %d is not a number"), *PlacesFile, Index); return false; }
+		if (ImpV && !ImpV->IsNull() && !NumberOf(ImpV, Importance)) { Err = FString::Printf(TEXT("%s: the importance of place %d is not a number"), *PlacesFile, Index); return false; }
 		const rapidjson::Value* PopV = Member(P, "population");
 		if (PopV && !PopV->IsNull() && !NumberOf(PopV, Pop)) { Err = FString::Printf(TEXT("%s: the population of place %d is not a number"), *PlacesFile, Index); return false; }
 		const FVector2d R = Geo.LatLonToReal(La, Lo);
@@ -269,11 +269,11 @@ bool FHtsBuildingInputFiles::Build(const FString& PlacesFile, const FString& Bui
 		Put(J, "{\"id\":"); PutPyString(J, Id);
 		Put(J, ",\"name\":"); PutPyString(J, Name);
 		Put(J, ",\"type\":"); PutPyString(J, Type);
-		Put(J, ",\"importance\":"); if (ImpV && ImpV->IsInt64()) HtsRoadBuildIoImpl::PutInt(J, ImpV->GetInt64()); else if (ImpV) PutPyFloat(J, Importance); else Put(J, "4");
+		Put(J, ",\"importance\":"); if (ImpV && ImpV->IsNull()) Put(J, "null"); else if (ImpV && ImpV->IsInt64()) HtsRoadBuildIoImpl::PutInt(J, ImpV->GetInt64()); else if (ImpV) PutPyFloat(J, Importance); else Put(J, "4");
 		Put(J, ",\"x\":"); if (Member(P, "x")->IsInt64()) HtsRoadBuildIoImpl::PutInt(J, Member(P, "x")->GetInt64()); else PutPyFloat(J, X);
 		Put(J, ",\"y\":"); if (Member(P, "y")->IsInt64()) HtsRoadBuildIoImpl::PutInt(J, Member(P, "y")->GetInt64()); else PutPyFloat(J, Y);
 		Put(J, ",\"z\":"); if (Member(P, "z")->IsInt64()) HtsRoadBuildIoImpl::PutInt(J, Member(P, "z")->GetInt64()); else PutPyFloat(J, Z);
-		Put(J, ",\"population\":"); HtsRoadBuildIoImpl::PutInt(J, static_cast<int64>(Pop));          // int(): toward zero
+		Put(J, ",\"population\":"); HtsRoadBuildIoImpl::PutInt(J, static_cast<int64>(FMath::Clamp(Pop, -9.0e18, 9.0e18)));          // int(): toward zero (no undefined cast for 1e30)
 		Put(J, ",\"bld\":"); HtsRoadBuildIoImpl::PutInt(J, Bld);
 		Put(J, ",\"com\":"); HtsRoadBuildIoImpl::PutInt(J, Com);
 		Put(J, "}");
@@ -301,7 +301,7 @@ bool FHtsBuildingInputFiles::Build(const FString& PlacesFile, const FString& Bui
 
 	if (!KitsTemplate.IsEmpty() && !FFileHelper::SaveArrayToFile(KitBytes, *(OutFolder / TEXT("building_kits.json")))) { Err = TEXT("cannot write ") + OutFolder / TEXT("building_kits.json"); return false; }
 
-	Top.Sort([](const TTuple<int32, FString, FString, int32>& A, const TTuple<int32, FString, FString, int32>& B) { return A.Get<0>() > B.Get<0>(); });
+	Top.StableSort([](const TTuple<int32, FString, FString, int32>& A, const TTuple<int32, FString, FString, int32>& B) { return A.Get<0>() > B.Get<0>(); });
 	FString Counts, Best;
 	TArray<FString> Types;
 	PerType.GetKeys(Types);

@@ -211,9 +211,12 @@ void TestLayers(FCheck& C, const FString& Work)
 		O3.South = 10.0; O3.North = 11.0; O3.West = 10.0; O3.East = 11.0;
 		O3.AdminNames.Reset();
 		O3.OutFolder = Dir / TEXT("out_empty");
+		IFileManager::Get().MakeDirectory(*O3.OutFolder, true);
+		FFileHelper::SaveStringToFile(TEXT("stale"), *(O3.OutFolder / TEXT("buildings.npz")));                     // the file of an earlier run must not stay next to the fresh layers
+		O3.BatchBlobs = 0;                                                                                          // and a batch of 0 blobs is taken as 1
 		FHtsOsmLayerStats S3;
-		FString Err3;
-		C.Expect(FHtsOsmLayerExtractor::Run(O3, S3, Err3), TEXT("L08 a box without a node is not an error"), Err3);
+		FString Err3 = TEXT("left over from an earlier call");
+		C.Expect(FHtsOsmLayerExtractor::Run(O3, S3, Err3) && Err3.IsEmpty(), TEXT("L08 a box without a node is not an error, an Err left over from the caller does not fail the run"), Err3);
 		C.Expect(LayerText(O3.OutFolder / TEXT("water.json")) == TEXT("{\n \"version\": 0.6,\n \"generator\": \"HtsWorldGen BuildOsmLayers\",\n \"elements\": [\n\n ]\n}\n") && LayerIds(O3.OutFolder / TEXT("admin.json")).Num() == 0 && !IFileManager::Get().FileExists(*(O3.OutFolder / TEXT("buildings.npz"))), TEXT("L08 empty element lists, no buildings.npz (Python writes it only for at least one building)"));
 	}
 	// the first block only
