@@ -87,20 +87,20 @@ namespace
 
 	double RealRadius(const FString& Type)
 	{
-		if (Type == TEXT("city")) return 3000.0;
-		if (Type == TEXT("town")) return 1500.0;
-		if (Type == TEXT("suburb")) return 800.0;
-		if (Type == TEXT("village")) return 500.0;
-		if (Type == TEXT("hamlet")) return 250.0;
-		if (Type == TEXT("isolated_dwelling")) return 120.0;
-		if (Type == TEXT("locality")) return 300.0;
+		if (Type.Equals(TEXT("city"), ESearchCase::CaseSensitive)) return 3000.0;
+		if (Type.Equals(TEXT("town"), ESearchCase::CaseSensitive)) return 1500.0;
+		if (Type.Equals(TEXT("suburb"), ESearchCase::CaseSensitive)) return 800.0;
+		if (Type.Equals(TEXT("village"), ESearchCase::CaseSensitive)) return 500.0;
+		if (Type.Equals(TEXT("hamlet"), ESearchCase::CaseSensitive)) return 250.0;
+		if (Type.Equals(TEXT("isolated_dwelling"), ESearchCase::CaseSensitive)) return 120.0;
+		if (Type.Equals(TEXT("locality"), ESearchCase::CaseSensitive)) return 300.0;
 		return 0.0;                                                                        // not a type of the buildings stage
 	}
 
 	bool IsCommercial(const FString& K)
 	{
 		static const TCHAR* Kinds[] = { TEXT("marketplace"), TEXT("restaurant"), TEXT("bank"), TEXT("hotel"), TEXT("fuel"), TEXT("cafe"), TEXT("bus_station"), TEXT("post_office"), TEXT("guest_house") };
-		for (const TCHAR* S : Kinds) if (K == S) return true;
+		for (const TCHAR* S : Kinds) if (K.Equals(S, ESearchCase::CaseSensitive)) return true;       // (FString == ignores the case, Python does not)
 		return false;
 	}
 
@@ -230,7 +230,7 @@ bool FHtsBuildingInputFiles::Build(const FString& PlacesFile, const FString& Bui
 		const FString Any = !Kind.IsEmpty() ? Kind : (!TagOf(*Tags, "tourism").IsEmpty() ? TagOf(*Tags, "tourism") : TagOf(*Tags, "shop"));
 		const FVector2d R = Geo.LatLonToReal(La, Lo);
 		if (IsCommercial(Any)) { Cx.Add(R.X); Cy.Add(R.Y); }
-		if (Kind == TEXT("marketplace") || Kind == TEXT("bus_station")) { Markets.Emplace(Kind, R); MarketNames.Add(TagOf(*Tags, "name")); }
+		if (Kind.Equals(TEXT("marketplace"), ESearchCase::CaseSensitive) || Kind.Equals(TEXT("bus_station"), ESearchCase::CaseSensitive)) { Markets.Emplace(Kind, R); MarketNames.Add(TagOf(*Tags, "name")); }
 	}
 	const FGridCounter Commerce(Cx, Cy);
 

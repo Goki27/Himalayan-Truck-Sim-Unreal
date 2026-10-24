@@ -64,7 +64,7 @@ bool FHtsOsmBridgeFile::Extract(const FString& RoadsFile, const FHtsGeoRef& Geo,
 		const rapidjson::Value* Tags = Member(E, "tags");
 		if (!TypeV || !TypeV->IsString() || FCStringAnsi::Strcmp(TypeV->GetString(), "way") != 0 || !Tags || !Tags->IsObject()) continue;
 		const FString Kind = TagText(Tags, "bridge");
-		if (Kind.IsEmpty() || Kind == TEXT("no")) continue;
+		if (Kind.IsEmpty() || Kind.Equals(TEXT("no"), ESearchCase::CaseSensitive)) continue;
 		const FString Highway = TagText(Tags, "highway");
 		const int32 Cls = FHtsRoadClasses::FromHighway(Highway);
 		if (Cls < 0) { ++NotRoad; continue; }

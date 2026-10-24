@@ -136,11 +136,11 @@ void TestBuildingInputs(FRun& T, const FString& Work)
 		FFileHelper::SaveArrayToFile(TbZip({ TPair<FString, TArray<uint8>>(TEXT("lat.npy"), TbNpy(BLat)), TPair<FString, TArray<uint8>>(TEXT("lon.npy"), TbNpy(BLon)) }, 8), *Npz);
 		auto Place = [&](const TCHAR* Type, double Dx, double Dy, const FString& Extra) { return FString::Printf(TEXT("{\"id\":\"%s\",\"name\":\"n\",\"type\":\"%s\",\"lat\":%.9f,\"lon\":%.9f,\"x\":1.5,\"y\":-2.0,\"z\":3.25,\"importance\":2,\"population\":10%s}"), Type, Type, Lat(Dy), Lon(Dx), *Extra); };
 		const FString Places = TEXT("{\"places\":[") + Place(TEXT("village"), 0.0, 0.0, TEXT("")) + TEXT(",") + Place(TEXT("hamlet"), 0.0, 0.0, TEXT("")) + TEXT(",") + Place(TEXT("city"), 0.0, 0.0, TEXT("")) + TEXT(",") + Place(TEXT("isolated_dwelling"), 100.0, 0.0, TEXT(""))
-			+ TEXT(",") + Place(TEXT("peak"), 0.0, 0.0, TEXT("")) + TEXT(",") + Place(TEXT("locality"), 5000.0, 0.0, TEXT("")) + TEXT("]}");
+			+ TEXT(",") + Place(TEXT("peak"), 0.0, 0.0, TEXT("")) + TEXT(",") + Place(TEXT("locality"), 5000.0, 0.0, TEXT("")) + TEXT(",") + Place(TEXT("Village"), 0.0, 0.0, TEXT("")) + TEXT("]}");          // the last one: a type in capitals is no type of the buildings stage (Python compares exactly)
 		const FString PlacesFile = Dir / TEXT("places.json");
 		FFileHelper::SaveStringToFile(Places, *PlacesFile);
 		const FString Pois = TEXT("{\"elements\":[") + TbNode(Lat(0), Lon(50), TEXT("\"amenity\":\"restaurant\"")) + TEXT(",") + TbNode(Lat(0), Lon(60), TEXT("\"tourism\":\"hotel\"")) + TEXT(",") + TbNode(Lat(0), Lon(70), TEXT("\"shop\":\"bank\""))
-			+ TEXT(",") + TbNode(Lat(0), Lon(80), TEXT("\"amenity\":\"school\",\"shop\":\"bank\"")) + TEXT(",") + TbNode(Lat(0), Lon(90), TEXT("\"amenity\":\"place_of_worship\""))
+			+ TEXT(",") + TbNode(Lat(0), Lon(55), TEXT("\"amenity\":\"Restaurant\"")) + TEXT(",") + TbNode(Lat(0), Lon(80), TEXT("\"amenity\":\"school\",\"shop\":\"bank\"")) + TEXT(",") + TbNode(Lat(0), Lon(90), TEXT("\"amenity\":\"place_of_worship\""))
 			+ TEXT(",") + TbNode(Lat(0), Lon(1000), TEXT("\"amenity\":\"fuel\"")) + TEXT(",") + TEXT("{\"type\":\"way\",\"id\":9,\"center\":{\"lat\":29.0,\"lon\":79.0},\"tags\":{\"amenity\":\"restaurant\"}}")
 			+ TEXT(",") + TbNode(Lat(1234.567), Lon(-765.4321), TEXT("\"amenity\":\"marketplace\",\"name\":\"Mandi\"")) + TEXT(",") + TbNode(Lat(10), Lon(20), TEXT("\"amenity\":\"bus_station\"")) + TEXT("]}");
 		const FString PoisFile = Dir / TEXT("pois.json");
