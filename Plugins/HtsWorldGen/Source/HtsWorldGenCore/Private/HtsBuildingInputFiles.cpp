@@ -111,9 +111,9 @@ namespace
 	}
 }
 
-bool FHtsBuildingInputFiles::ReadNpzDoubles(const FString& File, const FString& MemberName, TArray<double>& Out, FString& Err)
+bool FHtsBuildingInputFiles::ReadNpzMember(const FString& File, const FString& MemberName, TArray<uint8>& OutNpy, FString& Err)
 {
-	Out.Reset();
+	OutNpy.Reset();
 	TArray<uint8> Z;
 	if (!FFileHelper::LoadFileToArray(Z, *File)) { Err = FString::Printf(TEXT("cannot read %s"), *File); return false; }
 	const FString Want = MemberName + TEXT(".npy");
@@ -158,23 +158,33 @@ bool FHtsBuildingInputFiles::ReadNpzDoubles(const FString& File, const FString& 
 			if (!FCompression::UncompressMemory(NAME_Gzip, Npy.GetData(), static_cast<int32>(Size), Gz.GetData(), Gz.Num())) { Err = FString::Printf(TEXT("%s: %s cannot be inflated (damaged)"), *File, *Name); return false; }
 		}
 		else { Err = FString::Printf(TEXT("%s: %s uses zip method %d (only stored and deflated are read)"), *File, *Name, Method); return false; }
-		static const uint8 Magic[6] = { 0x93, 'N', 'U', 'M', 'P', 'Y' };
-		if (Npy.Num() < 12 || FMemory::Memcmp(Npy.GetData(), Magic, 6) != 0) { Err = FString::Printf(TEXT("%s: %s is not a .npy array"), *File, *Name); return false; }
-		const int64 HeadStart = Npy[6] == 1 ? 10 : 12;
-		const int64 HeadLen = Npy[6] == 1 ? U16(Npy, 8) : static_cast<int64>(U32(Npy, 8));
-		if (Npy[6] > 3 || HeadStart + HeadLen > Npy.Num()) { Err = FString::Printf(TEXT("%s: %s has a bad header"), *File, *Name); return false; }
-		const FString Header(static_cast<int32>(HeadLen), reinterpret_cast<const ANSICHAR*>(Npy.GetData() + HeadStart));
-		if (!Header.Contains(TEXT("'<f8'")) || !Header.Contains(TEXT("'fortran_order': False"))) { Err = FString::Printf(TEXT("%s: %s must be a float64 array in C order; header is %s"), *File, *Name, *Header); return false; }
-		const int32 ShapeAt = Header.Find(TEXT("'shape': ("));
-		const int64 Count = ShapeAt < 0 ? -1 : FCString::Atoi64(*Header.Mid(ShapeAt + 10));
-		if (Count < 0 || !Header.Mid(ShapeAt + 10).Contains(TEXT(",)"))) { Err = FString::Printf(TEXT("%s: %s must be a one dimensional array; header is %s"), *File, *Name, *Header); return false; }
-		if (static_cast<int64>(Npy.Num()) - HeadStart - HeadLen != Count * 8) { Err = FString::Printf(TEXT("%s: %s holds %lld bytes of data, %lld values need %lld"), *File, *Name, static_cast<int64>(Npy.Num()) - HeadStart - HeadLen, Count, Count * 8); return false; }
-		Out.SetNumUninitialized(Count);
-		FMemory::Memcpy(Out.GetData(), Npy.GetData() + HeadStart + HeadLen, Count * 8);
+		OutNpy = MoveTemp(Npy);
 		return true;
 	}
 	Err = FString::Printf(TEXT("%s has no array named %s"), *File, *MemberName);
 	return false;
+}
+
+bool FHtsBuildingInputFiles::ReadNpzDoubles(const FString& File, const FString& MemberName, TArray<double>& Out, FString& Err)
+{
+	Out.Reset();
+	TArray<uint8> Npy;
+	if (!ReadNpzMember(File, MemberName, Npy, Err)) return false;
+	const FString Name = MemberName + TEXT(".npy");
+	static const uint8 Magic[6] = { 0x93, 'N', 'U', 'M', 'P', 'Y' };
+	if (Npy.Num() < 12 || FMemory::Memcmp(Npy.GetData(), Magic, 6) != 0) { Err = FString::Printf(TEXT("%s: %s is not a .npy array"), *File, *Name); return false; }
+	const int64 HeadStart = Npy[6] == 1 ? 10 : 12;
+	const int64 HeadLen = Npy[6] == 1 ? U16(Npy, 8) : static_cast<int64>(U32(Npy, 8));
+	if (Npy[6] > 3 || HeadStart + HeadLen > Npy.Num()) { Err = FString::Printf(TEXT("%s: %s has a bad header"), *File, *Name); return false; }
+	const FString Header(static_cast<int32>(HeadLen), reinterpret_cast<const ANSICHAR*>(Npy.GetData() + HeadStart));
+	if (!Header.Contains(TEXT("'<f8'")) || !Header.Contains(TEXT("'fortran_order': False"))) { Err = FString::Printf(TEXT("%s: %s must be a float64 array in C order; header is %s"), *File, *Name, *Header); return false; }
+	const int32 ShapeAt = Header.Find(TEXT("'shape': ("));
+	const int64 Count = ShapeAt < 0 ? -1 : FCString::Atoi64(*Header.Mid(ShapeAt + 10));
+	if (Count < 0 || !Header.Mid(ShapeAt + 10).Contains(TEXT(",)"))) { Err = FString::Printf(TEXT("%s: %s must be a one dimensional array; header is %s"), *File, *Name, *Header); return false; }
+	if (static_cast<int64>(Npy.Num()) - HeadStart - HeadLen != Count * 8) { Err = FString::Printf(TEXT("%s: %s holds %lld bytes of data, %lld values need %lld"), *File, *Name, static_cast<int64>(Npy.Num()) - HeadStart - HeadLen, Count, Count * 8); return false; }
+	Out.SetNumUninitialized(Count);
+	FMemory::Memcpy(Out.GetData(), Npy.GetData() + HeadStart + HeadLen, Count * 8);
+	return true;
 }
 
 bool FHtsBuildingInputFiles::Build(const FString& PlacesFile, const FString& BuildingsNpz, const FString& PoisFile, const FString& KitsTemplate, const FHtsGeoRef& Geo, const FString& OutFolder, FString& Report, FString& Err)

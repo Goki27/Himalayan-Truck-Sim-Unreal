@@ -2,6 +2,7 @@
 #include "HtsCarver.h"
 #include "HtsEnvGen.h"
 #include "HtsOsmBridgeFile.h"
+#include "HtsOsmLayerExtract.h"
 #include "HtsRoadBuild.h"
 #include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
@@ -423,6 +424,48 @@ namespace
 	}
 
 	/**
+	 * -Task=BuildOsmLayers -Out=<Data/Raw/osm/region> (-Regions=<regions.json> -Region=<id> [-PbfFolder=<Data/Raw/osm/geofabrik>] | -Pbf=<a.osm.pbf,b.osm.pbf> -Bbox=<S,W,N,E> [-Names=<a|b|c>]) [-Pbf= -Bbox= to override the region]
+	 * The layers other than the roads (water.json, landcover.json, places.json, pois.json, buildings.npz, admin.json); replaces Tools/osm/pbf_extract.py --no-roads (ExtractOsm makes the roads).
+	 */
+	int32 BuildOsmLayersMain(const FString& Params)
+	{
+		FString Out, RegionsFile, Region, PbfFolder, PbfList, BoxText, NameList;
+		FParse::Value(*Params, TEXT("Out="), Out);
+		FParse::Value(*Params, TEXT("Regions="), RegionsFile);
+		FParse::Value(*Params, TEXT("Region="), Region);
+		FParse::Value(*Params, TEXT("PbfFolder="), PbfFolder);
+		FParse::Value(*Params, TEXT("Pbf="), PbfList, false);
+		FParse::Value(*Params, TEXT("Bbox="), BoxText, false);
+		FParse::Value(*Params, TEXT("Names="), NameList, false);
+		const bool bRegion = !RegionsFile.IsEmpty() && !Region.IsEmpty();
+		if (Out.IsEmpty() || (!bRegion && (PbfList.IsEmpty() || BoxText.IsEmpty())))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=BuildOsmLayers -Out=<folder> (-Regions=<regions.json> -Region=<id> [-PbfFolder=<folder of the .osm.pbf files>] | -Pbf=<a,b> -Bbox=<S,W,N,E> [-Names=<a|b>]) [-Pbf= -Bbox= -Names= override the region]"));
+			return 2;
+		}
+		FString Err;
+		FHtsOsmLayerOptions O;
+		O.OutFolder = Out;
+		if (bRegion)
+		{
+			if (PbfFolder.IsEmpty() && PbfList.IsEmpty()) { UE_LOG(LogHtsWorldGen, Error, TEXT("osm layers: -Region needs -PbfFolder=<folder of the .osm.pbf files> (or -Pbf=)")); return 2; }
+			if (!FHtsOsmLayerExtractor::LoadRegion(RegionsFile, Region, PbfFolder, O, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("osm layers: %s"), *Err); return 3; }
+		}
+		if (!PbfList.IsEmpty()) PbfList.ParseIntoArray(O.PbfFiles, TEXT(","));
+		if (!NameList.IsEmpty()) NameList.ParseIntoArray(O.AdminNames, TEXT("|"));
+		if (!BoxText.IsEmpty())
+		{
+			TArray<FString> P;
+			BoxText.ParseIntoArray(P, TEXT(","));
+			if (P.Num() != 4) { UE_LOG(LogHtsWorldGen, Error, TEXT("osm layers: -Bbox needs four numbers: south,west,north,east")); return 2; }
+			O.South = FCString::Atod(*P[0]); O.West = FCString::Atod(*P[1]); O.North = FCString::Atod(*P[2]); O.East = FCString::Atod(*P[3]);
+		}
+		FHtsOsmLayerStats Stats;
+		if (!FHtsOsmLayerExtractor::Run(O, Stats, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("osm layers: %s"), *Err); return 4; }
+		return 0;
+	}
+
+	/**
 	 * -Task=BuildBuildingInputs -Places=<kumaon_places.json> -Buildings=<buildings.npz> -Pois=<pois.json> -Out=<Data/Regions/region> (-Regions=<regions.json> -Region=<id> | -Lat0= -Lon0=) [-Kits=<building_kits.json to copy>]
 	 * The inputs of the buildings stage (building_places.json with the counts of mapped buildings and shops around every place, building_pois.json, the kit table); replaces
 	 * Tools/kumaon/export_building_inputs.py. The frame of the map has to be given.
@@ -611,6 +654,7 @@ namespace
 	FHtsCommandRegistrar GBuildHeightmap(TEXT("BuildHeightmap"), &BuildHeightmapMain);
 	FHtsCommandRegistrar GBuildBuildingInputs(TEXT("BuildBuildingInputs"), &BuildBuildingInputsMain);
 	FHtsCommandRegistrar GBuildOsmBridges(TEXT("BuildOsmBridges"), &BuildOsmBridgesMain);
+	FHtsCommandRegistrar GBuildOsmLayers(TEXT("BuildOsmLayers"), &BuildOsmLayersMain);
 	FHtsCommandRegistrar GEnvSelfTest(TEXT("EnvSelfTest"), &EnvSelfTestMain);
 	FHtsCommandRegistrar GEnvCompare(TEXT("EnvCompare"), &EnvCompareMain);
 }

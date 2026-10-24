@@ -1,6 +1,8 @@
 #include "HtsOsmExtract.h"
 
 #include "HAL/FileManager.h"
+#include "HtsBuildingInputFiles.h"
+#include "HtsOsmLayerExtract.h"
 #include "HtsWorldGenCore.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
@@ -133,6 +135,7 @@ namespace
 		TArray<FString> Fails;
 		int32 N = 0;
 		void Expect(bool bOk, const FString& What) { ++N; if (!bOk) Fails.Add(What); }
+		void Expect(bool bOk, const FString& What, const FString& Detail) { Expect(bOk, bOk ? What : What + TEXT(": ") + Detail.Left(400)); }
 	};
 
 	bool ParseFile(const FString& Path, rapidjson::Document& Doc, TArray<uint8>& Bytes)
@@ -142,6 +145,8 @@ namespace
 		Doc.ParseInsitu(reinterpret_cast<char*>(Bytes.GetData()));
 		return !Doc.HasParseError();
 	}
+
+#include "HtsOsmLayerTests.inc"
 }
 
 bool HtsOsm::RunSelfTest(const FString& WorkFolder, FString& OutReport)
@@ -287,6 +292,7 @@ bool HtsOsm::RunSelfTest(const FString& WorkFolder, FString& OutReport)
 		const bool bRan3 = FHtsOsmExtractor::Run(O3, S3, Err3) && FFileHelper::LoadFileToArray(R1, *O.RoadsFile) && FFileHelper::LoadFileToArray(R2, *O3.RoadsFile) && FFileHelper::LoadFileToArray(K1, *O.ControlsFile) && FFileHelper::LoadFileToArray(K2, *O3.ControlsFile);
 		C.Expect(bRan3 && R1 == R2 && K1 == K2, TEXT("two runs of the same input write the same bytes"));
 	}
+	TestLayers(C, WorkFolder);
 	OutReport = FString::Printf(TEXT("%d checks, %d failed"), C.N, C.Fails.Num());
 	for (const FString& F : C.Fails) OutReport += TEXT("\n  FAIL  ") + F;
 	return C.Fails.Num() == 0;

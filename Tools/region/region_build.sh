@@ -38,7 +38,7 @@ stage extract_roads  cpp "-Task=ExtractOsm -Pbf=$PBFS -Bbox=$BBOX -Out=$P/Data/R
 stage network        cpp "-Task=BuildRoadNetwork -Roads=$P/Data/Raw/osm/$R/roads.json -Terrain=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage route          $PY Tools/kumaon/route_roads.py --workers 16 --budget-min 30
 stage finalize       $PY Tools/kumaon/finalize_roads.py
-stage extract_other  $PY Tools/osm/pbf_extract.py --region $R --no-roads
+stage extract_other  cpp "-Task=BuildOsmLayers -Out=$P/Data/Raw/osm/$R -Regions=$P/Data/Regions/regions.json -Region=$R -PbfFolder=$P/Data/Raw/osm/geofabrik"
 stage water          cpp "-Task=BuildWater -Raw=$P/Data/Raw/osm/$R/water.json -Base=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage bridges        cpp "-Task=BuildOsmBridges -Roads=$P/Data/Raw/osm/$R/roads.json -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"
 stage places         cpp "-Task=BuildPlaces -Raw=$P/Data/Raw/osm/$R/places.json -Ground=$P/Data/Generated/$R/kumaon_base_z.npy -Out=$P/Data/Generated/$R -Regions=$P/Data/Regions/regions.json -Region=$R"

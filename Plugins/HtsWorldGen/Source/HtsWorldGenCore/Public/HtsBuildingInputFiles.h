@@ -11,7 +11,10 @@
 class HTSWORLDGENCORE_API FHtsBuildingInputFiles
 {
 public:
-	/** One float64 array of a .npz file (numpy's zip of .npy files; stored or deflated; no zip64): Member without the ".npy". */
+	/** The bytes of one .npy member of a .npz file (numpy's zip of .npy files; stored or deflated; no zip64): Member without the ".npy". */
+	static bool ReadNpzMember(const FString& NpzFile, const FString& Member, TArray<uint8>& OutNpy, FString& OutError);
+
+	/** One float64 array of a .npz file (see ReadNpzMember). */
 	static bool ReadNpzDoubles(const FString& NpzFile, const FString& Member, TArray<double>& Out, FString& OutError);
 
 	/** Whole step. PlacesFile = kumaon_places.json, BuildingsNpz = buildings.npz (lat, lon), PoisFile = pois.json; writes building_places.json and building_pois.json (and building_kits.json from KitsTemplate when it is not empty) into OutFolder. */
