@@ -34,7 +34,7 @@ namespace
 	{
 		TArray<FString> S;
 		FStrings() { S.Add(FString()); }                          // index 0 is the empty string
-		int32 Add(const FString& V) { int32 I = S.IndexOfByKey(V); if (I == INDEX_NONE) I = S.Add(V); return I; }
+		int32 Add(const FString& V) { int32 I = S.IndexOfByPredicate([&V](const FString& X) { return X.Equals(V, ESearchCase::CaseSensitive); }); if (I == INDEX_NONE) I = S.Add(V); return I; }       // (FString == ignores the case: "Landuse" would become "landuse")
 		TArray<uint8> Encode() const { FEnc E; for (const FString& V : S) E.Text(1, V); return E.B; }
 	};
 

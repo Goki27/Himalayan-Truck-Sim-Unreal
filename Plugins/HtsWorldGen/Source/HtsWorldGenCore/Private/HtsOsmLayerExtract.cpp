@@ -101,7 +101,8 @@ namespace
 				if (V.N > 0 && V.N <= 24)
 				{
 					const FString S = FString(V.N, reinterpret_cast<const ANSICHAR*>(V.P));
-					if (const int32* Found = Keys().Id.Find(S)) Id[StringIndex] = static_cast<int16>(*Found);
+					const int32* Found = Keys().Id.Find(S);                                              // (TMap<FString> ignores the case of the key: "Name" is not a wanted tag, "name" is)
+					if (Found && Keys().Names[*Found].Equals(S, ESearchCase::CaseSensitive)) Id[StringIndex] = static_cast<int16>(*Found);
 				}
 			}
 			return Id[StringIndex];

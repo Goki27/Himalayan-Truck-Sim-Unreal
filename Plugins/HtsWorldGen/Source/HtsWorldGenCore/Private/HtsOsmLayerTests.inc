@@ -83,6 +83,8 @@ void TestLayers(FCheck& C, const FString& Work)
 			Way(109, { { TEXT("natural"), TEXT("water") }, { TEXT("water"), TEXT("pond") } }, { 5, 6, 7, 8, 5 }),
 			Way(110, { { TEXT("natural"), TEXT("bare_rock") }, { TEXT("source"), TEXT("x") } }, { 9, 10, 9 }),             // too short a ring: three refs (not four)
 			Way(111, { { TEXT("leisure"), TEXT("park") } }, { 18, 18, 18, 18 }),                                      // a ring whose nodes lie outside the box: no node inside, not written
+			Way(112, { { TEXT("Landuse"), TEXT("forest") } }, { 5, 6, 7, 8, 5 }),                                  // OpenStreetMap keys and values are case sensitive: neither of these two is a forest
+			Way(113, { { TEXT("landuse"), TEXT("Forest") } }, { 5, 6, 7, 8, 5 }),
 			Way(11, {}, { 11, 12, 13 }), Way(12, {}, { 13, 14, 11 }),
 			Way(13, {}, { 15, 16 }), Way(14, {}, { 16, 17, 15 }),
 			Way(999, { { TEXT("landuse"), TEXT("forest") } }, { 98, 99, 98, 99 }),                                  // nodes that are in no file
