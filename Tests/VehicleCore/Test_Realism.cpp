@@ -822,3 +822,17 @@ HTS_TEST(Realism_Grade_Load_Shift_And_Camber)
 		else HTS_BAND("ice: sideways slide in 20 s (m)", Slide, 2.0, 400.0);
 	}
 }
+
+HTS_TEST(Realism_Braking_As_The_Game_Specs_Have_It_No_ABS)
+{
+	// the game's specs have bABS = false (Kraz250 and Monal): the numbers of the table above are with ABS; this is what the player gets today. On dry asphalt the hardware limit (0.43 g laden, 0.64 g empty)
+	// is under the tyre's 0.8 g, so nothing locks and the stop is the same; on a wet road the empty truck locks its wheels and stops later
+	const Stop LA = Braking(MakeTruck(true), 1.0), LN = Braking(MakeTruck(true, false), 1.0), EA = Braking(MakeTruck(false), 1.0), EN = Braking(MakeTruck(false, false), 1.0);
+	const Stop EWA = Braking(MakeTruck(false), 0.6), EWN = Braking(MakeTruck(false, false), 0.6), LWN = Braking(MakeTruck(true, false), 0.6), LWA = Braking(MakeTruck(true), 0.6);
+	std::printf("    dry: laden %.1f m with ABS / %.1f m without%s; empty %.1f / %.1f m%s | wet: empty %.1f / %.1f m%s, laden %.1f / %.1f m%s\n", LA.Dist60(), LN.Dist60(), LN.bLocked ? " (locks)" : "", EA.Dist60(), EN.Dist60(), EN.bLocked ? " (locks)" : "",
+		EWA.Dist60(), EWN.Dist60(), EWN.bLocked ? " (locks)" : "", LWA.Dist60(), LWN.Dist60(), LWN.bLocked ? " (locks)" : "");
+	HTS_BAND("dry, laden: without ABS / with ABS", LN.Dist60() / LA.Dist60(), 0.97, 1.15);
+	HTS_BAND("dry, empty: without ABS / with ABS", EN.Dist60() / EA.Dist60(), 0.97, 1.20);
+	HTS_BAND("wet, empty: without ABS / with ABS (the locked wheels lengthen the stop)", EWN.Dist60() / EWA.Dist60(), 1.03, 1.6);
+	HTS_BAND("wet, laden: without ABS / with ABS", LWN.Dist60() / LWA.Dist60(), 0.97, 1.3);
+}
