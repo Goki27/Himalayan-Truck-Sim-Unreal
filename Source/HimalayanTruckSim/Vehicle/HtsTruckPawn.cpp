@@ -1,4 +1,5 @@
 #include "Vehicle/HtsTruckPawn.h"
+#include "HtsTrafficSubsystem.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
@@ -573,6 +574,14 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		SK.bHornDown = ActionDown(PC, Action::Horn); SK.bHighBeamDown = ActionDown(PC, Action::HighBeam); SK.bHeadlightsPressed = ActionPressed(PC, Action::Headlights);
 		SK.bIndicatorLeftPressed = ActionPressed(PC, Action::IndicatorLeft); SK.bIndicatorRightPressed = ActionPressed(PC, Action::IndicatorRight); SK.bHazardsPressed = ActionPressed(PC, Action::Hazards);
 		Signals.Update(SK, Dt, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0, Engine.Ignition());
+		// the traffic reacts to the horn, the flash and the hazards of the player (UHtsTrafficSubsystem::SetPlayerSignals; the flash is an edge: the tick on which the counter grew)
+		if (UWorld* TrafficWorld = GetWorld())
+			if (UHtsTrafficSubsystem* Traffic = TrafficWorld->GetSubsystem<UHtsTrafficSubsystem>())
+			{
+				const HtsVeh::PlayerSignals& Sg = Signals.Get();
+				Traffic->SetPlayerSignals(Sg.HornHeldSeconds > 0.0, Sg.Flashes > FlashesSeen, Sg.bHazards);
+				FlashesSeen = Sg.Flashes;
+			}
 	}
 	if (ActionPressed(PC, Action::Ignition)) ToggleEngine();                                                 // the engine start / stop (E)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
