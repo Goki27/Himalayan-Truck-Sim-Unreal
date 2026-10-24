@@ -204,11 +204,12 @@ namespace
 	struct Roll { double LiftG = -1.0, SlideG = -1.0, MaxG = 0.0, Kmh = 0.0, RollDeg = 0.0; bool bTrailerLifts = false; };
 
 	/** A circle of Radius m (tractor tandem), steering from the kinematic angle, the speed ramped by 0.05 m/s2 on high grip until a wheel side of the trailer or the tractor unloads; both bodies follow the ramp. */
-	Roll RollOverCircle(double CargoT, double Radius, double Mu)
+	Roll RollOverCircle(double CargoT, double Radius, double Mu, bool bRsc = false)
 	{
 		Terrain G = FlatGround();
 		G.Mu = [Mu](double, double) { return Mu; };
 		Artic A;
+		A.bRsc = bRsc;
 		A.Init(G, 0.0, 0.0, 0.0, CargoT);
 		const double Delta = std::atan(A.Tractor.S.SteerWheelbase / Radius);
 		const double Steer = Delta / Deg2Rad(A.Tractor.S.Axles[0].MaxSteerDeg);
@@ -222,7 +223,7 @@ namespace
 			A.Tractor.In.Throttle = Clamp(0.4 + 0.5 * (Target - A.Tractor.SpeedMs()), 0.0, 1.0);
 			A.Tractor.In.Steer = I > 120 * 8 ? Steer : 0.0;
 			A.Step();
-			if (A.Tractor.SpeedMs() > 3.0 && A.Tractor.SpeedMs() < Target)
+			if (!bRsc && A.Tractor.SpeedMs() > 3.0 && A.Tractor.SpeedMs() < Target)
 			{
 				const double K = Target / A.Tractor.SpeedMs();
 				A.Tractor.B.V.X *= K; A.Tractor.B.V.Y *= K; A.Trailer.B.V.X *= K; A.Trailer.B.V.Y *= K;
@@ -343,5 +344,17 @@ HTS_TEST(Trailer_Crosswind_Overturns_An_Empty_Box_Before_A_Loaded_One)
 		std::printf("    %.0f t cargo: the windward side of the trailer lifts at a crosswind of %.1f m/s\n", CargoT, TipAt);
 		if (CargoT == 0.0) HTS_BAND("empty box trailer: crosswind that lifts a wheel side (m/s)", TipAt, 20.0, 35.0);
 		else HTS_BAND("loaded trailer (24 t): crosswind that lifts a wheel side (m/s)", TipAt < 0.0 ? 99.0 : TipAt, 35.0, 120.0);
+	}
+}
+
+HTS_TEST(Trailer_Roll_Stability_Control_Holds_The_Loaded_Lorry)
+{
+	// the tractor's roll stability control with the trailer-aware threshold (0.17 g: under the 0.22 g of the fully loaded trailer): the loaded lorry stops short of the rollover on the 50 m circle
+	for (const double CargoT : { 12.0, 24.0 })
+	{
+		const Roll Off = RollOverCircle(CargoT, 50.0, 2.0, false), On = RollOverCircle(CargoT, 50.0, 2.0, true);
+		std::printf("    %.0f t cargo: without RSC a side unloads at %.2f g; with RSC the highest lateral acceleration is %.2f g%s\n", CargoT, Off.LiftG, On.MaxG, On.LiftG > 0.0 ? "  AND A SIDE LIFTS" : "");
+		HTS_CHECK_MSG(Off.LiftG > 0.0 && On.LiftG < 0.0, std::to_string(CargoT) + " t: RSC keeps the wheels down where the lorry lifts without it");
+		HTS_BAND("  with RSC: highest lateral acceleration (g)", On.MaxG, 0.12, Off.LiftG);
 	}
 }

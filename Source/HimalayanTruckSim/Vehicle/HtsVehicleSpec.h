@@ -162,6 +162,10 @@ public:
 	float BrakeApplyTime = 0.45f;
 
 	UPROPERTY(EditAnywhere, Category = "Brakes") bool bABS = false;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Roll stability control of a modern truck: near the rollover threshold the engine is cut and the service brake comes on."))
+	bool bStabilityControl = false;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0", Units = "g", ToolTip = "The lateral acceleration the control holds, in g. 0 = derived from the half track and the centre of gravity height; a tractor that pulls a trailer needs the number of the loaded trailer (about 0.17)."))
+	float RscLatG = 0.f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float ParkingBrakeG = 0.3f;
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0", ClampMax = "1", ToolTip = "Load-sensing valve of an air-brake truck: how far the brake force of an empty truck is cut towards the force that matches its mass (0 = full fixed force, 1 = proportional to the load).")) float BrakeLoadSensing = 0.5f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") int32 EngineBrakeLevels = 3;

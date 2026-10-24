@@ -139,7 +139,7 @@ namespace
 	struct SkidPad { double MaxLatG = 0.0, LiftG = -1.0, SlideG = -1.0, SpeedAtLift = 0.0, RollDegAtLift = 0.0; };
 
 	/** A circle of Radius m (steering from the kinematic angle) with the speed ramped up by 0.08 m/s2 until the inner wheels lift or the truck stops following the circle. */
-	SkidPad SkidPadRun(const Truck& T, double Radius, double Mu = 1.0)
+	SkidPad SkidPadRun(const Truck& T, double Radius, double Mu = 1.0, bool bRescale = true)
 	{
 		Terrain G = FlatGround();
 		G.Mu = [Mu](double, double) { return Mu; };
@@ -160,7 +160,7 @@ namespace
 			R.In.Steer = I > 120 * 6 ? Steer : 0.0;
 			R.Step();
 			// the speed of the test is the ramp, not what the engine can do: a truck on a tight circle at the limit has little power left, and the measure here is the vehicle, not the drivetrain
-			if (R.SpeedMs() > 3.0 && R.SpeedMs() < Target) { const double Kv = Target / R.SpeedMs(); R.B.V.X *= Kv; R.B.V.Y *= Kv; }
+			if (bRescale && R.SpeedMs() > 3.0 && R.SpeedMs() < Target) { const double Kv = Target / R.SpeedMs(); R.B.V.X *= Kv; R.B.V.Y *= Kv; }
 			if (I < 120 * 10) continue;
 			const double V = R.SpeedMs();
 			const double LatG = V * std::fabs(R.B.W.Z) / Gravity;
@@ -658,4 +658,21 @@ HTS_TEST(Realism_Crosswind_Force)
 	R.In.Wind = V3(-10.0, 0.0, 0.0);
 	const ForceTorque Head = R.Veh->Step(R.B, R.In, G.AsFn(), R.Dt);
 	HTS_BAND("headwind 10 m/s on a standing truck: force pushing it back (kN), from the drag area", -Head.Force.X * 1e-3, 0.85 * 0.5 * 1.225 * T.S.DragArea * 100.0 * 1e-3, 1.15 * 0.5 * 1.225 * T.S.DragArea * 100.0 * 1e-3);
+}
+
+HTS_TEST(Realism_Roll_Stability_Control)
+{
+	// a truck with roll stability control (RSC, every modern truck has it): when the lateral acceleration nears the rollover threshold the engine is cut and the service brake comes on. On the 45 m circle with
+	// grip no tyre has the laden truck without it lifts its inner wheels at 0.54 g; with it the speed stops short of that (0.35-0.5 g) and no wheel side unloads; the empty truck still reaches its 0.4+ g
+	for (const bool bLaden : { false, true })
+	{
+		Truck T = MakeTruck(bLaden);
+		const SkidPad Off = SkidPadRun(T, 45.0, 2.0);
+		T.S.bStabilityControl = true;
+		const SkidPad On = SkidPadRun(T, 45.0, 2.0, false);       // the engine and the brakes only: the control must be able to slow the truck
+		std::printf("    %s: without RSC lifts at %.2f g, with RSC the highest lateral acceleration is %.2f g%s\n", bLaden ? "laden" : "empty", Off.LiftG, On.MaxLatG, On.LiftG > 0.0 ? " AND A SIDE LIFTS" : "");
+		HTS_CHECK_MSG(Off.LiftG > 0.0, "the control is what keeps the wheels down: without it the truck lifts");
+		HTS_CHECK_MSG(On.LiftG < 0.0, "with RSC no wheel side unloads");
+		HTS_BAND(bLaden ? "laden with RSC: highest lateral acceleration (g)" : "empty with RSC: highest lateral acceleration (g)", On.MaxLatG, 0.33, bLaden ? 0.50 : 0.60);
+	}
 }

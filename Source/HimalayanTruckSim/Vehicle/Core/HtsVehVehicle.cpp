@@ -343,8 +343,23 @@ namespace HtsVeh
 		double Fuel = 0.0;
 		bool bEngineBrake = false;
 		EngineIn Eng;
+		// roll stability control (a modern truck has it): the lateral acceleration of the bend (speed x yaw rate) against the threshold below the rollover, 0.8 x 0.75 x half track / cog height of the layout
+		// (the 0.75 is the compliance of tyres and springs: the measured thresholds are 0.7-0.8 of the rigid-body value); over it the engine is cut and the service brake comes on, in full 0.06 g above
+		double RscCut = 0.0;
+		if (S.bStabilityControl && Grounded > 0)
+		{
+			double Thr = S.RscLatG;
+			if (Thr <= 0.0)
+			{
+				double HalfTrack = 0.0;
+				for (const AxleSpec& Ax : S.Axles) HalfTrack = std::max(HalfTrack, Ax.HalfTrack);
+				Thr = Clamp(0.8 * 0.75 * HalfTrack / std::max(0.5, LayoutCog.Z), 0.1, 0.6);
+			}
+			RscCut = Clamp((std::fabs(Speed * Dot(Wv, GroundUp)) / G - Thr) / 0.06, 0.0, 1.0);
+		}
 		double Accel = Clamp(In.Throttle, 0.0, 1.0);
 		double BrakePedal = Clamp(In.Brake, 0.0, 1.0);
+		BrakePedal = std::max(BrakePedal, 0.5 * RscCut);
 		const int32_t NumGears = static_cast<int32_t>(S.GearRatios.size());
 		if (S.bHasEngine && NumGears > 0)
 		{
@@ -394,6 +409,7 @@ namespace HtsVeh
 				Fuel *= TcScale;
 			}
 			else TcScale = 1.0;
+			Fuel *= 1.0 - RscCut;                                       // roll stability control: the engine is cut
 			if (EngineRpm > S.RedlineRpm || bShifting || (S.bSlipDriveline && !In.bIgnition)) Fuel = 0.0;
 			if (Gear < 0 && EngineRpm > S.RedlineRpm + 50.0) BrakePedal = std::max(BrakePedal, Clamp((EngineRpm - S.RedlineRpm - 50.0) / 400.0, 0.0, 1.0));
 

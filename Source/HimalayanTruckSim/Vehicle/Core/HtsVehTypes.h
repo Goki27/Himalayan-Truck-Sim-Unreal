@@ -37,6 +37,8 @@ namespace HtsVeh
 		double RollingSpeedGain = 0.5;    // the rolling resistance grows with the rim speed v by 1 + gain x (v / 25 m/s)^2 (the tyre heats: about +40 % between 0 and 90 km/h)
 		double SideDragArea = 0.0;        // m^2, Cy x side area (a flatbed with cab about 16, a 13.6 m box 46): the crosswind pushes the body with 0.5 rho SideDragArea v^2; 0 = no crosswind effect
 		double SideAreaHeight = 1.8;      // m, height of the centre of the side area above the ground (the lever of the wind about the roll axis)
+		bool bStabilityControl = false;   // roll stability control of a modern truck: when the lateral acceleration nears the rollover threshold the engine is cut and the service brake comes on, so that the wheels stay down
+		double RscLatG = 0.0;             // g, the lateral acceleration the control holds (0 = 0.8 x 0.75 x half track / cog height of the layout; a tractor that pulls a trailer needs the number of the trailer)
 		// engine
 		double PeakTorqueNm = 2305.0, Horsepower = 475.0;
 		bool bTurbo = true;
