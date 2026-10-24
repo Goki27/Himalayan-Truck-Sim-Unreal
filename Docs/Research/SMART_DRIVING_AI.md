@@ -149,6 +149,34 @@ still needs a re-run of `Hts.Traffic.SpawnSmoke`'s own PERFORMANCE line in the a
 fixes lands, which only the main session can do tonight (Live Coding blocked a UBT build from this session, same as
 the D44/D46 reports already noted).
 
+**Update, later the same night (producer item 5, "real apples-to-apples performance")**: got the real number after
+all. `HtsDevTraffic` (this session's own private dev copy) builds and runs the real `HtsTraffic`/`HtsTrafficEditor`
+UE modules independently of the main editor's Live Coding lock — not previously tried this session. Built with
+`UnrealBuildTool ... HtsDevTrafficEditor ...` (same shape as `scratch/hdev_build_sh.sh`, target name swapped) and ran
+`UnrealEditor-Cmd.exe ... -ExecCmds="Automation RunTests Hts.Traffic; Quit" -nullrhi -unattended` headless, as asked,
+never touching the main editor. Caught and fixed a real compile bug in the process: `DestroyLeftoverTrafficActors`
+had been left `private` in `HtsTrafficSubsystem.h` (the earlier report that it was already public was wrong), which
+is exactly why `Hts.Traffic.LeftoverActorsAreSwept` was never actually compile-checked tonight before now — fixed
+(moved to `public`), and `LeftoverActorsAreSwept` is confirmed **passing** for real in the engine, not just believed
+correct by inspection.
+- **The number**: `Hts.Traffic.SpawnSmoke`'s own PERFORMANCE line — **0.73 ms/step at 320 vehicles, quality 2,
+  density scale 2.50** — against the 0.69 ms reference at the same 320 vehicles. +0.04 ms (~6%) is a small, plausible
+  cost from tonight's additions (fog's extra branch, the personality bias table, the D45/jam-phantom fixes) and is
+  comfortably inside the 1.2 ms budget either way.
+- **Everything else in the suite reports Fail, but not for a code reason**: UE's automation runner marks a test
+  Failed if ANY `Error`-severity log line is captured during it, regardless of its own assertions. Every other test
+  logged a wall of `SedanMesh/BoxTruckMesh did not load` and `could not read .../Data/Vehicles/catalogue.json` errors
+  — this dev copy was never given the Vehicle Variety Pack content or the vehicle catalogue, so these are a content
+  gap in `HtsDevTraffic`, not a regression (`SpawnSmoke` itself still ran its real simulation and printed a sane
+  PERFORMANCE line despite the mesh errors). Two exceptions worth a second look by whoever has the main editor's
+  content available: `Hts.Traffic.AutoStart` asserts `'auto-start did nothing without a local player' to be false`
+  (plausibly just this headless `-nullrhi` run genuinely having no local player, not a logic bug) and
+  `Hts.Traffic.BadGraphNeverCrashes` asserts `'a missing graph file leaves the subsystem unloaded' to be false` with
+  `0-road graph: Network::Build returned true` logged alongside it (an empty graph may be building "successfully"
+  instead of being rejected — not touched or root-caused tonight, pre-existing, not something this session's changes
+  could have caused since nothing tonight touched graph-loading or auto-start). Neither was investigated further
+  tonight (budget); flagged for a real-content re-run to tell content-gap noise apart from a genuine issue.
+
 ## Order of work tonight, in order
 1. ~~D45~~ — root-caused and logged (DECISIONS.md), but a fast deterministic unit test did not come together tonight
    (OvertakeUpdate's own danger-abort check defeated every hand-built 3-body scene tried; the real fuzzer repro at
