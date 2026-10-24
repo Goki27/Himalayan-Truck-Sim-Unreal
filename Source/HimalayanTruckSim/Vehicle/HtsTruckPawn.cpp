@@ -568,6 +568,13 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	}
 	if (ActionPressed(PC, Action::GearboxMode)) Input.bAutomatic = !Input.bAutomatic;
 	if (ActionPressed(PC, Action::Horn) && Audio) Audio->Horn();
+	{
+		// the signals to the other road users (the traffic reads them): the horn and the flash are counted, the lamps need no model part to be seen by the traffic
+		HtsVeh::SignalKeys SK;
+		SK.bHornDown = ActionDown(PC, Action::Horn); SK.bHighBeamDown = ActionDown(PC, Action::HighBeam); SK.bHeadlightsPressed = ActionPressed(PC, Action::Headlights);
+		SK.bIndicatorLeftPressed = ActionPressed(PC, Action::IndicatorLeft); SK.bIndicatorRightPressed = ActionPressed(PC, Action::IndicatorRight); SK.bHazardsPressed = ActionPressed(PC, Action::Hazards);
+		Signals.Update(SK, Dt, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0, Engine.Ignition());
+	}
 	if (ActionPressed(PC, Action::Ignition)) ToggleEngine();                                                 // the engine start / stop (E)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	if (!Input.bAutomatic && Input.ShiftRequest < 0 && Audio && Sim.IsValid() && Spec && LastOutput.Gear > 1)

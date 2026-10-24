@@ -12,6 +12,7 @@
 #include "Vehicle/Core/HtsVehAutopilot.h"
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehFeel.h"
+#include "Vehicle/Core/HtsVehSignals.h"
 #include "HtsTruckPawn.generated.h"
 
 class UBoxComponent;
@@ -128,6 +129,13 @@ public:
 private:
 	/** The engine is OFF when the level starts; E cranks it (the starter, 1.5 s), then it idles; E again stops it. Test drives (script / route) start with the engine running. */
 	HtsVeh::EngineStarter Engine;                              // the state machine is plain C++ (Core/HtsVehFeel.h), tested
+	HtsVeh::SignalState Signals;                               // what the player says to the other road users (Core/HtsVehSignals.h, tested)
+
+public:
+	/** The snapshot of the horn, flashes, lights, indicators and hazards; the game mode hands it to the traffic once per tick. */
+	const HtsVeh::PlayerSignals& GetSignals() const { return Signals.Get(); }
+
+private:
 	void ToggleEngine();
 	void UpdateEngine(float Dt);
 
