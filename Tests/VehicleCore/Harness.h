@@ -92,6 +92,45 @@ namespace HtsVeh
 		return S;
 	}
 
+	/** The Monal 6x4 day cab tractor of the game (HtsVehicleSpec.cpp MakeMonal6x4), fifth wheel at (-3.1, 0, 1.39), 9.1 t. */
+	inline Spec MakeMonalSpec(bool bSlip = true)
+	{
+		Spec S;
+		AxleSpec Front; Front.X = 3.096; Front.HalfTrack = 1.0628; Front.TyreRadius = 0.5479; Front.TyreWidth = 0.383; Front.bSteered = true; Front.MaxSteerDeg = 38.0; Front.Travel = 0.22; Front.AntiRoll = 0.8;
+		AxleSpec Mid; Mid.X = -2.297; Mid.HalfTrack = 0.997; Mid.TyreRadius = 0.5479; Mid.TyreWidth = 0.672; Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24;
+		AxleSpec Rear = Mid; Rear.X = -3.707;
+		S.Axles = { Front, Mid, Rear };
+		S.TyreGrip = 0.8; S.RollingResistance = 0.008; S.DragArea = 8.5;
+		S.PeakTorqueNm = 2305.0; S.Horsepower = 475.0; S.bTurbo = true;
+		S.IdleRpm = 600.0; S.PeakTorqueRpm = 1200.0; S.RatedRpm = 1800.0; S.RedlineRpm = 2100.0;
+		S.GearRatios = { 12.57, 8.38, 6.22, 4.57, 3.4, 2.46, 2.0, 1.83, 1.48, 1.34, 1.09, 1.0, 0.82 };
+		S.ReverseRatio = 12.08; S.FinalDrive = 4.1; S.DrivetrainEfficiency = 0.88; S.ShiftTime = 1.0;
+		S.UpshiftRpm = 1700.0; S.UpshiftRpmLight = 1350.0; S.DownshiftRpm = 1050.0; S.ClutchEngageRpm = 900.0; S.StartGear = 2; S.GovernorKmh = 80.0;
+		S.MaxBrakeDecelG = 0.43; S.BrakeApplyTime = 0.45; S.bABS = false; S.ParkingBrakeG = 0.3; S.EngineBrakeLevels = 3; S.ExhaustBrakeTorqueFraction = 0.75;
+		S.BrakeRefMass = 9100.0;
+		S.SteerWheelbase = S.Axles[0].X - 0.5 * (S.Axles[1].X + S.Axles[2].X);
+		S.bSlipDriveline = bSlip;
+		S.bHillStartAssist = bSlip;
+		return S;
+	}
+
+	/** The 13.6 m box semi-trailer of the game (MakeBox136): tandem at -9.81 / -11.01, kingpin at the origin, no engine (the legacy wheel model), brakes sized for 7.4 t + 24 t. */
+	inline Spec MakeBoxTrailerSpec()
+	{
+		Spec S;
+		S.bHasEngine = false;
+		AxleSpec A1; A1.X = -9.8113; A1.HalfTrack = 0.8054; A1.TyreRadius = 0.5403; A1.TyreWidth = 0.574; A1.bParkingBrake = true; A1.Travel = 0.22; A1.DampingBump = 0.3; A1.DampingRebound = 0.45; A1.AntiRoll = 1.0;
+		AxleSpec A2 = A1; A2.X = -11.0142;
+		S.Axles = { A1, A2 };
+		S.TyreGrip = 0.8; S.RollingResistance = 0.007; S.DragArea = 2.0;
+		S.MaxBrakeDecelG = 0.45; S.BrakeApplyTime = 0.6; S.ParkingBrakeG = 0.3;
+		S.BrakeRefMass = 31400.0;
+		S.Kingpin = V3(0.0, 0.0, 1.26);
+		S.SteerWheelbase = 5.0;
+		S.bSlipDriveline = false;
+		return S;
+	}
+
 	/** Centre of gravity (vehicle space) of a 3-axle truck from the share of the weight on the steer axle (lever rule, as the sim computes the loads). */
 	inline V3 CogFromFrontShare(const Spec& S, double FrontShare, double Height)
 	{
@@ -149,6 +188,13 @@ namespace HtsVeh
 		/** One physics step: the vehicle's force and torque, gravity, semi-implicit Euler. */
 		void Step()
 		{
+			StepVelocities();
+			StepPositions();
+		}
+
+		/** The first half of a step: the vehicle's force and torque, gravity, the new velocities (a joint between two rigs corrects them before the positions move). */
+		void StepVelocities()
+		{
 			const ForceTorque FT = Veh->Step(B, In, Ground->AsFn(), Dt);
 			Force = FT.Force; Torque = FT.Torque;
 			const V3 F = FT.Force + V3(0, 0, -MassKg * Gravity);
@@ -160,6 +206,18 @@ namespace HtsVeh
 			const V3 Gyro = Cross(WL, IW);
 			const V3 AlphaL((TauL.X - Gyro.X) / Inertia.X, (TauL.Y - Gyro.Y) / Inertia.Y, (TauL.Z - Gyro.Z) / Inertia.Z);
 			B.W += B.R.Rotate(AlphaL) * Dt;
+		}
+
+		/** Inverse inertia applied to a world vector (the diagonal body-axes inertia). */
+		V3 InvInertiaWorld(const V3& W) const
+		{
+			const V3 L = B.R.Unrotate(W);
+			return B.R.Rotate(V3(L.X / Inertia.X, L.Y / Inertia.Y, L.Z / Inertia.Z));
+		}
+
+		/** The second half of a step: the positions and the orientation move with the (corrected) velocities. */
+		void StepPositions()
+		{
 			B.Com += B.V * Dt;
 			const double Ang = B.W.Size() * Dt;
 			if (Ang > 1e-12)
