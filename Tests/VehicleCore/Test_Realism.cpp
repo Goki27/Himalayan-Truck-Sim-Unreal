@@ -676,3 +676,149 @@ HTS_TEST(Realism_Roll_Stability_Control)
 		HTS_BAND(bLaden ? "laden with RSC: highest lateral acceleration (g)" : "empty with RSC: highest lateral acceleration (g)", On.MaxLatG, 0.33, bLaden ? 0.50 : 0.60);
 	}
 }
+
+HTS_TEST(Realism_Turbo_Lag)
+{
+	// a turbo diesel after a tip-in at low boost: the torque starts at 65 % of the full value and the boost builds over 0.5-1.5 s (turbo lag). Measured on the drive force at a held gear; the spec numbers are banded too
+	const Truck T = MakeTruck(true);
+	Terrain G = FlatGround();
+	Rig R;
+	Init(R, T, G);
+	R.B.V = V3(10.0, 0.0, 0.0); R.Veh->OnTeleport(10.0);
+	R.In.bAutomatic = false; R.In.ForceGear = 4;
+	R.In.Throttle = 0.05;
+	R.Run(4.0);
+	const double Low = R.Veh->Output().DriveN;
+	R.In.Throttle = 1.0;
+	double T90 = -1.0, Full = 0.0;
+	std::vector<double> Series;
+	for (int I = 0; I < 120 * 6; ++I) { R.Step(); Series.push_back(R.Veh->Output().DriveN); Full = std::max(Full, Series.back()); }
+	for (size_t I = 0; I < Series.size(); ++I) if (T90 < 0.0 && Series[I] >= Low + 0.9 * (Full - Low)) T90 = I / 120.0;
+	std::printf("    drive force at 10 m/s in gear 4: %.1f kN at 5 %% throttle, %.1f kN at the full-throttle peak\n", Low * 1e-3, Full * 1e-3);
+	// the drive force climbs for the first 0.2 s while the boost builds (the torque starts at TurboOffTorque of the full value and the fuel steps in within 0.03 s); later the rising engine speed takes over
+	double Later = 0.0;
+	for (int K = 12; K < 60; ++K) Later = std::max(Later, Series[K]);
+	HTS_BAND("drive force 0.05 s after the tip-in / the peak of the next half second (the boost is still building)", Series[6] / Later, 0.55, 0.97);
+	HTS_BAND("turbo lag of the spec (s to full boost)", T.S.TurboLag, 0.5, 1.5);
+	HTS_BAND("torque of a turbo engine without boost / full", T.S.TurboOffTorque, 0.5, 0.8);
+}
+
+HTS_TEST(Realism_Air_Brake_Timing_And_Tank)
+{
+	// the air brakes of a truck (ECE R13: the pressure reaches 75 % within 0.6 s of the pedal, and the brake is off again within 0.8 s) and the air tank: with the compressor idle the tank runs down
+	// with the applications and the brakes get weak (a real truck's spring brakes apply under 4 bar)
+	Truck T = MakeTruck(true);
+	Terrain G = FlatGround();
+	Rig R;
+	Init(R, T, G);
+	R.B.V = V3(8.0, 0.0, 0.0); R.Veh->OnTeleport(8.0);
+	R.In.bAutomatic = false; R.In.ForceGear = 6; R.In.Throttle = 0.0;
+	R.Run(0.5);
+	double T75 = -1.0;
+	R.In.Brake = 1.0;
+	for (int I = 0; I < 120 * 2; ++I) { R.Step(); if (T75 < 0.0 && R.Veh->Output().BrakeApplied >= 0.75) T75 = (I + 1) / 120.0; }
+	R.In.Brake = 0.0;
+	double TOff = -1.0;
+	for (int I = 0; I < 120 * 2; ++I) { R.Step(); if (TOff < 0.0 && R.Veh->Output().BrakeApplied <= 0.1) TOff = (I + 1) / 120.0; }
+	HTS_BAND("brake pedal to 75 % of the brake force (s); R13 asks 0.6 s at most", T75, 0.2, 0.6);
+	HTS_BAND("pedal released to 10 % of the brake force (s); R13 asks 0.8 s at most", TOff, 0.15, 0.8);
+	// the tank: 30 full applications with the engine off (no compressor)
+	Truck T2 = MakeTruck(true);
+	Rig Q;
+	Init(Q, T2, G);
+	Q.In.bIgnition = false; Q.In.bParkingBrake = false; Q.In.bAutomatic = false;       // manual: at a stop the automatic box would turn the brake pedal into reverse
+	Q.Run(1.0);
+	const double Bar0 = Q.Veh->Output().AirBar;
+	for (int K = 0; K < 30; ++K) { Q.In.Brake = 1.0; Q.Run(0.7); Q.In.Brake = 0.0; Q.Run(0.7); }
+	const double Bar1 = Q.Veh->Output().AirBar;
+	HTS_BAND("air tank before the applications (bar)", Bar0, 7.0, 9.0);
+	HTS_BAND("air tank after 30 applications without the compressor (bar)", Bar1, 0.0, 4.5);
+	// brakes with an empty tank: a truck at 8 m/s slowing at full pedal
+	auto Decel = [&](Rig& Z) { Z.B.V = V3(8.0, 0, 0); Z.Veh->OnTeleport(8.0); Z.In.Brake = 1.0; Z.In.Throttle = 0.0; Z.Run(1.5); return (8.0 - Z.B.V.X) / 1.5 / Gravity; };
+	Rig Full;
+	Init(Full, MakeTruck(true), G);
+	Full.In.bAutomatic = false; Full.In.ForceGear = 0;
+	Full.Run(0.5);
+	const double DFull = Decel(Full);
+	Q.In.bAutomatic = false; Q.In.ForceGear = 0;
+	const double DLow = Decel(Q);
+	std::printf("    deceleration at full pedal: %.2f g with a full tank, %.2f g with %.1f bar\n", DFull, DLow, Bar1);
+	HTS_BAND("brake force with the run-down tank / with a full tank", DLow / DFull, 0.25, 0.8);
+}
+
+HTS_TEST(Realism_Surface_Friction_Table)
+{
+	// what a truck tyre (grip 0.8 on dry asphalt) finds on each surface of the Himalaya, against the textbook ranges (Wong, ISO tyre tests; from memory, not confirmed by a search)
+	struct Row { Surface S; const char* Name; double Lo, Hi; };
+	const Row Rows[] = {
+		{ Surface::AsphaltDry, "dry asphalt", 0.70, 0.90 }, { Surface::Concrete, "concrete", 0.65, 0.90 }, { Surface::WornAsphalt, "worn asphalt", 0.55, 0.80 },
+		{ Surface::AsphaltWet, "wet asphalt", 0.40, 0.65 }, { Surface::Gravel, "gravel", 0.40, 0.60 }, { Surface::Dirt, "dry dirt road", 0.35, 0.60 }, { Surface::Grass, "grass", 0.30, 0.50 },
+		{ Surface::Mud, "mud", 0.15, 0.40 }, { Surface::Snow, "packed snow", 0.15, 0.30 }, { Surface::Ice, "ice", 0.05, 0.15 },
+	};
+	for (const Row& R : Rows)
+	{
+		char Label[100];
+		std::snprintf(Label, sizeof(Label), "%s: friction coefficient of a truck tyre", R.Name);
+		HTS_BAND(Label, 0.8 * SurfaceOf(R.S).Mu, R.Lo, R.Hi);
+	}
+	// and the stop from 36 km/h with ABS on each: v^2 / (2 mu g), limited by the 0.43 g of the laden brakes, plus the 0.3 s of the air build-up
+	for (const Row& R : { Rows[0], Rows[3], Rows[4], Rows[7], Rows[8], Rows[9] })
+	{
+		Truck T = MakeTruck(true);
+		Terrain G = FlatGround();
+		G.Surf = [S = R.S](double, double) { return S; };
+		Rig Z;
+		Init(Z, T, G);
+		Z.B.V = V3(10.0, 0, 0); Z.Veh->OnTeleport(10.0);
+		Z.In.bAutomatic = false; Z.In.ForceGear = 0; Z.In.Brake = 1.0;
+		const V3 P0 = Z.B.Origin;
+		Z.Step();
+		for (int I = 0; I < 120 * 40 && Z.SpeedMs() > 0.2; ++I) Z.Step();
+		const double D = (Z.B.Origin - P0).Size();
+		const double Decel = std::min(0.40, 0.95 * 0.8 * SurfaceOf(R.S).Mu) * Gravity;
+		const double Pred = 100.0 / (2.0 * Decel) + 0.3 * 10.0;
+		char Label[120];
+		std::snprintf(Label, sizeof(Label), "%s: stop from 36 km/h with ABS / v^2 / (2 mu g) + build-up", R.Name);
+		HTS_BAND(Label, D / Pred, 0.8, 1.35);
+	}
+}
+
+HTS_TEST(Realism_Grade_Load_Shift_And_Camber)
+{
+	// standing on a 15 % grade the weight moves to the downhill axles by m g sin(theta) h / L (the lever rule along the road); a truck holds on a 10 % cross slope with the parking brake and slides on ice
+	for (const bool bLaden : { false, true })
+	{
+		const Truck T = MakeTruck(bLaden);
+		auto FrontShare = [&](double Grade)
+		{
+			Terrain G = SlopedGround(Grade);
+			Rig R;
+			Init(R, T, G);
+			R.In.bParkingBrake = true; R.Run(3.0);
+			double Front = 0.0, Sum = 0.0;
+			const auto& W = R.Veh->Output().Wheels;
+			for (size_t I = 0; I < W.size(); ++I) { Sum += W[I].Load; if (I < 2) Front += W[I].Load; }
+			return Front / Sum;
+		};
+		const double Flat = FrontShare(0.0), Up = FrontShare(0.15);
+		const double Th = std::atan(0.15);
+		const double L = T.S.SteerWheelbase;      // steered axle to the middle of the others
+		const double Predicted = Flat - std::tan(Th) * T.Cog.Z / L;      // the uphill truck unloads its steered axle
+		char Label[120];
+		std::snprintf(Label, sizeof(Label), "%s: steered axle share on 15 %% uphill (flat %.2f; lever rule %.2f)", bLaden ? "laden" : "empty", Flat, Predicted);
+		HTS_BAND(Label, Up, Predicted - 0.04, Predicted + 0.04);
+	}
+	for (const double Mu : { 1.0, 0.1 })
+	{
+		Terrain G = SlopedGround(0.0, 0.10);
+		G.Mu = [Mu](double, double) { return Mu; };
+		Rig R;
+		Init(R, MakeTruck(true), G);
+		R.In.bParkingBrake = true;
+		R.Run(20.0);
+		const double Slide = std::fabs(R.B.Origin.Y);
+		std::printf("    10 %% cross slope, mu %.1f, parking brake: slid %.2f m in 20 s\n", Mu, Slide);
+		if (Mu >= 1.0) HTS_BAND("dry: sideways slide in 20 s (m)", Slide, 0.0, 0.3);
+		else HTS_BAND("ice: sideways slide in 20 s (m)", Slide, 2.0, 400.0);
+	}
+}

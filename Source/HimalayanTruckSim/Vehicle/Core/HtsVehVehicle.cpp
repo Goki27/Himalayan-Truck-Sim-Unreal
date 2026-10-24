@@ -514,7 +514,7 @@ namespace HtsVeh
 		BrakeApplied = MoveToward(BrakeApplied, BrakePedal, Dt * (BrakePedal > BrakeApplied ? ApplyRate : ApplyRate * 1.6));
 		// air tank: the compressor fills it while the engine runs, every application drains it; a low tank weakens the brakes
 		{
-			if (S.bHasEngine) AirBar += S.AirCompressorBarPerSec * (0.6 + 0.8 * Clamp01((EngineRpm - S.IdleRpm) / std::max(1.0, S.RatedRpm - S.IdleRpm))) * Dt;
+			if (S.bHasEngine) AirBar += S.AirCompressorBarPerSec * Clamp01((EngineRpm - 0.5 * S.IdleRpm) / (0.5 * S.IdleRpm)) * (0.6 + 0.8 * Clamp01((EngineRpm - S.IdleRpm) / std::max(1.0, S.RatedRpm - S.IdleRpm))) * Dt;       // the compressor is driven by the engine: a stopped engine pumps nothing
 			const double Applied = BrakePedal - LastPedalForAir;
 			if (Applied > 0.002) AirBar -= Applied * S.AirPerApplication;
 			AirBar = Clamp(AirBar, 0.0, S.AirMaxBar);
