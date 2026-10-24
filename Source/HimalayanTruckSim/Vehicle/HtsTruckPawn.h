@@ -147,6 +147,7 @@ private:
 	static constexpr float SwayLimit = 4.f;                    // degrees
 	FVector SwayAcc = FVector::ZeroVector;
 	float SwayRoll = 0.f, SwayRollV = 0.f, SwayPitch = 0.f, SwayPitchV = 0.f;
+	HtsVeh::SteeringFeel SteerFeel;                            // the keys and the stick to the steering input (Core/HtsVehFeel.h, tested)
 	float SteerLagged = 0.f;
 	float PerfFeelMs = 0.f, PerfAudioMs = 0.f, PerfLogT = 0.f;
 	bool bEyeInit = false;

@@ -204,6 +204,7 @@ namespace HtsVeh
 		bAnySpin = false;
 		bAnyLock = false;
 		double KappaSum = 0.0;                    // slip speeds of the driven wheels
+		SelfAlignNm = 0.0;
 		int32_t KappaN = 0;
 		for (int32_t i = 0; i < NW; ++i)
 		{
@@ -248,6 +249,7 @@ namespace HtsVeh
 			// the friction circle caps the sum of the two
 			const double Tot = std::sqrt(LongF * LongF + LatF * LatF);
 			if (Tot > P.MuN && Tot > 1.0) { const double Sc = P.MuN / Tot; LongF *= Sc; LatF *= Sc; }
+			if (S.Axles[Wh.Axle].bSteered) SelfAlignNm -= LatF * S.PneumaticTrail * std::max(0.0, 1.0 - T.S);       // the lateral force acts behind the middle of the patch: it turns the wheel back
 			const bool bSpin = L[i].bDriven && Kappa > 1.3 * Tyre.PeakSlipLong && !Wh.bHeld;
 			const bool bLock = !L[i].bDriven && std::fabs(P.VLong) > 1.0 && std::fabs(Wh.Omega) < 0.05 * std::fabs(P.VLong) / P.Radius;
 			Wh.bSpinning = bSpin;

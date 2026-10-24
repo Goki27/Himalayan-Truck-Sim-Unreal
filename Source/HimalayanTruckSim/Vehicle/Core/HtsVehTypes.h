@@ -37,6 +37,7 @@ namespace HtsVeh
 		double RollingSpeedGain = 0.5;    // the rolling resistance grows with the rim speed v by 1 + gain x (v / 25 m/s)^2 (the tyre heats: about +40 % between 0 and 90 km/h)
 		double SideDragArea = 0.0;        // m^2, Cy x side area (a flatbed with cab about 16, a 13.6 m box 46): the crosswind pushes the body with 0.5 rho SideDragArea v^2; 0 = no crosswind effect
 		double SideAreaHeight = 1.8;      // m, height of the centre of the side area above the ground (the lever of the wind about the roll axis)
+		double PneumaticTrail = 0.10;     // m, the distance behind the middle of the contact patch where the lateral force of a steered tyre acts at a small slip angle (truck tyres 0.05-0.12 m); it shrinks to nothing at the peak of the slip curve: the steering goes light at the limit
 		bool bStabilityControl = false;   // roll stability control of a modern truck: when the lateral acceleration nears the rollover threshold the engine is cut and the service brake comes on, so that the wheels stay down
 		bool bYawControl = false;         // yaw stability control (ESC): the yaw rate against the one the steering asks for; an oversteering truck gets its outer front wheel braked and the engine cut, an understeering one its inner rear wheels braked
 		double RscLatG = 0.0;             // g, the lateral acceleration the control holds (0 = 0.8 x 0.75 x half track / cog height of the layout; a tractor that pulls a trailer needs the number of the trailer)
@@ -172,6 +173,7 @@ namespace HtsVeh
 		double TractionControl = 1.0; // share of the throttle the traction control lets through (1 = not acting)
 		double StabilityIntervention = 0.0; // 0..1, the strongest of the roll and yaw stability controls this step (for the HUD and the tests)
 		double EscOver = 0.0, EscUnder = 0.0;
+		double SelfAligningNm = 0.0;        // torque of the road on the steering of the steered axles about their kingpins, N m: + = pulls towards a right turn, it opposes the steering (a right turn gives a negative value)
 		double DrivenSlip = 0.0;      // mean slip speed of the driven wheels in contact, m/s
 	};
 

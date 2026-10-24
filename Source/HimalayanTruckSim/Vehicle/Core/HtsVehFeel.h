@@ -41,6 +41,43 @@ namespace HtsVeh
 	}
 
 
+	/** The steering a driver gets from the keys or the stick (the pawn's rules, moved here so that a test can pin them): the key ramps to the lock the speed allows (SteerLimitFor) in 1.1 s and comes back faster, the stick is
+	 *  not ramped; the road wheels follow with a lag of 0.2 s (first order, rate 5 per second). When the hands are off the wheels return by themselves: the self-aligning torque of the loaded front tyres and the speed
+	 *  pull them back, so the return is quicker in a bend at speed than at a standstill, never an overshoot (the steering is overdamped: power steering with its damper). */
+	class SteeringFeel
+	{
+	public:
+		double KeyRise = 0.9, KeyReturn = 1.45, PadRate = 6.0, LagRate = 5.0;     // per second
+		double AlignGain = 0.6;                                                   // extra return rate (x KeyReturn) at 2000 N m of self-aligning torque
+		double SpeedGain = 0.5;                                                   // extra return rate (x KeyReturn) at 30 m/s
+
+		/** One tick: Axis -1..1 (the keys or the stick), SpeedMs along the truck, SelfAligningNm of the steered axles (VehicleOut::SelfAligningNm). Returns the steering input for the vehicle, -1..1. */
+		double Update(double Dt, double Axis, bool bPad, double SpeedMs, double SelfAligningNm, double WheelbaseM, double MaxSteerRad)
+		{
+			if (!(Dt > 0.0) || !std::isfinite(Dt)) return Lagged;
+			const double Ax = std::isfinite(Axis) ? std::clamp(Axis, -1.0, 1.0) : 0.0;
+			const double V = std::isfinite(SpeedMs) ? SpeedMs : 0.0;
+			const double Target = Ax * SteerLimitFor(V, WheelbaseM, MaxSteerRad);
+			double Rate = bPad ? PadRate : (std::fabs(Ax) > 0.01 ? KeyRise : KeyReturn);
+			if (!bPad && std::fabs(Ax) <= 0.01)
+			{
+				const double Sa = std::isfinite(SelfAligningNm) ? std::fabs(SelfAligningNm) : 0.0;
+				Rate *= 1.0 + AlignGain * std::clamp(Sa / 2000.0, 0.0, 1.0) + SpeedGain * std::clamp(std::fabs(V) / 30.0, 0.0, 1.0);
+			}
+			const double Step = Rate * Dt, D = Target - Smooth;
+			Smooth = std::fabs(D) <= Step ? Target : Smooth + (D > 0.0 ? Step : -Step);
+			Lagged += (Smooth - Lagged) * std::clamp(Dt * LagRate, 0.0, 1.0);
+			return Lagged;
+		}
+
+		double SmoothValue() const { return Smooth; }
+		double LaggedValue() const { return Lagged; }
+		void Reset() { Smooth = Lagged = 0.0; }
+
+	private:
+		double Smooth = 0.0, Lagged = 0.0;
+	};
+
 	/** The state of the engine as the driver sees it: off at the start, E cranks it (the starter, no fuel) for CrankSeconds, then it runs; E while it runs stops it, E while it cranks does nothing. */
 	struct EngineStarter
 	{

@@ -547,12 +547,9 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	// at speed the lock comes in: the angle that keeps the bend under 0.4 g (full lock up to about 5 m/s, 2 degrees of the road wheels at 80 km/h): a held key at 80 km/h used to tip a laden truck over
 	float MaxSteerDeg = 36.f;
 	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered) { MaxSteerDeg = Ax.MaxSteerDeg; break; } }
-	const float Limit = static_cast<float>(HtsVeh::SteerLimitFor(Speed, Spec->SteerWheelbase(), FMath::DegreesToRadians(MaxSteerDeg)));
-	const float Target = Axis * Limit;
-	// a heavy truck's steering (the Unity numbers): the key ramps to full lock in 1.1 s and returns in 0.7 s, and the road wheels follow with a lag of about 0.2 s
-	const float Rate = bUsingPad ? 6.f : (FMath::Abs(Axis) > 0.01f ? 0.9f : 1.45f);              // the stick is not ramped (the lag below still is)
-	SteerSmooth = FMath::FInterpConstantTo(SteerSmooth, Target, Dt, Rate);
-	SteerLagged = FMath::FInterpTo(SteerLagged, SteerSmooth, Dt, 5.f);
+	// the steering the keys and the stick give (HtsVeh::SteeringFeel, tested): the lock the speed allows, the key ramp of a heavy truck, the 0.2 s lag of the road wheels, and a return to centre that the self-aligning torque of the front tyres and the speed make quicker
+	SteerLagged = static_cast<float>(SteerFeel.Update(Dt, Axis, bUsingPad, Speed, LastOutput.SelfAligningNm, Spec->SteerWheelbase(), FMath::DegreesToRadians(MaxSteerDeg)));
+	SteerSmooth = static_cast<float>(SteerFeel.SmoothValue());
 
 	Input.Throttle = Throttle;
 	Input.Brake = Brake;
@@ -739,7 +736,7 @@ void AHtsTruckPawn::PutOnRoute(float S)
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	if (Sim.IsValid()) Sim->RequestTeleport();
-	SteerSmooth = 0.f; AirT = 0.f; StuckT = 0.f; OffT = 0.f; FallT = 0.f;
+	SteerFeel.Reset(); SteerSmooth = 0.f; AirT = 0.f; StuckT = 0.f; OffT = 0.f; FallT = 0.f;
 	for (int32 i = 0; i + 1 < Route.Num(); ++i) { if (RouteS[i + 1] >= S) { RouteIdx = i; break; } }
 }
 

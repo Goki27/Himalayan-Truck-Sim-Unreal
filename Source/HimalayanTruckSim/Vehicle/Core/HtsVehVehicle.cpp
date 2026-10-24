@@ -813,6 +813,7 @@ namespace HtsVeh
 		Out.ClutchSlipRpm = ClutchSlipRad / RpmToRad;
 		Out.TractionControl = TcScale;
 		Out.StabilityIntervention = std::max({ RscCut, EscOver, EscUnder }); Out.EscOver = EscOver; Out.EscUnder = EscUnder;
+		Out.SelfAligningNm = SelfAlignNm;
 		Out.DrivenSlip = DrivenSlipMean;
 		Out.AirBar = AirBar;
 		Out.BrakeTempMax = *std::max_element(AxleTemp.begin(), AxleTemp.end());

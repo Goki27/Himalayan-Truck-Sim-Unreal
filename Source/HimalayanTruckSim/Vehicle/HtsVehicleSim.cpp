@@ -218,6 +218,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.bEngineBrake = C.bEngineBrake;
 	Output.GroundedWheels = C.GroundedWheels;
 	Output.MassKg = static_cast<float>(C.MassKg);
+	Output.SelfAligningNm = static_cast<float>(C.SelfAligningNm);
 	Output.SimTime = C.SimTime;
 	Output.LastDt = static_cast<float>(C.LastDt);
 	Output.Steps = C.Steps;

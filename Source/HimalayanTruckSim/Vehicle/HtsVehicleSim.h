@@ -58,6 +58,7 @@ struct FHtsVehicleOutput
 	bool bWheelspin = false, bLocked = false, bEngineBrake = false;
 	int32 GroundedWheels = 0;
 	float MassKg = 0.f;
+	float SelfAligningNm = 0.f;    // torque of the road on the steered axles about their kingpins, N m (+ = towards a right turn): the pull that brings the wheel back
 	double SimTime = 0.0;
 	float LastDt = 0.f;
 	float StepMs = 0.f;                          // physics-thread time of one sim step (moving average), ms: the 18 wheel traces and the core
