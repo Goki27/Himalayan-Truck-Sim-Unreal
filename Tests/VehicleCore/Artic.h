@@ -15,6 +15,7 @@ namespace HtsVeh
 		V3 LastImpulse;                            // N s of the last step: the force at the fifth wheel is this over the time step
 		double TrailerMassKg = 0.0;
 		bool bRsc = false;                         // the tractor has roll stability control; RscG is the trailer-aware lateral acceleration it holds
+		bool bEsc = false;                         // the tractor has yaw stability control
 		double RscG = 0.17;
 
 		/** Tractor at X, Y facing YawRad, the trailer hitched behind it with CargoT tonnes (0..24) of cargo at the cog height of the spec (1.76 m empty, 2.36 m full). */
@@ -23,6 +24,7 @@ namespace HtsVeh
 			Spec St = MakeMonalSpec(true);
 			St.bABS = bAbsTractor;
 			St.bStabilityControl = bRsc; St.RscLatG = RscG;
+			St.bYawControl = bEsc;
 			Spec Sl = MakeBoxTrailerSpec();
 			Sl.bABS = bAbsTrailer;
 			const double TractorKg = 9100.0;

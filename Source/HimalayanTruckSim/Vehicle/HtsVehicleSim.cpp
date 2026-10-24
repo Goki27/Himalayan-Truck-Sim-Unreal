@@ -45,7 +45,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	S.DownshiftRpm = In.DownshiftRpm; S.ClutchEngageRpm = In.ClutchEngageRpm;
 	S.StartGear = In.StartGear; S.GovernorKmh = In.GovernorKmh;
 	S.MaxBrakeDecelG = In.MaxBrakeDecelG; S.BrakeApplyTime = In.BrakeApplyTime; S.bABS = In.bABS;
-	S.bStabilityControl = In.bStabilityControl; S.RscLatG = In.RscLatG;
+	S.bStabilityControl = In.bStabilityControl; S.RscLatG = In.RscLatG; S.bYawControl = In.bYawControl;
 	S.ParkingBrakeG = In.ParkingBrakeG; S.EngineBrakeLevels = In.EngineBrakeLevels;
 	S.BrakeRefMass = (In.KerbTonnes + In.MaxCargoTonnes) * 1000.0; S.BrakeLoadSensing = In.BrakeLoadSensing;      // the brakes are sized for the laden truck
 	S.ExhaustBrakeTorqueFraction = In.ExhaustBrakeTorqueFraction;

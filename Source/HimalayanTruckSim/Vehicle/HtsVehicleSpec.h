@@ -164,6 +164,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Brakes") bool bABS = false;
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Roll stability control of a modern truck: near the rollover threshold the engine is cut and the service brake comes on."))
 	bool bStabilityControl = false;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Yaw stability control (ESC): an oversteering truck gets its outer front wheel braked and the engine cut, an understeering one its inner rear wheels braked. Off by default."))
+	bool bYawControl = false;
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0", Units = "g", ToolTip = "The lateral acceleration the control holds, in g. 0 = derived from the half track and the centre of gravity height; a tractor that pulls a trailer needs the number of the loaded trailer (about 0.17)."))
 	float RscLatG = 0.f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float ParkingBrakeG = 0.3f;

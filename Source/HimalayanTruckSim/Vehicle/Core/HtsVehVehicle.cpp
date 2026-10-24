@@ -69,6 +69,7 @@ namespace HtsVeh
 		LastVel = V3();
 		ShiftTimer = 0.0; SlipTimer = 0.0;
 		bHillHold = false; bHillArmed = true; HillHoldT = 0.0;
+		EscWExpF = 0.0;
 		if (SpeedMs > 1.0 && S.bSlipDriveline && S.bHasEngine && S.DriveRadius > 0.0)
 		{
 			const double GearTotal = Gear > 0 && Gear <= static_cast<int32_t>(S.GearRatios.size()) ? S.GearRatios[Gear - 1] * S.FinalDrive : 0.0;
@@ -360,6 +361,37 @@ namespace HtsVeh
 		double Accel = Clamp(In.Throttle, 0.0, 1.0);
 		double BrakePedal = Clamp(In.Brake, 0.0, 1.0);
 		BrakePedal = std::max(BrakePedal, 0.5 * RscCut);
+		// yaw stability control (ESC): two signs of a truck that is leaving its line. (1) the sideslip angle (where the truck points against where it goes): a rear that slides out gives a few degrees long before
+		// the yaw rate is far off; (2) the yaw rate against the one the steering asks for (v tan(delta) / L, limited to what the grip allows, lagged by 0.35 s as the truck needs a moment to turn). Oversteer: the outer front wheel
+		// is braked and the engine cut; far less rotation than asked (understeer): the inner wheels of the non-steered axles are braked and the engine cut. The thresholds grow with the demand: a bend is left alone.
+		double EscOver = 0.0, EscUnder = 0.0, EscYawDir = 0.0, EscTurnDir = 0.0;
+		if (S.bYawControl && Grounded >= 3 && Speed > 6.0)
+		{
+			double MaxSteer = 0.0;
+			for (const AxleSpec& Ax : S.Axles) if (Ax.bSteered) MaxSteer = std::max(MaxSteer, Deg2Rad(Ax.MaxSteerDeg));
+			double MuSum = 0.0; int32_t Nc = 0;
+			for (const Wheel& Wc : Wheels) if (Wc.bContact) { MuSum += Wc.Mu; ++Nc; }
+			const double MuRoad = S.TyreGrip * (Nc > 0 ? MuSum / Nc : 1.0);
+			const double WLim = 0.9 * MuRoad * G / Speed;
+			const double WExpNow = Clamp(Speed * std::tan(In.Steer * MaxSteer) / std::max(1.0, S.SteerWheelbase), -WLim, WLim);
+			EscWExpF += (WExpNow - EscWExpF) * Clamp01(Dt / 0.35);
+			const double WExp = EscWExpF;
+			const double W = Dot(Wv, GroundUp);
+			const double BetaDeg = Rad2Deg(std::atan2(Dot(V, Right), std::max(1.0, Dot(V, Fwd))));        // + = the truck moves to the right of where it points
+			// oversteer: more rotation than asked, or the nose pointing further into the bend than the path (sideslip against the yaw)
+			const double YawDir = std::fabs(W) > 0.03 ? Sign(W) : -Sign(BetaDeg);
+			const double OverYaw = Clamp((Sign(W) * (W - WExp) - (0.05 + 0.15 * std::fabs(WExp)) ) / 0.08, 0.0, 1.0);
+			const double OverBeta = Clamp((-YawDir * BetaDeg - 3.0) / 4.0, 0.0, 1.0);
+			EscOver = std::max(OverYaw, OverBeta);
+			EscYawDir = YawDir;
+			if (EscOver <= 0.0 && std::fabs(WExp) > 0.08)
+			{
+				const double UnderErr = Sign(WExp) * (WExp - W);
+				const double ThrUnder = 0.35 * std::fabs(WExp) + 0.04;
+				EscUnder = Clamp((UnderErr - ThrUnder) / 0.10, 0.0, 1.0);
+				EscTurnDir = Sign(WExp);
+			}
+		}
 		const int32_t NumGears = static_cast<int32_t>(S.GearRatios.size());
 		if (S.bHasEngine && NumGears > 0)
 		{
@@ -410,6 +442,7 @@ namespace HtsVeh
 			}
 			else TcScale = 1.0;
 			Fuel *= 1.0 - RscCut;                                       // roll stability control: the engine is cut
+			Fuel *= 1.0 - Clamp01(EscOver + 0.6 * EscUnder);              // yaw stability control: the engine is cut
 			if (EngineRpm > S.RedlineRpm || bShifting || (S.bSlipDriveline && !In.bIgnition)) Fuel = 0.0;
 			if (Gear < 0 && EngineRpm > S.RedlineRpm + 50.0) BrakePedal = std::max(BrakePedal, Clamp((EngineRpm - S.RedlineRpm - 50.0) / 400.0, 0.0, 1.0));
 
@@ -567,6 +600,9 @@ namespace HtsVeh
 			Pa.MuN = S.TyreGrip * Wh.Mu * Clamp(1.0 - S.LoadSensitivity * (Wh.Load / Pa.N0 - 1.0), 0.5, 1.3) * Wh.Load;
 			const double Eff = S.bSlipDriveline ? AxleEff[Wh.Axle] : 1.0;           // a hot drum brakes less (fade)
 			BrakeForce[i] = (LoadSum > 0.0 ? ServiceTotal * Eff * Wh.Load / LoadSum : 0.0) + ((A.bParkingBrake && ParkLoad > 0.0) ? ParkingTotal * Wh.Load / ParkLoad : 0.0);
+			// the yaw control brakes single wheels, never beyond what the tyre holds
+			if (EscOver > 0.0 && A.bSteered && Wh.Side == -EscYawDir) BrakeForce[i] = std::max(BrakeForce[i], std::min(0.95 * Pa.MuN, EscOver * 0.9 * Pa.MuN));
+			if (EscUnder > 0.0 && !A.bSteered && Wh.Side == EscTurnDir) BrakeForce[i] = std::max(BrakeForce[i], std::min(0.95 * Pa.MuN, EscUnder * 0.6 * Pa.MuN));
 		}
 
 		if (S.bSlipDriveline)
@@ -776,6 +812,7 @@ namespace HtsVeh
 		Out.AccelLocal = R.Unrotate(AccelW);
 		Out.ClutchSlipRpm = ClutchSlipRad / RpmToRad;
 		Out.TractionControl = TcScale;
+		Out.StabilityIntervention = std::max({ RscCut, EscOver, EscUnder }); Out.EscOver = EscOver; Out.EscUnder = EscUnder;
 		Out.DrivenSlip = DrivenSlipMean;
 		Out.AirBar = AirBar;
 		Out.BrakeTempMax = *std::max_element(AxleTemp.begin(), AxleTemp.end());

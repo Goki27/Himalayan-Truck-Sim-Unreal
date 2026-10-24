@@ -358,3 +358,67 @@ HTS_TEST(Trailer_Roll_Stability_Control_Holds_The_Loaded_Lorry)
 		HTS_BAND("  with RSC: highest lateral acceleration (g)", On.MaxG, 0.12, Off.LiftG);
 	}
 }
+
+namespace
+{
+	struct ArticSlide { double MaxArtDeg = 0.0, MaxTractorSlip = 0.0, EndKmh = 0.0; bool bJackknifed = false; };
+
+	ArticSlide ArticManeuver(double CargoT, double Mu, bool bEsc, bool bAbs, int Kind)
+	{
+		Terrain G = FlatGround();
+		G.Mu = [Mu](double, double) { return Mu; };
+		Artic A;
+		A.bEsc = bEsc;
+		A.Init(G, 0.0, 0.0, 0.0, CargoT, bAbs, bAbs);
+		const double V0 = 17.0;
+		const double BendSteer = std::atan(A.Tractor.S.SteerWheelbase * 0.7 * 0.8 * Mu * Gravity / (V0 * V0)) / Deg2Rad(A.Tractor.S.Axles[0].MaxSteerDeg);
+		A.Tractor.B.V = V3(V0, 0, 0); A.Tractor.Veh->OnTeleport(V0);
+		A.Trailer.B.V = V3(V0, 0, 0); A.Trailer.Veh->OnTeleport(V0);
+		A.Tractor.In.bAutomatic = false; A.Tractor.In.ForceGear = 11;
+		ArticSlide R;
+		for (int I = 0; I < 120 * 16; ++I)
+		{
+			const double Tm = I / 120.0;
+			double Thr = Clamp(0.3 + 0.6 * (V0 - A.Tractor.SpeedMs()), 0.0, 1.0), Steer = 0.0, Brk = 0.0;
+			if (Kind == 0) { Steer = (Tm > 2.0 && Tm < 8.0) ? BendSteer : 0.0; if (Tm > 4.0) { Thr = 0.0; Brk = 1.0; } }     // a bend at 70 % of what the road holds, then full braking in it
+			if (Kind == 1) { Steer = Tm > 2.0 ? 2.0 * BendSteer : 0.0; }                                                           // full lock at speed
+			if (Kind == 2) { Steer = (Tm > 2.0 && Tm < 4.5) ? 1.2 * BendSteer * std::sin(6.2832 * (Tm - 2.0) / 2.5) : 0.0; Thr = Tm > 3.0 ? 1.0 : Thr; }      // a lane change with the throttle down in the middle
+			A.Tractor.In.Steer = Steer; A.Tractor.In.Throttle = Thr; A.Tractor.In.Brake = Brk;
+			A.Step();
+			R.MaxArtDeg = std::max(R.MaxArtDeg, std::fabs(A.ArticulationDeg()));
+			const V3 V = A.Tractor.B.V;
+			if (std::hypot(V.X, V.Y) > 2.0) { double D = Rad2Deg(std::atan2(A.Tractor.B.R.Fwd.Y, A.Tractor.B.R.Fwd.X) - std::atan2(V.Y, V.X)); while (D > 180.0) D -= 360.0; while (D < -180.0) D += 360.0; R.MaxTractorSlip = std::max(R.MaxTractorSlip, std::fabs(D)); }
+			if (std::fabs(A.ArticulationDeg()) > 70.0) R.bJackknifed = true;
+		}
+		R.EndKmh = A.Tractor.SpeedMs() * 3.6;
+		return R;
+	}
+}
+
+HTS_TEST(Trailer_Yaw_Stability_Control)
+{
+	// the tractor's ESC with a trailer behind it, on mu 0.25 (snow / ice): full lock at 61 km/h and a lane change with the throttle down jackknife the empty lorry without it (articulation 86-180 deg) and are held with it
+	// (5-7 deg); a bend at 70 % of the grip then full braking with ABS is no worse. KNOWN LIMIT: on mu 0.6 a loaded lorry braked hard in a bend jackknifes with or without the control (the trailer pushes the
+	// tractor and only the tractor's wheels are controlled); that needs control of the trailer's brakes (a trailer ESC), not in the core yet
+	const ArticSlide FullOff = ArticManeuver(0.0, 0.25, false, false, 1), FullOn = ArticManeuver(0.0, 0.25, true, false, 1);
+	const ArticSlide LaneOff = ArticManeuver(0.0, 0.25, false, false, 2), LaneOn = ArticManeuver(0.0, 0.25, true, false, 2);
+	const ArticSlide LadenOff = ArticManeuver(24.0, 0.25, false, false, 1), LadenOn = ArticManeuver(24.0, 0.25, true, false, 1);
+	HTS_BAND("empty lorry, mu 0.25, full lock: articulation without ESC (deg)", FullOff.MaxArtDeg, 60.0, 180.0);
+	HTS_BAND("empty lorry, mu 0.25, full lock: articulation with ESC (deg)", FullOn.MaxArtDeg, 0.0, 20.0);
+	HTS_BAND("empty lorry, mu 0.25, lane change + throttle: articulation without ESC (deg)", LaneOff.MaxArtDeg, 45.0, 180.0);
+	HTS_BAND("empty lorry, mu 0.25, lane change + throttle: articulation with ESC (deg)", LaneOn.MaxArtDeg, 0.0, 15.0);
+	HTS_BAND("loaded lorry, mu 0.25, full lock: articulation with ESC (deg)", LadenOn.MaxArtDeg, 0.0, 20.0);
+	HTS_CHECK_MSG(LadenOn.MaxArtDeg <= LadenOff.MaxArtDeg + 2.0, "ESC does not make the loaded lorry worse");
+	HTS_CHECK_MSG(!FullOn.bJackknifed && !LaneOn.bJackknifed && !LadenOn.bJackknifed, "no jackknife with ESC in these");
+	for (const bool bAbs : { false, true })
+	{
+		const ArticSlide Off = ArticManeuver(0.0, 0.25, false, bAbs, 0), On = ArticManeuver(0.0, 0.25, true, bAbs, 0);
+		HTS_CHECK_MSG(On.MaxArtDeg <= Off.MaxArtDeg + 3.0, std::string("bend then braking, empty, mu 0.25, ") + (bAbs ? "ABS" : "no ABS") + ": ESC does not make it worse");
+	}
+	// on grip it stays out of the way
+	for (const double CargoT : { 0.0, 24.0 })
+	{
+		const ArticSlide Off = ArticManeuver(CargoT, 0.6, false, true, 2), On = ArticManeuver(CargoT, 0.6, true, true, 2);
+		HTS_CHECK_MSG(std::fabs(On.MaxArtDeg - Off.MaxArtDeg) < 1.0, "mu 0.6 lane change: the same articulation with and without ESC");
+	}
+}

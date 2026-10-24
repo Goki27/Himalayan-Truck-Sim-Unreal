@@ -893,3 +893,102 @@ HTS_TEST(Realism_Shift_Time_And_Gear_Sequence)
 	HTS_BAND("upshifts while pulling away to the governor", Ups, 6, 9);
 	HTS_BAND("downshifts during the pull", Downs, 0, 1);
 }
+
+namespace
+{
+	struct Slide { double MaxSlipDeg = 0.0, FinalSlipDeg = 0.0, HeadingErrDeg = 0.0, MaxYawRate = 0.0, EndKmh = 0.0, RadiusRatio = 0.0; bool bSpun = false; };
+
+	/** The angle between where the truck points and where it goes (horizontal), degrees. */
+	double SlipAngleDeg(const Rig& R)
+	{
+		const V3 V = R.B.V;
+		if (std::hypot(V.X, V.Y) < 2.0) return 0.0;
+		const double Head = std::atan2(R.B.R.Fwd.Y, R.B.R.Fwd.X), Dir = std::atan2(V.Y, V.X);
+		double D = Rad2Deg(Head - Dir);
+		while (D > 180.0) D -= 360.0;
+		while (D < -180.0) D += 360.0;
+		return D;
+	}
+
+	enum class Maneuver { LaneChange, FullThrottleInTurn, BrakeInTurn, FullLockAtSpeed, HardLaneChange };
+
+	Slide DriveSlide(Truck T, Maneuver M, double Mu, double Kmh)
+	{
+		Terrain G = FlatGround();
+		G.Mu = [Mu](double, double) { return Mu; };
+		Rig R;
+		Init(R, T, G);
+		R.B.V = V3(Kmh / 3.6, 0.0, 0.0); R.Veh->OnTeleport(Kmh / 3.6);
+		R.In.bAutomatic = false; R.In.ForceGear = 7;
+		Slide S;
+		for (int I = 0; I < 120 * 14; ++I)
+		{
+			const double Tm = I / 120.0;
+			double Steer = 0.0, Thr = Clamp(0.3 + 0.6 * (Kmh / 3.6 - R.SpeedMs()), 0.0, 1.0), Brk = 0.0;
+			if (M == Maneuver::LaneChange) { Steer = (Tm > 2.0 && Tm < 5.0) ? 0.12 * std::sin(6.2832 * (Tm - 2.0) / 3.0) : 0.0; }
+			if (M == Maneuver::FullThrottleInTurn) { Steer = Tm > 2.0 ? 0.10 : 0.0; if (Tm > 6.0) Thr = 1.0; }
+			if (M == Maneuver::BrakeInTurn) { Steer = Tm > 2.0 ? 0.10 : 0.0; if (Tm > 6.0) { Thr = 0.0; Brk = 1.0; } }
+			if (M == Maneuver::FullLockAtSpeed) { Steer = Tm > 2.0 ? 0.8 : 0.0; }
+			if (M == Maneuver::HardLaneChange) { Steer = (Tm > 2.0 && Tm < 4.5) ? 0.30 * std::sin(6.2832 * (Tm - 2.0) / 2.5) : 0.0; }
+			R.In.Steer = Steer; R.In.Throttle = Thr; R.In.Brake = Brk;
+			R.Step();
+			if (HtsTest::Setting("trace") == "5" && I % 10 == 0 && Tm > 6.0 && Tm < 12.0) std::printf("    t %.2f speed %.1f yaw rate %.3f slip %.0f steer %.2f thr %.2f over %.2f under %.2f rpm %.0f\n", Tm, R.SpeedMs(), R.B.W.Z, SlipAngleDeg(R), R.In.Steer, R.In.Throttle, R.Veh->Output().EscOver, R.Veh->Output().EscUnder, R.Veh->Output().EngineRpm);
+			if (Tm > 2.0)
+			{
+				const double Sl = SlipAngleDeg(R);
+				S.MaxSlipDeg = std::max(S.MaxSlipDeg, std::fabs(Sl));
+				S.MaxYawRate = std::max(S.MaxYawRate, std::fabs(R.B.W.Z));
+				if (std::fabs(Sl) > 60.0) S.bSpun = true;
+			}
+		}
+		S.FinalSlipDeg = std::fabs(SlipAngleDeg(R));
+		S.EndKmh = R.SpeedMs() * 3.6;
+		const double Rr = R.SpeedMs() / std::max(1e-3, std::fabs(R.B.W.Z));
+		S.RadiusRatio = Rr;
+		return S;
+	}
+}
+
+HTS_TEST(Realism_Yaw_Stability_Control)
+{
+	// ESC: a truck that spins on a slippery road (full throttle in a turn or full lock at speed on mu 0.25, braking in a turn without ABS) is held by the control; on grip (mu 0.6 / 0.9) nothing changes
+	for (const bool bLaden : { false, true })
+	{
+		Truck Off = MakeTruck(bLaden, false), On = Off;
+		On.S.bYawControl = true;
+		const char* Who = bLaden ? "laden" : "empty";
+		const Slide TOff = DriveSlide(Off, Maneuver::FullThrottleInTurn, 0.25, 50.0), TOn = DriveSlide(On, Maneuver::FullThrottleInTurn, 0.25, 50.0);
+		const Slide LOff = DriveSlide(Off, Maneuver::FullLockAtSpeed, 0.25, 50.0), LOn = DriveSlide(On, Maneuver::FullLockAtSpeed, 0.25, 50.0);
+		const Slide BOff = DriveSlide(Off, Maneuver::BrakeInTurn, 0.25, 50.0), BOn = DriveSlide(On, Maneuver::BrakeInTurn, 0.25, 50.0);
+		std::printf("    %s mu 0.25: throttle in turn slip %.0f -> %.0f deg; full lock %.0f -> %.0f deg; braking in a turn without ABS %.0f -> %.0f deg\n", Who, TOff.MaxSlipDeg, TOn.MaxSlipDeg, LOff.MaxSlipDeg, LOn.MaxSlipDeg, BOff.MaxSlipDeg, BOn.MaxSlipDeg);
+		char L[160];
+		std::snprintf(L, sizeof(L), "%s, mu 0.25, full throttle in a turn, with ESC: peak slip angle (deg)", Who); HTS_BAND(L, TOn.MaxSlipDeg, 0.0, 25.0);
+		std::snprintf(L, sizeof(L), "%s, mu 0.25, full lock at 50 km/h, with ESC: peak slip angle (deg)", Who); HTS_BAND(L, LOn.MaxSlipDeg, 0.0, 30.0);
+		std::snprintf(L, sizeof(L), "%s, mu 0.25, braking in a turn, no ABS: slip with / without ESC (the driver's full pedal still locks the rear: ESC alone only helps)", Who); HTS_BAND(L, BOn.MaxSlipDeg / std::max(1.0, BOff.MaxSlipDeg), 0.0, 0.9);
+		if (!bLaden) HTS_CHECK_MSG(TOff.bSpun && LOff.bSpun, "the empty truck does spin without the control (the control is what holds it)");
+		// with ABS on as well the braking bend is held much better
+		Truck AOff = MakeTruck(bLaden, true), AOn = AOff;
+		AOn.S.bYawControl = true;
+		const Slide XOff = DriveSlide(AOff, Maneuver::BrakeInTurn, 0.25, 50.0), XOn = DriveSlide(AOn, Maneuver::BrakeInTurn, 0.25, 50.0);
+		std::snprintf(L, sizeof(L), "%s, mu 0.25, braking in a turn WITH ABS: slip with / without ESC", Who); HTS_BAND(L, XOn.MaxSlipDeg / std::max(1.0, XOff.MaxSlipDeg), 0.0, 0.9);
+		HTS_CHECK_MSG(!XOn.bSpun, std::string(Who) + ": ABS + ESC: no spin braking in a bend on mu 0.25");
+		// on grip the control stays out of the way
+		for (const double Mu : { 0.6, 0.9 })
+			for (const Maneuver M : { Maneuver::LaneChange, Maneuver::HardLaneChange, Maneuver::FullThrottleInTurn, Maneuver::BrakeInTurn, Maneuver::FullLockAtSpeed })
+			{
+				const Slide A = DriveSlide(Off, M, Mu, M == Maneuver::HardLaneChange ? 70.0 : 50.0), B = DriveSlide(On, M, Mu, M == Maneuver::HardLaneChange ? 70.0 : 50.0);
+				std::snprintf(L, sizeof(L), "%s, mu %.1f, maneuver %d: peak slip with ESC minus without (deg)", Who, Mu, static_cast<int>(M));
+				HTS_BAND(L, B.MaxSlipDeg - A.MaxSlipDeg, -5.0, 2.0);
+				if (M != Maneuver::BrakeInTurn && M != Maneuver::FullLockAtSpeed)
+				{
+					std::snprintf(L, sizeof(L), "%s, mu %.1f, maneuver %d: end speed with / without ESC", Who, Mu, static_cast<int>(M));
+					HTS_BAND(L, B.EndKmh / std::max(1.0, A.EndKmh), 0.97, 1.03);
+				}
+				else if (M == Maneuver::FullLockAtSpeed)
+				{
+					std::snprintf(L, sizeof(L), "%s, mu %.1f, full lock: path radius with / without ESC (it may only slow the truck down: tighter or equal, not wider than 1.5x)", Who, Mu);
+					HTS_BAND(L, B.RadiusRatio / std::max(1.0, A.RadiusRatio), 0.5, 1.5);
+				}
+			}
+	}
+}
