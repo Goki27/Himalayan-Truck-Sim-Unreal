@@ -992,3 +992,75 @@ HTS_TEST(Realism_Yaw_Stability_Control)
 			}
 	}
 }
+
+namespace
+{
+	struct LongDescent12 { double Km = 0.0, Seconds = 0.0, MaxKmh = 0.0, EndKmh = 0.0, MeanKmh = 0.0, PeakTemp = 0.0, EndTemp = 0.0, MinEff = 1.0; bool bRunaway = false; };
+
+	/** A descent of Meters on a grade, the truck laden, the driver's way set by Gear (0 = the automatic box), the exhaust brake level, whether the brake pedal brings the exhaust brake and the retarder in by itself, the
+	 *  retarder lever, and a service brake pedal that trims the speed to TargetKmh (a driver who holds the speed with the brake only when the engine does not). Runaway = over 80 km/h. */
+	LongDescent12 Descend(Truck T, double Grade, int Gear, int EbLevel, bool bAutoAids, double Retarder, double TargetKmh, double Meters)
+	{
+		Terrain G = SlopedGround(-Grade);
+		Rig R;
+		Init(R, T, G);
+		const double V0 = TargetKmh / 3.6;
+		R.B.V = V3(V0, 0.0, 0.0); R.Veh->OnTeleport(V0);
+		R.In.bParkingBrake = false;
+		R.In.bAutomatic = Gear == 99; if (Gear != 99) R.In.ForceGear = Gear;       // 99 = the automatic box, 0 = neutral
+		R.In.EngineBrakeLevel = EbLevel; R.In.bAutoEngineBrake = bAutoAids; R.In.RetarderLevel = Retarder;
+		LongDescent12 D;
+		double Pedal = 0.0, SumV = 0.0;
+		int N = 0;
+		const V3 P0 = R.B.Origin;
+		while ((R.B.Origin - P0).Size() < Meters && R.Time < 3000.0)
+		{
+			Pedal = Clamp(Pedal + (R.SpeedMs() * 3.6 - TargetKmh) * 0.0004, 0.0, 1.0);
+			R.In.Brake = Pedal; R.In.Throttle = 0.0;
+			R.Step();
+			const double Kmh = R.SpeedMs() * 3.6;
+			D.MaxKmh = std::max(D.MaxKmh, Kmh);
+			D.PeakTemp = std::max(D.PeakTemp, R.Veh->Output().BrakeTempMax);
+			D.MinEff = std::min(D.MinEff, R.Veh->Output().BrakeEffectiveness);
+			SumV += Kmh; ++N;
+			if (Kmh > 80.0) { D.bRunaway = true; break; }
+		}
+		D.Km = (R.B.Origin - P0).Size() * 1e-3; D.Seconds = R.Time; D.EndKmh = R.SpeedMs() * 3.6; D.EndTemp = R.Veh->Output().BrakeTempMax; D.MeanKmh = N ? SumV / N : 0.0;
+		return D;
+	}
+}
+
+
+
+HTS_TEST(Realism_Retarder_And_Long_Descents)
+{
+	// 10 km down 12 % laden (27 t): the way a driver is taught (the gear he came up in, the exhaust brake) holds 20-30 km/h with cold drums; a retarder (3000 N m on the gearbox output, the truck of a modern fleet)
+	// takes part of the load of the pedal at 30 km/h in gear 6; a driver without the skill (neutral, or the top gear, no exhaust brake, the pedal holds the speed) cooks his drums: 500-650 C, the brakes at 30-45 % of
+	// their force, no margin left (0.3 x 0.4 g = the 0.12 g of the grade); a little steeper (16 %) and the fade wins: the truck runs away within 4 km
+	Truck T = MakeTruck(true, false);
+	const LongDescent12 Skilled = Descend(T, 0.12, 5, 3, false, 0.0, 25.0, 10000.0);
+	HTS_BAND("skilled (gear 5, exhaust brake 3), 12 %: mean speed (km/h)", Skilled.MeanKmh, 18.0, 30.0);
+	HTS_BAND("skilled: fastest (km/h)", Skilled.MaxKmh, 0.0, 35.0);
+	HTS_BAND("skilled: drum peak (C)", Skilled.PeakTemp, 0.0, 150.0);
+	HTS_CHECK_MSG(!Skilled.bRunaway && Skilled.Km >= 9.99, "the skilled driver comes down");
+	Truck R = T;
+	R.S.RetarderMaxNm = 3000.0;
+	const LongDescent12 NoRet = Descend(T, 0.12, 6, 3, false, 0.0, 30.0, 10000.0), Ret = Descend(R, 0.12, 6, 3, false, 1.0, 30.0, 10000.0);
+	std::printf("    gear 6, exhaust brake 3, pedal trims to 30 km/h: drums peak %.0f C without the retarder, %.0f C with it\n", NoRet.PeakTemp, Ret.PeakTemp);
+	HTS_BAND("retarder at 30 km/h in gear 6: drum peak with / without", Ret.PeakTemp / std::max(1.0, NoRet.PeakTemp), 0.0, 0.85);
+	HTS_CHECK_MSG(!Ret.bRunaway && Ret.MinEff > 0.95, "with the retarder the brakes stay cold");
+	// without the skill
+	for (const int Gear : { 8, 0 })
+	{
+		const LongDescent12 N = Descend(T, 0.12, Gear, 0, false, 0.0, 30.0, 10000.0);
+		char L[140];
+		std::snprintf(L, sizeof(L), "%s, no exhaust brake, the pedal holds 30 km/h on 12 %%: drum peak (C)", Gear == 8 ? "top gear" : "neutral");
+		HTS_BAND(L, N.PeakTemp, 450.0, 700.0);
+		std::snprintf(L, sizeof(L), "%s: lowest brake effectiveness (fade)", Gear == 8 ? "top gear" : "neutral");
+		HTS_BAND(L, N.MinEff, 0.3, 0.55);
+	}
+	const LongDescent12 Steep = Descend(T, 0.16, 8, 0, false, 0.0, 30.0, 10000.0), SteepSkilled = Descend(T, 0.16, 4, 3, false, 0.0, 15.0, 10000.0);
+	HTS_CHECK_MSG(Steep.bRunaway && Steep.Km < 8.0, "16 % laden, top gear, no exhaust brake: the brakes fade and the truck runs away (" + HtsTest::Show(Steep.Km) + " km)");
+	HTS_CHECK_MSG(!SteepSkilled.bRunaway && SteepSkilled.Km >= 9.99, "16 % laden in gear 4 with the exhaust brake: down at 15 km/h");
+	HTS_BAND("16 %, gear 4, exhaust brake: drum peak (C)", SteepSkilled.PeakTemp, 0.0, 250.0);
+}

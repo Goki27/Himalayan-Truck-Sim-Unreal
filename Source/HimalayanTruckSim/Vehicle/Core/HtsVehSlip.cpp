@@ -76,6 +76,16 @@ namespace HtsVeh
 			const double RimSpeed = std::fabs(Wh.Omega) * P.Radius;
 			Li.Trr = S.RollingResistance * Wh.RollMul * (1.0 + S.RollingSpeedGain * std::min(9.0, (RimSpeed / 25.0) * (RimSpeed / 25.0))) * P.Load * P.Radius * std::tanh(Wh.Omega / 0.5);
 		}
+		// the retarder (hydraulic or electric, on the gearbox output): a drag on the driven wheels that grows with the square of the speed to its full torque at RetarderRefRpm; it heats the coolant, not the drums
+		if (S.RetarderMaxNm > 0.0 && RetarderLevelNow > 0.0 && NDrivenTotal > 0)
+		{
+			double Wm = 0.0;
+			for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven) Wm += std::fabs(Wheels[i].Omega);
+			Wm /= NDrivenTotal;
+			const double Ratio = std::min(1.0, Wm * S.FinalDrive / std::max(1.0, S.RetarderRefRpm * RpmToRad));
+			const double TWheel = S.RetarderMaxNm * RetarderLevelNow * Ratio * Ratio * S.FinalDrive * S.DrivetrainEfficiency / NDrivenTotal;
+			for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven && Patches[i].bContact) L[i].Tb += TWheel;
+		}
 		// the wheels' share of the shaft torque is fixed by the layout (every driven wheel 1 / N); a held wheel just absorbs its share in its brake
 		const double W1 = NDrivenTotal > 0 ? 1.0 / NDrivenTotal : 0.0;
 		const double G = Eng.Ratio;

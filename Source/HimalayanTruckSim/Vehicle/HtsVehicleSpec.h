@@ -172,6 +172,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0", ClampMax = "1", ToolTip = "Load-sensing valve of an air-brake truck: how far the brake force of an empty truck is cut towards the force that matches its mass (0 = full fixed force, 1 = proportional to the load).")) float BrakeLoadSensing = 0.5f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") int32 EngineBrakeLevels = 3;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float ExhaustBrakeTorqueFraction = 0.75f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0", Units = "Nm", ToolTip = "Torque of a hydraulic or electric retarder on the gearbox output at its reference speed (a modern truck 2500-4000). 0 = none. It comes in with the brake pedal like the exhaust brake and heats the coolant, not the drums."))
+	float RetarderMaxNm = 0.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "100", Units = "rpm", ToolTip = "Gearbox output speed where the retarder reaches its full torque; below it the torque falls with the square of the speed."))
+	float RetarderRefRpm = 1500.f;
 
 	// ---------------------------------------------------------------- driveline (Vehicle/Core: wheel speeds, engine inertia, clutch, differentials, slip-ratio tyres)
 	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "True: the slip model (wheel angular speeds, engine inertia, a clutch with a torque limit, differentials that can be locked, slip-ratio tyres, brake heat, air tank). False: the old demand model, kept as the fallback; the arguments file's driveline = legacy / slip overrides it for a test drive. Trailers always use the old model for now."))

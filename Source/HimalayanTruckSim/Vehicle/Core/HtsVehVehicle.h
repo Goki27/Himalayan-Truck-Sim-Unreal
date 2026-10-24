@@ -107,6 +107,7 @@ namespace HtsVeh
 		double TcScale = 1.0;           // traction control: share of the throttle let through
 		double EscWExpF = 0.0;          // yaw stability control: the yaw rate the steering asks for, lagged (the truck needs a moment to turn)
 		double SelfAlignNm = 0.0;       // the last step's self-aligning torque of the steered axles (VehicleOut::SelfAligningNm)
+		double RetarderLevelNow = 0.0;  // this step: the retarder lever, 0..1
 		double ClutchSlipRad = 0.0;     // rad/s, engine minus gearbox input
 		bool bHillHold = false, bHillArmed = true;
 		double HillHoldT = 0.0;

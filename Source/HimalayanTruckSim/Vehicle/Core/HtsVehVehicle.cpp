@@ -609,6 +609,7 @@ namespace HtsVeh
 		{
 			ForceTorque Acc;
 			double DriveForce = 0.0;
+			RetarderLevelNow = S.RetarderMaxNm > 0.0 ? std::max(Clamp01(In.RetarderLevel), (In.bAutoEngineBrake && BrakePedal > 0.1) ? 1.0 : 0.0) : 0.0;       // the retarder lever, and with the pedal the retarder comes in by itself
 			StepSlipWheels(Body, In, Dt, Patches, BrakeForce, Eng, Acc, bAnySpin, bAnyLock, BrakeOut, DriveForce);
 			ForceSum += Acc.Force;
 			TorqueSum += Acc.Torque;

@@ -60,6 +60,8 @@ namespace HtsVeh
 		double BrakeLoadSensing = 0.5;    // the load-sensing valve of an air-brake truck cuts the force of an empty truck this far (0..1) of the way down to the force that matches its mass (0 = full fixed force, 1 = proportional to the load)
 		int32_t EngineBrakeLevels = 3;
 		double ExhaustBrakeTorqueFraction = 0.75;
+		double RetarderMaxNm = 0.0;       // N m at the gearbox output of a hydraulic or electric retarder (a modern truck 2500-4000); 0 = none. It brakes the driven wheels without heating the drums
+		double RetarderRefRpm = 1500.0;   // rpm of the gearbox output where it reaches its full torque (below it the torque falls with the square of the speed)
 		// brake heat (Unity BrakeThermalModel): the drums of the whole truck hold BrakeThermalMassKJ per degree, shared equally by the axles; cooling grows with the airflow
 		double BrakeHeatScale = 1.0;      // the heat the brakes take in is multiplied by this: the game map drops 10 times less height than the real road for the same distance (1:10 vertical), so a game descent heats the drums like the real one at 10
 		double BrakeThermalMassKJ = 80.0, BrakeCooling = 0.0065, AmbientTemp = 25.0, FadeStartTemp = 350.0, FadeFullTemp = 600.0, MinBrakeEffectiveness = 0.3;
@@ -132,6 +134,7 @@ namespace HtsVeh
 		bool bStarter = false;        // the starter motor turns the stopped engine to about half the idle (no fuel yet: the cranking before the engine catches)
 		bool bIgnition = true;        // false: the fuel is cut and the idle governor is off, the engine runs down and stops; true again: the starter turns it to idle (slip driveline)
 		double AltitudeM = 0.0;       // real altitude above sea level, m: the thin air derates the engine and thins the drag
+		double RetarderLevel = 0.0;   // 0..1, the retarder lever (with bAutoEngineBrake it also comes in at full with the brake pedal)
 		V3 Wind;                      // the wind over the road, world m/s (a gust on a pass): the relative air speed of the body, with Spec::SideDragArea
 	};
 
