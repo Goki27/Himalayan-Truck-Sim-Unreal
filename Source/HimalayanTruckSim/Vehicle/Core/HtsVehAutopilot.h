@@ -30,6 +30,23 @@ namespace HtsVeh
 		bool bEngineBrake = true;       // the exhaust brake on descents steeper than 6 %
 	};
 
+	/** The driver's differential-lock aid (the player's lock aid of the pawn, the route drive and the scripted drive, the offline autopilot): a driven wheel that spins, or a wheel that hangs while the engine
+	 *  revs, at crawl speed with the pedal down puts both locks in for at least 3 s; they come out when the truck rolls above 5 m/s (a lock in a bend at speed makes the truck push straight on). */
+	struct LockAid
+	{
+		double T = 0.0;
+		/** Speed along the body (m/s), throttle 0..1, a driven wheel spins, wheels on the ground of all, engine rpm; true: both locks asked for. */
+		bool Update(double Dt, double Speed, double Throttle, bool bWheelspin, int32_t Grounded, int32_t Wheels, double EngineRpm)
+		{
+			if (!std::isfinite(Speed) || !std::isfinite(Throttle) || !(Dt > 0.0)) { T = 0.0; return false; }
+			const double V = std::fabs(Speed);
+			const bool bHanging = Wheels > 0 && Grounded < Wheels && V < 0.5 && EngineRpm > 1400.0;
+			if ((bWheelspin || bHanging) && V < 4.0 && Throttle > 0.5) T = 3.0;
+			else T = V > 5.0 ? 0.0 : std::max(0.0, T - Dt);
+			return T > 0.0;
+		}
+	};
+
 	/** The route with its arc length and a speed plan (limit, bends, braking for the end). */
 	class Route
 	{
@@ -141,11 +158,11 @@ namespace HtsVeh
 		{
 			A = Params;
 			R.Build(Pts, SpeedLimit, A);
-			Progress = 0.0; Idx = 0; Steer = 0.0; LockT = 0.0; ThrInteg = 0.0; bDone = false; Lateral = 0.0;
+			Progress = 0.0; Idx = 0; Steer = 0.0; Locks = LockAid(); ThrInteg = 0.0; bDone = false; Lateral = 0.0;
 		}
 
 		/** Where the truck is (x, y m), its heading (unit x, y) and speed along it, whether a driven wheel spins and the road grade under it (% , + = uphill); returns the driver input. */
-		DriverInput Update(double X, double Y, double FwdX, double FwdY, double Speed, double Dt, bool bWheelspin = false, double GradePct = 0.0)
+		DriverInput Update(double X, double Y, double FwdX, double FwdY, double Speed, double Dt, bool bWheelspin = false, double GradePct = 0.0, int32_t Grounded = -1, int32_t Wheels = -1, double EngineRpm = 0.0)
 		{
 			DriverInput In;
 			In.bParkingBrake = false;
@@ -201,19 +218,15 @@ namespace HtsVeh
 			// a long steep descent: the exhaust brake carries the truck (what a driver does before the service brakes fade); full level when it is picking up speed, level 2 otherwise
 			if (A.bEngineBrake && GradePct < -6.0 && Speed > 1.5)
 				In.EngineBrakeLevel = (Err < 0.5 || GradePct < -12.0) ? 3 : 2;
-			// traction aid: wheelspin at crawl speed with the pedal down puts both locks in for at least 3 s; they come out when the truck is rolling (above 5 m/s) so that bends stay easy
-			if (A.bTractionAid)
-			{
-				if (bWheelspin && Speed < 4.0 && In.Throttle > 0.5) LockT = 3.0;
-				else LockT = Speed > 5.0 ? 0.0 : std::max(0.0, LockT - Dt);
-				In.bDiffLock = In.bInterAxleLock = LockT > 0.0;
-			}
+			// traction aid: the driver's lock aid (LockAid: a spinning or hanging driven wheel at crawl speed with the pedal down)
+			if (A.bTractionAid) In.bDiffLock = In.bInterAxleLock = Locks.Update(Dt, Speed, In.Throttle, bWheelspin, Grounded, Wheels, EngineRpm);
 			return In;
 		}
 
 	private:
 		int Idx = 0;
-		double Steer = 0.0, LockT = 0.0;
+		double Steer = 0.0;
+		LockAid Locks;
 		double ThrInteg = 0.0;
 	};
 

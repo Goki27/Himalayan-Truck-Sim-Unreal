@@ -77,10 +77,10 @@ HTS_TEST(PlayLog_Yak_Hanging_Wheel_Stalls_With_Open_Diffs_And_Drives_Out_With_Th
 		Rig R;
 		const Spec S = GameYak();
 		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0);
+		R.In.bDiffLock = R.In.bInterAxleLock = Lock != 0;        // a driver puts the locks in before the pedal: the dog clutch does not go in while the hanging wheel spins
 		R.In.bParkingBrake = true; R.Run(3.0); R.In.bParkingBrake = false;
 		HTS_CHECK(R.Veh->Output().Wheels[2].Load < 1000.0);
 		R.In.Throttle = 1.0;
-		R.In.bDiffLock = R.In.bInterAxleLock = Lock != 0;
 		R.Run(15.0);
 		if (HtsTest::G.bVerbose) Line(R);
 		Speed[Lock] = R.SpeedKmh(); Rpm[Lock] = R.Veh->Output().EngineRpm;

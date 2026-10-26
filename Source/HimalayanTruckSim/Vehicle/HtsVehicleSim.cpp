@@ -28,7 +28,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 		S.Axles.push_back(C);
 	}
 	for (float R : In.GearRatios) S.GearRatios.push_back(R);
-	S.TyreGrip = In.TyreGrip; S.LoadSensitivity = In.LoadSensitivity; S.SlipB = In.SlipB; S.SlipC = In.SlipC;
+	S.TyreGrip = In.TyreGrip; S.LoadSensitivity = In.LoadSensitivity; S.LoadSensitivityLong = In.LoadSensitivityLong; S.SlipB = In.SlipB; S.SlipC = In.SlipC;
 	S.RollingResistance = In.RollingResistance; S.DragArea = In.DragArea;
 	{
 		// the side area for the crosswind: the box sides of the body and the cab (metres), 1.2 for the shape

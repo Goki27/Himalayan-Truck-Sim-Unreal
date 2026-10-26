@@ -73,7 +73,8 @@ namespace HtsVeh
 		}
 		LastVel = V3();
 		ShiftTimer = 0.0; SlipTimer = 0.0;
-		LastShiftDir = 0; SinceShift = 10.0; ResistEst = 0.0; SpeedForEst = SpeedMs;
+		LastShiftDir = 0; SinceShift = 10.0; ResistEst = 0.0; SpeedForEst = SpeedMs; AccelFilt = 0.0;
+		bCrossLockIn = bInterLockIn = false; CrossLockFill = InterLockFill = 0.0;
 		LastDriveN = 0.0;
 		bHillHold = false; bHillArmed = true; HillHoldT = 0.0;
 		EscWExpF = 0.0;
@@ -260,7 +261,9 @@ namespace HtsVeh
 			const bool bLow = Rpm < DownRpm && AHere < 0.08 && SinceShift > (LastShiftDir > 0 ? 2.0 : 1.0);      // a truck that still pulls away briskly at a low engine speed stays in the gear
 			const bool bKick = P > 0.9 && SinceShift > (LastShiftDir > 0 ? 2.0 : 1.5) && AHere < 0.03 && RpmIn(Gear - 1) < S.RatedRpm && AccelIn(Gear - 1, RpmIn(Gear - 1), 1.0) > AHere + 0.08;
 			const bool bBrake = BrakePedal > 0.1 && Rpm < DownRpm + 250.0 && SinceShift > 0.5;          // light braking / the exhaust brake on a descent: keep the engine up for the engine brake
-			if (bStall || bLow || bKick || bBrake)
+			// losing speed at full pedal below the torque peak (a grade that steepens faster than the load estimates follow): the gear cannot hold, down now, not at the downshift speed
+			const bool bLosing = P > 0.85 && AccelFilt < -0.3 && Rpm < S.PeakTorqueRpm && SinceShift > (LastShiftDir > 0 ? 1.5 : 1.0);
+			if (bStall || bLow || bKick || bBrake || bLosing)
 			{
 				const double Target = bBrake ? DownRpm + 400.0 : (P > 0.5 && Resist > 0.02 * MassKg * G) ? S.PeakTorqueRpm * 1.1 : DownRpm + 300.0;
 				const double Ceiling = std::min(UpRpm - 150.0, S.RedlineRpm * 0.92);
@@ -593,7 +596,7 @@ namespace HtsVeh
 			{
 				// ASR: wheels that spin well past the peak of the tyre curve are at the (lower) sliding force and the engine keeps them there; the throttle is cut until they bite again
 				const double SlipFrom = S.TcSlipStart + S.TcSlipPerSpeed * std::fabs(Speed);
-				const double Target = 1.0 - SmoothStep01(SlipFrom, SlipFrom + S.TcSlipRange, DrivenSlipMean) * (1.0 - S.TcMinFuel);
+				const double Target = 1.0 - SmoothStep01(SlipFrom, SlipFrom + S.TcSlipRange, std::max(DrivenSlipMean, 0.5 * DrivenSlipFree)) * (1.0 - S.TcMinFuel);
 				TcScale = MoveToward(TcScale, Target, Dt * (Target < TcScale ? 8.0 : 1.5));
 				Fuel *= TcScale;
 			}
@@ -687,6 +690,7 @@ namespace HtsVeh
 			// slips, a shift runs or the brakes are on (then it drifts back to the model)
 			const double AccelNow = (Speed - SpeedForEst) / Dt;
 			SpeedForEst = Speed;
+			AccelFilt = Lerp(AccelFilt, AccelNow, Clamp01(Dt / 0.3));
 			if (S.bSlipDriveline && bInGear && std::fabs(ClutchSlipRad) < 10.0 && BrakePedal < 0.05 && Grounded * 2 >= NW)
 			{
 				double WheelI = 0.0;
@@ -750,6 +754,35 @@ namespace HtsVeh
 			if (S.Axles[Wheels[i].Axle].bDriven) ++NDrivenGrounded;
 		}
 
+		// ---------------------------------------------------------------- differential locks: an air cylinder pushes a dog clutch in. It takes LockEngageTime, goes in only while the two sides it couples turn
+		// within LockSyncRadS of each other (a wheel that spins away has to slow down first: the traction control or the driver's foot), and drops out above LockMaxSpeed (a lock at speed pushes the
+		// truck straight on in a bend); the driver's request (In.bDiffLock / bInterAxleLock) is the switch
+		{
+			auto Sync = [&](bool bCross)
+			{
+				double Worst = 0.0;
+				std::vector<double> AxleMean;
+				for (size_t A = 0; A < S.Axles.size(); ++A)
+				{
+					if (!S.Axles[A].bDriven) continue;
+					const double L = Wheels[2 * A].Omega, R_ = Wheels[2 * A + 1].Omega;
+					Worst = std::max(Worst, std::fabs(L - R_));
+					AxleMean.push_back(0.5 * (L + R_));
+				}
+				if (!bCross) { Worst = 0.0; for (size_t K = 1; K < AxleMean.size(); ++K) Worst = std::max(Worst, std::fabs(AxleMean[K] - AxleMean[0])); }
+				return Worst < S.LockSyncRadS;
+			};
+			auto Lock = [&](bool bAsked, bool& bIn, double& Fill, bool bCross)
+			{
+				if (!bAsked || std::fabs(Speed) > S.LockMaxSpeed) { bIn = false; Fill = 0.0; return; }
+				if (bIn) return;
+				Fill += Dt;
+				if (Fill >= S.LockEngageTime && Sync(bCross)) bIn = true;
+			};
+			Lock(In.bDiffLock, bCrossLockIn, CrossLockFill, true);
+			Lock(In.bInterAxleLock, bInterLockIn, InterLockFill, false);
+		}
+
 		// ---------------------------------------------------------------- contact patches (both tyre models use them)
 		const double SteerIn = Clamp(In.Steer, -1.0, 1.0);
 		double BrakeOut = 0.0;
@@ -782,12 +815,13 @@ namespace HtsVeh
 			Pa.VLat = Dot(PV, Pa.Rt);
 			Pa.Load = Wh.Load;
 			Pa.N0 = std::max(1.0, Wh.StaticLoad + WheelUnsprungKg(S, A) * G);       // the load of the tyre at rest, the unsprung weight included
-			Pa.MuN = S.TyreGrip * Wh.Mu * Clamp(1.0 - S.LoadSensitivity * (Wh.Load / Pa.N0 - 1.0), 0.5, 1.3) * Wh.Load;
+			Pa.MuN = GripAtLoad(S.TyreGrip * Wh.Mu, S.LoadSensitivity, Wh.Load, Pa.N0) * Wh.Load;              // across the wheel
+			Pa.MuNx = GripAtLoad(S.TyreGrip * Wh.Mu, S.LoadSensitivityLong, Wh.Load, Pa.N0) * Wh.Load;         // along it: a truck tyre loses grip along faster with the load
 			const double Eff = S.bSlipDriveline ? AxleEff[Wh.Axle] : 1.0;           // a hot drum brakes less (fade)
 			BrakeForce[i] = (LoadSum > 0.0 ? ServiceTotal * Eff * Wh.Load / LoadSum : 0.0) + ((A.bParkingBrake && ParkLoad > 0.0) ? ParkingTotal * Wh.Load / ParkLoad : 0.0);
 			// the yaw control brakes single wheels, never beyond what the tyre holds
-			if (EscOver > 0.0 && A.bSteered && Wh.Side == -EscYawDir) BrakeForce[i] = std::max(BrakeForce[i], std::min(0.95 * Pa.MuN, EscOver * 0.9 * Pa.MuN));
-			if (EscUnder > 0.0 && !A.bSteered && Wh.Side == EscTurnDir) BrakeForce[i] = std::max(BrakeForce[i], std::min(0.95 * Pa.MuN, EscUnder * 0.6 * Pa.MuN));
+			if (EscOver > 0.0 && A.bSteered && Wh.Side == -EscYawDir) BrakeForce[i] = std::max(BrakeForce[i], std::min(0.95 * Pa.MuNx, EscOver * 0.9 * Pa.MuNx));
+			if (EscUnder > 0.0 && !A.bSteered && Wh.Side == EscTurnDir) BrakeForce[i] = std::max(BrakeForce[i], std::min(0.95 * Pa.MuNx, EscUnder * 0.6 * Pa.MuNx));
 		}
 
 		if (S.bSlipDriveline)
@@ -1003,6 +1037,7 @@ namespace HtsVeh
 		Out.SelfAligningNm = SelfAlignNm;
 		Out.DrivenSlip = DrivenSlipMean;
 		Out.bHillHold = bHillHold;
+		Out.bDiffLockIn = bCrossLockIn; Out.bInterAxleLockIn = bInterLockIn;
 		Out.AirBar = AirBar;
 		Out.BrakeTempMax = *std::max_element(AxleTemp.begin(), AxleTemp.end());
 		Out.BrakeEffectiveness = *std::min_element(AxleEff.begin(), AxleEff.end());

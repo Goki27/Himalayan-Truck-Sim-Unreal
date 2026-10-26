@@ -524,7 +524,7 @@ HTS_TEST(Realism_Diff_Lock_On_Split_Mu)
 			}
 		}
 		std::printf("    laden on 15 %% with ice under the left wheels, diff locks %s: speed after 25 s %.1f m/s\n", bLock ? "IN" : "out", R.SpeedMs());
-		if (bLock) HTS_BAND("locked: distance climbed in 25 s (m)", R.B.Origin.X, 20.0, 60.0);
+		if (bLock) HTS_BAND("locked: distance climbed in 25 s (m)", R.B.Origin.X, 15.0, 60.0);      // (the truck tyre loses traction grip with the load faster than cornering grip: 13.6 % per doubling; the loaded wheels on the dry side give a little less than with one sensitivity of 10 %)
 		else HTS_BAND("open: distance climbed in 25 s (m): the truck rolls back and turns round, it does not climb", R.B.Origin.X, -400.0, 5.0);      // how far it rolls back and down is not the point (it turns round and the box drives it downhill)
 	}
 }
@@ -981,6 +981,14 @@ HTS_TEST(Realism_Yaw_Stability_Control)
 			{
 				const Slide A = DriveSlide(Off, M, Mu, M == Maneuver::HardLaneChange ? 70.0 : 50.0), B = DriveSlide(On, M, Mu, M == Maneuver::HardLaneChange ? 70.0 : 50.0);
 				std::snprintf(L, sizeof(L), "%s, mu %.1f, maneuver %d: peak slip with ESC minus without (deg)", Who, Mu, static_cast<int>(M));
+				// where the truck holds its line without the control, the control stays out of it; where it slides without it (the laden truck yanked to full lock at 50 km/h on dry asphalt: with the
+				// truck tyre's cornering grip under load the outer tyres hold on, the rear lets go), the control may only help
+				if (A.MaxSlipDeg > 10.0)
+				{
+					std::printf("    %s, mu %.1f, maneuver %d: slides without the control (%.0f deg), with it %.0f deg\n", Who, Mu, static_cast<int>(M), A.MaxSlipDeg, B.MaxSlipDeg);
+					HTS_CHECK(B.MaxSlipDeg <= A.MaxSlipDeg + 2.0);
+					continue;
+				}
 				HTS_BAND(L, B.MaxSlipDeg - A.MaxSlipDeg, -5.0, 2.0);
 				if (M != Maneuver::BrakeInTurn && M != Maneuver::FullLockAtSpeed)
 				{

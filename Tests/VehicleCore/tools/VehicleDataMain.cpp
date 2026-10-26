@@ -506,7 +506,7 @@ namespace
 			Spec.Set("EngineBrakeLevels", Jv::Integer(static_cast<long long>(Num(Us, "engineBrakeLevels")))); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(Num(Us, "exhaustBrakeTorqueFraction"))); Spec.Set("ParkingBrakeG", Jv::Real(Num(Us, "parkingBrakeG")));
 		}
 		Spec.Set("bABS", Jv::Boolean(false));
-		Spec.Set("LoadSensitivity", Jv::Real(0.1));
+		Spec.Set("LoadSensitivity", Jv::Real(0.043));       // across the wheel (cornering): TMeasy truck set, -4.3 % of the peak per doubling of the load; along it UHtsVehicleSpec::LoadSensitivityLong 0.136
 		// the Unity-only numbers kept for the brake / air / fuel models
 		Jv Un = Jv::Object();
 		for (const char* K : { "brakeThermalMassKJ", "brakeCooling", "ambientTemperature", "warningTemperature", "fadeStartTemperature", "fadeFullTemperature", "minBrakeEffectiveness",

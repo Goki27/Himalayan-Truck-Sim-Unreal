@@ -542,13 +542,10 @@ void AHtsTruckPawn::ResetUpright()
 
 void AHtsTruckPawn::ApplyLockAid(float Dt)
 {
-	// the driver's lock aid (the rule of the core autopilot): both locks in while a driven wheel spins at crawl speed with the pedal down, out when the truck rolls above 5 m/s
-	const float V = FMath::Abs(LastOutput.SpeedMs);
-	// also a truck with a wheel in the air (over a road edge): the free wheel takes the torque of an open differential, the engine revs and the truck stands
-	const bool bFreeWheel = LastOutput.GroundedWheels < LastOutput.Wheels.Num() && V < 0.5f && LastOutput.EngineRpm > 1400.f;
-	if ((LastOutput.bWheelspin || bFreeWheel) && V < 4.f && Input.Throttle > 0.5f) LockAidT = 3.f;
-	else LockAidT = V > 5.f ? 0.f : FMath::Max(0.f, LockAidT - Dt);
-	Input.bDiffLock = Input.bInterAxleLock = bLockAid && LockAidT > 0.f;
+	// the driver's lock aid, the core's rule (HtsVeh::LockAid, Test_Locks.cpp; the route drive's autopilot uses the same): both locks asked for while a driven wheel spins, or a wheel hangs with the
+	// engine revving, at crawl speed with the pedal down; out above 5 m/s. The core then puts the dog clutches in as a truck does (0.5 s, the sides turning together, under 40 km/h)
+	const bool bAsk = LockAidState.Update(Dt, LastOutput.SpeedMs, Input.Throttle, LastOutput.bWheelspin, LastOutput.GroundedWheels, LastOutput.Wheels.Num(), LastOutput.EngineRpm);
+	Input.bDiffLock = Input.bInterAxleLock = bLockAid && bAsk;
 }
 
 void AHtsTruckPawn::BuildPilot()
@@ -814,6 +811,7 @@ void AHtsTruckPawn::RunTestScript(float Dt)
 	FVector4 Cur(0, 0, 1, 0);
 	for (const FVector4& Row : Script) { if (Row.X <= ScriptTime) Cur = Row; else break; }
 	Input.Throttle = Cur.Y; Input.Brake = Cur.Z; Input.Steer = Cur.W;
+	ApplyLockAid(Dt);                                                                                    // the scripted drive has the player's lock aid too (the hands-free climb of 2026-10-24 stood with a hanging wheel and open differentials)
 	if (ScriptTime - LastLog >= 0.5) { LastLog = ScriptTime; LogTest(TEXT("DRIVE")); }
 	if (NextShot < ShotTimes.Num() && ScriptTime >= ShotTimes[NextShot])
 	{
@@ -874,13 +872,17 @@ void AHtsTruckPawn::PutOnRoute(float S)
 {
 	FVector2D P, D;
 	if (!RoutePointAt(S, P, D)) return;
-	FHitResult Hit;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsTruckRecover), false);
 	Q.AddIgnoredActor(this);
-	float Z = GetActorLocation().Z;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, 600000.0), FVector(P.X, P.Y, -80000.0), ECC_Visibility, Q)) Z = Hit.ImpactPoint.Z;
+	// the road under the middle, the front and the rear axle: the truck is set down at its ride height and pitched with the road (it was dropped from 0.45 m above the middle, level: the landing
+	// counted as a jolt and an airborne moment of the route log, and on a 15 % grade the nose sat 0.5 m in the road)
+	auto GroundZ = [&](const FVector2D& At, float Default) { FHitResult H; return GetWorld()->LineTraceSingleByChannel(H, FVector(At.X, At.Y, 600000.0), FVector(At.X, At.Y, -80000.0), ECC_Visibility, Q) ? static_cast<float>(H.ImpactPoint.Z) : Default; };
+	const float Z = GroundZ(P, GetActorLocation().Z);
+	const float Zf = GroundZ(P + D * 340.f, Z), Zr = GroundZ(P - D * 300.f, Z);
 	const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
-	SetActorLocationAndRotation(FVector(P.X, P.Y, Z + 45.0), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	const float Pitch = FMath::RadiansToDegrees(FMath::Atan2(Zf - Zr, 640.f));
+	SetActorLocationAndRotation(FVector(P.X, P.Y, FMath::Max(Z, 0.5f * (Zf + Zr)) + 12.0), FRotator(Pitch, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	RecoverUntil = ScriptTime + 2.5;                                                                           // the route log ignores the set-down (DriveRoute's put-back does the same)
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	if (Sim.IsValid()) Sim->RequestTeleport();
@@ -936,7 +938,7 @@ void AHtsTruckPawn::RunRoute(float Dt)
 
 	// the core's autopilot drives (the driver of the offline lane drive-through: pure pursuit on a point ahead, a speed plan from the bends and the end of the route, the lock aid on a spinning climb)
 	const FVector Fwd = GetActorForwardVector();
-	const HtsVeh::DriverInput D = Pilot.Update(Pos.X * 0.01, Pos.Y * 0.01, Fwd.X, Fwd.Y, V, Dt, LastOutput.bWheelspin);
+	const HtsVeh::DriverInput D = Pilot.Update(Pos.X * 0.01, Pos.Y * 0.01, Fwd.X, Fwd.Y, V, Dt, LastOutput.bWheelspin, LastOutput.GradePct, LastOutput.GroundedWheels, LastOutput.Wheels.Num(), LastOutput.EngineRpm);      // the grade: the exhaust brake on long descents (it was never passed), the throttle's feed-forward on climbs; the wheels and rpm: the lock aid sees a hanging wheel
 	const float Vt = static_cast<float>(Pilot.TargetSpeed);
 	SteerSmooth = static_cast<float>(D.Steer);
 	Input.Throttle = static_cast<float>(D.Throttle);
@@ -953,7 +955,7 @@ void AHtsTruckPawn::RunRoute(float Dt)
 	int32 Grounded = 0;
 	for (const FHtsWheelOutput& W : LastOutput.Wheels) Grounded += W.bContact ? 1 : 0;
 	const FRotator R = GetActorRotation();
-	if (ScriptTime > 3.0)
+	if (ScriptTime > 3.0 && ScriptTime > RecoverUntil)
 	{
 		if (FMath::Abs(Az) > 14.f) NoteAnomaly(TEXT("jolt"), Az);
 		AirT = Grounded <= 3 ? AirT + Dt : 0.f;

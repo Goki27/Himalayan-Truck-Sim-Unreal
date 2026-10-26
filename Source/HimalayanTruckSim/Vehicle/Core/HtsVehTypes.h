@@ -33,11 +33,12 @@ namespace HtsVeh
 		std::vector<double> GearRatios;
 
 		// tyres
-		double TyreGrip = 0.8, LoadSensitivity = 0.1, SlipB = 10.0, SlipC = 1.6, RollingResistance = 0.008, DragArea = 8.5;
+		double TyreGrip = 0.8, LoadSensitivity = 0.043, SlipB = 10.0, SlipC = 1.6, RollingResistance = 0.008, DragArea = 8.5;
+		double LoadSensitivityLong = 0.136;   // the peak friction ALONG the wheel falls this much per doubling of the load (braking, traction); LoadSensitivity is the one ACROSS it (cornering): TMeasy truck set 0.136 / 0.043
 		double RollingSpeedGain = 0.5;    // the rolling resistance grows with the rim speed v by 1 + gain x (v / 25 m/s)^2 (the tyre heats: about +40 % between 0 and 90 km/h)
 		double SideDragArea = 0.0;        // m^2, Cy x side area (a flatbed with cab about 16, a 13.6 m box 46): the crosswind pushes the body with 0.5 rho SideDragArea v^2; 0 = no crosswind effect
 		double SideAreaHeight = 1.8;      // m, height of the centre of the side area above the ground (the lever of the wind about the roll axis)
-		double PneumaticTrail = 0.10;     // m, the distance behind the middle of the contact patch where the lateral force of a steered tyre acts at a small slip angle (truck tyres 0.05-0.12 m); it shrinks to nothing at the peak of the slip curve: the steering goes light at the limit
+		double PneumaticTrail = 0.06;     // m (truck tyre 0.04-0.08: TMeasy truck set and the contact length, TRUCK_PHYSICS_REFERENCE.md; was 0.10), the distance behind the middle of the contact patch where the lateral force of a steered tyre acts at a small slip angle (truck tyres 0.05-0.12 m); it shrinks to nothing at the peak of the slip curve: the steering goes light at the limit
 		// ---- wheel hop (an unsprung mass per wheel on a tyre spring; slip driveline only): 0 = the wheel is a massless ray that follows the ground (the old model)
 		double UnsprungMassKg = 0.0;      // kg of one single wheel with its share of the axle (a truck front wheel 250-350 kg; a dual wheel counts 1.6 x); the axle hops at about sqrt((kt + ks) / m) / 2 pi = 10-14 Hz
 		double TyreStiffnessNpm = 1.1e6;  // N per m of tyre deflection of a single wheel (a truck tyre 0.9-1.3 MN/m; a dual wheel counts 2 x)
@@ -102,6 +103,9 @@ namespace HtsVeh
 		double LaunchSpeedCap = 2.0;      // m/s, upward speed along the ground normal while wheels touch the ground; the part above it is pushed back at once
 		double TandemBeamTravel = 0.18;   // m: two neighbouring axles that are not steered (a 6x4's rear tandem, a trailer's tandem) share the load of a side through a balance beam (walking beam, trunnion bogie,
 		                                  // linked air springs); each wheel may sit this far above or below the beam's pivot before the beam stops (0.36 m between the two wheels). 0 = one spring per axle
+		double LockEngageTime = 0.5;      // s, the air cylinder of a differential lock fills (memory: 0.3-1 s)
+		double LockSyncRadS = 4.0;        // rad/s, the dog clutch goes in only while the two sides it couples turn within this of each other
+		double LockMaxSpeed = 11.0;       // m/s (40 km/h), above it the locks drop out and do not go in (memory: driver handbooks; trucks with a speed interlock)
 	};
 
 	/** The unsprung mass of the wheels of one axle (kg per wheel): a dual wheel carries 1.6 x the mass of a single one. 0 without wheel hop. */
@@ -199,6 +203,7 @@ namespace HtsVeh
 		double SelfAligningNm = 0.0;        // torque of the road on the steering of the steered axles about their kingpins, N m: + = pulls towards a right turn, it opposes the steering (a right turn gives a negative value)
 		double DrivenSlip = 0.0;      // mean slip speed of the driven wheels in contact, m/s
 		bool bHillHold = false;        // the hill-start hold has the service brake on this step
+		bool bDiffLockIn = false, bInterAxleLockIn = false;   // the dog clutches of the locks are in (the driver asked, the cylinder filled, the sides turned together, under LockMaxSpeed)
 	};
 
 	/** The rigid body the vehicle acts on, in world space, SI. */

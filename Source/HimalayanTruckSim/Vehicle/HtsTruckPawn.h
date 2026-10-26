@@ -230,7 +230,7 @@ private:
 	bool bInputModeSet = false;
 	int32 DrivelineMode = -1;                  // the arguments file's "driveline": "legacy" = 0, "slip" = 1, absent = what the spec says
 	bool bLockAid = true;                      // locks the differentials while a driven wheel spins at crawl speed with the pedal down
-	float LockAidT = 0.f;
+	HtsVeh::LockAid LockAidState;              // the core's lock aid rule
 	HtsVeh::Autopilot Pilot;                   // the route driver of the core (the same one the offline lane drive-through uses)
 	bool bCockpitView = false;
 	bool bReverseMode = false;
@@ -291,6 +291,7 @@ private:
 	float RouteProgressCm = 0.f;
 	float RouteLateralCm = 0.f;
 	float PrevVz = 0.f, AirT = 0.f, StuckT = 0.f, OffT = 0.f, FallT = 0.f, LastTrack = -10.f;
+	double RecoverUntil = -1.0;                 // the route log ignores the 2.5 s after a put-back (the set-down is not a jolt of the road)
 	int32 AnomalyCount = 0;
 	TMap<FName, double> AnomalyLast;
 	TMap<FName, int32> AnomalyKinds;

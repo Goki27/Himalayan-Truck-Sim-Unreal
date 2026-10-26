@@ -40,14 +40,30 @@ namespace HtsVeh
 		return C * Bn / (1.0 + X * X) * std::cos(C * std::atan(X));
 	}
 
+	/** The peak friction of a tyre at a load N against its static load N0: mu falls as the load grows, K per doubling (bounded to 0.5 .. 1.3 of the base). A truck tyre loses grip along the wheel
+	 *  faster than across it (TMeasy truck set: K 0.136 along, 0.043 across; TRUCK_PHYSICS_REFERENCE.md). */
+	inline double GripAtLoad(double Base, double K, double N, double N0)
+	{
+		if (!(N0 > 0.0) || !std::isfinite(N)) return Base;
+		return Base * Clamp(1.0 - K * (N / N0 - 1.0), 0.5, 1.3);
+	}
+
+	/** The lateral relaxation length at a share of the static load: about one wheel radius at half load, growing with the load (the cornering stiffness grows faster than the carcass's). */
+	inline double RelaxationAt(double Sigma0, double LoadRatio)
+	{
+		if (!std::isfinite(LoadRatio)) return Sigma0;
+		return Sigma0 * std::pow(Clamp(LoadRatio, 0.3, 3.0), 0.6);
+	}
+
 	/**
-	 * Force of one tyre. MuN = friction coefficient x load (N). Kappa = (wheel speed x radius - ground speed) / reference speed; TanAlpha = lateral patch speed / reference speed
-	 * (+ = the patch moves to the right). The lateral force opposes TanAlpha.
+	 * Force of one tyre. MuNx / MuNy = friction coefficient x load (N) along and across the wheel: the force of a slip direction is limited by the ellipse of the two (TMeasy). Kappa = (wheel speed x
+	 * radius - ground speed) / reference speed; TanAlpha = lateral patch speed / reference speed (+ = the patch moves to the right). The lateral force opposes TanAlpha.
 	 */
-	inline TyreForce EvalTyre(const TyreParams& P, double MuN, double Kappa, double TanAlpha)
+	inline TyreForce EvalTyre(const TyreParams& P, double MuNx, double MuNy, double Kappa, double TanAlpha)
 	{
 		TyreForce Out;
-		if (MuN <= 0.0) return Out;
+		if (!(MuNx > 0.0) || !(MuNy > 0.0)) return Out;
+		const double MuN = MuNx;
 		const double Sx = Kappa / P.PeakSlipLong;
 		const double Sy = TanAlpha / P.PeakSlipLat;
 		const double S = std::sqrt(Sx * Sx + Sy * Sy);
@@ -61,12 +77,16 @@ namespace HtsVeh
 		const double Cx2 = Sx * Sx / (S * S), Cy2 = 1.0 - Cx2;
 		const double C = P.CLong * Cx2 + P.CLat * Cy2;
 		const double G = TyreG(S, C);
-		const double F = MuN * G;
+		const double MuDir = 1.0 / std::sqrt(Cx2 / (MuNx * MuNx) + Cy2 / (MuNy * MuNy));         // the ellipse of the two limits in the direction of the slip
+		const double F = MuDir * G;
 		Out.Fx = F * Sx / S;
 		Out.Fy = -F * Sy / S;
-		// d(Fx)/d(kappa): F(s) sx/s with s = hypot(sx, sy)
-		const double FSlope = MuN * TyreGSlope(S, C);
+		// d(Fx)/d(kappa): F(s) sx/s with s = hypot(sx, sy) (the change of the ellipse's limit with the direction is left out: it is the slope of the implicit solve, a few percent off at most)
+		const double FSlope = MuDir * TyreGSlope(S, C);
 		Out.DFxDKappa = (FSlope * Cx2 + (F / S) * Cy2) / P.PeakSlipLong;
 		return Out;
 	}
+
+	/** The same limit in both directions (the friction circle). */
+	inline TyreForce EvalTyre(const TyreParams& P, double MuN, double Kappa, double TanAlpha) { return EvalTyre(P, MuN, MuN, Kappa, TanAlpha); }
 }

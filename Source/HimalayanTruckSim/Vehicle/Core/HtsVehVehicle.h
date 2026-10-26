@@ -73,7 +73,7 @@ namespace HtsVeh
 			bool bContact = false;
 			V3 F, Rt, N;                // heading, right and normal at the patch
 			double VLong = 0.0, VLat = 0.0;
-			double Load = 0.0, N0 = 1.0, MuN = 0.0, Radius = 0.5;
+			double Load = 0.0, N0 = 1.0, MuN = 0.0, MuNx = 0.0, Radius = 0.5;      // MuN: the friction limit across the wheel (N), MuNx along it
 		};
 
 		/** The engine side of the slip driveline for this step. */
@@ -115,13 +115,17 @@ namespace HtsVeh
 		double LastDriveN = 0.0;        // the drive force of the last step (the hill-start hold reads it: this step's is computed after the brakes)
 		double LaunchResist = 0.0;      // N, the load along the road this step (rolling + gravity), for the pull-away gear
 		double LatAccelNow = 0.0;       // m/s2, speed x yaw rate of this step (the box holds its gear in a tight turn)
+		bool bCrossLockIn = false, bInterLockIn = false;   // the dog clutches of the cross-axle and the inter-axle locks are in
+		double CrossLockFill = 0.0, InterLockFill = 0.0;   // s the cylinders have been filling
 		double ResistEst = 0.0, SpeedForEst = 0.0;   // the running resistance the box estimates from the drive and the acceleration (N), the speed of the last step
+		double AccelFilt = 0.0;         // m/s2, the measured acceleration along the road, filtered over 0.3 s
 		double AltitudePowerNow = 1.0;  // the engine's share of its power in the thin air of the last step
 		double AbsTimer = 0.0;          // s left of the ABS's hold-off of the exhaust brake and the retarder (1 s after it last regulated a wheel)
 		double EngineRpm = 600.0;
 		double EngineOmega = 0.0;       // rad/s (slip driveline)
 		double ClutchRamp = 1.0;        // 0..1, torque capacity after a shift
 		double DrivenSlipMean = 0.0;    // mean slip speed (rim speed minus ground speed, m/s) of the driven wheels in contact, from the last step (traction control)
+		double DrivenSlipFree = 0.0;    // the fastest driven wheel off the ground: its rim speed over the body speed, m/s (the traction control sees a wheel spinning over a hole)
 		double TcScale = 1.0;           // traction control: share of the throttle let through
 		double EscWExpF = 0.0;          // yaw stability control: the yaw rate the steering asks for, lagged (the truck needs a moment to turn)
 		double SelfAlignNm = 0.0;       // the last step's self-aligning torque of the steered axles (VehicleOut::SelfAligningNm)

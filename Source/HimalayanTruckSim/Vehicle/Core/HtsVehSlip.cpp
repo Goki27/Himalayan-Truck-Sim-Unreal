@@ -37,7 +37,7 @@ namespace HtsVeh
 		}
 	}
 
-	void Vehicle::StepSlipWheels(const BodyState& Body, const DriverInput& In, double Dt, const std::vector<Patch>& Patches, const std::vector<double>& BrakeForce,
+	void Vehicle::StepSlipWheels(const BodyState& Body, const DriverInput& /*In: the locks are the dog clutches of Vehicle::Step*/, double Dt, const std::vector<Patch>& Patches, const std::vector<double>& BrakeForce,
 		const EngineIn& Eng, ForceTorque& Acc, bool& bAnySpin, bool& bAnyLock, double& BrakeOut, double& DriveForceOut)
 	{
 		const int32_t NW = static_cast<int32_t>(Wheels.size());
@@ -72,11 +72,11 @@ namespace HtsVeh
 			const double Kappa = (Wh.Omega * P.Radius - P.VLong) / Li.Vd;
 			const double TanRaw = P.VLat / Li.Vd;
 			// lateral relaxation: the slip angle the tyre feels follows the real one over a rolling distance (implicit form)
-			const double Rel = S.TyreRelaxation > 1e-3 ? Clamp(std::max(std::fabs(P.VLong), 0.5) * Dt / S.TyreRelaxation, 0.0, 1.0) : 1.0;
+			const double Rel = S.TyreRelaxation > 1e-3 ? Clamp(std::max(std::fabs(P.VLong), 0.5) * Dt / RelaxationAt(S.TyreRelaxation, P.Load / P.N0), 0.0, 1.0) : 1.0;      // the relaxation length grows with the load
 			Wh.SlipLat = (Wh.SlipLat + Rel * TanRaw) / (1.0 + Rel);
-			const TyreForce T = EvalTyre(Tyre, P.MuN, Kappa, Wh.SlipLat);
+			const TyreForce T = EvalTyre(Tyre, P.MuNx, P.MuN, Kappa, Wh.SlipLat);
 			Li.Fx0 = T.Fx;
-			const double KEff = std::max(T.DFxDKappa, 0.02 * P.MuN / Tyre.PeakSlipLong);
+			const double KEff = std::max(T.DFxDKappa, 0.02 * P.MuNx / Tyre.PeakSlipLong);
 			Li.C = KEff * P.Radius / Li.Vd;
 			const double RimSpeed = std::fabs(Wh.Omega) * P.Radius;
 			Li.Trr = S.RollingResistance * Wh.RollMul * (1.0 + S.RollingSpeedGain * std::min(9.0, (RimSpeed / 25.0) * (RimSpeed / 25.0))) * P.Load * P.Radius * std::tanh(Wh.Omega / 0.5);
@@ -153,13 +153,13 @@ namespace HtsVeh
 				}
 				// locked differentials: stiff coupling of the two wheels of an axle (and of the two driven axles' wheels)
 				auto Couple = [&](int KA, int KB, double Kc) { A[KA * N + KA] += Kc; A[KB * N + KB] += Kc; A[KA * N + KB] -= Kc; A[KB * N + KA] -= Kc; };
-				if (In.bDiffLock)
+				if (bCrossLockIn)
 				{
 					for (int K = 1; K < N; ++K)
 						for (int J = K + 1; J < N; ++J)
 							if (Wheels[D[K - 1]].Axle == Wheels[D[J - 1]].Axle) Couple(K, J, KLock);
 				}
-				if (In.bInterAxleLock)
+				if (bInterLockIn)
 				{
 					for (int K = 1; K < N; ++K)
 						for (int J = K + 1; J < N; ++J)
@@ -247,7 +247,7 @@ namespace HtsVeh
 			}
 			const double Kappa = (Wh.Omega * P.Radius - P.VLong) / L[i].Vd;
 			if (L[i].bDriven && !Wh.bHeld) { KappaSum += Wh.Omega * P.Radius - P.VLong; ++KappaN; }
-			const TyreForce T = EvalTyre(Tyre, P.MuN, Kappa, Wh.SlipLat);
+			const TyreForce T = EvalTyre(Tyre, P.MuNx, P.MuN, Kappa, Wh.SlipLat);
 			Wh.SlipAngle = std::atan2(P.VLat, std::max(std::fabs(P.VLong), 1.0));
 			double LongF = T.Fx, LatF = T.Fy;
 
@@ -261,7 +261,7 @@ namespace HtsVeh
 				double DLong = Dot(Dd, P.F), DLat = Dot(Dd, P.Rt);
 				const double KAnchor = std::max(1000.0, P.Load) / 0.02;       // 2 cm of give at 1 g
 				const double CAnchor = 2.0 * std::sqrt(KAnchor * WheelMass);
-				const double HoldCap = Wh.bHeld ? std::min(BrakeForce[i] + 0.3 * S.RollingResistance * P.Load, P.MuN) : 0.0;
+				const double HoldCap = Wh.bHeld ? std::min(BrakeForce[i] + 0.3 * S.RollingResistance * P.Load, P.MuNx) : 0.0;
 				if (HoldCap <= 1.0) DLong = 0.0;
 				double AL = -KAnchor * DLat - CAnchor * P.VLat;
 				double AO = HoldCap > 1.0 ? (-KAnchor * DLong - CAnchor * P.VLong) : 0.0;
@@ -273,9 +273,9 @@ namespace HtsVeh
 			}
 			else Wh.bAnchor = false;
 
-			// the friction circle caps the sum of the two
-			const double Tot = std::sqrt(LongF * LongF + LatF * LatF);
-			if (Tot > P.MuN && Tot > 1.0) { const double Sc = P.MuN / Tot; LongF *= Sc; LatF *= Sc; }
+			// the friction ellipse (the limit along the wheel and the one across it) caps the two together
+			const double Use = std::sqrt((LongF / std::max(1.0, P.MuNx)) * (LongF / std::max(1.0, P.MuNx)) + (LatF / std::max(1.0, P.MuN)) * (LatF / std::max(1.0, P.MuN)));
+			if (Use > 1.0 && std::fabs(LongF) + std::fabs(LatF) > 1.0) { LongF /= Use; LatF /= Use; }
 			if (S.Axles[Wh.Axle].bSteered) SelfAlignNm -= LatF * S.PneumaticTrail * std::max(0.0, 1.0 - T.S);       // the lateral force acts behind the middle of the patch: it turns the wheel back
 			const bool bSpin = L[i].bDriven && Kappa > 1.3 * Tyre.PeakSlipLong && !Wh.bHeld;
 			const bool bLock = !L[i].bDriven && std::fabs(P.VLong) > 1.0 && std::fabs(Wh.Omega) < 0.05 * std::fabs(P.VLong) / P.Radius;
@@ -291,5 +291,9 @@ namespace HtsVeh
 			Wh.SpinAngle = std::fmod(Wh.SpinAngle + Wh.Omega * Dt, 1000.0 * TwoPi);
 		}
 		DrivenSlipMean = KappaN > 0 ? KappaSum / KappaN : 0.0;
+		// a driven wheel off the ground that spins (over a hole): the wheel-speed sensor of the ASR sees it too (the patches above only see the wheels in contact)
+		DrivenSlipFree = 0.0;
+		const double VBody = std::fabs(Dot(Body.V, Body.R.Fwd));
+		for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven && !Patches[i].bContact) DrivenSlipFree = std::max(DrivenSlipFree, std::fabs(Wheels[i].Omega) * S.Axles[Wheels[i].Axle].TyreRadius - VBody);
 	}
 }

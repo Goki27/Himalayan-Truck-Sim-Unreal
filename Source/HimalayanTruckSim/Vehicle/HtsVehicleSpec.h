@@ -102,8 +102,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Peak friction coefficient on dry asphalt."))
 	float TyreGrip = 0.8f;
 
-	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Grip falls as the load per tyre rises: mu x (1 - k (N/N0 - 1))."))
-	float LoadSensitivity = 0.1f;
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Cornering grip falls as the load per tyre rises: mu x (1 - k (N/N0 - 1)). A truck tyre: 0.043 (TMeasy truck set)."))
+	float LoadSensitivity = 0.043f;
+
+	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "The same for the grip along the wheel (braking, traction): a truck tyre loses it faster with the load, 0.136 (TMeasy truck set)."))
+	float LoadSensitivityLong = 0.136f;
 
 	UPROPERTY(EditAnywhere, Category = "Tyres", meta = (ToolTip = "Side force curve stiffness (Pacejka B)."))
 	float SlipB = 10.f;
