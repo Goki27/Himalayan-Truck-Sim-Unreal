@@ -1,0 +1,182 @@
+#include "HtsTest.h"
+
+#include <set>
+#include <string>
+
+#include "TestSupport.h"
+#include "UI/Core/HtsUiSettings.h"
+#include "UI/Core/HtsUiVehBindings.h"
+#include "Vehicle/Core/HtsVehControls.h"
+
+using namespace HtsUi;
+
+namespace
+{
+	std::vector<BindingDefault> Mini()
+	{
+		return {
+			{ "Throttle", "drive", "W", "Up", "Gamepad_RightTriggerAxis" },
+			{ "Steer", "drive", "A", "", "Gamepad_LeftX" },
+			{ "Horn", "drive", "H", "", "Gamepad_FaceButton_Bottom" },
+			{ "Reverse", "drive", "R", "", "Gamepad_DPad_Right" },
+			{ "Pause", "system", "Escape", "P", "Gamepad_Special_Right" },
+			{ "PauseResume", "pause", "Escape", "P", "Gamepad_Special_Right" },
+			{ "PauseRestart", "pause", "R", "", "Gamepad_FaceButton_Left" },
+			{ "Look", "view", "", "", "Gamepad_RightX" },
+		};
+	}
+}
+
+HTS_TEST(Bindings_DefaultsAreTheTable)
+{
+	BindingMap M;
+	M.Init(Mini());
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("H"));
+	HTS_CHECK_EQ(M.Effective("Throttle", BindSlot::Key2), std::string("Up"));
+	HTS_CHECK_EQ(M.Effective("Throttle", BindSlot::Pad), std::string("Gamepad_RightTriggerAxis"));
+	HTS_CHECK_EQ(M.Effective("Nope", BindSlot::Key1), std::string(""));
+	HTS_CHECK(M.Has("Horn")); HTS_CHECK(!M.Has("Nope"));
+	HTS_CHECK(M.Collisions().empty());              // R is in two contexts (game and pause): that is not a collision
+	HTS_CHECK(M.Overrides().empty());
+	HTS_CHECK(!M.IsChanged("Horn"));
+}
+
+HTS_TEST(Bindings_RebindConflictAndSwap)
+{
+	BindingMap M;
+	M.Init(Mini());
+	std::string Other;
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "J", false) == RebindResult::Ok);
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("J"));
+	HTS_CHECK(M.IsChanged("Horn"));
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "J", false) == RebindResult::Unchanged);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "W", false, &Other) == RebindResult::Conflict);   // W is the throttle
+	HTS_CHECK_EQ(Other, std::string("Throttle"));
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("J"));                          // refused: unchanged
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "W", true, &Other) == RebindResult::Swapped);
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("W"));
+	HTS_CHECK_EQ(M.Effective("Throttle", BindSlot::Key1), std::string("J"));                      // the throttle got the horn's old key
+	HTS_CHECK(M.Collisions().empty());
+	// the pause context is separate: R may be the reverse key and the restart key
+	HTS_CHECK(M.Rebind("PauseRestart", BindSlot::Key1, "R", false) == RebindResult::Unchanged);
+	HTS_CHECK(M.Rebind("PauseRestart", BindSlot::Key1, "J", false) == RebindResult::Ok);          // J in the pause context is free
+	HTS_CHECK(M.Collisions().empty());
+	// a key moves between slots of the same action
+	HTS_CHECK_EQ(static_cast<int>(M.Rebind("Throttle", BindSlot::Key2, "J", false)), 0);
+}
+
+HTS_TEST(Bindings_ReservedInvalidAndWrongDevice)
+{
+	BindingMap M;
+	M.Init(Mini());
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "Tilde", false) == RebindResult::Reserved);          // the console
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "LeftWindows", false) == RebindResult::Reserved);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "Escape", false) == RebindResult::Reserved);         // Escape belongs to the pause actions
+	HTS_CHECK(M.Rebind("PauseResume", BindSlot::Key1, "BackSpace", false) == RebindResult::Ok);
+	HTS_CHECK(M.Rebind("Pause", BindSlot::Key1, "Escape", false) == RebindResult::Unchanged);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "a b", false) == RebindResult::InvalidKey);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "<x>", false) == RebindResult::InvalidKey);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, std::string(200, 'K'), false) == RebindResult::InvalidKey);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "Gamepad_FaceButton_Top", false) == RebindResult::WrongDevice);   // a pad key in a keyboard slot
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Pad, "K", false) == RebindResult::WrongDevice);                          // a key in the pad slot
+	HTS_CHECK(M.Rebind("Throttle", BindSlot::Pad, "Gamepad_FaceButton_Top", false) == RebindResult::WrongDevice);  // the throttle is an axis
+	HTS_CHECK(M.Rebind("Throttle", BindSlot::Pad, "Gamepad_LeftTriggerAxis", false) == RebindResult::Ok);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Pad, "Gamepad_RightTriggerAxis", false) == RebindResult::WrongDevice);    // an axis for a button
+	HTS_CHECK(M.Rebind("Nope", BindSlot::Key1, "K", false) == RebindResult::UnknownAction);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "MouseScrollUp", false) == RebindResult::Ok);                       // mouse keys are keys
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("MouseScrollUp"));
+}
+
+HTS_TEST(Bindings_ClearResetAndAnActionMayHaveNoKey)
+{
+	BindingMap M;
+	M.Init(Mini());
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "", false) == RebindResult::Ok);
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string(""));
+	HTS_CHECK(M.IsChanged("Horn"));
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "", false) == RebindResult::Unchanged);
+	M.Reset("Horn");
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("H"));
+	HTS_CHECK(!M.IsChanged("Horn"));
+	M.Rebind("Horn", BindSlot::Key1, "J", false); M.Rebind("Throttle", BindSlot::Key2, "K", false);
+	M.ResetAll();
+	HTS_CHECK(M.Overrides().empty());
+	HTS_CHECK_EQ(M.Effective("Throttle", BindSlot::Key2), std::string("Up"));
+}
+
+HTS_TEST(Bindings_OverridesTravelThroughTheSettingsFile)
+{
+	BindingMap M;
+	M.Init(Mini());
+	M.Rebind("Horn", BindSlot::Key1, "J", false);
+	M.Rebind("Throttle", BindSlot::Pad, "", false);
+	Settings S;
+	S.Controls.Bindings = M.Overrides();
+	HTS_CHECK_EQ(S.Controls.Bindings.size(), size_t(2));
+	const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
+	HTS_CHECK(L.bUsable); HTS_CHECK(L.Problems.empty());
+	BindingMap N;
+	N.Init(Mini());
+	HTS_CHECK(N.SetOverrides(L.Value.Controls.Bindings).empty());
+	HTS_CHECK_EQ(N.Effective("Horn", BindSlot::Key1), std::string("J"));
+	HTS_CHECK_EQ(N.Effective("Throttle", BindSlot::Pad), std::string(""));      // deliberately unbound stays unbound
+	HTS_CHECK_EQ(N.Effective("Throttle", BindSlot::Key1), std::string("W"));    // untouched slots follow the defaults
+}
+
+HTS_TEST(Bindings_AGameUpdateThatChangesADefaultReachesPlayersWhoDidNotTouchIt)
+{
+	BindingMap Old;
+	Old.Init(Mini());
+	Old.Rebind("Horn", BindSlot::Key1, "J", false);
+	const std::map<std::string, BindingOverride> Saved = Old.Overrides();
+	std::vector<BindingDefault> Newer = Mini();
+	for (BindingDefault& D : Newer) if (D.Action == "Reverse") D.Key1 = "B";   // the update moved the reverse key
+	BindingMap N;
+	N.Init(Newer);
+	HTS_CHECK(N.SetOverrides(Saved).empty());
+	HTS_CHECK_EQ(N.Effective("Reverse", BindSlot::Key1), std::string("B"));    // not reset, not frozen on the old default
+	HTS_CHECK_EQ(N.Effective("Horn", BindSlot::Key1), std::string("J"));
+}
+
+HTS_TEST(Bindings_StoredChangesThatNowConflictOrAreInvalidAreDropped)
+{
+	BindingMap M;
+	M.Init(Mini());
+	std::map<std::string, BindingOverride> Stored;
+	BindingOverride A; A.bKey1 = true; A.Key1 = "R";            // the horn on R: the reverse key has R
+	Stored["Horn"] = A;
+	BindingOverride B; B.bKey1 = true; B.Key1 = "bad key!";
+	Stored["Reverse"] = B;
+	BindingOverride C; C.bKey1 = true; C.Key1 = "Q";
+	Stored["Ghost"] = C;                                        // an action that no longer exists
+	BindingOverride D; D.bPad = true; D.Pad = "K";              // a key in a pad slot
+	Stored["Steer"] = D;
+	const std::vector<std::string> Problems = M.SetOverrides(Stored);
+	HTS_CHECK_EQ(Problems.size(), size_t(4));
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("H"));       // every bad change is ignored, the defaults stay
+	HTS_CHECK(M.Collisions().empty());
+}
+
+HTS_TEST(Bindings_TheRealControlTableIsCovered)
+{
+	const std::vector<BindingDefault> Defs = ToBindingDefaults(HtsVeh::Bindings());
+	HTS_CHECK_EQ(Defs.size(), HtsVeh::Bindings().size());
+	std::set<std::string> Names;
+	for (const BindingDefault& D : Defs)
+	{
+		HTS_CHECK_MSG(D.Action.rfind("action_", 0) != 0, "an action of HtsVehControls.h has no name in HtsUiVehBindings.h: " + D.Group + "/" + D.Action);
+		HTS_CHECK_MSG(Names.insert(D.Action).second, "two actions with the name " + D.Action);
+	}
+	BindingMap M;
+	M.Init(Defs);
+	HTS_CHECK_MSG(M.Collisions().empty(), "the game's own table has a collision");
+	HTS_CHECK_EQ(M.Effective("Horn", BindSlot::Key1), std::string("H"));
+	HTS_CHECK_EQ(M.Effective("Throttle", BindSlot::Pad), std::string("Gamepad_RightTriggerAxis"));
+	// the throttle and the brake are axes: only axes fit there
+	HTS_CHECK(M.Rebind("Brake", BindSlot::Pad, "Gamepad_FaceButton_Top", false) == RebindResult::WrongDevice);
+	// every default must be a valid key of its slot
+	for (const BindingDefault& D : Defs)
+	{
+		for (const std::string* K : { &D.Key1, &D.Key2, &D.Pad }) if (!K->empty()) HTS_CHECK_MSG(BindingMap::KeyNameIsValid(*K), "invalid key name " + *K);
+	}
+}

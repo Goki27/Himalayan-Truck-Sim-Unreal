@@ -1,0 +1,162 @@
+#include "HtsTest.h"
+
+#include <climits>
+#include <cmath>
+#include <string>
+
+#include "TestSupport.h"
+#include "UI/Core/HtsUiStrings.h"
+
+using namespace HtsUi;
+
+namespace
+{
+	const char* TinyTable()
+	{
+		return R"({"version":1,"strings":{
+			"menu.new":{"en":"New career","hi":"नया करियर"},
+			"menu.only_english":{"en":"Only English"},
+			"job.pay":{"en":"Pay: {0} for {1}","hi":"भुगतान: {1} के लिए {0}"},
+			"msg.braces":{"en":"Use {{0}} like {0}","hi":"{{0}} {0}"}
+		}})";
+	}
+}
+
+HTS_TEST(Strings_LanguageCodes)
+{
+	Lang L = Lang::En;
+	HTS_CHECK(ParseLang("hi", L)); HTS_CHECK(L == Lang::Hi);
+	HTS_CHECK(ParseLang("EN-in", L)); HTS_CHECK(L == Lang::En);
+	HTS_CHECK(ParseLang("hi_IN", L)); HTS_CHECK(L == Lang::Hi);
+	L = Lang::Hi;
+	HTS_CHECK(!ParseLang("fr", L)); HTS_CHECK(L == Lang::Hi);   // untouched on failure
+	HTS_CHECK(!ParseLang("", L));
+	HTS_CHECK_EQ(std::string(LangCode(Lang::Hi)), std::string("hi"));
+	HTS_CHECK_EQ(std::string(LangCode(Lang::En)), std::string("en"));
+}
+
+HTS_TEST(Strings_LookupAndFallback)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(TinyTable(), Err));
+	HTS_CHECK_EQ(T.Size(), size_t(4));
+	HTS_CHECK_EQ(T.Get("menu.new", Lang::En), std::string("New career"));
+	HTS_CHECK_EQ(T.Get("menu.new", Lang::Hi), std::string("नया करियर"));
+	HTS_CHECK_EQ(T.Get("menu.only_english", Lang::Hi), std::string("Only English"));   // no Hindi: English, never empty
+	HTS_CHECK_EQ(T.Get("menu.nope", Lang::En), std::string("!menu.nope!"));             // visible in the UI, not a crash
+	HTS_CHECK_EQ(T.Get("", Lang::Hi), std::string("!!"));
+	HTS_CHECK(T.Has("menu.new")); HTS_CHECK(!T.Has("menu.nope"));
+}
+
+HTS_TEST(Strings_FormatArguments)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(TinyTable(), Err));
+	HTS_CHECK_EQ(T.Format("job.pay", Lang::En, { "Rs 5,000", "Almora" }), std::string("Pay: Rs 5,000 for Almora"));
+	HTS_CHECK_EQ(T.Format("job.pay", Lang::Hi, { "Rs 5,000", "Almora" }), std::string("भुगतान: Almora के लिए Rs 5,000"));   // the Hindi order differs: numbered placeholders allow it
+	HTS_CHECK_EQ(T.Format("job.pay", Lang::En, { "only one" }), std::string("Pay: only one for {1}"));                  // a missing argument stays visible
+	HTS_CHECK_EQ(T.Format("msg.braces", Lang::En, { "x" }), std::string("Use {0} like x"));
+	HTS_CHECK_EQ(FormatArgs("{0}{0}{1}", { "a", "b" }), std::string("aab"));
+	HTS_CHECK_EQ(FormatArgs("{x} { 0} {", { "a" }), std::string("{x} { 0} {"));                                           // not placeholders: untouched, no crash
+	HTS_CHECK_EQ(FormatArgs("{12}", { "a" }), std::string("{12}"));
+	HTS_CHECK_EQ(PlaceholderCount("{0} and {2}"), 3);
+	HTS_CHECK_EQ(PlaceholderCount("{{0}}"), 0);
+	HTS_CHECK_EQ(PlaceholderCount("none"), 0);
+}
+
+HTS_TEST(Strings_BadFilesAreRefusedWithAReason)
+{
+	StringTable T;
+	std::string Err;
+	HTS_CHECK(!T.Load("", Err)); HTS_CHECK(!Err.empty());
+	HTS_CHECK(!T.Load("{\"strings\": [", Err)); HTS_CHECK(Err.find("line") != std::string::npos);
+	HTS_CHECK(!T.Load("[1,2]", Err));
+	HTS_CHECK(!T.Load("{\"version\":1}", Err));                 // no strings member
+	HTS_CHECK_EQ(T.Size(), size_t(0));
+	// one broken entry does not take the others down
+	HTS_REQUIRE(T.Load(R"({"strings":{"a.b":{"en":"ok"},"c.d":5,"e.f":{"en":3},"g.h":{"hi":"x"}}})", Err));
+	HTS_CHECK_EQ(T.Get("a.b", Lang::En), std::string("ok"));
+	HTS_CHECK(!T.Problems().empty());
+}
+
+HTS_TEST(Strings_ProblemsFindMissingHindiAndMismatchedPlaceholders)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(TinyTable(), Err));
+	const std::vector<std::string> P = T.Problems();
+	bool bOnlyEnglish = false;
+	for (const std::string& S : P) if (S.find("menu.only_english") != std::string::npos && S.find("hi") != std::string::npos) bOnlyEnglish = true;
+	HTS_CHECK(bOnlyEnglish);
+	HTS_CHECK_EQ(P.size(), size_t(1));
+	HTS_REQUIRE(T.Load(R"({"strings":{"a.b":{"en":"{0} {1}","hi":"{0}"},"c.d":{"en":"","hi":"x"},"Bad Key":{"en":"x","hi":"y"}}})", Err));
+	HTS_CHECK_EQ(T.Problems().size(), size_t(3));   // placeholder mismatch, empty English, key that is not dotted lower-case words
+}
+
+HTS_TEST(Strings_IndianGrouping)
+{
+	HTS_CHECK_EQ(GroupIndian(0), std::string("0"));
+	HTS_CHECK_EQ(GroupIndian(999), std::string("999"));
+	HTS_CHECK_EQ(GroupIndian(1000), std::string("1,000"));
+	HTS_CHECK_EQ(GroupIndian(12345), std::string("12,345"));
+	HTS_CHECK_EQ(GroupIndian(100000), std::string("1,00,000"));
+	HTS_CHECK_EQ(GroupIndian(1234567), std::string("12,34,567"));
+	HTS_CHECK_EQ(GroupIndian(-1234567), std::string("-12,34,567"));
+	HTS_CHECK_EQ(GroupIndian(LLONG_MIN), std::string("-92,23,37,20,36,85,47,75,808"));   // no overflow at the end of the range
+}
+
+HTS_TEST(Strings_RupeesKmAndTime)
+{
+	HTS_CHECK_EQ(FormatRupees(1234.5, Lang::En, false), std::string("Rs 1,235"));
+	HTS_CHECK_EQ(FormatRupees(-0.4, Lang::En, false), std::string("Rs 0"));
+	HTS_CHECK_EQ(FormatRupees(-2500, Lang::En, false), std::string("-Rs 2,500"));
+	HTS_CHECK_EQ(FormatRupees(NAN, Lang::En, false), std::string("Rs 0"));
+	HTS_CHECK_EQ(FormatRupees(1e30, Lang::En, false), FormatRupees(9.0e18, Lang::En, false));   // clamped, never undefined
+	HTS_CHECK_EQ(FormatRupees(25000, Lang::Hi, true), std::string("₹ २५,०००"));
+	HTS_CHECK_EQ(FormatRupees(25000, Lang::Hi, false), std::string("₹ 25,000"));
+	HTS_CHECK_EQ(FormatKm(148.54, Lang::En, false), std::string("149 km"));
+	HTS_CHECK_EQ(FormatKm(48.54, Lang::En, false), std::string("48.5 km"));
+	HTS_CHECK_EQ(FormatKm(0.0, Lang::En, false), std::string("0.0 km"));
+	HTS_CHECK_EQ(FormatKm(48.5, Lang::Hi, true), std::string("४८.५ कि.मी."));
+	HTS_CHECK_EQ(FormatDuration(125, Lang::En, false), std::string("2 h 05 min"));
+	HTS_CHECK_EQ(FormatDuration(59.4, Lang::En, false), std::string("59 min"));
+	HTS_CHECK_EQ(FormatDuration(-3, Lang::En, false), std::string("0 min"));
+	HTS_CHECK_EQ(FormatDuration(125, Lang::Hi, true), std::string("२ घं ०५ मि"));
+	HTS_CHECK_EQ(ToDevanagariDigits("a1b09"), std::string("a१b०९"));
+}
+
+HTS_TEST(Strings_OddAndHugeText)
+{
+	const std::string Hindi = "नमस्ते हिमालय";   // 13 code points, every letter several bytes
+	HTS_CHECK_EQ(Utf8Length(Hindi), size_t(13));
+	HTS_CHECK_EQ(TruncateUtf8(Hindi, 13), Hindi);
+	const std::string Cut = TruncateUtf8(Hindi, 5);
+	HTS_CHECK_EQ(Cut, std::string("नमस्त") + "...");   // never in the middle of a letter
+	HTS_CHECK_EQ(Utf8Length(Cut), size_t(8));
+	HTS_CHECK_EQ(TruncateUtf8("abc", 0), std::string(""));
+	const std::string Broken = std::string("ab\xE0\xA4") + "c";   // a cut-off letter in the middle
+	HTS_CHECK(Utf8Length(Broken) >= 3);
+	HTS_CHECK(TruncateUtf8(Broken, 10).find("\xEF\xBF\xBD") != std::string::npos);          // replaced by U+FFFD
+	const std::string Huge(2'000'000, 'x');
+	HTS_CHECK_EQ(Utf8Length(TruncateUtf8(Huge, 40)), size_t(43));
+	HTS_CHECK_EQ(CleanPlayerText("  Ra\tm\nesh\x01\x7f  ", 40), std::string("Ra m esh"));
+	HTS_CHECK_EQ(CleanPlayerText("\x01\x02", 10), std::string(""));
+	HTS_CHECK_EQ(Utf8Length(CleanPlayerText(std::string(500, 'a'), 24)), size_t(24));   // names are cut without dots
+}
+
+HTS_TEST(Strings_TheGameTableIsComplete)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	HTS_CHECK_MSG(T.Size() >= 60, "only " + std::to_string(T.Size()) + " strings");
+	for (const std::string& S : T.Problems()) HTS_FAIL(S);
+	for (const std::string& K : T.Keys())
+	{
+		const bool bSame = T.Get(K, Lang::Hi) == T.Get(K, Lang::En);
+		const bool bAllowed = K.rfind("brand.", 0) == 0 || K.rfind("unit.", 0) == 0 || T.Get(K, Lang::En).size() <= 3 || K == "menu.continue_hint" || K == "settings.graphics.aa.fxaa" || K == "settings.language.en";   // names and bare arguments are written the same
+		HTS_CHECK_MSG(!bSame || bAllowed, "the Hindi text equals the English one for " + K);
+	}
+}
