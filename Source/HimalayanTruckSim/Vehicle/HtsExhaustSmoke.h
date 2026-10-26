@@ -40,7 +40,7 @@ public:
 
 #if !UE_BUILD_SHIPPING
 	/** Debug (never shipped): hold the rpm, the pedal and the boost (<0 = estimated) that go into the core; Rpm 0 lets go. */
-	void DebugHold(float Rpm, float Pedal, float Boost);
+	void DebugHold(float Rpm, float Pedal, float Boost, bool bBrake = false);
 	/** Debug: override the air (temperature C, relative humidity 0..1, altitude m); NaN temperature lets go. */
 	void DebugAmbient(float TempC, float Humidity, float AltitudeM);
 	void DebugClass(int32 SmokeClass);
@@ -75,5 +75,10 @@ private:
 	bool bHold = false;
 	float HoldRpm = 0.f, HoldPedal = 0.f, HoldBoost = -1.f;
 	bool bAmbientForced = false;
+	bool bHoldBrake = false;
+	struct FSmokeRow { float T, Rpm, Pedal, Boost; bool bBrake; };
+	TArray<FSmokeRow> HeldScript;                  // drive arguments "smoke_script": [[seconds, rpm, pedal, boost (-1 estimated), exhaust brake 0/1], ...]
+	int32 HeldIdx = 0;
+	float HeldT = 0.f;
 #endif
 };

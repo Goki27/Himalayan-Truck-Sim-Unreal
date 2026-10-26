@@ -6,6 +6,11 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Vehicle/HtsVehicleSim.h"
@@ -42,6 +47,28 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 	double Dir[3];
 	HtsSmoke::PipeDirection(Pipe.Where, Dir);
 	PipeLocalDir = FVector(Dir[0], Dir[1], Dir[2]);
+
+#if !UE_BUILD_SHIPPING
+	{
+		// the recorded drive: "smoke_script": [[seconds, rpm, pedal, boost (-1 estimated), exhaust brake 0 / 1], ...] holds the engine state that drives the smoke at those times (rpm 0 lets go)
+		FString Text;
+		TSharedPtr<FJsonObject> Root;
+		if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid())
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+			if (Root->TryGetArrayField(TEXT("smoke_script"), Rows))
+			{
+				for (const TSharedPtr<FJsonValue>& R : *Rows)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = R->AsArray();
+					if (A.Num() >= 4) HeldScript.Add({ static_cast<float>(A[0]->AsNumber()), static_cast<float>(A[1]->AsNumber()), static_cast<float>(A[2]->AsNumber()), static_cast<float>(A[3]->AsNumber()), A.Num() > 4 && A[4]->AsNumber() > 0.5 });
+				}
+				HeldScript.StableSort([](const FSmokeRow& A, const FSmokeRow& B) { return A.T < B.T; });
+				UE_LOG(LogTemp, Log, TEXT("HtsExhaustSmoke: smoke_script with %d rows"), HeldScript.Num());
+			}
+		}
+	}
+#endif
 
 	if (Pipe.Where == HtsSmoke::Layout::None || !AttachTo || !GetOwner()) return;
 
@@ -95,6 +122,13 @@ void UHtsExhaustSmoke::Update(const FHtsVehicleOutput& O, float Pedal, bool bIgn
 #endif
 	PullAir(Dt);
 	Air.AltitudeM = AltitudeM;
+#if !UE_BUILD_SHIPPING
+	if (HeldScript.Num() > 0)
+	{
+		HeldT += Dt;
+		while (HeldIdx < HeldScript.Num() && HeldScript[HeldIdx].T <= HeldT) { const FSmokeRow& R = HeldScript[HeldIdx++]; DebugHold(R.Rpm, R.Pedal, R.Boost, R.bBrake); }
+	}
+#endif
 	HtsSmoke::In I;
 	I.Dt = Dt;
 	I.bEngineRunning = bIgnition && !bStarter;
@@ -106,7 +140,7 @@ void UHtsExhaustSmoke::Update(const FHtsVehicleOutput& O, float Pedal, bool bIgn
 	I.SpeedMs = O.SpeedMs;
 	I.Boost = -1.0;                                  // until VehicleOut carries the core's boost the smoke core runs the same law (HtsSmoke.h)
 #if !UE_BUILD_SHIPPING
-	if (bHold) { I.Rpm = HoldRpm; I.Pedal = HoldPedal; I.Boost = HoldBoost; I.bEngineRunning = true; I.bShifting = false; I.bEngineBrake = false; }
+	if (bHold) { I.Rpm = HoldRpm; I.Pedal = HoldPedal; I.Boost = HoldBoost; I.bEngineRunning = true; I.bShifting = false; I.bEngineBrake = bHoldBrake; }
 #endif
 	Out = Core->Step(I, Air);
 	PushToNiagara(Dt);
@@ -142,10 +176,10 @@ void UHtsExhaustSmoke::PushToNiagara(float Dt)
 }
 
 #if !UE_BUILD_SHIPPING
-void UHtsExhaustSmoke::DebugHold(float Rpm, float Pedal, float Boost)
+void UHtsExhaustSmoke::DebugHold(float Rpm, float Pedal, float Boost, bool bBrake)
 {
 	bHold = Rpm > 0.f;
-	HoldRpm = Rpm; HoldPedal = FMath::Clamp(Pedal, 0.f, 1.f); HoldBoost = Boost;
+	HoldRpm = Rpm; HoldPedal = FMath::Clamp(Pedal, 0.f, 1.f); HoldBoost = Boost; bHoldBrake = bBrake;
 }
 
 void UHtsExhaustSmoke::DebugAmbient(float TempC, float Humidity, float AltitudeM)
