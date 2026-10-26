@@ -452,6 +452,12 @@
     "hub.no_career": {"en": "No career yet.", "hi": "अभी कोई करियर नहीं।"},
     "hub.job_taken": {"en": "Job taken: {0} to {1}", "hi": "काम लिया है: {0} से {1}"},
 
+    "hud.air.low": {"en": "LOW AIR {0} bar", "hi": "हवा कम: {0} bar"},
+    "hud.air.spring": {"en": "SPRING BRAKES ON", "hi": "स्प्रिंग ब्रेक लगे हैं"},
+    "hud.engine_off": {"en": "ENGINE OFF - press {0}", "hi": "इंजन बंद - {0} दबाएँ"},
+    "hud.starting": {"en": "STARTING ...", "hi": "इंजन चालू हो रहा है ..."},
+    "hud.handbrake_on": {"en": "HANDBRAKE ON - press {0}", "hi": "हैंडब्रेक लगा है - {0} दबाएँ"},
+
     "hint.select": {"en": "Select", "hi": "चुनें"},
     "hint.back": {"en": "Back", "hi": "वापस"},
     "hint.change": {"en": "Change", "hi": "बदलें"},

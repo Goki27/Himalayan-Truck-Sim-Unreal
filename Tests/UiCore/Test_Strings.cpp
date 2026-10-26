@@ -160,3 +160,28 @@ HTS_TEST(Strings_TheGameTableIsComplete)
 		HTS_CHECK_MSG(!bSame || bAllowed, "the Hindi text equals the English one for " + K);
 	}
 }
+
+HTS_TEST(Strings_TheDriveHudTextsExistInBothLanguagesWithTheirArguments)
+{
+	// the drive HUD (Vehicle/HtsTruckPawn.cpp) asks for these keys; before they existed it showed its English fallback
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	const struct { const char* Key; int Args; } Wanted[] = { { "hud.air.low", 1 }, { "hud.air.spring", 0 }, { "hud.engine_off", 1 }, { "hud.starting", 0 }, { "hud.handbrake_on", 1 } };
+	for (const auto& W : Wanted)
+	{
+		HTS_CHECK_MSG(T.Has(W.Key), std::string("missing: ") + W.Key);
+		if (!T.Has(W.Key)) continue;
+		for (const Lang L : { Lang::En, Lang::Hi })
+		{
+			const std::string& Text = T.Get(W.Key, L);
+			HTS_CHECK_MSG(!Text.empty() && Text.find("!") == std::string::npos, std::string("empty or a missing marker: ") + W.Key);
+			HTS_CHECK_EQ(PlaceholderCount(Text), W.Args);
+		}
+		HTS_CHECK(T.Get(W.Key, Lang::Hi) != T.Get(W.Key, Lang::En));
+		const std::string Filled = T.Format(W.Key, Lang::Hi, { "E" });   // an argument that is too many or too few never breaks the line
+		HTS_CHECK(!Filled.empty());
+	}
+	HTS_CHECK_EQ(T.Format("hud.engine_off", Lang::En, { "E" }), std::string("ENGINE OFF - press E"));
+	HTS_CHECK_EQ(T.Format("hud.air.low", Lang::En, { "4.2" }), std::string("LOW AIR 4.2 bar"));
+}
