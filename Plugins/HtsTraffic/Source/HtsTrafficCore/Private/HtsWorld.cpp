@@ -824,6 +824,7 @@ namespace Hts
 	void TrafficWorld::Step(double Dt)
 	{
 		if (NetPtr == nullptr || !IsFinite(Dt) || Dt <= 0.0) return;
+		Events.clear(); // what the drivers do in THIS step; the engine layer reads them after it (they were only ever cleared in Init: a list that grew for a whole session)
 		const Network& N = *NetPtr;
 		BuildSnapshot();
 		ComputeGuard();

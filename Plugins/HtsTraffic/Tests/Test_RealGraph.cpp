@@ -201,6 +201,7 @@ HTS_TEST(Debug_RealWorld)
 	const size_t HistoryLen = static_cast<size_t>(std::atoi(HtsTest::Setting("history", "20").c_str()));
 	std::vector<std::string> History;
 	std::set<int> Reported; // --set stuckreport=1: vehicles that have stood for a minute, said once
+	int Honks = 0, Flashes = 0;
 	for (int I = 0; I < Steps; ++I)
 	{
 		if (I % 20 == 0) Fill();
@@ -236,6 +237,7 @@ HTS_TEST(Debug_RealWorld)
 		const auto S0 = std::chrono::steady_clock::now();
 		W.Step(Dt);
 		StepSeconds += Elapsed(S0);
+		for (const DriverEvent& E : W.Events) (E.What == DriverEvent::Kind::Flash ? Flashes : Honks) += 1; // the horn and light language, counted (the world clears Events each step)
 		if (bSpeedStats && I % 10 == 0)
 			for (int K = 0; K < W.VehicleCount(); ++K)
 			{
@@ -283,6 +285,11 @@ HTS_TEST(Debug_RealWorld)
 	}
 	const WorldStats& S = W.Stats();
 	std::printf("    done in %.1f s of computing: %d contacts\n", Elapsed(T0), S.Contacts);
+	// hill behaviour (2026-10-26): the meetings the director settled, the horn and light language, the weird drivers among the vehicles now in the world
+	int Quirky = 0;
+	for (int K = 0; K < W.VehicleCount(); ++K) Quirky += W.VehicleAt(K).Brain.Habit != Quirk::None ? 1 : 0;
+	std::printf("    meetings resolved %d (swaps %d, respawns %d, phase-throughs %d); jam removals %d, jam phantoms %d, long stands %d; honks %d, flashes %d; rule-breakers now %d of %d vehicles\n",
+		W.Director().Resolved(), W.Director().Swaps(), W.Director().Respawns(), W.Director().PhaseThroughs(), S.JamRemovals, S.JamPhantoms, S.LongStands, Honks, Flashes, Quirky, W.VehicleCount());
 	std::printf("    held by a chain stop: %.0f vehicle-seconds (%.2f %% of all vehicle time), worst %.1f s; worst stand %.0f s\n", S.ChainHeldSeconds, 100.0 * S.ChainHeldSeconds / std::max(1.0, Seconds * Target), S.WorstChainHold, S.WorstStand);
 	std::printf("    chain holds: %d under 2 s, %d of 2-5 s, %d of 5-10 s, %d of 10-19 s, %d until the patience ran out\n", S.ChainHoldBins[0], S.ChainHoldBins[1], S.ChainHoldBins[2], S.ChainHoldBins[3], S.ChainHoldBins[4]);
 	std::printf("    collision guard: %d braking steps, %.0f vehicle-seconds standing because of it, worst %.1f s\n", S.GuardBrakings, S.GuardHeldSeconds, S.WorstGuardHold);

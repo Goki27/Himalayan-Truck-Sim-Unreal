@@ -167,6 +167,7 @@ namespace Hts
 		std::vector<Personality> Personalities = DefaultPersonalities();
 		WorldParams Params;
 		DriverSettings Settings;
+		/** What the drivers did in the last Step (horns, headlight flashes, with the agent id and the situation): read them after Step, Step empties the list first. */
 		std::vector<DriverEvent> Events;
 
 		HTSTRAFFICCORE_API void Init(const Network& InNet, const WorldParams& InParams = WorldParams());

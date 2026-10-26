@@ -109,7 +109,9 @@ Read in the code on 2026-10-26 [C]: `HtsDriver.cpp` (the single-driver rules), `
 | 29 | Driving windows | done | density by day and night in the spawn planner | the window itself is a region setting for the game layer |
 | 30 | The player as a road user | **partly** | junctions, the director, following, obstacles all treat the player's body as any other; horn/flash/hazards read | the player's body is registered by the other session (traffic-bodies); the collision with the truck is theirs |
 
-Count: 13 done, 9 partly, 8 missing.
+Count before this pass: 13 done, 9 partly, 8 missing.
+
+**After the pass (2026-10-26 evening, commit `5f92dace6` and the one after it):** rows 1 (the look: "after you" flash, the left indicator while giving side), 3 (courtesy to the bus), 8 (narrows), 10 (AI honks at an AI blocker), 13 (flash language), 14 (horn tap latched; oncoming driver reacts; honk back; the flash at a meeting), 17 (the weird driver, three habits, seeded, with a stored reason) and 18 (tailgater, bend passer) are **done**, each with its scenario in `Plugins/HtsTraffic/Tests/Test_HillBehaviour.cpp`. Row 12 is **partly** (the left indicator comes with the courtesy move after a horn; a slow truck inviting a pass without being asked is not built). Rows 25-28 stay as they were. The deadlock row (D47) is **closed for the real road** (DECISIONS D49: the recorded contacts were the fuzz's own player body on the verge; what remains is on roads narrower than the vehicles). New count: 21 done, 4 partly, 5 missing.
 
 ## 3. What to build, in order (re-ranked after the audit)
 
@@ -124,6 +126,8 @@ The producer's order was (a) yielding look, (b) rule-breakers, (c) horn and ligh
 7. **Shared taxi roadside stop** (row 28) and the invite-to-pass indicator (row 12) if time allows.
 
 Kept out on purpose: animals and pedestrians (assets), rain and snow (no graph flag yet), dust (visual), outside-plate drivers (no need for the trailer).
+
+Done on 2026-10-26: items 1-6 (6 as D49: closed for the real road). Not done: item 7 (the shared-taxi roadside stop and the unasked invite-to-pass indicator); they are the next two pieces of this list.
 
 ## 4. What the engine module must do (not changed by this pass; the main chat owns the editor)
 

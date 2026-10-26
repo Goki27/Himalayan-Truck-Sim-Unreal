@@ -1293,7 +1293,10 @@ namespace
 		Out.bGeometricallyPossible = 2.0 * (Hw + 1.0) >= WidthA + WidthB + 0.5;
 		Body Player;
 		Player.Road = 0;
-		Player.D = Hw + 2.0;
+		// Beyond the lane AND the 1 m verge (SetCrossSection gives one each side): at Hw + 2.0 this body stood right on the verge a yielder
+		// tucks onto, and the "D47 contact" of run after run was the parked yielder's flank brushing this teleporting body by 0.3-0.4 m
+		// (found 2026-10-26 from the first-contact record), not one AI vehicle against the other.
+		Player.D = Hw + 3.5;
 		Player.HalfLen = 2.0;
 		Player.HalfWidth = 1.0;
 		Player.Dir = 1;
@@ -1323,7 +1326,7 @@ namespace
 		if (Out.Contacts != 0 || (Out.Left != 0 && Out.bGeometricallyPossible))
 			Out.Detail = "run " + std::to_string(Run) + " hw " + Show(Hw) + " len " + Show(Length) + " " + std::string(KindA) + "/" + std::string(KindB) + ": exited " + std::to_string(Out.Exited) +
 				", left " + std::to_string(Out.Left) + ", contacts " + std::to_string(Out.Contacts) + " (deepest " + Show(Out.Deepest) + "), worst stand " + Show(Out.WorstStand) +
-				(Out.bGeometricallyPossible ? "" : " [impossible width: not a failure by itself, logged for context]");
+				(Out.bGeometricallyPossible ? "" : " [impossible width: not a failure by itself, logged for context]") + (S.FirstContact.empty() ? "" : "\n    first contact: " + S.FirstContact);
 		return Out;
 	}
 }
@@ -1363,6 +1366,14 @@ HTS_TEST(Debug_NoEscapeHeadOn)
  *   regressions). Not patching a fourth time under time pressure (the project's own D41/D45 lesson) -- the lead above is
  * exact, for whoever has budget for a focused pass on it. Gated off by default like Debug_NoEscapeHeadOn's own round
  * search (`--filter D47_Fuzz --set run=1`) so the main suite stays green over this known, open issue.
+ *
+ * 2026-10-26 (DECISIONS D49): the focused pass found that the "D47 contacts" with room to pass were this test's OWN tracked player
+ * body, placed on the verge the yielder tucks onto and teleported beside it every step (the first-contact record, now printed in
+ * the Detail, says "with obstacle/player -1" in run after run). With the body moved beyond the verge, 27 of 60 runs are flagged:
+ * 21 contacts, all on roads narrower than the two vehicles (half width 1.0-1.66 m under a 2.4-2.5 m truck or bus, where the
+ * crawl stage lets them creep together by 0.3-0.97 m rather than stand for ever) plus one borderline run (41); the rest are
+ * the body parking in the survivor's path after the other exited. No such road exists in the lane graph. The SpotFits-vs-
+ * PassLine lead above was not it (both read the same cached table). Still gated: a stress tool, not a regression gate.
  */
 HTS_TEST(D47_Fuzz_NoTwoAIEverLockForeverNearThePlayerOnAStretchWithNoPassingPlace)
 {

@@ -4,6 +4,7 @@
 
 #include "DriveSim.h"
 #include "HtsTest.h"
+#include "WorldRig.h"
 
 #include <functional>
 
@@ -656,6 +657,55 @@ HTS_TEST(Hill_TheOneAlreadyOnTheBridgeGoesFirstAndATieGoesToTheClimber)
 		HTS_CHECK_MSG(!bUpWaited, "the climber did not wait at a tie");
 		HTS_CHECK_MSG(Up.S > 900.0 && Down.S < 100.0, "both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
 	}
+}
+
+HTS_TEST(Hill_ThePlayerParkedInTheOnlyPassingPlaceIsNeverHitAndTheMeetingStillEnds)
+{
+	// Break test: the player's truck stands in the one bay of a narrow climb, pulled in as far as it goes. Two AI vehicles meet beside it. The
+	// director's spots come from the road's geometry, not from bodies, so a yielder may be sent into the bay; the driver's own keep-clear rule
+	// must stop it short of the truck, and the meeting must still end (somebody reverses to the far bay, or the bus comes through first).
+	DriveSim W(MakeRoad(900.0, 1.6, 0.06, Bays({ { 480.0, 520.0, 2.6 }, { 120.0, 160.0, 2.6 } })));
+	W.bHasPlayer = true;
+	W.Player = FixedBody(500.0, -(1.6 + 2.6 - 1.25 - 0.2), 4.5, 1.25, +1); // in the bay, tucked to its outer edge
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	Driver& Up = W.Add("Sedan", "Normal", 300.0, +1, 8.0);
+	Driver& Down = W.Add("Hill bus", "Normal", 700.0, -1, 8.0);
+	double MinGapToPlayer = Unlimited;
+	for (int I = 0; I < RoundToInt(240.0 / 0.05); ++I)
+	{
+		W.Step(0.05);
+		for (const Driver* D : { &Up, &Down })
+		{
+			const double Lat = std::fabs(D->D - W.Player.D) - D->HalfWidth() - W.Player.HalfWidth;
+			const double Lon = std::fabs(D->S - W.Player.S) - D->HalfLen() - W.Player.HalfLen;
+			if (Lat < 0.0 && Lon < 0.0) MinGapToPlayer = Min(MinGapToPlayer, Max(Lat, Lon));
+			else MinGapToPlayer = Min(MinGapToPlayer, Max(Lat, Lon) < 0.0 ? Min(Lat, Lon) * -1.0 : Max(0.0, Min(Lat < 0.0 ? Lon : Lat, Lon < 0.0 ? Lat : Lon)));
+		}
+	}
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(MinGapToPlayer >= 0.0, "never into the parked truck: " + Show(MinGapToPlayer));
+	HTS_CHECK_MSG(Up.S > 800.0 && Down.S < 100.0, "the meeting still ended, both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
+}
+
+HTS_TEST(Hill_TheWorldsEventsAreThoseOfTheLastStepOnly)
+{
+	// The engine layer reads TrafficWorld::Events after each Step (horn samples, headlight flashes). They were only ever cleared in Init, so in
+	// a long play session the list grew for ever (found by the 2-hour soak: a horn count in the hundreds of millions, the running total counted
+	// every step). Each Step starts with an empty list.
+	WorldRig R(MakeTJunction());
+	DriverEvent Old;
+	Old.What = DriverEvent::Kind::Honk;
+	Old.AgentId = 999;
+	Old.Situation = "stale";
+	R.W.Events.push_back(Old);
+	R.W.Step(0.05);
+	HTS_CHECK_MSG(R.W.Events.empty(), "a step with no vehicle leaves no event: " + std::to_string(R.W.Events.size()));
+	// and a step that produces one keeps only that one
+	HTS_REQUIRE(R.W.Spawn(0, +1, 50.0, R.Type("Hatchback"), R.Pers("Normal"), 8.0) > 0);
+	R.W.Events.push_back(Old);
+	R.W.Step(0.05);
+	for (const DriverEvent& E : R.W.Events) HTS_CHECK_MSG(E.Situation != "stale", "the stale event is gone");
 }
 
 HTS_TEST(Hill_ManyCarsAtOneBridgeDrainWithoutContact)
