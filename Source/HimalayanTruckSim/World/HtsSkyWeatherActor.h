@@ -184,6 +184,8 @@ public:
 
 	/** The look that was applied last (read only: a debug HUD or a test can read it). */
 	const HtsEnv::Look& LastLook() const { return Applied; }
+	/** Counters of ticks and of look applications (the integration tests read them). */
+	uint32 TickCount = 0, ApplyCount = 0;
 
 #if WITH_EDITOR
 	/** Editor panel: apply the properties to the preview now. */

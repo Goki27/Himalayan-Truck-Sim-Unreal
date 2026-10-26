@@ -279,6 +279,7 @@ HtsEnv::SiteQuery AHtsSkyWeatherActor::CameraQuery(FVector& OutCameraLocation)
 void AHtsSkyWeatherActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	++TickCount;
 	UWorld* World = GetWorld();
 	if (!World) return;
 	bPlaying = World->IsGameWorld();
@@ -390,6 +391,7 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 		if (S.WeightedBlendables.Array.Num() > 0) S.WeightedBlendables.Array[0].Weight = bActive ? 1.f : 0.f;
 	}
 	Applied = L;
+	++ApplyCount;
 }
 
 void AHtsSkyWeatherActor::WriteCollection(const HtsEnv::World& W, const HtsEnv::Look& L, const HtsEnv::SiteQuery& Q)

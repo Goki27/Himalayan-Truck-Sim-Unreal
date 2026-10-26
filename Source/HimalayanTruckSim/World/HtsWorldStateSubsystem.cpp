@@ -133,7 +133,6 @@ void UHtsWorldStateSubsystem::SetSkyEnabled(bool bEnabled)
 	{
 		for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It) return;   // the level has its own, or it is already on
 		FActorSpawnParameters Params;
-		Params.Name = TEXT("HtsSkyWeather_Auto");
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (AHtsSkyWeatherActor* Sky = World->SpawnActor<AHtsSkyWeatherActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
 			UE_LOG(LogHtsWeather, Log, TEXT("no sky and weather actor in the level: spawned %s"), *Sky->GetName());

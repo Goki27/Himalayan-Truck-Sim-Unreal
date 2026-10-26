@@ -5,6 +5,14 @@
 #include "Factories/MaterialFunctionFactoryNew.h"
 #include "Factories/MaterialParameterCollectionFactoryNew.h"
 #include "FileHelpers.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "MaterialShared.h"
+#include "Misc/PackageName.h"
+#include "RHI.h"
+#include "ShaderCompiler.h"
+#include "UObject/SavePackage.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "MaterialEditingLibrary.h"
@@ -175,11 +183,17 @@ return float4(base, saturate(rough));
 		return Cast<T>(Tools.CreateAsset(Name, Folder, T::StaticClass(), Factory));
 	}
 
-	void Save(UObject* Asset)
+	/** Writes the package of an asset to its .uasset (a silent save: an unattended editor shows no save dialog). */
+	bool Save(UObject* Asset)
 	{
-		if (!Asset) return;
+		if (!Asset) return false;
+		UPackage* Package = Asset->GetOutermost();
 		Asset->MarkPackageDirty();
-		FEditorFileUtils::PromptForCheckoutAndSave({ Asset->GetOutermost() }, false, false);
+		const FString File = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		Args.SaveFlags = SAVE_NoError;
+		return UPackage::SavePackage(Package, Asset, *File, Args);
 	}
 
 	template <class T>
@@ -229,6 +243,7 @@ return float4(base, saturate(rough));
 		V(TEXT("PuddleLow"), FLinearColor::Black); V(TEXT("PuddleHigh"), FLinearColor::Black);
 		V(TEXT("SnowLow"), FLinearColor::Black); V(TEXT("SnowHigh"), FLinearColor::Black);
 		V(TEXT("IceLow"), FLinearColor::Black); V(TEXT("IceHigh"), FLinearColor::Black);
+		C->PostEditChange();   // builds the uniform buffer of the collection: materials that read it cannot compile before this
 	}
 
 	void BuildPostProcess(UMaterial* M, UMaterialParameterCollection* C)
@@ -318,7 +333,43 @@ return float4(base, saturate(rough));
 	}
 }
 
-FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild)
+namespace
+{
+	/** A tiny surface material that calls MF_HTS_WeatherSurface on a grey base colour: a preview for the artists and the compile test of the function. */
+	void BuildSurfaceTest(UMaterial* M, UMaterialFunction* F)
+	{
+		UMaterialEditingLibrary::DeleteAllMaterialExpressions(M);
+		UMaterialExpressionConstant3Vector* Base = Make<UMaterialExpressionConstant3Vector>(M, -700, 0);
+		Base->Constant = FLinearColor(0.12f, 0.12f, 0.12f);
+		UMaterialExpressionConstant* Rough = Make<UMaterialExpressionConstant>(M, -700, 160);
+		Rough->R = 0.75f;
+		UMaterialExpressionMaterialFunctionCall* Call = Make<UMaterialExpressionMaterialFunctionCall>(M, -300, 0);
+		Call->SetMaterialFunction(F);
+		if (Call->FunctionInputs.Num() >= 2)
+		{
+			Call->FunctionInputs[0].Input.Connect(0, Base);
+			Call->FunctionInputs[1].Input.Connect(0, Rough);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Roughness"), MP_Roughness);
+		UMaterialEditingLibrary::RecompileMaterial(M);
+	}
+
+	/** Waits for the shader compiler and writes the compile errors of a material into the report. */
+	void ReportErrors(UMaterial* M, FString& Report)
+	{
+		if (!M) return;
+		if (FMaterialResource* R = M->GetMaterialResource(GMaxRHIShaderPlatform))
+		{
+			const TArray<FString>& Errors = R->GetCompileErrors();
+			Report += FString::Printf(TEXT("%s: %d shader compile errors\n"), *M->GetName(), Errors.Num());
+			for (const FString& E : Errors) Report += TEXT("    ") + E + TEXT("\n");
+		}
+		else Report += FString::Printf(TEXT("%s: no material resource to check\n"), *M->GetName());
+	}
+}
+
+FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild, bool bVerify)
 {
 	FString Report;
 	FAssetToolsModule& Module = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
@@ -334,8 +385,7 @@ FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild)
 	if (!bExisted || bRebuild)
 	{
 		FillCollection(Mpc);
-		Save(Mpc);
-		Report += bExisted ? TEXT("rebuilt MPC_HTS_Weather\n") : TEXT("created MPC_HTS_Weather\n");
+		Report += Save(Mpc) ? (bExisted ? TEXT("rebuilt and saved MPC_HTS_Weather\n") : TEXT("created and saved MPC_HTS_Weather\n")) : TEXT("FAILED to save MPC_HTS_Weather\n");
 	}
 	else Report += TEXT("kept MPC_HTS_Weather\n");
 
@@ -343,19 +393,33 @@ FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild)
 	if (Pp && (!bExisted || bRebuild))
 	{
 		BuildPostProcess(Pp, Mpc);
-		Save(Pp);
-		Report += bExisted ? TEXT("rebuilt M_HTS_PP_Weather\n") : TEXT("created M_HTS_PP_Weather\n");
+		Report += Save(Pp) ? (bExisted ? TEXT("rebuilt and saved M_HTS_PP_Weather\n") : TEXT("created and saved M_HTS_PP_Weather\n")) : TEXT("FAILED to save M_HTS_PP_Weather\n");
 	}
 	else Report += Pp ? TEXT("kept M_HTS_PP_Weather\n") : TEXT("FAILED: M_HTS_PP_Weather\n");
 
 	UMaterialFunction* Mf = MakeOrLoad<UMaterialFunction>(Tools, TEXT("MF_HTS_WeatherSurface"), NewObject<UMaterialFunctionFactoryNew>(), bRebuild, bExisted);
+	bool bMfBuilt = false;
 	if (Mf && (!bExisted || bRebuild))
 	{
 		BuildSurface(Mf, Mpc);
-		Save(Mf);
-		Report += bExisted ? TEXT("rebuilt MF_HTS_WeatherSurface\n") : TEXT("created MF_HTS_WeatherSurface\n");
+		bMfBuilt = true;
+		Report += Save(Mf) ? (bExisted ? TEXT("rebuilt and saved MF_HTS_WeatherSurface\n") : TEXT("created and saved MF_HTS_WeatherSurface\n")) : TEXT("FAILED to save MF_HTS_WeatherSurface\n");
 	}
 	else Report += Mf ? TEXT("kept MF_HTS_WeatherSurface\n") : TEXT("FAILED: MF_HTS_WeatherSurface\n");
+
+	UMaterial* Test = MakeOrLoad<UMaterial>(Tools, TEXT("M_HTS_WeatherSurfaceTest"), NewObject<UMaterialFactoryNew>(), bRebuild, bExisted);
+	if (Test && Mf && (!bExisted || bRebuild || bMfBuilt))
+	{
+		BuildSurfaceTest(Test, Mf);
+		Report += Save(Test) ? TEXT("built and saved M_HTS_WeatherSurfaceTest (a grey surface through the function)\n") : TEXT("FAILED to save M_HTS_WeatherSurfaceTest\n");
+	}
+
+	if (bVerify)
+	{
+		if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
+		ReportErrors(Pp, Report);
+		ReportErrors(Test, Report);
+	}
 
 	UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), *Report);
 	return Report;
@@ -363,6 +427,10 @@ FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild)
 
 namespace
 {
-	FAutoConsoleCommand GBuildAssets(TEXT("hts.wx.buildassets"), TEXT("hts.wx.buildassets [rebuild]: create (or rebuild) the weather collection, the weather post-process material and the road surface function under /Game/HimalayanTruckSim/Materials/Weather"),
-		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) { UHtsWeatherAssets::BuildWeatherAssets(Args.Num() > 0 && Args[0].Equals(TEXT("rebuild"), ESearchCase::IgnoreCase)); }));
+	FAutoConsoleCommand GBuildAssets(TEXT("hts.wx.buildassets"), TEXT("hts.wx.buildassets [rebuild] [verify]: create (or rebuild) the weather collection, the weather post-process material, the road surface function and its test material under /Game/HimalayanTruckSim/Materials/Weather; verify waits for the shader compiler and logs the compile errors"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) {
+			bool bRebuild = false, bVerify = false;
+			for (const FString& A : Args) { bRebuild |= A.Equals(TEXT("rebuild"), ESearchCase::IgnoreCase); bVerify |= A.Equals(TEXT("verify"), ESearchCase::IgnoreCase); }
+			UHtsWeatherAssets::BuildWeatherAssets(bRebuild, bVerify);
+		}));
 }
