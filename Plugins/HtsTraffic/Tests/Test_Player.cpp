@@ -1,5 +1,6 @@
 #include "HtsTest.h"
 
+#include "HtsContact.h"
 #include "HtsRoadLocator.h"
 #include "HtsSpawn.h"
 #include "WorldRig.h"
@@ -302,12 +303,13 @@ HTS_TEST(Player_ACarFollowsASlowTruckWithoutTouchingIt)
 
 namespace
 {
-	/** One road that runs east, turns about on a semicircle of radius Radius and comes back west: the two legs lie 2 x Radius apart. */
-	RoadGraph Hairpin(double Radius, double HalfWidth)
+	/** One road that runs east, turns about on a semicircle of radius Radius and comes back west: the two legs lie 2 x Radius apart.
+	 *  Turn +1 bends towards +y (the road's right: the left-hand lane is the outside), -1 towards -y (the left-hand lane is the inside). */
+	RoadGraph Hairpin(double Radius, double HalfWidth, double Turn = 1.0)
 	{
 		GraphRoad East = StraightRoad(Vec2(0.0, 0.0), 0.0, 100.0, 2.0);
-		GraphRoad Bend = ArcRoad(Vec2(100.0, Radius), Radius, -Pi / 2.0, Pi, 1.0);
-		GraphRoad West = StraightRoad(Vec2(100.0, 2.0 * Radius), Pi, 100.0, 2.0);
+		GraphRoad Bend = ArcRoad(Vec2(100.0, Turn * Radius), Radius, -Turn * Pi / 2.0, Turn * Pi, 1.0);
+		GraphRoad West = StraightRoad(Vec2(100.0, 2.0 * Turn * Radius), Pi, 100.0, 2.0);
 		GraphRoad R = East;
 		for (const GraphRoad* Part : { &Bend, &West })
 			for (size_t I = 1; I < Part->S.size(); ++I)
@@ -357,6 +359,132 @@ HTS_TEST(Player_LocatorKeepsTheLegsOfATightHairpinApart)
 		}
 		HTS_CHECK_MSG(Missed == 0 && Wrong == 0, "radius " + Show(Radius) + ": " + Show(Missed) + " points missed, " + Show(Wrong) + " put on the wrong leg");
 	}
+}
+
+namespace
+{
+	struct HairpinRun
+	{
+		int Overlaps = 0;          // steps the bus's box and the truck's box overlapped in the world (what the screen shows)
+		double Deepest = 0.0;      // how far into each other, metres (the smallest push that parts them)
+		double Closest = Unlimited;
+		std::string AtDeepest;
+		bool bBusThere = false;
+		bool bPassed = false;       // it got past the truck (or left the road at the far end)
+	};
+
+	/** How far box A must move to part from B (0: apart): the smallest overlap over the four axes of the two boxes. */
+	double Penetration(const ContactBox& A, const ContactBox& B)
+	{
+		double Least = Unlimited;
+		for (const Vec2& Ax : { A.Forward, A.Forward.Right(), B.Forward, B.Forward.Right() })
+		{
+			const auto Reach = [&](const ContactBox& X) { return X.HalfLen * std::fabs(X.Forward.Dot(Ax)) + X.HalfWidth * std::fabs(X.Forward.Right().Dot(Ax)); };
+			Least = std::min(Least, Reach(A) + Reach(B) - std::fabs((B.Centre - A.Centre).Dot(Ax)));
+		}
+		return std::max(0.0, Least);
+	}
+
+	void NoteDeepest(HairpinRun& Out, double Pen, const WorldVehicle& V, double TruckS, double TruckD, double Now, const char* Role)
+	{
+		Out.Deepest = Pen;
+		Out.AtDeepest = " (t " + Show(Now) + ": bus s " + Show(V.Brain.S) + " d " + Show(V.Brain.D) + " v " + Show(V.Brain.V) + " role " + Role + ", truck s " + Show(TruckS) + " d " + Show(TruckD) + ")";
+	}
+
+	/** The player's truck stands in its lane of a hairpin at Fraction of the bend, along the road there (a rigid box laid on the bend, as the
+	 *  engine draws it); a hill bus comes down the other leg the other way (or up behind it, bSameWay). 40 s, the world's boxes checked every step. */
+	HairpinRun BusMeetsTheTruckOnAHairpin(double Radius, double HalfWidth, double Turn, double Fraction, bool bSameWay, const char* TypeName = "Hill bus")
+	{
+		WorldRig R(Hairpin(Radius, HalfWidth, Turn));
+		RoadLocator L;
+		L.Build(R.Net);
+		HairpinRun Out;
+		const Road& Rd = R.Net.RoadOf(0);
+		const double TruckS = 100.0 + Pi * Radius * Fraction;
+		const double TruckD = R.Net.LaneCoreD(0, 1, 0, TruckS);
+		const Vec3 TruckP = Rd.Pos(TruckS, TruckD);
+		const Vec2 TruckF = Rd.Tangent(TruckS);
+		const ContactBox Truck{ TruckP.XY(), TruckF, 4.8, 1.25, Vec2(0.0, 0.0) };
+		const double Far = 100.0 + Pi * Radius + 60.0;
+		const int Bus = bSameWay ? R.W.Spawn(0, 1, 40.0, R.Type(TypeName), R.Pers("Normal"), 8.0) : R.W.Spawn(0, -1, Far, R.Type(TypeName), R.Pers("Normal"), 8.0);
+		if (Bus <= 0) return Out;
+		int Hint = -1;
+		for (int Step = 0; Step < 800; ++Step)
+		{
+			Body Pl;
+			if (L.MakePlayerBody(TruckP.XY(), TruckP.Z, TruckF, Vec2(0.0, 0.0), 4.8, 1.25, Hint, Pl)) { R.W.SetPlayer(Pl); Hint = Pl.Road; }
+			R.W.Step(0.05);
+			const WorldVehicle* V = R.W.Find(Bus);
+			if (V == nullptr) { Out.bPassed = Out.bBusThere; break; }
+			Out.bBusThere = true;
+			const double Past = bSameWay ? V->Brain.S - V->Brain.Type->Length * 0.5 - (TruckS + 4.8) : (TruckS - 4.8) - (V->Brain.S + V->Brain.Type->Length * 0.5);
+			if (Past > 0.0) Out.bPassed = true;
+			const VehiclePose P = R.W.PoseOf(*V);
+			const ContactBox B{ P.Position.XY(), P.Forward, V->Brain.Type->Length * 0.5, V->Brain.Type->Width * 0.5, Vec2(0.0, 0.0) };
+			const double Pen = Penetration(Truck, B);
+			if (Pen > 0.0) { ++Out.Overlaps; if (Pen > Out.Deepest) NoteDeepest(Out, Pen, *V, TruckS, TruckD, R.W.Now(), ToString(R.W.Director().PlanFor(Bus).Role)); }
+			Out.Closest = std::min(Out.Closest, (B.Centre - Truck.Centre).Length());
+		}
+		return Out;
+	}
+}
+
+HTS_TEST(Player_BodyOnABendTakesTheSwingOfItsCorners)
+{
+	// a straight 9.6 m truck laid on the 10 m hairpin's inner lane: its corners stand sqrt((r + w)^2 + L^2) - (r + w) out of the lane arc
+	WorldRig R(Hairpin(10.0, 3.5, -1.0));
+	RoadLocator L;
+	L.Build(R.Net);
+	const Road& Rd = R.Net.RoadOf(0);
+	const double S = 100.0 + Pi * 5.0, D = R.Net.LaneCoreD(0, 1, 0, S);
+	const Vec3 P = Rd.Pos(S, D);
+	Body B;
+	HTS_REQUIRE(L.MakePlayerBody(P.XY(), P.Z, Rd.Tangent(S), Vec2(0.0, 0.0), 4.8, 1.25, -1, B));
+	const double Rw = 10.0 - std::fabs(D) + 1.25;
+	HTS_CHECK_NEAR(B.HalfWidth, 1.25 + std::sqrt(Rw * Rw + 4.8 * 4.8) - Rw, 0.1); // the locator's s is good to ~0.1 m: a turn of ~0.5 degree on this bend
+	HTS_CHECK_NEAR(B.HalfLen, 4.8, 0.05);
+	// on the straight before the bend: the plain box
+	const Vec3 Q = Rd.Pos(40.0, D);
+	HTS_REQUIRE(L.MakePlayerBody(Q.XY(), Q.Z, Rd.Tangent(40.0), Vec2(0.0, 0.0), 4.8, 1.25, -1, B));
+	HTS_CHECK_NEAR(B.HalfWidth, 1.25, 1e-3);
+}
+
+HTS_TEST(Player_ABusNeverDrivesIntoTheTruckOnAHairpin)
+{
+	// third playtest round (2026-10-26, leg nainital_kainchi s09): the new city bus and the player's truck overlapped on a hairpin, the bus at
+	// 0 km/h with its body inside the truck. A bus meeting a standing truck on a tight bend must stop or wait, never pass through it.
+	int Cases = 0;
+	for (const double Radius : { 10.0, 14.0 })
+		for (const double HalfWidth : { 3.0, 3.5 })
+			for (const double Turn : { 1.0, -1.0 })
+				for (const double Fraction : { 0.1, 0.5, 0.9 })
+					for (const bool bSameWay : { false, true })
+					{
+						const HairpinRun H = BusMeetsTheTruckOnAHairpin(Radius, HalfWidth, Turn, Fraction, bSameWay);
+						++Cases;
+						HTS_CHECK_MSG(H.bBusThere, "no bus (radius " + Show(Radius) + ")");
+						HTS_CHECK_MSG(H.Overlaps == 0, std::string(bSameWay ? "a bus behind" : "an oncoming bus") + " went into the truck on a hairpin of radius " + Show(Radius) +
+							", road half width " + Show(HalfWidth) + ", turn " + Show(Turn) + ", truck at " + Show(Fraction) + " of the bend: " + Show(H.Overlaps) +
+							" steps, deepest " + Show(H.Deepest) + " m" + H.AtDeepest);
+					}
+	HTS_CHECK_EQ(Cases, 48);
+}
+
+HTS_TEST(Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom)
+{
+	// break test of the bend allowance on the player's truck (HtsRoadLocator MakePlayerBody): it must not turn every bend into a wall. A
+	// bus gets past on a gentle bend, a car and a motorbike even on the 10 m hairpin of a 7 m road; nothing ever overlaps, on any bend
+	for (const char* Type : { "Hill bus", "Hatchback", "Motorbike" })
+		for (const double Radius : { 10.0, 25.0, 60.0 })
+			for (const double HalfWidth : { 3.0, 3.5 })
+				for (const double Turn : { 1.0, -1.0 })
+				{
+					const HairpinRun H = BusMeetsTheTruckOnAHairpin(Radius, HalfWidth, Turn, 0.5, false, Type);
+					const std::string Where = std::string(Type) + " on a bend of radius " + Show(Radius) + ", road half width " + Show(HalfWidth) + ", turn " + Show(Turn);
+					HTS_CHECK_MSG(H.Overlaps == 0, Where + ": into the truck " + Show(H.Overlaps) + " steps, deepest " + Show(H.Deepest) + " m" + H.AtDeepest);
+					const bool bRoom = HalfWidth >= 3.5 && (std::string(Type) != "Hill bus" || Radius >= 60.0);
+					if (bRoom) HTS_CHECK_MSG(H.bPassed, Where + ": did not get past the truck where there is room");
+				}
 }
 
 HTS_TEST(Player_ATruckDrivingThroughAJunctionIsNeverLost)

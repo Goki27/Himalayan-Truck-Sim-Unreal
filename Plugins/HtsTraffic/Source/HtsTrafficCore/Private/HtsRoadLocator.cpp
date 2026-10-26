@@ -116,6 +116,15 @@ namespace Hts
 		B.VAlong = Velocity.Dot(T);
 		B.HalfLen = HalfLen * Cos + HalfWidth * Sin; // the footprint of the turned box along and across the road
 		B.HalfWidth = HalfLen * Sin + HalfWidth * Cos;
+		// on a bend the straight truck's front and rear corners stand out of its lane arc by sqrt((r + w)^2 + L^2) - (r + w): taken as if
+		// it were on the inside (r = the lane radius there), where they swing into the other lane. A bus and the player's truck overlapped
+		// on a hairpin while the road frame said they cleared (playtest 2026-10-26, nainital_kainchi s09)
+		const double K = Net->RoadOf(Loc.Road).AbsCurvature(Loc.S);
+		if (K > 1.0e-4)
+		{
+			const double Rw = std::max(1.0, 1.0 / K - std::fabs(B.D)) + B.HalfWidth;
+			B.HalfWidth += std::sqrt(Rw * Rw + B.HalfLen * B.HalfLen) - Rw;
+		}
 		B.bIsPlayer = true;
 		B.AgentId = -1;
 		Out = B;

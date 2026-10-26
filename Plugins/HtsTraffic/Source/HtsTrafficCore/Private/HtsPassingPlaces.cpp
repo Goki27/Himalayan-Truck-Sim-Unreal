@@ -121,7 +121,10 @@ namespace Hts
 		// from the centre line) - we cannot make him pull in, so a spot only counts if the passer gets past him on his current line.
 		const double Tuck = IsNaN(ActualTuck) ? LimitBody(S, Dir, HalfLen) : ActualTuck;
 		const std::vector<double>& Passer = Dir > 0 ? Cached(RightMin, Bucket(PasserHalfLen), LimitRight) : Cached(LeftMin, Bucket(PasserHalfLen), LimitLeft); // the passer's left is my right
-		const double Body = Max(HalfLen, PasserHalfLen);
+		// the player's actual edge already holds his own truck's swing on a bend (RoadLocator::MakePlayerBody): only the passer's counts.
+		// shortcut: a spot he is asked to back up to is judged with the swing where he stands now; upgrade if a playtest shows a pass
+		// clipping him after he reversed onto a tighter bend
+		const double Body = IsNaN(ActualTuck) ? Max(HalfLen, PasserHalfLen) : PasserHalfLen;
 		for (double X = Lo; X <= Hi + 0.01; X += Spacing())
 			if (Tuck + Passer[static_cast<size_t>(At(X))] - Sweep(X, Body) < Need) return false;
 		return true;
