@@ -187,13 +187,15 @@ namespace HtsVeh
 				OmegaNew[i] = (Diag * Wh.Omega - Sb * L[i].Tb - L[i].Trr - Patches[i].Radius * L[i].Fx0) / Diag;
 			}
 			// brake overshoot: a braked wheel that crossed zero is held; a held wheel is released when its drive share beats the brake
+			// (strictly < 0: a held wheel starts from a speed of exactly 0 and has not crossed zero; with <= the drive released it and this caught it again, so no braked driven wheel could ever
+			// turn: the play log of 2026-10-26 stood 4 s on 7 % with 104 kN of drive against 11 kN of hill-hold brake)
 			bool bChanged = false;
 			for (int32_t i = 0; i < NW; ++i)
 			{
 				const Wheel& Wh = Wheels[i];
 				if (!Held[i])
 				{
-					if (L[i].Tb > 1.0 && Wh.Omega * OmegaNew[i] <= 0.0 && std::fabs(Wh.Omega) < 2.0 && std::fabs(Patches[i].VLong) < 1.5) { Held[i] = 1; bChanged = true; }
+					if (L[i].Tb > 1.0 && Wh.Omega * OmegaNew[i] < 0.0 && std::fabs(Wh.Omega) < 2.0 && std::fabs(Patches[i].VLong) < 1.5) { Held[i] = 1; bChanged = true; }
 				}
 				else if (L[i].bDriven)
 				{
