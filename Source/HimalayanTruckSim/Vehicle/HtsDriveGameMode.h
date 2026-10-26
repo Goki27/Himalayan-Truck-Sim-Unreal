@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "Vehicle/Core/HtsVehCluster.h"
+#include "Vehicle/Core/HtsVehRange.h"
 #include "HtsDriveGameMode.generated.h"
 
 UCLASS()
@@ -14,6 +16,13 @@ class HIMALAYANTRUCKSIM_API AHtsDriveHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+private:
+	// the state of the instrument cluster between frames (Vehicle/HtsDriveHud.cpp): the needles follow the sim smoothed, the range indicator debounces, the key help counts from the first drivable moment
+	HtsVeh::Cluster::NeedleFilter SpeedNeedle{ 16.0 }, RpmNeedle{ 22.0 }, AirNeedle{ 10.0 }, TempNeedle{ 4.0 };
+	HtsVeh::RangeIndicator RangeState;
+	bool bNeedlesInit = false;
+	double LastDrawTime = -1.0, DriveStartTime = -1.0;
 };
 
 UCLASS()

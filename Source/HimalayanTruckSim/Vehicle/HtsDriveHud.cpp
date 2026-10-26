@@ -1,0 +1,491 @@
+// The drive HUD: the instrument cluster (speedometer, tachometer, gear, range, air pressure, brake temperature, fuel, lamps, indicators), the prompts and warnings, the view label, the key help
+// and the pause menu. What is shown and where is decided in plain C++ (Vehicle/Core/HtsVehCluster.h, HtsVehAlerts.h, HtsVehRange.h, HtsVehView.h; tests in Tests/VehicleCore); this file draws it on
+// the canvas. Every number comes from the sim output or a real subsystem (no fakes); texts go through the UI string table (English + Hindi) with an English fallback.
+#include "Vehicle/HtsDriveGameMode.h"
+
+#include "CanvasItem.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GlobalRenderResources.h"
+#include "Jobs/HtsEconomySubsystem.h"
+#include "Rendering/SlateRenderer.h"
+#include "UI/HtsUiStyle.h"
+#include "UI/HtsUiSubsystem.h"
+#include "Vehicle/Core/HtsVehAlerts.h"
+#include "Vehicle/Core/HtsVehCluster.h"
+#include "Vehicle/Core/HtsVehControls.h"
+#include "Vehicle/Core/HtsVehRange.h"
+#include "Vehicle/Core/HtsVehView.h"
+#include "Vehicle/HtsTruckPawn.h"
+#include "Vehicle/HtsVehicleSpec.h"
+#include "World/HtsWorldStateSubsystem.h"
+
+namespace
+{
+	namespace Cl = HtsVeh::Cluster;
+
+	/** A text with the way to draw it: the canvas font for English, the UI fonts (Devanagari) when the table has the key and the language is Hindi. */
+	struct FHudText { FString Text; bool bSlate = false; };
+
+	/** The drawing tools of one frame: brightness (night) and opacity (accessibility) in every colour, texts, arcs, discs, needles. */
+	class FPainter
+	{
+	public:
+		FPainter(AHUD& InHud, UCanvas* InCanvas, const UHtsUiSubsystem* InUi, float InBrightness, float InOpacity, bool bInContrast)
+			: Hud(InHud), Canvas(InCanvas), Ui(InUi), Brightness(InBrightness), Opacity(InOpacity), bHighContrast(bInContrast), Font(GEngine->GetLargeFont())
+		{
+			bHindi = Ui && Ui->IsReady() && Ui->GetLanguage() == HtsUi::Lang::Hi;
+			float W = 0.f;
+			Hud.GetTextSize(TEXT("0Hg"), W, FontH1, Font, 1.f);
+			if (FontH1 < 1.f) FontH1 = 20.f;
+		}
+
+		/** A colour at night brightness and the opacity of the settings (alpha multiplied, rgb dimmed). */
+		FLinearColor Tint(const FLinearColor& C, float Alpha = 1.f) const { return FLinearColor(C.R * Brightness, C.G * Brightness, C.B * Brightness, FMath::Clamp(C.A * Alpha * Opacity, 0.f, 1.f)); }
+		/** A panel colour: opaque enough to read in sunlight; high contrast makes it nearly solid. */
+		FLinearColor PanelColour(float Alpha = 0.82f) const { return Tint(HtsUiStyle::Ink(), bHighContrast ? 0.96f : Alpha); }
+
+		FHudText Text(const std::string& Key, const std::string& Arg, const std::string& English) const
+		{
+			if (Ui && Ui->IsReady() && !Key.empty() && Ui->GetStrings().Has(Key))
+			{
+				TArray<FString> Args;
+				if (!Arg.empty()) Args.Add(bHindi ? Ui->Digits(UTF8_TO_TCHAR(Arg.c_str())) : FString(UTF8_TO_TCHAR(Arg.c_str())));
+				return FHudText{ Ui->TF(Key.c_str(), Args), bHindi };
+			}
+			return FHudText{ UTF8_TO_TCHAR(English.c_str()), false };
+		}
+		FHudText Plain(const FString& S) const { return FHudText{ S, false }; }
+
+		/** The size of a text whose letters are HeightPx tall. */
+		FVector2D Measure(const FHudText& T, float HeightPx) const
+		{
+			if (T.bSlate && FSlateApplication::IsInitialized())
+			{
+				const FVector2f V = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(T.Text, SlateFont(HeightPx));
+				return FVector2D(V.X, V.Y);
+			}
+			float W = 0.f, H = 0.f;
+			Hud.GetTextSize(T.Text, W, H, Font, HeightPx / FontH1);
+			return FVector2D(W * 1.06f, H);                                    // the canvas measures a little short
+		}
+
+		/** Draws a text with its top left corner at (X, Y); Align 0 = left, 0.5 = centred on X, 1 = right-aligned to X. A dark outline keeps it readable on a bright road. */
+		void Put(const FHudText& T, const FLinearColor& C, float X, float Y, float HeightPx, float Align = 0.f, bool bShadow = true) const
+		{
+			const FVector2D S = Measure(T, HeightPx);
+			const float PX = X - static_cast<float>(S.X) * Align;
+			if (T.bSlate)
+			{
+				if (bShadow) { FCanvasTextItem Sh(FVector2D(PX + 1.5f, Y + 1.5f), FText::FromString(T.Text), SlateFont(HeightPx), Tint(FLinearColor::Black, 0.85f)); Canvas->DrawItem(Sh); }
+				FCanvasTextItem Item(FVector2D(PX, Y), FText::FromString(T.Text), SlateFont(HeightPx), C);
+				Canvas->DrawItem(Item);
+				return;
+			}
+			if (bShadow) Hud.DrawText(T.Text, Tint(FLinearColor::Black, 0.85f), PX + 1.5f, Y + 1.5f, Font, HeightPx / FontH1);
+			Hud.DrawText(T.Text, C, PX, Y, Font, HeightPx / FontH1);
+		}
+
+		void Disc(float Cx, float Cy, float R, const FLinearColor& C) const
+		{
+			FCanvasNGonItem Item(FVector2D(Cx, Cy), FVector2D(R, R), 64, C);
+			Canvas->DrawItem(Item);
+		}
+
+		/** A thick arc from angle A0 to A1 (degrees clockwise from 12 o'clock) at radius R. */
+		void Arc(float Cx, float Cy, float R, float A0, float A1, float Thickness, const FLinearColor& C) const
+		{
+			const int32 N = FMath::Max(1, FMath::CeilToInt(FMath::Abs(A1 - A0) / 3.f));
+			Cl::P2 Prev = Cl::OnCircle(Cx, Cy, R, A0);
+			for (int32 I = 1; I <= N; ++I)
+			{
+				const Cl::P2 P = Cl::OnCircle(Cx, Cy, R, A0 + (A1 - A0) * I / N);
+				Hud.DrawLine(static_cast<float>(Prev.X), static_cast<float>(Prev.Y), static_cast<float>(P.X), static_cast<float>(P.Y), C, Thickness);
+				Prev = P;
+			}
+		}
+
+		void Radial(float Cx, float Cy, float R0, float R1, float Ang, float Thickness, const FLinearColor& C) const
+		{
+			const Cl::P2 A = Cl::OnCircle(Cx, Cy, R0, Ang), B = Cl::OnCircle(Cx, Cy, R1, Ang);
+			Hud.DrawLine(static_cast<float>(A.X), static_cast<float>(A.Y), static_cast<float>(B.X), static_cast<float>(B.Y), C, Thickness);
+		}
+
+		/** A needle: a tapered triangle from the hub out to radius R, with a round hub. */
+		void Needle(float Cx, float Cy, float R, float Ang, float Width, const FLinearColor& C) const
+		{
+			const Cl::P2 Tip = Cl::OnCircle(Cx, Cy, R, Ang), Tail = Cl::OnCircle(Cx, Cy, -R * 0.16f, Ang);
+			const Cl::P2 L = Cl::OnCircle(Cx, Cy, Width, Ang - 90.f), Rr = Cl::OnCircle(Cx, Cy, Width, Ang + 90.f);
+			FCanvasTriangleItem Tri(FVector2D(Tip.X, Tip.Y), FVector2D(L.X, L.Y), FVector2D(Rr.X, Rr.Y), GWhiteTexture);
+			Tri.SetColor(C);
+			Canvas->DrawItem(Tri);
+			FCanvasTriangleItem Tri2(FVector2D(Tail.X, Tail.Y), FVector2D(L.X, L.Y), FVector2D(Rr.X, Rr.Y), GWhiteTexture);
+			Tri2.SetColor(C);
+			Canvas->DrawItem(Tri2);
+			Disc(Cx, Cy, Width * 1.7f, Tint(HtsUiStyle::Cream()));
+			Disc(Cx, Cy, Width * 0.8f, Tint(HtsUiStyle::Ink(), 1.f));
+		}
+
+		void Triangle(const FVector2D& A, const FVector2D& B, const FVector2D& C2, const FLinearColor& C) const
+		{
+			FCanvasTriangleItem Tri(A, B, C2, GWhiteTexture);
+			Tri.SetColor(C);
+			Canvas->DrawItem(Tri);
+		}
+
+		void Box(float X, float Y, float W, float H, const FLinearColor& C) const { Hud.DrawRect(C, X, Y, W, H); }
+		void Frame(float X, float Y, float W, float H, float T, const FLinearColor& C) const
+		{
+			Hud.DrawRect(C, X, Y, W, T); Hud.DrawRect(C, X, Y + H - T, W, T); Hud.DrawRect(C, X, Y, T, H); Hud.DrawRect(C, X + W - T, Y, T, H);
+		}
+
+		AHUD& Hud;
+		UCanvas* Canvas;
+		const UHtsUiSubsystem* Ui;
+		float Brightness, Opacity;
+		bool bHighContrast, bHindi = false;
+		UFont* Font;
+		float FontH1 = 20.f;
+
+	private:
+		FSlateFontInfo SlateFont(float HeightPx) const { return HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, FMath::Max(8, FMath::RoundToInt(HeightPx * 0.85f))); }
+	};
+
+	FLinearColor LampColour(Cl::LampColour C)
+	{
+		switch (C)
+		{
+		case Cl::LampColour::Red: return HtsUiStyle::Red();
+		case Cl::LampColour::Amber: return HtsUiStyle::Marigold();
+		case Cl::LampColour::Blue: return HtsUiStyle::Sky();
+		default: return HtsUiStyle::Leaf();
+		}
+	}
+}
+
+void AHtsDriveHUD::DrawHUD()
+{
+	Super::DrawHUD();
+	const AHtsTruckPawn* Truck = Cast<AHtsTruckPawn>(GetOwningPawn());
+	if (!Truck || !Canvas) return;
+	UWorld* World = GetWorld();
+	const double Now = World ? World->GetRealTimeSeconds() : 0.0;
+	const float Dt = LastDrawTime < 0.0 ? 0.f : static_cast<float>(FMath::Clamp(Now - LastDrawTime, 0.0, 0.25));
+	LastDrawTime = Now;
+	if (!HtsVeh::ViewShowsHud(Truck->GetViewIndex()) && !Truck->IsPaused()) return;                  // the cinematic view (7) is for the trailer: no HUD at all
+
+	// the settings of the player and the time of day (night dimming)
+	const UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this);
+	// a screen of the front end over the drive (menus, the pause menu of the UI) owns the screen: no HUD under it
+	if (Ui && Ui->IsReady() && (Ui->IsPauseMenuShown() || (Ui->IsFrontEndActive() && Ui->CurrentScreen() != HtsUi::Screen::Drive))) return;
+	float Opacity = 1.f, UiScale = 1.f;
+	bool bContrast = false, bMinimal = false, bMph = false;
+	if (Ui && Ui->IsReady())
+	{
+		const HtsUi::Settings& St = Ui->GetSettings();
+		Opacity = static_cast<float>(FMath::Clamp(St.Access.HudOpacity, 0.3, 1.0));
+		UiScale = static_cast<float>(FMath::Clamp(St.Access.UiScale * St.Access.TextScale, 0.8, 1.6));
+		bContrast = St.Access.bHighContrast;
+		bMinimal = St.Gameplay.Hud == 1;
+	}
+	float Hour = 12.f;
+	if (const UHtsWorldStateSubsystem* WS = UHtsWorldStateSubsystem::Get(this)) Hour = WS->GetTimeOfDayHours();
+	const float Brightness = static_cast<float>(Cl::NightBrightness(Hour));
+	FPainter P(*this, Canvas, Ui, Brightness, Opacity, bContrast);
+
+	const FHtsVehicleOutput& O = Truck->GetOutput();
+	const Cl::Layout L = Cl::MakeLayout(Canvas->SizeX, Canvas->SizeY, UiScale);
+	const float S = static_cast<float>(L.Scale);
+	const bool bWaiting = Truck->IsWaitingForGround();
+	if (!bWaiting && DriveStartTime < 0.0) DriveStartTime = Now;                                       // the key help counts from the moment the truck can be driven
+	const UHtsVehicleSpec* Spec = Truck->GetSpec();
+
+	// ------------------------------------------------------------------------------------------------------ the instruments: the needles follow the sim, smoothed
+	const double TopKmh = Spec ? Spec->GovernorKmh : -1.0;
+	const Cl::Scale SpeedScale = Cl::SpeedScale(TopKmh, bMph);
+	const double Redline = Spec ? Spec->RedlineRpm : -1.0;
+	const Cl::Scale RpmScale = Cl::TachoScale(Redline);
+	const double SpeedShown = bWaiting ? 0.0 : Cl::SpeedDisplay(O.SpeedMs, bMph);
+	if (!bNeedlesInit) { SpeedNeedle.Reset(0.0); RpmNeedle.Reset(0.0); AirNeedle.Reset(0.0); TempNeedle.Reset(0.0); bNeedlesInit = true; }
+	const double SpeedNeedleV = SpeedNeedle.Update(SpeedShown, Dt);
+	const double RpmNeedleV = RpmNeedle.Update(bWaiting ? 0.0 : O.EngineRpm, Dt);
+	const double AirNeedleV = AirNeedle.Update(bWaiting ? 0.0 : O.AirBar, Dt);
+	const double TempNeedleV = TempNeedle.Update(bWaiting ? 0.0 : O.BrakeTempMax, Dt);
+	const FLinearColor Cream = P.Tint(HtsUiStyle::Cream()), Muted = P.Tint(HtsUiStyle::Muted()), Ink = P.PanelColour(), Accent = P.Tint(HtsUiStyle::Saffron());
+
+	// ---- the speedometer
+	{
+		const float Cx = static_cast<float>(L.Speedo.Cx), Cy = static_cast<float>(L.Speedo.Cy), R = static_cast<float>(L.Speedo.R);
+		P.Disc(Cx, Cy, R, Ink);
+		P.Arc(Cx, Cy, R - 2.f * S, -120.f, 120.f, 3.f * S, Muted);
+		for (const Cl::Tick& T : Cl::Ticks(SpeedScale.Max, SpeedScale.MajorStep, SpeedScale.MinorStep))
+		{
+			const float Ang = static_cast<float>(Cl::NeedleAngle(T.Value, 0.0, SpeedScale.Max));
+			P.Radial(Cx, Cy, R - (T.bMajor ? 24.f : 16.f) * S, R - 8.f * S, Ang, (T.bMajor ? 3.5f : 1.6f) * S, T.bMajor ? Cream : Muted);
+			if (T.bLabel)
+			{
+				const Cl::P2 Q = Cl::OnCircle(Cx, Cy, R - 42.f * S, Ang);
+				const FHudText N = P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(T.Value))));
+				const FVector2D Sz = P.Measure(N, static_cast<float>(L.LabelPx) * 1.15f);
+				P.Put(N, Cream, static_cast<float>(Q.X), static_cast<float>(Q.Y - Sz.Y * 0.5), static_cast<float>(L.LabelPx) * 1.15f, 0.5f, false);
+			}
+		}
+		// the speed limit of the vehicle (the governor) as a red mark on the scale: the needle stops there
+		if (Spec && Spec->GovernorKmh > 0.f)
+		{
+			const double Lim = bMph ? Spec->GovernorKmh * 0.621371 : Spec->GovernorKmh;
+			P.Arc(Cx, Cy, R - 10.f * S, static_cast<float>(Cl::NeedleAngle(Lim, 0.0, SpeedScale.Max)), 120.f, 5.f * S, P.Tint(HtsUiStyle::Red(), 0.9f));
+		}
+		P.Needle(Cx, Cy, R - 14.f * S, static_cast<float>(Cl::NeedleAngle(SpeedNeedleV, 0.0, SpeedScale.Max)), 4.5f * S, P.Tint(HtsUiStyle::Marigold()));
+		// the digital speed and its unit
+		const FHudText Num = P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(SpeedShown))));
+		P.Put(Num, Cream, Cx, Cy + 6.f * S, static_cast<float>(L.SpeedPx), 0.5f);
+		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, Cx, Cy + 6.f * S + static_cast<float>(L.SpeedPx) * 1.0f, static_cast<float>(L.LabelPx), 0.5f, false);
+		// the gear (D3 / M3 / N / R) with AUTO / MANUAL, and the transfer range
+		P.Box(static_cast<float>(L.GearBox.X), static_cast<float>(L.GearBox.Y), static_cast<float>(L.GearBox.W), static_cast<float>(L.GearBox.H), P.Tint(HtsUiStyle::Panel(), 0.9f));
+		P.Frame(static_cast<float>(L.GearBox.X), static_cast<float>(L.GearBox.Y), static_cast<float>(L.GearBox.W), static_cast<float>(L.GearBox.H), 1.5f * S, Accent);
+		const std::string GearStr = Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic());
+		P.Put(P.Plain(UTF8_TO_TCHAR(GearStr.c_str())), Cream, static_cast<float>(L.GearBox.X + L.GearBox.W * 0.5), static_cast<float>(L.GearBox.Y + 2.f * S), static_cast<float>(L.GearPx), 0.5f);
+		P.Put(P.Text(Truck->IsAutomatic() ? "hud.gear.auto" : "hud.gear.manual", "", Truck->IsAutomatic() ? "AUTO" : "MANUAL"), Muted, static_cast<float>(L.GearBox.X + L.GearBox.W * 0.5), static_cast<float>(L.GearBox.Y + L.GearBox.H - L.LabelPx * 1.05), static_cast<float>(L.LabelPx) * 0.85f, 0.5f, false);
+		const HtsVeh::RangeIndicator::Out Rg = RangeState.Update(O.bLowRange, O.bLowRangeAuto, Dt);
+		P.Box(static_cast<float>(L.RangeBox.X), static_cast<float>(L.RangeBox.Y), static_cast<float>(L.RangeBox.W), static_cast<float>(L.RangeBox.H), Rg.bAmber ? P.Tint(HtsUiStyle::Marigold(), 0.95f) : P.Tint(HtsUiStyle::Panel(), 0.9f));
+		P.Put(P.Text(Rg.bLow ? HtsVeh::Range::LowKey : HtsVeh::Range::HighKey, "", Rg.bLow ? "L" : "H"), Rg.bAmber ? P.Tint(HtsUiStyle::Ink(), 1.f) : Cream, static_cast<float>(L.RangeBox.X + L.RangeBox.W * 0.5), static_cast<float>(L.RangeBox.Y + 2.f * S), static_cast<float>(L.GearPx), 0.5f, !Rg.bAmber);
+		P.Put(P.Text(HtsVeh::Range::LabelKey, "", "RANGE"), Muted, static_cast<float>(L.RangeBox.X + L.RangeBox.W * 0.5), static_cast<float>(L.RangeBox.Y + L.RangeBox.H - L.LabelPx * 1.05), static_cast<float>(L.LabelPx) * 0.7f, 0.5f, false);
+		// the indicator arrows at the top of the dial
+		const HtsVeh::PlayerSignals& Sg = Truck->GetSignals();
+		const bool bBlink = Cl::IndicatorOn(Now);
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			const bool bOn = Sg.bHazards || Sg.Indicator == Side;
+			const float Ax = Cx + Side * 0.62f * R, Ay = Cy - 0.78f * R, W = 15.f * S, H = 11.f * S;
+			const FLinearColor C = (bOn && bBlink) ? P.Tint(HtsUiStyle::Leaf()) : P.Tint(HtsUiStyle::Muted(), 0.35f);
+			P.Triangle(FVector2D(Ax + Side * W, Ay), FVector2D(Ax - Side * W * 0.3f, Ay - H), FVector2D(Ax - Side * W * 0.3f, Ay + H), C);
+		}
+	}
+
+	// ---- the tachometer with the real bands of the engine
+	{
+		const float Cx = static_cast<float>(L.Tacho.Cx), Cy = static_cast<float>(L.Tacho.Cy), R = static_cast<float>(L.Tacho.R);
+		P.Disc(Cx, Cy, R, Ink);
+		P.Arc(Cx, Cy, R - 2.f * S, -120.f, 120.f, 2.5f * S, Muted);
+		if (Spec)
+		{
+			for (const Cl::Band& B : Cl::TachoBands(Spec->IdleRpm, Spec->PeakTorqueRpm, Spec->RatedRpm, Spec->RedlineRpm, RpmScale.Max))
+			{
+				FLinearColor C = HtsUiStyle::Sky();
+				if (B.Kind == Cl::BandKind::Torque) C = HtsUiStyle::Leaf();
+				else if (B.Kind == Cl::BandKind::Power) C = HtsUiStyle::Marigold();
+				else if (B.Kind == Cl::BandKind::Redline) C = HtsUiStyle::Red();
+				P.Arc(Cx, Cy, R - 12.f * S, static_cast<float>(Cl::NeedleAngle(B.From, 0.0, RpmScale.Max)), static_cast<float>(Cl::NeedleAngle(B.To, 0.0, RpmScale.Max)), 7.f * S, P.Tint(C, 0.95f));
+			}
+		}
+		for (const Cl::Tick& T : Cl::Ticks(RpmScale.Max, RpmScale.MajorStep, RpmScale.MinorStep))
+		{
+			const float Ang = static_cast<float>(Cl::NeedleAngle(T.Value, 0.0, RpmScale.Max));
+			P.Radial(Cx, Cy, R - (T.bMajor ? 28.f : 22.f) * S, R - 18.f * S, Ang, (T.bMajor ? 2.5f : 1.2f) * S, T.bMajor ? Cream : Muted);
+			if (T.bLabel)
+			{
+				const Cl::P2 Q = Cl::OnCircle(Cx, Cy, R - 40.f * S, Ang);
+				const FHudText N = P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(T.Value / 100.0))));
+				const FVector2D Sz = P.Measure(N, static_cast<float>(L.LabelPx));
+				P.Put(N, Cream, static_cast<float>(Q.X), static_cast<float>(Q.Y - Sz.Y * 0.5), static_cast<float>(L.LabelPx), 0.5f, false);
+			}
+		}
+		P.Needle(Cx, Cy, R - 20.f * S, static_cast<float>(Cl::NeedleAngle(RpmNeedleV, 0.0, RpmScale.Max)), 3.5f * S, Cream);
+		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(bWaiting ? 0.0 : O.EngineRpm) / 10.f) * 10)), Cream, Cx, Cy + 22.f * S, static_cast<float>(L.LabelPx) * 1.3f, 0.5f);
+		P.Put(P.Text("hud.rpm", "", "RPM x100"), Muted, Cx, Cy + 42.f * S, static_cast<float>(L.LabelPx) * 0.8f, 0.5f, false);
+	}
+
+	// ---- the small gauges: air pressure, brake temperature, fuel (only what the vehicle and the game really know)
+	if (!bMinimal)
+	{
+		auto SmallGauge = [&](const Cl::Circle& C, double Value, double Max, double RedBelow, double AmberFrom, double RedFrom, const FHudText& Label, const FString& Num)
+		{
+			const float Cx = static_cast<float>(C.Cx), Cy = static_cast<float>(C.Cy), R = static_cast<float>(C.R);
+			P.Disc(Cx, Cy, R, Ink);
+			if (RedBelow > 0.0) P.Arc(Cx, Cy, R - 5.f * S, -120.f, static_cast<float>(Cl::NeedleAngle(RedBelow, 0.0, Max)), 5.f * S, P.Tint(HtsUiStyle::Red(), 0.95f));
+			if (AmberFrom > 0.0) P.Arc(Cx, Cy, R - 5.f * S, static_cast<float>(Cl::NeedleAngle(AmberFrom, 0.0, Max)), static_cast<float>(Cl::NeedleAngle(RedFrom, 0.0, Max)), 5.f * S, P.Tint(HtsUiStyle::Marigold(), 0.95f));
+			if (RedFrom > 0.0) P.Arc(Cx, Cy, R - 5.f * S, static_cast<float>(Cl::NeedleAngle(RedFrom, 0.0, Max)), 120.f, 5.f * S, P.Tint(HtsUiStyle::Red(), 0.95f));
+			P.Arc(Cx, Cy, R - 1.5f * S, -120.f, 120.f, 1.5f * S, Muted);
+			P.Needle(Cx, Cy, R - 8.f * S, static_cast<float>(Cl::NeedleAngle(Value, 0.0, Max)), 2.4f * S, Cream);
+			P.Put(Label, Muted, Cx, Cy + 7.f * S, static_cast<float>(L.LabelPx) * 0.75f, 0.5f, false);
+			P.Put(P.Plain(Num), Cream, Cx, Cy + 7.f * S + static_cast<float>(L.LabelPx) * 0.8f, static_cast<float>(L.LabelPx) * 0.95f, 0.5f, false);
+		};
+		SmallGauge(L.Air, AirNeedleV, Cl::AirScaleMax(), Cl::AirRedBelow(), -1.0, -1.0, P.Text("hud.air", "", "AIR"), FString::Printf(TEXT("%.1f"), bWaiting ? 0.f : O.AirBar));
+		SmallGauge(L.BrakeTemp, TempNeedleV, Cl::BrakeTempScaleMax(), -1.0, Cl::BrakeTempAmberFrom(), Cl::BrakeTempRedFrom(), P.Text("hud.brake_temp", "", "BRAKES"), FString::Printf(TEXT("%.0f°"), bWaiting ? 0.f : O.BrakeTempMax));
+		const UHtsEconomySubsystem* Eco = UHtsEconomySubsystem::Get(this);
+		if (Eco && Eco->TankCapacity() > 0.0)
+		{
+			const double Frac = Cl::Fraction(Eco->TankLitres(), Eco->TankCapacity());
+			SmallGauge(L.Fuel, Frac, 1.0, Cl::FuelRedBelow(), -1.0, -1.0, P.Text("hud.fuel", "", "FUEL"), FString::Printf(TEXT("%.0f%%"), Frac * 100.0));
+		}
+	}
+
+	// ---- the lamps (real states only) in a strip above the cluster
+	{
+		Cl::LampInputs In;
+		In.bEngineOff = !Truck->IsEngineRunning() && !Truck->IsEngineCranking();
+		In.bParkingBrake = Truck->IsParkingBrakeOn();
+		const HtsVeh::AirAlert::Out& Al = Truck->GetAirAlert();
+		In.bSpringBrakes = Al.bSpring;
+		In.bLowAir = Al.bLow;
+		In.bTraction = O.TractionControl < 0.9f;
+		In.bWheelspin = O.bWheelspin;
+		In.bDiffLock = Truck->IsDiffLockRequested();
+		In.bExhaust = Truck->IsExhaustBrakeOn();
+		In.LightsLevel = Truck->GetSignals().Headlights;
+		float X = static_cast<float>(L.LampStrip.X);
+		const float Y = static_cast<float>(L.LampStrip.Y), H = static_cast<float>(L.LampStrip.H);
+		const float Right = static_cast<float>(L.LampStrip.X + L.LampStrip.W);
+		for (const Cl::Lamp& Lp : Cl::Lamps(In))
+		{
+			if (bMinimal && Lp.Colour != Cl::LampColour::Red) continue;
+			const FHudText T = P.Text(Lp.Key, "", Lp.English);
+			const float TH = static_cast<float>(L.LabelPx) * 0.95f;
+			const FVector2D Sz = P.Measure(T, TH);
+			const float W = static_cast<float>(Sz.X) + 22.f * S;
+			if (X + W > Right) break;
+			const bool bFlash = Lp.Id == Cl::LampId::LowAir && !Al.bFlashOn;                       // the LOW AIR lamp flashes with its warning
+			const FLinearColor C = LampColour(Lp.Colour);
+			P.Box(X, Y, W, H, P.Tint(C, bFlash ? 0.25f : 0.95f));
+			P.Put(T, Lp.Colour == Cl::LampColour::Amber || Lp.Colour == Cl::LampColour::Green ? P.Tint(HtsUiStyle::Ink(), 1.f) : P.Tint(FLinearColor::White), X + W * 0.5f, Y + (H - TH) * 0.5f - 1.f, TH, 0.5f, false);
+			X += W + 8.f * S;
+		}
+	}
+
+	// ---- the top right: cargo, grade
+	if (!bMinimal)
+	{
+		const float X = static_cast<float>(L.Cargo.X), Y = static_cast<float>(L.Cargo.Y), W = static_cast<float>(L.Cargo.W), H = static_cast<float>(L.Cargo.H);
+		P.Box(X, Y, W, H, Ink);
+		P.Box(X, Y, 5.f * S, H, Accent);
+		const float TH = static_cast<float>(L.LabelPx) * 1.15f;
+		P.Put(P.Text("hud.cargo", "", "CARGO"), Muted, X + 16.f * S, Y + 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
+		const std::string Tonnes = TCHAR_TO_UTF8(*FString::Printf(TEXT("%.1f"), Truck->GetCargoTonnes()));
+		P.Put(P.Text("hud.tonnes", Tonnes, Tonnes + " t"), Cream, X + W - 14.f * S, Y + 8.f * S, TH, 1.f);
+		const FHudText GradeLabel = P.Text("hud.grade", "", "GRADE");
+		P.Put(GradeLabel, Muted, X + 16.f * S, Y + H - TH - 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
+		P.Put(P.Plain(FString::Printf(TEXT("%+.0f %%"), bWaiting ? 0.f : O.GradePct)), Cream, X + W - 14.f * S, Y + H - TH - 10.f * S, TH, 1.f);
+	}
+	// the job: time left (red when late) and the distance to the destination, from the economy (real km = game metres x 19 / 1000)
+	if (!bMinimal && Ui && Ui->IsReady())
+	{
+		const UHtsEconomySubsystem* Eco = UHtsEconomySubsystem::Get(this);
+		if (Eco && Eco->HasAcceptedJob())
+		{
+			const float X = static_cast<float>(L.Cargo.X), W = static_cast<float>(L.Cargo.W), Y = static_cast<float>(L.Cargo.Y + L.Cargo.H) + 6.f * S, H = 34.f * S;
+			const double Min = Eco->MinutesLeft();
+			const FString Line = Ui->Duration(FMath::Abs(Min)) + TEXT("   ") + Ui->Km(Eco->DistanceToDestinationM() * 19.0 / 1000.0);
+			P.Box(X, Y, W, H, Ink);
+			P.Box(X, Y, 5.f * S, H, Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Accent);
+			P.Put(P.Text("hud.eta", "", "ARRIVAL"), Muted, X + 16.f * S, Y + 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
+			P.Put(P.Plain(Line), Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Cream, X + W - 14.f * S, Y + 6.f * S, static_cast<float>(L.LabelPx) * 1.05f, 1.f);
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------------ messages
+	float PromptY = Canvas->SizeY * 0.17f;
+	if (bWaiting)
+	{
+		const FHudText T = P.Plain(TEXT("loading the ground under the truck ..."));
+		const FVector2D Sz = P.Measure(T, 34.f * S);
+		P.Box(static_cast<float>((Canvas->SizeX - Sz.X) * 0.5 - 30.f * S), PromptY - 8.f * S, static_cast<float>(Sz.X) + 60.f * S, static_cast<float>(Sz.Y) + 16.f * S, P.PanelColour(0.7f));
+		P.Put(T, P.Tint(HtsUiStyle::Marigold()), Canvas->SizeX * 0.5f, PromptY, 34.f * S, 0.5f);
+		PromptY += static_cast<float>(Sz.Y) + 30.f * S;
+	}
+	// the engine is off and the parking brake is on when the level starts: say so, big, in the upper middle of the screen, until the driver has dealt with it
+	const HtsVeh::EngineView EngineState = Truck->IsEngineRunning() ? HtsVeh::EngineView::Running : (Truck->IsEngineCranking() ? HtsVeh::EngineView::Cranking : HtsVeh::EngineView::Off);
+	HtsVeh::DrivePrompt Prompt = HtsVeh::MakePrompt(EngineState, Truck->IsParkingBrakeOn(), Truck->IsUsingGamepad());
+	if (Ui && Ui->IsReady() && !Truck->IsUsingGamepad())
+	{
+		// the key the player really has (rebinding in the settings), not the default of the table
+		auto Rebound = [&](const char* Action, HtsVeh::Action A, std::string& Arg, std::string& English)
+		{
+			const HtsVeh::Binding* B = HtsVeh::Find(A);
+			const FKey K = Ui->GetEffectiveKey(UTF8_TO_TCHAR(Action), HtsUi::BindSlot::Key1);
+			if (!B || !B->Key1 || Arg.empty() || !K.IsValid() || K.GetFName() == FName(B->Key1)) return;
+			FString Name = K.GetDisplayName(false).ToString();
+			if (Name.Equals(TEXT("Space Bar"), ESearchCase::IgnoreCase)) Name = TEXT("Space");
+			const std::string NewArg = TCHAR_TO_UTF8(*Name);
+			if (English.size() >= Arg.size()) English = English.substr(0, English.size() - Arg.size()) + NewArg;
+			Arg = NewArg;
+		};
+		Rebound("Ignition", HtsVeh::Action::Ignition, Prompt.EngineArg, Prompt.Engine);
+		Rebound("ParkingBrake", HtsVeh::Action::ParkingBrake, Prompt.BrakeArg, Prompt.Brake);
+	}
+	if (!bWaiting)
+	{
+		for (int32 Row = 0; Row < 2; ++Row)
+		{
+			const std::string& English = Row == 0 ? Prompt.Engine : Prompt.Brake;
+			if (English.empty()) continue;
+			const FHudText Text = P.Text(Row == 0 ? Prompt.EngineKey : Prompt.BrakeKey, Row == 0 ? Prompt.EngineArg : Prompt.BrakeArg, English);
+			const float Px = 44.f * S;
+			const FVector2D Sz = P.Measure(Text, Px);
+			const float PX = (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f;
+			P.Box(PX - 36.f * S, PromptY - 8.f * S, static_cast<float>(Sz.X) + 72.f * S, static_cast<float>(Sz.Y) + 16.f * S, P.PanelColour(0.78f));
+			P.Put(Text, P.Tint(HtsUiStyle::Marigold()), PX, PromptY, Px);
+			PromptY += static_cast<float>(Sz.Y) + 26.f * S;
+		}
+		// the air-brake warnings under them: LOW AIR (amber, flashing slowly, with the pressure) and SPRING BRAKES ON / nn % (red / amber, steady)
+		for (const HtsVeh::Alert& A : HtsVeh::AirLines(Truck->GetAirAlert(), Truck->GetAirBar()))
+		{
+			const FHudText S2 = P.Text(A.Key, A.Args.empty() ? std::string() : A.Args[0], A.English);
+			const float Px = 30.f * S;
+			const FVector2D Sz = P.Measure(S2, Px);
+			const bool bRed = A.Kind == HtsVeh::AlertKind::Red;
+			const bool bOn = !A.bFlashes || Truck->GetAirAlert().bFlashOn;
+			const FLinearColor Base = bRed ? HtsUiStyle::Red() : HtsUiStyle::Marigold();
+			const float PX = (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f;
+			P.Box(PX - 28.f * S, PromptY - 6.f * S, static_cast<float>(Sz.X) + 56.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.PanelColour(0.78f));
+			if (bOn) P.Box(PX - 28.f * S, PromptY - 6.f * S, 7.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.Tint(Base));
+			P.Put(S2, bOn ? P.Tint(Base) : P.Tint(Base, 0.2f), PX, PromptY, Px);
+			PromptY += static_cast<float>(Sz.Y) + 18.f * S;
+		}
+	}
+
+	// "view 3 / 7   chase far" in the upper left corner for 2 seconds after a change of view
+	if (HtsVeh::ViewLabelVisible(Truck->GetViewAge()))
+	{
+		const FHudText T = P.Plain(UTF8_TO_TCHAR(HtsVeh::ViewLabel(Truck->GetViewIndex()).c_str()));
+		const float Px = 28.f * S;
+		const FVector2D Sz = P.Measure(T, Px);
+		P.Box(24.f * S, 24.f * S, static_cast<float>(Sz.X) + 36.f * S, static_cast<float>(Sz.Y) + 16.f * S, P.PanelColour(0.7f));
+		P.Put(T, Cream, 42.f * S, 32.f * S, Px);
+	}
+
+	// the keys of a first drive along the bottom for the first 20 s of driving, then they fade out (the full table is Docs/DRIVING.md)
+	{
+		const double Seen = DriveStartTime < 0.0 ? 0.0 : Now - DriveStartTime;
+		const float A = static_cast<float>(Cl::KeyHelpAlpha(Seen));
+		if (A > 0.01f)
+		{
+			const FHudText T = P.Plain(UTF8_TO_TCHAR(HtsVeh::HelpCompact(Truck->IsUsingGamepad()).c_str()));
+			const float Px = static_cast<float>(L.LabelPx) * 1.2f;
+			const FVector2D Sz = P.Measure(T, Px);
+			P.Box(static_cast<float>(L.KeyHelp.X), static_cast<float>(L.KeyHelp.Y), static_cast<float>(L.KeyHelp.W), static_cast<float>(L.KeyHelp.H), P.PanelColour(0.7f * A));
+			P.Put(T, P.Tint(HtsUiStyle::Cream(), A), (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f, static_cast<float>(L.KeyHelp.Y + (L.KeyHelp.H - Sz.Y) * 0.5), Px, 0.f, false);
+		}
+	}
+
+	if (Truck->IsPaused())
+	{
+		// the pause menu: a dark veil and the three actions of the table
+		UFont* Font = GEngine->GetLargeFont();
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), 0.f, 0.f, Canvas->SizeX, Canvas->SizeY);
+		const bool bPad = Truck->IsUsingGamepad();
+		float Y2 = Canvas->SizeY * 0.30f;
+		DrawText(TEXT("PAUSED"), FLinearColor::White, Canvas->SizeX * 0.40f, Y2, Font, 2.4f);
+		Y2 += 110.f;
+		for (const HtsVeh::Binding& B : HtsVeh::Bindings())
+		{
+			if (std::string(B.Group) != "pause") continue;
+			const FString Line = FString::Printf(TEXT("%s    %s"), UTF8_TO_TCHAR(bPad ? B.PadLabel : B.KeyLabel), UTF8_TO_TCHAR(B.Help));
+			DrawText(Line, FLinearColor(1.f, 0.85f, 0.4f), Canvas->SizeX * 0.36f, Y2, Font, 1.3f);
+			Y2 += 56.f;
+		}
+	}
+}
