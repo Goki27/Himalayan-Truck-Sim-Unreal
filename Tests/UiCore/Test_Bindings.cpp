@@ -180,3 +180,18 @@ HTS_TEST(Bindings_TheRealControlTableIsCovered)
 		for (const std::string* K : { &D.Key1, &D.Key2, &D.Pad }) if (!K->empty()) HTS_CHECK_MSG(BindingMap::KeyNameIsValid(*K), "invalid key name " + *K);
 	}
 }
+
+HTS_TEST(Bindings_EveryActionOfTheTableHasAnEnglishAndAHindiName)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	HTS_CHECK_EQ(ActionStringKey("Throttle"), std::string("action.throttle"));
+	HTS_CHECK_EQ(ActionStringKey("ReverseToggle"), std::string("action.reverse_toggle"));
+	HTS_CHECK_EQ(ActionStringKey("View1"), std::string("action.view1"));
+	HTS_CHECK_EQ(ActionStringKey("PauseResume"), std::string("action.pause_resume"));
+	for (const BindingDefault& D : ToBindingDefaults(HtsVeh::Bindings()))
+		HTS_CHECK_MSG(T.Has(ActionStringKey(D.Action)), "no text for the control " + D.Action);
+	for (const char* Group : { "drive", "view", "system", "pause" })
+		HTS_CHECK_MSG(T.Has(std::string("settings.controls.group.") + Group), std::string("no text for the group ") + Group);
+}

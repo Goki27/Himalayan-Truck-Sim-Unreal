@@ -31,13 +31,13 @@ set "COMMON=/nologo /std:c++20 /EHsc /D_CRT_SECURE_NO_WARNINGS /W4 /WX /we4456 /
 
 if "%MODE%"=="asan" goto :asan_build
 
-cl %COMMON% /O2 /DNDEBUG /MP /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%*.cpp" "%SRC%\UI\Core\*.cpp" "%SRC%\World\Core\HtsWorldJson.cpp"
+cl %COMMON% /O2 /DNDEBUG /MP /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%*.cpp" "%SRC%\UI\Core\*.cpp" "%SRC%\Jobs\Core\*.cpp" "%SRC%\World\Core\HtsWorldJson.cpp" "%SRC%\World\Core\HtsWorldGeo.cpp"
 if errorlevel 1 exit /b 1
 goto :run
 
 :asan_build
 del /q "%OBJ%\*.obj" >nul 2>nul
-for %%f in ("%HERE%*.cpp" "%SRC%\UI\Core\*.cpp" "%SRC%\World\Core\HtsWorldJson.cpp") do (
+for %%f in ("%HERE%*.cpp" "%SRC%\UI\Core\*.cpp" "%SRC%\Jobs\Core\*.cpp" "%SRC%\World\Core\HtsWorldJson.cpp" "%SRC%\World\Core\HtsWorldGeo.cpp") do (
 	cl %COMMON% /Od /Z7 /fsanitize=address /c /Fo"%OBJ%\\" "%%~f"
 	if errorlevel 1 exit /b 1
 )

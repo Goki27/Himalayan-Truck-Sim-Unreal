@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "_note": "The numbers of the economy (Docs/UI_SYSTEM.md, section economy). FIRST VALUES, the producer sets the scale (DECISIONS D-UI7). The price of a job = what the haul costs (fuel by the engine model of the truck at the reference price, wear, the driver's wage for the real driving hours) times the margin of the cargo class times the cargo's premium. Distances are real km (the map is 1:19), time on the job board is the game clock (19 times the real clock, like the map scale).",
+  "clock_scale": 19.0,
+  "diesel": {"reference_price": 90.5, "density_kg_per_l": 0.835, "driveline_efficiency": 0.85, "air_density": 1.2},
+  "cost": {"wear_per_km": 9.0, "wage_per_hour": 180.0, "flat_speed_kmh": 50.0, "hill_speed_kmh": 26.0, "hill_full_climb_per_km": 60.0, "cruise_ms": 14.0, "min_price": 900.0},
+  "margin": {"bulk": 1.35, "general": 1.45, "heavy": 1.5, "perishable": 1.55, "liquid": 1.4, "fragile": 1.7, "hazard": 1.8},
+  "driver_share": {"company": 0.30, "own": 1.0},
+  "deadline": {"slack": 1.4, "extra_minutes": 20.0, "urgent_slack": 1.15, "urgent_premium": 0.20},
+  "early": {"left_fraction": 0.25, "bonus": 0.10},
+  "late": {"step_minutes": 10.0, "per_step": 0.08, "cap": 0.5},
+  "damage": {"pay_loss_per_unit": 1.0, "base_sensitivity": 0.5},
+  "fines": {"speeding": 500.0, "overload_per_tonne": 800.0, "red_light": 700.0, "wrong_side": 400.0},
+  "abandon_fee_fraction": 0.15,
+  "fuel_station": {"markup_remote": 0.03, "daily_wobble": 0.025, "min_price": 70.0, "max_price": 130.0},
+  "tow": {"base": 1500.0, "per_km": 40.0},
+  "loan": {"max_debt": 50000.0},
+  "licence": {"level2_reputation": 150, "level3_reputation": 400},
+  "reputation": {"per_10_km": 1.0, "on_time": 1.0, "early": 2.0, "late": -5.0, "failed": -10.0},
+  "presets": [
+    {"id": "relaxed", "pay": 1.35, "fines": 0.5, "fuel_price": 0.85, "deadline_slack": 1.25, "damage": 0.6},
+    {"id": "normal", "pay": 1.0, "fines": 1.0, "fuel_price": 1.0, "deadline_slack": 1.0, "damage": 1.0},
+    {"id": "hard", "pay": 0.9, "fines": 1.5, "fuel_price": 1.1, "deadline_slack": 0.9, "damage": 1.4}
+  ]
+}
