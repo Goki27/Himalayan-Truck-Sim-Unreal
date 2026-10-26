@@ -241,6 +241,7 @@ The producer: "I want the physics to be the highest level, no compromise, so our
 | A 0.12 m dip under one tandem wheel | that wheel 9.6 kN, its neighbour 25.9 kN | 17.4 / 19.1 kN (balance beam) |
 | 0-60 km/h empty / laden | 21.4 / 34.1 s | 14.2 / 27.4 s (derived from the energy and 0.5 s gaps: 13-14 / 26-28 s) |
 | Core step time | 21-30 us | 24-34 us (the machine was busy with other builds; about 0.05 ms per 60 fps frame, the editor's 0.24 ms is mostly the ray traces) |
+| **Editor drive** (main binary rebuilt, 2026-10-26 21:45, `claude_temp/logs/physics_drive.log`) | 583 m of 1,259 m in 180 s; 2 stuck, 7 jolts, 8 airborne | **1,251 m of 1,259 m in 283 s** (859 m at the 180 s mark); climbs 11-14 % at 26-36 km/h in 6th; 7 stuck lines, all at level or route faults: s 662 a 3.9 g hit at 26 km/h then stuck (962 / 3555, next to the known stall point), s 695-716 and s 788-805 the two undrivable 2.5 m bends (it rolled over at the second), s 772 and s 962-998 on 24-30 % with wheels over holes (the wheel rays found no collision at all: "nothing, hit distance -1 m"), a traffic car inside the truck at s 716. The pawn's "pitch" lines (16-17 degrees) are the road grade itself on 27-30 %: that check is absolute, not against the grade (a follow-up) |
 
 ### What was wrong, found by the tests (each red first)
 
