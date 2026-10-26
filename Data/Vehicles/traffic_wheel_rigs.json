@@ -1,5 +1,5 @@
 {
- "about": "How the traffic moves each model's wheels (Plugins/HtsTraffic: AHtsTrafficPartVehicleActor, Hts::FitWheels). Everything not given here is MEASURED from the model: each tyre's radius from its own mesh (half its height), the axle from the hubs in catalogue.json, the front (steered) wheels = the front-most hubs. A new model needs no entry and no code. 'defaults' are by traffic_role (catalogue.json); 'models' are per-model corrections keyed by catalogue id, for a model whose rig needs one (none today: on 2026-10-27 Hts.Traffic.EveryVehicleKindMovesRight passes all 27 traffic models; the ambulance's oval tyre meshes were a mesh fix, 1090cb217). Fields: spin_axis (the axle in the model's own frame: +Y = the catalogue's convention, -Y, +X, -X), max_steer_deg (the front wheels' lock), travel_m (each wheel's suspension, up and down from rest), front (wheel indices that steer, instead of the front-most hubs), radius_m (one per wheel, instead of the measured ones).",
+ "about": "How the traffic moves each model's wheels (Plugins/HtsTraffic: AHtsTrafficPartVehicleActor, Hts::FitWheels). Everything not given here is MEASURED from the model: each tyre's radius from its own mesh (half its height), the axle from the hubs in catalogue.json, the front (steered) wheels = the front-most hubs. A new model needs no entry and no code. 'defaults' are by traffic_role (catalogue.json); 'models' are per-model corrections keyed by catalogue id, for a model whose rig needs one (none today: on 2026-10-27 Hts.Traffic.EveryVehicleKindMovesRight passes all 27 traffic models; the ambulance's oval tyre meshes were a mesh fix, 1090cb217). Fields: spin_axis (the axle in the model's own frame: +Y = the catalogue's convention, -Y, +X, -X), max_steer_deg (the front wheels' lock: also the motion layer's, HtsMotion; a hill bus's inner wheel turns about 50 degrees, design values), travel_m (each wheel's suspension, up and down from rest), front (wheel indices that steer, instead of the front-most hubs), radius_m (one per wheel, instead of the measured ones).",
  "defaults": {
   "*":             { "spin_axis": "+Y", "max_steer_deg": 35.0, "travel_m": 0.08 },
   "car":           { "max_steer_deg": 35.0, "travel_m": 0.08 },
@@ -7,8 +7,8 @@
   "van":           { "max_steer_deg": 35.0, "travel_m": 0.09 },
   "minibus":       { "max_steer_deg": 36.0, "travel_m": 0.10 },
   "tempo":         { "max_steer_deg": 38.0, "travel_m": 0.09 },
-  "truck":         { "max_steer_deg": 40.0, "travel_m": 0.12 },
-  "bus":           { "max_steer_deg": 42.0, "travel_m": 0.12 },
+  "truck":         { "max_steer_deg": 45.0, "travel_m": 0.12 },
+  "bus":           { "max_steer_deg": 50.0, "travel_m": 0.12 },
   "roller":        { "max_steer_deg": 30.0, "travel_m": 0.02 },
   "auto_rickshaw": { "max_steer_deg": 40.0, "travel_m": 0.06 },
   "two_wheeler":   { "max_steer_deg": 30.0, "travel_m": 0.10 }

@@ -20,6 +20,9 @@
 #include "HtsTrafficSubsystem.h"
 #include "HtsTrafficVehicleActor.h"
 #include "HtsVehicleCatalogue.h"
+#include "Engine/StaticMeshSocket.h"
+#include "HtsMotion.h"
+#include "HtsVehicle.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "LevelEditorViewport.h"
 #include "Misc/FileHelper.h"
@@ -876,13 +879,13 @@ bool FHtsTrafficCatalogueMixTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("real catalogue: %d traffic models, %d with a weight above 0"), Real.Num(), Drawable));
 	TestTrue(TEXT("the real catalogue gives at least 25 drawable traffic models"), Drawable >= 25);
 
-	// the live subsystem: the lorries, buses and the roller are drawn from the catalogue now; two-wheelers (only a weight-0 bike) are not
-	// spawned at all rather than shown as sedans; the sport bike is never drawn
+	// the live subsystem: the lorries, buses and the roller are drawn from the catalogue now; a kind spawns exactly when the catalogue has a
+	// weighted model for it (two-wheelers since the commuter bike and the scooter came, 2026-10-27); the sport bike is never drawn
 	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
 	FString Error;
 	if (!TestNotNull(TEXT("subsystem"), Sys) || !TestTrue(TEXT("graph loaded"), Sys->LoadGraph(GHtsTestGraphPath, Error))) return false;
-	TestFalse(TEXT("no motorbike is spawned (no model with a weight)"), Sys->SpawnsCategory(Hts::VehicleCategory::Motorbike));
-	TestFalse(TEXT("no scooter is spawned"), Sys->SpawnsCategory(Hts::VehicleCategory::Scooter));
+	for (const Hts::VehicleCategory C : { Hts::VehicleCategory::Motorbike, Hts::VehicleCategory::Scooter })
+		TestEqual(TEXT("a two-wheeler kind spawns exactly when the catalogue draws it"), Sys->SpawnsCategory(C), Sys->ModelFor(C, 1) != nullptr);
 	TestTrue(TEXT("cars are spawned"), Sys->SpawnsCategory(Hts::VehicleCategory::Hatchback));
 	TMap<FString, int32> Seen;
 	for (const Hts::VehicleCategory C : { Hts::VehicleCategory::Truck, Hts::VehicleCategory::Bus, Hts::VehicleCategory::MiniTruck,
@@ -1220,9 +1223,12 @@ bool FHtsTrafficEveryKindTest::RunTest(const FString& Parameters)
 		Table += FString::Printf(TEXT("| %s | pack | 4 | bones | %.1f (bone height) | - | %s | %s | no (dropped 2026-10-26) | %s |\n"), *FPaths::GetBaseFilename(Path),
 			Before.GetLocation().Z, bRoll ? TEXT("ok") : TEXT("WRONG"), bSteer ? TEXT("ok") : TEXT("WRONG"), bRoll && bSteer ? TEXT("PASS") : TEXT("FAIL"));
 		TestTrue(*FString::Printf(TEXT("%s rolls and steers right"), Path), bRoll && bSteer);
-		TestFalse(TEXT("the traffic no longer spawns pack vehicles"), Sys->SpawnsCategory(Hts::VehicleCategory::Motorbike));
 		A->Destroy();
 	}
+	// the pack is never a fallback: every kind the traffic spawns has a catalogue model
+	for (int32 C = 0; C <= static_cast<int32>(Hts::VehicleCategory::Van); ++C)
+		if (Sys->SpawnsCategory(static_cast<Hts::VehicleCategory>(C)))
+			TestTrue(*FString::Printf(TEXT("kind %d spawns and has a catalogue model (never the pack)"), C), Sys->ModelFor(static_cast<Hts::VehicleCategory>(C), 1) != nullptr);
 	FFileHelper::SaveStringToFile(Table, TEXT("D:/HimalayanTruckSim_UE/claude_temp/out/traffic_wheel_table.md"));
 	TArray<FString> Lines;
 	Table.ParseIntoArrayLines(Lines);
@@ -1358,5 +1364,80 @@ bool FHtsTrafficLampsByLightTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("in fog every near vehicle has its headlights on by day"), Head, Near);
 	Sys->SetAmbient(1.0f, 100000.0f);
 	Sys->ClearVehicles();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficRigAuditTest, "Hts.Traffic.RigAuditOfEveryModel", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficRigAuditTest::RunTest(const FString& Parameters)
+{
+	// the rig record of every traffic model (producer, 2026-10-27): what each one has and what it lacks for driving and signalling right;
+	// written to claude_temp/out/traffic_rig_audit.md. It fails only on what makes a model drive wrong (no body, no wheels, a broken
+	// rig); the lamp and exhaust gaps are listed, not failed (they are approximated from the body's box today)
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadTrafficParts();
+	TArray<FString> Ids;
+	Parts.GetKeys(Ids);
+	Ids.Sort();
+	FString Table = TEXT("| model | role | wheels | steered | axles front / wheelbase m | lock deg | travel cm | springs (roll deg/g, Hz) | head lamps | tail / brake | indicators | exhaust | lamp material slots | gaps |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+	int32 Broken = 0;
+	for (const FString& Id : Ids)
+	{
+		const FHtsCataloguePart& Part = Parts[Id];
+		UStaticMesh* Body = Part.Body.LoadSynchronous();
+		TArray<FString> Gaps;
+		if (!Body) { Gaps.Add(TEXT("NO BODY")); ++Broken; }
+		if (Part.HubsM.Num() == 0) { Gaps.Add(TEXT("NO WHEELS")); ++Broken; }
+		double Ahead = 0.0, Wheelbase = 0.0;
+		AHtsTrafficPartVehicleActor::MotionAxlesOf(Part.HubsM, Part.Rig, Ahead, Wheelbase);
+		int32 Steered = 0;
+		double MaxX = -1e9;
+		for (const FVector& H : Part.HubsM) MaxX = FMath::Max(MaxX, H.X);
+		for (int32 I = 0; I < Part.HubsM.Num(); ++I) Steered += (Part.Rig.Front.Num() > 0 ? Part.Rig.Front.Contains(I) : (MaxX - Part.HubsM[I].X) * 100.0 < 5.0) ? 1 : 0;
+		if (Steered == 0 || Wheelbase < 0.5) { Gaps.Add(TEXT("RIG: no steered axle or no wheelbase")); ++Broken; }
+		// sockets and material slots of the body: what marks its lamps and exhaust
+		FString Head = TEXT("-"), Tail = TEXT("-"), Ind = TEXT("-"), Exhaust = TEXT("-"), LampSlots;
+		if (Body)
+		{
+			int32 NHead = 0, NTail = 0, NInd = 0, NEx = 0;
+			for (const UStaticMeshSocket* S : Body->Sockets)
+			{
+				if (!S) continue;
+				const FString N = S->SocketName.ToString().ToLower();
+				NHead += N.Contains(TEXT("head")) ? 1 : 0;
+				NTail += (N.Contains(TEXT("tail")) || N.Contains(TEXT("brake"))) ? 1 : 0;
+				NInd += (N.Contains(TEXT("indicator")) || N.Contains(TEXT("blinker")) || N.Contains(TEXT("turn"))) ? 1 : 0;
+				NEx += N.Contains(TEXT("exhaust")) ? 1 : 0;
+			}
+			for (const FStaticMaterial& M : Body->GetStaticMaterials())
+			{
+				const FString N = M.MaterialSlotName.ToString();
+				const FString L = N.ToLower();
+				if (L.Contains(TEXT("light")) || L.Contains(TEXT("lamp")) || L.Contains(TEXT("head")) || L.Contains(TEXT("tail")) || L.Contains(TEXT("brake")) || L.Contains(TEXT("indic")) || L.Contains(TEXT("emiss")) || L.Contains(TEXT("glow")))
+					LampSlots += (LampSlots.IsEmpty() ? TEXT("") : TEXT(", ")) + N;
+			}
+			Head = NHead > 0 ? FString::Printf(TEXT("%d sockets"), NHead) : TEXT("box corners");
+			Tail = NTail > 0 ? FString::Printf(TEXT("%d sockets"), NTail) : TEXT("box corners");
+			Ind = NInd > 0 ? FString::Printf(TEXT("%d sockets"), NInd) : TEXT("box corners");
+			Exhaust = NEx > 0 ? FString::Printf(TEXT("%d sockets"), NEx) : TEXT("none");
+			if (NHead == 0) Gaps.Add(TEXT("lamp positions approximate (no sockets)"));
+			if (NEx == 0) Gaps.Add(TEXT("no exhaust socket"));
+			if (LampSlots.IsEmpty()) Gaps.Add(TEXT("no lamp material slot to light by day"));
+		}
+		const Hts::VehicleCategory Cat = Part.TrafficRole == TEXT("bus") ? Hts::VehicleCategory::Bus : Part.TrafficRole == TEXT("truck") ? Hts::VehicleCategory::Truck :
+			Part.TrafficRole == TEXT("suv") ? Hts::VehicleCategory::Suv : (Part.TrafficRole == TEXT("van") || Part.TrafficRole == TEXT("minibus")) ? Hts::VehicleCategory::Van :
+			Part.TrafficRole == TEXT("tempo") ? Hts::VehicleCategory::MiniTruck : Part.TrafficRole == TEXT("auto_rickshaw") ? Hts::VehicleCategory::ThreeWheeler :
+			Part.TrafficRole == TEXT("two_wheeler") ? Hts::VehicleCategory::Motorbike : Part.TrafficRole == TEXT("roller") ? Hts::VehicleCategory::Tractor : Hts::VehicleCategory::Hatchback;
+		Hts::VehicleType T;
+		T.Category = Cat;
+		const Hts::MotionClass C = Hts::MotionClassOf(T);
+		Table += FString::Printf(TEXT("| %s | %s | %d | %d | %.2f / %.2f | %.0f | %.0f | %s | %s | %s | %s | %s | %s | %s |\n"), *Id, *Part.TrafficRole, Part.HubsM.Num(), Steered, Ahead, Wheelbase,
+			Part.Rig.MaxSteerDeg, Part.Rig.TravelM * 100.0, C.bLean ? TEXT("leans") : *FString::Printf(TEXT("%.1f, %.1f"), C.RollDegPerG, C.Hz), *Head, *Tail, *Ind, *Exhaust,
+			LampSlots.IsEmpty() ? TEXT("-") : *LampSlots, Gaps.Num() > 0 ? *FString::Join(Gaps, TEXT("; ")) : TEXT("none"));
+	}
+	const FString Path = TEXT("D:/HimalayanTruckSim_UE/claude_temp/out/traffic_rig_audit.md");
+	FFileHelper::SaveStringToFile(TEXT("# Traffic rig audit (Hts.Traffic.RigAuditOfEveryModel)\n\n") + Table, *Path);
+	AddInfo(FString::Printf(TEXT("%d models audited, written to %s"), Ids.Num(), *Path));
+	TestTrue(TEXT("traffic models to audit"), Ids.Num() > 0);
+	TestEqual(TEXT("no model lacks what it needs to drive right (body, wheels, a steered axle)"), Broken, 0);
 	return true;
 }

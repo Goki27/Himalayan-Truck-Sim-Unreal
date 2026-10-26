@@ -375,7 +375,11 @@ void UHtsTrafficSubsystem::SampleMotion()
 		// figures for a vehicle no model draws
 		if (!T.bHasAxles)
 		{
-			if (const FHtsCataloguePart* Part = PartForCategory(V.Brain.Type->Category, V.Brain.Id)) AHtsTrafficPartVehicleActor::MotionAxlesOf(Part->HubsM, Part->Rig, T.FrontAheadM, T.WheelbaseM);
+			if (const FHtsCataloguePart* Part = PartForCategory(V.Brain.Type->Category, V.Brain.Id))
+			{
+				AHtsTrafficPartVehicleActor::MotionAxlesOf(Part->HubsM, Part->Rig, T.FrontAheadM, T.WheelbaseM);
+				T.Class.MaxSteerDeg = Part->Rig.MaxSteerDeg; // one lock for the geometry and the drawn wheels: the rig file's
+			}
 			T.bHasAxles = true;
 		}
 		T.Prev = T.Cur;
