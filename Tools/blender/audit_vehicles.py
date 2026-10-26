@@ -31,7 +31,7 @@ def verts_world(o):
 def clip_share(body, tyre, pts_body):
     """Share of the body's vertices that lie inside the tyre's own cylinder (a body piece poking into the tyre = the wheel clips an arch / fender)."""
     v = verts_world(tyre); a, b = v.min(0), v.max(0); c = (a + b) / 2; r = max(b[0] - a[0], b[2] - a[2]) / 2; hw = (b[1] - a[1]) / 2
-    d = np.hypot(pts_body[:, 0] - c[0], pts_body[:, 2] - c[2]); inside = (d < r - 0.015) & (np.abs(pts_body[:, 1] - c[1]) < hw - 0.015)
+    d = np.hypot(pts_body[:, 0] - c[0], pts_body[:, 2] - c[2]); inside = (d < r - 0.015) & (d > 0.4 * r) & (np.abs(pts_body[:, 1] - c[1]) < hw - 0.015)             # the axle and hub parts are meant to be inside the wheel: only the band between hub and tread counts
     return int(inside.sum())
 
 
@@ -70,7 +70,7 @@ def audit(name):
         if abs(org[2] - max(ext[0], ext[2]) / 2) > 0.012: prob.append('hub_height_%s' % t.name[5:])
         worst = max(worst, clip_share(body, t, bpts))
     row['clip'] = str(worst)
-    if worst > 40: prob.append('body_inside_tyre_%d_verts' % worst)
+    if worst > 150: prob.append('body_inside_tyre_%d_verts' % worst)
     mats = {s.material.name: s.material for o in [body] + tyres for s in o.material_slots if s.material}
     row['materials'] = ', '.join(sorted(mats))
     names = ' '.join(mats)

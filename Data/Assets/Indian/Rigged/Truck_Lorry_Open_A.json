@@ -14,7 +14,7 @@
  "size_m": [
   9.0,
   2.731,
-  3.236
+  3.228
  ],
  "tris": {
   "Body": [
@@ -36,7 +36,7 @@
    "radius": 0.4966,
    "width": 0.277,
    "runout_mm": 0.0,
-   "ring_spread_mm": 33.2,
+   "ring_spread_mm": 32.0,
    "tris": [
     9060,
     900,
@@ -53,7 +53,7 @@
    "radius": 0.4966,
    "width": 0.277,
    "runout_mm": 0.0,
-   "ring_spread_mm": 33.2,
+   "ring_spread_mm": 32.0,
    "tris": [
     9060,
     900,
@@ -70,11 +70,11 @@
    "radius": 0.4966,
    "width": 0.602,
    "runout_mm": 0.0,
-   "ring_spread_mm": 33.2,
+   "ring_spread_mm": 32.0,
    "tris": [
     17900,
     900,
-    767
+    768
    ]
   },
   {
@@ -87,14 +87,14 @@
    "radius": 0.4966,
    "width": 0.602,
    "runout_mm": 0.0,
-   "ring_spread_mm": 33.2,
+   "ring_spread_mm": 32.0,
    "tris": [
     17900,
-    900,
-    767
+    899,
+    765
    ]
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 13.2
+ "seconds": 10.1
 }

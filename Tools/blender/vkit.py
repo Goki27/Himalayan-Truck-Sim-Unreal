@@ -212,7 +212,7 @@ def wheel_mesh(name, R, W, twin=None, truck=True, q=2):
         for i in range(nl):                                                                           # tread lugs on the shoulders (block pattern)
             a = 2 * math.pi * (i + 0.5) / nl; ca, sa = math.cos(a), math.sin(a)
             for sgn in (-1, 1):
-                m.box((R * 1.0 * ca, off + sgn * h * 0.64, R * 1.0 * sa), (0.03, h * 0.5, 0.022 if truck else 0.015), rub, 0.004, 1)
+                m.box(((R - (0.017 if truck else 0.012)) * ca, off + sgn * h * 0.64, (R - (0.017 if truck else 0.012)) * sa), (0.03, h * 0.5, 0.022 if truck else 0.015), rub, 0.004, 1)
         # rim: a well, a lip, a dished disc, hand holes (rings of bosses), hub, lug nuts
         m.lathe([(R * 0.62, off - h * 0.9), (R * 0.60, off - h * 0.9), (R * 0.58, off - h * 0.70), (R * 0.36, off - h * 0.55), (R * 0.31, off - h * 0.62), (R * 0.31, off + h * 0.6)], (0, 0, 0), paint, seg)
         m.lathe([(R * 0.6, off - h * 0.93), (R * 0.64, off - h * 0.93), (R * 0.64, off - h * 0.84), (R * 0.6, off - h * 0.84)], (0, 0, 0), rim, seg)
@@ -333,8 +333,8 @@ def lorry_axle_group(m, x, R, track, steel, chas, rubber, twin=False):
     m.box((x, 0, R), (0.14, track * 2 - 0.2, 0.14), chas, 0.02, 2)
     if twin: m.cyl((x, 0, R), 0.24, 0.4, 'x', chas, 20, 0.2); m.dome((x, 0, R - 0.12), 0.2, chas, 20, 0.7)
     for s in (-1, 1):
-        leaf_spring(m, x, s * (track - 0.3), R + 0.14, 1.4, 7, chas)
-        m.tube((x - 0.1, s * (track - 0.45), R + 0.05), (x - 0.1, s * (track - 0.45), R + 0.35), 0.022, steel, 10)
+        leaf_spring(m, x, s * (track - 0.42), R + 0.14, 1.4, 7, chas)
+        m.tube((x - 0.1, s * (track - 0.5), R + 0.05), (x - 0.1, s * (track - 0.5), R + 0.35), 0.022, steel, 10)
 
 
 def smooth(pts, it=2):

@@ -124,7 +124,7 @@ def lorry(kind, tmp):
     ch.box((2.7, 0, R), (0.16, 1.8, 0.18), chas, 0.03, 3)                                                  # front axle beam
     ch.box((-2.7, 0, R), (0.14, 1.9, 0.14), chas, 0.02, 2); ch.cyl((-2.7, 0, R), 0.24, 0.4, 'x', chas, 20, 0.2); ch.dome((-2.7, 0, R - 0.12), 0.2, chas, 20, 0.7)    # rear axle with differential
     for s in (-1, 1):
-        leaf_spring(ch, 2.7, s * 0.7, 0.66, 1.4, 7, chas); leaf_spring(ch, -2.7, s * 0.65, 0.68, 1.5, 9, chas)
+        leaf_spring(ch, 2.7, s * 0.7, 0.66, 1.4, 7, chas); leaf_spring(ch, -2.7, s * 0.46, 0.68, 1.5, 9, chas)
         ch.box((2.7, s * 0.7, 0.62), (0.2, 0.12, 0.05), chas, 0.01, 2)
         ch.tube((2.6, s * 0.55, 0.6), (2.6, s * 0.55, 0.9), 0.025, steel, 10)                              # shock absorber
         ch.cyl((2.6, s * 0.55, 0.75), 0.03, 0.25, 'z', chas, 12)
