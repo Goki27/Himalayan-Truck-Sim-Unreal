@@ -453,15 +453,17 @@ def assemble(n, road_half=3.5, doubles=(), with_extras=True):
             A('Booth_Double' if k in doubles else 'Booth_Single', 0, yi, 0.0)
     for k in range(n):
         yc = (k - (n - 1) / 2.0) * P; yi = (k - n / 2.0) * P
+        rev = yc < -1e-9                                          # lanes right of the centre line serve the opposite direction (left-hand traffic): their furniture is turned 180 deg about the lane centre
+        R = (lambda piece, x, y, z=0.0, yaw=0.0, sx=1.0, sy=1.0: A(piece, -x, 2 * yc - y, z, yaw + 180.0, sx, sy)) if rev else A
         A('Canopy_Span', 0, yc)
-        A('LaneSign_' + types[k], LAYOUT['lane_sign_x'], yc)
+        R('LaneSign_' + types[k], LAYOUT['lane_sign_x'], yc)
         for xa in (-12.0, 0.0, 12.0): A('Apron_5p3x12', xa, yc)
-        for xr in LAYOUT['rumble_x']: A('RumbleStrip_W3p4', xr, yc)
-        A('SpeedHump_W3p4', LAYOUT['hump_x'], yc)
+        for xr in LAYOUT['rumble_x']: R('RumbleStrip_W3p4', xr, yc)
+        R('SpeedHump_W3p4', LAYOUT['hump_x'], yc)
         bx = LAYOUT['boom_x_double'] if (k in doubles or k + 1 in doubles) else LAYOUT['boom_x_single']
-        A('Boom_Housing', bx, yi + ISL / 2 - 0.4 + 0.0, ISL_H)
-        A('Boom_Arm_L3p8', bx, yi + ISL / 2 - 0.4, ISL_H + LAYOUT['boom_hinge_z'])
-        A('Signal_Post', bx + 0.6, yi - 0.45 + ISL / 2, ISL_H, 180.0)
+        R('Boom_Housing', bx, yi + ISL / 2 - 0.4 + 0.0, ISL_H)
+        R('Boom_Arm_L3p8', bx, yi + ISL / 2 - 0.4, ISL_H + LAYOUT['boom_hinge_z'])
+        R('Signal_Post', bx + 0.6, yi - 0.45 + ISL / 2, ISL_H, 180.0)
     half = n * P / 2.0
     if with_extras:
         fl = LAYOUT['funnel_len']; xe = 18.0                      # the aprons end at x = +-18
@@ -475,9 +477,11 @@ def assemble(n, road_half=3.5, doubles=(), with_extras=True):
             for xl in LAYOUT['lamp_x']: A('LampPost_H10', xl, sgn * (half + 2.5), 0.0, 0.0 if sgn > 0 else 180.0)
         A('Office_Small', 24.0, half + 9.0, 0.0, 180.0)
         edge = lambda x: road_half + (half - road_half) * min(1.0, max(0.0, (x + 18.0 + fl) / fl))     # half width of the paved funnel at x
-        A('RateBoard', LAYOUT['rate_board_x'], edge(LAYOUT['rate_board_x']) + 2.0)
-        A('Reader_Pole', LAYOUT['reader_pole_x'], edge(LAYOUT['reader_pole_x']) + 1.2)
-        A('HeightGate_S8', LAYOUT['height_gate_x'], 0.0)
+        for sgn in (1, -1):                                       # approach furniture of both directions: +x travel keeps its left (+y), -x travel is the same turned 180 deg about the plaza centre
+            xr, xp, xh = LAYOUT['rate_board_x'], LAYOUT['reader_pole_x'], LAYOUT['height_gate_x']
+            A('RateBoard', sgn * xr, sgn * (edge(xr) + 2.0), 0.0, 0.0 if sgn > 0 else 180.0)
+            A('Reader_Pole', sgn * xp, sgn * (edge(xp) + 1.2), 0.0, 0.0 if sgn > 0 else 180.0)
+            A('HeightGate_S8', sgn * xh, 0.0, 0.0, 0.0 if sgn > 0 else 180.0)
     return out
 
 

@@ -198,4 +198,23 @@ def run():
         sys.exit(1)
 
 
-run()
+
+def write_goldens(folder):
+    """The recipes of the Python assemble() as JSON lists: the C++ placer (HtsInfraKit.cpp) must reproduce them (golden test of Tests/InfraCore)."""
+    toll = {}
+    for n in (1, 2, 3, 4, 6):
+        toll['n%d' % n] = TK.assemble(n, 3.5)
+    toll['n4_double2'] = TK.assemble(4, 3.5, doubles=(2,))
+    toll['n5_road4'] = TK.assemble(5, 4.0)
+    toll['n4_noextras'] = TK.assemble(4, 3.5, with_extras=False)
+    st = {k: SK.assemble(k)[0] for k in ('halt', 'medium', 'terminus')}
+    foot = {k: SK.assemble(k)[1] for k in ('halt', 'medium', 'terminus')}
+    json.dump(dict(recipes=toll), open(os.path.join(folder, 'TollKit', 'toll_recipe_golden.json'), 'w'), indent=0)
+    json.dump(dict(recipes=st, footprints=foot), open(os.path.join(folder, 'StationKit', 'station_recipe_golden.json'), 'w'), indent=0)
+    print('goldens written')
+
+
+if '--golden' in ARGV:
+    write_goldens(ARGV[ARGV.index('--golden') + 1])
+else:
+    run()

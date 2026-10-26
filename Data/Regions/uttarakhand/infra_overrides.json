@@ -1,0 +1,18 @@
+{
+ "_note": "Kinds of railway station for the infrastructure stage (-Task=Infra, Docs/TOLL_AND_STATION.md): halt (default for a halt tag and for an unnamed class), medium (a name with Junction is medium by rule), terminus (the track ends at the station: buffer stops). The names are the OSM names (Data/Raw/osm/uttarakhand/pois.json). skip_tolls: OSM node ids of toll nodes that must not get a plaza; skip_stations: station names to leave out.",
+ "stations": {
+  "Kathgodam": {"kind": "terminus"},
+  "Kotdwara": {"kind": "terminus"},
+  "Tanakpur": {"kind": "terminus"},
+  "Dehradun": {"kind": "terminus"},
+  "Yog Nagari Rishikesh": {"kind": "terminus"},
+  "Haldwani Railway Station": {"kind": "medium"},
+  "Rudrapur City Railway Station": {"kind": "medium"},
+  "Ramnagar": {"kind": "medium"},
+  "Haridwar": {"kind": "medium"},
+  "Roorkee": {"kind": "medium"},
+  "Moradabad Junction": {"kind": "medium"}
+ },
+ "skip_tolls": [],
+ "skip_stations": []
+}

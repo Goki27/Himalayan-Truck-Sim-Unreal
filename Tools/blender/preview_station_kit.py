@@ -52,20 +52,7 @@ def main():
     words = os.path.join(OUT, 'hindi_words_infra.json')
     man = SK.build_all(os.path.join(OUT, 'kit_station'), words if os.path.exists(words) else None, export=False)
     rep = [run_kind(scn, k, man) for k in KINDS]
-    # lineup of every piece, in rows by size
-    PT.clear_scene(scn); PT.ground(scn, 260, 100); PT.setup_world_light(scn)
-    small = [n for n in man['pieces'] if max(man['pieces'][n]['size']) <= 8]
-    mid = [n for n in man['pieces'] if 8 < max(man['pieces'][n]['size']) <= 30]
-    big = [n for n in man['pieces'] if max(man['pieces'][n]['size']) > 30]
-    def row(names, y):
-        x = 0.0
-        for n in names:
-            bb = man['pieces'][n]['bbox']; w = bb[1] - bb[0]
-            PT.put(scn, n, x - bb[0], y - (bb[2] + bb[3]) / 2, 0); x += w + 1.5
-        return x
-    w1 = row(small, 0.0); w2 = row(mid, 14.0); w3 = row(big, 40.0)
-    cx = max(w1, w2, w3) / 2
-    c = PT.camera(scn, (cx, -45, 40), (cx, 12, 3), 32, 'lineup'); PT.render(scn, os.path.join(OUT, 'station_lineup.png'))
+    PT.lineup(scn, man, os.path.join(OUT, 'station_lineup.png'), 110.0)
     json.dump(rep, open(os.path.join(OUT, 'station_preview_report.json'), 'w'), indent=1)
     print('rendered station previews to', OUT)
 

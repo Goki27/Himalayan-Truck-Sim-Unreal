@@ -98,6 +98,22 @@ def road(scn, rw, half_x=150):
     me.materials.append(m)
 
 
+def lineup(scn, man, path, row_w=80.0):
+    """Every piece of a kit in rows on the ground, small pieces first, seen from above at an angle."""
+    clear_scene(scn); ground(scn, 400, 400); setup_world_light(scn)
+    names = sorted(man['pieces'], key=lambda n: (max(man['pieces'][n]['size'][:2]) > 8, max(man['pieces'][n]['size'][:2])))
+    x = 0.0; y = 0.0; row_h = 0.0; ymin = 0.0
+    for n in names:
+        bb = man['pieces'][n]['bbox']; w = bb[1] - bb[0]; d = bb[3] - bb[2]
+        if x > 0 and x + w > row_w: x = 0.0; y -= row_h + 4.0; row_h = 0.0
+        put(scn, n, x - bb[0], y - bb[2], 0)
+        x += w + 2.0; row_h = max(row_h, d); ymin = y - row_h
+    span = max(row_w, -ymin)
+    c = camera(scn, (row_w / 2, ymin - span * 0.55, span * 0.62), (row_w / 2, ymin / 2, 1.0), 34, 'lineup')
+    render(scn, path)
+    bpy.data.objects.remove(c, do_unlink=True)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     scn = bpy.context.scene
@@ -127,23 +143,7 @@ def main():
         c = camera(scn, loc, tgt, lens, name)
         render(scn, os.path.join(OUT, 'toll_%s.png' % name))
         bpy.data.objects.remove(c, do_unlink=True)
-    # ---------------------------------------------------------------- lineup of every piece
-    clear_scene(scn); ground(scn, 200, 30); setup_world_light(scn)
-    x = 0.0; row = 0.0; maxh = 0
-    names = list(man['pieces'])
-    big = [n for n in names if max(man['pieces'][n]['size'][:2]) > 8]
-    small = [n for n in names if n not in big]
-    x = -60.0
-    for n in small:
-        sz = man['pieces'][n]['size']; bb = man['pieces'][n]['bbox']
-        put(scn, n, x - bb[0], 0 - (bb[2] + bb[3]) / 2, 0)
-        x += max(sz[0], 0.6) + 1.2
-        row = max(row, x)
-    y = -14.0
-    for n in big:
-        sz = man['pieces'][n]['size']; bb = man['pieces'][n]['bbox']
-        put(scn, n, 0 - (bb[0] + bb[1]) / 2, y - (bb[2] + bb[3]) / 2, 0); y -= sz[1] + 2.0
-    c = camera(scn, ((-60 + x) / 2, -20 - (x + 60) * 0.35, 14), ((-60 + x) / 2, 0, 2.0), 40, 'lineup'); render(scn, os.path.join(OUT, 'toll_lineup.png'))
+    lineup(scn, man, os.path.join(OUT, 'toll_lineup.png'))
     print('rendered toll kit previews to', OUT)
 
 

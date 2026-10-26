@@ -613,6 +613,8 @@ def assemble(kind, bays=None):
             for xp in (x0 + L * 0.2, x0 + L * 0.8):
                 if not under(xp): A('PlatformNo_%d' % min(k + 1, 3), xp, (COPING + 2.7) if typ == 'side' else ya)
     for ty in tracks: A('Signal_Post', x0 - 20.0, ty + 2.6, 0.0, 180.0)      # colour-light signals left of every track, lamps toward the arriving train
+    if kind != 'terminus':
+        for ty in tracks: A('Signal_Post', x1 + 20.0, ty - 2.6, 0.0, 0.0)  # the same for the opposite direction (left of a train that runs toward -x)
     if kind == 'medium':                                                   # foot overbridge: landings (xf, ys) and (xf, yi), the deck between, 2 flights + a landing toward +x on each side
         xf = x0 + L * 0.55; ys = COPING + 2.4; yi = islands[0]
         span = (ys - 1.5) - (yi + 1.5)
