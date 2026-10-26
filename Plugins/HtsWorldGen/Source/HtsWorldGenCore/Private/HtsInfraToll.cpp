@@ -171,6 +171,7 @@ namespace HtsInfra
 			const std::vector<std::array<double, 2>> Core = RectGrid(X, Y, Ev.Psi, -CoreHalfX, CoreHalfX, -(Half + EdgeMarginM), Half + EdgeMarginM, 4.0);
 			for (const auto& P : Core) Sum += std::fabs(W.Ground.At(P[0], P[1]) - (Z - RoadSinkM));
 			Ev.Earthwork = Core.empty() ? 0.0 : Sum / static_cast<double>(Core.size());
+			if (!std::isfinite(Ev.Earthwork)) { Ev.Why = "ground not finite"; return Ev; }
 			if (Ev.Earthwork > O.MaxEarthworkM) { Ev.Why = "too much earthwork"; return Ev; }
 			Ev.Ok = true;
 			Ev.Score = Ev.Earthwork + 0.3 * Ev.Bend + 100.0 * Ev.Grade + 2.0 * Ev.Dev;

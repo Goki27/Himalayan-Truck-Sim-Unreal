@@ -9,6 +9,7 @@
 	{
 		std::vector<SRoad> Roads;
 		std::vector<std::array<double, 4>> Junctions;                 // x, y, z, r
+		std::vector<std::vector<std::array<int64_t, 2>>> JArms;       // per junction: (road uid, side 0 = start / 1 = end)
 		std::vector<std::array<double, 2>> Tolls;
 		std::vector<SStation> Stations;
 		std::vector<std::vector<std::array<double, 2>>> Rails;
@@ -39,6 +40,7 @@
 			const double MLat = 110574.0, MLon = 111320.0 * std::cos(Lat0 * (Pi / 180.0));
 			Lat = Lat0 - Y * 19.0 / MLat; Lon = Lon0 + X * 19.0 / MLon;
 		}
+		void Junction(double X, double Y, std::vector<std::array<int64_t, 2>> Arms, double R = 5.0) { Junctions.push_back({ X, Y, 100.3, R }); JArms.push_back(std::move(Arms)); }
 		std::string NetJson() const
 		{
 			std::string J = "{\"roads\": [";
@@ -54,7 +56,9 @@
 			for (size_t I = 0; I < Junctions.size(); ++I)
 			{
 				if (I) J += ", ";
-				J += "{\"x\": " + D(Junctions[I][0]) + ", \"y\": " + D(Junctions[I][1]) + ", \"z\": " + D(Junctions[I][2]) + ", \"r\": " + D(Junctions[I][3]) + ", \"core_r\": " + D(Junctions[I][3]) + ", \"arms\": []}";
+				J += "{\"x\": " + D(Junctions[I][0]) + ", \"y\": " + D(Junctions[I][1]) + ", \"z\": " + D(Junctions[I][2]) + ", \"r\": " + D(Junctions[I][3]) + ", \"core_r\": " + D(Junctions[I][3]) + ", \"arms\": [";
+				for (size_t K = 0; K < JArms[I].size(); ++K) { if (K) J += ", "; J += "[" + std::to_string(JArms[I][K][0]) + ", " + std::to_string(JArms[I][K][1]) + "]"; }
+				J += "]}";
 			}
 			return J + "]}";
 		}
@@ -659,4 +663,116 @@
 			bool Finite = Pts != nullptr; if (Pts) for (const double V : Pts->V) Finite = Finite && std::isfinite(V);
 			t.Check(Finite && Pts->Size() >= 6, "the lane paths are finite and have points", Pts ? std::to_string(Pts->Size()) : "none");
 		}
+	}
+
+	// Options with a value no stage can work with (a step of 0 would loop for ever, a NaN compares false with everything): refused up front with the name of the option.
+	INFRA_TEST(break_options_invalid)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Line(1, 0, 7.0, -1500, 0, 1500, 0); S.Tolls = { { 0, 0 } };
+		const Options Good = OptionsFor(t, S, "opt_bad");
+		struct Case { const char* Name; std::function<void(Options&)> Set; };
+		const double Nan = std::nan("");
+		const Case Cases[] = { { "StepM", [](Options& O) { O.StepM = 0.0; } }, { "StepM", [&](Options& O) { O.StepM = Nan; } }, { "SearchM", [](Options& O) { O.SearchM = -5.0; } }, { "SearchM", [](Options& O) { O.SearchM = 1e9; } },
+			{ "SnapM", [](Options& O) { O.SnapM = 1e9; } }, { "MaxLanes", [](Options& O) { O.MaxLanes = 0; } }, { "MinLaneM", [](Options& O) { O.MinLaneM = 0.0; } }, { "MaxGrade", [&](Options& O) { O.MaxGrade = Nan; } },
+			{ "MaxBendDeg", [](Options& O) { O.MaxBendDeg = -1.0; } }, { "PlanarM", [](Options& O) { O.PlanarM = 0.0; } }, { "StationSnapM", [](Options& O) { O.StationSnapM = 0.0; } } };
+		for (const Case& C : Cases)
+		{
+			Options O = Good; C.Set(O);
+			Result Rs;
+			const bool Ok = HtsInfra::Run(O, Rs, nullptr);
+			t.Check(!Ok && Rs.Error.find(C.Name) != std::string::npos, std::string("option ") + C.Name + " out of range is refused by name", Rs.Error);
+		}
+		Result Rs;
+		t.Check(HtsInfra::Run(Good, Rs, nullptr) && Rs.TollPlaced == 1, "the default options are fine", Rs.Error);
+	}
+
+	// A ground that returns NaN: a comparison with NaN is false, so "earthwork too big" would never fire. The plaza and the station are refused instead of placed on garbage.
+	INFRA_TEST(break_ground_nan)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Line(1, 0, 7.0, -1500, 0, 1500, 0); S.Tolls = { { 0, 0 } };
+		S.Rails = { { { -800, 400 }, { 800, 400 } } }; S.Stations = { { 11, "Nan Halt", "halt", 0, 404 } };
+		S.Ground = [](double, double) { return std::nan(""); };
+		const Out R = Go(OptionsFor(t, S, "ground_nan"));
+		t.Check(R.Ok && R.R.TollPlaced == 0 && R.R.StationsPlaced == 0, "nothing is placed on a ground of NaN", Unplaced(R));
+		t.Check(Unplaced(R).find("ground not finite") != std::string::npos, "the reason says so", Unplaced(R));
+	}
+
+	// Three runs at once on the same map (the editor and a script, or two scripts): no shared state, identical results.
+	INFRA_TEST(break_three_at_once)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Line(1, 0, 7.0, -3000, 0, 3000, 0); S.Tolls = { { -1000, 0 }, { 1000, 3 } };
+		S.Rails = { { { -800, 400 }, { 800, 400 } } }; S.Stations = { { 11, "Par Halt", "halt", 0, 404 } };
+		Options O[3] = { OptionsFor(t, S, "par_a"), OptionsFor(t, S, "par_b"), OptionsFor(t, S, "par_c") };
+		Result Rs[3]; bool Ok[3] = { false, false, false };
+		std::vector<std::thread> Threads;
+		for (int I = 0; I < 3; ++I) Threads.emplace_back([&, I]() { Ok[I] = HtsInfra::Run(O[I], Rs[I], nullptr); });
+		for (std::thread& Th : Threads) Th.join();
+		std::string A, B, C;
+		HtsSigns::ReadFile(O[0].OutDir + "/infra_instances.json", A); HtsSigns::ReadFile(O[1].OutDir + "/infra_instances.json", B); HtsSigns::ReadFile(O[2].OutDir + "/infra_instances.json", C);
+		t.Check(Ok[0] && Ok[1] && Ok[2] && !A.empty() && A == B && B == C, "three simultaneous runs write the same bytes", std::to_string(A.size()) + " " + std::to_string(B.size()) + " " + std::to_string(C.size()));
+	}
+
+	// An output folder with letters outside ASCII (Hindi, umlauts): the files are written and found.
+	INFRA_TEST(break_utf8_output_folder)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Line(1, 0, 7.0, -1500, 0, 1500, 0); S.Tolls = { { 0, 0 } };
+		Options O = OptionsFor(t, S, "utf8");
+		O.OutDir = t.Tmp + "/utf8/ü_ऑउट_out";
+		const Out R = Go(O);
+		std::error_code Ec;
+		t.Check(R.Ok && R.R.TollPlaced == 1 && fs::exists(HtsSigns::Path8(O.OutDir + "/infra_manifest.json"), Ec), "the manifest is written into a folder with a Hindi name", R.Error);
+	}
+
+	// Roads with no point, one point, two identical points, next to a normal road: skipped, the normal road still gets its plaza.
+	INFRA_TEST(break_degenerate_roads)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Line(1, 0, 7.0, -1500, 0, 1500, 0);
+		S.Roads.push_back({ 2, 3, 5.0, false, {} }); S.Roads.push_back({ 3, 3, 5.0, false, { { 5, 5, 100.0 } } }); S.Roads.push_back({ 4, 3, 5.0, false, { { 9, 9, 100.0 }, { 9, 9, 100.0 } } });
+		S.Roads.push_back({ 5, 3, 0.0, false, { { -50, 40, 100.0 }, { 50, 40, 100.0 } } });                       // width 0
+		S.Tolls = { { 0, 0 } };
+		const Out R = Go(OptionsFor(t, S, "degenerate", true, false));
+		t.Check(R.Ok && R.R.TollPlaced == 1, "the plaza is placed in spite of the broken roads", R.Error + " " + Unplaced(R));
+	}
+
+	// 60 stations on 20 rail lines: finishes quickly, spacing and audit hold.
+	INFRA_TEST(break_stations_many)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S;
+		for (int L = 0; L < 20; ++L)
+		{
+			const double Y = -4000.0 + L * 400.0;
+			S.Rails.push_back({ { -2500, Y }, { 2500, Y } });
+			for (int K = 0; K < 3; ++K) S.Stations.push_back({ 1000 + L * 10 + K, "Many " + std::to_string(L) + "-" + std::to_string(K), "halt", -1500.0 + K * 1500.0, Y + 6.0 });
+		}
+		const auto T0 = std::chrono::steady_clock::now();
+		const Out R = Go(OptionsFor(t, S, "st_many", false, true));
+		const double Sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - T0).count();
+		t.Check(R.Ok && R.R.StationsPlaced == 60, "all 60 stations are placed", std::to_string(R.R.StationsPlaced) + " " + Unplaced(R).substr(0, 200));
+		t.Check(R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed));
+		t.Check(Sec < 60.0, "under a minute", D(Sec, 1));
+	}
+
+	// The bend rule on its own (the straightness rule is switched off by a wide MaxDev): a 20 degree kink in the middle of 6 km of road. Mutation check: with the bend rule removed from the stage this test fails.
+	INFRA_TEST(break_toll_bend_rule_alone)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S;
+		const double K = 20.0 * Pi / 180.0;
+		S.Line(1, 0, 7.0, -3000, 0, 0, 0); S.Line(2, 0, 7.0, 0, 0, 3000 * std::cos(K), 3000 * std::sin(K));
+		S.Junction(0, 0, { { 1, 1 }, { 2, 0 } }, 2.0);
+		S.Tolls = { { 0, 0 } };
+		Options O = OptionsFor(t, S, "bend_alone", true, false);
+		O.MaxDevM = 20.0; O.SearchM = 10.0;                                          // only places within 15 m of the kink: it is inside even the shortest corridor (22 m)
+		const Out R = Go(O);
+		{ std::string Lg; for (const std::string& L : R.Log) Lg += L + " | "; t.Check(R.R.TollPlaced == 0 && Unplaced(R).find("bend") != std::string::npos, "a kink of 20 degrees is refused by the bend rule", Unplaced(R) + " LOG " + Lg + " placed " + std::to_string(R.R.TollPlaced) + (Toll0(R) ? " x " + D(Toll0(R)->Num("x", 0)) + " y " + D(Toll0(R)->Num("y", 0)) + " fl " + D(Toll0(R)->Num("funnel_len", -1)) : std::string())); }
+		Options O2 = OptionsFor(t, S, "bend_alone2", true, false);
+		O2.MaxDevM = 20.0; O2.MaxBendDeg = 40.0; O2.SearchM = 10.0;
+		const Out R2 = Go(O2);
+		t.Check(R2.R.TollPlaced == 1, "the same road with a bend limit of 40 degrees takes a plaza", Unplaced(R2));
 	}

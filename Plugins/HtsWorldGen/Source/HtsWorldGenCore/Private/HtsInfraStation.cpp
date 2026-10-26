@@ -256,6 +256,7 @@ namespace HtsInfra
 				double Sum = 0.0, Mx = 0.0;
 				for (const auto& P : Grid) { const double D = std::fabs(W.Ground.At(P[0], P[1]) - Z); Sum += D; Mx = std::max(Mx, D); }
 				const double Earth = Sum / static_cast<double>(Grid.size());
+				if (!std::isfinite(Earth) || !std::isfinite(Mx) || !std::isfinite(Z)) { ++Why["ground not finite"]; continue; }
 				if (Earth > O.StationEarthworkM) { ++Why["too much earthwork"]; continue; }
 				if (Mx > O.StationMaxStepM) { ++Why["a step in the ground"]; continue; }
 				const double Score = Earth + 0.02 * std::fabs(Off * 10.0) + Dev + (Mirror ? 0.01 : 0.0);

@@ -134,7 +134,7 @@ namespace HtsInfra
 		if (RoadIdx < 0 || RoadIdx >= static_cast<int>(N.Roads.size())) return false;
 		const HtsSigns::Road& R = N.Roads[static_cast<size_t>(RoadIdx)];
 		if (R.P.size() < 2) return false;
-		Arc = std::min(std::max(Arc, 0.0), R.Len);
+		Arc = std::min(std::max(Arc, std::min(1.0, R.Len / 2.0)), std::max(R.Len - 1.0, R.Len / 2.0));          // the walk of the sign stage needs a piece with a direction: not exactly at an end
 		std::vector<HtsSigns::Piece> Fwd = HtsSigns::Walk(N, RoadIdx, 0, MaxLen, Arc);
 		std::vector<HtsSigns::Piece> Back = HtsSigns::Walk(N, RoadIdx, 1, MaxLen, R.Len - Arc);
 		std::vector<HtsSigns::Piece> All;
