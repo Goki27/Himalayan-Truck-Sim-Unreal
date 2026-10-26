@@ -131,7 +131,9 @@ Done on 2026-10-26: items 1-6 (6 as D49: closed for the real road). Not done: it
 
 ## 4. What the engine module must do (not changed by this pass; the main chat owns the editor)
 
-- `UHtsTrafficSubsystem` never reads `TrafficWorld::Events` (`DriverEvent`: Honk, DoubleHonk and now Flash with a `Situation` string and the `AgentId`), nor `Driver::Indicator`. For the trailer the audio layer plays one horn sample per vehicle class on Honk / DoubleHonk, the headlight material blinks on Flash, and the indicator lights follow `Indicator` (-1 left, +1 right). The core already fills these every step; the player's own signals already reach the core (`SetPlayerSignals`).
+**Done since (2026-10-27, the traffic-bodies session, commit `4e3ed07fd`):** the subsystem reads `TrafficWorld::Events` once per step and plays one horn sound per vehicle class (`Horn_Car/Bike/Small/Bus/Truck`, at most four voices, near the player only), pulses the headlights for a `Flash`, and drives indicator lamps from `Driver::Indicator` through `UHtsTrafficLampsComponent`; an `OnHornTap` delegate lets the audio session play it its own way. The paragraph below is kept as the record of the gap.
+
+- (as of 2026-10-26) `UHtsTrafficSubsystem` never reads `TrafficWorld::Events` (`DriverEvent`: Honk, DoubleHonk and now Flash with a `Situation` string and the `AgentId`), nor `Driver::Indicator`. For the trailer the audio layer plays one horn sample per vehicle class on Honk / DoubleHonk, the headlight material blinks on Flash, and the indicator lights follow `Indicator` (-1 left, +1 right). The core already fills these every step; the player's own signals already reach the core (`SetPlayerSignals`).
 - `WorldParams::RuleBreakerScale` is the producer's dial for the share of weird drivers (default 1.0).
 
 ## 5. Online research pass (2026-10-26, evening; producer's addition via the main chat: "a LOT of study and online research before you build")
