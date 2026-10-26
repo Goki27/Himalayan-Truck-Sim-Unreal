@@ -1,0 +1,100 @@
+{
+ "name": "Truck_Tempo_A",
+ "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
+ "notes": [
+  "modelled from boxes and profiles to the real class size; no maker name, no plate text",
+  "scaled by 0.9620 to the real length"
+ ],
+ "lods": true,
+ "glass_materials": [
+  "Glass_Tempo"
+ ],
+ "textures": 0,
+ "materials": 17,
+ "size_m": [
+  3.8,
+  1.77,
+  1.78
+ ],
+ "tris": {
+  "Body": [
+   1466,
+   198,
+   66
+  ],
+  "total_lod0": 3002
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.0101,
+    -0.6349,
+    0.279
+   ],
+   "radius": 0.279,
+   "width": 0.144,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 13.9,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.0101,
+    0.6349,
+    0.279
+   ],
+   "radius": 0.279,
+   "width": 0.144,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 13.9,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.0101,
+    -0.6349,
+    0.279
+   ],
+   "radius": 0.279,
+   "width": 0.144,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 13.9,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.0101,
+    0.6349,
+    0.279
+   ],
+   "radius": 0.279,
+   "width": 0.144,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 13.9,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 0.4
+}

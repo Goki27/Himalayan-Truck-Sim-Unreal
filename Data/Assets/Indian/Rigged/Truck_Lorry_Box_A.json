@@ -1,0 +1,100 @@
+{
+ "name": "Truck_Lorry_Box_A",
+ "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
+ "notes": [
+  "modelled from boxes and profiles to the real class size; no maker name, no plate text",
+  "scaled by 0.9793 to the real length"
+ ],
+ "lods": true,
+ "glass_materials": [
+  "Glass_Cab"
+ ],
+ "textures": 1,
+ "materials": 19,
+ "size_m": [
+  9.0,
+  2.781,
+  3.33
+ ],
+ "tris": {
+  "Body": [
+   2676,
+   1044,
+   312
+  ],
+  "total_lod0": 4980
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    2.6442,
+    -0.9597,
+    0.5092
+   ],
+   "radius": 0.5092,
+   "width": 0.284,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.5,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    2.6442,
+    0.9597,
+    0.5092
+   ],
+   "radius": 0.5092,
+   "width": 0.284,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.5,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -2.6442,
+    -0.8618,
+    0.5092
+   ],
+   "radius": 0.5092,
+   "width": 0.617,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.5,
+   "tris": [
+    768,
+    384,
+    250
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -2.6442,
+    0.8618,
+    0.5092
+   ],
+   "radius": 0.5092,
+   "width": 0.617,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.5,
+   "tris": [
+    768,
+    384,
+    250
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 0.3
+}

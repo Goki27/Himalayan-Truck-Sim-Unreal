@@ -147,3 +147,4 @@ Search: `assets\indian` and subfolders (15 vehicle sources, `_ready` outputs), `
 | Trailers (5) | Unity Trailer_* rigs | `D:\assetseuro\Trailer`, licence not recorded | not imported (batch B02) | looked at: European / US semi-trailers with the Unity coupling convention | left to the artic / coupling work (not Indian traffic) |
 | VehicleVarietyVol2 (4) | Epic pack | Epic, Unreal only | in the project, 1 LOD each | not touched | as section 1 |
 | Prop_Handcart_A (ice-cream thela) | `ice-cream-thela` dae | Sketchfab | a prop, not a vehicle | not touched | prop |
+| **Truck_Lorry_Open_A / Truck_Lorry_Box_A / Bus_City_A / Van_Traveller_A / Truck_Tempo_A** | none existed (no Indian lorry, bus, minibus or tempo in `assets`) | own work (modelled in Blender, `Tools/blender/model_indian_vehicles.py`) | missing (a gap in section 3) | modelled to class size, rigged, imported (5 / 5 ok) | traffic weights 3.0 / 2.0 / 2.5 / 2.0 / 3.0 |

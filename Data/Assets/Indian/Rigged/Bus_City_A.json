@@ -1,0 +1,100 @@
+{
+ "name": "Bus_City_A",
+ "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
+ "notes": [
+  "modelled from boxes and profiles to the real class size; no maker name, no plate text",
+  "scaled by 0.9841 to the real length"
+ ],
+ "lods": true,
+ "glass_materials": [
+  "Glass_Bus"
+ ],
+ "textures": 0,
+ "materials": 20,
+ "size_m": [
+  10.5,
+  2.952,
+  3.247
+ ],
+ "tris": {
+  "Body": [
+   3298,
+   1316,
+   394
+  ],
+  "total_lod0": 5602
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    2.6078,
+    -0.9349,
+    0.5117
+   ],
+   "radius": 0.5117,
+   "width": 0.285,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.6,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    2.6078,
+    0.9349,
+    0.5117
+   ],
+   "radius": 0.5117,
+   "width": 0.285,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.6,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -2.6078,
+    -0.866,
+    0.5117
+   ],
+   "radius": 0.5117,
+   "width": 0.62,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.6,
+   "tris": [
+    768,
+    384,
+    250
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -2.6078,
+    0.866,
+    0.5117
+   ],
+   "radius": 0.5117,
+   "width": 0.62,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 25.6,
+   "tris": [
+    768,
+    384,
+    250
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 0.5
+}

@@ -844,5 +844,45 @@
   "licence": null,
   "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 4.5 m; the drums keep their yoke (one part)"],
   "dims_m": [4.5, 2.3, 3.4]
+ },
+ "modelled:lorry-open": {
+  "name": "Truck_Lorry_Open_A",
+  "category": "Vehicles",
+  "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py): Indian 6-wheel open-body lorry, truck-art side panels",
+  "licence": "own work",
+  "notes": ["no source model existed; boxes and profiles to the class size 9.0 m, twin rear tyres as one wheel mesh"],
+  "dims_m": [9.0, 2.8, 3.0]
+ },
+ "modelled:lorry-box": {
+  "name": "Truck_Lorry_Box_A",
+  "category": "Vehicles",
+  "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py): Indian 6-wheel box lorry",
+  "licence": "own work",
+  "notes": ["same chassis and cab as the open lorry, closed box body"],
+  "dims_m": [9.0, 2.8, 3.3]
+ },
+ "modelled:bus-city": {
+  "name": "Bus_City_A",
+  "category": "Vehicles",
+  "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py): Indian city / hill bus, door on the left",
+  "licence": "own work",
+  "notes": ["10.5 m, twin rear tyres as one wheel mesh"],
+  "dims_m": [10.5, 2.95, 3.25]
+ },
+ "modelled:minibus": {
+  "name": "Van_Traveller_A",
+  "category": "Vehicles",
+  "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py): 12-seat minibus of the Traveller class",
+  "licence": "own work",
+  "notes": ["5.7 m"],
+  "dims_m": [5.7, 2.4, 2.3]
+ },
+ "modelled:tempo": {
+  "name": "Truck_Tempo_A",
+  "category": "Vehicles",
+  "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py): small cargo pickup (tempo) of the Ace class",
+  "licence": "own work",
+  "notes": ["3.8 m"],
+  "dims_m": [3.8, 1.8, 1.8]
  }
 }

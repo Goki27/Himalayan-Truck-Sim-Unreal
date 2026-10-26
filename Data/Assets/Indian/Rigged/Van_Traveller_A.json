@@ -1,0 +1,100 @@
+{
+ "name": "Van_Traveller_A",
+ "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
+ "notes": [
+  "modelled from boxes and profiles to the real class size; no maker name, no plate text",
+  "scaled by 0.9744 to the real length"
+ ],
+ "lods": true,
+ "glass_materials": [
+  "Glass_Van"
+ ],
+ "textures": 0,
+ "materials": 17,
+ "size_m": [
+  5.7,
+  2.377,
+  2.338
+ ],
+ "tris": {
+  "Body": [
+   2184,
+   872,
+   262
+  ],
+  "total_lod0": 3720
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.6077,
+    -0.799,
+    0.341
+   ],
+   "radius": 0.341,
+   "width": 0.195,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 17.1,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.6077,
+    0.799,
+    0.341
+   ],
+   "radius": 0.341,
+   "width": 0.195,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 17.1,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.6077,
+    -0.799,
+    0.341
+   ],
+   "radius": 0.341,
+   "width": 0.195,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 17.1,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.6077,
+    0.799,
+    0.341
+   ],
+   "radius": 0.341,
+   "width": 0.195,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 17.1,
+   "tris": [
+    384,
+    192,
+    192
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 0.4
+}

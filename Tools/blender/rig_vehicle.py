@@ -86,6 +86,8 @@ CARS.update({
                           texmap=[('truck_main_color', 'src_singledetailedtruck/SingleDetailedTruck/Textures/truck_color_01.bmp'), ('truck_wheel', 'src_singledetailedtruck/SingleDetailedTruck/Textures/wheels.bmp'),
                                   ('truck_wheel_metal', (0.6, 0.62, 0.65)), ('truck_alu', (0.62, 0.64, 0.66)), ('truck_exhaust', (0.25, 0.22, 0.2)), ('truck_metal_chromed', (0.55, 0.57, 0.6)), ('truck_metal_dark', (0.08, 0.08, 0.09)),
                                   ('truck_plastic', (0.1, 0.1, 0.11)), ('Ml_FreightContainer_01a', (0.55, 0.12, 0.1)), ('Ml_FreightContainer_01b', (0.12, 0.22, 0.4))]),
+    'Truck_Lorry_Open_A': dict(model=True, length=9.0, wheels=4), 'Truck_Lorry_Box_A': dict(model=True, length=9.0, wheels=4), 'Bus_City_A': dict(model=True, length=10.5, wheels=4),
+    'Van_Traveller_A': dict(model=True, length=5.7, wheels=4), 'Truck_Tempo_A': dict(model=True, length=3.8, wheels=4),
     'Truck_Goods_A': dict(prerig=True, src=UNITY + 'GoodsTruck/GoodsTruck_rig.fbx', length=8.0, wheels=4, nose='-Y', texmap=[('trafficCars', (0.2, 0.36, 0.62))]),
 })
 LOD_SRC_MAX = 25000
@@ -1156,9 +1158,48 @@ def adopt(name):
     return emit(name, rec, t0, allobjs, body, ws, wheel_objs)
 
 
+def modelled(name):
+    """A vehicle made in Blender by Tools/blender/model_indian_vehicles.py (no source model exists): body + wheels built in the rig convention, LODs by decimation, then the
+    common end (emit)."""
+    import importlib.util
+    entry = CARS[name]; t0 = time.time()
+    rec = dict(name=name, source='modelled in Blender (Tools/blender/model_indian_vehicles.py)', notes=['modelled from boxes and profiles to the real class size; no maker name, no plate text'])
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    spec = importlib.util.spec_from_file_location('model_indian_vehicles', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model_indian_vehicles.py'))
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    os.makedirs(os.path.join(TMP_ROOT, 'tmp'), exist_ok=True)
+    built = mod.build(name, os.path.join(TMP_ROOT, 'tmp'))
+    body, ws = built['body'], built['wheels']
+    body.name = 'Body'; body.data.name = 'Body'
+    allobjs = [body]
+    n0 = tris(body)
+    for k, tgt in ((1, min(EXT_LOD[1], int(n0 * 0.4))), (2, min(EXT_LOD[2], int(n0 * 0.12)))): allobjs.append(decimated(body, max(tgt, 200), 'Body__Lv%d' % k))
+    rec['lods'] = True
+    wheel_objs = []
+    for w in ws:
+        o = w['obj']; o.name = w['mesh']; o.data.name = w['mesh']
+        w['tris'] = [tris(o)]
+        for k, tgt in ((1, WHEEL_LOD[1]), (2, WHEEL_LOD[2])):
+            l = decimated(o, min(tgt, int(w['tris'][0] * 0.5)), '%s__Lv%d' % (w['mesh'], k)); w['tris'].append(tris(l)); allobjs.append(l)
+        allobjs.append(o); wheel_objs.append(o)
+    v = np.vstack([verts(body.data)] + [verts(o.data) + np.array([w['x'], w['y'], w['z']]) for o, w in zip(wheel_objs, ws)])
+    length = float(np.ptp(v[:, 0]))
+    f = entry['length'] / length
+    if abs(f - 1) > 0.06: raise RuntimeError('modelled length %.2f != real %.2f' % (length, entry['length']))
+    if abs(f - 1) > 0.0005:                                            # bumpers and lamps stick out of the box layout: the whole model is scaled to the real length (at most 6 %)
+        for o in [body] + wheel_objs + [x for x in allobjs if '__Lv' in x.name]: o.data.transform(Matrix.Scale(f, 4))
+        for w in ws:
+            for k in ('x', 'y', 'z', 'R', 'w'): w[k] *= f
+        rec['notes'].append('scaled by %.4f to the real length' % f)
+    bpy.context.view_layer.update()
+    log(name, 'modelled: length %.2f x width %.2f x height %.2f' % tuple(np.ptp(v, axis=0)), 'body tris', n0)
+    if STAGE == 'detect': return rec
+    return emit(name, rec, t0, allobjs, body, ws, wheel_objs)
+
+
 def main():
     for n in NAMES:
-        try: (survey if STAGE == 'survey' else adopt if CARS[n].get('prerig') else rig)(n)
+        try: (survey if STAGE == 'survey' else modelled if CARS[n].get('model') else adopt if CARS[n].get('prerig') else rig)(n)
         except Exception as e:
             log(n, 'FAILED', e); traceback.print_exc()
 

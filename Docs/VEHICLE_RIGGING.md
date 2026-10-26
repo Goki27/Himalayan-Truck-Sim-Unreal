@@ -101,3 +101,16 @@ Not delivered: **ArmyJeep** (an armoured fantasy vehicle with a gun turret, a do
 - The vehicle defs (`DA_traffic_*`) are made by `Tools/vehicles/ue_make_vehicle_assets.py` in the editor (create-once; it now also sets `TrafficWeight`; existing defs need `{"force": true}`).
 - Drivable: none of the new vehicles is `drivable` yet: that needs a `UHtsVehicleSpec` (axles, engine, gearbox of the real vehicle) and cockpit parts (steering wheel, mirrors, gauges) which the Unity rigs do not have. Sensible first candidates: `Truck_Medium_A`, `Truck_Goods_B`, `Bus_Hill_A`, `Truck_Army_A`. The cars stay `drivable = false`.
 - Not looked at in the editor (the level, front / side / rear screenshots against the truck): needs the main editor (`Docs/ASSET_MIGRATION.md`).
+
+## Modelled vehicles: Indian lorry, bus, minibus, tempo (2026-10-26)
+The main chat asked for an Indian cargo lorry (open and box body), a city / hill bus, a minibus and a tempo. **Found in the producer's folders: none that is Indian** (`assets/indian` holds cars, vans, the rickshaw and the bike; the Unity set has the Scania-type hill bus (`Bus_Hill_A`, usable as a hill bus), a ZIL army lorry, a Praga 6x6 and two Western box / cab-over lorries; `D:\assetseuro` has the rejected Tata Signa with 914 triangles). The Carry-type `Van_Cargo_A` already covers a closed mini-tempo, the Crafter `Van_Panel_C` a Western minibus. So five vehicles were **modelled** by `Tools/blender/model_indian_vehicles.py` (boxes and side profiles extruded across the width, wheel wells cut with a boolean, bevelled; run through `rig_vehicle.py` `modelled()` = the same convention, LODs by decimation, QA renders, rig report, FBX as the cars):
+
+| name | class size (real length) | wheels | tris LOD0 | notes |
+|---|---|---|---|---|
+| `Truck_Lorry_Open_A` | 6-wheel lorry, forward-control red cab, 9.0 m | 4 meshes: front pair, rear twin tyres as ONE mesh per side (0.62 m wide) | 5.1k | open body, truck-art side panels (generated 1024 x 256 texture: diamonds, rosettes, border bands), yellow trim, exhaust stack, fuel tanks |
+| `Truck_Lorry_Box_A` | same chassis and cab, closed box, 9.0 m | same | 5.0k | white box with an art band along the lower side |
+| `Bus_City_A` | city / hill bus, 10.5 m, green / cream, door on the left | 4 (rear twin) | 5.6k | side windows, windscreen, blank destination board, roof rack rails, wheel wells |
+| `Van_Traveller_A` | Traveller-class minibus, 5.7 m | 4 | 3.7k | white with a blue stripe, sliding door line on the left |
+| `Truck_Tempo_A` | Ace-class cargo pickup (tempo), 3.8 m | 4 | 3.0k | short cab, blue open bed |
+
+No maker name, no plate text (plates are not modelled). Glass materials are named `*_Glass_*` (the import makes them translucent: checked in the importer report). Hub height = radius (script self-check), the imported tyre centres equal the catalogue hubs; the whole model is scaled to the real length by at most 6 % (bumpers and lamps stick out of the box layout), so the lorry's tyre radius is 0.509 m. Limits: boxy low-poly look, the interior is empty, no door handles / wipers, one LOD recipe (decimation of clean boxes: the tempo's LOD1 is 200 triangles). Traffic: open lorry 3.0, box lorry 2.0, city bus 2.5, minibus 2.0, tempo 3.0 (kinds truck / truck / bus / minibus / tempo).
