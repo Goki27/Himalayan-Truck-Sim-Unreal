@@ -2,12 +2,55 @@
 // runs them (60 frames a second). For the tests (spectrum, levels), the editor's debug command hts.audio.render and the listening notes. Interleaved stereo floats.
 #pragma once
 
+#include <cmath>
 #include <vector>
 
+#include "Vehicle/Core/HtsAudSynth.h"
 #include "Vehicle/Core/HtsAudTypes.h"
 
 namespace HtsAud
 {
+	/** A mono recording in memory (for the offline mix of the recorded layers). */
+	struct Recording
+	{
+		std::vector<float> Mono;
+		int SampleRate = 0;
+		bool Usable() const { return SampleRate > 0 && !Mono.empty(); }
+	};
+
+	/** The recordings the game plays on top of the synthesiser (any may be empty): the four engine loops, the starter loop, the brake puff, the parking valve, the shift click, the beeper, the horn. */
+	struct OfflineRecordings
+	{
+		Recording Loop[4], StarterLoop, Puff, Release, Click, Beeper, Horn;
+	};
+
+	/** A sample voice like the game's audio component: plays a recording once or looped, pitch by resampling (linear), gain ramped over each mix call, the sample voices' low-pass. */
+	class SampleVoice
+	{
+	public:
+		/** Starts R from its beginning (a null or empty recording stays silent). */
+		void Start(const Recording* R, bool bLoop, float Gain, float Pitch);
+		void Stop() { bPlaying = false; }
+		void Set(float Gain, float Pitch, float LowpassHz);
+		/** Only the low-pass (a one-shot keeps the gain and pitch it was started with). */
+		void SetLowpass(float Hz) { LowpassHz = std::isfinite(Hz) ? (Hz < 100.f ? 100.f : (Hz > 20000.f ? 20000.f : Hz)) : 20000.f; }
+		/** Adds Frames stereo frames of this voice into Stereo (interleaved L R). */
+		void MixInto(float* Stereo, int Frames, float SampleRate);
+		bool Playing() const { return bPlaying; }
+
+	private:
+		const Recording* Rec = nullptr;
+		double Pos = 0.0;
+		bool bLoop = false, bPlaying = false;
+		float Gain = 0.f, GainCur = 0.f, Pitch = 1.f, LowpassHz = 20000.f;
+		Svf Lp;
+	};
+
+	/** The 60 s highlight of a truck for the producer's ear: key on, crank and catch, the lumpy idle, the parking valve, pulling away through four gears outside, the cab view climbing in
+	 *  rain, a downshift, the exhaust brake down the hill (outside, on gravel), braking to a stop and the puff, the horn, reverse with the alert, the parking valve and the dryer purge, key off.
+	 *  Rec null: the synthesiser alone; else the recordings play on top as the game plays them. */
+	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec);
+
 	/** Idle to governor in Seconds at a fixed load, the engine alone (exterior). */
 	std::vector<float> RenderSweep(const EngineProfile& P, double Seconds, float SampleRate, float Fuel = 0.7f);
 

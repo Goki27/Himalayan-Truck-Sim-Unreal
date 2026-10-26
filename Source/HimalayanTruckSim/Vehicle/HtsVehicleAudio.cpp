@@ -14,7 +14,11 @@
 #include "HtsTrafficVehicleActor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Sound/SoundWave.h"
 #include "Vehicle/Core/HtsAudOffline.h"
@@ -179,6 +183,16 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	EngineVoice->RegisterComponent();
 	EngineVoice->Start();
 	bReady = true;
+#if !UE_BUILD_SHIPPING
+	{
+		// a recorded editor run cannot type console commands: "audio_stats": true in the drive arguments logs LogStats every 10 s
+		FString Text;
+		TSharedPtr<FJsonObject> Root;
+		if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid())
+			Root->TryGetBoolField(TEXT("audio_stats"), bStatsLog);
+		if (bStatsLog) UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: audio_stats on, a stats line every 10 s"));
+	}
+#endif
 
 	// the weather's lightning: the thunder follows (the logic delays it by the distance)
 	if (UWorld* W = GetWorld())
@@ -380,6 +394,10 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 
 	UpdateTraffic(Dt);
 	LastUpdateMs = static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0));
+#if !UE_BUILD_SHIPPING
+	StatsT += Dt;
+	if (bStatsLog && StatsT >= 10.f) { StatsT = 0.f; LogStats(); }
+#endif
 }
 
 void UHtsVehicleAudio::UpdateTraffic(float Dt)
@@ -480,6 +498,17 @@ void UHtsVehicleAudio::DebugHold(float Rpm, float Load)
 	if (Logic) Logic->Hold(Rpm, Load);
 }
 
+void UHtsVehicleAudio::LogStats() const
+{
+	const HtsAud::AudioOut* O = LastOut();
+	if (!O) { UE_LOG(LogTemp, Warning, TEXT("hts.audio.stats: no sound yet")); return; }
+	UE_LOG(LogTemp, Log, TEXT("hts.audio.stats: game thread %.4f ms a frame, synth %.2f ms per s of audio, synth peak %.2f | running %d rpm %.0f fuel %.2f fire %.2f boost %.2f ebrake %.2f | view %d interior %.2f dist gain %.2f sample lp %.0f Hz | tyres %.2f %.2f %.2f %.2f %.2f skid %.2f wind %.2f rain %.2f rattle %.2f | loops %.2f %.2f %.2f %.2f | traffic voices %d"),
+		LastUpdateMs, SynthMsPerSecond(), EngineVoice ? EngineVoice->LastPeak() : 0.f, O->bEngineRunning ? 1 : 0, O->Synth.Rpm, O->Synth.Fuel, O->Synth.Fire, O->Synth.Boost, O->Synth.EngineBrake,
+		In.View, O->Synth.Interior, O->Synth.DistanceGain, O->SampleLowpassHz,
+		O->Synth.Tyre[0], O->Synth.Tyre[1], O->Synth.Tyre[2], O->Synth.Tyre[3], O->Synth.Tyre[4], O->Synth.Skid, O->Synth.Wind, O->Synth.Rain, O->Synth.Rattle,
+		O->LoopGain[0], O->LoopGain[1], O->LoopGain[2], O->LoopGain[3], Traffic.IsValid() ? Traffic->ActiveVoices() : 0);
+}
+
 namespace
 {
 	UHtsVehicleAudio* PlayerAudio(UWorld* World)
@@ -522,12 +551,14 @@ namespace
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
 		{
 			UHtsVehicleAudio* A = PlayerAudio(World);
-			const HtsAud::AudioOut* O = A ? A->LastOut() : nullptr;
-			if (!O) { UE_LOG(LogTemp, Warning, TEXT("hts.audio.stats: no player truck sound")); return; }
-			UE_LOG(LogTemp, Log, TEXT("hts.audio.stats: game thread %.4f ms a frame, synth %.2f ms per s of audio | rpm %.0f fuel %.2f fire %.2f boost %.2f ebrake %.2f | interior %.2f dist gain %.2f | tyres %.2f %.2f %.2f %.2f %.2f skid %.2f wind %.2f rain %.2f rattle %.2f | loops %.2f %.2f %.2f %.2f"),
-				A->UpdateMs(), A->SynthMsPerSecond(), O->Synth.Rpm, O->Synth.Fuel, O->Synth.Fire, O->Synth.Boost, O->Synth.EngineBrake, O->Synth.Interior, O->Synth.DistanceGain,
-				O->Synth.Tyre[0], O->Synth.Tyre[1], O->Synth.Tyre[2], O->Synth.Tyre[3], O->Synth.Tyre[4], O->Synth.Skid, O->Synth.Wind, O->Synth.Rain, O->Synth.Rattle,
-				O->LoopGain[0], O->LoopGain[1], O->LoopGain[2], O->LoopGain[3]);
+			if (!A) { UE_LOG(LogTemp, Warning, TEXT("hts.audio.stats: no player truck sound")); return; }
+			A->LogStats();
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsAudioStatsLog(TEXT("hts.audio.statslog"), TEXT("hts.audio.statslog <0|1>: the player truck's stats line every 10 s (also \"audio_stats\": true in Data/Generated/ue_drive_args.json)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (UHtsVehicleAudio* A = PlayerAudio(World)) A->bStatsLog = Args.Num() == 0 || FCString::Atoi(*Args[0]) != 0;
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs GHtsAudioRender(TEXT("hts.audio.render"),

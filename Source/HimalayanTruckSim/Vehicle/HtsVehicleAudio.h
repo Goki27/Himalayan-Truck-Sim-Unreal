@@ -103,6 +103,9 @@ public:
 #if !UE_BUILD_SHIPPING
 	/** Debug: hold the engine sound at Rpm and Load (hts.audio.hold); Rpm <= 0 lets go. */
 	void DebugHold(float Rpm, float Load);
+	/** One line of the sound's numbers and costs to the log (hts.audio.stats, and every 10 s when "audio_stats": true is in Data/Generated/ue_drive_args.json or hts.audio.statslog 1). */
+	void LogStats() const;
+	bool bStatsLog = false;
 #endif
 
 private:
@@ -137,6 +140,7 @@ private:
 	float KerbTonnes = 9.f, MaxCargoTonnes = 20.f, AirMaxBar = 8.f;
 	float RetarderLevel = 0.f;
 	float LastUpdateMs = 0.f;
+	float StatsT = 0.f;
 	float LastSampleLowpass = -1.f;
 	// weather
 	float WeatherPushAge = 99.f, WeatherPullT = 0.f;
