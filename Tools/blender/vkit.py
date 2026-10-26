@@ -212,7 +212,7 @@ def wheel_mesh(name, R, W, twin=None, truck=True, q=2):
         for i in range(nl):                                                                           # tread lugs on the shoulders (block pattern)
             a = 2 * math.pi * (i + 0.5) / nl; ca, sa = math.cos(a), math.sin(a)
             for sgn in (-1, 1):
-                m.box(((R - (0.017 if truck else 0.012)) * ca, off + sgn * h * 0.64, (R - (0.017 if truck else 0.012)) * sa), (0.03, h * 0.5, 0.022 if truck else 0.015), rub, 0.004, 1)
+                m.box(((R - (0.017 if truck else 0.0185)) * ca, off + sgn * h * 0.64, (R - (0.017 if truck else 0.0185)) * sa), (0.03, h * 0.5, 0.022 if truck else 0.015), rub, 0.004, 1)
         # rim: a well, a lip, a dished disc, hand holes (rings of bosses), hub, lug nuts
         m.lathe([(R * 0.62, off - h * 0.9), (R * 0.60, off - h * 0.9), (R * 0.58, off - h * 0.70), (R * 0.36, off - h * 0.55), (R * 0.31, off - h * 0.62), (R * 0.31, off + h * 0.6)], (0, 0, 0), paint, seg)
         m.lathe([(R * 0.6, off - h * 0.93), (R * 0.64, off - h * 0.93), (R * 0.64, off - h * 0.84), (R * 0.6, off - h * 0.84)], (0, 0, 0), rim, seg)
