@@ -10,6 +10,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/ObjectKey.h"
 #include "HtsContact.h"
+#include "HtsModelPicker.h"
 #include "HtsRoadLocator.h"
 #include "HtsWorld.h"
 #include "HtsSpawn.h"
@@ -173,6 +174,14 @@ public:
 	/** Game-thread milliseconds of the last traffic tick: the player's body, the core step, the actors and the instances (budget 1.2 ms). */
 	double LastFrameMs() const { return LastFrameMs_; }
 	const Hts::RoadLocator* GetLocator() const { return Locator.Get(); }
+	/** Whether vehicles of this category are spawned at all (ApplyModelAvailability), and which catalogue model a vehicle wears (null: pack mesh). */
+	bool SpawnsCategory(Hts::VehicleCategory Category) const
+	{
+		if (!World.IsValid()) return false;
+		for (const Hts::VehicleType& T : World->Types) if (T.Category == Category && (T.DayWeight > 0.0 || T.NightWeight > 0.0)) return true;
+		return false;
+	}
+	const FHtsCataloguePart* ModelFor(Hts::VehicleCategory Category, int32 VehicleId) const { return PartForCategory(Category, VehicleId); }
 
 	Hts::ContactRule ContactRule;
 
@@ -216,6 +225,8 @@ private:
 	/** A catalogue.json part-mesh vehicle for this category, picked stably per vehicle id (so one simulated vehicle keeps
 	 *  the same mesh for its life); false when the category has no catalogue match yet (falls back to the pack mesh). */
 	const FHtsCataloguePart* PartForCategory(Hts::VehicleCategory Category, int32 VehicleId) const;
+	/** Sets the spawn weight of every vehicle type to 0 that has neither a catalogue model nor a fitting pack mesh (after each TrafficWorld::Init). */
+	void ApplyModelAvailability(Hts::TrafficWorld& InWorld) const;
 
 	/** ObserverPos from the first player's pawn (or its camera, if it has no pawn yet); a no-op without one. */
 	void UpdateObserverFromPlayer();
@@ -250,6 +261,7 @@ private:
 
 	/** Loaded once (LoadGraph) from Data/Vehicles/catalogue.json: the part-mesh vehicles whose id PartForCategory knows about. */
 	TMap<FString, FHtsCataloguePart> CatalogueParts;
+	Hts::ModelPicker Picker;
 	UPROPERTY()
 	TMap<int32, TObjectPtr<AHtsTrafficPartVehicleActor>> TierAPartActors;
 

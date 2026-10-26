@@ -439,10 +439,6 @@ bool FHtsTrafficPauseDuringFillTest::RunTest(const FString& Parameters)
 
 namespace
 {
-	const TArray<FString> GHtsAllPartIds = {
-		TEXT("traffic_car_hatch_a"), TEXT("traffic_car_hatch_b"), TEXT("traffic_car_hatch_c"), TEXT("traffic_car_suv_a"), TEXT("traffic_car_suv_b"), TEXT("traffic_car_suv_c"),
-		TEXT("traffic_car_mpv_a"), TEXT("traffic_car_mpv_b"), TEXT("traffic_van_mini_a"), TEXT("traffic_van_cargo_a"), TEXT("traffic_van_panel_a"), TEXT("traffic_van_panel_b"),
-		TEXT("traffic_van_panel_c"), TEXT("traffic_autorickshaw_a"), TEXT("traffic_bike_sport_a") };
 	// 20 km above the map: the ground snap finds nothing, so the actor stands exactly where DriveTo puts it
 	const FVector GHtsTestSky(0.0, 0.0, 2.0e6);
 
@@ -478,8 +474,8 @@ bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 
-	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadParts(GHtsAllPartIds);
-	TestEqual(TEXT("every traffic vehicle of the catalogue loads"), Parts.Num(), GHtsAllPartIds.Num());
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadTrafficParts();
+	TestTrue(FString::Printf(TEXT("the traffic models of the catalogue load (%d)"), Parts.Num()), Parts.Num() >= 25);
 	for (const TPair<FString, FHtsCataloguePart>& Pair : Parts)
 	{
 		AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, Pair.Value, GHtsTestSky);
@@ -493,9 +489,7 @@ bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
 		}
 
 		// 2. rolling forward 0.5 m in a straight line: every wheel turns about the lateral axis only, top towards the nose, by distance / radius
-		// (one radius per vehicle, the average hub height: AHtsTrafficPartVehicleActor::SetupFromCatalogue)
-		double MeanRadiusCm = 0.0;
-		for (const FVector& Hub : Pair.Value.HubsM) MeanRadiusCm += Hub.Z * 100.0 / FMath::Max(1, Pair.Value.HubsM.Num());
+		// (each wheel by its own radius, its hub height: a road roller's two drums, a truck's front and rear tyres differ)
 		A->DriveTo(GHtsTestSky, 0.0f, 5.0f, 0.05f);
 		A->DriveTo(GHtsTestSky + FVector(25.0, 0.0, 0.0), 0.0f, 5.0f, 0.05f);
 		for (int32 W = 0; W < A->GetWheelCount(); ++W)
@@ -503,7 +497,7 @@ bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
 			FVector Axis;
 			float Angle = 0.0f;
 			A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().ToAxisAndAngle(Axis, Angle);
-			const double Expected = 50.0 / FMath::Max(MeanRadiusCm, 1.0); // two steps of 5 m/s x 0.05 s
+			const double Expected = 50.0 / FMath::Max(Pair.Value.HubsM[W].Z * 100.0, 1.0); // two steps of 5 m/s x 0.05 s
 			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls about the lateral axis (axis %s)"), *Pair.Key, W, *Axis.ToString()), FMath::Abs(Axis.Y) > 0.999);
 			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls forwards by %.3f rad (expected %.3f)"), *Pair.Key, W, Angle * FMath::Sign(Axis.Y), Expected), FMath::IsNearlyEqual(Angle * FMath::Sign(Axis.Y), Expected, 0.01));
 			const double Off = HtsOffAxleCm(A, W);
@@ -750,7 +744,7 @@ bool FHtsTrafficPaintTest::RunTest(const FString& Parameters)
 {
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	if (!TestNotNull(TEXT("editor world"), World)) return false;
-	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadParts(GHtsAllPartIds);
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadTrafficParts();
 	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> Cache;
 	const Hts::PaintRule Rule;
 	bool bHatchAChanged = false;
@@ -797,6 +791,88 @@ bool FHtsTrafficPaintTest::RunTest(const FString& Parameters)
 		if (A2) A2->Destroy();
 	}
 	TestFalse(TEXT("no component: nothing to paint"), HtsTrafficPaint::Apply(nullptr, nullptr, Cache));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficCatalogueMixTest, "Hts.Traffic.TheCatalogueDrivesTheMix", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficCatalogueMixTest::RunTest(const FString& Parameters)
+{
+	// the traffic dresses its vehicles in every traffic entry of the catalogue (role, traffic role, weight), not in a fixed list of ids
+	// (2026-10-26: 12 new models had been added that the traffic never showed). Synthetic catalogues of 0, 1, 6 and 12 entries, a weight of 0,
+	// a missing mesh, a broken entry; then the real one.
+	const auto Entry = [](const FString& Id, const FString& Role, const FString& TrafficRole, double Weight, const FString& Body)
+	{
+		return FString::Printf(TEXT("{\"id\": \"%s\", \"role\": \"%s\", \"traffic_role\": \"%s\", \"traffic_weight\": %.2f, \"body\": \"%s\", ")
+			TEXT("\"art_dir\": \"/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_A/\", \"wheels\": [{\"mesh\": \"Tyre_FL\", \"hub\": [1.18, -0.66, 0.27]}, ")
+			TEXT("{\"mesh\": \"Tyre_FR\", \"hub\": [1.18, 0.66, 0.27]}, {\"mesh\": \"Tyre_RL\", \"hub\": [-1.18, -0.66, 0.27]}, {\"mesh\": \"Tyre_RR\", \"hub\": [-1.18, 0.66, 0.27]}]}"),
+			*Id, *Role, *TrafficRole, Weight, *Body);
+	};
+	const FString GoodBody = TEXT("/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_A/Body");
+	const auto Catalogue = [](const TArray<FString>& Entries) { return FString(TEXT("{\"vehicles\": [")) + FString::Join(Entries, TEXT(", ")) + TEXT("]}"); };
+
+	for (const int32 N : { 0, 1, 6, 12 })
+	{
+		TArray<FString> Entries;
+		for (int32 I = 0; I < N; ++I) Entries.Add(Entry(FString::Printf(TEXT("t%d"), I), TEXT("TrafficCar"), I % 2 ? TEXT("car") : TEXT("suv"), 1.0 + I, GoodBody));
+		const FString Json = Catalogue(Entries);
+		const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadTrafficParts(&Json);
+		TestEqual(*FString::Printf(TEXT("a catalogue of %d traffic entries gives %d models"), N, N), Parts.Num(), N);
+		for (const TPair<FString, FHtsCataloguePart>& P : Parts) TestTrue(*FString::Printf(TEXT("%s keeps its weight"), *P.Key), P.Value.Weight >= 1.0 && P.Value.WheelMeshes.Num() == 4);
+	}
+	{
+		const FString Json = Catalogue({ Entry(TEXT("zero"), TEXT("TwoWheeler"), TEXT("two_wheeler"), 0.0, GoodBody),
+			Entry(TEXT("missing"), TEXT("TrafficCar"), TEXT("car"), 2.0, TEXT("/Game/HtsTestDoesNotExist/Body")),
+			Entry(TEXT("player"), TEXT("PlayerTruck"), TEXT(""), 1.0, GoodBody), // no traffic role: not traffic
+			TEXT("{\"id\": \"broken\", \"traffic_role\": \"car\", \"traffic_weight\": 1}"),
+			Entry(TEXT("ok"), TEXT("TrafficCar"), TEXT("car"), 2.0, GoodBody) });
+		const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadTrafficParts(&Json);
+		TestTrue(TEXT("a model of weight 0 is read (the picker never draws it)"), Parts.Contains(TEXT("zero")));
+		TestFalse(TEXT("a model whose mesh is missing is left out"), Parts.Contains(TEXT("missing")));
+		TestFalse(TEXT("a player truck is no traffic"), Parts.Contains(TEXT("player")));
+		TestFalse(TEXT("a broken entry is left out"), Parts.Contains(TEXT("broken")));
+		TestTrue(TEXT("the good one is in"), Parts.Contains(TEXT("ok")));
+		AddExpectedError(TEXT("did not parse as JSON"), EAutomationExpectedErrorFlags::Contains, 1); // the break case below logs it on purpose
+		const FString Bad = TEXT("{ not json");
+		TestEqual(TEXT("broken JSON gives no models and no crash"), HtsVehicleCatalogue::LoadTrafficParts(&Bad).Num(), 0);
+	}
+
+	// the real catalogue: every model with a weight above 0 can be drawn, its body and wheels load
+	const TMap<FString, FHtsCataloguePart> Real = HtsVehicleCatalogue::LoadTrafficParts();
+	int32 Drawable = 0;
+	for (const TPair<FString, FHtsCataloguePart>& P : Real)
+	{
+		if (P.Value.Weight <= 0.0) continue;
+		++Drawable;
+		TestNotNull(*FString::Printf(TEXT("%s body loads"), *P.Key), P.Value.Body.LoadSynchronous());
+		for (int32 W = 0; W < P.Value.WheelMeshes.Num(); ++W) TestNotNull(*FString::Printf(TEXT("%s wheel %d loads"), *P.Key, W), P.Value.WheelMeshes[W].LoadSynchronous());
+	}
+	AddInfo(FString::Printf(TEXT("real catalogue: %d traffic models, %d with a weight above 0"), Real.Num(), Drawable));
+	TestTrue(TEXT("the real catalogue gives at least 25 drawable traffic models"), Drawable >= 25);
+
+	// the live subsystem: the lorries, buses and the roller are drawn from the catalogue now; two-wheelers (only a weight-0 bike) are not
+	// spawned at all rather than shown as sedans; the sport bike is never drawn
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	FString Error;
+	if (!TestNotNull(TEXT("subsystem"), Sys) || !TestTrue(TEXT("graph loaded"), Sys->LoadGraph(GHtsTestGraphPath, Error))) return false;
+	TestFalse(TEXT("no motorbike is spawned (no model with a weight)"), Sys->SpawnsCategory(Hts::VehicleCategory::Motorbike));
+	TestFalse(TEXT("no scooter is spawned"), Sys->SpawnsCategory(Hts::VehicleCategory::Scooter));
+	TestTrue(TEXT("cars are spawned"), Sys->SpawnsCategory(Hts::VehicleCategory::Hatchback));
+	TMap<FString, int32> Seen;
+	for (const Hts::VehicleCategory C : { Hts::VehicleCategory::Truck, Hts::VehicleCategory::Bus, Hts::VehicleCategory::MiniTruck,
+			 Hts::VehicleCategory::Hatchback, Hts::VehicleCategory::Van, Hts::VehicleCategory::Suv, Hts::VehicleCategory::ThreeWheeler })
+		for (int32 Id = 1; Id <= 400; ++Id)
+			if (const FHtsCataloguePart* P = Sys->ModelFor(C, Id)) ++Seen.FindOrAdd(P->Id);
+	TestTrue(TEXT("a lorry of the new set is drawn"), Seen.Contains(TEXT("traffic_truck_lorry_open_a")) && Seen.Contains(TEXT("traffic_truck_lorry_box_a")));
+	TestTrue(TEXT("the city bus is drawn"), Seen.Contains(TEXT("traffic_bus_city_a")));
+	const FHtsCataloguePart* Roller = Real.Find(TEXT("traffic_roller_road_a"));
+	if (Roller && (Roller->TrafficRole == TEXT("roller") || Roller->TrafficRole == TEXT("tractor")))
+		TestTrue(TEXT("the road roller is drawn as a tractor"), Sys->ModelFor(Hts::VehicleCategory::Tractor, 7) != nullptr && Sys->ModelFor(Hts::VehicleCategory::Tractor, 7)->Id == TEXT("traffic_roller_road_a"));
+	else if (Roller)
+		AddWarning(TEXT("the catalogue marks the road roller traffic_role \"truck\": it is drawn as a rare truck (at truck speed) and the core's road roller has no model; it should say \"roller\""));
+	TestFalse(TEXT("the sport bike is never drawn"), Seen.Contains(TEXT("traffic_bike_sport_a")));
+	AddInfo(FString::Printf(TEXT("%d distinct models drawn for 8 categories x 400 vehicles"), Seen.Num()));
+	Sys->ClearVehicles();
 	return true;
 }
 

@@ -99,15 +99,16 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 
 	if (CatalogueParts.IsEmpty())
 	{
-		CatalogueParts = HtsVehicleCatalogue::LoadParts({
-			TEXT("traffic_car_hatch_a"), TEXT("traffic_car_hatch_b"), TEXT("traffic_car_hatch_c"),
-			TEXT("traffic_car_suv_a"), TEXT("traffic_car_suv_b"), TEXT("traffic_car_suv_c"),
-			TEXT("traffic_car_mpv_a"), TEXT("traffic_car_mpv_b"),
-			TEXT("traffic_van_mini_a"), TEXT("traffic_van_cargo_a"),
-			TEXT("traffic_van_panel_a"), TEXT("traffic_van_panel_b"), TEXT("traffic_van_panel_c"),
-			TEXT("traffic_autorickshaw_a"), TEXT("traffic_bike_sport_a") });
-		UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: catalogue gave %d part-mesh vehicle(s)"), CatalogueParts.Num());
+		// every traffic model of the catalogue, by its role and weight (2026-10-26: a fixed list of ids never showed the 12 models added since)
+		CatalogueParts = HtsVehicleCatalogue::LoadTrafficParts();
+		std::vector<CatalogueModel> Models;
+		for (const TPair<FString, FHtsCataloguePart>& P : CatalogueParts)
+			Models.push_back(CatalogueModel{ TCHAR_TO_UTF8(*P.Key), TCHAR_TO_UTF8(*P.Value.Role), TCHAR_TO_UTF8(*P.Value.TrafficRole), P.Value.Weight });
+		std::sort(Models.begin(), Models.end(), [](const CatalogueModel& A, const CatalogueModel& B) { return A.Id < B.Id; }); // the same picks every run
+		Picker.Build(Models);
+		UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: catalogue gave %d traffic model(s)"), CatalogueParts.Num());
 	}
+	ApplyModelAvailability(*World);
 
 	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: loaded %s (%d roads, %d junctions, %d dead ends)"), *Path, RoadCount(), JunctionCount(), DeadEndCount());
 	return true;
@@ -504,6 +505,7 @@ void UHtsTrafficSubsystem::ClearVehicles()
 	if (!World.IsValid() || !Net.IsValid()) return;
 	World = MakeUnique<TrafficWorld>();
 	World->Init(*Net, WorldParams());
+	ApplyModelAvailability(*World);
 }
 
 void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
@@ -577,35 +579,35 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 
 const FHtsCataloguePart* UHtsTrafficSubsystem::PartForCategory(Hts::VehicleCategory Category, int32 VehicleId) const
 {
-	// stable per vehicle id (not random each call), so one simulated vehicle keeps the same mesh for its whole life. A
-	// repeated id weights the pick cheaply (no cumulative-weight table): "many Altos and Eecos, few Transits" (producer,
-	// 2026-10-24) is the Van pool's 3:2:1:1:1 split below.
-	static const TCHAR* HatchIds[3] = { TEXT("traffic_car_hatch_a"), TEXT("traffic_car_hatch_b"), TEXT("traffic_car_hatch_c") };
-	static const TCHAR* SuvIds[3] = { TEXT("traffic_car_suv_a"), TEXT("traffic_car_suv_b"), TEXT("traffic_car_suv_c") };
-	static const TCHAR* MpvIds[2] = { TEXT("traffic_car_mpv_a"), TEXT("traffic_car_mpv_b") };
-	static const TCHAR* VanIds[8] = {
-		TEXT("traffic_van_mini_a"), TEXT("traffic_van_mini_a"), TEXT("traffic_van_mini_a"),
-		TEXT("traffic_van_cargo_a"), TEXT("traffic_van_cargo_a"),
-		TEXT("traffic_van_panel_a"), TEXT("traffic_van_panel_b"), TEXT("traffic_van_panel_c") };
-	static const TCHAR* ThreeWheelerIds[1] = { TEXT("traffic_autorickshaw_a") };
-	static const TCHAR* BikeIds[1] = { TEXT("traffic_bike_sport_a") };
-
 	if (const FString* Forced = TestPartOverride.Find(VehicleId)) // a test car asked for one model (traffic_test_args.json)
 		if (const FHtsCataloguePart* P = CatalogueParts.Find(*Forced)) return P;
+	// by the catalogue's weights, stable for the vehicle's whole life (Hts::ModelPicker); null: the category has no model, the pack mesh covers it
+	const CatalogueModel* M = Picker.Pick(Category, VehicleId);
+	return M ? CatalogueParts.Find(FString(UTF8_TO_TCHAR(M->Id.c_str()))) : nullptr;
+}
 
-	const TCHAR* Id = nullptr;
-	switch (Category)
+void UHtsTrafficSubsystem::ApplyModelAvailability(Hts::TrafficWorld& InWorld) const
+{
+	// a vehicle with no believable model is not spawned at all rather than shown as something else: the pack has no two-wheeler, no
+	// three-wheeler, no tractor and no van (MeshForCategory would draw a sedan or a campervan), and the only catalogue bike has weight 0
+	// on purpose (maker names in its textures)
+	const auto PackFits = [](VehicleCategory C)
 	{
-	case VehicleCategory::Hatchback: Id = HatchIds[FMath::Abs(VehicleId) % 3]; break;
-	case VehicleCategory::Suv: Id = SuvIds[FMath::Abs(VehicleId) % 3]; break;
-	case VehicleCategory::Mpv: Id = MpvIds[FMath::Abs(VehicleId) % 2]; break;
-	case VehicleCategory::Van: Id = VanIds[FMath::Abs(VehicleId) % 8]; break;
-	case VehicleCategory::ThreeWheeler: Id = ThreeWheelerIds[0]; break;
-	case VehicleCategory::Motorbike:
-	case VehicleCategory::Scooter: Id = BikeIds[0]; break; // only one bike asset today; a scooter rides it too until one of its own lands
-	default: return nullptr; // Pickup, MiniTruck, Bus, Truck, Tanker, Tractor have no catalogue part yet: MeshForCategory's pack fallback covers them
+		switch (C)
+		{
+		case VehicleCategory::Hatchback: case VehicleCategory::Mpv: case VehicleCategory::Suv: case VehicleCategory::Pickup:
+		case VehicleCategory::MiniTruck: case VehicleCategory::Truck: case VehicleCategory::Tanker: case VehicleCategory::Bus: return true;
+		default: return false;
+		}
+	};
+	FString Off;
+	for (VehicleType& T : InWorld.Types)
+	{
+		if (Picker.Has(T.Category) || PackFits(T.Category)) continue;
+		T.DayWeight = T.NightWeight = 0.0;
+		Off += (Off.IsEmpty() ? TEXT("") : TEXT(", ")) + FString(UTF8_TO_TCHAR(T.Name.c_str()));
 	}
-	return CatalogueParts.Find(FString(Id));
+	if (!Off.IsEmpty()) UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: not spawned, no model to show them with: %s"), *Off);
 }
 
 void UHtsTrafficSubsystem::SyncMidFarInstances()

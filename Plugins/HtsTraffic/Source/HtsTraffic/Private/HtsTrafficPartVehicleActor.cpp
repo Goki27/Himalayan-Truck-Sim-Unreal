@@ -98,6 +98,9 @@ void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, cons
 
 	bIsFrontWheel.SetNum(Count);
 	for (int32 I = 0; I < Count; ++I) bIsFrontWheel[I] = (MaxX - HubM[I].X) * 100.0 < 5.0; // within 5 cm of the front-most hub
+	RadiusCm.SetNum(Count);
+	WheelRoll.Init(0.0f, Count);
+	for (int32 I = 0; I < Count; ++I) RadiusCm[I] = HubM[I].Z * 100.0 >= 1.0 ? static_cast<float>(HubM[I].Z * 100.0) : WheelRadiusCm;
 }
 
 void AHtsTrafficPartVehicleActor::DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float InSpeedMs, float DeltaSeconds)
@@ -133,12 +136,15 @@ void AHtsTrafficPartVehicleActor::DriveTo(const FVector& WorldLocationCm, float 
 
 void AHtsTrafficPartVehicleActor::SpinWheels(float DeltaSeconds)
 {
-	RollRadians += (SpeedMs * 100.0f / WheelRadiusCm) * DeltaSeconds;
-	const FQuat Roll(FVector::RightVector, RollRadians); // the lateral (Y) axis: a wheel's real spin axis, given this time instead of guessed
+	RollRadians = FMath::Fmod(RollRadians + (SpeedMs * 100.0f / WheelRadiusCm) * DeltaSeconds, 2.0f * PI); // the average wheel, for the log
 	const FQuat Steer(FVector::UpVector, SteerRadians);
 	for (int32 I = 0; I < WheelPivot.Num(); ++I)
 	{
 		if (!WheelPivot[I]) continue;
+		// each wheel by its own radius, wrapped so a long drive never costs the angle its precision
+		const float R = RadiusCm.IsValidIndex(I) ? RadiusCm[I] : WheelRadiusCm;
+		if (WheelRoll.IsValidIndex(I)) WheelRoll[I] = FMath::Fmod(WheelRoll[I] + (SpeedMs * 100.0f / R) * DeltaSeconds, 2.0f * PI);
+		const FQuat Roll(FVector::RightVector, WheelRoll.IsValidIndex(I) ? WheelRoll[I] : RollRadians); // the lateral (Y) axis: a wheel's real spin axis
 		const bool bFront = bIsFrontWheel.IsValidIndex(I) && bIsFrontWheel[I];
 		WheelPivot[I]->SetRelativeRotation(bFront ? (Steer * Roll) : Roll);
 	}

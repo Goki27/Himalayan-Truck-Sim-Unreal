@@ -73,6 +73,9 @@ private:
 	// measured from the hub positions at setup, not guessed (hub Z is a wheel's own radius: the catalogue's rigging
 	// convention has the wheel touching ground z 0, hub height above it = radius).
 	float WheelRadiusCm = 33.0f;
+	/** Each wheel's own radius (its hub height) and roll angle: a road roller's two drums, a lorry's front and rear tyres differ. */
+	TArray<float> RadiusCm;
+	TArray<float> WheelRoll;
 	float WheelbaseCm = 270.0f;
 	float TrackCm = 150.0f;
 	static constexpr float MaxSteerRadians = 0.61f; // ~35 degrees
