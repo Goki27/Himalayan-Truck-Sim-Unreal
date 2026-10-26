@@ -809,6 +809,7 @@ void UHtsUiSubsystem::SpawnMenuCamera()
 		MenuCamera = World->SpawnActor<ACameraActor>(FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0), FRotator(P.PitchDeg, P.YawDeg, 0.0), FlightParams);
 		if (MenuCamera)
 		{
+			MenuCamera->GetCameraComponent()->bConstrainAspectRatio = false;   // the shot fills the window of any shape: no black bars
 			MenuCamera->GetCameraComponent()->SetFieldOfView(static_cast<float>(FMath::Clamp(Settings.Graphics.Fov, 60.0, 110.0)));
 			Player->SetViewTargetWithBlend(MenuCamera, 0.f);
 			if (Root.IsValid()) Root->SetCurtain(1.f);
@@ -824,7 +825,8 @@ void UHtsUiSubsystem::SpawnMenuCamera()
 	MenuCamera = World->SpawnActor<ACameraActor>(MenuCameraBase, Heading, Params);
 	if (MenuCamera)
 	{
-		MenuCamera->GetCameraComponent()->SetFieldOfView(static_cast<float>(FMath::Clamp(Settings.Graphics.Fov, 60.0, 110.0)));
+		MenuCamera->GetCameraComponent()->bConstrainAspectRatio = false;   // the shot fills the window of any shape: no black bars
+			MenuCamera->GetCameraComponent()->SetFieldOfView(static_cast<float>(FMath::Clamp(Settings.Graphics.Fov, 60.0, 110.0)));
 		Player->SetViewTargetWithBlend(MenuCamera, 0.f);
 	}
 }

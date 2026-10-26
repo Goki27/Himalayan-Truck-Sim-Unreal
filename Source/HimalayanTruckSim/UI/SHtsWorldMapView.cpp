@@ -139,7 +139,7 @@ namespace
 			if (Edge.A > 0.f)
 			{
 				P.RemoveAt(0);
-				P.Add(P[0]);
+				{ const FVector2f First = P[0]; P.Add(First); }   // a copy: UE refuses to add an element of the same array
 				Lines(P, Edge, EdgeThickness, Layer + 1);   // the ring on the layer above the disc
 			}
 		}
@@ -544,7 +544,7 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		}
 		const bool bIndia = Ring.Neighbour < 0;
 		P.Fill(Pts, Cache[static_cast<int32>(Lv)], bIndia ? MapLand : MapNeighbourLand, bIndia ? LayerLand : LayerNeighbour);
-		if (Pts.Num() > 0) Pts.Add(Pts[0]);
+		if (Pts.Num() > 0) { const FVector2f First = Pts[0]; Pts.Add(First); }   // a copy: UE refuses to add an element of the same array
 		if (bIndia)
 		{
 			P.Lines(Pts, MapAlpha(MapCoast, 0.18f), 5.f, LayerCoast);
