@@ -305,6 +305,8 @@ HTS_TEST(EnvState_LookFollowsTheLight)
 	HTS_CHECK(N.SunElevDeg > 80.0);
 	HTS_CHECK(N.SunLux > 85000.0 && N.SkyLux > 8000.0);
 	HTS_CHECK(N.SceneLux > 90000.0);
+	HTS_CHECK(N.SunTopLux > 120000.0 && N.SunTopLux <= 127500.0);   // the engine sun light before the air: the solar constant in lux, less the cloud that is there
+	HTS_CHECK(N.SunTopLux > N.SunLux);
 	HTS_CHECK_NEAR(N.SuggestedEV100, std::log2(N.SceneLux / 2.5), 0.01);
 	HTS_CHECK(N.SuggestedEV100 > 14.5 && N.SuggestedEV100 < 16.5);
 	HTS_CHECK(N.ExposureMinEV < N.SuggestedEV100 && N.SuggestedEV100 < N.ExposureMaxEV);

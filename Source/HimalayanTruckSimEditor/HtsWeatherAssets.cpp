@@ -1,0 +1,368 @@
+#include "HtsWeatherAssets.h"
+
+#include "AssetToolsModule.h"
+#include "Factories/MaterialFactoryNew.h"
+#include "Factories/MaterialFunctionFactoryNew.h"
+#include "Factories/MaterialParameterCollectionFactoryNew.h"
+#include "FileHelpers.h"
+#include "HAL/IConsoleManager.h"
+#include "IAssetTools.h"
+#include "MaterialEditingLibrary.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionSceneTexture.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTime.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
+#include "Materials/MaterialExpressionViewProperty.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialFunction.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "UObject/Package.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogHtsWeatherAssets, Log, All);
+
+namespace
+{
+	const TCHAR* const Folder = TEXT("/Game/HimalayanTruckSim/Materials/Weather");
+
+	// ---- the full-screen weather material -------------------------------------------------------------------------------------------------------
+	// Inputs (all from the collection or the view): Color the scene colour after the tone mapper, Depth the scene depth in cm (the sky is far), UV the screen position 0..1, ViewSize, Time, Rain, Snow, Stars,
+	// Flash (lightning), WindX / WindY. Rain and snow are drawn in three layers at 8, 28 and 98 m (rain) and 6, 24 and 96 m (snow), each only where the scene is farther than its layer, so a streak never
+	// shows in front of a near wall; the stars only where the depth says sky. Written to be cheap: no texture reads, three short loops.
+	const TCHAR* const PostProcessCode = TEXT(R"HLSL(
+float3 col = Color.rgb;
+float d = Depth.x;
+float2 res = ViewSize.xy;
+float aspect = res.x / max(res.y, 1.0);
+float t = Time.x;
+float skyMask = step(4000000.0, d);
+
+// rain streaks
+float rainAmt = 0.0;
+float lean = clamp((WindX.x - WindY.x * 0.3) * 0.02, -0.35, 0.35) + 0.04;
+for (int L = 0; L < 3; L++)
+{
+	float layerD = 800.0 * pow(3.5, (float)L);
+	float inFront = saturate((d - layerD) / (layerD * 0.25));
+	float2 g = float2(UV.x * aspect * (70.0 + 55.0 * L), UV.y * (9.0 + 5.0 * L));
+	g.x += g.y * lean * 0.6;
+	g.y += t * (9.0 + 3.0 * L) + L * 17.0;
+	float2 cell = floor(g);
+	float2 f = frac(g);
+	float h = frac(sin(dot(cell, float2(12.9898, 78.233)) + L * 7.1) * 43758.5453);
+	float on = step(h, Rain.x * (0.55 - 0.12 * L));
+	float x0 = 0.25 + 0.5 * frac(h * 91.7);
+	float w = 0.05 + 0.03 * L;
+	float streak = saturate(1.0 - abs(f.x - x0) / w) * smoothstep(0.0, 0.25, f.y) * (1.0 - smoothstep(0.55, 1.0, f.y));
+	rainAmt += on * streak * inFront * (0.9 - 0.2 * L);
+}
+col = lerp(col, col + float3(0.50, 0.55, 0.62), saturate(rainAmt) * 0.45);
+
+// snow flakes
+float snowAmt = 0.0;
+for (int S = 0; S < 3; S++)
+{
+	float layerD = 600.0 * pow(4.0, (float)S);
+	float inFront = saturate((d - layerD) / (layerD * 0.25));
+	float scale = 28.0 + 26.0 * S;
+	float2 g = float2(UV.x * aspect * scale, UV.y * scale);
+	g.y += t * (1.2 + 0.4 * S) * 3.0;
+	g.x += sin(t * 0.7 + g.y * 0.3 + S) * 0.5 + t * WindX.x * 0.2;
+	float2 cell = floor(g);
+	float2 f = frac(g) - 0.5;
+	float h = frac(sin(dot(cell, float2(39.346, 11.135)) + S * 3.7) * 43758.5453);
+	float on = step(h, Snow.x * 0.5);
+	float2 off = (float2(frac(h * 13.1), frac(h * 71.3)) - 0.5) * 0.5;
+	float flake = saturate(1.0 - length(f - off) * (5.0 - S));
+	snowAmt += on * flake * flake * inFront;
+}
+col = lerp(col, float3(0.95, 0.97, 1.0), saturate(snowAmt) * 0.8);
+
+// stars: the view direction of the pixel, a cell hash on the sphere, a few bright ones
+if (Stars.x > 0.003)
+{
+	float2 ndc = float2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
+	float3 vdir = float3(ndc.x / ResolvedView.ViewToClip[0][0], ndc.y / ResolvedView.ViewToClip[1][1], 1.0);
+	float3 wdir = normalize(mul(float4(vdir, 0.0), ResolvedView.ViewToTranslatedWorld).xyz);
+	float3 p = wdir * 160.0;
+	float3 ip = floor(p);
+	float3 fp = frac(p) - 0.5;
+	float h = frac(sin(dot(ip, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+	float3 off = (float3(frac(h * 17.13), frac(h * 57.7), frac(h * 113.9)) - 0.5) * 0.6;
+	float dist = length(fp - off);
+	float present = step(0.975, h);
+	float mag = frac(h * 311.7);
+	float tw = 0.75 + 0.25 * sin(t * (2.0 + mag * 3.0) + h * 40.0);
+	float star = present * saturate(1.0 - dist * 7.0) * (0.15 + mag * mag * 1.6) * tw;
+	col += float3(0.85, 0.90, 1.0) * star * skyMask * Stars.x * step(-0.02, wdir.z);
+}
+
+// lightning flash: the whole picture lifts, the sky most
+col += float3(0.75, 0.82, 1.0) * Flash.x * 0.45 * (0.35 + 0.65 * skyMask);
+return col;
+)HLSL");
+
+	// ---- the surface material function ----------------------------------------------------------------------------------------------------------
+	// Inputs: BaseColor, Roughness, WP (absolute world position, cm), N (vertex normal), the collection's vectors by altitude band (8 bands of 500 m: Wet, Puddle, Snow depth in m, Ice) and AltScale.
+	// Returns the new base colour in rgb and the new roughness in a. The wet film darkens and smooths, a puddle is a dark mirror with a noisy edge, snow covers up-facing ground by its depth, ice is smooth and cold.
+	const TCHAR* const SurfaceCode = TEXT(R"HLSL(
+float alt = clamp(WP.z * 0.01 * AltScale.x, 0.0, 3499.0);
+float x = alt / 500.0;
+int i = (int)floor(x);
+int j = min(i + 1, 7);
+float tt = x - (float)i;
+float wetB[8] = { WetLow.x, WetLow.y, WetLow.z, WetLow.w, WetHigh.x, WetHigh.y, WetHigh.z, WetHigh.w };
+float pudB[8] = { PuddleLow.x, PuddleLow.y, PuddleLow.z, PuddleLow.w, PuddleHigh.x, PuddleHigh.y, PuddleHigh.z, PuddleHigh.w };
+float snoB[8] = { SnowLow.x, SnowLow.y, SnowLow.z, SnowLow.w, SnowHigh.x, SnowHigh.y, SnowHigh.z, SnowHigh.w };
+float iceB[8] = { IceLow.x, IceLow.y, IceLow.z, IceLow.w, IceHigh.x, IceHigh.y, IceHigh.z, IceHigh.w };
+float W = lerp(wetB[i], wetB[j], tt);
+float P = lerp(pudB[i], pudB[j], tt);
+float S = lerp(snoB[i], snoB[j], tt);
+float I = lerp(iceB[i], iceB[j], tt);
+
+float2 q = WP.xy * 0.01;
+float2 ip = floor(q * 0.35); float2 fp = frac(q * 0.35); fp = fp * fp * (3.0 - 2.0 * fp);
+float a0 = frac(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);
+float b0 = frac(sin(dot(ip + float2(1, 0), float2(127.1, 311.7))) * 43758.5453);
+float c0 = frac(sin(dot(ip + float2(0, 1), float2(127.1, 311.7))) * 43758.5453);
+float d0 = frac(sin(dot(ip + float2(1, 1), float2(127.1, 311.7))) * 43758.5453);
+float n1 = lerp(lerp(a0, b0, fp.x), lerp(c0, d0, fp.x), fp.y);
+float2 ip2 = floor(q * 1.9); float2 fp2 = frac(q * 1.9); fp2 = fp2 * fp2 * (3.0 - 2.0 * fp2);
+float a1 = frac(sin(dot(ip2, float2(269.5, 183.3))) * 43758.5453);
+float b1 = frac(sin(dot(ip2 + float2(1, 0), float2(269.5, 183.3))) * 43758.5453);
+float c1 = frac(sin(dot(ip2 + float2(0, 1), float2(269.5, 183.3))) * 43758.5453);
+float d1 = frac(sin(dot(ip2 + float2(1, 1), float2(269.5, 183.3))) * 43758.5453);
+float n2 = lerp(lerp(a1, b1, fp2.x), lerp(c1, d1, fp2.x), fp2.y);
+float n = 0.65 * n1 + 0.35 * n2;
+
+float3 base = BaseColor.rgb;
+float rough = Roughness.x;
+
+// wet film
+base *= lerp(1.0, 0.62, saturate(W));
+rough = lerp(rough, rough * 0.45, saturate(W));
+// puddles: where the noise is low and the ground lies flat
+float flatness = smoothstep(0.90, 0.985, N.z);
+float pm = saturate((P * 1.15 - n) * 6.0) * flatness;
+base *= lerp(1.0, 0.45, pm);
+rough = lerp(rough, 0.03, pm);
+// black ice: smooth and cold
+float im = saturate(I) * flatness;
+base = lerp(base, base * float3(0.82, 0.88, 0.98), im);
+rough = lerp(rough, 0.12, im);
+// snow: its depth covers the ground, up-facing first, the noise breaks the thin edge
+float up = smoothstep(0.35, 0.8, N.z);
+float cover = saturate((S * 40.0 - (1.0 - n) * 0.8)) * up;
+cover = saturate(cover * 1.4);
+base = lerp(base, float3(0.86, 0.88, 0.92), cover);
+rough = lerp(rough, 0.78, cover);
+return float4(base, saturate(rough));
+)HLSL");
+
+	template <class T>
+	T* MakeOrLoad(IAssetTools& Tools, const FString& Name, UFactory* Factory, bool bRebuild, bool& bOutExisted)
+	{
+		const FString Path = FString(Folder) / Name;
+		T* Existing = LoadObject<T>(nullptr, *(Path + TEXT(".") + Name));
+		bOutExisted = Existing != nullptr;
+		if (Existing && !bRebuild) return Existing;
+		if (Existing) return Existing;
+		return Cast<T>(Tools.CreateAsset(Name, Folder, T::StaticClass(), Factory));
+	}
+
+	void Save(UObject* Asset)
+	{
+		if (!Asset) return;
+		Asset->MarkPackageDirty();
+		FEditorFileUtils::PromptForCheckoutAndSave({ Asset->GetOutermost() }, false, false);
+	}
+
+	template <class T>
+	T* Make(UMaterial* M, int32 X, int32 Y)
+	{
+		return Cast<T>(UMaterialEditingLibrary::CreateMaterialExpression(M, T::StaticClass(), X, Y));
+	}
+
+	template <class T>
+	T* MakeIn(UMaterialFunction* F, int32 X, int32 Y)
+	{
+		return Cast<T>(UMaterialEditingLibrary::CreateMaterialExpressionInFunction(F, T::StaticClass(), X, Y));
+	}
+
+	UMaterialExpressionCollectionParameter* Param(UMaterial* M, UMaterialFunction* F, UMaterialParameterCollection* C, const TCHAR* Name, int32 X, int32 Y)
+	{
+		UMaterialExpressionCollectionParameter* P = M ? Make<UMaterialExpressionCollectionParameter>(M, X, Y) : MakeIn<UMaterialExpressionCollectionParameter>(F, X, Y);
+		P->Collection = C;
+		P->ParameterName = FName(Name);
+		P->ParameterId = C->GetParameterId(P->ParameterName);
+		return P;
+	}
+
+	void SetCustomInputs(UMaterialExpressionCustom* C, const TArray<FName>& Names)
+	{
+		C->Inputs.Reset();
+		for (const FName& N : Names)
+		{
+			FCustomInput In;
+			In.InputName = N;
+			C->Inputs.Add(In);
+		}
+	}
+
+	void FillCollection(UMaterialParameterCollection* C)
+	{
+		C->ScalarParameters.Reset();
+		C->VectorParameters.Reset();
+		auto S = [&](const TCHAR* Name, float Default) { FCollectionScalarParameter P; P.ParameterName = FName(Name); P.DefaultValue = Default; C->ScalarParameters.Add(P); };
+		auto V = [&](const TCHAR* Name, FLinearColor Default) { FCollectionVectorParameter P; P.ParameterName = FName(Name); P.DefaultValue = Default; C->VectorParameters.Add(P); };
+		S(TEXT("Wetness"), 0.f); S(TEXT("Puddle"), 0.f); S(TEXT("SnowCover"), 0.f); S(TEXT("Ice"), 0.f);
+		S(TEXT("Rain01"), 0.f); S(TEXT("Snow01"), 0.f); S(TEXT("Darkness"), 0.f); S(TEXT("StarVisibility"), 0.f); S(TEXT("Lightning"), 0.f);
+		S(TEXT("FogAmount"), 0.f); S(TEXT("WindSpeed"), 0.f); S(TEXT("WindDirX"), 1.f); S(TEXT("WindDirY"), 0.f); S(TEXT("MoonPhase"), 0.f);
+		S(TEXT("CameraAltitudeM"), 1000.f); S(TEXT("AltitudeScale"), 10.f); S(TEXT("RoadTemperatureC"), 15.f); S(TEXT("SnowLineAltM"), 9000.f);
+		V(TEXT("WindDir"), FLinearColor(1, 0, 0, 0)); V(TEXT("SunDir"), FLinearColor(0, 0, 1, 45)); V(TEXT("MoonDir"), FLinearColor(0, 0, -1, 0));
+		V(TEXT("WetLow"), FLinearColor::Black); V(TEXT("WetHigh"), FLinearColor::Black);
+		V(TEXT("PuddleLow"), FLinearColor::Black); V(TEXT("PuddleHigh"), FLinearColor::Black);
+		V(TEXT("SnowLow"), FLinearColor::Black); V(TEXT("SnowHigh"), FLinearColor::Black);
+		V(TEXT("IceLow"), FLinearColor::Black); V(TEXT("IceHigh"), FLinearColor::Black);
+	}
+
+	void BuildPostProcess(UMaterial* M, UMaterialParameterCollection* C)
+	{
+		UMaterialEditingLibrary::DeleteAllMaterialExpressions(M);
+		M->MaterialDomain = MD_PostProcess;
+		M->BlendableLocation = BL_SceneColorAfterTonemapping;
+
+		UMaterialExpressionSceneTexture* Color = Make<UMaterialExpressionSceneTexture>(M, -1400, -300);
+		Color->SceneTextureId = PPI_PostProcessInput0;
+		UMaterialExpressionSceneTexture* Depth = Make<UMaterialExpressionSceneTexture>(M, -1400, -100);
+		Depth->SceneTextureId = PPI_SceneDepth;
+		UMaterialExpressionTextureCoordinate* UV = Make<UMaterialExpressionTextureCoordinate>(M, -1400, 100);
+		UMaterialExpressionViewProperty* Size = Make<UMaterialExpressionViewProperty>(M, -1400, 250);
+		Size->Property = MEVP_ViewSize;
+		UMaterialExpressionTime* Time = Make<UMaterialExpressionTime>(M, -1400, 400);
+
+		UMaterialExpressionCustom* Code = Make<UMaterialExpressionCustom>(M, -600, 0);
+		Code->Description = TEXT("HtsWeather");
+		Code->OutputType = CMOT_Float3;
+		Code->Code = PostProcessCode;
+		SetCustomInputs(Code, { TEXT("Color"), TEXT("Depth"), TEXT("UV"), TEXT("ViewSize"), TEXT("Time"), TEXT("Rain"), TEXT("Snow"), TEXT("Stars"), TEXT("Flash"), TEXT("WindX"), TEXT("WindY") });
+		Code->Inputs[0].Input.Connect(0, Color);
+		Code->Inputs[1].Input.Connect(0, Depth);
+		Code->Inputs[2].Input.Connect(0, UV);
+		Code->Inputs[3].Input.Connect(0, Size);
+		Code->Inputs[4].Input.Connect(0, Time);
+		const TCHAR* Names[] = { TEXT("Rain01"), TEXT("Snow01"), TEXT("StarVisibility"), TEXT("Lightning"), TEXT("WindDirX"), TEXT("WindDirY") };
+		for (int32 K = 0; K < 6; ++K) Code->Inputs[5 + K].Input.Connect(0, Param(M, nullptr, C, Names[K], -1000, 600 + 120 * K));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Code, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::RecompileMaterial(M);
+	}
+
+	void BuildSurface(UMaterialFunction* F, UMaterialParameterCollection* C)
+	{
+		UMaterialEditingLibrary::DeleteAllMaterialExpressionsInFunction(F);
+		F->Description = TEXT("Rain, puddles, snow and black ice for a road, ground or rock material, from MPC_HTS_Weather. Feed it the material's base colour and roughness; plug the outputs back in.");
+		F->bExposeToLibrary = true;
+		F->LibraryCategoriesText.Add(FText::FromString(TEXT("Hts")));
+
+		auto In = [&](const TCHAR* Name, EFunctionInputType Type, int32 Y, int32 Priority) {
+			UMaterialExpressionFunctionInput* E = MakeIn<UMaterialExpressionFunctionInput>(F, -1400, Y);
+			E->InputName = FName(Name);
+			E->InputType = Type;
+			E->SortPriority = Priority;
+			E->bUsePreviewValueAsDefault = true;
+			return E;
+		};
+		UMaterialExpressionFunctionInput* BaseIn = In(TEXT("BaseColor"), FunctionInput_Vector3, 0, 0);
+		BaseIn->PreviewValue = FVector4f(0.2f, 0.2f, 0.2f, 1.f);
+		UMaterialExpressionFunctionInput* RoughIn = In(TEXT("Roughness"), FunctionInput_Scalar, 140, 1);
+		RoughIn->PreviewValue = FVector4f(0.7f, 0.f, 0.f, 1.f);
+		UMaterialExpressionWorldPosition* WP = MakeIn<UMaterialExpressionWorldPosition>(F, -1400, 280);
+		WP->WorldPositionShaderOffset = WPT_Default;   // absolute world position
+		UMaterialExpressionVertexNormalWS* Normal = MakeIn<UMaterialExpressionVertexNormalWS>(F, -1400, 400);
+
+		UMaterialExpressionCustom* Code = MakeIn<UMaterialExpressionCustom>(F, -600, 0);
+		Code->Description = TEXT("HtsSurfaceWeather");
+		Code->OutputType = CMOT_Float4;
+		Code->Code = SurfaceCode;
+		SetCustomInputs(Code, { TEXT("BaseColor"), TEXT("Roughness"), TEXT("WP"), TEXT("N"), TEXT("AltScale"), TEXT("WetLow"), TEXT("WetHigh"), TEXT("PuddleLow"), TEXT("PuddleHigh"), TEXT("SnowLow"), TEXT("SnowHigh"), TEXT("IceLow"), TEXT("IceHigh") });
+		Code->Inputs[0].Input.Connect(0, BaseIn);
+		Code->Inputs[1].Input.Connect(0, RoughIn);
+		Code->Inputs[2].Input.Connect(0, WP);
+		Code->Inputs[3].Input.Connect(0, Normal);
+		const TCHAR* Names[] = { TEXT("AltitudeScale"), TEXT("WetLow"), TEXT("WetHigh"), TEXT("PuddleLow"), TEXT("PuddleHigh"), TEXT("SnowLow"), TEXT("SnowHigh"), TEXT("IceLow"), TEXT("IceHigh") };
+		for (int32 K = 0; K < 9; ++K) Code->Inputs[4 + K].Input.Connect(0, Param(nullptr, F, C, Names[K], -1000, 520 + 110 * K));
+
+		UMaterialExpressionFunctionOutput* BaseOut = MakeIn<UMaterialExpressionFunctionOutput>(F, 0, 0);
+		BaseOut->OutputName = TEXT("BaseColor");
+		BaseOut->SortPriority = 0;
+		UMaterialExpressionFunctionOutput* RoughOut = MakeIn<UMaterialExpressionFunctionOutput>(F, 0, 160);
+		RoughOut->OutputName = TEXT("Roughness");
+		RoughOut->SortPriority = 1;
+		// the custom node returns float4 (rgb = colour, a = roughness): masks pick them apart
+		UMaterialExpressionComponentMask* Rgb = MakeIn<UMaterialExpressionComponentMask>(F, -300, 0);
+		Rgb->Input.Connect(0, Code);
+		Rgb->R = Rgb->G = Rgb->B = true;
+		Rgb->A = false;
+		UMaterialExpressionComponentMask* Alpha = MakeIn<UMaterialExpressionComponentMask>(F, -300, 160);
+		Alpha->Input.Connect(0, Code);
+		Alpha->R = Alpha->G = Alpha->B = false;
+		Alpha->A = true;
+		BaseOut->A.Connect(0, Rgb);
+		RoughOut->A.Connect(0, Alpha);
+		UMaterialEditingLibrary::UpdateMaterialFunction(F, nullptr);
+	}
+}
+
+FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild)
+{
+	FString Report;
+	FAssetToolsModule& Module = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	IAssetTools& Tools = Module.Get();
+
+	bool bExisted = false;
+	UMaterialParameterCollection* Mpc = MakeOrLoad<UMaterialParameterCollection>(Tools, TEXT("MPC_HTS_Weather"), NewObject<UMaterialParameterCollectionFactoryNew>(), bRebuild, bExisted);
+	if (!Mpc)
+	{
+		Report += TEXT("FAILED: the material parameter collection could not be created\n");
+		return Report;
+	}
+	if (!bExisted || bRebuild)
+	{
+		FillCollection(Mpc);
+		Save(Mpc);
+		Report += bExisted ? TEXT("rebuilt MPC_HTS_Weather\n") : TEXT("created MPC_HTS_Weather\n");
+	}
+	else Report += TEXT("kept MPC_HTS_Weather\n");
+
+	UMaterial* Pp = MakeOrLoad<UMaterial>(Tools, TEXT("M_HTS_PP_Weather"), NewObject<UMaterialFactoryNew>(), bRebuild, bExisted);
+	if (Pp && (!bExisted || bRebuild))
+	{
+		BuildPostProcess(Pp, Mpc);
+		Save(Pp);
+		Report += bExisted ? TEXT("rebuilt M_HTS_PP_Weather\n") : TEXT("created M_HTS_PP_Weather\n");
+	}
+	else Report += Pp ? TEXT("kept M_HTS_PP_Weather\n") : TEXT("FAILED: M_HTS_PP_Weather\n");
+
+	UMaterialFunction* Mf = MakeOrLoad<UMaterialFunction>(Tools, TEXT("MF_HTS_WeatherSurface"), NewObject<UMaterialFunctionFactoryNew>(), bRebuild, bExisted);
+	if (Mf && (!bExisted || bRebuild))
+	{
+		BuildSurface(Mf, Mpc);
+		Save(Mf);
+		Report += bExisted ? TEXT("rebuilt MF_HTS_WeatherSurface\n") : TEXT("created MF_HTS_WeatherSurface\n");
+	}
+	else Report += Mf ? TEXT("kept MF_HTS_WeatherSurface\n") : TEXT("FAILED: MF_HTS_WeatherSurface\n");
+
+	UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), *Report);
+	return Report;
+}
+
+namespace
+{
+	FAutoConsoleCommand GBuildAssets(TEXT("hts.wx.buildassets"), TEXT("hts.wx.buildassets [rebuild]: create (or rebuild) the weather collection, the weather post-process material and the road surface function under /Game/HimalayanTruckSim/Materials/Weather"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) { UHtsWeatherAssets::BuildWeatherAssets(Args.Num() > 0 && Args[0].Equals(TEXT("rebuild"), ESearchCase::IgnoreCase)); }));
+}

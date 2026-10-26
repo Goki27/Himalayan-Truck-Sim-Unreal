@@ -608,6 +608,7 @@ namespace HtsEnv
 		L.SunAzDeg = Cur.S.AzDeg;
 		L.SunLux = FullSun * (1.0 - 0.97 * Atten) * (1.0 - 0.5 * S.FogAmount01);
 		L.SunKelvin = SunColourKelvin(Cur.S.ElevDeg);
+		L.SunTopLux = 127500.0 * (1.0 - 0.97 * Atten) * (1.0 - 0.5 * S.FogAmount01);
 		L.SkyLux = Lerp(ClearSky, OvercastSky, Atten) * (1.0 - 0.4 * S.FogAmount01);
 
 		L.MoonElevDeg = Cur.M.ElevDeg;
@@ -632,7 +633,8 @@ namespace HtsEnv
 		L.SnowfallMmH = S.SnowfallMmH;
 		L.Rain01 = Clamp01(S.RainMmH / 25.0);
 		L.Snow01 = Clamp01(S.SnowfallMmH / 2.5);
-		L.FogExtinctionPerM = S.ExtinctionPerM;
+		L.HazeExtinctionPerM = ExtinctionFromVisibility(Cur.C.HazeVisibilityKm * 1000.0);
+		L.FogExtinctionPerM = std::max(0.0, S.ExtinctionPerM - L.HazeExtinctionPerM);
 		L.FogAmount01 = S.FogAmount01;
 		L.VisibilityM = S.VisibilityM;
 		L.Lightning01 = S.Lightning01;

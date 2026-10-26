@@ -7,7 +7,7 @@
 //     The physics thread never reads the World;
 //   * the sky actor calls MakeLook() for the camera and drives the sun, moon, clouds, fog, rain and exposure from it.
 //
-// Surface model (Docs/DECISIONS.md, 2026-10-27): per altitude band of 500 m the wet film W follows dW/dt = kWet R (1 - W) - kDry (1 - R) W (R the rain intensity 0..1, kDry set by sun, heat, wind and
+// Surface model (Docs/DECISIONS.md, 2026-10-26): per altitude band of 500 m the wet film W follows dW/dt = kWet R (1 - W) - kDry (1 - R) W (R the rain intensity 0..1, kDry set by sun, heat, wind and
 // humidity), solved exactly per step so any step size is stable; puddles, snow depth (degree-day melt) and black ice follow the same pattern. The grip multiplier is the same 35 % wet loss as
 // HtsVeh::WetMu, then snow (mu 0.25) and ice (mu 0.10) of the surface table.
 #pragma once
@@ -88,7 +88,8 @@ namespace HtsEnv
 	/** Everything a sky actor needs to look right at the camera. */
 	struct Look
 	{
-		double SunElevDeg = 0.0, SunAzDeg = 0.0, SunLux = 0.0, SunKelvin = 5800.0;     // lux is on a surface facing the sun, after the clouds
+		double SunElevDeg = 0.0, SunAzDeg = 0.0, SunLux = 0.0, SunKelvin = 5800.0;     // lux is on a surface facing the sun, after the air and the clouds
+		double SunTopLux = 127500.0;        // the same before the air: what the atmosphere sun light of the engine is set to (the sky atmosphere does the air); after the clouds
 		double MoonElevDeg = 0.0, MoonAzDeg = 0.0, MoonLux = 0.0, MoonIlluminated = 0.0, MoonPhase = 0.0;
 		double SkyLux = 0.0;                // light of the sky dome on the ground, after the clouds (overcast light included)
 		double SceneLux = 0.0;              // all light on a flat horizontal surface: for the exposure
@@ -97,7 +98,8 @@ namespace HtsEnv
 		double CloudImmersion01 = 0.0;      // the camera is inside the cloud
 		double Rain01 = 0.0, Snow01 = 0.0;  // 0..1 of the Niagara particle rate (rain: 25 mm/h and more is 1)
 		double RainMmH = 0.0, SnowfallMmH = 0.0;
-		double FogExtinctionPerM = 0.0;     // for the exponential height fog at the camera
+		double FogExtinctionPerM = 0.0;     // fog, rain, snow and cloud extinction at the camera without the clear-air haze: for the exponential height fog (the sky atmosphere does the haze)
+		double HazeExtinctionPerM = 0.0;    // the clear-air haze of the month: sets the aerial perspective
 		double FogAmount01 = 0.0;
 		double VisibilityM = 25000.0;
 		double Lightning01 = 0.0;
