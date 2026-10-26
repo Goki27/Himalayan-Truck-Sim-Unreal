@@ -498,7 +498,7 @@ namespace
 			Spec.Set("bTurbo", Jv::Boolean(Ce.count("turbo") ? Ce.at("turbo") == "1" : false));
 			Spec.Set("IdleRpm", Jv::Real(Num(Us, "idleRpm"))); Spec.Set("PeakTorqueRpm", Jv::Real(Num(Us, "peakTorqueRpm"))); Spec.Set("RatedRpm", Jv::Real(Num(Us, "ratedRpm"))); Spec.Set("RedlineRpm", Jv::Real(Num(Us, "redlineRpm")));
 			Spec.Set("IdleTorqueFraction", Jv::Real(Num(Us, "idleTorqueFraction"))); Spec.Set("FrictionTorqueFraction", Jv::Real(Num(Us, "frictionTorqueFraction"))); Spec.Set("RevUpTime", Jv::Real(Num(Us, "revUpTime")));
-			Spec.Set("TurboLag", Jv::Real(Num(Us, "turboLag"))); Spec.Set("TurboOffTorque", Jv::Real(Num(Us, "turboOffTorque")));
+			Spec.Set("TurboLag", Jv::Real(Num(Us, "turboLag"))); Spec.Set("TurboOffTorque", Jv::Real(0.4));      // not the Unity truck's 0.65: a turbo diesel without boost gives 0.35-0.45 of its peak torque (Docs/Research/TRUCK_PHYSICS_REFERENCE.md)
 			Spec.Set("GearRatios", GearJ(Us.List.at("gearRatios"))); Spec.Set("ReverseRatio", Jv::Real(Num(Us, "reverseRatio")));
 			Spec.Set("FinalDrive", Jv::Real(Num(Us, "finalDrive"))); Spec.Set("DrivetrainEfficiency", Jv::Real(Num(Us, "drivetrainEfficiency"))); Spec.Set("ShiftTime", Jv::Real(Num(Us, "shiftTime")));
 			Spec.Set("UpshiftRpm", Jv::Real(Num(Us, "upshiftRpm"))); Spec.Set("UpshiftRpmLight", Jv::Real(Num(Us, "upshiftRpmLight"))); Spec.Set("DownshiftRpm", Jv::Real(Num(Us, "downshiftRpm"))); Spec.Set("ClutchEngageRpm", Jv::Real(Num(Us, "clutchEngageRpm")));

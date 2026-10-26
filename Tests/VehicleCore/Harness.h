@@ -133,6 +133,22 @@ namespace HtsVeh
 		return S;
 	}
 
+	/** The Yak 6x4 as the game builds it (FHtsVehicleSim::ToCoreSpec on the catalogue entry heavy_kraz250 with the UPROPERTY defaults): slip driveline, traction control and hill-start hold on, the feel
+	 *  profile over the asset's axles, brakes sized for the laden truck (kerb 12.7 t + 14.5 t of cargo) with the load-sensing valve, the side area of the body and cab boxes. */
+	inline Spec MakeGameYakSpec()
+	{
+		Spec S = MakeKrazSpec(true);
+		S.bTractionControl = true;
+		S.bHillStartAssist = true;
+		S.BrakeRefMass = (12.7 + 14.5) * 1000.0;
+		S.BrakeLoadSensing = 0.5;
+		const double A1 = 6.159 * 2.311, A2 = 2.85 * 1.771;
+		S.SideDragArea = 1.2 * (A1 + A2);
+		S.SideAreaHeight = (A1 * 2.106 + A2 * 1.885) / (A1 + A2);
+		ApplyFeel(S, FeelProfile());
+		return S;
+	}
+
 	/** Centre of gravity (vehicle space) of a 3-axle truck from the share of the weight on the steer axle (lever rule, as the sim computes the loads). */
 	inline V3 CogFromFrontShare(const Spec& S, double FrontShare, double Height)
 	{
@@ -269,6 +285,21 @@ namespace HtsVeh
 		{
 			const V3 CargoAt(-1.85, 0.0, 1.9);
 			Cog = (Cog * Kerb + CargoAt * CargoT) / (Kerb + CargoT);
+			Mass += CargoT * 1000.0;
+		}
+		R.Init(S, Mass, Cog, G, X, Y, YawRad);
+	}
+
+	/** The game's Yak (MakeGameYakSpec) with cargo (tonnes; over 14.5 t is an overload the tests may ask for), the cargo's centre at x -1.85, z 1.9 as the catalogue's laden centre of gravity. */
+	inline void InitGameYak(Rig& R, const Terrain& G, double CargoT = 0.0, double X = 0.0, double Y = 0.0, double YawRad = 0.0)
+	{
+		const Spec S = MakeGameYakSpec();
+		const double Kerb = 12.7;
+		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
+		double Mass = Kerb * 1000.0;
+		if (CargoT > 0.0)
+		{
+			Cog = (Cog * Kerb + V3(-1.85, 0.0, 1.9) * CargoT) / (Kerb + CargoT);
 			Mass += CargoT * 1000.0;
 		}
 		R.Init(S, Mass, Cog, G, X, Y, YawRad);

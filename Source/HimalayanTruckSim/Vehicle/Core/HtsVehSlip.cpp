@@ -61,7 +61,12 @@ namespace HtsVeh
 			{
 				// ABS: the brake torque falls once the slip passes the peak of the tyre curve (full at 1.1 x the peak slip, zero at 1.8 x)
 				const double K0 = (Wh.Omega * P.Radius - P.VLong) / std::max(std::fabs(P.VLong), S.TyreSlipFloor);
-				if (std::fabs(P.VLong) > 2.0 && K0 < 0.0) Li.Tb *= Clamp01(1.0 - (-K0 - 1.1 * Tyre.PeakSlipLong) / (0.7 * Tyre.PeakSlipLong));
+				if (std::fabs(P.VLong) > 2.0 && K0 < 0.0)
+				{
+					const double Cut = Clamp01(1.0 - (-K0 - 1.1 * Tyre.PeakSlipLong) / (0.7 * Tyre.PeakSlipLong));
+					if (Cut < 1.0) AbsTimer = 1.0;          // the ABS regulates: the exhaust brake and the retarder stay off for a second (Vehicle::Step)
+					Li.Tb *= Cut;
+				}
 			}
 			Li.Vd = std::max(std::fabs(P.VLong), S.TyreSlipFloor);
 			const double Kappa = (Wh.Omega * P.Radius - P.VLong) / Li.Vd;
@@ -92,12 +97,14 @@ namespace HtsVeh
 		const double Eta = S.DrivetrainEfficiency;
 		const double PeakT = std::max(1.0, S.PeakTorqueNm);
 		const double ClutchS = S.bHasEngine && Eng.bInGear && G != 0.0 ? (S.ClutchStrength > 0.0 ? S.ClutchStrength : PeakT) : 0.0;
-		// the clutch of an automated box closes with the revs only while the truck stands (launch); once the wheels turn the box input it is fully engaged: the engine then brakes an
-		// overrunning truck on a descent instead of being left behind at idle
+		// the clutch of an automated box: (1) the launch: the clutch control lets the engine run up to a launch speed that grows with the pedal (about the engage speed at a creep, 350 rpm above it
+		// at full pedal) and closes the clutch around it (the old fixed curve held the engine near 850 rpm without boost at a full-pedal start); (2) once the wheels turn the box input above the idle in the direction of the gear
+		// the clutch stays closed, whatever the engine speed (after an upshift that lands low, on a descent where the engine brakes the truck) and opens when the box input falls to the idle (rolling to a stop in gear: no creep
+		// against the brake, no stall; the idle governor used to drive the truck through a half-pressed brake in the pull-away gear)
 		double WpNow = 0.0;
 		for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven) WpNow += W1 * Wheels[i].Omega;
-		const double RpmNow = std::max(EngineOmega, std::fabs(G * WpNow)) / RpmToRad;
-		const double Ce = SmoothStep01(S.IdleRpm + 50.0, S.ClutchEngageRpm + 250.0, RpmNow);
+		const double NLaunch = S.ClutchEngageRpm + 350.0 * Clamp01(Eng.Fuel);
+		const double Ce = std::max(SmoothStep01(S.IdleRpm + 50.0, NLaunch, EngineOmega / RpmToRad), SmoothStep01(1.05 * S.IdleRpm, 1.3 * S.IdleRpm, G * WpNow / RpmToRad));      // signed: a box that the wheels turn against the gear (rolling back in a forward gear) is a launch, not a drive
 		const double TCap = S.bHasEngine && Eng.bInGear ? S.ClutchCapacity * PeakT * Ce * ClutchRamp : 0.0;
 		const double KLock = 4.0 * (Wheels.empty() ? 22.0 : Wheels[0].Inertia) / Dt;       // stiff but implicit-stable coupling of a locked differential
 

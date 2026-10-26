@@ -139,7 +139,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Engine") float FrictionTorqueFraction = 0.12f;
 	UPROPERTY(EditAnywhere, Category = "Engine", meta = (Units = "s")) float RevUpTime = 1.5f;
 	UPROPERTY(EditAnywhere, Category = "Engine", meta = (Units = "s")) float TurboLag = 0.8f;
-	UPROPERTY(EditAnywhere, Category = "Engine") float TurboOffTorque = 0.65f;
+	UPROPERTY(EditAnywhere, Category = "Engine", meta = (ToolTip = "Share of the peak torque without boost: a turbo diesel gives 0.35-0.45 (Docs/Research/TRUCK_PHYSICS_REFERENCE.md).")) float TurboOffTorque = 0.4f;
 
 	// ---------------------------------------------------------------- gearbox
 	UPROPERTY(EditAnywhere, Category = "Gearbox")

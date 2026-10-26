@@ -25,6 +25,7 @@ namespace HtsVeh
 		double EndMargin = 8.0;         // m before the end where the route counts as finished
 		double SteerRate = 2.5;         // steering units per second
 		double MinBendSpeed = 3.0;      // m/s
+		double SmoothM = 3.0;           // m, half window of the smoothing of the route the speed plan reads its bends from (0 = the raw polyline)
 		bool bTractionAid = true;       // lock the differentials while a driven wheel spins on a climb (what a driver does on a steep gravel road)
 		bool bEngineBrake = true;       // the exhaust brake on descents steeper than 6 %
 	};
@@ -46,11 +47,39 @@ namespace HtsVeh
 			for (size_t I = 1; I < N; ++I) S[I] = S[I - 1] + std::hypot(P[I].X - P[I - 1].X, P[I].Y - P[I - 1].Y);
 			Total = N ? S.back() : 0.0;
 			Speed.assign(N, A.RouteSpeed);
+			// the line a driver reads: the route smoothed over about the wheelbase (three passes of a +- 3 m mean). A splice of the route builder (a 5 m sideways step where one road piece
+			// hands over to the next, a corner of a junction connector) is no bend a truck drives, but the raw polyline made the plan crawl at the bend minimum through it
+			std::vector<V2> Sm = P;
+			if (A.SmoothM > 0.0)
+			{
+				for (int Pass = 0; Pass < 3; ++Pass)
+				{
+					std::vector<V2> Nx = Sm;
+					size_t Lo = 0, Hi = 0;
+					double Sx = 0.0, Sy = 0.0;
+					for (size_t I = 0; I < N; ++I)
+					{
+						while (Hi < N && S[Hi] <= S[I] + A.SmoothM) { Sx += Sm[Hi].X; Sy += Sm[Hi].Y; ++Hi; }
+						while (Lo < Hi && S[Lo] < S[I] - A.SmoothM) { Sx -= Sm[Lo].X; Sy -= Sm[Lo].Y; ++Lo; }
+						const double Cn = static_cast<double>(Hi - Lo);
+						if (Cn > 0.0 && I > 0 && I + 1 < N) Nx[I] = V2{ Sx / Cn, Sy / Cn };
+					}
+					Sm = Nx;
+				}
+			}
+			auto AtSm = [&](double Sq)
+			{
+				Sq = std::min(std::max(Sq, 0.0), Total);
+				size_t Lo = 0, Hi = N - 1;
+				while (Hi - Lo > 1) { const size_t M = (Lo + Hi) / 2; if (S[M] <= Sq) Lo = M; else Hi = M; }
+				const double T = (Sq - S[Lo]) / std::max(S[Lo + 1] - S[Lo], 1e-9);
+				return V2{ Sm[Lo].X + (Sm[Lo + 1].X - Sm[Lo].X) * T, Sm[Lo].Y + (Sm[Lo + 1].Y - Sm[Lo].Y) * T };
+			};
 			// bends: curvature from the turn over +- 3 m (a window that is short enough not to wrap round a 3 m radius hairpin), the worst of the stations within 5 m
 			std::vector<double> Kap(N, 0.0);
-			for (size_t I = 0; I < N; ++I)
+			for (size_t I = 0; I < N && N > 1; ++I)
 			{
-				const V2 A0 = At(S[I] - 3.0), A1 = P[I], A2 = At(S[I] + 3.0);
+				const V2 A0 = AtSm(S[I] - 3.0), A1 = AtSm(S[I]), A2 = AtSm(S[I] + 3.0);
 				const double H0 = std::atan2(A1.Y - A0.Y, A1.X - A0.X), H1 = std::atan2(A2.Y - A1.Y, A2.X - A1.X);
 				double D = H1 - H0;
 				while (D > Pi) D -= TwoPi;
@@ -112,7 +141,7 @@ namespace HtsVeh
 		{
 			A = Params;
 			R.Build(Pts, SpeedLimit, A);
-			Progress = 0.0; Idx = 0; Steer = 0.0; LockT = 0.0; bDone = false; Lateral = 0.0;
+			Progress = 0.0; Idx = 0; Steer = 0.0; LockT = 0.0; ThrInteg = 0.0; bDone = false; Lateral = 0.0;
 		}
 
 		/** Where the truck is (x, y m), its heading (unit x, y) and speed along it, whether a driven wheel spins and the road grade under it (% , + = uphill); returns the driver input. */
@@ -161,8 +190,14 @@ namespace HtsVeh
 			// speed from the plan a little ahead
 			TargetSpeed = R.SpeedAt(Progress + 0.5 * std::max(Speed, 2.0));
 			const double Err = TargetSpeed - Speed;
-			In.Throttle = Clamp(Err * 0.45, 0.0, 1.0);
+			// the pedal of a driver who holds a speed: what the grade asks for (feed-forward) plus the error, plus what it took so far (the integral; it does not wind up while the pedal is at an end).
+			// The old rule (error only) gave no throttle at the target speed, so on a 12 % climb the truck fell back below it, the box changed down, the truck surged and the box went up again
+			const double Ff = Clamp(0.25 + 3.5 * GradePct * 0.01, 0.0, 0.85);
+			const double Raw = Ff + 0.45 * Err + ThrInteg;
+			if (!((Raw >= 1.0 && Err > 0.0) || (Raw <= 0.0 && Err < 0.0))) ThrInteg = Clamp(ThrInteg + 0.12 * Err * Dt, -0.6, 0.6);
+			In.Throttle = Err < -0.4 ? 0.0 : Clamp(Ff + 0.45 * Err + ThrInteg, 0.0, 1.0);
 			In.Brake = Err < -0.4 ? Clamp(-Err * 0.5, 0.0, 0.9) : 0.0;
+			if (In.Brake > 0.0) ThrInteg = std::min(ThrInteg, 0.0);
 			// a long steep descent: the exhaust brake carries the truck (what a driver does before the service brakes fade); full level when it is picking up speed, level 2 otherwise
 			if (A.bEngineBrake && GradePct < -6.0 && Speed > 1.5)
 				In.EngineBrakeLevel = (Err < 0.5 || GradePct < -12.0) ? 3 : 2;
@@ -179,6 +214,7 @@ namespace HtsVeh
 	private:
 		int Idx = 0;
 		double Steer = 0.0, LockT = 0.0;
+		double ThrInteg = 0.0;
 	};
 
 	/** What a driver would feel on the way: counts per kind, the worst value and where. */

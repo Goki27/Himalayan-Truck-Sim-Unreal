@@ -73,8 +73,8 @@ HTS_TEST(Slip_Accel_Flat)
 	const double V100 = R.SpeedKmh();
 	std::printf("    slip accel flat: %.1f km/h at 2.5 s, %.1f at 5.5 s, %.1f at 10 s, gear %d rpm %.0f (legacy 12, 22, 42; Unreal drive 11, 21, 33)\n", V25, V55, V100, R.Veh->Output().Gear, R.Veh->Output().EngineRpm);
 	HTS_CHECK(Finite(R));
-	HTS_CHECK(V25 > 4.0 && V25 < 20.0);
-	HTS_CHECK(V100 > 18.0 && V100 < 50.0);
+	HTS_CHECK(V25 > 10.0 && V25 < 25.0);          // (derived) as Core_Accel_Flat_Unladen
+	HTS_CHECK(V100 > 40.0 && V100 < 62.0);
 }
 
 HTS_TEST(Slip_Brake_From_9ms)

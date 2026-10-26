@@ -256,6 +256,11 @@ namespace HtsVeh
 		DriveMonitor Mon;
 		double StepMicros = 0.0;
 		int64_t Steps = 0;
+		int Upshifts = 0, Downshifts = 0;
+		int QuickReversals = 0;          // a shift the other way within 4 s of the last one (up-down-up: the box hunts)
+		int SteadyReversals = 0;         // of them, the ones where the driver did not brake, the planned speed stayed within 1 m/s and the grade within 3 % of what they were at the last shift: the box hunts on its own (a bend that asks to slow down and speed up again is a legitimate down-up)
+		std::vector<double> TeleportS;   // route progress of every put-back
+		double SecondsInFirstAtRedline = 0.0;   // first gear held near the redline while the plan wants more speed and second gear was within reach (the box cannot get out of it)
 	};
 
 	inline DriveResult DriveRoute(const Terrain& T, const Lane& Ln, const DriveOptions& O)
@@ -306,6 +311,9 @@ namespace HtsVeh
 		const auto T0 = std::chrono::steady_clock::now();
 		const double TStart = R.Time;
 		V3 Last = R.B.Origin;
+		int32_t PrevGear = 0, LastDir = 0;
+		double LastShiftT = -100.0, TargetAtShift = 0.0, GradeAtShift = 0.0;
+		bool bBrakedSinceShift = false;
 		for (int64_t Step = 0; R.Time - TStart < O.MaxSeconds; ++Step)
 		{
 			const VehicleOut& Out = R.Veh->Output();
@@ -319,6 +327,30 @@ namespace HtsVeh
 			R.Step();
 			++Res.Steps;
 			const VehicleOut& O2 = R.Veh->Output();
+			if (PrevGear > 0 && O2.Gear > 0 && O2.Gear != PrevGear)
+			{
+				const int Dir = O2.Gear > PrevGear ? 1 : -1;
+				(Dir > 0 ? Res.Upshifts : Res.Downshifts)++;
+				if (LastDir != 0 && Dir != LastDir && R.Time - LastShiftT < 4.0)
+				{
+					++Res.QuickReversals;
+					if (!bBrakedSinceShift && std::fabs(Pilot.TargetSpeed - TargetAtShift) < 1.0 && std::fabs(O2.GradePct - GradeAtShift) < 3.0)
+					{
+						++Res.SteadyReversals;
+						if (Trace) std::printf("      STEADY REVERSAL t %.1f s %.0f gear %d -> %d after %.1f s, v %.2f target %.2f grade %.1f rpm %.0f thr %.2f steer %.2f\n", R.Time - TStart, Pilot.Progress, PrevGear, O2.Gear, R.Time - LastShiftT, O2.SpeedMs, Pilot.TargetSpeed, O2.GradePct, O2.EngineRpm, R.In.Throttle, R.In.Steer);
+					}
+				}
+				LastDir = Dir; LastShiftT = R.Time; TargetAtShift = Pilot.TargetSpeed; GradeAtShift = O2.GradePct; bBrakedSinceShift = false;
+			}
+			bBrakedSinceShift |= R.In.Brake > 0.05;
+			PrevGear = O2.Gear;
+			if (O2.Gear == 1 && O2.EngineRpm > 0.9 * R.S.RedlineRpm && Pilot.TargetSpeed > O2.SpeedMs + 1.0 && R.S.GearRatios.size() > 1 && O2.SpeedMs > 0.5)
+			{
+				// counted only while second gear was within reach: the speed left after the torque gap (the truck slows by the grade and the rolling for the gap and the clutch's closing) lands the engine above
+				// 1.4 x the idle. On a steep pitch the gap costs more speed than first gear has, and first gear at the redline is right there
+				const double VAfter = O2.SpeedMs - Gravity * (std::max(0.0, O2.GradePct) * 0.01 + R.S.RollingResistance) * ((R.S.AutoShiftTime > 0.0 ? R.S.AutoShiftTime : R.S.ShiftTime) + 0.15);
+				if (O2.EngineRpm * R.S.GearRatios[1] / R.S.GearRatios[0] * VAfter / O2.SpeedMs > 1.4 * R.S.IdleRpm) Res.SecondsInFirstAtRedline += R.Dt;
+			}
 			const double Az = (R.B.V.Z - PrevVz) / R.Dt;
 			PrevVz = R.B.V.Z;
 			double Yw, Pt, Rl;
@@ -354,6 +386,7 @@ namespace HtsVeh
 				R.UpdateCom();
 				R.Veh->OnTeleport();
 				PrevVz = 0.0; Last = R.B.Origin; Res.Mon.Reseed();
+				Res.TeleportS.push_back(Pilot.Progress);
 				++Res.Teleports;
 			}
 			if (Pilot.bDone && std::fabs(O2.SpeedMs) < 0.3) { Res.bFinished = true; break; }

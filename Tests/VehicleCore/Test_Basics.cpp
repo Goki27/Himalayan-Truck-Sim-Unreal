@@ -77,9 +77,11 @@ HTS_TEST(Core_Accel_Flat_Unladen)
 	R.Run(4.5);
 	const double V100 = R.SpeedKmh();
 	std::printf("    accel flat: %.1f km/h at 2.5 s, %.1f at 5.5 s, %.1f at 10 s (Unreal drive: 11, 21, 33)\n", V25, V55, V100);
-	HTS_CHECK(V25 > 6.0 && V25 < 18.0);
-	HTS_CHECK(V55 > 14.0 && V55 < 30.0);
-	HTS_CHECK(V100 > 24.0 && V100 < 45.0);
+	// (derived, as Realism_Acceleration) 0.6-0.75 of the 259 kW at the wheels into the kinetic energy, a 1 s launch and 0.5 s per automated shift: 12-25 km/h at 2.5 s, 25-45 at 5.5 s, 40-62 at 10 s
+	// (the Unreal drive of 2026-10-22 had a 0.9 s shift and an engine three times too heavy)
+	HTS_CHECK(V25 > 10.0 && V25 < 25.0);
+	HTS_CHECK(V55 > 25.0 && V55 < 45.0);
+	HTS_CHECK(V100 > 40.0 && V100 < 62.0);
 	HTS_CHECK(R.Veh->Output().GroundedWheels == 6);
 }
 

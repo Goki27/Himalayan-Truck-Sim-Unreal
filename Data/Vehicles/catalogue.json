@@ -1290,7 +1290,7 @@
     "FrictionTorqueFraction": 0.12,
     "RevUpTime": 1.4,
     "TurboLag": 0.8,
-    "TurboOffTorque": 0.65,
+    "TurboOffTorque": 0.4,
     "GearRatios": [
      12.65,
      8.38,
@@ -1530,7 +1530,7 @@
     "FrictionTorqueFraction": 0.12,
     "RevUpTime": 1.5,
     "TurboLag": 0.8,
-    "TurboOffTorque": 0.65,
+    "TurboOffTorque": 0.4,
     "GearRatios": [
      12.57,
      8.38,

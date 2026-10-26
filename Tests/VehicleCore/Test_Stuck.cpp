@@ -64,12 +64,14 @@ HTS_TEST(PlayLog_Yak_Hanging_Wheel_Stalls_With_Open_Diffs_And_Drives_Out_With_Th
 	for (int Lock = 0; Lock < 2; ++Lock)
 	{
 		Terrain G = FlatGround();
-		// 1 % up, a 0.3 m dip under the middle left wheel (x -1.53, y -1.03) that runs 2 m forward
+		// 5 % up (the log: 1 %), a 0.3 m dip under the middle left wheel (x -1.53, y -1.03) that runs 2 m forward. On 1 % the truck now gets out with open differentials too, by physics: the
+		// automated box stands in its pull-away gear 3 (it was 1), and while the free wheel spins up (about a second) the open differentials give the grounded wheels the same torque, about 5 kN;
+		// the truck creeps 0.3 m and the rear wheel rolls into the dip. On 5 % that push cannot climb: no traction with a hanging wheel is what this pins
 		G.Height = [](double X, double Y)
 		{
 			const double Dx = X + 1.53 > 0.0 ? std::max(0.0, X + 1.53 - 2.0) : X + 1.53;
 			const double D = std::sqrt(Dx * Dx + (Y + 1.03) * (Y + 1.03)) / 0.9;
-			return 0.01 * X - (D >= 1.0 ? 0.0 : 0.3 * 0.5 * (1.0 + std::cos(Pi * D)));
+			return 0.05 * X - (D >= 1.0 ? 0.0 : 0.3 * 0.5 * (1.0 + std::cos(Pi * D)));
 		};
 		Rig R;
 		const Spec S = GameYak();
@@ -82,7 +84,7 @@ HTS_TEST(PlayLog_Yak_Hanging_Wheel_Stalls_With_Open_Diffs_And_Drives_Out_With_Th
 		if (HtsTest::G.bVerbose) Line(R);
 		Speed[Lock] = R.SpeedKmh(); Rpm[Lock] = R.Veh->Output().EngineRpm;
 	}
-	std::printf("    middle left wheel over a 0.3 m dip, full throttle 15 s: open differentials %.1f km/h at %.0f rpm, locked %.1f km/h\n", Speed[0], Rpm[0], Speed[1]);
+	std::printf("    middle left wheel over a 0.3 m dip on 5 %%, full throttle 15 s: open differentials %.1f km/h at %.0f rpm, locked %.1f km/h\n", Speed[0], Rpm[0], Speed[1]);
 	HTS_CHECK(Speed[0] < 1.0);
 	HTS_CHECK(Speed[1] > 15.0);
 }

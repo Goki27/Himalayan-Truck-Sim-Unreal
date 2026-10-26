@@ -1,0 +1,127 @@
+// The hero road of the game (Kathgodam -> Nainital, 1,259 m, 147 m of climb, the route of the editor's hands-free drive of 2026-10-26) driven offline: the route of the drive arguments file with the
+// heights and edges of the road graph under it (data/hero_kathgodam_nainital.hln, made by run_hero_export.bat from scratch/uk_out/fin6/road_graph.json), the game's Yak 6x4 (catalogue spec, feel profile,
+// slip driveline, traction control, hill-start hold, brakes sized for the laden truck) and the autopilot of the core, as the pawn's route drive runs them. The ground is the graph's ribbon, not the
+// level's meshes: it shows what the truck and the driver make of the geometry (the editor drive adds the seams and holes of the level).
+// The playtest in the editor (2026-10-26, PLAYTEST_REPORT_2026-10-26.txt): 583 m in 180 s, uphill 7-18 km/h at full throttle, the box hunting 3-4-1-2-5-1, two stuck events, 7 jolts, 8 airborne.
+#include "HtsTest.h"
+#include "LaneDrive.h"
+
+using namespace HtsVeh;
+
+namespace
+{
+	std::string HeroFile()
+	{
+		std::string P = __FILE__;
+		for (char& C : P) if (C == '\\') C = '/';
+		return P.substr(0, P.rfind('/') + 1) + "data/hero_kathgodam_nainital.hln";
+	}
+
+	void PrintHero(const char* Name, const DriveResult& R)
+	{
+		std::printf("    %-22s %s %5.0f m of %5.0f m in %5.1f s, mean %4.1f m/s, max %4.1f m/s, shifts up %d down %d, quick reversals %d, first gear at the redline %.1f s, teleports %d, anomalies:",
+			Name, R.bFinished ? "done" : "NOT FINISHED", R.Distance, R.Length, R.Seconds, R.MeanSpeed, R.MaxSpeed, R.Upshifts, R.Downshifts, R.QuickReversals, R.SecondsInFirstAtRedline, R.Teleports);
+		for (int K = 0; K < DriveMonitor::KindCount; ++K) if (R.Mon.K[K].Count) std::printf(" %s %d (worst %.1f at s %.0f)", DriveMonitor::Name(K), R.Mon.K[K].Count, R.Mon.K[K].Worst, R.Mon.K[K].AtS);
+		std::printf("  (%.1f us per step)\n", R.StepMicros);
+	}
+}
+
+// the route file itself: the length and the climb of the editor's route, and where its tightest bends and steepest pitches are (the places the drive below has to get through)
+HTS_TEST(Hero_Route_Geometry)
+{
+	std::vector<Lane> Lanes;
+	HTS_REQUIRE(ReadLanes(HeroFile(), Lanes) && Lanes.size() == 1);
+	const Lane& L = Lanes[0];
+	std::vector<double> S(L.N(), 0.0);
+	for (size_t I = 1; I < L.N(); ++I) S[I] = S[I - 1] + std::hypot(double(L.X[I] - L.X[I - 1]), double(L.Y[I] - L.Y[I - 1]));
+	auto At = [&](double Sq, double& X, double& Y, double& Z)
+	{
+		size_t I = 1;
+		while (I + 1 < L.N() && S[I] < Sq) ++I;
+		const double T = Clamp((Sq - S[I - 1]) / std::max(1e-6, S[I] - S[I - 1]), 0.0, 1.0);
+		X = L.X[I - 1] + (L.X[I] - L.X[I - 1]) * T; Y = L.Y[I - 1] + (L.Y[I] - L.Y[I - 1]) * T; Z = L.Z[I - 1] + (L.Z[I] - L.Z[I - 1]) * T;
+	};
+	// radius of the circle through the points 5 m behind, here and 5 m ahead; the grade over 10 m
+	struct Place { double S, R, Grade; };
+	std::vector<Place> P;
+	for (double Sq = 5.0; Sq < S.back() - 5.0; Sq += 1.0)
+	{
+		double X0, Y0, Z0, X1, Y1, Z1, X2, Y2, Z2;
+		At(Sq - 5.0, X0, Y0, Z0); At(Sq, X1, Y1, Z1); At(Sq + 5.0, X2, Y2, Z2);
+		const double A = std::hypot(X1 - X0, Y1 - Y0), B = std::hypot(X2 - X1, Y2 - Y1), C = std::hypot(X2 - X0, Y2 - Y0);
+		const double Area2 = std::fabs((X1 - X0) * (Y2 - Y0) - (Y1 - Y0) * (X2 - X0));
+		P.push_back(Place{ Sq, Area2 > 1e-6 ? A * B * C / (2.0 * Area2) : 1e6, (Z2 - Z0) / 10.0 * 100.0 });
+	}
+	double Climb = 0.0;
+	for (size_t I = 1; I < L.N(); ++I) Climb += std::max(0.0, double(L.Z[I] - L.Z[I - 1]));
+	std::printf("    %.0f m, climbs %.0f m, %.1f %% on average\n", S.back(), Climb, (L.Z.back() - L.Z.front()) / S.back() * 100.0);
+	std::vector<Place> Bends = P;
+	std::sort(Bends.begin(), Bends.end(), [](const Place& A, const Place& B) { return A.R < B.R; });
+	std::printf("    tightest bends (radius through +-5 m; the Yak turns on 8.8 m at full lock):");
+	double LastS = -100.0; int Shown = 0;
+	std::vector<double> ShownS;
+	for (const Place& B : Bends)
+	{
+		bool bNear = false;
+		for (double Q : ShownS) bNear |= std::fabs(Q - B.S) < 15.0;
+		if (bNear) continue;
+		ShownS.push_back(B.S);
+		std::printf(" s %.0f r %.1f m (grade %.0f %%);", B.S, B.R, B.Grade);
+		LastS = B.S;
+		if (++Shown == 8) break;
+	}
+	std::printf("\n");
+	(void)LastS;
+	std::sort(P.begin(), P.end(), [](const Place& A, const Place& B) { return A.Grade > B.Grade; });
+	std::printf("    steepest pitches over 10 m: s %.0f %.0f %%, s %.0f %.0f %%, s %.0f %.0f %%\n", P[0].S, P[0].Grade, P[1].S, P[1].Grade, P[2].S, P[2].Grade);
+	// the time the speed plan itself asks for (the autopilot's: route speed 12 m/s, bends at 2.2 m/s2 sideways, braking at 1.5 m/s2): a truck that followed the plan exactly, with no climb limit
+	{
+		std::vector<V2> Pts(L.N());
+		for (size_t I = 0; I < L.N(); ++I) Pts[I] = V2{ L.X[I], L.Y[I] };
+		AutopilotParams AP;
+		AP.RouteSpeed = 12.0;
+		Autopilot Pilot;
+		Pilot.Start(Pts, std::vector<double>(Pts.size(), 12.0), AP);
+		double T = 0.0, Slow = 0.0;
+		for (size_t I = 1; I < Pilot.R.S.size(); ++I)
+		{
+			const double V = std::max(0.5, 0.5 * (Pilot.R.Speed[I] + Pilot.R.Speed[I - 1]));
+			T += (Pilot.R.S[I] - Pilot.R.S[I - 1]) / V;
+			if (V < 4.0) Slow += Pilot.R.S[I] - Pilot.R.S[I - 1];
+		}
+		std::printf("    the speed plan alone (12 m/s, bends at 2.2 m/s2): %.0f s, %.0f m of it under 4 m/s\n", T, Slow);
+	}
+	HTS_CHECK(std::fabs(S.back() - 1259.0) < 5.0);
+	HTS_CHECK(std::fabs(Climb - 147.0) < 10.0);
+}
+
+HTS_TEST(Hero_Route_Kathgodam_Nainital_Empty_And_Laden)
+{
+	std::vector<Lane> Lanes;
+	HTS_REQUIRE(ReadLanes(HeroFile(), Lanes) && Lanes.size() == 1);
+	const Lane& L = Lanes[0];
+	RibbonTerrain T(L);
+	for (const double Cargo : { 0.0, 14.5 })
+	{
+		DriveOptions O;
+		O.CargoT = Cargo;
+		O.RouteSpeed = 12.0;                  // the route speed of the editor drive
+		O.MaxSeconds = 400.0;
+		const DriveResult R = DriveRoute(T, L, O);
+		PrintHero(Cargo > 0.0 ? "laden 27.2 t" : "empty 12.7 t", R);
+		std::printf("      the box on its own (no brake, the planned speed steady): %d reversals; put back at s", R.SteadyReversals);
+		for (const double Sq : R.TeleportS) std::printf(" %.0f", Sq);
+		std::printf("\n");
+		HTS_CHECK(R.bFinished);
+		// the route has two bends of 2.5 m radius (a junction connector that doubles back at s 691 and s 788: Hero_Route_Geometry): no 6x4 turns there without a three-point turn, which the autopilot
+		// does not do; the truck runs wide off the pad and is put back. Anywhere else a put-back is a failure of the truck
+		for (const double Sq : R.TeleportS) HTS_CHECK_MSG((Sq > 680.0 && Sq < 730.0) || (Sq > 775.0 && Sq < 815.0), "a put-back away from the two undrivable bends, at s " + HtsTest::Show(Sq));
+		HTS_CHECK_EQ(R.Mon.K[DriveMonitor::Stuck].Count, 0);
+		HTS_CHECK(R.SecondsInFirstAtRedline < 5.0);           // the playtest: 25 s and more; an upshift waits 3 s after a downshift (the shift map's hysteresis), so a few seconds after a pitch eases are right
+		HTS_CHECK(R.SteadyReversals <= 1);
+		HTS_CHECK_EQ(R.Mon.K[DriveMonitor::Jolt].Count, 0);
+		// the speed plan alone takes 158 s (Hero_Route_Geometry); the climbs and the pull-aways add to it. A real truck on the Kathgodam - Nainital road averages about 20-25 km/h: 180-225 s for 1,259 m
+		if (Cargo == 0.0) HTS_CHECK(R.Seconds < 200.0);
+		else HTS_CHECK(R.Seconds < 300.0);
+	}
+}

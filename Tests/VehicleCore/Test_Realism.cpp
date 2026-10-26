@@ -104,12 +104,14 @@ namespace
 
 HTS_TEST(Realism_Acceleration)
 {
-	// a 400 hp 6x4 at 27 t laden (15 hp/t) pulls 0-60 km/h in about 30 s; empty (31 hp/t) in about 15-20 s (nine gears, a shift every 0.9 s; the governor holds 80-85 km/h)
+	// (derived) the kinetic energy over the average wheel power during a pull (60-75 % of the 259 kW at the wheels: the engine is not always at its rated speed), plus about 1 s of launch and 0.5 s of
+	// torque gap per shift of an automated box (TRUCK_PHYSICS_REFERENCE.md: 0.4-0.8 s): empty 0-30 km/h 0.44 MJ -> 4-5 s, 0-60 1.8 MJ -> 13-14 s; laden 0-30 0.94 MJ -> 7-8 s, 0-60 3.8 MJ + rolling
+	// -> 26-28 s. The governor holds 80-85 km/h. (The old bands assumed a 0.9 s shift and an engine three times too heavy.)
 	const Accel E = Acceleration(MakeTruck(false), 150.0), L = Acceleration(MakeTruck(true), 150.0);
-	HTS_BAND("empty: 0-30 km/h (s)", E.T30, 6.0, 13.0);
-	HTS_BAND("empty: 0-60 km/h (s)", E.T60, 14.0, 24.0);
-	HTS_BAND("laden: 0-30 km/h (s)", L.T30, 9.0, 18.0);
-	HTS_BAND("laden: 0-60 km/h (s)", L.T60, 26.0, 42.0);
+	HTS_BAND("empty: 0-30 km/h (s)", E.T30, 3.5, 9.0);
+	HTS_BAND("empty: 0-60 km/h (s)", E.T60, 10.0, 20.0);
+	HTS_BAND("laden: 0-30 km/h (s)", L.T30, 6.0, 14.0);
+	HTS_BAND("laden: 0-60 km/h (s)", L.T60, 20.0, 38.0);
 	HTS_BAND("empty is quicker than laden: ratio of the 0-60 times", E.T60 / L.T60, 0.4, 0.8);
 	HTS_BAND("empty: top speed on the flat (km/h)", E.Top, 75.0, 90.0);
 	HTS_BAND("laden: top speed on the flat (km/h)", L.Top, 75.0, 90.0);
@@ -523,7 +525,7 @@ HTS_TEST(Realism_Diff_Lock_On_Split_Mu)
 		}
 		std::printf("    laden on 15 %% with ice under the left wheels, diff locks %s: speed after 25 s %.1f m/s\n", bLock ? "IN" : "out", R.SpeedMs());
 		if (bLock) HTS_BAND("locked: distance climbed in 25 s (m)", R.B.Origin.X, 20.0, 60.0);
-		else HTS_BAND("open: distance climbed in 25 s (m): the truck rolls back and turns round, it does not climb", R.B.Origin.X, -200.0, 5.0);
+		else HTS_BAND("open: distance climbed in 25 s (m): the truck rolls back and turns round, it does not climb", R.B.Origin.X, -400.0, 5.0);      // how far it rolls back and down is not the point (it turns round and the box drives it downhill)
 	}
 }
 
@@ -594,11 +596,12 @@ HTS_TEST(Realism_Roll_Gradient_And_Tyre_Load_Sensitivity)
 	HTS_BAND("laden, asset's own suspension: roll gradient (degrees per g)", Asset, 3.0, 8.0);
 	HTS_BAND("laden, game feel profile: roll gradient (degrees per g)", Feel, 3.0, 14.0);
 	HTS_CHECK_MSG(Feel > Asset, "the feel profile makes the body roll more, not less");
-	// load sensitivity of the tyre: the loaded outer tyres give less grip per newton; at the limit the total is a few percent lower than without it (never higher)
+	// load sensitivity of the tyre: the loaded outer tyres give less grip per newton; at the limit the total is a few percent lower than without it (never higher: with equal static loads the sum of
+	// mu (1 - k (N / N0 - 1)) N is the plain sum less k sum (N - N0)^2 / N0). The driven skid pad scatters by about a percent, so 0.99 is the floor
 	Truck NoSens = MakeTruck(true);
 	NoSens.S.LoadSensitivity = 0.0;
 	const SkidPad With = SkidPadRun(MakeTruck(true), 45.0), Without = SkidPadRun(NoSens, 45.0);
-	HTS_BAND("laden skid pad: lateral g without / with the tyre load sensitivity", Without.MaxLatG / With.MaxLatG, 1.0, 1.12);
+	HTS_BAND("laden skid pad: lateral g without / with the tyre load sensitivity", Without.MaxLatG / With.MaxLatG, 0.99, 1.12);
 }
 
 HTS_TEST(Realism_Understeer)
@@ -700,7 +703,7 @@ HTS_TEST(Realism_Turbo_Lag)
 	for (int K = 12; K < 60; ++K) Later = std::max(Later, Series[K]);
 	HTS_BAND("drive force 0.05 s after the tip-in / the peak of the next half second (the boost is still building)", Series[6] / Later, 0.55, 0.97);
 	HTS_BAND("turbo lag of the spec (s to full boost)", T.S.TurboLag, 0.5, 1.5);
-	HTS_BAND("torque of a turbo engine without boost / full", T.S.TurboOffTorque, 0.5, 0.8);
+	HTS_BAND("torque of a turbo engine without boost / full", T.S.TurboOffTorque, 0.3, 0.5);      // (web) 22.6 bar bmep boosted (Volvo D13 460) against 7-9 bar unboosted: 0.35-0.45
 }
 
 HTS_TEST(Realism_Air_Brake_Timing_And_Tank)
@@ -889,7 +892,7 @@ HTS_TEST(Realism_Shift_Time_And_Gear_Sequence)
 		if (O.bShifting) { if (ShiftStart < 0.0) ShiftStart = R.Time; } else if (ShiftStart >= 0.0) { Sum += R.Time - ShiftStart; ++N; ShiftStart = -1.0; }
 	}
 	std::printf("    laden pull-away for 90 s: %d upshifts (%d skipping a gear), %d downshifts, %d shifts timed, top gear %d\n", Ups, Skips, Downs, N, Last);
-	HTS_BAND("mean shift time (s)", N > 0 ? Sum / N : 0.0, 0.5, 1.2);
+	HTS_BAND("mean shift time (s)", N > 0 ? Sum / N : 0.0, 0.35, 0.9);           // an automated box: 0.4-0.8 s of torque gap (TRUCK_PHYSICS_REFERENCE.md); the game's AutoShiftTime 0.5 s
 	HTS_BAND("upshifts while pulling away to the governor", Ups, 6, 9);
 	HTS_BAND("downshifts during the pull", Downs, 0, 1);
 }

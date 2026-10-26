@@ -35,7 +35,7 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeMonal6x4(UObject* Outer)
 	S->PeakTorqueNm = 2305.f; S->Horsepower = 475.f; S->bTurbo = true;
 	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1200.f; S->RatedRpm = 1800.f; S->RedlineRpm = 2100.f;
 	S->IdleTorqueFraction = 0.72f; S->FrictionTorqueFraction = 0.12f; S->RevUpTime = 1.5f;
-	S->TurboLag = 0.8f; S->TurboOffTorque = 0.65f;
+	S->TurboLag = 0.8f; S->TurboOffTorque = 0.4f;
 	S->GearRatios = { 12.57f, 8.38f, 6.22f, 4.57f, 3.4f, 2.46f, 2.0f, 1.83f, 1.48f, 1.34f, 1.09f, 1.0f, 0.82f };
 	S->ReverseRatio = 12.08f; S->FinalDrive = 4.1f; S->DrivetrainEfficiency = 0.88f; S->ShiftTime = 1.0f;
 	S->UpshiftRpm = 1700.f; S->UpshiftRpmLight = 1350.f; S->DownshiftRpm = 1050.f; S->ClutchEngageRpm = 900.f;
@@ -83,7 +83,7 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeKraz250(UObject* Outer)
 	S->PeakTorqueNm = 1570.f; S->Horsepower = 400.f; S->bTurbo = true;      // YaMZ-7511 class V8 diesel
 	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1300.f; S->RatedRpm = 1900.f; S->RedlineRpm = 2200.f;
 	S->IdleTorqueFraction = 0.72f; S->FrictionTorqueFraction = 0.12f; S->RevUpTime = 1.5f;
-	S->TurboLag = 0.8f; S->TurboOffTorque = 0.65f;
+	S->TurboLag = 0.8f; S->TurboOffTorque = 0.4f;
 	S->GearRatios = { 11.2f, 7.9f, 5.6f, 4.0f, 2.9f, 2.05f, 1.45f, 1.0f, 0.75f };      // a 9-speed box: the 13-speed list of the tractor shifts too often for an unladen 12.7 t truck
 	S->ReverseRatio = 11.0f; S->FinalDrive = 5.11f; S->DrivetrainEfficiency = 0.87f; S->ShiftTime = 0.6f;
 	S->UpshiftRpm = 1850.f; S->UpshiftRpmLight = 1450.f; S->DownshiftRpm = 1000.f; S->ClutchEngageRpm = 850.f;

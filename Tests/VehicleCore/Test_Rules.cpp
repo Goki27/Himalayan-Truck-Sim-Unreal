@@ -215,13 +215,13 @@ HTS_TEST(Rule_DiffLocks_Cost_Turning)
 		Rig R;
 		InitWith(R, G, nullptr);
 		Settle(R, 2.0);
-		R.In.Throttle = 0.45;
 		R.In.Steer = 1.0;
 		R.In.bDiffLock = R.In.bInterAxleLock = Lock != 0;
-		R.Run(16.0);
+		auto Hold = [&R]() { R.In.Throttle = Clamp(0.35 + 0.4 * (3.0 - R.SpeedMs()), 0.0, 1.0); R.Step(); };
+		for (int I = 0; I < 120 * 16; ++I) Hold();
 		const double Yaw0 = R.YawDeg();
 		double Sp = 0.0; int N = 0;
-		for (int I = 0; I < 120 * 4; ++I) { R.Step(); Sp += R.SpeedMs(); ++N; }
+		for (int I = 0; I < 120 * 4; ++I) { Hold(); Sp += R.SpeedMs(); ++N; }
 		double Dyaw = R.YawDeg() - Yaw0;
 		while (Dyaw > 180) Dyaw -= 360;
 		while (Dyaw < -180) Dyaw += 360;

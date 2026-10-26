@@ -256,7 +256,7 @@ HTS_TEST(Impact_Start_Speed_Keeps_The_Speed)
 		R.Run(1.0);
 		const double Speed = R.SpeedMs();
 		std::printf("    start speed %s: %.1f m/s one second after the throw (16.7 m/s)\n", bWithSpeed ? "given to the wheels" : "not given", Speed);
-		if (bWithSpeed) HTS_CHECK(Speed > 15.0);
-		else HTS_CHECK(Speed < 14.0);                                  // the control: without the wheel speed the throw is braked at once (this is what the test hook has to avoid)
+		if (bWithSpeed) HTS_CHECK(Speed > 16.0);                               // thrown at speed, the automated box takes the gear that suits it: the speed is kept
+		else HTS_CHECK(Speed < 15.0);                                  // the control: without the wheel speed the throw is braked at once (this is what the test hook has to avoid)
 	}
 }

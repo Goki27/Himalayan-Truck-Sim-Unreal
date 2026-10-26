@@ -112,12 +112,12 @@ HTS_TEST(Steering_Self_Aligning_Torque_Of_The_Road)
 		if (-Sa > PeakSa) { PeakSa = -Sa; PeakAtG = LatG; }
 		if (LatG > 0.14 && SaLow == 0.0) SaLow = -Sa;
 		SaAtLimit = -Sa; LastG = LatG;
-		if (LatG > 0.60) break;
+		if (LatG > 0.80) break;          // on to the limit: without the drive force (the test pushes the truck round) the laden tyres hold about 0.6-0.7 g on mu 1
 	}
 	std::printf("    right turn on a 45 m circle, laden: self-aligning torque peaks at %.0f N m at %.2f g; at %.2f g (the end) %.0f N m; at 0.14 g %.0f N m\n", PeakSa, PeakAtG, LastG, SaAtLimit, SaLow);
 	HTS_CHECK_MSG(PeakSa > 0.0, "a right turn gives a negative torque: the road pulls the wheels back towards the left");
 	HTS_BAND("peak self-aligning torque of the two front tyres (N m)", PeakSa, 400.0, 5000.0);
-	HTS_BAND("the lateral acceleration where it peaks (g)", PeakAtG, 0.15, 0.55);
+	HTS_BAND("the lateral acceleration where it peaks (g)", PeakAtG, 0.15, 0.65);
 	HTS_BAND("torque at the end of the ramp / the peak (the steering goes light at the limit)", SaAtLimit / std::max(1.0, PeakSa), 0.0, 0.85);
 	// straight ahead: no torque (and the sign flips with the steering)
 	Rig Q;

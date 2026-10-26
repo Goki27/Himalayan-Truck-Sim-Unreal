@@ -49,13 +49,15 @@ namespace HtsVeh
 		double PeakTorqueNm = 2305.0, Horsepower = 475.0;
 		bool bTurbo = true;
 		double IdleRpm = 600.0, PeakTorqueRpm = 1200.0, RatedRpm = 1800.0, RedlineRpm = 2100.0;
-		double IdleTorqueFraction = 0.72, FrictionTorqueFraction = 0.12, RevUpTime = 1.5, TurboLag = 0.8, TurboOffTorque = 0.65;
+		double IdleTorqueFraction = 0.72, FrictionTorqueFraction = 0.12, RevUpTime = 1.5, TurboLag = 0.8, TurboOffTorque = 0.4;      // TurboOffTorque: a turbo diesel without boost gives 0.35-0.45 of its peak torque (22.6 bar bmep boosted against 7-9 bar unboosted, TRUCK_PHYSICS_REFERENCE.md); the Unity truck had 0.65
 		double AltitudeFullPowerM = 1000.0, AltitudePowerLossPerKm = 0.07;      // the power holds to this altitude and falls by this fraction per 1000 m above it (turbo diesel without compensation: data sheets derate 4-10 % per 1000 m)
 		// gearbox
 		double ReverseRatio = 12.08, FinalDrive = 4.1, DrivetrainEfficiency = 0.88, ShiftTime = 1.0;
 		double UpshiftRpm = 1700.0, UpshiftRpmLight = 1350.0, DownshiftRpm = 1050.0, ClutchEngageRpm = 900.0;
 		int32_t StartGear = 2;
 		double GovernorKmh = 80.0;
+		double AutoShiftTime = 0.5;       // s of the torque gap of an AUTOMATED shift (clutch open, synchronise, gear in; the clutch then closes over 0.35 s): an AMT shifts in 0.3-0.6 s; ShiftTime stays the gap of the driver's manual shift. 0 = ShiftTime
+		double LaunchClutchSpeed = 2.5;   // m/s, the automated box pulls away in the tallest gear whose clutch is closed by this road speed (and that pulls the load): longer slip burns the clutch
 		// brakes
 		double MaxBrakeDecelG = 0.43, BrakeApplyTime = 0.45;
 		bool bABS = false;
@@ -95,6 +97,7 @@ namespace HtsVeh
 		bool bImpactGuard = true;
 		double BumpMargin = 0.10;         // m, a ray surface higher than the top of the travel by more than this is an obstacle (the body shapes meet it), not ground
 		double BumpMarginSlow = 0.45;     // m, the margin of a truck that creeps (under 2 m/s): wider than the clearance of the low body shapes, so the springs always reach a truck that rests on them
+		double LedgeStep = 0.2;           // m, a surface the margin rule would reject is a ledge only when it is this much higher than the ground the wheel last stood on (else it is the same road under a pitched or rolled body)
 		double SpringForceCap = 5.0;     // peak force of one spring, times the static load of the wheel
 		double LaunchSpeedCap = 2.0;      // m/s, upward speed along the ground normal while wheels touch the ground; the part above it is pushed back at once
 	};
@@ -193,6 +196,7 @@ namespace HtsVeh
 		double EscOver = 0.0, EscUnder = 0.0;
 		double SelfAligningNm = 0.0;        // torque of the road on the steering of the steered axles about their kingpins, N m: + = pulls towards a right turn, it opposes the steering (a right turn gives a negative value)
 		double DrivenSlip = 0.0;      // mean slip speed of the driven wheels in contact, m/s
+		bool bHillHold = false;        // the hill-start hold has the service brake on this step
 	};
 
 	/** The rigid body the vehicle acts on, in world space, SI. */

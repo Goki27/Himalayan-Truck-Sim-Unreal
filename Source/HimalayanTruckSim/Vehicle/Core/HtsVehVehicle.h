@@ -63,6 +63,8 @@ namespace HtsVeh
 			double HopC = 0.0, HopV = 0.0, PrevCg = 0.0, ArbN = 0.0, TyreLoad = 0.0, NormalToBody = 0.0;
 			bool bHopInit = false;
 			bool bHeld = false;         // stopped by its brake: the contact patch is anchored
+			double GroundZ = 0.0;        // world height of the ground this wheel last stood on (the impact guard tells a ledge, a step up from it, from the same road under a pitched body)
+			bool bGroundZ = false;
 		};
 
 		/** What a wheel's contact patch looks like this step (computed once, used by both tyre models). */
@@ -87,9 +89,14 @@ namespace HtsVeh
 		/** The slip driveline: implicit engine - clutch - differential - wheel solve and slip-ratio tyres; adds the tyre forces to Acc. */
 		void StepSlipWheels(const BodyState& Body, const DriverInput& In, double Dt, const std::vector<Patch>& Patches, const std::vector<double>& BrakeForce,
 			const EngineIn& Eng, ForceTorque& Acc, bool& bAnySpin, bool& bAnyLock, double& BrakeOut, double& DriveForceOut);
-		void BeginShift(int32_t To, double SpeedMs);
-		void AutoShift(double Fuel, double Rpm, bool bEngaged, double ResistN, double MassKg, double SpeedMs, double BrakePedal);
-		double PullAt(int32_t G, double Rpm) const;
+		void BeginShift(int32_t To, double SpeedMs, double Gap);
+		void AutoShift(double Pedal, double Rpm, bool bEngaged, double ResistN, double MassKg, double SpeedMs, double BrakePedal);
+		double PullAt(int32_t G, double Rpm, double Boost = -1.0) const;      // N at the wheels at full pedal; Boost < 0: the current boost
+		/** The mass the drive feels in gear G (kg): the truck plus the engine, flywheel and wheels turned at the road through the gearing. */
+		double MassEffective(int32_t G, double MassKg) const;
+		/** The pull-away gear of the automated box for the load along the road (N) and the mass. */
+		int32_t LaunchGear(double ResistN, double MassKg) const;
+		double AutoGap() const { return S.AutoShiftTime > 0.0 ? S.AutoShiftTime : S.ShiftTime; }
 
 		Spec S;
 		std::vector<Wheel> Wheels;
@@ -103,6 +110,12 @@ namespace HtsVeh
 		// drivetrain state
 		int32_t Gear = 2;
 		double ShiftTimer = 0.0, SinceShift = 10.0;
+		int32_t LastShiftDir = 0;       // +1 the last shift went up, -1 down (the shift map's hysteresis in time)
+		double LastDriveN = 0.0;        // the drive force of the last step (the hill-start hold reads it: this step's is computed after the brakes)
+		double LaunchResist = 0.0;      // N, the load along the road this step (rolling + gravity), for the pull-away gear
+		double ResistEst = 0.0, SpeedForEst = 0.0;   // the running resistance the box estimates from the drive and the acceleration (N), the speed of the last step
+		double AltitudePowerNow = 1.0;  // the engine's share of its power in the thin air of the last step
+		double AbsTimer = 0.0;          // s left of the ABS's hold-off of the exhaust brake and the retarder (1 s after it last regulated a wheel)
 		double EngineRpm = 600.0;
 		double EngineOmega = 0.0;       // rad/s (slip driveline)
 		double ClutchRamp = 1.0;        // 0..1, torque capacity after a shift
