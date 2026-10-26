@@ -324,6 +324,62 @@ The leaf springs have no friction (the harsh small-bump buzz of an old truck), a
 4. **The Yak's 9-speed box** (33-45 % steps) or a 12-speed (28 %).
 5. **The two undrivable bends of the hero route**: the road team widens the junction pads / connector curves, or the autopilot learns a three-point turn.
 
+## Stop, start and steep grades (2026-10-26 late): the held brake that reversed, the stuck lines at 0 km/h, the weight of the editor truck
+
+From the main chat's reports: the editor drive of 21:43 (`claude_temp/logs/physics_drive.log`: 7 stuck lines on 13-27 % at full throttle, 0 km/h, "wheelspin / traction control"), the round 2 and 3 drives (stuck at 0 km/h in gear 5), the traffic session's Play round (a script holding the brake reversed the truck at 8 km/h in R), and the HUD screenshots ("gear 3 (auto)" at a standstill). New tests: `Tests/VehicleCore/Test_StopStart.cpp` (each red first). Commit 9a903b818.
+
+### Before and after
+
+| | Before | After |
+|---|---|---|
+| Brake held from rest, throttle 0 (24 cases: -12 to +18 %, empty and laden, put down or from the parking brake) | reversed at 2.2 m/s (8 km/h) in every case | stands, 2 mm at most, always in a forward gear |
+| Reverse with the game's keys | S held 0.4 s at a stop selected R and became the reverse pedal | a **second** press of S at the standstill selects R (0.79 s after the press, 2-8 mm of movement); in R, W held into the stop keeps braking, a fresh press of W selects the forward gear |
+| Standing in 5th with the pedal flat (1-8 %, empty and laden) | stayed in 5th (the clutch slipped to 4.3 m/s) or stepped down one gear per 1.5 s | the pull-away gear in 0.29 s, the clutch closed in 1.0-2.2 s, no roll-back |
+| Steepest pull-away, empty Yak, full throttle (need / the tyres' peak) | dry 38 % (0.69), gravel 22 % (0.70) | dry 54 % (0.92), gravel 28 % (0.87) and creeping up 30-32 % (0.92-0.97); where the need is over the peak it rolls back, as it must |
+| Hero route offline, empty, outside the two undrivable bends | 172 s; the 24 % stretch s 728-790 at 2.08 m/s in first at the redline for 30 s (the editor drive the same at t 126-141) | 168 s; that stretch 1 -> 5 in 9 s, 4.0-5.3 m/s in 5th; first gear at the redline 1.3 s (the count now includes the steep pitches: it was 24 s) |
+| Hero route offline, laden 27.2 t | 237 s | 227 s |
+| Laden, full pedal from the flat onto a 30 % ramp (saw-tooth road) | rolled back 3.8 m at the crest | 0.21 m at most |
+| Brake pumped at a standstill on 12 % (the tank emptied) | rolled 4.9 m (the service brake at a quarter) | stands on the spring brakes |
+| Editor truck's physics body | 17.0 t for a 12.7 t Yak (the 21:43 log: 165-167 kN on the wheels standing on the flat) | 12.7 t (the pawn's log line now prints the body's measured mass: the proof is the next editor run) |
+| Artic reversing (the harness) | never reversed (the test's W put the forward gear back in), and the brake line braked the trailer with the reverse pedal | reverses at 1.8 m/s and folds |
+
+### What was wrong (each found by a red test first)
+
+1. **The held brake reversed the truck.** The automatic's rule "the brake held 0.4 s at a stop selects reverse and the pedals swap" made a held brake a full reverse pedal. The producer's keys: S brakes, from rest the truck stays, a second press at the standstill selects reverse. Now presses are counted at the standstill (one held into the stop counts as the first).
+2. **The editor truck weighed 17.0 t.** The pawn's collision boxes (body, cab, four low boxes) are welded to an 8 cm hull; Unreal gives every welded shape its own mass, (volume x density)^0.75, on top of the hull's override: 2.6 + 1.15 + 0.48 = 4.2 t on the Yak. The arithmetic matches the 167 kN the log measured on the flat. The hull's override is now the target less what the boxes add (`HtsVeh::HullMassForTotal`); the boxes keep their share so the inertia stays spread over the body. Every editor climb and launch so far was 33 % heavier than the spec (the core reads the body's mass).
+3. **Standing in a tall gear with the pedal down**: the standstill rule put the pull-away gear in only with the pedal up. Now with the pedal down too when the gear is two or more above it.
+4. **The traction control slid the tyres at a standstill.** Its window was in m/s (from 0.3 + 0.25 x the speed, 1.8 m/s wide); at a standstill the tyre's peak is at a rim speed of 0.11 m/s (peak slip 0.11 x the slip floor of 1 m/s). It settled with the wheels at about 1.5 m/s, the sliding force (the editor: 46 kN of drive against 46 kN of load on 27 %, the wheels at 1.53 m/s, the truck still). Now the slip is measured against the peak slip at the speed, held at 1.2 x it (99 % of the peak force) by an integral rule with a proportional cut on the excess (the integral alone cycled the drive by +-20 %).
+5. **The launch clutch fought the traction control**: (a) it closed whenever the spinning wheels turned the box above idle, so on a standing truck the idle drove the rims at 0.6 m/s in first: now the box speed for that rule is the slower of the wheels and the road; (b) its launch speed followed the fuel after the traction control's cut, so a cut made it grab harder: now the driver's request; (c) the cut acts on the launch clutch at once (the clutch slips, as an AMT lets it on a slippery start; the engine's torque follows through its inertia).
+6. **The first-gear trap.** On 24 % the 0.5 s gap costs 1.2 m/s, second gear lands under the idle and the box refused it: the empty truck crawled at 7.5 km/h in first. Now an upshift that lands under the idle is a re-launch (the clutch slips as in a pull-away), allowed at full pedal when the next gear is one the box would pull away in on this grade (judged with the larger of the measured and the filtered load) and the traction control is not cutting.
+7. **A shift on a grade let the truck roll back**: the clutch is open for the gap. Now the hill hold keeps the truck through any shift in which it would come to a stand or roll back anyway (standing, rolling back under 1 m/s, or slow enough that the load takes the speed within the gap).
+8. **The air brakes had no fail-safe.** Pumping the brake emptied the tank and the service brake fell to a quarter. Real spring brakes are held off by the air and come on by themselves as the supply falls (20-45 psi, 1.4-3.1 bar; the low-air warning at 60 psi). Now so. Sibling: a trailer's tank never refilled (it has no compressor); it is fed as if from the tractor (shortcut until the trailer joint is in play).
+9. **The trailer's brake line carried the brake key**: in the automatic's reverse that key drives the truck back, so the trailer braked against it. Now it carries the tractor's brake demand (`VehicleOut::BrakeDemand`), in the core and the pawn.
+10. Two shift rules disagreed: the pull-away gear was judged at the full pedal, the rule that steps a slipping start down at 80 % of it, so a start gear was refused a second later. Both now judge at the full pedal.
+
+### Tests changed, and why the old expectation was wrong
+
+- `Drive_Gravel_Climb_Needs_The_Locks`: the old case (gravel 20 %, leaning 15 %) expected the open differentials to stall. Derived: the lean moves 9 % of an axle's load across, the uphill wheels carry 41 %, open differentials get 82 % of the locked grip: 35 kN against a need of 26.4 kN. They stalled only because the traction control let the light wheels slide (about 0.7 of their grip, 23 kN). Now that case asks for the locks to be faster (49 s against 59 s), and a new one (26 % leaning 25 %: open 31 kN < need 33.3 kN < locked 44 kN) asks that only the locks get up.
+- `Realism_Air_Brake_Timing_And_Tank`: asked for weak brakes (0.25-0.8 of a full tank's) with an empty tank; its own comment said the spring brakes apply under 4 bar. Now it asks for the spring brakes alone: 0.30 g with the pedal released at 0 bar (band 0.2-0.45).
+- `Robust_Hundreds_Of_Resets`: its 500 resets press the brake one time in three and now pump the tank empty, so the truck stands on its spring brakes; the air belongs to the truck, not to the place it was put, so the test idles until 7 bar (as a driver waits) and then compares the drive-away with a fresh truck, unchanged.
+- `Trailer_Break_Reverse_Reset_And_Garbage`: never reversed (33 degrees, driving forwards); now selects reverse with the second press, drives back with S and checks the fold (over 60 degrees; the harness has no cab-trailer contact, it reaches 180).
+- `Coupling_Brake_Line_Gives_The_Trailer_The_Brake_Demand_And_Nothing_Else` (renamed): the line carries the demand, not the key.
+- `LaneDrive.h` first-gear-at-the-redline count: left out the steep pitches ("first gear is right there"), which is wrong for a box that can re-launch in second; now counted when second gear would pull away.
+
+### Answers to the main chat's questions
+
+- **Can the Yak climb 21-27 % in first unladen?** Yes. First gear is 57.2:1 overall: 143 kN at the wheels at the peak torque, more than the weight of the truck along any road grade (also the editor's 17 t). Traction, dry asphalt: about 0.8 x 80 kN on the drive tandem = 64 kN against 34 kN needed on 27 % (12.7 t). The editor drive itself climbed 24-29 % at 2.0 m/s in first (t 126-141, 226-241). Its seven stuck lines: s 662 and s 772 stood with 25-43 kN more drive than load, 6/6 wheels grounded and 169 kN on the wheels against 123 kN of weight, right after a 2.5-3.9 g hit: the body was held and pressed down by level geometry (no actor overlap: a static mesh). s 695 and s 798 are the two undrivable bends (4/6 and 3/6 wheels grounded). s 716 had a traffic car inside the truck. s 962 and s 977 on 26-27 %: the front right wheel on a hump carried 53 kN, the drive tandem only 76 kN, and the traction control held the wheels at the sliding force (item 4).
+- **"gear 3 (auto)" at a standstill** is the pull-away gear the box picks for the load and the grade, shown correctly: empty on the flat 3rd of the Yak's 9 = 28.6:1, the same overall ratio as 3rd of a 12-speed I-Shift (29-31:1); real AMTs launch an empty truck in 3rd-4th (`TRUCK_PHYSICS_REFERENCE.md` A3). Laden 12 % 2nd, laden 20 % and every steep start 1st.
+- **The plains (round 2, the 19:45 binary with unfinished edits)**: the 21:43 drive held 8-10 m/s on 4-13 % in 6th-7th; the body-mass fix takes another 25 % of the load off every climb.
+
+### Still below the bar (rule 11)
+
+- No brake-ASR (the brake on a spinning wheel, used by real ASR below about 40 km/h as an electronic differential lock): with one light wheel and open differentials the truck has less traction than a real one.
+- The spring (parking) brake is 0.3 g of the mass at any load; a real spring brake is a fixed force (an empty truck's holds more). An empty truck on more than 30 % needs the service brake to stand.
+- The trailer's tank refills as if the tractor's engine ran (shortcut).
+- The HUD has no low-air warning (60 psi / 4.1 bar) and no "spring brakes on" (HUD session).
+- The editor body's rotational inertia is the welded boxes' 4.2 t spread over the boxes plus 8.5 t at the hull: not yet measured against a real truck's.
+- The level: holes and steps in the road meshes at s 662, 772 and 962-998, the two undrivable bends, a traffic car spawned inside the truck.
+
 ## First numbers (road 270463, unladen 12.7 t)
 Full throttle: 11 km/h after 2.5 s, 21 km/h after 5.5 s, 33 km/h after 10 s (9-speed box, 0.6 s shifts); a turn at 33 km/h with 0.35 steer gives 17 degrees of yaw per second; braking at 0.5 stops 9 m/s in 3 s. The wheels stay on the ground (6 / 6) on the road; off the road on a cross slope the body rolls 10-15 degrees (the anti-roll bars are not tuned yet).
 
