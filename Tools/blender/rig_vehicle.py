@@ -48,7 +48,7 @@ CARS = {
     'Car_MPV_B': dict(src='kia-carnival/source/kia_carnival.glb', length=5.16, wheels=4, nose='-X', dropexact=('mi24',)),
     'Van_Mini_A': dict(src='suzuki_eeco__3d_model_pbr_real-time.glb', length=3.68, wheels=4, noweld=True),
     'Van_Cargo_A': dict(src='suzuki-carry-blind-van/source/sucock.glb', length=3.40, wheels=4),
-    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects', texdir='autorikshaw-indian-tuk-tuk/textures'),
+    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects', texdir='autorikshaw-indian-tuk-tuk/textures', subsurf=1),
     'Bike_Sport_A': dict(src='suzuki-hayabusa-gsx-1300r-k8/source/hayab.fbx', length=2.19, wheels=2, nose='-Y', drop=('motion', 'glow')),
     'Car_SUV_A': dict(src='2026-kia-sportage/source/2026kiasportage_obj/01.fbx', length=4.66, wheels=4, nose='-Y', outliers=True, hint='objects'),
     'Van_Panel_A': dict(src='ford_transit_l2h2.glb', length=5.53, wheels=4, nose='-Y', dropexact=('object_246',)),
@@ -916,6 +916,18 @@ def rig(name):
     body = car
     inter = split_faces(body, 'hts_int', 1, 'Body_int') if int_mask.any() and (~int_mask).any() else None
     body.name = 'Body_ext'; body.data.name = 'Body_ext'
+    src_tris = tris(body)
+    if entry.get('subsurf'):                    # a faceted scan: one Catmull-Clark level rounds it (the low-poly facets become surfaces); the LODs are decided on the source count
+        for ob in bpy.context.scene.objects: ob.select_set(ob is body)
+        bpy.context.view_layer.objects.active = body
+        md = body.modifiers.new('subsurf', 'SUBSURF'); md.levels = entry['subsurf']; md.subdivision_type = 'CATMULL_CLARK'
+        bpy.ops.object.modifier_apply(modifier=md.name)
+        rec['notes'].append('Catmull-Clark level %d: %d -> %d triangles' % (entry['subsurf'], src_tris, tris(body)))
+        for o in wheel_objs:                    # the scanned tyres are octagons: two levels
+            for ob in bpy.context.scene.objects: ob.select_set(ob is o)
+            bpy.context.view_layer.objects.active = o
+            md = o.modifiers.new('subsurf', 'SUBSURF'); md.levels = entry['subsurf'] + 1; md.subdivision_type = 'CATMULL_CLARK'
+            bpy.ops.object.modifier_apply(modifier=md.name)
     if inter:                                   # the interior only shows through the glass: one dark material instead of its dozens (draw calls)
         im = bpy.data.materials.new('Interior'); im.use_nodes = True
         im.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.05, 0.05, 0.055, 1)
@@ -934,7 +946,7 @@ def rig(name):
     bpy.ops.object.join()
     b0 = bpy.context.view_layer.objects.active; b0.name = 'Body'; b0.data.name = 'Body'
     # LOD1 / LOD2 only from clean low-poly sources: the collapse shreds open, layered shells (Kia configurator models, scanned doors); those get the LOD0 pair only
-    lods = tris(body) <= LOD_SRC_MAX
+    lods = src_tris <= LOD_SRC_MAX
     rec['lods'] = lods
     if not lods: rec['notes'].append('no LOD1 / LOD2: exterior source has %d triangles (collapse shreds layered shells); engine LODs or a remesh LOD later' % tris(body))
     allobjs = [b0]

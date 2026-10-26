@@ -1647,14 +1647,14 @@
    ],
    "parts": [],
    "size_m": [
-    2.63,
-    1.36,
-    1.731
+    2.614,
+    1.351,
+    1.717
    ],
-   "tris_lod0": 8117,
+   "tris_lod0": 48998,
    "materials": 1,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: autorikshaw-indian-tuk-tuk",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. missing textures: Autorikshaw_Roughness_.png, Image_1.png; nose: no light materials to tell, guessed +; check the side render; nose found from the lights: +Y; 1 faces of thin loose pieces on the nose / tail centre line removed (badges, letters). Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. nose: no light materials to tell, guessed +; check the side render; nose found from the lights: +Y; 1 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); Catmull-Clark level 1: 7467 -> 44802 triangles. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
