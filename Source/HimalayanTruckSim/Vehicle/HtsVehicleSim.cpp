@@ -297,6 +297,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.bLowRange = C.bLowRange;
 	Output.bLowRangeAuto = C.bLowRangeAuto;
 	Output.bRangeRefused = C.bRangeRefused;
+	Output.bDiffLockIn = C.bDiffLockIn; Output.bInterAxleLockIn = C.bInterAxleLockIn;
 	Output.TractionControl = static_cast<float>(C.TractionControl);
 	Output.bSlipDriveline = bSlip;
 }

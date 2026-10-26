@@ -78,6 +78,8 @@ struct FHtsVehicleOutput
 	bool bLowRange = false;        // the transfer box is in low range (the HUD's L)
 	bool bLowRangeAuto = false;    // ... put in by the automatic for a start the high range could not pull (the HUD's LOW RANGE)
 	bool bRangeRefused = false;    // a range request was refused in the last 0.25 s: the truck rolled (the HUD's STOP TO CHANGE RANGE)
+	bool bDiffLockIn = false;      // the dog clutch of the cross-axle locks is in (asked for, the cylinder filled, the sides turned together, under the lock's top speed): the lamp
+	bool bInterAxleLockIn = false; // the same for the lock between the driven axles
 	float TractionControl = 1.f;                 // share of the throttle the traction control lets through (1 = not acting)
 	bool bSlipDriveline = false;                 // which model is running
 };
