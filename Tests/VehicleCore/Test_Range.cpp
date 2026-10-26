@@ -3,6 +3,7 @@
 // The logic is plain C++ and does not read the sim: the pawn feeds it the range the sim reports.
 #include "HtsTest.h"
 #include "Vehicle/Core/HtsVehRange.h"
+#include "Vehicle/Core/HtsVehTypes.h"
 
 using namespace HtsVeh;
 
@@ -172,4 +173,21 @@ HTS_TEST(Range_Break_Attempt_Bad_Numbers_And_Odd_Order)
 	HTS_CHECK_EQ(Starts, 1);                                         // it stays up while the key is held, it does not blink
 	R.Reset();
 	HTS_CHECK(Step(R, false).Letter == 'H');
+}
+
+HTS_TEST(Range_The_Sim_Refusal_Flag_Shows_The_Message_And_The_Speed_Limit_Is_The_Physics_One)
+{
+	// the physics session's output (VehicleOut::bRangeRefused, true for 0.25 s after a refused request) drives the message; it stays up 2 s after the last true
+	RangeIndicator R;
+	R.Update(false, false, 0.05, false);
+	double Shown = 0.0;
+	for (int I = 0; I < 25; ++I) { if (R.Update(false, false, 0.01, true).bRefusedMessage) Shown += 0.01; }          // 0.25 s of the flag
+	for (int I = 0; I < 400; ++I) { if (R.Update(false, false, 0.01, false).bRefusedMessage) Shown += 0.01; }
+	std::printf("    refusal message from the sim flag: %.2f s\n", Shown);
+	HTS_CHECK(Shown > 2.1 && Shown < 2.5);
+	// the flag false says nothing
+	RangeIndicator Q;
+	for (int I = 0; I < 100; ++I) HTS_CHECK(!Q.Update(false, false, 0.05, false).bRefusedMessage);
+	// the speed under which a change is allowed is the core's number, not a copy that can drift
+	HTS_CHECK_NEAR(Range::StopSpeedMs, HtsVeh::TransferRange::ShiftMaxMs, 1e-12);
 }

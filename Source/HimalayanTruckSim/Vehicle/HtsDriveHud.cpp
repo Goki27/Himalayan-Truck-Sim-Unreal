@@ -216,6 +216,8 @@ void AHtsDriveHUD::DrawHUD()
 	const double TempNeedleV = TempNeedle.Update(bWaiting ? 0.0 : O.BrakeTempMax, Dt);
 	const FLinearColor Cream = P.Tint(HtsUiStyle::Cream()), Muted = P.Tint(HtsUiStyle::Muted()), Ink = P.PanelColour(), Accent = P.Tint(HtsUiStyle::Saffron());
 
+	const HtsVeh::RangeIndicator::Out Rg = RangeState.Update(O.bLowRange, O.bLowRangeAuto, Dt, O.bRangeRefused);       // the range the sim reports, its refusals
+
 	// ---- the speedometer
 	{
 		const float Cx = static_cast<float>(L.Speedo.Cx), Cy = static_cast<float>(L.Speedo.Cy), R = static_cast<float>(L.Speedo.R);
@@ -250,7 +252,6 @@ void AHtsDriveHUD::DrawHUD()
 		const std::string GearStr = Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic());
 		P.Put(P.Plain(UTF8_TO_TCHAR(GearStr.c_str())), Cream, static_cast<float>(L.GearBox.X + L.GearBox.W * 0.5), static_cast<float>(L.GearBox.Y + 2.f * S), static_cast<float>(L.GearPx), 0.5f);
 		P.Put(P.Text(Truck->IsAutomatic() ? "hud.gear.auto" : "hud.gear.manual", "", Truck->IsAutomatic() ? "AUTO" : "MANUAL"), Muted, static_cast<float>(L.GearBox.X + L.GearBox.W * 0.5), static_cast<float>(L.GearBox.Y + L.GearBox.H - L.LabelPx * 1.05), static_cast<float>(L.LabelPx) * 0.85f, 0.5f, false);
-		const HtsVeh::RangeIndicator::Out Rg = RangeState.Update(O.bLowRange, O.bLowRangeAuto, Dt);
 		P.Box(static_cast<float>(L.RangeBox.X), static_cast<float>(L.RangeBox.Y), static_cast<float>(L.RangeBox.W), static_cast<float>(L.RangeBox.H), Rg.bAmber ? P.Tint(HtsUiStyle::Marigold(), 0.95f) : P.Tint(HtsUiStyle::Panel(), 0.9f));
 		P.Put(P.Text(Rg.bLow ? HtsVeh::Range::LowKey : HtsVeh::Range::HighKey, "", Rg.bLow ? "L" : "H"), Rg.bAmber ? P.Tint(HtsUiStyle::Ink(), 1.f) : Cream, static_cast<float>(L.RangeBox.X + L.RangeBox.W * 0.5), static_cast<float>(L.RangeBox.Y + 2.f * S), static_cast<float>(L.GearPx), 0.5f, !Rg.bAmber);
 		P.Put(P.Text(HtsVeh::Range::LabelKey, "", "RANGE"), Muted, static_cast<float>(L.RangeBox.X + L.RangeBox.W * 0.5), static_cast<float>(L.RangeBox.Y + L.RangeBox.H - L.LabelPx * 1.05), static_cast<float>(L.LabelPx) * 0.7f, 0.5f, false);
@@ -429,6 +430,19 @@ void AHtsDriveHUD::DrawHUD()
 			P.Box(PX - 36.f * S, PromptY - 8.f * S, static_cast<float>(Sz.X) + 72.f * S, static_cast<float>(Sz.Y) + 16.f * S, P.PanelColour(0.78f));
 			P.Put(Text, P.Tint(HtsUiStyle::Marigold()), PX, PromptY, Px);
 			PromptY += static_cast<float>(Sz.Y) + 26.f * S;
+		}
+		// the transfer range messages: LOW RANGE when the automatic chose it by itself (3 s), STOP TO CHANGE RANGE when a request was refused because the truck rolled (2 s)
+		for (int32 Row = 0; Row < 2; ++Row)
+		{
+			if (!(Row == 0 ? Rg.bAutoMessage : Rg.bRefusedMessage)) continue;
+			const FHudText T = Row == 0 ? P.Text(HtsVeh::Range::AutoKey, "", HtsVeh::Range::AutoEnglish) : P.Text(HtsVeh::Range::RefusedKey, "", HtsVeh::Range::RefusedEnglish);
+			const float Px = 30.f * S;
+			const FVector2D Sz = P.Measure(T, Px);
+			const float PX = (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f;
+			P.Box(PX - 28.f * S, PromptY - 6.f * S, static_cast<float>(Sz.X) + 56.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.PanelColour(0.78f));
+			P.Box(PX - 28.f * S, PromptY - 6.f * S, 7.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.Tint(HtsUiStyle::Marigold()));
+			P.Put(T, P.Tint(HtsUiStyle::Marigold()), PX, PromptY, Px);
+			PromptY += static_cast<float>(Sz.Y) + 18.f * S;
 		}
 		// the air-brake warnings under them: LOW AIR (amber, flashing slowly, with the pressure) and SPRING BRAKES ON / nn % (red / amber, steady)
 		for (const HtsVeh::Alert& A : HtsVeh::AirLines(Truck->GetAirAlert(), Truck->GetAirBar()))

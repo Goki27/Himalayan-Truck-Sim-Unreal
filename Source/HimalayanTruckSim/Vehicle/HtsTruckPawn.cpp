@@ -812,6 +812,10 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		if (RpmAfter > Spec->RedlineRpm * 1.02f) Audio->Fault();
 	}
 	Input.EngineBrakeLevel = ActionDown(PC, Action::ExhaustBrake) ? 2 : 0;
+	// the transfer range: G toggles, the D-pad up / down (automatic gearbox) ask for high / low; one-shot like the shift request, the sim takes it only at a stop (HtsVeh::TransferRange::ShiftMaxMs) and says so when it refuses
+	if (ActionPressed(PC, Action::RangeToggle)) Input.RangeRequest = HtsVeh::TransferRange::Toggle;
+	else if (ActionPressed(PC, Action::RangeHigh)) Input.RangeRequest = HtsVeh::TransferRange::High;
+	else if (ActionPressed(PC, Action::RangeLow)) Input.RangeRequest = HtsVeh::TransferRange::Low;
 	if (ActionPressed(PC, Action::CameraToggle)) SetView(HtsVeh::NextView(ViewIndex));                       // C / Y: the next of the seven views
 	for (int32 i = 0; i < ViewCount; ++i) if (ActionPressed(PC, static_cast<Action>(static_cast<int32>(Action::View1) + i))) SetView(i + 1);      // 1 .. 7: that view
 	if (ActionPressed(PC, Action::ResetUpright)) ResetUpright();
@@ -1319,6 +1323,7 @@ void AHtsTruckPawn::Tick(float Dt)
 	UpdateTrailer();
 	Hull->WakeRigidBody();                        // a body that rests on its springs falls asleep, and a sleeping body is not stepped by the sim
 	Input.ShiftRequest = 0;
+	Input.RangeRequest = 0;
 	Input.ForceGear = INT32_MIN;
 	const double TFeel = FPlatformTime::Seconds();
 	UpdateWheels();

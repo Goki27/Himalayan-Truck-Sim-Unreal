@@ -35,10 +35,11 @@ namespace HtsVeh
 		};
 
 		/** One step: the range the sim reports, whether the automatic box chose the low range, and the time since the last step. A bad time step counts as no time. */
-		Out Update(bool bLowReported, bool bAutoChosen, double Dt)
+		Out Update(bool bLowReported, bool bAutoChosen, double Dt, bool bRefusedBySim = false)
 		{
 			if (!(Dt > 0.0)) Dt = 0.0;
 			if (Dt > 1.0) Dt = 1.0;
+			if (bRefusedBySim) RefuseT = Range::RefuseS;                                          // the sim refused a request (VehicleOut::bRangeRefused): the message stays 2 s after the last true
 			if (!bPrimed) { bPrimed = true; bShownLow = bLowReported; }                      // the first reading is shown at once
 			if (bLowReported != bShownLow)
 			{
