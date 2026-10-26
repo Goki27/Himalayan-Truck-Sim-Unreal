@@ -263,6 +263,9 @@ namespace HtsVeh
 			const bool bRelaunch = NAfter < LandMin && P > 0.85 && VAfter > 0.3 && TcScale > 0.95 && Gear + 1 <= LaunchGear(std::max(LaunchResist, Resist), MassKg);
 			bool bOk = NAfter >= LandMin || bRelaunch;
 			if (bOk && !bRelaunch) bOk = P > 0.85 ? ANext > 0.05 : PullAt(Gear + 1, NAfter) * 0.9 >= std::max(PullAt(Gear, Rpm) * P, 1.1 * Resist);
+			// on a descent with a light pedal the upshift must land clear of the band where a touch of the brake takes the box down again (bBrake below: DownRpm + 250), else it hunts 4-5-4 every
+			// half minute down a 10 % road (the laden KrAZ, Hero_Route_Descent_Brakes_Stay_Cool): the gear that holds the engine up is the one a driver keeps for the engine brake
+			if (bOk && P < 0.5 && Resist < -0.02 * MassKg * G && NAfter < DownRpm + 300.0) bOk = false;
 			if (bOk) { BeginShift(Gear + 1, SpeedMs, Gap); return; }
 		}
 		if (Gear > 1 && bClutchClosed)

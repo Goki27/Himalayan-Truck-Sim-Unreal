@@ -73,3 +73,32 @@ HTS_TEST(GearboxBreak_Random_Pedals_Grades_Loads_And_Spikes)
 	std::printf("    %d random episodes of 30 s: %d non-finite, at most %d shifts a minute, engine at most %.2f x the redline (not on steep descents)\n", Episodes, Bad, MaxShiftsPerMin, MaxRpmRatio);
 	HTS_CHECK(MaxRpmRatio < 1.15);
 }
+
+// ---- the descent hold of the upshift (a light pedal downhill lands only clear of the brake's downshift band) must not trap the box: a light pedal on 8 % down, empty and laden, from 15 km/h for a minute,
+// the truck gathering speed: the box goes up as the revs rise; the engine runs past its redline only in the top gear (laden with no brake the KrAZ runs away on 8 %: 81 km/h at 2550 rpm, the
+// engine and the flap cannot hold 24 t there, as on the real truck: the driver has to brake)
+HTS_TEST(GearboxBreak_Descent_Hold_Does_Not_Trap_The_Box)
+{
+	for (const double Cargo : { 0.0, YakCargoT })
+		for (const double Pedal : { 0.15, 0.35 })
+		{
+			Terrain G = SlopedGround(-0.08);
+			Rig R;
+			InitGameYak(R, G, Cargo);
+			R.In.bParkingBrake = false; R.In.Throttle = Pedal;
+			R.B.V = V3(15.0 / 3.6, 0.0, 0.0); R.Veh->OnTeleport(15.0 / 3.6);
+			double MaxRpm = 0.0;
+			bool bOverRevBelowTop = false;
+			int MaxGear = 0;
+			for (int I = 0; I < 120 * 60; ++I)
+			{
+				R.Step();
+				const VehicleOut& O = R.Veh->Output();
+				MaxRpm = std::max(MaxRpm, O.EngineRpm); MaxGear = std::max(MaxGear, O.Gear);
+				bOverRevBelowTop |= O.EngineRpm > 1.05 * R.S.RedlineRpm && O.Gear < static_cast<int32_t>(R.S.GearRatios.size()) && !O.bShifting;
+			}
+			std::printf("    8 %% down, %.1f t, pedal %.2f: %.0f km/h after 60 s in gear %d (highest %d), engine at most %.0f rpm\n", Cargo, Pedal, R.SpeedKmh(), R.Veh->Output().Gear, MaxGear, MaxRpm);
+			HTS_CHECK_MSG(!bOverRevBelowTop, "the engine past its redline in a gear below the top: the box held it down");
+			HTS_CHECK_MSG(R.SpeedKmh() < 40.0 || R.Veh->Output().Gear >= 4, "fast downhill in a low gear: " + HtsTest::Show(R.SpeedKmh()) + " km/h in gear " + HtsTest::Show(R.Veh->Output().Gear));
+		}
+}

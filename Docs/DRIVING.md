@@ -504,7 +504,7 @@ The producer's standing order: "read real documentation and scientific sources a
 | `Slip_Accel_Flat` | 40-62 km/h at 10 s | 39.0 km/h | Energy: 0.7 MJ in the 7 s that are not launch or shifts. |
 
 ### Still below the bar (rule 11)
-- **Rollover.** The laden truck lifts at 0.52 g where loaded heavy vehicles roll at about 0.4 g (NRC Canada 1990). The compliance of the frame and the tyres is missing.
+- **Rollover.** The laden truck lifts at 0.52 g. NRC Canada's 0.4 g is for loads with the centre of gravity near 2 m; ours is 1.65 m, and T / 2h less the roll and tyre compliance gives 0.50-0.57 g (derived). A taller load (bags to 2.5 m) is not modelled as its own centre of gravity yet.
 - **Damping and anti-roll.** The feel profile's damping (0.45 / 0.6) is above the real 0.2-0.4 with dampers. The KrAZ rear has none: leaf friction alone gives about 0.02. The anti-roll ×0.2 is a feel value.
 - **Locks.** The KrAZ-250 has only an inter-axle lock. The game's cross-axle locks are a design choice.
 - **Assists.** The traction control and the hill-start hold are the game's; the real truck had neither.
@@ -536,6 +536,16 @@ The producer's standing order: "read real documentation and scientific sources a
   - A toggle held every frame changes the range at most once a second.
 
 **The editor drive of round 4** (claude_temp/logs/physics_drive.log, before this pass): the jolt at route s 196 (1243.3, 3837.4) is the level. The front-left wheel's ray found no collision there ("nothing, hit -1 m"); the wheel dropped and the speed fell from 8.1 to 0.5 m/s in 0.5 s. The stucks on 22-36 % are the two undrivable 2.5 m bends (s 691 and s 788) and a traffic shell overlapping the truck at s 713. Offline on the graph's ribbon, the KrAZ finishes the route empty and laden (`Hero_Route_*`).
+
+### Down the hero road (2026-10-27 night): brakes, the box, the run-wide
+
+**Before:** nothing tested the KrAZ coming down. `Hero_Route_Descent_Brakes_Stay_Cool` drives the hero road from Nainital to Kathgodam, empty and laden: 147 m down at 11.5 % on average, with the autopilot, the automatic and the flap on the brake pedal.
+
+**Brakes:** the drums reach 83 °C empty and 118 °C laden, under the GSRS limit of 260 °C, with no fade and no runaway. The engine drag and the flap take most of the 34.6 MJ.
+
+**What the test found:**
+1. **The box hunted 4-5-4 every half minute** (5-6 steady reversals a run). Up into fifth at about 1765 rpm, landing at 1165 rpm. A touch of the brake there takes the box back down: its rule keeps the engine over DownRpm + 250 for the engine brake. **Now:** on a descent with a light pedal an upshift must land at least 300 rpm over DownRpm. Steady reversals are 0 (`GearboxBreak_Descent_Hold_Does_Not_Trap_The_Box` checks the box still goes up as the truck gathers speed).
+2. **The laden truck rolled over (78°) after the undrivable 2.5 m kink.** It ran wide 6-8 m onto the fall-away beside the ribbon. The autopilot then took the plan's speed: full throttle at full lock, down the side slope. **Now:** off its line by more than 3 m the autopilot holds 2.5 m/s until it finds the road again. The test's windows around the two kinks are mirrored from the forward run.
 
 ## First numbers (road 270463, unladen 12.7 t)
 Full throttle: 11 km/h after 2.5 s, 21 km/h after 5.5 s, 33 km/h after 10 s (9-speed box, 0.6 s shifts); a turn at 33 km/h with 0.35 steer gives 17 degrees of yaw per second; braking at 0.5 stops 9 m/s in 3 s. The wheels stay on the ground (6 / 6) on the road; off the road on a cross slope the body rolls 10-15 degrees (the anti-roll bars are not tuned yet).

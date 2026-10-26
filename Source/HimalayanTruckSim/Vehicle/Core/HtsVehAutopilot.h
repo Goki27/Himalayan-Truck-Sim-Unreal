@@ -206,6 +206,9 @@ namespace HtsVeh
 			In.Steer = Steer;
 			// speed from the plan a little ahead
 			TargetSpeed = R.SpeedAt(Progress + 0.5 * std::max(Speed, 2.0));
+			// off its line (run wide at a bend tighter than the truck turns): a driver finds the road again at a walking pace; the plan's speed from there sent the truck at full throttle and full
+			// lock down the fall-away beside the hero road and rolled it (Hero_Route_Descent_Brakes_Stay_Cool)
+			if (Lateral > 3.0) TargetSpeed = std::min(TargetSpeed, 2.5);
 			const double Err = TargetSpeed - Speed;
 			// the pedal of a driver who holds a speed: what the grade asks for (feed-forward) plus the error, plus what it took so far (the integral; it does not wind up while the pedal is at an end).
 			// The old rule (error only) gave no throttle at the target speed, so on a 12 % climb the truck fell back below it, the box changed down, the truck surged and the box went up again

@@ -141,3 +141,41 @@ HTS_TEST(Hero_Route_Kathgodam_Nainital_Empty_And_Laden)
 		else HTS_CHECK(R.Seconds - R.ExcusedSeconds < 350.0);
 	}
 }
+
+// ---- the same road the other way: Nainital -> Kathgodam, 147 m down at 11.5 % on average (the map's 1:10 vertical doubles the real grades), empty and laden, the autopilot and the game's automatic with
+// the exhaust brake on the pedal (the KrAZ's flap, the GSRS engine drag). A descent must not run away, must not fade, and the brakes stay under the GSRS limit (260 C, where our fade starts). (derived) all of
+// the 24 t x g x 147 m = 34.6 MJ into the 235 kJ/K of the drums would be +147 K: the engine and the rolling resistance must take a good share of it
+HTS_TEST(Hero_Route_Descent_Brakes_Stay_Cool)
+{
+	std::vector<Lane> Lanes;
+	HTS_REQUIRE(ReadLanes(HeroFile(), Lanes) && Lanes.size() == 1);
+	Lane L = Lanes[0];
+	for (std::vector<float>* C : { &L.X, &L.Y, &L.Z, &L.EL, &L.ER, &L.VL, &L.VR, &L.BL, &L.BR, &L.DL, &L.DR, &L.Curv, &L.Grade }) std::reverse(C->begin(), C->end());
+	std::swap(L.EL, L.ER); std::swap(L.VL, L.VR); std::swap(L.BL, L.BR); std::swap(L.DL, L.DR);
+	for (float& C : L.Curv) C = -C;
+	for (float& Gr : L.Grade) Gr = -Gr;
+	const double Len = L.Length();
+	RibbonTerrain T(L);
+	for (const double Cargo : { 0.0, YakCargoT })
+	{
+		DriveOptions O;
+		O.CargoT = Cargo;
+		O.RouteSpeed = 12.0;
+		O.MaxSeconds = 400.0;
+		// the two undrivable bends (s 691 and 788 of the forward route), counted from this end, with the stretch after them where a truck that ran wide finds the road again (the forward windows: 11-13 m
+		// before the bend, 27-39 m after it)
+		O.ExcusedS = { { Len - 788.0 - 13.0, Len - 788.0 + 27.0 }, { Len - 691.0 - 11.0, Len - 691.0 + 39.0 } };
+		const DriveResult R = DriveRoute(T, L, O);
+		PrintHero(Cargo > 0.0 ? "down, laden 24.0 t" : "down, empty 11.2 t", R);
+		std::printf("      drums up to %.0f C, effectiveness down to %.2f, fastest %.1f m/s; the box on its own (no brake, the planned speed steady): %d reversals\n", R.MaxBrakeTemp, R.MinBrakeEff, R.MaxSpeed, R.SteadyReversals);
+		HTS_CHECK(R.bFinished);
+		HTS_CHECK_MSG(R.SteadyReversals <= 1, "the box hunts on the descent: " + HtsTest::Show(R.SteadyReversals) + " reversals (it was 4-5-4 every half minute before the descent hold of the upshift)");
+		HTS_CHECK_MSG(R.Mon.K[DriveMonitor::Runaway].Count == 0, "a runaway on the descent");
+		HTS_CHECK_MSG(R.Mon.K[DriveMonitor::Fade].Count == 0, "fade on the descent");
+		HTS_CHECK_MSG(R.MaxBrakeTemp < 260.0, "the drums pass the GSRS limit: " + HtsTest::Show(R.MaxBrakeTemp) + " C");
+		HTS_CHECK(R.MinBrakeEff > 0.99);
+		HTS_CHECK(R.MaxSpeed < 12.0 * 1.25);
+		for (const int K : { DriveMonitor::Jolt, DriveMonitor::Roll, DriveMonitor::Fall, DriveMonitor::OffRoad })
+			HTS_CHECK_MSG(R.Mon.K[K].Count == 0, std::string(DriveMonitor::Name(K)) + " on the descent away from the undrivable bends, worst at s " + HtsTest::Show(R.Mon.K[K].AtS));
+	}
+}
