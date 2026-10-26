@@ -37,7 +37,7 @@
  *   -Folder     imports every file of the folder with a known extension into -Dest (with -Recursive the sub folders become sub folders of -Dest).
  *   -MaxTexture limits imported textures to that many pixels (MaxTextureSize; 2048 for props and vehicles, 4096 for road and ground sets).
  *   -Prefix     replaces the default name prefix (SW_ for audio, none for the rest).
- *   FBX models become separate static meshes (no combine, no collision, no lightmap UVs, no Nanite): the way the Unity-exported trucks were imported.
+ *   FBX models become separate static meshes (no combine, no collision, no lightmap UVs, no Nanite; kind fbxkit: Nanite on unless the mesh has glass): the way the Unity-exported trucks were imported.
  * Exit code: 0 all imported or skipped, 2 usage, 5 at least one file failed.
  * Run: UnrealEditor-Cmd.exe <project> -run=HtsWorldGen -Task=ImportAssets -Folder=D:/HimalayanTruckSim_UE/audio -Dest=/Game/HimalayanTruckSim/Audio/ProducerDrop -unattended -nosplash -nullrhi -Multiprocess
  */
@@ -90,7 +90,7 @@ namespace
 			Ui->StaticMeshImportData->bAutoGenerateCollision = false;
 			Ui->StaticMeshImportData->bOneConvexHullPerUCX = bKit;       // the UCX_ boxes of a kit piece are hulls already: one hull each (the decomposer of the default path made none)
 			Ui->StaticMeshImportData->bGenerateLightmapUVs = false;
-			Ui->StaticMeshImportData->bBuildNanite = false;
+			Ui->StaticMeshImportData->bBuildNanite = bKit;               // kit pieces are high-poly static props: Nanite (a piece with a glass material is turned off again below: Nanite draws no translucent surfaces)
 		}
 		return Ui;
 	}
@@ -327,11 +327,14 @@ namespace
 						if (Todo[I].Kind == TEXT("fbxkit"))                              // the FBX import has no _LODn name rule: the engine's LOD group makes the lower LODs (small props 4, large props 4 with coarser steps)
 						{
 							Mesh->SetLODGroup(FName(Bounds.BoxExtent.GetMax() * 2.0 > 800.0 ? TEXT("LargeProp") : TEXT("SmallProp")), true);
+							bool bGlass = false;
+							for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials()) bGlass |= Slot.MaterialSlotName.ToString().Contains(TEXT("_Glass_")) || (Slot.MaterialInterface && Slot.MaterialInterface->GetName().Contains(TEXT("_Glass_")));
+							if (bGlass && Mesh->NaniteSettings.bEnabled) { Mesh->NaniteSettings.bEnabled = false; Mesh->PostEditChange(); Info += TEXT("Nanite off (glass); "); }
 							Mesh->MarkPackageDirty();
 							ToSave.AddUnique(Mesh->GetOutermost());
 						}
-						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials, %d collision shapes; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
-							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num(), Mesh->GetBodySetup() ? Mesh->GetBodySetup()->AggGeom.GetElementCount() : 0);   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
+						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials, %d collision shapes, Nanite %d; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
+							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num(), Mesh->GetBodySetup() ? Mesh->GetBodySetup()->AggGeom.GetElementCount() : 0, Mesh->NaniteSettings.bEnabled ? 1 : 0);   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
 					}
 				}
 				UE_LOG(LogHtsWorldGen, Log, TEXT("import ok %s -> %s/%s (%d objects) %s"), *Todo[I].Source, *Todo[I].Dest, *Todo[I].Name, Objects.Num(), *Info);
