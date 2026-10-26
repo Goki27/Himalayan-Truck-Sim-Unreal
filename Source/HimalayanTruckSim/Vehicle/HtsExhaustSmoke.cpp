@@ -168,7 +168,7 @@ void UHtsExhaustSmoke::PushToNiagara(float Dt)
 	const FVector Vel = Owner ? Owner->GetVelocity() : FVector::ZeroVector;           // cm/s
 	// the size of a puff follows the pipe and the flow (a bigger engine at full load blows a bigger puff)
 	const float Flow = FMath::Clamp(static_cast<float>(Out.ExhaustKgS) / 0.35f, 0.05f, 1.6f);
-	const float PuffScale = static_cast<float>(EngineSpec.PipeDiameterM / 0.127) * FMath::Lerp(0.75f, 1.2f, FMath::Min(Flow, 1.f));
+	const float PuffScale = static_cast<float>(EngineSpec.PipeDiameterM / 0.127) * 1.4f * FMath::Lerp(0.8f, 1.15f, FMath::Min(Flow, 1.f));        // 1.4: calibrated with the offline preview (Tools/blender/hts_smoke_preview.py)
 	Fx->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(Out.SpawnRate));
 	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(Out.KTotal * EngineSpec.PipeDiameterM));      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
 	Fx->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(Out.Tint[0]), static_cast<float>(Out.Tint[1]), static_cast<float>(Out.Tint[2]), 1.f));
