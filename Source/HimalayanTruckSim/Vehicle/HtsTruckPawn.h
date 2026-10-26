@@ -180,7 +180,6 @@ public:
 	const UHtsVehicleSpec* GetSpec() const { return Spec; }          // the loaded vehicle's numbers (the HUD scales its gauges to its engine)
 	float GetCargoTonnes() const { return CargoTonnes; }
 	bool IsExhaustBrakeOn() const { return Input.EngineBrakeLevel > 0; }
-	bool IsDiffLockRequested() const { return Input.bDiffLock; }       // the driver's lock switch (the sim's own "dog clutches in" state is not in the engine-side output)
 
 private:
 	void ToggleEngine();

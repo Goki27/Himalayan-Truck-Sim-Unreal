@@ -335,7 +335,7 @@ void AHtsDriveHUD::DrawHUD()
 		In.bLowAir = Al.bLow;
 		In.bTraction = O.TractionControl < 0.9f;
 		In.bWheelspin = O.bWheelspin;
-		In.bDiffLock = Truck->IsDiffLockRequested();
+		In.bDiffLock = O.bDiffLockIn || O.bInterAxleLockIn;                 // the dog clutches are really in
 		In.bExhaust = Truck->IsExhaustBrakeOn();
 		In.LightsLevel = Truck->GetSignals().Headlights;
 		float X = static_cast<float>(L.LampStrip.X);
