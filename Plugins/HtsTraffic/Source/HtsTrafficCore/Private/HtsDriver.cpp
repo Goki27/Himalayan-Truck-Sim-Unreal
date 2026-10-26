@@ -9,6 +9,13 @@ namespace Hts
 		return I < sizeof(Names) / sizeof(Names[0]) ? Names[I] : "?";
 	}
 
+	const char* ToString(IndicatorHabit H)
+	{
+		static const char* const Names[] = { "InTime", "Late", "Never" };
+		const size_t I = static_cast<size_t>(H);
+		return I < sizeof(Names) / sizeof(Names[0]) ? Names[I] : "?";
+	}
+
 	// ---- polygons (body to body gaps) ---------------------------------------------------------------------------------------------------
 
 	namespace
@@ -129,6 +136,20 @@ namespace Hts
 		Rng HabitRandom(Seed, 11);
 		Habit = PickQuirk(InType, InPers, HabitRandom, QuirkScale);
 		bDefersToBig = !InType.bHeavy && HabitRandom.Chance(InPers.Courtesy); // a courteous car, jeep or bike driver waves the big one through
+		// Indicators: most signal in time, some only with the move, a few never; buses and trucks are the most consistent, two-wheelers the least. No
+		// Indian count exists; the observed studies (Sweden: 60 % before the lane change, 33 % during, 7 % never; a US field study of 12,000 vehicles:
+		// 48 % of lane changes and 25 % of turns unsignalled) and the Indian forum record of misused indicators set these shares (HILL_TRAFFIC_BEHAVIOUR.md 6).
+		{
+			const double PInTime = InType.bTwoWheeler ? 0.40 : InType.bHeavy ? 0.80 : 0.55;
+			const double PLate = InType.bTwoWheeler ? 0.35 : InType.bHeavy ? 0.15 : 0.35;
+			const double X = HabitRandom.NextDouble();
+			Signalling = X < PInTime ? IndicatorHabit::InTime : X < PInTime + PLate ? IndicatorHabit::Late : IndicatorHabit::Never;
+			LeadTime = HabitRandom.Range(1.5, 2.0);
+			TurnLead = HabitRandom.Range(2.0, 3.0);
+		}
+		PendingOvertakeAt = -1.0;
+		IndicatorOffAt = -1.0;
+		LastIndicator = 0;
 		bNarrowsAhead = false;
 		S = InS;
 		D = InD;
@@ -179,6 +200,7 @@ namespace Hts
 		StartAt = -1.0;
 		FlashedGiveWayFor = -1;
 		bNarrowsAhead = false;
+		PendingOvertakeAt = -1.0;
 		if (State == DriverState::Overtake || State == DriverState::Squeeze || State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse ||
 			State == DriverState::HoldPriority || State == DriverState::WaitAtBend)
 			State = DriverState::Cruise;
@@ -492,6 +514,18 @@ namespace Hts
 
 		// ---- 4. overtaking
 		const bool bCanMove = State != DriverState::YieldWait && State != DriverState::Reverse;
+		// an overtake decided a moment ago: the indicator has been on since; the move starts when the lead time is up, unless the situation has changed
+		if (PendingOvertakeAt >= 0.0)
+		{
+			const bool bStillApplies = (State == DriverState::Cruise || State == DriverState::Follow) && bHasLead && !bLeadIsVirtual && Pl.Role == BrainRole::None && !bAborting;
+			if (!bStillApplies) PendingOvertakeAt = -1.0;
+			else if (Env.Time >= PendingOvertakeAt)
+			{
+				PendingOvertakeAt = -1.0;
+				bOvertaking = true;
+				State = DriverState::Overtake;
+			}
+		}
 		if (bAborting)
 		{
 			AbortUpdate(Env, DTarget, VCap);
@@ -513,8 +547,9 @@ namespace Hts
 			// A player with hazards on is not just slowing for a moment -- something is wrong, or he means to let traffic by; a driver
 			// stuck behind him tries to pass as though patience had already run out, rather than waiting out the usual timer.
 			const bool bPlayerHazardsAhead = Env.bPlayerHazards && Lead.bIsPlayer;
-			if (bThink && (FollowTimer > PatienceUse || bObstacleAhead || bPlayerHazardsAhead || bLeadInvites) && (State == DriverState::Cruise || State == DriverState::Follow) && Pl.Role == BrainRole::None && !bLeadIsVirtual)
-				TryOvertake(Env, R, Lead, Gap, VL, V0);
+			if (bThink && PendingOvertakeAt < 0.0 && (FollowTimer > PatienceUse || bObstacleAhead || bPlayerHazardsAhead || bLeadInvites) && (State == DriverState::Cruise || State == DriverState::Follow) &&
+				Pl.Role == BrainRole::None && !bLeadIsVirtual)
+				TryOvertake(Env, R, Lead, Gap, VL, V0, bObstacleAhead || bPlayerHazardsAhead); // a blocked lane: no lead time, the move at once
 			// held up for half his patience (a quarter for a tailgater): he leans on the horn, at the player or at a slow AI vehicle alike (not at a queue
 			// that stands, and not through a junction at somebody on the next road); how soon and how often is the personality's impatience (Honk)
 			if (bThink && bHeldUp && !bLeadIsVirtual && (Lead.bIsPlayer || (Lead.bIsAgent() && VL > 0.5)) && FollowTimer > PatienceUse * (bTailgater ? 0.25 : 0.5))
@@ -756,10 +791,29 @@ namespace Hts
 		if (Env.bDebug)
 			DebugText = Fmt("V0 %.1f cap %.1f lead %d gap %.1f vL %.1f stop %.1f acc %.2f dT %.2f overtaking %d aborting %d plan %s", V0, VCap < Unlimited ? VCap : -1.0, bHasLead ? 1 : 0, bHasLead ? Gap : -1.0, VL,
 				StopGap < Unlimited ? StopGap : -1.0, Acc, DTarget, bOvertaking ? 1 : 0, bAborting ? 1 : 0, ToString(Pl.Role));
-		// indicator towards a lane change of more than half a metre (pulling into a niche, moving out to pass)
+		// ---- 8. indicators: what the driver is about to do, before he does it (an overtake decided: right, for the lead time; a bay he heads for: left; the
+		// turn the world chose: its side, from 2-3 s before the junction and through the path), then whatever sideways move is actually under way (an abort,
+		// a tuck-in: at once), "come past" while making room; off a moment after the move is complete. A driver who signals late shows only a move under
+		// way (and the turn itself); one who never signals shows nothing.
 		const double LaneMove = (DTarget - D) * Dir; // + = to my right
-		Indicator = std::fabs(LaneMove) > 0.5 && std::fabs(DVel) > 0.05 ? (LaneMove > 0.0 ? 1 : -1) : 0;
-		if (CourtesyTimer > 0.0 && (State == DriverState::Cruise || State == DriverState::Follow)) Indicator = -1; // "come past": the left indicator, whatever the size of the move
+		const bool bMoving = std::fabs(LaneMove) > 0.5 && std::fabs(DVel) > 0.05;
+		int Want = bMoving ? (LaneMove > 0.0 ? 1 : -1) : 0;
+		if (PendingOvertakeAt >= 0.0) Want = 1;
+		if (State == DriverState::YieldToSpot || PlanRole == BrainRole::PullAhead) Want = -1;
+		if (CourtesyTimer > 0.0 && (State == DriverState::Cruise || State == DriverState::Follow)) Want = -1; // "come past": the left indicator, whatever the size of the move
+		if (Env.TurnAhead != 0 && !bOvertaking && (bPath || Env.TurnIn <= Max(12.0, V * TurnLead))) Want = Env.TurnAhead;
+		if (Signalling == IndicatorHabit::Never) Want = 0;
+		else if (Signalling == IndicatorHabit::Late && !bMoving && !bPath) Want = 0;
+		if (Want != 0)
+		{
+			Indicator = Want;
+			IndicatorOffAt = Env.Time + 1.0;
+		}
+		else
+		{
+			Indicator = Env.Time < IndicatorOffAt ? LastIndicator : 0;
+		}
+		LastIndicator = Indicator;
 		return true;
 	}
 
@@ -1130,7 +1184,7 @@ namespace Hts
 
 	// ---- overtaking -------------------------------------------------------------------------------------------------------------------------
 
-	void Driver::TryOvertake(const DriverEnv& Env, const Road& R, const Body& Lead, double Gap, double VL, double V0)
+	void Driver::TryOvertake(const DriverEnv& Env, const Road& R, const Body& Lead, double Gap, double VL, double V0, bool bNow)
 	{
 		if (Type->bHeavy && VL > 3.0) return; // trucks do not race each other uphill
 		if (Env.Bodies == nullptr) return;
@@ -1231,9 +1285,18 @@ namespace Hts
 			const double Closing = Max(0.0, -O.VAlong * Dir);
 			if (Ds < MyTravel + Closing * T + 10.0) return;
 		}
-		bOvertaking = true;
 		OvertakeTargetS = Lead.S;
-		State = DriverState::Overtake;
+		// decided. A driver who signals in time puts the indicator on now and pulls out after his lead time (1.5-2 s); one who signals late or never, and
+		// anybody in an emergency (a blocked lane), moves at once
+		if (bNow || Signalling != IndicatorHabit::InTime)
+		{
+			bOvertaking = true;
+			State = DriverState::Overtake;
+		}
+		else
+		{
+			PendingOvertakeAt = Env.Time + LeadTime;
+		}
 		// "horn OK please": the pass is announced, by day with a toot, at night with a flash from behind ("I am overtaking, hold your line"); how often is
 		// the driver's impatience (a rash driver nearly always, a careful one now and then)
 		if (Random.NextDouble() < Lerp(0.1, 0.7, Pers.Impatience))

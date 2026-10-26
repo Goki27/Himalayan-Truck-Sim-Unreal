@@ -993,6 +993,16 @@ namespace Hts
 			Env.bDebug = Params.bDebug && (Params.DebugVehicleId < 0 || Params.DebugVehicleId == Me.Id);
 			Env.bEndsHandledOutside = true;
 			Env.OvertakeEndMargin = !bPath && W.Connector >= 0 ? Params.OvertakeEndMargin : 10.0;
+			// the turn the vehicle will take (for its indicators): the chosen connector's kind, or the kind of the path it is on (a U-turn goes right in left-hand traffic)
+			{
+				const int K = bPath ? N.ConnectorOfRoad(Me.Road) : W.Connector;
+				if (K >= 0)
+				{
+					const ConnectorKind Kind = N.Connector(K).Kind;
+					Env.TurnAhead = Kind == ConnectorKind::Left ? -1 : (Kind == ConnectorKind::Right || Kind == ConnectorKind::UTurn) ? 1 : 0;
+					Env.TurnIn = bPath ? 0.0 : Max(FrontToEnd, 0.0);
+				}
+			}
 
 			// the speed of the road, and of the turn to come
 			double Limit = Unlimited;

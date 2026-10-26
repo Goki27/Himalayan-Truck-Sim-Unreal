@@ -734,6 +734,7 @@ HTS_TEST(Hill_ASlowTruckInvitesThePassWithTheLeftIndicator)
 		P.Courtesy = Courtesy;
 		W.Personalities.push_back(P);
 		Driver& Roller = W.Add("Road roller", "Inviter", 300.0, +1, 4.5);
+		Roller.Signalling = IndicatorHabit::InTime; // the invite goes through the signalling habit (D63); this test is about the invite itself
 		W.Personalities.push_back(PatientDriver());
 		W.Add("Sedan", "Patient", 240.0, +1, 10.0); // never passes on his own: he waits for the signal
 		int LeftSteps = 0;

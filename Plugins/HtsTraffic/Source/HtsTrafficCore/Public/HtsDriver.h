@@ -52,6 +52,10 @@ namespace Hts
 		double PassClearance = 0.5;
 	};
 
+	/** How a driver uses his indicators (drawn once per driver, by the kind of vehicle): in time (the light leads the move), late (with the move), never. */
+	enum class IndicatorHabit : uint8_t { InTime, Late, Never };
+	const char* ToString(IndicatorHabit H);
+
 	/** Something a driver did that the game should show or hear. */
 	struct DriverEvent
 	{
@@ -102,6 +106,10 @@ namespace Hts
 		/** No pass may be going on this close to the end of the road (where a junction is, vehicles side by side meet the same connector): none starts that cannot
 		 *  be finished before it, and one under way that is not clear of the vehicle it passes drops back behind it. */
 		double OvertakeEndMargin = 10.0;
+		/** The turn the world has chosen for the end of this road (the connector's kind): -1 left, +1 right, 0 straight or not known; on a junction
+		 *  path, the path's own kind. The driver signals it 2-3 s before TurnIn (metres from his nose to the turn) and through the path. */
+		int TurnAhead = 0;
+		double TurnIn = Unlimited;
 		/** Shared horn budget: false = another horn sounded near the player lately. Null = always allowed. */
 		std::function<bool(bool bUrgent)> HornSlot;
 		std::vector<DriverEvent>* Events = nullptr;
@@ -122,6 +130,8 @@ namespace Hts
 		/** A courteous driver of a small vehicle: waves a bus, truck or the player's truck through even with the law on his side (drawn once in Init
 		 *  from the personality's courtesy; never for a heavy vehicle). */
 		bool bDefersToBig = false;
+		/** How this driver uses his indicators (drawn once in Init by the kind of vehicle; tests may set it). */
+		IndicatorHabit Signalling = IndicatorHabit::InTime;
 		double S = 0.0, D = 0.0, V = 0.0; // V: speed along Dir (negative = reversing)
 		int Dir = 1;
 		int RoadId = 0;
@@ -190,6 +200,10 @@ namespace Hts
 		double InviteCooldown = 0.0;  // ... and not again for a while once it has
 		int FlashedGiveWayFor = -1;   // whom the parked yielder has already flashed "after you" (agent id; -2 the player)
 		int FlashedComingIn = 0;      // the meeting in which the priority side has already flashed "I am coming" (night)
+		// Indicators: an overtake that is decided waits PendingOvertakeAt with the right indicator on (the lead time, none in an emergency), the
+		// indicator stays on for a moment after a move is complete (IndicatorOffAt); LeadTime and TurnLead are this driver's own seconds.
+		double PendingOvertakeAt = -1.0, IndicatorOffAt = -1.0, LeadTime = 1.75, TurnLead = 2.5;
+		int LastIndicator = 0;
 		bool bNarrowsAhead = false;   // a single-lane stretch ahead (NarrowsAhead, looked for once per think), from NarrowsStartS to NarrowsEndS
 		double NarrowsStartS = 0.0, NarrowsEndS = 0.0;
 		Rng Random;
@@ -211,7 +225,8 @@ namespace Hts
 		bool ExecutePlan(const DriverEnv& Env, const Plan& P, double Dt, bool bThink, double& DTarget, double& VCap);
 		bool StartYield(const DriverEnv& Env, const Road& R, double OncGap, double Need, bool bForce = false, double MaxReverse = 80.0);
 		void YieldUpdate(const DriverEnv& Env, const Road& R, const Body& Onc, double OncGap, double& DTarget, double& VCap);
-		void TryOvertake(const DriverEnv& Env, const Road& R, const Body& Lead, double Gap, double VL, double V0);
+		/** bNow: an emergency (a blocked lane): the move starts at once, with no lead time for the indicator. */
+		void TryOvertake(const DriverEnv& Env, const Road& R, const Body& Lead, double Gap, double VL, double V0, bool bNow);
 		void OvertakeUpdate(const DriverEnv& Env, const Road& R, double& DTarget);
 		void AbortUpdate(const DriverEnv& Env, double& DTarget, double& VCap);
 		void Honk(const DriverEnv& Env, bool bDoubleToot, const char* Situation);
