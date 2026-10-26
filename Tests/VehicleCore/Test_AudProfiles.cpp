@@ -124,11 +124,11 @@ HTS_TEST(AudProfiles_Data_File_Covers_Every_Drivable_Vehicle)
 		const bool bListed = std::find(S.VehicleIds.begin(), S.VehicleIds.end(), Id) != S.VehicleIds.end();
 		HTS_CHECK_MSG(bListed, Id + " has no engine sound (it would sound like the default)");
 	}
-	for (const std::string& Id : S.VehicleIds) HTS_CHECK_MSG(Drivable.count(Id) == 1, Id + " is not a drivable vehicle of the catalogue (stale entry)");
+	// stale entries: the map covers the whole catalogue since 2026-10-27, checked in Test_AudAllVehicles.cpp (AudAll_Every_Catalogue_Vehicle_Has_A_Fitting_Profile)
 	HTS_CHECK(S.Find(S.Default) != nullptr);
-	// a vehicle that is not listed (traffic) gets the default
-	HTS_REQUIRE(S.ForVehicle("traffic_car_hatch_a") != nullptr);
-	HTS_CHECK(S.ForVehicle("traffic_car_hatch_a") == S.Find(S.Default));
+	// a vehicle that is not listed gets the default
+	HTS_REQUIRE(S.ForVehicle("no_such_vehicle") != nullptr);
+	HTS_CHECK(S.ForVehicle("no_such_vehicle") == S.Find(S.Default));
 }
 
 HTS_TEST(AudProfiles_The_Yak_Is_The_Old_V8_Without_A_Turbo)

@@ -76,7 +76,10 @@ namespace HtsAud
 		float GravelEnv = 0.f, RainEnv = 0.f, RattleEnv = 0.f, MudAm = 0.f, MudAmT = 0.f, MudAmCount = 0.f;
 		float HissEnv = 0.f, HissDecay = 0.f, HissAttack = 0.f, HissLevel = 0.f;
 		float ThumpEnv = 0.f, ThumpPh = 0.f, ThunderEnv = 0.f, ThunderDecay = 0.f, BlowEnv = 0.f;
-		uint32_t SeenHiss = 0, SeenThump = 0, SeenBlow = 0, SeenThunder = 0;
+		uint32_t SeenHiss = 0, SeenThump = 0, SeenBlow = 0, SeenThunder = 0, SeenClick = 0;
+		float RelayEnv = 0.f, RelayDecay = 0.f;
+		Svf RelayBp, FanBp;
+		double FanPh = 0.0;
 		bool bCountersSeen = false;
 		double JingleT = 0.0;
 		float LimEnv = 0.f;

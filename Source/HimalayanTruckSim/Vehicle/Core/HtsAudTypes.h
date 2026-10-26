@@ -44,6 +44,14 @@ namespace HtsAud
 		int DirectGear = 0;               // the gear that is direct drive (no gear pair loaded: quiet); 0 = the top gear
 		int TopGear = 6;
 		double TransferTeeth = 0.0;       // teeth of the transfer box's low-range gear pair (it whines in low range: teeth x the gearbox's output shaft); 0 = no transfer box
+		// the vehicle around the engine (the traffic voices use these; the player's truck has its physics)
+		double Level = 1.0;               // how loud it passes at full throttle, relative to a heavy truck (a car about 0.5, a bike 0.6)
+		double TopSpeedKmh = 80.0;        // road speed at the governor in top gear: with RatioSpread it sets the rpm of a traffic vehicle from its speed
+		double RatioSpread = 8.0;         // first gear's ratio over top gear's (a car about 3.5, a truck 8-12)
+		double TyreNoise = 1.0;           // the tyre roar at a given speed, relative to a truck's (a car's narrower tyres about 0.6)
+		bool bAirBrakes = true;           // air brakes: the brake-release puff, the parking valve, the dryer's purge (cars, bikes and rickshaws have none)
+		double FanBlades = 0.0;           // an air-cooled engine's axial fan: blades (0 = water-cooled, no fan howl)
+		double FanRatio = 0.0;            // the fan's speed over the crank's
 		double CabResonanceGain = 0.9;
 		ReverseAlert Reverse = ReverseAlert::Jingle;
 		uint32_t Seed = 0x5EED1A11u;      // the personality of the engine: the small cylinder-to-cylinder differences that make an idle lumpy
@@ -92,6 +100,9 @@ namespace HtsAud
 		// weather (the sky-weather session's hooks, HtsEnv::Sample numbers)
 		double RainMmH = 0.0, Wetness = 0.0, Puddle = 0.0, SnowCover = 0.0, WindMs = 0.0;
 		bool bCovered = false;            // in a tunnel or under a roof
+		// the cab
+		int Indicator = 0;                // -1 left, 0 off, +1 right (HtsVehSignals.h)
+		bool bHazards = false;
 		// listener
 		int View = 2;                     // camera view 1..7 (HtsVehView.h): 1 is the driver's eye, inside the cab
 		bool bPaused = false;
@@ -101,6 +112,7 @@ namespace HtsAud
 	struct AudioEvents
 	{
 		bool StarterOn = false, StarterOff = false;     // the starter motor engages / lets go
+		bool IndicatorClick = false;                    // the relay ticked (on) or tocked (off) this frame
 		bool Catch = false;                             // a cranked engine fires and runs
 		bool Stall = false;                             // the engine stops (key off or stalled)
 		bool Shift = false;                             // a gear change: Clunk 0..1 loudness, ClunkPitch
@@ -145,6 +157,7 @@ namespace HtsAud
 		uint32_t ThumpCount = 0; float ThumpGain = 0.f;
 		uint32_t BlowOffCount = 0;
 		uint32_t ThunderCount = 0; float ThunderGain = 0.f, ThunderLowpassHz = 2000.f;
+		uint32_t ClickCount = 0; float ClickGain = 0.f; bool bClickOn = true;     // the indicator relay: a tick when the lamp comes on, a lower tock when it goes off
 	};
 
 	/** The recorded layers that the glue plays as sample voices, and their numbers. */

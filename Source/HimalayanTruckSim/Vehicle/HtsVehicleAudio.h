@@ -10,6 +10,7 @@
 #include "Components/ActorComponent.h"
 #include "Sound/SoundBase.h"
 #include "Vehicle/Core/HtsAudLogic.h"
+#include "Vehicle/Core/HtsAudProfiles.h"
 #include "Vehicle/Core/HtsAudTraffic.h"
 #include "HtsVehicleAudio.generated.h"
 
@@ -157,7 +158,9 @@ private:
 	float ProbeT = 0.f;
 	// traffic
 	float TrafficGatherT = 0.f;
-	struct FTrafficSeen { FVector Pos = FVector::ZeroVector; FVector Vel = FVector::ZeroVector; double Time = 0.0; int32 Kind = 0; };
+	struct FTrafficSeen { FVector Pos = FVector::ZeroVector; FVector Vel = FVector::ZeroVector; double Time = 0.0; int32 Kind = 0; const HtsAud::EngineProfile* Profile = nullptr; };
+	HtsAud::EngineSounds Sounds;          // engine_sounds.json: the player's profile and every traffic model's (TrafficSeen points into it)
+	TMap<FString, FString> BodyToVehicle; // the package of a catalogue body mesh -> its vehicle id (a traffic actor is known by its body)
 	TMap<int32, FTrafficSeen> TrafficSeen;
 	TArray<int64> TrafficSlotCar;
 };

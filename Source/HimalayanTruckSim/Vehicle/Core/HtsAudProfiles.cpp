@@ -27,7 +27,8 @@ namespace HtsAud
 			// every key first: a typo must not pass silently
 			static const char* Known[] = { "id", "cylinders", "firing_order", "banks", "bank_gain", "bank_delay_ms", "cylinder_spread", "idle_rpm", "governor_rpm", "catch_rpm",
 				"exhaust_formant_hz", "exhaust_formant_gain", "clatter_hz", "clatter", "cab_boom_hz", "cab_resonance_gain", "turbo", "turbo_whine_hz", "turbo_spool_s", "blow_off",
-				"engine_brake", "gear_teeth", "top_gear", "direct_gear", "transfer_teeth", "reverse_alert", "seed" };
+				"engine_brake", "gear_teeth", "top_gear", "direct_gear", "transfer_teeth", "reverse_alert", "seed",
+				"level", "top_speed_kmh", "ratio_spread", "tyre_noise", "air_brakes", "fan_blades", "fan_ratio" };
 			for (const std::string& K : J.Keys)
 				if (K.empty() || K[0] != '_')
 					if (std::none_of(std::begin(Known), std::end(Known), [&](const char* N) { return K == N; })) return FailAt("unknown key \"" + K + "\"");
@@ -97,6 +98,8 @@ namespace HtsAud
 				P.bCompressionBrake = E->Text == "compression";
 			}
 			if (!Num("gear_teeth", P.GearTeeth) || !Int("top_gear", 1, 1000000, P.TopGear) || !Int("direct_gear", -1000000, 1000000, P.DirectGear) || !Num("transfer_teeth", P.TransferTeeth)) return false;
+			if (!Num("level", P.Level) || !Num("top_speed_kmh", P.TopSpeedKmh) || !Num("ratio_spread", P.RatioSpread) || !Num("tyre_noise", P.TyreNoise) || !Bool("air_brakes", P.bAirBrakes)) return false;
+			if (!Num("fan_blades", P.FanBlades) || !Num("fan_ratio", P.FanRatio)) return false;
 			if (const Json* R = J.Find("reverse_alert"))
 			{
 				if (!R->IsString() || (R->Text != "jingle" && R->Text != "beeper")) return FailAt("\"reverse_alert\" must be \"jingle\" or \"beeper\"");
@@ -191,6 +194,12 @@ namespace HtsAud
 		P.TurboSpoolS = PrCl(PrFin(P.TurboSpoolS, 0.9), 0.05, 5.0);
 		P.GearTeeth = PrCl(PrFin(P.GearTeeth, 31.0), 8.0, 90.0);
 		P.TransferTeeth = PrFin(P.TransferTeeth, 0.0) > 0.0 ? PrCl(P.TransferTeeth, 8.0, 90.0) : 0.0;
+		P.Level = PrCl(PrFin(P.Level, 1.0), 0.01, 1.5);
+		P.TopSpeedKmh = PrCl(PrFin(P.TopSpeedKmh, 80.0), 10.0, 250.0);
+		P.RatioSpread = PrCl(PrFin(P.RatioSpread, 8.0), 1.5, 20.0);
+		P.TyreNoise = PrCl(PrFin(P.TyreNoise, 1.0), 0.0, 2.0);
+		P.FanBlades = PrFin(P.FanBlades, 0.0) >= 2.0 && PrFin(P.FanRatio, 0.0) > 0.0 ? std::min(std::round(P.FanBlades), 40.0) : 0.0;
+		P.FanRatio = P.FanBlades > 0.0 ? PrCl(P.FanRatio, 0.2, 5.0) : 0.0;
 		P.TopGear = std::clamp(P.TopGear, 1, 20);
 		P.DirectGear = std::clamp(P.DirectGear, 0, P.TopGear);
 		P.CabResonanceGain = PrCl(PrFin(P.CabResonanceGain, 0.9), 0.0, 2.0);

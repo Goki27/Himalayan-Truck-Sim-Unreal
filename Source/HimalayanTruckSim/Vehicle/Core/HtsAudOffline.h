@@ -60,6 +60,18 @@ namespace HtsAud
 		float Rpm = 0.f, Boost = 0.f, TransferWhineGain = 0.f, EngineBrake = 0.f, Fuel = 0.f;
 	};
 
+	/** One vehicle of the traffic parade: it passes the listener 4 m away at SpeedKmh, or (bStopAndGo) brakes to a stop beside the listener, stands, then pulls away through its gears. */
+	struct ParadeItem
+	{
+		const EngineProfile* Profile = nullptr;
+		double SpeedKmh = 50.0;
+		bool bStopAndGo = false;
+	};
+
+	/** The traffic as the player hears it from the roadside: each item in turn through a traffic voice (the pool's gears, load, air puffs, tyres, distance, air and doppler, the light
+	 *  synthesiser), panned left to right as it passes. 10 s per passing vehicle, 18 s per stop-and-go. Stereo, interleaved. */
+	std::vector<float> RenderTrafficParade(const std::vector<ParadeItem>& Items, float SampleRate);
+
 	/** The 60 s highlight of a truck for the producer's ear (Script above). Rec null: the synthesiser alone; else the recordings play on top as the game plays them. */
 	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script = HighlightScript::Heavy, std::vector<HighlightFrame>* Trace = nullptr);
 

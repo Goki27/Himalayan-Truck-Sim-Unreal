@@ -4,7 +4,9 @@
 #include <cmath>
 
 #include "Vehicle/Core/HtsAudLogic.h"
+#include "Vehicle/Core/HtsAudProfiles.h"
 #include "Vehicle/Core/HtsAudSynth.h"
+#include "Vehicle/Core/HtsAudTraffic.h"
 
 namespace HtsAud
 {
@@ -227,6 +229,8 @@ namespace HtsAud
 			In.AirBar = 8.0;
 			In.View = 2;
 			In.bLowRange = T >= 31.5;
+			In.Indicator = (T >= 24.5 && T < 31.0) ? -1 : 0;           // pulling over to the left to stop: the relay ticks in the cab... heard from outside, barely
+			if (T >= 24.5 && T < 31.0) In.View = 1;
 			if (In.bStarter) Target = T < 2.8 ? 160.0 : Idle + 100.0;          // a big V8 cranks slowly, then catches and flares
 			else if (In.bIgnition) Target = Idle;
 			if (T >= 8.5 && T < 26.5)
@@ -332,6 +336,62 @@ namespace HtsAud
 			for (SampleVoice* V : { &Loops[0], &Loops[1], &Loops[2], &Loops[3], &Starter, &Puff, &Release, &Click, &Beeper, &Horn }) V->MixInto(Dst, PerFrame, Fs);
 		}
 		if (Rec) LimitStereo(Out, Fs);
+		return Out;
+	}
+}
+
+namespace HtsAud
+{
+	std::vector<float> RenderTrafficParade(const std::vector<ParadeItem>& Items, float SampleRate)
+	{
+		const float Fs = (SampleRate > 0.f && std::isfinite(SampleRate)) ? SampleRate : 48000.f;
+		const int PerFrame = static_cast<int>(Fs / 60.f);
+		std::vector<float> Out;
+		std::vector<float> Buf(static_cast<size_t>(PerFrame) * 2);
+		constexpr double Side = 4.0;                       // the listener stands 4 m beside the lane
+		for (size_t K = 0; K < Items.size(); ++K)
+		{
+			const ParadeItem& It = Items[K];
+			if (!It.Profile) continue;
+			const double V = std::clamp(std::isfinite(It.SpeedKmh) ? It.SpeedKmh : 50.0, 5.0, 200.0) / 3.6;
+			const double Seconds = It.bStopAndGo ? 18.0 : 10.0;
+			TrafficVoicePool Pool(1, 400.0);
+			TrafficListener L;
+			VehicleSynth S(Sanitise(*It.Profile), Fs, true);
+			bool bConfigured = false;
+			// stop and go: 2 s at speed, braking at 1.5 m/s2 to a stop beside the listener, 6 s standing, pulling away at 1.2 m/s2
+			const double Decel = 1.5, Accel = 1.2, T1 = 2.0, Td = V / Decel, T3 = T1 + Td + 6.0;
+			for (int F = 0; F < static_cast<int>(Seconds * 60.0); ++F)
+			{
+				const double T = F / 60.0;
+				double X, Vx;
+				if (!It.bStopAndGo) { X = (T - 0.5 * Seconds) * V; Vx = V; }
+				else if (T < T1) { X = -V * V / (2.0 * Decel) - V * (T1 - T); Vx = V; }
+				else if (T < T1 + Td) { const double U = T - T1; X = -V * V / (2.0 * Decel) + V * U - 0.5 * Decel * U * U; Vx = V - Decel * U; }
+				else if (T < T3) { X = 0.0; Vx = 0.0; }
+				else { const double U = T - T3; Vx = std::min(V, Accel * U); X = Vx < V ? 0.5 * Accel * U * U : V * V / (2.0 * Accel) + V * (U - V / Accel); }
+				TrafficCar C;
+				C.Id = static_cast<int64_t>(K) + 1;
+				C.Profile = It.Profile;
+				C.Pos[0] = X; C.Pos[1] = Side;
+				C.Vel[0] = Vx;
+				Pool.Update({ C }, L, 1.0 / 60.0);
+				const TrafficVoice& Tv = Pool.Voices()[0];
+				std::fill(Buf.begin(), Buf.end(), 0.f);
+				if (Tv.CarId >= 0)
+				{
+					if (!bConfigured) { S = VehicleSynth(Tv.Profile, Fs, true); bConfigured = true; }
+					SynthParams Q = Tv.Params;
+					Q.Rpm *= Tv.Pitch; Q.TyreHz *= Tv.Pitch;           // the doppler, as the game applies it
+					S.Render(Buf.data(), PerFrame, Q);
+				}
+				// equal-power pan by the car's bearing: left as it comes, right as it goes
+				const double Pan = X / std::sqrt(X * X + Side * Side);
+				const float Lg = static_cast<float>(std::cos((Pan + 1.0) * 0.25 * 3.14159265358979323846)), Rg = static_cast<float>(std::sin((Pan + 1.0) * 0.25 * 3.14159265358979323846));
+				for (int I = 0; I < PerFrame; ++I) { Out.push_back(Buf[2 * I] * Lg * 1.41421356f); Out.push_back(Buf[2 * I + 1] * Rg * 1.41421356f); }
+			}
+		}
+		LimitStereo(Out, Fs);
 		return Out;
 	}
 }

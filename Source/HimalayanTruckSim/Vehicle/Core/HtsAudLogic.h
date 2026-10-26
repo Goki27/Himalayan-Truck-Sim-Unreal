@@ -57,6 +57,8 @@ namespace HtsAud
 		int PrevGear = 0;
 		double PrevBrake = 0.0, PrevThrottle = 0.0, SinceStarterOn = 99.0, SinceShift = 99.0, SinceThump = 99.0, SinceStall = 99.0, CatchT = 99.0;
 		double HoldRpm = 0.0, HoldLoad = 0.0;
+		bool bBlinkWas = false, bLampOn = false;          // the indicator relay
+		double BlinkT = 0.0;
 		double ThunderAt[4] = { -1.0, -1.0, -1.0, -1.0 }, ThunderDist[4] = {};
 		double Clock = 0.0;
 		uint32_t Rng = 0x9E3779B9u;

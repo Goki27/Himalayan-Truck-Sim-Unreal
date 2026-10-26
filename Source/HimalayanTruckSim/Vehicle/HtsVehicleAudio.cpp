@@ -2,6 +2,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
@@ -50,6 +52,26 @@ namespace
 		if (HtsAud::ParseEngineSounds(std::string_view(Utf8.Get(), Utf8.Length()), Out, Error)) return true;
 		UE_LOG(LogTemp, Error, TEXT("HtsVehicleAudio: %s refused (%s): the code engine profiles are used"), *Path, UTF8_TO_TCHAR(Error.c_str()));
 		return false;
+	}
+
+	/** Data/Vehicles/catalogue.json: the package of each vehicle's body mesh -> its id (a traffic actor wears that body). */
+	void LoadBodyMap(TMap<FString, FString>& Out)
+	{
+		FString Text;
+		TSharedPtr<FJsonObject> Root;
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Vehicles/catalogue.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()
+			|| !Root->TryGetArrayField(TEXT("vehicles"), List))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("HtsVehicleAudio: Data/Vehicles/catalogue.json unreadable: the traffic sounds like its kind of vehicle"));
+			return;
+		}
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			const TSharedPtr<FJsonObject>* O = nullptr;
+			FString Id, Body;
+			if (V.IsValid() && V->TryGetObject(O) && (*O)->TryGetStringField(TEXT("id"), Id) && (*O)->TryGetStringField(TEXT("body"), Body)) Out.Add(Body, Id);
+		}
 	}
 
 	/** The core surface of a physical material by its name (PM_HTS_<Kind> or any landscape layer material that names its kind); unknown = asphalt. */
@@ -153,8 +175,11 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	// trucks, the 4-cylinder for the medium ones. Idle, governor and the gears from the spec; a spec without a turbo never whistles
 	const AHtsTruckPawn* Pawn = Cast<AHtsTruckPawn>(GetOwner());
 	const FName VehicleId = Pawn && Pawn->LoadedDef ? Pawn->LoadedDef->VehicleId : FName(TEXT("heavy_kraz250"));
-	HtsAud::EngineSounds Sounds;
-	const HtsAud::EngineProfile* FromData = LoadEngineSounds(Sounds) ? Sounds.ForVehicle(TCHAR_TO_UTF8(*VehicleId.ToString())) : nullptr;
+	TrafficSeen.Reset(); Traffic.Reset(); BodyToVehicle.Reset();             // the traffic's profile pointers point into Sounds: forget them before it is read again
+	Sounds = HtsAud::EngineSounds();
+	const bool bSounds = LoadEngineSounds(Sounds);
+	if (bSounds) LoadBodyMap(BodyToVehicle);
+	const HtsAud::EngineProfile* FromData = bSounds ? Sounds.ForVehicle(TCHAR_TO_UTF8(*VehicleId.ToString())) : nullptr;
 	HtsAud::EngineProfile P = FromData ? *FromData : (Spec.Horsepower >= 220.f ? HtsAud::MakeHeavy6() : HtsAud::MakeMedium4());
 	ProfileName = FromData ? UTF8_TO_TCHAR(Sounds.ProfileIds[FromData - Sounds.Profiles.data()].c_str()) : (Spec.Horsepower >= 220.f ? TEXT("code heavy6") : TEXT("code medium4"));
 	if (Spec.IdleRpm > 200.f) P.IdleRpm = Spec.IdleRpm;
@@ -355,6 +380,7 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	}
 	const AHtsTruckPawn* Pawn = Cast<AHtsTruckPawn>(GetOwner());
 	In.View = Pawn ? Pawn->GetViewIndex() : (bCockpit ? 1 : 2);
+	if (Pawn) { In.Indicator = Pawn->GetSignals().Indicator; In.bHazards = Pawn->GetSignals().bHazards; }
 
 	Logic->MasterVolume = 1.0;                                    // the master goes on the voices' volume
 	Logic->TurboVolume = TurboVolume;
@@ -461,6 +487,14 @@ void UHtsVehicleAudio::UpdateTraffic(float Dt)
 		TrafficGatherT = 0.1f;
 		std::vector<HtsAud::TrafficCar> Cars;
 		TSet<int32> Seen;
+		// a traffic model is known by its body mesh (catalogue "body"): its own engine sound; an unknown one (the old pack actors) sounds like its kind
+		auto ProfileOf = [&](const AActor* A) -> const HtsAud::EngineProfile*
+		{
+			const AHtsTrafficPartVehicleActor* Part = Cast<AHtsTrafficPartVehicleActor>(A);
+			const UStaticMesh* Mesh = Part && Part->Body ? Part->Body->GetStaticMesh() : nullptr;
+			const FString* Id = Mesh ? BodyToVehicle.Find(Mesh->GetPackage()->GetName()) : nullptr;
+			return Id ? Sounds.ForVehicle(TCHAR_TO_UTF8(**Id)) : nullptr;
+		};
 		auto Gather = [&](AActor* A)
 		{
 			const int32 Id = Sub->VehicleIdOf(A);
@@ -469,7 +503,7 @@ void UHtsVehicleAudio::UpdateTraffic(float Dt)
 			if (FVector::DistSquared(Pos, ListenerPos) > FMath::Square(200.0 * 100.0)) return;
 			FTrafficSeen& S = TrafficSeen.FindOrAdd(Id);
 			if (S.Time > 0.0 && Now > S.Time) S.Vel = (Pos - S.Pos) / (Now - S.Time);
-			else S.Kind = KindOfActor(A);
+			else { S.Kind = KindOfActor(A); S.Profile = ProfileOf(A); }
 			S.Pos = Pos; S.Time = Now;
 			Seen.Add(Id);
 			HtsAud::TrafficCar C;
@@ -477,7 +511,8 @@ void UHtsVehicleAudio::UpdateTraffic(float Dt)
 			C.Pos[0] = Pos.X / 100.0; C.Pos[1] = Pos.Y / 100.0; C.Pos[2] = Pos.Z / 100.0;
 			C.Vel[0] = S.Vel.X / 100.0; C.Vel[1] = S.Vel.Y / 100.0; C.Vel[2] = S.Vel.Z / 100.0;
 			C.Kind = static_cast<HtsAud::TrafficKind>(S.Kind);
-			C.Throttle = FMath::Clamp(0.3 + 0.03 * S.Vel.Size() / 100.0, 0.0, 1.0);
+			C.Throttle = -1.0;                                            // the pool reads the load from the acceleration
+			C.Profile = S.Profile;
 			Cars.push_back(C);
 		};
 		for (TActorIterator<AHtsTrafficPartVehicleActor> It(W); It; ++It) Gather(*It);
@@ -503,14 +538,14 @@ void UHtsVehicleAudio::UpdateTraffic(float Dt)
 		}
 		if (Tv.CarId != TrafficSlotCar[i])
 		{
-			V->Configure(HtsAud::TrafficProfile(Tv.Kind), true);
+			V->Configure(Tv.Profile, true);
 			if (!V->IsActive()) V->Start();
 			TrafficSlotCar[i] = Tv.CarId;
 		}
 		const FTrafficSeen* S = TrafficSeen.Find(static_cast<int32>(Tv.CarId));
 		if (S) V->SetWorldLocation(S->Pos + S->Vel * (Now - S->Time));
 		HtsAud::SynthParams Q = Tv.Params;
-		Q.Rpm *= Tv.Pitch;
+		Q.Rpm *= Tv.Pitch; Q.TyreHz *= Tv.Pitch;
 		Q.Master = MasterVolume;
 		V->PushParams(Q);
 	}

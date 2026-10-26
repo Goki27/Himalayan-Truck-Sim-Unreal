@@ -268,14 +268,14 @@ namespace HtsAud
 		O.StarterLoopGain = ToF(Approach(O.StarterLoopGain, bCranking ? 0.8 : 0.0, Dt, 0.06));
 
 		// ---------------------------------------------------------------- air
-		if (PrevBrake > 0.4 && Brake < 0.2 && Speed > 0.5)
+		if (P.bAirBrakes && PrevBrake > 0.4 && Brake < 0.2 && Speed > 0.5)      // hydraulic brakes (cars, bikes) make none of these air sounds
 		{
 			O.Events.BrakePuff = true;
 			O.Events.PuffGain = 0.3 + 0.5 * Cl01(PrevBrake);
 			++O.Synth.AirHissCount; O.Synth.AirHissGain = ToF(0.25 + 0.35 * PrevBrake); O.Synth.AirHissSeconds = 0.35f;
 		}
 		PrevBrake = Brake < 0.2 ? Brake : std::max(PrevBrake, Brake);      // the deepest application since the last release decides the puff
-		if (In.bParkingBrake != bPrevParking)
+		if (P.bAirBrakes && In.bParkingBrake != bPrevParking)
 		{
 			// pulling the valve dumps the spring chambers (a long hiss), pushing it fills them (a short one)
 			if (In.bParkingBrake) { O.Events.ParkingOn = true; ++O.Synth.AirHissCount; O.Synth.AirHissGain = 0.7f; O.Synth.AirHissSeconds = 1.2f; }
@@ -283,7 +283,7 @@ namespace HtsAud
 		}
 		bPrevParking = In.bParkingBrake;
 		if (Air < AirMax - 0.3) bAirArmed = true;            // the compressor cut in again
-		if (bAirArmed && Air >= AirMax - 0.02)
+		if (P.bAirBrakes && bAirArmed && Air >= AirMax - 0.02)
 		{
 			// the governor cuts the compressor out and the dryer purges
 			O.Events.CompressorUnload = true;
@@ -392,6 +392,21 @@ namespace HtsAud
 		const bool bReverseAlert = bRunning && Gear < 0;
 		O.BeeperGain = ToF(Approach(O.BeeperGain, bReverseAlert && P.Reverse == ReverseAlert::Beeper ? 0.5 : 0.0, Dt, 0.05));
 		O.Synth.JingleGain = ToF(Approach(O.Synth.JingleGain, bReverseAlert && P.Reverse == ReverseAlert::Jingle ? 0.5 : 0.0, Dt, 0.05));
+
+		// ---------------------------------------------------------------- the indicator relay: 90 flashes a minute (AIS-008 / UN R48: 90 +- 30), a tick when the lamp lights, a tock when it goes out;
+		// it sits behind the dashboard, so it is a cab sound (outside it is lost in the engine)
+		const bool bBlink = In.Indicator != 0 || In.bHazards;
+		auto Click = [&](bool bOn) { ++O.Synth.ClickCount; O.Synth.bClickOn = bOn; O.Events.IndicatorClick = true; };
+		if (bBlink && !bBlinkWas) { BlinkT = 0.0; bLampOn = true; Click(true); }
+		else if (bBlink)
+		{
+			BlinkT += Dt;
+			constexpr double HalfS = 60.0 / 90.0 / 2.0;
+			if (BlinkT >= HalfS) { BlinkT -= HalfS; bLampOn = !bLampOn; Click(bLampOn); }
+		}
+		else if (bBlinkWas && bLampOn) { bLampOn = false; Click(false); }
+		bBlinkWas = bBlink;
+		O.Synth.ClickGain = ToF(0.3 * (0.08 + 0.92 * InteriorS));
 
 		// ---------------------------------------------------------------- the engine numbers for the synthesiser and the recorded loops
 		O.Synth.Rpm = ToF(RpmS);

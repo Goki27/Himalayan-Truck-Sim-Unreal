@@ -36,6 +36,7 @@ namespace HtsAud
 			T.AirLowpassHz = Cf(R.AirLowpassHz, 200.f, 20000.f, 20000.f);
 			T.Master = Cf(R.Master, 0.f, 2.f, 0.f);
 			T.JingleGain = Cf(R.JingleGain, 0.f, 1.5f, 0.f);
+			T.ClickGain = Cf(R.ClickGain, 0.f, 1.f, 0.f);
 			T.AirHissGain = Cf(R.AirHissGain, 0.f, 1.5f, 0.f); T.AirHissSeconds = Cf(R.AirHissSeconds, 0.05f, 5.f, 0.3f);
 			T.ThumpGain = Cf(R.ThumpGain, 0.f, 1.5f, 0.f);
 			T.ThunderGain = Cf(R.ThunderGain, 0.f, 1.5f, 0.f); T.ThunderLowpassHz = Cf(R.ThunderLowpassHz, 60.f, 20000.f, 1000.f);
@@ -124,6 +125,7 @@ namespace HtsAud
 		if (T.ThumpCount != SeenThump) { SeenThump = T.ThumpCount; ThumpEnv = std::max(ThumpEnv, T.ThumpGain); ThumpPh = 0.f; }
 		if (T.BlowOffCount != SeenBlow) { SeenBlow = T.BlowOffCount; BlowEnv = 1.f; }
 		if (T.ThunderCount != SeenThunder) { SeenThunder = T.ThunderCount; ThunderEnv = std::max(ThunderEnv, T.ThunderGain); ThunderDecay = std::exp(-1.f / (3.f * Fs)); ThunderLp.Set(std::min(T.ThunderLowpassHz, 1500.f), 0.6f, Fs); }
+		if (T.ClickCount != SeenClick) { SeenClick = T.ClickCount; RelayEnv = T.ClickGain; RelayDecay = std::exp(-1.f / (0.004f * Fs)); RelayBp.Set(T.bClickOn ? 2800.f : 1900.f, 1.5f, Fs); }
 
 		// filter corners of this block
 		const float FuelB = T.Fuel, EbB = T.EngineBrake;
@@ -151,7 +153,11 @@ namespace HtsAud
 			MudAmCount += static_cast<float>(N);
 			if (MudAmCount > 0.2f * Fs) { MudAmCount = 0.f; MudAmT = Rand01(); }
 		}
-		else AirLp.Set(T.AirLowpassHz, 0.7f, Fs);
+		else { AirLp.Set(T.AirLowpassHz, 0.7f, Fs); TyreBp[0].Set(T.TyreHz, 1.0f, Fs); }
+		// an air-cooled engine's axial fan: its blade-pass tone at blades x fan rpm, with the rush of air around it, rising with the square of the speed
+		const float FanHz = static_cast<float>(std::min(0.45 * Fs, P.FanBlades * P.FanRatio * RpmB / 60.0));
+		const float FanG = P.FanBlades > 0.0 ? 0.03f * (0.15f + 0.85f * RpmFrac * RpmFrac) : 0.f;
+		if (FanG > 0.f) FanBp.Set(std::max(40.f, FanHz), 3.f, Fs);
 		const float MudSlew = 1.f - std::exp(-1.f / (0.08f * Fs));
 		const float RainRate = (400.f + 3000.f * T.Rain) / Fs, RattleRate = (6.f + 40.f * T.Rattle) / Fs, GravelRate = (200.f + 1200.f * std::max(T.Tyre[2], T.Tyre[3])) / Fs;
 		const float DropDecay = std::exp(-1.f / (0.0004f * Fs)), ClickDecay = std::exp(-1.f / (0.002f * Fs)), GravelDecay = std::exp(-1.f / (0.0012f * Fs));
@@ -237,7 +243,24 @@ namespace HtsAud
 				Bark = BrakeBp.K * BrakeBp.Bandpass(Noise() * BarkEnv) * BarkGain;
 				Intake = IntakeBp.K * IntakeBp.Bandpass(Noise()) * IntakeG;
 			}
-			const float EngExt = (Ext + 0.5f * Clat + 0.6f * Bark + Intake) * Gain * EngScale;
+			float Fan = 0.f;
+			if (FanG > 0.f)
+			{
+				FanPh += FanHz * Dph; if (FanPh >= 1.0) FanPh -= 1.0;
+				const float Ph = static_cast<float>(SynTwoPi * FanPh);
+				Fan = (std::sin(Ph) + 0.3f * std::sin(2.f * Ph) + 6.f * FanBp.K * FanBp.Bandpass(Noise())) * FanG;
+			}
+			const float EngExt = (Ext + 0.5f * Clat + 0.6f * Bark + Intake + Fan) * Gain * EngScale;
+			// the air system's hiss (brake puff, parking valve, dryer purge): a traffic bus's too
+			float Hiss = 0.f;
+			if (HissLevel > 1e-5f)
+			{
+				HissAttack = std::min(1.f, HissAttack + 1.f / (0.008f * Fs));
+				const float Level = HissLevel * HissAttack * HissEnv;
+				HissEnv *= HissDecay;
+				Hiss = HissBp.K * HissBp.Bandpass(HissHp.Highpass(Noise())) * Level * 0.35f;
+				if (HissEnv < 1e-4f) HissLevel = 0.f;
+			}
 
 			// turbo whistle, gear whine, retarder, starter (each only while it sounds)
 			float Turbo = 0.f, Whine = 0.f, Ret = 0.f, Start = 0.f;
@@ -275,7 +298,9 @@ namespace HtsAud
 			float L, R;
 			if (bLight)
 			{
-				L = R = AirLp.Lowpass(EngExt + Turbo * 0.5f) * Dist;
+				// a traffic voice: its engine, its tyres' roar (the louder part of a car passing at speed) and its air
+				const float TyreRoar = Ty[0] > 1e-5f ? TyreBp[0].K * TyreBp[0].Bandpass(Noise()) * 0.22f * Ty[0] : 0.f;
+				L = R = AirLp.Lowpass(EngExt + Turbo * 0.5f + TyreRoar + Hiss) * Dist;
 			}
 			else
 			{
@@ -326,14 +351,7 @@ namespace HtsAud
 					const float Ph = static_cast<float>(SynTwoPi * SquealPh);
 					Mono += (std::sin(Ph) + 0.3f * std::sin(2.f * Ph)) * 0.06f * Squeal;
 				}
-				if (HissLevel > 1e-5f)
-				{
-					HissAttack = std::min(1.f, HissAttack + 1.f / (0.008f * Fs));
-					const float Level = HissLevel * HissAttack * HissEnv;
-					HissEnv *= HissDecay;
-					Mono += HissBp.K * HissBp.Bandpass(HissHp.Highpass(Noise())) * Level * 0.35f;
-					if (HissEnv < 1e-4f) HissLevel = 0.f;
-				}
+				Mono += Hiss;
 				if (ThumpEnv > 1e-5f)
 				{
 					ThumpPh += 62.f * Dph; if (ThumpPh >= 1.f) ThumpPh -= 1.f;
@@ -366,6 +384,13 @@ namespace HtsAud
 				const float In = 0.6f * Cab + 0.5f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut;
 				L = ExtL + (In - ExtL) * Interior;
 				R = ExtR + (In - ExtR) * Interior;
+			}
+			if (RelayEnv > 1e-5f)
+			{
+				// the indicator relay: a 4 ms click through the dashboard (its level already says inside or outside)
+				const float C = RelayBp.K * RelayBp.Bandpass(Noise() * RelayEnv) * 3.f;
+				RelayEnv *= RelayDecay;
+				L += C; R += C;
 			}
 			L *= Master; R *= Master;
 
