@@ -4,6 +4,14 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-10-26
+
+**D-connector (fixed 2026-10-24 in the traffic session's private copy, brought into main 2026-10-26): a vehicle whose guard patience ran out creeps past a real conflict at `GuardCreepSpeed` instead of driving on at normal speed**
+- Before: after `WorldParams::GuardPatience` the collision guard exempts a held vehicle for `GuardGrace` seconds ("give up and go"); in that window it accelerated at a normal pace into a body that, that one time, really was never going to move.
+- Fix (`HtsWorld.cpp`, 6 lines after the guard-binding block): a vehicle inside its exemption window (`Time < GuardExemptUntil`) that still has a real predicted conflict this tick (`GuardStopIn[I] < Unlimited`) gets `Env.SpeedLimit = Min(Env.SpeedLimit, Params.GuardCreepSpeed)`. It creeps past instead of driving on.
+- The private copy built with it "Result: Succeeded" on 2026-10-24; the core suite is green with it in main.
+- Test: none yet. A regression test was tried (`World_AVehicleWhoseGuardPatienceRanOutCreepsPastABodyThatNeverMoves`, a crossing with a stationary obstacle on the crossing connector path): red without the fix, but also red with it, because the limit only takes hold once the conflict is predicted (speed 0.42 m/s) and the car sits 0.5 m from the body when the guard releases it, so it overshoots to 1.25 m/s before the cap acts. Going further runs into an existing crash: `DetectContacts` (`HtsWorld.cpp` ~line 1314) indexes `Vehicles[-1]` when a car on a connector path touches an obstacle or the player (found with ASAN). Not fixed here.
+
 ## 2026-10-24
 
 **D45 fixed: a trailing Follow-state vehicle's own lateral target was unprotected against a lead mid-way through its own avoidance swing**

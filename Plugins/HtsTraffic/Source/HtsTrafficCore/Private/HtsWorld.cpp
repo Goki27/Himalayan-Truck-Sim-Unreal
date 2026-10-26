@@ -1037,6 +1037,12 @@ namespace Hts
 				StopFinal = GuardStopIn[I];
 				bGuardBinding = true;
 			}
+			// A vehicle currently inside its own exemption window (just given up waiting on patience) still had a real predicted
+			// conflict this tick -- it is not let go at a normal driving speed into whatever that was, only allowed to creep past
+			// it, the same cautious speed a vehicle the guard is actively holding is assumed to creep at (D-connector, 2026-10-24:
+			// without this, "give up and go" meant accelerating at a completely normal pace straight into a body that, this one
+			// specific time, really was never going to move -- see DECISIONS.md).
+			if (I < GuardStopIn.size() && GuardStopIn[I] < Unlimited && Time < W.GuardExemptUntil) Env.SpeedLimit = Min(Env.SpeedLimit, Params.GuardCreepSpeed);
 			if (StopFinal < Unlimited) Env.ExternalStopIn = StopFinal;
 
 			Body Lead;
