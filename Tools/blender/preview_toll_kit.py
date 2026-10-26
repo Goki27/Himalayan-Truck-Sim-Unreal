@@ -1,0 +1,151 @@
+"""Renders the toll kit: blender -b --python Tools/blender/preview_toll_kit.py -- <out_dir> [lanes]
+Builds the kit in memory (no FBX), assembles a plaza with make_toll_kit.assemble(n), puts a truck proxy (8 x 2.5 x 3.5 m, the Yak) and a 1.75 m person in it and renders: aerial, driver view, side elevation, booth close-up,
+lineup of every piece. The pictures go to <out_dir>; the report (clearances, truck fit) is printed and written to preview_report.json."""
+import bpy, math, os, sys, json
+from mathutils import Vector
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import hts_infra as H
+import make_toll_kit as TK
+
+ARGV = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+OUT = ARGV[0] if ARGV else os.path.join(HERE, '..', '..', '..', 'claude_temp', 'out', 'toll_station')
+N = int(ARGV[1]) if len(ARGV) > 1 and ARGV[1].isdigit() else 4
+RES = (1600, 900)
+
+
+def clear_scene(scn):
+    for o in list(scn.objects): bpy.data.objects.remove(o, do_unlink=True)
+
+
+def put(scn, mesh_name, x, y, z, yaw=0.0, sx=1.0, sy=1.0, coll=None):
+    me = bpy.data.meshes[mesh_name]
+    ob = bpy.data.objects.new(mesh_name, me)
+    (coll or scn.collection).objects.link(ob)
+    ob.location = (x, y, z); ob.rotation_euler = (0, 0, math.radians(yaw)); ob.scale = (sx, sy, 1.0)
+    return ob
+
+
+def box_obj(scn, name, size, loc, rgb, rough=0.5):
+    me = bpy.data.meshes.new(name)
+    import bmesh
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(name, me); scn.collection.objects.link(ob)
+    ob.scale = size; ob.location = loc
+    m = bpy.data.materials.new(name + '_m'); m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (*rgb, 1); b.inputs['Roughness'].default_value = rough
+    me.materials.append(m)
+    return ob
+
+
+def truck(scn, x_cab_front, y, yaw=0.0):
+    """Yak proxy: 8 x 2.5 x 3.5 m: cab 2.3 m long at the front, load box behind; nose +x."""
+    L, W, Hh = 8.0, 2.5, 3.5
+    x0 = x_cab_front - L
+    box_obj(scn, 'truck_cab', (2.4, W, 3.3), (x_cab_front - 1.2, y, 1.9), (0.1, 0.25, 0.6))
+    box_obj(scn, 'truck_box', (5.5, W, Hh), (x0 + 2.75, y, 0.3 + Hh / 2), (0.85, 0.85, 0.82))
+    box_obj(scn, 'truck_chassis', (L, W * 0.8, 0.5), (x0 + L / 2, y, 0.55), (0.05, 0.05, 0.05))
+    return x0, x_cab_front
+
+
+def person(scn, x, y):
+    box_obj(scn, 'person', (0.45, 0.5, 1.75), (x, y, 0.875), (0.9, 0.5, 0.1))
+
+
+def setup_world_light(scn, sun_deg=(55, 0, 35)):
+    w = bpy.data.worlds.new('w'); w.use_nodes = True
+    bg = w.node_tree.nodes['Background']; bg.inputs['Color'].default_value = (0.55, 0.72, 0.95, 1); bg.inputs['Strength'].default_value = 1.0
+    scn.world = w
+    sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 4.0
+    so = bpy.data.objects.new('sun', sun); scn.collection.objects.link(so)
+    so.rotation_euler = tuple(math.radians(a) for a in sun_deg)
+
+
+def camera(scn, loc, target, lens=28, name='cam'):
+    cam = bpy.data.cameras.new(name); cam.lens = lens; cam.clip_end = 600
+    co = bpy.data.objects.new(name, cam); scn.collection.objects.link(co)
+    co.location = loc
+    d = Vector(target) - Vector(loc)
+    co.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
+    scn.camera = co
+    return co
+
+
+def render(scn, path):
+    scn.render.filepath = path; scn.render.resolution_x, scn.render.resolution_y = RES; scn.render.image_settings.file_format = 'PNG'
+    bpy.ops.render.render(write_still=True, scene=scn.name)
+
+
+def ground(scn, half_x=150, half_y=60):
+    me = bpy.data.meshes.new('ground')
+    import bmesh
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in ((-half_x, -half_y, -0.02), (half_x, -half_y, -0.02), (half_x, half_y, -0.02), (-half_x, half_y, -0.02))]
+    bm.faces.new(vs); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new('ground', me); scn.collection.objects.link(ob)
+    m = bpy.data.materials.new('ground_m'); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (0.20, 0.27, 0.12, 1); b.inputs['Roughness'].default_value = 0.95
+    me.materials.append(m)
+    return ob
+
+
+def road(scn, rw, half_x=150):
+    me = bpy.data.meshes.new('road')
+    import bmesh
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in ((-half_x, -rw, 0.0), (half_x, -rw, 0.0), (half_x, rw, 0.0), (-half_x, rw, 0.0))]
+    bm.faces.new(vs); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new('road', me); scn.collection.objects.link(ob)
+    m = bpy.data.materials.new('road_m'); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (0.08, 0.08, 0.085, 1); b.inputs['Roughness'].default_value = 0.9
+    me.materials.append(m)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    scn = bpy.context.scene
+    try:
+        scn.render.engine = 'BLENDER_EEVEE'
+    except Exception:
+        scn.render.engine = 'BLENDER_WORKBENCH'
+    H.build_textures(os.path.join(OUT, 'Textures'))
+    words = os.path.join(OUT, 'hindi_words_infra.json')
+    man = TK.build_all(os.path.join(OUT, 'kit_toll'), words if os.path.exists(words) else None, export=False)
+    # ---------------------------------------------------------------- plaza assembly
+    clear_scene(scn); ground(scn); road(scn, 3.5); setup_world_light(scn)
+    inst = TK.assemble(N, 3.5, doubles=(1,))
+    for (pc, x, y, z, yaw, sx, sy) in inst: put(scn, pc, x, y, z, yaw, sx, sy)
+    # trucks: one stopped at the booth of lane 1 (cab front on the window line), one approaching in lane 0
+    P = TK.PITCH
+    yc = lambda k: (k - (N - 1) / 2.0) * P
+    truck(scn, 1.4, yc(1)); truck(scn, -22.0, yc(0)); person(scn, -1.0, (1 - N / 2.0) * P + 1.4)
+    # ---------------------------------------------------------------- measured report
+    rep = dict(lanes=N, plaza_width=N * P + TK.ISL, instances=len(inst), canopy_clear=TK.CLEAR, truck=[8.0, 2.5, 3.5], lane_clear=TK.LANE, truck_margin_each_side=round((TK.LANE - 2.5) / 2, 3),
+               headroom=round(TK.CLEAR - 3.5, 3))
+    json.dump(rep, open(os.path.join(OUT, 'preview_report.json'), 'w'), indent=1)
+    half = N * P / 2
+    shots = [('aerial', (-48, -60, 36), (0, 0, 2), 30), ('aerial_back', (50, 55, 30), (0, 0, 2), 30), ('driver', (-62, yc(0), 2.3), (0, yc(0), 3.0), 24), ('driver_funnel', (-95, 0.0, 2.6), (-20, 0, 1.5), 28),
+             ('side', (0, -70, 3.2), (0, 0, 3.2), 24), ('booth', (-9, yc(1) - 9, 2.6), (0, yc(1), 1.6), 38), ('canopy_low', (-18, yc(1), 1.8), (0, yc(1), 5.0), 28)]
+    for name, loc, tgt, lens in shots:
+        c = camera(scn, loc, tgt, lens, name)
+        render(scn, os.path.join(OUT, 'toll_%s.png' % name))
+        bpy.data.objects.remove(c, do_unlink=True)
+    # ---------------------------------------------------------------- lineup of every piece
+    clear_scene(scn); ground(scn, 200, 30); setup_world_light(scn)
+    x = 0.0; row = 0.0; maxh = 0
+    names = list(man['pieces'])
+    big = [n for n in names if max(man['pieces'][n]['size'][:2]) > 8]
+    small = [n for n in names if n not in big]
+    x = -60.0
+    for n in small:
+        sz = man['pieces'][n]['size']; bb = man['pieces'][n]['bbox']
+        put(scn, n, x - bb[0], 0 - (bb[2] + bb[3]) / 2, 0)
+        x += max(sz[0], 0.6) + 1.2
+        row = max(row, x)
+    y = -14.0
+    for n in big:
+        sz = man['pieces'][n]['size']; bb = man['pieces'][n]['bbox']
+        put(scn, n, 0 - (bb[0] + bb[1]) / 2, y - (bb[2] + bb[3]) / 2, 0); y -= sz[1] + 2.0
+    c = camera(scn, ((-60 + x) / 2, -20 - (x + 60) * 0.35, 14), ((-60 + x) / 2, 0, 2.0), 40, 'lineup'); render(scn, os.path.join(OUT, 'toll_lineup.png'))
+    print('rendered toll kit previews to', OUT)
+
+
+if __name__ == '__main__':
+    main()

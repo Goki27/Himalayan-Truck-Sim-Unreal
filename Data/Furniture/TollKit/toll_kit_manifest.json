@@ -1,0 +1,808 @@
+{
+ "kit": "toll_kit",
+ "version": 1,
+ "units": "m",
+ "convention": "Z up, travel / front +X, left +Y, origin on the ground",
+ "generated": "2026-10-26 22:26",
+ "pieces": {
+  "SM_HTS_Toll_Island_Core_L12": {
+   "group": "island",
+   "tris": 54,
+   "size": [
+    12.0,
+    1.9,
+    0.2
+   ],
+   "bbox": [
+    -6.0,
+    6.0,
+    -0.95,
+    0.95,
+    0.0,
+    0.2
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "12 m core; yellow / black kerb blocks"
+  },
+  "SM_HTS_Toll_Island_Nose_L3": {
+   "group": "island",
+   "tris": 96,
+   "size": [
+    3.0,
+    1.9,
+    1.45
+   ],
+   "bbox": [
+    0.0,
+    3.0,
+    -0.95,
+    0.95,
+    0.0,
+    1.45
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "nose points +X, joint at x = 0; crash cushion drums"
+  },
+  "SM_HTS_Toll_Booth_Single": {
+   "group": "booth",
+   "tris": 292,
+   "size": [
+    2.93,
+    1.96,
+    2.87
+   ],
+   "bbox": [
+    -1.38,
+    1.55,
+    -0.98,
+    0.98,
+    0.2,
+    3.07
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Glass_Clear",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Amber"
+   ],
+   "collision_boxes": 1,
+   "note": "2.4 x 1.6 x 2.8 m, sill 0.9 m above the road, centre x = 0, stands on the island (z = 0.20 is the island top)"
+  },
+  "SM_HTS_Toll_Booth_Double": {
+   "group": "booth",
+   "tris": 604,
+   "size": [
+    6.23,
+    1.96,
+    2.87
+   ],
+   "bbox": [
+    -3.03,
+    3.2,
+    -0.98,
+    0.98,
+    0.2,
+    3.07
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Glass_Clear",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Amber"
+   ],
+   "collision_boxes": 1,
+   "note": "two cabins 3.3 m apart"
+  },
+  "SM_HTS_Toll_Boom_Housing": {
+   "group": "barrier",
+   "tris": 58,
+   "size": [
+    0.4,
+    0.44,
+    1.3
+   ],
+   "bbox": [
+    -0.2,
+    0.2,
+    -0.38,
+    0.06,
+    0.0,
+    1.3
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Amber"
+   ],
+   "collision_boxes": 1,
+   "note": "origin = ground at the housing; hinge at (0, 0, 1.0)"
+  },
+  "SM_HTS_Toll_Boom_Arm_L3p8": {
+   "group": "barrier",
+   "tris": 108,
+   "size": [
+    0.1,
+    4.16,
+    0.12
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    3.86,
+    -0.06,
+    0.06
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "ANIMATED: origin = hinge, closed along +y, open = rotate 85 deg about x"
+  },
+  "SM_HTS_Toll_Signal_Post": {
+   "group": "signal",
+   "tris": 38,
+   "size": [
+    0.162,
+    0.28,
+    1.8
+   ],
+   "bbox": [
+    -0.082,
+    0.08,
+    -0.14,
+    0.14,
+    0.0,
+    1.8
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Red",
+    "M_HTS_Infra_Lamp_Green"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_LaneSign_ETC": {
+   "group": "sign",
+   "tris": 235,
+   "size": [
+    0.09,
+    3.2,
+    0.95
+   ],
+   "bbox": [
+    -0.05,
+    0.04,
+    -1.6,
+    1.6,
+    4.55,
+    5.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Red",
+    "M_HTS_Infra_Lamp_Green",
+    "M_HTS_Sign_White"
+   ],
+   "collision_boxes": 1,
+   "note": "hangs from the canopy beam, face -X, lens slots red / green"
+  },
+  "SM_HTS_Toll_LaneSign_Cash": {
+   "group": "sign",
+   "tris": 237,
+   "size": [
+    0.09,
+    3.2,
+    0.95
+   ],
+   "bbox": [
+    -0.05,
+    0.04,
+    -1.6,
+    1.6,
+    4.55,
+    5.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Red",
+    "M_HTS_Infra_Lamp_Green",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_LaneSign_All": {
+   "group": "sign",
+   "tris": 360,
+   "size": [
+    0.09,
+    3.2,
+    0.95
+   ],
+   "bbox": [
+    -0.05,
+    0.04,
+    -1.6,
+    1.6,
+    4.55,
+    5.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Red",
+    "M_HTS_Infra_Lamp_Green",
+    "M_HTS_Sign_White"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_Reader_Pole": {
+   "group": "electronics",
+   "tris": 70,
+   "size": [
+    0.9,
+    1.4,
+    5.4
+   ],
+   "bbox": [
+    -0.5,
+    0.4,
+    -0.7,
+    0.7,
+    0.0,
+    5.4
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "ETC reader pole, 5.4 m"
+  },
+  "SM_HTS_Toll_RateBoard": {
+   "group": "sign",
+   "tris": 2277,
+   "size": [
+    0.128,
+    3.4,
+    4.1
+   ],
+   "bbox": [
+    -0.068,
+    0.06,
+    -1.7,
+    1.7,
+    0.0,
+    4.1
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black",
+    "M_HTS_Sign_White",
+    "M_HTS_Infra_Display"
+   ],
+   "collision_boxes": 1,
+   "note": "slot M_HTS_Infra_Display = numbers column UV 0..1"
+  },
+  "SM_HTS_Toll_RumbleStrip_W3p4": {
+   "group": "road",
+   "tris": 40,
+   "size": [
+    1.95,
+    3.4,
+    0.035
+   ],
+   "bbox": [
+    -0.9,
+    1.05,
+    -1.7,
+    1.7,
+    0.0,
+    0.035
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": ""
+  },
+  "SM_HTS_Toll_SpeedHump_W3p4": {
+   "group": "road",
+   "tris": 80,
+   "size": [
+    0.9,
+    3.4,
+    0.075
+   ],
+   "bbox": [
+    -0.45,
+    0.45,
+    -1.7,
+    1.7,
+    0.0,
+    0.075
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_Cone": {
+   "group": "prop",
+   "tris": 48,
+   "size": [
+    0.4,
+    0.4,
+    0.7
+   ],
+   "bbox": [
+    -0.2,
+    0.2,
+    -0.2,
+    0.2,
+    0.0,
+    0.7
+   ],
+   "slots": [
+    "M_HTS_Infra_Rubber",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": ""
+  },
+  "SM_HTS_Toll_JerseyBlock_L2": {
+   "group": "prop",
+   "tris": 18,
+   "size": [
+    0.6,
+    2.0,
+    0.8
+   ],
+   "bbox": [
+    -0.3,
+    0.3,
+    -1.0,
+    1.0,
+    0.0,
+    0.8
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_Bollard": {
+   "group": "prop",
+   "tris": 38,
+   "size": [
+    0.184,
+    0.184,
+    0.9
+   ],
+   "bbox": [
+    -0.092,
+    0.092,
+    -0.092,
+    0.092,
+    0.0,
+    0.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_Drum": {
+   "group": "prop",
+   "tris": 88,
+   "size": [
+    0.56,
+    0.533,
+    0.88
+   ],
+   "bbox": [
+    -0.28,
+    0.28,
+    -0.266,
+    0.266,
+    0.0,
+    0.88
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_Office_Small": {
+   "group": "building",
+   "tris": 260,
+   "size": [
+    10.6,
+    6.95,
+    5.35
+   ],
+   "bbox": [
+    -5.3,
+    5.3,
+    -2.65,
+    4.3,
+    0.0,
+    5.35
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Glass_Clear",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "front = +y"
+  },
+  "SM_HTS_Toll_Office_Admin": {
+   "group": "building",
+   "tris": 560,
+   "size": [
+    19.8,
+    9.95,
+    8.65
+   ],
+   "bbox": [
+    -9.3,
+    10.5,
+    -4.15,
+    5.8,
+    0.0,
+    8.65
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Glass_Clear",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "front = +y"
+  },
+  "SM_HTS_Toll_LampPost_H10": {
+   "group": "light",
+   "tris": 60,
+   "size": [
+    0.6,
+    2.75,
+    10.0
+   ],
+   "bbox": [
+    -0.3,
+    0.3,
+    -0.3,
+    2.45,
+    0.0,
+    10.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_White"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_LampPost_H10_Double": {
+   "group": "light",
+   "tris": 86,
+   "size": [
+    0.6,
+    4.9,
+    10.0
+   ],
+   "bbox": [
+    -0.3,
+    0.3,
+    -2.45,
+    2.45,
+    0.0,
+    10.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_White"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_CctvPole": {
+   "group": "light",
+   "tris": 46,
+   "size": [
+    0.75,
+    0.5,
+    6.0
+   ],
+   "bbox": [
+    -0.25,
+    0.5,
+    -0.25,
+    0.25,
+    0.0,
+    6.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Toll_Fence_Seg3": {
+   "group": "fence",
+   "tris": 144,
+   "size": [
+    3.08,
+    0.08,
+    1.25
+   ],
+   "bbox": [
+    -0.04,
+    3.04,
+    -0.04,
+    0.04,
+    0.0,
+    1.25
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "origin = start post, runs +x 3 m"
+  },
+  "SM_HTS_Toll_HeightGate_S8": {
+   "group": "gate",
+   "tris": 299,
+   "size": [
+    0.36,
+    8.36,
+    5.35
+   ],
+   "bbox": [
+    -0.18,
+    0.18,
+    -4.18,
+    4.18,
+    0.0,
+    5.35
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 2,
+   "note": "limit bar 4.5 m"
+  },
+  "SM_HTS_Toll_HeightGate_S12": {
+   "group": "gate",
+   "tris": 299,
+   "size": [
+    0.36,
+    12.36,
+    5.35
+   ],
+   "bbox": [
+    -0.18,
+    0.18,
+    -6.18,
+    6.18,
+    0.0,
+    5.35
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 2,
+   "note": ""
+  },
+  "SM_HTS_Toll_Canopy_Span": {
+   "group": "canopy",
+   "tris": 176,
+   "size": [
+    13.0,
+    5.3,
+    1.0
+   ],
+   "bbox": [
+    -6.5,
+    6.5,
+    -2.65,
+    2.65,
+    5.5,
+    6.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_White"
+   ],
+   "collision_boxes": 0,
+   "note": "one lane module 5.3 x 13 m, lowest edge 5.5 m, beam at x = 4.0"
+  },
+  "SM_HTS_Toll_Canopy_EndCap": {
+   "group": "canopy",
+   "tris": 24,
+   "size": [
+    13.0,
+    0.18,
+    1.0
+   ],
+   "bbox": [
+    -6.5,
+    6.5,
+    -0.09,
+    0.09,
+    5.5,
+    6.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": ""
+  },
+  "SM_HTS_Toll_Canopy_Pillar": {
+   "group": "canopy",
+   "tris": 140,
+   "size": [
+    1.1,
+    1.1,
+    5.5
+   ],
+   "bbox": [
+    -0.55,
+    0.55,
+    -0.55,
+    0.55,
+    0.0,
+    5.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "stands on the island at x = 4.0"
+  },
+  "SM_HTS_Toll_Apron_5p3x12": {
+   "group": "road",
+   "tris": 60,
+   "size": [
+    12.0,
+    5.3,
+    0.471
+   ],
+   "bbox": [
+    -6.0,
+    6.0,
+    -2.65,
+    2.65,
+    -0.45,
+    0.022
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": "concrete lane slab 5.3 x 12 m, top +0.02"
+  },
+  "SM_HTS_Toll_Apron_Wedge_L10": {
+   "group": "road",
+   "tris": 7,
+   "size": [
+    10.0,
+    1.0,
+    0.47
+   ],
+   "bbox": [
+    0.0,
+    10.0,
+    0.0,
+    1.0,
+    -0.45,
+    0.02
+   ],
+   "slots": [
+    "M_HTS_Infra_Rubber"
+   ],
+   "collision_boxes": 0,
+   "note": "funnel wedge, scale x / y per instance"
+  },
+  "SM_HTS_Toll_Weighbridge_L18": {
+   "group": "road",
+   "tris": 206,
+   "size": [
+    18.0,
+    6.35,
+    3.1
+   ],
+   "bbox": [
+    -9.0,
+    9.0,
+    -1.75,
+    4.6,
+    -0.5,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Glass_Clear"
+   ],
+   "collision_boxes": 1,
+   "note": "steel deck flush with the road, cabin at +y"
+  }
+ },
+ "piece_count": 32,
+ "tris_total": 7108,
+ "layout": {
+  "lane": 3.4,
+  "island": 1.9,
+  "pitch": 5.3,
+  "island_h": 0.2,
+  "island_core": 12.0,
+  "island_nose": 3.0,
+  "island_total": 18.0,
+  "canopy_depth": 13.0,
+  "pillar_x": 4.0,
+  "canopy_clear": 5.5,
+  "boom_length": 3.8,
+  "boom_hinge_z": 1.0,
+  "boom_hinge_y_from_island_centre": 0.5499999999999999,
+  "boom_x_single": 2.2,
+  "boom_x_double": 4.8,
+  "apron_length": 12.0,
+  "rumble_x": [
+   -46.0,
+   -40.0,
+   -34.0
+  ],
+  "hump_x": -26.0,
+  "lane_sign_x": -6.2,
+  "rate_board_x": -60.0,
+  "reader_pole_x": -50.0,
+  "height_gate_x": -70.0,
+  "stop_line_x": -1.5,
+  "truck_len": 8.0,
+  "funnel_len": 40.0,
+  "fence_every": 3.0,
+  "lamp_x": [
+   -12.0,
+   12.0
+  ]
+ }
+}

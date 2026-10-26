@@ -1,0 +1,888 @@
+{
+ "kit": "station_kit",
+ "version": 1,
+ "units": "m",
+ "convention": "Z up, travel / front +X, left +Y, origin on the ground",
+ "generated": "2026-10-26 22:28",
+ "pieces": {
+  "SM_HTS_Stn_Platform_Side_L6": {
+   "group": "platform",
+   "tris": 98,
+   "size": [
+    6.0,
+    4.55,
+    1.052
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    1.625,
+    6.175,
+    0.0,
+    1.052
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "side platform 4.5 m, coping face 1.675 m from the track centre, top 1.04 m (0.84 over the rail head)"
+  },
+  "SM_HTS_Stn_Platform_Island_L6": {
+   "group": "platform",
+   "tris": 76,
+   "size": [
+    6.0,
+    6.1,
+    1.046
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    -3.05,
+    3.05,
+    0.0,
+    1.046
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "island platform 6.0 m, origin on its own axis"
+  },
+  "SM_HTS_Stn_Platform_Side_Ramp_L6": {
+   "group": "platform",
+   "tris": 10,
+   "size": [
+    6.0,
+    4.5,
+    1.04
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    1.675,
+    6.175,
+    0.0,
+    1.04
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "end ramp 1:6, falls toward +x"
+  },
+  "SM_HTS_Stn_Platform_Island_Ramp_L6": {
+   "group": "platform",
+   "tris": 10,
+   "size": [
+    6.0,
+    6.0,
+    1.04
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    -3.0,
+    3.0,
+    0.0,
+    1.04
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Shed_Side_Bay_L6": {
+   "group": "canopy",
+   "tris": 106,
+   "size": [
+    6.0,
+    3.968,
+    5.6
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    2.407,
+    6.375,
+    1.04,
+    6.64
+   ],
+   "slots": [
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "steel Y-column bay 6 m, roof underside 4.8 .. 5.6 m over the platform"
+  },
+  "SM_HTS_Stn_Shed_Island_Bay_L6": {
+   "group": "canopy",
+   "tris": 60,
+   "size": [
+    6.0,
+    6.2,
+    5.8
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    -3.1,
+    3.1,
+    1.04,
+    6.84
+   ],
+   "slots": [
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Shelter_Gable_6x3": {
+   "group": "canopy",
+   "tris": 80,
+   "size": [
+    6.4,
+    3.6,
+    3.8
+   ],
+   "bbox": [
+    -3.2,
+    3.2,
+    -1.8,
+    1.8,
+    1.04,
+    4.84
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "open gable shelter for halts"
+  },
+  "SM_HTS_Stn_Building_Small": {
+   "group": "building",
+   "tris": 326,
+   "size": [
+    13.4,
+    8.95,
+    6.94
+   ],
+   "bbox": [
+    -6.7,
+    6.7,
+    -2.25,
+    6.7,
+    0.0,
+    6.94
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Glass_Clear"
+   ],
+   "collision_boxes": 2,
+   "note": "12 x 6 m, front facade y = 0 faces -y (the platform), floor at platform level"
+  },
+  "SM_HTS_Stn_Building_Medium": {
+   "group": "building",
+   "tris": 522,
+   "size": [
+    25.4,
+    11.02,
+    7.74
+   ],
+   "bbox": [
+    -12.7,
+    12.7,
+    -3.32,
+    7.7,
+    0.0,
+    7.74
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Glass_Clear"
+   ],
+   "collision_boxes": 2,
+   "note": "24 x 7 m + porch with clock"
+  },
+  "SM_HTS_Stn_Building_Terminus": {
+   "group": "building",
+   "tris": 836,
+   "size": [
+    41.4,
+    16.4,
+    19.04
+   ],
+   "bbox": [
+    -20.7,
+    20.7,
+    -3.7,
+    12.7,
+    0.0,
+    19.04
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Glass_Clear"
+   ],
+   "collision_boxes": 3,
+   "note": "40 x 12 m with a clock tower"
+  },
+  "SM_HTS_Stn_Ticket_Hut_4p5x3": {
+   "group": "building",
+   "tris": 72,
+   "size": [
+    5.5,
+    4.4,
+    5.04
+   ],
+   "bbox": [
+    -2.75,
+    2.75,
+    -0.7,
+    3.7,
+    0.0,
+    5.04
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Glass_Clear"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Kiosk_3x3": {
+   "group": "prop",
+   "tris": 86,
+   "size": [
+    3.6,
+    3.4,
+    2.62
+   ],
+   "bbox": [
+    -1.8,
+    1.8,
+    -1.9,
+    1.5,
+    0.0,
+    2.62
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Glass_Clear",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Goods_Shed": {
+   "group": "building",
+   "tris": 120,
+   "size": [
+    25.2,
+    10.0,
+    7.0
+   ],
+   "bbox": [
+    -12.6,
+    12.6,
+    -1.0,
+    9.0,
+    0.0,
+    7.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Wall_Stone_L3": {
+   "group": "wall",
+   "tris": 20,
+   "size": [
+    3.1,
+    0.64,
+    2.4
+   ],
+   "bbox": [
+    -1.55,
+    1.55,
+    -0.32,
+    0.32,
+    0.0,
+    2.4
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Pillar_Verandah": {
+   "group": "wall",
+   "tris": 34,
+   "size": [
+    0.6,
+    0.6,
+    3.2
+   ],
+   "bbox": [
+    -0.3,
+    0.3,
+    -0.3,
+    0.3,
+    0.0,
+    3.2
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Water_Column": {
+   "group": "prop",
+   "tris": 72,
+   "size": [
+    1.924,
+    0.951,
+    4.6
+   ],
+   "bbox": [
+    -0.5,
+    1.424,
+    -0.476,
+    0.476,
+    0.0,
+    4.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Fob_Deck_L6": {
+   "group": "fob",
+   "tris": 120,
+   "size": [
+    3.4,
+    6.0,
+    3.27
+   ],
+   "bbox": [
+    -1.7,
+    1.7,
+    -3.0,
+    3.0,
+    6.7,
+    9.97
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 1,
+   "note": "deck over the tracks: runs along y, top at 7.15 m (6.5 m clear over the rail head)"
+  },
+  "SM_HTS_Stn_Fob_Landing_3x3": {
+   "group": "fob",
+   "tris": 36,
+   "size": [
+    3.0,
+    3.0,
+    1.6
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -1.5,
+    1.5,
+    -0.45,
+    1.15
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Fob_Stair_Flight_H3": {
+   "group": "fob",
+   "tris": 222,
+   "size": [
+    5.723,
+    3.0,
+    4.077
+   ],
+   "bbox": [
+    -5.711,
+    0.011,
+    -1.5,
+    1.5,
+    0.0,
+    4.077
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "climbs toward -x, 19 risers"
+  },
+  "SM_HTS_Stn_Fob_Column": {
+   "group": "fob",
+   "tris": 22,
+   "size": [
+    0.9,
+    0.9,
+    5.66
+   ],
+   "bbox": [
+    -0.45,
+    0.45,
+    -0.45,
+    0.45,
+    0.0,
+    5.66
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Bench_Steel_L2": {
+   "group": "prop",
+   "tris": 132,
+   "size": [
+    2.0,
+    0.54,
+    0.95
+   ],
+   "bbox": [
+    -1.0,
+    1.0,
+    -0.26,
+    0.28,
+    0.0,
+    0.95
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Lamp_Post_H4p5": {
+   "group": "prop",
+   "tris": 48,
+   "size": [
+    0.6,
+    0.4,
+    4.55
+   ],
+   "bbox": [
+    -0.3,
+    0.3,
+    -0.2,
+    0.2,
+    0.0,
+    4.55
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_White"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Bin": {
+   "group": "prop",
+   "tris": 48,
+   "size": [
+    0.57,
+    0.542,
+    0.8
+   ],
+   "bbox": [
+    -0.285,
+    0.285,
+    -0.271,
+    0.271,
+    0.0,
+    0.8
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Clock_Post": {
+   "group": "prop",
+   "tris": 82,
+   "size": [
+    1.0,
+    0.24,
+    3.7
+   ],
+   "bbox": [
+    -0.5,
+    0.5,
+    -0.12,
+    0.12,
+    0.0,
+    3.7
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_NameBoard_L30": {
+   "group": "sign",
+   "tris": 60,
+   "size": [
+    3.0,
+    0.08,
+    3.15
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -0.04,
+    0.04,
+    1.04,
+    4.19
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "lettering by the placer: sign kit glyphs + Hindi word"
+  },
+  "SM_HTS_Stn_PlatformNo_1": {
+   "group": "sign",
+   "tris": 147,
+   "size": [
+    1.0,
+    0.072,
+    1.55
+   ],
+   "bbox": [
+    -0.5,
+    0.5,
+    -0.042,
+    0.03,
+    4.64,
+    6.19
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_White"
+   ],
+   "collision_boxes": 0,
+   "note": ""
+  },
+  "SM_HTS_Stn_PlatformNo_2": {
+   "group": "sign",
+   "tris": 158,
+   "size": [
+    1.0,
+    0.072,
+    1.55
+   ],
+   "bbox": [
+    -0.5,
+    0.5,
+    -0.042,
+    0.03,
+    4.64,
+    6.19
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_White"
+   ],
+   "collision_boxes": 0,
+   "note": ""
+  },
+  "SM_HTS_Stn_PlatformNo_3": {
+   "group": "sign",
+   "tris": 162,
+   "size": [
+    1.0,
+    0.072,
+    1.55
+   ],
+   "bbox": [
+    -0.5,
+    0.5,
+    -0.042,
+    0.03,
+    4.64,
+    6.19
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_White"
+   ],
+   "collision_boxes": 0,
+   "note": ""
+  },
+  "SM_HTS_Stn_Signal_Post": {
+   "group": "signal",
+   "tris": 64,
+   "size": [
+    0.68,
+    0.6,
+    5.72
+   ],
+   "bbox": [
+    -0.3,
+    0.38,
+    -0.3,
+    0.3,
+    0.0,
+    5.72
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Red",
+    "M_HTS_Infra_Lamp_Amber",
+    "M_HTS_Infra_Lamp_Green"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Fence_Seg3": {
+   "group": "fence",
+   "tris": 144,
+   "size": [
+    3.08,
+    0.08,
+    1.4
+   ],
+   "bbox": [
+    -0.04,
+    3.04,
+    -0.04,
+    0.04,
+    0.0,
+    1.4
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Track_Stub_L6": {
+   "group": "track",
+   "tris": 200,
+   "size": [
+    6.0,
+    4.9,
+    0.55
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    -2.45,
+    2.45,
+    -0.35,
+    0.2
+   ],
+   "slots": [
+    "M_HTS_Infra_Rubber",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "broad gauge 1.676 m, 60 kg rails, sleepers 2.6 m every 0.6 m, ballast; no collision"
+  },
+  "SM_HTS_Stn_Track_Buffer_Stop": {
+   "group": "track",
+   "tris": 106,
+   "size": [
+    1.75,
+    3.6,
+    1.7
+   ],
+   "bbox": [
+    -0.35,
+    1.4,
+    -1.8,
+    1.8,
+    0.0,
+    1.7
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Crossing_Panel_L6": {
+   "group": "crossing",
+   "tris": 34,
+   "size": [
+    6.0,
+    5.0,
+    0.5
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    -2.5,
+    2.5,
+    -0.3,
+    0.2
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Crossing_Housing": {
+   "group": "crossing",
+   "tris": 50,
+   "size": [
+    0.4,
+    0.6,
+    4.0
+   ],
+   "bbox": [
+    -0.2,
+    0.2,
+    -0.3,
+    0.3,
+    0.0,
+    4.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_Red"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  },
+  "SM_HTS_Stn_Crossing_Arm_L4p5": {
+   "group": "crossing",
+   "tris": 120,
+   "size": [
+    0.1,
+    4.85,
+    0.12
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    4.55,
+    -0.06,
+    0.06
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "ANIMATED: origin = hinge"
+  },
+  "SM_HTS_Stn_Crossing_Cross_Sign": {
+   "group": "crossing",
+   "tris": 46,
+   "size": [
+    0.12,
+    1.17,
+    2.768
+   ],
+   "bbox": [
+    -0.08,
+    0.04,
+    -0.585,
+    0.585,
+    0.0,
+    2.768
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": ""
+  }
+ },
+ "piece_count": 36,
+ "tris_total": 4529,
+ "layout": {
+  "gauge": 1.676,
+  "rail_head": 0.2,
+  "plat_top": 1.04,
+  "coping": 1.675,
+  "side_w": 4.5,
+  "island_w": 6.0,
+  "bay": 6.0,
+  "deck_top": 7.15,
+  "fob_w": 3.0,
+  "flight_run": 5.7,
+  "flight_rise": 3.055,
+  "track_pitch": 5.3,
+  "building_clear_y": 0.0,
+  "shed_clear_underside": 5.64
+ }
+}

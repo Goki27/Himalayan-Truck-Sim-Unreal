@@ -108,9 +108,9 @@ def make_set(kind, n=TEX_PX):
 def _save_png(arr, path, srgb):
     h, w = arr.shape[:2]
     im = bpy.data.images.new(os.path.basename(path), w, h, alpha=False, float_buffer=False)
+    im.colorspace_settings.name = 'sRGB' if srgb else 'Non-Color'          # before the pixels: changing it afterwards drops them
     px = np.ones((h, w, 4), np.float32); px[:, :, :3] = arr
-    im.pixels.foreach_set(px[::-1].reshape(-1))
-    im.colorspace_settings.name = 'sRGB' if srgb else 'Non-Color'
+    im.pixels.foreach_set(np.ascontiguousarray(px[::-1]).reshape(-1))
     im.filepath_raw = path; im.file_format = 'PNG'; im.save()
     return im
 
@@ -326,3 +326,78 @@ class Kit:
         if extra: man.update(extra)
         json.dump(man, open(os.path.join(self.out, '%s_manifest.json' % self.name), 'w', encoding='utf-8'), indent=1)
         return man
+
+
+# ================================================================================ lettering (the sign kit's glyph and Hindi word builders, called in-session)
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.getcwd()
+_SK = None
+_glyphs = {}
+_adv = {}
+_words = {}
+
+
+def signkit():
+    global _SK
+    if _SK is None:
+        g = {'__name__': 'sign_kit_infra'}
+        exec(compile(open(os.path.join(TOOLS_DIR, 'make_sign_kit.py'), encoding='utf-8').read(), 'make_sign_kit.py', 'exec'), g)
+        _SK = g
+    return _SK
+
+
+def load_words(path):
+    """Hindi outlines of hindi_outlines.ps1 (px at em 100, y down) -> {key: (polys [[(u, v), ...]] at em 1 m, width_em)}."""
+    sk = signkit()
+    data = json.load(open(path, encoding='utf-8'))
+    for key, w in data.items():
+        me = sk['mesh_word']('HTSI_word_' + key, w['loops'], 100.0, w.get('baseline', 100.0))
+        polys = [[(v.co.y, v.co.z) for v in (me.vertices[i] for i in p.vertices)] for p in me.polygons]
+        _words[key] = (polys, w['width'] / 100.0)
+        bpy.data.meshes.remove(me)
+    return _words
+
+
+def _glyph(ch):
+    if ch not in _glyphs:
+        sk = signkit()
+        me = sk['mesh_glyph'](ch)
+        _glyphs[ch] = [[(me.vertices[i].co.y, me.vertices[i].co.z) for i in p.vertices] for p in me.polygons]
+        bpy.data.meshes.remove(me)
+    return _glyphs[ch]
+
+
+def latin_width(s, cap):
+    sk = signkit()
+    need = [c for c in set(s) if c not in _adv and c != ' ']
+    if need: _adv.update(sk['measure_advances'](need))
+    if ' ' not in _adv: _adv[' '] = sk['measure_advances'](['x'])[' ']
+    return sum(_adv[c] for c in s) / sk['FONT_CAP'] * sk['XSCALE'] * cap
+
+
+def add_text(part, s, origin, right, size, mat='ink', align='center', hindi=None, raise_m=0.006):
+    """Flat lettering on a board. origin = (x, y, z) of the baseline point (centre / left / right by `align`), right = unit horizontal direction in which the text reads (the board faces right x Z).
+    s: Latin text (cap height `size` m); hindi: key of a loaded Hindi word (em `size` m). Returns the text width in metres."""
+    rx, ry = right
+    nx, ny = ry, -rx                                              # n = right x up(Z)  (x, y) of the normal
+    if hindi:
+        polys, wem = _words[hindi]; width = wem * size; sc = size
+    else:
+        sk = signkit(); _ = latin_width(s, size)
+        width = latin_width(s, size); sc = size
+    off = {'center': -width / 2, 'left': 0.0, 'right': -width}[align]
+    ox, oy, oz = origin
+    def put(polys_, u0, scale):
+        for pl in polys_:
+            pts = [(ox + nx * raise_m + rx * (u0 + u * scale + off), oy + ny * raise_m + ry * (u0 + u * scale + off), oz + v * scale) for (u, v) in pl]
+            part.face(pts, mat, None, uvs=[(0, 0)] * len(pts))
+    if hindi:
+        put(polys, 0.0, sc)
+    else:
+        sk = signkit(); u0 = 0.0
+        for ch in s:
+            if ch != ' ': put(_glyph(ch), u0, sc)
+            u0 += _adv[ch] / sk['FONT_CAP'] * sk['XSCALE'] * cap_scale(size)
+    return width
+
+
+def cap_scale(size): return size
