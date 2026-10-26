@@ -34,6 +34,18 @@ namespace
 	}
 
 	bool Moved(double A, double B, double Eps) { return FMath::Abs(A - B) > Eps; }
+
+	/** Cloud cover (0 clear .. 1 overcast) to the engine cloud material's Cloud_GlobalCoverage. The material is not monotonic: measured in the weather lab 1.0 = clear sky, 0.75 = thin veil, 0.5 = flat grey sheet,
+	 *  0.25 = dark sheet, 0.0 = broken bright cumulus, so the table walks clear -> veil -> cumulus -> sheet. */
+	float CloudMaterialCoverage(double Cover)
+	{
+		static const double Cov[] = { 0.0, 0.12, 0.3, 0.62, 0.93, 1.0 };
+		static const double Par[] = { 1.0, 0.9, 0.1, 0.0, 0.5, 0.4 };
+		const double C = FMath::Clamp(Cover, 0.0, 1.0);
+		for (int32 K = 1; K < UE_ARRAY_COUNT(Cov); ++K)
+			if (C <= Cov[K]) return static_cast<float>(FMath::Lerp(Par[K - 1], Par[K], (C - Cov[K - 1]) / (Cov[K] - Cov[K - 1])));
+		return static_cast<float>(Par[UE_ARRAY_COUNT(Par) - 1]);
+	}
 }
 
 AHtsSkyWeatherActor::AHtsSkyWeatherActor()
@@ -353,12 +365,17 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 	{
 		const double ScaleM = FMath::Max(1.0, static_cast<double>(AltitudeScale));
 		Clouds->SetLayerBottomAltitude(static_cast<float>(L.CloudBaseM / ScaleM / 1000.0));
-		Clouds->SetLayerHeight(static_cast<float>(FMath::Max(0.1, (600.0 + 2400.0 * L.CloudThickness) / ScaleM / 1000.0)));
+		// the layer keeps a cloud's real size (1.2 km of a fair-weather cloud to 3.2 km of a rain cloud, in game units): squeezed 1:10 like the land it would be 100 m thin and render as a grainy sheet
+		Clouds->SetLayerHeight(static_cast<float>(CloudLayerThinKm + (CloudLayerThickKm - CloudLayerThinKm) * L.CloudThickness));
 	}
 	if (CloudMaterial && (bForce || Moved(L.CloudCover, Applied.CloudCover, 0.01) || Moved(L.CloudThickness, Applied.CloudThickness, 0.01)))
 	{
-		CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), static_cast<float>(FMath::Clamp(L.CloudCover * CloudCoverageGain, 0.0, 1.0)));
-		CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), static_cast<float>((0.25 + 1.5 * L.CloudThickness) * CloudDensityGain));
+		float Coverage = CloudMaterialCoverage(L.CloudCover * CloudCoverageGain), Density = static_cast<float>((0.25 + 1.5 * L.CloudThickness) * CloudDensityGain);
+#if !UE_BUILD_SHIPPING
+		if (DebugCloudCoverage >= 0.f) { Coverage = DebugCloudCoverage; if (DebugCloudDensity >= 0.f) Density = DebugCloudDensity; }
+#endif
+		CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), Coverage);
+		CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), Density);
 	}
 
 	// fog: extinction at the camera, density = 14.42 x extinction, the bank's top set by how much of it is valley fog; the fog stands at the camera's height so the road in front always has the density the core says
@@ -367,6 +384,7 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 		HeightFog->SetFogDensity(static_cast<float>(FMath::Clamp(L.FogExtinctionPerM * HeightFogUnitsPerExtinction * FogDensityScale, 0.0, 6.0)));
 		HeightFog->SetFogHeightFalloff(static_cast<float>(0.03 + 0.5 * L.FogAmount01));
 		HeightFog->SetVolumetricFog(bVolumetricFog && L.FogExtinctionPerM > 0.0004);
+		HeightFog->SetVolumetricFogExtinctionScale(VolumetricFogExtinctionScale);
 	}
 	if (bForce || FMath::Abs(Cam.Z - LastFogPosition.Z) > 200.0)
 	{
@@ -446,3 +464,49 @@ void AHtsSkyWeatherActor::WriteCollection(const HtsEnv::World& W, const HtsEnv::
 		if (B[K].SnowM >= 0.03) { Line = K == 0 ? 0.0 : K * 500.0 - 500.0 * FMath::Clamp((B[K].SnowM - 0.03) / FMath::Max(1e-4, B[K].SnowM - B[K - 1].SnowM), 0.0, 1.0); break; }
 	S(TEXT("SnowLineAltM"), Line);
 }
+
+#if !UE_BUILD_SHIPPING
+#include "HAL/IConsoleManager.h"
+namespace
+{
+	FAutoConsoleCommandWithWorldAndArgs GWxCloud(TEXT("hts.wx.cloud"), TEXT("hts.wx.cloud <coverage gain> [density gain] [layer thin km] [layer thick km]: tune the clouds of the weather sky (art direction while looking at a sky; not saved)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			if (!World) return;
+			for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It)
+			{
+				if (Args.Num() > 0) It->CloudCoverageGain = FCString::Atof(*Args[0]);
+				if (Args.Num() > 1) It->CloudDensityGain = FCString::Atof(*Args[1]);
+				if (Args.Num() > 2) It->CloudLayerThinKm = FCString::Atof(*Args[2]);
+				if (Args.Num() > 3) It->CloudLayerThickKm = FCString::Atof(*Args[3]);
+				It->RefreshLook();
+			}
+		}));
+}
+#endif
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	FAutoConsoleCommandWithWorldAndArgs GWxCloudRaw(TEXT("hts.wx.cloudraw"), TEXT("hts.wx.cloudraw <coverage|-1> [density]: set the cloud material's Cloud_GlobalCoverage / Cloud_GlobalDensity directly (-1 = the weather decides again)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			if (!World) return;
+			for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It)
+			{
+				It->DebugCloudCoverage = Args.Num() > 0 ? FCString::Atof(*Args[0]) : -1.f;
+				It->DebugCloudDensity = Args.Num() > 1 ? FCString::Atof(*Args[1]) : -1.f;
+				It->RefreshLook();
+			}
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GWxFogParam(TEXT("hts.wx.fogparam"), TEXT("hts.wx.fogparam <volumetric 0|1> [volumetric extinction scale] [fog density scale]: tune the fog of the weather sky (not saved)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			if (!World) return;
+			for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It)
+			{
+				if (Args.Num() > 0) It->bVolumetricFog = FCString::Atoi(*Args[0]) != 0;
+				if (Args.Num() > 1) It->VolumetricFogExtinctionScale = FCString::Atof(*Args[1]);
+				if (Args.Num() > 2) It->FogDensityScale = FCString::Atof(*Args[2]);
+				It->RefreshLook();
+			}
+		}));
+}
+#endif

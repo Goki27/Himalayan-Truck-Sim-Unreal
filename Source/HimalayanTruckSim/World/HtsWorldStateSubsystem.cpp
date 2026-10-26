@@ -111,7 +111,8 @@ void UHtsWorldStateSubsystem::RunScriptedCommands(float DeltaTime)
 		SegmentSum = 0.0; SegmentMax = 0.0; SegmentFrames = 0;
 		SegmentLabel = Cmd;
 		UE_LOG(LogHtsWeather, Log, TEXT("scripted at %.1f s: %s"), ScriptClock, *Cmd);
-		if (GEngine) GEngine->Exec(GetWorld(), *Cmd);
+		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr) PC->ConsoleCommand(Cmd);   // the player's console: also HighResShot, which the engine's plain Exec does not know
+		else if (GEngine) GEngine->Exec(GetWorld(), *Cmd);
 	}
 }
 #endif
@@ -229,6 +230,9 @@ HtsEnv::SiteQuery UHtsWorldStateSubsystem::MakeQuery(const FVector& Loc, bool bC
 	HtsEnv::SiteQuery Q;
 	Q.AltitudeM = Loc.Z * 0.01 * AltitudeScale;
 	Q.ValleyDepth01 = bCovered ? 0.5 : EstimateValleyDepth(Loc);
+#if !UE_BUILD_SHIPPING
+	if (DebugValleyOverride >= 0.f && !bCovered) Q.ValleyDepth01 = DebugValleyOverride;
+#endif
 	Q.XGame = Loc.X * 0.01;
 	Q.YGame = Loc.Y * 0.01;
 	Q.bCovered = bCovered;
@@ -386,6 +390,10 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs GWxSky(TEXT("hts.wx.sky"), TEXT("hts.wx.sky <0|1>: remove (0) or spawn (1) the weather sky actor: 0 gives the level's own sky and lights back (frame-time before / after)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 			WithState(World, [&](UHtsWorldStateSubsystem& S) { if (Args.Num()) S.SetSkyEnabled(FCString::Atoi(*Args[0]) != 0); Say(FString::Printf(TEXT("hts.wx.sky: the weather sky is %s"), S.IsSkyEnabled() ? TEXT("on") : TEXT("off"))); });
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GWxValley(TEXT("hts.wx.valley"), TEXT("hts.wx.valley <0-1|-1>: force the valley depth everywhere (1 = a valley floor where the fog collects, -1 = estimate it from the ground again)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			WithState(World, [&](UHtsWorldStateSubsystem& S) { if (Args.Num()) S.DebugValleyOverride = FCString::Atof(*Args[0]); Say(S.GetSummary(FVector::ZeroVector)); });
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GWxReport(TEXT("hts.wx.report"), TEXT("hts.wx.report: one line of the weather where the first player is"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {

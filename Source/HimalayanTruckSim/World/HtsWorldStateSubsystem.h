@@ -110,6 +110,10 @@ public:
 
 	/** Apply a whole override set (the sky actor keys these in Sequencer). */
 	void SetOverrides(const HtsEnv::Overrides& O) { Env.SetOverrides(O); }
+#if !UE_BUILD_SHIPPING
+	/** Test hook (hts.wx.valley): below 0 = the valley depth is estimated from the ground; 0 .. 1 = this value everywhere (the weather lab has no valleys). */
+	float DebugValleyOverride = -1.f;
+#endif
 
 	/** Spawn (true) or remove (false) the sky and weather actor: off gives the level's own sky, light and fog actors back. */
 	UFUNCTION(BlueprintCallable, Category = "Hts|Weather")

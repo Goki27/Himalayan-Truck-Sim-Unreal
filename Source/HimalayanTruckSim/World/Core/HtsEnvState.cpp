@@ -433,7 +433,7 @@ namespace HtsEnv
 		case Preset::ValleyFogDawn:
 			Month = 12; Day = 10; At = Anchor::Rise; SunOffsetH = 0.15;
 			Now = ForcedRegime(Regime::Fair);
-			Now.FogBias = 1.0;
+			Now.FogBias = 0.6;                                // a bank of 0.6: about 190 m of sight in its heart (1.0 is a wall of 40 m)
 			break;
 		case Preset::SnowPass:
 			Month = 1; Day = 18; Hour = 10.0;

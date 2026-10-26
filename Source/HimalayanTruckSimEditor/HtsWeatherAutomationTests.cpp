@@ -109,8 +109,20 @@ bool FHtsWeatherSkyDrivesComponents::RunTest(const FString& Parameters)
 		// clouds: the layer sits at the real cloud base / 10 (the vertical squeeze of the map)
 		TestTrue(*(Tag + TEXT(": cloud layer bottom")), Near(Sky->Clouds->LayerBottomAltitude, L.CloudBaseM / 10.0 / 1000.0, 0.002));
 
+		// the cloud material is not monotonic in its coverage parameter (1 = clear sky, 0 = broken cumulus, 0.4-0.5 = grey sheet): clear skies must read as clear, overcast as a sheet
+		if (UMaterialInstanceDynamic* CloudMat = Sky->GetCloudMaterial())
+		{
+			float Cov = -1.f;
+			if (CloudMat->GetScalarParameterValue(FName("Cloud_GlobalCoverage"), Cov))
+			{
+				TestTrue(*(Tag + FString::Printf(TEXT(": cloud material coverage %.2f in 0..1"), Cov)), Cov >= 0.f && Cov <= 1.f);
+				if (L.CloudCover < 0.05) TestTrue(*(Tag + FString::Printf(TEXT(": a clear sky has material coverage %.2f near 1"), Cov)), Cov > 0.9f);
+				if (L.CloudCover > 0.95) TestTrue(*(Tag + FString::Printf(TEXT(": an overcast sky has material coverage %.2f of a grey sheet"), Cov)), Cov > 0.3f && Cov < 0.55f);
+			}
+		}
+
 		// fog: density = 14.42 x extinction at the camera
-		const double ExpectedFog = FMath::Clamp(L.FogExtinctionPerM * 14.42, 0.0, 6.0);
+		const double ExpectedFog = FMath::Clamp(L.FogExtinctionPerM * 14.42 * Sky->FogDensityScale, 0.0, 6.0);
 		TestTrue(*(Tag + FString::Printf(TEXT(": fog density %.4f, expected %.4f"), Sky->HeightFog->FogDensity, ExpectedFog)), Near(Sky->HeightFog->FogDensity, ExpectedFog, 0.002 + 0.01 * ExpectedFog));
 
 		// exposure: the window follows the light of the moment

@@ -159,7 +159,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0.5", ClampMax = "6"))
 	float ExposureWindowEV = 2.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
-	float FogDensityScale = 1.f;
+	float FogDensityScale = 0.5f;
 	/** The aerial perspective of the sky atmosphere in 1:19 game distances: far hills at 2.6 game km are 50 real km away. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
 	float AerialPerspectiveScale = 8.f;
@@ -167,6 +167,18 @@ public:
 	float CloudCoverageGain = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
 	float CloudDensityGain = 1.f;
+	/** Thickness of the cloud layer in game kilometres for thin and for rain cloud: NOT divided by the vertical squeeze of the map (a cloud is a cloud); only its base is placed at real height / 10. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0.1"))
+	float CloudLayerThinKm = 1.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0.1"))
+	float CloudLayerThickKm = 3.2f;
+	/** Extinction scale of the volumetric fog (its units are not the height fog's: measured in the weather lab). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
+	float VolumetricFogExtinctionScale = 1.f;
+#if !UE_BUILD_SHIPPING
+	/** Tuning hooks (hts.wx.cloudraw): below 0 = off; else the material parameters of the cloud are set to these values whatever the weather says. */
+	float DebugCloudCoverage = -1.f, DebugCloudDensity = -1.f;
+#endif
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look")
 	bool bVolumetricFog = true;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look")
@@ -184,8 +196,12 @@ public:
 
 	/** The look that was applied last (read only: a debug HUD or a test can read it). */
 	const HtsEnv::Look& LastLook() const { return Applied; }
+	/** The instance of the engine cloud material the look drives (null before the first look; read only for tests). */
+	UMaterialInstanceDynamic* GetCloudMaterial() const { return CloudMaterial; }
 	/** Counters of ticks and of look applications (the integration tests read them). */
 	uint32 TickCount = 0, ApplyCount = 0;
+	/** Apply the look again at the next tick (after a tuning property was changed from code or the console). */
+	void RefreshLook() { bDirty = true; }
 
 #if WITH_EDITOR
 	/** Editor panel: apply the properties to the preview now. */

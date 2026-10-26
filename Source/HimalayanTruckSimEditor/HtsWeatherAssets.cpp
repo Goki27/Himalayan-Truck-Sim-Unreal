@@ -63,11 +63,12 @@ for (int L = 0; L < 3; L++)
 	float2 cell = floor(g);
 	float2 f = frac(g);
 	float h = frac(sin(dot(cell, float2(12.9898, 78.233)) + L * 7.1) * 43758.5453);
-	float on = step(h, Rain.x * (0.55 - 0.12 * L));
+	float on = (h < Rain.x * (0.55 - 0.12 * L)) ? 1.0 : 0.0;   // never "step(h, 0)": the hash is exactly 0 in a few cells and a dry sky would get streaks
 	float x0 = 0.25 + 0.5 * frac(h * 91.7);
 	float w = 0.05 + 0.03 * L;
-	float streak = saturate(1.0 - abs(f.x - x0) / w) * smoothstep(0.0, 0.25, f.y) * (1.0 - smoothstep(0.55, 1.0, f.y));
-	rainAmt += on * streak * inFront * (0.9 - 0.2 * L);
+	float len = 0.45 + 0.5 * frac(h * 17.3);
+	float streak = saturate(1.0 - abs(f.x - x0) / w) * smoothstep(0.0, 0.12, f.y) * (1.0 - smoothstep(len * 0.5, len, f.y));
+	rainAmt += on * streak * inFront * (0.9 - 0.2 * L) * (0.45 + 0.55 * frac(h * 91.7 + 0.37));
 }
 col = lerp(col, col + float3(0.50, 0.55, 0.62), saturate(rainAmt) * 0.45);
 
@@ -84,12 +85,12 @@ for (int S = 0; S < 3; S++)
 	float2 cell = floor(g);
 	float2 f = frac(g) - 0.5;
 	float h = frac(sin(dot(cell, float2(39.346, 11.135)) + S * 3.7) * 43758.5453);
-	float on = step(h, Snow.x * 0.5);
+	float on = (h < Snow.x * 0.5) ? 1.0 : 0.0;
 	float2 off = (float2(frac(h * 13.1), frac(h * 71.3)) - 0.5) * 0.5;
-	float flake = saturate(1.0 - length(f - off) * (5.0 - S));
+	float flake = saturate(1.0 - length(f - off) * (9.0 - 2.0 * S));
 	snowAmt += on * flake * flake * inFront;
 }
-col = lerp(col, float3(0.95, 0.97, 1.0), saturate(snowAmt) * 0.8);
+col = lerp(col, float3(0.95, 0.97, 1.0), saturate(snowAmt) * 0.6);
 
 // stars: the view direction of the pixel, a cell hash on the sphere, a few bright ones
 if (Stars.x > 0.003)
@@ -97,13 +98,13 @@ if (Stars.x > 0.003)
 	float2 ndc = float2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
 	float3 vdir = float3(ndc.x / ResolvedView.ViewToClip[0][0], ndc.y / ResolvedView.ViewToClip[1][1], 1.0);
 	float3 wdir = normalize(mul(float4(vdir, 0.0), ResolvedView.ViewToTranslatedWorld).xyz);
-	float3 p = wdir * 160.0;
+	float3 p = wdir * 220.0;
 	float3 ip = floor(p);
 	float3 fp = frac(p) - 0.5;
 	float h = frac(sin(dot(ip, float3(12.9898, 78.233, 37.719))) * 43758.5453);
 	float3 off = (float3(frac(h * 17.13), frac(h * 57.7), frac(h * 113.9)) - 0.5) * 0.6;
 	float dist = length(fp - off);
-	float present = step(0.975, h);
+	float present = step(0.965, h);
 	float mag = frac(h * 311.7);
 	float tw = 0.75 + 0.25 * sin(t * (2.0 + mag * 3.0) + h * 40.0);
 	float star = present * saturate(1.0 - dist * 7.0) * (0.15 + mag * mag * 1.6) * tw;
@@ -117,7 +118,7 @@ return col;
 
 	// ---- the surface material function ----------------------------------------------------------------------------------------------------------
 	// Inputs: BaseColor, Roughness, WP (absolute world position, cm), N (vertex normal), the collection's vectors by altitude band (8 bands of 500 m: Wet, Puddle, Snow depth in m, Ice) and AltScale.
-	// Returns the new base colour in rgb and the new roughness in a. The wet film darkens and smooths, a puddle is a dark mirror with a noisy edge, snow covers up-facing ground by its depth, ice is smooth and cold.
+	// Returns the new base colour and writes the new roughness to the additional output OutRoughness. The wet film darkens and smooths, a puddle is a dark mirror with a noisy edge, snow covers up-facing ground by its depth, ice is smooth and cold.
 	const TCHAR* const SurfaceCode = TEXT(R"HLSL(
 float alt = clamp(WP.z * 0.01 * AltScale.x, 0.0, 3499.0);
 float x = alt / 500.0;
@@ -169,7 +170,8 @@ float cover = saturate((S * 40.0 - (1.0 - n) * 0.8)) * up;
 cover = saturate(cover * 1.4);
 base = lerp(base, float3(0.86, 0.88, 0.92), cover);
 rough = lerp(rough, 0.78, cover);
-return float4(base, saturate(rough));
+OutRoughness = saturate(rough);
+return base;
 )HLSL");
 
 	template <class T>
@@ -280,6 +282,12 @@ return float4(base, saturate(rough));
 	void BuildSurface(UMaterialFunction* F, UMaterialParameterCollection* C)
 	{
 		UMaterialEditingLibrary::DeleteAllMaterialExpressionsInFunction(F);
+		{
+			// the library call leaves function inputs and outputs behind: a rebuild would pile up stale "Roughness" outputs, and the material would read one of them
+			TArray<UMaterialExpression*> Left;
+			for (const TObjectPtr<UMaterialExpression>& E : F->GetExpressions()) Left.Add(E.Get());
+			for (UMaterialExpression* E : Left) UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(F, E);
+		}
 		F->Description = TEXT("Rain, puddles, snow and black ice for a road, ground or rock material, from MPC_HTS_Weather. Feed it the material's base colour and roughness; plug the outputs back in.");
 		F->bExposeToLibrary = true;
 		F->LibraryCategoriesText.Add(FText::FromString(TEXT("Hts")));
@@ -302,7 +310,14 @@ return float4(base, saturate(rough));
 
 		UMaterialExpressionCustom* Code = MakeIn<UMaterialExpressionCustom>(F, -600, 0);
 		Code->Description = TEXT("HtsSurfaceWeather");
-		Code->OutputType = CMOT_Float4;
+		Code->OutputType = CMOT_Float3;
+		{
+			FCustomOutput Rough;
+			Rough.OutputName = TEXT("OutRoughness");
+			Rough.OutputType = CMOT_Float1;
+			Code->AdditionalOutputs.Add(Rough);
+			Code->RebuildOutputs();   // the node must know its additional output before anything connects to it
+		}
 		Code->Code = SurfaceCode;
 		SetCustomInputs(Code, { TEXT("BaseColor"), TEXT("Roughness"), TEXT("WP"), TEXT("N"), TEXT("AltScale"), TEXT("WetLow"), TEXT("WetHigh"), TEXT("PuddleLow"), TEXT("PuddleHigh"), TEXT("SnowLow"), TEXT("SnowHigh"), TEXT("IceLow"), TEXT("IceHigh") });
 		Code->Inputs[0].Input.Connect(0, BaseIn);
@@ -318,17 +333,9 @@ return float4(base, saturate(rough));
 		UMaterialExpressionFunctionOutput* RoughOut = MakeIn<UMaterialExpressionFunctionOutput>(F, 0, 160);
 		RoughOut->OutputName = TEXT("Roughness");
 		RoughOut->SortPriority = 1;
-		// the custom node returns float4 (rgb = colour, a = roughness): masks pick them apart
-		UMaterialExpressionComponentMask* Rgb = MakeIn<UMaterialExpressionComponentMask>(F, -300, 0);
-		Rgb->Input.Connect(0, Code);
-		Rgb->R = Rgb->G = Rgb->B = true;
-		Rgb->A = false;
-		UMaterialExpressionComponentMask* Alpha = MakeIn<UMaterialExpressionComponentMask>(F, -300, 160);
-		Alpha->Input.Connect(0, Code);
-		Alpha->R = Alpha->G = Alpha->B = false;
-		Alpha->A = true;
-		BaseOut->A.Connect(0, Rgb);
-		RoughOut->A.Connect(0, Alpha);
+		// the custom node returns the colour and writes the roughness to its additional output
+		BaseOut->A.Connect(0, Code);     // the returned colour
+		RoughOut->A.Connect(1, Code);    // the additional output of the custom node: the roughness
 		UMaterialEditingLibrary::UpdateMaterialFunction(F, nullptr);
 	}
 }
@@ -336,23 +343,40 @@ return float4(base, saturate(rough));
 namespace
 {
 	/** A tiny surface material that calls MF_HTS_WeatherSurface on a grey base colour: a preview for the artists and the compile test of the function. */
-	void BuildSurfaceTest(UMaterial* M, UMaterialFunction* F)
+	void BuildSurfaceTest(UMaterial* M, UMaterialFunction* F, const FLinearColor& Color, float Rough)
 	{
 		UMaterialEditingLibrary::DeleteAllMaterialExpressions(M);
 		UMaterialExpressionConstant3Vector* Base = Make<UMaterialExpressionConstant3Vector>(M, -700, 0);
-		Base->Constant = FLinearColor(0.12f, 0.12f, 0.12f);
-		UMaterialExpressionConstant* Rough = Make<UMaterialExpressionConstant>(M, -700, 160);
-		Rough->R = 0.75f;
+		Base->Constant = Color;
+		UMaterialExpressionConstant* RoughNode = Make<UMaterialExpressionConstant>(M, -700, 160);
+		RoughNode->R = Rough;
 		UMaterialExpressionMaterialFunctionCall* Call = Make<UMaterialExpressionMaterialFunctionCall>(M, -300, 0);
 		Call->SetMaterialFunction(F);
 		if (Call->FunctionInputs.Num() >= 2)
 		{
 			Call->FunctionInputs[0].Input.Connect(0, Base);
-			Call->FunctionInputs[1].Input.Connect(0, Rough);
+			Call->FunctionInputs[1].Input.Connect(0, RoughNode);
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("BaseColor"), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Roughness"), MP_Roughness);
 		UMaterialEditingLibrary::RecompileMaterial(M);
+	}
+
+	/** One line per output of a material function: is it connected, and to what (for the verify report). */
+	void DescribeFunction(UMaterialFunction* F, FString& Report)
+	{
+		if (!F) return;
+		for (const TObjectPtr<UMaterialExpression>& E : F->GetExpressions())
+		{
+			if (const UMaterialExpressionFunctionOutput* O = Cast<UMaterialExpressionFunctionOutput>(E.Get()))
+				Report += FString::Printf(TEXT("    function output %s: %s output %d\n"), *O->OutputName.ToString(), O->A.Expression ? *O->A.Expression->GetClass()->GetName() : TEXT("NOT CONNECTED"), O->A.OutputIndex);
+			if (const UMaterialExpressionCustom* C = Cast<UMaterialExpressionCustom>(E.Get()))
+			{
+				int32 Connected = 0;
+				for (const FCustomInput& In : C->Inputs) Connected += In.Input.Expression ? 1 : 0;
+				Report += FString::Printf(TEXT("    custom node: %d of %d inputs connected, %d additional outputs\n"), Connected, C->Inputs.Num(), C->AdditionalOutputs.Num());
+			}
+		}
 	}
 
 	/** Waits for the shader compiler and writes the compile errors of a material into the report. */
@@ -410,15 +434,23 @@ FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild, bool bVerify)
 	UMaterial* Test = MakeOrLoad<UMaterial>(Tools, TEXT("M_HTS_WeatherSurfaceTest"), NewObject<UMaterialFactoryNew>(), bRebuild, bExisted);
 	if (Test && Mf && (!bExisted || bRebuild || bMfBuilt))
 	{
-		BuildSurfaceTest(Test, Mf);
+		BuildSurfaceTest(Test, Mf, FLinearColor(0.12f, 0.12f, 0.12f), 0.75f);
 		Report += Save(Test) ? TEXT("built and saved M_HTS_WeatherSurfaceTest (a grey surface through the function)\n") : TEXT("FAILED to save M_HTS_WeatherSurfaceTest\n");
+	}
+	UMaterial* Ground = MakeOrLoad<UMaterial>(Tools, TEXT("M_HTS_WeatherSurfaceTestGround"), NewObject<UMaterialFactoryNew>(), bRebuild, bExisted);
+	if (Ground && Mf && (!bExisted || bRebuild || bMfBuilt))
+	{
+		BuildSurfaceTest(Ground, Mf, FLinearColor(0.05f, 0.11f, 0.03f), 0.9f);
+		Report += Save(Ground) ? TEXT("built and saved M_HTS_WeatherSurfaceTestGround (a green plain through the function, for the weather lab)\n") : TEXT("FAILED to save M_HTS_WeatherSurfaceTestGround\n");
 	}
 
 	if (bVerify)
 	{
 		if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
+		DescribeFunction(Mf, Report);
 		ReportErrors(Pp, Report);
 		ReportErrors(Test, Report);
+		ReportErrors(Ground, Report);
 	}
 
 	UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), *Report);
