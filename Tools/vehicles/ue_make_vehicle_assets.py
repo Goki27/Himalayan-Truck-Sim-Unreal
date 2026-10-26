@@ -95,6 +95,7 @@ for v in data['vehicles']:
         setp(d, 'Role', ROLE[v['role']])
         setp(d, 'Tier', v['tier'])
         setp(d, 'bDrivable', v['drivable'])
+        setp(d, 'TrafficWeight', float(v.get('traffic_weight', 0.0)))
         setp(d, 'ArtYawDeg', v['art_yaw'])
         if spec_asset is not None: setp(d, 'Spec', spec_asset)
         body = eal.load_asset(v['body']) if eal.does_asset_exist(v['body']) else None

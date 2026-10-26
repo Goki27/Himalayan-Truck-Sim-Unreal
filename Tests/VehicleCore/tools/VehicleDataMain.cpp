@@ -552,12 +552,21 @@ namespace
 	// ------------------------------------------------------------------------------------------------ the traffic vehicles
 	const std::map<std::string, std::string> VEH_ROLES = { { "Car_Hatch_A", "TrafficCar" }, { "Car_Hatch_B", "TrafficCar" }, { "Car_Hatch_C", "TrafficCar" }, { "Car_SUV_A", "TrafficCar" }, { "Car_SUV_B", "TrafficCar" }, { "Car_SUV_C", "TrafficCar" },
 		{ "Car_MPV_A", "TrafficCar" }, { "Car_MPV_B", "TrafficCar" }, { "Van_Cargo_A", "TrafficVan" }, { "Van_Mini_A", "TrafficVan" }, { "Van_Panel_A", "TrafficVan" }, { "Van_Panel_B", "TrafficVan" },
-		{ "Van_Panel_C", "TrafficVan" }, { "AutoRickshaw_A", "ThreeWheeler" }, { "Bike_Sport_A", "TwoWheeler" } };
+		{ "Van_Panel_C", "TrafficVan" }, { "AutoRickshaw_A", "ThreeWheeler" }, { "Bike_Sport_A", "TwoWheeler" },
+		{ "Bus_Hill_A", "TrafficBus" }, { "Van_Ambulance_A", "TrafficVan" }, { "Truck_Army_A", "TrafficTruck" }, { "Truck_Medium_A", "TrafficTruck" }, { "Truck_Goods_A", "TrafficTruck" },
+		{ "Truck_Goods_B", "TrafficTruck" }, { "Roller_Road_A", "TrafficTruck" } };
+	// what the traffic spawner uses: the kind (car, suv, van, minibus, bus, truck, tempo, auto_rickshaw, two_wheeler, tractor) and the relative frequency in normal traffic (0 = never).
+	// Bike_Sport_A is 0 until its tank / fairing decals (maker name in the texture) are painted out or it is replaced by a commuter bike. Weights are the first estimate of the 2026-10-26 vehicle pass (hill roads: hatchbacks and SUVs most, shared vans, buses, a few lorries; the army / ambulance / roller are rare).
+	const std::map<std::string, std::pair<std::string, double>> VEH_TRAFFIC = {
+		{ "Car_Hatch_A", { "car", 3.0 } }, { "Car_Hatch_B", { "car", 3.0 } }, { "Car_Hatch_C", { "car", 3.0 } }, { "Car_SUV_A", { "suv", 1.5 } }, { "Car_SUV_B", { "suv", 2.0 } }, { "Car_SUV_C", { "suv", 2.5 } },
+		{ "Car_MPV_A", { "car", 1.5 } }, { "Car_MPV_B", { "car", 0.7 } }, { "Van_Cargo_A", { "tempo", 2.0 } }, { "Van_Mini_A", { "van", 2.5 } }, { "Van_Panel_A", { "van", 0.6 } }, { "Van_Panel_B", { "van", 0.4 } },
+		{ "Van_Panel_C", { "minibus", 1.0 } }, { "AutoRickshaw_A", { "auto_rickshaw", 3.5 } }, { "Bike_Sport_A", { "two_wheeler", 0.0 } },
+		{ "Bus_Hill_A", { "bus", 3.0 } }, { "Van_Ambulance_A", { "van", 0.3 } }, { "Truck_Army_A", { "truck", 0.8 } }, { "Truck_Medium_A", { "truck", 1.5 } }, { "Truck_Goods_A", { "truck", 2.0 } },
+		{ "Truck_Goods_B", { "truck", 1.5 } }, { "Roller_Road_A", { "truck", 0.1 } } };
 	// facing found in the showroom (Maps/Showroom, 2026-10-22): these meshes have the nose on -X after the Blender prep
 	const std::map<std::string, double> ART_YAW = { { "Van_Cargo_A", 180.0 }, { "Van_Panel_A", 180.0 }, { "Van_Panel_B", 180.0 }, { "Bike_Sport_A", 180.0 } };
 	// open issues seen in the showroom
 	const std::map<std::string, std::string> VEH_ISSUES = {
-		{ "Car_SUV_A", "BROKEN: the prepared mesh is 5.1 x 0.7 x 1.6 m and lies on its side (the prep script rotated it wrongly); needs a re-prep from the source before it can be used." },
 		{ "Car_Hatch_A", "Lime paint; windows are opaque grey (glass material not transparent); 604k triangles / 50 materials: too heavy for traffic as is." },
 		{ "Car_Hatch_C", "Lime paint; windows opaque grey; 634k triangles." },
 		{ "Car_SUV_B", "Maker logo and model name are in the textures (badge, plate lettering): remove before any public shot." },
@@ -568,7 +577,9 @@ namespace
 		{ "Van_Mini_A", "942k triangles." } };
 	const std::map<std::string, std::string> VEH_NAMES = { { "Car_Hatch_A", "Small hatchback A" }, { "Car_Hatch_B", "Small hatchback B" }, { "Car_Hatch_C", "Small hatchback C" }, { "Car_SUV_A", "SUV A" }, { "Car_SUV_B", "SUV B" },
 		{ "Car_SUV_C", "Compact SUV" }, { "Car_MPV_A", "People carrier A" }, { "Car_MPV_B", "People carrier B" }, { "Van_Cargo_A", "Mini cargo van" }, { "Van_Mini_A", "Minibus van" }, { "Van_Panel_A", "Panel van A" },
-		{ "Van_Panel_B", "Panel van B" }, { "Van_Panel_C", "Passenger van" }, { "AutoRickshaw_A", "Auto-rickshaw" }, { "Bike_Sport_A", "Sport motorbike" } };
+		{ "Van_Panel_B", "Panel van B" }, { "Van_Panel_C", "Passenger van" }, { "AutoRickshaw_A", "Auto-rickshaw" }, { "Bike_Sport_A", "Sport motorbike" },
+		{ "Bus_Hill_A", "Hill bus" }, { "Van_Ambulance_A", "Field ambulance" }, { "Truck_Army_A", "Army lorry" }, { "Truck_Medium_A", "Medium lorry 6x6" }, { "Truck_Goods_A", "Box lorry" },
+		{ "Truck_Goods_B", "Cab-over goods lorry" }, { "Roller_Road_A", "Road roller" } };
 
 	std::string Lower(std::string S) { for (char& C : S) C = static_cast<char>(std::tolower(static_cast<unsigned char>(C))); return S; }
 
@@ -594,6 +605,7 @@ namespace
 			Jv D = Jv::Object();
 			D.Set("id", Jv::Text("traffic_" + Lower(N))); D.Set("folder", Jv::Text(N)); D.Set("name", Jv::Text(VEH_NAMES.at(N))); D.Set("role", Jv::Text(VEH_ROLES.at(N)));
 			D.Set("tier", Jv::Integer(0)); D.Set("description", Jv::Text("")); D.Set("drivable", Jv::Boolean(false));
+				D.Set("traffic_role", Jv::Text(VEH_TRAFFIC.at(N).first)); D.Set("traffic_weight", Jv::Real(VEH_TRAFFIC.at(N).second));
 			// a car rigged by Tools/blender/rig_vehicle.py has a report in Data/Assets/Indian/Rigged/<Name>.json (hubs in vehicle space X forward / Y right / Z up, size, triangles, LODs)
 			Jv Rig;
 			const std::string RigPath = INDIAN + "/Rigged/" + N + ".json";
@@ -620,7 +632,7 @@ namespace
 			if (!bRig && VEH_ISSUES.count(N)) NotesText += " " + VEH_ISSUES.at(N);
 			D.Set("notes", Jv::Text(NotesText));
 			D.Set("spec", Jv());
-			D.Set("broken", Jv::Boolean(N == "Car_SUV_A"));
+			D.Set("broken", Jv::Boolean(false));
 			Out.push_back(D);
 		}
 		return Out;
@@ -711,18 +723,19 @@ namespace
 		L.push_back("\nOpen: the Monal (artic_ct680) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. "
 			"The Unity-exported truck meshes carried up to three UV sets; they were merged into set 0 once (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas); a new Unity-export mesh needs the same fix.\n");
 		L.push_back("## Traffic vehicles (no sim spec; the rigged ones are Body + Tyre_xx at the hubs (art dir, hubs in the catalogue), the others one mesh; Nanite where over 50k triangles)\n");
-		L.push_back("| id | name | role | size L x W x H m | tris | art yaw | issues |");
-		L.push_back("|---|---|---|---|---|---|---|");
+		L.push_back("| id | name | role | traffic kind / weight | size L x W x H m | tris | art yaw | issues |");
+		L.push_back("|---|---|---|---|---|---|---|---|");
 		for (const Jv& V : D)
 		{
 			const Jv* S = V.Get("spec");
 			if (S && S->K == Jv::Obj) continue;
 			const Jv& Sz = V.At("size_m");
 			const Jv* Broken = V.Get("broken");
-			L.push_back(Fmt("| `%s` | %s | %s | %.1f x %.1f x %.1f | %s | %d | %s |", V.At("id").S.c_str(), V.At("name").S.c_str(), V.At("role").S.c_str(), Sz.A[0].Num(), Sz.A[1].Num(), Sz.A[2].Num(),
+			L.push_back(Fmt("| `%s` | %s | %s | %s %.1f | %.1f x %.1f x %.1f | %s | %d | %s |", V.At("id").S.c_str(), V.At("name").S.c_str(), V.At("role").S.c_str(), V.At("traffic_role").S.c_str(), V.At("traffic_weight").Num(), Sz.A[0].Num(), Sz.A[1].Num(), Sz.A[2].Num(),
 				Commas(static_cast<long long>(V.At("tris_lod0").Num())).c_str(), static_cast<int>(V.At("art_yaw").Num()), ((Broken && Broken->B ? std::string("BROKEN: ") : std::string()) + V.At("notes").S).c_str()));
 		}
-		L.push_back("\nTraffic weight is 0 for every entry: the traffic session decides what spawns. Not imported (still in the Unity project, accepted there): hill bus A / B, medium / goods / army truck, ambulance, road roller (`D:\\HimalayanTruckSim\\Assets\\_MAIN_DoNotDelete\\HimalayanTruckSim\\Art\\Traffic`).\n");
+		L.push_back("\nTraffic kind and weight (`traffic_role`, `traffic_weight` in the catalogue json, `TrafficWeight` of the def): the relative frequency in normal traffic, 0 = never; a first estimate of the 2026-10-26 vehicle pass, the traffic session tunes it. "
+			"Not rigged / not in the catalogue: the armoured army jeep (turret, dozer blade: not a road vehicle) and the five Unity trailers (`Docs/VEHICLE_RIGGING.md`).\n");
 		std::string Text;
 		for (size_t I = 0; I < L.size(); ++I) Text += L[I] + (I + 1 < L.size() ? "\n" : "");
 		Text += "\n";
@@ -733,10 +746,60 @@ namespace
 		std::printf("wrote Docs/VEHICLE_CATALOGUE.md %zu lines\n", L.size());
 		return 0;
 	}
+
+	// ------------------------------------------------------------------------------------------------ vehicle_data check: numeric asset check of the catalogue against the rig reports
+	// Every rigged Indian / traffic vehicle: unique id, the wheel count of its class, every hub at its radius height (it stands on the ground), left wheels at -Y,
+	// the length of the model equal to the real length of names.json (1 %), a role and a traffic weight (>= 0; the catalogue carries the weight for the spawner).
+	int BuildCheck()
+	{
+		Jv Root, Names;
+		if (!ReadJson(OUT, Root) || !ReadJson(INDIAN + "/names.json", Names)) return 1;
+		std::map<std::string, double> RealLength;
+		for (const auto& KV : Names.O)
+			if (KV.second.K == Jv::Obj && KV.second.Get("name") && KV.second.Get("size") && KV.second.At("size").A.size() == 2 && KV.second.At("size").A[0].S == "L")
+				RealLength[KV.second.At("name").S] = KV.second.At("size").A[1].Num();
+		static const std::map<std::string, size_t> WheelsOfRole = { { "TrafficCar", 4 }, { "TrafficVan", 4 }, { "ThreeWheeler", 3 }, { "TwoWheeler", 2 } };
+		std::set<std::string> Ids;
+		int Fails = 0, Checked = 0;
+		auto Fail = [&](const std::string& Id, const std::string& What) { std::printf("FAIL %-26s %s\n", Id.c_str(), What.c_str()); ++Fails; };
+		for (const Jv& V : Root.At("vehicles").A)
+		{
+			const std::string Id = V.At("id").S, Role = V.At("role").S;
+			if (!Ids.insert(Id).second) Fail(Id, "duplicate id");
+			if (Role == "PlayerTruck" || Role == "Tractor") continue;
+			++Checked;
+			const Jv* W = V.Get("traffic_weight");
+			if (!W || W->Num() < 0.0) Fail(Id, "no traffic_weight (>= 0)");
+			const Jv* Rr = V.Get("traffic_role");
+			if (!Rr || Rr->S.empty()) Fail(Id, "no traffic_role");
+			const std::string Folder = V.At("folder").S;
+			const std::string RigPath = INDIAN + "/Rigged/" + Folder + ".json";
+			Jv Rig;
+			if (!std::ifstream(RigPath).good() || !ReadJson(RigPath, Rig)) { Fail(Id, "no rig report " + RigPath); continue; }
+			const auto& Wh = V.At("wheels").A;
+			const auto Need = WheelsOfRole.find(Role);
+			if (Need != WheelsOfRole.end() && Wh.size() != Need->second) Fail(Id, "wheel count " + std::to_string(Wh.size()) + " for role " + Role);
+			if (Wh.size() < 2) Fail(Id, "fewer than 2 wheels");
+			for (size_t I = 0; I < Wh.size() && I < Rig.At("wheels").A.size(); ++I)
+			{
+				const Jv& H = Wh[I].At("hub"); const Jv& R = Rig.At("wheels").A[I];
+				if (std::fabs(H.A[2].Num() - R.At("radius").Num()) > 0.002) Fail(Id, Wh[I].At("mesh").S + " hub height != radius");
+				const std::string M = Wh[I].At("mesh").S;
+				if (M.size() >= 2 && M.back() == 'L' && H.A[1].Num() >= 0.0) Fail(Id, M + " is on the right side (y >= 0)");
+				if (M.size() >= 2 && M.back() == 'R' && M != "Tyre_R" && H.A[1].Num() <= 0.0) Fail(Id, M + " is on the left side (y <= 0)");
+			}
+			const auto L = RealLength.find(Folder);
+			if (L == RealLength.end()) Fail(Id, "no real length in names.json");
+			else if (std::fabs(V.At("size_m").A[0].Num() - L->second) > 0.01 * L->second) Fail(Id, "length " + std::to_string(V.At("size_m").A[0].Num()) + " != real " + std::to_string(L->second));
+		}
+		std::printf("vehicle_data check: %d vehicles checked, %d failures\n", Checked, Fails);
+		return Fails ? 1 : 0;
+	}
 }
 
 int main(int Argc, char** Argv)
 {
+	if (Argc >= 2 && std::strcmp(Argv[1], "check") == 0) return BuildCheck();
 	if (Argc >= 2 && std::strcmp(Argv[1], "catalogue") == 0) return BuildCatalogue();
 	if (Argc >= 2 && std::strcmp(Argv[1], "doc") == 0) return BuildDoc();
 	std::printf("usage: vehicle_data catalogue | doc\n");

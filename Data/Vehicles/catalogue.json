@@ -1590,6 +1590,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "auto_rickshaw",
+   "traffic_weight": 3.5,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/AutoRickshaw_A/Body",
    "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/AutoRickshaw_A/Body__Lv1",
    "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/AutoRickshaw_A/Body__Lv2",
@@ -1642,6 +1644,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "two_wheeler",
+   "traffic_weight": 0.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Bike_Sport_A/Body",
    "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Bike_Sport_A/Body__Lv1",
    "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Bike_Sport_A/Body__Lv2",
@@ -1679,6 +1683,68 @@
    "broken": false
   },
   {
+   "id": "traffic_bus_hill_a",
+   "folder": "Bus_Hill_A",
+   "name": "Hill bus",
+   "role": "TrafficBus",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "bus",
+   "traffic_weight": 3.0,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Bus_Hill_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Bus_Hill_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Bus_Hill_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Bus_Hill_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      2.7342,
+      -0.928,
+      0.4551
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      2.7342,
+      0.928,
+      0.4551
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.7342,
+      -0.903,
+      0.4551
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.7342,
+      0.9018,
+      0.4551
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    11.0,
+    2.525,
+    2.985
+   ],
+   "tris_lod0": 7888,
+   "materials": 2,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: assets/unity_import/vehicles/traffic_unity/HillBus (Sketchfab bus, de-branded in the Unity project)",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. adopted from a pre-rigged FBX (Unity export), re-measured here; whole vehicle turned 0.47 deg about Z so every axle runs along Y; body moved 605 mm sideways onto the axle midline (it sat beside the wheels in the Unity rig); 256 faces of thin loose pieces on the nose / tail centre line removed (badges, letters). Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
    "id": "traffic_car_hatch_a",
    "folder": "Car_Hatch_A",
    "name": "Small hatchback A",
@@ -1686,6 +1752,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "car",
+   "traffic_weight": 3.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_A/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_A/",
@@ -1744,6 +1812,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "car",
+   "traffic_weight": 3.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_B/Body",
    "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_B/Body__Lv1",
    "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_B/Body__Lv2",
@@ -1804,6 +1874,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "car",
+   "traffic_weight": 3.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_C/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_Hatch_C/",
@@ -1862,6 +1934,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "car",
+   "traffic_weight": 1.5,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_MPV_A/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_MPV_A/",
@@ -1920,6 +1994,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "car",
+   "traffic_weight": 0.7,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_MPV_B/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_MPV_B/",
@@ -1978,6 +2054,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "suv",
+   "traffic_weight": 1.5,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_A/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_A/",
@@ -2026,7 +2104,7 @@
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: 2026-kia-sportage",
    "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. 598 faces with stray vertices far outside the car removed; 5258 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); no LOD1 / LOD2: exterior source has 486072 triangles (collapse shreds layered shells); engine LODs or a remesh LOD later. Textures not checked for maker marks.",
    "spec": null,
-   "broken": true
+   "broken": false
   },
   {
    "id": "traffic_car_suv_b",
@@ -2036,6 +2114,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "suv",
+   "traffic_weight": 2.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_B/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_B/",
@@ -2094,6 +2174,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "suv",
+   "traffic_weight": 2.5,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_C/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Car_SUV_C/",
@@ -2145,6 +2227,394 @@
    "broken": false
   },
   {
+   "id": "traffic_roller_road_a",
+   "folder": "Roller_Road_A",
+   "name": "Road roller",
+   "role": "TrafficTruck",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "truck",
+   "traffic_weight": 0.1,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Roller_Road_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Roller_Road_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Roller_Road_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Roller_Road_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_F",
+     "hub": [
+      1.5789,
+      0.0346,
+      0.6462
+     ]
+    },
+    {
+     "mesh": "Tyre_R",
+     "hub": [
+      -1.5789,
+      -0.0346,
+      0.6462
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    4.5,
+    2.27,
+    3.401
+   ],
+   "tris_lod0": 16693,
+   "materials": 5,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: assets/unity_import/vehicles/traffic_unity/RoadRoller (Sketchfab, lettering removed in the Unity project)",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. adopted from a pre-rigged FBX (Unity export), re-measured here; WARNING Tyre_FR axle is not along Y: check the nose option; WARNING Tyre_RR axle is not along Y: check the nose option. Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_truck_army_a",
+   "folder": "Truck_Army_A",
+   "name": "Army lorry",
+   "role": "TrafficTruck",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "truck",
+   "traffic_weight": 0.8,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Army_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Army_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Army_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Army_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      1.8529,
+      -0.8806,
+      0.528
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      1.8529,
+      0.8712,
+      0.528
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -1.8529,
+      -0.8754,
+      0.528
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.8529,
+      0.8806,
+      0.528
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    6.7,
+    2.642,
+    2.682
+   ],
+   "tris_lod0": 36269,
+   "materials": 2,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: assets/unity_import/vehicles/traffic_unity/ArmyTruck (Unity Asset Store pack ZIL130_MilitaryTruck)",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. adopted from a pre-rigged FBX (Unity export), re-measured here; whole vehicle turned 0.77 deg about Z so every axle runs along Y; 60 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); 12 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); texture T_Truck_Army_A_00 scaled to 2048 x 2048. Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_truck_goods_a",
+   "folder": "Truck_Goods_A",
+   "name": "Box lorry",
+   "role": "TrafficTruck",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "truck",
+   "traffic_weight": 2.0,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      2.9138,
+      -1.0262,
+      0.468
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      2.9138,
+      1.0262,
+      0.468
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.9138,
+      -0.8594,
+      0.4681
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.9138,
+      0.8578,
+      0.4681
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    8.0,
+    2.403,
+    3.212
+   ],
+   "tris_lod0": 1018,
+   "materials": 1,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: assets/unity_import/vehicles/traffic_unity/GoodsTruck (Unity Asset Store low-poly pack, flat colour)",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. adopted from a pre-rigged FBX (Unity export), re-measured here; whole vehicle turned 0.63 deg about Z so every axle runs along Y. Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_truck_goods_b",
+   "folder": "Truck_Goods_B",
+   "name": "Cab-over goods lorry",
+   "role": "TrafficTruck",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "truck",
+   "traffic_weight": 1.5,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_B/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_B/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_B/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_B/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      2.6267,
+      -1.3747,
+      0.6215
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      2.6267,
+      1.3747,
+      0.6215
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -0.928,
+      -1.1617,
+      0.6215
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -0.928,
+      1.168,
+      0.6215
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.6267,
+      -1.1615,
+      0.6215
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.6267,
+      1.1682,
+      0.6215
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    8.0,
+    4.156,
+    4.348
+   ],
+   "tris_lod0": 37832,
+   "materials": 11,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: assets/unity_import/vehicles/traffic_unity/GoodsTruck_Detailed (Unity Asset Store pack SingleDetailedTruck + freight container)",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. adopted from a pre-rigged FBX (Unity export), re-measured here; whole vehicle turned 0.64 deg about Z so every axle runs along Y; 1527 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); 24 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); texture T_Truck_Goods_B_00 scaled to 2048 x 2048; texture T_Truck_Goods_B_01 scaled to 1024 x 1024. Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_truck_medium_a",
+   "folder": "Truck_Medium_A",
+   "name": "Medium lorry 6x6",
+   "role": "TrafficTruck",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "truck",
+   "traffic_weight": 1.5,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Medium_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Medium_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Medium_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Medium_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      2.3418,
+      -0.9257,
+      0.4753
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      2.3418,
+      0.9081,
+      0.4753
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -1.2633,
+      -0.8695,
+      0.4749
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -1.2633,
+      0.8727,
+      0.4823
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.3418,
+      -0.8159,
+      0.4847
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.3418,
+      0.9257,
+      0.4749
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    6.9,
+    2.345,
+    2.556
+   ],
+   "tris_lod0": 79977,
+   "materials": 7,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: assets/unity_import/vehicles/traffic_unity/MediumTruck (Unity Asset Store pack CoolWorks_PV3S)",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. adopted from a pre-rigged FBX (Unity export), re-measured here; whole vehicle turned 0.78 deg about Z so every axle runs along Y; Tyre_FL hub moved -9.4 mm to touch the ground; Tyre_FR hub moved -9.4 mm to touch the ground; Tyre_ML hub moved -10.2 mm to touch the ground; Tyre_RR hub moved -9.8 mm to touch the ground; 22 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); 45 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); texture T_Truck_Medium_A_00 scaled to 2048 x 2048; texture T_Truck_Medium_A_01 scaled to 2048 x 2048; texture T_Truck_Medium_A_02 scaled to 2048 x 2048. Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
+   "id": "traffic_van_ambulance_a",
+   "folder": "Van_Ambulance_A",
+   "name": "Field ambulance",
+   "role": "TrafficVan",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "van",
+   "traffic_weight": 0.3,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Ambulance_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Ambulance_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Ambulance_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Ambulance_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      1.4878,
+      -0.8101,
+      0.4153
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      1.4962,
+      0.8378,
+      0.4153
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -1.4877,
+      -0.8378,
+      0.4094
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -1.4962,
+      0.8326,
+      0.4094
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    5.0,
+    2.039,
+    2.249
+   ],
+   "tris_lod0": 2438,
+   "materials": 1,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: assets/unity_import/vehicles/traffic_unity/Ambulance (Sketchfab, green-cross texture)",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. adopted from a pre-rigged FBX (Unity export), re-measured here; whole vehicle turned 0.75 deg about Z so every axle runs along Y; Tyre_FL hub moved -4.0 mm to touch the ground; Tyre_FR hub moved -4.0 mm to touch the ground; 12 faces of thin loose pieces on the nose / tail centre line removed (badges, letters); 44 faces of thin loose pieces on the nose / tail centre line removed (badges, letters). Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
    "id": "traffic_van_cargo_a",
    "folder": "Van_Cargo_A",
    "name": "Mini cargo van",
@@ -2152,6 +2622,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "tempo",
+   "traffic_weight": 2.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Cargo_A/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Cargo_A/",
@@ -2210,6 +2682,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "van",
+   "traffic_weight": 2.5,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Mini_A/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Mini_A/",
@@ -2268,6 +2742,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "van",
+   "traffic_weight": 0.6,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Panel_A/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Panel_A/",
@@ -2326,6 +2802,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "van",
+   "traffic_weight": 0.4,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Panel_B/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Panel_B/",
@@ -2384,6 +2862,8 @@
    "tier": 0,
    "description": "",
    "drivable": false,
+   "traffic_role": "minibus",
+   "traffic_weight": 1.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Panel_C/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Panel_C/",

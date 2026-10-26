@@ -1,0 +1,107 @@
+{
+ "name": "Van_Ambulance_A",
+ "source": "../unity_import/vehicles/traffic_unity/Ambulance/Ambulance_rig.fbx",
+ "notes": [
+  "adopted from a pre-rigged FBX (Unity export), re-measured here",
+  "whole vehicle turned 0.75 deg about Z so every axle runs along Y",
+  "Tyre_FL hub moved -4.0 mm to touch the ground",
+  "Tyre_FR hub moved -4.0 mm to touch the ground",
+  "12 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "44 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
+ ],
+ "nose_import": "-Y",
+ "scale": 1.18947,
+ "yaw_found_deg": 0.753,
+ "body_yaw_after_deg": 0.35,
+ "body_offset_y_m": -0.006,
+ "lods": true,
+ "glass_materials": [],
+ "textures": 1,
+ "materials": 1,
+ "size_m": [
+  5.0,
+  2.039,
+  2.249
+ ],
+ "tris": {
+  "Body": [
+   1558,
+   1518,
+   480
+  ],
+  "total_lod0": 2438
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.4878,
+    -0.8101,
+    0.4153
+   ],
+   "radius": 0.4153,
+   "width": 0.388,
+   "runout_mm": 4.72,
+   "ring_spread_mm": 28.1,
+   "tris": [
+    220,
+    220,
+    80
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.4962,
+    0.8378,
+    0.4153
+   ],
+   "radius": 0.4153,
+   "width": 0.404,
+   "runout_mm": 4.29,
+   "ring_spread_mm": 29.3,
+   "tris": [
+    220,
+    220,
+    79
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.4877,
+    -0.8378,
+    0.4094
+   ],
+   "radius": 0.4094,
+   "width": 0.33,
+   "runout_mm": 4.34,
+   "ring_spread_mm": 17.1,
+   "tris": [
+    220,
+    220,
+    80
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.4962,
+    0.8326,
+    0.4094
+   ],
+   "radius": 0.4094,
+   "width": 0.324,
+   "runout_mm": 4.35,
+   "ring_spread_mm": 16.1,
+   "tris": [
+    220,
+    220,
+    80
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 0.5
+}

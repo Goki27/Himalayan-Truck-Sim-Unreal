@@ -1,0 +1,108 @@
+{
+ "name": "Truck_Army_A",
+ "source": "../unity_import/vehicles/traffic_unity/ArmyTruck/ArmyTruck_rig.fbx",
+ "notes": [
+  "adopted from a pre-rigged FBX (Unity export), re-measured here",
+  "whole vehicle turned 0.77 deg about Z so every axle runs along Y",
+  "60 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "12 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "texture T_Truck_Army_A_00 scaled to 2048 x 2048"
+ ],
+ "nose_import": "-Y",
+ "scale": 1.0151,
+ "yaw_found_deg": 0.766,
+ "body_yaw_after_deg": -0.0,
+ "body_offset_y_m": 0.004,
+ "lods": true,
+ "glass_materials": [
+  "_MAIN_DoNotDelete_Truck_glass"
+ ],
+ "textures": 1,
+ "materials": 2,
+ "size_m": [
+  6.7,
+  2.642,
+  2.682
+ ],
+ "tris": {
+  "Body": [
+   21017,
+   6908,
+   1731
+  ],
+  "total_lod0": 36269
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    1.8529,
+    -0.8806,
+    0.528
+   ],
+   "radius": 0.528,
+   "width": 0.354,
+   "runout_mm": 0.19,
+   "ring_spread_mm": 0.4,
+   "tris": [
+    3626,
+    813,
+    203
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    1.8529,
+    0.8712,
+    0.528
+   ],
+   "radius": 0.528,
+   "width": 0.354,
+   "runout_mm": 0.19,
+   "ring_spread_mm": 0.4,
+   "tris": [
+    3626,
+    812,
+    202
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -1.8529,
+    -0.8754,
+    0.528
+   ],
+   "radius": 0.528,
+   "width": 0.692,
+   "runout_mm": 0.28,
+   "ring_spread_mm": 0.7,
+   "tris": [
+    4000,
+    813,
+    202
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -1.8529,
+    0.8806,
+    0.528
+   ],
+   "radius": 0.528,
+   "width": 0.666,
+   "runout_mm": 0.1,
+   "ring_spread_mm": 0.3,
+   "tris": [
+    4000,
+    812,
+    202
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 2.4
+}

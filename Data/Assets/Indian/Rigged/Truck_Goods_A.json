@@ -1,0 +1,103 @@
+{
+ "name": "Truck_Goods_A",
+ "source": "../unity_import/vehicles/traffic_unity/GoodsTruck/GoodsTruck_rig.fbx",
+ "notes": [
+  "adopted from a pre-rigged FBX (Unity export), re-measured here",
+  "whole vehicle turned 0.63 deg about Z so every axle runs along Y"
+ ],
+ "nose_import": "-Y",
+ "scale": 0.99998,
+ "yaw_found_deg": 0.628,
+ "body_yaw_after_deg": -0.0,
+ "body_offset_y_m": -0.0,
+ "lods": true,
+ "glass_materials": [],
+ "textures": 0,
+ "materials": 1,
+ "size_m": [
+  8.0,
+  2.403,
+  3.212
+ ],
+ "tris": {
+  "Body": [
+   714,
+   708,
+   480
+  ],
+  "total_lod0": 1018
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    2.9138,
+    -1.0262,
+    0.468
+   ],
+   "radius": 0.468,
+   "width": 0.354,
+   "runout_mm": 0.14,
+   "ring_spread_mm": 0.3,
+   "tris": [
+    66,
+    66,
+    66
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    2.9138,
+    1.0262,
+    0.468
+   ],
+   "radius": 0.468,
+   "width": 0.354,
+   "runout_mm": 0.14,
+   "ring_spread_mm": 0.3,
+   "tris": [
+    66,
+    66,
+    66
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -2.9138,
+    -0.8594,
+    0.4681
+   ],
+   "radius": 0.4681,
+   "width": 0.53,
+   "runout_mm": 0.12,
+   "ring_spread_mm": 0.3,
+   "tris": [
+    86,
+    86,
+    80
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -2.9138,
+    0.8578,
+    0.4681
+   ],
+   "radius": 0.4681,
+   "width": 0.53,
+   "runout_mm": 0.12,
+   "ring_spread_mm": 0.3,
+   "tris": [
+    86,
+    86,
+    80
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 0.3
+}

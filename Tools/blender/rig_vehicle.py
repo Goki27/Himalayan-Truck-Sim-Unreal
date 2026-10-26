@@ -55,7 +55,39 @@ CARS = {
     'Van_Panel_B': dict(src='gmc_savana_2003.glb', length=5.69, wheels=4, nose='-Y', dropexact=('object_123', 'object_173', 'object_164')),
     'Van_Panel_C': dict(src='volkswagen-crafter/source/crafter_custom.glb', length=5.99, wheels=4, nose='-Y', dropname=('signshape',)),
 }
+TEX_MAX = 2048
 LOD0_EXT, LOD0_INT = 40000, 6000
+# Unity-era traffic rigs (assets/unity_import/vehicles/traffic_unity): already split into Body / Body__Lv1/2 / Tyre_xx(__Lv1/2), but in the Unity export frame, with the
+# hubs a few cm off the ground, unnamed by geometry and (the bus) with the body beside the axles. adopt() normalises them to the convention of rig() and writes the same outputs.
+#   prerig: True; tex: folders (relative to SRC_ROOT) that hold the textures the FBX points at; wheels: expected count; nose: as in the import; length: real length m;
+#   centre_body: shift the body sideways onto the axle midline; dropexact: object base names to delete; bodycut: faces of the body further than this (m) from the body's
+#   own centre line are stray parts (armour plates lying beside the car)
+UNITY = '../unity_import/vehicles/traffic_unity/'
+SRC_UNITY = '../unity_import/vehicles/'
+#   texmap: [(material-name part, image path relative to SRC_UNITY | (r, g, b)) ...]: the Unity rigs came out of the engine without any texture link (every material a grey default);
+#   the longest matching part wins; a material whose name says glass gets a dark translucent glass instead
+CARS.update({
+    'Bus_Hill_A': dict(prerig=True, src=UNITY + 'HillBus/HillBus_rig.fbx', length=11.0, wheels=4, nose='-Y', centre_body=True,
+                       texmap=[('bus_scanial94ub_interior', 'traffic_unity/HillBus/HillBus_Interior.png'), ('bus_scanial94ub', 'traffic_unity/HillBus/HillBus_Albedo.png')]),
+    'Van_Ambulance_A': dict(prerig=True, src=UNITY + 'Ambulance/Ambulance_rig.fbx', length=5.0, wheels=4, nose='-Y', texmap=[('ambul01a_main', 'traffic_unity/Ambulance/Ambulance_Albedo.png')]),
+    'Jeep_Army_A': dict(prerig=True, src=UNITY + 'ArmyJeep/ArmyJeep_rig.fbx', length=4.8, wheels=4, nose='-Y', texmap=[('FSeries_01_body_atlas', 'src_fseries_military/Sketchfab_FSeries_Military/Atlas_t.png')]),
+    'Truck_Army_A': dict(prerig=True, src=UNITY + 'ArmyTruck/ArmyTruck_rig.fbx', length=6.7, wheels=4, nose='-Y',
+                         texmap=[('_Truck', 'src_zil130/ZIL130_MilitaryTruck/Textures/Truck_ALB.png')]),
+    'Truck_Medium_A': dict(prerig=True, src=UNITY + 'MediumTruck/MediumTruck_rig.fbx', length=6.9, wheels=6, nose='-Y',
+                           texmap=[('PV3S_Lite_Primary', 'src_coolworks_pv3s/CoolWorks_PV3S/PV3S/Textures/PV3S_Lite/PV3S_Lite_Primary_albedo.png'),
+                                   ('PV3S_Lite_Secondary', 'src_coolworks_pv3s/CoolWorks_PV3S/PV3S/Textures/PV3S_Lite/PV3S_Lite_Secondary_albedo.png'),
+                                   ('PV3S_Lite_Tertiary', 'src_coolworks_pv3s/CoolWorks_PV3S/PV3S/Textures/PV3S_Lite/PV3S_Lite_Tertiary_albedo.png'),
+                                   ('PV3S_Wheel_Clean', 'src_coolworks_pv3s/CoolWorks_PV3S/PV3S/Textures/Wheel_01/PV3S_Wheel_01_Clean_White_albedo.png'),
+                                   ('CargoBody_Wood', (0.36, 0.24, 0.12))]),
+    'Roller_Road_A': dict(prerig=True, src=UNITY + 'RoadRoller/RoadRoller_rig.fbx', length=4.5, wheels=2, nose='-Y', bbox_fit=True,
+                          texmap=[('textures_1', 'src_roadroller/Sketchfab_RoadRoller/textures/Textures 1.png'), ('textures_2', 'src_roadroller/Sketchfab_RoadRoller/textures/Textures 2.png'),
+                                  ('textures_4', 'src_roadroller/Sketchfab_RoadRoller/textures/Textures 4.png'), ('textures_engineer', 'src_roadroller/Sketchfab_RoadRoller/textures/Textures Engineer.png')]),
+    'Truck_Goods_B': dict(prerig=True, src=UNITY + 'GoodsTruck_Detailed/GoodsTruck_Detailed_rig.fbx', length=8.0, wheels=6, nose='-Y',
+                          texmap=[('truck_main_color', 'src_singledetailedtruck/SingleDetailedTruck/Textures/truck_color_01.bmp'), ('truck_wheel', 'src_singledetailedtruck/SingleDetailedTruck/Textures/wheels.bmp'),
+                                  ('truck_wheel_metal', (0.6, 0.62, 0.65)), ('truck_alu', (0.62, 0.64, 0.66)), ('truck_exhaust', (0.25, 0.22, 0.2)), ('truck_metal_chromed', (0.55, 0.57, 0.6)), ('truck_metal_dark', (0.08, 0.08, 0.09)),
+                                  ('truck_plastic', (0.1, 0.1, 0.11)), ('Ml_FreightContainer_01a', (0.55, 0.12, 0.1)), ('Ml_FreightContainer_01b', (0.12, 0.22, 0.4))]),
+    'Truck_Goods_A': dict(prerig=True, src=UNITY + 'GoodsTruck/GoodsTruck_rig.fbx', length=8.0, wheels=4, nose='-Y', texmap=[('trafficCars', (0.2, 0.36, 0.62))]),
+})
 LOD_SRC_MAX = 25000
 WELD = True                                       # weld before the collapse (per car: some smooth, layered wheels collapse into shards when welded)
 WHEEL_LOD = (int(opt('--wheel-tris', 3000)), 900, 250)
@@ -135,10 +167,12 @@ def tex_key(s):
 
 
 def relink_textures(folder):
+    """folder: one folder or a list of them (a pre-rigged FBX keeps its textures in the folder of its source pack)."""
     index = {}
-    for root, _, files in os.walk(folder):
-        for f in files:
-            if f.lower().endswith(('.png', '.jpg', '.jpeg', '.tga', '.tif', '.tiff', '.bmp')): index.setdefault(tex_key(f), os.path.join(root, f))
+    for fo in ([folder] if isinstance(folder, str) else folder):
+        for root, _, files in os.walk(fo):
+            for f in files:
+                if f.lower().endswith(('.png', '.jpg', '.jpeg', '.tga', '.tif', '.tiff', '.bmp')): index.setdefault(tex_key(f), os.path.join(root, f))
     fixed, missing = 0, []
     for img in bpy.data.images:
         if img.packed_file or img.source != 'FILE': continue
@@ -486,6 +520,9 @@ def name_wheels(ws, nwheel):
     elif nwheel == 3:
         f = ws[0]; rest = sorted(ws[1:], key=lambda w: -w['y'])
         f['mesh'] = 'Tyre_F'; rest[0]['mesh'], rest[1]['mesh'] = 'Tyre_RL', 'Tyre_RR'
+    elif nwheel == 6:                                   # front pair, middle pair, rear pair (6x4 / 6x2 lorries): Tyre_FL / FR / ML / MR / RL / RR
+        for pair, tag in zip((ws[:2], ws[2:4], ws[4:]), 'FMR'):
+            pair = sorted(pair, key=lambda w: -w['y']); pair[0]['mesh'], pair[1]['mesh'] = 'Tyre_%sL' % tag, 'Tyre_%sR' % tag
     else:
         front = sorted(ws[:2], key=lambda w: -w['y']); rear = sorted(ws[2:], key=lambda w: -w['y'])
         front[0]['mesh'], front[1]['mesh'] = 'Tyre_FL', 'Tyre_FR'; rear[0]['mesh'], rear[1]['mesh'] = 'Tyre_RL', 'Tyre_RR'
@@ -494,8 +531,8 @@ def name_wheels(ws, nwheel):
 
 def snap_axles(ws):
     """Wheels of one axle share x, z and radius (they were fitted per tyre: average the pair when it differs by < 6 mm)."""
-    fr = [w for w in ws if w['mesh'] in ('Tyre_FL', 'Tyre_FR')]; rr = [w for w in ws if w['mesh'] in ('Tyre_RL', 'Tyre_RR')]
-    for grp in (fr, rr):
+    fr = [w for w in ws if w['mesh'] in ('Tyre_FL', 'Tyre_FR')]; rr = [w for w in ws if w['mesh'] in ('Tyre_RL', 'Tyre_RR')]; mr = [w for w in ws if w['mesh'] in ('Tyre_ML', 'Tyre_MR')]
+    for grp in (fr, mr, rr):
         if len(grp) == 2:
             for k in ('x', 'z', 'R'):
                 if abs(grp[0][k] - grp[1][k]) < 0.006: grp[0][k] = grp[1][k] = (grp[0][k] + grp[1][k]) / 2
@@ -707,8 +744,9 @@ def mat_fix(objs, rec):
     rec['glass_materials'] = [k for k, v in done.items() if v == 'glass']
 
 
-def save_textures(objs, name, adir):
-    tdir = os.path.join(adir, 'textures'); os.makedirs(tdir, exist_ok=True)
+def save_textures(objs, name, adir, rec_notes=None):
+    rec_notes = [] if rec_notes is None else rec_notes
+    tdir =os.path.join(adir, 'textures'); os.makedirs(tdir, exist_ok=True)
     seen, k, mats = {}, 0, []
     for o in objs:
         for m in o.data.materials:
@@ -719,7 +757,7 @@ def save_textures(objs, name, adir):
         for n in m.node_tree.nodes:
             if n.type != 'TEX_IMAGE' or not n.image or n.image.name in seen: continue
             img = n.image
-            ext = '.png' if (img.file_format or 'PNG').upper() == 'PNG' else '.jpg'
+            ext = '.jpg' if (img.file_format or 'PNG').upper() == 'JPEG' else '.png'
             new = 'T_%s_%02d' % (name, k); k += 1
             dst = os.path.join(tdir, new + ext)
             try:
@@ -728,6 +766,11 @@ def save_textures(objs, name, adir):
                 if img.packed_file or img.source == 'GENERATED' or not os.path.exists(src):
                     img.filepath_raw = dst; img.file_format = 'PNG' if ext == '.png' else 'JPEG'; img.save()
                     if img.packed_file: img.unpack(method='REMOVE')
+                elif max(img.size) > TEX_MAX or src.lower().endswith(('.bmp', '.tga')):                       # the engine caps at 2048 anyway: halved here so the delivered file is the one the game uses
+                    f = min(1.0, TEX_MAX / max(img.size))
+                    img.scale(max(1, int(img.size[0] * f)), max(1, int(img.size[1] * f)))
+                    img.filepath_raw = dst; img.file_format = 'PNG' if ext == '.png' else 'JPEG'; img.save()
+                    rec_notes.append('texture %s scaled to %d x %d' % (new, img.size[0], img.size[1]))
                 else:
                     ext = os.path.splitext(src)[1].lower() or ext; dst = os.path.join(tdir, new + ext); shutil.copyfile(src, dst)
                 img.filepath = dst; img.name = new
@@ -904,6 +947,12 @@ def rig(name):
             w['tris'] += [tris(l1), tris(l2)]; allobjs += [l1, l2]
         o.data = d0.data; o.data.name = w['mesh']; bpy.data.objects.remove(d0, do_unlink=True)
         allobjs.append(o)
+    return emit(name, rec, t0, allobjs, b0, ws, wheel_objs)
+
+
+def emit(name, rec, t0, allobjs, b0, ws, wheel_objs):
+    """Common end of rig() and adopt(): wheel pivots at the hubs, materials, textures, rig report, blend, FBX, QA renders. allobjs = Body, Body__Lv1/2, Tyre_xx (+ __Lv1/2);
+    ws = per wheel dict(mesh, x, y, z, R, w, tris) (Blender axes); wheel_objs = the LOD0 tyre objects in the order of ws."""
     for o in allobjs:
         o.data.transform(Matrix.Identity(4)); o.rotation_mode = 'XYZ'
     for o in allobjs:
@@ -921,7 +970,7 @@ def rig(name):
     adir = os.path.join(OUT_ROOT, name)
     if os.path.isdir(adir): shutil.rmtree(adir)
     os.makedirs(adir)
-    rec['textures'], rec['materials'] = save_textures(allobjs, name, adir)
+    rec['textures'], rec['materials'] = save_textures(allobjs, name, adir, rec['notes'])
     # size, rig report (vehicle space of the game: X forward, Y right, Z up -> Blender y is negated)
     v = np.vstack([verts(b0.data)] + [verts(o.data) + np.array(o.location) for o in wheel_objs])
     size = v.max(0) - v.min(0)
@@ -934,6 +983,8 @@ def rig(name):
         rec['wheels'].append(dict(mesh=w['mesh'], hub=[round(w['x'], 4), round(-w['y'], 4), round(w['z'], 4)], radius=round(w['R'], 4), width=round(w['w'], 3),
                                   runout_mm=ro, ring_spread_mm=spread, tris=w['tris']))
     rec['ground_check_mm'] = round(min(w['z'] - w['R'] for w in ws) * 1000, 1)
+    bad = [w['mesh'] for w in ws if abs(w['z'] - w['R']) > 0.002]                  # self-check: every wheel stands on the ground (hub height = radius)
+    if bad: raise RuntimeError('wheels not on the ground (hub != radius): %s' % bad)
     rec['seconds'] = round(time.time() - t0, 1)
     json.dump(rec, open(os.path.join(adir, name + '_rig.json'), 'w'), indent=1)
     if STAGE == 'rig':
@@ -947,9 +998,167 @@ def rig(name):
     return rec
 
 
+LOD_RE = re.compile(r'__Lv(\d)$')
+
+
+def apply_texmap(entry, rec):
+    """Give every material of a pre-rigged FBX its texture (or flat colour) from entry['texmap']; glass-named materials get a dark glass colour."""
+    tm = sorted(entry.get('texmap', ()), key=lambda t: -len(t[0]))
+    base = os.path.normpath(os.path.join(SRC_ROOT, SRC_UNITY))
+    for m in list(bpy.data.materials):
+        if not m.users: continue
+        hitm = next((t for t in tm if t[0].lower() in m.name.lower()), None)
+        glass = hit(GLASS_RE, m.name)
+        m.use_nodes = True
+        nt = m.node_tree; nt.nodes.clear()
+        b = nt.nodes.new('ShaderNodeBsdfPrincipled'); out = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(b.outputs['BSDF'], out.inputs['Surface'])
+        b.inputs['Roughness'].default_value = 0.7
+        if glass:
+            b.inputs['Base Color'].default_value = (0.05, 0.07, 0.08, 1); b.inputs['Roughness'].default_value = 0.1; continue
+        if hitm is None:
+            rec['notes'].append('material %s has no texture mapping: flat grey' % m.name); b.inputs['Base Color'].default_value = (0.4, 0.4, 0.4, 1); continue
+        if isinstance(hitm[1], tuple): b.inputs['Base Color'].default_value = (*hitm[1], 1); m.diffuse_color = (*hitm[1], 1); continue
+        p = os.path.join(base, hitm[1])
+        if not os.path.exists(p): rec['notes'].append('texture %s missing' % hitm[1]); continue
+        t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(p)
+        nt.links.new(t.outputs['Color'], b.inputs['Base Color'])
+
+
+def adopt(name):
+    """Normalise a pre-rigged FBX (Body / Body__Lv1/2 / Tyre_xx(__Lv1/2) objects, Unity export frame): world transforms baked, nose -> +X, real length, wheels re-found by the
+    circle fit of their own tyre ring (hub = centre, radius, width) and renamed by where they are (left = +Y), ground z 0 with the hub at its radius, origin at mid-wheelbase on the
+    axle midline, body onto the axle midline (centre_body), brand-named parts and thin marks removed, glass found by texture alpha, textures capped, LODs kept as delivered."""
+    entry = CARS[name]
+    t0 = time.time()
+    rec = dict(name=name, source=entry['src'], notes=['adopted from a pre-rigged FBX (Unity export), re-measured here'])
+    path = os.path.normpath(os.path.join(SRC_ROOT, entry['src']))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    import_model(path, entry)
+    apply_texmap(entry, rec)
+    bpy.context.view_layer.update()
+    for o in list(bpy.context.scene.objects):
+        if o.type != 'MESH': bpy.data.objects.remove(o, do_unlink=True); continue
+        m = o.matrix_world.copy(); o.animation_data_clear(); o.parent = None
+        o.data.transform(m); o.matrix_world = Matrix.Identity(4)
+        if m.determinant() < 0: o.data.flip_normals()
+    parts = {}                                                      # (base name, lod) -> object
+    for o in list(bpy.context.scene.objects):
+        lm = LOD_RE.search(o.name); lod = int(lm.group(1)) if lm else 0
+        base = LOD_RE.sub('', o.name)
+        if base.lower() in entry.get('dropexact', ()) or hit(BRAND_RE, base):
+            rec['notes'].append('part %s removed' % o.name); bpy.data.objects.remove(o, do_unlink=True); continue
+        if not base.startswith('Tyre_'): base = 'Body'
+        o['hts_base'] = base; o['hts_lod'] = lod
+        if (base, lod) in parts:                                    # a second body piece of the same LOD: joined below
+            parts[(base, lod)].append(o)
+        else: parts[(base, lod)] = [o]
+    for key, lst in parts.items():
+        if len(lst) > 1:
+            for ob in bpy.context.scene.objects: ob.select_set(False)
+            for ob in lst: ob.select_set(True)
+            bpy.context.view_layer.objects.active = lst[0]
+            bpy.ops.object.join()
+        parts[key] = bpy.context.view_layer.objects.active if len(lst) > 1 else lst[0]
+        parts[key].name = '%s__Lv%d' % key if key[1] else key[0]
+    bpy.context.view_layer.update()
+    # orientation and length: all LODs get the same turn and scale (taken from the LOD0 set)
+    lod0 = [o for (b, l), o in parts.items() if l == 0]
+    v0 = np.vstack([verts(o.data) for o in lod0])
+    rot = {'+X': 0, '-X': 180, '+Y': -90, '-Y': 90}[entry['nose']]
+    R = Matrix.Rotation(math.radians(rot), 4, 'Z')
+    ex = abs(v0.max(0) - v0.min(0))
+    along = ex[1] if abs(rot) == 90 else ex[0]                      # the extent that ends up on X
+    f = entry['length'] / along
+    for o in parts.values(): o.data.transform(Matrix.Scale(f, 4) @ R)
+    rec['nose_import'] = entry['nose']; rec['scale'] = round(f, 5)
+    # wheels from LOD0 tyres
+    ws = []
+    for (b, l), o in parts.items():
+        if l or not b.startswith('Tyre_'): continue
+        v = verts(o.data); lo, hi = v.min(0), v.max(0)
+        cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+        rr = np.hypot(v[:, 0] - cx, v[:, 2] - cz); ring = v[rr > 0.93 * rr.max()]
+        a, bz, Rr = circle_fit(ring[:, 0], ring[:, 2])
+        if entry.get('bbox_fit'): a, bz, Rr = cx, cz, (hi[2] - lo[2]) / 2          # a roller drum fused with its yoke: no clean tyre ring; the drum fills the bounding box of the part (checked in the side render)
+        if hi[1] - lo[1] > 1.2 * (hi[2] - lo[2]): rec['notes'].append('WARNING %s axle is not along Y: check the nose option' % b)
+        ws.append(dict(old=b, x=float(a), y=float((lo[1] + hi[1]) / 2), z=float(bz), R=float(Rr), w=float(hi[1] - lo[1])))
+    if len(ws) != entry['wheels']: raise RuntimeError('expected %d wheels, found %d' % (entry['wheels'], len(ws)))
+    ws = name_wheels(ws, entry['wheels'])
+    # the Unity rigs sit up to a degree off the axes: the line through each left / right pair of hubs must run along Y
+    phis = []
+    for a, b in (('FL', 'FR'), ('ML', 'MR'), ('RL', 'RR')):
+        l = next((w for w in ws if w['mesh'] == 'Tyre_' + a), None); r = next((w for w in ws if w['mesh'] == 'Tyre_' + b), None)
+        if l and r: phis.append(math.atan2(l['x'] - r['x'], l['y'] - r['y']))
+    phi = sum(phis) / len(phis) if phis else 0.0
+    rec['yaw_found_deg'] = round(math.degrees(phi), 3)
+    if abs(phi) > math.radians(0.15):
+        Rz = Matrix.Rotation(phi, 4, 'Z')
+        for o in parts.values(): o.data.transform(Rz)
+        for w in ws:
+            p = Rz @ Vector((w['x'], w['y'], 0)); w['x'], w['y'] = p.x, p.y
+        rec['notes'].append('whole vehicle turned %.2f deg about Z so every axle runs along Y' % math.degrees(phi))
+    snap_axles(ws)
+    ext0 = np.vstack([verts(o.data) for (b, l), o in parts.items() if l == 0])           # the length was measured before the turn: once more, on the aligned vehicle
+    f2 = entry['length'] / float(np.ptp(ext0[:, 0]))
+    if abs(f2 - 1) > 0.0005:
+        for o in parts.values(): o.data.transform(Matrix.Scale(f2, 4))
+        for w in ws:
+            for k in ('x', 'y', 'z', 'R', 'w'): w[k] *= f2
+        rec['scale'] = round(rec['scale'] * f2, 5)
+    body = parts[('Body', 0)]
+    bxy = verts(body.data)[::5, :2]
+    best = min(((float(np.ptp(bxy[:, 0] * math.cos(a) - bxy[:, 1] * math.sin(a)) * np.ptp(bxy[:, 0] * math.sin(a) + bxy[:, 1] * math.cos(a))), a)
+                for a in np.radians(np.arange(-3, 3.001, 0.05))))
+    rec['body_yaw_after_deg'] = round(math.degrees(best[1]), 2)
+    bodies = [o for (b, l), o in parts.items() if b == 'Body']
+    ground = min(w['z'] - w['R'] for w in ws)
+    xs = [w['x'] for w in ws]; mx = (max(xs) + min(xs)) / 2
+    ys = [w['y'] for w in ws]; my = (max(ys) + min(ys)) / 2
+    shift = Vector((-mx, -my, -ground))
+    for o in parts.values(): o.data.transform(Matrix.Translation(shift))
+    for w in ws: w['x'] += shift.x; w['y'] += shift.y; w['z'] += shift.z
+    bv = verts(body.data); off = float((np.percentile(bv[:, 1], 1) + np.percentile(bv[:, 1], 99)) / 2)
+    rec['body_offset_y_m'] = round(off, 3)
+    if entry.get('centre_body') and abs(off) > 0.03:
+        for o in bodies: o.data.transform(Matrix.Translation((0, -off, 0)))
+        rec['notes'].append('body moved %.0f mm sideways onto the axle midline (it sat beside the wheels in the Unity rig)' % (-off * 1000))
+    for w in ws:
+        dz = w['R'] - w['z']
+        w['dz'] = dz if abs(dz) < 0.06 else 0.0
+        if abs(dz) > 0.004: rec['notes'].append('%s hub moved %.1f mm to touch the ground' % (w['mesh'], dz * 1000))
+    for o in bodies: strip_wordmarks(o, rec)
+    allobjs, wheel_objs = [body], []
+    for k, o in enumerate(parts.values()):                           # the old names are taken by other wheels (Unity's FL may be our RR): out of the way first
+        if o.name.startswith('Tyre_'): o.name = '_old_%d' % k
+    for lod in (1, 2):
+        if ('Body', lod) in parts: allobjs.append(parts[('Body', lod)])
+    rec['lods'] = len(allobjs) == 3
+    for w in ws:
+        w['tris'] = []
+        for lod in range(3):
+            o = parts.get((w['old'], lod))
+            if o is None: continue
+            o.data.transform(Matrix.Translation(-Vector((w['x'], w['y'], w['z']))))
+            o.name = w['mesh'] + ('__Lv%d' % lod if lod else ''); o.data.name = o.name
+            o.location = Vector((w['x'], w['y'], w['z'] + w['dz']))
+            w['tris'].append(tris(o)); allobjs.append(o)
+            if lod == 0: wheel_objs.append(o)
+        w['z'] += w['dz']
+    for o in bodies: o.data.name = o.name
+    for o in bodies: glass_from_alpha(o, rec)
+    for o in allobjs:
+        for ob in bpy.context.scene.objects: ob.select_set(False)
+        o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.material_slot_remove_unused()
+    bpy.context.view_layer.update()
+    log(name, 'adopted: wheels', [(w['mesh'], round(w['x'], 3), round(w['y'], 3), round(w['z'], 3), round(w['R'], 3)) for w in ws], 'body offset', rec['body_offset_y_m'])
+    if STAGE == 'detect': return rec
+    return emit(name, rec, t0, allobjs, body, ws, wheel_objs)
+
+
 def main():
     for n in NAMES:
-        try: (survey if STAGE == 'survey' else rig)(n)
+        try: (survey if STAGE == 'survey' else adopt if CARS[n].get('prerig') else rig)(n)
         except Exception as e:
             log(n, 'FAILED', e); traceback.print_exc()
 

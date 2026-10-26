@@ -788,5 +788,61 @@
   "materials": 102,
   "fbx": "Vehicles/Van_Panel_C/SM_IN_Van_Panel_C.fbx",
   "thumb": "thumbs/Van_Panel_C.png"
+ },
+ "unity:HillBus": {
+  "name": "Bus_Hill_A",
+  "category": "Vehicles",
+  "source": "assets/unity_import/vehicles/traffic_unity/HillBus (Sketchfab bus, de-branded in the Unity project)",
+  "licence": null,
+  "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 11.0 m"],
+  "dims_m": [11.0, 2.5, 3.0]
+ },
+ "unity:Ambulance": {
+  "name": "Van_Ambulance_A",
+  "category": "Vehicles",
+  "source": "assets/unity_import/vehicles/traffic_unity/Ambulance (Sketchfab, green-cross texture)",
+  "licence": null,
+  "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 5.0 m"],
+  "dims_m": [5.0, 2.0, 2.2]
+ },
+ "unity:ArmyTruck": {
+  "name": "Truck_Army_A",
+  "category": "Vehicles",
+  "source": "assets/unity_import/vehicles/traffic_unity/ArmyTruck (Unity Asset Store pack ZIL130_MilitaryTruck)",
+  "licence": null,
+  "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 6.7 m"],
+  "dims_m": [6.7, 2.6, 2.7]
+ },
+ "unity:MediumTruck": {
+  "name": "Truck_Medium_A",
+  "category": "Vehicles",
+  "source": "assets/unity_import/vehicles/traffic_unity/MediumTruck (Unity Asset Store pack CoolWorks_PV3S)",
+  "licence": null,
+  "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 6.9 m"],
+  "dims_m": [6.9, 2.3, 2.6]
+ },
+ "unity:GoodsTruck": {
+  "name": "Truck_Goods_A",
+  "category": "Vehicles",
+  "source": "assets/unity_import/vehicles/traffic_unity/GoodsTruck (Unity Asset Store low-poly pack, flat colour)",
+  "licence": null,
+  "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 8.0 m"],
+  "dims_m": [8.0, 2.4, 3.2]
+ },
+ "unity:GoodsTruck_Detailed": {
+  "name": "Truck_Goods_B",
+  "category": "Vehicles",
+  "source": "assets/unity_import/vehicles/traffic_unity/GoodsTruck_Detailed (Unity Asset Store pack SingleDetailedTruck + freight container)",
+  "licence": null,
+  "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 8.0 m"],
+  "dims_m": [8.0, 4.2, 4.3]
+ },
+ "unity:RoadRoller": {
+  "name": "Roller_Road_A",
+  "category": "Vehicles",
+  "source": "assets/unity_import/vehicles/traffic_unity/RoadRoller (Sketchfab, lettering removed in the Unity project)",
+  "licence": null,
+  "notes": ["adopted by rig_vehicle.py (adopt): re-measured, turned and scaled to 4.5 m; the drums keep their yoke (one part)"],
+  "dims_m": [4.5, 2.3, 3.4]
  }
 }

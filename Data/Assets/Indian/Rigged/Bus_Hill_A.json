@@ -1,0 +1,105 @@
+{
+ "name": "Bus_Hill_A",
+ "source": "../unity_import/vehicles/traffic_unity/HillBus/HillBus_rig.fbx",
+ "notes": [
+  "adopted from a pre-rigged FBX (Unity export), re-measured here",
+  "whole vehicle turned 0.47 deg about Z so every axle runs along Y",
+  "body moved 605 mm sideways onto the axle midline (it sat beside the wheels in the Unity rig)",
+  "256 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)"
+ ],
+ "nose_import": "-Y",
+ "scale": 0.99998,
+ "yaw_found_deg": 0.471,
+ "body_yaw_after_deg": -0.55,
+ "body_offset_y_m": -0.605,
+ "lods": true,
+ "glass_materials": [],
+ "textures": 2,
+ "materials": 2,
+ "size_m": [
+  11.0,
+  2.525,
+  2.985
+ ],
+ "tris": {
+  "Body": [
+   7264,
+   2040,
+   479
+  ],
+  "total_lod0": 7888
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    2.7342,
+    -0.928,
+    0.4551
+   ],
+   "radius": 0.4551,
+   "width": 0.251,
+   "runout_mm": 0.1,
+   "ring_spread_mm": 0.2,
+   "tris": [
+    124,
+    124,
+    80
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    2.7342,
+    0.928,
+    0.4551
+   ],
+   "radius": 0.4551,
+   "width": 0.251,
+   "runout_mm": 0.1,
+   "ring_spread_mm": 0.2,
+   "tris": [
+    124,
+    124,
+    80
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -2.7342,
+    -0.903,
+    0.4551
+   ],
+   "radius": 0.4551,
+   "width": 0.2,
+   "runout_mm": 0.1,
+   "ring_spread_mm": 0.2,
+   "tris": [
+    188,
+    188,
+    80
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -2.7342,
+    0.9018,
+    0.4551
+   ],
+   "radius": 0.4551,
+   "width": 0.2,
+   "runout_mm": 0.1,
+   "ring_spread_mm": 0.2,
+   "tris": [
+    188,
+    188,
+    80
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 0.8
+}

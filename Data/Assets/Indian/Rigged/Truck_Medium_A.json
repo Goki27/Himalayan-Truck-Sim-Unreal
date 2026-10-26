@@ -1,0 +1,148 @@
+{
+ "name": "Truck_Medium_A",
+ "source": "../unity_import/vehicles/traffic_unity/MediumTruck/MediumTruck_rig.fbx",
+ "notes": [
+  "adopted from a pre-rigged FBX (Unity export), re-measured here",
+  "whole vehicle turned 0.78 deg about Z so every axle runs along Y",
+  "Tyre_FL hub moved -9.4 mm to touch the ground",
+  "Tyre_FR hub moved -9.4 mm to touch the ground",
+  "Tyre_ML hub moved -10.2 mm to touch the ground",
+  "Tyre_RR hub moved -9.8 mm to touch the ground",
+  "22 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "45 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "texture T_Truck_Medium_A_00 scaled to 2048 x 2048",
+  "texture T_Truck_Medium_A_01 scaled to 2048 x 2048",
+  "texture T_Truck_Medium_A_02 scaled to 2048 x 2048"
+ ],
+ "nose_import": "-Y",
+ "scale": 0.9595,
+ "yaw_found_deg": 0.781,
+ "body_yaw_after_deg": -0.1,
+ "body_offset_y_m": -0.024,
+ "lods": true,
+ "glass_materials": [
+  "_MAIN_DoNotDelete_PV3S_Lite_Glass_Lights"
+ ],
+ "textures": 5,
+ "materials": 7,
+ "size_m": [
+  6.9,
+  2.345,
+  2.556
+ ],
+ "tris": {
+  "Body": [
+   61576,
+   8280,
+   2917
+  ],
+  "total_lod0": 79977
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_FL",
+   "hub": [
+    2.3418,
+    -0.9257,
+    0.4753
+   ],
+   "radius": 0.4753,
+   "width": 0.246,
+   "runout_mm": 1.27,
+   "ring_spread_mm": 20.6,
+   "tris": [
+    2468,
+    1279,
+    447
+   ]
+  },
+  {
+   "mesh": "Tyre_FR",
+   "hub": [
+    2.3418,
+    0.9081,
+    0.4753
+   ],
+   "radius": 0.4753,
+   "width": 0.336,
+   "runout_mm": 1.87,
+   "ring_spread_mm": 21.6,
+   "tris": [
+    1830,
+    1279,
+    447
+   ]
+  },
+  {
+   "mesh": "Tyre_ML",
+   "hub": [
+    -1.2633,
+    -0.8695,
+    0.4749
+   ],
+   "radius": 0.4749,
+   "width": 0.469,
+   "runout_mm": 0.65,
+   "ring_spread_mm": 20.3,
+   "tris": [
+    4211,
+    1279,
+    446
+   ]
+  },
+  {
+   "mesh": "Tyre_MR",
+   "hub": [
+    -1.2633,
+    0.8727,
+    0.4823
+   ],
+   "radius": 0.4823,
+   "width": 0.573,
+   "runout_mm": 2.53,
+   "ring_spread_mm": 36.1,
+   "tris": [
+    2971,
+    1279,
+    447
+   ]
+  },
+  {
+   "mesh": "Tyre_RL",
+   "hub": [
+    -2.3418,
+    -0.8159,
+    0.4847
+   ],
+   "radius": 0.4847,
+   "width": 0.573,
+   "runout_mm": 2.32,
+   "ring_spread_mm": 36.2,
+   "tris": [
+    3038,
+    1279,
+    447
+   ]
+  },
+  {
+   "mesh": "Tyre_RR",
+   "hub": [
+    -2.3418,
+    0.9257,
+    0.4749
+   ],
+   "radius": 0.4749,
+   "width": 0.469,
+   "runout_mm": 0.63,
+   "ring_spread_mm": 20.1,
+   "tris": [
+    3883,
+    1279,
+    447
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 7.9
+}

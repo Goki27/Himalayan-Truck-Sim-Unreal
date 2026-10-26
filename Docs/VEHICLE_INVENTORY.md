@@ -123,3 +123,27 @@ Best = highest look + weight fit available now; runner-up in brackets; gap = wha
 - LODs: generate for Vol. 2 (Sedan, SUV, Box truck, Campervan) and for the heavy Indian cars (traffic LOD standard in `TRAFFIC_SYSTEM.md` section 10).
 - Halve the 73 body textures of Vol. 2 (2048) before spawning; unused colour variants stay out of builds.
 - The Unity batch-3 vehicles (7 types + 5 trailers): editor window 2.
+
+## 6. Vehicle pass of 2026-10-26: every vehicle found in `assets` (source, licence, before, fixed, after)
+Search: `assets\indian` and subfolders (15 vehicle sources, `_ready` outputs), `assets` (unity_import: 8 traffic rigs + 5 trailers + their source packs; animation / famous spot / roads / texture / Content hold no vehicles), `VehicleVarietyPackVolume2` (looked at only: it is in the project since 2026-10-23, section 1). Licences: Sketchfab downloads without a kept licence line (`CREDITS.md`), Unity Asset Store packs under the store licence, Epic pack for Unreal only; none has an author watermark (checked in the renders), so none had to be replaced for that. Details: `VEHICLE_RIGGING.md`; pictures: `claude_temp\out\vehicles\before` (Unity rigs as delivered) and `after` (side, 3/4, rear, steered and spun), per car `assets\indian\_ready\<Name>\qa`.
+
+| name | source file | licence / author note | status before | what was done | status after |
+|---|---|---|---|---|---|
+| Car_Hatch_A / B / C | k10.zip / `2017 Suzuki Alto Works/01.fbx` / alto.zip | Sketchfab, not kept | rigged 2026-10-24, imported | re-checked numerically (check command), traffic kind car, weight 3 each | works |
+| Car_SUV_A | `2026kiasportage_obj/01.fbx` | Sketchfab, not kept | rigged (catalogue still said BROKEN: old note) | broken flag removed (4.66 x 2.16 x 1.73 m, rig report 2026-10-24), weight 1.5 | works |
+| Car_SUV_B / C | Seltos / Sonet glb | Sketchfab, not kept | rigged, imported | weights 2.0 / 2.5 | works |
+| Car_MPV_A / B | Carens / Carnival glb | Sketchfab, not kept | rigged, imported | kind car, weights 1.5 / 0.7 | works |
+| Van_Cargo_A / Van_Mini_A / Van_Panel_A / B / C | sucock / eeco / transit / savana / crafter glb | Sketchfab, not kept | rigged, imported | kinds tempo / van / van / van / minibus, weights 2.0 / 2.5 / 0.6 / 0.4 / 1.0 | works; Panel A / B look Western |
+| AutoRickshaw_A | `Autorikshaw FBX.fbx` | Sketchfab, not kept | rigged, imported | auto_rickshaw, weight 3.5 | works |
+| Bike_Sport_A | `hayab.fbx` | Sketchfab, not kept | rigged, imported | **maker name in the textures** (tank, fairing, tail): weight set to 0; a UV flood of the decals failed (black patches), not applied | in the catalogue, never spawns until replaced or the decals are painted out |
+| **Bus_Hill_A** | Unity HillBus rig (Sketchfab bus, de-branded) | Sketchfab, not kept | rigged in Unity, not imported, grey, body beside the wheels, yawed | adopted: textures, yaw, body onto the axles, 11.0 m, hubs; imported | works in Blender and the import log; bus weight 3 |
+| **Van_Ambulance_A** | Unity Ambulance rig | Sketchfab, not kept; green cross | not imported, grey, 4.2 m | adopted, 5.0 m, textured | as above, weight 0.3 |
+| **Truck_Army_A** | Unity ArmyTruck rig (ZIL130 pack) | Asset Store; real maker mark not found in the renders | not imported, grey | adopted, 6.7 m, textured | weight 0.8 |
+| **Truck_Medium_A** | Unity MediumTruck rig (CoolWorks PV3S pack) | Asset Store | not imported, grey, 6 wheels | adopted, 6.9 m, 3 axles named FL..RR | weight 1.5 |
+| **Truck_Goods_A** | Unity GoodsTruck rig (1k triangles) | Asset Store low-poly pack | not imported | adopted, flat blue, 8.0 m | placeholder filler, weight 2.0 |
+| **Truck_Goods_B** | Unity GoodsTruck_Detailed rig | Asset Store (SingleDetailedTruck) | not imported, grey | adopted, 6 wheels, BMP textures to PNG | weight 1.5 |
+| **Roller_Road_A** | Unity RoadRoller rig | Sketchfab, lettering removed in Unity | not imported, grey | adopted, 2 drums (drum + yoke are one part) | weight 0.1 |
+| Jeep_Army_A | Unity ArmyJeep rig (F-series military) | Sketchfab, not kept | not imported | looked at, **rejected**: armoured fantasy vehicle with turret and dozer blade, a part 1 m beside it | not delivered |
+| Trailers (5) | Unity Trailer_* rigs | `D:\assetseuro\Trailer`, licence not recorded | not imported (batch B02) | looked at: European / US semi-trailers with the Unity coupling convention | left to the artic / coupling work (not Indian traffic) |
+| VehicleVarietyVol2 (4) | Epic pack | Epic, Unreal only | in the project, 1 LOD each | not touched | as section 1 |
+| Prop_Handcart_A (ice-cream thela) | `ice-cream-thela` dae | Sketchfab | a prop, not a vehicle | not touched | prop |

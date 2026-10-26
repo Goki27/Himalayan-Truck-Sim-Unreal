@@ -1,0 +1,72 @@
+{
+ "name": "Roller_Road_A",
+ "source": "../unity_import/vehicles/traffic_unity/RoadRoller/RoadRoller_rig.fbx",
+ "notes": [
+  "adopted from a pre-rigged FBX (Unity export), re-measured here",
+  "WARNING Tyre_FR axle is not along Y: check the nose option",
+  "WARNING Tyre_RR axle is not along Y: check the nose option"
+ ],
+ "nose_import": "-Y",
+ "scale": 0.99269,
+ "yaw_found_deg": 0.0,
+ "body_yaw_after_deg": 0.85,
+ "body_offset_y_m": -0.003,
+ "lods": true,
+ "glass_materials": [
+  "Glass"
+ ],
+ "textures": 4,
+ "materials": 5,
+ "size_m": [
+  4.5,
+  2.27,
+  3.401
+ ],
+ "tris": {
+  "Body": [
+   14470,
+   3928,
+   982
+  ],
+  "total_lod0": 16693
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_F",
+   "hub": [
+    1.5789,
+    0.0346,
+    0.6462
+   ],
+   "radius": 0.6462,
+   "width": 1.915,
+   "runout_mm": 781.01,
+   "ring_spread_mm": 53.6,
+   "tris": [
+    1115,
+    373,
+    93
+   ]
+  },
+  {
+   "mesh": "Tyre_R",
+   "hub": [
+    -1.5789,
+    -0.0346,
+    0.6462
+   ],
+   "radius": 0.6462,
+   "width": 1.902,
+   "runout_mm": 781.02,
+   "ring_spread_mm": 53.6,
+   "tris": [
+    1108,
+    372,
+    92
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 1.4
+}
