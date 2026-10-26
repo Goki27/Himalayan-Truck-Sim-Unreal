@@ -12,7 +12,7 @@ namespace HtsVeh
 {
 	enum class Action : int
 	{
-		Throttle, Brake, SteerLeft, SteerRight, ParkingBrake, ReverseToggle, GearboxMode, ShiftUp, ShiftDown, ExhaustBrake, DiffLock, Horn, Ignition,
+		Throttle, Brake, SteerLeft, SteerRight, ParkingBrake, ReverseToggle, GearboxMode, ShiftUp, ShiftDown, ExhaustBrake, DiffLock, Horn, Ignition, RangeToggle, RangeHigh, RangeLow,
 		CameraToggle, LookBack, Look, View1, View2, View3, View4, View5, View6, View7,
 		ResetUpright, WorldMap, Pause,
 		Headlights, HighBeam, IndicatorLeft, IndicatorRight, Hazards, Wipers,                // parked: they need model parts and emissive materials; the keys are reserved
@@ -30,6 +30,7 @@ namespace HtsVeh
 		const char* KeyLabel;     // what the HUD and the docs print for the keyboard
 		const char* PadLabel;
 		const char* Help;
+		const char* PadContext = nullptr;   // the pad key is live only in this context: "auto" (automatic gearbox) or "manual"; nullptr = always. Two actions may share a pad key only in two different contexts
 	};
 
 	inline const std::vector<Binding>& Bindings()
@@ -42,12 +43,15 @@ namespace HtsVeh
 			{ Action::ParkingBrake,  "drive",    "SpaceBar", nullptr, "Gamepad_FaceButton_Left", "Space", "X", "parking brake on / off" },
 			{ Action::ReverseToggle, "drive",    "R", nullptr, "Gamepad_DPad_Right", "R", "D-pad right", "reverse / forward (when stopped)" },
 			{ Action::GearboxMode,   "drive",    "T", nullptr, "Gamepad_LeftThumbstick", "T", "L3", "automatic / manual gearbox" },
-			{ Action::ShiftUp,       "drive",    "MouseScrollUp", "Period", "Gamepad_DPad_Up", "Wheel up / .", "D-pad up", "shift up (manual gearbox)" },
-			{ Action::ShiftDown,     "drive",    "MouseScrollDown", "Comma", "Gamepad_DPad_Down", "Wheel down / ,", "D-pad down", "shift down (manual gearbox)" },
+			{ Action::ShiftUp,       "drive",    "MouseScrollUp", "Period", "Gamepad_DPad_Up", "Wheel up / .", "D-pad up", "shift up (manual gearbox)", "manual" },
+			{ Action::ShiftDown,     "drive",    "MouseScrollDown", "Comma", "Gamepad_DPad_Down", "Wheel down / ,", "D-pad down", "shift down (manual gearbox)", "manual" },
 			{ Action::ExhaustBrake,  "drive",    "LeftShift", nullptr, "Gamepad_LeftShoulder", "Shift (hold)", "LB (hold)", "exhaust brake" },
 			{ Action::DiffLock,      "drive",    "L", nullptr, "Gamepad_RightShoulder", "L (hold)", "RB (hold)", "differential locks (they also come in by themselves on wheelspin)" },
 			{ Action::Horn,          "drive",    "H", nullptr, "Gamepad_FaceButton_Bottom", "H", "A", "horn (each press the next of three)" },
 			{ Action::Ignition,      "drive",    "E", nullptr, "Gamepad_DPad_Left", "E", "D-pad left", "engine start / stop (the engine is off when the level starts; the starter cranks 1.5 s)" },
+			{ Action::RangeToggle,   "drive",    "G", nullptr, nullptr, "G", "", "transfer case range high / low (at a stop)" },
+			{ Action::RangeHigh,     "drive",    nullptr, nullptr, "Gamepad_DPad_Up", "-", "D-pad up", "transfer case high range (at a stop; automatic gearbox: in manual the D-pad shifts)", "auto" },
+			{ Action::RangeLow,      "drive",    nullptr, nullptr, "Gamepad_DPad_Down", "-", "D-pad down", "transfer case low range (at a stop; automatic gearbox: in manual the D-pad shifts)", "auto" },
 			{ Action::CameraToggle,  "view",     "C", nullptr, "Gamepad_FaceButton_Top", "C", "Y", "camera: next view (wraps round)" },
 			{ Action::LookBack,      "view",     "B", nullptr, "Gamepad_RightThumbstick", "B (hold)", "R3 (hold)", "look back" },
 			{ Action::Look,          "view",     nullptr, nullptr, "Gamepad_RightX", "mouse", "right stick", "look around in the cab, orbit in the chase view (it swings back by itself after 3 s)" },
@@ -62,7 +66,7 @@ namespace HtsVeh
 			{ Action::WorldMap,      "system",   "M", nullptr, "Gamepad_Special_Left", "M", "View", "world map" },
 			{ Action::Pause,         "system",   "Escape", "P", "Gamepad_Special_Right", "Esc / P", "Menu", "pause menu (P in the editor, where Esc ends the play session)" },
 			{ Action::Headlights,    "reserved", "F", nullptr, nullptr, "F", "", "headlights (signal only for now: the traffic sees it, the lamps come with the model parts)" },
-			{ Action::HighBeam,      "reserved", "G", nullptr, nullptr, "G", "", "high beam (hold) / flash (tap): the traffic sees it; the lamps come with the model parts" },
+			{ Action::HighBeam,      "reserved", "K", nullptr, nullptr, "K", "", "high beam (hold) / flash (tap): the traffic sees it; the lamps come with the model parts" },
 			{ Action::IndicatorLeft, "reserved", "Z", nullptr, nullptr, "Z", "", "indicator left (signal only for now)" },
 			{ Action::IndicatorRight,"reserved", "X", nullptr, nullptr, "X", "", "indicator right (signal only for now)" },
 			{ Action::Hazards,       "reserved", "V", nullptr, nullptr, "V", "", "hazard lights (signal only for now)" },
@@ -80,25 +84,43 @@ namespace HtsVeh
 		return nullptr;
 	}
 
-	/** Keys (keyboard, gamepad) used by two actions of the same context; empty = none. Mouse and axes of the sticks are not keys. */
-	inline std::vector<std::string> Collisions()
+	/** Keys (keyboard, gamepad) used by two actions of the same context; empty = none. Mouse and axes of the sticks are not keys. A pad key may be shared by two actions only when their pad contexts
+	 *  (Binding::PadContext: "auto" / "manual") are both set and differ; a keyboard key never. */
+	inline std::vector<std::string> Collisions(const std::vector<Binding>& Table)
 	{
+		struct Use { std::string Who; const char* Ctx; };
 		std::vector<std::string> Out;
-		std::map<std::string, std::string> Seen;
-		for (const Binding& B : Bindings())
+		std::map<std::string, std::vector<Use>> Seen;
+		for (const Binding& B : Table)
 		{
-			const std::string Ctx = std::string(B.Group) == "pause" ? "pause" : "game";
-			for (const char* K : { B.Key1, B.Key2, B.Pad })
+			const std::string Space = std::string(B.Group) == "pause" ? "pause" : "game";
+			const std::string Who = B.Group + std::string("/") + std::to_string(static_cast<int>(B.Id));
+			auto Add = [&](const char* K, const char* Ctx)
 			{
-				if (!K) continue;
-				const std::string Key = Ctx + ":" + K;
-				const auto It = Seen.find(Key);
-				if (It != Seen.end() && It->second != B.Group + std::string("/") + std::to_string(static_cast<int>(B.Id)))
-					Out.push_back(std::string(K) + " is used twice (" + It->second + " and " + B.Group + "/" + std::to_string(static_cast<int>(B.Id)) + ")");
-				else Seen[Key] = B.Group + std::string("/") + std::to_string(static_cast<int>(B.Id));
-			}
+				if (!K) return;
+				std::vector<Use>& V = Seen[Space + ":" + K];
+				for (const Use& U : V)
+					if (U.Who != Who && (!U.Ctx || !Ctx || std::string(U.Ctx) == Ctx))
+						Out.push_back(std::string(K) + " is used twice (" + U.Who + " and " + Who + ")");
+				V.push_back(Use{ Who, Ctx });
+			};
+			Add(B.Key1, nullptr);
+			Add(B.Key2, nullptr);
+			Add(B.Pad, B.PadContext);
 		}
 		return Out;
+	}
+
+	inline std::vector<std::string> Collisions() { return Collisions(Bindings()); }
+
+	/** Is a pad key with this context live while the gearbox is automatic / manual? No context = always; a context that is not known never silences a key. */
+	inline bool PadContextLive(const char* Context, bool bAutomatic)
+	{
+		if (!Context) return true;
+		const std::string C = Context;
+		if (C == "auto") return bAutomatic;
+		if (C == "manual") return !bAutomatic;
+		return true;
 	}
 
 	/** "W / Up throttle   S / Down brake ..." for a group, with the gamepad labels when bPad. Skips actions without a label for that device. */

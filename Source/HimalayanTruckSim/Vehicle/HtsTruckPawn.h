@@ -147,7 +147,7 @@ public:
 	/** The numbered camera view (1 .. 7, HtsVeh::ViewCount) and the seconds since it last changed (negative = never): the HUD shows a label for 2 s and hides itself in the cinematic view. */
 	int32 GetViewIndex() const { return ViewIndex; }
 	float GetViewAge() const { return ViewAge; }
-	/** The air-brake warnings (LOW AIR, SPRING BRAKES ON) of the HUD and the pressure they were decided from. */
+	/** The air-brake warnings (LOW AIR from the tank pressure, SPRING BRAKES from the sim's spring-brake outputs) of the HUD. */
 	const HtsVeh::AirAlert::Out& GetAirAlert() const { return AirAlertOut; }
 	float GetAirBar() const { return LastOutput.AirBar; }
 
@@ -244,6 +244,7 @@ private:
 	bool bInputModeSet = false;
 	int32 DrivelineMode = -1;                  // the arguments file's "driveline": "legacy" = 0, "slip" = 1, absent = what the spec says
 	bool bLockAid = true;                      // locks the differentials while a driven wheel spins at crawl speed with the pedal down
+	const char* ActionPadCtx[NumActions] = {};                  // the gearbox context of a pad key ("auto" / "manual" / nullptr), from the control table
 	HtsVeh::LockAid LockAidState;              // the core's lock aid rule
 	HtsVeh::Autopilot Pilot;                   // the route driver of the core (the same one the offline lane drive-through uses)
 	bool bCockpitView = false;

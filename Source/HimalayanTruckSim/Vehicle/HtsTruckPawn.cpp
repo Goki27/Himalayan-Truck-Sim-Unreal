@@ -581,14 +581,15 @@ bool AHtsTruckPawn::ActionDown(const APlayerController* PC, HtsVeh::Action A) co
 {
 	const int32 I = static_cast<int32>(A);
 	for (const FKey& K : ActionKeys[I]) if (PC->IsInputKeyDown(K)) return true;
-	return ActionPad[I].IsValid() && PC->GetInputAnalogKeyState(ActionPad[I]) > 0.5f;
+	return ActionPad[I].IsValid() && HtsVeh::PadContextLive(ActionPadCtx[I], Input.bAutomatic) && PC->GetInputAnalogKeyState(ActionPad[I]) > 0.5f;
 }
 
 bool AHtsTruckPawn::ActionPressed(const APlayerController* PC, HtsVeh::Action A) const
 {
 	const int32 I = static_cast<int32>(A);
 	for (const FKey& K : ActionKeys[I]) if (PC->WasInputKeyJustPressed(K)) return true;
-	return ActionPad[I].IsValid() && PC->WasInputKeyJustPressed(ActionPad[I]);
+		ActionPadCtx[I] = B.PadContext;
+	return ActionPad[I].IsValid() && HtsVeh::PadContextLive(ActionPadCtx[I], Input.bAutomatic) && PC->WasInputKeyJustPressed(ActionPad[I]);
 }
 
 float AHtsTruckPawn::ActionValue(const APlayerController* PC, HtsVeh::Action A) const
@@ -596,7 +597,7 @@ float AHtsTruckPawn::ActionValue(const APlayerController* PC, HtsVeh::Action A) 
 	const int32 I = static_cast<int32>(A);
 	float V = 0.f;
 	for (const FKey& K : ActionKeys[I]) V = FMath::Max(V, PC->GetInputAnalogKeyState(K));
-	if (ActionPad[I].IsValid()) V = FMath::Max(V, PC->GetInputAnalogKeyState(ActionPad[I]));
+	if (ActionPad[I].IsValid() && HtsVeh::PadContextLive(ActionPadCtx[I], Input.bAutomatic)) V = FMath::Max(V, PC->GetInputAnalogKeyState(ActionPad[I]));
 	return V;
 }
 
@@ -775,7 +776,7 @@ void AHtsTruckPawn::ToggleEngine()
 void AHtsTruckPawn::UpdateAirAlert(float Dt)
 {
 	if (LastOutput.Steps <= 0) return;                               // the sim has not stepped yet: its pressure is not a reading
-	AirAlertOut = AirAlertState.Update(LastOutput.AirBar, Dt);
+	AirAlertOut = AirAlertState.Update(LastOutput.AirBar, Dt, HtsVeh::SpringIn{ LastOutput.SpringBrakeShare, LastOutput.bSpringBrakeOn, LastOutput.bParkingBrake });       // the springs are the sim's own output
 	if (AirAlertOut.BuzzerEdge != 0)
 	{
 		UE_LOG(LogTemp, Log, TEXT("HtsTruck: LOW AIR buzzer %s at %.2f bar"), AirAlertOut.BuzzerEdge > 0 ? TEXT("on") : TEXT("off"), LastOutput.AirBar);
