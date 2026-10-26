@@ -106,7 +106,8 @@ namespace Hts
 		W->Brain.RoadId = RoadId;
 		W->Lane = Lane;
 		W->Plan = Plan;
-		W->Brain.Init(T, Personalities[static_cast<size_t>(PersonalityIndex)], S, NetPtr->LaneCoreD(RoadId, Dir, Lane, S), Dir, Max(V0, 0.0), Params.Seed * 1000003ull + static_cast<uint64_t>(Id));
+		W->Brain.Init(T, Personalities[static_cast<size_t>(PersonalityIndex)], S, NetPtr->LaneCoreD(RoadId, Dir, Lane, S), Dir, Max(V0, 0.0), Params.Seed * 1000003ull + static_cast<uint64_t>(Id),
+			Params.RuleBreakerScale);
 		IndexOfId[Id] = Vehicles.size();
 		Vehicles.push_back(std::move(W));
 		++StatsData.Spawned;
@@ -847,6 +848,7 @@ namespace Hts
 				P.bIsPlayer = true;
 				P.bHeavy = true;
 				P.bVisible = true;
+				P.bFlashing = bPlayerHeadlightFlash; // an edge: the director remembers it for a few seconds
 				Parts.push_back(P);
 			}
 			Meetings.Step(Parts, [&N](int RoadId) { return N.PlacesOf(RoadId); }, Time);

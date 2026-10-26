@@ -54,7 +54,7 @@ namespace Hts
 	/** Something a driver did that the game should show or hear. */
 	struct DriverEvent
 	{
-		enum class Kind : uint8_t { Honk, DoubleHonk };
+		enum class Kind : uint8_t { Honk, DoubleHonk, Flash };
 		Kind What = Kind::Honk;
 		int AgentId = -1;
 		std::string Situation;
@@ -114,6 +114,13 @@ namespace Hts
 		int Id = 0;
 		const VehicleType* Type = nullptr;
 		Personality Pers;
+		/** The one rule-breaking habit of this driver (drawn once in Init; tests may set it). */
+		Quirk Habit = Quirk::None;
+		/** The stored reason behind the habit, in words, for the inspector and the director's Why ("" when he has none). */
+		const char* HabitWhy() const;
+		/** A courteous driver of a small vehicle: waves a bus, truck or the player's truck through even with the law on his side (drawn once in Init
+		 *  from the personality's courtesy; never for a heavy vehicle). */
+		bool bDefersToBig = false;
 		double S = 0.0, D = 0.0, V = 0.0; // V: speed along Dir (negative = reversing)
 		int Dir = 1;
 		int RoadId = 0;
@@ -129,7 +136,8 @@ namespace Hts
 		/// Half length and width of the real body when the engine measured them; 0 = the type's numbers.
 		double HalfLenReal = 0.0, HalfWidthReal = 0.0;
 
-		void Init(const VehicleType& InType, const Personality& InPers, double InS, double InD, int InDir, double InV, uint64_t Seed);
+		/** QuirkScale: the producer's dial for the share of rule-breaking drivers (WorldParams::RuleBreakerScale; 0 = everybody obeys). */
+		void Init(const VehicleType& InType, const Personality& InPers, double InS, double InD, int InDir, double InV, uint64_t Seed, double QuirkScale = 1.0);
 		/** The speed the driver likes to cruise at on a free road (top speed x habit), m/s. */
 		double CruiseSpeed() const { return Type != nullptr ? Type->MaxSpeedKmh / 3.6 * SpeedFactor : 0.0; }
 		/** The acceleration this driver uses when the road is free, m/s2. */
@@ -172,6 +180,15 @@ namespace Hts
 		std::string HornSituation;
 		int HornCount = 0;
 		double HornNext = 0.0;
+		double FlashCooldown = 0.0;
+		// The player's horn or flash is a tap of a fraction of a second, and the driver thinks only every reaction time: he remembers
+		// when he last heard one and answers it at his next think (late by his reaction time, never missed), once per horn.
+		double HeardHornAt = -1.0e9, AnsweredHornAt = -1.0e9;
+		double CautionTimer = 0.0;    // an oncoming horn from behind a blind bend: ease off and keep to the edge for a while
+		int FlashedGiveWayFor = -1;   // whom the parked yielder has already flashed "after you" (agent id; -2 the player)
+		int FlashedComingIn = 0;      // the meeting in which the priority side has already flashed "I am coming" (night)
+		bool bNarrowsAhead = false;   // a single-lane stretch ahead (NarrowsAhead, looked for once per think), from NarrowsStartS to NarrowsEndS
+		double NarrowsStartS = 0.0, NarrowsEndS = 0.0;
 		Rng Random;
 
 		void StopIn(double X) { StopGap = Min(StopGap, X); }
@@ -179,6 +196,7 @@ namespace Hts
 		double LaneCentre(const Road& R, double Hw, bool bSingle) const;
 		double EdgeD(const Road& R, double AtS, double Shoulder) const;
 		bool HairpinAhead(const Road& R, double Range, double& OutStart, double& OutLength) const;
+		bool NarrowsAhead(const Road& R, const DriverEnv& Env, double Range, double& OutStart, double& OutLen) const;
 		static double MinUsable(const Road& R, double From, double To, double Shoulder);
 		void FindAhead(const DriverEnv& Env, double AtD, double PlanClearance, double& OutGap, double& OutVL, Body& OutLead, bool& bOutHas) const;
 		double BoxGap(const Road& R, const Body& O) const;
@@ -192,6 +210,8 @@ namespace Hts
 		void OvertakeUpdate(const DriverEnv& Env, const Road& R, double& DTarget);
 		void AbortUpdate(const DriverEnv& Env, double& DTarget, double& VCap);
 		void Honk(const DriverEnv& Env, bool bDoubleToot, const char* Situation);
+		/** A flash of the headlights (dipped and back): "I am here" before a bend at night, "after you" from a parked yielder, "I am coming" from the priority side. */
+		void Flash(const DriverEnv& Env, const char* Situation);
 		void HornSituationOver();
 		void Toot(const DriverEnv& Env, bool bDouble);
 	};

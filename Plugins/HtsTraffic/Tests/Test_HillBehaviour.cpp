@@ -1,0 +1,694 @@
+// Hill-road behaviour (producer, 2026-10-26: "the best traffic behaviour which is real life and in hills, like giving space to someone who is
+// coming upward and stopping for them, sometimes some weird driver doesn't stop, responding to horn"). The research and the audit behind
+// every test here: Docs/Research/HILL_TRAFFIC_BEHAVIOUR.md. Each test was written red first.
+
+#include "DriveSim.h"
+#include "HtsTest.h"
+
+#include <functional>
+
+using namespace Hts;
+using namespace HtsTestUtil;
+using HtsTest::Show;
+
+namespace
+{
+	int CountEvents(const std::vector<DriverEvent>& Events, DriverEvent::Kind Kind, const char* Situation, int AgentId = -1)
+	{
+		int N = 0;
+		for (const DriverEvent& E : Events)
+			if (E.What == Kind && E.Situation == Situation && (AgentId < 0 || E.AgentId == AgentId)) ++N;
+		return N;
+	}
+
+	int CountHonks(const std::vector<DriverEvent>& Events, const char* Situation, int AgentId = -1)
+	{
+		return CountEvents(Events, DriverEvent::Kind::Honk, Situation, AgentId) + CountEvents(Events, DriverEvent::Kind::DoubleHonk, Situation, AgentId);
+	}
+
+	/** A driver on a wide road with the player 30 m behind him; the player's horn is held only for the steps HonkAt says. */
+	struct TapRun
+	{
+		double MinD = 0.0, MinV = Unlimited, FirstMoveAt = -1.0;
+		std::vector<DriverEvent> Events;
+	};
+	TapRun RunWithTap(const char* PersonalityName, const Personality* Custom, const std::function<bool(double)>& HonkAt, double Seconds = 6.0)
+	{
+		DriveSim W(MakeRoad(6000.0, 3.6));
+		if (Custom != nullptr) W.Personalities.push_back(*Custom);
+		Driver& D = W.Add("Sedan", PersonalityName, 400.0, +1, 14.0);
+		W.bHasPlayer = true;
+		W.Player = FixedBody(370.0, -1.0, 4.5, 1.25, +1);
+		W.Player.bIsPlayer = true;
+		W.Player.State = DriverState::Cruise;
+		W.Player.VAlong = 14.0;
+		TapRun Out;
+		const double StartD = D.D;
+		for (int I = 0; I < RoundToInt(Seconds / 0.05); ++I)
+		{
+			W.bPlayerHonking = HonkAt(W.Time);
+			W.Step(0.05);
+			W.Player.S = D.S - 30.0;
+			Out.MinD = Min(Out.MinD, D.D);
+			Out.MinV = Min(Out.MinV, D.V);
+			if (Out.FirstMoveAt < 0.0 && D.D < StartD - 0.2) Out.FirstMoveAt = W.Time;
+		}
+		Out.Events = W.Events;
+		return Out;
+	}
+
+	Personality Polite()
+	{
+		Personality P;
+		P.Name = "Polite";
+		P.Courtesy = 1.0;
+		P.Impatience = 0.0;
+		P.Patience = Range(1000.0, 1000.0);
+		P.ReactionTime = Range(1.0, 1.0);
+		return P;
+	}
+
+	Personality Hothead()
+	{
+		Personality P;
+		P.Name = "Hothead";
+		P.Courtesy = 0.0;
+		P.Impatience = 1.0;
+		P.Patience = Range(1000.0, 1000.0);
+		P.ReactionTime = Range(1.0, 1.0);
+		return P;
+	}
+}
+
+// ---- the player's horn and flash: heard, answered, by personality -----------------------------------------------------------------------
+
+HTS_TEST(Hill_AHornTapIsHeardAndAnsweredAfterTheReactionTimeNotMissed)
+{
+	// A real horn is a tap of a fraction of a second. The courtesy check runs only on a think tick (every reaction time, here 1.0 s
+	// x 0.6-1.0), so a tap between two ticks was never heard at all: the player honked and nobody moved. The driver must remember
+	// the horn and answer it at his next think -- late by his reaction time, never missed.
+	const Personality P = Polite();
+	const TapRun Quiet = RunWithTap("Polite", &P, [](double) { return false; });
+	const TapRun Tap = RunWithTap("Polite", &P, [](double T) { return T >= 0.15 && T < 0.35; }); // 0.2 s, between the think at t = 0 and the next one
+	HTS_CHECK_MSG(Tap.MinD < Quiet.MinD - 0.2, "the tap should make him move left: " + Show(Tap.MinD) + " vs quiet " + Show(Quiet.MinD));
+	HTS_CHECK_MSG(Tap.FirstMoveAt > 0.35, "and not before he could have reacted: first move at " + Show(Tap.FirstMoveAt));
+	HTS_CHECK_MSG(Tap.FirstMoveAt < 3.5, "but within a few seconds: first move at " + Show(Tap.FirstMoveAt));
+}
+
+HTS_TEST(Hill_AHotheadHonksBackAtThePlayersHornAndAPoliteDriverGivesSideWithTheLeftIndicator)
+{
+	// "Responding to horn" is by personality: a courteous driver gives side and shows the left indicator ("come past"), an impatient one
+	// with no courtesy answers with his own horn and holds his line.
+	const Personality Pp = Polite(), Ph = Hothead();
+	const TapRun Quiet = RunWithTap("Polite", &Pp, [](double) { return false; });
+	const TapRun PoliteRun = RunWithTap("Polite", &Pp, [](double T) { return T >= 1.0 && T < 1.3; });
+	const TapRun HotRun = RunWithTap("Hothead", &Ph, [](double T) { return T >= 1.0 && T < 1.3; });
+	HTS_CHECK_MSG(PoliteRun.MinD < Quiet.MinD - 0.2, "the polite driver moved to the edge: " + Show(PoliteRun.MinD) + " vs quiet " + Show(Quiet.MinD));
+	HTS_CHECK_EQ(CountHonks(PoliteRun.Events, "reply"), 0);
+	HTS_CHECK_MSG(CountHonks(HotRun.Events, "reply") >= 1, "the hothead should honk back");
+	HTS_CHECK_MSG(std::fabs(HotRun.MinD - Quiet.MinD) < 0.15, "and not give side: " + Show(HotRun.MinD) + " vs quiet " + Show(Quiet.MinD));
+	// the indicator: while the polite driver makes room he signals left (-1), whatever the size of his sideways move
+	DriveSim W(MakeRoad(6000.0, 3.6));
+	W.Personalities.push_back(Pp);
+	Driver& D = W.Add("Sedan", "Polite", 400.0, +1, 14.0);
+	W.bHasPlayer = true;
+	W.Player = FixedBody(370.0, -1.0, 4.5, 1.25, +1);
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	W.Player.VAlong = 14.0;
+	int LeftSteps = 0;
+	for (int I = 0; I < 120; ++I)
+	{
+		W.bPlayerHonking = I >= 20 && I < 26;
+		W.Step(0.05);
+		W.Player.S = D.S - 30.0;
+		if (D.Indicator < 0) ++LeftSteps;
+	}
+	HTS_CHECK_MSG(LeftSteps >= 20, "the left indicator should be on while he makes room: " + std::to_string(LeftSteps) + " steps");
+}
+
+HTS_TEST(Hill_AnOncomingDriverSlowsAndKeepsLeftWhenThePlayerHonksBeforeABlindBend)
+{
+	// Hill etiquette: a horn before a blind bend says "I am coming". The driver coming the other way, who cannot see the player yet,
+	// eases off and keeps to his edge for a few seconds (every personality: this is what the horn is for on a hill road).
+	auto Run = [](bool bHonk) -> std::pair<double, double>
+	{
+		auto Road = MakeBendRoad(300.0, 18.0, Pi * 0.6, 300.0, 2.6);
+		const double Total = Road->TheRoad.EndS;
+		DriveSim W(std::move(Road));
+		Driver& D = W.Add("Sedan", "Normal", Total - 230.0, -1, 10.0);
+		W.bHasPlayer = true;
+		W.Player = FixedBody(240.0, -1.2, 4.5, 1.25, +1);
+		W.Player.bIsPlayer = true;
+		W.Player.State = DriverState::Cruise;
+		W.Player.VAlong = 6.0;
+		double MinV = Unlimited, MaxD = -Unlimited;
+		for (int I = 0; I < 160; ++I)
+		{
+			W.bPlayerHonking = bHonk && I >= 10 && I < 30; // one long blast at t = 0.5 s
+			W.Step(0.05);
+			W.Player.S += 6.0 * 0.05;
+			if (W.Time > 1.5 && W.Time < 6.0)
+			{
+				MinV = Min(MinV, D.V);
+				MaxD = Max(MaxD, D.D); // driving -1 his edge is +d
+			}
+		}
+		return { MinV, MaxD };
+	};
+	const auto Quiet = Run(false), Honked = Run(true);
+	HTS_CHECK_MSG(Honked.first < Quiet.first - 1.5, "he slowed for the horn: " + Show(Honked.first) + " vs quiet " + Show(Quiet.first));
+	// within 80 m the close-call rule already has him on his edge whether or not he heard anything: the horn must never pull him off it
+	HTS_CHECK_MSG(Honked.second >= Quiet.second - 0.05, "and stayed on his edge: " + Show(Honked.second) + " vs quiet " + Show(Quiet.second));
+}
+
+// ---- the AI's own horn and lights ------------------------------------------------------------------------------------------------------
+
+HTS_TEST(Hill_AtNightTheBendWarningIsAHeadlightFlash)
+{
+	// Night on a hill road: the warning before a blind bend is a flash of the headlights (dipped and back), not the horn.
+	auto Run = [](bool bNight) -> std::pair<int, int>
+	{
+		DriveSim W(MakeBendRoad(500.0, 18.0, Pi * 0.6, 500.0, 2.2));
+		Personality Honker;
+		Honker.Name = "Honker";
+		Honker.HornAtBends = 1.0;
+		W.Personalities.push_back(Honker);
+		W.bNight = bNight;
+		W.Add("Hatchback", "Honker", 400.0, +1, 8.0);
+		W.Run(60.0);
+		return { CountHonks(W.Events, "bend"), CountEvents(W.Events, DriverEvent::Kind::Flash, "bend") };
+	};
+	const auto Day = Run(false), Night = Run(true);
+	HTS_CHECK_MSG(Day.first >= 1 && Day.second == 0, "by day a horn: honks " + std::to_string(Day.first) + ", flashes " + std::to_string(Day.second));
+	HTS_CHECK_MSG(Night.second >= 1 && Night.first == 0, "by night a flash: honks " + std::to_string(Night.first) + ", flashes " + std::to_string(Night.second));
+}
+
+HTS_TEST(Hill_AParkedYielderFlashesTheOncomingThroughOnce)
+{
+	// The look of giving way: the one who pulled in and stands flashes "after you" once at the vehicle he waits for, as it comes up.
+	DriveSim W(MakeRoad(800.0, 1.6, 0.06, Bays({ { 480.0, 520.0, 2.6 } })));
+	Driver& Up = W.Add("Medium truck", "Normal", 300.0, +1, 8.0);
+	Driver& Down = W.Add("Hatchback", "Normal", 640.0, -1, 8.0);
+	int Flashes = 0, FlasherId = -1;
+	bool bFlasherStood = false;
+	std::vector<int> StoodIds;
+	for (int I = 0; I < RoundToInt(120.0 / 0.05); ++I)
+	{
+		const size_t Before = W.Events.size();
+		W.Step(0.05);
+		for (Driver* D : { &Up, &Down })
+			if (std::fabs(D->V) < 0.3 && (D->State == DriverState::YieldWait || D->PlanRole == BrainRole::Wait)) StoodIds.push_back(D->Id);
+		for (size_t K = Before; K < W.Events.size(); ++K)
+			if (W.Events[K].What == DriverEvent::Kind::Flash && W.Events[K].Situation == "giveway")
+			{
+				++Flashes;
+				FlasherId = W.Events[K].AgentId;
+				for (int Id : StoodIds) bFlasherStood |= Id == FlasherId;
+			}
+	}
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(Flashes == 1, "exactly one 'after you' flash: " + std::to_string(Flashes));
+	HTS_CHECK_MSG(bFlasherStood, "and it came from the one who stood aside (id " + std::to_string(FlasherId) + ")");
+	HTS_CHECK_MSG(Up.S > 700.0 && Down.S < 100.0, "both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
+}
+
+HTS_TEST(Hill_AHeldUpDriverHonksAtASlowAIVehicleToo)
+{
+	// A driver held up behind a crawling road roller where he cannot pass leans on the horn after a while -- at an AI vehicle exactly as at
+	// the player (before: only the player was ever honked at from behind).
+	DriveSim W(MakeRoad(3000.0, 2.2)); // too narrow to overtake a roller (needs 1.7 + 2.3 + 1.2 m of usable width)
+	Personality Impatient = Hothead();
+	Impatient.Name = "Impatient";
+	Impatient.Patience = Range(6.0, 6.0);
+	W.Personalities.push_back(Impatient);
+	W.Add("Road roller", "Normal", 300.0, +1, 4.0);
+	Driver& Car = W.Add("Hatchback", "Impatient", 250.0, +1, 10.0);
+	W.Run(40.0);
+	HTS_CHECK_MSG(CountHonks(W.Events, "heldup", Car.Id) >= 1, "the held-up car should have honked at the roller");
+	HTS_CHECK(Car.State != DriverState::Overtake);
+	HTS_CHECK_EQ(W.Collisions, 0);
+}
+
+// ---- the weird driver: seeded rule-breakers --------------------------------------------------------------------------------------------
+
+namespace
+{
+	/** The standard narrow climbing road with one bay on the road's left (the uphill side's left). */
+	std::unique_ptr<TestRoad> NarrowWithBay(double BayFrom = 480.0, double BayTo = 520.0, double Length = 800.0)
+	{
+		return MakeRoad(Length, 1.6, 0.06, Bays({ { BayFrom, BayTo, 2.6 } }));
+	}
+
+	struct MeetingTrace
+	{
+		bool bUpMadeRoom = false, bDownMadeRoom = false, bPushWhy = false, bWaveWhy = false;
+		int UpHonks = 0, DownHonks = 0;
+	};
+	bool MadeRoom(const Driver& D)
+	{
+		return D.State == DriverState::YieldToSpot || D.State == DriverState::YieldWait || D.State == DriverState::Reverse || D.PlanRole == BrainRole::PullAhead ||
+			D.PlanRole == BrainRole::Reverse || D.PlanRole == BrainRole::Wait;
+	}
+	/** --set trace=1 prints both drivers and the director's reason every second. */
+	MeetingTrace RunMeeting(DriveSim& W, Driver& Up, Driver& Down, double Seconds)
+	{
+		MeetingTrace T;
+		const bool bTrace = !HtsTest::Setting("trace").empty();
+		for (int I = 0; I < RoundToInt(Seconds / 0.05); ++I)
+		{
+			W.Step(0.05);
+			T.bUpMadeRoom |= MadeRoom(Up);
+			T.bDownMadeRoom |= MadeRoom(Down);
+			for (const MeetingDirector::Meeting& M : W.Dir.Meetings())
+			{
+				T.bPushWhy |= M.Why.find("pushes") != std::string::npos;
+				T.bWaveWhy |= M.Why.find("waves") != std::string::npos;
+			}
+			if (bTrace && I % 20 == 0)
+				std::printf("    t %.0f up s %.1f d %.2f v %.1f %s/%s | down s %.1f d %.2f v %.1f %s/%s | %s\n", W.Time, Up.S, Up.D, Up.V, ToString(Up.State), ToString(Up.PlanRole), Down.S, Down.D,
+					Down.V, ToString(Down.State), ToString(Down.PlanRole), W.Dir.Meetings().empty() ? "-" : W.Dir.Meetings()[0].Why.c_str());
+		}
+		for (const DriverEvent& E : W.Events)
+		{
+			if (E.What == DriverEvent::Kind::Flash) continue;
+			if (E.AgentId == Up.Id) ++T.UpHonks;
+			if (E.AgentId == Down.Id) ++T.DownHonks;
+		}
+		return T;
+	}
+}
+
+HTS_TEST(Hill_RuleBreakersAreDrawnBySeedPersonalityAndKindAndTheDialScalesThem)
+{
+	const std::vector<VehicleType> Types = DefaultVehicleTypes();
+	const std::vector<Personality> Pers = DefaultPersonalities();
+	auto TypeNamed = [&](const char* N) -> const VehicleType& { for (const VehicleType& T : Types) if (T.Name == N) return T; return Types[0]; };
+	auto PersNamed = [&](const char* N) -> const Personality& { for (const Personality& P : Pers) if (P.Name == N) return P; return Pers[0]; };
+	auto Share = [&](const char* TypeName, const char* PersName, double Scale, Quirk* OutFirst = nullptr) -> double
+	{
+		int N = 0;
+		for (uint64_t Seed = 1; Seed <= 400; ++Seed)
+		{
+			Driver D;
+			D.Init(TypeNamed(TypeName), PersNamed(PersName), 0.0, 0.0, 1, 0.0, Seed, Scale);
+			if (D.Habit != Quirk::None) ++N;
+			if (OutFirst != nullptr && Seed == 1) *OutFirst = D.Habit;
+		}
+		return N / 400.0;
+	};
+	const double CarefulCar = Share("Hatchback", "Careful", 1.0), NormalCar = Share("Hatchback", "Normal", 1.0), RashCar = Share("Hatchback", "Rash", 1.0);
+	const double RashBus = Share("Hill bus", "Rash", 1.0), RashTruck = Share("Goods truck", "Rash", 1.0);
+	HTS_CHECK_MSG(CarefulCar == 0.0, "a careful driver has no quirk: " + Show(CarefulCar));
+	HTS_CHECK_MSG(NormalCar > 0.02 && NormalCar < 0.15, "a few normal drivers do: " + Show(NormalCar));
+	HTS_CHECK_MSG(RashCar > 0.3 && RashCar < 0.8, "rash drivers often: " + Show(RashCar));
+	HTS_CHECK_MSG(RashBus < RashCar - 0.1 && RashTruck < RashCar - 0.1, "buses and trucks less than cars: bus " + Show(RashBus) + ", truck " + Show(RashTruck) + ", car " + Show(RashCar));
+	HTS_CHECK_MSG(Share("Hatchback", "Rash", 0.0) == 0.0, "the dial at 0: everybody obeys");
+	HTS_CHECK_MSG(Share("Hatchback", "Normal", 3.0) > NormalCar * 2.0, "the dial at 3: three times as many");
+	// a truck never gets the bend-passing habit; two-wheelers do push in
+	int TruckBendPassers = 0, BikeQuirks = 0;
+	for (uint64_t Seed = 1; Seed <= 400; ++Seed)
+	{
+		Driver T, B;
+		T.Init(TypeNamed("Goods truck"), PersNamed("Rash"), 0.0, 0.0, 1, 0.0, Seed, 1.0);
+		B.Init(TypeNamed("Motorbike"), PersNamed("Rash"), 0.0, 0.0, 1, 0.0, Seed, 1.0);
+		TruckBendPassers += T.Habit == Quirk::BendPasser ? 1 : 0;
+		BikeQuirks += B.Habit != Quirk::None ? 1 : 0;
+	}
+	HTS_CHECK_EQ(TruckBendPassers, 0);
+	HTS_CHECK_MSG(BikeQuirks > 40, "two-wheelers push in too: " + std::to_string(BikeQuirks));
+	// deterministic: the same seed gives the same habit, and the habit does not move the driver's other draws
+	Driver A1, A2, A3;
+	A1.Init(TypeNamed("Hatchback"), PersNamed("Rash"), 0.0, 0.0, 1, 0.0, 77, 1.0);
+	A2.Init(TypeNamed("Hatchback"), PersNamed("Rash"), 0.0, 0.0, 1, 0.0, 77, 1.0);
+	A3.Init(TypeNamed("Hatchback"), PersNamed("Rash"), 0.0, 0.0, 1, 0.0, 77, 0.0);
+	HTS_CHECK(A1.Habit == A2.Habit);
+	HTS_CHECK_MSG(A1.CruiseSpeed() == A3.CruiseSpeed() && A1.Acceleration() == A3.Acceleration(), "the other draws are the same with and without the habit");
+	int Differ = 0;
+	for (uint64_t Seed = 1; Seed <= 100; ++Seed)
+	{
+		Driver X, Y;
+		X.Init(TypeNamed("Hatchback"), PersNamed("Rash"), 0.0, 0.0, 1, 0.0, Seed, 1.0);
+		Y.Init(TypeNamed("Hatchback"), PersNamed("Rash"), 0.0, 0.0, 1, 0.0, Seed + 1000, 1.0);
+		Differ += X.Habit != Y.Habit ? 1 : 0;
+	}
+	HTS_CHECK_MSG(Differ > 20, "another seed gives other habits: " + std::to_string(Differ) + " of 100 differ");
+	HTS_CHECK(std::string(A1.HabitWhy()).empty() == (A1.Habit == Quirk::None));
+}
+
+HTS_TEST(Hill_ADriverWhoDoesNotGiveWayPushesThroughAndTheOtherMakesRoom)
+{
+	// The downhill car should give way by law; this one does not: he leans on the horn and comes on, and the uphill driver (who has the right
+	// of way) makes room. Legible: the director's reason says he pushes, the horn says it, nobody touches.
+	DriveSim W(NarrowWithBay());
+	Driver& Up = W.Add("Sedan", "Normal", 300.0, +1, 8.0);
+	Driver& Down = W.Add("Hatchback", "Normal", 640.0, -1, 8.0);
+	Down.Habit = Quirk::NoYield;
+	const MeetingTrace T = RunMeeting(W, Up, Down, 150.0);
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(!T.bDownMadeRoom, "the pusher never made room");
+	HTS_CHECK_MSG(T.bUpMadeRoom, "the uphill driver made room for him");
+	HTS_CHECK_MSG(T.bPushWhy, "the director says why");
+	HTS_CHECK_MSG(T.DownHonks >= 1, "the pusher honked");
+	HTS_CHECK_MSG(Up.S > 700.0 && Down.S < 100.0, "both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
+	// the same meeting with no habit: the law holds, the downhill car makes room
+	DriveSim W2(NarrowWithBay());
+	Driver& Up2 = W2.Add("Sedan", "Normal", 300.0, +1, 8.0);
+	Driver& Down2 = W2.Add("Hatchback", "Normal", 640.0, -1, 8.0);
+	const MeetingTrace T2 = RunMeeting(W2, Up2, Down2, 150.0);
+	HTS_CHECK_EQ(W2.Collisions, 0);
+	HTS_CHECK_MSG(T2.bDownMadeRoom && !T2.bUpMadeRoom, "by the law the downhill car makes room");
+	HTS_CHECK(!T2.bPushWhy);
+}
+
+HTS_TEST(Hill_TwoPushersFallBackToTheLawAndNeverLock)
+{
+	DriveSim W(NarrowWithBay());
+	Driver& Up = W.Add("Sedan", "Normal", 300.0, +1, 8.0);
+	Driver& Down = W.Add("Hatchback", "Normal", 640.0, -1, 8.0);
+	Up.Habit = Quirk::NoYield;
+	Down.Habit = Quirk::NoYield;
+	const MeetingTrace T = RunMeeting(W, Up, Down, 150.0);
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(T.bDownMadeRoom && !T.bUpMadeRoom, "two pushers: the law decides, the downhill one makes room");
+	HTS_CHECK_MSG(Up.S > 700.0 && Down.S < 100.0, "both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
+}
+
+HTS_TEST(Hill_APusherAgainstAStoppedPlayerLeansOnTheHornThenMakesRoomHimself)
+{
+	// Break test: the weird driver meets the player's truck standing in the road and the player does not move. He honks, waits, and in the
+	// end backs up to the bay behind him; he never touches the truck.
+	DriveSim W(MakeRoad(900.0, 1.6, 0.06, Bays({ { 740.0, 780.0, 2.6 } })));
+	W.bHasPlayer = true;
+	W.Player = FixedBody(500.0, -0.4, 4.5, 1.25, +1);
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	Driver& Down = W.Add("Hatchback", "Normal", 700.0, -1, 8.0);
+	Down.Habit = Quirk::NoYield;
+	bool bReversed = false;
+	double MinGap = Unlimited;
+	int Honks = 0;
+	for (int I = 0; I < RoundToInt(150.0 / 0.05); ++I)
+	{
+		W.Step(0.05);
+		bReversed |= Down.State == DriverState::Reverse || Down.PlanRole == BrainRole::Reverse;
+		MinGap = Min(MinGap, (Down.S - Down.HalfLen()) - (W.Player.S + W.Player.HalfLen));
+	}
+	for (const DriverEvent& E : W.Events) Honks += E.What != DriverEvent::Kind::Flash && E.AgentId == Down.Id ? 1 : 0;
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(MinGap > 0.3, "never into the truck: closest " + Show(MinGap));
+	HTS_CHECK_MSG(Honks >= 1, "he honked at the player");
+	HTS_CHECK_MSG(bReversed, "and in the end made room himself");
+}
+
+HTS_TEST(Hill_ATailgaterSitsCloserAndHonksSooner)
+{
+	auto Run = [](Quirk Habit) -> std::pair<double, double>
+	{
+		// a wide road with 40 m of sight: nobody passes the roller, everybody sits behind it at his own gap
+		RoadSamples S;
+		S.Spacing = 2.0;
+		for (int I = 0; I <= 2000; ++I)
+		{
+			S.Points.push_back(Vec3(I * 2.0, 0.0, 0.0));
+			S.LaneHalfWidth.push_back(3.6);
+			S.SightFwd.push_back(40.0);
+			S.SightBack.push_back(40.0);
+		}
+		DriveSim W(std::make_unique<TestRoad>(std::move(S), PassingPlacesConfig()));
+		Driver& Truck = W.Add("Road roller", "Normal", 300.0, +1, 4.5);
+		Driver& Car = W.Add("Hatchback", "Normal", 240.0, +1, 10.0);
+		Car.Habit = Habit;
+		double FirstHonk = -1.0;
+		for (int I = 0; I < RoundToInt(60.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			if (FirstHonk < 0.0 && CountHonks(W.Events, "heldup", Car.Id) > 0) FirstHonk = W.Time;
+		}
+		const double Gap = Truck.S - Truck.HalfLen() - (Car.S + Car.HalfLen());
+		HTS_CHECK_EQ(W.Collisions, 0);
+		return { Gap, FirstHonk };
+	};
+	const auto Normal = Run(Quirk::None), Tail = Run(Quirk::Tailgater);
+	HTS_CHECK_MSG(Tail.first < Normal.first - 3.0, "the tailgater sits closer: " + Show(Tail.first) + " m vs " + Show(Normal.first));
+	HTS_CHECK_MSG(Tail.first > 1.0, "but not inside the truck: " + Show(Tail.first));
+	HTS_CHECK_MSG(Tail.second > 0.0 && (Normal.second < 0.0 || Tail.second < Normal.second - 2.0), "and honks sooner: " + Show(Tail.second) + " s vs " + Show(Normal.second));
+}
+
+HTS_TEST(Hill_ABendPasserOvertakesWithLittleSightButStillAbortsForACarThatAppears)
+{
+	// the 40 m sight road on which Driver_DoesNotOvertakeOnANarrowRoadOrWithoutSight proves a rash driver does not pass, at 6.1 m (just above the
+	// single-lane limit): wide enough to pass the roller, not wide enough for three abreast (on a 7.2 m road the oncoming car simply moves to
+	// its edge and all three get by, which is what the first draft of this test showed: no abort, no contact, a real hill scene)
+	auto LowSightRoad = []()
+	{
+		RoadSamples S;
+		S.Spacing = 2.0;
+		for (int I = 0; I <= 2500; ++I)
+		{
+			S.Points.push_back(Vec3(I * 2.0, 0.0, 0.0));
+			S.LaneHalfWidth.push_back(3.05);
+			S.SightFwd.push_back(40.0);
+			S.SightBack.push_back(40.0);
+		}
+		return std::make_unique<TestRoad>(std::move(S), PassingPlacesConfig());
+	};
+	DriveSim W(LowSightRoad());
+	W.Add("Road roller", "Normal", 400.0, +1, 4.5);
+	Driver& Rash = W.Add("Hatchback", "Rash", 250.0, +1, 12.0);
+	Rash.Habit = Quirk::BendPasser;
+	bool bOvertook = false, bAdded = false;
+	double AddedAt = -1.0, GaveUpAt = -1.0;
+	for (int I = 0; I < 3600 && (!bAdded || W.Time < 100.0); ++I)
+	{
+		W.Step(0.05);
+		if (Rash.State == DriverState::Overtake && !bAdded)
+		{
+			bOvertook = true;
+			// a car comes round the bend he could not see past, 60 m ahead, at 12 m/s
+			W.Add("Sedan", "Normal", Rash.S + 60.0, -1, 12.0);
+			bAdded = true;
+			AddedAt = W.Time;
+		}
+		if (bAdded && GaveUpAt < 0.0 && !Rash.IsOvertaking()) GaveUpAt = W.Time;
+		if (bAdded && !HtsTest::Setting("trace").empty() && I % 5 == 0)
+			std::printf("    t %.2f rash s %.1f d %.2f v %.1f %s ovt %d | car s %.1f d %.2f v %.1f %s\n", W.Time, Rash.S, Rash.D, Rash.V, ToString(Rash.State), Rash.IsOvertaking() ? 1 : 0,
+				W.Drivers.back()->S, W.Drivers.back()->D, W.Drivers.back()->V, ToString(W.Drivers.back()->State));
+	}
+	HTS_CHECK_MSG(bOvertook, "the bend passer went for it where a rash driver by the book does not");
+	HTS_CHECK_MSG(GaveUpAt > 0.0 && GaveUpAt - AddedAt < 2.0, "and gave it up as soon as the car appeared: at " + Show(GaveUpAt) + ", the car came at " + Show(AddedAt));
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(W.MinGap > 0.3, "closest approach " + Show(W.MinGap));
+}
+
+// ---- courtesy: the small vehicle waves the big one through -------------------------------------------------------------------------------
+
+HTS_TEST(Hill_ACourteousCarWavesADownhillBusThroughEvenWithTheLawOnItsSide)
+{
+	// Practice on top of the law (HILL_TRAFFIC_BEHAVIOUR.md row 3): a car meeting a loaded bus often pulls over whichever way it is going. The car
+	// is climbing, so by law the bus should stop; a courteous driver pulls into the bay and waves it through, and the director says so.
+	auto Run = [](bool bDefers) -> MeetingTrace
+	{
+		DriveSim W(NarrowWithBay());
+		Driver& Up = W.Add("Hatchback", "Careful", 300.0, +1, 8.0);
+		Driver& Down = W.Add("Hill bus", "Normal", 640.0, -1, 8.0);
+		Up.bDefersToBig = bDefers;
+		Down.bDefersToBig = false;
+		const MeetingTrace T = RunMeeting(W, Up, Down, 150.0);
+		HTS_CHECK_EQ(W.Collisions, 0);
+		HTS_CHECK_MSG(Up.S > 700.0 && Down.S < 100.0, "both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
+		return T;
+	};
+	const MeetingTrace Courteous = Run(true), ByTheBook = Run(false);
+	HTS_CHECK_MSG(Courteous.bUpMadeRoom && !Courteous.bDownMadeRoom, "the courteous car made room for the bus");
+	HTS_CHECK_MSG(Courteous.bWaveWhy, "and the director says he waves it through");
+	HTS_CHECK_MSG(ByTheBook.bDownMadeRoom && !ByTheBook.bUpMadeRoom, "by the book the bus makes room");
+	HTS_CHECK(!ByTheBook.bWaveWhy);
+}
+
+HTS_TEST(Hill_DeferenceIsDrawnFromCourtesyAndNeverForAHeavyVehicle)
+{
+	const std::vector<VehicleType> Types = DefaultVehicleTypes();
+	const std::vector<Personality> Pers = DefaultPersonalities();
+	auto TypeNamed = [&](const char* N) -> const VehicleType& { for (const VehicleType& T : Types) if (T.Name == N) return T; return Types[0]; };
+	auto PersNamed = [&](const char* N) -> const Personality& { for (const Personality& P : Pers) if (P.Name == N) return P; return Pers[0]; };
+	auto Share = [&](const char* TypeName, const char* PersName) -> double
+	{
+		int N = 0;
+		for (uint64_t Seed = 1; Seed <= 400; ++Seed)
+		{
+			Driver D;
+			D.Init(TypeNamed(TypeName), PersNamed(PersName), 0.0, 0.0, 1, 0.0, Seed);
+			N += D.bDefersToBig ? 1 : 0;
+		}
+		return N / 400.0;
+	};
+	const double Careful = Share("Hatchback", "Careful"), Rash = Share("Hatchback", "Rash"), Truck = Share("Goods truck", "Careful"), Bike = Share("Scooter", "Careful");
+	HTS_CHECK_MSG(Careful > 0.8, "careful car drivers nearly always: " + Show(Careful));
+	HTS_CHECK_MSG(Rash < 0.35 && Rash > 0.05, "rash ones rarely: " + Show(Rash));
+	HTS_CHECK_MSG(Truck == 0.0, "a truck never defers (it is the big vehicle): " + Show(Truck));
+	HTS_CHECK_MSG(Bike > 0.8, "a scooter does: " + Show(Bike));
+	// the uphill single-driver rule follows the same trait
+	auto Road = MakeRoad(500.0, 1.6, 0.08);
+	DriveSim W(std::move(Road));
+	Driver& Car = W.Add("Hatchback", "Careful", 250.0, +1, 8.0);
+	Driver& Bus = W.Add("Hill bus", "Normal", 250.0, -1, 8.0);
+	DriverEnv Env;
+	Env.TheRoad = &W.MainRoad().TheRoad;
+	Car.bDefersToBig = true;
+	HTS_CHECK_MSG(Car.ShouldYield(Env, *Env.TheRoad, Bus.ToBody()), "a courteous climbing car gives way to the bus");
+	Car.bDefersToBig = false;
+	HTS_CHECK_MSG(!Car.ShouldYield(Env, *Env.TheRoad, Bus.ToBody()), "one by the book does not");
+	HTS_CHECK_MSG(Bus.ShouldYield(Env, *Env.TheRoad, Car.ToBody()), "the bus coming down gives way by law");
+}
+
+// ---- the player's headlight flash at a meeting -------------------------------------------------------------------------------------------
+
+HTS_TEST(Hill_ACourteousDriverYieldsAtOnceWhenThePlayerFlashesAtAMeeting)
+{
+	// "I am coming through": the player's truck, coming down, flashes at the climbing AI car. By the book the AI has the right of way and holds
+	// (it gives in to the player only after 8 s of stand-off); a flash is a claim nobody but a pusher argues with: he pulls into the bay at once.
+	// The AI driver here is one who does NOT wave big vehicles through of his own accord (that courtesy is tested on its own above).
+	auto Run = [](bool bFlash) -> std::pair<double, bool>
+	{
+		DriveSim W(NarrowWithBay());
+		Driver& Up = W.Add("Sedan", "Normal", 300.0, +1, 8.0);
+		Up.bDefersToBig = false;
+		W.bHasPlayer = true;
+		W.Player = FixedBody(640.0, 0.4, 4.5, 1.25, -1);
+		W.Player.bIsPlayer = true;
+		W.Player.State = DriverState::Cruise;
+		W.Player.VAlong = -8.0;
+		double MadeRoomAt = -1.0, MeetingAt = -1.0;
+		bool bWhy = false;
+		for (int I = 0; I < RoundToInt(60.0 / 0.05); ++I)
+		{
+			const bool bMeeting = !W.Dir.Meetings().empty();
+			if (bMeeting && MeetingAt < 0.0) MeetingAt = W.Time;
+			W.bPlayerHeadlightFlash = bFlash && MeetingAt > 0.0 && W.Time < MeetingAt + 0.1; // one short flash as the meeting starts
+			W.Step(0.05);
+			// he drives on until 30 m short of the car and stands there, flashing or not: he will not back up
+			W.Player.S = Max(W.Player.S - 8.0 * 0.05, Up.S + Up.HalfLen() + W.Player.HalfLen + 30.0);
+			W.Player.VAlong = W.Player.S > Up.S + Up.HalfLen() + W.Player.HalfLen + 30.5 ? -8.0 : 0.0;
+			if (MadeRoomAt < 0.0 && MadeRoom(Up)) MadeRoomAt = W.Time;
+			for (const MeetingDirector::Meeting& M : W.Dir.Meetings()) bWhy |= M.Why.find("flash") != std::string::npos;
+		}
+		HTS_CHECK_EQ(W.Collisions, 0);
+		HTS_CHECK_MSG(MeetingAt > 0.0, "a meeting started");
+		return { MadeRoomAt - MeetingAt, bWhy };
+	};
+	const auto Flashed = Run(true), Quiet = Run(false);
+	HTS_CHECK_MSG(Flashed.first >= 0.0 && Flashed.first < 3.0, "with the flash he made room at once: " + Show(Flashed.first) + " s after the meeting began");
+	HTS_CHECK_MSG(Flashed.second, "and the director says it was the flash");
+	HTS_CHECK_MSG(Quiet.first < 0.0 || Quiet.first > 6.0, "without it he held his right of way for a while: " + Show(Quiet.first) + " s");
+}
+
+// ---- the single-lane narrows: wait at the entry ------------------------------------------------------------------------------------------
+
+namespace
+{
+	/** A 6.4 m road with a 3 m single-lane stretch (a bridge, a cut) from From to To. */
+	std::unique_ptr<TestRoad> RoadWithNarrows(double From, double To, double Length = 1000.0)
+	{
+		return MakeRoadFn(Length, [=](double S) { return S >= From && S <= To ? 1.5 : 3.2; });
+	}
+}
+
+HTS_TEST(Hill_NobodyEntersASingleLaneBridgeWhileTheOtherIsComingThroughIt)
+{
+	// A 200 m single-lane bridge, longer than the meeting director's horizon (120 m): without the entry rule both drive on and meet in the middle,
+	// and one has to back out. With it the one further from his entry waits at the mouth, the other comes through, nobody reverses.
+	DriveSim W(RoadWithNarrows(400.0, 600.0));
+	Driver& A = W.Add("Sedan", "Normal", 250.0, +1, 10.0);  // 150 m to its entry
+	Driver& B = W.Add("Hatchback", "Normal", 770.0, -1, 10.0); // 170 m to its entry: B waits
+	bool bReversed = false, bBothInside = false;
+	double BWaitedAt = -1.0;
+	for (int I = 0; I < RoundToInt(120.0 / 0.05); ++I)
+	{
+		W.Step(0.05);
+		bReversed |= A.State == DriverState::Reverse || B.State == DriverState::Reverse || A.PlanRole == BrainRole::Reverse || B.PlanRole == BrainRole::Reverse;
+		const bool bAIn = A.S + A.HalfLen() > 400.0 && A.S - A.HalfLen() < 600.0, bBIn = B.S + B.HalfLen() > 400.0 && B.S - B.HalfLen() < 600.0;
+		bBothInside |= bAIn && bBIn;
+		if (BWaitedAt < 0.0 && B.State == DriverState::WaitAtBend && B.V < 0.3) BWaitedAt = B.S;
+	}
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(!bBothInside, "never both on the bridge at once");
+	HTS_CHECK_MSG(!bReversed, "nobody had to back out");
+	HTS_CHECK_MSG(BWaitedAt > 600.0 && BWaitedAt < 620.0, "B stood at the mouth of the bridge: s " + Show(BWaitedAt));
+	HTS_CHECK_MSG(A.S > 900.0 && B.S < 100.0, "both got through: A " + Show(A.S) + ", B " + Show(B.S));
+}
+
+HTS_TEST(Hill_TheOneAlreadyOnTheBridgeGoesFirstAndATieGoesToTheClimber)
+{
+	// already inside beats nearer: B is 120 m from its entry, A has just entered
+	{
+		DriveSim W(RoadWithNarrows(400.0, 600.0));
+		Driver& A = W.Add("Sedan", "Normal", 405.0, +1, 8.0);
+		Driver& B = W.Add("Hatchback", "Normal", 720.0, -1, 10.0);
+		bool bBothInside = false;
+		for (int I = 0; I < RoundToInt(90.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			bBothInside |= B.S - B.HalfLen() < 600.0 && B.S + B.HalfLen() > 400.0 && A.S - A.HalfLen() < 600.0 && A.S + A.HalfLen() > 400.0;
+		}
+		HTS_CHECK_EQ(W.Collisions, 0);
+		HTS_CHECK_MSG(!bBothInside, "B waited for A, who was already on the bridge");
+		HTS_CHECK_MSG(A.S > 800.0 && B.S < 200.0, "both got through: A " + Show(A.S) + ", B " + Show(B.S));
+	}
+	// a tie on a climb: the one coming down waits
+	{
+		DriveSim W(MakeRoadFn(1000.0, [](double S) { return S >= 400.0 && S <= 600.0 ? 1.5 : 3.2; }, 0.07));
+		Driver& Up = W.Add("Sedan", "Normal", 250.0, +1, 10.0);
+		Driver& Down = W.Add("Sedan", "Normal", 750.0, -1, 10.0);
+		bool bBothInside = false, bUpWaited = false;
+		const bool bTrace = !HtsTest::Setting("trace").empty();
+		for (int I = 0; I < RoundToInt(120.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			bBothInside |= Up.S + Up.HalfLen() > 400.0 && Up.S - Up.HalfLen() < 600.0 && Down.S - Down.HalfLen() < 600.0 && Down.S + Down.HalfLen() > 400.0;
+			bUpWaited |= Up.State == DriverState::WaitAtBend && Up.V < 0.3 && Up.S < 400.0;
+			if (bTrace && I % 20 == 0)
+				std::printf("    t %.0f up s %.1f v %.1f %s/%s | down s %.1f v %.1f %s/%s\n", W.Time, Up.S, Up.V, ToString(Up.State), ToString(Up.PlanRole), Down.S, Down.V, ToString(Down.State),
+					ToString(Down.PlanRole));
+		}
+		HTS_CHECK_EQ(W.Collisions, 0);
+		HTS_CHECK_MSG(!bBothInside, "never both on the stretch");
+		HTS_CHECK_MSG(!bUpWaited, "the climber did not wait at a tie");
+		HTS_CHECK_MSG(Up.S > 900.0 && Down.S < 100.0, "both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
+	}
+}
+
+HTS_TEST(Hill_ManyCarsAtOneBridgeDrainWithoutContact)
+{
+	// Break test: three each way at a 200 m bridge. Columns form at both mouths; nobody touches, nobody reverses, everybody gets through.
+	DriveSim W(RoadWithNarrows(400.0, 600.0, 1200.0));
+	std::vector<Driver*> Ups, Downs;
+	for (int K = 0; K < 3; ++K)
+	{
+		Ups.push_back(&W.Add(K == 1 ? "Medium truck" : "Sedan", "Normal", 250.0 - K * 25.0, +1, 9.0));
+		Downs.push_back(&W.Add(K == 2 ? "Hill bus" : "Hatchback", "Normal", 780.0 + K * 25.0, -1, 9.0));
+	}
+	bool bReversed = false, bBothInside = false;
+	for (int I = 0; I < RoundToInt(240.0 / 0.05); ++I)
+	{
+		W.Step(0.05);
+		bool bUpIn = false, bDownIn = false;
+		for (Driver* D : Ups)
+		{
+			bReversed |= D->State == DriverState::Reverse;
+			bUpIn |= D->S + D->HalfLen() > 400.0 && D->S - D->HalfLen() < 600.0;
+		}
+		for (Driver* D : Downs)
+		{
+			bReversed |= D->State == DriverState::Reverse;
+			bDownIn |= D->S + D->HalfLen() > 400.0 && D->S - D->HalfLen() < 600.0;
+		}
+		bBothInside |= bUpIn && bDownIn;
+	}
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(W.MinGap > 0.3, "closest approach " + Show(W.MinGap));
+	HTS_CHECK_MSG(!bBothInside, "never traffic both ways on the bridge");
+	HTS_CHECK_MSG(!bReversed, "nobody had to back out");
+	for (Driver* D : Ups) HTS_CHECK_MSG(D->S > 1000.0, "an up car got through: s " + Show(D->S));
+	for (Driver* D : Downs) HTS_CHECK_MSG(D->S < 200.0, "a down car got through: s " + Show(D->S));
+}

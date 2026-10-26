@@ -48,6 +48,9 @@ namespace Hts
 		int Dir = 1;        // +1 with the road, -1 against it
 		double HalfLen = 0.0, HalfWidth = 0.0;
 		bool bIsPlayer = false, bHeavy = false, bTwoWheeler = false, bVisible = false, bWaitingForOther = false;
+		bool bPushy = false;       // a driver who does not give way (Quirk::NoYield): he takes the road, the other column makes room
+		bool bDefersToBig = false; // a courteous driver of a small vehicle: waves a bus, truck or the player's truck through even with the law on his side
+		bool bFlashing = false;    // the player, flashing his headlights at the meeting ("I am coming through"): a courteous AI lead yields at once
 
 		double Width() const { return HalfWidth * 2.0; }
 		/** Position along my own direction (ahead = larger). */
@@ -177,13 +180,16 @@ namespace Hts
 			double Extra, const std::unordered_map<int, double>& Existing, int Stage, double& OutCost, std::unordered_map<int, double>& Result, std::string& OutWhy) const;
 		bool FindBehind(const PassingPlaces& PP, const Participant& P, double BehindS, double HlOther, double Need, double MaxRev, double& OutSpot) const;
 		static double PlayerTuck(const Participant& P) { return P.HalfWidth - P.Dir * P.D; }
-		int Priority(const Participant& A, const Participant& B, const Road& TheRoad) const;
+		/** 0 = column A has right of way, 1 = B; OutWhy (optional) says why, with the letter of the side it is about ("B pushes through ...", "A waves ...");
+		 *  OutReason (optional): 0 the law, 1 a pusher takes it, 2 a courteous driver waves the other through. */
+		int Priority(const Participant& A, const Participant& B, const Road& TheRoad, std::string* OutWhy = nullptr, int* OutReason = nullptr) const;
 		static void CopyTargets(const std::unordered_map<int, double>& From, std::unordered_map<int, double>& To);
 
 		std::unordered_map<int, Plan> PlanMap;
 		std::vector<Meeting> MeetingList;
 		int ResolvedCount = 0, SwapCount = 0, RespawnCount = 0, PhaseCount = 0, Skipped = 0;
 		int NextId = 1;
+		double PlayerFlashAt = -1.0e9; // when the player last flashed his headlights (Participant::bFlashing is an edge; a flash counts for a few seconds)
 
 		// scratch
 		std::map<int, std::vector<Participant>> ByRoad;

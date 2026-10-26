@@ -28,6 +28,8 @@ namespace Hts
 		JunctionParams Junction;
 		/** The meeting director's parameters (narrow-road meetings, stand-offs). */
 		MeetingParams Director;
+		/** The producer's dial for the share of weird drivers (Quirk: does not give way, tailgates, passes on bends): 1 = the personalities' own shares, 0 = everybody obeys. */
+		double RuleBreakerScale = 1.0;
 		/** Metres before the end of its road at which a vehicle picks the way through the next junction. */
 		double RouteLookAhead = 150.0;
 		/** How far beyond the end of its road a driver sees the vehicle ahead, metres. */

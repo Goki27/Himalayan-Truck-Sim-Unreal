@@ -97,6 +97,7 @@ namespace Hts
 			{
 				PlayerAll = P;
 				bHasPlayerAll = true;
+				if (P.bFlashing) PlayerFlashAt = Time;
 			}
 			ById[P.Id] = P;
 			ByRoad[P.Road].push_back(P);
@@ -532,7 +533,9 @@ namespace Hts
 	{
 		M.bFits = false;
 		const double MaxRev = M.Stage >= 3 ? Params.MaxReverse * 5.0 : M.Stage >= 2 ? Params.MaxReverse * 2.0 : Params.MaxReverse; // a real stand-off: someone backs up however far
-		const int Prio = Priority(A, B, PP.GetRoad());
+		std::string PrioWhy;
+		int PrioReason = 0;
+		const int Prio = Priority(A, B, PP.GetRoad(), Params.bExplain ? &PrioWhy : nullptr, &PrioReason);
 		const double Extra = Clear + 2.0 * Margin;
 		double Dummy = 0.0;
 		std::string DummyWhy;
@@ -589,7 +592,9 @@ namespace Hts
 						if (Params.bExplain) Reasons += Fmt("%s%s: %s; ", Y == 0 ? "A" : "B", bBack ? "-back" : "-ahead", Why.c_str());
 						continue;
 					}
-					if (Y == Prio) Cost = Cost * Params.PriorityCost + Params.TieBand;
+					// the side with right of way moves only when it is much cheaper; a pusher's side almost never (he does not stop for a bay either), and
+					// the side a courteous driver waves through as rarely (he volunteers whenever he can; only when he cannot does the big one stop)
+					if (Y == Prio) Cost = Cost * Params.PriorityCost * (PrioReason != 0 ? 4.0 : 1.0) + Params.TieBand;
 					if (Col[0].bHeavy && PP.GetRoad().Grade(Col[0].S, Col[0].Dir) > 0.02) Cost *= 1.5; // a loaded truck hates stopping on a climb
 					if (Col[0].bIsPlayer) Cost *= Params.PlayerCost;
 					if (M.bSwapWanted && Y == M.Yielding) Cost += 1000.0; // we are swapping away from this side
@@ -601,11 +606,20 @@ namespace Hts
 						CopyTargets(TmpTargets, BestTargets);
 					}
 				}
-			// the column with right of way does not give in to the PLAYER at once: it holds and honks first (stage 2 = 8 s)
+			// the column with right of way does not give in to the PLAYER at once: it holds and honks first (stage 2 = 8 s) -- unless he flashed his
+			// headlights ("I am coming through"): a claim nobody but a pusher argues with, the lead lets him through at once
+			const bool bPlayerFlashed = Time - PlayerFlashAt < 3.0;
 			if (BestY == Prio && BestY >= 0 && (BestY == 0 ? B : A).bIsPlayer && M.Stage < 2)
 			{
-				BestY = -1;
-				if (Params.bExplain) Reasons += "priority side waits for the player; ";
+				if (bPlayerFlashed && !(BestY == 0 ? A : B).bPushy)
+				{
+					if (Params.bExplain) PrioWhy = Fmt("%s lets the player through: he flashed", BestY == 0 ? "A" : "B");
+				}
+				else
+				{
+					BestY = -1;
+					if (Params.bExplain) Reasons += "priority side waits for the player; ";
+				}
 			}
 			if (BestY >= 0)
 			{
@@ -617,7 +631,7 @@ namespace Hts
 				M.Yielding = BestY;
 				M.bBackward = bBestBack;
 				CopyTargets(BestTargets, M.Targets);
-				if (Params.bExplain) M.Why = Fmt("%s %s (cost %.0f, %s has right of way)", BestY == 0 ? "A" : "B", bBestBack ? "reverses" : "pulls ahead", BestCost, Prio == 0 ? "A" : "B");
+				if (Params.bExplain) M.Why = Fmt("%s %s (cost %.0f, %s)", BestY == 0 ? "A" : "B", bBestBack ? "reverses" : "pulls ahead", BestCost, PrioWhy.c_str());
 			}
 			else
 			{
@@ -710,7 +724,7 @@ namespace Hts
 			Pl.Clearance = Clear;
 				Pl.Stage = M.Stage;
 			Pl.Meeting = M.Id;
-			Pl.bHonk = M.Stage >= 1 && K == 0 && !P.bIsPlayer && !bSettled;
+			Pl.bHonk = (M.Stage >= 1 || P.bPushy) && K == 0 && !P.bIsPlayer && !bSettled; // a pusher leans on the horn from the start
 			Pl.Why = M.Why;
 			PlanMap[P.Id] = std::move(Pl);
 			if (K == 0) Metric -= P.U(); // progress = yielders nearing their spots, or the passing lead moving on
@@ -765,7 +779,7 @@ namespace Hts
 				Pl.Clearance = Clear;
 				Pl.Stage = M.Stage;
 				Pl.Meeting = M.Id;
-				Pl.bHonk = M.Stage >= 1 && K == 0 && !P.bIsPlayer;
+				Pl.bHonk = (M.Stage >= 1 || P.bPushy) && K == 0 && !P.bIsPlayer;
 				Pl.Why = M.Why;
 				double Spot = NoValue;
 				if (P.bIsPlayer && K == 0 && M.Stage >= 1 && FindBehind(PP, P, NoValue, Other.HalfLen, 2.0 * Other.HalfWidth + P.Width() + Params.Clearance + 2.0 * Margin, Params.MaxReverse, Spot))
@@ -980,14 +994,33 @@ namespace Hts
 		return false;
 	}
 
-	/** 0 = column A has right of way, 1 = B: the climbing side, else the bigger vehicle, else the one driving with the road. */
-	int MeetingDirector::Priority(const Participant& A, const Participant& B, const Road& TheRoad) const
+	/** 0 = column A has right of way, 1 = B: a driver who does not give way takes it (what happens on the road: the other one makes room), else
+	 *  the climbing side, else the bigger vehicle, else the one driving with the road. */
+	int MeetingDirector::Priority(const Participant& A, const Participant& B, const Road& TheRoad, std::string* OutWhy, int* OutReason) const
 	{
+		if (OutReason != nullptr) *OutReason = 0;
+		if (A.bPushy != B.bPushy)
+		{
+			if (OutWhy != nullptr) *OutWhy = Fmt("%s pushes through: a driver who does not give way", A.bPushy ? "A" : "B");
+			if (OutReason != nullptr) *OutReason = 1;
+			return A.bPushy ? 0 : 1;
+		}
+		int Law = 0;
 		const double G = (TheRoad.Grade(A.S, A.Dir) - TheRoad.Grade(B.S, B.Dir)) * 0.5; // + = A climbs
-		if (Params.bUphillRightOfWay && std::fabs(G) > 0.015) return G > 0.0 ? 0 : 1;
 		const double Fa = A.HalfLen * A.HalfWidth, Fb = B.HalfLen * B.HalfWidth;
-		if (std::fabs(Fa - Fb) > 0.25) return Fa > Fb ? 0 : 1;
-		return 0;
+		if (Params.bUphillRightOfWay && std::fabs(G) > 0.015) Law = G > 0.0 ? 0 : 1;
+		else if (std::fabs(Fa - Fb) > 0.25) Law = Fa > Fb ? 0 : 1;
+		// practice on top of the law: a courteous driver of a small vehicle waves a bus, truck or the player's truck through whichever way it goes
+		const Participant& Lead = Law == 0 ? A : B;
+		const Participant& Other = Law == 0 ? B : A;
+		if (Lead.bDefersToBig && !Lead.bHeavy && (Other.bHeavy || Other.bIsPlayer))
+		{
+			if (OutWhy != nullptr) *OutWhy = Fmt("%s waves the bigger vehicle through", Law == 0 ? "A" : "B");
+			if (OutReason != nullptr) *OutReason = 2;
+			return 1 - Law;
+		}
+		if (OutWhy != nullptr) *OutWhy = Fmt("%s has right of way", Law == 0 ? "A" : "B");
+		return Law;
 	}
 
 	std::string MeetingDirector::Stats() const

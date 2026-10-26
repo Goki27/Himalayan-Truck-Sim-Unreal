@@ -39,6 +39,8 @@ namespace HtsTestUtil
 		int NextId = 1;
 		std::function<bool(bool)> HornSlot;
 		bool bDebug = false;
+		/** The rule-breaker dial (WorldParams::RuleBreakerScale): 0 here, so every driver of a scenario is by the book unless the test gives him a Habit itself. */
+		double QuirkScale = 0.0;
 
 		explicit DriveSim(std::unique_ptr<TestRoad> Main) { Roads.push_back(std::move(Main)); }
 		int AddRoad(std::unique_ptr<TestRoad> R)
@@ -71,7 +73,7 @@ namespace HtsTestUtil
 			const double D = IsNaN(D0) ? -Dir0 * Min(Hw * 0.5, Hw - HalfW - 0.15) : D0;
 			Dr->Id = NextId++;
 			Dr->RoadId = RoadId;
-			Dr->Init(*T, *P, S, D, Dir0, V0, Seed != 0 ? Seed : 1000 + static_cast<uint64_t>(Dr->Id));
+			Dr->Init(*T, *P, S, D, Dir0, V0, Seed != 0 ? Seed : 1000 + static_cast<uint64_t>(Dr->Id), QuirkScale);
 			Drivers.push_back(std::move(Dr));
 			return *Drivers.back();
 		}
@@ -114,8 +116,9 @@ namespace HtsTestUtil
 					P.HalfLen = Player.HalfLen;
 					P.HalfWidth = Player.HalfWidth;
 					P.bIsPlayer = true;
-					P.bHeavy = true;
+					P.bHeavy = Player.HalfLen > 3.0;
 					P.bVisible = true;
+					P.bFlashing = bPlayerHeadlightFlash;
 					Parts.push_back(P);
 				}
 				Dir.Step(Parts, [this](int R) -> const PassingPlaces* { return R >= 0 && R < static_cast<int>(Roads.size()) ? &Roads[static_cast<size_t>(R)]->Places : nullptr; }, Time);

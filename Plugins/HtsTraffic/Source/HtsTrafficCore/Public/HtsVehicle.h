@@ -46,10 +46,23 @@ namespace Hts
 		double Pick(Rng& R) const { return Lerp(Lo, Hi, R.NextDouble()); }
 	};
 
+	/** The weird driver (producer, 2026-10-26: "sometimes some weird driver doesn't stop"): one habit that breaks the rules of the hill road, at
+	 *  most one per driver, drawn once from the driver's own seed by the personality's share and the kind of vehicle, so a recorded run replays
+	 *  exactly. Every habit has a stored reason (Driver::HabitWhy) so the player can read what he sees. */
+	enum class Quirk : uint8_t
+	{
+		None,
+		NoYield,    // does not give way on a narrow road, whatever the law says: pushes through with the horn, and the other one makes room
+		Tailgater,  // sits half a second behind the vehicle in front and leans on the horn at a quarter of his patience
+		BendPasser, // overtakes with a quarter of the sight the book wants (never on a hairpin, and still aborts for a vehicle he sees)
+	};
+	const char* ToString(Quirk Q);
+
 	struct Personality
 	{
 		std::string Name = "Normal";
 		double Weight = 1.0;                  // share of drivers with this personality
+		double RuleBreaking = 0.0;            // share of drivers of this personality with a Quirk (times the vehicle kind's bias and WorldParams::RuleBreakerScale)
 		Range SpeedFactor{ 0.9, 1.0 };        // multiplies the vehicle's top speed
 		Range TimeHeadway{ 1.4, 1.8 };        // gap kept to the vehicle in front, seconds
 		Range ReactionTime{ 0.8, 1.2 };       // seconds before reacting to something new
@@ -75,6 +88,10 @@ namespace Hts
 	 *  its driving temperament (producer, 2026-10-24: a patient bus driver, a timid scooter, a car or taxi more often
 	 *  driven rash) -- the same personalities throughout, just not equally likely for every kind of vehicle. */
 	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R, const VehicleType* ForType = nullptr);
+	/** The quirk of one driver, or None: by the personality's share, the kind of vehicle (cars and taxis more often, buses and trucks less, two-wheelers
+	 *  push in but trucks never pass on bends) and the producer's dial Scale (0 = everybody obeys). Draws from R only; the caller gives it a stream
+	 *  of its own so the other draws of the driver do not move. */
+	Quirk PickQuirk(const VehicleType& T, const Personality& P, Rng& R, double Scale);
 	/** Weighted pick by day or night, skipping types that avoid single lanes when asked; null when no type qualifies. */
 	const VehicleType* PickVehicle(const std::vector<VehicleType>& Table, Rng& R, bool bNight, bool bSingleLane);
 }

@@ -110,10 +110,26 @@ namespace Hts
 
 	// ---- setup ------------------------------------------------------------------------------------------------------------------------
 
-	void Driver::Init(const VehicleType& InType, const Personality& InPers, double InS, double InD, int InDir, double InV, uint64_t Seed)
+	const char* Driver::HabitWhy() const
+	{
+		switch (Habit)
+		{
+		case Quirk::NoYield: return "does not give way on a hill road";
+		case Quirk::Tailgater: return "tailgates and leans on the horn";
+		case Quirk::BendPasser: return "passes with little sight";
+		default: return "";
+		}
+	}
+
+	void Driver::Init(const VehicleType& InType, const Personality& InPers, double InS, double InD, int InDir, double InV, uint64_t Seed, double QuirkScale)
 	{
 		Type = &InType;
 		Pers = InPers;
+		// the habit comes from a stream of its own, so the draws below and the ones of every step stay exactly what they were without it
+		Rng HabitRandom(Seed, 11);
+		Habit = PickQuirk(InType, InPers, HabitRandom, QuirkScale);
+		bDefersToBig = !InType.bHeavy && HabitRandom.Chance(InPers.Courtesy); // a courteous car, jeep or bike driver waves the big one through
+		bNarrowsAhead = false;
 		S = InS;
 		D = InD;
 		Dir = InDir >= 0 ? 1 : -1;
@@ -137,6 +153,12 @@ namespace Hts
 		StartAt = -1.0;
 		YieldSpot = NoValue;
 		bOvertaking = false;
+		HeardHornAt = -1.0e9;
+		AnsweredHornAt = -1.0e9;
+		CautionTimer = 0.0;
+		FlashCooldown = 0.0;
+		FlashedGiveWayFor = -1;
+		FlashedComingIn = 0;
 	}
 
 	void Driver::OnRoadChanged(int NewRoadId, double NewS, double NewD, int NewDir)
@@ -153,6 +175,8 @@ namespace Hts
 		FollowTimer = 0.0;
 		LastBendHonk = -1;
 		StartAt = -1.0;
+		FlashedGiveWayFor = -1;
+		bNarrowsAhead = false;
 		if (State == DriverState::Overtake || State == DriverState::Squeeze || State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse ||
 			State == DriverState::HoldPriority || State == DriverState::WaitAtBend)
 			State = DriverState::Cruise;
@@ -188,6 +212,8 @@ namespace Hts
 		P.bTwoWheeler = Type->bTwoWheeler;
 		P.bVisible = bVisible;
 		P.bWaitingForOther = State == DriverState::HoldPriority;
+		P.bPushy = Habit == Quirk::NoYield;
+		P.bDefersToBig = bDefersToBig;
 		return P;
 	}
 
@@ -209,6 +235,10 @@ namespace Hts
 		if (bThink) NextThink = Env.Time + Reaction * (0.6 + 0.4 * Random.NextDouble());
 		HonkCooldown -= Dt;
 		CourtesyTimer -= Dt;
+		CautionTimer -= Dt;
+		FlashCooldown -= Dt;
+		// the player's horn or flash is heard the step it sounds (a tap lasts a few steps), and answered at the next think (section 5)
+		if (Env.bHasPlayer && (Env.bPlayerHonking || Env.bPlayerHeadlightFlash)) HeardHornAt = Env.Time;
 		if (SecondToot > 0.0 && Env.Time >= SecondToot)
 		{
 			Toot(Env, false);
@@ -216,6 +246,11 @@ namespace Hts
 		}
 
 		const double Hw = R.HalfWidth(S);
+		// the tailgater's habit is read here, not baked in at Init, so a habit given later (the inspector, a test) takes effect at once
+		const bool bTailgater = Habit == Quirk::Tailgater;
+		const double HeadwayUse = bTailgater ? Min(Headway, 0.55) : Headway;
+		const double StandstillUse = bTailgater ? Min(StandstillGap, 1.2) : StandstillGap;
+		const double PatienceUse = bTailgater ? Min(Patience, 6.0) : Patience;
 		// a junction path is a guided one-lane line through the junction: the vehicle keeps its middle and none of the hill-road habits apply
 		const bool bPath = (R.FlagsAt(S) & RoadFlag::Junction) != 0;
 		const bool bSingle = !bPath && R.SingleLane(S);
@@ -234,6 +269,7 @@ namespace Hts
 		if (Env.bNight) V0 *= 0.85;
 		if (Env.bFog) V0 *= 0.8; // on top of the sight-distance cap below: a driver slows for fog even where the road itself has plenty of sight
 		if (CourtesyTimer > 0.0) V0 *= 0.7;
+		if (CautionTimer > 0.0) V0 *= 0.6; // a horn from behind the bend ahead: somebody is coming
 		V0 = Min(V0, CurveSpeed(R, B));
 		if (Env.SpeedLimit < Unlimited) V0 = Min(V0, Env.SpeedLimit * Clamp(SpeedFactor, 0.8, 1.1)); // the limit is a flow target: careful drivers stay under it, rash ones go over a little
 		const double Sight = Env.bFog ? Min(R.Sight(S, Dir), Env.FogVisibilityM) : R.Sight(S, Dir);
@@ -249,8 +285,22 @@ namespace Hts
 			if (Bend != LastBendHonk)
 			{
 				LastBendHonk = Bend;
-				if (Random.NextDouble() < Pers.HornAtBends) Honk(Env, Type->bHeavy || Type->IsBus(), "bend");
+				// by day the horn; at night the headlights say it (dipped and back), the way hill drivers do
+				if (Random.NextDouble() < Pers.HornAtBends)
+				{
+					if (Env.bNight) Flash(Env, "bend");
+					else Honk(Env, Type->bHeavy || Type->IsBus(), "bend");
+				}
 			}
+		}
+
+		// the next single-lane stretch (a bridge, a cut), looked for once per think and kept as road positions: a few array reads a second
+		if (bThink && !bPath)
+		{
+			double NsStart = 0.0, NsLen = 0.0;
+			bNarrowsAhead = NarrowsAhead(R, Env, 80.0, NsStart, NsLen);
+			NarrowsStartS = S + Dir * NsStart;
+			NarrowsEndS = S + Dir * (NsStart + NsLen);
 		}
 
 		// the meeting director's instruction for this vehicle (None = not in a meeting: the single-driver rules below)
@@ -278,6 +328,36 @@ namespace Hts
 		double DTarget = LaneD;
 		double VCap = Unlimited;
 		if (!Env.bEndsHandledOutside && Dir > 0 && S > R.EndS - 90.0) StopIn(R.EndS - 12.0 - S); // road closed ahead
+		// A single-lane stretch ahead (a bridge, a cut through rock) with somebody coming the other way, seen further than the meeting rules look
+		// (a 200 m bridge is longer than the director's horizon): nobody enters it while the other is on it. The one already on it goes first,
+		// else the nearer to his mouth, a tie goes to the climber (then to the one driving with the road); the other waits at his mouth, on his
+		// edge. The director's own plan wins when there is one (its spots never lie inside a narrows).
+		bool bWaitNarrows = false;
+		if (!bPath && bNarrowsAhead && Pl.Role == BrainRole::None)
+		{
+			const double ToMouth = (NarrowsStartS - S) * Dir - HalfLen(); // my nose to my mouth
+			Body Far;
+			double FarGap = Unlimited;
+			if (ToMouth > -1.0 && NearestOncoming(Env, 350.0, Far, FarGap) && std::fabs(Far.VAlong) > 0.4)
+			{
+				const double HisFront = FarGap + HalfLen(); // from my centre to his nose
+				const double HisToFar = HisFront - (NarrowsEndS - S) * Dir, HisToNear = HisFront - (NarrowsStartS - S) * Dir;
+				const bool bHeInside = HisToFar < 0.0 && HisToNear > 0.0;
+				const bool bHeNearer = HisToFar >= 0.0 && HisToFar < Min(ToMouth - 3.0, 60.0);
+				const bool bTie = HisToFar >= 0.0 && HisToFar < 60.0 && std::fabs(HisToFar - ToMouth) <= 3.0;
+				const double MyGrade = R.Grade(S, Dir);
+				bWaitNarrows = bHeInside || bHeNearer || (bTie && (MyGrade < -0.01 || (std::fabs(MyGrade) <= 0.01 && Dir < 0)));
+				// once waiting, keep waiting while he is still coming and has not himself stopped at his mouth
+				if (!bWaitNarrows && State == DriverState::WaitAtBend && HisToNear > 0.0 && !(Far.bIsAgent() && Far.State == DriverState::WaitAtBend)) bWaitNarrows = true;
+			}
+			if (bWaitNarrows)
+			{
+				StopIn(ToMouth - 2.0);
+				State = DriverState::WaitAtBend;
+				VCap = Min(VCap, 8.0);
+				DTarget = EdgeD(R, S, Env.Shoulder);
+			}
+		}
 		Body Onc;
 		double OncGap = Unlimited;
 		if (NearestOncoming(Env, 160.0, Onc, OncGap))
@@ -318,7 +398,7 @@ namespace Hts
 					DTarget = EdgeD(R, S, Env.Shoulder);
 				}
 			}
-			if ((!bWaitBend || bDirected) && State == DriverState::WaitAtBend) State = DriverState::Cruise;
+			if ((!(bWaitBend || bWaitNarrows) || bDirected) && State == DriverState::WaitAtBend) State = DriverState::Cruise;
 			const double Need = Type->Width + Onc.HalfWidth * 2.0 + Env.Settings.PassClearance;
 			// if they have stopped or pulled in to let me by, we pass where they are; otherwise the narrowest point anywhere between us
 			// decides (we may meet on their half of the gap)
@@ -380,7 +460,17 @@ namespace Hts
 					// a while (what really happens on a hill road)
 					if (bIYield && WaitTimer > 3.0 && StartYield(Env, R, OncGap, Need, false, 400.0)) WaitTimer = 0.0;
 					else if (!bIYield && bOtherHolding && WaitTimer > 15.0 && StartYield(Env, R, OncGap, Need, false, 120.0)) WaitTimer = 0.0;
-					else if (WaitTimer > Patience * 2.0 && Onc.bIsPlayer && StartYield(Env, R, OncGap, Need, true)) WaitTimer = 0.0; // gives up and reverses for the player
+					else if (WaitTimer > PatienceUse * 2.0 && Onc.bIsPlayer && StartYield(Env, R, OncGap, Need, true)) WaitTimer = 0.0; // gives up and reverses for the player
+				}
+			}
+			// the look of giving way: parked aside and the other one rolling up, the yielder flashes "after you" once
+			if (State == DriverState::YieldWait && std::fabs(V) < 0.3 && OncGap < 60.0 && std::fabs(Onc.VAlong) > 0.4)
+			{
+				const int Who = Onc.bIsAgent() ? Onc.AgentId : -2;
+				if (FlashedGiveWayFor != Who)
+				{
+					FlashedGiveWayFor = Who;
+					Flash(Env, "giveway");
 				}
 			}
 		}
@@ -389,7 +479,7 @@ namespace Hts
 			if (!ExecutePlan(Env, Pl, Dt, bThink, DTarget, VCap)) return false; // e.g. parked for a column still passing behind
 		}
 		else if (State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse || State == DriverState::HoldPriority || State == DriverState::Squeeze ||
-			State == DriverState::WaitAtBend)
+			(State == DriverState::WaitAtBend && !bWaitNarrows))
 		{
 			State = DriverState::Cruise;
 			YieldSpot = NoValue;
@@ -418,22 +508,42 @@ namespace Hts
 			// A player with hazards on is not just slowing for a moment -- something is wrong, or he means to let traffic by; a driver
 			// stuck behind him tries to pass as though patience had already run out, rather than waiting out the usual timer.
 			const bool bPlayerHazardsAhead = Env.bPlayerHazards && Lead.bIsPlayer;
-			if (bThink && (FollowTimer > Patience || bObstacleAhead || bPlayerHazardsAhead) && (State == DriverState::Cruise || State == DriverState::Follow) && Pl.Role == BrainRole::None && !bLeadIsVirtual)
+			if (bThink && (FollowTimer > PatienceUse || bObstacleAhead || bPlayerHazardsAhead) && (State == DriverState::Cruise || State == DriverState::Follow) && Pl.Role == BrainRole::None && !bLeadIsVirtual)
 				TryOvertake(Env, R, Lead, Gap, VL, V0);
-			if (bThink && bHeldUp && Lead.bIsPlayer && FollowTimer > Patience * 0.5) Honk(Env, false, "heldup");
+			// held up for half his patience (a quarter for a tailgater): he leans on the horn, at the player or at a slow AI vehicle alike (not at a queue
+			// that stands, and not through a junction at somebody on the next road); how soon and how often is the personality's impatience (Honk)
+			if (bThink && bHeldUp && !bLeadIsVirtual && (Lead.bIsPlayer || (Lead.bIsAgent() && VL > 0.5)) && FollowTimer > PatienceUse * (bTailgater ? 0.25 : 0.5))
+				Honk(Env, false, "heldup");
 		}
 		else
 		{
 			FollowTimer = Max(0.0, FollowTimer - Dt);
 		}
 
-		// ---- 5. courtesy: the player honks or flashes his lights behind me -> make room (producer: "give way when the player signals")
-		if (bThink && (Env.bPlayerHonking || Env.bPlayerHeadlightFlash) && Env.bHasPlayer && CourtesyTimer <= 0.0 && Env.Player.Dir == Dir)
+		// ---- 5. the player's horn or flash, answered at the next think, once per horn (producer: "give way when the player signals", "responding to horn"):
+		//  behind me: a courteous driver makes room (eases off, pulls left, left indicator: "come past"); an impatient one with no courtesy honks back;
+		//  coming towards me from behind a blind bend or on a narrow road: everybody eases off and keeps to the edge for a while (that is what the
+		//  horn before a bend is for on a hill road)
+		if (bThink && Env.bHasPlayer && Env.Player.Road == RoadId && Env.Time - HeardHornAt < 3.0 && HeardHornAt > AnsweredHornAt)
 		{
-			const double Behind = (S - Env.Player.S) * Dir;
-			if (Behind > 0.0 && Behind < 70.0 && !bSingle && !bPath && Random.NextDouble() < Pers.Courtesy) CourtesyTimer = 8.0;
+			AnsweredHornAt = Env.Time;
+			if (Env.Player.Dir == Dir)
+			{
+				const double Behind = (S - Env.Player.S) * Dir;
+				if (Behind > 0.0 && Behind < 70.0 && !bPath)
+				{
+					if (!bSingle && CourtesyTimer <= 0.0 && Random.NextDouble() < Pers.Courtesy) CourtesyTimer = 8.0;
+					else if (CourtesyTimer <= 0.0 && Random.NextDouble() < Pers.Impatience) Honk(Env, false, "reply");
+				}
+			}
+			else
+			{
+				const double Ahead = (Env.Player.S - S) * Dir;
+				if (Ahead > 0.0 && Ahead < 150.0 && (R.Sight(S, Dir) < Ahead || bSingle)) CautionTimer = 6.0;
+			}
 		}
 		if (CourtesyTimer > 0.0 && !bOvertaking && (State == DriverState::Cruise || State == DriverState::Follow)) DTarget = EdgeD(R, S, Env.Shoulder);
+		if (CautionTimer > 0.0 && !bOvertaking && Pl.Role == BrainRole::None && (State == DriverState::Cruise || State == DriverState::Follow)) DTarget = EdgeD(R, S, Env.Shoulder);
 
 		// A driver does not hold his line to the centimetre: a slow drift of the wanted line, none when standing, none while a director's line or a
 		// yield is being followed (those lines are exact). It is added BEFORE the keep-clear rules below, which must have the last word.
@@ -564,15 +674,15 @@ namespace Hts
 			const bool bPassingObstacle = bObstacleCap && bOvertaking && bHasLead && !Lead.bIsAgent() && std::fabs(VL) < 0.5 && Gap > 1.5;
 			if (bHasLead && !bPassingObstacle)
 			{
-				const double S0 = StandstillGap;
-				const double SStar = S0 + Max(0.0, V * Headway + V * (V - VL) / (2.0 * std::sqrt(A * B)));
+				const double S0 = StandstillUse;
+				const double SStar = S0 + Max(0.0, V * HeadwayUse + V * (V - VL) / (2.0 * std::sqrt(A * B)));
 				Inter = (SStar / Max(Gap, 0.1)) * (SStar / Max(Gap, 0.1));
 			}
 			if (StopGap < Unlimited)
 			{
 				// a place to stop is a vehicle standing there: the same law brakes for it, early and smoothly, and the vehicle comes to
 				// rest on the mark (0.3 m short)
-				const double SStop = 0.3 + Max(0.0, V * Headway * 0.5 + V * V / (2.0 * std::sqrt(A * B)));
+				const double SStop = 0.3 + Max(0.0, V * HeadwayUse * 0.5 + V * V / (2.0 * std::sqrt(A * B)));
 				Inter = Max(Inter, (SStop / Max(StopGap, 0.1)) * (SStop / Max(StopGap, 0.1)));
 			}
 			Acc = A * (Free - Inter);
@@ -625,6 +735,7 @@ namespace Hts
 		// indicator towards a lane change of more than half a metre (pulling into a niche, moving out to pass)
 		const double LaneMove = (DTarget - D) * Dir; // + = to my right
 		Indicator = std::fabs(LaneMove) > 0.5 && std::fabs(DVel) > 0.05 ? (LaneMove > 0.0 ? 1 : -1) : 0;
+		if (CourtesyTimer > 0.0 && (State == DriverState::Cruise || State == DriverState::Follow)) Indicator = -1; // "come past": the left indicator, whatever the size of the move
 		return true;
 	}
 
@@ -689,6 +800,30 @@ namespace Hts
 			OutLength = X - OutStart;
 		}
 		return true;
+	}
+
+	/** The next stretch ahead, starting within Range, where an ordinary car could not get past me (a single-lane bridge or cut), at least 12 m long;
+	 *  false when I am on such a stretch already (then it is the meeting rules' business, not the entry rule's). */
+	bool Driver::NarrowsAhead(const Road& R, const DriverEnv& Env, double Range, double& OutStart, double& OutLen) const
+	{
+		const double Need = Type->Width + 1.8 + Env.Settings.PassClearance + 0.4; // me, a typical car, the clearance, a margin for the lines
+		if (R.UsableWidth(S, Env.Shoulder) < Need) return false;
+		OutStart = -1.0;
+		OutLen = 0.0;
+		for (double X = 2.0; X <= Range; X += 2.0)
+			if (R.UsableWidth(S + Dir * X, Env.Shoulder) < Need)
+			{
+				OutStart = X;
+				break;
+			}
+		if (OutStart < 0.0) return false;
+		const double Limit = Dir > 0 ? R.Length() - S : S;
+		for (double X = OutStart; X < OutStart + 400.0 && X <= Limit; X += 2.0)
+		{
+			if (R.UsableWidth(S + Dir * X, Env.Shoulder) >= Need) break;
+			OutLen = X - OutStart;
+		}
+		return OutLen >= 12.0;
 	}
 
 	double Driver::MinUsable(const Road& R, double From, double To, double Shoulder)
@@ -821,6 +956,12 @@ namespace Hts
 		case BrainRole::Pass:
 			VCap = Min(VCap, P.SpeedCap);
 			if (StopIn_ < Unlimited) StopIn(StopIn_);
+			// at night the side that goes through tells the one still making room so, once per meeting: a flash, "I am coming"
+			if (Env.bNight && StopIn_ < Unlimited && P.Meeting != FlashedComingIn)
+			{
+				FlashedComingIn = P.Meeting;
+				Flash(Env, "coming");
+			}
 			if (State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse || State == DriverState::HoldPriority || State == DriverState::Squeeze)
 				State = DriverState::Cruise;
 			YieldSpot = NoValue;
@@ -867,6 +1008,8 @@ namespace Hts
 
 	bool Driver::ShouldYield(const DriverEnv& Env, const Road& R, const Body& Onc) const
 	{
+		if (Habit == Quirk::NoYield) return false; // the weird driver: he comes on, and expects the other to make room
+		if (bDefersToBig && !Type->bHeavy && (Onc.bIsPlayer || Onc.HalfLen > 3.0)) return true; // courtesy: the car waves the bus (or the player's truck) through
 		const double MyGrade = (R.Point(S + Dir * 30.0).Z - R.Point(S).Z) / 30.0;
 		if (Env.Settings.bUphillRightOfWay && std::fabs(MyGrade) > 0.015) return MyGrade < 0.0; // going down gives way
 		// flat: the smaller vehicle gives way; the player in a truck is big
@@ -1025,7 +1168,11 @@ namespace Hts
 		// that ends is a narrower road joined at the next junction (LanesFwd/LanesBwd are per road, not per sample), so
 		// requiring the pass to finish before R.EndS is also "never start a pass you cannot finish before it merges back".
 		const bool bOwnSecondLane = R.LanesInDir(Dir) >= 2 && (Dir > 0 ? S + MyTravel <= R.EndS : S - MyTravel >= 0.0);
-		if (!bOwnSecondLane && R.Sight(S, Dir) < Required * Pers.OvertakeSafety) return;
+		// the weird driver who passes on bends goes with a quarter of the sight the book wants (the book allows for an unseen car at 50 km/h for the
+		// whole pass; the abort rule in OvertakeUpdate still saves him when somebody appears); never on a hairpin, and the road must still be wide
+		// enough (the checks below)
+		const double Safety = Habit == Quirk::BendPasser ? Min(Pers.OvertakeSafety, 0.25) : Pers.OvertakeSafety;
+		if (!bOwnSecondLane && R.Sight(S, Dir) < Required * Safety) return;
 		if (Dir > 0 ? S + MyTravel > R.EndS - Env.OvertakeEndMargin : S - MyTravel < Env.OvertakeEndMargin) return;
 		for (double X = 0.0; X < MyTravel; X += 6.0) // the whole move on a wide enough road
 		{
@@ -1204,6 +1351,17 @@ namespace Hts
 		HonkCooldown = 2.5;
 		Toot(Env, bDoubleToot);
 		if (bDoubleToot) SecondToot = Env.Time + 0.28;
+	}
+
+	void Driver::Flash(const DriverEnv& Env, const char* Situation)
+	{
+		if (FlashCooldown > 0.0 || Env.Events == nullptr) return;
+		FlashCooldown = 1.5;
+		DriverEvent E;
+		E.What = DriverEvent::Kind::Flash;
+		E.AgentId = Id;
+		E.Situation = Situation;
+		Env.Events->push_back(std::move(E));
 	}
 
 	void Driver::HornSituationOver()

@@ -23,6 +23,7 @@ namespace Hts
 		Personality Normal;
 		Normal.Name = "Normal";
 		Normal.Weight = 5.0;
+		Normal.RuleBreaking = 0.06;
 		Out.push_back(Normal);
 
 		Personality Rash;
@@ -38,6 +39,7 @@ namespace Hts
 		Rash.Impatience = 0.9;
 		Rash.Courtesy = 0.2;
 		Rash.Wander = 0.12;
+		Rash.RuleBreaking = 0.4;
 		Out.push_back(Rash);
 
 		Personality Sleepy;
@@ -53,6 +55,7 @@ namespace Hts
 		Sleepy.Impatience = 0.05;
 		Sleepy.Courtesy = 0.4;
 		Sleepy.Wander = 0.35;
+		Sleepy.RuleBreaking = 0.03;
 		Out.push_back(Sleepy);
 		return Out;
 	}
@@ -131,6 +134,26 @@ namespace Hts
 			if (T.Category == VehicleCategory::Hatchback || T.Category == VehicleCategory::Suv) return P.Name == "Rash" ? 1.6 : P.Name == "Careful" ? 0.7 : 1.0; // ordinary cars and taxis: the ones weaving through
 			return 1.0;
 		}
+	}
+
+	const char* ToString(Quirk Q)
+	{
+		static const char* const Names[] = { "None", "NoYield", "Tailgater", "BendPasser" };
+		const size_t I = static_cast<size_t>(Q);
+		return I < sizeof(Names) / sizeof(Names[0]) ? Names[I] : "?";
+	}
+
+	Quirk PickQuirk(const VehicleType& T, const Personality& P, Rng& R, double Scale)
+	{
+		if (!(Scale > 0.0) || !(P.RuleBreaking > 0.0) || !IsFinite(Scale)) return Quirk::None;
+		// who breaks the rules: ordinary cars and taxis most (the outside-plate car, the hurried taxi), two-wheelers push in, a bus driver with
+		// 40 people behind him and a loaded truck least
+		const double Kind = T.bTwoWheeler ? 1.3 : T.Category == VehicleCategory::Bus ? 0.5 : T.bHeavy ? 0.4 : (T.Category == VehicleCategory::Hatchback || T.Category == VehicleCategory::Suv) ? 1.4 : 1.0;
+		if (!R.Chance(Min(1.0, P.RuleBreaking * Kind * Scale))) return Quirk::None;
+		// which habit: a heavy vehicle never passes on a bend (it could not get back in), the rest is a share
+		const double WNoYield = 0.4, WTail = 0.35, WBend = T.bHeavy ? 0.0 : 0.25;
+		const double X = R.NextDouble() * (WNoYield + WTail + WBend);
+		return X < WNoYield ? Quirk::NoYield : X < WNoYield + WTail ? Quirk::Tailgater : Quirk::BendPasser;
 	}
 
 	const Personality* PickPersonality(const std::vector<Personality>& Table, Rng& R, const VehicleType* ForType)
