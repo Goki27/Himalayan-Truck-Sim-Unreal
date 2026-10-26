@@ -1,0 +1,94 @@
+# Vehicle audio reference: how truck engine sound is made, what players want, how Indian hill trucks sound (2026-10-26)
+
+Why this file exists: the producer cannot buy the Fab pack "Magic Sound Effects - Truck Engines" (nor any other paid audio pack), so the studio builds its own engine and vehicle sound, better than ETS2, from what we own plus synthesis, in time for the Steam trailer. Before writing the audio core (`Source/HimalayanTruckSim/Vehicle/Core/HtsAud*`), the web was read on three questions: how engine sound is built in games and simulators (appendix A), what players of truck and bus sims say about it (appendix B), and how Indian hill-road trucks really sound (appendix C). Every number used in the code points back to a line here.
+
+**Method.** Web reading only (no downloads, no accounts), every page read on 2026-10-26, about 165 distinct sources. Three research passes, kept as raw notes with every URL: `vehicle_audio_raw/A_synthesis.md`, `vehicle_audio_raw/B_players.md`, `vehicle_audio_raw/C_india.md`. This front part is the synthesis; "A3.1" means appendix A section 3.1.
+
+**Evidence tags** (as in `Docs/DRIVING.md`): **(web)** read on the page; **(web, search extract)** only in the search engine's extract (weaker); **(derived)** arithmetic from a confirmed formula; **(memory)** not confirmed on a page; **(measured)** measured by our own tests on our own files.
+
+Related: `Docs/DRIVING.md` (what was built, "Vehicle audio v3"), `Docs/DECISIONS.md` D-AUD1 (the choice), `Docs/ASSET_GAPS.md` rows 1 and 4 (the paid packs this replaces), `Docs/Research/PLAYER_WANTS_TRUCK_SIMS.md` (wider player research).
+
+## 1. How engine sound is built (the four ways)
+
+| Way | How it works | Who ships it | Strengths | Weaknesses | Source |
+|---|---|---|---|---|---|
+| RPM-sliced loops, cross-faded | 4-5 loops (idle + steps of about 1000 rpm) or 100+ files per car (on-load / off-load / interior / exterior), each pitched with the rpm, neighbours cross-faded | ETS2 (FMOD, four events: engine, exhaust, turbo, failed start), Project CARS, most games | easy to author, real timbre | muddy when pitched down, "chipmunk" when pitched up; a cross-fade of two decorrelated loops dips or "swims"; loops that reset on throttle; 3-4 days per engine | A1.1-1.9 (web); B S4 (web) |
+| Granular from a recorded sweep | one grain per engine cycle cut from an up and a down sweep, replayed at the rpm (skip / repeat cycles) | Forza Horizon 5 (all cars), REV / Crankcase in Wwise, Sega Rally (time-stretch), Epic MotoSynth (experimental) | the recording's own timbre, fast response, no pitch-bent loops | needs a clean sweep of THE engine (we have none: appendix C 5), "robotic" at steady rpm, MotoSynth undocumented and silent outside City Sample | A2.3-2.9 (web) |
+| Physically informed synthesis | each cylinder's exhaust pressure pulse at its crank angle, through pipe resonances; combustion noise gated by load; noise for airflow | Farnell "Designing Sound" practical 22, Baldan 2015 (driving simulator), the Pulse-Train-Resonator paper (2026), Engine Simulator (AngeTheGreat), Truck Driver's "custom audio synthesizer" | every engine follows its own cylinders and firing; exact rpm tracking; no cross-fade; cheap; testable | can sound synthetic ("weed-whacker") when tone-generated without noise and resonances | A3.1-3.7 (web); B S37 (web) |
+| Hybrid | a synthesised or granular core plus recorded layers | Truck Driver (synth layered over samples), Forza (modular recordings over granular) | the core follows the physics, the recordings bring texture | two systems to balance | A2.6, B S37 (web) |
+
+A York PhD (2021) found fully procedural traffic engines about as plausible as recording-based granular ones in ABX / MUSHRA tests (A2.9, web).
+
+## 2. The physics of a diesel truck's sound (numbers used in the code)
+
+| Quantity | Value | Tag (appendix) | Where in our code |
+|---|---|---|---|
+| Firing frequency, four-stroke | f = rpm / 60 x N / 2 (inline 6: 30 Hz at 600 rpm, 115 Hz at 2300) | (web) A3.1 | `VehicleSynth` crank phase: one impulse per cylinder per 720 degrees |
+| Engine cycle and half orders | rpm / 120 (5 Hz at 600 rpm): cylinder-to-cylinder differences put energy on the half orders, the lumpy idle "chug" | (derived) A3.1 | `CylTrim` (each cylinder +-7 %), event jitter 3 % + roughness |
+| Timing / amplitude jitter | Farnell: noise low-passed at 20 Hz driving 5-20 ms delays; rpm ramp 250 ms | (web) A3.2 | per-firing jitter, `Rough` on catch / cranking / run-down |
+| Exhaust resonances | fixed pipe and silencer modes: the harmonics move with the rpm, the formants do not (PTR paper: Karplus-Strong manifold + common pipe) | (web) A3.4 | three state-variable band-passes per profile (82 / 168 / 315 Hz heavy, 105 / 220 / 410 Hz medium: judgement values) |
+| Combustion noise bands | to 300 Hz follows peak pressure, 300 Hz-2 kHz the rate of pressure rise, above 2 kHz its second derivative; diesel pressure rise 3x petrol; block response dominates 0.5-4 kHz | (web, search extract) A3.8 | the knock: a 3.5 ms noise burst per firing through a band-pass at 2.2-2.6 kHz, louder at idle and cold |
+| Load | on-load louder, stronger low harmonics, brighter edge; off-load thin; combustion gate max(torque, 0.02)^0.7 | (web) A3.4, A4.1 | `Fuel` drives pulse amplitude and pulse brightness (180 Hz + 900 x fuel corner); overrun = compression pulses only |
+| Turbo | blade-pass 7-17 kHz at load (derived); the audible whistle is the spool region 2-6 kHz; games scale it down; ETS2 had to add a turbo slider | (derived / web) A4.2, B S3, S12, S13 | sine at 0.3 + 0.7 x boost of 3.0 kHz (heavy) / 3.7 kHz (medium), boost^1.5, own volume (`TurboVolume`) |
+| Blow-off | diesels have no throttle plate, so no petrol blow-off valve; the lift-off sound is wastegate / VGT flutter | (web, search extract) A4.3 | `bBlowOff` false on both profiles; a whoosh event exists for a profile that wants it |
+| Compression ("Jake") brake | exhaust valve opened near top dead centre: a "machine gun" bark per cylinder, 10-13 dB louder than an exhaust brake; rate k x rpm / 120 | (web) A4.4, C1c; rate (derived) | `bCompressionBrake`: 2.5 ms bright bursts at 2.2 kHz per compression |
+| Exhaust (flap) brake | butterfly in the exhaust: back-pressure, quieter, a hollow choke; fitted on Tata LPT 1615 / 1618; Jake brakes not found on Indian mid-size trucks | (web) C1c | both profiles: compression pulses x (1 + 4.5 x brake) plus a 6 ms burst through 650 Hz |
+| Gear whine | gear mesh frequency = teeth x shaft rps (30 teeth at 1800 rpm = 900 Hz) plus 2x; heavy trucks 400-1500 Hz | (web) A4.5 | `GearTeeth` x rpm / 60; the direct gear loads no pair (near silent); reverse's straight-cut idler whines most |
+| Cab boom | below 200 Hz; 20-80 Hz (tractor cab), 30-35 Hz roof mode, about 110 Hz (Deere); exhaust noise in a truck cab greatest at or below 350 Hz; no heavy-truck cab measurement found | (web, mixed) A5.1 | cab resonator at 66 Hz (heavy) / 82 Hz (medium), Q 3: it drones when a firing harmonic crosses it |
+| Cab insulation | typical interior = low-pass 12 dB/oct at 1.5-3 kHz, +3-6 dB at 40-90 Hz; turbo and gear whine relatively louder inside | (memory) A5.2 | two 2-pole low-passes at 1.8 kHz (24 dB/oct), cab boom, turbo x 0.5 and whine x 1 after the cab filter |
+| Doppler | f / (1 - v / c), c = 343 m/s; 25 m/s pass = +-1.3 semitones; UE 5.7 / 5.8 delay-line Doppler in MetaSounds is broken (UE-393204) | (web) A5.3, A5.4 | `DopplerFactor` in C++ as a pitch (the traffic voice's rpm x factor), clamped 0.5-2 |
+| Distance | inverse distance (-6 dB per doubling), air absorption takes the highs (UE "Air Absorption") | (web) A5.5 | `DistanceGain` (full level inside 10 m), `AirLowpassHz` (20 kHz near to 4 kHz at 300 m) |
+| Smoothing | tau = settle / 3; rpm 30-80 ms, load 40-120 ms up / 120-300 ms down, gain 5-20 ms, phase-integrated oscillators | (web / memory) A6 | logic: rpm 30 ms + 9000 rpm/s slew, fuel 80 / 200 ms; synth: every gain ramped over a 32-sample block, every oscillator phase-integrated |
+| Engines at once | no primary source; a racing patent: up to 16 voices per car, a combined "general car noise" as level of detail | (web, search extract) A5.7 | 6 shared light voices for the traffic, chosen by loudness with 3 dB hysteresis |
+
+## 3. What players say (and what we must beat)
+
+From about 55 sources (36 read on the page; Reddit was blocked): appendix B section 6 ranks 28 features by how often they are named. The ones with the strongest PLAYER voice, and what our build does about each:
+
+| Players say | Evidence | Our answer |
+|---|---|---|
+| "all trucks sound the same", stock engines sound nothing like the real ones | B S7, S8, S16, S24, S28 (web) | the engine is synthesised from its profile (cylinders, firing, exhaust, cab, turbo, personality seed); two profiles now, every traffic kind its own |
+| engine tone not tied to rpm and load; loops reset on throttle; pitch in steps | B S24, S30, S49 (web) | phase-continuous synthesis from the physics rpm and fuel; nothing loops, nothing restarts |
+| weak, generic engine brake ("more like a fart"), one `brake` parameter in ETS2 | B S4, S15, S16, S27 (web) | the exhaust-brake bark is part of the pulse model (louder with rpm), a compression brake option per profile |
+| unbearable turbo whistle; ETS2 added a slider | B S3, S12, S13 (web) | turbo as its own layer with its own volume, quieter at low boost, filtered in the cab |
+| engine "in the passenger seat", chase view too loud, interior louder than outside | B S9, S11, E2 (web / extract) | one listener model per camera view: inside = cab filter + drone, outside = distance and air |
+| no surface tyre sounds, no wind, no rattle (mods add them) | B E2, S22, S25, S29 | asphalt hum, wet hiss, gravel crunch, dirt and mud, skid, wind by speed, cargo rattle and body creak driven by the suspension |
+| shift sounds random, not the real shift | B E8, S18 | a click on the real gear change (manual louder than automated), the note dips / blips with the rpm, grinding on a missed shift |
+| thin air system (ETS2: brake puff and compressor cut-off only) | B S5 | puff after an application, parking valve on / off, compressor unload, all from the air model |
+| state bugs: a loop playing after load, engine noise of parked vehicles, audio drop-outs | B S30, S33, S40 | tests for start, stall, key spam, garbage input; nothing plays with the engine off |
+| a reverse beeper that is too loud | B S10, S17 | beeper at half level; the jingle as an option |
+
+## 4. The real sound of Indian hill-road trucks
+
+- **Engines** (appendix C 1, web): 6x4 tippers are inline sixes of 5.6-6.7 L (Tata Signa 2823.K: 5635 cc, 220 hp at 2300; Ashok Leyland H-series 5660 cc, 246 hp at 2400, 9-speed synchromesh), 7.2 L and 8.9 L at the top; the 12 L class is the OM457 (idle 560, max 2300 rpm). Medium trucks are inline fours of about 3.8 L (Eicher E494: 120 kW at 2600). Torque plateaus at 1000-1900 rpm: the trucks live between 1200 and 2000 rpm. Common rail on BS IV / VI, mechanical pumps on older BS III trucks (more knock). **Our profiles**: heavy six idle 600 / governor 2300, 9 gears; medium four idle 700 / governor 2900, 6 gears.
+- **Engine braking**: the exhaust (flap) brake is fitted on Tata LPT trucks and is used on ghat descents; a compression brake on Indian mid-size trucks was not found (C1c). Our default: the flap brake.
+- **Horns**: CMVR rule 119 forbids multi-tone horns and the Supreme Court banned multi-tone and pressure horns in 2013, but the musical pressure horn is still common and seized by police (C3a, web). Uttarakhand's transport department tells drivers to sound the horn on hill bends; Nainital's Mall Road has been a no-honk zone since 1 Aug 2026 (C3b, search extract). No horn frequency was found (memory: 300-500 Hz fundamentals). We keep our three recorded horns.
+- **Reversing alert**: AIS-145 covers reverse alerts for M and N vehicles; in practice film-song alarms (copyrighted tunes) and older Tata trucks' continuous reverse horn (C3c). The "Happy Birthday" jingle was NOT confirmed. Our jingle is an original eight-note tune (no film song); the heavy profile plays it, the medium one the recorded beeper.
+- **Environment**: Nainital monsoon about 1000-1500 mm, July peak, mostly steady stratiform rain; a wet road adds about 4 dB(A) of pass-by noise; tyre noise is minor at hill speeds of 20-40 km/h, the engine dominates (C2, C4, search extract). Kainchi Dham gridlock = long idling queues with horns.
+- **Recordings that exist** (licence read on the page): two CC0 Indian street scenes by kyles (Freesound 451524, 451502), CC-BY 4.0 Kolkata traffic (466271), CC-BY 3.0 Haridwar street (248231). No clean Indian truck engine recording exists anywhere free (C5). Not downloaded (office rule); candidates for the ambience pass.
+
+## 5. Audit of what we own (2026-10-26)
+
+| Item | What it is | Licence (read) | Verdict |
+|---|---|---|---|
+| `UHtsVehicleAudio` v2 (DRIVING.md 1b) | four recorded loops cross-faded by a normalised rpm with arbitrary pitch curves (0.8 + 0.65 x r ...), one load layer, 2D voices, a cockpit low-pass at 2.4 kHz; measured 0.009 ms a frame | ours | kept as the sample-voice layer; its loop pitch now follows the measured recording rpm; the engine itself is synthesised |
+| Unity engine loops `EngineIdle/Mid/Run/Load_Loop` (assets/audio/unity_set) | cut from CC0 Freesound truck idle loops (qubodup 187564, kyles 637514) and the CoolWorks PV3S set | CC0 (LICENSE.txt read) / Asset Store EULA (PV3S, engine use unverified) | **measured** (Test_AudData): idle 11.2 Hz revolution comb = 672 rpm, "mid" a 5.5 Hz crank-cycle comb = about 660 rpm (a second idle take), run 24.45 Hz = 1467 rpm, load 10.7 Hz = 642 rpm (a lugging take). The range between idle and run is 2.2x: one recorded set cannot cover 600-2300 rpm without being pitched beyond about +-60 % (A1.7: "chipmunk"). Usable as texture near their own rpm only |
+| Producer's drop (`D:\HimalayanTruckSim_UE\audio`, 10 MP3) | horns x2, diesel idle 34 s, stall, brake squeal, truck passing, reverse beeper, starting, grind (ElevenLabs), clunk + hiss (ElevenLabs) | cleared by the producer 2026-10-23 (source pages not recorded, CREDITS.md) | kept for one-shots (start, stall, grind, horns, squeal) |
+| `GranularToolkit` (quarantine, 12 files, 4.3 MB: `MSS_GranularVehicle` and four other MetaSound sources, five patches, a showcase map) | MetaSound granular sources | **not recorded anywhere**: the quarantine MANIFEST has no licence column, `UNREAL_EVALUATION.md` says only "shows $0, check" | not used: an unknown licence cannot ship (Docs/SECURITY_POLICY.md, the producer's rule), restoring it needs the editor closed, and granular needs a clean sweep of our engine, which we do not have. Restore only after its Fab licence page is read |
+| `MotoSynth` + `AudioMotorSim` (engine plugins, installed, not enabled) | Epic's experimental granular engine and a motor simulation | Epic's engine licence | not used: experimental, "not supported", documented with copy-paste errors, users report silence outside City Sample (A2.7, A2.8); our own core gives the rpm. Kept as reference |
+| MetaSounds | Epic's DSP graph (oscillators, SVF, noise, InterpTo, builder API in beta) | engine | not used for the truck: a graph authored blind cannot be unit-tested, measured by FFT or run under the address sanitizer; the same DSP in plain C++ (`HtsAudSynth`) can. A MetaSound wrapper remains possible later for designers |
+| Audio Synesthesia | offline loudness / constant-Q / onset analysis of assets | engine | not needed: our own FFT test (`Test_AudData`, `Test_AudSynth`) does the analysis |
+
+## 6. Decision (D-AUD1, full text in DECISIONS.md)
+
+**Hybrid, synthesis first**: a physically-informed diesel synthesiser in plain C++ (tested, measured) is the engine from crank to governor, rendered on the audio thread by a USynthComponent; the recordings we own play on top as texture where they sound right (the loops near their own rpm) and as one-shots (start, stall, click, grind, puff, valve, squeal, horns, beeper). Granular from our recordings was rejected (no clean sweep of our engine; the loops are four takes of different machines); a MetaSound-only engine was rejected for testability; the quarantined GranularToolkit is not used until its licence is read.
+
+## 7. What is still not real (honest list, 2026-10-26)
+
+- Nobody has listened to it yet: every timbre number (formants, knock band, cab boom, mix levels) is a judgement value until the producer's listening test; the WAVs to listen to are in `claude_temp/out/aud` (DRIVING.md "Vehicle audio v3").
+- No recording of a real Indian truck exists to compare against; the reference is the description in section 4 and the producer's ear.
+- The exhaust formants are fixed band-passes, not a waveguide pipe (the PTR paper's Karplus-Strong manifold would add the pipe's comb of reflections).
+- Turbo: one sine; no surge flutter, no spool-down hiss tail. Wind: filtered noise without the mirror whistle. Rain on the roof: synthetic drops (the 36 lumino rain WAVs are imported but their licence is unverified).
+- Interior: one cab filter; no window or door state, no seat / structure-borne vibration layer.
+- Traffic engines are light synthesised voices panned by the engine; bus and truck traffic have no exhaust-brake or horn logic of their own (the traffic plugin plays horns).
+- Tyre surfaces come from a physical-material probe under the truck; the road meshes carry no physical materials yet, so the game hears asphalt until the road team assigns them (or the physics core reports its surface per wheel: `SetWheelSurface`).

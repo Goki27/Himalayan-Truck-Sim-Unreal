@@ -1,0 +1,372 @@
+#include "Vehicle/Core/HtsAudSynth.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace HtsAud
+{
+	namespace
+	{
+		constexpr float SynPi = 3.14159265f;
+		constexpr double SynTwoPi = 6.283185307179586;
+
+		float Cf(float V, float Lo, float Hi, float Fallback) { return std::isfinite(V) ? (V < Lo ? Lo : (V > Hi ? Hi : V)) : Fallback; }
+
+		/** Every number of a params block made safe: non-finite numbers fall back to silence, gains to 0..1.5, frequencies to the audible band. */
+		SynthParams Clean(const SynthParams& R)
+		{
+			SynthParams T = R;
+			T.Rpm = Cf(R.Rpm, 0.f, 12000.f, 0.f);
+			T.Fire = Cf(R.Fire, 0.f, 1.f, 0.f); T.Fuel = Cf(R.Fuel, 0.f, 1.f, 0.f); T.Rough = Cf(R.Rough, 0.f, 1.f, 0.f);
+			T.EngineGain = Cf(R.EngineGain, 0.f, 1.5f, 0.f); T.EngineBrake = Cf(R.EngineBrake, 0.f, 1.f, 0.f); T.Boost = Cf(R.Boost, 0.f, 1.f, 0.f); T.TurboGain = Cf(R.TurboGain, 0.f, 1.5f, 0.f);
+			T.GearWhineHz = Cf(R.GearWhineHz, 20.f, 8000.f, 500.f); T.GearWhineGain = Cf(R.GearWhineGain, 0.f, 1.5f, 0.f);
+			T.RetarderHz = Cf(R.RetarderHz, 20.f, 8000.f, 400.f); T.RetarderGain = Cf(R.RetarderGain, 0.f, 1.5f, 0.f);
+			T.StarterGain = Cf(R.StarterGain, 0.f, 1.5f, 0.f); T.StarterHz = Cf(R.StarterHz, 20.f, 4000.f, 300.f);
+			for (int I = 0; I < static_cast<int>(TyreSound::Count); ++I) T.Tyre[I] = Cf(R.Tyre[I], 0.f, 1.5f, 0.f);
+			T.TyreHz = Cf(R.TyreHz, 50.f, 4000.f, 400.f);
+			T.Skid = Cf(R.Skid, 0.f, 1.5f, 0.f); T.SkidHz = Cf(R.SkidHz, 200.f, 6000.f, 1200.f);
+			T.Wind = Cf(R.Wind, 0.f, 1.5f, 0.f); T.WindHz = Cf(R.WindHz, 50.f, 8000.f, 300.f);
+			T.Rain = Cf(R.Rain, 0.f, 1.5f, 0.f); T.Rattle = Cf(R.Rattle, 0.f, 1.5f, 0.f);
+			T.Creak = Cf(R.Creak, 0.f, 1.5f, 0.f); T.CreakHz = Cf(R.CreakHz, 100.f, 4000.f, 600.f);
+			T.Squeal = Cf(R.Squeal, 0.f, 1.5f, 0.f); T.SquealHz = Cf(R.SquealHz, 200.f, 8000.f, 1800.f);
+			T.Interior = Cf(R.Interior, 0.f, 1.f, 0.f); T.DistanceGain = Cf(R.DistanceGain, 0.f, 1.f, 0.f);
+			T.AirLowpassHz = Cf(R.AirLowpassHz, 200.f, 20000.f, 20000.f);
+			T.Master = Cf(R.Master, 0.f, 2.f, 0.f);
+			T.JingleGain = Cf(R.JingleGain, 0.f, 1.5f, 0.f);
+			T.AirHissGain = Cf(R.AirHissGain, 0.f, 1.5f, 0.f); T.AirHissSeconds = Cf(R.AirHissSeconds, 0.05f, 5.f, 0.3f);
+			T.ThumpGain = Cf(R.ThumpGain, 0.f, 1.5f, 0.f);
+			T.ThunderGain = Cf(R.ThunderGain, 0.f, 1.5f, 0.f); T.ThunderLowpassHz = Cf(R.ThunderLowpassHz, 60.f, 20000.f, 1000.f);
+			return T;
+		}
+
+		/** The reversing tune: our own eight notes (no film song, no brand jingle), 0.2 s each, then a rest; 0 = rest. */
+		constexpr float JingleNotes[8] = { 659.26f, 783.99f, 880.00f, 783.99f, 659.26f, 587.33f, 523.25f, 587.33f };
+		constexpr double JingleNoteS = 0.2, JinglePeriodS = 8 * 0.2 + 0.6;
+	}
+
+	void Svf::Set(float Hz, float Q, float SampleRate)
+	{
+		const float Fc = std::clamp(Hz, 10.f, 0.45f * SampleRate);
+		G = std::tan(SynPi * Fc / SampleRate);
+		K = 1.f / std::max(Q, 0.05f);
+		A1 = 1.f / (1.f + G * (G + K));
+		A2 = G * A1;
+		A3 = G * A2;
+	}
+
+	void Svf::Process(float X, float& Lp, float& Bp, float& Hp)
+	{
+		const float V3 = X - Ic2;
+		const float V1 = A1 * Ic1 + A2 * V3;
+		const float V2 = Ic2 + A2 * Ic1 + A3 * V3;
+		Ic1 = 2.f * V1 - Ic1;
+		Ic2 = 2.f * V2 - Ic2;
+		Lp = V2; Bp = V1; Hp = X - K * V1 - V2;
+	}
+
+	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight) : P(Profile), Fs(std::isfinite(InSampleRate) ? std::clamp(InSampleRate, 8000.f, 192000.f) : 48000.f), bLight(bInLight)
+	{
+		P.Cylinders = std::clamp(P.Cylinders, 1, 12);
+		RngState = P.Seed ? P.Seed : 0x1234567u;
+		for (float& L : CylLag) L = 0.08f * Rand01();
+		for (float& T : CylTrim) T = 1.f + 0.15f * (2.f * Rand01() - 1.f);          // the engine's personality: no two cylinders push alike (+-15 %: the half orders sit about 20 dB under the firing order, the lumpy idle)
+		RngState ^= 0xA5A5A5A5u;
+		if (!RngState) RngState = 1u;
+		for (int I = 0; I < 3; ++I) Formant[I].Set(static_cast<float>(P.ExhaustFormantHz[I]), 2.5f + 0.5f * I, Fs);
+		Body.Set(55.f, 1.2f, Fs);
+		CabBoom.Set(static_cast<float>(P.CabBoomHz), 3.f, Fs);
+		ClatterBp.Set(static_cast<float>(P.ClatterHz), 1.4f, Fs);
+		BrakeBp.Set(P.bCompressionBrake ? 2200.f : 650.f, P.bCompressionBrake ? 0.9f : 1.2f, Fs);
+		HissHp.Set(1800.f, 0.7f, Fs); HissBp.Set(4500.f, 0.6f, Fs); BlowBp.Set(2400.f, 0.8f, Fs); ThumpLp.Set(180.f, 0.7f, Fs);
+		GravelBp.Set(1600.f, 1.1f, Fs); MudLp.Set(170.f, 0.7f, Fs); RainBp.Set(3500.f, 0.8f, Fs); RainLow.Set(260.f, 1.5f, Fs);
+		RattleBp.Set(1400.f, 2.f, Fs); RattleRing.Set(2800.f, 18.f, Fs);
+		for (int C = 0; C < 2; ++C) { WetHp[C].Set(2500.f, 0.7f, Fs); DirtLp[C].Set(350.f, 0.7f, Fs); }
+	}
+
+	float VehicleSynth::Rand01()
+	{
+		RngState ^= RngState << 13; RngState ^= RngState >> 17; RngState ^= RngState << 5;
+		return static_cast<float>(RngState >> 8) * (1.f / 16777216.f);
+	}
+
+	float VehicleSynth::Noise() { return 2.f * Rand01() - 1.f; }
+
+	void VehicleSynth::Render(float* Out, int Frames, const SynthParams& Raw)
+	{
+		if (!Out || Frames <= 0) return;
+		const SynthParams T = Clean(Raw);
+		for (int Done = 0; Done < Frames; )
+		{
+			const int N = std::min(Block, Frames - Done);
+			RenderBlock(Out + 2 * Done, N, T);
+			Done += N;
+		}
+	}
+
+	void VehicleSynth::RenderBlock(float* Out, int N, const SynthParams& T)
+	{
+		// ---------------------------------------------------------------- targets of this block
+		if (bFirstBlock) { RpmCur = T.Rpm; bFirstBlock = false; }
+		const float RpmInc = (T.Rpm - RpmCur) / static_cast<float>(N);
+		RGain.To(T.EngineGain, N); RFuel.To(T.Fuel, N); RFire.To(T.Fire, N); RRough.To(T.Rough, N); RBrake.To(T.EngineBrake, N); RBoost.To(T.Boost * T.TurboGain, N);
+		RWhineG.To(T.GearWhineGain, N); RRetG.To(T.RetarderGain, N); RStartG.To(T.StarterGain, N);
+		for (int I = 0; I < static_cast<int>(TyreSound::Count); ++I) RTyre[I].To(T.Tyre[I], N);
+		RSkid.To(T.Skid, N); RWind.To(T.Wind, N); RRain.To(T.Rain, N); RRattle.To(T.Rattle, N); RCreak.To(T.Creak, N); RSqueal.To(T.Squeal, N);
+		RInterior.To(T.Interior, N); RDist.To(T.DistanceGain, N); RMaster.To(T.Master, N); RJingle.To(T.JingleGain, N);
+
+		// one-shots whose counters moved
+		if (T.AirHissCount != SeenHiss) { SeenHiss = T.AirHissCount; HissLevel = T.AirHissGain; HissAttack = 0.f; HissEnv = 1.f; HissDecay = std::exp(-1.f / (0.4f * T.AirHissSeconds * Fs)); }
+		if (T.ThumpCount != SeenThump) { SeenThump = T.ThumpCount; ThumpEnv = std::max(ThumpEnv, T.ThumpGain); ThumpPh = 0.f; }
+		if (T.BlowOffCount != SeenBlow) { SeenBlow = T.BlowOffCount; BlowEnv = 1.f; }
+		if (T.ThunderCount != SeenThunder) { SeenThunder = T.ThunderCount; ThunderEnv = std::max(ThunderEnv, T.ThunderGain); ThunderDecay = std::exp(-1.f / (3.f * Fs)); ThunderLp.Set(std::min(T.ThunderLowpassHz, 1500.f), 0.6f, Fs); }
+
+		// filter corners of this block
+		const float FuelB = T.Fuel, EbB = T.EngineBrake;
+		const float PulseFc = 180.f + 900.f * FuelB + 500.f * EbB;
+		const float PulseA = 1.f - std::exp(-2.f * SynPi * PulseFc / Fs);
+		const float PulseNorm = std::sqrt((1.f - std::exp(-2.f * SynPi * 400.f / Fs)) / PulseA);      // the brightness changes the colour, not the level
+		const float RpmB = T.Rpm;
+		const float RpmFrac = std::min(1.f, RpmB / static_cast<float>(std::max(1.0, P.GovernorRpm)));
+		ExtLp.Set(2000.f + 3000.f * FuelB + 1500.f * EbB, 0.7f, Fs);
+		IntakeBp.Set(300.f + 0.35f * RpmB, 0.8f, Fs);
+		const float ClatterDecay = std::exp(-1.f / (0.0035f * Fs));
+		const float BarkDecay = std::exp(-1.f / ((P.bCompressionBrake ? 0.0025f : 0.006f) * Fs));
+		const float BarkGain = P.bCompressionBrake ? 1.6f : 1.0f;
+		const float IntakeG = 0.05f * std::pow(RpmFrac, 1.5f) * (0.4f + 0.6f * FuelB) + 0.04f * T.Boost;
+		const float TurboHz = static_cast<float>(P.TurboWhineHz) * (0.3f + 0.7f * T.Boost);
+		const float CabRes = static_cast<float>(P.CabResonanceGain);
+		const float Dph = 1.f / Fs;
+		if (!bLight)
+		{
+			CabLp.Set(1800.f, 0.7f, Fs); CabLp2.Set(1800.f, 0.7f, Fs);
+			AirLp.Set(T.AirLowpassHz, 0.7f, Fs); AirLpR.Set(T.AirLowpassHz, 0.7f, Fs);
+			for (int C = 0; C < 2; ++C) { TyreBp[C].Set(T.TyreHz, 1.0f, Fs); WindLp[C].Set(T.WindHz, 0.5f, Fs); }
+			SkidBp.Set(T.SkidHz * (1.f + 0.03f * Noise()), 10.f, Fs);
+			CreakBp.Set(T.CreakHz * (1.f + 0.05f * Noise()), 25.f, Fs);
+			MudAmCount += static_cast<float>(N);
+			if (MudAmCount > 0.2f * Fs) { MudAmCount = 0.f; MudAmT = Rand01(); }
+		}
+		else AirLp.Set(T.AirLowpassHz, 0.7f, Fs);
+		const float MudSlew = 1.f - std::exp(-1.f / (0.08f * Fs));
+		const float RainRate = (400.f + 3000.f * T.Rain) / Fs, RattleRate = (6.f + 40.f * T.Rattle) / Fs, GravelRate = (200.f + 1200.f * std::max(T.Tyre[2], T.Tyre[3])) / Fs;
+		const float DropDecay = std::exp(-1.f / (0.0004f * Fs)), ClickDecay = std::exp(-1.f / (0.002f * Fs)), GravelDecay = std::exp(-1.f / (0.0012f * Fs));
+		const float ThumpDecay = std::exp(-1.f / (0.09f * Fs)), BlowDecay = std::exp(-1.f / (0.3f * Fs));
+		const bool bJingle = T.JingleGain > 1e-4f || RJingle.Cur > 1e-4f;
+		if (!bJingle) JingleT = 0.0;
+		const float EngScale = 1.0f;
+		float BlockPeak = 0.f;
+
+		for (int I = 0; I < N; ++I)
+		{
+			RpmCur += RpmInc;
+			const float Gain = RGain.Next(), Fuel = RFuel.Next(), Fire = RFire.Next(), Rough = RRough.Next(), Eb = RBrake.Next(), Boost = RBoost.Next();
+			const float WhineG = RWhineG.Next(), RetG = RRetG.Next(), StartG = RStartG.Next();
+			float Ty[static_cast<int>(TyreSound::Count)];
+			for (int K = 0; K < static_cast<int>(TyreSound::Count); ++K) Ty[K] = RTyre[K].Next();
+			const float Skid = RSkid.Next(), Wind = RWind.Next(), Rain = RRain.Next(), Rattle = RRattle.Next(), Creak = RCreak.Next(), Squeal = RSqueal.Next();
+			const float Interior = RInterior.Next(), Dist = RDist.Next(), Master = RMaster.Next(), Jingle = RJingle.Next();
+
+			// ---------------------------------------------------------------- the firing: one impulse per cylinder at its crank angle, at its exact sub-sample time
+			const double Cyl = static_cast<double>(P.Cylinders);
+			const double PrevPos = Phase * Cyl;
+			Phase += static_cast<double>(RpmCur) / 120.0 / Fs;
+			const double Pos = Phase * Cyl;
+			float Impulse = ImpulseCarry;
+			ImpulseCarry = 0.f;
+			if (std::floor(Pos) > std::floor(PrevPos))
+			{
+				const double B = std::floor(Pos);
+				const float After = static_cast<float>((Pos - B) / std::max(1e-12, Pos - PrevPos));      // how far into this sample the firing lies behind us
+				const int K = static_cast<int>(B) % P.Cylinders;
+				const float Trim = CylTrim[K];
+				const float Jit = 1.f + (2.f * Rand01() - 1.f) * (0.03f + 0.25f * Rough);
+				const float FireP = Fire * (1.f - 0.3f * Rough);
+				const bool bFired = FireP > 0.f && Rand01() < FireP;
+				float A, Knock;
+				if (bFired) { A = (0.35f + 0.65f * Fuel) * Trim * Jit; Knock = static_cast<float>(P.Clatter) * (0.75f - 0.35f * Fuel + 0.4f * Rough) * Trim * Jit; }
+				else { A = 0.13f * (1.f + 4.5f * Eb) * Trim * Jit; Knock = 0.f; }         // no fuel: the compression pulse; against the exhaust flap it is a loud back-pressure bark (players: "a weak engine brake" is the most heard complaint)
+				// the pulse reaches the pipe its cylinder's lag later; every pulse is delayed by one sample and split over two (linear fractional delay)
+				const float Lag = CylLag[K] * static_cast<float>(1.0 / std::max(1e-9, Pos - PrevPos));
+				const FPulse New{ Lag + 1.f - After, A, Knock, Eb * Trim };
+				if (NumPulses < 16) Pulses[NumPulses++] = New;
+				else { Impulse += A; ClatterEnv = std::max(ClatterEnv, Knock); BarkEnv = std::max(BarkEnv, New.Bark); }      // never at a sane rpm
+				++Firings;
+			}
+			if (Phase >= 1.0) Phase -= 1.0;
+			for (int Q = 0; Q < NumPulses; )
+			{
+				FPulse& Pp = Pulses[Q];
+				if (Pp.Remaining < 1.f)
+				{
+					Impulse += Pp.A * (1.f - Pp.Remaining);
+					ImpulseCarry += Pp.A * Pp.Remaining;
+					ClatterEnv = std::max(ClatterEnv, Pp.Knock);
+					BarkEnv = std::max(BarkEnv, Pp.Bark);
+					Pulses[Q] = Pulses[--NumPulses];
+					continue;
+				}
+				Pp.Remaining -= 1.f;
+				++Q;
+			}
+
+			// the pressure pulse: two one-pole low-passes (the combustion's rise and fall), DC removed
+			PulseLp1 += PulseA * (Impulse * PulseNorm * 40.f - PulseLp1);
+			PulseLp2 += PulseA * (PulseLp1 - PulseLp2);
+			const float Dc = PulseLp2 - DcZ + 0.9974f * DcOut;
+			DcZ = PulseLp2; DcOut = Dc;
+			const float Pulse = Dc;
+			// the exhaust: the pulse through the fixed resonances of the pipe and the silencer
+			float Ext = 0.45f * Pulse;
+			for (int F = 0; F < 3; ++F) Ext += static_cast<float>(P.ExhaustFormantGain[F]) * Formant[F].K * Formant[F].Bandpass(Pulse);
+			float Clat = 0.f, Bark = 0.f, Intake = 0.f;
+			if (!bLight)      // a traffic voice is the pulses through the exhaust only: at 20-180 m the knock, the intake and the body are below the road's own noise
+			{
+				Ext = ExtLp.Lowpass(Ext + 0.5f * Body.K * Body.Bandpass(Pulse));
+				ClatterEnv *= ClatterDecay;
+				BarkEnv *= BarkDecay;
+				Clat = ClatterBp.K * ClatterBp.Bandpass(Noise() * ClatterEnv);
+				Bark = BrakeBp.K * BrakeBp.Bandpass(Noise() * BarkEnv) * BarkGain;
+				Intake = IntakeBp.K * IntakeBp.Bandpass(Noise()) * IntakeG;
+			}
+			const float EngExt = (Ext + 0.5f * Clat + 0.6f * Bark + Intake) * Gain * EngScale;
+
+			// turbo whistle, gear whine, retarder, starter (each only while it sounds)
+			float Turbo = 0.f, Whine = 0.f, Ret = 0.f, Start = 0.f;
+			if (Boost > 1e-5f)
+			{
+				TurboPh += TurboHz * Dph; if (TurboPh >= 1.0) TurboPh -= 1.0;
+				Turbo = std::sin(static_cast<float>(SynTwoPi * TurboPh)) * 0.05f * Boost * std::sqrt(Boost);
+			}
+			if (WhineG > 1e-5f)
+			{
+				WhinePh += T.GearWhineHz * Dph; if (WhinePh >= 1.0) WhinePh -= 1.0;
+				const float Ph = static_cast<float>(SynTwoPi * WhinePh);
+				Whine = (std::sin(Ph) + 0.35f * std::sin(2.f * Ph)) * 0.035f * WhineG;
+			}
+			if (RetG > 1e-5f)
+			{
+				RetPh += T.RetarderHz * Dph; if (RetPh >= 1.0) RetPh -= 1.0;
+				const float Ph = static_cast<float>(SynTwoPi * RetPh);
+				Ret = (std::sin(Ph) + 0.4f * std::sin(2.f * Ph)) * 0.04f * RetG;
+			}
+			if (StartG > 1e-5f)
+			{
+				StartPh += T.StarterHz * Dph; if (StartPh >= 1.0) StartPh -= 1.0;
+				const float Ph = static_cast<float>(SynTwoPi * StartPh);
+				Start = (std::sin(Ph) + 0.5f * std::sin(2.f * Ph) + 0.25f * std::sin(3.f * Ph)) * 0.05f * StartG;
+			}
+
+			float L, R;
+			if (bLight)
+			{
+				L = R = AirLp.Lowpass(EngExt + Turbo * 0.5f) * Dist;
+			}
+			else
+			{
+				// ---------------------------------------------------------------- the bed: tyres, wind, rain, body, air, one-shots
+				const float Nl = Noise(), Nr = Noise();
+				float BedL = 0.f, BedR = 0.f, Mono = 0.f;
+				if (Ty[0] > 1e-5f) { BedL += TyreBp[0].K * TyreBp[0].Bandpass(Nl) * 0.22f * Ty[0]; BedR += TyreBp[1].K * TyreBp[1].Bandpass(Nr) * 0.22f * Ty[0]; }
+				if (Ty[1] > 1e-5f) { BedL += WetHp[0].Highpass(Nr) * 0.16f * Ty[1]; BedR += WetHp[1].Highpass(Nl) * 0.16f * Ty[1]; }
+				const float Grit = std::max(Ty[2], Ty[3]);
+				if (Grit > 1e-5f)
+				{
+					if (Rand01() < GravelRate) GravelEnv = std::max(GravelEnv, 0.4f + 0.6f * Rand01());
+					GravelEnv *= GravelDecay;
+					const float Click = GravelBp.K * GravelBp.Bandpass(Noise() * GravelEnv);
+					Mono += Click * (0.3f * Ty[2] + 0.1f * Ty[3]);
+					BedL += DirtLp[0].Lowpass(Nl) * (0.12f * Ty[2] + 0.35f * Ty[3]);
+					BedR += DirtLp[1].Lowpass(Nr) * (0.12f * Ty[2] + 0.35f * Ty[3]);
+				}
+				if (Ty[4] > 1e-5f)
+				{
+					MudAm += (MudAmT - MudAm) * MudSlew;
+					Mono += MudLp.Lowpass(Nl) * (0.3f + 0.7f * MudAm) * 0.45f * Ty[4];
+				}
+				if (Skid > 1e-5f) Mono += SkidBp.K * SkidBp.Bandpass(Noise()) * 0.6f * Skid;
+				if (Wind > 1e-5f) { BedL += WindLp[0].Lowpass(Nr) * 0.25f * Wind; BedR += WindLp[1].Lowpass(Nl) * 0.25f * Wind; }
+				float RainLowOut = 0.f;
+				if (Rain > 1e-5f)
+				{
+					if (Rand01() < RainRate) RainEnv = std::max(RainEnv, 0.3f + 0.7f * Rand01());
+					RainEnv *= DropDecay;
+					const float Drop = Noise() * RainEnv;
+					Mono += RainBp.K * RainBp.Bandpass(Drop) * 0.35f * Rain;
+					RainLowOut = RainLow.K * RainLow.Bandpass(Drop) * 0.6f * Rain;      // the cab roof drums
+				}
+				if (Rattle > 1e-5f)
+				{
+					if (Rand01() < RattleRate) RattleEnv = std::max(RattleEnv, 0.5f + 0.5f * Rand01());
+					RattleEnv *= ClickDecay;
+					const float C = Noise() * RattleEnv;
+					Mono += (RattleBp.K * RattleBp.Bandpass(C) + 0.6f * RattleRing.K * RattleRing.Bandpass(C)) * 0.3f * std::min(1.f, 2.f * Rattle);
+				}
+				if (Creak > 1e-5f) Mono += CreakBp.K * CreakBp.Bandpass(Noise()) * 0.5f * Creak;
+				if (Squeal > 1e-5f)
+				{
+					LfoPh += 5.5 * Dph; if (LfoPh >= 1.0) LfoPh -= 1.0;
+					SquealPh += T.SquealHz * (1.f + 0.015f * std::sin(static_cast<float>(SynTwoPi * LfoPh))) * Dph;
+					if (SquealPh >= 1.0) SquealPh -= 1.0;
+					const float Ph = static_cast<float>(SynTwoPi * SquealPh);
+					Mono += (std::sin(Ph) + 0.3f * std::sin(2.f * Ph)) * 0.06f * Squeal;
+				}
+				if (HissLevel > 1e-5f)
+				{
+					HissAttack = std::min(1.f, HissAttack + 1.f / (0.008f * Fs));
+					const float Level = HissLevel * HissAttack * HissEnv;
+					HissEnv *= HissDecay;
+					Mono += HissBp.K * HissBp.Bandpass(HissHp.Highpass(Noise())) * Level * 0.35f;
+					if (HissEnv < 1e-4f) HissLevel = 0.f;
+				}
+				if (ThumpEnv > 1e-5f)
+				{
+					ThumpPh += 62.f * Dph; if (ThumpPh >= 1.f) ThumpPh -= 1.f;
+					Mono += (std::sin(2.f * SynPi * ThumpPh) + 0.4f * ThumpLp.Lowpass(Noise())) * ThumpEnv * 0.5f;
+					ThumpEnv *= ThumpDecay;
+				}
+				if (BlowEnv > 1e-5f) { Mono += BlowBp.K * BlowBp.Bandpass(Noise()) * BlowEnv * 0.15f; BlowEnv *= BlowDecay; }
+				if (ThunderEnv > 1e-5f) { Mono += ThunderLp.Lowpass(Noise()) * ThunderEnv * 0.7f; ThunderEnv *= ThunderDecay; }
+				if (bJingle)
+				{
+					const double Tt = std::fmod(JingleT, JinglePeriodS);
+					const int Note = static_cast<int>(Tt / JingleNoteS);
+					if (Note < 8)
+					{
+						const double InNote = Tt - Note * JingleNoteS;
+						JinglePh += JingleNotes[Note] * Dph; if (JinglePh >= 1.0) JinglePh -= 1.0;
+						const float Env = static_cast<float>(std::min(1.0, InNote / 0.005) * std::exp(-InNote / 0.12));
+						const float Ph = static_cast<float>(SynTwoPi * JinglePh);
+						Mono += (std::sin(Ph) + 0.3f * std::sin(3.f * Ph)) * Env * 0.12f * Jingle;
+					}
+				}
+				JingleT += Dph;
+
+				// ---------------------------------------------------------------- outside: the exhaust, the bed, the air's low-pass; inside: the cab's low-pass and its drone
+				const float ExtCommon = EngExt + Turbo + 0.6f * Whine + Ret + Start + Mono + 0.3f * RainLowOut;
+				const float ExtL = AirLp.Lowpass(ExtCommon + BedL) * Dist;
+				const float ExtR = AirLpR.Lowpass(ExtCommon + BedR) * Dist;
+				const float EngInt = (0.9f * Pulse + 1.5f * CabRes * CabBoom.K * CabBoom.Bandpass(Pulse) + 0.12f * Clat + 0.3f * Bark + 0.5f * Intake) * Gain * EngScale;
+				const float Cab = CabLp2.Lowpass(CabLp.Lowpass(EngInt + 0.25f * (BedL + BedR) + 0.5f * Mono));
+				const float In = 0.6f * Cab + 0.5f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut;
+				L = ExtL + (In - ExtL) * Interior;
+				R = ExtR + (In - ExtR) * Interior;
+			}
+			L *= Master; R *= Master;
+
+			// a peak limiter (instant attack, 150 ms release): nothing ever leaves above 0.9
+			const float A = std::max(std::fabs(L), std::fabs(R));
+			BlockPeak = std::max(BlockPeak, A);
+			LimEnv = A > LimEnv ? A : LimEnv * 0.99986f + A * 0.00014f;
+			if (LimEnv > 0.9f) { const float G = 0.9f / LimEnv; L *= G; R *= G; }
+			if (!std::isfinite(L) || !std::isfinite(R))
+			{
+				// a filter blew up (it must not; a foreign number got through): silence and a clean restart
+				*this = VehicleSynth(P, Fs, bLight);
+				L = R = 0.f;
+			}
+			Out[2 * I] = std::clamp(L, -1.f, 1.f);
+			Out[2 * I + 1] = std::clamp(R, -1.f, 1.f);
+		}
+		Peak = BlockPeak;
+	}
+}

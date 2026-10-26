@@ -1,0 +1,63 @@
+#include "Vehicle/HtsVehicleSynthComponent.h"
+
+#include "HAL/PlatformTime.h"
+#include "Misc/ScopeLock.h"
+#include "Vehicle/Core/HtsAudSynth.h"
+
+UHtsVehicleSynthComponent::UHtsVehicleSynthComponent(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+{
+	NumChannels = 2;
+	PreferredBufferLength = 512;                  // about 11 ms at 48 kHz: the params of a 60 fps frame reach the next block
+}
+
+UHtsVehicleSynthComponent::~UHtsVehicleSynthComponent() = default;
+
+void UHtsVehicleSynthComponent::Configure(const HtsAud::EngineProfile& Profile, bool bLight)
+{
+	FScopeLock L(&Lock);
+	PendingProfile = Profile;
+	bPendingLight = bLight;
+	++ProfileSerial;
+}
+
+void UHtsVehicleSynthComponent::PushParams(const HtsAud::SynthParams& Params)
+{
+	FScopeLock L(&Lock);
+	Pending = Params;
+}
+
+bool UHtsVehicleSynthComponent::Init(int32& SampleRate)
+{
+	NumChannels = 2;
+	Rate = SampleRate > 0 ? static_cast<float>(SampleRate) : 48000.f;
+	FScopeLock L(&Lock);
+	Synth = MakeUnique<HtsAud::VehicleSynth>(PendingProfile, Rate, bPendingLight);
+	BuiltSerial = ProfileSerial;
+	return true;
+}
+
+int32 UHtsVehicleSynthComponent::OnGenerateAudio(float* OutAudio, int32 NumSamples)
+{
+	if (!Synth.IsValid() || NumSamples <= 0)
+	{
+		if (NumSamples > 0) FMemory::Memzero(OutAudio, sizeof(float) * NumSamples);
+		return NumSamples;
+	}
+	HtsAud::SynthParams Params;
+	HtsAud::EngineProfile NewProfile;
+	bool bRebuild = false, bLight = false;
+	{
+		FScopeLock L(&Lock);
+		Params = Pending;
+		if (ProfileSerial != BuiltSerial) { NewProfile = PendingProfile; bLight = bPendingLight; BuiltSerial = ProfileSerial; bRebuild = true; }
+	}
+	if (bRebuild) *Synth = HtsAud::VehicleSynth(NewProfile, Rate, bLight);
+	const uint64 C0 = FPlatformTime::Cycles64();
+	Synth->Render(OutAudio, NumSamples / 2, Params);
+	const double Ms = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0);
+	const double PerSecond = Ms * Rate / FMath::Max(1, NumSamples / 2);
+	const float Prev = RenderMsPerSec.load(std::memory_order_relaxed);
+	RenderMsPerSec.store(Prev + (static_cast<float>(PerSecond) - Prev) * 0.05f, std::memory_order_relaxed);
+	Peak.store(Synth->LastPeak(), std::memory_order_relaxed);
+	return NumSamples;
+}

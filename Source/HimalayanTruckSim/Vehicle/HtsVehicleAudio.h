@@ -1,21 +1,24 @@
-// HtsVehicleAudio: the sound of the truck, driven by the state of the vehicle sim every frame (no Blueprint logic).
-// Engine: four looped recordings (idle / mid / run / load) cross-faded by the engine rpm and the pedal, each with its own pitch curve; the engine voices fade in after the start sound and
-// out with the stall sound when the ignition is switched off. One-shots: the horns (H cycles through three), the gear change clunk with its air hiss on every shift, the grinding of a missed
-// manual shift (Fault), the puff of the brake release and the parking brake hiss; loops: the reverse beeper while in reverse, the brake squeal under firm braking at low speed.
-// The cockpit camera darkens and softens everything (a low-pass filter), the chase camera is open air.
-// Sounds are plain 2D voices (the truck is always the listener): UAudioComponent per voice, volume and pitch set from the sim output.
-// Files: the CC0 Freesound set of the Unity project (assets/audio/unity_set) and the producer's drop (audio/, imported to Content/HimalayanTruckSim/Audio/ProducerDrop). LICENSE notes in Docs/THIRD_PARTY.md.
-// Still missing: tyre roll loops by surface (asphalt, gravel, wet), wind, exhaust brake, indicator tick, interior engine.
+// HtsVehicleAudio: the sound of the truck (v3, 2026-10-26: our own engine sound, Docs/DRIVING.md "Vehicle audio v3"). Every frame the pawn hands it the sim output; the tested plain-C++ logic
+// (Vehicle/Core/HtsAudLogic.h) turns it into the numbers of every layer, the synthesiser (Vehicle/Core/HtsAudSynth.h) plays the engine, the tyres, wind, rain, body and air on the audio thread
+// (UHtsVehicleSynthComponent), and the recordings we own play on top as sample voices: the engine loops as texture near the rpm they were recorded at, the starter, the stall, the shift click,
+// the grinding of a missed shift, the brake puff, the parking valve, the brake squeal, three horns, the reverse beeper.
+// The listener follows the camera view (keys 1-7): view 1 is inside the cab (the cab's low-pass and drone), the others outside at their distance. The weather is read from the world state
+// subsystem (rain, wet road, wind, thunder) unless the sky-weather code pushes its own numbers (SetWeather). The traffic's engines share TrafficVoices cheap voices (HtsAudTraffic.h).
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Sound/SoundBase.h"
+#include "Vehicle/Core/HtsAudLogic.h"
+#include "Vehicle/Core/HtsAudTraffic.h"
 #include "HtsVehicleAudio.generated.h"
 
 class UAudioComponent;
 class UHtsVehicleSpec;
+class UHtsVehicleSynthComponent;
 struct FHtsVehicleOutput;
+
+namespace HtsEnv { struct Sample; struct Event; }
 
 UCLASS(ClassGroup = (Hts))
 class HIMALAYANTRUCKSIM_API UHtsVehicleAudio : public UActorComponent
@@ -24,8 +27,9 @@ class HIMALAYANTRUCKSIM_API UHtsVehicleAudio : public UActorComponent
 
 public:
 	UHtsVehicleAudio();
+	virtual ~UHtsVehicleAudio() override;
 
-	/** Loads the sounds and starts the engine voices; the spec gives the idle and redline rpm. Called by the pawn when its sim starts. */
+	/** Loads the sounds and starts the voices; the spec gives the engine (idle, governor, gears, mass). Called by the pawn when its sim starts. */
 	void Setup(const UHtsVehicleSpec& Spec);
 
 	/** Every frame: sim output, the throttle pedal, the parking brake, the ignition (fuel on: the engine runs), the starter (cranking), the automatic box, the frame time and the camera. */
@@ -40,9 +44,33 @@ public:
 	/** The game is paused: every voice is held. */
 	void SetPaused(bool bPaused);
 
+	// ---------------------------------------------------------------- hooks for the other systems
+	/** The weather at the truck (the sky-weather session): rain mm/h, road wetness 0..1, puddles 0..1, snow cover 0..1, wind m/s, under a roof / in a tunnel. Pushed numbers win over the
+	 *  world state subsystem for 2 s. */
+	void SetWeather(float RainMmH, float Wetness, float Puddle, float SnowCover, float WindMs, bool bCovered);
+	void SetWeatherSample(const HtsEnv::Sample& S, bool bCovered);
+	/** A lightning flash DistanceM away: the thunder follows after distance / 343 s. */
+	void Thunder(float DistanceM);
+	/** What a wheel stands on (HtsVeh::Surface as int); -1 = let the audio probe the ground itself (the default until the physics reports surfaces). */
+	void SetWheelSurface(int32 Wheel, int32 Surface);
+	/** The retarder lever 0..1 (when the truck has one). */
+	void SetRetarder(float Level) { RetarderLevel = Level; }
+
+	// ---------------------------------------------------------------- volumes (the settings screen)
 	/** Everything at once; 0 = silent. */
 	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "2"))
 	float MasterVolume = 1.f;
+	/** The turbo whistle (players asked ETS2 for this slider). */
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float TurboVolume = 1.f;
+	/** The synthesised engine against the recorded loops. */
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float SynthMix = 1.f;
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float RecordedMix = 0.35f;
+	/** Shared engine voices of the traffic around the player (0 = none). */
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "16"))
+	int32 TrafficVoices = 6;
 
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineIdle;
 	UPROPERTY(EditAnywhere, Category = "Audio|Engine") TSoftObjectPtr<USoundBase> EngineMid;
@@ -61,15 +89,30 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Audio|Air") TSoftObjectPtr<USoundBase> AirRelease;
 	UPROPERTY(EditAnywhere, Category = "Audio|Brakes") TSoftObjectPtr<USoundBase> BrakeSqueal;
 
-	/** What the last Update computed (for the HUD and the log): the four engine layer volumes and the engine pitch. */
+	/** What the last Update computed (for the HUD and the log): the four engine loop volumes and pitches, the brake squeal. */
 	float LayerVolume[4] = { 0.f, 0.f, 0.f, 0.f };
 	float LayerPitch[4] = { 1.f, 1.f, 1.f, 1.f };
 	float SquealVolume = 0.f;
 	bool IsReady() const { return bReady; }
+	/** The last frame's numbers (debug panel, log). */
+	const HtsAud::AudioOut* LastOut() const;
+	/** Game-thread cost of the last Update (ms) and the synthesiser's audio-thread cost per second of audio (ms). */
+	float UpdateMs() const { return LastUpdateMs; }
+	float SynthMsPerSecond() const;
+
+#if !UE_BUILD_SHIPPING
+	/** Debug: hold the engine sound at Rpm and Load (hts.audio.hold); Rpm <= 0 lets go. */
+	void DebugHold(float Rpm, float Load);
+#endif
 
 private:
 	UAudioComponent* MakeVoice(const TSoftObjectPtr<USoundBase>& Sound, const TCHAR* Name, bool bLoop);
 	void PlayOnce(UAudioComponent* Voice, float Volume, float Pitch = 1.f);
+	void ApplyFilter(UAudioComponent* Voice, float Hz);
+	void PullWeather(float Dt);
+	void ProbeSurface(float Dt);
+	void UpdateTraffic(float Dt);
+	void OnEnvEvent(const HtsEnv::Event& E);
 
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Layer[4];
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> HornVoice[3];
@@ -82,13 +125,29 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> ClickVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> GrindVoice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> SquealVoice;
+	UPROPERTY(Transient) TObjectPtr<UHtsVehicleSynthComponent> EngineVoice;
+	UPROPERTY(Transient) TArray<TObjectPtr<UHtsVehicleSynthComponent>> TrafficVoice;
 
+	TUniquePtr<HtsAud::VehicleAudioLogic> Logic;
+	TUniquePtr<HtsAud::TrafficVoicePool> Traffic;
+	HtsAud::AudioIn In;
 	bool bReady = false;
-	float IdleRpm = 600.f, RedlineRpm = 2200.f;
-	float RpmS = 0.f, LoadS = 0.f, PrevBrake = 0.f, RunFade = 0.f, SinceStart = 99.f;
-	int32 PrevGear = 0;
+	bool bPaused = false;
 	int32 HornNext = 0;
-	bool bPrevParking = true, bPrevIgnition = true, bPrevStarter = false;
-	bool bFirstUpdate = true;
-	float BlipT = 0.f, BlipLen = 0.3f, BlipDir = 0.f, BlipAmp = 0.07f;                     // the rev blip of a shift: the engine note dips on an upshift and blips on a downshift (the main cue of a gear change)
+	float KerbTonnes = 9.f, MaxCargoTonnes = 20.f, AirMaxBar = 8.f;
+	float RetarderLevel = 0.f;
+	float LastUpdateMs = 0.f;
+	float LastSampleLowpass = -1.f;
+	// weather
+	float WeatherPushAge = 99.f, WeatherPullT = 0.f;
+	FDelegateHandle EnvEventHandle;
+	// surfaces
+	TArray<int32> WheelSurface;           // -1 = probe
+	int32 ProbedSurface = 0;
+	float ProbeT = 0.f;
+	// traffic
+	float TrafficGatherT = 0.f;
+	struct FTrafficSeen { FVector Pos = FVector::ZeroVector; FVector Vel = FVector::ZeroVector; double Time = 0.0; int32 Kind = 0; };
+	TMap<int32, FTrafficSeen> TrafficSeen;
+	TArray<int64> TrafficSlotCar;
 };

@@ -1,0 +1,452 @@
+#include "Vehicle/Core/HtsAudLogic.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Vehicle/Core/HtsVehView.h"
+#include "World/Core/HtsEnvAudio.h"
+
+namespace HtsAud
+{
+	namespace
+	{
+		constexpr double AudPi = 3.14159265358979323846;
+		constexpr double SpeedOfSound = 343.0;
+
+		double Fin(double V, double Fallback) { return std::isfinite(V) ? V : Fallback; }
+		double Cl(double V, double Lo, double Hi) { return !(V > Lo) ? Lo : (V < Hi ? V : Hi); }
+		double Cl01(double V) { return Cl(V, 0.0, 1.0); }
+		double Rise(double A, double B, double X)
+		{
+			if (!(B > A)) return X >= B ? 1.0 : 0.0;
+			const double T = Cl01((X - A) / (B - A));
+			return T * T * (3.0 - 2.0 * T);
+		}
+		/** One-pole approach of Target with time constant Tau (s): frame-rate independent. */
+		double Approach(double Cur, double Target, double Dt, double Tau) { return Tau <= 0.0 ? Target : Cur + (Target - Cur) * (1.0 - std::exp(-Dt / Tau)); }
+		double Toward(double Cur, double Target, double MaxStep) { return Cur < Target ? std::min(Target, Cur + MaxStep) : std::max(Target, Cur - MaxStep); }
+		float ToF(double V) { return static_cast<float>(V); }
+
+		/** A profile with every number in a range the logic and the synthesiser can live with. */
+		EngineProfile Sanitised(EngineProfile P)
+		{
+			P.Cylinders = std::clamp(P.Cylinders, 1, 12);
+			P.IdleRpm = Fin(P.IdleRpm, 650.0) >= 200.0 ? std::min(P.IdleRpm, 3000.0) : 650.0;
+			P.GovernorRpm = Fin(P.GovernorRpm, 0.0) >= P.IdleRpm * 1.5 ? std::min(P.GovernorRpm, 12000.0) : P.IdleRpm * 3.6;
+			P.CatchRpm = Fin(P.CatchRpm, 0.0) > 0.0 ? Cl(P.CatchRpm, 0.2 * P.IdleRpm, P.IdleRpm) : 0.55 * P.IdleRpm;
+			for (int I = 0; I < 3; ++I) { P.ExhaustFormantHz[I] = Cl(Fin(P.ExhaustFormantHz[I], 150.0), 30.0, 3000.0); P.ExhaustFormantGain[I] = Cl(Fin(P.ExhaustFormantGain[I], 0.5), 0.0, 2.0); }
+			P.ClatterHz = Cl(Fin(P.ClatterHz, 2300.0), 300.0, 8000.0);
+			P.Clatter = Cl01(Fin(P.Clatter, 0.5));
+			P.CabBoomHz = Cl(Fin(P.CabBoomHz, 70.0), 20.0, 300.0);
+			P.TurboWhineHz = Cl(Fin(P.TurboWhineHz, 3000.0), 500.0, 12000.0);
+			P.TurboSpoolS = Cl(Fin(P.TurboSpoolS, 0.9), 0.05, 5.0);
+			P.GearTeeth = Cl(Fin(P.GearTeeth, 31.0), 8.0, 90.0);
+			P.TopGear = std::clamp(P.TopGear, 1, 20);
+			P.DirectGear = std::clamp(P.DirectGear, 0, P.TopGear);
+			P.CabResonanceGain = Cl(Fin(P.CabResonanceGain, 0.9), 0.0, 2.0);
+			return P;
+		}
+	}
+
+	EngineProfile MakeHeavy6()
+	{
+		// a 6-cylinder turbo diesel of an Indian 6x4 (5.6-6.7 L hill tippers, 8.9-12 L at the top: VEHICLE_AUDIO_REFERENCE.md section 4): idle 600 (560 measured on a 12 L), governed 2300,
+		// 9-speed synchromesh, exhaust flap brake, a tilt cab. The exhaust formants are judgement values for a 4-5 m pipe with one silencer (section 5).
+		EngineProfile P;
+		P.Cylinders = 6;
+		P.IdleRpm = 600.0; P.GovernorRpm = 2300.0;
+		P.ExhaustFormantHz[0] = 82.0; P.ExhaustFormantHz[1] = 168.0; P.ExhaustFormantHz[2] = 315.0;
+		P.ExhaustFormantGain[0] = 1.0; P.ExhaustFormantGain[1] = 0.75; P.ExhaustFormantGain[2] = 0.4;
+		P.ClatterHz = 2200.0; P.Clatter = 0.5;
+		P.CabBoomHz = 66.0;
+		P.bTurbo = true; P.TurboWhineHz = 3000.0; P.TurboSpoolS = 0.9;
+		P.bCompressionBrake = false;
+		P.GearTeeth = 31.0; P.TopGear = 9; P.DirectGear = 9;
+		P.Reverse = ReverseAlert::Jingle;
+		P.Seed = 0x6C1A11E5u;
+		return P;
+	}
+
+	EngineProfile MakeMedium4()
+	{
+		// a 4-cylinder 3.8 L class turbo diesel of a medium truck: idle 700, rated 2600, governed 2900, 6-7 speeds; a four's lumpier idle, more clatter, higher formants (a shorter pipe)
+		EngineProfile P;
+		P.Cylinders = 4;
+		P.IdleRpm = 700.0; P.GovernorRpm = 2900.0;
+		P.ExhaustFormantHz[0] = 105.0; P.ExhaustFormantHz[1] = 220.0; P.ExhaustFormantHz[2] = 410.0;
+		P.ExhaustFormantGain[0] = 1.0; P.ExhaustFormantGain[1] = 0.7; P.ExhaustFormantGain[2] = 0.45;
+		P.ClatterHz = 2600.0; P.Clatter = 0.7;
+		P.CabBoomHz = 82.0;
+		P.bTurbo = true; P.TurboWhineHz = 3700.0; P.TurboSpoolS = 0.6;
+		P.GearTeeth = 27.0; P.TopGear = 6; P.DirectGear = 5;
+		P.Reverse = ReverseAlert::Beeper;
+		P.Seed = 0x4C0FFEE4u;
+		return P;
+	}
+
+	ViewMix ViewMixOf(int View)
+	{
+		using namespace HtsVeh;
+		const double Side = std::sqrt(Views::SidePos.X * Views::SidePos.X + Views::SidePos.Y * Views::SidePos.Y);
+		switch (View)
+		{
+		case 1: return ViewMix{ true, 0.0 };
+		case 3: return ViewMix{ false, Views::ChaseFar.DistanceM };
+		case 4: return ViewMix{ false, Views::HoodPos.X };
+		case 5: return ViewMix{ false, Side };
+		case 6: return ViewMix{ false, Views::Orbit.DistanceM };
+		case 7: return ViewMix{ false, Views::CineRadiusM };
+		default: return ViewMix{ false, Chase::DistanceM };
+		}
+	}
+
+	TyreSound TyreSoundOfSurface(int Surface)
+	{
+		// HtsVeh::Surface: AsphaltDry, AsphaltWet, Concrete, WornAsphalt, Gravel, Dirt, Mud, Snow, Ice, Grass, Ford
+		switch (Surface)
+		{
+		case 1: return TyreSound::Wet;
+		case 4: return TyreSound::Gravel;
+		case 5: case 7: case 9: return TyreSound::Dirt;
+		case 6: case 10: return TyreSound::Mud;
+		default: return TyreSound::Asphalt;       // asphalt, concrete, worn asphalt, ice (a hard surface) and anything unknown
+		}
+	}
+
+	double DopplerFactor(double ListenerTowardsSource, double SourceTowardsListener)
+	{
+		const double Vl = Cl(Fin(ListenerTowardsSource, 0.0), -0.9 * SpeedOfSound, 0.9 * SpeedOfSound);
+		const double Vs = Cl(Fin(SourceTowardsListener, 0.0), -0.9 * SpeedOfSound, 0.9 * SpeedOfSound);
+		return Cl((SpeedOfSound + Vl) / (SpeedOfSound - Vs), 0.5, 2.0);
+	}
+
+	double DistanceGain(double DistanceM, double RefM, double MaxM)
+	{
+		if (!std::isfinite(DistanceM) || !(MaxM > 0.0) || DistanceM >= MaxM) return 0.0;
+		const double Ref = std::max(0.1, Fin(RefM, 1.0));
+		const double D = std::max(0.0, DistanceM);
+		const double G = D <= Ref ? 1.0 : Ref / D;
+		return G * (1.0 - Rise(0.8 * MaxM, MaxM, D));
+	}
+
+	double AirLowpassHz(double DistanceM)
+	{
+		// the highs of a sound fall with the distance (ISO 9613-1 air absorption at 8 kHz is about 0.1 dB per m): a corner from 20 kHz at the source to about 4 kHz at 300 m, log-linear
+		const double D = Cl(Fin(DistanceM, 0.0), 0.0, 2000.0);
+		return 20000.0 * std::pow(4000.0 / 20000.0, std::min(1.0, D / 300.0) * (D > 300.0 ? 1.0 + 0.3 * std::log(D / 300.0) : 1.0));
+	}
+
+	VehicleAudioLogic::VehicleAudioLogic(const EngineProfile& InP) : P(Sanitised(InP))
+	{
+		Rng ^= P.Seed;
+		if (Rng == 0) Rng = 0x9E3779B9u;
+	}
+
+	double VehicleAudioLogic::Rand01()
+	{
+		Rng ^= Rng << 13; Rng ^= Rng >> 17; Rng ^= Rng << 5;
+		return static_cast<double>(Rng) / 4294967296.0;
+	}
+
+	void VehicleAudioLogic::Thunder(double DistanceM)
+	{
+		if (!std::isfinite(DistanceM)) return;
+		const double D = std::max(0.0, DistanceM);
+		// up to four flashes in flight; a fifth replaces the one that would sound first
+		int Slot = 0;
+		for (int I = 0; I < 4; ++I) { if (ThunderAt[I] < 0.0) { Slot = I; break; } if (ThunderAt[I] < ThunderAt[Slot]) Slot = I; }
+		ThunderAt[Slot] = Clock + HtsEnv::ThunderDelayS(D);
+		ThunderDist[Slot] = D;
+	}
+
+	const AudioOut& VehicleAudioLogic::Update(const AudioIn& InRaw, double DtRaw)
+	{
+		O.Events = AudioEvents();
+		if (!(DtRaw > 0.0) || !std::isfinite(DtRaw)) return O;
+		const double Dt = std::min(DtRaw, 0.25);
+		Clock += Dt;
+
+		// ---------------------------------------------------------------- clean the foreign numbers
+		AudioIn In = InRaw;
+		const bool bHold = std::isfinite(HoldRpm) && HoldRpm > 0.0;
+		double Rpm = Cl(Fin(In.Rpm, 0.0), 0.0, 3.0 * P.GovernorRpm);
+		double Throttle = Cl01(Fin(In.Throttle, 0.0));
+		if (bHold)
+		{
+			Rpm = Cl(HoldRpm, 0.0, 3.0 * P.GovernorRpm);
+			Throttle = Cl01(Fin(HoldLoad, 0.0));
+			In.bIgnition = true; In.bStarter = false; In.bShifting = false; In.bEngineBrake = false;
+		}
+		const double Speed = std::fabs(Cl(Fin(In.SpeedMs, 0.0), -150.0, 150.0));
+		const int Gear = std::clamp(In.Gear, -1, 20);
+		const double Brake = Cl01(Fin(In.Brake, 0.0));
+		const double AirMax = Cl(Fin(In.AirMaxBar, 8.0), 1.0, 20.0);
+		const double Air = Cl(Fin(In.AirBar, AirMax), 0.0, 20.0);
+		const double AccelZ = Cl(Fin(In.AccelZ, 0.0), -200.0, 200.0);
+		const double Cargo = Cl01(Fin(In.CargoFraction, 0.0));
+		const double Retarder = Cl01(Fin(In.RetarderLevel, 0.0));
+		const double BrakeTemp = Cl(Fin(In.BrakeTempC, 25.0), -50.0, 1500.0);
+		const int NumWheels = std::clamp(In.NumWheels, 0, MaxWheels);
+		const ViewMix View = ViewMixOf(In.View);
+
+		if (bFirst)
+		{
+			bFirst = false;
+			PrevGear = Gear; bPrevParking = In.bParkingBrake; bAirArmed = Air < AirMax - 0.3; PrevBrake = Brake; PrevThrottle = Throttle;
+			bPrevStarter = In.bStarter; bPrevIgnition = In.bIgnition;
+			bRunning = In.bIgnition && Rpm >= P.CatchRpm;
+			RpmS = Rpm;
+			InteriorS = View.bInterior ? 1.0 : 0.0;
+			DistS = View.DistanceM;
+		}
+
+		// ---------------------------------------------------------------- the engine's state
+		SinceStarterOn += Dt; SinceShift += Dt; SinceThump += Dt; SinceStall += Dt; CatchT += Dt;
+		if (In.bStarter && !bPrevStarter && !bCranking && SinceStarterOn >= 0.26)       // the pinion cannot re-engage faster than about 4 times a second
+		{
+			bCranking = true; SinceStarterOn = 0.0;
+			O.Events.StarterOn = true;
+		}
+		if (!In.bStarter && bCranking) { bCranking = false; O.Events.StarterOff = true; }
+		bPrevStarter = In.bStarter;
+		if (!bRunning && In.bIgnition && Rpm >= P.CatchRpm)
+		{
+			bRunning = true; CatchT = 0.0;
+			O.Events.Catch = true;
+		}
+		else if (bRunning && (!In.bIgnition || Rpm < 0.3 * P.IdleRpm))
+		{
+			bRunning = false;
+			if (SinceStall > 0.5) { O.Events.Stall = true; SinceStall = 0.0; }
+		}
+		bPrevIgnition = In.bIgnition;
+
+		// rpm: phase-continuous in the synthesiser, so a shift's jump is fine; a light smoothing takes the physics step's jitter and a slew limit any broken frame
+		RpmS = Approach(Toward(RpmS, Rpm, 9000.0 * Dt), Rpm, Dt, 0.03);
+		const double RpmN = Cl01((RpmS - P.IdleRpm) / (P.GovernorRpm - P.IdleRpm));
+
+		// fuel: the pedal through the governor, the idle governor's small amount near the idle, nothing on the overrun, in a shift's gap or with the engine brake
+		double Fuel = 0.0;
+		if (bRunning)
+		{
+			const double IdleFuel = 0.18 * (1.0 - Rise(P.IdleRpm + 60.0, P.IdleRpm + 250.0, Rpm));
+			const double Pedal = Throttle * (In.bShifting ? 0.0 : 1.0) * (1.0 - Rise(P.GovernorRpm, P.GovernorRpm + 120.0, Rpm));
+			Fuel = std::max(Pedal, IdleFuel);
+			if (In.bEngineBrake && Throttle < 0.05) Fuel = 0.0;
+		}
+		FuelS = Approach(FuelS, Fuel, Dt, Fuel > FuelS ? 0.08 : 0.2);
+		FireS = Approach(FireS, Fuel > 0.02 ? 1.0 : 0.0, Dt, 0.05);
+		O.Load = Cl01(FuelS);
+		// roughness: the catch, the cranking and the run-down are ragged, a warm idle is a little lumpy, a pulling engine is even
+		const double RoughT = !bRunning ? (Rpm > 1.0 ? 0.7 : 0.0) : (CatchT < 1.5 ? 1.0 - CatchT / 1.5 : (RpmN < 0.05 ? 0.12 : 0.05));
+		RoughS = Approach(RoughS, RoughT, Dt, 0.25);
+		const double Turning = Rise(0.0, 0.3 * P.IdleRpm, RpmS);
+		const double EngineLevel = bRunning ? 0.55 + 0.25 * RpmN + 0.2 * FuelS : 0.5 * Turning;
+		const double EngineGainT = EngineLevel * Cl01(SynthMix);
+
+		// engine brake: compression pulses against the flap or the release valve, louder with the rpm
+		const double EbT = (In.bEngineBrake && bRunning && Throttle < 0.05) ? 0.3 + 0.7 * Rise(P.IdleRpm, P.GovernorRpm, RpmS) : 0.0;
+		EngBrakeS = Approach(EngBrakeS, EbT, Dt, 0.12);
+
+		// turbo: boost follows the fuel with the spool lag, needs the exhaust flow of some rpm; the dump when the pedal comes off at boost
+		const double BoostT = (P.bTurbo && bRunning) ? FuelS * (0.35 + 0.65 * Rise(P.IdleRpm, 0.6 * P.GovernorRpm, RpmS)) : 0.0;
+		BoostS = Approach(BoostS, BoostT, Dt, BoostT > BoostS ? P.TurboSpoolS : 0.5);
+		if (P.bBlowOff && BoostS > 0.6 && PrevThrottle >= 0.3 && Throttle < 0.1 && SinceShift >= 0.0)
+		{
+			O.Events.BlowOff = true;
+			++O.Synth.BlowOffCount;
+		}
+		PrevThrottle = Throttle;
+
+		// ---------------------------------------------------------------- the gearbox
+		if (Gear != PrevGear && bRunning && PrevGear != 0 && Gear != 0 && SinceShift >= 0.12)
+		{
+			O.Events.Shift = true;
+			const bool bManual = !In.bAutoBox;
+			O.Events.Clunk = (bManual ? 0.6 : 0.25) * (0.85 + 0.15 * Rand01()) * (0.7 + 0.3 * Rise(0.0, 8.0, Speed));
+			O.Events.ClunkPitch = 0.9 + 0.2 * Rand01();
+			SinceShift = 0.0;
+		}
+		PrevGear = Gear;
+		// the whine of the loaded gear pair: teeth x the countershaft (at engine speed through the constant mesh); the direct gear loads no pair; reverse's straight-cut idler whines most
+		const int Direct = P.DirectGear > 0 ? P.DirectGear : P.TopGear;
+		const double WhineT = !bRunning || Gear == 0 || Speed < 0.3 ? 0.0 : (Gear < 0 ? 0.6 : (Gear == Direct ? 0.04 : 0.15 + 0.3 * FuelS + 0.15 * EngBrakeS));
+		O.Synth.GearWhineHz = ToF(RpmS / 60.0 * P.GearTeeth);
+		O.Synth.GearWhineGain = ToF(Approach(O.Synth.GearWhineGain, WhineT, Dt, 0.1));
+		O.Synth.RetarderGain = ToF(Approach(O.Synth.RetarderGain, Retarder * Rise(1.0, 8.0, Speed) * 0.6, Dt, 0.15));
+		O.Synth.RetarderHz = ToF(300.0 + 45.0 * Speed);
+
+		// ---------------------------------------------------------------- the starter
+		O.Synth.StarterGain = ToF(Approach(O.Synth.StarterGain, bCranking ? 0.6 : 0.0, Dt, 0.05));
+		O.Synth.StarterHz = ToF(250.0 + 1.2 * RpmS);
+		O.StarterLoopGain = ToF(Approach(O.StarterLoopGain, bCranking ? 0.8 : 0.0, Dt, 0.06));
+
+		// ---------------------------------------------------------------- air
+		if (PrevBrake > 0.4 && Brake < 0.2 && Speed > 0.5)
+		{
+			O.Events.BrakePuff = true;
+			O.Events.PuffGain = 0.3 + 0.5 * Cl01(PrevBrake);
+			++O.Synth.AirHissCount; O.Synth.AirHissGain = ToF(0.25 + 0.35 * PrevBrake); O.Synth.AirHissSeconds = 0.35f;
+		}
+		PrevBrake = Brake < 0.2 ? Brake : std::max(PrevBrake, Brake);      // the deepest application since the last release decides the puff
+		if (In.bParkingBrake != bPrevParking)
+		{
+			// pulling the valve dumps the spring chambers (a long hiss), pushing it fills them (a short one)
+			if (In.bParkingBrake) { O.Events.ParkingOn = true; ++O.Synth.AirHissCount; O.Synth.AirHissGain = 0.7f; O.Synth.AirHissSeconds = 1.2f; }
+			else { O.Events.ParkingOff = true; ++O.Synth.AirHissCount; O.Synth.AirHissGain = 0.35f; O.Synth.AirHissSeconds = 0.4f; }
+		}
+		bPrevParking = In.bParkingBrake;
+		if (Air < AirMax - 0.3) bAirArmed = true;            // the compressor cut in again
+		if (bAirArmed && Air >= AirMax - 0.02)
+		{
+			// the governor cuts the compressor out and the dryer purges
+			O.Events.CompressorUnload = true;
+			++O.Synth.AirHissCount; O.Synth.AirHissGain = 0.6f; O.Synth.AirHissSeconds = 1.0f;
+			bAirArmed = false;
+		}
+
+		// ---------------------------------------------------------------- tyres
+		double Frac[static_cast<int>(TyreSound::Count)] = {};
+		double SkidSum = 0.0;
+		int Contacts = 0;
+		for (int I = 0; I < NumWheels; ++I)
+		{
+			const WheelIn& W = In.Wheels[I];
+			if (!W.bContact) continue;
+			const int K = static_cast<int>(W.Sound);
+			const TyreSound S = (K >= 0 && K < static_cast<int>(TyreSound::Count)) ? W.Sound : TyreSound::Asphalt;
+			Frac[static_cast<int>(S)] += 1.0;
+			++Contacts;
+			const double Slip = std::max({ Rise(0.06, 0.25, std::fabs(Fin(W.SlipAngle, 0.0))), W.bLocked ? 1.0 : 0.0, W.bSpinning ? 0.7 : 0.0 });
+			static const double SurfaceSquealFactor[] = { 1.0, 0.5, 0.45, 0.35, 0.25 };       // asphalt squeals, wet hisses, gravel and dirt scrub, mud slurps
+			SkidSum += Slip * SurfaceSquealFactor[static_cast<int>(S)];
+		}
+		const double Rolling = Rise(0.5, 3.0, Speed) * (0.25 + 0.75 * std::pow(std::min(1.0, Speed / 25.0), 1.3));
+		const double Wet = Cl01(Fin(In.Wetness, 0.0)), Snow = Cl01(Fin(In.SnowCover, 0.0));
+		HtsEnv::Sample Wx;
+		Wx.Wetness = Wet; Wx.Puddle = Cl01(Fin(In.Puddle, 0.0)); Wx.SnowCover01 = Snow;
+		double TyreT[static_cast<int>(TyreSound::Count)] = {};
+		if (Contacts > 0)
+		{
+			for (double& Fr : Frac) Fr /= Contacts;
+			const double Paved = Frac[static_cast<int>(TyreSound::Asphalt)];
+			TyreT[static_cast<int>(TyreSound::Asphalt)] = Paved * (1.0 - 0.5 * Wet) * (1.0 - Snow) * Rolling;
+			TyreT[static_cast<int>(TyreSound::Wet)] = std::max(Frac[static_cast<int>(TyreSound::Wet)] * 0.7 * Rolling, Paved * HtsEnv::TyreWetHissGain01(Wx, Speed));
+			TyreT[static_cast<int>(TyreSound::Gravel)] = Frac[static_cast<int>(TyreSound::Gravel)] * Rolling + 0.6 * Paved * HtsEnv::TyreSnowCrunchGain01(Wx, Speed);
+			TyreT[static_cast<int>(TyreSound::Dirt)] = Frac[static_cast<int>(TyreSound::Dirt)] * Rolling * 0.9;
+			TyreT[static_cast<int>(TyreSound::Mud)] = Frac[static_cast<int>(TyreSound::Mud)] * Rise(0.2, 2.0, Speed) * (0.5 + 0.5 * std::min(1.0, Speed / 10.0));
+		}
+		for (int K = 0; K < static_cast<int>(TyreSound::Count); ++K)
+		{
+			TyreS[K] = Approach(TyreS[K], Cl01(TyreT[K]), Dt, 0.15);
+			O.Synth.Tyre[K] = ToF(TyreS[K]);
+		}
+		O.Synth.TyreHz = ToF(250.0 + 18.0 * Speed);
+		const double SkidT = Contacts > 0 ? (SkidSum / Contacts) * Rise(0.5, 3.0, Speed) : 0.0;
+		SkidS = Approach(SkidS, Cl01(SkidT), Dt, 0.06);
+		O.Synth.Skid = ToF(SkidS);
+		O.Synth.SkidHz = ToF(1100.0 + 300.0 * SkidS + 8.0 * Speed);
+
+		// ---------------------------------------------------------------- the listener: inside the cab or outside at the view's distance
+		InteriorS = Toward(InteriorS, View.bInterior ? 1.0 : 0.0, Dt / HtsVeh::Views::BlendS);
+		DistS = Approach(DistS, View.DistanceM, Dt, 0.15);
+		const double ExtGain = DistanceGain(DistS, 10.0, 600.0);
+		O.Synth.Interior = ToF(InteriorS);
+		O.Synth.DistanceGain = ToF(ExtGain + (1.0 - ExtGain) * InteriorS);
+		O.Synth.AirLowpassHz = ToF(AirLowpassHz(DistS) + (20000.0 - AirLowpassHz(DistS)) * InteriorS);
+		O.SampleLowpassHz = ToF(std::exp(std::log(AirLowpassHz(DistS)) + (std::log(2500.0) - std::log(AirLowpassHz(DistS))) * InteriorS));
+		O.SampleGain = ToF(ExtGain + (0.85 - ExtGain) * InteriorS);
+
+		// ---------------------------------------------------------------- wind, rain, thunder (HtsEnvAudio.h curves of the sky-weather session)
+		const double WindT = HtsEnv::WindRoarGain01(Fin(In.WindMs, 0.0), Speed, false) * (1.0 - 0.65 * InteriorS);
+		WindS = Approach(WindS, WindT, Dt, 0.2);
+		O.Synth.Wind = ToF(WindS);
+		O.Synth.WindHz = ToF(250.0 + 45.0 * (Speed + 0.25 * Cl(Fin(In.WindMs, 0.0), 0.0, 60.0)));
+		const double RainT = HtsEnv::RainLoopGain01(Fin(In.RainMmH, 0.0)) * HtsEnv::RainListenerFactor(InteriorS > 0.5, In.bCovered);
+		RainS = Approach(RainS, RainT, Dt, 0.3);
+		O.Synth.Rain = ToF(RainS);
+		for (int I = 0; I < 4; ++I)
+		{
+			if (ThunderAt[I] < 0.0 || Clock < ThunderAt[I]) continue;
+			++O.Synth.ThunderCount;
+			O.Synth.ThunderGain = ToF(HtsEnv::ThunderGain01(ThunderDist[I]) * (In.bCovered ? 0.3 : 1.0) * (1.0 - 0.4 * InteriorS));
+			O.Synth.ThunderLowpassHz = ToF(HtsEnv::ThunderLowPassHz(ThunderDist[I]));
+			ThunderAt[I] = -1.0;
+		}
+
+		// ---------------------------------------------------------------- the body: rattle of loose cargo and an empty body on a rough road, creaks of the cab, thumps of the bump stops
+		const double A = 0.1 / (0.1 + Dt);                          // high-pass at about 1.6 Hz: the road's jolts, not the grade
+		AccelHp = A * (AccelHp + AccelZ - AccelPrev);
+		AccelPrev = AccelZ;
+		Rough2 = Approach(Rough2, AccelHp * AccelHp, Dt, 0.5);
+		const double RattleT = Rise(0.5, 3.0, std::sqrt(Rough2)) * (1.0 - 0.6 * Cargo) * Rise(0.3, 2.0, Speed);
+		RattleS = Approach(RattleS, RattleT, Dt, 0.3);
+		O.Synth.Rattle = ToF(RattleS);
+		if (std::fabs(AccelHp) > 8.0 && SinceThump >= 0.15)
+		{
+			O.Events.BodyThump = true;
+			O.Events.Thump = Rise(8.0, 25.0, std::fabs(AccelHp));
+			++O.Synth.ThumpCount; O.Synth.ThumpGain = ToF(0.3 + 0.7 * O.Events.Thump);
+			SinceThump = 0.0;
+		}
+		const double Rates = std::fabs(Cl(Fin(In.RollRate, 0.0), -10.0, 10.0)) + std::fabs(Cl(Fin(In.PitchRate, 0.0), -10.0, 10.0));
+		CreakS = Approach(CreakS, 0.5 * Rise(0.05, 0.4, Rates) * Rise(0.2, 1.5, Speed + Rates), Dt, 0.15);
+		O.Synth.Creak = ToF(CreakS);
+		O.Synth.CreakHz = ToF(450.0 + 900.0 * std::min(1.0, Rates));
+
+		// ---------------------------------------------------------------- brakes: the drums sing at walking pace under a firm pedal, hotter brakes sing higher
+		const double SquealT = Rise(0.45, 0.85, Brake) * Rise(0.8, 2.5, Speed) * (1.0 - Rise(6.0, 12.0, Speed)) * 0.7;
+		SquealS = Approach(SquealS, SquealT, Dt, 0.08);
+		O.SquealGain = ToF(SquealS);
+		O.SquealPitch = ToF(0.9 + 0.03 * Speed + 0.15 * Rise(150.0, 450.0, BrakeTemp));
+		O.Synth.Squeal = ToF(0.3 * SquealS);
+		O.Synth.SquealHz = ToF(1700.0 * O.SquealPitch);
+
+		// ---------------------------------------------------------------- reversing alert
+		const bool bReverseAlert = bRunning && Gear < 0;
+		O.BeeperGain = ToF(Approach(O.BeeperGain, bReverseAlert && P.Reverse == ReverseAlert::Beeper ? 0.5 : 0.0, Dt, 0.05));
+		O.Synth.JingleGain = ToF(Approach(O.Synth.JingleGain, bReverseAlert && P.Reverse == ReverseAlert::Jingle ? 0.5 : 0.0, Dt, 0.05));
+
+		// ---------------------------------------------------------------- the engine numbers for the synthesiser and the recorded loops
+		O.Synth.Rpm = ToF(RpmS);
+		O.Synth.Fuel = ToF(FuelS);
+		O.Synth.Fire = ToF(FireS);
+		O.Synth.Rough = ToF(RoughS);
+		O.Synth.EngineGain = ToF(Approach(O.Synth.EngineGain, EngineGainT, Dt, 0.04));
+		O.Synth.EngineBrake = ToF(EngBrakeS);
+		O.Synth.Boost = ToF(BoostS);
+		O.Synth.TurboGain = ToF(Cl01(Fin(TurboVolume, 1.0)));
+		O.Synth.Master = ToF(Cl(Fin(MasterVolume, 1.0), 0.0, 2.0));
+
+		// the recordings are texture over the synthesised engine. Every pitch is rpm / the loop's recorded rpm, so its harmonics move exactly with the engine's; a loop sounds right only
+		// within about -40 % .. +60 % of that rpm (a recording pitched further sounds like a different machine), so each fades out beyond its window. The rpm loops cross-fade at equal power
+		// between their recorded rpms; a loop recorded within 15 % of a lower one is a second take of the same rpm and stays silent. The load loop rides on the fuel.
+		double Native[4], Pitch[4];
+		for (int I = 0; I < 4; ++I) { Native[I] = Cl(Fin(LoopNativeRpm[I], 1000.0), 100.0, 10000.0); Pitch[I] = RpmS / Native[I]; }
+		auto Window = [](double Pt) { return Rise(0.45, 0.55, Pt) * (1.0 - Rise(1.6, 2.0, Pt)); };
+		int Order[3] = { 0, 1, 2 }, Used[3], NUsed = 0;
+		std::sort(Order, Order + 3, [&](int A, int B) { return Native[A] < Native[B]; });
+		for (int K : Order) if (NUsed == 0 || Native[K] > 1.15 * Native[Used[NUsed - 1]]) Used[NUsed++] = K;
+		double W[3] = { 0.0, 0.0, 0.0 };
+		if (RpmS <= Native[Used[0]]) W[Used[0]] = 1.0;
+		else if (RpmS >= Native[Used[NUsed - 1]]) W[Used[NUsed - 1]] = 1.0;
+		else
+			for (int K = 0; K + 1 < NUsed; ++K)
+			{
+				const double Lo = Native[Used[K]], Hi = Native[Used[K + 1]];
+				if (RpmS < Lo || RpmS >= Hi) continue;
+				const double T = (RpmS - Lo) / (Hi - Lo);
+				W[Used[K]] = std::cos(T * AudPi / 2.0); W[Used[K + 1]] = std::sin(T * AudPi / 2.0);
+			}
+		const double RunFadeT = bRunning ? 1.0 : 0.0;
+		RunFade = Approach(RunFade, RunFadeT, Dt, bRunning ? 0.4 : 0.25);
+		const double Level = Cl01(RecordedMix) * (0.7 + 0.3 * FuelS) * RunFade;
+		O.LoopLevel = ToF(Level);
+		// inside the cross-fade the two neighbours share the work (equal power); the window gates only the ends: the lowest loop below its rpm, the highest above it
+		for (int I = 0; I < 3; ++I) { const bool bEnd = (I == Used[0] && Pitch[I] < 1.0) || (I == Used[NUsed - 1] && Pitch[I] > 1.0); O.LoopGain[I] = ToF(W[I] * (bEnd ? Window(Pitch[I]) : 1.0) * Level); }
+		O.LoopGain[3] = ToF(Level * FuelS * 0.9 * Window(Pitch[3]));
+		for (int I = 0; I < 4; ++I) O.LoopPitch[I] = ToF(Cl(Pitch[I], 0.25, 4.0));
+		O.bEngineRunning = bRunning;
+		return O;
+	}
+}

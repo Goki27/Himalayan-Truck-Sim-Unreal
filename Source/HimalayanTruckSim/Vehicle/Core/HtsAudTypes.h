@@ -1,0 +1,161 @@
+// The vehicle sound as plain data (no Unreal types): what the truck tells the audio (AudioIn), the engine it sounds like (EngineProfile), what the logic hands to the synthesiser every
+// frame (SynthParams) and to the sample voices (AudioOut). The logic (HtsAudLogic.h) turns AudioIn into the rest; the synthesiser (HtsAudSynth.h) renders SynthParams on the audio thread;
+// the Unreal glue (Vehicle/HtsVehicleAudio.*) only copies numbers. Docs/DRIVING.md "Vehicle audio v3", research in Docs/Research/VEHICLE_AUDIO_REFERENCE.md.
+#pragma once
+
+#include <cstdint>
+
+namespace HtsAud
+{
+	constexpr int MaxWheels = 24;
+
+	/** What a tyre stands on, as the audio hears it (the core's HtsVeh::Surface folded into five sounds). */
+	enum class TyreSound : int32_t { Asphalt = 0, Wet, Gravel, Dirt, Mud, Count };
+
+	/** How the reversing alert sounds: the plain beeper of the recordings, or the tune many Indian trucks play (our own melody, synthesised). */
+	enum class ReverseAlert : int32_t { Beeper = 0, Jingle };
+
+	/** The engine and the truck around it. Two profiles ship (MakeHeavy6, MakeMedium4); every number is in Docs/Research/VEHICLE_AUDIO_REFERENCE.md with its source. */
+	struct EngineProfile
+	{
+		int Cylinders = 6;                // inline, four-stroke, even firing: f_fire = rpm / 60 x Cylinders / 2
+		double IdleRpm = 650.0;
+		double GovernorRpm = 2400.0;      // the governor cuts the fuel above this
+		double CatchRpm = 0.0;            // rpm at which a cranked engine fires by itself; 0 = 0.55 x idle
+		double ExhaustFormantHz[3] = { 90.0, 185.0, 340.0 };   // fixed resonances of the exhaust pipe and silencer: the harmonics move with the rpm, these do not (the character of the engine)
+		double ExhaustFormantGain[3] = { 1.0, 0.7, 0.35 };
+		double ClatterHz = 2300.0;        // centre of the injection knock of a direct-injection diesel
+		double Clatter = 0.55;            // 0..1, how much knock (an old mechanical-pump engine more, common rail less)
+		double CabBoomHz = 68.0;          // the cab's low resonance: the drone you hear inside when a firing harmonic meets it
+		bool bTurbo = true;
+		double TurboWhineHz = 3200.0;     // the audible whistle at full boost
+		double TurboSpoolS = 0.9;         // time constant of the spool (the core's TurboLag)
+		bool bBlowOff = false;            // a dump valve (real truck diesels have none: the wastegate whoosh only); a profile may want it for the trailer
+		bool bCompressionBrake = false;   // a compression-release brake ("jake"): a hard bark per cylinder. false: the exhaust flap brake of Indian trucks, a hollow buzz
+		double GearTeeth = 31.0;          // mesh teeth of the loaded gear pair: the whine is teeth x countershaft rpm
+		int DirectGear = 0;               // the gear that is direct drive (no gear pair loaded: quiet); 0 = the top gear
+		int TopGear = 6;
+		double CabResonanceGain = 0.9;
+		ReverseAlert Reverse = ReverseAlert::Jingle;
+		uint32_t Seed = 0x5EED1A11u;      // the personality of the engine: the small cylinder-to-cylinder differences that make an idle lumpy
+	};
+
+	/** The heavy 6x4 (a 6-cylinder 11 L class turbo diesel, exhaust brake). */
+	EngineProfile MakeHeavy6();
+	/** The medium truck (a 4-cylinder 4 L class turbo diesel, louder clatter, higher governor). */
+	EngineProfile MakeMedium4();
+
+	struct WheelIn
+	{
+		bool bContact = false;
+		TyreSound Sound = TyreSound::Asphalt;
+		double SlipAngle = 0.0;           // rad
+		bool bLocked = false, bSpinning = false;
+		double Compression = 0.0;         // m
+	};
+
+	/** Every frame from the truck (the pawn's sim output and its keys). Foreign numbers: every field may be NaN, infinite or out of range; the logic cleans them. */
+	struct AudioIn
+	{
+		double Rpm = 0.0;
+		double Throttle = 0.0;            // pedal 0..1 after the traction control
+		double SpeedMs = 0.0;             // along the body, + forward
+		int32_t Gear = 0;                 // -1 R, 0 N, 1..
+		bool bShifting = false;           // the torque gap of a shift
+		bool bAutoBox = true;
+		bool bIgnition = false;           // the fuel is on
+		bool bStarter = false;            // the starter key is held
+		bool bEngineBrake = false;        // the exhaust / compression brake acts this frame
+		double RetarderLevel = 0.0;       // 0..1
+		double Brake = 0.0;               // service brake applied 0..1
+		bool bParkingBrake = true;
+		double BrakeTempC = 25.0;
+		double AirBar = 8.0;
+		double AirMaxBar = 8.0;           // the governor of the compressor cuts out here
+		double ClutchSlipRpm = 0.0;
+		double AccelZ = 0.0;              // body vertical acceleration, m/s^2 (gravity removed is not required: the logic high-passes it)
+		double RollRate = 0.0, PitchRate = 0.0;   // rad/s, the body's
+		double CargoFraction = 0.0;       // 0 empty .. 1 laden: an empty body rattles
+		int NumWheels = 0;
+		WheelIn Wheels[MaxWheels];
+		// weather (the sky-weather session's hooks, HtsEnv::Sample numbers)
+		double RainMmH = 0.0, Wetness = 0.0, Puddle = 0.0, SnowCover = 0.0, WindMs = 0.0;
+		bool bCovered = false;            // in a tunnel or under a roof
+		// listener
+		int View = 2;                     // camera view 1..7 (HtsVehView.h): 1 is the driver's eye, inside the cab
+		bool bPaused = false;
+	};
+
+	/** One-shot events of a frame for the sample voices (counters in the glue: none can be lost). */
+	struct AudioEvents
+	{
+		bool StarterOn = false, StarterOff = false;     // the starter motor engages / lets go
+		bool Catch = false;                             // a cranked engine fires and runs
+		bool Stall = false;                             // the engine stops (key off or stalled)
+		bool Shift = false;                             // a gear change: Clunk 0..1 loudness, ClunkPitch
+		double Clunk = 0.0, ClunkPitch = 1.0;
+		bool BrakePuff = false; double PuffGain = 0.0;  // air out of the brake chambers after an application
+		bool ParkingOn = false, ParkingOff = false;     // the hand valve: a long hiss on, a short one off
+		bool CompressorUnload = false;                  // the governor cuts out: the dryer purges
+		bool BlowOff = false;
+		bool BodyThump = false; double Thump = 0.0;     // a bump stop or a pothole, 0..1
+	};
+
+	/** What the synthesiser renders (audio thread). Targets: the synthesiser ramps every number over its block, so a jump here is no click. Counters trigger its one-shots. */
+	struct SynthParams
+	{
+		float Rpm = 0.f;
+		float Fire = 0.f;                 // 0..1 share of the cylinders that fire (0: cranking or the fuel cut, coasting)
+		float Fuel = 0.f;                 // 0..1 how hard each firing pushes (load)
+		float Rough = 0.f;                // 0..1 cycle-to-cycle variation (cold start, catch, stall)
+		float EngineGain = 0.f;
+		float EngineBrake = 0.f;          // 0..1
+		float Boost = 0.f;                // 0..1 turbo
+		float TurboGain = 1.f;            // the player's turbo volume (players asked ETS2 for a slider: the whistle annoys some)
+		float GearWhineHz = 0.f, GearWhineGain = 0.f;
+		float RetarderHz = 0.f, RetarderGain = 0.f;
+		float StarterGain = 0.f, StarterHz = 0.f;       // the starter motor's whine (under the recorded starter loop)
+		float Tyre[static_cast<int>(TyreSound::Count)] = {};   // gain of each surface's rolling sound
+		float TyreHz = 0.f;               // centre of the tread hum
+		float Skid = 0.f, SkidHz = 1200.f;
+		float Wind = 0.f, WindHz = 300.f;
+		float Rain = 0.f;                 // drops on the cab / the road
+		float Rattle = 0.f;               // cargo, chains, an empty body: clicks per second scale
+		float Creak = 0.f, CreakHz = 600.f;
+		float Squeal = 0.f, SquealHz = 1800.f;          // the brakes
+		float Interior = 0.f;             // 0 outside .. 1 inside the cab
+		float DistanceGain = 1.f;         // the camera's distance from the truck (outside views)
+		float AirLowpassHz = 20000.f;
+		float Master = 1.f;
+		float JingleGain = 0.f;           // the reversing tune
+		// one-shots: the synthesiser fires one when its counter moved
+		uint32_t AirHissCount = 0; float AirHissGain = 0.f, AirHissSeconds = 0.f;
+		uint32_t ThumpCount = 0; float ThumpGain = 0.f;
+		uint32_t BlowOffCount = 0;
+		uint32_t ThunderCount = 0; float ThunderGain = 0.f, ThunderLowpassHz = 2000.f;
+	};
+
+	/** The recorded layers that the glue plays as sample voices, and their numbers. */
+	struct AudioOut
+	{
+		SynthParams Synth;
+		AudioEvents Events;
+		float LoopGain[4] = {};           // the four engine recordings (idle, mid, run, load)
+		float LoopPitch[4] = { 1.f, 1.f, 1.f, 1.f };
+		float LoopLevel = 0.f;            // the common level of the four loops (LoopGain = crossfade weight x LoopLevel)
+		float StarterLoopGain = 0.f;
+		float BeeperGain = 0.f;           // the recorded reversing beeper (ReverseAlert::Beeper)
+		float SquealGain = 0.f, SquealPitch = 1.f;      // the recorded brake squeal loop
+		float SampleLowpassHz = 20000.f;  // the low-pass of every sample voice (the cab shuts out the highs)
+		float SampleGain = 1.f;           // interior / distance level of the sample voices
+		bool bEngineRunning = false;
+		double Load = 0.0;                // the engine load the sound uses, 0..1 (HUD, log)
+	};
+
+	/** The listener of a camera view: inside the cab or outside at a distance. */
+	struct ViewMix
+	{
+		bool bInterior = false;
+		double DistanceM = 0.0;           // from the middle of the truck
+	};
+}

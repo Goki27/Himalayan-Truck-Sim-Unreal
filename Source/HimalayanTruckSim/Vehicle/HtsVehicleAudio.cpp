@@ -1,11 +1,30 @@
 #include "Vehicle/HtsVehicleAudio.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "HtsTrafficPartVehicleActor.h"
+#include "HtsTrafficSubsystem.h"
+#include "HtsTrafficVehicleActor.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Sound/SoundWave.h"
+#include "Vehicle/Core/HtsAudOffline.h"
+#include "Vehicle/Core/HtsAudWav.h"
+#include "Vehicle/HtsTruckPawn.h"
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/HtsVehicleSpec.h"
+#include "Vehicle/HtsVehicleSynthComponent.h"
+#include "World/Core/HtsEnvState.h"
+#include "World/HtsWorldStateSubsystem.h"
 
 namespace
 {
@@ -14,8 +33,32 @@ namespace
 	const TCHAR* RawDir = TEXT("/Game/HimalayanTruckSim/Audio/Raw/");
 	TSoftObjectPtr<USoundBase> Asset(const TCHAR* Dir, const TCHAR* Name) { return TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("%s%s.%s"), Dir, Name, Name))); }
 
-	/** 0 below A, 1 above B, smooth in between. */
-	float Rise(float A, float B, float X) { return FMath::SmoothStep(A, B, X); }
+	/** The core surface of a physical material by its name (PM_HTS_<Kind> or any landscape layer material that names its kind); unknown = asphalt. */
+	int32 SurfaceOfMaterialName(const FString& N)
+	{
+		if (N.Contains(TEXT("Wet"))) return 1;
+		if (N.Contains(TEXT("Concrete"))) return 2;
+		if (N.Contains(TEXT("Worn"))) return 3;
+		if (N.Contains(TEXT("Gravel")) || N.Contains(TEXT("Kankar"))) return 4;
+		if (N.Contains(TEXT("Dirt")) || N.Contains(TEXT("Soil")) || N.Contains(TEXT("Earth"))) return 5;
+		if (N.Contains(TEXT("Mud"))) return 6;
+		if (N.Contains(TEXT("Snow"))) return 7;
+		if (N.Contains(TEXT("Ice"))) return 8;
+		if (N.Contains(TEXT("Grass"))) return 9;
+		if (N.Contains(TEXT("Ford")) || N.Contains(TEXT("Water"))) return 10;
+		return 0;
+	}
+
+	/** A traffic vehicle's kind from the length of its body: a bike under 2.6 m, a car under 6.5 m, a bus or a truck above (a bus when it is tall and long). */
+	int32 KindOfActor(const AActor* A)
+	{
+		FVector Origin, Extent;
+		A->GetActorBounds(true, Origin, Extent);
+		const double Len = 2.0 * FMath::Max(Extent.X, Extent.Y) / 100.0, Height = 2.0 * Extent.Z / 100.0;
+		if (Len < 2.6) return static_cast<int32>(HtsAud::TrafficKind::Bike);
+		if (Len < 6.5) return static_cast<int32>(HtsAud::TrafficKind::Car);
+		return static_cast<int32>(Len > 9.0 && Height > 3.0 ? HtsAud::TrafficKind::Bus : HtsAud::TrafficKind::Truck);
+	}
 }
 
 UHtsVehicleAudio::UHtsVehicleAudio()
@@ -40,10 +83,16 @@ UHtsVehicleAudio::UHtsVehicleAudio()
 	HornSoundC = Asset(DropDir, TEXT("SW_PD_HornB"));
 }
 
+UHtsVehicleAudio::~UHtsVehicleAudio() = default;
+
+const HtsAud::AudioOut* UHtsVehicleAudio::LastOut() const { return Logic.IsValid() ? &Logic->Out() : nullptr; }
+
+float UHtsVehicleAudio::SynthMsPerSecond() const { return EngineVoice ? EngineVoice->RenderMsPerSecond() : 0.f; }
+
 UAudioComponent* UHtsVehicleAudio::MakeVoice(const TSoftObjectPtr<USoundBase>& Sound, const TCHAR* Name, bool bLoop)
 {
 	if (Sound.IsNull() || !GetOwner()) return nullptr;
-	// a sound that is not imported (yet) is skipped quietly: one log line, no load error, no crash; the voice stays empty and the old sounds play on
+	// a sound that is not imported (yet) is skipped quietly: one log line, no load error, no crash; the voice stays empty and the synthesiser plays on
 	if (!FPackageName::DoesPackageExist(Sound.ToSoftObjectPath().GetLongPackageName()))
 	{
 		UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: %s not imported yet (%s), the voice stays silent"), Name, *Sound.ToSoftObjectPath().ToString());
@@ -59,21 +108,37 @@ UAudioComponent* UHtsVehicleAudio::MakeVoice(const TSoftObjectPtr<USoundBase>& S
 	C->SetupAttachment(GetOwner()->GetRootComponent());
 	C->RegisterComponent();
 	C->SetVolumeMultiplier(0.f);
+	C->SetLowPassFilterEnabled(true);
+	C->SetLowPassFilterFrequency(20000.f);
 	return C;
 }
 
 void UHtsVehicleAudio::PlayOnce(UAudioComponent* Voice, float Volume, float Pitch)
 {
 	if (!Voice) return;
-	Voice->SetVolumeMultiplier(Volume * MasterVolume);
+	const HtsAud::AudioOut* O = LastOut();
+	Voice->SetVolumeMultiplier(Volume * MasterVolume * (O ? O->SampleGain : 1.f));
 	Voice->SetPitchMultiplier(Pitch);
+	if (O) Voice->SetLowPassFilterFrequency(O->SampleLowpassHz);
 	Voice->Play();
+}
+
+void UHtsVehicleAudio::ApplyFilter(UAudioComponent* Voice, float Hz)
+{
+	if (Voice) Voice->SetLowPassFilterFrequency(Hz);
 }
 
 void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 {
-	IdleRpm = Spec.IdleRpm;
-	RedlineRpm = FMath::Max(Spec.RedlineRpm, Spec.IdleRpm + 100.f);
+	// the engine: the 6-cylinder heavy diesel for the big trucks, the 4-cylinder for the medium ones; idle, governor and the gears from the spec
+	HtsAud::EngineProfile P = Spec.Horsepower >= 220.f ? HtsAud::MakeHeavy6() : HtsAud::MakeMedium4();
+	if (Spec.IdleRpm > 200.f) P.IdleRpm = Spec.IdleRpm;
+	if (Spec.RedlineRpm > Spec.IdleRpm * 1.5f) P.GovernorRpm = Spec.RedlineRpm;
+	if (Spec.GearRatios.Num() > 0) { P.TopGear = Spec.GearRatios.Num(); P.DirectGear = 0; for (int32 G = 0; G < Spec.GearRatios.Num(); ++G) if (FMath::IsNearlyEqual(Spec.GearRatios[G], 1.f, 0.02f)) P.DirectGear = G + 1; }
+	P.bTurbo = Spec.bTurbo;
+	if (Spec.TurboLag > 0.f) P.TurboSpoolS = Spec.TurboLag;
+	KerbTonnes = Spec.KerbTonnes; MaxCargoTonnes = FMath::Max(0.1f, Spec.MaxCargoTonnes); AirMaxBar = Spec.AirMaxBar;
+	Logic = MakeUnique<HtsAud::VehicleAudioLogic>(P);
 	if (bReady || !GetOwner()) return;
 	// the producer's drop has two naming schemes in play (SW_PD_* of the brief, SW_<file name> of the importer): the first one that exists is used
 	auto UseAlt = [](TSoftObjectPtr<USoundBase>& Sound, const TCHAR* AltName)
@@ -104,16 +169,27 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	ClickVoice = MakeVoice(ShiftClick, TEXT("ShiftClickVoice"), false);
 	GrindVoice = MakeVoice(ShiftGrind, TEXT("ShiftGrindVoice"), false);
 	SquealVoice = MakeVoice(BrakeSqueal, TEXT("BrakeSquealVoice"), true);
-	for (UAudioComponent* L : Layer) { if (L) { L->Play(); bReady = true; } }
-	if (!bReady)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("HtsVehicleAudio: no engine sounds under %s (import assets/audio/unity_set first): the truck stays silent"), AudioDir);
-		return;
-	}
-	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: voices started: engine idle %s mid %s run %s load %s | start %s stall %s click %s grind %s squeal %s | horns %s %s %s"),
+	for (UAudioComponent* L : Layer) if (L) L->Play();
+
+	// the synthesised engine and everything around it: one 2D synth voice on the truck
+	EngineVoice = NewObject<UHtsVehicleSynthComponent>(GetOwner(), TEXT("EngineSynthVoice"));
+	EngineVoice->bAllowSpatialization = false;
+	EngineVoice->SetupAttachment(GetOwner()->GetRootComponent());
+	EngineVoice->Configure(P, false);
+	EngineVoice->RegisterComponent();
+	EngineVoice->Start();
+	bReady = true;
+
+	// the weather's lightning: the thunder follows (the logic delays it by the distance)
+	if (UWorld* W = GetWorld())
+		if (UHtsWorldStateSubsystem* Env = W->GetSubsystem<UHtsWorldStateSubsystem>())
+			EnvEventHandle = Env->OnEvent.AddUObject(this, &UHtsVehicleAudio::OnEnvEvent);
+
+	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: voices started: synth engine %s (%d cyl, idle %.0f, governor %.0f, top gear %d) | loops idle %s mid %s run %s load %s | start %s stall %s click %s grind %s squeal %s | horns %s %s %s | traffic voices %d"),
+		EngineVoice ? TEXT("yes") : TEXT("NO"), P.Cylinders, P.IdleRpm, P.GovernorRpm, P.TopGear,
 		Layer[0] ? TEXT("yes") : TEXT("NO"), Layer[1] ? TEXT("yes") : TEXT("NO"), Layer[2] ? TEXT("yes") : TEXT("NO"), Layer[3] ? TEXT("yes") : TEXT("NO"),
 		StartVoice ? TEXT("yes") : TEXT("NO"), StallVoice ? TEXT("yes") : TEXT("NO"), ClickVoice ? TEXT("yes") : TEXT("NO"), GrindVoice ? TEXT("yes") : TEXT("NO"), SquealVoice ? TEXT("yes") : TEXT("NO"),
-		HornVoice[0] ? TEXT("yes") : TEXT("NO"), HornVoice[1] ? TEXT("yes") : TEXT("NO"), HornVoice[2] ? TEXT("yes") : TEXT("NO"));
+		HornVoice[0] ? TEXT("yes") : TEXT("NO"), HornVoice[1] ? TEXT("yes") : TEXT("NO"), HornVoice[2] ? TEXT("yes") : TEXT("NO"), TrafficVoices);
 }
 
 void UHtsVehicleAudio::Horn()
@@ -134,99 +210,342 @@ void UHtsVehicleAudio::Fault()
 	PlayOnce(GrindVoice, 0.55f, FMath::FRandRange(0.92f, 1.05f));
 }
 
-void UHtsVehicleAudio::SetPaused(bool bPaused)
+void UHtsVehicleAudio::SetPaused(bool bInPaused)
 {
+	bPaused = bInPaused;
 	for (UAudioComponent* L : Layer) if (L) L->SetPaused(bPaused);
 	for (UAudioComponent* V : { PuffVoice.Get(), ReleaseVoice.Get(), BeeperVoice.Get(), StartVoice.Get(), StarterVoice.Get(), StallVoice.Get(), ClickVoice.Get(), GrindVoice.Get(), SquealVoice.Get(), HornVoice[0].Get(), HornVoice[1].Get(), HornVoice[2].Get() })
 		if (V) V->SetPaused(bPaused);
+	if (EngineVoice) EngineVoice->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
+	for (UHtsVehicleSynthComponent* T : TrafficVoice) if (T) T->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
+}
+
+void UHtsVehicleAudio::SetWeather(float RainMmH, float Wetness, float Puddle, float SnowCover, float WindMs, bool bCovered)
+{
+	In.RainMmH = RainMmH; In.Wetness = Wetness; In.Puddle = Puddle; In.SnowCover = SnowCover; In.WindMs = WindMs; In.bCovered = bCovered;
+	WeatherPushAge = 0.f;
+}
+
+void UHtsVehicleAudio::SetWeatherSample(const HtsEnv::Sample& S, bool bCovered)
+{
+	SetWeather(static_cast<float>(S.RainMmH), static_cast<float>(S.Wetness), static_cast<float>(S.Puddle), static_cast<float>(S.SnowCover01), static_cast<float>(S.WindSpeedMs), bCovered);
+}
+
+void UHtsVehicleAudio::Thunder(float DistanceM)
+{
+	if (Logic) Logic->Thunder(DistanceM);
+}
+
+void UHtsVehicleAudio::OnEnvEvent(const HtsEnv::Event& E)
+{
+	if (E.What == HtsEnv::Event::Kind::Lightning) Thunder(static_cast<float>(E.Value));
+}
+
+void UHtsVehicleAudio::SetWheelSurface(int32 Wheel, int32 Surface)
+{
+	if (Wheel < 0 || Wheel >= HtsAud::MaxWheels) return;
+	if (WheelSurface.Num() <= Wheel) WheelSurface.Init(-1, HtsAud::MaxWheels);
+	WheelSurface[Wheel] = Surface;
+}
+
+void UHtsVehicleAudio::PullWeather(float Dt)
+{
+	// the sky-weather session may push its numbers (SetWeather); else the world state at the truck, four times a second
+	WeatherPushAge += Dt;
+	WeatherPullT -= Dt;
+	if (WeatherPushAge < 2.f || WeatherPullT > 0.f || !GetOwner()) return;
+	WeatherPullT = 0.25f;
+	if (UWorld* W = GetWorld())
+		if (UHtsWorldStateSubsystem* Env = W->GetSubsystem<UHtsWorldStateSubsystem>())
+		{
+			const HtsEnv::Sample S = Env->SampleAt(GetOwner()->GetActorLocation());
+			In.RainMmH = S.RainMmH; In.Wetness = S.Wetness; In.Puddle = S.Puddle; In.SnowCover = S.SnowCover01; In.WindMs = S.WindSpeedMs;
+		}
+}
+
+void UHtsVehicleAudio::ProbeSurface(float Dt)
+{
+	// one trace under the middle of the truck five times a second: the physical material names the surface (the physics core reports none yet)
+	ProbeT -= Dt;
+	if (ProbeT > 0.f || !GetOwner() || !GetWorld()) return;
+	ProbeT = 0.2f;
+	const FVector From = GetOwner()->GetActorLocation() + FVector(0, 0, 100);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsAudioSurface), false, GetOwner());
+	Q.bReturnPhysicalMaterial = true;
+	FHitResult Hit;
+	ProbedSurface = 0;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, From, From - FVector(0, 0, 400), ECC_Visibility, Q) && Hit.PhysMaterial.IsValid())
+		ProbedSurface = SurfaceOfMaterialName(Hit.PhysMaterial->GetName());
 }
 
 void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool bParkingBrake, bool bIgnition, bool bStarter, bool bAutoBox, float Dt, bool bCockpit)
 {
-	if (!bReady) return;
-	const float Rn = FMath::Clamp((O.EngineRpm - IdleRpm) / (RedlineRpm - IdleRpm), 0.f, 1.f);
-	if (bFirstUpdate)
-	{
-		RpmS = Rn; LoadS = Throttle; PrevBrake = O.BrakeApplied; bPrevParking = bParkingBrake; PrevGear = O.Gear;
-		bPrevIgnition = false; bPrevStarter = false;
-		RunFade = 0.f;
-		bFirstUpdate = false;
-	}
-	// the rev blip of a shift (the main cue of a gear change): the note dips with an upshift and blips with a downshift, then settles
-	BlipT = FMath::Max(0.f, BlipT - Dt);
-	const float Blip = BlipDir * BlipAmp * FMath::Sin(PI * (1.f - BlipT / BlipLen));
-	RpmS = FMath::FInterpTo(RpmS, Rn, Dt, 14.f);                                  // a gear change drops the rpm in a jump: the sound follows in a tenth of a second
-	LoadS = FMath::FInterpTo(LoadS, FMath::Clamp(Throttle, 0.f, 1.f), Dt, 6.f);
-	const float R = FMath::Clamp(RpmS + (BlipT > 0.f ? Blip : 0.f), 0.f, 1.f), Load = LoadS;
+	if (!bReady || !Logic || bPaused) return;
+	const uint64 C0 = FPlatformTime::Cycles64();
+	PullWeather(Dt);
+	ProbeSurface(Dt);
 
-	// engine start: E starts the starter (the start sound, 1.5 s of cranking), then the fuel comes on, the start sound fades out and the engine layers come in; E again plays the stall sound and the engine goes out
-	if (bStarter && !bPrevStarter) { PlayOnce(StarterVoice ? StarterVoice.Get() : StartVoice.Get(), 0.8f); SinceStart = 0.f; }
-	if (!bStarter && bPrevStarter)
+	// ---------------------------------------------------------------- what the truck does, for the logic
+	In.Rpm = O.EngineRpm;
+	In.Throttle = Throttle * O.TractionControl;
+	In.SpeedMs = O.SpeedMs;
+	In.Gear = O.Gear;
+	In.bShifting = O.bShifting;
+	In.bAutoBox = bAutoBox;
+	In.bIgnition = bIgnition;
+	In.bStarter = bStarter;
+	In.bEngineBrake = O.bEngineBrake;
+	In.RetarderLevel = RetarderLevel;
+	In.Brake = O.BrakeApplied;
+	In.bParkingBrake = bParkingBrake;
+	In.BrakeTempC = O.BrakeTempMax;
+	In.AirMaxBar = AirMaxBar;
+	In.AirBar = O.AirBar > 0.f ? O.AirBar : AirMaxBar;          // a model without an air tank: always full
+	In.ClutchSlipRpm = O.ClutchSlipRpm;
+	In.AccelZ = O.AccelLocal.Z;
+	In.RollRate = O.AngVelLocal.X;
+	In.PitchRate = O.AngVelLocal.Y;
+	In.CargoFraction = FMath::Clamp((O.MassKg / 1000.f - KerbTonnes) / MaxCargoTonnes, 0.f, 1.f);
+	In.NumWheels = FMath::Min(O.Wheels.Num(), HtsAud::MaxWheels);
+	for (int32 i = 0; i < In.NumWheels; ++i)
 	{
-		if (StarterVoice) StarterVoice->Stop(); else if (StartVoice) StartVoice->FadeOut(0.9f, 0.f);
-		BlipT = BlipLen = 0.6f; BlipDir = 1.f; BlipAmp = 0.12f;                              // the engine catches: the note jumps above the idle (Unity: 1.25 x idle) and settles
+		const FHtsWheelOutput& W = O.Wheels[i];
+		HtsAud::WheelIn& Wi = In.Wheels[i];
+		Wi.bContact = W.bContact; Wi.SlipAngle = W.SlipAngle; Wi.bLocked = W.bLocked; Wi.bSpinning = W.bSpinning; Wi.Compression = W.Compression;
+		const int32 Surf = (WheelSurface.IsValidIndex(i) && WheelSurface[i] >= 0) ? WheelSurface[i] : ProbedSurface;
+		Wi.Sound = HtsAud::TyreSoundOfSurface(Surf);
 	}
-	if (!bIgnition && bPrevIgnition) { if (StartVoice) StartVoice->Stop(); PlayOnce(StallVoice, 0.8f); }
-	bPrevStarter = bStarter;
-	bPrevIgnition = bIgnition;
-	SinceStart += Dt;
-	const float RunTarget = bIgnition ? 1.f : 0.f;
-	RunFade = FMath::FInterpConstantTo(RunFade, RunTarget, Dt, bIgnition ? 1.25f : 3.0f);
+	const AHtsTruckPawn* Pawn = Cast<AHtsTruckPawn>(GetOwner());
+	In.View = Pawn ? Pawn->GetViewIndex() : (bCockpit ? 1 : 2);
 
-	// the four recordings cross-fade along the rpm; the load layer rides on top with the pedal
-	LayerVolume[0] = 1.f - Rise(0.10f, 0.32f, R);
-	LayerVolume[1] = Rise(0.06f, 0.30f, R) * (1.f - Rise(0.52f, 0.78f, R));
-	LayerVolume[2] = Rise(0.42f, 0.78f, R);
-	LayerVolume[3] = Load * Rise(0.05f, 0.35f, R) * 0.9f;
-	LayerPitch[0] = 0.90f + 0.45f * R;
-	LayerPitch[1] = 0.80f + 0.65f * R;
-	LayerPitch[2] = 0.80f + 0.55f * R;
-	LayerPitch[3] = LayerPitch[2];
-	const float Level = (0.55f + 0.45f * (0.45f * Load + 0.55f * R)) * (bCockpit ? 0.8f : 1.f) * MasterVolume * RunFade;
+	Logic->MasterVolume = 1.0;                                    // the master goes on the voices' volume
+	Logic->TurboVolume = TurboVolume;
+	Logic->SynthMix = SynthMix;
+	Logic->RecordedMix = RecordedMix;
+	const HtsAud::AudioOut& A = Logic->Update(In, Dt);
+	const HtsAud::AudioEvents& E = A.Events;
+
+	// ---------------------------------------------------------------- the synthesiser
+	if (EngineVoice)
+	{
+		HtsAud::SynthParams Sp = A.Synth;
+		Sp.Master = A.Synth.Master * MasterVolume;
+		EngineVoice->PushParams(Sp);
+	}
+
+	// ---------------------------------------------------------------- the recordings
+	const float Vol = MasterVolume * A.SampleGain;
+	const bool bFilter = FMath::Abs(A.SampleLowpassHz - LastSampleLowpass) > 0.02f * LastSampleLowpass;
 	for (int32 i = 0; i < 4; ++i)
 	{
+		LayerVolume[i] = A.LoopGain[i];
+		LayerPitch[i] = A.LoopPitch[i];
 		if (!Layer[i]) continue;
-		Layer[i]->SetVolumeMultiplier(LayerVolume[i] * Level);
-		Layer[i]->SetPitchMultiplier(LayerPitch[i]);
-		// inside the cab the sound is duller and the highs of the exhaust stay outside
-		Layer[i]->SetLowPassFilterEnabled(bCockpit);
-		Layer[i]->SetLowPassFilterFrequency(2400.f);
+		Layer[i]->SetVolumeMultiplier(A.LoopGain[i] * Vol);
+		Layer[i]->SetPitchMultiplier(A.LoopPitch[i]);
+		if (bFilter) ApplyFilter(Layer[i], A.SampleLowpassHz);
 	}
-
-	// reverse beeper
+	if (StarterVoice)
+	{
+		if (E.StarterOn) PlayOnce(StarterVoice, A.StarterLoopGain);
+		StarterVoice->SetVolumeMultiplier(A.StarterLoopGain * Vol);
+		if (A.StarterLoopGain < 0.01f && StarterVoice->IsPlaying()) StarterVoice->Stop();
+	}
+	else if (E.StarterOn) PlayOnce(StartVoice, 0.8f);                // no starter loop: the producer's start recording (crank and catch)
+	if (E.Stall) { if (StartVoice) StartVoice->Stop(); PlayOnce(StallVoice, 0.5f); }
+	if (E.Shift) PlayOnce(ClickVoice, static_cast<float>(E.Clunk) * 0.5f, static_cast<float>(E.ClunkPitch));
+	if (E.BrakePuff) PlayOnce(PuffVoice, static_cast<float>(E.PuffGain) * 0.6f, FMath::FRandRange(0.94f, 1.06f));
+	if (E.ParkingOn) PlayOnce(ReleaseVoice, 0.6f);
+	if (E.ParkingOff) PlayOnce(ReleaseVoice, 0.3f, 1.15f);
 	if (BeeperVoice)
 	{
-		const bool bReverse = O.Gear < 0;
-		BeeperVoice->SetVolumeMultiplier(bReverse ? 0.5f * MasterVolume : 0.f);
-		if (bReverse && !BeeperVoice->IsPlaying()) BeeperVoice->Play();
-		else if (!bReverse && BeeperVoice->IsPlaying()) BeeperVoice->Stop();
+		BeeperVoice->SetVolumeMultiplier(A.BeeperGain * Vol);
+		if (A.BeeperGain > 0.01f && !BeeperVoice->IsPlaying()) BeeperVoice->Play();
+		else if (A.BeeperGain <= 0.01f && BeeperVoice->IsPlaying()) BeeperVoice->Stop();
 	}
-
-	// brake squeal: a firm application at walking pace (the drums grab and sing), gone above jogging speed and when the truck stands
-	const float Speed = FMath::Abs(O.SpeedMs);
-	SquealVolume = Rise(0.45f, 0.85f, O.BrakeApplied) * Rise(0.8f, 2.5f, Speed) * (1.f - Rise(6.f, 12.f, Speed)) * 0.7f;
+	SquealVolume = A.SquealGain;
 	if (SquealVoice)
 	{
-		SquealVoice->SetVolumeMultiplier(SquealVolume * MasterVolume);
-		SquealVoice->SetPitchMultiplier(0.9f + 0.03f * Speed);
-		if (SquealVolume > 0.02f && !SquealVoice->IsPlaying()) SquealVoice->Play();
-		else if (SquealVolume <= 0.02f && SquealVoice->IsPlaying()) SquealVoice->Stop();
+		SquealVoice->SetVolumeMultiplier(A.SquealGain * Vol);
+		SquealVoice->SetPitchMultiplier(A.SquealPitch);
+		if (A.SquealGain > 0.02f && !SquealVoice->IsPlaying()) SquealVoice->Play();
+		else if (A.SquealGain <= 0.02f && SquealVoice->IsPlaying()) SquealVoice->Stop();
 	}
-
-	// gearbox: a short quiet click with a new pitch and volume every time (the driver's shift), only a soft transmission tone on an automatic shift; the engine note's dip / blip is the main cue
-	if (O.Gear != PrevGear && bIgnition && PrevGear != 0 && O.Gear != 0)
+	if (bFilter)
 	{
-		const bool bManual = !bAutoBox;
-		const float Moving = FMath::Clamp(0.6f + 0.04f * Speed, 0.6f, 1.f);
-		PlayOnce(ClickVoice, (bManual ? 0.28f : 0.07f) * Moving * FMath::FRandRange(0.8f, 1.f), FMath::FRandRange(0.9f, 1.1f) * (bManual ? 1.f : 0.7f));
-		BlipT = BlipLen = 0.30f; BlipAmp = 0.07f;
-		BlipDir = O.Gear > PrevGear ? -1.f : 1.f;
+		for (UAudioComponent* V : { PuffVoice.Get(), ReleaseVoice.Get(), BeeperVoice.Get(), StartVoice.Get(), StarterVoice.Get(), StallVoice.Get(), ClickVoice.Get(), GrindVoice.Get(), SquealVoice.Get(), HornVoice[0].Get(), HornVoice[1].Get(), HornVoice[2].Get() })
+			ApplyFilter(V, A.SampleLowpassHz);
+		LastSampleLowpass = A.SampleLowpassHz;
 	}
-	PrevGear = O.Gear;
 
-	// air: the puff of the service brake after a real application, the hiss of the parking brake valve
-	if (PuffVoice && PrevBrake > 0.4f && O.BrakeApplied < 0.2f && Speed > 0.5f) PlayOnce(PuffVoice, 0.45f);
-	if (ReleaseVoice && bParkingBrake != bPrevParking) PlayOnce(ReleaseVoice, 0.7f);
-	PrevBrake = O.BrakeApplied;
-	bPrevParking = bParkingBrake;
+	UpdateTraffic(Dt);
+	LastUpdateMs = static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0));
 }
+
+void UHtsVehicleAudio::UpdateTraffic(float Dt)
+{
+	// the traffic's engines on a few shared voices: the tier-A actors near the camera, gathered ten times a second, ranked by the pool (HtsAudTraffic.h)
+	UWorld* W = GetWorld();
+	if (TrafficVoices <= 0 || !W || !GetOwner()) return;
+	UHtsTrafficSubsystem* Sub = W->GetSubsystem<UHtsTrafficSubsystem>();
+	if (!Sub) return;
+	if (!Traffic.IsValid() || static_cast<int32>(Traffic->Voices().size()) != TrafficVoices)
+	{
+		for (UHtsVehicleSynthComponent* V : TrafficVoice) if (V) V->DestroyComponent();
+		TrafficVoice.Reset();
+		Traffic = MakeUnique<HtsAud::TrafficVoicePool>(TrafficVoices, 180.0);
+		TrafficSlotCar.Init(-1, TrafficVoices);
+		for (int32 i = 0; i < TrafficVoices; ++i)
+		{
+			UHtsVehicleSynthComponent* V = NewObject<UHtsVehicleSynthComponent>(GetOwner(), *FString::Printf(TEXT("TrafficEngineVoice%d"), i));
+			V->bAllowSpatialization = true;                           // panned by the engine; the level, the air and the doppler are the pool's
+			V->bOverrideAttenuation = true;
+			V->AttenuationOverrides.bAttenuate = false;
+			V->AttenuationOverrides.bSpatialize = true;
+			V->SetUsingAbsoluteLocation(true);
+			V->Configure(HtsAud::TrafficProfile(HtsAud::TrafficKind::Car), true);
+			V->RegisterComponent();
+			TrafficVoice.Add(V);
+		}
+	}
+	FVector ListenerPos = GetOwner()->GetActorLocation();
+	if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(W, 0)) ListenerPos = Cam->GetCameraLocation();
+	const FVector ListenerVel = GetOwner()->GetVelocity();
+	const double Now = W->GetTimeSeconds();
+
+	TrafficGatherT -= Dt;
+	if (TrafficGatherT <= 0.f)
+	{
+		TrafficGatherT = 0.1f;
+		std::vector<HtsAud::TrafficCar> Cars;
+		TSet<int32> Seen;
+		auto Gather = [&](AActor* A)
+		{
+			const int32 Id = Sub->VehicleIdOf(A);
+			if (Id == INDEX_NONE) return;
+			const FVector Pos = A->GetActorLocation();
+			if (FVector::DistSquared(Pos, ListenerPos) > FMath::Square(200.0 * 100.0)) return;
+			FTrafficSeen& S = TrafficSeen.FindOrAdd(Id);
+			if (S.Time > 0.0 && Now > S.Time) S.Vel = (Pos - S.Pos) / (Now - S.Time);
+			else S.Kind = KindOfActor(A);
+			S.Pos = Pos; S.Time = Now;
+			Seen.Add(Id);
+			HtsAud::TrafficCar C;
+			C.Id = Id;
+			C.Pos[0] = Pos.X / 100.0; C.Pos[1] = Pos.Y / 100.0; C.Pos[2] = Pos.Z / 100.0;
+			C.Vel[0] = S.Vel.X / 100.0; C.Vel[1] = S.Vel.Y / 100.0; C.Vel[2] = S.Vel.Z / 100.0;
+			C.Kind = static_cast<HtsAud::TrafficKind>(S.Kind);
+			C.Throttle = FMath::Clamp(0.3 + 0.03 * S.Vel.Size() / 100.0, 0.0, 1.0);
+			Cars.push_back(C);
+		};
+		for (TActorIterator<AHtsTrafficPartVehicleActor> It(W); It; ++It) Gather(*It);
+		for (TActorIterator<AHtsTrafficVehicleActor> It(W); It; ++It) Gather(*It);
+		for (auto It = TrafficSeen.CreateIterator(); It; ++It) if (!Seen.Contains(It.Key())) It.RemoveCurrent();
+		HtsAud::TrafficListener L;
+		L.Pos[0] = ListenerPos.X / 100.0; L.Pos[1] = ListenerPos.Y / 100.0; L.Pos[2] = ListenerPos.Z / 100.0;
+		L.Vel[0] = ListenerVel.X / 100.0; L.Vel[1] = ListenerVel.Y / 100.0; L.Vel[2] = ListenerVel.Z / 100.0;
+		Traffic->Update(Cars, L, 0.1);
+	}
+
+	// every frame: each voice at its car's place (moved on by its speed between the gathers), the pool's params with the doppler on the rpm
+	const std::vector<HtsAud::TrafficVoice>& Voices = Traffic->Voices();
+	for (int32 i = 0; i < TrafficVoice.Num() && i < static_cast<int32>(Voices.size()); ++i)
+	{
+		UHtsVehicleSynthComponent* V = TrafficVoice[i];
+		const HtsAud::TrafficVoice& Tv = Voices[static_cast<size_t>(i)];
+		if (!V) continue;
+		if (Tv.CarId < 0)
+		{
+			if (TrafficSlotCar[i] >= 0) { V->Stop(); TrafficSlotCar[i] = -1; }
+			continue;
+		}
+		if (Tv.CarId != TrafficSlotCar[i])
+		{
+			V->Configure(HtsAud::TrafficProfile(Tv.Kind), true);
+			if (!V->IsActive()) V->Start();
+			TrafficSlotCar[i] = Tv.CarId;
+		}
+		const FTrafficSeen* S = TrafficSeen.Find(static_cast<int32>(Tv.CarId));
+		if (S) V->SetWorldLocation(S->Pos + S->Vel * (Now - S->Time));
+		HtsAud::SynthParams Q = Tv.Params;
+		Q.Rpm *= Tv.Pitch;
+		Q.Master = MasterVolume;
+		V->PushParams(Q);
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+void UHtsVehicleAudio::DebugHold(float Rpm, float Load)
+{
+	if (Logic) Logic->Hold(Rpm, Load);
+}
+
+namespace
+{
+	UHtsVehicleAudio* PlayerAudio(UWorld* World)
+	{
+		if (!World) return nullptr;
+		APlayerController* Pc = World->GetFirstPlayerController();
+		APawn* Pawn = Pc ? Pc->GetPawn() : nullptr;
+		return Pawn ? Pawn->FindComponentByClass<UHtsVehicleAudio>() : nullptr;
+	}
+
+	FString AudioOutDir()
+	{
+		// the studio's scratch folder next to the project (D:\HimalayanTruckSim_UE\claude_temp\out\aud), never the project or C:
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT("claude_temp"), TEXT("out"), TEXT("aud")));
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsAudioHold(TEXT("hts.audio.hold"), TEXT("hts.audio.hold <rpm> <load 0..1>: holds the player truck's engine sound at this rpm and load (debug, not shipped); hts.audio.hold 0 lets go."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHtsVehicleAudio* A = PlayerAudio(World);
+			if (!A) { UE_LOG(LogTemp, Warning, TEXT("hts.audio.hold: no player truck")); return; }
+			const float Rpm = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f, Load = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.5f;
+			A->DebugHold(Rpm, Load);
+			UE_LOG(LogTemp, Log, TEXT("hts.audio.hold: %s"), Rpm > 0.f ? *FString::Printf(TEXT("%.0f rpm, load %.2f"), Rpm, Load) : TEXT("released"));
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsAudioMix(TEXT("hts.audio.mix"), TEXT("hts.audio.mix <synth 0..1> <recorded 0..1> [turbo 0..1] [master 0..2]: the mix of the player truck's sound."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHtsVehicleAudio* A = PlayerAudio(World);
+			if (!A) return;
+			if (Args.Num() > 0) A->SynthMix = FMath::Clamp(FCString::Atof(*Args[0]), 0.f, 1.f);
+			if (Args.Num() > 1) A->RecordedMix = FMath::Clamp(FCString::Atof(*Args[1]), 0.f, 1.f);
+			if (Args.Num() > 2) A->TurboVolume = FMath::Clamp(FCString::Atof(*Args[2]), 0.f, 1.f);
+			if (Args.Num() > 3) A->MasterVolume = FMath::Clamp(FCString::Atof(*Args[3]), 0.f, 2.f);
+			UE_LOG(LogTemp, Log, TEXT("hts.audio.mix: synth %.2f recorded %.2f turbo %.2f master %.2f"), A->SynthMix, A->RecordedMix, A->TurboVolume, A->MasterVolume);
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsAudioStats(TEXT("hts.audio.stats"), TEXT("hts.audio.stats: the player truck's sound numbers and costs to the log."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		{
+			UHtsVehicleAudio* A = PlayerAudio(World);
+			const HtsAud::AudioOut* O = A ? A->LastOut() : nullptr;
+			if (!O) { UE_LOG(LogTemp, Warning, TEXT("hts.audio.stats: no player truck sound")); return; }
+			UE_LOG(LogTemp, Log, TEXT("hts.audio.stats: game thread %.4f ms a frame, synth %.2f ms per s of audio | rpm %.0f fuel %.2f fire %.2f boost %.2f ebrake %.2f | interior %.2f dist gain %.2f | tyres %.2f %.2f %.2f %.2f %.2f skid %.2f wind %.2f rain %.2f rattle %.2f | loops %.2f %.2f %.2f %.2f"),
+				A->UpdateMs(), A->SynthMsPerSecond(), O->Synth.Rpm, O->Synth.Fuel, O->Synth.Fire, O->Synth.Boost, O->Synth.EngineBrake, O->Synth.Interior, O->Synth.DistanceGain,
+				O->Synth.Tyre[0], O->Synth.Tyre[1], O->Synth.Tyre[2], O->Synth.Tyre[3], O->Synth.Tyre[4], O->Synth.Skid, O->Synth.Wind, O->Synth.Rain, O->Synth.Rattle,
+				O->LoopGain[0], O->LoopGain[1], O->LoopGain[2], O->LoopGain[3]);
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsAudioRender(TEXT("hts.audio.render"),
+		TEXT("hts.audio.render <sweep|drive|hold> [heavy|medium] [rpm] [load] [view]: renders the engine offline (no audio device) to a WAV in claude_temp/out/aud next to the project (debug, not shipped)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*)
+		{
+			const FString What = Args.Num() > 0 ? Args[0].ToLower() : TEXT("sweep");
+			const bool bMedium = Args.Num() > 1 && Args[1].ToLower() == TEXT("medium");
+			const HtsAud::EngineProfile P = bMedium ? HtsAud::MakeMedium4() : HtsAud::MakeHeavy6();
+			std::vector<float> S;
+			if (What == TEXT("drive")) S = HtsAud::RenderDrive(P, 48000.f);
+			else if (What == TEXT("hold")) S = HtsAud::RenderHold(P, Args.Num() > 2 ? FCString::Atof(*Args[2]) : 1500.0, Args.Num() > 3 ? FCString::Atof(*Args[3]) : 1.0, 6.0, 48000.f, Args.Num() > 4 ? FCString::Atoi(*Args[4]) : 2);
+			else S = HtsAud::RenderSweep(P, 12.0, 48000.f);
+			const FString Dir = AudioOutDir();
+			IFileManager::Get().MakeDirectory(*Dir, true);
+			const FString Path = FPaths::Combine(Dir, FString::Printf(TEXT("ue_%s_%s.wav"), *What, bMedium ? TEXT("medium4") : TEXT("heavy6")));
+			const bool bOk = HtsAud::WriteWav16(std::string(TCHAR_TO_UTF8(*Path)), S, 48000, 2);
+			UE_LOG(LogTemp, Log, TEXT("hts.audio.render: %s %s (%.1f s)"), bOk ? TEXT("wrote") : TEXT("could NOT write"), *Path, S.size() / 96000.0);
+		}));
+}
+#endif
