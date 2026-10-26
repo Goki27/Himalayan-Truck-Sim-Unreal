@@ -50,6 +50,8 @@ public:
 
 private:
 	TSharedPtr<SHtsButton> StartButton;
+	void Build();
+	std::string BuiltFor;   // the id of the job the screen was drawn for: the job is taken by an effect that runs after the screen is made, so the screen draws again when the job arrives
 };
 
 class SHtsFuelStop : public SHtsScreenBase
@@ -70,8 +72,13 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	/** The statement is read and the driver goes on with Enter, not with Esc: nothing here goes "back". */
 	virtual bool WantsBack() const override { return false; }
+
+private:
+	void Build();
+	std::string BuiltFor;   // the job of the statement on the screen: the settlement is made by an effect that runs after the screen is made
 };
 
 class SHtsGarage : public SHtsScreenBase

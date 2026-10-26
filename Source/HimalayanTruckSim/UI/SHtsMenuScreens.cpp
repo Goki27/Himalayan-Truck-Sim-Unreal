@@ -82,7 +82,7 @@ namespace
 
 	TSharedRef<SWidget> UiMenuTitle(UHtsUiSubsystem* S, const FString& Text, int32 Size)
 	{
-		return SNew(STextBlock).Text(FText::FromString(Text)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, Size)).ColorAndOpacity(FSlateColor(HtsUiStyle::Marigold())).AutoWrapText(true);
+		return SNew(STextBlock).Text(FText::FromString(Text)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, Size)).ColorAndOpacity(FSlateColor(HtsUiStyle::Marigold())).AutoWrapText(true).LineHeightPercentage(0.82f);
 	}
 
 	TSharedRef<SHtsButton> UiMenuButton(const TWeakObjectPtr<UHtsUiSubsystem>& W, const FString& Label, HtsUi::FlowEvent E, bool bPrimary = false, bool bDanger = false, bool bLocked = false, const FString& Hint = FString())

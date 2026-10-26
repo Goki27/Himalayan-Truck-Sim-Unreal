@@ -18,7 +18,7 @@ namespace
 {
 	TSharedRef<SWidget> UiJobText(const FString& Text, HtsUiStyle::EFont Role, int32 Size, const FLinearColor& Colour, bool bWrap = true)
 	{
-		return SNew(STextBlock).Text(FText::FromString(Text)).Font(HtsUiStyle::Font(Role, Size)).ColorAndOpacity(FSlateColor(Colour)).AutoWrapText(bWrap);
+		return SNew(STextBlock).Text(FText::FromString(Text)).Font(HtsUiStyle::Font(Role, Size)).ColorAndOpacity(FSlateColor(Colour)).AutoWrapText(bWrap).LineHeightPercentage(Role == HtsUiStyle::EFont::Display ? 0.82f : 1.f);
 	}
 
 	/** A line of a statement: the label at the left, the value at the right. */
@@ -295,11 +295,17 @@ FReply SHtsJobBoard::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEve
 void SHtsPrep::Construct(const FArguments& InArgs)
 {
 	Host = InArgs._Host;
+	Build();
+}
+
+void SHtsPrep::Build()
+{
 	UHtsUiSubsystem* S = Host.Get();
 	UHtsEconomySubsystem* Econ = S ? S->GetEconomy() : nullptr;
 	if (!S || !Econ) return;
 	const TWeakObjectPtr<UHtsUiSubsystem> W = Host;
 	const HtsJobs::Job Spec = Econ->GetCareer().Active.Spec;
+	BuiltFor = Spec.Id;
 
 	TSharedRef<SVerticalBox> Info = SNew(SVerticalBox);
 	Info->AddSlot().AutoHeight()[ UiJobText(S->T("prep.title"), HtsUiStyle::EFont::Display, 92, HtsUiStyle::Marigold(), false) ];
@@ -387,6 +393,7 @@ void SHtsPrep::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 	SHtsScreenBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	UHtsUiSubsystem* S = Sys();
 	const UHtsEconomySubsystem* Econ = S ? S->GetEconomy() : nullptr;
+	if (Econ && Econ->HasAcceptedJob() && Econ->GetCareer().Active.Spec.Id != BuiltFor) { Build(); return; }
 	if (!Econ || !StartButton.IsValid()) return;
 	const bool bReady = Econ->IsReadyToStart();
 	if (StartButton->IsLocked() == bReady) StartButton->SetLocked(!bReady);
@@ -475,12 +482,26 @@ void SHtsFuelStop::Construct(const FArguments& InArgs)
 void SHtsDelivery::Construct(const FArguments& InArgs)
 {
 	Host = InArgs._Host;
+	Build();
+}
+
+void SHtsDelivery::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SHtsScreenBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	UHtsUiSubsystem* S = Sys();
+	const UHtsEconomySubsystem* Econ = S ? S->GetEconomy() : nullptr;
+	if (Econ && Econ->GetLastJob().Id != BuiltFor) Build();   // the delivery was settled after the screen came up
+}
+
+void SHtsDelivery::Build()
+{
 	UHtsUiSubsystem* S = Host.Get();
 	UHtsEconomySubsystem* Econ = S ? S->GetEconomy() : nullptr;
 	if (!S || !Econ) return;
 	const TWeakObjectPtr<UHtsUiSubsystem> W = Host;
 	const HtsJobs::Settlement& St = Econ->GetLastSettlement();
 	const HtsJobs::Job& J = Econ->GetLastJob();
+	BuiltFor = J.Id;
 	const bool bFailed = Econ->WasLastFailed();
 
 	TSharedRef<SVerticalBox> Col = SNew(SVerticalBox);
