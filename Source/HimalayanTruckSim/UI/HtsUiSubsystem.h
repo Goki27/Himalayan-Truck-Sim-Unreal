@@ -59,6 +59,8 @@ public:
 	void InitializeForTesting();
 
 	static UHtsUiSubsystem* Get(const UObject* WorldContext);
+	/** Does the game start with the front end (main menu) or straight in the truck? Yes unless the cvar hts.Ui.FrontEnd is 0 or the command line has -HtsDirectDrive (scripted drives and test runs; not in shipping builds). */
+	static bool FrontEndWanted();
 
 	// ---------------------------------------------------------------- data
 	/** False when Data/Ui/strings.json or graphics_presets.json could not be used: GetLoadProblem says why (the old screens keep working then). */

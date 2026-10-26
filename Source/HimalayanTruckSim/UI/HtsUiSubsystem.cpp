@@ -43,6 +43,9 @@ namespace
 
 	using FUiSubFileSystem = FHtsUiDiskFs;
 
+	TAutoConsoleVariable<int32> CVarHtsUiFrontEnd(TEXT("hts.Ui.FrontEnd"), 1,
+		TEXT("1 (default): the game starts with the main menu. 0: it starts straight in the truck at the spot of the drive arguments (scripted drives, tests)."), ECVF_Default);
+
 	FString UiSubSettingsPath()
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Hts"), TEXT("settings.json")));
@@ -94,6 +97,14 @@ UHtsUiSubsystem* UHtsUiSubsystem::Get(const UObject* WorldContext)
 	const UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
 	UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
 	return GI ? GI->GetSubsystem<UHtsUiSubsystem>() : nullptr;
+}
+
+bool UHtsUiSubsystem::FrontEndWanted()
+{
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("HtsDirectDrive"))) return false;
+#endif
+	return CVarHtsUiFrontEnd.GetValueOnAnyThread() != 0;
 }
 
 void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)

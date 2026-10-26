@@ -16,6 +16,7 @@ void AHtsCareerPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!IsLocalController()) return;
+	if (!UHtsUiSubsystem::FrontEndWanted()) return;   // a scripted drive: no menu, no map, the truck is already there
 	UHtsWorldMapSubsystem* Sub = UHtsWorldMapSubsystem::Get(this);
 	if (!Sub) return;
 	Sub->OnStartSelected.AddDynamic(this, &AHtsCareerPlayerController::OnStartSelected);   // the truck appears when a start area is chosen (by the world map screen, or by Continue)
@@ -118,6 +119,7 @@ bool AHtsCareerGameMode::MakeCareerSpawn(FTransform& OutTransform) const
 
 void AHtsCareerGameMode::RestartPlayer(AController* NewPlayer)
 {
+	if (!UHtsUiSubsystem::FrontEndWanted()) { AHtsDriveGameMode::RestartPlayer(NewPlayer); return; }   // the old direct start
 	if (!NewPlayer || NewPlayer->IsPendingKillPending()) return;
 	const UHtsWorldMapSubsystem* Sub = UHtsWorldMapSubsystem::Get(this);
 	if (Sub && Sub->NeedsStartChoice()) return;   // the player has not chosen where to start: the controller shows the map and calls this again
@@ -128,6 +130,7 @@ void AHtsCareerGameMode::RestartPlayer(AController* NewPlayer)
 
 APawn* AHtsCareerGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
 {
+	if (!UHtsUiSubsystem::FrontEndWanted()) return AHtsDriveGameMode::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
 	FTransform Spawn;
 	if (!MakeCareerSpawn(Spawn)) return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
 	AHtsTruckPawn* Truck = GetWorld()->SpawnActorDeferred<AHtsTruckPawn>(AHtsTruckPawn::StaticClass(), Spawn, nullptr, GetInstigator(), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
