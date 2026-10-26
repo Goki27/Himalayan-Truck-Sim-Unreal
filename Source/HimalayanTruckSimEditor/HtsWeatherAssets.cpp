@@ -466,3 +466,92 @@ namespace
 			UHtsWeatherAssets::BuildWeatherAssets(bRebuild, bVerify);
 		}));
 }
+
+// ---- the hook-up of the road, ground and rock materials -------------------------------------------------------------------------------------
+
+bool UHtsWeatherAssets::IsWeatherSurfaceHooked(const UMaterial* M)
+{
+	if (!M) return false;
+	for (const TObjectPtr<UMaterialExpression>& E : M->GetExpressions())
+		if (const UMaterialExpressionMaterialFunctionCall* C = Cast<UMaterialExpressionMaterialFunctionCall>(E.Get()))
+			if (C->MaterialFunction && C->MaterialFunction->GetName() == TEXT("MF_HTS_WeatherSurface")) return true;
+	return false;
+}
+
+FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVerify)
+{
+	if (!M) return TEXT("not hooked: no material");
+	const FString Name = M->GetName();
+	if (IsWeatherSurfaceHooked(M)) return Name + TEXT(": already hooked, left alone");
+	UMaterialFunction* F = LoadObject<UMaterialFunction>(nullptr, TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface"));
+	if (!F) return Name + TEXT(": not hooked: MF_HTS_WeatherSurface does not exist yet (run hts.wx.buildassets)");
+
+	UMaterialExpression* Base = UMaterialEditingLibrary::GetMaterialPropertyInputNode(M, MP_BaseColor);
+	if (!Base) return Name + TEXT(": not hooked: no base colour is connected (a material built only from Substrate slabs has no base colour to pass; feed the function by hand)");
+	const FString BaseOut = UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(M, MP_BaseColor);
+	UMaterialExpression* Rough = UMaterialEditingLibrary::GetMaterialPropertyInputNode(M, MP_Roughness);
+	FString RoughOut = Rough ? UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(M, MP_Roughness) : FString();
+	FString Note;
+	if (!Rough)
+	{
+		// the material left roughness at the engine's default (0.5): the function needs a value to wet
+		UMaterialExpressionConstant* Default = Cast<UMaterialExpressionConstant>(UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionConstant::StaticClass(), Base->MaterialExpressionEditorX, Base->MaterialExpressionEditorY + 200));
+		if (!Default) return Name + TEXT(": not hooked: could not create a roughness node");
+		Default->R = 0.5f;
+		Rough = Default;
+		Note = TEXT(" (no roughness was connected: 0.5 used)");
+	}
+	UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionMaterialFunctionCall::StaticClass(), Base->MaterialExpressionEditorX + 300, Base->MaterialExpressionEditorY));
+	if (!Call) return Name + TEXT(": not hooked: could not create the function call");
+	Call->SetMaterialFunction(F);
+	const bool bOk = UMaterialEditingLibrary::ConnectMaterialExpressions(Base, BaseOut, Call, TEXT("BaseColor"))
+		&& UMaterialEditingLibrary::ConnectMaterialExpressions(Rough, RoughOut, Call, TEXT("Roughness"))
+		&& UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("BaseColor"), MP_BaseColor)
+		&& UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Roughness"), MP_Roughness);
+	if (!bOk)
+	{
+		UMaterialEditingLibrary::DeleteMaterialExpression(M, Call);   // never leave a half connected material behind: the old connections stand
+		UMaterialEditingLibrary::ConnectMaterialProperty(Base, BaseOut, MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Rough, RoughOut, MP_Roughness);
+		return Name + TEXT(": not hooked: a connection was refused, the material is as it was");
+	}
+	if (M->GetOutermost() == GetTransientPackage()) { M->PreEditChange(nullptr); M->PostEditChange(); }   // a material that is not an asset has no editor to refresh (RecompileMaterial looks for one and crashes on it)
+	else UMaterialEditingLibrary::RecompileMaterial(M);
+	FString Report = Name + TEXT(": hooked") + Note + TEXT("\n");
+	if (bVerify)
+	{
+		if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
+		ReportErrors(M, Report);
+	}
+	if (bSave && M->GetOutermost() != GetTransientPackage()) Report += Save(M) ? TEXT("saved\n") : TEXT("FAILED to save\n");
+	return Report;
+}
+
+namespace
+{
+	FAutoConsoleCommand GHookSurface(TEXT("hts.wx.hooksurface"), TEXT("hts.wx.hooksurface <material path> [save]: put MF_HTS_WeatherSurface between the base colour / roughness of a road, ground or rock material and its outputs (wet, puddles, snow, ice); verifies the shader compile; save writes the asset"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) {
+			if (!Args.Num()) { UE_LOG(LogHtsWeatherAssets, Warning, TEXT("hts.wx.hooksurface <material path> [save], e.g. /Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto")); return; }
+			bool bSave = false;
+			for (int32 I = 1; I < Args.Num(); ++I) bSave |= Args[I].Equals(TEXT("save"), ESearchCase::IgnoreCase);
+			UMaterial* M = LoadObject<UMaterial>(nullptr, *Args[0]);
+			UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), M ? *UHtsWeatherAssets::HookWeatherSurface(M, bSave, true) : *FString::Printf(TEXT("%s: not hooked: no such material (a material instance takes its parent's hook)"), *Args[0]));
+		}));
+}
+
+FString UHtsWeatherAssets::HookWeatherSurfaceByPath(const FString& MaterialPath, bool bSave)
+{
+	UMaterial* M = MaterialPath.IsEmpty() ? nullptr : LoadObject<UMaterial>(nullptr, *MaterialPath);
+	if (!M) return FString::Printf(TEXT("%s: not hooked: no such material (a material instance takes its parent's hook)"), *MaterialPath);
+	return HookWeatherSurface(M, bSave, true);
+}
+
+FString UHtsWeatherAssets::HookRoadAndGround(bool bSave)
+{
+	// the road material is the parent of every MI_HTS_Road_* instance; the landscape material is the ground. Rocks, trees and houses have their own materials and are not touched.
+	static const TCHAR* const Paths[] = { TEXT("/Game/HimalayanTruckSim/Roads/Materials/M_HTS_Road"), TEXT("/Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto") };
+	FString Report;
+	for (const TCHAR* P : Paths) Report += HookWeatherSurfaceByPath(P, bSave) + TEXT("\n");
+	UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), *Report);
+	return Report;
+}

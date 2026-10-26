@@ -78,10 +78,16 @@ void UHtsWorldStateSubsystem::LoadScriptedCommands()
 	ScriptedCommands.Reset();
 	NextScripted = 0;
 	ScriptClock = 0.0;
+	DrivePreset.Reset();
+	DriveHour = -1.0;
+	bDriveSeed = bDriveLog = bDriveNoSky = false;
+	LogClock = LogSum = LogMax = LogStateSeconds = 0.0;
+	LogFrames = 0;
 	FString Text;
 	TSharedPtr<FJsonObject> Root;
 	if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json")))) return;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return;
+	ReadStartKeys(*Root);
 	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 	if (!Root->TryGetArrayField(TEXT("wx"), Rows)) return;
 	for (const TSharedPtr<FJsonValue>& R : *Rows)
@@ -95,6 +101,61 @@ void UHtsWorldStateSubsystem::LoadScriptedCommands()
 	}
 	ScriptedCommands.StableSort([](const FScriptedCommand& L, const FScriptedCommand& R) { return L.T < R.T; });
 	UE_LOG(LogHtsWeather, Log, TEXT("scripted weather commands from ue_drive_args.json: %d"), ScriptedCommands.Num());
+}
+
+void UHtsWorldStateSubsystem::ReadStartKeys(const FJsonObject& Root)
+{
+	// a recorded run without a console: {"weather_preset": "monsoon_dusk", "time_of_day_hours": 17.5, "weather_seed": 12345, "weather_log": true, "weather_sky": false}. A value of the wrong type or outside its range is
+	// ignored with a warning (the run still starts); the keys never reach a shipping build.
+	FString Preset;
+	if (Root.TryGetStringField(TEXT("weather_preset"), Preset) && !Preset.IsEmpty()) DrivePreset = Preset;
+	double Hour = 0.0;
+	if (Root.TryGetNumberField(TEXT("time_of_day_hours"), Hour))
+	{
+		if (FMath::IsFinite(Hour) && Hour >= 0.0 && Hour <= 24.0) DriveHour = Hour;
+		else UE_LOG(LogHtsWeather, Warning, TEXT("drive args: time_of_day_hours %.3f is outside 0..24, ignored"), Hour);
+	}
+	double SeedValue = 0.0;
+	if (Root.TryGetNumberField(TEXT("weather_seed"), SeedValue))
+	{
+		if (FMath::IsFinite(SeedValue) && FMath::Abs(SeedValue) <= 2147483647.0) { DriveSeed = static_cast<int32>(SeedValue); bDriveSeed = true; }
+		else UE_LOG(LogHtsWeather, Warning, TEXT("drive args: weather_seed %.3f does not fit a 32-bit integer, ignored"), SeedValue);
+	}
+	Root.TryGetBoolField(TEXT("weather_log"), bDriveLog);
+	bool bSky = true;
+	if (Root.TryGetBoolField(TEXT("weather_sky"), bSky)) bDriveNoSky = !bSky;
+}
+
+void UHtsWorldStateSubsystem::ApplyStartKeys()
+{
+	if (bDriveSeed) SetWeatherSeed(DriveSeed);   // first: a preset or an hour seeks with the seed it will keep
+	if (!DrivePreset.IsEmpty() && !ApplyPresetByName(DrivePreset))
+		UE_LOG(LogHtsWeather, Warning, TEXT("drive args: unknown weather_preset \"%s\" (ClearNoon, GoldenHour, MonsoonDusk, ValleyFogDawn, SnowPass, NightHeadlights, StormAfternoon, OvercastWet)"), *DrivePreset);
+	if (DriveHour >= 0.0) SetTimeOfDayHours(static_cast<float>(DriveHour));   // after the preset: a preset's look at another hour; the preset's frozen clock stays frozen
+	if (bDriveSeed || !DrivePreset.IsEmpty() || DriveHour >= 0.0 || bDriveLog || bDriveNoSky)
+		UE_LOG(LogHtsWeather, Log, TEXT("drive args: %s"), *GetSummary(FVector::ZeroVector));
+}
+
+void UHtsWorldStateSubsystem::LogWeatherCost(float DeltaTime)
+{
+	if (!bDriveLog) return;
+	LogClock += DeltaTime;
+	LogSum += DeltaTime;
+	LogMax = FMath::Max(LogMax, static_cast<double>(DeltaTime));
+	++LogFrames;
+	if (LogClock < 10.0) return;
+	double SkyCost = 0.0;
+	bool bSky = false;
+	for (TActorIterator<AHtsSkyWeatherActor> It(GetWorld()); It; ++It) { SkyCost = It->CostSeconds; bSky = true; break; }
+	const double SkyDelta = FMath::Max(0.0, SkyCost - LastSkyCost);
+	LastSkyCost = SkyCost;
+	FVector Where = FVector::ZeroVector;
+	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController()) if (const APawn* P = PC->GetPawn()) Where = P->GetActorLocation();
+	UE_LOG(LogHtsWeather, Log, TEXT("weather_log: %.1f s, %d frames, frame mean %.2f ms (%.1f fps), worst %.1f ms, sky %s, sky actor CPU %.4f ms per frame, state step %.4f ms per frame | %s"),
+		LogClock, LogFrames, 1000.0 * LogSum / LogFrames, LogFrames / FMath::Max(1e-6, LogSum), 1000.0 * LogMax, bSky ? TEXT("on") : TEXT("off"), 1000.0 * SkyDelta / LogFrames, 1000.0 * LogStateSeconds / LogFrames, *GetSummary(Where));
+	++WeatherLogCount;
+	LogClock = LogSum = LogMax = LogStateSeconds = 0.0;
+	LogFrames = 0;
 }
 
 void UHtsWorldStateSubsystem::RunScriptedCommands(float DeltaTime)
@@ -122,8 +183,11 @@ void UHtsWorldStateSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 #if !UE_BUILD_SHIPPING
 	LoadScriptedCommands();
-#endif
+	ApplyStartKeys();
+	if (bAutoSpawnSky && !bDriveNoSky) SetSkyEnabled(true);
+#else
 	if (bAutoSpawnSky) SetSkyEnabled(true);
+#endif
 }
 
 void UHtsWorldStateSubsystem::SetSkyEnabled(bool bEnabled)
@@ -156,9 +220,14 @@ bool UHtsWorldStateSubsystem::IsSkyEnabled() const
 void UHtsWorldStateSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+#if !UE_BUILD_SHIPPING
+	const double StepStart = bDriveLog ? FPlatformTime::Seconds() : 0.0;
+#endif
 	Env.Advance(DeltaTime);
 	DrainEvents();
 #if !UE_BUILD_SHIPPING
+	if (bDriveLog) LogStateSeconds += FPlatformTime::Seconds() - StepStart;
+	LogWeatherCost(DeltaTime);
 	RunScriptedCommands(DeltaTime);
 #endif
 }

@@ -8,6 +8,10 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+
+class UMaterial;
+
+
 #include "HtsWeatherAssets.generated.h"
 
 UCLASS()
@@ -19,4 +23,16 @@ public:
 	/** Create the three assets above; returns a report of what was made, kept or failed. */
 	UFUNCTION(BlueprintCallable, Category = "Hts|Weather|Editor")
 	static FString BuildWeatherAssets(bool bRebuild = false, bool bVerify = false);
+
+	/** Put MF_HTS_WeatherSurface between a material's base colour / roughness and its outputs (what fed them feeds the function; the function feeds the outputs). Idempotent; refuses a material with no base colour; bVerify waits for the shader compiler and reports the errors; bSave writes an asset (never a transient material). Returns a report. */
+	static FString HookWeatherSurface(UMaterial* Material, bool bSave = false, bool bVerify = false);
+	/** True when the material already calls MF_HTS_WeatherSurface. */
+	static bool IsWeatherSurfaceHooked(const UMaterial* Material);
+
+	/** The same by asset path ("/Game/HimalayanTruckSim/Roads/Materials/M_HTS_Road"), callable from the editor tools: loads the material, hooks it, verifies the shader compile, saves it when bSave. */
+	UFUNCTION(BlueprintCallable, Category = "Hts|Weather|Editor")
+	static FString HookWeatherSurfaceByPath(const FString& MaterialPath, bool bSave = true);
+	/** The road material (parent of every MI_HTS_Road_*) and the landscape material: what the producer sees as road and ground. Rocks and trees keep their own materials. */
+	UFUNCTION(BlueprintCallable, Category = "Hts|Weather|Editor")
+	static FString HookRoadAndGround(bool bSave = true);
 };

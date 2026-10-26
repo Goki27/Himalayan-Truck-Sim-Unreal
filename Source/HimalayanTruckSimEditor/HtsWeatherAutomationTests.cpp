@@ -19,6 +19,14 @@
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "HtsWeatherAssets.h"
+#include "Factories/MaterialFactoryNew.h"
+#include "MaterialEditingLibrary.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant4Vector.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialFunction.h"
+#include "UObject/Package.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/AutomationTest.h"
@@ -53,6 +61,7 @@ namespace
 		~FGameWorld()
 		{
 			if (!World) return;
+			for (TActorIterator<AActor> It(World); It; ++It) It->RouteEndPlay(EEndPlayReason::Quit);   // the world was played: end the play of its actors before the world goes (the engine warns otherwise)
 			if (Instance) Instance->Shutdown();
 			GEngine->DestroyWorldContext(World);
 			World->DestroyWorld(false);
@@ -273,6 +282,66 @@ bool FHtsWeatherDriveArgsHook::RunTest(const FString& Parameters)
 	return true;
 }
 
+// The recorded run: a drive-args file with the keys weather_preset, time_of_day_hours, weather_seed, weather_log, weather_sky sets the weather before the first frame (no console needed)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherDriveArgsKeys, "Hts.Weather.DriveArgsKeysSetTheWeatherAtStart", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsWeatherDriveArgsKeys::RunTest(const FString& Parameters)
+{
+	HTS_IGNORE_FOREIGN_DATA_ERRORS();
+	const FString File = FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json");
+	FString Old;
+	const bool bHadOld = FFileHelper::LoadFileToString(Old, *File);
+	auto Run = [&](const TCHAR* Json, TFunction<void(FGameWorld&, UHtsWorldStateSubsystem&)> Check)
+	{
+		FFileHelper::SaveStringToFile(Json, *File);
+		{
+			FGameWorld G;
+			UHtsWorldStateSubsystem* Sys = G.State();
+			if (TestNotNull(*FString::Printf(TEXT("subsystem for %s"), Json), Sys)) Check(G, *Sys);
+		}
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);   // a destroyed test world must be gone before the next one starts: the Water plugin keeps pointers to worlds it has seen
+	};
+
+	// the four keys of the brief: preset (snake case is fine), hour, seed, log
+	Run(TEXT("{\"weather_preset\": \"monsoon_dusk\", \"time_of_day_hours\": 17.5, \"weather_seed\": 12345, \"weather_log\": true}"), [&](FGameWorld& G, UHtsWorldStateSubsystem& S) {
+		TestTrue(TEXT("seed 12345 from the file"), S.Seed == 12345);
+		TestTrue(TEXT("preset monsoon dusk: rain forced and the clock frozen"), S.State().GetOverrides().bRegime && S.State().GetOverrides().Forced == HtsEnv::Regime::Rain && !S.IsClockRunning());
+		TestTrue(*FString::Printf(TEXT("the hour of the file (17.5), got %.2f"), S.GetTimeOfDayHours()), Near(S.GetTimeOfDayHours(), 17.5, 0.01));
+		TestTrue(TEXT("the sky was spawned"), G.Sky() != nullptr);
+		G.Tick(105, 0.1f);   // 10.5 s: the log wrote its first line
+		TestTrue(*FString::Printf(TEXT("weather_log wrote %d line(s) in 10.5 s, wanted exactly 1"), S.GetWeatherLogCount()), S.GetWeatherLogCount() == 1);
+		TestTrue(TEXT("the hour stands (frozen)"), Near(S.GetTimeOfDayHours(), 17.5, 0.01));
+	});
+	// no log key: no log line; an hour alone leaves the clock running
+	Run(TEXT("{\"time_of_day_hours\": 6.25}"), [&](FGameWorld& G, UHtsWorldStateSubsystem& S) {
+		TestTrue(TEXT("hour alone: clock keeps running"), S.IsClockRunning() && Near(S.GetTimeOfDayHours(), 6.25, 0.01));
+		G.Tick(105, 0.1f);
+		TestTrue(TEXT("no weather_log key, no log line"), S.GetWeatherLogCount() == 0);
+	});
+	// weather_sky false: the baseline run without our sky
+	Run(TEXT("{\"weather_sky\": false, \"weather_preset\": \"clear_noon\"}"), [&](FGameWorld& G, UHtsWorldStateSubsystem& S) {
+		G.Tick(3);
+		TestTrue(TEXT("weather_sky false: no sky actor"), G.Sky() == nullptr && !S.IsSkyEnabled());
+	});
+	// break it: wrong types, unknown names, absurd numbers, empty and broken files: nothing crashes, the state stays finite and sane
+	const TCHAR* Hostile[] = {
+		TEXT("{\"weather_preset\": 5, \"time_of_day_hours\": \"noon\", \"weather_seed\": \"abc\", \"weather_log\": \"yes\"}"),
+		TEXT("{\"weather_preset\": \"NoSuchLook\", \"time_of_day_hours\": 1e30, \"weather_seed\": 1e30}"),
+		TEXT("{\"weather_preset\": \"\", \"time_of_day_hours\": -7, \"weather_seed\": -1}"),
+		TEXT("{\"weather_preset\": null, \"time_of_day_hours\": null, \"weather_seed\": null, \"weather_log\": null, \"weather_sky\": null}"),
+		TEXT("{\"weather_preset\": [\"a\"], \"time_of_day_hours\": [1], \"weather_seed\": {\"a\": 1}}"),
+		TEXT("{\"time_of_day_hours\": 99999}"), TEXT("{broken json"), TEXT(""), TEXT("[]") };
+	for (const TCHAR* Json : Hostile)
+	{
+		Run(Json, [&](FGameWorld& G, UHtsWorldStateSubsystem& S) {
+			G.Tick(105, 0.1f);
+			const HtsEnv::Sample P = S.SampleAt(FVector(0, 0, 5000));
+			TestTrue(*FString::Printf(TEXT("hostile args %s: finite sample, hour in 0..24"), Json), FMath::IsFinite(P.TempC) && FMath::IsFinite(P.GripScale) && S.GetTimeOfDayHours() >= 0.f && S.GetTimeOfDayHours() <= 24.f);
+		});
+	}
+	if (bHadOld) FFileHelper::SaveStringToFile(Old, *File); else IFileManager::Get().Delete(*File);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherHostile, "Hts.Weather.HostileInputsNeverCrash", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FHtsWeatherHostile::RunTest(const FString& Parameters)
 {
@@ -335,6 +404,78 @@ bool FHtsWeatherAuthoredStart::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the authored start state reached the world: monsoon dusk (rain forced, clock frozen)"), Sys->State().GetOverrides().bRegime && Sys->State().GetOverrides().Forced == HtsEnv::Regime::Rain && !Sys->IsClockRunning());
 	TestEqual(TEXT("the authored seed"), static_cast<int32>(Sys->State().GetConfig().Seed), 4242);
 	TestTrue(TEXT("the authored actor applied the look"), Authored->ApplyCount >= 1 && Authored->LastLook().RainMmH > 3.0);
+	return true;
+}
+
+
+// The road / ground / rock hook-up: UHtsWeatherAssets::HookWeatherSurface puts MF_HTS_WeatherSurface between a material's base colour / roughness and its outputs, by code (no clicking, no Python)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherHookSurface, "Hts.Weather.SurfaceHookUpConnectsAnyMaterial", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
+{
+	EnsureAssets();
+	auto Make = [](bool bBase, bool bRough) {
+		UMaterial* M = Cast<UMaterial>(NewObject<UMaterialFactoryNew>()->FactoryCreateNew(UMaterial::StaticClass(), GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterial::StaticClass(), TEXT("HookTest")), RF_Transient, nullptr, GWarn));   // as the editor makes a new material
+		if (bBase)
+		{
+			UMaterialExpression* Base = UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionConstant4Vector::StaticClass(), -600, 0);
+			Cast<UMaterialExpressionConstant4Vector>(Base)->Constant = FLinearColor(0.2f, 0.18f, 0.15f, 1.f);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Base, TEXT("RGB"), MP_BaseColor);
+		}
+		if (bRough)
+		{
+			UMaterialExpression* Rough = UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionScalarParameter::StaticClass(), -600, 200);
+			Cast<UMaterialExpressionScalarParameter>(Rough)->ParameterName = TEXT("Rough");
+			Cast<UMaterialExpressionScalarParameter>(Rough)->DefaultValue = 0.6f;
+			UMaterialEditingLibrary::ConnectMaterialProperty(Rough, FString(), MP_Roughness);
+		}
+		return M;
+	};
+	auto CallOf = [](UMaterial* M, EMaterialProperty P) { return Cast<UMaterialExpressionMaterialFunctionCall>(UMaterialEditingLibrary::GetMaterialPropertyInputNode(M, P)); };
+
+	// 1. a normal material: both outputs go through the function, fed by what fed them before
+	UMaterial* A = Make(true, true);
+	UMaterialExpression* BaseBefore = UMaterialEditingLibrary::GetMaterialPropertyInputNode(A, MP_BaseColor);
+	UMaterialExpression* RoughBefore = UMaterialEditingLibrary::GetMaterialPropertyInputNode(A, MP_Roughness);
+	FString R = UHtsWeatherAssets::HookWeatherSurface(A, false, true);
+	TestTrue(*(TEXT("report says hooked: ") + R), R.Contains(TEXT("hooked")) && !R.Contains(TEXT("already")) && R.Contains(TEXT("0 shader compile errors")));
+	UMaterialExpressionMaterialFunctionCall* CB = CallOf(A, MP_BaseColor);
+	UMaterialExpressionMaterialFunctionCall* CR = CallOf(A, MP_Roughness);
+	if (TestNotNull(TEXT("base colour now comes from a function call"), CB) && TestNotNull(TEXT("roughness now comes from a function call"), CR))
+	{
+		TestTrue(TEXT("both outputs of ONE call"), CB == CR);
+		TestTrue(TEXT("the call is MF_HTS_WeatherSurface"), CB->MaterialFunction && CB->MaterialFunction->GetName() == TEXT("MF_HTS_WeatherSurface"));
+		TestTrue(TEXT("the call's colour input is the old colour source"), CB->FunctionInputs.Num() >= 2 && CB->FunctionInputs[0].Input.Expression == BaseBefore);
+		TestTrue(TEXT("the call's roughness input is the old roughness source"), CB->FunctionInputs.Num() >= 2 && CB->FunctionInputs[1].Input.Expression == RoughBefore);
+	}
+	TestTrue(TEXT("IsWeatherSurfaceHooked"), UHtsWeatherAssets::IsWeatherSurfaceHooked(A));
+
+	// 2. twice: nothing piles up
+	const int32 Count = A->GetExpressions().Num();
+	R = UHtsWeatherAssets::HookWeatherSurface(A, false, false);
+	TestTrue(*(TEXT("second hook is a no-op: ") + R), R.Contains(TEXT("already")) && A->GetExpressions().Num() == Count);
+
+	// 3. no base colour connected (a pure Substrate material, an empty one): refused, unchanged
+	UMaterial* Empty = Make(false, true);
+	R = UHtsWeatherAssets::HookWeatherSurface(Empty, false, false);
+	TestTrue(*(TEXT("no base colour: refused: ") + R), R.Contains(TEXT("not hooked")) && !UHtsWeatherAssets::IsWeatherSurfaceHooked(Empty) && CallOf(Empty, MP_Roughness) == nullptr);
+
+	// 4. no roughness connected: a default roughness is made and the material still compiles
+	UMaterial* NoRough = Make(true, false);
+	R = UHtsWeatherAssets::HookWeatherSurface(NoRough, false, true);
+	TestTrue(*(TEXT("no roughness: hooked with a default: ") + R), R.Contains(TEXT("hooked")) && R.Contains(TEXT("0 shader compile errors")) && CallOf(NoRough, MP_Roughness) != nullptr);
+
+	// 5. hostile: nothing at all, and a material the function was removed from
+	R = UHtsWeatherAssets::HookWeatherSurface(nullptr, false, false);
+	TestTrue(*(TEXT("null material: ") + R), R.Contains(TEXT("not hooked")));
+	TestFalse(TEXT("IsWeatherSurfaceHooked(nullptr)"), UHtsWeatherAssets::IsWeatherSurfaceHooked(nullptr));
+	R = UHtsWeatherAssets::HookWeatherSurfaceByPath(TEXT("/Game/NoSuchFolder/NoSuchMaterial"), false);
+	TestTrue(*(TEXT("unknown path: ") + R), R.Contains(TEXT("not hooked")));
+	R = UHtsWeatherAssets::HookWeatherSurfaceByPath(FString(), false);
+	TestTrue(*(TEXT("empty path: ") + R), R.Contains(TEXT("not hooked")));
+	R = UHtsWeatherAssets::HookWeatherSurfaceByPath(TEXT("/Game/HimalayanTruckSim/Materials/Weather/M_HTS_WeatherSurfaceTest"), false);
+	TestTrue(*(TEXT("the weather test material is already hooked: ") + R), R.Contains(TEXT("already")));
+	R = UHtsWeatherAssets::HookRoadAndGround(false);   // the real project materials are not in the private test project: no crash, one line each
+	TestTrue(*(TEXT("road and ground report names both materials: ") + R), R.Contains(TEXT("M_HTS_Road")) && R.Contains(TEXT("M_HTS_LandscapeAuto")));
 	return true;
 }
 

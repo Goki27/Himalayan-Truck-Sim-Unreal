@@ -13,6 +13,7 @@
 #include "Engine/SkyLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -292,6 +293,9 @@ void AHtsSkyWeatherActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	++TickCount;
+#if !UE_BUILD_SHIPPING
+	struct FCost { double& Total; double T0 = FPlatformTime::Seconds(); ~FCost() { Total += FPlatformTime::Seconds() - T0; } } Cost{ CostSeconds };
+#endif
 	UWorld* World = GetWorld();
 	if (!World) return;
 	bPlaying = World->IsGameWorld();

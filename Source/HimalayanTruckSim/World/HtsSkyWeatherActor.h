@@ -200,6 +200,10 @@ public:
 	UMaterialInstanceDynamic* GetCloudMaterial() const { return CloudMaterial; }
 	/** Counters of ticks and of look applications (the integration tests read them). */
 	uint32 TickCount = 0, ApplyCount = 0;
+#if !UE_BUILD_SHIPPING
+	/** Seconds this actor's Tick has taken in total (the weather_log line of the drive args reads it: the CPU cost of the visual side). */
+	double CostSeconds = 0.0;
+#endif
 	/** Apply the look again at the next tick (after a tuning property was changed from code or the console). */
 	void RefreshLook() { bDirty = true; }
 

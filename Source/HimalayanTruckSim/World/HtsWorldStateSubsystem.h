@@ -10,6 +10,8 @@
 #include "World/Core/HtsEnvState.h"
 #include "HtsWorldStateSubsystem.generated.h"
 
+class FJsonObject;
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FHtsEnvEventDelegate, const HtsEnv::Event&);
 
 UCLASS(Config = Game, DefaultConfig)
@@ -115,6 +117,9 @@ public:
 	float DebugValleyOverride = -1.f;
 #endif
 
+	/** How many weather_log lines the drive args made (the test reads it). */
+	int32 GetWeatherLogCount() const { return WeatherLogCount; }
+
 	/** Spawn (true) or remove (false) the sky and weather actor: off gives the level's own sky, light and fog actors back. */
 	UFUNCTION(BlueprintCallable, Category = "Hts|Weather")
 	void SetSkyEnabled(bool bEnabled);
@@ -123,6 +128,7 @@ public:
 
 private:
 	HtsEnv::World Env;
+	int32 WeatherLogCount = 0;
 	TArray<HtsEnv::Event> PendingThunder;   // thunder arrives later than its flash
 	mutable TMap<FIntPoint, TPair<float, double>> ValleyCache;   // 100 m cell -> (valley depth 0..1, real seconds when measured)
 
@@ -139,5 +145,15 @@ private:
 	FString SegmentLabel = TEXT("start");
 	void LoadScriptedCommands();
 	void RunScriptedCommands(float DeltaTime);
+	/** The keys of the drive-args file that set the weather at the start of a recorded run (preset, hour, seed, log, sky); see ReadStartKeys. */
+	FString DrivePreset;
+	double DriveHour = -1.0;
+	int32 DriveSeed = 0;
+	bool bDriveSeed = false, bDriveLog = false, bDriveNoSky = false;
+	double LogClock = 0.0, LogSum = 0.0, LogMax = 0.0, LogStateSeconds = 0.0, LastSkyCost = 0.0;
+	int32 LogFrames = 0;
+	void ReadStartKeys(const FJsonObject& Root);
+	void ApplyStartKeys();
+	void LogWeatherCost(float DeltaTime);
 #endif
 };
