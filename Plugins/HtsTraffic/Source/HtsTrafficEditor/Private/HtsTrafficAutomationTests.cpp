@@ -718,10 +718,22 @@ bool FHtsTrafficShellHitTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("a nudge at 1.5 m/s is no crash"), Shell->WantsWreck());
 	Shell->NoteHit(FVector(1.0, 0.0, 0.0), FVector(800.0, 0.0, 0.0), false);
 	TestFalse(TEXT("a hit by something that is not the player is not this rule's business"), Shell->WantsWreck());
-	Shell->NoteHit(FVector(0.0, 1.0, 0.0), FVector(800.0, 0.0, 0.0), true);
-	TestFalse(TEXT("a sideswipe along the car at 8 m/s with nothing across the contact is no crash"), Shell->WantsWreck());
+	Shell->NoteHit(FVector(0.0, 1.0, 0.0), FVector(300.0, 0.0, 0.0), true);
+	TestFalse(TEXT("a brush along the car at 3 m/s is no crash"), Shell->WantsWreck());
 	Shell->NoteHit(FVector(-1.0, 0.0, 0.0), FVector(500.0, 0.0, 0.0), true);
 	TestTrue(TEXT("the truck at 18 km/h into a standing car is a crash"), Shell->WantsWreck());
+	// the Play test of 2026-10-26: the truck struck a rickshaw at an angle at 14 m/s, the normal sideways: a scrape that fast is a crash too
+	{
+		AHtsTrafficPartVehicleActor* B = HtsSpawnPart(World, *Part, GHtsTestSky + FVector(2000.0, 0.0, 0.0));
+		if (B && B->Shell)
+		{
+			B->Shell->SetKinematicVelocity(FVector(250.0, 0.0, 0.0));
+			B->Shell->NoteHit(FVector(0.0, 1.0, 0.0), FVector(1600.0, 0.0, 0.0), true);
+			TestTrue(TEXT("a 14 m/s scrape is a crash"), B->Shell->WantsWreck());
+			TestEqual(TEXT("and it was counted"), B->Shell->PlayerHits(), 1);
+		}
+		if (B) B->Destroy();
+	}
 
 	Shell->BecomeWreck(950.0f);
 	TestTrue(TEXT("a wreck: the shell is the root"), A->GetRootComponent() == Shell);

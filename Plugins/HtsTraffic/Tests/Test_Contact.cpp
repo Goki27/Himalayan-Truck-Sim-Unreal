@@ -49,6 +49,11 @@ HTS_TEST(Contact_AHardHitIsASpeedAlongTheContactNormal)
 	HTS_CHECK(IsHardHit(N, Vec3(0, 0, 0), Vec3(-5, 0, 0), R));         // a car runs into the standing truck
 	HTS_CHECK(!IsHardHit(N, Vec3(1.5, 0, 0), Vec3(0, 0, 0), R));       // a nudge at walking pace stays a nudge
 	HTS_CHECK(!IsHardHit(N, Vec3(0, 15, 0), Vec3(0, 14, 0), R));       // a sideswipe at speed with almost no speed across the contact
+	// Play, 2026-10-26 (test C): the truck at 16 m/s struck a rickshaw at an angle: the normal sideways, 14 m/s along it. A scrape that fast
+	// is a crash, and a kinematic car taking it as no crash stopped the 12.7 t truck dead like a wall
+	HTS_CHECK(IsHardHit(Vec3(0, 1, 0), Vec3(16, 0, 0), Vec3(2.5, 0, 0), R));
+	HTS_CHECK(IsHardHit(Vec3(0, 1, 0), Vec3(8, 0, 0), Vec3(2.5, 0, 0), R));  // 5.5 m/s along
+	HTS_CHECK(!IsHardHit(Vec3(0, 1, 0), Vec3(6, 0, 0), Vec3(2.5, 0, 0), R)); // 3.5 m/s along: a brush
 	HTS_CHECK(IsHardHit(Vec3(-2, 0, 0), Vec3(-5, 0, 0), Vec3(0, 0, 0), R)); // the normal's length and sign do not matter
 	HTS_CHECK(!IsHardHit(Vec3(0, 0, 0), Vec3(50, 0, 0), Vec3(0, 0, 0), R)); // no normal: no verdict
 	HTS_CHECK(!IsHardHit(N, Vec3(NoValue, 0, 0), Vec3(0, 0, 0), R));
@@ -111,4 +116,42 @@ HTS_TEST(Paint_OnlyCarsAreToned)
 	for (const VehicleCategory C : { VehicleCategory::Truck, VehicleCategory::MiniTruck, VehicleCategory::Bus, VehicleCategory::Tanker, VehicleCategory::Tractor,
 			 VehicleCategory::ThreeWheeler, VehicleCategory::Motorbike, VehicleCategory::Scooter })
 		HTS_CHECK(!WearsCarPaint(C));
+}
+
+namespace
+{
+	ContactBox Box(double X, double Y, double HeadingDeg, double HalfLen, double HalfWidth, double Vx = 0.0, double Vy = 0.0)
+	{
+		const double H = HeadingDeg * Pi / 180.0;
+		return ContactBox{ Vec2(X, Y), Vec2(std::cos(H), std::sin(H)), HalfLen, HalfWidth, Vec2(Vx, Vy) };
+	}
+}
+
+HTS_TEST(Contact_TwoTurnedBoxesOverlapOnlyWhenTheyReallyDo)
+{
+	HTS_CHECK(BoxesOverlap(Box(0, 0, 0, 2, 1), Box(3.9, 0, 0, 2, 1)));     // nose to tail, 10 cm in
+	HTS_CHECK(!BoxesOverlap(Box(0, 0, 0, 2, 1), Box(4.1, 0, 0, 2, 1)));    // 10 cm apart
+	HTS_CHECK(!BoxesOverlap(Box(0, 0, 0, 2, 1), Box(0, 2.1, 0, 2, 1)));    // side by side, a gap
+	HTS_CHECK(BoxesOverlap(Box(0, 0, 0, 4.8, 1.5), Box(4.5, 2.2, 45, 1.3, 0.7))); // a rickshaw turned 45 degrees at the truck's front corner
+	HTS_CHECK(!BoxesOverlap(Box(0, 0, 0, 4.8, 1.5), Box(6.0, 3.2, 45, 1.3, 0.7))); // the same, clear of the corner (the round bounds would touch)
+	HTS_CHECK(!BoxesOverlap(Box(0, 0, 0, 2, 1), Box(NoValue, 0, 0, 2, 1)));
+}
+
+HTS_TEST(Contact_AHardContactIsSeenComingAFewFramesAhead)
+{
+	const ContactRule R;
+	// Play, 2026-10-26 (test C): the truck at 16 m/s, a rickshaw 0.6 m ahead of its front left corner at 2.5 m/s: in 0.1 s they touch, a crash
+	const ContactBox Truck = Box(0, 0, 0, 4.8, 1.5, 16.0, 0.0);
+	HTS_CHECK(PredictHardContact(Truck, Box(6.9, 2.0, 0, 1.3, 0.7, 2.5, 0.0), 0.1, R));
+	// the same rickshaw 3 m ahead: not within the horizon yet (the next frames will see it)
+	HTS_CHECK(!PredictHardContact(Truck, Box(9.5, 2.0, 0, 1.3, 0.7, 2.5, 0.0), 0.1, R));
+	// a car the truck catches up with slowly (1 m/s), touching next frame: a nudge, the kinematic body holds
+	HTS_CHECK(!PredictHardContact(Box(0, 0, 0, 4.8, 1.5, 3.0, 0.0), Box(6.15, 0, 0, 1.3, 0.8, 2.0, 0.0), 0.1, R));
+	// passing side by side at the same speed: never a crash
+	HTS_CHECK(!PredictHardContact(Box(0, 0, 0, 4.8, 1.5, 12.0, 0.0), Box(0, 3.2, 0, 2.0, 0.9, 12.0, 0.0), 0.1, R));
+	// an oncoming car into the standing truck's nose at 10 m/s
+	HTS_CHECK(PredictHardContact(Box(0, 0, 0, 4.8, 1.5), Box(7.5, 0.3, 180, 2.0, 0.9, -10.0, 0.0), 0.1, R));
+	// bad numbers: no verdict
+	HTS_CHECK(!PredictHardContact(Truck, Box(6.9, 2.0, 0, 1.3, 0.7, NoValue, 0.0), 0.1, R));
+	HTS_CHECK(!PredictHardContact(Truck, Box(6.9, 2.0, 0, 1.3, 0.7, 2.5, 0.0), NoValue, R));
 }

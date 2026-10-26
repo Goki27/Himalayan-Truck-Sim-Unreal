@@ -40,6 +40,11 @@ public:
 
 	/** The decision on one touch, separated from the engine's hit event so an automation test can drive it: Normal any length, velocities cm/s. */
 	void NoteHit(const FVector& Normal, const FVector& OtherVelocityCmS, bool bOtherIsPlayer);
+	/** The swept prediction (Hts::PredictHardContact) saw a crash coming: hand over to physics before the touch. */
+	void RequestWreck() { if (!bWreck) bWantsWreck = true; }
+
+	/** Touches with the player counted since the car was made (whatever they were): a Play log shows whether hit events arrive at all. */
+	int32 PlayerHits() const { return PlayerHitCount; }
 
 	Hts::ContactRule Rule;
 
@@ -51,4 +56,6 @@ private:
 	bool bSolidNow = false;
 	bool bWantsWreck = false;
 	bool bWreck = false;
+	int32 PlayerHitCount = 0;
+	double LastHitLogTime = -1.0e9;
 };

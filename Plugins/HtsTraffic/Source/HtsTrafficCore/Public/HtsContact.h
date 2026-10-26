@@ -18,6 +18,9 @@ namespace Hts
 		double ReleaseMargin = 10.0, ReleaseTimeMargin = 1.0;
 		/** A touch with this speed across the contact (m/s, about 9 km/h) is a crash: the car is handed over to physics. */
 		double HardHitSpeed = 2.5;
+		/** ... and so is any touch with this relative speed at all (m/s, 18 km/h), whichever way it points: a scrape that fast is a crash (Play,
+		 *  2026-10-26: the truck struck a rickshaw at an angle at 14 m/s, the normal sideways; taken for no crash, the kinematic car stopped it dead). */
+		double ScrapeSpeed = 5.0;
 	};
 
 	/** How fast the distance between A and B shrinks (m/s, negative while it grows); 0 when they share a point or a value is not finite. */
@@ -26,6 +29,20 @@ namespace Hts
 	HTSTRAFFICCORE_API bool UpdateSolid(bool bWasSolid, double Gap, double Closing, const ContactRule& Rule);
 	/** Whether a touch with this contact normal (any length, either sign) between bodies moving with VelA and VelB is a crash. */
 	HTSTRAFFICCORE_API bool IsHardHit(const Vec3& Normal, const Vec3& VelA, const Vec3& VelB, const ContactRule& Rule);
+
+	/** A body on the plane for the contact prediction: centre and facing (unit), half length and half width (m), velocity (m/s). */
+	struct ContactBox
+	{
+		Vec2 Centre, Forward;
+		double HalfLen = 0.0, HalfWidth = 0.0;
+		Vec2 Velocity;
+	};
+	/** Whether two turned boxes overlap (separating axes); false for a box with a value that is not finite. */
+	HTSTRAFFICCORE_API bool BoxesOverlap(const ContactBox& A, const ContactBox& B);
+	/** The fallback of Docs/TRAFFIC_SYSTEM.md 7.5: a swept contact prediction Horizon seconds ahead. True when the two boxes, each moved on
+	 *  its velocity, overlap within Horizon and their relative speed makes it a crash (IsHardHit along the line between them, or a scrape):
+	 *  the car is handed to physics before the truck touches it, so the truck meets a body with a mass, not a kinematic wall. */
+	HTSTRAFFICCORE_API bool PredictHardContact(const ContactBox& Player, const ContactBox& Car, double Horizon, const ContactRule& Rule);
 
 	/** A linear colour, 0..1 per channel. */
 	struct PaintColour
@@ -38,7 +55,7 @@ namespace Hts
 		/** Car paint on Indian hill roads: white, silver, grey and black first, then deep reds, blues, browns. A colourful paint is
 		 *  never as saturated as a pure primary nor as bright as white paint (HSV on the linear colour). */
 		double MaxSaturation = 0.75;
-		double MaxColourfulValue = 0.55;
+		double MaxColourfulValue = 0.40; // 0.55 still read as a bright apple green in the sun (Play, 2026-10-26)
 		/** Below this saturation a colour counts as a white, grey or black and its brightness is free. */
 		double ColourfulFrom = 0.35;
 	};

@@ -2,6 +2,7 @@
 
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
+#include "HAL/PlatformTime.h"
 
 UHtsTrafficShellComponent::UHtsTrafficShellComponent()
 {
@@ -43,11 +44,21 @@ void UHtsTrafficShellComponent::SetSolid(bool bSolid)
 
 void UHtsTrafficShellComponent::NoteHit(const FVector& Normal, const FVector& OtherVelocityCmS, bool bOtherIsPlayer)
 {
-	if (bWreck || bWantsWreck || !bOtherIsPlayer) return;
+	if (!bOtherIsPlayer || bWreck) return;
+	++PlayerHitCount;
+	if (bWantsWreck) return;
 	const Hts::Vec3 N(Normal.X, Normal.Y, Normal.Z);
 	const Hts::Vec3 Mine(KinematicVelocityCmS.X * 0.01, KinematicVelocityCmS.Y * 0.01, KinematicVelocityCmS.Z * 0.01);
 	const Hts::Vec3 Theirs(OtherVelocityCmS.X * 0.01, OtherVelocityCmS.Y * 0.01, OtherVelocityCmS.Z * 0.01);
-	if (!Hts::IsHardHit(N, Theirs, Mine, Rule)) return;
+	const bool bHard = Hts::IsHardHit(N, Theirs, Mine, Rule);
+	const double Now = FPlatformTime::Seconds();
+	if (Now - LastHitLogTime > 1.0) // a contact reports every physics step: once a second is enough to see it in a Play log
+	{
+		LastHitLogTime = Now;
+		UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: %s touched by the player (normal %s, player %.1f m/s, car %.1f m/s): %s"), GetOwner() ? *GetOwner()->GetName() : TEXT("?"),
+			*Normal.GetSafeNormal().ToCompactString(), OtherVelocityCmS.Size() * 0.01, KinematicVelocityCmS.Size() * 0.01, bHard ? TEXT("a crash") : TEXT("a touch"));
+	}
+	if (!bHard) return;
 	bWantsWreck = true;
 	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: hard hit with the player on %s (player %.1f m/s, car %.1f m/s): handed over to physics"),
 		GetOwner() ? *GetOwner()->GetName() : TEXT("?"), OtherVelocityCmS.Size() * 0.01, KinematicVelocityCmS.Size() * 0.01);

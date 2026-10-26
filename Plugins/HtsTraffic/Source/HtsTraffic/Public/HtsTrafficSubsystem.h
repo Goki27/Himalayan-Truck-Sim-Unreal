@@ -247,6 +247,7 @@ private:
 		FString Category;      // Hts::VehicleCategory name, e.g. "Hatchback"
 		FString Part;          // optional catalogue id, e.g. "traffic_car_hatch_a"
 		float SpeedMs = 0.0f;
+		bool bAgainst = false; // "dir": "against": drives the other way, in its own lane (the truck's lane where the truck stands on the wrong side)
 		int32 Id = INDEX_NONE;
 		bool bGaveUp = false;
 	};
@@ -316,6 +317,7 @@ private:
 	Hts::Body PlayerBody;
 	int32 PlayerHintRoad = -1;
 	FVector PlayerCentreCm = FVector::ZeroVector, PlayerVelocityCmS = FVector::ZeroVector;
+	FVector PlayerFacing = FVector::ForwardVector, PlayerHalfSizeCm = FVector::ZeroVector;
 	float PlayerRadiusCm = 0.0f;
 
 	struct FHtsWreck
@@ -334,6 +336,8 @@ private:
 
 	double LastFrameMs_ = 0.0;
 	double CostSumMs = 0.0, CostMaxMs = 0.0;
+	double PhaseMs[5] = {}; // the last step: player body + planner + core step, tier-A actors, bodies, signals, mid/far instances
+	double PhaseSumMs[5] = {};
 	int32 CostFrames = 0;
 	float CostLogTimer = 0.0f;
 };

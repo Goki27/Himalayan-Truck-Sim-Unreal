@@ -136,6 +136,7 @@ void UHtsTrafficSubsystem::LogCost(float Dt)
 {
 	// the producer's budget for the traffic is 1.2 ms a frame: one readable line every 10 s, the average and the worst frame of the window
 	CostSumMs += LastFrameMs_;
+	for (int32 P = 0; P < 5; ++P) PhaseSumMs[P] += PhaseMs[P];
 	CostMaxMs = FMath::Max(CostMaxMs, LastFrameMs_);
 	++CostFrames;
 	CostLogTimer += Dt;
@@ -143,6 +144,10 @@ void UHtsTrafficSubsystem::LogCost(float Dt)
 	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average, %.3f ms worst over %d frames (budget 1.2 ms; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | player %s"),
 		CostSumMs / FMath::Max(1, CostFrames), CostMaxMs, CostFrames, LastStepMs_, VehicleCount(), TierAActorCount(), SolidNow, Wrecks.Num(),
 		bHasPlayerBody ? *FString::Printf(TEXT("on road %d s %.1f d %.2f dir %d v %.1f (%.1f x %.1f m)"), PlayerBody.Road, PlayerBody.S, PlayerBody.D, PlayerBody.Dir, PlayerBody.VAlong, PlayerBody.HalfLen * 2.0, PlayerBody.HalfWidth * 2.0) : TEXT("not on a road"));
+	const double N = FMath::Max(1, CostFrames);
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost by phase (average ms): planner + core step %.3f, tier-A actors %.3f, bodies %.3f, horns and lamps %.3f, mid/far instances %.3f"),
+		PhaseSumMs[0] / N, PhaseSumMs[1] / N, PhaseSumMs[2] / N, PhaseSumMs[3] / N, PhaseSumMs[4] / N);
+	for (double& S : PhaseSumMs) S = 0.0;
 	CostSumMs = CostMaxMs = 0.0;
 	CostFrames = 0;
 	CostLogTimer = 0.0f;
@@ -311,10 +316,17 @@ void UHtsTrafficSubsystem::StepSimulation(double Dt)
 	UpdatePlayerBody(); // before the step: every driver reads the truck where it is now
 	World->Step(Dt);
 	LastStepMs_ = (FPlatformTime::Seconds() - Start) * 1000.0;
+	PhaseMs[0] = LastStepMs_;
+	double T = FPlatformTime::Seconds();
+	const auto Lap = [&](int32 Phase) { const double Now = FPlatformTime::Seconds(); PhaseMs[Phase] = (Now - T) * 1000.0; T = Now; };
 	SyncTierAActors(static_cast<float>(Dt));
+	Lap(1);
 	UpdateBodies(static_cast<float>(Dt));
+	Lap(2);
 	UpdateSignals(static_cast<float>(Dt));
+	Lap(3);
 	SyncMidFarInstances();
+	Lap(4);
 }
 
 void UHtsTrafficSubsystem::UpdatePlayerBody()
@@ -349,6 +361,8 @@ void UHtsTrafficSubsystem::UpdatePlayerBody()
 	PlayerVelocityCmS = PlayerActor->GetVelocity();
 	PlayerRadiusCm = static_cast<float>(Extent.Size());
 	const FVector Forward = T.GetUnitAxis(EAxis::X);
+	PlayerFacing = Forward;
+	PlayerHalfSizeCm = Extent;
 
 	Body B;
 	if (Locator->MakePlayerBody(Vec2(PlayerCentreCm.X * 0.01, PlayerCentreCm.Y * 0.01), GroundCm.Z * 0.01, Vec2(Forward.X, Forward.Y),
@@ -369,18 +383,14 @@ void UHtsTrafficSubsystem::UpdateBodies(float Dt)
 {
 	if (!World.IsValid()) return;
 
-	// hard hits first: those vehicles leave the simulation and belong to physics from now on
-	struct FHandover { int32 Id; AActor* Actor; UHtsTrafficShellComponent* Shell; };
-	TArray<FHandover> Handovers;
-	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors)
-		if (AHtsTrafficPartVehicleActor* A = Pair.Value.Get()) if (A->Shell && A->Shell->WantsWreck()) Handovers.Add({ Pair.Key, A, A->Shell });
-	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors)
-		if (AHtsTrafficVehicleActor* A = Pair.Value.Get()) if (A->Shell && A->Shell->WantsWreck()) Handovers.Add({ Pair.Key, A, A->Shell });
-	for (const FHandover& H : Handovers) HandOverToPhysics(H.Id, H.Actor, H.Shell);
-
-	// ghost or solid: about 30 m or 3 s before contact with the truck (Docs/TRAFFIC_SYSTEM.md 7.5), never inside it
+	// ghost or solid: about 30 m or 3 s before contact with the truck (Docs/TRAFFIC_SYSTEM.md 7.5), never inside it; and the swept contact
+	// prediction of the same section: a crash seen coming a few frames ahead hands the car to physics before the touch, so the truck meets a
+	// body with a mass and shoves it, instead of a kinematic wall that stops it dead (Play, 2026-10-26: 16 m/s to 3 m/s on a rickshaw)
 	SolidNow = 0;
 	const auto ToM = [](const FVector& Cm) { return Vec3(Cm.X * 0.01, Cm.Y * 0.01, Cm.Z * 0.01); };
+	const ContactBox PlayerBox{ Vec2(PlayerCentreCm.X * 0.01, PlayerCentreCm.Y * 0.01), Vec2(PlayerFacing.X, PlayerFacing.Y), PlayerHalfSizeCm.X * 0.01, PlayerHalfSizeCm.Y * 0.01,
+		Vec2(PlayerVelocityCmS.X * 0.01, PlayerVelocityCmS.Y * 0.01) };
+	const double Horizon = FMath::Max(3.0 * Dt, 0.1); // a few frames
 	const auto Gate = [&](UHtsTrafficShellComponent* Shell)
 	{
 		if (!Shell || Shell->IsWreck()) return;
@@ -391,6 +401,12 @@ void UHtsTrafficSubsystem::UpdateBodies(float Dt)
 			const double Gap = (FVector::Distance(C, PlayerCentreCm) - PlayerRadiusCm - Shell->BoundingRadiusCm()) * 0.01;
 			const double Closing = ClosingSpeed(ToM(PlayerCentreCm), ToM(PlayerVelocityCmS), ToM(C), ToM(Shell->GetKinematicVelocity()));
 			bSolid = UpdateSolid(Shell->IsSolid(), Gap, Closing, ContactRule);
+			if (bSolid)
+			{
+				const FVector F = Shell->GetForwardVector(), Ext = Shell->GetScaledBoxExtent(), V = Shell->GetKinematicVelocity();
+				const ContactBox CarBox{ Vec2(C.X * 0.01, C.Y * 0.01), Vec2(F.X, F.Y), Ext.X * 0.01, Ext.Y * 0.01, Vec2(V.X * 0.01, V.Y * 0.01) };
+				if (PredictHardContact(PlayerBox, CarBox, Horizon, ContactRule)) Shell->RequestWreck();
+			}
 		}
 		Shell->Rule = ContactRule;
 		Shell->SetSolid(bSolid);
@@ -398,6 +414,15 @@ void UHtsTrafficSubsystem::UpdateBodies(float Dt)
 	};
 	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors) if (Pair.Value) Gate(Pair.Value->Shell);
 	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) if (Pair.Value) Gate(Pair.Value->Shell);
+
+	// crashes (a hit event, or the prediction above): those vehicles leave the simulation and belong to physics from now on
+	struct FHandover { int32 Id; AActor* Actor; UHtsTrafficShellComponent* Shell; };
+	TArray<FHandover> Handovers;
+	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors)
+		if (AHtsTrafficPartVehicleActor* A = Pair.Value.Get()) if (A->Shell && A->Shell->WantsWreck()) Handovers.Add({ Pair.Key, A, A->Shell });
+	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors)
+		if (AHtsTrafficVehicleActor* A = Pair.Value.Get()) if (A->Shell && A->Shell->WantsWreck()) Handovers.Add({ Pair.Key, A, A->Shell });
+	for (const FHandover& H : Handovers) HandOverToPhysics(H.Id, H.Actor, H.Shell);
 
 	// wrecks: an obstacle for the traffic while they lie on a road; cleared once out of sight after 30 s, after two minutes in any case
 	if (Wrecks.Num() == 0 && !bWreckObstacles) return;
@@ -821,6 +846,8 @@ void UHtsTrafficSubsystem::LoadTestArgs()
 			if ((*O)->TryGetNumberField(TEXT("speed"), N)) S.SpeedMs = static_cast<float>(FMath::Clamp(N, 0.0, 30.0));
 			(*O)->TryGetStringField(TEXT("category"), S.Category);
 			(*O)->TryGetStringField(TEXT("part"), S.Part);
+			FString Dir;
+			S.bAgainst = (*O)->TryGetStringField(TEXT("dir"), Dir) && Dir.Equals(TEXT("against"), ESearchCase::IgnoreCase);
 			TestSpawns.Add(S);
 		}
 	}
@@ -875,7 +902,7 @@ void UHtsTrafficSubsystem::RunTestHooks(float Dt)
 		}
 		const double Len = Net->RoadOf(PlayerBody.Road).Length();
 		const double At = PlayerBody.S + PlayerBody.Dir * S.AheadM;
-		const int Id = (At > 3.0 && At < Len - 3.0) ? World->Spawn(PlayerBody.Road, PlayerBody.Dir, At, TypeIndex, PersIndex, S.SpeedMs) : -1;
+		const int Id = (At > 3.0 && At < Len - 3.0) ? World->Spawn(PlayerBody.Road, S.bAgainst ? -PlayerBody.Dir : PlayerBody.Dir, At, TypeIndex, PersIndex, S.SpeedMs) : -1;
 		if (Id > 0)
 		{
 			S.Id = Id;

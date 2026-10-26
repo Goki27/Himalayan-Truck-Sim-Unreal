@@ -39,7 +39,46 @@ namespace Hts
 	{
 		const double N = Normal.Length();
 		if (!IsFinite(N) || N < 1e-9 || !Finite(VelA) || !Finite(VelB)) return false;
-		return std::fabs(Dot(VelA - VelB, Normal)) / N >= Rule.HardHitSpeed;
+		const Vec3 Rel = VelA - VelB;
+		return std::fabs(Dot(Rel, Normal)) / N >= Rule.HardHitSpeed || Rel.Length() >= Rule.ScrapeSpeed;
+	}
+
+	namespace
+	{
+		bool Finite(const ContactBox& B)
+		{
+			return IsFinite(B.Centre.X) && IsFinite(B.Centre.Y) && IsFinite(B.Forward.X) && IsFinite(B.Forward.Y) && IsFinite(B.HalfLen) && IsFinite(B.HalfWidth) &&
+				IsFinite(B.Velocity.X) && IsFinite(B.Velocity.Y);
+		}
+		/** Half the length of the box's shadow on a unit axis. */
+		double Reach(const ContactBox& B, const Vec2& F, const Vec2& Axis) { return B.HalfLen * std::fabs(F.Dot(Axis)) + B.HalfWidth * std::fabs(F.Right().Dot(Axis)); }
+	}
+
+	bool BoxesOverlap(const ContactBox& A, const ContactBox& B)
+	{
+		if (!Finite(A) || !Finite(B)) return false;
+		const Vec2 Fa = A.Forward.Normalized(), Fb = B.Forward.Normalized();
+		const Vec2 D = B.Centre - A.Centre;
+		for (const Vec2& Axis : { Fa, Fa.Right(), Fb, Fb.Right() }) // separating axes: the faces of both boxes
+			if (std::fabs(D.Dot(Axis)) > Reach(A, Fa, Axis) + Reach(B, Fb, Axis)) return false;
+		return true;
+	}
+
+	bool PredictHardContact(const ContactBox& Player, const ContactBox& Car, double Horizon, const ContactRule& Rule)
+	{
+		if (!Finite(Player) || !Finite(Car) || !IsFinite(Horizon) || Horizon < 0.0) return false;
+		constexpr int Steps = 3;
+		for (int K = 0; K <= Steps; ++K)
+		{
+			const double T = Horizon * K / Steps;
+			ContactBox P = Player, C = Car;
+			P.Centre = P.Centre + P.Velocity * T;
+			C.Centre = C.Centre + C.Velocity * T;
+			if (!BoxesOverlap(P, C)) continue;
+			const Vec2 N = C.Centre - P.Centre; // the line between them stands in for the contact normal
+			return IsHardHit(Vec3(N.X, N.Y, 0.0), Vec3(Player.Velocity.X, Player.Velocity.Y, 0.0), Vec3(Car.Velocity.X, Car.Velocity.Y, 0.0), Rule);
+		}
+		return false;
 	}
 
 	bool WearsCarPaint(VehicleCategory Category)
