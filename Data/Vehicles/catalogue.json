@@ -2296,7 +2296,7 @@
    "tier": 0,
    "description": "",
    "drivable": false,
-   "traffic_role": "truck",
+   "traffic_role": "roller",
    "traffic_weight": 0.1,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Roller_Road_A/Body",
    "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Roller_Road_A/Body__Lv1",

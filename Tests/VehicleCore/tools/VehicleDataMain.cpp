@@ -556,14 +556,14 @@ namespace
 		{ "Bus_Hill_A", "TrafficBus" }, { "Van_Ambulance_A", "TrafficVan" }, { "Truck_Army_A", "TrafficTruck" }, { "Truck_Medium_A", "TrafficTruck" }, { "Truck_Goods_A", "TrafficTruck" },
 		{ "Truck_Goods_B", "TrafficTruck" }, { "Roller_Road_A", "TrafficTruck" },
 		{ "Truck_Lorry_Open_A", "TrafficTruck" }, { "Truck_Lorry_Box_A", "TrafficTruck" }, { "Bus_City_A", "TrafficBus" }, { "Van_Traveller_A", "TrafficVan" }, { "Truck_Tempo_A", "TrafficTruck" } };
-	// what the traffic spawner uses: the kind (car, suv, van, minibus, bus, truck, tempo, auto_rickshaw, two_wheeler, tractor) and the relative frequency in normal traffic (0 = never).
+	// what the traffic spawner uses: the kind (car, suv, van, minibus, bus, truck, tempo, auto_rickshaw, two_wheeler, tractor, roller) and the relative frequency in normal traffic (0 = never).
 	// Bike_Sport_A is 0 until its tank / fairing decals (maker name in the texture) are painted out or it is replaced by a commuter bike. Weights are the first estimate of the 2026-10-26 vehicle pass (hill roads: hatchbacks and SUVs most, shared vans, buses, a few lorries; the army / ambulance / roller are rare).
 	const std::map<std::string, std::pair<std::string, double>> VEH_TRAFFIC = {
 		{ "Car_Hatch_A", { "car", 3.0 } }, { "Car_Hatch_B", { "car", 3.0 } }, { "Car_Hatch_C", { "car", 3.0 } }, { "Car_SUV_A", { "suv", 1.5 } }, { "Car_SUV_B", { "suv", 2.0 } }, { "Car_SUV_C", { "suv", 2.5 } },
 		{ "Car_MPV_A", { "car", 1.5 } }, { "Car_MPV_B", { "car", 0.7 } }, { "Van_Cargo_A", { "tempo", 2.0 } }, { "Van_Mini_A", { "van", 2.5 } }, { "Van_Panel_A", { "van", 0.6 } }, { "Van_Panel_B", { "van", 0.4 } },
 		{ "Van_Panel_C", { "minibus", 1.0 } }, { "AutoRickshaw_A", { "auto_rickshaw", 3.5 } }, { "Bike_Sport_A", { "two_wheeler", 0.0 } },
 		{ "Bus_Hill_A", { "bus", 3.0 } }, { "Van_Ambulance_A", { "van", 0.3 } }, { "Truck_Army_A", { "truck", 0.8 } }, { "Truck_Medium_A", { "truck", 1.5 } }, { "Truck_Goods_A", { "truck", 2.0 } },
-		{ "Truck_Goods_B", { "truck", 1.5 } }, { "Roller_Road_A", { "truck", 0.1 } },
+		{ "Truck_Goods_B", { "truck", 1.5 } }, { "Roller_Road_A", { "roller", 0.1 } },
 		{ "Truck_Lorry_Open_A", { "truck", 3.0 } }, { "Truck_Lorry_Box_A", { "truck", 2.0 } }, { "Bus_City_A", { "bus", 2.5 } }, { "Van_Traveller_A", { "minibus", 2.0 } }, { "Truck_Tempo_A", { "tempo", 3.0 } } };
 	// facing found in the showroom (Maps/Showroom, 2026-10-22): these meshes have the nose on -X after the Blender prep
 	const std::map<std::string, double> ART_YAW = { { "Van_Cargo_A", 180.0 }, { "Van_Panel_A", 180.0 }, { "Van_Panel_B", 180.0 }, { "Bike_Sport_A", 180.0 } };
