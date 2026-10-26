@@ -307,6 +307,46 @@ HTS_TEST(StopStart_Break_Chatter_Ice_And_Sawtooth)
 	}
 }
 
+// ---- the spring brakes in the output (the HUD reads them, not the tank pressure): the parking switch, the low-air application, and the force. A spring brake's force is fixed by its chamber and
+// spring (sized, like the service brake, for the laden truck), so an empty truck parks on grades where its tyres are the limit; it was 0.3 g of whatever mass the truck had (the empty Yak slid down 33 %)
+HTS_TEST(SpringBrake_Output_And_Fixed_Force)
+{
+	Terrain Flat = FlatGround();
+	{
+		Rig R;
+		InitGameYak(R, Flat, 0.0);
+		R.Run(1.0);
+		HTS_CHECK(R.Veh->Output().SpringBrakeShare == 0.0 && !R.Veh->Output().bSpringBrakeOn && !R.Veh->Output().bParkingBrake);
+		R.In.bParkingBrake = true; R.Run(0.2);
+		HTS_CHECK(R.Veh->Output().SpringBrakeShare == 1.0 && R.Veh->Output().bSpringBrakeOn && R.Veh->Output().bParkingBrake);
+	}
+	{
+		// the tank pumped down with the engine off: the springs come on by themselves while the switch stays off
+		Rig R;
+		InitGameYak(R, Flat, 0.0);
+		R.In.bIgnition = false; R.In.bAutomatic = false;
+		R.Run(0.5);
+		HTS_CHECK(R.Veh->Output().AirBar > 7.0 && R.Veh->Output().SpringBrakeShare == 0.0);
+		for (int K = 0; K < 40 && R.Veh->Output().AirBar > 1.0; ++K) { R.In.Brake = 1.0; R.Run(0.3); R.In.Brake = 0.0; R.Run(0.3); }
+		const VehicleOut& O = R.Veh->Output();
+		std::printf("    tank pumped to %.1f bar with the engine off: spring brake share %.2f, on %d, switch %d\n", O.AirBar, O.SpringBrakeShare, O.bSpringBrakeOn ? 1 : 0, O.bParkingBrake ? 1 : 0);
+		HTS_CHECK(O.AirBar < 1.4 && O.SpringBrakeShare > 0.99 && O.bSpringBrakeOn && !O.bParkingBrake);
+	}
+	// the fixed force: the empty truck stands on 35 % on its spring brakes (the tandem's grip is the limit: about 0.5 g of the truck), the laden one on 25 %
+	for (const auto& C : { std::pair<double, double>{ 0.0, 0.35 }, std::pair<double, double>{ 14.5, 0.25 } })
+	{
+		Terrain G = SlopedGround(C.second);
+		Rig R;
+		InitGameYak(R, G, C.first);
+		R.In.bParkingBrake = true; R.In.bIgnition = false; R.In.bAutomatic = false;
+		R.Run(3.0);
+		const V3 P0 = R.B.Origin;
+		R.Run(20.0);
+		std::printf("    spring brakes alone, cargo %4.1f t on %2.0f %%: moved %.3f m in 20 s\n", C.first, C.second * 100.0, (R.B.Origin - P0).Size());
+		HTS_CHECK((R.B.Origin - P0).Size() < 0.05);
+	}
+}
+
 // a trace of one steep start (--filter Debug_Steep --set steep=0.36 [--set mu=1 --set cargo=0 --set secs=6]); not part of the regular run unless the setting is given
 HTS_TEST(Debug_Steep_Start_Trace)
 {

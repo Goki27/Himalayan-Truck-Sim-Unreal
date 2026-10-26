@@ -777,8 +777,10 @@ namespace HtsVeh
 		const double ServiceTotal = BrakeApplied * S.MaxBrakeDecelG * G * BrakeMass * AirFactor;
 		// the spring brakes are held off by the air: when the tank runs low they come on by themselves (US FMCSA: between about 45 and 20 psi, 3.1 to 1.4 bar). A brake pumped at a standstill emptied the tank,
 		// the service brake fell to a quarter and the truck rolled 4.9 m down 12 % (StopStart_Break)
+		// The force is fixed by the spring chambers, sized like the service brake for the laden truck (BrakeRefMass): an empty truck parks where its tyres are the limit (it was 0.3 g of the mass)
 		const double SpringOn = In.bParkingBrake ? 1.0 : 1.0 - SmoothStep01(1.4, 3.1, AirBar);
-		const double ParkingTotal = SpringOn * S.ParkingBrakeG * G * Mass;
+		const double ParkingTotal = SpringOn * S.ParkingBrakeG * G * std::max(Mass, S.BrakeRefMass);
+		Out.SpringBrakeShare = SpringOn; Out.bSpringBrakeOn = SpringOn > 0.5; Out.bParkingBrake = In.bParkingBrake;
 		double ParkLoad = 0.0;
 		int32_t NDrivenGrounded = 0;
 		for (int32_t i = 0; i < NW; ++i)

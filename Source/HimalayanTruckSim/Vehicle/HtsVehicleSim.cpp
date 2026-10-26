@@ -286,6 +286,9 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.BrakeTempMax = static_cast<float>(C.BrakeTempMax);
 	Output.BrakeEffectiveness = static_cast<float>(C.BrakeEffectiveness);
 	Output.AirBar = static_cast<float>(C.AirBar);
+	Output.SpringBrakeShare = static_cast<float>(C.SpringBrakeShare);
+	Output.bSpringBrakeOn = C.bSpringBrakeOn;
+	Output.bParkingBrake = C.bParkingBrake;
 	Output.TractionControl = static_cast<float>(C.TractionControl);
 	Output.bSlipDriveline = bSlip;
 }

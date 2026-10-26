@@ -213,6 +213,9 @@ namespace HtsVeh
 		double SelfAligningNm = 0.0;        // torque of the road on the steering of the steered axles about their kingpins, N m: + = pulls towards a right turn, it opposes the steering (a right turn gives a negative value)
 		double DrivenSlip = 0.0;      // mean slip speed of the driven wheels in contact, m/s
 		bool bHillHold = false;        // the hill-start hold has the service brake on this step
+		double SpringBrakeShare = 0.0; // 0..1, the share of the spring (parking) brake force applied: 1 with the switch on, rising as the air falls from 3.1 to 1.4 bar with it off
+		bool bSpringBrakeOn = false;   // the spring brakes hold (share over a half): the switch, or the air ran low
+		bool bParkingBrake = false;    // the driver's parking-brake switch
 		bool bDiffLockIn = false, bInterAxleLockIn = false;   // the dog clutches of the locks are in (the driver asked, the cylinder filled, the sides turned together, under LockMaxSpeed)
 	};
 

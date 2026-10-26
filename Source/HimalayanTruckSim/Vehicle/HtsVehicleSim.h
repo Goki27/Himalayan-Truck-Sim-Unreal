@@ -71,6 +71,9 @@ struct FHtsVehicleOutput
 	float BrakeTempMax = 0.f;                    // hottest axle, degrees C
 	float BrakeEffectiveness = 1.f;              // of the most faded axle, 1 = cold
 	float AirBar = 0.f;
+	float SpringBrakeShare = 0.f;  // 0..1, the share of the spring (parking) brake force applied: 1 with the switch on, rising as the air falls from 3.1 to 1.4 bar with it off
+	bool bSpringBrakeOn = false;   // the spring brakes hold: the switch, or the air ran low (the HUD's SPRING BRAKES ON)
+	bool bParkingBrake = false;    // the driver's parking-brake switch as the core saw it
 	float TractionControl = 1.f;                 // share of the throttle the traction control lets through (1 = not acting)
 	bool bSlipDriveline = false;                 // which model is running
 };
