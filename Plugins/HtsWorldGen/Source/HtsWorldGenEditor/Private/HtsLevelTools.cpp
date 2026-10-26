@@ -4,10 +4,12 @@
 #include "HtsCellImport.h"
 #include "HtsGeoRef.h"
 #include "HtsMeshCells.h"
+#include "HtsVehicleAssets.h"
 #include "HtsWorldGenCore.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "EditorAssetLibrary.h"
@@ -1097,6 +1099,56 @@ FString UHtsLevelTools::ShowRegion(float Cx, float Cy, float R)
 	Report.Json->SetNumberField(TEXT("unloaded"), Drop.Num());
 	Report.Json->SetNumberField(TEXT("actors_now_loaded"), ActorSubsystem()->GetAllLevelActors().Num());
 	return Report.Done();
+}
+
+namespace
+{
+	// tests of CreateVehicleAssets (Hts.LevelTools.VehicleAssets): other classes / folders / catalogue file, and a save that fails at the n-th asset
+	UClass* GVehicleSpecClass = nullptr; UClass* GVehicleDefClass = nullptr; UClass* GVehicleCatalogueClass = nullptr;
+	FString GVehicleBase; FString GVehicleCatalogueFile; int32 GVehicleSaveFailAt = -1;
+}
+
+FString UHtsLevelTools::CreateVehicleAssets(bool Force, bool DryRun)
+{
+	FReport R;
+	FHtsVehicleAssetClasses Classes;
+	const auto Find = [](UClass* Override, const TCHAR* Name) -> UClass* { return Override ? Override : FindObject<UClass>(nullptr, Name); };
+	Classes.Spec = Find(GVehicleSpecClass, TEXT("/Script/HimalayanTruckSim.HtsVehicleSpec"));
+	Classes.Def = Find(GVehicleDefClass, TEXT("/Script/HimalayanTruckSim.HtsVehicleDef"));
+	Classes.Catalogue = Find(GVehicleCatalogueClass, TEXT("/Script/HimalayanTruckSim.HtsVehicleCatalogue"));
+	const FString File = GVehicleCatalogueFile.IsEmpty() ? Root() / TEXT("Data/Vehicles/catalogue.json") : GVehicleCatalogueFile;
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *File)) return Fail(FString::Printf(TEXT("cannot read %s (Tests/VehicleCore/run_vehicle_data.bat catalogue writes it)"), *File));
+
+	int32 Saves = 0;
+	FHtsVehicleAssetEnv Env;
+	Env.Exists = [](const FString& Path) { return UEditorAssetLibrary::DoesAssetExist(Path); };
+	Env.Load = [](const FString& Path) -> UObject* { return UEditorAssetLibrary::LoadAsset(Path); };
+	Env.Create = [](const FString& Path, UClass* Class) -> UObject*
+	{
+		UPackage* Package = CreatePackage(*Path);
+		UObject* Asset = Package ? NewObject<UObject>(Package, Class, *FPackageName::GetShortName(Path), RF_Public | RF_Standalone | RF_Transactional) : nullptr;
+		if (Asset) { FAssetRegistryModule::AssetCreated(Asset); Package->MarkPackageDirty(); }
+		return Asset;
+	};
+	Env.Save = [&Saves](UObject* Asset)
+	{
+		const int32 N = Saves++;
+		return GVehicleSaveFailAt != N && (bSkipSave || UEditorAssetLibrary::SaveLoadedAsset(Asset, false));
+	};
+	FHtsVehicleAssetResult Out;
+	HtsCreateVehicleAssets(Text, Classes, Env, GVehicleBase.IsEmpty() ? FString(TEXT("/Game/HimalayanTruckSim/Vehicles")) : GVehicleBase, Force, DryRun, Out);
+	R.Json->SetBoolField(TEXT("dry_run"), DryRun);
+	R.Json->SetNumberField(TEXT("vehicles"), Out.Vehicles);
+	R.Json->SetNumberField(TEXT("specs_created"), Out.SpecsCreated); R.Json->SetNumberField(TEXT("specs_kept"), Out.SpecsKept); R.Json->SetNumberField(TEXT("specs_recreated"), Out.SpecsRecreated);
+	R.Json->SetNumberField(TEXT("defs_created"), Out.DefsCreated); R.Json->SetNumberField(TEXT("defs_kept"), Out.DefsKept); R.Json->SetNumberField(TEXT("defs_recreated"), Out.DefsRecreated);
+	R.Json->SetNumberField(TEXT("catalogue_entries"), Out.CatalogueEntries);
+	R.Json->SetNumberField(TEXT("parts_skipped"), Out.PartsSkipped);
+	R.Json->SetNumberField(TEXT("save_failures"), Out.SaveFailures);
+	TArray<TSharedPtr<FJsonValue>> Made;
+	for (const FString& Name : Out.Made) Made.Add(MakeShared<FJsonValueString>(Name));
+	R.Json->SetArrayField(TEXT("made"), Made);
+	return R.Done(Out.Error);
 }
 
 FString UHtsLevelTools::SaveAll()

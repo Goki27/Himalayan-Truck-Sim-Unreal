@@ -15,6 +15,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "HtsLevelToolsFake.h"
+#include "HtsVehicleAssetsTestTypes.h"
 
 #include <limits>
 #include "LandscapeSettings.h"
@@ -1202,7 +1203,7 @@ bool FHtsLevelToolsRegisteredTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the toolset is registered by name"), UToolsetRegistry::IsToolsetRegistered(TEXT("HtsWorldGenEditor.HtsLevelTools")));
 	const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(UHtsLevelTools::StaticClass());
 	for (const TCHAR* Tool : { TEXT("ActorCounts"), TEXT("CleanEnvActors"), TEXT("CleanFolders"), TEXT("ImportSigns"), TEXT("ImportGantries"), TEXT("ImportCells"), TEXT("ReplaceLandscape"), TEXT("ImportFurniture"),
-		TEXT("BuildWaterBodies"), TEXT("ImportVillages"), TEXT("ImportVillageWalls"), TEXT("BakeForest"), TEXT("BakeRocks"), TEXT("ShowRegion"), TEXT("SaveAll") })
+		TEXT("BuildWaterBodies"), TEXT("ImportVillages"), TEXT("ImportVillageWalls"), TEXT("BakeForest"), TEXT("BakeRocks"), TEXT("ShowRegion"), TEXT("CreateVehicleAssets"), TEXT("SaveAll") })
 		TestTrue(*FString::Printf(TEXT("the registry lists %s"), Tool), Schema.Contains(Tool));
 	// called the way the MCP calls it: a refused call (blank folder list) answers ok:false, changes nothing, whatever map is open
 	UToolCallAsyncResultString* Result = UToolsetRegistry::ExecuteTool(TEXT("HtsWorldGenEditor.HtsLevelTools"), TEXT("CleanFolders"), TEXT(R"({"FoldersCsv": " "})"));
@@ -1295,6 +1296,248 @@ bool FHtsLevelToolsLandmarksTest::RunTest(const FString& Parameters)
 	const FResult Second = Succeeded(*this, TEXT("the same file twice in a row"), UHtsLevelTools::PlaceLandmarks(R));
 	TestTrue(TEXT("no duplicates"), Same(AfterFirst, Snapshot()));
 	TestEqual(TEXT("the second run removes the two temples of the first"), Second.Num(TEXT("old_removed")), 2.0);
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------- CreateVehicleAssets
+
+namespace HtsLevelToolsTests
+{
+	const FString VehicleBase = TEXT("/Game/HtsTestVehicles");
+	const FString VehicleMeshes = TEXT("/Game/HtsTestVehicleMeshes");
+
+	/** The test classes, folders and catalogue file for CreateVehicleAssets; the globals are put back in the destructor. */
+	struct FVehicleFixture
+	{
+		FFixture& F;
+		FVehicleFixture(FFixture& InF) : F(InF)
+		{
+			GVehicleSpecClass = UHtsTestVehicleSpec::StaticClass(); GVehicleDefClass = UHtsTestVehicleDef::StaticClass(); GVehicleCatalogueClass = UHtsTestVehicleCatalogue::StaticClass();
+			GVehicleBase = VehicleBase; GVehicleCatalogueFile = F.TempDir(TEXT("Vehicles")) / TEXT("catalogue.json"); GVehicleSaveFailAt = -1;
+			for (const TCHAR* Name : { TEXT("Body"), TEXT("Body__Lv1"), TEXT("Tyre_FL"), TEXT("Tyre_FR"), TEXT("Steering_Wheel") }) F.Mesh(VehicleMeshes / TEXT("T"), Name);       // no Gauge_Gone
+			for (const TCHAR* Name : { TEXT("Body"), TEXT("Tyre_FL"), TEXT("Tyre_FR"), TEXT("Tyre_RL"), TEXT("Tyre_RR") }) F.Mesh(VehicleMeshes / TEXT("C"), Name);
+		}
+		~FVehicleFixture()
+		{
+			GVehicleSpecClass = nullptr; GVehicleDefClass = nullptr; GVehicleCatalogueClass = nullptr; GVehicleBase.Reset(); GVehicleCatalogueFile.Reset(); GVehicleSaveFailAt = -1;
+		}
+		void Catalogue(const FString& Json) { F.Put(GVehicleCatalogueFile, Json); }
+		static FString DefPath(const TCHAR* Id) { return VehicleBase / TEXT("Defs") / (FString(TEXT("DA_")) + Id); }
+		static FString SpecPath(const TCHAR* Id) { return VehicleBase / TEXT("Specs") / (FString(TEXT("DS_")) + Id); }
+		static FString CataloguePath() { return VehicleBase / TEXT("VehicleCatalogue"); }
+		static bool Exists(const FString& Path) { return UEditorAssetLibrary::DoesAssetExist(Path); }
+		bool NothingMade() const { return !Exists(DefPath(TEXT("t_truck"))) && !Exists(DefPath(TEXT("t_car"))) && !Exists(SpecPath(TEXT("t_truck"))) && !Exists(CataloguePath()); }
+		/** the made assets are in-memory: the fixture deletes them */
+		void Track()
+		{
+			for (const FString& Path : { DefPath(TEXT("t_truck")), DefPath(TEXT("t_car")), SpecPath(TEXT("t_truck")), CataloguePath() })
+				if (UObject* O = LoadObject<UObject>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path)), nullptr, LOAD_NoWarn | LOAD_Quiet)) F.Assets.AddUnique(O);
+		}
+	};
+
+	/** a valid catalogue of two vehicles: a player truck with a spec (two axles, a part that does not exist) and a traffic car */
+	const TCHAR* const ValidVehicles = TEXT(R"({"vehicles": [
+ {"id": "t_truck", "folder": "T", "name": "Test Truck", "role": "PlayerTruck", "tier": 2, "description": "d", "drivable": true, "traffic_weight": 0.0,
+  "body": "/Game/HtsTestVehicleMeshes/T/Body", "body_lod1": "/Game/HtsTestVehicleMeshes/T/Body__Lv1", "art_yaw": -90.0, "art_dir": "/Game/HtsTestVehicleMeshes/T/",
+  "wheels": [{"mesh": "Tyre_FL", "hub": [2.0, -1.0, 0.5]}, {"mesh": "Tyre_FR", "hub": [2.0, 1.0, 0.5]}], "parts": ["Steering_Wheel", "Gauge_Gone"],
+  "camera_eye": [1.0, -0.4, 2.2], "camera_hood": [2.0, 0.0, 2.6], "size_m": [8.0, 2.5, 3.0], "tris_lod0": 1000, "materials": 5, "source": "s", "notes": "n",
+  "spec": {"DisplayName": "Test Truck", "bHasEngine": true, "KerbTonnes": 11.0, "BodyBoxSize": [1.0, 2.0, 3.0],
+           "Axles": [{"X": 2.2, "HalfTrack": 1.1, "bSteered": true, "bDriven": false}, {"X": -1.5, "HalfTrack": 0.9, "bSteered": false, "bDriven": true}],
+           "PeakTorqueNm": 1030.0, "StartGear": 2, "_unity": {"a": "b"}}},
+ {"id": "t_car", "folder": "C", "name": "Test Car", "role": "TrafficCar", "tier": 0, "description": "", "drivable": false, "traffic_weight": 3.0, "traffic_role": "car",
+  "body": "/Game/HtsTestVehicleMeshes/C/Body", "art_yaw": 0.0, "art_dir": "/Game/HtsTestVehicleMeshes/C/",
+  "wheels": [{"mesh": "Tyre_FL", "hub": [1.0, -0.8, 0.3]}, {"mesh": "Tyre_FR", "hub": [1.0, 0.8, 0.3]}, {"mesh": "Tyre_RL", "hub": [-1.0, -0.8, 0.3]}, {"mesh": "Tyre_RR", "hub": [-1.0, 0.8, 0.3]}],
+  "parts": [], "size_m": [3.4, 1.7, 1.5], "tris_lod0": 100, "materials": 2, "source": "", "notes": "", "spec": null}
+]})");
+
+	/** ValidVehicles with one piece replaced (it must be there once) */
+	FString Variant(FAutomationTestBase& T, const TCHAR* Search, const TCHAR* Replace)
+	{
+		FString Text = ValidVehicles;
+		T.TestEqual(*FString::Printf(TEXT("the test text has '%s' once"), Search), Text.ReplaceInline(Search, Replace), 1);
+		return Text;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsVehicleAssetsTest, "Hts.LevelTools.VehicleAssets.Make", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsVehicleAssetsTest::RunTest(const FString& Parameters)
+{
+	FFixture F(*this, false);
+	if (!F.bReady) return true;
+	FVehicleFixture V(F);
+	V.Catalogue(ValidVehicles);
+
+	// a dry run counts and makes nothing
+	const FResult Dry = Succeeded(*this, TEXT("dry run"), UHtsLevelTools::CreateVehicleAssets(false, true));
+	TestEqual(TEXT("dry run: two vehicles"), Dry.Num(TEXT("vehicles")), 2.0);
+	TestEqual(TEXT("dry run: one spec would be made"), Dry.Num(TEXT("specs_created")), 1.0);
+	TestEqual(TEXT("dry run: two defs would be made"), Dry.Num(TEXT("defs_created")), 2.0);
+	TestTrue(TEXT("dry run made nothing"), V.NothingMade());
+
+	const FResult First = Succeeded(*this, TEXT("first run"), UHtsLevelTools::CreateVehicleAssets(false, false));
+	V.Track();
+	TestEqual(TEXT("two vehicles"), First.Num(TEXT("vehicles")), 2.0);
+	TestEqual(TEXT("one spec made"), First.Num(TEXT("specs_created")), 1.0);
+	TestEqual(TEXT("two defs made"), First.Num(TEXT("defs_created")), 2.0);
+	TestEqual(TEXT("two catalogue entries"), First.Num(TEXT("catalogue_entries")), 2.0);
+	TestEqual(TEXT("the missing part is counted"), First.Num(TEXT("parts_skipped")), 1.0);
+	const auto LoadDef = [](const TCHAR* Id) { const FString P = FVehicleFixture::DefPath(Id); return LoadObject<UHtsTestVehicleDef>(nullptr, *(P + TEXT(".") + FPackageName::GetShortName(P))); };
+	UHtsTestVehicleDef* Truck = LoadDef(TEXT("t_truck")); UHtsTestVehicleDef* Car = LoadDef(TEXT("t_car"));
+	if (!TestNotNull(TEXT("the truck def exists"), Truck) || !TestNotNull(TEXT("the car def exists"), Car)) return true;
+	TestEqual(TEXT("truck id"), Truck->VehicleId, FName(TEXT("t_truck")));
+	TestEqual(TEXT("truck name"), Truck->DisplayName.ToString(), FString(TEXT("Test Truck")));
+	TestEqual(TEXT("truck description"), Truck->Description.ToString(), FString(TEXT("d")));
+	TestTrue(TEXT("truck role"), Truck->Role == EHtsTestVehicleRole::PlayerTruck);
+	TestTrue(TEXT("car role"), Car->Role == EHtsTestVehicleRole::TrafficCar);
+	TestEqual(TEXT("truck tier"), Truck->Tier, 2);
+	TestTrue(TEXT("truck drivable"), Truck->bDrivable);
+	TestFalse(TEXT("car not drivable"), Car->bDrivable);
+	TestEqual(TEXT("car traffic weight"), Car->TrafficWeight, 3.f);
+	TestEqual(TEXT("truck art yaw"), Truck->ArtYawDeg, -90.f);
+	TestEqual(TEXT("truck body"), Truck->Body.ToSoftObjectPath().ToString(), FString(TEXT("/Game/HtsTestVehicleMeshes/T/Body.Body")));
+	TestEqual(TEXT("truck body LOD1 (it exists)"), Truck->BodyLod1.ToSoftObjectPath().ToString(), FString(TEXT("/Game/HtsTestVehicleMeshes/T/Body__Lv1.Body__Lv1")));
+	TestTrue(TEXT("truck body LOD2 (it does not exist) stays empty"), Truck->BodyLod2.IsNull());
+	if (TestEqual(TEXT("truck wheels"), Truck->Wheels.Num(), 2))
+	{
+		TestEqual(TEXT("wheel 0 mesh"), Truck->Wheels[0].Mesh.ToSoftObjectPath().ToString(), FString(TEXT("/Game/HtsTestVehicleMeshes/T/Tyre_FL.Tyre_FL")));
+		TestTrue(TEXT("wheel 1 hub"), Truck->Wheels[1].ArtHub.Equals(FVector(2.0, 1.0, 0.5), 1e-9));
+		TestTrue(TEXT("wheel LODs that do not exist stay empty"), Truck->Wheels[0].MeshLod1.IsNull() && Truck->Wheels[0].MeshLod2.IsNull());
+	}
+	if (TestEqual(TEXT("truck parts (the one that exists)"), Truck->Parts.Num(), 1)) TestEqual(TEXT("part name"), Truck->Parts[0].Name, FName(TEXT("Steering_Wheel")));
+	TestTrue(TEXT("truck camera eye"), Truck->CameraEye.Equals(FVector(1.0, -0.4, 2.2), 1e-9));
+	TestTrue(TEXT("car keeps the default camera eye"), Car->CameraEye.Equals(FVector(2.0, -0.5, 2.4), 1e-9));
+	TestTrue(TEXT("truck size"), Truck->SizeM.Equals(FVector(8.0, 2.5, 3.0), 1e-9));
+	TestEqual(TEXT("truck triangles"), Truck->TrianglesLod0, 1000);
+	TestEqual(TEXT("truck material slots"), Truck->MaterialSlots, 5);
+	TestEqual(TEXT("truck source"), Truck->Source, FString(TEXT("s")));
+	TestEqual(TEXT("truck notes"), Truck->Notes, FString(TEXT("n")));
+	TestEqual(TEXT("truck spec path"), Truck->Spec.ToSoftObjectPath().ToString(), FString(TEXT("/Game/HtsTestVehicles/Specs/DS_t_truck.DS_t_truck")));
+	TestTrue(TEXT("the car has no spec"), Car->Spec.IsNull());
+	TestEqual(TEXT("car wheels"), Car->Wheels.Num(), 4);
+	const FString SpecObj = FVehicleFixture::SpecPath(TEXT("t_truck")) + TEXT(".DS_t_truck");
+	if (UHtsTestVehicleSpec* Spec = LoadObject<UHtsTestVehicleSpec>(nullptr, *SpecObj))
+	{
+		TestEqual(TEXT("spec name"), Spec->DisplayName.ToString(), FString(TEXT("Test Truck")));
+		TestEqual(TEXT("spec kerb"), Spec->KerbTonnes, 11.f);
+		TestTrue(TEXT("spec body box"), Spec->BodyBoxSize.Equals(FVector(1.0, 2.0, 3.0), 1e-9));
+		TestEqual(TEXT("spec peak torque"), Spec->PeakTorqueNm, 1030.f);
+		if (TestEqual(TEXT("two axles"), Spec->Axles.Num(), 2)) { TestTrue(TEXT("axle 0 steered, not driven"), Spec->Axles[0].bSteered && !Spec->Axles[0].bDriven); TestTrue(TEXT("axle 1 driven"), Spec->Axles[1].bDriven && FMath::IsNearlyEqual(Spec->Axles[1].X, -1.5f)); }
+	}
+	else AddError(TEXT("no spec asset"));
+	UHtsTestVehicleCatalogue* Catalogue = LoadObject<UHtsTestVehicleCatalogue>(nullptr, *(FVehicleFixture::CataloguePath() + TEXT(".VehicleCatalogue")));
+	if (TestNotNull(TEXT("the catalogue asset exists"), Catalogue) && TestEqual(TEXT("it lists both defs"), Catalogue->Vehicles.Num(), 2))
+		TestEqual(TEXT("in the order of the file"), Catalogue->Vehicles[0].ToSoftObjectPath().ToString(), FVehicleFixture::DefPath(TEXT("t_truck")) + TEXT(".DA_t_truck"));
+
+	// create-once: an artist's edit survives a second run; Force puts the defaults and the file back
+	Truck->Tier = 7;
+	const FResult Second = Succeeded(*this, TEXT("second run"), UHtsLevelTools::CreateVehicleAssets(false, false));
+	TestEqual(TEXT("second run makes no def"), Second.Num(TEXT("defs_created")), 0.0);
+	TestEqual(TEXT("second run keeps two defs"), Second.Num(TEXT("defs_kept")), 2.0);
+	TestEqual(TEXT("the edit survives"), Truck->Tier, 7);
+	TestEqual(TEXT("the catalogue still lists two"), Second.Num(TEXT("catalogue_entries")), 2.0);
+	Car->CameraEye = FVector(9, 9, 9);                                       // a property the file does not name for the car
+	const FResult Forced = Succeeded(*this, TEXT("forced run"), UHtsLevelTools::CreateVehicleAssets(true, false));
+	TestEqual(TEXT("force remakes two defs"), Forced.Num(TEXT("defs_recreated")), 2.0);
+	TestEqual(TEXT("the edit is gone"), Truck->Tier, 2);
+	TestTrue(TEXT("a property the file does not name is back at its default"), Car->CameraEye.Equals(FVector(2.0, -0.5, 2.4), 1e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsVehicleAssetsRefusalsTest, "Hts.LevelTools.VehicleAssets.Refusals", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsVehicleAssetsRefusalsTest::RunTest(const FString& Parameters)
+{
+	FFixture F(*this, false);
+	if (!F.bReady) return true;
+	FVehicleFixture V(F);
+	const auto Bad = [&](const FString& What, const FString& Json, const TCHAR* Contains)
+	{
+		V.Catalogue(Json);
+		const FString Answer = UHtsLevelTools::CreateVehicleAssets(false, false);
+		V.Track();
+		const FResult R = Parse(Answer);
+		TestFalse(*FString::Printf(TEXT("%s: refused (answer: %s)"), *What, *Answer.Left(300)), R.bOk);
+		TestTrue(*FString::Printf(TEXT("%s: the error mentions '%s' (error: %s)"), *What, Contains, *R.Error), R.Error.Contains(Contains));
+		TestTrue(*FString::Printf(TEXT("%s: no asset was made"), *What), V.NothingMade());
+	};
+	// no file
+	IFileManager::Get().Delete(*GVehicleCatalogueFile, false, true, true);
+	{
+		const FResult R = Parse(UHtsLevelTools::CreateVehicleAssets(false, false));
+		TestFalse(TEXT("no catalogue file: refused"), R.bOk); TestTrue(TEXT("no file: made nothing"), V.NothingMade());
+	}
+	Bad(TEXT("not JSON"), TEXT("{{{"), TEXT("JSON"));
+	Bad(TEXT("no vehicles array"), TEXT(R"({"x": 1})"), TEXT("vehicles"));
+	Bad(TEXT("an empty list"), TEXT(R"({"vehicles": []})"), TEXT("vehicles"));
+	Bad(TEXT("a vehicle that is a number"), TEXT(R"({"vehicles": [1]})"), TEXT("vehicle 0"));
+	Bad(TEXT("no id"), Variant(*this, TEXT("\"id\": \"t_truck\", "), TEXT("")), TEXT("id"));
+	Bad(TEXT("an id with a slash (a path)"), Variant(*this, TEXT("\"id\": \"t_truck\""), TEXT("\"id\": \"a/b\"")), TEXT("id"));
+	Bad(TEXT("an empty id"), Variant(*this, TEXT("\"id\": \"t_truck\""), TEXT("\"id\": \"\"")), TEXT("id"));
+	Bad(TEXT("two vehicles with one id"), Variant(*this, TEXT("\"id\": \"t_car\""), TEXT("\"id\": \"t_truck\"")), TEXT("duplicate"));
+	Bad(TEXT("a role that does not exist"), Variant(*this, TEXT("\"role\": \"TrafficCar\""), TEXT("\"role\": \"Spaceship\"")), TEXT("role"));
+	Bad(TEXT("tier is text"), Variant(*this, TEXT("\"tier\": 0"), TEXT("\"tier\": \"low\"")), TEXT("tier"));
+	Bad(TEXT("tier with a fraction"), Variant(*this, TEXT("\"tier\": 0"), TEXT("\"tier\": 0.5")), TEXT("tier"));
+	Bad(TEXT("drivable is a number"), Variant(*this, TEXT("\"drivable\": false"), TEXT("\"drivable\": 0")), TEXT("drivable"));
+	Bad(TEXT("traffic weight is negative"), Variant(*this, TEXT("\"traffic_weight\": 3.0"), TEXT("\"traffic_weight\": -1.0")), TEXT("traffic_weight"));
+	Bad(TEXT("traffic weight is text"), Variant(*this, TEXT("\"traffic_weight\": 3.0"), TEXT("\"traffic_weight\": \"3\"")), TEXT("traffic_weight"));
+	Bad(TEXT("a size with two numbers"), Variant(*this, TEXT("\"size_m\": [3.4, 1.7, 1.5]"), TEXT("\"size_m\": [3.4, 1.7]")), TEXT("size_m"));
+	Bad(TEXT("a wheel hub with two numbers"), Variant(*this, TEXT("\"hub\": [1.0, -0.8, 0.3]"), TEXT("\"hub\": [1.0, -0.8]")), TEXT("hub"));
+	Bad(TEXT("a wheel hub with text"), Variant(*this, TEXT("\"hub\": [1.0, -0.8, 0.3]"), TEXT("\"hub\": [1.0, \"x\", 0.3]")), TEXT("hub"));
+	Bad(TEXT("no wheels"), Variant(*this, TEXT("\"parts\": [], "), TEXT("\"parts\": [], \"wheels\": [], ")), TEXT("wheel"));
+	Bad(TEXT("a body mesh that is not in the project"), Variant(*this, TEXT("\"body\": \"/Game/HtsTestVehicleMeshes/C/Body\""), TEXT("\"body\": \"/Game/HtsTestVehicleMeshes/C/Nope\"")), TEXT("Nope"));
+	Bad(TEXT("a wheel mesh that is not in the project"), Variant(*this, TEXT("\"mesh\": \"Tyre_RR\""), TEXT("\"mesh\": \"Tyre_ZZ\"")), TEXT("Tyre_ZZ"));
+	Bad(TEXT("an art dir without a slash at the end"), Variant(*this, TEXT("\"art_dir\": \"/Game/HtsTestVehicleMeshes/C/\""), TEXT("\"art_dir\": \"/Game/HtsTestVehicleMeshes/C\"")), TEXT("art_dir"));
+	Bad(TEXT("a spec property the class does not have"), Variant(*this, TEXT("\"PeakTorqueNm\": 1030.0"), TEXT("\"PeakTorqueNm\": 1030.0, \"NoSuchProperty\": 1")), TEXT("NoSuchProperty"));
+	Bad(TEXT("a spec number that is text"), Variant(*this, TEXT("\"KerbTonnes\": 11.0"), TEXT("\"KerbTonnes\": \"heavy\"")), TEXT("KerbTonnes"));
+	Bad(TEXT("a spec bool that is a number"), Variant(*this, TEXT("\"bHasEngine\": true"), TEXT("\"bHasEngine\": 1")), TEXT("bHasEngine"));
+	Bad(TEXT("a spec vector with two numbers"), Variant(*this, TEXT("\"BodyBoxSize\": [1.0, 2.0, 3.0]"), TEXT("\"BodyBoxSize\": [1.0, 2.0]")), TEXT("BodyBoxSize"));
+	Bad(TEXT("an axle property the struct does not have"), Variant(*this, TEXT("\"bSteered\": true,"), TEXT("\"bSteered\": true, \"Wings\": 2,")), TEXT("Wings"));
+	Bad(TEXT("an axle list that is an object"), Variant(*this, TEXT("\"Axles\": [{\"X\": 2.2, \"HalfTrack\": 1.1, \"bSteered\": true, \"bDriven\": false}, {\"X\": -1.5, \"HalfTrack\": 0.9, \"bSteered\": false, \"bDriven\": true}]"), TEXT("\"Axles\": {}")), TEXT("Axles"));
+	Bad(TEXT("a spec that is a list"), Variant(*this, TEXT("\"spec\": null"), TEXT("\"spec\": []")), TEXT("spec"));
+	// the classes of the game are looked up by name when the test does not give any: without the game module the answer is "not loaded"; with it (the main editor) this file still must not be
+	// accepted: it names a property the real classes do not have, so nothing is made under the test folder either way
+	GVehicleSpecClass = nullptr; GVehicleDefClass = nullptr; GVehicleCatalogueClass = nullptr;
+	V.Catalogue(Variant(*this, TEXT("\"PeakTorqueNm\": 1030.0"), TEXT("\"PeakTorqueNm\": 1030.0, \"NoSuchProperty\": 1")));
+	const FResult NoClasses = Parse(UHtsLevelTools::CreateVehicleAssets(false, false));
+	TestFalse(*FString::Printf(TEXT("classes looked up by name: refused (answer: %s)"), *NoClasses.Text.Left(300)), NoClasses.bOk);
+	TestFalse(TEXT("classes looked up by name: the answer says why"), NoClasses.Error.IsEmpty());
+	TestTrue(TEXT("classes looked up by name: no asset was made"), V.NothingMade());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsVehicleAssetsSaveTest, "Hts.LevelTools.VehicleAssets.SaveFails", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsVehicleAssetsSaveTest::RunTest(const FString& Parameters)
+{
+	FFixture F(*this, false);
+	if (!F.bReady) return true;
+	FVehicleFixture V(F);
+	V.Catalogue(ValidVehicles);
+	GVehicleSaveFailAt = 1;                                                // the second save (the truck def) fails
+	const FString Answer = UHtsLevelTools::CreateVehicleAssets(false, false);
+	V.Track();
+	const FResult R = Parse(Answer);
+	TestFalse(*FString::Printf(TEXT("a failed save is not ok (answer: %s)"), *Answer.Left(300)), R.bOk);
+	TestTrue(TEXT("the error says a save failed"), R.Error.Contains(TEXT("save")));
+	TestEqual(TEXT("the counts of the work are in the answer: two defs made"), R.Num(TEXT("defs_created")), 2.0);
+	TestEqual(TEXT("one asset could not be saved"), R.Num(TEXT("save_failures")), 1.0);
+	// the way back: running it again (the failed asset is in memory and kept: create-once) must not lose the catalogue
+	GVehicleSaveFailAt = -1;
+	const FResult Again = Succeeded(*this, TEXT("run again after the failure"), UHtsLevelTools::CreateVehicleAssets(false, false));
+	TestEqual(TEXT("catalogue lists both"), Again.Num(TEXT("catalogue_entries")), 2.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsVehicleAssetsRealTest, "Hts.LevelTools.VehicleAssets.RealData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsVehicleAssetsRealTest::RunTest(const FString& Parameters)
+{
+	// the real Data/Vehicles/catalogue.json against the real classes of the game module (only the main editor has them), as a dry run: nothing is made
+	if (!FindObject<UClass>(nullptr, TEXT("/Script/HimalayanTruckSim.HtsVehicleDef")) || !FindObject<UClass>(nullptr, TEXT("/Script/HimalayanTruckSim.HtsVehicleSpec")) || !FindObject<UClass>(nullptr, TEXT("/Script/HimalayanTruckSim.HtsVehicleCatalogue")))
+	{
+		AddInfo(TEXT("skipped: the game module is not in this editor (the private build copy); the main editor runs this test"));
+		return true;
+	}
+	const FResult R = Parse(UHtsLevelTools::CreateVehicleAssets(false, true));
+	TestTrue(*FString::Printf(TEXT("the real catalogue passes every check against the real classes (answer: %s)"), *R.Text.Left(400)), R.bOk);
+	TestTrue(*FString::Printf(TEXT("at least the 22 vehicles of 2026-10-26 (%d)"), static_cast<int32>(R.Num(TEXT("vehicles")))), R.Num(TEXT("vehicles")) >= 22.0);
 	return true;
 }
 

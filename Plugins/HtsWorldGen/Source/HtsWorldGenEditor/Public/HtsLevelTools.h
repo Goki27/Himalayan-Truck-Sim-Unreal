@@ -90,6 +90,14 @@ public:
 	UFUNCTION(meta = (AICallable))
 	static FString ShowRegion(float Cx, float Cy, float R);
 
+	/** Creates the vehicle data assets of the game from Data/Vehicles/catalogue.json (written by Tests/VehicleCore/run_vehicle_data.bat catalogue): /Game/HimalayanTruckSim/Vehicles/Specs/DS_<id> (UHtsVehicleSpec, the
+	 *  vehicles that have a "spec"), Defs/DA_<id> (UHtsVehicleDef, every vehicle) and VehicleCatalogue (UHtsVehicleCatalogue, lists every def). Create-once: an existing spec or def is left alone (an artist may have edited it)
+	 *  unless Force is true (then it is reset to its defaults and filled again); the catalogue asset is always brought up to date. The classes are found by name (/Script/HimalayanTruckSim.*), the values are set by reflection
+	 *  from the JSON names. DryRun only checks and counts. ALL input is checked before the first asset is made: JSON, every field, every property name of a spec against the class, every mesh the def points at.
+	 *  Replaces Tools/vehicles/ue_make_vehicle_assets.py (the old Python file stays as reference). Does not need the Kumaon map. */
+	UFUNCTION(meta = (AICallable))
+	static FString CreateVehicleAssets(bool Force, bool DryRun);
+
 	/** Saves every dirty map and content package. */
 	UFUNCTION(meta = (AICallable))
 	static FString SaveAll();
