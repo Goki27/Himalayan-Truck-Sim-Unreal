@@ -18,8 +18,8 @@
   "licence": {"level2_reputation": 150, "level3_reputation": 400},
   "reputation": {"per_10_km": 1.0, "on_time": 1.0, "early": 2.0, "late": -5.0, "failed": -10.0},
   "presets": [
-    {"id": "relaxed", "pay": 1.35, "fines": 0.5, "fuel_price": 0.85, "deadline_slack": 1.25, "damage": 0.6},
-    {"id": "normal", "pay": 1.0, "fines": 1.0, "fuel_price": 1.0, "deadline_slack": 1.0, "damage": 1.0},
-    {"id": "hard", "pay": 0.9, "fines": 1.5, "fuel_price": 1.1, "deadline_slack": 0.9, "damage": 1.4}
+    {"id": "relaxed", "pay": 1.35, "fines": 0.5, "fuel_price": 0.85, "deadline_slack": 1.25, "damage": 0.6, "start_money": 40000},
+    {"id": "normal", "pay": 1.0, "fines": 1.0, "fuel_price": 1.0, "deadline_slack": 1.0, "damage": 1.0, "start_money": 25000},
+    {"id": "hard", "pay": 0.9, "fines": 1.5, "fuel_price": 1.1, "deadline_slack": 0.9, "damage": 1.4, "start_money": 15000}
   ]
 }

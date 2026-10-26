@@ -21,7 +21,10 @@
 #include "Widgets/SNullWidget.h"
 #include "UI/Core/HtsUiFile.h"
 #include "UI/Core/HtsUiVehBindings.h"
+#include "Jobs/HtsEconomySubsystem.h"
+#include "UI/HtsUiDiskFs.h"
 #include "UI/HtsUiStyle.h"
+#include "UI/SHtsJobScreens.h"
 #include "UI/SHtsMenuScreens.h"
 #include "UI/SHtsSettingsScreen.h"
 #include "UI/SHtsUiRoot.h"
@@ -36,38 +39,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarHtsUiApplyInEditor(TEXT("hts.Ui.ApplyInEditor"), 0,
 		TEXT("1: the settings screen also changes the engine's scalability, volume and window while running inside the editor (off by default: a Play-in-Editor session must not change the editor)."), ECVF_Default);
 
-	/** The engine's file manager behind the UI core's file interface (settings, profile). */
-	class FUiSubFileSystem : public HtsUi::IFileSystem
-	{
-	public:
-		bool Read(const std::string& Path, std::string& Out) override
-		{
-			TArray<uint8> Bytes;
-			if (!FFileHelper::LoadFileToArray(Bytes, *HtsUiStyle::FromUtf8(Path))) return false;
-			Out.assign(reinterpret_cast<const char*>(Bytes.GetData()), static_cast<size_t>(Bytes.Num()));
-			return true;
-		}
-		bool Write(const std::string& Path, const std::string& Data) override
-		{
-			const FString File = HtsUiStyle::FromUtf8(Path);
-			IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
-			TArray<uint8> Bytes;
-			Bytes.Append(reinterpret_cast<const uint8*>(Data.data()), static_cast<int32>(Data.size()));
-			return FFileHelper::SaveArrayToFile(Bytes, *File);
-		}
-		bool Rename(const std::string& From, const std::string& To) override
-		{
-			return IFileManager::Get().Move(*HtsUiStyle::FromUtf8(To), *HtsUiStyle::FromUtf8(From), true, true, false, true);
-		}
-		bool Remove(const std::string& Path) override
-		{
-			return IFileManager::Get().Delete(*HtsUiStyle::FromUtf8(Path), false, true, true);
-		}
-		bool Exists(const std::string& Path) override
-		{
-			return IFileManager::Get().FileExists(*HtsUiStyle::FromUtf8(Path));
-		}
-	};
+	using FUiSubFileSystem = FHtsUiDiskFs;
 
 	FString UiSubSettingsPath()
 	{
@@ -124,6 +96,7 @@ UHtsUiSubsystem* UHtsUiSubsystem::Get(const UObject* WorldContext)
 
 void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	Economy = Collection.InitializeDependency<UHtsEconomySubsystem>();
 	Super::Initialize(Collection);
 	LoadData();
 	if (!bReady)
@@ -136,6 +109,7 @@ void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	for (const std::string& P : Bindings.SetOverrides(Settings.Controls.Bindings)) UE_LOG(LogHtsUi, Warning, TEXT("Controls: %s"), *HtsUiStyle::FromUtf8(P));
 	ApplyAllSettings();
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHtsUiSubsystem::TickFrame), 0.f);
+	if (Economy) Economy->OnEvent.AddUObject(this, &UHtsUiSubsystem::OnEconomyEvent);
 	UE_LOG(LogHtsUi, Log, TEXT("UI ready: %d texts (en + hi), language %s, %d presets."), static_cast<int32>(Strings.Size()), *FString(HtsUi::LangCode(Settings.Language.Language)), static_cast<int32>(Presets.Count()));
 }
 
@@ -417,6 +391,11 @@ void UHtsUiSubsystem::OnChooseBackFromMap()
 
 FString UHtsUiSubsystem::ProfileHint() const
 {
+	if (Economy && Economy->HasCareer())
+	{
+		const HtsJobs::CareerState& C = Economy->GetCareer();
+		return HtsUiStyle::FromUtf8(C.DriverName) + TEXT("  |  ") + TF("hub.place", { PlaceName(C.Place), Num(C.Day, 0) }) + TEXT("  |  ") + Rupees(C.Money.Balance());
+	}
 	const UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
 	if (!Map || !Map->IsReady()) return FString();
 	const HtsWorld::WorldMap& Data = Map->GetWorldMap();
@@ -438,7 +417,13 @@ HtsUi::FlowContext UHtsUiSubsystem::BuildContext() const
 	C.bStartChosen = Map && Map->IsReady() && !Map->NeedsStartChoice();
 	const AHtsTruckPawn* Truck = Player.IsValid() ? Cast<AHtsTruckPawn>(Player->GetPawn()) : nullptr;
 	C.bTruckReady = Truck && !Truck->IsWaitingForGround();
-	return C;   // the job fields stay false until the job board exists
+	if (Economy && Economy->HasCareer())
+	{
+		C.bJobOffered = Economy->SelectedJob() != nullptr;
+		C.bJobAccepted = Economy->HasAcceptedJob();
+		if (C.bJobAccepted) C.bTruckReady = C.bTruckReady && Economy->IsReadyToStart();   // the truck must fit the load and have fuel
+	}
+	return C;
 }
 
 int32 UHtsUiSubsystem::ConsumeSettingsTab()
@@ -478,6 +463,7 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 	{
 	case HtsUi::Effect::SaveCareer:
 		if (Map) Map->SaveProgress();
+		if (Economy) Economy->SaveCareer();
 		break;
 	case HtsUi::Effect::SaveSettings:
 		SaveSettingsNow();
@@ -485,6 +471,7 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 	case HtsUi::Effect::LoadCareer:
 		bCareerReady = true;
 		if (Map && Map->HasCareer()) Map->SelectStart(Map->GetSelectedStart());   // the player controller spawns the truck at the saved spot
+		if (Economy && !Economy->LoadCareer() && Map && Map->HasCareer()) Economy->BeginCareer(Map->GetSelectedStart(), ProfileNameSaved, ProfileCompanySaved, ProfileEconomySaved);   // a career of before the economy: it starts its working life now
 		break;
 	case HtsUi::Effect::CreateCareer:
 	{
@@ -498,6 +485,7 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 		W.BeginObject().Key("version").Int(1).Key("name").Str(HtsUiStyle::ToUtf8(ProfileNameSaved)).Key("company").Int(DraftCompany).Key("economy").Int(DraftEconomy).EndObject();
 		FUiSubFileSystem Fs;
 		HtsUi::SaveTextSafely(Fs, HtsUiStyle::ToUtf8(UiSubProfilePath()), W.Output());
+		if (Economy && Map && !Economy->BeginCareer(Map->GetSelectedStart(), ProfileNameSaved, DraftCompany, DraftEconomy)) Notify("job.none", TArray<FString>(), HtsUi::NoteKind::Warning, 2, 5.0);
 		Notify("profile.created", { ProfileNameSaved }, HtsUi::NoteKind::Success, 0, 3.5);
 		break;
 	}
@@ -519,6 +507,7 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 	}
 	case HtsUi::Effect::RestartJob:
 	{
+		if (Economy) Economy->RestartJob();
 		const AHtsTruckPawn* Truck = PC ? Cast<AHtsTruckPawn>(PC->GetPawn()) : nullptr;
 		if (Truck && Truck->IsPaused()) InjectKey(GetEffectiveKey(TEXT("PauseRestart"), HtsUi::BindSlot::Key1));
 		else if (PC) PC->ConsoleCommand(TEXT("RestartLevel"));
@@ -564,8 +553,30 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 		bSettingsDirty = true;
 		SaveAt = ClockSeconds + 0.2;
 		break;
+	case HtsUi::Effect::AcceptJob:
+		if (Economy && Economy->AcceptSelected())
+		{
+			const HtsJobs::Job& J = Economy->GetCareer().Active.Spec;
+			Notify("job.taken", { CargoName(J.CargoId), PlaceName(J.To) }, HtsUi::NoteKind::Success, 1, 3.0);
+		}
+		break;
+	case HtsUi::Effect::UnacceptJob:
+		if (Economy) Economy->Unaccept();
+		break;
+	case HtsUi::Effect::StartJob:
+		if (Economy) Economy->StartJob();
+		break;
+	case HtsUi::Effect::DeliverJob:
+		if (Economy) Economy->FinishJob(false);
+		break;
+	case HtsUi::Effect::AbandonJob:
+		if (Economy) Economy->FinishJob(true);
+		break;
+	case HtsUi::Effect::ReturnToDepot:
+		if (Economy) Economy->ReturnTruckToPlace();
+		break;
 	default:
-		break;   // job effects (accept, abandon, return to the depot) come with the job board
+		break;
 	}
 }
 
@@ -626,6 +637,11 @@ TSharedRef<SWidget> UHtsUiSubsystem::BuildScreen(HtsUi::Screen S)
 	case HtsUi::Screen::Credits: return SNew(SHtsCredits).Host(Weak);
 	case HtsUi::Screen::ProfileCreate: return SNew(SHtsProfileCreate).Host(Weak);
 	case HtsUi::Screen::Hub: return SNew(SHtsHub).Host(Weak);
+	case HtsUi::Screen::JobBoard: return SNew(SHtsJobBoard).Host(Weak);
+	case HtsUi::Screen::Prep: return SNew(SHtsPrep).Host(Weak);
+	case HtsUi::Screen::Garage: return SNew(SHtsGarage).Host(Weak);
+	case HtsUi::Screen::Fuel: return SNew(SHtsFuelStop).Host(Weak);
+	case HtsUi::Screen::Delivery: return SNew(SHtsDelivery).Host(Weak);
 	case HtsUi::Screen::Pause: return SNew(SHtsPauseMenu).Host(Weak);
 	case HtsUi::Screen::Loading: return SNew(SHtsLoading).Host(Weak);
 	default: return SNullWidget::NullWidget;
@@ -687,7 +703,7 @@ void UHtsUiSubsystem::ShowModal(HtsUi::Modal M)
 	case HtsUi::Modal::ConfirmQuit: Title = T("confirm.quit_title"); Body = T("confirm.quit_body"); Yes = T("menu.quit"); break;
 	case HtsUi::Modal::ConfirmDiscard: Title = T("confirm.discard_title"); Body = T("confirm.discard_body"); break;
 	case HtsUi::Modal::ConfirmDelete: Title = T("confirm.delete_title"); Body = TF("confirm.delete_body", { ProfileNameSaved }); Yes = T("common.delete"); break;
-	case HtsUi::Modal::ConfirmAbandon: Title = T("confirm.abandon_title"); Body = TF("confirm.abandon_body", { Rupees(500.0) }); break;
+	case HtsUi::Modal::ConfirmAbandon: Title = T("confirm.abandon_title"); Body = TF("confirm.abandon_body", { Rupees((Economy && Economy->HasAcceptedJob()) ? HtsJobs::AbandonFee(Economy->Data().Eco(), Economy->GetPreset(), Economy->GetCareer().Active.Spec.Pay) : 500.0) }); break;
 	case HtsUi::Modal::ConfirmRestart: Title = T("confirm.restart_title"); Body = T("confirm.restart_body"); bDanger = false; break;
 	case HtsUi::Modal::ConfirmMenu: Title = T("confirm.menu_title"); Body = T("confirm.menu_body"); bDanger = false; break;
 	case HtsUi::Modal::ConfirmDisplay:
@@ -863,6 +879,45 @@ bool UHtsUiSubsystem::TickFrame(float Dt)
 		}
 	}
 	return true;
+}
+
+// ------------------------------------------------------------------------------------------------ the economy
+
+FString UHtsUiSubsystem::PlaceName(const std::string& PlaceId) const
+{
+	const HtsJobs::Place* P = Economy ? Economy->Data().FindPlace(PlaceId) : nullptr;
+	return P ? HtsUiStyle::FromUtf8(P->Name.Get(Settings.Language.Language)) : HtsUiStyle::FromUtf8(PlaceId);
+}
+
+FString UHtsUiSubsystem::CargoName(const std::string& CargoId) const
+{
+	const HtsJobs::Cargo* C = Economy ? Economy->Data().FindCargo(CargoId) : nullptr;
+	return C ? HtsUiStyle::FromUtf8(C->Name.Get(Settings.Language.Language)) : HtsUiStyle::FromUtf8(CargoId);
+}
+
+FString UHtsUiSubsystem::TruckName(const std::string& TruckId) const
+{
+	const HtsJobs::TruckDef* T = Economy ? Economy->Data().FindTruck(TruckId) : nullptr;
+	return T ? HtsUiStyle::FromUtf8(T->Name.Get(Settings.Language.Language)) : HtsUiStyle::FromUtf8(TruckId);
+}
+
+FString UHtsUiSubsystem::Num(double Value, int32 Decimals) const
+{
+	if (!FMath::IsFinite(Value)) return FString();
+	return Digits(FString::Printf(TEXT("%.*f"), FMath::Clamp(Decimals, 0, 3), Value));
+}
+
+void UHtsUiSubsystem::OnEconomyEvent(EHtsEconomyEvent Event)
+{
+	if (!bFrontEnd) return;
+	switch (Event)
+	{
+	case EHtsEconomyEvent::Arrived: Post(HtsUi::FlowEvent::Arrived); break;
+	case EHtsEconomyEvent::FuelStop: Post(HtsUi::FlowEvent::OpenFuel); break;
+	case EHtsEconomyEvent::LowFuel: Notify("job.fuel_low", TArray<FString>(), HtsUi::NoteKind::Warning, 3, 5.0, 30.0); break;
+	case EHtsEconomyEvent::OutOfFuel: Notify("job.fuel_empty", TArray<FString>(), HtsUi::NoteKind::Alert, 4, 6.0, 30.0); break;
+	case EHtsEconomyEvent::Late: Notify("job.deadline_passed", TArray<FString>(), HtsUi::NoteKind::Warning, 2, 5.0, 60.0); break;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------ debugging

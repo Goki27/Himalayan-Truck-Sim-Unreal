@@ -107,6 +107,7 @@ namespace HtsJobs
 			if (!JobsNum(E, "lat", -90.0, 90.0, P.Lat, Where, Error) || !JobsNum(E, "lon", -180.0, 180.0, P.Lon, Where, Error) || !JobsNum(E, "size", 1.0, 3.0, Size, Where, Error, false)) return false;
 			P.Size = static_cast<int>(Size);
 			P.bFuel = E.BoolOr("fuel", false);
+			P.StartArea = E.StringOr("start_area", "");
 			for (const char* Which : { "produces", "wants" })
 			{
 				const JobsJson* M = E.Find(Which);
@@ -215,7 +216,8 @@ namespace HtsJobs
 			Pr.Id = J.StringOr("id");
 			if (Pr.Id.empty() || !Ids.insert(Pr.Id).second) { Error = Where + ": the id is empty or repeated"; return false; }
 			if (!JobsNum(J, "pay", 0.1, 10.0, Pr.Pay, Where, Error) || !JobsNum(J, "fines", 0.0, 10.0, Pr.Fines, Where, Error) || !JobsNum(J, "fuel_price", 0.1, 10.0, Pr.FuelPrice, Where, Error)
-				|| !JobsNum(J, "deadline_slack", 0.1, 10.0, Pr.DeadlineSlack, Where, Error) || !JobsNum(J, "damage", 0.0, 10.0, Pr.Damage, Where, Error)) return false;
+				|| !JobsNum(J, "deadline_slack", 0.1, 10.0, Pr.DeadlineSlack, Where, Error) || !JobsNum(J, "damage", 0.0, 10.0, Pr.Damage, Where, Error)
+				|| !JobsNum(J, "start_money", 0.0, 1e9, Pr.StartMoney, Where, Error, false)) return false;
 			E.Presets.push_back(Pr);
 		}
 		Eco_ = std::move(E);
@@ -295,6 +297,13 @@ namespace HtsJobs
 	const Preset* JobData::FindPreset(std::string_view Id) const
 	{
 		for (const Preset& P : Eco_.Presets) if (P.Id == Id) return &P;
+		return nullptr;
+	}
+
+	const Place* JobData::FindPlaceForArea(std::string_view AreaId) const
+	{
+		if (AreaId.empty()) return nullptr;
+		for (const Place& P : PlaceItems) if (P.StartArea == AreaId) return &P;
 		return nullptr;
 	}
 

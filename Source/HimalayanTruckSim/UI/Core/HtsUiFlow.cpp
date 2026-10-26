@@ -275,6 +275,7 @@ namespace HtsUi
 		{
 		case FlowEvent::OpenJobBoard: return Push(Screen::JobBoard);
 		case FlowEvent::OpenGarage: return Push(Screen::Garage);
+		case FlowEvent::OpenFuel: return Push(Screen::Fuel);   // the pump of the depot
 		case FlowEvent::OpenMap: return Push(Screen::WorldMap);
 		case FlowEvent::OpenSettings: return Push(Screen::Settings);
 		case FlowEvent::StartDrive:
@@ -380,6 +381,7 @@ namespace HtsUi
 		case Screen::Prep:
 			if (E == FlowEvent::Back) return Pop({ Effect::UnacceptJob });
 			if (E == FlowEvent::TruckChosen) return Done({});
+			if (E == FlowEvent::OpenFuel) return Push(Screen::Fuel);
 			if (E == FlowEvent::StartDrive)
 			{
 				if (!C.bTruckReady) return Refuse("prep.not_ready");

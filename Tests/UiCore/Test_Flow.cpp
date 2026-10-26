@@ -397,3 +397,21 @@ HTS_TEST(Flow_StoppingAtAFuelStationOpensThePumpWithoutPausingAndBackReturnsToTh
 	HTS_CHECK(!Menu.Dispatch(FlowEvent::OpenFuel, C).bHandled);
 	HTS_CHECK(Menu.Current() == Screen::MainMenu);
 }
+
+HTS_TEST(Flow_ThePumpOfTheDepotOpensFromTheHubAndThePrepScreen)
+{
+	Flow F = AtMainMenu();
+	FlowContext C = Everything();
+	F.Dispatch(FlowEvent::Continue, C); F.Dispatch(FlowEvent::LoadingDone, C);
+	HTS_REQUIRE(F.Current() == Screen::Hub);
+	FlowResult R = F.Dispatch(FlowEvent::OpenFuel, C);
+	HTS_CHECK(R.bHandled); HTS_CHECK(F.Current() == Screen::Fuel);
+	R = F.Dispatch(FlowEvent::Back, C);
+	HTS_CHECK(F.Current() == Screen::Hub);                                  // back to where it came from
+	F.Dispatch(FlowEvent::OpenJobBoard, C); F.Dispatch(FlowEvent::JobAccepted, C);
+	HTS_REQUIRE(F.Current() == Screen::Prep);
+	HTS_CHECK(F.Dispatch(FlowEvent::OpenFuel, C).bHandled); HTS_CHECK(F.Current() == Screen::Fuel);
+	F.Dispatch(FlowEvent::Back, C);
+	HTS_CHECK(F.Current() == Screen::Prep);                                 // the job is still taken
+	HTS_CHECK(!F.Dispatch(FlowEvent::OpenFuel, C).bHandled == false);
+}

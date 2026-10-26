@@ -19,6 +19,8 @@ class ACameraActor;
 class SHtsUiRoot;
 class SWidget;
 class UHtsUiRootWidget;
+class UHtsEconomySubsystem;
+enum class EHtsEconomyEvent : uint8;
 
 /** Which part of the settings changed: the subsystem applies that part (and saves). */
 enum class EHtsUiSettingsPart : uint8 { Graphics, Display, Audio, Controls, Gameplay, Access, Language };
@@ -69,6 +71,13 @@ public:
 	FString Km(double Kilometres) const;
 	FString Duration(double Minutes) const;
 	FString Digits(const FString& Text) const;
+	/** The economy of the running career (nullptr when its data is unusable). */
+	UHtsEconomySubsystem* GetEconomy() const { return Economy; }
+	FString PlaceName(const std::string& PlaceId) const;
+	FString CargoName(const std::string& CargoId) const;
+	FString TruckName(const std::string& TruckId) const;
+	/** A number with a fixed count of decimals, in the digits of the language setting. */
+	FString Num(double Value, int32 Decimals) const;
 	HtsUi::Lang GetLanguage() const { return Settings.Language.Language; }
 	const HtsUi::StringTable& GetStrings() const { return Strings; }
 
@@ -153,6 +162,7 @@ private:
 	UFUNCTION()
 	void OnStartSelectedByMap(FName AreaId);
 	void OnChooseBackFromMap();
+	void OnEconomyEvent(EHtsEconomyEvent Event);
 
 	HtsUi::StringTable Strings;
 	HtsUi::PresetTable Presets;
@@ -177,6 +187,8 @@ private:
 	TWeakObjectPtr<APlayerController> Player;
 	UPROPERTY(Transient)
 	TObjectPtr<UHtsUiRootWidget> RootWidget;
+	UPROPERTY(Transient)
+	TObjectPtr<UHtsEconomySubsystem> Economy;
 	UPROPERTY(Transient)
 	TObjectPtr<ACameraActor> MenuCamera;
 	TSharedPtr<SHtsUiRoot> Root;

@@ -39,6 +39,7 @@ namespace HtsJobs
 		double Lat = 0.0, Lon = 0.0;
 		int Size = 1;                      // 1 .. 3
 		bool bFuel = false;                // there is a fuel pump at this place
+		std::string StartArea;             // the start area of the world map (Data/World/world_map.json) whose truck begins here; empty = not a start
 		std::map<std::string, int> Produces, Wants;   // cargo id -> weight
 	};
 
@@ -55,6 +56,7 @@ namespace HtsJobs
 	{
 		std::string Id;
 		double Pay = 1.0, Fines = 1.0, FuelPrice = 1.0, DeadlineSlack = 1.0, Damage = 1.0;
+		double StartMoney = 25000.0;       // the balance of a new career
 	};
 
 	struct Economy
@@ -117,6 +119,7 @@ namespace HtsJobs
 
 		const Cargo* FindCargo(std::string_view Id) const;
 		const Place* FindPlace(std::string_view Id) const;
+		const Place* FindPlaceForArea(std::string_view AreaId) const;
 		const TruckDef* FindTruck(std::string_view Id) const;
 		const Preset* FindPreset(std::string_view Id) const;
 		/** The route between two places in either direction (the climb and the descent swap when it is asked the other way round); nullptr when the places are not joined on the road network. */

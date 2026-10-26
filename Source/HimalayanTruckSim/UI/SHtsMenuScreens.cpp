@@ -4,6 +4,7 @@
 #include "InputCoreTypes.h"
 #include "Misc/App.h"
 #include "GeneralProjectSettings.h"
+#include "Jobs/HtsEconomySubsystem.h"
 #include "UI/Core/HtsUiStrings.h"
 #include "UI/HtsUiStyle.h"
 #include "UI/HtsUiSubsystem.h"
@@ -163,13 +164,17 @@ void SHtsHub::Construct(const FArguments& InArgs)
 	UHtsUiSubsystem* S = Host.Get();
 	if (!S) return;
 	const TWeakObjectPtr<UHtsUiSubsystem> W = Host;
-	TSharedPtr<SHtsButton> DriveButton = UiMenuButton(W, S->T("hub.free_drive"), HtsUi::FlowEvent::FreeDrive, true);
+	const UHtsEconomySubsystem* Econ = S->GetEconomy();
+	const bool bEcon = Econ && Econ->HasCareer();
+	const bool bJob = bEcon && Econ->HasAcceptedJob();
+	TSharedPtr<SHtsButton> DriveButton = bJob ? UiMenuButton(W, S->T("hub.start_job"), HtsUi::FlowEvent::StartDrive, true) : (bEcon ? UiMenuButton(W, S->T("hub.job_board"), HtsUi::FlowEvent::OpenJobBoard, true) : UiMenuButton(W, S->T("hub.free_drive"), HtsUi::FlowEvent::FreeDrive, true));
 
 	TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
 	Column->AddSlot().AutoHeight()
 	[
 		SNew(STextBlock).Text(FText::FromString(S->T("brand.studio"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 34)).ColorAndOpacity(FSlateColor(HtsUiStyle::Saffron()))
 	];
+	const FString Subtitle = bJob ? S->TF("hub.job_taken", { S->CargoName(Econ->GetCareer().Active.Spec.CargoId), S->PlaceName(Econ->GetCareer().Active.Spec.To) }) : S->T("hub.subtitle");
 	Column->AddSlot().AutoHeight()[ UiMenuTitle(S, S->T("hub.title"), 104) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
 	[
@@ -177,10 +182,17 @@ void SHtsHub::Construct(const FArguments& InArgs)
 	];
 	Column->AddSlot().AutoHeight()
 	[
-		SNew(STextBlock).Text(FText::FromString(S->T("hub.subtitle"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
+		SNew(STextBlock).Text(FText::FromString(Subtitle)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
 	];
 	Column->AddSlot().FillHeight(1.f)[ SNullWidget::NullWidget ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ DriveButton.ToSharedRef() ];
+	if (bEcon)
+	{
+		if (bJob) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.job_board"), HtsUi::FlowEvent::OpenJobBoard) ];
+		Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.company"), HtsUi::FlowEvent::OpenGarage) ];
+		if (!Econ->PumpPlaceId().empty()) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.fuel"), HtsUi::FlowEvent::OpenFuel) ];
+	}
+	if (bEcon) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.free_drive"), HtsUi::FlowEvent::FreeDrive) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.map"), HtsUi::FlowEvent::OpenMap) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.settings"), HtsUi::FlowEvent::OpenSettings) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 26.f))[ UiMenuButton(W, S->T("hub.back_menu"), HtsUi::FlowEvent::Back) ];

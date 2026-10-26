@@ -408,3 +408,27 @@ HTS_TEST(JobData_FuelStationsAreInTheTownsAndNotEverywhere)
 	for (const char* Id : { "haldwani_mandi", "nainital_market", "almora_depot", "pithoragarh_depot", "ranikhet_stores", "bageshwar_depot" }) HTS_CHECK_MSG(D.FindPlace(Id) && D.FindPlace(Id)->bFuel, std::string("no pump at ") + Id);
 	HTS_CHECK(!D.FindPlace("kainchi_dham")->bFuel);                                       // the road depot in the middle of the hills has none: fuel is far apart up there
 }
+
+HTS_TEST(JobData_StartAreasPointAtPlaces)
+{
+	JobData D;
+	MustLoad(D);
+	HTS_CHECK(D.FindPlaceForArea("haldwani") && D.FindPlaceForArea("haldwani")->Id == "haldwani_mandi");
+	HTS_CHECK(D.FindPlaceForArea("nainital") && D.FindPlaceForArea("nainital")->Id == "nainital_market");
+	HTS_CHECK(D.FindPlaceForArea("almora") && D.FindPlaceForArea("almora")->Id == "almora_depot");
+	HTS_CHECK(D.FindPlaceForArea("") == nullptr);
+	HTS_CHECK(D.FindPlaceForArea("atlantis") == nullptr);
+}
+
+HTS_TEST(JobData_PresetsCarryTheStartMoney)
+{
+	JobData D;
+	MustLoad(D);
+	HTS_CHECK(D.FindPreset("relaxed")->StartMoney > D.FindPreset("normal")->StartMoney);
+	HTS_CHECK(D.FindPreset("normal")->StartMoney > D.FindPreset("hard")->StartMoney);
+	HTS_CHECK_NEAR(D.FindPreset("normal")->StartMoney, 25000.0, 1e-9);     // the same as the start of the money stat in Data/World/progress_rules.json
+	HTS_CHECK(D.FindPreset("hard")->StartMoney > 0.0);
+	JobData Bad;
+	std::string Err;
+	HTS_CHECK(!Bad.LoadEconomy(R"({"presets":[{"id":"x","pay":1,"fines":1,"fuel_price":1,"deadline_slack":1,"damage":1,"start_money":-5}]})", Err));   // a negative start money is refused
+}
