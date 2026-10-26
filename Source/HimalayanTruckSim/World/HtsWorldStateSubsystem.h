@@ -111,6 +111,12 @@ public:
 	/** Apply a whole override set (the sky actor keys these in Sequencer). */
 	void SetOverrides(const HtsEnv::Overrides& O) { Env.SetOverrides(O); }
 
+	/** Spawn (true) or remove (false) the sky and weather actor: off gives the level's own sky, light and fog actors back. */
+	UFUNCTION(BlueprintCallable, Category = "Hts|Weather")
+	void SetSkyEnabled(bool bEnabled);
+	UFUNCTION(BlueprintPure, Category = "Hts|Weather")
+	bool IsSkyEnabled() const;
+
 private:
 	HtsEnv::World Env;
 	TArray<HtsEnv::Event> PendingThunder;   // thunder arrives later than its flash
@@ -124,6 +130,9 @@ private:
 	TArray<FScriptedCommand> ScriptedCommands;
 	int32 NextScripted = 0;
 	double ScriptClock = 0.0;
+	double SegmentSum = 0.0, SegmentMax = 0.0;   // frame time since the last scripted command: the before / after of a measurement
+	int32 SegmentFrames = 0;
+	FString SegmentLabel = TEXT("start");
 	void LoadScriptedCommands();
 	void RunScriptedCommands(float DeltaTime);
 #endif

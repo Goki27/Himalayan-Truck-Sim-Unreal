@@ -208,6 +208,7 @@ private:
 	bool bHaveHash = false;
 	bool bDirty = true;
 	bool bPlaying = false;
+	bool bAssetsLoaded = false;
 	double SinceUpdate = 1e9;
 	FVector LastFogPosition = FVector(1e30);
 	double PreviewTime = 0.0;

@@ -130,6 +130,7 @@ void AHtsSkyWeatherActor::ReportToLog()
 
 void AHtsSkyWeatherActor::LoadAssets()
 {
+	bAssetsLoaded = true;
 	if (!Collection.IsNull()) Collection.LoadSynchronous();
 	if (!PostMaterial.IsNull()) PostMaterial.LoadSynchronous();
 	if (!Collection.Get()) UE_LOG(LogHtsSky, Warning, TEXT("the material parameter collection %s is not there: run hts.wx.buildassets in the editor; roads will not get wet, rain and stars are off"), *Collection.ToString());
@@ -298,7 +299,7 @@ void AHtsSkyWeatherActor::Tick(float DeltaSeconds)
 		}
 		if (bPreview && !W->bFreezeTime) W->Advance(DeltaSeconds);   // the editor viewport runs the clock only while it is real-time
 	}
-	if (!CloudMaterial && Clouds) LoadAssets();
+	if (!bAssetsLoaded) LoadAssets();
 
 	SinceUpdate += DeltaSeconds;
 	FVector Cam;

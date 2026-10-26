@@ -99,11 +99,17 @@ void UHtsWorldStateSubsystem::LoadScriptedCommands()
 
 void UHtsWorldStateSubsystem::RunScriptedCommands(float DeltaTime)
 {
-	if (NextScripted >= ScriptedCommands.Num()) return;
+	if (NextScripted >= ScriptedCommands.Num() && SegmentFrames == 0) return;
 	ScriptClock += DeltaTime;
+	SegmentSum += DeltaTime;
+	SegmentMax = FMath::Max(SegmentMax, static_cast<double>(DeltaTime));
+	++SegmentFrames;
 	while (NextScripted < ScriptedCommands.Num() && ScriptedCommands[NextScripted].T <= ScriptClock)
 	{
-		const FString& Cmd = ScriptedCommands[NextScripted++].Command;
+		const FString Cmd = ScriptedCommands[NextScripted++].Command;
+		if (SegmentFrames > 1) UE_LOG(LogHtsWeather, Log, TEXT("frame time of the segment before \"%s\": %d frames, mean %.2f ms (%.1f fps), worst %.1f ms"), *SegmentLabel, SegmentFrames, 1000.0 * SegmentSum / SegmentFrames, SegmentFrames / FMath::Max(1e-6, SegmentSum), 1000.0 * SegmentMax);
+		SegmentSum = 0.0; SegmentMax = 0.0; SegmentFrames = 0;
+		SegmentLabel = Cmd;
 		UE_LOG(LogHtsWeather, Log, TEXT("scripted at %.1f s: %s"), ScriptClock, *Cmd);
 		if (GEngine) GEngine->Exec(GetWorld(), *Cmd);
 	}
@@ -116,13 +122,35 @@ void UHtsWorldStateSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 #if !UE_BUILD_SHIPPING
 	LoadScriptedCommands();
 #endif
-	if (!bAutoSpawnSky) return;
-	for (TActorIterator<AHtsSkyWeatherActor> It(&InWorld); It; ++It) return;   // the level has its own
-	FActorSpawnParameters Params;
-	Params.Name = TEXT("HtsSkyWeather_Auto");
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (AHtsSkyWeatherActor* Sky = InWorld.SpawnActor<AHtsSkyWeatherActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
-		UE_LOG(LogHtsWeather, Log, TEXT("no sky and weather actor in the level: spawned %s"), *Sky->GetName());
+	if (bAutoSpawnSky) SetSkyEnabled(true);
+}
+
+void UHtsWorldStateSubsystem::SetSkyEnabled(bool bEnabled)
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+	if (bEnabled)
+	{
+		for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It) return;   // the level has its own, or it is already on
+		FActorSpawnParameters Params;
+		Params.Name = TEXT("HtsSkyWeather_Auto");
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AHtsSkyWeatherActor* Sky = World->SpawnActor<AHtsSkyWeatherActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
+			UE_LOG(LogHtsWeather, Log, TEXT("no sky and weather actor in the level: spawned %s"), *Sky->GetName());
+	}
+	else
+	{
+		// off: the actor goes and gives the level's old sky, light and fog actors back (the before / after of a frame-time measurement)
+		for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It) { It->Destroy(); UE_LOG(LogHtsWeather, Log, TEXT("sky and weather actor removed: the level's own sky is back")); }
+	}
+}
+
+bool UHtsWorldStateSubsystem::IsSkyEnabled() const
+{
+	const UWorld* World = GetWorld();
+	if (!World) return false;
+	for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It) return true;
+	return false;
 }
 
 void UHtsWorldStateSubsystem::Tick(float DeltaTime)
@@ -355,6 +383,10 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs GWxFog(TEXT("hts.wx.fog"), TEXT("hts.wx.fog <0-1>: a valley fog bank of at least this strength every morning"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 			WithState(World, [&](UHtsWorldStateSubsystem& S) { if (Args.Num()) S.SetFogBias(FCString::Atof(*Args[0])); Say(S.GetSummary(FVector::ZeroVector)); });
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GWxSky(TEXT("hts.wx.sky"), TEXT("hts.wx.sky <0|1>: remove (0) or spawn (1) the weather sky actor: 0 gives the level's own sky and lights back (frame-time before / after)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			WithState(World, [&](UHtsWorldStateSubsystem& S) { if (Args.Num()) S.SetSkyEnabled(FCString::Atoi(*Args[0]) != 0); Say(FString::Printf(TEXT("hts.wx.sky: the weather sky is %s"), S.IsSkyEnabled() ? TEXT("on") : TEXT("off"))); });
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GWxReport(TEXT("hts.wx.report"), TEXT("hts.wx.report: one line of the weather where the first player is"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
