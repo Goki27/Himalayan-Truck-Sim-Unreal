@@ -961,7 +961,8 @@ void AHtsTruckPawn::RunRoute(float Dt)
 		AirT = Grounded <= 3 ? AirT + Dt : 0.f;
 		if (AirT > 0.35f) NoteAnomaly(TEXT("airborne"), static_cast<float>(Grounded));
 		if (FMath::Abs(R.Roll) > 9.f) NoteAnomaly(TEXT("roll"), R.Roll);
-		if (FMath::Abs(R.Pitch) > 16.f) NoteAnomaly(TEXT("pitch"), R.Pitch);
+		const float PitchRel = R.Pitch - FMath::RadiansToDegrees(FMath::Atan(LastOutput.GradePct * 0.01f));       // against the road: a 30 % grade is 16.7 degrees of pitch by itself (the offline DriveMonitor does the same)
+		if (FMath::Abs(PitchRel) > 16.f) NoteAnomaly(TEXT("pitch"), PitchRel);
 		StuckT = (V < 0.35f && Vt > 2.f) ? StuckT + Dt : 0.f;
 		OffT = RouteLateralCm > 700.f ? OffT + Dt : 0.f;
 		FallT = Grounded == 0 ? FallT + Dt : 0.f;
