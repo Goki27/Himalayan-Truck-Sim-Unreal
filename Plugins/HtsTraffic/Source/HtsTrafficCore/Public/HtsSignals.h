@@ -25,4 +25,10 @@ namespace Hts
 	HTSTRAFFICCORE_API double SignalLength(const SignalShape& Shape);
 	/** The indicator lamp at Time (seconds on any steady clock): about 90 flashes a minute, half on. */
 	HTSTRAFFICCORE_API bool IndicatorLampOn(double Time);
+	/** The brake lamps: lit while the driver brakes (the brain's acceleration below -0.6 m/s2: more than the drag of a lifted foot) and
+	 *  while he holds the vehicle standing; out again only above -0.3 m/s2 or when he pulls away (no flicker at the edge). Design values. */
+	HTSTRAFFICCORE_API bool BrakeLampOn(double AccelMs2, double SpeedMs, bool bWasOn);
+	/** The headlights by the daylight (0 night .. 1 full day) and fog: each driver switches at his own level (0.25-0.45, from his seed),
+	 *  always below 300 m of visibility; 0.05 of hysteresis so a passing cloud does not flick them. Design values. */
+	HTSTRAFFICCORE_API bool HeadlightsByLight(double Daylight01, double FogVisibilityM, unsigned DriverSeed, bool bWasOn);
 }

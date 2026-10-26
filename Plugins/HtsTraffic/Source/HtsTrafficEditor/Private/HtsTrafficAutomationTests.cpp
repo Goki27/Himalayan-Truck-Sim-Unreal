@@ -1311,3 +1311,52 @@ bool FHtsTrafficSmoothMotionTest::RunTest(const FString& Parameters)
 	Sys->ClearVehicles();
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficLampsByLightTest, "Hts.Traffic.LampsFollowTheLightAndTheBrakes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficLampsByLightTest::RunTest(const FString& Parameters)
+{
+	// the producer's list (f): brake lamps from the brake, not from the speed; headlights by the light and in fog (the sky and weather
+	// system gives the light through SetAmbient)
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	Sys->SetAmbient(1.0f, 100000.0f);
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	const auto Count = [&](int32& OutNear, int32& OutHead, int32& OutBrake, int32& OutBrakeWrong)
+	{
+		OutNear = OutHead = OutBrake = OutBrakeWrong = 0;
+		for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It; ++It)
+		{
+			if (FVector::Dist2D(It->GetActorLocation(), FVector(GHtsTestObserverM.X * 100.0, GHtsTestObserverM.Y * 100.0, 0.0)) > 140.0 * 100.0) continue; // within the lamps' 150 m
+			++OutNear;
+			const UHtsTrafficLampsComponent* L = It->FindComponentByClass<UHtsTrafficLampsComponent>();
+			const bool bHead = L && L->HeadlightsOn(), bBrake = L && L->BrakeLampsOn();
+			OutHead += bHead ? 1 : 0;
+			OutBrake += bBrake ? 1 : 0;
+			// a brake lamp means the brain brakes or holds its vehicle standing (the rule itself: Test_Signals)
+			if (const Hts::WorldVehicle* V = Sys->FindVehicle(Sys->VehicleIdOf(*It)))
+				if (bBrake != Hts::BrakeLampOn(V->Brain.LastA, V->Brain.V, bBrake)) ++OutBrakeWrong;
+		}
+	};
+	int32 Near = 0, Head = 0, Brake = 0, Wrong = 0;
+	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
+	Count(Near, Head, Brake, Wrong);
+	AddInfo(FString::Printf(TEXT("by day: %d near vehicles, %d with headlights (flashes only), %d with brake lamps"), Near, Head, Brake));
+	TestTrue(TEXT("near vehicles to look at"), Near >= 5);
+	TestTrue(TEXT("by day no headlights but a flash now and then"), Head <= FMath::Max(1, Near / 5));
+	TestEqual(TEXT("brake lamps exactly when the brain brakes or holds still"), Wrong, 0);
+	Sys->SetAmbient(0.05f, 100000.0f);
+	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
+	Count(Near, Head, Brake, Wrong);
+	AddInfo(FString::Printf(TEXT("at night: %d near vehicles, %d with headlights, %d with brake lamps"), Near, Head, Brake));
+	TestEqual(TEXT("at night every near vehicle has its headlights on"), Head, Near);
+	TestEqual(TEXT("brake lamps at night too exactly when the brain brakes"), Wrong, 0);
+	Sys->SetAmbient(1.0f, 80.0f);
+	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
+	Count(Near, Head, Brake, Wrong);
+	TestEqual(TEXT("in fog every near vehicle has its headlights on by day"), Head, Near);
+	Sys->SetAmbient(1.0f, 100000.0f);
+	Sys->ClearVehicles();
+	return true;
+}

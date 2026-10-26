@@ -50,3 +50,21 @@ namespace Hts
 		return Phase < 0.5;
 	}
 }
+
+namespace Hts
+{
+	bool BrakeLampOn(double AccelMs2, double SpeedMs, bool bWasOn)
+	{
+		if (!IsFinite(AccelMs2) || !IsFinite(SpeedMs)) return false;
+		if (std::fabs(SpeedMs) < 0.2 && AccelMs2 <= 0.05) return true; // standing: the foot on the brake
+		return AccelMs2 < (bWasOn ? -0.3 : -0.6);
+	}
+
+	bool HeadlightsByLight(double Daylight01, double FogVisibilityM, unsigned DriverSeed, bool bWasOn)
+	{
+		if (IsFinite(FogVisibilityM) && FogVisibilityM < 300.0) return true;
+		if (!IsFinite(Daylight01)) return bWasOn;
+		const double Own = 0.25 + 0.2 * static_cast<double>((DriverSeed * 2654435761u) % 1000u) / 999.0; // his own switching level
+		return Daylight01 < (bWasOn ? Own + 0.05 : Own);
+	}
+}

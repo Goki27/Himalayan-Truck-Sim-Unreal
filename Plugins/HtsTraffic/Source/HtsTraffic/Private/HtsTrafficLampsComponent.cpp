@@ -31,16 +31,20 @@ void UHtsTrafficLampsComponent::Make()
 	Head = { MakeLamp(FVector(X, -Y, Z), White, 2500.0f, 1500.0f), MakeLamp(FVector(X, Y, Z), White, 2500.0f, 1500.0f) };
 	Indicator = { MakeLamp(FVector(X, -Y - 8.0, Z), Amber, 400.0f, 300.0f), MakeLamp(FVector(-X, -Y - 8.0, Z), Amber, 400.0f, 300.0f),
 		MakeLamp(FVector(X, Y + 8.0, Z), Amber, 400.0f, 300.0f), MakeLamp(FVector(-X, Y + 8.0, Z), Amber, 400.0f, 300.0f) };
+	const FLinearColor Red(1.0f, 0.04f, 0.02f);
+	Brake = { MakeLamp(FVector(-X, -Y, Z), Red, 600.0f, 400.0f), MakeLamp(FVector(-X, Y, Z), Red, 600.0f, 400.0f) };
 }
 
-void UHtsTrafficLampsComponent::SetState(bool bHeadlights, int32 IndicatorSide, bool bBlinkOn)
+void UHtsTrafficLampsComponent::SetState(bool bHeadlights, int32 IndicatorSide, bool bBlinkOn, bool bBrake)
 {
 	const int32 Side = IndicatorSide < 0 ? -1 : (IndicatorSide > 0 ? 1 : 0);
 	const int32 Lit = bBlinkOn ? Side : 0;
-	if (bHeadlights == bHeadOn && Lit == LitSide) return; // nothing changes: no component is touched
-	if (Head.Num() == 0 && !bHeadlights && Lit == 0) return; // never made, nothing to show
+	if (bHeadlights == bHeadOn && Lit == LitSide && bBrake == bBrakeOn) return; // nothing changes: no component is touched
+	if (Head.Num() == 0 && !bHeadlights && Lit == 0 && !bBrake) return; // never made, nothing to show
 	Make();
 	for (UPointLightComponent* L : Head) if (L) L->SetVisibility(bHeadlights);
+	for (UPointLightComponent* L : Brake) if (L) L->SetVisibility(bBrake);
+	bBrakeOn = bBrake;
 	for (int32 I = 0; I < Indicator.Num(); ++I)
 		if (Indicator[I]) Indicator[I]->SetVisibility(Lit != 0 && (I < 2 ? Lit < 0 : Lit > 0));
 	bHeadOn = bHeadlights;

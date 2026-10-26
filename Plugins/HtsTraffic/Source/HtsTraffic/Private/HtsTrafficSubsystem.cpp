@@ -99,6 +99,8 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	Locator = MoveTemp(NewLocator);
 	MotionTracks.Empty(); // a new world: its vehicles are new
 	SimCarry = 0.0;
+	LampWas.Empty();
+	SetAmbient(Daylight, FogVisibilityM); // the new world drives in the same light
 	bHasPlayerBody = false;
 	PlayerHintRoad = -1;
 	LastStepMs_ = 0.0;
@@ -597,6 +599,8 @@ void UHtsTrafficSubsystem::ClearVehicles()
 	World = MakeUnique<TrafficWorld>();
 	World->Init(*Net, WorldParams());
 	ApplyModelAvailability(*World);
+	LampWas.Empty();
+	SetAmbient(Daylight, FogVisibilityM);
 }
 
 void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
@@ -1118,7 +1122,12 @@ void UHtsTrafficSubsystem::UpdateSignals(float Dt)
 		const WorldVehicle* V = World->Find(Id);
 		const bool bFlash = bNear && FlashUntil.FindRef(Id) > SignalClock;
 		const int32 Side = bNear && V ? V->Brain.Indicator : 0;
-		if (!L && !bFlash && Side == 0) return; // most vehicles never get a lamp component
+		// the headlights by the light (each driver at his own level), the brake lamps from the brain's braking (not from its speed)
+		const uint8 Was = LampWas.FindRef(Id);
+		const bool bHeadLight = bNear && HeadlightsByLight(Daylight, FogVisibilityM, static_cast<unsigned>(Id), (Was & 1) != 0);
+		const bool bBrake = bNear && V && BrakeLampOn(V->Brain.LastA, V->Brain.V, (Was & 2) != 0);
+		LampWas.Add(Id, static_cast<uint8>((bHeadLight ? 1 : 0) | (bBrake ? 2 : 0)));
+		if (!L && !bFlash && Side == 0 && !bHeadLight && !bBrake) return; // by day, most vehicles never get a lamp component
 		if (!L)
 		{
 			L = NewObject<UHtsTrafficLampsComponent>(A, NAME_None, RF_Transient);
@@ -1127,9 +1136,21 @@ void UHtsTrafficSubsystem::UpdateSignals(float Dt)
 			L->FitTo(Shell->GetUnscaledBoxExtent());
 			Lamps.Add(Id, L);
 		}
-		L->SetState(bFlash, Side, IndicatorLampOn(SignalClock + 0.37 * (Id % 7))); // vehicles do not all blink in step
+		L->SetState(bFlash || bHeadLight, Side, IndicatorLampOn(SignalClock + 0.37 * (Id % 7)), bBrake); // vehicles do not all blink in step
 	};
 	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors) if (Pair.Value) Drive(Pair.Key, Pair.Value.Get(), Pair.Value->Shell);
 	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) if (Pair.Value) Drive(Pair.Key, Pair.Value.Get(), Pair.Value->Shell);
 	for (auto It = Lamps.CreateIterator(); It; ++It) if (!It.Value().IsValid()) It.RemoveCurrent(); // its actor went
+	for (auto It = LampWas.CreateIterator(); It; ++It) if (!TierAActorOf(It.Key())) It.RemoveCurrent();
+}
+
+void UHtsTrafficSubsystem::SetAmbient(float Daylight01, float InFogVisibilityM)
+{
+	Daylight = FMath::IsFinite(Daylight01) ? FMath::Clamp(Daylight01, 0.0f, 1.0f) : 1.0f;
+	FogVisibilityM = FMath::IsFinite(InFogVisibilityM) ? FMath::Max(1.0f, InFogVisibilityM) : 100000.0f;
+	if (!World.IsValid()) return;
+	// the brain drives slower at night and in fog (DriverEnv): night below a fifth of the daylight, fog below 300 m (as the headlights)
+	World->Params.bNight = Daylight < 0.2f;
+	World->Params.bFog = FogVisibilityM < 300.0f;
+	World->Params.FogVisibilityM = FMath::Min(FogVisibilityM, 300.0f);
 }

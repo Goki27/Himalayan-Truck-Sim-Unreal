@@ -79,6 +79,14 @@ public:
 	 *  that wants to measure realistic in-game density calls this directly instead of going through a player-less BeginPlay). */
 	void SetDensityScale(float Scale) { if (Planner.IsValid()) Planner->Params.Profile.DensityScale = Scale; }
 
+	/** The light and the weather the traffic drives in (for the sky and weather system to call): Daylight01 0 night .. 1 full day, the fog's
+	 *  visibility in metres (anything large for none). It drives the headlights (each driver switches at his own level, Hts::HeadlightsByLight)
+	 *  and the brain's own night and fog driving (WorldParams). Default: full day, no fog. */
+	void SetAmbient(float Daylight01, float FogVisibilityM);
+	float GetDaylight() const { return Daylight; }
+	/** The brain of a vehicle, or null (for tests and the inspector). */
+	const Hts::WorldVehicle* FindVehicle(int32 VehicleId) const { return World.IsValid() ? World->Find(VehicleId) : nullptr; }
+
 	/** The live observer point (game metres): what the density, the spawn ring and TierAActorRadius are all measured from.
 	 *  Fed every frame by the editor panel from the active viewport camera, so traffic appears wherever the tester looks
 	 *  instead of only near a fixed point (the bug the producer hit: a fixed spawn point far from the camera, with only a
@@ -311,6 +319,8 @@ private:
 		bool bHasAxles = false;
 	};
 	TMap<int32, FMotionTrack> MotionTracks;
+	float Daylight = 1.0f, FogVisibilityM = 100000.0f;
+	TMap<int32, uint8> LampWas; // per near vehicle, last frame: 1 headlights by the light, 2 brake lamps (their hysteresis)
 	/** One fixed step of the world (the planner, the player's body, the core, its events), then the near vehicles' samples. */
 	void StepWorldOnce(double Dt);
 	void SampleMotion();
