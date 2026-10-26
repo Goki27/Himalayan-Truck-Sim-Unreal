@@ -15,7 +15,7 @@
 
 namespace
 {
-	const TCHAR* const SystemPath = TEXT("/Game/HimalayanTruckSim/Effects/NS_HTS_ExhaustSmoke.NS_HTS_ExhaustSmoke");
+	const TCHAR* const TrafficSmokeSystemPath = TEXT("/Game/HimalayanTruckSim/Effects/NS_HTS_ExhaustSmoke.NS_HTS_ExhaustSmoke");
 }
 
 bool UHtsTrafficSmoke::ShouldCreateSubsystem(UObject* Outer) const
@@ -164,8 +164,8 @@ void UHtsTrafficSmoke::Step(double Dt)
 		--Free;
 		if (!T->Fx.IsValid())
 		{
-			if (!System) System = LoadObject<UNiagaraSystem>(nullptr, SystemPath);
-			if (!System) { if (!bSystemMissingLogged) { bSystemMissingLogged = true; UE_LOG(LogTemp, Warning, TEXT("HtsTrafficSmoke: %s is not in the project: no traffic smoke"), SystemPath); } return; }
+			if (!System) System = LoadObject<UNiagaraSystem>(nullptr, TrafficSmokeSystemPath);
+			if (!System) { if (!bSystemMissingLogged) { bSystemMissingLogged = true; UE_LOG(LogTemp, Warning, TEXT("HtsTrafficSmoke: %s is not in the project: no traffic smoke"), TrafficSmokeSystemPath); } return; }
 			GiveEffect(*T, System);
 		}
 		if (UNiagaraComponent* C = T->Fx.Get())
