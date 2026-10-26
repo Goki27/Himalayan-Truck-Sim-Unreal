@@ -1,4 +1,6 @@
 #include "UI/SHtsWorldMapView.h"
+#include "UI/HtsUiStyle.h"
+#include "UI/HtsUiSubsystem.h"
 
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -159,11 +161,11 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 	Mode = InArgs._Mode;
 	OnCloseRequested = InArgs._OnCloseRequested;
 	White = FCoreStyle::Get().GetBrush("GenericWhiteBox");
-	FontSmall = FCoreStyle::GetDefaultFontStyle("Regular", 11);
-	FontNormal = FCoreStyle::GetDefaultFontStyle("Regular", 14);
-	FontBold = FCoreStyle::GetDefaultFontStyle("Bold", 14);
-	FontLabel = FCoreStyle::GetDefaultFontStyle("Bold", 13);
-	FontCard = FCoreStyle::GetDefaultFontStyle("Bold", 16);
+	FontSmall = HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 15);
+	FontNormal = HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 19);
+	FontBold = HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 19);
+	FontLabel = HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 17);
+	FontCard = HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 21);
 	SetClipping(EWidgetClipping::ClipToBounds);
 
 	if (UHtsWorldMapSubsystem* S = Sys())
@@ -185,9 +187,9 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 		}
 	}
 
-	const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 26);
-	const FSlateFontInfo HeaderFont = FCoreStyle::GetDefaultFontStyle("Bold", 30);
-	const FSlateFontInfo ButtonFont = FCoreStyle::GetDefaultFontStyle("Bold", 17);
+	const FSlateFontInfo TitleFont = HtsUiStyle::Font(HtsUiStyle::EFont::Display, 40);
+	const FSlateFontInfo HeaderFont = HtsUiStyle::Font(HtsUiStyle::EFont::Display, 46);
+	const FSlateFontInfo ButtonFont = HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 21);
 
 	ChildSlot
 	[
@@ -198,7 +200,7 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).Text(INVTEXT("HIMALAYAN TRUCK SIM")).Font(FontLabel).ColorAndOpacity(MapGold)
+				SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(MapT("brand.game", TEXT("HIMALAYAN TRUCK SIM")).ToUpper()); }).Font(FontLabel).ColorAndOpacity(MapGold)
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 4.f)
 			[
@@ -233,14 +235,14 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 				[
 					SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 4.f)).OnClicked(this, &SHtsWorldMapView::OnHomeClicked)
 					[
-						SNew(STextBlock).Text(INVTEXT("UTTARAKHAND")).Font(FontSmall)
+						SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(MapT("map.uttarakhand", TEXT("UTTARAKHAND"))); }).Font(FontSmall)
 					]
 				]
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(SButton).HAlign(HAlign_Center).ContentPadding(FMargin(8.f, 4.f)).OnClicked(this, &SHtsWorldMapView::OnWorldClicked)
 					[
-						SNew(STextBlock).Text(INVTEXT("ALL INDIA")).Font(FontSmall)
+						SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(MapT("map.all_india", TEXT("ALL INDIA"))); }).Font(FontSmall)
 					]
 				]
 			]
@@ -285,7 +287,7 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 							.IsEnabled_Lambda([this]() { return CanStart(); })
 							.OnClicked(this, &SHtsWorldMapView::OnStartClicked)
 						[
-							SNew(STextBlock).Text(INVTEXT("START HERE")).Font(ButtonFont)
+							SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(MapT("map.start_button", TEXT("START HERE"))); }).Font(ButtonFont)
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
@@ -294,7 +296,7 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 							.Visibility_Lambda([this]() { return Mode == EHtsWorldMapMode::View ? EVisibility::Visible : EVisibility::Collapsed; })
 							.OnClicked(this, &SHtsWorldMapView::OnCloseClicked)
 						[
-							SNew(STextBlock).Text(INVTEXT("CLOSE MAP  (M)")).Font(FontNormal)
+							SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(MapT("map.close", TEXT("CLOSE MAP  (M)"))); }).Font(FontNormal)
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
@@ -311,13 +313,13 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 
 FString SHtsWorldMapView::HeaderTitle() const
 {
-	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("Choose where your career starts") : TEXT("World map");
+	return Mode == EHtsWorldMapMode::ChooseStart ? MapT("map.choose_title", TEXT("Choose where your career starts")) : MapT("map.world_title", TEXT("World map"));
 }
 
 FString SHtsWorldMapView::HeaderHint() const
 {
-	if (Mode == EHtsWorldMapMode::ChooseStart) return TEXT("Click a town (or press Tab / D-pad), then START HERE (Enter / A). Drag the map to move it, scroll to zoom. Esc / B goes back.");
-	return TEXT("Drag the map to move it, scroll to zoom. M or Esc closes the map.");
+	if (Mode == EHtsWorldMapMode::ChooseStart) return MapT("map.hint_choose", TEXT("Click a town, then START HERE."));
+	return MapT("map.hint_view", TEXT("Drag the map to move it, scroll to zoom. M or Esc closes the map."));
 }
 
 FString SHtsWorldMapView::PanelKind() const
@@ -325,9 +327,9 @@ FString SHtsWorldMapView::PanelKind() const
 	const UHtsWorldMapSubsystem* S = Sys();
 	if (!S || !S->IsReady()) return FString();
 	const HtsWorld::WorldMap& W = S->GetWorldMap();
-	if (SelectedArea >= 0) return TEXT("START AREA  |  ") + MapUtf8(W.Regions[static_cast<size_t>(W.FindRegion(W.Areas[static_cast<size_t>(SelectedArea)].Region))].Name).ToUpper();
-	if (SelectedRegion >= 0) return TEXT("REGION");
-	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("YOUR CAREER") : TEXT("INDIA");
+	if (SelectedArea >= 0) return MapT("map.start_area", TEXT("START AREA")) + TEXT("  |  ") + MapUtf8(W.Regions[static_cast<size_t>(W.FindRegion(W.Areas[static_cast<size_t>(SelectedArea)].Region))].Name).ToUpper();
+	if (SelectedRegion >= 0) return MapT("map.region", TEXT("REGION"));
+	return Mode == EHtsWorldMapMode::ChooseStart ? MapT("map.your_career", TEXT("YOUR CAREER")) : MapT("map.india", TEXT("INDIA"));
 }
 
 FString SHtsWorldMapView::PanelTitle() const
@@ -338,7 +340,7 @@ FString SHtsWorldMapView::PanelTitle() const
 	const HtsWorld::WorldMap& W = S->GetWorldMap();
 	if (SelectedArea >= 0) return MapUtf8(W.Areas[static_cast<size_t>(SelectedArea)].Name);
 	if (SelectedRegion >= 0) return MapUtf8(W.Regions[static_cast<size_t>(SelectedRegion)].Name);
-	return Mode == EHtsWorldMapMode::ChooseStart ? TEXT("Pick a town") : TEXT("The whole of India");
+	return Mode == EHtsWorldMapMode::ChooseStart ? MapT("map.pick_town", TEXT("Pick a town")) : MapT("map.whole_india", TEXT("The whole of India"));
 }
 
 FString SHtsWorldMapView::PanelStatus(FSlateColor& OutColor) const
@@ -679,7 +681,7 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		P.Text(MapUtf8(W.OutlineCredit) + TEXT("  (public domain, India point of view)"), FVector2f(Left, Y), FontSmall, MapGrey, LayerCityText);
 		Y -= 18.f;
 	}
-	P.Text(TEXT("Gold: open    Grey: locked or coming later    Game scale 1:19 across, 1:10 up"), FVector2f(Left, Y), FontSmall, MapGrey, LayerCityText);
+	P.Text(MapT("map.legend", TEXT("Gold: open    Grey: locked or coming later    Game scale 1:19 across, 1:10 up")), FVector2f(Left, Y), FontSmall, MapGrey, LayerCityText);
 
 	// the tooltip of the region square under the mouse
 	FLinearColor StatusColor;
@@ -790,6 +792,12 @@ void SHtsWorldMapView::ClickAt(const FVector2f& Local)
 		SelectedArea = -1;
 	}
 	// a click on empty map keeps the selection: START HERE stays where it is
+}
+
+FString SHtsWorldMapView::MapT(const char* Key, const TCHAR* Fallback) const
+{
+	const UHtsUiSubsystem* U = UHtsUiSubsystem::Get(Sys());
+	return (U && U->IsReady() && U->GetStrings().Has(Key)) ? U->T(Key) : FString(Fallback);
 }
 
 void SHtsWorldMapView::CycleArea(int32 Dir)

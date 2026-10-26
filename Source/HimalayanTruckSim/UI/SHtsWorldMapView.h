@@ -42,6 +42,8 @@ private:
 	void ClickAt(const FVector2f& Local);
 	/** The keyboard and the gamepad pick the start towns one after the other (Dir +1 / -1). */
 	void CycleArea(int32 Dir);
+	/** A text of the front end's table (Hindi or English), or the fallback when the table is not there. */
+	FString MapT(const char* Key, const TCHAR* Fallback) const;
 	void GoHome();
 	void GoWorld();
 	void ZoomBy(double Factor);
