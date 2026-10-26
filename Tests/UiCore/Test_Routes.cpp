@@ -190,4 +190,23 @@ HTS_TEST(Debug_BuildRoutes)
 	if (!F) { HTS_FAIL("cannot write " + OutPath); return; }
 	std::fwrite(W.Output().data(), 1, W.Output().size(), F);
 	std::fclose(F);
+
+	// the yards: where each place is on the road of the game map (the arrival zone of a job, the pump of a station)
+	HtsWorld::JsonWriter Y;
+	Y.BeginObject().Key("version").Int(1).Key("unit").Str("game metres, real metres").Key("source").Str(GraphPath).Key("yards").BeginArray();
+	for (size_t I = 0; I < D.Places().size(); ++I)
+	{
+		if (!Snaps[I].IsValid()) continue;
+		const RoadGraph::Road& Road = G.Roads[static_cast<size_t>(Snaps[I].Road)];
+		const size_t K = static_cast<size_t>(Snaps[I].Station);
+		Y.BeginObject().Key("id").Str(D.Places()[I].Id).Key("x").Num(std::round(Road.X[K] * 10.0) / 10.0).Key("y").Num(std::round(Road.Y[K] * 10.0) / 10.0).Key("z").Num(std::round(Road.Z[K] * 100.0) / 100.0)
+			.Key("alt_m").Num(std::round(Road.Z[K] * VScale)).Key("road_dist_m").Num(std::round(Snaps[I].DistM * HScale)).EndObject();
+	}
+	Y.EndArray().EndObject();
+	const std::string YardsPath = HtsTest::Setting("yards", ProjectFile("Data/Jobs/yards.json"));
+	std::FILE* YF = std::fopen(YardsPath.c_str(), "wb");
+	if (!YF) { HTS_FAIL("cannot write " + YardsPath); return; }
+	std::fwrite(Y.Output().data(), 1, Y.Output().size(), YF);
+	std::fclose(YF);
+	std::printf("yards written to %s\n", YardsPath.c_str());
 }

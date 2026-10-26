@@ -106,6 +106,7 @@ namespace HtsJobs
 			double Size = 1.0;
 			if (!JobsNum(E, "lat", -90.0, 90.0, P.Lat, Where, Error) || !JobsNum(E, "lon", -180.0, 180.0, P.Lon, Where, Error) || !JobsNum(E, "size", 1.0, 3.0, Size, Where, Error, false)) return false;
 			P.Size = static_cast<int>(Size);
+			P.bFuel = E.BoolOr("fuel", false);
 			for (const char* Which : { "produces", "wants" })
 			{
 				const JobsJson* M = E.Find(Which);
@@ -251,6 +252,28 @@ namespace HtsJobs
 		return true;
 	}
 
+	bool JobData::LoadYards(std::string_view Text, std::string& Error)
+	{
+		YardItems.clear();
+		JobsJson Root;
+		const JobsJson* Items = nullptr;
+		if (!JobsParseRoot(Text, "yards", Root, Items, Error)) return false;
+		std::vector<Yard> Out;
+		std::set<std::string> Seen;
+		for (size_t I = 0; I < Items->Items.size(); ++I)
+		{
+			const JobsJson& E = Items->Items[I];
+			const std::string Where = "yards[" + std::to_string(I) + "]";
+			Yard Y;
+			Y.Id = E.StringOr("id");
+			if (Y.Id.empty() || !Seen.insert(Y.Id).second) { Error = Where + ": the id is empty or repeated"; return false; }
+			if (!JobsNum(E, "x", -1e6, 1e6, Y.X, Where, Error) || !JobsNum(E, "y", -1e6, 1e6, Y.Y, Where, Error) || !JobsNum(E, "z", -1e5, 1e5, Y.Z, Where, Error) || !JobsNum(E, "alt_m", -500.0, 9000.0, Y.AltM, Where, Error, false) || !JobsNum(E, "road_dist_m", 0.0, 1e6, Y.RoadDistM, Where, Error, false)) return false;
+			Out.push_back(std::move(Y));
+		}
+		YardItems = std::move(Out);
+		return true;
+	}
+
 	const Cargo* JobData::FindCargo(std::string_view Id) const
 	{
 		for (const Cargo& C : CargoItems) if (C.Id == Id) return &C;
@@ -272,6 +295,12 @@ namespace HtsJobs
 	const Preset* JobData::FindPreset(std::string_view Id) const
 	{
 		for (const Preset& P : Eco_.Presets) if (P.Id == Id) return &P;
+		return nullptr;
+	}
+
+	const Yard* JobData::FindYard(std::string_view Id) const
+	{
+		for (const Yard& Y : YardItems) if (Y.Id == Id) return &Y;
 		return nullptr;
 	}
 
@@ -308,6 +337,7 @@ namespace HtsJobs
 		for (const Place& P : PlaceItems) { for (const auto& [Id, W] : P.Produces) Produced.insert(Id); for (const auto& [Id, W] : P.Wants) Wanted.insert(Id); }
 		for (const std::string& Id : Produced) if (!Wanted.count(Id)) Out.push_back("cargo " + Id + ": produced at a place but wanted nowhere");
 		for (const std::string& Id : Wanted) if (!Produced.count(Id)) Out.push_back("cargo " + Id + ": wanted at a place but produced nowhere");
+		for (const Yard& Y : YardItems) if (!FindPlace(Y.Id)) Out.push_back("yard " + Y.Id + ": no such place");
 		for (const Route& R : RouteItems)
 		{
 			if (!FindPlace(R.A)) Out.push_back("route " + R.A + " - " + R.B + ": unknown place " + R.A);

@@ -190,6 +190,22 @@ namespace HtsJobs
 		return { { "money", Money.Balance() }, { "reputation", Reputation }, { "licence", static_cast<double>(LicenceFor(Data.Eco(), Reputation)) }, { "deliveries", static_cast<double>(Deliveries) }, { "km_driven", KmDriven } };
 	}
 
+	bool CareerState::OwnsTruck(const std::string& Id) const
+	{
+		return std::find(Trucks.begin(), Trucks.end(), Id) != Trucks.end();
+	}
+
+	BuyResult CareerState::Buy(const JobData& Data, const std::string& TruckId)
+	{
+		const TruckDef* T = Data.FindTruck(TruckId);
+		if (!T) return BuyResult::Unknown;
+		if (OwnsTruck(TruckId)) return BuyResult::AlreadyOwned;
+		if (LicenceFor(Data.Eco(), Reputation) < T->Licence) return BuyResult::LicenceTooLow;
+		if (Money.Balance() < T->Price || !Money.Spend(T->Price, TxKind::Purchase, T->Name.En, Day)) return BuyResult::NotEnoughMoney;
+		Trucks.push_back(TruckId);
+		return BuyResult::Ok;
+	}
+
 	bool CareerState::Accept(const Job& J, const std::string& TruckId)
 	{
 		if (Active.Status != JobStatus::None) return false;
@@ -216,6 +232,7 @@ namespace HtsJobs
 		Money.Charge(S.Fee, TxKind::Fee, "abandoned " + Active.Spec.Id, Day);
 		Reputation = std::max(0.0, Reputation + Data.Eco().RepFailed);
 		Active = ActiveJob();
+		++Day;
 		return S;
 	}
 
@@ -243,6 +260,7 @@ namespace HtsJobs
 		KmDriven += Active.Spec.Km;
 		if (!Active.Spec.To.empty()) Place = Active.Spec.To;
 		Active = ActiveJob();
+		++Day;
 		return S;
 	}
 
@@ -250,7 +268,7 @@ namespace HtsJobs
 	{
 		HtsWorld::JsonWriter W;
 		W.BeginObject().Key("version").Int(Version).Key("day").Int(Day).Key("seed").Str(std::to_string(Seed)).Key("driver").Str(DriverName).Key("company").Str(Company).Key("preset").Str(PresetId).Key("place").Str(Place)
-			.Key("deliveries").Int(Deliveries).Key("km").Num(KmDriven).Key("reputation").Num(Reputation).Key("trucks").BeginArray();
+			.Key("deliveries").Int(Deliveries).Key("km").Num(KmDriven).Key("reputation").Num(Reputation).Key("tank").Num(TankLitres).Key("trucks").BeginArray();
 		for (const std::string& T : Trucks) W.Str(T);
 		W.EndArray().Key("money").Str(Money.ToJson());   // the ledger travels as its own text: one reader, one format
 		W.Key("job").BeginObject().Key("status").Str(JobsStatusNames[static_cast<int>(Active.Status)]).Key("accepted_day").Int(Active.AcceptedDay).Key("elapsed").Num(Active.ElapsedMin).Key("damage").Num(Active.Damage)
@@ -268,7 +286,7 @@ namespace HtsJobs
 		if (!HtsWorld::ParseJson(Text, Root, Error)) return false;
 		if (!Root.IsObject()) { Error = "the career is not an object"; return false; }
 		CareerState C;
-		if (!JobsReadInt(Root, "day", C.Day, Error) || !JobsReadInt(Root, "deliveries", C.Deliveries, Error) || !JobsReadNum(Root, "km", C.KmDriven, Error) || !JobsReadNum(Root, "reputation", C.Reputation, Error)
+		if (!JobsReadInt(Root, "day", C.Day, Error) || !JobsReadInt(Root, "deliveries", C.Deliveries, Error) || !JobsReadNum(Root, "km", C.KmDriven, Error) || !JobsReadNum(Root, "reputation", C.Reputation, Error) || !JobsReadNum(Root, "tank", C.TankLitres, Error)
 			|| !JobsReadStr(Root, "driver", C.DriverName, Error) || !JobsReadStr(Root, "company", C.Company, Error) || !JobsReadStr(Root, "preset", C.PresetId, Error) || !JobsReadStr(Root, "place", C.Place, Error)) return false;
 		int Version = CurrentVersion;
 		if (!JobsReadInt(Root, "version", Version, Error)) return false;

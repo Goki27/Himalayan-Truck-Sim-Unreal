@@ -55,6 +55,8 @@ namespace HtsJobs
 		std::vector<Tx> Items;   // the newest 400 are kept, the balance always counts all of them
 	};
 
+	enum class BuyResult : int { Ok, Unknown, AlreadyOwned, LicenceTooLow, NotEnoughMoney };
+
 	enum class JobStatus : int { None, Accepted, Driving, Delivered, Failed };
 
 	struct ActiveJob
@@ -86,9 +88,14 @@ namespace HtsJobs
 		double KmDriven = 0.0;              // real kilometres
 		double Reputation = 0.0;
 		std::vector<std::string> Trucks;    // trucks owned (the company truck is always available)
+		double TankLitres = -1.0;           // diesel in the tank of the truck in use; negative = not set yet (the tank is full at the first start)
 
 		/** The stats the unlock rules look at (Data/World/progress_rules.json): money, reputation, licence, deliveries, km_driven. */
 		std::map<std::string, double> Stats(const JobData& Data) const;
+
+		bool OwnsTruck(const std::string& Id) const;
+		/** Buys a truck: the licence must be high enough and the balance must cover the price (a purchase never goes into debt); nothing changes when it is refused. */
+		BuyResult Buy(const JobData& Data, const std::string& TruckId);
 
 		/** Takes a job: false (nothing changes) when one is running already or the job is not for this career's place. */
 		bool Accept(const Job& J, const std::string& TruckId);

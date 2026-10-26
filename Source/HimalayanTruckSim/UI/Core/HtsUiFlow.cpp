@@ -28,6 +28,7 @@ namespace HtsUi
 		case Screen::Drive: return "Drive";
 		case Screen::Pause: return "Pause";
 		case Screen::Delivery: return "Delivery";
+		case Screen::Fuel: return "Fuel";
 		default: return "?";
 		}
 	}
@@ -66,6 +67,7 @@ namespace HtsUi
 		case FlowEvent::Arrived: return "Arrived";
 		case FlowEvent::JobFailed: return "JobFailed";
 		case FlowEvent::DeliveryContinue: return "DeliveryContinue";
+		case FlowEvent::OpenFuel: return "OpenFuel";
 		case FlowEvent::DisplayChanged: return "DisplayChanged";
 		default: return "?";
 		}
@@ -83,6 +85,8 @@ namespace HtsUi
 		case Effect::DiscardDraft: return "DiscardDraft";
 		case Effect::AcceptJob: return "AcceptJob";
 		case Effect::UnacceptJob: return "UnacceptJob";
+		case Effect::StartJob: return "StartJob";
+		case Effect::DeliverJob: return "DeliverJob";
 		case Effect::AbandonJob: return "AbandonJob";
 		case Effect::RestartJob: return "RestartJob";
 		case Effect::ReturnToDepot: return "ReturnToDepot";
@@ -276,7 +280,7 @@ namespace HtsUi
 		case FlowEvent::StartDrive:
 			if (!C.bJobAccepted) return Refuse("hub.no_job");
 			if (!C.bTruckReady) return Refuse("prep.not_ready");
-			return Replace(Screen::Drive, {});
+			return Replace(Screen::Drive, { Effect::StartJob });
 		case FlowEvent::FreeDrive: return Replace(Screen::Drive, {});
 		case FlowEvent::Back: return AskModal(Modal::ConfirmMenu);
 		default: return FlowResult();
@@ -295,12 +299,13 @@ namespace HtsUi
 		case FlowEvent::Arrived:
 			bFailed = false;
 			Replace(Screen::Delivery, {});
-			return Done({ Effect::SaveCareer, Effect::InputMenu });
+			return Done({ Effect::DeliverJob, Effect::SaveCareer, Effect::InputMenu });
 		case FlowEvent::JobFailed:
 			bFailed = true;
 			Replace(Screen::Delivery, {});
-			return Done({ Effect::SaveCareer, Effect::InputMenu });
+			return Done({ Effect::AbandonJob, Effect::SaveCareer, Effect::InputMenu });
 		case FlowEvent::OpenMap: return Push(Screen::WorldMap);
+		case FlowEvent::OpenFuel: return Push(Screen::Fuel);   // stopped at a pump: the world keeps running, the truck stands
 		default: return FlowResult();
 		}
 	}
@@ -378,7 +383,7 @@ namespace HtsUi
 			if (E == FlowEvent::StartDrive)
 			{
 				if (!C.bTruckReady) return Refuse("prep.not_ready");
-				return Replace(Screen::Drive, {});
+				return Replace(Screen::Drive, { Effect::StartJob });
 			}
 			return FlowResult();
 		case Screen::Garage:
@@ -394,6 +399,8 @@ namespace HtsUi
 				return Done(InputEffect(To));
 			}
 			return FlowResult();
+		case Screen::Fuel:
+			return E == FlowEvent::Back ? Pop() : FlowResult();
 		case Screen::Drive: return OnDrive(E, C);
 		case Screen::Pause: return OnPause(E, C);
 		case Screen::Delivery:

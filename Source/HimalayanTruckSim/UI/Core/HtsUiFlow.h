@@ -11,7 +11,7 @@ namespace HtsUi
 {
 	enum class Screen : int
 	{
-		Boot, MainMenu, Settings, Credits, ProfileSelect, ProfileCreate, WorldMap, Hub, JobBoard, Prep, Garage, Loading, Drive, Pause, Delivery,
+		Boot, MainMenu, Settings, Credits, ProfileSelect, ProfileCreate, WorldMap, Hub, JobBoard, Prep, Garage, Loading, Drive, Pause, Delivery, Fuel,
 		Count
 	};
 
@@ -32,6 +32,7 @@ namespace HtsUi
 		LoadingDone,
 		PauseKey, Resume, RestartJob, AbandonJob, ToMenu,
 		Arrived, JobFailed, DeliveryContinue,
+		OpenFuel,
 		DisplayChanged,
 		Count
 	};
@@ -39,7 +40,7 @@ namespace HtsUi
 	enum class Effect : int
 	{
 		SaveCareer, SaveSettings, LoadCareer, CreateCareer, DeleteSlot, DiscardDraft,
-		AcceptJob, UnacceptJob, AbandonJob, RestartJob, ReturnToDepot,
+		AcceptJob, UnacceptJob, StartJob, DeliverJob, AbandonJob, RestartJob, ReturnToDepot,
 		PauseGame, ResumeGame, InputMenu, InputGame,
 		ShowLoading, LoadMenuLevel, QuitApp, RevertDisplay, KeepDisplay,
 		Count

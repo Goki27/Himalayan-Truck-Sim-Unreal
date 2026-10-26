@@ -377,3 +377,34 @@ HTS_TEST(Debug_PrintEconomy)
 			std::printf("%-30s %-18s %5.1f %7.1f %7.0f %8.0f %8.0f %8.0f %5.0f min %5.1f min\n", S.Name, Cid, T, Fuel, Cost, Price, DriverPay(E, Normal, JobKind::Own, Price) - Fuel * E.DieselRefPrice, DriverPay(E, Normal, JobKind::Company, Price), Dl, Dl / E.ClockScale);
 		}
 }
+
+HTS_TEST(JobData_EveryPlaceHasAYardOnTheRoadOfTheMap)
+{
+	JobData D;
+	MustLoad(D);
+	std::string Err;
+	if (!D.LoadYards(MustReadProjectFile("Data/Jobs/yards.json"), Err)) { HTS_FAIL("yards.json (made by Debug_BuildRoutes): " + Err); return; }
+	HTS_CHECK_EQ(D.Yards().size(), D.Places().size());
+	for (const Place& P : D.Places())
+	{
+		const Yard* Y = D.FindYard(P.Id);
+		HTS_REQUIRE(Y != nullptr);
+		HTS_CHECK_MSG(std::fabs(Y->X) < 8128.0 && std::fabs(Y->Y) < 8128.0, P.Id + ": the yard is outside the landscape");
+		HTS_CHECK_MSG(Y->AltM > 100.0 && Y->AltM < 4500.0, P.Id + ": the yard altitude " + std::to_string(Y->AltM));
+		HTS_CHECK_MSG(Y->RoadDistM < 3000.0, P.Id + ": the yard is " + std::to_string(Y->RoadDistM) + " m (real) from the place");
+	}
+	HTS_CHECK(D.LoadYards("{\"yards\":[{\"id\":\"p\",\"x\":0,\"y\":0,\"z\":50,\"alt_m\":500,\"road_dist_m\":10},{\"id\":\"p\",\"x\":1,\"y\":1,\"z\":50,\"alt_m\":500,\"road_dist_m\":10}]}", Err) == false);   // the same yard twice
+	HTS_CHECK(!D.LoadYards("{\"yards\":[{\"id\":\"p\",\"x\":\"east\",\"y\":0,\"z\":50}]}", Err));
+	HTS_CHECK(D.Yards().empty());
+}
+
+HTS_TEST(JobData_FuelStationsAreInTheTownsAndNotEverywhere)
+{
+	JobData D;
+	MustLoad(D);
+	int Pumps = 0;
+	for (const Place& P : D.Places()) Pumps += P.bFuel ? 1 : 0;
+	HTS_CHECK_MSG(Pumps >= 10 && Pumps < static_cast<int>(D.Places().size()), "pumps: " + std::to_string(Pumps));
+	for (const char* Id : { "haldwani_mandi", "nainital_market", "almora_depot", "pithoragarh_depot", "ranikhet_stores", "bageshwar_depot" }) HTS_CHECK_MSG(D.FindPlace(Id) && D.FindPlace(Id)->bFuel, std::string("no pump at ") + Id);
+	HTS_CHECK(!D.FindPlace("kainchi_dham")->bFuel);                                       // the road depot in the middle of the hills has none: fuel is far apart up there
+}

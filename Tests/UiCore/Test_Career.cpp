@@ -107,6 +107,7 @@ HTS_TEST(Career_AcceptDeliverAndTheStatsFollow)
 	HTS_CHECK_NEAR(S.Income, 6000.0, 1e-6);
 	HTS_CHECK_NEAR(C.Money.Balance(), 25000.0 + 6000.0, 1e-6);             // the fuel was paid at the pump earlier: the delivery does not charge it again
 	HTS_CHECK_EQ(C.Deliveries, 1); HTS_CHECK_NEAR(C.KmDriven, 38.0, 1e-9); HTS_CHECK(C.Reputation > 0.0);
+	HTS_CHECK_EQ(C.Day, 2);                                                 // a delivery ends the working day: the next board is another day
 	HTS_CHECK_EQ(C.Place, std::string("nainital_market"));
 	HTS_CHECK(C.Active.Status == JobStatus::None);
 	const std::map<std::string, double> Stats = C.Stats(D);
@@ -148,6 +149,7 @@ HTS_TEST(Career_AbandonCostsTheFeeAndReputation)
 	HTS_CHECK_NEAR(C.Money.Balance(), 10000.0 - S.Fee, 1e-6);
 	HTS_CHECK_NEAR(C.Reputation, 0.0, 1e-9);                                // 5 - 10, never below zero
 	HTS_CHECK(C.Active.Status == JobStatus::None); HTS_CHECK_EQ(C.Deliveries, 0);
+	HTS_CHECK_EQ(C.Day, 2);                                                 // giving up also ends the day
 	HTS_CHECK_NEAR(C.Abandon(D).Fee, 0.0, 1e-9);                            // nothing to abandon
 	CareerState Elsewhere;
 	Elsewhere.Place = "kathgodam_yard";
@@ -169,6 +171,7 @@ HTS_TEST(Career_SavesLoadsAndRefusesDamagedText)
 {
 	const JobData D = Data();
 	CareerState C;
+	C.TankLitres = 187.5;
 	C.Day = 12; C.Seed = 777; C.DriverName = "रमेश बिष्ट"; C.Company = "company.kumaon"; C.PresetId = "hard"; C.Place = "almora_depot"; C.Deliveries = 7; C.KmDriven = 412.5; C.Reputation = 88.0;
 	C.Trucks = { "heavy_kraz250", "heavy_kraz250_dump" };
 	C.Money = Ledger(31000.0, 50000.0);
@@ -182,6 +185,7 @@ HTS_TEST(Career_SavesLoadsAndRefusesDamagedText)
 	HTS_CHECK_EQ(Back.Day, 12); HTS_CHECK_EQ(Back.Seed, uint64_t(777)); HTS_CHECK_EQ(Back.DriverName, std::string("रमेश बिष्ट")); HTS_CHECK_EQ(Back.PresetId, std::string("hard"));
 	HTS_CHECK_EQ(Back.Deliveries, 7); HTS_CHECK_NEAR(Back.KmDriven, 412.5, 1e-9); HTS_CHECK_NEAR(Back.Reputation, 88.0, 1e-9);
 	HTS_CHECK_EQ(Back.Trucks.size(), size_t(2));
+	HTS_CHECK_NEAR(Back.TankLitres, 187.5, 1e-9);
 	HTS_CHECK_NEAR(Back.Money.Balance(), C.Money.Balance(), 1e-6);
 	HTS_CHECK(Back.Active.Status == JobStatus::Driving); HTS_CHECK_EQ(Back.Active.Spec.Id, SampleJob().Id); HTS_CHECK_NEAR(Back.Active.ElapsedMin, 33.5, 1e-9); HTS_CHECK_EQ(Back.Active.Fines.size(), size_t(2));
 	HTS_CHECK_EQ(Back.ToJson(), C.ToJson());                                 // a stable text
@@ -191,4 +195,29 @@ HTS_TEST(Career_SavesLoadsAndRefusesDamagedText)
 	// an older or newer file still reads (unknown parts are ignored, missing ones are the defaults)
 	HTS_CHECK(CareerState::FromJson("{\"version\":99,\"day\":3,\"future\":true}", Back, Err));
 	HTS_CHECK_EQ(Back.Day, 3);
+}
+
+HTS_TEST(Career_BuyingATruckChecksLicenceAndMoney)
+{
+	const JobData D = Data();
+	CareerState C;
+	C.Trucks = { "heavy_kraz250" };
+	C.Money = Ledger(2000000.0, 50000.0);
+	C.Reputation = 0.0;                                                     // licence 1
+	HTS_CHECK(C.Buy(D, "heavy_kraz250_dump") == BuyResult::Ok);
+	HTS_CHECK_NEAR(C.Money.Balance(), 2000000.0 - D.FindTruck("heavy_kraz250_dump")->Price, 1e-6);
+	HTS_CHECK_EQ(C.Trucks.size(), size_t(2));
+	HTS_CHECK_NEAR(C.Money.Total(0, 99, TxKind::Purchase), -D.FindTruck("heavy_kraz250_dump")->Price, 1e-6);
+	HTS_CHECK(C.Buy(D, "heavy_kraz250_dump") == BuyResult::AlreadyOwned);
+	HTS_CHECK(C.Buy(D, "heavy_kraz250") == BuyResult::AlreadyOwned);
+	HTS_CHECK(C.Buy(D, "no_such_truck") == BuyResult::Unknown);
+	HTS_CHECK(C.Buy(D, "heavy_kraz250_cement") == BuyResult::LicenceTooLow);   // needs licence 2
+	C.Reputation = D.Eco().Licence2Rep;
+	C.Money = Ledger(100000.0, 50000.0);
+	HTS_CHECK(C.Buy(D, "heavy_kraz250_cement") == BuyResult::NotEnoughMoney);
+	HTS_CHECK_NEAR(C.Money.Balance(), 100000.0, 1e-9); HTS_CHECK_EQ(C.Trucks.size(), size_t(2));   // refused: nothing changed
+	C.Money = Ledger(D.FindTruck("heavy_kraz250_cement")->Price + 50000.0, 50000.0);           // a loan up to the debt limit still does not buy a truck on credit beyond it
+	HTS_CHECK(C.Buy(D, "heavy_kraz250_cement") == BuyResult::Ok);
+	HTS_CHECK(C.Money.Balance() >= 0.0);                                    // buying never puts the account below zero
+	HTS_CHECK(C.OwnsTruck("heavy_kraz250_cement"));
 }

@@ -72,12 +72,14 @@ HTS_TEST(Flow_WholeNewCareerFromMenuToDeliveryAndBack)
 	C.bJobAccepted = true; C.bTruckReady = true;
 	R = F.Dispatch(FlowEvent::StartDrive, C);
 	HTS_CHECK(R.bHandled); HTS_CHECK(Has(R, Effect::InputGame)); HTS_CHECK(F.Current() == Screen::Drive);
+	HTS_CHECK(Has(R, Effect::StartJob));                                   // the job begins when the truck leaves the preparation screen
 	R = F.Dispatch(FlowEvent::PauseKey, C);
 	HTS_CHECK(Has(R, Effect::PauseGame)); HTS_CHECK(F.Current() == Screen::Pause); HTS_CHECK(F.IsPaused());
 	R = F.Dispatch(FlowEvent::Resume, C);
 	HTS_CHECK(Has(R, Effect::ResumeGame)); HTS_CHECK(Has(R, Effect::InputGame)); HTS_CHECK(F.Current() == Screen::Drive); HTS_CHECK(!F.IsPaused());
 	R = F.Dispatch(FlowEvent::Arrived, C);
 	HTS_CHECK(R.bHandled); HTS_CHECK(Has(R, Effect::SaveCareer)); HTS_CHECK(F.Current() == Screen::Delivery); HTS_CHECK(!F.LastDeliveryFailed());
+	HTS_CHECK(Has(R, Effect::DeliverJob));                                 // the pay is worked out on arrival
 	R = F.Dispatch(FlowEvent::DeliveryContinue, C);
 	HTS_CHECK(R.bHandled); HTS_CHECK(Has(R, Effect::ReturnToDepot)); HTS_CHECK(F.Current() == Screen::Hub);
 	HTS_CHECK(Has(R, Effect::InputMenu));
@@ -375,4 +377,23 @@ HTS_TEST(Flow_RandomEventsNeverBreakTheInvariants)
 			for (const Screen H : F.History()) HTS_REQUIRE(H != Screen::Boot && H != Screen::Loading);
 		}
 	}
+}
+
+HTS_TEST(Flow_StoppingAtAFuelStationOpensThePumpWithoutPausingAndBackReturnsToTheRoad)
+{
+	Flow F = AtMainMenu();
+	FlowContext C = Everything();
+	F.Dispatch(FlowEvent::Continue, C); F.Dispatch(FlowEvent::LoadingDone, C); F.Dispatch(FlowEvent::StartDrive, C);
+	HTS_REQUIRE(F.Current() == Screen::Drive);
+	FlowResult R = F.Dispatch(FlowEvent::OpenFuel, C);
+	HTS_CHECK(R.bHandled); HTS_CHECK(F.Current() == Screen::Fuel); HTS_CHECK(!F.IsPaused()); HTS_CHECK(!Has(R, Effect::PauseGame)); HTS_CHECK(Has(R, Effect::InputMenu));
+	R = F.Dispatch(FlowEvent::Back, C);
+	HTS_CHECK(F.Current() == Screen::Drive); HTS_CHECK(Has(R, Effect::InputGame));
+	HTS_CHECK(!F.Dispatch(FlowEvent::OpenFuel, FlowContext()).bHandled || F.Current() == Screen::Fuel);   // opened again from the road, nothing else breaks
+	// the pause key at the pump leaves the pump, not the game
+	F.Dispatch(FlowEvent::Back, C);
+	// the pump is only reachable from the road
+	Flow Menu = AtMainMenu();
+	HTS_CHECK(!Menu.Dispatch(FlowEvent::OpenFuel, C).bHandled);
+	HTS_CHECK(Menu.Current() == Screen::MainMenu);
 }

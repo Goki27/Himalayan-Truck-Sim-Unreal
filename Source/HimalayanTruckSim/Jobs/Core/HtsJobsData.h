@@ -38,6 +38,7 @@ namespace HtsJobs
 		LocText Name;
 		double Lat = 0.0, Lon = 0.0;
 		int Size = 1;                      // 1 .. 3
+		bool bFuel = false;                // there is a fuel pump at this place
 		std::map<std::string, int> Produces, Wants;   // cargo id -> weight
 	};
 
@@ -77,6 +78,15 @@ namespace HtsJobs
 		std::vector<Preset> Presets;
 	};
 
+	/** Where a place is on the road of the game map: the road point nearest to it (game metres, x east, y south, z up) and the real altitude and distance from the place. */
+	struct Yard
+	{
+		std::string Id;
+		double X = 0.0, Y = 0.0, Z = 0.0;
+		double AltM = 0.0;          // real metres (the height of the game map times its vertical scale)
+		double RoadDistM = 0.0;     // real metres between the place and its road point
+	};
+
 	/** A measured road between two places, in real kilometres of the real (1:19) map. */
 	struct Route
 	{
@@ -95,12 +105,15 @@ namespace HtsJobs
 		bool LoadTrucks(std::string_view Text, std::string& Error);
 		bool LoadEconomy(std::string_view Text, std::string& Error);
 		bool LoadRoutes(std::string_view Text, std::string& Error);
+		bool LoadYards(std::string_view Text, std::string& Error);
 
 		const std::vector<Cargo>& CargoList() const { return CargoItems; }
 		const std::vector<Place>& Places() const { return PlaceItems; }
 		const std::vector<TruckDef>& Trucks() const { return TruckItems; }
 		const Economy& Eco() const { return Eco_; }
 		const std::vector<Route>& Routes() const { return RouteItems; }
+		const std::vector<Yard>& Yards() const { return YardItems; }
+		const Yard* FindYard(std::string_view Id) const;
 
 		const Cargo* FindCargo(std::string_view Id) const;
 		const Place* FindPlace(std::string_view Id) const;
@@ -119,5 +132,6 @@ namespace HtsJobs
 		Economy Eco_;
 		std::vector<Route> RouteItems;
 		std::map<std::string, size_t> RouteIndex;   // "a|b" with a < b
+		std::vector<Yard> YardItems;
 	};
 }
