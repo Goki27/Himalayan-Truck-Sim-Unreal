@@ -1016,7 +1016,7 @@ namespace
 	}
 }
 
-void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHtsMeshCells* Furniture, const TArray<FVector3d>& EndSpots, const FHtsDriveOptions& Opt, TArray<FHtsDriveIssue>& OutIssues, FHtsDriveStats& OutStats)
+void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHtsMeshCells* Furniture, const TArray<FVector3d>& EndSpots, const FHtsDriveOptions& Opt, TArray<FHtsDriveIssue>& OutIssues, FHtsDriveStats& OutStats, const FHtsHeightField* Ground)
 {
 	const double T0 = FPlatformTime::Seconds();
 	OutIssues.Reset();
@@ -1156,6 +1156,88 @@ void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHts
 		}
 	});
 
+	// ---- the exact road surface along the junction paths (the raster forgives a metre, a wheel does not): the surface triangles of every 4 m tile a path's wheels pass
+	TArray<FVector3d> WheelTris;                       // three corners per triangle
+	TMap<uint64, TArray<int32>> WheelGrid;
+	if (Opt.WheelDropM > 0.0 && NC > 0)
+	{
+		const double G = 4.0, M = Opt.HalfWidthM + 1.0;
+		TSet<uint64> Want;
+		for (int32 c = NR; c < NR + NC; ++c)
+		{
+			for (const FLaneSample& L : RoadSamples[c])
+			{
+				for (int32 X = FMath::FloorToInt((L.P.X - M) / G); X <= FMath::FloorToInt((L.P.X + M) / G); ++X)
+					for (int32 Y = FMath::FloorToInt((L.P.Y - M) / G); Y <= FMath::FloorToInt((L.P.Y + M) / G); ++Y) Want.Add(TileKey(X, Y));
+			}
+		}
+		for (const TPair<FIntPoint, FHtsMeshCells::FCell>& KV : Roads.All())
+		{
+			const FHtsMeshCells::FCell& C = KV.Value;
+			for (const TPair<int32, TArray<int32>>& S : C.TrisBySlot)
+			{
+				if (!IsRoadSurfaceSlot(S.Key)) continue;
+				for (int32 i = 0; i + 2 < S.Value.Num(); i += 3)
+				{
+					const FVector3d &A = C.P[S.Value[i]], &B = C.P[S.Value[i + 1]], &Cc = C.P[S.Value[i + 2]];
+					int32 Index = -1;
+					for (int32 X = FMath::FloorToInt(FMath::Min3(A.X, B.X, Cc.X) / G); X <= FMath::FloorToInt(FMath::Max3(A.X, B.X, Cc.X) / G); ++X)
+						for (int32 Y = FMath::FloorToInt(FMath::Min3(A.Y, B.Y, Cc.Y) / G); Y <= FMath::FloorToInt(FMath::Max3(A.Y, B.Y, Cc.Y) / G); ++Y)
+						{
+							if (!Want.Contains(TileKey(X, Y))) continue;
+							if (Index < 0) { Index = WheelTris.Num() / 3; WheelTris.Add(A); WheelTris.Add(B); WheelTris.Add(Cc); }
+							WheelGrid.FindOrAdd(TileKey(X, Y)).Add(Index);
+						}
+				}
+			}
+		}
+	}
+	// the highest road surface under a wheel's contact patch at (x, y) (the point and four points 0.15 m around it: a hairline seam between a strip's end row and its pad is no hole) that is not above
+	// a wheel on the path (TopZ), else -1e9
+	auto SurfaceUnder = [&](double X0, double Y0, double TopZ) -> double
+	{
+		double Best = -1e9;
+		static const double Patch[5][2] = { { 0.0, 0.0 }, { 0.15, 0.0 }, { -0.15, 0.0 }, { 0.0, 0.15 }, { 0.0, -0.15 } };
+		for (const auto& Off : Patch)
+		{
+			const double X = X0 + Off[0], Y = Y0 + Off[1];
+			const TArray<int32>* L = WheelGrid.Find(TileKey(FMath::FloorToInt(X / 4.0), FMath::FloorToInt(Y / 4.0)));
+			if (!L) continue;
+			for (const int32 t : *L)
+			{
+				const FVector3d &A = WheelTris[3 * t], &B = WheelTris[3 * t + 1], &Cc = WheelTris[3 * t + 2];
+				const double D = (B.X - A.X) * (Cc.Y - A.Y) - (Cc.X - A.X) * (B.Y - A.Y);
+				if (FMath::Abs(D) < 1e-12) continue;
+				const double U = ((B.X - X) * (Cc.Y - Y) - (Cc.X - X) * (B.Y - Y)) / D, V = ((Cc.X - X) * (A.Y - Y) - (A.X - X) * (Cc.Y - Y)) / D, W = 1.0 - U - V;
+				if (U < -1e-6 || V < -1e-6 || W < -1e-6) continue;
+				const double Z = U * A.Z + V * B.Z + W * Cc.Z;
+				if (Z <= TopZ && Z > Best) Best = Z;
+			}
+		}
+		return Best;
+	};
+
+	const bool bDebugWheel = FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_DRIVE")).Len() > 0;
+	// how far a wheel track lies from a junction path: HalfWidthM, or less where an end road gives its lane less room to its edge (a 3 m village road with a lane each way: the graph's lane is 0.75 m
+	// off the middle, a truck there has a wheel off the road on the road itself; the lanes of narrow roads are driven in the middle above for the same reason)
+	TArray<double> TrackOff;
+	TrackOff.Init(Opt.HalfWidthM, NC);
+	for (int32 c = 0; c < NC; ++c)
+	{
+		const FHtsGraphConnector& Cn = Graph.Connectors[c];
+		auto Room = [&](int32 Ri, int32 End, int32 Lane, bool bArrival)
+		{
+			if (!Graph.Roads.IsValidIndex(Ri)) return Opt.HalfWidthM;
+			const FHtsGraphRoad& R = Graph.Roads[Ri];
+			if (R.X.Num() < 2 || R.Y.Num() != R.X.Num() || R.Hw.Num() != R.X.Num()) return Opt.HalfWidthM;
+			FVector3d P; FVector2d D;
+			FHtsRoadGraphBuilder::LanePoint(R, End, Lane, bArrival, P, D);
+			const int32 K = End == 0 ? 0 : R.X.Num() - 1;
+			return R.Hw[K] - FVector2d::Distance(FVector2d(P.X, P.Y), FVector2d(R.X[K], R.Y[K]));
+		};
+		TrackOff[c] = FMath::Clamp(FMath::Min(Room(Cn.FromRoad, Cn.FromEnd, Cn.FromLane, true), Room(Cn.ToRoad, Cn.ToEnd, Cn.ToLane, false)), 0.0, Opt.HalfWidthM);
+	}
+
 	// ---- the test of every sample
 	struct FFound { TArray<FHtsDriveIssue> Issues; TArray<int32> Hits; TArray<int32> BlockedSamples; int64 Samples = 0; };
 	TArray<FFound> Found;
@@ -1174,6 +1256,34 @@ void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHts
 			bool bSpot = false;
 			for (const FVector3d& E : EndSpots) { if (FVector2d::DistSquared(FVector2d(E.X, E.Y), L.P) <= FMath::Square(E.Z + 2.0)) { bSpot = true; break; } }
 			if (bSpot) { bPrev = false; continue; }
+			if (L.Connector >= 0 && Opt.WheelDropM > 0.0)
+			{
+				// the ground under the middle of a truck on the path and under its two wheel tracks: the road surface, else the landscape (a wheel ray meets whichever is higher). The tracks are measured
+				// against the surface under the middle (a path may run up to 30 cm over its pad, T01h), the middle against the path where it has no surface
+				const double TopZ = L.Z + 0.8;
+				const double Mid = SurfaceUnder(L.P.X, L.P.Y, TopZ);
+				const double Ref = Mid >= L.Z - 1.0 ? Mid : L.Z;
+				const FVector2d Nrm(-L.Fwd.Y, L.Fwd.X);
+				double Drop = 0.0;
+				const double Tw = TrackOff[L.Connector];
+				for (const double Off : { -Tw, 0.0, Tw })
+				{
+					const double X = L.P.X + Nrm.X * Off, Y = L.P.Y + Nrm.Y * Off;
+					double Gz = Off == 0.0 ? Mid : SurfaceUnder(X, Y, TopZ);
+					if (Ground && Ground->IsValid()) Gz = FMath::Max(Gz, Ground->At(X, Y));
+					Drop = FMath::Max(Drop, Ref - Gz);
+				}
+				if (Drop > Opt.WheelDropM)
+				{
+					FHtsDriveIssue I; I.At = FVector3d(L.P.X, L.P.Y, L.Z); I.Kind = TEXT("wheel"); I.Value = FMath::Min(Drop, 99.0); I.Road = L.Road; I.Connector = L.Connector;
+					F.Issues.Add(I);
+					if (bDebugWheel)
+					{
+						const FHtsGraphConnector& Cn = Graph.Connectors[L.Connector];
+						UE_LOG(LogHtsWorldGen, Log, TEXT("drive debug: WHEEL at (%.1f, %.1f, %.2f) connector %d junction %d road %d end %d lane %d -> road %d end %d lane %d kind %d, %.1f m: drop %.2f (middle surface %.2f)"), L.P.X, L.P.Y, L.Z, L.Connector, Cn.J, Cn.FromRoad, Cn.FromEnd, Cn.FromLane, Cn.ToRoad, Cn.ToEnd, Cn.ToLane, static_cast<int32>(Cn.Kind), Cn.Len, Drop, Mid);
+					}
+				}
+			}
 			double Zm = 0.0;
 			const bool bSurf = Raster.Height(L.P.X, L.P.Y, L.Z, Zm);
 			if (!bSurf)
@@ -1264,6 +1374,7 @@ void FHtsDrivability::Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHts
 		if (I.Kind == TEXT("blocked")) { ++Blocked; (bConn ? OutStats.BlockedOnConnectors : OutStats.BlockedOnRoads)++; }
 		else if (I.Kind == TEXT("hole")) { ++Holes; (bConn ? OutStats.HolesOnConnectors : OutStats.HolesOnRoads)++; }
 		else if (I.Kind == TEXT("twist")) ++OutStats.Twists;
+		else if (I.Kind == TEXT("wheel")) ++OutStats.WheelHoles;
 		else { ++Steps; if (!bConn) ++OutStats.StepsOnRoads; }
 	}
 	OutStats.Blocked = Blocked; OutStats.Holes = Holes; OutStats.Steps = Steps;

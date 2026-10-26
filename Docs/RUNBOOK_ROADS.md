@@ -239,6 +239,7 @@ waits until `read_cam.py` gets an answer, then runs `viewport_refresh.sh`. If th
 
 - Bench: `bash scratch/hdev_cmd.sh "-Task=SelfTest" 400` (about 1 minute, 200+ scenarios; options `-Only=<name prefix>`, `-Group=`, `-List`, `-Dump=<scenario>`, `-NoTransforms`, `-Verbose`, `-Fuzz=N`).
   Rule-off switches (`-NoOpening -NoForkBands -NoStubLoops ...`) prove that a scenario fails without its rule; `selftest_structs.sh` runs the structure groups. A red bench blocks a change.
+- What a wheel finds at a spot, from the files (no editor): `-Task=GroundProbe -Cells=<cells dir> -Carved=<landscape r16> -At=x,y[;x,y] [-R=24] [-Step=2] [-Graph=<road_graph.json>] [-ShowU] [-Dump=<csv>]`: per grid point the top mesh surface (slot letter, layers, height over the landscape in dm, or with -ShowU the u the material paints the lines from), and every junction path within R with the ground under its middle and its two wheel tracks; acceptance N45 is the same check over the whole map (2026-10-26, register I127).
 - Whole-map tests: the table in `log.txt` / `quality.tests.md`; `uk_report.py`, `cmp_runs.py`, `cmp_tests.py` (rule C). Lane audit and edge cases: `Docs/ROAD_QA.md`.
 - Map accuracy regression (3 minutes quiet, up to 20 while a refresh runs):
   `python -X utf8 -I scratch/accuracy/run_accuracy.py [--net <net_prepared.json>] [--write-baseline | --promote] [--skip roads,water,dem]`; it reads data, writes only `scratch/accuracy/out`

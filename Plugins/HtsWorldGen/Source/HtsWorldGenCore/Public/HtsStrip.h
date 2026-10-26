@@ -62,6 +62,8 @@ struct HTSWORLDGENCORE_API FHtsStrip
 
 	/** Builds the cross-section grid, normals, colours, UVs. Call after PinZ / SetEndTangent. */
 	void Build();
+	/** The u of the mesh at lateral offset L (metres from the centre line): the road material paints the lane lines at its class's cross-section, so the strip's carriageway is mapped onto the class's (centre on centre, edges on edges) and the shoulder goes on 1:1 beyond it. */
+	double MarkU(double L) const;
 
 	/** The strip's end row (5 points across: outer edge, lane edge, centre, lane edge, outer edge) and its centre colours; `bAtStart` selects the first or last station. */
 	void EndRow(bool bAtStart, FVector3d OutRow[5], FColor OutColors[5]) const;

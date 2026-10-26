@@ -2,6 +2,7 @@
 #include "HtsNetworkOps.h"
 #include "HtsRoadClasses.h"
 #include "HtsDrivability.h"
+#include "HtsHeightField.h"
 #include "HtsMeshCells.h"
 
 /**
@@ -399,6 +400,71 @@ HTS_SCENARIO(drivability_wall_in_lane)
 		C.Expect(St.BlockedLeft > 0, FString::Printf(TEXT("%s: the 6 m pier stays reported (blocked left %d)"), *S.Name, St.BlockedLeft));
 		C.Expect(St.HolesOnRoads > 0, FString::Printf(TEXT("%s: the gap in the surface was found (holes %d)"), *S.Name, St.HolesOnRoads));
 		C.Expect(St.StepsOnRoads == 0, FString::Printf(TEXT("%s: no step where the surface is flat (%d)"), *S.Name, St.StepsOnRoads));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(drivability_wheel_off_pad)
+{
+	// the wheels of a truck on a junction path must find ground: the hero road (game 1242, 3837) had the graph's inner lane of a bend through a node run 2 m past the edge of the pad, the bare ground
+	// 0.5 m lower, and the truck stopped with its left wheels down the edge. A synthetic pad (20 x 20 m) with its corner cut away and one path along it: the path's middle and wheel tracks over the cut
+	// are found when the landscape lies 0.5 m below the path, not when it lies level with it (a wheel then stands on the landscape), never on the whole pad.
+	FScenario Sc(TEXT("drivability_wheel_off_pad"), TEXT("drive"));
+	Sc.bTransforms = false;
+	AddRoad(Sc, 1, 2, 6.0, Line(FVector2d(-150, 0), FVector2d(150, 0)));
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("N06"), TEXT("N21") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		if (!R.Cells.IsValid()) { C.Expect(false, FString::Printf(TEXT("%s: the run has cells"), *S.Name)); return; }
+		auto Quad = [&](FHtsMeshCells& Into, int32 Slot, const FVector3d& A, const FVector3d& B, const FVector3d& Cc, const FVector3d& D)
+		{
+			FHtsMeshBatch Bt;
+			Bt.P = { A, B, Cc, D };
+			for (int32 i = 0; i < 4; ++i) { Bt.N.Add(FVector3f(0, 0, 1)); Bt.UV.Add(FVector2f(0, 0)); Bt.C.Add(FColor::White); }
+			Bt.Tris = { FIntVector(0, 1, 2), FIntVector(0, 2, 3) };
+			Into.Add(Into.KeyOf(0.0, 0.0), Bt, Slot);
+		};
+		auto Cells = [&](bool bCut)
+		{
+			TUniquePtr<FHtsMeshCells> M = MakeUnique<FHtsMeshCells>(R.Cells->GetGeo());
+			Quad(*M, HtsSlots::SH, FVector3d(-60, -4, 0), FVector3d(-20, -4, 0), FVector3d(-20, 4, 0), FVector3d(-60, 4, 0));        // the road of the graph (the audit needs one)
+			if (bCut)
+			{
+				// the pad x -10 .. 10, y -10 .. 10 without its corner x 2 .. 10, y 2 .. 10
+				Quad(*M, HtsSlots::JunctionSH, FVector3d(-10, -10, 0), FVector3d(10, -10, 0), FVector3d(10, 2, 0), FVector3d(-10, 2, 0));
+				Quad(*M, HtsSlots::JunctionSH, FVector3d(-10, 2, 0), FVector3d(2, 2, 0), FVector3d(2, 10, 0), FVector3d(-10, 10, 0));
+			}
+			else Quad(*M, HtsSlots::JunctionSH, FVector3d(-10, -10, 0), FVector3d(10, -10, 0), FVector3d(10, 10, 0), FVector3d(-10, 10, 0));
+			return M;
+		};
+		FHtsRoadGraph G;
+		FHtsGraphRoad Rd;
+		Rd.Uid = 1; Rd.LanesFwd = 1; Rd.LanesBwd = 1; Rd.FromJ = 0; Rd.ToJ = 1;
+		for (int32 k = 0; k <= 4; ++k) { Rd.S.Add(10.0 * k); Rd.X.Add(-60.0 + 10.0 * k); Rd.Y.Add(0.0); Rd.Z.Add(0.0); Rd.Hdg.Add(0.0); Rd.Hw.Add(3.0); }
+		G.Roads.Add(Rd);
+		FHtsGraphConnector Cn;
+		Cn.J = 0; Cn.FromRoad = 0; Cn.ToRoad = 0;
+		const double Bz[12] = { -8, 5, 0, -3, 5, 0, 3, 5, 0, 8, 5, 0 };          // a straight path along y = 5 at the height of the pad
+		for (int32 i = 0; i < 12; ++i) Cn.Bez[i] = Bz[i];
+		Cn.Len = 16.0;
+		G.Connectors.Add(Cn);
+		auto Field = [&](float Z) { const FHtsGeoRef Small = SmallGeo(); TArray<float> D; D.Init(Z, Small.LandscapeVerts * Small.LandscapeVerts); return FHtsHeightField(Small, MoveTemp(D)); };
+		const FHtsHeightField Low = Field(-0.5f), Level = Field(0.0f);
+		FHtsDriveOptions O;
+		O.bRemove = false;
+		TArray<FHtsDriveIssue> Issues;
+		FHtsDriveStats St;
+		TUniquePtr<FHtsMeshCells> Cut = Cells(true), Whole = Cells(false);
+		FHtsDrivability::Run(G, *Cut, nullptr, TArray<FVector3d>(), O, Issues, St, &Low);
+		bool bKind = false;
+		for (const FHtsDriveIssue& I : Issues) bKind |= I.Kind == TEXT("wheel") && I.At.X > 1.0 && I.Value > 0.4;
+		C.Expect(St.WheelHoles >= 3 && bKind, FString::Printf(TEXT("%s: the wheels over the cut corner find no ground 0.5 m below the path (wheel holes %d)"), *S.Name, St.WheelHoles));
+		FHtsDrivability::Run(G, *Cut, nullptr, TArray<FVector3d>(), O, Issues, St, &Level);
+		C.Expect(St.WheelHoles == 0, FString::Printf(TEXT("%s: the landscape level with the path carries the wheels (wheel holes %d)"), *S.Name, St.WheelHoles));
+		FHtsDrivability::Run(G, *Whole, nullptr, TArray<FVector3d>(), O, Issues, St, &Low);
+		C.Expect(St.WheelHoles == 0, FString::Printf(TEXT("%s: none on the whole pad (wheel holes %d)"), *S.Name, St.WheelHoles));
+		FHtsDrivability::Run(G, *Cut, nullptr, TArray<FVector3d>(), O, Issues, St, nullptr);
+		C.Expect(St.WheelHoles >= 3, FString::Printf(TEXT("%s: without a landscape the cut corner is a hole (wheel holes %d)"), *S.Name, St.WheelHoles));
 	};
 	return Sc;
 }

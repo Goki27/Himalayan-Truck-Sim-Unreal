@@ -11,6 +11,8 @@
 #include "HtsMeshCells.h"
 #include "HtsRoadGraph.h"
 
+class FHtsHeightField;
+
 struct HTSWORLDGENCORE_API FHtsDriveOptions
 {
 	bool bEnabled = true;
@@ -24,6 +26,7 @@ struct HTSWORLDGENCORE_API FHtsDriveOptions
 	double MaxGrade = 0.45;        // a step in the mesh height steeper than this between two samples is a wall of the surface
 	double WallMaxHeightM = 2.5;   // an obstacle taller than this is a pier, a tunnel or a building, not a wall: reported, never removed
 	double MaxCrossSlope = 0.06;   // along a junction path the surface HalfWidthM to the left and to the right of the path may differ by this much per metre (the twist of a pad under the wheel tracks); 0 = not looked at
+	double WheelDropM = 0.3;       // along a junction path the ground under the middle and the two wheel tracks (road surface, else the landscape) may lie this far below the path (a kerb); deeper is a wheel without ground; 0 = not looked at
 };
 
 struct HTSWORLDGENCORE_API FHtsDriveIssue
@@ -47,6 +50,7 @@ struct HTSWORLDGENCORE_API FHtsDriveStats
 	int32 RemovedFurniture = 0, RemovedStruct = 0;
 	int32 SkippedEnds = 0;
 	int32 Twists = 0;                                  // junction path samples whose cross slope under the wheel tracks is over MaxCrossSlope
+	int32 WheelHoles = 0;                              // junction path samples where the middle or a wheel track finds no ground within WheelDropM below the path (exact triangles, then the landscape)
 	TArray<FVector3d> LeftAt;                         // where a sample is still blocked after the removal
 	double Seconds = 0.0;
 	FString ToString() const
@@ -61,6 +65,7 @@ public:
 	/**
 	 * Drives the graph over the cells. `Roads` are the finished road cells (surface slots and structures), `Furniture` the finished furniture cells (may be null), `EndSpots` the places where a
 	 * road-closed barrier stands on purpose (x, y, radius). Issues are merged within 6 m per kind. With Options.bRemove the obstacles are taken out of the cells and counted again.
+	 * `Ground` (the carved landscape, may be null: then only the mesh counts) carries a wheel where a junction path leaves the road surface (issue kind "wheel").
 	 */
-	static void Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHtsMeshCells* Furniture, const TArray<FVector3d>& EndSpots, const FHtsDriveOptions& Options, TArray<FHtsDriveIssue>& OutIssues, FHtsDriveStats& OutStats);
+	static void Run(const FHtsRoadGraph& Graph, FHtsMeshCells& Roads, FHtsMeshCells* Furniture, const TArray<FVector3d>& EndSpots, const FHtsDriveOptions& Options, TArray<FHtsDriveIssue>& OutIssues, FHtsDriveStats& OutStats, const FHtsHeightField* Ground = nullptr);
 };

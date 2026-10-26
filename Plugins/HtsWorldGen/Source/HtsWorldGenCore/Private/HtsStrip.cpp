@@ -10,6 +10,7 @@ namespace
 	constexpr double BridgeFasciaM = 0.9;
 	constexpr double SkirtM = 0.6;
 	constexpr double SkirtMaxM = 8.0;
+	constexpr double GuardWinM = 6.0;          // the fold guard averages the curvature over this distance along the road: a smooth inner edge
 
 	double Interp(const TArray<double>& Xs, const TArray<double>& Ys, double X)
 	{
@@ -262,11 +263,20 @@ void FHtsStrip::Build()
 		for (int32 i = 1; i + 1 < NSt; ++i) Kst[i] = 0.5 * (Kap[i - 1] + Kap[i]);
 		Kst[0] = Kap[0];
 		Kst[NSt - 1] = Kap[NSt - 2];
-		for (int32 i = 0; i < NSt; ++i) Lim[i] = 0.85 / FMath::Max(FMath::Abs(Kst[i]), 1e-6);
+		// the pull follows the bend, not every station: the limit comes from the curvature averaged over GuardWinM along the road (one station of jittery data pulled the inner edge, and the lines
+		// the material paints from the columns, into a zigzag that ended in the lane: the hero road, shot_96); a station's own centre of curvature still stops the edge (offset past it folds the ribbon)
+		for (int32 i = 0; i < NSt; ++i)
+		{
+			double Acc = Kst[i];
+			int32 Cnt = 1;
+			for (int32 j = i - 1; j >= 0 && S[i] - S[j] <= 0.5 * GuardWinM; --j) { Acc += Kst[j]; ++Cnt; }
+			for (int32 j = i + 1; j < NSt && S[j] - S[i] <= 0.5 * GuardWinM; ++j) { Acc += Kst[j]; ++Cnt; }
+			Lim[i] = FMath::Min(0.85 / FMath::Max(FMath::Abs(Acc / Cnt), 1e-6), 1.0 / FMath::Max(FMath::Abs(Kst[i]), 1e-6));
+		}
 		TightM = 0.0; TightS = 0.0; TightRadiusM = 1e9;
 		for (int32 i = 1; i + 1 < NSt; ++i)
 		{
-			if (S[i] < 3.0 || S[i] > Length - 3.0 || Lim[i] >= Half) continue;
+			if (S[i] < 3.0 || S[i] > Length - 3.0 || 0.85 / FMath::Max(FMath::Abs(Kst[i]), 1e-6) >= Half) continue;      // (the bend of the data at the station, not the smoothed pull: acceptance N12 counts the data's bends)
 			TightM += 0.5 * (S[i + 1] - S[i - 1]);
 			const double Rad = 1.0 / FMath::Max(FMath::Abs(Kst[i]), 1e-6);
 			if (Rad < TightRadiusM) { TightRadiusM = Rad; TightS = S[i]; }
@@ -321,9 +331,20 @@ void FHtsStrip::Build()
 		{
 			if (bUseCondition) C[i * Nc + j] = Cond->VertexData(S[i], Lat[j], Half);
 			else C[i * Nc + j] = FColor(60, static_cast<uint8>(FMath::Clamp(FMath::Pow(FMath::Abs(Lat[j]) / Half, 1.6), 0.0, 1.0) * 255.0), 0, 255);
-			UV[i * Nc + j] = FVector2f(static_cast<float>(Lat[j] + Half), static_cast<float>(S[i]));
+			UV[i * Nc + j] = FVector2f(static_cast<float>(MarkU(Lat[j])), static_cast<float>(S[i]));
 		}
 	}
+}
+
+double FHtsStrip::MarkU(double L) const
+{
+	// (the material's HalfWidth and Half are the class width / 2 and that + the shoulder: Tools/roads/ue_road_material.py PARAMS; a strip widened to 6.6 m of an SH class of 5.5 m drew its centre
+	// line 0.55 m off the centre and an edge line 1.4 m inside the lane, and the lines jumped at every joint with a road of another width)
+	const FHtsRoadClass& Spec = FHtsRoadClasses::Get(Cls);
+	const double CHw = 0.5 * Spec.Width, CHalf = CHw + Spec.Shoulder;
+	const double A = FMath::Abs(L);
+	const double M = A <= Hw ? A * CHw / FMath::Max(Hw, 1e-6) : CHw + (A - Hw);
+	return CHalf + (L < 0.0 ? -M : M);
 }
 
 void FHtsStrip::EndRow(bool bAtStart, FVector3d OutRow[5], FColor OutColors[5]) const

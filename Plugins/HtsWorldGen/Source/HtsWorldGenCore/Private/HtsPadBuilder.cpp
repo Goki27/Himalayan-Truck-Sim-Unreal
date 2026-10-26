@@ -26,6 +26,7 @@ namespace
 	constexpr double SkirtMinM = 0.6, SkirtMaxM = 40.0;       // (a pad above a drop that the carve does not fill - a span pad - needs a deep wall)
 	constexpr double HoleFillM2 = 60.0;         // holes of the pad outline smaller than this (m2) are filled
 	constexpr double SealM = 0.9;                // roads this close to a pad (m) are reached by it: no slit between them
+	constexpr double PathMaxTurnDeg = 120.0, PathMaxGrade = 0.25, PathMinM2 = 0.5;    // the turning paths paved between two arms: at most this sharp a turn, at most this steep from row to row, pieces of at least this area (m2)
 	constexpr double GoreMaxGapM = 6.0, GoreMaxLenM = 14.0, GoreMaxAngleDeg = 100.0, GoreMinDepthM = 1.2;     // the wedge between two arms is paved on while their outer edges are closer than this, up to this far from the rows, where the ground in it lies this far below the road
 
 	struct FArm
@@ -719,6 +720,45 @@ namespace
 						if (RingIsSimple(Gore)) AddRing(Gore, Stubs);
 					}
 				}
+			}
+		}
+		// the turning paths: the way from every arm into every other one is paved along the cubic the road graph's lanes take (row middle to row middle, handles along the roads, the graph's handle
+		// length), as wide as the narrower road, so the wheels of a truck on any lane find the surface (acceptance N45; the hero road, game 1242, 3837: the inner lane of the bend through a node ran
+		// 2 m past the pad's edge, the truck stood with its left wheels 0.5 m down it). Not for turns sharper than PathMaxTurnDeg or between rows too far apart in height to drive (those stay N45 / T24 findings).
+		if (Opt.bPadPaths)
+		{
+			TArray<FGeneralPolygon2d> PathBands;
+			for (int32 a = 0; a < Arms.Num(); ++a)
+			{
+				for (int32 b = a + 1; b < Arms.Num(); ++b)
+				{
+					const FArm &A = Arms[a], &B = Arms[b];
+					const FVector2d P0 = HtsXy(A.RowP[2]), P3 = HtsXy(B.RowP[2]), D0 = A.Dir, D3 = -B.Dir;
+					const double Chord = FVector2d::Distance(P0, P3);
+					const double Theta = FMath::Abs(FMath::UnwindRadians(FMath::Atan2(D3.Y, D3.X) - FMath::Atan2(D0.Y, D0.X)));
+					if (Chord < 0.5 || Theta > FMath::DegreesToRadians(PathMaxTurnDeg) || FMath::Abs(A.RowP[2].Z - B.RowP[2].Z) > PathMaxGrade * Chord) continue;
+					const double Handle = Chord * (1.0 / 3.0 + (1.0 / 3.0) * Theta / PI);
+					const FVector2d P1 = P0 + D0 * Handle, P2 = P3 - D3 * Handle;
+					TArray<FVector2d> Path;
+					for (int32 k = 0; k <= 16; ++k)
+					{
+						const double T = k / 16.0, U = 1.0 - T;
+						Path.Add((U * U * U * P0 + 3.0 * U * U * T * P1 + 3.0 * U * T * T * P2 + T * T * T * P3 - C0) * CM);
+					}
+					Band(Path, FMath::Min(A.Half, B.Half) * CM, EPolygonOffsetEndType::Butt, EPolygonOffsetJoinType::Round, PathBands);
+				}
+			}
+			// only inside the hull of the rows: the paths fill the junction's own inner corners and never reach a neighbouring pad (village grids: 1,143 new overlaps and 568 non-manifold edges without it)
+			TArray<FVector2d> Corners = { FVector2d(0, 0) }, Hull;
+			for (const FArm& A : Arms) { Corners.Add((HtsXy(A.RowP[0]) - C0) * CM); Corners.Add((HtsXy(A.RowP[4]) - C0) * CM); }
+			ConvexHull2D(Corners, Hull);
+			TArray<FGeneralPolygon2d> HullPoly, Clipped;
+			AddRing(Hull, HullPoly);
+			// and only what they add: the bands minus the pad as it stands, pieces under PathMinM2 left out (a sliver along the outline gave the outline repeated and spiked points, and a hole under a path)
+			TArray<FGeneralPolygon2d> Base, Extra;
+			if (PathBands.Num() > 0 && HullPoly.Num() > 0 && PolygonsIntersection(PathBands, HullPoly, Clipped) && PolygonsUnion(Stubs, Base, true) && PolygonsDifference(Clipped, Base, Extra))
+			{
+				for (const FGeneralPolygon2d& P : Extra) { if (PolyArea({ P }) >= PathMinM2) Stubs.Add(P); }
 			}
 		}
 		Band({ FVector2d(0, 0), FVector2d(2.0, 0) }, CoreR * CM, EPolygonOffsetEndType::Round, EPolygonOffsetJoinType::Round, Stubs);

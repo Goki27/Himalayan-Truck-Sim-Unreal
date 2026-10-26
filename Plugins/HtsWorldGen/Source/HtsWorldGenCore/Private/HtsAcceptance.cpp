@@ -365,6 +365,14 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 				if (I.Connector >= 0 && I.Kind == TEXT("twist")) Ht.Hit(I.At, FString::Printf(TEXT("the surface slopes %.0f %% across the wheel tracks along a junction path"), 100.0 * I.Value), -1);
 			}
 			Finish(Out, Q, TEXT("N42"), TEXT("drive"), TEXT("no twist of the surface along a junction path (the surface under the two wheel tracks 1.25 m either side of the path differs by 6 % or less across the track)"), Ht.Count, 0, TEXT("places"), false, Ht, 2, TEXT("lane_twist_junction"));
+			// and ground under every wheel: the middle and the two wheel tracks of a truck on a junction path find the road surface, or a landscape no more than a kerb below it (the hero road, game 1242, 3837:
+			// the inner lane of the bend through a node ran 2 m past the edge of the pad, the bare ground 0.5 m lower, the truck stood on its left wheels down the edge and could not drive on)
+			FHits Hw;
+			for (const FHtsDriveIssue& I : *In.DriveIssues)
+			{
+				if (I.Kind == TEXT("wheel")) Hw.Hit(I.At, FString::Printf(TEXT("a wheel of a truck on the junction path finds no ground for %.2f m below the path (it leaves the pad)"), I.Value), -1);
+			}
+			Finish(Out, Q, TEXT("N45"), TEXT("drive"), TEXT("every wheel of a truck on a junction path has ground under it (the middle and the wheel tracks 1.25 m either side: road surface, else the landscape no more than 0.3 m below the path)"), Hw.Count, 0, TEXT("places"), false, Hw, 2, TEXT("wheel_off_pad"));
 	}
 	if (In.Cells)
 	{

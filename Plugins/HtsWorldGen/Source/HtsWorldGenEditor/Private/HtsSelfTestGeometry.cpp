@@ -1,5 +1,6 @@
 #include "HtsSelfTest.h"
 #include "HtsRoadClasses.h"
+#include "HtsStrip.h"
 
 /**
  * Geometry and terrain: bends from gentle to impossible, hairpins and switchbacks, data that is jittery, sparse, dense or doubled, roads that cross themselves, and the ground under all of it - flat,
@@ -328,5 +329,99 @@ HTS_SCENARIO(terrain_spikes)
 	};
 	AddRoad(Sc, 1, 2, 5.4, Line(FVector2d(-200, 0), FVector2d(200, 0)), 5.0, 0.3);
 	for (FVector3d& P : Road(Sc, 1).Pts) P.Z = 100.3;
+	return Sc;
+}
+
+HTS_SCENARIO(geometry_tight_bend_edge_smooth)
+{
+	// the inner edge of a tight bend is pulled in by the fold guard, and the road material paints its lines from the columns: where the pull followed the curvature of every station, a line drawn
+	// from jittery data zigzagged on the inside of the bend (the hero road, shot_96: the edge line wandered from side to side and ended in the lane). A 7 m road round a bend of 4 m radius,
+	// its points 2 m apart and 0.25 m off the arc at random: the inner lane edge moves sideways at most 0.35 m per metre of road, and the guard still holds (no inner column past the centre of the bend).
+	FScenario Sc(TEXT("geometry_tight_bend_edge_smooth"));
+	Sc.bTransforms = false;
+	AddRoad(Sc, 1, 1, 6.0, Line(FVector2d(-150, 0), FVector2d(150, 0)));
+	Sc.AllowFail = { TEXT("N06") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		FHtsRoad Rd;
+		Rd.Uid = 7; Rd.Cls = 0; Rd.Width = 7.0;
+		TArray<FVector3d> Course;
+		FRandomStream Rs(77);
+		for (double X = -40.0; X < 0.0; X += 2.0) Course.Add(FVector3d(X, -4.0 + Rs.FRandRange(-0.25, 0.25), 100.0));
+		for (double A = -90.0; A <= 60.0; A += 30.0)
+		{
+			const double Rad = 4.0 + Rs.FRandRange(-0.25, 0.25), Ar = FMath::DegreesToRadians(A);
+			Course.Add(FVector3d(Rad * FMath::Cos(Ar), Rad * FMath::Sin(Ar), 100.0));
+		}
+		const FVector2d Out(FMath::Cos(FMath::DegreesToRadians(150.0)), FMath::Sin(FMath::DegreesToRadians(150.0)));
+		const FVector2d Last(Course.Last().X, Course.Last().Y);
+		for (double D = 2.0; D <= 40.0; D += 2.0) { const FVector2d Q = Last + Out * D + FVector2d(-Out.Y, Out.X) * Rs.FRandRange(-0.25, 0.25); Course.Add(FVector3d(Q.X, Q.Y, 100.0)); }
+		Rd.Pts = Course;
+		FHtsStrip St;
+		St.Init(Rd, Course, 0, false);
+		St.Build();
+		const int32 Nc = St.Columns();
+		double Worst = 0.0, WorstS = 0.0;
+		int32 Past = 0;
+		TArray<double> Inner;
+		for (int32 i = 0; i < St.Stations(); ++i)
+		{
+			// the inner side of this left-hand bend: the column at -Hw or +Hw that lies nearer the centre of the bend (0, 0)
+			const FVector2d Pi(St.P[i].X, St.P[i].Y), N2(-St.T[i].Y, St.T[i].X);
+			const int32 ColL = 1, ColR = Nc - 2;
+			const FVector2d VL(St.Vert(i, ColL).X, St.Vert(i, ColL).Y), VR(St.Vert(i, ColR).X, St.Vert(i, ColR).Y);
+			const bool bLeftInner = VL.Size() < VR.Size();
+			const FVector2d V = bLeftInner ? VL : VR;
+			Inner.Add(FMath::Abs(FVector2d::DotProduct(V - Pi, N2)));
+			if (FVector2d::DotProduct(V - Pi, -Pi) > Pi.SizeSquared() + 1e-6) ++Past;
+		}
+		for (int32 i = 1; i < Inner.Num(); ++i)
+		{
+			const double Ds = FMath::Max(St.S[i] - St.S[i - 1], 0.05);
+			const double Rate = FMath::Abs(Inner[i] - Inner[i - 1]) / Ds;
+			if (Rate > Worst) { Worst = Rate; WorstS = St.S[i]; }
+		}
+		C.Expect(Worst <= 0.35, FString::Printf(TEXT("%s: the inner lane edge moves sideways at most 0.35 m per metre (worst %.2f at s %.1f, %d stations)"), *S.Name, Worst, WorstS, St.Stations()));
+		C.Expect(Past == 0, FString::Printf(TEXT("%s: no inner column reaches past the centre of the bend (%d)"), *S.Name, Past));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(geometry_marking_u_wider_than_class)
+{
+	// the road material paints the lane lines at the cross-section of the class (half width = class width / 2, edge = + shoulder; Tools/roads/ue_road_material.py), from the u of the mesh. A road
+	// widened beyond its class (SH 6.6 m against 5.5, a dual NH 14 m against 7) had u = metres from its own edge: its centre line lay 0.55 m off the centre and one edge line 1.4 m inside the lane,
+	// and the lines jumped at every joint with a road of another width (the hero road, shot_93 / shot_98). u must put the centre line on the centre and the edge lines on the carriageway edges.
+	FScenario Sc(TEXT("geometry_marking_u_wider_than_class"));
+	Sc.bTransforms = false;
+	AddRoad(Sc, 1, 1, 6.0, Line(FVector2d(-150, 0), FVector2d(150, 0)));
+	Sc.AllowFail = { TEXT("N06") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		for (const double Width : { 5.5, 6.6, 14.0 })
+		{
+			FHtsRoad Rd;
+			Rd.Uid = 9; Rd.Cls = 1; Rd.Width = Width;
+			const TArray<FVector3d> Course = { FVector3d(0, 0, 100), FVector3d(40, 0, 100), FVector3d(80, 0, 100) };
+			Rd.Pts = Course;
+			FHtsStrip St;
+			St.Init(Rd, Course, 0, false);
+			St.Build();
+			const FHtsRoadClass& Spec = FHtsRoadClasses::Get(1);
+			const double CHw = 0.5 * Spec.Width, CHalf = CHw + Spec.Shoulder;
+			double WorstC = 0.0, WorstE = 0.0;
+			const int32 Nc = St.Columns(), Ns = St.Stations();
+			for (int32 i = 0; i < Ns; ++i)
+			{
+				for (int32 j = 0; j < Nc; ++j)
+				{
+					const double U = St.UV[i * Nc + j].X, L = St.Lat[j];
+					if (FMath::Abs(L) < 1e-6) WorstC = FMath::Max(WorstC, FMath::Abs(U - CHalf));
+					if (FMath::Abs(FMath::Abs(L) - St.Hw) < 1e-6) WorstE = FMath::Max(WorstE, FMath::Abs(FMath::Abs(U - CHalf) - CHw));
+				}
+			}
+			C.Expect(WorstC < 0.01 && WorstE < 0.01, FString::Printf(TEXT("%s: a %.1f m SH road maps its centre and its carriageway edges onto the class's (centre off by %.2f m, edges by %.2f m)"), *S.Name, Width, WorstC, WorstE));
+		}
+	};
 	return Sc;
 }

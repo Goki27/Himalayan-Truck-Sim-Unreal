@@ -80,13 +80,13 @@ namespace
 	double Dist2D(double Ax, double Ay, double Bx, double By) { return std::hypot(Ax - Bx, Ay - By); }
 
 	/** All instances of a result as (mesh, x, y). */
-	struct FInst { FString Mesh; double X, Y; };
+	struct FInst { FString Mesh; double X, Y, Z; };
 	TArray<FInst> Flat(const FHtsEnvInstances& In)
 	{
 		TArray<FInst> Out;
 		for (const TPair<FIntPoint, FHtsInstanceFile>& B : In.Blocks)
 			for (int32 M = 0; M < B.Value.MeshCount(); ++M)
-				for (int32 I = 0; I + 7 <= B.Value.Data[M].Num(); I += 7) Out.Add({ B.Value.Names[M], B.Value.Data[M][I], B.Value.Data[M][I + 1] });
+				for (int32 I = 0; I + 7 <= B.Value.Data[M].Num(); I += 7) Out.Add({ B.Value.Names[M], B.Value.Data[M][I], B.Value.Data[M][I + 1], B.Value.Data[M][I + 2] });
 		return Out;
 	}
 
@@ -387,6 +387,16 @@ namespace
 		for (const FInst& I : B) bNames &= I.Mesh.StartsWith(TEXT("RK_Cliff")) || I.Mesh.StartsWith(TEXT("RK_Large"));
 		for (const FInst& I : S) bNames &= I.Mesh.StartsWith(TEXT("RK_Med")) || I.Mesh.StartsWith(TEXT("RK_Group"));
 		T.Expect(bNames, TEXT("E11 big and small rocks come from their own tables"));
+		// E12 a rock on a slope sits with its downhill edge on the ground: the smallest big rock reaches 1.6 m (0.8 x its radius of 2 m) from its middle, so its base lies no higher than the ramp there
+		// (the hero road, shot_82: a slab of 4.9 m radius sunk by 22 % of its height at its middle hung 4 m over a 45 degree cut)
+		int32 Hanging = 0;
+		double Worst = 0.0;
+		for (const FInst& I : B)
+		{
+			const double Downhill = PlainZ(0, 0) + FMath::Clamp(I.X - 1.6 - 20.0, 0.0, 30.0);
+			if (I.Z > Downhill + 0.05) { ++Hanging; Worst = FMath::Max(Worst, I.Z - Downhill); }
+		}
+		T.Expect(Hanging == 0, TEXT("E12 no big rock hangs over the slope (its base no higher than the ground at its downhill edge)"), FString::Printf(TEXT("%d of %d rocks, worst %.2f m"), Hanging, B.Num(), Worst));
 	}
 
 	// -------------------------------------------------------------------------------------------- break attempts

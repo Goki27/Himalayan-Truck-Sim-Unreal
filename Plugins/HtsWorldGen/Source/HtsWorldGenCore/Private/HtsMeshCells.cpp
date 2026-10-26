@@ -105,7 +105,7 @@ bool FHtsMeshCells::WriteHrc(const FString& Folder, FString& OutError) const
 	return true;
 }
 
-bool FHtsMeshCells::ReadHrc(const FString& Folder, FString& OutError)
+bool FHtsMeshCells::ReadHrc(const FString& Folder, FString& OutError, const FBox2D* Window)
 {
 	FString ManifestText;
 	if (!FFileHelper::LoadFileToString(ManifestText, *(Folder / TEXT("manifest.json")))) { OutError = FString::Printf(TEXT("cannot read manifest.json in %s"), *Folder); return false; }
@@ -119,6 +119,7 @@ bool FHtsMeshCells::ReadHrc(const FString& Folder, FString& OutError)
 		const TSharedPtr<FJsonObject> O = V->AsObject();
 		if (!O.IsValid()) continue;
 		const int32 Cx = static_cast<int32>(O->GetNumberField(TEXT("cx"))), Cy = static_cast<int32>(O->GetNumberField(TEXT("cy")));
+		if (Window && !FBox2D(FVector2D(Geo.LandscapeCornerM() + Cx * CellM, Geo.LandscapeCornerM() + Cy * CellM), FVector2D(Geo.LandscapeCornerM() + (Cx + 1) * CellM, Geo.LandscapeCornerM() + (Cy + 1) * CellM)).Intersect(*Window)) continue;   // a window loads only the cells that touch it
 		const FString File = O->GetStringField(TEXT("file"));
 		TArray<uint8> Bytes;
 		if (!FFileHelper::LoadFileToArray(Bytes, *(Folder / File))) { OutError = FString::Printf(TEXT("cannot read %s"), *File); return false; }

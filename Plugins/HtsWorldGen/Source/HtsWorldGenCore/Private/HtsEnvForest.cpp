@@ -153,6 +153,7 @@ namespace
 	constexpr double CrownConM = 2.6, CrownBroM = 3.4;
 	constexpr double Floor = 0.22, Full = 0.50;   // biome density (x clustering noise) below Floor: no tree; full stem density from Full up
 	constexpr double SinkFrac = 0.22;             // share of a rock's height that goes into the ground
+	constexpr double BuryMaxFrac = 0.8;           // a rock whose downhill edge would need it this deep in the ground (share of its height, at its middle) gives way to a taller one
 	constexpr double RoadMarginM = 2.5;
 
 	struct FChannels { TArray<uint8> R, G, B, A; };
@@ -414,7 +415,33 @@ bool FHtsEnvGen::Rocks(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const FH
 					bOk = RoadD >= Rad + RoadMarginM && Gr.Slope < 2.4;
 				}
 				if (!bOk || !(HRand(I, J, Salt + 5) < FMath::Clamp(Prob, 0.0, 1.0))) continue;
-				Out.Add(bBig ? GBig[M].Name : GSmall[M].Name, X, Y, Gr.Z - SinkFrac * Height * Sc, HRand(I, J, Salt + 6) * 360.0, Sc, Opt.BlockM, Half);
+				// the rock stands upright (yaw only), so on a slope its downhill edge goes down to the ground under its footprint (0.8 of its radius around the middle): sunk only at its middle, a slab of
+				// 4.9 m radius hung 4 m over a 45 degree cut beside the hero road (shot_82). A rock that would have to go deeper than BuryMaxFrac of its height gives way to the other rocks of its table,
+				// one of those that fit, by the table's weights (a steep slope carries cliff faces, not flat slabs); none that fits: no rock (skipping alone dropped 62 % of the map's rocks)
+				const TArrayView<const FRock> Table = bBig ? TArrayView<const FRock>(GBig) : TArrayView<const FRock>(GSmall);
+				TArray<double> Zs, Scs;
+				Zs.Init(0.0, Table.Num()); Scs.Init(0.0, Table.Num());
+				TArray<bool> bFits;
+				bFits.Init(false, Table.Num());
+				double FitW = 0.0;
+				for (int32 K = 0; K < Table.Num(); ++K)
+				{
+					Scs[K] = K == M ? Sc : Table[K].Smin + (Table[K].Smax - Table[K].Smin) * HRand(I, J, Salt + 4);
+					const double RadK = Table[K].Radius * Scs[K], HeightK = Table[K].Height * Scs[K];
+					if (RoadD < RadK + RoadMarginM) continue;
+					double Low = Gr.Z;
+					for (int32 Q = 0; Q < 8; ++Q) Low = FMath::Min(Low, ReadGround(T, X + 0.8 * RadK * FMath::Cos(Q * PI / 4.0), Y + 0.8 * RadK * FMath::Sin(Q * PI / 4.0)).Z);
+					Zs[K] = FMath::Min(Gr.Z - SinkFrac * HeightK, Low);
+					bFits[K] = Gr.Z - Zs[K] <= BuryMaxFrac * HeightK;
+					if (bFits[K]) FitW += Table[K].W;
+				}
+				int32 Pick = bFits[M] ? M : -1;                // the drawn rock where it fits, else one of those that fit, by the table's weights
+				if (Pick < 0 && FitW > 0.0)
+				{
+					double U = HRand(I, J, Salt + 7) * FitW;
+					for (int32 K = 0; K < Table.Num(); ++K) { if (!bFits[K]) continue; Pick = K; U -= Table[K].W; if (U < 0.0) break; }
+				}
+				if (Pick >= 0) Out.Add(Table[Pick].Name, X, Y, Zs[Pick], HRand(I, J, Salt + 6) * 360.0, Scs[Pick], Opt.BlockM, Half);
 			}
 		}
 	}

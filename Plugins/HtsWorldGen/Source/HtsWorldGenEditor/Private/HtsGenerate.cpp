@@ -70,6 +70,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	FParse::Value(*Params, TEXT("PadMaxArm="), O.Mesher.PadMaxArmM);
 	if (FParse::Param(*Params, TEXT("NoForkBands"))) O.Mesher.bForkBands = false;
 	if (FParse::Param(*Params, TEXT("NoPadWedge"))) O.Mesher.bPadWedge = false;
+	if (FParse::Param(*Params, TEXT("NoPadPaths"))) O.Mesher.bPadPaths = false;
 	FParse::Value(*Params, TEXT("PadWallDeg="), O.Mesher.PadWallDeg);
 	if (FParse::Param(*Params, TEXT("NoPadWall"))) O.Mesher.PadWallDeg = 0.0;
 	O.Mesher.Clearance.bEnabled = FParse::Param(*Params, TEXT("Clearance"));
@@ -560,7 +561,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		// the drivability audit: a truck drives every lane and every junction path of the final mesh
 		if (!Stage(TEXT("Driving every lane"), 0.82)) return false;
 		static const TArray<FVector3d> NoEndSpots;
-		FHtsDrivability::Run(*Out.Graph, *Out.Cells, Out.Furniture.Get(), Out.Furniture.IsValid() ? Out.FurnitureStats.EndSpots : NoEndSpots, Opt.Drive, Out.DriveIssues, Out.DriveStats);
+		FHtsDrivability::Run(*Out.Graph, *Out.Cells, Out.Furniture.Get(), Out.Furniture.IsValid() ? Out.FurnitureStats.EndSpots : NoEndSpots, Opt.Drive, Out.DriveIssues, Out.DriveStats, &Ground);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %s"), *Out.DriveStats.ToString());
 	}
 	if (Opt.bAudit && Opt.bHeal || bReport)

@@ -64,8 +64,8 @@ public:
 	/** Writes RoadCell_<cx>_<cy>.hrc per cell and manifest.json into Folder (the format of Tools/roads/gen_roads.py). */
 	bool WriteHrc(const FString& Folder, FString& OutError) const;
 
-	/** Reads the cells of a folder written by WriteHrc (manifest.json + RoadCell_<cx>_<cy>.hrc) into this container; the editor imports them without running the generator. */
-	bool ReadHrc(const FString& Folder, FString& OutError);
+	/** Reads the cells of a folder written by WriteHrc (manifest.json + RoadCell_<cx>_<cy>.hrc) into this container (only the cells touching Window, game metres, when given); the editor imports them without running the generator. */
+	bool ReadHrc(const FString& Folder, FString& OutError, const FBox2D* Window = nullptr);
 
 private:
 	FHtsGeoRef Geo;
