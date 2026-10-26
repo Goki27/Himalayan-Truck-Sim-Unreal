@@ -9,7 +9,7 @@ public class HimalayanTruckSim : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicIncludePaths.Add(ModuleDirectory);   // includes are written from the module root: "Vehicle/HtsVehicleSim.h"
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "ProceduralMeshComponent", "Json", "HtsTraffic" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "ProceduralMeshComponent", "Json", "HtsTraffic", "Niagara", "NiagaraCore" });   // Niagara, NiagaraCore: the exhaust smoke (Vehicle/HtsExhaustSmoke)
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "ChaosSolverEngine", "UMG", "Slate", "SlateCore", "EngineSettings", "RenderCore", "AudioMixer" });   // UMG, Slate, SlateCore: the world map screen (UI/); AudioMixer: the vehicle synthesiser voice (USynthComponent)
 

@@ -33,6 +33,7 @@
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
+#include "Vehicle/HtsExhaustSmoke.h"
 #include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "World/HtsCareerGameMode.h"
@@ -128,6 +129,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 	CockpitCam->FieldOfView = 80.f;
 	CockpitCam->SetAutoActivate(false);
 	AutoPossessPlayer = EAutoReceiveInput::Disabled;
+	Smoke = CreateDefaultSubobject<UHtsExhaustSmoke>(TEXT("Smoke"));
 	Audio = CreateDefaultSubobject<UHtsVehicleAudio>(TEXT("Audio"));
 	Smoke = CreateDefaultSubobject<UHtsExhaustSmoke>(TEXT("Smoke"));
 
@@ -202,6 +204,10 @@ void AHtsTruckPawn::BeginPlay()
 				CamShots.StableSort([](const FCamShot& A, const FCamShot& B) { return A.T < B.T; });
 			}
 			double StartSpeedArg = 0.0;
+			double SmokeArg = 0.0;
+			if (Root->TryGetNumberField(TEXT("smoke_warm"), SmokeArg)) SmokeWarmArg = static_cast<float>(SmokeArg);                  // coolant C at the start (the engine of a shot is warm: 85)
+			const TArray<TSharedPtr<FJsonValue>>* SmokeAir = nullptr;
+			if (Root->TryGetArrayField(TEXT("smoke_air"), SmokeAir) && SmokeAir->Num() >= 2) SmokeAirArg = FVector((*SmokeAir)[0]->AsNumber(), (*SmokeAir)[1]->AsNumber(), 0.0);   // [temperature C, humidity 0..1]
 			if (Root->TryGetNumberField(TEXT("start_speed"), StartSpeedArg)) StartSpeedMs = static_cast<float>(FMath::Clamp(StartSpeedArg, 0.0, 40.0));        // m/s along the heading, a hit test at 60 km/h = 16.7
 			const TArray<TSharedPtr<FJsonValue>>* ObsRows = nullptr;
 			double SmokeArg = 0.0;
@@ -390,6 +396,14 @@ void AHtsTruckPawn::SetupSim()
 		BI->SetMaxDepenetrationVelocity(150.f);
 		// the centre of mass where the spec has it (the welded boxes would put it somewhere between them)
 		const FVector Current = GetActorTransform().InverseTransformPosition(BI->GetCOMPosition());
+	if (Smoke)
+	{
+		Smoke->Setup(LoadedDef ? LoadedDef->VehicleId : FName(TEXT("heavy_kraz250")), S, SwayRoot, FVector(0.f, 0.f, -SwayPivotZ));
+#if !UE_BUILD_SHIPPING
+		if (SmokeWarmArg >= 0.f) Smoke->SetEngineTemperature(SmokeWarmArg);
+		if (FMath::IsFinite(SmokeAirArg.X)) Smoke->DebugAmbient(static_cast<float>(SmokeAirArg.X), static_cast<float>(SmokeAirArg.Y), Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f);
+#endif
+	}
 		BI->COMNudge += (Cog * 100.0 - Current);
 		BI->UpdateMassProperties();
 	}
@@ -1263,4 +1277,5 @@ void AHtsTruckPawn::Tick(float Dt)
 			LastOutput.StepMs, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f), LastOutput.StepMs * FMath::Max(1.f, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f) / 60.f), PerfFeelMs, PerfAudioMs);
 	}
 }
+	if (Smoke) Smoke->Update(LastOutput, Input.Throttle, Input.bIgnition, Input.bStarter, Input.AltitudeM, Dt);
 	if (Smoke) Smoke->Update(LastOutput, Input.Throttle, Input.bIgnition, Input.bStarter, Input.AltitudeM, Dt);

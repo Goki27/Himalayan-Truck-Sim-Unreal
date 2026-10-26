@@ -138,3 +138,38 @@ namespace HtsSmoke
 	/** The engine signals of a traffic vehicle from its motion (an automatic box's rpm, the pedal above, the boost estimated by Smoke): feed Smoke::Step with it every 0.1 s or so. */
 	In TrafficToIn(const TrafficIn& I, const EngineSpec& S);
 }
+
+namespace HtsSmoke
+{
+	/** Where the exhaust leaves the vehicle. */
+	enum class Layout : int
+	{
+		None = 0,       // no visible exhaust effect (a petrol car or bike: clean, nothing to draw)
+		Stack,          // a vertical stack behind the cab of a lorry or tractor: the gas leaves upward
+		SideBack,       // a side pipe under the body behind the cab (the Yak, the Markhor): back and out, a little down
+		RearLow,        // an under-body tail pipe at the rear (cars, vans, buses, tempos): back, close to the road
+	};
+
+	/** The smoke data of one vehicle of the catalogue: the class (era and condition of the engine) and the pipe. Position in vehicle space (X forward, Y right, Z up, m, origin on the ground under the vehicle). */
+	struct VehicleSmoke
+	{
+		int SmokeClass = 2;
+		Layout Where = Layout::RearLow;
+		bool bHasPos = false;                // false: the position comes from the size of the vehicle (PipePosition)
+		double X = 0.0, Y = 0.0, Z = 0.0;
+		double DiameterM = 0.05;
+		double EngineTorqueNm = 0.0;         // traffic vehicles have no spec: a torque class for the exhaust flow (0 = take the player truck's)
+		double PowerKw = 0.0;                // for TrafficPedal
+		double MassKg = 0.0;
+	};
+
+	/** The smoke data of the catalogue vehicle with this id (Data/Vehicles/catalogue.json "id": heavy_kraz250, traffic_bus_hill_a, ...); an unknown id gets the default of a rear-low class-2 diesel. */
+	VehicleSmoke SmokeOfVehicle(const char* VehicleId);
+	/** The catalogue ids that have an entry (for the test that every vehicle of the catalogue is covered). */
+	int SmokeTableCount();
+	const char* SmokeTableId(int Index);
+	/** The pipe position of a vehicle: the table's own, or from the size of the model (length, width, height, m) and the layout. */
+	void PipePosition(const VehicleSmoke& V, double Length, double Width, double Height, double Out[3]);
+	/** The unit direction the gas leaves in, vehicle space (X forward, Y right, Z up). */
+	void PipeDirection(Layout L, double Out[3]);
+}

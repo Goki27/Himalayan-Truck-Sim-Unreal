@@ -302,3 +302,100 @@ namespace HtsSmoke
 		return Out;
 	}
 }
+
+namespace HtsSmoke
+{
+	namespace
+	{
+		struct Entry { const char* Id; VehicleSmoke V; };
+
+		constexpr VehicleSmoke Side(int Cls, double X, double Y, double Z, double D) { return VehicleSmoke{ Cls, Layout::SideBack, true, X, Y, Z, D, 0.0, 0.0, 0.0 }; }
+		constexpr VehicleSmoke Stk(int Cls, double X, double Y, double Z, double D) { return VehicleSmoke{ Cls, Layout::Stack, true, X, Y, Z, D, 0.0, 0.0, 0.0 }; }
+		constexpr VehicleSmoke Rear(int Cls, double D, double Nm, double Kw, double Kg) { return VehicleSmoke{ Cls, Layout::RearLow, false, 0.0, 0.0, 0.0, D, Nm, Kw, Kg }; }
+		constexpr VehicleSmoke Clean() { return VehicleSmoke{ 0, Layout::None, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }; }
+
+		// The rig reports of the Unity export (Loc_Exhaust, x right, y up, z forward) as vehicle space (X forward, Y right, Z up): the Yak family (1.6, 1.1, 0.9), the Markhor (0.823, 1.004, 0.9), the Monal (0.75, 1.27, 3.5).
+		// Classes (Research/EXHAUST_SMOKE_REFERENCE.md section 6): 0 BS-VI with a filter, 1 BS-IV, 2 BS-III serviced, 3 old, 4 smoker. The 2026 fleet of Kumaon: new trucks and cars are 0-1, most lorries 2, the old hill buses and
+		// army / open lorries 3. Petrol cars and the bike: nothing to draw (Layout::None). The traffic engines are described by a torque, power and mass class only for the smoke core's flow and pedal estimate.
+		const Entry Table[] = {
+			{ "heavy_kraz250",        Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_kraz250_dump",   Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_kraz250_tanker", Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_kraz250_cement", Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_kraz250_mixer",  Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_magirus290",     Side(2, 0.823, 1.004, 0.9, 0.10) },
+			{ "artic_ct680",          Stk(1, 0.75, 1.27, 3.5, 0.127) },
+			{ "traffic_autorickshaw_a",    Rear(1, 0.035, 60.0, 8.0, 800.0) },
+			{ "traffic_bike_sport_a",      Clean() },
+			{ "traffic_bus_city_a",        Rear(1, 0.09, 900.0, 150.0, 14000.0) },
+			{ "traffic_bus_hill_a",        Rear(3, 0.09, 650.0, 110.0, 9000.0) },
+			{ "traffic_car_hatch_a",       Clean() },
+			{ "traffic_car_hatch_b",       Clean() },
+			{ "traffic_car_hatch_c",       Clean() },
+			{ "traffic_car_mpv_a",         Rear(1, 0.05, 300.0, 75.0, 1900.0) },
+			{ "traffic_car_mpv_b",         Rear(1, 0.05, 300.0, 75.0, 1900.0) },
+			{ "traffic_car_suv_a",         Rear(1, 0.05, 280.0, 70.0, 1900.0) },
+			{ "traffic_car_suv_b",         Rear(1, 0.05, 280.0, 70.0, 1900.0) },
+			{ "traffic_car_suv_c",         Rear(1, 0.05, 280.0, 70.0, 1900.0) },
+			{ "traffic_roller_road_a",     Rear(3, 0.08, 500.0, 80.0, 9000.0) },
+			{ "traffic_truck_army_a",      Rear(3, 0.10, 1100.0, 170.0, 11000.0) },
+			{ "traffic_truck_goods_a",     Rear(2, 0.10, 800.0, 130.0, 10000.0) },
+			{ "traffic_truck_goods_b",     Rear(2, 0.10, 800.0, 130.0, 10000.0) },
+			{ "traffic_truck_lorry_box_a", Rear(2, 0.10, 900.0, 140.0, 11000.0) },
+			{ "traffic_truck_lorry_open_a", Rear(3, 0.10, 900.0, 140.0, 11000.0) },
+			{ "traffic_truck_medium_a",    Rear(2, 0.08, 500.0, 90.0, 6000.0) },
+			{ "traffic_truck_tempo_a",     Rear(2, 0.06, 250.0, 55.0, 3500.0) },
+			{ "traffic_van_ambulance_a",   Rear(1, 0.05, 300.0, 75.0, 2400.0) },
+			{ "traffic_van_cargo_a",       Rear(2, 0.06, 250.0, 55.0, 3000.0) },
+			{ "traffic_van_mini_a",        Rear(1, 0.045, 150.0, 40.0, 1500.0) },
+			{ "traffic_van_panel_a",       Rear(1, 0.05, 250.0, 60.0, 2200.0) },
+			{ "traffic_van_panel_b",       Rear(1, 0.05, 250.0, 60.0, 2200.0) },
+			{ "traffic_van_panel_c",       Rear(1, 0.05, 250.0, 60.0, 2400.0) },
+			{ "traffic_van_traveller_a",   Rear(1, 0.05, 300.0, 75.0, 2600.0) },
+		};
+		constexpr int TableN = static_cast<int>(sizeof(Table) / sizeof(Table[0]));
+
+		bool Same(const char* A, const char* B)
+		{
+			if (!A || !B) return false;
+			while (*A && *B) { if (*A != *B) return false; ++A; ++B; }
+			return *A == *B;
+		}
+	}
+
+	VehicleSmoke SmokeOfVehicle(const char* VehicleId)
+	{
+		for (const Entry& E : Table)
+			if (Same(E.Id, VehicleId)) return E.V;
+		return Rear(2, 0.06, 300.0, 70.0, 3000.0);
+	}
+
+	int SmokeTableCount() { return TableN; }
+	const char* SmokeTableId(int Index) { return Index >= 0 && Index < TableN ? Table[Index].Id : ""; }
+
+	void PipePosition(const VehicleSmoke& V, double Length, double Width, double Height, double Out[3])
+	{
+		if (V.bHasPos) { Out[0] = V.X; Out[1] = V.Y; Out[2] = V.Z; return; }
+		const double L = Cl(Fin(Length, 4.0), 0.5, 30.0), W = Cl(Fin(Width, 1.8), 0.3, 4.0), H = Cl(Fin(Height, 1.6), 0.3, 6.0);
+		switch (V.Where)
+		{
+		case Layout::Stack: Out[0] = 0.28 * L; Out[1] = 0.45 * W; Out[2] = 0.9 * H; return;           // behind the cab, as high as the cab roof
+		case Layout::SideBack: Out[0] = 0.1 * L; Out[1] = 0.5 * W; Out[2] = 0.35; return;
+		default: Out[0] = -0.5 * L + 0.05; Out[1] = 0.36 * W; Out[2] = std::min(0.40, 0.25 * H); return;   // the tail pipe: at the rear end on the right, low
+		}
+	}
+
+	void PipeDirection(Layout L, double Out[3])
+	{
+		double X = 0.0, Y = 0.0, Z = 0.0;
+		switch (L)
+		{
+		case Layout::Stack: Z = 1.0; break;
+		case Layout::SideBack: X = -0.85; Y = 0.3; Z = -0.12; break;       // back, a little out, a little down (the Unity rig's pipe)
+		case Layout::RearLow: X = -1.0; Z = 0.05; break;
+		default: Z = 1.0; break;
+		}
+		const double N = std::sqrt(X * X + Y * Y + Z * Z);
+		Out[0] = X / N; Out[1] = Y / N; Out[2] = Z / N;
+	}
+}
