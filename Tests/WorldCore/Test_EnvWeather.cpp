@@ -262,7 +262,7 @@ HTS_TEST(EnvWeather_OtherOverrides)
 	O.FogBias = 0.8;
 	const Drivers D = W.At(T, O);
 	HTS_CHECK(D.CloudCover >= Base.CloudCover);
-	HTS_CHECK_NEAR(D.TempOffsetC, -7.0, 1e-12);
+	HTS_CHECK_NEAR(D.TempOffsetC - Base.TempOffsetC, -7.0, 1e-9);
 	HTS_CHECK_NEAR(D.WindScale, 2.0 * Base.WindScale, 1e-9);
 	HTS_CHECK(D.FogDay01 >= 0.8);
 	// hostile override numbers stay in range
@@ -329,4 +329,18 @@ HTS_TEST(EnvWeather_YearRolloverHasNoJump)
 	const Drivers A = W.At(Mid - 30.0), B = W.At(Mid + 30.0);
 	HTS_CHECK(std::fabs(A.CloudCover - B.CloudCover) < 0.01);
 	HTS_CHECK(std::fabs(A.RainMmH - B.RainMmH) < 1.0);
+}
+
+HTS_TEST(EnvWeather_WinterRainComesWithItsOwnCold)
+{
+	Weather W(4);
+	Overrides Rain;
+	Rain.bRegime = true;
+	Rain.Forced = Regime::Rain;
+	Overrides Clear = Rain;
+	Clear.Forced = Regime::Clear;
+	const double Jan = AbsOf(2026, 1, 15, 8.0), Jul = AbsOf(2026, 7, 15, 8.0);
+	HTS_CHECK(W.At(Jan, Rain).TempOffsetC < -3.0 && W.At(Jan, Rain).TempOffsetC > -5.0);   // a western disturbance: 3-5 degrees colder
+	HTS_CHECK_NEAR(W.At(Jul, Rain).TempOffsetC, 0.0, 0.2);                                  // monsoon rain does not cool the air mass
+	HTS_CHECK_EQ(W.At(Jan, Clear).TempOffsetC, 0.0);                                         // a clear winter day is the month's own temperature
 }

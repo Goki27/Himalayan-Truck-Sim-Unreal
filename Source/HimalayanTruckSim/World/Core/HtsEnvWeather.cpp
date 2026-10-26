@@ -23,7 +23,7 @@ namespace HtsEnv
 		struct BlockParams
 		{
 			Regime R = Regime::Clear;
-			double Cloud = 0.0, Thick = 0.0, Base = 4500.0, Rain = 0.0, Thunder = 0.0, Wind = 1.0, Humidity = 0.5, Pressure = 0.0;
+			double Cloud = 0.0, Thick = 0.0, Base = 4500.0, Rain = 0.0, Thunder = 0.0, Wind = 1.0, Humidity = 0.5, Pressure = 0.0, Cold = 0.0;
 		};
 
 		BlockParams ParamsOf(Regime R, uint64_t Seed, int64_t Block, const MonthClimate& C, double ForcedIntensity)
@@ -46,6 +46,9 @@ namespace HtsEnv
 			P.Wind = WindBase[I] * (0.9 + 0.2 * U(5)) * C.WindScale;
 			P.Humidity = Clamp01(C.Humidity + 0.35 * (P.Cloud - C.MeanCloud) + (P.Rain > 0.0 ? 0.15 : 0.0));
 			P.Pressure = PressureAnomaly[I];
+			// a western disturbance brings its own cold: in the winter months rain and snow come with air 3-5 degrees colder than the monthly mean (research 3.4: the snow level falls to where the wet bulb is 0-1 deg C)
+			static const double ColdOf[N] = { 0.0, 0.0, 0.0, 0.3, 0.7, 1.0, 1.0 };
+			P.Cold = -4.5 * (1.0 - Smooth(17.0, 25.0, C.MaxC)) * ColdOf[I];
 			return P;
 		}
 
@@ -226,7 +229,7 @@ namespace HtsEnv
 		D.Humidity = Clamp01(Mix(A.Humidity, B.Humidity, F));
 		D.PressureAnomalyHpa = Mix(A.Pressure, B.Pressure, F);
 		D.FogDay01 = std::max(FogDayStrength(Seed, Now.Day, C), Clamp01(Finite(O.FogBias, 0.0)));
-		D.TempOffsetC = Clamp(Finite(O.TempOffsetC, 0.0), -40.0, 40.0);
+		D.TempOffsetC = Clamp(Mix(A.Cold, B.Cold, F) + Clamp(Finite(O.TempOffsetC, 0.0), -40.0, 40.0), -40.0, 40.0);
 		return D;
 	}
 }

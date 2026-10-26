@@ -22,6 +22,8 @@ namespace HtsEnv
 		double WindScale = 1.0;      // of the wind model (storms and the pre-monsoon are windier)
 		double LapseKPerKm = 6.0;    // temperature fall with height
 		double ThunderProb = 0.0;    // share of the rain time with thunder
+		double LapseMaxKPerKm = 6.0; // fall of the daily maximum with height (6 in summer, 4 in winter)
+		double LapseMinKPerKm = 4.0; // and of the daily minimum (5.7 in the monsoon, 1-2 in winter: the cold air sits in the plains)
 	};
 
 	/** The climate on a day of the year (1-366): the 12 monthly values are anchored at mid month and joined by smooth interpolation round the year end. */

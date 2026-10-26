@@ -43,7 +43,8 @@ HTS_TEST(EnvClimate_TableIsPlausibleEveryMonth)
 		HTS_CHECK(C.Humidity > 0.2 && C.Humidity < 1.0);
 		HTS_CHECK(C.HazeVisibilityKm > 3.0 && C.HazeVisibilityKm < 80.0);
 		HTS_CHECK(C.FogDayProb >= 0.0 && C.FogDayProb <= 1.0);
-		HTS_CHECK(C.LapseKPerKm > 4.0 && C.LapseKPerKm < 8.0);
+		HTS_CHECK(C.LapseKPerKm > 2.0 && C.LapseKPerKm < 8.0);
+		HTS_CHECK(C.LapseMaxKPerKm > C.LapseMinKPerKm);   // the day cools faster with height than the night, in every month
 	}
 	HTS_CHECK(ClimateOfMonth(5).MaxC > ClimateOfMonth(1).MaxC + 10.0);   // May is the hot month, January the cold
 	HTS_CHECK(ClimateOfMonth(12).FogDayProb > ClimateOfMonth(4).FogDayProb);   // valley fog is a winter thing

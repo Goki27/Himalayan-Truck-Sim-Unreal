@@ -437,10 +437,10 @@ namespace HtsEnv
 			break;
 		case Preset::SnowPass:
 			Month = 1; Day = 18; Hour = 10.0;
-			Now = ForcedRegime(Regime::Rain, 0.55);
-			Now.TempOffsetC = -10.0;
-			History = ForcedRegime(Regime::LightRain, 0.0);   // a few days of light snow made the cover; heavy snow is falling now
-			History.TempOffsetC = -10.0;
+			Now = ForcedRegime(Regime::LightRain, 1.0);        // falls as snow where it is cold: from about 1,000 m up on the hero road, rain below
+			Now.TempOffsetC = -5.5;                            // on top of the 4.5 degrees a winter disturbance brings by itself
+			History = ForcedRegime(Regime::LightRain, 0.5);    // a day and a half of light snow made the cover
+			History.TempOffsetC = -2.0;                  // milder through the nights before, so the plain stays free of snow
 			bHistory = true; EndsBefore = 0.0;
 			break;
 		case Preset::NightHeadlights:

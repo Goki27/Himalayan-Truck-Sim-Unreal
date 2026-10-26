@@ -1,5 +1,6 @@
 #include "World/Core/HtsEnvClimate.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "World/Core/HtsEnvMath.h"
@@ -8,21 +9,23 @@ namespace HtsEnv
 {
 	namespace
 	{
-		// Month 1-12, values at 1,000 m (the middle of the hills between Kathgodam at 500 m and Nainital at 2,000 m). Order of the fields: see MonthClimate.
-		//                              Max   Min  Rain  Heavy Cloud  RH   Haze  Fog   Wind  Lapse Thunder
+		// Month 1-12, values at 1,000 m: the mean daily maximum and minimum are interpolated between Pantnagar (230 m) and Nainital (about 2,000 m), both IMD tables as copied on Wikipedia (Docs/Research/SKY_WEATHER_REFERENCE.md 3.2),
+		// the two lapse rates (maximum, minimum) are the Pantnagar - Mukteshwar pair of the same table (3.3: in winter the night lapse is only 1-2 K/km, the plains are the cold ones). Rain fraction from the rainy days of Nainital,
+		// humidity = the 17:30 humidity of Nainital plus 0.08 for the night. Cloud, haze, fog days, wind and thunder are judgement values (research 3.5, [MEM]).
+		//                              Max   Min  Rain  Heavy Cloud  RH   Haze  Fog   Wind  Lapse Thunder  LapseMax LapseMin
 		const MonthClimate Table[12] = {
-			{ 15.0,  5.0, 0.06, 0.15, 0.30, 0.60, 10.0, 0.35, 0.90, 6.2, 0.02 },   // Jan
-			{ 17.0,  6.5, 0.07, 0.15, 0.35, 0.58, 14.0, 0.28, 1.00, 6.4, 0.03 },   // Feb
-			{ 22.0, 10.0, 0.07, 0.20, 0.35, 0.50, 18.0, 0.12, 1.10, 6.6, 0.06 },   // Mar
-			{ 27.0, 14.5, 0.05, 0.20, 0.30, 0.42, 15.0, 0.05, 1.15, 6.8, 0.12 },   // Apr
-			{ 31.0, 18.5, 0.08, 0.30, 0.35, 0.45, 12.0, 0.03, 1.20, 6.8, 0.20 },   // May: hot, dusty, first thunderstorms
-			{ 31.0, 20.5, 0.17, 0.45, 0.55, 0.65, 14.0, 0.08, 1.10, 6.0, 0.30 },   // Jun: the monsoon arrives about the third week
-			{ 27.0, 20.5, 0.38, 0.50, 0.85, 0.85, 30.0, 0.22, 0.95, 5.2, 0.20 },   // Jul: the wettest month, clouds on the hills all day
-			{ 26.0, 20.0, 0.36, 0.50, 0.85, 0.88, 30.0, 0.25, 0.90, 5.2, 0.15 },   // Aug
-			{ 26.0, 17.5, 0.20, 0.40, 0.60, 0.78, 28.0, 0.18, 0.85, 5.4, 0.08 },   // Sep: the monsoon withdraws
-			{ 24.0, 12.0, 0.04, 0.20, 0.20, 0.62, 35.0, 0.12, 0.80, 6.0, 0.03 },   // Oct: clear, the best views
-			{ 20.0,  8.0, 0.01, 0.10, 0.12, 0.58, 30.0, 0.22, 0.80, 6.2, 0.00 },   // Nov
-			{ 16.0,  5.5, 0.03, 0.10, 0.22, 0.62, 11.0, 0.38, 0.85, 6.2, 0.01 },   // Dec: cold, valley fog, smoke haze
+			{ 15.8,  3.9, 0.06, 0.15, 0.30, 0.72, 10.0, 0.35, 0.90, 2.9, 0.02, 3.9, 2.0 },   // Jan
+			{ 18.7,  5.8, 0.07, 0.15, 0.35, 0.68, 14.0, 0.28, 1.00, 4.0, 0.03, 5.4, 2.6 },   // Feb
+			{ 23.5,  9.7, 0.07, 0.20, 0.35, 0.62, 18.0, 0.12, 1.10, 4.4, 0.06, 5.8, 2.9 },   // Mar
+			{ 28.7, 14.2, 0.05, 0.20, 0.30, 0.58, 15.0, 0.05, 1.15, 4.8, 0.12, 6.4, 3.2 },   // Apr
+			{ 30.8, 18.1, 0.07, 0.30, 0.35, 0.58, 12.0, 0.03, 1.20, 5.5, 0.20, 6.4, 4.6 },   // May: hot, dusty, first thunderstorms
+			{ 30.4, 20.8, 0.17, 0.45, 0.55, 0.74, 14.0, 0.08, 1.10, 5.8, 0.30, 6.2, 5.4 },   // Jun: the monsoon arrives about the third week
+			{ 28.1, 21.4, 0.38, 0.50, 0.85, 0.88, 30.0, 0.22, 0.95, 5.8, 0.20, 6.0, 5.7 },   // Jul: the wettest month, clouds on the hills all day
+			{ 27.6, 21.1, 0.36, 0.50, 0.85, 0.90, 30.0, 0.25, 0.90, 5.9, 0.15, 6.0, 5.7 },   // Aug
+			{ 27.3, 19.0, 0.20, 0.40, 0.60, 0.86, 28.0, 0.18, 0.85, 5.7, 0.08, 6.0, 5.4 },   // Sep: the monsoon withdraws
+			{ 25.7, 13.8, 0.04, 0.20, 0.20, 0.74, 35.0, 0.12, 0.80, 4.9, 0.03, 5.8, 3.9 },   // Oct: clear, the best views
+			{ 22.1,  8.3, 0.01, 0.10, 0.12, 0.70, 30.0, 0.22, 0.80, 3.7, 0.00, 5.3, 2.2 },   // Nov
+			{ 18.3,  4.8, 0.03, 0.10, 0.22, 0.68, 11.0, 0.38, 0.85, 2.8, 0.01, 4.2, 1.3 },   // Dec: cold, valley fog, smoke haze
 		};
 
 		int ClampMonth(int Month) { return Month < 1 ? 1 : (Month > 12 ? 12 : Month); }
@@ -41,6 +44,8 @@ namespace HtsEnv
 			R.WindScale = Lerp(A.WindScale, B.WindScale, T);
 			R.LapseKPerKm = Lerp(A.LapseKPerKm, B.LapseKPerKm, T);
 			R.ThunderProb = Lerp(A.ThunderProb, B.ThunderProb, T);
+			R.LapseMaxKPerKm = Lerp(A.LapseMaxKPerKm, B.LapseMaxKPerKm, T);
+			R.LapseMinKPerKm = Lerp(A.LapseMinKPerKm, B.LapseMinKPerKm, T);
 			return R;
 		}
 	}
@@ -74,8 +79,10 @@ namespace HtsEnv
 		if (H < 5.5) H += 24.0;   // the cycle runs from the dawn minimum (05:30) to the next one
 		// asymmetric day: up from the minimum to 14:30 in nine hours, down again in fifteen
 		const double Shape = H <= 14.5 ? -std::cos(Pi * (H - 5.5) / 9.0) : std::cos(Pi * (H - 14.5) / 15.0);
-		const double Mean = 0.5 * (C.MaxC + C.MinC) - C.LapseKPerKm * (Alt - 1000.0) / 1000.0;
-		const double Amp = 0.5 * (C.MaxC - C.MinC) * (1.0 - 0.35 * Cloud);
+		const double Dh = (Alt - 1000.0) / 1000.0;
+		const double TMax = C.MaxC - C.LapseMaxKPerKm * Dh, TMin = std::min(C.MinC - C.LapseMinKPerKm * Dh, TMax - 2.0);   // the day cools faster with height than the night: the plains are the cold ones in winter
+		const double Mean = 0.5 * (TMax + TMin);
+		const double Amp = 0.5 * (TMax - TMin) * (1.0 - 0.35 * Cloud);
 		const double Night = Clamp01(-Shape);
 		const double Pool = 3.0 * Valley * (1.0 - Cloud) * Night;   // cold air drains into the valley floor on clear nights
 		return Clamp(Mean + Amp * Shape - 3.0 * Rain - Pool, -80.0, 60.0);
