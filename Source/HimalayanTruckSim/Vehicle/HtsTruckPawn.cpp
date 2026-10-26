@@ -30,6 +30,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Vehicle/HtsVehiclePhysicsSubsystem.h"
+#include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSpec.h"
@@ -38,6 +39,11 @@
 namespace
 {
 	constexpr float RadToDeg = 57.2957795f;
+	namespace Chase = HtsVeh::Chase;
+	namespace Views = HtsVeh::Views;
+	using HtsVeh::ViewCount;
+	using HtsVeh::DefaultView;
+	using HtsVeh::BlendWeight;
 	const TCHAR* DefaultVehicleId = TEXT("heavy_kraz250");
 }
 
@@ -101,9 +107,9 @@ AHtsTruckPawn::AHtsTruckPawn()
 	// cameras: a chase camera on a spring arm (follows the heading, not the pitch or roll of the body) and the driver's eye (Loc_CamEye of the rig report: 2.05 m ahead, 0.55 m left, 2.45 m up)
 	Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
 	Arm->SetupAttachment(Hull);
-	Arm->SetRelativeLocation(FVector(0.f, 0.f, 280.f));
-	Arm->SetRelativeRotation(FRotator(-11.f, 0.f, 0.f));
-	Arm->TargetArmLength = 1450.f;
+	Arm->SetRelativeLocation(FVector(0.f, 0.f, static_cast<float>(HtsVeh::Chase::PivotHeightM * 100.0)));
+	Arm->SetRelativeRotation(FRotator(-ChasePitchDeg, 0.f, 0.f));
+	Arm->TargetArmLength = static_cast<float>(HtsVeh::Chase::DistanceM * 100.0);
 	Arm->bDoCollisionTest = false;
 	Arm->bInheritPitch = false;
 	Arm->bInheritRoll = false;
@@ -114,7 +120,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 	Arm->CameraLagSpeed = 12.f;
 	ChaseCam = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCam"));
 	ChaseCam->SetupAttachment(Arm, USpringArmComponent::SocketName);
-	ChaseCam->FieldOfView = 72.f;
+	ChaseCam->FieldOfView = static_cast<float>(HtsVeh::Chase::FovDeg);
 	CockpitCam = CreateDefaultSubobject<UCameraComponent>(TEXT("CockpitCam"));
 	CockpitCam->SetupAttachment(Hull);
 	CockpitCam->SetRelativeLocation(FVector(205.f, -55.f, 245.f));
@@ -179,6 +185,19 @@ void AHtsTruckPawn::BeginPlay()
 				}
 				KeyScript.StableSort([](const FKeyEvent& A, const FKeyEvent& B) { return A.T < B.T; });
 				Root->TryGetStringField(TEXT("log"), LogFile);
+			}
+			const TArray<TSharedPtr<FJsonValue>>* CamRows = nullptr;
+			if (Root->TryGetArrayField(TEXT("cam_shots"), CamRows))
+			{
+				for (const TSharedPtr<FJsonValue>& R : *CamRows)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = R->AsArray();
+					if (A.Num() < 4) continue;
+					FCamShot C;
+					C.T = A[0]->AsNumber(); C.DistM = static_cast<float>(A[1]->AsNumber()); C.HeightM = static_cast<float>(A[2]->AsNumber()); C.PitchDeg = static_cast<float>(A[3]->AsNumber());
+					CamShots.Add(C);
+				}
+				CamShots.StableSort([](const FCamShot& A, const FCamShot& B) { return A.T < B.T; });
 			}
 			double StartSpeedArg = 0.0;
 			if (Root->TryGetNumberField(TEXT("start_speed"), StartSpeedArg)) StartSpeedMs = static_cast<float>(FMath::Clamp(StartSpeedArg, 0.0, 40.0));        // m/s along the heading, a hit test at 60 km/h = 16.7
@@ -396,11 +415,119 @@ bool AHtsTruckPawn::FindGround(FVector& OutCm) const
 	return true;
 }
 
-void AHtsTruckPawn::SetCamera(bool bCockpit)
+void AHtsTruckPawn::ApplyViewArm(int32 View)
 {
-	bCockpitView = bCockpit;
-	ChaseCam->SetActive(!bCockpit);
-	CockpitCam->SetActive(bCockpit);
+	// the spring arm serves the near chase (2), far chase (3) and orbit (6) views; the numbers come from the vehicle def, which defaults to Vehicle/Core/HtsVehView.h
+	FVector A(Chase::DistanceM, Chase::PivotHeightM, Chase::PitchDeg);       // arm length, pivot height, pitch down
+	float PivotX = 0.f, Fov = static_cast<float>(Chase::FovDeg);
+	if (View == 2)
+	{
+		if (LoadedDef) A = FVector(LoadedDef->ChaseDistance, LoadedDef->ChasePivotHeight, Chase::PitchDeg);
+	}
+	else if (View == 3)
+	{
+		A = LoadedDef ? LoadedDef->ChaseFarArm : FVector(Views::ChaseFar.DistanceM, Views::ChaseFar.PivotHeightM, Views::ChaseFar.PitchDeg);
+		Fov = static_cast<float>(Views::ChaseFar.FovDeg);
+	}
+	else if (View == 6)
+	{
+		A = LoadedDef ? LoadedDef->OrbitArm : FVector(Views::Orbit.DistanceM, Views::Orbit.PivotHeightM, Views::Orbit.PitchDeg);
+		PivotX = LoadedDef ? LoadedDef->OrbitPivotX : static_cast<float>(Views::Orbit.PivotX);
+		Fov = static_cast<float>(Views::Orbit.FovDeg);
+	}
+	else return;
+	Arm->SetRelativeLocation(FVector(PivotX * 100.f, 0.f, A.Y * 100.f));
+	Arm->TargetArmLength = static_cast<float>(A.X * 100.0);
+	ChasePitchDeg = static_cast<float>(A.Z);
+	ChaseCam->SetFieldOfView(Fov);
+}
+
+void AHtsTruckPawn::SetView(int32 View)
+{
+	View = View >= 1 && View <= ViewCount ? View : DefaultView;
+	if (View == ViewIndex) return;
+	ViewIndex = View;
+	bCockpitView = View == 1;
+	ViewAge = 0.f;
+	CineT = 0.f;
+	LookYaw = 0.f; LookPitch = 0.f; LookIdle = 99.f;
+	ApplyViewArm(View);
+	if (bHaveCamPose) { BlendFromLoc = LastCamLoc; BlendFromRot = LastCamRot; BlendFromFov = LastCamFov; ViewBlendT = 0.f; }      // a blend of 0.3 s from where the picture is now, not a cut
+}
+
+bool AHtsTruckPawn::ComputeViewPose(int32 View, FVector& OutLoc, FQuat& OutRot, float& OutFov) const
+{
+	if (!Hull || !ChaseCam || !CockpitCam) return false;
+	const FQuat LookQ(FRotator(LookPitch, FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend), 0.f));
+	switch (View)
+	{
+	case 1:
+		OutLoc = CockpitCam->GetComponentLocation(); OutRot = CockpitCam->GetComponentQuat(); OutFov = CockpitCam->FieldOfView;
+		return true;
+	case 2: case 3: case 6:
+		OutLoc = ChaseCam->GetComponentLocation(); OutRot = ChaseCam->GetComponentQuat(); OutFov = ChaseCam->FieldOfView;
+		return true;
+	case 4: case 5:
+	{
+		// a camera fixed to the body (vehicle space, m); the free look turns it in place
+		const FTransform T = Hull->GetComponentTransform();
+		FVector Pos = LoadedDef ? LoadedDef->FrontLowPos : FVector(Views::HoodPos.X, Views::HoodPos.Y, Views::HoodPos.Z);
+		FQuat Base = FQuat::Identity;
+		OutFov = static_cast<float>(Views::HoodFovDeg);
+		if (View == 5)
+		{
+			Pos = LoadedDef ? LoadedDef->SideViewPos : FVector(Views::SidePos.X, Views::SidePos.Y, Views::SidePos.Z);
+			const FVector Target = LoadedDef ? LoadedDef->SideViewTarget : FVector(Views::SideTarget.X, Views::SideTarget.Y, Views::SideTarget.Z);
+			Base = FRotationMatrix::MakeFromX(Target - Pos).ToQuat();
+			OutFov = static_cast<float>(Views::SideFovDeg);
+		}
+		OutLoc = T.TransformPosition(Pos * 100.0);
+		OutRot = T.GetRotation() * Base * LookQ;
+		return true;
+	}
+	case 7:
+	{
+		// a slow circle round the middle of the truck in its heading frame (no pitch or roll of the body), always looking at it
+		const FVector Target = LoadedDef ? LoadedDef->CinematicTarget : FVector(Views::CineTarget.X, Views::CineTarget.Y, Views::CineTarget.Z);
+		const float Radius = LoadedDef ? LoadedDef->CinematicRadius : static_cast<float>(Views::CineRadiusM);
+		const FQuat YawQ(FVector::UpVector, FMath::DegreesToRadians(GetActorRotation().Yaw));
+		const HtsVeh::Vec3 Off = HtsVeh::CinematicOffset(CineT);
+		const double Scale = Radius / Views::CineRadiusM;
+		const FVector Centre = GetActorLocation() + YawQ.RotateVector(Target * 100.0);
+		OutLoc = Centre + YawQ.RotateVector(FVector(Off.X * Scale, Off.Y * Scale, Off.Z) * 100.0);
+		OutRot = FRotationMatrix::MakeFromX(Centre - OutLoc).ToQuat();
+		OutFov = static_cast<float>(Views::CineFovDeg);
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+
+void AHtsTruckPawn::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);                      // the post process and the aspect settings of the active camera
+	if (GFrameCounter != LastCalcFrame)
+	{
+		LastCalcFrame = GFrameCounter;
+		if (ViewAge >= 0.f) ViewAge += DeltaTime;
+		ViewBlendT += DeltaTime;
+		if (ViewIndex == 7) CineT += DeltaTime;
+	}
+	FVector Loc; FQuat Rot; float Fov;
+	if (!ComputeViewPose(ViewIndex, Loc, Rot, Fov)) return;
+	if (ViewBlendT < Views::BlendS)
+	{
+		const float W = static_cast<float>(BlendWeight(ViewBlendT));
+		Loc = FMath::Lerp(BlendFromLoc, Loc, W);
+		Rot = FQuat::Slerp(BlendFromRot, Rot, W);
+		Fov = FMath::Lerp(BlendFromFov, Fov, W);
+	}
+	bHaveCamPose = true;
+	LastCamLoc = Loc; LastCamRot = Rot; LastCamFov = Fov;
+	OutResult.Location = Loc;
+	OutResult.Rotation = Rot.Rotator();
+	OutResult.FOV = Fov;
 }
 
 void AHtsTruckPawn::ResetUpright()
@@ -511,13 +638,15 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 		LookYaw = FMath::FInterpConstantTo(LookYaw, 0.f, Dt, 120.f);
 		LookPitch = FMath::FInterpConstantTo(LookPitch, 0.f, Dt, 90.f);
 	}
-	const float YawLimit = bCockpitView ? 110.f : 180.f;
+	const bool bOnArm = ViewIndex == 2 || ViewIndex == 3 || ViewIndex == 6;                              // the chase and orbit views turn about the truck; the cab, bumper and roadside cameras turn in place
+	const float YawLimit = bOnArm ? 180.f : 110.f;
 	LookYaw = FMath::Clamp(LookYaw, -YawLimit, YawLimit);
-	LookPitch = FMath::Clamp(LookPitch, bCockpitView ? -35.f : -45.f, bCockpitView ? 30.f : 25.f);
+	LookPitch = FMath::Clamp(LookPitch, bOnArm ? -45.f : -35.f, bOnArm ? 25.f : 30.f);
+	if (ViewIndex == 7) { LookYaw = 0.f; LookPitch = 0.f; }                                              // the cinematic view flies by itself
 	LookBackBlend = FMath::FInterpConstantTo(LookBackBlend, bBack ? 1.f : 0.f, Dt, 4.f);
 	const float Yaw = FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend);
-	if (bCockpitView) CockpitCam->SetRelativeRotation(FRotator(LookPitch + SwayPitch, Yaw, SwayRoll));          // the head rides with the cab
-	else Arm->SetRelativeRotation(FRotator(-11.f + LookPitch, Yaw, 0.f));
+	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(LookPitch + SwayPitch, Yaw, SwayRoll));          // the head rides with the cab
+	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + LookPitch, Yaw, 0.f));
 }
 
 void AHtsTruckPawn::ReadDriverInput(float Dt)
@@ -594,7 +723,8 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		if (RpmAfter > Spec->RedlineRpm * 1.02f) Audio->Fault();
 	}
 	Input.EngineBrakeLevel = ActionDown(PC, Action::ExhaustBrake) ? 2 : 0;
-	if (ActionPressed(PC, Action::CameraToggle)) SetCamera(!bCockpitView);
+	if (ActionPressed(PC, Action::CameraToggle)) SetView(HtsVeh::NextView(ViewIndex));                       // C / Y: the next of the seven views
+	for (int32 i = 0; i < ViewCount; ++i) if (ActionPressed(PC, static_cast<Action>(static_cast<int32>(Action::View1) + i))) SetView(i + 1);      // 1 .. 7: that view
 	if (ActionPressed(PC, Action::ResetUpright)) ResetUpright();
 	UpdateLook(PC, Dt);
 }
@@ -891,6 +1021,17 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 		LastKeyLog = KeyTime;
 		LogKeyState(TEXT("tick"));
 	}
+	// pictures at the "shots" times (also in a key test), and the camera variants of "cam_shots"
+	if (NextShot < ShotTimes.Num() && KeyTime >= ShotTimes[NextShot]) { ++NextShot; TakeShot(TEXT("SHOT")); }
+	if (NextCamShot < CamShots.Num() && KeyTime >= CamShots[NextCamShot].T)
+	{
+		const FCamShot& C = CamShots[NextCamShot++];
+		ChasePitchDeg = C.PitchDeg;
+		Arm->SetRelativeLocation(FVector(0.f, 0.f, C.HeightM * 100.f));
+		Arm->TargetArmLength = C.DistM * 100.f;
+		CamShotDue = KeyTime + 1.0;
+	}
+	if (CamShotDue >= 0.0 && KeyTime >= CamShotDue) { CamShotDue = -1.0; TakeShot(TEXT("CAMSHOT")); }
 }
 
 void AHtsTruckPawn::UpdateTestObstacles(float Dt)
@@ -983,8 +1124,8 @@ void AHtsTruckPawn::LogKeyState(const TCHAR* Tag)
 {
 	if (LogFile.IsEmpty()) return;
 	const TCHAR* Eng = Engine.Ignition() ? TEXT("running") : (Engine.Starter() ? TEXT("cranking") : TEXT("off"));
-	const FString Line = FString::Printf(TEXT("KEYSTATE t %.2f [%s] engine %s paused %d auto %d gear %d rpm %.0f speed %.1f throttle %.2f brake %.2f steer %.2f parking %d reverse %d exhaust %d lock %d cockpit %d lookyaw %.0f back %.2f pad %d swayroll %.2f swaypitch %.2f bodyroll %.2f bodypitch %.2f wheelY %.1f ax %.2f ay %.2f"),
-		KeyTime, Tag, Eng, bPaused ? 1 : 0, Input.bAutomatic ? 1 : 0, LastOutput.Gear, LastOutput.EngineRpm, LastOutput.SpeedMs, Input.Throttle, Input.Brake, Input.Steer, Input.bParkingBrake ? 1 : 0, bReverseMode ? 1 : 0, Input.EngineBrakeLevel, Input.bDiffLock ? 1 : 0, bCockpitView ? 1 : 0, LookYaw, LookBackBlend, bUsingPad ? 1 : 0, SwayRoll, SwayPitch, GetActorRotation().Roll, GetActorRotation().Pitch, SteeringWheelRimY(), LastOutput.AccelLocal.X, LastOutput.AccelLocal.Y);
+	const FString Line = FString::Printf(TEXT("KEYSTATE t %.2f [%s] engine %s paused %d auto %d gear %d rpm %.0f speed %.1f throttle %.2f brake %.2f steer %.2f parking %d reverse %d exhaust %d lock %d cockpit %d lookyaw %.0f back %.2f pad %d swayroll %.2f swaypitch %.2f bodyroll %.2f bodypitch %.2f wheelY %.1f ax %.2f ay %.2f view %d"),
+		KeyTime, Tag, Eng, bPaused ? 1 : 0, Input.bAutomatic ? 1 : 0, LastOutput.Gear, LastOutput.EngineRpm, LastOutput.SpeedMs, Input.Throttle, Input.Brake, Input.Steer, Input.bParkingBrake ? 1 : 0, bReverseMode ? 1 : 0, Input.EngineBrakeLevel, Input.bDiffLock ? 1 : 0, bCockpitView ? 1 : 0, LookYaw, LookBackBlend, bUsingPad ? 1 : 0, SwayRoll, SwayPitch, GetActorRotation().Roll, GetActorRotation().Pitch, SteeringWheelRimY(), LastOutput.AccelLocal.X, LastOutput.AccelLocal.Y, ViewIndex);
 	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 #endif

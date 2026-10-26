@@ -21,9 +21,16 @@ One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehC
 | differential locks (they also come in by themselves on wheelspin) | L (hold) | RB (hold) |
 | horn (each press the next of three) | H | A |
 | engine start / stop (the engine is off when the level starts; the starter cranks 1.5 s) | E | D-pad left |
-| camera: chase / driver's eye | C | Y |
+| camera: next view (wraps round) | C | Y |
 | look back | B (hold) | R3 (hold) |
 | look around in the cab, orbit in the chase view (it swings back by itself after 3 s) | mouse | right stick |
+| camera view 1: driver's eye | 1 | - |
+| camera view 2: chase, near (the default) | 2 | - |
+| camera view 3: chase, far and high | 3 | - |
+| camera view 4: front bumper, low and wide | 4 | - |
+| camera view 5: roadside, left of the cab at the wheels | 5 | - |
+| camera view 6: orbit round the truck (mouse, swings back after 3 s) | 6 | - |
+| camera view 7: cinematic fly-by, no HUD | 7 | - |
 | stand the truck upright on the spot | Backspace | B |
 | world map | M | View |
 | pause menu (P in the editor, where Esc ends the play session) | Esc / P | Menu |
@@ -34,6 +41,14 @@ One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehC
 | hazard lights (signal only for now) | V | - |
 | wipers (parked) | N | - |
 Paused: Esc / P / Menu resume; R / X restart the level; Q / B quit to the world map (or end the game); 
+
+## What changed on 2026-10-26 (playtest: the HUD and the camera)
+
+- **The truck starts with the engine off and the parking brake on, and now says so.** Big prompts in the upper middle of the screen: "ENGINE OFF - press E" (gamepad: "press D-pad left"), "STARTING ..." while the starter turns, "HANDBRAKE ON - press Space" (gamepad: X). They go when the engine runs and the brake is off. The keys named come from the control table. Logic: `Vehicle/Core/HtsVehView.h` (`MakePrompt`), tests `Tests/VehicleCore/Test_HudView.cpp`.
+- **Key help at the bottom of the HUD:** one line (`HelpCompact`: W throttle, S brake, A / D steer, Space handbrake, E engine, T gearbox, H horn, C camera, Esc pause) in light text on a dark strip, bigger than before; the full table is above. The speed / gear / rpm line is unchanged and has a dark panel behind it now.
+- **Chase camera default (view 2): 16 m behind the pivot, pivot 1.3 m, arm 6 degrees down** (was 14.5 m, 2.8 m, 11 degrees = a camera 5.6 m up looking at the top of the tarp; now about 3 m up). The whole truck and its rear tyres are in the picture. The numbers are in `HtsVeh::Chase` and are the defaults of `UHtsVehicleDef` (`ChaseDistance`, `ChasePivotHeight`); a test pins that the whole truck is in frame and the rear tyres are not hidden by the bed.
+- **Seven camera views (ETS2 style):** keys 1 .. 7 (1 driver's eye, 2 chase near, 3 chase far and high, 4 low in front of the bumper, 5 roadside left of the cab at the front tyre, 6 orbit round the middle of the truck, 7 cinematic fly-by without HUD); C / gamepad Y = next view, 7 wraps to 1. A change blends over 0.3 s (`CalcCamera` of the pawn), a label "view 3 / 7   chase far" shows for 2 s, look back (B) and the free look work in views 1 to 6 (the cinematic view flies by itself). Per-vehicle numbers: group Camera of the vehicle def (`ChaseFarArm`, `OrbitArm`, `OrbitPivotX`, `FrontLowPos`, `SideViewPos`, `SideViewTarget`, `CinematicTarget`, `CinematicRadius`), defaults in `HtsVeh::Views`. Tests: `Test_Views.cpp`. In view 4 look back looks at the cab from in front of it (nothing else to see there).
+- **Test hooks (not in a shipping build):** `"shots"` now also works in a key test (seconds after the ground is ready); `"cam_shots": [[seconds, arm m, pivot m, pitch deg], ...]` sets the near chase camera to each row and saves a picture 1 s later; the `KEYSTATE` line ends with `view N`. `scratch/make_keytest.sh` uses the number keys 1 and 2 for the cab and the chase view (C is "next view" now).
 
 ## What changed on 2026-10-24 (the producer played it: hit = fly, no truck feel, bad gear sound, E for the engine)
 

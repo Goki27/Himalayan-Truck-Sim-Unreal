@@ -13,6 +13,7 @@
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehFeel.h"
 #include "Vehicle/Core/HtsVehSignals.h"
+#include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/Core/HtsVehWind.h"
 #include "HtsTruckPawn.generated.h"
 
@@ -139,6 +140,10 @@ public:
 	bool IsWaitingForGround() const { return !bGroundReady; }
 	bool IsPaused() const { return bPaused; }
 	bool IsUsingGamepad() const { return bUsingPad; }
+	/** The numbered camera view (1 .. 7, HtsVeh::ViewCount) and the seconds since it last changed (negative = never): the HUD shows a label for 2 s and hides itself in the cinematic view. */
+	int32 GetViewIndex() const { return ViewIndex; }
+	float GetViewAge() const { return ViewAge; }
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 	bool IsEngineRunning() const { return Engine.Ignition(); }
 	bool IsEngineCranking() const { return Engine.Starter(); }
 
@@ -199,7 +204,16 @@ private:
 	void BuildPilot();
 	void RunTestScript(float Dt);
 	void UpdateWheels();
-	void SetCamera(bool bCockpit);
+	void SetView(int32 View);                                   // blends in over HtsVeh::Views::BlendS from wherever the camera is now
+	void ApplyViewArm(int32 View);                              // the spring arm of the chase views 2, 3 and 6
+	bool ComputeViewPose(int32 View, FVector& OutLoc, FQuat& OutRot, float& OutFov) const;
+	int32 ViewIndex = HtsVeh::DefaultView;
+	float ViewAge = -1.f, ViewBlendT = 99.f, CineT = 0.f;
+	bool bHaveCamPose = false;
+	FVector LastCamLoc = FVector::ZeroVector, BlendFromLoc = FVector::ZeroVector;
+	FQuat LastCamRot = FQuat::Identity, BlendFromRot = FQuat::Identity;
+	float LastCamFov = 72.f, BlendFromFov = 72.f;
+	uint64 LastCalcFrame = 0;
 	void LogTest(const TCHAR* Tag);
 
 	TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe> Sim;
@@ -209,6 +223,7 @@ private:
 	static constexpr int32 NumActions = static_cast<int32>(HtsVeh::Action::Count);
 	TArray<FKey> ActionKeys[NumActions];
 	FKey ActionPad[NumActions];
+	float ChasePitchDeg = static_cast<float>(HtsVeh::Chase::PitchDeg);      // the chase arm points this far down
 	float LookYaw = 0.f, LookPitch = 0.f, LookIdle = 99.f, LookBackBlend = 0.f;   // free look: degrees, seconds since the last look input, 0..1 while the look-back key is held
 	bool bPaused = false;
 	bool bUsingPad = false;
@@ -236,6 +251,11 @@ private:
 	double KeyTime = 0.0, LastKeyLog = -1.0;
 	FString LastKeyName;
 	bool bConventionLogged = false;
+	// camera test ("cam_shots": [[seconds, arm length m, pivot height m, pitch degrees], ...] with "keys"): the chase camera is set to each row, and one second later (the arm lags) a picture is saved
+	struct FCamShot { double T = 0.0; float DistM = 0.f, HeightM = 0.f, PitchDeg = 0.f; };
+	TArray<FCamShot> CamShots;
+	int32 NextCamShot = 0;
+	double CamShotDue = -1.0;
 	void RunKeyScript(float RealDt);
 	void LogKeyState(const TCHAR* Tag);
 

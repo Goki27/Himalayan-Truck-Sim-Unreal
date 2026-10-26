@@ -13,7 +13,7 @@ namespace HtsVeh
 	enum class Action : int
 	{
 		Throttle, Brake, SteerLeft, SteerRight, ParkingBrake, ReverseToggle, GearboxMode, ShiftUp, ShiftDown, ExhaustBrake, DiffLock, Horn, Ignition,
-		CameraToggle, LookBack, Look,
+		CameraToggle, LookBack, Look, View1, View2, View3, View4, View5, View6, View7,
 		ResetUpright, WorldMap, Pause,
 		Headlights, HighBeam, IndicatorLeft, IndicatorRight, Hazards, Wipers,                // parked: they need model parts and emissive materials; the keys are reserved
 		PauseResume, PauseRestart, PauseQuit,                                                // only while the game is paused
@@ -48,9 +48,16 @@ namespace HtsVeh
 			{ Action::DiffLock,      "drive",    "L", nullptr, "Gamepad_RightShoulder", "L (hold)", "RB (hold)", "differential locks (they also come in by themselves on wheelspin)" },
 			{ Action::Horn,          "drive",    "H", nullptr, "Gamepad_FaceButton_Bottom", "H", "A", "horn (each press the next of three)" },
 			{ Action::Ignition,      "drive",    "E", nullptr, "Gamepad_DPad_Left", "E", "D-pad left", "engine start / stop (the engine is off when the level starts; the starter cranks 1.5 s)" },
-			{ Action::CameraToggle,  "view",     "C", nullptr, "Gamepad_FaceButton_Top", "C", "Y", "camera: chase / driver's eye" },
+			{ Action::CameraToggle,  "view",     "C", nullptr, "Gamepad_FaceButton_Top", "C", "Y", "camera: next view (wraps round)" },
 			{ Action::LookBack,      "view",     "B", nullptr, "Gamepad_RightThumbstick", "B (hold)", "R3 (hold)", "look back" },
 			{ Action::Look,          "view",     nullptr, nullptr, "Gamepad_RightX", "mouse", "right stick", "look around in the cab, orbit in the chase view (it swings back by itself after 3 s)" },
+			{ Action::View1,         "view",     "One", nullptr, nullptr, "1", "", "camera view 1: driver's eye" },
+			{ Action::View2,         "view",     "Two", nullptr, nullptr, "2", "", "camera view 2: chase, near (the default)" },
+			{ Action::View3,         "view",     "Three", nullptr, nullptr, "3", "", "camera view 3: chase, far and high" },
+			{ Action::View4,         "view",     "Four", nullptr, nullptr, "4", "", "camera view 4: front bumper, low and wide" },
+			{ Action::View5,         "view",     "Five", nullptr, nullptr, "5", "", "camera view 5: roadside, left of the cab at the wheels" },
+			{ Action::View6,         "view",     "Six", nullptr, nullptr, "6", "", "camera view 6: orbit round the truck (mouse, swings back after 3 s)" },
+			{ Action::View7,         "view",     "Seven", nullptr, nullptr, "7", "", "camera view 7: cinematic fly-by, no HUD" },
 			{ Action::ResetUpright,  "system",   "BackSpace", nullptr, "Gamepad_FaceButton_Right", "Backspace", "B", "stand the truck upright on the spot" },
 			{ Action::WorldMap,      "system",   "M", nullptr, "Gamepad_Special_Left", "M", "View", "world map" },
 			{ Action::Pause,         "system",   "Escape", "P", "Gamepad_Special_Right", "Esc / P", "Menu", "pause menu (P in the editor, where Esc ends the play session)" },

@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Vehicle/Core/HtsVehView.h"
 #include "HtsVehicleDef.generated.h"
 
 class UStaticMesh;
@@ -120,10 +121,35 @@ public:
 	FVector CameraHood = FVector(2.6f, 0.f, 3.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "Chase camera: pivot height over the ground."))
-	float ChasePivotHeight = 2.8f;
+	float ChasePivotHeight = static_cast<float>(HtsVeh::Chase::PivotHeightM);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "Chase camera: distance behind the pivot."))
-	float ChaseDistance = 14.5f;
+	float ChaseDistance = static_cast<float>(HtsVeh::Chase::DistanceM);
+
+	// the numbered views 3 .. 7 (keys 1 .. 7; 1 = CameraEye, 2 = the chase camera above). Defaults of Vehicle/Core/HtsVehView.h; per vehicle they can be set in the data asset (vehicle space, m).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (ToolTip = "View 3, chase far: arm length, pivot height, pitch down (degrees)."))
+	FVector ChaseFarArm = FVector(HtsVeh::Views::ChaseFar.DistanceM, HtsVeh::Views::ChaseFar.PivotHeightM, HtsVeh::Views::ChaseFar.PitchDeg);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (ToolTip = "View 6, orbit: arm length, pivot height, pitch down (degrees)."))
+	FVector OrbitArm = FVector(HtsVeh::Views::Orbit.DistanceM, HtsVeh::Views::Orbit.PivotHeightM, HtsVeh::Views::Orbit.PitchDeg);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "View 6, orbit: pivot position along the truck (the middle of the truck)."))
+	float OrbitPivotX = static_cast<float>(HtsVeh::Views::Orbit.PivotX);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "View 4: low front camera, in front of the bumper."))
+	FVector FrontLowPos = FVector(HtsVeh::Views::HoodPos.X, HtsVeh::Views::HoodPos.Y, HtsVeh::Views::HoodPos.Z);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "View 5: roadside camera left of the cab."))
+	FVector SideViewPos = FVector(HtsVeh::Views::SidePos.X, HtsVeh::Views::SidePos.Y, HtsVeh::Views::SidePos.Z);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "View 5: the point it looks at (the front left tyre)."))
+	FVector SideViewTarget = FVector(HtsVeh::Views::SideTarget.X, HtsVeh::Views::SideTarget.Y, HtsVeh::Views::SideTarget.Z);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "View 7, cinematic: the point it circles (the middle of the truck)."))
+	FVector CinematicTarget = FVector(HtsVeh::Views::CineTarget.X, HtsVeh::Views::CineTarget.Y, HtsVeh::Views::CineTarget.Z);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (Units = "m", ToolTip = "View 7, cinematic: radius of the circle."))
+	float CinematicRadius = static_cast<float>(HtsVeh::Views::CineRadiusM);
 
 	// ---------------------------------------------------------------- facts for the catalogue and the traffic side
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Facts", meta = (Units = "m", ToolTip = "Length, width, height of the model (X, Y, Z of vehicle space)."))
