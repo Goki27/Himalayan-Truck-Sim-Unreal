@@ -210,3 +210,87 @@ HTS_TEST(Debug_BuildRoutes)
 	std::fclose(YF);
 	std::printf("yards written to %s\n", YardsPath.c_str());
 }
+
+/** A tool: cuts the fly-over paths of the main menu (700 m of road ahead of each start area of the world map) from the road network into Data/Ui/menu_paths.json. Run: run_tests.bat --filter Debug_BuildMenuPaths --set build_menu_paths=1 [--set graph=<road_graph.json>] [--set out=<menu_paths.json>] */
+HTS_TEST(Debug_BuildMenuPaths)
+{
+	if (HtsTest::Setting("build_menu_paths") != "1") return;
+	const std::string GraphPath = HtsTest::Setting("graph", ProjectFile("Data/Generated/uttarakhand/road_graph.json"));
+	const std::string OutPath = HtsTest::Setting("out", ProjectFile("Data/Ui/menu_paths.json"));
+	std::string GraphText, Err;
+	if (!ReadWholeFile(GraphPath, GraphText)) { HTS_FAIL("cannot read " + GraphPath); return; }
+	RoadGraph G;
+	if (!LoadRoadGraph(GraphText, G, Err)) { HTS_FAIL("road graph: " + Err); return; }
+	GraphText.clear(); GraphText.shrink_to_fit();
+	HtsWorld::Json Map;
+	if (!HtsWorld::ParseJson(MustReadProjectFile("Data/World/world_map.json"), Map, Err)) { HTS_FAIL("world map: " + Err); return; }
+	const HtsWorld::Json* Areas = Map.Find("start_areas");
+	if (!Areas || !Areas->IsArray()) { HTS_FAIL("the world map has no start areas"); return; }
+	HtsWorld::JsonWriter W;
+	W.BeginObject().Key("version").Int(1).Key("unit").Str("game metres").Key("source").Str("road_graph.json, 700 m of road ahead of each start area").Key("paths").BeginArray();
+	for (const HtsWorld::Json& A : Areas->Items)
+	{
+		const std::string Id = A.StringOr("id");
+		const double X = A.NumberOr("x", 0.0), Y = A.NumberOr("y", 0.0), Yaw = A.NumberOr("yaw", 0.0) * 3.14159265358979 / 180.0;
+		const Snap S = SnapToRoad(G, X, Y, 80.0);
+		if (!S.IsValid()) { HTS_FAIL("no road near the start area " + Id); continue; }
+		const RoadGraph::Road& R = G.Roads[static_cast<size_t>(S.Road)];
+		const int K = S.Station, N = static_cast<int>(R.X.size());
+		const auto Walk = [&](int Dir0)
+		{
+			// along the road and on through the junctions: at each end the road that continues straightest is taken
+			std::vector<std::array<double, 3>> Out;
+			double Run = 0.0;
+			int Road = S.Road, Dir = Dir0, I = K;
+			for (int Hops = 0; Hops < 12 && Run <= 720.0; ++Hops)
+			{
+				const RoadGraph::Road& Cur = G.Roads[static_cast<size_t>(Road)];
+				const int Count = static_cast<int>(Cur.X.size());
+				for (; I >= 0 && I < Count && Run <= 720.0; I += Dir)
+				{
+					const bool bFirst = Out.empty();
+					if (!bFirst) Run += std::hypot(Cur.X[static_cast<size_t>(I)] - Out.back()[0], Cur.Y[static_cast<size_t>(I)] - Out.back()[1]);
+					Out.push_back({ Cur.X[static_cast<size_t>(I)], Cur.Y[static_cast<size_t>(I)], Cur.Z[static_cast<size_t>(I)] });
+				}
+				if (Run > 720.0 || Out.size() < 2) break;
+				const int J = Dir > 0 ? Cur.ToJ : Cur.FromJ;
+				if (J < 0) break;
+				const double Hx = Out.back()[0] - Out[Out.size() - 2][0], Hy = Out.back()[1] - Out[Out.size() - 2][1];
+				int Best = -1, BestDir = 1;
+				double BestDot = 0.5;   // within 60 degrees of straight on
+				for (size_t Q = 0; Q < G.Roads.size(); ++Q)
+				{
+					if (static_cast<int>(Q) == Road) continue;
+					const RoadGraph::Road& O = G.Roads[Q];
+					for (const int Start : { 0, 1 })
+					{
+						if ((Start == 0 ? O.FromJ : O.ToJ) != J || O.X.size() < 2) continue;
+						const size_t A = Start == 0 ? 0 : O.X.size() - 1, B = Start == 0 ? 1 : O.X.size() - 2;
+						const double Ox = O.X[B] - O.X[A], Oy = O.Y[B] - O.Y[A];
+						const double Dot = (Hx * Ox + Hy * Oy) / std::max(1e-9, std::hypot(Hx, Hy) * std::hypot(Ox, Oy));
+						if (Dot > BestDot) { BestDot = Dot; Best = static_cast<int>(Q); BestDir = Start == 0 ? 1 : -1; }
+					}
+				}
+				if (Best < 0) break;
+				Road = Best; Dir = BestDir;
+				I = BestDir > 0 ? 1 : static_cast<int>(G.Roads[static_cast<size_t>(Best)].X.size()) - 2;   // the junction point itself is the last point already
+			}
+			return std::make_pair(Out, Run);
+		};
+		const int I0 = std::max(0, K - 1), I1 = std::min(N - 1, K + 1);
+		const double Tx = R.X[static_cast<size_t>(I1)] - R.X[static_cast<size_t>(I0)], Ty = R.Y[static_cast<size_t>(I1)] - R.Y[static_cast<size_t>(I0)];
+		const int Prefer = (Tx * std::cos(Yaw) + Ty * std::sin(Yaw)) >= 0.0 ? 1 : -1;   // the direction the start area faces
+		auto Chosen = Walk(Prefer);
+		if (Chosen.second < 450.0) { auto Other = Walk(-Prefer); if (Other.second > Chosen.second) Chosen = Other; }
+		std::printf("  %-10s road %d station %d of %d: %zu points, %.0f m %s\n", Id.c_str(), S.Road, K, N, Chosen.first.size(), Chosen.second, Chosen.second < 300.0 ? "TOO SHORT" : "");
+		W.BeginObject().Key("id").Str(Id).Key("points").BeginArray();
+		for (const auto& P : Chosen.first) W.BeginArray().Num(std::round(P[0] * 10.0) / 10.0).Num(std::round(P[1] * 10.0) / 10.0).Num(std::round(P[2] * 10.0) / 10.0).EndArray();
+		W.EndArray().EndObject();
+	}
+	W.EndArray().EndObject();
+	std::FILE* F = std::fopen(OutPath.c_str(), "wb");
+	if (!F) { HTS_FAIL("cannot write " + OutPath); return; }
+	std::fwrite(W.Output().data(), 1, W.Output().size(), F);
+	std::fclose(F);
+	std::printf("written to %s\n", OutPath.c_str());
+}
