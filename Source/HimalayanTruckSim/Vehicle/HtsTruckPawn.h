@@ -13,6 +13,7 @@
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehFeel.h"
 #include "Vehicle/Core/HtsVehSignals.h"
+#include "Vehicle/Core/HtsVehAlerts.h"
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/Core/HtsVehWind.h"
 #include "HtsTruckPawn.generated.h"
@@ -26,6 +27,9 @@ class UCameraComponent;
 class UHtsVehicleSpec;
 class UHtsVehicleDef;
 class UHtsVehicleAudio;
+
+/** A warning of the cab the audio side may sound (HtsVeh::Air::BuzzerEvent while the air is low): the event name and whether it starts or stops. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHtsDriverAlertSignature, FName, EventName, bool, bOn);
 
 UCLASS()
 class HIMALAYANTRUCKSIM_API AHtsTruckPawn : public APawn
@@ -143,6 +147,13 @@ public:
 	/** The numbered camera view (1 .. 7, HtsVeh::ViewCount) and the seconds since it last changed (negative = never): the HUD shows a label for 2 s and hides itself in the cinematic view. */
 	int32 GetViewIndex() const { return ViewIndex; }
 	float GetViewAge() const { return ViewAge; }
+	/** The air-brake warnings (LOW AIR, SPRING BRAKES ON) of the HUD and the pressure they were decided from. */
+	const HtsVeh::AirAlert::Out& GetAirAlert() const { return AirAlertOut; }
+	float GetAirBar() const { return LastOutput.AirBar; }
+
+	/** Broadcast when a warning that has a sound starts or stops (the buzzer of low air); the audio session binds it, no sound file is played yet. */
+	UPROPERTY(BlueprintAssignable, Category = "Alerts")
+	FHtsDriverAlertSignature OnDriverAlert;
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 	bool IsEngineRunning() const { return Engine.Ignition(); }
 	bool IsEngineCranking() const { return Engine.Starter(); }
@@ -206,6 +217,9 @@ private:
 	void UpdateWheels();
 	void SetView(int32 View);                                   // blends in over HtsVeh::Views::BlendS from wherever the camera is now
 	void ApplyViewArm(int32 View);                              // the spring arm of the chase views 2, 3 and 6
+	void UpdateAirAlert(float Dt);                              // LOW AIR / SPRING BRAKES ON from the tank pressure, the buzzer event
+	HtsVeh::AirAlert AirAlertState;
+	HtsVeh::AirAlert::Out AirAlertOut;
 	bool ComputeViewPose(int32 View, FVector& OutLoc, FQuat& OutRot, float& OutFov) const;
 	int32 ViewIndex = HtsVeh::DefaultView;
 	float ViewAge = -1.f, ViewBlendT = 99.f, CineT = 0.f;

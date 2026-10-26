@@ -772,6 +772,17 @@ void AHtsTruckPawn::ToggleEngine()
 	Engine.Toggle();                                        // E: off -> cranking; E while cranking does nothing; running -> off
 }
 
+void AHtsTruckPawn::UpdateAirAlert(float Dt)
+{
+	if (LastOutput.Steps <= 0) return;                               // the sim has not stepped yet: its pressure is not a reading
+	AirAlertOut = AirAlertState.Update(LastOutput.AirBar, Dt);
+	if (AirAlertOut.BuzzerEdge != 0)
+	{
+		UE_LOG(LogTemp, Log, TEXT("HtsTruck: LOW AIR buzzer %s at %.2f bar"), AirAlertOut.BuzzerEdge > 0 ? TEXT("on") : TEXT("off"), LastOutput.AirBar);
+		OnDriverAlert.Broadcast(FName(HtsVeh::Air::BuzzerEvent), AirAlertOut.BuzzerEdge > 0);
+	}
+}
+
 void AHtsTruckPawn::UpdateEngine(float Dt)
 {
 	Engine.Update(Dt);
@@ -1133,8 +1144,8 @@ void AHtsTruckPawn::LogKeyState(const TCHAR* Tag)
 {
 	if (LogFile.IsEmpty()) return;
 	const TCHAR* Eng = Engine.Ignition() ? TEXT("running") : (Engine.Starter() ? TEXT("cranking") : TEXT("off"));
-	const FString Line = FString::Printf(TEXT("KEYSTATE t %.2f [%s] engine %s paused %d auto %d gear %d rpm %.0f speed %.1f throttle %.2f brake %.2f steer %.2f parking %d reverse %d exhaust %d lock %d cockpit %d lookyaw %.0f back %.2f pad %d swayroll %.2f swaypitch %.2f bodyroll %.2f bodypitch %.2f wheelY %.1f ax %.2f ay %.2f view %d"),
-		KeyTime, Tag, Eng, bPaused ? 1 : 0, Input.bAutomatic ? 1 : 0, LastOutput.Gear, LastOutput.EngineRpm, LastOutput.SpeedMs, Input.Throttle, Input.Brake, Input.Steer, Input.bParkingBrake ? 1 : 0, bReverseMode ? 1 : 0, Input.EngineBrakeLevel, Input.bDiffLock ? 1 : 0, bCockpitView ? 1 : 0, LookYaw, LookBackBlend, bUsingPad ? 1 : 0, SwayRoll, SwayPitch, GetActorRotation().Roll, GetActorRotation().Pitch, SteeringWheelRimY(), LastOutput.AccelLocal.X, LastOutput.AccelLocal.Y, ViewIndex);
+	const FString Line = FString::Printf(TEXT("KEYSTATE t %.2f [%s] engine %s paused %d auto %d gear %d rpm %.0f speed %.1f throttle %.2f brake %.2f steer %.2f parking %d reverse %d exhaust %d lock %d cockpit %d lookyaw %.0f back %.2f pad %d swayroll %.2f swaypitch %.2f bodyroll %.2f bodypitch %.2f wheelY %.1f ax %.2f ay %.2f view %d air %.2f"),
+		KeyTime, Tag, Eng, bPaused ? 1 : 0, Input.bAutomatic ? 1 : 0, LastOutput.Gear, LastOutput.EngineRpm, LastOutput.SpeedMs, Input.Throttle, Input.Brake, Input.Steer, Input.bParkingBrake ? 1 : 0, bReverseMode ? 1 : 0, Input.EngineBrakeLevel, Input.bDiffLock ? 1 : 0, bCockpitView ? 1 : 0, LookYaw, LookBackBlend, bUsingPad ? 1 : 0, SwayRoll, SwayPitch, GetActorRotation().Roll, GetActorRotation().Pitch, SteeringWheelRimY(), LastOutput.AccelLocal.X, LastOutput.AccelLocal.Y, ViewIndex, LastOutput.AirBar);
 	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 #endif
@@ -1214,6 +1225,7 @@ void AHtsTruckPawn::Tick(float Dt)
 	else if (bScript) RunTestScript(Dt);
 	else ReadDriverInput(Dt);
 	UpdateEngine(Dt);
+	UpdateAirAlert(Dt);
 	Sim->PushInput(Input);
 	UpdateTrailer();
 	Hull->WakeRigidBody();                        // a body that rests on its springs falls asleep, and a sleeping body is not stepped by the sim

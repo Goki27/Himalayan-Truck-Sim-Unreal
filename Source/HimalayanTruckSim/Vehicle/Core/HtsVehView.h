@@ -11,10 +11,20 @@ namespace HtsVeh
 {
 	enum class EngineView { Off, Cranking, Running };
 
+	namespace Prompt
+	{
+		// keys of the UI string table (Data/Ui/strings.json); the English texts below are the fallback
+		constexpr const char* EngineOffKey = "hud.engine_off";         // "ENGINE OFF - press {0}"
+		constexpr const char* StartingKey = "hud.starting";            // "STARTING ..."
+		constexpr const char* HandbrakeKey = "hud.handbrake_on";       // "HANDBRAKE ON - press {0}"
+	}
+
 	struct DrivePrompt
 	{
-		std::string Engine;       // "" when nothing is to be said
+		std::string Engine;       // "" when nothing is to be said (English text)
 		std::string Brake;
+		std::string EngineKey, EngineArg;     // the same message as a UI string key and its {0} (the key label of the table)
+		std::string BrakeKey, BrakeArg;
 		bool Any() const { return !Engine.empty() || !Brake.empty(); }
 	};
 
@@ -34,9 +44,19 @@ namespace HtsVeh
 		DrivePrompt P;
 		const Binding* Ign = Find(Action::Ignition);
 		const Binding* Park = Find(Action::ParkingBrake);
-		if (Engine == EngineView::Off && Ign) P.Engine = "ENGINE OFF - press " + FirstLabel(bPad ? Ign->PadLabel : Ign->KeyLabel);
-		else if (Engine == EngineView::Cranking) P.Engine = "STARTING ...";
-		if (bParkingBrake && Park) P.Brake = "HANDBRAKE ON - press " + FirstLabel(bPad ? Park->PadLabel : Park->KeyLabel);
+		if (Engine == EngineView::Off && Ign)
+		{
+			P.EngineKey = Prompt::EngineOffKey;
+			P.EngineArg = FirstLabel(bPad ? Ign->PadLabel : Ign->KeyLabel);
+			P.Engine = "ENGINE OFF - press " + P.EngineArg;
+		}
+		else if (Engine == EngineView::Cranking) { P.EngineKey = Prompt::StartingKey; P.Engine = "STARTING ..."; }
+		if (bParkingBrake && Park)
+		{
+			P.BrakeKey = Prompt::HandbrakeKey;
+			P.BrakeArg = FirstLabel(bPad ? Park->PadLabel : Park->KeyLabel);
+			P.Brake = "HANDBRAKE ON - press " + P.BrakeArg;
+		}
 		return P;
 	}
 

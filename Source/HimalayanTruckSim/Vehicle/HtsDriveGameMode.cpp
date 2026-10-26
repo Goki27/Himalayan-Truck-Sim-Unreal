@@ -2,6 +2,7 @@
 
 #include "CollisionQueryParams.h"
 #include "Dom/JsonObject.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -10,6 +11,12 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "UI/HtsUiStyle.h"
+#include "UI/HtsUiSubsystem.h"
+#include "Vehicle/Core/HtsVehAlerts.h"
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/HtsTruckPawn.h"
@@ -117,19 +124,75 @@ void AHtsDriveHUD::DrawHUD()
 	DrawText(Line1, FLinearColor::White, X, Y, Font, 1.6f);
 	DrawText(Line2, FLinearColor(1.f, 0.85f, 0.4f), X, Y + 44.f, Font, 1.0f);
 
+	// texts through the UI string table (English + Hindi): a key the table has is drawn with the UI fonts when the language is Hindi (the canvas font has no Devanagari), anything else is the English text of the core
+	const UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this);
+	const bool bHindi = Ui && Ui->IsReady() && Ui->GetLanguage() == HtsUi::Lang::Hi;
+	struct FShown { FString Text; bool bSlate = false; };
+	auto Shown = [&](const std::string& Key, const std::string& Arg, const std::string& English) -> FShown
+	{
+		if (Ui && Ui->IsReady() && !Key.empty() && Ui->GetStrings().Has(Key))
+		{
+			TArray<FString> Args;
+			if (!Arg.empty()) Args.Add(bHindi ? Ui->Digits(UTF8_TO_TCHAR(Arg.c_str())) : FString(UTF8_TO_TCHAR(Arg.c_str())));
+			return FShown{ Ui->TF(Key.c_str(), Args), bHindi };
+		}
+		return FShown{ UTF8_TO_TCHAR(English.c_str()), false };
+	};
+	auto SlateFont = [](float Scale) { return HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, FMath::Max(10, FMath::RoundToInt(18.f * Scale))); };
+	auto Measure = [&](const FShown& S, float Scale, float& W, float& H)
+	{
+		if (S.bSlate && FSlateApplication::IsInitialized())
+		{
+			const FVector2f V = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(S.Text, SlateFont(Scale));
+			W = V.X; H = V.Y;
+		}
+		else GetTextSize(S.Text, W, H, Font, Scale);
+	};
+	auto Put = [&](const FShown& S, const FLinearColor& C, float PX, float PY, float Scale)
+	{
+		if (S.bSlate)
+		{
+			FCanvasTextItem Item(FVector2D(PX, PY), FText::FromString(S.Text), SlateFont(Scale), C);
+			Canvas->DrawItem(Item);
+		}
+		else DrawText(S.Text, C, PX, PY, Font, Scale);
+	};
+
+	// the air-brake warnings right of the speed panel: LOW AIR (amber, flashing slowly, with the pressure) and SPRING BRAKES ON (red, steady)
+	{
+		float W2 = 0.f, H2 = 0.f;
+		GetTextSize(Line2, W2, H2, Font, 1.0f);
+		const float AX = X - 16.f + FMath::Max(W2, 460.f) * 1.08f + 32.f + 24.f;
+		float AY = Y - 10.f;
+		for (const HtsVeh::Alert& A : HtsVeh::AirLines(Truck->GetAirAlert(), Truck->GetAirBar()))
+		{
+			const FShown S = Shown(A.Key, A.Args.empty() ? std::string() : A.Args[0], A.English);
+			float TW = 0.f, TH = 0.f;
+			Measure(S, 1.5f, TW, TH);
+			const bool bRed = A.Kind == HtsVeh::AlertKind::Red;
+			const bool bOn = !A.bFlashes || Truck->GetAirAlert().bFlashOn;
+			const FLinearColor Base = bRed ? FLinearColor(1.f, 0.18f, 0.15f) : FLinearColor(1.f, 0.72f, 0.1f);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), AX, AY, TW * 1.08f + 32.f, TH + 16.f);
+			if (bOn) DrawRect(Base, AX, AY, 6.f, TH + 16.f);                                  // a coloured edge that flashes with the text
+			Put(S, bOn ? Base : FLinearColor(Base.R, Base.G, Base.B, 0.18f), AX + 18.f, AY + 8.f, 1.5f);
+			AY += TH + 24.f;
+		}
+	}
+
 	// the engine is off and the parking brake is on when the level starts: say so, big, in the upper middle of the screen, until the driver has dealt with it
 	const HtsVeh::EngineView EngineState = Truck->IsEngineRunning() ? HtsVeh::EngineView::Running : (Truck->IsEngineCranking() ? HtsVeh::EngineView::Cranking : HtsVeh::EngineView::Off);
 	const HtsVeh::DrivePrompt Prompt = HtsVeh::MakePrompt(EngineState, Truck->IsParkingBrakeOn(), Truck->IsUsingGamepad());
 	float PromptY = Canvas->SizeY * 0.20f;
-	for (const std::string* Msg : { &Prompt.Engine, &Prompt.Brake })
+	for (int32 Row = 0; Row < 2; ++Row)
 	{
-		if (Msg->empty()) continue;
-		const FString Text = UTF8_TO_TCHAR(Msg->c_str());
+		const std::string& English = Row == 0 ? Prompt.Engine : Prompt.Brake;
+		if (English.empty()) continue;
+		const FShown Text = Shown(Row == 0 ? Prompt.EngineKey : Prompt.BrakeKey, Row == 0 ? Prompt.EngineArg : Prompt.BrakeArg, English);
 		float TW = 0.f, TH = 0.f;
-		GetTextSize(Text, TW, TH, Font, 2.4f);
+		Measure(Text, 2.4f, TW, TH);
 		const float PX = (Canvas->SizeX - TW) * 0.5f;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.65f), PX - 40.f, PromptY - 8.f, TW * 1.08f + 80.f, TH + 16.f);       // the measured width is a little short of the drawn one
-		DrawText(Text, FLinearColor(1.f, 0.85f, 0.2f), PX, PromptY, Font, 2.4f);
+		Put(Text, FLinearColor(1.f, 0.85f, 0.2f), PX, PromptY, 2.4f);
 		PromptY += TH + 28.f;
 	}
 
