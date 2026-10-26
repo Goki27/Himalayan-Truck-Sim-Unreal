@@ -97,6 +97,8 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	World = MoveTemp(NewWorld);
 	Planner = MoveTemp(NewPlanner);
 	Locator = MoveTemp(NewLocator);
+	MotionTracks.Empty(); // a new world: its vehicles are new
+	SimCarry = 0.0;
 	bHasPlayerBody = false;
 	PlayerHintRoad = -1;
 	LastStepMs_ = 0.0;
@@ -284,8 +286,38 @@ std::function<bool(const Hts::Vec2&)> UHtsTrafficSubsystem::MakeStartupExclusion
 void UHtsTrafficSubsystem::StepSimulation(double Dt)
 {
 	if (bPaused || !World.IsValid() || !Planner.IsValid()) return;
+	if (!(Dt >= 0.0)) Dt = 0.0;
 
+	// the world at its own fixed pace (as GTA and ETS2 traffic do), as many steps as this frame's time holds; a hitch longer than three
+	// steps is dropped, not replayed in one frame
+	SimCarry = FMath::Min(SimCarry + FMath::Min(Dt, 0.25), 3.0 * SimStepS + 1e-9);
+	StepsLastFrame_ = 0;
 	const double Start = FPlatformTime::Seconds();
+	while (SimCarry >= SimStepS - 1e-9)
+	{
+		SimCarry = FMath::Max(0.0, SimCarry - SimStepS);
+		++StepsLastFrame_;
+		StepWorldOnce(SimStepS);
+	}
+	PhaseMs[0] = (FPlatformTime::Seconds() - Start) * 1000.0; // 0 on a frame between steps: the per-frame average is the real cost
+	if (StepsLastFrame_ > 0) LastStepMs_ = PhaseMs[0] / StepsLastFrame_;
+
+	// every frame: the near vehicles drawn between the last two steps, their bodies, their lamps; the far ones only move with the steps
+	// (shortcut: mid/far instances at 20 Hz, beyond TierAActorRadius a step of under a metre is not seen; upgrade if a long view shows it)
+	double T = FPlatformTime::Seconds();
+	const auto Lap = [&](int32 Phase) { const double Now = FPlatformTime::Seconds(); PhaseMs[Phase] = (Now - T) * 1000.0; T = Now; };
+	SyncTierAActors(static_cast<float>(Dt));
+	Lap(1);
+	UpdateBodies(static_cast<float>(Dt));
+	Lap(2);
+	UpdateSignals(static_cast<float>(Dt));
+	Lap(3);
+	if (StepsLastFrame_ > 0) SyncMidFarInstances();
+	Lap(4);
+}
+
+void UHtsTrafficSubsystem::StepWorldOnce(double Dt)
+{
 	// the live observer (editor: the viewport camera; the game: the player), so the planner spawns/despawns around wherever
 	// the tester actually is, not just once at a fixed point (the bug the producer hit — see ObserverPos's own comment).
 	const std::vector<SpawnObserver> Observers{ SpawnObserver{ Vec2(ObserverPos.X, ObserverPos.Y), Vec2(0.0, 0.0) } };
@@ -315,18 +347,41 @@ void UHtsTrafficSubsystem::StepSimulation(double Dt)
 	}
 	UpdatePlayerBody(); // before the step: every driver reads the truck where it is now
 	World->Step(Dt);
-	LastStepMs_ = (FPlatformTime::Seconds() - Start) * 1000.0;
-	PhaseMs[0] = LastStepMs_;
-	double T = FPlatformTime::Seconds();
-	const auto Lap = [&](int32 Phase) { const double Now = FPlatformTime::Seconds(); PhaseMs[Phase] = (Now - T) * 1000.0; T = Now; };
-	SyncTierAActors(static_cast<float>(Dt));
-	Lap(1);
-	UpdateBodies(static_cast<float>(Dt));
-	Lap(2);
-	UpdateSignals(static_cast<float>(Dt));
-	Lap(3);
-	SyncMidFarInstances();
-	Lap(4);
+	for (const DriverEvent& E : World->Events) QueueSignal(E.What, E.AgentId); // the core keeps this step's events only: read once per step
+	SampleMotion();
+}
+
+void UHtsTrafficSubsystem::SampleMotion()
+{
+	// the near vehicles' brain samples for the motion layer (a little beyond tier A, so a vehicle coming into it already has two)
+	TSet<int32> Seen;
+	const int32 Count = World->VehicleCount();
+	const double Reach = TierAActorRadius + 50.0;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const WorldVehicle& V = World->VehicleAt(I);
+		const VehiclePose Pose = World->PoseOf(V);
+		if (FVector2D::Distance(FVector2D(Pose.Position.X, Pose.Position.Y), ObserverPos) > Reach || V.Brain.Type == nullptr) continue;
+		Seen.Add(V.Brain.Id);
+		FMotionTrack& T = MotionTracks.FindOrAdd(V.Brain.Id);
+		if (!T.bHasClass)
+		{
+			T.Class = MotionClassOf(*V.Brain.Type);
+			T.bHasClass = true;
+		}
+		// the drawn model's own axles (its catalogue hubs) from the first sample on, so nothing moves when its actor appears; the brain's
+		// figures for a vehicle no model draws
+		if (!T.bHasAxles)
+		{
+			if (const FHtsCataloguePart* Part = PartForCategory(V.Brain.Type->Category, V.Brain.Id)) AHtsTrafficPartVehicleActor::MotionAxlesOf(Part->HubsM, Part->Rig, T.FrontAheadM, T.WheelbaseM);
+			T.bHasAxles = true;
+		}
+		T.Prev = T.Cur;
+		T.Cur = SampleOf(*World, V, T.FrontAheadM, T.WheelbaseM);
+		if (!T.Prev.bValid) T.Prev = OneStepBefore(T.Cur, SimStepS); // a first sample: drawn moving at once
+		LinkSamples(T.Prev, T.Cur);
+	}
+	for (auto It = MotionTracks.CreateIterator(); It; ++It) if (!Seen.Contains(It.Key())) It.RemoveCurrent();
 }
 
 void UHtsTrafficSubsystem::UpdatePlayerBody()
@@ -535,6 +590,8 @@ void UHtsTrafficSubsystem::ClearVehicles()
 
 	if (MidFarActor) MidFarActor->ClearAllInstances();
 	MidFarInstances.Empty();
+	MotionTracks.Empty(); // vehicle ids start again with the new world below
+	SimCarry = 0.0;
 
 	if (!World.IsValid() || !Net.IsValid()) return;
 	World = MakeUnique<TrafficWorld>();
@@ -559,6 +616,18 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 
 		const VehicleCategory Category = V.Brain.Type != nullptr ? V.Brain.Type->Category : VehicleCategory::Hatchback;
 		const FVector LocationCm(Pose.Position.X * 100.0, Pose.Position.Y * 100.0, Pose.Position.Z * 100.0);
+		// what to show: the motion layer between the brain's last two steps (one step late), else the brain's own pose (a vehicle that has
+		// no samples yet: its first frame)
+		FMotionTrack* Track = MotionTracks.Find(V.Brain.Id);
+		Hts::ShownPose Shown;
+		Hts::BrainSample Sample;
+		const bool bShown = Track && Track->Cur.bValid;
+		if (bShown)
+		{
+			Sample = Hts::Interpolate(Track->Prev, Track->Cur, World->Now() - SimStepS + SimCarry);
+			const double L = Track->WheelbaseM > 0.0 ? Track->WheelbaseM : 1.2 * V.Brain.HalfLen();
+			Shown = Hts::MotionStep(Sample, L, Track->Class, static_cast<unsigned>(V.Brain.Id), Dt, Track->State);
+		}
 
 		if (const FHtsCataloguePart* Part = PartForCategory(Category, V.Brain.Id))
 		{
@@ -578,7 +647,8 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 				TierAPartActors.Add(V.Brain.Id, Actor);
 				UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: part-mesh actor (%s) spawned for vehicle %d at (%.0f, %.0f), %d tier-A actors now"), *Part->Id, V.Brain.Id, Pose.Position.X, Pose.Position.Y, TierAActorCount());
 			}
-			Actor->DriveTo(LocationCm, static_cast<float>(Pose.Heading), static_cast<float>(Pose.Speed), Dt);
+			if (bShown) Actor->DriveShown(Shown, Sample.FrontTarget.Z, static_cast<float>(Sample.Speed), Dt);
+			else Actor->DriveTo(LocationCm, static_cast<float>(Pose.Heading), static_cast<float>(Pose.Speed), Dt);
 		}
 		else
 		{
@@ -593,7 +663,8 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 				TierAActors.Add(V.Brain.Id, Actor);
 				UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: pack-mesh actor spawned for vehicle %d at (%.0f, %.0f), %d tier-A actors now"), V.Brain.Id, Pose.Position.X, Pose.Position.Y, TierAActorCount());
 			}
-			Actor->DriveTo(LocationCm, static_cast<float>(Pose.Heading), static_cast<float>(Pose.Speed), Dt);
+			if (bShown) Actor->DriveTo(FVector(Shown.Centre.X * 100.0, Shown.Centre.Y * 100.0, Sample.FrontTarget.Z * 100.0), static_cast<float>(Shown.Yaw), static_cast<float>(Sample.Speed), Dt);
+			else Actor->DriveTo(LocationCm, static_cast<float>(Pose.Heading), static_cast<float>(Pose.Speed), Dt);
 		}
 	}
 
@@ -1009,8 +1080,7 @@ void UHtsTrafficSubsystem::QueueSignal(DriverEvent::Kind Kind, int32 VehicleId)
 void UHtsTrafficSubsystem::UpdateSignals(float Dt)
 {
 	if (!World.IsValid()) return;
-	SignalClock += Dt;
-	for (const DriverEvent& E : World->Events) QueueSignal(E.What, E.AgentId); // the core keeps the last step's events only
+	SignalClock += Dt; // the core's events are queued once per step (StepWorldOnce)
 
 	// the horn taps
 	for (int32 I = HornPlays.Num() - 1; I >= 0; --I)

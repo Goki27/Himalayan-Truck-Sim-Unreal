@@ -89,6 +89,8 @@ namespace Hts
 		S.Accel = B.LastA;
 		S.Time = Time;
 		S.Road = B.RoadId;
+		S.Dir = B.Dir;
+		S.LeftD = -static_cast<double>(B.Dir) * B.D;
 		S.bCruising = (B.State == DriverState::Cruise || B.State == DriverState::Follow) && B.Indicator == 0; // the brain sets its indicator for any sideways move of more than half a metre
 		S.bValid = true;
 		return S;
@@ -111,8 +113,8 @@ namespace Hts
 				int K = -1;
 				if (X > Left)
 				{
-					if (RoadId < N.GraphRoadCount()) K = Hop == 0 ? V.Connector : -1;                       // the connector the brain picked at the end of its road
-					else if (RoadId - N.GraphRoadCount() < N.ConnectorCount()) K = RoadId - N.GraphRoadCount(); // on a path: its own connector
+					if (N.IsConnectorRoad(RoadId)) K = N.ConnectorOfRoad(RoadId); // on a path: its own connector
+					else K = Hop == 0 ? V.Connector : -1;                             // the connector the brain picked at the end of its road
 				}
 				if (X <= Left || K < 0 || K >= N.ConnectorCount())
 				{
@@ -123,16 +125,21 @@ namespace Hts
 					return;
 				}
 				X -= Left;
+				// the hand-overs exactly as TrafficWorld makes them: onto the path with the deviation from the lane centre (at most 1.2 m), off it
+				// onto the next road's lane centre plus that deviation
 				const NetConnector& C = N.Connector(K);
-				if (RoadId < N.GraphRoadCount())
+				if (!N.IsConnectorRoad(RoadId))
 				{
-					RoadId = C.PathRoadId; S = 0.0; Dir = 1; D = 0.0;        // the path is the lane through the junction
+					const double End = Dir > 0 ? R.Length() : 0.0;
+					D = Clamp(Dir * (D - N.LaneCoreD(RoadId, Dir, C.FromLane, End)), -1.2, 1.2);
+					RoadId = C.PathRoadId; S = 0.0; Dir = 1;
 				}
 				else
 				{
-					RoadId = C.ToRoad; Dir = C.ToEnd == 0 ? 1 : -1;
-					S = Dir > 0 ? 0.0 : N.RoadOf(RoadId).Length();
-					D = N.LaneCoreD(RoadId, Dir, C.ToLane, S);
+					const int ToDir = C.ToEnd == 0 ? 1 : -1;
+					const double ToS = ToDir > 0 ? 0.0 : N.RoadOf(C.ToRoad).Length();
+					D = N.LaneCoreD(C.ToRoad, ToDir, C.ToLane, ToS) + ToDir * Clamp(D, -1.2, 1.2);
+					RoadId = C.ToRoad; S = ToS; Dir = ToDir;
 				}
 			}
 			const Road& R = N.RoadOf(RoadId);
@@ -142,30 +149,45 @@ namespace Hts
 		}
 	}
 
-	BrainSample SampleOf(const TrafficWorld& W, const WorldVehicle& V)
+	BrainSample SampleOf(const TrafficWorld& W, const WorldVehicle& V, double FrontAxleAhead, double Wheelbase)
 	{
 		const Driver& B = V.Brain;
 		BrainSample S = SampleOf(W.Net().RoadOf(B.RoadId), B, W.Now());
-		const double Front = 0.6 * B.HalfLen(), Half = SmoothingFor(B.V, 1.2 * B.HalfLen()) * 0.5;
-		Vec2 Sum, P, Dir;
+		const double Front = IsFinite(FrontAxleAhead) && FrontAxleAhead > 0.0 && FrontAxleAhead < 30.0 ? FrontAxleAhead : 0.6 * B.HalfLen();
+		const double L = IsFinite(Wheelbase) && Wheelbase > 0.3 && Wheelbase < 30.0 ? Wheelbase : 1.2 * B.HalfLen();
+		const double Half = SmoothingFor(B.V, L) * 0.5;
+		Vec2 Sum, SumDir, P, Dir;
 		double Curv = 0.0;
 		for (const double T : Taps)
 		{
 			AlongRoute(W, V, Front + Half * T, P, Dir, Curv);
 			Sum = Sum + P;
+			SumDir = SumDir + Dir;
 		}
-		AlongRoute(W, V, Front, P, S.Tangent, S.Curvature);
+		AlongRoute(W, V, Front, P, Dir, S.Curvature);
 		S.FrontTarget = Vec3(Sum.X / 5.0, Sum.Y / 5.0, S.FrontTarget.Z);
+		S.Tangent = SumDir.LengthSq() > 1e-9 ? SumDir.Normalized() : Dir; // the smoothed line's own direction (the target moves along it)
 		return S;
 	}
 
 	void LinkSamples(const BrainSample& Previous, BrainSample& Next)
 	{
+		// from the brain's own sideways place (on the same road and way): the chord between two samples on a bend points half the turn off
+		// the line, which read as a sideways move made a car on a bend wobble
 		const double Dt = Next.Time - Previous.Time;
-		const Vec2 Move = Next.FrontTarget.XY() - Previous.FrontTarget.XY();
-		const double Raw = Previous.bValid && Dt > 1e-6 && Move.Length() < 5.0 ? Move.Dot(Next.Tangent.Normalized().Right() * -1.0) / Dt : 0.0;
+		const double Raw = Previous.bValid && Dt > 1e-6 && Next.Road == Previous.Road && Next.Dir == Previous.Dir ? (Next.LeftD - Previous.LeftD) / Dt : 0.0;
 		// half the new rate, half the last: the brain's line moves sideways in millimetre steps, the curve should not show each one
 		Next.LateralRate = IsFinite(Raw) ? 0.5 * Raw + 0.5 * (Previous.bValid ? Previous.LateralRate : Raw) : 0.0;
+	}
+
+	BrainSample OneStepBefore(const BrainSample& First, double Dt)
+	{
+		BrainSample S = First;
+		const Vec2 T = First.Tangent.Normalized();
+		const Vec2 Back = (T * First.Speed + T.Right() * -First.LateralRate) * (IsFinite(Dt) ? Dt : 0.0);
+		S.FrontTarget = Vec3(First.FrontTarget.X - Back.X, First.FrontTarget.Y - Back.Y, First.FrontTarget.Z);
+		S.Time = First.Time - Dt;
+		return S;
 	}
 
 	BrainSample Interpolate(const BrainSample& A, const BrainSample& B, double T)
@@ -178,9 +200,12 @@ namespace Hts
 		// cubic Hermite with the speeds as tangents: the target moves smoothly through the samples, at their speed (no 20 Hz steps)
 		const double U = (T - A.Time) / Span, U2 = U * U, U3 = U2 * U;
 		const double H00 = 2.0 * U3 - 3.0 * U2 + 1.0, H10 = U3 - 2.0 * U2 + U, H01 = -2.0 * U3 + 3.0 * U2, H11 = U3 - U2;
-		// each end's velocity: along the line at its speed, and sideways at its own rate (the same value in the span before and after it)
-		const auto Vel = [](const BrainSample& X) { const Vec2 T = X.Tangent.Normalized(); return T * X.Speed + T.Right() * -X.LateralRate; };
-		const Vec2 M0 = Vel(A) * Span, M1 = Vel(B) * Span;
+		// each end's direction: along the line, and sideways at its own rate (the same in the span before and after it); its length the
+		// span's own chord, so the target moves at an even pace through the span (the brain's s runs at the lane's own pace on a bend: speed x
+		// tick is not the distance, and a mismatch made the target surge and slow within every tick)
+		const double Chord = (P1 - P0).Length();
+		const auto Way = [](const BrainSample& X) { const Vec2 T = X.Tangent.Normalized(), V = T * X.Speed + T.Right() * -X.LateralRate; return V.LengthSq() > 1e-8 ? V.Normalized() : T; };
+		const Vec2 M0 = Way(A) * Chord, M1 = Way(B) * Chord;
 		BrainSample S = U < 0.5 ? A : B;
 		const Vec2 P = P0 * H00 + M0 * H10 + P1 * H01 + M1 * H11;
 		S.FrontTarget = Vec3(P.X, P.Y, Lerp(A.FrontTarget.Z, B.FrontTarget.Z, U));
@@ -244,7 +269,21 @@ namespace Hts
 		if (std::fabs(S.Speed) < 0.05) St.Hold = St.Front - Line;
 		else St.Hold = St.Hold.Length() > 1e-6 ? St.Hold.Normalized() * Max(0.0, St.Hold.Length() - Min(0.5 * std::fabs(S.Speed), 0.33) * H) : Vec2();
 		if (St.Hold.Length() > 3.0) St.Hold = Vec2(); // a respawn-sized gap is no creep: never held
-		const Vec2 NewFront = Line + St.Hold;
+		// the front axle goes the way the brain drives (along the line at its speed, sideways at its own rate), give or take 0.6 m/s (a centimetre a frame): a
+		// jump of the line beyond that (the brain picked its route late, re-planned) is no motion. It is kept and made up at half a metre a second
+		St.Fix = St.Fix.Length() > 1e-6 ? St.Fix.Normalized() * Max(0.0, St.Fix.Length() - 0.5 * H) : Vec2();
+		Vec2 NewFront = Line + St.Hold + St.Fix;
+		const Vec2 Step = NewFront - St.Front;
+		const Vec2 Expected = (PathDir * S.Speed + Left * S.LateralRate) * H;
+		const Vec2 Dev = Step - Expected;
+		const double Lim = 0.6 * H;
+		if (Dev.Length() > Lim)
+		{
+			const Vec2 Excess = Dev - Dev.Normalized() * Lim;
+			St.Fix = St.Fix - Excess;
+			NewFront = NewFront - Excess;
+		}
+		if (St.Fix.Length() > 3.0) St.Fix = St.Fix.Normalized() * 3.0; // never more than a few metres behind the brain
 
 		// ---- the rear axle after it without sliding sideways: it moves only along the body (u metres) and keeps the wheelbase, so
 		// |front' - (rear + u h)| = L: u = L + dF.h - sqrt(L^2 - (dF.n)^2). The same for driving forwards or backwards

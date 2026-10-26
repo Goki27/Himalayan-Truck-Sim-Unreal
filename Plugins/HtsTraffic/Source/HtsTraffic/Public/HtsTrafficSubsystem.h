@@ -65,8 +65,12 @@ public:
 	bool LoadGraph(const FString& Path, FString& OutError);
 	bool IsLoaded() const { return World.IsValid(); }
 
-	/** Advances the simulation by Dt seconds (no-op when paused or not loaded); records the step's wall-clock cost in LastStepMs(). Called every tick automatically; exposed so a test can also step it by hand. */
+	/** Advances the simulation by Dt seconds of frame time (no-op when paused or not loaded): the world in fixed 50 ms steps (as many as
+	 *  the time holds, at most three: a longer hitch is dropped, not replayed), the near vehicles drawn every call. Records the last
+	 *  step's wall-clock cost in LastStepMs(). Called every tick automatically; exposed so a test can also step it by hand (Dt 0.05 = one step). */
 	void StepSimulation(double Dt);
+	/** How many fixed steps the last StepSimulation call made (0 on a frame between steps). */
+	int32 StepsLastFrame() const { return StepsLastFrame_; }
 
 	void SetQuality(Hts::QualityLevel Level);
 	Hts::QualityLevel GetQuality() const { return Quality; }
@@ -290,6 +294,26 @@ private:
 	bool bPaused = true;
 	double LastStepMs_ = 0.0;
 	FVector2D ObserverPos = FVector2D::ZeroVector;
+
+	/** The world steps at a fixed pace, SimStepS (20 Hz, the brain's own rate); every frame draws the near vehicles between its last two
+	 *  steps through the motion layer (Hts::MotionStep), one step late. SimCarry: the frame time not stepped yet. */
+	static constexpr double SimStepS = 0.05;
+	double SimCarry = 0.0;
+	int32 StepsLastFrame_ = 0;
+	/** One near vehicle as the motion layer draws it: the brain's last two samples and what is shown. */
+	struct FMotionTrack
+	{
+		Hts::BrainSample Prev, Cur;
+		Hts::MotionState State;
+		Hts::MotionClass Class;
+		bool bHasClass = false;
+		double FrontAheadM = -1.0, WheelbaseM = -1.0; // the drawn model's own axles (-1: the brain's figures)
+		bool bHasAxles = false;
+	};
+	TMap<int32, FMotionTrack> MotionTracks;
+	/** One fixed step of the world (the planner, the player's body, the core, its events), then the near vehicles' samples. */
+	void StepWorldOnce(double Dt);
+	void SampleMotion();
 
 	/** Set by OnWorldBeginPlay when the game auto-starts traffic; switches StepSimulation to the real-game spawn rule
 	 *  (150 m RingInner/PrefillInner, the view-cone IsVisible check, the first-10-seconds forward exclusion) instead of the

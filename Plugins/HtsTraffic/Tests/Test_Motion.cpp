@@ -77,6 +77,8 @@ namespace
 		MotionState M;
 		ShownPose Last;
 		bool bHasLast = false;
+		Vec2 LastMove;                  // the centre's move the frame before (for the second difference)
+		bool bHasMove = false;
 		double Age = 0.0, StandFor = 0.0;
 		const VehicleType* Type = nullptr;
 		MotionClass Class;
@@ -89,6 +91,9 @@ namespace
 		std::vector<double> OffLine;                 // metres between the shown front axle and the brain's (what the other drivers see)
 		std::vector<double> TowardsCentre;           // metres the shown front is to the RIGHT of the brain's (towards the centre line, left-hand traffic)
 		int Frames = 0, Teleports = 0, OverLock = 0, Creeping = 0, Vehicles = 0;
+		int Jerks = 0;                               // frames whose second difference of the centre is over 2 cm (a smooth body's is millimetres)
+		double WorstJerk = 0.0;
+		std::string FirstJerk;
 		double WorstTeleport = 0.0, WorstCreep = 0.0, WorstOffLine = 0.0;
 		std::string FirstTeleport;
 	};
@@ -126,7 +131,7 @@ namespace
 			}
 			T.Prev = T.Cur;
 			T.Cur = SampleOf(W, V);
-			if (!T.Prev.bValid) T.Prev = T.Cur;
+			if (!T.Prev.bValid) T.Prev = OneStepBefore(T.Cur, SimDt);
 			LinkSamples(T.Prev, T.Cur);
 			T.StandFor = std::fabs(B.V) < 0.01 ? T.StandFor + SimDt : 0.0;
 			for (const auto& [Tr, Rdt] : Frames)
@@ -142,6 +147,14 @@ namespace
 					Out.WorstOffLine = std::max(Out.WorstOffLine, Off);
 					Out.TowardsCentre.push_back((P.FrontAxle - Now.FrontTarget.XY()).Dot(Now.Tangent.Right()));
 					const Vec2 Move = P.Centre.XY() - T.Last.Centre.XY();
+					if (T.bHasMove && Rdt > 0.004)
+					{
+						const double Second = (Move * (1.0 / Rdt) - T.LastMove).Length() * RenderDt * RenderDt * 60.0; // as at 60 Hz
+						if (Second > 0.02 && ++Out.Jerks == 1) Out.FirstJerk = T.Type->Name + " id " + Show(B.Id) + " at t " + Show(Tr) + ": " + Show(Second * 100.0) + " cm";
+						Out.WorstJerk = std::max(Out.WorstJerk, Second);
+					}
+					T.LastMove = Move * (1.0 / Rdt);
+					T.bHasMove = Rdt > 0.004;
 					const Vec2 RearMove = P.RearAxle - T.Last.RearAxle; // the rear axle never slides sideways (the middle of a turning car does, a little)
 					const double Expect = std::fabs(P.Speed) * Rdt;
 					const double Jump = Move.Length() - Expect;
@@ -221,6 +234,7 @@ namespace
 		// 0.8 m/s2 above what the brain drives keeps every car inside the 2-4 m/s2 comfortable band (comfort 2.4-2.6 + 0.8)
 	HTS_CHECK_MSG(Lat99 < 0.8, What + ": lateral acceleration p99 " + Show(Lat99) + " m/s2 over the driver's own comfort value");
 		HTS_CHECK_MSG(M.Teleports == 0, What + ": " + Show(M.Teleports) + " teleport frames, first: " + M.FirstTeleport);
+		HTS_CHECK_MSG(M.Jerks == 0, What + ": " + Show(M.Jerks) + " frames with a jolt (second difference over 2 cm at 60 Hz), first: " + M.FirstJerk);
 		HTS_CHECK_MSG(M.Creeping == 0, What + ": " + Show(M.Creeping) + " frames creeping at standstill, worst " + Show(M.WorstCreep) + " m/s");
 		// what the player sees is where the other drivers think the vehicle is: the wander and the bend lines are a few tenths of a metre,
 		// and nothing ever drifts off by more than the glide's first metre and a bit
@@ -277,7 +291,7 @@ namespace
 			if (V == nullptr) break;
 			Prev = Cur;
 			Cur = SampleOf(R.W, *V);
-			if (!Prev.bValid) Prev = Cur;
+			if (!Prev.bValid) Prev = OneStepBefore(Cur, SimDt);
 			LinkSamples(Prev, Cur);
 			if (Samples) Samples->push_back(Cur);
 			for (int K = 1; K <= 3; ++K) Out.push_back(MotionStep(Interpolate(Prev, Cur, R.W.Now() - SimDt + K * RenderDt), L, C, static_cast<unsigned>(Id), RenderDt, M));
@@ -340,7 +354,7 @@ HTS_TEST(Motion_ACarChangingLanesPointsWhereItGoes)
 		MaxD = std::max(MaxD, std::fabs(V->Brain.D - R.W.Find(Slow)->Brain.D));
 		Prev = Cur;
 		Cur = SampleOf(R.W, *V);
-		if (!Prev.bValid) Prev = Cur;
+		if (!Prev.bValid) Prev = OneStepBefore(Cur, SimDt);
 		LinkSamples(Prev, Cur);
 		for (int K = 1; K <= 3; ++K)
 		{
@@ -516,4 +530,62 @@ HTS_TEST(Motion_ReversingRoundABendNeverSlidesSideways)
 	}
 	HTS_CHECK_MSG(WorstOff < 0.05, "the front axle left the brain's line by " + Show(WorstOff) + " m while reversing");
 	HTS_CHECK_MSG(WorstCrab < 1.0, "the rear slid sideways while reversing: " + Show(WorstCrab) + " deg");
+}
+
+HTS_TEST(Motion_TheSampleUsesTheDrawnModelsOwnAxles)
+{
+	// the engine draws a catalogue model whose front axle is where its hubs are, not at 0.6 half lengths: the sample takes that offset
+	// (and the model's wheelbase for the smoothing); without them it keeps the brain's own figures
+	WorldRig R(HillRoad());
+	const int Id = R.W.Spawn(0, 1, 40.0, R.Type("Hatchback"), R.Pers("Normal"), 0.0);
+	HTS_REQUIRE(Id > 0);
+	R.W.Step(SimDt);
+	const WorldVehicle* V = R.W.Find(Id);
+	HTS_REQUIRE(V != nullptr);
+	const Vec3 Centre = R.Net.RoadOf(0).Pos(V->Brain.S, V->Brain.D);
+	const BrainSample Own = SampleOf(R.W, *V);
+	const BrainSample Model = SampleOf(R.W, *V, 1.35, 2.45);
+	HTS_CHECK_NEAR(Own.FrontTarget.X - Centre.X, 0.6 * V->Brain.HalfLen(), 0.02);
+	HTS_CHECK_NEAR(Model.FrontTarget.X - Centre.X, 1.35, 0.02);
+	HTS_CHECK_NEAR(Model.FrontTarget.Y, Centre.Y, 0.02);
+	const BrainSample Broken = SampleOf(R.W, *V, NoValue, -3.0); // nonsense from a broken model: the brain's figures
+	HTS_CHECK_NEAR(Broken.FrontTarget.X - Centre.X, 0.6 * V->Brain.HalfLen(), 0.02);
+}
+
+HTS_TEST(Motion_ALateRoutePickIsNoJolt)
+{
+	// regression (editor test, 2026-10-27, vehicle 320): the brain picked its connector 5 m before the road's end, and the line ahead of
+	// it moved 0.55 m sideways between two ticks. No vehicle drives that in a frame: the shown car must never jolt (second difference
+	// over 2 cm), and it is back on the line within 1.5 s
+	MotionState M;
+	const MotionClass C;
+	BrainSample Prev, Cur;
+	Vec2 LastMove;
+	double WorstSecond = 0.0, OffAfter = 0.0;
+	ShownPose Last;
+	for (int Tick = 0; Tick < 100; ++Tick)
+	{
+		const double T = Tick * SimDt;
+		Prev = Cur;
+		Cur = BrainSample();
+		Cur.bValid = true;
+		Cur.Tangent = Vec2(1.0, 0.0);
+		Cur.Speed = 6.0;
+		Cur.Time = T;
+		Cur.FrontTarget = Vec3(6.0 * T, Tick >= 40 ? 0.55 : 0.0, 0.0);
+		if (!Prev.bValid) Prev = OneStepBefore(Cur, SimDt);
+		LinkSamples(Prev, Cur);
+		for (int K = 1; K <= 3; ++K)
+		{
+			const BrainSample S = Interpolate(Prev, Cur, T - SimDt + K * RenderDt);
+			const ShownPose P = MotionStep(S, 2.5, C, 1u, RenderDt, M);
+			const Vec2 Move = P.FrontAxle - Last.FrontAxle;
+			if (Tick > 2) WorstSecond = std::max(WorstSecond, (Move - LastMove).Length());
+			if (Tick > 70) OffAfter = std::max(OffAfter, (P.FrontAxle - S.FrontTarget.XY()).Length());
+			LastMove = Move;
+			Last = P;
+		}
+	}
+	HTS_CHECK_MSG(WorstSecond < 0.02, "a jolt of " + Show(WorstSecond * 100.0) + " cm in a frame");
+	HTS_CHECK_MSG(OffAfter < 0.05, "still " + Show(OffAfter) + " m off the line 1.5 s after the jump");
 }

@@ -1232,3 +1232,82 @@ bool FHtsTrafficEveryKindTest::RunTest(const FString& Parameters)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficSmoothMotionTest, "Hts.Traffic.TrafficMovesSmoothlyEveryFrame", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficSmoothMotionTest::RunTest(const FString& Parameters)
+{
+	// the real subsystem and actors at 60 frames a second for 10 s: the world steps at 20 Hz (one step every third frame), every part-mesh
+	// actor is drawn every frame through the motion layer: never a jump at a step, never sliding sideways (its rear axle moves the way it
+	// points), and the cost a frame is measured (Docs/Research/TRAFFIC_MOTION_REFERENCE.md, Test_Motion.cpp for the core's own checks)
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+
+	struct FTrackA { FVector P1, P2; double RearX = 0.0, RearY = 0.0; int32 Frames = 0; };
+	TMap<const AHtsTrafficPartVehicleActor*, FTrackA> Tracks;
+	int32 Steps = 0, Frames = 0, Jumps = 0, Measured = 0;
+	TArray<double> Crab;
+	double WorstJump = 0.0, SumMs = 0.0, MaxMs = 0.0;
+	FString FirstJump;
+	constexpr double Dt = 1.0 / 60.0;
+	for (int32 F = 0; F < 600; ++F)
+	{
+		const double T0 = FPlatformTime::Seconds();
+		Sys->StepSimulation(Dt);
+		const double Ms = (FPlatformTime::Seconds() - T0) * 1000.0;
+		SumMs += Ms;
+		MaxMs = FMath::Max(MaxMs, Ms);
+		Steps += Sys->StepsLastFrame();
+		++Frames;
+		TSet<const AHtsTrafficPartVehicleActor*> Live;
+		for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It; ++It)
+		{
+			const AHtsTrafficPartVehicleActor* A = *It;
+			Live.Add(A);
+			FTrackA& T = Tracks.FindOrAdd(A);
+			const FVector P = A->GetActorLocation();
+			const FVector Fwd = A->GetActorForwardVector().GetSafeNormal2D();
+			const FVector Rear = P + Fwd * ((A->GetFrontAxleAheadM() - A->GetMotionWheelbaseM()) * 100.0);
+			if (T.Frames >= 3)
+			{
+				// a smooth body's second difference at 60 Hz is a few millimetres (3 m/s2 is 0.8 mm); a step-sized jump is decimetres
+				const double Second = FVector::Dist2D(P - T.P1, T.P1 - T.P2);
+				++Measured;
+				if (Second > 2.0)
+				{
+					++Jumps;
+					const FVector Acc = (P - T.P1) - (T.P1 - T.P2);
+					if (Jumps <= 12) AddInfo(FString::Printf(TEXT("jump: vehicle %d frame %d (steps this frame %d): %.1f cm, %.1f along the body %.1f across; moves %.1f then %.1f cm; actor frame %d"), Sys->VehicleIdOf(A), F, Sys->StepsLastFrame(), Second, FVector::DotProduct(Acc, Fwd), FVector::DotProduct(Acc, FVector(-Fwd.Y, Fwd.X, 0.0)), FVector::Dist2D(T.P1, T.P2), FVector::Dist2D(P, T.P1), T.Frames));
+					if (FirstJump.IsEmpty()) FirstJump = FString::Printf(TEXT("frame %d: %.1f cm"), F, Second);
+				}
+				WorstJump = FMath::Max(WorstJump, Second);
+				const FVector2D RearMove(Rear.X - T.RearX, Rear.Y - T.RearY);
+				if (RearMove.Size() > 3.0 * Dt * 100.0) // above 3 m/s
+				{
+					const double A1 = FMath::Atan2(RearMove.Y, RearMove.X), A2 = FMath::Atan2(Fwd.Y, Fwd.X);
+					const double C = FMath::Abs(FMath::FindDeltaAngleRadians(A2, A1));
+					Crab.Add(FMath::RadiansToDegrees(FMath::Min(C, PI - C)));
+				}
+			}
+			T.P2 = T.P1;
+			T.P1 = P;
+			T.RearX = Rear.X;
+			T.RearY = Rear.Y;
+			++T.Frames;
+		}
+		for (auto It = Tracks.CreateIterator(); It; ++It) if (!Live.Contains(It.Key())) It.RemoveCurrent();
+	}
+	Crab.Sort();
+	const double Crab99 = Crab.Num() > 0 ? Crab[FMath::Min(Crab.Num() - 1, static_cast<int32>(0.99 * Crab.Num()))] : 0.0;
+	AddInfo(FString::Printf(TEXT("%d frames, %d world steps; %d actor-frames measured: %d jumps (worst second difference %.2f cm), crab p99 %.2f deg; traffic %.3f ms a frame on average, %.3f ms worst"),
+		Frames, Steps, Measured, Jumps, WorstJump, Crab99, SumMs / Frames, MaxMs));
+	TestTrue(TEXT("the world steps at 20 Hz: one step every third frame"), Steps >= 198 && Steps <= 202);
+	TestTrue(TEXT("part-mesh actors were measured"), Measured > 1000);
+	TestEqual(TEXT("no actor jumps at a step (second difference over 2 cm)"), Jumps, 0);
+	if (Jumps > 0) AddError(TEXT("first jump: ") + FirstJump);
+	TestTrue(TEXT("no actor slides sideways: its rear axle moves the way it points (crab p99 under 3 degrees)"), Crab99 < 3.0);
+	Sys->ClearVehicles();
+	return true;
+}

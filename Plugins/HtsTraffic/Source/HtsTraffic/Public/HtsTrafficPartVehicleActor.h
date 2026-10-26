@@ -11,6 +11,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "HtsVehicleCatalogue.h"
+#include "HtsMotion.h"
 #include "HtsWheelFit.h"
 #include "HtsTrafficPartVehicleActor.generated.h"
 
@@ -41,6 +42,17 @@ public:
 
 	/** WorldLocationCm/HeadingRadians: this tick's pose from the core. SpeedMs is signed (negative while reversing). */
 	void DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float SpeedMs, float DeltaSeconds);
+	/** One render frame from the motion layer (Hts::MotionStep): the shown axles, heading, steer and body angles. The actor's origin goes
+	 *  where this model's own front axle puts it; CoreZm is the core's ground height (the ground trace refines it); SpeedMs (signed) turns
+	 *  the wheels. */
+	void DriveShown(const Hts::ShownPose& Pose, double CoreZm, float SpeedMs, float DeltaSeconds);
+	/** The model's own axles, metres: how far its front axle (the front-most hubs) is ahead of its origin, and the wheelbase to the rear axle
+	 *  (the middle of the other hubs: a lorry's tandem counts as one). For Hts::SampleOf. */
+	double GetFrontAxleAheadM() const { return FrontAxleAheadM; }
+	double GetMotionWheelbaseM() const { return MotionWheelbaseM; }
+	/** The same from a catalogue model's hubs and rig, before it has an actor: the steered hubs (the rig's, else the front-most within 5 cm)
+	 *  are the front axle, the middle of the others the rear. */
+	static void MotionAxlesOf(const TArray<FVector>& HubM, const FHtsWheelRig& InRig, double& OutFrontAheadM, double& OutWheelbaseM);
 
 	int32 GetWheelCount() const { return WheelMeshComp.Num(); }
 	/** Null for an out-of-range index. For the automation test (Hts.Traffic.SpawnSmoke) to confirm every wheel got a mesh and a real hub position. */
@@ -86,6 +98,7 @@ private:
 	TArray<float> WheelRoll;
 	float WheelbaseCm = 270.0f;
 	float TrackCm = 150.0f;
+	double FrontAxleAheadM = 1.35, MotionWheelbaseM = 2.5;
 
 	float SpeedMs = 0.0f;
 	float RollRadians = 0.0f;

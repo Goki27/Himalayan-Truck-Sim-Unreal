@@ -27,6 +27,8 @@ namespace Hts
 		Vec2 Tangent;              // the line's direction there (the way the vehicle drives)
 		double Curvature = 0.0;    // of the line there, 1/m: + = the heading angle grows (atan2 of the forward), - = the other way
 		double LateralRate = 0.0;  // m/s the target moves to the left of the line (a lane change, a pull-in): LinkSamples sets it
+		double LeftD = 0.0;        // the brain's own sideways place, metres to its left of the road's centre line (for LateralRate)
+		int Dir = 1;               // the way it drives its road (LateralRate only between samples on the same road and way)
 		double Speed = 0.0;        // m/s, signed (negative reversing)
 		double Accel = 0.0;        // m/s2 along the way it drives
 		double Time = 0.0;         // seconds (the world's clock)
@@ -60,6 +62,7 @@ namespace Hts
 		double Phase = 0.0;        // the wander's own clock
 		double Offset = 0.0;       // the wander + bend line shown now, metres to the left of the brain's line
 		Vec2 Hold;                 // standing: how far the shown front axle is from the brain's line (a sideways creep it cannot make)
+		Vec2 Fix;                  // a jump of the brain's line no vehicle could drive (a route picked late, a re-plan), still being made up
 	};
 
 	/** What to draw. Forward is the body's direction; Centre the middle between the axles (as TrafficWorld::PoseOf). */
@@ -73,11 +76,16 @@ namespace Hts
 
 	/** The brain's sample of a driver on its road now (past the road's end the line runs straight on). */
 	HTSTRAFFICCORE_API BrainSample SampleOf(const Road& R, const Driver& B, double Time);
-	/** The same along the vehicle's own route: past the end of its road the line follows the connector it takes and the road after it. */
-	HTSTRAFFICCORE_API BrainSample SampleOf(const TrafficWorld& W, const WorldVehicle& V);
+	/** The same along the vehicle's own route: past the end of its road the line follows the connector it takes and the road after it.
+	 *  FrontAxleAhead (m ahead of the brain's s) and Wheelbase: the drawn model's own (its hubs); anything not positive and finite: the
+	 *  brain's own figures (0.6 and 1.2 half lengths). */
+	HTSTRAFFICCORE_API BrainSample SampleOf(const TrafficWorld& W, const WorldVehicle& V, double FrontAxleAhead = -1.0, double Wheelbase = -1.0);
 	/** Links a new sample to the one before it (its sideways rate, from the two): the curve Interpolate draws then runs on through every
 	 *  sample without a kink. */
 	HTSTRAFFICCORE_API void LinkSamples(const BrainSample& Previous, BrainSample& Next);
+	/** A first sample's own past: the same Dt seconds earlier, wound back along its own velocity (so a vehicle drawn from its first sample
+	 *  moves at once, instead of standing still until the second one). */
+	HTSTRAFFICCORE_API BrainSample OneStepBefore(const BrainSample& First, double Dt);
 	/** The sample at time T between A (earlier) and B (later): the front target on a cubic through both at their speeds, the rest
 	 *  blended. Outside [A.Time, B.Time] it holds the nearer one; two samples more than 5 m apart (a respawn) are not blended. */
 	HTSTRAFFICCORE_API BrainSample Interpolate(const BrainSample& A, const BrainSample& B, double T);

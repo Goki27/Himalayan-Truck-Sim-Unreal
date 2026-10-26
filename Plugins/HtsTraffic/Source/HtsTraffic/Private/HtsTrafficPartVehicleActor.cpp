@@ -110,6 +110,7 @@ void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, cons
 	bIsFrontWheel.SetNum(Count);
 	for (int32 I = 0; I < Count; ++I)
 		bIsFrontWheel[I] = Rig.Front.Num() > 0 ? Rig.Front.Contains(I) : (MaxX - HubM[I].X) * 100.0 < 5.0; // the front-most hubs steer
+	MotionAxlesOf(HubM, Rig, FrontAxleAheadM, MotionWheelbaseM);
 	FitState = Hts::WheelFitState();
 }
 
@@ -140,6 +141,50 @@ void AHtsTrafficPartVehicleActor::DriveTo(const FVector& WorldLocationCm, float 
 	LastHeadingRadians = HeadingRadians;
 	bHasLastHeading = true;
 
+	SpinWheels(DeltaSeconds);
+}
+
+void AHtsTrafficPartVehicleActor::MotionAxlesOf(const TArray<FVector>& HubM, const FHtsWheelRig& InRig, double& OutFrontAheadM, double& OutWheelbaseM)
+{
+	// the motion layer's bicycle: the front axle where the steered hubs are, the rear one in the middle of the others (a tandem is one axle)
+	OutFrontAheadM = 1.35;
+	OutWheelbaseM = 2.5;
+	if (HubM.Num() == 0) return;
+	double MaxX = HubM[0].X, MinX = HubM[0].X;
+	for (const FVector& H : HubM) { MaxX = FMath::Max(MaxX, H.X); MinX = FMath::Min(MinX, H.X); }
+	double FrontX = 0.0, RearX = 0.0;
+	int32 NFront = 0, NRear = 0;
+	for (int32 I = 0; I < HubM.Num(); ++I)
+	{
+		const bool bFront = InRig.Front.Num() > 0 ? InRig.Front.Contains(I) : (MaxX - HubM[I].X) * 100.0 < 5.0;
+		if (bFront) { FrontX += HubM[I].X; ++NFront; }
+		else { RearX += HubM[I].X; ++NRear; }
+	}
+	OutFrontAheadM = NFront > 0 ? FrontX / NFront : MaxX;
+	OutWheelbaseM = OutFrontAheadM - (NRear > 0 ? RearX / NRear : MinX);
+	if (!(OutWheelbaseM > 0.3)) OutWheelbaseM = FMath::Max(MaxX - MinX, 0.5);
+}
+
+void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double CoreZm, float InSpeedMs, float DeltaSeconds)
+{
+	SpeedMs = InSpeedMs;
+	if (Shell->IsWreck()) return; // physics has it now
+	// the origin is FrontAxleAheadM behind the shown front axle along the body (the motion layer drew the axles, the model hangs on them)
+	const double Heading = Pose.Yaw;
+	const FVector Fwd(FMath::Cos(Heading), FMath::Sin(Heading), 0.0);
+	const FVector OriginCm(Pose.FrontAxle.X * 100.0 - Fwd.X * FrontAxleAheadM * 100.0, Pose.FrontAxle.Y * 100.0 - Fwd.Y * FrontAxleAheadM * 100.0, CoreZm * 100.0);
+	Shell->SetKinematicVelocity(Fwd * (InSpeedMs * 100.0));
+	FVector SnappedLocation;
+	FRotator GroundRotation;
+	SnapToGround(OriginCm, static_cast<float>(Heading), DeltaSeconds, SnappedLocation, GroundRotation);
+	// the ground's own tilt plus the body on its springs (dive, squat, roll out of the bend) and a two-wheeler's lean
+	const FRotator Rotation(GroundRotation.Pitch + FMath::RadiansToDegrees(Pose.Pitch), FMath::RadiansToDegrees(Heading), GroundRotation.Roll + FMath::RadiansToDegrees(Pose.Roll + Pose.Lean));
+	SetActorLocationAndRotation(SnappedLocation, Rotation);
+	// the steer is the motion layer's geometry, within this model's own lock
+	const float Lock = FMath::DegreesToRadians(Rig.MaxSteerDeg);
+	SteerRadians = FMath::Clamp(static_cast<float>(Pose.Steer), -Lock, Lock);
+	LastHeadingRadians = static_cast<float>(Heading);
+	bHasLastHeading = true;
 	SpinWheels(DeltaSeconds);
 }
 
