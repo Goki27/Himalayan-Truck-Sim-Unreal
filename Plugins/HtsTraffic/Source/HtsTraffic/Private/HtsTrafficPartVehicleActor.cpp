@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HtsTrafficShellComponent.h"
 
 AHtsTrafficPartVehicleActor::AHtsTrafficPartVehicleActor()
 {
@@ -11,11 +12,17 @@ AHtsTrafficPartVehicleActor::AHtsTrafficPartVehicleActor()
 	SetRootComponent(Body);
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Body->SetMobility(EComponentMobility::Movable);
+	Shell = CreateDefaultSubobject<UHtsTrafficShellComponent>(TEXT("Shell"));
+	Shell->SetupAttachment(Body);
 }
 
 void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, const TArray<UStaticMesh*>& WheelMesh, const TArray<FVector>& HubM)
 {
-	if (BodyMesh) Body->SetStaticMesh(BodyMesh);
+	if (BodyMesh)
+	{
+		Body->SetStaticMesh(BodyMesh);
+		Shell->FitTo(BodyMesh->GetBounds().GetBox()); // mesh space is actor space: the body is the root, unrotated
+	}
 	else UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: part vehicle has no body mesh"));
 
 	// wheel count is only known now (2 for a bike, 3 for an auto-rickshaw, 4 for a car or van), so the components are
@@ -95,7 +102,9 @@ void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, cons
 void AHtsTrafficPartVehicleActor::DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float InSpeedMs, float DeltaSeconds)
 {
 	SpeedMs = InSpeedMs;
+	if (Shell->IsWreck()) return; // physics has it now; the subsystem no longer drives it
 
+	Shell->SetKinematicVelocity(FVector(FMath::Cos(HeadingRadians), FMath::Sin(HeadingRadians), 0.0) * (InSpeedMs * 100.0));
 	FVector SnappedLocation;
 	FRotator GroundRotation;
 	SnapToGround(WorldLocationCm, HeadingRadians, DeltaSeconds, SnappedLocation, GroundRotation);

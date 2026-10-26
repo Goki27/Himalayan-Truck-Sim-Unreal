@@ -12,6 +12,7 @@
 #include "GameFramework/Actor.h"
 #include "HtsTrafficPartVehicleActor.generated.h"
 
+class UHtsTrafficShellComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -25,6 +26,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Hts Traffic")
 	TObjectPtr<UStaticMeshComponent> Body;
+
+	/** The solid body against the player (a ghost until the subsystem switches it on), fitted to the body mesh in SetupFromCatalogue. */
+	UPROPERTY(VisibleAnywhere, Category = "Hts Traffic")
+	TObjectPtr<UHtsTrafficShellComponent> Shell;
 
 	/** Creates one pivot + mesh component per entry (replacing any previous ones). BodyMesh may be null (logged, the body
 	 *  is just invisible); a null WheelMesh entry drops that one wheel's visible mesh (logged) but keeps its pivot for the
@@ -43,6 +48,10 @@ public:
 	/** The worst (largest) distance, cm, the last SnapToGround found between the core's own ground assumption and the
 	 *  traced surface under a wheel — 0 before the first snap. For the automation test (producer, 2026-10-23: within 5 cm). */
 	float WorstGroundGapCm() const { return WorstGroundGapCm_; }
+
+	float GetRollDegrees() const { return FMath::RadiansToDegrees(RollRadians); }
+	float GetSteerDegrees() const { return FMath::RadiansToDegrees(SteerRadians); }
+	bool IsFrontWheel(int32 Index) const { return bIsFrontWheel.IsValidIndex(Index) && bIsFrontWheel[Index]; }
 
 private:
 	void SpinWheels(float DeltaSeconds);

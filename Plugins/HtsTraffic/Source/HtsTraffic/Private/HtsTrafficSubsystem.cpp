@@ -1,15 +1,25 @@
 #include "HtsTrafficSubsystem.h"
 
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Dom/JsonObject.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "HtsTrafficPaint.h"
+#include "HtsTrafficShellComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 using namespace Hts;
 
@@ -74,10 +84,17 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	SParams.Profile = ProfileFor(Quality);
 	NewPlanner->Init(*NewNet, SParams);
 
+	TUniquePtr<RoadLocator> NewLocator = MakeUnique<RoadLocator>();
+	NewLocator->Build(*NewNet); // 0.08 s on the whole Uttarakhand graph (147,000 roads and junction paths)
+
+	DestroyWrecks();
 	Graph = MoveTemp(NewGraph);
 	Net = MoveTemp(NewNet);
 	World = MoveTemp(NewWorld);
 	Planner = MoveTemp(NewPlanner);
+	Locator = MoveTemp(NewLocator);
+	bHasPlayerBody = false;
+	PlayerHintRoad = -1;
 	LastStepMs_ = 0.0;
 
 	if (CatalogueParts.IsEmpty())
@@ -98,12 +115,32 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 
 void UHtsTrafficSubsystem::Tick(float DeltaTime)
 {
+	const double Start = FPlatformTime::Seconds();
 	if (bAutoStarted)
 	{
 		UpdateObserverFromPlayer();
 		TimeSinceAutoStart += DeltaTime;
+		RunTestHooks(DeltaTime);
 	}
 	StepSimulation(DeltaTime);
+	LastFrameMs_ = (FPlatformTime::Seconds() - Start) * 1000.0;
+	if (bAutoStarted && !bPaused) LogCost(DeltaTime);
+}
+
+void UHtsTrafficSubsystem::LogCost(float Dt)
+{
+	// the producer's budget for the traffic is 1.2 ms a frame: one readable line every 10 s, the average and the worst frame of the window
+	CostSumMs += LastFrameMs_;
+	CostMaxMs = FMath::Max(CostMaxMs, LastFrameMs_);
+	++CostFrames;
+	CostLogTimer += Dt;
+	if (CostLogTimer < 10.0f) return;
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average, %.3f ms worst over %d frames (budget 1.2 ms; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | player %s"),
+		CostSumMs / FMath::Max(1, CostFrames), CostMaxMs, CostFrames, LastStepMs_, VehicleCount(), TierAActorCount(), SolidNow, Wrecks.Num(),
+		bHasPlayerBody ? *FString::Printf(TEXT("on road %d s %.1f d %.2f dir %d v %.1f (%.1f x %.1f m)"), PlayerBody.Road, PlayerBody.S, PlayerBody.D, PlayerBody.Dir, PlayerBody.VAlong, PlayerBody.HalfLen * 2.0, PlayerBody.HalfWidth * 2.0) : TEXT("not on a road"));
+	CostSumMs = CostMaxMs = 0.0;
+	CostFrames = 0;
+	CostLogTimer = 0.0f;
 }
 
 void UHtsTrafficSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -157,6 +194,7 @@ void UHtsTrafficSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	bAutoSpawned = false;
 	TimeSinceAutoStart = 0.0f;
 	SetPaused(false);
+	LoadTestArgs();
 	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: auto-started (density scale %.2f, tier-A radius %.0f m)"), Settings->DensityScale, TierAActorRadius);
 }
 
@@ -265,10 +303,145 @@ void UHtsTrafficSubsystem::StepSimulation(double Dt)
 		PrefillAwayFromObserver(150.0); // the game's own first fill, same mechanism as the editor's Spawn button, plus the 120 m safety net
 		bAutoSpawned = true;
 	}
+	UpdatePlayerBody(); // before the step: every driver reads the truck where it is now
 	World->Step(Dt);
 	LastStepMs_ = (FPlatformTime::Seconds() - Start) * 1000.0;
 	SyncTierAActors(static_cast<float>(Dt));
+	UpdateBodies(static_cast<float>(Dt));
 	SyncMidFarInstances();
+}
+
+void UHtsTrafficSubsystem::UpdatePlayerBody()
+{
+	bHasPlayerBody = false;
+	if (!World.IsValid() || !Locator.IsValid()) return;
+	AActor* PlayerActor = PlayerActorOverride.Get();
+	if (!PlayerActor && bAutoStarted)
+	{
+		UWorld* GameWorld = GetWorld();
+		APlayerController* PC = GameWorld ? GameWorld->GetFirstPlayerController() : nullptr;
+		PlayerActor = PC ? PC->GetPawn() : nullptr;
+	}
+	if (!PlayerActor)
+	{
+		World->ClearPlayer();
+		return;
+	}
+
+	// the box of the colliding parts (hull, cab, load bed: what a car would hit), in the truck's own frame, every frame: a pawn rebuilds
+	// its boxes when its vehicle changes, and a dozen components cost microseconds
+	const FBox Local = PlayerActor->CalculateComponentsBoundingBoxInLocalSpace(false);
+	if (!Local.IsValid || Local.ContainsNaN())
+	{
+		World->ClearPlayer();
+		return;
+	}
+	const FTransform T = PlayerActor->GetActorTransform();
+	const FVector Extent = Local.GetExtent() * T.GetScale3D().GetAbs();
+	PlayerCentreCm = T.TransformPosition(Local.GetCenter());
+	const FVector GroundCm = T.TransformPosition(FVector(Local.GetCenter().X, Local.GetCenter().Y, Local.Min.Z));
+	PlayerVelocityCmS = PlayerActor->GetVelocity();
+	PlayerRadiusCm = static_cast<float>(Extent.Size());
+	const FVector Forward = T.GetUnitAxis(EAxis::X);
+
+	Body B;
+	if (Locator->MakePlayerBody(Vec2(PlayerCentreCm.X * 0.01, PlayerCentreCm.Y * 0.01), GroundCm.Z * 0.01, Vec2(Forward.X, Forward.Y),
+			Vec2(PlayerVelocityCmS.X * 0.01, PlayerVelocityCmS.Y * 0.01), Extent.X * 0.01, Extent.Y * 0.01, PlayerHintRoad, B))
+	{
+		World->SetPlayer(B);
+		PlayerBody = B;
+		PlayerHintRoad = B.Road;
+		bHasPlayerBody = true;
+	}
+	else
+	{
+		World->ClearPlayer(); // off the road (a field, a yard): the traffic keeps no stale truck on the road it left
+	}
+}
+
+void UHtsTrafficSubsystem::UpdateBodies(float Dt)
+{
+	if (!World.IsValid()) return;
+
+	// hard hits first: those vehicles leave the simulation and belong to physics from now on
+	struct FHandover { int32 Id; AActor* Actor; UHtsTrafficShellComponent* Shell; };
+	TArray<FHandover> Handovers;
+	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors)
+		if (AHtsTrafficPartVehicleActor* A = Pair.Value.Get()) if (A->Shell && A->Shell->WantsWreck()) Handovers.Add({ Pair.Key, A, A->Shell });
+	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors)
+		if (AHtsTrafficVehicleActor* A = Pair.Value.Get()) if (A->Shell && A->Shell->WantsWreck()) Handovers.Add({ Pair.Key, A, A->Shell });
+	for (const FHandover& H : Handovers) HandOverToPhysics(H.Id, H.Actor, H.Shell);
+
+	// ghost or solid: about 30 m or 3 s before contact with the truck (Docs/TRAFFIC_SYSTEM.md 7.5), never inside it
+	SolidNow = 0;
+	const auto ToM = [](const FVector& Cm) { return Vec3(Cm.X * 0.01, Cm.Y * 0.01, Cm.Z * 0.01); };
+	const auto Gate = [&](UHtsTrafficShellComponent* Shell)
+	{
+		if (!Shell || Shell->IsWreck()) return;
+		bool bSolid = false;
+		if (bHasPlayerBody)
+		{
+			const FVector C = Shell->GetComponentLocation();
+			const double Gap = (FVector::Distance(C, PlayerCentreCm) - PlayerRadiusCm - Shell->BoundingRadiusCm()) * 0.01;
+			const double Closing = ClosingSpeed(ToM(PlayerCentreCm), ToM(PlayerVelocityCmS), ToM(C), ToM(Shell->GetKinematicVelocity()));
+			bSolid = UpdateSolid(Shell->IsSolid(), Gap, Closing, ContactRule);
+		}
+		Shell->Rule = ContactRule;
+		Shell->SetSolid(bSolid);
+		SolidNow += bSolid ? 1 : 0;
+	};
+	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors) if (Pair.Value) Gate(Pair.Value->Shell);
+	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) if (Pair.Value) Gate(Pair.Value->Shell);
+
+	// wrecks: an obstacle for the traffic while they lie on a road; cleared once out of sight after 30 s, after two minutes in any case
+	if (Wrecks.Num() == 0 && !bWreckObstacles) return;
+	World->ClearObstacles();
+	const std::function<bool(const Vec2&)> Visible = MakeCameraVisibilityCheck();
+	for (int32 I = Wrecks.Num() - 1; I >= 0; --I)
+	{
+		FHtsWreck& W = Wrecks[I];
+		AActor* A = W.Actor.Get();
+		if (!A) { Wrecks.RemoveAt(I); continue; }
+		W.Age += Dt;
+		const FVector P = A->GetActorLocation(); // the shell is the root of a wreck: this is the box centre
+		const bool bSeen = Visible && Visible(Vec2(P.X * 0.01, P.Y * 0.01)) && FVector::Dist2D(P, PlayerCentreCm) < 30000.0;
+		if ((W.Age > 30.0f && !bSeen) || W.Age > 120.0f)
+		{
+			A->Destroy();
+			Wrecks.RemoveAt(I);
+			continue;
+		}
+		const UHtsTrafficShellComponent* Shell = Cast<UHtsTrafficShellComponent>(A->GetRootComponent());
+		const FVector Extent = Shell ? Shell->GetScaledBoxExtent() : FVector(200.0, 85.0, 75.0);
+		const FVector F = A->GetActorForwardVector();
+		Body B;
+		if (Locator.IsValid() && Locator->MakePlayerBody(Vec2(P.X * 0.01, P.Y * 0.01), (P.Z - Extent.Z) * 0.01, Vec2(F.X, F.Y), Vec2(0.0, 0.0), Extent.X * 0.01, Extent.Y * 0.01, -1, B))
+		{
+			B.bIsPlayer = false;
+			World->AddObstacle(B);
+		}
+	}
+	bWreckObstacles = Wrecks.Num() > 0;
+}
+
+void UHtsTrafficSubsystem::HandOverToPhysics(int32 VehicleId, AActor* Actor, UHtsTrafficShellComponent* Shell)
+{
+	const WorldVehicle* V = World.IsValid() ? World->Find(VehicleId) : nullptr;
+	const float MassKg = V && V->Brain.Type ? static_cast<float>(V->Brain.Type->MassKg) : 1200.0f;
+	TierAPartActors.Remove(VehicleId);
+	TierAActors.Remove(VehicleId);
+	if (World.IsValid() && V) World->Remove(VehicleId);
+	Shell->BecomeWreck(MassKg);
+	Wrecks.Add(FHtsWreck{ Actor, 0.0f });
+	TestLog(FString::Printf(TEXT("WRECK t %.2f vehicle %d mass %.0f kg at %.1f %.1f, %d wreck(s)"), TestClock, VehicleId, MassKg, Actor->GetActorLocation().X * 0.01, Actor->GetActorLocation().Y * 0.01, Wrecks.Num()));
+}
+
+void UHtsTrafficSubsystem::DestroyWrecks()
+{
+	for (const FHtsWreck& W : Wrecks) if (AActor* A = W.Actor.Get()) A->Destroy();
+	Wrecks.Empty();
+	if (bWreckObstacles && World.IsValid()) World->ClearObstacles();
+	bWreckObstacles = false;
 }
 
 void UHtsTrafficSubsystem::SetQuality(Hts::QualityLevel Level)
@@ -316,6 +489,7 @@ void UHtsTrafficSubsystem::PrefillAwayFromObserver(double InnerRingM)
 
 void UHtsTrafficSubsystem::ClearVehicles()
 {
+	DestroyWrecks();
 	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors)
 		if (AHtsTrafficVehicleActor* Actor = Pair.Value.Get()) Actor->Destroy();
 	TierAActors.Empty();
@@ -364,6 +538,7 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 				WheelMeshes.Reserve(Part->WheelMeshes.Num());
 				for (int32 W = 0; W < Part->WheelMeshes.Num(); ++W) WheelMeshes.Add(LoadOrReport(Part->WheelMeshes[W], *FString::Printf(TEXT("%s wheel %d"), *Part->Id, W), LastAssetError));
 				Actor->SetupFromCatalogue(BodyMesh, WheelMeshes, Part->HubsM);
+				HtsTrafficPaint::Apply(Actor->Body, BodyMesh, PaintFixes);
 				TierAPartActors.Add(V.Brain.Id, Actor);
 				UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: part-mesh actor (%s) spawned for vehicle %d at (%.0f, %.0f), %d tier-A actors now"), *Part->Id, V.Brain.Id, Pose.Position.X, Pose.Position.Y, TierAActorCount());
 			}
@@ -415,6 +590,9 @@ const FHtsCataloguePart* UHtsTrafficSubsystem::PartForCategory(Hts::VehicleCateg
 	static const TCHAR* ThreeWheelerIds[1] = { TEXT("traffic_autorickshaw_a") };
 	static const TCHAR* BikeIds[1] = { TEXT("traffic_bike_sport_a") };
 
+	if (const FString* Forced = TestPartOverride.Find(VehicleId)) // a test car asked for one model (traffic_test_args.json)
+		if (const FHtsCataloguePart* P = CatalogueParts.Find(*Forced)) return P;
+
 	const TCHAR* Id = nullptr;
 	switch (Category)
 	{
@@ -461,6 +639,11 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 			// one component per distinct catalogue body (a Hatchback might be any of 3 different Alto bodies), not per
 			// category, body only — same shortcut as the pack categories below (no wheel animation this far out).
 			Comp = MidFarActor->GetOrCreateComponent(Part->Id, LoadOrReport(Part->Body, *FString::Printf(TEXT("%s body (mid/far)"), *Part->Id), LastAssetError));
+			if (Comp && !PaintedInstanceComponents.Contains(Comp))
+			{
+				HtsTrafficPaint::Apply(Comp, Comp->GetStaticMesh(), PaintFixes); // the same paint from afar as close up
+				PaintedInstanceComponents.Add(Comp);
+			}
 		}
 		else
 		{
@@ -571,4 +754,190 @@ void UHtsTrafficSubsystem::GetTierTargets(int32& OutNear, int32& OutMid, int32& 
 	OutNear = S.TierTarget[0];
 	OutMid = S.TierTarget[1];
 	OutFar = S.TierTarget[2];
+}
+
+// ---- test hooks -------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+	bool CategoryFromName(const FString& Name, VehicleCategory& Out)
+	{
+		static const TCHAR* Names[] = { TEXT("Hatchback"), TEXT("Suv"), TEXT("Pickup"), TEXT("MiniTruck"), TEXT("Bus"), TEXT("Truck"), TEXT("Tanker"),
+			TEXT("Motorbike"), TEXT("Scooter"), TEXT("Tractor"), TEXT("ThreeWheeler"), TEXT("Mpv"), TEXT("Van") }; // Hts::VehicleCategory order
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
+			if (Name.Equals(Names[I], ESearchCase::IgnoreCase)) { Out = static_cast<VehicleCategory>(I); return true; }
+		return false;
+	}
+
+	bool ReadVector(const TSharedPtr<FJsonObject>& O, const TCHAR* Field, FVector& Out)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+		if (!O->TryGetArrayField(Field, A) || A->Num() < 3) return false;
+		Out = FVector((*A)[0]->AsNumber(), (*A)[1]->AsNumber(), (*A)[2]->AsNumber());
+		return true;
+	}
+}
+
+void UHtsTrafficSubsystem::LoadTestArgs()
+{
+	TestSpawns.Reset();
+	TestPartOverride.Reset();
+	TestLogPath.Reset();
+	bTestCloseup = false;
+	TestClock = TestLogTimer = 0.0f;
+#if !UE_BUILD_SHIPPING
+	const FString Path = FPaths::ProjectDir() / TEXT("Data/Generated/traffic_test_args.json");
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Path)) return; // the normal case: no test
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic.Test: %s is not valid JSON, ignored"), *Path);
+		return;
+	}
+	Root->TryGetStringField(TEXT("log"), TestLogPath);
+	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	if (Root->TryGetArrayField(TEXT("spawn"), Rows))
+	{
+		for (const TSharedPtr<FJsonValue>& Row : *Rows)
+		{
+			const TSharedPtr<FJsonObject>* O = nullptr;
+			if (!Row.IsValid() || !Row->TryGetObject(O)) continue;
+			FHtsTestSpawn S;
+			double N = 0.0;
+			if ((*O)->TryGetNumberField(TEXT("at"), N)) S.At = static_cast<float>(N);
+			if ((*O)->TryGetNumberField(TEXT("ahead_m"), N)) S.AheadM = static_cast<float>(N);
+			if ((*O)->TryGetNumberField(TEXT("speed"), N)) S.SpeedMs = static_cast<float>(FMath::Clamp(N, 0.0, 30.0));
+			(*O)->TryGetStringField(TEXT("category"), S.Category);
+			(*O)->TryGetStringField(TEXT("part"), S.Part);
+			TestSpawns.Add(S);
+		}
+	}
+	const TSharedPtr<FJsonObject>* Close = nullptr;
+	if (Root->TryGetObjectField(TEXT("closeup"), Close))
+	{
+		bTestCloseup = true;
+		double N = 0.0;
+		if ((*Close)->TryGetNumberField(TEXT("at"), N)) TestCloseupAt = static_cast<float>(N);
+		ReadVector(*Close, TEXT("cam"), TestCamM);
+		ReadVector(*Close, TEXT("look"), TestLookM);
+	}
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Test: %s: %d test vehicle(s), close camera %s, log %s"), *Path, TestSpawns.Num(), bTestCloseup ? TEXT("on") : TEXT("off"), *TestLogPath);
+	TestLog(FString::Printf(TEXT("TEST START %d test vehicle(s), close camera %s"), TestSpawns.Num(), bTestCloseup ? TEXT("on") : TEXT("off")));
+#endif
+}
+
+void UHtsTrafficSubsystem::TestLog(const FString& Line) const
+{
+	if (TestLogPath.IsEmpty()) return;
+	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *TestLogPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+
+void UHtsTrafficSubsystem::RunTestHooks(float Dt)
+{
+#if !UE_BUILD_SHIPPING
+	if (TestSpawns.Num() == 0 && !bTestCloseup) return;
+	TestClock += Dt;
+	UWorld* GameWorld = GetWorld();
+	if (!GameWorld || !World.IsValid() || !Net.IsValid()) return;
+
+	// the test vehicles: on the truck's own road, driving the way it faces, AheadM along it (negative: behind)
+	for (FHtsTestSpawn& S : TestSpawns)
+	{
+		if (S.Id != INDEX_NONE || S.bGaveUp || TestClock < S.At || !bAutoSpawned) continue;
+		const bool bLate = TestClock > S.At + 15.0f;
+		if (!bHasPlayerBody)
+		{
+			if (bLate) { S.bGaveUp = true; TestLog(FString::Printf(TEXT("GAVE UP t %.2f %s: the truck is on no road"), TestClock, *S.Category)); }
+			continue;
+		}
+		VehicleCategory Cat = VehicleCategory::Hatchback;
+		int TypeIndex = -1, PersIndex = 0;
+		if (CategoryFromName(S.Category, Cat))
+			for (size_t I = 0; I < World->Types.size() && TypeIndex < 0; ++I) if (World->Types[I].Category == Cat) TypeIndex = static_cast<int>(I);
+		for (size_t I = 0; I < World->Personalities.size(); ++I) if (World->Personalities[I].Name == "Normal") PersIndex = static_cast<int>(I);
+		if (TypeIndex < 0)
+		{
+			S.bGaveUp = true;
+			TestLog(FString::Printf(TEXT("GAVE UP t %.2f: no vehicle type of category '%s'"), TestClock, *S.Category));
+			continue;
+		}
+		const double Len = Net->RoadOf(PlayerBody.Road).Length();
+		const double At = PlayerBody.S + PlayerBody.Dir * S.AheadM;
+		const int Id = (At > 3.0 && At < Len - 3.0) ? World->Spawn(PlayerBody.Road, PlayerBody.Dir, At, TypeIndex, PersIndex, S.SpeedMs) : -1;
+		if (Id > 0)
+		{
+			S.Id = Id;
+			if (!S.Part.IsEmpty()) TestPartOverride.Add(Id, S.Part);
+			TestLog(FString::Printf(TEXT("SPAWN t %.2f vehicle %d %s %s on road %d s %.1f dir %d speed %.1f (truck at s %.1f)"), TestClock, Id, *S.Category, *S.Part, PlayerBody.Road, At, PlayerBody.Dir, S.SpeedMs, PlayerBody.S));
+		}
+		else if (bLate)
+		{
+			S.bGaveUp = true;
+			TestLog(FString::Printf(TEXT("GAVE UP t %.2f %s: no free place at s %.1f of road %d (length %.1f)"), TestClock, *S.Category, At, PlayerBody.Road, Len));
+		}
+	}
+
+	// the close camera: the newest test vehicle that has an actor, else the nearest part-mesh vehicle within 80 m of the truck
+	AActor* Target = nullptr;
+	int32 TargetId = INDEX_NONE;
+	for (int32 I = TestSpawns.Num() - 1; I >= 0 && !Target; --I)
+	{
+		const int32 Id = TestSpawns[I].Id;
+		if (Id == INDEX_NONE) continue;
+		if (const TObjectPtr<AHtsTrafficPartVehicleActor>* P = TierAPartActors.Find(Id)) Target = P->Get();
+		else if (const TObjectPtr<AHtsTrafficVehicleActor>* K = TierAActors.Find(Id)) Target = K->Get();
+		if (Target) TargetId = Id;
+	}
+	if (!Target)
+	{
+		double Best = 8000.0;
+		for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors)
+		{
+			if (!Pair.Value) continue;
+			const double D = FVector::Dist(Pair.Value->GetActorLocation(), PlayerCentreCm);
+			if (D < Best) { Best = D; Target = Pair.Value.Get(); TargetId = Pair.Key; }
+		}
+	}
+	APlayerController* PC = GameWorld->GetFirstPlayerController();
+	if (bTestCloseup && TestClock >= TestCloseupAt && Target && PC)
+	{
+		if (!TestCam.IsValid())
+		{
+			if (ACameraActor* Cam = GameWorld->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator, MakeTransientSpawnParams()))
+			{
+				Cam->GetCameraComponent()->SetFieldOfView(55.0f);
+				Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+				TestCam = Cam;
+			}
+		}
+		if (ACameraActor* Cam = TestCam.Get())
+		{
+			const FTransform Car(FRotator(0.0, Target->GetActorRotation().Yaw, 0.0), Target->GetActorLocation());
+			const FVector CamPos = Car.TransformPosition(TestCamM * 100.0), Look = Car.TransformPosition(TestLookM * 100.0);
+			Cam->SetActorLocationAndRotation(CamPos, (Look - CamPos).Rotation());
+			if (PC->GetViewTarget() != Cam) PC->SetViewTarget(Cam);
+		}
+	}
+
+	TestLogTimer += Dt;
+	if (TestLogTimer < 0.5f) return;
+	TestLogTimer = 0.0f;
+	TestLog(FString::Printf(TEXT("TRAFFIC t %.2f player %s | solid %d wrecks %d | frame %.3f ms core %.3f ms | vehicles %d tier-A %d"), TestClock,
+		bHasPlayerBody ? *FString::Printf(TEXT("road %d s %.1f d %.2f dir %d v %.2f box %.1f x %.1f"), PlayerBody.Road, PlayerBody.S, PlayerBody.D, PlayerBody.Dir, PlayerBody.VAlong, PlayerBody.HalfLen * 2.0, PlayerBody.HalfWidth * 2.0) : TEXT("off road"),
+		SolidNow, Wrecks.Num(), LastFrameMs_, LastStepMs_, VehicleCount(), TierAActorCount()));
+	for (const FHtsTestSpawn& S : TestSpawns)
+	{
+		if (S.Id == INDEX_NONE) continue;
+		const WorldVehicle* V = World->Find(S.Id);
+		const AHtsTrafficPartVehicleActor* Part = TierAPartActors.FindRef(S.Id);
+		const AHtsTrafficVehicleActor* Pack = TierAActors.FindRef(S.Id);
+		const UHtsTrafficShellComponent* Shell = Part ? Part->Shell.Get() : (Pack ? Pack->Shell.Get() : nullptr);
+		const double Gap = Shell ? (FVector::Distance(Shell->GetComponentLocation(), PlayerCentreCm) - PlayerRadiusCm - Shell->BoundingRadiusCm()) * 0.01 : -1.0;
+		const FString Sim = V ? FString::Printf(TEXT("road %d s %.1f d %.2f v %.2f %s"), V->Brain.RoadId, V->Brain.S, V->Brain.D, V->Brain.V, *FString::Printf(TEXT("state %d"), static_cast<int32>(V->Brain.State))) : FString(TEXT("gone from the simulation"));
+		TestLog(FString::Printf(TEXT("TCAR t %.2f vehicle %d %s %s | %s | actor %s roll %.0f deg steer %.1f deg | gap to truck %.1f m solid %d%s"), TestClock, S.Id, *S.Category, *S.Part, *Sim,
+			Part ? TEXT("part-mesh") : (Pack ? TEXT("pack-mesh") : TEXT("none")), Part ? Part->GetRollDegrees() : (Pack ? Pack->GetRollDegrees() : 0.0f), Part ? Part->GetSteerDegrees() : (Pack ? Pack->GetSteerDegrees() : 0.0f),
+			Gap, Shell && Shell->IsSolid() ? 1 : 0, S.Id == TargetId ? TEXT(" (camera)") : TEXT("")));
+	}
+#endif
 }

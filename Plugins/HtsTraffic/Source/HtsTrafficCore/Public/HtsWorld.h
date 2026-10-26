@@ -178,15 +178,15 @@ namespace Hts
 
 		// ---- putting vehicles in and out ----
 		/** Puts a vehicle on a graph road. Returns its id, or -1 when the arguments make no sense or the place is not free. */
-		int Spawn(int RoadId, int Dir, double S, int TypeIndex, int PersonalityIndex, double V0, int Lane = 0, const std::vector<int>& Plan = std::vector<int>());
+		HTSTRAFFICCORE_API int Spawn(int RoadId, int Dir, double S, int TypeIndex, int PersonalityIndex, double V0, int Lane = 0, const std::vector<int>& Plan = std::vector<int>());
 		/** The same with a random type and driver (by the world's own random numbers). */
 		int SpawnRandom(int RoadId, int Dir, double S, double V0);
 		/** True when a vehicle of this half length fits at s on the road with Gap metres clear to the nearest body ahead and behind. */
 		bool IsFree(int RoadId, int Dir, double S, double HalfLen, double Gap) const;
 		HTSTRAFFICCORE_API void Remove(int VehicleId);
 		/** Standing obstacles and wrecks (they are bodies on a road like any other). */
-		void AddObstacle(const Body& B);
-		void ClearObstacles();
+		HTSTRAFFICCORE_API void AddObstacle(const Body& B);
+		HTSTRAFFICCORE_API void ClearObstacles();
 		/** Closes a graph road to one direction (Dir = +1 or -1) or both (Dir = 0) at once: nobody is given a route through it from here on (a route already
 		 *  chosen is not revoked, so nothing already on the closed stretch is turned back there); a vehicle that finds every way out of a junction closed
 		 *  stops and queues before it, exactly as it would at a dead end. Debris, a washout, a gate or a one-way window are all this, plus a reason to tell
@@ -201,8 +201,8 @@ namespace Hts
 		/** True when RoadId may be driven in Dir right now: the graph's own one-way flag and no runtime closure. */
 		bool RoadAllowsDir(int RoadId, int Dir) const;
 		void ClearAllClosures() { RoadClosure.clear(); }
-		void SetPlayer(const Body& B);
-		void ClearPlayer();
+		HTSTRAFFICCORE_API void SetPlayer(const Body& B);
+		HTSTRAFFICCORE_API void ClearPlayer();
 		/** The player's horn/headlight-flash/hazards this tick (see Hts::DriverEnv for what each does); the game side calls this
 		 *  once per tick, before Step, from whatever reads the player vehicle's own input state. bHeadlightFlash is momentary:
 		 *  the caller is expected to pass true for exactly the tick(s) the flash happened (an edge, not a held state) -- this
@@ -218,7 +218,7 @@ namespace Hts
 		// ---- queries ----
 		int VehicleCount() const { return static_cast<int>(Vehicles.size()); }
 		const WorldVehicle& VehicleAt(int Index) const { return *Vehicles[static_cast<size_t>(Index)]; }
-		const WorldVehicle* Find(int VehicleId) const;
+		HTSTRAFFICCORE_API const WorldVehicle* Find(int VehicleId) const;
 		/** A vehicle that has stood for a long time, for the engine layer (to fade it out and put it back elsewhere, or to look at it in the inspector). */
 		struct StuckInfo
 		{

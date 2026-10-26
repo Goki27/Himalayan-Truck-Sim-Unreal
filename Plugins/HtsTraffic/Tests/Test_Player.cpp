@@ -300,6 +300,44 @@ HTS_TEST(Player_LocatorKeepsTheLegsOfATightHairpinApart)
 	}
 }
 
+HTS_TEST(Player_ATruckDrivingThroughAJunctionIsNeverLost)
+{
+	// break test: every junction turn of three junction kinds, driven in 0.25 m steps from the arm through the pad into the next arm with the
+	// road it was on last as the hint (what the engine layer does every frame): the truck must be on some road at every step
+	const std::vector<RoadGraph> Graphs = { MakeTJunction(), MakeCrossRoads(), MakeFiveArm() };
+	int Steps = 0, Lost = 0, Turns = 0;
+	std::string FirstLost;
+	for (const RoadGraph& Gr : Graphs)
+	{
+		WorldRig R{ RoadGraph(Gr) };
+		RoadLocator L;
+		L.Build(R.Net);
+		for (int K = 0; K < R.Net.ConnectorCount(); ++K)
+		{
+			const NetConnector& C = R.Net.Connector(K);
+			const Road& From = R.Net.RoadOf(C.FromRoad);
+			const Road& Path = R.Net.RoadOf(C.PathRoadId);
+			const Road& To = R.Net.RoadOf(C.ToRoad);
+			const int FromDir = C.FromEnd == 1 ? 1 : -1, ToDir = C.ToEnd == 0 ? 1 : -1;
+			std::vector<Vec3> Track;
+			for (double U = 30.0; U >= 0.0; U -= 0.25) Track.push_back(From.Pos(FromDir > 0 ? From.Length() - U : U, 0.0));
+			for (double S = 0.0; S <= Path.Length(); S += 0.25) Track.push_back(Path.Pos(S, 0.0));
+			for (double U = 0.0; U <= 30.0; U += 0.25) Track.push_back(To.Pos(ToDir > 0 ? U : To.Length() - U, 0.0));
+			int Hint = -1;
+			for (const Vec3& P : Track)
+			{
+				++Steps;
+				RoadLocation Loc;
+				if (L.Locate(P.XY(), P.Z, Hint, Loc)) { Hint = Loc.Road; continue; }
+				if (Lost++ == 0) FirstLost = "connector " + std::to_string(K) + " at " + Show(P.X) + ", " + Show(P.Y);
+			}
+			++Turns;
+		}
+	}
+	HTS_CHECK(Turns > 30);
+	HTS_CHECK_MSG(Lost == 0, Show(Lost) + " of " + Show(Steps) + " steps on no road, first: " + FirstLost);
+}
+
 /** The cost of the locator on the real graph and a round trip on it: --filter Debug_RealLocator --set graph=D:\...\road_graph.json. Only when asked for. */
 HTS_TEST(Debug_RealLocator)
 {

@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "HtsTrafficVehicleActor.generated.h"
 
+class UHtsTrafficShellComponent;
 class UPoseableMeshComponent;
 class USkeletalMesh;
 
@@ -25,6 +26,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Hts Traffic")
 	TObjectPtr<UPoseableMeshComponent> Mesh;
 
+	/** The solid body against the player (a ghost until the subsystem switches it on), fitted to the mesh in SetMesh. */
+	UPROPERTY(VisibleAnywhere, Category = "Hts Traffic")
+	TObjectPtr<UHtsTrafficShellComponent> Shell;
+
 	void SetMesh(USkeletalMesh* InMesh);
 	/** WorldLocationCm/HeadingRadians: this tick's pose from the core, already converted to UE units. SpeedMs is signed (negative while reversing). */
 	void DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float SpeedMs, float DeltaSeconds);
@@ -32,6 +37,12 @@ public:
 	/** How far the last ground trace put this actor below (+) or above (-) the core's own Z, cm; 0 until the first successful
 	 *  trace. Mid/far instances (no trace of their own) apply the tier-A average of this instead of the raw core Z. */
 	float LastGroundOffsetCm() const { return bHasGroundHit ? SmoothedZ - LastCoreZCm : 0.0f; }
+
+	/** A wheel bone's component-space pose turned by ComponentRotation (a rotation in the vehicle's own axes) about the bone's own pivot. */
+	static FTransform PosedWheel(const FTransform& RefComponentSpace, const FQuat& ComponentRotation);
+
+	float GetRollDegrees() const { return FMath::RadiansToDegrees(RollRadians); }
+	float GetSteerDegrees() const { return FMath::RadiansToDegrees(SteerRadians); }
 
 private:
 	void SpinWheels(float DeltaSeconds);

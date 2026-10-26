@@ -23,5 +23,5 @@ namespace HtsVehicleCatalogue
 	/** Reads Data/Vehicles/catalogue.json (project-relative) and returns the part-mesh entries whose id is in WantedIds,
 	 *  keyed by id. An id that is missing or has no body/wheels is simply absent from the result (logged), never a crash —
 	 *  the caller falls back to the pack mesh for it. */
-	TMap<FString, FHtsCataloguePart> LoadParts(const TArray<FString>& WantedIds);
+	HTSTRAFFIC_API TMap<FString, FHtsCataloguePart> LoadParts(const TArray<FString>& WantedIds);
 }

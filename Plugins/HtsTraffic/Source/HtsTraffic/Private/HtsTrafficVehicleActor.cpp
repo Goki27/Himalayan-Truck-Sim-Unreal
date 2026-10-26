@@ -3,6 +3,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "HtsTrafficShellComponent.h"
 
 namespace
 {
@@ -19,18 +20,23 @@ AHtsTrafficVehicleActor::AHtsTrafficVehicleActor()
 	SetRootComponent(Mesh);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetMobility(EComponentMobility::Movable);
+	Shell = CreateDefaultSubobject<UHtsTrafficShellComponent>(TEXT("Shell"));
+	Shell->SetupAttachment(Mesh);
 }
 
 void AHtsTrafficVehicleActor::SetMesh(USkeletalMesh* InMesh)
 {
 	if (!InMesh || !Mesh) return;
 	Mesh->SetSkinnedAssetAndUpdate(InMesh);
+	Shell->FitTo(InMesh->GetBounds().GetBox());
 	bHasRefPose = false;
 }
 
 void AHtsTrafficVehicleActor::DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float InSpeedMs, float DeltaSeconds)
 {
 	SpeedMs = InSpeedMs;
+	if (Shell->IsWreck()) return; // physics has it now; the subsystem no longer drives it
+	Shell->SetKinematicVelocity(FVector(FMath::Cos(HeadingRadians), FMath::Sin(HeadingRadians), 0.0) * (InSpeedMs * 100.0));
 	FVector SnappedLocation = WorldLocationCm;
 	SnappedLocation.Z = SnapToGround(WorldLocationCm, DeltaSeconds);
 	const FRotator Rotation(0.0f, FMath::RadiansToDegrees(HeadingRadians), 0.0f);
@@ -103,14 +109,22 @@ void AHtsTrafficVehicleActor::SpinWheels(float DeltaSeconds)
 		bHasRefPose = true;
 	}
 
-	// shortcut: rolls around the bone's own local X (forward) axis, steers around its local Z (up) axis — neither verified
-	// against the real mesh (no rendered editor in this session); swap the axes here if a wheel spins or turns the wrong way.
+	// rolls about the vehicle's own lateral axis (component Y) and steers about its up axis (component Z), through each bone's own
+	// pivot, whatever axes the bone itself carries. The first version rolled about the bone's local X, never checked on screen: on a
+	// rig whose wheel bones carry the component's axes that is the forward axis, a wheel turning like a propeller (producer, 2026-10-26:
+	// the tyres look wrong). Checked by Hts.Traffic.WheelAxes.
 	RollRadians += (SpeedMs * 100.0f / WheelRadiusCm) * DeltaSeconds;
-	const FTransform RollT(FQuat(FVector::ForwardVector, RollRadians));
-	const FTransform SteerT(FQuat(FVector::UpVector, SteerRadians));
-	const FTransform FrontT = SteerT * RollT;
-	Mesh->SetBoneTransformByName(FrontLeftBone, FrontT * RefFrontLeft, EBoneSpaces::ComponentSpace);
-	Mesh->SetBoneTransformByName(FrontRightBone, FrontT * RefFrontRight, EBoneSpaces::ComponentSpace);
-	Mesh->SetBoneTransformByName(RearLeftBone, RollT * RefRearLeft, EBoneSpaces::ComponentSpace);
-	Mesh->SetBoneTransformByName(RearRightBone, RollT * RefRearRight, EBoneSpaces::ComponentSpace);
+	const FQuat Roll(FVector::RightVector, RollRadians);
+	const FQuat Steer(FVector::UpVector, SteerRadians);
+	Mesh->SetBoneTransformByName(FrontLeftBone, PosedWheel(RefFrontLeft, Steer * Roll), EBoneSpaces::ComponentSpace);
+	Mesh->SetBoneTransformByName(FrontRightBone, PosedWheel(RefFrontRight, Steer * Roll), EBoneSpaces::ComponentSpace);
+	Mesh->SetBoneTransformByName(RearLeftBone, PosedWheel(RefRearLeft, Roll), EBoneSpaces::ComponentSpace);
+	Mesh->SetBoneTransformByName(RearRightBone, PosedWheel(RefRearRight, Roll), EBoneSpaces::ComponentSpace);
+}
+
+FTransform AHtsTrafficVehicleActor::PosedWheel(const FTransform& RefComponentSpace, const FQuat& ComponentRotation)
+{
+	FTransform Out = RefComponentSpace; // the pivot stays where the rig put it: the wheel turns in place
+	Out.SetRotation(ComponentRotation * RefComponentSpace.GetRotation());
+	return Out;
 }

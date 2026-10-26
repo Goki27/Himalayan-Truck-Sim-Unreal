@@ -8,6 +8,9 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ObjectKey.h"
+#include "HtsContact.h"
+#include "HtsRoadLocator.h"
 #include "HtsWorld.h"
 #include "HtsSpawn.h"
 #include "HtsTrafficMidFarActor.h"
@@ -17,7 +20,11 @@
 #include "HtsVehicleCatalogue.h"
 #include "HtsTrafficSubsystem.generated.h"
 
+class ACameraActor;
+class UHtsTrafficShellComponent;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 
 /** Where one simulated vehicle's mid/far body lives: which category's instanced component, and its slot in it. RemoveInstance
  *  swaps the last slot into a removed one, so the owning map entry for whichever vehicle held that last slot must be repointed. */
@@ -153,7 +160,55 @@ public:
 	 *  directly unit-testable without a saved level or a PIE session (Hts.Traffic.LeftoverActorsAreSwept). */
 	void DestroyLeftoverTrafficActors(UWorld& InWorld);
 
+	/** The player's truck as the traffic sees it (TrafficWorld::SetPlayer through Hts::RoadLocator; playtest 2026-10-26: nobody called it,
+	 *  a van drove inside the truck). Refreshed every step from the first player's pawn: the box of its colliding components, its velocity,
+	 *  its ground height. False while the truck is on no road, or there is no truck. */
+	bool HasPlayerBody() const { return bHasPlayerBody; }
+	const Hts::Body& GetPlayerBody() const { return PlayerBody; }
+	/** For a test without a player controller (the editor world): this actor stands in for the player's pawn. Null = the real pawn. */
+	void SetPlayerActorOverride(AActor* Actor) { PlayerActorOverride = Actor; }
+	/** Tier-A vehicles whose shell blocks the player right now (UHtsTrafficShellComponent), and the wrecks physics has. */
+	int32 SolidBodyCount() const { return SolidNow; }
+	int32 WreckCount() const { return Wrecks.Num(); }
+	/** Game-thread milliseconds of the last traffic tick: the player's body, the core step, the actors and the instances (budget 1.2 ms). */
+	double LastFrameMs() const { return LastFrameMs_; }
+	const Hts::RoadLocator* GetLocator() const { return Locator.Get(); }
+
+	Hts::ContactRule ContactRule;
+
 private:
+	void UpdatePlayerBody();
+	/** Switches every tier-A shell between ghost and solid (Hts::UpdateSolid), hands hard-hit vehicles over to physics, ages the wrecks and
+	 *  puts them into the core as obstacles so the traffic stops for them or goes round. */
+	void UpdateBodies(float Dt);
+	void HandOverToPhysics(int32 VehicleId, AActor* Actor, UHtsTrafficShellComponent* Shell);
+	void DestroyWrecks();
+	void LogCost(float Dt);
+
+	// test hooks (not in a shipping build): Data/Generated/traffic_test_args.json puts chosen vehicles next to the player and points a
+	// close camera at one (the tyre and paint checks on screen), with a log. Absent file = nothing happens.
+	void LoadTestArgs();
+	void RunTestHooks(float Dt);
+	void TestLog(const FString& Line) const;
+	struct FHtsTestSpawn
+	{
+		float At = 0.0f;       // seconds after auto-start
+		float AheadM = 20.0f;  // along the player's road, in the way it faces (negative: behind)
+		FString Category;      // Hts::VehicleCategory name, e.g. "Hatchback"
+		FString Part;          // optional catalogue id, e.g. "traffic_car_hatch_a"
+		float SpeedMs = 0.0f;
+		int32 Id = INDEX_NONE;
+		bool bGaveUp = false;
+	};
+	TArray<FHtsTestSpawn> TestSpawns;
+	TMap<int32, FString> TestPartOverride;
+	FString TestLogPath;
+	bool bTestCloseup = false;
+	float TestCloseupAt = 3.0f;
+	FVector TestCamM = FVector(1.8, -4.2, 0.9), TestLookM = FVector(0.6, 0.0, 0.35); // vehicle frame, metres: nose +X, left -Y
+	float TestClock = 0.0f, TestLogTimer = 0.0f;
+	TWeakObjectPtr<ACameraActor> TestCam;
+
 	void SyncTierAActors(float Dt);
 	void SyncMidFarInstances();
 	void RemoveMidFarInstance(int32 VehicleId);
@@ -201,4 +256,31 @@ private:
 	UPROPERTY()
 	TObjectPtr<AHtsTrafficMidFarActor> MidFarActor;
 	TMap<int32, FHtsMidFarInstance> MidFarInstances;
+
+	TUniquePtr<Hts::RoadLocator> Locator;
+	TWeakObjectPtr<AActor> PlayerActorOverride;
+	bool bHasPlayerBody = false;
+	Hts::Body PlayerBody;
+	int32 PlayerHintRoad = -1;
+	FVector PlayerCentreCm = FVector::ZeroVector, PlayerVelocityCmS = FVector::ZeroVector;
+	float PlayerRadiusCm = 0.0f;
+
+	struct FHtsWreck
+	{
+		TWeakObjectPtr<AActor> Actor;
+		float Age = 0.0f;
+	};
+	TArray<FHtsWreck> Wrecks;
+	bool bWreckObstacles = false;
+	int32 SolidNow = 0;
+
+	/** Source paint material -> its toned-down instance, one for every car that wears it (HtsTrafficPaint). */
+	UPROPERTY()
+	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> PaintFixes;
+	TSet<TObjectKey<UInstancedStaticMeshComponent>> PaintedInstanceComponents;
+
+	double LastFrameMs_ = 0.0;
+	double CostSumMs = 0.0, CostMaxMs = 0.0;
+	int32 CostFrames = 0;
+	float CostLogTimer = 0.0f;
 };

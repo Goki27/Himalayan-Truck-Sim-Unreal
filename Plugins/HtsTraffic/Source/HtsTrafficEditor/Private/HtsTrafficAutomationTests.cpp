@@ -2,17 +2,23 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/BoxComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "HtsContact.h"
 #include "HtsTrafficMidFarActor.h"
+#include "HtsTrafficPaint.h"
 #include "HtsTrafficPartVehicleActor.h"
 #include "HtsTrafficSettings.h"
+#include "HtsTrafficShellComponent.h"
 #include "HtsTrafficSubsystem.h"
 #include "HtsTrafficVehicleActor.h"
+#include "HtsVehicleCatalogue.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "LevelEditorViewport.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -425,6 +431,279 @@ bool FHtsTrafficPauseDuringFillTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("after unpausing a paused fill: %d vehicles, step cost %.2f ms, no crash"), Sys->VehicleCount(), Sys->LastStepMs()));
 
 	Sys->ClearVehicles();
+	return true;
+}
+
+// ==================================================================================================================== traffic bodies (playtest 2026-10-26: a van drove inside the truck, a motorbike overlapped it, a neon hatchback, the tyres never checked on screen)
+
+namespace
+{
+	const TArray<FString> GHtsAllPartIds = {
+		TEXT("traffic_car_hatch_a"), TEXT("traffic_car_hatch_b"), TEXT("traffic_car_hatch_c"), TEXT("traffic_car_suv_a"), TEXT("traffic_car_suv_b"), TEXT("traffic_car_suv_c"),
+		TEXT("traffic_car_mpv_a"), TEXT("traffic_car_mpv_b"), TEXT("traffic_van_mini_a"), TEXT("traffic_van_cargo_a"), TEXT("traffic_van_panel_a"), TEXT("traffic_van_panel_b"),
+		TEXT("traffic_van_panel_c"), TEXT("traffic_autorickshaw_a"), TEXT("traffic_bike_sport_a") };
+	// 20 km above the map: the ground snap finds nothing, so the actor stands exactly where DriveTo puts it
+	const FVector GHtsTestSky(0.0, 0.0, 2.0e6);
+
+	AHtsTrafficPartVehicleActor* HtsSpawnPart(UWorld* World, const FHtsCataloguePart& Part, const FVector& At)
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		AHtsTrafficPartVehicleActor* Actor = World->SpawnActor<AHtsTrafficPartVehicleActor>(At, FRotator::ZeroRotator, Params);
+		if (!Actor) return nullptr;
+		TArray<UStaticMesh*> Wheels;
+		for (const TSoftObjectPtr<UStaticMesh>& W : Part.WheelMeshes) Wheels.Add(W.LoadSynchronous());
+		Actor->SetupFromCatalogue(Part.Body.LoadSynchronous(), Wheels, Part.HubsM);
+		return Actor;
+	}
+
+	/** Where a wheel's geometry centre sits off its hub, in the vehicle's own frame, ignoring the axle direction (Y): a tyre whose
+	 *  centre is off the axle swings round it instead of spinning in place. */
+	double HtsOffAxleCm(const AHtsTrafficPartVehicleActor* Actor, int32 W)
+	{
+		const UStaticMeshComponent* Mesh = Actor->GetWheelMesh(W);
+		const USceneComponent* Pivot = Actor->GetWheelPivot(W);
+		if (!Mesh || !Pivot || !Mesh->GetStaticMesh()) return 0.0;
+		const FVector Local = Actor->GetActorTransform().InverseTransformVector(Mesh->Bounds.Origin - Pivot->GetComponentLocation());
+		return FVector2D(Local.X, Local.Z).Size();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficWheelAxesTest, "Hts.Traffic.WheelAxes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadParts(GHtsAllPartIds);
+	TestEqual(TEXT("every traffic vehicle of the catalogue loads"), Parts.Num(), GHtsAllPartIds.Num());
+	for (const TPair<FString, FHtsCataloguePart>& Pair : Parts)
+	{
+		AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, Pair.Value, GHtsTestSky);
+		if (!TestNotNull(*FString::Printf(TEXT("%s spawned"), *Pair.Key), A)) continue;
+
+		// 1. at rest: every tyre's geometry is centred on its catalogue hub
+		for (int32 W = 0; W < A->GetWheelCount(); ++W)
+		{
+			const double Off = HtsOffAxleCm(A, W);
+			TestTrue(*FString::Printf(TEXT("%s wheel %d: tyre centre %.1f cm off its hub (2 cm allowed)"), *Pair.Key, W, Off), Off <= 2.0);
+		}
+
+		// 2. rolling forward 0.5 m in a straight line: every wheel turns about the lateral axis only, top towards the nose, by distance / radius
+		// (one radius per vehicle, the average hub height: AHtsTrafficPartVehicleActor::SetupFromCatalogue)
+		double MeanRadiusCm = 0.0;
+		for (const FVector& Hub : Pair.Value.HubsM) MeanRadiusCm += Hub.Z * 100.0 / FMath::Max(1, Pair.Value.HubsM.Num());
+		A->DriveTo(GHtsTestSky, 0.0f, 5.0f, 0.05f);
+		A->DriveTo(GHtsTestSky + FVector(25.0, 0.0, 0.0), 0.0f, 5.0f, 0.05f);
+		for (int32 W = 0; W < A->GetWheelCount(); ++W)
+		{
+			FVector Axis;
+			float Angle = 0.0f;
+			A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().ToAxisAndAngle(Axis, Angle);
+			const double Expected = 50.0 / FMath::Max(MeanRadiusCm, 1.0); // two steps of 5 m/s x 0.05 s
+			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls about the lateral axis (axis %s)"), *Pair.Key, W, *Axis.ToString()), FMath::Abs(Axis.Y) > 0.999);
+			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls forwards by %.3f rad (expected %.3f)"), *Pair.Key, W, Angle * FMath::Sign(Axis.Y), Expected), FMath::IsNearlyEqual(Angle * FMath::Sign(Axis.Y), Expected, 0.01));
+			const double Off = HtsOffAxleCm(A, W);
+			TestTrue(*FString::Printf(TEXT("%s wheel %d stays on its hub while it rolls (%.1f cm)"), *Pair.Key, W, Off), Off <= 2.0);
+		}
+
+		// 3. turning right (the heading grows): the front wheels steer right, the rear ones do not steer
+		A->DriveTo(GHtsTestSky + FVector(50.0, 0.0, 0.0), 0.05f, 5.0f, 0.05f);
+		for (int32 W = 0; W < A->GetWheelCount(); ++W)
+		{
+			// read off the axle (local Y): rolling leaves it alone, only the steering turns it (the forward axis has rolled past 90 degrees by now)
+			const FVector Axle = A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().GetAxisY();
+			const double YawDeg = FMath::RadiansToDegrees(FMath::Atan2(-Axle.X, Axle.Y));
+			if (A->IsFrontWheel(W)) TestTrue(*FString::Printf(TEXT("%s front wheel %d steers right (%.1f deg)"), *Pair.Key, W, YawDeg), YawDeg > 1.0);
+			else TestTrue(*FString::Printf(TEXT("%s rear wheel %d does not steer (%.2f deg)"), *Pair.Key, W, YawDeg), FMath::Abs(YawDeg) < 0.1);
+		}
+		A->Destroy();
+	}
+
+	// the pack-mesh vehicles (pickups, trucks, buses): each wheel bone turns about the vehicle's lateral axis and stays where the rig put it
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	AHtsTrafficVehicleActor* Pack = World->SpawnActor<AHtsTrafficVehicleActor>(GHtsTestSky, FRotator::ZeroRotator, Params);
+	USkeletalMesh* Sedan = Sys->SedanMesh.LoadSynchronous();
+	if (TestNotNull(TEXT("pack actor"), Pack) && TestNotNull(TEXT("pack sedan mesh"), Sedan))
+	{
+		Pack->SetMesh(Sedan);
+		Pack->DriveTo(GHtsTestSky, 0.0f, 5.0f, 0.05f);
+		const FName Bones[] = { TEXT("Wheel_Front_Left"), TEXT("Wheel_Front_Right"), TEXT("Wheel_Rear_Left"), TEXT("Wheel_Rear_Right") };
+		FTransform Before[4];
+		for (int32 B = 0; B < 4; ++B) Before[B] = Pack->Mesh->GetBoneTransformByName(Bones[B], EBoneSpaces::ComponentSpace);
+		Pack->DriveTo(GHtsTestSky + FVector(25.0, 0.0, 0.0), 0.0f, 5.0f, 0.05f);
+		for (int32 B = 0; B < 4; ++B)
+		{
+			const FTransform After = Pack->Mesh->GetBoneTransformByName(Bones[B], EBoneSpaces::ComponentSpace);
+			FVector Axis;
+			float Angle = 0.0f;
+			(After.GetRotation() * Before[B].GetRotation().Inverse()).ToAxisAndAngle(Axis, Angle);
+			TestTrue(*FString::Printf(TEXT("pack sedan %s turns about the lateral axis (axis %s, %.3f rad)"), *Bones[B].ToString(), *Axis.ToString(), Angle), Angle > 0.01f && FMath::Abs(Axis.Y) > 0.999);
+			TestTrue(*FString::Printf(TEXT("pack sedan %s rolls forwards"), *Bones[B].ToString()), Axis.Y * Angle > 0.0f);
+			TestTrue(*FString::Printf(TEXT("pack sedan %s stays on its pivot (%.2f cm)"), *Bones[B].ToString(), FVector::Dist(After.GetLocation(), Before[B].GetLocation())), FVector::Dist(After.GetLocation(), Before[B].GetLocation()) < 0.5);
+		}
+	}
+	if (Pack) Pack->Destroy();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficPlayerBodyTest, "Hts.Traffic.PlayerBodyAndShells", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficPlayerBodyTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+
+	// a stand-in for the truck (the editor world has no player pawn): a 9.6 x 3 x 3 m box, put down where a tier-A car is now (on a road for sure)
+	AHtsTrafficPartVehicleActor* Car = nullptr;
+	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It && !Car; ++It) Car = *It;
+	if (!TestNotNull(TEXT("a tier-A part-mesh car to stand the truck on"), Car)) { Sys->ClearVehicles(); return false; }
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	AActor* Truck = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Car->GetActorRotation(), Car->GetActorLocation()), Params);
+	UBoxComponent* Box = NewObject<UBoxComponent>(Truck);
+	Box->SetBoxExtent(FVector(480.0, 150.0, 150.0));
+	Truck->SetRootComponent(Box);
+	Box->RegisterComponent();
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Truck->SetActorLocationAndRotation(Car->GetActorLocation() + FVector(0.0, 0.0, 150.0), Car->GetActorRotation());
+
+	Sys->SetPlayerActorOverride(Truck);
+	Sys->StepSimulation(0.05);
+	TestTrue(TEXT("the truck standing on a road is registered with the traffic"), Sys->HasPlayerBody());
+	if (Sys->HasPlayerBody())
+	{
+		const Hts::Body& B = Sys->GetPlayerBody();
+		AddInfo(FString::Printf(TEXT("player body: road %d s %.1f d %.2f dir %d, %.1f x %.1f m"), B.Road, B.S, B.D, B.Dir, B.HalfLen * 2.0, B.HalfWidth * 2.0));
+		TestTrue(TEXT("the body is the player's"), B.bIsPlayer);
+		TestTrue(TEXT("its length is the truck's (9.6 m, more when turned against the road)"), B.HalfLen >= 4.7 && B.HalfLen <= 5.5);
+	}
+	TestTrue(TEXT("the car under the truck has a solid body"), Car->Shell && Car->Shell->IsSolid());
+	int32 FarSolid = 0;
+	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It; ++It)
+		if (It->Shell && It->Shell->IsSolid() && FVector::Dist(It->GetActorLocation(), Truck->GetActorLocation()) > 15000.0) ++FarSolid;
+	TestEqual(TEXT("no car 150 m or more from the truck is solid"), FarSolid, 0);
+	AddInfo(FString::Printf(TEXT("%d solid of %d tier-A, traffic frame %.3f ms"), Sys->SolidBodyCount(), Sys->TierAActorCount(), Sys->LastFrameMs()));
+
+	// break: the truck lifted 1 km into the air (off every road): no body, and every shell goes back to a ghost
+	Truck->SetActorLocation(Truck->GetActorLocation() + FVector(0.0, 0.0, 100000.0));
+	Sys->StepSimulation(0.05);
+	TestFalse(TEXT("a truck on no road is not registered"), Sys->HasPlayerBody());
+	TestEqual(TEXT("without a truck on the road no car is solid"), Sys->SolidBodyCount(), 0);
+
+	Sys->SetPlayerActorOverride(nullptr);
+	Truck->Destroy();
+	Sys->ClearVehicles();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficShellHitTest, "Hts.Traffic.ShellHardHitMakesAWreck", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficShellHitTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("editor world"), World)) return false;
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadParts({ TEXT("traffic_car_hatch_a") });
+	const FHtsCataloguePart* Part = Parts.Find(TEXT("traffic_car_hatch_a"));
+	if (!TestNotNull(TEXT("hatch A in the catalogue"), Part)) return false;
+	AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, *Part, GHtsTestSky);
+	if (!TestNotNull(TEXT("hatch A spawned"), A)) return false;
+	UHtsTrafficShellComponent* Shell = A->Shell;
+	if (!TestNotNull(TEXT("its shell"), Shell)) { A->Destroy(); return false; }
+
+	TestFalse(TEXT("a new car is a ghost"), Shell->IsSolid() || Shell->IsCollisionEnabled());
+	const FVector Ext = Shell->GetScaledBoxExtent();
+	AddInfo(FString::Printf(TEXT("hatch A shell: %.0f x %.0f x %.0f cm"), Ext.X * 2.0, Ext.Y * 2.0, Ext.Z * 2.0));
+	TestTrue(TEXT("the shell is fitted to the body (a small car: 3-4.5 m long, 1.3-2 m wide)"), Ext.X > 150.0 && Ext.X < 225.0 && Ext.Y > 65.0 && Ext.Y < 100.0);
+	Shell->SetSolid(true);
+	TestTrue(TEXT("solid: it blocks"), Shell->IsSolid() && Shell->GetCollisionEnabled() == ECollisionEnabled::QueryAndPhysics);
+	TestEqual(TEXT("the ground traces pass through a car"), Shell->GetCollisionResponseToChannel(ECC_Visibility), ECR_Ignore);
+	TestEqual(TEXT("it blocks the truck's own parts"), Shell->GetCollisionResponseToChannel(ECC_WorldDynamic), ECR_Block);
+
+	Shell->SetKinematicVelocity(FVector::ZeroVector);
+	Shell->NoteHit(FVector(1.0, 0.0, 0.0), FVector(150.0, 0.0, 0.0), true);
+	TestFalse(TEXT("a nudge at 1.5 m/s is no crash"), Shell->WantsWreck());
+	Shell->NoteHit(FVector(1.0, 0.0, 0.0), FVector(800.0, 0.0, 0.0), false);
+	TestFalse(TEXT("a hit by something that is not the player is not this rule's business"), Shell->WantsWreck());
+	Shell->NoteHit(FVector(0.0, 1.0, 0.0), FVector(800.0, 0.0, 0.0), true);
+	TestFalse(TEXT("a sideswipe along the car at 8 m/s with nothing across the contact is no crash"), Shell->WantsWreck());
+	Shell->NoteHit(FVector(-1.0, 0.0, 0.0), FVector(500.0, 0.0, 0.0), true);
+	TestTrue(TEXT("the truck at 18 km/h into a standing car is a crash"), Shell->WantsWreck());
+
+	Shell->BecomeWreck(950.0f);
+	TestTrue(TEXT("a wreck: the shell is the root"), A->GetRootComponent() == Shell);
+	TestTrue(TEXT("the body rides on the wreck"), A->Body->GetAttachParent() == Shell);
+	TestTrue(TEXT("the wreck simulates"), Shell->IsSimulatingPhysics());
+	TestTrue(TEXT("with the car's mass"), FMath::IsNearlyEqual(Shell->GetMass(), 950.0f, 1.0f));
+	TestEqual(TEXT("a wreck lies on the ground"), Shell->GetCollisionResponseToChannel(ECC_WorldStatic), ECR_Block);
+	// break: the subsystem asks again, or turns it to a ghost: nothing changes
+	Shell->BecomeWreck(950.0f);
+	Shell->SetSolid(false);
+	TestTrue(TEXT("a wreck stays solid"), Shell->IsCollisionEnabled() && Shell->IsWreck());
+	A->DriveTo(GHtsTestSky + FVector(1000.0, 0.0, 0.0), 0.0f, 10.0f, 0.05f);
+	TestTrue(TEXT("the traffic no longer drives a wreck"), FVector::Dist(A->GetActorLocation(), GHtsTestSky + FVector(1000.0, 0.0, 0.0)) > 500.0);
+	A->Destroy();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficPaintTest, "Hts.Traffic.NeonPaintIsTonedDown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficPaintTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("editor world"), World)) return false;
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadParts(GHtsAllPartIds);
+	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> Cache;
+	const Hts::PaintRule Rule;
+	bool bHatchAChanged = false;
+	for (const TPair<FString, FHtsCataloguePart>& Pair : Parts)
+	{
+		AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, Pair.Value, GHtsTestSky);
+		if (!A) continue;
+		UStaticMesh* Mesh = A->Body->GetStaticMesh();
+		const bool bChanged = HtsTrafficPaint::Apply(A->Body, Mesh, Cache);
+		if (Pair.Key == TEXT("traffic_car_hatch_a")) bHatchAChanged = bChanged;
+		int32 Neon = 0, Lamps = 0;
+		const TArray<int32> PaintSlots = HtsTrafficPaint::PaintSlotsOf(Mesh);
+		for (int32 Slot = 0; Slot < A->Body->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* M = A->Body->GetMaterial(Slot);
+			FLinearColor C;
+			if (!M || !M->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("DiffuseColor")), C)) continue;
+			if (PaintSlots.Contains(Slot) && Hts::IsUnbelievablePaint(Hts::PaintColour{ C.R, C.G, C.B }, Rule)) ++Neon;
+			if (M->IsA<UMaterialInstanceDynamic>() && M->GetName().Contains(TEXT("Glass"))) ++Lamps;
+		}
+		AddInfo(FString::Printf(TEXT("%s: paint slots %d, changed %s"), *Pair.Key, PaintSlots.Num(), bChanged ? TEXT("yes") : TEXT("no")));
+		TestEqual(*FString::Printf(TEXT("%s wears no neon paint"), *Pair.Key), Neon, 0);
+		TestEqual(*FString::Printf(TEXT("%s keeps its lamps and glass as they are"), *Pair.Key), Lamps, 0);
+		A->Destroy();
+	}
+	TestTrue(TEXT("the playtest's lime hatchback (hatch A) was toned down"), bHatchAChanged);
+
+	// a second hatch A shares the one toned-down instance; a null component or mesh is no crash
+	if (const FHtsCataloguePart* HatchA = Parts.Find(TEXT("traffic_car_hatch_a")))
+	{
+		AHtsTrafficPartVehicleActor* A1 = HtsSpawnPart(World, *HatchA, GHtsTestSky);
+		AHtsTrafficPartVehicleActor* A2 = HtsSpawnPart(World, *HatchA, GHtsTestSky + FVector(1000.0, 0.0, 0.0));
+		if (A1 && A2)
+		{
+			HtsTrafficPaint::Apply(A1->Body, A1->Body->GetStaticMesh(), Cache);
+			HtsTrafficPaint::Apply(A2->Body, A2->Body->GetStaticMesh(), Cache);
+			HtsTrafficPaint::Apply(A2->Body, A2->Body->GetStaticMesh(), Cache); // twice on one component
+			int32 Shared = 0;
+			for (int32 Slot = 0; Slot < A1->Body->GetNumMaterials(); ++Slot)
+				if (A1->Body->GetMaterial(Slot)->IsA<UMaterialInstanceDynamic>() && A1->Body->GetMaterial(Slot) == A2->Body->GetMaterial(Slot)) ++Shared;
+			TestTrue(TEXT("two hatchbacks share one toned-down paint instance"), Shared >= 1);
+		}
+		if (A1) A1->Destroy();
+		if (A2) A2->Destroy();
+	}
+	TestFalse(TEXT("no component: nothing to paint"), HtsTrafficPaint::Apply(nullptr, nullptr, Cache));
 	return true;
 }
 
