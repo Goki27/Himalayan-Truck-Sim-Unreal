@@ -458,6 +458,16 @@
     "hud.starting": {"en": "STARTING ...", "hi": "इंजन चालू हो रहा है ..."},
     "hud.handbrake_on": {"en": "HANDBRAKE ON - press {0}", "hi": "हैंडब्रेक लगा है - {0} दबाएँ"},
 
+    "action.range_toggle": {"en": "Gear range: high / low", "hi": "गियर रेंज: ऊँची / नीची"},
+    "action.range_high": {"en": "Gear range high", "hi": "ऊँची गियर रेंज"},
+    "action.range_low": {"en": "Gear range low", "hi": "नीची गियर रेंज"},
+    "hud.range": {"en": "RANGE", "hi": "रेंज"},
+    "hud.range.high": {"en": "H", "hi": "H"},
+    "hud.range.low": {"en": "L", "hi": "L"},
+    "hud.range.low_auto": {"en": "LOW RANGE", "hi": "नीची रेंज"},
+    "hud.range.stop_first": {"en": "STOP TO CHANGE RANGE", "hi": "रेंज बदलने के लिए रुकें"},
+    "hud.air.spring_part": {"en": "SPRING BRAKES {0} %", "hi": "स्प्रिंग ब्रेक {0} %"},
+
     "hint.select": {"en": "Select", "hi": "चुनें"},
     "hint.back": {"en": "Back", "hi": "वापस"},
     "hint.change": {"en": "Change", "hi": "बदलें"},

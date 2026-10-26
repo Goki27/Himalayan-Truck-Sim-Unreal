@@ -28,6 +28,9 @@ namespace HtsUi
 		case Action::DiffLock: return "DiffLock";
 		case Action::Horn: return "Horn";
 		case Action::Ignition: return "Ignition";
+		case Action::RangeToggle: return "RangeToggle";
+		case Action::RangeHigh: return "RangeHigh";
+		case Action::RangeLow: return "RangeLow";
 		case Action::CameraToggle: return "CameraToggle";
 		case Action::LookBack: return "LookBack";
 		case Action::Look: return "Look";
@@ -84,6 +87,7 @@ namespace HtsUi
 			D.Key1 = B.Key1 ? B.Key1 : "";
 			D.Key2 = B.Key2 ? B.Key2 : "";
 			D.Pad = B.Pad ? B.Pad : "";
+			D.PadContext = B.PadContext ? B.PadContext : "";
 			Out.push_back(D);
 		}
 		return Out;

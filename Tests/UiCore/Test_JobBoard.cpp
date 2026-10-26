@@ -164,19 +164,21 @@ HTS_TEST(Board_WhyATruckCannotTakeAJob)
 {
 	const JobData D = MiniData();
 	Job J;
-	J.CargoId = "cement_bulk"; J.WeightT = 12.0; J.Licence = 2;
+	J.CargoId = "cement_bulk"; J.Licence = 2;
 	const TruckDef* Flatbed = D.FindTruck("heavy_kraz250");
 	const TruckDef* Bulker = D.FindTruck("heavy_kraz250_cement");
-	HTS_CHECK(CheckJob(D, J, Bulker, 2).empty());                                   // the right truck, the right licence, 12 of 13 t
+	HTS_REQUIRE(Flatbed && Bulker && Flatbed->MaxT > Bulker->MaxT);      // the numbers come from the data: a retuned spec must not break the rule that is tested
+	J.WeightT = Bulker->MaxT - 1.0;
+	HTS_CHECK(CheckJob(D, J, Bulker, 2).empty());                                   // the right truck, the right licence, one tonne under its limit
 	std::vector<std::string> R = CheckJob(D, J, Flatbed, 2);
 	HTS_CHECK(R.size() == 1 && R[0] == "job.truck_needed");                         // a flatbed cannot carry loose cement
 	R = CheckJob(D, J, Bulker, 1);
 	HTS_CHECK(R.size() == 1 && R[0] == "job.licence_needed");
-	J.WeightT = 14.0;
+	J.WeightT = Bulker->MaxT + 1.0;
 	R = CheckJob(D, J, Bulker, 2);
-	HTS_CHECK(R.size() == 1 && R[0] == "job.too_heavy");                            // 14 t on a truck that carries 13
+	HTS_CHECK(R.size() == 1 && R[0] == "job.too_heavy");                            // a tonne over the limit of the bulker
 	R = CheckJob(D, J, Flatbed, 1);
-	HTS_CHECK(R.size() == 2);                                                       // licence 1 for a licence 2 job, and a flatbed for loose cement (14 t fits the 14.5 t flatbed)
+	HTS_CHECK(R.size() == 2);                                                       // licence 1 for a licence 2 job, and a flatbed for loose cement (the load fits the heavier flatbed)
 }
 
 HTS_TEST(Board_TypeAheadFindsHindiAndEnglishNames)

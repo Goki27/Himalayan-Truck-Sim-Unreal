@@ -144,6 +144,7 @@ namespace HtsUi
 		std::string Group;        // "drive", "view", "system", "reserved", "pause": "pause" is its own context, every other group shares the game context
 		std::string Key1, Key2;   // Unreal key names; "" = none
 		std::string Pad;          // gamepad key or axis; "" = none
+		std::string PadContext;   // the pad key is live only while the gearbox is "auto" or "manual"; "" = always. Two actions may share a pad key only when both contexts are set and differ
 	};
 
 	enum class BindSlot : int { Key1 = 0, Key2 = 1, Pad = 2 };
@@ -193,6 +194,8 @@ namespace HtsUi
 		};
 		int Find(const std::string& Action) const;
 		bool ContextsMatch(const Item& A, const Item& B) const;
+		/** Do slot SA of A and slot SB of B fight for one key? A pad key shared by two different pad contexts does not. */
+		bool SlotsClash(const Item& A, int SA, const Item& B, int SB) const;
 		RebindResult Check(const Item& It, BindSlot Slot, const std::string& Key) const;
 
 		std::vector<Item> Items;

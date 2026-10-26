@@ -93,6 +93,7 @@ namespace HtsUi
 			for (int OS = 0; OS < 3; ++OS)
 			{
 				if (Other.Cur[OS] != Key) continue;
+				if (!SlotsClash(It, S, Other, OS)) continue;   // a pad key of the other gearbox context is not taken
 				if (OtherAction) *OtherAction = Other.Def.Action;
 				if (!bSwapOnConflict) return RebindResult::Conflict;
 				const std::string Mine = It.Cur[S];
@@ -135,6 +136,12 @@ namespace HtsUi
 		return It.Cur[0] != It.Def.Key1 || It.Cur[1] != It.Def.Key2 || It.Cur[2] != It.Def.Pad;
 	}
 
+	bool BindingMap::SlotsClash(const Item& A, int SA, const Item& B, int SB) const
+	{
+		if (SA == 2 && SB == 2 && !A.Def.PadContext.empty() && !B.Def.PadContext.empty() && A.Def.PadContext != B.Def.PadContext) return false;
+		return true;
+	}
+
 	std::vector<std::string> BindingMap::Collisions() const
 	{
 		std::vector<std::string> Out;
@@ -144,7 +151,7 @@ namespace HtsUi
 				if (!ContextsMatch(Items[A], Items[B])) continue;
 				for (int SA = 0; SA < 3; ++SA)
 					for (int SB = 0; SB < 3; ++SB)
-						if (!Items[A].Cur[SA].empty() && Items[A].Cur[SA] == Items[B].Cur[SB])
+						if (!Items[A].Cur[SA].empty() && Items[A].Cur[SA] == Items[B].Cur[SB] && SlotsClash(Items[A], SA, Items[B], SB))
 							Out.push_back(Items[A].Cur[SA] + " is used by " + Items[A].Def.Action + " and " + Items[B].Def.Action);
 			}
 		return Out;
@@ -217,7 +224,7 @@ namespace HtsUi
 					if (!ContextsMatch(Items[A], Items[B])) continue;
 					for (int SA = 0; SA < 3; ++SA)
 						for (int SB = 0; SB < 3; ++SB)
-							if (!Items[A].Cur[SA].empty() && Items[A].Cur[SA] == Items[B].Cur[SB])
+							if (!Items[A].Cur[SA].empty() && Items[A].Cur[SA] == Items[B].Cur[SB] && SlotsClash(Items[A], SA, Items[B], SB))
 							{
 								Problems.push_back(Items[A].Def.Action + " and " + Items[B].Def.Action + " shared a key after the update: both are back to the defaults");
 								Reset(Items[A].Def.Action);

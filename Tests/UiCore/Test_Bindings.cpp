@@ -195,3 +195,50 @@ HTS_TEST(Bindings_EveryActionOfTheTableHasAnEnglishAndAHindiName)
 	for (const char* Group : { "drive", "view", "system", "pause" })
 		HTS_CHECK_MSG(T.Has(std::string("settings.controls.group.") + Group), std::string("no text for the group ") + Group);
 }
+
+HTS_TEST(Bindings_APadKeyMayBeSharedOnlyByTwoDifferentContexts)
+{
+	const auto Def = [](const char* A, const char* K1, const char* Pad, const char* Ctx)
+	{
+		BindingDefault D;
+		D.Action = A; D.Group = "drive"; D.Key1 = K1; D.Pad = Pad; D.PadContext = Ctx;
+		return D;
+	};
+	BindingMap M;
+	M.Init({ Def("ShiftUp", "X1", "Gamepad_DPad_Up", "manual"), Def("RangeHigh", "X2", "Gamepad_DPad_Up", "auto"), Def("Plain", "X3", "Gamepad_FaceButton_Top", ""), Def("Plain2", "X4", "", "") });
+	HTS_CHECK_MSG(M.Collisions().empty(), "manual and auto may share the D-pad key");
+	// a keyboard key is never shared, whatever the pad contexts are
+	HTS_CHECK(M.Rebind("RangeHigh", BindSlot::Key1, "X1", false) == RebindResult::Conflict);
+	// a pad key moves onto an action of the other context without a conflict, onto one without a context with one
+	HTS_CHECK(M.Rebind("Plain", BindSlot::Pad, "Gamepad_DPad_Up", false) == RebindResult::Conflict);
+	HTS_CHECK(M.Rebind("RangeHigh", BindSlot::Pad, "Gamepad_FaceButton_Top", false) == RebindResult::Conflict);   // Plain has no context: it is live in both
+	// two actions of the same context never share
+	BindingMap Same;
+	Same.Init({ Def("A", "X1", "Gamepad_DPad_Up", "auto"), Def("B", "X2", "Gamepad_DPad_Down", "auto") });
+	HTS_CHECK(Same.Rebind("B", BindSlot::Pad, "Gamepad_DPad_Up", false) == RebindResult::Conflict);
+	HTS_CHECK(Same.Rebind("B", BindSlot::Pad, "Gamepad_DPad_Up", true) == RebindResult::Swapped);
+	// the context of an action is kept by a swap (it belongs to the action, not to the key)
+	// and a table in which two actions of one context share a pad key is a collision
+	BindingMap Bad;
+	Bad.Init({ Def("A", "X1", "Gamepad_DPad_Up", "auto"), Def("B", "X2", "Gamepad_DPad_Up", "auto") });
+	HTS_CHECK_EQ(Bad.Collisions().size(), size_t(1));
+	// a saved file that moved a pad key into a clash with the same context is repaired back to the defaults
+	BindingMap Saved;
+	Saved.Init({ Def("ShiftUp", "X1", "Gamepad_DPad_Up", "manual"), Def("RangeHigh", "X2", "Gamepad_DPad_Down", "auto"), Def("ShiftDown", "X3", "Gamepad_DPad_Left", "manual") });
+	std::map<std::string, BindingOverride> O;
+	O["ShiftDown"].bPad = true; O["ShiftDown"].Pad = "Gamepad_DPad_Up";
+	Saved.SetOverrides(O);
+	HTS_CHECK(Saved.Collisions().empty());
+	HTS_CHECK_EQ(Saved.Effective("ShiftDown", BindSlot::Pad), std::string("Gamepad_DPad_Left"));
+}
+
+HTS_TEST(Bindings_TheRealTableKeepsThePadContextOfTheDrivingCode)
+{
+	const std::vector<BindingDefault> Defs = ToBindingDefaults(HtsVeh::Bindings());
+	for (const HtsVeh::Binding& B : HtsVeh::Bindings())
+		for (const BindingDefault& D : Defs)
+			if (D.Action == VehActionName(B.Id)) HTS_CHECK_EQ(D.PadContext, std::string(B.PadContext ? B.PadContext : ""));
+	int WithContext = 0;
+	for (const BindingDefault& D : Defs) WithContext += D.PadContext.empty() ? 0 : 1;
+	HTS_CHECK_MSG(WithContext >= 4, "the shift and range actions have pad contexts");
+}

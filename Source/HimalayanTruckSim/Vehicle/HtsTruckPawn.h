@@ -28,6 +28,7 @@ class UHtsVehicleSpec;
 class UHtsVehicleDef;
 class UHtsVehicleAudio;
 
+class UHtsExhaustSmoke;
 /** A warning of the cab the audio side may sound (HtsVeh::Air::BuzzerEvent while the air is low): the event name and whether it starts or stops. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHtsDriverAlertSignature, FName, EventName, bool, bOn);
 
@@ -129,6 +130,10 @@ public:
 	TObjectPtr<UHtsVehicleAudio> Audio;
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	/** The exhaust smoke (Docs/DRIVING.md "Exhaust smoke"): the smoke core + the Niagara system at the vehicle's pipe. */
+	UPROPERTY(VisibleAnywhere, Category = "Smoke")
+	TObjectPtr<UHtsExhaustSmoke> Smoke;
+
 	TObjectPtr<USpringArmComponent> Arm;
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
@@ -191,6 +196,8 @@ private:
 	float SteerLagged = 0.f;
 	float PerfFeelMs = 0.f, PerfAudioMs = 0.f, PerfLogT = 0.f;
 	bool bEyeInit = false;
+	float SmokeWarmArg = -1.f;                 // drive arguments "smoke_warm": coolant C the engine starts at (below 0: cold, the air's temperature)
+	FVector SmokeAirArg = FVector(NAN, 0, 0);  // "smoke_air": [temperature C, humidity 0..1] of the air for the smoke (X NaN: the world state)
 	FVector EyeRest = FVector::ZeroVector;
 	bool bSteerWheelOk = false;
 	FVector SteerPivot = FVector::ZeroVector, SteerAxis = FVector::ForwardVector;
