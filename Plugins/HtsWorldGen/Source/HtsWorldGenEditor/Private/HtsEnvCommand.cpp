@@ -20,7 +20,7 @@
 
 /**
  * -Task=BuildEnv -Roads=<kumaon_roads_prepared.json> -R16=<carved.r16> [-Steps=biome,ground,forest,rocks] [-Base=<kumaon_base_z.npy>] [-Gen=<Data/Generated/region>] [-Regions=<Data/Regions/region>]
- *                [-Villages=<villages_instances.json>] [-Out=<folder>] [-Conifer=190] [-Broadleaf=150] [-Big=6] [-Small=34] [-Res=4096]
+ *                [-Villages=<villages_instances.json>] [-Out=<folder>] [-Conifer=190] [-Broadleaf=150] [-NoHimalayanTrees] [-Big=6] [-Small=34] [-Res=4096]
  * The environment data of a map in C++ (the producer's rule: no Python): Out/kumaon_biome.png, kumaon_ground.png, forest/forest_<i>_<j>.json, rocks/rocks_<big|small>_<i>_<j>.json and the reports.
  * Replaces r16_to_npy.py + build_biome.py + build_ground.py + build_forest.py + build_rocks.py of Tools/kumaon (the chain scratch/env_after_roads2.sh).
  * -Task=EnvSelfTest [-Work=<folder>]: the unit, integration and break tests on small synthetic landscapes.
@@ -99,6 +99,7 @@ namespace
 		int32 Res = 4096;
 		FParse::Value(*Params, TEXT("Conifer="), Forest.ConiferPerHa);
 		FParse::Value(*Params, TEXT("Broadleaf="), Forest.BroadleafPerHa);
+		if (FParse::Param(*Params, TEXT("NoHimalayanTrees"))) Forest.bHimalayanSpecies = false;          // the forest of 2026-10-24 tree for tree (no deodar, no hemlock)
 		FParse::Value(*Params, TEXT("Big="), Rocks.BigPerHa);
 		FParse::Value(*Params, TEXT("Small="), Rocks.SmallPerKm);
 		FParse::Value(*Params, TEXT("Res="), Res);
@@ -236,7 +237,8 @@ namespace
 		return true;
 	}
 
-	bool CompareInstances(const FString& RefDir, const FString& NewDir, const FString& Prefix, const TCHAR* Name, int32& Exit)
+	/** Species = mesh name prefixes that the new output may have instead of a pine or spruce of the reference at the same place (the Himalayan conifers: CO_Deodar_, CO_Hemlock_): each one must stand where a CO_Pine_ or CO_Spruce_ stood, at the same height and yaw; every other difference counts. */
+	bool CompareInstances(const FString& RefDir, const FString& NewDir, const FString& Prefix, const TCHAR* Name, int32& Exit, const TArray<FString>& Species = TArray<FString>())
 	{
 		TMap<FString, TArray<double>> A, B;
 		FString Err;
@@ -256,10 +258,28 @@ namespace
 			else ++OnlyA;
 		}
 		for (const TPair<FString, TArray<double>>& P : B) if (!A.Contains(P.Key)) ++OnlyB;
+		int64 Swapped = 0;
+		if (Species.Num() > 0)
+		{
+			TMap<FString, TPair<FString, const TArray<double>*>> RefByPlace;                 // place "x y" -> (mesh, numbers) of the reference trees that the new output does not have
+			for (const TPair<FString, TArray<double>>& P : A)
+				if (!B.Contains(P.Key)) { FString M, Rest; P.Key.Split(TEXT(" "), &M, &Rest); RefByPlace.Add(Rest, TPair<FString, const TArray<double>*>(M, &P.Value)); }
+			for (const TPair<FString, TArray<double>>& P : B)
+			{
+				if (A.Contains(P.Key)) continue;
+				FString M, Rest; P.Key.Split(TEXT(" "), &M, &Rest);
+				bool bNew = false;
+				for (const FString& S : Species) bNew |= M.StartsWith(S);
+				const TPair<FString, const TArray<double>*>* R = bNew ? RefByPlace.Find(Rest) : nullptr;
+				if (R && (R->Key.StartsWith(TEXT("CO_Pine_")) || R->Key.StartsWith(TEXT("CO_Spruce_"))) && FMath::Abs((*R->Value)[0] - P.Value[0]) <= 0.02 && FMath::Abs((*R->Value)[1] - P.Value[1]) <= 0.02) { ++Swapped; RefByPlace.Remove(Rest); }
+			}
+			OnlyA -= Swapped; OnlyB -= Swapped; Both += Swapped;          // a swapped tree counts as the same tree
+		}
 		const double Larger = FMath::Max<double>(A.Num(), B.Num());
 		const bool bOk = Larger > 0 && Both / Larger >= 0.999;
 		UE_LOG(LogHtsWorldGen, Log, TEXT("compare %s: reference %d, new %d, same mesh and place %lld (%.4f %%), only in reference %lld, only in new %lld; of the same: height differs by more than 2 cm in %lld (max %.3f m), yaw max %.2f, scale max %.2f -> %s"),
 			Name, A.Num(), B.Num(), Both, 100.0 * Both / FMath::Max(1.0, Larger), OnlyA, OnlyB, ZOff, MaxZ, MaxYaw, MaxS, bOk ? TEXT("same") : TEXT("DIFFERENT"));
+		if (Species.Num() > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("compare %s: %lld trees are a Himalayan conifer instead of the pine or spruce of the reference (same place, height, yaw); the %lld that remain only in one side are real differences"), Name, Swapped, OnlyA + OnlyB);
 		if (!bOk) Exit = 5;
 		return bOk;
 	}
@@ -279,7 +299,10 @@ namespace
 			if (FPaths::FileExists(RefGen / TEXT("kumaon_biome.png")) && FPaths::FileExists(NewGen / TEXT("kumaon_biome.png"))) ComparePng(RefGen / TEXT("kumaon_biome.png"), NewGen / TEXT("kumaon_biome.png"), TEXT("biome"), Exit);
 			if (FPaths::FileExists(RefGen / TEXT("kumaon_ground.png")) && FPaths::FileExists(NewGen / TEXT("kumaon_ground.png"))) ComparePng(RefGen / TEXT("kumaon_ground.png"), NewGen / TEXT("kumaon_ground.png"), TEXT("ground"), Exit);
 		}
-		if (!RefForest.IsEmpty() && !NewForest.IsEmpty()) CompareInstances(RefForest, NewForest, TEXT("forest_"), TEXT("forest"), Exit);
+		TArray<FString> Species;
+		FString SpeciesText;
+		if (FParse::Value(*Params, TEXT("Species="), SpeciesText)) SpeciesText.ParseIntoArray(Species, TEXT("+"));          // -Species=CO_Deodar_+CO_Hemlock_ (a comma ends an engine argument)
+		if (!RefForest.IsEmpty() && !NewForest.IsEmpty()) CompareInstances(RefForest, NewForest, TEXT("forest_"), TEXT("forest"), Exit, Species);
 		if (!RefRocks.IsEmpty() && !NewRocks.IsEmpty())
 		{
 			CompareInstances(RefRocks, NewRocks, TEXT("rocks_big_"), TEXT("rocks big"), Exit);

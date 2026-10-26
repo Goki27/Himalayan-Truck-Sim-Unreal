@@ -38,9 +38,18 @@ Real-car shapes stay recognisable even without badges: they are traffic only, ne
 and every logo / plate / badge is removed.
 Contact sheet: `Data/Assets/Indian/contact_sheet.png` (each model next to a 1.8 m red reference block).
 
+## Producer-downloaded trees (assets/tree, outside the project; 2026-10-26, licence verdict)
+Raw downloads stay in `D:\HimalayanTruckSim_UE\assets\tree` (482 MB, not in git). Neither zip holds a licence or readme file (and no executable: model, texture and metadata files only); the origin was found from the file metadata and the web pages.
+
+| Folder | What it is | Author, source, licence | Verdict |
+|---|---|---|---|
+| `cedar-tree` (`Cedar.zip`: `SM_Cedar.fbx` 20.7k triangles LOD0, `SM_Cedar_.fbx` LOD1, `SM_Cedar__.fbx` impostor plane, `T_Impostor_Cedar(_N).png` 2048 octahedral atlas, bark 512 x 2048, branches 2048 x 2048 with 4 branch clusters) | Siberian cedar pine, Pinus sibirica (long five-needle bundles); NOT Cedrus deodara | "Cedar tree" by Georgeous (@intice184), Sketchfab, published 2025-08-21, CC BY 4.0; the FBX carries the maker's project path (`Water&Fire content\Vegetation\Trees`), no watermark in the textures | **Usable commercially with credit** (line in `CREDITS.md`). Botany: a visual stand-in for the deodar and the Himalayan blue pine (Pinus wallichiana has the same drooping five-needle bundles), tinted and shaped for that; to be named "cedar pine" in the notes, not "deodar" |
+| `ja19-tsuga-diversifolia-japanese-hemlock` (`primary upload.zip`: `TsugaDiversifolia-Master.fbx` 200 MB, 447,622 polygons, bark 1024 x 4096, leaf cards 1024) | Japanese hemlock, Tsuga diversifolia (XfrogPlants library Japan, JA19) | publisher xfrog (XfrogPlants), CGTrader free model "2021 Japanese Hemlock - Tsuga Diversifolia", 2021-01-15, Royalty Free License (no AI); the FBX points at an Xfrog staff Dropbox folder | **Usable as is in the game** (incorporated product; the raw model never ships or goes into git; no AI training). Botany: a stand-in for Tsuga dumosa (Himalayan hemlock); the real tree has longer drooping branchlets; leaf textures at most 1024 so no resizing needed |
+
+The two downloads are the ones the Fab "Cedar and Tsuga" plants the producer cannot buy would have replaced; our deodar (Cedrus deodara) is still a stand-in. Game meshes: `Content/HimalayanTruckSim/Vegetation/Trees/CO_Deodar_01..04`, `CO_Hemlock_01..03` (see `HTS_WORLDGEN_PLUGIN.md`, row I129).
+
 ## Gaps (nothing in the project covers these yet)
-- Himalayan conifers: chir pine, deodar, spruce, oak / rhododendron forest (the free Quixel Megaplants pines and the
-  Unity project's owned Forst conifers are the candidates).
+- Himalayan conifers: chir pine, spruce and (since 2026-10-27, stand-ins: Siberian cedar pine for the deodar, Japanese hemlock for Tsuga dumosa, `HTS_WORLDGEN_PLUGIN.md` I129) deodar and hemlock are in the forest; still missing: a real Cedrus deodara with drooping branch tips, oak / rhododendron forest.
 - Indian vehicles and lorries for traffic (the Unity project's Monal / Yak / Markhor player trucks come over as FBX).
 - Indian road furniture: BRO yellow-black parapets, km stones (NH yellow, SH green), Indian sign faces.
 - Village and town buildings (Kumaoni stone-and-slate houses, bazaars, temples, dhabas).

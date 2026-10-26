@@ -129,6 +129,9 @@ namespace
 	const FTable& Spruce() { static FTable T; if (!T.Names.Num()) { T.Add(TEXT("CO_Spruce_Full_01"), 3.0, 1.3, 2.3); T.Add(TEXT("CO_Spruce_Full_02"), 3.0, 1.3, 2.3); T.Add(TEXT("CO_Spruce_Full_03"), 3.0, 1.3, 2.3); T.Add(TEXT("CO_Spruce_Half_01"), 0.5, 1.3, 2.0); T.Add(TEXT("CO_Spruce_Half_02"), 0.5, 1.3, 2.0); } return T; }
 	const FTable& Pine() { static FTable T; if (!T.Names.Num()) for (int32 I = 1; I <= 5; ++I) T.Add(FString::Printf(TEXT("CO_Pine_%02d"), I), 1.0, 1.5, 2.3); return T; }
 	const FTable& Broad() { static FTable T; if (!T.Names.Num()) for (int32 I = 1; I <= 10; ++I) T.Add(FString::Printf(TEXT("BL_%02d"), I), 1.0, 0.8, 1.15); return T; }
+	// the Himalayan conifers (Docs/ASSET_INVENTORY.md): nominal heights 26, 29, 32, 35 m and 26, 23, 20 m (built in Blender, Tools: claude_temp/trees), the scale range gives 23-40 m and 18-31 m
+	const FTable& Deodar() { static FTable T; if (!T.Names.Num()) for (int32 I = 1; I <= 4; ++I) T.Add(FString::Printf(TEXT("CO_Deodar_%02d"), I), 1.0, 0.9, 1.15); return T; }
+	const FTable& Hemlock() { static FTable T; if (!T.Names.Num()) for (int32 I = 1; I <= 3; ++I) T.Add(FString::Printf(TEXT("CO_Hemlock_%02d"), I), 1.0, 0.9, 1.2); return T; }
 
 	/** Rock tables: name, weight, scale min, max, radius (m) and height (m) at scale 1. */
 	struct FRock { const TCHAR* Name; double W, Smin, Smax, Radius, Height; };
@@ -172,7 +175,7 @@ namespace
 	}
 
 	/** Height and slope (dz / dx) of the carved landscape at a game position, the way build_forest.py reads them (float32 bilinear on the vertices, a 5 m span for the slope). */
-	struct FGround { double Z, Slope; };
+	struct FGround { double Z, Slope, Northness; };       // Northness: +1 where the slope faces north (z rises towards +y = south), -1 facing south, 0 on level ground
 	FGround ReadGround(const FHtsEnvTerrain& T, double X, double Y)
 	{
 		const int32 Ls = T.Geo.LandscapeVerts;
@@ -184,6 +187,7 @@ namespace
 		G.Z = Zat(Gx, Gy);
 		const double Dzx = (Zat(Gx + 1.25, Gy) - Zat(Gx - 1.25, Gy)) / 5.0, Dzy = (Zat(Gx, Gy + 1.25) - Zat(Gx, Gy - 1.25)) / 5.0;
 		G.Slope = std::hypot(Dzx, Dzy);
+		G.Northness = G.Slope > 1e-9 ? FMath::Clamp(Dzy / G.Slope, -1.0, 1.0) : 0.0;
 		return G;
 	}
 }
@@ -299,8 +303,8 @@ bool FHtsEnvGen::Forest(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const F
 		TArray<uint8> Acc, IsCon, Kept;
 		X.SetNumUninitialized(Nn); Y.SetNumUninitialized(Nn); Rad.SetNumUninitialized(Nn); Pri.SetNumUninitialized(Nn);
 		Acc.Init(0, Nn); IsCon.Init(0, Nn);
-		TArray<double> Ground;
-		Ground.Init(0.0, Nn);
+		TArray<double> Ground, North;
+		Ground.Init(0.0, Nn); North.Init(0.0, Nn);
 		for (int32 J = RR0; J < RR1; ++J)
 		{
 			for (int32 I = 0; I < N; ++I)
@@ -321,6 +325,7 @@ bool FHtsEnvGen::Forest(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const F
 					const float Rv = Bilinear(Bio.R.GetData(), Res, Res, Tu, Tv) / 255.0f, Gv = Bilinear(Bio.G.GetData(), Res, Res, Tu, Tv) / 255.0f;
 					const FGround Gr = ReadGround(T, X[K], Y[K]);
 					Ground[K] = Gr.Z;
+					North[K] = Gr.Northness;
 					const double Noise = 0.6 * VNoise(X[K], Y[K], 90.0, 11) + 0.4 * VNoise(X[K], Y[K], 420.0, 12);        // glades and dense stands
 					const double Mult = 0.55 + 0.7 * Noise;
 					const double Fall = 1.0 - SmoothStep(Gr.Slope, 1.3, 2.2);
@@ -347,6 +352,11 @@ bool FHtsEnvGen::Forest(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const F
 				const FTable* Tab;
 				if (IsCon[K]) Tab = HRand(I, J, 8) < 1.0 - SmoothStep(Alt, 1900.0, 2500.0) ? &Pine() : &Spruce();      // pines below about 2,200 m real, spruce above (mixed 1,900-2,500 m)
 				else Tab = &Broad();
+				if (IsCon[K] && Opt.bHimalayanSpecies)                                         // deodar and hemlock take a share of the pines and spruces (new hash salts 13 and 14: every other draw stays as it was)
+				{
+					if (HRand(I, J, 13) < DeodarShare(Alt, North[K])) Tab = &Deodar();
+					else if (HRand(I, J, 14) < HemlockShare(Alt, North[K])) Tab = &Hemlock();
+				}
 				const int32 M = Tab->Pick(HRand(I, J, 9));
 				const double Sc = Tab->Smin[M] + (Tab->Smax[M] - Tab->Smin[M]) * HRand(I, J, 10);
 				Out.Add(Tab->Names[M], X[K], Y[K], Z, Yaw, Sc, Opt.BlockM, Half);
@@ -446,4 +456,20 @@ bool FHtsEnvGen::Rocks(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const FH
 		}
 	}
 	return true;
+}
+
+/** Deodar (Cedrus deodara): 1,100-2,700 m, up to 40 % of the conifers on the shaded side, 30 % level, 20 % on a south facing slope. A NaN or negative altitude gives 0. */
+double FHtsEnvGen::DeodarShare(double AltM, double Northness)
+{
+	if (!FMath::IsFinite(AltM) || AltM <= 0.0) return 0.0;
+	const double N = FMath::IsFinite(Northness) ? FMath::Clamp(Northness, -1.0, 1.0) : 0.0;
+	return 0.40 * HtsEnv::SmoothStep(AltM, 1100.0, 1500.0) * (1.0 - HtsEnv::SmoothStep(AltM, 2300.0, 2700.0)) * (0.75 + 0.25 * N);
+}
+
+/** Himalayan hemlock (Tsuga dumosa): 2,100-3,500 m, up to 35 % of the conifers on cold north slopes, none facing south, hardly any on level ground. */
+double FHtsEnvGen::HemlockShare(double AltM, double Northness)
+{
+	if (!FMath::IsFinite(AltM) || AltM <= 0.0) return 0.0;
+	const double N = FMath::IsFinite(Northness) ? FMath::Clamp(Northness, -1.0, 1.0) : 0.0;
+	return 0.35 * HtsEnv::SmoothStep(AltM, 2100.0, 2500.0) * (1.0 - HtsEnv::SmoothStep(AltM, 3100.0, 3500.0)) * HtsEnv::SmoothStep(N, -0.1, 0.5);
 }

@@ -639,6 +639,7 @@ namespace
 #include "HtsTerrainTests.inc"
 #include "HtsBuildingInputFilesTests.inc"
 #include "HtsOsmBridgeFileTests.inc"
+#include "HtsEnvSpeciesTests.inc"
 }
 
 bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
@@ -651,6 +652,7 @@ bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
 	TestGround(T);
 	TestBlocked(T);
 	TestForestAndRocks(T);
+	TestHimalayanSpecies(T);
 	TestBreak(T, WorkFolder);
 	TestOddLayers(T, WorkFolder);
 	TestLandCover(T, WorkFolder);

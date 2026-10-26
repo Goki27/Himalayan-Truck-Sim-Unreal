@@ -69,6 +69,7 @@ struct FHtsForestOptions
 	double ConiferPerHa = 190.0;                    // stems per hectare in full conifer forest (before the overlap thinning)
 	double BroadleafPerHa = 150.0;
 	int32 BandRows = 300;
+	bool bHimalayanSpecies = true;                 // deodar and Himalayan hemlock take part of the pines and spruces (HtsEnvGen::DeodarShare / HemlockShare); false = the first forest of 2026-10-24 tree for tree
 };
 
 struct FHtsRockOptions
@@ -187,6 +188,9 @@ public:
 	static void BlockedMask(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, TArray<uint8>& Mask);
 
 	static bool Forest(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const FHtsEnvImage& Biome, const FHtsForestOptions& Opt, FHtsEnvInstances& Out, FString& OutError);
+	/** Share of the pines and spruces that become deodar (CO_Deodar_*) / Himalayan hemlock (CO_Hemlock_*) at a real altitude in metres and an aspect (northness: +1 faces north, -1 south, 0 level). 0 for a NaN input. */
+	static double DeodarShare(double AltM, double Northness);
+	static double HemlockShare(double AltM, double Northness);
 	/** Big = cliff faces and large boulders, Small = medium rocks and groups. */
 	static bool Rocks(const FHtsEnvTerrain& T, const FHtsEnvLayers& L, const FHtsEnvImage& Ground, const FHtsRockOptions& Opt, FHtsEnvInstances& Big, FHtsEnvInstances& Small, FString& OutError);
 
