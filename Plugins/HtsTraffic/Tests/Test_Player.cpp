@@ -339,6 +339,174 @@ HTS_TEST(Player_ATruckDrivingThroughAJunctionIsNeverLost)
 	HTS_CHECK_MSG(Lost == 0, Show(Lost) + " of " + Show(Steps) + " steps on no road, first: " + FirstLost);
 }
 
+namespace
+{
+	/** A car drives into a T junction; once it is on the junction path, a body (an obstacle, or the player's truck) is laid on top of it.
+	 *  Returns the contacts the world counted. Crashed (read Vehicles[-1]) before the fix of 2026-10-26: the "at its line" statistic took
+	 *  the side of a contact that is not on a junction path for a vehicle, and an obstacle or the player is none. */
+	int ContactsOfACarOnAJunctionPath(bool bPlayer)
+	{
+		WorldRig R(MakeTJunction());
+		const int K = R.Conn(2, 0); // the minor arm into the west arm
+		const int NetK = R.Net.NetConnectorOfGraph(K);
+		if (K < 0 || NetK < 0) return -1;
+		const int PathRoad = R.Net.Connector(NetK).PathRoadId;
+		const int Car = R.W.Spawn(2, -1, 12.0, R.Type("Hatchback"), R.Pers("Normal"), 6.0, 0, { K });
+		if (Car <= 0) return -1;
+		for (int Step = 0; Step < 400; ++Step)
+		{
+			const WorldVehicle* V = R.W.Find(Car);
+			if (V == nullptr) return -1;
+			if (V->Brain.RoadId == PathRoad)
+			{
+				Body B;
+				B.Road = PathRoad;
+				B.S = V->Brain.S;
+				B.D = V->Brain.D;
+				B.Dir = V->Brain.Dir;
+				B.HalfLen = 2.0;
+				B.HalfWidth = 1.0;
+				if (bPlayer)
+				{
+					B.bIsPlayer = true;
+					R.W.SetPlayer(B);
+				}
+				else R.W.AddObstacle(B);
+				R.W.Step(0.05);
+				R.W.Step(0.05);
+				return R.W.Stats().Contacts;
+			}
+			R.W.Step(0.05);
+		}
+		return -1;
+	}
+}
+
+HTS_TEST(Player_ACarOnAJunctionPathTouchingAnObstacleOrThePlayerIsCountedNotACrash)
+{
+	// regression (a heap overflow the address sanitizer found, 2026-10-26): run this one under HTS_ASAN=1 too
+	const int WithObstacle = ContactsOfACarOnAJunctionPath(false);
+	const int WithPlayer = ContactsOfACarOnAJunctionPath(true);
+	HTS_CHECK_MSG(WithObstacle >= 1, "the car never reached the junction path, or the contact with the obstacle was not counted: " + Show(WithObstacle));
+	HTS_CHECK_MSG(WithPlayer >= 1, "the car never reached the junction path, or the contact with the player was not counted: " + Show(WithPlayer));
+}
+
+namespace
+{
+	struct GuardRun
+	{
+		bool bReleased = false;          // the guard held the car for its whole patience and let it go
+		double HeldFor = 0.0;            // the longest guard hold seen, seconds
+		double FastestInConflict = 0.0;  // the car's top speed while let go AND still in a predicted conflict with the truck
+		int Contacts = 0;
+	};
+
+	/** A car turns out of the minor arm of a T junction; a body stands on arm TruckRoad at s TruckS (the pad end is s 0), d TruckD, with the
+	 *  given footprint: the player's truck (bPlayer) or a standing obstacle (a wreck, a rock fall). 45 s. */
+	GuardRun GuardHoldsACarForABody(bool bPlayer, int TruckRoad, double TruckS, double TruckD, double HalfLen, double HalfWidth)
+	{
+		WorldRig R(MakeTJunction());
+		GuardRun Out;
+		const int K = R.Conn(2, 0);
+		if (K < 0) return Out;
+		const int Car = R.W.Spawn(2, -1, 40.0, R.Type("Hatchback"), R.Pers("Normal"), 8.0, 0, { K });
+		if (Car <= 0) return Out;
+		Body Truck;
+		Truck.Road = TruckRoad;
+		Truck.S = TruckS;
+		Truck.D = TruckD;
+		Truck.Dir = 1;
+		Truck.HalfLen = HalfLen;
+		Truck.HalfWidth = HalfWidth;
+		Truck.bIsPlayer = bPlayer;
+		if (!bPlayer) R.W.AddObstacle(Truck);
+		for (int Step = 0; Step < 900; ++Step)
+		{
+			if (bPlayer) R.W.SetPlayer(Truck);
+			R.W.Step(0.05);
+			const WorldVehicle* V = R.W.Find(Car);
+			if (V == nullptr) break;
+			Out.HeldFor = std::max(Out.HeldFor, V->GuardHeldFor);
+			const bool bLetGo = R.W.Now() < V->GuardExemptUntil;
+			Out.bReleased |= bLetGo;
+			if (bLetGo && R.W.GuardStopOf(Car) < Unlimited) Out.FastestInConflict = std::max(Out.FastestInConflict, V->Brain.V);
+		}
+		Out.Contacts = R.W.Stats().Contacts;
+		return Out;
+	}
+}
+
+namespace
+{
+	/** Every placement of a truck-sized body at the pad of the T junction (both arms, three distances, five offsets, along or square across). */
+	template <class Fn>
+	void ForEachPlacementAtThePad(Fn&& Visit)
+	{
+		for (const int Road : { 0, 1 })
+			for (const double S : { 1.0, 3.0, 5.0 })
+				for (const double D : { -3.0, -1.5, 0.0, 1.5, 3.0 })
+					for (const double Hw : { 1.5, 4.8 }) // along the arm, or turned square across it (the length becomes the width)
+						Visit(Road, S, D, Hw > 2.0 ? 1.5 : 4.8, Hw, "on road " + Show(Road) + " s " + Show(S) + " d " + Show(D) + " half width " + Show(Hw));
+	}
+}
+
+HTS_TEST(Player_ACarTheGuardLetsGoCreepsPastAnObstacle)
+{
+	// regression of 1cd3ad593 (2026-10-24): a vehicle the guard has held for its whole patience is let go, but while it is let go it may only
+	// creep (GuardCreepSpeed), never drive on at a normal pace into the body. First built 2026-10-26 with a truck-sized obstacle standing with
+	// its nose in the junction: it showed that the cap held only on the ticks the guard still saw the body, and the car sped up to 1.5 m/s.
+	const WorldParams P;
+	int Built = 0;
+	double Fastest = 0.0, LongestHold = 0.0;
+	std::string Where;
+	// the body stands on the main road's straight path through the pad, which the car's turn merges with: no rule of the car's own route sees
+	// a body on another path, only the guard does (a car stopped on the arm is the following rule's business, the guard never binds there)
+	int MainPath = -1;
+	double MainLen = 0.0;
+	{
+		WorldRig R(MakeTJunction());
+		const int NetK = R.Net.NetConnectorOfGraph(R.Conn(1, 0));
+		if (NetK >= 0) { MainPath = R.Net.Connector(NetK).PathRoadId; MainLen = R.Net.RoadOf(MainPath).Length(); }
+	}
+	HTS_REQUIRE(MainPath >= 0);
+	for (const double Frac : { 0.3, 0.5, 0.7, 0.85, 1.0 })
+		for (const double D : { -1.5, 0.0, 1.5 })
+			for (const double HalfLen : { 2.0, 4.8 })
+			{
+				const GuardRun G = GuardHoldsACarForABody(false, MainPath, Frac * MainLen, D, HalfLen, 1.2);
+				LongestHold = std::max(LongestHold, G.HeldFor);
+				if (!G.bReleased) continue;
+				++Built;
+				if (G.FastestInConflict > Fastest) { Fastest = G.FastestInConflict; Where = "on the main path at " + Show(Frac) + " of its length, d " + Show(D) + " half length " + Show(HalfLen); }
+			}
+	HTS_CHECK_MSG(Built > 0, "no placement made the guard hold the car for its patience (longest hold " + Show(LongestHold) + " s): the scenario was not built");
+	// a limit is a flow target scaled by the driver's habit (0.8 to 1.1, Driver::Tick): a rash one creeps at up to 1.1 times it
+	HTS_CHECK_MSG(Fastest <= P.GuardCreepSpeed * 1.1 + 0.02, "a car let go by the guard drove at " + Show(Fastest) + " m/s into the body it still would hit (creep " + Show(P.GuardCreepSpeed) + "), obstacle " + Where);
+	std::printf("    %d placement(s) where the guard let the car go; fastest while let go and still in conflict: %.2f m/s\n", Built, Fastest);
+}
+
+HTS_TEST(Player_TheGuardHoldsACarForTheTruckAndNeverGivesUpOnIt)
+{
+	// the player's truck standing with its nose in a junction: the guard holds the car (it did not even see the truck before 2026-10-26), and
+	// patience never lets it go on into the truck, which waits for nobody's rule
+	int Held = 0, Released = 0, Touched = 0;
+	std::string FirstBad;
+	ForEachPlacementAtThePad([&](int Road, double S, double D, double HalfLen, double HalfWidth, const std::string& Label)
+	{
+		const GuardRun G = GuardHoldsACarForABody(true, Road, S, D, HalfLen, HalfWidth);
+		Held += G.HeldFor > 1.0 ? 1 : 0;
+		if (G.bReleased || G.Contacts > 0)
+		{
+			Released += G.bReleased ? 1 : 0;
+			Touched += G.Contacts > 0 ? 1 : 0;
+			if (FirstBad.empty()) FirstBad = "truck " + Label;
+		}
+	});
+	HTS_CHECK_MSG(Held > 0, "the guard never held a car for the truck");
+	HTS_CHECK_MSG(Released == 0 && Touched == 0, Show(Released) + " placement(s) let go into the truck, " + Show(Touched) + " touched it, first: " + FirstBad);
+	std::printf("    the guard held the car for the truck in %d placement(s)\n", Held);
+}
+
 /** The cost of a traffic step on the real graph around the hero road at the game's density, without and with the player's truck registered:
  *  --filter Debug_StepCost --set graph=D:\...\road_graph.json. Only when asked for. */
 HTS_TEST(Debug_StepCost)

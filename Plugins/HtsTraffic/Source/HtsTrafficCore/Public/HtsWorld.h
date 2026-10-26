@@ -305,6 +305,7 @@ namespace Hts
 		/** True when the vehicle with this index, already past its phantom distance, would materialise inside another body. */
 		bool OverlapsOthers(size_t Index) const;
 		std::vector<double> GuardStopIn; // by vehicle index: from the front bumper to the place the guard wants it to stop, Unlimited = none
+		std::vector<char> GuardByPlayer; // by vehicle index: that stop is for the player's truck (patience never lets a vehicle go on into the player)
 		void ChooseRoute(WorldVehicle& W, const Snap& Me);
 		/** The connector a vehicle takes at the end of a road it is on (or will be on) travelling in Dir: its plan, else a random pick by the kind of turn; -1 at a dead end. */
 		int PickConnector(WorldVehicle& W, int RoadId, int Dir, size_t PlanSkip = 0);

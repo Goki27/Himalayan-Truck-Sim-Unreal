@@ -635,6 +635,7 @@ namespace Hts
 	void TrafficWorld::ComputeGuard()
 	{
 		GuardStopIn.assign(Vehicles.size(), Unlimited);
+		GuardByPlayer.assign(Vehicles.size(), 0);
 		if (!Params.bCollisionGuard || Vehicles.empty()) return;
 		const Network& N = *NetPtr;
 		constexpr int Steps = 9;        // poses ahead: 0 (now) .. Steps
@@ -678,6 +679,9 @@ namespace Hts
 			Add(B.RoadId, B.S, B.D, B.Dir, B.HalfLen(), B.HalfWidth(), B.State == DriverState::Crashed ? 0.0 : B.V, static_cast<int>(I), B.Id, Params.GuardCreepSpeed > 0.0 && W.GuardHeldFor > 0.0);
 		}
 		for (const Body& O : Obstacles) Add(O.Road, O.S, O.D, O.Dir, O.HalfLen, O.HalfWidth, 0.0, -1, -1, false);
+		// the player's truck too (a fixed body where it is now, like an obstacle: its driving comes from outside): without it nothing kept a car on a
+		// junction path from driving into a truck standing with its nose in the junction (2026-10-26, the traffic bodies work)
+		if (bHasPlayer) Add(Player.Road, Player.S, Player.D, Player.Dir, Player.HalfLen, Player.HalfWidth, 0.0, -1, PlayerJunctionId, false);
 		if (Items.size() < 2) return;
 
 		// where a moving vehicle's centre is after each tick: along its route at its present speed (a standing body stays where it is)
@@ -793,6 +797,7 @@ namespace Hts
 			MakeTraj(Me);
 			const int KMax = std::min(Steps, static_cast<int>(std::ceil((TNeed + 0.3) / Tick)));
 			double BestStop = Unlimited;
+			bool bStopForPlayer = false;
 			for (int J : Candidates)
 			{
 				Item& O = Items[static_cast<size_t>(J)];
@@ -812,12 +817,17 @@ namespace Hts
 					if (bIGiveWay)
 					{
 						const double Stop = K == 0 ? 0.0 : Max(Me.V * (K - 1) * Tick - 0.3, 0.0);
-						BestStop = Min(BestStop, Stop);
+						if (Stop < BestStop)
+						{
+							BestStop = Stop;
+							bStopForPlayer = O.Id == PlayerJunctionId;
+						}
 					}
 					break; // the first touch with this body decides
 				}
 			}
 			GuardStopIn[I] = BestStop;
+			GuardByPlayer[I] = bStopForPlayer ? 1 : 0;
 		}
 	}
 
@@ -1045,7 +1055,9 @@ namespace Hts
 			// it, the same cautious speed a vehicle the guard is actively holding is assumed to creep at (D-connector, 2026-10-24:
 			// without this, "give up and go" meant accelerating at a completely normal pace straight into a body that, this one
 			// specific time, really was never going to move -- see DECISIONS.md).
-			if (I < GuardStopIn.size() && GuardStopIn[I] < Unlimited && Time < W.GuardExemptUntil) Env.SpeedLimit = Min(Env.SpeedLimit, Params.GuardCreepSpeed);
+			// The cap holds for the whole window, not only on the ticks the guard still predicts the conflict: at a creep the guard looks less than a metre
+			// ahead, so it lost the body every other tick and the car sped up into it (1.5 m/s, Player_ACarTheGuardLetsGoCreepsPastAnObstacle, 2026-10-26).
+			if (Time < W.GuardExemptUntil) Env.SpeedLimit = Min(Env.SpeedLimit, Params.GuardCreepSpeed);
 			if (StopFinal < Unlimited) Env.ExternalStopIn = StopFinal;
 
 			Body Lead;
@@ -1074,7 +1086,7 @@ namespace Hts
 					W.GuardHeldFor += Dt;
 					StatsData.GuardHeldSeconds += Dt;
 					StatsData.WorstGuardHold = Max(StatsData.WorstGuardHold, W.GuardHeldFor);
-					if (Params.GuardPatience > 0.0 && W.GuardHeldFor >= Params.GuardPatience)
+					if (Params.GuardPatience > 0.0 && W.GuardHeldFor >= Params.GuardPatience && !(I < GuardByPlayer.size() && GuardByPlayer[I])) // the player waits for nobody's rule: a car never gives up on the truck and drives into it
 					{
 						W.GuardExemptUntil = Time + Params.GuardGrace;
 						W.GuardHeldFor = 0.0;
@@ -1318,9 +1330,11 @@ namespace Hts
 								StatsData.ContactLong += IsLong(A) || IsLong(B) ? 1 : 0;
 								StatsData.ContactInJunction += OnPath(A) || OnPath(B) ? 1 : 0;
 								++StatsData.ContactPlace[(OnPath(A) ? 1 : 0) + (OnPath(B) ? 1 : 0)];
-								if (OnPath(A) != OnPath(B))
+								// the one on the road at its line: only a vehicle has a line (Vehicle -1 is an obstacle or the player, never an index)
+								const Item& RoadSide = OnPath(A) ? B : A;
+								if (OnPath(A) != OnPath(B) && RoadSide.Vehicle >= 0)
 								{
-									const WorldVehicle& OnRoadV = *Vehicles[static_cast<size_t>(OnPath(A) ? B.Vehicle : A.Vehicle)];
+									const WorldVehicle& OnRoadV = *Vehicles[static_cast<size_t>(RoadSide.Vehicle)];
 									const double Len = N.RoadOf(OnRoadV.Brain.RoadId).Length();
 									const double ToEnd = OnRoadV.Brain.Dir > 0 ? Len - OnRoadV.Brain.S : OnRoadV.Brain.S;
 									if (ToEnd < 12.0 || ToEnd > Len - 12.0) ++StatsData.ContactAtLine;

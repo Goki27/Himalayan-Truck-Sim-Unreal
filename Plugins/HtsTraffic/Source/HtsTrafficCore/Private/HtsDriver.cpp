@@ -276,7 +276,7 @@ namespace Hts
 		const double Share = Lerp(0.45, 0.75, InverseLerp(1.4, 0.6, Pers.OvertakeSafety));
 		if (!bOvertaking) V0 = Min(V0, std::sqrt(2.0 * B * Max(4.0, Sight * Share)));
 		if (bOvertaking) V0 = Max(V0, Type->MaxSpeedKmh / 3.6 * SpeedFactor * 1.05);
-		V0 = Max(V0, 1.5);
+		V0 = Max(V0, Min(1.5, Env.SpeedLimit)); // a driver always wants to move on, but never faster than a limit the world set below that (the guard's creep, 0.6 m/s, 2026-10-26: this floor had overruled it)
 
 		// blind bend horn: once per bend, by personality
 		if (bThink && Sight < 35.0 && R.AbsCurvature(S + Dir * 15.0) > 1.0 / 25.0)
