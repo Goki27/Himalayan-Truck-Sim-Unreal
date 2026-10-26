@@ -69,7 +69,7 @@ namespace HtsVeh
 
 		void Step()
 		{
-			const DriverInput Line = BrakeLine(Tractor.In);     // the brake line: the trailer gets the tractor's pedal, the spring brakes and the same air
+			const DriverInput Line = BrakeLine(Tractor.In, Tractor.Veh->Output().BrakeDemand);     // the brake line: the trailer gets the tractor's brake demand (of its last step), the spring brakes and the same air
 			Trailer.In.Brake = Line.Brake; Trailer.In.bParkingBrake = Line.bParkingBrake; Trailer.In.Throttle = Line.Throttle; Trailer.In.Wind = Line.Wind;
 			if (bGameOrder)
 			{

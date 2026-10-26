@@ -709,7 +709,8 @@ HTS_TEST(Realism_Turbo_Lag)
 HTS_TEST(Realism_Air_Brake_Timing_And_Tank)
 {
 	// the air brakes of a truck (ECE R13: the pressure reaches 75 % within 0.6 s of the pedal, and the brake is off again within 0.8 s) and the air tank: with the compressor idle the tank runs down
-	// with the applications and the brakes get weak (a real truck's spring brakes apply under 4 bar)
+	// with the applications and the service brake gets weak, but the spring brakes, held off by the air, come on by themselves (US FMCSA: between about 45 and 20 psi, 3.1 and 1.4 bar): a truck with
+	// an empty tank stops and stands with the pedal released. (Until 2026-10-26 the model had no such fail-safe and this test asked for weak brakes, 0.25-0.8 of a full tank's, at 0 bar.)
 	Truck T = MakeTruck(true);
 	Terrain G = FlatGround();
 	Rig R;
@@ -729,7 +730,7 @@ HTS_TEST(Realism_Air_Brake_Timing_And_Tank)
 	Truck T2 = MakeTruck(true);
 	Rig Q;
 	Init(Q, T2, G);
-	Q.In.bIgnition = false; Q.In.bParkingBrake = false; Q.In.bAutomatic = false;       // manual: at a stop the automatic box would turn the brake pedal into reverse
+	Q.In.bIgnition = false; Q.In.bParkingBrake = false; Q.In.bAutomatic = false;       // manual: the gear stays where it is
 	Q.Run(1.0);
 	const double Bar0 = Q.Veh->Output().AirBar;
 	for (int K = 0; K < 30; ++K) { Q.In.Brake = 1.0; Q.Run(0.7); Q.In.Brake = 0.0; Q.Run(0.7); }
@@ -744,9 +745,13 @@ HTS_TEST(Realism_Air_Brake_Timing_And_Tank)
 	Full.Run(0.5);
 	const double DFull = Decel(Full);
 	Q.In.bAutomatic = false; Q.In.ForceGear = 0;
+	// with the pedal released: the spring brakes alone
+	auto Coast = [&](Rig& Z) { Z.B.V = V3(8.0, 0, 0); Z.Veh->OnTeleport(8.0); Z.In.Brake = 0.0; Z.In.Throttle = 0.0; Z.Run(1.5); return (8.0 - Z.B.V.X) / 1.5 / Gravity; };
+	const double DSpring = Coast(Q);
 	const double DLow = Decel(Q);
-	std::printf("    deceleration at full pedal: %.2f g with a full tank, %.2f g with %.1f bar\n", DFull, DLow, Bar1);
-	HTS_BAND("brake force with the run-down tank / with a full tank", DLow / DFull, 0.25, 0.8);
+	std::printf("    deceleration at full pedal: %.2f g with a full tank, %.2f g with %.1f bar; pedal released with %.1f bar: %.2f g (the spring brakes)\n", DFull, DLow, Bar1, Bar1, DSpring);
+	HTS_BAND("deceleration with the tank run down, pedal released (g): the spring brakes", DSpring, 0.2, 0.45);
+	HTS_CHECK(DLow >= DSpring - 0.02);
 }
 
 HTS_TEST(Realism_Surface_Friction_Table)

@@ -81,8 +81,8 @@ namespace HtsVeh
 
 		// ---- slip driveline (the Jolt / KinetiForge style model: wheel angular velocities, engine inertia, clutch, differentials, slip-ratio tyres); false = the legacy demand model
 		bool bSlipDriveline = false;
-		bool bTractionControl = false;    // ASR: cuts the throttle while the driven wheels spin well beyond the peak of the tyre curve (a wheel that spins is at the sliding force, below the peak)
-		double TcSlipStart = 0.3, TcSlipPerSpeed = 0.25, TcSlipRange = 1.8, TcMinFuel = 0.2;   // the cut starts at a mean slip SPEED of the driven wheels (rim speed minus ground speed, m/s) of TcSlipStart + TcSlipPerSpeed x speed (about twice the peak of the curve) and is full TcSlipRange above it; TcMinFuel is the fuel left at the full cut
+		bool bTractionControl = false;    // ASR: cuts the throttle while the driven wheels spin beyond the peak of the tyre curve (a wheel that spins is at the sliding force, below the peak)
+		double TcSlipTarget = 1.2, TcMinFuel = 0.2;   // the mean slip of the driven wheels the ASR holds, x the slip of the tyre's peak at this speed (1.2: 99 % of the peak force); TcMinFuel is the fuel left at the deepest cut
 		bool bHillStartAssist = false;    // hold the service brake while the truck pulls away on a grade until the drive force carries the load (no roll-back while the clutch bites)
 		double EngineInertia = 0.0;       // kg m^2 incl. flywheel and clutch; 0 = derived from RevUpTime
 		double WheelInertia = 22.0;       // kg m^2 per single wheel with its brake drum; a dual wheel (tyre width over 0.5 m) counts double
@@ -117,6 +117,15 @@ namespace HtsVeh
 		double T = 0.0;
 		for (const AxleSpec& A : S.Axles) T += 2.0 * WheelUnsprungKg(S, A);
 		return T;
+	}
+
+	/** The mass override of a physics hull with welded collision shapes that gives the body TargetKg in total. TotalNowKg / HullNowKg: the body's mass and the hull's override as measured now. */
+	inline double HullMassForTotal(double TargetKg, double TotalNowKg, double HullNowKg)
+	{
+		const double Target = std::isfinite(TargetKg) ? std::max(1.0, TargetKg) : 1.0;
+		if (!std::isfinite(TotalNowKg) || !std::isfinite(HullNowKg)) return Target;
+		const double Welded = std::max(0.0, TotalNowKg - HullNowKg);           // what the welded shapes add (Unreal: (volume x density)^0.75 each, the hull's override covers only its own shape)
+		return std::max({ 1.0, 0.25 * Target, Target - Welded });              // welded shapes heavier than 3/4 of the target: the hull keeps a quarter and the total is over (the caller logs it)
 	}
 
 	/** The ride and the gearbox of the Unity truck the producer liked (2026-10-24 "do everything like our Unity project"): long-travel leaf-spring suspension (0.28 m), damping well above the proof-sprint
@@ -184,6 +193,7 @@ namespace HtsVeh
 		double DriveN = 0.0, BrakeN = 0.0, ResistN = 0.0;
 		double GradePct = 0.0;
 		double BrakeApplied = 0.0;
+		double BrakeDemand = 0.0;     // the service-brake demand of this step, 0..1 (the pedal that brakes in the gear's direction, or the hill-start hold): what the trailer control valve passes on
 		bool bWheelspin = false, bLocked = false, bEngineBrake = false;
 		int32_t GroundedWheels = 0;
 		double MassKg = 0.0;

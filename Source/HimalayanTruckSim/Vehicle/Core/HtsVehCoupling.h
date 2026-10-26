@@ -78,12 +78,13 @@ namespace HtsVeh
 		return std::clamp(W * (CogX - AxlesX) / Span, 0.0, W);
 	}
 
-	/** What the brake line of the lorry carries to the trailer: the service pedal (0..1, a bad number is a released pedal) and the parking brake (the spring brakes), and the same air over both. The trailer has
-	 *  no engine and no driver: no throttle, no steering, no gears. */
-	inline DriverInput BrakeLine(const DriverInput& Tractor)
+	/** What the brake line of the lorry carries to the trailer: the tractor's service-brake demand (VehicleOut::BrakeDemand, 0..1, a bad number is a released brake) and the parking brake (the spring brakes),
+	 *  and the same air over both. The trailer has no engine and no driver: no throttle, no steering, no gears. The demand, not the brake key: in the automatic's reverse that key drives the truck back (a
+	 *  brake line that took the key braked the trailer against the reversing tractor, Trailer_Break_Reverse_Reset_And_Garbage). */
+	inline DriverInput BrakeLine(const DriverInput& Tractor, double ServiceDemand)
 	{
 		DriverInput T;
-		T.Brake = std::isfinite(Tractor.Brake) ? std::clamp(Tractor.Brake, 0.0, 1.0) : 0.0;
+		T.Brake = std::isfinite(ServiceDemand) ? std::clamp(ServiceDemand, 0.0, 1.0) : 0.0;
 		T.bParkingBrake = Tractor.bParkingBrake;
 		T.Wind = Tractor.Wind;
 		return T;

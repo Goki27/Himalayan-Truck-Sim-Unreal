@@ -56,6 +56,7 @@ struct FHtsVehicleOutput
 	float DriveN = 0.f, BrakeN = 0.f, ResistN = 0.f;
 	float GradePct = 0.f;
 	float BrakeApplied = 0.f;
+	float BrakeDemand = 0.f;       // the service-brake demand (the pedal that brakes in the gear's direction, or the hill hold): what the trailer's brake line carries
 	bool bWheelspin = false, bLocked = false, bEngineBrake = false;
 	int32 GroundedWheels = 0;
 	float MassKg = 0.f;

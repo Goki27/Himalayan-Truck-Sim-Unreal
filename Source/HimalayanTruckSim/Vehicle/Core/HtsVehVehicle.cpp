@@ -77,6 +77,7 @@ namespace HtsVeh
 		bCrossLockIn = bInterLockIn = false; CrossLockFill = InterLockFill = 0.0;
 		LastDriveN = 0.0;
 		bHillHold = false; bHillArmed = true; HillHoldT = 0.0;
+		StopTimer = 0.0; StopPresses = 0; bDirPedalDown = false; bDirPressAtStop = false;
 		EscWExpF = 0.0;
 		if (SpeedMs > 1.0 && S.bSlipDriveline && S.bHasEngine && S.DriveRadius > 0.0)
 		{
@@ -220,8 +221,10 @@ namespace HtsVeh
 		if (SpeedMs < -0.3 && Pedal > 0.5 && Gear > 1 && SinceShift > 0.5) { BeginShift(1, SpeedMs, 0.3); return; }
 		if (!bEngaged)
 		{
-			// the clutch keeps slipping in a gear too tall for the start (a steeper or heavier start than the pull-away gear was picked for): one down
-			if (Gear > 1 && Pedal > 0.3 && SpeedMs < 2.0 && SinceShift > 1.0 && AccelIn(Gear, S.ClutchEngageRpm + 250.0, 0.8, std::max(TurboBoost, 0.5)) < 0.15) BeginShift(Gear - 1, SpeedMs, Gap);      // judged with the boost a launch builds while the clutch slips (as the pull-away gear was picked)
+			// the clutch keeps slipping in a gear too tall for the start (a steeper or heavier start than the pull-away gear was picked for): one down. Judged as the pull-away gear was picked (the full
+			// pedal, the boost a launch builds while the clutch slips), with a smaller margin: at 80 % of the pedal this rule refused, a second into the start, the gear LaunchGear had just picked
+			// (2nd for the empty truck on 44 %) and the shift's open clutch let the truck roll back (Test_StopStart.cpp)
+			if (Gear > 1 && Pedal > 0.3 && SpeedMs < 2.0 && SinceShift > 1.0 && AccelIn(Gear, S.ClutchEngageRpm + 250.0, 1.0, std::max(TurboBoost, 0.5)) < 0.15) BeginShift(Gear - 1, SpeedMs, Gap);
 			return;
 		}
 		// braking hard: no gear-by-gear walk down (each shift a torque gap); the engine runs down towards idle in the gear, then the box skips to a gear well up the rev range, and under 3 m/s it
@@ -250,8 +253,15 @@ namespace HtsVeh
 			// the landing speed: well above the downshift speed, or (a low gear on a climb, where the gap costs a big share of the speed) low but with a brisk pull, so the engine comes up again at once
 			const double ANext = AccelIn(Gear + 1, NAfter, 1.0);
 			const double LandMin = ANext > 0.15 ? S.IdleRpm * 1.4 : std::max(DownRpm + 200.0, S.IdleRpm * 1.4);
-			bool bOk = NAfter >= LandMin;
-			if (bOk) bOk = P > 0.85 ? ANext > 0.05 : PullAt(Gear + 1, NAfter) * 0.9 >= std::max(PullAt(Gear, Rpm) * P, 1.1 * Resist);
+			// a low gear on a steep climb at the full pedal: the gap costs so much of the speed that the next gear lands under the idle; its clutch then closes as in a pull-away (it slips until the box
+			// catches the engine), which is right when the next gear is one the box would pull away in on this grade (the empty truck crawled at 7.5 km/h in first up 24 %, first gear at the redline:
+			// the editor drive of 2026-10-26, Hero_Route). Not while the traction control cuts: then the tyres, not the engine, hold the truck back (an open-differential truck on leaning gravel
+			// went up into second and crawled at 0.8 m/s, Drive_Gravel_Climb)
+			// The load is the larger of this step's and the filtered one: over a crest the wheels' ground mixes the flat ahead with the ramp under the drive axles (a laden truck went up into second at the
+			// top of a 30 % ramp and rolled back 3.8 m, StopStart_Break)
+			const bool bRelaunch = NAfter < LandMin && P > 0.85 && VAfter > 0.3 && TcScale > 0.95 && Gear + 1 <= LaunchGear(std::max(LaunchResist, Resist), MassKg);
+			bool bOk = NAfter >= LandMin || bRelaunch;
+			if (bOk && !bRelaunch) bOk = P > 0.85 ? ANext > 0.05 : PullAt(Gear + 1, NAfter) * 0.9 >= std::max(PullAt(Gear, Rpm) * P, 1.1 * Resist);
 			if (bOk) { BeginShift(Gear + 1, SpeedMs, Gap); return; }
 		}
 		if (Gear > 1 && bClutchClosed)
@@ -561,22 +571,30 @@ namespace HtsVeh
 				else if (Gear == 0 && std::fabs(Speed) < 1.0) BeginShift(-1, Speed, S.ShiftTime);
 			}
 
-			// automatic: holding the brake at a stop selects reverse and the pedals swap (S drives back)
+			// automatic: the pedals of the game's keys. S brakes; at a standstill a SECOND press of S (released at the stop and pressed again, held 0.4 s) selects reverse and the pedals swap (S drives back,
+			// W brakes); in reverse a press of W that begins at the standstill selects the forward gear. A pedal held into the stop, or from rest, only brakes (the producer's keys: "from rest on a slope
+			// the truck must stay"; the old rule "the brake held 0.4 s at a stop selects reverse" turned a held brake into a full reverse pedal, the editor drive reversed at 8 km/h with the brake down)
 			if (In.bAutomatic)
 			{
 				const bool bStopped = std::fabs(Speed) < 0.4;
 				const int32_t Start = LaunchGear(LaunchResist, Mass);
+				const double DirPedal = Gear < 0 ? Accel : BrakePedal, OtherPedal = Gear < 0 ? BrakePedal : Accel;
+				if (!bStopped) { bDirPedalDown = DirPedal > 0.05; StopPresses = bDirPedalDown ? 1 : 0; bDirPressAtStop = false; }
+				else if (!bDirPedalDown && DirPedal > 0.5) { bDirPedalDown = true; ++StopPresses; bDirPressAtStop = true; }
+				else if (bDirPedalDown && DirPedal < 0.05) { bDirPedalDown = false; bDirPressAtStop = false; }
+				const bool bAsk = bStopped && bDirPedalDown && DirPedal > 0.5 && OtherPedal < 0.05 && (Gear > 0 ? StopPresses >= 2 : bDirPressAtStop);
 				if (Gear > 0)
 				{
-					StopTimer = (bStopped && BrakePedal > 0.5 && Accel < 0.05) ? StopTimer + Dt : 0.0;
-					if (StopTimer > 0.4) { BeginShift(-1, Speed, S.ShiftTime); StopTimer = 0.0; }
-					// standing or creeping without the pedal: the box puts in the pull-away gear for the load and the slope at once (the clutch is open), not one gear at a time
-					else if (std::fabs(Speed) < 0.8 && Accel < 0.05 && ShiftTimer <= 0.0 && SinceShift > 0.5 && Gear != Start) BeginShift(Start, Speed, 0.3);
+					StopTimer = bAsk ? StopTimer + Dt : 0.0;
+					if (StopTimer > 0.4) { BeginShift(-1, Speed, S.ShiftTime); StopTimer = 0.0; StopPresses = 0; bDirPedalDown = false; bDirPressAtStop = false; }
+					// standing or creeping: the box puts in the pull-away gear for the load and the slope at once (the clutch is open), not one gear at a time. With the pedal down only when the gear
+					// is well above it (the editor drives stood at 0 km/h in 5th with the pedal flat; one gear tall is still a start, a slipping clutch steps it down)
+					else if (std::fabs(Speed) < 0.8 && ShiftTimer <= 0.0 && SinceShift > 0.5 && (Accel < 0.05 ? Gear != Start : Gear > Start + 1)) BeginShift(Start, Speed, 0.3);
 				}
 				else if (Gear < 0)
 				{
-					StopTimer = (bStopped && Accel > 0.5 && BrakePedal < 0.05) ? StopTimer + Dt : 0.0;
-					if (StopTimer > 0.15) { BeginShift(Start, Speed, S.ShiftTime); StopTimer = 0.0; }
+					StopTimer = bAsk ? StopTimer + Dt : 0.0;
+					if (StopTimer > 0.15) { BeginShift(Start, Speed, S.ShiftTime); StopTimer = 0.0; StopPresses = 0; bDirPedalDown = false; bDirPressAtStop = false; }
 					std::swap(Accel, BrakePedal);
 				}
 				else if (Accel > 0.5) BeginShift(Start, Speed, S.ShiftTime);
@@ -594,14 +612,20 @@ namespace HtsVeh
 			if (BrakePedal > 0.2) Fuel *= 1.0 - Clamp01((BrakePedal - 0.2) / 0.3) * (1.0 - SmoothStep01(2.0, 3.0, std::fabs(Speed)));
 			if (S.bSlipDriveline && S.bTractionControl)
 			{
-				// ASR: wheels that spin well past the peak of the tyre curve are at the (lower) sliding force and the engine keeps them there; the throttle is cut until they bite again
-				const double SlipFrom = S.TcSlipStart + S.TcSlipPerSpeed * std::fabs(Speed);
-				const double Target = 1.0 - SmoothStep01(SlipFrom, SlipFrom + S.TcSlipRange, std::max(DrivenSlipMean, 0.5 * DrivenSlipFree)) * (1.0 - S.TcMinFuel);
-				TcScale = MoveToward(TcScale, Target, Dt * (Target < TcScale ? 8.0 : 1.5));
+				// ASR: wheels that spin past the peak of the tyre curve are at the (lower) sliding force and the engine keeps them there; the engine's share is trimmed until the slip sits just past the
+				// peak. The slip is measured against the slip of the peak at this speed (the peak slip ratio x the speed, never under the slip floor of the tyre): at a standstill the peak is at a rim
+				// speed of 0.11 m/s, at 10 m/s at 1.1 m/s. The share is an integral of the slip error (cut by up to 4 a second, back by up to 1): the old proportional window in m/s (from 0.3 + 0.25 x
+				// the speed, 1.8 m/s wide) settled with the wheels at 1.5 m/s at a standstill, the sliding force, and the empty truck stood on grades where its tyres could carry 1.4 x the load
+				// (the editor drive of 2026-10-26 on 27 %; Test_StopStart.cpp); a narrow proportional window sawed the throttle down to its floor
+				const double PeakSlipSpeed = Tyre.PeakSlipLong * std::max(std::fabs(Speed), S.TyreSlipFloor);
+				const double E = std::max(DrivenSlipMean, 0.5 * DrivenSlipFree) / std::max(1e-3, PeakSlipSpeed) - S.TcSlipTarget;
+				TcInteg = Clamp(TcInteg + Dt * (E > 0.0 ? -2.0 * std::min(E, 2.0) : std::min(-E, 1.0)), S.TcMinFuel, 1.0);
+				// and a proportional cut on the excess (a wheel past the peak runs away by itself: the integral alone cycled the drive by +-20 % about the need on 50 %)
+				TcScale = Clamp(TcInteg - 0.1 * std::max(0.0, E), S.TcMinFuel, 1.0);
 				Fuel *= TcScale;
 			}
-			else TcScale = 1.0;
-			Fuel *= 1.0 - RscCut;                                       // roll stability control: the engine is cut
+			else TcScale = TcInteg = 1.0;
+			Fuel *= 1.0 - RscCut;                                      // roll stability control: the engine is cut
 			Fuel *= 1.0 - Clamp01(EscOver + 0.6 * EscUnder);              // yaw stability control: the engine is cut
 			if (EngineRpm > S.RedlineRpm || bShifting || (S.bSlipDriveline && !In.bIgnition)) Fuel = 0.0;
 			if (Gear < 0 && EngineRpm > S.RedlineRpm + 50.0) BrakePedal = std::max(BrakePedal, Clamp((EngineRpm - S.RedlineRpm - 50.0) / 400.0, 0.0, 1.0));
@@ -656,7 +680,7 @@ namespace HtsVeh
 					const double Target = std::max(S.IdleRpm * RpmToRad, Rat * Wp);      // signed: a box the wheels turn against the gear (rolling back in a forward gear) leaves the engine at idle (it was revved to the size of that speed: 1.3 x the redline, found by Test_GearboxBreak)
 					Te = Clamp(EngineInertia / 0.15 * (Target - EngineOmega), -0.6 * S.PeakTorqueNm, 0.6 * S.PeakTorqueNm);
 				}
-				Eng.Te = Te; Eng.Ratio = Rat; Eng.bInGear = bInGear; Eng.Fuel = Fuel;
+				Eng.Te = Te; Eng.Ratio = Rat; Eng.bInGear = bInGear; Eng.Fuel = Fuel; Eng.LaunchFuel = Fuel / std::max(1e-3, TcScale); Eng.LaunchShare = TcScale;
 				ClutchRamp = bShifting ? 0.0 : std::min(1.0, ClutchRamp + Dt / 0.35);
 			}
 			else
@@ -717,6 +741,11 @@ namespace HtsVeh
 			if (bStill && bOnGrade && bDriverBrakes && Gear != 0) bHillArmed = true;
 			if (std::fabs(Speed) > 1.0 || Gear == 0) { bHillArmed = false; bHillHold = false; }
 			if (bHillArmed && !bHillHold && !bDriverBrakes && bStill) { bHillHold = true; bHillArmed = false; HillHoldT = 0.0; }
+			// a shift on a grade through which the truck would come to a stand or roll back anyway (it stands, rolls back slowly, or the load takes its speed within the rest of the gap: the pull-away gear
+			// going in, a start stepped down, first gear after a roll-back): the clutch is open, the brake system keeps the truck where it is (the box and the brakes work together; without it a start
+			// stepped down on 44 % rolled back 2.8 m/s through the 0.5 s gap, and first gear put in at -0.5 m/s on a 30 % ramp let the truck roll back 3.8 m: Test_StopStart.cpp)
+			const double VDir = Dir * Speed;
+			if (ShiftTimer > 0.0 && bOnGrade && Gear != 0 && Load > 0.0 && !bDriverBrakes && !bHillHold && VDir > -1.0 && VDir < 0.3 + Load / std::max(1.0, Mass) * ShiftTimer) { bHillHold = true; bHillArmed = false; HillHoldT = 0.0; }
 			if (bHillHold)
 			{
 				HillHoldT += Dt;
@@ -734,9 +763,11 @@ namespace HtsVeh
 		// ---------------------------------------------------------------- brakes: air lag, load-shared service, parking
 		const double ApplyRate = 1.0 / std::max(0.02, S.BrakeApplyTime);
 		BrakeApplied = MoveToward(BrakeApplied, BrakePedal, Dt * (BrakePedal > BrakeApplied ? ApplyRate : ApplyRate * 1.6));
+		Out.BrakeDemand = Clamp01(BrakePedal);
 		// air tank: the compressor fills it while the engine runs, every application drains it; a low tank weakens the brakes
 		{
 			if (S.bHasEngine) AirBar += S.AirCompressorBarPerSec * Clamp01((EngineRpm - 0.5 * S.IdleRpm) / (0.5 * S.IdleRpm)) * (0.6 + 0.8 * Clamp01((EngineRpm - S.IdleRpm) / std::max(1.0, S.RatedRpm - S.IdleRpm))) * Dt;       // the compressor is driven by the engine: a stopped engine pumps nothing
+			else AirBar += S.AirCompressorBarPerSec * Dt;       // a trailer's tank is fed by the tractor's supply line. shortcut: as if the tractor's engine ran; upgrade when the trailer joint is in play (the tractor's tank feeds it)
 			const double Applied = BrakePedal - LastPedalForAir;
 			if (Applied > 0.002) AirBar -= Applied * S.AirPerApplication;
 			AirBar = Clamp(AirBar, 0.0, S.AirMaxBar);
@@ -744,7 +775,10 @@ namespace HtsVeh
 		}
 		const double AirFactor = AirBar >= S.AirWeakBar ? 1.0 : 0.25 + 0.75 * (AirBar / std::max(0.1, S.AirWeakBar));
 		const double ServiceTotal = BrakeApplied * S.MaxBrakeDecelG * G * BrakeMass * AirFactor;
-		const double ParkingTotal = In.bParkingBrake ? S.ParkingBrakeG * G * Mass : 0.0;
+		// the spring brakes are held off by the air: when the tank runs low they come on by themselves (US FMCSA: between about 45 and 20 psi, 3.1 to 1.4 bar). A brake pumped at a standstill emptied the tank,
+		// the service brake fell to a quarter and the truck rolled 4.9 m down 12 % (StopStart_Break)
+		const double SpringOn = In.bParkingBrake ? 1.0 : 1.0 - SmoothStep01(1.4, 3.1, AirBar);
+		const double ParkingTotal = SpringOn * S.ParkingBrakeG * G * Mass;
 		double ParkLoad = 0.0;
 		int32_t NDrivenGrounded = 0;
 		for (int32_t i = 0; i < NW; ++i)

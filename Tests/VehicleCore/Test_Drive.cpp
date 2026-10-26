@@ -109,18 +109,31 @@ HTS_TEST(Monitor_Chatter_Is_An_Oscillation_Not_A_Step)
 
 HTS_TEST(Drive_Gravel_Climb_Needs_The_Locks)
 {
-	// a gravel track at 20 % that leans 15 % to one side, the truck empty: the uphill wheels carry less, with open differentials they spin away and the truck stops and rolls back; the driver's lock
-	// aid (both locks in while a wheel spins at crawl speed) gets it up. On gravel that does not lean the locks change nothing any more (the balance beam of the tandem keeps the wheels of a side
-	// equally loaded): open and locked both climb 22 %, neither 24 %
-	for (const bool bAid : { false, true })
+	// gravel tracks that lean to one side, the truck empty: the uphill wheels carry less, and open differentials give every wheel the torque the lightest one can take (derived: the lean moves
+	// tan(lean) x 1.25 / 2.07 of an axle's load across, so the uphill wheels carry 41 % of it on a 15 % lean, 35 % on 25 %; open differentials then get 82 % / 70 % of the grip the locks get).
+	// The driver's lock aid (both locks in while a wheel spins at crawl speed) uses the heavy wheels too.
+	// 20 % leaning 15 %: need 26.4 kN, open 35 kN, locked 43 kN: both climb, the locks faster. (Until 2026-10-26 the open differentials stood here: the traction control let the light wheels slide at
+	// about 0.7 of their grip, 23 kN; with the traction control at the peak of the tyre they climb, as the numbers say.)
+	// 26 % leaning 25 %: need 33.3 kN, open 31 kN, locked 44 kN: only the locks get up.
+	// On gravel that does not lean the locks change nothing (the balance beam of the tandem keeps the wheels of a side equally loaded)
+	struct Case { double Grade, Lean; };
+	for (const Case C : { Case{ 0.20, 0.15 }, Case{ 0.26, 0.25 } })
 	{
-		const Lane L = MakeLane(StraightPts(300.0), [](double S) { return 0.20 * S; }, 5, 3.0);
-		Terrain T = SlopedGround(0.20, 0.15);
-		T.Surf = [](double, double) { return Surface::Gravel; };
-		DriveOptions O; O.bTractionAid = bAid;
-		const DriveResult R = DriveRoute(T, L, O);
-		Print(bAid ? "gravel 20 % leaning 15 %, lock aid" : "gravel 20 % leaning 15 %, open diffs", R);
-		if (bAid) { HTS_CHECK(R.bFinished); HTS_CHECK(R.Teleports == 0); }
-		else HTS_CHECK(R.Teleports > 0 || !R.bFinished);
+		double Secs[2] = {};
+		for (const bool bAid : { false, true })
+		{
+			const Lane L = MakeLane(StraightPts(300.0), [G = C.Grade](double S) { return G * S; }, 5, 3.0);
+			Terrain T = SlopedGround(C.Grade, C.Lean);
+			T.Surf = [](double, double) { return Surface::Gravel; };
+			DriveOptions O; O.bTractionAid = bAid;
+			const DriveResult R = DriveRoute(T, L, O);
+			char Name[64];
+			std::snprintf(Name, sizeof(Name), "gravel %.0f %% leaning %.0f %%, %s", C.Grade * 100.0, C.Lean * 100.0, bAid ? "lock aid" : "open diffs");
+			Print(Name, R);
+			Secs[bAid ? 1 : 0] = R.bFinished && R.Teleports == 0 ? R.Seconds : 1e9;
+			if (bAid) { HTS_CHECK(R.bFinished); HTS_CHECK(R.Teleports == 0); }
+			else if (C.Lean > 0.2) HTS_CHECK(R.Teleports > 0 || !R.bFinished);
+		}
+		if (C.Lean < 0.2) HTS_CHECK(Secs[1] < 0.9 * Secs[0]);
 	}
 }

@@ -35,6 +35,8 @@ namespace HtsVeh
 		double Ratio(int32_t Gear) const;
 		/** Static load per wheel from the mass layout (N), for tests and the HUD. */
 		double StaticLoadOfWheel(int32_t Wheel) const { return Wheels[Wheel].StaticLoad; }
+		/** The pull-away gear of the automated box for the load along the road (N) and the mass. */
+		int32_t LaunchGear(double ResistN, double MassKg) const;
 
 	private:
 		struct Wheel
@@ -83,6 +85,8 @@ namespace HtsVeh
 			double Ratio = 0.0;         // signed total ratio (gear x final drive); 0 in neutral
 			bool bInGear = false;       // a gear is selected and no shift is running
 			double Fuel = 0.0;
+			double LaunchFuel = 0.0;    // the request without the traction control's cut: the launch speed of the clutch follows the driver (a cut makes the clutch slip, not grab)
+			double LaunchShare = 1.0;   // the traction control's share of the launch clutch's torque (it lets the clutch slip at once, the engine's torque follows through its inertia)
 		};
 
 		void ComputeStaticLoads();
@@ -94,8 +98,6 @@ namespace HtsVeh
 		double PullAt(int32_t G, double Rpm, double Boost = -1.0) const;      // N at the wheels at full pedal; Boost < 0: the current boost
 		/** The mass the drive feels in gear G (kg): the truck plus the engine, flywheel and wheels turned at the road through the gearing. */
 		double MassEffective(int32_t G, double MassKg) const;
-		/** The pull-away gear of the automated box for the load along the road (N) and the mass. */
-		int32_t LaunchGear(double ResistN, double MassKg) const;
 		double AutoGap() const { return S.AutoShiftTime > 0.0 ? S.AutoShiftTime : S.ShiftTime; }
 
 		Spec S;
@@ -127,6 +129,7 @@ namespace HtsVeh
 		double DrivenSlipMean = 0.0;    // mean slip speed (rim speed minus ground speed, m/s) of the driven wheels in contact, from the last step (traction control)
 		double DrivenSlipFree = 0.0;    // the fastest driven wheel off the ground: its rim speed over the body speed, m/s (the traction control sees a wheel spinning over a hole)
 		double TcScale = 1.0;           // traction control: share of the throttle let through
+		double TcInteg = 1.0;           // its integral part (TcScale = this less the cut on the excess slip of this step)
 		double EscWExpF = 0.0;          // yaw stability control: the yaw rate the steering asks for, lagged (the truck needs a moment to turn)
 		double SelfAlignNm = 0.0;       // the last step's self-aligning torque of the steered axles (VehicleOut::SelfAligningNm)
 		double RetarderLevelNow = 0.0;  // this step: the retarder lever, 0..1
@@ -144,6 +147,9 @@ namespace HtsVeh
 		double BrakeApplied = 0.0;
 		double FuelSmooth = 0.0, ResistSmooth = 0.0, AccelAvg = 0.0, LastSpeed = 0.0;
 		double StopTimer = 0.0;
+		int32_t StopPresses = 0;        // presses of the pedal that brakes in this direction (S forward, W in reverse) at this standstill; one held into the stop counts as the first
+		bool bDirPedalDown = false;     // that pedal is down (pressed past 0.5, not yet released under 0.05)
+		bool bDirPressAtStop = false;   // the press now down began at the standstill
 		double SimTime = 0.0;
 		int64_t Steps = 0;
 		V3 LastVel;

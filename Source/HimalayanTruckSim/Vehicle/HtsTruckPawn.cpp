@@ -371,7 +371,12 @@ void AHtsTruckPawn::SetupSim()
 	const FVector Cog(FMath::Lerp(S.CogXEmpty, S.CogXLoaded, CargoShare), 0.f, FMath::Lerp(S.CogHeightEmpty, S.CogHeightLoaded, CargoShare));
 	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S, DrivelineMode);
 	Hull->SetSimulatePhysics(true);
-	Hull->SetMassOverrideInKg(NAME_None, MassKg - Sim->UnsprungTotalKg(), true);       // wheel hop: the wheels are their own masses in the core, the body is what is left (0 unsprung = the whole truck)
+	// the body: the truck less the unsprung wheels (wheel hop: they are their own masses in the core; 0 unsprung = the whole truck). The collision boxes welded to the hull (body, cab, the low boxes)
+	// add their own mass on top of the hull's override, (volume x density)^0.75 each: 4.2 t on the Yak (the editor drive of 2026-10-26 carried 167 kN on its wheels standing on the flat, 17.0 t
+	// for a 12.7 t truck). The hull's override is what the boxes leave (HtsVeh::HullMassForTotal, Test_StopStart.cpp); the boxes keep their share, it spreads the inertia over the body
+	const float BodyKg = MassKg - Sim->UnsprungTotalKg();
+	Hull->SetMassOverrideInKg(NAME_None, BodyKg, true);
+	if (const FBodyInstance* B0 = Hull->GetBodyInstance()) Hull->SetMassOverrideInKg(NAME_None, static_cast<float>(HtsVeh::HullMassForTotal(BodyKg, B0->GetBodyMass(), BodyKg)), true);
 	Hull->SetPhysicsMaxAngularVelocityInDegrees(120.f);        // a hit can roll the truck at most this fast
 	FBodyInstance* BI = Hull->GetBodyInstance();
 	if (BI)
@@ -389,7 +394,8 @@ void AHtsTruckPawn::SetupSim()
 	{ HtsVeh::WindParams WP; WP.Seed = static_cast<uint32_t>(WindSeed); WP.RegionScale = WindRegionScale; WP.PrevailingToDeg = WindToDeg; WindModel = HtsVeh::WindField(WP); }       // the wind model of this truck (used when bWindModel)
 	if (BI) Sim->SetProxy(BI->GetPhysicsActor());
 	if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Register(Sim);
-	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s, driveline %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z, BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"), Sim->UsesSlipDriveline() ? TEXT("slip") : TEXT("legacy"));
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s, %.1f t, %d wheels, centre of mass (%.2f, %.2f, %.2f) m, body %s (%.2f t measured on the physics body), driveline %s"), *S.DisplayName.ToString(), MassKg * 0.001f, Sim->NumWheels(), Cog.X, Cog.Y, Cog.Z,
+		BI && BI->GetPhysicsActor() ? TEXT("simulating") : TEXT("NOT simulating"), BI ? BI->GetBodyMass() * 0.001f : 0.f, Sim->UsesSlipDriveline() ? TEXT("slip") : TEXT("legacy"));
 }
 
 void AHtsTruckPawn::EndPlay(const EEndPlayReason::Type Reason)
@@ -1157,10 +1163,10 @@ void AHtsTruckPawn::UpdateTrailer()
 		Sim->SetTrailer(T->Sim, Spec->FifthWheel, TS.Kingpin);
 		bTrailerCoupled = true;
 	}
-	// the brake line: the pedal and the spring brakes of this truck, the same air over both
+	// the brake line: the service-brake demand (not the brake key: in the automatic's reverse that key drives the truck back) and the spring brakes of this truck, the same air over both
 	HtsVeh::DriverInput Mine;
-	Mine.Brake = Input.Brake; Mine.bParkingBrake = Input.bParkingBrake;
-	const HtsVeh::DriverInput Line = HtsVeh::BrakeLine(Mine);
+	Mine.bParkingBrake = Input.bParkingBrake;
+	const HtsVeh::DriverInput Line = HtsVeh::BrakeLine(Mine, LastOutput.BrakeDemand);
 	FHtsDriverInput L;
 	L.Throttle = 0.f; L.Brake = static_cast<float>(Line.Brake); L.bParkingBrake = Line.bParkingBrake; L.bIgnition = false; L.Wind = Input.Wind;
 	T->Sim->PushInput(L);

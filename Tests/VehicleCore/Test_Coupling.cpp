@@ -51,25 +51,23 @@ HTS_TEST(Coupling_Kingpin_Load_By_The_Lever_Rule)
 	HTS_CHECK_MSG(KingpinLoadN(std::nan(""), CogX, AxlesX) == 0.0 && KingpinLoadN(Mass, std::nan(""), AxlesX) == 0.0 && KingpinLoadN(Mass, CogX, std::numeric_limits<double>::infinity()) == 0.0, "not a number: no load");
 }
 
-HTS_TEST(Coupling_Brake_Line_Gives_The_Trailer_The_Pedal_And_Nothing_Else)
+HTS_TEST(Coupling_Brake_Line_Gives_The_Trailer_The_Brake_Demand_And_Nothing_Else)
 {
 	DriverInput T;
 	T.Throttle = 0.8; T.Brake = 0.6; T.Steer = 0.4; T.bParkingBrake = false; T.ForceGear = 5; T.ShiftRequest = 1; T.bDiffLock = true; T.Wind = V3(3.0, -2.0, 0.0); T.AltitudeM = 4200.0; T.bIgnition = false;
-	const DriverInput L = BrakeLine(T);
+	const DriverInput L = BrakeLine(T, 0.6);
 	HTS_CHECK(L.Brake == 0.6 && !L.bParkingBrake);
 	HTS_CHECK(L.Throttle == 0.0 && L.Steer == 0.0 && L.ShiftRequest == 0 && L.ForceGear == INT32_MIN && !L.bDiffLock);
 	HTS_CHECK_MSG(L.Wind.X == 3.0 && L.Wind.Y == -2.0, "the same air over both");
+	// the line carries the tractor's brake demand, not the brake key (in the automatic's reverse the key drives the truck back, the demand is 0)
+	HTS_CHECK_MSG(BrakeLine(T, 0.0).Brake == 0.0, "the brake key down, no demand (reversing): the trailer rolls");
 	DriverInput P;
 	P.bParkingBrake = true;
-	HTS_CHECK_MSG(BrakeLine(P).bParkingBrake, "the spring brakes of the trailer go with the parking brake of the tractor");
-	// a pedal that is not a number or beyond 0..1 does not reach the trailer's brakes
-	DriverInput Bad;
-	Bad.Brake = std::nan("");
-	HTS_CHECK_MSG(BrakeLine(Bad).Brake == 0.0, "NaN pedal: released");
-	Bad.Brake = 7.0;
-	HTS_CHECK_MSG(BrakeLine(Bad).Brake == 1.0, "a pedal beyond 1: full, no more");
-	Bad.Brake = -3.0;
-	HTS_CHECK_MSG(BrakeLine(Bad).Brake == 0.0, "a negative pedal: released");
+	HTS_CHECK_MSG(BrakeLine(P, 0.0).bParkingBrake, "the spring brakes of the trailer go with the parking brake of the tractor");
+	// a demand that is not a number or beyond 0..1 does not reach the trailer's brakes
+	HTS_CHECK_MSG(BrakeLine(T, std::nan("")).Brake == 0.0, "NaN demand: released");
+	HTS_CHECK_MSG(BrakeLine(T, 7.0).Brake == 1.0, "a demand beyond 1: full, no more");
+	HTS_CHECK_MSG(BrakeLine(T, -3.0).Brake == 0.0, "a negative demand: released");
 }
 
 HTS_TEST(Coupling_Prediction_Is_What_One_Harness_Step_Does)

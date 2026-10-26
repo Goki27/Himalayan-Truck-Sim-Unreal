@@ -69,7 +69,7 @@ HTS_TEST(Robust_Nan_Driver_Input)
 	const double Bad[] = { NaN, std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), 1e300 };
 	for (const double X : Bad)
 	{
-		R.In.Throttle = X; R.In.Brake = std::isnan(X) ? X : 0.0; R.In.Steer = X; R.In.AltitudeM = X;       // (an infinite brake pedal is a full pedal: at a stop the automatic box then selects reverse, which is right, but not what this test measures)
+		R.In.Throttle = X; R.In.Brake = std::isnan(X) ? X : 0.0; R.In.Steer = X; R.In.AltitudeM = X;       // (an infinite brake pedal is a full pedal: not what this test measures)
 		for (int I = 0; I < 120; ++I) if (!SafeStep(R, "bad driver input")) return;
 	}
 	// back to sane input: the truck drives away like a fresh one (the NaN must not have got into the state of the engine, the clutch or the wheels)
@@ -311,6 +311,12 @@ HTS_TEST(Robust_Hundreds_Of_Resets)
 	R.Veh->OnTeleport();
 	R.In = DriverInput(); R.In.bParkingBrake = false; R.In.bAutomatic = true;
 	R.Run(2.0);
+	// the storm's brake presses (one reset in three with the pedal down, 500 of them) pump the tank empty and the spring brakes come on by themselves (since 2026-10-26, as in a real truck): the air
+	// belongs to the truck, not to the place it was put, so the engine idles until the compressor has built the pressure back, as a driver waits for it
+	const double AirAfterStorm = R.Veh->Output().AirBar;
+	for (int I = 0; I < 120 * 120 && R.Veh->Output().AirBar < 7.0; ++I) R.Step();
+	std::printf("    after 500 resets: tank %.1f bar, %.1f bar when the drive away starts\n", AirAfterStorm, R.Veh->Output().AirBar);
+	HTS_CHECK(R.Veh->Output().AirBar >= 7.0);
 	HTS_CHECK_NEAR(DriveAwaySpeed(R, 12.0), FreshDriveAway(12.0), 3.0);
 	HTS_CHECK(OutputFinite(R.Veh->Output()));
 }

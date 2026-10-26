@@ -57,8 +57,8 @@ HTS_TEST(GearboxBreak_Random_Pedals_Grades_Loads_And_Spikes)
 		// then both pedals released and the parking brake on: it must stand where it can (the parking brake holds 18 % with a laden truck by law)
 		if (bFinite && std::fabs(Grade) < 0.15)
 		{
-			// both pedals off and the parking brake on, as a player parks (the service brake held at a standstill selects reverse in the game's automatic, and in reverse that pedal drives the truck
-			// back: the first version of this test "braked" a reversing truck backwards down the grade)
+			// both pedals off and the parking brake on, as a player parks (the random pedals may have selected reverse with a second press at a standstill, and in reverse that pedal drives the
+			// truck back: the first version of this test "braked" a reversing truck backwards down the grade)
 			R.In.Throttle = 0.0; R.In.Brake = 0.0; R.In.bParkingBrake = true;
 			for (int K = 0; K < 120 * 40 && std::fabs(R.SpeedMs()) > 0.05; ++K) R.Step();        // from 90 km/h down a 15 % slope the spring brake (0.3 g against 0.15 g) takes about 17 s
 			R.Run(0.5);

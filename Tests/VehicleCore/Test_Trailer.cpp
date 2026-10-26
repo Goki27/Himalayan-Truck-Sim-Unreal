@@ -266,21 +266,25 @@ HTS_TEST(Trailer_Break_Reverse_Reset_And_Garbage)
 		Artic A;
 		A.Init(G, 0.0, 0.0, 0.0, 24.0);
 		A.Tractor.In.bAutomatic = true;
-		A.Tractor.In.Brake = 0.5;                  // at a stop the pedal selects reverse
-		A.Run(3.0);
-		A.Tractor.In.Brake = 0.0;
+		// at a stop a second press of the brake selects reverse (the first only brakes), then that pedal drives the truck back. Until 2026-10-26 this test held the brake at 0.5 (which no longer
+		// selects anything) and then pressed W, which in reverse put the forward gear back in: it never reversed (33 degrees of articulation, driving forwards in a circle)
+		A.Tractor.In.Brake = 1.0; A.Run(1.0);
+		A.Tractor.In.Brake = 0.0; A.Run(0.3);
+		A.Tractor.In.Brake = 1.0; A.Run(1.5);
+		HTS_CHECK(A.Tractor.Veh->Output().Gear < 0);
 		double MaxArt = 0.0, MaxGap = 0.0;
 		for (int I = 0; I < 120 * 30; ++I)
 		{
-			A.Tractor.In.Throttle = Clamp(0.5 * (2.0 - std::fabs(A.Tractor.SpeedMs())), 0.0, 0.6);
+			A.Tractor.In.Brake = Clamp(0.5 * (2.0 - std::fabs(A.Tractor.SpeedMs())), 0.0, 0.6);      // in reverse the brake pedal drives
 			A.Tractor.In.Steer = 0.5;
 			A.Step();
 			MaxArt = std::max(MaxArt, std::fabs(A.ArticulationDeg()));
 			MaxGap = std::max(MaxGap, A.JointGap());
 			if (!Fin(A.Trailer.B.V.Size()) || !Fin(A.Tractor.B.V.Size())) { HTS_FAIL("NaN while reversing"); return; }
 		}
-		std::printf("    reversing with the wheel over: articulation up to %.0f deg, joint gap up to %.1f cm\n", MaxArt, MaxGap * 100.0);
+		std::printf("    reversing with the wheel over: articulation up to %.0f deg, joint gap up to %.1f cm, %.1f m/s at the end\n", MaxArt, MaxGap * 100.0, A.Tractor.SpeedMs());
 		HTS_CHECK_MSG(MaxGap < 0.25, "the joint holds even when the lorry folds");
+		HTS_CHECK_MSG(MaxArt > 60.0, "reversing with the wheel held over folds the lorry");
 	}
 	// the game resets the tractor but not the trailer (ResetUpright): the joint is 3 m apart for a moment; the lorry must come back together without a launch
 	{

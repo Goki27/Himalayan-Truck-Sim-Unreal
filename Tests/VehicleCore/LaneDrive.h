@@ -354,9 +354,12 @@ namespace HtsVeh
 			if (O2.Gear == 1 && O2.EngineRpm > 0.9 * R.S.RedlineRpm && Pilot.TargetSpeed > O2.SpeedMs + 1.0 && R.S.GearRatios.size() > 1 && O2.SpeedMs > 0.5)
 			{
 				// counted only while second gear was within reach: the speed left after the torque gap (the truck slows by the grade and the rolling for the gap and the clutch's closing) lands the engine above
-				// 1.4 x the idle. On a steep pitch the gap costs more speed than first gear has, and first gear at the redline is right there
+				// 1.4 x the idle, or second gear is one the box would pull away in on this grade (then the clutch closes after the gap as in a pull-away). Only where neither holds (a laden truck on
+				// 20 %) is first gear at the redline right; the old count left out the steep pitches and missed an empty truck crawling at 7.5 km/h in first up 24 % (the editor drive of 2026-10-26)
 				const double VAfter = O2.SpeedMs - Gravity * (std::max(0.0, O2.GradePct) * 0.01 + R.S.RollingResistance) * ((R.S.AutoShiftTime > 0.0 ? R.S.AutoShiftTime : R.S.ShiftTime) + 0.15);
-				if (O2.EngineRpm * R.S.GearRatios[1] / R.S.GearRatios[0] * VAfter / O2.SpeedMs > 1.4 * R.S.IdleRpm) Res.SecondsInFirstAtRedline += R.Dt;
+				const double Gr = std::max(0.0, O2.GradePct) * 0.01;
+				const double Load = R.MassKg * Gravity * (Gr / std::sqrt(1.0 + Gr * Gr) + R.S.RollingResistance);
+				if (O2.EngineRpm * R.S.GearRatios[1] / R.S.GearRatios[0] * VAfter / O2.SpeedMs > 1.4 * R.S.IdleRpm || (VAfter > 0.3 && R.Veh->LaunchGear(Load, R.MassKg) >= 2)) Res.SecondsInFirstAtRedline += R.Dt;
 			}
 			const double Az = (R.B.V.Z - PrevVz) / R.Dt;
 			PrevVz = R.B.V.Z;

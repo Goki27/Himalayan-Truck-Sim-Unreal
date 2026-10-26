@@ -109,10 +109,13 @@ namespace HtsVeh
 		// at full pedal) and closes the clutch around it (the old fixed curve held the engine near 850 rpm without boost at a full-pedal start); (2) once the wheels turn the box input above the idle in the direction of the gear
 		// the clutch stays closed, whatever the engine speed (after an upshift that lands low, on a descent where the engine brakes the truck) and opens when the box input falls to the idle (rolling to a stop in gear: no creep
 		// against the brake, no stall; the idle governor used to drive the truck through a half-pressed brake in the pull-away gear)
+		// The box input of (2) is the slower of the driven wheels and the road under the truck: wheels that spin on a truck that stands still are a launch, not a drive (with the clutch closed by the
+		// spinning wheels the idle held the rims at 0.6 m/s in first gear, the tyres slid at a standstill and the truck stood on 27 %: the editor drive of 2026-10-26); locked wheels at speed open it
 		double WpNow = 0.0;
 		for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven) WpNow += W1 * Wheels[i].Omega;
-		const double NLaunch = S.ClutchEngageRpm + 350.0 * Clamp01(Eng.Fuel);
-		const double Ce = std::max(SmoothStep01(S.IdleRpm + 50.0, NLaunch, EngineOmega / RpmToRad), SmoothStep01(1.05 * S.IdleRpm, 1.3 * S.IdleRpm, G * WpNow / RpmToRad));      // signed: a box that the wheels turn against the gear (rolling back in a forward gear) is a launch, not a drive
+		const double RoadOmega = Dot(Body.V, Body.R.Fwd) / std::max(0.1, S.DriveRadius);
+		const double NLaunch = S.ClutchEngageRpm + 350.0 * Clamp01(Eng.LaunchFuel);
+		const double Ce = std::max(SmoothStep01(S.IdleRpm + 50.0, NLaunch, EngineOmega / RpmToRad) * Clamp01(Eng.LaunchShare), SmoothStep01(1.05 * S.IdleRpm, 1.3 * S.IdleRpm, std::min(G * WpNow, G * RoadOmega) / RpmToRad));      // signed: a box that the wheels turn against the gear (rolling back in a forward gear) is a launch, not a drive
 		const double TCap = S.bHasEngine && Eng.bInGear ? S.ClutchCapacity * PeakT * Ce * ClutchRamp : 0.0;
 		const double KLock = 4.0 * (Wheels.empty() ? 22.0 : Wheels[0].Inertia) / Dt;       // stiff but implicit-stable coupling of a locked differential
 

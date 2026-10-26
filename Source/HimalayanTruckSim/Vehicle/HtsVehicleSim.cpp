@@ -268,6 +268,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.ResistN = static_cast<float>(C.ResistN);
 	Output.GradePct = static_cast<float>(C.GradePct);
 	Output.BrakeApplied = static_cast<float>(C.BrakeApplied);
+	Output.BrakeDemand = static_cast<float>(C.BrakeDemand);
 	Output.bWheelspin = C.bWheelspin;
 	Output.bLocked = C.bLocked;
 	Output.bEngineBrake = C.bEngineBrake;

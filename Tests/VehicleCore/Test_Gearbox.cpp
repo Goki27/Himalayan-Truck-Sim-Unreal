@@ -131,7 +131,7 @@ HTS_TEST(Gearbox_Braking_To_A_Stop_Skips_Down_And_Stands_In_The_Pull_Away_Gear)
 			R.Step();
 			T.Tick(R);
 			if (StoppedAt < 0.0 && std::fabs(R.SpeedMs()) < 0.05) StoppedAt = R.Time;
-			if (StoppedAt > 0.0 && R.Time > StoppedAt + 0.3) break;     // under 0.4 s: the game's brake-held-at-a-stop rule selects reverse after 0.4 s
+			if (StoppedAt > 0.0 && R.Time > StoppedAt + 0.3) break;     // 0.3 s at the standstill on the brake (since 2026-10-26 only a second press selects reverse)
 		}
 		R.In.Brake = 0.0;
 		const int GearAtStop = R.Veh->Output().Gear;
@@ -206,7 +206,7 @@ HTS_TEST(HillHold_Lets_Go_When_The_Drive_Carries_The_Load)
 			InitGameYak(R, G, Cargo);
 			R.In.bParkingBrake = true;
 			R.Run(1.0);
-			const bool bService = Grade < 0.1;   // 8 %: the driver stands on the service brake (0.3 s: held longer at a standstill it selects reverse), 15 %: on the parking brake
+			const bool bService = Grade < 0.1;   // 8 %: the driver stands on the service brake, 15 %: on the parking brake
 			if (bService) { R.In.bParkingBrake = false; R.In.Brake = 1.0; R.Run(0.3); }
 			const V3 P0 = R.B.Origin;
 			R.In.bParkingBrake = false;
@@ -246,7 +246,7 @@ HTS_TEST(Brakes_Full_Brake_Holds_Against_Full_Throttle)
 			const V3 P0 = R.B.Origin;
 			R.In.bParkingBrake = false;
 			R.In.Brake = 1.0;
-			R.In.Throttle = 1.0;             // both at once: the brake held alone at a standstill for 0.4 s selects reverse (the game's automatic)
+			R.In.Throttle = 1.0;             // both at once
 			R.Run(10.0);
 			const double Moved = Dot(R.B.Origin - P0, R.B.R.Fwd);
 			// and from a roll: 5 m/s, then both pedals
