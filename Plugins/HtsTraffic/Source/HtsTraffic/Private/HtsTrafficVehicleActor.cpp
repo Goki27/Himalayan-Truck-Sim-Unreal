@@ -3,6 +3,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "HtsTrafficGround.h"
 #include "HtsTrafficShellComponent.h"
 
 namespace
@@ -66,12 +67,9 @@ float AHtsTrafficVehicleActor::SnapToGround(const FVector& CoreLocationCm, float
 	UWorld* World = GetWorld();
 	if (!World) return CoreLocationCm.Z;
 
-	FHitResult Hit;
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(HtsTrafficGroundSnap), false);
-	QueryParams.AddIgnoredActor(this);
-	const FVector Start = CoreLocationCm + FVector(0.0, 0.0, 200.0); // 2 m up
-	const FVector End = CoreLocationCm - FVector(0.0, 0.0, 400.0); // 4 m down, per the producer's spec
-	const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, QueryParams);
+	// 2 m up, 4 m down (the producer's spec), then once 8 m up and 12 m down when that finds nothing (HtsTrafficGround)
+	float HitZ = 0.0f;
+	const bool bHit = HtsTrafficGround::Trace(World, CoreLocationCm, this, HitZ);
 
 	// the trace hits the road surface almost every tick, so tracking it directly (no lag) is what keeps a vehicle's wheels
 	// on the ground while it drives a grade — a hill road's own Z changes continuously, and a smoothed value always trails a
@@ -79,7 +77,7 @@ float AHtsTrafficVehicleActor::SnapToGround(const FVector& CoreLocationCm, float
 	// settle-in delay). Smoothing is now only the fallback for a genuine miss, so a single bad trace still does not pop the car.
 	if (bHit)
 	{
-		SmoothedZ = Hit.Location.Z;
+		SmoothedZ = HitZ;
 	}
 	else if (bHasGroundHit)
 	{

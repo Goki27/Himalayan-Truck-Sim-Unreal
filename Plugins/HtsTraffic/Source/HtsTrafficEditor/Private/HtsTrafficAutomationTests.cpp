@@ -6,6 +6,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
@@ -547,6 +548,98 @@ bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
 		}
 	}
 	if (Pack) Pack->Destroy();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficGroundSnapTest, "Hts.Traffic.TyresOnTheGroundOnFlatAndSteepRoads", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficGroundSnapTest::RunTest(const FString& Parameters)
+{
+	// the second playtest round (2026-10-26, leg nainital_kainchi t55, grade -28 %): a van hovered with its wheels in the air. A slab of
+	// collision 100 x 40 m, flat and then at 28 %, high above the map; a car driven with the core's height at the surface, 1 m above, 3 m
+	// below and 6 m above it (the graph and the road mesh disagree by metres in places), along the slope and across it. Every wheel's hub must
+	// stand one tyre radius from the ground along the ground's normal: round tyres standing on the road, not sunk into it, not in the air.
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("editor world"), World)) return false;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("the engine's cube"), Cube)) return false;
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadParts({ TEXT("traffic_car_hatch_a"), TEXT("traffic_van_panel_a"), TEXT("traffic_bike_sport_a") });
+	const FVector Base = GHtsTestSky + FVector(0.0, 0.0, -50000.0);
+
+	for (const double Grade : { 0.0, 0.28 })
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		const FRotator Tilt(-FMath::RadiansToDegrees(FMath::Atan(Grade)), 0.0, 0.0); // pitch down along +X: driving +X is downhill
+		AStaticMeshActor* Slab = World->SpawnActor<AStaticMeshActor>(Base, Tilt, Params);
+		if (!TestNotNull(TEXT("slab"), Slab)) return false;
+		Slab->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Slab->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		Slab->SetActorScale3D(FVector(100.0, 40.0, 1.0)); // the cube is 1 m: the top face lies 50 cm above the slab's centre plane
+		Slab->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+		const FVector Up = Tilt.RotateVector(FVector::UpVector);
+		const auto SurfaceZ = [&](double X, double Y) // the top face under (X, Y)
+		{
+			const FVector P0 = Base + Up * 50.0;
+			return P0.Z - ((X - P0.X) * Up.X + (Y - P0.Y) * Up.Y) / Up.Z;
+		};
+
+		for (const TPair<FString, FHtsCataloguePart>& Pair : Parts)
+			for (const float HeadingDeg : { 0.0f, 90.0f })
+				for (const double OffsetM : { 0.0, 1.0, -3.0, 6.0 })
+				{
+					AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, Pair.Value, Base + FVector(0.0, 0.0, 3000.0));
+					if (!A) continue;
+					const FVector Core(300.0, -200.0, SurfaceZ(300.0, -200.0) + OffsetM * 100.0);
+					A->DriveTo(Core, FMath::DegreesToRadians(HeadingDeg), 8.0f, 0.05f);
+					A->DriveTo(Core + FRotator(0.0, HeadingDeg, 0.0).RotateVector(FVector(40.0, 0.0, 0.0)), FMath::DegreesToRadians(HeadingDeg), 8.0f, 0.05f);
+					double Worst = 0.0;
+					int32 Worse = INDEX_NONE;
+					for (int32 W = 0; W < A->GetWheelCount(); ++W)
+					{
+						const FVector Hub = A->GetWheelPivot(W)->GetComponentLocation();
+						const double Radius = Pair.Value.HubsM[W].Z * 100.0;
+						const FVector Foot(Hub.X, Hub.Y, SurfaceZ(Hub.X, Hub.Y));
+						const double Off = FMath::Abs(FVector::DotProduct(Hub - Foot, Up) - Radius); // hub height over the ground along its normal, minus the radius
+						if (Off > Worst) { Worst = Off; Worse = W; }
+					}
+					TestTrue(*FString::Printf(TEXT("%s, grade %.0f %%, heading %.0f, core %+.0f m off the road: every hub one radius above the ground (worst wheel %d, %.1f cm off)"),
+						*Pair.Key, Grade * 100.0, HeadingDeg, OffsetM, Worse, Worst), Worst <= 4.0);
+					A->Destroy();
+				}
+		Slab->Destroy();
+	}
+
+	// break: a bridge deck 6 m above the road (the squeeze stacks legs and decks): with the core's height on the road the car stays on the
+	// road, the wide second window must never lift it onto the deck
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		AStaticMeshActor* Road = World->SpawnActor<AStaticMeshActor>(Base, FRotator::ZeroRotator, Params);
+		AStaticMeshActor* Deck = World->SpawnActor<AStaticMeshActor>(Base + FVector(0.0, 0.0, 600.0), FRotator::ZeroRotator, Params);
+		const FHtsCataloguePart* Hatch = Parts.Find(TEXT("traffic_car_hatch_a"));
+		if (TestNotNull(TEXT("road and deck"), Road) && TestNotNull(TEXT("deck"), Deck) && Hatch)
+		{
+			for (AStaticMeshActor* S : { Road, Deck })
+			{
+				S->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+				S->GetStaticMeshComponent()->SetStaticMesh(Cube);
+				S->SetActorScale3D(FVector(100.0, 40.0, 1.0));
+				S->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+			}
+			AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, *Hatch, Base + FVector(0.0, 0.0, 3000.0));
+			if (A)
+			{
+				const FVector Core(300.0, -200.0, Base.Z + 50.0 + 30.0); // the road's top face plus 30 cm: the graph a little above the mesh
+				A->DriveTo(Core, 0.0f, 8.0f, 0.05f);
+				const double Z = A->GetActorLocation().Z;
+				TestTrue(*FString::Printf(TEXT("under a deck 6 m up the car stays on its road (actor at %.0f cm, road top %.0f, deck top %.0f)"), Z, Base.Z + 50.0, Base.Z + 650.0), FMath::Abs(Z - (Base.Z + 50.0)) < 5.0);
+				A->Destroy();
+			}
+		}
+		if (Road) Road->Destroy();
+		if (Deck) Deck->Destroy();
+	}
 	return true;
 }
 

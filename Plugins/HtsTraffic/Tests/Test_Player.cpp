@@ -224,6 +224,64 @@ namespace
 	}
 }
 
+namespace
+{
+	struct PassRun
+	{
+		int Contacts = 0;      // the world's own count: every pair with the player's truck that overlapped
+		double Deepest = 0.0;
+		bool bPassed = false;  // the vehicle got ahead of the truck
+	};
+
+	/** A vehicle of TypeName comes up behind the registered truck (standing, or crawling at TruckSpeed), the truck in its lane at TruckD. 40 s. */
+	PassRun ComesUpBehindTheTruck(const char* TypeName, double TruckSpeed, double TruckD, double RoadHalfWidth = 3.0)
+	{
+		WorldRig R(OneRoad(800.0, RoadHalfWidth));
+		RoadLocator L;
+		L.Build(R.Net);
+		PassRun Out;
+		const int Id = R.W.Spawn(0, 1, 20.0, R.Type(TypeName), R.Pers("Normal"), 12.0);
+		if (Id <= 0) return Out;
+		double TruckX = 150.0;
+		int Hint = -1;
+		for (int Step = 0; Step < 800; ++Step)
+		{
+			TruckX += TruckSpeed * 0.05;
+			Body Pl;
+			if (L.MakePlayerBody(Vec2(TruckX, TruckD), 0.0, Vec2(1.0, 0.0), Vec2(TruckSpeed, 0.0), 4.8, 1.5, Hint, Pl)) { R.W.SetPlayer(Pl); Hint = Pl.Road; }
+			R.W.Step(0.05);
+			const WorldVehicle* V = R.W.Find(Id);
+			if (V == nullptr) { Out.bPassed = true; break; } // left the road at its far end: it got past
+			if (V->Brain.S - V->Brain.Type->Length * 0.5 > TruckX + 4.8) Out.bPassed = true;
+		}
+		Out.Contacts = R.W.Stats().Contacts;
+		Out.Deepest = R.W.Stats().DeepestContact;
+		return Out;
+	}
+}
+
+HTS_TEST(Player_AMotorbikeNeverRidesIntoTheTruck)
+{
+	// regression of the second playtest round (2026-10-26, leg nainital_kainchi t105: a motorbike overlapping the truck's rear right). A bike
+	// filters past where there is room (two-wheeler lane split, D44) but never through the truck: the truck in mid lane, at the left edge, on a
+	// narrow road, standing and crawling.
+	const double Lane = -1.5; // the left lane's centre on a 6 m road, going with the road
+	for (const double TruckSpeed : { 0.0, 2.5 })
+		for (const double TruckD : { Lane, -2.0, -1.0 })
+			for (const double HalfWidth : { 3.0, 2.4 })
+			{
+				const PassRun P = ComesUpBehindTheTruck("Motorbike", TruckSpeed, TruckD, HalfWidth);
+				HTS_CHECK_MSG(P.Contacts == 0, "the bike touched the truck (speed " + Show(TruckSpeed) + ", truck d " + Show(TruckD) + ", road half width " + Show(HalfWidth) + "): " +
+					Show(P.Contacts) + " contact(s), deepest " + Show(P.Deepest) + " m");
+			}
+	// and a car the same way (the van of the first round, shot_87)
+	for (const double TruckSpeed : { 0.0, 2.5 })
+	{
+		const PassRun P = ComesUpBehindTheTruck("Hatchback", TruckSpeed, Lane);
+		HTS_CHECK_MSG(P.Contacts == 0, "the car touched the truck at speed " + Show(TruckSpeed) + ": deepest " + Show(P.Deepest) + " m");
+	}
+}
+
 HTS_TEST(Player_ACarStopsBehindTheTruckItIsToldAbout)
 {
 	const BehindRun Blind = CarComesUpBehindTheTruck(false, 0.0);

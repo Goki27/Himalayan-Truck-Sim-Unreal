@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HtsTrafficGround.h"
 #include "HtsTrafficShellComponent.h"
 
 AHtsTrafficPartVehicleActor::AHtsTrafficPartVehicleActor()
@@ -167,11 +168,9 @@ void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, fl
 	for (int32 I = 0; I < Count; ++I)
 	{
 		const FVector WheelWorldPos = CoreLocationCm + HeadingRotation.RotateVector(HubCm[I]);
-		FHitResult Hit;
-		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(HtsTrafficGroundSnap), false);
-		QueryParams.AddIgnoredActor(this);
-		const bool bHit = World->LineTraceSingleByChannel(Hit, WheelWorldPos + FVector(0.0, 0.0, 200.0), WheelWorldPos - FVector(0.0, 0.0, 400.0), ECC_Visibility, QueryParams);
-		HitZ[I] = bHit ? Hit.Location.Z : WheelWorldPos.Z;
+		float GroundZ = 0.0f;
+		const bool bHit = HtsTrafficGround::Trace(World, WheelWorldPos, this, GroundZ); // near window first, then a wide one
+		HitZ[I] = bHit ? GroundZ : WheelWorldPos.Z;
 		bAnyHit |= bHit;
 		SumZ += HitZ[I];
 
