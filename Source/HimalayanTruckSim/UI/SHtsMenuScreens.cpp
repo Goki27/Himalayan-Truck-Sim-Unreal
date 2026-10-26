@@ -192,7 +192,9 @@ void SHtsHub::Construct(const FArguments& InArgs)
 		Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.company"), HtsUi::FlowEvent::OpenGarage) ];
 		if (!Econ->PumpPlaceId().empty()) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.fuel"), HtsUi::FlowEvent::OpenFuel) ];
 	}
+#if !UE_BUILD_SHIPPING
 	if (bEcon) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.free_drive"), HtsUi::FlowEvent::FreeDrive) ];
+#endif
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.map"), HtsUi::FlowEvent::OpenMap) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("menu.settings"), HtsUi::FlowEvent::OpenSettings) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))[ UiMenuButton(W, S->T("hub.back_menu"), HtsUi::FlowEvent::Back) ];

@@ -42,6 +42,14 @@ void SHtsScreenBase::SetInitialFocus(TSharedPtr<SWidget> Widget)
 void SHtsScreenBase::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	// a screen fades in over a fifth of a second (not with "reduce screen motion")
+	if (ShownFor < 0.25f)
+	{
+		ShownFor += InDeltaTime;
+		const UHtsUiSubsystem* Ui = Host.Get();
+		const bool bStill = Ui && Ui->GetSettings().Access.bReduceMotion;
+		SetRenderOpacity(bStill ? 1.f : FMath::Clamp(ShownFor / 0.2f, 0.f, 1.f));
+	}
 	if (FocusTries < 30)
 	{
 		++FocusTries;
@@ -82,6 +90,7 @@ void SHtsUiRoot::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		SNew(SOverlay)
+		+ SOverlay::Slot()[ SNew(SBorder).Visibility(EVisibility::HitTestInvisible).BorderImage(HtsUiStyle::White()).Padding(0.f).BorderBackgroundColor_Lambda([this]() { return FSlateColor(FLinearColor(0.f, 0.f, 0.f, CurtainAlpha)); }) ]
 		+ SOverlay::Slot()[ SAssignNew(ScreenBox, SBox) ]
 		+ SOverlay::Slot()[ SAssignNew(ModalBox, SBox) ]
 		+ SOverlay::Slot()[ SAssignNew(LoadingBox, SBox) ]

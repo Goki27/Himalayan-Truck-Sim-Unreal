@@ -9,6 +9,7 @@
 #include "InputCoreTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UI/Core/HtsUiFlow.h"
+#include "UI/Core/HtsUiFlyPath.h"
 #include "UI/Core/HtsUiNotify.h"
 #include "UI/Core/HtsUiSettings.h"
 #include "UI/Core/HtsUiStrings.h"
@@ -112,6 +113,8 @@ public:
 	/** Starts the front end for a local player: the boot screen, then the main menu. Does nothing without data. */
 	void StartFrontEnd(APlayerController* PC);
 	bool IsFrontEndActive() const { return bFrontEnd; }
+	/** How many flights the menu camera has (one per start area; 0 = the menu camera stands still). */
+	int32 GetMenuPathCount() const { return static_cast<int32>(MenuPaths.Items.size()); }
 	/** "Almora, Rs 25,000": where the career started and the money, for the Continue button and the depot. */
 	FString ProfileHint() const;
 	HtsUi::FlowContext BuildContext() const;
@@ -204,6 +207,8 @@ private:
 	FVector MenuCameraBase = FVector::ZeroVector;
 	FVector MenuCameraForward = FVector::ForwardVector;
 	double MenuCameraTime = 0.0;
+	HtsUi::FlyPaths MenuPaths;              // the flights of the menu camera (Data/Ui/menu_paths.json), one per start area
+	int32 MenuPathIndex = -1;
 	float PadPollClock = 0.f;
 	bool bPadAttached = true;
 	bool bPadSeen = false;

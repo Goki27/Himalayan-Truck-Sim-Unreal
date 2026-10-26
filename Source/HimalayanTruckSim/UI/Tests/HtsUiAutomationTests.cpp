@@ -86,6 +86,7 @@ bool FHtsUiDataTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the UI data loads"), Ui->IsReady());
 	if (!Ui->IsReady()) { AddError(Ui->GetLoadProblem()); Ui->RemoveFromRoot(); return false; }
 	TestTrue(TEXT("at least 150 texts"), Ui->GetStrings().Size() >= 150);
+	TestEqual(TEXT("a flight of the menu camera for each start area"), Ui->GetMenuPathCount(), 3);
 	for (const FString& Problem : [&]() { TArray<FString> P; for (const std::string& S : Ui->GetStrings().Problems()) P.Add(HtsUiStyle::FromUtf8(S)); return P; }()) AddError(Problem);
 
 	Ui->EditSettings().Language.Language = HtsUi::Lang::Hi;

@@ -149,6 +149,13 @@ void UHtsUiSubsystem::LoadData()
 	else if (!Presets.Load(Text, Error)) LoadProblem = HtsUiStyle::FromUtf8(Error);
 	if (!LoadProblem.IsEmpty()) return;
 	for (const std::string& P : Strings.Problems()) UE_LOG(LogHtsUi, Warning, TEXT("Texts: %s"), *HtsUiStyle::FromUtf8(P));
+	{
+		std::string PathText;
+		std::vector<std::string> PathProblems;
+		if (UiSubReadProjectFile(TEXT("Data/Ui/menu_paths.json"), PathText)) MenuPaths = HtsUi::FlyPathsFromJson(PathText, PathProblems);
+		else PathProblems.push_back("Data/Ui/menu_paths.json cannot be read: the menu camera stands still");
+		for (const std::string& P : PathProblems) UE_LOG(LogHtsUi, Warning, TEXT("Menu camera: %s"), *HtsUiStyle::FromUtf8(P));
+	}
 	bReady = true;
 }
 
@@ -779,6 +786,24 @@ void UHtsUiSubsystem::SpawnMenuCamera()
 	UWorld* World = Player.IsValid() ? Player->GetWorld() : nullptr;
 	const UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
 	if (!World || !Map || !Map->IsReady() || Map->GetWorldMap().Areas.empty() || (MenuCamera && !MenuCamera->IsActorBeingDestroyed())) return;
+	FActorSpawnParameters FlightParams;
+	FlightParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (!MenuPaths.Items.empty())
+	{
+		if (MenuPathIndex < 0 || MenuPathIndex >= static_cast<int32>(MenuPaths.Items.size())) MenuPathIndex = static_cast<int32>(FDateTime::UtcNow().GetTicks() / 10000 % static_cast<int64>(MenuPaths.Items.size()));   // another road each start
+		HtsUi::FlyPath& Flight = MenuPaths.Items[static_cast<size_t>(MenuPathIndex)].Path;
+		Flight.SetSpeed(Settings.Access.bReduceMotion ? 0.0 : 11.0);
+		const HtsUi::FlyPose P = Flight.At(0.0);
+		MenuCameraTime = 0.0;
+		MenuCamera = World->SpawnActor<ACameraActor>(FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0), FRotator(P.PitchDeg, P.YawDeg, 0.0), FlightParams);
+		if (MenuCamera)
+		{
+			MenuCamera->GetCameraComponent()->SetFieldOfView(static_cast<float>(FMath::Clamp(Settings.Graphics.Fov, 60.0, 110.0)));
+			Player->SetViewTargetWithBlend(MenuCamera, 0.f);
+			if (Root.IsValid()) Root->SetCurtain(1.f);
+		}
+		return;
+	}
 	const HtsWorld::StartArea& A = Map->GetWorldMap().Areas.front();
 	const FRotator Heading(-9.0, A.YawDeg, 0.0);
 	MenuCameraBase = FVector(A.X * 100.0, A.Y * 100.0, A.Z * 100.0 + 430.0) - Heading.Vector() * 1300.0;   // behind and above the first start, looking along its road
@@ -795,6 +820,7 @@ void UHtsUiSubsystem::SpawnMenuCamera()
 
 void UHtsUiSubsystem::RemoveMenuCamera()
 {
+	if (Root.IsValid()) Root->SetCurtain(0.f);
 	if (MenuCamera && !MenuCamera->IsActorBeingDestroyed()) MenuCamera->Destroy();
 	MenuCamera = nullptr;
 }
@@ -829,10 +855,22 @@ bool UHtsUiSubsystem::TickFrame(float Dt)
 	if (Player->GetPawn() && MenuCamera) RemoveMenuCamera();
 	if (MenuCamera)
 	{
-		// a slow drift along the road: the menu is a live shot, not a still (off with "reduce screen motion")
 		MenuCameraTime += Dt;
-		const double Reach = Settings.Access.bReduceMotion ? 0.0 : FMath::Fmod(MenuCameraTime, 60.0) * 140.0;   // 1.4 m/s, then it starts again
-		MenuCamera->SetActorLocation(MenuCameraBase + MenuCameraForward * Reach);
+		if (!MenuPaths.Items.empty() && (MenuPathIndex < 0 || MenuPathIndex >= static_cast<int32>(MenuPaths.Items.size()))) MenuPathIndex = 0;
+		if (!MenuPaths.Items.empty())
+		{
+			// the live shot: a flight along a road of the map, a curtain at each end of the pass (reduce screen motion: nearly still)
+			HtsUi::FlyPath& Flight = MenuPaths.Items[static_cast<size_t>(MenuPathIndex)].Path;
+			Flight.SetSpeed(Settings.Access.bReduceMotion ? 0.0 : 11.0);
+			const HtsUi::FlyPose P = Flight.At(MenuCameraTime);
+			MenuCamera->SetActorLocationAndRotation(FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0), FRotator(P.PitchDeg, P.YawDeg, 0.0));
+			if (Root.IsValid()) Root->SetCurtain(static_cast<float>(Flight.Curtain(MenuCameraTime)));
+		}
+		else
+		{
+			const double Reach = Settings.Access.bReduceMotion ? 0.0 : FMath::Fmod(MenuCameraTime, 60.0) * 140.0;   // no flight data: the old slow drift
+			MenuCamera->SetActorLocation(MenuCameraBase + MenuCameraForward * Reach);
+		}
 	}
 	if (PauseResumeWait >= 0.0)
 	{

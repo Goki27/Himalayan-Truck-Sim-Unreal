@@ -38,6 +38,7 @@ protected:
 private:
 	TWeakPtr<SWidget> FocusTarget;
 	int32 FocusTries = 0;
+	float ShownFor = 0.f;
 };
 
 class SHtsUiRoot : public SCompoundWidget
@@ -51,6 +52,8 @@ public:
 	void SetScreen(TSharedPtr<SWidget> Widget);
 	void SetModal(TSharedPtr<SWidget> Widget);
 	void SetLoading(TSharedPtr<SWidget> Widget);
+	/** The black curtain behind the screens (0 clear .. 1 black): the menu camera closes it at the end of each pass of its flight. */
+	void SetCurtain(float Alpha) { CurtainAlpha = FMath::Clamp(Alpha, 0.f, 1.f); }
 	bool HasScreen() const { return bHasScreen; }
 	bool HasModal() const { return bHasModal; }
 	TSharedPtr<SWidget> GetScreenWidget() const { return ScreenWidget; }
@@ -61,6 +64,7 @@ private:
 	TSharedPtr<SBox> ScreenBox, ModalBox, LoadingBox;
 	TSharedPtr<SWidget> ScreenWidget;
 	bool bHasScreen = false, bHasModal = false, bHasLoading = false;
+	float CurtainAlpha = 0.f;
 };
 
 class SHtsConfirm : public SHtsScreenBase
