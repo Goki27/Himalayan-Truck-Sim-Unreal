@@ -109,15 +109,16 @@ HTS_TEST(Monitor_Chatter_Is_An_Oscillation_Not_A_Step)
 
 HTS_TEST(Drive_Gravel_Climb_Needs_The_Locks)
 {
-	// a gravel track at 18 % with the truck empty: with open differentials a driven wheel spins away and the truck stops and rolls back; the driver's lock aid (both locks in while a wheel spins
-	// at crawl speed) gets it up
+	// a gravel track at 24 % with the truck empty: with open differentials a driven wheel spins away and the truck stops and rolls back; the driver's lock aid (both locks in while a wheel spins
+	// at crawl speed) gets it up. (Since the tandem shares its load through the balance beam, 18 % gravel is climbed with open differentials too: about 25 kN needed against about 38 kN of grip;
+	// from 27 % the gravel cannot carry the truck with the locks either.)
 	for (const bool bAid : { false, true })
 	{
-		const Lane L = MakeLane(StraightPts(300.0), [](double S) { return 0.18 * S; }, 5, 3.0);
+		const Lane L = MakeLane(StraightPts(300.0), [](double S) { return 0.24 * S; }, 5, 3.0);
 		RibbonTerrain T(L);
 		DriveOptions O; O.bTractionAid = bAid;
 		const DriveResult R = DriveRoute(T, L, O);
-		Print(bAid ? "gravel 18 %, empty, lock aid" : "gravel 18 %, empty, open diffs", R);
+		Print(bAid ? "gravel 24 %, empty, lock aid" : "gravel 24 %, empty, open diffs", R);
 		if (bAid) { HTS_CHECK(R.bFinished); HTS_CHECK(R.Teleports == 0); }
 		else HTS_CHECK(R.Teleports > 0 || !R.bFinished);
 	}

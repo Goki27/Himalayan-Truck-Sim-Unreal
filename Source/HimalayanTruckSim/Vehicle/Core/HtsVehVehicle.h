@@ -100,6 +100,7 @@ namespace HtsVeh
 
 		Spec S;
 		std::vector<Wheel> Wheels;
+		std::vector<std::pair<int32_t, int32_t>> BeamPairs;      // the wheels of a side of a tandem (front, rear) that share a balance beam
 
 		// mass layout
 		double LayoutMass = 10000.0;
@@ -113,6 +114,7 @@ namespace HtsVeh
 		int32_t LastShiftDir = 0;       // +1 the last shift went up, -1 down (the shift map's hysteresis in time)
 		double LastDriveN = 0.0;        // the drive force of the last step (the hill-start hold reads it: this step's is computed after the brakes)
 		double LaunchResist = 0.0;      // N, the load along the road this step (rolling + gravity), for the pull-away gear
+		double LatAccelNow = 0.0;       // m/s2, speed x yaw rate of this step (the box holds its gear in a tight turn)
 		double ResistEst = 0.0, SpeedForEst = 0.0;   // the running resistance the box estimates from the drive and the acceleration (N), the speed of the last step
 		double AltitudePowerNow = 1.0;  // the engine's share of its power in the thin air of the last step
 		double AbsTimer = 0.0;          // s left of the ABS's hold-off of the exhaust brake and the retarder (1 s after it last regulated a wheel)

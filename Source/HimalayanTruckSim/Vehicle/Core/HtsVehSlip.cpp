@@ -80,6 +80,14 @@ namespace HtsVeh
 			Li.C = KEff * P.Radius / Li.Vd;
 			const double RimSpeed = std::fabs(Wh.Omega) * P.Radius;
 			Li.Trr = S.RollingResistance * Wh.RollMul * (1.0 + S.RollingSpeedGain * std::min(9.0, (RimSpeed / 25.0) * (RimSpeed / 25.0))) * P.Load * P.Radius * std::tanh(Wh.Omega / 0.5);
+			// the ABS modulator also stops the brake from taking the wheel past 1.5 x the peak slip within this step: at walking pace the full brake torque stops a rolling wheel in one step, faster than a
+			// rule on the slip at the start of the step can answer (an empty truck on a wet road locked a front wheel at 3 m/s)
+			if (S.bABS && Li.Tb > 1.0 && std::fabs(P.VLong) > 2.0 && Wh.Omega * P.VLong > 0.0)
+			{
+				const double OmegaMin = (1.0 - 1.5 * Tyre.PeakSlipLong) * std::fabs(P.VLong) / P.Radius;
+				const double TbMax = Wh.Inertia * std::max(0.0, std::fabs(Wh.Omega) - OmegaMin) / Dt + std::max(0.0, -Sign(P.VLong) * Li.Fx0) * P.Radius;
+				if (Li.Tb > TbMax) { Li.Tb = TbMax; AbsTimer = 1.0; }
+			}
 		}
 		// the retarder (hydraulic or electric, on the gearbox output): a drag on the driven wheels that grows with the square of the speed to its full torque at RetarderRefRpm; it heats the coolant, not the drums
 		if (S.RetarderMaxNm > 0.0 && RetarderLevelNow > 0.0 && NDrivenTotal > 0)

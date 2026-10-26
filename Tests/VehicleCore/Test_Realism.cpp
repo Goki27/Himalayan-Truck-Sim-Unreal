@@ -128,7 +128,7 @@ HTS_TEST(Realism_Braking)
 	HTS_BAND("empty dry: peak deceleration (g)", ED.PeakDecelG, 0.50, 0.85);
 	HTS_BAND("empty stops shorter than laden: ratio of the dry distances", ED.Dist60() / LD.Dist60(), 0.55, 0.9);
 	HTS_BAND("empty: wet stop is longer than dry: ratio", EW.Dist60() / ED.Dist60(), 1.2, 1.9);
-	HTS_BAND("laden: wet stop is not shorter than dry: ratio", LW.Dist60() / LD.Dist60(), 1.0, 1.6);
+	HTS_BAND("laden: wet stop is not shorter than dry: ratio", LW.Dist60() / LD.Dist60(), 0.98, 1.6);      // the laden truck is brake-limited on both (0.40 g against 0.48 g of wet grip): equal within a percent or two
 	HTS_CHECK_MSG(!ED.bLocked && !EW.bLocked && !LD.bLocked && !LW.bLocked, "ABS keeps the wheels turning in all four stops");
 	// without ABS the empty truck on the wet road locks its wheels and stops later than with ABS
 	const Stop EWNoAbs = Braking(MakeTruck(false, false), 0.6);

@@ -31,6 +31,10 @@ namespace HtsVeh
 		{
 			if (A.bDriven) { S.DriveRadius = A.TyreRadius; break; }
 		}
+		// the balance beams of the tandems: neighbouring unsteered axles closer than 2 m
+		for (size_t A = 0; A + 1 < S.Axles.size(); ++A)
+			if (!S.Axles[A].bSteered && !S.Axles[A + 1].bSteered && std::fabs(S.Axles[A].X - S.Axles[A + 1].X) < 2.0 && (A == 0 || BeamPairs.empty() || BeamPairs.back().second / 2 != static_cast<int32_t>(A)))
+				for (int32_t Side = 0; Side < 2; ++Side) BeamPairs.emplace_back(static_cast<int32_t>(2 * A) + Side, static_cast<int32_t>(2 * (A + 1)) + Side);
 		Out.Wheels.resize(Wheels.size());
 		const int32_t NumGears = static_cast<int32_t>(S.GearRatios.size());
 		Gear = S.bHasEngine ? std::clamp(S.StartGear, 1, std::max(1, NumGears)) : 0;
@@ -236,7 +240,9 @@ namespace HtsVeh
 		double Spin = 0.0;
 		for (const Wheel& W : Wheels) if (S.Axles[W.Axle].bDriven) Spin = std::max(Spin, W.Omega * S.Axles[W.Axle].TyreRadius - SpeedMs);
 		const bool bSpin = S.bSlipDriveline && Spin > 1.0 + 0.1 * std::fabs(SpeedMs);
-		if (Gear < NumGears && Rpm > UpRpm && Pedal > 0.02 && bClutchClosed && !bSpin && SinceShift > (LastShiftDir < 0 ? 3.0 : 1.0))
+		// a tight turn (a hairpin at full lock): the box holds its gear, the scrub of the turn would take the next one back at once (the box reads the lateral acceleration of the brake system)
+		const bool bTightTurn = LatAccelNow > 1.2 && std::fabs(SpeedMs) < 8.0;
+		if (Gear < NumGears && Rpm > UpRpm && Pedal > 0.02 && bClutchClosed && !bSpin && SinceShift > (LastShiftDir < 0 ? 3.0 : 1.0) && !bTightTurn)
 		{
 			const double VAfter = SpeedMs - std::max(0.0, Resist) / std::max(1.0, MassKg) * (Gap + 0.15);
 			const double NAfter = SpeedMs > 0.2 ? RpmIn(Gear + 1) * std::max(0.0, VAfter) / SpeedMs : 0.0;
@@ -306,6 +312,7 @@ namespace HtsVeh
 		// ---------------------------------------------------------------- suspension: trace, spring, damper, bump stop
 		const int32_t NW = static_cast<int32_t>(Wheels.size());
 		std::vector<double> SpringN(NW, 0.0);
+		std::vector<double> KArr(NW, 0.0), CritArr(NW, 0.0), CVelArr(NW, 0.0);       // per wheel: spring rate, critical damping, compression speed (the balance beam below works with them)
 		int32_t Grounded = 0;
 		V3 NormalSum;
 		const double Margin = S.BumpMargin + (S.BumpMarginSlow - S.BumpMargin) * (1.0 - Clamp01((V.Size() - 2.0) / 4.0));      // wide below 2 m/s, the normal margin from 6 m/s
@@ -420,10 +427,41 @@ namespace HtsVeh
 				CVel = -Dot(PV, Up);
 			}
 			CVel = Clamp(CVel, -5.0, 5.0);
+			KArr[i] = K; CritArr[i] = Crit; CVelArr[i] = CVel;
 			const double Zeta = CVel > 0.0 ? A.DampingBump : A.DampingRebound;
 			double F = K * std::min(Wh.Compression, A.Travel) + Zeta * Crit * CVel;
 			if (Wh.Compression > A.Travel) F += 10.0 * K * (Wh.Compression - A.Travel) + Crit * std::max(0.0, CVel);
 			SpringN[i] = std::max(0.0, S.bImpactGuard ? std::min(F, S.SpringForceCap * Wh.StaticLoad) : F);
+		}
+
+		// the tandem's balance beam (TandemBeamTravel > 0): the two wheels of a side of two neighbouring unsteered axles hang from a beam that pivots in the middle under one spring (the springs of
+		// both axles), so they share the load of the side equally while the beam can follow the ground (each wheel within TandemBeamTravel of the pivot); past that the beam is on its stop, it rests on
+		// the higher wheel and the other one hangs. A real walking beam, trunnion bogie or pair of linked air springs (TRUCK_PHYSICS_REFERENCE.md); one spring per axle let a 0.1 m dip take 70 % of a wheel's
+		// load. The bump stops stay per wheel. shortcut: not with wheel hop (UnsprungMassKg > 0, off in every spec): upgrade when the hop goes into a spec
+		if (!bHop && S.TandemBeamTravel > 0.0)
+		{
+			for (const std::pair<int32_t, int32_t>& Pr : BeamPairs)
+			{
+				const int32_t Ia = Pr.first, Ib = Pr.second;
+				if (!Wheels[Ia].bContact && !Wheels[Ib].bContact) continue;
+				const double Dm = S.TandemBeamTravel;
+				const double Ca = Wheels[Ia].bContact ? Wheels[Ia].Compression : -1e9, Cb = Wheels[Ib].bContact ? Wheels[Ib].Compression : -1e9;
+				const bool bBoth = Wheels[Ia].bContact && Wheels[Ib].bContact && std::fabs(Ca - Cb) <= 2.0 * Dm;
+				const int32_t IHi = Ca >= Cb ? Ia : Ib, ILo = Ca >= Cb ? Ib : Ia;
+				const AxleSpec& Ax = S.Axles[Wheels[IHi].Axle];
+				const double Cm = bBoth ? 0.5 * (Ca + Cb) : Wheels[IHi].Compression - Dm;          // the compression of the beam's pivot (the spring)
+				const double CVm = bBoth ? 0.5 * (CVelArr[Ia] + CVelArr[Ib]) : CVelArr[IHi];
+				const double Zeta = CVm > 0.0 ? Ax.DampingBump : Ax.DampingRebound;
+				const double F = Cm > 0.0 ? std::max(0.0, (KArr[Ia] + KArr[Ib]) * std::min(Cm, Ax.Travel) + Zeta * (CritArr[Ia] + CritArr[Ib]) * CVm) : 0.0;
+				auto Bump = [&](int32_t K_) { const Wheel& W = Wheels[K_]; const double T = S.Axles[W.Axle].Travel; return W.Compression > T ? 10.0 * KArr[K_] * (W.Compression - T) + CritArr[K_] * std::max(0.0, CVelArr[K_]) : 0.0; };
+				auto Cap = [&](int32_t K_, double X) { return std::max(0.0, S.bImpactGuard ? std::min(X, S.SpringForceCap * Wheels[K_].StaticLoad) : X); };
+				if (bBoth) { SpringN[Ia] = Cap(Ia, 0.5 * F + Bump(Ia)); SpringN[Ib] = Cap(Ib, 0.5 * F + Bump(Ib)); continue; }
+				SpringN[IHi] = Cap(IHi, F + Bump(IHi));
+				SpringN[ILo] = 0.0;
+				Wheel& Lo = Wheels[ILo];
+				if (Lo.bContact) { Lo.bContact = false; Lo.bAnchor = false; --Grounded; NormalSum -= Lo.Normal; }
+				Lo.Compression = std::max(0.0, Cm - Dm);         // the hanging wheel at the end of the beam
+			}
 		}
 
 		// anti-roll bars: each axle's left/right compression difference
@@ -444,6 +482,7 @@ namespace HtsVeh
 		const double Speed = Dot(V, Along);
 		const double Horiz = std::sqrt(Along.X * Along.X + Along.Y * Along.Y);
 		const double GradePct = Horiz > 0.01 ? Along.Z / Horiz * 100.0 : 0.0;
+		LatAccelNow = std::fabs(Speed * Dot(Wv, GroundUp));
 		double LoadSum = 0.0;
 		for (int32_t i = 0; i < NW; ++i) { Wheels[i].NormalToBody = SpringN[i]; Wheels[i].Load = bHop ? (Wheels[i].bContact ? Wheels[i].TyreLoad : 0.0) : SpringN[i]; LoadSum += Wheels[i].Load; }       // wheel hop: the tyre load is what the ground feels, the spring force what the body feels
 		// the load along the road at this step (rolling + gravity; no smoothing): the pull-away gear is picked from it at a standstill

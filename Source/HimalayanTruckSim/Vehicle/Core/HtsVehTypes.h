@@ -100,6 +100,8 @@ namespace HtsVeh
 		double LedgeStep = 0.2;           // m, a surface the margin rule would reject is a ledge only when it is this much higher than the ground the wheel last stood on (else it is the same road under a pitched or rolled body)
 		double SpringForceCap = 5.0;     // peak force of one spring, times the static load of the wheel
 		double LaunchSpeedCap = 2.0;      // m/s, upward speed along the ground normal while wheels touch the ground; the part above it is pushed back at once
+		double TandemBeamTravel = 0.18;   // m: two neighbouring axles that are not steered (a 6x4's rear tandem, a trailer's tandem) share the load of a side through a balance beam (walking beam, trunnion bogie,
+		                                  // linked air springs); each wheel may sit this far above or below the beam's pivot before the beam stops (0.36 m between the two wheels). 0 = one spring per axle
 	};
 
 	/** The unsprung mass of the wheels of one axle (kg per wheel): a dual wheel carries 1.6 x the mass of a single one. 0 without wheel hop. */

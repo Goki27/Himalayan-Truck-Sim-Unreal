@@ -244,6 +244,7 @@ namespace HtsVeh
 		bool bTeleport = true;              // put the truck back on the route 12 m ahead after a stuck / off-road / fall
 		double Wetness = 0.0;
 		double UnsprungKg = 0.0;            // Spec::UnsprungMassKg (wheel hop; 0 = the massless wheel of the game today)
+		std::vector<std::pair<double, double>> ExcusedS;    // route stretches (s from, s to) known to be undrivable by the geometry (a route bend tighter than the turning circle): what happens there goes to DriveResult::Excused
 	};
 
 	struct DriveResult
@@ -254,12 +255,14 @@ namespace HtsVeh
 		int Teleports = 0;
 		double MaxBrakeTemp = 0.0, MinBrakeEff = 1.0;
 		DriveMonitor Mon;
+		DriveMonitor Excused;            // the events inside DriveOptions::ExcusedS
 		double StepMicros = 0.0;
 		int64_t Steps = 0;
 		int Upshifts = 0, Downshifts = 0;
 		int QuickReversals = 0;          // a shift the other way within 4 s of the last one (up-down-up: the box hunts)
 		int SteadyReversals = 0;         // of them, the ones where the driver did not brake, the planned speed stayed within 1 m/s and the grade within 3 % of what they were at the last shift: the box hunts on its own (a bend that asks to slow down and speed up again is a legitimate down-up)
 		std::vector<double> TeleportS;   // route progress of every put-back
+		double ExcusedSeconds = 0.0;     // time spent in DriveOptions::ExcusedS and the 2 s after a put-back
 		double SecondsInFirstAtRedline = 0.0;   // first gear held near the redline while the plan wants more speed and second gear was within reach (the box cannot get out of it)
 	};
 
@@ -314,6 +317,8 @@ namespace HtsVeh
 		int32_t PrevGear = 0, LastDir = 0;
 		double LastShiftT = -100.0, TargetAtShift = 0.0, GradeAtShift = 0.0;
 		bool bBrakedSinceShift = false;
+		double ExcuseUntil = -1.0;
+		bool bExcusedAtShift = false;
 		for (int64_t Step = 0; R.Time - TStart < O.MaxSeconds; ++Step)
 		{
 			const VehicleOut& Out = R.Veh->Output();
@@ -327,6 +332,8 @@ namespace HtsVeh
 			R.Step();
 			++Res.Steps;
 			const VehicleOut& O2 = R.Veh->Output();
+			bool bExNow = R.Time < ExcuseUntil;
+			for (const std::pair<double, double>& Z : O.ExcusedS) bExNow |= Pilot.Progress >= Z.first && Pilot.Progress <= Z.second;
 			if (PrevGear > 0 && O2.Gear > 0 && O2.Gear != PrevGear)
 			{
 				const int Dir = O2.Gear > PrevGear ? 1 : -1;
@@ -334,13 +341,13 @@ namespace HtsVeh
 				if (LastDir != 0 && Dir != LastDir && R.Time - LastShiftT < 4.0)
 				{
 					++Res.QuickReversals;
-					if (!bBrakedSinceShift && std::fabs(Pilot.TargetSpeed - TargetAtShift) < 1.0 && std::fabs(O2.GradePct - GradeAtShift) < 3.0)
+					if (!bBrakedSinceShift && !bExNow && !bExcusedAtShift && std::fabs(Pilot.TargetSpeed - TargetAtShift) < 1.0 && std::fabs(O2.GradePct - GradeAtShift) < 3.0)
 					{
 						++Res.SteadyReversals;
 						if (Trace) std::printf("      STEADY REVERSAL t %.1f s %.0f gear %d -> %d after %.1f s, v %.2f target %.2f grade %.1f rpm %.0f thr %.2f steer %.2f\n", R.Time - TStart, Pilot.Progress, PrevGear, O2.Gear, R.Time - LastShiftT, O2.SpeedMs, Pilot.TargetSpeed, O2.GradePct, O2.EngineRpm, R.In.Throttle, R.In.Steer);
 					}
 				}
-				LastDir = Dir; LastShiftT = R.Time; TargetAtShift = Pilot.TargetSpeed; GradeAtShift = O2.GradePct; bBrakedSinceShift = false;
+				LastDir = Dir; LastShiftT = R.Time; TargetAtShift = Pilot.TargetSpeed; GradeAtShift = O2.GradePct; bBrakedSinceShift = false; bExcusedAtShift = bExNow;
 			}
 			bBrakedSinceShift |= R.In.Brake > 0.05;
 			PrevGear = O2.Gear;
@@ -364,7 +371,11 @@ namespace HtsVeh
 			Res.MaxLateral = std::max(Res.MaxLateral, Pilot.Lateral);
 			SumV += std::fabs(O2.SpeedMs); ++Ticks;
 			Res.Distance += (R.B.Origin - Last).Size(); Last = R.B.Origin;
-			const int Ev = Res.Mon.Tick(R.Dt, R.Time - TStart, Az, O2.GroundedWheels, R.Veh->NumWheels(), Rad2Deg(Rl), Rad2Deg(Pt) - GradeDeg, O2.SpeedMs, Pilot.TargetSpeed,
+			bool bExcused = false;
+			for (const std::pair<double, double>& Z : O.ExcusedS) bExcused |= Pilot.Progress >= Z.first && Pilot.Progress <= Z.second;
+			bExcused |= R.Time < ExcuseUntil;          // the first 2 s after a put-back: the truck is set down 0.25 m above the road (the harness's own landing)
+			if (bExcused) Res.ExcusedSeconds += R.Dt;
+			const int Ev = (bExcused ? Res.Excused : Res.Mon).Tick(R.Dt, R.Time - TStart, Az, O2.GroundedWheels, R.Veh->NumWheels(), Rad2Deg(Rl), Rad2Deg(Pt) - GradeDeg, O2.SpeedMs, Pilot.TargetSpeed,
 				Pilot.Lateral, Pilot.Progress, R.B.Origin.X, R.B.Origin.Y, O2.BrakeEffectiveness, O2.BrakeTempMax, R.In.Brake);
 			Res.MaxBrakeTemp = std::max(Res.MaxBrakeTemp, O2.BrakeTempMax);
 			Res.MinBrakeEff = std::min(Res.MinBrakeEff, O2.BrakeEffectiveness);
@@ -385,7 +396,7 @@ namespace HtsVeh
 				R.B.V = V3(); R.B.W = V3();
 				R.UpdateCom();
 				R.Veh->OnTeleport();
-				PrevVz = 0.0; Last = R.B.Origin; Res.Mon.Reseed();
+				PrevVz = 0.0; Last = R.B.Origin; Res.Mon.Reseed(); Res.Excused.Reseed(); ExcuseUntil = R.Time + 2.0;
 				Res.TeleportS.push_back(Pilot.Progress);
 				++Res.Teleports;
 			}
