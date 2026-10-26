@@ -22,3 +22,4 @@ Genre and scope (the brief left this blank): a **single-player** realistic truck
 - [ ] Save system with checksum, versioning, rolling backup and tests (corrupt, truncated, future-version, edited-money files).
 - [ ] Shipping config packaged on a clean machine; no PDBs in the depot; log level reduced.
 - [ ] Decide on the Steamworks DRM wrapper and code signing.
+- [ ] **Everything by default (producer, 2026-10-26): "tools are for testing or sharing; by default the game has all of it".** Clean-machine run of the packaged game with NO editor, no editor tools, no console commands and no argument files: it must start into the game flow and have traffic (auto-start), weather and time of day, audio, the full vehicle list from the catalogue, the UI and the story data. Editor tools only produce assets and data that are committed to the project; no runtime path may depend on running a tool.
