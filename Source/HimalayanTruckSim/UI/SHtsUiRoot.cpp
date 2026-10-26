@@ -43,7 +43,7 @@ void SHtsScreenBase::Tick(const FGeometry& AllottedGeometry, const double InCurr
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	// a screen fades in over a fifth of a second (not with "reduce screen motion")
-	if (ShownFor < 0.25f)
+	if (ShownFor < 0.25f && InDeltaTime > 0.f)   // a tick without time (an offscreen picture) leaves the screen as it is
 	{
 		ShownFor += InDeltaTime;
 		const UHtsUiSubsystem* Ui = Host.Get();

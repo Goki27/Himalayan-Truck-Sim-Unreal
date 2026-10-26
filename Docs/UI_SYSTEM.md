@@ -44,6 +44,15 @@ State words: **built** = written, compiled, flow and texts tested; **pictures** 
 
 Look (D-UI6): painted-lorry palette (marigold, saffron, signal red, deep teal on warm near-black and cream), truck-art band at the top and bottom, Teko for headings, Rajdhani for the interface, Noto Sans Devanagari behind both. Everything comes from `HtsUiStyle`; no colour or font is written into a widget. Input: every control is a focusable widget (keyboard, mouse, gamepad), the key hints follow the last device used, Esc / B go back.
 
+## 2a. The main menu (2026-10-27)
+
+The menu is a live shot of the game map: the camera flies about 8 m above a real road ahead of one of the three start areas (random at each start), looking down the road with a slight sway, at 11 m/s of game time (about 40 km/h of the map), through about 700 m of road (30 to 65 seconds); at the end of a pass a black curtain closes and opens again at the start, so the loop never jumps. Reduced screen motion makes the picture nearly still. The panel on the left melts into the world; the screens fade in over a fifth of a second (not with reduced motion).
+
+* Path data: `Data/Ui/menu_paths.json`, cut from the road graph by `Tests\UiCore\run_tests.bat --filter Debug_BuildMenuPaths --set build_menu_paths=1` (the road graph itself is 185 MB and never read by the game). Plain C++: `UI/Core/HtsUiFlyPath.*` (smooth path, look-ahead window that never looks at the camera's own feet, curtain), 9 tests including a hairpin (no turn faster than 12 degrees in a tenth of a second) and every refused input (empty, NaN, repeats, too short).
+* Engine side: `UHtsUiSubsystem::SpawnMenuCamera` / the tick; `SHtsUiRoot::SetCurtain`. Without the data file the old slow drift is used.
+* Start: boot goes straight to the main menu: Continue (when a career exists), New career, Load career, Settings, Credits and licences, Quit; keyboard, mouse and gamepad; English and Hindi (`-HtsLang=hi` in a recorded run).
+* In the main menu the road ahead of the area must be loaded to be seen: World Partition streams around the camera; the curtain hides the first seconds.
+
 ## 3. Data (tables, not code)
 
 | File | What |
