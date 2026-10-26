@@ -205,4 +205,90 @@ namespace HtsVeh
 		const double A = 2.0 * 3.14159265358979323846 * T / Views::CinePeriodS;
 		return Vec3{ -Views::CineRadiusM * std::cos(A), Views::CineRadiusM * std::sin(A), Views::CineHeightM - Views::CineTarget.Z + Views::CineHeightAmpM * std::sin(A) };
 	}
+
+	// ---------------------------------------------------------------- the camera guard: never in the ground, never through a wall
+	// The chase camera hangs behind the truck at a fixed height in the heading frame (the arm does not pitch with the road), so on a descent of 20-27 % the road behind is 3.5-4.3 m higher than the
+	// truck and the camera ends up under it; the same in a sag, for the cinematic orbit and the roadside camera beside a cut slope. The pawn traces the ground under the final camera position and sweeps
+	// a sphere from the view's pivot to the camera; this is what it does with the numbers. Tests/VehicleCore/Test_CameraGround.cpp.
+	namespace CamGuard
+	{
+		constexpr double ClearChaseM = 0.6, ClearBumperM = 0.4, ClearCockpitM = 0.3;      // the camera stays this far over the ground
+		constexpr double MaxLiftM = 8.0;                 // a bridge deck or a tree top hit by the trace never throws the camera further than this
+		constexpr double SweepRadiusM = 0.25;            // the sphere of the wall sweep
+		constexpr double SweepMarginM = 0.3;             // the camera stops this far before a wall
+		constexpr double MinArmLenM = 2.5;               // the arm is never pulled in closer than this (it would sit in the truck)
+		constexpr double FallOmega = 5.0;                // 1 / s: a lift that is no longer needed goes critically damped, 99 % in about 1.5 s, 0.08 of it left after 1 s
+	}
+
+	/** How far to raise the camera (m, >= 0): the ground under it plus the clearance, minus where it is. Nothing is changed when the ground is unknown or any number is not finite. */
+	inline double FloorLift(double CamZ, double GroundZ, bool bGroundKnown, double ClearanceM)
+	{
+		if (!bGroundKnown || !std::isfinite(CamZ) || !std::isfinite(GroundZ) || !std::isfinite(ClearanceM)) return 0.0;
+		const double L = GroundZ + (ClearanceM > 0.0 ? ClearanceM : 0.0) - CamZ;
+		return L <= 0.0 ? 0.0 : (L > CamGuard::MaxLiftM ? CamGuard::MaxLiftM : L);
+	}
+
+	/** The clearance over the ground of a view: the eye in the cab a little, the low bumper camera 0.4 m, every outside camera 0.6 m (also a bad index). */
+	inline double ClearanceForView(int View) { return View == 1 ? CamGuard::ClearCockpitM : (View == 4 ? CamGuard::ClearBumperM : CamGuard::ClearChaseM); }
+
+	/** The views that sweep for walls: all but the cockpit and the bumper camera, which sit in or at the body. */
+	inline bool ViewSweeps(int View) { return View != 1 && View != 4; }
+
+	/** How far to pull the camera in (m, >= 0) when a sweep from the pivot hit something HitDistM along an arm of FullLenM: stop a margin before it, never closer than the minimum length.
+	 *  A hit that is not a usable distance (not finite, zero or negative = the sweep started inside geometry) pulls nothing. */
+	inline double PullInNeeded(bool bHit, double HitDistM, double FullLenM, double MarginM = CamGuard::SweepMarginM, double MinLenM = CamGuard::MinArmLenM)
+	{
+		if (!bHit || !std::isfinite(HitDistM) || !std::isfinite(FullLenM) || !(HitDistM > 0.0) || !(FullLenM > MinLenM)) return 0.0;
+		const double Allowed = std::fmax(HitDistM - MarginM, MinLenM);
+		const double Need = FullLenM - Allowed;
+		return Need > 0.0 ? Need : 0.0;
+	}
+
+	/** The camera pulled PullInM along the line to its pivot (never closer than 0.4 m to it). */
+	inline Vec3 PullPosition(const Vec3& Pivot, const Vec3& Cam3, double PullInM)
+	{
+		if (!std::isfinite(PullInM) || PullInM <= 0.0) return Cam3;
+		const Vec3 D{ Cam3.X - Pivot.X, Cam3.Y - Pivot.Y, Cam3.Z - Pivot.Z };
+		const double Len = std::sqrt(D.X * D.X + D.Y * D.Y + D.Z * D.Z);
+		if (!(Len > 1e-6) || !std::isfinite(Len)) return Cam3;
+		const double Keep = Len < 0.4 ? Len : 0.4;
+		const double NewLen = std::fmax(Len - PullInM, Keep);
+		const double F = NewLen / Len;
+		return Vec3{ Pivot.X + D.X * F, Pivot.Y + D.Y * F, Pivot.Z + D.Z * F };
+	}
+
+	/** A needed lift (or pull-in) that rises at once, so the camera is never under the floor, and falls slowly: a critically damped follower, exact for any frame time. */
+	class HoldFollower
+	{
+	public:
+		explicit HoldFollower(double MaxValue = CamGuard::MaxLiftM) : Max(std::isfinite(MaxValue) && MaxValue > 0.0 ? MaxValue : CamGuard::MaxLiftM) {}
+		double Update(double Raw, double Dt)
+		{
+			if (!std::isfinite(Raw) || Raw < 0.0) Raw = 0.0;
+			if (Raw > Max) Raw = Max;
+			if (!std::isfinite(Dt) || Dt < 0.0) Dt = 0.0;
+			if (Dt > 0.25) Dt = 0.25;
+			if (Raw >= X) { X = Raw; V = 0.0; return X; }                         // the floor is above the camera: it goes up to the floor in this frame
+			const double W = CamGuard::FallOmega;
+			const double A = X - Raw, B = V + W * A, E = std::exp(-W * Dt);
+			X = Raw + (A + B * Dt) * E;
+			V = (B - W * (A + B * Dt)) * E;
+			if (X < Raw) { X = Raw; V = 0.0; }
+			return X;
+		}
+		void Reset() { X = 0.0; V = 0.0; }
+		double Value() const { return X; }
+	private:
+		double Max = CamGuard::MaxLiftM, X = 0.0, V = 0.0;
+	};
+
+	/** The smoothed lift of one camera over the frames: Lifted() gives the metres to add to the camera's height. */
+	class CameraFloorState
+	{
+	public:
+		double Lifted(double CamZ, double GroundZ, bool bGroundKnown, int View, double Dt) { return Follow.Update(FloorLift(CamZ, GroundZ, bGroundKnown, ClearanceForView(View)), Dt); }
+		void Reset() { Follow.Reset(); }
+	private:
+		HoldFollower Follow;
+	};
 }

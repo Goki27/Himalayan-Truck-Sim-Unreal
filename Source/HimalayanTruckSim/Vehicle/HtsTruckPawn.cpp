@@ -33,7 +33,6 @@
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
-#include "Vehicle/HtsExhaustSmoke.h"
 #include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "World/HtsCareerGameMode.h"
@@ -129,7 +128,6 @@ AHtsTruckPawn::AHtsTruckPawn()
 	CockpitCam->FieldOfView = 80.f;
 	CockpitCam->SetAutoActivate(false);
 	AutoPossessPlayer = EAutoReceiveInput::Disabled;
-	Smoke = CreateDefaultSubobject<UHtsExhaustSmoke>(TEXT("Smoke"));
 	Audio = CreateDefaultSubobject<UHtsVehicleAudio>(TEXT("Audio"));
 	Smoke = CreateDefaultSubobject<UHtsExhaustSmoke>(TEXT("Smoke"));
 
@@ -141,6 +139,7 @@ void AHtsTruckPawn::BeginPlay()
 {
 	Super::BeginPlay();
 	BuildControlKeys();
+	CamTraceParams = FCollisionQueryParams(SCENE_QUERY_STAT(HtsCamGuard), false, this);
 
 	// the arguments file (hands-free test drive, vehicle choice)
 	const FString ArgFile = FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json");
@@ -204,16 +203,12 @@ void AHtsTruckPawn::BeginPlay()
 				CamShots.StableSort([](const FCamShot& A, const FCamShot& B) { return A.T < B.T; });
 			}
 			double StartSpeedArg = 0.0;
-			double SmokeArg = 0.0;
-			if (Root->TryGetNumberField(TEXT("smoke_warm"), SmokeArg)) SmokeWarmArg = static_cast<float>(SmokeArg);                  // coolant C at the start (the engine of a shot is warm: 85)
-			const TArray<TSharedPtr<FJsonValue>>* SmokeAir = nullptr;
-			if (Root->TryGetArrayField(TEXT("smoke_air"), SmokeAir) && SmokeAir->Num() >= 2) SmokeAirArg = FVector((*SmokeAir)[0]->AsNumber(), (*SmokeAir)[1]->AsNumber(), 0.0);   // [temperature C, humidity 0..1]
 			if (Root->TryGetNumberField(TEXT("start_speed"), StartSpeedArg)) StartSpeedMs = static_cast<float>(FMath::Clamp(StartSpeedArg, 0.0, 40.0));        // m/s along the heading, a hit test at 60 km/h = 16.7
-			const TArray<TSharedPtr<FJsonValue>>* ObsRows = nullptr;
 			double SmokeArg = 0.0;
 			if (Root->TryGetNumberField(TEXT("smoke_warm"), SmokeArg)) SmokeWarmArg = static_cast<float>(SmokeArg);                  // coolant C at the start (the engine of a shot is warm: 85)
 			const TArray<TSharedPtr<FJsonValue>>* SmokeAir = nullptr;
 			if (Root->TryGetArrayField(TEXT("smoke_air"), SmokeAir) && SmokeAir->Num() >= 2) SmokeAirArg = FVector((*SmokeAir)[0]->AsNumber(), (*SmokeAir)[1]->AsNumber(), 0.0);   // [temperature C, humidity 0..1]
+			const TArray<TSharedPtr<FJsonValue>>* ObsRows = nullptr;
 			if (Root->TryGetArrayField(TEXT("obstacles"), ObsRows))
 			{
 				for (const TSharedPtr<FJsonValue>& R : *ObsRows)
@@ -396,20 +391,11 @@ void AHtsTruckPawn::SetupSim()
 		BI->SetMaxDepenetrationVelocity(150.f);
 		// the centre of mass where the spec has it (the welded boxes would put it somewhere between them)
 		const FVector Current = GetActorTransform().InverseTransformPosition(BI->GetCOMPosition());
-	if (Smoke)
-	{
-		Smoke->Setup(LoadedDef ? LoadedDef->VehicleId : FName(TEXT("heavy_kraz250")), S, SwayRoot, FVector(0.f, 0.f, -SwayPivotZ));
-#if !UE_BUILD_SHIPPING
-		if (SmokeWarmArg >= 0.f) Smoke->SetEngineTemperature(SmokeWarmArg);
-		if (FMath::IsFinite(SmokeAirArg.X)) Smoke->DebugAmbient(static_cast<float>(SmokeAirArg.X), static_cast<float>(SmokeAirArg.Y), Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f);
-#endif
-	}
 		BI->COMNudge += (Cog * 100.0 - Current);
 		BI->UpdateMassProperties();
 	}
 
 	if (Audio) Audio->Setup(S);
-	Sim->SetIgnoredActors({ this });
 	if (Smoke)
 	{
 		Smoke->Setup(LoadedDef ? LoadedDef->VehicleId : FName(TEXT("heavy_kraz250")), S, SwayRoot, FVector(0.f, 0.f, -SwayPivotZ));
@@ -418,6 +404,7 @@ void AHtsTruckPawn::SetupSim()
 		if (FMath::IsFinite(SmokeAirArg.X)) Smoke->DebugAmbient(static_cast<float>(SmokeAirArg.X), static_cast<float>(SmokeAirArg.Y), Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f);
 #endif
 	}
+	Sim->SetIgnoredActors({ this });
 	Sim->SetMassLayout(MassKg, Cog);
 	{ HtsVeh::WindParams WP; WP.Seed = static_cast<uint32_t>(WindSeed); WP.RegionScale = WindRegionScale; WP.PrevailingToDeg = WindToDeg; WindModel = HtsVeh::WindField(WP); }       // the wind model of this truck (used when bWindModel)
 	if (BI) Sim->SetProxy(BI->GetPhysicsActor());
@@ -541,7 +528,8 @@ bool AHtsTruckPawn::ComputeViewPose(int32 View, FVector& OutLoc, FQuat& OutRot, 
 void AHtsTruckPawn::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
 	Super::CalcCamera(DeltaTime, OutResult);                      // the post process and the aspect settings of the active camera
-	if (GFrameCounter != LastCalcFrame)
+	const bool bNewFrame = GFrameCounter != LastCalcFrame;
+	if (bNewFrame)
 	{
 		LastCalcFrame = GFrameCounter;
 		if (ViewAge >= 0.f) ViewAge += DeltaTime;
@@ -557,12 +545,81 @@ void AHtsTruckPawn::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 		Rot = FQuat::Slerp(BlendFromRot, Rot, W);
 		Fov = FMath::Lerp(BlendFromFov, Fov, W);
 	}
+	GuardCamera(Loc, DeltaTime, bNewFrame);                      // after the blend: every view, one place
 	bHaveCamPose = true;
 	LastCamLoc = Loc; LastCamRot = Rot; LastCamFov = Fov;
 	OutResult.Location = Loc;
 	OutResult.Rotation = Rot.Rotator();
 	OutResult.FOV = Fov;
 }
+
+void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Arm) return;
+	namespace CG = HtsVeh::CamGuard;
+	if (Trailer.Get() != CamIgnoredTrailer.Get())
+	{
+		CamTraceParams.ClearIgnoredActors();
+		CamTraceParams.AddIgnoredActor(this);
+		if (Trailer) CamTraceParams.AddIgnoredActor(Trailer);
+		CamIgnoredTrailer = Trailer;
+	}
+	// 1. the wall sweep: a sphere from the pivot of the view (the arm's pivot in the chase and orbit views, the middle of the truck in the roadside and cinematic views) to the camera. A cut slope, a parapet or a
+	//    tunnel wall pulls the camera in along that line; the cockpit and the bumper camera sit in or at the body and are exempt.
+	const bool bArm = ViewIndex == 2 || ViewIndex == 3 || ViewIndex == 6;
+	const FVector Pivot = bArm ? Arm->GetComponentLocation() : GetActorLocation() + FVector(0.0, 0.0, 160.0);
+	if (bNewFrame)
+	{
+		double RawPullM = 0.0;
+		if (HtsVeh::ViewSweeps(ViewIndex))
+		{
+			FHitResult Hit;
+			const bool bHit = World->SweepSingleByChannel(Hit, Pivot, Loc, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(static_cast<float>(CG::SweepRadiusM * 100.0)), CamTraceParams);
+			RawPullM = HtsVeh::PullInNeeded(bHit && !Hit.bStartPenetrating, Hit.Distance * 0.01, FVector::Dist(Pivot, Loc) * 0.01);
+		}
+		CamPullShownM = static_cast<float>(CamPullHold.Update(RawPullM, Dt));
+	}
+	if (CamPullShownM > 0.001f)
+	{
+		const HtsVeh::Vec3 P = HtsVeh::PullPosition(HtsVeh::Vec3{ Pivot.X * 0.01, Pivot.Y * 0.01, Pivot.Z * 0.01 }, HtsVeh::Vec3{ Loc.X * 0.01, Loc.Y * 0.01, Loc.Z * 0.01 }, CamPullShownM);
+		Loc = FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0);
+	}
+	// 2. the ground under the final camera: a line from just above the camera down (the true ground, also under a bridge); when that finds nothing or something far below (the camera is inside the
+	//    ground) a second line from 6 m above the camera, accepted only when it is no higher than a 35 % climb over the truck.
+	if (bNewFrame)
+	{
+		bool bKnown = false;
+		double GroundZm = 0.0;
+		FHitResult H;
+		if (World->LineTraceSingleByChannel(H, FVector(Loc.X, Loc.Y, Loc.Z + 100.0), FVector(Loc.X, Loc.Y, Loc.Z - 100000.0), ECC_Visibility, CamTraceParams)) { GroundZm = H.ImpactPoint.Z * 0.01; bKnown = true; }
+		if (!bKnown || GroundZm < Loc.Z * 0.01 - 4.0)
+		{
+			FHitResult H2;
+			if (World->LineTraceSingleByChannel(H2, FVector(Loc.X, Loc.Y, Loc.Z + 600.0), FVector(Loc.X, Loc.Y, Loc.Z - 100000.0), ECC_Visibility, CamTraceParams))
+			{
+				const double Z2 = H2.ImpactPoint.Z * 0.01;
+				if (Z2 <= GetActorLocation().Z * 0.01 + 7.5 && (!bKnown || Z2 > GroundZm)) { GroundZm = Z2; bKnown = true; }
+			}
+		}
+		CamLiftShownM = static_cast<float>(CamFloorHold.Lifted(Loc.Z * 0.01, GroundZm, bKnown, ViewIndex, Dt));
+		CamLiftMaxM = FMath::Max(CamLiftMaxM, CamLiftShownM);
+		CamPullMaxM = FMath::Max(CamPullMaxM, CamPullShownM);
+#if !UE_BUILD_SHIPPING
+		if (CamLiftMaxM > CamLiftLogged + 0.25f) { CamLiftLogged = CamLiftMaxM; LogCamGround(TEXT("CAMGROUND")); }
+#endif
+	}
+	Loc.Z += CamLiftShownM * 100.f;
+}
+
+#if !UE_BUILD_SHIPPING
+void AHtsTruckPawn::LogCamGround(const TCHAR* Tag)
+{
+	const FString Line = FString::Printf(TEXT("%s clamp max %.2f m (now %.2f m) pull-in max %.2f m (now %.2f m) view %d"), Tag, CamLiftMaxM, CamLiftShownM, CamPullMaxM, CamPullShownM, ViewIndex);
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s"), *Line);
+	if (!LogFile.IsEmpty()) FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+#endif
 
 void AHtsTruckPawn::ResetUpright()
 {
@@ -602,6 +659,7 @@ void AHtsTruckPawn::BuildControlKeys()
 		if (B.Key1) ActionKeys[I].Add(FKey(FName(B.Key1)));
 		if (B.Key2) ActionKeys[I].Add(FKey(FName(B.Key2)));
 		if (B.Pad) ActionPad[I] = FKey(FName(B.Pad));
+		ActionPadCtx[I] = B.PadContext;
 	}
 }
 
@@ -616,7 +674,6 @@ bool AHtsTruckPawn::ActionPressed(const APlayerController* PC, HtsVeh::Action A)
 {
 	const int32 I = static_cast<int32>(A);
 	for (const FKey& K : ActionKeys[I]) if (PC->WasInputKeyJustPressed(K)) return true;
-		ActionPadCtx[I] = B.PadContext;
 	return ActionPad[I].IsValid() && HtsVeh::PadContextLive(ActionPadCtx[I], Input.bAutomatic) && PC->WasInputKeyJustPressed(ActionPad[I]);
 }
 
@@ -849,6 +906,9 @@ void AHtsTruckPawn::TakeShot(const TCHAR* Tag)
 	++ShotsTaken;
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("HighResShot 1920x1080"));
 	LogTest(Tag);
+#if !UE_BUILD_SHIPPING
+	LogCamGround(TEXT("CAMGROUND shot"));
+#endif
 }
 
 void AHtsTruckPawn::RunTestScript(float Dt)
@@ -1265,6 +1325,7 @@ void AHtsTruckPawn::Tick(float Dt)
 	UpdateFeel(Dt);
 	const double TAudio = FPlatformTime::Seconds();
 	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Input.bIgnition, Input.bStarter, Input.bAutomatic, Dt, bCockpitView);
+	if (Smoke) Smoke->Update(LastOutput, Input.Throttle, Input.bIgnition, Input.bStarter, Input.AltitudeM, Dt);
 	// what the truck costs per frame (written to the log every 10 s of play: HtsTruck perf ...)
 	const double TEnd = FPlatformTime::Seconds();
 	PerfFeelMs += (static_cast<float>((TAudio - TFeel) * 1000.0) - PerfFeelMs) * 0.05f;
@@ -1277,5 +1338,3 @@ void AHtsTruckPawn::Tick(float Dt)
 			LastOutput.StepMs, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f), LastOutput.StepMs * FMath::Max(1.f, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f) / 60.f), PerfFeelMs, PerfAudioMs);
 	}
 }
-	if (Smoke) Smoke->Update(LastOutput, Input.Throttle, Input.bIgnition, Input.bStarter, Input.AltitudeM, Dt);
-	if (Smoke) Smoke->Update(LastOutput, Input.Throttle, Input.bIgnition, Input.bStarter, Input.AltitudeM, Dt);

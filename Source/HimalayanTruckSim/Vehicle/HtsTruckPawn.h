@@ -15,6 +15,7 @@
 #include "Vehicle/Core/HtsVehSignals.h"
 #include "Vehicle/Core/HtsVehAlerts.h"
 #include "Vehicle/Core/HtsVehView.h"
+#include "CollisionQueryParams.h"
 #include "Vehicle/Core/HtsVehWind.h"
 #include "HtsTruckPawn.generated.h"
 
@@ -27,9 +28,8 @@ class UCameraComponent;
 class UHtsVehicleSpec;
 class UHtsVehicleDef;
 class UHtsVehicleAudio;
+class UHtsExhaustSmoke;
 
-class UHtsExhaustSmoke;
-class UHtsExhaustSmoke;
 /** A warning of the cab the audio side may sound (HtsVeh::Air::BuzzerEvent while the air is low): the event name and whether it starts or stops. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHtsDriverAlertSignature, FName, EventName, bool, bOn);
 
@@ -135,10 +135,6 @@ public:
 	TObjectPtr<UHtsExhaustSmoke> Smoke;
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
-	/** The exhaust smoke (Docs/DRIVING.md "Exhaust smoke"): the smoke core + the Niagara system at the vehicle's pipe. */
-	UPROPERTY(VisibleAnywhere, Category = "Smoke")
-	TObjectPtr<UHtsExhaustSmoke> Smoke;
-
 	TObjectPtr<USpringArmComponent> Arm;
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
@@ -196,15 +192,13 @@ private:
 	static constexpr float SwayPitchGain = 0.8f;               // degrees per m/s2 of longitudinal acceleration
 	static constexpr float SwayLimit = 4.f;                    // degrees
 	FVector SwayAcc = FVector::ZeroVector;
-	float SmokeWarmArg = -1.f;                 // drive arguments "smoke_warm": coolant C the engine starts at (below 0: cold, the air's temperature)
-	FVector SmokeAirArg = FVector(NAN, 0, 0);  // "smoke_air": [temperature C, humidity 0..1] of the air for the smoke (X NaN: the world state)
 	float SwayRoll = 0.f, SwayRollV = 0.f, SwayPitch = 0.f, SwayPitchV = 0.f;
 	HtsVeh::SteeringFeel SteerFeel;                            // the keys and the stick to the steering input (Core/HtsVehFeel.h, tested)
 	float SteerLagged = 0.f;
 	float PerfFeelMs = 0.f, PerfAudioMs = 0.f, PerfLogT = 0.f;
-	bool bEyeInit = false;
 	float SmokeWarmArg = -1.f;                 // drive arguments "smoke_warm": coolant C the engine starts at (below 0: cold, the air's temperature)
 	FVector SmokeAirArg = FVector(NAN, 0, 0);  // "smoke_air": [temperature C, humidity 0..1] of the air for the smoke (X NaN: the world state)
+	bool bEyeInit = false;
 	FVector EyeRest = FVector::ZeroVector;
 	bool bSteerWheelOk = false;
 	FVector SteerPivot = FVector::ZeroVector, SteerAxis = FVector::ForwardVector;
@@ -238,6 +232,15 @@ private:
 	int32 ViewIndex = HtsVeh::DefaultView;
 	float ViewAge = -1.f, ViewBlendT = 99.f, CineT = 0.f;
 	bool bHaveCamPose = false;
+	void GuardCamera(FVector& Loc, float Dt, bool bNewFrame);   // the camera never in the ground or through a wall: one wall sweep + one ground trace a frame, smoothed (HtsVeh::CamGuard, Core/HtsVehView.h)
+	HtsVeh::HoldFollower CamPullHold{ 30.0 };
+	HtsVeh::CameraFloorState CamFloorHold;
+	FCollisionQueryParams CamTraceParams;
+	TWeakObjectPtr<AHtsTruckPawn> CamIgnoredTrailer;             // the trailer is ignored by the camera traces like the truck
+	float CamPullShownM = 0.f, CamLiftShownM = 0.f, CamLiftMaxM = 0.f, CamPullMaxM = 0.f, CamLiftLogged = 0.f;
+#if !UE_BUILD_SHIPPING
+	void LogCamGround(const TCHAR* Tag);                        // "CAMGROUND clamp max X m" into the test log
+#endif
 	FVector LastCamLoc = FVector::ZeroVector, BlendFromLoc = FVector::ZeroVector;
 	FQuat LastCamRot = FQuat::Identity, BlendFromRot = FQuat::Identity;
 	float LastCamFov = 72.f, BlendFromFov = 72.f;
@@ -251,6 +254,7 @@ private:
 	static constexpr int32 NumActions = static_cast<int32>(HtsVeh::Action::Count);
 	TArray<FKey> ActionKeys[NumActions];
 	FKey ActionPad[NumActions];
+	const char* ActionPadCtx[NumActions] = {};                  // the gearbox context of a pad key ("auto" / "manual" / nullptr), from the control table
 	float ChasePitchDeg = static_cast<float>(HtsVeh::Chase::PitchDeg);      // the chase arm points this far down
 	float LookYaw = 0.f, LookPitch = 0.f, LookIdle = 99.f, LookBackBlend = 0.f;   // free look: degrees, seconds since the last look input, 0..1 while the look-back key is held
 	bool bPaused = false;
@@ -258,7 +262,6 @@ private:
 	bool bInputModeSet = false;
 	int32 DrivelineMode = -1;                  // the arguments file's "driveline": "legacy" = 0, "slip" = 1, absent = what the spec says
 	bool bLockAid = true;                      // locks the differentials while a driven wheel spins at crawl speed with the pedal down
-	const char* ActionPadCtx[NumActions] = {};                  // the gearbox context of a pad key ("auto" / "manual" / nullptr), from the control table
 	HtsVeh::LockAid LockAidState;              // the core's lock aid rule
 	HtsVeh::Autopilot Pilot;                   // the route driver of the core (the same one the offline lane drive-through uses)
 	bool bCockpitView = false;
