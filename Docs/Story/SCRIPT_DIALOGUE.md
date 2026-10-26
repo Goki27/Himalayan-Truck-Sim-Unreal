@@ -60,7 +60,7 @@ Part 4 of the writing package in `Docs/Story/`. **Generated from `Data/Story/dia
 | `OP.015` | hima | `story.intro.shot` id=S04 | - | जी, आमा। | Yes, Aama. | 1 s | once; ⚑ आमा |
 | `OP.016` | aama | `story.intro.shot` id=S04 | - | पहुँचकर फ़ोन करना। | Call when you reach. | 1.5 s | once |
 | `OP.017` | pooja | `story.intro.shot` id=S04 | - | भैया, जल्दी आना! | Bhaiya, come back soon! | 1.3 s | once; optional |
-| `OP.020` | bhuwan | `story.intro.shot` id=S05a | - | हल्द्वानी, काठगोदाम, भवाली! चलो, चलो! | Haldwani, Kathgodam, Bhowali! Come on, come on! | 3.1 s | once |
+| `OP.020` | bhuwan | `story.intro.shot` id=S05a | - | कैंची, भवाली, काठगोदाम, हल्द्वानी! चलो, चलो! | Kainchi, Bhowali, Kathgodam, Haldwani! Come on, come on! | 3.7 s | once |
 | `OP.021` | bhuwan | `story.intro.shot` id=S05a | - | दाज्यू, खिड़की वाली सीट ले लो। नज़ारा मुफ़्त है। | Dajyu, take the window seat. The view is free. | 4 s | once; ⚑ दाज्यू |
 | `OP.030` | dev | `story.intro.shot` id=S05b | - | अल्मोड़ा: बाज़ार में हॉर्न धीरे। बच्चे और गायें। | Almora: soft horn in the bazaar. Children and cows. | 4 s | once |
 | `OP.031` | dev | `story.intro.shot` id=S05c | - | खैरना: पुल के बाद चढ़ाई। गियर पहले से नीचे। | Khairna: the climb starts after the bridge. Shift down before it. | 3.6 s | once |
@@ -448,14 +448,14 @@ Part 4 of the writing package in `Docs/Story/`. **Generated from `Data/Story/dia
 
 | ID | Speaker | Trigger | Conditions | Hindi (text_hi) | English subtitle (text_en) | Length | Notes |
 |---|---|---|---|---|---|---|---|
-| `M17B.001` | joshi | `job.accepted` id=M17B | - | सहकारी भंडार का आख़िरी जाड़े का माल बाक़ी है: चावल और कंबल, चौदह टन। वही सड़क। आपकी गाड़ी, आपका फ़ैसला। | The cooperative's last winter stock is pending: rice and blankets, 14 tonnes. The same road. Your truck, your call. | 8.6 s | once; story |
-| `M17B.002` | aama | `job.started` id=M17B | - | वही मोड़ आएगा, बेटा। रुककर, धीरे। मैंने यहाँ दिया जला रखा है। | That same bend will come, son. Slow and steady. I've kept a lamp lit here. | 5.1 s | once; story |
+| `M17B.001` | joshi | `job.accepted` id=M17B | - | सहकारी भंडार का जाड़े का आख़िरी माल बाक़ी है: चावल और कंबल, चौदह टन। वही सड़क। आपकी गाड़ी, आपका फ़ैसला। | The cooperative's last winter stock is pending: rice and blankets, 14 tonnes. The same road. Your truck, your call. | 8.6 s | once; story |
+| `M17B.002` | aama | `job.started` id=M17B | - | वही मोड़ आएगा, बेटा। सँभलकर, धीरे-धीरे। मैंने यहाँ दिया जला रखा है। | That same bend will come, son. Slow and steady. I've kept a lamp lit here. | 5.6 s | once; story |
 | `M17B.003` | hira | `place.entered` id=kainchi_dhaba | mission:M17B:active | आज तू भोर में ही आ गया। चाय पी, फिर आगे। | You're here at first light today. Tea first, then on. | 3.3 s | once; story |
 | `HC.M17B.001` | hint | `road.hairpin.ahead` distance_m=200 | mission:M17B:active | दो-पीपल मोड़ आगे: धीरे, गियर, हॉर्न | Do-Peepal Mod ahead: slow, gear, horn | 2.9 s | once; hint |
 | `M17B.010` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | आ गया, बेटा। | You've come, son. | 1 s | once; story |
 | `M17B.011` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | गाड़ी धीरे चलाई तूने। मैंने देखा। | You drove slowly. I saw. | 2.8 s | once; story |
 | `M17B.012` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | जो मैं नहीं मान पाया, तूने माना। यही मेरी कमाई है। | What I could not follow, you followed. That is my earning. | 4.2 s | once; story |
-| `M17B.013` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | मैं तुझसे बहुत प्यार करता हूँ, हिमा। | I love you very much, Hima. | 3 s | once; must show (not skipped by the first skip key); story |
+| `M17B.013` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | तुझसे बहुत प्यार है, हिमा। | I love you very much, Hima. | 2.2 s | once; must show (not skipped by the first skip key); story |
 | `M17B.014` | hima | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | मैं भी, बाबा। | Me too, Baba. | 1.1 s | once; story; optional |
 | `M17B.015` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | आगे तेरी सड़क है। चल, मैं चाय पीकर आता हूँ। | The road ahead is yours. Go; I'll come after the tea. | 3.6 s | once; story |
 | `M17B.016` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:26-200 | धीरे, बेटा... धीरे। | Slowly, son... slowly. | 1.6 s | once; story |
@@ -550,7 +550,7 @@ They arrive by time of day, weather, progress and festival. Cooldowns keep a mes
 | `PL.aama.042` | aama | `job.delivered` id=any | stat:deliveries>=5 | आज तेरी पसंद की दाल बनाई है। जल्दी घर आ। | I made your favourite dal today. Come home soon. | 3.3 s | variant of "am.progress"; cooldown 3600 s |
 | `PL.aama.050` | aama | `loan.paid.50` | - | आधा हो गया। बाबा देखते होंगे। | Half is done. Baba must be watching. | 2.4 s | once; story |
 | `PL.aama.051` | aama | `loan.paid.75` | - | एक चौथाई बचा है। बस थोड़ा और, बेटा। | A quarter is left. Just a little more, son. | 2.9 s | once; story |
-| `PL.aama.060` | aama | `calendar.date` mmdd=0716 | - | आज हरेला है। मैंने हरेला उगाया है। घर आएगा तो तेरे सिर पर रखूँगी। | It's Harela today. I've grown the Harela. When you come home I'll place it on your head. | 5.4 s | ✔ harela; ⚑ हरेला; ◐ head_custom |
+| `PL.aama.060` | aama | `calendar.date` mmdd=0716 | - | आज हरेला है। मैंने तेरे नाम का हरेला काटकर रखा है। आएगा तो सिर पर रखूँगी। | It's Harela today. I've cut a bunch in your name. When you come I'll place it on your head. | 6.1 s | ✔ harela; ⚑ हरेला; ◐ head_custom |
 | `PL.aama.061` | aama | `calendar.date` mmdd=0314 | - | आज फूलदेई है। बच्चे फूल रख गए। तेरे लिए भी थोड़े रखे हैं। | It's Phool Dei today. The children left flowers. I've kept some for you too. | 4.8 s | ✔ phool_dei |
 | `PL.aama.062` | aama | `calendar.date` mmdd=0114 | - | घुघुते बनाए हैं। कौवों को खिलाए और तेरे लिए भी रखे हैं। | I made the ghughutia. Fed the crows, and kept some for you. | 4.6 s | ✔ ghughutia; ⚑ घुघुते |
 | `PL.pooja.001` | pooja | `job.delivered` id=any | stat:deliveries>=8 | भैया, फ़ोन उठाओ! मुझे गणित समझ नहीं आ रहा। | Bhaiya, pick up! I can't understand my maths. | 3.5 s | variant of "pj.msg"; cooldown 7200 s; optional |
