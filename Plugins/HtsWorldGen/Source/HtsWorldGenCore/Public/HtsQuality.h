@@ -39,8 +39,22 @@ struct HTSWORLDGENCORE_API FHtsQualityReport
 	static bool ReadJson(const FString& File, FHtsQualityReport& Out, FString& OutError);
 };
 
+/** A place a playtest found broken (a stop, a fall, a block in the lane): every whole-map run counts the defects within R of it, so a fixed site reads clean and one that breaks again shows up. */
+struct HTSWORLDGENCORE_API FHtsSite
+{
+	FString Name;
+	double X = 0.0, Y = 0.0, R = 15.0;   // game metres
+	FString Note;
+};
+
 namespace HtsQuality
 {
+	/** Reads {"sites": [{"name", "x", "y", "r" (default 15), "note"}]}; false with the reason for bad json, a missing name, a coordinate that is not a finite number or a radius outside (0, 500] m. */
+	HTSWORLDGENCORE_API bool ParseSites(const FString& Json, TArray<FHtsSite>& Out, FString& OutError);
+
+	/** One line per site: its name and place, then the defects of the register within its radius by kind ("clean" when there are none). */
+	HTSWORLDGENCORE_API TArray<FString> SiteReport(const FHtsQualityReport& Q, const TArray<FHtsSite>& Sites);
+
 	/** Why a road is not on the ground at the measured spots (buried / floating): another road over it, a dead end beyond a drop, a natural slope the fill face cannot follow. */
 	HTSWORLDGENCORE_API void ExplainGround(const FHtsRoadNetwork& Net, const FHtsHeightField& Natural, const FHtsHeightField& Carved, const TArray<FHtsGroundCheck::FSpot>& Spots, FHtsQualityReport& Out);
 

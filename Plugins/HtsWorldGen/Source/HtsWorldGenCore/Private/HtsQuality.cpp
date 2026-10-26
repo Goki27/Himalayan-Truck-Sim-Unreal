@@ -273,3 +273,44 @@ void HtsQuality::ExplainInput(const FHtsSanitizeStats& Input, FHtsQualityReport&
 	for (const FHtsInputNote& N : Input.Notes)
 		Out.Add(TEXT("input"), N.What == TEXT("dropped") ? 3 : 2, N.Pos, TEXT("input"), FString::Printf(TEXT("%s: %s"), N.Uid >= 0 ? *FString::Printf(TEXT("road %d"), N.Uid) : TEXT("junction"), *N.Reason), 0.0, N.Uid, -1, true);
 }
+
+bool HtsQuality::ParseSites(const FString& Json, TArray<FHtsSite>& Out, FString& OutError)
+{
+	Out.Reset();
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid()) { OutError = TEXT("the site list is not valid json"); return false; }
+	const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+	if (!Root->TryGetArrayField(TEXT("sites"), L)) { OutError = TEXT("the site list has no \"sites\" array"); return false; }
+	for (int32 i = 0; i < L->Num(); ++i)
+	{
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (!(*L)[i]->TryGetObject(O) || !O || !O->IsValid()) { OutError = FString::Printf(TEXT("site %d is not an object"), i); Out.Reset(); return false; }
+		FHtsSite S;
+		double X = 0.0, Y = 0.0, R = 15.0;
+		if (!(*O)->TryGetStringField(TEXT("name"), S.Name) || S.Name.TrimStartAndEnd().IsEmpty()) { OutError = FString::Printf(TEXT("site %d has no name"), i); Out.Reset(); return false; }
+		if (!(*O)->TryGetNumberField(TEXT("x"), X) || !(*O)->TryGetNumberField(TEXT("y"), Y) || !FMath::IsFinite(X) || !FMath::IsFinite(Y)) { OutError = FString::Printf(TEXT("site %s: x and y must be numbers (game metres)"), *S.Name); Out.Reset(); return false; }
+		if ((*O)->HasField(TEXT("r")) && (!(*O)->TryGetNumberField(TEXT("r"), R) || !FMath::IsFinite(R) || R <= 0.0 || R > 500.0)) { OutError = FString::Printf(TEXT("site %s: r must be a number in (0, 500] m"), *S.Name); Out.Reset(); return false; }
+		(*O)->TryGetStringField(TEXT("note"), S.Note);
+		S.X = X; S.Y = Y; S.R = R;
+		Out.Add(MoveTemp(S));
+	}
+	return true;
+}
+
+TArray<FString> HtsQuality::SiteReport(const FHtsQualityReport& Q, const TArray<FHtsSite>& Sites)
+{
+	TArray<FString> Lines;
+	for (const FHtsSite& S : Sites)
+	{
+		TMap<FString, int32> ByKind;
+		for (const FHtsDefect& D : Q.Defects)
+		{
+			if (FVector2d::DistSquared(FVector2d(D.At.X, D.At.Y), FVector2d(S.X, S.Y)) <= S.R * S.R) ByKind.FindOrAdd(D.Kind)++;
+		}
+		ByKind.KeySort([](const FString& A, const FString& B) { return A < B; });
+		FString Found;
+		for (const TPair<FString, int32>& KV : ByKind) Found += FString::Printf(TEXT("%s%s %d"), Found.IsEmpty() ? TEXT("") : TEXT(", "), *KV.Key, KV.Value);
+		Lines.Add(FString::Printf(TEXT("SITE %s (%.1f, %.1f, %.0f m): %s%s"), *S.Name, S.X, S.Y, S.R, Found.IsEmpty() ? TEXT("clean") : *Found, S.Note.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -- %s"), *S.Note)));
+	}
+	return Lines;
+}

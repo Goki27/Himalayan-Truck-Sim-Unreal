@@ -4,6 +4,7 @@
 #include "HtsDrivability.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
+#include "HtsQuality.h"
 
 /**
  * Roads that lead nowhere (producer, 2026-10-22: "many roads go till the end and then they go nowhere"). A road may end in a place of the map (a destination) or at the border of the landscape; a free end
@@ -465,6 +466,42 @@ HTS_SCENARIO(drivability_wheel_off_pad)
 		C.Expect(St.WheelHoles == 0, FString::Printf(TEXT("%s: none on the whole pad (wheel holes %d)"), *S.Name, St.WheelHoles));
 		FHtsDrivability::Run(G, *Cut, nullptr, TArray<FVector3d>(), O, Issues, St, nullptr);
 		C.Expect(St.WheelHoles >= 3, FString::Printf(TEXT("%s: without a landscape the cut corner is a hole (wheel holes %d)"), *S.Name, St.WheelHoles));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(quality_regression_sites)
+{
+	// the places the playtests found broken are regression sites: every whole-map run counts the defects within each site's radius by kind (a fixed site reads "clean", one that breaks again shows up).
+	// The site list is input from a person: bad json, a missing name, coordinates that are not numbers and absurd radii are refused with the reason.
+	FScenario Sc(TEXT("quality_regression_sites"));
+	Sc.bTransforms = false;
+	AddRoad(Sc, 1, 2, 6.0, Line(FVector2d(-150, 0), FVector2d(150, 0)));
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("N06"), TEXT("N21") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		FHtsQualityReport Q;
+		Q.Add(TEXT("wheel_off_pad"), 2, FVector3d(100, 100, 0), TEXT("test"), TEXT("a"));
+		Q.Add(TEXT("wheel_off_pad"), 2, FVector3d(104, 100, 0), TEXT("test"), TEXT("b"));
+		Q.Add(TEXT("lane_twist_junction"), 2, FVector3d(100, 108, 0), TEXT("test"), TEXT("c"));
+		Q.Add(TEXT("gore_pit"), 2, FVector3d(100, 140, 0), TEXT("test"), TEXT("outside the radius"));
+		TArray<FHtsSite> Sites;
+		FString Err;
+		const bool bOk = HtsQuality::ParseSites(TEXT("{\"sites\": [{\"name\": \"stuck_a\", \"x\": 100, \"y\": 100, \"r\": 15, \"note\": \"wheels down the pad edge\"}, {\"name\": \"fixed_b\", \"x\": -500, \"y\": 0}]}"), Sites, Err);
+		C.Expect(bOk && Sites.Num() == 2 && Sites[1].R == 15.0, FString::Printf(TEXT("%s: two sites read, the radius defaults to 15 m (%s)"), *S.Name, *Err));
+		const TArray<FString> Lines = HtsQuality::SiteReport(Q, Sites);
+		C.Expect(Lines.Num() == 2 && Lines[0].Contains(TEXT("stuck_a")) && Lines[0].Contains(TEXT("wheel_off_pad 2")) && Lines[0].Contains(TEXT("lane_twist_junction 1")) && !Lines[0].Contains(TEXT("gore_pit")),
+			FString::Printf(TEXT("%s: the defects within the radius are counted by kind (%s)"), *S.Name, Lines.Num() ? *Lines[0] : TEXT("no line")));
+		C.Expect(Lines.Num() == 2 && Lines[1].Contains(TEXT("fixed_b")) && Lines[1].Contains(TEXT("clean")), FString::Printf(TEXT("%s: a site without defects reads clean (%s)"), *S.Name, Lines.Num() > 1 ? *Lines[1] : TEXT("no line")));
+		const TCHAR* Bad[] = {
+			TEXT("not json"), TEXT("{\"sites\": 3}"), TEXT("{\"sites\": [{\"x\": 1, \"y\": 2}]}"), TEXT("{\"sites\": [{\"name\": \"\", \"x\": 1, \"y\": 2}]}"),
+			TEXT("{\"sites\": [{\"name\": \"a\", \"x\": \"far\", \"y\": 2}]}"), TEXT("{\"sites\": [{\"name\": \"a\", \"x\": 1}]}"), TEXT("{\"sites\": [{\"name\": \"a\", \"x\": 1, \"y\": 2, \"r\": 0}]}"),
+			TEXT("{\"sites\": [{\"name\": \"a\", \"x\": 1, \"y\": 2, \"r\": 5000}]}"), TEXT("{\"sites\": [{\"name\": \"a\", \"x\": 1e400, \"y\": 2}]}"), TEXT("{\"sites\": [7]}") };
+		int32 Refused = 0;
+		for (const TCHAR* B : Bad) { TArray<FHtsSite> X; FString E; if (!HtsQuality::ParseSites(B, X, E) && !E.IsEmpty()) ++Refused; }
+		C.Expect(Refused == UE_ARRAY_COUNT(Bad), FString::Printf(TEXT("%s: every broken site list is refused with a reason (%d of %d)"), *S.Name, Refused, static_cast<int32>(UE_ARRAY_COUNT(Bad))));
+		TArray<FHtsSite> Empty;
+		C.Expect(HtsQuality::SiteReport(Q, Empty).Num() == 0, FString::Printf(TEXT("%s: no sites, no lines"), *S.Name));
 	};
 	return Sc;
 }

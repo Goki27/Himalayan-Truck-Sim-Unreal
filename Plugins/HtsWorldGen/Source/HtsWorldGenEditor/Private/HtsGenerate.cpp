@@ -130,6 +130,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	FParse::Value(*Params, TEXT("RestoreSteepDetour="), O.Mesher.Restore.SteepDetourM);
 	{ FString Sk; if (FParse::Value(*Params, TEXT("Skeleton="), Sk) && !Sk.IsEmpty()) O.SkeletonFile = FPaths::ConvertRelativePathToFull(Sk); }
 	{ FString Mr; if (FParse::Value(*Params, TEXT("MustReach="), Mr) && !Mr.IsEmpty()) O.MustReachFile = FPaths::ConvertRelativePathToFull(Mr); }
+	{ FString Si; if (FParse::Value(*Params, TEXT("Sites="), Si) && !Si.IsEmpty()) O.SitesFile = FPaths::ConvertRelativePathToFull(Si); }
 	if (FParse::Value(*Params, TEXT("Lat0="), O.Geo.Lat0) | FParse::Value(*Params, TEXT("Lon0="), O.Geo.Lon0)) O.Geo.Update();            // the centre of the map where the project settings do not hold the region (a build copy)
 	O.Mesher.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
 	O.Mesher.bTrueArmAngle = !FParse::Param(*Params, TEXT("OldArmAngle"));
@@ -638,6 +639,17 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		TArray<FString> Lines;
 		Q.Summary().ParseIntoArrayLines(Lines);
 		for (const FString& L : Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("%s"), *L);
+		// the regression sites of the playtests: the defects within each of them (a fixed site reads clean)
+		const FString SitesFile = !Opt.SitesFile.IsEmpty() ? Opt.SitesFile : (Opt.PlacesFile.IsEmpty() || Opt.NetworkIn ? FString() : FPaths::GetPath(Opt.PlacesFile) / TEXT("regression_sites.json"));
+		FString SitesText, SitesErr;
+		TArray<FHtsSite> Sites;
+		if (!SitesFile.IsEmpty() && FFileHelper::LoadFileToString(SitesText, *SitesFile))
+		{
+			if (!HtsQuality::ParseSites(SitesText, Sites, SitesErr)) UE_LOG(LogHtsWorldGen, Warning, TEXT("generate: regression sites not read (%s): %s"), *SitesFile, *SitesErr);
+			const TArray<FString> SiteLines = HtsQuality::SiteReport(Q, Sites);
+			for (const FString& L : SiteLines) UE_LOG(LogHtsWorldGen, Log, TEXT("%s"), *L);
+			if (!Opt.QualityFile.IsEmpty() && SiteLines.Num() > 0) FFileHelper::SaveStringToFile(FString::Join(SiteLines, TEXT("\n")) + TEXT("\n"), *FPaths::ChangeExtension(Opt.QualityFile, TEXT("sites.txt")));
+		}
 	}
 	if (Opt.bKeepGround) Out.Carved = MakeUnique<FHtsHeightField>(MoveTemp(Ground));
 	Stage(TEXT("Done"), 1.0);

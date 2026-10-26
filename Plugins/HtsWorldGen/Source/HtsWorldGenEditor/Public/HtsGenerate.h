@@ -39,6 +39,7 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	double WindowX = 0.0, WindowY = 0.0, WindowHalfM = 0.0;   // -Window=x,y,half: only the roads inside this square window (game metres) are generated: a lab run of seconds for one site (junctions in the window and the roads of their arms are kept); 0: the whole network
 	FString SkeletonFile;            // the numbered-road skeleton (-Skeleton=; default: kumaon_roads_numbered.json in the inputs folder): the main roads the data step cut out are taken back from it (off: -NoRestore)
 	FString MustReachFile;           // the places a driver must reach (-MustReach=; default: must_reach.json beside the places file): acceptance test N30; [{name, lat, lon, role}]
+	FString SitesFile;               // the regression sites of the playtests (-Sites=; default: regression_sites.json beside the places file): the defects within each site, written to the log and to <quality>.sites.txt
 	bool bLostEnds = true;           // late link pass over the free ends that lead nowhere, then removal of the short roads that still do (off: -NoLostEnds)
 	FString FurnitureOut;            // folder for the roadside furniture cells (-FurnitureOut=); empty: no furniture is built
 	FHtsDriveOptions Drive;           // the drivability audit (needs -RoadGraph): a truck drives every lane and every junction path of the final mesh, what stands in the way is taken out (-NoDrive)

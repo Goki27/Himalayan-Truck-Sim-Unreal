@@ -1,0 +1,17 @@
+{"note": "Places the playtests found broken (game metres, r = radius in m). Every whole-map run prints the defects of its register within each site (log lines SITE, <quality>.sites.txt); -Task=SiteReport scores an older run. Add a site for every new stop, fall or block.",
+"sites": [
+{"name": "r1_stuck1_junction1012", "x": 1242.3, "y": 3836.9, "r": 15, "note": "2026-10-26 round 1: the inner lane of the bend through junction 1012 ran 2 m past the pad edge, left wheels 0.5 m down (fixed by the paved turning paths, N45)"},
+{"name": "r1_stuck2_traction", "x": 1053.6, "y": 3638.1, "r": 15, "note": "round 1: wheelspin at full lock on 12 %, road intact (driving)"},
+{"name": "r1_shot82_boulder", "x": 1282.2, "y": 3975.4, "r": 10, "note": "round 1: a slab hung 7 m over a 2.4 slope (rocks: placement fixed, not in this register)"},
+{"name": "r2_nainital_ramp_j738", "x": 766.5, "y": 3461.2, "r": 15, "note": "round 2: stuck on -28 %; NH 270747 drops 13.6 m in 50 m between two switchback nodes; the hairpin path of node 738 leaves the pad"},
+{"name": "r2_switchback_j241", "x": 774.4, "y": 3490.2, "r": 15, "note": "round 2: jolt 103 m/s2 at pitch -25 deg on -43 %; the hairpin path loops out of the pad (N45) with a 11-17 % twist (N42)"},
+{"name": "r2_fork_breastwall", "x": 881.8, "y": 3475.0, "r": 15, "note": "round 2: stop in gear 5 at 0 km/h (driving); the 'block' is the end of a 2.7 m breast wall beside the road, not on it"},
+{"name": "r2_hairpin_fork_gore", "x": 886.4, "y": 3418.5, "r": 15, "note": "round 2: 3.1 m off the lane at full lock on a 5.4 m bend, front wheels over the edge toward a 1.8 m deep bare fork wedge (N26), touching the road cell"},
+{"name": "r2_hairpin_nh109e", "x": 953.2, "y": 3443.2, "r": 15, "note": "round 2: stuck at a bend of 1.8-4 m radius on NH 109E (N12, N43); a 6x4 truck cannot turn it"},
+{"name": "r2_rescue_rollover", "x": 942.9, "y": 3434.7, "r": 15, "note": "round 2: rolled to -84 deg right after the stuck rescue put the truck on the upper leg of that hairpin (rescue placement)"},
+{"name": "r2_fall_report", "x": 873.9, "y": 3461.7, "r": 15, "note": "round 2: fall (no wheel on the ground for 1.5 s) as reported"},
+{"name": "r2_bhowali_pad", "x": 1080.4, "y": 3064.9, "r": 20, "note": "round 2 (reported as 1085.4 / 3263.2; the leg log puts the stop here, t 40): stop touching the road cell at junction (1083, 3062) where two NH carriageways run 2 m apart side by side (generator links 270902 / 275436 beside the data road): the pale expanse of t35"},
+{"name": "r2_bhowali_rescue_fall", "x": 1063.1, "y": 3054.3, "r": 15, "note": "round 2: airborne, roll and fall right after the stuck rescue (rescue placement)"},
+{"name": "nainital_switchback_882", "x": 882.5, "y": 3495.9, "r": 15, "note": "N45 2.1 m on the hero route (switchback node): not yet driven"},
+{"name": "nainital_switchback_929", "x": 929.3, "y": 3555.7, "r": 15, "note": "N45 0.9 m on the hero route (switchback node): not yet driven"}
+]}

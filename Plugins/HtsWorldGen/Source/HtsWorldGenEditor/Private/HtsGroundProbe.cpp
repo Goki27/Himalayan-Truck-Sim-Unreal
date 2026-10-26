@@ -3,6 +3,7 @@
 #include "HtsGeoRef.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
+#include "HtsQuality.h"
 #include "HtsRoadGraph.h"
 #include "HtsWorldGenCore.h"
 #include "Misc/Parse.h"
@@ -141,4 +142,21 @@ namespace
 	}
 
 	FHtsCommandRegistrar GGroundProbe(TEXT("GroundProbe"), &GroundProbeMain);
+
+	/** -Task=SiteReport -Quality=<quality.json of a run> -Sites=<regression_sites.json>: the defects of that run within every regression site (what a whole-map run prints itself). */
+	int32 SiteReportMain(const FString& Params)
+	{
+		FString QualityFile, SitesFile, Text, Error;
+		FParse::Value(*Params, TEXT("Quality="), QualityFile);
+		FParse::Value(*Params, TEXT("Sites="), SitesFile);
+		FHtsQualityReport Q;
+		TArray<FHtsSite> Sites;
+		if (QualityFile.IsEmpty() || SitesFile.IsEmpty()) { UE_LOG(LogHtsWorldGen, Error, TEXT("SiteReport needs -Quality= and -Sites=")); return 2; }
+		if (!FHtsQualityReport::ReadJson(QualityFile, Q, Error)) { UE_LOG(LogHtsWorldGen, Error, TEXT("%s: %s"), *QualityFile, *Error); return 3; }
+		if (!FFileHelper::LoadFileToString(Text, *SitesFile) || !HtsQuality::ParseSites(Text, Sites, Error)) { UE_LOG(LogHtsWorldGen, Error, TEXT("%s: %s"), *SitesFile, Error.IsEmpty() ? TEXT("cannot read") : *Error); return 3; }
+		for (const FString& L : HtsQuality::SiteReport(Q, Sites)) UE_LOG(LogHtsWorldGen, Display, TEXT("%s"), *L);
+		return 0;
+	}
+
+	FHtsCommandRegistrar GSiteReport(TEXT("SiteReport"), &SiteReportMain);
 }
