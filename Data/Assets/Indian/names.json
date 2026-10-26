@@ -26,6 +26,8 @@
  "modelled:bus-city":                        {"name": "Bus_City_A",        "cat": "Vehicles",  "size": ["L", 10.5]},
  "modelled:minibus":                         {"name": "Van_Traveller_A",   "cat": "Vehicles",  "size": ["L", 5.7]},
  "modelled:tempo":                           {"name": "Truck_Tempo_A",     "cat": "Vehicles",  "size": ["L", 3.8]},
+ "modelled:bike-commuter":                   {"name": "Bike_Commuter_A",   "cat": "Vehicles",  "size": ["L", 1.95]},
+ "modelled:scooter":                         {"name": "Scooter_A",         "cat": "Vehicles",  "size": ["L", 1.85]},
  "autorikshaw-indian-tuk-tuk":               {"name": "AutoRickshaw_A",    "cat": "Vehicles",  "size": ["L", 2.63]},
  "house-by-sawan":                           {"name": "House_Village_A",   "cat": "Buildings", "size": ["H", 6.0]},
  "indian_house.glb":                         {"name": "House_Village_B",   "cat": "Buildings", "size": ["H", 6.5]},

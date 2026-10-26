@@ -1,0 +1,66 @@
+{
+ "name": "Bike_Commuter_A",
+ "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
+ "notes": [
+  "modelled from boxes and profiles to the real class size; no maker name, no plate text",
+  "scaled by 1.0123 to the real length"
+ ],
+ "lods": true,
+ "glass_materials": [
+  "Glass_Visor"
+ ],
+ "textures": 10,
+ "materials": 15,
+ "size_m": [
+  1.95,
+  0.79,
+  1.327
+ ],
+ "tris": {
+  "Body": [
+   16784,
+   6642,
+   1992
+  ],
+  "total_lod0": 32228
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_F",
+   "hub": [
+    0.6479,
+    -0.0,
+    0.3138
+   ],
+   "radius": 0.3138,
+   "width": 0.096,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 18.2,
+   "tris": [
+    8156,
+    900,
+    368
+   ]
+  },
+  {
+   "mesh": "Tyre_R",
+   "hub": [
+    -0.6378,
+    -0.0,
+    0.3138
+   ],
+   "radius": 0.3138,
+   "width": 0.111,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 19.7,
+   "tris": [
+    7288,
+    900,
+    326
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 5.6
+}

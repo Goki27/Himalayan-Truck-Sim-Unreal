@@ -3,98 +3,98 @@
  "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
  "notes": [
   "modelled from boxes and profiles to the real class size; no maker name, no plate text",
-  "scaled by 0.9793 to the real length"
+  "scaled by 0.9549 to the real length"
  ],
  "lods": true,
  "glass_materials": [
   "Glass_Cab"
  ],
- "textures": 1,
- "materials": 19,
+ "textures": 15,
+ "materials": 22,
  "size_m": [
   9.0,
-  2.781,
-  3.33
+  2.731,
+  3.293
  ],
  "tris": {
   "Body": [
-   2676,
-   1044,
-   312
+   46124,
+   9975,
+   2991
   ],
-  "total_lod0": 4980
+  "total_lod0": 100044
  },
  "art_yaw": 0.0,
  "wheels": [
   {
    "mesh": "Tyre_FL",
    "hub": [
-    2.6442,
-    -0.9597,
-    0.5092
+    2.5782,
+    -0.9358,
+    0.4966
    ],
-   "radius": 0.5092,
-   "width": 0.284,
+   "radius": 0.4966,
+   "width": 0.277,
    "runout_mm": 0.0,
-   "ring_spread_mm": 25.5,
+   "ring_spread_mm": 33.2,
    "tris": [
-    384,
-    192,
-    192
+    9060,
+    900,
+    368
    ]
   },
   {
    "mesh": "Tyre_FR",
    "hub": [
-    2.6442,
-    0.9597,
-    0.5092
+    2.5782,
+    0.9358,
+    0.4966
    ],
-   "radius": 0.5092,
-   "width": 0.284,
+   "radius": 0.4966,
+   "width": 0.277,
    "runout_mm": 0.0,
-   "ring_spread_mm": 25.5,
+   "ring_spread_mm": 33.2,
    "tris": [
-    384,
-    192,
-    192
+    9060,
+    900,
+    368
    ]
   },
   {
    "mesh": "Tyre_RL",
    "hub": [
-    -2.6442,
-    -0.8618,
-    0.5092
+    -2.5782,
+    -0.8403,
+    0.4966
    ],
-   "radius": 0.5092,
-   "width": 0.617,
+   "radius": 0.4966,
+   "width": 0.602,
    "runout_mm": 0.0,
-   "ring_spread_mm": 25.5,
+   "ring_spread_mm": 33.2,
    "tris": [
-    768,
-    384,
-    250
+    17900,
+    900,
+    767
    ]
   },
   {
    "mesh": "Tyre_RR",
    "hub": [
-    -2.6442,
-    0.8618,
-    0.5092
+    -2.5782,
+    0.8403,
+    0.4966
    ],
-   "radius": 0.5092,
-   "width": 0.617,
+   "radius": 0.4966,
+   "width": 0.602,
    "runout_mm": 0.0,
-   "ring_spread_mm": 25.5,
+   "ring_spread_mm": 33.2,
    "tris": [
-    768,
-    384,
-    250
+    17900,
+    900,
+    767
    ]
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 0.3
+ "seconds": 11.6
 }

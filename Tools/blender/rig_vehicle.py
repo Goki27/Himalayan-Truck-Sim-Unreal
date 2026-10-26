@@ -88,6 +88,7 @@ CARS.update({
                                   ('truck_plastic', (0.1, 0.1, 0.11)), ('Ml_FreightContainer_01a', (0.55, 0.12, 0.1)), ('Ml_FreightContainer_01b', (0.12, 0.22, 0.4))]),
     'Truck_Lorry_Open_A': dict(model=True, length=9.0, wheels=4), 'Truck_Lorry_Box_A': dict(model=True, length=9.0, wheels=4), 'Bus_City_A': dict(model=True, length=10.5, wheels=4),
     'Van_Traveller_A': dict(model=True, length=5.7, wheels=4), 'Truck_Tempo_A': dict(model=True, length=3.8, wheels=4),
+    'Bike_Commuter_A': dict(model=True, length=1.95, wheels=2), 'Scooter_A': dict(model=True, length=1.85, wheels=2),
     'Truck_Goods_A': dict(prerig=True, src=UNITY + 'GoodsTruck/GoodsTruck_rig.fbx', length=8.0, wheels=4, nose='-Y', texmap=[('trafficCars', (0.2, 0.36, 0.62))]),
 })
 LOD_SRC_MAX = 25000

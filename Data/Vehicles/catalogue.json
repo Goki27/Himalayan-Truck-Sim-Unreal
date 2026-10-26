@@ -97,12 +97,12 @@
    "spec": {
     "DisplayName": "Yak 6x4 Flatbed",
     "bHasEngine": true,
-    "KerbTonnes": 12.7,
-    "MaxCargoTonnes": 14.5,
+    "KerbTonnes": 11.2,
+    "MaxCargoTonnes": 12.8,
     "CogHeightEmpty": 1.25,
     "CogHeightLoaded": 1.65,
-    "CogXEmpty": -0.167,
-    "CogXLoaded": -1.064,
+    "CogXEmpty": 0.205,
+    "CogXLoaded": -0.845,
     "BodyBoxCentre": [
      -1.796,
      -0.0,
@@ -132,7 +132,7 @@
       "bSteered": true,
       "bDriven": false,
       "bParkingBrake": false,
-      "MaxSteerDeg": 36.0,
+      "MaxSteerDeg": 30.7,
       "Travel": 0.22,
       "DampingBump": 0.25,
       "DampingRebound": 0.4,
@@ -168,39 +168,43 @@
      }
     ],
     "TyreGrip": 0.8,
-    "RollingResistance": 0.009,
-    "DragArea": 7.2,
-    "PeakTorqueNm": 1570.0,
-    "Horsepower": 400.0,
-    "bTurbo": true,
+    "RollingResistance": 0.012,
+    "DragArea": 6.0,
+    "PeakTorqueNm": 883.0,
+    "Horsepower": 240.0,
+    "bTurbo": false,
     "IdleRpm": 600.0,
-    "PeakTorqueRpm": 1300.0,
-    "RatedRpm": 1900.0,
-    "RedlineRpm": 2200.0,
+    "PeakTorqueRpm": 1250.0,
+    "RatedRpm": 2100.0,
+    "RedlineRpm": 2275.0,
     "GearRatios": [
-     11.2,
-     7.9,
-     5.6,
-     4.0,
+     5.26,
      2.9,
-     2.05,
-     1.45,
+     1.52,
      1.0,
-     0.75
+     0.66
     ],
-    "ReverseRatio": 11.0,
-    "FinalDrive": 5.11,
-    "DrivetrainEfficiency": 0.87,
+    "ReverseRatio": 5.48,
+    "FinalDrive": 8.21,
+    "TransferHigh": 1.23,
+    "TransferLow": 2.28,
+    "DrivetrainEfficiency": 0.85,
     "ShiftTime": 0.6,
-    "UpshiftRpm": 1850.0,
-    "UpshiftRpmLight": 1450.0,
-    "DownshiftRpm": 1000.0,
+    "UpshiftRpm": 1950.0,
+    "UpshiftRpmLight": 1500.0,
+    "DownshiftRpm": 1100.0,
     "ClutchEngageRpm": 850.0,
     "StartGear": 1,
-    "GovernorKmh": 85.0,
-    "MaxBrakeDecelG": 0.4,
-    "BrakeApplyTime": 0.5,
-    "ExhaustBrakeTorqueFraction": 0.7,
+    "GovernorKmh": 75.0,
+    "MaxBrakeDecelG": 0.52,
+    "BrakeApplyTime": 0.45,
+    "ExhaustBrakeTorqueFraction": 0.36,
+    "EngineBrakeLevels": 1,
+    "BrakeLoadSensing": 0.0,
+    "EngineInertia": 3.8,
+    "AltitudeFullPowerM": 0.0,
+    "AltitudePowerLossPerKm": 0.1,
+    "FrictionTorqueFraction": 0.3,
     "bABS": false,
     "LoadSensitivity": 0.043,
     "_unity": {
@@ -319,12 +323,12 @@
    "spec": {
     "DisplayName": "Yak 6x4 Tipper",
     "bHasEngine": true,
-    "KerbTonnes": 12.9,
-    "MaxCargoTonnes": 11.5,
+    "KerbTonnes": 10.85,
+    "MaxCargoTonnes": 12.5,
     "CogHeightEmpty": 1.25,
-    "CogHeightLoaded": 1.7,
+    "CogHeightLoaded": 1.759,
     "CogXEmpty": 0.263,
-    "CogXLoaded": -0.379,
+    "CogXLoaded": -0.674,
     "BodyBoxCentre": [
      -1.383,
      -0.0,
@@ -354,7 +358,7 @@
       "bSteered": true,
       "bDriven": false,
       "bParkingBrake": false,
-      "MaxSteerDeg": 36.0,
+      "MaxSteerDeg": 30.7,
       "Travel": 0.22,
       "DampingBump": 0.25,
       "DampingRebound": 0.4,
@@ -390,39 +394,43 @@
      }
     ],
     "TyreGrip": 0.8,
-    "RollingResistance": 0.009,
-    "DragArea": 7.2,
-    "PeakTorqueNm": 1570.0,
-    "Horsepower": 400.0,
-    "bTurbo": true,
+    "RollingResistance": 0.012,
+    "DragArea": 6.0,
+    "PeakTorqueNm": 883.0,
+    "Horsepower": 240.0,
+    "bTurbo": false,
     "IdleRpm": 600.0,
-    "PeakTorqueRpm": 1300.0,
-    "RatedRpm": 1900.0,
-    "RedlineRpm": 2200.0,
+    "PeakTorqueRpm": 1250.0,
+    "RatedRpm": 2100.0,
+    "RedlineRpm": 2275.0,
     "GearRatios": [
-     11.2,
-     7.9,
-     5.6,
-     4.0,
+     5.26,
      2.9,
-     2.05,
-     1.45,
+     1.52,
      1.0,
-     0.75
+     0.66
     ],
-    "ReverseRatio": 11.0,
-    "FinalDrive": 5.11,
-    "DrivetrainEfficiency": 0.87,
+    "ReverseRatio": 5.48,
+    "FinalDrive": 8.21,
+    "TransferHigh": 1.23,
+    "TransferLow": 2.28,
+    "DrivetrainEfficiency": 0.85,
     "ShiftTime": 0.6,
-    "UpshiftRpm": 1850.0,
-    "UpshiftRpmLight": 1450.0,
-    "DownshiftRpm": 1000.0,
+    "UpshiftRpm": 1950.0,
+    "UpshiftRpmLight": 1500.0,
+    "DownshiftRpm": 1100.0,
     "ClutchEngageRpm": 850.0,
     "StartGear": 1,
-    "GovernorKmh": 85.0,
-    "MaxBrakeDecelG": 0.4,
-    "BrakeApplyTime": 0.5,
-    "ExhaustBrakeTorqueFraction": 0.7,
+    "GovernorKmh": 60.0,
+    "MaxBrakeDecelG": 0.52,
+    "BrakeApplyTime": 0.45,
+    "ExhaustBrakeTorqueFraction": 0.36,
+    "EngineBrakeLevels": 1,
+    "BrakeLoadSensing": 0.0,
+    "EngineInertia": 3.8,
+    "AltitudeFullPowerM": 0.0,
+    "AltitudePowerLossPerKm": 0.1,
+    "FrictionTorqueFraction": 0.3,
     "bABS": false,
     "LoadSensitivity": 0.043,
     "_unity": {
@@ -542,11 +550,11 @@
     "DisplayName": "Yak 6x4 Water Tanker",
     "bHasEngine": true,
     "KerbTonnes": 12.9,
-    "MaxCargoTonnes": 11.5,
+    "MaxCargoTonnes": 11.1,
     "CogHeightEmpty": 1.25,
-    "CogHeightLoaded": 1.651,
+    "CogHeightLoaded": 1.65,
     "CogXEmpty": -0.224,
-    "CogXLoaded": -1.014,
+    "CogXLoaded": -0.999,
     "BodyBoxCentre": [
      -1.898,
      -0.0,
@@ -576,7 +584,7 @@
       "bSteered": true,
       "bDriven": false,
       "bParkingBrake": false,
-      "MaxSteerDeg": 36.0,
+      "MaxSteerDeg": 30.7,
       "Travel": 0.22,
       "DampingBump": 0.25,
       "DampingRebound": 0.4,
@@ -612,39 +620,43 @@
      }
     ],
     "TyreGrip": 0.8,
-    "RollingResistance": 0.009,
-    "DragArea": 7.2,
-    "PeakTorqueNm": 1570.0,
-    "Horsepower": 400.0,
-    "bTurbo": true,
+    "RollingResistance": 0.012,
+    "DragArea": 6.0,
+    "PeakTorqueNm": 883.0,
+    "Horsepower": 240.0,
+    "bTurbo": false,
     "IdleRpm": 600.0,
-    "PeakTorqueRpm": 1300.0,
-    "RatedRpm": 1900.0,
-    "RedlineRpm": 2200.0,
+    "PeakTorqueRpm": 1250.0,
+    "RatedRpm": 2100.0,
+    "RedlineRpm": 2275.0,
     "GearRatios": [
-     11.2,
-     7.9,
-     5.6,
-     4.0,
+     5.26,
      2.9,
-     2.05,
-     1.45,
+     1.52,
      1.0,
-     0.75
+     0.66
     ],
-    "ReverseRatio": 11.0,
-    "FinalDrive": 5.11,
-    "DrivetrainEfficiency": 0.87,
+    "ReverseRatio": 5.48,
+    "FinalDrive": 8.21,
+    "TransferHigh": 1.23,
+    "TransferLow": 2.28,
+    "DrivetrainEfficiency": 0.85,
     "ShiftTime": 0.6,
-    "UpshiftRpm": 1850.0,
-    "UpshiftRpmLight": 1450.0,
-    "DownshiftRpm": 1000.0,
+    "UpshiftRpm": 1950.0,
+    "UpshiftRpmLight": 1500.0,
+    "DownshiftRpm": 1100.0,
     "ClutchEngageRpm": 850.0,
     "StartGear": 1,
-    "GovernorKmh": 85.0,
-    "MaxBrakeDecelG": 0.4,
-    "BrakeApplyTime": 0.5,
-    "ExhaustBrakeTorqueFraction": 0.7,
+    "GovernorKmh": 60.0,
+    "MaxBrakeDecelG": 0.52,
+    "BrakeApplyTime": 0.45,
+    "ExhaustBrakeTorqueFraction": 0.36,
+    "EngineBrakeLevels": 1,
+    "BrakeLoadSensing": 0.0,
+    "EngineInertia": 3.8,
+    "AltitudeFullPowerM": 0.0,
+    "AltitudePowerLossPerKm": 0.1,
+    "FrictionTorqueFraction": 0.3,
     "bABS": false,
     "LoadSensitivity": 0.043,
     "_unity": {
@@ -764,11 +776,11 @@
     "DisplayName": "Yak 6x4 Cement Bulker",
     "bHasEngine": true,
     "KerbTonnes": 13.4,
-    "MaxCargoTonnes": 13.0,
+    "MaxCargoTonnes": 10.6,
     "CogHeightEmpty": 1.3,
     "CogHeightLoaded": 1.8,
     "CogXEmpty": -0.224,
-    "CogXLoaded": -1.049,
+    "CogXLoaded": -0.964,
     "BodyBoxCentre": [
      -1.796,
      -0.0,
@@ -798,7 +810,7 @@
       "bSteered": true,
       "bDriven": false,
       "bParkingBrake": false,
-      "MaxSteerDeg": 36.0,
+      "MaxSteerDeg": 30.7,
       "Travel": 0.22,
       "DampingBump": 0.25,
       "DampingRebound": 0.4,
@@ -834,39 +846,43 @@
      }
     ],
     "TyreGrip": 0.8,
-    "RollingResistance": 0.009,
-    "DragArea": 7.2,
-    "PeakTorqueNm": 1570.0,
-    "Horsepower": 400.0,
-    "bTurbo": true,
+    "RollingResistance": 0.012,
+    "DragArea": 6.0,
+    "PeakTorqueNm": 883.0,
+    "Horsepower": 240.0,
+    "bTurbo": false,
     "IdleRpm": 600.0,
-    "PeakTorqueRpm": 1300.0,
-    "RatedRpm": 1900.0,
-    "RedlineRpm": 2200.0,
+    "PeakTorqueRpm": 1250.0,
+    "RatedRpm": 2100.0,
+    "RedlineRpm": 2275.0,
     "GearRatios": [
-     11.2,
-     7.9,
-     5.6,
-     4.0,
+     5.26,
      2.9,
-     2.05,
-     1.45,
+     1.52,
      1.0,
-     0.75
+     0.66
     ],
-    "ReverseRatio": 11.0,
-    "FinalDrive": 5.11,
-    "DrivetrainEfficiency": 0.87,
+    "ReverseRatio": 5.48,
+    "FinalDrive": 8.21,
+    "TransferHigh": 1.23,
+    "TransferLow": 2.28,
+    "DrivetrainEfficiency": 0.85,
     "ShiftTime": 0.6,
-    "UpshiftRpm": 1850.0,
-    "UpshiftRpmLight": 1450.0,
-    "DownshiftRpm": 1000.0,
+    "UpshiftRpm": 1950.0,
+    "UpshiftRpmLight": 1500.0,
+    "DownshiftRpm": 1100.0,
     "ClutchEngageRpm": 850.0,
     "StartGear": 1,
-    "GovernorKmh": 85.0,
-    "MaxBrakeDecelG": 0.4,
-    "BrakeApplyTime": 0.5,
-    "ExhaustBrakeTorqueFraction": 0.7,
+    "GovernorKmh": 60.0,
+    "MaxBrakeDecelG": 0.52,
+    "BrakeApplyTime": 0.45,
+    "ExhaustBrakeTorqueFraction": 0.36,
+    "EngineBrakeLevels": 1,
+    "BrakeLoadSensing": 0.0,
+    "EngineInertia": 3.8,
+    "AltitudeFullPowerM": 0.0,
+    "AltitudePowerLossPerKm": 0.1,
+    "FrictionTorqueFraction": 0.3,
     "bABS": false,
     "LoadSensitivity": 0.043,
     "_unity": {
@@ -986,11 +1002,11 @@
     "DisplayName": "Yak 6x4 Mixer",
     "bHasEngine": true,
     "KerbTonnes": 14.0,
-    "MaxCargoTonnes": 12.5,
+    "MaxCargoTonnes": 10.0,
     "CogHeightEmpty": 1.4,
     "CogHeightLoaded": 1.9,
     "CogXEmpty": 0.263,
-    "CogXLoaded": -0.474,
+    "CogXLoaded": -0.388,
     "BodyBoxCentre": [
      -1.42,
      -0.0,
@@ -1020,7 +1036,7 @@
       "bSteered": true,
       "bDriven": false,
       "bParkingBrake": false,
-      "MaxSteerDeg": 36.0,
+      "MaxSteerDeg": 30.7,
       "Travel": 0.22,
       "DampingBump": 0.25,
       "DampingRebound": 0.4,
@@ -1056,39 +1072,43 @@
      }
     ],
     "TyreGrip": 0.8,
-    "RollingResistance": 0.009,
-    "DragArea": 7.2,
-    "PeakTorqueNm": 1570.0,
-    "Horsepower": 400.0,
-    "bTurbo": true,
+    "RollingResistance": 0.012,
+    "DragArea": 6.0,
+    "PeakTorqueNm": 883.0,
+    "Horsepower": 240.0,
+    "bTurbo": false,
     "IdleRpm": 600.0,
-    "PeakTorqueRpm": 1300.0,
-    "RatedRpm": 1900.0,
-    "RedlineRpm": 2200.0,
+    "PeakTorqueRpm": 1250.0,
+    "RatedRpm": 2100.0,
+    "RedlineRpm": 2275.0,
     "GearRatios": [
-     11.2,
-     7.9,
-     5.6,
-     4.0,
+     5.26,
      2.9,
-     2.05,
-     1.45,
+     1.52,
      1.0,
-     0.75
+     0.66
     ],
-    "ReverseRatio": 11.0,
-    "FinalDrive": 5.11,
-    "DrivetrainEfficiency": 0.87,
+    "ReverseRatio": 5.48,
+    "FinalDrive": 8.21,
+    "TransferHigh": 1.23,
+    "TransferLow": 2.28,
+    "DrivetrainEfficiency": 0.85,
     "ShiftTime": 0.6,
-    "UpshiftRpm": 1850.0,
-    "UpshiftRpmLight": 1450.0,
-    "DownshiftRpm": 1000.0,
+    "UpshiftRpm": 1950.0,
+    "UpshiftRpmLight": 1500.0,
+    "DownshiftRpm": 1100.0,
     "ClutchEngageRpm": 850.0,
     "StartGear": 1,
-    "GovernorKmh": 85.0,
-    "MaxBrakeDecelG": 0.4,
-    "BrakeApplyTime": 0.5,
-    "ExhaustBrakeTorqueFraction": 0.7,
+    "GovernorKmh": 75.0,
+    "MaxBrakeDecelG": 0.52,
+    "BrakeApplyTime": 0.45,
+    "ExhaustBrakeTorqueFraction": 0.36,
+    "EngineBrakeLevels": 1,
+    "BrakeLoadSensing": 0.0,
+    "EngineInertia": 3.8,
+    "AltitudeFullPowerM": 0.0,
+    "AltitudePowerLossPerKm": 0.1,
+    "FrictionTorqueFraction": 0.3,
     "bABS": false,
     "LoadSensitivity": 0.043,
     "_unity": {
@@ -1206,12 +1226,12 @@
    "spec": {
     "DisplayName": "Markhor V10 Tipper",
     "bHasEngine": true,
-    "KerbTonnes": 11.0,
-    "MaxCargoTonnes": 15.0,
+    "KerbTonnes": 7.57,
+    "MaxCargoTonnes": 14.5,
     "CogHeightEmpty": 1.2,
-    "CogHeightLoaded": 1.719,
+    "CogHeightLoaded": 1.791,
     "CogXEmpty": -0.397,
-    "CogXLoaded": -1.183,
+    "CogXLoaded": -1.293,
     "BodyBoxCentre": [
      -1.758,
      -0.002,
@@ -1279,15 +1299,15 @@
     "TyreGrip": 0.8,
     "RollingResistance": 0.008,
     "DragArea": 7.2,
-    "PeakTorqueNm": 1030.0,
+    "PeakTorqueNm": 809.0,
     "Horsepower": 290.0,
     "bTurbo": false,
     "IdleRpm": 650.0,
-    "PeakTorqueRpm": 1300.0,
-    "RatedRpm": 2100.0,
-    "RedlineRpm": 2500.0,
+    "PeakTorqueRpm": 1400.0,
+    "RatedRpm": 2650.0,
+    "RedlineRpm": 2800.0,
     "IdleTorqueFraction": 0.72,
-    "FrictionTorqueFraction": 0.12,
+    "FrictionTorqueFraction": 0.3,
     "RevUpTime": 1.4,
     "TurboLag": 0.8,
     "TurboOffTorque": 0.4,
@@ -1303,20 +1323,22 @@
      1.0
     ],
     "ReverseRatio": 11.7,
-    "FinalDrive": 4.3,
+    "FinalDrive": 7.9,
     "DrivetrainEfficiency": 0.88,
     "ShiftTime": 1.1,
-    "UpshiftRpm": 2000.0,
-    "UpshiftRpmLight": 1500.0,
-    "DownshiftRpm": 1050.0,
+    "UpshiftRpm": 2450.0,
+    "UpshiftRpmLight": 1900.0,
+    "DownshiftRpm": 1350.0,
     "ClutchEngageRpm": 1000.0,
     "StartGear": 2,
-    "GovernorKmh": 80.0,
-    "MaxBrakeDecelG": 0.45,
+    "GovernorKmh": 73.0,
+    "MaxBrakeDecelG": 0.52,
     "BrakeApplyTime": 0.45,
-    "EngineBrakeLevels": 3,
-    "ExhaustBrakeTorqueFraction": 0.55,
+    "EngineBrakeLevels": 1,
+    "ExhaustBrakeTorqueFraction": 0.36,
     "ParkingBrakeG": 0.3,
+    "AltitudeFullPowerM": 0.0,
+    "AltitudePowerLossPerKm": 0.1,
     "bABS": false,
     "LoadSensitivity": 0.043,
     "_unity": {
@@ -1523,8 +1545,8 @@
     "Horsepower": 475.0,
     "bTurbo": true,
     "IdleRpm": 600.0,
-    "PeakTorqueRpm": 1200.0,
-    "RatedRpm": 1800.0,
+    "PeakTorqueRpm": 1000.0,
+    "RatedRpm": 1700.0,
     "RedlineRpm": 2100.0,
     "IdleTorqueFraction": 0.72,
     "FrictionTorqueFraction": 0.12,
@@ -1561,7 +1583,7 @@
     "EngineBrakeLevels": 3,
     "ExhaustBrakeTorqueFraction": 0.75,
     "ParkingBrakeG": 0.3,
-    "bABS": false,
+    "bABS": true,
     "LoadSensitivity": 0.043,
     "_unity": {
      "brakeThermalMassKJ": "142.1",
@@ -1637,6 +1659,52 @@
    "broken": false
   },
   {
+   "id": "traffic_bike_commuter_a",
+   "folder": "Bike_Commuter_A",
+   "name": "Commuter motorbike",
+   "role": "TwoWheeler",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "two_wheeler",
+   "traffic_weight": 4.0,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Bike_Commuter_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Bike_Commuter_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Bike_Commuter_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Bike_Commuter_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_F",
+     "hub": [
+      0.6479,
+      -0.0,
+      0.3138
+     ]
+    },
+    {
+     "mesh": "Tyre_R",
+     "hub": [
+      -0.6378,
+      -0.0,
+      0.3138
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    1.95,
+    0.79,
+    1.327
+   ],
+   "tris_lod0": 32228,
+   "materials": 15,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: modelled in Blender (Tools/blender/veh_bike.py): 110 cc commuter motorcycle, tubular frame, spoked wheels, no maker name",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 1.0123 to the real length. Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
    "id": "traffic_bike_sport_a",
    "folder": "Bike_Sport_A",
    "name": "Sport motorbike",
@@ -1701,46 +1769,46 @@
     {
      "mesh": "Tyre_FL",
      "hub": [
-      2.6078,
-      -0.9349,
-      0.5117
+      2.5574,
+      -0.9168,
+      0.5018
      ]
     },
     {
      "mesh": "Tyre_FR",
      "hub": [
-      2.6078,
-      0.9349,
-      0.5117
+      2.5574,
+      0.9168,
+      0.5018
      ]
     },
     {
      "mesh": "Tyre_RL",
      "hub": [
-      -2.6078,
-      -0.866,
-      0.5117
+      -2.5574,
+      -0.8493,
+      0.5018
      ]
     },
     {
      "mesh": "Tyre_RR",
      "hub": [
-      -2.6078,
-      0.866,
-      0.5117
+      -2.5574,
+      0.8493,
+      0.5018
      ]
     }
    ],
    "parts": [],
    "size_m": [
     10.5,
-    2.952,
-    3.247
+    2.876,
+    3.184
    ],
-   "tris_lod0": 5602,
-   "materials": 20,
+   "tris_lod0": 118552,
+   "materials": 21,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: modelled in Blender (Tools/blender/model_indian_vehicles.py): Indian city / hill bus, door on the left",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9841 to the real length. Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9651 to the real length. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -2335,6 +2403,52 @@
    "broken": false
   },
   {
+   "id": "traffic_scooter_a",
+   "folder": "Scooter_A",
+   "name": "Scooter",
+   "role": "TwoWheeler",
+   "tier": 0,
+   "description": "",
+   "drivable": false,
+   "traffic_role": "two_wheeler",
+   "traffic_weight": 3.0,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Scooter_A/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Scooter_A/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Scooter_A/Body__Lv2",
+   "art_yaw": 0.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Scooter_A/",
+   "wheels": [
+    {
+     "mesh": "Tyre_F",
+     "hub": [
+      0.6285,
+      -0.0,
+      0.2252
+     ]
+    },
+    {
+     "mesh": "Tyre_R",
+     "hub": [
+      -0.6285,
+      -0.0,
+      0.2252
+     ]
+    }
+   ],
+   "parts": [],
+   "size_m": [
+    1.85,
+    0.775,
+    1.446
+   ],
+   "tris_lod0": 27696,
+   "materials": 15,
+   "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: modelled in Blender (Tools/blender/veh_bike.py): gearless step-through scooter, no maker name",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 1.0475 to the real length. Textures not checked for maker marks.",
+   "spec": null,
+   "broken": false
+  },
+  {
    "id": "traffic_truck_army_a",
    "folder": "Truck_Army_A",
    "name": "Army lorry",
@@ -2405,7 +2519,7 @@
    "description": "",
    "drivable": false,
    "traffic_role": "truck",
-   "traffic_weight": 2.0,
+   "traffic_weight": 0.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_A/Body",
    "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_A/Body__Lv1",
    "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_A/Body__Lv2",
@@ -2467,7 +2581,7 @@
    "description": "",
    "drivable": false,
    "traffic_role": "truck",
-   "traffic_weight": 1.5,
+   "traffic_weight": 0.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_B/Body",
    "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_B/Body__Lv1",
    "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Indian/Truck_Goods_B/Body__Lv2",
@@ -2555,46 +2669,46 @@
     {
      "mesh": "Tyre_FL",
      "hub": [
-      2.6442,
-      -0.9597,
-      0.5092
+      2.5782,
+      -0.9358,
+      0.4966
      ]
     },
     {
      "mesh": "Tyre_FR",
      "hub": [
-      2.6442,
-      0.9597,
-      0.5092
+      2.5782,
+      0.9358,
+      0.4966
      ]
     },
     {
      "mesh": "Tyre_RL",
      "hub": [
-      -2.6442,
-      -0.8618,
-      0.5092
+      -2.5782,
+      -0.8403,
+      0.4966
      ]
     },
     {
      "mesh": "Tyre_RR",
      "hub": [
-      -2.6442,
-      0.8618,
-      0.5092
+      -2.5782,
+      0.8403,
+      0.4966
      ]
     }
    ],
    "parts": [],
    "size_m": [
     9.0,
-    2.781,
-    3.33
+    2.731,
+    3.293
    ],
-   "tris_lod0": 4980,
-   "materials": 19,
+   "tris_lod0": 100044,
+   "materials": 22,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: modelled in Blender (Tools/blender/model_indian_vehicles.py): Indian 6-wheel box lorry",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9793 to the real length. Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9549 to the real length. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -2617,46 +2731,46 @@
     {
      "mesh": "Tyre_FL",
      "hub": [
-      2.6442,
-      -0.9597,
-      0.5092
+      2.5782,
+      -0.9358,
+      0.4966
      ]
     },
     {
      "mesh": "Tyre_FR",
      "hub": [
-      2.6442,
-      0.9597,
-      0.5092
+      2.5782,
+      0.9358,
+      0.4966
      ]
     },
     {
      "mesh": "Tyre_RL",
      "hub": [
-      -2.6442,
-      -0.8618,
-      0.5092
+      -2.5782,
+      -0.8403,
+      0.4966
      ]
     },
     {
      "mesh": "Tyre_RR",
      "hub": [
-      -2.6442,
-      0.8618,
-      0.5092
+      -2.5782,
+      0.8403,
+      0.4966
      ]
     }
    ],
    "parts": [],
    "size_m": [
     9.0,
-    2.781,
-    2.987
+    2.731,
+    3.236
    ],
-   "tris_lod0": 5112,
-   "materials": 19,
+   "tris_lod0": 104236,
+   "materials": 22,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: modelled in Blender (Tools/blender/model_indian_vehicles.py): Indian 6-wheel open-body lorry, truck-art side panels",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9793 to the real length. Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9549 to the real length. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -2757,46 +2871,46 @@
     {
      "mesh": "Tyre_FL",
      "hub": [
-      1.0101,
-      -0.6349,
-      0.279
+      0.995,
+      -0.6254,
+      0.2748
      ]
     },
     {
      "mesh": "Tyre_FR",
      "hub": [
-      1.0101,
-      0.6349,
-      0.279
+      0.995,
+      0.6254,
+      0.2748
      ]
     },
     {
      "mesh": "Tyre_RL",
      "hub": [
-      -1.0101,
-      -0.6349,
-      0.279
+      -0.995,
+      -0.6254,
+      0.2748
      ]
     },
     {
      "mesh": "Tyre_RR",
      "hub": [
-      -1.0101,
-      0.6349,
-      0.279
+      -0.995,
+      0.6254,
+      0.2748
      ]
     }
    ],
    "parts": [],
    "size_m": [
     3.8,
-    1.77,
-    1.78
+    1.611,
+    1.76
    ],
-   "tris_lod0": 3002,
-   "materials": 17,
+   "tris_lod0": 50436,
+   "materials": 18,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: modelled in Blender (Tools/blender/model_indian_vehicles.py): small cargo pickup (tempo) of the Ace class",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9620 to the real length. Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9476 to the real length. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   },
@@ -3181,46 +3295,46 @@
     {
      "mesh": "Tyre_FL",
      "hub": [
-      1.6077,
-      -0.799,
-      0.341
+      1.578,
+      -0.7842,
+      0.3347
      ]
     },
     {
      "mesh": "Tyre_FR",
      "hub": [
-      1.6077,
-      0.799,
-      0.341
+      1.578,
+      0.7842,
+      0.3347
      ]
     },
     {
      "mesh": "Tyre_RL",
      "hub": [
-      -1.6077,
-      -0.799,
-      0.341
+      -1.578,
+      -0.7842,
+      0.3347
      ]
     },
     {
      "mesh": "Tyre_RR",
      "hub": [
-      -1.6077,
-      0.799,
-      0.341
+      -1.578,
+      0.7842,
+      0.3347
      ]
     }
    ],
    "parts": [],
    "size_m": [
     5.7,
-    2.377,
-    2.338
+    2.2,
+    2.398
    ],
-   "tris_lod0": 3720,
-   "materials": 17,
+   "tris_lod0": 63992,
+   "materials": 18,
    "source": "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: modelled in Blender (Tools/blender/model_indian_vehicles.py): 12-seat minibus of the Traveller class",
-   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9744 to the real length. Textures not checked for maker marks.",
+   "notes": "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. modelled from boxes and profiles to the real class size; no maker name, no plate text; scaled by 0.9564 to the real length. Textures not checked for maker marks.",
    "spec": null,
    "broken": false
   }

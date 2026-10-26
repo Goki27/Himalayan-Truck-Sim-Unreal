@@ -555,16 +555,18 @@ namespace
 		{ "Van_Panel_C", "TrafficVan" }, { "AutoRickshaw_A", "ThreeWheeler" }, { "Bike_Sport_A", "TwoWheeler" },
 		{ "Bus_Hill_A", "TrafficBus" }, { "Van_Ambulance_A", "TrafficVan" }, { "Truck_Army_A", "TrafficTruck" }, { "Truck_Medium_A", "TrafficTruck" }, { "Truck_Goods_A", "TrafficTruck" },
 		{ "Truck_Goods_B", "TrafficTruck" }, { "Roller_Road_A", "TrafficTruck" },
-		{ "Truck_Lorry_Open_A", "TrafficTruck" }, { "Truck_Lorry_Box_A", "TrafficTruck" }, { "Bus_City_A", "TrafficBus" }, { "Van_Traveller_A", "TrafficVan" }, { "Truck_Tempo_A", "TrafficTruck" } };
+		{ "Truck_Lorry_Open_A", "TrafficTruck" }, { "Truck_Lorry_Box_A", "TrafficTruck" }, { "Bus_City_A", "TrafficBus" }, { "Van_Traveller_A", "TrafficVan" }, { "Truck_Tempo_A", "TrafficTruck" },
+		{ "Bike_Commuter_A", "TwoWheeler" }, { "Scooter_A", "TwoWheeler" } };
 	// what the traffic spawner uses: the kind (car, suv, van, minibus, bus, truck, tempo, auto_rickshaw, two_wheeler, tractor, roller) and the relative frequency in normal traffic (0 = never).
-	// Bike_Sport_A is 0 until its tank / fairing decals (maker name in the texture) are painted out or it is replaced by a commuter bike. Weights are the first estimate of the 2026-10-26 vehicle pass (hill roads: hatchbacks and SUVs most, shared vans, buses, a few lorries; the army / ambulance / roller are rare).
+	// Bike_Sport_A stays 0: it is a real maker's sport bike (name on tank and fairing, not Indian traffic); the own commuter bike and scooter carry the two-wheeler traffic. Weights are the first estimate of the 2026-10-26 vehicle pass (hill roads: hatchbacks and SUVs most, shared vans, buses, a few lorries; the army / ambulance / roller are rare).
 	const std::map<std::string, std::pair<std::string, double>> VEH_TRAFFIC = {
 		{ "Car_Hatch_A", { "car", 3.0 } }, { "Car_Hatch_B", { "car", 3.0 } }, { "Car_Hatch_C", { "car", 3.0 } }, { "Car_SUV_A", { "suv", 1.5 } }, { "Car_SUV_B", { "suv", 2.0 } }, { "Car_SUV_C", { "suv", 2.5 } },
 		{ "Car_MPV_A", { "car", 1.5 } }, { "Car_MPV_B", { "car", 0.7 } }, { "Van_Cargo_A", { "tempo", 2.0 } }, { "Van_Mini_A", { "van", 2.5 } }, { "Van_Panel_A", { "van", 0.6 } }, { "Van_Panel_B", { "van", 0.4 } },
 		{ "Van_Panel_C", { "minibus", 1.0 } }, { "AutoRickshaw_A", { "auto_rickshaw", 3.5 } }, { "Bike_Sport_A", { "two_wheeler", 0.0 } },
-		{ "Bus_Hill_A", { "bus", 3.0 } }, { "Van_Ambulance_A", { "van", 0.3 } }, { "Truck_Army_A", { "truck", 0.8 } }, { "Truck_Medium_A", { "truck", 1.5 } }, { "Truck_Goods_A", { "truck", 2.0 } },
-		{ "Truck_Goods_B", { "truck", 1.5 } }, { "Roller_Road_A", { "roller", 0.1 } },
-		{ "Truck_Lorry_Open_A", { "truck", 3.0 } }, { "Truck_Lorry_Box_A", { "truck", 2.0 } }, { "Bus_City_A", { "bus", 2.5 } }, { "Van_Traveller_A", { "minibus", 2.0 } }, { "Truck_Tempo_A", { "tempo", 3.0 } } };
+		{ "Bus_Hill_A", { "bus", 3.0 } }, { "Van_Ambulance_A", { "van", 0.3 } }, { "Truck_Army_A", { "truck", 0.8 } }, { "Truck_Medium_A", { "truck", 1.5 } }, { "Truck_Goods_A", { "truck", 0.0 } },
+		{ "Truck_Goods_B", { "truck", 0.0 } }, { "Roller_Road_A", { "roller", 0.1 } },
+		{ "Truck_Lorry_Open_A", { "truck", 3.0 } }, { "Truck_Lorry_Box_A", { "truck", 2.0 } }, { "Bus_City_A", { "bus", 2.5 } }, { "Van_Traveller_A", { "minibus", 2.0 } }, { "Truck_Tempo_A", { "tempo", 3.0 } },
+		{ "Bike_Commuter_A", { "two_wheeler", 4.0 } }, { "Scooter_A", { "two_wheeler", 3.0 } } };
 	// facing found in the showroom (Maps/Showroom, 2026-10-22): these meshes have the nose on -X after the Blender prep
 	const std::map<std::string, double> ART_YAW = { { "Van_Cargo_A", 180.0 }, { "Van_Panel_A", 180.0 }, { "Van_Panel_B", 180.0 }, { "Bike_Sport_A", 180.0 } };
 	// open issues seen in the showroom
@@ -576,13 +578,15 @@ namespace
 		{ "Car_MPV_A", "Maker logo and model name are in the textures: remove before any public shot." },
 		{ "Car_MPV_B", "Maker logo and model name are in the textures: remove before any public shot; windows black." },
 		{ "Van_Panel_C", "Maker name on the plate and bonnet; 1.0 M triangles." },
-		{ "Van_Mini_A", "942k triangles." } };
+		{ "Van_Mini_A", "942k triangles." },
+		{ "Truck_Goods_A", "Retired from traffic (weight 0): 1,000 triangles, flat blue, oval tyres; the own detailed Open / Box lorries replace it." },
+		{ "Truck_Goods_B", "Retired from traffic (weight 0): the cargo box is 4.2 m wide and 4.3 m high (wrong scale in the source); the own detailed Open / Box lorries replace it." } };
 	const std::map<std::string, std::string> VEH_NAMES = { { "Car_Hatch_A", "Small hatchback A" }, { "Car_Hatch_B", "Small hatchback B" }, { "Car_Hatch_C", "Small hatchback C" }, { "Car_SUV_A", "SUV A" }, { "Car_SUV_B", "SUV B" },
 		{ "Car_SUV_C", "Compact SUV" }, { "Car_MPV_A", "People carrier A" }, { "Car_MPV_B", "People carrier B" }, { "Van_Cargo_A", "Mini cargo van" }, { "Van_Mini_A", "Minibus van" }, { "Van_Panel_A", "Panel van A" },
 		{ "Van_Panel_B", "Panel van B" }, { "Van_Panel_C", "Passenger van" }, { "AutoRickshaw_A", "Auto-rickshaw" }, { "Bike_Sport_A", "Sport motorbike" },
 		{ "Bus_Hill_A", "Hill bus" }, { "Van_Ambulance_A", "Field ambulance" }, { "Truck_Army_A", "Army lorry" }, { "Truck_Medium_A", "Medium lorry 6x6" }, { "Truck_Goods_A", "Box lorry" },
 		{ "Truck_Goods_B", "Cab-over goods lorry" }, { "Roller_Road_A", "Road roller" },
-		{ "Truck_Lorry_Open_A", "Open lorry" }, { "Truck_Lorry_Box_A", "Box lorry" }, { "Bus_City_A", "City bus" }, { "Van_Traveller_A", "Minibus" }, { "Truck_Tempo_A", "Tempo" } };
+		{ "Truck_Lorry_Open_A", "Open lorry" }, { "Truck_Lorry_Box_A", "Box lorry" }, { "Bus_City_A", "City bus" }, { "Van_Traveller_A", "Minibus" }, { "Truck_Tempo_A", "Tempo" }, { "Bike_Commuter_A", "Commuter motorbike" }, { "Scooter_A", "Scooter" } };
 
 	std::string Lower(std::string S) { for (char& C : S) C = static_cast<char>(std::tolower(static_cast<unsigned char>(C))); return S; }
 

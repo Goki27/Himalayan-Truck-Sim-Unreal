@@ -326,12 +326,15 @@ def tempo(tmp):
 
 
 def build(name, tmp):
-    if name == 'Truck_Lorry_Open_A': parts, wheels, _ = lorry('open', tmp)
-    elif name == 'Truck_Lorry_Box_A': parts, wheels, _ = lorry('box', tmp)
-    elif name == 'Bus_City_A': parts, wheels, _ = bus(tmp)
-    elif name == 'Van_Traveller_A': parts, wheels, _ = traveller(tmp)
-    elif name == 'Truck_Tempo_A': parts, wheels, _ = tempo(tmp)
-    else: raise RuntimeError('no model for ' + name)
-    body = join(parts, 'Body')
-    bevel(body, 0.02)
-    return dict(body=body, wheels=wheels)
+    """name -> (module, builder, kind argument); every builder returns (parts, wheels, label) in the rig convention."""
+    import sys, os, importlib
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import vkit
+    table = {'Truck_Lorry_Open_A': ('veh_lorry', 'lorry', ('open',)), 'Truck_Lorry_Box_A': ('veh_lorry', 'lorry', ('box',)), 'Bus_City_A': ('veh_bus', 'bus', ()),
+             'Van_Traveller_A': ('veh_van', 'traveller', ()), 'Truck_Tempo_A': ('veh_tempo', 'tempo', ()),
+             'Bike_Commuter_A': ('veh_bike', 'commuter', ()), 'Scooter_A': ('veh_bike', 'scooter', ())}
+    if name not in table: raise RuntimeError('no model for ' + name)
+    mod, fn, args = table[name]
+    vkit.reset(); vkit.TMP = tmp
+    parts, wheels, _ = getattr(importlib.import_module(mod), fn)(*args, tmp)
+    return dict(body=vkit.join(parts, 'Body'), wheels=wheels)

@@ -1,0 +1,66 @@
+{
+ "name": "Scooter_A",
+ "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
+ "notes": [
+  "modelled from boxes and profiles to the real class size; no maker name, no plate text",
+  "scaled by 1.0475 to the real length"
+ ],
+ "lods": true,
+ "glass_materials": [
+  "Glass_Visor"
+ ],
+ "textures": 10,
+ "materials": 15,
+ "size_m": [
+  1.85,
+  0.775,
+  1.446
+ ],
+ "tris": {
+  "Body": [
+   12252,
+   4900,
+   1470
+  ],
+  "total_lod0": 27696
+ },
+ "art_yaw": 0.0,
+ "wheels": [
+  {
+   "mesh": "Tyre_F",
+   "hub": [
+    0.6285,
+    -0.0,
+    0.2252
+   ],
+   "radius": 0.2252,
+   "width": 0.115,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 16.2,
+   "tris": [
+    8156,
+    899,
+    342
+   ]
+  },
+  {
+   "mesh": "Tyre_R",
+   "hub": [
+    -0.6285,
+    -0.0,
+    0.2252
+   ],
+   "radius": 0.2252,
+   "width": 0.126,
+   "runout_mm": 0.0,
+   "ring_spread_mm": 16.2,
+   "tris": [
+    7288,
+    900,
+    270
+   ]
+  }
+ ],
+ "ground_check_mm": 0.0,
+ "seconds": 2.8
+}

@@ -884,5 +884,21 @@
   "licence": "own work",
   "notes": ["3.8 m"],
   "dims_m": [3.8, 1.8, 1.8]
+ },
+ "modelled:bike-commuter": {
+  "name": "Bike_Commuter_A",
+  "category": "Vehicles",
+  "source": "modelled in Blender (Tools/blender/veh_bike.py): 110 cc commuter motorcycle, tubular frame, spoked wheels, no maker name",
+  "licence": "own work",
+  "notes": ["1.95 m"],
+  "dims_m": [1.95, 0.79, 1.33]
+ },
+ "modelled:scooter": {
+  "name": "Scooter_A",
+  "category": "Vehicles",
+  "source": "modelled in Blender (Tools/blender/veh_bike.py): gearless step-through scooter, no maker name",
+  "licence": "own work",
+  "notes": ["1.85 m"],
+  "dims_m": [1.85, 0.78, 1.45]
  }
 }
