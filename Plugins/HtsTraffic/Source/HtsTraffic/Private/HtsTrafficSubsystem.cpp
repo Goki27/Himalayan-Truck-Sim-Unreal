@@ -538,7 +538,7 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 				WheelMeshes.Reserve(Part->WheelMeshes.Num());
 				for (int32 W = 0; W < Part->WheelMeshes.Num(); ++W) WheelMeshes.Add(LoadOrReport(Part->WheelMeshes[W], *FString::Printf(TEXT("%s wheel %d"), *Part->Id, W), LastAssetError));
 				Actor->SetupFromCatalogue(BodyMesh, WheelMeshes, Part->HubsM);
-				HtsTrafficPaint::Apply(Actor->Body, BodyMesh, PaintFixes);
+				if (WearsCarPaint(Category)) HtsTrafficPaint::Apply(Actor->Body, BodyMesh, PaintFixes);
 				TierAPartActors.Add(V.Brain.Id, Actor);
 				UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: part-mesh actor (%s) spawned for vehicle %d at (%.0f, %.0f), %d tier-A actors now"), *Part->Id, V.Brain.Id, Pose.Position.X, Pose.Position.Y, TierAActorCount());
 			}
@@ -639,7 +639,7 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 			// one component per distinct catalogue body (a Hatchback might be any of 3 different Alto bodies), not per
 			// category, body only — same shortcut as the pack categories below (no wheel animation this far out).
 			Comp = MidFarActor->GetOrCreateComponent(Part->Id, LoadOrReport(Part->Body, *FString::Printf(TEXT("%s body (mid/far)"), *Part->Id), LastAssetError));
-			if (Comp && !PaintedInstanceComponents.Contains(Comp))
+			if (Comp && WearsCarPaint(MidFarCategory) && !PaintedInstanceComponents.Contains(Comp))
 			{
 				HtsTrafficPaint::Apply(Comp, Comp->GetStaticMesh(), PaintFixes); // the same paint from afar as close up
 				PaintedInstanceComponents.Add(Comp);

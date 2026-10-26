@@ -102,3 +102,13 @@ HTS_TEST(Paint_BadInputGivesAPlainGrey)
 	HTS_CHECK(MinOf(Hdr) >= 0.0 && MaxOf(Hdr) <= 1.0);
 	HTS_CHECK(!IsUnbelievablePaint(Hdr, R));
 }
+
+HTS_TEST(Paint_OnlyCarsAreToned)
+{
+	// a lorry's yellow, a bus's orange and an auto-rickshaw's green and yellow are what they really wear: the rule is for car paint only
+	for (const VehicleCategory C : { VehicleCategory::Hatchback, VehicleCategory::Suv, VehicleCategory::Mpv, VehicleCategory::Van, VehicleCategory::Pickup })
+		HTS_CHECK(WearsCarPaint(C));
+	for (const VehicleCategory C : { VehicleCategory::Truck, VehicleCategory::MiniTruck, VehicleCategory::Bus, VehicleCategory::Tanker, VehicleCategory::Tractor,
+			 VehicleCategory::ThreeWheeler, VehicleCategory::Motorbike, VehicleCategory::Scooter })
+		HTS_CHECK(!WearsCarPaint(C));
+}

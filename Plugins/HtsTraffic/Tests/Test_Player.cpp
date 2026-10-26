@@ -1,6 +1,7 @@
 #include "HtsTest.h"
 
 #include "HtsRoadLocator.h"
+#include "HtsSpawn.h"
 #include "WorldRig.h"
 
 #include <chrono>
@@ -336,6 +337,64 @@ HTS_TEST(Player_ATruckDrivingThroughAJunctionIsNeverLost)
 	}
 	HTS_CHECK(Turns > 30);
 	HTS_CHECK_MSG(Lost == 0, Show(Lost) + " of " + Show(Steps) + " steps on no road, first: " + FirstLost);
+}
+
+/** The cost of a traffic step on the real graph around the hero road at the game's density, without and with the player's truck registered:
+ *  --filter Debug_StepCost --set graph=D:\...\road_graph.json. Only when asked for. */
+HTS_TEST(Debug_StepCost)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty()) return;
+	std::FILE* F = std::fopen(Path.c_str(), "rb");
+	if (F == nullptr) { std::printf("    cannot read %s\n", Path.c_str()); return; }
+	std::string Text;
+	char Buf[1 << 16];
+	size_t N;
+	while ((N = std::fread(Buf, 1, sizeof(Buf), F)) > 0) Text.append(Buf, N);
+	std::fclose(F);
+	RoadGraph G;
+	FaultList Faults;
+	HTS_REQUIRE(LoadRoadGraph(Text, G, Faults));
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	RoadLocator L;
+	L.Build(Net);
+	L.HeightTolerance = 1.0e6; // the probe has no height for the hero point: any road under it will do
+	const Vec2 Hero(1237.0, 4006.0); // NH109, Kathgodam end
+	for (const bool bPlayer : { false, true })
+	{
+		TrafficWorld W;
+		W.Init(Net, WorldParams());
+		SpawnPlanner P;
+		SpawnParams SP;
+		SP.Profile.DensityScale = 2.5; // UHtsTrafficSettings::DensityScale
+		P.Init(Net, SP);
+		const std::vector<SpawnObserver> Obs{ SpawnObserver{ Hero, Vec2(0.0, 0.0) } };
+		P.Prefill(W, Obs);
+		Body Pl;
+		const bool bOnRoad = bPlayer && L.MakePlayerBody(Hero, 0.0, Vec2(0.0, -1.0), Vec2(0.0, 0.0), 4.8, 1.5, -1, Pl);
+		double Sum = 0.0, Worst = 0.0, LocateSum = 0.0;
+		const int Steps = 200;
+		for (int I = 0; I < Steps; ++I)
+		{
+			const auto T0 = std::chrono::steady_clock::now();
+			if (bPlayer)
+			{
+				Body B;
+				if (L.MakePlayerBody(Hero, 0.0, Vec2(0.0, -1.0), Vec2(0.0, 0.0), 4.8, 1.5, Pl.Road, B)) W.SetPlayer(B);
+			}
+			const auto T1 = std::chrono::steady_clock::now();
+			P.Update(W, Obs, 1.0 / 60.0);
+			W.Step(1.0 / 60.0);
+			const double Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - T0).count();
+			LocateSum += std::chrono::duration<double, std::milli>(T1 - T0).count();
+			Sum += Ms;
+			Worst = std::max(Worst, Ms);
+		}
+		std::printf("    %s: %d vehicles, %.3f ms per 60 Hz step on average, %.3f ms worst, of which the player's body %.4f ms%s\n", bPlayer ? "with the player" : "no player",
+			W.VehicleCount(), Sum / Steps, Worst, LocateSum / Steps, bPlayer && !bOnRoad ? " (the hero point is on no road!)" : "");
+	}
 }
 
 /** The cost of the locator on the real graph and a round trip on it: --filter Debug_RealLocator --set graph=D:\...\road_graph.json. Only when asked for. */

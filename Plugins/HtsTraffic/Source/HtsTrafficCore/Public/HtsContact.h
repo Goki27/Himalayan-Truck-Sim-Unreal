@@ -4,6 +4,7 @@
 // hit, then a physics body) and for the paint a traffic car may wear. Plain numbers only: the engine layer measures, these decide.
 
 #include "HtsCoreTypes.h"
+#include "HtsVehicle.h"
 
 namespace Hts
 {
@@ -42,6 +43,9 @@ namespace Hts
 		double ColourfulFrom = 0.35;
 	};
 
+	/** Whether a vehicle of this kind wears car paint, the only paint the rule tones down: a lorry's yellow, a bus's orange and an auto-rickshaw's
+	 *  green and yellow are what they really wear on Indian roads. */
+	HTSTRAFFICCORE_API bool WearsCarPaint(VehicleCategory Category);
 	HTSTRAFFICCORE_API bool IsUnbelievablePaint(const PaintColour& C, const PaintRule& Rule);
 	/** The colour itself when it is believable; else the same hue with the saturation and brightness brought into the rule. */
 	HTSTRAFFICCORE_API PaintColour BelievablePaint(const PaintColour& C, const PaintRule& Rule);

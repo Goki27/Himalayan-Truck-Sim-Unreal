@@ -42,6 +42,15 @@ namespace Hts
 		return std::fabs(Dot(VelA - VelB, Normal)) / N >= Rule.HardHitSpeed;
 	}
 
+	bool WearsCarPaint(VehicleCategory Category)
+	{
+		switch (Category)
+		{
+		case VehicleCategory::Hatchback: case VehicleCategory::Suv: case VehicleCategory::Mpv: case VehicleCategory::Van: case VehicleCategory::Pickup: return true;
+		default: return false;
+		}
+	}
+
 	bool IsUnbelievablePaint(const PaintColour& C, const PaintRule& Rule)
 	{
 		const PaintColour S = Sanitised(C);
