@@ -44,7 +44,7 @@ public:
 	bool HasCareer() const { return bCareer; }
 	const HtsJobs::CareerState& GetCareer() const { return Career; }
 	/** A new career that starts in the place of a start area of the world map: the preset index is 0 relaxed, 1 normal, 2 hard; the company index 0 .. 2 is stored as its text key. False without a place for the area. */
-	bool BeginCareer(FName AreaId, const FString& Driver, int32 CompanyIndex, int32 EconomyIndex);
+	bool BeginCareer(FName AreaId, const FString& Driver, int32 CompanyIndex, int32 EconomyIndex, bool bSave = true);
 	/** The career file (Saved/Hts/career.json); false when there is none or it is unusable (the damaged copy is kept). */
 	bool LoadCareer();
 	/** Writes the career atomically and tells the world map's stats about it. */
@@ -140,7 +140,6 @@ private:
 	std::string StoppedAtPump;      // the pump place the truck is standing at (while driving)
 	double StandStill = 0.0;        // seconds the truck has stood still
 	bool bPumpOffered = false;      // the stop at this pump was reported; reset when the truck has left it
-	bool bArrivedReported = false;
 	bool bLateReported = false;
 	bool bLowReported = false;
 	bool bEmptyReported = false;

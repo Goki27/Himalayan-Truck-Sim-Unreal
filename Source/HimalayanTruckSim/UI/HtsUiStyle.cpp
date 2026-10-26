@@ -110,7 +110,8 @@ namespace HtsUiStyle
 	{
 		EnsureFonts();
 		const FUiFonts& F = UiFontsState();
-		const float Scaled = FMath::Max(8.f, static_cast<float>(Size) * GUiTextScale);
+		const float Scale = Role == EFont::Display ? FMath::Min(GUiTextScale, 1.2f) : GUiTextScale;   // the big headlines are large already: the text size setting grows the reading text more
+		const float Scaled = FMath::Max(8.f, static_cast<float>(Size) * Scale);
 		const TSharedPtr<FStandaloneCompositeFont>* Pick = nullptr;
 		switch (Role)
 		{
@@ -143,7 +144,8 @@ namespace HtsUiStyle
 
 	FString FromUtf8(const std::string& S)
 	{
-		return FString(FUTF8ToTCHAR(S.c_str(), static_cast<int32>(S.size())).Get());
+		const FUTF8ToTCHAR Conv(S.c_str(), static_cast<int32>(S.size()));   // the converted text is not null-terminated: the length goes with it
+		return FString(Conv.Length(), Conv.Get());
 	}
 
 	std::string ToUtf8(const FString& S)

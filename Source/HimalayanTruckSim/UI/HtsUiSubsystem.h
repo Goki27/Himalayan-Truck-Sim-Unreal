@@ -73,6 +73,8 @@ public:
 	FString Digits(const FString& Text) const;
 	/** The economy of the running career (nullptr when its data is unusable). */
 	UHtsEconomySubsystem* GetEconomy() const { return Economy; }
+	/** For automation tests: an economy made without a game instance. */
+	void SetEconomyForTesting(UHtsEconomySubsystem* InEconomy) { Economy = InEconomy; }
 	FString PlaceName(const std::string& PlaceId) const;
 	FString CargoName(const std::string& CargoId) const;
 	FString TruckName(const std::string& TruckId) const;

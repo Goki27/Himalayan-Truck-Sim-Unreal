@@ -42,7 +42,8 @@ namespace
 
 	FString MapUtf8(const std::string& S)
 	{
-		return FString(FUTF8ToTCHAR(S.c_str(), static_cast<int32>(S.size())).Get());
+		const FUTF8ToTCHAR Conv(S.c_str(), static_cast<int32>(S.size()));   // not null-terminated: the length goes with it
+		return FString(Conv.Length(), Conv.Get());
 	}
 
 	FVector2f MapPoint(const HtsWorld::Vec2& P)

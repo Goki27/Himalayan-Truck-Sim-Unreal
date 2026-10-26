@@ -118,7 +118,7 @@ int32 UHtsEconomySubsystem::Licence() const
 	return HtsJobs::LicenceFor(Jobs.Eco(), Career.Reputation);
 }
 
-bool UHtsEconomySubsystem::BeginCareer(FName AreaId, const FString& Driver, int32 CompanyIndex, int32 EconomyIndex)
+bool UHtsEconomySubsystem::BeginCareer(FName AreaId, const FString& Driver, int32 CompanyIndex, int32 EconomyIndex, bool bSave)
 {
 	if (!bReady) return false;
 	const HtsJobs::Place* Start = Jobs.FindPlaceForArea(HtsUiStyle::ToUtf8(AreaId.ToString()));
@@ -142,7 +142,7 @@ bool UHtsEconomySubsystem::BeginCareer(FName AreaId, const FString& Driver, int3
 	SelectedTruckId = "heavy_kraz250";
 	bBoardDirty = true;
 	ApplyStartTank();
-	SaveCareer();
+	if (bSave) SaveCareer();
 	return true;
 }
 
@@ -287,7 +287,7 @@ void UHtsEconomySubsystem::StartJob()
 	}
 	TankAtStart = Career.TankLitres;
 	Trip.Reset();
-	bArrivedReported = bLateReported = bLowReported = bEmptyReported = bPumpOffered = false;
+	bLateReported = bLowReported = bEmptyReported = bPumpOffered = false;
 	StoppedAtPump.clear();
 	StandStill = 0.0;
 	OnChanged.Broadcast();
@@ -304,7 +304,7 @@ void UHtsEconomySubsystem::RestartJob()
 	Job.Fines.clear();
 	if (TankAtStart >= 0.0) Career.TankLitres = TankAtStart;
 	Trip.Reset();
-	bArrivedReported = bLateReported = bLowReported = bEmptyReported = bPumpOffered = false;
+	bLateReported = bLowReported = bEmptyReported = bPumpOffered = false;
 	StoppedAtPump.clear();
 	StandStill = 0.0;
 	OnChanged.Broadcast();
@@ -515,6 +515,6 @@ bool UHtsEconomySubsystem::TickFrame(float Dt)
 			return true;
 		}
 	}
-	if (Speed >= 0.3 && !bAtDestination) StandStill = 0.0;
+	if (!bAtDestination) StandStill = 0.0;   // not standing at a pump or at the destination: the count starts again
 	return true;
 }

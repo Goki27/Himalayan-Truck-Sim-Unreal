@@ -11,7 +11,7 @@ public class HimalayanTruckSim : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "ProceduralMeshComponent", "Json", "HtsTraffic" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "ChaosSolverEngine", "UMG", "Slate", "SlateCore" });   // UMG, Slate, SlateCore: the world map screen (UI/)
+		PrivateDependencyModuleNames.AddRange(new string[] { "ChaosSolverEngine", "UMG", "Slate", "SlateCore", "EngineSettings", "RenderCore" });   // UMG, Slate, SlateCore: the world map screen (UI/)
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

@@ -43,6 +43,7 @@ horizontally and 10:1 vertically like ETS2 (`KUMAON_MAP.md` section 1); nothing 
 
 Docs that are GENERATED (edit their source, not the file, or the next run loses the change): `TRAFFIC_SYSTEM.md` (from `scratch/traffic_research/parts/` by `assemble_doc.py`), `MAP_ACCURACY.md` (from `scratch/accuracy/MAP_ACCURACY.template.md`), `Research/TOUGH_ROADS.md` (from `scratch/tough/build_doc.py`).
 
+- UI, menus, jobs and economy: `UI_SYSTEM.md` (research: `Research/GAME_UI_REFERENCE.md`, decisions D-UI1..9 in `DECISIONS.md`).
 ## 3. How a full road refresh runs (details and pitfalls: `RUNBOOK_ROADS.md`)
 Scripts are in `D:\HimalayanTruckSim_UE\scratch`. 1) Build the plugin dev copy after a code change: `python scratch/hdev_manual_build2.py 8` (1-3 min; the editor can stay open; never `Build.bat`, it waits on a machine-wide lock).
 2) One headless whole-map run: `bash scratch/run_gen_region.sh <tag> <network json>` writes `scratch/uk_out/<tag>/` (cells, `net_prepared.json`, `quality.json` = the defect register with lat / lon, `quality.tests.json` = acceptance tests; 4-5 min). A single defect is reproduced in 15 s with `crop_net.py` + `-Window=x,y,half`.

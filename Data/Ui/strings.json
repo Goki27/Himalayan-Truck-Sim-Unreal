@@ -165,6 +165,8 @@
     "pause.to_menu": {"en": "Save and go to the main menu", "hi": "सेव करके मुख्य मेनू पर जाएँ"},
     "pause.quit": {"en": "Save and quit the game", "hi": "सेव करके खेल बंद करें"},
     "pause.no_job": {"en": "Free driving: no job accepted", "hi": "खुली ड्राइविंग: कोई काम नहीं लिया"},
+    "pause.no_job_short": {"en": "No job", "hi": "कोई काम नहीं"},
+    "delivery.net_loss": {"en": "You lost", "hi": "आपका नुकसान"},
 
     "profile.title": {"en": "Your career", "hi": "आपका करियर"},
     "profile.new_title": {"en": "New driver", "hi": "नया ड्राइवर"},

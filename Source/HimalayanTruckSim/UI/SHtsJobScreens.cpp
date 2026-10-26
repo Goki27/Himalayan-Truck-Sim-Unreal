@@ -61,7 +61,8 @@ namespace
 	{
 		return SNew(SBorder).BorderImage(HtsUiStyle::Rounded14()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Panel())).Padding(FMargin(30.f, 24.f))
 		[
-			Content
+			SNew(SScrollBox).ScrollBarVisibility(EVisibility::Collapsed)
+			+ SScrollBox::Slot()[ Content ]
 		];
 	}
 
@@ -120,7 +121,11 @@ namespace
 		Line(S->T("job.deadline"), S->Duration(J.DeadlineMin));
 		Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
 		[
-			UiJobText(S->TF("job.climb", { S->Num(J.ClimbUpM, 0) + TEXT(" m"), S->Num(J.MaxGradePct, 0) + TEXT(" %") }) + TEXT("   |   ") + S->TF("job.fuel_estimate", { S->Num(J.FuelEstimateL, 0) + TEXT(" L") }), HtsUiStyle::EFont::Ui, 22, HtsUiStyle::Muted())
+			UiJobText(S->TF("job.climb", { S->Num(J.ClimbUpM, 0) + TEXT(" m"), S->Num(J.MaxGradePct, 0) + TEXT(" %") }), HtsUiStyle::EFont::Ui, 22, HtsUiStyle::Muted())
+		];
+		Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+		[
+			UiJobText(S->TF("job.fuel_estimate", { S->Num(J.FuelEstimateL, 0) + TEXT(" L") }), HtsUiStyle::EFont::Ui, 22, HtsUiStyle::Muted())
 		];
 		Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 0.f))
 		[
@@ -296,19 +301,19 @@ void SHtsPrep::Construct(const FArguments& InArgs)
 	const TWeakObjectPtr<UHtsUiSubsystem> W = Host;
 	const HtsJobs::Job Spec = Econ->GetCareer().Active.Spec;
 
-	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox);
-	Left->AddSlot().AutoHeight()[ UiJobText(S->T("prep.title"), HtsUiStyle::EFont::Display, 92, HtsUiStyle::Marigold(), false) ];
-	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 4.f))
+	TSharedRef<SVerticalBox> Info = SNew(SVerticalBox);
+	Info->AddSlot().AutoHeight()[ UiJobText(S->T("prep.title"), HtsUiStyle::EFont::Display, 92, HtsUiStyle::Marigold(), false) ];
+	Info->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 4.f))
 	[
 		UiJobText(S->TF("prep.job", { S->CargoName(Spec.CargoId), S->PlaceName(Spec.From), S->PlaceName(Spec.To) }), HtsUiStyle::EFont::UiSemi, 28, HtsUiStyle::Cream())
 	];
-	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 18.f))
+	Info->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 18.f))
 	[
 		UiJobText(S->TF("prep.deadline", { S->Duration(Spec.DeadlineMin) }), HtsUiStyle::EFont::Ui, 24, HtsUiStyle::Muted())
 	];
 
 	// the truck: a choice among the owned trucks
-	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
+	Info->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
 	[
 		SNew(SHtsRow).Kind(EHtsRowKind::Choice).Label(S->T("prep.truck_change"))
 		.Value_Lambda([W]() { const UHtsUiSubsystem* U = W.Get(); const UHtsEconomySubsystem* E = U ? U->GetEconomy() : nullptr; const HtsJobs::TruckDef* T = E ? E->SelectedTruckDef() : nullptr; return (U && T) ? U->TruckName(T->Id) : FString(); })
@@ -327,24 +332,25 @@ void SHtsPrep::Construct(const FArguments& InArgs)
 	];
 
 	// the tank
-	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 4.f))
+	Info->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 4.f))
 	[
 		SNew(STextBlock).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
 		.Text_Lambda([W]() { const UHtsUiSubsystem* U = W.Get(); const UHtsEconomySubsystem* E = U ? U->GetEconomy() : nullptr; return FText::FromString((U && E) ? U->TF("fuel.tank", { U->Num(E->TankLitres(), 0) + TEXT(" L"), U->Num(E->TankCapacity(), 0) + TEXT(" L") }) : FString()); })
 	];
-	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+	Info->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
 	[
 		SNew(SHtsBar).Height(16.f)
 		.Fraction_Lambda([W]() { const UHtsUiSubsystem* U = W.Get(); const UHtsEconomySubsystem* E = U ? U->GetEconomy() : nullptr; return E ? static_cast<float>(E->TankFraction()) : 0.f; })
 		.FillColour_Lambda([W]() { const UHtsUiSubsystem* U = W.Get(); const UHtsEconomySubsystem* E = U ? U->GetEconomy() : nullptr; return (E && E->TankFraction() < 0.2) ? HtsUiStyle::Red() : HtsUiStyle::Marigold(); })
 	];
-	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 18.f))
+	Info->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 18.f))
 	[
 		SNew(STextBlock).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 24)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
 		.Text_Lambda([W, Spec]() { const UHtsUiSubsystem* U = W.Get(); const UHtsEconomySubsystem* E = U ? U->GetEconomy() : nullptr; return FText::FromString((U && E) ? U->TF("prep.range", { U->Km(E->RangeKm()), U->Km(Spec.Km) }) : FString()); })
 	];
 
-	Left->AddSlot().FillHeight(1.f)[ SNullWidget::NullWidget ];
+	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox);
+	Left->AddSlot().FillHeight(1.f)[ SNew(SScrollBox).ScrollBarVisibility(EVisibility::Collapsed) + SScrollBox::Slot()[ Info ] ];
 	StartButton = SNew(SHtsButton).Label(S->T("prep.start")).bPrimary(true).OnClicked(UiJobPost(W, HtsUi::FlowEvent::StartDrive));
 	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ StartButton.ToSharedRef() ];
 	if (Econ->PumpPlaceId().size())
@@ -445,18 +451,22 @@ void SHtsFuelStop::Construct(const FArguments& InArgs)
 		else if (R.bMoneyLimited) U->Notify("fuel.not_enough_money", { U->Num(0.0, 1) + TEXT(" L") }, HtsUi::NoteKind::Warning, 2, 3.5, 1.0);
 		else if (R.bTankFull) U->Notify("fuel.full", TArray<FString>(), HtsUi::NoteKind::Info, 1, 2.5, 1.0);
 	};
+	TSharedRef<SVerticalBox> Btns = SNew(SVerticalBox);
 	TSharedRef<SHtsButton> Fill = SNew(SHtsButton).Label(S->T("fuel.fill")).bPrimary(true).OnClicked(FSimpleDelegate::CreateLambda([Buy]() { Buy(-1.0); }));
-	Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ Fill ];
+	Btns->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ Fill ];
 	for (const double Amount : { 20.0, 50.0, 100.0 })
 	{
-		Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
+		Btns->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
 		[
 			SNew(SHtsButton).Label(S->TF("fuel.add", { S->Num(Amount, 0) + TEXT(" L") })).OnClicked(FSimpleDelegate::CreateLambda([Buy, Amount]() { Buy(Amount); }))
 		];
 	}
-	Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 20.f))[ SNew(SHtsButton).Label(S->T("fuel.done")).OnClicked(UiJobPost(W, HtsUi::FlowEvent::Back)) ];
-	Col->AddSlot().AutoHeight()[ UiJobHints(S, S->T("hint.select")) ];
-	ChildSlot[ UiJobFrame(SNew(SBox).WidthOverride(900.f)[ Col ]) ];
+	Btns->AddSlot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 20.f))[ SNew(SHtsButton).Label(S->T("fuel.done")).OnClicked(UiJobPost(W, HtsUi::FlowEvent::Back)) ];
+	Btns->AddSlot().AutoHeight()[ UiJobHints(S, S->T("hint.select")) ];
+	TSharedRef<SVerticalBox> Outer = SNew(SVerticalBox);
+	Outer->AddSlot().FillHeight(1.f)[ SNew(SScrollBox).ScrollBarVisibility(EVisibility::Collapsed) + SScrollBox::Slot()[ Col ] ];
+	Outer->AddSlot().AutoHeight()[ Btns ];
+	ChildSlot[ UiJobFrame(SNew(SBox).WidthOverride(900.f)[ Outer ]) ];
 	SetInitialFocus(Fill);
 }
 
@@ -497,16 +507,18 @@ void SHtsDelivery::Construct(const FArguments& InArgs)
 	else Line(S->T("delivery.fee"), TEXT("- ") + S->Rupees(St.Fee), HtsUiStyle::Red());
 	if (St.Fines > 0.0) Line(S->T("delivery.fines"), TEXT("- ") + S->Rupees(St.Fines), HtsUiStyle::Red());
 	if (!bFailed && St.FuelCost > 0.0) Line(J.Kind == HtsJobs::JobKind::Company ? S->T("delivery.company_fuel") : S->T("delivery.fuel"), (J.Kind == HtsJobs::JobKind::Company ? FString() : TEXT("- ")) + S->Rupees(St.FuelCost), HtsUiStyle::Muted(), 22);
-	Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 10.f, 0.f, 0.f))[ UiJobPair(S->T("delivery.net"), S->Rupees(St.Profit), St.Profit < 0.0 ? HtsUiStyle::Red() : HtsUiStyle::Marigold(), 44, true) ];
+	Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 10.f, 0.f, 0.f))[ UiJobPair(S->T(St.Profit < 0.0 ? "delivery.net_loss" : "delivery.net"), S->Rupees(FMath::Abs(St.Profit)), St.Profit < 0.0 ? HtsUiStyle::Red() : HtsUiStyle::Marigold(), 44, true) ];
 	Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 10.f, 0.f, 0.f))[ UiJobPair(S->T("delivery.balance"), S->Rupees(Econ->Balance()), HtsUiStyle::Cream(), 28) ];
 	Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f, 0.f, 24.f))
 	[
 		UiJobText(S->TF("delivery.reputation", { S->Num(Econ->GetCareer().Reputation, 0) }) + TEXT("   |   ") + S->TF("garage.licence", { S->Num(Econ->Licence(), 0) }), HtsUiStyle::EFont::Ui, 22, HtsUiStyle::Muted(), false)
 	];
 	TSharedRef<SHtsButton> Next = SNew(SHtsButton).Label(S->T("delivery.back")).bPrimary(true).OnClicked(UiJobPost(W, HtsUi::FlowEvent::DeliveryContinue));
-	Col->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))[ Next ];
-	Col->AddSlot().AutoHeight()[ UiJobHints(S, S->T("hint.select"), false) ];
-	ChildSlot[ UiJobFrame(SNew(SBox).WidthOverride(980.f)[ Col ]) ];
+	TSharedRef<SVerticalBox> Outer = SNew(SVerticalBox);
+	Outer->AddSlot().FillHeight(1.f)[ SNew(SScrollBox).ScrollBarVisibility(EVisibility::Collapsed) + SScrollBox::Slot()[ Col ] ];
+	Outer->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))[ Next ];
+	Outer->AddSlot().AutoHeight()[ UiJobHints(S, S->T("hint.select"), false) ];
+	ChildSlot[ UiJobFrame(SNew(SBox).WidthOverride(980.f)[ Outer ]) ];
 	SetInitialFocus(Next);
 }
 

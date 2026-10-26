@@ -114,13 +114,13 @@ void SHtsMainMenu::Construct(const FArguments& InArgs)
 	];
 	Column->AddSlot().AutoHeight()
 	[
-		UiMenuTitle(S, S->T("brand.game"), bHindi ? 92 : 118)
+		UiMenuTitle(S, S->T("brand.game"), bHindi ? 80 : 84)
 	];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
 	[
-		SNew(STextBlock).Text(FText::FromString(SecondTitle)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 50)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream())).AutoWrapText(true)
+		SNew(STextBlock).Text(FText::FromString(SecondTitle)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 46)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream())).AutoWrapText(true)
 	];
-	Column->AddSlot().AutoHeight()
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 20.f))
 	[
 		SNew(STextBlock).Text(FText::FromString(S->T("brand.tagline"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 27)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
 	];
@@ -146,7 +146,7 @@ void SHtsMainMenu::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock).Text(FText::FromString(S->TF("menu.version", { GetDefault<UGeneralProjectSettings>()->ProjectVersion }))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 22)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
 				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(STextBlock).Text(FText::FromString(S->T("brand.legal"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 20)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true).Justification(ETextJustify::Right)
 				]
@@ -175,27 +175,27 @@ void SHtsHub::Construct(const FArguments& InArgs)
 		SNew(STextBlock).Text(FText::FromString(S->T("brand.studio"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 34)).ColorAndOpacity(FSlateColor(HtsUiStyle::Saffron()))
 	];
 	const FString Subtitle = bJob ? S->TF("hub.job_taken", { S->CargoName(Econ->GetCareer().Active.Spec.CargoId), S->PlaceName(Econ->GetCareer().Active.Spec.To) }) : S->T("hub.subtitle");
-	Column->AddSlot().AutoHeight()[ UiMenuTitle(S, S->T("hub.title"), 104) ];
+	Column->AddSlot().AutoHeight()[ UiMenuTitle(S, S->T("hub.title"), 80) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
 	[
-		SNew(STextBlock).Text(FText::FromString(S->ProfileHint())).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 30)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
+		SNew(STextBlock).Text(FText::FromString(S->ProfileHint())).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream())).AutoWrapText(true)
 	];
 	Column->AddSlot().AutoHeight()
 	[
 		SNew(STextBlock).Text(FText::FromString(Subtitle)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
 	];
 	Column->AddSlot().FillHeight(1.f)[ SNullWidget::NullWidget ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ DriveButton.ToSharedRef() ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ DriveButton.ToSharedRef() ];
 	if (bEcon)
 	{
-		if (bJob) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.job_board"), HtsUi::FlowEvent::OpenJobBoard) ];
-		Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.company"), HtsUi::FlowEvent::OpenGarage) ];
-		if (!Econ->PumpPlaceId().empty()) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.fuel"), HtsUi::FlowEvent::OpenFuel) ];
+		if (bJob) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.job_board"), HtsUi::FlowEvent::OpenJobBoard) ];
+		Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.company"), HtsUi::FlowEvent::OpenGarage) ];
+		if (!Econ->PumpPlaceId().empty()) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.fuel"), HtsUi::FlowEvent::OpenFuel) ];
 	}
-	if (bEcon) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.free_drive"), HtsUi::FlowEvent::FreeDrive) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("hub.map"), HtsUi::FlowEvent::OpenMap) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.settings"), HtsUi::FlowEvent::OpenSettings) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 26.f))[ UiMenuButton(W, S->T("hub.back_menu"), HtsUi::FlowEvent::Back) ];
+	if (bEcon) Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.free_drive"), HtsUi::FlowEvent::FreeDrive) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("hub.map"), HtsUi::FlowEvent::OpenMap) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))[ UiMenuButton(W, S->T("menu.settings"), HtsUi::FlowEvent::OpenSettings) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))[ UiMenuButton(W, S->T("hub.back_menu"), HtsUi::FlowEvent::Back) ];
 	Column->AddSlot().AutoHeight()[ UiMenuHints(S, true) ];
 
 	ChildSlot[ UiMenuFrame(Column, 760.f) ];
@@ -355,7 +355,7 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.settings"), HtsUi::FlowEvent::OpenSettings) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ ControlsButton ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.restart"), HtsUi::FlowEvent::RestartJob) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.abandon"), HtsUi::FlowEvent::AbandonJob, false, true, !Context.bJobAccepted, Context.bJobAccepted ? FString() : S->T("pause.no_job")) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.abandon"), HtsUi::FlowEvent::AbandonJob, false, true, !Context.bJobAccepted, Context.bJobAccepted ? FString() : S->T("pause.no_job_short")) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.to_menu"), HtsUi::FlowEvent::ToMenu) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 26.f))[ UiMenuButton(W, S->T("pause.quit"), HtsUi::FlowEvent::Quit, false, true) ];
 	Column->AddSlot().AutoHeight()[ UiMenuHints(S, true) ];

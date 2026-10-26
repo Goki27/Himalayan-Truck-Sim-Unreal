@@ -6,7 +6,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
@@ -18,8 +21,10 @@
 #include "RenderingThread.h"
 #include "Rendering/SlateRenderer.h"
 #include "Slate/WidgetRenderer.h"
+#include "Jobs/HtsEconomySubsystem.h"
 #include "UI/HtsUiStyle.h"
 #include "UI/HtsUiSubsystem.h"
+#include "UI/SHtsJobScreens.h"
 #include "UI/SHtsMenuScreens.h"
 #include "UI/SHtsSettingsScreen.h"
 #include "UI/SHtsUiControls.h"
@@ -30,6 +35,13 @@
 
 namespace
 {
+	/** The subsystems are made for a game instance (their outer): a bare one stands in for it. */
+	UGameInstance* UiTestGameInstance()
+	{
+		static TStrongObjectPtr<UGameInstance> Instance(NewObject<UGameInstance>(GEngine));
+		return Instance.Get();
+	}
+
 	FString UiTestShotFolder()
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../claude_temp/out/ui_shots")));
@@ -47,6 +59,7 @@ namespace
 				+ SOverlay::Slot()[ Screen ]
 			];
 		FWidgetRenderer Renderer(true, true);
+		Renderer.DrawWidget(Framed, FVector2D(Size.X, Size.Y));   // the first frame: wrapped text finds its width; the second frame is what the player sees
 		UTextureRenderTarget2D* Target = Renderer.DrawWidget(Framed, FVector2D(Size.X, Size.Y));
 		if (!Target) return false;
 		FlushRenderingCommands();
@@ -67,7 +80,7 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsUiDataTest, "Hts.Ui.Data", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHtsUiDataTest::RunTest(const FString& Parameters)
 {
-	UHtsUiSubsystem* Ui = NewObject<UHtsUiSubsystem>(GetTransientPackage());
+	UHtsUiSubsystem* Ui = NewObject<UHtsUiSubsystem>(UiTestGameInstance());
 	Ui->AddToRoot();
 	Ui->InitializeForTesting();
 	TestTrue(TEXT("the UI data loads"), Ui->IsReady());
@@ -103,10 +116,16 @@ bool FHtsUiScreensTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("no renderer in this run: the screens were not drawn"));
 		return true;
 	}
-	UHtsUiSubsystem* Ui = NewObject<UHtsUiSubsystem>(GetTransientPackage());
+	UHtsUiSubsystem* Ui = NewObject<UHtsUiSubsystem>(UiTestGameInstance());
 	Ui->AddToRoot();
 	Ui->InitializeForTesting();
 	if (!Ui->IsReady()) { AddError(Ui->GetLoadProblem()); Ui->RemoveFromRoot(); return false; }
+	UHtsEconomySubsystem* Econ = NewObject<UHtsEconomySubsystem>(UiTestGameInstance());
+	Econ->AddToRoot();
+	Econ->InitializeForTesting();
+	if (!Econ->IsReady()) { AddError(Econ->GetLoadProblem()); Econ->RemoveFromRoot(); Ui->RemoveFromRoot(); return false; }
+	Ui->SetEconomyForTesting(Econ);
+	Econ->BeginCareer(FName(TEXT("almora")), TEXT("Gokul"), 0, 1, false);   // not saved: the test must not touch the career file of the player
 	const TWeakObjectPtr<UHtsUiSubsystem> Weak(Ui);
 	const FString Root = UiTestShotFolder();
 
@@ -151,9 +170,44 @@ bool FHtsUiScreensTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s / %s is not a blank picture (%d colours)"), C.Folder, Shot.Name, Colours), Colours >= 16);
 			if (bOk) ++Written;
 		}
+
+		// the working-life screens, in the order of a job: the board, the garage, the job taken, the preparation, the pump, the statement
+		const auto Shoot = [&](const TCHAR* Name, const TSharedRef<SWidget>& Widget)
+		{
+			int32 Colours = 0;
+			const bool bOk = UiTestRenderPng(Widget, C.Size, FPaths::Combine(Root, C.Folder, FString(Name) + TEXT(".png")), Colours);
+			TestTrue(FString::Printf(TEXT("%s / %s is drawn and saved (%d colours)"), C.Folder, Name, Colours), bOk && Colours >= 16);
+			if (bOk) ++Written;
+		};
+		Econ->BeginCareer(FName(TEXT("almora")), TEXT("Gokul"), 0, 1, false);
+		Shoot(TEXT("depot"), SNew(SHtsHub).Host(Weak));
+		Shoot(TEXT("job_board"), SNew(SHtsJobBoard).Host(Weak));
+		Shoot(TEXT("garage"), SNew(SHtsGarage).Host(Weak));
+		Shoot(TEXT("fuel_stop"), SNew(SHtsFuelStop).Host(Weak));
+		const std::vector<HtsJobs::Job> Board = Econ->GetBoard();
+		TestTrue(TEXT("the board of the first town has jobs"), !Board.empty());
+		for (const HtsJobs::Job& Job : Board)
+		{
+			if (!Econ->WhyNot(Job).empty()) continue;
+			Econ->SelectJob(Job.Id);
+			break;
+		}
+		TestTrue(TEXT("a job is taken"), Econ->AcceptSelected());
+		Shoot(TEXT("prep"), SNew(SHtsPrep).Host(Weak));
+		Shoot(TEXT("depot_with_job"), SNew(SHtsHub).Host(Weak));
+		Econ->StartJob();
+		Econ->AddFine("speeding", 1.0);
+		Econ->SetCargoDamage(0.15);
+		Econ->FinishJob(false);
+		Shoot(TEXT("delivery"), SNew(SHtsDelivery).Host(Weak));
+		Econ->BeginCareer(FName(TEXT("almora")), TEXT("Gokul"), 0, 1, false);
+		const std::vector<HtsJobs::Job> Board2 = Econ->GetBoard();
+		if (!Board2.empty()) { Econ->SelectJob(Board2.front().Id); Econ->AcceptSelected(); Econ->StartJob(); Econ->FinishJob(true); Shoot(TEXT("delivery_failed"), SNew(SHtsDelivery).Host(Weak)); }
 	}
 	AddInfo(FString::Printf(TEXT("%d pictures in %s"), Written, *Root));
 	HtsUiStyle::SetTextScale(1.f);
+	Ui->SetEconomyForTesting(nullptr);
+	Econ->RemoveFromRoot();
 	Ui->RemoveFromRoot();
 	return true;
 }

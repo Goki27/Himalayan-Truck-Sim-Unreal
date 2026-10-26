@@ -5,26 +5,26 @@ Written after the producer's note "you forget a lot of things: fuel, job market,
 ## 1. Menus and game flow
 | Item | State |
 |---|---|
-| Main menu: new game, continue, load, settings, credits, quit | open |
+| Main menu: new game, continue, load, settings, credits, quit | partial (built 2026-10-26, pictures checked, not yet played (`UI_SYSTEM.md`); load = one career) |
 | Career choice (truck / bus) and the start-area world map with 3 pins | partial (world map screen and unlock rules exist, `WORLD_MAP.md`) |
-| Profiles, save slots, autosave that never loses progress (T2) | open |
-| Pause menu (resume, restart, quit) | done |
-| Settings: graphics presets Low to Epic, resolution, upscaling and AA (T5), audio, controls and remapping (T3), language, accessibility (colour-blind, text size, subtitles), HUD options (T4) | open |
-| Loading screens with tips, tutorial / driving school, assist presets (T7) | open |
-| Credits and licences screen | open |
+| Profiles, save slots, autosave that never loses progress (T2) | partial (atomic saves with two backups done; one career, no slots yet) |
+| Pause menu (resume, restart, give the job up, settings, map, menu) | partial (built 2026-10-26, pictures checked, not yet played (`UI_SYSTEM.md`); the HUD still draws its own pause text) |
+| Settings: graphics presets Low to Epic, resolution, upscaling and AA (T5), audio, controls and remapping (T3), language, accessibility (colour-blind, text size, subtitles), HUD options (T4) | partial (graphics, audio, controls rebinding, gameplay, access, language in Hindi + English: built 2026-10-26, pictures checked, not yet played (`UI_SYSTEM.md`); pawn keys, audio buses, colour-blind filter not yet applied) |
+| Loading screens with tips, tutorial / driving school, assist presets (T7) | partial (loading screen with tips done; tutorial and assist presets open) |
+| Credits and licences screen | partial (built 2026-10-26, pictures checked, not yet played (`UI_SYSTEM.md`)) |
 | Photo mode, statistics, achievements | later |
 | Recovery: stand upright (done), tow / reset to road with a cost, game over rules | partial |
 
 ## 2. Jobs, money and economy
 | Item | State |
 |---|---|
-| Job market / freight board: cargo types, distance paid in real km, deadlines, urgency, fragile and hazardous cargo | open |
-| Company contracts, reputation, licence classes, XP | open (start values are placeholders in `Data/World/progress_rules.json`) |
-| Money: earnings, expenses, receipts, delivery summary screen | open |
-| **Fuel**: tank, consumption by load and grade, fuel stations and prices, refuelling, running dry | open |
+| Job market / freight board: cargo types, distance paid in real km, deadlines, urgency, fragile and hazardous cargo | partial (19 cargo, 22 places, 231 measured routes, board with filter and sort, deadlines, urgent; built 2026-10-26, pictures checked, not yet played (`UI_SYSTEM.md`)) |
+| Company contracts, reputation, licence classes, XP | partial (company jobs pay 30 %, own-truck jobs pay all; reputation and licence 1 to 3 feed the world map unlocks; all numbers are placeholders) |
+| Money: earnings, expenses, receipts, delivery summary screen | partial (ledger, statement screen, garage money page; built 2026-10-26, pictures checked, not yet played (`UI_SYSTEM.md`)) |
+| **Fuel**: tank, consumption by load and grade, fuel stations and prices, refuelling, running dry | partial (burn from real distance and climb, 12 pumps with prices, fuel screen, warnings; running dry only warns, no tow) |
 | Tolls (cash lane, FASTag), fines (speeding, overload), checkposts, weighbridge | open (road furniture partly planned) |
 | Insurance, repair bills, wages, loans | open |
-| Truck shop (7 trucks), buying your own truck, trade-in, tuning and parts, garage / depot | open (trucks exist, `VEHICLE_CATALOGUE.md`) |
+| Truck shop (7 trucks), buying your own truck, trade-in, tuning and parts, garage / depot | partial (buy with licence and money checks, garage screen; the driven vehicle is still the one the pawn builds) |
 | Cargo: loading and unloading, weight, securing, shifting, damage | open |
 | Trailers: coupling, trailer brakes, off-tracking, reversing | open |
 | Fair incident system: closures with a way round, explained penalties (D8) | open |
@@ -92,8 +92,8 @@ Passengers, stops and stands, timetables, fares, comfort on hairpins (D6), bus v
 |---|---|
 | Driving HUD (speed, gear, rpm, grade, wheels, help) | partial (developer HUD; the real HUD shows money, ETA, damage, fuel) |
 | Configurable HUD that never hides money, ETA or damage (T4) | open |
-| Job board, shop, map, notification and tutorial screens | open |
-| Hindi and Devanagari from day one (D11) | open |
+| Job board, shop, map, notification and tutorial screens | partial (job board, prep, fuel stop, delivery, garage, notifications built; tutorial open) |
+| Hindi and Devanagari from day one (D11) | partial (every screen in Hindi and English, Devanagari fonts and digits; the Hindi needs a native review) |
 
 ## 9. Quality, performance, tech
 Low to Epic presets with Low on 4-6 GB VRAM (D9), stutter-free streaming, a benchmark per phase against ETS2 / SnowRunner, memory and save integrity, crash and GPU-hang handling, internal test tools kept out of builds (guard exists), automated tests and gates, controller and wheel compatibility, accessibility options, a real player build and installer (never started, only when asked). State: partial.
