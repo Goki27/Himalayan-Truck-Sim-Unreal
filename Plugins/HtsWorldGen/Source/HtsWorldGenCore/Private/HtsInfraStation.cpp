@@ -144,6 +144,37 @@ namespace HtsInfra
 			}
 			if (L.P.size() >= 2) Out.push_back(std::move(L));
 		}
+		// OSM cuts a track into many short ways: ways that meet end to end at a node that exactly two ways share are one line (a switch, with three ways, stays a break)
+		for (bool Merged = true; Merged;)
+		{
+			Merged = false;
+			std::map<std::pair<double, double>, std::vector<std::pair<size_t, bool>>> Ends;   // end point -> (line, is the last point)
+			for (size_t I = 0; I < Out.size(); ++I)
+			{
+				Ends[{ Out[I].P.front()[0], Out[I].P.front()[1] }].push_back({ I, false });
+				Ends[{ Out[I].P.back()[0], Out[I].P.back()[1] }].push_back({ I, true });
+			}
+			std::vector<bool> Gone(Out.size(), false), Used(Out.size(), false);   // Used: joined in this pass (its ends changed)
+			for (const auto& Ep : Ends)
+			{
+				if (Ep.second.size() != 2) continue;
+				const size_t A = Ep.second[0].first, B = Ep.second[1].first;
+				const bool AEnd = Ep.second[0].second, BEnd = Ep.second[1].second;
+				if (A == B || Used[A] || Used[B]) continue;
+				RailLine& LA = Out[A];
+				RailLine& LB = Out[B];
+				if (!AEnd) std::reverse(LA.P.begin(), LA.P.end());                       // A ends at the join
+				if (BEnd) std::reverse(LB.P.begin(), LB.P.end());                        // B starts at the join
+				LA.P.insert(LA.P.end(), LB.P.begin() + 1, LB.P.end());
+				Gone[B] = Used[A] = Used[B] = true; Merged = true;
+			}
+			if (Merged)
+			{
+				std::vector<RailLine> Keep;
+				for (size_t I = 0; I < Out.size(); ++I) if (!Gone[I]) Keep.push_back(std::move(Out[I]));
+				Out = std::move(Keep);
+			}
+		}
 		return true;
 	}
 
@@ -242,6 +273,8 @@ namespace HtsInfra
 					return G;
 				}();
 				if (Grid.empty()) { ++Why["empty footprint"]; continue; }
+				// the rail data reaches 170 m beyond the landscape edge; the ground and the level end at 8128 m
+				if (std::any_of(Grid.begin(), Grid.end(), [](const std::array<double, 2>& G) { return std::fabs(G[0]) > 8128.0 - 6.0 || std::fabs(G[1]) > 8128.0 - 6.0; })) { ++Why["outside the landscape"]; continue; }
 				if (OtherRoadClearance(W.Net, Grid, -1) < 3.0) { ++Why["a road in the footprint"]; continue; }
 				if (W.HaveRivers && (W.Water.RiverClearanceBelow(Grid, 3.0) || W.Water.InLake(Grid))) { ++Why["river or lake"]; continue; }
 				if (W.Houses.NearRect(X, Y, Psi, Sx0, Sx1, Mirror ? -Ymax : Ymin, Mirror ? -Ymin : Ymax, 3.0)) { ++Why["houses"]; continue; }
@@ -265,9 +298,12 @@ namespace HtsInfra
 		}
 		if (!Best.Ok)
 		{
-			std::string Top; int N1 = 0;
-			for (const auto& Kv : Why) if (Kv.second > N1) { N1 = Kv.second; Top = Kv.first; }
-			Reason = "no place along the rail line within " + std::to_string(static_cast<int>(O.SearchM)) + " m (" + (Top.empty() ? std::string("nothing tried") : Top + " " + std::to_string(N1) + " times") + ")";
+			std::vector<std::pair<int, std::string>> Order;                           // every reason, the most frequent first
+			for (const auto& Kv : Why) Order.push_back({ Kv.second, Kv.first });
+			std::sort(Order.begin(), Order.end(), [](const auto& A, const auto& B) { return A.first != B.first ? A.first > B.first : A.second < B.second; });
+			std::string List;
+			for (const auto& Kv : Order) List += (List.empty() ? "" : ", ") + Kv.second + " " + std::to_string(Kv.first) + " times";
+			Reason = "no place along the rail line within " + std::to_string(static_cast<int>(O.SearchM)) + " m (" + (List.empty() ? std::string("nothing tried") : List) + ")";
 			return false;
 		}
 		Out = Station();

@@ -266,6 +266,7 @@ namespace HtsLevelToolsTests
 		Tools.Emplace(TEXT("ImportSigns"), [] { return UHtsLevelTools::ImportSigns(TEXT("_hts_test_nowhere")); });
 		Tools.Emplace(TEXT("ImportGantries"), [] { return UHtsLevelTools::ImportGantries(TEXT("_hts_test_nowhere")); });
 		Tools.Emplace(TEXT("ImportCells"), [] { return UHtsLevelTools::ImportCells(TEXT("D:/hts_test_nowhere")); });
+		Tools.Emplace(TEXT("ImportInfra"), [] { return UHtsLevelTools::ImportInfra(TEXT("_hts_test_nowhere")); });
 		Tools.Emplace(TEXT("ReplaceLandscape"), [] { return UHtsLevelTools::ReplaceLandscape(TEXT("D:/hts_test_nowhere.r16"), TEXT("D:/hts_test_nowhere.json")); });
 		Tools.Emplace(TEXT("ImportFurniture"), [] { return UHtsLevelTools::ImportFurniture(TEXT("D:/hts_test_nowhere")); });
 		Tools.Emplace(TEXT("BuildWaterBodies"), [] { return UHtsLevelTools::BuildWaterBodies(TEXT("_hts_test_nowhere")); });
@@ -631,6 +632,50 @@ bool FHtsLevelToolsGantriesTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------- BakeForest / BakeRocks
+
+// ---------------------------------------------------------------------------------------------------------------------------------- ImportInfra
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsInfraTest, "Hts.LevelTools.ImportInfra", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsInfraTest::RunTest(const FString& Parameters)
+{
+	FFixture F(*this);
+	if (!F.bReady) return true;
+	MarkDestructiveFolders(F.World);
+	const FString TollFolder = TEXT("/Game/HimalayanTruckSim/Roads/Toll"), StationFolder = TEXT("/Game/HimalayanTruckSim/Landmarks/Station");
+	F.Mesh(TollFolder, TEXT("SM_HTS_Toll_TestBooth")); F.Mesh(StationFolder, TEXT("SM_HTS_Stn_TestPlatform")); F.Mesh(KitFolder, TEXT("SM_HTS_SignGlyphK_UC_TestT"));
+	F.Put(Root() / TEXT("Data/Furniture/TollKit/SM_HTS_Toll_TestBooth.fbx"), TEXT("x")); F.Put(Root() / TEXT("Data/Furniture/StationKit/SM_HTS_Stn_TestPlatform.fbx"), TEXT("x"));
+	F.Put(Root() / TEXT("Data/Furniture/SignKit/SM_HTS_SignGlyphK_UC_TestT.fbx"), TEXT("x"));
+	const FSnapshot Before = Snapshot();
+	const FString R = F.Region(TEXT("infra"));
+	const FString File = F.RegionFile(R, TEXT("infra_instances.json"));
+	const auto Bad = [&](const FString& What, const TCHAR* Json, const TCHAR* Contains = nullptr) { F.Put(File, Json); Refused(*this, What, UHtsLevelTools::ImportInfra(R), Before, Contains); };
+
+	Refused(*this, TEXT("no infrastructure file"), UHtsLevelTools::ImportInfra(R), Before);
+	Bad(TEXT("empty object"), TEXT("{}"));
+	Bad(TEXT("not JSON"), TEXT("{{{"));
+	Bad(TEXT("a mesh with a number instead of rows"), TEXT(R"({"SM_HTS_Toll_TestBooth": 7})"));
+	Bad(TEXT("a row with two numbers"), TEXT(R"({"SM_HTS_Toll_TestBooth": [[1, 2]]})"));
+	Bad(TEXT("a toll mesh without FBX"), TEXT(R"({"SM_HTS_Toll_TestBooth": [[1, 2, 3, 4]], "SM_HTS_Toll_Nope": [[1, 2, 3, 4]]})"), TEXT("SM_HTS_Toll_Nope"));
+	Bad(TEXT("a station mesh without FBX"), TEXT(R"({"SM_HTS_Stn_Nope": [[1, 2, 3, 4]]})"), TEXT("SM_HTS_Stn_Nope"));
+	Bad(TEXT("a glyph without FBX"), TEXT(R"({"SM_HTS_SignGlyphK_UC_Nope": [[1, 2, 3, 4]]})"), TEXT("SM_HTS_SignGlyphK_UC_Nope"));
+	F.Put(Root() / TEXT("Data/Furniture/TollKit/SM_HTS_Toll_NotImported.fbx"), TEXT("x"));
+	Bad(TEXT("a mesh with FBX that is not imported as asset"), TEXT(R"({"SM_HTS_Toll_NotImported": [[1, 2, 3, 4]]})"), TEXT("SM_HTS_Toll_NotImported"));
+
+	F.Put(File, TEXT(R"({"SM_HTS_Toll_TestBooth": [[1, 2, 3, 4, 1, -1, 1]], "SM_HTS_Stn_TestPlatform": [[1, 2, 3, 4], [5, 6, 7, 8]], "SM_HTS_SignGlyphK_UC_TestT": [[1, 2, 3, 4, 0.3, 0.3, 0.3]]})"));
+	const FResult First = Succeeded(*this, TEXT("a valid file (a mirrored row with a negative scale is fine)"), UHtsLevelTools::ImportInfra(R));
+	TestEqual(TEXT("four rows in the file"), First.Num(TEXT("instances_in_file")), 4.0);
+	TestEqual(TEXT("four spawned"), First.Num(TEXT("instances_spawned")), 4.0);
+	TestEqual(TEXT("one call per group"), UHtsLevelToolsFake::Calls.Num(), 3);
+	const FString Calls = FString::Join(UHtsLevelToolsFake::Calls, TEXT("\n"));
+	TestTrue(TEXT("toll: the toll folder, 1200 to 1800"), Calls.Contains(FString::Printf(TEXT("%s, Infra/Toll, 1000, 1200, 1800)"), *TollFolder)));
+	TestTrue(TEXT("station: the station folder, 1500 to 2200"), Calls.Contains(FString::Printf(TEXT("%s, Infra/Station, 1000, 1500, 2200)"), *StationFolder)));
+	TestTrue(TEXT("lettering: the sign kit, 400 to 700"), Calls.Contains(FString::Printf(TEXT("%s, Infra/Lettering, 1000, 400, 700)"), *KitFolder)));
+	UHtsLevelToolsFake::Calls.Reset();
+	const FSnapshot AfterFirst = Snapshot();
+	Succeeded(*this, TEXT("the same file twice in a row"), UHtsLevelTools::ImportInfra(R));
+	TestTrue(TEXT("nothing doubled"), Same(AfterFirst, Snapshot()));
+	return true;
+}
 
 namespace HtsLevelToolsTests
 {
@@ -1180,6 +1225,8 @@ bool FHtsLevelToolsLiveTest::RunTest(const FString& Parameters)
 	Refuse(TEXT("ImportGantries(region without data)"), UHtsLevelTools::ImportGantries(TEXT("_hts_test_none")));
 	Refuse(TEXT("BuildWaterBodies(region without data)"), UHtsLevelTools::BuildWaterBodies(TEXT("_hts_test_none")));
 	Refuse(TEXT("ImportVillages(region without data)"), UHtsLevelTools::ImportVillages(TEXT("_hts_test_none"), 500.f));
+	Refuse(TEXT("ImportInfra(region without data)"), UHtsLevelTools::ImportInfra(TEXT("_hts_test_none")));
+	Refuse(TEXT("ImportInfra(../x)"), UHtsLevelTools::ImportInfra(TEXT("../x")));
 	Refuse(TEXT("BakeForest(region without data)"), UHtsLevelTools::BakeForest(TEXT("_hts_test_none"), 500.f, 2200.f, 2800.f));
 	Refuse(TEXT("BakeRocks(region without data)"), UHtsLevelTools::BakeRocks(TEXT("_hts_test_none"), 500.f, 2200.f, 2800.f, 700.f, 1000.f));
 	Refuse(TEXT("PlaceLandmarks(region without data)"), UHtsLevelTools::PlaceLandmarks(TEXT("_hts_test_none")));
@@ -1202,7 +1249,7 @@ bool FHtsLevelToolsRegisteredTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the toolset class is registered"), UToolsetRegistry::IsToolsetClassRegistered(UHtsLevelTools::StaticClass()));
 	TestTrue(TEXT("the toolset is registered by name"), UToolsetRegistry::IsToolsetRegistered(TEXT("HtsWorldGenEditor.HtsLevelTools")));
 	const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(UHtsLevelTools::StaticClass());
-	for (const TCHAR* Tool : { TEXT("ActorCounts"), TEXT("CleanEnvActors"), TEXT("CleanFolders"), TEXT("ImportSigns"), TEXT("ImportGantries"), TEXT("ImportCells"), TEXT("ReplaceLandscape"), TEXT("ImportFurniture"),
+	for (const TCHAR* Tool : { TEXT("ActorCounts"), TEXT("CleanEnvActors"), TEXT("CleanFolders"), TEXT("ImportSigns"), TEXT("ImportGantries"), TEXT("ImportInfra"), TEXT("ImportCells"), TEXT("ReplaceLandscape"), TEXT("ImportFurniture"),
 		TEXT("BuildWaterBodies"), TEXT("ImportVillages"), TEXT("ImportVillageWalls"), TEXT("BakeForest"), TEXT("BakeRocks"), TEXT("ShowRegion"), TEXT("CreateVehicleAssets"), TEXT("SaveAll") })
 		TestTrue(*FString::Printf(TEXT("the registry lists %s"), Tool), Schema.Contains(Tool));
 	// called the way the MCP calls it: a refused call (blank folder list) answers ok:false, changes nothing, whatever map is open

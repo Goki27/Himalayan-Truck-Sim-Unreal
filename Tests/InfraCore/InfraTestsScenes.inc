@@ -490,6 +490,22 @@
 		t.Check(R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed));
 	}
 
+	// A medium station in a town: roads on both sides of the line leave no room for the building, so the smaller recipe (halt) is used instead of no station (found on the real map: Haldwani, Rudrapur, Lalkuan, Kathgodam).
+	INFRA_TEST(integration_station_falls_back_to_a_smaller_kind)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Rails = { { { -600, 0 }, { 600, 0 } } };
+		S.Line(5, 3, 6.0, -600, 22, 600, 22); S.Line(6, 3, 6.0, -600, -22, 600, -22);
+		S.Stations = { { 31, "Big Town", "station", 0, 4 } };
+		Options O = OptionsFor(t, S, "st_fall");
+		Put(O.OverridesFile, "{\"stations\": {\"Big Town\": {\"kind\": \"medium\"}}}");
+		const Out R = Go(O);
+		const JValue* A = R.Manifest.Get("stations");
+		if (!A || A->Size() != 1) { t.Check(false, "placed with a smaller kind", Unplaced(R)); return; }
+		t.Check(A->A[0].Str("kind") == "halt", "the halt recipe was used", A->A[0].Str("kind"));
+		t.Check(R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed));
+	}
+
 	INFRA_TEST(integration_station_kinds)
 	{
 		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
@@ -561,6 +577,38 @@
 		const JValue* A = R.Manifest.Get("stations");
 		if (!A || A->Size() != 1) { t.Check(false, "placed", Unplaced(R)); return; }
 		t.Check(std::fabs(A->A[0].Num("x", 0)) > 30.0, "the station is away from the road", D(A->A[0].Num("x", 0)));
+		t.Check(R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed));
+	}
+
+	// The only rail that is long enough lies beyond the edge of the landscape (|y| > 8128): the station is not placed there (found on the real map: pieces at y = 8205).
+	INFRA_TEST(break_station_beyond_the_landscape_edge)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Rails = { { { 0, 8100 }, { 0, 8200 }, { 0, 8290 } } }; S.Stations = { { 11, "Edge Halt", "halt", 0, 7975 } };
+		const Out R = Go(OptionsFor(t, S, "st_edge"));
+		t.Check(R.R.StationsPlaced == 0 && !Unplaced(R).empty(), "no station outside the landscape, and the reason is listed", Unplaced(R));
+		t.Check(R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed));
+	}
+
+	// OSM cuts a track into many ways: a platform that lies across the join of two ways must still be placed (found on the real map: Kathgodam, "rail line too short"). A third way at the join (a switch) is not merged.
+	INFRA_TEST(integration_station_across_two_rail_ways)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; for (int I = -20; I < 20; ++I) S.Rails.push_back({ { I * 10.0, 0 }, { I * 10.0 + 10.0, 0 } });   // forty ways of 10 m: no way alone holds a platform
+		S.Stations = { { 11, "Joined Halt", "halt", 0, 4 } };
+		const Out R = Go(OptionsFor(t, S, "st_join"));
+		t.Check(R.R.StationsPlaced == 1, "placed over the join of two ways", Unplaced(R));
+		t.Check(R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed));
+	}
+
+	INFRA_TEST(break_station_at_a_switch_is_not_joined)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		// three ways meet at (0,0): the main line is NOT merged through the switch, so a platform across it does not exist; one slides off along a way
+		Scene S; S.Rails = { { { -300, 0 }, { 0, 0 } }, { { 0, 0 }, { 300, 0 } }, { { 0, 0 }, { 300, 40 } } }; S.Stations = { { 11, "Switch Halt", "halt", 0, 4 } };
+		const Out R = Go(OptionsFor(t, S, "st_switch"));
+		const JValue* A = R.Manifest.Get("stations");
+		if (A && A->Size() == 1) t.Check(std::fabs(A->A[0].Num("x", 0)) > 10.0, "not placed across the switch", D(A->A[0].Num("x", 0)));
 		t.Check(R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed));
 	}
 

@@ -759,6 +759,72 @@ FString UHtsLevelTools::ImportGantries(const FString& RegionArg)
 }
 
 FString UHtsLevelTools::ImportCells(const FString& Dir)
+FString UHtsLevelTools::ImportInfra(const FString& RegionArg)
+{
+	FReport R;
+	FString Error, Region;
+	if (!KumaonWorld(false, Error)) return Fail(Error);
+	if (!ResolveRegion(RegionArg, Region, Error)) return Fail(Error);
+	const FString TollDst = TEXT("/Game/HimalayanTruckSim/Roads/Toll"), StationDst = TEXT("/Game/HimalayanTruckSim/Landmarks/Station");
+	TSet<FString> TollMeshes, StationMeshes, GlyphMeshes;
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Root() / TEXT("Data/Furniture/TollKit/*.fbx")), true, false);
+	for (const FString& F : Files) TollMeshes.Add(FPaths::GetBaseFilename(F));
+	Files.Reset();
+	IFileManager::Get().FindFiles(Files, *(Root() / TEXT("Data/Furniture/StationKit/*.fbx")), true, false);
+	for (const FString& F : Files) StationMeshes.Add(FPaths::GetBaseFilename(F));
+	Files.Reset();
+	IFileManager::Get().FindFiles(Files, *(Root() / TEXT("Data/Furniture/SignKit/*.fbx")), true, false);
+	for (const FString& F : Files) GlyphMeshes.Add(FPaths::GetBaseFilename(F));
+	FInstanceFile Infra;
+	if (!ReadInstanceFile(Root() / TEXT("Data/Regions") / Region / TEXT("infra_instances.json"), Infra, Error)) return Fail(Error + TEXT(" (-Task=Infra)"));
+	if (Infra.Rows == 0) return Fail(TEXT("infra_instances.json has no instances (refusing to empty the plazas and stations and spawn nothing)"));
+	struct FGroup { FString Key; FString Folder; FString MeshFolder; float CullStart; float CullEnd; TSharedRef<FJsonObject> Meshes = MakeShared<FJsonObject>(); int32 Rows = 0; };
+	TArray<FGroup> Groups;
+	Groups.Add({ TEXT("toll"), TEXT("Infra/Toll"), TollDst, 1200.f, 1800.f });
+	Groups.Add({ TEXT("station"), TEXT("Infra/Station"), StationDst, 1500.f, 2200.f });
+	Groups.Add({ TEXT("lettering"), TEXT("Infra/Lettering"), SignKitFolder, 400.f, 700.f });
+	TArray<FString> Missing;
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Mesh : Infra.Json->Values)
+	{
+		if (Mesh.Value->AsArray().IsEmpty()) continue;
+		int32 Group;
+		if (Mesh.Key.StartsWith(TEXT("SM_HTS_Toll_"))) { if (!TollMeshes.Contains(Mesh.Key)) return Fail(FString::Printf(TEXT("no toll kit FBX for mesh %s"), *Mesh.Key)); Group = 0; }
+		else if (Mesh.Key.StartsWith(TEXT("SM_HTS_Stn_"))) { if (!StationMeshes.Contains(Mesh.Key)) return Fail(FString::Printf(TEXT("no station kit FBX for mesh %s"), *Mesh.Key)); Group = 1; }
+		else { if (!GlyphMeshes.Contains(Mesh.Key)) return Fail(FString::Printf(TEXT("no FBX for mesh %s"), *Mesh.Key)); Group = 2; }
+		if (!UEditorAssetLibrary::DoesAssetExist(Groups[Group].MeshFolder / Mesh.Key)) Missing.Add(Mesh.Key);
+		Groups[Group].Meshes->SetField(Mesh.Key, Mesh.Value);
+		Groups[Group].Rows += Mesh.Value->AsArray().Num();
+	}
+	if (!Missing.IsEmpty()) return Fail(FString::Printf(TEXT("%d meshes are not imported as assets (run the kit import: Docs/TOLL_AND_STATION.md): %s"), Missing.Num(), *FString::Join(Missing, TEXT(", "))));
+	if (!RequireStatic<FSpawnInstancedParams>(GMapBuildLibrary, TEXT("SpawnInstancedPerCell"), Error)) return Fail(Error);
+	const FString Tmp = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()) / TEXT("HtsInfra");
+	IFileManager::Get().MakeDirectory(*Tmp, true);
+	int32 Spawned = 0, Wanted = 0;
+	TSharedRef<FJsonObject> PerGroup = MakeShared<FJsonObject>();
+	for (const FGroup& G : Groups)
+	{
+		if (G.Rows == 0) continue;
+		const FString File = Tmp / FString::Printf(TEXT("%s_infra_%s.json"), *Region, *G.Key);
+		if (!FFileHelper::SaveStringToFile(FReport::Write(G.Meshes), *File)) return Fail(FString::Printf(TEXT("cannot write %s"), *File));
+		FSpawnInstancedParams P;
+		P.JsonFile = File; P.MeshFolder = G.MeshFolder; P.Folder = G.Folder; P.CellSizeM = 1000.f; P.CullStartM = G.CullStart; P.CullEndM = G.CullEnd;
+		if (!CallStatic(GMapBuildLibrary, TEXT("SpawnInstancedPerCell"), P, Error)) return Fail(Error);
+		TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetNumberField(TEXT("in_file"), G.Rows); Entry->SetNumberField(TEXT("spawned"), P.Return);
+		PerGroup->SetObjectField(G.Key, Entry);
+		Spawned += FMath::Max(P.Return, 0); Wanted += G.Rows;
+		UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: ImportInfra: %s: %d of %d (%.0f s)"), *G.Key, P.Return, G.Rows, FPlatformTime::Seconds() - R.T0);
+	}
+	const FString SaveError = SaveProblem();
+	R.Json->SetStringField(TEXT("region"), Region);
+	R.Json->SetObjectField(TEXT("groups"), PerGroup);
+	R.Json->SetNumberField(TEXT("instances_in_file"), Wanted);
+	R.Json->SetNumberField(TEXT("instances_spawned"), Spawned);
+	if (Spawned != Wanted) return R.Done(FString::Printf(TEXT("%d of %d infrastructure instances spawned (see the log)"), Spawned, Wanted));
+	return R.Done(SaveError);
+}
+
 {
 	FReport R;
 	FString Error;

@@ -292,7 +292,16 @@ namespace HtsInfra
 				Station S;
 				std::string Reason;
 				const std::string Kind = StationKind(N, Rules);
-				if (!PlanStation(W, StationKit, O, Rails, N, Kind, S, Reason))
+				// a big station in a town finds no room for its building: the next smaller recipe is better than no station at all
+				bool Planned = PlanStation(W, StationKit, O, Rails, N, Kind, S, Reason);
+				for (const std::string Smaller : { std::string("medium"), std::string("halt") })
+				{
+					if (Planned || (Kind != "terminus" && Kind != "medium") || (Smaller == "medium" && Kind != "terminus")) continue;
+					std::string Why2;
+					Planned = PlanStation(W, StationKit, O, Rails, N, Smaller, S, Why2);
+					if (!Planned) Reason += "; the " + Smaller + " recipe: " + Why2;
+				}
+				if (!Planned)
 				{
 					Un.push_back({ "station", "S" + std::to_string(N.Id), N.Name, N.X, N.Y, Reason });
 					++Res.StationsUnplaced;

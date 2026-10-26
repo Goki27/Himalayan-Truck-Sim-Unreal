@@ -38,6 +38,12 @@ public:
 	UFUNCTION(meta = (AICallable))
 	static FString ImportGantries(const FString& Region);
 
+	/** Spawns the toll plazas and railway stations of a region (Data/Regions/<Region>/infra_instances.json, written by -Task=Infra) from the two kits, in three groups (the outliner folders Infra/Toll, Infra/Station and Infra/Lettering,
+	 *  emptied first): the meshes of /Game/HimalayanTruckSim/Roads/Toll and /Game/HimalayanTruckSim/Landmarks/Station (collision from the UCX boxes of the FBX) and the sign kit glyphs of the station name boards. The meshes must be imported first
+	 *  (-Task=ImportAssets with Data/Furniture/TollKit/import_manifest.tsv and StationKit/import_manifest.tsv, then -Task=InfraMaterials: Docs/TOLL_AND_STATION.md). */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportInfra(const FString& Region);
+
 	/** Imports the road cells (manifest.json and the RoadCell_*.hrc files) of a folder written by the headless generator as cell static meshes and actors: the console command
 	 *  Hts.WorldGen.ImportCells. Dir is e.g. D:/HimalayanTruckSim_UE/scratch/uk_out/fin6/cells. */
 	UFUNCTION(meta = (AICallable))

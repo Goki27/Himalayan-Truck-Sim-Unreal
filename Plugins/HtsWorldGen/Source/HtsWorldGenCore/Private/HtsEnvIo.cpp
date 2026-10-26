@@ -155,6 +155,19 @@ bool FHtsEnvLayers::LoadAll(const FString& RoadsFile, const FString& Gen, const 
 			}
 		}
 	}
+	const FString InfraPadsFile = Gen / TEXT("infra_pads.json");                // the flat discs of the toll plazas and stations (-Task=Infra): kept free of trees and rocks like a landmark
+	if (FPaths::FileExists(InfraPadsFile))
+	{
+		rapidjson::Document D;
+		if (!ParseFile(InfraPadsFile, Bytes, D, OutError)) return false;
+		if (!D.IsArray()) { OutError = FString::Printf(TEXT("%s is not a list of pads"), *InfraPadsFile); return false; }
+		for (const rapidjson::Value& E : D.GetArray())
+		{
+			FHtsEnvLandmark M;
+			M.X = Num(E, "x"); M.Y = Num(E, "y"); M.R = Num(E, "r");
+			Landmarks.Add(M);
+		}
+	}
 	if (!VillagesFile.IsEmpty() && FPaths::FileExists(VillagesFile))
 	{
 		FHtsInstanceFile V;

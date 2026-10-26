@@ -354,7 +354,7 @@ namespace
 	}
 
 	// ======================================================================================================================================================= ways
-	enum class EKind : uint8 { None, Roads, Water, Building, Land };
+	enum class EKind : uint8 { None, Roads, Water, Building, Land, Rail };
 
 	EKind Classify(const FBlock& Blk, const FTags& T)
 	{
@@ -368,6 +368,7 @@ namespace
 			if (S >= 0 && Blk.Strings[S].N > 0 && !Is(K.Building, "no")) return EKind::Building;
 		}
 		if (In(K.Landuse, Landuse) || In(K.Natural, NaturalLand) || In(K.Leisure, LeisureLand)) return EKind::Land;
+		if (Is(K.Railway, "rail") || Is(K.Railway, "narrow_gauge")) return EKind::Rail;                 // the railway lines (rail.json: the infrastructure stage puts its stations along them)
 		return EKind::None;
 	}
 
@@ -659,8 +660,8 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 	Err.Reset();                                                                                // (Pass() reports a failure by a non-empty Err)
 	const int32 BatchBlobs = FMath::Max(1, O.BatchBlobs);
 	const double T0 = FPlatformTime::Seconds();
-	FLayerFile Water, Land, PlacesFile, PoisFile, AdminFile;
-	TSet<int64> SeenWater, SeenLand, SeenBuilding;
+	FLayerFile Water, Land, PlacesFile, PoisFile, AdminFile, Rail;
+	TSet<int64> SeenWater, SeenLand, SeenBuilding, SeenRail;
 	TSet<FString> SeenRelationRing;                                                         // ('water', -rid) and ('land', -rid, length, first point) as text keys
 	TArray<FPlace> Places;
 	TMap<int64, int32> PlaceIndex;
@@ -764,7 +765,7 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 					for (TPair<int64, TArray<FVector2d>>& Bg : WB.Boundary) Boundary.Add(Bg.Key, MoveTemp(Bg.Value));
 					for (const FWayRec& R : WB.Ways)
 					{
-						TSet<int64>& Seen = R.Kind == EKind::Water ? SeenWater : (R.Kind == EKind::Land ? SeenLand : SeenBuilding);
+						TSet<int64>& Seen = R.Kind == EKind::Water ? SeenWater : (R.Kind == EKind::Land ? SeenLand : (R.Kind == EKind::Rail ? SeenRail : SeenBuilding));
 						if (Seen.Contains(R.Id)) continue;
 						Seen.Add(R.Id);
 						if (R.Kind == EKind::Building)
@@ -774,8 +775,8 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 							continue;
 						}
 						if (R.TextEnd <= R.TextStart) continue;                              // land that is not a closed ring
-						(R.Kind == EKind::Water ? Water : Land).Add(WB.Text.GetData() + R.TextStart, R.TextEnd - R.TextStart);
-						if (R.Kind == EKind::Water) ++Stats.Water; else ++Stats.Land;
+						(R.Kind == EKind::Water ? Water : (R.Kind == EKind::Rail ? Rail : Land)).Add(WB.Text.GetData() + R.TextStart, R.TextEnd - R.TextStart);
+						if (R.Kind == EKind::Water) ++Stats.Water; else if (R.Kind == EKind::Rail) ++Stats.Rail; else ++Stats.Land;
 					}
 				})) return false;
 		}
@@ -879,7 +880,7 @@ bool FHtsOsmLayerExtractor::Run(const FHtsOsmLayerOptions& O, FHtsOsmLayerStats&
 		++Stats.AdminRelations;
 	}
 	if (!Water.Save(O.OutFolder / TEXT("water.json"), Err) || !Land.Save(O.OutFolder / TEXT("landcover.json"), Err) || !PlacesFile.Save(O.OutFolder / TEXT("places.json"), Err)
-		|| !PoisFile.Save(O.OutFolder / TEXT("pois.json"), Err) || !AdminFile.Save(O.OutFolder / TEXT("admin.json"), Err)) return false;
+		|| !PoisFile.Save(O.OutFolder / TEXT("pois.json"), Err) || !AdminFile.Save(O.OutFolder / TEXT("admin.json"), Err) || !Rail.Save(O.OutFolder / TEXT("rail.json"), Err)) return false;
 	if (Buildings.Num() == 0) IFileManager::Get().Delete(*(O.OutFolder / TEXT("buildings.npz")), false, true, true);          // a file of an earlier run would stay next to the fresh layers
 	else
 	{

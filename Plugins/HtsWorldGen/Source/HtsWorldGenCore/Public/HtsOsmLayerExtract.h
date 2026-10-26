@@ -9,6 +9,7 @@
  *   landcover.json  closed ways with landuse, natural (wood, scrub ...) or leisure land, and the rings of the land cover multipolygons (negative ids)
  *   places.json     nodes with place = city .. isolated_dwelling, natural = peak / saddle, mountain_pass = yes
  *   pois.json       the other points of interest (bus stops, amenities, tourism, railway stations, towers)
+ *   rail.json       ways with railway = rail or narrow_gauge, in the layout of water.json (the infrastructure stage, Docs/TOLL_AND_STATION.md, puts the railway stations along them)
  *   buildings.npz   one entry per building way: lat, lon (the mean of its nodes), area (m2, float32), kind (0 house or unknown, 1 apartments / commercial / industrial, 2 religious)
  *   admin.json      the boundary = administrative relations of admin level 4-6 with a wanted name, with the geometry of their member ways (no clipping: a district is whole)
  * Four scans of each file: the relations, the ways of the relations, the nodes (those inside the box, those the relation ways need, the points of interest), the ways. Several files are merged in the order given;
@@ -26,7 +27,7 @@ struct HTSWORLDGENCORE_API FHtsOsmLayerOptions
 
 struct HTSWORLDGENCORE_API FHtsOsmLayerStats
 {
-	int64 Water = 0, WaterLakes = 0, Land = 0, LandRings = 0, Buildings = 0, Places = 0, Pois = 0, AdminRelations = 0;
+	int64 Water = 0, WaterLakes = 0, Land = 0, LandRings = 0, Buildings = 0, Places = 0, Pois = 0, AdminRelations = 0, Rail = 0;
 	int64 NodesKept = 0, BoundaryWays = 0, Blobs = 0, BadBlobs = 0;
 	double Seconds = 0.0;
 
