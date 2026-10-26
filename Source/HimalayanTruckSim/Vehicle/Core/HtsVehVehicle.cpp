@@ -653,7 +653,7 @@ namespace HtsVeh
 					int32_t ND = 0;
 					for (const Wheel& W : Wheels) if (S.Axles[W.Axle].bDriven) { Wp += W.Omega; ++ND; }
 					Wp = ND ? Wp / ND : 0.0;
-					const double Target = std::max(S.IdleRpm * RpmToRad, std::fabs(Rat * Wp));
+					const double Target = std::max(S.IdleRpm * RpmToRad, Rat * Wp);      // signed: a box the wheels turn against the gear (rolling back in a forward gear) leaves the engine at idle (it was revved to the size of that speed: 1.3 x the redline, found by Test_GearboxBreak)
 					Te = Clamp(EngineInertia / 0.15 * (Target - EngineOmega), -0.6 * S.PeakTorqueNm, 0.6 * S.PeakTorqueNm);
 				}
 				Eng.Te = Te; Eng.Ratio = Rat; Eng.bInGear = bInGear; Eng.Fuel = Fuel;
