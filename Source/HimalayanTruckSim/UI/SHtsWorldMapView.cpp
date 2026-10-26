@@ -833,6 +833,7 @@ void SHtsWorldMapView::StartSelected()
 void SHtsWorldMapView::RequestClose()
 {
 	if (Mode == EHtsWorldMapMode::View) OnCloseRequested.ExecuteIfBound();
+	else if (UHtsWorldMapSubsystem* Subsys = Sys()) Subsys->OnChooseBackRequested.Broadcast();
 }
 
 FReply SHtsWorldMapView::OnStartClicked()

@@ -7,6 +7,7 @@
 #include "InputCoreTypes.h"
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/HtsTruckPawn.h"
+#include "UI/HtsUiSubsystem.h"
 #include "World/HtsWorldMapSubsystem.h"
 
 // ------------------------------------------------------------------------------------------------ controller
@@ -17,7 +18,15 @@ void AHtsCareerPlayerController::BeginPlay()
 	if (!IsLocalController()) return;
 	UHtsWorldMapSubsystem* Sub = UHtsWorldMapSubsystem::Get(this);
 	if (!Sub) return;
-	Sub->OnStartSelected.AddDynamic(this, &AHtsCareerPlayerController::OnStartSelected);
+	Sub->OnStartSelected.AddDynamic(this, &AHtsCareerPlayerController::OnStartSelected);   // the truck appears when a start area is chosen (by the world map screen, or by Continue)
+	if (UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this))
+	{
+		if (Ui->IsReady())
+		{
+			Ui->StartFrontEnd(this);   // the main menu is the first screen; it shows the world map itself when a new career asks for a start town
+			return;
+		}
+	}
 	if (Sub->NeedsStartChoice() && !GetPawn()) Sub->ShowWorldMap(this, EHtsWorldMapMode::ChooseStart);
 }
 
@@ -60,6 +69,10 @@ void AHtsCareerPlayerController::ToggleWorldMap()
 {
 	UHtsWorldMapSubsystem* Sub = UHtsWorldMapSubsystem::Get(this);
 	if (!Sub || !Sub->IsReady() || !IsLocalController()) return;
+	if (const UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this))
+	{
+		if (Ui->IsFrontEndActive() && Ui->CurrentScreen() != HtsUi::Screen::Drive) return;   // in a menu the key belongs to the menu
+	}
 	if (Sub->IsWorldMapOpen())
 	{
 		if (!Sub->NeedsStartChoice()) Sub->CloseWorldMap();   // the start has to be chosen first: the map stays

@@ -1,0 +1,199 @@
+// UHtsUiSubsystem: the front end of the game (Docs/UI_SYSTEM.md). It owns what the plain-C++ UI core decides (texts in Hindi and English, settings with their file, the control bindings, the screen flow, the notification queue, the loading model)
+// and the engine side of it: it builds the Slate screens, applies the settings to the engine (console variables, window mode, volume, UI scale, language), runs the effects the flow asks for (save, load, pause, input mode, quit) and keeps the menu camera.
+// The screens (UI/SHts*.h) only draw and send events: they call Post(FlowEvent), read texts with T() and edit the settings through EditSettings() + SettingsEdited().
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "Containers/Ticker.h"
+#include "InputCoreTypes.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "UI/Core/HtsUiFlow.h"
+#include "UI/Core/HtsUiNotify.h"
+#include "UI/Core/HtsUiSettings.h"
+#include "UI/Core/HtsUiStrings.h"
+#include "HtsUiSubsystem.generated.h"
+
+class APlayerController;
+class ACameraActor;
+class SHtsUiRoot;
+class SWidget;
+class UHtsUiRootWidget;
+
+/** Which part of the settings changed: the subsystem applies that part (and saves). */
+enum class EHtsUiSettingsPart : uint8 { Graphics, Display, Audio, Controls, Gameplay, Access, Language };
+
+/** The user widget that carries the Slate root of the front end into the viewport (no Blueprint asset, like the world map widget). */
+UCLASS()
+class HIMALAYANTRUCKSIM_API UHtsUiRootWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	void Setup(UHtsUiSubsystem* InSubsystem);
+	TSharedPtr<SHtsUiRoot> GetRoot() const { return Root; }
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UHtsUiSubsystem> Subsystem;
+	TSharedPtr<SHtsUiRoot> Root;
+};
+
+UCLASS()
+class HIMALAYANTRUCKSIM_API UHtsUiSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	/** For automation tests: loads the texts, presets, default settings and bindings without a game instance (no ticker, no screens). */
+	void InitializeForTesting();
+
+	static UHtsUiSubsystem* Get(const UObject* WorldContext);
+
+	// ---------------------------------------------------------------- data
+	/** False when Data/Ui/strings.json or graphics_presets.json could not be used: GetLoadProblem says why (the old screens keep working then). */
+	bool IsReady() const { return bReady; }
+	const FString& GetLoadProblem() const { return LoadProblem; }
+
+	/** The text of a key in the language of the settings (a missing key shows "!key!"). */
+	FString T(const char* Key) const;
+	FString TF(const char* Key, const TArray<FString>& Args) const;
+	FString Rupees(double Amount) const;
+	FString Km(double Kilometres) const;
+	FString Duration(double Minutes) const;
+	FString Digits(const FString& Text) const;
+	HtsUi::Lang GetLanguage() const { return Settings.Language.Language; }
+	const HtsUi::StringTable& GetStrings() const { return Strings; }
+
+	// ---------------------------------------------------------------- settings
+	const HtsUi::Settings& GetSettings() const { return Settings; }
+	/** Change a value, then call SettingsEdited with the part you changed. */
+	HtsUi::Settings& EditSettings() { return Settings; }
+	void SettingsEdited(EHtsUiSettingsPart Part);
+	const HtsUi::PresetTable& GetPresets() const { return Presets; }
+	HtsUi::BindingMap& GetBindings() { return Bindings; }
+	const HtsUi::BindingMap& GetBindings() const { return Bindings; }
+	/** After the player changed a binding: stores the changes in the settings and saves. */
+	void BindingsEdited();
+	/** The key now in effect for an action slot (the pawn asks this when it builds its key lists). */
+	FKey GetEffectiveKey(const FString& ActionName, HtsUi::BindSlot Slot) const;
+	FSimpleMulticastDelegate OnBindingsChanged;
+	/** The audio volume of one bus, 0 .. 1, master included (engine, world, music, ui, voice). */
+	float GetBusVolume(const FString& Bus) const;
+	HtsUi::DisplayRevert& GetRevert() { return Revert; }
+	/** The resolutions the display offers, biggest first (a fallback list when the engine reports none). */
+	TArray<FIntPoint> GetResolutions() const;
+	/** Applies resolution and window mode of the settings to the engine (the caller started the revert timer). */
+	void ApplyDisplayNow();
+
+	// ---------------------------------------------------------------- flow and screens
+	HtsUi::Screen CurrentScreen() const { return Flow.Current(); }
+	HtsUi::Modal CurrentModal() const { return Flow.CurrentModal(); }
+	/** The event is handled at the start of the next frame (a click must not rebuild the screen it came from). */
+	void Post(HtsUi::FlowEvent E);
+	/** Starts the front end for a local player: the boot screen, then the main menu. Does nothing without data. */
+	void StartFrontEnd(APlayerController* PC);
+	bool IsFrontEndActive() const { return bFrontEnd; }
+	/** "Almora, Rs 25,000": where the career started and the money, for the Continue button and the depot. */
+	FString ProfileHint() const;
+	HtsUi::FlowContext BuildContext() const;
+	/** The settings screen opened from a place that is not in the flow (the pause menu's controls button): which tab to show first. */
+	int32 ConsumeSettingsTab();
+	void SetSettingsTab(int32 Tab) { PendingSettingsTab = Tab; }
+	/** The new driver form: name and money preset typed so far (read by the profile screen and by the flow context). */
+	FString DraftName;
+	int32 DraftCompany = 0;
+	int32 DraftEconomy = 1;
+
+	// ---------------------------------------------------------------- messages and loading
+	void Notify(const char* Key, const TArray<FString>& Args = TArray<FString>(), HtsUi::NoteKind Kind = HtsUi::NoteKind::Info, int32 Priority = 0, double Seconds = 4.0, double Cooldown = 0.0);
+	HtsUi::Notifier& GetNotes() { return Notes; }
+	HtsUi::LoadingModel& GetLoading() { return Loading; }
+	/** Shows the pause menu is the front end's (the HUD does not draw its own while this is true). */
+	bool IsPauseMenuShown() const { return Flow.Current() == HtsUi::Screen::Pause || (Flow.IsPaused() && Flow.Current() != HtsUi::Screen::Drive); }
+
+	/** Console / test hooks: show a screen by name without the flow (the screenshots use them). */
+	void DebugShowScreen(HtsUi::Screen S);
+	TSharedPtr<SWidget> DebugBuildScreen(HtsUi::Screen S);
+	UHtsUiRootWidget* GetRootWidget() const { return RootWidget; }
+
+	APlayerController* GetPlayerController() const { return Player.Get(); }
+
+private:
+	bool TickFrame(float Dt);
+	void LoadData();
+	void LoadSettings();
+	void SaveSettingsNow();
+	void ApplyAllSettings();
+	void ApplyGraphics();
+	void ApplyAudio();
+	void ApplyAccess();
+	void ApplyLanguage();
+	void EnsureRoot();
+	void ShowScreen(HtsUi::Screen S);
+	void RefreshScreen();
+	void SyncPresentation();
+	TSharedRef<SWidget> BuildScreen(HtsUi::Screen S);
+	void ShowModal(HtsUi::Modal M);
+	void RunFlow(HtsUi::FlowEvent E);
+	void RunEffects(const HtsUi::FlowResult& R);
+	void RunEffect(HtsUi::Effect E);
+	void SetInputMode(bool bMenu);
+	void InjectKey(const FKey& Key);
+	void FollowPawnPause();
+	void SpawnMenuCamera();
+	void RemoveMenuCamera();
+	UFUNCTION()
+	void OnStartSelectedByMap(FName AreaId);
+	void OnChooseBackFromMap();
+
+	HtsUi::StringTable Strings;
+	HtsUi::PresetTable Presets;
+	HtsUi::Settings Settings;
+	HtsUi::BindingMap Bindings;
+	HtsUi::Flow Flow;
+	HtsUi::Notifier Notes;
+	HtsUi::LoadingModel Loading;
+	HtsUi::DisplayRevert Revert;
+	FString LoadProblem;
+	bool bReady = false;
+	bool bFrontEnd = false;
+	bool bSettingsDirty = false;
+	double SaveAt = 0.0;
+	int32 PendingSettingsTab = -1;
+	TArray<HtsUi::FlowEvent> Queue;
+	FTSTicker::FDelegateHandle TickHandle;
+	double ClockSeconds = 0.0;
+	double PauseResumeWait = -1.0;
+	bool bPawnPausedSeen = false;
+
+	TWeakObjectPtr<APlayerController> Player;
+	UPROPERTY(Transient)
+	TObjectPtr<UHtsUiRootWidget> RootWidget;
+	UPROPERTY(Transient)
+	TObjectPtr<ACameraActor> MenuCamera;
+	TSharedPtr<SHtsUiRoot> Root;
+	HtsUi::Screen ShownScreen = HtsUi::Screen::Count;
+	HtsUi::Modal ShownModal = HtsUi::Modal::Count;
+	double LoadingFailedAt = -1.0;
+	FKey PendingRelease;
+	FVector MenuCameraBase = FVector::ZeroVector;
+	FVector MenuCameraForward = FVector::ForwardVector;
+	double MenuCameraTime = 0.0;
+	float PadPollClock = 0.f;
+	bool bPadAttached = true;
+	bool bPadSeen = false;
+	bool bWorldMapShown = false;
+	FDelegateHandle ChooseBackHandle;
+	bool bCareerReady = false;
+	FString ProfileNameSaved;
+	int32 ProfileCompanySaved = 0;
+	int32 ProfileEconomySaved = 1;
+};

@@ -1,0 +1,154 @@
+#include "UI/HtsUiStyle.h"
+
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Engine/FontFace.h"
+#include "Fonts/CompositeFont.h"
+#include "Styling/CoreStyle.h"
+#include "UObject/UObjectGlobals.h"
+
+namespace HtsUiStyle
+{
+	namespace
+	{
+		float GUiTextScale = 1.f;
+		bool GUiUsesGamepad = false;
+
+		struct FUiFonts
+		{
+			TSharedPtr<FStandaloneCompositeFont> Display, Ui, UiSemi, UiBold;
+			bool bTried = false;
+			bool bOk = false;
+		};
+
+		FUiFonts& UiFontsState()
+		{
+			static FUiFonts Fonts;
+			return Fonts;
+		}
+
+		UFontFace* UiLoadFace(const TCHAR* Name)
+		{
+			const FString Path = FString::Printf(TEXT("/Game/HimalayanTruckSim/UI/Fonts/%s.%s"), Name, Name);
+			return LoadObject<UFontFace>(nullptr, *Path);
+		}
+
+		/** A composite font: the primary face for Latin (and for Devanagari where it has the glyphs), the Noto Sans Devanagari face behind it as the fallback. */
+		TSharedPtr<FStandaloneCompositeFont> UiMakeFont(UFontFace* Primary, UFontFace* DevanagariFallback)
+		{
+			if (!Primary) return nullptr;
+			TSharedPtr<FStandaloneCompositeFont> Font = MakeShared<FStandaloneCompositeFont>();
+			FTypefaceEntry Main(FName(TEXT("Regular")));
+			Main.Font = FFontData(Primary);
+			Font->DefaultTypeface.Fonts.Add(Main);
+			if (DevanagariFallback)
+			{
+				FTypefaceEntry Fallback(FName(TEXT("Devanagari")));
+				Fallback.Font = FFontData(DevanagariFallback);
+				Font->FallbackTypeface.Typeface.Fonts.Add(Fallback);
+			}
+			return Font;
+		}
+	}
+
+	FLinearColor Hex(uint32 Rgb, float Alpha)
+	{
+		const FColor C(static_cast<uint8>((Rgb >> 16) & 0xFF), static_cast<uint8>((Rgb >> 8) & 0xFF), static_cast<uint8>(Rgb & 0xFF), 255);
+		FLinearColor L = FLinearColor::FromSRGBColor(C);
+		L.A = Alpha;
+		return L;
+	}
+
+	FLinearColor Ink() { return Hex(0x120E0C); }
+	FLinearColor Panel() { return Hex(0x1D1714); }
+	FLinearColor PanelRaised() { return Hex(0x2E241E); }
+	FLinearColor Cream() { return Hex(0xF4EAD5); }
+	FLinearColor Muted() { return Hex(0xB9AA90); }
+	FLinearColor Saffron() { return Hex(0xF28C28); }
+	FLinearColor Marigold() { return Hex(0xFFC62E); }
+	FLinearColor Red() { return Hex(0xD7352B); }
+	FLinearColor Teal() { return Hex(0x137F7A); }
+	FLinearColor Leaf() { return Hex(0x4CAF5E); }
+	FLinearColor Sky() { return Hex(0x4A9AD8); }
+	FLinearColor Veil(float Alpha) { return Hex(0x0A0706, Alpha); }
+
+	bool EnsureFonts()
+	{
+		FUiFonts& F = UiFontsState();
+		if (F.bTried) return F.bOk;
+		F.bTried = true;
+		UFontFace* Devanagari = UiLoadFace(TEXT("NotoSansDevanagari_Variable"));
+		F.Display = UiMakeFont(UiLoadFace(TEXT("Teko_Variable")), Devanagari);
+		F.Ui = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Medium")), Devanagari);
+		F.UiSemi = UiMakeFont(UiLoadFace(TEXT("Rajdhani_SemiBold")), Devanagari);
+		F.UiBold = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Bold")), Devanagari);
+		F.bOk = F.Display.IsValid() && F.Ui.IsValid() && F.UiSemi.IsValid() && F.UiBold.IsValid() && Devanagari != nullptr;
+		return F.bOk;
+	}
+
+	void SetTextScale(float Scale)
+	{
+		GUiTextScale = FMath::Clamp(Scale, 0.8f, 1.6f);
+	}
+
+	float GetTextScale()
+	{
+		return GUiTextScale;
+	}
+
+	bool UsesGamepad()
+	{
+		return GUiUsesGamepad;
+	}
+
+	void SetUsesGamepad(bool bGamepad)
+	{
+		GUiUsesGamepad = bGamepad;
+	}
+
+	FSlateFontInfo Font(EFont Role, int32 Size)
+	{
+		EnsureFonts();
+		const FUiFonts& F = UiFontsState();
+		const float Scaled = FMath::Max(8.f, static_cast<float>(Size) * GUiTextScale);
+		const TSharedPtr<FStandaloneCompositeFont>* Pick = nullptr;
+		switch (Role)
+		{
+		case EFont::Display: Pick = &F.Display; break;
+		case EFont::UiSemi: Pick = &F.UiSemi; break;
+		case EFont::UiBold: Pick = &F.UiBold; break;
+		default: Pick = &F.Ui; break;
+		}
+		if (Pick && Pick->IsValid()) return FSlateFontInfo(TSharedPtr<const FCompositeFont>(*Pick), Scaled);
+		return FCoreStyle::GetDefaultFontStyle(Role == EFont::Ui ? "Regular" : "Bold", FMath::RoundToInt(Scaled));
+	}
+
+	const FSlateBrush* White()
+	{
+		static const FSlateColorBrush Brush(FLinearColor::White);
+		return &Brush;
+	}
+
+	const FSlateBrush* Rounded8()
+	{
+		static const FSlateRoundedBoxBrush Brush(FLinearColor::White, 8.f);
+		return &Brush;
+	}
+
+	const FSlateBrush* Rounded14()
+	{
+		static const FSlateRoundedBoxBrush Brush(FLinearColor::White, 14.f);
+		return &Brush;
+	}
+
+	FString FromUtf8(const std::string& S)
+	{
+		return FString(FUTF8ToTCHAR(S.c_str(), static_cast<int32>(S.size())).Get());
+	}
+
+	std::string ToUtf8(const FString& S)
+	{
+		const FTCHARToUTF8 Conv(*S);
+		return std::string(Conv.Get(), static_cast<size_t>(Conv.Length()));
+	}
+}

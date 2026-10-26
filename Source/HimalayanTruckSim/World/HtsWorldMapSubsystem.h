@@ -104,8 +104,18 @@ public:
 
 	// ---------------------------------------------------------------- saving
 	void SaveProgress();
+	/** A new career is being made: the progress is a fresh draft that is not saved until CommitDraftCareer; AbortDraftCareer brings the old progress back (the new-career form of the front end can be cancelled half way without losing a save). */
+	void BeginDraftCareer();
+	void CommitDraftCareer();
+	void AbortDraftCareer();
+	bool IsDraftCareer() const { return bDraft; }
+	/** A career exists: a start area was chosen and saved (not while a draft is being made). */
+	bool HasCareer() const { return bReady && !bDraft && !Progress.SelectedStart.empty(); }
 	/** A new career: stats at their start values, nothing unlocked or chosen (the save slot is overwritten). */
 	void ResetProgress();
+
+	/** Esc or Back on the start choice (the front end listens: it goes back to the new-driver form). Nothing listens without the front end. */
+	FSimpleMulticastDelegate OnChooseBackRequested;
 
 	UPROPERTY(BlueprintAssignable, Category = "Hts|World")
 	FHtsStartSelected OnStartSelected;
@@ -126,6 +136,9 @@ private:
 	FString LoadProblem;
 	bool bReady = false;
 	bool bStartChosenThisSession = false;
+	bool bDraft = false;
+	bool bDraftBackupStarted = false;
+	HtsWorld::ProgressState DraftBackup;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UHtsWorldMapWidget> OpenWidget;

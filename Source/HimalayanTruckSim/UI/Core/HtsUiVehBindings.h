@@ -54,6 +54,23 @@ namespace HtsUi
 		}
 	}
 
+	/** "ReverseToggle" -> "action.reverse_toggle": the key of the text that names a control in Data/Ui/strings.json. */
+	inline std::string ActionStringKey(const std::string& Action)
+	{
+		std::string Out = "action.";
+		for (size_t I = 0; I < Action.size(); ++I)
+		{
+			const char C = Action[I];
+			if (C >= 'A' && C <= 'Z')
+			{
+				if (I > 0) Out += '_';
+				Out += static_cast<char>(C - 'A' + 'a');
+			}
+			else Out += C;
+		}
+		return Out;
+	}
+
 	inline std::vector<BindingDefault> ToBindingDefaults(const std::vector<HtsVeh::Binding>& Table)
 	{
 		std::vector<BindingDefault> Out;

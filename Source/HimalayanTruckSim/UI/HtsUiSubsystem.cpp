@@ -1,0 +1,909 @@
+#include "UI/HtsUiSubsystem.h"
+
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InputComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/GameUserSettings.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "World/Core/HtsWorldJson.h"
+#include "Widgets/SNullWidget.h"
+#include "UI/Core/HtsUiFile.h"
+#include "UI/Core/HtsUiVehBindings.h"
+#include "UI/HtsUiStyle.h"
+#include "UI/SHtsMenuScreens.h"
+#include "UI/SHtsSettingsScreen.h"
+#include "UI/SHtsUiRoot.h"
+#include "Vehicle/HtsTruckPawn.h"
+#include "Widgets/Layout/SDPIScaler.h"
+#include "World/HtsWorldMapSubsystem.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogHtsUi, Log, All);
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarHtsUiApplyInEditor(TEXT("hts.Ui.ApplyInEditor"), 0,
+		TEXT("1: the settings screen also changes the engine's scalability, volume and window while running inside the editor (off by default: a Play-in-Editor session must not change the editor)."), ECVF_Default);
+
+	/** The engine's file manager behind the UI core's file interface (settings, profile). */
+	class FUiSubFileSystem : public HtsUi::IFileSystem
+	{
+	public:
+		bool Read(const std::string& Path, std::string& Out) override
+		{
+			TArray<uint8> Bytes;
+			if (!FFileHelper::LoadFileToArray(Bytes, *HtsUiStyle::FromUtf8(Path))) return false;
+			Out.assign(reinterpret_cast<const char*>(Bytes.GetData()), static_cast<size_t>(Bytes.Num()));
+			return true;
+		}
+		bool Write(const std::string& Path, const std::string& Data) override
+		{
+			const FString File = HtsUiStyle::FromUtf8(Path);
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+			TArray<uint8> Bytes;
+			Bytes.Append(reinterpret_cast<const uint8*>(Data.data()), static_cast<int32>(Data.size()));
+			return FFileHelper::SaveArrayToFile(Bytes, *File);
+		}
+		bool Rename(const std::string& From, const std::string& To) override
+		{
+			return IFileManager::Get().Move(*HtsUiStyle::FromUtf8(To), *HtsUiStyle::FromUtf8(From), true, true, false, true);
+		}
+		bool Remove(const std::string& Path) override
+		{
+			return IFileManager::Get().Delete(*HtsUiStyle::FromUtf8(Path), false, true, true);
+		}
+		bool Exists(const std::string& Path) override
+		{
+			return IFileManager::Get().FileExists(*HtsUiStyle::FromUtf8(Path));
+		}
+	};
+
+	FString UiSubSettingsPath()
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Hts"), TEXT("settings.json")));
+	}
+
+	FString UiSubProfilePath()
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Hts"), TEXT("profile.json")));
+	}
+
+	bool UiSubReadProjectFile(const TCHAR* Relative, std::string& OutText)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(FPaths::ProjectDir(), Relative))) return false;
+		OutText = HtsUiStyle::ToUtf8(Text);
+		return true;
+	}
+
+	const char* const UiSubScreenNames[] = { "Boot", "MainMenu", "Settings", "Credits", "ProfileSelect", "ProfileCreate", "WorldMap", "Hub", "JobBoard", "Prep", "Garage", "Loading", "Drive", "Pause", "Delivery" };
+}
+
+// ------------------------------------------------------------------------------------------------ the root widget
+
+void UHtsUiRootWidget::Setup(UHtsUiSubsystem* InSubsystem)
+{
+	Subsystem = InSubsystem;
+}
+
+TSharedRef<SWidget> UHtsUiRootWidget::RebuildWidget()
+{
+	TWeakObjectPtr<UHtsUiSubsystem> Weak(Subsystem);
+	Root = SNew(SHtsUiRoot).Host(Weak);
+	return SNew(SDPIScaler).DPIScale_Lambda([Weak]() { const UHtsUiSubsystem* S = Weak.Get(); return S ? static_cast<float>(S->GetSettings().Access.UiScale) : 1.f; })
+		[
+			Root.ToSharedRef()
+		];
+}
+
+void UHtsUiRootWidget::ReleaseSlateResources(bool bReleaseChildren)
+{
+	Super::ReleaseSlateResources(bReleaseChildren);
+	Root.Reset();
+}
+
+// ------------------------------------------------------------------------------------------------ the subsystem
+
+UHtsUiSubsystem* UHtsUiSubsystem::Get(const UObject* WorldContext)
+{
+	const UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
+	UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UHtsUiSubsystem>() : nullptr;
+}
+
+void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	LoadData();
+	if (!bReady)
+	{
+		UE_LOG(LogHtsUi, Error, TEXT("The UI data is unusable, the old screens stay: %s"), *LoadProblem);
+		return;
+	}
+	Bindings.Init(HtsUi::ToBindingDefaults(HtsVeh::Bindings()));
+	LoadSettings();
+	for (const std::string& P : Bindings.SetOverrides(Settings.Controls.Bindings)) UE_LOG(LogHtsUi, Warning, TEXT("Controls: %s"), *HtsUiStyle::FromUtf8(P));
+	ApplyAllSettings();
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHtsUiSubsystem::TickFrame), 0.f);
+	UE_LOG(LogHtsUi, Log, TEXT("UI ready: %d texts (en + hi), language %s, %d presets."), static_cast<int32>(Strings.Size()), *FString(HtsUi::LangCode(Settings.Language.Language)), static_cast<int32>(Presets.Count()));
+}
+
+void UHtsUiSubsystem::InitializeForTesting()
+{
+	LoadData();
+	if (!bReady) return;
+	Bindings.Init(HtsUi::ToBindingDefaults(HtsVeh::Bindings()));
+	Settings = HtsUi::Settings();
+	HtsUiStyle::SetTextScale(static_cast<float>(Settings.Access.TextScale));
+}
+
+void UHtsUiSubsystem::Deinitialize()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	if (bSettingsDirty) SaveSettingsNow();
+	RemoveMenuCamera();
+	if (UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this))
+	{
+		Map->OnStartSelected.RemoveDynamic(this, &UHtsUiSubsystem::OnStartSelectedByMap);
+		Map->OnChooseBackRequested.Remove(ChooseBackHandle);
+	}
+	if (RootWidget) RootWidget->RemoveFromParent();
+	Super::Deinitialize();
+}
+
+void UHtsUiSubsystem::LoadData()
+{
+	bReady = false;
+	LoadProblem.Empty();
+	std::string Text, Error;
+	if (!UiSubReadProjectFile(TEXT("Data/Ui/strings.json"), Text)) LoadProblem = TEXT("Data/Ui/strings.json cannot be read");
+	else if (!Strings.Load(Text, Error)) LoadProblem = HtsUiStyle::FromUtf8(Error);
+	else if (!UiSubReadProjectFile(TEXT("Data/Ui/graphics_presets.json"), Text)) LoadProblem = TEXT("Data/Ui/graphics_presets.json cannot be read");
+	else if (!Presets.Load(Text, Error)) LoadProblem = HtsUiStyle::FromUtf8(Error);
+	if (!LoadProblem.IsEmpty()) return;
+	for (const std::string& P : Strings.Problems()) UE_LOG(LogHtsUi, Warning, TEXT("Texts: %s"), *HtsUiStyle::FromUtf8(P));
+	bReady = true;
+}
+
+// ------------------------------------------------------------------------------------------------ texts
+
+FString UHtsUiSubsystem::T(const char* Key) const
+{
+	return HtsUiStyle::FromUtf8(Strings.Get(Key, Settings.Language.Language));
+}
+
+FString UHtsUiSubsystem::TF(const char* Key, const TArray<FString>& Args) const
+{
+	std::vector<std::string> A;
+	for (const FString& S : Args) A.push_back(HtsUiStyle::ToUtf8(S));
+	return HtsUiStyle::FromUtf8(Strings.Format(Key, Settings.Language.Language, A));
+}
+
+FString UHtsUiSubsystem::Rupees(double Amount) const
+{
+	return HtsUiStyle::FromUtf8(HtsUi::FormatRupees(Amount, Settings.Language.Language, Settings.Language.bDevanagariDigits));
+}
+
+FString UHtsUiSubsystem::Km(double Kilometres) const
+{
+	return HtsUiStyle::FromUtf8(HtsUi::FormatKm(Kilometres, Settings.Language.Language, Settings.Language.bDevanagariDigits));
+}
+
+FString UHtsUiSubsystem::Duration(double Minutes) const
+{
+	return HtsUiStyle::FromUtf8(HtsUi::FormatDuration(Minutes, Settings.Language.Language, Settings.Language.bDevanagariDigits));
+}
+
+FString UHtsUiSubsystem::Digits(const FString& Text) const
+{
+	if (!Settings.Language.bDevanagariDigits || Settings.Language.Language != HtsUi::Lang::Hi) return Text;
+	return HtsUiStyle::FromUtf8(HtsUi::ToDevanagariDigits(HtsUiStyle::ToUtf8(Text)));
+}
+
+// ------------------------------------------------------------------------------------------------ settings
+
+void UHtsUiSubsystem::LoadSettings()
+{
+	FUiSubFileSystem Fs;
+	const std::string Path = HtsUiStyle::ToUtf8(UiSubSettingsPath());
+	const HtsUi::LoadResult R = HtsUi::LoadTextSafely(Fs, Path, HtsUi::SettingsTextIsUsable);
+	Settings = HtsUi::Settings();
+	if (!R.bOk)
+	{
+		for (const std::string& N : R.Notes) UE_LOG(LogHtsUi, Warning, TEXT("Settings file: %s"), *HtsUiStyle::FromUtf8(N));
+		if (!R.Notes.empty()) bSettingsDirty = true;   // damaged: the defaults are written over it (the damaged copy was kept)
+		return;
+	}
+	HtsUi::SettingsLoad Loaded = HtsUi::SettingsFromJson(R.Text);
+	for (const std::string& P : Loaded.Problems) UE_LOG(LogHtsUi, Warning, TEXT("Settings: %s"), *HtsUiStyle::FromUtf8(P));
+	Settings = Loaded.Value;
+	if (R.Source != HtsUi::LoadSource::Main) bSettingsDirty = true;
+}
+
+void UHtsUiSubsystem::SaveSettingsNow()
+{
+	bSettingsDirty = false;
+	Settings.Controls.Bindings = Bindings.Overrides();
+	FUiSubFileSystem Fs;
+	const HtsUi::SaveResult R = HtsUi::SaveTextSafely(Fs, HtsUiStyle::ToUtf8(UiSubSettingsPath()), HtsUi::SettingsToJson(Settings), 2, HtsUi::SettingsTextIsUsable);
+	for (const std::string& W : R.Warnings) UE_LOG(LogHtsUi, Warning, TEXT("Settings save: %s"), *HtsUiStyle::FromUtf8(W));
+	if (!R.bOk)
+	{
+		UE_LOG(LogHtsUi, Error, TEXT("The settings could not be saved: %s"), *HtsUiStyle::FromUtf8(R.Error));
+		Notify("settings.problem_save", TArray<FString>(), HtsUi::NoteKind::Warning, 5, 6.0, 30.0);
+		bSettingsDirty = true;
+		SaveAt = ClockSeconds + 30.0;   // try again later, not every frame
+	}
+}
+
+void UHtsUiSubsystem::SettingsEdited(EHtsUiSettingsPart Part)
+{
+	switch (Part)
+	{
+	case EHtsUiSettingsPart::Graphics: ApplyGraphics(); break;
+	case EHtsUiSettingsPart::Audio: ApplyAudio(); break;
+	case EHtsUiSettingsPart::Access: ApplyAccess(); break;
+	case EHtsUiSettingsPart::Language: ApplyLanguage(); break;
+	default: break;
+	}
+	bSettingsDirty = true;
+	SaveAt = ClockSeconds + 0.8;   // a slider drag changes the value many times: one save after it settles
+}
+
+void UHtsUiSubsystem::BindingsEdited()
+{
+	Settings.Controls.Bindings = Bindings.Overrides();
+	bSettingsDirty = true;
+	SaveAt = ClockSeconds + 0.3;
+	OnBindingsChanged.Broadcast();
+}
+
+FKey UHtsUiSubsystem::GetEffectiveKey(const FString& ActionName, HtsUi::BindSlot Slot) const
+{
+	const std::string Name = Bindings.Effective(HtsUiStyle::ToUtf8(ActionName), Slot);
+	return Name.empty() ? FKey() : FKey(*HtsUiStyle::FromUtf8(Name));
+}
+
+float UHtsUiSubsystem::GetBusVolume(const FString& Bus) const
+{
+	const HtsUi::AudioSettings& A = Settings.Audio;
+	double V = 1.0;
+	if (Bus == TEXT("engine")) V = A.Engine;
+	else if (Bus == TEXT("world")) V = A.World;
+	else if (Bus == TEXT("music")) V = A.Music;
+	else if (Bus == TEXT("ui")) V = A.Ui;
+	else if (Bus == TEXT("voice")) V = A.Voice;
+	return static_cast<float>(FMath::Clamp(A.Master * V, 0.0, 1.0));
+}
+
+void UHtsUiSubsystem::ApplyAllSettings()
+{
+	ApplyAccess();
+	ApplyAudio();
+	ApplyGraphics();
+	ApplyLanguage();
+}
+
+void UHtsUiSubsystem::ApplyGraphics()
+{
+	if (GIsEditor && CVarHtsUiApplyInEditor.GetValueOnGameThread() == 0) return;
+	for (const HtsUi::EngineCommand& C : HtsUi::GraphicsToEngineCommands(Settings.Graphics))
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*HtsUiStyle::FromUtf8(C.Name))) V->Set(*HtsUiStyle::FromUtf8(C.Value), ECVF_SetByGameSetting);
+		else UE_LOG(LogHtsUi, Verbose, TEXT("Console variable %s does not exist"), *HtsUiStyle::FromUtf8(C.Name));
+	}
+}
+
+void UHtsUiSubsystem::ApplyAudio()
+{
+	if (GIsEditor && CVarHtsUiApplyInEditor.GetValueOnGameThread() == 0) return;
+	FApp::SetVolumeMultiplier(static_cast<float>(FMath::Clamp(Settings.Audio.Master, 0.0, 1.0)));
+}
+
+void UHtsUiSubsystem::ApplyAccess()
+{
+	HtsUiStyle::SetTextScale(static_cast<float>(Settings.Access.TextScale));
+	if (Root.IsValid()) RefreshScreen();
+}
+
+void UHtsUiSubsystem::ApplyLanguage()
+{
+	if (Root.IsValid()) RefreshScreen();
+}
+
+TArray<FIntPoint> UHtsUiSubsystem::GetResolutions() const
+{
+	TArray<FIntPoint> List;
+	TArray<FIntPoint> FromEngine;
+	if (UKismetSystemLibrary::GetSupportedFullscreenResolutions(FromEngine))
+	{
+		for (const FIntPoint& R : FromEngine) if (R.X >= 1280 && R.Y >= 720) List.AddUnique(R);
+	}
+	if (List.Num() == 0)
+	{
+		for (const FIntPoint& R : { FIntPoint(3840, 2160), FIntPoint(2560, 1440), FIntPoint(1920, 1080), FIntPoint(1600, 900), FIntPoint(1366, 768), FIntPoint(1280, 720) }) List.Add(R);
+	}
+	List.AddUnique(FIntPoint(Settings.Graphics.ResX, Settings.Graphics.ResY));
+	List.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X * static_cast<int64>(A.Y) > B.X * static_cast<int64>(B.Y); });
+	return List;
+}
+
+void UHtsUiSubsystem::ApplyDisplayNow()
+{
+	if (GIsEditor && CVarHtsUiApplyInEditor.GetValueOnGameThread() == 0) return;
+	UGameUserSettings* User = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	if (!User) return;
+	static const EWindowMode::Type Modes[3] = { EWindowMode::Fullscreen, EWindowMode::WindowedFullscreen, EWindowMode::Windowed };
+	User->SetFullscreenMode(Modes[FMath::Clamp(Settings.Graphics.WindowModeValue, 0, 2)]);
+	User->SetScreenResolution(FIntPoint(Settings.Graphics.ResX, Settings.Graphics.ResY));
+	User->ApplySettings(false);
+}
+
+// ------------------------------------------------------------------------------------------------ messages
+
+void UHtsUiSubsystem::Notify(const char* Key, const TArray<FString>& Args, HtsUi::NoteKind Kind, int32 Priority, double Seconds, double Cooldown)
+{
+	HtsUi::NoteSpec Spec;
+	Spec.Key = Key;
+	for (const FString& A : Args) Spec.Args.push_back(HtsUiStyle::ToUtf8(A));
+	Spec.Kind = Kind;
+	Spec.Priority = Priority;
+	Spec.Duration = Seconds;
+	Spec.Cooldown = Cooldown;
+	Notes.Post(Spec);
+}
+
+// ------------------------------------------------------------------------------------------------ the front end
+
+void UHtsUiSubsystem::EnsureRoot()
+{
+	APlayerController* PC = Player.Get();
+	if (!PC) return;
+	if (RootWidget && RootWidget->IsInViewport() && Root.IsValid()) return;
+	if (RootWidget) RootWidget->RemoveFromParent();
+	RootWidget = CreateWidget<UHtsUiRootWidget>(PC, UHtsUiRootWidget::StaticClass());
+	if (!RootWidget) return;
+	RootWidget->Setup(this);
+	RootWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	RootWidget->AddToViewport(2000);
+	RootWidget->TakeWidget();   // builds the Slate tree now
+	Root = RootWidget->GetRoot();
+	ShownScreen = HtsUi::Screen::Count;
+	ShownModal = HtsUi::Modal::Count;
+}
+
+void UHtsUiSubsystem::StartFrontEnd(APlayerController* PC)
+{
+	if (!bReady || !PC) return;
+	Player = PC;
+	bFrontEnd = true;
+	bCareerReady = false;
+	Flow = HtsUi::Flow();
+	Queue.Reset();
+	EnsureRoot();
+	if (UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this))
+	{
+		Map->OnStartSelected.RemoveDynamic(this, &UHtsUiSubsystem::OnStartSelectedByMap);
+		Map->OnStartSelected.AddDynamic(this, &UHtsUiSubsystem::OnStartSelectedByMap);
+		Map->OnChooseBackRequested.Remove(ChooseBackHandle);
+		ChooseBackHandle = Map->OnChooseBackRequested.AddUObject(this, &UHtsUiSubsystem::OnChooseBackFromMap);
+		Map->CloseWorldMap();
+	}
+	if (!PC->GetPawn()) SpawnMenuCamera();
+	RunFlow(HtsUi::FlowEvent::BootDone);
+}
+
+void UHtsUiSubsystem::OnStartSelectedByMap(FName AreaId)
+{
+	if (!bFrontEnd) return;
+	Post(HtsUi::FlowEvent::StartChosen);
+}
+
+void UHtsUiSubsystem::OnChooseBackFromMap()
+{
+	if (bFrontEnd && Flow.Current() == HtsUi::Screen::WorldMap) Post(HtsUi::FlowEvent::Back);
+}
+
+FString UHtsUiSubsystem::ProfileHint() const
+{
+	const UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
+	if (!Map || !Map->IsReady()) return FString();
+	const HtsWorld::WorldMap& Data = Map->GetWorldMap();
+	const int32 AreaIndex = Data.FindArea(Map->GetProgress().SelectedStart);
+	const FString Town = AreaIndex >= 0 ? HtsUiStyle::FromUtf8(Data.Areas[static_cast<size_t>(AreaIndex)].Name) : FString();
+	const FString Line = TF("menu.continue_hint", { Town, Rupees(Map->GetStat(FName(TEXT("money")))) });
+	return ProfileNameSaved.IsEmpty() ? Line : ProfileNameSaved + TEXT("  |  ") + Line;
+}
+
+HtsUi::FlowContext UHtsUiSubsystem::BuildContext() const
+{
+	HtsUi::FlowContext C;
+	const UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
+	C.bHasSave = Map && Map->HasCareer();
+	const std::string Name = HtsUi::CleanPlayerText(HtsUiStyle::ToUtf8(DraftName), 24);
+	C.bNameValid = !Name.empty();
+	C.bDraftDirty = !DraftName.IsEmpty();
+	C.bCareerCreated = bCareerReady;
+	C.bStartChosen = Map && Map->IsReady() && !Map->NeedsStartChoice();
+	const AHtsTruckPawn* Truck = Player.IsValid() ? Cast<AHtsTruckPawn>(Player->GetPawn()) : nullptr;
+	C.bTruckReady = Truck && !Truck->IsWaitingForGround();
+	return C;   // the job fields stay false until the job board exists
+}
+
+int32 UHtsUiSubsystem::ConsumeSettingsTab()
+{
+	const int32 Tab = PendingSettingsTab;
+	PendingSettingsTab = -1;
+	return Tab < 0 ? 0 : Tab;
+}
+
+void UHtsUiSubsystem::Post(HtsUi::FlowEvent E)
+{
+	Queue.Add(E);
+}
+
+void UHtsUiSubsystem::RunFlow(HtsUi::FlowEvent E)
+{
+	const HtsUi::FlowResult R = Flow.Dispatch(E, BuildContext());
+	if (!R.bHandled)
+	{
+		if (!R.Refusal.empty() && Strings.Has(R.Refusal)) Notify(R.Refusal.c_str(), TArray<FString>(), HtsUi::NoteKind::Warning, 2, 3.0, 1.0);
+		return;
+	}
+	SyncPresentation();
+	RunEffects(R);
+}
+
+void UHtsUiSubsystem::RunEffects(const HtsUi::FlowResult& R)
+{
+	for (const HtsUi::Effect E : R.Effects) RunEffect(E);
+}
+
+void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
+{
+	UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
+	APlayerController* PC = Player.Get();
+	switch (E)
+	{
+	case HtsUi::Effect::SaveCareer:
+		if (Map) Map->SaveProgress();
+		break;
+	case HtsUi::Effect::SaveSettings:
+		SaveSettingsNow();
+		break;
+	case HtsUi::Effect::LoadCareer:
+		bCareerReady = true;
+		if (Map && Map->HasCareer()) Map->SelectStart(Map->GetSelectedStart());   // the player controller spawns the truck at the saved spot
+		break;
+	case HtsUi::Effect::CreateCareer:
+	{
+		bCareerReady = true;
+		if (Map) Map->CommitDraftCareer();
+		// the driver's name and choices of the new career: a small file of its own, next to the settings, written atomically
+		ProfileNameSaved = HtsUiStyle::FromUtf8(HtsUi::CleanPlayerText(HtsUiStyle::ToUtf8(DraftName), 24));
+		ProfileCompanySaved = DraftCompany;
+		ProfileEconomySaved = DraftEconomy;
+		HtsWorld::JsonWriter W;
+		W.BeginObject().Key("version").Int(1).Key("name").Str(HtsUiStyle::ToUtf8(ProfileNameSaved)).Key("company").Int(DraftCompany).Key("economy").Int(DraftEconomy).EndObject();
+		FUiSubFileSystem Fs;
+		HtsUi::SaveTextSafely(Fs, HtsUiStyle::ToUtf8(UiSubProfilePath()), W.Output());
+		Notify("profile.created", { ProfileNameSaved }, HtsUi::NoteKind::Success, 0, 3.5);
+		break;
+	}
+	case HtsUi::Effect::DiscardDraft:
+		DraftName.Reset();
+		if (Map) Map->AbortDraftCareer();
+		break;
+	case HtsUi::Effect::PauseGame:
+		break;   // the truck pawn pauses the game itself (the pause key); the flow only follows it
+	case HtsUi::Effect::ResumeGame:
+	{
+		const AHtsTruckPawn* Truck = PC ? Cast<AHtsTruckPawn>(PC->GetPawn()) : nullptr;
+		if (Truck && Truck->IsPaused())
+		{
+			InjectKey(GetEffectiveKey(TEXT("PauseResume"), HtsUi::BindSlot::Key1));   // the pawn resumes through its own key handling
+			PauseResumeWait = 0.5;
+		}
+		break;
+	}
+	case HtsUi::Effect::RestartJob:
+	{
+		const AHtsTruckPawn* Truck = PC ? Cast<AHtsTruckPawn>(PC->GetPawn()) : nullptr;
+		if (Truck && Truck->IsPaused()) InjectKey(GetEffectiveKey(TEXT("PauseRestart"), HtsUi::BindSlot::Key1));
+		else if (PC) PC->ConsoleCommand(TEXT("RestartLevel"));
+		break;
+	}
+	case HtsUi::Effect::InputMenu:
+		SetInputMode(true);
+		break;
+	case HtsUi::Effect::InputGame:
+		SetInputMode(false);
+		break;
+	case HtsUi::Effect::ShowLoading:
+	{
+		Loading.Begin({ { "loading.stage.data", 1.0 }, { "loading.stage.world", 6.0 }, { "loading.stage.truck", 2.0 } }, 1.4, false);
+		std::vector<std::string> Tips;
+		for (const std::string& K : Strings.Keys()) if (K.rfind("tip.", 0) == 0) Tips.push_back(K);
+		Loading.SetTips(Tips, static_cast<unsigned>(ClockSeconds * 1000.0) + 17u, 8.0);
+		Loading.CompleteStage(0);
+		LoadingFailedAt = -1.0;
+		break;
+	}
+	case HtsUi::Effect::LoadMenuLevel:
+		bCareerReady = false;
+		if (Map) Map->SaveProgress();
+		if (PC) UGameplayStatics::OpenLevel(PC, FName(*UGameplayStatics::GetCurrentLevelName(PC, true)));   // the level starts again and shows the main menu
+		break;
+	case HtsUi::Effect::QuitApp:
+		UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
+		break;
+	case HtsUi::Effect::RevertDisplay:
+	{
+		Revert.Cancel();
+		const HtsUi::GraphicsSettings& Old = Revert.Old();
+		Settings.Graphics.WindowModeValue = Old.WindowModeValue;
+		Settings.Graphics.ResX = Old.ResX;
+		Settings.Graphics.ResY = Old.ResY;
+		ApplyDisplayNow();
+		bSettingsDirty = true;
+		break;
+	}
+	case HtsUi::Effect::KeepDisplay:
+		Revert.Confirm();
+		bSettingsDirty = true;
+		SaveAt = ClockSeconds + 0.2;
+		break;
+	default:
+		break;   // job effects (accept, abandon, return to the depot) come with the job board
+	}
+}
+
+void UHtsUiSubsystem::SetInputMode(bool bMenu)
+{
+	APlayerController* PC = Player.Get();
+	if (!PC) return;
+	if (!bMenu)
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->SetShowMouseCursor(false);
+		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetUserFocusToGameViewport(0);
+		return;
+	}
+	if (Flow.IsPaused())
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);   // the pawn still reads its pause keys; our screen takes the keys it uses first
+	}
+	else
+	{
+		FInputModeUIOnly Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+	}
+	PC->SetShowMouseCursor(true);
+}
+
+void UHtsUiSubsystem::InjectKey(const FKey& Key)
+{
+	APlayerController* PC = Player.Get();
+	if (!PC || !Key.IsValid()) return;
+	PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+	PendingRelease = Key;
+}
+
+void UHtsUiSubsystem::FollowPawnPause()
+{
+	APlayerController* PC = Player.Get();
+	const AHtsTruckPawn* Truck = PC ? Cast<AHtsTruckPawn>(PC->GetPawn()) : nullptr;
+	if (!Truck) return;
+	const bool bPaused = Truck->IsPaused();
+	if (Flow.Current() == HtsUi::Screen::Drive && bPaused) RunFlow(HtsUi::FlowEvent::PauseKey);
+	else if (Flow.Current() == HtsUi::Screen::Pause && !bPaused) RunFlow(HtsUi::FlowEvent::Resume);   // the game was resumed by its own key
+}
+
+// ------------------------------------------------------------------------------------------------ the screens
+
+TSharedRef<SWidget> UHtsUiSubsystem::BuildScreen(HtsUi::Screen S)
+{
+	TWeakObjectPtr<UHtsUiSubsystem> Weak(this);
+	switch (S)
+	{
+	case HtsUi::Screen::MainMenu: return SNew(SHtsMainMenu).Host(Weak);
+	case HtsUi::Screen::Settings: return SNew(SHtsSettings).Host(Weak).Tab(ConsumeSettingsTab());
+	case HtsUi::Screen::Credits: return SNew(SHtsCredits).Host(Weak);
+	case HtsUi::Screen::ProfileCreate: return SNew(SHtsProfileCreate).Host(Weak);
+	case HtsUi::Screen::Hub: return SNew(SHtsHub).Host(Weak);
+	case HtsUi::Screen::Pause: return SNew(SHtsPauseMenu).Host(Weak);
+	case HtsUi::Screen::Loading: return SNew(SHtsLoading).Host(Weak);
+	default: return SNullWidget::NullWidget;
+	}
+}
+
+TSharedPtr<SWidget> UHtsUiSubsystem::DebugBuildScreen(HtsUi::Screen S)
+{
+	return BuildScreen(S);
+}
+
+void UHtsUiSubsystem::ShowScreen(HtsUi::Screen S)
+{
+	if (!Root.IsValid()) return;
+	UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
+	if (bWorldMapShown && S != HtsUi::Screen::WorldMap)
+	{
+		bWorldMapShown = false;
+		if (Map) Map->CloseWorldMap();
+	}
+	switch (S)
+	{
+	case HtsUi::Screen::Drive:
+	case HtsUi::Screen::Boot:
+		Root->SetScreen(nullptr);
+		Root->SetLoading(nullptr);
+		break;
+	case HtsUi::Screen::WorldMap:
+		Root->SetScreen(nullptr);
+		Root->SetLoading(nullptr);
+		if (Map && Player.IsValid())
+		{
+			if (!bCareerReady) Map->BeginDraftCareer();   // a new career: nothing is saved until the start town is chosen
+			bWorldMapShown = true;
+			Map->ShowWorldMap(Player.Get(), bCareerReady ? EHtsWorldMapMode::View : EHtsWorldMapMode::ChooseStart);
+		}
+		break;
+	case HtsUi::Screen::Loading:
+		Root->SetScreen(nullptr);
+		Root->SetLoading(BuildScreen(S));
+		break;
+	default:
+		Root->SetLoading(nullptr);
+		Root->SetScreen(BuildScreen(S));
+		break;
+	}
+}
+
+void UHtsUiSubsystem::ShowModal(HtsUi::Modal M)
+{
+	if (!Root.IsValid()) return;
+	if (M == HtsUi::Modal::None) { Root->SetModal(nullptr); return; }
+	TWeakObjectPtr<UHtsUiSubsystem> Weak(this);
+	FString Title, Body, Yes = T("common.yes"), No = T("common.no");
+	bool bDanger = true;
+	TAttribute<FString> BodyAttr;
+	switch (M)
+	{
+	case HtsUi::Modal::ConfirmQuit: Title = T("confirm.quit_title"); Body = T("confirm.quit_body"); Yes = T("menu.quit"); break;
+	case HtsUi::Modal::ConfirmDiscard: Title = T("confirm.discard_title"); Body = T("confirm.discard_body"); break;
+	case HtsUi::Modal::ConfirmDelete: Title = T("confirm.delete_title"); Body = TF("confirm.delete_body", { ProfileNameSaved }); Yes = T("common.delete"); break;
+	case HtsUi::Modal::ConfirmAbandon: Title = T("confirm.abandon_title"); Body = TF("confirm.abandon_body", { Rupees(500.0) }); break;
+	case HtsUi::Modal::ConfirmRestart: Title = T("confirm.restart_title"); Body = T("confirm.restart_body"); bDanger = false; break;
+	case HtsUi::Modal::ConfirmMenu: Title = T("confirm.menu_title"); Body = T("confirm.menu_body"); bDanger = false; break;
+	case HtsUi::Modal::ConfirmDisplay:
+		Title = T("confirm.apply_title");
+		bDanger = false;
+		Yes = T("common.ok");
+		No = T("common.cancel");
+		BodyAttr = TAttribute<FString>::CreateLambda([Weak]() { const UHtsUiSubsystem* S = Weak.Get(); return S ? S->TF("confirm.apply_body", { FString::FromInt(FMath::CeilToInt(static_cast<float>(S->Revert.SecondsLeft()))) }) : FString(); });
+		break;
+	default: break;
+	}
+	if (!BodyAttr.IsSet()) BodyAttr = Body;
+	Root->SetModal(SNew(SHtsConfirm).Host(Weak).Title(Title).Body(BodyAttr).YesLabel(Yes).NoLabel(No).bDanger(bDanger));
+}
+
+void UHtsUiSubsystem::SyncPresentation()
+{
+	if (!Root.IsValid()) return;
+	const HtsUi::Screen S = Flow.Current();
+	if (S != ShownScreen) { ShownScreen = S; ShowScreen(S); }
+	const HtsUi::Modal M = Flow.CurrentModal();
+	if (M != ShownModal) { ShownModal = M; ShowModal(M); }
+}
+
+void UHtsUiSubsystem::RefreshScreen()
+{
+	ShownScreen = HtsUi::Screen::Count;
+	ShownModal = HtsUi::Modal::Count;
+	if (Root.IsValid() && bFrontEnd) SyncPresentation();
+}
+
+void UHtsUiSubsystem::DebugShowScreen(HtsUi::Screen S)
+{
+	if (!Root.IsValid() || !Player.IsValid()) return;
+	Root->SetModal(nullptr);
+	if (S == HtsUi::Screen::Loading)
+	{
+		Root->SetScreen(nullptr);
+		Root->SetLoading(BuildScreen(S));
+	}
+	else
+	{
+		Root->SetLoading(nullptr);
+		Root->SetScreen(BuildScreen(S));
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ the menu camera
+
+void UHtsUiSubsystem::SpawnMenuCamera()
+{
+	UWorld* World = Player.IsValid() ? Player->GetWorld() : nullptr;
+	const UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
+	if (!World || !Map || !Map->IsReady() || Map->GetWorldMap().Areas.empty() || (MenuCamera && !MenuCamera->IsActorBeingDestroyed())) return;
+	const HtsWorld::StartArea& A = Map->GetWorldMap().Areas.front();
+	const FRotator Heading(-9.0, A.YawDeg, 0.0);
+	MenuCameraBase = FVector(A.X * 100.0, A.Y * 100.0, A.Z * 100.0 + 430.0) - Heading.Vector() * 1300.0;   // behind and above the first start, looking along its road
+	MenuCameraForward = Heading.Vector();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	MenuCamera = World->SpawnActor<ACameraActor>(MenuCameraBase, Heading, Params);
+	if (MenuCamera)
+	{
+		MenuCamera->GetCameraComponent()->SetFieldOfView(static_cast<float>(FMath::Clamp(Settings.Graphics.Fov, 60.0, 110.0)));
+		Player->SetViewTargetWithBlend(MenuCamera, 0.f);
+	}
+}
+
+void UHtsUiSubsystem::RemoveMenuCamera()
+{
+	if (MenuCamera && !MenuCamera->IsActorBeingDestroyed()) MenuCamera->Destroy();
+	MenuCamera = nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------ every frame
+
+bool UHtsUiSubsystem::TickFrame(float Dt)
+{
+	if (!bReady) return true;
+	ClockSeconds += Dt;
+	Notes.Update(Dt);
+	if (PendingRelease.IsValid() && Player.IsValid())
+	{
+		Player->InputKey(FInputKeyEventArgs::CreateSimulated(PendingRelease, IE_Released, 0.f));
+		PendingRelease = FKey();
+	}
+	if (bSettingsDirty && ClockSeconds >= SaveAt) SaveSettingsNow();
+	if (!bFrontEnd || !Player.IsValid())
+	{
+		return true;
+	}
+
+	// the queued events of the screens
+	if (Queue.Num() > 0)
+	{
+		const TArray<HtsUi::FlowEvent> Now = MoveTemp(Queue);
+		Queue.Reset();
+		for (const HtsUi::FlowEvent E : Now) RunFlow(E);
+	}
+
+	// the truck: pawn spawned? the menu camera is not needed any more; the pause key of the pawn opens our pause menu
+	if (Player->GetPawn() && MenuCamera) RemoveMenuCamera();
+	if (MenuCamera)
+	{
+		// a slow drift along the road: the menu is a live shot, not a still (off with "reduce screen motion")
+		MenuCameraTime += Dt;
+		const double Reach = Settings.Access.bReduceMotion ? 0.0 : FMath::Fmod(MenuCameraTime, 60.0) * 140.0;   // 1.4 m/s, then it starts again
+		MenuCamera->SetActorLocation(MenuCameraBase + MenuCameraForward * Reach);
+	}
+	if (PauseResumeWait >= 0.0)
+	{
+		PauseResumeWait -= Dt;
+		const AHtsTruckPawn* Truck = Cast<AHtsTruckPawn>(Player->GetPawn());
+		if (!Truck || !Truck->IsPaused()) PauseResumeWait = -1.0;
+		else if (PauseResumeWait < 0.0) UGameplayStatics::SetGamePaused(this, false);   // the pawn did not take the key: resume the game anyway
+	}
+	FollowPawnPause();
+
+	// the map closed by its own key
+	if (Flow.Current() == HtsUi::Screen::WorldMap && bWorldMapShown)
+	{
+		const UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
+		if (Map && !Map->IsWorldMapOpen()) { bWorldMapShown = false; Post(HtsUi::FlowEvent::Back); }
+	}
+
+	// the display change that nobody confirmed
+	if (Revert.IsPending() && Revert.Tick(Dt)) Post(HtsUi::FlowEvent::ConfirmNo);
+
+	// the loading screen follows the real state of the game
+	if (Flow.Current() == HtsUi::Screen::Loading)
+	{
+		Loading.Tick(Dt);
+		const AHtsTruckPawn* Truck = Cast<AHtsTruckPawn>(Player->GetPawn());
+		if (Truck)
+		{
+			Loading.CompleteStage(2);
+			if (!Truck->IsWaitingForGround()) Loading.CompleteStage(1);
+			else Loading.SetStageProgress(1, 0.6);
+		}
+		else if (bCareerReady) Loading.SetStageProgress(1, 0.3);
+		if (Loading.CanClose()) Post(HtsUi::FlowEvent::LoadingDone);
+		if (!Truck && Loading.ElapsedSeconds() > 120.0 && !Loading.HasFailed())
+		{
+			Loading.Fail("The game did not start. Going back to the main menu.");
+			LoadingFailedAt = ClockSeconds;
+		}
+		if (Loading.HasFailed() && LoadingFailedAt >= 0.0 && ClockSeconds - LoadingFailedAt > 6.0) { LoadingFailedAt = -1.0; RunEffect(HtsUi::Effect::LoadMenuLevel); }
+	}
+
+	// a gamepad that was pulled out: say so, and pause a drive that was played with it
+	if (FSlateApplication::IsInitialized())
+	{
+		PadPollClock += Dt;
+		if (PadPollClock >= 0.5f)
+		{
+			PadPollClock = 0.f;
+			const bool bAttached = FSlateApplication::Get().IsGamepadAttached();
+			if (bAttached != bPadAttached)
+			{
+				if (bPadSeen)
+				{
+					Notify(bAttached ? "settings.controls.gamepad_found" : "settings.controls.gamepad_lost", TArray<FString>(), bAttached ? HtsUi::NoteKind::Info : HtsUi::NoteKind::Warning, 3, 4.0);
+					if (!bAttached && HtsUiStyle::UsesGamepad()) HtsUiStyle::SetUsesGamepad(false);   // the hints go back to the keyboard
+					if (!bAttached && Flow.Current() == HtsUi::Screen::Drive)
+					{
+						const AHtsTruckPawn* Truck = Cast<AHtsTruckPawn>(Player->GetPawn());
+						if (Truck && !Truck->IsPaused()) InjectKey(GetEffectiveKey(TEXT("Pause"), HtsUi::BindSlot::Key1));   // nobody is steering: pause
+					}
+				}
+				bPadAttached = bAttached;
+				bPadSeen = true;
+			}
+		}
+	}
+	return true;
+}
+
+// ------------------------------------------------------------------------------------------------ debugging
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	UHtsUiSubsystem* UiSubDebug(UWorld* W)
+	{
+		return UHtsUiSubsystem::Get(W);
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdShow(TEXT("hts.Ui.Show"), TEXT("hts.Ui.Show <MainMenu|Settings|Credits|ProfileCreate|Hub|Pause|Loading>: shows a screen of the front end without the flow (for pictures)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		UHtsUiSubsystem* S = UiSubDebug(W);
+		if (!S || Args.Num() < 1) return;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(UiSubScreenNames); ++I)
+			if (Args[0].Equals(UiSubScreenNames[I], ESearchCase::IgnoreCase)) S->DebugShowScreen(static_cast<HtsUi::Screen>(I));
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdFront(TEXT("hts.Ui.Start"), TEXT("Starts the front end (the main menu) for the first player."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
+	{
+		if (UHtsUiSubsystem* S = UiSubDebug(W)) S->StartFrontEnd(W ? W->GetFirstPlayerController() : nullptr);
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdLang(TEXT("hts.Ui.Lang"), TEXT("hts.Ui.Lang <en|hi>: switches the language of the UI."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		UHtsUiSubsystem* S = UiSubDebug(W);
+		HtsUi::Lang L = HtsUi::Lang::En;
+		if (!S || Args.Num() < 1 || !HtsUi::ParseLang(HtsUiStyle::ToUtf8(Args[0]), L)) return;
+		S->EditSettings().Language.Language = L;
+		S->SettingsEdited(EHtsUiSettingsPart::Language);
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdNotify(TEXT("hts.Ui.Notify"), TEXT("hts.Ui.Notify <text key>: posts a notification (for example notify.saved)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		if (UHtsUiSubsystem* S = UiSubDebug(W)) if (Args.Num() >= 1) { const FTCHARToUTF8 K(*Args[0]); S->Notify(K.Get(), TArray<FString>(), HtsUi::NoteKind::Info, 0, 4.0); }
+	}));
+}
+#endif

@@ -136,9 +136,35 @@ void UHtsWorldMapSubsystem::LoadProgress()
 	HtsWorld::RefreshUnlocks(Data, Rules, Progress);
 }
 
+void UHtsWorldMapSubsystem::BeginDraftCareer()
+{
+	if (!bReady || bDraft) return;
+	DraftBackup = Progress;
+	bDraftBackupStarted = bStartChosenThisSession;
+	Progress = Rules.NewState();
+	bStartChosenThisSession = false;
+	bDraft = true;
+	HtsWorld::RefreshUnlocks(Data, Rules, Progress);
+}
+
+void UHtsWorldMapSubsystem::CommitDraftCareer()
+{
+	if (!bDraft) return;
+	bDraft = false;
+	SaveProgress();
+}
+
+void UHtsWorldMapSubsystem::AbortDraftCareer()
+{
+	if (!bDraft) return;
+	Progress = DraftBackup;
+	bStartChosenThisSession = bDraftBackupStarted;
+	bDraft = false;
+}
+
 void UHtsWorldMapSubsystem::SaveProgress()
 {
-	if (!bReady) return;
+	if (!bReady || bDraft) return;   // a draft career is not written until it is committed
 	UHtsProgressSave* Save = Cast<UHtsProgressSave>(UGameplayStatics::CreateSaveGameObject(UHtsProgressSave::StaticClass()));
 	if (!Save) return;
 	Save->Payload = WorldMapFromUtf8(Progress.ToJson());
