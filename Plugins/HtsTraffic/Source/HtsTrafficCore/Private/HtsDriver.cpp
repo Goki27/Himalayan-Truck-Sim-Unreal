@@ -397,7 +397,14 @@ namespace Hts
 			const bool bAlongside = (Onc.S - S) * Dir <= Onc.HalfLen + HalfLen();
 			bool bWaitBend = false;
 			double HpStart = 0.0, HpLen = 0.0;
-			if (bBigOther && bOncMoving && !bAlongside && !bInHairpin && HairpinAhead(R, 50.0, HpStart, HpLen) && OncGap < HpStart + HpLen + 25.0)
+			const bool bHairpinMatters = bBigOther && bOncMoving && !bAlongside && !bInHairpin && HairpinAhead(R, 50.0, HpStart, HpLen);
+			// He matters when he can reach the bend before I am through it: my time through (to the bend, through it, my own length) at the pace I will
+			// really have in a hairpin (a bus crawls it at the squeeze pace, a car takes it at about 6 m/s; not my speed now, the bus counted on 5 m/s,
+			// was cut to 3.3 by the meeting and the truck arrived first) times his speed, never under 25 m. A flat 25 m beyond the far end was four
+			// seconds of a truck while an 11 m bus needs sixteen to crawl through, and the bus went in (D64, the recorded Play of 2026-10-27).
+			const double MyThrough = (HpStart + HpLen + 2.0 * HalfLen()) / Max(Min(V, Type->bHeavy ? 3.5 : 6.0), 2.0);
+			const double HisReach = Max(25.0, std::fabs(Onc.VAlong) * MyThrough);
+			if (bHairpinMatters && OncGap < HpStart + HpLen + HisReach)
 			{
 				// who goes first: whoever is nearer the bend (or already in it); a tie -> the one coming down waits
 				const double Theirs = OncGap - (HpStart + HpLen);
@@ -413,8 +420,9 @@ namespace Hts
 			{
 				double HpStart2 = 0.0, HpLen2 = 0.0;
 				HairpinAhead(R, 50.0, HpStart2, HpLen2);
-				// the nose stops 2 m before the bend whatever the length
-				StopIn(HpStart2 - HalfLen() - 2.0);
+				// the nose stops 2 m before the bend; a long vehicle its own half length further back, so its body stays off the approach curve the other one
+				// sweeps through (D64: a coach with its nose 2 m before the hairpin stood across the apex the truck came round)
+				StopIn(HpStart2 - HalfLen() - 2.0 - (Type->bHeavy ? HalfLen() : 0.0));
 				// with a part from the meeting director, his part rules and the bend only adds its stop
 				if (!bDirected)
 				{

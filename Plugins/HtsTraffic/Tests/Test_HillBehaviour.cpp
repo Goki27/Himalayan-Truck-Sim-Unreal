@@ -807,6 +807,86 @@ HTS_TEST(Hill_AnOvertakerFlashesInsteadOfTootingAtNight)
 	HTS_CHECK_MSG(Night.second >= 1 && Night.first == 0, "by night flashes: " + std::to_string(Night.second) + ", toots " + std::to_string(Night.first));
 }
 
+HTS_TEST(Hill_ALongVehicleWaitsItsOwnLengthFurtherBackFromAHairpin)
+{
+	// D64 (the recorded Play of 2026-10-27, frame t040): a coach waiting for the player's truck with its nose 2 m before the hairpin stood across the
+	// apex the truck swung through. A long vehicle's body on the approach curve is what sweeps into the other's path, so it waits its own half length
+	// further back than a car does; a car keeps the 2 m.
+	auto NoseStopBeforeTheBend = [](const char* Type) -> double
+	{
+		auto Road = MakeBendRoad(400.0, 18.0, Pi * 0.6, 400.0, 3.5);
+		const Hts::Road& R = Road->TheRoad;
+		double HpStart = -1.0, HpEnd = -1.0;
+		for (double X = 0.0; X < R.EndS; X += 2.0)
+			if ((R.FlagsAt(X) & RoadFlag::Hairpin) != 0) { if (HpStart < 0.0) HpStart = X; HpEnd = X; }
+		HTS_REQUIRE(HpStart > 0.0 && HpEnd > HpStart + 10.0);
+		DriveSim W(std::move(Road));
+		Driver& D = W.Add(Type, "Normal", HpStart - 120.0, +1, 8.0);
+		W.bHasPlayer = true;
+		W.Player = FixedBody(HpEnd - 6.0, 1.0, 4.5, 1.25, -1); // the player's truck already inside the hairpin, crawling down through it: whoever is in the bend goes first
+		W.Player.bIsPlayer = true;
+		W.Player.State = DriverState::Cruise;
+		W.Player.VAlong = -1.0;
+		double StopAt = -1.0;
+		for (int I = 0; I < RoundToInt(60.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			// the meeting director is on, as in the game: the vehicle stands at the bend rule's line while its state is the director's role, so the stop is read from the speed
+			if (StopAt < 0.0 && I > 40 && D.V < 0.3) StopAt = D.S + D.HalfLen();
+			if (!HtsTest::Setting("trace").empty() && I % 40 == 0)
+				std::printf("    t %.0f %s s %.1f (bend at %.1f) d %.2f v %.1f %s/%s | player s %.1f\n", W.Time, Type, D.S, HpStart, D.D, D.V, ToString(D.State), ToString(D.PlanRole), W.Player.S);
+		}
+		HTS_REQUIRE(StopAt > 0.0);
+		return HpStart - StopAt; // the nose's distance before the hairpin
+	};
+	const double Car = NoseStopBeforeTheBend("Hatchback"), Bus = NoseStopBeforeTheBend("Hill bus");
+	HTS_CHECK_MSG(Car >= 1.5 && Car <= 4.0, "a car's nose stops about 2 m before the bend: " + Show(Car) + " m");
+	HTS_CHECK_MSG(Bus >= 5.5 + 1.5 && Bus <= 5.5 + 4.0, "the coach (half length 5.5 m) stops its own half length further back: " + Show(Bus) + " m");
+}
+
+HTS_TEST(Hill_ABusWaitsBeforeAHairpinWhenTheTruckWillReachItFirstAndAFastCarGoes)
+{
+	// D64, the mechanism behind the recorded Play's coach: the hairpin rule only looked 25 m beyond the far end of the bend for the oncoming truck, a
+	// distance a truck covers in four seconds while an 11 m bus needs sixteen to crawl through the bend. The window is the time I need to get through
+	// times his speed: the bus (16 s through) waits for a truck 120 m beyond the bend at 8 m/s, a car (about 8 s, it slows to the bend's comfort speed) goes.
+	auto Run = [](const char* Type, double V0) -> std::pair<bool, double>
+	{
+		auto Road = MakeBendRoad(400.0, 18.0, Pi * 0.6, 400.0, 3.5);
+		const Hts::Road& R = Road->TheRoad;
+		double HpStart = -1.0, HpEnd = -1.0;
+		for (double X = 0.0; X < R.EndS; X += 2.0)
+			if ((R.FlagsAt(X) & RoadFlag::Hairpin) != 0) { if (HpStart < 0.0) HpStart = X; HpEnd = X; }
+		DriveSim W(std::move(Road));
+		W.bDebug = !HtsTest::Setting("trace").empty();
+		Driver& D = W.Add(Type, "Normal", HpStart - 20.0, +1, V0);
+		W.bHasPlayer = true;
+		W.Player = FixedBody(HpEnd + 120.0, 1.0, 4.5, 1.25, -1); // 120 m beyond the far end, coming down at 8 m/s: 15 s to the bend
+		W.Player.bIsPlayer = true;
+		W.Player.State = DriverState::Cruise;
+		W.Player.VAlong = -8.0;
+		bool bBothInside = false;
+		double MinV = Unlimited;
+		for (int I = 0; I < RoundToInt(40.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			W.Player.S = Max(W.Player.S - 8.0 * 0.05, HpStart + 2.0); // he comes through the whole bend and stops at its near end
+			const bool bMeIn = D.S + D.HalfLen() > HpStart && D.S - D.HalfLen() < HpEnd;
+			const bool bHimIn = W.Player.S - W.Player.HalfLen < HpEnd && W.Player.S + W.Player.HalfLen > HpStart;
+			bBothInside |= bMeIn && bHimIn;
+			if (D.S < HpStart) MinV = Min(MinV, D.V);
+			if (!HtsTest::Setting("trace").empty() && I % 20 == 0)
+				std::printf("    t %.0f %s s %.1f (bend %.1f-%.1f) v %.2f %s/%s | truck s %.1f | %s\n", W.Time, Type, D.S, HpStart, HpEnd, D.V, ToString(D.State), ToString(D.PlanRole), W.Player.S, D.DebugText.c_str());
+		}
+		HTS_CHECK_EQ(W.Collisions, 0);
+		return { bBothInside, MinV };
+	};
+	const auto Bus = Run("Hill bus", 4.0), Car = Run("Hatchback", 10.0);
+	HTS_CHECK_MSG(!Bus.first, "the bus never shared the bend with the truck");
+	HTS_CHECK_MSG(Bus.second < 0.3, "it stood before the bend: slowest " + Show(Bus.second) + " m/s");
+	HTS_CHECK_MSG(Car.second > 3.0, "the fast car did not stop, it was through before the truck arrived: slowest " + Show(Car.second) + " m/s");
+	HTS_CHECK_MSG(!Car.first, "and never shared the bend with it either");
+}
+
 HTS_TEST(Hill_TheWorldsEventsAreThoseOfTheLastStepOnly)
 {
 	// The engine layer reads TrafficWorld::Events after each Step (horn samples, headlight flashes). They were only ever cleared in Init, so in
