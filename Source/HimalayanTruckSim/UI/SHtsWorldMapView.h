@@ -40,6 +40,8 @@ private:
 	// what the player did
 	void UpdateHover(const FVector2f& Local);
 	void ClickAt(const FVector2f& Local);
+	/** The keyboard and the gamepad pick the start towns one after the other (Dir +1 / -1). */
+	void CycleArea(int32 Dir);
 	void GoHome();
 	void GoWorld();
 	void ZoomBy(double Factor);

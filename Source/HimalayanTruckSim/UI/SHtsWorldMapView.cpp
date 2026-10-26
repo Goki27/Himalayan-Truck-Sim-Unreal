@@ -316,7 +316,7 @@ FString SHtsWorldMapView::HeaderTitle() const
 
 FString SHtsWorldMapView::HeaderHint() const
 {
-	if (Mode == EHtsWorldMapMode::ChooseStart) return TEXT("Click a town, then START HERE. Drag the map to move it, scroll to zoom.");
+	if (Mode == EHtsWorldMapMode::ChooseStart) return TEXT("Click a town (or press Tab / D-pad), then START HERE (Enter / A). Drag the map to move it, scroll to zoom. Esc / B goes back.");
 	return TEXT("Drag the map to move it, scroll to zoom. M or Esc closes the map.");
 }
 
@@ -792,6 +792,17 @@ void SHtsWorldMapView::ClickAt(const FVector2f& Local)
 	// a click on empty map keeps the selection: START HERE stays where it is
 }
 
+void SHtsWorldMapView::CycleArea(int32 Dir)
+{
+	UHtsWorldMapSubsystem* S = Sys();
+	if (!S || !S->IsReady() || Mode != EHtsWorldMapMode::ChooseStart) return;
+	const HtsWorld::WorldMap& W = S->GetWorldMap();
+	const int32 Count = static_cast<int32>(W.Areas.size());
+	if (Count <= 0) return;
+	SelectedArea = SelectedArea < 0 ? (Dir > 0 ? 0 : Count - 1) : (SelectedArea + Dir + Count) % Count;
+	SelectedRegion = W.FindRegion(W.Areas[static_cast<size_t>(SelectedArea)].Region);
+}
+
 void SHtsWorldMapView::GoHome()
 {
 	if (UHtsWorldMapSubsystem* S = Sys())
@@ -975,7 +986,18 @@ FReply SHtsWorldMapView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 		ZoomBy(1.0 / 1.6);
 		return FReply::Handled();
 	}
-	if ((Key == EKeys::Enter || Key == EKeys::SpaceBar) && CanStart())
+	if (Key == EKeys::Right || Key == EKeys::Down || Key == EKeys::Tab || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_RightShoulder)
+	{
+		CycleArea(+1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Left || Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_LeftShoulder)
+	{
+		CycleArea(-1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Gamepad_FaceButton_Right) { RequestClose(); return FReply::Handled(); }   // B
+	if ((Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom) && CanStart())
 	{
 		StartSelected();
 		return FReply::Handled();
