@@ -119,3 +119,52 @@ How it is built (code: `Vehicle/Core/HtsAudProfiles.*`, `HtsAudSynth.cpp`):
 - The firing frequency follows from the cylinder count. At 1000 rpm the V8 fires at 66.7 Hz, against 50 Hz for the six. The V8's firing order leads its other orders by 6-14 dB; the six's leads by 17-21 dB (measured, `AudProfiles_The_Switch_Changes_The_Firing_Frequency`).
 
 Still not real for the Yak: nobody has heard it. No recording of a YaMZ-238 truck was used: they exist only on video sites, and ripping one is against the rules. The recorded loops mixed on top are the Unity set (other machines, section 5), so the producer should judge `highlight_yak_v8_synth_only.wav` as well as the hybrid. The Markhor (Magirus 290 class: an air-cooled V10 in the real truck) still uses the six's profile until its own research is done.
+
+## 9. Every vehicle of the catalogue (2026-10-27)
+
+The producer's order for the morning: "good sounds, all vehicles". All 34 catalogue vehicles now map to 14 profiles in `Data/Audio/engine_sounds.json`. The full research notes are in `vehicle_audio_raw/D_all_vehicles.md`, with each fact tagged by source, read 2026-10-27. Tags:
+- **[source]**: the agent read the page.
+- **[source, search]**: the page was blocked; the figure comes from the search engine's summary of it.
+- **[judgement]**: no source was found.
+
+The main gap: Indian makers publish power, torque and rated rpm, but almost never idle rpm, redline or firing order. Those live in paid workshop manuals. So most idle values below are judgement.
+
+| Profile | Vehicles | Facts used | Tags |
+|---|---|---|---|
+| `yamz_v8_na` | the five Yak bodies | section 8 | section 8 |
+| `deutz_v10_aircooled` | Markhor | Deutz F10L413 air-cooled 90 deg V10, naturally aspirated, an axial cooling fan (thermostatic, oil-hydraulic drive); "circular-saw-like" air-cooled noise; the later 413F range is rated 2500 rpm (kfz-tech.de, museum-digital Deutz brochure, Commercial Motor archive 1975/78) | rated rpm [source, search]; firing order 1-6-5-10-2-7-3-8-4-9, fan blades 10 and ratio 1.6 [judgement]. A 90 deg V10 on a five-throw crank fires unevenly (90/54 deg); our synthesiser fires evenly: **not real yet** |
+| `inline6_13l_jake` | Monal (CT680) | Cat CT13, 12.4 L inline six (Navistar MaxxForce 13 base), 475 hp at 1700 rpm, Jacobs three-stage compression brake on the MaxxForce 13 (truckinginfo.com, trucknews.com) | governed 2100 and idle 650 [judgement] |
+| `inline6_na_old` | hill bus, box and open lorries, box lorry | Tata 697 = licensed Mercedes OM352, 5.755 L naturally aspirated six, firing order 1-5-3-6-2-4, rated 2400 rpm, 5 speeds (GBS-40); LPT 1613 listed with an exhaust brake (Wikipedia Tata LPT 613, Mercedes-Benz OM352) | idle 600 and governor 2600 [judgement] |
+| `inline6_turbo_bus` | city bus | Tata Starbus 697 TCIC turbo six; Ashok Leyland JanBus with an AMT (truckdeal, motorindiaonline) | rpm numbers [judgement] |
+| `inline6_turbo_heavy` | cab-over goods lorry, army lorry, default | army lorry = Ashok Leyland Stallion: W06DT 5.76 L turbo six, 2400 rpm rated, 6 speeds + 2-range transfer box (truck-encyclopedia.com, ashokleyland.com) | the same profile as the modern heavy six [judgement] |
+| `inline4_turbo_medium` | medium 6x6 lorry | Tata 1109 / Eicher 1110: 3.78 L turbo four, rated 2400-2600 (trucksbuses) | governor 2900 kept from v3 [judgement] |
+| `twin_diesel_mini` | tempo, mini cargo van | Tata Ace: 702 cc two-cylinder indirect-injection diesel, rated 3200 rpm, 4 speeds (trucksbuses) | governor 3500, idle 850 [judgement] |
+| `roller_diesel` | road roller | tandem rollers: four-cylinder diesel, rated 2200, held at constant speed while working (commercialvehicle.in, ritchiespecs) | idle 850, top 12 km/h [judgement] |
+| `petrol3_small` | the three Alto-based hatchbacks | Suzuki F8D 796 cc three-cylinder, rated 6000, family redline 6500-7000 (Wikipedia Suzuki F engine); idle 950-1000 (owner forum) | firing order 1-3-2 [judgement] |
+| `petrol4_car` | people carrier A, minibus van (Eeco) | K12 / K15 1.2-1.5 L petrol fours, rated 6000 (Wikipedia Suzuki K engine, carwale, 91wheels) | redline 6200 [judgement] |
+| `diesel4_turbo_car` | the SUVs, people carrier B | Mahindra 2.2 mHawk turbo four, rated 3750; Toyota 2GD-FTV 2.4 L VNT turbo, rated 3400 (cartoq, Wikipedia Toyota GD engine) | governor 4500 [judgement] |
+| `diesel4_van` | minibus, panel and passenger vans, field ambulance | Force Traveller FM 2.6 (Mercedes-derived) 2596 cc turbo four, rated 2950, 5 speeds (Wikipedia Force Traveller) | governor 3400 [judgement] |
+| `single_bike` | sport motorbike (as an Indian 150-200 cc single) | Bajaj Pulsar 150 / NS200 singles, rated 8500 / 9750, 5-6 speeds (bajajauto.com) | idle 1400 [judgement]; the model is a big sport bike, played as the common Indian single [judgement] |
+| `single_rickshaw` | auto-rickshaw | Bajaj RE 236.2 cc four-stroke air-cooled single, petrol / CNG / LPG, rated 4500-5000, 4 speeds (bajajauto.com) | idle 1300 [judgement] |
+
+Common facts (D_all_vehicles.md sections 14-16):
+- **Turn signal:** 60-120 flashes a minute (90 +- 30) under UN R48 and AIS-008 (Wikipedia "Automotive lighting", NZTA vehicle inspection manual). The clause text itself could not be read. We play 90 a minute.
+- **Tyre/road noise:** it dominates the engine above about 30 km/h for cars and about 50 km/h for heavy vehicles. It grows 9.3-10.8 dB per doubling of speed (Haider, PIARC 2007, citing Sandberg & Ejsmont). We play amplitude ~ v^1.66, which is 10 dB per doubling.
+- **Air brakes:**
+  - The governor cuts the compressor out at about 125 psi (8.6 bar); the dryer purges at that moment.
+  - The brake release exhausts through the quick-release and relay valves: the stop puff.
+  - Sources: Bendix service bulletin hosted by NHTSA; Rhode Island DMV CDL manual.
+
+**What is synthesised and what is sampled (honest):**
+- **Synthesised**, by our own code, for every vehicle: the engine, turbo, gear and transfer-box whine, fan howl, compression and flap engine brakes, tyres on every surface, wind, rain, the body (rattle, creaks, thumps), the air hiss (puff, valve, dryer purge), thunder, the reversing tune, the indicator relay. All traffic engines and their tyres, puffs and purges.
+- **Sampled** (our recordings): on the player's truck only, as texture and one-shots:
+  - the four Unity engine loops (other machines), the starter loop;
+  - the producer's start, stall and grind;
+  - the gear click (qubodup), the brake puff, the parking valve, the brake squeal;
+  - three horns, the beeper.
+  - Traffic horns are the traffic plugin's recorded Horn_* sounds.
+- **Not real yet:**
+  - The V10's uneven firing (see the table).
+  - No real recording of any of these vehicles was compared: nobody may rip one, and none was recorded. The producer's ear is the reference.
+  - Traffic voices have no intake, knock or body in their light mode.
+  - The horn type per vehicle is the traffic plugin's per-class choice: car, bike, small, bus, truck.

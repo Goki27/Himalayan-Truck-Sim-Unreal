@@ -6,14 +6,25 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
-**D-AUD2 Engine sound per vehicle as data: named engine profiles in `Data/Audio/engine_sounds.json` (cylinders, firing order, exhaust banks, turbo or not, formants, gearbox and transfer-box teeth), the Yak is an old naturally aspirated V8** (vehicle-audio session, 2026-10-27; research `Research/VEHICLE_AUDIO_REFERENCE.md` section 8, built `DRIVING.md` "Vehicle audio v3", tests `Tests/VehicleCore/Test_AudProfiles.cpp`)
-- Studio head, after the physics sourcing audit: the Yak is the real KrAZ-250 class (YaMZ-238M2 V8, naturally aspirated, governed at about 2100 rpm, 5 speeds and a 2-speed transfer box, drum brakes, no retarder). Make the engine sound data-driven per vehicle, so that the later modern trucks (turbo inline sixes) sound different.
-- Options: (a) a block in each vehicle's `spec` of the catalogue (`UHtsVehicleSpec` gets new fields; the specs are create-once data assets, the truck-physics session owns that header); (b) a table in C++ keyed by vehicle id (as the smoke classes); (c) our own data file of named profiles plus a vehicle-to-profile map, read by plain C++ with the world core's JSON reader.
-- Decision: **(c)**. An artist or a later session edits a profile, or adds one, without a compile or an asset re-import. The game and the tests read the same file with the same code. Bad data is refused with a message, and the game then falls back to the code profiles and logs it. The spec still sets idle, governor, gears and turbo, so the sound and the physics cannot disagree: a spec without a turbo never whistles. A test keeps the code fallbacks equal to the data, and another checks that every drivable catalogue vehicle has a profile and that no entry is stale.
-- The V8 burble is modelled where it comes from. The cylinders fire in the profile's firing order, and the pulses of each bank reach the pipe through their own downpipe (gain 0.5, 0.6 ms later), so each bank's uneven 180-90-180-270 pattern stays audible. Random cylinder differences alone would make any engine lumpy, not a V8.
-- How others do it: ETS2 and ATS ship one recorded sound bank per engine (FMOD events per truck; memory, no source found). Our profiles do the same job with a dozen numbers instead of a recording session.
-
-## 2026-10-27
+**D-AUD3 Every vehicle sounds like itself: all 34 catalogue vehicles get an engine profile; the traffic plays each model's own engine through the shared light voices, with gears, load, tyres and air brakes; synthesised, not sampled** (vehicle-audio session, 2026-10-27; research `Research/VEHICLE_AUDIO_REFERENCE.md` section 9 and `vehicle_audio_raw/D_all_vehicles.md`, built `DRIVING.md` "Vehicle audio v3", tests `Tests/VehicleCore/Test_AudAllVehicles.cpp`)
+- Producer, for the morning: "good sounds, all vehicles".
+- Options:
+  - (a) keep four traffic kinds (car, bike, bus, truck) guessed from the actor's size;
+  - (b) a recorded loop per traffic model: we own no such recordings, and ripping is out;
+  - (c) a profile per catalogue model in `engine_sounds.json`, played by the synthesiser the player's truck already uses.
+- Decision: **(c)**.
+  - A traffic actor is known by its body mesh (catalogue "body"), so no traffic-plugin change was needed.
+  - Each voice gets the model's profile with its seed mixed with the car's id, so two Altos never sound alike.
+  - The pool keeps a small memory per voice:
+    - the gear, with hysteresis and a shift dip;
+    - the load, read from the acceleration;
+    - the tyre roar at about 10 dB per doubling of speed (Sandberg & Ejsmont via PIARC);
+    - for air-braked vehicles, the stop puff after real driving and sometimes the dryer purge.
+  - The player's cab gets the indicator relay (90 a minute, AIS-008 / R48).
+  - Horns stay the traffic plugin's, chosen per vehicle class.
+- Cost: a light voice is 3.6 ms of CPU per second of audio (release), 6 voices about 2 % of one core.
+- Break test kept: a creeping bus puffed 299 times a minute until a puff needed 2 s of real driving.
+- How others do it: ETS2 and ATS give AI traffic generic sound sets per vehicle class (memory, no source found); Forza Horizon records every car. Ours is between the two: one synthesiser, a dozen numbers per model.
 
 **D-AUD2 Engine sound per vehicle as data: named engine profiles in `Data/Audio/engine_sounds.json` (cylinders, firing order, exhaust banks, turbo or not, formants, gearbox and transfer-box teeth), the Yak is an old naturally aspirated V8** (vehicle-audio session, 2026-10-27; research `Research/VEHICLE_AUDIO_REFERENCE.md` section 8, built `DRIVING.md` "Vehicle audio v3", tests `Tests/VehicleCore/Test_AudProfiles.cpp`)
 - Studio head, after the physics sourcing audit: the Yak is the real KrAZ-250 class (YaMZ-238M2 V8, naturally aspirated, governed at about 2100 rpm, 5 speeds and a 2-speed transfer box, drum brakes, no retarder). Make the engine sound data-driven per vehicle, so that the later modern trucks (turbo inline sixes) sound different.

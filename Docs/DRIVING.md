@@ -247,7 +247,16 @@ The producer cannot buy the Fab pack "Magic Sound Effects - Truck Engines" (nor 
   - **The CT680 and the Markhor**: `inline6_turbo_heavy` (the Markhor until its air-cooled V10 is researched). **The medium four**: `inline4_turbo_medium`.
   - Sources and judgement values: `Research/VEHICLE_AUDIO_REFERENCE.md` section 8. The startup log line names the profile: `voices started: synth engine yes (profile yamz_v8_na: 8 cyl, no turbo, ...)`.
 - Transfer box: `SetLowRange(bool)` on the component (the truck-physics side calls it once its sim output carries the range). In low range its spur pair whines at teeth x rpm / gear ratio / 60; the gear ratio is the spec's.
-- Traffic: the tier-A traffic actors within 200 m of the camera are gathered ten times a second; `TrafficVoicePool` gives the loudest 6 (distance x size x throttle) a shared light voice (pulses through the exhaust only), keeps a car on its voice unless another is 3 dB louder (no flapping), and computes doppler (applied to the voice's rpm), level and air low-pass in C++ (MetaSound delay doppler is broken in 5.8, UE-393204); the engine pans them.
+- Traffic: the tier-A traffic actors within 200 m of the camera are gathered ten times a second. `TrafficVoicePool` gives the loudest 6 a shared light voice and computes doppler, level and air low-pass in C++ (MetaSound delay doppler is broken in 5.8, UE-393204). A car keeps its voice unless another is 3 dB louder (no flapping), and the engine pans the voices. Since 2026-10-27 (D-AUD3), every traffic model sounds like itself:
+  - the actor's body mesh names its catalogue id, and so its `engine_sounds.json` profile, with the seed mixed with the car's id (two Altos differ);
+  - the gears: up when the rpm passes a point that rises with the load, down when it falls low, a shift dips the load;
+  - the load comes from the acceleration it shows (off the pedal when it slows);
+  - the tyre roar grows about 10 dB per doubling of speed (the profile's tyre level: a lorry's louder than a car's);
+  - a bus or lorry puffs its brakes when it stops after 2 s or more of driving, and about one stop in three purges its dryer a few seconds later;
+  - the doppler moves the engine and the tyre band;
+  - the light voice plays the engine pulses through the exhaust, plus the tyres, the air hiss and an air-cooled fan.
+- Indicator relay (2026-10-27): the component reads the pawn's signals (indicator left / right, hazards). The relay ticks when the lamp lights and tocks when it goes out, 90 times a minute (AIS-008 / UN R48: 90 +- 30). It is a cab sound: about 22 dB quieter outside.
+- Air sounds (brake puff, parking valve, dryer purge) only for a profile with `air_brakes` (every truck and bus; no car, van, bike or rickshaw).
 - Weather hooks (sky-weather session): `SetWeather(RainMmH, Wetness, Puddle, SnowCover, WindMs, bCovered)` / `SetWeatherSample(HtsEnv::Sample, bCovered)` (pushed numbers win for 2 s), `Thunder(DistanceM)`. Without a push the component reads `UHtsWorldStateSubsystem::SampleAt` at the truck four times a second and listens to its lightning events. The curves are the weather core's (`HtsEnvAudio.h`: rain gain, wet-tyre hiss, wind roar, thunder delay / gain / low-pass), one place for both.
 - Other hooks: `SetWheelSurface(Wheel, HtsVeh::Surface)` (the physics may report surfaces per wheel; until then one trace under the truck reads the physical material name: Gravel, Dirt, Mud, Snow, Grass, Wet, Concrete, Ford / Water, else asphalt), `SetRetarder(Level)`, volumes `MasterVolume`, `TurboVolume`, `SynthMix`, `RecordedMix`, `TrafficVoices` (for the settings screen of the game-ui session).
 
@@ -259,9 +268,29 @@ The producer cannot buy the Fab pack "Magic Sound Effects - Truck Engines" (nor 
 - 45-54 s: over the top on the exhaust brake in low third, far chase view then roadside, on gravel;
 - 54-56 s: the stop; 56.3 s: the horn; 57.3 s: the parking valve; 58 s: key off.
 
-`highlight_yak_v8_synth_only.wav` is the same drive without the recordings. Judge the V8 there: the recorded loops are other machines.
+`highlight_yak_v8_synth_only.wav` is the same drive without the recordings. Judge the V8 there: the recorded loops are other machines. At 24.5-31 s the left indicator ticks in the cab as the Yak pulls over.
 
-**Tests** (`Tests/VehicleCore/Test_AudLogic.cpp`, `Test_AudSynth.cpp`, `Test_AudTraffic.cpp`, `Test_AudBreak.cpp`, `Test_AudData.cpp`, `Test_AudOffline.cpp` (the offline sample voice and the highlight), `Test_AudProfiles.cpp` (the profiles as data, the V8, the transfer box, the Yak highlight), analysis helpers `AudAnalysis.h`; private runner `claude_temp\scripts\aud_test.bat`, also part of `run_tests.bat`): 68 tests, about 3,000 checks, all green, also under the address sanitizer (`set HTS_ASAN=1`: no finding). Every rule was red first. What they prove:
+**All vehicles (2026-10-27, `Test_AudAllVehicles`, same switches):**
+- `traffic_parade.wav` (5.5 min): one of each of the 27 traffic models passes 4 m from the listener, panned left to right with its doppler. The cars, vans, bikes and the rickshaw pass at their pace, about 10 s each. The buses and the air-braked lorries brake to a stop beside the listener, stand (the puff, sometimes the dryer purge) and pull away through their gears, 18 s each.
+- `highlight_markhor_v10.wav`: the air-cooled V10 with its fan howl, through the heavy drive.
+- `highlight_monal_ct680.wav`: the 13 L six, turbo, with the compression brake's bark on the descent.
+- Each has a `_synth_only` twin.
+
+**Tests** (`Tests/VehicleCore/Test_AudLogic.cpp`, `Test_AudSynth.cpp`, `Test_AudTraffic.cpp`, `Test_AudBreak.cpp`, `Test_AudData.cpp`, `Test_AudOffline.cpp` (the offline sample voice and the highlight), `Test_AudProfiles.cpp` (the profiles as data, the V8, the transfer box, the Yak highlight), `Test_AudAllVehicles.cpp` (every vehicle, the traffic voices, the relay, the parade), analysis helpers `AudAnalysis.h`; private runner `claude_temp\scripts\aud_test.bat`, also part of `run_tests.bat`): 81 tests, about 7,700 checks, all green, also under the address sanitizer (`set HTS_ASAN=1`: no finding). Every rule was red first. What they prove:
+- all vehicles (2026-10-27):
+  - every one of the 34 catalogue entries has a profile that fits its role: two- and three-wheelers are singles without air, cars and vans have no air, buses and trucks do, and cars pass quieter than lorries;
+  - the traffic shifts up 1-2-3-4-5, one change per gear and no downshift while accelerating;
+  - it never hunts at a steady speed sitting at a shift point, even with a jittering speed;
+  - it loads by its acceleration and dips on a shift;
+  - 20 bus stops give 20 puffs plus some dryer purges, a car none;
+  - the tyre roar from 40 to 80 km/h grows by 8-12.5 dB; two cars of one model differ;
+  - the relay ticks 28-31 times in 10 s, none when off, 4 times louder inside;
+  - the V10's fan tone stands over 6 dB above the same engine without a fan;
+  - the parade: every model is audible and loudest within 1.5 s of its nearest point;
+  - break attempts kept:
+    - a creeping bus (0 / 2 m/s every gather): 299 hisses a minute before the fix, now at most one per 2 s of driving;
+    - teleports, NaN and infinite speeds and throttles, a garbage profile;
+    - 1000 cars at once.
 - the profiles (2026-10-27):
   - every drivable catalogue vehicle has one and no entry is stale; the code fallbacks equal the data; 27 kinds of bad data are refused with a message;
   - hostile text (5,000-deep nesting, 1 MB of random bytes, a 200,000-number firing order) is refused without a crash; absurd numbers are clamped, and a raw broken profile still renders;
