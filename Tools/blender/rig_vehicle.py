@@ -48,7 +48,7 @@ CARS = {
     'Car_MPV_B': dict(src='kia-carnival/source/kia_carnival.glb', length=5.16, wheels=4, nose='-X', dropexact=('mi24',)),
     'Van_Mini_A': dict(src='suzuki_eeco__3d_model_pbr_real-time.glb', length=3.68, wheels=4, noweld=True),
     'Van_Cargo_A': dict(src='suzuki-carry-blind-van/source/sucock.glb', length=3.40, wheels=4),
-    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects'),
+    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects', texdir='autorikshaw-indian-tuk-tuk/textures'),
     'Bike_Sport_A': dict(src='suzuki-hayabusa-gsx-1300r-k8/source/hayab.fbx', length=2.19, wheels=2, nose='-Y', drop=('motion', 'glow')),
     'Car_SUV_A': dict(src='2026-kia-sportage/source/2026kiasportage_obj/01.fbx', length=4.66, wheels=4, nose='-Y', outliers=True, hint='objects'),
     'Van_Panel_A': dict(src='ford_transit_l2h2.glb', length=5.53, wheels=4, nose='-Y', dropexact=('object_246',)),
@@ -69,7 +69,7 @@ SRC_UNITY = '../unity_import/vehicles/'
 CARS.update({
     'Bus_Hill_A': dict(prerig=True, src=UNITY + 'HillBus/HillBus_rig.fbx', length=11.0, wheels=4, nose='-Y', centre_body=True,
                        texmap=[('bus_scanial94ub_interior', 'traffic_unity/HillBus/HillBus_Interior.png'), ('bus_scanial94ub', 'traffic_unity/HillBus/HillBus_Albedo.png')]),
-    'Van_Ambulance_A': dict(prerig=True, src=UNITY + 'Ambulance/Ambulance_rig.fbx', length=5.0, wheels=4, nose='-Y', texmap=[('ambul01a_main', 'traffic_unity/Ambulance/Ambulance_Albedo.png')]),
+    'Van_Ambulance_A': dict(prerig=True, src=UNITY + 'Ambulance/Ambulance_rig.fbx', length=5.0, wheels=4, nose='-Y', round_tyres=True, texmap=[('ambul01a_main', 'traffic_unity/Ambulance/Ambulance_Albedo.png')]),
     'Jeep_Army_A': dict(prerig=True, src=UNITY + 'ArmyJeep/ArmyJeep_rig.fbx', length=4.8, wheels=4, nose='-Y', texmap=[('FSeries_01_body_atlas', 'src_fseries_military/Sketchfab_FSeries_Military/Atlas_t.png')]),
     'Truck_Army_A': dict(prerig=True, src=UNITY + 'ArmyTruck/ArmyTruck_rig.fbx', length=6.7, wheels=4, nose='-Y',
                          texmap=[('_Truck', 'src_zil130/ZIL130_MilitaryTruck/Textures/Truck_ALB.png')]),
@@ -876,7 +876,7 @@ def rig(name):
     path, folder = find_model(entry)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     import_model(path, entry)
-    rec['textures_relinked'], miss = relink_textures(folder)
+    rec['textures_relinked'], miss = relink_textures([folder] + ([os.path.join(SRC_ROOT, entry['texdir'])] if entry.get('texdir') else []))   # texdir: a pack whose textures sit beside the model folder, not in it
     if miss: rec['notes'].append('missing textures: ' + ', '.join(miss[:6]))
     objs = collect(entry, rec)
     if entry.get('outliers'): drop_outliers(objs, rec)
@@ -1086,6 +1086,17 @@ def adopt(name):
         ws.append(dict(old=b, x=float(a), y=float((lo[1] + hi[1]) / 2), z=float(bz), R=float(Rr), w=float(hi[1] - lo[1])))
     if len(ws) != entry['wheels']: raise RuntimeError('expected %d wheels, found %d' % (entry['wheels'], len(ws)))
     ws = name_wheels(ws, entry['wheels'])
+    if entry.get('round_tyres'):                                    # a Unity tyre that is squashed (the ambulance: 83 x 77 cm): every LOD made round at the fitted radius, centred on the hub
+        for w in ws:
+            for lod in range(3):
+                o = parts.get((w['old'], lod))
+                if o is None: continue
+                v = verts(o.data); lo, hi = v.min(0), v.max(0)
+                cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+                v[:, 0] = w['x'] + (v[:, 0] - cx) * w['R'] / ((hi[0] - lo[0]) / 2)
+                v[:, 2] = w['z'] + (v[:, 2] - cz) * w['R'] / ((hi[2] - lo[2]) / 2)
+                o.data.vertices.foreach_set('co', v.ravel()); o.data.update()
+        rec['notes'].append('tyres made round (radius %s m)' % [round(w['R'], 4) for w in ws])
     # the Unity rigs sit up to a degree off the axes: the line through each left / right pair of hubs must run along Y
     phis = []
     for a, b in (('FL', 'FR'), ('ML', 'MR'), ('RL', 'RR')):
