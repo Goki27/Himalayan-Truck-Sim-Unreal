@@ -66,7 +66,9 @@ HTS_TEST(Hero_Route_Geometry)
 		for (double Q : ShownS) bNear |= std::fabs(Q - B.S) < 15.0;
 		if (bNear) continue;
 		ShownS.push_back(B.S);
-		std::printf(" s %.0f r %.1f m (grade %.0f %%);", B.S, B.R, B.Grade);
+		double Bx, By, Bz;
+		At(B.S, Bx, By, Bz);
+		std::printf(" s %.0f r %.1f m at (%.0f, %.0f) (grade %.0f %%);", B.S, B.R, Bx, By, B.Grade);
 		LastS = B.S;
 		if (++Shown == 8) break;
 	}

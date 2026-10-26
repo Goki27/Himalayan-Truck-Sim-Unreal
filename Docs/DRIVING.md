@@ -281,7 +281,7 @@ The producer: "I want the physics to be the highest level, no compromise, so our
 
 ### Still not real (honest)
 
-The leaf springs have no friction (the harsh small-bump buzz of an old truck), an empty truck rides at the same frequency as a laden one, the rollover threshold is probably 10-25 % too high, the cab is a cosmetic sway not a sprung body, the fifth wheel is a free ball, the steering has no kingpin centring, friction or free play, and the autopilot has no three-point turn: the hero route has two connector bends of 2.5 m radius (s 691 and s 788) that no 6x4 can drive in one go. Details and sources in `Docs/Research/TRUCK_PHYSICS_REFERENCE.md` section 3.
+The leaf springs have no friction (the harsh small-bump buzz of an old truck), an empty truck rides at the same frequency as a laden one, the rollover threshold is probably 10-25 % too high, the cab is a cosmetic sway not a sprung body, the fifth wheel is a free ball, the steering has no kingpin centring, friction or free play, and the autopilot has no three-point turn: the hero route has two connector bends of 2.5 m radius (s 691 at game 936 / 3556, the route's known stall point, and s 788 at 885 / 3489) that no 6x4 can drive in one go. Details and sources in `Docs/Research/TRUCK_PHYSICS_REFERENCE.md` section 3.
 
 ### Decisions for the producer (from this pass)
 
