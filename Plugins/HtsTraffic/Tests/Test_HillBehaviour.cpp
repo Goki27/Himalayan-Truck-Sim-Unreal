@@ -688,6 +688,124 @@ HTS_TEST(Hill_ThePlayerParkedInTheOnlyPassingPlaceIsNeverHitAndTheMeetingStillEn
 	HTS_CHECK_MSG(Up.S > 800.0 && Down.S < 100.0, "the meeting still ended, both got through: up " + Show(Up.S) + ", down " + Show(Down.S));
 }
 
+// ---- from the online research pass (HILL_TRAFFIC_BEHAVIOUR.md section 5): the reply toot, the truck's invite, the night overtake flash ----
+
+HTS_TEST(Hill_AnUnseenDriverAnswersThePlayersBendHornWithOneToot)
+{
+	// H1 (a Kumaon local's guide): honk once before a blind bend and LISTEN for a reply. The driver the player cannot see yet answers with one
+	// toot ("I am here"), by his own bend-horn habit, once per horn -- a conversation, not a chorus.
+	auto Run = [](double HornAtBends) -> int
+	{
+		auto Road = MakeBendRoad(300.0, 18.0, Pi * 0.6, 300.0, 2.6);
+		const double Total = Road->TheRoad.EndS;
+		DriveSim W(std::move(Road));
+		Personality P;
+		P.Name = "Replier";
+		P.HornAtBends = HornAtBends;
+		P.ReactionTime = Range(1.0, 1.0);
+		W.Personalities.push_back(P);
+		Driver& D = W.Add("Sedan", "Replier", Total - 230.0, -1, 10.0);
+		W.bHasPlayer = true;
+		W.Player = FixedBody(240.0, -1.2, 4.5, 1.25, +1);
+		W.Player.bIsPlayer = true;
+		W.Player.State = DriverState::Cruise;
+		W.Player.VAlong = 6.0;
+		for (int I = 0; I < 160; ++I)
+		{
+			W.bPlayerHonking = I >= 10 && I < 16; // one tap
+			W.Step(0.05);
+			W.Player.S += 6.0 * 0.05;
+		}
+		return CountHonks(W.Events, "here", D.Id);
+	};
+	HTS_CHECK_EQ(Run(1.0), 1);
+	HTS_CHECK_EQ(Run(0.0), 0);
+}
+
+HTS_TEST(Hill_ASlowTruckInvitesThePassWithTheLeftIndicator)
+{
+	// H1 / H6: "wait for a signal from trucks and buses before passing them"; the signal is the LEFT indicator (never the right: Reg 14(7)).
+	// A courteous slow heavy vehicle, followed for a while on a stretch with sight, eases left, slows a little and shows the left indicator.
+	auto Run = [](double Courtesy) -> std::pair<int, double>
+	{
+		DriveSim W(MakeRoad(6000.0, 3.6));
+		Personality P;
+		P.Name = "Inviter";
+		P.Courtesy = Courtesy;
+		W.Personalities.push_back(P);
+		Driver& Roller = W.Add("Road roller", "Inviter", 300.0, +1, 4.5);
+		W.Personalities.push_back(PatientDriver());
+		W.Add("Sedan", "Patient", 240.0, +1, 10.0); // never passes on his own: he waits for the signal
+		int LeftSteps = 0;
+		double MinD = 0.0;
+		for (int I = 0; I < RoundToInt(60.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			if (Roller.Indicator < 0) ++LeftSteps;
+			MinD = Min(MinD, Roller.D);
+		}
+		HTS_CHECK_EQ(W.Collisions, 0);
+		return { LeftSteps, MinD };
+	};
+	const auto Courteous = Run(1.0), Rude = Run(0.0);
+	HTS_CHECK_MSG(Courteous.first >= 100, "the courteous roller showed the left indicator for a while: " + std::to_string(Courteous.first) + " steps");
+	HTS_CHECK_MSG(Courteous.first <= 600, "but not for ever: " + std::to_string(Courteous.first) + " steps of 1200");
+	HTS_CHECK_MSG(Courteous.second < Rude.second - 0.2, "and eased left: " + Show(Courteous.second) + " vs " + Show(Rude.second));
+	HTS_CHECK_EQ(Rude.first, 0);
+}
+
+HTS_TEST(Hill_AFollowerReadsTheLeftIndicatorAsTheGoAhead)
+{
+	// The other half of H1: the follower treats the lead's left indicator as "come past" and goes without waiting out his patience.
+	auto TimeToOvertake = [](double Courtesy) -> double
+	{
+		DriveSim W(MakeRoad(6000.0, 3.6));
+		Personality P;
+		P.Name = "Inviter";
+		P.Courtesy = Courtesy;
+		W.Personalities.push_back(P);
+		Personality F;
+		F.Name = "Steady";
+		F.Patience = Range(60.0, 60.0); // on his own he would wait a minute
+		W.Personalities.push_back(F);
+		W.Add("Road roller", "Inviter", 300.0, +1, 4.5);
+		Driver& Car = W.Add("Sedan", "Steady", 240.0, +1, 10.0);
+		for (int I = 0; I < RoundToInt(45.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			if (Car.State == DriverState::Overtake) return W.Time;
+		}
+		return -1.0;
+	};
+	const double Invited = TimeToOvertake(1.0), NotInvited = TimeToOvertake(0.0);
+	HTS_CHECK_MSG(Invited > 0.0 && Invited < 40.0, "invited, he went within the invite: " + Show(Invited) + " s");
+	HTS_CHECK_MSG(NotInvited < 0.0, "not invited, he was still waiting at 45 s: " + Show(NotInvited));
+}
+
+HTS_TEST(Hill_AnOvertakerFlashesInsteadOfTootingAtNight)
+{
+	// H6: a flash from behind means "I am overtaking"; by day the "horn OK please" toot does it (Reg 14(8) allows either). Twelve seeds, so the
+	// 15 % toot chance is hit by day; at night the same drivers flash and never toot.
+	auto Count = [](bool bNight) -> std::pair<int, int>
+	{
+		int Honks = 0, Flashes = 0;
+		for (uint64_t Seed = 1; Seed <= 12; ++Seed)
+		{
+			DriveSim W(MakeRoad(5000.0, 3.6));
+			W.bNight = bNight;
+			W.Add("Road roller", "Normal", 400.0, +1, 4.5);
+			Driver& Rash = W.Add("Hatchback", "Rash", 250.0, +1, 12.0, NoValue, 0, 5000 + Seed);
+			W.Run(40.0);
+			Honks += CountHonks(W.Events, "overtake", Rash.Id);
+			Flashes += CountEvents(W.Events, DriverEvent::Kind::Flash, "overtake", Rash.Id);
+		}
+		return { Honks, Flashes };
+	};
+	const auto Day = Count(false), Night = Count(true);
+	HTS_CHECK_MSG(Day.first >= 1 && Day.second == 0, "by day toots: " + std::to_string(Day.first) + ", flashes " + std::to_string(Day.second));
+	HTS_CHECK_MSG(Night.second >= 1 && Night.first == 0, "by night flashes: " + std::to_string(Night.second) + ", toots " + std::to_string(Night.first));
+}
+
 HTS_TEST(Hill_TheWorldsEventsAreThoseOfTheLastStepOnly)
 {
 	// The engine layer reads TrafficWorld::Events after each Step (horn samples, headlight flashes). They were only ever cleared in Init, so in

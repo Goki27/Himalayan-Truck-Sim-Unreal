@@ -159,6 +159,8 @@ namespace Hts
 		FlashCooldown = 0.0;
 		FlashedGiveWayFor = -1;
 		FlashedComingIn = 0;
+		FollowedTimer = 0.0;
+		InviteCooldown = 0.0;
 	}
 
 	void Driver::OnRoadChanged(int NewRoadId, double NewS, double NewD, int NewDir)
@@ -194,6 +196,7 @@ namespace Hts
 		B.Road = RoadId;
 		B.AgentId = Id;
 		B.State = State;
+		B.Indicator = Indicator;
 		return B;
 	}
 
@@ -500,6 +503,8 @@ namespace Hts
 		else if (bCanMove && bHasLead)
 		{
 			const bool bHeldUp = Gap < 45.0 && VL < V0 - 2.2;
+			// the slow vehicle ahead shows its LEFT indicator: "come past" (the signal a hill driver waits for before passing a truck or bus)
+			const bool bLeadInvites = !bLeadIsVirtual && Lead.bIsAgent() && Lead.Dir == Dir && Lead.Indicator < 0 && VL > 0.5 && Gap < 45.0;
 			FollowTimer = bHeldUp ? FollowTimer + Dt : Max(0.0, FollowTimer - Dt * 2.0);
 			// Something that stands in the road and is nobody in a line (a parked or broken-down vehicle, a rock): nobody waits for it to move, the driver goes round it at once
 			// when the way is clear (a driver behind a queue at a junction waits; a queue is made of agents)
@@ -508,7 +513,7 @@ namespace Hts
 			// A player with hazards on is not just slowing for a moment -- something is wrong, or he means to let traffic by; a driver
 			// stuck behind him tries to pass as though patience had already run out, rather than waiting out the usual timer.
 			const bool bPlayerHazardsAhead = Env.bPlayerHazards && Lead.bIsPlayer;
-			if (bThink && (FollowTimer > PatienceUse || bObstacleAhead || bPlayerHazardsAhead) && (State == DriverState::Cruise || State == DriverState::Follow) && Pl.Role == BrainRole::None && !bLeadIsVirtual)
+			if (bThink && (FollowTimer > PatienceUse || bObstacleAhead || bPlayerHazardsAhead || bLeadInvites) && (State == DriverState::Cruise || State == DriverState::Follow) && Pl.Role == BrainRole::None && !bLeadIsVirtual)
 				TryOvertake(Env, R, Lead, Gap, VL, V0);
 			// held up for half his patience (a quarter for a tailgater): he leans on the horn, at the player or at a slow AI vehicle alike (not at a queue
 			// that stands, and not through a junction at somebody on the next road); how soon and how often is the personality's impatience (Honk)
@@ -518,6 +523,20 @@ namespace Hts
 		else
 		{
 			FollowTimer = Max(0.0, FollowTimer - Dt);
+		}
+
+		// ---- 4b. the invite: a slow heavy vehicle with somebody sitting behind it for a while, on a stretch with sight enough for a pass, eases
+		// left, slows a little and shows the LEFT indicator ("come past": the signal a hill driver waits for before passing a truck or bus; never
+		// the right indicator, Reg 14(7)). Whether he does is his courtesy; once done, not again for a while. The scan runs for heavy vehicles only.
+		if (Type->bHeavy && !bPath && !bSingle)
+		{
+			InviteCooldown -= Dt;
+			if (bThink) FollowedTimer = FollowerBehind(Env, 25.0) ? FollowedTimer + Reaction : 0.0;
+			if (bThink && FollowedTimer > 12.0 && InviteCooldown <= 0.0 && CourtesyTimer <= 0.0 && !bOvertaking && R.Sight(S, Dir) >= 100.0)
+			{
+				InviteCooldown = 40.0;
+				if (Random.NextDouble() < Pers.Courtesy) CourtesyTimer = 8.0;
+			}
 		}
 
 		// ---- 5. the player's horn or flash, answered at the next think, once per horn (producer: "give way when the player signals", "responding to horn"):
@@ -539,7 +558,12 @@ namespace Hts
 			else
 			{
 				const double Ahead = (Env.Player.S - S) * Dir;
-				if (Ahead > 0.0 && Ahead < 150.0 && (R.Sight(S, Dir) < Ahead || bSingle)) CautionTimer = 6.0;
+				if (Ahead > 0.0 && Ahead < 150.0 && (R.Sight(S, Dir) < Ahead || bSingle))
+				{
+					CautionTimer = 6.0;
+					// "honk once before the bend and listen for a reply" (a Kumaon driver's rule): the one he cannot see answers with one toot, by his own bend-horn habit
+					if (Random.NextDouble() < Pers.HornAtBends) Honk(Env, false, "here");
+				}
 			}
 		}
 		if (CourtesyTimer > 0.0 && !bOvertaking && (State == DriverState::Cruise || State == DriverState::Follow)) DTarget = EdgeD(R, S, Env.Shoulder);
@@ -944,6 +968,20 @@ namespace Hts
 		return false;
 	}
 
+	bool Driver::FollowerBehind(const DriverEnv& Env, double Clear) const
+	{
+		if (Env.Bodies == nullptr) return false;
+		for (const Body& O : *Env.Bodies)
+		{
+			if (!Usable(O)) continue;
+			if ((O.AgentId == Id && O.AgentId >= 0) || O.Road != RoadId || O.Dir != Dir) continue;
+			const double Behind = (S - O.S) * Dir - HalfLen() - O.HalfLen;
+			if (Behind <= 0.0 || Behind >= Clear) continue;
+			if (std::fabs(O.D - D) < HalfWidth() + O.HalfWidth + 0.5 && std::fabs(O.VAlong) > 0.5) return true;
+		}
+		return false;
+	}
+
 	// ---- the meeting director's instruction ------------------------------------------------------------------------------------------------
 
 	bool Driver::ExecutePlan(const DriverEnv& Env, const Plan& P, double Dt, bool bThink, double& DTarget, double& VCap)
@@ -1196,7 +1234,13 @@ namespace Hts
 		bOvertaking = true;
 		OvertakeTargetS = Lead.S;
 		State = DriverState::Overtake;
-		if (Random.NextDouble() < 0.15) Honk(Env, false, "overtake"); // "horn OK please"
+		// "horn OK please": the pass is announced, by day with a toot, at night with a flash from behind ("I am overtaking, hold your line"); how often is
+		// the driver's impatience (a rash driver nearly always, a careful one now and then)
+		if (Random.NextDouble() < Lerp(0.1, 0.7, Pers.Impatience))
+		{
+			if (Env.bNight) Flash(Env, "overtake");
+			else Honk(Env, false, "overtake");
+		}
 	}
 
 	void Driver::OvertakeUpdate(const DriverEnv& Env, const Road& R, double& DTarget)

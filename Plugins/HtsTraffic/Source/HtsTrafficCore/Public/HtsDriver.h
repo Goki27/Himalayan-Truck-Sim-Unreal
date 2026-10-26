@@ -39,6 +39,7 @@ namespace Hts
 		int AgentId = -1;    // the driver behind this body, -1 for the player, wrecks and shadows
 		DriverState State = DriverState::Cruise; // of that driver
 		bool bConvoy = false; // travelling as part of a convoy (army, escorted): nobody tries to overtake it, see Driver::TryOvertake
+		int Indicator = 0;    // that driver's indicator (-1 left, +1 right): a slow vehicle's LEFT indicator is "come past" (never the right, Reg 14(7))
 
 		bool bIsAgent() const { return AgentId >= 0; }
 		bool bYielding() const { return State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse; }
@@ -185,6 +186,8 @@ namespace Hts
 		// when he last heard one and answers it at his next think (late by his reaction time, never missed), once per horn.
 		double HeardHornAt = -1.0e9, AnsweredHornAt = -1.0e9;
 		double CautionTimer = 0.0;    // an oncoming horn from behind a blind bend: ease off and keep to the edge for a while
+		double FollowedTimer = 0.0;   // seconds somebody has been sitting behind me (a slow heavy vehicle invites the pass after a while)
+		double InviteCooldown = 0.0;  // ... and not again for a while once it has
 		int FlashedGiveWayFor = -1;   // whom the parked yielder has already flashed "after you" (agent id; -2 the player)
 		int FlashedComingIn = 0;      // the meeting in which the priority side has already flashed "I am coming" (night)
 		bool bNarrowsAhead = false;   // a single-lane stretch ahead (NarrowsAhead, looked for once per think), from NarrowsStartS to NarrowsEndS
@@ -203,6 +206,8 @@ namespace Hts
 		bool NearestOncoming(const DriverEnv& Env, double Range, Body& OutOnc, double& OutGap) const;
 		bool RearOccupied(const DriverEnv& Env, double Clear) const;
 		bool BehindBlocked(const DriverEnv& Env, double Clear) const;
+		/** Somebody driving my way sits behind me within Clear metres (bumper to bumper), in my band: he is held up by me. */
+		bool FollowerBehind(const DriverEnv& Env, double Clear) const;
 		bool ExecutePlan(const DriverEnv& Env, const Plan& P, double Dt, bool bThink, double& DTarget, double& VCap);
 		bool StartYield(const DriverEnv& Env, const Road& R, double OncGap, double Need, bool bForce = false, double MaxReverse = 80.0);
 		void YieldUpdate(const DriverEnv& Env, const Road& R, const Body& Onc, double OncGap, double& DTarget, double& VCap);
