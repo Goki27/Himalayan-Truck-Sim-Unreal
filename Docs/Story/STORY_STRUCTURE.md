@@ -1,4 +1,4 @@
-# STORY STRUCTURE: three acts, the father's last route, twenty missions
+# STORY STRUCTURE: three acts, the father's last route, twenty-one missions
 
 Part 2 of the writing package in `Docs/Story/`. Companions: `STORY_BIBLE.md` (people, places, tone), `TRIGGERS.md` (every trigger named here), `SCRIPT_OPENING.md`, `SCRIPT_DIALOGUE.md`, `LOGBOOK_PAGES.md`, `STORY_DATA_SPEC.md` (the machine version in `Data/Story/missions.json`).
 
@@ -28,7 +28,7 @@ The proposal `Docs/STORY_AND_OPENING.md` is approved as the plan. Writing it out
 | **Story spine** | Hima takes the job; learns the logbook; first doubts about the night run (the Almora road) | the mosaic of the father's last week (clues C1 to C7); the bad month; the anniversary run | the loan is cleared; he buys his own truck; the last temptation (a storm) |
 | **Loan bar** | 100 % owed → 75 % (end of Act 1: M07 pays the first quarter) | 75 % → 0 % (with a setback of +16 % in the bad month) | already cleared; the bar is replaced by "own truck" |
 | **Feel** | warm, a little funny, wide-eyed | longer, quieter, colder | open, proud, a little lonely |
-| **Ends with** | M07 night fog run to the home village | M16 anniversary run, the last logbook page | M20 Manali – Leh, then the epilogue |
+| **Ends with** | M07 night fog run to the home village | M16 anniversary run, the last logbook page | M17B Baba's Last Load (the apparition), then M20 Manali – Leh and the epilogue |
 | **Play time** | about 8 to 10 hours | about 20 to 25 hours | open |
 
 The story missions are **about one hour of play apart**; between them the player runs the free job loop (job board → load → drive → deliver → pay → upgrade). A story mission never replaces the loop; it is a job with extra people in it.
@@ -95,9 +95,25 @@ At 20:00 on the anniversary night, Joshi-ji phones Hima with **the same offer**:
 
 Both paths end at the same page, the same reveal and the same loan. Only some lines of the epilogue change.
 
-## 3. The twenty missions
+### 2.5 The twist: Baba's Last Load (M17B), added on the producer's idea
 
-Seven missions make Act 1 (M01 to M07), nine make Act 2 (M08 to M16) and four make Act 3 (M17 to M20); all twenty are listed here with their job parameters. `Data/Story/missions.json` is the same table in machine form.
+*The idea:* the father died on a hard stretch of the ghat; later, with his own truck, the son gets the chance to do that road right, and while crossing it he sees his father, who tells him he loves him. This is the emotional end of the father's thread. It does **not** replace the truth of 2.1; it answers it.
+
+**How it is built so it stays honest and is never cheap**
+1. **It is earned, not given.** M17B needs the own truck (M17), the cleared loan and licence 3: the player has driven the whole story. The road is the same Almora road as M16, the same bend (Do-Peepal Mod), but the load is the legal 14.5 t, the hour is dawn, and the truck is the player's own.
+2. **The bend is made hard.** In the data the road is "T2, gentle" (`TOUGH_ROADS.md`: NH109 scores 31.5); the extreme is the **conditions** (frost on the shaded bends, valley fog at dawn) and **the bend itself**: the road session gives Do-Peepal Mod a real hairpin with a drop on the valley side and a shrine nook on the hill side. The player feels why a tired man with a heavy load lost it there.
+3. **The apparition is brief, warm and ambiguous.** Four short lines (see below), no horror music, no jump, no controlled truck. Whether it is a memory, a dream or a presence is never said; the same evening Aama writes that Baba came to her in a dream and only smiled.
+4. **It rewards patience without punishing speed.** Passing the bend at 25 km/h or less plays the full scene; faster, the figure says only "Slowly, son... slowly." Everyone sees something; the patient driver hears the "I love you".
+5. **It closes a line planted earlier.** The father's last page ends "I'll go after the tea"; his last words on the road are "Go; I'll come after the tea". Bhuwan da said he knew Dev's horn from far away (`PL.bhuwan.004`): the horn that announces the figure is that signal (two short blasts, one long).
+6. **It is the father's only voice.** Everything else of him is handwriting. One recorded voice (casting note: warm, low, a plain Kumaon-Hindi speaker of about 50, no performance, no echo); the producer may choose text only.
+
+**The lines** (`Data/Story/dialogue_act3.json`, `M17B.010` to `M17B.016`): "You've come, son." / "You drove slowly. I saw." / "What I could not follow, you followed. That is my earning." / "I love you very much, Hima." / (Hima, optional) "Me too, Baba." / "The road ahead is yours. Go; I'll come after the tea." And the fast pass: "Slowly, son... slowly."
+
+**After:** at Almora the store people say "Dev Singh-ji's load is complete today" (Joshi-ji relays it) and Aama's dream message plays; the epilogue "Ghar" follows. Both lines are `skip: must` (they stay on screen while other lines are skipped), the apparition lines are never forced: a player who holds the skip key sees the road and the fog lift in silence.
+
+## 3. The twenty-one missions (twenty drives and tests, one garage scene)
+
+Seven missions make Act 1 (M01 to M07), nine make Act 2 (M08 to M16) and five make Act 3 (M17, M17B, M18 to M20); all twenty-one are listed here with their job parameters. `Data/Story/missions.json` is the same table in machine form.
 
 **Columns:** Cargo and weight (t) use the cargo ids of `Data/Jobs/cargo.json`; trucks are the Yak variants of `Data/Jobs/trucks.json`. "Table km" and "real km" as above. "Deadline" is the game clock (19 times the real clock, `economy.json`). Weather and time are the world-state values the sky and weather session can set (`Docs/WEATHER_SYSTEM.md`).
 
@@ -132,6 +148,7 @@ Seven missions make Act 1 (M01 to M07), nine make Act 2 (M08 to M16) and four ma
 | ID | Title | From → To | Cargo | Table km | Real km | Deadline, weather, time | Special condition | Gate | Reward |
 |---|---|---|---|---|---|---|---|---|---|
 | **M17** | अपना ट्रक (Own Truck) | Haldwani depot (no drive) | none | – | – | – | Madam Lohani's lease-to-own offer on a Yak 6x4; truck-art painting by Rafiq (decal sheets); Dinesh fits it | loan 100 % and cash ≥ down payment (proposal: Rs 130,000 = 20 % of Rs 650,000 `trucks.json`) | own truck, `driver_share.own` = 1.0 |
+| **M17B** | बाबा का आख़िरी माल (Baba's Last Load) | Kathgodam Goods Yard → Almora Depot (by Kainchi) | rice_sacks 14.5 t (legal) in the player's own truck | 53.83 (as M16) | about 87 ◐ | 11:00; cold dawn, valley fog, late frost on shaded bends, 05:30 | **the same road and the same bend as the last night, done right.** Do-Peepal Mod is the hardest bend of the run (a cut hairpin with a real drop). Slow pass (25 km/h or less): the **apparition** and the four lines; fast pass: "Slowly, son". The truck is never controlled | M17 (own truck) | rep +80; flag `saw_father` or `father_fast_pass`; **epilogue "Ghar"** |
 | **M18** | सेब का मौसम (Apple Season, Himachal) | Reckong Peo → Shimla | apples 10 t | **region not built** | about 240 ◐ | 18:00; clear, 06:00 | **window 20 August to 15 October** ✔ season; NH5 Nigulsari slide zone ✔; night ban 20:00 to 05:00 at Nigulsari ✔ (`TOUGH_ROADS.md`); apple-truck queues ✔; Sundar Thakur | `himachal`: rep ≥ 500, licence 3 | rep +60 |
 | **M19** | महाकाली का पुल (Mahakali Bridge, Nepal) | Tanakpur Yard → Banbasa → Mahendranagar → Dadeldhura | steel 12 t | **region not built** | about 140 ◐ | 20:00; autumn, clear, 06:00 | **window late September to November** (Dashain and Tihar ✔); border paper; narrow Mahakali highway (`TOUGH_ROADS.md` NP5b); Bir Bahadur as guide | `nepal_west`: rep ≥ 600, licence 2, deliveries ≥ 25 | rep +60 |
 | **M20** | आख़िरी लंबी सड़क (The Final Long Road, Ladakh) | Manali → Leh | packaged_food 12 t | **region not built** | 427 ✔ (via Baralacha La; Gata Loops; Tanglang La 5,328 m ✔ `TOUGH_ROADS.md`) | 3 game days; summer, cold, thin air, 05:00 | **window mid-May to November** ✔; fuel gap about 345 to 365 km ✔; power falls with altitude; at Sarchu a storm shuts the pass: wait or push (the last choice, flag `pushed_through_storm`); Stanzin | `ladakh`: rep ≥ 800, licence 3, money ≥ Rs 500,000 | rep +100; the epilogue |
@@ -184,6 +201,8 @@ Every beat is `trigger → what happens`. A beat is optional unless marked **(mu
 
 **M17 Own Truck:** `loan.paid.100` → Aama's message; Madam Lohani's call; garage UI; `truck.purchased`.
 
+**M17B Baba's Last Load:** `job.accepted` → Joshi-ji's message (the cooperative's last stock), Aama's lamp; `place.entered` kainchi dhaba → Hira Devi, tea at first light; `road.hairpin.ahead` 200 m → the card "Do-Peepal Mod ahead"; `road.feature.entered` do_peepal_mod, speed 25 km/h or less → Dev's horn, the fog thins, the four lines, Hima's optional answer, flag `saw_father`; above 25 km/h → "Slowly, son", flag `father_fast_pass`; `job.delivered` → the store people's line and Aama's dream; flag `epilogue_home` is set and the epilogue plays.
+
 **M18 Apple Season, M19 Nepal, M20 Final Long Road:** design-only; the beats are in `Data/Story/missions.json` as short stubs.
 
 ## 4. Order and unlock rules
@@ -209,7 +228,7 @@ Every beat is `trigger → what happens`. A beat is optional unless marked **(mu
 - **Own truck:** M17 gate needs loan 100 % and the down payment. The producer sets the scale (open question 9).
 
 ### 4.3 Flags (all of them)
-`tutorial_done`, `met_ustad`, `licence2`, `met_hira`, `met_negi`, `first_rain_seen`, `act1_done`, `bad_month`, `dinesh_lent`, `shraddh_home`, `shraddh_late`, `hemwati_dan`, `licence3`, `refused_double_rate`, `got_last_page`, `loan_cleared`, `own_truck`, `pushed_through_storm`, `epilogue_home`, `epilogue_road`.
+`tutorial_done`, `met_ustad`, `licence2`, `met_hira`, `met_negi`, `first_rain_seen`, `act1_done`, `bad_month`, `dinesh_lent`, `shraddh_home`, `shraddh_late`, `hemwati_dan`, `licence3`, `refused_double_rate`, `got_last_page`, `loan_cleared`, `own_truck`, `pushed_through_storm`, `epilogue_home`, `epilogue_road`, `saw_father`, `father_fast_pass`.
 
 ## 5. Set pieces (what makes each a memory) and what systems they need
 
@@ -224,6 +243,7 @@ Every beat is `trigger → what happens`. A beat is optional unless marked **(mu
 | The bad month | M10 to M12 | weight check, puncture, overheat; borrows money | weighbridge, puncture, engine overheat (all "open" in `GAME_SCOPE.md`; each has a scripted fallback) |
 | Winter snow pass | M14, M15 | chains, black ice, thin cold | snow chains and snow handling (open); `env.snow.*` (exists) |
 | The anniversary night | M16 | the choice, the last page | calendar window, a choice UI, text overlay |
+| Baba's last load and the apparition | M17B | drives the same bend the right way and sees his father | a bend with a real drop and a shrine nook (road session); the apparition scene (a figure, a horn, one voice or text); `road.feature.entered` (new) |
 | The final long road | M20 | 427 km, thin air, fuel gap, storm | Ladakh level (not built), thin-air power loss (exists in the vehicle core) |
 
 Each set piece must **work without its new system**: if fatigue, puncture or overheat are not built, the mission plays the same with the scripted line and no mechanic (the "story fallback" column of `missions.json`).
@@ -232,7 +252,7 @@ Each set piece must **work without its new system**: if fatigue, puncture or ove
 
 There is no "win" screen. The game goes on after the story; the epilogues are short sequences of messages that play once, anywhere, when their condition is met.
 
-- **Epilogue "Ghar" (home):** after M17 (own truck) and 30 deliveries. Aama: "ऋण उतर गया। अब तू अपनी गाड़ी का मालिक है। घर आकर पूजा करवा ले।" Pooja passes her exam. Joshi-ji's last word. Variant lines if `refused_double_rate`.
+- **Epilogue "Ghar" (home):** after M17B (Baba's Last Load, the apparition). Aama: "ऋण उतर गया। अब तू अपनी गाड़ी का मालिक है। घर आकर पूजा करवा ले।" Pooja passes her exam. Joshi-ji's last word. Variant lines if `refused_double_rate`.
 - **Epilogue "Lambi Sadak" (the road):** after M20. From Leh the last messages: Aama, Dinesh, Ustad (at last he sends one line), Neelam Didi's dedication, Madam Lohani's offer of two buses. Variant lines if `pushed_through_storm` (more careful words from Aama) or not.
 - **Bus-career hook:** the last card of the epilogue shows a village bus stand and a sign "बस की सवारी: जल्द आ रही है" ("The bus: coming soon") with Bhuwan da ringing the bell and Pooja asking "बस कब चलाओगे?" ("when will you drive a bus?"). In the data: the flag `epilogue_road` (`story.flag.set`) unlocks the career-choice card "Bus career: coming later" in the UI (the card exists in `GAME_DESIGN.md`). The fictional operator name is "Pahadi Roadways".
 
@@ -259,6 +279,7 @@ There is no "win" screen. The game goes on after the story; the epilogues are sh
 | 15 | M15 | 5 to 25 January | → 3 | 50 % | licence3 | Ustad |
 | 16 | M16 | 11 to 12 February | 3 | 20 % → 0 % within a few jobs | got_last_page, refused_double_rate? | Hira, Joshi, Ustad |
 | 17 | M17 | March | 3 | 0 % | loan_cleared, own_truck | Madam Lohani, Rafiq, Dinesh |
+| 17B | M17B | March, a cold dawn | 3 | 0 % | saw_father or father_fast_pass, epilogue_home | Joshi-ji, Hira, Aama, Dev (once) |
 | 18 | M18 | Aug to Oct, year two | 3 | – | – | Sundar Thakur |
 | 19 | M19 | Sept to Nov, year two | 3 | – | – | Bir Bahadur |
 | 20 | M20 | May to Nov, year two or three | 3 | – | pushed_through_storm? | Stanzin |
@@ -299,7 +320,7 @@ Horizontal scale check (1:19): Haldwani to Kathgodam is 311 game metres apart by
 - **The player starts at Almora or Nainital instead of Haldwani:** M01 is always played from the opening (the intro puts him at the Haldwani depot); after M01 free play begins at the chosen pin.
 - **The player chooses "Free drive":** the story is off; the opening is skipped; the logbook still collects pages by route and weather, but the mystery pages stay locked (they need the story flags).
 - **The player fails or abandons a job:** the delivery flags do not set; the mission is offered again; no mission can be lost forever.
-- **The player never reaches M18 to M20:** the epilogue "Ghar" plays after M17 and 30 deliveries.
+- **The player never reaches M18 to M20:** the epilogue "Ghar" plays after M17B (the apparition), which needs only the own truck.
 
 ## 8. What changes if the producer chooses a smaller story (budget order)
 1. Keep M01, M02, M04, M07, M12, M16 and the logbook (the spine: learn, home, trouble, truth).

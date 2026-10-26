@@ -10,7 +10,7 @@ Part 6 of the writing package in `Docs/Story/`. The machine-readable story lives
 |---|---|---|
 | `triggers.json` | every trigger name, its arguments, status (exists, derive, new, design), source | `TRIGGERS.md` (generated) |
 | `story_meta.json` | the manifest, people (speakers), places, named road features, calendar windows, flags, the loan, limits | all ids that other files use |
-| `missions.json` | the twenty story missions: route, cargo, gates, rewards, beats, fallbacks | `STORY_STRUCTURE.md` section 3 (the markdown table is indicative; the JSON wins where they differ) |
+| `missions.json` | the twenty-one story missions: route, cargo, gates, rewards, beats, fallbacks | `STORY_STRUCTURE.md` section 3 (the markdown table is indicative; the JSON wins where they differ) |
 | `dialogue_opening.json` | the opening and the first trip (OP.*, HC.*) | `SCRIPT_OPENING.md` |
 | `dialogue_act1.json`, `dialogue_act2.json`, `dialogue_act3.json` | missions M02 to M20 and the epilogues (M*.*, HC.M*, EP.*) | `SCRIPT_DIALOGUE.md` |
 | `dialogue_people.json` | phone pools of Aama, Pooja, Dinesh, Joshi-ji, Madam Lohani; Ustad's call-ins; Bhuwan da | `SCRIPT_DIALOGUE.md` |

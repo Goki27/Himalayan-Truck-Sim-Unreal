@@ -6,7 +6,7 @@ Cargo Craft Games. Written 2026-10-26 from the approved proposal `Docs/STORY_AND
 |---|---|---|---|
 | 0 | `STORY_SUMMARY.md` | the whole story on one page, findings, decisions, who builds what | everyone |
 | 1 | `STORY_BIBLE.md` | premise, themes, tone and the "never" list; the world and the year; the people; the company; real places with true details; language policy; sources | writer, art, audio, localisation |
-| 2 | `STORY_STRUCTURE.md` | three acts; the father's last night (the truth and seven clues); 20 missions with job parameters; unlock rules; set pieces; endings; checks | design, UI, jobs |
+| 2 | `STORY_STRUCTURE.md` | three acts; the father's last night (the truth and seven clues); 21 missions with job parameters; unlock rules; set pieces; endings; checks | design, UI, jobs |
 | 3 | `SCRIPT_OPENING.md` | the first ten minutes, shot by shot, with camera, sound, music, hint cards tied to triggers, skip rules (generated lines) | cinematics, audio, UI, driving |
 | 4 | `SCRIPT_DIALOGUE.md` | every line, with speaker, trigger, conditions, length, variants, flagged words (generated) | writers, translators, actors |
 | 5 | `LOGBOOK_PAGES.md` | the father's 80 pages: place, reveal trigger, loading tip, basis of the advice (generated) | UI, writers, a hill driver |

@@ -48,6 +48,7 @@ Priority: **P1** = needed for the story to run at all; **P2** = needed for the s
 | P1 | A **voice channel** with ducking: engine and ambience drop 6 dB under a voiced line; phone filter for `phone`; radio filter for `radio` |
 | P2 | The cab radio: the pool of `radio_pool.json` plays one item per slot when the radio is on; jingles; a Kumaoni folk tune hummed, never sampled |
 | P2 | Horn variants: the traffic session's `DriverEvent` events (honk, double honk, flash) reach the audio layer (`HILL_TRAFFIC_BEHAVIOUR.md` section 4); the bus's two-blast signal |
+| P2 | **Dev's signal and the apparition (M17B):** his horn (two short blasts, one long) as a distant sound; one recorded voice for four short lines (or text only); fog and light cues without horror music |
 | P3 | Voice recording (open question 9): Phase 1 seven voices, about 10 minutes of finished audio |
 
 ## 5. Traffic sessions (hill traffic and bodies)
@@ -80,6 +81,7 @@ Priority: **P1** = needed for the story to run at all; **P2** = needed for the s
 | P1 | The story places: a dhaba at the bend near Kainchi (`kainchi_dhaba`), the village Dhaunikhet (a branch from the Almora road, proposed on the map node "Lodhiya"), two named bends: `teen_dhara_mod` (three springs; the third hairpin after Kathgodam) and `do_peepal_mod` (two peepal trees and a shrine nook; below Garampani); a weighbridge at the Ranikhet entrance; a landslide-warning board on the Nainital road |
 | P2 | The depot level piece for the opening: a yard, a glass office, a wall with four rules, the old truck, a workshop; the walk or the dolly |
 | P2 | `road.sign.landslide_zone.passed`, `road.narrows.ahead`, `road.single_lane_bridge.ahead` events from the signs and the graph |
+| P2 | **Do-Peepal Mod for M17B:** a hairpin with a real drop on the valley side, a shrine nook with two peepal trees on the hill side, a place for a standing figure by the nook; the same bend serves M16 |
 | P3 | A Kainchi barrier prop for the fair; chain-up bays; check posts |
 
 ## 8. Jobs and economy (inside the UI session or its own)
@@ -96,6 +98,7 @@ Priority: **P1** = needed for the story to run at all; **P2** = needed for the s
 |---|---|
 | P1 | The Yak 6x4 with green and cream livery and a "Kumaon Hills Transport" decal; the Indian bus (exists) with a window-seat shell |
 | P2 | Three character models (Dinesh, Joshi-ji, Ustad) for the depot; Aama and Hima only at a distance; a "truck art" decal sheet (the five 2D things in `ASSET_ORDERS_2026-10-26.txt`) and a painter's UI (M17) |
+| P2 | **Dev's figure for M17B:** a standing man in a blue shirt and a woollen cap with a steel tea glass, seen at 15 to 25 m; no face detail needed (fog, backlight)
 | P3 | Hira Devi, Hemwati Didi, Bhuwan da as roadside figures (a standing figure at a place) |
 
 ## 10. HUD and camera session

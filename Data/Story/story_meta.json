@@ -15,7 +15,7 @@
     {"id": "dinesh", "name_en": "Dinesh bhaiya", "name_hi": "दिनेश भैया", "role": "cousin, 29, mechanic at the Haldwani workshop", "channels": ["msg", "phone", "depot"]},
     {"id": "joshi", "name_en": "Joshi-ji", "name_hi": "जोशी जी", "role": "dispatcher and depot manager, 58", "channels": ["msg", "phone", "depot"]},
     {"id": "ustad", "name_en": "Ustad Karan Singh", "name_hi": "उस्ताद करण सिंह", "role": "old driver, 61", "channels": ["cab", "phone", "msg"], "name_check": "Karan Singh is also the name of a public figure: alternatives Karam Singh, Kishan Singh"},
-    {"id": "dev", "name_en": "Dev Singh Bisht", "name_hi": "देव सिंह बिष्ट", "role": "the father, seen only in the logbook", "channels": ["logbook_caption"]},
+    {"id": "dev", "name_en": "Dev Singh Bisht", "name_hi": "देव सिंह बिष्ट", "role": "the father, seen in the logbook and, once, at the Do-Peepal bend (M17B)", "channels": ["logbook_caption", "cab"]},
     {"id": "lohani", "name_en": "Madam Lohani", "name_hi": "मैडम लोहानी", "role": "owner of Kumaon Hills Transport, 63", "channels": ["msg", "phone"]},
     {"id": "hira", "name_en": "Hira Devi", "name_hi": "हीरा देवी", "role": "keeper of the Kainchi Mod Chai-Dhaba, 55", "channels": ["roadside"]},
     {"id": "bhuwan", "name_en": "Bhuwan da", "name_hi": "भुवन दा", "role": "bus conductor, Almora-Haldwani, 45", "channels": ["roadside", "bus", "msg"]},
@@ -69,7 +69,7 @@
   ],
   "features": [
     {"id": "teen_dhara_mod", "name_en": "Teen-Dhara Mod (three springs)", "name_hi": "तीन-धारा मोड़", "road": "NH109 Kathgodam to Nainital", "after": "ranibagh side, the third hairpin after Kathgodam", "mission": "M01", "note": "the level builder picks the hairpin with the most natural water nearby; counted by order along the road, not by a real hairpin number"},
-    {"id": "do_peepal_mod", "name_en": "Do-Peepal Mod (two peepal trees)", "name_hi": "दो-पीपल मोड़", "road": "NH109 Kainchi to Almora", "after": "the bend below Garampani, coming from Kainchi", "mission": "M16", "note": "needs two peepal trees at the bend and a shrine nook on the hill side; no crash prop, no memorial text"}
+    {"id": "do_peepal_mod", "name_en": "Do-Peepal Mod (two peepal trees)", "name_hi": "दो-पीपल मोड़", "road": "NH109 Kainchi to Almora", "after": "the bend below Garampani, coming from Kainchi", "mission": "M16 and M17B", "note": "needs two peepal trees at the bend, a shrine nook on the hill side and a real drop on the valley side; no crash prop, no memorial text"}
   ],
   "windows": [
     {"id": "kainchi_fair", "from": "06-13", "to": "06-16", "mission": "M05", "fallback": "next_free_day", "source": "verified: Kainchi Dham foundation day 15 June, heavy vehicles barred about 13 to 16 June"},
@@ -83,7 +83,7 @@
     {"id": "dashain_tihar", "from": "09-25", "to": "11-15", "mission": "M19", "fallback": "next_free_day", "source": "verified: Dashain and Tihar; dates vary"},
     {"id": "ladakh_open", "from": "05-15", "to": "11-20", "mission": "M20", "fallback": "none", "source": "verified: Manali-Leh closed about six months in winter"}
   ],
-  "flags": ["tutorial_done", "met_ustad", "licence2", "met_hira", "met_negi", "first_rain_seen", "act1_done", "bad_month", "dinesh_lent", "shraddh_home", "shraddh_late", "hemwati_dan", "licence3", "refused_double_rate", "got_last_page", "loan_cleared", "own_truck", "pushed_through_storm", "epilogue_home", "epilogue_road", "bus_passed", "horn_taught", "met_birbahadur", "met_hemwati", "met_jagdish", "sunny_pushed", "puncture_seen", "spare_flat", "overheated", "bhuwan_horn_told", "tutorial_skipped"],
+  "flags": ["tutorial_done", "met_ustad", "licence2", "met_hira", "met_negi", "first_rain_seen", "act1_done", "bad_month", "dinesh_lent", "shraddh_home", "shraddh_late", "hemwati_dan", "licence3", "refused_double_rate", "got_last_page", "loan_cleared", "own_truck", "pushed_through_storm", "epilogue_home", "epilogue_road", "bus_passed", "horn_taught", "met_birbahadur", "met_hemwati", "met_jagdish", "sunny_pushed", "puncture_seen", "spare_flat", "overheated", "bhuwan_horn_told", "tutorial_skipped", "saw_father", "father_fast_pass"],
   "loan": {
     "start_debt_rs": 25000,
     "breakdown": {"society_loan": 17000, "medicine": 2000, "funeral_and_rites": 6000},

@@ -23,7 +23,7 @@ Part 4 of the writing package in `Docs/Story/`. **Generated from `Data/Story/dia
 | `dinesh` | दिनेश भैया / Dinesh bhaiya | cousin, 29, mechanic at the Haldwani workshop | playful Hinglish; "bhai"; serious about parts |
 | `joshi` | जोशी जी / Joshi-ji | dispatcher and depot manager, 58 | formal, "aap", "ji", numbers twice |
 | `ustad` | उस्ताद करण सिंह / Ustad Karan Singh | old driver, 61 | terse, "tu", sayings |
-| `dev` | देव सिंह बिष्ट / Dev Singh Bisht | the father, seen only in the logbook | plain, practical (logbook only) |
+| `dev` | देव सिंह बिष्ट / Dev Singh Bisht | the father, seen in the logbook and, once, at the Do-Peepal bend (M17B) | plain, practical (logbook only) |
 | `lohani` | मैडम लोहानी / Madam Lohani | owner of Kumaon Hills Transport, 63 | formal, businesslike |
 | `hira` | हीरा देवी / Hira Devi | keeper of the Kainchi Mod Chai-Dhaba, 55 | slow, humorous, "bhula" |
 | `bhuwan` | भुवन दा / Bhuwan da | bus conductor, Almora-Haldwani, 45 | bus-conductor calls, "dajyu" |
@@ -440,6 +440,26 @@ Part 4 of the writing package in `Docs/Story/`. **Generated from `Data/Story/dia
 | `M17.009` | hint | `truck.purchased` | - | अब आप अपनी गाड़ी के मालिक हैं | You now own your truck | 2.4 s | once; ui |
 | `M17.010` | joshi | `truck.purchased` | - | अपनी गाड़ी पर पहले माल का पूरा भाड़ा आपका है। ऐसा ही चाहिए था। | On your own truck, the whole freight of the first load is yours. That is how it should be. | 5.2 s | once; story |
 
+## M17B बाबा का आख़िरी माल / Baba's Last Load
+
+13 entries.
+
+| ID | Speaker | Trigger | Conditions | Hindi (text_hi) | English subtitle (text_en) | Length | Notes |
+|---|---|---|---|---|---|---|---|
+| `M17B.001` | joshi | `job.accepted` id=M17B | - | सहकारी भंडार का आख़िरी जाड़े का माल बाक़ी है: चावल और कंबल, चौदह टन। वही सड़क। आपकी गाड़ी, आपका फ़ैसला। | The cooperative's last winter stock is pending: rice and blankets, 14 tonnes. The same road. Your truck, your call. | 8.6 s | once; story |
+| `M17B.002` | aama | `job.started` id=M17B | - | वही मोड़ आएगा, बेटा। रुककर, धीरे। मैंने यहाँ दिया जला रखा है। | That same bend will come, son. Slow and steady. I've kept a lamp lit here. | 5.1 s | once; story |
+| `M17B.003` | hira | `place.entered` id=kainchi_dhaba | mission:M17B:active | आज तू भोर में ही आ गया। चाय पी, फिर आगे। | You're here at first light today. Tea first, then on. | 3.3 s | once; story |
+| `HC.M17B.001` | hint | `road.hairpin.ahead` distance_m=200 | mission:M17B:active | दो-पीपल मोड़ आगे: धीरे, गियर, हॉर्न | Do-Peepal Mod ahead: slow, gear, horn | 2.9 s | once; hint |
+| `M17B.010` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | आ गया, बेटा। | You've come, son. | 1 s | once; story |
+| `M17B.011` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | गाड़ी धीरे चलाई तूने। मैंने देखा। | You drove slowly. I saw. | 2.8 s | once; story |
+| `M17B.012` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | जो मैं नहीं मान पाया, तूने माना। यही मेरी कमाई है। | What I could not follow, you followed. That is my earning. | 4.2 s | once; story |
+| `M17B.013` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | मैं तुझसे बहुत प्यार करता हूँ, हिमा। | I love you very much, Hima. | 3 s | once; must show (not skipped by the first skip key); story |
+| `M17B.014` | hima | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | मैं भी, बाबा। | Me too, Baba. | 1.1 s | once; story; optional |
+| `M17B.015` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:0-25 | आगे तेरी सड़क है। चल, मैं चाय पीकर आता हूँ। | The road ahead is yours. Go; I'll come after the tea. | 3.6 s | once; story |
+| `M17B.016` | dev | `road.feature.entered` id=do_peepal_mod | mission:M17B:active, speed:26-200 | धीरे, बेटा... धीरे। | Slowly, son... slowly. | 1.6 s | once; story |
+| `M17B.017` | joshi | `job.delivered` id=M17B | - | माल पहुँच गया। भंडार वाले कह रहे हैं, देव सिंह जी का माल आज पूरा हुआ। | The load has arrived. The store people say Dev Singh-ji's load is complete today. | 5.8 s | once; must show (not skipped by the first skip key); story |
+| `M17B.018` | aama | `job.delivered` id=M17B | - | आज सुबह तेरे बाबा सपने में आए। कुछ बोले नहीं, बस मुस्कुराए। | This morning your Baba came in my dream. He said nothing, only smiled. | 4.9 s | once; must show (not skipped by the first skip key); story |
+
 ## M18 सेब का मौसम / Apple Season (Himachal)
 
 4 entries.
@@ -633,7 +653,7 @@ Host: Neelam Didi. Items by time slot (`env.time.at`), weather, place and calend
 
 ## Numbers
 
-- Entries: 423 (of which hint cards: 66, phone and message items: 143, radio items: 73).
+- Entries: 436 (of which hint cards: 67, phone and message items: 147, radio items: 73).
 - Variant groups: 31 (each 3 to 5 variants).
 - Entries by speaker: 
 
