@@ -76,6 +76,8 @@ private:
 	float HoldRpm = 0.f, HoldPedal = 0.f, HoldBoost = -1.f;
 	bool bAmbientForced = false;
 	bool bHoldBrake = false;
+	bool bStatsLog = false;                        // drive arguments "smoke_stats": true: the stats line every 3 s
+	float StatsT = 0.f;
 	struct FSmokeRow { float T, Rpm, Pedal, Boost; bool bBrake; };
 	TArray<FSmokeRow> HeldScript;                  // drive arguments "smoke_script": [[seconds, rpm, pedal, boost (-1 estimated), exhaust brake 0/1], ...]
 	int32 HeldIdx = 0;

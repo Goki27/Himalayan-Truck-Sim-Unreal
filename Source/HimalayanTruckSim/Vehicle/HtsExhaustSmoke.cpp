@@ -55,6 +55,8 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 		TSharedPtr<FJsonObject> Root;
 		if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid())
 		{
+			bool bStats = false;
+			if (Root->TryGetBoolField(TEXT("smoke_stats"), bStats)) bStatsLog = bStats;
 			const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 			if (Root->TryGetArrayField(TEXT("smoke_script"), Rows))
 			{
@@ -143,6 +145,9 @@ void UHtsExhaustSmoke::Update(const FHtsVehicleOutput& O, float Pedal, bool bIgn
 	if (bHold) { I.Rpm = HoldRpm; I.Pedal = HoldPedal; I.Boost = HoldBoost; I.bEngineRunning = true; I.bShifting = false; I.bEngineBrake = bHoldBrake; }
 #endif
 	Out = Core->Step(I, Air);
+#if !UE_BUILD_SHIPPING
+	if (bStatsLog) { StatsT += Dt; if (StatsT >= 3.f) { StatsT = 0.f; LogStats(); } }
+#endif
 	PushToNiagara(Dt);
 #if !UE_BUILD_SHIPPING
 	LastUpdateMs += (static_cast<float>((FPlatformTime::Seconds() - T0) * 1000.0) - LastUpdateMs) * 0.05f;
