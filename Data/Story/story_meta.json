@@ -6,7 +6,8 @@
     "meta": "story_meta.json",
     "missions": "missions.json",
     "dialogue": ["dialogue_opening.json", "dialogue_act1.json", "dialogue_act2.json", "dialogue_act3.json", "dialogue_people.json", "radio_pool.json"],
-    "logbook": "logbook.json"
+    "logbook": "logbook.json",
+    "moments": "moments.json"
   },
   "people": [
     {"id": "hima", "name_en": "Himanshu 'Hima' Bisht", "name_hi": "हिमांशु 'हिमा' बिष्ट", "role": "the player, 23", "playable": true, "voice": "silent by default"},
@@ -31,6 +32,8 @@
     {"id": "clerk", "name_en": "Weighbridge clerk", "name_hi": "तौल बाबू", "role": "weighbridge clerk at Ranikhet (M10)", "channels": ["roadside"]},
     {"id": "rafiq", "name_en": "Rafiq the painter", "name_hi": "रफ़ीक पेंटर", "role": "truck-art painter behind the depot (M17)", "channels": ["depot"]},
     {"id": "radio", "name_en": "Radio voice", "name_hi": "रेडियो की आवाज़", "role": "anonymous radio host of the other regions", "channels": ["radio"], "design_only": true},
+    {"id": "villager", "name_en": "A villager or a passer-by", "name_hi": "गाँव वाला", "role": "an anonymous roadside person (moments)", "channels": ["roadside"]},
+    {"id": "child", "name_en": "A child", "name_hi": "बच्चा", "role": "an anonymous child (moments)", "channels": ["roadside"]},
     {"id": "hint", "name_en": "Hint card", "name_hi": "संकेत", "role": "the HUD and UI voice (imperative, no jokes)", "channels": ["hint", "ui"]},
     {"id": "title", "name_en": "Title card", "name_hi": "शीर्षक", "role": "on-screen text of the opening", "channels": ["title", "ui"]}
   ],

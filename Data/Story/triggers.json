@@ -128,6 +128,7 @@
     {"name": "loan.paid.75", "domain": "career", "args": [], "status": "new", "source": "same", "note": ""},
     {"name": "loan.paid.100", "domain": "career", "args": [], "status": "new", "source": "same", "note": ""},
     {"name": "loan.balance.changed", "domain": "career", "args": ["rs"], "status": "new", "source": "same", "note": "the bar moved"},
+    {"name": "world.moment.roll", "domain": "world", "args": ["region"], "status": "new", "source": "an ambient-event spawner of the world/traffic sessions: rolls for a road moment by zone, time and rarity (Data/Story/moments.json)", "note": "conditions and the moment's cooldown decide whether it plays"},
     {"name": "ui.screen.opened", "domain": "ui", "args": ["screen"], "status": "exists", "source": "HtsUi::Screen (Boot, MainMenu, Settings, Credits, ProfileSelect, ProfileCreate, WorldMap, Hub, JobBoard, Prep, Garage, Loading, Drive, Pause, Delivery, Fuel)", "note": "the logbook screen is new"},
     {"name": "ui.map.opened", "domain": "ui", "args": [], "status": "exists", "source": "Screen::WorldMap / FlowEvent::OpenMap", "note": ""},
     {"name": "ui.pause.opened", "domain": "ui", "args": [], "status": "exists", "source": "Screen::Pause", "note": ""},

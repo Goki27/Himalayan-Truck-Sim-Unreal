@@ -16,6 +16,7 @@ Part 6 of the writing package in `Docs/Story/`. The machine-readable story lives
 | `dialogue_people.json` | phone pools of Aama, Pooja, Dinesh, Joshi-ji, Madam Lohani; Ustad's call-ins; Bhuwan da | `SCRIPT_DIALOGUE.md` |
 | `radio_pool.json` | Kumaon Awaaz FM and the regional radio items | `SCRIPT_DIALOGUE.md` |
 | `logbook.json` | the father's 80 pages | `LOGBOOK_PAGES.md` |
+| `moments.json` | road moments, original road signs, truck-art slogans, reactions, reply chips, the tea trail | `ROAD_LIFE.md` (generated) |
 
 Load order: `triggers`, `story_meta`, `missions`, the dialogue files, `logbook`. The manifest in `story_meta.json` lists them. A file that fails to parse or fails the checks in section 5 stops the story (the free game still runs; the log says which check failed).
 
@@ -118,3 +119,7 @@ Run `claude_temp/story/validate_story.ps1`. It prints PASS or FAIL.
 ## 8. Break tests of the check itself (2026-10-26)
 
 The check was attacked with ten deliberate faults in a copy of the data (`claude_temp/story/mut/`): a mistyped trigger name, a duplicate id, an unknown speaker, a missing logbook page, a wrong kilometre figure, a Hindi line in Latin letters, an unknown place id, an unregistered flag, an unknown key placeholder, an unknown cargo id. **All ten were caught** (nine on the first run; the tenth, a flag typo, first landed in a tag, not a condition, so the mutant was moved and caught on the second run). The unmutated data passes with 0 failures and 0 warnings. What the check cannot catch is wrong content that is well formed: a wrong fact, a mistranslation, an unnatural line. Those are the reviews of `STORY_OPEN_QUESTIONS.md` section B.
+
+## 9. `moments.json` (added the same day)
+
+Arrays: `moments` (`id` MO.nnn, `mood` funny/tender/awe/tense, `trigger` and `args` as for dialogue, `conditions`, `rarity` common/uncommon/rare, `cooldown_s`, `staging` (English description for the level, traffic and animation people), `lines` (`id`, `speaker`, `text_hi`, `text_en`), `systems` (what it needs), `tags`), `signs` (SG.nnn: `text_hi`, `text_en`, `placement`), `truck_art` (TA.nnn), `reactions` (dialogue entries in the same schema as the dialogue files, mission `POOL`), `replies` (`id`, `to` = the id of an Aama message of channel `msg`, 2 or 3 `chips`, each with `text_hi`, `text_en`, `answer_hi`, `answer_en`), `tea_stops` (TS.nnn: `place`, `name_*`, `dev_note_*`). The playing rules are those of 2.1; a moment never takes control of the truck; a reply chip never changes the plot and is optional. The check script validates all of it (check 13: ids, moods, rarities, triggers, speakers, Devanagari, reply targets, tea-stop places, at least 20 signs).

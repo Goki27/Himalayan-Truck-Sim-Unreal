@@ -71,3 +71,7 @@ Part 7 of the writing package in `Docs/Story/`. Written 2026-10-26. Three lists:
 ## E. Sources
 
 The files of this package and the project documents named in them; the web pages are listed in `STORY_BIBLE.md` section 10. Counts of the voice list from `Data/Story/*.json` on 2026-10-26.
+
+## F. Added by the award-level pass (details in `STORY_AWARD_BAR.md` section 10)
+
+22. Record the 14 priority lines with a real cast, starting with Aama's voice notes and the father's four lines (recommended: yes). 23. Ask the state road-safety offices for an endorsement once there is a playable slice (producer's call; outward-facing). 24. A "Kumaoni word of the road" in the loading tips (40 recorded words; recommended: yes). 25. A credited cultural advisory panel of readers from Almora, Pithoragarh, Nainital and Munsiyari, a hill driver and a writer (recommended: yes, from the start). 26. Accept the reply chips and the tea trail as story scope (recommended: yes, cheap and warm).

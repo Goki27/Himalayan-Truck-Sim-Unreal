@@ -2,7 +2,7 @@
 
 Part 6b of the writing package in `Docs/Story/`. **Generated from `Data/Story/triggers.json` (the master) by `claude_temp/story/gen_triggers.ps1`; edit the JSON, not this file.** Companion of `STORY_DATA_SPEC.md`: every `trigger` of every story data file must be a name in this list (check 1 of the validation checklist).
 
-Written 2026-10-26 from what the vehicle core, the job and economy code, the world map and progress rules, the world-state (sky and weather) core and the traffic core already report. **141 triggers: 67 exist, 29 can be derived by a threshold or an edge, 37 are new (they need code), 8 depend on systems that are still open in Docs/GAME_SCOPE.md.** The code was read, not run, on 2026-10-26.
+Written 2026-10-26 from what the vehicle core, the job and economy code, the world map and progress rules, the world-state (sky and weather) core and the traffic core already report. **142 triggers: 67 exist, 29 can be derived by a threshold or an edge, 38 are new (they need code), 8 depend on systems that are still open in Docs/GAME_SCOPE.md.** The code was read, not run, on 2026-10-26.
 
 ## Status words
 
@@ -203,6 +203,12 @@ Written 2026-10-26 from what the vehicle core, the job and economy code, the wor
 | `ui.loading.tip` | - | exists | LoadingModel tips (UI/Core/HtsUiNotify.h) | a loading screen asks for a tip |
 | `ui.skip.pressed` | scope | new | the skip key of the story player | scope: line, shot, intro |
 
+## World spawner
+
+| Trigger | Args | Status | Source | Note |
+|---|---|---|---|---|
+| `world.moment.roll` | region | new | an ambient-event spawner of the world/traffic sessions: rolls for a road moment by zone, time and rarity (Data/Story/moments.json) | conditions and the moment's cooldown decide whether it plays |
+
 ## Story core (internal)
 
 | Trigger | Args | Status | Source | Note |
@@ -270,6 +276,7 @@ Every condition is a short string; a leading `!` negates it. All conditions of a
 | `loan.paid.75` | UI / economy session | same |
 | `loan.paid.100` | UI / economy session | same |
 | `loan.balance.changed` | UI / economy session | same |
+| `world.moment.roll` | world and traffic sessions (ambient event spawner) | an ambient-event spawner of the world/traffic sessions: rolls for a road moment by zone, time and rarity (Data/Story/moments.json) |
 | `ui.logbook.opened` | UI session | a logbook screen is part of the story proposal |
 | `ui.skip.pressed` | UI session | the skip key of the story player |
 | `story.intro.shot` | story core (UI session, plain C++) | the opening sequence (SCRIPT_OPENING.md) |

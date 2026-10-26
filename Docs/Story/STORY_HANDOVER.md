@@ -119,3 +119,14 @@ Priority: **P1** = needed for the story to run at all; **P2** = needed for the s
 ## 12. What the story session leaves behind
 
 `Docs/Story/` (10 files and this one), `Data/Story/` (10 JSON files), and the scripts that made and checked them in `D:\HimalayanTruckSim_UE\claude_temp\story\` (PowerShell: `validate_story.ps1`, `gen_triggers.ps1`, `gen_dialogue_md.ps1`, `gen_logbook_md.ps1`, `gen_opening_md.ps1`, the template `SCRIPT_OPENING.tpl.md`). The scripts live outside the repository (a producer rule: temp files on D: in `claude_temp`); to keep them with the project, copy them to `Tools/story/` (the producer decides: no Python, PowerShell only).
+
+## 13. The award-level pass: what it adds for each session (2026-10-26, evening)
+
+| Session | Work | Priority |
+|---|---|---|
+| **World / traffic** | the **ambient-event spawner** `world.moment.roll` (zone, time, rarity, cooldown) that plays the 28 moments of `moments.json`; goats, a langur, school children, a wedding band, a convoy salute: all optional props with a single animation; never in a drivable lane | P2 |
+| **Road and level** | the 20 original road signs at their placements (`ROAD_LIFE.md`); roadside shrine props with a lamp; a shrine nook and two peepal trees at Do-Peepal Mod (the same bend as M16 and M17B) | P2 |
+| **UI** | **reply chips** under 8 of Aama's messages; the **tea list** logbook page and tea rings on the map; a "word of the road" in the loading tips (a recorded Kumaoni word, later); truck name entry at the purchase | P2 / P3 |
+| **Audio** | Dev's horn signal (two short, one long); the soft bed under the awe moments; the father's one voice (M17B, lines M17B.010 to M17B.016) | P2 |
+| **Assets** | figures: a goat herd, a langur, children, a wedding band, an old man at a shop, a man in a blue shirt with a woollen cap and a steel tea glass (the father, seen at 15 to 25 m in fog and backlight) | P3 |
+| **Economy / jobs** | the two tiny favours (a letter for the next village, two litres of diesel) as zero-risk optional jobs | P3 |

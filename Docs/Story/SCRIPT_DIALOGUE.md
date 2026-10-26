@@ -39,6 +39,8 @@ Part 4 of the writing package in `Docs/Story/`. **Generated from `Data/Story/dia
 | `clerk` | तौल बाबू / Weighbridge clerk | weighbridge clerk at Ranikhet (M10) | flat, official |
 | `rafiq` | रफ़ीक पेंटर / Rafiq the painter | truck-art painter behind the depot (M17) | friendly, craft talk |
 | `radio` | रेडियो की आवाज़ / Radio voice | anonymous radio host of the other regions | anonymous host |
+| `villager` | गाँव वाला / A villager or a passer-by | an anonymous roadside person (moments) |  |
+| `child` | बच्चा / A child | an anonymous child (moments) |  |
 | `hint` | संकेत / Hint card | the HUD and UI voice (imperative, no jokes) | imperative, no jokes |
 | `title` | शीर्षक / Title card | on-screen text of the opening | - |
 
