@@ -1,4 +1,5 @@
 #include "HtsEnvGen.h"
+#include "HtsFuelStations.h"
 
 #include "HtsBuildingInputFiles.h"
 #include "HtsCarver.h"
@@ -640,6 +641,7 @@ namespace
 #include "HtsBuildingInputFilesTests.inc"
 #include "HtsOsmBridgeFileTests.inc"
 #include "HtsEnvSpeciesTests.inc"
+#include "HtsFuelStationTests.inc"
 }
 
 bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
@@ -662,6 +664,7 @@ bool HtsEnvTest::RunSelfTest(const FString& WorkFolder, FString& OutReport)
 	TestTerrain(T, WorkFolder);
 	TestBuildingInputs(T, WorkFolder);
 	TestOsmBridges(T, WorkFolder);
+	TestFuelStations(T, WorkFolder);
 	OutReport = FString::Printf(TEXT("environment generators self test: %d checks, %d failed, %.1f s"), T.Pass + T.Fail, T.Fail, FPlatformTime::Seconds() - T0);
 	for (const FString& L : T.Lines) OutReport += TEXT("\n  ") + L;
 	return T.Fail == 0;

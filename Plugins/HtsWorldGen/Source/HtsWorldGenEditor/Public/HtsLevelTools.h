@@ -104,6 +104,13 @@ public:
 	UFUNCTION(meta = (AICallable))
 	static FString CreateVehicleAssets(bool Force, bool DryRun);
 
+	/** Puts the fuel stations of a region on the Kumaon map: Data/Generated/<Region>/fuel_stations.json (written by -Task=BuildFuelStations: one record per station) and the layout of the variants in Data/Fuel/fuel_kit.json
+	 *  (Tools/blender/make_fuel_station_kit.py) become one actor per station in the outliner folder FuelStations (emptied first, after the actors labelled "FS " of unloaded cells are loaded): the kit pieces as instanced
+	 *  meshes of /Game/HimalayanTruckSim/FuelStation/<piece> in the kit frame of the station (engine local = (x, -y, z)). A station that names a variant the kit does not have, a variant without pieces or a piece that is not in
+	 *  the project is an error before anything is removed. Does not make the pad or clear the forest: that is the carve and the forest stage (fuel_pads.json). Docs/FUEL_STATION.md. */
+	UFUNCTION(meta = (AICallable))
+	static FString ImportFuelStations(const FString& Region);
+
 	/** Saves every dirty map and content package. */
 	UFUNCTION(meta = (AICallable))
 	static FString SaveAll();

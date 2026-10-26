@@ -1,0 +1,2140 @@
+{
+ "version": 1,
+ "frame": "kit",
+ "note": "metres in the kit frame: x along the island row, +y toward the road (front), z up; Unreal mirrors y on import: engine local = (x, -y, z), yaw = -yaw. Written by Tools/blender/make_fuel_station_kit.py",
+ "pieces": {
+  "FS_Canopy_2": {
+   "size_m": [
+    12.54,
+    12.4,
+    6.101
+   ],
+   "lo": [
+    -6.27,
+    -6.2,
+    0.0
+   ],
+   "hi": [
+    6.27,
+    6.2,
+    6.101
+   ],
+   "tris_lod0": 30464,
+   "tris_lod1": 9138,
+   "collision_boxes": 3,
+   "materials": [
+    "Trim",
+    "Lamp",
+    "Fascia",
+    "Sign"
+   ]
+  },
+  "FS_Canopy_4": {
+   "size_m": [
+    24.54,
+    12.4,
+    6.101
+   ],
+   "lo": [
+    -12.27,
+    -6.2,
+    0.0
+   ],
+   "hi": [
+    12.27,
+    6.2,
+    6.101
+   ],
+   "tris_lod0": 53704,
+   "tris_lod1": 16110,
+   "collision_boxes": 4,
+   "materials": [
+    "Trim",
+    "Lamp",
+    "Fascia",
+    "Sign"
+   ]
+  },
+  "FS_Canopy_6": {
+   "size_m": [
+    36.54,
+    12.4,
+    6.101
+   ],
+   "lo": [
+    -18.27,
+    -6.2,
+    0.0
+   ],
+   "hi": [
+    18.27,
+    6.2,
+    6.101
+   ],
+   "tris_lod0": 76696,
+   "tris_lod1": 23008,
+   "collision_boxes": 5,
+   "materials": [
+    "Trim",
+    "Lamp",
+    "Fascia",
+    "Sign"
+   ]
+  },
+  "FS_CanopyHwy_4": {
+   "size_m": [
+    24.54,
+    15.4,
+    6.901
+   ],
+   "lo": [
+    -12.27,
+    -7.7,
+    0.0
+   ],
+   "hi": [
+    12.27,
+    7.7,
+    6.901
+   ],
+   "tris_lod0": 53704,
+   "tris_lod1": 16110,
+   "collision_boxes": 4,
+   "materials": [
+    "Trim",
+    "Lamp",
+    "Fascia",
+    "Sign"
+   ]
+  },
+  "FS_CanopyHwy_6": {
+   "size_m": [
+    36.54,
+    15.4,
+    6.901
+   ],
+   "lo": [
+    -18.27,
+    -7.7,
+    0.0
+   ],
+   "hi": [
+    18.27,
+    7.7,
+    6.901
+   ],
+   "tris_lod0": 76696,
+   "tris_lod1": 23008,
+   "collision_boxes": 5,
+   "materials": [
+    "Trim",
+    "Lamp",
+    "Fascia",
+    "Sign"
+   ]
+  },
+  "FS_CanopyHill_2": {
+   "size_m": [
+    12.54,
+    8.4,
+    5.901
+   ],
+   "lo": [
+    -6.27,
+    -4.2,
+    0.0
+   ],
+   "hi": [
+    6.27,
+    4.2,
+    5.901
+   ],
+   "tris_lod0": 29600,
+   "tris_lod1": 8880,
+   "collision_boxes": 3,
+   "materials": [
+    "Trim",
+    "Lamp",
+    "Fascia",
+    "Sign"
+   ]
+  },
+  "FS_Island_6m": {
+   "size_m": [
+    6.0,
+    1.2,
+    0.24
+   ],
+   "lo": [
+    -3.0,
+    -0.6,
+    0.0
+   ],
+   "hi": [
+    3.0,
+    0.6,
+    0.24
+   ],
+   "tris_lod0": 3092,
+   "tris_lod1": 926,
+   "collision_boxes": 1,
+   "materials": [
+    "Concrete",
+    "Trim"
+   ]
+  },
+  "FS_Dispenser": {
+   "size_m": [
+    0.98,
+    1.024,
+    1.79
+   ],
+   "lo": [
+    -0.49,
+    -0.512,
+    0.0
+   ],
+   "hi": [
+    0.49,
+    0.512,
+    1.79
+   ],
+   "tris_lod0": 28436,
+   "tris_lod1": 8508,
+   "collision_boxes": 1,
+   "materials": [
+    "Trim",
+    "Display",
+    "Sign"
+   ]
+  },
+  "FS_PriceBoard": {
+   "size_m": [
+    1.96,
+    0.7,
+    6.7
+   ],
+   "lo": [
+    -0.98,
+    -0.35,
+    0.0
+   ],
+   "hi": [
+    0.98,
+    0.35,
+    6.7
+   ],
+   "tris_lod0": 68880,
+   "tris_lod1": 20356,
+   "collision_boxes": 2,
+   "materials": [
+    "Trim",
+    "Concrete",
+    "Sign",
+    "Display"
+   ]
+  },
+  "FS_Kiosk": {
+   "size_m": [
+    7.0,
+    5.6,
+    4.865
+   ],
+   "lo": [
+    -3.5,
+    -2.5,
+    -0.025
+   ],
+   "hi": [
+    3.5,
+    3.1,
+    4.84
+   ],
+   "tris_lod0": 48184,
+   "tris_lod1": 14440,
+   "collision_boxes": 1,
+   "materials": [
+    "Trim",
+    "Glass",
+    "Sign",
+    "Concrete",
+    "Lamp"
+   ]
+  },
+  "FS_KioskSmall": {
+   "size_m": [
+    5.0,
+    4.6,
+    4.665
+   ],
+   "lo": [
+    -2.5,
+    -2.0,
+    -0.025
+   ],
+   "hi": [
+    2.5,
+    2.6,
+    4.64
+   ],
+   "tris_lod0": 37656,
+   "tris_lod1": 11282,
+   "collision_boxes": 1,
+   "materials": [
+    "Trim",
+    "Glass",
+    "Sign",
+    "Concrete",
+    "Lamp"
+   ]
+  },
+  "FS_Toilet": {
+   "size_m": [
+    6.4,
+    3.4,
+    3.95
+   ],
+   "lo": [
+    -3.2,
+    -1.7,
+    -0.05
+   ],
+   "hi": [
+    3.2,
+    1.7,
+    3.9
+   ],
+   "tris_lod0": 32916,
+   "tris_lod1": 9874,
+   "collision_boxes": 1,
+   "materials": [
+    "Trim",
+    "Sign"
+   ]
+  },
+  "FS_AirWater": {
+   "size_m": [
+    1.4,
+    0.706,
+    1.67
+   ],
+   "lo": [
+    -0.7,
+    -0.35,
+    0.0
+   ],
+   "hi": [
+    0.7,
+    0.356,
+    1.67
+   ],
+   "tris_lod0": 6552,
+   "tris_lod1": 1956,
+   "collision_boxes": 1,
+   "materials": [
+    "Concrete",
+    "Trim",
+    "Display",
+    "Sign"
+   ]
+  },
+  "FS_TankPlate": {
+   "size_m": [
+    4.0,
+    1.9,
+    0.088
+   ],
+   "lo": [
+    -2.0,
+    -0.95,
+    0.0
+   ],
+   "hi": [
+    2.0,
+    0.95,
+    0.088
+   ],
+   "tris_lod0": 5792,
+   "tris_lod1": 1736,
+   "collision_boxes": 0,
+   "materials": [
+    "Trim"
+   ]
+  },
+  "FS_VentPipe": {
+   "size_m": [
+    0.4,
+    0.4,
+    3.895
+   ],
+   "lo": [
+    -0.2,
+    -0.2,
+    0.0
+   ],
+   "hi": [
+    0.2,
+    0.2,
+    3.895
+   ],
+   "tris_lod0": 2664,
+   "tris_lod1": 798,
+   "collision_boxes": 1,
+   "materials": [
+    "Concrete",
+    "Trim"
+   ]
+  },
+  "FS_Bollard": {
+   "size_m": [
+    0.3,
+    0.3,
+    1.005
+   ],
+   "lo": [
+    -0.15,
+    -0.15,
+    0.0
+   ],
+   "hi": [
+    0.15,
+    0.15,
+    1.005
+   ],
+   "tris_lod0": 2964,
+   "tris_lod1": 888,
+   "collision_boxes": 1,
+   "materials": [
+    "Trim"
+   ]
+  },
+  "FS_LampPost": {
+   "size_m": [
+    0.92,
+    1.4,
+    7.395
+   ],
+   "lo": [
+    -0.46,
+    -0.2,
+    0.0
+   ],
+   "hi": [
+    0.46,
+    1.2,
+    7.395
+   ],
+   "tris_lod0": 6568,
+   "tris_lod1": 1970,
+   "collision_boxes": 1,
+   "materials": [
+    "Concrete",
+    "Trim",
+    "Lamp"
+   ]
+  },
+  "FS_FireStand": {
+   "size_m": [
+    1.3,
+    0.5,
+    1.95
+   ],
+   "lo": [
+    -0.65,
+    -0.25,
+    0.0
+   ],
+   "hi": [
+    0.65,
+    0.25,
+    1.95
+   ],
+   "tris_lod0": 7064,
+   "tris_lod1": 2118,
+   "collision_boxes": 1,
+   "materials": [
+    "Trim",
+    "Sign"
+   ]
+  },
+  "FS_Slab_12x12": {
+   "size_m": [
+    11.988,
+    12.0,
+    0.202
+   ],
+   "lo": [
+    -5.994,
+    -6.006,
+    -0.2
+   ],
+   "hi": [
+    5.994,
+    5.994,
+    0.002
+   ],
+   "tris_lod0": 576,
+   "tris_lod1": 230,
+   "collision_boxes": 0,
+   "materials": [
+    "Concrete",
+    "Trim"
+   ]
+  },
+  "FS_Slab_Bays_12x14": {
+   "size_m": [
+    11.988,
+    14.0,
+    0.208
+   ],
+   "lo": [
+    -5.994,
+    -7.006,
+    -0.2
+   ],
+   "hi": [
+    5.994,
+    6.994,
+    0.008
+   ],
+   "tris_lod0": 624,
+   "tris_lod1": 248,
+   "collision_boxes": 0,
+   "materials": [
+    "Concrete",
+    "Trim"
+   ]
+  },
+  "FS_Kerb_6m": {
+   "size_m": [
+    6.0,
+    0.2,
+    0.157
+   ],
+   "lo": [
+    -3.0,
+    -0.1,
+    0.0
+   ],
+   "hi": [
+    3.0,
+    0.1,
+    0.157
+   ],
+   "tris_lod0": 1236,
+   "tris_lod1": 494,
+   "collision_boxes": 1,
+   "materials": [
+    "Concrete",
+    "Trim"
+   ]
+  },
+  "FS_Arrow": {
+   "size_m": [
+    5.0,
+    1.4,
+    0.012
+   ],
+   "lo": [
+    -2.5,
+    -0.7,
+    0.0
+   ],
+   "hi": [
+    2.5,
+    0.7,
+    0.012
+   ],
+   "tris_lod0": 24,
+   "tris_lod1": 24,
+   "collision_boxes": 0,
+   "materials": [
+    "Trim"
+   ]
+  }
+ },
+ "variants": {
+  "hill_2": {
+   "bays": 2,
+   "canopy": "FS_CanopyHill_2",
+   "kind": "hill",
+   "half_width_m": 12.0,
+   "x_min": -12.0,
+   "x_max": 12.0,
+   "front_m": 12.0,
+   "rear_m": -12.0,
+   "canopy_span_m": 8.0,
+   "lane_m": 3.5,
+   "pieces": [
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_CanopyHill_2",
+     "x": 0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": -6.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": 6.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_TankPlate",
+     "x": 0,
+     "y": 6.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_KioskSmall",
+     "x": -8.5,
+     "y": -7.8,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_AirWater",
+     "x": -8.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_FireStand",
+     "x": 8.0,
+     "y": -4.6,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 11.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 10.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_PriceBoard",
+     "x": 10.5,
+     "y": 11.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -10.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -10.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 10.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 180.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 10.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 0.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": -7.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": 7.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    }
+   ]
+  },
+  "town_2": {
+   "bays": 2,
+   "canopy": "FS_Canopy_2",
+   "kind": "town",
+   "half_width_m": 12.0,
+   "x_min": -12.0,
+   "x_max": 12.0,
+   "front_m": 12.0,
+   "rear_m": -12.0,
+   "canopy_span_m": 12.0,
+   "lane_m": 4.5,
+   "pieces": [
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Canopy_2",
+     "x": 0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": -6.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": 6.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_TankPlate",
+     "x": 0,
+     "y": 7.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kiosk",
+     "x": -7.0,
+     "y": -7.8,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Toilet",
+     "x": 7.0,
+     "y": -8.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_AirWater",
+     "x": -8.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_FireStand",
+     "x": 8.0,
+     "y": -6.6,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 11.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 10.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_PriceBoard",
+     "x": 10.5,
+     "y": 11.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -10.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -10.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 10.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 180.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 10.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 0.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": -7.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": 7.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    }
+   ]
+  },
+  "town_4": {
+   "bays": 4,
+   "canopy": "FS_Canopy_4",
+   "kind": "town",
+   "half_width_m": 18.0,
+   "x_min": -18.0,
+   "x_max": 18.0,
+   "front_m": 12.0,
+   "rear_m": -12.0,
+   "canopy_span_m": 12.0,
+   "lane_m": 4.5,
+   "pieces": [
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -12.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 0.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 12.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -12.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 0.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 12.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Canopy_4",
+     "x": 0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": -12.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": 12.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_TankPlate",
+     "x": 0,
+     "y": 7.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kiosk",
+     "x": -13.0,
+     "y": -7.8,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Toilet",
+     "x": 13.0,
+     "y": -8.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_AirWater",
+     "x": -14.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_FireStand",
+     "x": 14.0,
+     "y": -6.6,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 17.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 16.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_PriceBoard",
+     "x": 16.5,
+     "y": 11.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -16.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -16.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 16.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 180.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 16.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": -6.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 0.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 6.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": -13.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": 13.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    }
+   ]
+  },
+  "town_6": {
+   "bays": 6,
+   "canopy": "FS_Canopy_6",
+   "kind": "town",
+   "half_width_m": 24.0,
+   "x_min": -24.0,
+   "x_max": 24.0,
+   "front_m": 12.0,
+   "rear_m": -12.0,
+   "canopy_span_m": 12.0,
+   "lane_m": 4.5,
+   "pieces": [
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -18.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 18.0,
+     "y": -6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -18.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 18.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Canopy_6",
+     "x": 0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -15.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -15.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 15.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 15.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": -18.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": 18.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_TankPlate",
+     "x": 0,
+     "y": 7.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kiosk",
+     "x": -19.0,
+     "y": -7.8,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Toilet",
+     "x": 19.0,
+     "y": -8.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_AirWater",
+     "x": -20.0,
+     "y": 6.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_FireStand",
+     "x": 20.0,
+     "y": -6.6,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 23.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 22.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_PriceBoard",
+     "x": 22.5,
+     "y": 11.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -22.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -22.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 22.5,
+     "y": 10.5,
+     "z": 0.0,
+     "yaw": 180.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 22.5,
+     "y": -10.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": -12.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": -6.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 0.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 6.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 12.0,
+     "y": 12.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": -19.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": 19.0,
+     "y": 3.0,
+     "z": 0.0,
+     "yaw": 0.0
+    }
+   ]
+  },
+  "highway_4": {
+   "bays": 4,
+   "canopy": "FS_CanopyHwy_4",
+   "kind": "highway",
+   "half_width_m": 18.0,
+   "x_min": -18.0,
+   "x_max": 42.0,
+   "front_m": 18.0,
+   "rear_m": -18.0,
+   "canopy_span_m": 15.0,
+   "lane_m": 5.5,
+   "pieces": [
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -12.0,
+     "y": -12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 0.0,
+     "y": -12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 12.0,
+     "y": -12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -12.0,
+     "y": 0.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 12.0,
+     "y": 0.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -12.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 0.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 12.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_Bays_12x14",
+     "x": 24.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_Bays_12x14",
+     "x": 36.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_CanopyHwy_4",
+     "x": 0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": -12.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": 12.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_TankPlate",
+     "x": 0,
+     "y": 9.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kiosk",
+     "x": -13.0,
+     "y": -13.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Toilet",
+     "x": 13.0,
+     "y": -13.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_AirWater",
+     "x": -14.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_FireStand",
+     "x": 14.0,
+     "y": -8.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 17.0,
+     "y": -17.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 16.0,
+     "y": -17.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_PriceBoard",
+     "x": 16.5,
+     "y": 17.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -16.5,
+     "y": 16.5,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -16.5,
+     "y": -16.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 16.5,
+     "y": 16.5,
+     "z": 0.0,
+     "yaw": 180.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 16.5,
+     "y": -16.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": -6.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 0.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 6.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": -13.0,
+     "y": 9.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": 13.0,
+     "y": 9.0,
+     "z": 0.0,
+     "yaw": 0.0
+    }
+   ]
+  },
+  "highway_6": {
+   "bays": 6,
+   "canopy": "FS_CanopyHwy_6",
+   "kind": "highway",
+   "half_width_m": 24.0,
+   "x_min": -24.0,
+   "x_max": 48.0,
+   "front_m": 18.0,
+   "rear_m": -18.0,
+   "canopy_span_m": 15.0,
+   "lane_m": 5.5,
+   "pieces": [
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -18.0,
+     "y": -12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": -12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": -12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 18.0,
+     "y": -12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -18.0,
+     "y": 0.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": 0.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": 0.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 18.0,
+     "y": 0.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -18.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": -6.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 6.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_12x12",
+     "x": 18.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_Bays_12x14",
+     "x": 30.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Slab_Bays_12x14",
+     "x": 42.0,
+     "y": -11.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_CanopyHwy_6",
+     "x": 0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -15.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -15.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": -3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 3.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 9.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Island_6m",
+     "x": 15.0,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Dispenser",
+     "x": 15.0,
+     "y": 0,
+     "z": 0.19,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": -18.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Bollard",
+     "x": 18.5,
+     "y": 0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_TankPlate",
+     "x": 0,
+     "y": 9.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kiosk",
+     "x": -19.0,
+     "y": -13.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Toilet",
+     "x": 19.0,
+     "y": -13.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_AirWater",
+     "x": -20.0,
+     "y": 12.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_FireStand",
+     "x": 20.0,
+     "y": -8.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 23.0,
+     "y": -17.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_VentPipe",
+     "x": 22.0,
+     "y": -17.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_PriceBoard",
+     "x": 22.5,
+     "y": 17.2,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -22.5,
+     "y": 16.5,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": -22.5,
+     "y": -16.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 22.5,
+     "y": 16.5,
+     "z": 0.0,
+     "yaw": 180.0
+    },
+    {
+     "piece": "FS_LampPost",
+     "x": 22.5,
+     "y": -16.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": -12.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": -6.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 0.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 6.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Kerb_6m",
+     "x": 12.0,
+     "y": 18.1,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": -19.0,
+     "y": 9.0,
+     "z": 0.0,
+     "yaw": 0.0
+    },
+    {
+     "piece": "FS_Arrow",
+     "x": 19.0,
+     "y": 9.0,
+     "z": 0.0,
+     "yaw": 0.0
+    }
+   ]
+  }
+ }
+}

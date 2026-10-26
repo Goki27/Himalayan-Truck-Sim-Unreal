@@ -1,0 +1,55 @@
+# Fuel stations: the Indian kit and where it stands (2026-10-26)
+
+Asked by the main chat (rule 11 of `ENGINEERING_RULES.md`): an Indian fuel station kit built in Blender, placed in the game wherever the map data says there is a fuel station. The economy needs fuel (`GAME_SCOPE.md` section 2); the producer's free Fab stations are American retro stations with brands and are NOT used (reference only; none was opened). Research, sizes with their evidence tags and the URLs: `Research/FUEL_STATION_REFERENCE.md`. Credits: `CREDITS.md` (own work).
+
+## What was made
+| Part | Where | What |
+|---|---|---|
+| Sign textures (Hindi + English) | `Tools/fuel/fuel_signs.ps1` (PowerShell, GDI+ shapes Devanagari: Blender cannot) | `T_FuelKit_Signs_BC` 2048 x 1024 (brand, petrol / diesel rows with a blank number slot, 24 hrs, air, water, toilet, men, women, no smoking, shop, fire, truck parking, entry, exit, drinking water), `T_FuelKit_Fascia_BC` 2048 x 136 (the canopy edge), `T_FuelKit_Display_BC` (a blank dark display: the UI writes the numbers) |
+| The kit | `Tools/blender/make_fuel_station_kit.py` (Blender, procedural) | 21 pieces, 6 variants, trim sheet and concrete textures made by the script (`T_FuelKit_Trim_*`, `T_FuelKit_Concrete_*`: base colour, normal and ORM maps, 2048 and 1024), FBX per piece with `UCX_` collision boxes, QA renders per piece and per assembled variant with trucks for scale: `D:\HimalayanTruckSim_UE\assets\fuel_station\_ready\<Piece>\qa` and `_ready\_assembled\<variant>_<top|aerial|road_eye|rear34>.png` |
+| The layout | `Data/Fuel/fuel_kit.json` (written by the script) | per variant: extents of the pad and the list of pieces with their kit-frame positions (the C++ placement reads it) |
+| Placement | `HtsFuelStations.*` in HtsWorldGenCore, `-Task=BuildFuelStations` (`HtsFuelCommand.cpp`), editor tool `ImportFuelStations` (`HtsLevelTools`) | OSM fuel nodes to stations beside the road, flat pads, forest kept clear, the kit in the level, the records for the economy and the UI |
+| Importer | `-Task=ImportAssets`, kind `fbxkit` (`HtsImportAssetsCommand.cpp`) | one static mesh per FBX, `UCX_` objects as simple collision, LOD group from the engine (4 LODs) |
+
+Brand: **fictional** "Kumaon Fuel Point" in deep teal, off-white and charcoal with a thin violet line; no real company name, logo, colour scheme, number or plate text.
+
+### Pieces (metres; kit frame x along the road, +y front, z up; every piece stands on z = 0, slabs have their top at 0)
+`FS_Canopy_2 / _4 / _6` (12 x 12.4 m span, 12.4 / 24.4 / 36.4 m long, **5.2 m clear height**, roof to 6.05 m), `FS_CanopyHwy_4 / _6` (15 m span, **6.0 m clear**, roof to 6.85 m), `FS_CanopyHill_2` (8 m span, 5.0 m clear), `FS_Island_6m` (6 x 1.2 m, kerb 0.18 m), `FS_Dispenser` (0.95 x 0.8 x 1.75 m, hose and nozzle on both faces, blank display slot, brand plate), `FS_PriceBoard` (1.9 x 0.7 x 6.45 m pylon, two faces, brand, petrol and diesel rows with blank price slots, 24 hrs), `FS_Kiosk` (6.9 x 5.5 x 4.75 m with the roof water tank, shop window, awning, Hindi / English sign) and `FS_KioskSmall`, `FS_Toilet` (6.4 x 3.4 x 3.9 m, men / women doors), `FS_AirWater` (air gauge and reel, water tap), `FS_TankPlate` (three manhole covers on a 4 x 1.9 m plate), `FS_VentPipe` (3.8 m), `FS_Bollard`, `FS_LampPost` (7.4 m), `FS_FireStand` (sand buckets), `FS_Slab_12x12` and `FS_Slab_Bays_12x14` (concrete 12 m tiles, the second with the lines of three truck bays), `FS_Kerb_6m`, `FS_Arrow`.
+Triangles of LOD0 (version 2 of the kit, 2026-10-27, rule 12: bevelled edges, panel gaps, bolts, brick plinths): canopies 30,464 (2 bays) / 53,704 (4) / 76,696 (6), dispenser 28,436, price board 68,880, kiosk 48,184 (small 37,656), toilet 32,916, air / water stand 6,552, tank plate 5,792, island 3,092, lamp post 6,568, fire stand 7,064, bollard 2,964, vent pipe 2,664, kerb 1,236, slabs 576 / 624, arrow 24. A whole 4-bay town station is about 330,000 triangles in 34 pieces (version 1: about 5,000): it needs Nanite or the engine LOD group (the importer sets 4 LODs). Glass is `FuelKit_Glass_01` (the importer makes it translucent). The viewable lineup (every piece, every variant assembled behind it) is saved by the script as `claude_temp/out/fuel_station/fuel_kit_lineup.blend` (images packed).
+
+### Variants (`Data/Fuel/fuel_kit.json`)
+| Variant | Canopy | Pad (m, along x across) | Used for |
+|---|---|---|---|
+| `hill_2` | 8 m span, 2 bays, small kiosk, no toilet | 24 x 24 | hill roads and everything above 1500 m real altitude |
+| `town_2`, `town_4`, `town_6` | 12 m span, 2 / 4 / 6 bays, kiosk, toilet, air / water, tank plate, vent pipes, price board, lamps | 24 / 36 / 48 x 24 | district and state roads, towns |
+| `highway_4`, `highway_6` | 15 m span, 6 m clear, two 5.5 m lanes either side of the islands, a truck apron of two tiles (six bays) beside the forecourt | 60 / 72 x 36 | national highways |
+
+## How a station gets onto the map
+1. **Sites.** `amenity=fuel` nodes of `Data/Raw/osm/<region>/pois.json` (248 in the Uttarakhand extract, **199 inside the Kumaon map**), 60 m or more from the edge of the landscape.
+2. **Placement** `FHtsFuel::Place`: for the nearest road points within 100 m of the real site, both sides, three set-backs, the origin of the kit frame is put so that the **front edge of the pad is 4 m from the verge** of the road (verge = half the carriageway + 1.5 m shoulder + 2.2 m ditch, the landmark tool's measure) and the front faces the road; a candidate is refused when any of the flat discs that cover the pad is less than 0.8 m from the verge of ANY road (**no lane is ever covered**) or when the mean earthwork over the pad is more than 4.5 m; the best candidate by earthwork, distance from the real site and set-back wins. The variant is chosen by the class of the road, the real altitude (z x 10, above 1500 m: hill) and a hash of the OSM id (some six-bay pumps on the highways); if it does not fit, a smaller one is tried; if none fits the site is **left out and logged**. The pad stands at the height of the road (`z`).
+3. **Pad and forest.** `fuel_pads.json` lists one flat disc (2 m radius, the carve stage adds 3.2 m) per 6 m x 6 m cell of the pad in the schema of `landmark_placements.json`: the carve stage (`FHtsCarveInputs::LoadFuelPads`) flattens them at the road height, the forest / rock stage (`FHtsEnvLayers::LoadAll`) keeps them clear like a landmark. The lane graph is not touched.
+4. **Records.** `fuel_stations.json`: `id` (`FS_<osm id>`), `variant`, `kind`, `bays`, `osm_id`, `x, y, z, yaw` (origin of the kit frame, game metres, degrees), pad extents, `road`, `road_class`, `road_dist`, `gap`, `side`, `real_alt_m`, **`price_multiplier`** (1 + 3 % per 1000 m of real altitude, at most +9 %: remote hill pumps are dearer), `lat`, `lon`. **Interface for the economy and the UI:** `FHtsFuel::LoadStations(File, Out)` (`HtsFuelStations.h`, HtsWorldGenCore) gives `FHtsFuelStation` records (position, bays, `PriceMultiplier`, `OsmId`); the file is `Data/Generated/<region>/fuel_stations.json`. The price of a litre is the base price of the economy times `PriceMultiplier`; the pumps of a station are the bays (two nozzles per dispenser: petrol and diesel).
+5. **In the level.** `ImportFuelStations(Region)` (editor tool, `HtsWorldGenEditor.HtsLevelTools`): one actor `FS <id>` per station in the outliner folder `FuelStations` (emptied first, also the actors of unloaded cells), one instanced mesh component per piece type, instance transforms from the layout: kit (x, y, z, yaw) becomes engine local (x, -y, z), yaw -yaw (Unreal mirrors y when the FBX is imported; the engine -Y axis of the station points at the road). Everything is checked before the first actor is removed.
+
+### Commands (the order of the landmark chain: the placements come before the carve because the carve makes the pads)
+```
+powershell -File Tools/fuel/fuel_signs.ps1
+blender -b --factory-startup --python Tools/blender/make_fuel_station_kit.py          (kit, textures, Data/Fuel/fuel_kit.json)
+UnrealEditor-Cmd <project> -run=HtsWorldGen -Task=ImportAssets -Replace -Manifest=assets/fuel_station/import_kit.tsv -MaxTexture=2048   (editor closed, or the private copy)
+UnrealEditor-Cmd <project> -run=HtsWorldGen -Task=BuildFuelStations -Pois=Data/Raw/osm/uttarakhand/pois.json -Kit=Data/Fuel/fuel_kit.json -Roads=<kumaon_roads_prepared.json> -Base=<kumaon_base_z.npy> -Out=Data/Generated/uttarakhand -Regions=Data/Regions/regions.json -Region=uttarakhand
+   copy fuel_pads.json next to landmark_placements.json in the inputs folder of the road run (INPUTS=...), the carve reads it there; then the environment run (BuildEnv) reads Data/Generated/uttarakhand/fuel_pads.json
+HtsWorldGenEditor.HtsLevelTools ImportFuelStations {"Region": "uttarakhand"}            (editor with the Kumaon map open; after the landscape of the run is in)
+```
+
+## Tests (all written first, each break kept)
+- `-Task=EnvSelfTest` (`HtsFuelStationTests.inc`, FU01 to FU10): OSM sites (inside / outside the landscape, a restaurant, a way, a node without a position), the kit file (good and 9 bad files), a station beside a highway (side, yaw, level, set-back, no lane covered, discs, deterministic), the other side of the road, smaller roads and the hill variant, a grid of roads with no room (left out, logged), two roads, a steep and a gentle slope, the files (round trip, the landmark reader reads the disc file), no roads / short heights / empty kit / no sites / one OSM node twice, and the carve and forest inputs.
+- `Hts.LevelTools.ImportFuelStations` (`HtsLevelToolsTests.inc`): 13 refusals that leave the map as it was, the mirrored kit transforms, replacement of the old actors, twice in a row.
+
+## Open (what is still unreal)
+- **Not seen in the level yet** (the screenshots need the main editor): the kit was judged from Blender renders with trucks beside it; a look in sun, shade, rain and dusk is open.
+- Materials: the FBX import carries base colour and the normal map; the ORM maps (ambient occlusion, roughness, metal) are made but not wired (needs a master material); roughness / metal are single numbers per material, so the painted steel and the concrete share the look of their material.
+- Dispenser numbers: the display slots are a blank dark texture; the UI session draws the amounts (a material instance per dispenser) when it needs them.
+- The canopy shows no lit price numbers at night: emission is a plain bright colour on the lamp panels (no real lights are placed).
+- Lanes: the roads are not built with separate deceleration / acceleration lanes (MoRTH asks 70 m / 100 m): the front apron of the pad stands in for them; the siting distances (300 m / 1000 m from junctions) are not enforced because the real stations stand where OSM puts them.
+- Where the economy / UI session uses the price multiplier, the base prices are theirs.
+- Village houses are not yet told to keep off the pads (the building placer reads landmarks only through its own file): check `HtsBuildingPlacer` when the first level run shows a house on a pad.

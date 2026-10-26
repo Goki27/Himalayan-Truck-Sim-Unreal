@@ -90,6 +90,7 @@ struct HTSWORLDGENCORE_API FHtsCarveInputs
 	bool LoadRivers(const FString& File, FString& OutError);
 	bool LoadRibbons(const FString& File, FString& OutError);
 	bool LoadLandmarks(const FString& File, FString& OutError);
+	bool LoadFuelPads(const FString& File, FString& OutError);           // adds the discs of fuel_pads.json to the landmarks
 	bool LoadOsmBridges(const FString& File, FString& OutError);
 	bool LoadOsmTunnels(const FString& File, FString& OutError);
 };

@@ -16,6 +16,7 @@
 
 #include "HtsLevelToolsFake.h"
 #include "HtsVehicleAssetsTestTypes.h"
+#include "HtsFuelStations.h"
 
 #include <limits>
 #include "LandscapeSettings.h"
@@ -99,7 +100,7 @@ namespace HtsLevelToolsTests
 	void MarkDestructiveFolders(UWorld* World)
 	{
 		for (const TCHAR* Folder : { TEXT("Villages/Core"), TEXT("VillageWalls"), TEXT("Forest/b_00_00"), TEXT("Rocks/big/b_00_00"), TEXT("Rocks/small/b_00_00"), TEXT("Roads_Furniture"), TEXT("Roads_Generated"),
-			TEXT("Roads/Signs"), TEXT("Roads/Gantries/Structure"), TEXT("Water/Rivers"), TEXT("Water/Lakes"), TEXT("Keep"), TEXT("") })
+			TEXT("Roads/Signs"), TEXT("FuelStations"), TEXT("Roads/Gantries/Structure"), TEXT("Water/Rivers"), TEXT("Water/Lakes"), TEXT("Keep"), TEXT("") })
 			Mark(World, Folder);
 	}
 
@@ -265,8 +266,8 @@ namespace HtsLevelToolsTests
 		Tools.Emplace(TEXT("CleanFolders"), [] { return UHtsLevelTools::CleanFolders(TEXT("Villages,Forest")); });
 		Tools.Emplace(TEXT("ImportSigns"), [] { return UHtsLevelTools::ImportSigns(TEXT("_hts_test_nowhere")); });
 		Tools.Emplace(TEXT("ImportGantries"), [] { return UHtsLevelTools::ImportGantries(TEXT("_hts_test_nowhere")); });
-		Tools.Emplace(TEXT("ImportCells"), [] { return UHtsLevelTools::ImportCells(TEXT("D:/hts_test_nowhere")); });
 		Tools.Emplace(TEXT("ImportInfra"), [] { return UHtsLevelTools::ImportInfra(TEXT("_hts_test_nowhere")); });
+		Tools.Emplace(TEXT("ImportCells"), [] { return UHtsLevelTools::ImportCells(TEXT("D:/hts_test_nowhere")); });
 		Tools.Emplace(TEXT("ReplaceLandscape"), [] { return UHtsLevelTools::ReplaceLandscape(TEXT("D:/hts_test_nowhere.r16"), TEXT("D:/hts_test_nowhere.json")); });
 		Tools.Emplace(TEXT("ImportFurniture"), [] { return UHtsLevelTools::ImportFurniture(TEXT("D:/hts_test_nowhere")); });
 		Tools.Emplace(TEXT("BuildWaterBodies"), [] { return UHtsLevelTools::BuildWaterBodies(TEXT("_hts_test_nowhere")); });
@@ -275,6 +276,7 @@ namespace HtsLevelToolsTests
 		Tools.Emplace(TEXT("BakeForest"), [] { return UHtsLevelTools::BakeForest(TEXT("_hts_test_nowhere"), 500.f, 2200.f, 2800.f); });
 		Tools.Emplace(TEXT("BakeRocks"), [] { return UHtsLevelTools::BakeRocks(TEXT("_hts_test_nowhere"), 500.f, 2200.f, 2800.f, 700.f, 1000.f); });
 		Tools.Emplace(TEXT("PlaceLandmarks"), [] { return UHtsLevelTools::PlaceLandmarks(TEXT("_hts_test_nowhere")); });
+	Tools.Emplace(TEXT("ImportFuelStations"), [] { return UHtsLevelTools::ImportFuelStations(TEXT("_hts_test_nowhere")); });
 	Tools.Emplace(TEXT("ShowRegion"), [] { return UHtsLevelTools::ShowRegion(900.f, 3600.f, 1500.f); });
 		return Tools;
 	}
@@ -631,8 +633,6 @@ bool FHtsLevelToolsGantriesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------- BakeForest / BakeRocks
-
 // ---------------------------------------------------------------------------------------------------------------------------------- ImportInfra
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsInfraTest, "Hts.LevelTools.ImportInfra", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -676,6 +676,8 @@ bool FHtsLevelToolsInfraTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("nothing doubled"), Same(AfterFirst, Snapshot()));
 	return true;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------- BakeForest / BakeRocks
 
 namespace HtsLevelToolsTests
 {
@@ -1223,10 +1225,10 @@ bool FHtsLevelToolsLiveTest::RunTest(const FString& Parameters)
 	Refuse(TEXT("ImportSigns(region without data)"), UHtsLevelTools::ImportSigns(TEXT("_hts_test_none")));
 	Refuse(TEXT("ImportSigns(../x)"), UHtsLevelTools::ImportSigns(TEXT("../x")));
 	Refuse(TEXT("ImportGantries(region without data)"), UHtsLevelTools::ImportGantries(TEXT("_hts_test_none")));
-	Refuse(TEXT("BuildWaterBodies(region without data)"), UHtsLevelTools::BuildWaterBodies(TEXT("_hts_test_none")));
-	Refuse(TEXT("ImportVillages(region without data)"), UHtsLevelTools::ImportVillages(TEXT("_hts_test_none"), 500.f));
 	Refuse(TEXT("ImportInfra(region without data)"), UHtsLevelTools::ImportInfra(TEXT("_hts_test_none")));
 	Refuse(TEXT("ImportInfra(../x)"), UHtsLevelTools::ImportInfra(TEXT("../x")));
+	Refuse(TEXT("BuildWaterBodies(region without data)"), UHtsLevelTools::BuildWaterBodies(TEXT("_hts_test_none")));
+	Refuse(TEXT("ImportVillages(region without data)"), UHtsLevelTools::ImportVillages(TEXT("_hts_test_none"), 500.f));
 	Refuse(TEXT("BakeForest(region without data)"), UHtsLevelTools::BakeForest(TEXT("_hts_test_none"), 500.f, 2200.f, 2800.f));
 	Refuse(TEXT("BakeRocks(region without data)"), UHtsLevelTools::BakeRocks(TEXT("_hts_test_none"), 500.f, 2200.f, 2800.f, 700.f, 1000.f));
 	Refuse(TEXT("PlaceLandmarks(region without data)"), UHtsLevelTools::PlaceLandmarks(TEXT("_hts_test_none")));
@@ -1250,7 +1252,7 @@ bool FHtsLevelToolsRegisteredTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the toolset is registered by name"), UToolsetRegistry::IsToolsetRegistered(TEXT("HtsWorldGenEditor.HtsLevelTools")));
 	const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(UHtsLevelTools::StaticClass());
 	for (const TCHAR* Tool : { TEXT("ActorCounts"), TEXT("CleanEnvActors"), TEXT("CleanFolders"), TEXT("ImportSigns"), TEXT("ImportGantries"), TEXT("ImportInfra"), TEXT("ImportCells"), TEXT("ReplaceLandscape"), TEXT("ImportFurniture"),
-		TEXT("BuildWaterBodies"), TEXT("ImportVillages"), TEXT("ImportVillageWalls"), TEXT("BakeForest"), TEXT("BakeRocks"), TEXT("ShowRegion"), TEXT("CreateVehicleAssets"), TEXT("SaveAll") })
+		TEXT("BuildWaterBodies"), TEXT("ImportVillages"), TEXT("ImportVillageWalls"), TEXT("BakeForest"), TEXT("BakeRocks"), TEXT("ShowRegion"), TEXT("CreateVehicleAssets"), TEXT("ImportFuelStations"), TEXT("SaveAll") })
 		TestTrue(*FString::Printf(TEXT("the registry lists %s"), Tool), Schema.Contains(Tool));
 	// called the way the MCP calls it: a refused call (blank folder list) answers ok:false, changes nothing, whatever map is open
 	UToolCallAsyncResultString* Result = UToolsetRegistry::ExecuteTool(TEXT("HtsWorldGenEditor.HtsLevelTools"), TEXT("CleanFolders"), TEXT(R"({"FoldersCsv": " "})"));
@@ -1585,6 +1587,122 @@ bool FHtsLevelToolsVehicleAssetsRealTest::RunTest(const FString& Parameters)
 	const FResult R = Parse(UHtsLevelTools::CreateVehicleAssets(false, true));
 	TestTrue(*FString::Printf(TEXT("the real catalogue passes every check against the real classes (answer: %s)"), *R.Text.Left(400)), R.bOk);
 	TestTrue(*FString::Printf(TEXT("at least the 22 vehicles of 2026-10-26 (%d)"), static_cast<int32>(R.Num(TEXT("vehicles")))), R.Num(TEXT("vehicles")) >= 22.0);
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------- ImportFuelStations
+
+namespace HtsLevelToolsTests
+{
+	const FString FuelMeshes = TEXT("/Game/HtsTestFuel");
+
+	const TCHAR* const FuelKitText = TEXT(R"({"variants": {
+ "town_2": {"kind": "town", "bays": 2, "x_min": -12, "x_max": 12, "rear_m": -12, "front_m": 12, "pieces": [
+   {"piece": "FS_Slab", "x": 0, "y": 0}, {"piece": "FS_Island", "x": 3, "y": 0, "z": 0.19}, {"piece": "FS_Disp", "x": -3, "y": 5, "z": 0.19, "yaw": 90}, {"piece": "FS_Disp", "x": 3, "y": 0, "z": 0.19}]},
+ "hill_2": {"kind": "hill", "bays": 2, "x_min": -12, "x_max": 12, "rear_m": -12, "front_m": 12, "pieces": [{"piece": "FS_Slab", "x": 0, "y": 0}]},
+ "empty_1": {"kind": "town", "bays": 1, "x_min": -6, "x_max": 6, "rear_m": -6, "front_m": 6, "pieces": []},
+ "gone_1": {"kind": "town", "bays": 1, "x_min": -6, "x_max": 6, "rear_m": -6, "front_m": 6, "pieces": [{"piece": "FS_Nope", "x": 0, "y": 0}]}}})");
+
+	FHtsFuelStation FuelStation(const TCHAR* Id, const TCHAR* Variant, double X, double Y, double Z, double Yaw)
+	{
+		FHtsFuelStation S;
+		S.Id = Id; S.Variant = Variant; S.Kind = TEXT("town"); S.Bays = 2; S.OsmId = 1; S.X = X; S.Y = Y; S.Z = Z; S.Yaw = Yaw; S.XMin = -12; S.XMax = 12; S.Rear = -12; S.Front = 12; S.PriceMultiplier = 1.0;
+		return S;
+	}
+
+	/** the test kit (meshes, layout file) and a test region; the globals of the tool are put back in the destructor */
+	struct FFuelFixture
+	{
+		FFixture& F;
+		FString Region, Stations;
+		FFuelFixture(FFixture& InF) : F(InF)
+		{
+			GFuelFolder = FuelMeshes; GFuelKitFile = F.TempDir(TEXT("Fuel")) / TEXT("fuel_kit.json");
+			for (const TCHAR* Name : { TEXT("FS_Slab"), TEXT("FS_Island"), TEXT("FS_Disp") }) F.Mesh(FuelMeshes, Name);
+			F.Put(GFuelKitFile, FuelKitText);
+			Region = F.Region(TEXT("fuel"));
+			Stations = F.GeneratedDir(Region) / TEXT("fuel_stations.json");
+		}
+		~FFuelFixture() { GFuelFolder.Reset(); GFuelKitFile.Reset(); }
+		void Put(const TArray<FHtsFuelStation>& S) { FString Err; FHtsFuel::SaveStations(S, Stations, Err); F.Files.AddUnique(Stations); }
+		static UInstancedStaticMeshComponent* Ism(AActor* A, const TCHAR* Mesh)
+		{
+			TArray<UInstancedStaticMeshComponent*> C; A->GetComponents(C);
+			for (UInstancedStaticMeshComponent* I : C) if (I->GetStaticMesh() && I->GetStaticMesh()->GetName() == Mesh) return I;
+			return nullptr;
+		}
+		static AActor* Find(const FString& Label)
+		{
+			for (AActor* A : ActorSubsystem()->GetAllLevelActors()) if (InFolder(A, TEXT("FuelStations")) && A->GetActorLabel() == Label) return A;
+			return nullptr;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsLevelToolsFuelStationsTest, "Hts.LevelTools.ImportFuelStations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsLevelToolsFuelStationsTest::RunTest(const FString& Parameters)
+{
+	FFixture F(*this);
+	if (!F.bReady) return true;
+	UWorld* W = F.World;
+	FFuelFixture V(F);
+	MarkDestructiveFolders(W);
+	for (const TCHAR* Label : { TEXT("FS Old1"), TEXT("FS Old2") }) { AActor* Old = W->SpawnActor<AActor>(); Old->SetFolderPath(TEXT("FuelStations")); Old->SetActorLabel(Label); }     // the stations of an earlier run
+	const FSnapshot Before = Snapshot();
+	const auto Bad = [&](const FString& What, const TCHAR* Json, const TCHAR* Contains) { F.Put(V.Stations, Json); Refused(*this, What, UHtsLevelTools::ImportFuelStations(V.Region), Before, Contains); };
+
+	IFileManager::Get().Delete(*V.Stations, false, true, true);
+	Refused(*this, TEXT("no station file"), UHtsLevelTools::ImportFuelStations(V.Region), Before);
+	Bad(TEXT("not JSON"), TEXT("{{{"), nullptr);
+	Bad(TEXT("no stations list"), TEXT("{\"x\": 1}"), TEXT("stations"));
+	Bad(TEXT("an empty list (would remove every station)"), TEXT("{\"stations\": []}"), TEXT("no station"));
+	Bad(TEXT("a station without its numbers"), TEXT("{\"stations\": [{\"id\": \"FS_1\", \"variant\": \"town_2\"}]}"), TEXT("station 0"));
+	for (const TCHAR* BadRegion : { TEXT("../x"), TEXT("a/b"), TEXT("..") }) Refused(*this, FString::Printf(TEXT("region '%s'"), BadRegion), UHtsLevelTools::ImportFuelStations(BadRegion), Before, TEXT("regio"));
+	const auto Put = [&](std::initializer_list<FHtsFuelStation> L) { TArray<FHtsFuelStation> A; for (const FHtsFuelStation& S : L) A.Add(S); V.Put(A); };
+	Put({ FuelStation(TEXT("FS_1"), TEXT("town_2"), 100, 200, 50, 90), FuelStation(TEXT("FS_2"), TEXT("nowhere_9"), 0, 0, 0, 0) });
+	Refused(*this, TEXT("a variant the kit does not have"), UHtsLevelTools::ImportFuelStations(V.Region), Before, TEXT("nowhere_9"));
+	Put({ FuelStation(TEXT("FS_1"), TEXT("town_2"), 100, 200, 50, 90), FuelStation(TEXT("FS_2"), TEXT("empty_1"), 0, 0, 0, 0) });
+	Refused(*this, TEXT("a variant without pieces"), UHtsLevelTools::ImportFuelStations(V.Region), Before, TEXT("empty_1"));
+	Put({ FuelStation(TEXT("FS_1"), TEXT("town_2"), 100, 200, 50, 90), FuelStation(TEXT("FS_2"), TEXT("gone_1"), 0, 0, 0, 0) });
+	Refused(*this, TEXT("a piece that is not in the project"), UHtsLevelTools::ImportFuelStations(V.Region), Before, TEXT("FS_Nope"));
+	Put({ FuelStation(TEXT("FS_1"), TEXT("town_2"), 100, 200, 50, 90), FuelStation(TEXT("FS_1"), TEXT("hill_2"), 0, 0, 0, 0) });
+	Refused(*this, TEXT("two stations with one id"), UHtsLevelTools::ImportFuelStations(V.Region), Before, TEXT("FS_1"));
+	{ const FString Keep = GFuelKitFile; GFuelKitFile += TEXT(".missing"); Refused(*this, TEXT("no kit file"), UHtsLevelTools::ImportFuelStations(V.Region), Before); GFuelKitFile = Keep; }
+
+	Put({ FuelStation(TEXT("FS_1"), TEXT("town_2"), 100, 200, 50, 90), FuelStation(TEXT("FS_2"), TEXT("hill_2"), -300, 40, 120, 180) });
+	const FResult First = Succeeded(*this, TEXT("two stations"), UHtsLevelTools::ImportFuelStations(V.Region));
+	TestEqual(TEXT("two placed"), First.Num(TEXT("placed")), 2.0);
+	TestEqual(TEXT("the two old stations and the marker actor of the folder were removed"), First.Num(TEXT("old_removed")), 3.0);
+	TestEqual(TEXT("five instances (four of the town station, one of the hill station)"), First.Num(TEXT("instances")), 5.0);
+	TestEqual(TEXT("two actors in FuelStations now"), CountIn(TEXT("FuelStations")), 2);
+	TestTrue(TEXT("the old actors are gone"), !FFuelFixture::Find(TEXT("FS Old1")) && !FFuelFixture::Find(TEXT("FS Old2")));
+	if (AActor* A = FFuelFixture::Find(TEXT("FS FS_1")))
+	{
+		TestTrue(*FString::Printf(TEXT("the station stands at (100, 200, 50) m (at %s)"), *A->GetActorLocation().ToString()), A->GetActorLocation().Equals(FVector(10000.0, 20000.0, 5000.0), 0.01));
+		TestTrue(*FString::Printf(TEXT("with yaw 90 (%.2f)"), A->GetActorRotation().Yaw), FMath::IsNearlyEqual(A->GetActorRotation().Yaw, 90.0, 0.01));
+		TArray<UInstancedStaticMeshComponent*> Comps; A->GetComponents(Comps);
+		TestEqual(TEXT("one instanced component per piece type: slab, island, dispenser"), Comps.Num(), 3);
+		if (UInstancedStaticMeshComponent* D = FFuelFixture::Ism(A, TEXT("FS_Disp")))
+		{
+			TestEqual(TEXT("two dispenser instances"), D->GetInstanceCount(), 2);
+			FTransform T0, T1;
+			if (D->GetInstanceCount() == 2 && D->GetInstanceTransform(0, T0, false) && D->GetInstanceTransform(1, T1, false))
+			{
+				TestTrue(*FString::Printf(TEXT("kit (-3, 5, 0.19) is engine local (-300, -500, 19) cm, the y is mirrored (at %s)"), *T0.GetLocation().ToString()), T0.GetLocation().Equals(FVector(-300.0, -500.0, 19.0), 0.01));
+				TestTrue(*FString::Printf(TEXT("kit yaw 90 is engine yaw -90 (%.2f)"), T0.Rotator().Yaw), FMath::IsNearlyEqual(T0.Rotator().Yaw, -90.0, 0.01));
+				TestTrue(TEXT("the second dispenser at kit (3, 0, 0.19)"), T1.GetLocation().Equals(FVector(300.0, 0.0, 19.0), 0.01));
+			}
+		}
+		else AddError(TEXT("no instanced component of FS_Disp"));
+	}
+	else AddError(TEXT("no actor labelled 'FS FS_1'"));
+	if (AActor* B = FFuelFixture::Find(TEXT("FS FS_2"))) TestTrue(TEXT("the hill station at (-300, 40, 120) m facing yaw 180"), B->GetActorLocation().Equals(FVector(-30000.0, 4000.0, 12000.0), 0.01) && FMath::IsNearlyEqual(FMath::Abs(B->GetActorRotation().Yaw), 180.0, 0.01));
+	else AddError(TEXT("no actor labelled 'FS FS_2'"));
+	const FSnapshot AfterFirst = Snapshot();
+	const FResult Second = Succeeded(*this, TEXT("the same file twice in a row"), UHtsLevelTools::ImportFuelStations(V.Region));
+	TestTrue(TEXT("no duplicates"), Same(AfterFirst, Snapshot()));
+	TestEqual(TEXT("the second run removes the two stations of the first"), Second.Num(TEXT("old_removed")), 2.0);
 	return true;
 }
 

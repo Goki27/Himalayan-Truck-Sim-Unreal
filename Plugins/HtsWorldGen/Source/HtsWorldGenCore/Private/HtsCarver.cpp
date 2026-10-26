@@ -185,6 +185,12 @@ bool FHtsCarveInputs::LoadRibbons(const FString& File, FString& OutError)
 bool FHtsCarveInputs::LoadLandmarks(const FString& File, FString& OutError)
 {
 	Landmarks.Reset();
+	return LoadFuelPads(File, OutError);
+}
+
+/** The flat discs of a landmark-schema file are ADDED to the landmarks (landmark_placements.json first, then fuel_pads.json: the fuel station pads, Docs/FUEL_STATION.md). */
+bool FHtsCarveInputs::LoadFuelPads(const FString& File, FString& OutError)
+{
 	TArray<uint8> Bytes;
 	rapidjson::Document Doc;
 	if (!HtsCarveImpl::ParseFile(File, Bytes, Doc, OutError)) return false;
@@ -252,6 +258,8 @@ bool FHtsCarveInputs::LoadDirectory(const FString& GeneratedDir, FString& OutErr
 		{ TEXT("kumaon_rivers.json"), &FHtsCarveInputs::LoadRivers },
 		{ TEXT("pad_ribbons.json"), &FHtsCarveInputs::LoadRibbons },
 		{ TEXT("landmark_placements.json"), &FHtsCarveInputs::LoadLandmarks },
+		{ TEXT("fuel_pads.json"), &FHtsCarveInputs::LoadFuelPads },
+		{ TEXT("infra_pads.json"), &FHtsCarveInputs::LoadFuelPads },          // the flat discs of the toll plazas and railway stations (-Task=Infra, Docs/TOLL_AND_STATION.md): the same landmark schema
 		{ TEXT("osm_bridges.json"), &FHtsCarveInputs::LoadOsmBridges },
 		{ TEXT("osm_tunnels.json"), &FHtsCarveInputs::LoadOsmTunnels },
 	};

@@ -3,14 +3,17 @@
 
 #include "AssetImportTask.h"
 #include "AssetToolsModule.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "TextureCompiler.h"
 #include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Factories/FbxImportUI.h"
 #include "Factories/FbxStaticMeshImportData.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialInterface.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
@@ -30,7 +33,7 @@
  * own importers (UAssetImportTask, the same path as the editor), every asset is saved right after its import, one log line per file, a TSV report. Existing assets are skipped unless -Replace.
  *
  *   -Manifest   tab-separated lines: source file <TAB> destination folder (/Game/...) [<TAB> asset name [<TAB> kind]]; lines starting with # and a first line starting with "source" are ignored.
- *               kind = audio | texture | mask | fbx | skeletal (mask = a landscape-wide data texture: always replaced, sRGB off, BC7, mip chain, bilinear, never streamed, not capped by -MaxTexture; skeletal = FBX with a rig: character; default: from the extension; fonts are NOT imported here: the font factory needs the Slate application and crashes in a commandlet, import fonts in the editor). An empty name = the file name cleaned to letters, digits and underscores, with the prefix of the kind (audio: SW_).
+ *               kind = audio | texture | mask | fbx | fbxkit (one static mesh from the whole FBX: _LODn objects become LODs, UCX_ objects collision) | skeletal (mask = a landscape-wide data texture: always replaced, sRGB off, BC7, mip chain, bilinear, never streamed, not capped by -MaxTexture; skeletal = FBX with a rig: character; default: from the extension; fonts are NOT imported here: the font factory needs the Slate application and crashes in a commandlet, import fonts in the editor). An empty name = the file name cleaned to letters, digits and underscores, with the prefix of the kind (audio: SW_).
  *   -Folder     imports every file of the folder with a known extension into -Dest (with -Recursive the sub folders become sub folders of -Dest).
  *   -MaxTexture limits imported textures to that many pixels (MaxTextureSize; 2048 for props and vehicles, 4096 for road and ground sets).
  *   -Prefix     replaces the default name prefix (SW_ for audio, none for the rest).
@@ -70,7 +73,7 @@ namespace
 		return Out.IsEmpty() ? FString(TEXT("asset")) : Out;
 	}
 
-	UFbxImportUI* MakeFbxOptions(bool bSkeletal)
+	UFbxImportUI* MakeFbxOptions(bool bSkeletal, bool bKit = false)
 	{
 		UFbxImportUI* Ui = NewObject<UFbxImportUI>(GetTransientPackage());
 		Ui->AddToRoot();
@@ -83,8 +86,9 @@ namespace
 		Ui->MeshTypeToImport = bSkeletal ? FBXIT_SkeletalMesh : FBXIT_StaticMesh;
 		if (Ui->StaticMeshImportData)
 		{
-			Ui->StaticMeshImportData->bCombineMeshes = false;
+			Ui->StaticMeshImportData->bCombineMeshes = bKit;             // kit pieces (kind fbxkit): one static mesh from the whole FBX, with the _LODn objects as its LODs and the UCX_ objects as its collision
 			Ui->StaticMeshImportData->bAutoGenerateCollision = false;
+			Ui->StaticMeshImportData->bOneConvexHullPerUCX = bKit;       // the UCX_ boxes of a kit piece are hulls already: one hull each (the decomposer of the default path made none)
 			Ui->StaticMeshImportData->bGenerateLightmapUVs = false;
 			Ui->StaticMeshImportData->bBuildNanite = false;
 		}
@@ -195,6 +199,7 @@ namespace
 		IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 		UFbxImportUI* FbxOptions = nullptr;
 		UFbxImportUI* FbxSkeletalOptions = nullptr;
+		UFbxImportUI* FbxKitOptions = nullptr;
 		TArray<FString> Report;
 		TArray<UPackage*> ToSave;
 		int32 Ok = 0, Failed = 0;
@@ -220,6 +225,11 @@ namespace
 					if (!FbxOptions) FbxOptions = MakeFbxOptions(false);
 					Task->Options = FbxOptions;
 				}
+				else if (Todo[I].Kind == TEXT("fbxkit"))
+				{
+					if (!FbxKitOptions) FbxKitOptions = MakeFbxOptions(false, true);
+					Task->Options = FbxKitOptions;
+				}
 				else if (Todo[I].Kind == TEXT("skeletal"))
 				{
 					if (!FbxSkeletalOptions) FbxSkeletalOptions = MakeFbxOptions(true);
@@ -227,7 +237,15 @@ namespace
 				}
 				Tasks.Add(Task);
 			}
+			// the editor imports FBX through Interchange, which ignores the options above (no UCX_ collision for the kit): a kit chunk takes the legacy importer
+			bool bKitChunk = false, bPlainFbx = false;
+			for (int32 I = Start; I < End; ++I) { bKitChunk |= Todo[I].Kind == TEXT("fbxkit"); bPlainFbx |= Todo[I].Kind == TEXT("fbx") || Todo[I].Kind == TEXT("skeletal"); }
+			if (bKitChunk && bPlainFbx) UE_LOG(LogHtsWorldGen, Warning, TEXT("import: a chunk mixes fbxkit with fbx / skeletal files and all of them take the legacy FBX importer: keep the kinds in separate manifests"));
+			IConsoleVariable* InterchangeFbx = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.FBX"));
+			const int32 InterchangeWas = InterchangeFbx ? InterchangeFbx->GetInt() : 1;
+			if (bKitChunk && InterchangeFbx) InterchangeFbx->Set(0, ECVF_SetByCode);
 			Tools.ImportAssetTasks(Tasks);
+			if (bKitChunk && InterchangeFbx) InterchangeFbx->Set(InterchangeWas, ECVF_SetByCode);
 			for (int32 I = Start; I < End; ++I)
 			{
 				UAssetImportTask* Task = Tasks[I - Start];
@@ -306,8 +324,14 @@ namespace
 					else if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object))
 					{
 						const FBoxSphereBounds Bounds = Mesh->GetBounds();
-						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
-							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num());   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
+						if (Todo[I].Kind == TEXT("fbxkit"))                              // the FBX import has no _LODn name rule: the engine's LOD group makes the lower LODs (small props 4, large props 4 with coarser steps)
+						{
+							Mesh->SetLODGroup(FName(Bounds.BoxExtent.GetMax() * 2.0 > 800.0 ? TEXT("LargeProp") : TEXT("SmallProp")), true);
+							Mesh->MarkPackageDirty();
+							ToSave.AddUnique(Mesh->GetOutermost());
+						}
+						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials, %d collision shapes; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
+							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num(), Mesh->GetBodySetup() ? Mesh->GetBodySetup()->AggGeom.GetElementCount() : 0);   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
 					}
 				}
 				UE_LOG(LogHtsWorldGen, Log, TEXT("import ok %s -> %s/%s (%d objects) %s"), *Todo[I].Source, *Todo[I].Dest, *Todo[I].Name, Objects.Num(), *Info);
@@ -322,6 +346,30 @@ namespace
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 			UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d / %d done, %d failed, %.0f s"), End, Todo.Num(), Failed, FPlatformTime::Seconds() - T0);
 		}
+		// kit materials: the FBX carries the base colour and the normal map only; ambient occlusion, roughness and metal come from the packed ORM map the kit script writes (R, G, B), wired once
+		TSet<FString> OrmFolders;
+		for (const FImportItem& It : Todo)
+		{
+			if (It.Kind != TEXT("fbxkit") || OrmFolders.Contains(It.Dest)) continue;
+			OrmFolders.Add(It.Dest);
+			for (const TCHAR* Name : { TEXT("Trim"), TEXT("Concrete") })
+			{
+				UMaterial* Base = LoadObject<UMaterial>(nullptr, *FString::Printf(TEXT("%s/FuelKit_%s"), *It.Dest, Name));
+				UTexture2D* Orm = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("%s/T_FuelKit_%s_ORM"), *It.Dest, Name));
+				if (!Base || !Orm || !Base->GetEditorOnlyData()) { UE_LOG(LogHtsWorldGen, Warning, TEXT("import: %s/FuelKit_%s: no ORM wiring (material %s, ORM texture %s)"), *It.Dest, Name, Base ? TEXT("found") : TEXT("missing"), Orm ? TEXT("found") : TEXT("missing")); continue; }
+				const UMaterialExpressionTextureSample* Wired = Cast<UMaterialExpressionTextureSample>(Base->GetEditorOnlyData()->Roughness.Expression);
+				if (Wired && Wired->Texture == Orm) continue;                  // done by an earlier run
+				Orm->SRGB = false; Orm->CompressionSettings = TC_Masks; Orm->PostEditChange();
+				UMaterialExpressionTextureSample* Sample = NewObject<UMaterialExpressionTextureSample>(Base);
+				Sample->Texture = Orm; Sample->SamplerType = SAMPLERTYPE_Masks;
+				Base->GetExpressionCollection().AddExpression(Sample);
+				Base->GetEditorOnlyData()->AmbientOcclusion.Connect(1, Sample); Base->GetEditorOnlyData()->Roughness.Connect(2, Sample); Base->GetEditorOnlyData()->Metallic.Connect(3, Sample);
+				Base->PreEditChange(nullptr); Base->PostEditChange(); Base->MarkPackageDirty(); Orm->MarkPackageDirty();
+				ToSave.AddUnique(Base->GetOutermost()); ToSave.AddUnique(Orm->GetOutermost());
+				UE_LOG(LogHtsWorldGen, Log, TEXT("import: %s/FuelKit_%s: ambient occlusion, roughness and metal wired to %s"), *It.Dest, Name, *Orm->GetName());
+			}
+		}
+		if (ToSave.Num() > 0) UEditorLoadingAndSavingUtils::SavePackages(ToSave, false);
 		if (!ReportFile.IsEmpty()) FFileHelper::SaveStringArrayToFile(Report, *ReportFile);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("import: %d imported, %d failed, %d skipped (exist), %d missing / unknown, %.0f s"), Ok, Failed, Skipped, Missing, FPlatformTime::Seconds() - T0);
 		return Failed > 0 ? 5 : 0;

@@ -5,6 +5,7 @@
 #include "HtsGeoRef.h"
 #include "HtsMeshCells.h"
 #include "HtsVehicleAssets.h"
+#include "HtsFuelStations.h"
 #include "HtsWorldGenCore.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -758,7 +759,6 @@ FString UHtsLevelTools::ImportGantries(const FString& RegionArg)
 	return R.Done(SaveError);
 }
 
-FString UHtsLevelTools::ImportCells(const FString& Dir)
 FString UHtsLevelTools::ImportInfra(const FString& RegionArg)
 {
 	FReport R;
@@ -825,6 +825,7 @@ FString UHtsLevelTools::ImportInfra(const FString& RegionArg)
 	return R.Done(SaveError);
 }
 
+FString UHtsLevelTools::ImportCells(const FString& Dir)
 {
 	FReport R;
 	FString Error;
@@ -1215,6 +1216,103 @@ FString UHtsLevelTools::CreateVehicleAssets(bool Force, bool DryRun)
 	for (const FString& Name : Out.Made) Made.Add(MakeShared<FJsonValueString>(Name));
 	R.Json->SetArrayField(TEXT("made"), Made);
 	return R.Done(Out.Error);
+}
+
+namespace
+{
+	// tests of ImportFuelStations (Hts.LevelTools.ImportFuelStations): another kit file and mesh folder
+	FString GFuelKitFile, GFuelFolder;
+}
+
+FString UHtsLevelTools::ImportFuelStations(const FString& RegionArg)
+{
+	FReport R;
+	FString Error, Region;
+	UWorld* World = KumaonWorld(false, Error);
+	if (!World) return Fail(Error);
+	if (!ResolveRegion(RegionArg, Region, Error)) return Fail(Error);
+	const FString MeshFolder = GFuelFolder.IsEmpty() ? FString(TEXT("/Game/HimalayanTruckSim/FuelStation")) : GFuelFolder;
+	FHtsFuelKit Kit;
+	TArray<FHtsFuelStation> Stations;
+	if (!FHtsFuel::LoadKit(GFuelKitFile.IsEmpty() ? Root() / TEXT("Data/Fuel/fuel_kit.json") : GFuelKitFile, Kit, Error)) return Fail(Error);
+	if (!FHtsFuel::LoadStations(Root() / TEXT("Data/Generated") / Region / TEXT("fuel_stations.json"), Stations, Error)) return Fail(Error);
+	if (Stations.Num() == 0) return Fail(TEXT("fuel_stations.json lists no station: refusing to remove the stations of the level for an empty list"));
+
+	// everything is checked before the first actor is removed: unique ids, the variants of the kit, their pieces, the meshes of the pieces
+	TSet<FString> Ids, Missing;
+	TMap<FString, UStaticMesh*> Meshes;
+	for (const FHtsFuelStation& S : Stations)
+	{
+		if (Ids.Contains(S.Id)) return Fail(FString::Printf(TEXT("two stations are called %s"), *S.Id));
+		Ids.Add(S.Id);
+		const FHtsFuelVariant* V = Kit.Variants.Find(S.Variant);
+		if (!V) return Fail(FString::Printf(TEXT("station %s names the variant '%s', which the kit does not have"), *S.Id, *S.Variant));
+		if (V->Pieces.Num() == 0) return Fail(FString::Printf(TEXT("the variant '%s' of station %s has no pieces: run Tools/blender/make_fuel_station_kit.py"), *S.Variant, *S.Id));
+		for (const FHtsFuelPiece& P : V->Pieces)
+		{
+			if (Meshes.Contains(P.Piece)) continue;
+			const FString Path = MeshFolder / P.Piece;
+			UStaticMesh* Mesh = UEditorAssetLibrary::DoesAssetExist(Path) ? Cast<UStaticMesh>(UEditorAssetLibrary::LoadAsset(Path)) : nullptr;
+			Meshes.Add(P.Piece, Mesh);
+			if (!Mesh) Missing.Add(P.Piece);
+		}
+	}
+	if (!Missing.IsEmpty()) return Fail(FString::Printf(TEXT("kit pieces not in the project as static meshes (%s/<piece>): %s"), *MeshFolder, *FString::Join(Missing.Array(), TEXT(", "))));
+
+	// the stations of an earlier run outside the loaded window are not in the level until they are loaded: load the actors labelled "FS " first (no duplicates)
+	TArray<FActorDesc> Descs;
+	if (!GetActorDescs(Descs, Error)) return Fail(Error);
+	TArray<FGuid> Labelled;
+	for (const FActorDesc& D : Descs) if (D.Label.ToString().StartsWith(TEXT("FS "))) Labelled.Add(D.Guid);
+	if (!LoadActors(Labelled, Error)) return Fail(Error);
+	TArray<AActor*> Old;
+	for (AActor* Actor : ActorSubsystem()->GetAllLevelActors()) if (InFolder(Actor, TEXT("FuelStations"))) Old.Add(Actor);
+	const int32 OldRemoved = Old.Num();
+	const int32 Alive = DestroyInChunks(Old);
+	if (Alive > 0) return Fail(FString::Printf(TEXT("%d old fuel station actors could not be removed; the open map is changed in memory"), Alive));
+
+	int32 Placed = 0, Instances = 0;
+	for (const FHtsFuelStation& S : Stations)
+	{
+		const FHtsFuelVariant& V = Kit.Variants[S.Variant];
+		const FTransform Where(FRotator(0.0, S.Yaw, 0.0), FVector(S.X * 100.0, S.Y * 100.0, S.Z * 100.0));
+		AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), Where);
+		if (!Actor) continue;
+		USceneComponent* Root = NewObject<USceneComponent>(Actor, TEXT("Root"));
+		Root->SetMobility(EComponentMobility::Static);
+		Actor->SetRootComponent(Root);
+		Root->RegisterComponent();
+		Actor->SetActorTransform(Where);
+		TMap<FString, UInstancedStaticMeshComponent*> Components;
+		for (const FHtsFuelPiece& P : V.Pieces)
+		{
+			UInstancedStaticMeshComponent*& C = Components.FindOrAdd(P.Piece);
+			if (!C)
+			{
+				C = NewObject<UInstancedStaticMeshComponent>(Actor, FName(*P.Piece));
+				C->SetStaticMesh(Meshes[P.Piece]);
+				C->SetMobility(EComponentMobility::Static);
+				C->SetupAttachment(Root);
+				Actor->AddInstanceComponent(C);
+				C->RegisterComponent();
+			}
+			// the kit frame is mirrored in y by the FBX import: engine local = (x, -y, z), the yaw follows
+			C->AddInstance(FTransform(FRotator(0.0, -P.Yaw, 0.0), FVector(P.X * 100.0, -P.Y * 100.0, P.Z * 100.0)), false);
+			++Instances;
+		}
+		Actor->SetActorLabel(FString::Printf(TEXT("FS %s"), *S.Id));
+		Actor->SetFolderPath(TEXT("FuelStations"));
+		++Placed;
+	}
+	const FString SaveError = SaveProblem();
+	R.Json->SetStringField(TEXT("region"), Region);
+	R.Json->SetNumberField(TEXT("old_removed"), OldRemoved);
+	R.Json->SetNumberField(TEXT("placed"), Placed);
+	R.Json->SetNumberField(TEXT("in_file"), Stations.Num());
+	R.Json->SetNumberField(TEXT("instances"), Instances);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: ImportFuelStations: %d of %d stations placed (%d instances), %d old actors removed (%.0f s)"), Placed, Stations.Num(), Instances, OldRemoved, FPlatformTime::Seconds() - R.T0);
+	if (Placed != Stations.Num()) return R.Done(FString::Printf(TEXT("%d of %d stations placed (see the log)"), Placed, Stations.Num()));
+	return R.Done(SaveError);
 }
 
 FString UHtsLevelTools::SaveAll()
