@@ -34,9 +34,10 @@ public:
 	EHtsTrafficQualityLevel QualityLevel = EHtsTrafficQualityLevel::High;
 
 	/** Multiplies the core's own realistic (lonely-road) per-km numbers. Producer, 2026-10-23: those are "the minimum", about
-	 *  2.5x reads right for a main road while staying tunable without a recompile. */
+	 *  2.5x reads right for a main road while staying tunable without a recompile. 1.0 since 2026-10-27 (D65): at 2.5 the hero-road
+	 *  Play cost 4.3-5.2 ms a frame against the 1.2 ms budget, and the game-thread cost is the tier-A actors, which scale with this. */
 	UPROPERTY(EditAnywhere, config, Category = "Hts Traffic", meta = (ClampMin = "0.25", ClampMax = "3.0"))
-	float DensityScale = 2.5f;
+	float DensityScale = 1.0f;
 
 	/** Tier-A (real actor, full detail) radius around the player, metres. 500 m is the producer's ask "if the frame cost
 	 *  allows" — not independently measured here; the first real play session's ms/step is the check. */

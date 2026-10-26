@@ -46,7 +46,7 @@ HTS_TEST(Vehicles_DefaultTablesAreSane)
 		HTS_CHECK_MSG(T.Length > 1.0 && T.Length < 20.0 && T.Width > 0.4 && T.Width < 3.0 && T.Height > 0.8 && T.Height < 5.0, T.Name);
 		HTS_CHECK_MSG(T.MaxSpeedKmh >= 10.0 && T.MaxSpeedKmh <= 120.0, T.Name);
 		HTS_CHECK_MSG(T.Acceleration > 0.3 && T.Acceleration < 5.0 && T.ComfortBrake > 1.0 && T.MaxBrake > T.ComfortBrake, T.Name);
-		HTS_CHECK_MSG(T.PowerToWeight > 3.0 && T.PowerToWeight < 120.0 && T.MassKg > 100.0, T.Name);
+		HTS_CHECK_MSG(T.PowerToWeight > 3.0 && T.PowerToWeight < (T.bTwoWheeler ? 500.0 : 120.0) && T.MassKg > 100.0, T.Name); // a sports bike really has 400+ W/kg
 		HTS_CHECK_MSG(T.DayWeight >= 0.0 && T.NightWeight >= 0.0, T.Name);
 		bBus |= T.IsBus();
 		bBike |= T.bTwoWheeler;
@@ -58,6 +58,51 @@ HTS_TEST(Vehicles_DefaultTablesAreSane)
 	// names are unique
 	for (size_t I = 0; I < Types.size(); ++I)
 		for (size_t J = I + 1; J < Types.size(); ++J) HTS_CHECK_MSG(Types[I].Name != Types[J].Name, Types[I].Name);
+}
+
+HTS_TEST(Vehicles_TheTableCarriesTheSourcedNumbers)
+{
+	// Docs/Research/TRAFFIC_VEHICLE_REFERENCE.md (physics session, 2026-10-27): every number here names its source there. The mass is the
+	// vehicle as it drives (kerb plus people or part of the load), power to weight is the rated power over that mass, the top speed is the
+	// MoRTH S.O. 1522(E) (2018) cap for the class on "other roads" where the vehicle could go faster.
+	const std::vector<VehicleType> Types = DefaultVehicleTypes();
+	const auto Named = [&](const char* Name) -> const VehicleType&
+	{
+		for (const VehicleType& T : Types) if (T.Name == Name) return T;
+		static const VehicleType None;
+		return None;
+	};
+	const auto Is = [&](const char* Name, double Mass, double PW, double VMax, const char* Source, double Acc = -1.0)
+	{
+		const VehicleType& T = Named(Name);
+		const std::string Why = std::string(Name) + ": " + Source;
+		HTS_CHECK_MSG(T.MassKg == Mass, Why + " (mass " + Show(T.MassKg) + " wanted " + Show(Mass) + ")");
+		HTS_CHECK_MSG(T.PowerToWeight == PW, Why + " (W/kg " + Show(T.PowerToWeight) + " wanted " + Show(PW) + ")");
+		HTS_CHECK_MSG(T.MaxSpeedKmh == VMax, Why + " (km/h " + Show(T.MaxSpeedKmh) + " wanted " + Show(VMax) + ")");
+		if (Acc > 0.0) HTS_CHECK_MSG(T.Acceleration == Acc, Why + " (m/s2 " + Show(T.Acceleration) + " wanted " + Show(Acc) + ")");
+	};
+	Is("Hatchback", 900, 55, 70, "Alto 800/K10: 732 kg kerb, 35-50 kW (marutisuzuki.com); M1 cap 70");
+	Is("SUV", 1600, 55, 70, "Sonet/Seltos/Sportage kerb 1081-1590 kg plus two people, 85 kW; M1 cap 70 (ours was 75)");
+	Is("People carrier", 1900, 50, 70, "Carens 85 kW 0-100 in 11.6 s (Autocar India), Carnival 2206 kg 142 kW; M1 cap 70");
+	Is("Van", 1200, 40, 60, "Eeco 920-940 kg kerb 52.7-59 kW, Carry 840-920 kg 36 kW: laden 1200 kg");
+	Is("Panel van", 2800, 34, 60, "Transit/Savana/Crafter kerb 2074-2313 kg, GVW 3266-3500, 96-103 kW: part laden; N cap 60");
+	Is("Shared van", 3500, 25, 60, "Force Traveller 3350: GVW 3965 kg, 86 kW, kerb about 2970; M2 cap 60");
+	Is("Mini truck", 1670, 9, 55, "Tata Ace Gold: GVW 1670 kg, 14.9 kW, 60 km/h; 1.5 m/s2 is only possible under 10 km/h", 1.0);
+	Is("Auto-rickshaw", 700, 11, 50, "Bajaj RE: GVW 672-708 kg, 6.2-7.6 kW (bajajauto.com); three-wheeler cap 50", 1.2);
+	Is("Motorbike", 340, 420, 60, "the mesh is a Hayabusa: 265 kg wet plus rider, 145 kW (Cycle World 2008); two-wheeler cap 60");
+	Is("Scooter", 180, 32, 55, "Honda Activa 6G: 106 kg kerb plus rider, 5.77 kW");
+	Is("Medium truck", 10000, 10, 50, "Tata LPT 1613: 101 kW, GVW 16200; 10 t part laden; hill reality 20-40 km/h (The Tribune 2016)");
+	Is("Goods truck", 11000, 10, 50, "AL Ecomet 1615: 110 kW at 11 t part laden (LPT 1618 131 kW); hill reality 20-40 km/h");
+	Is("Army truck", 10500, 10, 45, "ZIL-130: kerb 4300 kg, payload 6000, 110 kW: laden");
+	Is("Hill bus", 13000, 8.5, 60, "AL Viking 160 / Tata LP 1512: 101-118 kW, GVW 16200, part load (bodied unladen weight not found); M3 cap 60");
+	Is("Fuel tanker", 25000, 5.3, 45, "Tata LPT 2518: GVW 25000 kg, 132 kW; a tanker on its way up is full");
+	Is("Road roller", 9600, 10, 12, "HAMM HD 90 VV: 9655 kg, 100 kW, transport speed 0-12 km/h (wirtgen-group.com)");
+	// the legal caps of S.O. 1522(E) hold for the rows without a real model too (Sedan, Tourist car, Hill taxi, Pickup, Lorry, Old bus)
+	for (const VehicleType& T : Types)
+	{
+		const double Cap = T.Category == VehicleCategory::ThreeWheeler ? 50.0 : (T.Category == VehicleCategory::Hatchback || T.Category == VehicleCategory::Suv || T.Category == VehicleCategory::Mpv) ? 70.0 : 60.0;
+		HTS_CHECK_MSG(T.MaxSpeedKmh <= Cap, T.Name + " is capped at " + Show(Cap) + " km/h outside expressways, has " + Show(T.MaxSpeedKmh));
+	}
 }
 
 HTS_TEST(Vehicles_PersonalitiesAreOrdered)
@@ -170,7 +215,7 @@ HTS_TEST(Driver_FreeFlatRoadReachesTheTopSpeedOfItsHabit)
 	DriveSim W(MakeRoad(4000.0, 3.5));
 	Driver& D = W.Add("Sedan", "Normal", 100.0, +1, 0.0);
 	const SpeedTrace T = Trace(W, D, 120.0, 80.0);
-	const double VMax = 75.0 / 3.6;
+	const double VMax = D.Type->MaxSpeedKmh / 3.6;
 	HTS_CHECK_MSG(T.Max <= VMax + 0.05, "top " + Show(T.Max) + " m/s");
 	HTS_CHECK_MSG(T.Min >= 0.9 * VMax * 0.97, "slowest after 80 s " + Show(T.Min) + " m/s");
 	HTS_CHECK_MSG(T.MaxAcc <= 2.4 * 1.05 + 0.01, "hardest acceleration " + Show(T.MaxAcc));
@@ -193,8 +238,9 @@ HTS_TEST(Driver_PersonalitiesDriveAtTheirOwnPace)
 		Rash = Trace(W, D, 150.0, 100.0).Last;
 	}
 	HTS_CHECK_MSG(Rash > Careful + 1.0, "careful " + Show(Careful) + ", rash " + Show(Rash));
-	HTS_CHECK(Careful <= 75.0 / 3.6 * 0.9 + 0.1);
-	HTS_CHECK(Rash >= 75.0 / 3.6 * 1.0 - 0.1);
+	const double VMax = DefaultVehicleTypes()[1].MaxSpeedKmh / 3.6; // the Sedan
+	HTS_CHECK(Careful <= VMax * 0.9 + 0.1);
+	HTS_CHECK(Rash >= VMax * 1.0 - 0.1);
 }
 
 HTS_TEST(Driver_ClimbSpeedFollowsPowerToWeight)
@@ -204,7 +250,7 @@ HTS_TEST(Driver_ClimbSpeedFollowsPowerToWeight)
 	DriveSim W(MakeRoad(5000.0, 3.5, Grade));
 	Driver& Truck = W.Add("Medium truck", "Normal", 100.0, +1, 5.0);
 	const SpeedTrace T = Trace(W, Truck, 200.0, 120.0);
-	const double Cap = 8.0 / (9.81 * (Grade + 0.015));
+	const double Cap = Truck.Type->PowerToWeight / (9.81 * (Grade + 0.015));
 	HTS_CHECK_MSG(T.Max <= Cap + 0.05, "top " + Show(T.Max) + " cap " + Show(Cap));
 	HTS_CHECK_MSG(T.Min >= Cap * 0.93, "slowest " + Show(T.Min) + " cap " + Show(Cap));
 	DriveSim W2(MakeRoad(5000.0, 3.5, Grade));
@@ -354,8 +400,8 @@ HTS_TEST(Driver_FollowsALeadAtItsOwnTimeGap)
 	}
 	const double Gap = (Lead.S - Lead.HalfLen()) - (Fol.S + Fol.HalfLen());
 	HTS_CHECK_MSG(std::fabs(Fol.V - Lead.V) < 0.4, "speeds " + Show(Fol.V) + " / " + Show(Lead.V));
-	// s0 + v T at about 5 m/s: 1.8-2.6 + 5 x 1.4-1.8, a little more by the free-road term
-	HTS_CHECK_MSG(Gap > 8.0 && Gap < 14.0, "gap " + Show(Gap));
+	// s0 + v T at the roller's pace (12 km/h since the sourced table): 1.8-2.6 + v x 1.4-1.8, a little more by the free-road term
+	HTS_CHECK_MSG(Gap > 1.6 + 1.4 * Lead.V && Gap < 2.6 + 1.8 * Lead.V + 3.0, "gap " + Show(Gap) + " at " + Show(Lead.V) + " m/s");
 	HTS_CHECK_MSG(MinGap > 1.0, "closest approach " + Show(MinGap));
 	HTS_CHECK(W.Collisions == 0);
 	HTS_CHECK(Fol.State == DriverState::Follow || Fol.State == DriverState::Cruise);
@@ -500,10 +546,11 @@ HTS_TEST(Driver_DoesNotOvertakeOnANarrowRoadOrWithoutSight)
 		HTS_CHECK_MSG(!bOvertook, "overtook without sight");
 	}
 	{
-		// a heavy vehicle does not race a slow heavy one
-		DriveSim W(MakeRoad(5000.0, 3.6));
-		W.Add("Road roller", "Normal", 400.0, +1, 4.5);
-		Driver& T = W.Add("Goods truck", "Rash", 250.0, +1, 12.0);
+		// a heavy vehicle does not race a slow heavy one uphill (a bus at 9 W/kg climbs 8 % at about 9.7 m/s, the truck at 10 W/kg could do 10.7; the
+		// road roller of the first scene crawls at 12 km/h since the sourced table, under the 3 m/s "slow" line, and a truck may pass that)
+		DriveSim W(MakeRoad(5000.0, 3.6, 0.08));
+		W.Add("Old bus", "Normal", 400.0, +1, 9.0);
+		Driver& T = W.Add("Goods truck", "Rash", 250.0, +1, 10.0);
 		bool bOvertook = false;
 		for (int I = 0; I < 3600; ++I)
 		{
@@ -597,7 +644,8 @@ HTS_TEST(Driver_DoesNotStartASecondLaneOvertakeItCannotFinishBeforeTheLaneEnds)
 	}
 	auto Road = std::make_unique<TestRoad>(std::move(S), PassingPlacesConfig());
 	Road->TheRoad.LanesFwd = 2;
-	Road->TheRoad.EndS = 500.0; // the lead is at 400, a two-lane road this short cannot fit a whole overtake before it ends
+	Road->TheRoad.EndS = 455.0; // the lead is at 400, a two-lane road this short cannot fit a whole overtake before it ends (455 since the roller crawls at 12 km/h: the
+	                            // car catches it near 420 and a pass needs about 45 m from there; the roller itself only stops for the end at 443, after the catch-up)
 	DriveSim W(std::move(Road));
 	W.Add("Road roller", "Normal", 400.0, +1, 4.5);
 	Driver& Rash = W.Add("Hatchback", "Rash", 250.0, +1, 12.0);
@@ -800,7 +848,7 @@ HTS_TEST(Driver_DoesNotBrakeForThePlayerFarAheadAndNotActuallyInTheWay)
 			MinAcc = Min(MinAcc, D.LastA);
 		}
 	}
-	const double VMax = 75.0 / 3.6;
+	const double VMax = D.Type->MaxSpeedKmh / 3.6;
 	HTS_CHECK_MSG(MinV >= 0.9 * VMax * 0.97, "slowed for a player far away and pulling off: slowest " + Show(MinV) + " m/s");
 	HTS_CHECK_MSG(MinAcc >= -0.5, "phantom braking for the distant, moving-off player: " + Show(MinAcc));
 	HTS_CHECK(D.State == DriverState::Cruise);

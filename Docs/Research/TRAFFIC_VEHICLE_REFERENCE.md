@@ -10,6 +10,8 @@ MoRTH notification S.O. 1522(E) (2018), "other roads" column: cars (M1) 70 km/h,
 
 ## 2. The table
 
+Applied 2026-10-27 03:30 by the hill-traffic session (D65): every bold proposal below is in `DefaultVehicleTypes`, and `Tests/Test_Driver.cpp` (`Vehicles_TheTableCarriesTheSourcedNumbers`) pins each row to its source and every row to its legal cap. Not applied: the motorbike split (one Motorbike mesh, a Hayabusa; a commuter row comes with a commuter mesh), the trucks' legal 60 km/h (kept at 50 by the hill reality of section 1), the brakes (section 3: above the legal floors, no Indian test).
+
 | Class (ours) | Ours: mass kg / vmax km/h / acc m/s2 / W/kg | Real reference (tag) | Proposed |
 |---|---|---|---|
 | Hatchback (Alto K10 / Alto 800 / Alto Works meshes) | 900 / 70 / 2.4 / 55 | Alto 800 kerb 732 kg, 35 kW (S); Alto K10 50.4 kW (P, marutisuzuki.com); 0-100 km/h 12.77 s (T, CarDekho); Alto Works 720 kg, 47 kW (S) | keep 900 kg, 55 W/kg, 70 km/h (legal) |
