@@ -15,6 +15,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "World/Core/HtsWorldJson.h"
@@ -187,6 +189,21 @@ FString UHtsUiSubsystem::Digits(const FString& Text) const
 
 // ------------------------------------------------------------------------------------------------ settings
 
+void UHtsUiSubsystem::ApplyLanguageSwitch()
+{
+#if !UE_BUILD_SHIPPING
+	// a recorded run in Hindi without touching the player's file: -HtsLang=hi (or en)
+	FString Code;
+	HtsUi::Lang L = Settings.Language.Language;
+	if (FParse::Value(FCommandLine::Get(), TEXT("HtsLang="), Code) && HtsUi::ParseLang(HtsUiStyle::ToUtf8(Code), L))
+	{
+		LangOfFile = Settings.Language.Language;
+		Settings.Language.Language = L;
+		bLangOverridden = true;
+	}
+#endif
+}
+
 void UHtsUiSubsystem::LoadSettings()
 {
 	FUiSubFileSystem Fs;
@@ -197,12 +214,14 @@ void UHtsUiSubsystem::LoadSettings()
 	{
 		for (const std::string& N : R.Notes) UE_LOG(LogHtsUi, Warning, TEXT("Settings file: %s"), *HtsUiStyle::FromUtf8(N));
 		if (!R.Notes.empty()) bSettingsDirty = true;   // damaged: the defaults are written over it (the damaged copy was kept)
+		ApplyLanguageSwitch();
 		return;
 	}
 	HtsUi::SettingsLoad Loaded = HtsUi::SettingsFromJson(R.Text);
 	for (const std::string& P : Loaded.Problems) UE_LOG(LogHtsUi, Warning, TEXT("Settings: %s"), *HtsUiStyle::FromUtf8(P));
 	Settings = Loaded.Value;
 	if (R.Source != HtsUi::LoadSource::Main) bSettingsDirty = true;
+	ApplyLanguageSwitch();
 }
 
 void UHtsUiSubsystem::SaveSettingsNow()
@@ -210,7 +229,9 @@ void UHtsUiSubsystem::SaveSettingsNow()
 	bSettingsDirty = false;
 	Settings.Controls.Bindings = Bindings.Overrides();
 	FUiSubFileSystem Fs;
-	const HtsUi::SaveResult R = HtsUi::SaveTextSafely(Fs, HtsUiStyle::ToUtf8(UiSubSettingsPath()), HtsUi::SettingsToJson(Settings), 2, HtsUi::SettingsTextIsUsable);
+	HtsUi::Settings ToSave = Settings;
+	if (bLangOverridden) ToSave.Language.Language = LangOfFile;   // the switch is for this run only
+	const HtsUi::SaveResult R = HtsUi::SaveTextSafely(Fs, HtsUiStyle::ToUtf8(UiSubSettingsPath()), HtsUi::SettingsToJson(ToSave), 2, HtsUi::SettingsTextIsUsable);
 	for (const std::string& W : R.Warnings) UE_LOG(LogHtsUi, Warning, TEXT("Settings save: %s"), *HtsUiStyle::FromUtf8(W));
 	if (!R.bOk)
 	{

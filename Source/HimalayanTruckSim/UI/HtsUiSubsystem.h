@@ -141,6 +141,7 @@ private:
 	bool TickFrame(float Dt);
 	void LoadData();
 	void LoadSettings();
+	void ApplyLanguageSwitch();
 	void SaveSettingsNow();
 	void ApplyAllSettings();
 	void ApplyGraphics();
@@ -178,6 +179,8 @@ private:
 	bool bReady = false;
 	bool bFrontEnd = false;
 	bool bSettingsDirty = false;
+	bool bLangOverridden = false;            // -HtsLang=hi on the command line (not shipping): the language of this run, never saved
+	HtsUi::Lang LangOfFile = HtsUi::Lang::En;
 	double SaveAt = 0.0;
 	int32 PendingSettingsTab = -1;
 	TArray<HtsUi::FlowEvent> Queue;
