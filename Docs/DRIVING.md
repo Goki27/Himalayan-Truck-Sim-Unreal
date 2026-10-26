@@ -276,6 +276,14 @@ The producer cannot buy the Fab pack "Magic Sound Effects - Truck Engines" (nor 
 - `highlight_monal_ct680.wav`: the 13 L six, turbo, with the compression brake's bark on the descent.
 - Each has a `_synth_only` twin.
 
+**Recorded Play, 2026-10-27 02:55** (`claude_temp/scripts/audio_round3.sh`, log `claude_temp/audio_play3/log_lines.txt`, three shots):
+- **How it ran:** since the UI front end, the level starts in the main menu, and a recorded run cannot type `hts.Ui.FrontEnd 0`. The round restarts the editor with `-HtsDirectDrive` under the editor lock, plays 100 s, then restarts it normally. A drive-arguments switch was asked of the game-ui session.
+- **Results:**
+  - `voices started: synth engine yes (profile yamz_v8_na: 8 cyl, no turbo, idle 600, governor 2200, top gear 9)`. The governor and gear count are still the old spec's: the audio follows the spec until the physics session retunes the Yak.
+  - The stats line every 10 s: rpm 600-1585, boost 0.00 throughout, the cab view at 38 s (interior 1.00, sample low-pass 2500 Hz), tyres, wind, rattle, 1-6 traffic voices.
+  - The audio component's own game-thread cost was 0.03-0.16 ms a frame (one-frame samples; the high ones are the 10 Hz traffic-gather frames). The pawn's "HtsTruck perf ... audio" line also contains the exhaust-smoke component (0.07-0.19 ms).
+- **Not checked in Play:** the low-range whine (the sim does not report the range to the audio yet: `SetLowRange` waits for the physics side), and the indicator relay (no key event in the stats line; offline tested).
+
 **Tests** (`Tests/VehicleCore/Test_AudLogic.cpp`, `Test_AudSynth.cpp`, `Test_AudTraffic.cpp`, `Test_AudBreak.cpp`, `Test_AudData.cpp`, `Test_AudOffline.cpp` (the offline sample voice and the highlight), `Test_AudProfiles.cpp` (the profiles as data, the V8, the transfer box, the Yak highlight), `Test_AudAllVehicles.cpp` (every vehicle, the traffic voices, the relay, the parade), analysis helpers `AudAnalysis.h`; private runner `claude_temp\scripts\aud_test.bat`, also part of `run_tests.bat`): 81 tests, about 7,700 checks, all green, also under the address sanitizer (`set HTS_ASAN=1`: no finding). Every rule was red first. What they prove:
 - all vehicles (2026-10-27):
   - every one of the 34 catalogue entries has a profile that fits its role: two- and three-wheelers are singles without air, cars and vans have no air, buses and trucks do, and cars pass quieter than lorries;
