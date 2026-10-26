@@ -13,7 +13,11 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Components/AudioComponent.h"
+#include "HtsTrafficLampsComponent.h"
 #include "HtsTrafficPaint.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "HtsTrafficShellComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
@@ -309,6 +313,7 @@ void UHtsTrafficSubsystem::StepSimulation(double Dt)
 	LastStepMs_ = (FPlatformTime::Seconds() - Start) * 1000.0;
 	SyncTierAActors(static_cast<float>(Dt));
 	UpdateBodies(static_cast<float>(Dt));
+	UpdateSignals(static_cast<float>(Dt));
 	SyncMidFarInstances();
 }
 
@@ -491,6 +496,10 @@ void UHtsTrafficSubsystem::PrefillAwayFromObserver(double InnerRingM)
 void UHtsTrafficSubsystem::ClearVehicles()
 {
 	DestroyWrecks();
+	for (FHtsHornPlay& P : HornPlays) if (UAudioComponent* V = P.Voice.Get()) V->Stop();
+	HornPlays.Empty();
+	FlashUntil.Empty();
+	Lamps.Empty();
 	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors)
 		if (AHtsTrafficVehicleActor* Actor = Pair.Value.Get()) Actor->Destroy();
 	TierAActors.Empty();
@@ -942,4 +951,96 @@ void UHtsTrafficSubsystem::RunTestHooks(float Dt)
 			Gap, Shell && Shell->IsSolid() ? 1 : 0, S.Id == TargetId ? TEXT(" (camera)") : TEXT("")));
 	}
 #endif
+}
+
+// ---- horns and lamps --------------------------------------------------------------------------------------------------------------
+
+AActor* UHtsTrafficSubsystem::TierAActorOf(int32 VehicleId) const
+{
+	if (const TObjectPtr<AHtsTrafficPartVehicleActor>* P = TierAPartActors.Find(VehicleId)) return P->Get();
+	if (const TObjectPtr<AHtsTrafficVehicleActor>* K = TierAActors.Find(VehicleId)) return K->Get();
+	return nullptr;
+}
+
+int32 UHtsTrafficSubsystem::VehicleIdOf(const AActor* Actor) const
+{
+	if (!Actor) return INDEX_NONE;
+	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors) if (Pair.Value.Get() == Actor) return Pair.Key;
+	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) if (Pair.Value.Get() == Actor) return Pair.Key;
+	return INDEX_NONE;
+}
+
+void UHtsTrafficSubsystem::QueueSignal(DriverEvent::Kind Kind, int32 VehicleId)
+{
+	AActor* A = TierAActorOf(VehicleId);
+	if (!A) return; // mid and far vehicles signal to nobody
+	const FVector Ear = bHasPlayerBody ? PlayerCentreCm : FVector(ObserverPos.X * 100.0, ObserverPos.Y * 100.0, A->GetActorLocation().Z);
+	if (FVector::Dist(A->GetActorLocation(), Ear) > SignalRadiusM * 100.0) return;
+	const SignalShape Shape = ShapeOf(Kind);
+	if (Shape.LampSeconds > 0.0) FlashUntil.Add(VehicleId, SignalClock + Shape.LampSeconds);
+	if (Shape.Taps <= 0 || HornPlays.Num() >= MaxHornVoices) return; // a crowd of horns is a few horns
+	for (const FHtsHornPlay& P : HornPlays) if (P.VehicleId == VehicleId) return; // one horn per vehicle at a time
+	FHtsHornPlay P;
+	P.VehicleId = VehicleId;
+	P.Kind = Kind;
+	P.Start = SignalClock;
+	HornPlays.Add(P);
+}
+
+void UHtsTrafficSubsystem::UpdateSignals(float Dt)
+{
+	if (!World.IsValid()) return;
+	SignalClock += Dt;
+	for (const DriverEvent& E : World->Events) QueueSignal(E.What, E.AgentId); // the core keeps the last step's events only
+
+	// the horn taps
+	for (int32 I = HornPlays.Num() - 1; I >= 0; --I)
+	{
+		FHtsHornPlay& P = HornPlays[I];
+		AActor* A = TierAActorOf(P.VehicleId);
+		const SignalShape Shape = ShapeOf(P.Kind);
+		const double At = SignalClock - P.Start;
+		UAudioComponent* Voice = P.Voice.Get();
+		const bool bOn = A != nullptr && HornOn(Shape, At);
+		if (!bOn && Voice) { Voice->Stop(); P.Voice.Reset(); }
+		if (!A || At > SignalLength(Shape)) { HornPlays.RemoveAt(I); continue; }
+		const int32 Tap = static_cast<int32>(At / (Shape.TapSeconds + Shape.GapSeconds));
+		if (!bOn || P.TapsStarted > Tap) continue;
+		++P.TapsStarted;
+		++HornTapsStarted_;
+		const WorldVehicle* V = World->Find(P.VehicleId);
+		const HornClass Class = HornClassOf(V && V->Brain.Type ? V->Brain.Type->Category : VehicleCategory::Hatchback);
+		const FVector At3 = A->GetActorLocation() + FVector(0.0, 0.0, 80.0);
+		if (OnHornTap.IsBound()) { OnHornTap.Broadcast(P.VehicleId, At3, Class, static_cast<float>(Shape.TapSeconds)); continue; }
+		const TSoftObjectPtr<USoundBase>& Ref = Class == HornClass::Bike ? HornBike : Class == HornClass::Small ? HornSmall : Class == HornClass::Bus ? HornBus : Class == HornClass::Truck ? HornTruck : HornCar;
+		if (USoundBase* Sound = Ref.LoadSynchronous())
+			P.Voice = UGameplayStatics::SpawnSoundAtLocation(this, Sound, At3); // null without an audio device (a headless run): counted all the same
+	}
+
+	// the lamps of the near vehicles: a flash, the indicators
+	for (auto It = FlashUntil.CreateIterator(); It; ++It) if (It.Value() < SignalClock - 1.0) It.RemoveCurrent();
+	const FVector Ear = bHasPlayerBody ? PlayerCentreCm : FVector(ObserverPos.X * 100.0, ObserverPos.Y * 100.0, 0.0);
+	const auto Drive = [&](int32 Id, AActor* A, UHtsTrafficShellComponent* Shell)
+	{
+		if (!A || !Shell) return;
+		TWeakObjectPtr<UHtsTrafficLampsComponent>* Known = Lamps.Find(Id);
+		UHtsTrafficLampsComponent* L = Known ? Known->Get() : nullptr;
+		const bool bNear = FVector::Dist2D(A->GetActorLocation(), Ear) <= SignalRadiusM * 100.0;
+		const WorldVehicle* V = World->Find(Id);
+		const bool bFlash = bNear && FlashUntil.FindRef(Id) > SignalClock;
+		const int32 Side = bNear && V ? V->Brain.Indicator : 0;
+		if (!L && !bFlash && Side == 0) return; // most vehicles never get a lamp component
+		if (!L)
+		{
+			L = NewObject<UHtsTrafficLampsComponent>(A, NAME_None, RF_Transient);
+			L->SetupAttachment(Shell);
+			L->RegisterComponent();
+			L->FitTo(Shell->GetUnscaledBoxExtent());
+			Lamps.Add(Id, L);
+		}
+		L->SetState(bFlash, Side, IndicatorLampOn(SignalClock + 0.37 * (Id % 7))); // vehicles do not all blink in step
+	};
+	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors) if (Pair.Value) Drive(Pair.Key, Pair.Value.Get(), Pair.Value->Shell);
+	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) if (Pair.Value) Drive(Pair.Key, Pair.Value.Get(), Pair.Value->Shell);
+	for (auto It = Lamps.CreateIterator(); It; ++It) if (!It.Value().IsValid()) It.RemoveCurrent(); // its actor went
 }

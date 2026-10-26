@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "HtsContact.h"
+#include "HtsTrafficLampsComponent.h"
 #include "HtsTrafficMidFarActor.h"
 #include "HtsTrafficPaint.h"
 #include "HtsTrafficPartVehicleActor.h"
@@ -872,6 +873,78 @@ bool FHtsTrafficCatalogueMixTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("the catalogue marks the road roller traffic_role \"truck\": it is drawn as a rare truck (at truck speed) and the core's road roller has no model; it should say \"roller\""));
 	TestFalse(TEXT("the sport bike is never drawn"), Seen.Contains(TEXT("traffic_bike_sport_a")));
 	AddInfo(FString::Printf(TEXT("%d distinct models drawn for 8 categories x 400 vehicles"), Seen.Num()));
+	Sys->ClearVehicles();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficSignalsTest, "Hts.Traffic.HornsAndLampsReachTheActors", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficSignalsTest::RunTest(const FString& Parameters)
+{
+	// the core's horns and flashes (TrafficWorld::Events) and indicators (Driver::Indicator) were never read by the engine layer
+	// (2026-10-26, the hill-traffic session): no AI horn was heard, no lamp blinked
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	TArray<AHtsTrafficPartVehicleActor*> Cars;
+	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It; ++It) Cars.Add(*It);
+	if (!TestTrue(TEXT("tier-A cars to signal with"), Cars.Num() >= 2)) { Sys->ClearVehicles(); return false; }
+	AHtsTrafficPartVehicleActor* Car = Cars[0];
+	const int32 Id = Sys->VehicleIdOf(Car);
+	TestTrue(TEXT("the actor knows its vehicle"), Id != INDEX_NONE);
+	Sys->SetObserverPos(FVector2D(Car->GetActorLocation().X * 0.01, Car->GetActorLocation().Y * 0.01)); // stand next to it
+	Sys->SetPaused(false);
+
+	int32 Before = Sys->HornTapsStarted();
+	Sys->QueueSignal(Hts::DriverEvent::Kind::Honk, Id);
+	for (int32 I = 0; I < 10; ++I) Sys->StepSimulation(0.05);
+	TestTrue(TEXT("a honk is a horn tap"), Sys->HornTapsStarted() >= Before + 1);
+	Before = Sys->HornTapsStarted();
+	Sys->QueueSignal(Hts::DriverEvent::Kind::DoubleHonk, Id);
+	for (int32 I = 0; I < 12; ++I) Sys->StepSimulation(0.05);
+	TestTrue(TEXT("a double honk is two taps"), Sys->HornTapsStarted() >= Before + 2);
+
+	Sys->QueueSignal(Hts::DriverEvent::Kind::Flash, Id);
+	Sys->StepSimulation(0.05);
+	UHtsTrafficLampsComponent* L = Sys->LampsOf(Id);
+	TestTrue(TEXT("a flash lights the headlights"), L != nullptr && L->HeadlightsOn());
+	for (int32 I = 0; I < 12; ++I) Sys->StepSimulation(0.05);
+	TestTrue(TEXT("and they go off again"), L != nullptr && !L->HeadlightsOn());
+
+	// break: a vehicle out of earshot signals to nobody; a crowd of horns is a few horns
+	AHtsTrafficPartVehicleActor* Far = nullptr;
+	for (AHtsTrafficPartVehicleActor* C : Cars) if (FVector::Dist2D(C->GetActorLocation(), Car->GetActorLocation()) > 20000.0) { Far = C; break; }
+	if (Far)
+	{
+		Before = Sys->HornTapsStarted();
+		Sys->QueueSignal(Hts::DriverEvent::Kind::Honk, Sys->VehicleIdOf(Far));
+		Sys->StepSimulation(0.05);
+		TestTrue(TEXT("a vehicle 200 m away does not honk for the player"), Sys->HornTapsStarted() <= Before + 1); // +1: a near car may honk by itself this step
+	}
+	Before = Sys->HornTapsStarted();
+	for (AHtsTrafficPartVehicleActor* C : Cars) Sys->QueueSignal(Hts::DriverEvent::Kind::Honk, Sys->VehicleIdOf(C));
+	Sys->QueueSignal(Hts::DriverEvent::Kind::Honk, 99999999); // an id nobody has
+	Sys->StepSimulation(0.05);
+	TestTrue(FString::Printf(TEXT("at most %d horns at once (%d taps)"), Sys->MaxHornVoices, Sys->HornTapsStarted() - Before), Sys->HornTapsStarted() - Before <= Sys->MaxHornVoices);
+
+	// the lamps themselves
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	AActor* Holder = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(GHtsTestSky), Params);
+	UHtsTrafficLampsComponent* Test = NewObject<UHtsTrafficLampsComponent>(Holder);
+	Holder->SetRootComponent(Test);
+	Test->RegisterComponent();
+	Test->FitTo(FVector(200.0, 85.0, 75.0));
+	Test->SetState(false, -1, true);
+	TestEqual(TEXT("the left indicator lights the left lamps"), Test->LitIndicator(), -1);
+	Test->SetState(false, -1, false);
+	TestEqual(TEXT("and blinks off"), Test->LitIndicator(), 0);
+	Test->SetState(true, 1, true);
+	TestTrue(TEXT("a flash and the right indicator at once"), Test->HeadlightsOn() && Test->LitIndicator() == 1);
+	Test->SetState(false, 0, true);
+	TestTrue(TEXT("no indicator: no indicator lamp, whatever the blink"), !Test->HeadlightsOn() && Test->LitIndicator() == 0);
+	Holder->Destroy();
 	Sys->ClearVehicles();
 	return true;
 }

@@ -11,6 +11,7 @@
 #include "UObject/ObjectKey.h"
 #include "HtsContact.h"
 #include "HtsModelPicker.h"
+#include "HtsSignals.h"
 #include "HtsRoadLocator.h"
 #include "HtsWorld.h"
 #include "HtsSpawn.h"
@@ -26,6 +27,13 @@ class UHtsTrafficShellComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UAudioComponent;
+class UHtsTrafficLampsComponent;
+class USoundBase;
+
+/** A traffic horn tap: the vehicle, where it is (world cm), its horn class, how long the tap lasts (s). Bound by the engine-audio session to
+ *  play it its own way; while nothing is bound the subsystem plays the project's Horn_* sounds itself. */
+DECLARE_MULTICAST_DELEGATE_FourParams(FHtsTrafficHornTap, int32, const FVector&, Hts::HornClass, float);
 
 /** Where one simulated vehicle's mid/far body lives: which category's instanced component, and its slot in it. RemoveInstance
  *  swaps the last slot into a removed one, so the owning map entry for whichever vehicle held that last slot must be repointed. */
@@ -185,6 +193,24 @@ public:
 
 	Hts::ContactRule ContactRule;
 
+	/** The AI's horns and lamps (Hts::DriverEvent, Driver::Indicator; the hill-traffic session's horn and light language): read once per step.
+	 *  A honk is a horn tap, a double honk two, a flash the headlights for a moment, an indicator blinks; only within SignalRadiusM of the
+	 *  player (or the observer), at most MaxHornVoices at once, nothing for mid or far vehicles. */
+	FHtsTrafficHornTap OnHornTap;
+	void QueueSignal(Hts::DriverEvent::Kind Kind, int32 VehicleId);
+	int32 HornTapsStarted() const { return HornTapsStarted_; }
+	UHtsTrafficLampsComponent* LampsOf(int32 VehicleId) const { const TWeakObjectPtr<UHtsTrafficLampsComponent>* L = Lamps.Find(VehicleId); return L ? L->Get() : nullptr; }
+	/** The simulated vehicle a tier-A actor stands for, INDEX_NONE for any other actor. */
+	int32 VehicleIdOf(const AActor* Actor) const;
+	float SignalRadiusM = 150.0f;
+	int32 MaxHornVoices = 4;
+
+	UPROPERTY(EditAnywhere, Category = "Hts Traffic") TSoftObjectPtr<USoundBase> HornCar = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/HimalayanTruckSim/Audio/Horn_Car.Horn_Car")));
+	UPROPERTY(EditAnywhere, Category = "Hts Traffic") TSoftObjectPtr<USoundBase> HornBike = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/HimalayanTruckSim/Audio/Horn_Bike.Horn_Bike")));
+	UPROPERTY(EditAnywhere, Category = "Hts Traffic") TSoftObjectPtr<USoundBase> HornSmall = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/HimalayanTruckSim/Audio/Horn_Small.Horn_Small")));
+	UPROPERTY(EditAnywhere, Category = "Hts Traffic") TSoftObjectPtr<USoundBase> HornBus = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/HimalayanTruckSim/Audio/Horn_Bus.Horn_Bus")));
+	UPROPERTY(EditAnywhere, Category = "Hts Traffic") TSoftObjectPtr<USoundBase> HornTruck = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/HimalayanTruckSim/Audio/Horn_Truck.Horn_Truck")));
+
 private:
 	void UpdatePlayerBody();
 	/** Switches every tier-A shell between ghost and solid (Hts::UpdateSolid), hands hard-hit vehicles over to physics, ages the wrecks and
@@ -193,6 +219,21 @@ private:
 	void HandOverToPhysics(int32 VehicleId, AActor* Actor, UHtsTrafficShellComponent* Shell);
 	void DestroyWrecks();
 	void LogCost(float Dt);
+	void UpdateSignals(float Dt);
+	AActor* TierAActorOf(int32 VehicleId) const;
+	struct FHtsHornPlay
+	{
+		int32 VehicleId = INDEX_NONE;
+		Hts::DriverEvent::Kind Kind = Hts::DriverEvent::Kind::Honk;
+		double Start = 0.0;
+		int32 TapsStarted = 0;
+		TWeakObjectPtr<UAudioComponent> Voice;
+	};
+	TArray<FHtsHornPlay> HornPlays;
+	TMap<int32, double> FlashUntil;
+	TMap<int32, TWeakObjectPtr<UHtsTrafficLampsComponent>> Lamps;
+	double SignalClock = 0.0;
+	int32 HornTapsStarted_ = 0;
 
 	// test hooks (not in a shipping build): Data/Generated/traffic_test_args.json puts chosen vehicles next to the player and points a
 	// close camera at one (the tyre and paint checks on screen), with a log. Absent file = nothing happens.
