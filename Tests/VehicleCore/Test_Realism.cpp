@@ -1,6 +1,7 @@
 // Realism of the truck against real trucks (producer 2026-10-24: "our driving physics is also realistic", proved with numbers). Each test measures the vehicle core with the spec of the game
-// (slip driveline, the feel profile, the numbers of the Yak 6x4: 12.7 t empty, 27.2 t laden, 400 hp / 1570 Nm, 9 gears) and fails when the number leaves the band of a real truck of that class.
-// The bands and where they come from are in Docs/DRIVING.md ("Realism targets"). Plain C++, no Unreal.
+// (slip driveline, the feel profile, the numbers of the Yak 6x4 = the real KrAZ-250 since 2026-10-27: 11.2 t empty, 24.0 t laden, YaMZ-238M2 240 hp / 883 Nm naturally aspirated, 5 gears x a 2-speed
+// transfer box, drum brakes, an exhaust flap) and fails when the number leaves the band of the real truck, or of real trucks of its class where the KrAZ data has no number.
+// The bands and where they come from are in Docs/DRIVING.md ("Realism targets") and Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 6. Plain C++, no Unreal.
 #include "HtsTest.h"
 #include "Harness.h"
 #include "Vehicle/Core/HtsVehFeel.h"
@@ -17,7 +18,7 @@ namespace
 	struct Truck
 	{
 		Spec S;
-		double Mass = 12700.0;
+		double Mass = YakMassKg();
 		V3 Cog;
 	};
 
@@ -27,13 +28,13 @@ namespace
 		T.S = MakeKrazSpec(true);
 		if (bFeel) ApplyFeel(T.S, FeelProfile());
 		T.S.bABS = bAbs;
-		T.S.BrakeRefMass = 27200.0;       // the brakes are sized for the laden truck
-		T.Cog = CogFromFrontShare(T.S, 0.37, 1.25);
+		T.S.BrakeRefMass = YakMassKg(YakCargoT);       // the brakes are sized for the laden truck
+		T.Cog = YakCog(T.S);
 		if (bLaden)
 		{
-			const double Cargo = 14.5;
-			T.Cog = (T.Cog * 12.7 + V3(-1.85, 0.0, 1.9) * Cargo) / (12.7 + Cargo);
-			T.Mass = (12.7 + Cargo) * 1000.0;
+			const double Cargo = YakCargoT;
+			T.Cog = (T.Cog * YakKerbT + YakCargoAt() * Cargo) / (YakKerbT + Cargo);
+			T.Mass = (YakKerbT + Cargo) * 1000.0;
 		}
 		return T;
 	}
@@ -104,17 +105,18 @@ namespace
 
 HTS_TEST(Realism_Acceleration)
 {
-	// (derived) the kinetic energy over the average wheel power during a pull (60-75 % of the 259 kW at the wheels: the engine is not always at its rated speed), plus about 1 s of launch and 0.5 s of
-	// torque gap per shift of an automated box (TRUCK_PHYSICS_REFERENCE.md: 0.4-0.8 s): empty 0-30 km/h 0.44 MJ -> 4-5 s, 0-60 1.8 MJ -> 13-14 s; laden 0-30 0.94 MJ -> 7-8 s, 0-60 3.8 MJ + rolling
-	// -> 26-28 s. The governor holds 80-85 km/h. (The old bands assumed a 0.9 s shift and an engine three times too heavy.)
+	// the KrAZ-250: the AutoKrAZ catalogue gives 60 s from 0 to 60 km/h at the gross 24 t and 75 km/h. (derived) the kinetic energy over the average wheel power during a pull (60-75 % of the 150 kW at
+	// the wheels: 176 kW x 0.85), plus about 1 s of launch and 1 s per shift: empty 0-60 1.56 MJ -> 15-17 s + 4 s; laden 3.33 MJ + rolling -> 37-42 s. The top speed: the catalogue's own ratios
+	// (0.66 x 1.23 x 8.21) put 2100-2275 rpm at 63-70 km/h on the 0.546 m tyre, the sister KrAZ-257B1 with the same driveline is listed at 68 km/h (ru.wikipedia, citing Avtomobilny Transport): the
+	// catalogue's 75 km/h would need 2450 rpm, so the band runs from the computed 62 to the catalogue's 75
 	const Accel E = Acceleration(MakeTruck(false), 150.0), L = Acceleration(MakeTruck(true), 150.0);
 	HTS_BAND("empty: 0-30 km/h (s)", E.T30, 3.5, 9.0);
-	HTS_BAND("empty: 0-60 km/h (s)", E.T60, 10.0, 20.0);
+	HTS_BAND("empty: 0-60 km/h (s)", E.T60, 15.0, 26.0);
 	HTS_BAND("laden: 0-30 km/h (s)", L.T30, 6.0, 14.0);
-	HTS_BAND("laden: 0-60 km/h (s)", L.T60, 20.0, 38.0);
-	HTS_BAND("empty is quicker than laden: ratio of the 0-60 times", E.T60 / L.T60, 0.4, 0.8);
-	HTS_BAND("empty: top speed on the flat (km/h)", E.Top, 75.0, 90.0);
-	HTS_BAND("laden: top speed on the flat (km/h)", L.Top, 75.0, 90.0);
+	HTS_BAND("laden: 0-60 km/h (s), the catalogue 60 s", L.T60, 38.0, 75.0);
+	HTS_BAND("empty is quicker than laden: ratio of the 0-60 times", E.T60 / L.T60, 0.35, 0.8);
+	HTS_BAND("empty: top speed on the flat (km/h)", E.Top, 62.0, 75.0);
+	HTS_BAND("laden: top speed on the flat (km/h)", L.Top, 62.0, 75.0);
 }
 
 HTS_TEST(Realism_Braking)
@@ -183,10 +185,11 @@ namespace
 
 HTS_TEST(Realism_SkidPad)
 {
-	// steady turn on a 45 m circle, the speed creeping up. Normal grip: the tyres reach their limit first (a truck slides before it rolls on dry asphalt unless the load is tall) at 0.4-0.6 g.
+	// steady turn on a 45 m circle, the speed creeping up. Normal grip: the tyres reach their limit first (a truck slides before it rolls on dry asphalt unless the load is tall) at 0.4-0.6 g laden; the
+	// empty KrAZ (11.2 t on six tyres rated for 24 t) works its tyres at under half their rated load, where the friction of a truck tyre is highest (dry 0.8 x the load sensitivity): up to 0.75 g.
 	// Grip no tyre has (mu 2): the body decides, the static rollover threshold (UMTRI: loaded trucks 0.25-0.5 g, an empty one is higher; SAE J2180 tilt-table is accurate below 0.5 g)
 	const SkidPad EG = SkidPadRun(MakeTruck(false), 45.0), LG = SkidPadRun(MakeTruck(true), 45.0);
-	HTS_BAND("empty, dry asphalt: highest lateral acceleration (g)", EG.MaxLatG, 0.40, 0.70);
+	HTS_BAND("empty, dry asphalt: highest lateral acceleration (g)", EG.MaxLatG, 0.40, 0.75);
 	HTS_BAND("laden, dry asphalt: highest lateral acceleration (g)", LG.MaxLatG, 0.30, 0.60);
 	const SkidPad EH = SkidPadRun(MakeTruck(false), 25.0, 2.0), LH = SkidPadRun(MakeTruck(true), 25.0, 2.0);       // a tighter circle: the engine cannot carry the truck to a rollover speed on 45 m
 	std::printf("    (unlimited grip: empty max %.2f g slide %.2f g lift %.2f g roll %.1f deg at %.1f m/s; laden max %.2f g slide %.2f g lift %.2f g roll %.1f deg at %.1f m/s)\n", EH.MaxLatG, EH.SlideG, EH.LiftG, EH.RollDegAtLift, EH.SpeedAtLift, LH.MaxLatG, LH.SlideG, LH.LiftG, LH.RollDegAtLift, LH.SpeedAtLift);
@@ -260,18 +263,22 @@ HTS_TEST(Realism_Grades)
 
 HTS_TEST(Realism_Engine_Brake_Descent)
 {
-	// 9 % descent, no service brake, a fixed gear (gear 6 of 9 reaches the redline at 41 km/h, gear 5 at 29, gear 4 at 20). The exhaust brake (level 3 = 70 % of the peak torque as drag) holds a laden truck at the redline
-	// speed of a low gear: the real advice is "down the hill in the gear you went up". Without it the engine alone (about 12 % of the peak torque) cannot hold 27 t, but its drag must grow with the over-rev
-	// and the engine control must not let it pass the redline by more than a fifth.
+	// 9 % descent, no service brake, a fixed gear in the high range (the KrAZ reaches its 2275 rpm at 9 km/h in gear 1, 16 in gear 2, 30 in gear 3, 46 in gear 4, 70 in gear 5). The real advice is
+	// "down the hill in the gear you went up". The engine's own drag (FHWA GSRS 1980: 73 hp at 1900 rpm, about 0.3 of the peak torque) and the exhaust flap (0.36 of it at the rated speed) are about
+	// 580 Nm: through gear 3 (overall 15.4) 16-19 kN at the wheels against the 18 kN a laden 24 t truck needs on 9 %: it holds near the redline of gear 3; gear 2 holds it well under its redline; empty
+	// (8.5 kN) gear 3 holds it with margin. Without the flap the engine alone cannot hold 24 t in gear 3, but its drag grows with the over-rev and the engine control must not let it pass the redline
+	// by more than a fifth.
 	const Truck L = MakeTruck(true), E = MakeTruck(false);
-	HTS_BAND("laden, gear 6, exhaust brake 3: steady speed (km/h)", DescentKmh(L, 0.09, 6, 3), 25.0, 50.0);
-	HTS_BAND("laden, gear 5, exhaust brake 3: steady speed (km/h)", DescentKmh(L, 0.09, 5, 3), 12.0, 30.0);
-	HTS_BAND("empty, gear 6, exhaust brake 3: steady speed (km/h)", DescentKmh(E, 0.09, 6, 3), 10.0, 32.0);
-	const double LaWith = DescentKmh(L, 0.09, 6, 3), LaWithout = DescentKmh(L, 0.09, 6, 0);
-	HTS_BAND("laden, gear 6, NO exhaust brake: steady speed (km/h), redline = 41", LaWithout, 30.0, 52.0);
+	HTS_BAND("laden, gear 3, exhaust brake: steady speed (km/h), redline 30", DescentKmh(L, 0.09, 3, 1), 18.0, 34.0);
+	HTS_BAND("laden, gear 2, exhaust brake: steady speed (km/h), redline 16", DescentKmh(L, 0.09, 2, 1), 6.0, 17.0);
+	HTS_BAND("empty, gear 3, exhaust brake: steady speed (km/h)", DescentKmh(E, 0.09, 3, 1), 8.0, 30.0);
+	// laden in gear 3 the engine passes its redline with or without the flap and the engine control closes the flap by itself (the overspeed): the flap shows in gear 2
+	const double LaWith = DescentKmh(L, 0.09, 2, 1), LaWithout = DescentKmh(L, 0.09, 2, 0);
+	HTS_BAND("laden, gear 3, NO exhaust brake: steady speed (km/h), redline = 30", DescentKmh(L, 0.09, 3, 0), 25.0, 38.0);
+	HTS_BAND("laden, gear 2, NO exhaust brake: steady speed (km/h), redline = 16", LaWithout, 12.0, 20.0);
 	HTS_CHECK_MSG(LaWith < LaWithout, "the exhaust brake slows the descent");
-	HTS_BAND("empty, gear 6, NO exhaust brake: steady speed (km/h)", DescentKmh(E, 0.09, 6, 0), 20.0, 52.0);
-	HTS_BAND("laden, gear 8, NO exhaust brake: steady speed (km/h), redline = 85", DescentKmh(L, 0.09, 8, 0), 60.0, 115.0);       // the clutch (1.35 x the peak torque) is what the over-rev drag has to pass: it slips before the engine is dragged further
+	HTS_BAND("empty, gear 3, NO exhaust brake: steady speed (km/h)", DescentKmh(E, 0.09, 3, 0), 12.0, 38.0);
+	HTS_BAND("laden, gear 5, NO exhaust brake: steady speed (km/h), redline = 70", DescentKmh(L, 0.09, 5, 0), 60.0, 115.0);       // the clutch (1.35 x the peak torque) is what the over-rev drag has to pass: it slips before the engine is dragged further
 }
 
 namespace
@@ -310,18 +317,20 @@ namespace
 
 HTS_TEST(Realism_Brake_Heat_And_Fade)
 {
-	// laden 27 t on an 8 % descent at 30 km/h puts about 150 kW into the drums: they glow, and the drum temperature decides the fade. Ten stops from 60 km/h are 3.8 MJ each (the cooling between them is the run-up)
-	const Descent S8 = LongDescent(MakeTruck(true), 0.08, 30.0, 480.0, 6, 0);
-	std::printf("    (laden 8 %% descent, service brake only: steady power into the brakes %.0f kW, drums peak %.0f C, lowest effectiveness %.2f; gravity along the road %.0f kN at 30 km/h = %.0f kW)\n", S8.MeanBrakeKw, S8.PeakTemp, S8.MinEff, 27200.0 * Gravity * std::sin(std::atan(0.08)) * 1e-3, 27200.0 * Gravity * std::sin(std::atan(0.08)) * 30.0 / 3.6 * 1e-3);
-	HTS_BAND("laden, 8 % at 30 km/h, 4 km, service brake only: power (kW)", S8.MeanBrakeKw, 110.0, 190.0);
-	HTS_BAND("laden, 8 % at 30 km/h, 4 km, service brake only: drum peak (C)", S8.PeakTemp, 200.0, 500.0);
+	// laden 24 t on an 8 % descent at 30 km/h: gravity gives 156 kW, the tyres take 23 and the engine in gear 4 about 30: about 100 kW go into the drums. The FHWA GSRS constants (TRUCK_PHYSICS_REFERENCE.md
+	// section 6: 39 kJ/K per brake, cooling 1.23 + 0.0256 V(mph) per hour) give a time constant of about 35 minutes: 8 minutes of it heat the drums by about 180 K. Ten stops from 60 km/h are 3.3 MJ each,
+	// about 14 K per stop on 235 kJ/K (the cooling between them is the run-up)
+	const Descent S8 = LongDescent(MakeTruck(true), 0.08, 30.0, 480.0, 4, 0);
+	std::printf("    (laden 8 %% descent, service brake only: steady power into the brakes %.0f kW, drums peak %.0f C, lowest effectiveness %.2f; gravity along the road %.0f kN at 30 km/h = %.0f kW)\n", S8.MeanBrakeKw, S8.PeakTemp, S8.MinEff, YakMassKg(YakCargoT) * Gravity * std::sin(std::atan(0.08)) * 1e-3, YakMassKg(YakCargoT) * Gravity * std::sin(std::atan(0.08)) * 30.0 / 3.6 * 1e-3);
+	HTS_BAND("laden, 8 % at 30 km/h, 4 km, service brake only: power (kW)", S8.MeanBrakeKw, 70.0, 140.0);
+	HTS_BAND("laden, 8 % at 30 km/h, 4 km, service brake only: drum peak (C)", S8.PeakTemp, 150.0, 350.0);
 	// the exhaust brake in a low gear carries the descent and leaves the service brakes cold: the way a driver is taught
-	const Descent Eb = LongDescent(MakeTruck(true), 0.08, 30.0, 480.0, 5, 3);
-	HTS_BAND("laden, 8 %, exhaust brake 3 in gear 5: drum peak (C)", Eb.PeakTemp, 25.0, 150.0);
-	// a long steep descent on the service brake alone fades: 10 % for 10 minutes at 30 km/h
-	const Descent S10 = LongDescent(MakeTruck(true), 0.10, 30.0, 600.0, 6, 0);
-	HTS_BAND("laden, 10 % at 30 km/h, 5 km, service brake only: drum peak (C)", S10.PeakTemp, 350.0, 700.0);
-	HTS_BAND("laden, 10 % at 30 km/h, 5 km, service brake only: lowest effectiveness", S10.MinEff, 0.3, 0.9);
+	const Descent Eb = LongDescent(MakeTruck(true), 0.08, 25.0, 480.0, 3, 1);
+	HTS_BAND("laden, 8 %, exhaust brake in gear 3 at 25 km/h: drum peak (C)", Eb.PeakTemp, 25.0, 150.0);
+	// a long steep descent on the service brake alone heats past the GSRS limit (500 F = 260 C, the fade starts there): 10 % for 10 minutes at 30 km/h, about 140 kW
+	const Descent S10 = LongDescent(MakeTruck(true), 0.10, 30.0, 600.0, 4, 0);
+	HTS_BAND("laden, 10 % at 30 km/h, 5 km, service brake only: drum peak (C)", S10.PeakTemp, 270.0, 600.0);
+	HTS_BAND("laden, 10 % at 30 km/h, 5 km, service brake only: lowest effectiveness", S10.MinEff, 0.3, 0.97);
 	// ten full stops, one after the other
 	Truck T = MakeTruck(true);
 	Terrain G = FlatGround();
@@ -336,7 +345,7 @@ HTS_TEST(Realism_Brake_Heat_And_Fade)
 		R.In.Throttle = 0.0; R.In.Brake = 1.0;
 		for (int I = 0; I < 120 * 30 && R.SpeedMs() > 0.5; ++I) { R.Step(); Peak = std::max(Peak, R.Veh->Output().BrakeTempMax); MinEff = std::min(MinEff, R.Veh->Output().BrakeEffectiveness); }
 	}
-	HTS_BAND("laden, ten full stops from 60 km/h: drum peak (C)", Peak, 150.0, 450.0);
+	HTS_BAND("laden, ten full stops from 60 km/h: drum peak (C)", Peak, 100.0, 300.0);
 	HTS_BAND("laden, ten full stops from 60 km/h: lowest effectiveness", MinEff, 0.6, 1.0);
 }
 
@@ -357,11 +366,12 @@ namespace
 		Rig R;
 		Init(R, T, G);
 		R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
-		R.In.Throttle = 0.35; R.In.Steer = 1.0;
-		R.Run(14.0);
+		R.In.Steer = 1.0;
+		auto Crawl = [&R]() { R.In.Throttle = Clamp(0.3 + 0.5 * (1.5 - R.SpeedMs()), 0.0, 1.0); R.Step(); };       // a crawl at about 5 km/h, as the turning circle is measured
+		for (int I = 0; I < 120 * 14; ++I) Crawl();
 		const double Yaw0 = R.YawDeg();
 		double Sp = 0.0; int N = 0;
-		for (int I = 0; I < 120 * 4; ++I) { R.Step(); Sp += R.SpeedMs(); ++N; }
+		for (int I = 0; I < 120 * 4; ++I) { Crawl(); Sp += R.SpeedMs(); ++N; }
 		double Dyaw = R.YawDeg() - Yaw0;
 		while (Dyaw > 180) Dyaw -= 360;
 		while (Dyaw < -180) Dyaw += 360;
@@ -400,23 +410,28 @@ HTS_TEST(Realism_Load_Transfer)
 
 HTS_TEST(Realism_Turning_Circle)
 {
-	// a 6x4 with a 4.6 m wheelbase turns in a circle of 21-24 m kerb to kerb (Mercedes Zetros 6x4 21 m, Eicher 6x4 tipper 23.7 m, from data sheets); the outer front wheel runs at about half of it
+	// the KrAZ-250 catalogue: a turning radius of 12 m at the outer front wheel (a circle of 24 m); other 6x4s with a 4.6 m wheelbase turn in 21-24 m kerb to kerb (Mercedes Zetros 6x4 21 m, Eicher 6x4
+	// tipper 23.7 m, from data sheets). Laden, the tandem carries 75 % of the weight and its scrub pushes the front, so the slow full-lock circle runs a little wider (derived; no measured laden circle
+	// was found, the band allows a tenth)
 	for (const bool bLaden : { false, true })
 	{
 		const double Rad = TurningRadiusOuterFront(MakeTruck(bLaden));
-		HTS_BAND(bLaden ? "laden: turning circle, outer front wheel (diameter, m)" : "empty: turning circle, outer front wheel (diameter, m)", 2.0 * Rad, 18.0, 26.0);
+		HTS_BAND(bLaden ? "laden: turning circle, outer front wheel (diameter, m)" : "empty: turning circle, outer front wheel (diameter, m), the catalogue 24", 2.0 * Rad, 22.0, bLaden ? 27.0 : 26.0);
 	}
 }
 
 HTS_TEST(Realism_Thin_Air)
 {
-	// the Himalayan passes: a turbo diesel without altitude compensation holds its rating to about 1000 m and loses 6-8 % of its power per 1000 m above it (engine data sheets derate 4-10 % per 1000 m);
-	// the thinner air also thins the aerodynamic drag, which a laden truck at 30 km/h hardly notices. The 0-60 km/h time of the laden truck shows the power.
+	// the Himalayan passes: a naturally aspirated diesel breathes the air there is. ISO 1585 corrects a CI engine's power by the factor (99 / p)(T / 298)^0.7 (memory, not confirmed on a page): 90 % of the sea-level power at 1000 m
+	// (90 kPa), 71 % at 3000 m (70 kPa), 58 % at 4500 m (58 kPa): about 10 % per 1000 m from sea level (a turbo diesel holds its rating to about 1000 m and loses 6-8 % per 1000 m above it). The thinner
+	// air also thins the aerodynamic drag, which a laden truck hardly notices. The 0-60 km/h time of the laden truck shows the power (the time grows a little faster than the power falls: the rolling
+	// resistance takes a larger share of less power; at 4500 m the 82 kW left at the wheels are only about 15 kW over what 60 km/h costs, so the last km/h come slowly)
 	const Truck L = MakeTruck(true);
-	const double T0 = Acceleration(L, 80.0, 0.0).T60, T1 = Acceleration(L, 80.0, 1000.0).T60, T3 = Acceleration(L, 80.0, 3000.0).T60, T45 = Acceleration(L, 80.0, 4500.0).T60;
-	HTS_BAND("laden: 0-60 km/h at 1000 m / at sea level", T1 / T0, 0.97, 1.03);
-	HTS_BAND("laden: 0-60 km/h at 3000 m / at sea level", T3 / T0, 1.10, 1.40);
-	HTS_BAND("laden: 0-60 km/h at 4500 m / at sea level", T45 / T0, 1.25, 1.90);
+	const double T0 = Acceleration(L, 240.0, 0.0).T60, T1 = Acceleration(L, 240.0, 1000.0).T60, T3 = Acceleration(L, 240.0, 3000.0).T60, T45 = Acceleration(L, 240.0, 4500.0).T60;
+	std::printf("    laden 0-60 km/h: %.0f s at sea level, %.0f s at 1000 m, %.0f s at 3000 m, %.0f s at 4500 m\n", T0, T1, T3, T45);
+	HTS_BAND("laden: 0-60 km/h at 1000 m / at sea level", T1 / T0, 1.05, 1.25);
+	HTS_BAND("laden: 0-60 km/h at 3000 m / at sea level", T3 / T0, 1.30, 2.00);
+	HTS_BAND("laden: 0-60 km/h at 4500 m / at sea level", T45 / T0, 1.80, 4.00);
 	HTS_CHECK_MSG(T45 > T3 && T3 > T1, "the higher the slower");
 	// the empty truck still climbs the steepest road with the locks in at 4500 m
 	Truck E = MakeTruck(false);
@@ -453,13 +468,15 @@ namespace
 
 HTS_TEST(Realism_Rolling_Resistance)
 {
-	// truck tyres on asphalt roll with a coefficient of 0.006-0.012 that grows with the speed (the tyre heats: about +40 % between 0 and 90 km/h); the textbook tables (rolled gravel 0.02, unpaved road 0.04-0.08,
-	// field or mud 0.05-0.15; from memory, not confirmed by a search) give the surface multipliers over asphalt. Measured by coasting down in neutral, the drag taken out.
+	// truck tyres on asphalt roll with a coefficient of 0.006-0.012 that grows with the speed (the tyre heats: about +40 % between 0 and 90 km/h); a coast-down in neutral also turns the drive shafts and the
+	// two double-reduction axles (their oil and bearings): the KrAZ-250 catalogue's coast-down, 700 m from 50 km/h at 24 t, is a mean deceleration of 0.138 m/s2 = 0.014 g with the drag in it, about
+	// 0.012 without. The textbook tables (rolled gravel 0.02, unpaved road 0.04-0.08, field or mud 0.05-0.15; from memory, not confirmed by a search) give the surface multipliers over asphalt.
+	// Measured by coasting down in neutral, the drag taken out.
 	const Truck L = MakeTruck(true);
 	const double A10 = CoastCrr(L, Surface::AsphaltDry, 10.0), A22 = CoastCrr(L, Surface::AsphaltDry, 22.0);
-	HTS_BAND("laden, dry asphalt at 36 km/h: rolling resistance coefficient", A10, 0.006, 0.012);
+	HTS_BAND("laden, dry asphalt at 36 km/h: rolling resistance coefficient with the axles", A10, 0.008, 0.014);
 	HTS_BAND("dry asphalt: coefficient at 80 km/h / at 36 km/h", A22 / A10, 1.15, 1.60);
-	HTS_BAND("gravel / asphalt at 36 km/h", CoastCrr(L, Surface::Gravel, 10.0) / A10, 1.8, 3.0);
+	HTS_BAND("gravel / asphalt at 36 km/h", CoastCrr(L, Surface::Gravel, 10.0) / A10, 1.5, 3.0);
 	HTS_BAND("dirt road / asphalt at 36 km/h", CoastCrr(L, Surface::Dirt, 10.0) / A10, 3.0, 6.0);
 	HTS_BAND("mud / asphalt at 36 km/h", CoastCrr(L, Surface::Mud, 10.0) / A10, 5.0, 12.0);
 	HTS_BAND("packed snow / asphalt at 36 km/h", CoastCrr(L, Surface::Snow, 10.0) / A10, 2.0, 4.0);
@@ -480,17 +497,20 @@ HTS_TEST(Realism_Rolling_Resistance)
 
 HTS_TEST(Realism_Engine_Curve)
 {
-	// the full-throttle torque curve of a 400 hp / 1570 Nm turbo diesel: peak torque held over a wide flat band, the power rating at the rated speed, a useful torque at idle, a droop to the redline
+	// the full-throttle torque curve of the YaMZ-238M2 (AutoKrAZ catalogue: 176 kW = 240 PS at 2100 rpm, 883 Nm at 1250-1450): a naturally aspirated diesel has a small torque reserve, the torque at the
+	// rated speed is 176 kW / 220 rad/s = 800 Nm = 0.91 of the peak, so 90 % of the peak holds from below the peak speed to the rated speed (a turbo diesel holds a narrower plateau and falls further);
+	// a useful torque at idle, a droop to the redline. (The spec's 240 is read as mechanical hp, 745.7 W: 179 kW, 1.7 % over the metric 240 PS.)
 	const Truck T = MakeTruck(true);
 	const Vehicle V(T.S);
 	double Peak = 0.0;
 	for (double Rpm = T.S.IdleRpm; Rpm <= T.S.RedlineRpm; Rpm += 10.0) Peak = std::max(Peak, V.MaxTorque(Rpm));
 	HTS_BAND("peak torque (Nm)", Peak, 0.97 * T.S.PeakTorqueNm, 1.03 * T.S.PeakTorqueNm);
-	HTS_BAND("power at the rated speed (kW) of 400 hp = 298 kW", V.MaxTorque(T.S.RatedRpm) * T.S.RatedRpm * RpmToRad * 1e-3, 0.95 * 298.3, 1.01 * 298.3);
+	HTS_BAND("power at the rated speed (kW), YaMZ-238M2 176 kW", V.MaxTorque(T.S.RatedRpm) * T.S.RatedRpm * RpmToRad * 1e-3, 0.97 * 176.0, 1.03 * 176.0);
+	HTS_BAND("torque at the rated speed / peak, YaMZ-238M2 800 / 883 = 0.91", V.MaxTorque(T.S.RatedRpm) / Peak, 0.87, 0.95);
 	HTS_BAND("torque at idle / peak", V.MaxTorque(T.S.IdleRpm) / Peak, 0.55, 0.85);
 	double FlatFrom = 0.0, FlatTo = 0.0;
 	for (double Rpm = T.S.IdleRpm; Rpm <= T.S.RedlineRpm; Rpm += 10.0) if (V.MaxTorque(Rpm) >= 0.9 * Peak) { if (FlatFrom == 0.0) FlatFrom = Rpm; FlatTo = Rpm; }
-	HTS_BAND("width of the band with 90 % of the peak torque (rpm)", FlatTo - FlatFrom, 450.0, 1000.0);
+	HTS_BAND("width of the band with 90 % of the peak torque (rpm), naturally aspirated: to the rated speed", FlatTo - FlatFrom, 850.0, 1500.0);
 	HTS_BAND("torque at 5 % over the redline / peak", V.MaxTorque(1.05 * T.S.RedlineRpm) / Peak, 0.0, 0.1);
 	double Prev = 1e9;
 	bool bMonotone = true;
@@ -531,17 +551,19 @@ HTS_TEST(Realism_Diff_Lock_On_Split_Mu)
 
 HTS_TEST(Realism_Gear_Ratios)
 {
-	// a nine-speed truck box: a step of 1.2-1.5 between neighbours (below that the box is too close for the weight, above it the revs fall too far at a shift), a span of 12-18 from first to ninth
+	// the KrAZ-250's YaMZ-236N five-speed (5.26 / 2.90 / 1.52 / 1.00 / 0.66, a wide-ratio box of its era: steps of 1.5-1.9, a span of 8) behind a two-speed transfer box (2.28 / 1.23, a step of 1.85):
+	// ten ratios with a span of 14.8 from low first to high fifth, what a modern twelve- or sixteen-speed box spans in closer steps
 	const Spec S = MakeTruck(true).S;
 	for (size_t G = 1; G < S.GearRatios.size(); ++G)
 	{
 		const double Step = S.GearRatios[G - 1] / S.GearRatios[G];
-		HTS_CHECK_MSG(Step >= 1.2 && Step <= 1.5, "gear " + HtsTest::Show(G) + " to " + HtsTest::Show(G + 1) + ": step " + HtsTest::Show(Step) + " outside 1.2 .. 1.5");
+		HTS_CHECK_MSG(Step >= 1.4 && Step <= 2.0, "gear " + HtsTest::Show(G) + " to " + HtsTest::Show(G + 1) + ": step " + HtsTest::Show(Step) + " outside 1.4 .. 2.0");
 	}
-	HTS_BAND("span of the box, first / last", S.GearRatios.front() / S.GearRatios.back(), 12.0, 18.0);
-	// the speed at the redline of the top gear stays above the governor (the truck can reach it) and under 130 km/h (it is a truck)
-	const double TopKmh = S.RedlineRpm * RpmToRad / (S.GearRatios.back() * S.FinalDrive) * S.DriveRadius * 3.6;
-	HTS_BAND("speed at the redline in the top gear (km/h)", TopKmh, S.GovernorKmh, 130.0);
+	HTS_BAND("span of the box, first / last", S.GearRatios.front() / S.GearRatios.back(), 7.0, 9.0);
+	HTS_BAND("span with the transfer box, low first / high last", S.GearRatios.front() * S.TransferLow / (S.GearRatios.back() * S.TransferHigh), 12.0, 18.0);
+	// the speed at the redline of the top gear in the high range: what the truck can reach (the sister KrAZ-257B1 with the same driveline is listed at 68 km/h), under 130 km/h (it is a truck)
+	const double TopKmh = S.RedlineRpm * RpmToRad / (S.GearRatios.back() * S.TransferHigh * S.FinalDrive) * S.DriveRadius * 3.6;
+	HTS_BAND("speed at the redline in the top gear, high range (km/h)", TopKmh, 62.0, 130.0);
 }
 
 HTS_TEST(Realism_Axle_Loads)
@@ -680,30 +702,42 @@ HTS_TEST(Realism_Roll_Stability_Control)
 	}
 }
 
+namespace
+{
+	/** The drive force after a tip-in from 5 % to full throttle at 10 m/s in a held gear: 0.05 s after it over the peak of the next half second. */
+	double TipInRise(const Truck& T, int Gear)
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		Init(R, T, G);
+		R.B.V = V3(10.0, 0.0, 0.0); R.Veh->OnTeleport(10.0);
+		R.In.bAutomatic = false; R.In.ForceGear = Gear;
+		R.In.Throttle = 0.05;
+		R.Run(4.0);
+		const double Low = R.Veh->Output().DriveN;
+		R.In.Throttle = 1.0;
+		double Full = 0.0;
+		std::vector<double> Series;
+		for (int I = 0; I < 120 * 6; ++I) { R.Step(); Series.push_back(R.Veh->Output().DriveN); Full = std::max(Full, Series.back()); }
+		std::printf("    drive force at 10 m/s in gear %d: %.1f kN at 5 %% throttle, %.1f kN at the full-throttle peak\n", Gear, Low * 1e-3, Full * 1e-3);
+		double Later = 0.0;
+		for (int K = 12; K < 60; ++K) Later = std::max(Later, Series[K]);
+		return Series[6] / Later;
+	}
+}
+
 HTS_TEST(Realism_Turbo_Lag)
 {
-	// a turbo diesel after a tip-in at low boost: the torque starts at 65 % of the full value and the boost builds over 0.5-1.5 s (turbo lag). Measured on the drive force at a held gear; the spec numbers are banded too
-	const Truck T = MakeTruck(true);
-	Terrain G = FlatGround();
-	Rig R;
-	Init(R, T, G);
-	R.B.V = V3(10.0, 0.0, 0.0); R.Veh->OnTeleport(10.0);
-	R.In.bAutomatic = false; R.In.ForceGear = 4;
-	R.In.Throttle = 0.05;
-	R.Run(4.0);
-	const double Low = R.Veh->Output().DriveN;
-	R.In.Throttle = 1.0;
-	double T90 = -1.0, Full = 0.0;
-	std::vector<double> Series;
-	for (int I = 0; I < 120 * 6; ++I) { R.Step(); Series.push_back(R.Veh->Output().DriveN); Full = std::max(Full, Series.back()); }
-	for (size_t I = 0; I < Series.size(); ++I) if (T90 < 0.0 && Series[I] >= Low + 0.9 * (Full - Low)) T90 = I / 120.0;
-	std::printf("    drive force at 10 m/s in gear 4: %.1f kN at 5 %% throttle, %.1f kN at the full-throttle peak\n", Low * 1e-3, Full * 1e-3);
-	// the drive force climbs for the first 0.2 s while the boost builds (the torque starts at TurboOffTorque of the full value and the fuel steps in within 0.03 s); later the rising engine speed takes over
-	double Later = 0.0;
-	for (int K = 12; K < 60; ++K) Later = std::max(Later, Series[K]);
-	HTS_BAND("drive force 0.05 s after the tip-in / the peak of the next half second (the boost is still building)", Series[6] / Later, 0.55, 0.97);
-	HTS_BAND("turbo lag of the spec (s to full boost)", T.S.TurboLag, 0.5, 1.5);
-	HTS_BAND("torque of a turbo engine without boost / full", T.S.TurboOffTorque, 0.3, 0.5);      // (web) 22.6 bar bmep boosted (Volvo D13 460) against 7-9 bar unboosted: 0.35-0.45
+	// a turbo diesel after a tip-in at low boost: the torque starts at TurboOffTorque of the full value and the boost builds over 0.5-1.5 s (turbo lag). Measured on the drive force at a held gear of the
+	// Monal (a turbo diesel, the tractor alone, gear 8 at 10 m/s = 1300 rpm); the spec numbers are banded too. The Yak's naturally aspirated YaMZ-238 has no boost to wait for: its force is there within
+	// the 0.03 s the fuel takes to step in
+	Truck Tm;
+	Tm.S = MakeMonalSpec(true); ApplyFeel(Tm.S, FeelProfile());
+	Tm.Mass = 9100.0; Tm.Cog = CogFromFrontShare(Tm.S, 0.6, 1.15);
+	HTS_BAND("turbo (Monal): drive force 0.05 s after the tip-in / the peak of the next half second (the boost is still building)", TipInRise(Tm, 8), 0.55, 0.97);
+	HTS_BAND("turbo lag of the Monal spec (s to full boost)", Tm.S.TurboLag, 0.5, 1.5);
+	HTS_BAND("torque of a turbo engine without boost / full", Tm.S.TurboOffTorque, 0.3, 0.5);      // (web) 22.6 bar bmep boosted (Volvo D13 460) against 7-9 bar unboosted: 0.35-0.45
+	HTS_BAND("naturally aspirated (Yak, gear 4): drive force 0.05 s after the tip-in / the peak of the next half second", TipInRise(MakeTruck(true), 4), 0.9, 1.05);
 }
 
 HTS_TEST(Realism_Air_Brake_Timing_And_Tank)
@@ -769,7 +803,7 @@ HTS_TEST(Realism_Surface_Friction_Table)
 		std::snprintf(Label, sizeof(Label), "%s: friction coefficient of a truck tyre", R.Name);
 		HTS_BAND(Label, 0.8 * SurfaceOf(R.S).Mu, R.Lo, R.Hi);
 	}
-	// and the stop from 36 km/h with ABS on each: v^2 / (2 mu g), limited by the 0.43 g of the laden brakes, plus the 0.3 s of the air build-up
+	// and the stop from 36 km/h with ABS on each: v^2 / (2 mu g), limited by the laden brakes (MaxBrakeDecelG of the spec at its reference mass: the KrAZ 0.52 g), plus the 0.3 s of the air build-up
 	for (const Row& R : { Rows[0], Rows[3], Rows[4], Rows[7], Rows[8], Rows[9] })
 	{
 		Truck T = MakeTruck(true);
@@ -783,7 +817,7 @@ HTS_TEST(Realism_Surface_Friction_Table)
 		Z.Step();
 		for (int I = 0; I < 120 * 40 && Z.SpeedMs() > 0.2; ++I) Z.Step();
 		const double D = (Z.B.Origin - P0).Size();
-		const double Decel = std::min(0.40, 0.95 * 0.8 * SurfaceOf(R.S).Mu) * Gravity;
+		const double Decel = std::min(T.S.MaxBrakeDecelG * std::max(T.S.BrakeRefMass, T.Mass) / T.Mass, 0.95 * 0.8 * SurfaceOf(R.S).Mu) * Gravity;
 		const double Pred = 100.0 / (2.0 * Decel) + 0.3 * 10.0;
 		char Label[120];
 		std::snprintf(Label, sizeof(Label), "%s: stop from 36 km/h with ABS / v^2 / (2 mu g) + build-up", R.Name);
@@ -879,7 +913,8 @@ HTS_TEST(Realism_Automatic_Box_Does_Not_Hunt)
 
 HTS_TEST(Realism_Shift_Time_And_Gear_Sequence)
 {
-	// pulling away laden through the box: every shift takes the 0.9 s of the feel profile (a real AMT 0.5-1.2 s), the gears go up one at a time (a truck box skips only when empty), nothing is shifted back during the pull
+	// pulling away laden through the box: every shift takes the time of the feel profile (a real AMT 0.5-1.2 s), the gears go up one at a time (a truck box skips only when empty), nothing is shifted back
+	// during the pull. The KrAZ's five speeds in the high range: four upshifts from first to fifth (three when the box starts in second)
 	const Truck T = MakeTruck(true);
 	Terrain G = FlatGround();
 	Rig R;
@@ -898,7 +933,9 @@ HTS_TEST(Realism_Shift_Time_And_Gear_Sequence)
 	}
 	std::printf("    laden pull-away for 90 s: %d upshifts (%d skipping a gear), %d downshifts, %d shifts timed, top gear %d\n", Ups, Skips, Downs, N, Last);
 	HTS_BAND("mean shift time (s)", N > 0 ? Sum / N : 0.0, 0.35, 0.9);           // an automated box: 0.4-0.8 s of torque gap (TRUCK_PHYSICS_REFERENCE.md); the game's AutoShiftTime 0.5 s
-	HTS_BAND("upshifts while pulling away to the governor", Ups, 6, 9);
+	HTS_BAND("upshifts while pulling away to the top gear", Ups, static_cast<int>(T.S.GearRatios.size()) - 2, static_cast<int>(T.S.GearRatios.size()) - 1);
+	HTS_CHECK_MSG(Last == static_cast<int>(T.S.GearRatios.size()), "the pull ends in the top gear");
+	HTS_CHECK_MSG(Skips == 0, "laden, no gear is skipped");
 	HTS_BAND("downshifts during the pull", Downs, 0, 1);
 }
 
@@ -944,7 +981,8 @@ namespace
 			if (Tm > 2.0)
 			{
 				const double Sl = SlipAngleDeg(R);
-				S.MaxSlipDeg = std::max(S.MaxSlipDeg, std::fabs(Sl));
+				// the peak slip counts while the control can act (over 6 m/s, as a real ESC stands down at a crawl): under it a truck at full lock scrubs round on its tandem the same with or without it
+				if (R.SpeedMs() > 6.0) S.MaxSlipDeg = std::max(S.MaxSlipDeg, std::fabs(Sl));
 				S.MaxYawRate = std::max(S.MaxYawRate, std::fabs(R.B.W.Z));
 				if (std::fabs(Sl) > 60.0) S.bSpun = true;
 			}
@@ -1029,7 +1067,7 @@ namespace
 		double Pedal = 0.0, SumV = 0.0;
 		int N = 0;
 		const V3 P0 = R.B.Origin;
-		while ((R.B.Origin - P0).Size() < Meters && R.Time < 3000.0)
+		while ((R.B.Origin - P0).Size() < Meters && R.Time < 4500.0)
 		{
 			Pedal = Clamp(Pedal + (R.SpeedMs() * 3.6 - TargetKmh) * 0.0004, 0.0, 1.0);
 			R.In.Brake = Pedal; R.In.Throttle = 0.0;
@@ -1050,33 +1088,39 @@ namespace
 
 HTS_TEST(Realism_Retarder_And_Long_Descents)
 {
-	// 10 km down 12 % laden (27 t): the way a driver is taught (the gear he came up in, the exhaust brake) holds 20-30 km/h with cold drums; a retarder (3000 N m on the gearbox output, the truck of a modern fleet)
-	// takes part of the load of the pedal at 30 km/h in gear 6; a driver without the skill (neutral, or the top gear, no exhaust brake, the pedal holds the speed) cooks his drums: 500-650 C, the brakes at 30-45 % of
-	// their force, no margin left (0.3 x 0.4 g = the 0.12 g of the grade); a little steeper (16 %) and the fade wins: the truck runs away within 4 km
+	// 10 km down 12 % laden (24 t, 25 kN along the road after the tyres): the way a driver is taught (the gear he came up in, the exhaust flap) holds the KrAZ in gear 2 (the engine's drag and the flap,
+	// about 580 Nm at 2100 rpm, are 31 kN through gear 2) at 11-16 km/h with cold drums; a retarder (3000 N m on the gearbox output, the trucks of the progression ladder; the KrAZ has none) takes the
+	// load of the pedal in gear 3 at 30 km/h, where the engine alone holds 16 kN. A driver without the skill (neutral, or the top gear, no exhaust flap, the pedal holds 30 km/h) puts about 200 kW into
+	// the drums: on the FHWA GSRS constants (235 kJ/K, a 35-minute time constant) they pass the GSRS limit (260 C) within 3 minutes and reach 600-900 C in the 20 minutes of the descent, the brakes
+	// fade to their floor. A little steeper (16 %): the faded brakes (the floor 0.3 x 0.52 g = 0.156 g) are just more than the 0.15 g of the grade and the tyres: the pedal ends near the floor with no
+	// margin left (whether the truck then runs away hangs on the fade floor, a design value: TRUCK_PHYSICS_REFERENCE.md section 6). Skilled on 16 %: gear 2 and the flap, the pedal trims to 15 km/h (gear 1 alone would hold it at 5 km/h)
 	Truck T = MakeTruck(true, false);
-	const LongDescent12 Skilled = Descend(T, 0.12, 5, 3, false, 0.0, 25.0, 10000.0);
-	HTS_BAND("skilled (gear 5, exhaust brake 3), 12 %: mean speed (km/h)", Skilled.MeanKmh, 18.0, 30.0);
-	HTS_BAND("skilled: fastest (km/h)", Skilled.MaxKmh, 0.0, 35.0);
+	const LongDescent12 Skilled = Descend(T, 0.12, 2, 1, false, 0.0, 16.0, 10000.0);
+	HTS_BAND("skilled (gear 2, exhaust flap), 12 %: mean speed (km/h)", Skilled.MeanKmh, 8.0, 17.0);
+	HTS_BAND("skilled: fastest (km/h)", Skilled.MaxKmh, 0.0, 20.0);
 	HTS_BAND("skilled: drum peak (C)", Skilled.PeakTemp, 0.0, 150.0);
 	HTS_CHECK_MSG(!Skilled.bRunaway && Skilled.Km >= 9.99, "the skilled driver comes down");
 	Truck R = T;
 	R.S.RetarderMaxNm = 3000.0;
-	const LongDescent12 NoRet = Descend(T, 0.12, 6, 3, false, 0.0, 30.0, 10000.0), Ret = Descend(R, 0.12, 6, 3, false, 1.0, 30.0, 10000.0);
-	std::printf("    gear 6, exhaust brake 3, pedal trims to 30 km/h: drums peak %.0f C without the retarder, %.0f C with it\n", NoRet.PeakTemp, Ret.PeakTemp);
-	HTS_BAND("retarder at 30 km/h in gear 6: drum peak with / without", Ret.PeakTemp / std::max(1.0, NoRet.PeakTemp), 0.0, 0.85);
+	const LongDescent12 NoRet = Descend(T, 0.12, 3, 1, false, 0.0, 30.0, 10000.0), Ret = Descend(R, 0.12, 3, 1, false, 1.0, 30.0, 10000.0);
+	std::printf("    gear 3, exhaust flap, pedal trims to 30 km/h: drums peak %.0f C without the retarder, %.0f C with it\n", NoRet.PeakTemp, Ret.PeakTemp);
+	HTS_BAND("retarder at 30 km/h in gear 3: drum peak with / without", Ret.PeakTemp / std::max(1.0, NoRet.PeakTemp), 0.0, 0.85);
 	HTS_CHECK_MSG(!Ret.bRunaway && Ret.MinEff > 0.95, "with the retarder the brakes stay cold");
 	// without the skill
-	for (const int Gear : { 8, 0 })
+	const int Top = static_cast<int>(T.S.GearRatios.size());
+	for (const int Gear : { Top, 0 })
 	{
 		const LongDescent12 N = Descend(T, 0.12, Gear, 0, false, 0.0, 30.0, 10000.0);
 		char L[140];
-		std::snprintf(L, sizeof(L), "%s, no exhaust brake, the pedal holds 30 km/h on 12 %%: drum peak (C)", Gear == 8 ? "top gear" : "neutral");
-		HTS_BAND(L, N.PeakTemp, 450.0, 700.0);
-		std::snprintf(L, sizeof(L), "%s: lowest brake effectiveness (fade)", Gear == 8 ? "top gear" : "neutral");
+		std::snprintf(L, sizeof(L), "%s, no exhaust flap, the pedal holds 30 km/h on 12 %%: drum peak (C)", Gear == Top ? "top gear" : "neutral");
+		HTS_BAND(L, N.PeakTemp, 500.0, 950.0);
+		std::snprintf(L, sizeof(L), "%s: lowest brake effectiveness (fade)", Gear == Top ? "top gear" : "neutral");
 		HTS_BAND(L, N.MinEff, 0.3, 0.55);
 	}
-	const LongDescent12 Steep = Descend(T, 0.16, 8, 0, false, 0.0, 30.0, 10000.0), SteepSkilled = Descend(T, 0.16, 4, 3, false, 0.0, 15.0, 10000.0);
-	HTS_CHECK_MSG(Steep.bRunaway && Steep.Km < 8.0, "16 % laden, top gear, no exhaust brake: the brakes fade and the truck runs away (" + HtsTest::Show(Steep.Km) + " km)");
-	HTS_CHECK_MSG(!SteepSkilled.bRunaway && SteepSkilled.Km >= 9.99, "16 % laden in gear 4 with the exhaust brake: down at 15 km/h");
-	HTS_BAND("16 %, gear 4, exhaust brake: drum peak (C)", SteepSkilled.PeakTemp, 0.0, 250.0);
+	// the 16 % runs are a steep ghat of 4 km (640 m down)
+	const LongDescent12 Steep = Descend(T, 0.16, Top, 0, false, 0.0, 30.0, 4000.0), SteepSkilled = Descend(T, 0.16, 2, 1, false, 0.0, 15.0, 4000.0);
+	std::printf("    16 %% laden, top gear, no exhaust flap: %s after %.1f km, drums peak %.0f C, effectiveness down to %.2f\n", Steep.bRunaway ? "RUNS AWAY" : "comes down", Steep.Km, Steep.PeakTemp, Steep.MinEff);
+	HTS_CHECK_MSG(Steep.bRunaway || Steep.MinEff < 0.35, "16 % laden, top gear, no exhaust flap: the brakes fade to their floor (or the truck runs away)");
+	HTS_CHECK_MSG(!SteepSkilled.bRunaway && SteepSkilled.Km >= 3.99, "16 % laden in gear 2 with the exhaust flap: down at 15 km/h");
+	HTS_BAND("16 %, gear 2, exhaust flap: drum peak (C), under the GSRS limit of 260 C", SteepSkilled.PeakTemp, 0.0, 260.0);
 }

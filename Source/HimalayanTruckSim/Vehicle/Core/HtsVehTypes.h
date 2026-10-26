@@ -54,6 +54,7 @@ namespace HtsVeh
 		double AltitudeFullPowerM = 1000.0, AltitudePowerLossPerKm = 0.07;      // the power holds to this altitude and falls by this fraction per 1000 m above it (turbo diesel without compensation: data sheets derate 4-10 % per 1000 m)
 		// gearbox
 		double ReverseRatio = 12.08, FinalDrive = 4.1, DrivetrainEfficiency = 0.88, ShiftTime = 1.0;
+		double TransferHigh = 1.0, TransferLow = 0.0;   // a two-speed transfer box: the ratio of its high and its low range (0 low = no transfer box); every gear is multiplied by the range in use
 		double UpshiftRpm = 1700.0, UpshiftRpmLight = 1350.0, DownshiftRpm = 1050.0, ClutchEngageRpm = 900.0;
 		int32_t StartGear = 2;
 		double GovernorKmh = 80.0;
@@ -69,9 +70,11 @@ namespace HtsVeh
 		double ExhaustBrakeTorqueFraction = 0.75;
 		double RetarderMaxNm = 0.0;       // N m at the gearbox output of a hydraulic or electric retarder (a modern truck 2500-4000); 0 = none. It brakes the driven wheels without heating the drums
 		double RetarderRefRpm = 1500.0;   // rpm of the gearbox output where it reaches its full torque (below it the torque falls with the square of the speed)
-		// brake heat (Unity BrakeThermalModel): the drums of the whole truck hold BrakeThermalMassKJ per degree, shared equally by the axles; cooling grows with the airflow
+		// brake heat (FHWA GSRS, FHWA-RD-79-116 1980 p. 44: the effective heat capacity hAc / K1 = 39 kJ/K per brake, K1 = 1.23 + 0.0256 V(mph) per hour): the brakes of the whole truck hold
+		// BrakeThermalMassKJ per degree (6 brakes: 235), shared equally by the axles; BrakeCooling is the cooling rate at a standstill (1.23 / 3600 s), growing as 1 + v / 21.5 m/s.
+		// The temperature is the lining's: no fade up to 260 C in the GSRS effectiveness tests (p. B-20); the full fade and its floor are design values (no primary number found)
 		double BrakeHeatScale = 1.0;      // the heat the brakes take in is multiplied by this: the game map drops 10 times less height than the real road for the same distance (1:10 vertical), so a game descent heats the drums like the real one at 10
-		double BrakeThermalMassKJ = 80.0, BrakeCooling = 0.0065, AmbientTemp = 25.0, FadeStartTemp = 350.0, FadeFullTemp = 600.0, MinBrakeEffectiveness = 0.3;
+		double BrakeThermalMassKJ = 235.0, BrakeCooling = 3.42e-4, AmbientTemp = 25.0, FadeStartTemp = 260.0, FadeFullTemp = 450.0, MinBrakeEffectiveness = 0.3;
 		// air tank (Unity AirBrakeModel)
 		double AirMaxBar = 8.0, AirCompressorBarPerSec = 0.15, AirPerApplication = 0.3, AirWeakBar = 3.0;
 		// trailer
@@ -151,6 +154,15 @@ namespace HtsVeh
 		if (F.ShiftTime > 0.0 && S.bHasEngine) S.ShiftTime = F.ShiftTime;
 	}
 
+	// the driver's transfer-box request (DriverInput::RangeRequest) and the rule for it: a box without a synchroniser changes range at a stop or a walking pace with the clutch open; a request over
+	// ShiftMaxMs is refused (VehicleOut::bRangeRefused, the HUD's STOP TO CHANGE RANGE), it is not kept for later
+	namespace TransferRange
+	{
+		constexpr int32_t None = 0, High = 1, Low = 2, Toggle = 3;
+		constexpr double ShiftMaxMs = 0.5;
+		constexpr double RefusedHoldS = 0.25;        // the refusal stays on the output this long, so a reader at the frame rate sees a one-step refusal
+	}
+
 	struct DriverInput
 	{
 		double Throttle = 0.0;        // 0..1
@@ -164,6 +176,7 @@ namespace HtsVeh
 		int32_t ForceGear = INT32_MIN;// tests: put it in this gear now (consumed by the caller)
 		bool bDiffLock = false;       // locks the left / right differentials of the driven axles (slip driveline)
 		bool bInterAxleLock = false;  // locks the differential between the driven axles (slip driveline)
+		int32_t RangeRequest = TransferRange::None;  // the driver's transfer-box request (TransferRange: High, Low, Toggle), consumed by the caller after the step; High and Low may be held
 		bool bStarter = false;        // the starter motor turns the stopped engine to about half the idle (no fuel yet: the cranking before the engine catches)
 		bool bIgnition = true;        // false: the fuel is cut and the idle governor is off, the engine runs down and stops; true again: the starter turns it to idle (slip driveline)
 		double AltitudeM = 0.0;       // real altitude above sea level, m: the thin air derates the engine and thins the drag
@@ -216,6 +229,9 @@ namespace HtsVeh
 		double SpringBrakeShare = 0.0; // 0..1, the share of the spring (parking) brake force applied: 1 with the switch on, rising as the air falls from 3.1 to 1.4 bar with it off
 		bool bSpringBrakeOn = false;   // the spring brakes hold (share over a half): the switch, or the air ran low
 		bool bParkingBrake = false;    // the driver's parking-brake switch
+		bool bLowRange = false;        // the transfer box is in low range
+		bool bLowRangeAuto = false;    // ... put in by the automatic for a start the high range could not pull (the driver had not asked for low)
+		bool bRangeRefused = false;    // a range request was refused in the last TransferRange::RefusedHoldS: the truck rolled
 		bool bDiffLockIn = false, bInterAxleLockIn = false;   // the dog clutches of the locks are in (the driver asked, the cylinder filled, the sides turned together, under LockMaxSpeed)
 	};
 

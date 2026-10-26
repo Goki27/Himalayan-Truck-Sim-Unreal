@@ -41,6 +41,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	S.IdleTorqueFraction = In.IdleTorqueFraction; S.FrictionTorqueFraction = In.FrictionTorqueFraction;
 	S.RevUpTime = In.RevUpTime; S.TurboLag = In.TurboLag; S.TurboOffTorque = In.TurboOffTorque;
 	S.ReverseRatio = In.ReverseRatio; S.FinalDrive = In.FinalDrive; S.DrivetrainEfficiency = In.DrivetrainEfficiency;
+	S.TransferHigh = In.TransferHigh; S.TransferLow = In.TransferLow;
 	S.ShiftTime = In.ShiftTime; S.UpshiftRpm = In.UpshiftRpm; S.UpshiftRpmLight = In.UpshiftRpmLight;
 	S.DownshiftRpm = In.DownshiftRpm; S.ClutchEngageRpm = In.ClutchEngageRpm;
 	S.StartGear = In.StartGear; S.GovernorKmh = In.GovernorKmh;
@@ -62,6 +63,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	S.bHillStartAssist = S.bSlipDriveline && In.bHillStartAssist;
 	S.bTractionControl = S.bSlipDriveline && In.bTractionControl;
 	S.EngineInertia = In.EngineInertia; S.WheelInertia = In.WheelInertia; S.ClutchStrength = In.ClutchStrength; S.ClutchCapacity = In.ClutchCapacity;
+	S.AltitudeFullPowerM = In.AltitudeFullPowerM; S.AltitudePowerLossPerKm = In.AltitudePowerLossPerKm;
 	S.TyrePeakSlipLong = In.TyrePeakSlipLong; S.TyrePeakSlipLat = In.TyrePeakSlipLat; S.TyreCLong = In.TyreCLong; S.TyreCLat = In.TyreCLat;
 	S.TyreRelaxation = In.TyreRelaxation; S.TyreSlipFloor = In.TyreSlipFloor;
 	S.UnsprungMassKg = In.UnsprungMassKg;       // wheel hop (0 = off; only the slip driveline has it)
@@ -124,9 +126,11 @@ void FHtsVehicleSim::PushInput(const FHtsDriverInput& In)
 	FScopeLock L(&Lock);
 	const int32 PendingShift = Input.ShiftRequest;
 	const int32 PendingForce = Input.ForceGear;
+	const int32 PendingRange = Input.RangeRequest;
 	Input = In;
 	// a request the physics thread has not consumed yet survives the next frame's push
 	if (In.ShiftRequest == 0) Input.ShiftRequest = PendingShift;
+	if (In.RangeRequest == 0) Input.RangeRequest = PendingRange;
 	if (In.ForceGear == INT32_MIN) Input.ForceGear = PendingForce;
 }
 
@@ -197,9 +201,10 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic;
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
-		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM; In.Wind = ToV3(Input.Wind);
+		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.RangeRequest = Input.RangeRequest; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM; In.Wind = ToV3(Input.Wind);
 		bTeleported = bTeleportPending; bTeleportPending = false; TeleSpeed = TeleportSpeed;
 		Input.ShiftRequest = 0;
+		Input.RangeRequest = 0;
 		Input.ForceGear = INT32_MIN;
 		for (const uint32 Id : IgnoredIds) Params.AddIgnoredActor(Id);
 		if (bLayoutDirty) { Core.SetMassLayout(LayoutMass, ToV3(LayoutCog)); bLayoutDirty = false; }
@@ -289,6 +294,9 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.SpringBrakeShare = static_cast<float>(C.SpringBrakeShare);
 	Output.bSpringBrakeOn = C.bSpringBrakeOn;
 	Output.bParkingBrake = C.bParkingBrake;
+	Output.bLowRange = C.bLowRange;
+	Output.bLowRangeAuto = C.bLowRangeAuto;
+	Output.bRangeRefused = C.bRangeRefused;
 	Output.TractionControl = static_cast<float>(C.TractionControl);
 	Output.bSlipDriveline = bSlip;
 }

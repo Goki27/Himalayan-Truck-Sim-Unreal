@@ -39,7 +39,7 @@ namespace
 
 	void NewRig(Rig& R, const Terrain& G, double CargoT = 0.0)
 	{
-		InitKraz(R, G, 0.0, 0.0, 0.0, CargoT, 0.37, true);
+		InitKraz(R, G, 0.0, 0.0, 0.0, CargoT, YakFrontShare, true);
 		R.In.bParkingBrake = false;
 	}
 
@@ -229,7 +229,7 @@ HTS_TEST(Robust_Stuck_In_A_Ditch)
 	Terrain G;
 	G.Height = [](double, double Y) { const double D = std::min(Y - 1.2, 3.2 - Y); return D > 0.0 ? -std::min(0.8, D) : 0.0; };
 	Rig R;
-	InitKraz(R, G, 0.0, 0.0, 0.0, 0.0, 0.37, true);
+	InitKraz(R, G, 0.0, 0.0, 0.0, 0.0, YakFrontShare, true);
 	R.In.bParkingBrake = false;
 	R.In.bDiffLock = true; R.In.bInterAxleLock = true;
 	R.In.Throttle = 0.5;
@@ -253,7 +253,7 @@ HTS_TEST(Robust_Hit_By_A_Car_At_60)
 {
 	// a 1.4 t car at 60 km/h hits the side of the truck at 50 km/h: the velocity change of the truck is m_car v / (m_car + m_truck) x (1 + e) = 2.0 m/s (empty, e = 0.2) with a yaw and roll kick
 	// from the impulse arm; a deliberately harsher 3.5 m/s and 0.3 rad/s as the break case
-	for (const double CargoT : { 0.0, 14.5 })
+	for (const double CargoT : { 0.0, YakCargoT })
 		for (const double Kick : { 2.0, 3.5 })
 		{
 			Terrain G = FlatGround();
@@ -288,7 +288,7 @@ HTS_TEST(Robust_Hundreds_Of_Resets)
 	Terrain G;
 	G.Height = [](double X, double Y) { return 0.8 * std::sin(0.05 * X) * std::cos(0.04 * Y); };
 	Rig R;
-	InitKraz(R, G, 0.0, 0.0, 0.0, 0.0, 0.37, true);
+	InitKraz(R, G, 0.0, 0.0, 0.0, 0.0, YakFrontShare, true);
 	unsigned Seed = 777;
 	auto Rnd = [&Seed]() { Seed = Seed * 1664525u + 1013904223u; return static_cast<double>(Seed >> 8) / static_cast<double>(1u << 24); };
 	for (int K = 0; K < 500; ++K)
@@ -359,7 +359,7 @@ namespace
 HTS_TEST(Robust_Player_Slams_The_Steering_At_Speed)
 {
 	// the player at 80 km/h presses and holds A (or D) for 3 s with the pawn's steering shaping: the truck may slide wide or lean, it must not tip over. (A real driver does not do this; the keyboard player does.)
-	for (const double CargoT : { 0.0, 14.5 })
+	for (const double CargoT : { 0.0, YakCargoT })
 		for (const double Kmh : { 40.0, 60.0, 80.0 })
 			for (const double Sign : { 1.0, -1.0 })
 			{
@@ -375,7 +375,7 @@ HTS_TEST(Robust_Player_Abuses_The_Gearbox_And_The_Parking_Brake)
 {
 	// the keyboard player downshifts with the mouse wheel to first gear at 80 km/h, one click per half second; and pulls the parking brake at 80 km/h. A real box refuses the downshift that would over-rev the engine
 	// (a synchroniser or an automated box does); a real truck with spring brakes does lock the rear axles but the driver does not do it. Nothing may spin the truck round, roll it or stop it harder than the tyres allow.
-	for (const double CargoT : { 0.0, 14.5 })
+	for (const double CargoT : { 0.0, YakCargoT })
 	{
 		Terrain G = FlatGround();
 		Rig R;
@@ -403,7 +403,7 @@ HTS_TEST(Robust_Player_Abuses_The_Gearbox_And_The_Parking_Brake)
 		HTS_CHECK_MSG(MaxDecelG < 0.9, "no downshift stops the truck harder than the tyres can: " + HtsTest::Show(MaxDecelG) + " g");
 		HTS_CHECK_MSG(MaxYawDeg < 15.0 && MaxRoll < 10.0, "the truck stays straight and upright");
 	}
-	for (const double CargoT : { 0.0, 14.5 })
+	for (const double CargoT : { 0.0, YakCargoT })
 	{
 		Terrain G = FlatGround();
 		Rig R;

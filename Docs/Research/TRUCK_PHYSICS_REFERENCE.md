@@ -69,6 +69,133 @@ Air-brake timing (75 % within 0.6 s by R13; ours 0.38 s), fade onset and floor, 
 
 Also still not real (adds to section 3): no brake-ASR (the brake on a spinning wheel as an electronic differential lock); the spring brake is 0.3 g of the mass at any load where a real one is a fixed force; a trailer's air tank refills as if the tractor's engine ran.
 
+## 6. The Yak is the real KrAZ-250 (2026-10-27): the source table
+
+The producer's standing order of 2026-10-27: "while building physics for the truck and the other vehicles, read real documentation and scientific sources and make sure everything is real life". The main chat's decision the same day: the Yak becomes the real KrAZ-250 class (YaMZ-238M2, 240 hp naturally aspirated, 5 speeds x a two-speed transfer box, 24 t gross, drum brakes, no ABS, no retarder, an exhaust flap), not the invented 400 hp truck it was. Every number of the Yak is listed here with its source, the deviation and the test that bands it. The raw research is in `claude_temp/out/sources_*.md` (outside the repo, read 2026-10-26 / 27); the primary pages are named in the table.
+
+**Sources** (all read 2026-10-26 / 27, web only):
+- **[AK250]** AutoKrAZ catalogue, KrAZ-250 chassis, the 2022-04-12 archive of autokraz.com.ua/acat/acat_ru/info/17/216/model.html (PRIMARY: the maker; read in the in-app browser, the Cyrillic garbled but the numbers readable).
+- **[AK256]** AutoKrAZ catalogue, KrAZ-256B1 dump truck, autokraz.com.ua/acat/acat_ru/info/17/135/model.html (PRIMARY, search extract: the site's certificate has expired).
+- **[WP257]** ru.wikipedia "КрАЗ-257": the same driveline (YaMZ-238, 5-speed, transfer 2.28 / 1.23, final drive 8.21, 12.00-20 tyres), KrAZ-257B1 top speed 68 km/h, citing *Avtomobilny Transport* (SECONDARY).
+- **[WP250]** ru.wikipedia "КрАЗ-250" (SECONDARY; its transfer ratios 2.28 / 0.95 carry no citation).
+- **[WP256B]** ru.wikipedia "КрАЗ-256Б" (SECONDARY, citing *Avtomobilnaya promyshlennost* 1984 No. 8).
+- **[R13]** UN Regulation No. 13, the EU Official Journal text of 2016, Annex 4 (PRIMARY).
+- **[F121]** FMVSS 121, 49 CFR 571.121 (eCFR) (PRIMARY); **[F393]** 49 CFR 393.52 (PRIMARY).
+- **[GSRS]** Myers, Ashkenas, Johnson, "Feasibility of a Grade Severity Rating System", FHWA-RD-79-116 (1980), OCR on archive.org (PRIMARY).
+- **[TP8399]** Berthiaume, "A Study of Active Suspensions for Heavy Vehicles", Transport Canada TP 8399E (1987), OCR (PRIMARY).
+- **[NRC]** Preston-Thomas & Woodrooffe, NRC Canada TR-VDL-005 (1990), OCR (PRIMARY).
+- **[GHG]** EPA / NHTSA heavy-vehicle GHG rules, 76 FR 57106 (2011) and Phase 2 (PRIMARY).
+- **[IRC52]** IRC:52-2019 and IRC:SP:48-1998 (PRIMARY, OCR).
+- **[CMVR118]** CMVR Rule 118 speed governors, G.S.R. 290(E) of 2015 (SECONDARY reproduction).
+
+| # | Parameter | Ours | Real | Source | Deviation and why | Test |
+|---|---|---|---|---|---|---|
+| 1 | kerb mass | 11.2 t | chassis 9.2 t; the flatbed body about 2 t | [AK250] (chassis); body: design | the body mass is a design value (no KrAZ flatbed body mass found) | `SpecParity_Yak_*`, `Realism_Axle_Loads` |
+| 2 | rated cargo / gross | 12.8 t / 24.0 t | gross 24.0 t | [AK250] | none at the gross | same |
+| 3 | axle loads at the gross | 6.0 t front / 18.0 t bogie (25 %) | 6.0 / 18.0 t | [AK250] | none (cargo centre at x -1.764, 2.0 m up is solved for it) | `SpecParity_The_Centre_Of_Gravity_*` |
+| 4 | empty front share | 43.6 % | chassis 4.58 of 9.2 t | [AK250] + derived (body over the tandem) | derived | same |
+| 5 | centre of gravity height | 1.25 m empty, 1.65 m laden | not published | design | a risk: the rollover numbers hang on it | `Realism_SkidPad` |
+| 6 | wheelbase / tandem spread | 4.92 + 1.45 m (the mesh) | 4.88 + 1.40 m | [WP250] | +1 % / +4 %: the asset's hubs | - |
+| 7 | turning radius (outer front) | 30.7 deg lock: 12.4 m geometric, 12.7 m at a crawl (25.3 m circle) | 12 m | [AK250] | the lock is derived from the 12 m | `Realism_Turning_Circle`, `Validation_Kraz250_Catalogue_Figures` |
+| 8 | tyres | 11.00R20 class, rolling radius 0.547 m | 11.00R20 (300R508) I-68A, 7.5 / 6.0 kgf/cm2 | [AK250] | the radius is the mesh's (12.00R20 static loaded radius 0.520 m, MRF): +5 %, acceptable as a rolling radius | - |
+| 9 | engine power | 240 hp read as 745.7 W: 179 kW at 2100 rpm | 176 kW (240 PS) at 2100 | [AK250] | +1.7 % (mechanical against metric hp) | `Realism_Engine_Curve` |
+| 10 | peak torque | 883 Nm at 1250 rpm | 883 Nm at 1250-1450 (1500 in [WP256B]) | [AK250] | none | same |
+| 11 | aspiration | naturally aspirated, no turbo lag | naturally aspirated V8, 14.86 L | [AK250] | none | `Realism_Turbo_Lag` (the NA case) |
+| 12 | torque reserve | 0.92 of the peak at 2100 | 800 / 883 = 0.91 (derived from 176 kW at 2100) | derived | none | `Realism_Engine_Curve` |
+| 13 | idle / maximum engine speed | 600 / 2275 rpm | not found (YaMZ manual not readable) | design | a risk (small) | - |
+| 14 | engine drag (motoring) | 0.30 of the peak at the rated speed: 265 Nm | 73 hp at 1900 rpm for 1980 engines = 274 Nm; "up to 33 %" of the output | [GSRS] eq. 23, p. 13 (Hykes) | was 0.12 (106 Nm): 2.5x too little, now within 4 % | `Realism_Engine_Brake_Descent`, `Realism_Retarder_And_Long_Descents` |
+| 15 | exhaust flap | 0.36 x 883 Nm x rpm / 2100: 318 Nm, 67 kW at 2100, one level | not found for the YaMZ-238; Volvo D13 exhaust brake 200 kW at 2300 rpm on 2300 Nm = 0.36 | design, scaled from Volvo (PRIMARY spec page) | a risk; with it the truck passes R13 type IIA (below) | `Validation_Descents_Type_II_And_IIA` |
+| 16 | altitude | -10 % per 1000 m from sea level | NA diesel: the air density; ISO 1585 factor (99/p)(T/298)^0.7 | (memory) for ISO 1585 | a risk until the standard is read | `Realism_Thin_Air` |
+| 17 | engine inertia | 3.8 kg m2 | not found for the YaMZ-238 | design (flywheel of a 15 L V8) | a risk (small) | `Realism_Shift_Time_*` |
+| 18 | gearbox | 5.26 / 2.90 / 1.52 / 1.00 / 0.66, R 5.48 (YaMZ-236N) | same | [AK250], [WP250] | none | `Realism_Gear_Ratios` |
+| 19 | transfer box | high 1.23, low 2.28, changes at a standstill | 1.23 / 2.28 [AK250], [AK256], [WP257]; 0.95 / 2.28 [WP250] | [AK250] | **conflict:** the catalogue's 75 km/h needs 2450 rpm on 1.23; the KrAZ-257B1 with the same driveline is listed at 68 km/h [WP257], which 1.23 gives. 1.23 kept (two maker pages) | `Transfer_*`, `Realism_Gear_Ratios` |
+| 20 | final drive | 8.21 | 8.21 double reduction | [AK250] | none | - |
+| 21 | top speed | 67-68 km/h (governor 75 not reached) | catalogue 75; KrAZ-257B1 68 | [AK250], [WP257] | -10 % against the catalogue, as the gearing says | `Realism_Acceleration`, `Validation_Kraz250_*` |
+| 22 | driveline efficiency | 0.85 | not published; two double-reduction axles | design | a risk (small) | - |
+| 23 | 0-60 km/h at 24 t | 47 s | 60 s | [AK250] | -21 % (the catalogue's figure is likely measured with shift times of a manual box) | `Validation_Kraz250_*`, `Realism_Acceleration` |
+| 24 | steepest start at 24 t | 44 % (dry, open diffs) | 35 % (catalogue); 32 % for the 256B1 dump | [AK250], [AK256] | above: the catalogue's figure is the sustained grade, ours a start on dry asphalt | `Validation_Kraz250_*` |
+| 25 | coast-down 50 km/h, 24 t | 711 m | 700 m | [AK250] | +2 % (it sets the rolling resistance 0.012 with the drag area) | `Validation_Kraz250_*`, `Realism_Rolling_Resistance` |
+| 26 | rolling resistance | 0.012 (+speed term) | the coast-down's 0.014 g with the drag in it; bias-ply 10.00x20: 7.4-10.6 kg/t | [AK250] derived, Transport Canada (science notes 2.5) | includes the axles' oil and bearings of a coast-down | `Realism_Rolling_Resistance` |
+| 27 | drag area | 6.0 m2 | low-roof cab bins 3.8-6.0 m2 (GEM inputs) | [GHG] | design at the top of the low-roof range (a flatbed with tarp) | - |
+| 28 | service brake | 0.52 g at 24 t, fixed force, no load sensing, no ABS | R13 type-0 N3: MFDD >= 5.0 m/s2; catalogue: 17.2 m from 40 km/h | [R13] Annex 4 2.1, [AK250] | none: MFDD 5.09 laden, 5.84 empty; 40 km/h stop 13.5-17.2 m | `Validation_Service_Brake_Stops`, `Validation_Kraz250_*` |
+| 29 | FMVSS 121 60 mph | inside 94.5 m laden / 102.1 m empty | single-unit truck 310 / 335 ft | [F121] S5.3.1 Table II | none (a US rule, a cross-check) | `Validation_Service_Brake_Stops` |
+| 30 | brake application | 0.45 s | 60 psi in 0.45 s; R13 0.6 s to 75 % | [F121] S5.3.3, [R13] Annex 6 | none | `Realism_Air_Brake_Timing_*` |
+| 31 | parking (spring) brake | 0.3 g of the larger of the mass and the brake reference mass (a fixed force) | holds 18 % laden [R13], 20 % [F121] | [R13] Annex 4 2.3.1, [F121] S5.6 | none: holds 18 and 20 % laden and empty | `Validation_Parking_Brake_Holds_On_Grades` |
+| 32 | spring brakes from low air | on between 3.1 and 1.4 bar | 20-45 psi | CDL manuals (regulations notes 2.4) | none | `SpringBrake_*`, `Realism_Air_Brake_Timing_*` |
+| 33 | brake heat capacity / cooling | 235 kJ/K (6 brakes), 3.42e-4 /s x (1 + v / 21.5 m/s) | GSRS K1 = 1.23 + 0.0256 V(mph) per hour, K2 = 1 / (0.100 + 0.00208 V) | [GSRS] eq. 20-21 | scaled from the 10-brake GSRS truck by brake count | `Realism_Brake_Heat_And_Fade`, `Realism_Retarder_*` |
+| 34 | fade | none to 260 C, full at 450 C, floor 0.3 | no fade to 500 F (260 C); onset over 350 F (177 C) at low pressure | [GSRS] p. B-20, p. 24 | the full-fade temperature and the floor are design values: **a risk** (with them a laden KrAZ on 16 % without the flap comes down at the edge of its brakes rather than running away) | `Realism_Retarder_*` |
+| 35 | R13 type II (6 %, 6 km, 30 km/h) | fourth gear, the flap and the pedal: 30.0 km/h, drums 138 C | brakes still >= 75 % of type-0 after it | [R13] Annex 4 1.4 | passes | `Validation_Descents_*` |
+| 36 | R13 type IIA (7 %, 6 km, 30 km/h, endurance brake alone) | third gear, the flap: 28 km/h held | holds 30 km/h | [R13] Annex 4 1.5 | passes (the KrAZ predates R13) | `Validation_Descents_*` |
+| 37 | tyre friction dry | 0.8 | truck tyres on PFC-0.9 surfaces 0.85-0.95 peak with ABS | [F121] / 80 FR 36050 (science notes 1.1-1.2) | -10 %: worn or Indian-road tyres | `Realism_Surface_Friction_Table` |
+| 38 | wheel hop | about 10 Hz (chirp) | 10-15 Hz | [TP8399] sec. 3.2 | at the low end | `Hop_Chirp_Shows_The_Axle_Resonance` |
+| 39 | suspension damping | 0.45 bump / 0.6 rebound (feel profile) | leaf friction alone about 0.02; with dampers 0.2-0.4 | [TP8399] sec. 2.2 | **over**: a feel value (the KrAZ rear has no dampers) | - (open) |
+| 40 | anti-roll | x 0.2 (feel), roll 6-9 deg/g | not published | design | a risk | `Steering_*`, `Validation_Lane_Change` |
+| 41 | rollover threshold laden | 0.52 g (skid pad, unlimited grip) | loaded heavy vehicles about 0.4 g, empty 0.65 g | [NRC] p. 2 | **over** by 0.1 g: the compliance of the frame and tyres is missing | `Realism_SkidPad` (band 0.28-0.60) |
+| 42 | differential locks | cross-axle and inter-axle | the KrAZ-250 has an inter-axle lock; no cross-axle lock in the catalogue | [AK250], [AK256] | **over**: the game's cross locks are a design choice | `Drive_Gravel_*`, `Rule_SplitMu_DiffLock` |
+| 43 | traction control, hill-start hold | on (the game's automatic) | the real truck had neither | - | design (an assist) | `StopStart_*` |
+| 44 | governed road speed | 75 km/h (not reached); the dump, tanker and cement bulker 60 | Indian speed limiters: 80 km/h, 60 km/h for dumpers and tankers | [CMVR118] | none | `SpecParity_Fleet_Numbers_Match_Their_Sources` |
+
+**Validation drives (`Test_Validation.cpp`, 2026-10-27, all passing):**
+- KrAZ-250 catalogue figures: coast-down 711 m (700), turning radius 12.4 m (12), 0-60 km/h at 24 t 47 s (60), top speed 67 km/h (75; the gearing gives 63-70), steepest start 44 % (35).
+- Service brake (R13 type-0 N3, 60 km/h): MFDD 5.09 m/s² laden, 5.84 m/s² empty (minimum 5.0). FMVSS 121, 60 mph: laden and empty inside 310 and 335 ft.
+- Parking brake: holds on 18 and 20 %, laden and empty, facing up and down.
+- Descents: R13 type II passes (drums 138 °C, effectiveness 1.00), and so does type IIA (28 km/h on the flap alone).
+- Steady-state circle (ISO 4138) and lane change: the bands are in the test.
+
+**Still design values (rule 11, the risks):**
+- The flatbed body mass.
+- The centre-of-gravity heights.
+- Idle and maximum engine speed, and engine inertia.
+- The exhaust flap's strength.
+- The full-fade temperature and the fade floor.
+- Driveline efficiency.
+- The drag area.
+- The feel profile's damping and anti-roll.
+- The cross-axle locks.
+- The traction control and the hill-start hold.
+
+**Could not be sourced:**
+- The YaMZ-238 speed characteristic: idle, run-out and the full-load curve table. It is in the YaMZ owner's manual PDF, which could not be decoded.
+- The KrAZ exhaust-flap power.
+- Lining friction against temperature (Limpert, SAE papers).
+- The text of ISO 1585.
+- The empty axle loads of the KrAZ-256B1.
+- India's own braking figures: AIS-150 / IS 11852 were not read.
+
+## 7. The fleet ladder (2026-10-27): every truck of the catalogue against its sources
+
+The main chat's order: "every vehicle in the catalogue has real, sourced numbers". The catalogue's meshes fix the trucks:
+- the Yak family is KrAZ-250 bodies;
+- the Markhor is a bonneted Magirus-Deutz V10 tipper;
+- the Monal is a Cat CT680.
+
+Each keeps its real truck. The audio session's engine sounds are built on the same identities: the Markhor's air-cooled V10 and the Monal's turbo six. The raw research is `claude_temp/out/sources_fleet.md`, read 2026-10-27. The test is `SpecParity_Fleet_Numbers_Match_Their_Sources`: it reads the catalogue against the numbers below.
+
+| Truck (game) | Real truck | Numbers now | Source | Design values (risks) |
+|---|---|---|---|---|
+| Yak 6x4 flatbed | KrAZ-250 | section 6 | [AK250] | section 6 |
+| Yak tipper | KrAZ-256B1 dump truck (6 m³, 1977-): the era's KrAZ tipper on the same driveline | kerb 10.85 t, payload 12.5 t (gross 23.35 against the published 23,515 kg with the crew), 19.4 % on the front axle at the gross (4,570 of 23,515 kg), 60 km/h governor | [AK256] PRIMARY (search extract): "Снаряженная масса 10850 кг", "Грузоподъемность 12500", "на переднюю ось 4570"; CMVR Rule 118 for the governor | the empty front share (38 %) and the centre-of-gravity heights |
+| Yak water tanker | KrAZ-chassis tanks of 8-15 m³ (AutoKrAZ) | 11.1 t of water (11.1 m³), gross 24 t, 60 km/h governor | AutoKrAZ news, PRIMARY (search extract); CMVR Rule 118 | the tank body mass (no source) |
+| Yak cement bulker | no KrAZ rigid bulker found (Soviet bulkers were semi-trailers) | 10.6 t, gross 24 t, 60 km/h governor | CMVR Rule 118 (a tanker of powder) | everything but the chassis: a design vehicle |
+| Yak mixer | AutoKrAZ mixers of 7-9 m³; an AM-70 on a 1988 KrAZ-250 sold at 24.7 t gross, 14 t (a sale ad) | 10.0 t (4.2 m³ of concrete), gross 24 t | AutoKrAZ range PRIMARY (search extract); the ad SECONDARY | the drum mass and the load |
+| Markhor V10 tipper | Magirus-Deutz 290 D 26 K | air-cooled F10L413 V10 14.1 L, naturally aspirated, 290 PS at 2650 rpm, 809 Nm at 1400 rpm (1200-1600); kerb 7.57 t, payload 14.5 t (gross 26 t); 73 km/h governed; final drive 7.9, derived from 73 km/h at 2650 rpm in the direct top gear; brakes to R13 type-0 (0.52 g); an exhaust flap 0.36; the GSRS engine drag 0.30; no ABS | **SECONDARY only:** ru.wikipedia (via academic.ru, citing Karbanovich 1980 and NIIAT 1983) for 290 PS, 7,565 kg, 14.5 t, 73 km/h; the uncle-vova.com catalogue table for 809 Nm at 1200-1600 and 2650 rpm (it gives 310 hp); no maker data sheet was found | the gear ratios (nine, from the Unity truck; the real box was a 6- or 8-speed ZF, not confirmed), the redline 2800 rpm, the front share, the brake and flap strengths. **Conflicts:** power 290 PS / 310 hp / 262 hp; body 12.4 / 9.0 m³; payload 14.5 / 16.6 t |
+| Monal 6x4 day cab | Caterpillar CT680 (US, 2011-2016) | CT13 475 hp at 1700 rpm, 2305 Nm at 1000 rpm; ABS | Cat's product page (h-cpc.cat.com), PRIMARY: "410-475 hp (305 – 354 kW)", "1700 lb-ft (2304 N-m)" at 1000 rpm; ABS: UN R13 5.2.1.22 (N3, PRIMARY), FMVSS 121 (tractors from 1997, memory) | the 13 gear ratios (an Eaton Fuller 13-speed set, not confirmed by a page), the final drive 4.10 (the test truck of trucknews ran 4.63), the brakes, the exhaust brake, the masses (Cat publishes no GVW / GCW) |
+
+**Not taken (and why):**
+- **The Indian ladder of the main chat's note (180-420 hp, AMT).** The game's meshes are the KrAZ, the Magirus and the CT680. An Indian engine in them would contradict the mesh and the audio identity. The Indian trucks that fit a future mesh are documented in `sources_fleet.md` with their maker pages:
+  - BharatBenz 2828C tipper: 210 kW, 1100 Nm, G131 9-speed, axle 5.375, 28 t, ABS, 60.3 % gradeability, 60 km/h.
+  - BharatBenz 5528T tractor: 210 kW, 1100 Nm, axle 4.778, 55 t GCW, 23.6 %, 80 km/h.
+  - Tata Signa 4825.TK.
+  - Volvo FMX 460: I-Shift AT2612G, the only AMT rigid found.
+- **No Indian AMT rigid** was found on any maker page.
+
+**Could not be sourced:**
+- **Gear ratios:** the G131, the Tata G1150 (gears 2-8), the I-Shift (gears 4-12), the on-highway CX31 and the Magirus box.
+- **Magirus:** any maker data sheet.
+- **CT680:** the GVW, GCW and brakes.
+- **KrAZ-256B1:** the empty axle loads.
+- **Bodies:** the masses of the tanker, mixer and bulker bodies.
+
 ---
 
 # Appendix A: driveline, brakes, climbing (raw research notes, 2026-10-26)

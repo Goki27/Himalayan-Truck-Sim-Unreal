@@ -92,7 +92,7 @@ HTS_TEST(Steering_Self_Aligning_Torque_Of_The_Road)
 	Terrain G = FlatGround();
 	G.Mu = [](double, double) { return 0.6; };
 	Rig R;
-	R.Init(S, 27200.0, V3(-0.635, 0.0, 1.59), G, 0.0, 0.0, 0.0);
+	R.Init(S, YakMassKg(YakCargoT), YakCog(S, YakCargoT), G, 0.0, 0.0, 0.0);
 	R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
 	constexpr double Radius = 45.0;
 	const double Steer = std::atan(S.SteerWheelbase / Radius) / Deg2Rad(S.Axles[0].MaxSteerDeg);
@@ -122,7 +122,7 @@ HTS_TEST(Steering_Self_Aligning_Torque_Of_The_Road)
 	HTS_BAND("torque at the end of the ramp / the peak (the steering goes light at the limit)", SaAtLimit / std::max(1.0, PeakSa), 0.0, 0.85);
 	// straight ahead: no torque (and the sign flips with the steering)
 	Rig Q;
-	Q.Init(S, 27200.0, V3(-0.635, 0.0, 1.59), G, 0.0, 0.0, 0.0);
+	Q.Init(S, YakMassKg(YakCargoT), YakCog(S, YakCargoT), G, 0.0, 0.0, 0.0);
 	Q.B.V = V3(10.0, 0.0, 0.0); Q.Veh->OnTeleport(10.0);
 	Q.In.Throttle = 0.3;
 	Q.Run(4.0);
@@ -133,7 +133,7 @@ HTS_TEST(Steering_Self_Aligning_Torque_Of_The_Road)
 
 namespace
 {
-	struct YakTruck { Spec S; double Mass = 12700.0; V3 Cog; };
+	struct YakTruck { Spec S; double Mass = YakMassKg(); V3 Cog; };
 
 	struct Step { double Gain = 0.0, Rise90 = 0.0, Overshoot = 0.0, Settled = 0.0; };
 
@@ -174,19 +174,19 @@ namespace
 		T.S = MakeKrazSpec(true);
 		ApplyFeel(T.S, FeelProfile());
 		T.S.bABS = true;
-		T.Cog = CogFromFrontShare(T.S, 0.37, 1.25);
-		T.Mass = 12700.0;
-		if (bLaden) { T.Cog = (T.Cog * 12.7 + V3(-1.85, 0.0, 1.9) * 14.5) / 27.2; T.Mass = 27200.0; }
+		T.Cog = YakCog(T.S);
+		T.Mass = YakMassKg();
+		if (bLaden) { T.Cog = (T.Cog * YakKerbT + YakCargoAt() * YakCargoT) / (YakKerbT + YakCargoT); T.Mass = YakMassKg(YakCargoT); }
 		return T;
 	}
 }
 
 HTS_TEST(Steering_Step_Response_Of_A_6x4)
 {
-	// a step of the steering at 60-90 km/h: the yaw rate settles at V / (L + K V^2 / g) (Gillespie, Fundamentals of Vehicle Dynamics, the understeer gradient K of a heavy truck 1-4 degrees per g: memory, not
+	// a step of the steering at 50-68 km/h (the KrAZ's range: its top speed is 68-75 km/h): the yaw rate settles at V / (L + K V^2 / g) (Gillespie, Fundamentals of Vehicle Dynamics, the understeer gradient K of a heavy truck 1-4 degrees per g: memory, not
 	// confirmed by a search) in 0.3-1.2 s (a heavy truck needs longer than a car: its yaw inertia), without more than 15 % overshoot
 	for (const bool bLaden : { false, true })
-		for (const double Kmh : { 60.0, 80.0, 90.0 })
+		for (const double Kmh : { 50.0, 60.0, 68.0 })
 		{
 			const Step S = StepSteer(TruckFor(bLaden), Kmh, 0.04);
 			const double V = Kmh / 3.6, L = 5.65;
@@ -200,20 +200,20 @@ HTS_TEST(Steering_Step_Response_Of_A_6x4)
 			HTS_BAND(Label, S.Overshoot, -0.02, 0.15);
 		}
 	// slower at speed (the yaw response of a vehicle slows with the speed) and slower laden
-	HTS_CHECK(StepSteer(TruckFor(false), 90.0, 0.04).Rise90 > StepSteer(TruckFor(false), 30.0, 0.04).Rise90);
-	HTS_CHECK(StepSteer(TruckFor(true), 80.0, 0.04).Rise90 > StepSteer(TruckFor(false), 80.0, 0.04).Rise90);
+	HTS_CHECK(StepSteer(TruckFor(false), 68.0, 0.04).Rise90 > StepSteer(TruckFor(false), 30.0, 0.04).Rise90);
+	HTS_CHECK(StepSteer(TruckFor(true), 60.0, 0.04).Rise90 > StepSteer(TruckFor(false), 60.0, 0.04).Rise90);
 }
 
-HTS_TEST(Steering_Hands_Off_At_90_Does_Not_Oscillate)
+HTS_TEST(Steering_Hands_Off_At_Top_Speed_Does_Not_Oscillate)
 {
-	// a kick of the steering at 90 km/h, then the hands come off: the yaw rate dies away without swinging (a stable truck: no more than one change of sign, nearly nothing after 5 s)
+	// a kick of the steering at the top speed (68 km/h), then the hands come off: the yaw rate dies away without swinging (a stable truck: no more than one change of sign, nearly nothing after 5 s)
 	for (const bool bLaden : { false, true })
 	{
 		const YakTruck T = TruckFor(bLaden);
 		Terrain G = FlatGround();
 		Rig R;
 		R.Init(T.S, T.Mass, T.Cog, G, 0.0, 0.0, 0.0);
-		R.B.V = V3(25.0, 0.0, 0.0); R.Veh->OnTeleport(25.0);
+		R.B.V = V3(19.0, 0.0, 0.0); R.Veh->OnTeleport(19.0);
 		R.In.bAutomatic = false; R.In.ForceGear = 11;
 		double Peak = 0.0;
 		int Crossings = 0;
@@ -221,7 +221,7 @@ HTS_TEST(Steering_Hands_Off_At_90_Does_Not_Oscillate)
 		for (int I = 0; I < 120 * 14; ++I)
 		{
 			const double Tm = I / 120.0;
-			R.In.Throttle = Clamp(0.3 + 0.6 * (25.0 - R.SpeedMs()), 0.0, 1.0);
+			R.In.Throttle = Clamp(0.3 + 0.6 * (19.0 - R.SpeedMs()), 0.0, 1.0);
 			R.In.Steer = (Tm > 3.0 && Tm < 3.5) ? 0.03 : 0.0;
 			R.Step();
 			if (Tm > 3.5)
@@ -234,7 +234,7 @@ HTS_TEST(Steering_Hands_Off_At_90_Does_Not_Oscillate)
 			}
 		}
 		const double Left = std::fabs(R.B.W.Z);
-		std::printf("    %s at 90 km/h: kick of 0.5 s, yaw rate peak %.3f rad/s, sign changes after %d, 5 s after the release %.4f, end %.4f\n", bLaden ? "laden" : "empty", Peak, Crossings, YawAt5, Left);
+		std::printf("    %s at 68 km/h: kick of 0.5 s, yaw rate peak %.3f rad/s, sign changes after %d, 5 s after the release %.4f, end %.4f\n", bLaden ? "laden" : "empty", Peak, Crossings, YawAt5, Left);
 		HTS_BAND(bLaden ? "laden: sign changes of the yaw rate after the kick" : "empty: sign changes of the yaw rate after the kick", Crossings, 0, 1);
 		HTS_BAND(bLaden ? "laden: yaw rate 5 s after the release / peak" : "empty: yaw rate 5 s after the release / peak", YawAt5 / std::max(1e-6, Peak), 0.0, 0.10);
 	}
@@ -243,13 +243,13 @@ HTS_TEST(Steering_Hands_Off_At_90_Does_Not_Oscillate)
 HTS_TEST(Steering_Tyre_Relaxation_Length)
 {
 	// the lateral force of a rolling tyre builds up over a rolling distance (relaxation length 0.5-1.5 m for truck tyres: memory, Pacejka): at walking pace the yaw response to a step of the steering is slower
-	// for it, at 90 km/h it hardly matters (0.5 m is 20 ms)
+	// for it, at the top speed it hardly matters (0.5 m is 26 ms at 68 km/h)
 	const YakTruck T = TruckFor(true);
 	HTS_BAND("relaxation length of the spec (m)", T.S.TyreRelaxation, 0.4, 1.5);
 	const Step None = StepSteer(T, 11.0, 0.15, 0.0), Half = StepSteer(T, 11.0, 0.15, 0.5), Long = StepSteer(T, 11.0, 0.15, 1.5);
 	std::printf("    at 11 km/h: 90 %% rise %.2f s without relaxation, %.2f s with 0.5 m, %.2f s with 1.5 m\n", None.Rise90, Half.Rise90, Long.Rise90);
 	HTS_CHECK_MSG(Half.Rise90 >= None.Rise90 && Long.Rise90 > Half.Rise90, "a longer relaxation length makes the response slower at walking pace");
 	HTS_BAND("relaxation 1.5 m / none: the slowing at 11 km/h", Long.Rise90 / std::max(0.01, None.Rise90), 1.05, 3.0);
-	const Step F0 = StepSteer(T, 90.0, 0.04, 0.0), F1 = StepSteer(T, 90.0, 0.04, 0.5);
-	HTS_BAND("at 90 km/h: 0.5 m of relaxation changes the rise time by (s)", std::fabs(F1.Rise90 - F0.Rise90), 0.0, 0.08);
+	const Step F0 = StepSteer(T, 68.0, 0.04, 0.0), F1 = StepSteer(T, 68.0, 0.04, 0.5);
+	HTS_BAND("at 68 km/h: 0.5 m of relaxation changes the rise time by (s)", std::fabs(F1.Rise90 - F0.Rise90), 0.0, 0.08);
 }

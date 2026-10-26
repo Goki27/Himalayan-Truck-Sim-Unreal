@@ -364,12 +364,12 @@ namespace
 	// ------------------------------------------------------------------------------------------------ the trucks
 	struct Truck { const char *Id, *Folder, *Spec; double Kerb, Cargo, Front, CargoX, CargoZ, CogZ0, CogZ1; };
 	const Truck TRUCKS[] = {
-		{ "heavy_kraz250", "Kraz250", "heavy_kraz250", 12.7, 14.5, 0.37, -1.85, 1.9, 1.25, 1.65 },
-		{ "heavy_kraz250_dump", "Kraz250Dump", "heavy_kraz250_dump", 12.9, 11.5, 0.38, -1.1, 2.2, 1.25, 1.7 },
-		{ "heavy_kraz250_tanker", "Kraz250Tanker", "heavy_kraz250_tanker", 12.9, 11.5, 0.36, -1.9, 2.1, 1.25, 1.65 },
-		{ "heavy_kraz250_cement", "Kraz250Cement", "heavy_kraz250_cement", 13.4, 13.0, 0.36, -1.9, 2.3, 1.3, 1.8 },
-		{ "heavy_kraz250_mixer", "Kraz250Mixer", "heavy_kraz250_mixer", 14.0, 12.5, 0.38, -1.3, 2.4, 1.4, 1.9 },
-		{ "heavy_magirus290", "Magirus290", "heavy_magirus290", 11.0, 15.0, 0.40, -1.76, 2.1, 1.2, 1.65 },
+		{ "heavy_kraz250", "Kraz250", "heavy_kraz250", 11.2, 12.8, 0.436, -1.764, 2.0, 1.25, 1.65 },          // the KrAZ-250: chassis 9.2 t + the flatbed about 2 t, gross 24 t with 25 % on the front axle (AutoKrAZ catalogue)
+		{ "heavy_kraz250_dump", "Kraz250Dump", "heavy_kraz250_dump", 10.85, 12.5, 0.38, -1.487, 2.2, 1.25, 1.7 },          // the KrAZ-256B1 dump truck (AutoKrAZ): kerb 10,850 kg, 12,500 kg, 4,570 kg on the front axle at the gross
+		{ "heavy_kraz250_tanker", "Kraz250Tanker", "heavy_kraz250_tanker", 12.9, 11.1, 0.36, -1.9, 2.1, 1.25, 1.65 },
+		{ "heavy_kraz250_cement", "Kraz250Cement", "heavy_kraz250_cement", 13.4, 10.6, 0.36, -1.9, 2.3, 1.3, 1.8 },
+		{ "heavy_kraz250_mixer", "Kraz250Mixer", "heavy_kraz250_mixer", 14.0, 10.0, 0.38, -1.3, 2.4, 1.4, 1.9 },
+		{ "heavy_magirus290", "Magirus290", "heavy_magirus290", 7.57, 14.5, 0.40, -1.76, 2.1, 1.2, 1.65 },         // Magirus-Deutz 290 D 26 K: 7,565 kg, 14.5 t (secondary sources); the front share is a design value
 		{ "artic_ct680", "CT680", "artic_ct680", 9.1, 0.0, 0.60, 0.0, 1.0, 1.15, 1.15 },
 	};
 
@@ -472,7 +472,7 @@ namespace
 			Jv A = Jv::Object();
 			A.Set("X", Jv::Real(Axles[I].X)); A.Set("HalfTrack", Jv::Real(Axles[I].HalfTrack)); A.Set("TyreRadius", Jv::Real(Axles[I].TyreRadius)); A.Set("TyreWidth", Jv::Real(Axles[I].TyreWidth));
 			A.Set("bSteered", Jv::Boolean(I == 0)); A.Set("bDriven", Jv::Boolean(I > 0)); A.Set("bParkingBrake", Jv::Boolean(I > 0));
-			A.Set("MaxSteerDeg", Jv::Real((I == 0 && bTractor) ? 38.0 : I == 0 ? 36.0 : 0.0));
+			A.Set("MaxSteerDeg", Jv::Real(I != 0 ? 0.0 : bTractor ? 38.0 : bKraz ? 30.7 : 36.0));          // the KrAZ-250: the 12 m turning radius of the catalogue
 			A.Set("Travel", Jv::Real(I == 0 ? 0.22 : 0.24));
 			A.Set("DampingBump", Jv::Real(0.25)); A.Set("DampingRebound", Jv::Real(0.4));
 			A.Set("AntiRoll", Jv::Real(I == 0 ? 0.8 : 0.6));
@@ -483,14 +483,21 @@ namespace
 		auto GearJ = [](const std::vector<double>& G) { Jv A = Jv::Array(); for (double V : G) A.A.push_back(Jv::Real(V)); return A; };
 		if (bKraz)
 		{
-			Spec.Set("PeakTorqueNm", Jv::Real(1570.0)); Spec.Set("Horsepower", Jv::Real(400.0)); Spec.Set("bTurbo", Jv::Boolean(true));         // UE: the real YaMZ-7511 class engine
-			Spec.Set("IdleRpm", Jv::Real(600.0)); Spec.Set("PeakTorqueRpm", Jv::Real(1300.0)); Spec.Set("RatedRpm", Jv::Real(1900.0)); Spec.Set("RedlineRpm", Jv::Real(2200.0));
-			Spec.Set("GearRatios", GearJ({ 11.2, 7.9, 5.6, 4.0, 2.9, 2.05, 1.45, 1.0, 0.75 }));                                           // UE: proof-sprint 9-speed box
-			Spec.Set("ReverseRatio", Jv::Real(11.0)); Spec.Set("FinalDrive", Jv::Real(5.11));
-			Spec.Set("DrivetrainEfficiency", Jv::Real(0.87)); Spec.Set("ShiftTime", Jv::Real(0.6)); Spec.Set("UpshiftRpm", Jv::Real(1850.0)); Spec.Set("UpshiftRpmLight", Jv::Real(1450.0));
-			Spec.Set("DownshiftRpm", Jv::Real(1000.0)); Spec.Set("ClutchEngageRpm", Jv::Real(850.0)); Spec.Set("StartGear", Jv::Integer(1));
-			Spec.Set("GovernorKmh", Jv::Real(85.0)); Spec.Set("MaxBrakeDecelG", Jv::Real(0.40)); Spec.Set("BrakeApplyTime", Jv::Real(0.5)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.7));
-			Spec.Set("RollingResistance", Jv::Real(0.009));
+			// the real KrAZ-250 (AutoKrAZ catalogue, 2026-10-27; Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 6): YaMZ-238M2 naturally aspirated, 240 hp at 2100, 883 Nm at 1250-1450; YaMZ-236N
+			// 5-speed, transfer 1.23 / 2.28, final drive 8.21; 75 km/h; brakes to R13's 5.0 m/s2 (the catalogue's 17.2 m from 40 km/h); an exhaust flap; the 700 m coast-down from 50 km/h
+			Spec.Set("PeakTorqueNm", Jv::Real(883.0)); Spec.Set("Horsepower", Jv::Real(240.0)); Spec.Set("bTurbo", Jv::Boolean(false));
+			Spec.Set("IdleRpm", Jv::Real(600.0)); Spec.Set("PeakTorqueRpm", Jv::Real(1250.0)); Spec.Set("RatedRpm", Jv::Real(2100.0)); Spec.Set("RedlineRpm", Jv::Real(2275.0));
+			Spec.Set("GearRatios", GearJ({ 5.26, 2.90, 1.52, 1.00, 0.66 }));
+			Spec.Set("ReverseRatio", Jv::Real(5.48)); Spec.Set("FinalDrive", Jv::Real(8.21)); Spec.Set("TransferHigh", Jv::Real(1.23)); Spec.Set("TransferLow", Jv::Real(2.28));
+			Spec.Set("DrivetrainEfficiency", Jv::Real(0.85)); Spec.Set("ShiftTime", Jv::Real(0.6)); Spec.Set("UpshiftRpm", Jv::Real(1950.0)); Spec.Set("UpshiftRpmLight", Jv::Real(1500.0));
+			Spec.Set("DownshiftRpm", Jv::Real(1100.0)); Spec.Set("ClutchEngageRpm", Jv::Real(850.0)); Spec.Set("StartGear", Jv::Integer(1));
+			// India's speed governors (CMVR Rule 118, G.S.R. 290(E) 2015): 60 km/h for dumpers and tankers (the cement bulker is a tanker of powder); the flatbed and the mixer 80, over what the KrAZ reaches
+			const bool bSixty = Id == "heavy_kraz250_dump" || Id == "heavy_kraz250_tanker" || Id == "heavy_kraz250_cement";
+			Spec.Set("GovernorKmh", Jv::Real(bSixty ? 60.0 : 75.0)); Spec.Set("MaxBrakeDecelG", Jv::Real(0.52)); Spec.Set("BrakeApplyTime", Jv::Real(0.45)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.36));
+			Spec.Set("EngineBrakeLevels", Jv::Integer(1)); Spec.Set("BrakeLoadSensing", Jv::Real(0.0)); Spec.Set("EngineInertia", Jv::Real(3.8));
+			Spec.Set("AltitudeFullPowerM", Jv::Real(0.0)); Spec.Set("AltitudePowerLossPerKm", Jv::Real(0.1));
+			Spec.Set("FrictionTorqueFraction", Jv::Real(0.3));       // motoring drag: FHWA GSRS 73 hp at 1900 rpm for the engines of 1980 = 274 Nm
+			Spec.Set("RollingResistance", Jv::Real(0.012)); Spec.Set("DragArea", Jv::Real(6.0));
 		}
 		else
 		{
@@ -505,7 +512,23 @@ namespace
 			Spec.Set("StartGear", Jv::Integer(static_cast<long long>(Num(Us, "startGear")))); Spec.Set("GovernorKmh", Jv::Real(Num(Us, "governorKmh"))); Spec.Set("MaxBrakeDecelG", Jv::Real(Num(Us, "maxBrakeDecelG"))); Spec.Set("BrakeApplyTime", Jv::Real(Num(Us, "brakeApplyTime")));
 			Spec.Set("EngineBrakeLevels", Jv::Integer(static_cast<long long>(Num(Us, "engineBrakeLevels")))); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(Num(Us, "exhaustBrakeTorqueFraction"))); Spec.Set("ParkingBrakeG", Jv::Real(Num(Us, "parkingBrakeG")));
 		}
-		Spec.Set("bABS", Jv::Boolean(false));
+		if (Id == "heavy_magirus290")
+		{
+			// the real Magirus-Deutz 290 D 26 K (no maker data sheet found; the secondary sources that agree, Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 7): the air-cooled F10L413 V10, 14.1 L,
+			// 290 PS at 2650 rpm, 809 Nm at 1200-1600 rpm; 73 km/h; the final drive derived from it (2650 rpm in the direct top gear on the 0.578 m tyre); the gear ratios are design values.
+			// Brakes to R13 type-0 (5.0 m/s2) as the Yak, drums, no ABS; an exhaust flap; the engine drag of FHWA GSRS
+			Spec.Set("PeakTorqueNm", Jv::Real(809.0)); Spec.Set("PeakTorqueRpm", Jv::Real(1400.0)); Spec.Set("RatedRpm", Jv::Real(2650.0)); Spec.Set("RedlineRpm", Jv::Real(2800.0));
+			Spec.Set("FrictionTorqueFraction", Jv::Real(0.3)); Spec.Set("FinalDrive", Jv::Real(7.9));
+			Spec.Set("UpshiftRpm", Jv::Real(2450.0)); Spec.Set("UpshiftRpmLight", Jv::Real(1900.0)); Spec.Set("DownshiftRpm", Jv::Real(1350.0));
+			Spec.Set("GovernorKmh", Jv::Real(73.0)); Spec.Set("MaxBrakeDecelG", Jv::Real(0.52)); Spec.Set("EngineBrakeLevels", Jv::Integer(1)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.36));
+			Spec.Set("AltitudeFullPowerM", Jv::Real(0.0)); Spec.Set("AltitudePowerLossPerKm", Jv::Real(0.1));
+		}
+		if (Id == "artic_ct680")
+		{
+			// the Cat CT680's CT13 (Cat's product page): 475 hp at 1700 rpm, 2304 Nm at 1000 rpm
+			Spec.Set("PeakTorqueRpm", Jv::Real(1000.0)); Spec.Set("RatedRpm", Jv::Real(1700.0));
+		}
+		Spec.Set("bABS", Jv::Boolean(Id == "artic_ct680"));       // the CT680 (2011-16): ABS on every truck tractor under FMVSS 121 and on N3 under UN R13 (5.2.1.22); the KrAZ and the Magirus predate it
 		Spec.Set("LoadSensitivity", Jv::Real(0.043));       // across the wheel (cornering): TMeasy truck set, -4.3 % of the peak per doubling of the load; along it UHtsVehicleSpec::LoadSensitivityLong 0.136
 		// the Unity-only numbers kept for the brake / air / fuel models
 		Jv Un = Jv::Object();

@@ -444,6 +444,99 @@ From the main chat's reports: the editor drive of 21:43 (`claude_temp/logs/physi
 - The editor body's rotational inertia is the welded boxes' 4.2 t spread over the boxes plus 8.5 t at the hull: not yet measured against a real truck's.
 - The level: holes and steps in the road meshes at s 662, 772 and 962-998, the two undrivable bends, a traffic car spawned inside the truck.
 
+## The Yak becomes the real KrAZ-250 (2026-10-27): primary sources for every number
+
+The producer's standing order: "read real documentation and scientific sources and make sure everything is real life". The main chat's decision the same day: the Yak is the real KrAZ-250 class, the old truck of the career. The source table, with every parameter, its source, the deviation and the test, is `Docs/Research/TRUCK_PHYSICS_REFERENCE.md` section 6.
+
+### What changed
+- **Spec** (`MakeKraz250`, the catalogue's five KrAZ entries, the generator `VehicleDataMain.cpp`, the test copy `MakeKrazSpec`):
+  - Engine: YaMZ-238M2, naturally aspirated, 240 hp (176 kW) at 2100 rpm, 883 Nm at 1250 rpm. Redline 2275 rpm.
+  - Engine drag: 0.30 of the peak torque. This is FHWA GSRS's 73 hp at 1900 rpm; the old value was 0.12.
+  - Exhaust flap: one level, 0.36 of the peak torque.
+  - Altitude: power falls 10 % per 1000 m from sea level.
+  - Gearbox: YaMZ-236N 5-speed. Transfer box: high 1.23, low 2.28. Final drive: 8.21.
+  - Brakes: 0.52 g at the gross mass, no load-sensing valve, no ABS.
+  - Rolling resistance 0.012 and drag area 6.0 m². Together they give the catalogue's 700 m coast-down.
+  - Lock: 30.7°, for the 12 m turning radius.
+  - Masses: kerb 11.2 t plus 12.8 t of cargo, 24.0 t gross. Axle loads at the gross are 6.0 / 18.0 t.
+- **Core** (`HtsVehVehicle.cpp`, `HtsVehSlip.cpp`):
+  - A two-speed transfer box. `Spec.TransferHigh` and `TransferLow` multiply every gear, the reverse gear and the retarder's ratio.
+  - The range changes at a stop or a walking pace (under 0.5 m/s; the request rule is in "The fleet ladder and the range request" below).
+  - The automatic puts low range in by itself when first gear in high range cannot pull the start (hysteresis 1.2x). `VehicleOut.bLowRange` and `bLowRangeAuto` say so.
+  - Key G sends a toggle in `FHtsDriverInput.RangeRequest`. The HUD session has the indicator.
+- **Brake heat**: the FHWA GSRS constants.
+  - 235 kJ/K for the six brakes.
+  - Cooling of 3.42e-4 /s × (1 + v / 21.5 m/s).
+  - No fade up to 260 °C (500 °F, GSRS).
+- **Tests**:
+  - Every test builds the catalogue's truck: `YakKerbT`, `YakCargoT`, `YakFrontShare`, `YakCog()` and `YakMassKg()` in `Harness.h`. The old 12.7 / 14.5 t were written into about 60 places.
+  - `Test_Validation.cpp` compares the truck with the KrAZ catalogue, UN R13 (type-0, II, IIA, parking) and FMVSS 121.
+  - `Test_Transfer.cpp` covers the range box and its break tests.
+  - `Test_SpecParity.cpp` also compares the new fields. Its header-default reader learned `235.f` and `3.42e-4f`.
+
+### Tests changed, and why the old expectation was wrong (each was banded on the invented 400 hp, 9-speed, 27.2 t truck)
+
+| Test | Old band | The KrAZ-250 | Why the new band is real |
+|---|---|---|---|
+| `Realism_Acceleration` | empty 0-60 in 10-20 s; laden 20-38 s; top speed 75-90 km/h | empty 20.3 s; laden 47.3 s; top speed 66.9-68.1 km/h | The catalogue gives 60 s at 24 t and 75 km/h. The catalogue's own ratios put 2100-2275 rpm at 63-70 km/h. The KrAZ-257B1, with the same driveline, is listed at 68 km/h. |
+| `Realism_Engine_Curve` | 298 kW; 90 % torque band 450-1000 rpm | 179 kW; 1160 rpm | YaMZ-238M2: 176 kW, and 800 / 883 Nm at rated speed. A naturally aspirated engine holds 90 % of its peak from below the peak to the rated speed. |
+| `Realism_Gear_Ratios` | 9 speeds, steps 1.2-1.5, span 12-18 | steps 1.5-1.9, span 8; 14.8 with the low range | The YaMZ-236N is a wide-ratio box of its era. The transfer box supplies the crawl ratios. |
+| `Realism_Turbo_Lag` | the Yak's boost build-up | the Yak has none | Now measured on the turbo Monal. The Yak's naturally aspirated force arrives at once (0.98). |
+| `Realism_Thin_Air` | turbo: no loss to 1000 m, then 7 % per 1000 m | 0-60 time ratio: 1.17 at 1000 m, 1.78 at 3000 m, 3.23 at 4500 m | A naturally aspirated engine follows the air density. At 4500 m the 82 kW left at the wheels are only about 15 kW over what 60 km/h costs. |
+| `Realism_Engine_Brake_Descent` | gears 5-8 of 9, exhaust level 3 | gears 2 / 3 / 5, one flap | The flap shows in gear 2: 10.7 km/h with it, against the over-rev without it. In gear 3 the engine control closes the flap by itself. |
+| `Realism_Brake_Heat_And_Fade` | the fast-cooling 80 kJ/K model | GSRS: 238 °C after 8 min on 8 %; 368 °C after 10 min on 10 % | GSRS constants. 24 t instead of 27.2 t. Gear 4 instead of gear 6 of 9. |
+| `Realism_Retarder_And_Long_Descents` | gear 5 of 9, exhaust 3, a 16 % runaway | skilled: gear 2 with the flap, 14.7 km/h, drums cold. Unskilled: 830-870 °C, the fade floor. 16 %: comes down at the floor | On the GSRS constants the drums keep heating for 35 minutes. The 16 % runaway now hangs on the fade floor, a design value: it is listed as a risk, not asserted. |
+| `Realism_Rolling_Resistance` | 0.006-0.012 | 0.0124 | The coast-down includes the two double-reduction axles. The catalogue's 700 m is 0.014 g with the drag in it. |
+| `Realism_SkidPad` | empty limit up to 0.70 g | 0.71 g | 11.2 t on six tyres rated for 24 t: the tyres work at under half their load, where truck-tyre friction is highest. |
+| `Realism_Turning_Circle` | 18-26 m circle at throttle 0.35 | empty 25.3 m; laden 26.4 m, crawl held at 1.5 m/s | The catalogue gives 12 m. With the GSRS engine drag, the laden truck at full lock stalled at 0.35 pedal. |
+| `Realism_Surface_Friction_Table` | the 0.40 g brakes of the old truck | the spec's 0.52 g | Uses the spec's brake. |
+| `Realism_Shift_Time_And_Gear_Sequence` | 6-9 upshifts | 3-4 | Five gears; the box starts laden on the flat in second. |
+| `Realism_Yaw_Stability_Control` | peak slip over the whole run | peak slip while the control can act (over 6 m/s) | Under 6 m/s a truck at full lock scrubs round on its tandem, with or without the control. Spins are still counted at any speed. |
+| `Gearbox_Full_Throttle_Climb_12pct_*` | empty 32-60, laden 18-30, 40 t 12-21 km/h | empty 28.3 km/h in third; laden 8.4 km/h in first; arriving in second 14-16 km/h; 40 t 4.6 km/h in low first | From a standstill on 12 %, the 1-2 shift would land at 810 rpm with 0.1 m/s² to spare, and a KrAZ driver does not shift there either. Arriving in second it holds 14-16 km/h (the main chat: "laden 12 % about 12-15 km/h is fine"). |
+| `Gearbox_No_Hunting_*` | 25 / 15 km/h on 15 % | 14 / 7 km/h on 15 % | At 24 t, 15 % needs 38 kN, more than second gear's 36 kN. |
+| `Feel_..._11_Percent_Grade` | gear ≥ 3 and > 5 / 8 m/s | empty gear 3 at 7.9 m/s; with 8 t gear 2 at 4.2 m/s | At 19.2 t, 11 % needs 22.8 kN and third gear gives 21 kN. |
+| `Hero_Route_*` | empty < 175 s, laden < 260 s; first gear at the redline < 5 s | empty 184 s; laden 317 s; laden first at the redline 12.6 s | 11.5 % average climb on 176 kW. The first story job runs unladen or lightly laden. |
+| `Hop_Chirp_*` | peak 10-17 Hz | 9.8 Hz | Berthiaume TP 8399E: wheel hop 10-15 Hz. The 6-8 Hz window now sits at 0.6-0.8 of the resonance. |
+| `Steering_*` | 60 / 80 / 90 km/h | 50 / 60 / 68 km/h | The KrAZ's speed range. |
+| `Tandem_*_Open_Differentials` | 12 kN | 0.3 of the side's static load | A lighter tandem: 56 % of 11.2 t. |
+| `Rule_SplitMu_DiffLock` | speed after 12 s, no driver | the way up the grade; a driver who steers and feathers | At full throttle the empty KrAZ spins its locked tandem down to the 17.6 kN of the grade. The open truck rolls back, turns round and its "speed" was positive downhill. |
+| `Drive_Gravel_Climb_Needs_The_Locks` | 26 % leaning 25 % | 22 % leaning 25 % | The empty KrAZ has 14 % to spare on 26 % with the locks, which the lean eats. On 22 % only the locks get up. |
+| `Slip_Accel_Flat` | 40-62 km/h at 10 s | 39.0 km/h | Energy: 0.7 MJ in the 7 s that are not launch or shifts. |
+
+### Still below the bar (rule 11)
+- **Rollover.** The laden truck lifts at 0.52 g where loaded heavy vehicles roll at about 0.4 g (NRC Canada 1990). The compliance of the frame and the tyres is missing.
+- **Damping and anti-roll.** The feel profile's damping (0.45 / 0.6) is above the real 0.2-0.4 with dampers. The KrAZ rear has none: leaf friction alone gives about 0.02. The anti-roll ×0.2 is a feel value.
+- **Locks.** The KrAZ-250 has only an inter-axle lock. The game's cross-axle locks are a design choice.
+- **Assists.** The traction control and the hill-start hold are the game's; the real truck had neither.
+- **Fade.** The full-fade temperature (450 °C) and the floor (0.3) are design values. With them a laden KrAZ on 16 % without the flap comes down at the edge of its brakes instead of running away.
+- **Unsourced values.** The exhaust flap's strength, idle and maximum engine speed, engine inertia, driveline efficiency, the centre-of-gravity heights and the flatbed body mass are not sourced.
+- **Speed limiters.** Done in the fleet pass: the dump, tanker and cement bulker are governed at 60 km/h (CMVR Rule 118); the flatbed and the mixer keep 75, over what the KrAZ reaches.
+- **Transfer ratio conflict.** The catalogue's 75 km/h top speed cannot be reached on its own 1.23 ratio. 0.95 (ru.wikipedia, no citation) would reach it. 1.23 is kept: two maker pages and the KrAZ-257B1's 68 km/h support it.
+
+### The fleet ladder and the range request (2026-10-27 night)
+
+**Fleet** (`Docs/Research/TRUCK_PHYSICS_REFERENCE.md` section 7, test `SpecParity_Fleet_Numbers_Match_Their_Sources`). Every truck keeps the real truck of its mesh.
+- **Yak tipper.** The KrAZ-256B1: 10.85 t kerb and 12.5 t payload (maker figures), 19.4 % on the front axle at the gross, a 60 km/h governor.
+- **Yak tanker and cement bulker.** Governed at 60 km/h (CMVR Rule 118: dumpers and tankers).
+- **Markhor.** The Magirus-Deutz 290 D 26 K: air-cooled V10, 290 PS at 2650 rpm, 809 Nm, 7.57 t kerb plus 14.5 t, 73 km/h. These come from secondary sources only; the gear ratios are design values.
+  - The final drive is 7.9, so 73 km/h falls at the rated speed. The old 4.3 put 73 km/h at 1450 rpm.
+  - Brakes and engine braking as on the KrAZ: R13 brakes, an exhaust flap, the GSRS engine drag.
+- **Monal.** The Cat CT680's CT13 per Cat's page: 475 hp at 1700 rpm (was 1800), 2304 Nm at 1000 rpm (was 1200). ABS on (UN R13, FMVSS 121).
+
+**The range request for the HUD** (core rule, `Test_Transfer.cpp`).
+- **Input.** `DriverInput.RangeRequest` / `FHtsDriverInput.RangeRequest`. It replaces the held `bLowRange` switch and takes `TransferRange::High`, `Low` or `Toggle`. It is one-shot like `ShiftRequest`; held High / Low change nothing.
+- **When it is taken.** Under `TransferRange::ShiftMaxMs` = 0.5 m/s, the HUD's own number. The box needs 1 s with the clutch open.
+- **Refused.** Above that speed the request is refused (`bRangeRefused` for 0.25 s, the HUD's STOP TO CHANGE RANGE). It is not kept for later. A request during the 1 s change is ignored.
+- **The driver against the automatic.** High asked for at a stop keeps the automatic's own low range away until the truck has moved off.
+- **Outputs.** `bLowRange` and `bLowRangeAuto`.
+- **Tested.**
+  - G at 18 km/h is refused and nothing changes after the stop.
+  - G at the stop is taken.
+  - The driver's high beats the automatic's low on 30 %, laden.
+  - A toggle held every frame changes the range at most once a second.
+
+**The editor drive of round 4** (claude_temp/logs/physics_drive.log, before this pass): the jolt at route s 196 (1243.3, 3837.4) is the level. The front-left wheel's ray found no collision there ("nothing, hit -1 m"); the wheel dropped and the speed fell from 8.1 to 0.5 m/s in 0.5 s. The stucks on 22-36 % are the two undrivable 2.5 m bends (s 691 and s 788) and a traffic shell overlapping the truck at s 713. Offline on the graph's ribbon, the KrAZ finishes the route empty and laden (`Hero_Route_*`).
+
 ## First numbers (road 270463, unladen 12.7 t)
 Full throttle: 11 km/h after 2.5 s, 21 km/h after 5.5 s, 33 km/h after 10 s (9-speed box, 0.6 s shifts); a turn at 33 km/h with 0.35 steer gives 17 degrees of yaw per second; braking at 0.5 stops 9 m/s in 3 s. The wheels stay on the ground (6 / 6) on the road; off the road on a cross slope the body rolls 10-15 degrees (the anti-roll bars are not tuned yet).
 

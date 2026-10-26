@@ -72,20 +72,27 @@ namespace HtsVeh
 	}
 
 	// ------------------------------------------------------------------------------------------------ specs of the game vehicles (plain copies of Data/Vehicles/catalogue.json)
+	// The Yak is the real KrAZ-250 (since 2026-10-27, the producer's "make sure everything is real life"): AutoKrAZ catalogue (the 2022-04-12 archive of autokraz.com.ua/acat/acat_ru/info/17/216/model.html):
+	// YaMZ-238M2 naturally aspirated V8, 176 kW (240 hp) at 2100 rpm, 883 Nm at 1250-1450; YaMZ-236N 5-speed 5.26 / 2.90 / 1.52 / 1.00 / 0.66, R 5.48; transfer high 1.23, low 2.28; final drive 8.21;
+	// 75 km/h. The rest, and every design value: Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 6 (the source table)
 	inline Spec MakeKrazSpec(bool bSlip = false)
 	{
 		Spec S;
-		AxleSpec Front; Front.X = 3.389; Front.HalfTrack = 1.0866; Front.TyreRadius = 0.5468; Front.TyreWidth = 0.329; Front.bSteered = true; Front.MaxSteerDeg = 36.0; Front.Travel = 0.22; Front.AntiRoll = 0.8;
+		AxleSpec Front; Front.X = 3.389; Front.HalfTrack = 1.0866; Front.TyreRadius = 0.5468; Front.TyreWidth = 0.329; Front.bSteered = true; Front.MaxSteerDeg = 30.7; Front.Travel = 0.22; Front.AntiRoll = 0.8;
 		AxleSpec Mid; Mid.X = -1.530; Mid.HalfTrack = 1.033; Mid.TyreRadius = 0.5461; Mid.TyreWidth = 0.677; Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24;
 		AxleSpec Rear = Mid; Rear.X = -2.981;
 		S.Axles = { Front, Mid, Rear };
-		S.TyreGrip = 0.8; S.RollingResistance = 0.009; S.DragArea = 7.2;       // the catalogue of the game (the factory KrAZ spec says 7.6)
-		S.PeakTorqueNm = 1570.0; S.Horsepower = 400.0; S.bTurbo = true;
-		S.IdleRpm = 600.0; S.PeakTorqueRpm = 1300.0; S.RatedRpm = 1900.0; S.RedlineRpm = 2200.0;
-		S.GearRatios = { 11.2, 7.9, 5.6, 4.0, 2.9, 2.05, 1.45, 1.0, 0.75 };
-		S.ReverseRatio = 11.0; S.FinalDrive = 5.11; S.DrivetrainEfficiency = 0.87; S.ShiftTime = 0.6;
-		S.UpshiftRpm = 1850.0; S.UpshiftRpmLight = 1450.0; S.DownshiftRpm = 1000.0; S.ClutchEngageRpm = 850.0; S.StartGear = 1; S.GovernorKmh = 85.0;
-		S.MaxBrakeDecelG = 0.40; S.BrakeApplyTime = 0.5; S.bABS = false; S.ParkingBrakeG = 0.3; S.EngineBrakeLevels = 3; S.ExhaustBrakeTorqueFraction = 0.7;
+		S.TyreGrip = 0.8; S.RollingResistance = 0.012; S.DragArea = 6.0;
+		S.PeakTorqueNm = 883.0; S.Horsepower = 240.0; S.bTurbo = false;
+		S.IdleRpm = 600.0; S.PeakTorqueRpm = 1250.0; S.RatedRpm = 2100.0; S.RedlineRpm = 2275.0;
+		S.EngineInertia = 3.8;
+		S.FrictionTorqueFraction = 0.30;    // motoring drag 265 Nm at the rated speed: FHWA GSRS (FHWA-RD-79-116 eq. 23) 73 hp at 1900 rpm for the engines of 1980 = 274 Nm
+		S.AltitudeFullPowerM = 0.0; S.AltitudePowerLossPerKm = 0.10;       // a naturally aspirated diesel loses power with the air density from sea level up
+		S.GearRatios = { 5.26, 2.90, 1.52, 1.00, 0.66 };
+		S.ReverseRatio = 5.48; S.FinalDrive = 8.21; S.TransferHigh = 1.23; S.TransferLow = 2.28; S.DrivetrainEfficiency = 0.85; S.ShiftTime = 0.6;
+		S.UpshiftRpm = 1950.0; S.UpshiftRpmLight = 1500.0; S.DownshiftRpm = 1100.0; S.ClutchEngageRpm = 850.0; S.StartGear = 1; S.GovernorKmh = 75.0;
+		S.MaxBrakeDecelG = 0.52; S.BrakeApplyTime = 0.45; S.bABS = false; S.ParkingBrakeG = 0.3; S.EngineBrakeLevels = 1; S.ExhaustBrakeTorqueFraction = 0.36;
+		S.BrakeLoadSensing = 0.0;           // no load-sensing valve on the old truck (a design value: not in the catalogue)
 		S.SteerWheelbase = S.Axles[0].X - 0.5 * (S.Axles[1].X + S.Axles[2].X);
 		S.bSlipDriveline = bSlip;
 		S.bHillStartAssist = bSlip;
@@ -102,11 +109,11 @@ namespace HtsVeh
 		S.Axles = { Front, Mid, Rear };
 		S.TyreGrip = 0.8; S.RollingResistance = 0.008; S.DragArea = 8.5;
 		S.PeakTorqueNm = 2305.0; S.Horsepower = 475.0; S.bTurbo = true;
-		S.IdleRpm = 600.0; S.PeakTorqueRpm = 1200.0; S.RatedRpm = 1800.0; S.RedlineRpm = 2100.0;
+		S.IdleRpm = 600.0; S.PeakTorqueRpm = 1000.0; S.RatedRpm = 1700.0; S.RedlineRpm = 2100.0;       // the Cat CT13 (Cat's CT680 page): 475 hp at 1700 rpm, 2304 Nm at 1000 rpm
 		S.GearRatios = { 12.57, 8.38, 6.22, 4.57, 3.4, 2.46, 2.0, 1.83, 1.48, 1.34, 1.09, 1.0, 0.82 };
 		S.ReverseRatio = 12.08; S.FinalDrive = 4.1; S.DrivetrainEfficiency = 0.88; S.ShiftTime = 1.0;
 		S.UpshiftRpm = 1700.0; S.UpshiftRpmLight = 1350.0; S.DownshiftRpm = 1050.0; S.ClutchEngageRpm = 900.0; S.StartGear = 2; S.GovernorKmh = 80.0;
-		S.MaxBrakeDecelG = 0.43; S.BrakeApplyTime = 0.45; S.bABS = false; S.ParkingBrakeG = 0.3; S.EngineBrakeLevels = 3; S.ExhaustBrakeTorqueFraction = 0.75;
+		S.MaxBrakeDecelG = 0.43; S.BrakeApplyTime = 0.45; S.bABS = true; S.ParkingBrakeG = 0.3; S.EngineBrakeLevels = 3; S.ExhaustBrakeTorqueFraction = 0.75;       // ABS: FMVSS 121 and UN R13 5.2.1.22
 		S.BrakeRefMass = 9100.0;
 		S.SideDragArea = 1.2 * (8.3 * 0.7 + 4.0 * 2.3); S.SideAreaHeight = 1.9;
 		S.SteerWheelbase = S.Axles[0].X - 0.5 * (S.Axles[1].X + S.Axles[2].X);
@@ -133,15 +140,15 @@ namespace HtsVeh
 		return S;
 	}
 
-	/** The Yak 6x4 as the game builds it (FHtsVehicleSim::ToCoreSpec on the catalogue entry heavy_kraz250 with the UPROPERTY defaults): slip driveline, traction control and hill-start hold on, the feel
-	 *  profile over the asset's axles, brakes sized for the laden truck (kerb 12.7 t + 14.5 t of cargo) with the load-sensing valve, the side area of the body and cab boxes. */
+	/** The Yak 6x4 as the game builds it (FHtsVehicleSim::ToCoreSpec on the catalogue entry heavy_kraz250 with the UPROPERTY defaults): slip driveline, traction control and hill-start hold on (assists
+	 *  of the game's automatic: the real KrAZ-250 had neither, a design value), the feel profile over the asset's axles, brakes sized for the gross mass (24 t: kerb 11.2 + 12.8 of cargo) with no
+	 *  load-sensing valve, the side area of the body and cab boxes. */
 	inline Spec MakeGameYakSpec()
 	{
 		Spec S = MakeKrazSpec(true);
 		S.bTractionControl = true;
 		S.bHillStartAssist = true;
-		S.BrakeRefMass = (12.7 + 14.5) * 1000.0;
-		S.BrakeLoadSensing = 0.5;
+		S.BrakeRefMass = 24000.0;           // the gross mass of the catalogue
 		const double A1 = 6.159 * 2.311, A2 = 2.85 * 1.771;
 		S.SideDragArea = 1.2 * (A1 + A2);
 		S.SideAreaHeight = (A1 * 2.106 + A2 * 1.885) / (A1 + A2);
@@ -158,6 +165,18 @@ namespace HtsVeh
 		XB /= static_cast<double>(S.Axles.size() - 1);
 		return V3(XB + FrontShare * (XA - XB), 0.0, Height);
 	}
+
+	// the Yak = the KrAZ-250 (AutoKrAZ catalogue): chassis 9.2 t with 4.58 t on the front axle, gross 24.0 t with 6.0 t on it (25 %); the flatbed body (about 2 t, a design value) sits over the tandem: kerb 11.2 t
+	// with 43.6 % on the front axle; 12.8 t of cargo centred at x -1.76 m, 2.0 m up gives the catalogue's 25 % at the gross mass (and a laden centre of gravity 1.65 m up)
+	constexpr double YakKerbT = 11.2, YakCargoT = 12.8, YakFrontShare = 0.436;
+	inline V3 YakCargoAt() { return V3(-1.764, 0.0, 2.0); }
+	/** The Yak's centre of gravity with this much cargo (tonnes; over 12.8 t is an overload the tests may ask for). */
+	inline V3 YakCog(const Spec& S, double CargoT = 0.0)
+	{
+		const V3 Empty = CogFromFrontShare(S, YakFrontShare, 1.25);
+		return CargoT > 0.0 ? (Empty * YakKerbT + YakCargoAt() * CargoT) / (YakKerbT + CargoT) : Empty;
+	}
+	inline double YakMassKg(double CargoT = 0.0) { return (YakKerbT + std::max(0.0, CargoT)) * 1000.0; }
 
 	// ------------------------------------------------------------------------------------------------ rigid body + vehicle
 	struct Rig
@@ -275,33 +294,18 @@ namespace HtsVeh
 	};
 
 	/** The KrAZ flatbed rig of the game, empty or with cargo (tonnes). */
-	inline void InitKraz(Rig& R, const Terrain& G, double X = 0.0, double Y = 0.0, double YawRad = 0.0, double CargoT = 0.0, double FrontShare = 0.37, bool bSlip = false)
+	inline void InitKraz(Rig& R, const Terrain& G, double X = 0.0, double Y = 0.0, double YawRad = 0.0, double CargoT = 0.0, double FrontShare = YakFrontShare, bool bSlip = false)
 	{
 		const Spec S = MakeKrazSpec(bSlip);
-		const double Kerb = 12.7;
 		V3 Cog = CogFromFrontShare(S, FrontShare, 1.25);
-		double Mass = Kerb * 1000.0;
-		if (CargoT > 0.0)
-		{
-			const V3 CargoAt(-1.85, 0.0, 1.9);
-			Cog = (Cog * Kerb + CargoAt * CargoT) / (Kerb + CargoT);
-			Mass += CargoT * 1000.0;
-		}
-		R.Init(S, Mass, Cog, G, X, Y, YawRad);
+		if (CargoT > 0.0) Cog = (Cog * YakKerbT + YakCargoAt() * CargoT) / (YakKerbT + CargoT);
+		R.Init(S, YakMassKg(CargoT), Cog, G, X, Y, YawRad);
 	}
 
-	/** The game's Yak (MakeGameYakSpec) with cargo (tonnes; over 14.5 t is an overload the tests may ask for), the cargo's centre at x -1.85, z 1.9 as the catalogue's laden centre of gravity. */
+	/** The game's Yak (MakeGameYakSpec) with cargo (tonnes; over 12.8 t is an overload the tests may ask for), the cargo's centre at x -1.76, z 2.0 as the catalogue's laden centre of gravity. */
 	inline void InitGameYak(Rig& R, const Terrain& G, double CargoT = 0.0, double X = 0.0, double Y = 0.0, double YawRad = 0.0)
 	{
 		const Spec S = MakeGameYakSpec();
-		const double Kerb = 12.7;
-		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		double Mass = Kerb * 1000.0;
-		if (CargoT > 0.0)
-		{
-			Cog = (Cog * Kerb + V3(-1.85, 0.0, 1.9) * CargoT) / (Kerb + CargoT);
-			Mass += CargoT * 1000.0;
-		}
-		R.Init(S, Mass, Cog, G, X, Y, YawRad);
+		R.Init(S, YakMassKg(CargoT), YakCog(S, CargoT), G, X, Y, YawRad);
 	}
 }

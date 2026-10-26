@@ -118,6 +118,9 @@ namespace HtsVeh
 		double LaunchResist = 0.0;      // N, the load along the road this step (rolling + gravity), for the pull-away gear
 		double LatAccelNow = 0.0;       // m/s2, speed x yaw rate of this step (the box holds its gear in a tight turn)
 		bool bCrossLockIn = false, bInterLockIn = false;   // the dog clutches of the cross-axle and the inter-axle locks are in
+		bool bLowIn = false, bLowAuto = false;             // the transfer box is in low range; the automatic put it there
+		bool bLowSel = false, bAutoHeld = false;           // the driver asked for low range; the driver asked for high at a stop (the automatic keeps out until the truck moves off)
+		double RangeRefusedT = 0.0;                        // the refusal of a range request shows on the output this long yet
 		double CrossLockFill = 0.0, InterLockFill = 0.0;   // s the cylinders have been filling
 		double ResistEst = 0.0, SpeedForEst = 0.0;   // the running resistance the box estimates from the drive and the acceleration (N), the speed of the last step
 		double AccelFilt = 0.0;         // m/s2, the measured acceleration along the road, filtered over 0.3 s

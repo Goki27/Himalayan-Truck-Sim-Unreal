@@ -35,7 +35,7 @@ HTS_TEST(PlayLog_Yak_Pulls_Away_At_Once_On_7_Percent_With_The_Hill_Hold)
 		Terrain G = SlopedGround(0.07);
 		Rig R;
 		const Spec S = GameYak();
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);
 		R.In.bParkingBrake = !bNoPark;            // the log: the truck was put down without the parking brake (it rolled back at 0.7 m/s there, here it stays put)
 		R.Run(2.0);
 		R.In.bParkingBrake = false;
@@ -76,7 +76,7 @@ HTS_TEST(PlayLog_Yak_Hanging_Wheel_Stalls_With_Open_Diffs_And_Drives_Out_With_Th
 		};
 		Rig R;
 		const Spec S = GameYak();
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);
 		R.In.bDiffLock = R.In.bInterAxleLock = Lock != 0;        // a driver puts the locks in before the pedal: the dog clutch does not go in while the hanging wheel spins
 		R.In.bParkingBrake = true; R.Run(3.0); R.In.bParkingBrake = false;
 		HTS_CHECK(R.Veh->Output().Wheels[2].Load < 1000.0);

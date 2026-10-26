@@ -21,9 +21,9 @@ namespace
 	{
 		Terrain G = FlatGround();
 		Rig R;
-		const double Mass = 12700.0 + CargoT * 1000.0;
-		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		if (CargoT > 0.0) Cog = (Cog * 12.7 + V3(-1.85, 0.0, 1.9) * CargoT) / (12.7 + CargoT);
+		const double Mass = YakMassKg(CargoT);
+		V3 Cog = YakCog(S);
+		if (CargoT > 0.0) Cog = (Cog * YakKerbT + YakCargoAt() * CargoT) / (YakKerbT + CargoT);
 		R.Init(S, Mass, Cog, G, 0, 0, 0);
 		R.B.V = V3(10.0, 0.0, 0.0);
 		R.In.bParkingBrake = false;
@@ -56,7 +56,7 @@ namespace
 	{
 		Terrain G = FlatGround();
 		Rig R;
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);
 		R.B.V = V3(15.0, 0.0, 0.0);
 		R.In.bParkingBrake = false;
 		R.Run(0.5);
@@ -72,7 +72,7 @@ namespace
 	{
 		Terrain G = FlatGround();
 		Rig R;
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0, 0.12);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0, 0.12);
 		R.In.bParkingBrake = true;
 		R.Run(6.0);
 		const double Rest = R.B.Origin.Z;
@@ -243,7 +243,7 @@ namespace
 		Terrain G;
 		G.Height = [&Road](double X, double Y) { return Road.Height(X, Y); };
 		Rig R;
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 1.0, 0.0, 0.0);
+		R.Init(S, YakMassKg(), YakCog(S), G, 1.0, 0.0, 0.0);
 		R.B.V = V3(MetersPerSecond, 0.0, 0.0);
 		R.In.bParkingBrake = false;
 		Ride Out;
@@ -308,15 +308,17 @@ HTS_TEST(Feel_Automatic_Box_Gets_Out_Of_First_Gear_On_An_11_Percent_Grade)
 		Terrain G = SlopedGround(0.11);
 		Spec S = MakeSpec(true, true);
 		Rig R;
-		const V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		R.Init(S, 12700.0 + CargoT * 1000.0, CargoT > 0.0 ? (Cog * 12.7 + V3(-1.85, 0.0, 1.9) * CargoT) / (12.7 + CargoT) : Cog, G, 0, 0, 0);
+		const V3 Cog = YakCog(S);
+		R.Init(S, YakMassKg(CargoT), CargoT > 0.0 ? (Cog * YakKerbT + YakCargoAt() * CargoT) / (YakKerbT + CargoT) : Cog, G, 0, 0, 0);
 		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
 		R.In.Throttle = 1.0;
 		double SpeedAt20 = 0.0;
 		for (int I = 0; I < 120 * 60; ++I) { R.Step(); if (I == 120 * 20) SpeedAt20 = R.SpeedMs(); }
 		std::printf("    11 %% grade, %.0f t cargo: gear %d, speed %.1f m/s after 20 s, %.1f m/s after 60 s\n", CargoT, R.Veh->Output().Gear, SpeedAt20, R.SpeedMs());
-		HTS_CHECK(R.Veh->Output().Gear >= 3);
-		HTS_CHECK(R.SpeedMs() > (CargoT > 0.0 ? 5.0 : 8.0));
+		// the KrAZ-250 on 11 %: empty (13.3 kN) third holds it near its redline speed of 8.5 m/s (fourth gives 14 kN at the torque peak: no margin); with 8 t (19.2 t, 22.8 kN) third gives 21 kN at
+		// the torque peak: second at its redline speed of 4.4 m/s is the most the truck can do. The fault this test was written for: first gear at the redline (2.4 m/s)
+		HTS_CHECK(R.Veh->Output().Gear >= (CargoT > 0.0 ? 2 : 3));
+		HTS_CHECK(R.SpeedMs() > (CargoT > 0.0 ? 3.8 : 7.0));
 	}
 }
 

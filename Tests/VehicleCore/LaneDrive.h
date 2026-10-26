@@ -279,15 +279,15 @@ namespace HtsVeh
 		Sp.BrakeHeatScale = O.HeatScale;
 		if (O.bFeel) ApplyFeel(Sp, FeelProfile());
 		Sp.UnsprungMassKg = O.UnsprungKg;
-		Sp.BrakeRefMass = 27200.0;                                                  // the brakes of the game are sized for the laden truck (ToCoreSpec: kerb + max cargo)
+		Sp.BrakeRefMass = YakMassKg(YakCargoT);                                                  // the brakes of the game are sized for the laden truck (ToCoreSpec: kerb + max cargo)
 		if (std::getenv("HTS_NOHILL")) Sp.bHillStartAssist = false;                 // debug: the lane drive without the hill-start hold
 		Rig R;
 		const double Yaw0 = std::atan2(Pts[1].Y - Pts[0].Y, Pts[1].X - Pts[0].X);
 		{
-			const V3 Cog0 = CogFromFrontShare(Sp, 0.37, 1.25);
-			double Mass = 12700.0;
+			const V3 Cog0 = YakCog(Sp);
+			double Mass = YakMassKg();
 			V3 Cog = Cog0;
-			if (O.CargoT > 0.0) { Cog = (Cog0 * 12.7 + V3(-1.85, 0, 1.9) * O.CargoT) / (12.7 + O.CargoT); Mass += O.CargoT * 1000.0; }
+			if (O.CargoT > 0.0) { Cog = (Cog0 * YakKerbT + YakCargoAt() * O.CargoT) / (YakKerbT + O.CargoT); Mass += O.CargoT * 1000.0; }
 			R.Init(Sp, Mass, Cog, T, Pts[0].X, Pts[0].Y, Yaw0, 0.15);
 			R.Dt = 1.0 / 120.0;
 		}

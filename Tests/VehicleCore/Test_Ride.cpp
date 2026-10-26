@@ -25,9 +25,9 @@ namespace
 		Spec S = MakeKrazSpec(true);
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
-		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		double Mass = 12700.0;
-		if (bLaden) { Cog = (Cog * 12.7 + V3(-1.85, 0.0, 1.9) * 14.5) / 27.2; Mass = 27200.0; }
+		V3 Cog = YakCog(S);
+		double Mass = YakMassKg();
+		if (bLaden) { Cog = (Cog * YakKerbT + YakCargoAt() * YakCargoT) / (YakKerbT + YakCargoT); Mass = YakMassKg(YakCargoT); }
 		Rig R;
 		R.Init(S, Mass, Cog, G, 0.0, 0.0, 0.0);
 		const double V0 = Kmh / 3.6;
@@ -177,9 +177,9 @@ namespace
 		Spec S = MakeKrazSpec(true);
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
-		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		double Mass = 12700.0;
-		if (bLaden) { Cog = (Cog * 12.7 + V3(-1.85, 0.0, 1.9) * 14.5) / 27.2; Mass = 27200.0; }
+		V3 Cog = YakCog(S);
+		double Mass = YakMassKg();
+		if (bLaden) { Cog = (Cog * YakKerbT + YakCargoAt() * YakCargoT) / (YakKerbT + YakCargoT); Mass = YakMassKg(YakCargoT); }
 		Terrain G = FlatGround();
 		Rig R;
 		R.Init(S, Mass, Cog, G, 0.0, 0.0, 0.0);
@@ -198,7 +198,7 @@ HTS_TEST(Hop_At_Rest_The_Ride_Height_And_Loads_Are_What_They_Were)
 	for (const bool bLaden : { false, true })
 	{
 		const Rest Off = AtRest(0.0, bLaden), On = AtRest(320.0, bLaden);
-		const double Weight = bLaden ? 27200.0 : 12700.0;
+		const double Weight = YakMassKg(bLaden ? YakCargoT : 0.0);
 		std::printf("    %s: ride height %.3f m without / %.3f m with unsprung mass; the tyres carry %.0f kg (%.0f kg weight, %.0f kg of it unsprung)\n", bLaden ? "laden" : "empty", Off.Height, On.Height, On.TyreSumKg, Weight, 8.4 * 320.0);
 		HTS_BAND(bLaden ? "laden: ride height change (m)" : "empty: ride height change (m)", std::fabs(On.Height - Off.Height), 0.0, 0.008);
 		HTS_BAND(bLaden ? "laden: tyre loads / weight of the truck" : "empty: tyre loads / weight of the truck", On.TyreSumKg / Weight, 0.98, 1.02);
@@ -254,7 +254,7 @@ namespace
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
 		Rig R;
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0.0, 0.0, 0.0);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0.0, 0.0, 0.0);
 		R.B.V = V3(V, 0.0, 0.0); R.Veh->OnTeleport(V);
 		R.In.bAutomatic = false; R.In.ForceGear = 6;
 		std::vector<double> Load, Xs;
@@ -290,10 +290,12 @@ HTS_TEST(Hop_Chirp_Shows_The_Axle_Resonance)
 	const double PeakOn = PeakIn(On, 7.0, 22.0, HzOn), PeakOff = PeakIn(Off, 7.0, 22.0, HzOff);
 	const double LowOn = At(On, 6.0, 8.0), LowOff = At(Off, 6.0, 8.0);
 	std::printf("    tyre load rms of the front left wheel on a 4 mm sweep at 80 km/h: with hop peak %.0f N at %.1f Hz (%.0f N at 6-8 Hz); massless peak %.0f N at %.1f Hz (%.0f N at 6-8 Hz)\n", PeakOn, HzOn, LowOn, PeakOff, HzOff, LowOff);
-	// the numbers: the axle resonance from the spec is 10.4 Hz (test above); the tyre load follows the road above it (the plateau kt x road) and the contact patch (three traces, 0.3 m apart) cuts the short waves, so
-	// the broad maximum of the load lies a little above the resonance
-	HTS_BAND("the frequency of the strongest tyre load between 7 and 22 Hz with the unsprung mass (Hz)", HzOn, 10.0, 17.0);
-	HTS_BAND("the hub follows the road below the resonance: tyre load at 6-8 Hz with the mass / without it", LowOn / std::max(1.0, LowOff), 0.15, 0.65);
-	HTS_BAND("the load rises to the axle resonance: peak / level at 6-8 Hz, with the unsprung mass", PeakOn / std::max(1.0, LowOn), 2.0, 12.0);
+	// the numbers: the axle resonance of the hand numbers above is 10.4 Hz (test above); the KrAZ's front axle on its 11.00R20 tyres (the sim's tyre spring) resonates at about 10 Hz, at the low end of the 10-15 Hz of
+	// truck axles (Berthiaume, Transport Canada TP 8399E, 1987: "usually initiated in the 10 to 15 Hz range"; the chirp resolves about 1 Hz); the tyre load follows the road above it (the plateau kt x road) and the contact patch (three traces, 0.3 m apart) cuts the short waves. The 6-8 Hz window (the sweep starts its
+	// measurement at 5.8 Hz) is then 0.6-0.8 of the resonance, where a mass on a spring already rises (1 / (1 - r^2) = 1.6-2.4): the ratio to the massless wheel is higher there and the rise from it
+	// to the peak smaller than for an axle at 12-14 Hz
+	HTS_BAND("the frequency of the strongest tyre load between 7 and 22 Hz with the unsprung mass (Hz)", HzOn, 9.0, 15.0);
+	HTS_BAND("the hub follows the road below the resonance: tyre load at 6-8 Hz with the mass / without it", LowOn / std::max(1.0, LowOff), 0.15, 0.85);
+	HTS_BAND("the load rises to the axle resonance: peak / level at 6-8 Hz, with the unsprung mass", PeakOn / std::max(1.0, LowOn), 1.5, 12.0);
 	HTS_BAND("without it the wheel has no such rise: peak / level at 6-8 Hz", PeakOff / std::max(1.0, LowOff), 0.9, 1.8);
 }

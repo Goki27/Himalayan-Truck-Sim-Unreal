@@ -14,11 +14,11 @@ namespace
 	{
 		Spec S = MakeKrazSpec(true);
 		if (Tweak) Tweak(S);
-		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		double Mass = 12700.0;
+		V3 Cog = YakCog(S);
+		double Mass = YakMassKg();
 		if (CargoT > 0.0)
 		{
-			Cog = (Cog * 12.7 + V3(-1.85, 0, 1.9) * CargoT) / (12.7 + CargoT);
+			Cog = (Cog * YakKerbT + YakCargoAt() * CargoT) / (YakKerbT + CargoT);
 			Mass += CargoT * 1000.0;
 		}
 		R.Init(S, Mass, Cog, G, X, Y, Yaw);
@@ -60,13 +60,31 @@ HTS_TEST(Rule_SplitMu_DiffLock)
 		R.In.Throttle = 1.0;
 		R.In.bDiffLock = Lock == 1;
 		R.In.bInterAxleLock = Lock == 1;
-		R.Run(12.0);
-		Speed[Lock] = R.SpeedMs();
+		// a driver who keeps the truck straight (the locked tandem pulls it towards the iced side) and eases the pedal while the wheels spin: this spec has no traction control, and the empty KrAZ
+		// (60 % of 11.2 t on the tandem on 15 %) has 23.5 kN of grip at the tyres' peak against the 17.6 kN of the grade, but only about that much once they spin
+		double Pedal = 1.0;
+		for (int I = 0; I < 120 * 12; ++I)
+		{
+			R.In.Steer = Clamp(-(0.04 * R.YawDeg() + 0.15 * Rad2Deg(R.B.W.Z)), -1.0, 1.0);
+			bool bSpin = false;
+			for (const WheelOut& W : R.Veh->Output().Wheels) bSpin |= W.bSpinning;
+			Pedal = Clamp(Pedal + (bSpin ? -1.5 : 0.8) * R.Dt, 0.3, 1.0);
+			R.In.Throttle = Pedal;
+			R.Step();
+			if (HtsTest::Setting("trace") == "7" && I % 60 == 0)
+			{
+				const VehicleOut& O = R.Veh->Output();
+				std::printf("    lock %d t %4.1f x %6.2f speed %5.2f yaw %6.1f gear %d rpm %5.0f drive %6.0f resist %6.0f clutch slip %5.0f tc %.2f spin %d%d%d%d%d%d loads %5.0f %5.0f %5.0f %5.0f %5.0f %5.0f\n", Lock, R.Time, R.B.Origin.X, R.SpeedMs(),
+					R.YawDeg(), O.Gear, O.EngineRpm, O.DriveN, O.ResistN, O.ClutchSlipRpm, O.TractionControl, O.Wheels[0].bSpinning, O.Wheels[1].bSpinning, O.Wheels[2].bSpinning, O.Wheels[3].bSpinning, O.Wheels[4].bSpinning, O.Wheels[5].bSpinning,
+					O.Wheels[0].Load, O.Wheels[1].Load, O.Wheels[2].Load, O.Wheels[3].Load, O.Wheels[4].Load, O.Wheels[5].Load);
+			}
+		}
+		Speed[Lock] = R.B.Origin.X;       // the way up the grade (an open truck that rolls back and turns round drives downhill forward)
 		HTS_CHECK(Finite(R));
 	}
-	std::printf("    split friction on a 15 %% climb after 12 s: open differentials %.2f m/s, locked %.2f m/s\n", Speed[0], Speed[1]);
-	HTS_CHECK(Speed[1] > Speed[0] + 1.0);
-	HTS_CHECK(Speed[1] > 0.8);
+	std::printf("    split friction on a 15 %% climb, 12 s: open differentials %.1f m up the grade, locked %.1f m\n", Speed[0], Speed[1]);
+	HTS_CHECK(Speed[1] > Speed[0] + 5.0);
+	HTS_CHECK(Speed[1] > 5.0);
 }
 
 HTS_TEST(Rule_ABS_vs_Lock)
@@ -123,7 +141,7 @@ HTS_TEST(Rule_BrakeFade_LongDescent)
 {
 	Terrain G = SlopedGround(-0.10);
 	Rig R;
-	InitWith(R, G, nullptr, 0, 0, 0, 14.5);
+	InitWith(R, G, nullptr, 0, 0, 0, YakCargoT);
 	Settle(R, 2.0);
 	R.In.bAutomatic = false;
 	R.In.ForceGear = 6;                                    // too tall for the slope: the service brake has to do the work
@@ -341,7 +359,7 @@ HTS_TEST(Rule_BrakeHeatScale_Multiplies_The_Heat)
 	{
 		Terrain G = SlopedGround(-0.08);
 		Rig R;
-		InitWith(R, G, [Hs](Spec& S) { S.BrakeHeatScale = Hs ? 4.0 : 1.0; }, 0.0, 0.0, 0.0, 14.5);
+		InitWith(R, G, [Hs](Spec& S) { S.BrakeHeatScale = Hs ? 4.0 : 1.0; }, 0.0, 0.0, 0.0, YakCargoT);
 		Settle(R, 2.0);
 		R.B.V = R.B.R.Fwd * 8.0;
 		R.In.Brake = 0.25;
@@ -349,7 +367,7 @@ HTS_TEST(Rule_BrakeHeatScale_Multiplies_The_Heat)
 		R.Run(20.0);
 		Rise[Hs] = R.Veh->Output().BrakeTempMax - 25.0;
 	}
-	std::printf("    brakes held 20 s on a 8 %% descent with 14.5 t: drums +%.0f C at scale 1, +%.0f C at scale 4\n", Rise[0], Rise[1]);
+	std::printf("    brakes held 20 s on a 8 %% descent with 12.8 t: drums +%.0f C at scale 1, +%.0f C at scale 4\n", Rise[0], Rise[1]);
 	HTS_CHECK(Rise[0] > 2.0);
 	HTS_CHECK(Rise[1] > 3.0 * Rise[0]);
 }

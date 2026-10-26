@@ -86,7 +86,7 @@ namespace
 		const double V = G.Number(Key);
 		if (!std::isnan(V)) return V;
 		static const std::string Header = ReadAll(RepoFile("Source/HimalayanTruckSim/Vehicle/HtsVehicleSpec.h"));
-		const std::regex Rx(std::string(R"((?:float|int32)\s+)") + Key + R"(\s*=\s*(-?[0-9]*\.?[0-9]+)f?\s*;)");
+		const std::regex Rx(std::string(R"((?:float|int32)\s+)") + Key + R"(\s*=\s*(-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)f?\s*;)");          // 3, 3.5f, 235.f, 3.42e-4f
 		std::smatch M;
 		if (std::regex_search(Header, M, Rx)) return std::stod(M[1]);
 		return std::nan("");
@@ -105,6 +105,8 @@ namespace
 		SAME(IdleTorqueFraction); SAME(FrictionTorqueFraction); SAME(RevUpTime); SAME(TurboLag); SAME(TurboOffTorque); SAME(ReverseRatio); SAME(FinalDrive); SAME(DrivetrainEfficiency);
 		SAME(UpshiftRpm); SAME(UpshiftRpmLight); SAME(DownshiftRpm); SAME(ClutchEngageRpm); SAME(StartGear); SAME(GovernorKmh);
 		SAME(MaxBrakeDecelG); SAME(BrakeApplyTime); SAME(ParkingBrakeG); SAME(EngineBrakeLevels); SAME(ExhaustBrakeTorqueFraction);
+		SAME(TransferHigh); SAME(TransferLow); SAME(EngineInertia); SAME(AltitudeFullPowerM); SAME(AltitudePowerLossPerKm); SAME(BrakeLoadSensing);
+		SAME(BrakeThermalMassKJ); SAME(BrakeCooling); SAME(FadeStartTemp); SAME(FadeFullTemp); SAME(MinBrakeEffectiveness);
 #undef SAME
 		Same(G.Number("bABS", 0.0), S.bABS ? 1.0 : 0.0, "bABS", W);
 		const J* Gears = G.Get("GearRatios");
@@ -131,8 +133,8 @@ HTS_TEST(SpecParity_Yak_Flatbed_Matches_The_Catalogue)
 	J G;
 	HTS_REQUIRE(CatalogueSpec("heavy_kraz250", G));
 	CompareSpec(G, MakeKrazSpec(true), "Yak 6x4 (heavy_kraz250)");
-	Same(G.Number("KerbTonnes"), 12.7, "KerbTonnes", "Yak");
-	Same(G.Number("MaxCargoTonnes"), 14.5, "MaxCargoTonnes", "Yak");
+	Same(G.Number("KerbTonnes"), YakKerbT, "KerbTonnes", "Yak");
+	Same(G.Number("MaxCargoTonnes"), YakCargoT, "MaxCargoTonnes", "Yak");
 }
 
 HTS_TEST(SpecParity_Monal_Matches_The_Catalogue)
@@ -145,14 +147,12 @@ HTS_TEST(SpecParity_Monal_Matches_The_Catalogue)
 
 HTS_TEST(SpecParity_The_Centre_Of_Gravity_Of_The_Tests_Is_The_Games)
 {
-	// the realism tests build the Yak's centre of gravity themselves (a share of the weight on the steered axle by the lever rule, the cargo at x -1.85, z 1.9); the game builds it from CogXEmpty / CogXLoaded /
-	// CogHeight* of the catalogue (HtsTruckPawn::SetupSim). They must be the same place, else the braking, load transfer and axle-load numbers are those of another truck
+	// the realism tests build the Yak's centre of gravity themselves (Harness.h YakCog: a share of the weight on the steered axle by the lever rule, the cargo at x -1.764, z 2.0); the game builds it from
+	// CogXEmpty / CogXLoaded / CogHeight* of the catalogue (HtsTruckPawn::SetupSim). They must be the same place, else the braking, load transfer and axle-load numbers are those of another truck
 	J G;
 	HTS_REQUIRE(CatalogueSpec("heavy_kraz250", G));
 	const Spec S = MakeKrazSpec(true);
-	const V3 Empty = CogFromFrontShare(S, 0.37, 1.25);
-	const double Kerb = 12.7, Cargo = 14.5;
-	const V3 Laden = (Empty * Kerb + V3(-1.85, 0.0, 1.9) * Cargo) / (Kerb + Cargo);
+	const V3 Empty = YakCog(S), Laden = YakCog(S, YakCargoT);
 	Same(G.Number("CogXEmpty"), Empty.X, "CogXEmpty", "Yak", 0.01);
 	Same(G.Number("CogXLoaded"), Laden.X, "CogXLoaded", "Yak", 0.03);
 	Same(G.Number("CogHeightEmpty"), Empty.Z, "CogHeightEmpty", "Yak", 0.01);
@@ -215,4 +215,59 @@ HTS_TEST(SpecParity_Factory_Kraz250_Cog_Matches_The_Catalogue)
 	Same(TrailerNumber(Body, R"(S->CogXLoaded)"), G.Number("CogXLoaded"), "CogXLoaded", "factory Kraz250", 0.01);
 	Same(TrailerNumber(Body, R"(S->CogHeightEmpty)"), G.Number("CogHeightEmpty"), "CogHeightEmpty", "factory Kraz250", 0.01);
 	Same(TrailerNumber(Body, R"(S->CogHeightLoaded)"), G.Number("CogHeightLoaded"), "CogHeightLoaded", "factory Kraz250", 0.01);
+}
+
+namespace
+{
+	/** The speed at an engine speed in the top gear (the high range of a transfer box), from the catalogue entry: the mean radius of the driven tyres. */
+	double TopGearKmh(const J& G, double Rpm)
+	{
+		const J* Gears = G.Get("GearRatios");
+		const J* Axles = G.Get("Axles");
+		if (!Gears || Gears->A.empty() || !Axles) return 0.0;
+		double R = 0.0; int N = 0;
+		for (const J& A : Axles->A) if (A.Number("bDriven", 0.0) > 0.5) { R += A.Number("TyreRadius"); ++N; }
+		if (N == 0) return 0.0;
+		const double Ratio = Gears->A.back().N * G.Number("FinalDrive") * G.Number("TransferHigh", 1.0);
+		return Rpm * RpmToRad / Ratio * (R / N) * 3.6;
+	}
+}
+
+// ---- every truck of the catalogue against its sources (Docs/Research/TRUCK_PHYSICS_REFERENCE.md sections 6 and 7): the engine, the gearing's top speed, the masses against the published gross, ABS
+// by the era of the truck, India's 60 km/h speed governors (CMVR Rule 118) for the dumper and the tankers
+HTS_TEST(SpecParity_Fleet_Numbers_Match_Their_Sources)
+{
+	struct Row { const char* Id; double Hp, Nm, RatedRpm, GrossMax, Governor; bool bAbs; };
+	const Row Rows[] = {
+		{ "heavy_kraz250", 240.0, 883.0, 2100.0, 24.0, 75.0, false },           // AutoKrAZ KrAZ-250: 176 kW (240 PS) at 2100, 883 Nm, gross 24.0 t
+		{ "heavy_kraz250_tanker", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
+		{ "heavy_kraz250_cement", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
+		{ "heavy_kraz250_mixer", 240.0, 883.0, 2100.0, 24.0, 75.0, false },
+		{ "heavy_kraz250_dump", 240.0, 883.0, 2100.0, 23.515, 60.0, false },    // AutoKrAZ KrAZ-256B1: kerb 10,850 kg, 12,500 kg, gross 23,515 kg
+		{ "heavy_magirus290", 290.0, 809.0, 2650.0, 26.0, 73.0, false },         // Magirus-Deutz 290 D 26 K: 290 PS at 2650, 809 Nm, gross 26 t, 73 km/h (secondary)
+		{ "artic_ct680", 475.0, 2304.0, 1700.0, 0.0, 80.0, true },               // Cat CT680: CT13 475 hp at 1700 rpm, 2304 Nm at 1000 rpm; ABS (FMVSS 121, UN R13 5.2.1.22)
+	};
+	for (const Row& R : Rows)
+	{
+		J G;
+		HTS_REQUIRE(CatalogueSpec(R.Id, G));
+		Same(G.Number("Horsepower"), R.Hp, "Horsepower", R.Id);
+		Same(G.Number("PeakTorqueNm"), R.Nm, "PeakTorqueNm", R.Id, 0.002);
+		Same(G.Number("RatedRpm"), R.RatedRpm, "RatedRpm", R.Id);
+		Same(GameNumber(G, "GovernorKmh"), R.Governor, "GovernorKmh", R.Id);
+		Same(G.Number("bABS", 0.0), R.bAbs ? 1.0 : 0.0, "bABS", R.Id);
+		if (R.GrossMax > 0.0) HTS_CHECK_MSG(G.Number("KerbTonnes") + G.Number("MaxCargoTonnes") <= R.GrossMax + 1e-6, std::string(R.Id) + ": kerb + cargo over the published gross");
+	}
+	// the KrAZ-256B1 dump: the maker's masses
+	J D;
+	HTS_REQUIRE(CatalogueSpec("heavy_kraz250_dump", D));
+	Same(D.Number("KerbTonnes"), 10.85, "KerbTonnes", "dump");
+	Same(D.Number("MaxCargoTonnes"), 12.5, "MaxCargoTonnes", "dump");
+	// the gearing reaches what the trucks are listed at: the KrAZ family at its 2275 rpm 62-75 km/h (the KrAZ-257B1 with the same driveline 68, the KrAZ-256B1 68), the Magirus 73 km/h at its rated speed
+	J K, M;
+	HTS_REQUIRE(CatalogueSpec("heavy_kraz250", K) && CatalogueSpec("heavy_magirus290", M));
+	const double KTop = TopGearKmh(K, K.Number("RedlineRpm")), MTop = TopGearKmh(M, M.Number("RatedRpm"));
+	std::printf("    top gear: the KrAZ %.1f km/h at %.0f rpm, the Magirus %.1f km/h at %.0f rpm\n", KTop, K.Number("RedlineRpm"), MTop, M.Number("RatedRpm"));
+	HTS_CHECK_MSG(KTop > 62.0 && KTop < 75.0, "the KrAZ's top gear: " + HtsTest::Show(KTop));
+	HTS_CHECK_MSG(std::fabs(MTop - 73.0) < 0.05 * 73.0, "the Magirus's top gear: " + HtsTest::Show(MTop));
 }

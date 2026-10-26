@@ -112,12 +112,14 @@ HTS_TEST(Drive_Gravel_Climb_Needs_The_Locks)
 	// gravel tracks that lean to one side, the truck empty: the uphill wheels carry less, and open differentials give every wheel the torque the lightest one can take (derived: the lean moves
 	// tan(lean) x 1.25 / 2.07 of an axle's load across, so the uphill wheels carry 41 % of it on a 15 % lean, 35 % on 25 %; open differentials then get 82 % / 70 % of the grip the locks get).
 	// The driver's lock aid (both locks in while a wheel spins at crawl speed) uses the heavy wheels too.
-	// 20 % leaning 15 %: need 26.4 kN, open 35 kN, locked 43 kN: both climb, the locks faster. (Until 2026-10-26 the open differentials stood here: the traction control let the light wheels slide at
-	// about 0.7 of their grip, 23 kN; with the traction control at the peak of the tyre they climb, as the numbers say.)
-	// 26 % leaning 25 %: need 33.3 kN, open 31 kN, locked 44 kN: only the locks get up.
+	// The empty KrAZ-250 (11.2 t, 56 % on the tandem standing, about 61 % on a 20 % climb; gravel 0.52):
+	// 20 % leaning 15 %: need 23.3 kN, open 28 kN, locked 34 kN: both climb, the locks faster. (Until 2026-10-26 the open differentials stood here: the traction control let the light wheels slide at
+	// about 0.7 of their grip; with the traction control at the peak of the tyre they climb, as the numbers say.)
+	// 22 % leaning 25 %: need 26 kN, open 24 kN, locked 34 kN: only the locks get up. (The 400 hp Yak of 12.7 t with 63 % on its tandem was tested on 26 %; the empty KrAZ has 14 % to spare there with
+	// the locks, which the leaning gravel eats.)
 	// On gravel that does not lean the locks change nothing (the balance beam of the tandem keeps the wheels of a side equally loaded)
 	struct Case { double Grade, Lean; };
-	for (const Case C : { Case{ 0.20, 0.15 }, Case{ 0.26, 0.25 } })
+	for (const Case C : { Case{ 0.20, 0.15 }, Case{ 0.22, 0.25 } })
 	{
 		double Secs[2] = {};
 		for (const bool bAid : { false, true })

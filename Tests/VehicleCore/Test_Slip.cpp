@@ -45,7 +45,7 @@ HTS_TEST(Slip_Settle_Flat)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, 0.37, true);
+	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 4.0);
 	HTS_CHECK(Finite(R));
 	HTS_CHECK_EQ(R.Veh->Output().GroundedWheels, 6);
@@ -61,7 +61,7 @@ HTS_TEST(Slip_Accel_Flat)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, 0.37, true);
+	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 2.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -74,14 +74,15 @@ HTS_TEST(Slip_Accel_Flat)
 	std::printf("    slip accel flat: %.1f km/h at 2.5 s, %.1f at 5.5 s, %.1f at 10 s, gear %d rpm %.0f (legacy 12, 22, 42; Unreal drive 11, 21, 33)\n", V25, V55, V100, R.Veh->Output().Gear, R.Veh->Output().EngineRpm);
 	HTS_CHECK(Finite(R));
 	HTS_CHECK(V25 > 10.0 && V25 < 25.0);          // (derived) as Core_Accel_Flat_Unladen
-	HTS_CHECK(V100 > 40.0 && V100 < 62.0);
+	// (derived) the empty KrAZ-250 (11.2 t, 150 kW at the wheels): about 65 % of it over the 7 s of the first 10 that are not launch and shifts, 0.7 MJ -> 11 m/s = 40 km/h
+	HTS_CHECK_MSG(V100 > 33.0 && V100 < 48.0, "10 s: " + HtsTest::Show(V100) + " km/h");
 }
 
 HTS_TEST(Slip_Brake_From_9ms)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, 0.37, true);
+	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 2.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -99,7 +100,7 @@ HTS_TEST(Slip_Hold_Parked_30pct)
 {
 	Terrain G = SlopedGround(0.30);
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, 0.37, true);
+	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 3.0);
 	const V3 P0 = R.B.Origin;
 	R.Run(20.0);
@@ -111,11 +112,11 @@ HTS_TEST(Slip_Hold_Parked_30pct)
 
 HTS_TEST(Slip_StandingStart_30pct)
 {
-	for (double Cargo : { 0.0, 14.5 })
+	for (double Cargo : { 0.0, YakCargoT })
 	{
 		Terrain G = SlopedGround(0.30);
 		Rig R;
-		InitKraz(R, G, 0, 0, 0, Cargo, 0.37, true);
+		InitKraz(R, G, 0, 0, 0, Cargo, YakFrontShare, true);
 		Settle(R, 3.0);
 		R.In.bParkingBrake = false;
 		R.In.Throttle = 1.0;

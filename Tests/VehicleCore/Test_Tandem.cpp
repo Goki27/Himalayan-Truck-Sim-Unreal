@@ -20,9 +20,9 @@ namespace
 		Spec S = MakeGameYakSpec();
 		if (BeamTravel >= 0.0) S.TandemBeamTravel = BeamTravel;
 		Rig R;
-		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		double Mass = 12700.0;
-		if (CargoT > 0.0) { Cog = (Cog * 12.7 + V3(-1.85, 0.0, 1.9) * CargoT) / (12.7 + CargoT); Mass += CargoT * 1000.0; }
+		V3 Cog = YakCog(S);
+		double Mass = YakMassKg();
+		if (CargoT > 0.0) { Cog = (Cog * YakKerbT + YakCargoAt() * CargoT) / (YakKerbT + CargoT); Mass += CargoT * 1000.0; }
 		R.Init(S, Mass, Cog, G, 0.0, 0.0, 0.0);
 		R.In.bParkingBrake = true;
 		R.Run(3.0);
@@ -34,7 +34,7 @@ namespace
 
 HTS_TEST(Tandem_Balance_Beam_Shares_The_Load_Of_A_Side)
 {
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 	{
 		const std::vector<double> Flat = LoadsOverDip(0.0, Cargo), Dip = LoadsOverDip(0.12, Cargo), NoBeam = LoadsOverDip(0.12, Cargo, 0.0);
 		// wheels: 0 front left, 1 front right, 2 middle left, 3 middle right, 4 rear left, 5 rear right
@@ -74,6 +74,8 @@ HTS_TEST(Tandem_Balance_Beam_Keeps_Traction_Over_A_Dip_With_Open_Differentials)
 	R.In.Throttle = 1.0;
 	R.Run(15.0);
 	std::printf("    middle left wheel over a 0.25 m dip on 5 %%: its load %.1f kN, open differentials, full throttle 15 s: %.1f km/h\n", DippedLoad / 1000.0, R.SpeedKmh());
-	HTS_CHECK(DippedLoad > 12000.0);              // about half of the side (the anti-roll bar of the middle axle moves a little of it), against nothing with one spring per axle
+	// about half of the side (the anti-roll bar of the middle axle moves a little of it), against nothing with one spring per axle; the side carries half of the tandem's 56 % of the empty Yak
+	const double SideStatic = YakMassKg() * Gravity * (1.0 - YakFrontShare) / 2.0;
+	HTS_CHECK_MSG(DippedLoad > 0.3 * SideStatic, "the dipped wheel keeps a share of its side: " + HtsTest::Show(DippedLoad / SideStatic));
 	HTS_CHECK(R.SpeedKmh() > 15.0);
 }

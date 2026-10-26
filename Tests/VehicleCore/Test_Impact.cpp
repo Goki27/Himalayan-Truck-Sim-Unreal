@@ -25,7 +25,7 @@ namespace
 		Spec S = MakeKrazSpec(false);
 		S.bImpactGuard = bGuard;
 		Rig R;
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0.0, 0.0, 0.0);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0.0, 0.0, 0.0);
 		R.B.V = V3(Kmh / 3.6, 0, 0);
 		R.In.bParkingBrake = false;
 		R.In.Throttle = 0.35;
@@ -90,7 +90,7 @@ namespace
 		S.bImpactGuard = bGuard;
 		Rig R;
 		const double Yaw = Deg2Rad(YawDeg);
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0.0, 0.0, Yaw);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0.0, 0.0, Yaw);
 		R.B.V = V3(std::cos(Yaw), std::sin(Yaw), 0.0) * (Kmh / 3.6);
 		R.In.bParkingBrake = false;
 		R.In.Throttle = 0.35;
@@ -189,7 +189,7 @@ HTS_TEST(Impact_Guard_Does_Not_Touch_Normal_Driving)
 			Spec S = MakeKrazSpec(false);
 			S.bImpactGuard = G2 == 1;
 			Rig R;
-			R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0);
+			R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);
 			R.In.Throttle = 1.0;
 			R.Run(10.0);
 			Speed[G2] = R.SpeedMs();
@@ -208,7 +208,7 @@ namespace
 		ApplyFeel(S, FeelProfile());
 		if (!bSlowMargin) S.BumpMarginSlow = S.BumpMargin;
 		Rig R;
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0, DropM);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0, DropM);
 		R.In.bParkingBrake = true;
 		for (int I = 0; I < 120 * 8; ++I)
 		{
@@ -247,7 +247,7 @@ HTS_TEST(Impact_Start_Speed_Keeps_The_Speed)
 		Terrain G = FlatGround();
 		Spec S = MakeKrazSpec(true);
 		Rig R;
-		R.Init(S, 12700.0, CogFromFrontShare(S, 0.37, 1.25), G, 0, 0, 0);
+		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);
 		R.In.bParkingBrake = false;
 		R.In.Throttle = 0.3;
 		R.Run(1.5);

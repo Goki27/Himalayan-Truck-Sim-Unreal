@@ -84,8 +84,8 @@ namespace HtsVeh
 			// thrown at speed in a forward gear: the gear that suits the speed (the tallest one that keeps the engine above the downshift speed), as the automated box would have it
 			if (Gear > 0)
 				for (int32_t G_ = static_cast<int32_t>(S.GearRatios.size()); G_ >= 1; --G_)
-					if (SpeedMs / S.DriveRadius * S.GearRatios[G_ - 1] * S.FinalDrive / RpmToRad >= S.DownshiftRpm + 150.0 || G_ == 1) { Gear = G_; break; }
-			const double GearTotal = Gear > 0 && Gear <= static_cast<int32_t>(S.GearRatios.size()) ? S.GearRatios[Gear - 1] * S.FinalDrive : 0.0;
+					if (SpeedMs / S.DriveRadius * Ratio(G_) / RpmToRad >= S.DownshiftRpm + 150.0 || G_ == 1) { Gear = G_; break; }
+			const double GearTotal = Gear > 0 && Gear <= static_cast<int32_t>(S.GearRatios.size()) ? Ratio(Gear) : 0.0;
 			if (GearTotal > 0.0) EngineOmega = std::clamp(SpeedMs / S.DriveRadius * GearTotal, S.IdleRpm * RpmToRad, S.RedlineRpm * RpmToRad);
 		}
 	}
@@ -109,8 +109,9 @@ namespace HtsVeh
 	double Vehicle::Ratio(int32_t G_) const
 	{
 		if (G_ == 0 || S.GearRatios.empty()) return 0.0;
-		if (G_ < 0) return -S.ReverseRatio * S.FinalDrive;
-		return S.GearRatios[std::clamp<size_t>(static_cast<size_t>(G_ - 1), 0, S.GearRatios.size() - 1)] * S.FinalDrive;
+		const double Range = (bLowIn && S.TransferLow > 0.0) ? S.TransferLow : S.TransferHigh;
+		if (G_ < 0) return -S.ReverseRatio * Range * S.FinalDrive;
+		return S.GearRatios[std::clamp<size_t>(static_cast<size_t>(G_ - 1), 0, S.GearRatios.size() - 1)] * Range * S.FinalDrive;
 	}
 
 	double Vehicle::MaxTorque(double Rpm) const
@@ -571,6 +572,40 @@ namespace HtsVeh
 				else if (Gear == 0 && std::fabs(Speed) < 1.0) BeginShift(-1, Speed, S.ShiftTime);
 			}
 
+			// the two-speed transfer box (KrAZ-250: high 1.23, low 2.28): it changes at a stop or a walking pace (TransferRange::ShiftMaxMs), the clutch open for a second. The driver's request (the
+			// producer's key G toggles, the pad sets high or low) is taken there and refused above it (not kept for later: the HUD says STOP TO CHANGE RANGE); a request during the change is
+			// ignored. With the automatic the box goes to low range by itself, at a standstill, for a start the high range cannot pull (first gear high at the bite with half the boost against the
+			// load and 0.5 m/s2, the rule of LaunchGear) and back to high when first high pulls with a fifth to spare, unless the driver asked for low; a driver who asks for high at a stop keeps
+			// the automatic out of it until the truck has moved off. The HUD says when the automatic chose it (VehicleOut::bLowRangeAuto)
+			RangeRefusedT = std::max(0.0, RangeRefusedT - Dt);
+			if (S.TransferLow > 0.0 && In.RangeRequest != TransferRange::None)
+			{
+				if (std::fabs(Speed) >= TransferRange::ShiftMaxMs) RangeRefusedT = TransferRange::RefusedHoldS;
+				else if (ShiftTimer <= 0.0)
+				{
+					const bool bWant = In.RangeRequest == TransferRange::Toggle ? !bLowIn : In.RangeRequest == TransferRange::Low;
+					bLowSel = bWant;
+					bAutoHeld = !bWant;
+					if (bWant != bLowIn) { bLowIn = bWant; ShiftTimer = std::max(ShiftTimer, 1.0); SinceShift = 0.0; }
+					bLowAuto = false;
+				}
+			}
+			if (std::fabs(Speed) > 1.0) bAutoHeld = false;
+			if (S.TransferLow > 0.0 && In.bAutomatic && !bLowSel && !bAutoHeld && Gear >= 0 && std::fabs(Speed) < 0.15 && ShiftTimer <= 0.0)
+			{
+				const double KHigh = S.GearRatios[0] * S.TransferHigh * S.FinalDrive;
+				double WheelI = 0.0;
+				for (const Wheel& W : Wheels) WheelI += W.Inertia;
+				const double Kr = KHigh / std::max(0.1, S.DriveRadius);
+				const double MassEffHigh = Mass + EngineInertia * Kr * Kr * S.DrivetrainEfficiency + WheelI / std::max(0.01, S.DriveRadius * S.DriveRadius);
+				const double PullHigh = MaxTorque(S.ClutchEngageRpm + 250.0) * (S.bTurbo ? Lerp(S.TurboOffTorque, 1.0, 0.5) : 1.0) * AltitudePowerNow * KHigh * S.DrivetrainEfficiency / S.DriveRadius;
+				const double Need = std::max(0.0, LaunchResist) + 0.5 * MassEffHigh;
+				const bool bAuto = bLowAuto ? PullHigh < 1.2 * Need : PullHigh < Need;
+				if (bAuto != bLowIn) { bLowIn = bAuto; ShiftTimer = std::max(ShiftTimer, 1.0); SinceShift = 0.0; }
+				bLowAuto = bLowIn && bAuto;
+			}
+			Out.bLowRange = bLowIn; Out.bLowRangeAuto = bLowAuto; Out.bRangeRefused = RangeRefusedT > 0.0;
+
 			// automatic: the pedals of the game's keys. S brakes; at a standstill a SECOND press of S (released at the stop and pressed again, held 0.4 s) selects reverse and the pedals swap (S drives back,
 			// W brakes); in reverse a press of W that begins at the standstill selects the forward gear. A pedal held into the stop, or from rest, only brakes (the producer's keys: "from rest on a slope
 			// the truck must stay"; the old rule "the brake held 0.4 s at a stop selects reverse" turned a held brake into a full reverse pedal, the editor drive reversed at 8 km/h with the brake down)
@@ -989,13 +1024,15 @@ namespace HtsVeh
 
 		}
 
-		// brake heat: the work of the service brakes goes into the drums of the axle, the airflow takes it away (Unity BrakeThermalModel, per axle)
+		// brake heat: the work of the service brakes goes into the brakes of the axle, the airflow takes it away (per axle). The model of the FHWA Grade Severity Rating System (Myers et al.,
+		// FHWA-RD-79-116, 1980, p. 44, measured on a 3-S2 with thermocouples in the linings): the cooling rate K1 = 1.23 + 0.0256 V(mph) per hour, so it grows as 1 + v / 21.5 m/s (BrakeCooling is
+		// its value at a standstill); the temperature is the lining's (the fade limits are lining temperatures). The old Unity model cooled 6-18 x faster with a third of the heat capacity
 		if (S.bSlipDriveline)
 		{
 			std::vector<double> Power(S.Axles.size(), 0.0);
 			for (int32_t i = 0; i < NW; ++i) Power[Wheels[i].Axle] += (BrakeForce[i] * (LoadSum > 0.0 ? 1.0 : 0.0)) * std::fabs(Patches[i].VLong);
 			const double CapJ = S.BrakeThermalMassKJ * 1000.0 / std::max<size_t>(1, S.Axles.size());
-			const double Airflow = std::min(0.3 + std::fabs(Speed) / (50.0 / 3.6), 3.0);
+			const double Airflow = 1.0 + std::fabs(Speed) / 21.5;
 			for (size_t a = 0; a < S.Axles.size(); ++a)
 			{
 				const double Heat = Power[a] * S.BrakeHeatScale / CapJ;

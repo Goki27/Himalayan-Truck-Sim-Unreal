@@ -36,12 +36,12 @@ HTS_TEST(Core_StaticLoads_FrontShare)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, 0.37);
+	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare);
 	Settle(R, 4.0);
 	double Front = 0.0, Total = 0.0;
 	for (int I = 0; I < R.Veh->NumWheels(); ++I) { const double L = R.Veh->Output().Wheels[I].Load; Total += L; if (I < 2) Front += L; }
 	HTS_CHECK_NEAR(Total, R.MassKg * Gravity, 0.03 * R.MassKg * Gravity);
-	HTS_CHECK_NEAR(Front / Total, 0.37, 0.03);
+	HTS_CHECK_NEAR(Front / Total, YakFrontShare, 0.03);
 }
 
 HTS_TEST(Core_Settle_Flat)
@@ -133,12 +133,12 @@ HTS_TEST(Core_StandingStart_30pct_Laden)
 {
 	Terrain G = SlopedGround(0.30);
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 14.5);
+	InitKraz(R, G, 0, 0, 0, YakCargoT);
 	Settle(R, 3.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
 	R.Run(15.0);
-	std::printf("    standing start on 30 %% with 14.5 t: %.1f km/h after 15 s, gear %d\n", R.SpeedKmh(), R.Veh->Output().Gear);
+	std::printf("    standing start on 30 %% with 12.8 t: %.1f km/h after 15 s, gear %d\n", R.SpeedKmh(), R.Veh->Output().Gear);
 	HTS_CHECK(R.SpeedKmh() > 2.0);
 }
 

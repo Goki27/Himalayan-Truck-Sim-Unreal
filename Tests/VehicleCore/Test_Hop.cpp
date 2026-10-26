@@ -25,9 +25,9 @@ namespace
 		Spec S = MakeKrazSpec(true);
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
-		V3 Cog = CogFromFrontShare(S, 0.37, 1.25);
-		double Mass = 12700.0;
-		if (bLaden) { Cog = (Cog * 12.7 + V3(-1.85, 0.0, 1.9) * 14.5) / 27.2; Mass = 27200.0; }
+		V3 Cog = YakCog(S);
+		double Mass = YakMassKg();
+		if (bLaden) { Cog = (Cog * YakKerbT + YakCargoAt() * YakCargoT) / (YakKerbT + YakCargoT); Mass = YakMassKg(YakCargoT); }
 		R.Init(S, Mass, Cog, G, 0.0, 0.0, 0.0, DropHeight);
 		const double V0 = Kmh / 3.6;
 		R.B.V = V3(V0, 0.0, 0.0); R.Veh->OnTeleport(V0);
@@ -162,9 +162,9 @@ HTS_TEST(Hop_Drop_Curb_And_Hard_Landing_Settle)
 		while (Ref.Time < 4.0) Ref.Step();
 		double Sum = 0.0;
 		for (const WheelOut& W : R.Veh->Output().Wheels) Sum += W.Load / Gravity;
-		std::printf("    set down from 0.35 m: after 4 s the ride height is %.3f m (at rest %.3f m), the tyres carry %.0f kg of 12700 kg, the highest wheel load in the landing %.1f t\n", R.B.Origin.Z, Ref.B.Origin.Z, Sum, MaxWheelT);
+		std::printf("    set down from 0.35 m: after 4 s the ride height is %.3f m (at rest %.3f m), the tyres carry %.0f kg of %.0f kg, the highest wheel load in the landing %.1f t\n", R.B.Origin.Z, Ref.B.Origin.Z, Sum, YakMassKg(), MaxWheelT);
 		HTS_BAND("ride height after the landing minus the rest ride height (m)", std::fabs(R.B.Origin.Z - Ref.B.Origin.Z), 0.0, 0.008);
-		HTS_BAND("tyre loads / weight after 4 s", Sum / 12700.0, 0.97, 1.03);
+		HTS_BAND("tyre loads / weight after 4 s", Sum / YakMassKg(), 0.97, 1.03);
 		HTS_BAND("the highest single wheel load in the landing (t)", MaxWheelT, 1.0, 12.0);
 	}
 }

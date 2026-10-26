@@ -33,7 +33,7 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeMonal6x4(UObject* Outer)
 	S->DragArea = 8.5f;
 
 	S->PeakTorqueNm = 2305.f; S->Horsepower = 475.f; S->bTurbo = true;
-	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1200.f; S->RatedRpm = 1800.f; S->RedlineRpm = 2100.f;
+	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1000.f; S->RatedRpm = 1700.f; S->RedlineRpm = 2100.f;      // the Cat CT13 (Cat's CT680 page): 475 hp at 1700 rpm, 2304 Nm at 1000 rpm
 	S->IdleTorqueFraction = 0.72f; S->FrictionTorqueFraction = 0.12f; S->RevUpTime = 1.5f;
 	S->TurboLag = 0.8f; S->TurboOffTorque = 0.4f;
 	S->GearRatios = { 12.57f, 8.38f, 6.22f, 4.57f, 3.4f, 2.46f, 2.0f, 1.83f, 1.48f, 1.34f, 1.09f, 1.0f, 0.82f };
@@ -41,7 +41,7 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeMonal6x4(UObject* Outer)
 	S->UpshiftRpm = 1700.f; S->UpshiftRpmLight = 1350.f; S->DownshiftRpm = 1050.f; S->ClutchEngageRpm = 900.f;
 	S->StartGear = 2; S->GovernorKmh = 80.f;
 
-	S->MaxBrakeDecelG = 0.43f; S->BrakeApplyTime = 0.45f; S->bABS = false; S->ParkingBrakeG = 0.3f;
+	S->MaxBrakeDecelG = 0.43f; S->BrakeApplyTime = 0.45f; S->bABS = true; S->ParkingBrakeG = 0.3f;      // ABS: FMVSS 121 and UN R13 5.2.1.22
 	S->EngineBrakeLevels = 3; S->ExhaustBrakeTorqueFraction = 0.75f;
 
 	S->FifthWheel = FVector(-3.1f, 0.f, 1.39f);
@@ -53,12 +53,14 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeKraz250(UObject* Outer)
 	UHtsVehicleSpec* S = NewObject<UHtsVehicleSpec>(Outer, TEXT("Spec_Kraz250"));
 	S->DisplayName = FText::FromString(TEXT("KrAZ-250 flatbed 6x4"));
 	S->bHasEngine = true;
-	S->KerbTonnes = 12.7f;
-	S->MaxCargoTonnes = 14.5f;
+	// the real KrAZ-250 (AutoKrAZ catalogue, the 2022-04-12 archive of autokraz.com.ua/acat/acat_ru/info/17/216/model.html; Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 6): chassis 9.2 t
+	// (4.58 t front), gross 24.0 t (6.0 t front, 18.0 t on the bogie); the flatbed body about 2 t over the tandem (a design value)
+	S->KerbTonnes = 11.2f;
+	S->MaxCargoTonnes = 12.8f;
 	S->CogHeightEmpty = 1.25f;
 	S->CogHeightLoaded = 1.65f;
-	S->CogXEmpty = -0.167f;               // the engine and cab ahead of the tandem: 37 % of the kerb weight on the steer axle by the lever rule (the catalogue value; 0.75 here was 53 %)
-	S->CogXLoaded = -1.064f;
+	S->CogXEmpty = 0.205f;                // 43.6 % of the kerb weight on the steer axle by the lever rule
+	S->CogXLoaded = -0.845f;              // 25 % at the gross mass (the catalogue)
 
 	// Unity rig report (hubs of Kraz250_report.json): front axle +3.389, tandem -1.530 / -2.981; the model runs from -4.88 to +4.70 m, 3.0 m wide with the mirrors
 	S->BodyBoxCentre = FVector(-1.85f, 0.f, 1.55f);     // frame, tank and flatbed with tarp
@@ -68,7 +70,7 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeKraz250(UObject* Outer)
 
 	FHtsAxle Front;
 	Front.X = 3.389f; Front.HalfTrack = 1.0866f; Front.TyreRadius = 0.5468f; Front.TyreWidth = 0.329f;
-	Front.bSteered = true; Front.MaxSteerDeg = 36.f; Front.Travel = 0.22f; Front.AntiRoll = 0.8f;
+	Front.bSteered = true; Front.MaxSteerDeg = 30.7f; Front.Travel = 0.22f; Front.AntiRoll = 0.8f;      // the catalogue's 12 m turning radius at the outer wheel
 	FHtsAxle Mid;
 	Mid.X = -1.530f; Mid.HalfTrack = 1.033f; Mid.TyreRadius = 0.5461f; Mid.TyreWidth = 0.677f;
 	Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24f;
@@ -77,20 +79,22 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeKraz250(UObject* Outer)
 	S->Axles = { Front, Mid, Rear };
 
 	S->TyreGrip = 0.8f;
-	S->RollingResistance = 0.009f;
-	S->DragArea = 7.6f;
+	S->RollingResistance = 0.012f;        // with the drag area, the catalogue's coast-down of 700 m from 50 km/h at 24 t
+	S->DragArea = 6.0f;                   // a low-roof cab with a flatbed (EPA / NHTSA GHG low-roof bins 3.8-6.0 m2; a design value)
 
-	S->PeakTorqueNm = 1570.f; S->Horsepower = 400.f; S->bTurbo = true;      // YaMZ-7511 class V8 diesel
-	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1300.f; S->RatedRpm = 1900.f; S->RedlineRpm = 2200.f;
-	S->IdleTorqueFraction = 0.72f; S->FrictionTorqueFraction = 0.12f; S->RevUpTime = 1.5f;
+	S->PeakTorqueNm = 883.f; S->Horsepower = 240.f; S->bTurbo = false;       // YaMZ-238M2, naturally aspirated V8, 14.86 L: 176 kW at 2100 rpm, 883 Nm at 1250-1450
+	S->IdleRpm = 600.f; S->PeakTorqueRpm = 1250.f; S->RatedRpm = 2100.f; S->RedlineRpm = 2275.f;
+	S->IdleTorqueFraction = 0.72f; S->FrictionTorqueFraction = 0.3f; S->RevUpTime = 1.5f;         // motoring drag: FHWA GSRS 73 hp at 1900 rpm for the engines of 1980 = 274 Nm
 	S->TurboLag = 0.8f; S->TurboOffTorque = 0.4f;
-	S->GearRatios = { 11.2f, 7.9f, 5.6f, 4.0f, 2.9f, 2.05f, 1.45f, 1.0f, 0.75f };      // a 9-speed box: the 13-speed list of the tractor shifts too often for an unladen 12.7 t truck
-	S->ReverseRatio = 11.0f; S->FinalDrive = 5.11f; S->DrivetrainEfficiency = 0.87f; S->ShiftTime = 0.6f;
-	S->UpshiftRpm = 1850.f; S->UpshiftRpmLight = 1450.f; S->DownshiftRpm = 1000.f; S->ClutchEngageRpm = 850.f;
-	S->StartGear = 1; S->GovernorKmh = 85.f;
+	S->EngineInertia = 3.8f;
+	S->AltitudeFullPowerM = 0.f; S->AltitudePowerLossPerKm = 0.1f;
+	S->GearRatios = { 5.26f, 2.90f, 1.52f, 1.00f, 0.66f };                    // YaMZ-236N
+	S->ReverseRatio = 5.48f; S->FinalDrive = 8.21f; S->TransferHigh = 1.23f; S->TransferLow = 2.28f; S->DrivetrainEfficiency = 0.85f; S->ShiftTime = 0.6f;
+	S->UpshiftRpm = 1950.f; S->UpshiftRpmLight = 1500.f; S->DownshiftRpm = 1100.f; S->ClutchEngageRpm = 850.f;
+	S->StartGear = 1; S->GovernorKmh = 75.f;
 
-	S->MaxBrakeDecelG = 0.40f; S->BrakeApplyTime = 0.5f; S->bABS = false; S->ParkingBrakeG = 0.3f;
-	S->EngineBrakeLevels = 3; S->ExhaustBrakeTorqueFraction = 0.7f;
+	S->MaxBrakeDecelG = 0.52f; S->BrakeApplyTime = 0.45f; S->bABS = false; S->ParkingBrakeG = 0.3f; S->BrakeLoadSensing = 0.f;
+	S->EngineBrakeLevels = 1; S->ExhaustBrakeTorqueFraction = 0.36f;          // an exhaust flap: about 36 % of the peak torque (Volvo exhaust brake 200 kW at 2300 rpm on 2300 Nm)
 	return S;
 }
 

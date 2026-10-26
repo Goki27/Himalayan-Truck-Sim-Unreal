@@ -95,8 +95,9 @@ namespace HtsVeh
 			double Wm = 0.0;
 			for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven) Wm += std::fabs(Wheels[i].Omega);
 			Wm /= NDrivenTotal;
-			const double Ratio = std::min(1.0, Wm * S.FinalDrive / std::max(1.0, S.RetarderRefRpm * RpmToRad));
-			const double TWheel = S.RetarderMaxNm * RetarderLevelNow * Ratio * Ratio * S.FinalDrive * S.DrivetrainEfficiency / NDrivenTotal;
+			const double OutRatio = S.FinalDrive * ((bLowIn && S.TransferLow > 0.0) ? S.TransferLow : S.TransferHigh);       // the gearbox output turns at the wheels times the final drive and the transfer range
+			const double Ratio = std::min(1.0, Wm * OutRatio / std::max(1.0, S.RetarderRefRpm * RpmToRad));
+			const double TWheel = S.RetarderMaxNm * RetarderLevelNow * Ratio * Ratio * OutRatio * S.DrivetrainEfficiency / NDrivenTotal;
 			for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven && Patches[i].bContact) L[i].Tb += TWheel;
 		}
 		// the wheels' share of the shaft torque is fixed by the layout (every driven wheel 1 / N); a held wheel just absorbs its share in its brake

@@ -1,4 +1,4 @@
-// Debug traces (run with --filter Debug --set trace=1 [--set slip=1 --set slope=0.3 --set cargo=14.5 --set secs=12 --set brakeAt=-1]): not part of the regular run unless the setting is given.
+// Debug traces (run with --filter Debug --set trace=1 [--set slip=1 --set slope=0.3 --set cargo=12.8 --set secs=12 --set brakeAt=-1]): not part of the regular run unless the setting is given.
 #include "HtsTest.h"
 #include "Harness.h"
 
@@ -10,7 +10,7 @@ HTS_TEST(Debug_Trace_Start)
 	const double Slope = std::atof(HtsTest::Setting("slope", "0.30").c_str());
 	Terrain G = SlopedGround(Slope);
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, std::atof(HtsTest::Setting("cargo", "0").c_str()), std::atof(HtsTest::Setting("front", "0.37").c_str()), !HtsTest::Setting("slip").empty());
+	InitKraz(R, G, 0, 0, 0, std::atof(HtsTest::Setting("cargo", "0").c_str()), std::atof(HtsTest::Setting("front", "0.436").c_str()), !HtsTest::Setting("slip").empty());
 	R.In.bParkingBrake = true;
 	R.Run(3.0);
 	R.In.bParkingBrake = false;

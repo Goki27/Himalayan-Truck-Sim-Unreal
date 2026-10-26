@@ -28,6 +28,7 @@ struct FHtsDriverInput
 	int32 ForceGear = INT32_MIN;   // tests: put it in this gear now
 	bool bDiffLock = false;        // locks the left / right differentials of the driven axles (slip driveline)
 	bool bInterAxleLock = false;   // locks the differential between the driven axles (slip driveline)
+	int32 RangeRequest = 0;        // the driver's transfer-box request, HtsVeh::TransferRange: 1 high, 2 low, 3 toggle; consumed once by the physics thread; taken under 0.5 m/s, else refused (bRangeRefused)
 	bool bIgnition = true;         // false: the engine runs down and stops (slip driveline); true: the fuel is on and the idle governor holds the engine
 	float AltitudeM = 0.f;         // real altitude above sea level (game height x the vertical scale of the map): the thin air derates the engine
 	FVector Wind = FVector::ZeroVector;   // the wind over the road, world m/s (the weather sets it): the relative air speed of the body, the crosswind
@@ -74,6 +75,9 @@ struct FHtsVehicleOutput
 	float SpringBrakeShare = 0.f;  // 0..1, the share of the spring (parking) brake force applied: 1 with the switch on, rising as the air falls from 3.1 to 1.4 bar with it off
 	bool bSpringBrakeOn = false;   // the spring brakes hold: the switch, or the air ran low (the HUD's SPRING BRAKES ON)
 	bool bParkingBrake = false;    // the driver's parking-brake switch as the core saw it
+	bool bLowRange = false;        // the transfer box is in low range (the HUD's L)
+	bool bLowRangeAuto = false;    // ... put in by the automatic for a start the high range could not pull (the HUD's LOW RANGE)
+	bool bRangeRefused = false;    // a range request was refused in the last 0.25 s: the truck rolled (the HUD's STOP TO CHANGE RANGE)
 	float TractionControl = 1.f;                 // share of the throttle the traction control lets through (1 = not acting)
 	bool bSlipDriveline = false;                 // which model is running
 };

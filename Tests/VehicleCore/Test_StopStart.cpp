@@ -24,7 +24,7 @@ HTS_TEST(StopStart_Brake_Held_From_Rest_Stands_In_A_Forward_Gear)
 {
 	int Cases = 0, Bad = 0;
 	double WorstMoved = 0.0;
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 		for (const double Grade : { -0.12, -0.07, 0.0, 0.07, 0.12, 0.18 })
 			for (const bool bFromPark : { false, true })
 			{
@@ -138,7 +138,7 @@ HTS_TEST(StopStart_First_Press_From_Rest_Only_Brakes)
 // ---- (2) stopped in a tall gear with the pedal flat (round 2: gear 5 at 0 km/h, 950 rpm): the box puts in the pull-away gear at once, the clutch closes and the truck pulls away; traction control on
 HTS_TEST(StopStart_Stopped_In_A_Tall_Gear_With_The_Pedal_Down_Pulls_Away)
 {
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 		for (const double Grade : { 0.01, 0.04, 0.08 })
 		{
 			Terrain G = SlopedGround(Grade);
@@ -275,7 +275,7 @@ HTS_TEST(StopStart_Break_Chatter_Ice_And_Sawtooth)
 		HTS_CHECK(R.SpeedMs() > VBefore);
 	}
 	// (e) the saw-tooth: 20 m flat, 20 m of 30 %, again and again, empty and laden, full pedal: no chatter, no roll-back, no stall
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 	{
 		Terrain G;
 		G.Height = [](double X, double) { const double P = std::fmod(std::max(0.0, X), 40.0); return 6.0 * std::floor(std::max(0.0, X) / 40.0) + (P < 20.0 ? 0.0 : 0.30 * (P - 20.0)); };
@@ -333,7 +333,7 @@ HTS_TEST(SpringBrake_Output_And_Fixed_Force)
 		HTS_CHECK(O.AirBar < 1.4 && O.SpringBrakeShare > 0.99 && O.bSpringBrakeOn && !O.bParkingBrake);
 	}
 	// the fixed force: the empty truck stands on 35 % on its spring brakes (the tandem's grip is the limit: about 0.5 g of the truck), the laden one on 25 %
-	for (const auto& C : { std::pair<double, double>{ 0.0, 0.35 }, std::pair<double, double>{ 14.5, 0.25 } })
+	for (const auto& C : { std::pair<double, double>{ 0.0, 0.35 }, std::pair<double, double>{ YakCargoT, 0.25 } })
 	{
 		Terrain G = SlopedGround(C.second);
 		Rig R;

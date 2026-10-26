@@ -59,8 +59,10 @@ HTS_TEST(GearboxBreak_Random_Pedals_Grades_Loads_And_Spikes)
 		{
 			// both pedals off and the parking brake on, as a player parks (the random pedals may have selected reverse with a second press at a standstill, and in reverse that pedal drives the
 			// truck back: the first version of this test "braked" a reversing truck backwards down the grade)
+			// The wait reads the whole velocity, not the speed along the body: a truck that spun on the descent (no ABS, the random full pedal locks the wheels) slides sideways with no speed
+			// along its body (seed 424242: 6.4 m "creep" that was the end of such a slide)
 			R.In.Throttle = 0.0; R.In.Brake = 0.0; R.In.bParkingBrake = true;
-			for (int K = 0; K < 120 * 40 && std::fabs(R.SpeedMs()) > 0.05; ++K) R.Step();        // from 90 km/h down a 15 % slope the spring brake (0.3 g against 0.15 g) takes about 17 s
+			for (int K = 0; K < 120 * 40 && R.B.V.Size() > 0.05; ++K) R.Step();        // from 90 km/h down a 15 % slope the spring brake (0.3 g against 0.15 g) takes about 17 s
 			R.Run(0.5);
 			const V3 P0 = R.B.Origin;
 			R.Run(4.0);

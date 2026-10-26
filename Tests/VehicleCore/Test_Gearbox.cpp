@@ -40,17 +40,22 @@ namespace
 }
 
 // ---- full throttle from a standing start up a long 12 % grade (the hero road has 11.7 % on average and 10-15 % for long stretches: the map's 1:10 vertical scale doubles the real grades).
-// (derived) 400 hp at the rated speed = 298 kW, x 0.87 driveline = 259 kW at the wheels; the empty Yak needs 12.7 t x g x (0.119 + 0.009) = 15.9 kN on 12 %: about 16 m/s is the power limit, the gear steps
-// and drag leave about 45-55 km/h; laden 27.2 t: 34.1 kN -> 7.6 m/s (27 km/h); a 40 t overload: 50 kN -> 5.2 m/s (19 km/h). The task's bands: empty 30-40 km/h or more, laden 10-20 km/h or more
+// (derived, the KrAZ-250: 176 kW, 883 Nm, gears 5.26 / 2.90 / 1.52 / 1.00 / 0.66 x 1.23 (high) or 2.28 (low) x 8.21, 0.85 driveline, 0.546 m tyres; the redline 2275 rpm is 8.8 km/h in first, 16 in
+// second, 30 in third). The empty Yak needs 11.2 t x g x (0.119 + 0.012) = 14.4 kN on 12 %: third gives 19 kN at the rated speed, fourth 14 kN at the torque peak: it climbs in third at 28-30 km/h.
+// Laden 24 t needs 30.8 kN: second gives 36 kN, but from a standstill the box does not make the 1-2 shift on the climb (it would land at 810 rpm with 0.1 m/s2 to spare: a driver does not shift a
+// KrAZ there either): first at its 8.8 km/h; arriving at the climb in second it holds 14-16 km/h (the main chat's "laden 12 % about 12-15 km/h"). A 40 t overload needs 51 kN: first in the low range at
+// about 4.6 km/h (first high would give 66 kN at the rated speed, the box picks the low range for the start and keeps it)
 HTS_TEST(Gearbox_Full_Throttle_Climb_12pct_Empty_Laden_And_40t)
 {
-	struct Case { double CargoT, MinKmh, MaxKmh; const char* Name; };
-	for (const Case& C : { Case{ 0.0, 32.0, 60.0, "empty 12.7 t" }, Case{ 14.5, 18.0, 30.0, "laden 27.2 t" }, Case{ 27.3, 12.0, 21.0, "overload 40 t" } })
+	struct Case { double CargoT, MinKmh, MaxKmh; const char* Name; double ArriveKmh; };
+	for (const Case& C : { Case{ 0.0, 24.0, 34.0, "empty 11.2 t", 0.0 }, Case{ YakCargoT, 7.0, 16.5, "laden 24.0 t", 0.0 }, Case{ YakCargoT, 12.0, 16.5, "laden, arrives", 15.0 },
+		Case{ 40.0 - YakKerbT, 3.5, 9.5, "overload 40 t", 0.0 } })
 	{
 		Terrain G = SlopedGround(0.12);
 		Rig R;
 		InitGameYak(R, G, C.CargoT);
-		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
+		if (C.ArriveKmh > 0.0) { R.In.bParkingBrake = false; R.In.Throttle = 1.0; R.B.V = V3(C.ArriveKmh / 3.6, 0.0, 0.0); R.Veh->OnTeleport(C.ArriveKmh / 3.6); R.Run(2.0); }       // OnTeleport puts in the gear for the speed
+		else { R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false; }
 		R.In.Throttle = 1.0;
 		Track T;
 		double SumKmh = 0.0; int N = 0;
@@ -74,11 +79,12 @@ HTS_TEST(Gearbox_Full_Throttle_Climb_12pct_Empty_Laden_And_40t)
 	}
 }
 
-// ---- a driver who holds a speed on a climb with a varying pedal (the autopilot, a player with a keyboard): the box must not hunt. Laden on 10 %, the driver wants 20 km/h and moves the pedal
-// by a PI rule with the noise of a hand on a key (+- 0.15 at 1.3 Hz)
+// ---- a driver who holds a speed on a climb with a varying pedal (the autopilot, a player with a keyboard): the box must not hunt. The driver wants a speed the KrAZ can hold in one gear (empty 25 km/h,
+// laden 15 km/h; on 15 % the empty truck in second, 14 km/h, the laden one in first, 7 km/h: 24 t x g x 0.161 = 38 kN is more than second's 36 kN) and moves the pedal by a PI rule with the noise of a
+// hand on a key (+- 0.15 at 1.3 Hz)
 HTS_TEST(Gearbox_No_Hunting_When_A_Driver_Holds_Speed_On_A_Climb)
 {
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 	{
 		for (const double Grade : { 0.06, 0.10, 0.15 })
 		{
@@ -86,7 +92,7 @@ HTS_TEST(Gearbox_No_Hunting_When_A_Driver_Holds_Speed_On_A_Climb)
 			Rig R;
 			InitGameYak(R, G, Cargo);
 			R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
-			const double Want = Cargo > 0.0 ? 15.0 / 3.6 : 25.0 / 3.6;
+			const double Want = (Grade > 0.12 ? (Cargo > 0.0 ? 7.0 : 14.0) : (Cargo > 0.0 ? 15.0 : 25.0)) / 3.6;
 			double Integ = 0.3;
 			Track T;
 			double SumErr = 0.0; int N = 0;
@@ -112,7 +118,7 @@ HTS_TEST(Gearbox_No_Hunting_When_A_Driver_Holds_Speed_On_A_Climb)
 // at once); the playtest box went 6 -> 1 one gear at a time, 0.9 s each. Then the pull-away must not need a shift in the first metres
 HTS_TEST(Gearbox_Braking_To_A_Stop_Skips_Down_And_Stands_In_The_Pull_Away_Gear)
 {
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 	{
 		Terrain G = FlatGround();
 		Rig R;
@@ -157,7 +163,7 @@ HTS_TEST(Gearbox_Pull_Away_Gear_By_Load_And_Grade)
 {
 	struct Case { double CargoT, Grade; };
 	int GearEmptyFlat = 0, GearLadenSteep = 0;
-	for (const Case& C : { Case{ 0.0, 0.0 }, Case{ 0.0, 0.12 }, Case{ 14.5, 0.0 }, Case{ 14.5, 0.12 }, Case{ 14.5, 0.20 }, Case{ 27.3, 0.15 } })
+	for (const Case& C : { Case{ 0.0, 0.0 }, Case{ 0.0, 0.12 }, Case{ YakCargoT, 0.0 }, Case{ YakCargoT, 0.12 }, Case{ YakCargoT, 0.20 }, Case{ 27.3, 0.15 } })
 	{
 		Terrain G = SlopedGround(C.Grade);
 		Rig R;
@@ -184,7 +190,7 @@ HTS_TEST(Gearbox_Pull_Away_Gear_By_Load_And_Grade)
 		std::printf("    cargo %4.1f t on %2.0f %%: pull-away gear %d, the clutch closed after %.1f s, roll-back %.3f m, %.1f km/h after 8 s, lowest rpm in gear %.0f\n", C.CargoT, C.Grade * 100.0, Gear0,
 			ClutchClosedAt, -MinFwd, R.SpeedKmh(), T.MinRpmInGear);
 		if (C.CargoT == 0.0 && C.Grade == 0.0) GearEmptyFlat = Gear0;
-		if (C.CargoT == 14.5 && C.Grade == 0.20) GearLadenSteep = Gear0;
+		if (C.CargoT == YakCargoT && C.Grade == 0.20) GearLadenSteep = Gear0;
 		HTS_CHECK(-MinFwd < 0.10);
 		HTS_CHECK(ClutchClosedAt > 0.0 && ClutchClosedAt < 4.0);
 		HTS_CHECK(T.MinRpmInGear > 0.85 * R.S.IdleRpm);
@@ -197,7 +203,7 @@ HTS_TEST(Gearbox_Pull_Away_Gear_By_Load_And_Grade)
 // 1 m/s or after 4 s, and the drive pulled through the brake. It must let go as soon as the clutch carries the load: no roll-back, no fight
 HTS_TEST(HillHold_Lets_Go_When_The_Drive_Carries_The_Load)
 {
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 	{
 		for (const double Grade : { 0.08, 0.15 })
 		{
@@ -234,7 +240,7 @@ HTS_TEST(HillHold_Lets_Go_When_The_Drive_Carries_The_Load)
 // control cuts the torque while the service brake is applied hard). The playtest: the empty Yak's 0.40 g brake (50 kN) lost to first gear (143 kN) and climbed 12 % at 7 km/h
 HTS_TEST(Brakes_Full_Brake_Holds_Against_Full_Throttle)
 {
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 	{
 		for (const double Grade : { 0.0, 0.12 })
 		{

@@ -150,6 +150,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float ReverseRatio = 12.08f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float FinalDrive = 4.1f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (ToolTip = "A two-speed transfer box: the ratio of its high range (1 = none). Every gear is multiplied by the range in use."))
+	float TransferHigh = 1.f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (ToolTip = "The ratio of the transfer box's low range (0 = no transfer box). It changes only at a standstill: the driver's key, or the automatic for a start the high range cannot pull."))
+	float TransferLow = 0.f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float DrivetrainEfficiency = 0.88f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (Units = "s")) float ShiftTime = 1.0f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float UpshiftRpm = 1700.f;
@@ -195,6 +199,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "kg m2 of engine, flywheel and clutch; 0 = derived from RevUpTime."))
 	float EngineInertia = 0.f;
 
+	UPROPERTY(EditAnywhere, Category = "Engine", meta = (Units = "m", ToolTip = "The engine keeps its full power up to this altitude (a turbo diesel without altitude compensation: about 1000 m; a naturally aspirated one: 0)."))
+	float AltitudeFullPowerM = 1000.f;
+	UPROPERTY(EditAnywhere, Category = "Engine", meta = (ToolTip = "Share of the power lost per 1000 m above that altitude (turbo diesel 0.04-0.10 from data sheets; naturally aspirated about 0.10, the air density of the standard atmosphere)."))
+	float AltitudePowerLossPerKm = 0.07f;
+
 	UPROPERTY(EditAnywhere, Category = "Driveline", meta = (ToolTip = "kg m2 per single wheel with its drum; a dual wheel counts double."))
 	float WheelInertia = 22.f;
 
@@ -223,16 +232,19 @@ public:
 	float TyreSlipFloor = 1.f;
 
 	// ---------------------------------------------------------------- brake heat and air (Unity BrakeThermalModel / AirBrakeModel)
-	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "kJ per degree for all the drums of the vehicle together."))
-	float BrakeThermalMassKJ = 80.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "kJ per degree for all the brakes of the vehicle together: 39 per brake (FHWA GSRS 1980, the effective heat capacity hAc / K1), 235 for 6 brakes."))
+	float BrakeThermalMassKJ = 235.f;
 
 	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ClampMin = "0.1", ToolTip = "The heat the brakes take in is multiplied by this. The map has 1:10 vertical scale: a descent of 145 m in the game is 1,450 m in reality, so 10 makes the drums heat like the real descent (fade, exhaust brake and gear choice matter, the drums of a laden truck on the Kathgodam - Nainital descent reach 1,580 C at 10 against 217 C at 1). Stays 1 until the descent aids exist (gear advice, temperature warning)."))
 	float BrakeHeatScale = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Brakes") float BrakeCooling = 0.0065f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Cooling rate at a standstill, 1/s (FHWA GSRS: 1.23 per hour); it grows as 1 + v / 21.5 m/s."))
+	float BrakeCooling = 3.42e-4f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float AmbientTemp = 25.f;
-	UPROPERTY(EditAnywhere, Category = "Brakes") float FadeStartTemp = 350.f;
-	UPROPERTY(EditAnywhere, Category = "Brakes") float FadeFullTemp = 600.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Lining temperature where the fade starts: no fade up to 260 C in the GSRS effectiveness tests."))
+	float FadeStartTemp = 260.f;
+	UPROPERTY(EditAnywhere, Category = "Brakes", meta = (ToolTip = "Lining temperature of the full fade (a design value: no primary number found)."))
+	float FadeFullTemp = 450.f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float MinBrakeEffectiveness = 0.3f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float AirMaxBar = 8.f;
 	UPROPERTY(EditAnywhere, Category = "Brakes") float AirCompressorBarPerSec = 0.15f;

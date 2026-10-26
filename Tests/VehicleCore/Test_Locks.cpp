@@ -61,7 +61,7 @@ HTS_TEST(Locks_Go_In_Only_When_The_Sides_Turn_Together)
 	Terrain G = SlopedGround(0.15);
 	G.Mu = [](double, double Y) { return Y < 0.0 ? 0.12 : 1.0; };
 	Rig R;
-	InitGameYak(R, G, 14.5);
+	InitGameYak(R, G, YakCargoT);
 	R.In.bParkingBrake = true; R.Run(1.0); R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
 	R.Run(1.5);

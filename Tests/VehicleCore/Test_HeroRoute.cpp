@@ -57,7 +57,7 @@ HTS_TEST(Hero_Route_Geometry)
 	std::printf("    %.0f m, climbs %.0f m, %.1f %% on average\n", S.back(), Climb, (L.Z.back() - L.Z.front()) / S.back() * 100.0);
 	std::vector<Place> Bends = P;
 	std::sort(Bends.begin(), Bends.end(), [](const Place& A, const Place& B) { return A.R < B.R; });
-	std::printf("    tightest bends (radius through +-5 m; the Yak turns on 8.8 m at full lock):");
+	std::printf("    tightest bends (radius through +-5 m; the Yak, the KrAZ-250, turns on 12 m at the outer front wheel at full lock):");
 	double LastS = -100.0; int Shown = 0;
 	std::vector<double> ShownS;
 	for (const Place& B : Bends)
@@ -103,7 +103,7 @@ HTS_TEST(Hero_Route_Kathgodam_Nainital_Empty_And_Laden)
 	HTS_REQUIRE(ReadLanes(HeroFile(), Lanes) && Lanes.size() == 1);
 	const Lane& L = Lanes[0];
 	RibbonTerrain T(L);
-	for (const double Cargo : { 0.0, 14.5 })
+	for (const double Cargo : { 0.0, YakCargoT })
 	{
 		DriveOptions O;
 		O.CargoT = Cargo;
@@ -111,7 +111,7 @@ HTS_TEST(Hero_Route_Kathgodam_Nainital_Empty_And_Laden)
 		O.MaxSeconds = 400.0;
 		O.ExcusedS = { { 680.0, 730.0 }, { 775.0, 815.0 } };    // the two undrivable bends (below)
 		const DriveResult R = DriveRoute(T, L, O);
-		PrintHero(Cargo > 0.0 ? "laden 27.2 t" : "empty 12.7 t", R);
+		PrintHero(Cargo > 0.0 ? "laden 24.0 t" : "empty 11.2 t", R);
 		std::printf("      the box on its own (no brake, the planned speed steady): %d reversals; put back at s", R.SteadyReversals);
 		for (const double Sq : R.TeleportS) std::printf(" %.0f", Sq);
 		std::printf("\n");
@@ -120,7 +120,10 @@ HTS_TEST(Hero_Route_Kathgodam_Nainital_Empty_And_Laden)
 		// does not do; the truck runs wide off the pad and is put back. Anywhere else a put-back is a failure of the truck
 		for (const double Sq : R.TeleportS) HTS_CHECK_MSG((Sq > 680.0 && Sq < 730.0) || (Sq > 775.0 && Sq < 815.0), "a put-back away from the two undrivable bends, at s " + HtsTest::Show(Sq));
 		HTS_CHECK_EQ(R.Mon.K[DriveMonitor::Stuck].Count, 0);
-		HTS_CHECK(R.SecondsInFirstAtRedline < 5.0);           // the playtest: 25 s and more; an upshift waits 3 s after a downshift (the shift map's hysteresis), so a few seconds after a pitch eases are right
+		// the playtest: 25 s and more; an upshift waits 3 s after a downshift (the shift map's hysteresis), so a few seconds after a pitch eases are right. Laden (24 t) the KrAZ-250 needs first on the
+		// pitches over 14 % (second gives 36 kN at the rated speed) and keeps it while the grade stays over about 11 % (the 1-2 shift on a climb would land under 850 rpm): first at its 8.8 km/h there
+		// is the truck, not the box
+		HTS_CHECK_MSG(R.SecondsInFirstAtRedline < (Cargo > 0.0 ? 30.0 : 5.0), "first gear at the redline for " + HtsTest::Show(R.SecondsInFirstAtRedline) + " s");
 		HTS_CHECK(R.SteadyReversals <= 1);
 		std::printf("      at the two undrivable bends:");
 		for (int K = 0; K < DriveMonitor::KindCount; ++K) if (R.Excused.K[K].Count) std::printf(" %s %d", DriveMonitor::Name(K), R.Excused.K[K].Count);
@@ -129,9 +132,12 @@ HTS_TEST(Hero_Route_Kathgodam_Nainital_Empty_And_Laden)
 		for (const int K : { DriveMonitor::Jolt, DriveMonitor::Airborne, DriveMonitor::Roll, DriveMonitor::Fall, DriveMonitor::OffRoad, DriveMonitor::Runaway })
 			HTS_CHECK_MSG(R.Mon.K[K].Count == 0, std::string(DriveMonitor::Name(K)) + " away from the undrivable bends, worst at s " + HtsTest::Show(R.Mon.K[K].AtS));
 		// the speed plan alone takes 158 s (Hero_Route_Geometry); the climbs and the pull-aways add to it. A real truck on the Kathgodam - Nainital road averages about 20-25 km/h: 180-225 s for 1,259 m
-		// timed outside the two undrivable bends (how long a crash and a put-back there take is not the truck's): the speed plan needs about 133 s for the rest
+		// timed outside the two undrivable bends (how long a crash and a put-back there take is not the truck's): the speed plan needs about 133 s for the rest. The route climbs 11.5 % on average (the map's
+		// 1:10 vertical scale doubles the real grades): the KrAZ-250's 176 kW hold the empty truck at 28-30 km/h in third on 12 %, the laden one at 8.8 km/h in first or 14-16 km/h in second
+		// (Gearbox_Full_Throttle_Climb_12pct): empty about 22 km/h on the whole route, laden 12-14 km/h (the main chat, 2026-10-27: "laden 12 % about 12-15 km/h is fine"; the first story job runs
+		// unladen or lightly laden)
 		std::printf("      %.0f s outside the two undrivable bends (%.0f s there)\n", R.Seconds - R.ExcusedSeconds, R.ExcusedSeconds);
-		if (Cargo == 0.0) HTS_CHECK(R.Seconds - R.ExcusedSeconds < 175.0);
-		else HTS_CHECK(R.Seconds - R.ExcusedSeconds < 260.0);
+		if (Cargo == 0.0) HTS_CHECK(R.Seconds - R.ExcusedSeconds < 200.0);
+		else HTS_CHECK(R.Seconds - R.ExcusedSeconds < 350.0);
 	}
 }
