@@ -1,0 +1,207 @@
+#include "Vehicle/Core/HtsAudProfiles.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "World/Core/HtsWorldJson.h"
+
+namespace HtsAud
+{
+	namespace
+	{
+		using HtsWorld::Json;
+
+		double PrFin(double V, double Fallback) { return std::isfinite(V) ? V : Fallback; }
+		double PrCl(double V, double Lo, double Hi) { return !(V > Lo) ? Lo : (V < Hi ? V : Hi); }
+
+		/** Reads one profile object; false with Error. */
+		bool ReadProfile(const Json& J, const std::string& Where, std::string& Id, EngineProfile& P, std::string& Error)
+		{
+			auto Fail = [&](const std::string& What) { Error = Where + ": " + What; return false; };
+			if (!J.IsObject()) return Fail("a profile must be an object");
+			const Json* IdJ = J.Find("id");
+			if (!IdJ || !IdJ->IsString() || IdJ->Text.empty()) return Fail("\"id\" (a text) is missing");
+			Id = IdJ->Text;
+			const std::string At = Where + " (" + Id + ")";
+			auto FailAt = [&](const std::string& What) { Error = At + ": " + What; return false; };
+			// every key first: a typo must not pass silently
+			static const char* Known[] = { "id", "cylinders", "firing_order", "banks", "bank_gain", "bank_delay_ms", "cylinder_spread", "idle_rpm", "governor_rpm", "catch_rpm",
+				"exhaust_formant_hz", "exhaust_formant_gain", "clatter_hz", "clatter", "cab_boom_hz", "cab_resonance_gain", "turbo", "turbo_whine_hz", "turbo_spool_s", "blow_off",
+				"engine_brake", "gear_teeth", "top_gear", "direct_gear", "transfer_teeth", "reverse_alert", "seed" };
+			for (const std::string& K : J.Keys)
+				if (K.empty() || K[0] != '_')
+					if (std::none_of(std::begin(Known), std::end(Known), [&](const char* N) { return K == N; })) return FailAt("unknown key \"" + K + "\"");
+			auto Num = [&](const char* Key, double& Out) -> bool
+			{
+				const Json* V = J.Find(Key);
+				if (!V) return true;
+				if (!V->IsNumber()) { Error = At + ": \"" + Key + "\" must be a number"; return false; }
+				Out = V->Number;
+				return true;
+			};
+			auto Int = [&](const char* Key, int Lo, int Hi, int& Out) -> bool
+			{
+				const Json* V = J.Find(Key);
+				if (!V) return true;
+				if (!V->IsNumber() || V->Number != std::floor(V->Number) || V->Number < Lo || V->Number > Hi) { Error = At + ": \"" + Key + "\" must be a whole number " + std::to_string(Lo) + ".." + std::to_string(Hi); return false; }
+				Out = static_cast<int>(V->Number);
+				return true;
+			};
+			auto Bool = [&](const char* Key, bool& Out) -> bool
+			{
+				const Json* V = J.Find(Key);
+				if (!V) return true;
+				if (!V->IsBool()) { Error = At + ": \"" + Key + "\" must be true or false"; return false; }
+				Out = V->bValue;
+				return true;
+			};
+			auto Nums = [&](const char* Key, size_t Count, double* Out) -> bool
+			{
+				const Json* V = J.Find(Key);
+				if (!V) return true;
+				if (!V->IsArray() || V->Size() != Count || !V->Items.empty()) { Error = At + ": \"" + Key + "\" must be " + std::to_string(Count) + " numbers"; return false; }
+				for (size_t I = 0; I < Count; ++I) Out[I] = V->Numbers[I];
+				return true;
+			};
+			if (!Int("cylinders", 1, MaxCylinders, P.Cylinders)) return false;
+			const int N = P.Cylinders;
+			if (const Json* F = J.Find("firing_order"))
+			{
+				if (!F->IsArray() || F->Size() != static_cast<size_t>(N) || !F->Items.empty()) return FailAt("\"firing_order\" must be " + std::to_string(N) + " cylinder numbers");
+				bool Seen[MaxCylinders] = {};
+				for (int K = 0; K < N; ++K)
+				{
+					const double C = F->Numbers[K];
+					if (C != std::floor(C) || C < 1 || C > N || Seen[static_cast<int>(C) - 1]) return FailAt("\"firing_order\" must name each cylinder 1.." + std::to_string(N) + " once");
+					Seen[static_cast<int>(C) - 1] = true;
+					P.FiringOrder[K] = static_cast<int>(C);
+				}
+			}
+			if (const Json* B = J.Find("banks"))
+			{
+				if (!B->IsArray() || B->Size() != static_cast<size_t>(N) || !B->Items.empty()) return FailAt("\"banks\" must be " + std::to_string(N) + " numbers, 0 or 1");
+				for (int K = 0; K < N; ++K)
+				{
+					if (B->Numbers[K] != 0.0 && B->Numbers[K] != 1.0) return FailAt("\"banks\" must be 0 or 1");
+					P.Bank[K] = static_cast<int>(B->Numbers[K]);
+				}
+			}
+			if (!Nums("bank_gain", 2, P.BankGain) || !Num("bank_delay_ms", P.BankDelayMs) || !Num("cylinder_spread", P.CylinderSpread)) return false;
+			if (!Num("idle_rpm", P.IdleRpm) || !Num("governor_rpm", P.GovernorRpm) || !Num("catch_rpm", P.CatchRpm)) return false;
+			if (!Nums("exhaust_formant_hz", 3, P.ExhaustFormantHz) || !Nums("exhaust_formant_gain", 3, P.ExhaustFormantGain)) return false;
+			if (!Num("clatter_hz", P.ClatterHz) || !Num("clatter", P.Clatter) || !Num("cab_boom_hz", P.CabBoomHz) || !Num("cab_resonance_gain", P.CabResonanceGain)) return false;
+			if (!Bool("turbo", P.bTurbo) || !Num("turbo_whine_hz", P.TurboWhineHz) || !Num("turbo_spool_s", P.TurboSpoolS) || !Bool("blow_off", P.bBlowOff)) return false;
+			if (const Json* E = J.Find("engine_brake"))
+			{
+				if (!E->IsString() || (E->Text != "flap" && E->Text != "compression")) return FailAt("\"engine_brake\" must be \"flap\" or \"compression\"");
+				P.bCompressionBrake = E->Text == "compression";
+			}
+			if (!Num("gear_teeth", P.GearTeeth) || !Int("top_gear", 1, 1000000, P.TopGear) || !Int("direct_gear", -1000000, 1000000, P.DirectGear) || !Num("transfer_teeth", P.TransferTeeth)) return false;
+			if (const Json* R = J.Find("reverse_alert"))
+			{
+				if (!R->IsString() || (R->Text != "jingle" && R->Text != "beeper")) return FailAt("\"reverse_alert\" must be \"jingle\" or \"beeper\"");
+				P.Reverse = R->Text == "jingle" ? ReverseAlert::Jingle : ReverseAlert::Beeper;
+			}
+			if (const Json* S = J.Find("seed"))
+			{
+				if (!S->IsNumber() || S->Number != std::floor(S->Number) || S->Number < 0.0 || S->Number > 4294967295.0) return FailAt("\"seed\" must be a whole number 0..4294967295");
+				P.Seed = static_cast<uint32_t>(S->Number);
+			}
+			return true;
+		}
+	}
+
+	const EngineProfile* EngineSounds::Find(std::string_view ProfileId) const
+	{
+		for (size_t I = 0; I < ProfileIds.size(); ++I) if (ProfileIds[I] == ProfileId) return &Profiles[I];
+		return nullptr;
+	}
+
+	const EngineProfile* EngineSounds::ForVehicle(std::string_view VehicleId) const
+	{
+		for (size_t I = 0; I < VehicleIds.size(); ++I) if (VehicleIds[I] == VehicleId) return Find(VehicleProfiles[I]);
+		return Find(Default);
+	}
+
+	bool ParseEngineSounds(std::string_view Text, EngineSounds& Out, std::string& Error)
+	{
+		Out = EngineSounds();
+		Json Root;
+		if (!HtsWorld::ParseJson(Text, Root, Error)) return false;
+		if (!Root.IsObject()) { Error = "the file must be an object"; return false; }
+		for (const std::string& K : Root.Keys)
+			if ((K.empty() || K[0] != '_') && K != "default" && K != "profiles" && K != "vehicles") { Error = "unknown key \"" + K + "\""; return false; }
+		const Json* Profiles = Root.Find("profiles");
+		if (!Profiles || !Profiles->IsArray() || !Profiles->Numbers.empty() || Profiles->Items.empty()) { Error = "\"profiles\" must be a list of profile objects"; return false; }
+		for (size_t I = 0; I < Profiles->Items.size(); ++I)
+		{
+			std::string Id;
+			EngineProfile P;
+			if (!ReadProfile(Profiles->Items[I], "profile " + std::to_string(I + 1), Id, P, Error)) return false;
+			if (Out.Find(Id)) { Error = "profile \"" + Id + "\" is listed twice"; return false; }
+			Out.ProfileIds.push_back(Id);
+			Out.Profiles.push_back(P);
+		}
+		const Json* Default = Root.Find("default");
+		if (!Default || !Default->IsString() || !Out.Find(Default->Text)) { Error = "\"default\" must name a profile"; return false; }
+		Out.Default = Default->Text;
+		if (const Json* V = Root.Find("vehicles"))
+		{
+			if (!V->IsObject()) { Error = "\"vehicles\" must be an object of vehicle id: profile id"; return false; }
+			for (size_t I = 0; I < V->Keys.size(); ++I)
+			{
+				const Json& P = V->Items[I];
+				if (!P.IsString() || !Out.Find(P.Text)) { Error = "vehicle \"" + V->Keys[I] + "\" must name a profile"; return false; }
+				if (std::find(Out.VehicleIds.begin(), Out.VehicleIds.end(), V->Keys[I]) != Out.VehicleIds.end()) { Error = "vehicle \"" + V->Keys[I] + "\" is listed twice"; return false; }
+				Out.VehicleIds.push_back(V->Keys[I]);
+				Out.VehicleProfiles.push_back(P.Text);
+			}
+		}
+		return true;
+	}
+
+	EngineProfile Sanitise(const EngineProfile& In)
+	{
+		EngineProfile P = In;
+		P.Cylinders = std::clamp(P.Cylinders, 1, MaxCylinders);
+		// the firing order: each cylinder once, else 1, 2, 3 ...; the banks 0 / 1
+		bool Seen[MaxCylinders] = {}, bPerm = true;
+		for (int K = 0; K < P.Cylinders && bPerm; ++K)
+		{
+			const int C = P.FiringOrder[K];
+			bPerm = C >= 1 && C <= P.Cylinders && !Seen[C - 1];
+			if (bPerm) Seen[C - 1] = true;
+		}
+		for (int K = 0; K < MaxCylinders; ++K)
+		{
+			P.FiringOrder[K] = bPerm && K < P.Cylinders ? P.FiringOrder[K] : (K < P.Cylinders ? K + 1 : 0);
+			P.Bank[K] = P.Bank[K] == 1 ? 1 : 0;
+		}
+		for (double& G : P.BankGain) G = PrCl(PrFin(G, 1.0), 0.0, 1.5);
+		P.BankDelayMs = PrCl(PrFin(P.BankDelayMs, 0.0), 0.0, 5.0);
+		P.CylinderSpread = PrCl(PrFin(P.CylinderSpread, 0.15), 0.0, 0.5);
+		P.IdleRpm = PrFin(P.IdleRpm, 650.0) >= 200.0 ? std::min(P.IdleRpm, 3000.0) : 650.0;
+		P.GovernorRpm = PrFin(P.GovernorRpm, 0.0) >= P.IdleRpm * 1.5 ? std::min(P.GovernorRpm, 12000.0) : P.IdleRpm * 3.6;
+		P.CatchRpm = PrFin(P.CatchRpm, 0.0) > 0.0 ? PrCl(P.CatchRpm, 0.2 * P.IdleRpm, P.IdleRpm) : 0.55 * P.IdleRpm;
+		for (int I = 0; I < 3; ++I) { P.ExhaustFormantHz[I] = PrCl(PrFin(P.ExhaustFormantHz[I], 150.0), 30.0, 3000.0); P.ExhaustFormantGain[I] = PrCl(PrFin(P.ExhaustFormantGain[I], 0.5), 0.0, 2.0); }
+		P.ClatterHz = PrCl(PrFin(P.ClatterHz, 2300.0), 300.0, 8000.0);
+		P.Clatter = PrCl(PrFin(P.Clatter, 0.5), 0.0, 1.0);
+		P.CabBoomHz = PrCl(PrFin(P.CabBoomHz, 70.0), 20.0, 300.0);
+		P.TurboWhineHz = PrCl(PrFin(P.TurboWhineHz, 3000.0), 500.0, 12000.0);
+		P.TurboSpoolS = PrCl(PrFin(P.TurboSpoolS, 0.9), 0.05, 5.0);
+		P.GearTeeth = PrCl(PrFin(P.GearTeeth, 31.0), 8.0, 90.0);
+		P.TransferTeeth = PrFin(P.TransferTeeth, 0.0) > 0.0 ? PrCl(P.TransferTeeth, 8.0, 90.0) : 0.0;
+		P.TopGear = std::clamp(P.TopGear, 1, 20);
+		P.DirectGear = std::clamp(P.DirectGear, 0, P.TopGear);
+		P.CabResonanceGain = PrCl(PrFin(P.CabResonanceGain, 0.9), 0.0, 2.0);
+		return P;
+	}
+
+	int FiringCylinder(const EngineProfile& P, int Slot)
+	{
+		const int N = std::clamp(P.Cylinders, 1, MaxCylinders);
+		const int K = ((Slot % N) + N) % N;
+		const int C = P.FiringOrder[K];
+		return C >= 1 && C <= N ? C : K + 1;
+	}
+}

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Vehicle/Core/HtsAudProfiles.h"
 #include "Vehicle/Core/HtsVehView.h"
 #include "World/Core/HtsEnvAudio.h"
 
@@ -26,26 +27,6 @@ namespace HtsAud
 		double Approach(double Cur, double Target, double Dt, double Tau) { return Tau <= 0.0 ? Target : Cur + (Target - Cur) * (1.0 - std::exp(-Dt / Tau)); }
 		double Toward(double Cur, double Target, double MaxStep) { return Cur < Target ? std::min(Target, Cur + MaxStep) : std::max(Target, Cur - MaxStep); }
 		float ToF(double V) { return static_cast<float>(V); }
-
-		/** A profile with every number in a range the logic and the synthesiser can live with. */
-		EngineProfile Sanitised(EngineProfile P)
-		{
-			P.Cylinders = std::clamp(P.Cylinders, 1, 12);
-			P.IdleRpm = Fin(P.IdleRpm, 650.0) >= 200.0 ? std::min(P.IdleRpm, 3000.0) : 650.0;
-			P.GovernorRpm = Fin(P.GovernorRpm, 0.0) >= P.IdleRpm * 1.5 ? std::min(P.GovernorRpm, 12000.0) : P.IdleRpm * 3.6;
-			P.CatchRpm = Fin(P.CatchRpm, 0.0) > 0.0 ? Cl(P.CatchRpm, 0.2 * P.IdleRpm, P.IdleRpm) : 0.55 * P.IdleRpm;
-			for (int I = 0; I < 3; ++I) { P.ExhaustFormantHz[I] = Cl(Fin(P.ExhaustFormantHz[I], 150.0), 30.0, 3000.0); P.ExhaustFormantGain[I] = Cl(Fin(P.ExhaustFormantGain[I], 0.5), 0.0, 2.0); }
-			P.ClatterHz = Cl(Fin(P.ClatterHz, 2300.0), 300.0, 8000.0);
-			P.Clatter = Cl01(Fin(P.Clatter, 0.5));
-			P.CabBoomHz = Cl(Fin(P.CabBoomHz, 70.0), 20.0, 300.0);
-			P.TurboWhineHz = Cl(Fin(P.TurboWhineHz, 3000.0), 500.0, 12000.0);
-			P.TurboSpoolS = Cl(Fin(P.TurboSpoolS, 0.9), 0.05, 5.0);
-			P.GearTeeth = Cl(Fin(P.GearTeeth, 31.0), 8.0, 90.0);
-			P.TopGear = std::clamp(P.TopGear, 1, 20);
-			P.DirectGear = std::clamp(P.DirectGear, 0, P.TopGear);
-			P.CabResonanceGain = Cl(Fin(P.CabResonanceGain, 0.9), 0.0, 2.0);
-			return P;
-		}
 	}
 
 	EngineProfile MakeHeavy6()
@@ -136,7 +117,7 @@ namespace HtsAud
 		return 20000.0 * std::pow(4000.0 / 20000.0, std::min(1.0, D / 300.0) * (D > 300.0 ? 1.0 + 0.3 * std::log(D / 300.0) : 1.0));
 	}
 
-	VehicleAudioLogic::VehicleAudioLogic(const EngineProfile& InP) : P(Sanitised(InP))
+	VehicleAudioLogic::VehicleAudioLogic(const EngineProfile& InP) : P(Sanitise(InP))
 	{
 		Rng ^= P.Seed;
 		if (Rng == 0) Rng = 0x9E3779B9u;
@@ -273,6 +254,11 @@ namespace HtsAud
 		const double WhineT = !bRunning || Gear == 0 || Speed < 0.3 ? 0.0 : (Gear < 0 ? 0.6 : (Gear == Direct ? 0.04 : 0.15 + 0.3 * FuelS + 0.15 * EngBrakeS));
 		O.Synth.GearWhineHz = ToF(RpmS / 60.0 * P.GearTeeth);
 		O.Synth.GearWhineGain = ToF(Approach(O.Synth.GearWhineGain, WhineT, Dt, 0.1));
+		// the transfer box in low range: its spur pair is loaded and sings at teeth x the gearbox's output shaft (rpm / the gear's ratio); in high range it is quiet (on most boxes a direct dog)
+		const double Ratio = Cl(Fin(In.GearRatio, 0.0), 0.0, 20.0);
+		const double TransferT = P.TransferTeeth > 0.0 && In.bLowRange && bRunning && Gear != 0 && Speed > 0.3 ? 0.25 + 0.4 * FuelS + 0.2 * EngBrakeS : 0.0;
+		O.Synth.TransferWhineHz = ToF(RpmS / (Ratio > 0.3 ? Ratio : 1.0) / 60.0 * P.TransferTeeth);
+		O.Synth.TransferWhineGain = ToF(Approach(O.Synth.TransferWhineGain, TransferT, Dt, 0.1));
 		O.Synth.RetarderGain = ToF(Approach(O.Synth.RetarderGain, Retarder * Rise(1.0, 8.0, Speed) * 0.6, Dt, 0.15));
 		O.Synth.RetarderHz = ToF(300.0 + 45.0 * Speed);
 

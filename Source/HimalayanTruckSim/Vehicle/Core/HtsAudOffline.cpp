@@ -155,25 +155,12 @@ namespace HtsAud
 		GainCur = Gain;
 	}
 
-	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec)
+	namespace
 	{
-		const float Fs = (SampleRate > 0.f && std::isfinite(SampleRate)) ? SampleRate : 48000.f;
-		VehicleAudioLogic L(P);
-		VehicleSynth S(P, Fs);
-		const int PerFrame = static_cast<int>(Fs / 60.f);
-		const int Frames = 60 * 60;
-		std::vector<float> Out(static_cast<size_t>(Frames) * PerFrame * 2, 0.f);
-		// the sample voices, as the game's component plays them (HtsVehicleAudio.cpp)
-		SampleVoice Loops[4], Starter, Puff, Release, Click, Beeper, Horn;
-		if (Rec) for (int K = 0; K < 4; ++K) Loops[K].Start(&Rec->Loop[K], true, 0.f, 1.f);
-		const double Span = P.GovernorRpm - P.IdleRpm;
-		double Rpm = 0.0, Speed = 0.0, SinceShift = 9.0;
-		int Gear = 0;
-		bool bHornDone = false;
-		for (int F = 0; F < Frames; ++F)
+		/** One frame of the heavy truck's drive (the 9-speed turbo six). */
+		void HeavyFrame(const EngineProfile& P, double T, int F, AudioIn& In, double& Target, double& Thr, int& NewGear, double& Speed)
 		{
-			const double T = F / 60.0;
-			AudioIn In;
+			const double Span = P.GovernorRpm - P.IdleRpm;
 			In.NumWheels = 10;
 			const bool bGravel = T > 38.0 && T < 42.5;
 			for (int W = 0; W < 10; ++W) { In.Wheels[W].bContact = true; In.Wheels[W].Sound = bGravel ? TyreSound::Gravel : TyreSound::Asphalt; }
@@ -183,8 +170,6 @@ namespace HtsAud
 			In.CargoFraction = 0.7;
 			In.AirBar = T < 54.0 ? 8.0 : std::min(8.0, 7.2 + 0.4 * (T - 54.0));       // the compressor fills the tank after the parking: the dryer purges at 56 s
 			In.View = 2;
-			double Target = 0.0, Thr = 0.0;
-			int NewGear = Gear;
 			if (In.bStarter) Target = T < 2.6 ? 170.0 : P.IdleRpm + 80.0;               // cranking, then it catches and flares
 			else if (In.bIgnition) Target = P.IdleRpm;
 			if (T >= 9.0 && T < 22.0)
@@ -224,6 +209,98 @@ namespace HtsAud
 			if (T >= 49.0 && T < 50.0) { NewGear = 0; Speed = 0.0; Target = P.IdleRpm; }
 			if (T >= 50.0 && T < 54.5) { NewGear = -1; Thr = 0.2; Speed = -1.0; Target = P.IdleRpm + 150.0; }
 			if (T >= 54.5) { NewGear = 0; Speed = 0.0; }
+		}
+
+		/** One frame of the Yak's drive: the old 5-speed V8 (YaMZ-236N ratios 5.26 2.90 1.52 1.00 0.66, transfer box 2.28 low / 1.23 high, axles 8.21, tyre radius 0.55 m: Docs/Research/
+		 *  VEHICLE_AUDIO_REFERENCE.md section 8). Road speed follows from the rpm and the ratios, so the rpm drop of every upshift is the real ratio step. */
+		void YakFrame(const EngineProfile& P, double T, int F, AudioIn& In, double& Target, double& Thr, int& NewGear, double& Speed)
+		{
+			static const double Ratio[5] = { 5.26, 2.90, 1.52, 1.00, 0.66 };
+			const double Idle = P.IdleRpm, Top = std::min(1900.0, P.GovernorRpm - 150.0);
+			auto SpeedOf = [&](double Rpm, int G, bool bLow) { return G < 1 ? 0.0 : Rpm / 60.0 / (Ratio[std::min(G, 5) - 1] * (bLow ? 2.28 : 1.23) * 8.21) * 2.0 * 3.14159265358979323846 * 0.55; };
+			In.NumWheels = 6;
+			for (int W = 0; W < 6; ++W) { In.Wheels[W].bContact = true; In.Wheels[W].Sound = (T > 44.0 && T < 50.0) ? TyreSound::Gravel : TyreSound::Asphalt; }
+			In.bIgnition = T > 1.0 && T < 58.0;
+			In.bStarter = T > 1.0 && T < 3.4;
+			In.bParkingBrake = T < 8.0 || T > 57.3;
+			In.CargoFraction = 0.8;
+			In.AirBar = 8.0;
+			In.View = 2;
+			In.bLowRange = T >= 31.5;
+			if (In.bStarter) Target = T < 2.8 ? 160.0 : Idle + 100.0;          // a big V8 cranks slowly, then catches and flares
+			else if (In.bIgnition) Target = Idle;
+			if (T >= 8.5 && T < 26.5)
+			{
+				// pulling away in high range through all five gears outside, 3.6 s a gear, each from the rpm the ratio step leaves to 1900
+				Thr = 1.0;
+				NewGear = 1 + std::min(4, static_cast<int>((T - 8.5) / 3.6));
+				const double In01 = std::fmod(T - 8.5, 3.6) / 3.6;
+				const double From = NewGear == 1 ? Idle + 150.0 : Top * Ratio[NewGear - 1] / Ratio[NewGear - 2];
+				Target = From + (Top - From) * In01;
+				Speed = SpeedOf(Target, NewGear, false);
+			}
+			if (T >= 26.5 && T < 31.0)
+			{
+				// off the pedal and onto the drums down to a stop (they sing at walking pace), out of gear at the end
+				const double S01 = std::min(1.0, (T - 26.5) / 3.8);
+				NewGear = S01 < 0.7 ? 5 - static_cast<int>(S01 * 4.0) : 0;
+				In.Brake = T < 30.4 ? 0.65 : 0.0;
+				Speed = std::max(0.0, 15.0 * (1.0 - S01));
+				Target = NewGear > 0 ? std::max(Idle, Speed / SpeedOf(1.0, NewGear, false)) : Idle;
+			}
+			if (T >= 31.0 && T < 33.0) { NewGear = 0; Speed = 0.0; Target = Idle; }
+			if (T >= 33.0 && T < 45.0)
+			{
+				// low range, the steep climb in the cab: first, second, third; the grade drags the rpm in each gear
+				In.View = 1;
+				Thr = 1.0;
+				NewGear = T < 36.5 ? 1 : (T < 40.5 ? 2 : 3);
+				const double G0 = NewGear == 1 ? 33.0 : (NewGear == 2 ? 36.5 : 40.5);
+				const double Start = NewGear == 1 ? 1100.0 : 1500.0;
+				Target = Start + (NewGear == 3 ? -40.0 : 120.0) * (T - G0);
+				Speed = SpeedOf(Target, NewGear, true);
+			}
+			if (T >= 45.0 && T < 54.0)
+			{
+				// over the top and down the far side in low third on the exhaust brake, high in the rpm where it holds best; the far chase view, then the roadside; gravel and the load rattling
+				In.View = T < 49.5 ? 3 : 5;
+				Thr = 0.0;
+				In.bEngineBrake = T > 45.6;
+				NewGear = 3;
+				Target = 1650.0 + 25.0 * (T - 45.0);
+				Speed = SpeedOf(Target, 3, true);
+				In.AccelZ = (T > 44.0 && T < 50.0) ? ((F % 5 < 2) ? 3.0 : -2.0) : 0.0;
+			}
+			if (T >= 54.0 && T < 56.0) { NewGear = 0; In.Brake = T < 55.4 ? 0.7 : 0.0; Speed = std::max(0.0, 4.0 - 2.5 * (T - 54.0)); Target = Idle; In.View = 2; }
+			if (T >= 56.0) { NewGear = 0; Speed = 0.0; }
+			In.GearRatio = NewGear >= 1 ? Ratio[std::min(NewGear, 5) - 1] : 0.0;
+		}
+	}
+
+	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script, std::vector<HighlightFrame>* Trace)
+	{
+		const float Fs = (SampleRate > 0.f && std::isfinite(SampleRate)) ? SampleRate : 48000.f;
+		VehicleAudioLogic L(P);
+		VehicleSynth S(P, Fs);
+		const int PerFrame = static_cast<int>(Fs / 60.f);
+		const int Frames = 60 * 60;
+		std::vector<float> Out(static_cast<size_t>(Frames) * PerFrame * 2, 0.f);
+		if (Trace) { Trace->clear(); Trace->reserve(Frames); }
+		// the sample voices, as the game's component plays them (HtsVehicleAudio.cpp)
+		SampleVoice Loops[4], Starter, Puff, Release, Click, Beeper, Horn;
+		if (Rec) for (int K = 0; K < 4; ++K) Loops[K].Start(&Rec->Loop[K], true, 0.f, 1.f);
+		const double HornT = Script == HighlightScript::Yak ? 56.3 : 49.3;
+		double Rpm = 0.0, Speed = 0.0, SinceShift = 9.0;
+		int Gear = 0;
+		bool bHornDone = false;
+		for (int F = 0; F < Frames; ++F)
+		{
+			const double T = F / 60.0;
+			AudioIn In;
+			double Target = 0.0, Thr = 0.0;
+			int NewGear = Gear;
+			if (Script == HighlightScript::Yak) YakFrame(P, T, F, In, Target, Thr, NewGear, Speed);
+			else HeavyFrame(P, T, F, In, Target, Thr, NewGear, Speed);
 			if (!In.bIgnition && !In.bStarter) Target = 0.0;
 			if (NewGear != Gear) SinceShift = 0.0;
 			Gear = NewGear;
@@ -234,6 +311,7 @@ namespace HtsAud
 			const AudioOut& O = L.Update(In, 1.0 / 60.0);
 			float* Dst = Out.data() + static_cast<size_t>(F) * PerFrame * 2;
 			S.Render(Dst, PerFrame, O.Synth);
+			if (Trace) Trace->push_back(HighlightFrame{ Gear, In.bLowRange, O.Synth.Rpm, O.Synth.Boost, O.Synth.TransferWhineGain, O.Synth.EngineBrake, O.Synth.Fuel });
 			if (!Rec) continue;
 			// the recordings on top, with the component's gains (HtsVehicleAudio::Update)
 			const float Vol = O.SampleGain, Lp = O.SampleLowpassHz;
@@ -246,7 +324,7 @@ namespace HtsAud
 			if (E.BrakePuff) Puff.Start(&Rec->Puff, false, static_cast<float>(E.PuffGain) * 0.6f * Vol, 1.f);
 			if (E.ParkingOn) Release.Start(&Rec->Release, false, 0.6f * Vol, 1.f);
 			if (E.ParkingOff) Release.Start(&Rec->Release, false, 0.3f * Vol, 1.15f);
-			if (!bHornDone && T >= 49.3) { Horn.Start(&Rec->Horn, false, 0.9f * Vol, 1.f); bHornDone = true; }
+			if (!bHornDone && T >= HornT) { Horn.Start(&Rec->Horn, false, 0.9f * Vol, 1.f); bHornDone = true; }
 			if (O.BeeperGain > 0.01f && !Beeper.Playing()) Beeper.Start(&Rec->Beeper, true, 0.f, 1.f);
 			if (O.BeeperGain <= 0.01f) Beeper.Stop();
 			Beeper.Set(O.BeeperGain * Vol, 1.f, Lp);

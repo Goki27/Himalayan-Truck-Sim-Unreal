@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Vehicle/Core/HtsAudProfiles.h"
+
 namespace HtsAud
 {
 	namespace
@@ -20,6 +22,7 @@ namespace HtsAud
 			T.Fire = Cf(R.Fire, 0.f, 1.f, 0.f); T.Fuel = Cf(R.Fuel, 0.f, 1.f, 0.f); T.Rough = Cf(R.Rough, 0.f, 1.f, 0.f);
 			T.EngineGain = Cf(R.EngineGain, 0.f, 1.5f, 0.f); T.EngineBrake = Cf(R.EngineBrake, 0.f, 1.f, 0.f); T.Boost = Cf(R.Boost, 0.f, 1.f, 0.f); T.TurboGain = Cf(R.TurboGain, 0.f, 1.5f, 0.f);
 			T.GearWhineHz = Cf(R.GearWhineHz, 20.f, 8000.f, 500.f); T.GearWhineGain = Cf(R.GearWhineGain, 0.f, 1.5f, 0.f);
+			T.TransferWhineHz = Cf(R.TransferWhineHz, 20.f, 8000.f, 300.f); T.TransferWhineGain = Cf(R.TransferWhineGain, 0.f, 1.5f, 0.f);
 			T.RetarderHz = Cf(R.RetarderHz, 20.f, 8000.f, 400.f); T.RetarderGain = Cf(R.RetarderGain, 0.f, 1.5f, 0.f);
 			T.StarterGain = Cf(R.StarterGain, 0.f, 1.5f, 0.f); T.StarterHz = Cf(R.StarterHz, 20.f, 4000.f, 300.f);
 			for (int I = 0; I < static_cast<int>(TyreSound::Count); ++I) T.Tyre[I] = Cf(R.Tyre[I], 0.f, 1.5f, 0.f);
@@ -64,12 +67,14 @@ namespace HtsAud
 		Lp = V2; Bp = V1; Hp = X - K * V1 - V2;
 	}
 
-	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight) : P(Profile), Fs(std::isfinite(InSampleRate) ? std::clamp(InSampleRate, 8000.f, 192000.f) : 48000.f), bLight(bInLight)
+	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight) : P(Sanitise(Profile)), Fs(std::isfinite(InSampleRate) ? std::clamp(InSampleRate, 8000.f, 192000.f) : 48000.f), bLight(bInLight)
 	{
-		P.Cylinders = std::clamp(P.Cylinders, 1, 12);
 		RngState = P.Seed ? P.Seed : 0x1234567u;
 		for (float& L : CylLag) L = 0.08f * Rand01();
-		for (float& T : CylTrim) T = 1.f + 0.15f * (2.f * Rand01() - 1.f);          // the engine's personality: no two cylinders push alike (+-15 %: the half orders sit about 20 dB under the firing order, the lumpy idle)
+		const float Spread = static_cast<float>(P.CylinderSpread);
+		for (float& T : CylTrim) T = 1.f + Spread * (2.f * Rand01() - 1.f);         // the engine's personality: no two cylinders push alike (+-15 %: the half orders sit about 20 dB under the firing order, the lumpy idle)
+		for (int K = 0; K < P.Cylinders; ++K) SlotCyl[K] = FiringCylinder(P, K) - 1;
+		BankDelaySamples = static_cast<float>(P.BankDelayMs * 0.001 * Fs);
 		RngState ^= 0xA5A5A5A5u;
 		if (!RngState) RngState = 1u;
 		for (int I = 0; I < 3; ++I) Formant[I].Set(static_cast<float>(P.ExhaustFormantHz[I]), 2.5f + 0.5f * I, Fs);
@@ -109,7 +114,7 @@ namespace HtsAud
 		if (bFirstBlock) { RpmCur = T.Rpm; bFirstBlock = false; }
 		const float RpmInc = (T.Rpm - RpmCur) / static_cast<float>(N);
 		RGain.To(T.EngineGain, N); RFuel.To(T.Fuel, N); RFire.To(T.Fire, N); RRough.To(T.Rough, N); RBrake.To(T.EngineBrake, N); RBoost.To(T.Boost * T.TurboGain, N);
-		RWhineG.To(T.GearWhineGain, N); RRetG.To(T.RetarderGain, N); RStartG.To(T.StarterGain, N);
+		RWhineG.To(T.GearWhineGain, N); RTransG.To(T.TransferWhineGain, N); RRetG.To(T.RetarderGain, N); RStartG.To(T.StarterGain, N);
 		for (int I = 0; I < static_cast<int>(TyreSound::Count); ++I) RTyre[I].To(T.Tyre[I], N);
 		RSkid.To(T.Skid, N); RWind.To(T.Wind, N); RRain.To(T.Rain, N); RRattle.To(T.Rattle, N); RCreak.To(T.Creak, N); RSqueal.To(T.Squeal, N);
 		RInterior.To(T.Interior, N); RDist.To(T.DistanceGain, N); RMaster.To(T.Master, N); RJingle.To(T.JingleGain, N);
@@ -160,7 +165,7 @@ namespace HtsAud
 		{
 			RpmCur += RpmInc;
 			const float Gain = RGain.Next(), Fuel = RFuel.Next(), Fire = RFire.Next(), Rough = RRough.Next(), Eb = RBrake.Next(), Boost = RBoost.Next();
-			const float WhineG = RWhineG.Next(), RetG = RRetG.Next(), StartG = RStartG.Next();
+			const float WhineG = RWhineG.Next(), TransG = RTransG.Next(), RetG = RRetG.Next(), StartG = RStartG.Next();
 			float Ty[static_cast<int>(TyreSound::Count)];
 			for (int K = 0; K < static_cast<int>(TyreSound::Count); ++K) Ty[K] = RTyre[K].Next();
 			const float Skid = RSkid.Next(), Wind = RWind.Next(), Rain = RRain.Next(), Rattle = RRattle.Next(), Creak = RCreak.Next(), Squeal = RSqueal.Next();
@@ -177,19 +182,23 @@ namespace HtsAud
 			{
 				const double B = std::floor(Pos);
 				const float After = static_cast<float>((Pos - B) / std::max(1e-12, Pos - PrevPos));      // how far into this sample the firing lies behind us
-				const int K = static_cast<int>(B) % P.Cylinders;
+				const int K = SlotCyl[static_cast<int>(B) % P.Cylinders];      // the cylinder of this slot of the firing order
+				const int Bk = P.Bank[K];
 				const float Trim = CylTrim[K];
+				const float BankG = static_cast<float>(P.BankGain[Bk]);
 				const float Jit = 1.f + (2.f * Rand01() - 1.f) * (0.03f + 0.25f * Rough);
 				const float FireP = Fire * (1.f - 0.3f * Rough);
 				const bool bFired = FireP > 0.f && Rand01() < FireP;
 				float A, Knock;
 				if (bFired) { A = (0.35f + 0.65f * Fuel) * Trim * Jit; Knock = static_cast<float>(P.Clatter) * (0.75f - 0.35f * Fuel + 0.4f * Rough) * Trim * Jit; }
 				else { A = 0.13f * (1.f + 4.5f * Eb) * Trim * Jit; Knock = 0.f; }         // no fuel: the compression pulse; against the exhaust flap it is a loud back-pressure bark (players: "a weak engine brake" is the most heard complaint)
-				// the pulse reaches the pipe its cylinder's lag later; every pulse is delayed by one sample and split over two (linear fractional delay)
-				const float Lag = CylLag[K] * static_cast<float>(1.0 / std::max(1e-9, Pos - PrevPos));
-				const FPulse New{ Lag + 1.f - After, A, Knock, Eb * Trim };
+				// the pulse reaches the pipe its cylinder's lag later, bank 1's through the longer downpipe later still and weaker (a V8's two banks: the burble); the knock is the block's, no bank.
+				// Every pulse is delayed by one sample and split over two (linear fractional delay)
+				const float Lag = CylLag[K] * static_cast<float>(1.0 / std::max(1e-9, Pos - PrevPos)) + (Bk ? BankDelaySamples : 0.f);
+				const FPulse New{ Lag + 1.f - After, A * BankG, Knock, Eb * Trim * BankG };
+				LastCyl = K + 1;
 				if (NumPulses < 16) Pulses[NumPulses++] = New;
-				else { Impulse += A; ClatterEnv = std::max(ClatterEnv, Knock); BarkEnv = std::max(BarkEnv, New.Bark); }      // never at a sane rpm
+				else { Impulse += New.A; ClatterEnv = std::max(ClatterEnv, Knock); BarkEnv = std::max(BarkEnv, New.Bark); }      // never at a sane rpm
 				++Firings;
 			}
 			if (Phase >= 1.0) Phase -= 1.0;
@@ -242,6 +251,13 @@ namespace HtsAud
 				WhinePh += T.GearWhineHz * Dph; if (WhinePh >= 1.0) WhinePh -= 1.0;
 				const float Ph = static_cast<float>(SynTwoPi * WhinePh);
 				Whine = (std::sin(Ph) + 0.35f * std::sin(2.f * Ph)) * 0.035f * WhineG;
+			}
+			if (TransG > 1e-5f)
+			{
+				// the transfer box's low-range pair: a straight-cut spur gear, rougher than the gearbox (more of its second and third harmonic), into the same whine path
+				TransPh += T.TransferWhineHz * Dph; if (TransPh >= 1.0) TransPh -= 1.0;
+				const float Ph = static_cast<float>(SynTwoPi * TransPh);
+				Whine += (std::sin(Ph) + 0.5f * std::sin(2.f * Ph) + 0.2f * std::sin(3.f * Ph)) * 0.04f * TransG;
 			}
 			if (RetG > 1e-5f)
 			{

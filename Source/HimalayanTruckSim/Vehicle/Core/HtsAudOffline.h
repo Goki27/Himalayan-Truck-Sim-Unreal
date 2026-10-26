@@ -46,10 +46,22 @@ namespace HtsAud
 		Svf Lp;
 	};
 
-	/** The 60 s highlight of a truck for the producer's ear: key on, crank and catch, the lumpy idle, the parking valve, pulling away through four gears outside, the cab view climbing in
-	 *  rain, a downshift, the exhaust brake down the hill (outside, on gravel), braking to a stop and the puff, the horn, reverse with the alert, the parking valve and the dryer purge, key off.
-	 *  Rec null: the synthesiser alone; else the recordings play on top as the game plays them. */
-	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec);
+	/** The drive of a highlight. Heavy: key on, crank and catch, the lumpy idle, the parking valve, pulling away through four gears outside, the cab view climbing in rain, a downshift,
+	 *  the exhaust brake down the hill (outside, on gravel), braking to a stop and the puff, the horn, reverse with the alert, the parking valve and the dryer purge, key off.
+	 *  Yak (the old 5-speed V8 with a transfer box): key on and the idle, pulling away through all five gears, a stop, low range and a steep climb in the cab, the exhaust brake down
+	 *  the far side, braking to a stop, the horn, key off. */
+	enum class HighlightScript { Heavy, Yak };
+
+	/** What the script asked for and what the logic made of it, one per 1/60 s frame (for the tests). */
+	struct HighlightFrame
+	{
+		int Gear = 0;
+		bool bLowRange = false;
+		float Rpm = 0.f, Boost = 0.f, TransferWhineGain = 0.f, EngineBrake = 0.f, Fuel = 0.f;
+	};
+
+	/** The 60 s highlight of a truck for the producer's ear (Script above). Rec null: the synthesiser alone; else the recordings play on top as the game plays them. */
+	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script = HighlightScript::Heavy, std::vector<HighlightFrame>* Trace = nullptr);
 
 	/** Idle to governor in Seconds at a fixed load, the engine alone (exterior). */
 	std::vector<float> RenderSweep(const EngineProfile& P, double Seconds, float SampleRate, float Fuel = 0.7f);

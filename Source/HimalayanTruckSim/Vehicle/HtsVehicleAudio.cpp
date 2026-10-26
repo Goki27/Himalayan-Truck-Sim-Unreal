@@ -22,8 +22,10 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Sound/SoundWave.h"
 #include "Vehicle/Core/HtsAudOffline.h"
+#include "Vehicle/Core/HtsAudProfiles.h"
 #include "Vehicle/Core/HtsAudWav.h"
 #include "Vehicle/HtsTruckPawn.h"
+#include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "Vehicle/HtsVehicleSynthComponent.h"
@@ -36,6 +38,19 @@ namespace
 	const TCHAR* DropDir = TEXT("/Game/HimalayanTruckSim/Audio/ProducerDrop/");
 	const TCHAR* RawDir = TEXT("/Game/HimalayanTruckSim/Audio/Raw/");
 	TSoftObjectPtr<USoundBase> Asset(const TCHAR* Dir, const TCHAR* Name) { return TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("%s%s.%s"), Dir, Name, Name))); }
+
+	/** Data/Audio/engine_sounds.json (Vehicle/Core/HtsAudProfiles.h); false with a warning when it is missing or refused (the caller falls back to the code profiles). */
+	bool LoadEngineSounds(HtsAud::EngineSounds& Out)
+	{
+		const FString Path = FPaths::ProjectDir() / TEXT("Data/Audio/engine_sounds.json");
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *Path)) { UE_LOG(LogTemp, Warning, TEXT("HtsVehicleAudio: %s cannot be read: the code engine profiles are used"), *Path); return false; }
+		const FTCHARToUTF8 Utf8(*Text);
+		std::string Error;
+		if (HtsAud::ParseEngineSounds(std::string_view(Utf8.Get(), Utf8.Length()), Out, Error)) return true;
+		UE_LOG(LogTemp, Error, TEXT("HtsVehicleAudio: %s refused (%s): the code engine profiles are used"), *Path, UTF8_TO_TCHAR(Error.c_str()));
+		return false;
+	}
 
 	/** The core surface of a physical material by its name (PM_HTS_<Kind> or any landscape layer material that names its kind); unknown = asphalt. */
 	int32 SurfaceOfMaterialName(const FString& N)
@@ -134,12 +149,19 @@ void UHtsVehicleAudio::ApplyFilter(UAudioComponent* Voice, float Hz)
 
 void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 {
-	// the engine: the 6-cylinder heavy diesel for the big trucks, the 4-cylinder for the medium ones; idle, governor and the gears from the spec
-	HtsAud::EngineProfile P = Spec.Horsepower >= 220.f ? HtsAud::MakeHeavy6() : HtsAud::MakeMedium4();
+	// the engine's character: the vehicle's profile of Data/Audio/engine_sounds.json (the Yak's old V8, the modern sixes ...); without the file the 6-cylinder heavy diesel for the big
+	// trucks, the 4-cylinder for the medium ones. Idle, governor and the gears from the spec; a spec without a turbo never whistles
+	const AHtsTruckPawn* Pawn = Cast<AHtsTruckPawn>(GetOwner());
+	const FName VehicleId = Pawn && Pawn->LoadedDef ? Pawn->LoadedDef->VehicleId : FName(TEXT("heavy_kraz250"));
+	HtsAud::EngineSounds Sounds;
+	const HtsAud::EngineProfile* FromData = LoadEngineSounds(Sounds) ? Sounds.ForVehicle(TCHAR_TO_UTF8(*VehicleId.ToString())) : nullptr;
+	HtsAud::EngineProfile P = FromData ? *FromData : (Spec.Horsepower >= 220.f ? HtsAud::MakeHeavy6() : HtsAud::MakeMedium4());
+	ProfileName = FromData ? UTF8_TO_TCHAR(Sounds.ProfileIds[FromData - Sounds.Profiles.data()].c_str()) : (Spec.Horsepower >= 220.f ? TEXT("code heavy6") : TEXT("code medium4"));
 	if (Spec.IdleRpm > 200.f) P.IdleRpm = Spec.IdleRpm;
 	if (Spec.RedlineRpm > Spec.IdleRpm * 1.5f) P.GovernorRpm = Spec.RedlineRpm;
 	if (Spec.GearRatios.Num() > 0) { P.TopGear = Spec.GearRatios.Num(); P.DirectGear = 0; for (int32 G = 0; G < Spec.GearRatios.Num(); ++G) if (FMath::IsNearlyEqual(Spec.GearRatios[G], 1.f, 0.02f)) P.DirectGear = G + 1; }
-	P.bTurbo = Spec.bTurbo;
+	GearRatios = Spec.GearRatios;
+	P.bTurbo = P.bTurbo && Spec.bTurbo;
 	if (Spec.TurboLag > 0.f) P.TurboSpoolS = Spec.TurboLag;
 	KerbTonnes = Spec.KerbTonnes; MaxCargoTonnes = FMath::Max(0.1f, Spec.MaxCargoTonnes); AirMaxBar = Spec.AirMaxBar;
 	Logic = MakeUnique<HtsAud::VehicleAudioLogic>(P);
@@ -199,8 +221,8 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 		if (UHtsWorldStateSubsystem* Env = W->GetSubsystem<UHtsWorldStateSubsystem>())
 			EnvEventHandle = Env->OnEvent.AddUObject(this, &UHtsVehicleAudio::OnEnvEvent);
 
-	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: voices started: synth engine %s (%d cyl, idle %.0f, governor %.0f, top gear %d) | loops idle %s mid %s run %s load %s | start %s stall %s click %s grind %s squeal %s | horns %s %s %s | traffic voices %d"),
-		EngineVoice ? TEXT("yes") : TEXT("NO"), P.Cylinders, P.IdleRpm, P.GovernorRpm, P.TopGear,
+	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: voices started: synth engine %s (profile %s: %d cyl, %s, idle %.0f, governor %.0f, top gear %d) | loops idle %s mid %s run %s load %s | start %s stall %s click %s grind %s squeal %s | horns %s %s %s | traffic voices %d"),
+		EngineVoice ? TEXT("yes") : TEXT("NO"), *ProfileName, P.Cylinders, P.bTurbo ? TEXT("turbo") : TEXT("no turbo"), P.IdleRpm, P.GovernorRpm, P.TopGear,
 		Layer[0] ? TEXT("yes") : TEXT("NO"), Layer[1] ? TEXT("yes") : TEXT("NO"), Layer[2] ? TEXT("yes") : TEXT("NO"), Layer[3] ? TEXT("yes") : TEXT("NO"),
 		StartVoice ? TEXT("yes") : TEXT("NO"), StallVoice ? TEXT("yes") : TEXT("NO"), ClickVoice ? TEXT("yes") : TEXT("NO"), GrindVoice ? TEXT("yes") : TEXT("NO"), SquealVoice ? TEXT("yes") : TEXT("NO"),
 		HornVoice[0] ? TEXT("yes") : TEXT("NO"), HornVoice[1] ? TEXT("yes") : TEXT("NO"), HornVoice[2] ? TEXT("yes") : TEXT("NO"), TrafficVoices);
@@ -304,6 +326,8 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	In.Throttle = Throttle * O.TractionControl;
 	In.SpeedMs = O.SpeedMs;
 	In.Gear = O.Gear;
+	In.GearRatio = O.Gear >= 1 && O.Gear <= GearRatios.Num() ? GearRatios[O.Gear - 1] : 0.f;
+	In.bLowRange = bLowRange;
 	In.bShifting = O.bShifting;
 	In.bAutoBox = bAutoBox;
 	In.bIgnition = bIgnition;
@@ -502,8 +526,8 @@ void UHtsVehicleAudio::LogStats() const
 {
 	const HtsAud::AudioOut* O = LastOut();
 	if (!O) { UE_LOG(LogTemp, Warning, TEXT("hts.audio.stats: no sound yet")); return; }
-	UE_LOG(LogTemp, Log, TEXT("hts.audio.stats: game thread %.4f ms a frame, synth %.2f ms per s of audio, synth peak %.2f | running %d rpm %.0f fuel %.2f fire %.2f boost %.2f ebrake %.2f | view %d interior %.2f dist gain %.2f sample lp %.0f Hz | tyres %.2f %.2f %.2f %.2f %.2f skid %.2f wind %.2f rain %.2f rattle %.2f | loops %.2f %.2f %.2f %.2f | traffic voices %d"),
-		LastUpdateMs, SynthMsPerSecond(), EngineVoice ? EngineVoice->LastPeak() : 0.f, O->bEngineRunning ? 1 : 0, O->Synth.Rpm, O->Synth.Fuel, O->Synth.Fire, O->Synth.Boost, O->Synth.EngineBrake,
+	UE_LOG(LogTemp, Log, TEXT("hts.audio.stats: game thread %.4f ms a frame, synth %.2f ms per s of audio, synth peak %.2f | running %d rpm %.0f fuel %.2f fire %.2f boost %.2f ebrake %.2f | profile %s low range %d transfer whine %.2f | view %d interior %.2f dist gain %.2f sample lp %.0f Hz | tyres %.2f %.2f %.2f %.2f %.2f skid %.2f wind %.2f rain %.2f rattle %.2f | loops %.2f %.2f %.2f %.2f | traffic voices %d"),
+		LastUpdateMs, SynthMsPerSecond(), EngineVoice ? EngineVoice->LastPeak() : 0.f, O->bEngineRunning ? 1 : 0, O->Synth.Rpm, O->Synth.Fuel, O->Synth.Fire, O->Synth.Boost, O->Synth.EngineBrake, *ProfileName, bLowRange ? 1 : 0, O->Synth.TransferWhineGain,
 		In.View, O->Synth.Interior, O->Synth.DistanceGain, O->SampleLowpassHz,
 		O->Synth.Tyre[0], O->Synth.Tyre[1], O->Synth.Tyre[2], O->Synth.Tyre[3], O->Synth.Tyre[4], O->Synth.Skid, O->Synth.Wind, O->Synth.Rain, O->Synth.Rattle,
 		O->LoopGain[0], O->LoopGain[1], O->LoopGain[2], O->LoopGain[3], Traffic.IsValid() ? Traffic->ActiveVoices() : 0);
@@ -562,19 +586,22 @@ namespace
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs GHtsAudioRender(TEXT("hts.audio.render"),
-		TEXT("hts.audio.render <sweep|drive|hold> [heavy|medium] [rpm] [load] [view]: renders the engine offline (no audio device) to a WAV in claude_temp/out/aud next to the project (debug, not shipped)."),
+		TEXT("hts.audio.render <sweep|drive|hold|highlight> [heavy|medium|<profile of engine_sounds.json>] [rpm] [load] [view]: renders the engine offline (no audio device) to a WAV in claude_temp/out/aud next to the project (debug, not shipped)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*)
 		{
 			const FString What = Args.Num() > 0 ? Args[0].ToLower() : TEXT("sweep");
-			const bool bMedium = Args.Num() > 1 && Args[1].ToLower() == TEXT("medium");
-			const HtsAud::EngineProfile P = bMedium ? HtsAud::MakeMedium4() : HtsAud::MakeHeavy6();
+			const FString Name = Args.Num() > 1 ? Args[1] : FString(TEXT("heavy"));
+			HtsAud::EngineSounds Sounds;
+			const HtsAud::EngineProfile* FromData = LoadEngineSounds(Sounds) ? Sounds.Find(TCHAR_TO_UTF8(*Name)) : nullptr;
+			const HtsAud::EngineProfile P = FromData ? *FromData : (Name.ToLower() == TEXT("medium") ? HtsAud::MakeMedium4() : HtsAud::MakeHeavy6());
 			std::vector<float> S;
 			if (What == TEXT("drive")) S = HtsAud::RenderDrive(P, 48000.f);
+			else if (What == TEXT("highlight")) S = HtsAud::RenderHighlight(P, 48000.f, nullptr, P.TransferTeeth > 0.0 ? HtsAud::HighlightScript::Yak : HtsAud::HighlightScript::Heavy);
 			else if (What == TEXT("hold")) S = HtsAud::RenderHold(P, Args.Num() > 2 ? FCString::Atof(*Args[2]) : 1500.0, Args.Num() > 3 ? FCString::Atof(*Args[3]) : 1.0, 6.0, 48000.f, Args.Num() > 4 ? FCString::Atoi(*Args[4]) : 2);
 			else S = HtsAud::RenderSweep(P, 12.0, 48000.f);
 			const FString Dir = AudioOutDir();
 			IFileManager::Get().MakeDirectory(*Dir, true);
-			const FString Path = FPaths::Combine(Dir, FString::Printf(TEXT("ue_%s_%s.wav"), *What, bMedium ? TEXT("medium4") : TEXT("heavy6")));
+			const FString Path = FPaths::Combine(Dir, FString::Printf(TEXT("ue_%s_%s.wav"), *What, *Name));
 			const bool bOk = HtsAud::WriteWav16(std::string(TCHAR_TO_UTF8(*Path)), S, 48000, 2);
 			UE_LOG(LogTemp, Log, TEXT("hts.audio.render: %s %s (%.1f s)"), bOk ? TEXT("wrote") : TEXT("could NOT write"), *Path, S.size() / 96000.0);
 		}));

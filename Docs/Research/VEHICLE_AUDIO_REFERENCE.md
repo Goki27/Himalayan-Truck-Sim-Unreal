@@ -92,3 +92,30 @@ From about 55 sources (36 read on the page; Reddit was blocked): appendix B sect
 - Interior: one cab filter; no window or door state, no seat / structure-borne vibration layer.
 - Traffic engines are light synthesised voices panned by the engine; bus and truck traffic have no exhaust-brake or horn logic of their own (the traffic plugin plays horns).
 - Tyre surfaces come from a physical-material probe under the truck; the road meshes carry no physical materials yet, so the game hears asphalt until the road team assigns them (or the physics core reports its surface per wheel: `SetWheelSurface`).
+
+## 8. The Yak's engine: an old naturally aspirated V8 (2026-10-27)
+
+The studio head's decision after the physics sourcing audit (2026-10-27): the Yak, the story's old company truck, is the real KrAZ-250 class. Its engine sound is now a data profile (`Data/Audio/engine_sounds.json`, `yamz_v8_na`), next to the modern turbo sixes. Evidence tags: **[source]** read on the page that day, **[judgement]** our value, to tune by ear.
+
+| Fact | Value | Tag and source |
+|---|---|---|
+| Engine | YaMZ-238 family, 90 deg V8, 14,866 cc, bore 130 x stroke 140 mm | [source] https://mymotorlist.com/engines/yamz/e-238/ (read 2026-10-27) |
+| Firing order | 1-5-4-2-6-3-7-8 | [source] https://www.tractordata.com/farm-tractors/008/5/2/8521-kirovets-k-700-engine.html and https://mymotorlist.com/engines/yamz/e-238/ (both 2026-10-27); TractorData warns its data can hold errors |
+| KrAZ-250 engine and power | YaMZ-238M2, V8, 240 hp at 2100 rpm | [source] https://fb.ru/article/339139/avtokran-na-baze-kraz- (2026-10-27) |
+| Naturally aspirated | yes (240 hp M2) | [source, weak] sale listings of the YaMZ-238M2 (olx.kz, 2026-10-27) say no turbo; the turbo variants (238N, 238B) are other ratings. The studio head's decision says NA |
+| Torque | 90 kgf m (about 880 N m) at 1500 rpm (KrAZ-255 family, same 240 hp engine); the brief gives the peak at 1250-1450 rpm | [source] https://dic.academic.ru/dic.nsf/ruwiki/649245 (2026-10-27). The torque curve belongs to the physics session; the sound only needs the rpm |
+| Gearbox | YaMZ-236N, 5 speeds: 5.26 / 2.90 / 1.52 / 1.00 / 0.66, reverse 5.48 (4th is direct, 5th an overdrive) | [source] same page (KrAZ-255B infobox) |
+| Transfer box | two ranges, 2.28 low / 1.23 high; axles 8.21 | [source] same page |
+| Brakes | drums with air actuation; an auxiliary engine brake that the page calls "compression type" | [source] same page. On YaMZ trucks this is the exhaust flap (the engine compresses against the closed flap), so the profile keeps `engine_brake: flap` [judgement] |
+| Why a cross-plane V8 burbles | the engine fires every 90 deg, but each bank fires 180-90-180-270; each bank's manifold merges its four ports, so the pipe hears the uneven pattern | [source] https://en.wikipedia.org/wiki/Crossplane (2026-10-27) |
+| Bank numbering | 1-4 one bank, 5-8 the other | [judgement] not found on a page; it is the numbering that gives every bank exactly the 180-90-180-270 pattern with the firing order above (`Test_AudProfiles` AudProfiles_V8_Banks_Fire_180_90_180_270 checks it) |
+| Bank gain 0.5, bank delay 0.6 ms | the far bank's longer downpipe: weaker and later | [judgement] tuned so that the banks add 5-8 dB of sub-firing orders over a V8 with even banks, the V8 is 2-10 dB lumpier than the six and the firing orders still lead (`AudProfiles_The_Banks_Make_The_V8_Burble`). A longer delay (1.2 ms) notches the firing orders where the two pipes meet out of phase (about 417 Hz) and the burble swamps the note above 1500 rpm |
+| Formants 64 / 132 / 250 Hz, knock 2000 Hz at 0.75, cab boom 58 Hz, spread 0.18 | a big slow V8 through a large silencer, a mechanical in-line pump (more knock), a bonneted steel cab, a worn old engine | [judgement] |
+| Gear teeth 29, transfer teeth 23 | the whine pitch | [judgement]; the transfer box sings only in low range, at teeth x rpm / gear ratio / 60 |
+
+How it is built (code: `Vehicle/Core/HtsAudProfiles.*`, `HtsAudSynth.cpp`):
+- The synthesiser fires the cylinders in the profile's firing order (`FiringCylinder`). Each cylinder's pulse goes into the pipe of its bank: bank 1's pulses come `bank_delay_ms` later and `bank_gain` weaker. The injection knock is the block's, so it has no bank.
+- `turbo: false` means no boost, no whistle and no blow-off. The vehicle's spec can also switch the turbo off, never on.
+- The firing frequency follows from the cylinder count. At 1000 rpm the V8 fires at 66.7 Hz, against 50 Hz for the six. The V8's firing order leads its other orders by 6-14 dB; the six's leads by 17-21 dB (measured, `AudProfiles_The_Switch_Changes_The_Firing_Frequency`).
+
+Still not real for the Yak: nobody has heard it. No recording of a YaMZ-238 truck was used: they exist only on video sites, and ripping one is against the rules. The recorded loops mixed on top are the Unity set (other machines, section 5), so the producer should judge `highlight_yak_v8_synth_only.wav` as well as the hybrid. The Markhor (Magirus 290 class: an air-cooled V10 in the real truck) still uses the six's profile until its own research is done.

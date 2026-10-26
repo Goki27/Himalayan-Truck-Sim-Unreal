@@ -14,7 +14,7 @@ if not exist "%TEMP%" mkdir "%TEMP%"
 if not defined VSCMD_VER call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 where cl >nul 2>nul
 if errorlevel 1 ( echo the Visual C++ compiler was not found & exit /b 1 )
-cl /nologo /std:c++20 /EHsc /D_CRT_SECURE_NO_WARNINGS /W4 /WX /permissive- /utf-8 /I"%SRC%" /I"%HERE%." /O2 /DNDEBUG /MP3 /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%tools\LaneDriveMain.cpp" "%SRC%\Vehicle\Core\*.cpp"
+cl /nologo /std:c++20 /EHsc /D_CRT_SECURE_NO_WARNINGS /W4 /WX /permissive- /utf-8 /I"%SRC%" /I"%HERE%." /O2 /DNDEBUG /MP3 /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%tools\LaneDriveMain.cpp" "%SRC%\Vehicle\Core\*.cpp" "%SRC%\World\Core\HtsWorldJson.cpp"
 if errorlevel 1 exit /b 1
 "%EXE%" %*
 exit /b %errorlevel%

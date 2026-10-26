@@ -36,6 +36,8 @@ namespace HtsAud
 
 		float SampleRate() const { return Fs; }
 		uint64_t FiringsRendered() const { return Firings; }
+		/** The 1-based cylinder of the last firing (0 before the first): the firing order in the tests. */
+		int LastCylinder() const { return LastCyl; }
 		/** The peak of the last block before the limiter (tests, the debug panel). */
 		float LastPeak() const { return Peak; }
 
@@ -51,12 +53,15 @@ namespace HtsAud
 		bool bLight = false;
 		uint32_t RngState = 1u;
 		uint64_t Firings = 0;
+		int LastCyl = 0;
 		float Peak = 0.f;
 
 		// engine
 		double Phase = 0.0;               // 0..1 over the 720 degree cycle
 		float CylTrim[12] = {};
 		float CylLag[12] = {};            // each cylinder's pulse arrives this share of a firing interval late (the manifold's different path lengths): uneven pulse timing, the other half of the lumpy idle
+		int SlotCyl[12] = {};             // 0-based cylinder of each firing slot (the firing order)
+		float BankDelaySamples = 0.f;     // bank 1's extra path, in samples
 		struct FPulse { float Remaining = 0.f, A = 0.f, Knock = 0.f, Bark = 0.f; };
 		FPulse Pulses[16];
 		int NumPulses = 0;
@@ -64,7 +69,7 @@ namespace HtsAud
 		float PulseLp1 = 0.f, PulseLp2 = 0.f, DcZ = 0.f, DcOut = 0.f;
 		Svf Formant[3], Body, CabBoom, CabLp, CabLp2, ClatterBp, IntakeBp, BrakeBp, ExtLp, AirLp, AirLpR;
 		float ClatterEnv = 0.f, BarkEnv = 0.f;
-		double TurboPh = 0.0, WhinePh = 0.0, RetPh = 0.0, StartPh = 0.0, JinglePh = 0.0, SquealPh = 0.0, LfoPh = 0.0;
+		double TurboPh = 0.0, WhinePh = 0.0, TransPh = 0.0, RetPh = 0.0, StartPh = 0.0, JinglePh = 0.0, SquealPh = 0.0, LfoPh = 0.0;
 		float TurboWobble = 0.f;
 		// bed
 		Svf BlowBp, TyreBp[2], WetHp[2], GravelBp, DirtLp[2], MudLp, SkidBp, WindLp[2], WindHp[2], RainBp, RainLow, RattleBp, RattleRing, CreakBp, SquealBp, HissHp, HissBp, ThunderLp, ThumpLp;
@@ -77,7 +82,7 @@ namespace HtsAud
 		float LimEnv = 0.f;
 
 		// ramped targets
-		Ramp RGain, RFuel, RFire, RRough, RBrake, RBoost, RWhineG, RRetG, RStartG, RTyre[static_cast<int>(TyreSound::Count)], RSkid, RWind, RRain, RRattle, RCreak, RSqueal, RInterior, RDist, RMaster, RJingle;
+		Ramp RGain, RFuel, RFire, RRough, RBrake, RBoost, RWhineG, RTransG, RRetG, RStartG, RTyre[static_cast<int>(TyreSound::Count)], RSkid, RWind, RRain, RRattle, RCreak, RSqueal, RInterior, RDist, RMaster, RJingle;
 		float RpmCur = 0.f;
 		bool bFirstBlock = true;
 	};

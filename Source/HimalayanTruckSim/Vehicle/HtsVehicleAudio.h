@@ -29,7 +29,8 @@ public:
 	UHtsVehicleAudio();
 	virtual ~UHtsVehicleAudio() override;
 
-	/** Loads the sounds and starts the voices; the spec gives the engine (idle, governor, gears, mass). Called by the pawn when its sim starts. */
+	/** Loads the sounds and starts the voices. The engine's character is the owner pawn's vehicle profile in Data/Audio/engine_sounds.json (cylinders, firing order, banks, turbo ...);
+	 *  the spec gives idle, governor, gears and mass, and a spec without a turbo never whistles. Called by the pawn when its sim starts. */
 	void Setup(const UHtsVehicleSpec& Spec);
 
 	/** Every frame: sim output, the throttle pedal, the parking brake, the ignition (fuel on: the engine runs), the starter (cranking), the automatic box, the frame time and the camera. */
@@ -55,6 +56,8 @@ public:
 	void SetWheelSurface(int32 Wheel, int32 Surface);
 	/** The retarder lever 0..1 (when the truck has one). */
 	void SetRetarder(float Level) { RetarderLevel = Level; }
+	/** The transfer box is in low range (its gear pair whines; the truck-physics side reports it once the sim output carries the range). */
+	void SetLowRange(bool bLow) { bLowRange = bLow; }
 
 	// ---------------------------------------------------------------- volumes (the settings screen)
 	/** Everything at once; 0 = silent. */
@@ -139,6 +142,9 @@ private:
 	int32 HornNext = 0;
 	float KerbTonnes = 9.f, MaxCargoTonnes = 20.f, AirMaxBar = 8.f;
 	float RetarderLevel = 0.f;
+	bool bLowRange = false;
+	TArray<float> GearRatios;             // the spec's: the transfer box turns at rpm / ratio
+	FString ProfileName;                  // the engine_sounds.json profile in use (log, stats)
 	float LastUpdateMs = 0.f;
 	float StatsT = 0.f;
 	float LastSampleLowpass = -1.f;

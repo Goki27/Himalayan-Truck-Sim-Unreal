@@ -15,10 +15,18 @@ namespace HtsAud
 	/** How the reversing alert sounds: the plain beeper of the recordings, or the tune many Indian trucks play (our own melody, synthesised). */
 	enum class ReverseAlert : int32_t { Beeper = 0, Jingle };
 
-	/** The engine and the truck around it. Two profiles ship (MakeHeavy6, MakeMedium4); every number is in Docs/Research/VEHICLE_AUDIO_REFERENCE.md with its source. */
+	constexpr int MaxCylinders = 12;
+
+	/** The engine and the truck around it. The profiles are data (Data/Audio/engine_sounds.json, HtsAudProfiles.h); MakeHeavy6 / MakeMedium4 are the fallbacks without the file. Every number is in
+	 *  Docs/Research/VEHICLE_AUDIO_REFERENCE.md with its source. */
 	struct EngineProfile
 	{
-		int Cylinders = 6;                // inline, four-stroke, even firing: f_fire = rpm / 60 x Cylinders / 2
+		int Cylinders = 6;                // four-stroke, even firing (inline, or a V with a cross-plane crank): f_fire = rpm / 60 x Cylinders / 2
+		int FiringOrder[MaxCylinders] = {};   // 1-based cylinder numbers in firing order; all 0 = 1, 2, 3 ... (the order only matters with two banks)
+		int Bank[MaxCylinders] = {};      // the exhaust bank of cylinder n (index n - 1): 0 or 1. A V8's two banks each fire unevenly (180-90-180-270 crank degrees): the burble
+		double BankGain[2] = { 1.0, 1.0 };    // how loud each bank's pulses reach the pipe (the far bank's longer downpipe is quieter)
+		double BankDelayMs = 0.0;         // bank 1's pulses arrive this much later (the path difference of the two downpipes)
+		double CylinderSpread = 0.15;     // 0..0.5, how unalike the cylinders push (+-): the lumpy idle; a worn old engine more
 		double IdleRpm = 650.0;
 		double GovernorRpm = 2400.0;      // the governor cuts the fuel above this
 		double CatchRpm = 0.0;            // rpm at which a cranked engine fires by itself; 0 = 0.55 x idle
@@ -35,6 +43,7 @@ namespace HtsAud
 		double GearTeeth = 31.0;          // mesh teeth of the loaded gear pair: the whine is teeth x countershaft rpm
 		int DirectGear = 0;               // the gear that is direct drive (no gear pair loaded: quiet); 0 = the top gear
 		int TopGear = 6;
+		double TransferTeeth = 0.0;       // teeth of the transfer box's low-range gear pair (it whines in low range: teeth x the gearbox's output shaft); 0 = no transfer box
 		double CabResonanceGain = 0.9;
 		ReverseAlert Reverse = ReverseAlert::Jingle;
 		uint32_t Seed = 0x5EED1A11u;      // the personality of the engine: the small cylinder-to-cylinder differences that make an idle lumpy
@@ -62,6 +71,8 @@ namespace HtsAud
 		double SpeedMs = 0.0;             // along the body, + forward
 		int32_t Gear = 0;                 // -1 R, 0 N, 1..
 		bool bShifting = false;           // the torque gap of a shift
+		double GearRatio = 0.0;           // the gearbox ratio of the gear in use (the transfer box turns at rpm / ratio); 0 = unknown
+		bool bLowRange = false;           // the transfer box is in low range
 		bool bAutoBox = true;
 		bool bIgnition = false;           // the fuel is on
 		bool bStarter = false;            // the starter key is held
@@ -113,6 +124,7 @@ namespace HtsAud
 		float Boost = 0.f;                // 0..1 turbo
 		float TurboGain = 1.f;            // the player's turbo volume (players asked ETS2 for a slider: the whistle annoys some)
 		float GearWhineHz = 0.f, GearWhineGain = 0.f;
+		float TransferWhineHz = 0.f, TransferWhineGain = 0.f;   // the transfer box in low range
 		float RetarderHz = 0.f, RetarderGain = 0.f;
 		float StarterGain = 0.f, StarterHz = 0.f;       // the starter motor's whine (under the recorded starter loop)
 		float Tyre[static_cast<int>(TyreSound::Count)] = {};   // gain of each surface's rolling sound
