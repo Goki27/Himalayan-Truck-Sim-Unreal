@@ -5,6 +5,7 @@
   "nose: no light materials to tell, guessed +; check the side render",
   "nose found from the lights: +Y",
   "1 faces of thin loose pieces on the nose / tail centre line removed (badges, letters)",
+  "tyres made round (radius [0.2139, 0.2142, 0.2142] m)",
   "Catmull-Clark level 1: 7467 -> 44802 triangles"
  ],
  "textures_relinked": 2,
@@ -17,9 +18,9 @@
  "textures": 2,
  "materials": 1,
  "size_m": [
-  2.614,
+  2.613,
   1.351,
-  1.717
+  1.727
  ],
  "tris": {
   "Body": [
@@ -40,12 +41,12 @@
    ],
    "radius": 0.2139,
    "width": 0.169,
-   "runout_mm": 2.11,
-   "ring_spread_mm": 14.9,
+   "runout_mm": 2.14,
+   "ring_spread_mm": 15.4,
    "tris": [
     3000,
-    899,
-    249
+    900,
+    248
    ]
   },
   {
@@ -57,8 +58,8 @@
    ],
    "radius": 0.2142,
    "width": 0.142,
-   "runout_mm": 2.39,
-   "ring_spread_mm": 15.0,
+   "runout_mm": 2.5,
+   "ring_spread_mm": 15.5,
    "tris": [
     3000,
     899,
@@ -74,15 +75,15 @@
    ],
    "radius": 0.2142,
    "width": 0.169,
-   "runout_mm": 1.78,
-   "ring_spread_mm": 14.9,
+   "runout_mm": 2.4,
+   "ring_spread_mm": 15.4,
    "tris": [
     2999,
-    899,
+    900,
     249
    ]
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 5.4
+ "seconds": 4.8
 }

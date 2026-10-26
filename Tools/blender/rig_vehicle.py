@@ -48,7 +48,7 @@ CARS = {
     'Car_MPV_B': dict(src='kia-carnival/source/kia_carnival.glb', length=5.16, wheels=4, nose='-X', dropexact=('mi24',)),
     'Van_Mini_A': dict(src='suzuki_eeco__3d_model_pbr_real-time.glb', length=3.68, wheels=4, noweld=True),
     'Van_Cargo_A': dict(src='suzuki-carry-blind-van/source/sucock.glb', length=3.40, wheels=4),
-    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects', texdir='autorikshaw-indian-tuk-tuk/textures', subsurf=1),
+    'AutoRickshaw_A': dict(src='autorikshaw-indian-tuk-tuk/source/Autorikshaw FBX.fbx', length=2.63, wheels=3, hint='objects', texdir='autorikshaw-indian-tuk-tuk/textures', subsurf=1, round_tyres=True),
     'Bike_Sport_A': dict(src='suzuki-hayabusa-gsx-1300r-k8/source/hayab.fbx', length=2.19, wheels=2, nose='-Y', drop=('motion', 'glow')),
     'Car_SUV_A': dict(src='2026-kia-sportage/source/2026kiasportage_obj/01.fbx', length=4.66, wheels=4, nose='-Y', outliers=True, hint='objects'),
     'Van_Panel_A': dict(src='ford_transit_l2h2.glb', length=5.53, wheels=4, nose='-Y', dropexact=('object_246',)),
@@ -910,6 +910,9 @@ def rig(name):
         w['dz'] = dz if abs(dz) < 0.06 else 0.0
         if abs(dz) > 0.004: rec['notes'].append('%s hub moved %.1f mm to touch the ground' % (w['mesh'], dz * 1000))
     wheel_objs = cut_wheels(car, ws, rec)
+    if entry.get('round_tyres'):                    # a squashed or octagonal scanned tyre: a circle of the fitted radius on the hub
+        for w, o in zip(ws, wheel_objs): make_round(o, 0.0, 0.0, w['R'])        # the wheel parts are built around their own origin (emit puts it on the hub)
+        rec['notes'].append('tyres made round (radius %s m)' % [round(w['R'], 4) for w in ws])
     for w in ws: w['z'] += w['dz']
     # interior split, body parts
     int_mask = face_attr(car.data, 'hts_int')
@@ -1039,6 +1042,15 @@ def apply_texmap(entry, rec):
         nt.links.new(t.outputs['Color'], b.inputs['Base Color'])
 
 
+def make_round(o, hub_x, hub_z, R):
+    """The tyre mesh o (Blender axes, axle along Y) scaled in x and z about its own bounding box so that it is a circle of radius R centred on the hub (hub_x, hub_z)."""
+    v = verts(o.data); lo, hi = v.min(0), v.max(0)
+    cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+    v[:, 0] = hub_x + (v[:, 0] - cx) * R / ((hi[0] - lo[0]) / 2)
+    v[:, 2] = hub_z + (v[:, 2] - cz) * R / ((hi[2] - lo[2]) / 2)
+    o.data.vertices.foreach_set('co', v.ravel()); o.data.update()
+
+
 def adopt(name):
     """Normalise a pre-rigged FBX (Body / Body__Lv1/2 / Tyre_xx(__Lv1/2) objects, Unity export frame): world transforms baked, nose -> +X, real length, wheels re-found by the
     circle fit of their own tyre ring (hub = centre, radius, width) and renamed by where they are (left = +Y), ground z 0 with the hub at its radius, origin at mid-wheelbase on the
@@ -1104,11 +1116,7 @@ def adopt(name):
             for lod in range(3):
                 o = parts.get((w['old'], lod))
                 if o is None: continue
-                v = verts(o.data); lo, hi = v.min(0), v.max(0)
-                cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
-                v[:, 0] = w['x'] + (v[:, 0] - cx) * w['R'] / ((hi[0] - lo[0]) / 2)
-                v[:, 2] = w['z'] + (v[:, 2] - cz) * w['R'] / ((hi[2] - lo[2]) / 2)
-                o.data.vertices.foreach_set('co', v.ravel()); o.data.update()
+                make_round(o, w['x'], w['z'], w['R'])
         rec['notes'].append('tyres made round (radius %s m)' % [round(w['R'], 4) for w in ws])
     # the Unity rigs sit up to a degree off the axes: the line through each left / right pair of hubs must run along Y
     phis = []
