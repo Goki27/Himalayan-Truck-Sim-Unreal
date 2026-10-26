@@ -192,8 +192,12 @@ bool FHtsTrafficAutoStartTest::RunTest(const FString& Parameters)
 	// the safety gate: the editor world has no local player controller (it isn't in Play), so OnWorldBeginPlay calling it
 	// directly must do nothing at all — no load, no crash. This is the branch that matters on a dedicated server too.
 	TestFalse(TEXT("editor world has no player controller (precondition for this check)"), World->GetFirstPlayerController() != nullptr);
+	// compared with the state before, not with "unloaded": another test in the same editor run may have loaded a graph already
+	const bool bWasLoaded = Sys->IsLoaded();
+	const int32 VehiclesBefore = Sys->VehicleCount();
 	Sys->OnWorldBeginPlay(*World);
-	TestFalse(TEXT("auto-start did nothing without a local player"), Sys->IsLoaded());
+	TestEqual(TEXT("auto-start did nothing without a local player (loaded)"), Sys->IsLoaded(), bWasLoaded);
+	TestEqual(TEXT("auto-start did nothing without a local player (vehicles)"), Sys->VehicleCount(), VehiclesBefore);
 
 	// shortcut: the "has a player" branch (a real game/PIE world, OnWorldBeginPlay firing on its own, a live pawn moving the
 	// observer every tick) needs an actual running PIE session to exercise end to end, which this session cannot stand up
@@ -290,9 +294,10 @@ bool FHtsTrafficBadGraphTest::RunTest(const FString& Parameters)
 	// a path that does not exist
 	{
 		FString Error;
+		const bool bWasLoaded = Sys->IsLoaded(); // a graph another test loaded stays: a bad file never throws away a good one
 		const bool bLoaded = Sys->LoadGraph(TEXT("D:\\HimalayanTruckSim_UE\\scratch\\this_file_does_not_exist_hts_test.json"), Error);
 		TestFalse(TEXT("a missing graph file is refused, not crashed on"), bLoaded);
-		TestFalse(TEXT("a missing graph file leaves the subsystem unloaded"), Sys->IsLoaded());
+		TestEqual(TEXT("a missing graph file leaves the subsystem as it was"), Sys->IsLoaded(), bWasLoaded);
 		TestFalse(TEXT("a missing graph file reports a clear error"), Error.IsEmpty());
 	}
 
@@ -337,15 +342,23 @@ bool FHtsTrafficMissingMeshTest::RunTest(const FString& Parameters)
 	// a deliberately bogus path, restored at the end so this does not poison another test run in the same editor session
 	const TSoftObjectPtr<USkeletalMesh> OriginalSedanMesh = Sys->SedanMesh;
 	Sys->SedanMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/HtsTestDoesNotExist/Nope.Nope")));
+	Sys->LastAssetError.Reset();
 
 	Sys->SetObserverPos(GHtsTestObserverM);
 	Sys->SetDensityScale(GetDefault<UHtsTrafficSettings>()->DensityScale);
 	Sys->SpawnOnHeroRoad();
 	Sys->SetPaused(false);
-	for (int32 I = 0; I < 40; ++I) Sys->StepSimulation(0.05); // 2 simulated seconds: enough for a Hatchback to need SedanMesh at least once
+	for (int32 I = 0; I < 40; ++I) Sys->StepSimulation(0.05); // 2 simulated seconds: every near car has its actor by then
 
+	// since 2026-10-26 the store pack is no fallback (UHtsTrafficSubsystem::ApplyModelAvailability): a kind with no catalogue model is
+	// not spawned, so no car ever needs the pack's mesh and a broken pack path breaks nothing. A missing CATALOGUE mesh is left out
+	// at load with a warning (Hts.Traffic.TheCatalogueDrivesTheMix).
+	int32 PackActors = 0;
+	for (TActorIterator<AHtsTrafficVehicleActor> It(GEditor->GetEditorWorldContext().World()); It; ++It) ++PackActors;
 	AddInfo(FString::Printf(TEXT("%d vehicles simulated with a bogus SedanMesh path, %d tier-A actors, no crash"), Sys->VehicleCount(), Sys->TierAActorCount()));
-	TestFalse(TEXT("a missing mesh path is reported, not silent"), Sys->LastAssetError.IsEmpty());
+	TestTrue(TEXT("traffic runs with a broken pack path"), Sys->TierAActorCount() > 0);
+	TestEqual(TEXT("no car falls back to the store pack's mesh"), PackActors, 0);
+	TestTrue(TEXT("nothing failed to load"), Sys->LastAssetError.IsEmpty());
 
 	Sys->ClearVehicles();
 	Sys->SedanMesh = OriginalSedanMesh;
@@ -451,7 +464,7 @@ namespace
 		if (!Actor) return nullptr;
 		TArray<UStaticMesh*> Wheels;
 		for (const TSoftObjectPtr<UStaticMesh>& W : Part.WheelMeshes) Wheels.Add(W.LoadSynchronous());
-		Actor->SetupFromCatalogue(Part.Body.LoadSynchronous(), Wheels, Part.HubsM);
+		Actor->SetupFromCatalogue(Part.Body.LoadSynchronous(), Wheels, Part.HubsM, Part.Rig);
 		return Actor;
 	}
 
@@ -498,7 +511,7 @@ bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
 			FVector Axis;
 			float Angle = 0.0f;
 			A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().ToAxisAndAngle(Axis, Angle);
-			const double Expected = 50.0 / FMath::Max(Pair.Value.HubsM[W].Z * 100.0, 1.0); // two steps of 5 m/s x 0.05 s
+			const double Expected = 50.0 / FMath::Max(static_cast<double>(A->GetWheelRadiusCm(W)), 1.0); // two steps of 5 m/s x 0.05 s, by the tyre mesh's own radius
 			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls about the lateral axis (axis %s)"), *Pair.Key, W, *Axis.ToString()), FMath::Abs(Axis.Y) > 0.999);
 			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls forwards by %.3f rad (expected %.3f)"), *Pair.Key, W, Angle * FMath::Sign(Axis.Y), Expected), FMath::IsNearlyEqual(Angle * FMath::Sign(Axis.Y), Expected, 0.01));
 			const double Off = HtsOffAxleCm(A, W);
@@ -593,7 +606,7 @@ bool FHtsTrafficGroundSnapTest::RunTest(const FString& Parameters)
 					for (int32 W = 0; W < A->GetWheelCount(); ++W)
 					{
 						const FVector Hub = A->GetWheelPivot(W)->GetComponentLocation();
-						const double Radius = Pair.Value.HubsM[W].Z * 100.0;
+						const double Radius = A->GetWheelRadiusCm(W); // the tyre's own (measured from its mesh)
 						const FVector Foot(Hub.X, Hub.Y, SurfaceZ(Hub.X, Hub.Y));
 						const double Off = FMath::Abs(FVector::DotProduct(Hub - Foot, Up) - Radius); // hub height over the ground along its normal, minus the radius
 						if (Off > Worst) { Worst = Off; Worse = W; }
@@ -889,6 +902,63 @@ bool FHtsTrafficCatalogueMixTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficWheelRigsTest, "Hts.Traffic.WheelRigsFile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficWheelRigsTest::RunTest(const FString& Parameters)
+{
+	// Data/Vehicles/traffic_wheel_rigs.json laid over each part: the defaults, then the role's, then the model's own, only the fields given
+	const auto Parts = []()
+	{
+		TMap<FString, FHtsCataloguePart> P;
+		P.Add(TEXT("a")).TrafficRole = TEXT("truck");
+		P.Add(TEXT("b")).TrafficRole = TEXT("car");
+		P.Add(TEXT("c")).TrafficRole = TEXT("no_such_role");
+		return P;
+	};
+	{
+		TMap<FString, FHtsCataloguePart> P = Parts();
+		const FString Json = TEXT("{\"defaults\":{\"*\":{\"spin_axis\":\"+Y\",\"max_steer_deg\":35,\"travel_m\":0.08},\"truck\":{\"max_steer_deg\":40,\"travel_m\":0.12}},")
+			TEXT("\"models\":{\"a\":{\"spin_axis\":\"-X\",\"front\":[0,1,2],\"radius_m\":[0.5,0.5]},\"b\":{\"max_steer_deg\":200,\"travel_m\":-1}}}");
+		HtsVehicleCatalogue::ApplyWheelRigs(P, &Json);
+		const FHtsWheelRig& A = P[TEXT("a")].Rig;
+		TestEqual(TEXT("the role's lock over the default"), A.MaxSteerDeg, 40.0f);
+		TestEqual(TEXT("the role's travel over the default"), A.TravelM, 0.12f);
+		TestEqual(TEXT("the model's own axle over all"), A.SpinAxis, FVector(-1.0, 0.0, 0.0));
+		TestEqual(TEXT("the model's steered wheels"), A.Front.Num(), 3);
+		TestEqual(TEXT("the model's radii"), A.RadiusM.Num(), 2);
+		const FHtsWheelRig& B = P[TEXT("b")].Rig;
+		TestEqual(TEXT("a lock past 60 degrees is clamped"), B.MaxSteerDeg, 60.0f);
+		TestEqual(TEXT("a negative travel is clamped to none"), B.TravelM, 0.0f);
+		TestEqual(TEXT("a field not given keeps the default axle"), B.SpinAxis, FVector(0.0, 1.0, 0.0));
+		const FHtsWheelRig& C = P[TEXT("c")].Rig;
+		TestEqual(TEXT("an unknown role takes the defaults"), C.MaxSteerDeg, 35.0f);
+		TestTrue(TEXT("no front list: the front-most hubs steer"), C.Front.IsEmpty());
+	}
+	{
+		AddExpectedError(TEXT("is none of"), EAutomationExpectedErrorFlags::Contains, 1);
+		TMap<FString, FHtsCataloguePart> P = Parts();
+		const FString Json = TEXT("{\"models\":{\"a\":{\"spin_axis\":\"sideways\"}}}");
+		HtsVehicleCatalogue::ApplyWheelRigs(P, &Json);
+		TestEqual(TEXT("an unknown axle keeps +Y"), P[TEXT("a")].Rig.SpinAxis, FVector(0.0, 1.0, 0.0));
+	}
+	{
+		AddExpectedError(TEXT("traffic_wheel_rigs.json did not parse"), EAutomationExpectedErrorFlags::Contains, 1);
+		TMap<FString, FHtsCataloguePart> P = Parts();
+		const FString Json = TEXT("{ not json");
+		HtsVehicleCatalogue::ApplyWheelRigs(P, &Json);
+		TestEqual(TEXT("a broken file leaves the built-in lock"), P[TEXT("a")].Rig.MaxSteerDeg, 35.0f);
+		TestEqual(TEXT("a broken file leaves the built-in axle"), P[TEXT("a")].Rig.SpinAxis, FVector(0.0, 1.0, 0.0));
+	}
+	{
+		// the shipped file: every catalogue traffic model gets a rig with a lock and a travel in range
+		const TMap<FString, FHtsCataloguePart> Real = HtsVehicleCatalogue::LoadTrafficParts();
+		TestTrue(TEXT("the catalogue has traffic models"), Real.Num() > 0);
+		for (const TPair<FString, FHtsCataloguePart>& It : Real)
+			TestTrue(FString::Printf(TEXT("%s has a sane rig"), *It.Key), It.Value.Rig.MaxSteerDeg > 0.0f && It.Value.Rig.TravelM >= 0.0f && It.Value.Rig.SpinAxis.IsUnit());
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficSignalsTest, "Hts.Traffic.HornsAndLampsReachTheActors", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FHtsTrafficSignalsTest::RunTest(const FString& Parameters)
@@ -958,6 +1028,206 @@ bool FHtsTrafficSignalsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no indicator: no indicator lamp, whatever the blink"), !Test->HeadlightsOn() && Test->LitIndicator() == 0);
 	Holder->Destroy();
 	Sys->ClearVehicles();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficEveryKindTest, "Hts.Traffic.EveryVehicleKindMovesRight", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficEveryKindTest::RunTest(const FString& Parameters)
+{
+	// producer, 2026-10-26: "some traffic cars move wrongly: tyres not rolling or steering properly, a lot of issues". Every model the
+	// traffic can wear (the catalogue's traffic models; the store pack's four, no longer spawned, for the record), measured one by one, with
+	// a PASS/FAIL table: the axle (the tyre mesh's thinnest side), the radius (the tyre mesh's own, against its hub height), the tyres on the
+	// ground at 0, 12 and 28 %, the roll (sign, rate = speed / radius, nothing standing, reverse), the steering (front only, both ways, the
+	// lock, reverse). Written to claude_temp/out/traffic_wheel_table.md too.
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world"), World) || !TestNotNull(TEXT("subsystem"), Sys)) return false;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("the engine's cube"), Cube)) return false;
+	const FVector Base = GHtsTestSky + FVector(0.0, 0.0, -50000.0);
+	// the slabs lie 200 m apart: one under the other would put a trace on the wrong one
+	const auto SlabBase = [&](int32 G) { return Base + FVector(0.0, 20000.0 * G, 0.0); };
+	const auto MakeSlab = [&](int32 G, double Grade, FVector& OutUp) -> AStaticMeshActor*
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		const FRotator Tilt(-FMath::RadiansToDegrees(FMath::Atan(Grade)), 0.0, 0.0);
+		AStaticMeshActor* Slab = World->SpawnActor<AStaticMeshActor>(SlabBase(G), Tilt, Params);
+		if (!Slab) return nullptr;
+		Slab->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Slab->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		Slab->SetActorScale3D(FVector(100.0, 40.0, 1.0));
+		Slab->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+		OutUp = Tilt.RotateVector(FVector::UpVector);
+		return Slab;
+	};
+	const auto SurfaceZ = [&](int32 G, const FVector& Up, double X, double Y) { const FVector P0 = SlabBase(G) + Up * 50.0; return P0.Z - ((X - P0.X) * Up.X + (Y - P0.Y) * Up.Y) / Up.Z; };
+
+	const TMap<FString, FHtsCataloguePart> Parts = HtsVehicleCatalogue::LoadTrafficParts();
+	TArray<FString> Ids;
+	Parts.GetKeys(Ids);
+	Ids.Sort();
+	FString Table = TEXT("| model | role | wheels | axle | radius cm (mesh / hub) | ground 0 / 12 / 28 % (worst cm) | roll | steer | spawned | result |\n|---|---|---|---|---|---|---|---|---|---|\n");
+	int32 Failed = 0;
+	TArray<FVector> Ups;
+	TArray<AStaticMeshActor*> Slabs;
+	{ const double Grades[3] = { 0.0, 0.12, 0.28 }; for (int32 G = 0; G < 3; ++G) { FVector Up; Slabs.Add(MakeSlab(G, Grades[G], Up)); Ups.Add(Up); } }
+	for (const FString& Id : Ids)
+	{
+		const FHtsCataloguePart& Part = Parts[Id];
+		TArray<FString> Faults;
+		// the axle and the radius, from the tyre meshes themselves
+		FString RadiusCell;
+		FString RigNote;
+		bool bAxle = true;
+		{
+			AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, Part, GHtsTestSky);
+			if (!A) { Faults.Add(TEXT("no actor")); }
+			else
+			{
+				for (int32 W = 0; W < A->GetWheelCount(); ++W)
+				{
+					const UStaticMeshComponent* M = A->GetWheelMesh(W);
+					const FVector E = M && M->GetStaticMesh() ? FVector(M->GetStaticMesh()->GetBounds().BoxExtent) : FVector::ZeroVector;
+					// a wheel is round across its axle: the two sides across the axle are equal (a tyre is thinner than tall, a roller's drum wider)
+					const FVector Axle = A->GetRig().SpinAxis.GetAbs();
+					const double Across1 = Axle.X > 0.5 ? E.Y : E.X, Across2 = E.Z;
+					if (FMath::Abs(Across1 - Across2) > 0.06 * FMath::Max(Across1, Across2)) { bAxle = false; Faults.Add(FString::Printf(TEXT("wheel %d: not round about its axle (half size %s, centre %s)"), W, *E.ToString(), *FVector(M->GetStaticMesh()->GetBounds().Origin).ToString())); }
+					// the wheel spins about the catalogue's hub: a mesh centred off it swings round the hub (a wobbling wheel)
+					if (M && M->GetStaticMesh())
+					{
+						const FVector Off = FVector(M->GetStaticMesh()->GetBounds().Origin) - Part.HubsM[W] * 100.0;
+						const double Wobble = FVector(Off - FVector::DotProduct(Off, Axle) * Axle).Size();
+						if (Wobble > 1.0) { bAxle = false; Faults.Add(FString::Printf(TEXT("wheel %d: the mesh is %.1f cm off its hub, it wobbles"), W, Wobble)); }
+					}
+					const double Hub = Part.HubsM[W].Z * 100.0, R = A->GetWheelRadiusCm(W);
+					// the rig put the hub off the tyre's own radius: the suspension takes up to its travel, beyond 5 cm the rig is wrong
+					if (FMath::Abs(R - Hub) > 5.0) Faults.Add(FString::Printf(TEXT("wheel %d: radius %.1f cm, hub at %.1f cm: the rig is wrong"), W, R, Hub));
+					else if (FMath::Abs(R - Hub) > 2.0 && !RigNote.Contains(TEXT("hub"))) RigNote += FString::Printf(TEXT(" (hub %.1f cm off its tyre: the suspension takes it)"), Hub - R);
+					if (W < 2) RadiusCell += FString::Printf(TEXT("%s%.1f / %.1f"), W ? TEXT(", ") : TEXT(""), R, Hub);
+				}
+				A->Destroy();
+			}
+		}
+		// on the ground on the three slabs
+		FString GroundCell;
+		for (int32 G = 0; G < Slabs.Num(); ++G)
+		{
+			AHtsTrafficPartVehicleActor* A = Slabs[G] ? HtsSpawnPart(World, Part, SlabBase(G) + FVector(0.0, 0.0, 3000.0)) : nullptr;
+			if (!A) continue;
+			const FVector XY = SlabBase(G) + FVector(300.0, -200.0, 0.0);
+			const FVector Core(XY.X, XY.Y, SurfaceZ(G, Ups[G], XY.X, XY.Y));
+			for (int32 I = 0; I < 4; ++I) A->DriveTo(Core + FVector(10.0 * I, 0.0, 0.0), 0.0f, 2.0f, 0.05f);
+			double Worst = 0.0;
+			for (int32 W = 0; W < A->GetWheelCount(); ++W)
+			{
+				const FVector Hub = A->GetWheelPivot(W)->GetComponentLocation();
+				const FVector Foot(Hub.X, Hub.Y, SurfaceZ(G, Ups[G], Hub.X, Hub.Y));
+				const double Off = FVector::DotProduct(Hub - Foot, Ups[G]) - A->GetWheelRadiusCm(W);
+				if (FMath::Abs(Off) > FMath::Abs(Worst)) Worst = Off;
+			}
+			GroundCell += FString::Printf(TEXT("%s%+.1f"), G ? TEXT(" / ") : TEXT(""), Worst);
+			if (FMath::Abs(Worst) > 3.0) Faults.Add(FString::Printf(TEXT("%.0f %%: a tyre %.1f cm off the ground"), (G == 0 ? 0.0 : G == 1 ? 12.0 : 28.0), Worst));
+			A->Destroy();
+		}
+		// the roll: 10 m/s for 0.3 s, standing, reverse
+		bool bRoll = true;
+		{
+			AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, Part, GHtsTestSky);
+			if (A)
+			{
+				A->DriveTo(GHtsTestSky, 0.0f, 0.0f, 0.05f);
+				TArray<float> Start;
+				for (int32 W = 0; W < A->GetWheelCount(); ++W) Start.Add(A->GetWheelRollRadians(W));
+				for (int32 I = 1; I <= 6; ++I) A->DriveTo(GHtsTestSky + FVector(50.0 * I, 0.0, 0.0), 0.0f, 10.0f, 0.05f);
+				for (int32 W = 0; W < A->GetWheelCount(); ++W)
+				{
+					const double R = A->GetWheelRadiusCm(W) * 0.01;
+					const double Want = FMath::Fmod(3.0 / R, 2.0 * PI);
+					const double Got = FMath::Fmod(A->GetWheelRollRadians(W) - Start[W] + 4.0 * PI, 2.0 * PI);
+					if (FMath::Abs(Got - Want) > 0.02 && FMath::Abs(FMath::Abs(Got - Want) - 2.0 * PI) > 0.02) { bRoll = false; Faults.Add(FString::Printf(TEXT("wheel %d rolled %.3f rad for 3 m, the radius says %.3f"), W, Got, Want)); }
+					FVector Axis;
+					float Angle = 0.0f;
+					FQuat Q = A->GetWheelPivot(W)->GetRelativeRotation().Quaternion();
+					Q.ToAxisAndAngle(Axis, Angle);
+					if (Angle > 0.01f && FMath::Abs(FVector::DotProduct(Axis, A->GetRig().SpinAxis)) < 0.999) { bRoll = false; Faults.Add(FString::Printf(TEXT("wheel %d turns about %s, not its axle"), W, *Axis.ToString())); }
+				}
+				const float Before = A->GetWheelRollRadians(0);
+				for (int32 I = 0; I < 10; ++I) A->DriveTo(GHtsTestSky + FVector(300.0, 0.0, 0.0), 0.0f, 0.0f, 0.05f);
+				if (A->GetWheelRollRadians(0) != Before) { bRoll = false; Faults.Add(TEXT("the wheels turn while the vehicle stands")); }
+				for (int32 I = 1; I <= 4; ++I) A->DriveTo(GHtsTestSky + FVector(300.0 - 15.0 * I, 0.0, 0.0), 0.0f, -3.0f, 0.05f);
+				const double Back = FMath::Fmod(Before - A->GetWheelRollRadians(0) + 4.0 * PI, 2.0 * PI);
+				if (FMath::Abs(Back - 0.6 / (A->GetWheelRadiusCm(0) * 0.01)) > 0.02) { bRoll = false; Faults.Add(FString::Printf(TEXT("reversing 0.6 m turned the wheel back %.3f rad"), Back)); }
+				A->Destroy();
+			}
+		}
+		// the steering: right, left, the lock, reverse; the front wheels only
+		bool bSteer = true;
+		{
+			AHtsTrafficPartVehicleActor* A = HtsSpawnPart(World, Part, GHtsTestSky);
+			if (A)
+			{
+				const float Lock = FMath::DegreesToRadians(A->GetRig().MaxSteerDeg);
+				const auto Turn = [&](float Rate, float Speed) { A->DriveTo(GHtsTestSky, 0.0f, Speed, 0.05f); A->DriveTo(GHtsTestSky, Rate * 0.05f, Speed, 0.05f); return A->GetSteerRadians(); };
+				const float Right = Turn(0.3f, 8.0f), Left = Turn(-0.3f, 8.0f), Hard = Turn(4.0f, 2.0f), Back = Turn(0.3f, -3.0f);
+				if (!(Right > 0.01f)) { bSteer = false; Faults.Add(FString::Printf(TEXT("turning right steers %.3f"), Right)); }
+				if (!(Left < -0.01f)) { bSteer = false; Faults.Add(FString::Printf(TEXT("turning left steers %.3f"), Left)); }
+				if (FMath::Abs(Hard - Lock) > 0.001f) { bSteer = false; Faults.Add(FString::Printf(TEXT("the lock is %.3f, the rig says %.3f"), Hard, Lock)); }
+				if (!(Back < -0.01f)) { bSteer = false; Faults.Add(TEXT("backing round a right-hand turn does not point the wheels left")); }
+				Turn(0.3f, 8.0f);
+				int32 Steered = 0;
+				for (int32 W = 0; W < A->GetWheelCount(); ++W)
+				{
+					const FVector Axle = A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().RotateVector(A->GetRig().SpinAxis);
+					const double Yaw = FMath::Atan2(-Axle.X, Axle.Y);
+					if (A->IsFrontWheel(W)) { ++Steered; if (FMath::Abs(Yaw - A->GetSteerRadians()) > 0.01) { bSteer = false; Faults.Add(FString::Printf(TEXT("front wheel %d points %.3f, the steering is %.3f"), W, Yaw, A->GetSteerRadians())); } }
+					else if (FMath::Abs(Yaw) > 0.001) { bSteer = false; Faults.Add(FString::Printf(TEXT("rear wheel %d steers %.3f"), W, Yaw)); }
+				}
+				if (Steered == 0) { bSteer = false; Faults.Add(TEXT("no wheel steers")); }
+				A->Destroy();
+			}
+		}
+		const bool bPass = Faults.Num() == 0;
+		Failed += bPass ? 0 : 1;
+		Table += FString::Printf(TEXT("| %s | %s | %d | %s | %s | %s | %s | %s | %s | %s |\n"), *Id, *Part.TrafficRole, Part.HubsM.Num(), bAxle ? TEXT("ok") : TEXT("WRONG"), *RadiusCell, *GroundCell,
+			bRoll ? TEXT("ok") : TEXT("WRONG"), bSteer ? TEXT("ok") : TEXT("WRONG"), Part.Weight > 0.0 ? TEXT("yes") : TEXT("no (weight 0)"), bPass ? TEXT("PASS") : TEXT("FAIL"));
+		for (const FString& F : Faults) AddError(FString::Printf(TEXT("%s: %s"), *Id, *F));
+	}
+	for (AStaticMeshActor* S : Slabs) if (S) S->Destroy();
+
+	// the store pack's four (skeletal, wheel bones): not spawned any more, measured for the record
+	const TCHAR* Pack[] = { TEXT("/Game/VehicleVarietyVol2/Skeletons/SK_Sedan_01a.SK_Sedan_01a"), TEXT("/Game/VehicleVarietyVol2/Skeletons/SK_SUV_01a.SK_SUV_01a"),
+		TEXT("/Game/VehicleVarietyVol2/Skeletons/SK_BoxTruck_01a.SK_BoxTruck_01a"), TEXT("/Game/VehicleVarietyVol2/Skeletons/SK_CamperVan_01a.SK_CamperVan_01a") };
+	for (const TCHAR* Path : Pack)
+	{
+		USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, Path);
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		AHtsTrafficVehicleActor* A = Mesh ? World->SpawnActor<AHtsTrafficVehicleActor>(GHtsTestSky, FRotator::ZeroRotator, Params) : nullptr;
+		if (!A) { Table += FString::Printf(TEXT("| %s | pack | - | - | - | - | - | - | no | not loaded |\n"), Path); continue; }
+		A->SetMesh(Mesh);
+		A->DriveTo(GHtsTestSky, 0.0f, 5.0f, 0.05f);
+		const FTransform Before = A->Mesh->GetBoneTransformByName(TEXT("Wheel_Rear_Left"), EBoneSpaces::ComponentSpace);
+		A->DriveTo(GHtsTestSky + FVector(25.0, 0.0, 0.0), 0.0f, 5.0f, 0.05f);
+		const FTransform After = A->Mesh->GetBoneTransformByName(TEXT("Wheel_Rear_Left"), EBoneSpaces::ComponentSpace);
+		FVector Axis;
+		float Angle = 0.0f;
+		(After.GetRotation() * Before.GetRotation().Inverse()).ToAxisAndAngle(Axis, Angle);
+		const bool bRoll = Angle > 0.01f && Axis.Y * Angle > 0.0f && FMath::Abs(Axis.Y) > 0.999;
+		A->DriveTo(GHtsTestSky + FVector(50.0, 0.0, 0.0), 0.3f * 0.05f, 8.0f, 0.05f);
+		const bool bSteer = A->GetSteerDegrees() > 0.5f;
+		Table += FString::Printf(TEXT("| %s | pack | 4 | bones | %.1f (bone height) | - | %s | %s | no (dropped 2026-10-26) | %s |\n"), *FPaths::GetBaseFilename(Path),
+			Before.GetLocation().Z, bRoll ? TEXT("ok") : TEXT("WRONG"), bSteer ? TEXT("ok") : TEXT("WRONG"), bRoll && bSteer ? TEXT("PASS") : TEXT("FAIL"));
+		TestTrue(*FString::Printf(TEXT("%s rolls and steers right"), Path), bRoll && bSteer);
+		TestFalse(TEXT("the traffic no longer spawns pack vehicles"), Sys->SpawnsCategory(Hts::VehicleCategory::Motorbike));
+		A->Destroy();
+	}
+	FFileHelper::SaveStringToFile(Table, TEXT("D:/HimalayanTruckSim_UE/claude_temp/out/traffic_wheel_table.md"));
+	TArray<FString> Lines;
+	Table.ParseIntoArrayLines(Lines);
+	for (const FString& L : Lines) AddInfo(L);
+	TestEqual(TEXT("every traffic model moves its wheels right"), Failed, 0);
 	return true;
 }
 

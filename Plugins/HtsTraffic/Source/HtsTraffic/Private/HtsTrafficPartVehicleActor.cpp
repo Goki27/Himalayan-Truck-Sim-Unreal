@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "HtsTrafficGround.h"
 #include "HtsTrafficShellComponent.h"
+#include "HtsWheelFit.h"
 
 AHtsTrafficPartVehicleActor::AHtsTrafficPartVehicleActor()
 {
@@ -17,8 +18,9 @@ AHtsTrafficPartVehicleActor::AHtsTrafficPartVehicleActor()
 	Shell->SetupAttachment(Body);
 }
 
-void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, const TArray<UStaticMesh*>& WheelMesh, const TArray<FVector>& HubM)
+void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, const TArray<UStaticMesh*>& WheelMesh, const TArray<FVector>& HubM, const FHtsWheelRig& InRig)
 {
+	Rig = InRig;
 	if (BodyMesh)
 	{
 		Body->SetStaticMesh(BodyMesh);
@@ -70,6 +72,7 @@ void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, cons
 		WheelMeshComp.Add(MeshComp);
 	}
 
+
 	if (Count == 0)
 	{
 		WheelRadiusCm = 33.0f;
@@ -78,29 +81,36 @@ void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, cons
 		return;
 	}
 
-	// measured from the catalogue, not guessed: hub Z averages to a wheel radius (rigging convention: ground z 0, wheel
-	// touching the ground); wheelbase/track are the X/Y spread of the hubs — works for any layout (an auto-rickshaw's
-	// single front wheel plus a rear pair, a bike's front/rear pair sharing one Y, or an ordinary 4-wheel car).
-	double SumZ = 0.0, MinX = HubM[0].X, MaxX = HubM[0].X, MinY = HubM[0].Y, MaxY = HubM[0].Y;
-	for (const FVector& H : HubM)
-	{
-		SumZ += H.Z;
-		MinX = FMath::Min(MinX, H.X);
-		MaxX = FMath::Max(MaxX, H.X);
-		MinY = FMath::Min(MinY, H.Y);
-		MaxY = FMath::Max(MaxY, H.Y);
-	}
-	WheelRadiusCm = static_cast<float>((SumZ / Count) * 100.0);
-	if (WheelRadiusCm < 1.0f) WheelRadiusCm = 33.0f; // a bad/zero hub falls back rather than producing a zero-radius spin
-	WheelbaseCm = static_cast<float>((MaxX - MinX) * 100.0);
-	if (WheelbaseCm < 1.0f) WheelbaseCm = 270.0f;
-	TrackCm = static_cast<float>((MaxY - MinY) * 100.0); // near 0 for a bike or a rickshaw's single front wheel: SnapToGround then skips roll
-
-	bIsFrontWheel.SetNum(Count);
-	for (int32 I = 0; I < Count; ++I) bIsFrontWheel[I] = (MaxX - HubM[I].X) * 100.0 < 5.0; // within 5 cm of the front-most hub
+	// measured from the model, not guessed: each tyre's radius is half its own mesh's height (a lorry's twin tyres, a roller's drum, a
+	// rickshaw's small front wheel each their own), the hub height only when a mesh is missing, the rig file's radii only when it gives
+	// them; wheelbase and track are the X/Y spread of the hubs (any layout: a rickshaw's single front wheel, a bike's pair on one line)
+	double SumR = 0.0, MinX = HubM[0].X, MaxX = HubM[0].X, MinY = HubM[0].Y, MaxY = HubM[0].Y;
 	RadiusCm.SetNum(Count);
 	WheelRoll.Init(0.0f, Count);
-	for (int32 I = 0; I < Count; ++I) RadiusCm[I] = HubM[I].Z * 100.0 >= 1.0 ? static_cast<float>(HubM[I].Z * 100.0) : WheelRadiusCm;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const FVector& H = HubM[I];
+		MinX = FMath::Min(MinX, H.X); MaxX = FMath::Max(MaxX, H.X);
+		MinY = FMath::Min(MinY, H.Y); MaxY = FMath::Max(MaxY, H.Y);
+		float R = static_cast<float>(H.Z * 100.0);
+		if (WheelMesh.IsValidIndex(I) && WheelMesh[I])
+		{
+			const float FromMesh = static_cast<float>(WheelMesh[I]->GetBounds().BoxExtent.Z);
+			if (FromMesh >= 1.0f) R = FromMesh;
+		}
+		if (Rig.RadiusM.IsValidIndex(I) && Rig.RadiusM[I] > 0.01f) R = Rig.RadiusM[I] * 100.0f;
+		RadiusCm[I] = R >= 1.0f ? R : 33.0f; // a broken hub never gives a zero-radius spin
+		SumR += RadiusCm[I];
+	}
+	WheelRadiusCm = static_cast<float>(SumR / Count);
+	WheelbaseCm = static_cast<float>((MaxX - MinX) * 100.0);
+	if (WheelbaseCm < 1.0f) WheelbaseCm = 270.0f;
+	TrackCm = static_cast<float>((MaxY - MinY) * 100.0); // near 0 for a bike: no roll is measured (Hts::FitWheels)
+
+	bIsFrontWheel.SetNum(Count);
+	for (int32 I = 0; I < Count; ++I)
+		bIsFrontWheel[I] = Rig.Front.Num() > 0 ? Rig.Front.Contains(I) : (MaxX - HubM[I].X) * 100.0 < 5.0; // the front-most hubs steer
+	FitState = Hts::WheelFitState();
 }
 
 void AHtsTrafficPartVehicleActor::DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float InSpeedMs, float DeltaSeconds)
@@ -116,13 +126,12 @@ void AHtsTrafficPartVehicleActor::DriveTo(const FVector& WorldLocationCm, float 
 	Rotation.Yaw = FMath::RadiansToDegrees(HeadingRadians);
 	SetActorLocationAndRotation(SnappedLocation, Rotation);
 
-	// steering is not in VehiclePose: approximated from how fast the heading itself is turning (a one-track bicycle model
-	// read backwards), same as AHtsTrafficVehicleActor's estimate but using this vehicle's own measured wheelbase.
+	// the steering is not in VehiclePose: read from how fast the heading turns through a one-track model (Hts::SteerFromTurn: the signed
+	// speed, so a car backing round a bend points its wheels the right way), within this model's own lock
 	if (bHasLastHeading && DeltaSeconds > KINDA_SMALL_NUMBER)
 	{
-		const float YawRateRadS = FMath::FindDeltaAngleRadians(LastHeadingRadians, HeadingRadians) / DeltaSeconds;
-		const float AbsSpeedCmS = FMath::Max(FMath::Abs(SpeedMs) * 100.0f, 50.0f);
-		SteerRadians = FMath::Clamp(FMath::Atan2(YawRateRadS * WheelbaseCm, AbsSpeedCmS), -MaxSteerRadians, MaxSteerRadians);
+		const double YawRate = FMath::FindDeltaAngleRadians(LastHeadingRadians, HeadingRadians) / DeltaSeconds;
+		SteerRadians = static_cast<float>(Hts::SteerFromTurn(YawRate, SpeedMs, WheelbaseCm * 0.01, FMath::DegreesToRadians(Rig.MaxSteerDeg)));
 	}
 	else
 	{
@@ -136,17 +145,20 @@ void AHtsTrafficPartVehicleActor::DriveTo(const FVector& WorldLocationCm, float 
 
 void AHtsTrafficPartVehicleActor::SpinWheels(float DeltaSeconds)
 {
-	RollRadians = FMath::Fmod(RollRadians + (SpeedMs * 100.0f / WheelRadiusCm) * DeltaSeconds, 2.0f * PI); // the average wheel, for the log
+	RollRadians = static_cast<float>(Hts::RollStep(RollRadians, SpeedMs, WheelRadiusCm * 0.01, DeltaSeconds)); // the average wheel, for the log
 	const FQuat Steer(FVector::UpVector, SteerRadians);
 	for (int32 I = 0; I < WheelPivot.Num(); ++I)
 	{
 		if (!WheelPivot[I]) continue;
-		// each wheel by its own radius, wrapped so a long drive never costs the angle its precision
+		// each wheel by its own radius about the model's axle (the rig: +Y by the catalogue's convention), wrapped (Hts::RollStep)
 		const float R = RadiusCm.IsValidIndex(I) ? RadiusCm[I] : WheelRadiusCm;
-		if (WheelRoll.IsValidIndex(I)) WheelRoll[I] = FMath::Fmod(WheelRoll[I] + (SpeedMs * 100.0f / R) * DeltaSeconds, 2.0f * PI);
-		const FQuat Roll(FVector::RightVector, WheelRoll.IsValidIndex(I) ? WheelRoll[I] : RollRadians); // the lateral (Y) axis: a wheel's real spin axis
+		if (WheelRoll.IsValidIndex(I)) WheelRoll[I] = static_cast<float>(Hts::RollStep(WheelRoll[I], SpeedMs, R * 0.01, DeltaSeconds));
+		const FQuat Roll(Rig.SpinAxis, WheelRoll.IsValidIndex(I) ? WheelRoll[I] : RollRadians);
 		const bool bFront = bIsFrontWheel.IsValidIndex(I) && bIsFrontWheel[I];
 		WheelPivot[I]->SetRelativeRotation(bFront ? (Steer * Roll) : Roll);
+		// the suspension: the hub up or down from rest along the body's up (Hts::FitWheels), the tyre stays on the road
+		const float Travel = GetWheelTravelCm(I);
+		WheelPivot[I]->SetRelativeLocation(HubCm[I] + FVector(0.0, 0.0, Travel));
 	}
 }
 
@@ -161,63 +173,32 @@ void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, fl
 		return;
 	}
 
+	// the road under each hub, then Hts::FitWheels: the body on the plane through the hits (exact on a grade), its angles smoothed, each
+	// wheel's travel keeping its tyre on the road
 	const FRotator HeadingRotation(0.0, FMath::RadiansToDegrees(HeadingRadians), 0.0);
-	TArray<float> HitZ;
-	HitZ.SetNum(Count);
-	bool bAnyHit = false;
-	float SumZ = 0.0f;
-	float FrontZSum = 0.0f, RearZSum = 0.0f;
-	int32 FrontCount = 0, RearCount = 0;
-	float LeftZSum = 0.0f, RightZSum = 0.0f;
-	int32 LeftCount = 0, RightCount = 0;
-
+	std::vector<Hts::Vec3> Hubs;
+	std::vector<double> Ground, Radii;
+	Hubs.reserve(Count);
+	Ground.reserve(Count);
+	Radii.reserve(Count);
+	float Worst = 0.0f;
 	for (int32 I = 0; I < Count; ++I)
 	{
+		const float R = RadiusCm.IsValidIndex(I) ? RadiusCm[I] : WheelRadiusCm;
+		Hubs.emplace_back(HubCm[I].X * 0.01, HubCm[I].Y * 0.01, HubCm[I].Z * 0.01); // where the rig put the hub
+		Radii.push_back(R * 0.01);                                                  // the tyre's own radius: its suspension takes the difference
 		const FVector WheelWorldPos = CoreLocationCm + HeadingRotation.RotateVector(HubCm[I]);
 		float GroundZ = 0.0f;
 		const bool bHit = HtsTrafficGround::Trace(World, WheelWorldPos, this, GroundZ); // near window first, then a wide one
-		HitZ[I] = bHit ? GroundZ : WheelWorldPos.Z;
-		bAnyHit |= bHit;
-		SumZ += HitZ[I];
-
-		if (bIsFrontWheel.IsValidIndex(I) && bIsFrontWheel[I]) { FrontZSum += HitZ[I]; ++FrontCount; }
-		else { RearZSum += HitZ[I]; ++RearCount; }
-		if (HubCm[I].Y <= 0.0f) { LeftZSum += HitZ[I]; ++LeftCount; } // vehicle-local left is -Y (catalogue convention)
-		else { RightZSum += HitZ[I]; ++RightCount; }
+		Ground.push_back(bHit ? GroundZ * 0.01 : Hts::NoValue);
+		if (bHit) Worst = FMath::Max(Worst, FMath::Abs(CoreLocationCm.Z - GroundZ));
 	}
-
-	const float TargetZ = SumZ / Count;
-	const float TargetPitchDeg = (FrontCount > 0 && RearCount > 0 && WheelbaseCm > 1.0f)
-		? FMath::RadiansToDegrees(FMath::Atan2(FrontZSum / FrontCount - RearZSum / RearCount, WheelbaseCm)) : 0.0f;
-	const float TargetRollDeg = (LeftCount > 0 && RightCount > 0 && TrackCm > 5.0f) // a bike/rickshaw's near-zero track skips roll entirely: no pair to measure it from
-		? FMath::RadiansToDegrees(FMath::Atan2(LeftZSum / LeftCount - RightZSum / RightCount, TrackCm)) : 0.0f;
-
-	// at least one wheel's trace is reliable almost every tick on a continuous road surface, so tracking the computed
-	// Z/pitch/roll directly (no lag) is what keeps the car on the ground while it drives a grade — a hill road's own
-	// surface changes continuously, and a smoothed value always trails a moving target (found 2026-10-24: 7.7 cm worst
-	// gap, consistent with lag on a loaded hill section, not a one-time settle-in delay). Smoothing now only holds the last
-	// good pose when every wheel misses at once, so a genuine gap in the collision mesh still does not pop the car.
-	if (bAnyHit || !bHasGroundHit)
-	{
-		SmoothedZ = TargetZ;
-		SmoothedPitchDeg = TargetPitchDeg;
-		SmoothedRollDeg = TargetRollDeg;
-	}
-	else
-	{
-		SmoothedZ = FMath::FInterpTo(SmoothedZ, CoreLocationCm.Z, DeltaSeconds, 8.0f);
-		SmoothedPitchDeg = FMath::FInterpTo(SmoothedPitchDeg, 0.0f, DeltaSeconds, 8.0f);
-		SmoothedRollDeg = FMath::FInterpTo(SmoothedRollDeg, 0.0f, DeltaSeconds, 8.0f);
-	}
-	bHasGroundHit = bAnyHit || bHasGroundHit;
-
-	// worst (largest) gap this tick between the core's own ground assumption at a wheel's X/Y and the traced surface there
-	// (CoreLocationCm.Z is the core's "ground here" claim; a wheel's lowest point at a correct CoreLocationCm.Z would sit
-	// exactly at CoreLocationCm.Z by the catalogue's own convention) — for the automation test's "within 5 cm" check.
-	float Worst = 0.0f;
-	for (int32 I = 0; I < Count; ++I) Worst = FMath::Max(Worst, FMath::Abs(CoreLocationCm.Z - HitZ[I]));
+	// the worst gap this tick between the core's own ground claim and the traced surface (for Hts.Traffic.SpawnSmoke's 5 cm check)
 	WorstGroundGapCm_ = Worst;
+	Hts::WheelFitParams Params;
+	Params.Travel = Rig.TravelM;
+	Hts::FitWheels(Hubs, Ground, CoreLocationCm.Z * 0.01, DeltaSeconds, Params, FitState, &Radii);
 
-	OutLocationCm = FVector(CoreLocationCm.X, CoreLocationCm.Y, SmoothedZ);
-	OutExtraRotation = FRotator(SmoothedPitchDeg, 0.0, SmoothedRollDeg);
+	OutLocationCm = FVector(CoreLocationCm.X, CoreLocationCm.Y, FitState.Z * 100.0);
+	OutExtraRotation = FRotator(FMath::RadiansToDegrees(FitState.Pitch), 0.0, FMath::RadiansToDegrees(FitState.Roll));
 }

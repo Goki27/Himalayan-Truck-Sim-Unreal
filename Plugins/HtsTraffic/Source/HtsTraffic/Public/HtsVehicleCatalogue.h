@@ -8,6 +8,17 @@
 
 class UStaticMesh;
 
+/** How the traffic moves one model's wheels (Data/Vehicles/traffic_wheel_rigs.json): the axle in the model's frame, the lock, the suspension,
+ *  and, only when given, the steered wheels and the radii (otherwise the front-most hubs and each tyre mesh's own measured radius). */
+struct FHtsWheelRig
+{
+	FVector SpinAxis = FVector(0.0, 1.0, 0.0);
+	float MaxSteerDeg = 35.0f;
+	float TravelM = 0.08f;
+	TArray<int32> Front;
+	TArray<float> RadiusM;
+};
+
 struct FHtsCataloguePart
 {
 	FString Id;
@@ -19,6 +30,8 @@ struct FHtsCataloguePart
 	/** From the catalogue entry: "role", "traffic_role", "traffic_weight" (the share in the spawn mix of its category; 0 = never drawn). */
 	FString Role, TrafficRole;
 	double Weight = 0.0;
+	/** Filled by LoadTrafficParts from traffic_wheel_rigs.json: the defaults, then the traffic role's, then this model's own corrections. */
+	FHtsWheelRig Rig;
 };
 
 namespace HtsVehicleCatalogue
@@ -32,4 +45,8 @@ namespace HtsVehicleCatalogue
 	 *  dresses its vehicles in. An entry without a body or wheels, or (bCheckAssets) whose body or a wheel mesh does not exist, is left out
 	 *  (logged). An entry of weight 0 is read but never drawn (Hts::ModelPicker). */
 	HTSTRAFFIC_API TMap<FString, FHtsCataloguePart> LoadTrafficParts(const FString* Json = nullptr, bool bCheckAssets = true);
+
+	/** Fills each part's Rig from Data/Vehicles/traffic_wheel_rigs.json (or from RigsJson when given). A missing or broken file leaves the
+	 *  built-in defaults (logged); an unknown spin axis keeps +Y (logged). */
+	HTSTRAFFIC_API void ApplyWheelRigs(TMap<FString, FHtsCataloguePart>& Parts, const FString* RigsJson = nullptr);
 }

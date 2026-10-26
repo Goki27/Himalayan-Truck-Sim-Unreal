@@ -573,7 +573,7 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 				TArray<UStaticMesh*> WheelMeshes;
 				WheelMeshes.Reserve(Part->WheelMeshes.Num());
 				for (int32 W = 0; W < Part->WheelMeshes.Num(); ++W) WheelMeshes.Add(LoadOrReport(Part->WheelMeshes[W], *FString::Printf(TEXT("%s wheel %d"), *Part->Id, W), LastAssetError));
-				Actor->SetupFromCatalogue(BodyMesh, WheelMeshes, Part->HubsM);
+				Actor->SetupFromCatalogue(BodyMesh, WheelMeshes, Part->HubsM, Part->Rig);
 				if (WearsCarPaint(Category)) HtsTrafficPaint::Apply(Actor->Body, BodyMesh, PaintFixes);
 				TierAPartActors.Add(V.Brain.Id, Actor);
 				UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: part-mesh actor (%s) spawned for vehicle %d at (%.0f, %.0f), %d tier-A actors now"), *Part->Id, V.Brain.Id, Pose.Position.X, Pose.Position.Y, TierAActorCount());
@@ -615,29 +615,21 @@ const FHtsCataloguePart* UHtsTrafficSubsystem::PartForCategory(Hts::VehicleCateg
 {
 	if (const FString* Forced = TestPartOverride.Find(VehicleId)) // a test car asked for one model (traffic_test_args.json)
 		if (const FHtsCataloguePart* P = CatalogueParts.Find(*Forced)) return P;
-	// by the catalogue's weights, stable for the vehicle's whole life (Hts::ModelPicker); null: the category has no model, the pack mesh covers it
+	// by the catalogue's weights, stable for the vehicle's whole life (Hts::ModelPicker); null: the category has no model (ApplyModelAvailability spawns none of it)
 	const CatalogueModel* M = Picker.Pick(Category, VehicleId);
 	return M ? CatalogueParts.Find(FString(UTF8_TO_TCHAR(M->Id.c_str()))) : nullptr;
 }
 
 void UHtsTrafficSubsystem::ApplyModelAvailability(Hts::TrafficWorld& InWorld) const
 {
-	// a vehicle with no believable model is not spawned at all rather than shown as something else: the pack has no two-wheeler, no
-	// three-wheeler, no tractor and no van (MeshForCategory would draw a sedan or a campervan), and the only catalogue bike has weight 0
-	// on purpose (maker names in its textures)
-	const auto PackFits = [](VehicleCategory C)
-	{
-		switch (C)
-		{
-		case VehicleCategory::Hatchback: case VehicleCategory::Mpv: case VehicleCategory::Suv: case VehicleCategory::Pickup:
-		case VehicleCategory::MiniTruck: case VehicleCategory::Truck: case VehicleCategory::Tanker: case VehicleCategory::Bus: return true;
-		default: return false;
-		}
-	};
+	// a vehicle with no rigged catalogue model is not spawned at all rather than shown as something else. The store pack's vehicles
+	// (VehicleVarietyVol2: a sedan, an SUV, a US box truck, a campervan) are no longer a fallback (producer, 2026-10-26: "they move
+	// wrongly"; and a campervan or a US box truck on a Kumaon hill road is not believable, ENGINEERING_RULES rule 11); the only catalogue
+	// bike has weight 0 on purpose (maker names in its textures)
 	FString Off;
 	for (VehicleType& T : InWorld.Types)
 	{
-		if (Picker.Has(T.Category) || PackFits(T.Category)) continue;
+		if (Picker.Has(T.Category)) continue;
 		T.DayWeight = T.NightWeight = 0.0;
 		Off += (Off.IsEmpty() ? TEXT("") : TEXT(", ")) + FString(UTF8_TO_TCHAR(T.Name.c_str()));
 	}

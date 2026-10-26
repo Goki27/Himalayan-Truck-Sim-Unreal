@@ -50,11 +50,11 @@ private:
 	 *  rendered mesh by tens of cm — producer, 2026-10-23); smoothed so a momentary miss does not pop the car. */
 	float SnapToGround(const FVector& CoreLocationCm, float DeltaSeconds);
 
-	// shortcut: one wheel radius and one wheelbase for every tier-A mesh (33 cm radius close to the sedan/SUV's own, 270 cm
-	// wheelbase a typical car's; the box truck's real 44 cm radius and its own wheelbase, Docs/VEHICLE_INVENTORY.md, are not
-	// read per-mesh yet). Upgrade when a close pass shows the mismatch.
-	static constexpr float WheelRadiusCm = 33.0f;
-	static constexpr float WheelbaseCm = 270.0f;
+	// measured per mesh from its wheel bones the first time the wheels turn (SpinWheels): the bone height is the radius (the mesh's
+	// ground is z 0), the front-to-rear bone spread the wheelbase; these are only the values before that. (The pack's vehicles are no
+	// longer spawned by the traffic since 2026-10-26, see UHtsTrafficSubsystem::ApplyModelAvailability; they stay correct if used.)
+	float WheelRadiusCm = 33.0f;
+	float WheelbaseCm = 270.0f;
 	static constexpr float MaxSteerRadians = 0.61f; // ~35 degrees
 
 	float SpeedMs = 0.0f;

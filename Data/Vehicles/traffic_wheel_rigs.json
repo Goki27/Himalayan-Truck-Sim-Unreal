@@ -1,0 +1,18 @@
+{
+ "about": "How the traffic moves each model's wheels (Plugins/HtsTraffic: AHtsTrafficPartVehicleActor, Hts::FitWheels). Everything not given here is MEASURED from the model: each tyre's radius from its own mesh (half its height), the axle from the hubs in catalogue.json, the front (steered) wheels = the front-most hubs. A new model needs no entry and no code. 'defaults' are by traffic_role (catalogue.json); 'models' are per-model corrections keyed by catalogue id, for a model whose rig needs one (none today. On 2026-10-26 Hts.Traffic.EveryVehicleKindMovesRight passed 26 of the 27 traffic models; traffic_van_ambulance_a fails because its tyre meshes are 8 % oval and the rear ones sit 1.5 cm off their hubs, which is a mesh fix, not a rig one). Fields: spin_axis (the axle in the model's own frame: +Y = the catalogue's convention, -Y, +X, -X), max_steer_deg (the front wheels' lock), travel_m (each wheel's suspension, up and down from rest), front (wheel indices that steer, instead of the front-most hubs), radius_m (one per wheel, instead of the measured ones).",
+ "defaults": {
+  "*":             { "spin_axis": "+Y", "max_steer_deg": 35.0, "travel_m": 0.08 },
+  "car":           { "max_steer_deg": 35.0, "travel_m": 0.08 },
+  "suv":           { "max_steer_deg": 34.0, "travel_m": 0.10 },
+  "van":           { "max_steer_deg": 35.0, "travel_m": 0.09 },
+  "minibus":       { "max_steer_deg": 36.0, "travel_m": 0.10 },
+  "tempo":         { "max_steer_deg": 38.0, "travel_m": 0.09 },
+  "truck":         { "max_steer_deg": 40.0, "travel_m": 0.12 },
+  "bus":           { "max_steer_deg": 42.0, "travel_m": 0.12 },
+  "roller":        { "max_steer_deg": 30.0, "travel_m": 0.02 },
+  "auto_rickshaw": { "max_steer_deg": 40.0, "travel_m": 0.06 },
+  "two_wheeler":   { "max_steer_deg": 30.0, "travel_m": 0.10 }
+ },
+ "models": {
+ }
+}

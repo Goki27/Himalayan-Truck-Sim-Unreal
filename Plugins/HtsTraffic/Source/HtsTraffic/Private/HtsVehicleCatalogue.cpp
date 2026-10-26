@@ -108,6 +108,7 @@ TMap<FString, FHtsCataloguePart> HtsVehicleCatalogue::LoadParts(const TArray<FSt
 TMap<FString, FHtsCataloguePart> HtsVehicleCatalogue::LoadTrafficParts(const FString* Json, bool bCheckAssets)
 {
 	TMap<FString, FHtsCataloguePart> Parts = ReadParts(Json, [](const FJsonObject& Obj, const FString&) { FString Role; return Obj.TryGetStringField(TEXT("traffic_role"), Role) && !Role.IsEmpty(); });
+	ApplyWheelRigs(Parts);
 	if (!bCheckAssets) return Parts;
 	for (auto It = Parts.CreateIterator(); It; ++It)
 	{
@@ -118,4 +119,65 @@ TMap<FString, FHtsCataloguePart> HtsVehicleCatalogue::LoadTrafficParts(const FSt
 		It.RemoveCurrent();
 	}
 	return Parts;
+}
+
+namespace
+{
+	bool ParseAxis(const FString& S, FVector& Out)
+	{
+		if (S == TEXT("+Y")) Out = FVector(0.0, 1.0, 0.0);
+		else if (S == TEXT("-Y")) Out = FVector(0.0, -1.0, 0.0);
+		else if (S == TEXT("+X")) Out = FVector(1.0, 0.0, 0.0);
+		else if (S == TEXT("-X")) Out = FVector(-1.0, 0.0, 0.0);
+		else return false;
+		return true;
+	}
+
+	/** One record of the rigs file laid over Rig: only the fields it has. */
+	void Overlay(const FJsonObject& O, const FString& Where, FHtsWheelRig& Rig)
+	{
+		FString Axis;
+		if (O.TryGetStringField(TEXT("spin_axis"), Axis) && !ParseAxis(Axis, Rig.SpinAxis))
+			UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: traffic_wheel_rigs.json %s: spin_axis \"%s\" is none of +Y -Y +X -X, kept"), *Where, *Axis);
+		double N = 0.0;
+		if (O.TryGetNumberField(TEXT("max_steer_deg"), N) && FMath::IsFinite(N)) Rig.MaxSteerDeg = static_cast<float>(FMath::Clamp(N, 0.0, 60.0));
+		if (O.TryGetNumberField(TEXT("travel_m"), N) && FMath::IsFinite(N)) Rig.TravelM = static_cast<float>(FMath::Clamp(N, 0.0, 0.5));
+		const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+		if (O.TryGetArrayField(TEXT("front"), A))
+		{
+			Rig.Front.Reset();
+			for (const TSharedPtr<FJsonValue>& V : *A) Rig.Front.Add(static_cast<int32>(V->AsNumber()));
+		}
+		if (O.TryGetArrayField(TEXT("radius_m"), A))
+		{
+			Rig.RadiusM.Reset();
+			for (const TSharedPtr<FJsonValue>& V : *A) Rig.RadiusM.Add(static_cast<float>(V->AsNumber()));
+		}
+	}
+}
+
+void HtsVehicleCatalogue::ApplyWheelRigs(TMap<FString, FHtsCataloguePart>& Parts, const FString* RigsJson)
+{
+	const FString Path = FPaths::ProjectDir() / TEXT("Data/Vehicles/traffic_wheel_rigs.json");
+	FString Text;
+	TSharedPtr<FJsonObject> Root;
+	if (RigsJson) Text = *RigsJson;
+	else if (!FFileHelper::LoadFileToString(Text, *Path)) UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: no %s, built-in wheel defaults for every model"), *Path);
+	if (!Text.IsEmpty() && (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: traffic_wheel_rigs.json did not parse, built-in wheel defaults for every model"));
+		Root.Reset();
+	}
+	const TSharedPtr<FJsonObject>* Defaults = nullptr;
+	const TSharedPtr<FJsonObject>* Models = nullptr;
+	if (Root) { Root->TryGetObjectField(TEXT("defaults"), Defaults); Root->TryGetObjectField(TEXT("models"), Models); }
+	for (TPair<FString, FHtsCataloguePart>& P : Parts)
+	{
+		FHtsWheelRig Rig;
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (Defaults && (*Defaults)->TryGetObjectField(TEXT("*"), O)) Overlay(**O, TEXT("defaults *"), Rig);
+		if (Defaults && (*Defaults)->TryGetObjectField(P.Value.TrafficRole, O)) Overlay(**O, TEXT("defaults ") + P.Value.TrafficRole, Rig);
+		if (Models && (*Models)->TryGetObjectField(P.Key, O)) Overlay(**O, P.Key, Rig);
+		P.Value.Rig = Rig;
+	}
 }

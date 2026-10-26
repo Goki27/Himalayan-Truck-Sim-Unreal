@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "HtsTrafficGround.h"
 #include "HtsTrafficShellComponent.h"
+#include "HtsWheelFit.h"
 
 namespace
 {
@@ -43,13 +44,12 @@ void AHtsTrafficVehicleActor::DriveTo(const FVector& WorldLocationCm, float Head
 	const FRotator Rotation(0.0f, FMath::RadiansToDegrees(HeadingRadians), 0.0f);
 	SetActorLocationAndRotation(SnappedLocation, Rotation);
 
-	// steering angle is not in VehiclePose: approximated from how fast the heading itself is turning (a one-track bicycle
-	// model read backwards). Only meaningful once a previous heading exists and the vehicle is not near-stationary.
+	// steering angle is not in VehiclePose: read from how fast the heading turns through a one-track model (Hts::SteerFromTurn, the signed
+	// speed: right in reverse too), with the wheelbase measured from the rig's wheel bones
 	if (bHasLastHeading && DeltaSeconds > KINDA_SMALL_NUMBER)
 	{
-		const float YawRateRadS = FMath::FindDeltaAngleRadians(LastHeadingRadians, HeadingRadians) / DeltaSeconds;
-		const float AbsSpeedCmS = FMath::Max(FMath::Abs(SpeedMs) * 100.0f, 50.0f); // floor avoids a huge angle from noise near a stop
-		SteerRadians = FMath::Clamp(FMath::Atan2(YawRateRadS * WheelbaseCm, AbsSpeedCmS), -MaxSteerRadians, MaxSteerRadians);
+		const double YawRate = FMath::FindDeltaAngleRadians(LastHeadingRadians, HeadingRadians) / DeltaSeconds;
+		SteerRadians = static_cast<float>(Hts::SteerFromTurn(YawRate, SpeedMs, WheelbaseCm * 0.01, MaxSteerRadians));
 	}
 	else
 	{
@@ -104,6 +104,11 @@ void AHtsTrafficVehicleActor::SpinWheels(float DeltaSeconds)
 		RefFrontRight = Mesh->GetBoneTransformByName(FrontRightBone, EBoneSpaces::ComponentSpace);
 		RefRearLeft = Mesh->GetBoneTransformByName(RearLeftBone, EBoneSpaces::ComponentSpace);
 		RefRearRight = Mesh->GetBoneTransformByName(RearRightBone, EBoneSpaces::ComponentSpace);
+		// measured from the rig, not one guess for every pack mesh: the wheel bones sit at the hubs, the mesh's ground is z 0
+		const float Measured = static_cast<float>((RefFrontLeft.GetLocation().Z + RefRearLeft.GetLocation().Z) * 0.5);
+		if (Measured > 5.0f) WheelRadiusCm = Measured;
+		const float Base = static_cast<float>(RefFrontLeft.GetLocation().X - RefRearLeft.GetLocation().X);
+		if (FMath::Abs(Base) > 50.0f) WheelbaseCm = FMath::Abs(Base);
 		bHasRefPose = true;
 	}
 
@@ -111,7 +116,7 @@ void AHtsTrafficVehicleActor::SpinWheels(float DeltaSeconds)
 	// pivot, whatever axes the bone itself carries. The first version rolled about the bone's local X, never checked on screen: on a
 	// rig whose wheel bones carry the component's axes that is the forward axis, a wheel turning like a propeller (producer, 2026-10-26:
 	// the tyres look wrong). Checked by Hts.Traffic.WheelAxes.
-	RollRadians += (SpeedMs * 100.0f / WheelRadiusCm) * DeltaSeconds;
+	RollRadians = static_cast<float>(Hts::RollStep(RollRadians, SpeedMs, WheelRadiusCm * 0.01, DeltaSeconds)); // wrapped: no drift on a long drive
 	const FQuat Roll(FVector::RightVector, RollRadians);
 	const FQuat Steer(FVector::UpVector, SteerRadians);
 	Mesh->SetBoneTransformByName(FrontLeftBone, PosedWheel(RefFrontLeft, Steer * Roll), EBoneSpaces::ComponentSpace);

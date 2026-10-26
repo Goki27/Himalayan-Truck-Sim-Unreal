@@ -10,6 +10,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "HtsVehicleCatalogue.h"
+#include "HtsWheelFit.h"
 #include "HtsTrafficPartVehicleActor.generated.h"
 
 class UHtsTrafficShellComponent;
@@ -35,7 +37,7 @@ public:
 	 *  is just invisible); a null WheelMesh entry drops that one wheel's visible mesh (logged) but keeps its pivot for the
 	 *  wheelbase/track measurement. HubM is vehicle-space metres (nose +X, left -Y, ground z 0), same order as WheelMesh,
 	 *  matching HtsVehicleCatalogue. WheelMesh and HubM must be the same length. */
-	void SetupFromCatalogue(UStaticMesh* BodyMesh, const TArray<UStaticMesh*>& WheelMesh, const TArray<FVector>& HubM);
+	void SetupFromCatalogue(UStaticMesh* BodyMesh, const TArray<UStaticMesh*>& WheelMesh, const TArray<FVector>& HubM, const FHtsWheelRig& Rig = FHtsWheelRig());
 
 	/** WorldLocationCm/HeadingRadians: this tick's pose from the core. SpeedMs is signed (negative while reversing). */
 	void DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float SpeedMs, float DeltaSeconds);
@@ -52,6 +54,12 @@ public:
 	float GetRollDegrees() const { return FMath::RadiansToDegrees(RollRadians); }
 	float GetSteerDegrees() const { return FMath::RadiansToDegrees(SteerRadians); }
 	bool IsFrontWheel(int32 Index) const { return bIsFrontWheel.IsValidIndex(Index) && bIsFrontWheel[Index]; }
+	/** A wheel's own radius (cm, measured from its tyre mesh) and its suspension right now (cm, up from rest). */
+	float GetWheelRadiusCm(int32 Index) const { return RadiusCm.IsValidIndex(Index) ? RadiusCm[Index] : WheelRadiusCm; }
+	float GetWheelTravelCm(int32 Index) const { return Index >= 0 && static_cast<size_t>(Index) < FitState.Offset.size() ? static_cast<float>(FitState.Offset[static_cast<size_t>(Index)] * 100.0) : 0.0f; }
+	float GetWheelRollRadians(int32 Index) const { return WheelRoll.IsValidIndex(Index) ? WheelRoll[Index] : RollRadians; }
+	float GetSteerRadians() const { return SteerRadians; }
+	const FHtsWheelRig& GetRig() const { return Rig; }
 
 private:
 	void SpinWheels(float DeltaSeconds);
@@ -78,7 +86,6 @@ private:
 	TArray<float> WheelRoll;
 	float WheelbaseCm = 270.0f;
 	float TrackCm = 150.0f;
-	static constexpr float MaxSteerRadians = 0.61f; // ~35 degrees
 
 	float SpeedMs = 0.0f;
 	float RollRadians = 0.0f;
@@ -86,7 +93,7 @@ private:
 	float LastHeadingRadians = 0.0f;
 	bool bHasLastHeading = false;
 
-	float SmoothedZ = 0.0f, SmoothedPitchDeg = 0.0f, SmoothedRollDeg = 0.0f;
-	bool bHasGroundHit = false;
+	FHtsWheelRig Rig;
+	Hts::WheelFitState FitState; // the body on the ground and each wheel's suspension (Hts::FitWheels)
 	float WorstGroundGapCm_ = 0.0f;
 };
