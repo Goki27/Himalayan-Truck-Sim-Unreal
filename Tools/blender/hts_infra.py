@@ -291,7 +291,7 @@ def export_part(part_me, cols, path):
     for o in objs: o.select_set(True, view_layer=vl)
     vl.objects.active = objs[0]
     with contextlib.redirect_stdout(io.StringIO()), bpy.context.temp_override(scene=scn, view_layer=vl, active_object=objs[0], selected_objects=objs, selected_editable_objects=objs):
-        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, apply_scale_options='FBX_SCALE_ALL', axis_forward='-Y', axis_up='Z', mesh_smooth_type='FACE', path_mode='STRIP', colors_type='SRGB')
+        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, apply_scale_options='FBX_SCALE_NONE', axis_forward='-Y', axis_up='Z', mesh_smooth_type='FACE', path_mode='STRIP', colors_type='SRGB')     # FBX_SCALE_NONE: the numbers in the file are centimetres, which the legacy FBX importer (kind fbxkit, UCX_ collision) reads as centimetres; FBX_SCALE_ALL came in 100 times too small
     for o in objs:
         m = o.data
         bpy.data.objects.remove(o, do_unlink=True)

@@ -3,7 +3,6 @@
 #include "HtsWorldGenCore.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "FileHelpers.h"
 #include "Modules/ModuleManager.h"
@@ -208,65 +207,4 @@ namespace
 	}
 
 	FHtsCommandRegistrar GInfraMaterials(TEXT("InfraMaterials"), &InfraMaterialsMain);
-}
-
-namespace HtsInfraMaterials
-{
-	FName LodGroupFor(double MaxDimM, int32 Tris)
-	{
-		if (Tris < 60 || !(MaxDimM >= 0.0)) return NAME_None;
-		return MaxDimM > 6.0 ? FName(TEXT("LargeProp")) : FName(TEXT("SmallProp"));
-	}
-
-	bool SetLodGroups(const FString& Folder, FResult& Out, FString& Err, bool bSave)
-	{
-		Out = FResult();
-		if (!Folder.StartsWith(TEXT("/Game/")) || Folder.Contains(TEXT(".."))) { Err = FString::Printf(TEXT("'%s' is not a content folder (/Game/...)"), *Folder); return false; }
-		FAssetRegistryModule& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		TArray<FAssetData> Assets;
-		Registry.Get().GetAssetsByPath(FName(*Folder), Assets, true);
-		TArray<UPackage*> ToSave;
-		for (const FAssetData& A : Assets)
-		{
-			if (A.AssetClassPath != UStaticMesh::StaticClass()->GetClassPathName()) continue;
-			UStaticMesh* M = Cast<UStaticMesh>(A.GetAsset());
-			if (!M) continue;
-			const FBox Box = M->GetBoundingBox();
-			const double Dim = FMath::Max3(Box.GetSize().X, Box.GetSize().Y, Box.GetSize().Z) * 0.01;
-			const FName Group = LodGroupFor(Dim, M->GetNumTriangles(0));
-			if (M->LODGroup == Group) { ++Out.Kept; continue; }
-			M->SetLODGroup(Group, true);
-			M->MarkPackageDirty();
-			ToSave.AddUnique(M->GetOutermost());
-			++Out.Created;
-			Out.Messages.Add(FString::Printf(TEXT("%s: %s (%.1f m, %d triangles)"), *M->GetName(), *Group.ToString(), Dim, M->GetNumTriangles(0)));
-		}
-		if (bSave && !ToSave.IsEmpty() && !UEditorLoadingAndSavingUtils::SavePackages(ToSave, false)) { Err = TEXT("a package could not be saved"); return false; }
-		return true;
-	}
-}
-
-namespace
-{
-	/** -Task=InfraMeshes -Dest=</Game/Folder>[,...]: the LOD group of the kit meshes (run after the mesh import). */
-	int32 InfraMeshesMain(const FString& Params)
-	{
-		FString Dest;
-		FParse::Value(*Params, TEXT("Dest="), Dest);
-		TArray<FString> Folders;
-		Dest.ParseIntoArray(Folders, TEXT(","), true);
-		if (Folders.IsEmpty()) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=InfraMeshes -Dest=</Game/Folder>[,</Game/Folder2>]")); return 2; }
-		int32 Failed = 0;
-		for (const FString& F : Folders)
-		{
-			HtsInfraMaterials::FResult R;
-			FString Err;
-			if (!HtsInfraMaterials::SetLodGroups(F.TrimStartAndEnd(), R, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("infra meshes: %s: %s"), *F, *Err); ++Failed; continue; }
-			for (const FString& M : R.Messages) UE_LOG(LogHtsWorldGen, Log, TEXT("infra meshes: %s"), *M);
-			UE_LOG(LogHtsWorldGen, Log, TEXT("infra meshes: %s: %d changed, %d already right"), *F, R.Created, R.Kept);
-		}
-		return Failed > 0 ? 5 : 0;
-	}
-
-	FHtsCommandRegistrar GInfraMeshes(TEXT("InfraMeshes"), &InfraMeshesMain);
 }

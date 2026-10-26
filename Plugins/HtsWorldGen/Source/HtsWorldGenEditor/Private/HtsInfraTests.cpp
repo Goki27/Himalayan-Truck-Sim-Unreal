@@ -1,6 +1,8 @@
 #include "HtsCarver.h"
 #include "HtsInfraMaterials.h"
 
+#include "Dom/JsonObject.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
 #include "Materials/Material.h"
@@ -8,6 +10,9 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
 
 // Automation tests of the editor side of the infrastructure stage (toll plazas, railway stations): the materials of the two kits and the pads that the terrain carve reads. The plain-C++ core has its own
@@ -149,5 +154,48 @@ bool FHtsInfraCarveInputTest::RunTest(const FString& Parameters)
 	FHtsCarveInputs In5;
 	TestFalse(TEXT("a pads file cut in the middle"), In5.LoadDirectory(Dir, Err));
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
+// The imported kits against their manifests (size, mirror of y by the FBX import, collision boxes, material slots resolved). Skips (with a message, no failure) when the kits are not imported in this project.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsInfraRealAssetsTest, "Hts.Infra.RealAssets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsInfraRealAssetsTest::RunTest(const FString& Parameters)
+{
+	struct FKit { const TCHAR* Folder; const TCHAR* Content; const TCHAR* Manifest; };
+	const FKit Kits[] = { { TEXT("TollKit"), TEXT("/Game/HimalayanTruckSim/Roads/Toll"), TEXT("toll_kit_manifest.json") }, { TEXT("StationKit"), TEXT("/Game/HimalayanTruckSim/Landmarks/Station"), TEXT("station_kit_manifest.json") } };
+	int32 Checked = 0;
+	for (const FKit& K : Kits)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Furniture") / K.Folder / K.Manifest))) { AddInfo(FString::Printf(TEXT("%s: no manifest in this project, skipped"), K.Folder)); continue; }
+		TSharedPtr<FJsonObject> Doc;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Doc) || !Doc.IsValid() || !Doc->HasTypedField<EJson::Object>(TEXT("pieces"))) { AddError(FString::Printf(TEXT("%s: the manifest does not parse"), K.Folder)); continue; }
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& P : Doc->GetObjectField(TEXT("pieces"))->Values)
+		{
+			const TSharedPtr<FJsonObject> Piece = P.Value->AsObject();
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("%s/%s.%s"), K.Content, *P.Key, *P.Key));
+			if (!Mesh) { AddInfo(FString::Printf(TEXT("%s not imported, skipped"), *P.Key)); continue; }
+			++Checked;
+			// the manifest box is in Blender axes; the FBX import turns Blender +y into -y of the engine
+			TArray<TSharedPtr<FJsonValue>> B = Piece->GetArrayField(TEXT("bbox"));
+			// GetBoundingBox() is the model itself (the render bounds of the engine are padded by about 6 cm)
+			const FBox Box = Mesh->GetBoundingBox();
+			const double Want[6] = { B[0]->AsNumber(), B[1]->AsNumber(), -B[3]->AsNumber(), -B[2]->AsNumber(), B[4]->AsNumber(), B[5]->AsNumber() };
+			const double Got[6] = { Box.Min.X / 100.0, Box.Max.X / 100.0, Box.Min.Y / 100.0, Box.Max.Y / 100.0, Box.Min.Z / 100.0, Box.Max.Z / 100.0 };
+			for (int32 I = 0; I < 6; ++I) TestTrue(*FString::Printf(TEXT("%s: bounds %d (%.3f against %.3f m)"), *P.Key, I, Got[I], Want[I]), FMath::Abs(Got[I] - Want[I]) < 0.03);
+			const int32 Boxes = static_cast<int32>(Piece->GetNumberField(TEXT("collision_boxes")));
+			const UBodySetup* Body = Mesh->GetBodySetup();
+			TestEqual(*FString::Printf(TEXT("%s: collision shapes (the UCX_ boxes become convex hulls)"), *P.Key), Body ? Body->AggGeom.ConvexElems.Num() + Body->AggGeom.BoxElems.Num() : 0, Boxes);
+			if (Body && Body->AggGeom.GetElementCount() != Boxes) AddInfo(FString::Printf(TEXT("%s: %d box, %d convex, %d sphere, %d capsule shapes, trace flag %d, wanted %d"), *P.Key, Body->AggGeom.BoxElems.Num(), Body->AggGeom.ConvexElems.Num(), Body->AggGeom.SphereElems.Num(), Body->AggGeom.SphylElems.Num(), static_cast<int32>(Body->CollisionTraceFlag), Boxes));
+			TArray<TSharedPtr<FJsonValue>> Slots = Piece->GetArrayField(TEXT("slots"));
+			TestEqual(*FString::Printf(TEXT("%s: material slots"), *P.Key), Mesh->GetStaticMaterials().Num(), Slots.Num());
+			for (int32 I = 0; I < Slots.Num() && I < Mesh->GetStaticMaterials().Num(); ++I)
+			{
+				const UMaterialInterface* Mat = Mesh->GetStaticMaterials()[I].MaterialInterface;
+				TestTrue(*FString::Printf(TEXT("%s: slot %s has its material"), *P.Key, *Slots[I]->AsString()), Mat && Mat->GetName() == Slots[I]->AsString());
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d imported kit meshes checked"), Checked));
 	return true;
 }

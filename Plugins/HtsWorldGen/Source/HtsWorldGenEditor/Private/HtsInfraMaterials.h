@@ -27,9 +27,4 @@ namespace HtsInfraMaterials
 	/** Makes (or with bReplace remakes) the materials in the content folder Dest (/Game/...). Existing ones are kept otherwise. Every texture of every set must exist in TextureFolder first: all input is checked
 	 *  before the first asset is made. Saves the packages (bSave; the tests keep everything in memory). False and Err when an input is wrong. */
 	bool Make(const FString& Dest, const FString& TextureFolder, bool bReplace, FResult& Out, FString& Err, bool bSave = true);
-
-	/** The LOD group of a kit mesh by its size: NAME_None for a piece under 60 triangles (nothing to reduce), "SmallProp" up to 6 m, "LargeProp" above: the engine builds the LODs of the group (the FBX of the kits carries LOD0 only). */
-	FName LodGroupFor(double MaxDimM, int32 Tris);
-	/** Sets the LOD group of every static mesh of the content folder (and its sub folders) that LodGroupFor says so, saves the packages. Counts in Out.Created (changed) and Out.Kept (already right). */
-	bool SetLodGroups(const FString& Folder, FResult& Out, FString& Err, bool bSave = true);
 }
