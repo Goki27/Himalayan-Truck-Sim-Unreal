@@ -190,8 +190,10 @@ namespace HtsUi
 		UiSetProblems& P = R.Problems;
 		Settings& S = R.Value;
 
+		int FileVersion = 1;
 		if (const UiSetJson* V = Root.Find("version"))
 		{
+			if (V->IsNumber() && V->Number >= 1.0 && V->Number < 1e6) FileVersion = static_cast<int>(V->Number);   // a wild number is the first version
 			if (V->IsNumber() && V->Number > Settings::CurrentVersion) P.push_back("the file is from a newer version of the game (" + std::to_string(static_cast<int>(V->Number)) + "): what this version understands was read");
 		}
 
@@ -263,7 +265,7 @@ namespace HtsUi
 			UiSetInt(J, "gameplay", "economy", G.Economy, 0, 2, P);
 			UiSetInt(J, "gameplay", "hud", G.Hud, 0, 1, P);
 			UiSetBool(J, "gameplay", "hints", G.bHints, P);
-			UiSetBool(J, "gameplay", "engine_running", G.bEngineRunning, P);
+			if (FileVersion >= 2) UiSetBool(J, "gameplay", "engine_running", G.bEngineRunning, P);   // a version 1 file holds the old default, not a choice
 			UiSetBool(J, "gameplay", "mirrors", G.bMirrors, P);
 			UiSetBool(J, "gameplay", "map_tilt", G.bMapTilt, P);
 		}

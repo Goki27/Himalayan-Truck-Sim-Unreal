@@ -20,7 +20,7 @@ namespace
 		S.Controls.MouseSens = 1.75; S.Controls.SteerSens = 0.5; S.Controls.Deadzone = 0.3; S.Controls.bVibration = false; S.Controls.bInvertLook = true;
 		BindingOverride O; O.bKey1 = true; O.Key1 = "J"; O.bPad = true; O.Pad = "";
 		S.Controls.Bindings["Horn"] = O;
-		S.Gameplay.Assist = 2; S.Gameplay.Economy = 0; S.Gameplay.Hud = 1; S.Gameplay.bHints = false; S.Gameplay.bEngineRunning = false; S.Gameplay.bMirrors = false; S.Gameplay.bMapTilt = true;
+		S.Gameplay.Assist = 2; S.Gameplay.Economy = 0; S.Gameplay.Hud = 1; S.Gameplay.bHints = false; S.Gameplay.bEngineRunning = true; S.Gameplay.bMirrors = false; S.Gameplay.bMapTilt = true;
 		S.Access.UiScale = 1.4; S.Access.TextScale = 1.2; S.Access.HudOpacity = 0.6; S.Access.ColourBlind = 2; S.Access.bSubtitles = false; S.Access.bReduceMotion = true; S.Access.bHighContrast = true;
 		S.Language.Language = Lang::Hi; S.Language.bDevanagariDigits = true;
 		return S;
@@ -120,17 +120,31 @@ HTS_TEST(Settings_WrongValuesAreRepairedOneByOne)
 	HTS_CHECK(L.Problems.size() >= 12);
 }
 
-HTS_TEST(Settings_StartWithTheEngineRunningIsOnByDefaultAndSaved)
+HTS_TEST(Settings_TheTruckStartsWithTheEngineOffByDefaultAndTheChoiceIsSaved)
 {
-	HTS_CHECK(Settings().Gameplay.bEngineRunning);                                                        // a new player's truck is ready to drive when the drive begins
-	HTS_CHECK(SettingsFromJson("{}").Value.Gameplay.bEngineRunning);                                      // a file of before this setting keeps the default
-	HTS_CHECK(SettingsFromJson(R"({"gameplay":{"hints":false}})").Value.Gameplay.bEngineRunning);
+	HTS_CHECK(!Settings().Gameplay.bEngineRunning);                                                       // the producer's rule: engine off, the player starts it
+	HTS_CHECK(!SettingsFromJson("{}").Value.Gameplay.bEngineRunning);                                     // a file without this setting gets the default
+	HTS_CHECK(!SettingsFromJson(R"({"gameplay":{"hints":false}})").Value.Gameplay.bEngineRunning);
 	Settings S;
-	S.Gameplay.bEngineRunning = false;
+	S.Gameplay.bEngineRunning = true;
 	const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
-	HTS_CHECK(!L.Value.Gameplay.bEngineRunning);                                                          // switched off stays off
-	HTS_CHECK(SettingsToJson(S).find("\"engine_running\":false") != std::string::npos);
-	HTS_CHECK(SettingsFromJson(R"({"gameplay":{"engine_running":"yes"}})").Value.Gameplay.bEngineRunning);   // a wrong type is repaired to the default
+	HTS_CHECK(L.Value.Gameplay.bEngineRunning);                                                           // switched on stays on
+	HTS_CHECK(SettingsToJson(S).find("\"engine_running\":true") != std::string::npos);
+	HTS_CHECK(!SettingsFromJson(R"({"version":2,"gameplay":{"engine_running":"yes"}})").Value.Gameplay.bEngineRunning);   // a wrong type is repaired to the default
+}
+
+HTS_TEST(Settings_AnEngineRunningTrueOfTheOldDefaultIsNotAChoice)
+{
+	// files saved while the default was ON (version 1) hold a true the player never picked
+	HTS_CHECK(!SettingsFromJson(R"({"version":1,"gameplay":{"engine_running":true,"hints":false}})").Value.Gameplay.bEngineRunning);
+	HTS_CHECK(!SettingsFromJson(R"({"gameplay":{"engine_running":true}})").Value.Gameplay.bEngineRunning);   // no version = the first one
+	HTS_CHECK(SettingsFromJson(R"({"version":2,"gameplay":{"engine_running":true}})").Value.Gameplay.bEngineRunning);   // a choice of today is kept
+	HTS_CHECK(!SettingsFromJson(R"({"version":1,"gameplay":{"engine_running":true,"hints":false}})").Value.Gameplay.bHints);   // the rest of an old file is read as before
+	HTS_CHECK(!SettingsFromJson(R"({"version":"2","gameplay":{"engine_running":true}})").Value.Gameplay.bEngineRunning);   // break attempts: a text, a huge, a negative version
+	HTS_CHECK(!SettingsFromJson(R"({"version":1e300,"gameplay":{"engine_running":true}})").Value.Gameplay.bEngineRunning);
+	HTS_CHECK(!SettingsFromJson(R"({"version":-5,"gameplay":{"engine_running":true}})").Value.Gameplay.bEngineRunning);
+	Settings S;
+	HTS_CHECK(SettingsToJson(S).find("\"version\":2") != std::string::npos);
 }
 
 HTS_TEST(Settings_MirrorsAreOnAndTheMapTiltIsOffByDefaultAndSaved)
