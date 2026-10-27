@@ -165,3 +165,47 @@ HTS_TEST(HudView_Camera_Maths_Self_Check)
 	HTS_CHECK(InView(D, 45.0, Vec3{ D.X + 5, 0, D.Z - 5 }, 60.0, 1.0, 0.0));
 	HTS_CHECK(!InView(D, 45.0, Vec3{ D.X + 5, 0, D.Z + 5 }, 60.0, 1.0, 0.0));
 }
+
+// ---- the ready-to-drive start (producer, 2026-10-27: "keys not working" = the truck starts engine off + handbrake on, W does nothing until E and Space) ----
+
+#include "Vehicle/Core/HtsVehFeel.h"
+
+HTS_TEST(HudView_Ready_To_Drive_Start_Needs_No_Key_And_Says_Nothing_Alarming)
+{
+	for (const bool bCrank : { true, false })
+	{
+		const ReadyStart R = ReadyToDriveState(bCrank);
+		HTS_CHECK(!R.bParkingBrake);
+		HTS_CHECK(R.bAutomatic);
+		HTS_CHECK(!R.bReverse);
+		const DrivePrompt P = MakePrompt(R.Engine, R.bParkingBrake, false);
+		HTS_CHECK(P.Brake.empty() && P.BrakeKey.empty());                                   // no HANDBRAKE ON
+		HTS_CHECK(!Has(P.Engine, "OFF"));                                                   // no ENGINE OFF
+		HTS_CHECK(P.EngineKey != Prompt::EngineOffKey);
+		HTS_CHECK(bCrank ? R.Engine == EngineView::Cranking : R.Engine == EngineView::Running);
+		if (!bCrank) HTS_CHECK(!P.Any());                                                    // an instant start: nothing on the screen at all
+	}
+	HTS_CHECK_EQ(MakePrompt(ReadyToDriveState(true).Engine, false, false).Engine, std::string("STARTING ..."));
+}
+
+HTS_TEST(HudView_Ready_To_Drive_Crank_Is_Short_And_Ends_With_The_Engine_Running)
+{
+	HTS_CHECK(ReadyStart::CrankSeconds >= 0.3 && ReadyStart::CrankSeconds <= 1.5);          // long enough to hear the starter, short enough that W is not dead for long
+	EngineStarter E;
+	E.CrankSeconds = ReadyStart::CrankSeconds;
+	const ReadyStart R = ReadyToDriveState(true);
+	E.S = R.Engine == EngineView::Cranking ? EngineStarter::State::Cranking : EngineStarter::State::Running;
+	E.T = 0.0;
+	HTS_CHECK(E.Starter() && !E.Ignition());
+	for (int I = 0; I < 120 && !E.Ignition(); ++I) E.Update(1.0 / 60.0);
+	HTS_CHECK(E.Ignition() && !E.Starter());
+	// and the instant start is running at once
+	HTS_CHECK(ReadyToDriveState(false).Engine == EngineView::Running);
+}
+
+HTS_TEST(HudView_The_Old_Cold_Start_Still_Prompts)
+{
+	// the test drives and the key tests keep the old start: engine off, handbrake on
+	const DrivePrompt P = MakePrompt(EngineView::Off, true, false);
+	HTS_CHECK(!P.Engine.empty() && !P.Brake.empty());
+}

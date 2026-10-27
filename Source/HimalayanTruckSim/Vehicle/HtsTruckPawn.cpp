@@ -247,6 +247,18 @@ void AHtsTruckPawn::BeginPlay()
 #endif
 }
 
+void AHtsTruckPawn::StartReadyToDrive(bool bCrank)
+{
+	const HtsVeh::ReadyStart R = HtsVeh::ReadyToDriveState(bCrank);
+	Engine.CrankSeconds = HtsVeh::ReadyStart::CrankSeconds;
+	Engine.S = R.Engine == HtsVeh::EngineView::Cranking ? HtsVeh::EngineStarter::State::Cranking : HtsVeh::EngineStarter::State::Running;
+	Engine.T = 0.0;
+	Input.bParkingBrake = R.bParkingBrake;
+	Input.bAutomatic = R.bAutomatic;
+	bReverseMode = R.bReverse;
+	Input.ForceGear = FMath::Max(1, Spec ? Spec->StartGear : 2);                       // first gear, as when R toggles back to forward
+}
+
 void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 {
 	// the def: the property when set, else the catalogue entry of the id (the arguments file's "vehicle"); without a catalogue the first KrAZ spec of the C++ factory drives with no art

@@ -28,6 +28,23 @@ namespace HtsVeh
 		bool Any() const { return !Engine.empty() || !Brake.empty(); }
 	};
 
+	/** The state of a truck that starts ready to drive (the setting "Start with the engine running", default on): the engine cranks for a short, audible moment (or runs at once), the parking brake is off,
+	 *  the gearbox is automatic in drive. The old cold start (engine off, brake on) stays for the scripted test drives, which press E and Space themselves. */
+	struct ReadyStart
+	{
+		static constexpr double CrankSeconds = 0.8;
+		EngineView Engine = EngineView::Running;
+		bool bParkingBrake = false;
+		bool bAutomatic = true;
+		bool bReverse = false;
+	};
+	inline ReadyStart ReadyToDriveState(bool bCrank)
+	{
+		ReadyStart R;
+		R.Engine = bCrank ? EngineView::Cranking : EngineView::Running;
+		return R;
+	}
+
 	/** The first of several keys of a table label: "W / Up" -> "W". */
 	inline std::string FirstLabel(const char* Label)
 	{

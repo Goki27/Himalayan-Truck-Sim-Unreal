@@ -152,6 +152,10 @@ public:
 
 	/** Latest sim output (for the HUD). */
 	const FHtsVehicleOutput& GetOutput() const { return LastOutput; }
+	/** Start ready to drive (the front end calls it when Free driving or Start job begins and the setting "Start with the engine running" is on, which is the default): the engine cranks for 0.8 s (or runs at
+	 *  once with bCrank false), the parking brake is off, the gearbox is automatic in first, no "ENGINE OFF" / "HANDBRAKE ON" prompt. Not called by the scripted test drives: they keep the engine-off start. */
+	UFUNCTION(BlueprintCallable, Category = "Hts")
+	void StartReadyToDrive(bool bCrank = true);
 	bool IsParkingBrakeOn() const { return Input.bParkingBrake; }
 	bool IsAutomatic() const { return Input.bAutomatic; }
 	bool IsWaitingForGround() const { return !bGroundReady; }
