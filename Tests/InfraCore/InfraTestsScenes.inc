@@ -289,6 +289,34 @@
 		t.Check(CriticalClean(R), "no critical audit test failed", std::to_string(R.R.AuditCritical));
 	}
 
+	// First Play with the real truck (2026-10-28): the height gate (8.4 m span, posts 4.0 m off its middle) stood on the centre line of the 14 m road, so its posts stood in the middle of both through lanes (lane centres 3.5 m off the centre line) and the truck stopped on the post after it left lane 2.
+	INFRA_TEST(break_toll_height_gate_posts_stay_out_of_the_through_lanes)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Line(1, 0, 14.0, -1500, 0, 1500, 0);
+		S.Tolls = { { 0, 0 } };
+		const Out R = Go(OptionsFor(t, S, "toll_gate_posts", true, false));
+		t.Check(R.Ok && R.R.TollPlaced == 1, "the plaza is placed on the 14 m road", Unplaced(R));
+		const JValue* M = R.Instances.Get("SM_HTS_Toll_HeightGate_S8");
+		size_t Gates = 0, Bad = 0;
+		double Nearest = 99.0;
+		if (M && M->K == JValue::Kind::Mat)
+			for (size_t I = 0; I < M->Size(); ++I)
+			{
+				++Gates;
+				const double Y = M->V[I * static_cast<size_t>(M->Stride) + 1];
+				for (const double Post : { Y - 4.0, Y + 4.0 })
+					for (const double Lane : { -3.5, 3.5 })
+					{
+						const double Gap = std::fabs(Post - Lane);
+						Nearest = std::min(Nearest, Gap);
+						if (Gap < 1.3 + 0.5) ++Bad;                                                    // a 2.6 m truck in the middle of its lane keeps 0.5 m from a post
+					}
+			}
+		t.Check(Gates == 2, "a height gate for each direction", std::to_string(Gates));
+		t.Check(Bad == 0, "no post of a height gate stands in a through lane (1.8 m from a lane centre at least)", std::to_string(Bad) + " posts too close, nearest " + D(Nearest) + " m");
+	}
+
 	// A road that climbs 6 per cent: steeper than a plaza may stand on.
 	INFRA_TEST(break_toll_on_a_slope)
 	{
@@ -299,6 +327,24 @@
 		const Out R = Go(OptionsFor(t, S, "toll_slope", true, false));
 		t.Check(R.R.TollPlaced == 0, "not placed on 6 per cent", Unplaced(R));
 		t.Check(Unplaced(R).find("steep") != std::string::npos, "the reason says too steep", Unplaced(R));
+	}
+
+	// First Play with the real truck (2026-10-28): the plaza lies flat, the road under it climbs 2.2 per cent (inside the 2.5 per cent limit), so the slab stood 0.39 m above the road where the truck came on: a kerb the truck cannot climb.
+	// A road under the aprons may differ from the level plaza by LipM (0.12 m) at most: 2.2 per cent is refused, 0.3 per cent (5 cm) is fine.
+	INFRA_TEST(break_toll_kerb_at_the_aprons)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene S; S.Line(1, 0, 7.0, -1000, 0, 1000, 0, false, 100.3, 100.3 + 44.0);
+		S.Ground = [](double X, double) { return 100.0 + (X + 1000.0) * 0.022; };
+		S.Tolls = { { 0, 0 } };
+		const Out R = Go(OptionsFor(t, S, "toll_kerb", true, false));
+		t.Check(R.R.TollPlaced == 0, "not placed on a 2.2 per cent road: the slab would stand 0.39 m above the road at the entrance", Unplaced(R));
+		t.Check(Unplaced(R).find("level under the aprons") != std::string::npos, "the reason says the road is not level under the aprons", Unplaced(R));
+		Scene G; G.Line(1, 0, 7.0, -1000, 0, 1000, 0, false, 100.3, 100.3 + 6.0);
+		G.Ground = [](double X, double) { return 100.0 + (X + 1000.0) * 0.003; };
+		G.Tolls = { { 0, 0 } };
+		const Out Rg = Go(OptionsFor(t, G, "toll_gentle", true, false));
+		t.Check(Rg.R.TollPlaced == 1, "placed on a 0.3 per cent road (the kerb is 5 cm)", Unplaced(Rg));
 	}
 
 	// A toll node on a bridge: only the roads that are not bridges count, so nothing is near.

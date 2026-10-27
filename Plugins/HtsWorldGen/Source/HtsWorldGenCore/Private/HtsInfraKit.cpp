@@ -149,7 +149,7 @@ namespace HtsInfra
 				const double Xr = std::min(K.N("rate_board_x") + Shift, -27.0), Xp = std::min(K.N("reader_pole_x") + Shift, -22.0), Xh = std::min(K.N("height_gate_x") + Shift, -32.0);   // never inside the plaza (x > -21)
 				A("RateBoard", Sgn * Xr, Sgn * (Edge(Xr) + 2.0), 0.0, Sgn > 0 ? 0.0 : 180.0);
 				A("Reader_Pole", Sgn * Xp, Sgn * (Edge(Xp) + 1.2), 0.0, Sgn > 0 ? 0.0 : 180.0);
-				A("HeightGate_S8", Sgn * Xh, 0.0, 0.0, Sgn > 0 ? 0.0 : 180.0);
+				A("HeightGate_S8", Sgn * Xh, RoadHalf > 4.5 ? Sgn * RoadHalf / 2.0 : 0.0, 0.0, Sgn > 0 ? 0.0 : 180.0);   // over the carriageway of its own direction: on a dual road its posts (4.0 m off its middle) would stand in the middle of the lanes (centre line to centre line 3.5 m)
 			}
 		}
 		return Out;

@@ -133,7 +133,7 @@ namespace HtsInfra
 			if (Dh > 180.0) Dh = 360.0 - Dh;
 			Ev.Bend = Dh;
 			if (Dh > O.MaxBendDeg) { Ev.Why = "road bends"; return Ev; }
-			double Dev = 0.0, Planar = 0.0;
+			double Dev = 0.0, Planar = 0.0, Lip = 0.0;
 			const double G = (Z2 - Z1) / std::max(1e-6, std::hypot(X2 - X1, Y2 - Y1));
 			double Xp, Yp, Zp;
 			for (double Sp = S - Lg; Sp <= S + Lg + 1e-9; Sp += 3.0)
@@ -142,6 +142,7 @@ namespace HtsInfra
 				const double U = (Xp - X) * C + (Yp - Y) * Sn, V = -(Xp - X) * Sn + (Yp - Y) * C;
 				Dev = std::max(Dev, std::fabs(V));
 				if (std::fabs(U) <= 36.0) Planar = std::max(Planar, std::fabs(Zp - (Z + G * U)));
+				if (std::fabs(U) <= 18.0) Lip = std::max(Lip, std::fabs(Zp - Z));                       // the aprons are flat at the plaza level
 			}
 			Ev.Dev = Dev; Ev.Planar = Planar;
 			if (Dev > O.MaxDevM) { Ev.Why = "road not straight"; return Ev; }
@@ -150,6 +151,7 @@ namespace HtsInfra
 			Ev.Grade = std::fabs(Zr - Zf) / 36.0;
 			if (Ev.Grade > O.MaxGrade) { Ev.Why = "too steep"; return Ev; }
 			if (Planar > O.PlanarM) { Ev.Why = "road surface not level"; return Ev; }
+			if (Lip > O.LipM) { Ev.Why = "road not level under the aprons"; return Ev; }
 			Ev.X = X; Ev.Y = Y; Ev.Z = Z; Ev.Psi = Psi * 180.0 / Pi;
 			{
 				double A, D;

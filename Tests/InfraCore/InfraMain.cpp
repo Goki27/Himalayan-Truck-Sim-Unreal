@@ -46,6 +46,7 @@ int main(int Argc, char** Argv)
 			else if (K == "max_dev") O.MaxDevM = V;
 			else if (K == "max_grade") O.MaxGrade = V;
 			else if (K == "planar") O.PlanarM = V;
+			else if (K == "lip") O.LipM = V;
 			else if (K == "other_road") O.OtherRoadM = V;
 			else if (K == "house") O.HouseClearM = V;
 			else if (K == "earthwork") O.MaxEarthworkM = V;

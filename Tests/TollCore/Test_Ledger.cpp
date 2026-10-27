@@ -89,7 +89,7 @@ HTS_TEST(ledger_whole_real_plaza_set_pays_by_class_in_every_lane)
 	HTS_REQUIRE(ParseFeeTable(F, Fees, E));
 	std::vector<Plaza> Ps; std::vector<std::string> Skipped;
 	HTS_REQUIRE(ParsePlazas(M, R, Ps, Skipped, E));
-	HTS_REQUIRE(Ps.size() == 8);
+	HTS_REQUIRE(Ps.size() == 6);
 	int Lanes = 0;
 	for (const Plaza& P : Ps)
 		for (const VehicleClass Cls : { VehicleClass::Truck3, VehicleClass::Multi })
@@ -117,5 +117,5 @@ HTS_TEST(ledger_whole_real_plaza_set_pays_by_class_in_every_lane)
 				HTS_CHECK_MSG(L.Balance() == 5000.0 - Fee, P.Id + " fee " + std::to_string(Fee));
 				++Lanes;
 			}
-	HTS_CHECK(Lanes == 2 * (4 + 2 + 4 + 4 + 4 + 4 + 2 + 4));                  // every lane of every plaza, a 3-axle truck and a multi-axle combination
+	HTS_CHECK(Lanes == 2 * (2 + 4 + 4 + 4 + 4 + 2));                  // every lane of every plaza, a 3-axle truck and a multi-axle combination
 }

@@ -221,18 +221,17 @@ IN01 plaza on its road, IN02 heading = road heading (mod 180), IN03 road straigh
 ## 7 Results (2026-10-26 / 27)
 
 ### Real map (Uttarakhand, 16.3 km landscape, network `fin7`, OSM toll nodes, `pois.json`, `rail.json`)
+**Update 2026-10-28: 6 plazas, not 8** (7,469 instances). The first Play with the real truck found a 0.39 m kerb where the truck comes onto the apron of the NH 7 plaza (T448467387: the plaza lies flat, the road under it climbs 2.2 %): the stage now needs the road under the aprons within `LipM` = 0.12 m of the level plaza, which drops T448467387 and T11982614843 (no other place on their roads) and moves T9816764604. The table below is the new one; the sentence under it counts the old 8 / 17. A paved ramp piece (kit) or a levelled road under the plaza would bring them back (Docs/TOLL_SYSTEM.md section 8).
 `-Task=Infra` took 2.6 s: **25 toll sites (49 nodes, 29 of them outside the landscape), 8 plazas placed, 17 not; 108 station places, 66 placed, 42 not; 7,759 instances of 78 meshes (1,103 rows per mesh kind); audit IN01-IN15 all green. The source triangles of everything placed: 4.0 million in the 8 plazas, 68.8 million in the 66 stations (the ballast of the tracks is most of it; Nanite draws only what is on the screen, the frame cost is not measured yet).**
 
 | Plaza (first node) | Road | Lanes (road width) | Funnel | Earthwork / grade / bend | Where (game m) |
 |---|---|---|---|---|---|
-| T448467387 | NH 7 | 4 (14 m) | none | 0.36 m / 2.2 % / 3.5 deg | -5870, -1244 |
 | T4766185725 | SH, 6 m | 2 (6 m) | 40 m | 0.15 m / 0.1 % / 0.2 deg | 3805, 6942 |
 | T5489723741 | NH 9 | 4 (14 m) | 24 m | 0.06 m / 0.1 % / 0.0 deg | -4908, 6476 |
 | T5489723743 | NH 9 | 4 (14 m) | 40 m | 0.05 m / 0.2 % / 0.0 deg | -6002, 6899 |
 | T5976185202 | NH 334 | 4 (14 m) | 40 m | 0.05 m / 0.0 % / 0.1 deg | -7889, 2344 |
-| T9816764604 | NH 9 | 4 (14 m) | 40 m | 0.18 m / 0.4 % / 0.3 deg | 914, 5944 |
+| T9816764604 | NH 9 | 4 (14 m) | none | 0.08 m / 0.2 % / 0.7 deg | 893, 5931 |
 | T9992032762 | NH 9 | 2 (7.2 m) | 24 m | 0.09 m / 0.1 % / 0.0 deg | 2962, 5878 |
-| T11982614843 | NH / SH | 4 (14 m) | none | 0.19 m / 0.0 % / 0.7 deg | 2860, 7981 |
 
 The 17 plazas that are **not** placed are listed with their reasons in `infra_manifest.json` (`unplaced`): the mountain roads of the sites are full of bridges, hairpins and short pieces (for example the NH at -2102, 4111: 1,073 m corridor, 435 positions on a bridge or tunnel, 70 on a bend, 7 not level), two sites sit on 14-106 m long road pieces, one has no road within 40 m. **They were not forced**: a plaza on a bend or on a bridge would break the lane rule. Options for the producer: relax `-MaxBend` / `-Planar` (data run `-MaxBend=8 -Planar=0.5`), let the road generator straighten a stretch at each toll node, or accept that the hill tolls (Almora and Nainital roads) are drawn as a booth pair only (not built).
 

@@ -132,7 +132,7 @@ namespace HtsInfra
 	{
 		struct R { const char* Name; double V, Lo, Hi; };
 		const R Rules[] = { { "SnapM", O.SnapM, 1, 500 }, { "ClusterM", O.ClusterM, 0, 500 }, { "SearchM", O.SearchM, 0, 3000 }, { "StepM", O.StepM, 1, 50 }, { "MaxBendDeg", O.MaxBendDeg, 0, 90 }, { "MaxDevM", O.MaxDevM, 0.1, 20 },
-			{ "MaxGrade", O.MaxGrade, 0, 0.5 }, { "PlanarM", O.PlanarM, 0.05, 5 }, { "OtherRoadM", O.OtherRoadM, 0, 100 }, { "WaterM", O.WaterM, 0, 100 }, { "HouseClearM", O.HouseClearM, 0, 100 }, { "MaxEarthworkM", O.MaxEarthworkM, 0.1, 50 },
+			{ "MaxGrade", O.MaxGrade, 0, 0.5 }, { "PlanarM", O.PlanarM, 0.05, 5 }, { "LipM", O.LipM, 0.0, 5 }, { "OtherRoadM", O.OtherRoadM, 0, 100 }, { "WaterM", O.WaterM, 0, 100 }, { "HouseClearM", O.HouseClearM, 0, 100 }, { "MaxEarthworkM", O.MaxEarthworkM, 0.1, 50 },
 			{ "StationEarthworkM", O.StationEarthworkM, 0.1, 50 }, { "StationMaxStepM", O.StationMaxStepM, 0.1, 50 }, { "StationSnapM", O.StationSnapM, 1, 1000 }, { "MinLaneM", O.MinLaneM, 2, 10 }, { "MaxLanes", static_cast<double>(O.MaxLanes), 2, 24 } };
 		for (const R& Rule : Rules)
 			if (!(Rule.V >= Rule.Lo && Rule.V <= Rule.Hi)) { char B[160]; std::snprintf(B, sizeof(B), "option %s = %g is outside %g .. %g", Rule.Name, Rule.V, Rule.Lo, Rule.Hi); return B; }

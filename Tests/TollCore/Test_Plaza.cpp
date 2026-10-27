@@ -47,12 +47,12 @@ HTS_TEST(plaza_frame_round_trip_and_the_stage_arithmetic)
 	(void)LaneAt(P, std::nan(""));                                        // not a crash
 }
 
-HTS_TEST(plaza_real_manifest_gives_all_eight_plazas_ready_to_run)
+HTS_TEST(plaza_real_manifest_gives_all_six_plazas_ready_to_run)
 {
 	std::vector<Plaza> Ps; std::vector<std::string> Skipped;
 	Load(Ps, Skipped);
 	HTS_CHECK_MSG(Skipped.empty(), Skipped.empty() ? "" : Skipped[0]);
-	HTS_CHECK(Ps.size() == 8);
+	HTS_CHECK(Ps.size() == 6);                                  // 2026-10-28: 6 since the road under the aprons must be level (LipM)
 	std::set<std::string> Ids;
 	for (const Plaza& P : Ps)
 	{
@@ -98,7 +98,7 @@ HTS_TEST(plaza_real_lanes_clear_the_widest_vehicle_with_margin)
 		Widest = std::max(Widest, Size->NumberAt(1)); Longest = std::max(Longest, Size->NumberAt(0));
 		++Drivable;
 	}
-	HTS_CHECK(Drivable == 7);                                              // six player trucks and the tractor
+	HTS_CHECK(Drivable >= 7);                                             // the player trucks and the tractor (the catalogue grows)
 	HTS_CHECK_MSG(Widest > 2.5 && Widest < 3.2, std::to_string(Widest));  // the mesh including the mirrors (the data, not an assumption)
 	for (const Plaza& P : Ps)
 	{
@@ -125,18 +125,18 @@ HTS_TEST(plaza_refusals_name_the_reason_and_leave_the_others)
 	HtsWorld::Json OldJ;
 	HTS_REQUIRE(HtsWorld::ParseJson(Old, OldJ, E));
 	Skipped.clear();
-	HTS_CHECK(ParsePlazas(OldJ, R, Out, Skipped, E) && Out.empty() && Skipped.size() == 8);
+	HTS_CHECK(ParsePlazas(OldJ, R, Out, Skipped, E) && Out.empty() && Skipped.size() == 6);
 	HTS_CHECK(Skipped[0].find("barrier") != std::string::npos);
 	// no rates file: the road class defaults are used; an empty rates file: no fee is invented
 	HtsWorld::Json Empty;
 	HTS_CHECK(HtsWorld::ParseJson("{}", Empty, E));
 	Skipped.clear();
-	HTS_CHECK(ParsePlazas(M, Empty, Out, Skipped, E) && Out.empty() && Skipped.size() == 8 && Skipped[0].find("car fee") != std::string::npos);
+	HTS_CHECK(ParsePlazas(M, Empty, Out, Skipped, E) && Out.empty() && Skipped.size() == 6 && Skipped[0].find("car fee") != std::string::npos);
 	HtsWorld::Json Defaults;
 	HTS_CHECK(HtsWorld::ParseJson(R"({"default_car_rs": {"0": 95, "2": 55}})", Defaults, E));
 	Skipped.clear();
 	HTS_CHECK(ParsePlazas(M, Defaults, Out, Skipped, E));
-	HTS_CHECK_MSG(Out.size() == 8 || (Out.size() >= 7 && Skipped.size() <= 1), std::to_string(Out.size()));   // class 0 and 2 plazas have defaults
+	HTS_CHECK_MSG(Out.size() == 6 || (Out.size() >= 5 && Skipped.size() <= 1), std::to_string(Out.size()));   // class 0 and 2 plazas have defaults
 	for (const Plaza& P : Out) HTS_CHECK(P.CarRs == 95.0 || P.CarRs == 55.0);
 	for (const Plaza& P : Out) HTS_CHECK(P.Name.find("Toll plaza") == 0);   // a generic name, never empty
 	// a hostile row: not finite coordinates, a lane count that does not agree

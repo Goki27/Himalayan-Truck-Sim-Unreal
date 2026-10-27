@@ -45,6 +45,7 @@ namespace HtsInfra
 		double MaxDevM = 1.0;             // the road stays this close to the straight line through the plaza
 		double MaxGrade = 0.025;          // road gradient over the plaza (rise / run)
 		double PlanarM = 0.35;            // the road surface stays this close to a plane over the plaza
+		double LipM = 0.12;               // under the aprons the road stays this close to the LEVEL plaza: the slab is flat, a road climbing 2.2 per cent left a 0.39 m kerb at the entrance that the truck could not climb
 		double OtherRoadM = 6.0;          // no other road edge within this of the plaza (carriageway + funnel + margin)
 		double WaterM = 4.0;
 		double HouseClearM = 8.0;
