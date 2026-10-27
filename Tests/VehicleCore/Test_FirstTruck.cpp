@@ -89,3 +89,91 @@ HTS_TEST(FirstTruck_Pulls_Away_Laden_On_25pct)
 	std::printf("    laden 28 t on 25 %%: %.1f m up the grade in 20 s, %.1f km/h\n", Moved, R.SpeedKmh());
 	HTS_CHECK(Moved > 20.0);
 }
+
+// ---------------------------------------------------------------- the head's acceleration drive of 2026-10-28 (claude_temp/logs/accel.log): the truck sat in 2nd at the limiter (2390 rpm, 13 km/h) for 30 s.
+// The log shows the saved setting started it in Pure real and the two T presses went to Automatic, then Manual: Manual is the driver's keys, it does not shift up by itself. These tests pin
+// that down: the automatic never hangs at the limiter, Manual holds the gear the driver chose, and the shift speeds a Manual driver should use for the best acceleration
+
+namespace
+{
+	/** Full throttle from rest on the flat. Manual: pull away in StartG and shift up when the engine reaches ShiftRpm (ShiftRpm 0: never); Automatic: the box's own map. */
+	struct AccelRun { double T30 = -1.0, T60 = -1.0, LimiterS = 0.0; int TopGear = 0; std::vector<double> ShiftKmh, ShiftAtS; };
+	AccelRun Accelerate(double CargoT, TransmissionMode Mode, int StartG, double ShiftRpm, double Limit)
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		InitGameTahr(R, G, CargoT);
+		ApplyTransmission(R.In, Mode);
+		R.In.Brake = 1.0;
+		if (Mode != TransmissionMode::Automatic) R.In.ForceGear = StartG;
+		R.Run(1.0);
+		R.In.ForceGear = INT32_MIN; R.In.Brake = 0.0; R.In.Throttle = 1.0;
+		AccelRun Out;
+		const int NumGears = static_cast<int>(R.S.GearRatios.size());
+		const double T0 = R.Time;
+		double Since = 1.0;
+		while (R.Time < T0 + Limit)
+		{
+			const VehicleOut& O0 = R.Veh->Output();
+			R.In.ShiftRequest = 0;
+			if (Mode == TransmissionMode::Manual && ShiftRpm > 0.0 && !O0.bShifting && O0.Gear < NumGears && O0.EngineRpm >= ShiftRpm && Since > 0.5) { R.In.ShiftRequest = 1; Out.ShiftKmh.push_back(R.SpeedKmh()); Out.ShiftAtS.push_back(R.Time - T0); Since = 0.0; }
+			R.Step(); Since += R.Dt;
+			const VehicleOut& O = R.Veh->Output();
+			const double Kmh = R.SpeedKmh();
+			if (Out.T30 < 0.0 && Kmh >= 30.0) Out.T30 = R.Time - T0;
+			if (Out.T60 < 0.0 && Kmh >= 60.0) Out.T60 = R.Time - T0;
+			if (O.EngineRpm > R.S.RedlineRpm - 50.0 && O.Gear < NumGears && !O.bShifting) Out.LimiterS += R.Dt;
+			Out.TopGear = std::max(Out.TopGear, O.Gear);
+		}
+		return Out;
+	}
+}
+
+HTS_TEST(FirstTruck_Automatic_Never_Hangs_At_The_Limiter)
+{
+	for (const double Cargo : { 0.0, TahrCargoT })
+	{
+		const AccelRun A = Accelerate(Cargo, TransmissionMode::Automatic, 0, 0.0, Cargo > 0.0 ? 60.0 : 30.0);
+		std::printf("    Automatic, %.1f t: 0-60 km/h %.1f s, up to gear %d, %.2f s at the limiter below top gear\n", TahrKerbT + Cargo, A.T60, A.TopGear, A.LimiterS);
+		HTS_CHECK(A.LimiterS < 0.5);
+		HTS_CHECK(A.TopGear >= 7);
+		HTS_CHECK(A.T60 > 0.0);
+	}
+}
+
+// Manual without the shift keys holds its gear at the limiter (what the head's drive showed): 2nd tops out at 2400 rpm = 13.4 km/h (1st 9.7)
+HTS_TEST(FirstTruck_Manual_Holds_Its_Gear_At_The_Limiter)
+{
+	const AccelRun M = Accelerate(0.0, TransmissionMode::Manual, 2, 0.0, 20.0);
+	std::printf("    Manual in 2nd, no shift keys: up to gear %d, %.1f s at the limiter\n", M.TopGear, M.LimiterS);
+	HTS_CHECK(M.TopGear == 2);
+	HTS_CHECK(M.LimiterS > 10.0);
+}
+
+// the shift speeds of a Manual driver: full throttle, shift up at a set engine speed, from 1st or 2nd. The best point is near the rated speed (2200 rpm: past it the power falls to the governor at
+// 2400, and after a shift the engine lands at 2200 x 0.73 = 1600 rpm, the end of the torque plateau). Manual with good shifts is as quick as the automatic (the same 0.35 s automated clutch)
+HTS_TEST(FirstTruck_Manual_Shift_Points_And_Acceleration)
+{
+	for (const double Cargo : { 0.0, TahrCargoT })
+	{
+		const double Limit = Cargo > 0.0 ? 70.0 : 40.0;
+		const AccelRun A = Accelerate(Cargo, TransmissionMode::Automatic, 0, 0.0, Limit);
+		double Best60 = 1e9, BestRpm = 0.0;
+		int BestStart = 0;
+		AccelRun BestRun;
+		for (const int StartG : { 1, 2 })
+			for (const double Rpm : { 1700.0, 1900.0, 2100.0, 2200.0, 2300.0, 2390.0 })
+			{
+				const AccelRun M = Accelerate(Cargo, TransmissionMode::Manual, StartG, Rpm, Limit);
+				std::printf("    Manual %.1f t, start %d, shift at %4.0f rpm: 0-30 %5.1f s, 0-60 %5.1f s\n", TahrKerbT + Cargo, StartG, Rpm, M.T30, M.T60);
+				if (M.T60 > 0.0 && M.T60 < Best60) { Best60 = M.T60; BestRpm = Rpm; BestStart = StartG; BestRun = M; }
+			}
+		std::string Speeds;
+		for (size_t I = 0; I < BestRun.ShiftKmh.size(); ++I) { char B[40]; std::snprintf(B, sizeof(B), " %.0f (%.1f s)", BestRun.ShiftKmh[I], BestRun.ShiftAtS[I]); Speeds += B; }
+		std::printf("    best Manual %.1f t: start %d, shift at %.0f rpm, 0-30 %.1f s, 0-60 %.1f s (Automatic %.1f / %.1f s); shifts at km/h (s after the throttle):%s\n", TahrKerbT + Cargo, BestStart, BestRpm,
+			BestRun.T30, BestRun.T60, A.T30, A.T60, Speeds.c_str());
+		if (Cargo > 0.0) HTS_FBAND("best Manual 0-60 laden 28 t (s): the head's 25-35", Best60, 25.0, 35.0);
+		else HTS_FBAND("best Manual 0-60 empty (s): the head's 12-15, ETS2 12-18", Best60, 10.0, 15.0);
+		HTS_CHECK(Best60 < A.T60 + 1.0);
+	}
+}
