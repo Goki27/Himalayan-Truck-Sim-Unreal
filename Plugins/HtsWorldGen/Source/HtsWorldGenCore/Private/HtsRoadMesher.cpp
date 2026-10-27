@@ -685,6 +685,27 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		HtsGrades::SolveNetwork(Cur, Options.NetGrades, NG);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s"), *NG.ToString());
 	}
+	if (Options.CloseLinks.bEnabled)
+	{
+		// what the solve could not bring under a laden truck's climb on a link the generator made is closed, after the solve (it decides the last heights)
+		TArray<FHtsClosedLink> Closed;
+		HtsGrades::CloseSteepLinks(Cur, Options.CloseLinks, Closed);
+		for (const FHtsClosedLink& L : Closed)
+			UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: closed link %d (class %d) from (%.1f, %.1f, %.1f) to (%.1f, %.1f, %.1f), %.0f m, steepest %.1f %% at (%.1f, %.1f)%s"), L.Uid, L.Cls, L.A.X, L.A.Y, L.A.Z, L.B.X, L.B.Y, L.B.Z,
+				L.LengthM, 100.0 * L.Grade, L.At.X, L.At.Y, L.Link >= 0 ? *FString::Printf(TEXT(", a piece of link %d"), L.Link) : TEXT(""));
+		int32 Made = 0, DataSteep = 0;
+		double DataSteepM = 0.0;
+		for (const FHtsRoad& R : Cur.Roads)
+		{
+			Made += R.bMade ? 1 : 0;
+			if (!R.bMade && HtsGrades::SteepestSustained(R, Options.CloseLinks.WindowM) > Options.CloseLinks.MaxGrade) { ++DataSteep; DataSteepM += R.Length(); }
+		}
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: closed links: %d roads closed to vehicles (made links steeper than %.0f %% over %.0f m, of %d made roads); %d roads of the data (%.1f km) are that steep somewhere and stay open (report only, D-GRD1)"),
+			Closed.Num(), 100.0 * Options.CloseLinks.MaxGrade, Options.CloseLinks.WindowM, Made, DataSteep, DataSteepM / 1000.0);
+		const int32 Turns = HtsGrades::TurnBeforeClosedLinks(Cur);                 // an open road that went on as a closed one ends at the barrier: its turning area (T06)
+		if (Turns > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: closed links: %d open roads end at a closed one and get a turning area"), Turns);
+		if (Stats) Stats->ClosedLinks = MoveTemp(Closed);
+	}
 	Out = MoveTemp(Cur);
 	Out.Reindex();
 }

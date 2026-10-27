@@ -68,6 +68,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	if (FParse::Param(*Params, TEXT("NoNetGradeJunctionApproach"))) O.Mesher.NetGrades.bApproachAtJunctions = false;
 	FParse::Value(*Params, TEXT("NetGradeDelta="), O.Mesher.NetGrades.MaxDeltaM);
 	FParse::Value(*Params, TEXT("NetGradeApproachM="), O.Mesher.NetGrades.ApproachM);
+	O.Mesher.CloseLinks.bEnabled = !FParse::Param(*Params, TEXT("NoCloseLinks"));
+	FParse::Value(*Params, TEXT("CloseLinkGrade="), O.Mesher.CloseLinks.MaxGrade);
 	FParse::Value(*Params, TEXT("GradeLimit="), O.Mesher.Grades.LimitGrade);
 	O.Mesher.JointGaps.bEnabled = !FParse::Param(*Params, TEXT("NoJointGaps"));
 	FParse::Value(*Params, TEXT("JointGapMin="), O.Mesher.JointGaps.MinGapM);
@@ -329,6 +331,12 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		return SS.Roads;
 	};
 	PruneLost(TEXT("after the structure steps"));
+	if (Opt.Mesher.CloseLinks.bEnabled)
+	{
+		// the turning areas before the closed links once more: the structure steps rebuilt the junction records (RepairTopology makes a dead end of two arms a plain node again; T06 +4 on the whole map)
+		const int32 Turns = HtsGrades::TurnBeforeClosedLinks(Out.Prepared);
+		if (Turns > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("generate: %d open roads that end at a closed one got their turning area back after the structure steps"), Turns);
+	}
 	// what the old pass removed stays (producer, 2026-10-23: keep all the roads); counted on the network as it stands
 	auto CountKept = [&](FHtsMesherStats& Into)
 	{
@@ -503,6 +511,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		Out.MeshStats.LostDropped = PrepStats.LostDropped;
 		Out.MeshStats.LostMetres = PrepStats.LostMetres;
 		Out.MeshStats.DeckEndsExtended = PrepStats.DeckEndsExtended;
+		Out.MeshStats.ClosedLinks = PrepStats.ClosedLinks;
 		Out.MeshStats.OsmTunnelsMade = PrepStats.OsmTunnelsMade;
 		Out.MeshStats.OsmTunnelStats = PrepStats.OsmTunnelStats;
 		CountKept(Out.MeshStats);

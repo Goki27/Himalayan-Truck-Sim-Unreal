@@ -180,6 +180,7 @@ struct HTSWORLDGENCORE_API FHtsRoadGraphStats
 	int32 OneWayRoads = 0, RoadsWithSpeedLimit = 0, RoadsWithAccess = 0;
 	int32 ControlsIn = 0, ControlsPlaced = 0, ControlsListed = 0, SignalsMade = 0;
 	int32 Roads = 0, RoadsSkipped = 0, Stations = 0;
+	int32 RoadsClosed = 0;                       // roads closed to vehicles (HtsRoadAccess::Closed) left out of the graph
 	int32 Junctions = 0, JunctionsFromNet = 0, JointsMade = 0, DeadEnds = 0, FreeEnds = 0, ArmsDropped = 0;
 	int32 Connectors = 0, Conflicts = 0, ConnectorsByKind[6] = { 0, 0, 0, 0, 0, 0 };
 	int32 JunctionsByKind[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };

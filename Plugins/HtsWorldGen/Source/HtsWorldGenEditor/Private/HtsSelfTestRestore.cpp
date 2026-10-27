@@ -143,6 +143,7 @@ HTS_SCENARIO(restore_joins_two_pieces)
 		C.Expect(RoadNear(R, 0, 150, 8.0), FString::Printf(TEXT("%s: the road runs through the bowl of the skeleton"), *S.Name));
 		C.Expect(Passed(R, TEXT("N29")), FString::Printf(TEXT("%s: every main road belongs to the one network (N29)"), *S.Name));
 		C.Expect(Passed(R, TEXT("N30")), FString::Printf(TEXT("%s: both places lie on it (N30)"), *S.Name));
+		C.Expect(R.MeshStats.ClosedLinks.Num() == 0, FString::Printf(TEXT("%s: the gentle stretch taken back stays open (%d closed)"), *S.Name, R.MeshStats.ClosedLinks.Num()));
 	};
 	return Sc;
 }
@@ -321,6 +322,26 @@ HTS_SCENARIO(restore_link_up_to_limit_is_made)
 		const double Steepest = SteepestSegment(R, -38, 38);
 		C.Expect(Steepest <= 0.52, FString::Printf(TEXT("%s: the stretch is as gentle as its ends allow (%.0f %%, at most 52 %%)"), *S.Name, 100.0 * Steepest));
 		C.Expect(Passed(R, TEXT("N29")), FString::Printf(TEXT("%s: every main road belongs to the one network (N29)"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(restore_steep_stretch_closed)
+{
+	// NH 270744 of the whole map (2026-10-27): the stretch the stage takes back from the skeleton drops 26 m in 55 m and ends at nodes with other roads, so it stays a road of its own. It has no way of the
+	// data behind it (the course of the skeleton, the heights of the ground): it is marked as made, and too steep for a laden truck it is closed to vehicles (D-GRD1). Here: 36 m across a gap of 80 m
+	// (45 %) with a district road leaving each end of the gap.
+	FScenario Sc = RampGap(TEXT("restore_steep_stretch_closed"), 40.0, 36.0, 0.0);
+	AddRoad(Sc, 3, 2, 6.0, Line(FVector2d(-40, 0), FVector2d(-40, -150)));
+	AddRoad(Sc, 4, 2, 6.0, Line(FVector2d(40, 0), FVector2d(40, -150)));
+	Sc.AllowFail.Append({ TEXT("M08"), TEXT("N27"), TEXT("G06"), TEXT("M04"), TEXT("N45"), TEXT("G01") });   // (the 45 % ground starts at the two pads: the same before the stretch is closed; links_too_steep_closed)
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		ExpectAtLeast(C, S, TEXT("a stretch joined the two pieces"), R.MeshStats.Restore.Links, 1);
+		int32 Made = 0;
+		for (const FHtsRoad& Rd : R.Prepared.Roads) Made += Rd.bMade ? 1 : 0;
+		const FHtsClosedLink* Steep = R.MeshStats.ClosedLinks.FindByPredicate([](const FHtsClosedLink& L) { return L.Grade > 0.25; });
+		C.Expect(Made >= 1 && Steep != nullptr, FString::Printf(TEXT("%s: the stretch taken back is marked as made (%d roads) and closed to vehicles (%d closed, steepest %.0f %%)"), *S.Name, Made, R.MeshStats.ClosedLinks.Num(), Steep ? 100.0 * Steep->Grade : 0.0));
 	};
 	return Sc;
 }

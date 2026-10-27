@@ -434,11 +434,11 @@ namespace
 		}
 	}
 
-	/** A road-closed barrier across a free highway end: a row of concrete blocks across the whole surface, EndBackM before the end of the road, painted yellow-black in turns. */
-	bool BuildEnd(const FCtx& X, const FSamples& Sm, bool bEndAtLast, FRandomStream& Rng)
+	/** A road-closed barrier across a free highway end or a closed road: a row of concrete blocks across the whole surface, BackM before the end of the road, painted yellow-black in turns. */
+	bool BuildEnd(const FCtx& X, const FSamples& Sm, bool bEndAtLast, FRandomStream& Rng, double BackM)
 	{
 		const int32 N = Sm.Num();
-		const int32 K = FMath::Max(1, FMath::RoundToInt(X.Opt->EndBackM / X.Opt->StepM));
+		const int32 K = FMath::Max(1, FMath::RoundToInt(BackM / X.Opt->StepM));
 		const int32 i = bEndAtLast ? N - 1 - K : K;
 		if (i < 1 || i > N - 2) return false;
 		const FVector2d Fwd = bEndAtLast ? Sm.T[i] : -Sm.T[i];
@@ -614,8 +614,16 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		{
 			if (FreeMain.Contains(static_cast<int64>(R.Uid) * 2 + End) && Sm.S.Last() >= 10.0)
 			{
-				if (BuildEnd(X, Sm, End == 1, Rng)) ++Stats.EndBarriers;
+				if (BuildEnd(X, Sm, End == 1, Rng, Opt.EndBackM)) ++Stats.EndBarriers;
 			}
+		}
+		if (R.Access & HtsRoadAccess::Closed)
+		{
+			// a road closed to vehicles (a made link too steep to climb): a road-closed barrier across each end, just outside the junction surface (the strip starts at its rim); one in the middle when the road is too
+			// short for two
+			const double L = Sm.S.Last();
+			if (2.0 * Opt.EndBackM + Opt.EndBlockM < L) { Stats.EndBarriers += BuildEnd(X, Sm, false, Rng, Opt.EndBackM) ? 1 : 0; Stats.EndBarriers += BuildEnd(X, Sm, true, Rng, Opt.EndBackM) ? 1 : 0; }
+			else Stats.EndBarriers += BuildEnd(X, Sm, false, Rng, 0.5 * L) ? 1 : 0;
 		}
 		// signed curvature of the road (positive: turns to the left): on the inside of a bend tighter than the furniture line is far from the centre the offset line folds over itself and lands in the road
 		TArray<double> Kappa;

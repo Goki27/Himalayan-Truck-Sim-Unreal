@@ -102,3 +102,40 @@ namespace HtsGrades
 	 *  and the radius of the route's bend over a chord of ChordM. */
 	HTSWORLDGENCORE_API FHtsRouteProfile RouteProfile(const FHtsRoadNetwork& Net, const TArray<FVector2d>& Route, double WindowM = 30.0, double SnapM = 6.0, double StepM = 2.0, double ChordM = 10.0);
 }
+
+/**
+ * Links the generator made (FHtsRoad::bMade) that are still steeper than a laden truck can climb after the grade solve (NH 270744: 26 m down in 55 m, 47 %) are closed to vehicles (studio head
+ * D-GRD1, 2026-10-27: lengthen them with switchbacks where the map allows, or close them). The road stays (its surface, the ground under it, N40) and gets HtsRoadAccess::Closed: the road graph
+ * leaves it out (no traffic, no route) and the furniture puts a road-closed barrier across each end. A made deck or tunnel joined to a closed one at a node of two arms (the deck of the same link) closes with it;
+ * a made road beyond it stays open and ends in a turning area at the barrier (TurnBeforeClosedLinks). Roads of the data are never closed here: their grades are reported (N46, GradeReport).
+ */
+struct HTSWORLDGENCORE_API FHtsLinkCloseOptions
+{
+	bool bEnabled = true;
+	double MaxGrade = 0.25;          // the startability of a laden Indian hauler (Tata Signa 4825.TK 25-26 %, Ashok Leyland 4825 23.3 %: TRUCK_PHYSICS_REFERENCE.md); the hero road's bar is 16 %
+	double WindowM = 30.0;           // sustained grade, as N46 and GradeReport measure it
+};
+
+struct HTSWORLDGENCORE_API FHtsClosedLink
+{
+	int32 Uid = -1;
+	int32 Cls = 0;
+	FVector3d A = FVector3d::ZeroVector, B = FVector3d::ZeroVector;   // its ends
+	FVector3d At = FVector3d::ZeroVector;                             // where it is steepest
+	double LengthM = 0.0;            // plan length
+	double Grade = 0.0;              // steepest sustained grade (of the piece itself for a piece closed with its link)
+	int32 Link = -1;                 // uid of the steep link a piece was closed with, -1 for the link itself
+};
+
+namespace HtsGrades
+{
+	/** The steepest sustained grade of one road over WindowM (a road shorter than the window: over its own length); OutAt where it is. */
+	HTSWORLDGENCORE_API double SteepestSustained(const FHtsRoad& Road, double WindowM, FVector3d* OutAt = nullptr);
+
+	/** Closes the made links over Options.MaxGrade (see above); returns how many roads it closed, Out lists them. */
+	HTSWORLDGENCORE_API int32 CloseSteepLinks(FHtsRoadNetwork& Net, const FHtsLinkCloseOptions& Options, TArray<FHtsClosedLink>& Out);
+
+	/** An open road that went on as a closed one now ends at the barrier: it gets the turning area every dead end gets (T06), a disc on the open road just before the node (centred on the node, half
+	 *  of it would lie on the closed road's climb). A node of two arms becomes that dead end; two ends that touch without a junction record get a new one. Returns how many turning areas. */
+	HTSWORLDGENCORE_API int32 TurnBeforeClosedLinks(FHtsRoadNetwork& Net);
+}

@@ -242,8 +242,12 @@ void HtsGrades::SolveNetwork(FHtsRoadNetwork& Net, const FHtsNetGradeOptions& Op
 			const FHtsRoad& R = Net.Roads[r];
 			if (IsStructure(R)) bFixed[J0 + j] = true;             // a deck end holds its node
 			const FVector3d& E = A.Side == 0 ? R.Pts[0] : R.Pts.Last();
-			const FVector3d& F = A.Side == 0 ? R.Pts[1] : R.Pts[R.Pts.Num() - 2];
-			FVector2d D(F.X - E.X, F.Y - E.Y);
+			FVector2d D(0.0, 0.0);
+			for (int32 s = 1; s < R.Pts.Num() && D.SizeSquared() < 0.25; ++s)                      // the first point half a metre away (a join leaves the end point twice)
+			{
+				const FVector3d& F = A.Side == 0 ? R.Pts[s] : R.Pts[R.Pts.Num() - 1 - s];
+				D = FVector2d(F.X - E.X, F.Y - E.Y);
+			}
 			if (D.Normalize()) { Out.Add(D); OutCls.Add(R.Cls); }
 		}
 		// at a junction the major road keeps its profile and the side roads tie in (the usual rule of junction design): a node of three arms or more whose straight pair (within 30 degrees of a line)
@@ -423,4 +427,165 @@ void HtsGrades::SolveNetwork(FHtsRoadNetwork& Net, const FHtsNetGradeOptions& Op
 	for (int32 r = 0; r < NR; ++r)
 		for (int32 k = 0; k < Net.Roads[r].Pts.Num(); ++k) if (!bFixed[Base[r] + k]) Net.Roads[r].Pts[k].Z = Z[Base[r] + k];
 	for (int32 j = 0; j < NJ; ++j) if (!bFixed[J0 + j]) Net.Junctions[j].Z = Z[J0 + j];
+}
+
+double HtsGrades::SteepestSustained(const FHtsRoad& Road, double WindowM, FVector3d* OutAt)
+{
+	if (OutAt) *OutAt = Road.Pts.Num() ? Road.Pts[0] : FVector3d::ZeroVector;
+	if (Road.Pts.Num() < 2) return 0.0;
+	for (const FVector3d& P : Road.Pts) { if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || !FMath::IsFinite(P.Z)) return 0.0; }
+	FProfile Pr;
+	Pr.S.Add(0.0); Pr.Z.Add(Road.Pts[0].Z);
+	for (int32 i = 1; i < Road.Pts.Num(); ++i) { Pr.S.Add(Pr.S.Last() + FVector2d::Distance(FVector2d(Road.Pts[i - 1].X, Road.Pts[i - 1].Y), FVector2d(Road.Pts[i].X, Road.Pts[i].Y))); Pr.Z.Add(Road.Pts[i].Z); }
+	const double L = Pr.Length();
+	if (L < 1e-3) return 0.0;
+	const double Half = 0.5 * FMath::Max(WindowM, SampleM);
+	const int32 Ns = FMath::Max(1, FMath::CeilToInt32(L / SampleM));
+	const double Step = L / Ns;
+	double Best = 0.0, BestAt = 0.5 * L;
+	for (int32 k = 0; k < Ns; ++k)
+	{
+		// the window as Histogram slides it (N46 and this stage read the same grade)
+		const double At = (k + 0.5) * Step;
+		double A = At - Half, B = At + Half;
+		if (B - A >= L) { A = 0.0; B = L; }
+		else if (A < 0.0) { B -= A; A = 0.0; }
+		else if (B > L) { A -= B - L; B = L; }
+		const double G = FMath::Abs(Pr.ZAt(B) - Pr.ZAt(A)) / FMath::Max(B - A, 1e-6);
+		if (G > Best) { Best = G; BestAt = At; }
+	}
+	if (OutAt)
+	{
+		int32 Seg = 0;
+		while (Seg + 2 < Pr.S.Num() && Pr.S[Seg + 1] < BestAt) ++Seg;
+		const double T = FMath::Clamp((BestAt - Pr.S[Seg]) / FMath::Max(Pr.S[Seg + 1] - Pr.S[Seg], 1e-9), 0.0, 1.0);
+		*OutAt = Road.Pts[Seg] + (Road.Pts[Seg + 1] - Road.Pts[Seg]) * T;
+	}
+	return Best;
+}
+
+int32 HtsGrades::CloseSteepLinks(FHtsRoadNetwork& Net, const FHtsLinkCloseOptions& Opt, TArray<FHtsClosedLink>& Out)
+{
+	Out.Reset();
+	if (!Opt.bEnabled) return 0;
+	if (!(Opt.MaxGrade >= 0.08 && Opt.MaxGrade < 10.0))
+	{
+		// (a limit under 8 % would close made roads any car climbs; NaN fails the test too)
+		UE_LOG(LogHtsWorldGen, Warning, TEXT("closed links: a limit of %.3f is no truck's climb (8 %% or more): nothing closed"), Opt.MaxGrade);
+		return 0;
+	}
+	// the uid index of the network may be stale (the mesher adds and drops roads without Reindex): build our own
+	TMap<int32, int32> IndexOf;
+	for (int32 r = 0; r < Net.Roads.Num(); ++r) IndexOf.Add(Net.Roads[r].Uid, r);
+	TMap<int64, int32> NodeOfEnd;
+	for (int32 j = 0; j < Net.Junctions.Num(); ++j) for (const FHtsJunctionArm& A : Net.Junctions[j].Arms) NodeOfEnd.Add(static_cast<int64>(A.Uid) * 2 + A.Side, j);
+	TArray<int32> RootOf;
+	RootOf.Init(INDEX_NONE, Net.Roads.Num());
+	TArray<int32> Queue;
+	auto Close = [&](int32 r, int32 Root)
+	{
+		FHtsRoad& R = Net.Roads[r];
+		FHtsClosedLink L;
+		L.Uid = R.Uid; L.Cls = R.Cls; L.A = R.Pts[0]; L.B = R.Pts.Last();
+		for (int32 i = 1; i < R.Pts.Num(); ++i) L.LengthM += FVector2d::Distance(FVector2d(R.Pts[i - 1].X, R.Pts[i - 1].Y), FVector2d(R.Pts[i].X, R.Pts[i].Y));
+		L.Grade = SteepestSustained(R, Opt.WindowM, &L.At);
+		L.Link = Root == r ? -1 : Net.Roads[Root].Uid;
+		Out.Add(L);
+		R.Access |= HtsRoadAccess::Closed;
+		RootOf[r] = Root;
+		Queue.Add(r);
+	};
+	for (int32 r = 0; r < Net.Roads.Num(); ++r)
+	{
+		const FHtsRoad& R = Net.Roads[r];
+		if (R.bMade && R.Pts.Num() >= 2 && SteepestSustained(R, Opt.WindowM) > Opt.MaxGrade) Close(r, r);
+	}
+	// the deck or tunnel of a closed link (a made structure joined to it at a node of two arms) closes with it; a made road beyond stays open and ends in a turning area at the barrier
+	// (TurnBeforeClosedLinks: closing it too took 110 m of 14-20 % highway with link 270726)
+	for (int32 q = 0; q < Queue.Num(); ++q)
+	{
+		const int32 r = Queue[q];
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const int32* J = NodeOfEnd.Find(static_cast<int64>(Net.Roads[r].Uid) * 2 + Side);
+			if (!J || Net.Junctions[*J].Arms.Num() != 2) continue;
+			for (const FHtsJunctionArm& A : Net.Junctions[*J].Arms)
+			{
+				const int32* O = IndexOf.Find(A.Uid);
+				const FHtsRoad* Or = O ? &Net.Roads[*O] : nullptr;
+				if (Or && RootOf[*O] == INDEX_NONE && Or->bMade && (Or->bBridge || Or->bTunnel || !Or->Structure.IsEmpty()) && Or->Pts.Num() >= 2) Close(*O, RootOf[r]);
+			}
+		}
+	}
+	return Out.Num();
+}
+
+int32 HtsGrades::TurnBeforeClosedLinks(FHtsRoadNetwork& Net)
+{
+	auto IsClosed = [](const FHtsRoad& R) { return (R.Access & HtsRoadAccess::Closed) != 0; };
+	auto EndOf = [](const FHtsRoad& R, int32 Side) { return FVector2d(Side == 0 ? R.Pts[0].X : R.Pts.Last().X, Side == 0 ? R.Pts[0].Y : R.Pts.Last().Y); };
+	// the direction into the road from an end, over its first 6 m (a join may leave the end point twice)
+	auto Into = [](const FHtsRoad& R, int32 Side)
+	{
+		const int32 N = R.Pts.Num();
+		const FVector2d E(Side == 0 ? R.Pts[0].X : R.Pts[N - 1].X, Side == 0 ? R.Pts[0].Y : R.Pts[N - 1].Y);
+		FVector2d D(0.0, 0.0);
+		for (int32 s = 1; s < N && D.SizeSquared() < 36.0; ++s) { const FVector3d& P = Side == 0 ? R.Pts[s] : R.Pts[N - 1 - s]; D = FVector2d(P.X, P.Y) - E; }
+		return D.GetSafeNormal();
+	};
+	// the turning area of a free end (FHtsRoadMesher: half the road, its shoulder and 1.4 m, 3.8 to 7 m)
+	auto Radius = [](const FHtsRoad& R) { return FMath::Clamp(0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder + 1.4, 3.8, 7.0); };
+	TMap<int32, int32> IndexOf;                                          // (the uid index may be stale)
+	for (int32 r = 0; r < Net.Roads.Num(); ++r) IndexOf.Add(Net.Roads[r].Uid, r);
+	auto RoadOf = [&](int32 Uid) -> const FHtsRoad* { const int32* I = IndexOf.Find(Uid); return I && Net.Roads[*I].Pts.Num() >= 2 ? &Net.Roads[*I] : nullptr; };
+	int32 Turns = 0;
+	// a node of two arms, one closed: it becomes the dead end, its disc moved onto the open road
+	for (FHtsJunction& J : Net.Junctions)
+	{
+		if (J.Arms.Num() != 2 || J.bDeadEnd) continue;
+		const FHtsRoad *A = RoadOf(J.Arms[0].Uid), *B = RoadOf(J.Arms[1].Uid);
+		if (!A || !B || A == B || IsClosed(*A) == IsClosed(*B)) continue;
+		const int32 k = IsClosed(*A) ? 1 : 0;
+		const FHtsRoad& Open = k == 0 ? *A : *B;
+		const double R = Radius(Open);
+		const FVector2d In = Into(Open, J.Arms[k].Side);
+		J.X += In.X * (R - 0.5); J.Y += In.Y * (R - 0.5);
+		J.bDeadEnd = true;
+		J.CoreR = FMath::Max(J.CoreR, R);
+		J.R = FMath::Max(J.R, R + 1.0);
+		++Turns;
+	}
+	// two ends that touch with no junction record: a dead end of one arm, its disc ending where the closed road begins
+	TSet<int64> Named;
+	for (const FHtsJunction& J : Net.Junctions) for (const FHtsJunctionArm& A : J.Arms) Named.Add(static_cast<int64>(A.Uid) * 2 + A.Side);
+	TArray<FHtsJunction> Added;
+	for (const FHtsRoad& C : Net.Roads)
+	{
+		if (!IsClosed(C) || C.Pts.Num() < 2) continue;
+		for (int32 Cs = 0; Cs < 2; ++Cs)
+		{
+			if (Named.Contains(static_cast<int64>(C.Uid) * 2 + Cs)) continue;
+			const FVector2d E = EndOf(C, Cs);
+			int32 Hits = 0, Hit = INDEX_NONE, HitSide = 0;
+			for (int32 o = 0; o < Net.Roads.Num(); ++o)
+			{
+				const FHtsRoad& O = Net.Roads[o];
+				if (IsClosed(O) || O.Pts.Num() < 2) continue;
+				for (int32 s = 0; s < 2; ++s) { if (!Named.Contains(static_cast<int64>(O.Uid) * 2 + s) && FVector2d::Distance(EndOf(O, s), E) <= 1.5) { ++Hits; Hit = o; HitSide = s; } }
+			}
+			if (Hits != 1) continue;                                     // (no open road there, or several: those meet each other, the graph makes their junction)
+			const FHtsRoad& Open = Net.Roads[Hit];
+			const double R = Radius(Open);
+			const FVector2d In = Into(Open, HitSide), P = EndOf(Open, HitSide);
+			FHtsJunction J;
+			J.X = P.X + In.X * R; J.Y = P.Y + In.Y * R; J.Z = HitSide == 0 ? Open.Pts[0].Z : Open.Pts.Last().Z;
+			J.R = R + 1.0; J.CoreR = R; J.W = Open.Width; J.Cls = Open.Cls; J.bDeadEnd = true;
+			J.Arms.Add({ Open.Uid, HitSide });
+			Named.Add(static_cast<int64>(Open.Uid) * 2 + HitSide);
+			Added.Add(J);
+			++Turns;
+		}
+	}
+	Net.Junctions.Append(Added);
+	return Turns;
 }

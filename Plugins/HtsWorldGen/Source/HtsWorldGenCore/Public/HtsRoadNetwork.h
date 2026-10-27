@@ -13,6 +13,7 @@ namespace HtsRoadAccess
 	constexpr uint8 NoMotor = 1;     // no motor vehicles (access, motor_vehicle or vehicle is no, private, customers or permit)
 	constexpr uint8 NoGoods = 2;     // no goods vehicles (hgv or goods is no)
 	constexpr uint8 DestOnly = 4;    // destination traffic only
+	constexpr uint8 Closed = 8;      // closed by the generator: a link it made that no laden truck can climb (HtsGrades::CloseSteepLinks), road-closed barriers at both ends, not in the road graph
 }
 
 struct HTSWORLDGENCORE_API FHtsRoad
@@ -41,6 +42,7 @@ struct HTSWORLDGENCORE_API FHtsRoad
 	uint8 Access = 0;                // HtsRoadAccess bits
 	float MaxWeightT = 0.0f;         // posted weight limit, tonnes
 	float MaxHeightM = 0.0f;         // posted height limit, metres
+	bool bMade = false;              // a piece the generator made (a link to a free end, a bridged pair, the road beyond a deck end), no road of the data behind it; pieces split off keep it (not written)
 
 	double Length() const;
 
@@ -74,7 +76,7 @@ struct HTSWORLDGENCORE_API FHtsJunction
 	int32 Cls = 0;                      // best arm class
 	TArray<FHtsJunctionArm> Arms;
 	TArray<FHtsJunctionEnd> Ends;       // one per arm, in the same order (may be shorter in old files)
-	bool bDeadEnd = false;              // made by the mesher for a road that ends in the open: one arm, the pad is its turning area
+	bool bDeadEnd = false;              // made by the mesher for a road that ends in the open: one arm, the pad is its turning area (two arms where an open road meets a closed one: the turning area before the barrier)
 };
 
 class HTSWORLDGENCORE_API FHtsRoadNetwork

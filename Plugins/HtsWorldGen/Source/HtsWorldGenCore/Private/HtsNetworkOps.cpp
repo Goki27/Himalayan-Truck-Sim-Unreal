@@ -404,6 +404,7 @@ void HtsNetworkOps::MergeThroughNodes(const FHtsRoadNetwork& In, const FHtsMerge
 			else { Pts.Append(B); }                            // cannot happen after the check above; keeps the road whole if it does
 			Tail = R.Length();
 			if (R.RealMetres > LongestM) { LongestM = R.RealMetres; M.MaxKmh = R.MaxKmh; M.Access = R.Access; }
+			M.bMade = M.bMade && R.bMade;                                      // a made piece merged into a road of the data is part of that road
 			if (R.MaxWeightT > 0.0f && (M.MaxWeightT <= 0.0f || R.MaxWeightT < M.MaxWeightT)) M.MaxWeightT = R.MaxWeightT;
 			if (R.MaxHeightM > 0.0f && (M.MaxHeightM <= 0.0f || R.MaxHeightM < M.MaxHeightM)) M.MaxHeightM = R.MaxHeightM;
 			M.RealMetres += R.RealMetres;
@@ -1016,7 +1017,7 @@ void HtsNetworkOps::ConnectFreeEnds(const FHtsRoadNetwork& In, const FHtsSnapOpt
 			C.Pts = Curve;
 			C.Structure.Reset(); C.bBridge = false; C.bTunnel = false;
 			C.RealMetres = Lc * 19.0;
-			C.WayId = 0; C.WayOff = 0.0; C.WayDir = 1; C.OneWayDir = 0; C.MaxWeightT = 0.0f; C.MaxHeightM = 0.0f;       // a piece made here between two roads: two-way, no way of its own
+			C.WayId = 0; C.WayOff = 0.0; C.WayDir = 1; C.OneWayDir = 0; C.MaxWeightT = 0.0f; C.MaxHeightM = 0.0f; C.bMade = true;       // a piece made here between two roads: two-way, no way of its own
 			Out.Roads.Add(C);
 			Used.Add(P.A); Used.Add(P.B);
 			++Stats.Bridged;
@@ -1183,7 +1184,7 @@ int32 HtsNetworkOps::ExtendDeckEnds(FHtsRoadNetwork& Net, const FHtsDeckEndOptio
 			C.Pts = Piece;
 			C.Structure.Reset(); C.bBridge = false; C.bTunnel = false; C.bRoundabout = false;
 			C.RealMetres = (Piece.Num() - 1) * Opt.StepM * 19.0;
-			C.WayId = 0; C.WayOff = 0.0; C.WayDir = 1; C.OneWayDir = 0; C.MaxWeightT = 0.0f; C.MaxHeightM = 0.0f;       // a piece made here: two-way, no way of its own
+			C.WayId = 0; C.WayOff = 0.0; C.WayDir = 1; C.OneWayDir = 0; C.MaxWeightT = 0.0f; C.MaxHeightM = 0.0f; C.bMade = true;       // a piece made here: two-way, no way of its own
 			Stats.Metres += (Piece.Num() - 1) * Opt.StepM;
 			++Stats.Extended;
 			Added.Add(MoveTemp(C));
@@ -1574,7 +1575,7 @@ void HtsNetworkOps::LinkFreeEnds(const FHtsRoadNetwork& In, const FHtsLinkOption
 				Piece.Pts = Curve;
 				Piece.RealMetres = Lc * 19.0;
 				Piece.OneWayDir = static_cast<int8>(Piece.OneWayDir * (E.Side == 1 ? 1 : -1));      // the link runs away from the deck end: with the deck's points at the last end, against them at the first
-				Piece.WayId = 0; Piece.WayOff = 0.0; Piece.WayDir = 1; Piece.MaxWeightT = 0.0f; Piece.MaxHeightM = 0.0f;
+				Piece.WayId = 0; Piece.WayOff = 0.0; Piece.WayDir = 1; Piece.MaxWeightT = 0.0f; Piece.MaxHeightM = 0.0f; Piece.bMade = true;
 				Out.Roads.Add(MoveTemp(Piece));
 				++Stats.DeckLinked;
 			}

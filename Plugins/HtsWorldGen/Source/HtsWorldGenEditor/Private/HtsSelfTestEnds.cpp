@@ -706,6 +706,13 @@ HTS_SCENARIO(grades_network_solve)
 		// the major road keeps its profile at a junction, the side road ties in: node A (the NH runs straight through, the ODR joins) stays, the 27 % ramp is taken by node B and the roads beyond
 		// (lowering the highway for a side road's approach moved where a later stage started its viaduct: N28, link_same_ref_close_leg)
 		C.Expect(Net.Junctions[0].Z == Before.Junctions[0].Z, FString::Printf(TEXT("%s: the through highway's node A keeps its height (moved %.2f m)"), *S.Name, Net.Junctions[0].Z - Before.Junctions[0].Z));
+		// ... also when the side road starts with its first point twice (a join leaves that: its direction there is no direction, and node A looked like a node of two arms; links_too_steep_closed)
+		FHtsRoadNetwork Doubled = Before;
+		const FVector3d First = Doubled.Roads[3].Pts[0];
+		Doubled.Roads[3].Pts.Insert(First, 0);
+		FHtsNetGradeStats Sd;
+		HtsGrades::SolveNetwork(Doubled, O, Sd);
+		C.Expect(Doubled.Junctions[0].Z == Before.Junctions[0].Z, FString::Printf(TEXT("%s: with the side road's first point doubled node A still keeps its height (moved %.2f m)"), *S.Name, Doubled.Junctions[0].Z - Before.Junctions[0].Z));
 		// the network as the mesher hands it over: its uid index is stale (roads were added and removed after the last Reindex); the solve must not trust it (it did: a river bridge lost its node, M03 +130)
 		FHtsRoadNetwork Stale = Before;
 		Stale.Roads.Insert(GradeRoad(99, 4, FVector3d(0, -500, 50), FVector3d(100, -500, 50)), 0);    // a road in front: every stored index is off by one, the index is not rebuilt
@@ -725,6 +732,256 @@ HTS_SCENARIO(grades_network_solve)
 		FHtsNetGradeStats So;
 		HtsGrades::SolveNetwork(Off, Oo, So);
 		C.Expect(SteepestOf(Off.Roads[1]) > 0.26, FString::Printf(TEXT("%s: switched off, nothing changes"), *S.Name));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(links_too_steep_closed)
+{
+	// studio head D-GRD1, 2026-10-27: a link the generator made that the grade solve leaves steeper than a laden truck climbs (NH 270744: 26 m down in 55 m, 47 %) is closed to vehicles: the road and
+	// its surface stay (N40), it leaves the road graph (no traffic, no route) and gets a road-closed barrier across each end. Here a made link climbs 26 m in 55 m between two national highways that run
+	// straight through their nodes (the nodes keep their heights, so the solve cannot ease it; between roads of one class it moves both nodes 8 m and the link comes out at 18 %, open).
+	FScenario Sc(TEXT("links_too_steep_closed"), TEXT("ends"));
+	Sc.bTransforms = false;
+	Sc.Ground = [](double X, double Y) { return 100.0 + 26.0 * FMath::Clamp(Y / 55.0, 0.0, 1.0); };
+	AddRoad(Sc, 1, 0, 7.2, Line(FVector2d(-300, 0), FVector2d(300, 0)));
+	AddRoad(Sc, 2, 0, 7.2, Line(FVector2d(-300, 55), FVector2d(300, 55)));
+	AddRoad(Sc, 3, 2, 6.0, Line(FVector2d(0, 0), FVector2d(0, 55)));
+	Road(Sc, 3).bMade = true;
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("N06"), TEXT("N21"), TEXT("G03"), TEXT("G01"), TEXT("N10"), TEXT("M08"), TEXT("N27"), TEXT("G06"), TEXT("M04") };   // (N10, M08: the 47 % link is steep on purpose; N27, G06, M04: its climb against the two pads, the same open or closed)
+	Sc.Tweak = [](FHtsGenerateOptions& O)
+	{
+		O.FurnitureOut = TEXT("bench");
+		O.Furniture.Seed = 7;
+	};
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		// ---- the stage alone, on a network made by hand
+		FHtsRoadNetwork Net;
+		auto Made = [](FHtsRoad Rd) { Rd.bMade = true; return Rd; };
+		Net.Roads.Add(GradeRoad(1, 2, FVector3d(-100, 0, 100), FVector3d(0, 0, 100)));
+		Net.Roads.Add(GradeRoad(2, 2, FVector3d(0, 0, 100), FVector3d(100, 0, 100)));
+		FHtsRoad Steep = Made(GradeRoad(3, 2, FVector3d(0, 0, 100), FVector3d(0, 55, 126))); Steep.Access = HtsRoadAccess::NoGoods;
+		Net.Roads.Add(Steep);                                                                         // the 47 % link
+		Net.Roads.Add(GradeRoad(4, 2, FVector3d(0, 55, 126), FVector3d(100, 55, 126)));
+		Net.Roads.Add(GradeRoad(5, 2, FVector3d(-100, 55, 126), FVector3d(0, 55, 126)));
+		Net.Roads.Add(Made(GradeRoad(6, 3, FVector3d(100, 0, 100), FVector3d(100, 100, 110))));      // a made link of 10 %: open
+		Net.Roads.Add(GradeRoad(7, 3, FVector3d(-100, 200, 100), FVector3d(-100, 250, 120)));         // a road of the data at 40 %: never closed here (reported by N46)
+		Net.Roads.Add(Made(GradeRoad(8, 2, FVector3d(300, 0, 100), FVector3d(300, 40, 116))));        // a made link of 40 % ...
+		FHtsRoad Deck = Made(GradeRoad(9, 2, FVector3d(300, 40, 116), FVector3d(300, 80, 116))); Deck.bBridge = true;
+		Net.Roads.Add(Deck);                                                                          // ... and the flat deck it leads onto (one link): closed with it
+		Net.Roads.Add(GradeRoad(10, 2, FVector3d(300, 80, 116), FVector3d(400, 80, 116)));
+		Net.Roads.Add(GradeRoad(11, 2, FVector3d(200, 80, 116), FVector3d(300, 80, 116)));
+		Net.Roads.Add(GradeRoad(12, 2, FVector3d(200, 0, 100), FVector3d(300, 0, 100)));
+		Net.Roads.Add(GradeRoad(13, 2, FVector3d(300, 0, 100), FVector3d(400, 0, 100)));
+		Net.Roads.Add(Made(GradeRoad(14, 3, FVector3d(400, 80, 116), FVector3d(400, 180, 120))));     // a gentle made piece behind a node of the data: open
+		Net.Roads.Add(Made(GradeRoad(15, 3, FVector3d(600, 0, 100), FVector3d(600, 20, 106))));       // shorter than the window, 30 % over its own length: closed
+		Net.Roads.Add(Made(GradeRoad(18, 3, FVector3d(600, 20, 106), FVector3d(600, 60, 108))));      // a gentle made road beyond it (no deck): stays open, ends in a turning area at the barrier
+		FHtsRoad Bad = Made(GradeRoad(16, 3, FVector3d(700, 0, 100), FVector3d(700, 50, 140))); Bad.Pts[3].Z = NAN;
+		Net.Roads.Add(Bad);                                                                           // a course that is not a number: left alone, no crash
+		auto Junc = [&](double X, double Y, double Z, std::initializer_list<FHtsJunctionArm> Arms) { FHtsJunction J; J.X = X; J.Y = Y; J.Z = Z; J.R = 4.5; J.Cls = 2; J.Arms = Arms; Net.Junctions.Add(J); };
+		Junc(0, 0, 100, { { 1, 1 }, { 2, 0 }, { 3, 0 } });
+		Junc(0, 55, 126, { { 3, 1 }, { 4, 0 }, { 5, 1 } });
+		Junc(100, 0, 100, { { 2, 1 }, { 6, 0 } });
+		Junc(300, 0, 100, { { 12, 1 }, { 13, 0 }, { 8, 0 } });
+		Junc(300, 40, 116, { { 8, 1 }, { 9, 0 } });
+		Junc(300, 80, 116, { { 9, 1 }, { 10, 0 }, { 11, 1 } });
+		Junc(400, 80, 116, { { 10, 1 }, { 14, 0 } });
+		Junc(600, 20, 106, { { 15, 1 }, { 18, 0 } });
+		Net.Reindex();
+		const FHtsRoadNetwork Before = Net;
+		const double G3 = HtsGrades::SteepestSustained(Before.Roads[2], 30.0);
+		C.Expect(G3 > 0.46 && G3 < 0.48, FString::Printf(TEXT("%s: the steepest sustained grade of the 26 m in 55 m link is 47 %% (%.1f %%)"), *S.Name, 100.0 * G3));
+		const double G15 = HtsGrades::SteepestSustained(Before.Roads[14], 30.0);
+		C.Expect(FMath::Abs(G15 - 0.30) < 0.005, FString::Printf(TEXT("%s: a road shorter than the window is judged over its own length (%.1f %%)"), *S.Name, 100.0 * G15));
+		C.Expect(HtsGrades::SteepestSustained(FHtsRoad(), 30.0) == 0.0, FString::Printf(TEXT("%s: a road without a course has no grade"), *S.Name));
+		TArray<FHtsClosedLink> Out;
+		const int32 N = HtsGrades::CloseSteepLinks(Net, FHtsLinkCloseOptions(), Out);
+		TSet<int32> Closed;
+		for (const FHtsRoad& Rd : Net.Roads) if (Rd.Access & HtsRoadAccess::Closed) Closed.Add(Rd.Uid);
+		TSet<int32> Listed;
+		for (const FHtsClosedLink& L : Out) Listed.Add(L.Uid);
+		const TSet<int32> Want = { 3, 8, 9, 15 };
+		auto Names = [](const TSet<int32>& Set) { FString T; for (int32 U : Set) T += FString::Printf(TEXT("%d "), U); return T; };
+		C.Expect(Closed.Num() == Want.Num() && Closed.Includes(Want) && Listed.Num() == Want.Num() && Listed.Includes(Want) && N == Want.Num(),
+			FString::Printf(TEXT("%s: the 47 %% and 40 %% links, the deck of the second and the short 30 %% piece are closed (closed %s, listed %s, returned %d)"), *S.Name, *Names(Closed), *Names(Listed), N));
+		const FHtsClosedLink* L3 = Out.FindByPredicate([](const FHtsClosedLink& L) { return L.Uid == 3; });
+		C.Expect(L3 && FMath::Abs(L3->LengthM - 55.0) < 0.5 && L3->Grade > 0.46 && L3->Link == -1 && FMath::Abs(L3->A.Z - 100.0) < 1e-6 && FMath::Abs(L3->B.Z - 126.0) < 1e-6 && L3->At.Y > 0.0 && L3->At.Y < 55.0,
+			FString::Printf(TEXT("%s: the list names the link's ends, length, grade and steepest place (%.1f m, %.1f %%)"), *S.Name, L3 ? L3->LengthM : -1.0, L3 ? 100.0 * L3->Grade : -1.0));
+		const FHtsClosedLink* L9 = Out.FindByPredicate([](const FHtsClosedLink& L) { return L.Uid == 9; });
+		C.Expect(L9 && L9->Link == 8, FString::Printf(TEXT("%s: the deck is listed as a piece of link 8 (%d)"), *S.Name, L9 ? L9->Link : -2));
+		C.Expect(Net.Roads[2].Access == (HtsRoadAccess::NoGoods | HtsRoadAccess::Closed), FString::Printf(TEXT("%s: closing keeps the access bits the road had (%d)"), *S.Name, Net.Roads[2].Access));
+		bool bSameCourse = Net.Roads.Num() == Before.Roads.Num();
+		for (int32 r = 0; bSameCourse && r < Net.Roads.Num(); ++r) bSameCourse = Net.Roads[r].Uid == Before.Roads[r].Uid && Net.Roads[r].Pts.Num() == Before.Roads[r].Pts.Num();
+		C.Expect(bSameCourse, FString::Printf(TEXT("%s: no road is removed or moved (the surface stays, N40)"), *S.Name));
+		TArray<FHtsClosedLink> Again;
+		FHtsRoadNetwork Twice = Net;
+		C.Expect(HtsGrades::CloseSteepLinks(Twice, FHtsLinkCloseOptions(), Again) == Want.Num() && Twice.Roads[2].Access == Net.Roads[2].Access, FString::Printf(TEXT("%s: a second run closes the same roads"), *S.Name));
+		FHtsLinkCloseOptions Off; Off.bEnabled = false;
+		FHtsRoadNetwork NetOff = Before; TArray<FHtsClosedLink> OutOff;
+		C.Expect(HtsGrades::CloseSteepLinks(NetOff, Off, OutOff) == 0 && OutOff.Num() == 0 && NetOff.Roads[2].Access == HtsRoadAccess::NoGoods, FString::Printf(TEXT("%s: switched off, nothing is closed"), *S.Name));
+		FHtsLinkCloseOptions Loose; Loose.MaxGrade = 0.5;
+		FHtsRoadNetwork NetLoose = Before; TArray<FHtsClosedLink> OutLoose;
+		C.Expect(HtsGrades::CloseSteepLinks(NetLoose, Loose, OutLoose) == 0, FString::Printf(TEXT("%s: with a 50 %% limit nothing here is closed"), *S.Name));
+		for (const double Silly : { 0.0, -1.0, double(NAN), 0.05 })
+		{
+			FHtsLinkCloseOptions O; O.MaxGrade = Silly;
+			FHtsRoadNetwork NetSilly = Before; TArray<FHtsClosedLink> OutSilly;
+			C.Expect(HtsGrades::CloseSteepLinks(NetSilly, O, OutSilly) == 0, FString::Printf(TEXT("%s: a limit of %.2f is refused (it would close every made road)"), *S.Name, Silly));
+		}
+		// ---- broken on purpose: a stale uid index, a ring of made pieces, an arm that names no road
+		{
+			FHtsRoadNetwork Stale = Before;
+			Stale.Roads.Insert(GradeRoad(99, 4, FVector3d(0, -500, 50), FVector3d(100, -500, 50)), 0);      // every stored index is off by one, the index is not rebuilt
+			TArray<FHtsClosedLink> OutStale;
+			HtsGrades::CloseSteepLinks(Stale, FHtsLinkCloseOptions(), OutStale);
+			TSet<int32> StaleClosed;
+			for (const FHtsRoad& Rd : Stale.Roads) if (Rd.Access & HtsRoadAccess::Closed) StaleClosed.Add(Rd.Uid);
+			C.Expect(StaleClosed.Num() == Want.Num() && StaleClosed.Includes(Want), FString::Printf(TEXT("%s: with a stale index the same roads close (%s)"), *S.Name, *Names(StaleClosed)));
+			FHtsRoadNetwork Ring;
+			Ring.Roads.Add(Made(GradeRoad(31, 3, FVector3d(0, 0, 100), FVector3d(30, 0, 109))));         // 30 %
+			FHtsRoad Back; Back.Uid = 32; Back.Cls = 3; Back.Width = 6.0; Back.bMade = true; Back.bBridge = true;
+			Back.Pts = { FVector3d(30, 0, 109), FVector3d(30, 10, 107.2), FVector3d(0, 10, 101.8), FVector3d(0, 0, 100) };
+			Ring.Roads.Add(Back);                                                                         // ... and a deck back round to its start at 18 %: a ring of two made pieces, the deck closes only with the link
+			FHtsJunction Ja; Ja.X = 30; Ja.Z = 109; Ja.Arms = { { 31, 1 }, { 32, 0 } };
+			FHtsJunction Jb; Jb.X = 0; Jb.Z = 100; Jb.Arms = { { 32, 1 }, { 31, 0 } };
+			FHtsJunction Jc; Jc.X = 500; Jc.Z = 100; Jc.Arms = { { 31, 0 }, { 777, 1 } };                 // an arm of a road that is not there
+			Ring.Junctions = { Ja, Jb, Jc };
+			Ring.Reindex();
+			TArray<FHtsClosedLink> OutRing;
+			const int32 NRing = HtsGrades::CloseSteepLinks(Ring, FHtsLinkCloseOptions(), OutRing);
+			C.Expect(NRing == 2 && OutRing.Num() == 2, FString::Printf(TEXT("%s: a ring of made pieces closes once each and the walk ends (%d), an arm of a missing road is passed over"), *S.Name, NRing));
+			const FHtsClosedLink* L32 = OutRing.FindByPredicate([](const FHtsClosedLink& L) { return L.Uid == 32; });
+			C.Expect(L32 && L32->Link == 31 && L32->Grade < 0.25, FString::Printf(TEXT("%s: the gentle piece of the ring is closed as a piece of link 31 (%.1f %%)"), *S.Name, L32 ? 100.0 * L32->Grade : -1.0));
+		}
+		// ---- the turning area before a closed road (T06): a node of two arms, two ends that touch without a record, two open ends at one closed end (their own junction, no turning area)
+		{
+			FHtsRoadNetwork Tn;
+			auto Shut = [](FHtsRoad Rd) { Rd.Access = HtsRoadAccess::Closed; return Rd; };
+			FHtsRoad A41 = GradeRoad(41, 2, FVector3d(-100, 0, 100), FVector3d(0, 0, 100)); A41.Width = 6.0;
+			Tn.Roads = { A41, Shut(GradeRoad(42, 2, FVector3d(0, 0, 100), FVector3d(0, 50, 120))) };
+			FHtsRoad A43 = GradeRoad(43, 3, FVector3d(500, 0, 100), FVector3d(600, 0, 100)); A43.Width = 5.6;
+			Tn.Roads.Add(A43);
+			Tn.Roads.Add(Shut(GradeRoad(44, 3, FVector3d(600.5, 0, 100), FVector3d(600.5, 50, 120))));
+			Tn.Roads.Add(GradeRoad(45, 3, FVector3d(800, 0, 100), FVector3d(900, 0, 100)));
+			Tn.Roads.Add(GradeRoad(46, 3, FVector3d(900, 100, 100), FVector3d(900, 0.5, 100)));
+			Tn.Roads.Add(Shut(GradeRoad(47, 3, FVector3d(900.3, 0, 100), FVector3d(1000, 50, 130))));
+			FHtsJunction J0; J0.X = 0; J0.Y = 0; J0.Z = 100; J0.R = 4.0; J0.CoreR = 3.0; J0.Cls = 2; J0.Arms = { { 41, 1 }, { 42, 0 } };
+			Tn.Junctions = { J0 };
+			Tn.Reindex();
+			const double R41 = FMath::Clamp(0.5 * 6.0 + FHtsRoadClasses::Get(2).Shoulder + 1.4, 3.8, 7.0), R43 = FMath::Clamp(0.5 * 5.6 + FHtsRoadClasses::Get(3).Shoulder + 1.4, 3.8, 7.0);
+			const int32 NT = HtsGrades::TurnBeforeClosedLinks(Tn);
+			const FHtsJunction& T0 = Tn.Junctions[0];
+			C.Expect(NT == 2 && Tn.Junctions.Num() == 2, FString::Printf(TEXT("%s: two turning areas (%d), one new record (%d records)"), *S.Name, NT, Tn.Junctions.Num()));
+			C.Expect(T0.bDeadEnd && FMath::Abs(T0.X + (R41 - 0.5)) < 0.01 && FMath::Abs(T0.Y) < 0.01 && FMath::Abs(T0.CoreR - R41) < 1e-9 && T0.Arms.Num() == 2,
+				FString::Printf(TEXT("%s: the node of two arms is the dead end, its disc of %.1f m on the open road (centre %.2f, %.2f)"), *S.Name, R41, T0.X, T0.Y));
+			if (Tn.Junctions.Num() == 2)
+			{
+				const FHtsJunction& T1 = Tn.Junctions[1];
+				C.Expect(T1.bDeadEnd && T1.Arms.Num() == 1 && T1.Arms[0].Uid == 43 && T1.Arms[0].Side == 1 && FMath::Abs(T1.X - (600.0 - R43)) < 0.01 && FMath::Abs(T1.Y) < 0.01,
+					FString::Printf(TEXT("%s: the ends that touch get a dead end of one arm, its disc ending at the closed road (centre %.2f, %.2f)"), *S.Name, T1.X, T1.Y));
+			}
+			C.Expect(HtsGrades::TurnBeforeClosedLinks(Tn) == 0 && Tn.Junctions.Num() == 2, FString::Printf(TEXT("%s: a second call adds nothing"), *S.Name));
+		}
+		// ---- the whole generator: the closed link is still built, out of the graph, behind barriers
+		int32 MadeLeft = 0;
+		for (const FHtsRoad& Rd : R.Prepared.Roads) MadeLeft += Rd.bMade && Rd.Pts.Num() >= 2 && FMath::Abs(Rd.Pts[0].X) < 1.0 && FMath::Abs(Rd.Pts.Last().X) < 1.0;
+		C.Expect(MadeLeft == 1, FString::Printf(TEXT("%s: the link is still marked as made after every stage of the generator (%d)"), *S.Name, MadeLeft));
+		const FHtsClosedLink* Big = nullptr;
+		for (const FHtsClosedLink& L : R.MeshStats.ClosedLinks) if (L.Link < 0 && L.Grade > 0.30) Big = &L;
+		C.Expect(Big != nullptr, FString::Printf(TEXT("%s: the generator closed the steep link (%d closed)"), *S.Name, R.MeshStats.ClosedLinks.Num()));
+		bool bInPrepared = false;
+		for (const FHtsRoad& Rd : R.Prepared.Roads) bInPrepared |= Big && Rd.Uid == Big->Uid && (Rd.Access & HtsRoadAccess::Closed);
+		C.Expect(bInPrepared, FString::Printf(TEXT("%s: the closed link is still a road of the prepared network, marked closed"), *S.Name));
+		if (R.Graph.IsValid())
+		{
+			bool bInGraph = false;
+			for (const FHtsGraphRoad& G : R.Graph->Roads) for (const FHtsClosedLink& L : R.MeshStats.ClosedLinks) bInGraph |= G.Uid == L.Uid;
+			C.Expect(!bInGraph && R.GraphStats.RoadsClosed == R.MeshStats.ClosedLinks.Num(), FString::Printf(TEXT("%s: no closed road is in the road graph (%d left out)"), *S.Name, R.GraphStats.RoadsClosed));
+			C.Expect(R.Graph->Roads.Num() >= 4, FString::Printf(TEXT("%s: the two highways still carry traffic (%d graph roads)"), *S.Name, R.Graph->Roads.Num()));
+		}
+		else C.Expect(false, FString::Printf(TEXT("%s: the road graph was built"), *S.Name));
+		int32 OnLink = 0;                                                    // (the free ends of the two district roads get their own barriers: count the ones on the link)
+		for (const FVector3d& E : R.FurnitureStats.EndSpots) OnLink += FMath::Abs(E.X) < 4.0 && E.Y > 2.0 && E.Y < 53.0;
+		C.Expect(OnLink == 2, FString::Printf(TEXT("%s: a road-closed barrier across each end of the closed link (%d of %d)"), *S.Name, OnLink, R.FurnitureStats.EndBarriers));
+		const FHtsTestResult* N40 = FindTest(R.Acceptance, TEXT("N40"));
+		C.Expect(N40 && N40->bPass, FString::Printf(TEXT("%s: no road of the data is missing (N40 %.0f m)"), *S.Name, N40 ? N40->Value : -1.0));
+		const FHtsTestResult* F01 = FindTest(R.Acceptance, TEXT("F01"));
+		C.Expect(F01 && F01->bPass, FString::Printf(TEXT("%s: no furniture on the open roads (F01 %.0f)"), *S.Name, F01 ? F01->Value : -1.0));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(links_too_steep_closed_deck)
+{
+	// the steep link of links_too_steep_closed with a deck of 10 m in its middle (the whole map, 2026-10-27: 13 of the closed pieces are decks): the deck closes with the link, the mesher still builds it,
+	// and the graph's check of its decks against the mesher's (T10) counts it as closed, not as missing
+	FScenario Sc(TEXT("links_too_steep_closed_deck"), TEXT("ends"));
+	Sc.bTransforms = false;
+	Sc.Ground = [](double X, double Y) { return 100.0 + 26.0 * FMath::Clamp(Y / 55.0, 0.0, 1.0); };
+	AddRoad(Sc, 1, 0, 7.2, Line(FVector2d(-300, 0), FVector2d(300, 0)));
+	AddRoad(Sc, 2, 0, 7.2, Line(FVector2d(-300, 55), FVector2d(300, 55)));
+	AddRoad(Sc, 3, 2, 6.0, Line(FVector2d(0, 0), FVector2d(0, 25)));
+	TArray<FVector3d> Deck;
+	for (int32 k = 0; k <= 4; ++k) { const double Y = 25.0 + 2.5 * k; Deck.Add(FVector3d(0.0, Y, 100.3 + 26.0 * Y / 55.0)); }
+	AddRoad3(Sc, 4, 2, 6.0, Deck);
+	Road(Sc, 4).bBridge = true; Road(Sc, 4).Structure = TEXT("river");
+	AddRoad(Sc, 5, 2, 6.0, Line(FVector2d(0, 35), FVector2d(0, 55)));
+	for (int32 U : { 3, 4, 5 }) Road(Sc, U).bMade = true;
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("N06"), TEXT("N21"), TEXT("G03"), TEXT("G01"), TEXT("N10"), TEXT("M08"), TEXT("N27"), TEXT("G06"), TEXT("M04"), TEXT("N45") };   // (as links_too_steep_closed; N45: the lower pad against the 47 % climb, as restore_steep_stretch_closed)
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		int32 ClosedDecks = 0;
+		for (const FHtsRoad& Rd : R.Prepared.Roads) ClosedDecks += Rd.bBridge && (Rd.Access & HtsRoadAccess::Closed) ? 1 : 0;
+		C.Expect(ClosedDecks == 1, FString::Printf(TEXT("%s: the deck in the middle of the steep link is closed with it (%d closed decks, %d closed roads)"), *S.Name, ClosedDecks, R.MeshStats.ClosedLinks.Num()));
+		const FHtsTestResult* T10 = FindTest(R.Acceptance, TEXT("T10"));
+		C.Expect(T10 && T10->bPass, FString::Printf(TEXT("%s: the graph's decks and the mesher's agree once the closed deck is counted (T10 %.0f)"), *S.Name, T10 ? T10->Value : -1.0));
+		C.Expect(R.MeshStats.Bridges >= 1, FString::Printf(TEXT("%s: the closed deck is still built (%d decks)"), *S.Name, R.MeshStats.Bridges));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(links_closed_end_turns)
+{
+	// a district road that goes on as a made link (a node of two arms) and the link is closed: the district road now ends at the road-closed barrier and gets the turning area every dead end gets
+	// (the whole map, 2026-10-27: five such ends had none, T06 333 -> 338); the barrier stands beyond it, on the closed link
+	FScenario Sc(TEXT("links_closed_end_turns"), TEXT("ends"));
+	Sc.bTransforms = false;
+	// A road far off crosses a gully 40 m deep on a deep fill: the generator makes it a viaduct after the network is prepared and rebuilds the junction records (RepairTopology), which made the dead end of
+	// two arms a plain node again (T06 +4 on the whole map): the turning area must survive that.
+	Sc.Ground = [](double X, double Y) { return 100.0 + 26.0 * FMath::Clamp(Y / 55.0, 0.0, 1.0) - (FMath::Abs(X + 250.0) < 40.0 && Y > 150.0 ? 40.0 : 0.0); };
+	AddRoad(Sc, 1, 2, 6.0, Line(FVector2d(0, -300), FVector2d(0, 0)));
+	AddRoad(Sc, 2, 0, 7.2, Line(FVector2d(-300, 55), FVector2d(300, 55)));
+	AddRoad(Sc, 3, 3, 5.6, Line(FVector2d(0, 0), FVector2d(0, 55)));
+	Road(Sc, 3).bMade = true;
+	AddRoad3(Sc, 4, 2, 6.0, { FVector3d(-450, 250, 126.3), FVector3d(-50, 250, 126.3) });
+	{
+		FHtsRoad& G = Road(Sc, 4);
+		const FVector3d A = G.Pts[0], B = G.Pts.Last();
+		G.Pts.Reset();
+		for (int32 k = 0; k <= 80; ++k) G.Pts.Add(A + (B - A) * (static_cast<double>(k) / 80.0));
+	}
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("N06"), TEXT("N21"), TEXT("G03"), TEXT("G01"), TEXT("N10"), TEXT("M08"), TEXT("N27"), TEXT("G06"), TEXT("M04"), TEXT("N45") };   // (as links_too_steep_closed_deck)
+	Sc.Tweak = [](FHtsGenerateOptions& O)
+	{
+		O.FurnitureOut = TEXT("bench");
+		O.Furniture.Seed = 7;
+	};
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		C.Expect(R.MeshStats.ClosedLinks.Num() == 1, FString::Printf(TEXT("%s: the link is closed (%d)"), *S.Name, R.MeshStats.ClosedLinks.Num()));
+		bool bViaduct = false;
+		for (const FHtsRoad& Rd : R.Prepared.Roads) bViaduct |= Rd.bBridge && Rd.Pts.Num() >= 2 && FMath::Abs(Rd.Pts[0].Y - 250.0) < 1.0;
+		C.Expect(bViaduct, FString::Printf(TEXT("%s: the road over the gully became a viaduct after the preparation (so the junction records were rebuilt)"), *S.Name));
+		const FHtsTestResult* T06 = FindTest(R.Acceptance, TEXT("T06"));
+		C.Expect(T06 && T06->bPass, FString::Printf(TEXT("%s: the district road ends in a turning area at the closed link (T06 %.0f)"), *S.Name, T06 ? T06->Value : -1.0));
+		int32 OnLink = 0;
+		for (const FVector3d& E : R.FurnitureStats.EndSpots) OnLink += FMath::Abs(E.X) < 4.0 && E.Y > 2.0 && E.Y < 53.0;
+		FString Spots;
+		for (const FVector3d& E : R.FurnitureStats.EndSpots) Spots += FString::Printf(TEXT(" (%.1f, %.1f)"), E.X, E.Y);
+		C.Expect(OnLink == 2, FString::Printf(TEXT("%s: the barriers stand on the closed link, beyond the turning area (%d; barriers at%s)"), *S.Name, OnLink, *Spots));
+		const FHtsTestResult* F01 = FindTest(R.Acceptance, TEXT("F01"));
+		C.Expect(F01 && F01->bPass, FString::Printf(TEXT("%s: no furniture on the open roads or the turning area (F01 %.0f)"), *S.Name, F01 ? F01->Value : -1.0));
 	};
 	return Sc;
 }

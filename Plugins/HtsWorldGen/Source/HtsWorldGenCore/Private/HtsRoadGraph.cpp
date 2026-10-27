@@ -51,8 +51,8 @@ int32 FHtsRoadGraph::FindRoadByUid(int32 Uid) const
 
 FString FHtsRoadGraphStats::ToString() const
 {
-	return FString::Printf(TEXT("%d roads (%d without a strip skipped), %d stations, %.1f km of road, %.1f lane-km; %d junctions (%d from the network, %d joints made, %d dead ends, %d free road ends, %d arms dropped), %d connectors (straight %d, left %d, right %d, u-turn %d, merge %d, diverge %d) with %d conflicts, %d arm pairs; %d places (%d passing, %d turn areas), %d narrow roads without a place within 500 m; %d components (%d to spawn on, %.1f km); %.1f s (stations %.1f, junctions %.1f, places %.1f, other %.1f)"),
-		Roads, RoadsSkipped, Stations, RoadKm, LaneKm, Junctions, JunctionsFromNet, JointsMade, DeadEnds, FreeEnds, ArmsDropped, Connectors, ConnectorsByKind[0], ConnectorsByKind[1], ConnectorsByKind[2], ConnectorsByKind[3], ConnectorsByKind[4], ConnectorsByKind[5], Conflicts, ArmPairs,
+	return FString::Printf(TEXT("%d roads (%d without a strip skipped, %d closed to vehicles left out), %d stations, %.1f km of road, %.1f lane-km; %d junctions (%d from the network, %d joints made, %d dead ends, %d free road ends, %d arms dropped), %d connectors (straight %d, left %d, right %d, u-turn %d, merge %d, diverge %d) with %d conflicts, %d arm pairs; %d places (%d passing, %d turn areas), %d narrow roads without a place within 500 m; %d components (%d to spawn on, %.1f km); %.1f s (stations %.1f, junctions %.1f, places %.1f, other %.1f)"),
+		Roads, RoadsSkipped, RoadsClosed, Stations, RoadKm, LaneKm, Junctions, JunctionsFromNet, JointsMade, DeadEnds, FreeEnds, ArmsDropped, Connectors, ConnectorsByKind[0], ConnectorsByKind[1], ConnectorsByKind[2], ConnectorsByKind[3], ConnectorsByKind[4], ConnectorsByKind[5], Conflicts, ArmPairs,
 		Places, PlacesByKind[0], PlacesByKind[6], NarrowRoadsWithoutPlace, Components, SpawnComponents, SpawnKm, SecondsTotal, SecondsStations, SecondsJunctions, SecondsPlaces, SecondsMisc);
 }
 
@@ -781,6 +781,7 @@ bool FHtsRoadGraphBuilder::Build(const FHtsRoadGraphInputs& In, FHtsRoadGraph& O
 	{
 		const FHtsStrip& St = Strips[i];
 		if (St.P.Num() < 2 || St.Lat.Num() < 4 || St.V.Num() != St.P.Num() * St.Lat.Num()) { ++Stats.RoadsSkipped; continue; }
+		if (Net.Roads[i].Access & HtsRoadAccess::Closed) { ++Stats.RoadsClosed; continue; }      // closed to vehicles (a made link too steep to climb): no lanes, no traffic, no route
 		NetToGraph[i] = Out.Roads.Num();
 		FHtsGraphRoad& G = Out.Roads.AddDefaulted_GetRef();
 		const FHtsRoad& R = Net.Roads[i];
@@ -952,6 +953,8 @@ bool FHtsRoadGraphBuilder::Build(const FHtsRoadGraphInputs& In, FHtsRoadGraph& O
 	const TArray<FHtsPadHull> NoHulls;
 	const TArray<FHtsPadHull>& Hulls = In.Hulls ? *In.Hulls : NoHulls;
 	for (int32 h = 0; h < Hulls.Num(); ++h) { for (int32 Uid : Hulls[h].ArmUids) HullsOfUid.FindOrAdd(Uid).AddUnique(h); }
+	TSet<int32> ClosedUids;                                               // (the turning area where an open road meets a closed one is a pad of two arms, one of them closed)
+	for (const FHtsRoad& Rd : Net.Roads) { if (Rd.Access & HtsRoadAccess::Closed) ClosedUids.Add(Rd.Uid); }
 	TArray<int32> HullOfJunction;                                         // junction -> hull index (-1 none)
 	HullOfJunction.Init(-1, Out.Junctions.Num());
 	for (int32 Ei = 0; Ei < Ends.Num(); ++Ei)
@@ -964,7 +967,9 @@ bool FHtsRoadGraphBuilder::Build(const FHtsRoadGraphInputs& In, FHtsRoadGraph& O
 			for (int32 h : *L)
 			{
 				const FHtsPadHull& H = Hulls[h];
-				if (H.ArmUids.Num() != 1) continue;
+				int32 OpenArms = 0;
+				for (int32 Uid : H.ArmUids) OpenArms += ClosedUids.Contains(Uid) ? 0 : 1;
+				if (OpenArms != 1) continue;
 				if (!InsideOrNear(H.Pts, Ends[Ei].Pos, 4.0)) continue;
 				FVector2d Cn = FVector2d::ZeroVector;
 				for (const FVector2d& P : H.Pts) Cn += P;

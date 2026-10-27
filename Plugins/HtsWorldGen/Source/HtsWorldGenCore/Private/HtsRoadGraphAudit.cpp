@@ -696,7 +696,9 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 		}
 		if (In.Mesh)
 		{
-			if (Bridges != In.Mesh->Bridges) H.Hit(FVector3d::ZeroVector, FString::Printf(TEXT("%d roads with a deck in the graph, %d decks built by the mesher"), Bridges, In.Mesh->Bridges));
+			int32 ClosedDecks = 0;                                                       // decks of roads closed to vehicles: built, and left out of the graph
+			for (const FHtsRoad& NRd : Net.Roads) ClosedDecks += (NRd.Access & HtsRoadAccess::Closed) && NRd.bBridge && !NRd.bTunnel && NRd.Length() > 1.0 ? 1 : 0;
+			if (Bridges + ClosedDecks != In.Mesh->Bridges) H.Hit(FVector3d::ZeroVector, FString::Printf(TEXT("%d roads with a deck in the graph and %d closed to vehicles, %d decks built by the mesher"), Bridges, ClosedDecks, In.Mesh->Bridges));
 			if (Tunnels != In.Mesh->Tunnels) H.Hit(FVector3d::ZeroVector, FString::Printf(TEXT("%d tunnels in the graph, %d built by the mesher"), Tunnels, In.Mesh->Tunnels));
 		}
 		Finish(Out, Q, TEXT("T10"), TEXT("bridge and tunnel flags and speeds agree with the structure meshes"), H.Count, 0, TEXT("faults"), false, H, 3, TEXT("graph_structure"));

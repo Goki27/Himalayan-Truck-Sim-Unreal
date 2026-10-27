@@ -205,6 +205,8 @@ namespace
 		FParse::Value(*Params, TEXT("Route="), RouteFiles, false);
 		FParse::Value(*Params, TEXT("RouteLimit="), RouteLimit);
 		FParse::Value(*Params, TEXT("MinRadius="), MinRadius);
+		TSet<int32> ClosedUids;                         // a route over a road closed to vehicles (a made link too steep to climb) breaks the bar too
+		for (const FHtsRoad& R : Net.Roads) { if (R.Access & HtsRoadAccess::Closed) ClosedUids.Add(R.Uid); }
 		int32 Broken = 0;
 		TArray<FString> Files;
 		RouteFiles.ParseIntoArray(Files, TEXT(";"));
@@ -221,7 +223,7 @@ namespace
 			TArray<FVector2d> Route;
 			for (const TSharedPtr<FJsonValue>& V : *Pts) { const TArray<TSharedPtr<FJsonValue>>* A = nullptr; if (V->TryGetArray(A) && A->Num() >= 2) Route.Add(FVector2d((*A)[0]->AsNumber(), (*A)[1]->AsNumber())); }
 			const FHtsRouteProfile Pr = HtsGrades::RouteProfile(Net, Route, Window);
-			double MaxG = 0.0, MinR = 1e9, OffM = 0.0;
+			double MaxG = 0.0, MinR = 1e9, OffM = 0.0, ClosedM = 0.0;
 			FVector3d MaxGAt = FVector3d::ZeroVector, MinRAt = FVector3d::ZeroVector;
 			for (int32 n = 0; n < Pr.Samples.Num(); ++n)
 			{
@@ -229,20 +231,21 @@ namespace
 				if (FMath::Abs(Sm.Grade) > MaxG) { MaxG = FMath::Abs(Sm.Grade); MaxGAt = Sm.P; }
 				if (Sm.Radius < MinR) { MinR = Sm.Radius; MinRAt = Sm.P; }
 				if (Sm.Road < 0 && n + 1 < Pr.Samples.Num()) OffM += Pr.Samples[n + 1].S - Sm.S;
+				if (ClosedUids.Contains(Sm.Road) && n + 1 < Pr.Samples.Num()) ClosedM += Pr.Samples[n + 1].S - Sm.S;
 			}
 			const double OverM = Pr.MetresOver(RouteLimit);
-			UE_LOG(LogHtsWorldGen, Display, TEXT("ROUTE %s: %.0f m; sustained grade max %.1f %% at (%.1f, %.1f, %.1f), %.0f m at %.0f %% or more, %.0f m at 14 %% or more; tightest bend %.1f m at (%.1f, %.1f); %.0f m off the road"),
-				*FPaths::GetBaseFilename(File), Pr.Length, 100.0 * MaxG, MaxGAt.X, MaxGAt.Y, MaxGAt.Z, OverM, 100.0 * RouteLimit, Pr.MetresOver(0.14), MinR, MinRAt.X, MinRAt.Y, OffM);
+			UE_LOG(LogHtsWorldGen, Display, TEXT("ROUTE %s: %.0f m; sustained grade max %.1f %% at (%.1f, %.1f, %.1f), %.0f m at %.0f %% or more, %.0f m at 14 %% or more; tightest bend %.1f m at (%.1f, %.1f); %.0f m off the road, %.0f m on a closed road"),
+				*FPaths::GetBaseFilename(File), Pr.Length, 100.0 * MaxG, MaxGAt.X, MaxGAt.Y, MaxGAt.Z, OverM, 100.0 * RouteLimit, Pr.MetresOver(0.14), MinR, MinRAt.X, MinRAt.Y, OffM, ClosedM);
 			// every stretch that breaks the bar, once per stretch
 			bool bIn = false;
 			for (int32 n = 0; n < Pr.Samples.Num(); ++n)
 			{
 				const FHtsRouteSample& Sm = Pr.Samples[n];
-				const bool bBad = FMath::Abs(Sm.Grade) >= RouteLimit || Sm.Radius < MinRadius || Sm.Road < 0;
+				const bool bBad = FMath::Abs(Sm.Grade) >= RouteLimit || Sm.Radius < MinRadius || Sm.Road < 0 || ClosedUids.Contains(Sm.Road);
 				if (bBad && !bIn) UE_LOG(LogHtsWorldGen, Display, TEXT("ROUTE %s s %.0f (%.1f, %.1f, %.1f): grade %.1f %%, bend %.1f m, road %d"), *FPaths::GetBaseFilename(File), Sm.S, Sm.P.X, Sm.P.Y, Sm.P.Z, 100.0 * Sm.Grade, FMath::Min(Sm.Radius, 9999.0), Sm.Road);
 				bIn = bBad;
 			}
-			Broken += (OverM > 0.0 || MinR < MinRadius || OffM > 0.0) ? 1 : 0;
+			Broken += (OverM > 0.0 || MinR < MinRadius || OffM > 0.0 || ClosedM > 0.0) ? 1 : 0;
 		}
 		return Broken > 0 ? 1 : 0;
 	}

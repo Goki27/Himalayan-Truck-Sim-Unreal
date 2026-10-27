@@ -446,6 +446,7 @@ int32 HtsNetworkOps::BridgeJointGaps(FHtsRoadNetwork& Net, const FHtsJointGapOpt
 		const int32 N = FMath::Max(2, FMath::CeilToInt(Gap / Opt.SpacingM));
 		for (int32 k = 0; k <= N; ++k) C.Pts.Add(Ea + (Eb - Ea) * (static_cast<double>(k) / N));
 		C.RealMetres = Gap;
+		C.bMade = true;
 		Added.Add(C);
 		Drop.Add(ji);
 	}
@@ -811,6 +812,7 @@ namespace
 			FHtsRoad R;
 			R.Uid = NextUid++;
 			R.Cls = S.Cls; R.Width = S.Width; R.bDual = S.bDual; R.bRoundabout = S.bRoundabout;
+			R.bMade = true;                                             // the course of the skeleton, the heights of the ground: no way of the data behind it (a closed link when too steep, D-GRD1)
 			R.bBridge = S.bBridge && L >= 12.0; R.bTunnel = S.bTunnel && L >= 12.0;
 			R.Ref = S.Ref; R.Name = S.Name; R.Lanes = S.Lanes;
 			if (!FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_RESTORE_DIR")).IsEmpty()) R.Name = TEXT("RESTORED");        // debugging aid: the pictures of a run with the variable set show what was taken back

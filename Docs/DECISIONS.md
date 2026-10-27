@@ -21,8 +21,8 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 - **Why:** an open 45 % link is a road the player and traffic cannot drive, and a truck that tries it stalls or rolls back. Closing it with barriers is what a road authority does with a washed-out stretch. On the map it costs about 24 km of real road, out of 1,650 km.
 - **Whole-map run (before -> after):**
   - unchanged: N40, keep all roads (1,482 m);
-  - better: T24, connectors climbing over 35 % (248 -> 155); N42 (3,389 -> 3,315); N45 (16,940 -> 16,872); N23 (379 -> 370);
-  - T06, dead ends with no turning area: see `ROAD_CLOSED_LINKS.md`.
+  - better: T24, connectors climbing over 35 % (248 -> 155); N42 (3,389 -> 3,320); N45 (16,940 -> 16,882); N23 (379 -> 370); N41 (70 -> 67);
+  - worse: T06, dead ends with no turning area (333 -> 334); M03, seam steps (332 -> 335); M06, folded strips (451 -> 452). The sites are in `ROAD_CLOSED_LINKS.md`.
 - **Seen while breaking it, fixed in the same change:**
   - The grade solve's through-highway rule missed nodes whose side road starts with its first point twice, which a join leaves.
   - The graph's deck check (T10) counted closed decks as missing.
