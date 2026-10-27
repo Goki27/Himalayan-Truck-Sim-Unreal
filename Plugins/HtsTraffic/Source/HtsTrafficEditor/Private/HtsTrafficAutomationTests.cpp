@@ -1313,7 +1313,6 @@ bool FHtsTrafficEveryKindTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficSmoothMotionTest, "Hts.Traffic.TrafficMovesSmoothlyEveryFrame", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
@@ -1589,3 +1588,48 @@ bool FHtsTrafficWorkerStepTest::RunTest(const FString& Parameters)
 	Sys->ClearVehicles();
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficOneWreckTest, "Hts.Traffic.AWreckIsHandedOverOnce", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficOneWreckTest::RunTest(const FString& Parameters)
+{
+	// 2026-10-27 (hill_hairpin5_traffic_closeup.log): "WRECK t 39.46 vehicle 290 ... 1 wreck(s)", then "t 39.49 vehicle 290 ... 2 wreck(s)".
+	// The core only marks a removed vehicle (it leaves at the next step), so on the frames before that step the vehicle got a new actor
+	// at the same place, which crashed again. A wreck is handed over once; the vehicle has no actor, no mid/far body and no box while it waits.
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	Sys->DestroyWrecks();
+	int32 Id = INDEX_NONE;
+	AHtsTrafficPartVehicleActor* Car = nullptr;
+	for (int32 I = 0; I < 100000 && !Car; ++I) if ((Car = Cast<AHtsTrafficPartVehicleActor>(Sys->TierAActorOf(I))) != nullptr) Id = I;
+	if (!TestNotNull(TEXT("a tier-A part-mesh car"), Car) || !TestNotNull(TEXT("with its shell"), Car->Shell.Get())) { Sys->ClearVehicles(); return false; }
+	const FVector At = Car->GetActorLocation();
+	Car->Shell->RequestWreck();
+	for (int32 F = 0; F < 8; ++F) // frames of 16 ms: the first ones fall between two 20 Hz steps
+	{
+		Sys->StepSimulation(0.016);
+		TestEqual(FString::Printf(TEXT("frame %d: one wreck"), F), Sys->WreckCount(), 1);
+		TestNull(FString::Printf(TEXT("frame %d: the wrecked vehicle gets no new actor"), F), Sys->TierAActorOf(Id));
+	}
+	TArray<Hts::ContactBox> Boxes;
+	Sys->GetVehicleBoxesNear(At, 3.0, Boxes);
+	AddInfo(FString::Printf(TEXT("%d traffic boxes within 3 m of the wreck"), Boxes.Num()));
+	TestEqual(TEXT("the wreck is the one box there (the vehicle is no traffic box any more)"), Boxes.Num(), 1);
+	// break: two cars wrecked on the same frame: two wrecks, and neither comes back
+	TArray<int32> Ids;
+	for (int32 I = 0; I < 100000 && Ids.Num() < 2; ++I)
+		if (AHtsTrafficPartVehicleActor* A = Cast<AHtsTrafficPartVehicleActor>(Sys->TierAActorOf(I))) if (A->Shell) { A->Shell->RequestWreck(); Ids.Add(I); }
+	if (Ids.Num() == 2)
+	{
+		for (int32 F2 = 0; F2 < 8; ++F2) Sys->StepSimulation(0.016);
+		TestEqual(TEXT("two at once: three wrecks in all"), Sys->WreckCount(), 3);
+		for (const int32 W : Ids) TestNull(TEXT("two at once: neither gets a new actor"), Sys->TierAActorOf(W));
+	}
+	else AddInfo(TEXT("fewer than two tier-A cars left: the two-at-once break was skipped"));
+	Sys->DestroyWrecks();
+	Sys->ClearVehicles();
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

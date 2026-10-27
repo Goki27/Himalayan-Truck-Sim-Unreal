@@ -201,6 +201,10 @@ public:
 	/** Tier-A vehicles whose shell blocks the player right now (UHtsTrafficShellComponent), and the wrecks physics has. */
 	int32 SolidBodyCount() const { return SolidNow; }
 	int32 WreckCount() const { return Wrecks.Num(); }
+	/** Removes every wreck now (a new run, a test). */
+	void DestroyWrecks();
+	/** The near (tier-A) actor drawing this vehicle, null when it has none. */
+	AActor* TierAActorOf(int32 VehicleId) const;
 	/** Game-thread milliseconds of the last traffic tick: the player's body, the core step, the actors and the instances (budget 1.2 ms). */
 	double LastFrameMs() const { return LastFrameMs_; }
 	const Hts::RoadLocator* GetLocator() const { return Locator.Get(); }
@@ -240,10 +244,8 @@ private:
 	 *  puts them into the core as obstacles so the traffic stops for them or goes round. */
 	void UpdateBodies(float Dt);
 	void HandOverToPhysics(int32 VehicleId, AActor* Actor, UHtsTrafficShellComponent* Shell);
-	void DestroyWrecks();
 	void LogCost(float Dt);
 	void UpdateSignals(float Dt);
-	AActor* TierAActorOf(int32 VehicleId) const;
 	struct FHtsHornPlay
 	{
 		int32 VehicleId = INDEX_NONE;

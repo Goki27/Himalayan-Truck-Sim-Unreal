@@ -424,6 +424,7 @@ void UHtsTrafficSubsystem::SampleMotion()
 	for (int32 I = 0; I < Count; ++I)
 	{
 		const WorldVehicle& V = World->VehicleAt(I);
+		if (V.bRemove) continue; // handed over (a wreck) or despawned: it leaves at the next step, no actor or body until then
 		const VehiclePose Pose = World->PoseOf(V);
 		if (FVector2D::Distance(FVector2D(Pose.Position.X, Pose.Position.Y), ObserverPos) > Reach || V.Brain.Type == nullptr) continue;
 		Seen.Add(V.Brain.Id);
@@ -687,6 +688,7 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 	for (int32 I = 0; I < Count; ++I)
 	{
 		const WorldVehicle& V = World->VehicleAt(I);
+		if (V.bRemove) continue; // handed over (a wreck) or despawned: it leaves at the next step, no actor or body until then
 		const VehiclePose Pose = World->PoseOf(V);
 		const FVector2D PosM(Pose.Position.X, Pose.Position.Y);
 		if (FVector2D::Distance(PosM, ObserverPos) > TierAActorRadius) continue; // outside tier A: gets a cheap instanced body instead (SyncMidFarInstances)
@@ -809,6 +811,7 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 	for (int32 I = 0; I < Count; ++I)
 	{
 		const WorldVehicle& V = World->VehicleAt(I);
+		if (V.bRemove) continue; // handed over (a wreck) or despawned: it leaves at the next step, no actor or body until then
 		const VehiclePose Pose = World->PoseOf(V);
 		const FVector2D PosM(Pose.Position.X, Pose.Position.Y);
 		if (FVector2D::Distance(PosM, ObserverPos) <= TierAActorRadius) continue; // tier A already has a real actor for this one
