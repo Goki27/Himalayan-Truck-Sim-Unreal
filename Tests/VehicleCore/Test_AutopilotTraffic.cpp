@@ -406,12 +406,17 @@ HTS_TEST(Autopilot_Take5_Switchback_Exit_Passes_The_Waiting_Suv)
 			H = V2{ (L.X[I] - L.X[I - 1]) / Hl, (L.Y[I] - L.Y[I - 1]) / Hl };
 		}
 	}
-	AutopilotObstacle Suv;
-	Suv.Centre = SuvAt; Suv.Forward = V2{ -H.X, -H.Y }; Suv.HalfLen = 2.3; Suv.HalfWidth = 0.95;
 	std::printf("    the SUV at s %.1f of the stretch, %.1f m from the route line\n", SSuv, Best);
-	for (const double Shift : { 0.0, 1.0 })
-		for (const double Cargo : { 0.0, YakCargoT })
+	// take 6 (claude_temp/logs/hill_hairpin6_*, on 1ee72088b): the SUV stood 0.55 m nearer the centre line (road s 5.1, d -2.3) and the truck held for it at road s 15, inside the switchback, its
+	// nose yawed across the centre line: the swept path drawn straight on along that heading ran into the other lane, where the real path curves away (it passed with about a metre of air)
+	for (const int Take : { 5, 6 })
+		for (const double Shift : { 0.0, 1.0 })
+			for (const double Cargo : { 0.0, YakCargoT })
 		{
+			if (Take == 6 && Shift > 0.0) continue;
+			AutopilotObstacle Suv;
+			Suv.Centre = Take == 5 ? SuvAt : V2{ SuvAt.X + H.Y * 0.55, SuvAt.Y - H.X * 0.55 };     // 0.55 m to the truck's left of the take-5 place (the left of heading (x, y) is (y, -x))
+			Suv.Forward = V2{ -H.X, -H.Y }; Suv.HalfLen = 2.3; Suv.HalfWidth = 0.95;
 			DriveOptions O;
 			O.CargoT = Cargo;
 			O.RouteSpeed = 5.5;                                         // the film's route speed
@@ -423,7 +428,7 @@ HTS_TEST(Autopilot_Take5_Switchback_Exit_Passes_The_Waiting_Suv)
 			RibbonTerrain T(L);
 			const DriveResult R = DriveRoute(T, L, O);
 			char Name[96];
-			std::snprintf(Name, sizeof(Name), "%s route, %s", Shift > 0.0 ? "film's shifted" : "centre-line", Cargo > 0.0 ? "laden" : "empty");
+			std::snprintf(Name, sizeof(Name), "take %d, %s route, %s", Take, Shift > 0.0 ? "film's shifted" : "centre-line", Cargo > 0.0 ? "laden" : "empty");
 			PrintTraffic(Name, R);
 			std::printf("      at the exit: the truck's centre %+.2f .. %+.2f m (lane line +1.75), its footprint %.1f m across the road, its right-most corner %+.2f m\n", R.MinCentreLat, R.MaxCentreLat,
 				R.MaxBoxWidth, R.MinBodyLat);
@@ -436,7 +441,8 @@ HTS_TEST(Autopilot_Take5_Switchback_Exit_Passes_The_Waiting_Suv)
 				HTS_CHECK_MSG(R.MinCentreLat >= 1.2, std::string("out of its lane at the exit: ") + HtsTest::Show(R.MinCentreLat) + " m, " + Name);
 				HTS_CHECK_MSG(R.MaxPastEdge <= 0.3, std::string("over the road's edge: ") + HtsTest::Show(R.MaxPastEdge) + " m, " + Name);
 				HTS_CHECK_MSG(R.MinBodyLat >= 0.0, std::string("a corner over the centre line at the exit: ") + HtsTest::Show(R.MinBodyLat) + " m, " + Name);
-				HTS_CHECK_MSG(R.MinObstacleGap >= 1.0, std::string("brushed the SUV: ") + HtsTest::Show(R.MinObstacleGap) + " m, " + Name);
+				// take 6's SUV stood 0.55 m nearer: the truck crawls past it at about a metre (the film: "about a metre of air"), more than the 0.4 m the traffic check keeps
+				HTS_CHECK_MSG(R.MinObstacleGap >= (Take == 5 ? 1.0 : 0.8), std::string("brushed the SUV: ") + HtsTest::Show(R.MinObstacleGap) + " m, " + Name);
 				HTS_CHECK_MSG(!R.bStoppedForObstacle, std::string("stopped for the SUV that waits for it: ") + Name);
 				CheckClean(R);
 			}

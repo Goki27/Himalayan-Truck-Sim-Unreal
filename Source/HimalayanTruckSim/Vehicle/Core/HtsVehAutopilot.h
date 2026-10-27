@@ -406,13 +406,19 @@ namespace HtsVeh
 					const double HL = std::hypot(Hx, Hy);
 					if (HL < 1e-6) { Hx = Fx; Hy = Fy; } else { Hx /= HL; Hy /= HL; }
 					C = V2{ Pf.X - Hx * (A.FrontAxleM - Mid), Pf.Y - Hy * (A.FrontAxleM - Mid) };
-					// the path starts from where the truck is: straight on along its own heading at first (the wheels take time to turn), joining the path on the line over 10 m. The take-5
-					// film: 0.9 m off its line at a switchback's exit and yawed 20 deg more, the truck's body swept a standing SUV that a path on the line passed 2 m clear
+					// the path starts from where the truck is: on the arc its wheels steer now (the rear axle on a circle of Wheelbase / tan(steer), the wheels take time to turn), joining the
+					// path on the line over 10 m. The take-5 film: 0.9 m off its line at a switchback's exit and yawed 20 deg more, the truck's body swept a standing SUV that a path on the line
+					// passed 2 m clear. Take 6: drawn straight on, a nose yawed across the centre line in the switchback ran into the waiting SUV, where the real path curves away from it
 					const double W = std::max(0.0, 1.0 - D / 10.0);
 					if (W > 0.0)
 					{
-						C = V2{ W * (X + Fx * (Mid + D)) + (1.0 - W) * C.X, W * (Y + Fy * (Mid + D)) + (1.0 - W) * C.Y };
-						Hx = W * Fx + (1.0 - W) * Hx; Hy = W * Fy + (1.0 - W) * Hy;
+						const double K = std::tan(Clamp(Steer, -1.0, 1.0) * A.MaxSteerRad) / std::max(A.Wheelbase, 0.5);      // + = to the right
+						const double Th = Clamp(K * D, -0.5 * Pi, 0.5 * Pi), Back = A.Wheelbase - A.FrontAxleM;               // the origin's lead on the rear axle
+						const double Along = std::fabs(K) > 1e-6 ? std::sin(Th) / K : D, Across = std::fabs(K) > 1e-6 ? (1.0 - std::cos(Th)) / K : 0.0;
+						const double Ax = std::cos(Th) * Fx - std::sin(Th) * Fy, Ay = std::sin(Th) * Fx + std::cos(Th) * Fy;  // the heading after the arc (the right of (x, y) is (-y, x))
+						const double Rx = X - Fx * Back + Fx * Along - Fy * Across, Ry = Y - Fy * Back + Fy * Along + Fx * Across;
+						C = V2{ W * (Rx + Ax * (Back + Mid)) + (1.0 - W) * C.X, W * (Ry + Ay * (Back + Mid)) + (1.0 - W) * C.Y };
+						Hx = W * Ax + (1.0 - W) * Hx; Hy = W * Ay + (1.0 - W) * Hy;
 						const double Hn = std::max(std::hypot(Hx, Hy), 1e-9);
 						Hx /= Hn; Hy /= Hn;
 					}

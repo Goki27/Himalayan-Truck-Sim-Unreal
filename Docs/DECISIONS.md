@@ -21,6 +21,7 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   - The swept path starts straight on along the truck's own heading and joins the line over 10 m.
   - Other vehicles move along the truck's path up to 4 s, sideways 1 s at most. Traffic keeps its lane; a crossing car is still seen.
 - **Cost:** at a splice on the hero descent the nose reaches 0.53 m over the centre line (band 0.6). The capped move is the price of narrow roads.
+- **Take 6 (on 1ee72088b):** a nose yawed across the centre line in the switchback, drawn straight on, ran the swept path into the waiting SUV. The truck held at road 1004 s 15, although the real path curved away (about a metre of air). The first 10 m of the path now follow the arc the wheels steer: no stop, 0.96 m clear.
 
 **D-AUD4 The engine body of the player's trucks is made of recorded firings (pitch-synchronous grains of a real diesel); the synthesiser keeps the layers around it** (vehicle-audio session, 2026-10-27; `Research/VEHICLE_AUDIO_REFERENCE.md` section 13)
 - Producer, after his hand test: "the audio of the truck is very bad"; the main chat: build on real recordings already in the producer's folders, keep the synthesiser for turbo, exhaust brake and valve noise, check it with numbers.
