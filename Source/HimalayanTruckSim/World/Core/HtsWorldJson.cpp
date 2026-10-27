@@ -389,4 +389,24 @@ namespace HtsWorld
 
 	JsonWriter& JsonWriter::Int(int64_t V) { Comma(); Out += std::to_string(V); return *this; }
 	JsonWriter& JsonWriter::Bool(bool B) { Comma(); Out += B ? "true" : "false"; return *this; }
+
+	JsonWriter& JsonWriter::Value(const Json& J)
+	{
+		switch (J.Type)
+		{
+		case Json::Kind::Bool: return Bool(J.bValue);
+		case Json::Kind::Number: return Num(J.Number);
+		case Json::Kind::String: return Str(J.Text);
+		case Json::Kind::Array:
+			BeginArray();
+			for (const double N : J.Numbers) Num(N);
+			for (const Json& Item : J.Items) Value(Item);
+			return EndArray();
+		case Json::Kind::Object:
+			BeginObject();
+			for (size_t I = 0; I < J.Items.size() && I < J.Keys.size(); ++I) Key(J.Keys[I]).Value(J.Items[I]);
+			return EndObject();
+		default: Comma(); Out += "null"; return *this;
+		}
+	}
 }

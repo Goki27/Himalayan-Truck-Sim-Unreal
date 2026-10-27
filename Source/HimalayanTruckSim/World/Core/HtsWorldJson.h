@@ -57,6 +57,8 @@ namespace HtsWorld
 		JsonWriter& Num(double V);
 		JsonWriter& Int(int64_t V);
 		JsonWriter& Bool(bool B);
+		/** A whole parsed value (object, array, ...) as it was read: for carrying a part of a file whose keys this code does not know. */
+		JsonWriter& Value(const Json& J);
 		const std::string& Output() const { return Out; }
 
 	private:

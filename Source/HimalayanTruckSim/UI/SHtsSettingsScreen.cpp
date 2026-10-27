@@ -746,7 +746,11 @@ void SHtsSettings::ResetPage()
 	}
 	case 1: E.Audio = HtsUi::AudioSettings(); Sub->SettingsEdited(EHtsUiSettingsPart::Audio); break;
 	case 2:
-		E.Controls = HtsUi::ControlSettings();
+		{
+			const HtsWorld::Json Devices = E.Controls.Devices;   // the calibration of the wheel and pedals has its own reset per device
+			E.Controls = HtsUi::ControlSettings();
+			E.Controls.Devices = Devices;
+		}
 		Sub->GetBindings().ResetAll();
 		Sub->BindingsEdited();
 		Sub->SettingsEdited(EHtsUiSettingsPart::Controls);

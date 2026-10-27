@@ -220,3 +220,26 @@ HTS_TEST(Json_BigNumberFile)
 	HTS_CHECK_EQ(Last.Find("pts")->Size(), size_t(50));
 	HTS_CHECK_NEAR(Last.Find("pts")->At(49).NumberAt(1), -49 * 1.25, 1e-5);
 }
+
+HTS_TEST(Json_WriterValueWritesAParsedDocumentBackUnchanged)
+{
+	// the settings file carries an object of another system (controls.devices) without knowing its keys
+	const std::string Doc = R"({"a":1,"b":[1,2.5,-3],"c":{"d":"x\ny","e":[true,null,{"f":[]},[1,"two"]],"g":{}},"h":"caf\u00e9","i":[],"j":1e-7})";
+	const Json J = MustParse(Doc);
+	JsonWriter W;
+	W.Value(J);
+	const Json Back = MustParse(W.Output());
+	JsonWriter W2;
+	W2.Value(Back);
+	HTS_CHECK_EQ(W.Output(), W2.Output());                                         // writing is stable: what comes back is what went in
+	HTS_CHECK_EQ(Back.Find("c")->Find("d")->Text, std::string("x\ny"));
+	HTS_CHECK_EQ(Back.Find("b")->Size(), size_t(3));
+	HTS_CHECK(Back.Find("c")->Find("e")->At(3).Size() == 2);
+	HTS_CHECK(Back.Find("i")->IsArray() && Back.Find("i")->Size() == 0);
+	JsonWriter In;                                                                  // inside an object, after a key, among array items: the commas are right
+	In.BeginObject().Key("x").Value(J).Key("y").BeginArray().Value(J).Value(Json()).EndArray().EndObject();
+	HTS_CHECK(MustParse(In.Output()).Find("y")->Size() == 2);
+	JsonWriter Null;
+	Null.Value(Json());
+	HTS_CHECK_EQ(Null.Output(), std::string("null"));
+}
