@@ -339,3 +339,115 @@ Source: `D:\HimalayanTruckSim\Assets\_MAIN_DoNotDelete\HimalayanTruckSim\` (froz
 - Sampled: all of the engine, the start, the stop, the air, the horn, the beeper (as in Unity). Synthesised: the road roar, wind, turbo whistle and exhaust brake (as in Unity, the same code), and what 14.3 lists.
 - Not the same as Unity: the 3D roll-off (Unity's 0.7 spatial blend from 8 m against our distance gain per camera view), the cab's muffling (Unity had none), the surface sounds off the tarmac (synthesised, not Unity's RVP loops), the horn (one 2.6 s blast per press: the pawn reports a press, not a hold).
 - Not heard by anyone yet. The producer's ear in the editor decides between unity, grains and synth (`hts.audio.style`).
+
+## 15. The event cues over the engine bed (2026-10-28)
+
+The producer, after Play: "the gear change sound was very minimal, not audible". The main chat's order: the shift thump, the clutch pedal, the grind, the stall, the starter, the air-brake release and the horn must read 6-10 dB over the engine bed at the moment they play, in the cab and outside; the shift ducks the engine about 3 dB for 0.3 s; one CUE log line per sound; an ETS2 comparison and the gaps built.
+
+### 15.1 Why it was not heard
+
+- In the Unity mix (the default, section 14) a gear change played only Unity's air puff (0.35 x 0.9, a quiet hiss), and only on a direct change between two forward gears: a manual shift through neutral (2 -> N -> 3) played nothing at all. The glue's click sample was silent in the Unity mix.
+- The starter loop played about 7 dB under the idle that followed (section 14.4: starter -25 dB, idle -18 dB).
+- Nothing knew the sim's new Pure-real events (StallCount, GrindCount, the clutch pedal: physics commit 9b94fb1b1); the pawn's Fault() played the old grind sample at a fixed volume.
+
+### 15.2 ETS2's truck sound set (SCS modding wiki, sound events since 1.39) against ours
+
+| ETS2 event | Ours (Unity style, default) | State |
+|---|---|---|
+| engine, exhaust (rpm, load, brake parameters) | Unity's 4-layer crossfade by rpm and load, cab low-pass | had |
+| turbo | Unity's procedural whistle | had |
+| start_bad (a failed start) | the starter cue runs while the key is held; no failure take | gap (needs the ignition's "did not catch" from the pawn) |
+| air_gear_noise | the air puff cue (+5 dB, with the clunk) | had, now levelled |
+| retarder | the synthesiser's whine: silent in the Unity mix | gap |
+| gear_grind, gear_wrong | the clash cue (GrindCount + Fault, once) | built |
+| (no separate gear-engage event in the documented list) | the gear clunk cue + 3 dB engine duck | built |
+| air_brake | the release cue: service brakes let go, the parking valve both ways | built (the parking valve was silent in the Unity mix) |
+| air_cutoff | the dryer purge: the release cue -2 dB | built (was silent in the Unity mix) |
+| reverse | Unity's beeper | had |
+| lift_axle, hook_attach / detach, trailer_cables | none | gap: no gameplay yet |
+| blinker_on / off | the synthesiser's relay tick / tock | had (not levelled) |
+| stick_* (stalks and switches), window_*, weigh_* | none | gap: no events or gameplay |
+| air_warning (low-air buzzer) | none | gap |
+| wipers_up / down | none | gap: wipers are a reserved key, no gameplay |
+| horn, air_horn | the air horn cue | had, now levelled |
+| aero_noise, rain_noise | Unity's wind; the synthesiser's rain on the cab | had |
+| tyre / road noise | Unity's road roar; the synthesiser's surfaces off the tarmac | had (the roads have no physical materials: asphalt everywhere) |
+| (exhaust brake) | Unity's jake bark | had |
+| (none in ETS2) | the clutch pedal (floor stop, top stop), the stall shudder | built |
+
+### 15.3 The design
+
+- `Vehicle/Core/HtsAudCue.*`. `CueBank`: every cue's sound at the voice's rate, built once off the audio thread (the synth component builds it in Configure / Init), each with an outside version and a driver's-seat version (the cab's 2.5 kHz two-pole low-pass for the air and the horn), its momentary loudness and its peak. `CueBus` (inside `VehicleSynth`, audio thread, no allocation): the bed's BS.1770 K-weighted mean square (0.3 s running mean; the coefficients from the standard's analogue prototype at any rate); a cue starts at `target dB + trim` over max(bed, the idle floor) and keeps that gain; 6 voices.
+- Targets: shift 8, clutch down 7, clutch up 7, grind 8.5, stall 8, release 8 (parking fill 6.5, dryer purge 6), horn 9, starter 7 over the idle floor, air puff 5 (it goes with the clunk). The idle floor (`CueIdleBedMsOutside` at distance gain 1, `CueIdleBedMsCab`) is the Unity idle's measured bed: a cue at a dead truck, or the cranking starter, is set against the idle the driver knows.
+- The duck: a shift ducks the engine (the synthesiser's engine gain and the Unity layers) 3 dB: down in 10 ms, held 0.3 s, up in 50 ms.
+- Make room (as in an HDR mix): a cue never peaks over 0.85 alone; when its peak would not fit over the bed's peak under the 0.9 limiter, the whole bed dips (6 dB at most) while it plays. Without it, a clunk over a full-load bed lost 3-5 dB to the limiter.
+- The mechanical cues are synthesised (deterministic):
+  - the clunk: a selector clack, then 95 / 190 / 610 / 1450 Hz rings and a 700 Hz rattle;
+  - the pedal on its floor stop (70 / 140 Hz and a click) and on its top stop (120 / 330 Hz, brighter);
+  - the clash: impulses at about 260 a second through 1.7 / 3.1 / 4.6 kHz rings, with a 19 Hz roughness, 0.42 s;
+  - the stall: four last firings at a falling rate at 46 / 92 Hz, then a driveline clank.
+  
+  Each is made dense with a soft saturation (tanh, drive 3; the stall 2). This brings its peak-to-loudness ratio down from 16-18 dB to 10-12, which lets it read at 6-10 dB under the limiter. The air, the horn and the starter are the Unity recordings (section 14).
+- The logic:
+  - A gear going in is a shift: a direct change, a change through neutral from the last gear, or a gear engaged from neutral at a standstill.
+  - StallCount and GrindCount steps are cues. A falling count is a new sim and is taken as it is; the first frame's counts play nothing.
+  - The pawn's Fault() and a GrindCount step within 0.1 s are one clash.
+  - The pedal fires at 0.92 (re-armed under 0.8) and at 0.05 (re-armed over 0.2).
+  - Unity's puff, release and horn counters and its starter gain become cues. The recorded cues play only in the Unity style; the other styles keep the glue's sample voices.
+- The glue:
+  - the clutch pedal comes from `AHtsTruckPawn::GetClutchPedal()` (Pure real; 0 otherwise), plus the sim's counts;
+  - `Fault()` calls `Logic->Grind()`, and a shift no longer plays the click sample;
+  - one log line per cue (not in Shipping): `CUE <name> t=<s> level=<+dB> dB over the bed (bed <dB> dB, cab|outside)`, and the starter as `CUE starter ... over the idle floor`.
+
+### 15.4 Numbers (Tests/VehicleCore/Test_AudCue.cpp, 10 tests)
+
+- **How measured:** each cue alone (the render with it minus the same deterministic render without it), by its largest 400 ms momentary loudness against the bed's.
+- **Results, dB over the bed:**
+
+  | Cue | Where | dB over the bed |
+  |---|---|---|
+  | every cue | idle, outside and in the cab | +7.2 to +9.2 |
+  | shift | off the throttle at 1500 and 1900 rpm | +7.3 to +8.1 |
+  | pedal | off the throttle at 1500 and 1900 rpm | +6.5 to +7.1 |
+  | clash | off the throttle at 1500 and 1900 rpm | +7.5 to +8.7 |
+  | clutch up | in a launch (1100 rpm, load 0.5), outside / cab | +7.4 / +7.3 |
+  | stall | lugging at full load, outside / cab | +7.8 / +8.0 |
+  | release and horn | full load | +7.2 to +9.1 |
+  | mechanical cues, worst case | over a full-load bed, outside | +7.1 to +8.2 |
+
+  Peaks never go over the limiter's 0.9.
+- **Starter:** +6.4 dB over the idle (it was -7).
+- **Duck:** -3.00 dB at 0.05 s and 0.25 s, 0.00 dB at 0.45 s; no step over 0.002.
+- **Journey timeline** (the keys of `claude_temp/out/journey_args.json`): every cue fires once at its second (15.5), five shifts, no doubles; the cranking is 5.5 dB over the settled idle in the cab.
+- **Break attempts, all passed:**
+  - every cue every frame for 2 s with NaN or 1e30 trims and a NaN starter: output finite, peak 0.9;
+  - voices capped at 6;
+  - a silent bed and a NaN bed;
+  - banks at 8, 22.05 and 192 kHz;
+  - no recordings: the mechanical cues stay, the recorded ones are silent;
+  - a light traffic voice (no bank).
+- **Address sanitizer:** clean.
+- **Cost:** the bus takes about 0.8 ms per second of audio.
+- **Listening files:** `claude_temp/out/aud_ab/cue_levels.wav` (every cue at its moments, outside) and `journey_cues.wav` (the journey's 44 s in the cab).
+
+### 15.5 Listening checklist: the journey test (`claude_temp/scripts/player_journey.sh`, Pure real gearbox)
+
+1. 1.2 s, outside: the clutch pedal hits the floor: a soft rubber thud with a click.
+2. 1.5 s: the starter cranks, a loud whirring grind (about 6 dB over the idle that follows), until the engine catches about a second later and settles to idle.
+3. 5.5 s: the parking brake comes off: an air "psssht", clearly over the idle.
+4. 6.0 s: first gear goes in: a lever clack and a heavy gearbox clunk; the engine dips for a moment.
+5. 7.0 s: the cockpit view: the engine, the air and the horn sound muffled through the cab; the clunks and the pedal are just as clear.
+6. 9.3 s: the clutch comes up: the pedal knocks on its top stop as the truck pulls away.
+7. 16.2 s, 22.2 s, 28.2 s: three upshifts. Each one: the pedal thud (16.18 s), the clunk with a short air puff and the engine dip (16.2 s), the pedal knock (17.1 s).
+8. 30.0 s: the air horn, loud over the engine (about 9 dB), muffled by the cab.
+9. 34.2 s: the downshift, the same clunk; 38.5-42 s the brakes; 42.0 s the release "psssht" when they let go.
+10. Never: a click or crackle at a cue's start or end, the engine pumping or cutting out, or a cue so loud it hurts. Off the script: a shift without the clutch is a harsh metallic clash; a stall is four heavy shudders and a clank.
+
+### 15.6 Honest
+
+- **Not heard by anyone:** the producer's ear decides two things:
+  - the timbre of the synthesised clunk, pedal, clash and stall (judgement shapes, not recordings);
+  - whether 6-10 dB of momentary loudness reads as "clearly audible". BS.1770's 400 ms window is the conservative measure: a 0.1 s knock at +8 dB momentary sounds louder to the ear than a sustained sound at +8.
+- **What the bed covers:** only the synthesiser's own mix. The traffic, the menu, the world cues and the UE mixer are not in it.
+- **Gaps from 15.2 not built:** start_bad, the retarder in the Unity mix, the stalks and switches, the low-air buzzer, wipers, windows, lift axle, coupling.
+- **No over-rev or clutch-slip sound** beyond the engine following the rpm. A slipping truck clutch is nearly silent; the smell and the smoke are the smoke session's.

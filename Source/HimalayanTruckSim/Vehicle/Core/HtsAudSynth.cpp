@@ -76,9 +76,12 @@ namespace HtsAud
 		Lp = V2; Bp = V1; Hp = X - K * V1 - V2;
 	}
 
-	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight, std::shared_ptr<const GrainSet> Grains, std::shared_ptr<const UnityRecordings> Unity)
+	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight, std::shared_ptr<const GrainSet> Grains, std::shared_ptr<const UnityRecordings> Unity,
+		std::shared_ptr<const CueBank> Cues)
 		: P(Sanitise(Profile)), GrainSrc(bInLight ? nullptr : std::move(Grains)), Grain(GrainSrc, SynSafeRate(InSampleRate), P.Seed ^ 0x6A09E667u),
-		  UnitySrc(bInLight ? nullptr : std::move(Unity)), UVoice(UnitySrc, SynSafeRate(InSampleRate), P.Seed ^ 0x3C6EF372u), UNoise(SynSafeRate(InSampleRate), P.Cylinders), Fs(SynSafeRate(InSampleRate)), bLight(bInLight)
+		  UnitySrc(bInLight ? nullptr : std::move(Unity)), UVoice(UnitySrc, SynSafeRate(InSampleRate), P.Seed ^ 0x3C6EF372u), UNoise(SynSafeRate(InSampleRate), P.Cylinders),
+		  CueSrc(bInLight ? nullptr : (Cues ? std::move(Cues) : MakeCueBank(SynSafeRate(InSampleRate), UnitySrc))), Cue(CueSrc, SynSafeRate(InSampleRate)),
+		  Fs(SynSafeRate(InSampleRate)), bLight(bInLight)
 	{
 		RngState = P.Seed ? P.Seed : 0x1234567u;
 		for (float& L : CylLag) L = 0.08f * Rand01();
@@ -178,14 +181,24 @@ namespace HtsAud
 		// the Unity project's mix (HtsAudUnity.h): its recordings and procedural layers replace the synthesiser's engine, turbo, whines, starter, air, body, asphalt roar and wind; the
 		// surfaces off the tarmac, the skid, the bumps, the weather and the relay stay
 		const bool bUnity = !bLight && T.Unity.bOn && UVoice.Usable();
-		if (bUnity) { UVoice.Begin(T.Unity, N); UNoise.Begin(T.Unity, T.Rpm); }
+		if (bUnity)
+		{
+			// the starter, the puff, the release and the horn are the cue bus's (set over the engine bed): the voice keeps the engine layers, the catch, the stop and the beeper
+			UnityParams Uq = T.Unity;
+			if (CueSrc && CueSrc->Starter[0].Usable()) Uq.StarterGain = 0.f;
+			Uq.PuffCount = Uq.ReleaseCount = Uq.HornCount = 0;
+			UVoice.Begin(Uq, N);
+			UNoise.Begin(T.Unity, T.Rpm);
+		}
+		Cue.Begin(T.Cues, N, T.Interior, T.DistanceGain);
 		const float Own = bUnity ? 0.f : 1.f;
 		float BlockPeak = 0.f;
 
 		for (int I = 0; I < N; ++I)
 		{
 			RpmCur += RpmInc;
-			const float Gain = RGain.Next(), Fuel = RFuel.Next(), Fire = RFire.Next(), Rough = RRough.Next(), Eb = RBrake.Next(), Boost = RBoost.Next();
+			const float Duck = Cue.Duck();          // a shift ducks the engine 3 dB for 0.3 s: the clunk reads
+			const float Gain = RGain.Next() * Duck, Fuel = RFuel.Next(), Fire = RFire.Next(), Rough = RRough.Next(), Eb = RBrake.Next(), Boost = RBoost.Next();
 			const float WhineG = RWhineG.Next(), TransG = RTransG.Next(), RetG = RRetG.Next(), StartG = RStartG.Next();
 			float Ty[static_cast<int>(TyreSound::Count)];
 			for (int K = 0; K < static_cast<int>(TyreSound::Count); ++K) Ty[K] = RTyre[K].Next();
@@ -323,7 +336,7 @@ namespace HtsAud
 
 			Turbo *= Own; Whine *= Own; Ret *= Own; Start *= Own; Hiss *= Own;
 			float UEng = 0.f, UFx = 0.f, UNz = 0.f;
-			if (bUnity) { UVoice.Next(UEng, UFx); UNz = UNoise.Next(); UEng *= SynUnityLevel; UFx *= SynUnityLevel; UNz *= SynUnityLevel; }
+			if (bUnity) { UVoice.Next(UEng, UFx); UNz = UNoise.Next(); UEng *= SynUnityLevel * Duck; UFx *= SynUnityLevel; UNz *= SynUnityLevel; }
 			float L, R;
 			if (bLight)
 			{
@@ -422,7 +435,10 @@ namespace HtsAud
 				RelayEnv *= RelayDecay;
 				L += C; R += C;
 			}
-			L *= Master * SynOutputGain; R *= Master * SynOutputGain;
+			// the event cues: measured against this bed (before the player's volume), added over it
+			L *= SynOutputGain; R *= SynOutputGain;
+			const float Cu = Cue.Next(L, R), Rm = Cue.Room();
+			L = (L * Rm + Cu) * Master; R = (R * Rm + Cu) * Master;
 
 			// a peak limiter (instant attack, 150 ms release): nothing ever leaves above 0.9
 			const float A = std::max(std::fabs(L), std::fabs(R));
@@ -432,7 +448,7 @@ namespace HtsAud
 			if (!std::isfinite(L) || !std::isfinite(R))
 			{
 				// a filter blew up (it must not; a foreign number got through): silence and a clean restart
-				*this = VehicleSynth(P, Fs, bLight, GrainSrc, UnitySrc);
+				*this = VehicleSynth(P, Fs, bLight, GrainSrc, UnitySrc, CueSrc);
 				L = R = 0.f;
 			}
 			Out[2 * I] = std::clamp(L, -1.f, 1.f);

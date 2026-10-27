@@ -173,7 +173,7 @@ namespace HtsAud
 		if (bFirst)
 		{
 			bFirst = false;
-			PrevGear = Gear; bPrevParking = In.bParkingBrake; bAirArmed = Air < AirMax - 0.3; PrevBrake = Brake; PrevThrottle = Throttle;
+			PrevGear = Gear; LastGear = Gear; bPrevParking = In.bParkingBrake; bAirArmed = Air < AirMax - 0.3; PrevBrake = Brake; PrevThrottle = Throttle;
 			bPrevStarter = In.bStarter; bPrevIgnition = In.bIgnition;
 			bRunning = In.bIgnition && Rpm >= P.CatchRpm;
 			RpmS = Rpm;
@@ -242,16 +242,43 @@ namespace HtsAud
 		PrevThrottle = Throttle;
 
 		// ---------------------------------------------------------------- the gearbox
-		if (Gear != PrevGear && bRunning && PrevGear != 0 && Gear != 0 && SinceShift >= 0.12)
+		// a gear going in clunks: a direct change, a manual shift through neutral (it comes from the last gear that was in), a gear engaged from neutral at a standstill
+		if (Gear != PrevGear && Gear != 0 && SinceShift >= 0.12)
 		{
 			O.Events.Shift = true;
-			ShiftFromF = PrevGear; ShiftToF = Gear;
+			ShiftFromF = LastGear != Gear ? LastGear : 0; ShiftToF = Gear;
 			const bool bManual = !In.bAutoBox;
 			O.Events.Clunk = (bManual ? 0.6 : 0.25) * (0.85 + 0.15 * Rand01()) * (0.7 + 0.3 * AlRise(0.0, 8.0, Speed));
 			O.Events.ClunkPitch = 0.9 + 0.2 * Rand01();
 			SinceShift = 0.0;
 		}
 		PrevGear = Gear;
+		if (Gear != 0) LastGear = Gear;
+
+		// ---------------------------------------------------------------- the event cues (HtsAudCue.h): every event of the sim once, set over the engine bed by the synthesiser
+		{
+			CueParams& Cq = O.Synth.Cues;
+			const double Pedal = AlCl01(AlFin(In.ClutchPedal, 0.0));
+			SinceGrind += Dt;
+			if (bCueFirst)
+			{
+				// the counters and the pedal as they are on the first frame: nothing plays for what happened before
+				bCueFirst = false;
+				PrevStall = In.StallCount; PrevGrind = In.GrindCount;
+				bClutchDownArmed = Pedal < 0.8; bClutchUpArmed = Pedal > 0.2;
+			}
+			if (O.Events.Shift) ++Cq.Count[static_cast<int>(CueKind::Shift)];
+			if (In.StallCount > PrevStall) ++Cq.Count[static_cast<int>(CueKind::Stall)];
+			PrevStall = In.StallCount;                   // a falling count is a new sim: taken as it is
+			const bool bClash = In.GrindCount > PrevGrind || bGrindPending;
+			PrevGrind = In.GrindCount; bGrindPending = false;
+			if (bClash && SinceGrind >= 0.1) { ++Cq.Count[static_cast<int>(CueKind::Grind)]; SinceGrind = 0.0; }      // the pawn's Fault and the sim's count of one clash
+			// the pedal on its floor stop and back on its top stop (hysteresis: a trembling foot does not repeat them)
+			if (Pedal >= 0.92 && bClutchDownArmed) { ++Cq.Count[static_cast<int>(CueKind::ClutchDown)]; bClutchDownArmed = false; }
+			if (Pedal < 0.8) bClutchDownArmed = true;
+			if (Pedal <= 0.05 && bClutchUpArmed) { ++Cq.Count[static_cast<int>(CueKind::ClutchUp)]; bClutchUpArmed = false; }
+			if (Pedal > 0.2) bClutchUpArmed = true;
+		}
 		// the whine of the loaded gear pair: teeth x the countershaft (at engine speed through the constant mesh); the direct gear loads no pair; reverse's straight-cut idler whines most
 		const int Direct = P.DirectGear > 0 ? P.DirectGear : P.TopGear;
 		const double WhineT = !bRunning || Gear == 0 || Speed < 0.3 ? 0.0 : (Gear < 0 ? 0.6 : (Gear == Direct ? 0.04 : 0.15 + 0.3 * FuelS + 0.15 * EngBrakeS));
@@ -284,6 +311,9 @@ namespace HtsAud
 			// pulling the valve dumps the spring chambers (a long hiss), pushing it fills them (a short one)
 			if (In.bParkingBrake) { O.Events.ParkingOn = true; ++O.Synth.AirHissCount; O.Synth.AirHissGain = 0.7f; O.Synth.AirHissSeconds = 1.2f; }
 			else { O.Events.ParkingOff = true; ++O.Synth.AirHissCount; O.Synth.AirHissGain = 0.35f; O.Synth.AirHissSeconds = 0.4f; }
+			// the release cue (the Unity recording) too: the spring chambers' dump is the loud one, the fill a little softer
+			++O.Synth.Cues.Count[static_cast<int>(CueKind::Release)];
+			O.Synth.Cues.TrimDb[static_cast<int>(CueKind::Release)] = In.bParkingBrake ? 0.f : -1.5f;
 		}
 		bPrevParking = In.bParkingBrake;
 		if (Air < AirMax - 0.3) bAirArmed = true;            // the compressor cut in again
@@ -293,6 +323,9 @@ namespace HtsAud
 			O.Events.CompressorUnload = true;
 			++O.Synth.AirHissCount; O.Synth.AirHissGain = 0.6f; O.Synth.AirHissSeconds = 1.0f;
 			bAirArmed = false;
+			// ETS2's air_cutoff: the release cue 2 dB softer (the synthesiser's own hiss is silent in the Unity mix)
+			++O.Synth.Cues.Count[static_cast<int>(CueKind::Release)];
+			O.Synth.Cues.TrimDb[static_cast<int>(CueKind::Release)] = -2.f;
 		}
 
 		// ---------------------------------------------------------------- tyres
@@ -465,6 +498,19 @@ namespace HtsAud
 			U.bBrakeReleased = bLetGo; U.bHorn = bHornPending; bHornPending = false;
 			O.Synth.Unity = UnityMix.Update(U);
 			O.Synth.Unity.bOn = bUnityStyle;
+			// its starter, puff, release and horn are cues (the bus sets them over the bed); Unity's own gains only shape them
+			const UnityParams& Uo = O.Synth.Unity;
+			CueParams& Cq = O.Synth.Cues;
+			if (Uo.PuffCount != PrevUPuff)
+			{
+				++Cq.Count[static_cast<int>(CueKind::Puff)];
+				Cq.TrimDb[static_cast<int>(CueKind::Puff)] = 20.f * std::log10(std::max(Uo.PuffGain, 1e-3f) / (0.35f * UnitySfx));      // the shift's puff 0 dB, the turbo dump's softer
+			}
+			if (Uo.ReleaseCount != PrevURelease) { ++Cq.Count[static_cast<int>(CueKind::Release)]; Cq.TrimDb[static_cast<int>(CueKind::Release)] = 0.f; }
+			if (Uo.HornCount != PrevUHorn) ++Cq.Count[static_cast<int>(CueKind::Horn)];
+			PrevUPuff = Uo.PuffCount; PrevURelease = Uo.ReleaseCount; PrevUHorn = Uo.HornCount;
+			Cq.Starter = AlToF(AlCl01(Uo.StarterGain / (0.8 * UnitySfx)));
+			Cq.bRecorded = bUnityStyle;
 		}
 		return O;
 	}

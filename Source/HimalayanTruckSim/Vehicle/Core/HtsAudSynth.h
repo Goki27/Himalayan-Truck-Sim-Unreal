@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "Vehicle/Core/HtsAudCue.h"
 #include "Vehicle/Core/HtsAudGrain.h"
 #include "Vehicle/Core/HtsAudUnity.h"
 #include "Vehicle/Core/HtsAudTypes.h"
@@ -35,7 +36,9 @@ namespace HtsAud
 		/** Grains: the recordings of a real diesel cut at their firings (HtsAudGrain.h); with them every running firing plays a recorded grain and the synthesised pulse is left for the
 		 *  cranking and the last of the run-down; without them (or a set that is not usable) the engine is all synthesised. Traffic voices are light and never use grains. */
 		/** Unity: the Unity project's recordings (HtsAudUnity.h); with them and SynthParams.Unity.bOn the mix is the Unity one. */
-		VehicleSynth(const EngineProfile& Profile, float SampleRate, bool bLight = false, std::shared_ptr<const GrainSet> Grains = nullptr, std::shared_ptr<const UnityRecordings> Unity = nullptr);
+		/** Cues: the event cues' sounds (HtsAudCue.h) at this rate; null builds them here (allocates: the audio thread passes a bank built earlier). A light voice has none. */
+		VehicleSynth(const EngineProfile& Profile, float SampleRate, bool bLight = false, std::shared_ptr<const GrainSet> Grains = nullptr, std::shared_ptr<const UnityRecordings> Unity = nullptr,
+			std::shared_ptr<const CueBank> Cues = nullptr);
 
 		/** Renders Frames stereo frames, interleaved L R, into Out (2 x Frames floats). Params are the targets of this block. */
 		void Render(float* Out, int Frames, const SynthParams& Params);
@@ -54,6 +57,9 @@ namespace HtsAud
 		bool HasUnity() const { return UVoice.Usable(); }
 		/** The largest resampling of a grain so far, |ratio - 1| (never above GrainEngine::MaxPitchDev). */
 		double GrainPitchDev() const { return Grain.PitchDevSeen(); }
+		/** The engine bed the cues are set against (K-weighted mean square, before the master volume) and the level of the last cue started, dB over it (the CUE log). */
+		double CueBedMs() const { return Cue.BedMs(); }
+		float CueLastDb() const { return Cue.LastLevelDb(); }
 
 	private:
 		static constexpr int Block = 32;
@@ -68,6 +74,8 @@ namespace HtsAud
 		std::shared_ptr<const UnityRecordings> UnitySrc;
 		UnityVoice UVoice;
 		UnityNoise UNoise;
+		std::shared_ptr<const CueBank> CueSrc;
+		CueBus Cue;
 		float Fs = 48000.f;
 		bool bLight = false;
 		uint32_t RngState = 1u;

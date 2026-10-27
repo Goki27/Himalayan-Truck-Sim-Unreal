@@ -29,6 +29,8 @@ public:
 	/** CPU time of the synthesiser per second of audio (ms, moving average): the audio thread's cost of this voice. */
 	float RenderMsPerSecond() const { return RenderMsPerSec.load(std::memory_order_relaxed); }
 	float LastPeak() const { return Peak.load(std::memory_order_relaxed); }
+	/** The engine bed the event cues are set against, dB (K-weighted mean square; the CUE log). */
+	float CueBedDb() const { return BedDb.load(std::memory_order_relaxed); }
 
 protected:
 	virtual bool Init(int32& SampleRate) override;
@@ -41,10 +43,12 @@ private:
 	bool bPendingLight = false;                    // under Lock
 	std::shared_ptr<const HtsAud::GrainSet> PendingGrains;   // under Lock
 	std::shared_ptr<const HtsAud::UnityRecordings> PendingUnity;   // under Lock
+	std::shared_ptr<const HtsAud::CueBank> PendingCues;           // under Lock: built on the game thread, so the audio thread's rebuild allocates nothing
 	uint32 ProfileSerial = 0;                      // under Lock: a new profile to rebuild with
 	uint32 BuiltSerial = 0;                        // audio thread
 	TUniquePtr<HtsAud::VehicleSynth> Synth;        // made in Init (game thread, before any render), then only the audio thread touches it
 	float Rate = 48000.f;
 	std::atomic<float> RenderMsPerSec{ 0.f };
 	std::atomic<float> Peak{ 0.f };
+	std::atomic<float> BedDb{ -200.f };
 };

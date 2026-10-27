@@ -183,6 +183,8 @@ public:
 	HtsVeh::Ignition::Hint GetIgnitionHint() const { return IgnitionHint; }
 	float GetStopProgress() const { return StopProgressShown; }
 	bool IsClutchDown() const { return bClutchDown; }
+	/** The clutch pedal 0 up .. 1 on the floor as the sim gets it (Pure real; 0 in the other modes): the pedal's sounds. */
+	float GetClutchPedal() const { return Input.Clutch; }
 	float GetGrindMessageSeconds() const { return GrindMessageT; }
 	float GetGearboxToastSeconds() const { return GearboxToastT; }
 	bool IsParkingBrakeOn() const { return Input.bParkingBrake; }

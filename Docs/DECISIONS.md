@@ -65,6 +65,20 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   - the chase camera sits 16 m back and 3 m up against Unity's 12.6 m and 4.6 m;
   - CreateVehicleAssets must run with Force true to make DA_/DS_heavy_tahr.
 
+**D-AUD6 Event cues are set against the engine bed they play over, not at fixed volumes** (vehicle-audio session, 2026-10-28; `Research/VEHICLE_AUDIO_REFERENCE.md` section 15)
+- **Why:** the producer said "the gear change sound was very minimal, not audible". The main chat set the bar: the shift, the clutch, the grind, the stall, the starter, the air-brake release and the horn read 6-10 dB over the engine bed at the moment they play, and a shift ducks the engine 3 dB for 0.3 s.
+- **Options:**
+  - (a) raise each sample's fixed volume: right at one load, wrong at the next (the bed moves about 7 dB between idle and full load, and about 3 dB between the cab and outside);
+  - (b) a mixer snapshot or sidechain in UE's audio engine: offline tests cannot measure it, and the Unity mix plays inside our synth voice, outside UE's sources;
+  - (c) a cue bus inside the synthesiser that measures its own bed (BS.1770 K-weighting) and starts each cue at its target over it.
+- **Chosen:** (c) `Vehicle/Core/HtsAudCue.*`.
+  - The mechanical cues (the clunk, the pedal, the clash, the stall) are synthesised and made dense.
+  - The air, the horn and the starter are the Unity recordings.
+  - A loud cue makes room: the bed dips at most 6 dB under the limiter.
+  - One CUE log line per sound.
+  - Measured by the test: every cue +6.5 to +9.2 dB over its bed, idle to full load, cab and outside; the starter went from -7 dB to +6.4 dB over the idle.
+- **Risks:** the synthesised timbres and the loudness criterion (400 ms momentary) wait for the producer's ear. The ETS2 gaps not built are listed in section 15.6.
+
 **D-AUD5 The player's truck sounds as it did in the Unity project: its mix ported number for number, its recordings, the default; the synthesiser and the recorded firings stay behind a switch** (vehicle-audio session, 2026-10-27; `Research/VEHICLE_AUDIO_REFERENCE.md` section 14)
 - Producer, after hearing the UE game: "the audios are too bad: the starting of the truck, everything; earlier when we built in Unity the audios were good". The main chat: the Unity sound is the bar.
 - Found: every recording Unity played is already in the UE project byte for byte, except the two start / stop takes of the medium truck's pack; what differed was the mix. UE played the synthesiser's engine with the loops at 0.35 and the "mid" loop pitched as a 660 rpm take (Unity used it as its 1800 rpm "load high" layer), started with a different recording from the producer's drop instead of Unity's starter loop and the start take from its catch point, and blew a different horn.

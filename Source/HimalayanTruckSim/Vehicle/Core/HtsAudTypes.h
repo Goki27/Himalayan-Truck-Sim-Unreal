@@ -93,6 +93,8 @@ namespace HtsAud
 		double AirBar = 8.0;
 		double AirMaxBar = 8.0;           // the governor of the compressor cuts out here
 		double ClutchSlipRpm = 0.0;
+		double ClutchPedal = 0.0;         // the driver's clutch pedal 0 up .. 1 on the floor (Pure real; 0 otherwise)
+		int32_t StallCount = 0, GrindCount = 0;   // the sim's stalls and refused shifts so far (they only grow: a change plays the stall / the clash)
 		double AccelZ = 0.0;              // body vertical acceleration, m/s^2 (gravity removed is not required: the logic high-passes it)
 		double RollRate = 0.0, PitchRate = 0.0;   // rad/s, the body's
 		double CargoFraction = 0.0;       // 0 empty .. 1 laden: an empty body rattles
@@ -143,6 +145,19 @@ namespace HtsAud
 		float Roar = 0.f, Wind = 0.f, Turbo = 0.f, TurboPitch = 1.f, Jake = 0.f;   // ProceduralTruckNoise's levels
 	};
 
+	/** The event cues (HtsAudCue.h): the sounds that must read over the engine. */
+	enum class CueKind : int { Shift = 0, ClutchDown, ClutchUp, Grind, Stall, Release, Horn, Puff, Count };
+	constexpr int CueKinds = static_cast<int>(CueKind::Count);
+
+	/** The cues as the game thread sends them: a counter that moved starts its cue. */
+	struct CueParams
+	{
+		uint32_t Count[CueKinds] = {};
+		float TrimDb[CueKinds] = {};      // on top of the cue's own level over the bed (the turbo dump's softer puff)
+		float Starter = 0.f;              // 0..1 the starter motor's loop while cranking
+		bool bRecorded = false;           // the recorded cues (starter, release, horn, puff) are this mix's: the Unity style
+	};
+
 	/** What the synthesiser renders (audio thread). Targets: the synthesiser ramps every number over its block, so a jump here is no click. Counters trigger its one-shots. */
 	struct SynthParams
 	{
@@ -178,6 +193,7 @@ namespace HtsAud
 		uint32_t ThunderCount = 0; float ThunderGain = 0.f, ThunderLowpassHz = 2000.f;
 		uint32_t ClickCount = 0; float ClickGain = 0.f; bool bClickOn = true;     // the indicator relay: a tick when the lamp comes on, a lower tock when it goes off
 		UnityParams Unity;                // the Unity mix (on when the glue has its recordings)
+		CueParams Cues;                   // the event cues over the engine bed
 	};
 
 	/** The recorded layers that the glue plays as sample voices, and their numbers. */

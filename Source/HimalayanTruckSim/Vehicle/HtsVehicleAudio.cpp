@@ -345,7 +345,34 @@ void UHtsVehicleAudio::Horn()
 
 void UHtsVehicleAudio::Fault()
 {
-	PlayOnce(GrindVoice, 0.55f, FMath::FRandRange(0.92f, 1.05f));
+	// the clash is an event cue (set over the engine bed); the sim's GrindCount of the same refusal plays it once
+	if (Logic) Logic->Grind();
+}
+
+void UHtsVehicleAudio::LogCues(const HtsAud::SynthParams& Sp)
+{
+	// CUE <name> t=<s> level=<dB over the bed> bed=<dB> view: what the main chat's Play reads for the producer (the level the bus aims at, the bed it measured on the audio thread)
+	const HtsAud::CueParams& C = Sp.Cues;
+	if (!bCueSeen) { bCueSeen = true; for (int32 K = 0; K < HtsAud::CueKinds; ++K) CueSeen[K] = C.Count[K]; }
+#if !UE_BUILD_SHIPPING
+	const double T = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const float BedDb = EngineVoice ? EngineVoice->CueBedDb() : -200.f;
+	const TCHAR* View = Sp.Interior >= 0.5f ? TEXT("cab") : TEXT("outside");
+	for (int32 K = 0; K < HtsAud::CueKinds; ++K)
+	{
+		if (C.Count[K] == CueSeen[K]) continue;
+		const HtsAud::CueKind Kind = static_cast<HtsAud::CueKind>(K);
+		const bool bRec = Kind == HtsAud::CueKind::Release || Kind == HtsAud::CueKind::Horn || Kind == HtsAud::CueKind::Puff;
+		const float Db = HtsAud::CueTargetDb(Kind) + (FMath::IsFinite(C.TrimDb[K]) ? C.TrimDb[K] : 0.f);
+		UE_LOG(LogTemp, Log, TEXT("CUE %s t=%.2f level=%+.1f dB over the bed (bed %.1f dB, %s)%s"), UTF8_TO_TCHAR(HtsAud::CueName(Kind)), T, Db, BedDb, View,
+			bRec && !C.bRecorded ? TEXT(" [sample voice: not the Unity style]") : TEXT(""));
+	}
+	const bool bCrank = C.Starter > 0.5f;
+	if (bCrank && !bStarterLogged)
+		UE_LOG(LogTemp, Log, TEXT("CUE starter t=%.2f level=%+.1f dB over the idle floor (bed %.1f dB, %s)%s"), T, 7.f, BedDb, View, C.bRecorded ? TEXT("") : TEXT(" [sample voice]"));
+	bStarterLogged = bCrank;
+#endif
+	for (int32 K = 0; K < HtsAud::CueKinds; ++K) CueSeen[K] = C.Count[K];
 }
 
 void UHtsVehicleAudio::SetPaused(bool bInPaused)
@@ -443,6 +470,8 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	In.AirMaxBar = AirMaxBar;
 	In.AirBar = O.AirBar > 0.f ? O.AirBar : AirMaxBar;          // a model without an air tank: always full
 	In.ClutchSlipRpm = O.ClutchSlipRpm;
+	In.StallCount = O.StallCount;
+	In.GrindCount = O.GrindCount;
 	In.AccelZ = O.AccelLocal.Z;
 	In.RollRate = O.AngVelLocal.X;
 	In.PitchRate = O.AngVelLocal.Y;
@@ -458,7 +487,7 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	}
 	const AHtsTruckPawn* Pawn = Cast<AHtsTruckPawn>(GetOwner());
 	In.View = Pawn ? Pawn->GetViewIndex() : (bCockpit ? 1 : 2);
-	if (Pawn) { In.Indicator = Pawn->GetSignals().Indicator; In.bHazards = Pawn->GetSignals().bHazards; }
+	if (Pawn) { In.Indicator = Pawn->GetSignals().Indicator; In.bHazards = Pawn->GetSignals().bHazards; In.ClutchPedal = Pawn->GetClutchPedal(); }
 
 	Logic->MasterVolume = 1.0;                                    // the master goes on the voices' volume
 	Logic->TurboVolume = TurboVolume;
@@ -474,6 +503,7 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 		Sp.Master = A.Synth.Master * MasterVolume * BusEngine;
 		EngineVoice->PushParams(Sp);
 	}
+	LogCues(A.Synth);
 
 	// ---------------------------------------------------------------- the recordings (the Unity mix plays its own inside the synth voice: these then stay silent)
 	const bool bUnityMix = Logic->bUnityStyle;
@@ -498,7 +528,6 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	if (!bUnityMix)
 	{
 		if (E.Stall) { if (StartVoice) StartVoice->Stop(); if (!bGrainEngine) PlayOnce(StallVoice, 0.5f); }
-		if (E.Shift) PlayOnce(ClickVoice, static_cast<float>(E.Clunk) * 0.5f, static_cast<float>(E.ClunkPitch));
 		if (E.BrakePuff) PlayOnce(PuffVoice, static_cast<float>(E.PuffGain) * 0.6f, FMath::FRandRange(0.94f, 1.06f));
 		if (E.ParkingOn) PlayOnce(ReleaseVoice, 0.6f);
 		if (E.ParkingOff) PlayOnce(ReleaseVoice, 0.3f, 1.15f);

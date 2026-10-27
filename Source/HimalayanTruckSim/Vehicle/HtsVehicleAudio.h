@@ -163,6 +163,10 @@ private:
 	float LastUpdateMs = 0.f;
 	float StatsT = 0.f;
 	float LastSampleLowpass = -1.f;
+	// the CUE log: one line per event cue the logic sends
+	uint32 CueSeen[HtsAud::CueKinds] = {};
+	bool bCueSeen = false, bStarterLogged = false;
+	void LogCues(const HtsAud::SynthParams& Sp);
 	// weather
 	float WeatherPushAge = 99.f, WeatherPullT = 0.f;
 	FDelegateHandle EnvEventHandle;

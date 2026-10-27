@@ -352,6 +352,22 @@ The producer cannot buy the Fab pack "Magic Sound Effects - Truck Engines" (nor 
 - Tests: `Test_AudUnity.cpp` (10: the maths and the state against hand-worked Unity values, the start, a tap on the key, key-off, one-shots, procedural levels, hostile frames), `Test_AudUnityMix.cpp` (7: the files and their seams, idle colour, pull, start and key-off, puff / release / horn, the fallback, cost, the A/B/C files).
 - Not checked: the producer's listening in the editor (the main chat's check).
 
+### Event cues over the engine (2026-10-28)
+- **What changed:** the producer could not hear the gear change. Now the gear clunk, the clutch pedal (Pure real), the gear clash, the stall, the starter, the air-brake release (service brakes, the parking valve, the dryer purge) and the horn each play 6-10 dB over the engine bed at the moment they happen, in the cab and outside. A shift ducks the engine 3 dB for 0.3 s. Details and numbers are in `Research/VEHICLE_AUDIO_REFERENCE.md` section 15.
+- **Log:** one line per sound, `CUE <name> t=<s> level=<+dB> dB over the bed (bed <dB> dB, cab|outside)`. The listening checklist for the journey test is section 15.5.
+- **Tests:** `Test_AudCue.cpp`, 10 tests:
+  - K-weighting;
+  - the bank;
+  - the level of every cue at its moments;
+  - the starter and the idle floor;
+  - the duck;
+  - the logic's events;
+  - first frame and new sim;
+  - break attempts;
+  - cost;
+  - the journey timeline.
+- **Not checked:** the producer's listening in the editor (the main chat's Play).
+
 ## Truck physics pass (2026-10-26 evening): the playtest's crawl, hunting and stuck fixed, the model checked against real trucks
 
 The producer: "I want the physics to be the highest level, no compromise, so our truck should feel real." The real numbers and their sources are in `Docs/Research/TRUCK_PHYSICS_REFERENCE.md` (web reading of 2026-10-26, evidence-tagged, 140+ links); every change below points to a line there. Commits c2c8465fc, b533b7302, 6f6af7af4.

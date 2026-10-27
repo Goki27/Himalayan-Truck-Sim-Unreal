@@ -37,6 +37,8 @@ namespace HtsAud
 
 		/** The horn pressed (the Unity mix plays its air horn on the next frame). */
 		void Horn() { bHornPending = true; }
+		/** A refused shift's clash (the pawn's Fault): the same clash as the sim's GrindCount step within 0.1 s plays once. */
+		void Grind() { bGrindPending = true; }
 		/** The mix is the Unity project's (HtsAudUnity.h): the glue sets it when the recordings are loaded. */
 		bool bUnityStyle = false;
 
@@ -66,6 +68,12 @@ namespace HtsAud
 		UnityState UnityMix;
 		bool bHornPending = false;
 		int ShiftFromF = 0, ShiftToF = 0;           // the gears of this frame's shift
+		int LastGear = 0;                           // the last gear that was in (a shift through neutral comes from it)
+		// the event cues (HtsAudCue.h)
+		bool bGrindPending = false, bCueFirst = true, bClutchDownArmed = true, bClutchUpArmed = false;
+		int32_t PrevStall = 0, PrevGrind = 0;
+		uint32_t PrevUPuff = 0, PrevURelease = 0, PrevUHorn = 0;
+		double SinceGrind = 99.0;
 		bool bBlinkWas = false, bLampOn = false;          // the indicator relay
 		double BlinkT = 0.0;
 		double ThunderAt[4] = { -1.0, -1.0, -1.0, -1.0 }, ThunderDist[4] = {};
