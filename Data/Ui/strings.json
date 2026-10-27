@@ -485,6 +485,13 @@
     "hud.engine_nocatch": {"en": "The engine did not catch - let go of {0} and hold it again", "hi": "इंजन चालू नहीं हुआ - {0} छोड़ें और फिर दबाए रखें"},
     "hud.engine_stopping": {"en": "STOPPING THE ENGINE ...", "hi": "इंजन बंद हो रहा है ..."},
     "hud.clutch_to_shift": {"en": "PRESS THE CLUTCH TO SHIFT ({0})", "hi": "गियर बदलने के लिए क्लच दबाएँ ({0})"},
+    "hud.toll_prompt": {"en": "TOLL  {0} - stop at the barrier", "hi": "टोल {0} - बैरियर पर रुकें"},
+    "hud.toll_balance": {"en": "Balance {0}", "hi": "शेष {0}"},
+    "hud.toll_paid": {"en": "Toll paid {0} - balance {1}", "hi": "टोल चुकाया {0} - शेष {1}"},
+    "hud.toll_denied": {"en": "Not enough money - {0} needed, you have {1} - reverse out", "hi": "पैसे कम हैं - {0} चाहिए, आपके पास {1} - पीछे हटें"},
+    "hud.toll_free": {"en": "Free drive - no toll charged", "hi": "मुक्त ड्राइव - कोई टोल नहीं लगा"},
+    "hud.wallet": {"en": "{0}", "hi": "{0}"},
+    "hud.wallet_label": {"en": "WALLET", "hi": "बटुआ"},
     "hud.gearbox_auto": {"en": "AUTOMATIC GEARBOX", "hi": "ऑटोमैटिक गियरबॉक्स"},
     "hud.gearbox_manual": {"en": "MANUAL GEARBOX", "hi": "मैनुअल गियरबॉक्स"},
 

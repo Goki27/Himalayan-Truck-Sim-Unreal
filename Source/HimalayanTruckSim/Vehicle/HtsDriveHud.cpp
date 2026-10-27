@@ -15,6 +15,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Jobs/HtsEconomySubsystem.h"
+#include "Toll/HtsTollSubsystem.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Rendering/SlateRenderer.h"
@@ -177,6 +178,24 @@ namespace
 	}
 }
 
+void AHtsDriveHUD::OnTollEvent(const HtsToll::Event& E)
+{
+	using K = HtsToll::Event::Kind;
+	HtsVeh::TollHud::Event Ev;
+	Ev.Rs = E.Rs;
+	Ev.Balance = E.Balance;
+	switch (E.K)
+	{
+	case K::Prompt: Ev.K = HtsVeh::TollHud::Ev::Prompt; break;
+	case K::Paid: Ev.K = HtsVeh::TollHud::Ev::Paid; break;
+	case K::Denied: Ev.K = HtsVeh::TollHud::Ev::Denied; break;
+	case K::FreePass: Ev.K = HtsVeh::TollHud::Ev::Free; break;
+	case K::Left: Ev.K = HtsVeh::TollHud::Ev::Left; break;
+	default: return;                                                    // the arm's own events are the audio's
+	}
+	TollBanner.OnEvent(Ev);
+}
+
 void AHtsDriveHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -186,6 +205,10 @@ void AHtsDriveHUD::DrawHUD()
 	const double Now = World ? World->GetRealTimeSeconds() : 0.0;
 	const float Dt = LastDrawTime < 0.0 ? 0.f : static_cast<float>(FMath::Clamp(Now - LastDrawTime, 0.0, 0.25));
 	LastDrawTime = Now;
+	// the toll plaza's events (Toll/HtsTollSubsystem.h) feed the toll messages; the subsystem may start after the HUD, so it is bound when it first shows up
+	if (UHtsTollSubsystem* Toll = UHtsTollSubsystem::Get(this))
+		if (TollBoundTo.Get() != Toll) { Toll->OnTollEvent.AddUObject(this, &AHtsDriveHUD::OnTollEvent); TollBoundTo = Toll; }
+	TollBanner.Update(Dt);
 	if (!HtsVeh::ViewShowsHud(Truck->GetViewIndex()) && !Truck->IsPaused()) { MapKeyState.Cancel(); return; }                  // the cinematic view (7) is for the trailer: no HUD at all
 
 	// the settings of the player and the time of day (night dimming)
@@ -479,6 +502,24 @@ void AHtsDriveHUD::DrawHUD()
 			P.Box(X, Y, 5.f * S, H, Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Accent);
 			P.Put(P.Text("hud.eta", "", "ARRIVAL"), Muted, X + 16.f * S, Y + 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
 			P.Put(P.Plain(Line), Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Cream, X + W - 14.f * S, Y + 6.f * S, static_cast<float>(L.LabelPx) * 1.05f, 1.f);
+		}
+	}
+
+	// the wallet: the career's balance under the cargo (and the job line), like the money in ETS2's top bar; red when the career owes money
+	if (!bMinimal)
+	{
+		const UHtsEconomySubsystem* Eco = UHtsEconomySubsystem::Get(this);
+		const HtsVeh::TollHud::Chip Chip = HtsVeh::TollHud::WalletChip(Eco && Eco->HasCareer(), Eco ? Eco->Balance() : 0.0);
+		if (Chip.bShown)
+		{
+			const bool bJobLine = Ui && Ui->IsReady() && Eco->HasAcceptedJob();
+			const float X = static_cast<float>(L.Cargo.X), W = static_cast<float>(L.Cargo.W), H = 34.f * S;
+			const float Y = static_cast<float>(L.Cargo.Y + L.Cargo.H) + 6.f * S + (bJobLine ? H + 6.f * S : 0.f);
+			const FLinearColor C = Chip.bRed ? P.Tint(HtsUiStyle::Red()) : Cream;
+			P.Box(X, Y, W, H, Ink);
+			P.Box(X, Y, 5.f * S, H, Chip.bRed ? P.Tint(HtsUiStyle::Red()) : Accent);
+			P.Put(P.Text("hud.wallet_label", "", "WALLET"), Muted, X + 16.f * S, Y + 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
+			P.Put(P.Text(Chip.Key, Ui && Ui->IsReady() ? std::string(TCHAR_TO_UTF8(*Ui->Rupees(Chip.Num))) : Chip.Amount, Chip.English), C, X + W - 14.f * S, Y + 6.f * S, static_cast<float>(L.LabelPx) * 1.05f, 1.f);
 		}
 	}
 
@@ -794,6 +835,34 @@ void AHtsDriveHUD::DrawHUD()
 			if (bOn) P.Box(PX - 28.f * S, PromptY - 6.f * S, 7.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.Tint(Base));
 			P.Put(S2, bOn ? P.Tint(Base) : P.Tint(Base, 0.2f), PX, PromptY, Px);
 			PromptY += static_cast<float>(Sz.Y) + 18.f * S;
+		}
+	}
+
+	// the toll plaza: the prompt with the balance while the truck waits at the barrier, the receipt, the red refusal, the free-drive line (Core/HtsVehTollHud.h)
+	{
+		const UHtsEconomySubsystem* Eco = UHtsEconomySubsystem::Get(this);
+		const bool bCareer = Eco && Eco->HasCareer();
+		const HtsVeh::TollHud::View V = TollBanner.Compose(bCareer, bCareer ? Eco->Balance() : 0.0);
+		if (V.bMain)
+		{
+			const FLinearColor Tone = V.Main.T == HtsVeh::TollHud::Tone::Alert ? HtsUiStyle::Red() : (V.Main.T == HtsVeh::TollHud::Tone::Success ? HtsUiStyle::Leaf() : HtsUiStyle::Marigold());
+			// the amounts in the player's language and digits (the UI's rupee format); without the UI the English text of the core
+			const bool bUi = Ui && Ui->IsReady();
+			auto Money = [&](const std::string& Fallback, double N) { return bUi ? std::string(TCHAR_TO_UTF8(*Ui->Rupees(N))) : Fallback; };
+			const FHudText T = P.Text(V.Main.Key, V.Main.Arg.empty() ? std::string() : Money(V.Main.Arg, V.Main.Num), V.Main.English, V.Main.Arg2.empty() ? std::string() : Money(V.Main.Arg2, V.Main.Num2));
+			const float Px = 38.f * S;
+			const FVector2D Sz = P.Measure(T, Px);
+			const bool bSecond = V.bSecond;
+			const FHudText T2 = bSecond ? P.Text(V.Second.Key, Money(V.Second.Arg, V.Second.Num), V.Second.English) : FHudText();
+			const float Px2 = 28.f * S;
+			const FVector2D Sz2 = bSecond ? P.Measure(T2, Px2) : FVector2D::ZeroVector;
+			const float W = static_cast<float>(FMath::Max(Sz.X, Sz2.X)) + 72.f * S, H = static_cast<float>(Sz.Y + Sz2.Y) + (bSecond ? 30.f : 20.f) * S;
+			const float X0 = (Canvas->SizeX - W) * 0.5f;
+			P.Box(X0, PromptY - 8.f * S, W, H, P.PanelColour(0.85f));
+			P.Box(X0, PromptY - 8.f * S, 8.f * S, H, P.Tint(Tone));
+			P.Put(T, P.Tint(Tone), Canvas->SizeX * 0.5f, PromptY, Px, 0.5f);
+			if (bSecond) P.Put(T2, Cream, Canvas->SizeX * 0.5f, PromptY + static_cast<float>(Sz.Y) + 6.f * S, Px2, 0.5f);
+			PromptY += H + 12.f * S;
 		}
 	}
 

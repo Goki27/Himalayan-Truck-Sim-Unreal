@@ -281,18 +281,6 @@ void UHtsTollSubsystem::Sound(int32 Index, const HtsToll::Event& E) const
 
 void UHtsTollSubsystem::Say(const HtsToll::Plaza& P, const HtsToll::Event& E) const
 {
-	using K = HtsToll::Event::Kind;
 	UE_LOG(LogHtsToll, Log, TEXT("%s lane %d: event %d Rs %.0f balance %.0f"), UTF8_TO_TCHAR(P.Id.c_str()), E.Lane, static_cast<int32>(E.K), E.Rs, E.Balance);
-	UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this);
-	if (!Ui) return;
-	const bool bHindi = Ui->GetLanguage() == HtsUi::Lang::Hi;
-	const FString Name = UTF8_TO_TCHAR((bHindi ? P.NameHi : P.Name).c_str());
-	switch (E.K)
-	{
-	case K::Prompt: Ui->Notify("toll.prompt", { Name, Ui->Rupees(E.Rs) }, HtsUi::NoteKind::Info, 3, 6.0, 20.0); break;
-	case K::Paid: Ui->Notify("toll.paid", { Ui->Rupees(E.Rs), Ui->Rupees(E.Balance) }, HtsUi::NoteKind::Success, 5, 6.0, 0.0); break;
-	case K::Denied: Ui->Notify("toll.denied", { Ui->Rupees(E.Rs), Ui->Rupees(E.Balance) }, HtsUi::NoteKind::Alert, 6, 8.0, 3.0); break;
-	case K::FreePass: Ui->Notify("toll.free", TArray<FString>(), HtsUi::NoteKind::Info, 2, 4.0, 30.0); break;
-	default: break;
-	}
+	// what the driver sees is the drive HUD's (Vehicle/HtsDriveHud.cpp, Core/HtsVehTollHud.h): it listens to OnTollEvent and also works where the UI front end does not run
 }

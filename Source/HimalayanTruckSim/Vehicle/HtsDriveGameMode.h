@@ -9,6 +9,8 @@
 #include "Vehicle/Core/HtsVehMapStyle.h"
 #include "Vehicle/Core/HtsVehMiniMap.h"
 #include "Vehicle/Core/HtsVehRange.h"
+#include "Vehicle/Core/HtsVehTollHud.h"
+#include "Toll/Core/HtsTollController.h"
 #include "HtsDriveGameMode.generated.h"
 
 UCLASS()
@@ -18,6 +20,9 @@ class HIMALAYANTRUCKSIM_API AHtsDriveHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+	/** The plaza's events of the toll subsystem (it tells the player truck's lane only): the toll messages of the HUD follow them. */
+	void OnTollEvent(const HtsToll::Event& E);
 
 private:
 	// the state of the instrument cluster between frames (Vehicle/HtsDriveHud.cpp): the needles follow the sim smoothed, the range indicator debounces, the key help counts from the first drivable moment
@@ -40,6 +45,9 @@ private:
 	float MapChevronPhase = 0.f;
 	double MapMsAcc = 0.0;
 	int32 MapFrames = 0, MapSegments = 0;
+	// the toll messages (Core/HtsVehTollHud.h): fed by the toll subsystem's event, bound when the subsystem exists
+	HtsVeh::TollHud::Banner TollBanner;
+	TWeakObjectPtr<class UHtsTollSubsystem> TollBoundTo;
 };
 
 UCLASS()
