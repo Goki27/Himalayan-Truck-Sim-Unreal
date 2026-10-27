@@ -6,10 +6,10 @@ Producer order 2026-10-26: "start building the toll station and the modular trai
 
 | Part | Where | State |
 |---|---|---|
-| Toll plaza kit, 32 pieces, 7,108 triangles | `Data/Furniture/TollKit/*.fbx` + `toll_kit_manifest.json`, built by `Tools/blender/make_toll_kit.py` | modelled, rendered, checked (414 checks), FBX re-import checked (540) |
-| Train station kit, 36 pieces, 4,529 triangles | `Data/Furniture/StationKit/*.fbx` + `station_kit_manifest.json`, `Tools/blender/make_station_kit.py` | the same |
+| Toll plaza kit, 37 meshes (32 pieces + 5 glass companions), 246,608 triangles | `Data/Furniture/TollKit/*.fbx` + `toll_kit_manifest.json`, built by `Tools/blender/make_toll_kit.py` + `toll_kit_parts.py` | modelled with real detail (rule 12), rendered, checked (464 checks), FBX re-import checked (610) |
+| Train station kit, 41 meshes (36 pieces + 5 glass companions), 668,892 triangles | `Data/Furniture/StationKit/*.fbx` + `station_kit_manifest.json`, `Tools/blender/make_station_kit.py` + `station_kit_parts.py` | the same |
 | Textures: six generated PBR sets, 1024 px (albedo, normal, ORM) | `Data/Furniture/InfraTextures/*.png`, made by `Tools/blender/hts_infra.py` (own noise code: no outside pixel) | done |
-| Placement stage `-Task=Infra` | `Plugins/HtsWorldGen/.../HtsInfra{Kit,Geo,Toll,Station,Run,Audit}.cpp`, `Public/HtsInfra.h`, `HtsInfraCommand.cpp` | 51 tests / 203 checks green (unit, integration, 33 break tests), acceptance tests IN01-IN15 |
+| Placement stage `-Task=Infra` | `Plugins/HtsWorldGen/.../HtsInfra{Kit,Geo,Toll,Station,Run,Audit}.cpp`, `Public/HtsInfra.h`, `HtsInfraCommand.cpp` | 51 tests / 205 checks green (unit, integration, 33 break tests), acceptance tests IN01-IN15 |
 | Materials, level import | `HtsInfraMaterials.cpp` (`-Task=InfraMaterials`), level tool `ImportInfra`, `Hts.Infra.*` and `Hts.LevelTools.ImportInfra` automation tests | written; `Hts.Infra.*` (also on the imported meshes) and `Hts.LevelTools.ImportInfra` green in a private build; see section 7 |
 | Terrain flattening and clearing | `infra_pads.json` is read by the carve, forest, rock and house stages like `fuel_pads.json` | written, test `Hts.Infra.CarveInput` |
 | Railway lines | `rail.json` added to `-Task=BuildOsmLayers` (ways with `railway=rail / narrow_gauge`) | written |
@@ -24,9 +24,28 @@ Six tileable sets made by `hts_infra.py` (spectral noise, periodic by constructi
 
 ### Collision
 Every piece that is solid carries simple collision boxes named `UCX_<mesh>_NN` in its FBX (the engine's own FBX import turns them into the simple collision of the mesh; the headless importer only switches the automatic collision off). Signs, tracks, rumble strips, cones and the roofs have none (a truck must roll over the rails and the rumble strips; the canopy is above 5.5 m).
+### Detail (rule 12: detail where it is seen) and Nanite
+Since 2026-10-27 both kits are modelled as high-detail static meshes, not boxes. What every piece gets from the **detail pass** of `hts_infra.Part.build()`: corner points merged, every edge sharper than 25 degrees bevelled (4 mm, 1 segment; real rounded edges catch the light), long edges cut to 0.5 m so the dirt has resolution, smooth / sharp edges by angle (FBX edge smoothing), and **dirt and wear written into the vertex colour** (ambient occlusion from six rays per vertex in crevices and under overhangs, mud splash on the lower 0.9 m, soft rain streaks, a little grime; the tint is multiplied, so the same six grey texture sets look aged). On top of that the hero pieces are modelled with real structure (`Tools/blender/toll_kit_parts.py`, `station_kit_parts.py`, helpers in `hts_detail.py`):
+- **Toll:** booth cabin with ribbed FRP walls, sliding window in an aluminium frame with two sashes, door with raised panels, louvre, lever handle and hinges, ribbed roof sheet, gutter, downpipe, air conditioner with fins and fan ring, beacon, camera, handrail; **canopy span** with a box girder beam (flange plates, stiffeners every 0.5 m, 44 bolts, hatch), four I-section rafters with cleats and bolts, hat purlins, trapezoid roof sheet (21 ribs), X bracing, fascia with rivets and a gutter, 6 LED luminaires; round pillar with crash wrap, weld rings, hatch, anchor bolts; barrier cabinet with louvres, lock, hinges, bearing hub and bolts, 4.16 m boom with 8 reflective bands, LED strip and rubber end cap; lane signs with extruded frame, rivet rows, lamp housings and hanger rods; kerb with chamfer, painted blocks, expansion joints and road studs; crash cushion with ribbed drums; height gate with seven hanging chains of 20 links; fence with welded mesh; lamp posts with tapered poles, weld rings, swept brackets and finned luminaires; offices with framed windows, grilles, sunshades, door panels, rain pipes, air conditioners, water tank with ribs.
+- **Station:** platform with coursed stone faces, 0.6 m coping slabs with joints, a tactile band of **about 1,000 truncated domes**, contraction joints and gullies; sheds with I rafters, hat purlins, ribbed sheet roofs, gutters and downpipes, round columns with base plates and anchor bolts; buildings with stone plinth, cornice with dentils, framed windows with glazing bars and louvred shutters, tile roofs with real courses and ridge caps, chimneys, panelled doors, verandah pillars with moulded bases and capitals, clock faces with ticks and hands; **ballast of 650 individual stones** with concrete sleepers, rail pads, elastic clips, UIC60 rails and fishplates with bolts; buffer stop with spring rings; fob with plate girders, stiffeners, mesh railings, treads with nosing and anti-slip strips; benches with separate timber slats; signals with ladders and hooded lamps.
+- **Glass is a mesh of its own** (`<piece>_Glass`, 5 per kit): Nanite draws no translucency, so the body is Nanite and the glass is a plain static mesh placed with the same transform; the C++ placer writes both rows (`glass_companion` in the kit manifest; tests `integration_toll_straight_nh`, `integration_station_halt`).
+- **Nanite:** the headless importer (`kind fbxkit`) builds Nanite for every kit mesh without a glass slot (commit d08384898); `Hts.Infra.RealAssets` checks Nanite on / off per mesh.
+- Textures stay 1024 px (six sets, 18 PNG, about 14 MB); the macro variation of three sets (Concrete, Paint, Roof) was reduced on 2026-10-27 because it repeats every 2 m and showed as camouflage at a distance. **Not done: hero 2048 px sets, trim sheets, decals, hand-painted wear masks** (the wear is vertex colour only).
 
-### LODs
-The pieces are light (the whole toll kit is 7,108 triangles, the whole station kit 4,529) and instanced with cull distances (toll 1,200 / 1,800 m, station 1,500 / 2,200 m, lettering 400 / 700 m). **No LODs and no engine LOD group**: setting the group (LargeProp / SmallProp) on the imported meshes rebuilt LOD0 and moved three pieces by up to 18 cm (found by `Hts.Infra.RealAssets`), so the task was removed. If the kits need LODs later, make them in Blender (the fbxkit import takes `_LODn` objects).
+### Budgets (source triangles; Nanite draws what the screen needs; `Tools/blender/infra_budget.py`)
+| Assembly | Instances | Distinct meshes | Source triangles | of which glass (not Nanite) |
+|---|---|---|---|---|
+| Toll plaza, 2 lanes (fences, lamps, office, approach furniture) | 82 | 22 | 360,920 | 44 |
+| Toll plaza, 4 lanes | 118 | 26 | 543,727 | 68 |
+| Toll plaza, 6 lanes | 154 | 26 | 726,657 | 92 |
+| Station, halt | 72 | 17 | 804,910 | 4 |
+| Station, medium (island, shed, bridge, crossing) | 173 | 25 | 3,044,200 | 56 |
+| Station, terminus | 257 | 21 | 5,300,098 | 64 |
+
+The heaviest part of a station is the ballast of the track stubs (32,144 triangles per 6 m, 44 of them in a medium station); the canopy span (44,004 triangles) dominates a plaza. **The frame cost in the level is NOT measured yet** (rule 11c, rule 12): it needs the hero road at the real toll in Play with Nanite on, in the main project (list for the main chat in section 8).
+
+### Viewable files and renders
+`claude_temp/out/toll_station/toll_kit_lineup.blend` and `station_kit_lineup.blend`: every piece in a lineup, a collection per piece named like the mesh (the glass companion stands in the collection of its piece), textures packed. Renders: `toll_lineup_small / medium / large.png`, `station_lineup_*.png`, the plaza shots `toll_booth.png`, `toll_booth_close.png`, `toll_barrier_close.png`, `toll_canopy_low.png`, `toll_canopy_under.png`, `toll_aerial*.png`, `toll_driver*.png`, and the station shots `station_*_aerial / platform_eye / track_eye / front.png`. The renders are Blender EEVEE in neutral daylight, **not** the game's lighting (sun, shade, rain, dusk still to be reviewed in the level).
 
 ### Real sizes (research tags in the research file)
 | Thing | Value | Source |
@@ -48,85 +67,96 @@ The pieces are light (the whole toll kit is 7,108 triangles, the whole station k
 
 ### Toll plaza kit (`Data/Furniture/TollKit`, prefix `SM_HTS_`)
 
-| Piece | Size x y z (m) | Triangles | Material slots | Collision boxes | What |
-|---|---|---|---|---|---|
-| `Toll_Island_Core_L12` | 12.0 x 1.9 x 0.2 | 54 | Concrete, Paint | 1 | 12 m core; yellow / black kerb blocks |
-| `Toll_Island_Nose_L3` | 3.0 x 1.9 x 1.45 | 96 | Paint, Concrete | 1 | nose points +X, joint at x = 0; crash cushion drums |
-| `Toll_Booth_Single` | 2.93 x 1.96 x 2.87 | 292 | Concrete, Paint, Glass_Clear, Metal, Lamp_Amber | 1 | 2.4 x 1.6 x 2.8 m, sill 0.9 m above the road, centre x = 0, stands on the island (z = 0.20 is the island top) |
-| `Toll_Booth_Double` | 6.23 x 1.96 x 2.87 | 604 | Concrete, Paint, Glass_Clear, Metal, Lamp_Amber | 1 | two cabins 3.3 m apart |
-| `Toll_Boom_Housing` | 0.4 x 0.44 x 1.3 | 58 | Paint, Metal, Lamp_Amber | 1 | origin = ground at the housing; hinge at (0, 0, 1.0) |
-| `Toll_Boom_Arm_L3p8` | 0.1 x 4.16 x 0.12 | 108 | Paint, Metal | 0 | ANIMATED: origin = hinge, closed along +y, open = rotate 85 deg about x |
-| `Toll_Signal_Post` | 0.162 x 0.28 x 1.8 | 38 | Metal, Lamp_Red, Lamp_Green | 1 |  |
-| `Toll_LaneSign_ETC` | 0.09 x 3.2 x 0.95 | 235 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_White | 1 | hangs from the canopy beam, face -X, lens slots red / green |
-| `Toll_LaneSign_Cash` | 0.09 x 3.2 x 0.95 | 237 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_Black | 1 |  |
-| `Toll_LaneSign_All` | 0.09 x 3.2 x 0.95 | 360 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_White | 1 |  |
-| `Toll_Reader_Pole` | 0.9 x 1.4 x 5.4 | 70 | Metal, Concrete | 1 | ETC reader pole, 5.4 m |
-| `Toll_RateBoard` | 0.128 x 3.4 x 4.1 | 2277 | Paint, Metal, Sign_Black, Sign_White, Display | 1 | slot M_HTS_Infra_Display = numbers column UV 0..1 |
-| `Toll_RumbleStrip_W3p4` | 1.95 x 3.4 x 0.035 | 40 | Paint | 0 |  |
-| `Toll_SpeedHump_W3p4` | 0.9 x 3.4 x 0.075 | 80 | Paint | 1 |  |
-| `Toll_Cone` | 0.4 x 0.4 x 0.7 | 48 | Rubber, Paint | 0 |  |
-| `Toll_JerseyBlock_L2` | 0.6 x 2.0 x 0.8 | 18 | Concrete, Paint | 1 |  |
-| `Toll_Bollard` | 0.184 x 0.184 x 0.9 | 38 | Paint | 1 |  |
-| `Toll_Drum` | 0.56 x 0.533 x 0.88 | 88 | Paint | 1 |  |
-| `Toll_Office_Small` | 10.6 x 6.95 x 5.35 | 260 | Concrete, Metal, Glass_Clear, Paint | 1 | front = +y |
-| `Toll_Office_Admin` | 19.8 x 9.95 x 8.65 | 560 | Concrete, Metal, Glass_Clear, Paint | 1 | front = +y |
-| `Toll_LampPost_H10` | 0.6 x 2.75 x 10.0 | 60 | Concrete, Metal, Lamp_White | 1 |  |
-| `Toll_LampPost_H10_Double` | 0.6 x 4.9 x 10.0 | 86 | Concrete, Metal, Lamp_White | 1 |  |
-| `Toll_CctvPole` | 0.75 x 0.5 x 6.0 | 46 | Concrete, Metal | 1 |  |
-| `Toll_Fence_Seg3` | 3.08 x 0.08 x 1.25 | 144 | Metal | 1 | origin = start post, runs +x 3 m |
-| `Toll_HeightGate_S8` | 0.36 x 8.36 x 5.35 | 299 | Paint, Metal, Sign_Black | 2 | limit bar 4.5 m |
-| `Toll_HeightGate_S12` | 0.36 x 12.36 x 5.35 | 299 | Paint, Metal, Sign_Black | 2 |  |
-| `Toll_Canopy_Span` | 13.0 x 5.3 x 1.0 | 176 | Roof, Paint, Metal, Lamp_White | 0 | one lane module 5.3 x 13 m, lowest edge 5.5 m, beam at x = 4.0 |
-| `Toll_Canopy_EndCap` | 13.0 x 0.18 x 1.0 | 24 | Paint | 0 |  |
-| `Toll_Canopy_Pillar` | 1.1 x 1.1 x 5.5 | 140 | Concrete, Paint, Metal | 1 | stands on the island at x = 4.0 |
-| `Toll_Apron_5p3x12` | 12.0 x 5.3 x 0.471 | 60 | Concrete, Paint | 0 | concrete lane slab 5.3 x 12 m, top +0.02 |
-| `Toll_Apron_Wedge_L10` | 10.0 x 1.0 x 0.47 | 7 | Rubber | 0 | funnel wedge, scale x / y per instance |
-| `Toll_Weighbridge_L18` | 18.0 x 6.35 x 3.1 | 206 | Metal, Paint, Glass_Clear | 1 | steel deck flush with the road, cabin at +y |
-| **32 pieces** | | **7108** | | | |
+| Piece | Size x y z (m) | Triangles | Material slots | Collision shapes | Nanite | What |
+|---|---|---|---|---|---|---|
+| `Toll_Island_Core_L12` | 12.00 x 1.91 x 0.20 | 3,500 | Concrete, Paint, Rubber, Metal, Lamp_White | 1 | on | 12 m core; yellow / black kerb blocks |
+| `Toll_Island_Nose_L3` | 3.00 x 1.90 x 1.48 | 5,063 | Paint, Concrete, Metal | 1 | on | nose points +X, joint at x = 0; crash cushion drums |
+| `Toll_Booth_Single` | 2.95 x 1.96 x 3.07 | 10,510 | Concrete, Metal, Paint, Rubber, Roof, Lamp_Amber, Sign_Black, Lamp_White | 1 | on | 2.4 x 1.6 x 2.8 m, sill 0.9 m above the road, centre x = 0, stands on the island (z = 0.20 is the island top) glass: Toll_Booth_Single_Glass |
+| `Toll_Booth_Single_Glass` | 2.06 x 1.52 x 1.00 | 12 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Toll_Booth_Single: placed with the same transform |
+| `Toll_Booth_Double` | 6.25 x 1.96 x 3.07 | 22,672 | Concrete, Metal, Paint, Rubber, Roof, Lamp_Amber, Sign_Black, Lamp_White | 1 | on | two cabins 3.3 m apart glass: Toll_Booth_Double_Glass |
+| `Toll_Booth_Double_Glass` | 5.36 x 1.52 x 1.00 | 24 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Toll_Booth_Double: placed with the same transform |
+| `Toll_Boom_Housing` | 0.40 x 0.49 x 1.28 | 2,030 | Metal, Paint, Lamp_Amber | 1 | on | origin = ground at the housing; hinge at (0, 0, 1.0) |
+| `Toll_Boom_Arm_L3p8` | 0.12 x 4.26 x 0.13 | 1,640 | Paint, Metal, Rubber, Lamp_Red | 0 | on | ANIMATED: origin = hinge, closed along +y, open = rotate 85 deg about x |
+| `Toll_Signal_Post` | 0.30 x 0.28 x 1.81 | 1,406 | Metal, Lamp_Red, Lamp_Green | 1 | on |  |
+| `Toll_LaneSign_ETC` | 0.25 x 3.21 x 0.95 | 2,753 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_White | 1 | on | hangs from the canopy beam, face -X, lens slots red / green |
+| `Toll_LaneSign_Cash` | 0.25 x 3.21 x 0.95 | 2,755 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_Black | 1 | on |  |
+| `Toll_LaneSign_All` | 0.25 x 3.21 x 0.95 | 2,878 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_White | 1 | on |  |
+| `Toll_Reader_Pole` | 0.99 x 1.40 x 5.40 | 3,426 | Concrete, Metal, Sign_Black | 1 | on | ETC reader pole, 5.4 m |
+| `Toll_RateBoard` | 0.28 x 3.40 x 4.10 | 7,551 | Paint, Metal, Sign_Black, Sign_White, Display | 1 | on | slot M_HTS_Infra_Display = numbers column UV 0..1 |
+| `Toll_RumbleStrip_W3p4` | 1.95 x 3.40 x 0.05 | 2,768 | Paint, Lamp_White | 0 | on |  |
+| `Toll_SpeedHump_W3p4` | 0.90 x 3.40 x 0.08 | 87 | Paint | 1 | on |  |
+| `Toll_Cone` | 0.40 x 0.40 x 0.70 | 920 | Rubber, Paint | 0 | on |  |
+| `Toll_JerseyBlock_L2` | 2.00 x 0.60 x 0.83 | 392 | Concrete, Paint, Lamp_White, Metal | 1 | on |  |
+| `Toll_Bollard` | 0.19 x 0.19 x 0.90 | 1,882 | Paint, Metal | 1 | on |  |
+| `Toll_Drum` | 0.60 x 0.60 x 0.88 | 2,230 | Paint, Rubber, Metal | 1 | on |  |
+| `Toll_Office_Small` | 10.60 x 7.30 x 5.80 | 15,898 | Concrete, Metal, Paint | 1 | on | front = +y glass: Toll_Office_Small_Glass |
+| `Toll_Office_Small_Glass` | 7.77 x 5.10 x 1.10 | 20 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Toll_Office_Small: placed with the same transform |
+| `Toll_Office_Admin` | 19.80 x 10.30 x 9.10 | 47,222 | Concrete, Metal, Paint | 1 | on | front = +y glass: Toll_Office_Admin_Glass |
+| `Toll_Office_Admin_Glass` | 16.10 x 8.10 x 4.40 | 92 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Toll_Office_Admin: placed with the same transform |
+| `Toll_LampPost_H10` | 0.60 x 2.77 x 10.09 | 3,122 | Concrete, Metal, Lamp_White | 1 | on |  |
+| `Toll_LampPost_H10_Double` | 0.60 x 4.94 x 10.09 | 4,202 | Concrete, Metal, Lamp_White | 1 | on |  |
+| `Toll_CctvPole` | 0.84 x 0.50 x 6.00 | 1,286 | Concrete, Metal, Sign_Black | 1 | on |  |
+| `Toll_Fence_Seg3` | 3.14 x 0.14 x 1.28 | 2,916 | Metal | 1 | on | origin = start post, runs +x 3 m |
+| `Toll_HeightGate_S8` | 0.40 x 8.40 x 5.35 | 11,865 | Paint, Metal, Sign_Black | 2 | on | limit bar 4.5 m |
+| `Toll_HeightGate_S12` | 0.40 x 12.40 x 5.35 | 11,873 | Paint, Metal, Sign_Black | 2 | on |  |
+| `Toll_Canopy_Span` | 13.00 x 5.30 x 1.00 | 44,004 | Roof, Metal, Paint, Lamp_White | 0 | on | one lane module 5.3 x 13 m, lowest edge 5.5 m, beam at x = 4.0 |
+| `Toll_Canopy_EndCap` | 13.00 x 0.18 x 1.00 | 4,488 | Paint, Metal | 0 | on |  |
+| `Toll_Canopy_Pillar` | 1.10 x 1.10 x 5.50 | 3,260 | Concrete, Metal, Paint | 1 | on | stands on the island at x = 4.0 |
+| `Toll_Apron_5p3x12` | 12.00 x 5.30 x 0.47 | 1,236 | Concrete, Rubber | 0 | on | concrete lane slab 5.3 x 12 m, top +0.02 |
+| `Toll_Apron_Wedge_L10` | 10.00 x 1.00 x 0.47 | 205 | Rubber | 0 | on | funnel wedge, scale x / y per instance |
+| `Toll_Weighbridge_L18` | 18.00 x 6.45 x 3.13 | 20,416 | Metal, Paint, Roof | 1 | on | steel deck flush with the road, cabin at +y glass: Toll_Weighbridge_L18_Glass |
+| `Toll_Weighbridge_L18_Glass` | 1.40 x 0.00 x 0.90 | 4 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Toll_Weighbridge_L18: placed with the same transform |
+| **37 meshes (32 pieces + 5 glass)** | | **246,608** | | | | |
 
 ### Train station kit (`Data/Furniture/StationKit`, prefix `SM_HTS_`)
 
-| Piece | Size x y z (m) | Triangles | Material slots | Collision boxes | What |
-|---|---|---|---|---|---|
-| `Stn_Platform_Side_L6` | 6.0 x 4.55 x 1.052 | 98 | Concrete, Stone, Paint | 1 | side platform 4.5 m, coping face 1.675 m from the track centre, top 1.04 m (0.84 over the rail head) |
-| `Stn_Platform_Island_L6` | 6.0 x 6.1 x 1.046 | 76 | Concrete, Stone, Paint | 1 | island platform 6.0 m, origin on its own axis |
-| `Stn_Platform_Side_Ramp_L6` | 6.0 x 4.5 x 1.04 | 10 | Concrete | 1 | end ramp 1:6, falls toward +x |
-| `Stn_Platform_Island_Ramp_L6` | 6.0 x 6.0 x 1.04 | 10 | Concrete | 1 |  |
-| `Stn_Shed_Side_Bay_L6` | 6.0 x 3.968 x 5.6 | 106 | Roof, Paint, Metal, Concrete | 1 | steel Y-column bay 6 m, roof underside 4.8 .. 5.6 m over the platform |
-| `Stn_Shed_Island_Bay_L6` | 6.0 x 6.2 x 5.8 | 60 | Roof, Paint, Metal, Concrete | 1 |  |
-| `Stn_Shelter_Gable_6x3` | 6.4 x 3.6 x 3.8 | 80 | Metal, Roof, Paint | 1 | open gable shelter for halts |
-| `Stn_Building_Small` | 13.4 x 8.95 x 6.94 | 326 | Stone, Concrete, Paint, Roof, Glass_Clear | 2 | 12 x 6 m, front facade y = 0 faces -y (the platform), floor at platform level |
-| `Stn_Building_Medium` | 25.4 x 11.02 x 7.74 | 522 | Stone, Concrete, Paint, Roof, Glass_Clear | 2 | 24 x 7 m + porch with clock |
-| `Stn_Building_Terminus` | 41.4 x 16.4 x 19.04 | 836 | Stone, Concrete, Paint, Roof, Glass_Clear | 3 | 40 x 12 m with a clock tower |
-| `Stn_Ticket_Hut_4p5x3` | 5.5 x 4.4 x 5.04 | 72 | Stone, Concrete, Paint, Roof, Glass_Clear | 1 |  |
-| `Stn_Kiosk_3x3` | 3.6 x 3.4 x 2.62 | 86 | Concrete, Paint, Glass_Clear, Roof, Metal | 1 |  |
-| `Stn_Goods_Shed` | 25.2 x 10.0 x 7.0 | 120 | Stone, Concrete, Metal, Roof, Paint | 1 |  |
-| `Stn_Wall_Stone_L3` | 3.1 x 0.64 x 2.4 | 20 | Stone, Concrete | 1 |  |
-| `Stn_Pillar_Verandah` | 0.6 x 0.6 x 3.2 | 34 | Concrete | 1 |  |
-| `Stn_Water_Column` | 1.924 x 0.951 x 4.6 | 72 | Concrete, Metal | 1 |  |
-| `Stn_Fob_Deck_L6` | 3.4 x 6.0 x 3.27 | 120 | Metal, Concrete, Paint, Roof | 1 | deck over the tracks: runs along y, top at 7.15 m (6.5 m clear over the rail head) |
-| `Stn_Fob_Landing_3x3` | 3.0 x 3.0 x 1.6 | 36 | Metal, Concrete, Paint | 1 |  |
-| `Stn_Fob_Stair_Flight_H3` | 5.723 x 3.0 x 4.077 | 222 | Concrete, Paint, Metal | 1 | climbs toward -x, 19 risers |
-| `Stn_Fob_Column` | 0.9 x 0.9 x 5.66 | 22 | Concrete | 1 |  |
-| `Stn_Bench_Steel_L2` | 2.0 x 0.54 x 0.95 | 132 | Metal, Paint | 1 |  |
-| `Stn_Lamp_Post_H4p5` | 0.6 x 0.4 x 4.55 | 48 | Concrete, Metal, Lamp_White | 1 |  |
-| `Stn_Bin` | 0.57 x 0.542 x 0.8 | 48 | Paint | 1 |  |
-| `Stn_Clock_Post` | 1.0 x 0.24 x 3.7 | 82 | Metal, Paint | 1 |  |
-| `Stn_NameBoard_L30` | 3.0 x 0.08 x 3.15 | 60 | Paint, Metal | 1 | lettering by the placer: sign kit glyphs + Hindi word |
-| `Stn_PlatformNo_1` | 1.0 x 0.072 x 1.55 | 147 | Paint, Metal, Sign_White | 0 |  |
-| `Stn_PlatformNo_2` | 1.0 x 0.072 x 1.55 | 158 | Paint, Metal, Sign_White | 0 |  |
-| `Stn_PlatformNo_3` | 1.0 x 0.072 x 1.55 | 162 | Paint, Metal, Sign_White | 0 |  |
-| `Stn_Signal_Post` | 0.68 x 0.6 x 5.72 | 64 | Concrete, Metal, Lamp_Red, Lamp_Amber, Lamp_Green | 1 |  |
-| `Stn_Fence_Seg3` | 3.08 x 0.08 x 1.4 | 144 | Metal | 1 |  |
-| `Stn_Track_Stub_L6` | 6.0 x 4.9 x 0.55 | 200 | Rubber, Concrete, Metal | 0 | broad gauge 1.676 m, 60 kg rails, sleepers 2.6 m every 0.6 m, ballast; no collision |
-| `Stn_Track_Buffer_Stop` | 1.75 x 3.6 x 1.7 | 106 | Concrete, Metal, Paint | 1 |  |
-| `Stn_Crossing_Panel_L6` | 6.0 x 5.0 x 0.5 | 34 | Concrete, Metal | 1 |  |
-| `Stn_Crossing_Housing` | 0.4 x 0.6 x 4.0 | 50 | Paint, Metal, Lamp_Red | 1 |  |
-| `Stn_Crossing_Arm_L4p5` | 0.1 x 4.85 x 0.12 | 120 | Paint, Metal | 0 | ANIMATED: origin = hinge |
-| `Stn_Crossing_Cross_Sign` | 0.12 x 1.17 x 2.768 | 46 | Metal, Paint | 1 |  |
-| **36 pieces** | | **4529** | | | |
+| Piece | Size x y z (m) | Triangles | Material slots | Collision shapes | Nanite | What |
+|---|---|---|---|---|---|---|
+| `Stn_Platform_Side_L6` | 6.00 x 4.55 x 1.05 | 23,760 | Concrete, Stone, Paint, Rubber, Metal | 1 | on | side platform 4.5 m, coping face 1.675 m from the track centre, top 1.04 m (0.84 over the rail head) |
+| `Stn_Platform_Island_L6` | 6.00 x 6.10 x 1.05 | 41,908 | Concrete, Stone, Paint, Rubber | 1 | on | island platform 6.0 m, origin on its own axis |
+| `Stn_Platform_Side_Ramp_L6` | 6.00 x 4.50 x 1.04 | 1,906 | Concrete, Rubber | 1 | on | end ramp 1:6, falls toward +x |
+| `Stn_Platform_Island_Ramp_L6` | 6.00 x 6.00 x 1.04 | 506 | Concrete | 1 | on |  |
+| `Stn_Shed_Side_Bay_L6` | 6.01 x 4.11 x 5.64 | 12,430 | Roof, Metal, Paint, Concrete, Lamp_White | 1 | on | steel Y-column bay 6 m, roof underside 4.8 .. 5.6 m over the platform |
+| `Stn_Shed_Island_Bay_L6` | 6.00 x 6.46 x 5.79 | 17,034 | Roof, Metal, Paint, Concrete | 1 | on |  |
+| `Stn_Shelter_Gable_6x3` | 6.48 x 3.61 x 3.92 | 11,996 | Metal, Roof, Paint | 1 | on | open gable shelter for halts |
+| `Stn_Building_Small` | 13.40 x 9.08 x 8.09 | 59,504 | Stone, Concrete, Paint, Roof, Metal | 2 | on | 12 x 6 m, front facade y = 0 faces -y (the platform), floor at platform level glass: Stn_Building_Small_Glass |
+| `Stn_Building_Small_Glass` | 9.35 x 6.12 x 1.50 | 32 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Stn_Building_Small: placed with the same transform |
+| `Stn_Building_Medium` | 25.40 x 11.15 x 8.69 | 115,968 | Stone, Concrete, Paint, Roof, Metal | 2 | on | 24 x 7 m + porch with clock glass: Stn_Building_Medium_Glass |
+| `Stn_Building_Medium_Glass` | 20.27 x 7.12 x 1.50 | 48 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Stn_Building_Medium: placed with the same transform |
+| `Stn_Building_Terminus` | 41.40 x 16.56 x 19.16 | 169,106 | Stone, Concrete, Paint, Roof, Metal | 3 | on | 40 x 12 m with a clock tower glass: Stn_Building_Terminus_Glass |
+| `Stn_Building_Terminus_Glass` | 35.10 x 12.12 x 1.50 | 64 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Stn_Building_Terminus: placed with the same transform |
+| `Stn_Ticket_Hut_4p5x3` | 5.58 x 4.62 x 5.16 | 13,616 | Stone, Concrete, Paint, Roof, Metal | 1 | on | glass: Stn_Ticket_Hut_4p5x3_Glass |
+| `Stn_Ticket_Hut_4p5x3_Glass` | 1.10 x 0.00 x 1.50 | 4 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Stn_Ticket_Hut_4p5x3: placed with the same transform |
+| `Stn_Kiosk_3x3` | 3.60 x 3.40 x 2.65 | 8,942 | Concrete, Paint, Metal, Roof | 1 | on | glass: Stn_Kiosk_3x3_Glass |
+| `Stn_Kiosk_3x3_Glass` | 1.90 x 2.41 x 1.00 | 8 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Stn_Kiosk_3x3: placed with the same transform |
+| `Stn_Goods_Shed` | 25.28 x 10.02 x 7.12 | 89,212 | Stone, Concrete, Metal, Roof, Paint | 1 | on |  |
+| `Stn_Wall_Stone_L3` | 3.10 x 0.68 x 2.42 | 7,484 | Stone, Concrete | 1 | on |  |
+| `Stn_Pillar_Verandah` | 0.60 x 0.60 x 3.20 | 406 | Concrete | 1 | on |  |
+| `Stn_Water_Column` | 2.06 x 1.03 x 5.02 | 4,890 | Concrete, Metal, Paint | 1 | on |  |
+| `Stn_Fob_Deck_L6` | 3.40 x 6.08 x 3.54 | 17,138 | Concrete, Metal, Paint, Roof | 1 | on | deck over the tracks: runs along y, top at 7.15 m (6.5 m clear over the rail head) |
+| `Stn_Fob_Landing_3x3` | 3.00 x 3.00 x 1.62 | 2,995 | Concrete, Metal, Paint | 1 | on |  |
+| `Stn_Fob_Stair_Flight_H3` | 5.82 x 3.00 x 4.03 | 9,480 | Concrete, Rubber, Metal | 1 | on | climbs toward -x, 19 risers |
+| `Stn_Fob_Column` | 0.90 x 0.90 x 5.66 | 920 | Concrete | 1 | on |  |
+| `Stn_Bench_Steel_L2` | 2.00 x 0.54 x 0.95 | 1,528 | Metal, Paint | 1 | on |  |
+| `Stn_Lamp_Post_H4p5` | 0.64 x 0.40 x 4.60 | 1,708 | Concrete, Metal, Lamp_White | 1 | on |  |
+| `Stn_Bin` | 0.60 x 0.64 x 0.93 | 1,192 | Paint, Metal | 1 | on |  |
+| `Stn_Clock_Post` | 1.00 x 0.30 x 3.70 | 2,610 | Metal, Paint | 1 | on |  |
+| `Stn_NameBoard_L30` | 3.00 x 0.24 x 3.15 | 2,634 | Paint, Metal | 1 | on | lettering by the placer: sign kit glyphs + Hindi word |
+| `Stn_PlatformNo_1` | 1.03 x 0.08 x 1.57 | 587 | Paint, Metal, Sign_White | 0 | on |  |
+| `Stn_PlatformNo_2` | 1.03 x 0.08 x 1.57 | 598 | Paint, Metal, Sign_White | 0 | on |  |
+| `Stn_PlatformNo_3` | 1.03 x 0.08 x 1.57 | 602 | Paint, Metal, Sign_White | 0 | on |  |
+| `Stn_Signal_Post` | 0.68 x 0.60 x 5.72 | 3,716 | Concrete, Metal, Lamp_Red, Lamp_Amber, Lamp_Green | 1 | on |  |
+| `Stn_Fence_Seg3` | 3.14 x 0.14 x 1.43 | 1,244 | Metal | 1 | on |  |
+| `Stn_Track_Stub_L6` | 6.10 x 4.90 x 0.55 | 32,144 | Rubber, Concrete, Metal | 0 | on | broad gauge 1.676 m, 60 kg rails, sleepers 2.6 m every 0.6 m, ballast; no collision |
+| `Stn_Track_Buffer_Stop` | 1.76 x 3.60 x 1.70 | 4,012 | Concrete, Metal, Paint | 1 | on |  |
+| `Stn_Crossing_Panel_L6` | 6.00 x 5.00 x 0.50 | 2,120 | Concrete, Metal, Rubber | 1 | on |  |
+| `Stn_Crossing_Housing` | 0.44 x 0.60 x 4.00 | 2,208 | Paint, Metal, Lamp_Red | 1 | on |  |
+| `Stn_Crossing_Arm_L4p5` | 0.10 x 4.95 x 0.12 | 1,754 | Paint, Metal, Rubber, Lamp_Red | 0 | on | ANIMATED: origin = hinge |
+| `Stn_Crossing_Cross_Sign` | 0.20 x 1.17 x 2.77 | 878 | Metal, Paint | 1 | on |  |
+| **41 meshes (36 pieces + 5 glass)** | | **668,892** | | | | |
 
 Lane module, island, canopy, booth, barrier and the station grid are listed with their numbers in the `layout` block of `toll_kit_manifest.json` / `station_kit_manifest.json`: the C++ placer reads them (single source), the Blender script writes them.
+
 
 ## 4 The placement stage `-Task=Infra`
 
@@ -189,7 +219,7 @@ IN01 plaza on its road, IN02 heading = road heading (mod 180), IN03 road straigh
 ## 7 Results (2026-10-26 / 27)
 
 ### Real map (Uttarakhand, 16.3 km landscape, network `fin7`, OSM toll nodes, `pois.json`, `rail.json`)
-`-Task=Infra` took 2.6 s: **25 toll sites (49 nodes, 29 of them outside the landscape), 8 plazas placed, 17 not; 108 station places, 66 placed, 42 not; 7,658 instances of 72 meshes; audit IN01-IN15 all green.**
+`-Task=Infra` took 2.6 s: **25 toll sites (49 nodes, 29 of them outside the landscape), 8 plazas placed, 17 not; 108 station places, 66 placed, 42 not; 7,759 instances of 78 meshes (1,103 rows per mesh kind); audit IN01-IN15 all green. The source triangles of everything placed: 4.0 million in the 8 plazas, 68.8 million in the 66 stations (the ballast of the tracks is most of it; Nanite draws only what is on the screen, the frame cost is not measured yet).**
 
 | Plaza (first node) | Road | Lanes (road width) | Funnel | Earthwork / grade / bend | Where (game m) |
 |---|---|---|---|---|---|
@@ -211,15 +241,16 @@ Stations: 7 medium (Laksar Jn, Raiwala Jn, Raja Ka Sahaspur Jn, Ramnagar, Kaship
 | Level | What | Result |
 |---|---|---|
 | Unit + integration + break (plain C++, `Tests/InfraCore/run_infra_tests.bat`, MSVC release; also ASAN variant) | transform / recipe / geometry units, golden parity of the C++ recipes with the Blender `assemble()` (65 checks), synthetic maps for toll and station, 22 break tests (empty / NaN / hostile files, bridge-only roads, zigzag rail, houses everywhere, road across the line, duplicate nodes, nodes at and beyond the edge, unknown kinds, UTF-8 output folder, rail beyond the landscape edge, ...), mutation checks | **51 tests, 203 checks, 0 failed, 0 crashes** |
-| Kit checks in Blender (`check_infra_kits.py`, `check_infra_fbx.py`) | pieces, grid, gauge, 4.5 m height gate, canopy 5.5 m, truck clearance, UV, material slots, collision, FBX re-import (540 checks) | 414 + 540 checks green |
-| Unreal automation (private build copy, nullrhi) | `Hts.Infra.Materials` (18 textures, 14 materials, wiring, refusals, all-or-nothing, keep / replace), `Hts.Infra.CarveInput` (infra_pads.json read next to temples and fuel pads, broken file refused), `Hts.Infra.RealAssets` (the 68 imported meshes against the kit manifests: size 3 cm, collision shapes, material slots), `Hts.LevelTools.ImportInfra` | green |
+| Kit checks in Blender (`check_infra_kits.py`, `check_infra_fbx.py`) | pieces, grid, gauge, 4.5 m height gate, canopy 5.5 m, truck clearance, UV, material slots, collision, FBX re-import (610 checks), triangle budgets per piece (rule 12) | 464 + 610 checks green |
+| Unreal automation (private build copy, nullrhi) | `Hts.Infra.Materials` (18 textures, 14 materials, wiring, refusals, all-or-nothing, keep / replace), `Hts.Infra.CarveInput` (infra_pads.json read next to temples and fuel pads, broken file refused), `Hts.Infra.RealAssets` (the 78 imported meshes against the kit manifests: Nanite on (off on glass), size 3 cm, collision shapes, material slots), `Hts.LevelTools.ImportInfra` | green |
 | Real map | acceptance IN01-IN15 on the written files | green |
 
 What I tried to break and what broke (each is a regression test now): rail positions past the end of a line looked "straight" (clamped walk) -> line-extent check; the solid footprint was far too wide (used the whole kit) -> solid rectangle from the outermost track; approach furniture fell inside a compact plaza -> clamp of x; heading audit failed for the reverse direction -> mod 180; walk degenerated at the end of a road -> arc clamp; NaN ground and invalid option values -> refused with a message; **station pieces beyond the landscape edge (found on the real map: rows at y = 8,205 m) -> footprint must lie inside the landscape**; the two editor tests expected log lines that the code never writes (errors are returned as text) -> tests fixed; **OSM cuts rails into short ways** (Kathgodam: "rail line too short") -> ways joined at nodes of exactly two ways; a big station in a tight town found no room -> falls back to the smaller recipe; an unknown kind must NOT fall back (test kept); an unplaced station now lists every reason with its count. **The real import (found by `Hts.Infra.RealAssets`):** manifests of kind `fbx` imported every FBX object as a mesh of its own, so the UCX_ boxes were visible geometry and there was no collision (-> kind `fbxkit`); the legacy FBX importer that kind needs read the metre numbers as centimetres (meshes 100 times too small -> the Blender export writes centimetres, `FBX_SCALE_NONE`, 540 FBX round-trip checks still green); `-Dest=A,B` was cut at the comma by cmd.exe and the station folder got no materials (-> one folder per run); an engine LOD group moved three meshes by up to 18 cm (-> removed); in my private build copy `robocopy` kept the old time stamps and UBT called a changed source up to date (-> the build script touches the files).
 
 ### Not proven yet
+- **Frame cost and the look in the game's light** (rule 11b / 11c, rule 12): the renders are Blender EEVEE in neutral daylight and the budgets above are source triangles; the Nanite frame time of the hero road at a real toll (4 lanes, 118 instances, 544k source triangles) and of a medium station (3.0 M) in sun, shade, rain and dusk has to be measured in the main project (Play, stat GPU / Nanite stats) and the numbers written here.
 - **Level screenshots and a Play drive through a plaza**: need the main project, the editor and a refresh of the level (steps 5-7 of the runbook), which the main chat does; the screenshot list for it: the 8 plaza positions of the table and 3 stations (Laksar Jn -6543, 1108; Ramnagar -1400, 3725; Kashipur Jn -1628, 4064).
-- The import into the main project: steps 1-4 ran on a private copy of the project (18 textures, 14 materials per folder, 32 + 36 meshes, 0 failures; `Hts.Infra.RealAssets` green); the main project itself was not touched (the editor is open there).
+- The import into the main project: steps 1-4 ran on a private copy of the project (18 textures, 14 materials per folder, 37 + 41 meshes, 0 failures; `Hts.Infra.RealAssets` green); the main project itself was not touched (the editor is open there).
 
 ## 8 What is missing (plain words)
 1. **Nothing is in the main project or the level yet.** The kits, textures, materials and meshes were imported only into a private copy of the project to prove the path; the main chat imports them (runbook section 6, steps 1-7) and looks at the plazas and stations in the editor. No in-level screenshot exists yet.
@@ -228,6 +259,6 @@ What I tried to break and what broke (each is a regression test now): rail posit
 4. **The barrier arm does not move in game.** The arm is a separate mesh with its pivot at the hinge and the positions are written; the animation, the stop at the booth, the payment, the fee UI and the red / green lamps belong to the traffic and economy sessions (hand-over in section 5; the slow-down rule there is a proposal, nobody wired it).
 5. **No trains, no timetable, no level crossing logic, no station announcements.** The crossing panel, arm and sign are modelled only.
 6. **Station names in Hindi are not done** (the English name is built from the sign kit letters; the Hindi words need word meshes). The Hindi lane signs and the rate board have their Hindi words.
-7. **No LODs for the kit pieces** (7,108 + 4,529 triangles, cull distances only); the textures are 1024 px generated sets (grey, tinted by vertex colour): good for the distance of a truck cab, not a hero asset for a close-up cutscene.
+7. **Below the bar of rule 12 still:** no LODs (Nanite only; the glass meshes are plain static meshes); the textures are six 1024 px generated sets tinted by vertex colour (no 2048 hero sets, no trim sheets, no decals); wear and dirt are vertex colour only (baked ambient occlusion, splash, streaks) and cannot show a scratch or a rust edge; the in-level frame cost and the look in sun, shade, rain and dusk are unreviewed; piece sizes tagged [E] in the research file (booth, boom arm, lane sign layout) still need a second source.
 8. **Traffic lane graph is not changed**: `lane_paths` is data for the traffic sessions; until they read it, cars would drive through the plaza as through a plain road (lanes are 3.4 m, the islands are solid).
 9. The Brazilian toll model the producer dropped (`assets\posto-pedagio...`) is **not used**: no licence file, a real company's brand, 105k polygons; layout numbers only.

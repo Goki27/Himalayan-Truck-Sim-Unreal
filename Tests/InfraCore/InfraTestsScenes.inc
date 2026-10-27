@@ -181,6 +181,7 @@
 		t.Check(std::fabs(P->Num("z", 0) - 100.3) < 0.01, "plaza z = road z", D(P->Num("z", 0)));
 		t.Check(Count(R, "SM_HTS_Toll_Island_Core_L12") == 3 && Count(R, "SM_HTS_Toll_Canopy_Span") == 2 && Count(R, "SM_HTS_Toll_Booth_Single") == 1, "3 islands, 2 canopy spans, 1 booth for 2 lanes");
 		t.Check(Count(R, "SM_HTS_Toll_Boom_Arm_L3p8") == 2 && Count(R, "SM_HTS_Toll_LaneSign_ETC") == 2, "a boom arm and a lane sign per lane");
+		t.Check(Count(R, "SM_HTS_Toll_Booth_Single_Glass") == Count(R, "SM_HTS_Toll_Booth_Single") && Count(R, "SM_HTS_Toll_Booth_Single_Glass") == 1, "the glass of the booth is placed as its own mesh with the booth (Nanite draws no translucency)", std::to_string(Count(R, "SM_HTS_Toll_Booth_Single_Glass")));
 		t.Check(CriticalClean(R), "no critical audit test failed", std::to_string(R.R.AuditCritical));
 		t.Check(R.R.AuditFailed == 0, "no audit test failed at all", std::to_string(R.R.AuditFailed));
 		t.Check(R.R.MissingMeshes.empty(), "every mesh has its FBX");
@@ -442,6 +443,7 @@
 		const double Psi = St.Num("psi", 0);
 		t.Check(std::fabs(Psi) < 0.5 || std::fabs(std::fabs(Psi) - 180.0) < 0.5, "the platform runs along the rail", D(Psi));
 		t.Check(Count(R, "SM_HTS_Stn_Platform_Side_L6") == 8 && Count(R, "SM_HTS_Stn_Ticket_Hut_4p5x3") == 1 && Count(R, "SM_HTS_Stn_Track_Stub_L6") > 8, "8 platform bays, a ticket hut, track");
+		t.Check(Count(R, "SM_HTS_Stn_Ticket_Hut_4p5x3_Glass") == 1, "the glass of the ticket hut is placed with it", std::to_string(Count(R, "SM_HTS_Stn_Ticket_Hut_4p5x3_Glass")));
 		t.Check(Count(R, "SM_HTS_SignGlyphK_UC_T") >= 1 && Count(R, "SM_HTS_SignGlyphK_UC_H") >= 1, "the name board carries the letters of TEST HALT (sign kit glyphs)", std::to_string(Count(R, "SM_HTS_SignGlyphK_UC_T")));
 		t.Check(CriticalClean(R) && R.R.AuditFailed == 0, "audit clean", std::to_string(R.R.AuditFailed) + " " + std::to_string(R.R.AuditCritical));
 		t.Check(R.R.MissingMeshes.empty(), "every mesh has its FBX");

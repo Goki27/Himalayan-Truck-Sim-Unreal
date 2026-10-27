@@ -2,8 +2,11 @@ source	destination	name	kind
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Bench_Steel_L2.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Bench_Steel_L2	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Bin.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Bin	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Building_Medium.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Building_Medium	fbxkit
+D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Building_Medium_Glass.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Building_Medium_Glass	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Building_Small.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Building_Small	fbxkit
+D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Building_Small_Glass.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Building_Small_Glass	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Building_Terminus.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Building_Terminus	fbxkit
+D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Building_Terminus_Glass.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Building_Terminus_Glass	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Clock_Post.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Clock_Post	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Crossing_Arm_L4p5.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Crossing_Arm_L4p5	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Crossing_Cross_Sign.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Crossing_Cross_Sign	fbxkit
@@ -16,6 +19,7 @@ D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_F
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Fob_Stair_Flight_H3.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Fob_Stair_Flight_H3	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Goods_Shed.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Goods_Shed	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Kiosk_3x3.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Kiosk_3x3	fbxkit
+D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Kiosk_3x3_Glass.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Kiosk_3x3_Glass	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Lamp_Post_H4p5.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Lamp_Post_H4p5	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_NameBoard_L30.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_NameBoard_L30	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Pillar_Verandah.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Pillar_Verandah	fbxkit
@@ -31,6 +35,7 @@ D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_S
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Shelter_Gable_6x3.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Shelter_Gable_6x3	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Signal_Post.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Signal_Post	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Ticket_Hut_4p5x3.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Ticket_Hut_4p5x3	fbxkit
+D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Ticket_Hut_4p5x3_Glass.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Ticket_Hut_4p5x3_Glass	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Track_Buffer_Stop.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Track_Buffer_Stop	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Track_Stub_L6.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Track_Stub_L6	fbxkit
 D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Furniture/StationKit/SM_HTS_Stn_Wall_Stone_L3.fbx	/Game/HimalayanTruckSim/Landmarks/Station	SM_HTS_Stn_Wall_Stone_L3	fbxkit

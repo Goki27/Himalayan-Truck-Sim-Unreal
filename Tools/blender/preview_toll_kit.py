@@ -98,19 +98,47 @@ def road(scn, rw, half_x=150):
     me.materials.append(m)
 
 
-def lineup(scn, man, path, row_w=80.0):
-    """Every piece of a kit in rows on the ground, small pieces first, seen from above at an angle."""
+def lineup(scn, man, path, row_w=80.0, blend=None):
+    """Every piece of a kit on a neutral floor in rows, three size classes (small props, medium, large) each seen in its own picture plus an overview; a collection per piece; optional .blend.
+    Pictures: <path stem>_small.png / _medium.png / _large.png and <path>."""
     clear_scene(scn); ground(scn, 400, 400); setup_world_light(scn)
-    names = sorted(man['pieces'], key=lambda n: (max(man['pieces'][n]['size'][:2]) > 8, max(man['pieces'][n]['size'][:2])))
-    x = 0.0; y = 0.0; row_h = 0.0; ymin = 0.0
-    for n in names:
-        bb = man['pieces'][n]['bbox']; w = bb[1] - bb[0]; d = bb[3] - bb[2]
-        if x > 0 and x + w > row_w: x = 0.0; y -= row_h + 4.0; row_h = 0.0
-        put(scn, n, x - bb[0], y - bb[2], 0)
-        x += w + 2.0; row_h = max(row_h, d); ymin = y - row_h
-    span = max(row_w, -ymin)
+    gm = bpy.data.objects['ground'].data.materials[0]; gm.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.20, 0.20, 0.21, 1)      # dark neutral floor: the pieces stand out
+    classes = [('small', 3.5, 36.0), ('medium', 9.0, 60.0), ('large', 1e9, 100.0)]
+    pcs = [n for n in man['pieces'] if man['pieces'][n]['group'] != 'glass']
+    regions = {}; members = {}; y = 0.0; prev = 0.0
+    for cname, limit, rw in classes:
+        names = sorted([n for n in pcs if prev <= max(man['pieces'][n]['size'][:2]) < limit], key=lambda n: max(man['pieces'][n]['size'][:2]))
+        prev = limit
+        if not names: continue
+        x = 0.0; row_h = 0.0; y0 = y; xmax = 0.0; members[cname] = []
+        for n in names:
+            bb = man['pieces'][n]['bbox']; w = bb[1] - bb[0]; d = bb[3] - bb[2]
+            if x > 0 and x + w > rw: x = 0.0; y -= row_h + 3.0; row_h = 0.0
+            pc = bpy.data.collections.new(n); scn.collection.children.link(pc)             # a collection per piece (the producer opens the .blend and picks pieces by name)
+            members[cname].append(pc)
+            put(scn, n, x - bb[0], y - bb[2], 0, coll=pc)
+            if man['pieces'][n].get('glass_companion'): put(scn, man['pieces'][n]['glass_companion'], x - bb[0], y - bb[2], 0, coll=pc)
+            x += w + 2.0; xmax = max(xmax, x); row_h = max(row_h, d)
+        y_end = y - row_h
+        regions[cname] = (0.0, xmax, y_end, y0 + 1.0)
+        y = y_end - 14.0
+    stem = os.path.splitext(path)[0]
+    for cname, (xa, xb, ya, yb) in regions.items():
+        cx, cy = (xa + xb) / 2, (ya + yb) / 2; span = max(xb - xa, (yb - ya) * 1.4)
+        for k, pcs_ in members.items():                          # only this class in the picture: the big pieces of the other classes stand in front of it otherwise
+            for pc_ in pcs_:
+                for o in pc_.objects: o.hide_render = (k != cname)
+        c = camera(scn, (cx, ya - span * 0.85, span * 0.24 + 1.5), (cx, cy, min(1.5, span * 0.04)), 30, 'lineup_' + cname)
+        render(scn, '%s_%s.png' % (stem, cname))
+        bpy.data.objects.remove(c, do_unlink=True)
+    for pcs_ in members.values():
+        for pc_ in pcs_:
+            for o in pc_.objects: o.hide_render = False
+    ymin = min(r[2] for r in regions.values()); span = max(row_w, -ymin)
     c = camera(scn, (row_w / 2, ymin - span * 0.55, span * 0.62), (row_w / 2, ymin / 2, 1.0), 34, 'lineup')
     render(scn, path)
+    if blend:                                                  # a viewable .blend: textures packed, a collection per piece
+        bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True)
     bpy.data.objects.remove(c, do_unlink=True)
 
 
@@ -127,7 +155,9 @@ def main():
     # ---------------------------------------------------------------- plaza assembly
     clear_scene(scn); ground(scn); road(scn, 3.5); setup_world_light(scn)
     inst = TK.assemble(N, 3.5, doubles=(1,))
-    for (pc, x, y, z, yaw, sx, sy) in inst: put(scn, pc, x, y, z, yaw, sx, sy)
+    for (pc, x, y, z, yaw, sx, sy) in inst:
+        put(scn, pc, x, y, z, yaw, sx, sy)
+        if man['pieces'].get(pc, {}).get('glass_companion'): put(scn, man['pieces'][pc]['glass_companion'], x, y, z, yaw, sx, sy)
     # trucks: one stopped at the booth of lane 1 (cab front on the window line), one approaching in lane 0
     P = TK.PITCH
     yc = lambda k: (k - (N - 1) / 2.0) * P
@@ -138,12 +168,15 @@ def main():
     json.dump(rep, open(os.path.join(OUT, 'preview_report.json'), 'w'), indent=1)
     half = N * P / 2
     shots = [('aerial', (-48, -60, 36), (0, 0, 2), 30), ('aerial_back', (50, 55, 30), (0, 0, 2), 30), ('driver', (-62, yc(0), 2.3), (0, yc(0), 3.0), 24), ('driver_funnel', (-95, 0.0, 2.6), (-20, 0, 1.5), 28),
-             ('side', (0, -70, 3.2), (0, 0, 3.2), 24), ('booth', (-9, yc(1) - 9, 2.6), (0, yc(1), 1.6), 38), ('canopy_low', (-18, yc(1), 1.8), (0, yc(1), 5.0), 28)]
+             ('side', (0, -70, 3.2), (0, 0, 3.2), 24), ('booth', (-9, yc(1) - 9, 2.6), (0, yc(1), 1.6), 38), ('booth_close', (-4.5, yc(1) - 7.5, 2.1), (0.2, yc(1), 1.6), 40), ('barrier_close', (6.5, yc(1) - 3.2, 1.5), (2.2, yc(1) - 0.6, 1.0), 40),
+             ('canopy_low', (-18, yc(1), 1.8), (0, yc(1), 5.0), 28), ('canopy_under', (-3.0, yc(1), 1.5), (4.0, yc(1) + 0.5, 6.0), 36)]
+    props = [o for o in scn.objects if o.name.startswith(('truck', 'person'))]             # the truck proxy only stands in the pictures that show the scale
     for name, loc, tgt, lens in shots:
+        for o in props: o.hide_render = name not in ('aerial', 'aerial_back', 'driver', 'driver_funnel', 'side')
         c = camera(scn, loc, tgt, lens, name)
         render(scn, os.path.join(OUT, 'toll_%s.png' % name))
         bpy.data.objects.remove(c, do_unlink=True)
-    lineup(scn, man, os.path.join(OUT, 'toll_lineup.png'))
+    lineup(scn, man, os.path.join(OUT, 'toll_lineup.png'), blend=os.path.join(OUT, 'toll_kit_lineup.blend'))
     print('rendered toll kit previews to', OUT)
 
 

@@ -26,6 +26,8 @@ def run_kind(scn, kind, man):
     for (pc, x, y, z, yaw, sx, sy) in inst:
         if pc not in bpy.data.meshes: print('MISSING', pc); continue
         PT.put(scn, pc, x, y, z, yaw, sx, sy)
+        g = man['pieces'].get(pc, {}).get('glass_companion')
+        if g: PT.put(scn, g, x, y, z, yaw, sx, sy)
     x0, x1 = foot['x0'], foot['x1']
     cx = (x0 + x1) / 2; cy = (foot['y0'] + foot['y1']) / 2
     if kind == 'terminus': coach(scn, x1 - 8.0, 0.0)
@@ -52,7 +54,7 @@ def main():
     words = os.path.join(OUT, 'hindi_words_infra.json')
     man = SK.build_all(os.path.join(OUT, 'kit_station'), words if os.path.exists(words) else None, export=False)
     rep = [run_kind(scn, k, man) for k in KINDS]
-    PT.lineup(scn, man, os.path.join(OUT, 'station_lineup.png'), 110.0)
+    PT.lineup(scn, man, os.path.join(OUT, 'station_lineup.png'), 110.0, blend=os.path.join(OUT, 'station_kit_lineup.blend'))
     json.dump(rep, open(os.path.join(OUT, 'station_preview_report.json'), 'w'), indent=1)
     print('rendered station previews to', OUT)
 

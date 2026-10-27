@@ -39,24 +39,24 @@ def overlap(a, b, tol=1e-3):
 def piece_checks(man, prefix, budgets):
     for name, p in man['pieces'].items():
         check('%s name' % name, name.startswith(prefix) and name.replace('_', '').isalnum() and len(name) < 60)
-        check('%s slots' % name, p['slots'] and all(s in ALLOWED_SLOTS for s in p['slots']) and len(p['slots']) <= 6, p['slots'])
-        check('%s triangles' % name, 0 < p['tris'] <= budgets.get(name, budgets['_default']), p['tris'])
+        check('%s slots' % name, p['slots'] and all(s in ALLOWED_SLOTS for s in p['slots']) and len(p['slots']) <= 9, p['slots'])
+        check('%s triangles (budget %d, hero piece at least %d)' % (name, budgets.get(name, budgets['_default']), budgets.get('min:' + name, 1)), budgets.get('min:' + name, 1) <= p['tris'] <= budgets.get(name, budgets['_default']), p['tris'])
         bb = p['bbox']
         check('%s on the ground' % name, bb[4] >= -0.6 and bb[4] <= 6.7 and all(abs(v) < 60 for v in bb), bb)
-        check('%s has collision or is a thin / flat piece' % name, p['collision_boxes'] > 0 or p['group'] in ('road', 'sign', 'track', 'signal', 'barrier', 'prop', 'canopy', 'light') or name.endswith(('Cone', 'Cross_Sign')) or p['size'][2] < 0.4, p['collision_boxes'])
+        check('%s has collision or is a thin / flat piece' % name, p['collision_boxes'] > 0 or p['group'] in ('road', 'sign', 'track', 'signal', 'barrier', 'prop', 'canopy', 'light', 'glass') or name.endswith(('Cone', 'Cross_Sign')) or p['size'][2] < 0.4, p['collision_boxes'])
 
 
 def toll_tests():
     kit = TK.build_all(os.path.join(WORK, 'toll'), os.path.join(WORK, '..', 'hindi_words_infra.json') if os.path.exists(os.path.join(WORK, '..', 'hindi_words_infra.json')) else None, export=False)
     P = kit['pieces']; L = TK.LAYOUT
-    piece_checks(kit, 'SM_HTS_Toll_', {'_default': 700, 'SM_HTS_Toll_RateBoard': 2600, 'SM_HTS_Toll_Office_Admin': 700, 'SM_HTS_Toll_LaneSign_All': 450})
+    piece_checks(kit, 'SM_HTS_Toll_', {'_default': 60000, 'SM_HTS_Toll_Office_Admin': 120000, 'SM_HTS_Toll_Canopy_Span': 120000, 'min:SM_HTS_Toll_Booth_Single': 9000, 'min:SM_HTS_Toll_Canopy_Span': 30000, 'min:SM_HTS_Toll_Office_Admin': 30000, 'min:SM_HTS_Toll_Office_Small': 12000})   # rule 12: hero pieces 20k to 150k triangles (the booth is repeated per lane, the canopy per lane module: kept in the lower half)
     check('toll lane module = pitch', abs(L['pitch'] - (L['lane'] + L['island'])) < 1e-9 and abs(L['pitch'] - 5.3) < 1e-9)
     check('toll lane clear width fits a 2.5 m truck with 0.4 m each side', L['lane'] - 2.5 >= 0.8, L['lane'])
     check('island is at least 1.9 m wide (SP:84)', P['SM_HTS_Toll_Island_Core_L12']['size'][1] >= 1.9 - 1e-6, P['SM_HTS_Toll_Island_Core_L12']['size'])
     cs = P['SM_HTS_Toll_Canopy_Span']['bbox']
     check('canopy lowest edge >= 5.5 m (NH minimum, truck 3.5 m)', cs[4] >= 5.5 - 1e-6, cs[4])
     check('canopy end cap lowest edge >= 5.5 m', P['SM_HTS_Toll_Canopy_EndCap']['bbox'][4] >= 5.5 - 1e-6)
-    check('canopy depth along x is 13 m and width one lane pitch', abs(P['SM_HTS_Toll_Canopy_Span']['size'][0] - 13.0) < 1e-6 and abs(P['SM_HTS_Toll_Canopy_Span']['size'][1] - 5.3) < 1e-6)
+    check('canopy depth along x is 13 m and width one lane pitch', abs(P['SM_HTS_Toll_Canopy_Span']['size'][0] - 13.0) < 3e-3 and abs(P['SM_HTS_Toll_Canopy_Span']['size'][1] - 5.3) < 3e-3)
     for k in ('ETC', 'Cash', 'All'):
         b = P['SM_HTS_Toll_LaneSign_' + k]['bbox']
         check('lane sign %s hangs at least 4.5 m up and below the canopy' % k, b[4] >= 4.5 and b[5] <= 5.5 + 1e-6, b[4:6])
@@ -70,7 +70,7 @@ def toll_tests():
     rb = P['SM_HTS_Toll_RateBoard']
     check('rate board has the blank display slot', 'M_HTS_Infra_Display' in rb['slots'])
     check('apron top is 0.02 over the road and 0.45 thick', 0.02 <= P['SM_HTS_Toll_Apron_5p3x12']['bbox'][5] <= 0.0225 and abs(P['SM_HTS_Toll_Apron_5p3x12']['bbox'][4] + 0.45) < 1e-6)
-    check('kit triangle total under 9,000', kit['tris_total'] <= 9000, kit['tris_total'])
+    check('kit triangle total under 300,000 (rule 12: detail where it is seen)', kit['tris_total'] <= 300000, kit['tris_total'])
     # assembled plazas
     for n in (2, 3, 4, 6):
         inst = TK.assemble(n, 3.5)
@@ -123,7 +123,7 @@ def toll_tests():
 def station_tests():
     kit = SK.build_all(os.path.join(WORK, 'station'), os.path.join(WORK, '..', 'hindi_words_infra.json') if os.path.exists(os.path.join(WORK, '..', 'hindi_words_infra.json')) else None, export=False)
     P = kit['pieces']; L = SK.LAYOUT
-    piece_checks(kit, 'SM_HTS_Stn_', {'_default': 450, 'SM_HTS_Stn_Building_Terminus': 900, 'SM_HTS_Stn_Building_Medium': 600, 'SM_HTS_Stn_Fob_Stair_Flight_H3': 300})
+    piece_checks(kit, 'SM_HTS_Stn_', {'_default': 60000, 'SM_HTS_Stn_Building_Terminus': 190000, 'SM_HTS_Stn_Building_Medium': 150000, 'SM_HTS_Stn_Goods_Shed': 100000, 'SM_HTS_Stn_Track_Stub_L6': 40000, 'SM_HTS_Stn_Platform_Island_L6': 60000, 'min:SM_HTS_Stn_Building_Medium': 60000, 'min:SM_HTS_Stn_Building_Terminus': 80000, 'min:SM_HTS_Stn_Platform_Side_L6': 15000, 'min:SM_HTS_Stn_Track_Stub_L6': 15000})
     check('platform height is 0.84 m over the rail head', abs(L['plat_top'] - L['rail_head'] - 0.84) < 1e-9)
     check('platform coping face 1.675 m from the track centre', L['coping'] == 1.675)
     check('gauge 1.676 m', L['gauge'] == 1.676)
@@ -138,7 +138,7 @@ def station_tests():
         # the lowest horizontal parts (roof edge) must be at least 3.8 m over the platform; the Y-column fork may be lower
         check('%s roof edge is >= 4.4 m over the rail head and stays out of the gauge' % n, b[5] > 5.0, b)
     check('buffer stop height 1.1 m', 1.6 <= P['SM_HTS_Stn_Track_Buffer_Stop']['size'][2] <= 1.8)
-    check('name board 3.0 x 0.9 m on posts', abs(P['SM_HTS_Stn_NameBoard_L30']['size'][0] - 3.0) < 1e-6)
+    check('name board 3.0 x 0.9 m on posts', abs(P['SM_HTS_Stn_NameBoard_L30']['size'][0] - 3.0) < 3e-3)
     check('building front facade at y = 0 (the plinth reaches 0.12 m in front)', all(P['SM_HTS_Stn_Building_' + n]['bbox'][2] <= -0.1 for n in ('Small', 'Medium', 'Terminus')))
     # structure gauge: nothing but platforms, tracks, signals and crossing parts within 2.36 m of the track centre below 4.42 m over the rail head
     gauge_ok = []
@@ -183,7 +183,7 @@ def station_tests():
     ymax = max([b[3]] + [l[3] for l in lands]); ymin = min([b[2]] + [l[2] for l in lands])
     check('medium station: deck + landings span from the side platform to the island', ymax >= SK.COPING + 1.5 and ymin <= -(SK.COPING + 1.5), (ymin, ymax))
     check('medium station: deck underside 6.7 m over the ground, 6.5 m over the rail head', abs((b[4] - SK.RAIL_HEAD) - 6.5) < 0.01, b[4] - SK.RAIL_HEAD)
-    check('kit triangle total under 6,000', kit['tris_total'] <= 6000, kit['tris_total'])
+    check('kit triangle total under 800,000 (rule 12: detail where it is seen)', kit['tris_total'] <= 800000, kit['tris_total'])
 
 
 def run():

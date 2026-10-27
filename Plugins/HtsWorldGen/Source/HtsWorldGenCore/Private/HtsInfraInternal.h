@@ -27,7 +27,7 @@ namespace HtsInfra
 		std::array<double, 6> Bbox{};         // x0 x1 y0 y1 z0 z1 in the kit frame
 		std::array<double, 3> Size{};
 		int Tris = 0, Cols = 0;
-		std::string Group;
+		std::string Group, Glass;              // Glass: the companion mesh with the glass faces of the piece (Nanite draws no translucency): placed with the same transform
 	};
 
 	/** A kit: the layout numbers and the pieces of <kit>_manifest.json (written by the Blender script: the single source of the dimensions). */

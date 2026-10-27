@@ -157,7 +157,7 @@ bool FHtsInfraCarveInputTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// The imported kits against their manifests (size, mirror of y by the FBX import, collision boxes, material slots resolved). Skips (with a message, no failure) when the kits are not imported in this project.
+// The imported kits against their manifests (size, mirror of y by the FBX import, collision boxes, material slots resolved, Nanite on). Skips (with a message, no failure) when the kits are not imported in this project.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsInfraRealAssetsTest, "Hts.Infra.RealAssets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FHtsInfraRealAssetsTest::RunTest(const FString& Parameters)
 {
@@ -189,6 +189,9 @@ bool FHtsInfraRealAssetsTest::RunTest(const FString& Parameters)
 			if (Body && Body->AggGeom.GetElementCount() != Boxes) AddInfo(FString::Printf(TEXT("%s: %d box, %d convex, %d sphere, %d capsule shapes, trace flag %d, wanted %d"), *P.Key, Body->AggGeom.BoxElems.Num(), Body->AggGeom.ConvexElems.Num(), Body->AggGeom.SphereElems.Num(), Body->AggGeom.SphylElems.Num(), static_cast<int32>(Body->CollisionTraceFlag), Boxes));
 			TArray<TSharedPtr<FJsonValue>> Slots = Piece->GetArrayField(TEXT("slots"));
 			TestEqual(*FString::Printf(TEXT("%s: material slots"), *P.Key), Mesh->GetStaticMaterials().Num(), Slots.Num());
+			// rule 12: static kit pieces are Nanite meshes; the glass companions are not (Nanite draws no translucency)
+			const bool bGlassPiece = Piece->GetStringField(TEXT("group")) == TEXT("glass");
+			TestEqual(*FString::Printf(TEXT("%s: Nanite %s"), *P.Key, bGlassPiece ? TEXT("off (glass)") : TEXT("on")), Mesh->NaniteSettings.bEnabled, !bGlassPiece);
 			for (int32 I = 0; I < Slots.Num() && I < Mesh->GetStaticMaterials().Num(); ++I)
 			{
 				const UMaterialInterface* Mat = Mesh->GetStaticMaterials()[I].MaterialInterface;

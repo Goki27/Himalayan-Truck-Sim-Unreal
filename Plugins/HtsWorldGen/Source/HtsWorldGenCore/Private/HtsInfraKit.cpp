@@ -61,7 +61,7 @@ namespace HtsInfra
 			const double Tr = Kv.second.Num("tris", -1.0), Co = Kv.second.Num("collision_boxes", 0.0);
 			if (!(Tr >= 0.0)) { Error = Path + ": piece " + Kv.first + ": tris is not a number"; return false; }
 			P.Tris = static_cast<int>(Tr); P.Cols = static_cast<int>(Co);
-			P.Group = Kv.second.Str("group");
+			P.Group = Kv.second.Str("group"); P.Glass = Kv.second.Str("glass_companion");
 			Pieces[Kv.first] = P;
 		}
 		return true;

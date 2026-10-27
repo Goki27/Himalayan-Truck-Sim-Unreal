@@ -98,15 +98,20 @@ namespace HtsInfra
 		}
 
 		struct Rows { std::map<std::string, std::vector<double>> M; long long N = 0; };
-		void AddRows(Rows& R, const std::vector<Inst>& Recipe, const Frame& F)
+		void AddRows(Rows& R, const std::vector<Inst>& Recipe, const Frame& F, const Kit& K)
 		{
 			for (const Inst& I : Recipe)
 			{
 				const Row W = ToWorld(I, F);
-				std::vector<double>& V = R.M[I.Piece];
-				V.push_back(Round(W.X, 3)); V.push_back(Round(W.Y, 3)); V.push_back(Round(W.Z, 3)); V.push_back(Round(W.Yaw, 2));
-				V.push_back(Round(W.Sx, 4)); V.push_back(Round(W.Sy, 4)); V.push_back(Round(W.Sz, 4));
-				++R.N;
+				const PieceInfo* Pi = K.Find(I.Piece);
+				for (const std::string* Name : { &I.Piece, Pi && !Pi->Glass.empty() ? &Pi->Glass : nullptr })     // the piece and the mesh with its glass
+				{
+					if (!Name) continue;
+					std::vector<double>& V = R.M[*Name];
+					V.push_back(Round(W.X, 3)); V.push_back(Round(W.Y, 3)); V.push_back(Round(W.Z, 3)); V.push_back(Round(W.Yaw, 2));
+					V.push_back(Round(W.Sx, 4)); V.push_back(Round(W.Sy, 4)); V.push_back(Round(W.Sz, 4));
+					++R.N;
+				}
 			}
 		}
 
@@ -197,8 +202,8 @@ namespace HtsInfra
 			for (const TollPlaza& P : Plazas)
 			{
 				Frame F; F.X = P.X; F.Y = P.Y; F.Z = P.Z; F.PsiDeg = P.PsiDeg;
-				AddRows(Rw, P.Recipe, F);
-				for (const Inst& I : P.Recipe) Used.insert(I.Piece);
+				AddRows(Rw, P.Recipe, F, TollKit);
+				for (const Inst& I : P.Recipe) { Used.insert(I.Piece); if (const PieceInfo* Pi = TollKit.Find(I.Piece)) if (!Pi->Glass.empty()) Used.insert(Pi->Glass); }
 				const double Half = P.Lanes * TollKit.N("pitch") / 2.0;
 				for (const double Xk : { -12.0, 0.0, 12.0 })
 				{
@@ -318,8 +323,8 @@ namespace HtsInfra
 			for (const Station& S : Stations)
 			{
 				Frame F; F.X = S.X; F.Y = S.Y; F.Z = S.Z; F.PsiDeg = S.PsiDeg; F.Mirror = S.Mirror;
-				AddRows(Rw, S.Recipe, F);
-				for (const Inst& I : S.Recipe) Used.insert(I.Piece);
+				AddRows(Rw, S.Recipe, F, StationKit);
+				for (const Inst& I : S.Recipe) { Used.insert(I.Piece); if (const PieceInfo* Pi = StationKit.Find(I.Piece)) if (!Pi->Glass.empty()) Used.insert(Pi->Glass); }
 				const double Len = S.Fp.X1 - S.Fp.X0;
 				for (double Xk = S.Fp.X0 + 12.0; Xk <= S.Fp.X1 - 8.0; Xk += 20.0)
 				{
