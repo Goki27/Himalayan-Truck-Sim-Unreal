@@ -39,6 +39,23 @@ namespace HtsVeh
 			return true;
 		}
 
+		constexpr double DockWidthShare = 0.16;       // a docked tile is this share of the screen width (at most 24 % of its height) ...
+		constexpr double DockMarginShare = 0.012;     // ... this far from its side edge ...
+		constexpr double DockTopShare = 0.46;         // ... with its top at this share of the height: below the cargo panel, above the mini map and the key help
+
+		/** The tile a mirror gets when its model is not in the picture (the cab view at the default 89 degrees looks straight ahead: the housings are outside it): at the left or right edge, in the shape of the
+		 *  render target. False for a screen that is not a size or too small for a MinSidePx mirror. */
+		inline bool DockedTile(bool bLeft, double ScreenW, double ScreenH, Rect& Out)
+		{
+			if (!std::isfinite(ScreenW) || !std::isfinite(ScreenH) || !(ScreenW > 1.0) || !(ScreenH > 1.0)) return false;
+			double W = ScreenW * DockWidthShare, H = W * Height / Width;
+			if (H > 0.24 * ScreenH) { H = 0.24 * ScreenH; W = H * Width / Height; }
+			if (W < MinSidePx || H < MinSidePx) return false;
+			const double X0 = bLeft ? ScreenW * DockMarginShare : ScreenW - ScreenW * DockMarginShare - W, Y0 = ScreenH * DockTopShare;
+			Out = Rect{ X0, Y0, X0 + W, Y0 + H };
+			return true;
+		}
+
 		/** The yaw (degrees, in the vehicle's frame) a mirror's capture camera looks: back, turned outward. */
 		inline double LookYawDeg(bool bLeft) { return bLeft ? 180.0 - OutwardDeg : -180.0 + OutwardDeg; }
 

@@ -84,3 +84,47 @@ HTS_TEST(Mirrors_Capture_Looks_Back_And_A_Little_Outward)
 	HTS_CHECK(FovDeg >= 30.0 && FovDeg <= 60.0);
 	HTS_CHECK(Width >= 256 && Width <= 384 && Height >= 160 && Height <= 384);          // the head's 256-384 px
 }
+
+HTS_TEST(Mirrors_Docked_Tiles_Sit_At_The_Side_Edges_Clear_Of_The_Other_Panels)
+{
+	// QA 2026-10-28: at the default cab view the models' mirror housings are outside the picture (89 degrees), so no mirror was seen at all. The fallback: a tile at each side edge, the lower half of the picture,
+	// clear of the cargo panel (top right) and the mini map (bottom left)
+	const double Sizes[][2] = { { 1920, 1080 }, { 2560, 1440 }, { 1280, 720 }, { 3440, 1440 }, { 1920, 1200 }, { 1024, 768 }, { 800, 600 }, { 3840, 2160 } };
+	for (const auto& S : Sizes)
+	{
+		const double W = S[0], H = S[1];
+		Rect L, R;
+		HTS_REQUIRE(DockedTile(true, W, H, L));
+		HTS_REQUIRE(DockedTile(false, W, H, R));
+		for (const Rect& T : { L, R })
+		{
+			HTS_CHECK(T.X0 >= 0.0 && T.Y0 >= 0.0 && T.X1 <= W && T.Y1 <= H);
+			HTS_CHECK_NEAR((T.X1 - T.X0) / (T.Y1 - T.Y0), static_cast<double>(Width) / Height, 0.01);          // the render target's shape: no stretching
+			HTS_CHECK(T.X1 - T.X0 >= MinSidePx && T.Y1 - T.Y0 >= MinSidePx);
+			HTS_CHECK(T.X1 - T.X0 <= MaxScreenShare * W);
+			HTS_CHECK(T.Y0 >= 0.3 * H && T.Y1 <= 0.72 * H);                                                      // not on the cargo panel, not on the mini map or the key help
+		}
+		HTS_CHECK(L.X0 < 0.03 * W && R.X1 > 0.97 * W && L.X1 < 0.5 * W && R.X0 > 0.5 * W);                    // at the two edges
+		HTS_CHECK_NEAR(L.X0, W - R.X1, 1e-9);                                                                  // symmetric
+		HTS_CHECK_NEAR(L.Y0, R.Y0, 1e-9);
+		HTS_CHECK_NEAR(L.X1 - L.X0, R.X1 - R.X0, 1e-9);
+	}
+	// the same call twice gives the same tile
+	Rect A, B;
+	HTS_CHECK(DockedTile(true, 1920, 1080, A) && DockedTile(true, 1920, 1080, B));
+	HTS_CHECK(A.X0 == B.X0 && A.Y0 == B.Y0 && A.X1 == B.X1 && A.Y1 == B.Y1);
+}
+
+HTS_TEST(Mirrors_Docked_Tile_Breaks_Gracefully)
+{
+	Rect T;
+	HTS_CHECK(!DockedTile(true, 0.0, 1080.0, T));
+	HTS_CHECK(!DockedTile(true, 1920.0, -5.0, T));
+	HTS_CHECK(!DockedTile(false, Nan, 1080.0, T));
+	HTS_CHECK(!DockedTile(false, 1920.0, Nan, T));
+	HTS_CHECK(!DockedTile(true, INFINITY, 1080.0, T));
+	HTS_CHECK(!DockedTile(true, 100.0, 60.0, T));                                       // a window too small for a 24 px mirror
+	HTS_CHECK(DockedTile(true, 16000.0, 9000.0, T));                                    // a huge one still works, inside the screen
+	HTS_CHECK(T.X1 <= 16000.0 && T.Y1 <= 9000.0);
+	HTS_CHECK(DockedTile(true, 7680.0, 800.0, T) && T.Y1 <= 800.0);                    // an absurdly wide screen: the height rules
+}

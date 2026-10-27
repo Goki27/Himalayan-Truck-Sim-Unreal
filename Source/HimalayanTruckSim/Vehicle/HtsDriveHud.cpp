@@ -257,6 +257,7 @@ void AHtsDriveHUD::DrawHUD()
 					Pts[K] = HtsVeh::Mirrors::Pt{ Q.X, Q.Y };
 				}
 				bTile = bFront && HtsVeh::Mirrors::TileFor(Pts, 8, Canvas->ClipX, Canvas->ClipY, R);
+				if (!bTile) bTile = HtsVeh::Mirrors::DockedTile(I == 0, Canvas->ClipX, Canvas->ClipY, R);          // the housing is out of the picture (the default cab view): the mirror sits at the side edge instead
 			}
 			TruckW->SetMirrorTile(I, bTile);
 			if (!bTile || !TruckW->MirrorHasImage(I)) continue;

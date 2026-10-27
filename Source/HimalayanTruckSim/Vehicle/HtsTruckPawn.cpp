@@ -267,6 +267,8 @@ void AHtsTruckPawn::BeginPlay()
 			bool bAutoArg = false;
 			Root->TryGetBoolField(TEXT("automatic"), bAutoArg);                                  // "automatic": true in the drive arguments: a key test without the clutch dance
 			if (bScript || bRoute || bAutoArg) { ApplyGearboxMode(HtsVeh::Ignition::Mode::Automatic); bGearboxScripted = true; }                          // the scripted drives and the route autopilot drive the automatic gearbox
+			bool bMirrorsArg = true;
+			if (Root->TryGetBoolField(TEXT("mirrors"), bMirrorsArg)) SetMirrorsEnabled(bMirrorsArg);       // "mirrors": false / true: the live mirrors off / on for a before-after film (hts.Mirrors)
 			FString GearboxArg;
 			if (!bScript && !bRoute && Root->TryGetStringField(TEXT("gearbox"), GearboxArg))   // "gearbox": "auto" | "manual" | "pure": a key test in a known mode, whatever the saved setting says
 			{
