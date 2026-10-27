@@ -182,12 +182,14 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	const HtsAud::EngineProfile* FromData = bSounds ? Sounds.ForVehicle(TCHAR_TO_UTF8(*VehicleId.ToString())) : nullptr;
 	HtsAud::EngineProfile P = FromData ? *FromData : (Spec.Horsepower >= 220.f ? HtsAud::MakeHeavy6() : HtsAud::MakeMedium4());
 	ProfileName = FromData ? UTF8_TO_TCHAR(Sounds.ProfileIds[FromData - Sounds.Profiles.data()].c_str()) : (Spec.Horsepower >= 220.f ? TEXT("code heavy6") : TEXT("code medium4"));
-	if (Spec.IdleRpm > 200.f) P.IdleRpm = Spec.IdleRpm;
-	if (Spec.RedlineRpm > Spec.IdleRpm * 1.5f) P.GovernorRpm = Spec.RedlineRpm;
-	if (Spec.GearRatios.Num() > 0) { P.TopGear = Spec.GearRatios.Num(); P.DirectGear = 0; for (int32 G = 0; G < Spec.GearRatios.Num(); ++G) if (FMath::IsNearlyEqual(Spec.GearRatios[G], 1.f, 0.02f)) P.DirectGear = G + 1; }
+	{
+		// the rpm band, the gears and the turbo are the spec's (the physics session's numbers): the same rule as the tests (HtsAud::ApplySpec)
+		HtsAud::VehicleSpecNumbers Numbers;
+		Numbers.IdleRpm = Spec.IdleRpm; Numbers.RedlineRpm = Spec.RedlineRpm; Numbers.TurboLagS = Spec.TurboLag; Numbers.bTurbo = Spec.bTurbo;
+		for (float R : Spec.GearRatios) Numbers.GearRatios.push_back(R);
+		P = HtsAud::ApplySpec(P, Numbers);
+	}
 	GearRatios = Spec.GearRatios;
-	P.bTurbo = P.bTurbo && Spec.bTurbo;
-	if (Spec.TurboLag > 0.f) P.TurboSpoolS = Spec.TurboLag;
 	KerbTonnes = Spec.KerbTonnes; MaxCargoTonnes = FMath::Max(0.1f, Spec.MaxCargoTonnes); AirMaxBar = Spec.AirMaxBar;
 	Logic = MakeUnique<HtsAud::VehicleAudioLogic>(P);
 	if (bReady || !GetOwner()) return;

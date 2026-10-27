@@ -300,7 +300,7 @@ namespace HtsAud
 			{
 				// a traffic voice: its engine, its tyres' roar (the louder part of a car passing at speed) and its air
 				const float TyreRoar = Ty[0] > 1e-5f ? TyreBp[0].K * TyreBp[0].Bandpass(Noise()) * 0.22f * Ty[0] : 0.f;
-				L = R = AirLp.Lowpass(EngExt + Turbo * 0.5f + TyreRoar + Hiss) * Dist;
+				L = R = AirLp.Lowpass(EngExt + Turbo * 0.5f + 0.6f * Whine + TyreRoar + Hiss) * Dist;      // the whine: a scooter's CVT
 			}
 			else
 			{

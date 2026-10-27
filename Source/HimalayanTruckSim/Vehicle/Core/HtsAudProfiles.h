@@ -34,4 +34,23 @@ namespace HtsAud
 
 	/** The 1-based cylinder that fires in slot Slot (0 .. Cylinders - 1) of a sanitised profile. */
 	int FiringCylinder(const EngineProfile& P, int Slot);
+
+	/** The engine numbers of a vehicle's spec that the sound follows (the physics session owns them: Data/Vehicles/catalogue.json "spec", UHtsVehicleSpec in the game). */
+	struct VehicleSpecNumbers
+	{
+		double IdleRpm = 0.0;
+		double RedlineRpm = 0.0;          // the governor cuts the fuel here
+		double TurboLagS = 0.0;
+		std::vector<double> GearRatios;
+		bool bTurbo = true;
+		double FinalDrive = 0.0, TransferHigh = 0.0, TransferLow = 0.0;   // 0 = not in the spec (the offline drives then use their own)
+		double TyreRadiusM = 0.0;         // the driven axles' (the largest radius of the spec's axles)
+	};
+
+	/** The spec block of a catalogue entry (catalogue.json text). False with Error when the text is not JSON or the vehicle or its spec is missing. */
+	bool ReadCatalogueSpec(std::string_view CatalogueText, std::string_view VehicleId, VehicleSpecNumbers& Out, std::string& Error);
+
+	/** The profile with the spec's numbers: idle, governor (the redline), the gears (top = their count, direct = the ratio within 2 % of 1.0, else the top) and the turbo lag; the turbo
+	 *  only when both the profile and the spec have one. A number that is not usable keeps the profile's own. The one rule of the game and the tests. */
+	EngineProfile ApplySpec(const EngineProfile& P, const VehicleSpecNumbers& S);
 }

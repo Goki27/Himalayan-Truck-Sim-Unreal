@@ -45,12 +45,19 @@ namespace
 		return S;
 	}
 
-	EngineProfile Yak()
+	/** A drivable vehicle's profile with its catalogue spec applied (idle, governor, gears, turbo), as the game applies it. */
+	EngineProfile WithSpec(const char* VehicleId)
 	{
 		const EngineSounds S = Sounds();
-		const EngineProfile* P = S.ForVehicle("heavy_kraz250");
-		return P ? *P : EngineProfile();
+		const EngineProfile* P = S.ForVehicle(VehicleId);
+		VehicleSpecNumbers Spec;
+		std::string Error;
+		const bool bSpec = ReadCatalogueSpec(RepoFile("Data/Vehicles/catalogue.json"), VehicleId, Spec, Error);
+		HTS_CHECK_MSG(bSpec, std::string(VehicleId) + ": " + Error);
+		return ApplySpec(P ? *P : EngineProfile(), Spec);
 	}
+
+	EngineProfile Yak() { return WithSpec("heavy_kraz250"); }
 
 	/** Ids of the catalogue's drivable vehicles. */
 	std::set<std::string> DrivableIds()
@@ -136,15 +143,15 @@ HTS_TEST(AudProfiles_The_Yak_Is_The_Old_V8_Without_A_Turbo)
 	const EngineSounds S = Sounds();
 	for (const char* Id : { "heavy_kraz250", "heavy_kraz250_dump", "heavy_kraz250_tanker", "heavy_kraz250_cement", "heavy_kraz250_mixer" })
 	{
-		const EngineProfile* P = S.ForVehicle(Id);
-		HTS_REQUIRE(P != nullptr);
-		HTS_CHECK_EQ(P->Cylinders, 8);
-		HTS_CHECK(!P->bTurbo);
-		HTS_CHECK(!P->bCompressionBrake);           // the exhaust flap brake
-		HTS_CHECK_NEAR(P->GovernorRpm, 2100.0, 1e-9);
-		HTS_CHECK_EQ(P->TopGear, 5);
-		HTS_CHECK_EQ(P->DirectGear, 4);             // YaMZ-236N: 4th is 1.00, 5th 0.66
-		HTS_CHECK(P->TransferTeeth > 0.0);
+		// the rpm band and the gears are the catalogue spec's (the physics session owns them): the KrAZ-250's 600 idle, 2275 redline, 5 speeds with the 4th direct
+		const EngineProfile P = WithSpec(Id);
+		HTS_CHECK_EQ(P.Cylinders, 8);
+		HTS_CHECK(!P.bTurbo);
+		HTS_CHECK(!P.bCompressionBrake);            // the exhaust flap brake
+		HTS_CHECK_MSG(P.GovernorRpm >= 2100.0 && P.GovernorRpm <= 2400.0, std::string(Id) + " governor " + std::to_string(P.GovernorRpm));
+		HTS_CHECK_EQ(P.TopGear, 5);
+		HTS_CHECK_EQ(P.DirectGear, 4);              // YaMZ-236N: 4th is 1.00, 5th 0.66
+		HTS_CHECK(P.TransferTeeth > 0.0);
 	}
 	const EngineProfile P = Yak();
 	const int Order[8] = { 1, 5, 4, 2, 6, 3, 7, 8 };
@@ -422,8 +429,11 @@ HTS_TEST(AudProfiles_Low_Range_Whines_Through_The_Transfer_Box)
 HTS_TEST(AudProfiles_Yak_Highlight_Tells_Its_Story)
 {
 	const EngineProfile P = Yak();
+	VehicleSpecNumbers YakSpec;
+	std::string SpecError;
+	HTS_REQUIRE(ReadCatalogueSpec(RepoFile("Data/Vehicles/catalogue.json"), "heavy_kraz250", YakSpec, SpecError));           // the gearing of the drive: the physics session's
 	std::vector<HighlightFrame> Tr;
-	const std::vector<float> Synth = RenderHighlight(P, PrFs, nullptr, HighlightScript::Yak, &Tr);
+	const std::vector<float> Synth = RenderHighlight(P, PrFs, nullptr, HighlightScript::Yak, &Tr, &YakSpec);
 	HTS_REQUIRE(Synth.size() == static_cast<size_t>(60 * PrFs) * 2);
 	HTS_REQUIRE(Tr.size() == 3600);
 	float Mx = 0.f;
@@ -466,7 +476,7 @@ HTS_TEST(AudProfiles_Yak_Highlight_Tells_Its_Story)
 	Load(Real.StarterLoop, "Starter_PV3S_Loop.wav"); Load(Real.Puff, "AirPuff.wav"); Load(Real.Release, "AirRelease.wav");
 	Load(Real.Beeper, "ReverseBeeper_Loop.wav"); Load(Real.Horn, "Horn_Truck.wav"); Load(Real.Click, "raw/gear_shift_qubodup_157451.wav");
 	std::printf("    %d of 10 recordings loaded\n", Loaded);
-	const std::vector<float> Real60 = RenderHighlight(P, PrFs, &Real, HighlightScript::Yak);
+	const std::vector<float> Real60 = RenderHighlight(P, PrFs, &Real, HighlightScript::Yak, nullptr, &YakSpec);
 	Mx = 0.f;
 	for (float V : Real60) { bFinite = bFinite && std::isfinite(V); Mx = std::max(Mx, std::fabs(V)); }
 	HTS_CHECK(bFinite && Mx <= 1.f);

@@ -213,13 +213,27 @@ namespace HtsAud
 			if (T >= 54.5) { NewGear = 0; Speed = 0.0; }
 		}
 
-		/** One frame of the Yak's drive: the old 5-speed V8 (YaMZ-236N ratios 5.26 2.90 1.52 1.00 0.66, transfer box 2.28 low / 1.23 high, axles 8.21, tyre radius 0.55 m: Docs/Research/
-		 *  VEHICLE_AUDIO_REFERENCE.md section 8). Road speed follows from the rpm and the ratios, so the rpm drop of every upshift is the real ratio step. */
-		void YakFrame(const EngineProfile& P, double T, int F, AudioIn& In, double& Target, double& Thr, int& NewGear, double& Speed)
+		/** The gearing of the Yak's drive: the vehicle's catalogue spec when given (the physics session's numbers), else the KrAZ-250's (YaMZ-236N 5.26 2.90 1.52 1.00 0.66, transfer box
+		 *  2.28 low / 1.23 high, axles 8.21, tyre radius 0.55 m: Docs/Research/VEHICLE_AUDIO_REFERENCE.md section 8). */
+		struct YakGearing
 		{
-			static const double Ratio[5] = { 5.26, 2.90, 1.52, 1.00, 0.66 };
+			double Ratio[5] = { 5.26, 2.90, 1.52, 1.00, 0.66 };
+			double Low = 2.28, High = 1.23, Final = 8.21, RadiusM = 0.55;
+			explicit YakGearing(const VehicleSpecNumbers* S)
+			{
+				if (!S) return;
+				if (S->GearRatios.size() >= 5) for (int G = 0; G < 5; ++G) if (std::isfinite(S->GearRatios[G]) && S->GearRatios[G] > 0.1) Ratio[G] = S->GearRatios[G];
+				auto Use = [](double V, double& Into) { if (std::isfinite(V) && V > 0.1) Into = V; };
+				Use(S->TransferLow, Low); Use(S->TransferHigh, High); Use(S->FinalDrive, Final); Use(S->TyreRadiusM, RadiusM);
+			}
+		};
+
+		/** One frame of the Yak's drive: the old 5-speed V8 with a transfer box. Road speed follows from the rpm and the ratios, so the rpm drop of every upshift is the real ratio step. */
+		void YakFrame(const EngineProfile& P, const YakGearing& Gr, double T, int F, AudioIn& In, double& Target, double& Thr, int& NewGear, double& Speed)
+		{
+			const double* Ratio = Gr.Ratio;
 			const double Idle = P.IdleRpm, Top = std::min(1900.0, P.GovernorRpm - 150.0);
-			auto SpeedOf = [&](double Rpm, int G, bool bLow) { return G < 1 ? 0.0 : Rpm / 60.0 / (Ratio[std::min(G, 5) - 1] * (bLow ? 2.28 : 1.23) * 8.21) * 2.0 * 3.14159265358979323846 * 0.55; };
+			auto SpeedOf = [&](double Rpm, int G, bool bLow) { return G < 1 ? 0.0 : Rpm / 60.0 / (Ratio[std::min(G, 5) - 1] * (bLow ? Gr.Low : Gr.High) * Gr.Final) * 2.0 * 3.14159265358979323846 * Gr.RadiusM; };
 			In.NumWheels = 6;
 			for (int W = 0; W < 6; ++W) { In.Wheels[W].bContact = true; In.Wheels[W].Sound = (T > 44.0 && T < 50.0) ? TyreSound::Gravel : TyreSound::Asphalt; }
 			In.bIgnition = T > 1.0 && T < 58.0;
@@ -281,7 +295,7 @@ namespace HtsAud
 		}
 	}
 
-	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script, std::vector<HighlightFrame>* Trace)
+	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script, std::vector<HighlightFrame>* Trace, const VehicleSpecNumbers* Spec)
 	{
 		const float Fs = (SampleRate > 0.f && std::isfinite(SampleRate)) ? SampleRate : 48000.f;
 		VehicleAudioLogic L(P);
@@ -294,6 +308,7 @@ namespace HtsAud
 		SampleVoice Loops[4], Starter, Puff, Release, Click, Beeper, Horn;
 		if (Rec) for (int K = 0; K < 4; ++K) Loops[K].Start(&Rec->Loop[K], true, 0.f, 1.f);
 		const double HornT = Script == HighlightScript::Yak ? 56.3 : 49.3;
+		const YakGearing Gearing(Spec);
 		double Rpm = 0.0, Speed = 0.0, SinceShift = 9.0;
 		int Gear = 0;
 		bool bHornDone = false;
@@ -303,7 +318,7 @@ namespace HtsAud
 			AudioIn In;
 			double Target = 0.0, Thr = 0.0;
 			int NewGear = Gear;
-			if (Script == HighlightScript::Yak) YakFrame(P, T, F, In, Target, Thr, NewGear, Speed);
+			if (Script == HighlightScript::Yak) YakFrame(P, Gearing, T, F, In, Target, Thr, NewGear, Speed);
 			else HeavyFrame(P, T, F, In, Target, Thr, NewGear, Speed);
 			if (!In.bIgnition && !In.bStarter) Target = 0.0;
 			if (NewGear != Gear) SinceShift = 0.0;

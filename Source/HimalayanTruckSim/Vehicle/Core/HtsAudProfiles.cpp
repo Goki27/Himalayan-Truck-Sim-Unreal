@@ -28,7 +28,7 @@ namespace HtsAud
 			static const char* Known[] = { "id", "cylinders", "firing_order", "banks", "bank_gain", "bank_delay_ms", "cylinder_spread", "idle_rpm", "governor_rpm", "catch_rpm",
 				"exhaust_formant_hz", "exhaust_formant_gain", "clatter_hz", "clatter", "cab_boom_hz", "cab_resonance_gain", "turbo", "turbo_whine_hz", "turbo_spool_s", "blow_off",
 				"engine_brake", "gear_teeth", "top_gear", "direct_gear", "transfer_teeth", "reverse_alert", "seed",
-				"level", "top_speed_kmh", "ratio_spread", "tyre_noise", "air_brakes", "fan_blades", "fan_ratio" };
+				"level", "top_speed_kmh", "ratio_spread", "tyre_noise", "air_brakes", "fan_blades", "fan_ratio", "cvt" };
 			for (const std::string& K : J.Keys)
 				if (K.empty() || K[0] != '_')
 					if (std::none_of(std::begin(Known), std::end(Known), [&](const char* N) { return K == N; })) return FailAt("unknown key \"" + K + "\"");
@@ -99,7 +99,7 @@ namespace HtsAud
 			}
 			if (!Num("gear_teeth", P.GearTeeth) || !Int("top_gear", 1, 1000000, P.TopGear) || !Int("direct_gear", -1000000, 1000000, P.DirectGear) || !Num("transfer_teeth", P.TransferTeeth)) return false;
 			if (!Num("level", P.Level) || !Num("top_speed_kmh", P.TopSpeedKmh) || !Num("ratio_spread", P.RatioSpread) || !Num("tyre_noise", P.TyreNoise) || !Bool("air_brakes", P.bAirBrakes)) return false;
-			if (!Num("fan_blades", P.FanBlades) || !Num("fan_ratio", P.FanRatio)) return false;
+			if (!Num("fan_blades", P.FanBlades) || !Num("fan_ratio", P.FanRatio) || !Bool("cvt", P.bCvt)) return false;
 			if (const Json* R = J.Find("reverse_alert"))
 			{
 				if (!R->IsString() || (R->Text != "jingle" && R->Text != "beeper")) return FailAt("\"reverse_alert\" must be \"jingle\" or \"beeper\"");
@@ -212,5 +212,50 @@ namespace HtsAud
 		const int K = ((Slot % N) + N) % N;
 		const int C = P.FiringOrder[K];
 		return C >= 1 && C <= N ? C : K + 1;
+	}
+}
+
+namespace HtsAud
+{
+	bool ReadCatalogueSpec(std::string_view CatalogueText, std::string_view VehicleId, VehicleSpecNumbers& Out, std::string& Error)
+	{
+		Out = VehicleSpecNumbers();
+		HtsWorld::Json Root;
+		if (!HtsWorld::ParseJson(CatalogueText, Root, Error)) return false;
+		const HtsWorld::Json* List = Root.Find("vehicles");
+		if (!List || !List->IsArray()) { Error = "the catalogue has no \"vehicles\" list"; return false; }
+		for (const HtsWorld::Json& V : List->Items)
+		{
+			if (!V.IsObject() || V.StringOr("id") != VehicleId) continue;
+			const HtsWorld::Json* Spec = V.Find("spec");
+			if (!Spec || !Spec->IsObject()) { Error = std::string(VehicleId) + " has no spec"; return false; }
+			Out.IdleRpm = Spec->NumberOr("IdleRpm", 0.0);
+			Out.RedlineRpm = Spec->NumberOr("RedlineRpm", 0.0);
+			Out.TurboLagS = Spec->NumberOr("TurboLag", 0.0);
+			Out.bTurbo = Spec->BoolOr("bTurbo", true);
+			if (const HtsWorld::Json* G = Spec->Find("GearRatios"); G && G->IsArray())
+				for (size_t I = 0; I < G->Size() && I < 64; ++I) Out.GearRatios.push_back(G->NumberAt(I, 0.0));
+			Out.FinalDrive = Spec->NumberOr("FinalDrive", 0.0);
+			Out.TransferHigh = Spec->NumberOr("TransferHigh", 0.0);
+			Out.TransferLow = Spec->NumberOr("TransferLow", 0.0);
+			if (const HtsWorld::Json* Axles = Spec->Find("Axles"); Axles && Axles->IsArray())
+				for (const HtsWorld::Json& A : Axles->Items) if (A.IsObject() && A.BoolOr("bDriven", false)) Out.TyreRadiusM = std::max(Out.TyreRadiusM, A.NumberOr("TyreRadius", 0.0));
+			return true;
+		}
+		Error = std::string(VehicleId) + " is not in the catalogue";
+		return false;
+	}
+
+	EngineProfile ApplySpec(const EngineProfile& In, const VehicleSpecNumbers& S)
+	{
+		EngineProfile P = In;
+		if (std::isfinite(S.IdleRpm) && S.IdleRpm > 200.0) P.IdleRpm = S.IdleRpm;
+		if (std::isfinite(S.RedlineRpm) && S.RedlineRpm > 1.5 * P.IdleRpm) P.GovernorRpm = S.RedlineRpm;
+		int Usable = 0, Direct = 0;
+		for (double R : S.GearRatios) if (std::isfinite(R) && R > 0.0) { ++Usable; if (std::fabs(R - 1.0) <= 0.02) Direct = Usable; }
+		if (Usable > 0 && Usable == static_cast<int>(S.GearRatios.size())) { P.TopGear = Usable; P.DirectGear = Direct; }
+		P.bTurbo = P.bTurbo && S.bTurbo;
+		if (std::isfinite(S.TurboLagS) && S.TurboLagS > 0.0) P.TurboSpoolS = S.TurboLagS;
+		return P;
 	}
 }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <vector>
 
+#include "Vehicle/Core/HtsAudProfiles.h"
 #include "Vehicle/Core/HtsAudSynth.h"
 #include "Vehicle/Core/HtsAudTypes.h"
 
@@ -73,7 +74,8 @@ namespace HtsAud
 	std::vector<float> RenderTrafficParade(const std::vector<ParadeItem>& Items, float SampleRate);
 
 	/** The 60 s highlight of a truck for the producer's ear (Script above). Rec null: the synthesiser alone; else the recordings play on top as the game plays them. */
-	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script = HighlightScript::Heavy, std::vector<HighlightFrame>* Trace = nullptr);
+	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script = HighlightScript::Heavy, std::vector<HighlightFrame>* Trace = nullptr,
+		const VehicleSpecNumbers* Spec = nullptr);
 
 	/** Idle to governor in Seconds at a fixed load, the engine alone (exterior). */
 	std::vector<float> RenderSweep(const EngineProfile& P, double Seconds, float SampleRate, float Fuel = 0.7f);

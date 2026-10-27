@@ -122,7 +122,7 @@ Still not real for the Yak: nobody has heard it. No recording of a YaMZ-238 truc
 
 ## 9. Every vehicle of the catalogue (2026-10-27)
 
-The producer's order for the morning: "good sounds, all vehicles". All 34 catalogue vehicles now map to 14 profiles in `Data/Audio/engine_sounds.json`. The full research notes are in `vehicle_audio_raw/D_all_vehicles.md`, with each fact tagged by source, read 2026-10-27. Tags:
+The producer's order for the morning: "good sounds, all vehicles". All 36 catalogue vehicles now map to 16 profiles (the commuter bike and the scooter added later the same night). The player trucks' idle, governor, gears and turbo are not in these profiles: they come from each vehicle's catalogue spec, the physics session's numbers, through `ApplySpec` (the same rule in the game and the tests) in `Data/Audio/engine_sounds.json`. The full research notes are in `vehicle_audio_raw/D_all_vehicles.md`, with each fact tagged by source, read 2026-10-27. Tags:
 - **[source]**: the agent read the page.
 - **[source, search]**: the page was blocked; the figure comes from the search engine's summary of it.
 - **[judgement]**: no source was found.
@@ -146,6 +146,8 @@ The main gap: Indian makers publish power, torque and rated rpm, but almost neve
 | `diesel4_van` | minibus, panel and passenger vans, field ambulance | Force Traveller FM 2.6 (Mercedes-derived) 2596 cc turbo four, rated 2950, 5 speeds (Wikipedia Force Traveller) | governor 3400 [judgement] |
 | `single_bike` | sport motorbike (as an Indian 150-200 cc single) | Bajaj Pulsar 150 / NS200 singles, rated 8500 / 9750, 5-6 speeds (bajajauto.com) | idle 1400 [judgement]; the model is a big sport bike, played as the common Indian single [judgement] |
 | `single_rickshaw` | auto-rickshaw | Bajaj RE 236.2 cc four-stroke air-cooled single, petrol / CNG / LPG, rated 4500-5000, 4 speeds (bajajauto.com) | idle 1300 [judgement] |
+| `single_commuter` | commuter motorbike (added 2026-10-27) | Hero Splendor+ class 97 cc four-stroke single, rated about 8000 rpm, 4 speeds (heromotocorp.com, D_all_vehicles.md 4a) | idle 1400, gearing and level [judgement] |
+| `scooter_cvt` | scooter (added 2026-10-27) | Honda Activa class 109.5 cc four-stroke single, about 7.8 PS at 8000 rpm, 8.9-9.05 N m at 5500 rpm, CVT (bikewale.com, bajajfinserv.in, en.wikipedia.org/wiki/Honda_Activa, read 2026-10-27). The CVT holds the engine near its power while the scooter gathers speed (no gear steps), and its belt and variator whine | idle 1500, the whine order 8 and the hold band 55-85 % of the governor [judgement] |
 
 Common facts (D_all_vehicles.md sections 14-16):
 - **Turn signal:** 60-120 flashes a minute (90 +- 30) under UN R48 and AIS-008 (Wikipedia "Automotive lighting", NZTA vehicle inspection manual). The clause text itself could not be read. We play 90 a minute.

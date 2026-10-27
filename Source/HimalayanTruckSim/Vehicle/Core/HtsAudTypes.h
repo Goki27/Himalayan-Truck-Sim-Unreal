@@ -52,6 +52,7 @@ namespace HtsAud
 		bool bAirBrakes = true;           // air brakes: the brake-release puff, the parking valve, the dryer's purge (cars, bikes and rickshaws have none)
 		double FanBlades = 0.0;           // an air-cooled engine's axial fan: blades (0 = water-cooled, no fan howl)
 		double FanRatio = 0.0;            // the fan's speed over the crank's
+		bool bCvt = false;                // a scooter's belt variator: no gear steps, the rpm held near the power while it gathers speed; GearTeeth is then the whine's order (Hz = order x rpm / 60)
 		double CabResonanceGain = 0.9;
 		ReverseAlert Reverse = ReverseAlert::Jingle;
 		uint32_t Seed = 0x5EED1A11u;      // the personality of the engine: the small cylinder-to-cylinder differences that make an idle lumpy

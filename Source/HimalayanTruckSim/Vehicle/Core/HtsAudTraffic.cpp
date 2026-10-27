@@ -179,13 +179,21 @@ namespace HtsAud
 			if (V.ShiftT > 0.0) V.ShiftT = std::max(0.0, V.ShiftT - Step);
 			auto RpmIn = [&](int G) { return P.GovernorRpm * Speed / GearTopSpeed(P, G); };
 			const double Up = P.GovernorRpm * (0.55 + 0.3 * Thr), Down = std::max(1.2 * P.IdleRpm, 0.32 * P.GovernorRpm);
-			if (V.ShiftT <= 0.0 && Step > 0.0)
+			if (V.ShiftT <= 0.0 && Step > 0.0 && !P.bCvt)
 			{
 				if (V.Gear < P.TopGear && Speed > 0.5 && RpmIn(V.Gear) > Up && Thr > 0.0) { ++V.Gear; V.ShiftT = ShiftS; }
 				else if (V.Gear > 1 && RpmIn(V.Gear) < Down) { --V.Gear; V.ShiftT = 0.7 * ShiftS; }
 			}
 			double Rpm;
 			if (std::isfinite(C.Rpm) && C.Rpm > 0.0) Rpm = std::min(C.Rpm, P.GovernorRpm * 1.02);
+			else if (P.bCvt)
+			{
+				// the variator: under throttle the engine is held near its power (higher the harder it is pushed) until the top ratio's line takes over; off the throttle the rpm falls to
+				// that line (the belt runs on the big pulley); at a stop the centrifugal clutch is out: idle
+				const double TopLine = P.GovernorRpm * Speed / Vtop;
+				const double Hold = Speed > 0.5 && Thr > 0.0 ? P.GovernorRpm * (0.55 + 0.3 * Thr) : 0.0;
+				Rpm = std::clamp(std::max(TopLine, Hold), P.IdleRpm, P.GovernorRpm);
+			}
 			else
 			{
 				Rpm = RpmIn(V.Gear);
@@ -224,6 +232,9 @@ namespace HtsAud
 			Q.Fuel = static_cast<float>(bShifting ? 0.05 : (Speed < 0.5 && Thr < 0.25 ? 0.15 : 0.1 + 0.9 * Thr));
 			Q.EngineGain = 0.7f;
 			Q.Boost = P.bTurbo ? static_cast<float>(0.6 * Thr) : 0.f;
+			// a CVT's belt and variator whine under load, at the profile's order of the engine speed
+			Q.GearWhineHz = P.bCvt ? static_cast<float>(P.GearTeeth * Rpm / 60.0) : 0.f;
+			Q.GearWhineGain = P.bCvt && Speed > 0.5 ? static_cast<float>(0.15 + 0.5 * Thr) : 0.f;
 			// the tyres: about 10 dB per doubling of speed (amplitude ~ v^1.66), the profile's tyre level
 			Q.Tyre[0] = static_cast<float>(std::min(1.5, P.TyreNoise * 0.5 * std::pow(Speed / 25.0, 1.66)));
 			Q.TyreHz = static_cast<float>(250.0 + 18.0 * Speed);

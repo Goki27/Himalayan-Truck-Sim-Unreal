@@ -11,6 +11,7 @@
 #include "Vehicle/Core/HtsAudSynth.h"
 #include "Vehicle/Core/HtsAudTraffic.h"
 #include "Vehicle/Core/HtsAudWav.h"
+#include "World/Core/HtsWorldJson.h"
 
 #include <algorithm>
 #include <cmath>
@@ -75,6 +76,15 @@ namespace
 		static EngineProfile Fallback;
 		const EngineProfile* P = AvSounds().ForVehicle(VehicleId);
 		return P ? *P : Fallback;
+	}
+
+	/** A drivable vehicle's profile with its catalogue spec (idle, governor, gears, turbo) applied, as the game does. */
+	EngineProfile ProfSpec(const char* VehicleId)
+	{
+		VehicleSpecNumbers Spec;
+		std::string Error;
+		HTS_CHECK_MSG(ReadCatalogueSpec(AvFile("Data/Vehicles/catalogue.json"), VehicleId, Spec, Error), std::string(VehicleId) + ": " + Error);
+		return ApplySpec(Prof(VehicleId), Spec);
 	}
 
 	/** One car driving along +x at Speed (m/s), at X, 6 m beside the listener at the origin. */
@@ -162,7 +172,7 @@ HTS_TEST(AudAll_Parser_Reads_And_Checks_The_Vehicle_Keys)
 
 HTS_TEST(AudAll_Traffic_Shifts_Up_Through_Its_Own_Gears)
 {
-	for (const char* Id : { "traffic_car_hatch_a", "traffic_bus_hill_a", "traffic_truck_lorry_open_a", "traffic_bike_sport_a", "traffic_autorickshaw_a" })
+	for (const char* Id : { "traffic_car_hatch_a", "traffic_bus_hill_a", "traffic_truck_lorry_open_a", "traffic_bike_sport_a", "traffic_autorickshaw_a", "traffic_bike_commuter_a" })
 	{
 		const EngineProfile& P = Prof(Id);
 		const double Vtop = P.TopSpeedKmh / 3.6;
@@ -430,7 +440,7 @@ HTS_TEST(AudAll_Break_Traffic_With_Hostile_Motion)
 		std::vector<TrafficCar> Cars;
 		for (int K = 0; K < 4; ++K)
 		{
-			TrafficCar C = Car(100 + K, K == 0 ? &Junk : &Bus, (F % 7 == 0) ? 5000.0 * K : 10.0 * K, Bad[(F + K) % 6]);
+			TrafficCar C = Car(100 + K, K == 0 ? &Junk : (K == 1 ? &Prof("traffic_scooter_a") : &Bus), (F % 7 == 0) ? 5000.0 * K : 10.0 * K, Bad[(F + K) % 6]);
 			C.Throttle = (F % 3 == 0) ? std::nan("") : -1.0;
 			C.Vel[1] = Bad[(F + 2 * K) % 6];
 			Cars.push_back(C);
@@ -463,7 +473,7 @@ HTS_TEST(AudAll_Highlights_Of_The_Other_Player_Trucks)
 	const auto Out = HtsTest::G.Settings.find("audio_out");
 	for (const Truck& Tk : Trucks)
 	{
-		const EngineProfile& P = Prof(Tk.Id);
+		const EngineProfile P = ProfSpec(Tk.Id);
 		const std::vector<float> Synth = RenderHighlight(P, AvFs, nullptr);
 		HTS_REQUIRE(Synth.size() == static_cast<size_t>(60 * AvFs) * 2);
 		float Mx = 0.f;
@@ -491,4 +501,93 @@ HTS_TEST(AudAll_Highlights_Of_The_Other_Player_Trucks)
 		HTS_CHECK(bFinite);
 		if (WriteWav16(Out->second + "/" + Tk.File + ".wav", Hybrid, static_cast<int>(AvFs), 2)) std::printf("    wrote %s/%s.wav\n", Out->second.c_str(), Tk.File);
 	}
+}
+
+HTS_TEST(AudAll_Player_Trucks_Take_Their_Rpm_From_The_Catalogue)
+{
+	// the physics session owns the engine speeds and gears (catalogue "spec"): the sound reads them, it keeps no copy
+	const std::string Cat = AvFile("Data/Vehicles/catalogue.json");
+	HtsWorld::Json Root;
+	std::string Error;
+	HTS_REQUIRE(HtsWorld::ParseJson(AvFile("Data/Audio/engine_sounds.json"), Root, Error));
+	const HtsWorld::Json* Profiles = Root.Find("profiles");
+	HTS_REQUIRE(Profiles && Profiles->IsArray());
+	int Drivable = 0;
+	for (const auto& [Id, Role] : AvCatalogue())
+	{
+		if (Role != "PlayerTruck" && Role != "Tractor") continue;
+		++Drivable;
+		VehicleSpecNumbers Spec;
+		HTS_REQUIRE(ReadCatalogueSpec(Cat, Id, Spec, Error));
+		const EngineProfile P = Sanitise(ApplySpec(Prof(Id.c_str()), Spec));
+		HTS_CHECK_NEAR(P.IdleRpm, Spec.IdleRpm, 1e-9);
+		HTS_CHECK_NEAR(P.GovernorRpm, Spec.RedlineRpm, 1e-9);
+		HTS_CHECK_EQ(P.TopGear, static_cast<int>(Spec.GearRatios.size()));
+		HTS_CHECK(!P.bTurbo || Spec.bTurbo);
+		// and the profile it plays carries no rpm band or gearbox of its own
+		const std::string ProfileId = AvSounds().VehicleProfiles[std::find(AvSounds().VehicleIds.begin(), AvSounds().VehicleIds.end(), Id) - AvSounds().VehicleIds.begin()];
+		for (const HtsWorld::Json& J : Profiles->Items)
+			if (J.StringOr("id") == ProfileId)
+				for (const char* Key : { "idle_rpm", "governor_rpm", "top_gear", "direct_gear" }) HTS_CHECK_MSG(J.Find(Key) == nullptr, ProfileId + " copies " + Key + " of the catalogue spec");
+		if (HtsTest::G.bVerbose) std::printf("    %-22s idle %.0f governor %.0f gears %d (direct %d) turbo %d\n", Id.c_str(), P.IdleRpm, P.GovernorRpm, P.TopGear, P.DirectGear, P.bTurbo ? 1 : 0);
+	}
+	HTS_CHECK(Drivable >= 7);
+	// the new speeds of the physics session (2026-10-27): the Markhor's V10 to 2800, the Monal's six to 2100
+	HTS_CHECK(ProfSpec("heavy_magirus290").GovernorRpm > 2600.0);
+	HTS_CHECK(ProfSpec("artic_ct680").GovernorRpm < 2300.0);
+	// hostile catalogue text and specs: an error, or the profile's own numbers kept
+	VehicleSpecNumbers S;
+	HTS_CHECK(!ReadCatalogueSpec("{", "heavy_kraz250", S, Error));
+	HTS_CHECK(!ReadCatalogueSpec(Cat, "no_such_vehicle", S, Error));
+	HTS_CHECK(!ReadCatalogueSpec(R"({"vehicles": [{"id": "x", "spec": null}]})", "x", S, Error));
+	VehicleSpecNumbers Junk;
+	Junk.IdleRpm = std::nan(""); Junk.RedlineRpm = -5.0; Junk.TurboLagS = INFINITY; Junk.GearRatios = { std::nan(""), -1.0 };
+	const EngineProfile Base = Prof("heavy_kraz250");
+	const EngineProfile J2 = Sanitise(ApplySpec(Base, Junk));
+	HTS_CHECK(std::isfinite(J2.IdleRpm) && J2.GovernorRpm > J2.IdleRpm && J2.TopGear >= 1 && std::isfinite(J2.TurboSpoolS));
+}
+
+HTS_TEST(AudAll_Scooter_Holds_Its_Rpm_On_The_Cvt)
+{
+	// a CVT has no gear steps: the centrifugal clutch takes up, the variator holds the engine near its power while the scooter gathers speed, then the rpm follows the road speed
+	const EngineProfile& P = Prof("traffic_scooter_a");
+	HTS_REQUIRE(P.bCvt);
+	const std::vector<TrafficVoice> V = Drive(&P, 24.0, [](double T) { return std::min(22.0, 1.1 * T); });
+	HTS_REQUIRE(V.size() > 200);
+	int Changes = 0;
+	float Lo = 1e9f, Hi = 0.f, Whine = 0.f;
+	for (size_t I = 1; I < V.size(); ++I)
+	{
+		Changes += V[I].Gear != V[I - 1].Gear;
+		const double T = I / 10.0;
+		if (T > 3.0 && T < 12.0) { Lo = std::min(Lo, V[I].Params.Rpm); Hi = std::max(Hi, V[I].Params.Rpm); Whine = std::max(Whine, V[I].Params.GearWhineGain); }
+		if (V[I].Params.GearWhineGain > 0.f) HTS_CHECK_NEAR(V[I].Params.GearWhineHz, P.GearTeeth * V[I].Params.Rpm / 60.0, 1.0);
+	}
+	HTS_CHECK_EQ(Changes, 0);
+	HTS_CHECK_MSG(Hi < 1.25f * Lo, "variator holds the rpm: " + std::to_string(Lo) + " .. " + std::to_string(Hi));
+	HTS_CHECK_MSG(Lo > 0.4f * static_cast<float>(P.GovernorRpm), "near its power, not at idle: " + std::to_string(Lo));
+	HTS_CHECK(Whine > 0.05f);
+	// off the throttle at the same speed the variator lets the rpm fall
+	const float Pull = Drive(&P, 6.0, [](double T) { return 8.0 + 0.8 * T; }).back().Params.Rpm;
+	const float Coast = Drive(&P, 6.0, [](double T) { return 13.0 - 0.8 * T; }).back().Params.Rpm;
+	HTS_CHECK_MSG(Coast < 0.8f * Pull, "coast " + std::to_string(Coast) + " pull " + std::to_string(Pull));
+	// a geared commuter bike does step through its gears
+	const std::vector<TrafficVoice> B = Drive(&Prof("traffic_bike_commuter_a"), 24.0, [](double T) { return std::min(22.0, 1.1 * T); });
+	int BikeChanges = 0;
+	for (size_t I = 1; I < B.size(); ++I) BikeChanges += B[I].Gear != B[I - 1].Gear;
+	HTS_CHECK(BikeChanges >= 2);
+	// the light voice plays the whine
+	auto Band = [&](float Gain)
+	{
+		VehicleSynth S(P, AvFs, true);
+		SynthParams Q;
+		Q.Rpm = 6000.f; Q.Fuel = 0.6f; Q.Fire = 1.f; Q.EngineGain = 0.7f; Q.Master = 1.f; Q.DistanceGain = 1.f;
+		Q.GearWhineHz = 812.5f; Q.GearWhineGain = Gain;          // between two crank-cycle orders of 6000 rpm (50 Hz apart)
+		std::vector<float> L, Buf(960);
+		for (int C = 0; C < 200; ++C) { S.Render(Buf.data(), 480, Q); for (int I = 0; I < 480; ++I) L.push_back(Buf[2 * I]); }
+		const size_t N = 32768;
+		const std::vector<double> M = AudTest::Spectrum(L, L.size() - N, N);
+		return AudTest::BandEnergy(M, AvFs, N, 808.0, 817.0);
+	};
+	HTS_CHECK(Band(0.5f) > 10.0 * Band(0.f));
 }
