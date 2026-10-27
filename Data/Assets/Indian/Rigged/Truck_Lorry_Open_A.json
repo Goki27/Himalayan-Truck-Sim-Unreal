@@ -9,8 +9,56 @@
  "glass_materials": [
   "Glass_Cab"
  ],
- "textures": 15,
- "materials": 22,
+ "sockets": {
+  "Light_Head_L": [
+   3.869,
+   0.907,
+   1.48
+  ],
+  "Light_Head_R": [
+   3.869,
+   -0.907,
+   1.48
+  ],
+  "Light_Tail_L": [
+   -4.618,
+   0.955,
+   0.955
+  ],
+  "Light_Tail_R": [
+   -4.618,
+   -0.955,
+   0.955
+  ],
+  "Indicator_FL": [
+   3.859,
+   1.012,
+   1.069
+  ],
+  "Indicator_FR": [
+   3.859,
+   -1.012,
+   1.069
+  ],
+  "Indicator_RL": [
+   -4.613,
+   1.098,
+   1.146
+  ],
+  "Indicator_RR": [
+   -4.613,
+   -1.098,
+   1.146
+  ],
+  "Exhaust": [
+   1.814,
+   -1.003,
+   3.266
+  ]
+ },
+ "sockets_estimated": [],
+ "textures": 16,
+ "materials": 19,
  "size_m": [
   9.0,
   2.731,
@@ -19,8 +67,8 @@
  "tris": {
   "Body": [
    50316,
-   9989,
-   2997
+   9953,
+   2979
   ],
   "total_lod0": 104236
  },
@@ -74,7 +122,7 @@
    "tris": [
     17900,
     900,
-    768
+    767
    ]
   },
   {
@@ -90,11 +138,11 @@
    "ring_spread_mm": 32.0,
    "tris": [
     17900,
-    899,
-    765
+    900,
+    767
    ]
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 10.1
+ "seconds": 14.2
 }

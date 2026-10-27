@@ -85,5 +85,63 @@
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 4.8
+ "seconds": 4.8,
+ "sockets": {
+  "Light_Head_L": [
+   1.064,
+   0.332,
+   0.727
+  ],
+  "Light_Head_R": [
+   1.064,
+   -0.332,
+   0.727
+  ],
+  "Light_Tail_L": [
+   -1.444,
+   0.374,
+   0.727
+  ],
+  "Light_Tail_R": [
+   -1.444,
+   -0.374,
+   0.727
+  ],
+  "Indicator_FL": [
+   1.064,
+   0.439,
+   0.627
+  ],
+  "Indicator_FR": [
+   1.064,
+   -0.439,
+   0.627
+  ],
+  "Indicator_RL": [
+   -1.444,
+   0.455,
+   0.877
+  ],
+  "Indicator_RR": [
+   -1.444,
+   -0.455,
+   0.877
+  ],
+  "Exhaust": [
+   -1.339,
+   -0.294,
+   0.3
+  ]
+ },
+ "sockets_estimated": [
+  "Light_Head_L",
+  "Light_Head_R",
+  "Light_Tail_L",
+  "Light_Tail_R",
+  "Indicator_FL",
+  "Indicator_FR",
+  "Indicator_RL",
+  "Indicator_RR",
+  "Exhaust"
+ ]
 }

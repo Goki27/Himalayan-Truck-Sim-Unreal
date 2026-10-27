@@ -3,24 +3,72 @@
  "source": "modelled in Blender (Tools/blender/model_indian_vehicles.py)",
  "notes": [
   "modelled from boxes and profiles to the real class size; no maker name, no plate text",
-  "scaled by 1.0475 to the real length"
+  "scaled by 1.0393 to the real length"
  ],
  "lods": true,
  "glass_materials": [
   "Glass_Visor"
  ],
- "textures": 10,
- "materials": 15,
+ "sockets": {
+  "Light_Head_L": [
+   0.572,
+   0.042,
+   1.122
+  ],
+  "Light_Head_R": [
+   0.572,
+   -0.042,
+   1.122
+  ],
+  "Light_Tail_L": [
+   -0.946,
+   0.042,
+   0.603
+  ],
+  "Light_Tail_R": [
+   -0.946,
+   -0.042,
+   0.603
+  ],
+  "Indicator_FL": [
+   0.52,
+   0.208,
+   1.039
+  ],
+  "Indicator_FR": [
+   0.52,
+   -0.208,
+   1.039
+  ],
+  "Indicator_RL": [
+   -0.894,
+   0.146,
+   0.644
+  ],
+  "Indicator_RR": [
+   -0.894,
+   -0.146,
+   0.644
+  ],
+  "Exhaust": [
+   -0.956,
+   -0.125,
+   0.312
+  ]
+ },
+ "sockets_estimated": [],
+ "textures": 11,
+ "materials": 13,
  "size_m": [
-  1.85,
-  0.775,
-  1.446
+  1.835,
+  0.769,
+  1.435
  ],
  "tris": {
   "Body": [
    12252,
-   4900,
-   1470
+   4836,
+   1464
   ],
   "total_lod0": 27696
  },
@@ -29,14 +77,14 @@
   {
    "mesh": "Tyre_F",
    "hub": [
-    0.6285,
+    0.6236,
     -0.0,
-    0.2252
+    0.2234
    ],
-   "radius": 0.2252,
-   "width": 0.115,
+   "radius": 0.2234,
+   "width": 0.114,
    "runout_mm": 0.0,
-   "ring_spread_mm": 16.2,
+   "ring_spread_mm": 16.0,
    "tris": [
     8156,
     899,
@@ -46,14 +94,14 @@
   {
    "mesh": "Tyre_R",
    "hub": [
-    -0.6285,
+    -0.6236,
     -0.0,
-    0.2252
+    0.2234
    ],
-   "radius": 0.2252,
-   "width": 0.126,
+   "radius": 0.2234,
+   "width": 0.125,
    "runout_mm": 0.0,
-   "ring_spread_mm": 16.2,
+   "ring_spread_mm": 16.0,
    "tris": [
     7288,
     900,
@@ -62,5 +110,5 @@
   }
  ],
  "ground_check_mm": 0.0,
- "seconds": 2.2
+ "seconds": 4.7
 }
