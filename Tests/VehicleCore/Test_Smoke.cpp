@@ -780,3 +780,24 @@ HTS_TEST(SmokeFx_Visible_Tau_Breaks_On_Foreign_Numbers)
 		HTS_CHECK(std::isfinite(T) && T >= 0.0 && T <= 3.0);
 	}
 }
+
+// ---- the head 2026-10-28: warm cruise nearly invisible, the white of a cold engine light and short (a white pillar read as steam)
+
+HTS_TEST(SmokeFx_Warm_Cruise_Is_Nearly_Invisible_And_The_Climb_Is_Not)
+{
+	const double D = 0.10;
+	HTS_CHECK(VisibleTau0(0.3, D) <= 0.1);                           // cruise in a high gear (k 0.1-0.5)
+	HTS_CHECK(VisibleTau0(0.5, D) <= 0.16);
+	HTS_CHECK(VisibleTau0(1.83, D) >= 4.0 * VisibleTau0(0.3, D));    // the climb at least 4 times the cruise
+}
+
+HTS_TEST(SmokeFx_The_White_Of_A_Cold_Engine_Counts_A_Third_In_The_Picture)
+{
+	Out O;
+	O.KSoot = 1.0; O.KWhite = 3.0; O.KBlue = 0.2; O.KVapour = 0.4; O.KStart = 2.0;
+	HTS_CHECK_NEAR(VisibleK(O), 1.0 + 0.35 * 3.0 + 0.2 + 0.4 + 2.0, 1e-9);
+	Out W; W.KWhite = 3.0;
+	HTS_CHECK(VisibleK(W) < 1.1 && VisibleK(W) > 0.9);                // a cold idle's white (k 3) is about 1: a haze, not a pillar
+	Out N; N.KSoot = Nan; N.KWhite = Inf; N.KBlue = -2.0;
+	HTS_CHECK(std::isfinite(VisibleK(N)) && VisibleK(N) >= 0.0);
+}

@@ -408,10 +408,16 @@ namespace HtsSmoke
 		return 0.45 * Cl01(std::fabs(Fin(SpeedMs, 0.0)) / 4.0);        // shortcut: one number for the whole body length, upgrade when the stack of a lorry (behind the cab, in the free stream) needs its own
 	}
 
+	double VisibleK(const Out& O)
+	{
+		auto P = [](double V) { return Cl(Fin(V, 0.0), 0.0, 1000.0); };
+		return P(O.KSoot) + 0.35 * P(O.KWhite) + P(O.KBlue) + P(O.KVapour) + P(O.KStart);
+	}
+
 	double VisibleTau0(double KTotal, double PipeDiameterM)
 	{
 		const double Phys = Cl(Fin(KTotal, 0.0), 0.0, 1000.0) * Cl(Fin(PipeDiameterM, 0.1), 0.0, 0.3);
-		return std::min(3.0, 1.6 * std::pow(Phys, 0.74));
+		return std::min(3.0, 1.8 * std::pow(Phys, 0.95));
 	}
 
 	double PuffScale(double PipeDiameterM, double ExhaustKgS)

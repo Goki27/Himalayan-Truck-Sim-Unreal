@@ -73,6 +73,7 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 				if ((*Tune)->TryGetNumberField(TEXT("puff"), V)) TunePuff = static_cast<float>(V);
 				if ((*Tune)->TryGetNumberField(TEXT("tau"), V)) TuneTau = static_cast<float>(V);
 				if ((*Tune)->TryGetNumberField(TEXT("rate"), V)) TuneRate = static_cast<float>(V);
+				if ((*Tune)->TryGetNumberField(TEXT("wind"), V)) TuneWind = static_cast<float>(V);
 				if ((*Tune)->TryGetNumberField(TEXT("exit"), V)) TuneExitMs = static_cast<float>(V);
 				const TArray<TSharedPtr<FJsonValue>>* St = nullptr;
 				if ((*Tune)->TryGetArrayField(TEXT("stack"), St) && St->Num() >= 3) TuneStackM = FVector((*St)[0]->AsNumber(), (*St)[1]->AsNumber(), (*St)[2]->AsNumber());
@@ -208,10 +209,10 @@ void UHtsExhaustSmoke::PushToNiagara(float Dt)
 	const FVector Vel = Owner ? Owner->GetVelocity() : FVector::ZeroVector;           // cm/s
 	// the size of a puff follows the pipe and the flow (a bigger engine at full load blows a bigger puff); the air beside a moving body goes with it, so the puffs are pulled along (Wind Force of the system)
 	const float PuffScale = static_cast<float>(HtsSmoke::PuffScale(EngineSpec.PipeDiameterM, Out.ExhaustKgS)) * TunePuff;
-	const FVector AirCmS(WindX * 100.0, WindY * 100.0, WindZ * 100.0);
+	const FVector AirCmS(WindX * 100.0, WindY * 100.0, WindZ * 100.0 * TuneWind);
 	const FVector WakeWind = AirCmS + Vel * static_cast<float>(HtsSmoke::WakeCarry(Vel.Size() / 100.0));
 	Fx->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(Out.SpawnRate) * TuneRate);
-	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(HtsSmoke::VisibleTau0(Out.KTotal, EngineSpec.PipeDiameterM)) * HtsSmokeFx::TauGain * TuneTau);      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
+	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(HtsSmoke::VisibleTau0(HtsSmoke::VisibleK(Out), EngineSpec.PipeDiameterM)) * HtsSmokeFx::TauGain * TuneTau);      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
 	Fx->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(Out.Tint[0]), static_cast<float>(Out.Tint[1]), static_cast<float>(Out.Tint[2]), 1.f));
 	Fx->SetVariableVec3(FName("User.ExitDir"), Dir);
 	Fx->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(FMath::Min(Out.ExitSpeedMs, static_cast<double>(TuneExitMs)) * 100.0) * HtsSmokeFx::VelocityScale);            // cm/s
@@ -261,7 +262,7 @@ void UHtsExhaustSmoke::LogStats() const
 			if (FNiagaraSystemInstance* Inst = Ctl->GetSystemInstance_Unsafe())
 				if (Inst->GetEmitters().Num() > 0) { Particles = Inst->GetEmitters()[0]->GetNumParticles(); EmitterState = static_cast<int32>(Inst->GetEmitters()[0]->GetExecutionState()); }
 		const FVector L = Fx->GetComponentLocation();
-		UE_LOG(LogTemp, Log, TEXT("hts.smoke.fx: particles %d emitter state %d (0 active) | component at (%.0f, %.0f, %.0f) cm | registered %d visible %d"), Particles, EmitterState, L.X, L.Y, L.Z, Fx->IsRegistered() ? 1 : 0, Fx->IsVisible() ? 1 : 0);
+		UE_LOG(LogTemp, Log, TEXT("hts.smoke.fx: particles %d emitter state %d (0 active) | component at (%.0f, %.0f, %.0f) cm | registered %d visible %d | world wind (%.1f, %.1f, %.1f) m/s"), Particles, EmitterState, L.X, L.Y, L.Z, Fx->IsRegistered() ? 1 : 0, Fx->IsVisible() ? 1 : 0, WindX, WindY, WindZ);
 	}
 }
 

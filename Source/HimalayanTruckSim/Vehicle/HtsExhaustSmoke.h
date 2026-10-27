@@ -84,7 +84,7 @@ private:
 	TObjectPtr<UStaticMeshComponent> StackMesh;     // the plain stack the model lacks (VehicleSmoke::bDrawPipe)
 
 	// the look's numbers; the drive arguments' "smoke_tune": {"puff", "tau", "exit", "rate", "stack": [x, y, z]} changes them in a debug build for the film iterations
-	float TunePuff = 1.f, TuneTau = 1.f, TuneRate = 1.f;
+	float TunePuff = 1.f, TuneTau = 1.f, TuneRate = 1.f, TuneWind = 1.f;   // TuneWind scales the vertical world wind (debug: "wind": 0 finds out whether an updraft lifts the plume)
 	float TuneExitMs = 12.f;                       // the gas leaves the pipe at up to 100 m/s; the plume's first metre is what the eye sees, so the visual jet is capped (the drag stops it within 2-4 m)
 	FVector TuneStackM = FVector::ZeroVector;      // != 0: the pipe position (vehicle space, m) instead of the table's
 

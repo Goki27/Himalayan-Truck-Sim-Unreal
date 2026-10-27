@@ -177,6 +177,8 @@ namespace HtsSmoke
 	double WakeCarry(double SpeedMs);
 	/** The size multiplier of a puff of the Niagara system (its sprite is 2.4 m x R(s) x this, R ending at 1.05 m) from the pipe's diameter (m) and the exhaust mass flow (kg/s): about 0.8 for a 100 mm pipe at full flow, a plume 2 m wide at its end. Always finite and positive. */
 	double PuffScale(double PipeDiameterM, double ExhaustKgS);
-	/** The optical depth (dimensionless) a puff is given at birth for the soot opacity k (m^-1) of the gas and the pipe diameter (m): the physical k x d is far too faint for an eye (QA 2026-10-28: dots in the air), so it is art-directed as 1.6 x (k d)^0.74, capped at 3 (idle 0.04, a full-load climb 0.45, a launch 1.6). */
+	/** The optical depth (dimensionless) a puff is given at birth for the soot opacity k (m^-1) of the gas and the pipe diameter (m): the physical k x d is far too faint for an eye (QA 2026-10-28: dots in the air), so it is art-directed as 1.8 x (k d)^0.95, capped at 3 (idle 0.02, cruise 0.06, a full-load climb 0.36, a launch 1.8). */
 	double VisibleTau0(double KTotal, double PipeDiameterM);
+	/** The soot opacity k (m^-1) the picture is made from: the soot, blue oil, steam and start cloud as they are, the white of a cold engine at a third (a cold start must not draw a white pillar that reads as steam; art direction 2026-10-28). */
+	double VisibleK(const Out& O);
 }
