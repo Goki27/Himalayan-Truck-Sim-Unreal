@@ -19,12 +19,13 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FHtsTollEvent, const HtsToll::Event&);
 class HIMALAYANTRUCKSIM_API FHtsCareerWallet : public HtsToll::Wallet
 {
 public:
-	explicit FHtsCareerWallet(class UHtsEconomySubsystem* InEconomy) : Economy(InEconomy) {}
+	explicit FHtsCareerWallet(class UHtsEconomySubsystem* InEconomy, bool bInSave = true) : Economy(InEconomy), bSave(bInSave) {}
 	bool HasAccount() const override;
 	double Balance() const override;
 	bool Pay(double Rs, const std::string& Memo) override;
 private:
 	class UHtsEconomySubsystem* Economy;
+	bool bSave;                            // false in a proof run: its test career must never overwrite the player's career file
 };
 
 UCLASS()
@@ -80,4 +81,5 @@ private:
 	HtsToll::FeeTable Fees;
 	TMap<int32, FActive> Active;
 	bool bReady = false;
+	bool bProofRun = false;                // the drive arguments made a test career: nothing is saved
 };

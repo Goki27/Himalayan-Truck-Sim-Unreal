@@ -97,7 +97,7 @@ public:
 	HtsJobs::RefuelResult BuyFuel(double Litres);
 	bool CompanyPaysFuel() const { return HasAcceptedJob() && Career.Active.Spec.Kind == HtsJobs::JobKind::Company; }
 	/** A toll plaza takes its fee from the career's balance, written to the ledger with the plaza as the reason (kind toll) and saved: false (nothing changes) without a career, for an amount that is not finite or not positive, or when the balance is lower - a toll never takes the career into debt. */
-	bool PayToll(double Rs, const std::string& Memo);
+	bool PayToll(double Rs, const std::string& Memo, bool bSave = true);
 
 	// ---------------------------------------------------------------- trucks
 	std::vector<std::string> OwnedTrucks() const { return Career.Trucks; }

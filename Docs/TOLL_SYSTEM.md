@@ -70,4 +70,22 @@ A vehicle that points against the lane's direction is never paid for and never l
 
 ## 7 Results and what is not proven
 
-(filled in at the end of the work; see the last section of this file)
+### Tests (2026-10-27)
+
+| Level | What | Result |
+|---|---|---|
+| Plain C++ `Tests/TollCore/run_tests.bat` (also `set HTS_ASAN=1`) | classes and fees (every class, every car fee 5 to 400 in steps of 5, rounding, return rule, hostile numbers), the fee file and its refusals, the frame arithmetic of the plaza, the real manifest (8 plazas, hinge = kit position, 4 m clear, widest catalogue vehicle), the controller (stop, pay, lift, pass, drop in every lane; timing 1.5 s / 2 s; closed arm solid; 60 km/h approach; not enough money, reverse out, pay again; exact fee; refusing ledger; second vehicle; return rule; ETC slow and fast; half in the zone; crawl through the window; reverse in from the exit; wrong direction; arm never on a vehicle; free drive; NaN, infinite, negative, 1e30 step; frame rate independence; lanes independent), the real ledger (reason, kind, save and load, never below the balance despite the 50,000 debt limit), every lane of the 8 real plazas for a 3-axle truck and a multi-axle combination | **34 tests, 1,244 checks, 0 failed; ASAN green** |
+| Mutations of the controller (break my own work) | no balance check; the arm may close on a vehicle; a wrong-way vehicle counts as forward; paying without standing; a vehicle outside the booth window pays | each one fails at least one test (M2 and M3 needed a new test each) |
+| What the tests found | an ETC payer was judged "backed out" the moment it paid 25 m before the booth and was charged again every frame, the arm never rose: the passage ends when the payer backs out 6 m from WHERE IT PAID (`PaidS`), not from the stop line | fixed, regression test `toll_etc_lane_reads_a_slow_tag...` |
+| Engine, private copy HtsDevToll (headless, `claude_temp/scripts/toll_dev_build.sh`, `toll_dev_test.sh`) | `Hts.Toll.Data` (8 plazas, none left out, 3-axle fee 315 at car fee 85), `Hts.Toll.Economy` (the real `UHtsEconomySubsystem`: one payment, balance lower by the fee, ledger entry kind toll with the plaza as reason, a save and a load keep it, a denial moves nothing and writes nothing, `PayToll` refuses above the balance / zero / negative / NaN, the exact balance is paid and leaves 0), `Hts.Toll.Arms` (with the arm mesh imported: one arm per lane at its hinge, closed it lies across the lane, open it stands 3.5 m above the hinge, solid) | **3 of 3 green** |
+| Kit (Blender) | `check_infra_kits.py` 464 checks and `check_infra_fbx.py` 610 checks with the 4 m lane; the golden recipes of the Python assembly equal the C++ recipes | green |
+| Placement stage (`Tests/InfraCore`) | 52 tests, 210 checks (the barriers array of the manifest is tested; the strips-on-a-curve test) | green |
+| UI core | 154 tests, 148,047 checks with `TxKind::Toll` and the new texts | green |
+
+### Not proven yet (stated plainly)
+
+- **In the real game with the shared editor: nothing yet.** The level still holds the OLD static always-closed boom arms of the first import (3.4 m lanes): that is why the truck could not pass. To fix: close the editor, `claude_temp/scripts/infra_fresh_import_main.sh` (new kit, fresh meshes, vertex colour), editor: `HtsLevelTools ImportInfra {"region": "uttarakhand"}` (no arm rows any more), restart once. Then the proof run: `claude_temp/scripts/toll_proof_args.ps1` writes the drive args (a start 22 m before the arm, `toll_balance` makes a test career that is never saved), `infra_play.sh` takes the pictures (approach, stop, barrier up, the receipt with the balance, not enough money with `-Balance 100`). The pictures of the pay sequence need the lock; they are not taken.
+- **`SampleOf` on a real `AHtsTruckPawn`** (extents from the spec boxes, trailer axles, speed from the velocity) is the only engine code without a test: it needs a drivable pawn with its assets (the private copy has no vehicle content); it is exercised by the proof run. The arm lift direction is found from the mesh itself and tested (`Hts.Toll.Arms`).
+- **Sound:** the events are broadcast; no cue is played (the audio session was asked for names and the API).
+- **The look of the notifications** (position, readability while driving) was not seen; they use the front end's own notification list like the fuel warnings.
+- **Not built:** pay-on-key, monthly and local passes, the cash surcharge without a tag, AI traffic queueing at the booth, a job-level toll refund (the economy has no such field), the plazas that the stage cannot place (17 of 25 toll nodes), a hill-road toll without a plaza.

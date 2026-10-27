@@ -406,11 +406,11 @@ HtsJobs::RefuelResult UHtsEconomySubsystem::BuyFuel(double Litres)
 	return R;
 }
 
-bool UHtsEconomySubsystem::PayToll(double Rs, const std::string& Memo)
+bool UHtsEconomySubsystem::PayToll(double Rs, const std::string& Memo, bool bSave)
 {
 	if (!bCareer || !FMath::IsFinite(Rs) || Rs <= 0.0 || Career.Money.Balance() < Rs) return false;
 	if (!Career.Money.Spend(Rs, HtsJobs::TxKind::Toll, Memo, Career.Day)) return false;
-	SaveCareer();
+	if (bSave) SaveCareer();
 	OnChanged.Broadcast();
 	return true;
 }

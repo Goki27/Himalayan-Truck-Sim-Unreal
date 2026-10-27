@@ -1,11 +1,14 @@
 #include "Toll/HtsTollSubsystem.h"
 
+#include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Toll/HtsTollBarrierActor.h"
 #include "UI/HtsUiSubsystem.h"
 #include "Vehicle/HtsTruckPawn.h"
@@ -17,7 +20,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogHtsToll, Log, All);
 
 bool FHtsCareerWallet::HasAccount() const { return Economy && Economy->HasCareer(); }
 double FHtsCareerWallet::Balance() const { return Economy ? Economy->Balance() : 0.0; }
-bool FHtsCareerWallet::Pay(double Rs, const std::string& Memo) { return Economy && Economy->PayToll(Rs, Memo); }
+bool FHtsCareerWallet::Pay(double Rs, const std::string& Memo) { return Economy && Economy->PayToll(Rs, Memo, bSave); }
 
 namespace
 {
@@ -64,6 +67,23 @@ void UHtsTollSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FString Error;
 	if (!LoadData(Root / TEXT("Data/Regions/uttarakhand/infra_manifest.json"), Root / TEXT("Data/Toll/plazas.json"), Root / TEXT("Data/Toll/fees.json"), Error))
 		UE_LOG(LogHtsToll, Warning, TEXT("No toll plazas in this world: %s"), *Error);
+#if !UE_BUILD_SHIPPING
+	// a recorded run without a front end has no career, so the plaza would let it through free: {"toll_balance": 400} in Data/Generated/ue_drive_args.json starts a test career whose balance is that many rupees (proof pictures of a payment and of not enough money)
+	FString Args;
+	TSharedPtr<FJsonObject> Json;
+	double Balance = 0.0;
+	if (FFileHelper::LoadFileToString(Args, *(Root / TEXT("Data/Generated/ue_drive_args.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Args), Json) && Json.IsValid() && Json->TryGetNumberField(TEXT("toll_balance"), Balance) && FMath::IsFinite(Balance) && Balance >= 0.0)
+	{
+		UHtsEconomySubsystem* Econ = UHtsEconomySubsystem::Get(this);
+		if (Econ && Econ->IsReady())
+		{
+			if (!Econ->HasCareer()) Econ->BeginCareer(FName(TEXT("almora")), TEXT("Toll proof"), 0, 1, false);
+			if (Econ->HasCareer() && Econ->Balance() > Balance) Econ->PayToll(Econ->Balance() - Balance, "proof run: balance set", false);
+			bProofRun = true;
+			UE_LOG(LogHtsToll, Log, TEXT("proof run: test career, balance %.0f"), Econ->Balance());
+		}
+	}
+#endif
 }
 
 void UHtsTollSubsystem::Deinitialize()
@@ -196,7 +216,7 @@ void UHtsTollSubsystem::Tick(float DeltaTime)
 	HtsToll::VehicleClass Cls; double Gross; int32 Axles;
 	const TArray<HtsToll::Vehicle> Vs{ SampleOf(*Truck, Cls, Gross, Axles) };
 	UHtsEconomySubsystem* Economy = UHtsEconomySubsystem::Get(this);
-	FHtsCareerWallet Wallet(Economy);
+	FHtsCareerWallet Wallet(Economy, !bProofRun);
 	double Clock = Economy && Economy->HasCareer() ? Economy->GetCareer().Day * 24.0 : 0.0;
 	if (const UHtsWorldStateSubsystem* WS = World->GetSubsystem<UHtsWorldStateSubsystem>()) Clock += WS->GetTimeOfDayHours();
 	TArray<int32> Keys;
