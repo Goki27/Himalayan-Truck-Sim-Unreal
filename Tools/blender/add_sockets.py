@@ -1,6 +1,6 @@
 """Sockets for vehicles that were rigged before the socket step existed (Blender, headless): estimates from the body box, written like rig_vehicle.py does.
 
-  blender -b --factory-startup --python Tools/blender/add_sockets.py -- [--ready D:/HimalayanTruckSim_UE/assets/indian/_ready] [--rigged D:/.../Data/Assets/Indian/Rigged] [Name ...]
+  blender -b --factory-startup --python Tools/blender/add_sockets.py -- [--ready D:/HimalayanTruckSim_UE/assets/indian/_ready] [--rigged D:/.../Docs/Research/AssetOriginals/Rigged] [Name ...]
 
 Per vehicle: <ready>/<Name>/<Name>_sockets.json (cm, the engine's space for the Body) and the keys `sockets` / `sockets_estimated` of <rigged>/<Name>.json. A vehicle whose rig report already has `sockets`
 that are not all estimates (a rebuild with markers) is skipped. The lamp positions of a scanned or purchased model are estimates until it is re-rigged with lamp materials.
@@ -19,7 +19,7 @@ def opt(flag, default):
 
 
 READY = opt('--ready', 'D:/HimalayanTruckSim_UE/assets/indian/_ready')
-RIGGED = opt('--rigged', 'D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Assets/Indian/Rigged')
+RIGGED = opt('--rigged', 'D:/HimalayanTruckSim_UE/HimalayanTruckSim/Docs/Research/AssetOriginals/Rigged')
 NAMES = [a for i, a in enumerate(ARGV) if not a.startswith('--') and (i == 0 or not ARGV[i - 1].startswith('--'))]
 
 

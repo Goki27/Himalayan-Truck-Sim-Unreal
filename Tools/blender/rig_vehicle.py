@@ -3,7 +3,7 @@
 Run (headless, never in a window the producer has open):
   blender -b --factory-startup --python rig_vehicle.py -- <Name> [<Name> ...] [--src-root D:/..../assets/indian] [--out D:/..../assets/indian/_ready] [--tmp D:/..../scratch/rig] [--stage detect|rig|survey]
 
-<Name> is the in-game generic name of Data/Assets/Indian/names.json (Car_Hatch_B, Car_SUV_B, ...); CARS below maps it to the source file, the real length and the
+<Name> is the in-game generic name of Docs/Research/AssetOriginals/names.json (Car_Hatch_B, Car_SUV_B, ...); CARS below maps it to the source file, the real length and the
 checked options. Blender's own scripting is the one place Python is accepted: nothing here runs in the game or in a pipeline step.
 
 Steps per car (everything in metres, Blender axes, nose on +X, left = +Y, Z up):

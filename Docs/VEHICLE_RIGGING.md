@@ -6,10 +6,10 @@ The 15 vehicle models the producer put into `D:\HimalayanTruckSim_UE\assets\indi
 ```
 blender.exe -b --factory-startup --python Tools/blender/rig_vehicle.py -- <Name> [<Name> ...] [--stage detect|rig] [--wheel-tris N]
 ```
-`<Name>` is the generic in-game name of `Data/Assets/Indian/names.json` (Car_Hatch_B, Car_SUV_B, Van_Panel_A, ...). Output per car in `assets/indian/_ready/<Name>/`: `<Name>.fbx` (Body, Body__Lv1/2, Tyre_xx, Tyre_xx__Lv1/2), `textures/`, `<Name>_rig.json` (hubs, radius, width, runout, sizes, triangles, notes), `<Name>.blend`, `qa/*.png`. A separate Blender process is always used: never a window the producer has open. Blender's scripting is the one place Python is accepted (`Tools/blender`); nothing in it runs in the game or in a pipeline step. Helpers: `rig_inspect.py` (object tree of a source), `rig_materials.py` (materials with textures and face counts), `rig_region.py` (which parts sit in a box: logo hunting), `rig_wheel_test.py` (decimation recipes on one wheel).
+`<Name>` is the generic in-game name of `Docs/Research/AssetOriginals/names.json` (Car_Hatch_B, Car_SUV_B, Van_Panel_A, ...). Output per car in `assets/indian/_ready/<Name>/`: `<Name>.fbx` (Body, Body__Lv1/2, Tyre_xx, Tyre_xx__Lv1/2), `textures/`, `<Name>_rig.json` (hubs, radius, width, runout, sizes, triangles, notes), `<Name>.blend`, `qa/*.png`. A separate Blender process is always used: never a window the producer has open. Blender's scripting is the one place Python is accepted (`Tools/blender`); nothing in it runs in the game or in a pipeline step. Helpers: `rig_inspect.py` (object tree of a source), `rig_materials.py` (materials with textures and face counts), `rig_region.py` (which parts sit in a box: logo hunting), `rig_wheel_test.py` (decimation recipes on one wheel).
 
 Import: `scratch/make_cars_manifest.sh` writes `assets/indian/_ready/import_cars.tsv`, `scratch/run_import_cars.sh private|main` runs `-Task=ImportAssets` (destination `/Game/HimalayanTruckSim/Vehicles/Indian/<Name>`, textures capped 2048). The private copy (`HtsDevAssets`) imports without touching the main editor; the uassets are then copied into the main Content folder. The importer turns every material named `*_Glass_*` translucent (the FBX carries no scalar opacity).
-Catalogue: copy the `<Name>_rig.json` to `Data/Assets/Indian/Rigged/<Name>.json`, run `Tests/VehicleCore/run_vehicle_data.bat catalogue` (and `doc`): the entries get body, LODs, `art_dir`, wheels with hubs, size, triangles, notes.
+Catalogue: copy the `<Name>_rig.json` to `Docs/Research/AssetOriginals/Rigged/<Name>.json`, run `Tests/VehicleCore/run_vehicle_data.bat catalogue` (and `doc`): the entries get body, LODs, `art_dir`, wheels with hubs, size, triangles, notes.
 
 ## Convention (the same as the trucks)
 - Blender: Z up, nose +X, left = +Y. In the engine (X forward, Y right, Z up) left wheels are at -Y; the catalogue hubs are in that space. `art_yaw` 0.
@@ -46,7 +46,7 @@ The earlier single-mesh traffic meshes came from our own preparation (`prepare_a
 No source has a skin (armature) or a wheel-spin clip; the Kia clips are doors, lights, mirrors and a steering demonstration (Front_Wheel_Turn), nothing the traffic needs: the wheels are driven by the game. Check pictures per car: `assets/indian/_ready/<Name>/qa/` (side, steer_spin34, steer_spin_top, body_only, wheel, front, rear, lod1 / lod2 where made).
 
 ## Results (2026-10-24)
-Size L x W x H m (with wheels), LOD0 triangles (body + wheels), materials, LOD1 / LOD2, largest wheel runout. Each rig report (`Data/Assets/Indian/Rigged/<Name>.json`) lists what was cut.
+Size L x W x H m (with wheels), LOD0 triangles (body + wheels), materials, LOD1 / LOD2, largest wheel runout. Each rig report (`Docs/Research/AssetOriginals/Rigged/<Name>.json`) lists what was cut.
 
 | car | size | tris | mat | LODs | runout |
 |---|---|---|---|---|---|

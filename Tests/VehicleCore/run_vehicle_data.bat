@@ -3,6 +3,9 @@ rem Builds and runs vehicle_data: Data/Vehicles/catalogue.json from the Unity tr
 rem (replaces Tools/vehicles/build_vehicle_data.py and make_catalogue_doc.py).
 rem   run_vehicle_data.bat catalogue
 rem   run_vehicle_data.bat doc
+rem   run_vehicle_data.bat check           (numeric check of the 29 vehicles)
+rem   run_vehicle_data.bat audit [words]   (pre-ship scan of Content / Data names for the brand words of Docs/Research/BRAND_WORDS.txt; exit 1 on a hit)
+rem   run_vehicle_data.bat audit-selftest  (the audit on a scratch tree)
 rem Stand-alone, standard library only. Everything on D:.
 setlocal
 set "HERE=%~dp0"

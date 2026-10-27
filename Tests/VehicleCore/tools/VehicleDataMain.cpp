@@ -1,4 +1,4 @@
-// vehicle_data: builds Data/Vehicles/catalogue.json from the Unity truck exports (rig reports, TruckSpec assets, TruckCatalog) and the prepared Indian vehicles (Data/Assets/Indian/manifest.json),
+// vehicle_data: builds Data/Vehicles/catalogue.json from the Unity truck exports (rig reports, TruckSpec assets, TruckCatalog) and the prepared Indian vehicles (Docs/Research/AssetOriginals/manifest.json),
 // and writes Docs/VEHICLE_CATALOGUE.md from it. C++ port of Tools/vehicles/build_vehicle_data.py and make_catalogue_doc.py (the output is character for character the same as the Python one, which
 // is why the JSON writer reproduces Python's json.dump(indent=1): key order, float repr, \uXXXX escapes).
 // The JSON is the readable source of the vehicle data assets: the UHtsVehicleSpec / UHtsVehicleDef / UHtsVehicleCatalogue assets are made from it in the editor (Tools/vehicles/ue_make_vehicle_assets.py
@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -30,7 +31,7 @@ namespace
 	const std::string UNITY = "D:/HimalayanTruckSim/Assets/_MAIN_DoNotDelete/HimalayanTruckSim";
 	const std::string ROOT = "D:/HimalayanTruckSim_UE/HimalayanTruckSim";
 	const std::string OUT = ROOT + "/Data/Vehicles/catalogue.json";
-	const std::string INDIAN = ROOT + "/Data/Assets/Indian";
+	const std::string INDIAN = ROOT + "/Docs/Research/AssetOriginals";   // names.json, manifest.json, Rigged/: the original names live outside Data/ (nothing real ships)
 
 	// ------------------------------------------------------------------------------------------------ a JSON value that keeps the order of the keys and the difference between int and float
 	struct Jv
@@ -631,12 +632,12 @@ namespace
 			const Jv* Dims = Rec.Get("dims_m");
 			Jv DimsJ = (Dims && Dims->Truthy()) ? *Dims : Jv::Array();
 			if (!(Dims && Dims->Truthy())) { for (int I = 0; I < 3; ++I) DimsJ.A.push_back(Jv::Integer(0)); }
-			const Jv* Tris = Rec.Get("tris"); const Jv* Mats = Rec.Get("materials"); const Jv* Src = Rec.Get("source"); const Jv* Notes = Rec.Get("notes");
+			const Jv* Tris = Rec.Get("tris"); const Jv* Mats = Rec.Get("materials"); const Jv* Notes = Rec.Get("notes");
 			Jv D = Jv::Object();
 			D.Set("id", Jv::Text("traffic_" + Lower(N))); D.Set("folder", Jv::Text(N)); D.Set("name", Jv::Text(VEH_NAMES.at(N))); D.Set("role", Jv::Text(VEH_ROLES.at(N)));
 			D.Set("tier", Jv::Integer(0)); D.Set("description", Jv::Text("")); D.Set("drivable", Jv::Boolean(false));
 				D.Set("traffic_role", Jv::Text(VEH_TRAFFIC.at(N).first)); D.Set("traffic_weight", Jv::Real(VEH_TRAFFIC.at(N).second));
-			// a car rigged by Tools/blender/rig_vehicle.py has a report in Data/Assets/Indian/Rigged/<Name>.json (hubs in vehicle space X forward / Y right / Z up, size, triangles, LODs)
+			// a car rigged by Tools/blender/rig_vehicle.py has a report in Docs/Research/AssetOriginals/Rigged/<Name>.json (hubs in vehicle space X forward / Y right / Z up, size, triangles, LODs)
 			Jv Rig;
 			const std::string RigPath = INDIAN + "/Rigged/" + N + ".json";
 			const bool bRig = std::ifstream(RigPath).good() && ReadJson(RigPath, Rig);
@@ -651,11 +652,9 @@ namespace
 			D.Set("size_m", bRig ? Rig.At("size_m") : DimsJ);
 			D.Set("tris_lod0", bRig ? Rig.At("tris").At("total_lod0") : ((Tris && Tris->Truthy()) ? *Tris : Jv::Integer(0)));
 			D.Set("materials", bRig ? Rig.At("materials") : ((Mats && Mats->Truthy()) ? *Mats : Jv::Integer(0)));
-			// 'original: %s' % rec.get('source'): Python prints None for a missing source
-			std::string SrcText = "None";
-			if (Src && Src->K == Jv::Str) SrcText = Src->S;
-			D.Set("source", Jv::Text(bRig ? "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry); original: " + SrcText
-				: "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed); original: " + SrcText));
+			// the original name of a producer model stays in Docs/Research/AssetOriginals: nothing under Data/ names a maker
+			D.Set("source", Jv::Text(bRig ? "Producer-supplied model, rigged by Tools/blender/rig_vehicle.py (real size, nose on +X, Body + wheels at the hubs, maker marks cut from the geometry)"
+				: "Producer-supplied model, prepared by Tools/blender/prepare_assets.py (units to metres, one mesh, nose on +X, brand marks removed)"));
 			std::string NotesText = bRig ? "Rigged: Body + Tyre_xx, geometry at the hub, pivot at the model origin (like the trucks); ground z 0, origin mid-wheelbase. " : "One mesh (wheels not separate). ";
 			if (bRig) { const Jv& RN = Rig.At("notes"); for (size_t I = 0; I < RN.A.size(); ++I) NotesText += (I ? "; " : "") + RN.A[I].S; NotesText += ". Textures not checked for maker marks."; }
 			else if (Notes && Notes->K == Jv::Arr) for (size_t I = 0; I < Notes->A.size(); ++I) NotesText += (I ? "; " : "") + Notes->A[I].S;
@@ -825,6 +824,151 @@ namespace
 		std::printf("vehicle_data check: %d vehicles checked, %d failures\n", Checked, Fails);
 		return Fails ? 1 : 0;
 	}
+
+	// ------------------------------------------------------------------------------------------------ vehicle_data audit: nothing real ships
+	// Pre-ship audit of the names (producer, 2026-10-27: "make sure all truck names are changed"). A word of the brand list (Docs/Research/BRAND_WORDS.txt, one word per line, '#' comments)
+	// matches a whole token of: a file or folder name under Content/HimalayanTruckSim and Data, the text of the JSON / text files under Data/Vehicles, Data/Assets, Data/Jobs, Data/Audio, and the
+	// the names (length-prefixed strings) in the first MB of every .uasset / .umap: asset, material, mesh, socket and package names. Tokens split at non-letters (digits too) and at camelCase
+	// (M_Kraz_Body, kraz250, KiaSportage); "KrAZ" is also kept whole. The scan reads only inside the two roots it is given.
+	namespace fs = std::filesystem;
+
+	std::set<std::string> TokensOf(const std::string& Text)
+	{
+		std::set<std::string> Out;
+		auto Flush = [&](std::string& T) { if (T.size() >= 2) Out.insert(Lower(T)); T.clear(); };
+		std::string Whole, Camel;
+		for (size_t I = 0; I <= Text.size(); ++I)
+		{
+			const unsigned char C = I < Text.size() ? static_cast<unsigned char>(Text[I]) : 0;
+			if (std::isalpha(C))
+			{
+				if (std::isupper(C) && !Camel.empty() && std::islower(static_cast<unsigned char>(Camel.back()))) Flush(Camel);
+				Camel += static_cast<char>(C); Whole += static_cast<char>(C);
+			}
+			else { Flush(Camel); Flush(Whole); }
+		}
+		return Out;
+	}
+
+	std::set<std::string> ReadWords(const std::string& Path)
+	{
+		std::set<std::string> W;
+		std::ifstream In(Path);
+		for (std::string Line; std::getline(In, Line);)
+		{
+			while (!Line.empty() && (Line.back() == '\r' || Line.back() == ' ')) Line.pop_back();
+			if (!Line.empty() && Line[0] != '#') W.insert(Lower(Line));
+		}
+		return W;
+	}
+
+	std::string ReadHead(const fs::path& P, size_t Max)
+	{
+		std::ifstream In(P, std::ios::binary);
+		std::string S(Max, '\0');
+		In.read(S.data(), static_cast<std::streamsize>(Max));
+		S.resize(static_cast<size_t>(In.gcount()));
+		return S;
+	}
+
+	/** The names of a package: every FString (int32 length incl. the NUL, printable ASCII, NUL) of the header, joined by '\n'. Bytes that merely look like letters (audio, mesh data) have no such frame. */
+	std::string FStringsOf(const std::string& B)
+	{
+		std::string Out;
+		for (size_t I = 0; I + 8 <= B.size(); ++I)
+		{
+			const int32_t L = static_cast<int32_t>(static_cast<uint8_t>(B[I]) | (static_cast<uint8_t>(B[I + 1]) << 8) | (static_cast<uint8_t>(B[I + 2]) << 16) | (static_cast<uint8_t>(B[I + 3]) << 24));
+			if (L < 3 || L > 512 || I + 4 + static_cast<size_t>(L) > B.size() || B[I + 3 + L] != '\0') continue;
+			bool bText = true;
+			for (int K = 0; K < L - 1 && bText; ++K) { const unsigned char C = static_cast<unsigned char>(B[I + 4 + K]); bText = C >= 0x20 && C < 0x7f; }
+			if (bText) { Out.append(B, I + 4, static_cast<size_t>(L) - 1); Out += '\n'; I += 3 + static_cast<size_t>(L); }
+		}
+		return Out;
+	}
+
+	/** Hits as "<root>/<relative path>: <word> (name|text|names)". Content: the asset names; Data: file names everywhere, text only inside TextDirs. */
+	std::vector<std::string> BrandHits(const std::set<std::string>& Words, const fs::path& ContentRoot, const fs::path& DataRoot, const std::vector<std::string>& TextDirs)
+	{
+		std::vector<std::string> Hits;
+		auto Check = [&](const std::string& Text, const std::string& Where, const char* Kind)
+		{
+			for (const std::string& T : TokensOf(Text)) if (Words.count(T)) Hits.push_back(Where + ": " + T + " (" + Kind + ")");
+		};
+		auto InTextDirs = [&](const std::string& Rel) { for (const std::string& D : TextDirs) if (Rel.rfind(D + "/", 0) == 0) return true; return false; };
+		auto Walk = [&](const fs::path& Root, bool bData)
+		{
+			std::error_code Ec;
+			if (!fs::exists(Root, Ec)) return;
+			for (fs::recursive_directory_iterator It(Root, fs::directory_options::skip_permission_denied, Ec), End; It != End; It.increment(Ec))
+			{
+				if (Ec) break;
+				const std::string Rel = fs::relative(It->path(), Root, Ec).generic_string();
+				const std::string Where = (Root.filename() / Rel).generic_string();
+				Check(It->path().filename().generic_string(), Where, "name");
+				if (!It->is_regular_file()) continue;
+				const std::string Ext = Lower(It->path().extension().generic_string());
+				if (bData && InTextDirs(Rel) && (Ext == ".json" || Ext == ".txt" || Ext == ".csv" || Ext == ".md")) Check(ReadHead(It->path(), 64u << 20), Where, "text");
+				else if (!bData && (Ext == ".uasset" || Ext == ".umap")) Check(FStringsOf(ReadHead(It->path(), 1u << 20)), Where, "names");
+			}
+		};
+		Walk(ContentRoot, false);
+		Walk(DataRoot, true);
+		return Hits;
+	}
+
+	int BuildAudit(const std::string& WordsPath)
+	{
+		const std::set<std::string> Words = ReadWords(WordsPath);
+		if (Words.empty()) { std::printf("FAIL no brand words in %s\n", WordsPath.c_str()); return 1; }
+		const auto Hits = BrandHits(Words, ROOT + "/Content/HimalayanTruckSim", ROOT + "/Data", { "Vehicles", "Assets", "Jobs", "Audio" });
+		std::map<std::string, int> PerWord;
+		for (const std::string& H : Hits)
+		{
+			std::printf("HIT %s\n", H.c_str());
+			const size_t A = H.find(": ") + 2;
+			++PerWord[H.substr(A, H.find(" (", A) - A)];
+		}
+		for (const auto& KV : PerWord) std::printf("  %-12s %d\n", KV.first.c_str(), KV.second);
+		std::printf("brand audit: %zu words, %zu hits\n", Words.size(), Hits.size());
+		return Hits.empty() ? 0 : 1;
+	}
+
+	// The audit's own test on a scratch tree: clean names pass; a brand in a file name, folder, JSON text or uasset name table is found; near-misses and raw text are not.
+	int BuildAuditSelfTest()
+	{
+		const fs::path T = fs::path(std::getenv("TEMP") ? std::getenv("TEMP") : ".") / "hts_brand_audit_test";
+		std::error_code Ec; fs::remove_all(T, Ec);
+		fs::create_directories(T / "Content" / "Kraz250"); fs::create_directories(T / "Content" / "Clean_A"); fs::create_directories(T / "Data" / "Vehicles"); fs::create_directories(T / "Data" / "Raw");
+		auto Put = [&](const fs::path& P, const std::string& S) { std::ofstream(P, std::ios::binary) << S; };
+		auto Fs = [](const std::string& S) { std::string O(4, '\0'); const int32_t L = static_cast<int32_t>(S.size()) + 1; std::memcpy(O.data(), &L, 4); return O + S + std::string(1, '\0') + "\001\002\003\004"; };   // an FString and its two hashes
+		Put(T / "Content" / "Clean_A" / "Body.uasset", Fs("HTS_Clean_A") + Fs("Skia") + Fs("Tatar") + Fs("Lamps"));
+		Put(T / "Content" / "Clean_A" / "M_Body_Kia.uasset", "x");
+		Put(T / "Content" / "Clean_A" / "Mesh.uasset", Fs("/Game/Vehicles/KiaSportage_Body"));
+		Put(T / "Content" / "Clean_A" / "Mat.uasset", "\005\006" + Fs("M_KrAZ_Glass"));
+		Put(T / "Content" / "Clean_A" / "Noise.uasset", "\001\002xx kia kraz tata ford \003kia\004kraz");   // letters without a frame (audio, mesh data) are not names
+		Put(T / "Data" / "Vehicles" / "ok.json", "{\"name\": \"Hill bus\", \"note\": \"Tatar and Skia are not makers\"}");
+		Put(T / "Data" / "Vehicles" / "bad.json", "{\"original\": \"2016-maruti-suzuki-alto-k10\"}");
+		Put(T / "Data" / "Raw" / "osm.json", "{\"name\": \"Ford Road\"}");   // raw OSM text is not scanned, only its file names
+		Put(T / "Data" / "Raw" / "honda_note.json", "{}");
+		const std::set<std::string> W = { "kia", "kraz", "tata", "maruti", "suzuki", "alto", "honda", "ford" };
+		const auto Hits = BrandHits(W, T / "Content", T / "Data", { "Vehicles" });
+		auto Has = [&](const std::string& S) { for (const std::string& H : Hits) if (H.find(S) != std::string::npos) return true; return false; };
+		int Fails = 0;
+		auto Expect = [&](bool Ok, const char* What) { if (!Ok) { std::printf("FAIL %s\n", What); ++Fails; } };
+		Expect(Has("Kraz250: kraz (name)"), "folder name");
+		Expect(Has("M_Body_Kia.uasset: kia (name)"), "asset file name");
+		Expect(Has("Mesh.uasset: kia (names)"), "camelCase in a name table");
+		Expect(Has("Mat.uasset: kraz (names)"), "KrAZ kept whole in a name table");
+		Expect(Has("bad.json: maruti (text)") && Has("bad.json: suzuki (text)") && Has("bad.json: alto (text)"), "JSON text");
+		Expect(Has("honda_note.json: honda (name)"), "file name in a raw folder");
+		Expect(!Has("ok.json") && !Has("Body.uasset") && !Has("Clean_A: "), "near-misses (Tatar, Skia) and clean names stay clear");
+		Expect(!Has("osm.json"), "raw OSM text is not read");
+		Expect(!Has("Noise.uasset"), "letters outside a name frame are not names");
+		Expect(TokensOf("KiaSportage_kraz250 x").count("kia") == 1 && TokensOf("KiaSportage_kraz250").count("kraz") == 1, "tokenizer");
+		fs::remove_all(T, Ec);
+		std::printf("brand audit self test: %d failures\n", Fails);
+		return Fails ? 1 : 0;
+	}
 }
 
 int main(int Argc, char** Argv)
@@ -832,6 +976,8 @@ int main(int Argc, char** Argv)
 	if (Argc >= 2 && std::strcmp(Argv[1], "check") == 0) return BuildCheck();
 	if (Argc >= 2 && std::strcmp(Argv[1], "catalogue") == 0) return BuildCatalogue();
 	if (Argc >= 2 && std::strcmp(Argv[1], "doc") == 0) return BuildDoc();
-	std::printf("usage: vehicle_data catalogue | doc\n");
+	if (Argc >= 2 && std::strcmp(Argv[1], "audit-selftest") == 0) return BuildAuditSelfTest();
+	if (Argc >= 2 && std::strcmp(Argv[1], "audit") == 0) return BuildAudit(Argc >= 3 ? Argv[2] : ROOT + "/Docs/Research/BRAND_WORDS.txt");
+	std::printf("usage: vehicle_data catalogue | doc | check | audit [words file] | audit-selftest\n");
 	return 2;
 }

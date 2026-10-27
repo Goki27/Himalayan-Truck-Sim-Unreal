@@ -2,7 +2,7 @@
 
 Run:  blender -b --python prepare_assets.py -- <src_root> <out_root> <tmp_root> [only_entry ...]
 
-Naming: every entry gets a generic in-game name from <out_root>/names.json (producer rule: no brand or source names in
+Naming: every entry gets a generic in-game name from Docs/Research/AssetOriginals/names.json (producer rule: no brand or source names in
 the game). Entries missing there are prepared as New_<Category>_<n> and flagged. Source names survive only in
 manifest.json ("source", "licence") for credits.
 
@@ -13,7 +13,7 @@ For every top-level entry of src_root (model file or folder; zips are extracted 
      2.54 snapped when within 12 %), vehicles turned so the long axis is X, origin at the base centre
   4. materials renamed M_IN_<Name>_<k>, textures saved as <Name>/textures/T_IN_<Name>_<k>.<ext>
   5. <out_root>/<Category>/<Name>/<Name>.blend (artist source) + SM_IN_<Name>.fbx (Z up, -Y forward), labelled thumbnail
-Writes manifest.json and contact_sheet.png in out_root. Rigged characters are listed, not converted. Collada (.dae) is
+Writes manifest.json (to Docs/Research/AssetOriginals) and contact_sheet.png (in out_root). Rigged characters are listed, not converted. Collada (.dae) is
 not readable by Blender 5 and is reported.
 """
 import bpy, bmesh, json, math, os, re, shutil, sys, time, zipfile, traceback
@@ -21,6 +21,7 @@ from mathutils import Matrix, Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 SRC, OUT, TMP = argv[0], argv[1], argv[2]
+ORIG = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Docs', 'Research', 'AssetOriginals'))   # names.json + manifest.json: the original names, never in Data/
 ONLY = set(argv[3:])
 MODEL_EXT = ('.glb', '.gltf', '.fbx', '.obj', '.dae', '.blend', '.usdz', '.usd', '.usdc')
 PREFER = {'.fbx': 0, '.blend': 1, '.glb': 2, '.gltf': 3, '.obj': 4, '.usdz': 5, '.usd': 5, '.usdc': 5, '.dae': 9}
@@ -344,8 +345,8 @@ def contact_sheet(recs):
 def main():
     t0 = time.time()
     os.makedirs(OUT, exist_ok=True); os.makedirs(TMP, exist_ok=True)
-    names = {k: v for k, v in json.load(open(os.path.join(OUT, 'names.json'))).items() if not k.startswith('_')}
-    mpath = os.path.join(OUT, 'manifest.json')
+    names = {k: v for k, v in json.load(open(os.path.join(ORIG, 'names.json'))).items() if not k.startswith('_')}
+    mpath = os.path.join(ORIG, 'manifest.json')
     manifest = json.load(open(mpath)) if os.path.exists(mpath) else {}
     new_n = 0
     for entry, folder, model in find_sources():

@@ -31,7 +31,7 @@ Checked 2026-10-18 evening (asset registry counts; the producer added these from
 Prepared by `Tools/blender/prepare_assets.py` (scale to real size, Z up / -Y forward, ground-shadow planes and brand
 marks removed, one mesh, textures renamed) and imported by `Tools/kumaon/ue_import_indian.py` (Nanite over 50 k tris).
 **Naming rule (producer, 2026-10-18): no brand or source names in the game.** Every asset gets a generic name from
-`Data/Assets/Indian/names.json` (Car_Hatch_A, Car_SUV_B, Van_Panel_A, AutoRickshaw_A, House_Village_A, Shop_TeaStall_A,
+`Docs/Research/AssetOriginals/names.json` (Car_Hatch_A, Car_SUV_B, Van_Panel_A, AutoRickshaw_A, House_Village_A, Shop_TeaStall_A,
 ...). Materials are M_IN_<Name>_NN, textures T_IN_<Name>_NN. The original folder name and licence text are kept only in
 `manifest.json` (credits). New drops get New_<Category>_NN until they are named. Folder re-scanned every 30-40 min.
 Real-car shapes stay recognisable even without badges: they are traffic only, never the player's or a store vehicle,
