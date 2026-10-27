@@ -18,7 +18,7 @@ namespace HtsAud
 		/** Just intonation over Sa: Sa Re Ga Ma Pa Dha Ni. */
 		constexpr double MenuRatio[7] = { 1.0, 9.0 / 8.0, 5.0 / 4.0, 4.0 / 3.0, 3.0 / 2.0, 5.0 / 3.0, 15.0 / 8.0 };
 
-		float Clamp01(float V) { return std::isfinite(V) ? std::min(1.f, std::max(0.f, V)) : 0.f; }
+		float MenuClamp01(float V) { return std::isfinite(V) ? std::min(1.f, std::max(0.f, V)) : 0.f; }
 
 		/** A sine by rotation (two multiplies a sample, no sin call); renormalised every block so it never drifts. */
 		struct Rotor
@@ -291,7 +291,7 @@ namespace HtsAud
 		if (!Out || Frames <= 0) return;
 		Impl& M = *I;
 		const float Fsf = Fs;
-		const float TMusic = Clamp01(In.Music), TAmb = Clamp01(In.Ambience), TUi = Clamp01(In.Ui);
+		const float TMusic = MenuClamp01(In.Music), TAmb = MenuClamp01(In.Ambience), TUi = MenuClamp01(In.Ui);
 		const float KSlow = 1.f - std::exp(-static_cast<float>(MenuBlock) / (0.43f * Fsf)), KFast = 1.f - std::exp(-static_cast<float>(MenuBlock) / (0.02f * Fsf));
 		const double Dt = 1.0 / M.Fs;
 		const std::vector<MenuNote>& Score = MenuScore();

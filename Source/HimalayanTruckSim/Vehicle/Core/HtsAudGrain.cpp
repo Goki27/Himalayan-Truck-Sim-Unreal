@@ -12,7 +12,7 @@ namespace HtsAud
 		constexpr double GrainPi = 3.14159265358979323846;
 
 		/** The pulse envelope: the signal above 60 Hz rectified and low-passed twice at Hz (each firing becomes one hump). */
-		std::vector<float> PulseEnvelope(const std::vector<float>& X, float Fs, double Hz)
+		std::vector<float> GrainPulseEnvelope(const std::vector<float>& X, float Fs, double Hz)
 		{
 			std::vector<float> E(X.size());
 			const float Hp = 1.f - std::exp(static_cast<float>(-2.0 * GrainPi * 60.0 / Fs));
@@ -33,7 +33,7 @@ namespace HtsAud
 		}
 
 		/** Normalised cross-correlation of X at Pos (integer) with the template T (centred). */
-		double Xcorr(const std::vector<float>& X, long Pos, const std::vector<float>& T)
+		double GrainXcorr(const std::vector<float>& X, long Pos, const std::vector<float>& T)
 		{
 			const long Half = static_cast<long>(T.size() / 2);
 			double C = 0.0, Ex = 0.0;
@@ -69,7 +69,7 @@ namespace HtsAud
 		for (size_t I = 0; I < X.size(); ++I) X[I] = static_cast<float>(Raw[I] * (0.1 / Rms));
 
 		// the firing frequency: the strongest periodicity of the pulse envelope within +-25 % of the guess, refined between lags (parabola)
-		const std::vector<float> Env = PulseEnvelope(X, Fs, std::min(400.0, 4.0 * Guess));
+		const std::vector<float> Env = GrainPulseEnvelope(X, Fs, std::min(400.0, 4.0 * Guess));
 		const long LoLag = static_cast<long>(std::floor(GuessPeriod / 1.25)), HiLag = static_cast<long>(std::ceil(GuessPeriod * 1.25));
 		// over the first 8 s (a steady engine's rhythm does not change after that, and the cost grows with length x lags)
 		const size_t Span = std::min(Env.size(), static_cast<size_t>(8.0 * Fs));
@@ -117,11 +117,11 @@ namespace HtsAud
 			double Top = -1e30, Left = 0.0, Right = 0.0;
 			for (long D = -Search; D <= Search; ++D)
 			{
-				const double V = Xcorr(X, C0 + D, Tmpl) - 0.05 * std::fabs(static_cast<double>(D)) / static_cast<double>(Search);      // a mild pull towards one interval on
+				const double V = GrainXcorr(X, C0 + D, Tmpl) - 0.05 * std::fabs(static_cast<double>(D)) / static_cast<double>(Search);      // a mild pull towards one interval on
 				if (V > Top) { Top = V; At = C0 + D; }
 			}
-			Left = Xcorr(X, At - 1, Tmpl); Right = Xcorr(X, At + 1, Tmpl);
-			const double Mid = Xcorr(X, At, Tmpl);
+			Left = GrainXcorr(X, At - 1, Tmpl); Right = GrainXcorr(X, At + 1, Tmpl);
+			const double Mid = GrainXcorr(X, At, Tmpl);
 			const double Dn = Left - 2.0 * Mid + Right;
 			const double Ep = static_cast<double>(At) + (std::fabs(Dn) > 1e-12 ? std::clamp(0.5 * (Left - Right) / Dn, -0.5, 0.5) : 0.0);
 			Epochs.push_back(Ep);

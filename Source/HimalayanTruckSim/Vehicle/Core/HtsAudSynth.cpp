@@ -12,42 +12,42 @@ namespace HtsAud
 		constexpr float SynPi = 3.14159265f;
 		constexpr double SynTwoPi = 6.283185307179586;
 
-		float Cf(float V, float Lo, float Hi, float Fallback) { return std::isfinite(V) ? (V < Lo ? Lo : (V > Hi ? Hi : V)) : Fallback; }
-		float SafeRate(float Fs) { return std::isfinite(Fs) ? std::clamp(Fs, 8000.f, 192000.f) : 48000.f; }
+		float SynCf(float V, float Lo, float Hi, float Fallback) { return std::isfinite(V) ? (V < Lo ? Lo : (V > Hi ? Hi : V)) : Fallback; }
+		float SynSafeRate(float Fs) { return std::isfinite(Fs) ? std::clamp(Fs, 8000.f, 192000.f) : 48000.f; }
 
 		/** The recorded firings against the synthesised path (the grain banks are normalised to rms 0.1). */
-		constexpr float GrainLevel = 1.68f;      // a pull matches the synthesised engine's level (A/B 2026-10-27: 1500 rpm full load -25.5 LUFS at 1.0, the old engine -21.4)
+		constexpr float SynGrainLevel = 1.68f;      // a pull matches the synthesised engine's level (A/B 2026-10-27: 1500 rpm full load -25.5 LUFS at 1.0, the old engine -21.4)
 		/** The make-up of the whole mix (+6 dB, 2026-10-27): the truck outside at idle about -26 LUFS and at full load about -14 (the main chat's targets; the old mix sat 6-7 dB under). */
-		constexpr float OutputGain = 2.0f;
+		constexpr float SynOutputGain = 2.0f;
 		/** The Unity mix at its own levels: its AudioSource volumes were the output (the make-up above would double them). */
-		constexpr float UnityLevel = 1.f / OutputGain;
+		constexpr float SynUnityLevel = 1.f / SynOutputGain;
 
 		/** Every number of a params block made safe: non-finite numbers fall back to silence, gains to 0..1.5, frequencies to the audible band. */
-		SynthParams Clean(const SynthParams& R)
+		SynthParams SynClean(const SynthParams& R)
 		{
 			SynthParams T = R;
-			T.Rpm = Cf(R.Rpm, 0.f, 12000.f, 0.f);
-			T.Fire = Cf(R.Fire, 0.f, 1.f, 0.f); T.Fuel = Cf(R.Fuel, 0.f, 1.f, 0.f); T.Rough = Cf(R.Rough, 0.f, 1.f, 0.f);
-			T.EngineGain = Cf(R.EngineGain, 0.f, 1.5f, 0.f); T.EngineBrake = Cf(R.EngineBrake, 0.f, 1.f, 0.f); T.Boost = Cf(R.Boost, 0.f, 1.f, 0.f); T.TurboGain = Cf(R.TurboGain, 0.f, 1.5f, 0.f);
-			T.GearWhineHz = Cf(R.GearWhineHz, 20.f, 8000.f, 500.f); T.GearWhineGain = Cf(R.GearWhineGain, 0.f, 1.5f, 0.f);
-			T.TransferWhineHz = Cf(R.TransferWhineHz, 20.f, 8000.f, 300.f); T.TransferWhineGain = Cf(R.TransferWhineGain, 0.f, 1.5f, 0.f);
-			T.RetarderHz = Cf(R.RetarderHz, 20.f, 8000.f, 400.f); T.RetarderGain = Cf(R.RetarderGain, 0.f, 1.5f, 0.f);
-			T.StarterGain = Cf(R.StarterGain, 0.f, 1.5f, 0.f); T.StarterHz = Cf(R.StarterHz, 20.f, 4000.f, 300.f);
-			for (int I = 0; I < static_cast<int>(TyreSound::Count); ++I) T.Tyre[I] = Cf(R.Tyre[I], 0.f, 1.5f, 0.f);
-			T.TyreHz = Cf(R.TyreHz, 50.f, 4000.f, 400.f);
-			T.Skid = Cf(R.Skid, 0.f, 1.5f, 0.f); T.SkidHz = Cf(R.SkidHz, 200.f, 6000.f, 1200.f);
-			T.Wind = Cf(R.Wind, 0.f, 1.5f, 0.f); T.WindHz = Cf(R.WindHz, 50.f, 8000.f, 300.f);
-			T.Rain = Cf(R.Rain, 0.f, 1.5f, 0.f); T.Rattle = Cf(R.Rattle, 0.f, 1.5f, 0.f);
-			T.Creak = Cf(R.Creak, 0.f, 1.5f, 0.f); T.CreakHz = Cf(R.CreakHz, 100.f, 4000.f, 600.f);
-			T.Squeal = Cf(R.Squeal, 0.f, 1.5f, 0.f); T.SquealHz = Cf(R.SquealHz, 200.f, 8000.f, 1800.f);
-			T.Interior = Cf(R.Interior, 0.f, 1.f, 0.f); T.DistanceGain = Cf(R.DistanceGain, 0.f, 1.f, 0.f);
-			T.AirLowpassHz = Cf(R.AirLowpassHz, 200.f, 20000.f, 20000.f);
-			T.Master = Cf(R.Master, 0.f, 2.f, 0.f);
-			T.JingleGain = Cf(R.JingleGain, 0.f, 1.5f, 0.f);
-			T.ClickGain = Cf(R.ClickGain, 0.f, 1.f, 0.f);
-			T.AirHissGain = Cf(R.AirHissGain, 0.f, 1.5f, 0.f); T.AirHissSeconds = Cf(R.AirHissSeconds, 0.05f, 5.f, 0.3f);
-			T.ThumpGain = Cf(R.ThumpGain, 0.f, 1.5f, 0.f);
-			T.ThunderGain = Cf(R.ThunderGain, 0.f, 1.5f, 0.f); T.ThunderLowpassHz = Cf(R.ThunderLowpassHz, 60.f, 20000.f, 1000.f);
+			T.Rpm = SynCf(R.Rpm, 0.f, 12000.f, 0.f);
+			T.Fire = SynCf(R.Fire, 0.f, 1.f, 0.f); T.Fuel = SynCf(R.Fuel, 0.f, 1.f, 0.f); T.Rough = SynCf(R.Rough, 0.f, 1.f, 0.f);
+			T.EngineGain = SynCf(R.EngineGain, 0.f, 1.5f, 0.f); T.EngineBrake = SynCf(R.EngineBrake, 0.f, 1.f, 0.f); T.Boost = SynCf(R.Boost, 0.f, 1.f, 0.f); T.TurboGain = SynCf(R.TurboGain, 0.f, 1.5f, 0.f);
+			T.GearWhineHz = SynCf(R.GearWhineHz, 20.f, 8000.f, 500.f); T.GearWhineGain = SynCf(R.GearWhineGain, 0.f, 1.5f, 0.f);
+			T.TransferWhineHz = SynCf(R.TransferWhineHz, 20.f, 8000.f, 300.f); T.TransferWhineGain = SynCf(R.TransferWhineGain, 0.f, 1.5f, 0.f);
+			T.RetarderHz = SynCf(R.RetarderHz, 20.f, 8000.f, 400.f); T.RetarderGain = SynCf(R.RetarderGain, 0.f, 1.5f, 0.f);
+			T.StarterGain = SynCf(R.StarterGain, 0.f, 1.5f, 0.f); T.StarterHz = SynCf(R.StarterHz, 20.f, 4000.f, 300.f);
+			for (int I = 0; I < static_cast<int>(TyreSound::Count); ++I) T.Tyre[I] = SynCf(R.Tyre[I], 0.f, 1.5f, 0.f);
+			T.TyreHz = SynCf(R.TyreHz, 50.f, 4000.f, 400.f);
+			T.Skid = SynCf(R.Skid, 0.f, 1.5f, 0.f); T.SkidHz = SynCf(R.SkidHz, 200.f, 6000.f, 1200.f);
+			T.Wind = SynCf(R.Wind, 0.f, 1.5f, 0.f); T.WindHz = SynCf(R.WindHz, 50.f, 8000.f, 300.f);
+			T.Rain = SynCf(R.Rain, 0.f, 1.5f, 0.f); T.Rattle = SynCf(R.Rattle, 0.f, 1.5f, 0.f);
+			T.Creak = SynCf(R.Creak, 0.f, 1.5f, 0.f); T.CreakHz = SynCf(R.CreakHz, 100.f, 4000.f, 600.f);
+			T.Squeal = SynCf(R.Squeal, 0.f, 1.5f, 0.f); T.SquealHz = SynCf(R.SquealHz, 200.f, 8000.f, 1800.f);
+			T.Interior = SynCf(R.Interior, 0.f, 1.f, 0.f); T.DistanceGain = SynCf(R.DistanceGain, 0.f, 1.f, 0.f);
+			T.AirLowpassHz = SynCf(R.AirLowpassHz, 200.f, 20000.f, 20000.f);
+			T.Master = SynCf(R.Master, 0.f, 2.f, 0.f);
+			T.JingleGain = SynCf(R.JingleGain, 0.f, 1.5f, 0.f);
+			T.ClickGain = SynCf(R.ClickGain, 0.f, 1.f, 0.f);
+			T.AirHissGain = SynCf(R.AirHissGain, 0.f, 1.5f, 0.f); T.AirHissSeconds = SynCf(R.AirHissSeconds, 0.05f, 5.f, 0.3f);
+			T.ThumpGain = SynCf(R.ThumpGain, 0.f, 1.5f, 0.f);
+			T.ThunderGain = SynCf(R.ThunderGain, 0.f, 1.5f, 0.f); T.ThunderLowpassHz = SynCf(R.ThunderLowpassHz, 60.f, 20000.f, 1000.f);
 			return T;
 		}
 
@@ -77,8 +77,8 @@ namespace HtsAud
 	}
 
 	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight, std::shared_ptr<const GrainSet> Grains, std::shared_ptr<const UnityRecordings> Unity)
-		: P(Sanitise(Profile)), GrainSrc(bInLight ? nullptr : std::move(Grains)), Grain(GrainSrc, SafeRate(InSampleRate), P.Seed ^ 0x6A09E667u),
-		  UnitySrc(bInLight ? nullptr : std::move(Unity)), UVoice(UnitySrc, SafeRate(InSampleRate), P.Seed ^ 0x3C6EF372u), UNoise(SafeRate(InSampleRate), P.Cylinders), Fs(SafeRate(InSampleRate)), bLight(bInLight)
+		: P(Sanitise(Profile)), GrainSrc(bInLight ? nullptr : std::move(Grains)), Grain(GrainSrc, SynSafeRate(InSampleRate), P.Seed ^ 0x6A09E667u),
+		  UnitySrc(bInLight ? nullptr : std::move(Unity)), UVoice(UnitySrc, SynSafeRate(InSampleRate), P.Seed ^ 0x3C6EF372u), UNoise(SynSafeRate(InSampleRate), P.Cylinders), Fs(SynSafeRate(InSampleRate)), bLight(bInLight)
 	{
 		RngState = P.Seed ? P.Seed : 0x1234567u;
 		for (float& L : CylLag) L = 0.08f * Rand01();
@@ -110,7 +110,7 @@ namespace HtsAud
 	void VehicleSynth::Render(float* Out, int Frames, const SynthParams& Raw)
 	{
 		if (!Out || Frames <= 0) return;
-		const SynthParams T = Clean(Raw);
+		const SynthParams T = SynClean(Raw);
 		for (int Done = 0; Done < Frames; )
 		{
 			const int N = std::min(Block, Frames - Done);
@@ -255,7 +255,7 @@ namespace HtsAud
 			const float Dc = PulseLp2 - DcZ + 0.9974f * DcOut;
 			DcZ = PulseLp2; DcOut = Dc;
 			const float Pulse = Dc;
-			const float Gs = Grain.Next() * GrainLevel;      // the recorded firings (0 without grains)
+			const float Gs = Grain.Next() * SynGrainLevel;      // the recorded firings (0 without grains)
 			// the exhaust: the pulse through the fixed resonances of the pipe and the silencer
 			float Ext = 0.45f * Pulse;
 			for (int F = 0; F < 3; ++F) Ext += static_cast<float>(P.ExhaustFormantGain[F]) * Formant[F].K * Formant[F].Bandpass(Pulse);
@@ -323,7 +323,7 @@ namespace HtsAud
 
 			Turbo *= Own; Whine *= Own; Ret *= Own; Start *= Own; Hiss *= Own;
 			float UEng = 0.f, UFx = 0.f, UNz = 0.f;
-			if (bUnity) { UVoice.Next(UEng, UFx); UNz = UNoise.Next(); UEng *= UnityLevel; UFx *= UnityLevel; UNz *= UnityLevel; }
+			if (bUnity) { UVoice.Next(UEng, UFx); UNz = UNoise.Next(); UEng *= SynUnityLevel; UFx *= SynUnityLevel; UNz *= SynUnityLevel; }
 			float L, R;
 			if (bLight)
 			{
@@ -422,7 +422,7 @@ namespace HtsAud
 				RelayEnv *= RelayDecay;
 				L += C; R += C;
 			}
-			L *= Master * OutputGain; R *= Master * OutputGain;
+			L *= Master * SynOutputGain; R *= Master * SynOutputGain;
 
 			// a peak limiter (instant attack, 150 ms release): nothing ever leaves above 0.9
 			const float A = std::max(std::fabs(L), std::fabs(R));
