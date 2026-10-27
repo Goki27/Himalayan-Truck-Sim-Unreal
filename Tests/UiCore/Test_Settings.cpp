@@ -20,7 +20,7 @@ namespace
 		S.Controls.MouseSens = 1.75; S.Controls.SteerSens = 0.5; S.Controls.Deadzone = 0.3; S.Controls.bVibration = false; S.Controls.bInvertLook = true;
 		BindingOverride O; O.bKey1 = true; O.Key1 = "J"; O.bPad = true; O.Pad = "";
 		S.Controls.Bindings["Horn"] = O;
-		S.Gameplay.Assist = 2; S.Gameplay.Economy = 0; S.Gameplay.Hud = 1; S.Gameplay.bHints = false; S.Gameplay.bEngineRunning = true; S.Gameplay.bMirrors = false; S.Gameplay.bMapTilt = true;
+		S.Gameplay.Assist = 2; S.Gameplay.Economy = 0; S.Gameplay.Hud = 1; S.Gameplay.bHints = false; S.Gameplay.bEngineRunning = true; S.Gameplay.Gearbox = GearboxMode::Pure; S.Gameplay.bMirrors = false; S.Gameplay.bMapTilt = true;
 		S.Access.UiScale = 1.4; S.Access.TextScale = 1.2; S.Access.HudOpacity = 0.6; S.Access.ColourBlind = 2; S.Access.bSubtitles = false; S.Access.bReduceMotion = true; S.Access.bHighContrast = true;
 		S.Language.Language = Lang::Hi; S.Language.bDevanagariDigits = true;
 		return S;
@@ -299,4 +299,54 @@ HTS_TEST(DisplayRevert_TheOldSettingsComeBackUnlessConfirmed)
 	HTS_CHECK(R.Cancel()); HTS_CHECK(!R.IsPending());
 	R.Begin(Old, 0.0);                                  // zero seconds: ends at the first tick, never hangs
 	HTS_CHECK(R.Tick(0.016));
+}
+
+HTS_TEST(Settings_TheGearboxModeIsManualByDefaultAndTheThreeModesRoundTrip)
+{
+	HTS_CHECK(Settings().Gameplay.Gearbox == GearboxMode::Manual);                                   // the producer's default: shift with keys, the clutch works for you
+	HTS_CHECK(SettingsFromJson("{}").Value.Gameplay.Gearbox == GearboxMode::Manual);
+	for (const GearboxMode M : { GearboxMode::Auto, GearboxMode::Manual, GearboxMode::Pure })
+	{
+		Settings S;
+		S.Gameplay.Gearbox = M;
+		const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
+		HTS_CHECK(L.Value.Gameplay.Gearbox == M);
+		HTS_CHECK(L.Problems.empty());
+		HTS_CHECK(!(S == Settings()) || M == GearboxMode::Manual);                                       // the mode is part of "has the player changed something"
+	}
+	Settings P;
+	P.Gameplay.Gearbox = GearboxMode::Pure;
+	HTS_CHECK(SettingsToJson(P).find("\"gearbox_mode\":\"pure\"") != std::string::npos);
+	HTS_CHECK(std::string(GearboxModeCode(GearboxMode::Auto)) == "auto" && std::string(GearboxModeCode(GearboxMode::Manual)) == "manual");
+}
+
+HTS_TEST(Settings_AnOldManualWithClutchBecomesPureAndBadValuesFallBackToManual)
+{
+	const auto Load = [](const char* Json) { return SettingsFromJson(Json); };
+	HTS_CHECK(Load(R"({"gameplay":{"gearbox_mode":"manual_clutch"}})").Value.Gameplay.Gearbox == GearboxMode::Pure);   // the name of the first manual with the clutch pedal
+	HTS_CHECK(Load(R"({"gameplay":{"gearbox_mode":"clutch"}})").Value.Gameplay.Gearbox == GearboxMode::Pure);
+	HTS_CHECK(Load(R"({"gameplay":{"gearbox_mode":"auto"}})").Value.Gameplay.Gearbox == GearboxMode::Auto);
+	// break attempts: an unknown word, a number, a bool, an empty text, another case, a huge text, null
+	for (const char* Bad : { R"({"gameplay":{"gearbox_mode":"sequential"}})", R"({"gameplay":{"gearbox_mode":2}})", R"({"gameplay":{"gearbox_mode":true}})", R"({"gameplay":{"gearbox_mode":""}})",
+		R"({"gameplay":{"gearbox_mode":"PURE"}})", R"({"gameplay":{"gearbox_mode":null}})" })
+	{
+		const SettingsLoad L = Load(Bad);
+		HTS_CHECK_MSG(L.Value.Gameplay.Gearbox == GearboxMode::Manual, Bad);
+		HTS_CHECK_MSG(HasProblemAbout(L, "gearbox_mode"), Bad);
+	}
+	const std::string Huge = std::string(R"({"gameplay":{"gearbox_mode":")") + std::string(100000, 'x') + R"("}})";
+	HTS_CHECK(Load(Huge.c_str()).Value.Gameplay.Gearbox == GearboxMode::Manual);
+	HTS_CHECK(Load(R"({"gameplay":{"gearbox_mode":"pure","hints":false}})").Value.Gameplay.bHints == false);   // the rest of the section is read as before
+}
+
+HTS_TEST(Settings_TheGearboxModeCyclesInBothDirections)
+{
+	HTS_CHECK(NextGearboxMode(GearboxMode::Auto, 1) == GearboxMode::Manual);
+	HTS_CHECK(NextGearboxMode(GearboxMode::Manual, 1) == GearboxMode::Pure);
+	HTS_CHECK(NextGearboxMode(GearboxMode::Pure, 1) == GearboxMode::Auto);                              // T: automatic, manual, pure real, round again
+	HTS_CHECK(NextGearboxMode(GearboxMode::Auto, -1) == GearboxMode::Pure);
+	HTS_CHECK(NextGearboxMode(GearboxMode::Pure, -1) == GearboxMode::Manual);
+	HTS_CHECK(NextGearboxMode(GearboxMode::Manual, 0) == GearboxMode::Manual);
+	HTS_CHECK(NextGearboxMode(GearboxMode::Auto, 7) == GearboxMode::Manual);                           // a big step still wraps
+	HTS_CHECK(NextGearboxMode(static_cast<GearboxMode>(42), 1) == GearboxMode::Manual);                 // a value that is none of the three is repaired
 }

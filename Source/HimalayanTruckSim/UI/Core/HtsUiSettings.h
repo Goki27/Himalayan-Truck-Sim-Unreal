@@ -55,6 +55,16 @@ namespace HtsUi
 		std::map<std::string, BindingOverride> Bindings;   // by action name; only what the player changed (a default that changes with an update reaches everybody who did not touch it)
 	};
 
+	/** The transmission the player drives with (Settings > Gameplay, T cycles it in the drive). Auto: automatic box. Manual: the driver shifts up and down, the clutch works for him. Pure: the full manual of ETS2:
+	 *  the clutch pedal is needed to start, to shift and to move off, and the engine can stall and the gears grind. The vehicle core has its own enum in the same order (HtsVeh::TransmissionMode); the glue maps by value. */
+	enum class GearboxMode : int { Auto = 0, Manual = 1, Pure = 2 };
+
+	const char* GearboxModeCode(GearboxMode M);                       // "auto" | "manual" | "pure": what the settings file holds
+	bool ParseGearboxMode(std::string_view Code, GearboxMode& M);     // also reads "manual_clutch" / "clutch" (the first manual with the clutch pedal) as Pure
+	GearboxMode NextGearboxMode(GearboxMode M, int Step = 1);         // auto -> manual -> pure -> auto; any other value gives Manual
+	const char* GearboxModeSettingsKey(GearboxMode M);                // the text key of the full name ("Pure real"); add ".detail" for the one-line description
+	const char* GearboxModeHudKey(GearboxMode M);                     // the text key of the short name on the HUD chip
+
 	struct GameplaySettings
 	{
 		int Assist = 1;             // 0 relaxed, 1 normal, 2 strict
@@ -63,6 +73,7 @@ namespace HtsUi
 		bool bHints = true;
 		bool bMirrors = true;       // live reflections in the mirrors of the cab view (hts.Mirrors)
 		bool bMapTilt = false;      // the mini map with a slight 3D tilt (hts.MapTilt)
+		GearboxMode Gearbox = GearboxMode::Manual;
 		bool bEngineRunning = false; // off: the truck starts cold (engine off, handbrake on, neutral) and the player starts it; on: it is made ready to drive when a drive starts from the menu
 	};
 

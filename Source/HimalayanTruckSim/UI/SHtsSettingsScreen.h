@@ -40,7 +40,7 @@ private:
 
 	// rows
 	TSharedRef<SWidget> Heading(const FString& Text) const;
-	TSharedRef<SWidget> ChoiceRow(const FString& Label, TFunction<FString()> Value, TFunction<void(int32)> OnStep, const FString& Detail = FString());
+	TSharedRef<SWidget> ChoiceRow(const FString& Label, TFunction<FString()> Value, TFunction<void(int32)> OnStep, const FString& Detail = FString(), TFunction<FString()> DetailFn = nullptr);   // DetailFn: a description that follows the chosen value
 	TSharedRef<SWidget> ToggleRow(const FString& Label, TFunction<bool()> Get, TFunction<void(bool)> Set, const FString& Detail = FString());
 	TSharedRef<SWidget> SliderRow(const FString& Label, double Min, double Max, double Step, TFunction<double()> Get, TFunction<void(double)> Set, TFunction<FString(double)> Format, const FString& Detail = FString());
 	TSharedRef<SWidget> ActionRow(const FString& Label, const FString& Value, FSimpleDelegate OnActivate, const FString& Detail = FString());

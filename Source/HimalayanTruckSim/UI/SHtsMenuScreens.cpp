@@ -351,6 +351,10 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 	[
 		SNew(STextBlock).Text(FText::FromString(Context.bJobAccepted ? S->T("pause.job") : S->T("pause.no_job"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
 	];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+	[
+		SNew(STextBlock).Text(FText::FromString(S->TF("pause.gearbox", { S->T(HtsUi::GearboxModeSettingsKey(S->GetSettings().Gameplay.Gearbox)) }))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
+	];
 	Column->AddSlot().FillHeight(1.f)[ SNullWidget::NullWidget ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ ResumeButton.ToSharedRef() ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.map"), HtsUi::FlowEvent::OpenMap) ];

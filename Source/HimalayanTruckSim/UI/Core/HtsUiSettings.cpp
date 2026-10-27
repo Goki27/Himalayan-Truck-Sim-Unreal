@@ -94,6 +94,51 @@ namespace HtsUi
 		}
 	}
 
+	const char* GearboxModeCode(GearboxMode M)
+	{
+		switch (M)
+		{
+		case GearboxMode::Auto: return "auto";
+		case GearboxMode::Pure: return "pure";
+		default: return "manual";
+		}
+	}
+
+	bool ParseGearboxMode(std::string_view Code, GearboxMode& M)
+	{
+		if (Code == "auto") { M = GearboxMode::Auto; return true; }
+		if (Code == "manual") { M = GearboxMode::Manual; return true; }
+		if (Code == "pure" || Code == "manual_clutch" || Code == "clutch") { M = GearboxMode::Pure; return true; }
+		return false;
+	}
+
+	GearboxMode NextGearboxMode(GearboxMode M, int Step)
+	{
+		const int V = static_cast<int>(M);
+		if (V < 0 || V > 2) return GearboxMode::Manual;
+		return static_cast<GearboxMode>(((V + Step) % 3 + 3) % 3);
+	}
+
+	const char* GearboxModeSettingsKey(GearboxMode M)
+	{
+		switch (M)
+		{
+		case GearboxMode::Auto: return "settings.gameplay.gearbox_mode.auto";
+		case GearboxMode::Pure: return "settings.gameplay.gearbox_mode.pure";
+		default: return "settings.gameplay.gearbox_mode.manual";
+		}
+	}
+
+	const char* GearboxModeHudKey(GearboxMode M)
+	{
+		switch (M)
+		{
+		case GearboxMode::Auto: return "hud.gear.auto";
+		case GearboxMode::Pure: return "hud.gear.pure";
+		default: return "hud.gear.manual";
+		}
+	}
+
 	bool operator==(const GraphicsSettings& A, const GraphicsSettings& B)
 	{
 		return A.Preset == B.Preset && A.WindowModeValue == B.WindowModeValue && A.ResX == B.ResX && A.ResY == B.ResY && A.bVSync == B.bVSync && A.FpsCap == B.FpsCap && A.ResolutionScale == B.ResolutionScale && A.Aa == B.Aa
@@ -117,7 +162,7 @@ namespace HtsUi
 		return A.Version == B.Version && A.Graphics == B.Graphics && A.Audio.Master == B.Audio.Master && A.Audio.Engine == B.Audio.Engine && A.Audio.World == B.Audio.World && A.Audio.Music == B.Audio.Music
 			&& A.Audio.Ui == B.Audio.Ui && A.Audio.Voice == B.Audio.Voice && A.Audio.bMuteUnfocused == B.Audio.bMuteUnfocused
 			&& CA.MouseSens == CB.MouseSens && CA.SteerSens == CB.SteerSens && CA.Deadzone == CB.Deadzone && CA.bVibration == CB.bVibration && CA.bInvertLook == CB.bInvertLook && bBindings
-			&& A.Gameplay.Assist == B.Gameplay.Assist && A.Gameplay.Economy == B.Gameplay.Economy && A.Gameplay.Hud == B.Gameplay.Hud && A.Gameplay.bHints == B.Gameplay.bHints && A.Gameplay.bEngineRunning == B.Gameplay.bEngineRunning && A.Gameplay.bMirrors == B.Gameplay.bMirrors && A.Gameplay.bMapTilt == B.Gameplay.bMapTilt
+			&& A.Gameplay.Assist == B.Gameplay.Assist && A.Gameplay.Economy == B.Gameplay.Economy && A.Gameplay.Hud == B.Gameplay.Hud && A.Gameplay.bHints == B.Gameplay.bHints && A.Gameplay.bEngineRunning == B.Gameplay.bEngineRunning && A.Gameplay.Gearbox == B.Gameplay.Gearbox && A.Gameplay.bMirrors == B.Gameplay.bMirrors && A.Gameplay.bMapTilt == B.Gameplay.bMapTilt
 			&& A.Access.UiScale == B.Access.UiScale && A.Access.TextScale == B.Access.TextScale && A.Access.HudOpacity == B.Access.HudOpacity && A.Access.ColourBlind == B.Access.ColourBlind
 			&& A.Access.bSubtitles == B.Access.bSubtitles && A.Access.bReduceMotion == B.Access.bReduceMotion && A.Access.bHighContrast == B.Access.bHighContrast
 			&& A.Language.Language == B.Language.Language && A.Language.bDevanagariDigits == B.Language.bDevanagariDigits;
@@ -155,7 +200,7 @@ namespace HtsUi
 		const GameplaySettings& P = S.Gameplay;
 		const std::string Gameplay = Section([&](HtsWorld::JsonWriter& W)
 		{
-			W.BeginObject().Key("assist").Int(P.Assist).Key("economy").Int(P.Economy).Key("hud").Int(P.Hud).Key("hints").Bool(P.bHints).Key("engine_running").Bool(P.bEngineRunning).Key("mirrors").Bool(P.bMirrors).Key("map_tilt").Bool(P.bMapTilt).EndObject();
+			W.BeginObject().Key("assist").Int(P.Assist).Key("economy").Int(P.Economy).Key("hud").Int(P.Hud).Key("hints").Bool(P.bHints).Key("engine_running").Bool(P.bEngineRunning).Key("gearbox_mode").Str(GearboxModeCode(P.Gearbox)).Key("mirrors").Bool(P.bMirrors).Key("map_tilt").Bool(P.bMapTilt).EndObject();
 		});
 		const AccessSettings& X = S.Access;
 		const std::string Access = Section([&](HtsWorld::JsonWriter& W)
@@ -266,6 +311,12 @@ namespace HtsUi
 			UiSetInt(J, "gameplay", "hud", G.Hud, 0, 1, P);
 			UiSetBool(J, "gameplay", "hints", G.bHints, P);
 			if (FileVersion >= 2) UiSetBool(J, "gameplay", "engine_running", G.bEngineRunning, P);   // a version 1 file holds the old default, not a choice
+			if (const UiSetJson* M = J->Find("gearbox_mode"))
+			{
+				GearboxMode Parsed = G.Gearbox;
+				if (M->IsString() && ParseGearboxMode(M->Text, Parsed)) G.Gearbox = Parsed;
+				else P.push_back("gameplay.gearbox_mode: not auto, manual or pure, the default is used");
+			}
 			UiSetBool(J, "gameplay", "mirrors", G.bMirrors, P);
 			UiSetBool(J, "gameplay", "map_tilt", G.bMapTilt, P);
 		}

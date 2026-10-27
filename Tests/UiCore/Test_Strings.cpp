@@ -6,6 +6,7 @@
 
 #include "TestSupport.h"
 #include "UI/Core/HtsUiStrings.h"
+#include "UI/Core/HtsUiSettings.h"
 
 using namespace HtsUi;
 
@@ -212,4 +213,32 @@ HTS_TEST(Strings_TheDriveClusterTextsExistInBothLanguages)
 		}
 	}
 	HTS_CHECK_EQ(T.Format("hud.tonnes", Lang::En, { "12.5" }), std::string("12.5 t"));
+}
+
+HTS_TEST(Strings_TheTransmissionModeTextsExistInBothLanguages)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	HTS_CHECK(T.Has("settings.gameplay.gearbox_mode"));
+	for (const GearboxMode M : { GearboxMode::Auto, GearboxMode::Manual, GearboxMode::Pure })
+	{
+		for (const std::string& Key : { std::string(GearboxModeSettingsKey(M)), std::string(GearboxModeSettingsKey(M)) + ".detail", std::string(GearboxModeHudKey(M)) })
+		{
+			HTS_CHECK_MSG(T.Has(Key), "missing: " + Key);
+			if (!T.Has(Key)) continue;
+			HTS_CHECK_MSG(!T.Get(Key, Lang::En).empty() && !T.Get(Key, Lang::Hi).empty(), Key);
+			HTS_CHECK_MSG(T.Get(Key, Lang::En).find("!") == std::string::npos, Key);
+			HTS_CHECK_MSG(PlaceholderCount(T.Get(Key, Lang::En)) == PlaceholderCount(T.Get(Key, Lang::Hi)), Key);
+		}
+	}
+	HTS_CHECK_EQ(T.Get("settings.gameplay.gearbox_mode.manual.detail", Lang::En), std::string("Shift up and down with the keys; the clutch works for you."));
+	HTS_CHECK(T.Get("settings.gameplay.gearbox_mode.pure.detail", Lang::En).find("stall") != std::string::npos);   // it says what can go wrong
+	HTS_CHECK_EQ(T.Get("settings.gameplay.gearbox_mode.pure", Lang::En), std::string("Pure real"));
+	HTS_CHECK(T.Has("hud.gearbox_pure") && PlaceholderCount(T.Get("hud.gearbox_pure", Lang::En)) == 1);
+	HTS_CHECK(T.Has("pause.gearbox") && PlaceholderCount(T.Get("pause.gearbox", Lang::En)) == 1 && PlaceholderCount(T.Get("pause.gearbox", Lang::Hi)) == 1);
+	HTS_CHECK(T.Get("action.clutch", Lang::En).find("Pure real") != std::string::npos);                        // the Controls row says where the clutch is used
+	HTS_CHECK(T.Has("settings.controls.clutch_hint") && T.Get("settings.controls.clutch_hint", Lang::En).find("LB") != std::string::npos);   // the pad hint
+	for (const char* K : { "settings.gameplay.gearbox_mode", "settings.controls.clutch_hint", "pause.gearbox" })
+		HTS_CHECK_MSG(T.Get(K, Lang::Hi) != T.Get(K, Lang::En), K);
 }

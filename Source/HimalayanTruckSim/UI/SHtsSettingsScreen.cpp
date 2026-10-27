@@ -173,12 +173,12 @@ TSharedRef<SWidget> SHtsSettings::Heading(const FString& Text) const
 	];
 }
 
-TSharedRef<SWidget> SHtsSettings::ChoiceRow(const FString& Label, TFunction<FString()> Value, TFunction<void(int32)> OnStep, const FString& Detail)
+TSharedRef<SWidget> SHtsSettings::ChoiceRow(const FString& Label, TFunction<FString()> Value, TFunction<void(int32)> OnStep, const FString& Detail, TFunction<FString()> DetailFn)
 {
 	return SNew(SHtsRow).Kind(EHtsRowKind::Choice).Label(Label).Detail(Detail)
 		.Value_Lambda([Value]() { return Value(); })
-		.OnStep(SHtsRow::FOnStep::CreateLambda([OnStep](int32 Dir) { OnStep(Dir); }))
-		.OnFocused(SHtsRow::FOnDetail::CreateLambda([this](const FString& D) { DetailText = D; }));
+		.OnStep(SHtsRow::FOnStep::CreateLambda([this, OnStep, DetailFn](int32 Dir) { OnStep(Dir); if (DetailFn) DetailText = DetailFn(); }))
+		.OnFocused(SHtsRow::FOnDetail::CreateLambda([this, DetailFn](const FString& D) { DetailText = DetailFn ? DetailFn() : D; }));
 }
 
 TSharedRef<SWidget> SHtsSettings::ToggleRow(const FString& Label, TFunction<bool()> Get, TFunction<void(bool)> Set, const FString& Detail)
@@ -446,6 +446,7 @@ TSharedRef<SWidget> SHtsSettings::BuildControls()
 	const char* const GroupKeys[4] = { "settings.controls.group.drive", "settings.controls.group.view", "settings.controls.group.system", "settings.controls.group.pause" };
 	Add(Heading(Sub->T("settings.controls.keyboard")));
 	Add(SNew(STextBlock).Text(FText::FromString(Sub->T("settings.controls.detail"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true));
+	Add(SNew(STextBlock).Text(FText::FromString(Sub->T("settings.controls.clutch_hint"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true));
 	for (int32 G = 0; G < 4; ++G)
 	{
 		Add(Heading(Sub->T(GroupKeys[G])));
@@ -633,6 +634,12 @@ TSharedRef<SWidget> SHtsSettings::BuildGameplay()
 	Add(ToggleRow(Sub->T("settings.gameplay.hints"),
 		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bHints; },
 		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bHints = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));
+	const auto GearboxNow = [W]() { const UHtsUiSubsystem* U = W.Get(); return U ? U->GetSettings().Gameplay.Gearbox : HtsUi::GearboxMode::Manual; };
+	Add(ChoiceRow(Sub->T("settings.gameplay.gearbox_mode"),
+		[W, GearboxNow]() { UHtsUiSubsystem* U = W.Get(); return U ? U->T(HtsUi::GearboxModeSettingsKey(GearboxNow())) : FString(); },
+		[W, GearboxNow](int32 Dir) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.Gearbox = HtsUi::NextGearboxMode(GearboxNow(), Dir); U->SettingsEdited(EHtsUiSettingsPart::Gameplay); },
+		Sub->T("settings.gameplay.gearbox_mode.manual.detail"),
+		[W, GearboxNow]() { UHtsUiSubsystem* U = W.Get(); if (!U) return FString(); const std::string Key = std::string(HtsUi::GearboxModeSettingsKey(GearboxNow())) + ".detail"; return U->T(Key.c_str()); }));
 	Add(ToggleRow(Sub->T("settings.gameplay.engine_running"),
 		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bEngineRunning; },
 		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bEngineRunning = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));
