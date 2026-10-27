@@ -31,11 +31,11 @@ all of them are still there and that the library was not called.
 | `MapGuard` | all tools but SaveAll refuse when the Kumaon map is not open, before anything else |
 | `Clean` | the folders of CleanEnvActors, exact counts, twice in a row, blank / empty names, the folder `None`, 2,500 actors in chunks |
 | `ShowRegion` | radius 0 / negative / NaN / infinity, NaN centre; a valid call on a map without World Partition |
-| `ReplaceLandscape` | 18 bad inputs (missing files, missing / text / negative keys, size not 254k+1, short file, size x size x 2 beyond 32 bits, library missing) leave the old landscape; a valid run twice leaves one |
+| `ReplaceLandscape` | 18 bad inputs (missing files, missing / text / negative keys, size not 254k+1, short file, size x size x 2 beyond 32 bits, library missing) leave the old landscape; a valid run twice leaves one; the brush managers of the removed landscape and of long gone ones are removed (`orphan_brushes_removed`), refusals keep them |
 | `ImportFurniture`, `ImportVillageWalls` | 11 bad inputs (missing folder, 8 bad manifests, missing materials, library missing), a failing importer: no asset deleted; the valid run deletes only stale `SM_RoadCell_*`, ray tracing off, twice |
 | `ImportSigns`, `ImportGantries` | empty / corrupt / short-row files, missing meshes and FBX, bad region names, library missing, too few spawned, failing library; production arguments; twice |
 | `BakeForest`, `BakeRocks` | missing / empty folder, names without a cell, one bad file among three (all or nothing), missing mesh, bad culling, library missing; one file failing in the middle and the rerun; empty cells |
-| `BuildWaterBodies` | missing / corrupt / empty rivers and lakes, library missing (no zone made, nothing removed); one zone after two runs |
+| `BuildWaterBodies` | missing / corrupt / empty rivers and lakes, library missing (no zone made, nothing removed); one zone after two runs; a brush manager without a landscape is removed, the landscape's own stays, a second run finds none |
 | `PlaceLandmarks` | 17 bad inputs (missing / corrupt / empty list, bad entries, model with a path, text numbers, outside the map, duplicate names, a model not in the project, bad region): the old temples stay; two temples at (x, y, z - 0.45 m) with yaw, label `LM <name>`, folder `Landmarks`, the three old actors replaced, twice without duplicates |
 | `ImportVillages`, `ImportCells` | bad files, NaN cell size, an empty manifest is no success |
 | `LockedFiles` | a signs file another program holds open; a package that cannot be saved: `SaveAll` says so |

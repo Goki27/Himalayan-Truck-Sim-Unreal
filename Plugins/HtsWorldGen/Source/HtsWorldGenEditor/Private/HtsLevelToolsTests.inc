@@ -19,6 +19,7 @@
 #include "HtsFuelStations.h"
 
 #include <limits>
+#include "LandscapeBlueprintBrushBase.h"
 #include "LandscapeSettings.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -84,6 +85,17 @@ namespace HtsLevelToolsTests
 		int32 N = 0;
 		for (TActorIterator<T> It(World); It; ++It) ++N;
 		return N;
+	}
+
+	/** The Water plugin's brush manager (its class is in a private header of WaterEditor, so it is spawned by name), owned by a landscape or by none. */
+	ALandscapeBlueprintBrushBase* SpawnBrushManager(FAutomationTestBase& T, UWorld* World, ALandscape* Owner)
+	{
+		UClass* Class = FindObject<UClass>(nullptr, TEXT("/Script/WaterEditor.WaterBrushManager"));
+		if (!T.TestNotNull(TEXT("the Water plugin's WaterBrushManager class"), Class)) return nullptr;
+		ALandscapeBlueprintBrushBase* Brush = Cast<ALandscapeBlueprintBrushBase>(World->SpawnActor(Class));
+		T.TestNotNull(TEXT("a brush manager spawned"), Brush);
+		if (Brush && Owner) Brush->SetOwningLandscape(Owner);
+		return Brush;
 	}
 
 	/** Plain marker actors in an outliner folder. */
@@ -385,6 +397,10 @@ bool FHtsLevelToolsLandscapeTest::RunTest(const FString& Parameters)
 	UWorld* W = F.World;
 	ALandscape* Old = W->SpawnActor<ALandscape>();
 	if (!TestNotNull(TEXT("the test landscape actor"), Old)) return true;
+	// the Water plugin's brush manager of the old landscape, and one whose landscape went with an earlier replacement (the real map had 14 of them, 2026-10-28)
+	ALandscapeBlueprintBrushBase* OldBrush = SpawnBrushManager(*this, W, Old);
+	ALandscapeBlueprintBrushBase* LostBrush = SpawnBrushManager(*this, W, nullptr);
+	if (!OldBrush || !LostBrush) return true;
 	MarkDestructiveFolders(W);
 	const FSnapshot Before = Snapshot();
 	const FString Dir = F.TempDir(TEXT("landscape"));
@@ -395,6 +411,7 @@ bool FHtsLevelToolsLandscapeTest::RunTest(const FString& Parameters)
 	{
 		Refused(*this, What, UHtsLevelTools::ReplaceLandscape(R16, MetaFile), Before, Contains);
 		TestTrue(*FString::Printf(TEXT("%s: the old landscape is still there"), *What), IsValid(Old) && CountOf<ALandscape>(W) == 1);
+		TestTrue(*FString::Printf(TEXT("%s: both brush managers are still there"), *What), IsValid(OldBrush) && IsValid(LostBrush));
 	};
 
 	Run(TEXT("no height map file"), Dir / TEXT("nothing.r16"), GoodMeta, TEXT("not found"));
@@ -426,10 +443,17 @@ bool FHtsLevelToolsLandscapeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("one landscape in the map"), CountOf<ALandscape>(W), 1);
 	TestEqual(TEXT("the library got the numbers of the meta file"), UHtsLevelToolsFake::Calls.Num() == 1 ? UHtsLevelToolsFake::Calls[0] : FString(TEXT("(calls: ") + FString::FromInt(UHtsLevelToolsFake::Calls.Num()) + TEXT(")")),
 		FString::Printf(TEXT("CreateLandscapeFromRaw(good.r16, 255, 127, 2, 200 200 160, -812800 -812800 40000, 2)")));
+	TestEqual(TEXT("the brush managers of the removed and of the long gone landscape are removed"), First.Num(TEXT("orphan_brushes_removed")), 2.0);
+	TestTrue(TEXT("... both of them"), !IsValid(OldBrush) && !IsValid(LostBrush) && CountOf<ALandscapeBlueprintBrushBase>(W) == 0);
+	ALandscape* New = nullptr;
+	for (TActorIterator<ALandscape> It(W); It; ++It) New = *It;
+	ALandscapeBlueprintBrushBase* NewBrush = SpawnBrushManager(*this, W, New);
 	UHtsLevelToolsFake::Calls.Reset();
 	const FResult Second = Succeeded(*this, TEXT("the same replacement twice in a row"), UHtsLevelTools::ReplaceLandscape(Good16, GoodMeta));
 	TestEqual(TEXT("the second run removes the landscape of the first"), Second.Num(TEXT("landscape_actors_removed")), 1.0);
 	TestEqual(TEXT("still exactly one landscape"), CountOf<ALandscape>(W), 1);
+	TestEqual(TEXT("the second run removes the brush manager of the first run's landscape"), Second.Num(TEXT("orphan_brushes_removed")), 1.0);
+	TestFalse(TEXT("... it is gone"), IsValid(NewBrush));
 	return true;
 }
 
@@ -816,6 +840,11 @@ bool FHtsLevelToolsWaterTest::RunTest(const FString& Parameters)
 {
 	FFixture F(*this);
 	if (!F.bReady) return true;
+	// a landscape with its brush manager, and a brush manager whose landscape went with an earlier ReplaceLandscape: the water step removes that one only
+	ALandscape* Ground = F.World->SpawnActor<ALandscape>();
+	ALandscapeBlueprintBrushBase* KeepBrush = SpawnBrushManager(*this, F.World, Ground);
+	ALandscapeBlueprintBrushBase* LostBrush = SpawnBrushManager(*this, F.World, nullptr);
+	if (!Ground || !KeepBrush || !LostBrush) return true;
 	MarkDestructiveFolders(F.World);
 	const FSnapshot Before = Snapshot();
 	const FString R = F.Region(TEXT("water"));
@@ -850,10 +879,13 @@ bool FHtsLevelToolsWaterTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("two rivers spawned"), First.Num(TEXT("rivers_spawned")), 2.0);
 	TestEqual(TEXT("no lake"), First.Num(TEXT("lakes_spawned")), 0.0);
 	TestEqual(TEXT("one water zone"), CountOf<AWaterZone>(F.World), 1);
+	TestEqual(TEXT("the brush manager without a landscape is removed"), First.Num(TEXT("orphan_brushes_removed")), 1.0);
+	TestTrue(TEXT("... that one only: the landscape's own stays"), !IsValid(LostBrush) && IsValid(KeepBrush));
 	const FSnapshot AfterFirst = Snapshot();
 	UHtsLevelToolsFake::Calls.Reset();
-	Succeeded(*this, TEXT("the same run twice in a row"), Water());
+	const FResult Second = Succeeded(*this, TEXT("the same run twice in a row"), Water());
 	TestEqual(TEXT("still one water zone"), CountOf<AWaterZone>(F.World), 1);
+	TestEqual(TEXT("the second run finds no orphan"), Second.Num(TEXT("orphan_brushes_removed")), 0.0);
 	TestTrue(TEXT("nothing doubled"), Same(AfterFirst, Snapshot()));
 	return true;
 }

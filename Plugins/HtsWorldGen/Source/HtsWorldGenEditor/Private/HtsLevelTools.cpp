@@ -20,6 +20,7 @@
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "Landscape.h"
+#include "LandscapeBlueprintBrushBase.h"
 #include "LandscapeProxy.h"
 #include "LandscapeSettings.h"
 #include "Materials/MaterialInterface.h"
@@ -232,6 +233,17 @@ namespace
 		int32 Alive = 0;
 		for (const AActor* Actor : Actors) if (IsValid(Actor)) ++Alive;
 		return Alive;
+	}
+
+	/** Removes the landscape brushes (the Water plugin's WaterBrushManager, one per landscape) whose landscape is gone: every ReplaceLandscape left one behind, and every editor start
+	 *  logged "Failed import for Landscape" for each (14 on 2026-10-28). Returns how many were removed, -1 when one of them could not be removed. */
+	int32 RemoveOrphanBrushes()
+	{
+		TArray<AActor*> Orphans;
+		for (AActor* Actor : ActorSubsystem()->GetAllLevelActors())
+			if (const ALandscapeBlueprintBrushBase* Brush = Cast<ALandscapeBlueprintBrushBase>(Actor)) if (!IsValid(Brush->GetOwningLandscape())) Orphans.Add(Actor);
+		const int32 N = Orphans.Num();
+		return DestroyInChunks(Orphans) > 0 ? -1 : N;
 	}
 
 	bool ReadJsonFile(const FString& File, TSharedPtr<FJsonObject>& Out, FString& Error)
@@ -874,9 +886,12 @@ FString UHtsLevelTools::ReplaceLandscape(const FString& R16, const FString& Meta
 	P.GridSizeComponents = 2; P.Material = Material;
 	if (!CallStatic(GMapBuildLibrary, TEXT("CreateLandscapeFromRaw"), P, Error)) return Fail(Error);
 	if (P.Return.StartsWith(TEXT("ERROR"))) return Fail(P.Return + TEXT(" (the old landscape is already removed in the open map: do not save it, reopen it)"));
+	const int32 Brushes = RemoveOrphanBrushes();                 // the old landscape's brush manager (the water step makes one for the new landscape)
 	const FString SaveError = SaveProblem();
 	R.Json->SetNumberField(TEXT("descs_loaded"), Descs);
 	R.Json->SetNumberField(TEXT("landscape_actors_removed"), Old.Num());
+	R.Json->SetNumberField(TEXT("orphan_brushes_removed"), Brushes);
+	if (Brushes < 0) return R.Done(TEXT("a brush manager of a removed landscape could not be removed"));
 	R.Json->SetStringField(TEXT("landscape"), P.Return);
 	R.Json->SetStringField(TEXT("r16"), R16);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: ReplaceLandscape: %s from %s (%.0f s)"), *P.Return, *R16, FPlatformTime::Seconds() - R.T0);
@@ -944,6 +959,8 @@ FString UHtsLevelTools::BuildWaterBodies(const FString& RegionArg)
 	}
 	const int32 Alive = DestroyInChunks(Old);
 	if (Alive > 0) return Fail(FString::Printf(TEXT("%d old water bodies could not be removed; the open map is changed in memory"), Alive));
+	const int32 Brushes = RemoveOrphanBrushes();
+	if (Brushes < 0) return Fail(TEXT("a brush manager without a landscape could not be removed; the open map is changed in memory"));
 	FRiversParams Rivers; Rivers.JsonFile = Gen / TEXT("kumaon_rivers.json"); Rivers.DepthM = 1.2f; Rivers.VelocityMps = 1.5f; Rivers.Folder = TEXT("Water/Rivers");
 	if (!CallStatic(GMapBuildLibrary, TEXT("SpawnRiversFromJson"), Rivers, Error)) return Fail(Error);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: BuildWaterBodies: %d rivers (%.0f s)"), Rivers.Return, FPlatformTime::Seconds() - R.T0);
@@ -978,6 +995,7 @@ FString UHtsLevelTools::BuildWaterBodies(const FString& RegionArg)
 	const FString SaveError = SaveProblem();
 	R.Json->SetStringField(TEXT("region"), Region);
 	R.Json->SetNumberField(TEXT("old_bodies_removed"), Old.Num());
+	R.Json->SetNumberField(TEXT("orphan_brushes_removed"), Brushes);
 	R.Json->SetNumberField(TEXT("rivers_spawned"), Rivers.Return);
 	R.Json->SetNumberField(TEXT("lakes_spawned"), Lakes.Return);
 	R.Json->SetNumberField(TEXT("rivers_with_materials"), RiverBodies);
