@@ -243,3 +243,26 @@ HTS_TEST(Strings_TheTransmissionModeTextsExistInBothLanguages)
 	for (const char* K : { "settings.gameplay.gearbox_mode", "settings.controls.clutch_hint", "pause.gearbox" })
 		HTS_CHECK_MSG(T.Get(K, Lang::Hi) != T.Get(K, Lang::En), K);
 }
+
+HTS_TEST(Strings_TheInputDeviceTextsAreMergedWithTheirArguments)
+{
+	// Controls > Devices (wheels, pedals, shifters): the texts come from the input-devices session
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	const struct { const char* Key; int Args; } Wanted[] = { { "input.devices.title", 0 }, { "input.devices.none", 0 }, { "input.devices.slot", 1 }, { "input.role.steer", 0 }, { "input.role.bound_to", 1 },
+		{ "input.bind.axis_prompt", 1 }, { "input.bind.found", 1 }, { "input.bind.moved", 3 }, { "input.calib.pedal", 0 }, { "input.calib.wheel", 0 }, { "input.steer.degrees", 1 }, { "input.ffb.enabled", 0 },
+		{ "input.ffb.clipping", 0 }, { "input.shifter.gate", 1 }, { "input.event.connected", 1 }, { "input.event.lost", 1 } };
+	for (const auto& W : Wanted)
+	{
+		HTS_CHECK_MSG(T.Has(W.Key), std::string("missing: ") + W.Key);
+		if (!T.Has(W.Key)) continue;
+		for (const Lang L : { Lang::En, Lang::Hi })
+		{
+			HTS_CHECK_MSG(!T.Get(W.Key, L).empty() && T.Get(W.Key, L).find("!") != 0, std::string("empty text: ") + W.Key);
+			HTS_CHECK_MSG(PlaceholderCount(T.Get(W.Key, L)) == W.Args, std::string("wrong arguments: ") + W.Key);
+		}
+	}
+	HTS_CHECK_EQ(T.Format("input.bind.moved", Lang::En, { "Brake", "Clutch", "Throttle" }), std::string("Brake was already used for Clutch. It now belongs to Throttle."));
+	HTS_CHECK(T.Problems().empty());   // every key has both languages and the same arguments in both
+}
