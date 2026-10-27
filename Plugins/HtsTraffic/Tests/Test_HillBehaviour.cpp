@@ -973,6 +973,71 @@ HTS_TEST(Hill_TheWorldsEventsAreThoseOfTheLastStepOnly)
 	for (const DriverEvent& E : R.W.Events) HTS_CHECK_MSG(E.Situation != "stale", "the stale event is gone");
 }
 
+namespace
+{
+	/** A car turns from the minor arm of a T junction onto the west arm; the player's truck stands on that arm just inside the mouth, in the lane the
+	 *  car enters, its tail 1 m into the junction (take 5 of the hairpin film, 2026-10-27: a 13 t AI truck entering NH109 road 1004 at the junction
+	 *  drove into the player's truck standing at s 114.9 of 119.1, and became a wreck). Returns the contacts and whether the car stood at the end. */
+	struct EnteringRun
+	{
+		int Contacts = 0, GuardBrakings = 0;
+		bool bCarStands = false, bCarGone = false;
+		double CarV = 0.0;
+	};
+	EnteringRun CarEnteringTheRoadThePlayerStandsOn(bool bPlayer, double Seconds, double PlayerSpeed = 0.0)
+	{
+		WorldRig R(MakeTJunction());
+		const int Kmin = R.Conn(2, 0);
+		const int NetK = R.Net.NetConnectorOfGraph(Kmin);
+		HTS_REQUIRE(Kmin >= 0 && NetK >= 0);
+		const NetConnector& C = R.Net.Connector(NetK);
+		R.W.Personalities.push_back(PatientDriver());
+		const int Patient = static_cast<int>(R.W.Personalities.size()) - 1;
+		const int Car = R.W.Spawn(2, -1, 40.0, R.Type("Sedan"), Patient, 8.0, 0, { Kmin });
+		HTS_REQUIRE(Car > 0);
+		Body Pl;
+		Pl.Road = C.ToRoad;
+		Pl.Dir = C.ToEnd == 0 ? 1 : -1;
+		Pl.HalfLen = 4.8;
+		Pl.HalfWidth = 1.25;
+		const double Len = R.Net.RoadOf(C.ToRoad).Length();
+		Pl.S = C.ToEnd == 0 ? Pl.HalfLen - 1.0 : Len - Pl.HalfLen + 1.0; // the tail 1 m into the junction
+		Pl.D = R.Net.LaneCoreD(C.ToRoad, Pl.Dir, C.ToLane, Pl.S);
+		Pl.bIsPlayer = true;
+		Pl.VAlong = PlayerSpeed * Pl.Dir;
+		EnteringRun Out;
+		for (int Step = 0; Step < RoundToInt(Seconds / 0.05); ++Step)
+		{
+			if (bPlayer) R.W.SetPlayer(Pl);
+			R.W.Step(0.05);
+			Pl.S += PlayerSpeed * Pl.Dir * 0.05; // a driving player moves on (the test keeps him on his road: 150 m at most)
+		}
+		Out.Contacts = R.W.Stats().Contacts;
+		Out.GuardBrakings = R.W.Stats().GuardBrakings;
+		const WorldVehicle* V = R.W.Find(Car);
+		Out.bCarGone = V == nullptr;
+		Out.CarV = V != nullptr ? V->Brain.V : 0.0;
+		Out.bCarStands = V != nullptr && std::fabs(V->Brain.V) < 0.3;
+		return Out;
+	}
+}
+
+HTS_TEST(Hill_ACarEnteringARoadStopsBehindThePlayerStandingJustInsideItsMouth)
+{
+	const EnteringRun Alone = CarEnteringTheRoadThePlayerStandsOn(false, 25.0);
+	HTS_CHECK_MSG(Alone.bCarGone || !Alone.bCarStands, "with nobody there the car drives through: gone " + std::to_string(Alone.bCarGone) + ", v " + Show(Alone.CarV));
+	const EnteringRun With = CarEnteringTheRoadThePlayerStandsOn(true, 25.0);
+	HTS_CHECK_MSG(With.Contacts == 0, "the car never touched the standing truck: contacts " + std::to_string(With.Contacts));
+	HTS_CHECK_MSG(With.bCarStands, "and stands behind it at the end: gone " + std::to_string(With.bCarGone) + ", v " + Show(With.CarV));
+	// by the driver's own following rule (the truck is its lead beyond the junction), not caught by the collision guard's emergency stop: the guard is
+	// the last resort, and in the Play of take 5 it did not save a 13 t truck
+	HTS_CHECK_MSG(With.GuardBrakings == 0, "the driver saw the truck as its lead, the guard never had to act: guard brakings " + std::to_string(With.GuardBrakings));
+	// break test: a player driving away at 4 m/s is a lead to follow, not a wall to stop at
+	const EnteringRun Driving = CarEnteringTheRoadThePlayerStandsOn(true, 15.0, 4.0);
+	HTS_CHECK_MSG(Driving.Contacts == 0 && Driving.GuardBrakings == 0, "behind a driving player: contacts " + std::to_string(Driving.Contacts) + ", guard brakings " + std::to_string(Driving.GuardBrakings));
+	HTS_CHECK_MSG(!Driving.bCarGone && Driving.CarV > 2.0, "the car follows him at his pace instead of stopping: v " + Show(Driving.CarV));
+}
+
 HTS_TEST(Hill_ManyCarsAtOneBridgeDrainWithoutContact)
 {
 	// Break test: three each way at a 200 m bridge. Columns form at both mouths; nobody touches, nobody reverses, everybody gets through.

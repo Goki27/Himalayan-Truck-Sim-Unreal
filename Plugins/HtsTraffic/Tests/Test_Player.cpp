@@ -583,6 +583,7 @@ namespace
 	{
 		bool bReleased = false;          // the guard held the car for its whole patience and let it go
 		double HeldFor = 0.0;            // the longest guard hold seen, seconds
+		double StoodFor = 0.0;           // the longest the car stood (under 0.3 m/s) at a stretch, seconds: by the guard or by its own following rule
 		double FastestInConflict = 0.0;  // the car's top speed while let go AND still in a predicted conflict with the truck
 		int Contacts = 0;
 	};
@@ -606,6 +607,7 @@ namespace
 		Truck.HalfWidth = HalfWidth;
 		Truck.bIsPlayer = bPlayer;
 		if (!bPlayer) R.W.AddObstacle(Truck);
+		double Standing = 0.0;
 		for (int Step = 0; Step < 900; ++Step)
 		{
 			if (bPlayer) R.W.SetPlayer(Truck);
@@ -613,6 +615,8 @@ namespace
 			const WorldVehicle* V = R.W.Find(Car);
 			if (V == nullptr) break;
 			Out.HeldFor = std::max(Out.HeldFor, V->GuardHeldFor);
+			Standing = std::fabs(V->Brain.V) < 0.3 ? Standing + 0.05 : 0.0;
+			Out.StoodFor = std::max(Out.StoodFor, Standing);
 			const bool bLetGo = R.W.Now() < V->GuardExemptUntil;
 			Out.bReleased |= bLetGo;
 			if (bLetGo && R.W.GuardStopOf(Car) < Unlimited) Out.FastestInConflict = std::max(Out.FastestInConflict, V->Brain.V);
@@ -673,14 +677,16 @@ HTS_TEST(Player_ACarTheGuardLetsGoCreepsPastAnObstacle)
 
 HTS_TEST(Player_TheGuardHoldsACarForTheTruckAndNeverGivesUpOnIt)
 {
-	// the player's truck standing with its nose in a junction: the guard holds the car (it did not even see the truck before 2026-10-26), and
-	// patience never lets it go on into the truck, which waits for nobody's rule
-	int Held = 0, Released = 0, Touched = 0;
+	// the player's truck standing with its nose in a junction: the car stands off it (it did not even see the truck before 2026-10-26), and
+	// patience never lets it go on into the truck, which waits for nobody's rule. Since D72 (2026-10-27) the truck on the road the car enters is its
+	// lead and the car stops by its own following rule before the guard has to act; the guard holds only where no rule of the route sees the truck
+	int Held = 0, Stood = 0, Released = 0, Touched = 0;
 	std::string FirstBad;
 	ForEachPlacementAtThePad([&](int Road, double S, double D, double HalfLen, double HalfWidth, const std::string& Label)
 	{
 		const GuardRun G = GuardHoldsACarForABody(true, Road, S, D, HalfLen, HalfWidth);
 		Held += G.HeldFor > 1.0 ? 1 : 0;
+		Stood += G.StoodFor > 1.0 ? 1 : 0;
 		if (G.bReleased || G.Contacts > 0)
 		{
 			Released += G.bReleased ? 1 : 0;
@@ -688,9 +694,9 @@ HTS_TEST(Player_TheGuardHoldsACarForTheTruckAndNeverGivesUpOnIt)
 			if (FirstBad.empty()) FirstBad = "truck " + Label;
 		}
 	});
-	HTS_CHECK_MSG(Held > 0, "the guard never held a car for the truck");
+	HTS_CHECK_MSG(Stood > 0, "the car never stood for the truck in any placement (guard holds " + Show(Held) + ")");
 	HTS_CHECK_MSG(Released == 0 && Touched == 0, Show(Released) + " placement(s) let go into the truck, " + Show(Touched) + " touched it, first: " + FirstBad);
-	std::printf("    the guard held the car for the truck in %d placement(s)\n", Held);
+	std::printf("    the car stood for the truck in %d placement(s), %d of them by the guard\n", Stood, Held);
 }
 
 /** The cost of a traffic step on the real graph around the hero road at the game's density, without and with the player's truck registered:

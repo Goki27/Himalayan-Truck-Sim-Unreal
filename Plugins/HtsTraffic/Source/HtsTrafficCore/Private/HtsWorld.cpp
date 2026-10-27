@@ -415,6 +415,8 @@ namespace Hts
 		double Best = Unlimited;
 		const Snap* BestSnap = nullptr;
 		const Body* BestBody = nullptr;
+		bool bBestPlayer = false;
+		double BestPlayerV = 0.0;
 		// the vehicles (and obstacles) on a road that I will drive onto: Offset = from my front to where that road begins for me
 		const auto Scan = [&](int RoadId, int TravDir, double Offset, double RefD, double Reach)
 		{
@@ -432,6 +434,7 @@ namespace Hts
 					Best = Gap;
 					BestSnap = &O;
 					BestBody = nullptr;
+					bBestPlayer = false;
 				}
 			}
 			for (const Body& O : Obstacles)
@@ -446,6 +449,24 @@ namespace Hts
 					Best = Gap;
 					BestSnap = nullptr;
 					BestBody = &O;
+					bBestPlayer = false;
+				}
+			}
+			// the player's truck on that road, in my way: a lead like any other, at its speed when it goes my way, a standing one when it comes at me or
+			// stands (the hairpin film of 2026-10-27, take 5: a 13 t bus entering a road from the junction drove into the player's truck standing 4 m
+			// inside the mouth, its tail still in the junction; the lead search beyond a junction had never looked for the player, only the guard had)
+			if (bHasPlayer && Player.Road == RoadId && std::fabs(Player.D - RefD) < Player.HalfWidth + Me.HalfWidth + 0.5)
+			{
+				const double FromEntry = TravDir > 0 ? Player.S : RLen - Player.S;
+				const double Rear = FromEntry - Player.HalfLen;
+				const double Gap = Offset + Rear;
+				if (Rear >= -Player.HalfLen * 2.0 && Rear <= Reach && Gap < Best)
+				{
+					Best = Gap;
+					BestSnap = nullptr;
+					BestBody = nullptr;
+					bBestPlayer = true;
+					BestPlayerV = Max(Player.VAlong * TravDir, 0.0);
 				}
 			}
 		};
@@ -514,7 +535,7 @@ namespace Hts
 			if (Next < 0 || N.Connector(Next).FromRoad != RoadNext || N.Connector(Next).FromEnd != Network::ExitEnd(RoadDir)) break;
 			PathK = Next;
 		}
-		if (BestSnap == nullptr && BestBody == nullptr) return false;
+		if (BestSnap == nullptr && BestBody == nullptr && !bBestPlayer) return false;
 		OutLead = Body();
 		if (BestSnap != nullptr)
 		{
@@ -523,6 +544,14 @@ namespace Hts
 			OutLead.HalfWidth = BestSnap->HalfWidth;
 			OutLead.AgentId = BestSnap->Id;
 			OutLead.State = BestSnap->bWreck ? DriverState::Crashed : DriverState::Cruise;
+		}
+		else if (bBestPlayer)
+		{
+			OutLead.VAlong = BestPlayerV;
+			OutLead.HalfLen = Player.HalfLen;
+			OutLead.HalfWidth = Player.HalfWidth;
+			OutLead.bIsPlayer = true;
+			OutLead.State = DriverState::Cruise;
 		}
 		else
 		{
