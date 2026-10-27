@@ -63,7 +63,7 @@ namespace HtsUi
 	bool ParseGearboxMode(std::string_view Code, GearboxMode& M);     // also reads "manual_clutch" / "clutch" (the first manual with the clutch pedal) as Pure
 	GearboxMode NextGearboxMode(GearboxMode M, int Step = 1);         // auto -> manual -> pure -> auto; any other value gives Manual
 	const char* GearboxModeSettingsKey(GearboxMode M);                // the text key of the full name ("Pure real"); add ".detail" for the one-line description
-	const char* GearboxModeHudKey(GearboxMode M);                     // the text key of the short name on the HUD chip
+	const char* GearboxModeHudKey(GearboxMode M);                     // the text key of the name on the HUD chip (hud.gearbox_mode.*)
 
 	struct GameplaySettings
 	{

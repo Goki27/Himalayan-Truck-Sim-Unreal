@@ -133,9 +133,9 @@ namespace HtsUi
 	{
 		switch (M)
 		{
-		case GearboxMode::Auto: return "hud.gear.auto";
-		case GearboxMode::Pure: return "hud.gear.pure";
-		default: return "hud.gear.manual";
+		case GearboxMode::Auto: return "hud.gearbox_mode.auto";
+		case GearboxMode::Pure: return "hud.gearbox_mode.pure";
+		default: return "hud.gearbox_mode.manual";
 		}
 	}
 
