@@ -323,6 +323,7 @@
     "action.view7": {"en": "Camera 7: cinematic", "hi": "कैमरा 7: फ़िल्मी"},
     "action.reset_upright": {"en": "Stand the truck upright", "hi": "ट्रक को सीधा करें"},
     "action.world_map": {"en": "World map", "hi": "नक्शा"},
+    "action.mini_map": {"en": "Mini map", "hi": "छोटा नक्शा"},
     "action.pause": {"en": "Pause menu", "hi": "पॉज़ मेनू"},
     "action.headlights": {"en": "Headlights", "hi": "हेडलाइट"},
     "action.high_beam": {"en": "High beam", "hi": "हाई बीम"},
