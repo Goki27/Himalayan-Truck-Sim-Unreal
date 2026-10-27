@@ -381,7 +381,7 @@ void AHtsDriveHUD::DrawHUD()
 		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(SpeedShown)))), Cream, X + 58.f * S, Y + 4.f * S, 34.f * S, 1.f, false);
 		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, X + 62.f * S, Y + 22.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
 		P.Put(P.Plain(UTF8_TO_TCHAR(Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic()).c_str())), Cream, X + W - 14.f * S, Y + 6.f * S, 30.f * S, 1.f, false);
-		P.Put(P.Plain(UTF8_TO_TCHAR(HtsVeh::Ignition::ModeChip(Truck->GetGearboxMode()))), Muted, X + W - 14.f * S, Y + 38.f * S, static_cast<float>(L.LabelPx) * 0.8f, 1.f, false);          // the transmission mode: AUTO / MAN / REAL
+		P.Put(P.Text(HtsVeh::Ignition::ModeChipKey(Truck->GetGearboxMode()), "", HtsVeh::Ignition::ModeChipEnglish(Truck->GetGearboxMode())), Muted, X + W - 14.f * S, Y + 38.f * S, static_cast<float>(L.LabelPx) * 0.8f, 1.f, false);          // the transmission mode: AUTO / MAN / REAL
 	}
 
 	// ---- the small gauges: air pressure, brake temperature, fuel (only what the vehicle and the game really know)

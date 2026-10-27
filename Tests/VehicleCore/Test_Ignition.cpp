@@ -260,10 +260,10 @@ HTS_TEST(Mode_The_Gear_Keys_Per_Mode)
 HTS_TEST(Mode_Names_For_The_Toast_And_The_Chip)
 {
 	std::string Keys[3], English[3], Chip[3];
-	for (int I = 0; I < 3; ++I) { Keys[I] = ModeToastKey(ModeFromIndex(I)); English[I] = ModeToastEnglish(ModeFromIndex(I)); Chip[I] = ModeChip(ModeFromIndex(I)); }
+	for (int I = 0; I < 3; ++I) { Keys[I] = ModeToastKey(ModeFromIndex(I)); English[I] = ModeToastEnglish(ModeFromIndex(I)); Chip[I] = ModeChipEnglish(ModeFromIndex(I)); }
 	for (int I = 0; I < 3; ++I) for (int J = I + 1; J < 3; ++J) HTS_CHECK(Keys[I] != Keys[J] && English[I] != English[J] && Chip[I] != Chip[J]);      // each mode has its own words
 	HTS_CHECK(English[0].find("AUTOMATIC") != std::string::npos);
 	HTS_CHECK(English[1].find("MANUAL") != std::string::npos && English[1].find("clutch") == std::string::npos);        // the manual mode names no clutch key
-	HTS_CHECK(English[2].find("REAL") != std::string::npos && English[2].find("clutch") != std::string::npos);          // the real one says which key is the clutch
-	for (int I = 0; I < 3; ++I) HTS_CHECK(Keys[I].rfind("hud.gearbox_", 0) == 0 && Chip[I].size() >= 3 && Chip[I].size() <= 6);
+	HTS_CHECK(English[2].find("PURE REAL") != std::string::npos && English[2].find("clutch") != std::string::npos);          // the real one says which key is the clutch
+	for (int I = 0; I < 3; ++I) HTS_CHECK(Keys[I].rfind("hud.gearbox_", 0) == 0 && Chip[I].size() >= 4 && std::string(ModeChipKey(ModeFromIndex(I))).rfind("hud.gearbox_mode.", 0) == 0);
 }

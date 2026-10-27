@@ -70,10 +70,11 @@ namespace HtsVeh
 			return D;
 		}
 
-		/** The words of the mode: the toast after T (the UI string key and the English fallback; {0} = the clutch key) and the short label of the HUD chip. */
-		inline const char* ModeToastKey(Mode M) { return M == Mode::Automatic ? "hud.gearbox_auto" : (M == Mode::PureReal ? "hud.gearbox_real" : "hud.gearbox_manual"); }
-		inline const char* ModeToastEnglish(Mode M) { return M == Mode::Automatic ? "AUTOMATIC GEARBOX" : (M == Mode::PureReal ? "REAL GEARBOX - clutch {0}" : "MANUAL GEARBOX"); }
-		inline const char* ModeChip(Mode M) { return M == Mode::Automatic ? "AUTO" : (M == Mode::PureReal ? "REAL" : "MAN"); }
+		/** The words of the mode: the toast after T (the UI string key and the English fallback; {0} = the clutch key) and the label of the HUD chip (key and English fallback, the UI session's texts). */
+		inline const char* ModeToastKey(Mode M) { return M == Mode::Automatic ? "hud.gearbox_auto" : (M == Mode::PureReal ? "hud.gearbox_pure" : "hud.gearbox_manual"); }
+		inline const char* ModeToastEnglish(Mode M) { return M == Mode::Automatic ? "AUTOMATIC GEARBOX" : (M == Mode::PureReal ? "PURE REAL GEARBOX - clutch: {0}" : "MANUAL GEARBOX"); }
+		inline const char* ModeChipKey(Mode M) { return M == Mode::Automatic ? "hud.gearbox_mode.auto" : (M == Mode::PureReal ? "hud.gearbox_mode.pure" : "hud.gearbox_mode.manual"); }
+		inline const char* ModeChipEnglish(Mode M) { return M == Mode::Automatic ? "AUTOMATIC" : (M == Mode::PureReal ? "PURE REAL" : "MANUAL"); }
 
 		class Sequence
 		{
