@@ -344,8 +344,8 @@ void SHtsWorldMapView::Construct(const FArguments& InArgs)
 				SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(HeaderHint()); }).Font(FontNormal).ColorAndOpacity(MapGrey)
 			]
 		]
-		// the zoom buttons, bottom right of the map
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, MapPanelWidth + 28.f, 62.f))
+		// the zoom buttons, top right of the map under the compass (the cards of the towns stand lower on the right)
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(FMargin(0.f, 176.f, MapPanelWidth + 28.f, 0.f))
 		[
 			SNew(SBox).WidthOverride(215.f)
 			[
@@ -736,21 +736,52 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		}
 		// the corners carry a diamond each, the stamp of the region
 		for (const FVector2f& Corner : Q) if (Visible.IsInside(Corner)) MapDiamond(P, Corner, 5.f, MapAlpha(Tone, Fade), LayerRegionBorder);
-		const FString Name = MapUtf8(R.Name);
-		const FString StateWord = St.bAvailable ? FString(TEXT("OPEN")) : (R.bPlayable ? FString(TEXT("LOCKED")) : FString(TEXT("COMING LATER")));
-		const FVector2f NameSize = P.Measure(Name, FontLabel), StateSize = P.Measure(StateWord, FontSmall);
-		const FVector2f TopMid = (Q[0] + Q[1]) * 0.5f;
-		const FVector2f At(TopMid.X - (NameSize.X + 8.f + StateSize.X) * 0.5f, TopMid.Y - NameSize.Y - 7.f);
-		if (Visible.IsInside(At))
-		{
-			MapTextHalo(P, Name, At, FontLabel, MapAlpha(Tone, Fade), MapHalo, LayerCityText);
-			MapTextHalo(P, StateWord, At + FVector2f(NameSize.X + 8.f, NameSize.Y - StateSize.Y), FontSmall, MapAlpha(Tone, 0.85f * Fade), MapHalo, LayerCityText);
-			Taken.Add(FBox2f(At, At + FVector2f(NameSize.X + 8.f + StateSize.X, NameSize.Y)));
-		}
 		if (!St.bAvailable)
 		{
 			const FVector2f Mid = (Q[0] + Q[2]) * 0.5f;
 			if (Visible.IsInside(Mid)) MapLock(P, Mid, FMath::Clamp(static_cast<float>(ZoomNow) * 0.5f, 0.8f, 2.2f), MapAlpha(MapGrey, 0.75f), LayerRegionBorder);
+		}
+	}
+
+	// the names of the regions with their state: the open region names itself first, the others find a free place (above the square, else inside its top, else inside its foot) or stay unnamed
+	{
+		TArray<int32> Order;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+			for (size_t I = 0; I < W.Regions.size(); ++I)
+			{
+				const bool bOpen = HtsWorld::RegionStatus(W, S->GetRules(), S->GetProgress(), static_cast<int32>(I)).bAvailable;
+				if ((Pass == 0) == bOpen) Order.Add(static_cast<int32>(I));
+			}
+		for (const int32 I : Order)
+		{
+			const HtsWorld::Region& R = W.Regions[static_cast<size_t>(I)];
+			const HtsWorld::UnlockStatus St = HtsWorld::RegionStatus(W, S->GetRules(), S->GetProgress(), I);
+			const FLinearColor Tone = St.bAvailable ? MapGold : MapGrey;
+			const float Fade = 1.f - 0.30f * Detail;
+			const FString Name = MapUtf8(R.Name);
+			const FString StateWord = St.bAvailable ? FString(TEXT("OPEN")) : (R.bPlayable ? FString(TEXT("LOCKED")) : FString(TEXT("COMING LATER")));
+			const FVector2f NameSize = P.Measure(Name, FontLabel), StateSize = P.Measure(StateWord, FontSmall);
+			const FVector2f Whole(NameSize.X + 8.f + StateSize.X, NameSize.Y);
+			FVector2f Q[4];
+			for (size_t K = 0; K < 4; ++K) Q[K] = Scr(M.RegionQuads[static_cast<size_t>(I)][K]);
+			const FVector2f TopMid = (Q[0] + Q[1]) * 0.5f, FootMid = (Q[2] + Q[3]) * 0.5f;
+			const FVector2f Candidates[3] = {
+				FVector2f(TopMid.X - Whole.X * 0.5f, TopMid.Y - Whole.Y - 7.f),
+				FVector2f(TopMid.X - Whole.X * 0.5f, TopMid.Y + 8.f),
+				FVector2f(FootMid.X - Whole.X * 0.5f, FootMid.Y - Whole.Y - 8.f) };
+			for (const FVector2f& At : Candidates)
+			{
+				const FBox2f Rect(At - FVector2f(3.f, 2.f), At + Whole + FVector2f(3.f, 2.f));
+				if (!Visible.IsInside(At) || !Visible.IsInside(At + Whole) || At.X + Whole.X > MapWidth - 16.f) continue;   // in view and not under the panel
+				bool bFree = true;
+				for (const FBox2f& T : Taken)
+					if (Rect.Intersect(T)) { bFree = false; break; }
+				if (!bFree) continue;
+				MapTextHalo(P, Name, At, FontLabel, MapAlpha(Tone, Fade), MapHalo, LayerCityText);
+				MapTextHalo(P, StateWord, At + FVector2f(NameSize.X + 8.f, NameSize.Y - StateSize.Y), FontSmall, MapAlpha(Tone, 0.85f * Fade), MapHalo, LayerCityText);
+				Taken.Add(Rect);
+				break;
+			}
 		}
 	}
 

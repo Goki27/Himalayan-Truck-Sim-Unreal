@@ -51,6 +51,7 @@ namespace HtsWorld
 		static constexpr double GlideSeconds = 0.7;
 		static constexpr double DotHitRadiusPx = 11.0;
 		static constexpr double MaxZoom = 40.0;   // times the view of the whole of India
+		static constexpr double HomeFill = 0.74;  // the home region fills this much of the map when the map opens (its start towns are then well apart)
 
 		/** Projects the outline, cities, regions and start areas and opens the home view (the world must outlive the model; call again when the outline was loaded). */
 		void Init(const WorldMap& InWorld);

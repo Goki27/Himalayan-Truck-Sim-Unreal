@@ -148,18 +148,14 @@ namespace HtsWorld
 		const int RI = WorldPtr->FindRegion(WorldPtr->Home.Region);
 		if (RI >= 0)
 		{
-			// the middle of the start areas of the home region, else the middle of the region
-			Vec2 Sum(0.0, 0.0);
-			int Count = 0;
-			for (size_t I = 0; I < WorldPtr->Areas.size(); ++I)
-				if (WorldPtr->Areas[I].Region == WorldPtr->Home.Region)
-				{
-					Sum = Sum + AreaPoints[I];
-					++Count;
-				}
-			V.Centre = Count > 0 ? Sum * (1.0 / Count) : RegionCentres[static_cast<size_t>(RI)];
+			// the map opens on the home region: it fills most of the map, in the middle, so that the cards of its towns stand in the margins on both sides of it
+			Bounds2 B;
+			for (const Vec2& P : RegionQuads[static_cast<size_t>(RI)]) B.Add(P);
+			V = Fit(B, HomeFill, HomeFill);
+			Clamp(V);
+			return V;
 		}
-		V.PixelsPerMetre *= WorldPtr->Home.Zoom;
+		V.PixelsPerMetre *= WorldPtr->Home.Zoom;   // no home region: a little closer than the whole of India
 		Clamp(V);
 		return V;
 	}
@@ -281,8 +277,60 @@ namespace HtsWorld
 			double WantedY;
 		};
 		std::vector<Item> Right, Left;
+		// the towns of a region whose square is in view with room beside it: their cards stand in a column outside the square, so that the relief stays free
+		std::vector<bool> Placed(AreaPoints.size(), false);
+		for (size_t RI = 0; RI < RegionQuads.size(); ++RI)
+		{
+			Vec2 BoxMin(1e300, 1e300), BoxMax(-1e300, -1e300);
+			for (const Vec2& Q : RegionQuads[RI])
+			{
+				const Vec2 P = Current.ToScreen(Q);
+				BoxMin = Vec2(std::min(BoxMin.X, P.X), std::min(BoxMin.Y, P.Y));
+				BoxMax = Vec2(std::max(BoxMax.X, P.X), std::max(BoxMax.Y, P.Y));
+			}
+			if (BoxMin.X < RectMin.X || BoxMax.X > RectMax.X || BoxMin.Y < RectMin.Y || BoxMax.Y > RectMax.Y) continue;   // the square is not all in view: no outside to speak of
+			const double RoomRight = RectMax.X - Margin - (BoxMax.X + Lead), RoomLeft = (BoxMin.X - Lead) - (RectMin.X + Margin);
+			if (RoomRight < CardSize.X && RoomLeft < CardSize.X) continue;
+			const bool bRight = RoomRight >= CardSize.X;   // to the right when there is room (the towns of the home region lie in its south-east)
+			std::vector<Item> Group;
+			for (size_t I = 0; I < AreaPoints.size(); ++I)
+			{
+				if (WorldPtr->FindRegion(WorldPtr->Areas[I].Region) != static_cast<int>(RI)) continue;
+				const Vec2 Dot = Current.ToScreen(AreaPoints[I]);
+				if (Dot.X <= BoxMin.X || Dot.X >= BoxMax.X || Dot.Y <= BoxMin.Y || Dot.Y >= BoxMax.Y) continue;
+				Group.push_back(Item{ static_cast<int>(I), Dot, Dot.Y - CardSize.Y * 0.5 });
+			}
+			if (Group.empty()) continue;
+			std::sort(Group.begin(), Group.end(), [](const Item& A, const Item& B) { return A.WantedY < B.WantedY; });
+			std::vector<double> Y(Group.size());
+			double Mean = 0.0;
+			for (size_t K = 0; K < Group.size(); ++K)
+			{
+				Y[K] = K > 0 ? std::max(Group[K].WantedY, Y[K - 1] + CardSize.Y + Gap) : Group[K].WantedY;
+				Mean += Y[K] - Group[K].WantedY;
+			}
+			const double Shift = -Mean / static_cast<double>(Group.size());
+			for (double& V : Y) V += Shift;
+			const double Over = (Y.back() + CardSize.Y) - (RectMax.Y - Margin);
+			if (Over > 0.0) for (double& V : Y) V -= Over;
+			const double Under = (RectMin.Y + Margin) - Y.front();
+			if (Under > 0.0) for (double& V : Y) V += Under;
+			const double ColumnX = bRight ? BoxMax.X + Lead : BoxMin.X - Lead - CardSize.X;
+			for (size_t K = 0; K < Group.size(); ++K)
+			{
+				PinCard C;
+				C.Area = Group[K].Area;
+				C.Dot = Group[K].Dot;
+				C.CardSize = CardSize;
+				C.CardMin = Vec2(ColumnX, Y[K]);
+				C.LeaderEnd = Vec2(bRight ? C.CardMin.X : C.CardMin.X + CardSize.X, Y[K] + CardSize.Y * 0.5);
+				Out.push_back(C);
+				Placed[static_cast<size_t>(Group[K].Area)] = true;
+			}
+		}
 		for (size_t I = 0; I < AreaPoints.size(); ++I)
 		{
+			if (Placed[I]) continue;
 			const Vec2 Dot = Current.ToScreen(AreaPoints[I]);
 			if (Dot.X < RectMin.X - 2.0 || Dot.X > RectMax.X + 2.0 || Dot.Y < RectMin.Y - 2.0 || Dot.Y > RectMax.Y + 2.0) continue;   // a pin whose town is off the map is not shown
 			const bool bFitsRight = Dot.X + Lead + CardSize.X + Margin <= RectMax.X;

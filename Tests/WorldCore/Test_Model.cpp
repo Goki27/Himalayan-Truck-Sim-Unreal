@@ -1,5 +1,6 @@
 #include "HtsTest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 
@@ -68,7 +69,7 @@ HTS_TEST(Model_TheMapOpensAtHomeWithTheThreePinsInView)
 	MapModel M;
 	Prepare(M, L.World);
 	HTS_CHECK(M.IsHome());
-	HTS_CHECK_NEAR(M.Zoom(), L.World.Home.Zoom, 1e-9);
+	HTS_CHECK(M.Zoom() > 4.0);                                       // the map opens on the home region, not on the whole of India
 	HTS_CHECK(!M.IsGliding());
 	const MapView V = M.View();
 	HTS_REQUIRE(L.World.Areas.size() == 3);
@@ -78,11 +79,9 @@ HTS_TEST(Model_TheMapOpensAtHomeWithTheThreePinsInView)
 		const Vec2 At = V.ToScreen(M.AreaPoints[I]);
 		HTS_CHECK_MSG(InRect(At) && (At - Middle).Size() < 200.0, "the pin of " + L.World.Areas[I].Name + " is not near the middle of the map at the start");
 	}
-	// slightly zoomed in, India still in view: Delhi, Dehradun and the Himalaya are on the screen, the south of India is a drag away
-	HTS_CHECK(InRect(M.ToScreen(LatLon{ 28.6139, 77.2090 })));
-	HTS_CHECK(InRect(M.ToScreen(LatLon{ 34.1526, 77.5771 })));
+	// the home region fills the map: Dehradun is on the screen, the south of India is a drag away
+	HTS_CHECK(InRect(M.ToScreen(LatLon{ 30.3165, 78.0322 })));
 	HTS_CHECK(!InRect(M.ToScreen(LatLon{ 8.0883, 77.5385 })));
-	HTS_CHECK(M.Zoom() > 2.0 && M.Zoom() < 4.0);
 	// the three towns are the producer's: Almora, Nainital, Haldwani
 	HTS_CHECK_NEAR(L.World.Areas[static_cast<size_t>(L.World.FindArea("almora"))].Pos.Lat, 29.597, 1e-9);
 	HTS_CHECK_NEAR(L.World.Areas[static_cast<size_t>(L.World.FindArea("nainital"))].Pos.Lon, 79.463, 1e-9);
@@ -386,7 +385,11 @@ HTS_TEST(Model_DetailComesWithTheZoom)
 	}
 	HTS_CHECK_NEAR(M.DetailAmount(), 1.0, 1e-12);
 	M.SetView(M.ViewHome());
-	HTS_CHECK(M.DetailAmount() > 0.05 && M.DetailAmount() < 0.95);   // the small towns are on their way in at the home view
+	HTS_CHECK_NEAR(M.DetailAmount(), 1.0, 1e-12);                    // the home region fills the map: every town and the fine grid are in
+	MapView Mid = M.ViewOfWorld();
+	Mid.PixelsPerMetre *= 3.0;
+	M.SetView(Mid);
+	HTS_CHECK(M.DetailAmount() > 0.05 && M.DetailAmount() < 0.95);   // on the way in at three times the whole of India
 }
 
 HTS_TEST(Model_TheMapRectCanChange)
@@ -424,4 +427,103 @@ HTS_TEST(Model_PinsAreTheProjectedTowns)
 		HTS_CHECK_NEAR(Back.Lon, L.World.Areas[I].Pos.Lon, 1e-9);
 	}
 	for (size_t I = 0; I < L.World.Cities.size(); ++I) HTS_CHECK_NEAR(M.CityPoints[I].X, L.World.Projection.Forward(L.World.Cities[I].Pos).X, 1e-6);
+}
+
+namespace
+{
+	/** The screen rectangle of the corners of a region. */
+	void RegionBox(const MapModel& M, int RegionIndex, Vec2& OutMin, Vec2& OutMax)
+	{
+		OutMin = Vec2(1e300, 1e300);
+		OutMax = Vec2(-1e300, -1e300);
+		for (const Vec2& Q : M.RegionQuads[static_cast<size_t>(RegionIndex)])
+		{
+			const Vec2 P = M.View().ToScreen(Q);
+			OutMin = Vec2(std::min(OutMin.X, P.X), std::min(OutMin.Y, P.Y));
+			OutMax = Vec2(std::max(OutMax.X, P.X), std::max(OutMax.Y, P.Y));
+		}
+	}
+
+	bool CardTouchesBox(const PinCard& C, const Vec2& Min, const Vec2& Max)
+	{
+		return C.CardMin.X < Max.X && Min.X < C.CardMin.X + C.CardSize.X && C.CardMin.Y < Max.Y && Min.Y < C.CardMin.Y + C.CardSize.Y;
+	}
+}
+
+HTS_TEST(Model_TheOpenViewIsTheHomeRegionFillingMostOfTheMap)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	const int Region = L.World.FindRegion(L.World.Home.Region);
+	HTS_REQUIRE(Region >= 0);
+	Vec2 Min, Max;
+	RegionBox(M, Region, Min, Max);
+	const double FillY = (Max.Y - Min.Y) / RectSize.Y, FillX = (Max.X - Min.X) / RectSize.X;
+	HTS_CHECK_MSG(std::max(FillX, FillY) >= 0.60 && std::max(FillX, FillY) <= 0.78, "the home region fills " + std::to_string(std::max(FillX, FillY)) + " of the map, wanted 0.60 to 0.78");
+	HTS_CHECK(Min.X >= RectMin.X && Max.X <= RectMin.X + RectSize.X && Min.Y >= RectMin.Y && Max.Y <= RectMin.Y + RectSize.Y);   // all of it in view
+	const Vec2 Middle = (Min + Max) * 0.5, MapMiddle = RectMin + RectSize * 0.5;
+	HTS_CHECK((Middle - MapMiddle).Size() < 2.0);                                                                                  // in the middle: room on both sides for the cards
+}
+
+HTS_TEST(Model_TheThreeRealTownsAreWellSeparatedAtHome)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	HTS_REQUIRE(L.World.Areas.size() == 3);
+	const MapView V = M.View();
+	for (size_t I = 0; I < 3; ++I)
+		for (size_t J = I + 1; J < 3; ++J)
+			HTS_CHECK_MSG((V.ToScreen(M.AreaPoints[I]) - V.ToScreen(M.AreaPoints[J])).Size() >= 38.0, "the towns " + L.World.Areas[I].Id + " and " + L.World.Areas[J].Id + " are too close on the screen");
+	// Haldwani is the southern town, Almora the north-eastern one, Nainital in between
+	const auto At = [&](const char* Id) { return V.ToScreen(M.AreaPoints[static_cast<size_t>(L.World.FindArea(Id))]); };
+	HTS_CHECK(At("haldwani").Y > At("nainital").Y);
+	HTS_CHECK(At("nainital").Y > At("almora").Y);
+	HTS_CHECK(At("almora").X > At("nainital").X);
+}
+
+HTS_TEST(Model_TheCardsStandOutsideTheRegionBoxWithLeaders)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	const int Region = L.World.FindRegion(L.World.Home.Region);
+	Vec2 Min, Max;
+	RegionBox(M, Region, Min, Max);
+	const std::vector<PinCard> Pins = M.LayoutPins();
+	HTS_REQUIRE(Pins.size() == 3);
+	for (size_t I = 0; I < Pins.size(); ++I)
+	{
+		const PinCard& P = Pins[I];
+		HTS_CHECK_MSG(!CardTouchesBox(P, Min, Max), "the card of " + L.World.Areas[static_cast<size_t>(P.Area)].Id + " covers the relief of the region");
+		HTS_CHECK(P.CardMin.X >= RectMin.X && P.CardMin.X + P.CardSize.X <= RectMin.X + RectSize.X && P.CardMin.Y >= RectMin.Y && P.CardMin.Y + P.CardSize.Y <= RectMin.Y + RectSize.Y);
+		HTS_CHECK_NEAR(P.LeaderEnd.Y, P.CardMin.Y + P.CardSize.Y * 0.5, 1e-9);
+		HTS_CHECK(std::fabs(P.LeaderEnd.X - P.CardMin.X) < 1e-9 || std::fabs(P.LeaderEnd.X - (P.CardMin.X + P.CardSize.X)) < 1e-9);   // the leader ends on a vertical edge
+		HTS_CHECK(P.Dot.X > Min.X && P.Dot.X < Max.X && P.Dot.Y > Min.Y && P.Dot.Y < Max.Y);                                          // the town is inside the box
+		for (size_t J = 0; J < Pins.size(); ++J)
+		{
+			if (J != I) HTS_CHECK_MSG(!CardsOverlap(P, Pins[J]), "two cards overlap");
+			const Vec2 D = Pins[J].Dot;
+			HTS_CHECK_MSG(!(D.X >= P.CardMin.X && D.X <= P.CardMin.X + P.CardSize.X && D.Y >= P.CardMin.Y && D.Y <= P.CardMin.Y + P.CardSize.Y), "a card hides a town");
+		}
+	}
+	// the cards stand in the order of their towns from north to south, so no two leaders cross
+	std::vector<PinCard> ByDot = Pins;
+	std::sort(ByDot.begin(), ByDot.end(), [](const PinCard& A, const PinCard& B) { return A.Dot.Y < B.Dot.Y; });
+	for (size_t I = 1; I < ByDot.size(); ++I) HTS_CHECK(ByDot[I - 1].CardMin.Y < ByDot[I].CardMin.Y);
+}
+
+HTS_TEST(Model_CardsStillFindRoomWhenThereIsNoRoomOutsideTheRegion)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	MapView Close = M.ViewOfRegion(L.World.FindRegion(L.World.Home.Region));
+	Close.PixelsPerMetre *= 3.0;                      // the region is bigger than the screen: nothing is outside it
+	M.SetView(Close);
+	const std::vector<PinCard> Pins = M.LayoutPins();
+	for (size_t I = 0; I < Pins.size(); ++I)
+		for (size_t J = I + 1; J < Pins.size(); ++J) HTS_CHECK(!CardsOverlap(Pins[I], Pins[J]));
+	for (const PinCard& P : Pins) HTS_CHECK(P.CardMin.X >= RectMin.X && P.CardMin.X + P.CardSize.X <= RectMin.X + RectSize.X);
 }
