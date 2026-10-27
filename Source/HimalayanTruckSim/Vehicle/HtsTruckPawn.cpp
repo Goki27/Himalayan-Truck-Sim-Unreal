@@ -35,6 +35,7 @@
 #include "Vehicle/Core/HtsVehMirrors.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "UI/HtsUiSubsystem.h"
+#include "Input/HtsInputDevices.h"
 #include "World/HtsWorldStateSubsystem.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PointLightComponent.h"
@@ -1162,19 +1163,50 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	if (ActionPressed(PC, Action::Pause)) { SetPaused(PC, true); return; }
 
 	const float Speed = LastOutput.SpeedMs;
-	const float Throttle = FMath::Clamp(ActionValue(PC, Action::Throttle), 0.f, 1.f);
-	const float Brake = FMath::Clamp(ActionValue(PC, Action::Brake), 0.f, 1.f);
+	const float KeyThrottle = FMath::Clamp(ActionValue(PC, Action::Throttle), 0.f, 1.f);
+	const float KeyBrake = FMath::Clamp(ActionValue(PC, Action::Brake), 0.f, 1.f);
 	float Axis = 0.f;
 	for (const FKey& K : ActionKeys[static_cast<int32>(Action::SteerRight)]) if (PC->IsInputKeyDown(K)) Axis += 1.f;
 	for (const FKey& K : ActionKeys[static_cast<int32>(Action::SteerLeft)]) if (PC->IsInputKeyDown(K)) Axis -= 1.f;
 	Axis = FMath::Clamp(Axis, -1.f, 1.f);
 	if (FMath::Abs(Axis) < 0.01f) Axis = PC->GetInputAnalogKeyState(ActionPad[static_cast<int32>(Action::SteerRight)]);      // the stick steers both ways
+	// wheels, pedals and the H-shifter (Input/HtsInputDevices.h, the input session): merged with the keys (the larger pedal, a held steering key wins over the wheel); the same call feeds the force feedback
+	HtsInp::DriveFrame Dev;
+	if (UHtsInputDevices* Devices = UHtsInputDevices::Get(this))
+	{
+		HtsInp::VehicleFeedback Fb;
+		Fb.CurrentGear = LastOutput.Gear; Fb.SpeedMs = Speed; Fb.bShifting = LastOutput.bShifting;
+		Fb.bClutchRequired = GearMode == HtsVeh::Ignition::Mode::PureReal; Fb.bClutchDown = bClutchDown;
+		HtsInp::FfbInput Ffb;
+		Ffb.SpeedMs = Speed; Ffb.SelfAligningNm = LastOutput.SelfAligningNm; Ffb.EngineRpm = LastOutput.EngineRpm; Ffb.bEngineRunning = Engine.Ignition(); Ffb.bPaused = false;
+		double Loads[HtsInp::RoughnessEstimator::MaxWheels];
+		int32 NumLoads = 0;
+		for (const FHtsWheelOutput& W : LastOutput.Wheels)
+		{
+			if (W.bLocked) Ffb.bBrakeLock = true;
+			if (NumLoads < HtsInp::RoughnessEstimator::MaxWheels) Loads[NumLoads++] = W.Load;
+		}
+		Ffb.RoadRoughness = FfbRoughness.Update(Dt, Loads, NumLoads);
+		const UHtsUiSubsystem* UiSet = UHtsUiSubsystem::Get(this);
+		Dev = Devices->Update(Dt, PC, Fb, Ffb, UiSet && UiSet->IsReady() ? UiSet->GetSettings().Controls.bVibration : true);
+	}
+	const HtsInp::Merged Mrg = HtsInp::Merge(Dev, KeyThrottle, KeyBrake, 0.0, Axis);
+	const float Throttle = static_cast<float>(Mrg.Throttle), Brake = static_cast<float>(Mrg.Brake);
 	// at speed the lock comes in: the angle that keeps the bend under 0.4 g (full lock up to about 5 m/s, 2 degrees of the road wheels at 80 km/h): a held key at 80 km/h used to tip a laden truck over
 	float MaxSteerDeg = 36.f;
 	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered) { MaxSteerDeg = Ax.MaxSteerDeg; break; } }
 	// the steering the keys and the stick give (HtsVeh::SteeringFeel, tested): the lock the speed allows, the key ramp of a heavy truck, the 0.2 s lag of the road wheels, and a return to centre that the self-aligning torque of the front tyres and the speed make quicker
-	SteerLagged = static_cast<float>(SteerFeel.Update(Dt, Axis, bUsingPad, Speed, LastOutput.SelfAligningNm, Spec->SteerWheelbase(), FMath::DegreesToRadians(MaxSteerDeg)));
-	SteerSmooth = static_cast<float>(SteerFeel.SmoothValue());
+	if (Mrg.bSteerAbsolute)
+	{
+		// a wheel: its angle is the steering (no key ramp, no extra speed lock). shortcut: SteerFeel is not stepped meanwhile, so the first frame back on keys starts from its old state; upgrade if a producer test shows a jump
+		SteerLagged = static_cast<float>(Mrg.Steer) * FMath::DegreesToRadians(MaxSteerDeg);
+		SteerSmooth = static_cast<float>(Mrg.Steer);
+	}
+	else
+	{
+		SteerLagged = static_cast<float>(SteerFeel.Update(Dt, Mrg.Steer, bUsingPad, Speed, LastOutput.SelfAligningNm, Spec->SteerWheelbase(), FMath::DegreesToRadians(MaxSteerDeg)));
+		SteerSmooth = static_cast<float>(SteerFeel.SmoothValue());
+	}
 
 	Input.Throttle = Throttle;
 	Input.Brake = Brake;
@@ -1223,7 +1255,8 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	bIgnitionKeyDown = ActionDown(PC, Action::Ignition);                                                     // the engine start is a HOLD (UpdateEngine runs HtsVeh::Ignition::Sequence)
 	bClutchDown = ActionDown(PC, Action::Clutch);                                                            // left shift / the pad left bumper (manual gearbox)
 	// Pure real only: the key is the driver's foot on the pedal (HtsVeh::Clutch::Pedal: down in 0.2 s, up in 0.3 s after a tap, through the bite slowly after a hold); the other modes have an automated clutch
-	Input.Clutch = GearMode == HtsVeh::Ignition::Mode::PureReal ? static_cast<float>(ClutchPedal.Step(bClutchDown, -1.0, Dt)) : 0.f;
+	Input.Clutch = GearMode == HtsVeh::Ignition::Mode::PureReal ? static_cast<float>(HtsInp::Merge(Dev, 0.0, 0.0, ClutchPedal.Step(bClutchDown, -1.0, Dt), 0.0).Clutch) : 0.f;       // the key's foot or a device pedal, the larger
+	if (GearMode == HtsVeh::Ignition::Mode::PureReal && Dev.GearRequest != INT_MIN) Input.GearRequest = Dev.GearRequest;                    // the H-shifter's gate (the sim refuses it without the clutch)
 	if (GearMode == HtsVeh::Ignition::Mode::PureReal) bClutchDown = Input.Clutch >= HtsVeh::Clutch::FreeFrom;    // the start and a shift need the pedal really down, not only the key (the sim's own rule)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	if (Input.bAutomatic) Input.ShiftRequest = 0;                                                                // the automatic box has no gear keys; in Manual the sim shifts in its time, in Pure real the sim refuses a shift without the clutch and counts the clash (GrindCount: the HUD message, the sound)

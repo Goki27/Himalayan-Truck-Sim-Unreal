@@ -21,6 +21,7 @@
 #include "Vehicle/Core/HtsVehView.h"
 #include "CollisionQueryParams.h"
 #include "Vehicle/Core/HtsVehWind.h"
+#include "Input/Core/HtsInpFfb.h"
 #include "HtsLamps.h"
 #include "HtsTruckPawn.generated.h"
 
@@ -269,6 +270,7 @@ private:
 	float StopProgressShown = 0.f, GrindMessageT = 0.f, GearboxToastT = 0.f;
 	bool bIgnitionKeyDown = false, bClutchDown = false;
 	HtsVeh::Clutch::Pedal ClutchPedal;                      // Pure real: the clutch key as the driver's foot on the pedal (Core/HtsVehClutch.h)
+	HtsInp::RoughnessEstimator FfbRoughness;                 // the wheel loads' variance for the force feedback (Input/Core/HtsInpFfb.h)
 	int32 StallsSeen = 0;                                    // the sim's stall count the engine start has already answered
 	int32 GrindsSeen = 0;                                    // the sim's clash count the HUD message has already answered
 	bool bStalledPrompt = false;                             // the engine stalled and has not been started again: the prompt says so
