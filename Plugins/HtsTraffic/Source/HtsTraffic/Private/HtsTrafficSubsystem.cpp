@@ -1010,6 +1010,9 @@ void UHtsTrafficSubsystem::LoadTestArgs()
 			if ((*O)->TryGetNumberField(TEXT("at"), N)) S.At = static_cast<float>(N);
 			if ((*O)->TryGetNumberField(TEXT("ahead_m"), N)) S.AheadM = static_cast<float>(N);
 			if ((*O)->TryGetNumberField(TEXT("speed"), N)) S.SpeedMs = static_cast<float>(FMath::Clamp(N, 0.0, 30.0));
+			if ((*O)->TryGetNumberField(TEXT("when_road"), N)) S.WhenRoad = static_cast<int32>(N);
+			if ((*O)->TryGetNumberField(TEXT("when_s_min"), N)) S.WhenSMin = static_cast<float>(N);
+			if ((*O)->TryGetNumberField(TEXT("when_s_max"), N)) S.WhenSMax = static_cast<float>(N);
 			(*O)->TryGetStringField(TEXT("category"), S.Category);
 			(*O)->TryGetStringField(TEXT("part"), S.Part);
 			FString Dir;
@@ -1049,7 +1052,14 @@ void UHtsTrafficSubsystem::RunTestHooks(float Dt)
 	for (FHtsTestSpawn& S : TestSpawns)
 	{
 		if (S.Id != INDEX_NONE || S.bGaveUp || TestClock < S.At || !bAutoSpawned) continue;
-		const bool bLate = TestClock > S.At + 15.0f;
+		// a place trigger waits, without a clock, for the truck to be on that road between those s
+		if (S.WhenRoad != INDEX_NONE && S.TriggeredAt < 0.0f)
+		{
+			if (!bHasPlayerBody || PlayerBody.Road != S.WhenRoad || PlayerBody.S < S.WhenSMin || PlayerBody.S > S.WhenSMax) continue;
+			S.TriggeredAt = TestClock;
+			TestLog(FString::Printf(TEXT("TRIGGER t %.2f %s: the truck is on road %d at s %.1f"), TestClock, *S.Category, PlayerBody.Road, PlayerBody.S));
+		}
+		const bool bLate = TestClock > (S.TriggeredAt >= 0.0f ? S.TriggeredAt : S.At) + 15.0f;
 		if (!bHasPlayerBody)
 		{
 			if (bLate) { S.bGaveUp = true; TestLog(FString::Printf(TEXT("GAVE UP t %.2f %s: the truck is on no road"), TestClock, *S.Category)); }

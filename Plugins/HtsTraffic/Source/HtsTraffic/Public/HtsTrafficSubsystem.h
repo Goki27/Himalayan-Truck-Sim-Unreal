@@ -273,6 +273,11 @@ private:
 		bool bAgainst = false; // "dir": "against": drives the other way, in its own lane (the truck's lane where the truck stands on the wrong side)
 		int32 Id = INDEX_NONE;
 		bool bGaveUp = false;
+		// "when_road" + "when_s_min" / "when_s_max": nothing happens before the truck is on that road between those s (a place, not a time:
+		// the route autopilot's pace varies, the hairpin film of 2026-10-27 take 5 was born 98 m early); the give-up clock starts there
+		int32 WhenRoad = INDEX_NONE;
+		float WhenSMin = -1.0e9f, WhenSMax = 1.0e9f;
+		float TriggeredAt = -1.0f;
 	};
 	TArray<FHtsTestSpawn> TestSpawns;
 	TMap<int32, FString> TestPartOverride;
