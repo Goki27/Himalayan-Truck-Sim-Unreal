@@ -29,6 +29,8 @@ namespace
 		return ReadFileText(HtsTest::Setting("project") + "/Data/Input/device_profiles.json");
 	}
 
+	const char* Wheel0() { return "046d:c24f#0"; }
+
 	InputProfile FullProfile()
 	{
 		InputProfile P;
@@ -373,4 +375,63 @@ HTS_TEST(Profile_FuzzedTextNeverCrashesAndAlwaysEndsWithoutConflicts)
 		const ProfileLoad Again = ProfileFromJson(ProfileToJson(L.Value));     // whatever came out is itself a valid file
 		HTS_CHECK(Again.bUsable && Again.Problems.empty());
 	}
+}
+
+HTS_TEST(Shifter_BindGatesInOrderAndReplace)
+{
+	InputProfile P;
+	HTS_CHECK(BindShifter(P, ShifterControl::Gate, 1, { Wheel0(), "Btn1" }).empty());
+	HTS_CHECK(BindShifter(P, ShifterControl::Gate, 2, { Wheel0(), "Btn2" }).empty());
+	HTS_CHECK(BindShifter(P, ShifterControl::Gate, 3, { Wheel0(), "Btn3" }).empty());
+	HTS_CHECK_EQ(P.Shifter.Gates.size(), static_cast<size_t>(3));
+	HTS_CHECK_EQ(P.Shifter.Cfg.Positions, 3);
+	HTS_CHECK(!BindShifter(P, ShifterControl::Gate, 5, { Wheel0(), "Btn5" }).empty());      // 4 is next: a hole is refused
+	HTS_CHECK(!BindShifter(P, ShifterControl::Gate, 9, { Wheel0(), "Btn9" }).empty());
+	HTS_CHECK(!BindShifter(P, ShifterControl::Gate, 0, { Wheel0(), "Btn9" }).empty());
+	HTS_CHECK_EQ(P.Shifter.Gates.size(), static_cast<size_t>(3));
+	HTS_CHECK(BindShifter(P, ShifterControl::Gate, 2, { Wheel0(), "Btn20" }).empty());     // replace gate 2
+	HTS_CHECK_EQ(P.Shifter.Gates[1].Key, "Btn20");
+	HTS_CHECK(BindShifter(P, ShifterControl::Gate, 2, { Wheel0(), "Btn20" }).empty());     // the same again is fine
+	for (int I = 4; I <= 8; ++I) HTS_CHECK(BindShifter(P, ShifterControl::Gate, I, { Wheel0(), "Btn" + std::to_string(30 + I) }).empty());
+	HTS_CHECK_EQ(P.Shifter.Gates.size(), static_cast<size_t>(8));
+	HTS_CHECK(Conflicts(P).empty());
+}
+
+HTS_TEST(Shifter_BindRefusesAControlThatHasAnotherJob)
+{
+	InputProfile P = FullProfile();                                         // Btn10..13 gates, Btn14 reverse, Btn15 range, Hat1_Up split; axes elsewhere
+	HTS_CHECK(!BindShifter(P, ShifterControl::Gate, 1, P.Shifter.Gates[2]).empty());       // another gate's button
+	HTS_CHECK(!BindShifter(P, ShifterControl::Reverse, 0, P.Axes.at(Role::Steer).Src).empty());   // the steering axis
+	HTS_CHECK(!BindShifter(P, ShifterControl::Gate, 1, { "", "bad key!" }).empty());
+	HTS_CHECK(Conflicts(P).empty());
+	HTS_CHECK_EQ(P.Shifter.Gates[0].Key, "Btn10");                          // nothing changed
+}
+
+HTS_TEST(Shifter_RangeSplitterReverseAndUnbind)
+{
+	InputProfile P;
+	BindShifter(P, ShifterControl::Gate, 1, { Wheel0(), "Btn1" });
+	HTS_CHECK(BindShifter(P, ShifterControl::Range, 0, { Wheel0(), "Btn6" }).empty());
+	HTS_CHECK(BindShifter(P, ShifterControl::Split, 0, { Wheel0(), "Btn7" }).empty());
+	HTS_CHECK(BindShifter(P, ShifterControl::Reverse, 0, { Wheel0(), "Btn8" }).empty());
+	HTS_CHECK(P.Shifter.Cfg.bRange && P.Shifter.Cfg.bSplitter && P.Shifter.Cfg.bReverse);
+	const ProfileLoad L = ProfileFromJson(ProfileToJson(P));
+	HTS_REQUIRE(L.bUsable);
+	HTS_CHECK(L.Problems.empty() && L.Value.Shifter.Cfg.bRange && L.Value.Shifter.Cfg.bSplitter);
+	HTS_CHECK(UnbindShifter(P, ShifterControl::Range));
+	HTS_CHECK(!P.Shifter.Cfg.bRange && P.Shifter.Range.Empty());
+	HTS_CHECK(!UnbindShifter(P, ShifterControl::Range));                    // already empty
+	HTS_CHECK(UnbindShifter(P, ShifterControl::Gate));                      // the last gate goes: no gates, no lever
+	HTS_CHECK(!P.Shifter.Present() && P.Shifter.Reverse.Empty() && P.Shifter.Split.Empty());
+	HTS_CHECK(!UnbindShifter(P, ShifterControl::Gate));
+}
+
+HTS_TEST(Kinds_EveryKindHasATextKey)
+{
+	for (int I = 0; I < 7; ++I)
+	{
+		const std::string K = KindTextKey(static_cast<DeviceKind>(I));
+		HTS_CHECK_MSG(K.rfind("input.kind.", 0) == 0, K);
+	}
+	HTS_CHECK_EQ(KindTextKey(static_cast<DeviceKind>(99)), "input.kind.unknown");
 }

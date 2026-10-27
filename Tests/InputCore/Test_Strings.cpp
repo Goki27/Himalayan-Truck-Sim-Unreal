@@ -76,3 +76,22 @@ HTS_TEST(Strings_KeysAreUniqueAndLowerCase)
 		for (const char C : Key) HTS_CHECK_MSG((C >= 'a' && C <= 'z') || (C >= '0' && C <= '9') || C == '_' || C == '.', Key);
 	}
 }
+
+HTS_TEST(Strings_KindNamesMatchTheDeviceDatabase)
+{
+	// the English text of each input.kind.* key is the generic name of the data file, so the translated screen and the file never drift apart
+	HtsWorld::Json Strings, Db;
+	std::string Error;
+	HTS_REQUIRE(HtsWorld::ParseJson(ReadAll(HtsTest::Setting("project") + "/Data/Input/input_strings.json"), Strings, Error));
+	HTS_REQUIRE(HtsWorld::ParseJson(ReadAll(HtsTest::Setting("project") + "/Data/Input/device_profiles.json"), Db, Error));
+	const HtsWorld::Json* S = Strings.Find("strings");
+	const HtsWorld::Json* G = Db.Find("generic");
+	HTS_REQUIRE(S && G && G->IsArray());
+	for (const HtsWorld::Json& Row : G->Items)
+	{
+		const std::string Kind = Row.StringOr("kind");
+		const HtsWorld::Json* E = S->Find("input.kind." + Kind);
+		HTS_CHECK_MSG(E != nullptr, Kind);
+		if (E) HTS_CHECK_EQ(E->StringOr("en"), Row.StringOr("name"));
+	}
+}

@@ -2,6 +2,13 @@
   "version": 1,
   "_note": "Texts of Controls > Devices (Docs/INPUT_DEVICES.md), in the format of Data/Ui/strings.json so the UI session can merge them as they are. No brand names: devices are 'Steering wheel (USB)'. {0} {1} are arguments. The Hindi was written for the first version and needs the same native-speaker review as the rest of the table. Tests/InputCore (Strings_*) checks that every entry has both languages and the same arguments.",
   "strings": {
+    "input.kind.wheel": {"en": "Steering wheel (USB)", "hi": "स्टीयरिंग व्हील (USB)"},
+    "input.kind.pedals": {"en": "Pedals (USB)", "hi": "पैडल (USB)"},
+    "input.kind.shifter": {"en": "Gear shifter (USB)", "hi": "गियर शिफ्टर (USB)"},
+    "input.kind.pad": {"en": "Game controller (USB)", "hi": "गेम कंट्रोलर (USB)"},
+    "input.kind.joystick": {"en": "Flight stick (USB)", "hi": "फ़्लाइट स्टिक (USB)"},
+    "input.kind.buttonbox": {"en": "Button box (USB)", "hi": "बटन बॉक्स (USB)"},
+    "input.kind.unknown": {"en": "USB device", "hi": "USB डिवाइस"},
     "input.devices.title": {"en": "Devices", "hi": "डिवाइस"},
     "input.devices.none": {"en": "No steering wheel, pedals or other controller found. Plug one in: it is found by itself.", "hi": "कोई स्टीयरिंग व्हील, पैडल या कंट्रोलर नहीं मिला। कोई जोड़ें: वह अपने आप मिल जाएगा।"},
     "input.devices.connected": {"en": "Connected", "hi": "जुड़ा हुआ"},

@@ -463,3 +463,70 @@ namespace HtsInp
 		ApplyDeviceDefaults(P, D, T);
 	}
 }
+
+namespace HtsInp
+{
+	const char* KindTextKey(DeviceKind K)
+	{
+		switch (K)
+		{
+		case DeviceKind::Wheel: return "input.kind.wheel";
+		case DeviceKind::Pedals: return "input.kind.pedals";
+		case DeviceKind::Shifter: return "input.kind.shifter";
+		case DeviceKind::Pad: return "input.kind.pad";
+		case DeviceKind::Joystick: return "input.kind.joystick";
+		case DeviceKind::ButtonBox: return "input.kind.buttonbox";
+		default: return "input.kind.unknown";
+		}
+	}
+
+	std::vector<std::string> BindShifter(InputProfile& P, ShifterControl C, int Position, const Source& Src)
+	{
+		std::vector<std::string> Out;
+		if (!SourceIsValid(Src)) { Out.push_back("that control cannot be used"); return Out; }
+		ShifterBinding& S = P.Shifter;
+		Source* Slot = nullptr;
+		if (C == ShifterControl::Gate)
+		{
+			const int Count = static_cast<int>(S.Gates.size());
+			if (Position < 1 || Position > 8 || Position > Count + 1) { Out.push_back("gear gates are numbered one after another (1 to 8)"); return Out; }
+			if (Position == Count + 1) S.Gates.push_back(Source());
+			Slot = &S.Gates[static_cast<size_t>(Position - 1)];
+		}
+		else Slot = C == ShifterControl::Reverse ? &S.Reverse : (C == ShifterControl::Range ? &S.Range : &S.Split);
+		const Source Old = *Slot;
+		*Slot = Source();                                                // the slot itself does not count as a conflict
+		bool bTaken = false;
+		for (const auto& L : PfAllSources(P))
+			if (L.second == Src) { Out.push_back("that control is already used for " + L.first); bTaken = true; break; }
+		if (bTaken)
+		{
+			*Slot = Old;
+			if (C == ShifterControl::Gate && Old.Empty()) S.Gates.pop_back();
+			return Out;
+		}
+		*Slot = Src;
+		S.Cfg.Positions = static_cast<int>(S.Gates.size());
+		if (C == ShifterControl::Range) S.Cfg.bRange = true;
+		if (C == ShifterControl::Split) S.Cfg.bSplitter = true;
+		return Out;
+	}
+
+	bool UnbindShifter(InputProfile& P, ShifterControl C)
+	{
+		ShifterBinding& S = P.Shifter;
+		switch (C)
+		{
+		case ShifterControl::Gate:
+			if (S.Gates.empty()) return false;
+			S.Gates.pop_back();
+			if (S.Gates.empty()) S = ShifterBinding();
+			else S.Cfg.Positions = static_cast<int>(S.Gates.size());
+			return true;
+		case ShifterControl::Reverse: if (S.Reverse.Empty()) return false; S.Reverse = Source(); return true;
+		case ShifterControl::Range: if (S.Range.Empty()) return false; S.Range = Source(); S.Cfg.bRange = false; return true;
+		case ShifterControl::Split: if (S.Split.Empty()) return false; S.Split = Source(); S.Cfg.bSplitter = false; return true;
+		}
+		return false;
+	}
+}

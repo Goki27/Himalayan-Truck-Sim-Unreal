@@ -131,4 +131,16 @@ namespace HtsInp
 	void ResetDevice(InputProfile& P, const DeviceInfo& D, const DeviceTemplate& T);
 	/** The engine keys the profile uses that another binding table may also use (gear gates, range and split switches, device sources), for the conflict check against the key table. */
 	std::vector<std::string> UsedKeys(const InputProfile& P, const SlotTable& Slots);
+
+	// ---------------------------------------------------------------------------------------------------- the lever, bound control by control (Controls > Devices)
+
+	enum class ShifterControl : int { Gate = 0, Reverse, Range, Split };
+
+	/** Binds one control of the lever. Gate: Position 1..8: an existing gate is replaced, the next free one is appended, a position more than one past the last is refused (the gates are numbered, no holes).
+	 *  Range and Split switch the lever's range / splitter on. A control that another job already uses (an axis, a gate, a switch) is refused, not moved. Returns the sentences; empty = bound. */
+	std::vector<std::string> BindShifter(InputProfile& P, ShifterControl C, int Position, const Source& Src);
+	/** Removes the last gate, or the reverse / range / splitter control (range and splitter also switch off). Removing the last gate removes the whole lever. False when there was nothing to remove. */
+	bool UnbindShifter(InputProfile& P, ShifterControl C);
+	/** The text key ("input.kind.wheel") of the translated name of a kind of device. */
+	const char* KindTextKey(DeviceKind K);
 }

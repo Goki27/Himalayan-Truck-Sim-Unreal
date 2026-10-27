@@ -497,3 +497,10 @@ void UHtsInputDevices::ClearSimulation()
 	for (int32 I = Live.Num() - 1; I >= 0; --I) if (Live[I].bSimulated) RemoveDevice(InpToFString(Live[I].Info.Id()));
 	Simulated.Empty();
 }
+
+bool UHtsInputDevices::GetCaptureKey(FString& OutEngineKey) const
+{
+	if (Capture.State() != HtsInp::CaptureState::Found) return false;
+	OutEngineKey = InpToFString(Capture.Key());
+	return true;
+}

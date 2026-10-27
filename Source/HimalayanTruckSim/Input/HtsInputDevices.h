@@ -67,6 +67,8 @@ public:
 	HtsInp::CaptureState GetCaptureState() const { return Capture.State(); }
 	/** After Found: the control as a profile source (device-relative) and the rest and pressed raw values (to preset the calibration of a pedal). */
 	bool GetCaptureResult(HtsInp::Source& OutSource, double& OutRest, double& OutActive) const;
+	/** After Found: the engine key the player pressed ("HtsDev0_Btn5", "Gamepad_LeftX"): what the Controls > Keys screen stores in a key slot while it waits for a press. */
+	bool GetCaptureKey(FString& OutEngineKey) const;
 
 	// ------------------------------------------------------------------------------------------- calibration
 	/** Starts watching one control while the player moves it through its whole travel; FinishLearn gives the calibration (false: the axis did not move). */
