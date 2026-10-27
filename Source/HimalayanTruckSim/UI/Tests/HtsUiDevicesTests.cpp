@@ -33,9 +33,8 @@ namespace
 		return Instance.Get();
 	}
 
-	int32 DevShoot(const TSharedRef<SWidget>& Screen, const FString& File)
+	int32 DevShoot(const TSharedRef<SWidget>& Screen, const FString& File, FIntPoint Size = FIntPoint(1920, 1080))
 	{
-		const FIntPoint Size(1920, 1080);
 		const TSharedRef<SWidget> Framed = SNew(SOverlay)
 			+ SOverlay::Slot()[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x4A5C70))).Padding(0.f) ]
 			+ SOverlay::Slot()[ Screen ];
@@ -155,6 +154,53 @@ bool FHtsUiDevicesTest::RunTest(const FString& Parameters)
 	for (int32 I = 0; I < 700; ++I) { Devs->TickNow(nullptr, 0.02f); Page->Tick(FGeometry(), 0.0, 0.02f); }
 	TestEqual(TEXT("the page stops waiting"), Page->DevRole, -1);
 	TestTrue(TEXT("and says nothing moved"), Page->DevStatus == Ui->T("input.bind.timeout"));
+
+	// the device is named by its translated kind, not by the database name
+	TestTrue(TEXT("the label uses the translated kind of device"), Page->DevBoundLabel(static_cast<int32>(HtsInp::Role::Brake)).StartsWith(Ui->T("input.kind.wheel")));
+
+	// the gear lever: each control is assigned by pressing a button of the device, gates are numbered one after another
+	const auto PressButton = [&](const TCHAR* Key)
+	{
+		for (int32 I = 0; I < 30; ++I) { Devs->SimulateValue(Key, 0.0); Devs->TickNow(nullptr, 0.02f); Page->Tick(FGeometry(), 0.0, 0.02f); }
+		for (int32 I = 0; I < 12; ++I) { Devs->SimulateValue(Key, 1.0); Devs->TickNow(nullptr, 0.02f); Page->Tick(FGeometry(), 0.0, 0.02f); }
+		Devs->SimulateValue(Key, 0.0);
+		Devs->TickNow(nullptr, 0.02f);
+	};
+	Page->DevAssignShifter(0, 1);
+	TestEqual(TEXT("the page waits for a lever button"), Page->DevShifterControl, 0);
+	PressButton(TEXT("HtsDev0_Btn5"));
+	TestEqual(TEXT("gate 1 is bound"), static_cast<int32>(Devs->GetProfile().Shifter.Gates.size()), 1);
+	TestTrue(TEXT("and shows the button"), Page->DevShifterLabel(0, 1).Contains(TEXT("Button 5")));
+	Page->DevAssignShifter(0, 2);
+	PressButton(TEXT("HtsDev0_Btn6"));
+	TestEqual(TEXT("gate 2 follows"), static_cast<int32>(Devs->GetProfile().Shifter.Gates.size()), 2);
+	Page->DevAssignShifter(0, 3);
+	PressButton(TEXT("HtsDev0_Btn5"));   // a button another gate already uses is refused, not moved
+	TestEqual(TEXT("a used button is refused"), static_cast<int32>(Devs->GetProfile().Shifter.Gates.size()), 2);
+	TestFalse(TEXT("and the page says why"), Page->DevStatus.IsEmpty());
+	Page->DevAssignShifter(1, 0);
+	PressButton(TEXT("HtsDev0_Btn7"));
+	TestFalse(TEXT("reverse is bound"), Devs->GetProfile().Shifter.Reverse.Empty());
+	Page->DevAssignShifter(0, 4);                // a gate with a hole before it: the device layer refuses it
+	PressButton(TEXT("HtsDev0_Btn8"));
+	TestEqual(TEXT("no hole in the gates"), static_cast<int32>(Devs->GetProfile().Shifter.Gates.size()), 2);
+	Page->DevAssignShifter(2, 0);
+	Page->DevCancel(true);                       // cancelled before anything was pressed
+	TestEqual(TEXT("a cancelled assignment leaves no wait"), Page->DevShifterControl, -1);
+	TestTrue(TEXT("the lever page is drawn"), DevShoot(Page, FPaths::Combine(Root, TEXT("devices_lever.png")), FIntPoint(1920, 3600)) >= 120);
+
+	// Controls > Keys: a wheel button pressed while a key slot waits goes into the slot
+	{
+		const TSharedRef<SHtsSettings> Keys = SNew(SHtsSettings).Host(Weak).Tab(2);
+		Keys->StartCapture(TEXT("Horn"), HtsUi::BindSlot::Key2);
+		TestTrue(TEXT("the key slot waits"), Keys->bCapturing);
+		for (int32 I = 0; I < 30; ++I) { Devs->SimulateValue(TEXT("HtsDev0_Btn9"), 0.0); Devs->TickNow(nullptr, 0.02f); Keys->Tick(FGeometry(), 0.0, 0.02f); }
+		for (int32 I = 0; I < 12; ++I) { Devs->SimulateValue(TEXT("HtsDev0_Btn9"), 1.0); Devs->TickNow(nullptr, 0.02f); Keys->Tick(FGeometry(), 0.0, 0.02f); }
+		TestFalse(TEXT("the slot stopped waiting"), Keys->bCapturing);
+		TestEqual(TEXT("and holds the wheel button"), FString(Ui->GetBindings().Effective("Horn", HtsUi::BindSlot::Key2).c_str()), FString(TEXT("HtsDev0_Btn9")));
+		Devs->SimulateValue(TEXT("HtsDev0_Btn9"), 0.0);
+		Devs->TickNow(nullptr, 0.02f);
+	}
 
 	// the same page in Hindi (Devanagari text, longer words)
 	Ui->EditSettings().Language.Language = HtsUi::Lang::Hi;

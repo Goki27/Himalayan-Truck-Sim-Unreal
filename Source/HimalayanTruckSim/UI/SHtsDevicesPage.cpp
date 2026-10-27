@@ -28,6 +28,13 @@ namespace
 
 	FSimpleDelegate DevDelegate(TFunction<void()> Fn) { return FSimpleDelegate::CreateLambda([Fn]() { Fn(); }); }
 
+	/** The translated kind of a device ("Steering wheel (USB)" / its Hindi name); the name of the device database stays as the fallback. */
+	FString DevName(const UHtsUiSubsystem* Sub, const FHtsDeviceRow& Row)
+	{
+		const FString Text = Sub->T(HtsInp::KindTextKey(Row.Kind));
+		return Text.StartsWith(TEXT("!")) ? Row.Name : Text;
+	}
+
 	FString DevPercent(double V) { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(static_cast<float>(V * 100.0))); }
 	FString DevNumber(double V) { return FString::Printf(TEXT("%.2f"), V); }
 }
@@ -46,7 +53,7 @@ FString SHtsSettings::DevSourceLabel(const FString& Device, const FString& Key) 
 	if (Device.IsEmpty()) return KeyLabel(Key);   // a plain engine key (a pad trigger): the name the key table uses
 	FString Name = Device;
 	if (const UHtsInputDevices* Devs = DevOf(Sub))
-		for (const FHtsDeviceRow& Row : Devs->GetDevices()) if (Row.Id == Device) Name = Row.Name;
+		for (const FHtsDeviceRow& Row : Devs->GetDevices()) if (Row.Id == Device) Name = DevName(Sub, Row);
 	const HtsUi::Devices::KeyParts Parts = HtsUi::Devices::ParseDeviceKey(HtsUiStyle::ToUtf8(Key));
 	FString What = Key;
 	if (Parts.Kind == HtsUi::Devices::KeyKind::Hat)
@@ -89,7 +96,7 @@ TSharedRef<SWidget> SHtsSettings::BuildDevices()
 		const FHtsDeviceRow& R = Rows[I];
 		bAnyForce = bAnyForce || R.bForceFeedback;
 		bAnyWheel = bAnyWheel || R.Kind == HtsInp::DeviceKind::Wheel;
-		const FString Line = FString::Printf(TEXT("%s    %s    %s"), *R.Name, *Sub->TF("input.devices.slot", { FString::FromInt(FMath::Max(0, R.Slot) + 1) }), R.bConnected ? *Sub->T("input.devices.connected") : *Sub->T("input.devices.disconnected"));
+		const FString Line = FString::Printf(TEXT("%s    %s    %s"), *DevName(Sub, R), *Sub->TF("input.devices.slot", { FString::FromInt(FMath::Max(0, R.Slot) + 1) }), R.bConnected ? *Sub->T("input.devices.connected") : *Sub->T("input.devices.disconnected"));
 		Add(SNew(STextBlock).Text(FText::FromString(Line)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 25)).ColorAndOpacity(FSlateColor(R.bConnected ? HtsUiStyle::Cream() : HtsUiStyle::Muted())), 4.f);
 		const FString Id = R.Id;
 		Add(SNew(SHtsRow).Kind(EHtsRowKind::Action).Label(Sub->T("input.devices.reset")).Value_Lambda([this, I]() { return DevResetAsk == I ? S()->T("common.yes") : FString(); })
@@ -152,6 +159,37 @@ TSharedRef<SWidget> SHtsSettings::BuildDevices()
 			ToggleRow(Sub->T("input.calib.invert"), [CalOf]() { return CalOf().bInvert; }, [Edit](bool b) { Edit([b](HtsInp::AxisCal& C) { C.bInvert = b; }); })
 		];
 		Add(Group, 0.f);
+	}
+
+	// ---- the gear lever: one row per control, pressed to assign, Backspace clears
+	DevShifterRows.Reset();
+	DevShifterCodes.Reset();
+	if (Rows.Num() > 0)
+	{
+		Add(Heading(Sub->T("input.shifter.title")));
+		const auto ShifterRow = [&](int32 Control, int32 Position, const FString& Label)
+		{
+			const int32 Code = Control * 16 + Position;
+			TSharedPtr<SHtsRow> Row;
+			TSharedRef<SWidget> Wrapped = SNew(SBox).Visibility_Lambda([WeakDevs, Control, Position]()
+			{
+				if (Control != 0 || !WeakDevs.IsValid()) return EVisibility::Visible;
+				return static_cast<size_t>(Position) <= WeakDevs->GetProfile().Shifter.Gates.size() + 1 ? EVisibility::Visible : EVisibility::Collapsed;   // the next free gate shows up after the last one
+			})
+			[
+				SAssignNew(Row, SHtsRow).Kind(EHtsRowKind::Action).Label(Label)
+					.Value_Lambda([this, Control, Position]() { return DevShifterControl == Control && DevShifterPos == Position ? S()->T("input.bind.cancel") : DevShifterLabel(Control, Position); })
+					.OnActivate(DevDelegate([this, Control, Position]() { DevAssignShifter(Control, Position); }))
+					.OnFocused(SHtsRow::FOnDetail::CreateLambda([this](const FString&) { DetailText = S()->T("settings.controls.rebind_hint"); }))
+			];
+			DevShifterRows.Add(Row);
+			DevShifterCodes.Add(Code);
+			Add(Wrapped, 4.f);
+		};
+		for (int32 Pos = 1; Pos <= 8; ++Pos) ShifterRow(0, Pos, Sub->TF("input.shifter.gate", { FString::FromInt(Pos) }));
+		ShifterRow(1, 0, Sub->T("input.shifter.reverse"));
+		ShifterRow(2, 0, Sub->T("input.shifter.range"));
+		ShifterRow(3, 0, Sub->T("input.shifter.splitter"));
 	}
 
 	// ---- the steering wheel itself
@@ -244,8 +282,9 @@ void SHtsSettings::DevEditAxis(int32 Role, TFunction<void(HtsInp::AxisCal&)> Fn)
 void SHtsSettings::DevCancel(bool bTell)
 {
 	if (UHtsInputDevices* Devs = DevOf(S()))
-		if (DevRole >= 0 && !bDevLearning) Devs->CancelCapture();
+		if ((DevRole >= 0 && !bDevLearning) || DevShifterControl >= 0) Devs->CancelCapture();
 	DevRole = -1;
+	DevShifterControl = -1;
 	bDevLearning = false;
 	if (bTell && S()) DevStatus = S()->T("input.bind.cancel");
 	else DevStatus.Reset();
@@ -293,6 +332,50 @@ void SHtsSettings::DevCalibrate(int32 Role)
 	DevStatus = Sub->T(HtsInp::RoleMode(static_cast<HtsInp::Role>(Role)) == HtsInp::AxisMode::Bipolar ? "input.calib.wheel" : "input.calib.pedal");
 }
 
+FString SHtsSettings::DevShifterLabel(int32 Control, int32 Position) const
+{
+	const UHtsInputDevices* Devs = DevOf(S());
+	if (!Devs) return S()->T("input.role.unbound");
+	const HtsInp::ShifterBinding& B = Devs->GetProfile().Shifter;
+	const HtsInp::Source* Src = nullptr;
+	switch (static_cast<HtsInp::ShifterControl>(Control))
+	{
+	case HtsInp::ShifterControl::Gate: if (Position >= 1 && static_cast<size_t>(Position) <= B.Gates.size()) Src = &B.Gates[Position - 1]; break;
+	case HtsInp::ShifterControl::Reverse: Src = &B.Reverse; break;
+	case HtsInp::ShifterControl::Range: Src = &B.Range; break;
+	case HtsInp::ShifterControl::Split: Src = &B.Split; break;
+	}
+	if (!Src || Src->Empty()) return S()->T("input.role.unbound");
+	return DevSourceLabel(HtsUiStyle::FromUtf8(Src->Device), HtsUiStyle::FromUtf8(Src->Key));
+}
+
+void SHtsSettings::DevAssignShifter(int32 Control, int32 Position)
+{
+	UHtsUiSubsystem* Sub = S();
+	UHtsInputDevices* Devs = DevOf(Sub);
+	if (!Devs) return;
+	if (DevShifterControl == Control && DevShifterPos == Position) { DevCancel(true); return; }
+	DevCancel(false);
+	DevShifterControl = Control;
+	DevShifterPos = Position;
+	Devs->StartCapture(HtsInp::CaptureKind::Button);
+	DevStatus = Sub->T("input.bind.button_prompt");
+}
+
+void SHtsSettings::DevUnbindFocused()
+{
+	UHtsInputDevices* Devs = DevOf(S());
+	if (!Devs) return;
+	for (int32 I = 0; I < DevShifterRows.Num(); ++I)
+	{
+		if (!DevShifterRows[I].IsValid() || !DevShifterRows[I]->HasKeyboardFocus()) continue;
+		HtsInp::InputProfile P = Devs->GetProfile();
+		if (HtsInp::UnbindShifter(P, static_cast<HtsInp::ShifterControl>(DevShifterCodes[I] / 16))) Devs->SetProfile(P);   // a gate: the last one goes
+		DevStatus.Reset();
+		return;
+	}
+}
+
 void SHtsSettings::DevicesTick()
 {
 	UHtsUiSubsystem* Sub = S();
@@ -324,6 +407,26 @@ void SHtsSettings::DevicesTick()
 			}
 		}
 	}
+	if (DevShifterControl >= 0)
+	{
+		const HtsInp::CaptureState State = Devs->GetCaptureState();
+		if (State == HtsInp::CaptureState::TimedOut) { DevShifterControl = -1; DevStatus = Sub->T("input.bind.timeout"); }
+		else if (State == HtsInp::CaptureState::Found)
+		{
+			HtsInp::Source Src;
+			double Rest = 0.0, Active = 0.0;
+			const int32 Control = DevShifterControl, Pos = DevShifterPos;
+			DevShifterControl = -1;
+			if (Devs->GetCaptureResult(Src, Rest, Active))
+			{
+				HtsInp::InputProfile P = Devs->GetProfile();
+				const std::vector<std::string> Refused = HtsInp::BindShifter(P, static_cast<HtsInp::ShifterControl>(Control), Pos, Src);
+				const FString Label = DevSourceLabel(HtsUiStyle::FromUtf8(Src.Device), HtsUiStyle::FromUtf8(Src.Key));
+				if (Refused.empty()) { Devs->SetProfile(P); DevStatus = Sub->TF("input.bind.found", { Label }); }
+				else DevStatus = HtsUiStyle::FromUtf8(Refused[0]);   // the device layer says why (a control that another job uses is refused, not moved)
+			}
+		}
+	}
 	// a device that was plugged in or pulled out: the page is built again (not while something is being assigned or calibrated)
-	if (DevRole < 0 && !bDevLearning && DevSignature() != DevListSig) SetTab(Tab);
+	if (DevRole < 0 && DevShifterControl < 0 && !bDevLearning && DevSignature() != DevListSig) SetTab(Tab);
 }

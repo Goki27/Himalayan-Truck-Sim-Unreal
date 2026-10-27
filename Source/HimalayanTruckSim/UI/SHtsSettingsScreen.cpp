@@ -1,5 +1,7 @@
 #include "UI/SHtsSettingsScreen.h"
 
+#include "Input/HtsInputDevices.h"
+
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -124,7 +126,7 @@ void SHtsSettings::BuildTabs()
 		TSharedPtr<SHtsButton> Button;
 		TabRow->AddSlot().FillWidth(1.f).Padding(FMargin(I == 0 ? 0.f : 8.f, 0.f, 0.f, 0.f))
 		[
-			SAssignNew(Button, SHtsButton).Label(Sub->T(UiSetTabKeys[I])).FontSize(20).bCentered(true).bPrimary(I == Tab)
+			SAssignNew(Button, SHtsButton).Label(Sub->T(UiSetTabKeys[I])).FontSize(18).bCentered(true).bPrimary(I == Tab)
 			.OnClicked(UiSetDelegate([this, I]() { SetTab(I); }))
 		];
 		TabButtons.Add(Button);
@@ -162,6 +164,7 @@ void SHtsSettings::Tick(const FGeometry& AllottedGeometry, const double InCurren
 {
 	SHtsScreenBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	if (Tab == 6) DevicesTick();   // "press the pedal" waits for the device layer, and a plugged-in device changes the page
+	if (bCapturing && !bAsking) PollDeviceKeyCapture();
 }
 
 FReply SHtsSettings::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -520,6 +523,7 @@ void SHtsSettings::StartCapture(const FString& Action, HtsUi::BindSlot Slot)
 	CaptureAction = Action;
 	CaptureSlot = Slot;
 	ShowCaptureOverlay(S()->TF("settings.controls.rebind", { ActionName(Action) }), false);
+	if (UHtsInputDevices* Devs = S()->GetInputDevices()) Devs->StartCapture(HtsInp::CaptureKind::Button, 30.f);   // a wheel button or a pad key is not a Slate key event: the device layer watches for it
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
 	FSlateApplication::Get().SetKeyboardFocus(SharedThis(this), EFocusCause::SetDirectly);
 }
@@ -530,9 +534,20 @@ void SHtsSettings::CancelCapture(bool bTell)
 	const FString Key = CaptureAction + TEXT("|") + FString(CaptureSlot == HtsUi::BindSlot::Key1 ? TEXT("key1") : CaptureSlot == HtsUi::BindSlot::Key2 ? TEXT("key2") : TEXT("pad"));
 	bCapturing = false;
 	bAsking = false;
+	if (UHtsInputDevices* Devs = S()->GetInputDevices()) Devs->CancelCapture();
 	HideCaptureOverlay();
 	if (bTell) S()->Notify("settings.controls.cancelled", TArray<FString>(), HtsUi::NoteKind::Info, 0, 2.0);
 	if (const TSharedPtr<SHtsButton>* Button = SlotButtons.Find(Key)) SetInitialFocus(*Button);
+}
+
+void SHtsSettings::PollDeviceKeyCapture()
+{
+	UHtsInputDevices* Devs = S()->GetInputDevices();
+	if (!Devs) return;
+	const HtsInp::CaptureState State = Devs->GetCaptureState();
+	FString Key;
+	if (State == HtsInp::CaptureState::Found && Devs->GetCaptureKey(Key)) FinishCapture(Key, false);
+	else if (State == HtsInp::CaptureState::TimedOut) Devs->StartCapture(HtsInp::CaptureKind::Button, 30.f);   // the slot keeps waiting until the player cancels
 }
 
 void SHtsSettings::FinishCapture(const FString& KeyName, bool bClear)
@@ -600,7 +615,16 @@ FReply SHtsSettings::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEve
 		if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) { AnswerSwap(false); return FReply::Handled(); }
 		return FReply::Unhandled();   // the Yes and No buttons take Enter and the clicks
 	}
-	if (!bCapturing) return FReply::Unhandled();
+	if (!bCapturing)
+	{
+		if (Tab == 6 && DevShifterRows.Num() > 0 && (Key == EKeys::BackSpace || Key == EKeys::Delete))
+		{
+			bool bOnRow = false;
+			for (const TSharedPtr<SHtsRow>& Row : DevShifterRows) bOnRow = bOnRow || (Row.IsValid() && Row->HasKeyboardFocus());
+			if (bOnRow) { DevUnbindFocused(); return FReply::Handled(); }
+		}
+		return FReply::Unhandled();
+	}
 	if (Key == EKeys::Escape || Key == EKeys::Gamepad_Special_Left) { CancelCapture(true); return FReply::Handled(); }
 	if (Key == EKeys::BackSpace || Key == EKeys::Delete) { FinishCapture(FString(), true); return FReply::Handled(); }
 	FinishCapture(Key.GetFName().ToString(), false);

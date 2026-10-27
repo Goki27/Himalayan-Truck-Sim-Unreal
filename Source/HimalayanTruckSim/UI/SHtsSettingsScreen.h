@@ -9,6 +9,7 @@
 class SBox;
 class SHorizontalBox;
 class SHtsButton;
+class SHtsRow;
 namespace HtsInp { struct AxisCal; struct InputProfile; }
 
 class SHtsSettings : public SHtsScreenBase
@@ -69,6 +70,10 @@ private:
 	void DevAssign(int32 Role);
 	void DevCalibrate(int32 Role);
 	void DevCancel(bool bTell);
+	void DevAssignShifter(int32 Control, int32 Position);
+	void DevUnbindFocused();
+	FString DevShifterLabel(int32 Control, int32 Position) const;
+	void PollDeviceKeyCapture();   // Controls > Keys: a wheel button or a pad key pressed while a key slot waits
 	void DevEditProfile(TFunction<void(HtsInp::InputProfile&)> Fn);
 	void DevEditAxis(int32 Role, TFunction<void(HtsInp::AxisCal&)> Fn);
 	FString DevRoleName(int32 Role) const;
@@ -93,6 +98,10 @@ private:
 	int32 DevResetAsk = -1;        // the device whose reset waits for its second press
 	FString DevStatus;             // the line under the heading
 	FString DevListSig;            // the devices as the page was built: a change builds it again
+	int32 DevShifterControl = -1;  // the lever control being assigned (0 gate, 1 reverse, 2 range, 3 splitter), -1 = none
+	int32 DevShifterPos = 0;       // the gate position being assigned
+	TArray<TSharedPtr<SHtsRow>> DevShifterRows;   // the rows of the lever, to know which one the player stands on (Backspace clears it)
+	TArray<int32> DevShifterCodes;                // Control * 16 + Position of each row above
 
 	// the display mode the player is choosing (applied by the "apply" row)
 	int32 PendingMode = 1;
