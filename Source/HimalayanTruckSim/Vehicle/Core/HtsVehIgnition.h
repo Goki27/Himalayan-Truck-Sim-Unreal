@@ -48,14 +48,32 @@ namespace HtsVeh
 			return BaseCrankS + ColdExtraS * std::clamp((ColdFromC - AmbientC) / (ColdFromC - ColdFullC), 0.0, 1.0);
 		}
 
-		/** A gear change on a manual gearbox needs the clutch: without it the request is refused and the gearbox grinds. The automatic box needs no clutch; no request is nothing to refuse. */
+		/** The transmission modes (producer 2026-10-27): Automatic; Manual (the driver picks the gear with two keys, the clutch is automated: no clutch key); Pure real (the clutch pedal Q is worked by the driver:
+		 *  needed to start the engine and to change gear, the gearbox grinds without it). T cycles them; the settings page stores the index 0 / 1 / 2 (anything else: Manual, the default). */
+		enum class Mode { Automatic, Manual, PureReal };
+		inline Mode NextMode(Mode M) { return M == Mode::Automatic ? Mode::Manual : (M == Mode::Manual ? Mode::PureReal : Mode::Automatic); }
+		inline Mode ModeFromIndex(int Index) { return Index == 0 ? Mode::Automatic : (Index == 2 ? Mode::PureReal : Mode::Manual); }
+		inline int ModeIndex(Mode M) { return M == Mode::Automatic ? 0 : (M == Mode::PureReal ? 2 : 1); }
+
+		/** May the starter engage: in Pure real only with the clutch pedal down, in the other two modes the start key alone is enough. */
+		inline bool StartClutchOk(Mode M, bool bClutchDown) { return M != Mode::PureReal || bClutchDown; }
+
+		/** What the gear keys do: Automatic: nothing (refused, silently); Manual: the shift goes, no clutch needed; Pure real: the shift goes with the clutch down, without it it is refused and the gearbox grinds.
+		 *  No request is nothing to refuse. */
 		struct ShiftDecision { bool bAllowed = true; bool bGrind = false; };
-		inline ShiftDecision DecideShift(bool bAutomatic, bool bClutchDown, int Request)
+		inline ShiftDecision DecideShift(Mode M, bool bClutchDown, int Request)
 		{
 			ShiftDecision D;
-			if (Request != 0 && !bAutomatic && !bClutchDown) { D.bAllowed = false; D.bGrind = true; }
+			if (Request == 0) return D;
+			if (M == Mode::Automatic) D.bAllowed = false;
+			else if (M == Mode::PureReal && !bClutchDown) { D.bAllowed = false; D.bGrind = true; }
 			return D;
 		}
+
+		/** The words of the mode: the toast after T (the UI string key and the English fallback; {0} = the clutch key) and the short label of the HUD chip. */
+		inline const char* ModeToastKey(Mode M) { return M == Mode::Automatic ? "hud.gearbox_auto" : (M == Mode::PureReal ? "hud.gearbox_real" : "hud.gearbox_manual"); }
+		inline const char* ModeToastEnglish(Mode M) { return M == Mode::Automatic ? "AUTOMATIC GEARBOX" : (M == Mode::PureReal ? "REAL GEARBOX - clutch {0}" : "MANUAL GEARBOX"); }
+		inline const char* ModeChip(Mode M) { return M == Mode::Automatic ? "AUTO" : (M == Mode::PureReal ? "REAL" : "MAN"); }
 
 		class Sequence
 		{

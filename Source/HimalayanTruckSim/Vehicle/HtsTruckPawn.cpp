@@ -264,10 +264,17 @@ void AHtsTruckPawn::BeginPlay()
 			}
 			bool bAutoArg = false;
 			Root->TryGetBoolField(TEXT("automatic"), bAutoArg);                                  // "automatic": true in the drive arguments: a key test without the clutch dance
-			if (bScript || bRoute || bAutoArg) Input.bAutomatic = true;                          // the scripted drives and the route autopilot drive the automatic gearbox
+			if (bScript || bRoute || bAutoArg) ApplyGearboxMode(HtsVeh::Ignition::Mode::Automatic);                          // the scripted drives and the route autopilot drive the automatic gearbox
 		}
 	}
 #endif
+}
+
+void AHtsTruckPawn::ApplyGearboxMode(HtsVeh::Ignition::Mode M)
+{
+	GearMode = M;
+	Input.bAutomatic = M == HtsVeh::Ignition::Mode::Automatic;           // Manual and Pure real: the driver picks the gear; the clutch pedal reaches the sim in Pure real only (ReadDriverInput)
+	if (M != HtsVeh::Ignition::Mode::PureReal) Input.bClutch = false;
 }
 
 void AHtsTruckPawn::StartReadyToDrive(bool bCrank)
@@ -277,7 +284,7 @@ void AHtsTruckPawn::StartReadyToDrive(bool bCrank)
 	Engine.S = R.Engine == HtsVeh::EngineView::Cranking ? HtsVeh::EngineStarter::State::Cranking : HtsVeh::EngineStarter::State::Running;
 	Engine.T = 0.0;
 	Input.bParkingBrake = R.bParkingBrake;
-	Input.bAutomatic = R.bAutomatic;
+	ApplyGearboxMode(GearMode);                          // the gearbox mode stays the driver choice
 	bReverseMode = R.bReverse;
 	Input.ForceGear = FMath::Max(1, Spec ? Spec->StartGear : 2);                       // first gear, as when R toggles back to forward
 }
@@ -1161,7 +1168,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		bReverseMode = !bReverseMode;
 		Input.ForceGear = bReverseMode ? -1 : FMath::Max(1, Spec ? Spec->StartGear : 2);
 	}
-	if (ActionPressed(PC, Action::GearboxMode)) { Input.bAutomatic = !Input.bAutomatic; GearboxToastT = 2.5f; }      // the HUD says which gearbox the driver has now
+	if (ActionPressed(PC, Action::GearboxMode)) { ApplyGearboxMode(HtsVeh::Ignition::NextMode(GearMode)); GearboxToastT = 2.5f; }      // Automatic -> Manual -> Pure real; the HUD says which
 	if (ActionPressed(PC, Action::Horn) && Audio) Audio->Horn();
 	{
 		// the signals to the other road users (the traffic reads them): the horn and the flash are counted, the lamps need no model part to be seen by the traffic
@@ -1180,12 +1187,12 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	}
 	bIgnitionKeyDown = ActionDown(PC, Action::Ignition);                                                     // the engine start is a HOLD (UpdateEngine runs HtsVeh::Ignition::Sequence)
 	bClutchDown = ActionDown(PC, Action::Clutch);                                                            // left shift / the pad left bumper (manual gearbox)
-	Input.bClutch = bClutchDown;                                                                             // the sim cuts the engine off from the wheels while it is down (manual gearbox only)
+	Input.bClutch = bClutchDown && GearMode == HtsVeh::Ignition::Mode::PureReal;                            // the sim cuts the engine off from the wheels while it is down (Pure real only: the other modes have an automated clutch)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	{
-		// a gear change on the manual gearbox needs the clutch: without it the request is refused and the gearbox grinds (HtsVeh::Ignition::DecideShift)
-		const HtsVeh::Ignition::ShiftDecision Dec = HtsVeh::Ignition::DecideShift(Input.bAutomatic, bClutchDown, Input.ShiftRequest);
-		if (!Dec.bAllowed) { Input.ShiftRequest = 0; GrindMessageT = 2.f; if (Audio) Audio->Fault(); }
+		// the gear keys per mode (HtsVeh::Ignition::DecideShift): Automatic nothing, Manual direct, Pure real with the clutch (refused and ground without it)
+		const HtsVeh::Ignition::ShiftDecision Dec = HtsVeh::Ignition::DecideShift(GearMode, bClutchDown, Input.ShiftRequest);
+		if (!Dec.bAllowed) { Input.ShiftRequest = 0; if (Dec.bGrind) { GrindMessageT = 2.f; if (Audio) Audio->Fault(); } }
 	}
 	if (!Input.bAutomatic && Input.ShiftRequest < 0 && Audio && Sim.IsValid() && Spec && LastOutput.Gear > 1)
 	{
@@ -1270,7 +1277,7 @@ void AHtsTruckPawn::UpdateEngine(float Dt)
 		// the engine start: hold the key (with the clutch pressed on a manual gearbox) and the starter cranks until the engine catches; let go early and it stops; hold the key a second with the engine running
 		// and it stops (HtsVeh::Ignition::Sequence, Test_Ignition.cpp). The ambient temperature from the altitude (6.5 degrees a km from a 25 degree valley): a cold morning in the mountains cranks longer
 		HtsVeh::Ignition::In I;
-		I.Dt = Dt; I.bKeyDown = bIgnitionKeyDown; I.bClutchOk = Input.bAutomatic || bClutchDown;
+		I.Dt = Dt; I.bKeyDown = bIgnitionKeyDown; I.bClutchOk = HtsVeh::Ignition::StartClutchOk(GearMode, bClutchDown);
 		I.State = Engine.Ignition() ? HtsVeh::EngineView::Running : (Engine.Starter() ? HtsVeh::EngineView::Cranking : HtsVeh::EngineView::Off);
 		I.AmbientC = 25.0 - 0.0065 * static_cast<double>(Input.AltitudeM);
 		I.Roll = FMath::FRand();

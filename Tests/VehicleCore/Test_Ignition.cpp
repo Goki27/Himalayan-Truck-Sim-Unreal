@@ -199,24 +199,71 @@ HTS_TEST(Ignition_Hostile_Input_Never_Breaks_The_Sequence)
 	for (int I = 0; I < 3000; ++I) { P.Step(1.0 / 60.0, (I / 70) % 3 != 0); HTS_CHECK(P.LastProgress >= 0.0 && P.LastProgress <= 1.0); }
 }
 
-HTS_TEST(Clutch_A_Manual_Shift_Needs_The_Clutch_The_Automatic_Box_Does_Not)
+// ---- the three transmission modes (producer 2026-10-27): Automatic, Manual (direct shifts, no clutch key) and Pure real (clutch Q + the gear keys, grinding without it) ----
+
+HTS_TEST(Mode_T_Cycles_Automatic_Manual_Pure_Real_And_The_Index_Is_Safe)
 {
-	// manual gearbox: without the clutch the request is refused and the gearbox grinds
-	ShiftDecision D = DecideShift(false, false, +1);
-	HTS_CHECK(!D.bAllowed && D.bGrind);
-	D = DecideShift(false, false, -1);
-	HTS_CHECK(!D.bAllowed && D.bGrind);
-	D = DecideShift(false, true, +1);
-	HTS_CHECK(D.bAllowed && !D.bGrind);
-	D = DecideShift(false, true, -1);
-	HTS_CHECK(D.bAllowed && !D.bGrind);
-	// no request: nothing to refuse, no grinding because the pedal is up
-	D = DecideShift(false, false, 0);
-	HTS_CHECK(D.bAllowed && !D.bGrind);
-	// the automatic box needs no clutch
-	D = DecideShift(true, false, +1);
-	HTS_CHECK(D.bAllowed && !D.bGrind);
+	HTS_CHECK(NextMode(Mode::Automatic) == Mode::Manual);
+	HTS_CHECK(NextMode(Mode::Manual) == Mode::PureReal);
+	HTS_CHECK(NextMode(Mode::PureReal) == Mode::Automatic);
+	Mode M = Mode::Automatic;
+	for (int I = 0; I < 30; ++I) M = NextMode(M);
+	HTS_CHECK(M == Mode::Automatic);                                                   // 30 presses = 10 rounds
+	// the settings page stores an index: 0 automatic, 1 manual, 2 pure real; anything else is the default, manual
+	HTS_CHECK(ModeFromIndex(0) == Mode::Automatic && ModeFromIndex(1) == Mode::Manual && ModeFromIndex(2) == Mode::PureReal);
+	HTS_CHECK(ModeFromIndex(-1) == Mode::Manual && ModeFromIndex(3) == Mode::Manual && ModeFromIndex(1000000) == Mode::Manual);
+	for (int I = 0; I < 3; ++I) HTS_CHECK(ModeIndex(ModeFromIndex(I)) == I);
+}
+
+HTS_TEST(Mode_The_Clutch_Is_Needed_To_Start_Only_In_Pure_Real)
+{
+	for (const bool bClutch : { false, true })
+	{
+		HTS_CHECK(StartClutchOk(Mode::Automatic, bClutch));
+		HTS_CHECK(StartClutchOk(Mode::Manual, bClutch));                                // hold E alone: no clutch key
+	}
+	HTS_CHECK(!StartClutchOk(Mode::PureReal, false));
+	HTS_CHECK(StartClutchOk(Mode::PureReal, true));
+	// and through the sequence: Manual starts with E alone, Pure real says the clutch is required until it is pressed
+	In I;
+	I.Dt = 1.0 / 60.0; I.bKeyDown = true; I.State = EngineView::Off;
+	I.bClutchOk = StartClutchOk(Mode::Manual, false);
+	Sequence A;
+	HTS_CHECK(A.Update(I).Action == Act::BeginCrank);
+	I.bClutchOk = StartClutchOk(Mode::PureReal, false);
+	Sequence B;
+	const Out O = B.Update(I);
+	HTS_CHECK(O.Action == Act::None && O.Hint == Hint::ClutchRequired);
+}
+
+HTS_TEST(Mode_The_Gear_Keys_Per_Mode)
+{
+	// automatic: the gear keys do nothing, and say nothing
+	for (const int R : { +1, -1 }) for (const bool bClutch : { false, true }) { const ShiftDecision D = DecideShift(Mode::Automatic, bClutch, R); HTS_CHECK(!D.bAllowed && !D.bGrind); }
+	// manual: direct shifts, no clutch key, no grinding
+	for (const int R : { +1, -1 }) for (const bool bClutch : { false, true }) { const ShiftDecision D = DecideShift(Mode::Manual, bClutch, R); HTS_CHECK(D.bAllowed && !D.bGrind); }
+	// pure real: with the clutch down the shift goes, without it it is refused and the gearbox grinds
+	for (const int R : { +1, -1 })
+	{
+		ShiftDecision D = DecideShift(Mode::PureReal, true, R);
+		HTS_CHECK(D.bAllowed && !D.bGrind);
+		D = DecideShift(Mode::PureReal, false, R);
+		HTS_CHECK(!D.bAllowed && D.bGrind);
+	}
+	// no request: nothing to refuse, nothing to grind
+	for (const Mode M : { Mode::Automatic, Mode::Manual, Mode::PureReal }) for (const bool bClutch : { false, true }) { const ShiftDecision D = DecideShift(M, bClutch, 0); HTS_CHECK(D.bAllowed && !D.bGrind); }
 	// the request is a sign: a large number counts as one
-	D = DecideShift(false, false, 5);
-	HTS_CHECK(!D.bAllowed && D.bGrind);
+	HTS_CHECK(DecideShift(Mode::PureReal, false, 5).bGrind);
+	HTS_CHECK(!DecideShift(Mode::Automatic, false, 5).bGrind);
+}
+
+HTS_TEST(Mode_Names_For_The_Toast_And_The_Chip)
+{
+	std::string Keys[3], English[3], Chip[3];
+	for (int I = 0; I < 3; ++I) { Keys[I] = ModeToastKey(ModeFromIndex(I)); English[I] = ModeToastEnglish(ModeFromIndex(I)); Chip[I] = ModeChip(ModeFromIndex(I)); }
+	for (int I = 0; I < 3; ++I) for (int J = I + 1; J < 3; ++J) HTS_CHECK(Keys[I] != Keys[J] && English[I] != English[J] && Chip[I] != Chip[J]);      // each mode has its own words
+	HTS_CHECK(English[0].find("AUTOMATIC") != std::string::npos);
+	HTS_CHECK(English[1].find("MANUAL") != std::string::npos && English[1].find("clutch") == std::string::npos);        // the manual mode names no clutch key
+	HTS_CHECK(English[2].find("REAL") != std::string::npos && English[2].find("clutch") != std::string::npos);          // the real one says which key is the clutch
+	for (int I = 0; I < 3; ++I) HTS_CHECK(Keys[I].rfind("hud.gearbox_", 0) == 0 && Chip[I].size() >= 3 && Chip[I].size() <= 6);
 }

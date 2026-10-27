@@ -301,7 +301,7 @@ void AHtsDriveHUD::DrawHUD()
 		P.Frame(static_cast<float>(L.GearBox.X), static_cast<float>(L.GearBox.Y), static_cast<float>(L.GearBox.W), static_cast<float>(L.GearBox.H), 1.5f * S, Accent);
 		const std::string GearStr = Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic());
 		P.Put(P.Plain(UTF8_TO_TCHAR(GearStr.c_str())), Cream, static_cast<float>(L.GearBox.X + L.GearBox.W * 0.5), static_cast<float>(L.GearBox.Y + 2.f * S), static_cast<float>(L.GearPx), 0.5f);
-		P.Put(P.Text(Truck->IsAutomatic() ? "hud.gear.auto" : "hud.gear.manual", "", Truck->IsAutomatic() ? "AUTO" : "MANUAL"), Muted, static_cast<float>(L.GearBox.X + L.GearBox.W * 0.5), static_cast<float>(L.GearBox.Y + L.GearBox.H - L.LabelPx * 1.05), static_cast<float>(L.LabelPx) * 0.85f, 0.5f, false);
+		P.Put(P.Text(Truck->GetGearboxMode() == HtsVeh::Ignition::Mode::Automatic ? "hud.gear.auto" : (Truck->GetGearboxMode() == HtsVeh::Ignition::Mode::PureReal ? "hud.gear.real" : "hud.gear.manual"), "", Truck->GetGearboxMode() == HtsVeh::Ignition::Mode::Automatic ? "AUTO" : (Truck->GetGearboxMode() == HtsVeh::Ignition::Mode::PureReal ? "REAL" : "MANUAL")), Muted, static_cast<float>(L.GearBox.X + L.GearBox.W * 0.5), static_cast<float>(L.GearBox.Y + L.GearBox.H - L.LabelPx * 1.05), static_cast<float>(L.LabelPx) * 0.85f, 0.5f, false);
 		P.Box(static_cast<float>(L.RangeBox.X), static_cast<float>(L.RangeBox.Y), static_cast<float>(L.RangeBox.W), static_cast<float>(L.RangeBox.H), Rg.bAmber ? P.Tint(HtsUiStyle::Marigold(), 0.95f) : P.Tint(HtsUiStyle::Panel(), 0.9f));
 		P.Put(P.Text(Rg.bLow ? HtsVeh::Range::LowKey : HtsVeh::Range::HighKey, "", Rg.bLow ? "L" : "H"), Rg.bAmber ? P.Tint(HtsUiStyle::Ink(), 1.f) : Cream, static_cast<float>(L.RangeBox.X + L.RangeBox.W * 0.5), static_cast<float>(L.RangeBox.Y + 2.f * S), static_cast<float>(L.GearPx), 0.5f, !Rg.bAmber);
 		P.Put(P.Text(HtsVeh::Range::LabelKey, "", "RANGE"), Muted, static_cast<float>(L.RangeBox.X + L.RangeBox.W * 0.5), static_cast<float>(L.RangeBox.Y + L.RangeBox.H - L.LabelPx * 1.05), static_cast<float>(L.LabelPx) * 0.7f, 0.5f, false);
@@ -375,12 +375,13 @@ void AHtsDriveHUD::DrawHUD()
 	// ---- the cab view: a small chip at the bottom right with the speed, its unit and the gear (the cab's own gauges show the rest)
 	if (bCab)
 	{
-		const float W = 150.f * S, H = 46.f * S, X = static_cast<float>(Canvas->ClipX) - W - 24.f * S, Y = static_cast<float>(Canvas->ClipY) - H - 60.f * S;
+		const float W = 150.f * S, H = 58.f * S, X = static_cast<float>(Canvas->ClipX) - W - 24.f * S, Y = static_cast<float>(Canvas->ClipY) - H - 60.f * S;
 		P.Box(X, Y, W, H, P.PanelColour(0.72f));
 		P.Box(X, Y, 4.f * S, H, Accent);
 		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(SpeedShown)))), Cream, X + 58.f * S, Y + 4.f * S, 34.f * S, 1.f, false);
 		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, X + 62.f * S, Y + 22.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
 		P.Put(P.Plain(UTF8_TO_TCHAR(Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic()).c_str())), Cream, X + W - 14.f * S, Y + 6.f * S, 30.f * S, 1.f, false);
+		P.Put(P.Plain(UTF8_TO_TCHAR(HtsVeh::Ignition::ModeChip(Truck->GetGearboxMode()))), Muted, X + W - 14.f * S, Y + 38.f * S, static_cast<float>(L.LabelPx) * 0.8f, 1.f, false);          // the transmission mode: AUTO / MAN / REAL
 	}
 
 	// ---- the small gauges: air pressure, brake temperature, fuel (only what the vehicle and the game really know)
@@ -751,7 +752,14 @@ void AHtsDriveHUD::DrawHUD()
 			const std::string ClutchLabel = ClutchB ? std::string(HtsVeh::FirstLabel(Truck->IsUsingGamepad() ? ClutchB->PadLabel : ClutchB->KeyLabel)) : std::string("Shift");
 			const std::string ClutchWord = ClutchLabel.substr(0, ClutchLabel.find(" ("));
 			if (Row == 0 && Truck->GetGrindMessageSeconds() > 0.f) T = P.Text("hud.clutch_to_shift", ClutchWord, "PRESS THE CLUTCH TO SHIFT (" + ClutchWord + ")");
-			else if (Row == 1 && Truck->GetGearboxToastSeconds() > 0.f) T = Truck->IsAutomatic() ? P.Text("hud.gearbox_auto", "", "AUTOMATIC GEARBOX") : P.Text("hud.gearbox_manual", ClutchWord, "MANUAL GEARBOX - clutch: " + ClutchWord);
+			else if (Row == 1 && Truck->GetGearboxToastSeconds() > 0.f)
+			{
+				const HtsVeh::Ignition::Mode GM = Truck->GetGearboxMode();
+				std::string English = HtsVeh::Ignition::ModeToastEnglish(GM);
+				const size_t Tok = English.find("{0}");
+				if (Tok != std::string::npos) English.replace(Tok, 3, ClutchWord);
+				T = P.Text(HtsVeh::Ignition::ModeToastKey(GM), GM == HtsVeh::Ignition::Mode::PureReal ? ClutchWord : std::string(), English);
+			}
 			else continue;
 			const float Px = 30.f * S;
 			const FVector2D Sz = P.Measure(T, Px);

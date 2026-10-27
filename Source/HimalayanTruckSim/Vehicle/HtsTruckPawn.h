@@ -162,6 +162,11 @@ public:
 	 *  once with bCrank false), the parking brake is off, the gearbox is automatic in first, no "ENGINE OFF" / "HANDBRAKE ON" prompt. Not called by the scripted test drives: they keep the engine-off start. */
 	UFUNCTION(BlueprintCallable, Category = "Hts")
 	void StartReadyToDrive(bool bCrank = true);
+	/** The transmission mode (HtsVeh::Ignition::Mode): 0 Automatic, 1 Manual (the default), 2 Pure real (the clutch Q). The settings page (gameplay.gearbox_mode) calls it at the start and when it changes; T cycles it in the game. */
+	UFUNCTION(BlueprintCallable, Category = "Hts")
+	void SetGearboxModeIndex(int32 Index) { ApplyGearboxMode(HtsVeh::Ignition::ModeFromIndex(Index)); }
+	HtsVeh::Ignition::Mode GetGearboxMode() const { return GearMode; }
+	void ApplyGearboxMode(HtsVeh::Ignition::Mode M);
 	// ---- cab mirrors (Core/HtsVehMirrors.h): a scene capture at each mirror of the model, rendered at 20 Hz while the mirror is on screen in the cab view; the HUD draws the render target over the glass, flipped.
 	// The switch is the console variable hts.Mirrors (1 = on, the default); the settings page sets it with SetMirrorsEnabled.
 	static void SetMirrorsEnabled(bool bOn);
@@ -255,6 +260,7 @@ private:
 	HtsVeh::HeadLift HeadLiftState;                          // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)
 	HtsVeh::HeadBob HeadBobState;
 	HtsVeh::Ignition::Sequence IgnitionSeq;
+	HtsVeh::Ignition::Mode GearMode = HtsVeh::Ignition::Mode::Manual;
 	HtsVeh::Ignition::Hint IgnitionHint = HtsVeh::Ignition::Hint::HoldToStart;
 	float StopProgressShown = 0.f, GrindMessageT = 0.f, GearboxToastT = 0.f;
 	bool bIgnitionKeyDown = false, bClutchDown = false;
