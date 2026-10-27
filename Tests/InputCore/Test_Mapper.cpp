@@ -376,3 +376,31 @@ HTS_TEST(Mapper_RandomHostileDesksNeverLeaveTheirRanges)
 		}
 	}
 }
+
+HTS_TEST(Mapper_PureRealRequestWaitsForTheBitePointOfTheDriveline)
+{
+	// the driveline refuses a gear below 0.65 of the clutch pedal and counts a grind: the mapper must not ask before 0.7
+	Mapper M; Desk D; InputProfile P = Profile();
+	for (int I = 0; I < 4; ++I) P.Shifter.Gates.push_back({ Wheel, "Btn" + std::to_string(I + 1) });
+	for (int I = 0; I < 4; ++I) D.Btn(0, I, false);
+	D.Btn(0, 0, true);
+	VehicleFeedback Fb; Fb.bClutchRequired = true; Fb.CurrentGear = 0;
+	D.Set(1, 0, 0.0);                                                        // pedal reads 0.5 (reversed pedal: raw 0 is half way)
+	for (int I = 0; I < 30; ++I) HTS_CHECK(M.Update(Dt, P, D.Slots, D.Sample(), Fb).GearRequest == INT_MIN);
+	D.Set(1, 0, -0.5);                                                       // 0.75
+	bool bSent = false;
+	for (int I = 0; I < 5; ++I) bSent = bSent || M.Update(Dt, P, D.Slots, D.Sample(), Fb).GearRequest == 1;
+	HTS_CHECK(bSent);
+}
+
+HTS_TEST(Mapper_PureRealNeutralNeedsNoClutch)
+{
+	Mapper M; Desk D; InputProfile P = Profile();
+	for (int I = 0; I < 4; ++I) P.Shifter.Gates.push_back({ Wheel, "Btn" + std::to_string(I + 1) });
+	for (int I = 0; I < 4; ++I) D.Btn(0, I, false);                         // the lever is in neutral
+	VehicleFeedback Fb; Fb.bClutchRequired = true; Fb.CurrentGear = 3;     // the truck is still in third
+	D.Set(1, 0, 1.0);                                                        // clutch up
+	bool bSent = false;
+	for (int I = 0; I < 6; ++I) bSent = bSent || M.Update(Dt, P, D.Slots, D.Sample(), Fb).GearRequest == 0;
+	HTS_CHECK(bSent);                                                        // pulling out of gear needs no synchro: it goes at once
+}

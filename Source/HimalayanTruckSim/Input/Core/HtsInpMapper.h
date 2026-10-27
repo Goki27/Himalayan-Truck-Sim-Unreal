@@ -52,6 +52,7 @@ namespace HtsInp
 		static constexpr double FadeRatePerS = 4.0;       // a lost axis returns to neutral at this rate
 		static constexpr int LostAfterBadFrames = 30;     // NaN samples in a row before an axis counts as lost
 		static constexpr double GearRepeatS = 0.2;        // a refused gear request is repeated this often
+		static constexpr double ClutchBite = 0.7;         // the driveline refuses a gear below 0.65 of the clutch pedal and counts a grind (physics session, HtsVehClutch.h): ask only above this
 
 	private:
 		struct Chan

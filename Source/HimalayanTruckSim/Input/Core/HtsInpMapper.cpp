@@ -124,7 +124,7 @@ namespace HtsInp
 		Shifter.Update(Dt, Cfg, Read);
 		F.LeverGear = Shifter.Gear();
 		F.bShifterInvalid = Shifter.bInvalid();
-		const bool bClutchOk = !Feed.bClutchRequired || Feed.bClutchDown || (F.bHasClutch && F.Clutch > 0.5);
+		const bool bClutchOk = !Feed.bClutchRequired || F.LeverGear == 0 || Feed.bClutchDown || (F.bHasClutch && F.Clutch >= ClutchBite);   // neutral always goes; a gear only past the bite point of the driveline
 		if (F.LeverGear != Feed.CurrentGear && bClutchOk && !Feed.bShifting)
 		{
 			GearTimer -= Dt;
