@@ -15,6 +15,7 @@
 #include "HtsWorld.h"
 
 #include <functional>
+#include <string_view>
 
 namespace Hts
 {
@@ -40,17 +41,31 @@ namespace Hts
 		Vec2 Velocity;
 	};
 
+	/** A town: the road samples within Radius of it carry Factor times the class density (the rush of a bazaar road, D74). */
+	struct SpawnHotspot
+	{
+		Vec2 Position;
+		double Radius = 600.0;
+		double Factor = 1.6;
+	};
+	/** The towns of a places file (the JSON the world build writes: "places": [{"type": "city"|"town"|"suburb"|..., "x": m, "y": m, ...}]):
+	 *  a city is a hotspot of 1500 m at 2.0, a town 700 m at 1.6, a suburb 500 m at 1.4; villages and the rest are no hotspot. Returns how many. */
+	HTSTRAFFICCORE_API int LoadTownHotspots(std::string_view Text, std::vector<SpawnHotspot>& Out);
+
 	struct SpawnParams
 	{
 		SpawnProfile Profile = ProfileFor(QualityLevel::High);
 		uint64_t Seed = 1;
+		std::vector<SpawnHotspot> Hotspots;
 		/** No vehicle is put nearer than this to an observer (metres); Prefill uses PrefillInner. */
 		double RingInner = 150.0;
 		double PrefillInner = 60.0;
 		/** A vehicle is taken out only when it is farther than the far tier's radius plus this from every observer. */
 		double DespawnMargin = 80.0;
-		/** Vehicles per kilometre of road, both directions, at density scale 1 in daytime: NH, SH, MDR, ODR, VIL, TRK (a hill NH carries 40-120 vehicles an hour a way off peak at 25-35 km/h). */
-		double VehiclesPerKm[6] = { 8.0, 5.0, 3.0, 1.5, 0.5, 0.1 };
+		/** Vehicles per kilometre of road, both directions, at density scale 1 in daytime: NH, SH, MDR, ODR, VIL, TRK. A hill NH at 15 is one vehicle
+		 *  every 130 m a way, what the producer asked to see on the Kathgodam-Nainital road (one every 100-200 m in each direction, D74); the old 8 was
+		 *  the off-peak count (40-120 an hour a way at 25-35 km/h) and read as "no traffic" from the cab. */
+		double VehiclesPerKm[6] = { 15.0, 9.0, 5.0, 2.5, 1.0, 0.1 };
 		bool bNight = false;
 		double NightFactor = 0.35;
 		/** Road shorter than this (metres) takes no vehicle; the road is sampled every SampleSpacing metres. */
@@ -99,6 +114,9 @@ namespace Hts
 		HTSTRAFFICCORE_API void Update(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, double Dt, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
 		/** Puts in the whole population the density asks for, at once, nearer than the ring allows (PrefillInner), out of sight. */
 		HTSTRAFFICCORE_API void Prefill(TrafficWorld& W, const std::vector<SpawnObserver>& Observers, const std::function<bool(const Vec2&)>& IsVisible = nullptr);
+		/** The welcome set of the start of a drive (D74): up to Count vehicles within Radius of the observer, in plain view, on his own road (Road, or
+		 *  -1 for any) ahead and behind him in turn, none nearer than MinGap to him or to each other. Returns how many were put in. */
+		HTSTRAFFICCORE_API int Welcome(TrafficWorld& W, const SpawnObserver& Observer, int OwnRoad, int Count, double Radius, double MinGap);
 
 		SimTier TierOf(double Distance) const { return Distance <= Params.Profile.Radius[0] ? SimTier::Near : Distance <= Params.Profile.Radius[1] ? SimTier::Mid : SimTier::Far; }
 		const SpawnStats& Stats() const { return StatsData; }

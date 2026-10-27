@@ -1,6 +1,8 @@
 #include "HtsSpawn.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <string>
 
 namespace Hts
 {
@@ -23,6 +25,129 @@ namespace Hts
 			break;
 		}
 		return P;
+	}
+
+	int LoadTownHotspots(std::string_view Text, std::vector<SpawnHotspot>& Out)
+	{
+		// a scan of the places file, not a JSON parser: each place is an object with "type" before its "x" and "y" (the world build writes them in
+		// that order); the kind decides the radius and the factor, everything else is skipped (shortcut: a key order the build does not write is
+		// read as "no x", upgrade to the graph loader's parser if the file ever changes shape)
+		const auto NumberAfter = [&Text](size_t From, size_t Until, const char* Key, double& Value) -> bool
+		{
+			const size_t K = Text.find(Key, From);
+			if (K == std::string_view::npos || K >= Until) return false;
+			size_t P = Text.find(':', K);
+			if (P == std::string_view::npos || P >= Until) return false;
+			++P;
+			while (P < Until && (Text[P] == ' ' || Text[P] == '\t' || Text[P] == '\n' || Text[P] == '\r')) ++P;
+			if (P >= Until) return false;
+			const std::string Num(Text.substr(P, std::min<size_t>(32, Until - P)));
+			char* End = nullptr;
+			Value = std::strtod(Num.c_str(), &End);
+			return End != Num.c_str() && IsFinite(Value);
+		};
+		int Added = 0;
+		size_t Pos = Text.find("\"type\"");
+		while (Pos != std::string_view::npos)
+		{
+			const size_t Next = Text.find("\"type\"", Pos + 6);
+			const size_t Until = Next == std::string_view::npos ? Text.size() : Next;
+			const size_t Q0 = Text.find('"', Text.find(':', Pos) + 1);
+			const size_t Q1 = Q0 == std::string_view::npos ? std::string_view::npos : Text.find('"', Q0 + 1);
+			if (Q0 != std::string_view::npos && Q1 != std::string_view::npos && Q1 < Until)
+			{
+				const std::string_view Kind = Text.substr(Q0 + 1, Q1 - Q0 - 1);
+				SpawnHotspot H;
+				bool bTown = true;
+				if (Kind == "city") { H.Radius = 1500.0; H.Factor = 2.0; }
+				else if (Kind == "town") { H.Radius = 700.0; H.Factor = 1.6; }
+				else if (Kind == "suburb") { H.Radius = 500.0; H.Factor = 1.4; }
+				else bTown = false;
+				double X = 0.0, Y = 0.0;
+				if (bTown && NumberAfter(Q1, Until, "\"x\"", X) && NumberAfter(Q1, Until, "\"y\"", Y))
+				{
+					H.Position = Vec2(X, Y);
+					Out.push_back(H);
+					++Added;
+				}
+			}
+			Pos = Next;
+		}
+		return Added;
+	}
+
+	int SpawnPlanner::Welcome(TrafficWorld& W, const SpawnObserver& Observer, int OwnRoad, int Count, double Radius, double MinGap)
+	{
+		if (Net == nullptr || Count <= 0 || !IsFinite(Observer.Position.X) || !IsFinite(Observer.Position.Y)) return 0;
+		// the samples within reach, nearest first; his own road is the one named, else the road of the nearest sample
+		struct Pick
+		{
+			int Sample;
+			double Dist;
+		};
+		std::vector<Pick> Near;
+		const int64_t Cx0 = static_cast<int64_t>(std::floor((Observer.Position.X - Radius) / CellSize)), Cx1 = static_cast<int64_t>(std::floor((Observer.Position.X + Radius) / CellSize));
+		const int64_t Cy0 = static_cast<int64_t>(std::floor((Observer.Position.Y - Radius) / CellSize)), Cy1 = static_cast<int64_t>(std::floor((Observer.Position.Y + Radius) / CellSize));
+		for (int64_t Cx = Cx0; Cx <= Cx1; ++Cx)
+			for (int64_t Cy = Cy0; Cy <= Cy1; ++Cy)
+			{
+				const auto It = Grid.find(Cx * 1000003 + Cy);
+				if (It == Grid.end()) continue;
+				for (int K : It->second)
+				{
+					const double D = (Samples[static_cast<size_t>(K)].Where - Observer.Position).Length();
+					if (D <= Radius) Near.push_back({ K, D });
+				}
+			}
+		if (Near.empty()) return 0;
+		std::sort(Near.begin(), Near.end(), [](const Pick& A, const Pick& B) { return A.Dist < B.Dist; });
+		if (OwnRoad < 0) OwnRoad = Samples[static_cast<size_t>(Near.front().Sample)].Road;
+		double S0 = Unlimited;
+		for (const Pick& P : Near)
+			if (Samples[static_cast<size_t>(P.Sample)].Road == OwnRoad) { S0 = Samples[static_cast<size_t>(P.Sample)].S; break; }
+		// behind him and ahead of him in turn, on his road first; a sample on another road only when his own has no place left on that side
+		std::vector<Pick> Side[2];
+		for (const Pick& P : Near)
+		{
+			const Sample& S = Samples[static_cast<size_t>(P.Sample)];
+			if (P.Dist < MinGap) continue;
+			const bool bOwn = S.Road == OwnRoad;
+			const int Which = bOwn ? (S.S < S0 ? 0 : 1) : (Side[0].size() <= Side[1].size() ? 0 : 1);
+			Side[Which].push_back({ P.Sample, bOwn ? P.Dist : P.Dist + Radius }); // other roads sort after his own
+		}
+		for (std::vector<Pick>& V : Side) std::sort(V.begin(), V.end(), [](const Pick& A, const Pick& B) { return A.Dist < B.Dist; });
+		std::vector<Vec2> Placed;
+		int Put = 0, Turn = 0;
+		size_t Cursor[2] = { 0, 0 };
+		while (Put < Count && (Cursor[0] < Side[0].size() || Cursor[1] < Side[1].size()))
+		{
+			const int Which = Cursor[Turn] < Side[Turn].size() ? Turn : 1 - Turn;
+			Turn = 1 - Turn;
+			const Sample& S = Samples[static_cast<size_t>(Side[Which][Cursor[Which]++].Sample)];
+			bool bTooNear = false;
+			for (const Vec2& P : Placed) bTooNear |= (P - S.Where).Length() < MinGap;
+			if (bTooNear) continue;
+			const Road& Rd = Net->RoadOf(S.Road);
+			const double Len = Rd.Length();
+			const double At = Clamp(S.S, 8.0, Max(Len - 8.0, 8.0));
+			int Dir = (Put % 2 == 0) ? 1 : -1; // some go his way, some come at him
+			if (!W.RoadAllowsDir(S.Road, Dir)) Dir = -Dir;
+			if (!W.RoadAllowsDir(S.Road, Dir)) continue;
+			const double Limit = Net->SpeedLimitMs(S.Road, At);
+			const double V0 = Clamp(Params.FlowSpeedShare * (Limit > 0.0 ? Limit : 11.0), 2.0, 16.0);
+			const int Id = W.SpawnRandom(S.Road, Dir, At, V0);
+			if (Id <= 0)
+			{
+				++StatsData.Refused;
+				continue;
+			}
+			++Put;
+			++StatsData.Spawned;
+			Placed.push_back(S.Where);
+			const double D = (S.Where - Observer.Position).Length();
+			if (Log.size() < Params.LogLimit) Log.push_back({ Clock, Id, S.Road, Dir, At, V0, D, TierOf(D) });
+		}
+		return Put;
 	}
 
 	int64_t SpawnPlanner::CellKey(double X, double Y)
@@ -65,6 +190,12 @@ namespace Hts
 				S.Where = Rd.Pos(S.S, 0.0).XY();
 				S.PerSample = static_cast<float>(PerKm * Step / 1000.0);
 				if (!IsFinite(S.Where.X) || !IsFinite(S.Where.Y)) continue;
+				// in a town the road is busier: the strongest hotspot the sample lies in (shortcut: every sample against every hotspot, about 200 towns
+				// on the whole map and 0.1 s at load; a grid when the places file grows)
+				double Factor = 1.0;
+				for (const SpawnHotspot& H : Params.Hotspots)
+					if (H.Factor > Factor && (S.Where - H.Position).Length() <= H.Radius) Factor = H.Factor;
+				S.PerSample = static_cast<float>(S.PerSample * Factor);
 				Grid[CellKey(S.Where.X, S.Where.Y)].push_back(static_cast<int>(Samples.size()));
 				Samples.push_back(S);
 			}

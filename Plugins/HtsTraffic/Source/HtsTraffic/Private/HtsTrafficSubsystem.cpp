@@ -87,6 +87,17 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	TUniquePtr<SpawnPlanner> NewPlanner = MakeUnique<SpawnPlanner>();
 	SpawnParams SParams;
 	SParams.Profile = ProfileFor(Quality);
+	// the towns of the places file beside the graph make their roads busier (D74); no file, no hotspot
+	{
+		FString PlacesText;
+		const FString PlacesPath = FPaths::GetPath(Path) / TEXT("kumaon_places.json");
+		if (FFileHelper::LoadFileToString(PlacesText, *PlacesPath))
+		{
+			const std::string PlacesUtf8(TCHAR_TO_UTF8(*PlacesText));
+			const int Towns = LoadTownHotspots(std::string_view(PlacesUtf8), SParams.Hotspots);
+			UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: %d town hotspot(s) from %s"), Towns, *PlacesPath);
+		}
+	}
 	NewPlanner->Init(*NewNet, SParams);
 
 	TUniquePtr<RoadLocator> NewLocator = MakeUnique<RoadLocator>();
@@ -141,14 +152,16 @@ void UHtsTrafficSubsystem::Tick(float DeltaTime)
 
 void UHtsTrafficSubsystem::LogCost(float Dt)
 {
-	// the producer's budget for the traffic is 1.2 ms a frame: one readable line every 10 s, the average and the worst frame of the window
+	// the producer's budget for the traffic on the game thread is 2.0 ms a frame at the hero road (D74, was 1.2 before the motion layer took the
+	// step off the game thread): one readable line every 10 s, the average and the worst frame of the window; "tier-A" is the count within
+	// TierAActorRadius of the player, the traffic he can see
 	CostSumMs += LastFrameMs_;
 	for (int32 P = 0; P < 5; ++P) PhaseSumMs[P] += PhaseMs[P];
 	CostMaxMs = FMath::Max(CostMaxMs, LastFrameMs_);
 	++CostFrames;
 	CostLogTimer += Dt;
 	if (CostLogTimer < 10.0f) return;
-	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average, %.3f ms worst over %d frames (budget 1.2 ms; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | player %s"),
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average, %.3f ms worst over %d frames (budget 2.0 ms; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | player %s"),
 		CostSumMs / FMath::Max(1, CostFrames), CostMaxMs, CostFrames, LastStepMs_, VehicleCount(), TierAActorCount(), SolidNow, Wrecks.Num(),
 		bHasPlayerBody ? *FString::Printf(TEXT("on road %d s %.1f d %.2f dir %d v %.1f (%.1f x %.1f m)"), PlayerBody.Road, PlayerBody.S, PlayerBody.D, PlayerBody.Dir, PlayerBody.VAlong, PlayerBody.HalfLen * 2.0, PlayerBody.HalfWidth * 2.0) : TEXT("not on a road"));
 	const double N = FMath::Max(1, CostFrames);
@@ -402,6 +415,10 @@ void UHtsTrafficSubsystem::PreStep(double Dt)
 	if (bAutoStarted && !bAutoSpawned)
 	{
 		PrefillAwayFromObserver(150.0); // the game's own first fill, same mechanism as the editor's Spawn button, plus the 120 m safety net
+		// the welcome set (D74): 3-5 vehicles within 300 m on the player's own road, ahead and behind, in plain view, so the first minute of a drive
+		// shows traffic (the fill above keeps 150 m and the forward half within 300 m empty on purpose, and the producer drove off into nothing)
+		const int Welcomed = Planner->Welcome(*World, Observers[0], -1, 4, 300.0, 60.0);
+		UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: welcome set of %d vehicle(s) within 300 m of (%.0f, %.0f)"), Welcomed, ObserverPos.X, ObserverPos.Y);
 		bAutoSpawned = true;
 	}
 	UpdatePlayerBody(); // before the step: every driver reads the truck where it is now

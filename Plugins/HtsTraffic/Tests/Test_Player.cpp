@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 
 using namespace Hts;
 using namespace HtsTestUtil;
@@ -728,7 +729,7 @@ HTS_TEST(Debug_StepCost)
 		W.Init(Net, WorldParams());
 		SpawnPlanner P;
 		SpawnParams SP;
-		SP.Profile.DensityScale = 2.5; // UHtsTrafficSettings::DensityScale
+		SP.Profile.DensityScale = std::atof(HtsTest::Setting("density", "1").c_str()); // UHtsTrafficSettings::DensityScale (1.0 since D65; --set density=2.5 for the old setting)
 		P.Init(Net, SP);
 		const std::vector<SpawnObserver> Obs{ SpawnObserver{ Hero, Vec2(0.0, 0.0) } };
 		P.Prefill(W, Obs);

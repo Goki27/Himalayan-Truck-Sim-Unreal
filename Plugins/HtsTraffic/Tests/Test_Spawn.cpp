@@ -112,9 +112,9 @@ HTS_TEST(Spawn_ThePopulationReachesTheDensityAndStaysUnderTheCaps)
 	Scene S(LongCross(6000.0), Params(QualityLevel::High), { Watcher(0.0, 0.0) });
 	S.Go(300.0);
 	const SpawnStats& St = S.P.Stats();
-	// 3 vehicles per km of an MDR: 16 km within the far radius is about 48 vehicles
+	// 5 vehicles per km of an MDR (D74): 16 km within the far radius is about 80 vehicles
 	const int Target = St.TierTarget[0] + St.TierTarget[1] + St.TierTarget[2];
-	HTS_CHECK_MSG(Target >= 40 && Target <= 56, "target " + std::to_string(Target));
+	HTS_CHECK_MSG(Target >= 68 && Target <= 92, "target " + std::to_string(Target));
 	const int Now = St.TierCount[0] + St.TierCount[1] + St.TierCount[2];
 	HTS_CHECK_MSG(Now >= static_cast<int>(0.6 * Target) && Now <= static_cast<int>(1.3 * Target), "population " + std::to_string(Now) + " for a target of " + std::to_string(Target));
 	for (int T = 0; T < 3; ++T) HTS_CHECK(St.TierCount[T] <= S.P.Params.Profile.MaxVehicles[T]);
@@ -301,6 +301,170 @@ HTS_TEST(Spawn_HigherQualityMeansMoreVehiclesFurtherOut)
 		Count[K++] = S.R.W.VehicleCount();
 	}
 	HTS_CHECK_MSG(Count[0] < Count[1] && Count[1] < Count[2] && Count[2] < Count[3], "counts " + std::to_string(Count[0]) + ", " + std::to_string(Count[1]) + ", " + std::to_string(Count[2]) + ", " + std::to_string(Count[3]));
+}
+
+namespace
+{
+	/** One straight road of the given class, Length metres along +x through the origin, 7.2 m wide, at SpeedKmh. */
+	RoadGraph OneStraightRoad(int Cls, double Length, double SpeedKmh = 50.0)
+	{
+		RoadGraph G;
+		G.Version = 1;
+		G.Region = "straight";
+		G.Run = "t";
+		G.DriveSide = "left";
+		GraphRoad R = StraightRoad(Vec2(-0.5 * Length, 0.0), 0.0, Length, 3.0);
+		SetDefaults(R, 1, "NH", Cls, SpeedKmh);
+		SetCrossSection(R, 3.6, 1.0, 1.0);
+		G.Roads = { R };
+		AddComponentOfAllRoads(G, true);
+		return G;
+	}
+
+	/** The vehicles within Radius of a point, and how many of them lie at x below it (behind) and above it (ahead). */
+	void CountAround(const TrafficWorld& W, const Vec2& At, double Radius, int& OutBehind, int& OutAhead, double& OutNearest)
+	{
+		OutBehind = OutAhead = 0;
+		OutNearest = Unlimited;
+		for (int I = 0; I < W.VehicleCount(); ++I)
+		{
+			const Vec2 P = W.PoseOf(W.VehicleAt(I)).Position.XY();
+			const double D = (P - At).Length();
+			if (D > Radius) continue;
+			OutNearest = std::min(OutNearest, D);
+			if (P.X < At.X) ++OutBehind; else ++OutAhead;
+		}
+	}
+}
+
+HTS_TEST(Spawn_TheDensityTableIsAHillHighway)
+{
+	// D74: the producer drove the hero start and saw "no traffic, very little traffic"; a hill NH must show one vehicle every 100-200 m in each
+	// direction within sight: 10-20 a kilometre both ways, 15 at scale 1. The classes below keep their order and their distance from the NH.
+	const SpawnParams P;
+	HTS_CHECK_NEAR(P.VehiclesPerKm[0], 15.0, 1e-9);
+	HTS_CHECK_NEAR(P.VehiclesPerKm[1], 9.0, 1e-9);
+	HTS_CHECK_NEAR(P.VehiclesPerKm[2], 5.0, 1e-9);
+	HTS_CHECK_NEAR(P.VehiclesPerKm[3], 2.5, 1e-9);
+	HTS_CHECK_NEAR(P.VehiclesPerKm[4], 1.0, 1e-9);
+	HTS_CHECK_NEAR(P.VehiclesPerKm[5], 0.1, 1e-9);
+	// on 10 km of NH with the observer in the middle, the far tier (4 km each way) asks for about 8 km x 15 = 120 vehicles, well under the 200 cap
+	Scene S(OneStraightRoad(0, 10000.0), Params(QualityLevel::High), { Watcher(0.0, 0.0) });
+	S.P.Prefill(S.R.W, S.Obs);
+	const SpawnStats& St = S.P.Stats();
+	const int Target = St.TierTarget[0] + St.TierTarget[1] + St.TierTarget[2];
+	HTS_CHECK_MSG(Target >= 105 && Target <= 135, "the density asks for " + std::to_string(Target) + " on 8 km of NH");
+	// the near tier (250 m each way, 0.5 km of road) holds about 7 or 8 of them: one every 130 m a way
+	HTS_CHECK_MSG(St.TierTarget[0] >= 6 && St.TierTarget[0] <= 10, "near tier target " + std::to_string(St.TierTarget[0]));
+	HTS_CHECK_MSG(S.R.W.VehicleCount() >= static_cast<int>(0.7 * Target), "prefilled " + std::to_string(S.R.W.VehicleCount()) + " of " + std::to_string(Target));
+}
+
+HTS_TEST(Spawn_TheMixOfTheRoadIsTheProducers)
+{
+	// D74, the producer's mix for the hill highway by day: cars 45 %, two-wheelers 20 %, goods vehicles of every size 20 %, buses 10 %, the rest
+	// (auto-rickshaws, the roller) 5 %. The night mix keeps its own character (trucks up, cars down) and is not pinned here.
+	const std::vector<VehicleType> Types = DefaultVehicleTypes();
+	Rng R(HtsTest::G.Seed + 74);
+	const int N = 40000;
+	int Cars = 0, Bikes = 0, Goods = 0, Buses = 0, Others = 0;
+	for (int I = 0; I < N; ++I)
+	{
+		const VehicleType* T = PickVehicle(Types, R, false, false);
+		HTS_REQUIRE(T != nullptr);
+		switch (T->Category)
+		{
+		case VehicleCategory::Hatchback: case VehicleCategory::Suv: case VehicleCategory::Mpv: ++Cars; break;
+		case VehicleCategory::Motorbike: case VehicleCategory::Scooter: ++Bikes; break;
+		case VehicleCategory::Truck: case VehicleCategory::Tanker: case VehicleCategory::MiniTruck: case VehicleCategory::Pickup: case VehicleCategory::Van: ++Goods; break;
+		case VehicleCategory::Bus: ++Buses; break;
+		default: ++Others; break;
+		}
+	}
+	const auto Pct = [N](int C) { return 100.0 * C / N; };
+	HTS_CHECK_MSG(std::fabs(Pct(Cars) - 45.0) < 2.0, "cars " + Show(Pct(Cars)) + " %");
+	HTS_CHECK_MSG(std::fabs(Pct(Bikes) - 20.0) < 2.0, "two-wheelers " + Show(Pct(Bikes)) + " %");
+	HTS_CHECK_MSG(std::fabs(Pct(Goods) - 20.0) < 2.0, "goods " + Show(Pct(Goods)) + " %");
+	HTS_CHECK_MSG(std::fabs(Pct(Buses) - 10.0) < 1.5, "buses " + Show(Pct(Buses)) + " %");
+	HTS_CHECK_MSG(std::fabs(Pct(Others) - 5.0) < 1.5, "others " + Show(Pct(Others)) + " %");
+}
+
+HTS_TEST(Spawn_TownsCarryMoreTraffic)
+{
+	// D74: "rush near towns": a town is a hotspot, the road samples within its radius carry the factor. A 10 km NH with a 1.6 x town of 700 m at
+	// x = +3000: the prefill puts about 1.6 times as many vehicles in that stretch as in the mirror stretch at x = -3000.
+	SpawnParams P = Params(QualityLevel::High);
+	P.Hotspots.push_back(SpawnHotspot{ Vec2(3000.0, 0.0), 700.0, 1.6 });
+	int InTown = 0, Mirror = 0;
+	for (uint64_t Seed = 1; Seed <= 6; ++Seed)
+	{
+		P.Seed = Seed;
+		Scene S(OneStraightRoad(0, 10000.0), P, { Watcher(0.0, 0.0) });
+		S.P.Prefill(S.R.W, S.Obs);
+		for (int I = 0; I < S.R.W.VehicleCount(); ++I)
+		{
+			const double X = S.R.W.PoseOf(S.R.W.VehicleAt(I)).Position.X;
+			if (std::fabs(X - 3000.0) <= 700.0) ++InTown;
+			if (std::fabs(X + 3000.0) <= 700.0) ++Mirror;
+		}
+	}
+	HTS_CHECK_MSG(Mirror > 30, "mirror stretch " + std::to_string(Mirror));
+	const double Ratio = static_cast<double>(InTown) / std::max(1, Mirror);
+	HTS_CHECK_MSG(Ratio > 1.35 && Ratio < 1.9, "town stretch " + std::to_string(InTown) + " against " + std::to_string(Mirror) + ": " + Show(Ratio) + " x");
+	// the places file: a city, a town, a suburb count; a village, a peak and a hamlet do not
+	const char* Places = "{\n\"places\": [\n{\n\"id\": \"1\",\n\"name\": \"Haldwani\",\n\"type\": \"city\",\n\"importance\": 1,\n\"lat\": 29.2,\n\"lon\": 79.5,\n\"alt_m\": null,\n\"population\": 275000,\n\"x\": 1157.0,\n\"y\": 4280.5,\n\"z\": 43.9,\n\"hq\": false\n},\n"
+		"{\n\"id\": \"2\",\n\"name\": \"Bhowali\",\n\"type\": \"town\",\n\"importance\": 2,\n\"x\": -10.5,\n\"y\": 20,\n\"z\": 0\n},\n"
+		"{\n\"id\": \"3\",\n\"name\": \"Gulavthi\",\n\"type\": \"village\",\n\"importance\": 3,\n\"x\": -7656.4,\n\"y\": 7921.7,\n\"z\": 20.7\n},\n"
+		"{\n\"id\": \"4\",\n\"name\": \"Kathgodam\",\n\"type\": \"suburb\",\n\"importance\": 3,\n\"x\": 1.5e3,\n\"y\": 4.0e3,\n\"z\": 50\n},\n"
+		"{\n\"id\": \"5\",\n\"name\": \"Naina\",\n\"type\": \"peak\",\n\"x\": 1,\n\"y\": 2,\n\"z\": 2600\n}\n]\n}\n";
+	std::vector<SpawnHotspot> H;
+	HTS_CHECK_EQ(LoadTownHotspots(Places, H), 3);
+	HTS_REQUIRE(H.size() == 3);
+	HTS_CHECK_NEAR(H[0].Position.X, 1157.0, 1e-6);
+	HTS_CHECK_NEAR(H[0].Position.Y, 4280.5, 1e-6);
+	HTS_CHECK_NEAR(H[0].Radius, 1500.0, 1e-9);
+	HTS_CHECK_NEAR(H[0].Factor, 2.0, 1e-9);
+	HTS_CHECK_NEAR(H[1].Position.X, -10.5, 1e-6);
+	HTS_CHECK_NEAR(H[1].Radius, 700.0, 1e-9);
+	HTS_CHECK_NEAR(H[1].Factor, 1.6, 1e-9);
+	HTS_CHECK_NEAR(H[2].Position.X, 1500.0, 1e-6);
+	HTS_CHECK_NEAR(H[2].Position.Y, 4000.0, 1e-6);
+	HTS_CHECK_NEAR(H[2].Factor, 1.4, 1e-9);
+	// break tests: an empty text, a truncated object, no x: nothing added, nothing crashes
+	std::vector<SpawnHotspot> None;
+	HTS_CHECK_EQ(LoadTownHotspots("", None), 0);
+	HTS_CHECK_EQ(LoadTownHotspots("{\"places\": [{\"type\": \"city\", \"x\": 1", None), 0);
+	HTS_CHECK_EQ(LoadTownHotspots("{\"places\": [{\"type\": \"city\", \"name\": \"no place\"}]}", None), 0);
+	HTS_CHECK(None.empty());
+}
+
+HTS_TEST(Spawn_AWelcomeSetStandsAroundTheStart)
+{
+	// D74: the first 60 s of a drive must show traffic. The game's own first fill keeps 150 m and the forward half within 300 m empty (nothing may
+	// pop in the player's face), so the welcome set is put in on purpose before the first frame: 3-5 vehicles within 300 m on the player's own
+	// road, ahead and behind, none nearer than 60 m to him or to each other.
+	Scene S(OneStraightRoad(0, 10000.0), Params(QualityLevel::High), { Watcher(1000.0, 0.0) });
+	const int Put = S.P.Welcome(S.R.W, S.Obs[0], 0, 4, 300.0, 60.0);
+	HTS_CHECK_MSG(Put >= 3 && Put <= 5, "put " + std::to_string(Put));
+	int Behind = 0, Ahead = 0;
+	double Nearest = 0.0;
+	CountAround(S.R.W, Vec2(1000.0, 0.0), 300.0, Behind, Ahead, Nearest);
+	HTS_CHECK_MSG(Behind + Ahead == Put, "within 300 m: " + std::to_string(Behind + Ahead));
+	HTS_CHECK_MSG(Behind >= 1 && Ahead >= 1, "behind " + std::to_string(Behind) + ", ahead " + std::to_string(Ahead));
+	HTS_CHECK_MSG(Nearest >= 60.0, "nearest " + Show(Nearest) + " m");
+	double MinGap = Unlimited;
+	for (int I = 0; I < S.R.W.VehicleCount(); ++I)
+		for (int J = I + 1; J < S.R.W.VehicleCount(); ++J)
+			MinGap = std::min(MinGap, (S.R.W.PoseOf(S.R.W.VehicleAt(I)).Position.XY() - S.R.W.PoseOf(S.R.W.VehicleAt(J)).Position.XY()).Length());
+	HTS_CHECK_MSG(MinGap >= 60.0, "two of them " + Show(MinGap) + " m apart");
+	// and they drive on without touching anything
+	S.Go(20.0);
+	HTS_CHECK_EQ(S.R.W.Stats().Contacts, 0);
+	// break tests: a radius too small for the gap puts nothing and does not spin; a road that is not the observer's still gives a set
+	Scene Tight(OneStraightRoad(0, 10000.0), Params(QualityLevel::High), { Watcher(1000.0, 0.0) });
+	HTS_CHECK_EQ(Tight.P.Welcome(Tight.R.W, Tight.Obs[0], 0, 4, 30.0, 60.0), 0);
+	Scene Any(LongCross(6000.0), Params(QualityLevel::High), { Watcher(1000.0, 0.0) });
+	const int Elsewhere = Any.P.Welcome(Any.R.W, Any.Obs[0], -1, 4, 300.0, 60.0);
+	HTS_CHECK_MSG(Elsewhere >= 3, "with no road named: " + std::to_string(Elsewhere));
 }
 
 HTS_TEST(Spawn_AFastObserverIsNeverSpawnedOnTopOfOrIntoABody)

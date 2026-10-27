@@ -73,31 +73,33 @@ namespace Hts
 		// Mass, W/kg and top speed from Docs/Research/TRAFFIC_VEHICLE_REFERENCE.md (2026-10-27): the real vehicle each mesh comes from, as it
 		// drives (kerb plus people or part of the load); the top speed is MoRTH S.O. 1522(E) for the class on other roads (cars 70, buses and
 		// goods 60, three-wheelers 50, two-wheelers 60) where the vehicle could go faster. Tests/Test_Driver.cpp names the source of every row.
+		// The day weights are the producer's mix for the hill highway (D74, 2026-10-27, a design value): cars 45 %, two-wheelers 20 %, goods
+		// vehicles of every size 20 %, buses 10 %, the rest 5 %; they sum to 100. The night weights keep the night's own character (trucks up).
 		static const Row Rows[] = {
-			{ "Hatchback", VehicleCategory::Hatchback, 3.8, 1.7, 1.5, 70, 2.4, 2.6, 7.5, 55, 900, 2.8, false, false, 3.0, 1.0 },
-			{ "Sedan", VehicleCategory::Hatchback, 4.5, 1.8, 1.45, 70, 2.4, 2.6, 7.5, 60, 1200, 2.8, false, false, 1.0, 0.4 },
-			{ "Tourist car", VehicleCategory::Hatchback, 4.6, 1.85, 1.5, 70, 2.8, 2.6, 7.5, 80, 1400, 3.0, false, false, 0.5, 0.1 },
-			{ "SUV", VehicleCategory::Suv, 4.6, 1.85, 1.75, 70, 2.2, 2.6, 7.5, 55, 1600, 2.6, false, false, 1.0, 0.4 },
-			{ "Hill taxi", VehicleCategory::Suv, 4.4, 1.8, 1.8, 70, 2.1, 2.6, 7.5, 45, 1800, 2.6, false, false, 1.5, 0.6 },
-			{ "Pickup", VehicleCategory::Pickup, 5.2, 1.9, 1.8, 60, 1.8, 2.6, 7.5, 28, 2600, 2.3, false, false, 0.7, 0.4 },
-			{ "Van", VehicleCategory::MiniTruck, 4.6, 1.8, 1.8, 60, 1.6, 2.6, 7.5, 40, 1200, 2.2, false, false, 0.5, 0.3 },
-			{ "Shared van", VehicleCategory::MiniTruck, 5.0, 1.9, 2.1, 60, 1.6, 2.6, 7.5, 25, 3500, 2.2, false, false, 0.4, 0.2 },
-			{ "Mini truck", VehicleCategory::MiniTruck, 5.8, 2.0, 2.0, 55, 1.0, 2.6, 7.5, 9, 1670, 2.2, false, false, 1.0, 0.8 },
-			{ "Medium truck", VehicleCategory::Truck, 7.2, 2.4, 2.7, 50, 0.8, 2.0, 5.5, 10, 10000, 1.5, true, false, 1.5, 2.5 },
-			{ "Goods truck", VehicleCategory::Truck, 8.0, 2.5, 3.6, 50, 0.8, 2.0, 5.5, 10, 11000, 1.5, true, false, 1.0, 2.0 },
-			{ "Army truck", VehicleCategory::Truck, 6.6, 2.4, 2.7, 45, 0.8, 2.0, 5.5, 10, 10500, 1.5, true, false, 0.3, 0.15 },
-			{ "Lorry", VehicleCategory::Truck, 7.6, 2.5, 3.2, 55, 0.9, 2.0, 5.5, 9, 9000, 1.6, true, false, 0.6, 0.8 },
-			{ "Hill bus", VehicleCategory::Bus, 11.0, 2.5, 3.0, 60, 0.9, 2.0, 5.5, 8.5, 13000, 1.6, true, false, 1.0, 0.25 },
-			{ "Old bus", VehicleCategory::Bus, 10.5, 2.5, 3.1, 50, 0.8, 2.0, 5.5, 9, 11000, 1.5, true, false, 0.5, 0.1 },
-			{ "Fuel tanker", VehicleCategory::Tanker, 8.5, 2.5, 3.2, 45, 0.7, 2.0, 5.5, 5.3, 25000, 1.4, true, false, 0.3, 0.5 },
+			{ "Hatchback", VehicleCategory::Hatchback, 3.8, 1.7, 1.5, 70, 2.4, 2.6, 7.5, 55, 900, 2.8, false, false, 18.0, 1.0 },
+			{ "Sedan", VehicleCategory::Hatchback, 4.5, 1.8, 1.45, 70, 2.4, 2.6, 7.5, 60, 1200, 2.8, false, false, 7.0, 0.4 },
+			{ "Tourist car", VehicleCategory::Hatchback, 4.6, 1.85, 1.5, 70, 2.8, 2.6, 7.5, 80, 1400, 3.0, false, false, 4.0, 0.1 },
+			{ "SUV", VehicleCategory::Suv, 4.6, 1.85, 1.75, 70, 2.2, 2.6, 7.5, 55, 1600, 2.6, false, false, 6.0, 0.4 },
+			{ "Hill taxi", VehicleCategory::Suv, 4.4, 1.8, 1.8, 70, 2.1, 2.6, 7.5, 45, 1800, 2.6, false, false, 7.0, 0.6 },
+			{ "Pickup", VehicleCategory::Pickup, 5.2, 1.9, 1.8, 60, 1.8, 2.6, 7.5, 28, 2600, 2.3, false, false, 3.0, 0.4 },
+			{ "Van", VehicleCategory::MiniTruck, 4.6, 1.8, 1.8, 60, 1.6, 2.6, 7.5, 40, 1200, 2.2, false, false, 2.5, 0.3 },
+			{ "Shared van", VehicleCategory::MiniTruck, 5.0, 1.9, 2.1, 60, 1.6, 2.6, 7.5, 25, 3500, 2.2, false, false, 2.0, 0.2 },
+			{ "Mini truck", VehicleCategory::MiniTruck, 5.8, 2.0, 2.0, 55, 1.0, 2.6, 7.5, 9, 1670, 2.2, false, false, 3.5, 0.8 },
+			{ "Medium truck", VehicleCategory::Truck, 7.2, 2.4, 2.7, 50, 0.8, 2.0, 5.5, 10, 10000, 1.5, true, false, 3.0, 2.5 },
+			{ "Goods truck", VehicleCategory::Truck, 8.0, 2.5, 3.6, 50, 0.8, 2.0, 5.5, 10, 11000, 1.5, true, false, 2.0, 2.0 },
+			{ "Army truck", VehicleCategory::Truck, 6.6, 2.4, 2.7, 45, 0.8, 2.0, 5.5, 10, 10500, 1.5, true, false, 0.5, 0.15 },
+			{ "Lorry", VehicleCategory::Truck, 7.6, 2.5, 3.2, 55, 0.9, 2.0, 5.5, 9, 9000, 1.6, true, false, 1.0, 0.8 },
+			{ "Hill bus", VehicleCategory::Bus, 11.0, 2.5, 3.0, 60, 0.9, 2.0, 5.5, 8.5, 13000, 1.6, true, false, 7.5, 0.25 },
+			{ "Old bus", VehicleCategory::Bus, 10.5, 2.5, 3.1, 50, 0.8, 2.0, 5.5, 9, 11000, 1.5, true, false, 2.5, 0.1 },
+			{ "Fuel tanker", VehicleCategory::Tanker, 8.5, 2.5, 3.2, 45, 0.7, 2.0, 5.5, 5.3, 25000, 1.4, true, false, 0.5, 0.5 },
 			// the one motorbike mesh is a Hayabusa; a commuter bike (190 kg, 32 W/kg) gets its own row when it has a mesh, not before (two rows of one category share the mesh)
-			{ "Motorbike", VehicleCategory::Motorbike, 2.0, 0.8, 1.2, 60, 3.0, 2.6, 7.5, 420, 340, 3.0, false, true, 2.0, 0.6 },
-			{ "Scooter", VehicleCategory::Scooter, 1.8, 0.7, 1.4, 55, 2.5, 2.6, 7.5, 32, 180, 2.8, false, true, 1.0, 0.2 },
-			{ "Road roller", VehicleCategory::Tractor, 4.5, 2.3, 3.0, 12, 0.6, 2.0, 5.5, 10, 9600, 1.2, true, false, 0.1, 0.0 },
+			{ "Motorbike", VehicleCategory::Motorbike, 2.0, 0.8, 1.2, 60, 3.0, 2.6, 7.5, 420, 340, 3.0, false, true, 13.0, 0.6 },
+			{ "Scooter", VehicleCategory::Scooter, 1.8, 0.7, 1.4, 55, 2.5, 2.6, 7.5, 32, 180, 2.8, false, true, 7.0, 0.2 },
+			{ "Road roller", VehicleCategory::Tractor, 4.5, 2.3, 3.0, 12, 0.6, 2.0, 5.5, 10, 9600, 1.2, true, false, 0.2, 0.0 },
 			// added for the producer's rigged Indian traffic (2026-10-24): auto-rickshaw, people carrier, panel van
-			{ "Auto-rickshaw", VehicleCategory::ThreeWheeler, 2.6, 1.4, 1.7, 50, 1.2, 2.4, 6.5, 11, 700, 2.2, false, false, 2.5, 1.0 },
-			{ "People carrier", VehicleCategory::Mpv, 4.8, 1.85, 1.7, 70, 2.0, 2.6, 7.5, 50, 1900, 2.5, false, false, 0.8, 0.3 },
-			{ "Panel van", VehicleCategory::Van, 5.0, 1.9, 2.0, 60, 1.6, 2.6, 7.5, 34, 2800, 2.2, false, false, 1.2, 0.5 },
+			{ "Auto-rickshaw", VehicleCategory::ThreeWheeler, 2.6, 1.4, 1.7, 50, 1.2, 2.4, 6.5, 11, 700, 2.2, false, false, 4.8, 1.0 },
+			{ "People carrier", VehicleCategory::Mpv, 4.8, 1.85, 1.7, 70, 2.0, 2.6, 7.5, 50, 1900, 2.5, false, false, 3.0, 0.3 },
+			{ "Panel van", VehicleCategory::Van, 5.0, 1.9, 2.0, 60, 1.6, 2.6, 7.5, 34, 2800, 2.2, false, false, 2.0, 0.5 },
 		};
 		std::vector<VehicleType> Out;
 		for (const Row& R : Rows)
