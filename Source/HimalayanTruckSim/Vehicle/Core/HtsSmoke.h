@@ -161,6 +161,7 @@ namespace HtsSmoke
 		double EngineTorqueNm = 0.0;         // traffic vehicles have no spec: a torque class for the exhaust flow (0 = take the player truck's)
 		double PowerKw = 0.0;                // for TrafficPedal
 		double MassKg = 0.0;
+		bool bDrawPipe = false;              // the model has no visible exhaust there: the smoke component draws a plain stack (a smoke from nowhere looks like a smoke from the air)
 	};
 
 	/** The smoke data of the catalogue vehicle with this id (Data/Vehicles/catalogue.json "id": heavy_yak, traffic_bus_hill_a, ...); an unknown id gets the default of a rear-low class-2 diesel. */
@@ -174,6 +175,8 @@ namespace HtsSmoke
 	void PipeDirection(Layout L, double Out[3]);
 	/** The share of a vehicle's speed that the air beside and behind the body carries along (its wake), 0..0.5: 0 standing, 0.45 from 4 m/s on (bluff-body wake: 0.3-0.5 of the speed). The Niagara system pulls the puffs towards Wind + WakeCarry x velocity, so a moving truck streams its smoke back instead of leaving it hanging beside the rear wheels. The sign of the speed does not matter; NaN gives 0. */
 	double WakeCarry(double SpeedMs);
-	/** The size multiplier of a puff of the Niagara system (its sprite is 2.4 m x R(s) x this, R ending at 1.05 m) from the pipe's diameter (m) and the exhaust mass flow (kg/s): about 0.5 for the Yak's 100 mm pipe at full flow, a plume 1.25 m wide at its end. Always finite and positive. */
+	/** The size multiplier of a puff of the Niagara system (its sprite is 2.4 m x R(s) x this, R ending at 1.05 m) from the pipe's diameter (m) and the exhaust mass flow (kg/s): about 0.8 for a 100 mm pipe at full flow, a plume 2 m wide at its end. Always finite and positive. */
 	double PuffScale(double PipeDiameterM, double ExhaustKgS);
+	/** The optical depth (dimensionless) a puff is given at birth for the soot opacity k (m^-1) of the gas and the pipe diameter (m): the physical k x d is far too faint for an eye (QA 2026-10-28: dots in the air), so it is art-directed as 1.6 x (k d)^0.74, capped at 3 (idle 0.04, a full-load climb 0.45, a launch 1.6). */
+	double VisibleTau0(double KTotal, double PipeDiameterM);
 }

@@ -262,7 +262,7 @@ namespace HtsSmoke
 		if (bEmitState) { if (O.Opacity0 < 0.018) bEmitState = false; }
 		else if (O.Opacity0 > 0.03) bEmitState = true;
 		O.bEmitting = bEmitState;
-		O.SpawnRate = O.bEmitting ? Cl(10.0 + 2.5 * Speed, 10.0, 70.0) : 0.0;
+		O.SpawnRate = O.bEmitting ? Cl(40.0 + 4.0 * Speed, 40.0, 110.0) : 0.0;     // QA 2026-10-28: 10 + 2.5 v left detached dots; 40 puffs a second at least lay a continuous plume
 		O.ExitSpeedMs = ExitSpeed;
 		O.ExitTempC = TeC;
 		O.BuoyancyAccel = Cl(G * (TeC - Ta) / (TeC + 273.15), 0.0, 10.0);
@@ -310,7 +310,8 @@ namespace HtsSmoke
 		struct Entry { const char* Id; VehicleSmoke V; };
 
 		constexpr VehicleSmoke Side(int Cls, double X, double Y, double Z, double D) { return VehicleSmoke{ Cls, Layout::SideBack, true, X, Y, Z, D, 0.0, 0.0, 0.0 }; }
-		constexpr VehicleSmoke Stk(int Cls, double X, double Y, double Z, double D) { return VehicleSmoke{ Cls, Layout::Stack, true, X, Y, Z, D, 0.0, 0.0, 0.0 }; }
+		constexpr VehicleSmoke Stk(int Cls, double X, double Y, double Z, double D) { return VehicleSmoke{ Cls, Layout::Stack, true, X, Y, Z, D, 0.0, 0.0, 0.0, false }; }
+		constexpr VehicleSmoke StkDrawn(int Cls, double X, double Y, double Z, double D) { return VehicleSmoke{ Cls, Layout::Stack, true, X, Y, Z, D, 0.0, 0.0, 0.0, true }; }
 		constexpr VehicleSmoke Rear(int Cls, double D, double Nm, double Kw, double Kg) { return VehicleSmoke{ Cls, Layout::RearLow, false, 0.0, 0.0, 0.0, D, Nm, Kw, Kg }; }
 		constexpr VehicleSmoke Clean() { return VehicleSmoke{ 0, Layout::None, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }; }
 
@@ -318,7 +319,7 @@ namespace HtsSmoke
 		// Classes (Research/EXHAUST_SMOKE_REFERENCE.md section 6): 0 BS-VI with a filter, 1 BS-IV, 2 BS-III serviced, 3 old, 4 smoker. The 2026 fleet of Kumaon: new trucks and cars are 0-1, most lorries 2, the old hill buses and
 		// army / open lorries 3. Petrol cars and the bike: nothing to draw (Layout::None). The traffic engines are described by a torque, power and mass class only for the smoke core's flow and pedal estimate.
 		const Entry Table[] = {
-			{ "heavy_tahr",       Side(2, 1.6, 1.1, 0.9, 0.10) },          // the Yak flatbed's pipe (D-TRUCK1)
+			{ "heavy_tahr",       StkDrawn(2, 1.75, 1.12, 3.6, 0.10) },     // a modern 6x4: a drawn vertical stack behind the cab, above the tarp (QA 2026-10-28: the low side pipe under the bed hid the first metres of the plume)
 			{ "heavy_yak",        Side(2, 1.6, 1.1, 0.9, 0.10) },
 			{ "heavy_yak_dump",   Side(2, 1.6, 1.1, 0.9, 0.10) },
 			{ "heavy_yak_tanker", Side(2, 1.6, 1.1, 0.9, 0.10) },
@@ -407,10 +408,16 @@ namespace HtsSmoke
 		return 0.45 * Cl01(std::fabs(Fin(SpeedMs, 0.0)) / 4.0);        // shortcut: one number for the whole body length, upgrade when the stack of a lorry (behind the cab, in the free stream) needs its own
 	}
 
+	double VisibleTau0(double KTotal, double PipeDiameterM)
+	{
+		const double Phys = Cl(Fin(KTotal, 0.0), 0.0, 1000.0) * Cl(Fin(PipeDiameterM, 0.1), 0.0, 0.3);
+		return std::min(3.0, 1.6 * std::pow(Phys, 0.74));
+	}
+
 	double PuffScale(double PipeDiameterM, double ExhaustKgS)
 	{
 		const double D = Cl(Fin(PipeDiameterM, 0.127), 0.02, 0.3);
 		const double Flow = Cl01(Fin(ExhaustKgS, 0.0) / 0.35);
-		return (D / 0.127) * 0.55 * Lerp(0.8, 1.15, Flow);             // 0.55: QA 2026-10-27, the first value (1.4) gave a plume 3 m wide at 22 km/h
+		return (D / 0.127) * 0.9 * Lerp(0.8, 1.15, Flow);              // 0.9: the head 2026-10-28, 1.5-2.5 m after 2-3 s (1.4 gave 3.2 m at 22 km/h, 0.55 left dots)
 	}
 }

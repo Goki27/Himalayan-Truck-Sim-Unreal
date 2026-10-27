@@ -12,6 +12,7 @@
 
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UStaticMeshComponent;
 
 /** Numbers between the smoke core and the Niagara system NS_HTS_ExhaustSmoke (Docs/EXHAUST_SMOKE.md "calibration"). The speeds go to Niagara as they are (the system's drag is the jet's own: 1.1 + 18 exp(-age / 0.15) per second);
  *  the visibility gain of the opacity (the line of sight crosses many puffs, so the optical depth of one puff is multiplied) lives in the material M_HTS_ExhaustSmoke (the Constant 96 that multiplies the dynamic parameter: change it in the editor), TauGain stays 1. */
@@ -78,6 +79,14 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> Fx;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> StackMesh;     // the plain stack the model lacks (VehicleSmoke::bDrawPipe)
+
+	// the look's numbers; the drive arguments' "smoke_tune": {"puff", "tau", "exit", "rate", "stack": [x, y, z]} changes them in a debug build for the film iterations
+	float TunePuff = 1.f, TuneTau = 1.f, TuneRate = 1.f;
+	float TuneExitMs = 25.f;                       // the gas leaves the pipe at up to 100 m/s; the plume's first metre is what the eye sees, so the visual jet is capped (the drag stops it within 2-4 m)
+	FVector TuneStackM = FVector::ZeroVector;      // != 0: the pipe position (vehicle space, m) instead of the table's
 
 #if !UE_BUILD_SHIPPING
 	bool bHold = false;

@@ -444,9 +444,9 @@ HTS_TEST(Smoke_Spawn_Rate_Is_Zero_When_Invisible_And_Grows_With_The_Speed_Of_The
 	Drive Slow, Fast;
 	Slow.Hold(8.0, 1500.0, 1.0, 1.0, false, false, 2.0);
 	Fast.Hold(8.0, 1500.0, 1.0, 1.0, false, false, 20.0);
-	HTS_CHECK(Slow.O().SpawnRate > 5.0);
+	HTS_CHECK(Slow.O().SpawnRate >= 40.0);                  // QA 2026-10-28: 25 puffs a second left detached dots in the air; a continuous plume needs 40 and more
 	HTS_CHECK(Fast.O().SpawnRate > Slow.O().SpawnRate);          // a moving truck lays its trail with more puffs per second so that there are no gaps
-	HTS_CHECK(Fast.O().SpawnRate <= 80.0);
+	HTS_CHECK(Fast.O().SpawnRate >= 80.0 && Fast.O().SpawnRate <= 120.0);
 }
 
 // ======================================================================= the engine's temperature
@@ -740,10 +740,10 @@ HTS_TEST(SmokeFx_Puff_Of_The_Yak_Does_Not_Fill_A_Lane)
 {
 	// the sprite is 240 cm x R(s) x scale across and R(s) ends at 1.05 m (Niagara system): the plume of a 100 mm pipe at full flow is about a metre and a half wide, not three
 	const double Scale = PuffScale(0.10, 0.35);
-	HTS_CHECK(Scale >= 0.35 && Scale <= 0.7);
+	HTS_CHECK(Scale >= 0.6 && Scale <= 1.0);
 	const double EndWidthM = 2.4 * 1.05 * Scale;
-	HTS_CHECK(EndWidthM <= 1.8);
-	HTS_CHECK(EndWidthM >= 0.8);                                      // and not a pencil line either
+	HTS_CHECK(EndWidthM <= 2.6);                                  // producer 2026-10-28: 1.5-2.5 m after 2-3 s; the first value (3.2 m) filled a lane, 1.25 m left dots
+	HTS_CHECK(EndWidthM >= 1.5);                                      // and not a pencil line either
 }
 
 HTS_TEST(SmokeFx_Puff_Scale_Follows_The_Pipe_And_The_Flow_And_Breaks_Safely)
@@ -757,4 +757,26 @@ HTS_TEST(SmokeFx_Puff_Scale_Follows_The_Pipe_And_The_Flow_And_Breaks_Safely)
 			const double S = PuffScale(D, F);
 			HTS_CHECK(std::isfinite(S) && S > 0.0 && S < 3.0);
 		}
+}
+
+// ---- art direction (producer 2026-10-28: "very bad ... it looked like it was coming from the air"): the physical optical depth of a puff is far below what an eye needs; the visible one is a power law of it
+
+HTS_TEST(SmokeFx_Visible_Tau_Is_Readable_For_A_Climb_And_Dense_For_A_Launch_And_Faint_At_Idle)
+{
+	const double D = 0.10;
+	HTS_CHECK(VisibleTau0(0.10, D) >= 0.02 && VisibleTau0(0.10, D) <= 0.08);         // warm idle: a faint haze at most
+	HTS_CHECK(VisibleTau0(1.83, D) >= 0.35 && VisibleTau0(1.83, D) <= 0.6);          // the full-load climb (k 1.83): a clearly visible grey-brown plume
+	HTS_CHECK(VisibleTau0(10.0, D) >= 1.3 && VisibleTau0(10.0, D) <= 2.0);           // the turbo-lag launch: black and dense
+	double Prev = 0.0;
+	for (double K = 0.0; K <= 40.0; K += 0.25) { const double T = VisibleTau0(K, D); HTS_CHECK(T >= Prev - 1e-12); Prev = T; }       // never falls as the smoke gets thicker
+	HTS_CHECK(VisibleTau0(40.0, D) <= 3.0);
+}
+
+HTS_TEST(SmokeFx_Visible_Tau_Breaks_On_Foreign_Numbers)
+{
+	for (double K : { Nan, Inf, -Inf, -5.0, 1e300 }) for (double D : { Nan, Inf, -1.0, 0.0, 1e9 })
+	{
+		const double T = VisibleTau0(K, D);
+		HTS_CHECK(std::isfinite(T) && T >= 0.0 && T <= 3.0);
+	}
 }

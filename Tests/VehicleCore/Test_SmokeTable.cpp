@@ -80,7 +80,7 @@ HTS_TEST(SmokeTable_Classes_Layouts_And_Pipes_Are_Valid_And_On_The_Vehicle)
 		PipePosition(S, V.L, V.W, V.H, P);
 		HTS_CHECK_MSG(std::fabs(P[0]) <= V.L, V.Id + ": the pipe is within the length");
 		HTS_CHECK_MSG(P[1] > 0.0 && P[1] <= 0.5 * V.W + 0.3, V.Id + ": the pipe is on the right side, within the width");
-		HTS_CHECK_MSG(P[2] >= 0.2 && P[2] <= V.H, V.Id + ": the pipe is within the height");
+		HTS_CHECK_MSG(P[2] >= 0.2 && P[2] <= V.H + (S.bDrawPipe ? 0.8 : 0.0), V.Id + ": the pipe is within the height (a drawn stack stands up to 0.8 m above the body)");
 		if (S.Where == Layout::Stack) HTS_CHECK_MSG(P[2] >= 2.5, V.Id + ": a stack is high");
 		else HTS_CHECK_MSG(P[2] <= 1.2, V.Id + ": a side or rear pipe is low");
 		if (V.Role == "TrafficBus" || V.Role == "TrafficTruck" || V.Role == "PlayerTruck" || V.Role == "Tractor") HTS_CHECK_MSG(S.DiameterM >= 0.05, V.Id + ": a heavy vehicle's pipe");
@@ -121,4 +121,14 @@ HTS_TEST(SmokeTable_Unknown_Id_And_Null_Get_The_Default_And_Directions_Are_Unit_
 	double P[3];
 	PipePosition(SmokeOfVehicle("nothing"), std::nan(""), -4.0, 1e9, P);                               // a nonsense size
 	for (int I = 0; I < 3; ++I) HTS_CHECK(std::isfinite(P[I]));
+}
+
+HTS_TEST(SmokeTable_The_Tahr_Has_A_Visible_Stack_Behind_The_Cab_Above_The_Tarp)
+{
+	// QA 2026-10-28: the side pipe under the bed hid the first metres of the plume, so it looked as if it came from the air; the Tahr (a modern 6x4) gets a vertical stack behind the cab, drawn
+	const VehicleSmoke T = SmokeOfVehicle("heavy_tahr");
+	HTS_CHECK(T.Where == Layout::Stack && T.bHasPos && T.bDrawPipe);
+	HTS_CHECK(T.Z >= 3.4 && T.Z <= 4.2);                                  // above the tarp (about 3.3 m), below the legal 4 m of an Indian truck... plus a hand
+	HTS_CHECK(T.Y > 0.8 && T.Y < 1.3 && T.X > 1.0 && T.X < 2.6);           // right side, behind the cab
+	HTS_CHECK(!SmokeOfVehicle("heavy_yak").bDrawPipe);                    // the Army lorry keeps its low side pipe
 }

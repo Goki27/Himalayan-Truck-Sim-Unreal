@@ -1,6 +1,9 @@
 #include "Vehicle/HtsExhaustSmoke.h"
 
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -63,6 +66,17 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 			if (Root->TryGetBoolField(TEXT("smoke_stats"), bStats)) bStatsLog = bStats;
 			Root->TryGetBoolField(TEXT("smoke_mirror"), bMirror);
 			if (bMirror) PipeLocalDir.Y = -PipeLocalDir.Y;
+			const TSharedPtr<FJsonObject>* Tune = nullptr;
+			if (Root->TryGetObjectField(TEXT("smoke_tune"), Tune) && Tune)
+			{
+				double V = 0.0;
+				if ((*Tune)->TryGetNumberField(TEXT("puff"), V)) TunePuff = static_cast<float>(V);
+				if ((*Tune)->TryGetNumberField(TEXT("tau"), V)) TuneTau = static_cast<float>(V);
+				if ((*Tune)->TryGetNumberField(TEXT("rate"), V)) TuneRate = static_cast<float>(V);
+				if ((*Tune)->TryGetNumberField(TEXT("exit"), V)) TuneExitMs = static_cast<float>(V);
+				const TArray<TSharedPtr<FJsonValue>>* St = nullptr;
+				if ((*Tune)->TryGetArrayField(TEXT("stack"), St) && St->Num() >= 3) TuneStackM = FVector((*St)[0]->AsNumber(), (*St)[1]->AsNumber(), (*St)[2]->AsNumber());
+			}
 			const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 			if (Root->TryGetArrayField(TEXT("smoke_script"), Rows))
 			{
@@ -89,6 +103,26 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 	double P[3];
 	const double Size[3] = { 9.0, 2.5, 3.0 };                // the pipe of a player truck is in the table (bHasPos); the size only serves the traffic's default
 	HtsSmoke::PipePosition(Pipe, Size[0], Size[1], Size[2], P);
+	if (!TuneStackM.IsZero()) { P[0] = TuneStackM.X; P[1] = TuneStackM.Y; P[2] = TuneStackM.Z; }
+	if (Pipe.bDrawPipe)
+	{
+		// a plain steel stack from the frame up to the outlet: the smoke must start at something (QA 2026-10-28: "it looked like it was coming from the air")
+		UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (Cyl)
+		{
+			const double BaseZ = 0.9, TopZ = P[2], Len = FMath::Max(0.3, TopZ - BaseZ), Dia = FMath::Max(0.08, Pipe.DiameterM * 1.25);
+			StackMesh = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("ExhaustStack"));
+			StackMesh->SetStaticMesh(Cyl);
+			StackMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			StackMesh->SetCastShadow(true);
+			StackMesh->SetupAttachment(AttachTo);
+			StackMesh->SetRelativeLocation(OriginInAttachCm + FVector(P[0], bMirror ? -P[1] : P[1], BaseZ + 0.5 * Len) * 100.0);
+			StackMesh->SetRelativeScale3D(FVector(Dia, Dia, Len));                     // the engine's cylinder is 1 m across and 1 m long
+			if (Base) { UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, StackMesh); M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.05f, 0.055f)); StackMesh->SetMaterial(0, M); }
+			StackMesh->RegisterComponent();
+		}
+	}
 	Fx = NewObject<UNiagaraComponent>(GetOwner(), TEXT("ExhaustSmokeFx"));
 	Fx->SetAsset(System);
 	Fx->SetAutoActivate(false);
@@ -173,14 +207,14 @@ void UHtsExhaustSmoke::PushToNiagara(float Dt)
 	const FVector Dir = Q.RotateVector(PipeLocalDir).GetSafeNormal();
 	const FVector Vel = Owner ? Owner->GetVelocity() : FVector::ZeroVector;           // cm/s
 	// the size of a puff follows the pipe and the flow (a bigger engine at full load blows a bigger puff); the air beside a moving body goes with it, so the puffs are pulled along (Wind Force of the system)
-	const float PuffScale = static_cast<float>(HtsSmoke::PuffScale(EngineSpec.PipeDiameterM, Out.ExhaustKgS));
+	const float PuffScale = static_cast<float>(HtsSmoke::PuffScale(EngineSpec.PipeDiameterM, Out.ExhaustKgS)) * TunePuff;
 	const FVector AirCmS(WindX * 100.0, WindY * 100.0, WindZ * 100.0);
 	const FVector WakeWind = AirCmS + Vel * static_cast<float>(HtsSmoke::WakeCarry(Vel.Size() / 100.0));
-	Fx->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(Out.SpawnRate));
-	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(Out.KTotal * EngineSpec.PipeDiameterM) * HtsSmokeFx::TauGain);      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
+	Fx->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(Out.SpawnRate) * TuneRate);
+	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(HtsSmoke::VisibleTau0(Out.KTotal, EngineSpec.PipeDiameterM)) * HtsSmokeFx::TauGain * TuneTau);      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
 	Fx->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(Out.Tint[0]), static_cast<float>(Out.Tint[1]), static_cast<float>(Out.Tint[2]), 1.f));
 	Fx->SetVariableVec3(FName("User.ExitDir"), Dir);
-	Fx->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(Out.ExitSpeedMs * 100.0) * HtsSmokeFx::VelocityScale);            // cm/s
+	Fx->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(FMath::Min(Out.ExitSpeedMs, static_cast<double>(TuneExitMs)) * 100.0) * HtsSmokeFx::VelocityScale);            // cm/s
 	Fx->SetVariableFloat(FName("User.Buoyancy"), static_cast<float>(Out.BuoyancyAccel * 100.0));          // cm/s2
 	Fx->SetVariableVec3(FName("User.Wind"), WakeWind);
 	Fx->SetVariableVec3(FName("User.VehicleVelocity"), Vel * HtsSmokeFx::VelocityScale);
