@@ -64,6 +64,10 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Mesher.Bends.bEnabled = !FParse::Param(*Params, TEXT("NoOpenBends"));
 	FParse::Value(*Params, TEXT("BendMaxShift="), O.Mesher.Bends.MaxShiftM);
 	O.Mesher.Grades.bEnabled = !FParse::Param(*Params, TEXT("NoRelaxGrades"));
+	O.Mesher.NetGrades.bEnabled = !FParse::Param(*Params, TEXT("NoNetGrades"));
+	if (FParse::Param(*Params, TEXT("NoNetGradeJunctionApproach"))) O.Mesher.NetGrades.bApproachAtJunctions = false;
+	FParse::Value(*Params, TEXT("NetGradeDelta="), O.Mesher.NetGrades.MaxDeltaM);
+	FParse::Value(*Params, TEXT("NetGradeApproachM="), O.Mesher.NetGrades.ApproachM);
 	FParse::Value(*Params, TEXT("GradeLimit="), O.Mesher.Grades.LimitGrade);
 	O.Mesher.JointGaps.bEnabled = !FParse::Param(*Params, TEXT("NoJointGaps"));
 	FParse::Value(*Params, TEXT("JointGapMin="), O.Mesher.JointGaps.MinGapM);

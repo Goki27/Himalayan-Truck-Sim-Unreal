@@ -6,6 +6,19 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-GRD1 Road grades: one grade solve over the whole network; 14 % stays the goal for NH / SH, the hero road Kathgodam -> Nainital is the only road held to a bar now (sustained at most 16 %, no bend under 12 m inside radius, no hole); links that cannot be driven are lengthened or closed, never left open** (studio head, 2026-10-27, on the road-look session's finding; register I131, research `Research/TOUGH_ROADS_GAME_SCALE.md`)
+- Finding: the map squeezes heights 1:10 against 1:19 in plan, so game grades are about 1.9 times the real ones (14 % in the game = 7.4 % real; IRC:52 hill roads: ruling 5 %, exceptional 7 %, from memory, not re-checked offline).
+- A network-wide height solve within 8 m of cut / fill brings the peaks down (hero route 31.6 -> 23.2 %; NH over 14 % 7.96 -> 7.67 km, SH 9.96 -> 8.46 km) but cannot reach 14 % where a road is too short for its climb.
+  - Example: NH 270744 drops 26 m in 55 m (47 %) between two nodes.
+  - Only a longer road (switchbacks) or no such link fixes that. A larger cut / fill limit (15 m) gained nothing.
+- Options: (a) block the night on 14 % everywhere; (b) the hero road first, the rest reported; (c) cap the solve at 14 % and delete what does not fit (breaks keep-all-roads).
+- Decision: **(b)**.
+  - The hero road must read at most 16 % sustained over any 30 m window (real 8-9 % NH grades are 15-17 % at this scale; the KrAZ climbs 12 % laden in first at 8 km/h, 16 % in low range).
+  - Generator links steeper than a truck can drive are lengthened with switchbacks where the map allows, or closed to vehicles (barrier or "road closed" sign, no traffic) and listed in the docs.
+  - Everything else is reported, not worked at night.
+- Check: `-Task=GradeReport -Route=Data/Regions/uttarakhand/hero_route_kathgodam_nainital.json` (exit 1 over the bar).
+- How others do it: ETS2 / ATS hand-build every road with a designer's profile (memory, no source); SnowRunner's steep tracks are a feature of the off-road maps, not of its highways.
+
 **D-AUD3 Every vehicle sounds like itself: all 34 catalogue vehicles get an engine profile; the traffic plays each model's own engine through the shared light voices, with gears, load, tyres and air brakes; synthesised, not sampled** (vehicle-audio session, 2026-10-27; research `Research/VEHICLE_AUDIO_REFERENCE.md` section 9 and `vehicle_audio_raw/D_all_vehicles.md`, built `DRIVING.md` "Vehicle audio v3", tests `Tests/VehicleCore/Test_AudAllVehicles.cpp`)
 - Producer, for the morning: "good sounds, all vehicles".
 - Options:

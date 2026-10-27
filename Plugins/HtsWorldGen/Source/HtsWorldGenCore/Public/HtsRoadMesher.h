@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "HtsCarver.h"
 #include "HtsGeoRef.h"
+#include "HtsGrades.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
 #include "HtsNetworkOps.h"
@@ -67,6 +68,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsMergeOptions Merge;                  // a node where two roads of one kind meet at a gentle angle becomes a smooth through road (no pad)
 	FHtsJointGapOptions JointGaps;           // two-arm joints whose ends lie more than 20 m apart get a road of their own (a junction surface looks like a floating slab beyond about 20 m)
 	FHtsGradeOptions Grades;                 // stretches steeper than 22 % are pressed down to 20 % inside their road (a truck cannot climb 30 %)
+	FHtsNetGradeOptions NetGrades;           // then the whole network together: NH / SH 14 %, MDR 16 %, 8 % into junctions and hairpins, every height within 8 m (studio head, 2026-10-26; -NoNetGrades)
 	FHtsBendOptions Bends;                   // bends tighter than a truck can turn are rounded (the data's corners come out of the 19:1 squeeze with two metres radius)
 	FHtsRestoreOptions Restore;              // the main roads that the data step cut out are taken back from the numbered-road skeleton (Restore.Skeleton; register row I112)
 };

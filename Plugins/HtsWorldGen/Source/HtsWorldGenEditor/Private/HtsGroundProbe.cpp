@@ -1,12 +1,19 @@
 #include "HtsWorldGenCommandlet.h"
 
 #include "HtsGeoRef.h"
+#include "HtsGrades.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
 #include "HtsQuality.h"
 #include "HtsRoadGraph.h"
+#include "HtsRoadNetwork.h"
 #include "HtsWorldGenCore.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace
 {
@@ -159,4 +166,86 @@ namespace
 	}
 
 	FHtsCommandRegistrar GSiteReport(TEXT("SiteReport"), &SiteReportMain);
+
+	/** -Task=GradeReport -Network=<net_prepared.json> [-Window=30] [-Limit=0.14] [-Box=x0,y0,x1,y1] [-Worst=20]: the sustained grades of the roads by class (km per bin) and the steepest stretches. */
+	int32 GradeReportMain(const FString& Params)
+	{
+		FString NetFile, BoxText, Error;
+		double Window = 30.0, Limit = 0.14;
+		int32 NWorst = 20;
+		FParse::Value(*Params, TEXT("Network="), NetFile);
+		FParse::Value(*Params, TEXT("Window="), Window);
+		FParse::Value(*Params, TEXT("Limit="), Limit);
+		FParse::Value(*Params, TEXT("Worst="), NWorst);
+		FParse::Value(*Params, TEXT("Box="), BoxText, false);
+		if (NetFile.IsEmpty() || !(Window > 0.0) || !(Limit > 0.0)) { UE_LOG(LogHtsWorldGen, Error, TEXT("GradeReport needs -Network= (and -Window, -Limit above 0)")); return 2; }
+		FHtsRoadNetwork Net;
+		if (!Net.LoadJson(NetFile, Error)) { UE_LOG(LogHtsWorldGen, Error, TEXT("%s: %s"), *NetFile, *Error); return 3; }
+		TOptional<FBox2D> Box;
+		if (!BoxText.IsEmpty())
+		{
+			TArray<FString> F;
+			BoxText.ParseIntoArray(F, TEXT(","));
+			if (F.Num() != 4) { UE_LOG(LogHtsWorldGen, Error, TEXT("-Box= wants x0,y0,x1,y1")); return 2; }
+			Box = FBox2D(FVector2D(FMath::Min(FCString::Atod(*F[0]), FCString::Atod(*F[2])), FMath::Min(FCString::Atod(*F[1]), FCString::Atod(*F[3]))), FVector2D(FMath::Max(FCString::Atod(*F[0]), FCString::Atod(*F[2])), FMath::Max(FCString::Atod(*F[1]), FCString::Atod(*F[3]))));
+		}
+		const FHtsGradeHistogram H = HtsGrades::Histogram(Net, Window, Box.IsSet() ? &Box.GetValue() : nullptr);
+		TArray<FString> Lines;
+		H.ToString(Limit).ParseIntoArrayLines(Lines);
+		for (const FString& L : Lines) UE_LOG(LogHtsWorldGen, Display, TEXT("GRADE %s"), *L);
+		for (int32 i = 0; i < FMath::Min(NWorst, H.Worst.Num()); ++i)
+		{
+			const FHtsGradeSpot& W = H.Worst[i];
+			UE_LOG(LogHtsWorldGen, Display, TEXT("GRADE worst %d: %.1f %% at (%.1f, %.1f, %.1f) road %d class %d"), i + 1, 100.0 * W.Grade, W.At.X, W.At.Y, W.At.Z, W.Road, W.Cls);
+		}
+		// -Route=<leg json>[;<leg json>] [-RouteLimit=0.16] [-MinRadius=13.25]: the driven route (the "route" array of a playtest leg) on this network; exit code 1 when it breaks the hero road's bar
+		// (studio head, 2026-10-27: sustained grade at most 16 %, no bend under 12 m inside radius for the 12 m truck: 13.25 m on the lane's centre, no stretch off the road)
+		FString RouteFiles;
+		double RouteLimit = 0.16, MinRadius = 13.25;
+		FParse::Value(*Params, TEXT("Route="), RouteFiles, false);
+		FParse::Value(*Params, TEXT("RouteLimit="), RouteLimit);
+		FParse::Value(*Params, TEXT("MinRadius="), MinRadius);
+		int32 Broken = 0;
+		TArray<FString> Files;
+		RouteFiles.ParseIntoArray(Files, TEXT(";"));
+		for (const FString& File : Files)
+		{
+			FString Text;
+			TSharedPtr<FJsonObject> Root;
+			const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+			if (!FFileHelper::LoadFileToString(Text, *File) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid() || !Root->TryGetArrayField(TEXT("route"), Pts))
+			{
+				UE_LOG(LogHtsWorldGen, Error, TEXT("%s: no \"route\" array"), *File);
+				return 3;
+			}
+			TArray<FVector2d> Route;
+			for (const TSharedPtr<FJsonValue>& V : *Pts) { const TArray<TSharedPtr<FJsonValue>>* A = nullptr; if (V->TryGetArray(A) && A->Num() >= 2) Route.Add(FVector2d((*A)[0]->AsNumber(), (*A)[1]->AsNumber())); }
+			const FHtsRouteProfile Pr = HtsGrades::RouteProfile(Net, Route, Window);
+			double MaxG = 0.0, MinR = 1e9, OffM = 0.0;
+			FVector3d MaxGAt = FVector3d::ZeroVector, MinRAt = FVector3d::ZeroVector;
+			for (int32 n = 0; n < Pr.Samples.Num(); ++n)
+			{
+				const FHtsRouteSample& Sm = Pr.Samples[n];
+				if (FMath::Abs(Sm.Grade) > MaxG) { MaxG = FMath::Abs(Sm.Grade); MaxGAt = Sm.P; }
+				if (Sm.Radius < MinR) { MinR = Sm.Radius; MinRAt = Sm.P; }
+				if (Sm.Road < 0 && n + 1 < Pr.Samples.Num()) OffM += Pr.Samples[n + 1].S - Sm.S;
+			}
+			const double OverM = Pr.MetresOver(RouteLimit);
+			UE_LOG(LogHtsWorldGen, Display, TEXT("ROUTE %s: %.0f m; sustained grade max %.1f %% at (%.1f, %.1f, %.1f), %.0f m at %.0f %% or more, %.0f m at 14 %% or more; tightest bend %.1f m at (%.1f, %.1f); %.0f m off the road"),
+				*FPaths::GetBaseFilename(File), Pr.Length, 100.0 * MaxG, MaxGAt.X, MaxGAt.Y, MaxGAt.Z, OverM, 100.0 * RouteLimit, Pr.MetresOver(0.14), MinR, MinRAt.X, MinRAt.Y, OffM);
+			// every stretch that breaks the bar, once per stretch
+			bool bIn = false;
+			for (int32 n = 0; n < Pr.Samples.Num(); ++n)
+			{
+				const FHtsRouteSample& Sm = Pr.Samples[n];
+				const bool bBad = FMath::Abs(Sm.Grade) >= RouteLimit || Sm.Radius < MinRadius || Sm.Road < 0;
+				if (bBad && !bIn) UE_LOG(LogHtsWorldGen, Display, TEXT("ROUTE %s s %.0f (%.1f, %.1f, %.1f): grade %.1f %%, bend %.1f m, road %d"), *FPaths::GetBaseFilename(File), Sm.S, Sm.P.X, Sm.P.Y, Sm.P.Z, 100.0 * Sm.Grade, FMath::Min(Sm.Radius, 9999.0), Sm.Road);
+				bIn = bBad;
+			}
+			Broken += (OverM > 0.0 || MinR < MinRadius || OffM > 0.0) ? 1 : 0;
+		}
+		return Broken > 0 ? 1 : 0;
+	}
+
+	FHtsCommandRegistrar GGradeReport(TEXT("GradeReport"), &GradeReportMain);
 }

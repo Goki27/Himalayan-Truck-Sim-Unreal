@@ -4,6 +4,7 @@
 #include "HtsDrivability.h"
 
 #include "HtsGeoRef.h"
+#include "HtsGrades.h"
 #include "HtsMath.h"
 #include "HtsNetworkOps.h"
 #include "HtsRoadClasses.h"
@@ -544,6 +545,18 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			}
 		}
 		Finish(Out, Q, TEXT("N10"), TEXT("network"), TEXT("road length steeper than 1.3 x the class grade (share of all road length)"), 100.0 * H.Sum / FMath::Max(Total, 1.0), 1.0, TEXT("% of length"), false, H, 2, TEXT("grade"));
+		// what a truck feels: the sustained grade over 30 m of the national and state highways (studio head, 2026-10-26: no sustained grade over 14 % on NH and SH; the hero road had 21-27 % and the
+		// unladen truck stopped in first gear; 14 % at the map's 1:19 / 1:10 scale is 7.4 % real, IRC:52's exceptional gradient for hill roads is 7 %)
+		{
+			const FHtsGradeHistogram G = HtsGrades::Histogram(Net, 30.0);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("%s"), *G.ToString(0.14));
+			FHits Hg;
+			double OverM = 0.0;
+			for (int32 Cls = 0; Cls <= 1; ++Cls) for (int32 B = HtsGrades::BinOf(0.14); B < FHtsGradeHistogram::NumBins; ++B) OverM += G.Metres[Cls][B];
+			for (const FHtsGradeSpot& W : G.Worst) { if (W.Cls <= 1) Hg.Hit(W.At, FString::Printf(TEXT("%s road %d climbs %.0f %% over 30 m"), W.Cls == 0 ? TEXT("NH") : TEXT("SH"), W.Road, 100.0 * W.Grade), W.Road); }
+			Hg.Count = FMath::RoundToInt32(OverM);
+			Finish(Out, Q, TEXT("N46"), TEXT("network"), TEXT("no sustained grade (over 30 m) of an NH or SH road is steeper than 14 % (metres of road)"), OverM, 0.0, TEXT("m"), false, Hg, 2, TEXT("grade_sustained"));
+		}
 	}
 	{
 		FHits H;

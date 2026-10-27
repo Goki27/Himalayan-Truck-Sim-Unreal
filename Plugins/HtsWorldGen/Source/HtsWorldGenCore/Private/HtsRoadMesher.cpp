@@ -677,6 +677,14 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		const int32 NM = HtsNetworkOps::DropMicroRoads(Cur);
 		if (NM > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network: %d roads without a course or shorter than 1 m dropped"), NM);
 	}
+	if (Options.NetGrades.bEnabled)
+	{
+		// the grades of the whole network at once, LAST: a road alone with both ends fixed could not get under the limit (the 27 % ramp between two switchback nodes below Nainital); every stage
+		// before decides on heights (links, stacking, crossings, the clearance lift), so the solve comes after them all (run earlier, one village road of the data was lost: N40 +18 m)
+		FHtsNetGradeStats NG;
+		HtsGrades::SolveNetwork(Cur, Options.NetGrades, NG);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s"), *NG.ToString());
+	}
 	Out = MoveTemp(Cur);
 	Out.Reindex();
 }
