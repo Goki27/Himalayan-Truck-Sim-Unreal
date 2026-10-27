@@ -173,9 +173,9 @@ Common facts (D_all_vehicles.md sections 14-16):
 
 ## 10. Brand-free audio data (2026-10-27)
 
-The producer's order: nothing real remains in what ships. `Data/Audio/engine_sounds.json` ships with the game, so its profile ids and `_source` notes name no maker, model or engine code; they describe the engine kind ("an air-cooled V10 diesel of a 1980s heavy truck") and point here. The real classes and every citation stay in this document (Docs/ does not ship): section 8 for the Yak, the table of section 9 for the rest. The test `AudAll_Audio_Data_Names_No_Brand` (Tests/VehicleCore/Test_AudAllVehicles.cpp) scans every `Data/Audio/*.json` for a list of brand words and fails on a hit; `AudAll_Profile_Ids_Are_Fictional_Engine_Kinds` keeps the id style. Known limit: a split spelling ("Ya-MZ") is two plain words and passes. The word list is the test's own until the physics session's shared list exists.
+The producer's order: nothing real remains in what ships. `Data/Audio/engine_sounds.json` ships with the game, so its profile ids and `_source` notes name no maker, model or engine code; they describe the engine kind ("an air-cooled V10 diesel of a 1980s heavy truck") and point here. The real classes and every citation stay in this document (Docs/ does not ship): section 8 for the Yak, the table of section 9 for the rest. The shared test `Brands_Nothing_Real_In_The_Shipped_Data` (Tests/VehicleCore/Test_Brands.cpp, the one word list `Tests/VehicleCore/data/brand_words.txt`) scans `Data/Audio` with the other shipped data and fails on a hit; `AudAll_Profile_Ids_Are_Fictional_Engine_Kinds` keeps the id style. Known limit: a split spelling ("Ya-MZ") is two plain words and passes.
 
-The vehicle ids of the map (`heavy_kraz250`, `heavy_magirus290`, `artic_ct680` ...) are the catalogue's; the physics session renames them, and the test reports them as waiting until then.
+The vehicle ids of the map were the catalogue's brand-named ids until the physics session's rename (commit 31a7b3798): now `heavy_yak`, `heavy_yak_dump`, `heavy_yak_tanker`, `heavy_yak_cement`, `heavy_yak_mixer`, `heavy_markhor`, `artic_monal`.
 
 | Old id | New id | Real class it was tuned on (sources: section 8 / 9) |
 |---|---|---|

@@ -14,10 +14,7 @@
 #include "World/Core/HtsWorldJson.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
-#include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <map>
 #include <regex>
@@ -593,77 +590,6 @@ HTS_TEST(AudAll_Scooter_Holds_Its_Rpm_On_The_Cvt)
 		return AudTest::BandEnergy(M, AvFs, N, 808.0, 817.0);
 	};
 	HTS_CHECK(Band(0.5f) > 10.0 * Band(0.f));
-}
-
-namespace
-{
-	// The audio data ships with the game, so it names no maker, model or engine code (producer, 2026-10-27: nothing real remains in what ships). The real sources of every
-	// number live in Docs/Research/VEHICLE_AUDIO_REFERENCE.md, which does not ship.
-	// shortcut: our own word list until the physics session's shared brand-word file exists, then read that file here.
-	const char* const AvBrandWords[] = {
-		"kraz", "yamz", "maz", "kamaz", "zil", "magirus", "deutz", "iveco", "caterpillar", "cat", "ct", "cummins", "jacobs", "jake", "navistar", "maxxforce", "paccar",
-		"kenworth", "peterbilt", "freightliner", "volvo", "scania", "daf", "renault", "mercedes", "benz", "bharatbenz", "daimler", "tata", "leyland", "ashok", "eicher",
-		"mahindra", "maruti", "suzuki", "toyota", "honda", "activa", "bajaj", "pulsar", "tvs", "kia", "hyundai", "seltos", "sportage", "carens", "eeco", "starbus",
-		"janbus", "splendor", "heromotocorp", "zf", "eaton", "allison", "bosch", "isuzu", "hino", "nissan", "yamaha", "enfield", "piaggio", "om", "mhawk",
-		"w06dt", "2gd", "f8d", "k12", "k15", "238m2", "236n", "f10l413" };
-
-	/** The brand words in Text: every run of letters and digits (lower case) that is a brand word, or a brand word followed by a digit ("kraz250", "ct680", "om352"). */
-	std::vector<std::string> AvBrandHits(const std::string& Text)
-	{
-		std::vector<std::string> Hits;
-		std::string Word;
-		auto Check = [&]()
-		{
-			for (const char* B : AvBrandWords)
-			{
-				const size_t N = std::strlen(B);
-				if (Word.compare(0, N, B) == 0 && (Word.size() == N || std::isdigit(static_cast<unsigned char>(Word[N])))) { Hits.push_back(Word); break; }
-			}
-			Word.clear();
-		};
-		for (const char C : Text)
-		{
-			if (std::isalnum(static_cast<unsigned char>(C))) Word += static_cast<char>(std::tolower(static_cast<unsigned char>(C)));
-			else if (!Word.empty()) Check();
-		}
-		if (!Word.empty()) Check();
-		return Hits;
-	}
-}
-
-HTS_TEST(AudAll_Audio_Data_Names_No_Brand)
-{
-	// the word test itself: real names in any spelling hit, plain words and our own names do not
-	HTS_CHECK_EQ(AvBrandHits("The Yak (KrAZ-250 class): YaMZ-238M2, Magirus-Deutz, Cat CT680, Tata 697").size(), size_t(8));   // kraz yamz 238m2 magirus deutz cat ct680 tata
-	HTS_CHECK(AvBrandHits("heavy_kraz250 artic_ct680 inline6_13l_jake").size() == 3);
-	HTS_CHECK(AvBrandHits("diesel_v8_na_a: an old air-cooled V10 diesel; the catalogue, a category, location, omni, zone, Yak, Markhor, Monal, hero route, a ford").empty());
-	HTS_CHECK(AvBrandHits("").empty() && AvBrandHits("____--").empty());
-	HTS_CHECK(AvBrandHits("TATA kraz_test \xe0\xa4\xaf\xe0\xa4\xbe\xe0\xa4\x95 Ya MZ").size() == 2);  // any case, a brand inside a key; Hindi text is no word (split spellings like Ya-MZ pass: a known limit)
-
-	// every Data/Audio/*.json, keys and texts. A key of "vehicles" that is still a catalogue id waits for the truck id rename (the physics session renames the catalogue;
-	// AudAll_Every_Catalogue_Vehicle_Has_A_Fitting_Profile then makes this map follow, and the old key stops being a catalogue id)
-	std::string Root = __FILE__;
-	for (char& C : Root) if (C == static_cast<char>(92)) C = '/';
-	Root = Root.substr(0, Root.rfind("/Tests/VehicleCore/"));
-	const std::map<std::string, std::string> Cat = AvCatalogue();
-	int Files = 0;
-	for (const auto& E : std::filesystem::directory_iterator(Root + "/Data/Audio"))
-	{
-		if (E.path().extension() != ".json") continue;
-		++Files;
-		std::string T = AvFile("Data/Audio/" + E.path().filename().string());
-		HTS_CHECK_MSG(!T.empty(), E.path().string() + " is empty or unreadable");
-		std::vector<std::string> Waiting;
-		for (const auto& [Id, Role] : Cat)
-			for (size_t At = T.find("\"" + Id + "\":"); At != std::string::npos; At = T.find("\"" + Id + "\":", At))
-			{
-				if (!AvBrandHits(Id).empty() && std::find(Waiting.begin(), Waiting.end(), Id) == Waiting.end()) Waiting.push_back(Id);
-				T.replace(At, Id.size() + 3, "\"catalogue_id\":");
-			}
-		for (const std::string& H : AvBrandHits(T)) HTS_FAIL(E.path().filename().string() + " names \"" + H + "\"");
-		for (const std::string& W : Waiting) std::printf("    note: %s keys the catalogue id %s (waits for the truck id rename)\n", E.path().filename().string().c_str(), W.c_str());
-	}
-	HTS_CHECK(Files >= 1);
 }
 
 HTS_TEST(AudAll_Profile_Ids_Are_Fictional_Engine_Kinds)
