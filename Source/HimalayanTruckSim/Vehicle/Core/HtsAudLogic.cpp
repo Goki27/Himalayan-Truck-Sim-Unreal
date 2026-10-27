@@ -245,6 +245,7 @@ namespace HtsAud
 		if (Gear != PrevGear && bRunning && PrevGear != 0 && Gear != 0 && SinceShift >= 0.12)
 		{
 			O.Events.Shift = true;
+			ShiftFromF = PrevGear; ShiftToF = Gear;
 			const bool bManual = !In.bAutoBox;
 			O.Events.Clunk = (bManual ? 0.6 : 0.25) * (0.85 + 0.15 * Rand01()) * (0.7 + 0.3 * Rise(0.0, 8.0, Speed));
 			O.Events.ClunkPitch = 0.9 + 0.2 * Rand01();
@@ -270,7 +271,8 @@ namespace HtsAud
 		O.StarterLoopGain = ToF(Approach(O.StarterLoopGain, bCranking ? 0.8 : 0.0, Dt, 0.06));
 
 		// ---------------------------------------------------------------- air
-		if (P.bAirBrakes && PrevBrake > 0.4 && Brake < 0.2 && Speed > 0.5)      // hydraulic brakes (cars, bikes) make none of these air sounds
+		const bool bLetGo = P.bAirBrakes && PrevBrake > 0.4 && Brake < 0.2;     // the chambers exhaust (the Unity mix's release hiss: at a standstill too)
+		if (bLetGo && Speed > 0.5)      // hydraulic brakes (cars, bikes) make none of these air sounds
 		{
 			O.Events.BrakePuff = true;
 			O.Events.PuffGain = 0.3 + 0.5 * Cl01(PrevBrake);
@@ -450,6 +452,20 @@ namespace HtsAud
 		O.LoopGain[3] = ToF(Level * FuelS * 0.9 * Window(Pitch[3]));
 		for (int I = 0; I < 4; ++I) O.LoopPitch[I] = ToF(Cl(Pitch[I], 0.25, 4.0));
 		O.bEngineRunning = bRunning;
+
+		// ---------------------------------------------------------------- the Unity project's mix (HtsAudUnity.h): its state machine on this frame; the voice plays it when bUnityStyle
+		{
+			UnityFrameIn U;
+			U.Dt = static_cast<float>(Dt); U.Rpm = ToF(Rpm); U.Throttle = ToF(Throttle); U.EngineLoad = ToF(Fuel);
+			U.bInGear = Gear != 0 && !In.bShifting; U.bRunning = bRunning; U.bStarter = In.bStarter;
+			U.bEngineBrake = In.bEngineBrake; U.TurboBoost = ToF(BoostS); U.bHasTurbo = P.bTurbo;
+			U.SpeedKmh = ToF(Speed * 3.6);
+			U.bRoughSurface = TyreS[static_cast<int>(TyreSound::Gravel)] + TyreS[static_cast<int>(TyreSound::Dirt)] > 0.3;
+			U.Gear = Gear; U.bShift = O.Events.Shift; U.ShiftFrom = ShiftFromF; U.ShiftTo = ShiftToF;
+			U.bBrakeReleased = bLetGo; U.bHorn = bHornPending; bHornPending = false;
+			O.Synth.Unity = UnityMix.Update(U);
+			O.Synth.Unity.bOn = bUnityStyle;
+		}
 		return O;
 	}
 }

@@ -38,8 +38,13 @@ public:
 	/** Every frame: sim output, the throttle pedal, the parking brake, the ignition (fuel on: the engine runs), the starter (cranking), the automatic box, the frame time and the camera. */
 	void Update(const FHtsVehicleOutput& Output, float Throttle, bool bParkingBrake, bool bIgnition, bool bStarter, bool bAutoBox, float Dt, bool bCockpit);
 
-	/** The next horn (the Unity truck horn, then the two of the producer's drop). */
+	/** The horn: the Unity mix's air horn; without the Unity mix the next horn (the Unity truck horn, then the two of the producer's drop). */
 	void Horn();
+
+	/** The truck's sound: 0 the Unity project's mix (the default: the producer's bar, Vehicle/Core/HtsAudUnity.h), 1 the recorded firings, 2 the synthesiser with the pitched loops.
+	 *  A style whose recordings are missing falls to the next. hts.audio.style switches it while driving. */
+	void SetEngineStyle(int32 Style);
+	int32 GetEngineStyle() const { return EngineStyle; }
 
 	/** A missed manual shift: the grinding of the gearbox. */
 	void Fault();
@@ -143,7 +148,12 @@ private:
 	HtsAud::AudioIn In;
 	bool bReady = false;
 	bool bPaused = false;
-	bool bGrainEngine = false;            // the engine body plays recorded firings (Setup)
+	bool bGrainEngine = false;            // the engine body plays recorded firings (ApplyStyle)
+	int32 EngineStyle = 0;
+	HtsAud::EngineProfile VoiceProfile;   // the profile the synth voice plays
+	std::shared_ptr<const HtsAud::GrainSet> GrainSet;
+	std::shared_ptr<const HtsAud::UnityRecordings> UnitySet;
+	void ApplyStyle();
 	int32 HornNext = 0;
 	float KerbTonnes = 9.f, MaxCargoTonnes = 20.f, AirMaxBar = 8.f;
 	float RetarderLevel = 0.f;

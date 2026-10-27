@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Vehicle/Core/HtsAudTypes.h"
+#include "Vehicle/Core/HtsAudUnity.h"
 
 namespace HtsAud
 {
@@ -34,6 +35,11 @@ namespace HtsAud
 		/** Thunder of a flash DistanceM away: the logic delays it by the speed of sound and sends it to the synthesiser (the sky-weather session calls this). */
 		void Thunder(double DistanceM);
 
+		/** The horn pressed (the Unity mix plays its air horn on the next frame). */
+		void Horn() { bHornPending = true; }
+		/** The mix is the Unity project's (HtsAudUnity.h): the glue sets it when the recordings are loaded. */
+		bool bUnityStyle = false;
+
 		/** Debug (never shipping): hold the engine at Rpm and Load whatever the truck does; Rpm <= 0 lets go. */
 		void Hold(double Rpm, double Load) { HoldRpm = Rpm; HoldLoad = Load; }
 
@@ -57,6 +63,9 @@ namespace HtsAud
 		int PrevGear = 0;
 		double PrevBrake = 0.0, PrevThrottle = 0.0, SinceStarterOn = 99.0, SinceShift = 99.0, SinceThump = 99.0, SinceStall = 99.0, CatchT = 99.0;
 		double HoldRpm = 0.0, HoldLoad = 0.0;
+		UnityState UnityMix;
+		bool bHornPending = false;
+		int ShiftFromF = 0, ShiftToF = 0;           // the gears of this frame's shift
 		bool bBlinkWas = false, bLampOn = false;          // the indicator relay
 		double BlinkT = 0.0;
 		double ThunderAt[4] = { -1.0, -1.0, -1.0, -1.0 }, ThunderDist[4] = {};

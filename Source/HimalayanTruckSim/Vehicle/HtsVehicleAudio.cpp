@@ -78,6 +78,30 @@ namespace
 		return Set;
 	}
 
+	/** The Unity project's recordings (Data/Audio/unity), read once and kept for every truck (game thread). Null with a warning when the engine loops or the starter are missing. */
+	std::shared_ptr<const HtsAud::UnityRecordings> LoadUnityCached()
+	{
+		static bool bTried = false;
+		static std::shared_ptr<const HtsAud::UnityRecordings> Cache;
+		if (bTried) return Cache;
+		bTried = true;
+		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Audio/unity"));
+		std::shared_ptr<HtsAud::UnityRecordings> Rec;
+		std::string Why;
+		const bool bOk = HtsAud::LoadUnityRecordings(std::string(TCHAR_TO_UTF8(*Dir)), Rec, Why);
+		if (bOk)
+		{
+			const FString Missing = UTF8_TO_TCHAR(Why.c_str());
+			UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: the Unity truck mix's recordings read from %s (silent: %s)"), *Dir, Missing.IsEmpty() ? TEXT("none") : *Missing);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("HtsVehicleAudio: the Unity truck mix cannot play (%s): the truck falls back to the recorded firings or the synthesiser"), UTF8_TO_TCHAR(Why.c_str()));
+		}
+		Cache = Rec;
+		return Cache;
+	}
+
 	/** Data/Vehicles/catalogue.json: the package of each vehicle's body mesh -> its id (a traffic actor wears that body). */
 	void LoadBodyMap(TMap<FString, FString>& Out)
 	{
@@ -216,14 +240,14 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	GearRatios = Spec.GearRatios;
 	KerbTonnes = Spec.KerbTonnes; MaxCargoTonnes = FMath::Max(0.1f, Spec.MaxCargoTonnes); AirMaxBar = Spec.AirMaxBar;
 	Logic = MakeUnique<HtsAud::VehicleAudioLogic>(P);
-	// the engine body: the profile's recorded firings (engine_sounds.json "grain_sets", Vehicle/Core/HtsAudGrain.h); without them the synthesiser plays its own engine. With them the
-	// four pitched loops are muted (pitched recordings over the firings phase) and the foreign stall recording stays silent (the truck's own firings run down)
-	std::shared_ptr<const HtsAud::GrainSet> Grains;
+	// the sound of the truck, in this order (EngineStyle, hts.audio.style): the Unity project's mix with its own recordings (Data/Audio/unity, Vehicle/Core/HtsAudUnity.h, the producer's
+	// bar); else the profile's recorded firings (engine_sounds.json "grain_sets", HtsAudGrain.h); else the synthesiser's own engine with the pitched loops
+	VoiceProfile = P;
+	GrainSet.reset();
 	if (FromData)
-		if (const HtsAud::GrainSetSpec* G = Sounds.GrainsOf(TCHAR_TO_UTF8(*ProfileName))) Grains = LoadGrainsCached(*G);
-	bGrainEngine = Grains != nullptr;
-	if (bGrainEngine) RecordedMix = 0.f;
-	if (EngineVoice) EngineVoice->Configure(P, false, Grains);              // a second Setup (another spec) reconfigures the running voice
+		if (const HtsAud::GrainSetSpec* G = Sounds.GrainsOf(TCHAR_TO_UTF8(*ProfileName))) GrainSet = LoadGrainsCached(*G);
+	UnitySet = LoadUnityCached();
+	ApplyStyle();                                                                 // a second Setup (another spec) reconfigures the running voice
 	if (bReady || !GetOwner()) return;
 	// the producer's drop has two naming schemes in play (SW_PD_* of the brief, SW_<file name> of the importer): the first one that exists is used
 	auto UseAlt = [](TSoftObjectPtr<USoundBase>& Sound, const TCHAR* AltName)
@@ -260,7 +284,7 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	EngineVoice = NewObject<UHtsVehicleSynthComponent>(GetOwner(), TEXT("EngineSynthVoice"));
 	EngineVoice->bAllowSpatialization = false;
 	EngineVoice->SetupAttachment(GetOwner()->GetRootComponent());
-	EngineVoice->Configure(P, false, Grains);
+	ApplyStyle();
 	EngineVoice->RegisterComponent();
 	EngineVoice->Start();
 	bReady = true;
@@ -281,14 +305,33 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 			EnvEventHandle = Env->OnEvent.AddUObject(this, &UHtsVehicleAudio::OnEnvEvent);
 
 	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: voices started: synth engine %s (profile %s: %d cyl, %s, idle %.0f, governor %.0f, top gear %d, body %s) | loops idle %s mid %s run %s load %s | start %s stall %s click %s grind %s squeal %s | horns %s %s %s | traffic voices %d"),
-		EngineVoice ? TEXT("yes") : TEXT("NO"), *ProfileName, P.Cylinders, P.bTurbo ? TEXT("turbo") : TEXT("no turbo"), P.IdleRpm, P.GovernorRpm, P.TopGear, bGrainEngine ? TEXT("recorded firings") : TEXT("synthesised"),
+		EngineVoice ? TEXT("yes") : TEXT("NO"), *ProfileName, P.Cylinders, P.bTurbo ? TEXT("turbo") : TEXT("no turbo"), P.IdleRpm, P.GovernorRpm, P.TopGear, Logic->bUnityStyle ? TEXT("the Unity mix") : (bGrainEngine ? TEXT("recorded firings") : TEXT("synthesised")),
 		Layer[0] ? TEXT("yes") : TEXT("NO"), Layer[1] ? TEXT("yes") : TEXT("NO"), Layer[2] ? TEXT("yes") : TEXT("NO"), Layer[3] ? TEXT("yes") : TEXT("NO"),
 		StartVoice ? TEXT("yes") : TEXT("NO"), StallVoice ? TEXT("yes") : TEXT("NO"), ClickVoice ? TEXT("yes") : TEXT("NO"), GrindVoice ? TEXT("yes") : TEXT("NO"), SquealVoice ? TEXT("yes") : TEXT("NO"),
 		HornVoice[0] ? TEXT("yes") : TEXT("NO"), HornVoice[1] ? TEXT("yes") : TEXT("NO"), HornVoice[2] ? TEXT("yes") : TEXT("NO"), TrafficVoices);
 }
 
+void UHtsVehicleAudio::ApplyStyle()
+{
+	if (!Logic) return;
+	const bool bUnity = EngineStyle == 0 && UnitySet != nullptr;
+	bGrainEngine = !bUnity && EngineStyle != 2 && GrainSet != nullptr;
+	Logic->bUnityStyle = bUnity;
+	RecordedMix = (bUnity || bGrainEngine) ? 0.f : 0.35f;                  // the pitched loops only under the synthesiser's own engine
+	if (EngineVoice) EngineVoice->Configure(VoiceProfile, false, bGrainEngine ? GrainSet : nullptr, bUnity ? UnitySet : nullptr);
+}
+
+void UHtsVehicleAudio::SetEngineStyle(int32 Style)
+{
+	EngineStyle = FMath::Clamp(Style, 0, 2);
+	ApplyStyle();
+	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: the truck's sound is %s"), Logic && Logic->bUnityStyle ? TEXT("the Unity mix") : (bGrainEngine ? TEXT("the recorded firings") : TEXT("the synthesiser")));
+}
+
 void UHtsVehicleAudio::Horn()
 {
+	// the Unity mix plays its own air horn
+	if (Logic && Logic->bUnityStyle) { Logic->Horn(); return; }
 	// the next horn that has a sound
 	for (int32 i = 0; i < 3; ++i)
 	{
@@ -432,8 +475,9 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 		EngineVoice->PushParams(Sp);
 	}
 
-	// ---------------------------------------------------------------- the recordings
-	const float Vol = MasterVolume * BusEngine * A.SampleGain;
+	// ---------------------------------------------------------------- the recordings (the Unity mix plays its own inside the synth voice: these then stay silent)
+	const bool bUnityMix = Logic->bUnityStyle;
+	const float Vol = bUnityMix ? 0.f : MasterVolume * BusEngine * A.SampleGain;
 	const bool bFilter = FMath::Abs(A.SampleLowpassHz - LastSampleLowpass) > 0.02f * LastSampleLowpass;
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -446,16 +490,19 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	}
 	if (StarterVoice)
 	{
-		if (E.StarterOn) PlayOnce(StarterVoice, A.StarterLoopGain);
+		if (E.StarterOn && !bUnityMix) PlayOnce(StarterVoice, A.StarterLoopGain);
 		StarterVoice->SetVolumeMultiplier(A.StarterLoopGain * Vol);
-		if (A.StarterLoopGain < 0.01f && StarterVoice->IsPlaying()) StarterVoice->Stop();
+		if ((A.StarterLoopGain < 0.01f || bUnityMix) && StarterVoice->IsPlaying()) StarterVoice->Stop();
 	}
-	else if (E.StarterOn) PlayOnce(StartVoice, 0.8f);                // no starter loop: the producer's start recording (crank and catch)
-	if (E.Stall) { if (StartVoice) StartVoice->Stop(); if (!bGrainEngine) PlayOnce(StallVoice, 0.5f); }
-	if (E.Shift) PlayOnce(ClickVoice, static_cast<float>(E.Clunk) * 0.5f, static_cast<float>(E.ClunkPitch));
-	if (E.BrakePuff) PlayOnce(PuffVoice, static_cast<float>(E.PuffGain) * 0.6f, FMath::FRandRange(0.94f, 1.06f));
-	if (E.ParkingOn) PlayOnce(ReleaseVoice, 0.6f);
-	if (E.ParkingOff) PlayOnce(ReleaseVoice, 0.3f, 1.15f);
+	else if (E.StarterOn && !bUnityMix) PlayOnce(StartVoice, 0.8f);                // no starter loop: the producer's start recording (crank and catch)
+	if (!bUnityMix)
+	{
+		if (E.Stall) { if (StartVoice) StartVoice->Stop(); if (!bGrainEngine) PlayOnce(StallVoice, 0.5f); }
+		if (E.Shift) PlayOnce(ClickVoice, static_cast<float>(E.Clunk) * 0.5f, static_cast<float>(E.ClunkPitch));
+		if (E.BrakePuff) PlayOnce(PuffVoice, static_cast<float>(E.PuffGain) * 0.6f, FMath::FRandRange(0.94f, 1.06f));
+		if (E.ParkingOn) PlayOnce(ReleaseVoice, 0.6f);
+		if (E.ParkingOff) PlayOnce(ReleaseVoice, 0.3f, 1.15f);
+	}
 	if (BeeperVoice)
 	{
 		BeeperVoice->SetVolumeMultiplier(A.BeeperGain * Vol);
@@ -639,6 +686,15 @@ namespace
 			if (Args.Num() > 2) A->TurboVolume = FMath::Clamp(FCString::Atof(*Args[2]), 0.f, 1.f);
 			if (Args.Num() > 3) A->MasterVolume = FMath::Clamp(FCString::Atof(*Args[3]), 0.f, 2.f);
 			UE_LOG(LogTemp, Log, TEXT("hts.audio.mix: synth %.2f recorded %.2f turbo %.2f master %.2f"), A->SynthMix, A->RecordedMix, A->TurboVolume, A->MasterVolume);
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsAudioStyle(TEXT("hts.audio.style"), TEXT("hts.audio.style <unity|grains|synth>: the player truck's sound: the Unity project's mix (the default), the recorded firings, or the synthesiser (debug, not shipped)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHtsVehicleAudio* A = PlayerAudio(World);
+			if (!A) { UE_LOG(LogTemp, Warning, TEXT("hts.audio.style: no player truck")); return; }
+			const FString S = Args.Num() > 0 ? Args[0].ToLower() : FString(TEXT("unity"));
+			A->SetEngineStyle(S == TEXT("synth") ? 2 : (S == TEXT("grains") ? 1 : 0));
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs GHtsAudioStats(TEXT("hts.audio.stats"), TEXT("hts.audio.stats: the player truck's sound numbers and costs to the log."),

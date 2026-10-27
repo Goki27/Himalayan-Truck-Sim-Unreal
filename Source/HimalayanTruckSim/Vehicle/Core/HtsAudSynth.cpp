@@ -19,6 +19,8 @@ namespace HtsAud
 		constexpr float GrainLevel = 1.68f;      // a pull matches the synthesised engine's level (A/B 2026-10-27: 1500 rpm full load -25.5 LUFS at 1.0, the old engine -21.4)
 		/** The make-up of the whole mix (+6 dB, 2026-10-27): the truck outside at idle about -26 LUFS and at full load about -14 (the main chat's targets; the old mix sat 6-7 dB under). */
 		constexpr float OutputGain = 2.0f;
+		/** The Unity mix at its own levels: its AudioSource volumes were the output (the make-up above would double them). */
+		constexpr float UnityLevel = 1.f / OutputGain;
 
 		/** Every number of a params block made safe: non-finite numbers fall back to silence, gains to 0..1.5, frequencies to the audible band. */
 		SynthParams Clean(const SynthParams& R)
@@ -74,8 +76,9 @@ namespace HtsAud
 		Lp = V2; Bp = V1; Hp = X - K * V1 - V2;
 	}
 
-	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight, std::shared_ptr<const GrainSet> Grains)
-		: P(Sanitise(Profile)), GrainSrc(bInLight ? nullptr : std::move(Grains)), Grain(GrainSrc, SafeRate(InSampleRate), P.Seed ^ 0x6A09E667u), Fs(SafeRate(InSampleRate)), bLight(bInLight)
+	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight, std::shared_ptr<const GrainSet> Grains, std::shared_ptr<const UnityRecordings> Unity)
+		: P(Sanitise(Profile)), GrainSrc(bInLight ? nullptr : std::move(Grains)), Grain(GrainSrc, SafeRate(InSampleRate), P.Seed ^ 0x6A09E667u),
+		  UnitySrc(bInLight ? nullptr : std::move(Unity)), UVoice(UnitySrc, SafeRate(InSampleRate), P.Seed ^ 0x3C6EF372u), UNoise(SafeRate(InSampleRate), P.Cylinders), Fs(SafeRate(InSampleRate)), bLight(bInLight)
 	{
 		RngState = P.Seed ? P.Seed : 0x1234567u;
 		for (float& L : CylLag) L = 0.08f * Rand01();
@@ -172,6 +175,11 @@ namespace HtsAud
 		const bool bJingle = T.JingleGain > 1e-4f || RJingle.Cur > 1e-4f;
 		if (!bJingle) JingleT = 0.0;
 		const float EngScale = 1.0f;
+		// the Unity project's mix (HtsAudUnity.h): its recordings and procedural layers replace the synthesiser's engine, turbo, whines, starter, air, body, asphalt roar and wind; the
+		// surfaces off the tarmac, the skid, the bumps, the weather and the relay stay
+		const bool bUnity = !bLight && T.Unity.bOn && UVoice.Usable();
+		if (bUnity) { UVoice.Begin(T.Unity, N); UNoise.Begin(T.Unity, T.Rpm); }
+		const float Own = bUnity ? 0.f : 1.f;
 		float BlockPeak = 0.f;
 
 		for (int I = 0; I < N; ++I)
@@ -268,7 +276,7 @@ namespace HtsAud
 				const float Ph = static_cast<float>(SynTwoPi * FanPh);
 				Fan = (std::sin(Ph) + 0.3f * std::sin(2.f * Ph) + 6.f * FanBp.K * FanBp.Bandpass(Noise())) * FanG;
 			}
-			const float EngExt = (Ext + 0.5f * Clat + 0.6f * Bark + Intake + Fan) * Gain * EngScale;
+			const float EngExt = (Ext + 0.5f * Clat + 0.6f * Bark + Intake + Fan) * Gain * EngScale * Own;
 			// the air system's hiss (brake puff, parking valve, dryer purge): a traffic bus's too
 			float Hiss = 0.f;
 			if (HissLevel > 1e-5f)
@@ -313,6 +321,9 @@ namespace HtsAud
 				Start = (std::sin(Ph) + 0.5f * std::sin(2.f * Ph) + 0.25f * std::sin(3.f * Ph)) * 0.05f * StartG;
 			}
 
+			Turbo *= Own; Whine *= Own; Ret *= Own; Start *= Own; Hiss *= Own;
+			float UEng = 0.f, UFx = 0.f, UNz = 0.f;
+			if (bUnity) { UVoice.Next(UEng, UFx); UNz = UNoise.Next(); UEng *= UnityLevel; UFx *= UnityLevel; UNz *= UnityLevel; }
 			float L, R;
 			if (bLight)
 			{
@@ -325,7 +336,7 @@ namespace HtsAud
 				// ---------------------------------------------------------------- the bed: tyres, wind, rain, body, air, one-shots
 				const float Nl = Noise(), Nr = Noise();
 				float BedL = 0.f, BedR = 0.f, Mono = 0.f;
-				if (Ty[0] > 1e-5f) { BedL += TyreBp[0].K * TyreBp[0].Bandpass(Nl) * 0.22f * Ty[0]; BedR += TyreBp[1].K * TyreBp[1].Bandpass(Nr) * 0.22f * Ty[0]; }
+				if (Ty[0] * Own > 1e-5f) { BedL += TyreBp[0].K * TyreBp[0].Bandpass(Nl) * 0.22f * Ty[0]; BedR += TyreBp[1].K * TyreBp[1].Bandpass(Nr) * 0.22f * Ty[0]; }
 				if (Ty[1] > 1e-5f) { BedL += WetHp[0].Highpass(Nr) * 0.16f * Ty[1]; BedR += WetHp[1].Highpass(Nl) * 0.16f * Ty[1]; }
 				const float Grit = std::max(Ty[2], Ty[3]);
 				if (Grit > 1e-5f)
@@ -343,7 +354,7 @@ namespace HtsAud
 					Mono += MudLp.Lowpass(Nl) * (0.3f + 0.7f * MudAm) * 0.45f * Ty[4];
 				}
 				if (Skid > 1e-5f) Mono += SkidBp.K * SkidBp.Bandpass(Noise()) * 0.6f * Skid;
-				if (Wind > 1e-5f) { BedL += WindLp[0].Lowpass(Nr) * 0.25f * Wind; BedR += WindLp[1].Lowpass(Nl) * 0.25f * Wind; }
+				if (Wind * Own > 1e-5f) { BedL += WindLp[0].Lowpass(Nr) * 0.25f * Wind; BedR += WindLp[1].Lowpass(Nl) * 0.25f * Wind; }
 				float RainLowOut = 0.f;
 				if (Rain > 1e-5f)
 				{
@@ -353,15 +364,15 @@ namespace HtsAud
 					Mono += RainBp.K * RainBp.Bandpass(Drop) * 0.35f * Rain;
 					RainLowOut = RainLow.K * RainLow.Bandpass(Drop) * 0.6f * Rain;      // the cab roof drums
 				}
-				if (Rattle > 1e-5f)
+				if (Rattle * Own > 1e-5f)
 				{
 					if (Rand01() < RattleRate) RattleEnv = std::max(RattleEnv, 0.5f + 0.5f * Rand01());
 					RattleEnv *= ClickDecay;
 					const float C = Noise() * RattleEnv;
 					Mono += (RattleBp.K * RattleBp.Bandpass(C) + 0.6f * RattleRing.K * RattleRing.Bandpass(C)) * 0.3f * std::min(1.f, 2.f * Rattle);
 				}
-				if (Creak > 1e-5f) Mono += CreakBp.K * CreakBp.Bandpass(Noise()) * 0.5f * Creak;
-				if (Squeal > 1e-5f)
+				if (Creak * Own > 1e-5f) Mono += CreakBp.K * CreakBp.Bandpass(Noise()) * 0.5f * Creak;
+				if (Squeal * Own > 1e-5f)
 				{
 					LfoPh += 5.5 * Dph; if (LfoPh >= 1.0) LfoPh -= 1.0;
 					SquealPh += T.SquealHz * (1.f + 0.015f * std::sin(static_cast<float>(SynTwoPi * LfoPh))) * Dph;
@@ -376,9 +387,9 @@ namespace HtsAud
 					Mono += (std::sin(2.f * SynPi * ThumpPh) + 0.4f * ThumpLp.Lowpass(Noise())) * ThumpEnv * 0.5f;
 					ThumpEnv *= ThumpDecay;
 				}
-				if (BlowEnv > 1e-5f) { Mono += BlowBp.K * BlowBp.Bandpass(Noise()) * BlowEnv * 0.15f; BlowEnv *= BlowDecay; }
+				if (BlowEnv * Own > 1e-5f) { Mono += BlowBp.K * BlowBp.Bandpass(Noise()) * BlowEnv * 0.15f; BlowEnv *= BlowDecay; }
 				if (ThunderEnv > 1e-5f) { Mono += ThunderLp.Lowpass(Noise()) * ThunderEnv * 0.7f; ThunderEnv *= ThunderDecay; }
-				if (bJingle)
+				if (bJingle && !bUnity)
 				{
 					const double Tt = std::fmod(JingleT, JinglePeriodS);
 					const int Note = static_cast<int>(Tt / JingleNoteS);
@@ -394,13 +405,13 @@ namespace HtsAud
 				JingleT += Dph;
 
 				// ---------------------------------------------------------------- outside: the exhaust, the bed, the air's low-pass; inside: the cab's low-pass and its drone
-				const float ExtCommon = EngExt + Turbo + 0.6f * Whine + Ret + Start + Mono + 0.3f * RainLowOut;
+				const float ExtCommon = EngExt + Turbo + 0.6f * Whine + Ret + Start + Mono + 0.3f * RainLowOut + UEng + UFx + UNz;
 				const float ExtL = AirLp.Lowpass(ExtCommon + BedL) * Dist;
 				const float ExtR = AirLpR.Lowpass(ExtCommon + BedR) * Dist;
-				const float EngBody = Pulse + Gs;
-				const float EngInt = (0.9f * EngBody + 1.5f * CabRes * CabBoom.K * CabBoom.Bandpass(EngBody) + 0.12f * Clat + 0.3f * Bark + 0.5f * Intake) * Gain * EngScale;
-				const float Cab = CabLp2.Lowpass(CabLp.Lowpass(EngInt + 0.25f * (BedL + BedR) + 0.5f * Mono));
-				const float In = 0.6f * Cab + 0.15f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut;      // the cab shuts most of the whistle out
+				const float EngBody = (Pulse + Gs) * Gain * EngScale * Own + UEng;
+				const float EngInt = 0.9f * EngBody + 1.5f * CabRes * CabBoom.K * CabBoom.Bandpass(EngBody) + (0.12f * Clat + 0.3f * Bark + 0.5f * Intake) * Gain * EngScale * Own;
+				const float Cab = CabLp2.Lowpass(CabLp.Lowpass(EngInt + 0.25f * (BedL + BedR) + 0.5f * (Mono + UNz)));
+				const float In = 0.6f * Cab + 0.15f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut + 0.8f * UFx;      // the cab shuts most of the whistle out
 				L = ExtL + (In - ExtL) * Interior;
 				R = ExtR + (In - ExtR) * Interior;
 			}
@@ -421,7 +432,7 @@ namespace HtsAud
 			if (!std::isfinite(L) || !std::isfinite(R))
 			{
 				// a filter blew up (it must not; a foreign number got through): silence and a clean restart
-				*this = VehicleSynth(P, Fs, bLight, GrainSrc);
+				*this = VehicleSynth(P, Fs, bLight, GrainSrc, UnitySrc);
 				L = R = 0.f;
 			}
 			Out[2 * I] = std::clamp(L, -1.f, 1.f);

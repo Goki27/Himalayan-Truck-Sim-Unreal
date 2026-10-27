@@ -286,3 +286,56 @@ Comb: the cepstrum of the spectral envelope through the harmonic peaks (Tests/Ve
 - **Synthesised:** the rhythm (cylinders, firing order, banks), the cranking, the end of the run-down, turbo whistle, exhaust / compression brake bark, the injection / valve tick (at 35 % of its old level), gear and transfer whine, the V10's fan, tyres, wind, rain, body, air, the cab's filter and boom. The traffic's engines stay synthesised (light voices; grains for them are a follow-up).
 - **One engine for three trucks:** the V8, the V10 and the six play the same recorded firings in their own rhythm. A recording of each engine type would be better; none is in the producer's folders.
 - **Not verified:** nobody has listened. The numbers say no comb, no zipper, no click, no clipping, the right loudness and a firing body; whether it sounds like a truck to the producer is the listening test. The cab's interior filter, the cab boom and the starter were not retuned by ear. Doppler: the player's camera views are fixed to the truck, so there is no shift to hear; the traffic has its own (section 9).
+
+## 14. The Unity project's truck sound, ported (2026-10-27): the default
+
+The producer, having heard the UE game: "the audios are too bad: the starting of the truck, everything; earlier when we built in Unity the audios were good". Decision D-AUD5: the player's truck plays the Unity project's mix, ported number for number into `Vehicle/Core/HtsAudUnity.*`, with the same recording files (`Data/Audio/unity/`). The synthesiser (sections 5-9) and the recorded firings (section 13) stay one switch away (`hts.audio.style unity | grains | synth`, `UHtsVehicleAudio::SetEngineStyle`).
+
+### 14.1 What the Unity project played (read from its files, 2026-10-27)
+
+Source: `D:\HimalayanTruckSim\Assets\_MAIN_DoNotDelete\HimalayanTruckSim\` (frozen, the producer's own): `Scripts/Audio/TruckAudio.cs`, `ProceduralTruckNoise.cs`, `TruckSoundProfile.cs`, `Data/Sound/TruckSound_Diesel6.asset` (on every player truck prefab there: the KrAZ-family Yak and its bodies, the CT680-class Monal, the BigRig, the 1613 lorry), `TruckSound_PV3S.asset` (the medium truck only), `Editor/AudioClipCutter.cs` (how the loops were cut).
+
+**Engine layers (Diesel6)**, each a looping AudioSource started at a random point of its first 90 %, through its own AudioLowPassFilter:
+
+| Layer | Clip | Volume | Fades in (rpm) | Fades out (rpm) | Recorded at | Pitch clamp | Load |
+|---|---|---|---|---|---|---|---|
+| idle | EngineIdle_Loop | 0.9 | (always) | 900-1300 | 650 | 0.55-2 | 0.5 (always) |
+| coast | EngineRun_Loop | 0.6 | 800-1100 | - | 1500 | 0.55-2 | 0.15 (coasting) |
+| load low | EngineLoad_Loop | 1.0 | 700-1050 | 1700-2100 | 1300 | 0.55-2 | 0.85 (pulling) |
+| load high | EngineMid_Loop | 0.9 | 1300-1750 | - | 1800 | 0.55-2 | 0.7 (pulling) |
+
+- volume = layer volume x fade-in x fade-out x lerp(0.15, 1, loadGain) x start fade x engine slider (0.9), loadGain = lerp(1, load or 1 - load, |layer load - 0.5| x 2); pitch = rpm / recorded rpm within the clamp; low-pass = lerp(900, 4500 Hz, max(load, throttle x 0.6)).
+- rpm smoothed with 1 - exp(-dt / 0.08) a frame, the load with 0.6 of that; the load is the combustion's share of the torque in gear, the pedal x 0.4 out of gear or in a shift.
+- **Start:** the starter loop (Starter_PV3S_Loop, made from the medium truck pack's start take) at 0.8 x Sfx while the key is held, at least 0.35 s (a tap is heard as a tap); when the engine fires, the starter stops and the start take (PV3S_Start) plays from 0.55 s (its catch) at Sfx; the layers fade in behind at 0.8 a second (from -0.5 at the crank: they wait for the catch). **Key off:** the stop take (PV3S_Stop) at 0.8 x Sfx, the layers fade out at 0.8 a second (1.25 s).
+- **One-shots:** the air puff (cut from goose278's CC0 air-brake recording) at 0.35 x Sfx on a shift between forward gears and at 0.25 x Sfx on the turbo dump (boost over 0.6, the pedal lifted); the release hiss (same recording) at 0.55 x Sfx when the brakes let go; the horn (mcpable's CC0 industrial air horn) at Sfx; the reverse beeper at 0.5 x Sfx. Diesel6 had no gear-shift clip.
+- **Procedural** (ProceduralTruckNoise): road roar = 0.15 x speed/80 km/h (x 1.4 on gravel or a broken road) x Sfx, brown noise through a 260 Hz one-pole x 2.2; wind = 0.12 x (speed/80)^2 x Sfx, white noise through 1400 Hz minus 350 Hz one-poles x 0.9; turbo whistle = 0.25 x boost^2 x start fade x engine slider, a sine at 2200 x (0.5 + boost) Hz with a slow flutter, x 0.05; exhaust brake = 0.6 x rpm/1800 x engine slider, noise bursts (6 ms) at the 6-cylinder firing rate through a 1600 Hz one-pole, x 3, clipped, x 0.6. Levels glide with 50 ms.
+- Sliders at their defaults: engine 0.9, effects 0.9. Spatial blend 0.7, logarithmic roll-off from 8 m.
+
+### 14.2 What UE played instead, and why it sounded worse
+
+- The synthesiser's engine (an impulse through three formants: a buzz) with the four Unity loops at 0.35 on top, and the loops pitched from rpm values measured on the files, which made the "mid" take a 660 rpm loop (Unity used it as its 1800 rpm load layer); the idle combed against the synthesiser (section 13: comb score 8.35).
+- The start: the starter loop, but the catch was a different recording from the producer's drop (an unknown truck), not the Unity start take from its catch point; the stall was another drop recording.
+- The horn: Horn_Truck and the drop's horns, not the Unity truck's air horn.
+- Every recording Unity played except PV3S_Start and PV3S_Stop was already in UE byte for byte (`Content/HimalayanTruckSim/Audio`, md5 checked).
+
+### 14.3 The port
+
+- `UnityDiesel6()` / `UnityPV3S()`: the two assets. `UnityLayerGain`, `UnityLayerPitch`, `UnityLowPassHz`: TruckAudio.Update's maths. `UnityState` (in `VehicleAudioLogic`, game thread): the smoothing, the start fade, the starter's timing, the one-shot counters, the procedural levels. `UnityVoice` and `UnityNoise` (in `VehicleSynth`, audio thread): the loops (resampled by their pitch, one state-variable low-pass at Q 1 on their sum: Unity's filter on each source is linear, so this is the same), the starter, catch, stop, puff, release, horn, beeper, and ProceduralTruckNoise sample for sample.
+- The recordings: `Data/Audio/unity/` (16-bit PCM; the stop take was 32-bit float and the horn 24-bit stereo, converted with SoX): engine_idle_loop, engine_mid_loop, engine_run_loop, engine_load_loop, starter_loop, engine_start, engine_stop, air_puff, air_release, horn_air, reverse_beeper_loop. Every loop's seam is smaller than its own 99.9th-percentile step (no click at the wrap).
+- In the Unity mix the synthesiser is silent except what Unity had no equivalent for or could not keep: the tyres off the tarmac (Unity's RVP dirt/mud/snow loops are prototype-only Freesound material), the skid, the bumps, rain and thunder, the indicator relay, and the cab view's muffling. The glue's own sample voices (the pitched loops, the drop's start and stall, the click, the puff and release, the horns, the beeper, the squeal) stay silent.
+- Levels: Unity's AudioSource volumes are the output (the synthesiser's +6 dB make-up of section 13 is taken back off them); the camera's distance gain of the logic stands in for Unity's 3D roll-off.
+
+### 14.4 Numbers (Tests/VehicleCore/Test_AudUnity.cpp, Test_AudUnityMix.cpp)
+
+- The maths: every layer gain, pitch and low-pass value checked against the hand-worked Unity formula (e.g. 1500 rpm full load: coast 0.243, load low 1.0, load high 0.4; coasting: 0.6, 0.405, 0.264).
+- The Yak outside: idle -23.7 LUFS, a 1500 rpm pull -17.8 LUFS (6 dB over the idle). The idle's spectrum against the Unity idle loop through the 900 Hz idle low-pass: r = 0.997 (the synthesiser alone 0.58). The pull's spectrum is nearest the load loop (r 0.73 against 0.47 for the idle loop).
+- The start in the scripted drive: silence, the starter -25 dB, the catch take -16 dB, the idle -18 dB; the key-off -25 dB, silent 3.5 s later.
+- The horn stands 3 dB over the idling engine (Unity's own levels: the horn at 0.9, the idle at 0.81 behind a 900 Hz low-pass) and takes over the colour.
+- 15-20 ms of CPU per second of audio (the synthesiser alone about 9).
+- A/B/C listening files of the Yak's drive (start, idle, pull away, three gear changes, the hill climb in the cab, the air brake release, the horn, the whole minute) with their numbers: `claude_temp/out/aud_ab/` and its `LISTENING_LOG.md`.
+
+### 14.5 Honest
+
+- Sampled: all of the engine, the start, the stop, the air, the horn, the beeper (as in Unity). Synthesised: the road roar, wind, turbo whistle and exhaust brake (as in Unity, the same code), and what 14.3 lists.
+- Not the same as Unity: the 3D roll-off (Unity's 0.7 spatial blend from 8 m against our distance gain per camera view), the cab's muffling (Unity had none), the surface sounds off the tarmac (synthesised, not Unity's RVP loops), the horn (one 2.6 s blast per press: the pawn reports a press, not a hold).
+- Not heard by anyone yet. The producer's ear in the editor decides between unity, grains and synth (`hts.audio.style`).

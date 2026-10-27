@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "Vehicle/Core/HtsAudGrain.h"
+#include "Vehicle/Core/HtsAudUnity.h"
 #include "Vehicle/Core/HtsAudTypes.h"
 
 namespace HtsAud
@@ -33,7 +34,8 @@ namespace HtsAud
 		/** Light: the cheap voice of a traffic vehicle (engine pulses and exhaust only, mono, no bed). */
 		/** Grains: the recordings of a real diesel cut at their firings (HtsAudGrain.h); with them every running firing plays a recorded grain and the synthesised pulse is left for the
 		 *  cranking and the last of the run-down; without them (or a set that is not usable) the engine is all synthesised. Traffic voices are light and never use grains. */
-		VehicleSynth(const EngineProfile& Profile, float SampleRate, bool bLight = false, std::shared_ptr<const GrainSet> Grains = nullptr);
+		/** Unity: the Unity project's recordings (HtsAudUnity.h); with them and SynthParams.Unity.bOn the mix is the Unity one. */
+		VehicleSynth(const EngineProfile& Profile, float SampleRate, bool bLight = false, std::shared_ptr<const GrainSet> Grains = nullptr, std::shared_ptr<const UnityRecordings> Unity = nullptr);
 
 		/** Renders Frames stereo frames, interleaved L R, into Out (2 x Frames floats). Params are the targets of this block. */
 		void Render(float* Out, int Frames, const SynthParams& Params);
@@ -48,6 +50,8 @@ namespace HtsAud
 		uint64_t LimitedFrames() const { return Limited; }
 		/** The engine body comes from recorded grains. */
 		bool UsesGrains() const { return Grain.Usable(); }
+		/** The Unity recordings are loaded (the mix is Unity's while SynthParams.Unity.bOn). */
+		bool HasUnity() const { return UVoice.Usable(); }
 		/** The largest resampling of a grain so far, |ratio - 1| (never above GrainEngine::MaxPitchDev). */
 		double GrainPitchDev() const { return Grain.PitchDevSeen(); }
 
@@ -61,6 +65,9 @@ namespace HtsAud
 		EngineProfile P;
 		std::shared_ptr<const GrainSet> GrainSrc;
 		GrainEngine Grain;
+		std::shared_ptr<const UnityRecordings> UnitySrc;
+		UnityVoice UVoice;
+		UnityNoise UNoise;
 		float Fs = 48000.f;
 		bool bLight = false;
 		uint32_t RngState = 1u;

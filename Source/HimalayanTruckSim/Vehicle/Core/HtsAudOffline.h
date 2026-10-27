@@ -75,17 +75,19 @@ namespace HtsAud
 	std::vector<float> RenderTrafficParade(const std::vector<ParadeItem>& Items, float SampleRate);
 
 	/** The 60 s highlight of a truck for the producer's ear (Script above). Rec null: the synthesiser alone; else the recordings play on top as the game plays them. */
-	/** Grains: the engine body from recordings (HtsAudGrain.h); the game then mutes the four pitched loops (RecordedMix 0), and so does this. */
+	/** Grains: the engine body from recordings (HtsAudGrain.h); the game then mutes the four pitched loops (RecordedMix 0), and so does this. Unity: the Unity project's mix
+	 *  (HtsAudUnity.h), which plays every recording itself: the sample voices of Rec are then silent, the horn is the Unity air horn. */
 	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script = HighlightScript::Heavy, std::vector<HighlightFrame>* Trace = nullptr,
-		const VehicleSpecNumbers* Spec = nullptr, std::shared_ptr<const GrainSet> Grains = nullptr);
+		const VehicleSpecNumbers* Spec = nullptr, std::shared_ptr<const GrainSet> Grains = nullptr, std::shared_ptr<const UnityRecordings> Unity = nullptr);
 
 	/** Idle to governor in Seconds at a fixed load, the engine alone (exterior). */
 	std::vector<float> RenderSweep(const EngineProfile& P, double Seconds, float SampleRate, float Fuel = 0.7f);
 
 	/** The engine held at Rpm and Load through the logic for Seconds, heard from camera view View (1 = the cab). */
-	std::vector<float> RenderHold(const EngineProfile& P, double Rpm, double Load, double Seconds, float SampleRate, int View = 2, std::shared_ptr<const GrainSet> Grains = nullptr);
+	std::vector<float> RenderHold(const EngineProfile& P, double Rpm, double Load, double Seconds, float SampleRate, int View = 2, std::shared_ptr<const GrainSet> Grains = nullptr,
+		std::shared_ptr<const UnityRecordings> Unity = nullptr);
 
 	/** A 46 s drive: key on, crank, catch, idle, pull away through the gears under load, the cab view, a lift and the exhaust brake down a hill on gravel, braking to a stop, reverse with
 	 *  the reversing alert, key off. */
-	std::vector<float> RenderDrive(const EngineProfile& P, float SampleRate, std::shared_ptr<const GrainSet> Grains = nullptr);
+	std::vector<float> RenderDrive(const EngineProfile& P, float SampleRate, std::shared_ptr<const GrainSet> Grains = nullptr, std::shared_ptr<const UnityRecordings> Unity = nullptr);
 }

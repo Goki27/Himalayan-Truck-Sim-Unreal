@@ -125,6 +125,24 @@ namespace HtsAud
 		bool BodyThump = false; double Thump = 0.0;     // a bump stop or a pothole, 0..1
 	};
 
+	constexpr int UnityMaxLayers = 4;
+
+	/** The Unity project's truck mix (HtsAudUnity.h) as the game thread sends it every frame. Counters fire one-shots. */
+	struct UnityParams
+	{
+		bool bOn = false;                                     // play the Unity mix (and mute the synthesiser's own engine and bed)
+		float LayerGain[UnityMaxLayers] = {};
+		float LayerPitch[UnityMaxLayers] = { 1.f, 1.f, 1.f, 1.f };
+		int LayerClip[UnityMaxLayers] = {};
+		float LowPassHz = 4500.f;
+		float StarterGain = 0.f;                              // the starter loop while cranking
+		float CatchSeconds = 0.f;
+		uint32_t CatchCount = 0, StopCount = 0, PuffCount = 0, ReleaseCount = 0, HornCount = 0;
+		float PuffGain = 0.f;
+		float BeeperGain = 0.f;
+		float Roar = 0.f, Wind = 0.f, Turbo = 0.f, TurboPitch = 1.f, Jake = 0.f;   // ProceduralTruckNoise's levels
+	};
+
 	/** What the synthesiser renders (audio thread). Targets: the synthesiser ramps every number over its block, so a jump here is no click. Counters trigger its one-shots. */
 	struct SynthParams
 	{
@@ -159,6 +177,7 @@ namespace HtsAud
 		uint32_t BlowOffCount = 0;
 		uint32_t ThunderCount = 0; float ThunderGain = 0.f, ThunderLowpassHz = 2000.f;
 		uint32_t ClickCount = 0; float ClickGain = 0.f; bool bClickOn = true;     // the indicator relay: a tick when the lamp comes on, a lower tock when it goes off
+		UnityParams Unity;                // the Unity mix (on when the glue has its recordings)
 	};
 
 	/** The recorded layers that the glue plays as sample voices, and their numbers. */

@@ -6,6 +6,13 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-AUD5 The player's truck sounds as it did in the Unity project: its mix ported number for number, its recordings, the default; the synthesiser and the recorded firings stay behind a switch** (vehicle-audio session, 2026-10-27; `Research/VEHICLE_AUDIO_REFERENCE.md` section 14)
+- Producer, after hearing the UE game: "the audios are too bad: the starting of the truck, everything; earlier when we built in Unity the audios were good". The main chat: the Unity sound is the bar.
+- Found: every recording Unity played is already in the UE project byte for byte, except the two start / stop takes of the medium truck's pack; what differed was the mix. UE played the synthesiser's engine with the loops at 0.35 and the "mid" loop pitched as a 660 rpm take (Unity used it as its 1800 rpm "load high" layer), started with a different recording from the producer's drop instead of Unity's starter loop and the start take from its catch point, and blew a different horn.
+- Options: (a) tune the UE mix by ear towards Unity's: nobody here can listen, and it would drift; (b) port Unity's TruckAudio.cs, ProceduralTruckNoise.cs and TruckSound_Diesel6.asset exactly into the tested core, with the same files; (c) keep D-AUD4's recorded firings as the default.
+- Chosen (b), as the default (`UHtsVehicleAudio::EngineStyle` 0; `hts.audio.style unity | grains | synth` in the editor). The recordings play inside the synth voice from `Data/Audio/unity/` (no editor import needed, the offline renders are the game). The synthesiser keeps only what Unity did not have: the tyres off the tarmac (Unity's RVP surface loops are not licensed for release), the skid, the bumps, the weather, the indicator relay, the cab's muffling.
+- Cost and risks: 15-20 ms of CPU per second of audio, 7.2 MB of WAV in LFS. The medium truck's pack (most of these takes) needs its store page checked before the Steam build. D-AUD4's firings stay one switch away if the producer prefers them.
+
 **D-AUD4 The engine body of the player's trucks is made of recorded firings (pitch-synchronous grains of a real diesel); the synthesiser keeps the layers around it** (vehicle-audio session, 2026-10-27; `Research/VEHICLE_AUDIO_REFERENCE.md` section 13)
 - Producer, after his hand test: "the audio of the truck is very bad"; the main chat: build on real recordings already in the producer's folders, keep the synthesiser for turbo, exhaust brake and valve noise, check it with numbers.
 - Options:

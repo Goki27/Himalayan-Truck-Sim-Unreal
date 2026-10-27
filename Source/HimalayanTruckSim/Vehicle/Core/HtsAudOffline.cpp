@@ -27,10 +27,12 @@ namespace HtsAud
 		return Out;
 	}
 
-	std::vector<float> RenderHold(const EngineProfile& P, double Rpm, double Load, double Seconds, float SampleRate, int View, std::shared_ptr<const GrainSet> Grains)
+	std::vector<float> RenderHold(const EngineProfile& P, double Rpm, double Load, double Seconds, float SampleRate, int View, std::shared_ptr<const GrainSet> Grains,
+		std::shared_ptr<const UnityRecordings> Unity)
 	{
 		VehicleAudioLogic L(P);
-		VehicleSynth S(P, SampleRate, false, Grains);
+		VehicleSynth S(P, SampleRate, false, Grains, Unity);
+		L.bUnityStyle = S.HasUnity();
 		L.Hold(Rpm, Load);
 		const int PerFrame = static_cast<int>(SampleRate / 60.f);
 		const int Frames = static_cast<int>(std::max(0.0, Seconds) * 60.0);
@@ -42,10 +44,11 @@ namespace HtsAud
 		return Out;
 	}
 
-	std::vector<float> RenderDrive(const EngineProfile& P, float SampleRate, std::shared_ptr<const GrainSet> Grains)
+	std::vector<float> RenderDrive(const EngineProfile& P, float SampleRate, std::shared_ptr<const GrainSet> Grains, std::shared_ptr<const UnityRecordings> Unity)
 	{
 		VehicleAudioLogic L(P);
-		VehicleSynth S(P, SampleRate, false, Grains);
+		VehicleSynth S(P, SampleRate, false, Grains, Unity);
+		L.bUnityStyle = S.HasUnity();
 		const int PerFrame = static_cast<int>(SampleRate / 60.f);
 		std::vector<float> Out;
 		Out.reserve(static_cast<size_t>(60 * 46) * PerFrame * 2);
@@ -296,11 +299,12 @@ namespace HtsAud
 	}
 
 	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script, std::vector<HighlightFrame>* Trace, const VehicleSpecNumbers* Spec,
-		std::shared_ptr<const GrainSet> Grains)
+		std::shared_ptr<const GrainSet> Grains, std::shared_ptr<const UnityRecordings> Unity)
 	{
 		const float Fs = (SampleRate > 0.f && std::isfinite(SampleRate)) ? SampleRate : 48000.f;
 		VehicleAudioLogic L(P);
-		VehicleSynth S(P, Fs, false, Grains);
+		VehicleSynth S(P, Fs, false, Grains, Unity);
+		L.bUnityStyle = S.HasUnity();      // as the game: the Unity mix plays its own recordings, the sample voices stay silent
 		if (S.UsesGrains()) L.RecordedMix = 0.0;          // as the game: the recorded firings replace the pitched loops
 		const int PerFrame = static_cast<int>(Fs / 60.f);
 		const int Frames = 60 * 60;
@@ -333,7 +337,8 @@ namespace HtsAud
 			float* Dst = Out.data() + static_cast<size_t>(F) * PerFrame * 2;
 			S.Render(Dst, PerFrame, O.Synth);
 			if (Trace) Trace->push_back(HighlightFrame{ Gear, In.bLowRange, O.Synth.Rpm, O.Synth.Boost, O.Synth.TransferWhineGain, O.Synth.EngineBrake, O.Synth.Fuel });
-			if (!Rec) continue;
+			if (L.bUnityStyle && !bHornDone && T >= HornT) { L.Horn(); bHornDone = true; }
+			if (!Rec || L.bUnityStyle) continue;
 			// the recordings on top, with the component's gains (HtsVehicleAudio::Update)
 			const float Vol = O.SampleGain, Lp = O.SampleLowpassHz;
 			for (int K = 0; K < 4; ++K) Loops[K].Set(O.LoopGain[K] * Vol, O.LoopPitch[K], Lp);

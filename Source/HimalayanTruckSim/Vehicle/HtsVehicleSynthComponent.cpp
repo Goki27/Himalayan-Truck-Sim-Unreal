@@ -12,12 +12,13 @@ UHtsVehicleSynthComponent::UHtsVehicleSynthComponent(const FObjectInitializer& O
 
 UHtsVehicleSynthComponent::~UHtsVehicleSynthComponent() = default;
 
-void UHtsVehicleSynthComponent::Configure(const HtsAud::EngineProfile& Profile, bool bLight, std::shared_ptr<const HtsAud::GrainSet> Grains)
+void UHtsVehicleSynthComponent::Configure(const HtsAud::EngineProfile& Profile, bool bLight, std::shared_ptr<const HtsAud::GrainSet> Grains, std::shared_ptr<const HtsAud::UnityRecordings> Unity)
 {
 	FScopeLock L(&Lock);
 	PendingProfile = Profile;
 	bPendingLight = bLight;
 	PendingGrains = MoveTemp(Grains);
+	PendingUnity = MoveTemp(Unity);
 	++ProfileSerial;
 }
 
@@ -32,7 +33,7 @@ bool UHtsVehicleSynthComponent::Init(int32& SampleRate)
 	NumChannels = 2;
 	Rate = SampleRate > 0 ? static_cast<float>(SampleRate) : 48000.f;
 	FScopeLock L(&Lock);
-	Synth = MakeUnique<HtsAud::VehicleSynth>(PendingProfile, Rate, bPendingLight, PendingGrains);
+	Synth = MakeUnique<HtsAud::VehicleSynth>(PendingProfile, Rate, bPendingLight, PendingGrains, PendingUnity);
 	BuiltSerial = ProfileSerial;
 	return true;
 }
@@ -47,13 +48,14 @@ int32 UHtsVehicleSynthComponent::OnGenerateAudio(float* OutAudio, int32 NumSampl
 	HtsAud::SynthParams Params;
 	HtsAud::EngineProfile NewProfile;
 	std::shared_ptr<const HtsAud::GrainSet> NewGrains;
+	std::shared_ptr<const HtsAud::UnityRecordings> NewUnity;
 	bool bRebuild = false, bLight = false;
 	{
 		FScopeLock L(&Lock);
 		Params = Pending;
-		if (ProfileSerial != BuiltSerial) { NewProfile = PendingProfile; bLight = bPendingLight; NewGrains = PendingGrains; BuiltSerial = ProfileSerial; bRebuild = true; }
+		if (ProfileSerial != BuiltSerial) { NewProfile = PendingProfile; bLight = bPendingLight; NewGrains = PendingGrains; NewUnity = PendingUnity; BuiltSerial = ProfileSerial; bRebuild = true; }
 	}
-	if (bRebuild) *Synth = HtsAud::VehicleSynth(NewProfile, Rate, bLight, MoveTemp(NewGrains));
+	if (bRebuild) *Synth = HtsAud::VehicleSynth(NewProfile, Rate, bLight, MoveTemp(NewGrains), MoveTemp(NewUnity));
 	const uint64 C0 = FPlatformTime::Cycles64();
 	Synth->Render(OutAudio, NumSamples / 2, Params);
 	const double Ms = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0);
