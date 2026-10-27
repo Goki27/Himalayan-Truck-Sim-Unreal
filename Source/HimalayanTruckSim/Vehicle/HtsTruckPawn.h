@@ -315,6 +315,7 @@ private:
 	bool bLockAid = true;                      // locks the differentials while a driven wheel spins at crawl speed with the pedal down
 	HtsVeh::LockAid LockAidState;              // the core's lock aid rule
 	HtsVeh::Autopilot Pilot;                   // the route driver of the core (the same one the offline lane drive-through uses)
+	bool bPilotHeld = false;                   // it stands for traffic in its path (one log line when that changes)
 	bool bCockpitView = false;
 	bool bReverseMode = false;
 	bool bGroundReady = false;                 // the physics body is dormant until the ground under the truck has streamed in

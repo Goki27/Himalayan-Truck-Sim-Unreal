@@ -17,6 +17,42 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 - Cost and risks: 13.6 ms of CPU per second of audio (9.0 without), 0.28 s once per set at load. One recorded engine (an air-cooled six from a store pack the producer bought; check its store page before the Steam build) plays the V8, the V10 and the six in their own rhythm: a recording of each engine type would be better, none is in the producer's folders. Nobody has listened yet.
 - How others do it: driving games play recordings of engines, as loop sets crossfaded by rpm and load or as granular resynthesis of a recorded run-up (the paper above; commercial audio middleware sells such engines); no source read for any one game's method.
 
+**D-AP1 The route autopilot keeps its lane and brakes for traffic; its speed plan reads bends at their real curvature** (the main chat, on the hill-traffic film of 2026-10-27, take 3: a coach stood 24 s in plain view above a hairpin and the truck drove into it at 4.9 m/s; at the hairpin's exit it cut the inside by 2 m and swept the oncoming lane with its nose)
+- **Findings:**
+  - The routes are the road's centre line, and the autopilot drove on it: half the truck was always in the oncoming lane.
+  - It knew nothing of traffic.
+  - The speed plan divided the turn between two 3 m chords by 6 m instead of 3 m. Every bend was planned sqrt(2) too fast: 4.4 m/s2 sideways, not the 2.2 it states; a laden truck rolls near 3.5. The old steering hid this by cutting the bends.
+  - The route builder's splices (5 m sideways steps, 1.8 m stubs out and back, 20 on the hero road) reached the steering raw.
+- **Options for the steering:**
+  - (a) a Stanley controller on the front axle (tried);
+  - (b) pursuit referenced at the front axle (tried);
+  - (c) the old pursuit from the body's origin, on a better line.
+- **Decision: (c).**
+  - The line is the route smoothed over about 18 m and kept 1.75 m to the left (half a 3.5 m lane; India keeps left).
+  - In a bend to the right it is swung out, so the tandem keeps off the centre line. The front axle runs on sqrt((R + half width + 0.5)^2 + wheelbase^2).
+  - In a bend to the left it is moved in by the pursuit's own outward offset of the front axle, (wheelbase^2 - (wheelbase - front axle)^2) / 2R. It never moves in past the truck's tightest turn.
+  - Both are capped at 1.5 m (`MaxSwingM`, a design value).
+  - Why not (a): it met a bend tighter than the truck turns too late (2.5 m wide in `Drive_Arc_R40_And_R12`) and fought the body's crab on a leaning slope (stuck in `Drive_Gravel_Climb_Needs_The_Locks`).
+  - Why not (b): worse at left-hand exits.
+- **Traffic:**
+  - The pawn gives the autopilot the traffic subsystem's contact boxes within 90 m: tier-A shells and wrecks, through `UHtsTrafficSubsystem::GetVehicleBoxesNear`.
+  - The autopilot sweeps the truck's footprint along its lane, twice:
+    - with each vehicle moved on its velocity (oncoming, crossing);
+    - where they are now, with the lead's speed (a lorry ahead: it follows at the standing gap plus 1 s of the lead's speed).
+  - It stops 3 m short (`ObstacleStopM`) at 2.5 m/s2 (`ObstacleDecel`, half a laden truck's brakes) and holds on the brake.
+  - It gives the full pedal when the stop plus the slope need more than 3 m/s2.
+- **Results:**
+  - The coach 30 m ahead on the hero road, up and down, empty and laden, rolling or from rest: the truck stops 2.2-3.5 m short, creeps under 0.1 m and drives on.
+  - Past a hairpin exit: 2.2-3.1 m. A lorry ahead at 3 m/s: followed at 5.6 m. A car coming head-on that pulls up: 3.0 m.
+  - Hairpins of 16 and 22 m, both ways, up and down 12 %, empty and laden: no corner in the oncoming lane.
+  - The hero road up: none. Down: nose at most 0.42 m, at a splice.
+  - The old autopilot (the red run): contact in every case, the nose 3-4.9 m into the oncoming lane.
+- **Costs:**
+  - The empty climb of the hero road now takes 206 s outside the undrivable bends (was 172). It averages 19 km/h; the real truck does 20-25. The planned 2.2 m/s2 sideways, a design value, now sets the time: a sourced value is open.
+  - A bend tighter than the truck turns, on its inside lane (the 8.5 m bend at s 946-958 going down), still takes the whole road, as it does for a real driver.
+- **Tests:** `Tests/VehicleCore/Test_AutopilotTraffic.cpp`, 11 tests.
+- **What others do:** ETS2's and ATS's AI trucks follow lane splines with a look-ahead and swing wide in tight turns; driver-model research uses pursuit or Stanley on lane centres with an ACC-style gap (a standstill gap plus a time headway).
+
 **D-GRD2 Made links steeper than 25 % are closed to vehicles, not lengthened yet; roads of the data are never closed** (road-look session, on D-GRD1 part 2; register I132, the list in `ROAD_CLOSED_LINKS.md`)
 - **Finding:** after the network grade solve, 24 roads the generator made are steeper than 25 % over 30 m (1,275 m of game road; NH 270744: 26 m down in 67 m, 44.6 %). Most are stretches taken back from the highway skeleton, or links between two nodes that the solve may not move. A further 56 roads of the data (6.6 km) are as steep somewhere.
 - **Options:**

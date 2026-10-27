@@ -856,7 +856,17 @@ void AHtsTruckPawn::BuildPilot()
 	HtsVeh::AutopilotParams AP;
 	AP.RouteSpeed = RouteSpeedMs;
 	AP.Wheelbase = Spec->SteerWheelbase();
-	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered && Ax.MaxSteerDeg > 1.f) { AP.MaxSteerRad = FMath::DegreesToRadians(Ax.MaxSteerDeg); break; } }
+	for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bSteered && Ax.MaxSteerDeg > 1.f) { AP.MaxSteerRad = FMath::DegreesToRadians(Ax.MaxSteerDeg); AP.FrontAxleM = Ax.X; break; } }
+	// the route is the road's centre line: the truck keeps left in its lane (half a 3.5 m lane), and its footprint (the colliding parts, as the traffic sees the truck) is what must
+	// clear the traffic standing or moving in its path
+	AP.LaneOffsetM = 1.75;
+	const FBox Local = CalculateComponentsBoundingBoxInLocalSpace(false);
+	if (Local.IsValid && !Local.ContainsNaN())
+	{
+		AP.FrontM = FMath::Max(Local.Max.X * 0.01, 0.5);
+		AP.RearM = FMath::Max(-Local.Min.X * 0.01, 0.5);
+		AP.HalfWidthM = FMath::Max(FMath::Max(FMath::Abs(Local.Min.Y), FMath::Abs(Local.Max.Y)) * 0.01, 0.5);
+	}
 	std::vector<HtsVeh::V2> Pts;
 	Pts.reserve(Route.Num());
 	for (const FVector2D& P : Route) Pts.push_back(HtsVeh::V2{ P.X * 0.01, P.Y * 0.01 });
@@ -1263,7 +1273,25 @@ void AHtsTruckPawn::RunRoute(float Dt)
 		return;
 	}
 
-	// the core's autopilot drives (the driver of the offline lane drive-through: pure pursuit on a point ahead, a speed plan from the bends and the end of the route, the lock aid on a spinning climb)
+	// the core's autopilot drives (the driver of the offline lane drive-through: the steered axle on the left lane, a speed plan from the bends and the end of the route, the lock aid on a
+	// spinning climb), and brakes for the traffic in its path: the boxes of the traffic's own contact check within 90 m (the hill-traffic film of 2026-10-27: a coach stood 24 s in plain view
+	// and the truck drove into it at 4.9 m/s)
+	{
+		std::vector<HtsVeh::AutopilotObstacle> Obs;
+		if (const UHtsTrafficSubsystem* Traffic = GetWorld()->GetSubsystem<UHtsTrafficSubsystem>())
+		{
+			TArray<Hts::ContactBox> Boxes;
+			Traffic->GetVehicleBoxesNear(Pos, 90.0, Boxes);
+			Obs.reserve(Boxes.Num());
+			for (const Hts::ContactBox& B : Boxes)
+			{
+				HtsVeh::AutopilotObstacle O;
+				O.Centre = HtsVeh::V2{ B.Centre.X, B.Centre.Y }; O.Forward = HtsVeh::V2{ B.Forward.X, B.Forward.Y }; O.HalfLen = B.HalfLen; O.HalfWidth = B.HalfWidth; O.Velocity = HtsVeh::V2{ B.Velocity.X, B.Velocity.Y };
+				Obs.push_back(O);
+			}
+		}
+		Pilot.SetObstacles(std::move(Obs));
+	}
 	const FVector Fwd = GetActorForwardVector();
 	const HtsVeh::DriverInput D = Pilot.Update(Pos.X * 0.01, Pos.Y * 0.01, Fwd.X, Fwd.Y, V, Dt, LastOutput.bWheelspin, LastOutput.GradePct, LastOutput.GroundedWheels, LastOutput.Wheels.Num(), LastOutput.EngineRpm);      // the grade: the exhaust brake on long descents (it was never passed), the throttle's feed-forward on climbs; the wheels and rpm: the lock aid sees a hanging wheel
 	const float Vt = static_cast<float>(Pilot.TargetSpeed);
@@ -1274,6 +1302,14 @@ void AHtsTruckPawn::RunRoute(float Dt)
 	Input.bParkingBrake = false;
 	Input.bDiffLock = D.bDiffLock;
 	Input.bInterAxleLock = D.bInterAxleLock;
+	const bool bHeld = Pilot.ObstacleGap < 1e8 && Pilot.TargetSpeed < 0.5;
+	if (bHeld != bPilotHeld && !LogFile.IsEmpty())
+	{
+		const FString Line = bHeld ? FString::Printf(TEXT("AUTOPILOT held for traffic t %.1f s %.0f gap %.1f m speed %.1f"), ScriptTime, RouteProgressCm * 0.01f, Pilot.ObstacleGap, V)
+		                           : FString::Printf(TEXT("AUTOPILOT drives on t %.1f s %.0f"), ScriptTime, RouteProgressCm * 0.01f);
+		FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	}
+	bPilotHeld = bHeld;
 
 	// what a driver would feel
 	const FVector Vel = Hull->GetPhysicsLinearVelocity() * 0.01;

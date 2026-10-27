@@ -131,13 +131,14 @@ HTS_TEST(Hero_Route_Kathgodam_Nainital_Empty_And_Laden)
 		// everywhere else: what a driver would feel as a fault of the truck
 		for (const int K : { DriveMonitor::Jolt, DriveMonitor::Airborne, DriveMonitor::Roll, DriveMonitor::Fall, DriveMonitor::OffRoad, DriveMonitor::Runaway })
 			HTS_CHECK_MSG(R.Mon.K[K].Count == 0, std::string(DriveMonitor::Name(K)) + " away from the undrivable bends, worst at s " + HtsTest::Show(R.Mon.K[K].AtS));
-		// the speed plan alone takes 158 s (Hero_Route_Geometry); the climbs and the pull-aways add to it. A real truck on the Kathgodam - Nainital road averages about 20-25 km/h: 180-225 s for 1,259 m
-		// timed outside the two undrivable bends (how long a crash and a put-back there take is not the truck's): the speed plan needs about 133 s for the rest. The route climbs 11.5 % on average (the map's
-		// 1:10 vertical scale doubles the real grades): the KrAZ-250's 176 kW hold the empty truck at 28-30 km/h in third on 12 %, the laden one at 8.8 km/h in first or 14-16 km/h in second
-		// (Gearbox_Full_Throttle_Climb_12pct): empty about 22 km/h on the whole route, laden 12-14 km/h (the main chat, 2026-10-27: "laden 12 % about 12-15 km/h is fine"; the first story job runs
-		// unladen or lightly laden)
+		// the speed plan alone takes 205 s (Hero_Route_Geometry; 158 s until 2026-10-27, when its bends were read at half their curvature: 4.4 m/s2 sideways, not 2.2); the climbs and the pull-aways
+		// add to it. A real truck on the Kathgodam - Nainital road averages about 20-25 km/h: 180-225 s for 1,259 m, timed outside the two undrivable bends (how long a crash and a put-back there take is
+		// not the truck's). The route climbs 11.5 % on average (the map's 1:10 vertical scale doubles the real grades): the KrAZ-250's 176 kW hold the empty truck at 28-30 km/h in third on 12 %, the
+		// laden one at 8.8 km/h in first or 14-16 km/h in second (Gearbox_Full_Throttle_Climb_12pct): the empty truck keeps to its plan (the plan plus 10 s), laden 12-14 km/h (the main chat,
+		// 2026-10-27: "laden 12 % about 12-15 km/h is fine"; the first story job runs unladen or lightly laden). With the bends at 2.2 m/s2 the empty truck averages 19 km/h on the whole route, a
+		// little under the real 20-25: the planned sideways acceleration (a design value) now sets the time
 		std::printf("      %.0f s outside the two undrivable bends (%.0f s there)\n", R.Seconds - R.ExcusedSeconds, R.ExcusedSeconds);
-		if (Cargo == 0.0) HTS_CHECK(R.Seconds - R.ExcusedSeconds < 200.0);
+		if (Cargo == 0.0) HTS_CHECK(R.Seconds - R.ExcusedSeconds < 215.0);
 		else HTS_CHECK(R.Seconds - R.ExcusedSeconds < 350.0);
 	}
 }

@@ -245,6 +245,12 @@ namespace HtsVeh
 		double Wetness = 0.0;
 		double UnsprungKg = 0.0;            // Spec::UnsprungMassKg (wheel hop; 0 = the massless wheel of the game today)
 		std::vector<std::pair<double, double>> ExcusedS;    // route stretches (s from, s to) known to be undrivable by the geometry (a route bend tighter than the turning circle): what happens there goes to DriveResult::Excused
+		double LaneOffset = 0.0;            // AutopilotParams::LaneOffsetM: the truck keeps this far left of the route line (the routes are the road's centre line; India keeps left: 1.75 = half a lane)
+		std::vector<AutopilotObstacle> Obstacles;    // traffic standing or moving on the road (moved on its velocity): given to the autopilot every update and checked against the truck's footprint
+		double ObstacleUntil = 1e9;         // s after the start when the obstacles leave the road (the truck must pull away again)
+		double ObstacleStopAfter = 1e9;     // s after the start when the moving obstacles stop where they are (a car that pulls up and waits)
+		double FootFront = 4.7, FootRear = 4.9, FootHalfWidth = 1.25;   // the truck's footprint around its origin, m (the Yak 6x4: 9.6 x 2.5 m)
+		std::vector<std::pair<double, double>> LaneExcusedS;    // route stretches where the road is too tight for the truck to keep its lane (a bend of the inside lane tighter than its turning circle): left out of the lane measures, as ExcusedS is
 	};
 
 	struct DriveResult
@@ -264,6 +270,13 @@ namespace HtsVeh
 		std::vector<double> TeleportS;   // route progress of every put-back
 		double ExcusedSeconds = 0.0;     // time spent in DriveOptions::ExcusedS and the 2 s after a put-back
 		double SecondsInFirstAtRedline = 0.0;   // first gear held near the redline while the plan wants more speed and second gear was within reach (the box cannot get out of it)
+		double MinObstacleGap = 1e9;     // the closest the footprint came to an obstacle (m; 0 = they touched)
+		bool bObstacleContact = false;
+		double HeldCreep = 0.0;          // how far the truck moved after it first stopped for an obstacle, while the obstacle stood (m)
+		bool bStoppedForObstacle = false;
+		double MaxNoseOncoming = 0.0, NoseOncomingS = 0.0;   // the front corners past the route line into the oncoming lane (m) and the route s of the worst (outside DriveOptions::ExcusedS)
+		double MaxBodyOncoming = 0.0, BodyOncomingS = 0.0;   // any corner of the footprint
+		double MaxPastEdge = 0.0, PastEdgeS = 0.0;           // any corner past the edge of the drivable road (the wider of Lane::EL / ER, as the ribbon ground has it), either side
 	};
 
 	inline DriveResult DriveRoute(const Terrain& T, const Lane& Ln, const DriveOptions& O)
@@ -281,25 +294,73 @@ namespace HtsVeh
 		Sp.UnsprungMassKg = O.UnsprungKg;
 		Sp.BrakeRefMass = YakMassKg(YakCargoT);                                                  // the brakes of the game are sized for the laden truck (ToCoreSpec: kerb + max cargo)
 		if (std::getenv("HTS_NOHILL")) Sp.bHillStartAssist = false;                 // debug: the lane drive without the hill-start hold
-		Rig R;
-		const double Yaw0 = std::atan2(Pts[1].Y - Pts[0].Y, Pts[1].X - Pts[0].X);
-		{
-			const V3 Cog0 = YakCog(Sp);
-			double Mass = YakMassKg();
-			V3 Cog = Cog0;
-			if (O.CargoT > 0.0) { Cog = (Cog0 * YakKerbT + YakCargoAt() * O.CargoT) / (YakKerbT + O.CargoT); Mass += O.CargoT * 1000.0; }
-			R.Init(Sp, Mass, Cog, T, Pts[0].X, Pts[0].Y, Yaw0, 0.15);
-			R.Dt = 1.0 / 120.0;
-		}
 		AutopilotParams AP;
 		AP.MaxSteerRad = Deg2Rad(Sp.Axles[0].MaxSteerDeg);
 		AP.Wheelbase = Sp.SteerWheelbase;
 		AP.RouteSpeed = O.RouteSpeed;
 		AP.bTractionAid = O.bTractionAid;
 		AP.bEngineBrake = O.bEngineBrake;
+		AP.LaneOffsetM = O.LaneOffset;
+		AP.FrontAxleM = Sp.Axles[0].X;
+		AP.FrontM = O.FootFront; AP.RearM = O.FootRear; AP.HalfWidthM = O.FootHalfWidth;
 		Autopilot Pilot;
 		Pilot.Start(Pts, Lim, AP);
 		Res.Length = Pilot.R.Total;
+		Rig R;
+		const V2 P0 = Pilot.R.P[0], P1 = Pilot.R.P[1];                       // the start of the lane the truck keeps (the route itself without a lane offset)
+		const double Yaw0 = std::atan2(P1.Y - P0.Y, P1.X - P0.X);
+		{
+			const V3 Cog0 = YakCog(Sp);
+			double Mass = YakMassKg();
+			V3 Cog = Cog0;
+			if (O.CargoT > 0.0) { Cog = (Cog0 * YakKerbT + YakCargoAt() * O.CargoT) / (YakKerbT + O.CargoT); Mass += O.CargoT * 1000.0; }
+			R.Init(Sp, Mass, Cog, T, P0.X, P0.Y, Yaw0, 0.15);
+			R.Dt = 1.0 / 120.0;
+		}
+		// the road's centre line (the route smoothed as the autopilot reads it: a splice of the route builder, a 5 m sideways step or a 1.8 m stub out and back, is no part of the road) with its
+		// stations and the road's left edge, for where the truck's corners are (the oncoming lane is right of the line)
+		Route Centre;
+		{
+			AutopilotParams A0 = AP;
+			A0.LaneOffsetM = 0.0;
+			Centre.Build(Pts, Lim, A0);
+		}
+		const std::vector<V2>& CP = Centre.P;
+		int CIdx = 0;
+		auto ToRoad = [&](double Qx, double Qy, double& Lat, double& Edge, double& Sq)
+		{
+			double Best = 1e12;
+			for (int J = std::max(CIdx - 30, 0); J <= std::min(CIdx + 60, static_cast<int>(N) - 2); ++J)
+			{
+				const double Dx = CP[J + 1].X - CP[J].X, Dy = CP[J + 1].Y - CP[J].Y, L2 = std::max(Dx * Dx + Dy * Dy, 1e-9);
+				const double Tq = Clamp(((Qx - CP[J].X) * Dx + (Qy - CP[J].Y) * Dy) / L2, 0.0, 1.0);
+				const double Px = CP[J].X + Dx * Tq, Py = CP[J].Y + Dy * Tq;
+				const double D = std::hypot(Qx - Px, Qy - Py);
+				if (D < Best && L2 > 1e-6) { Best = D; Lat = ((Qx - Px) * Dy - (Qy - Py) * Dx) / std::sqrt(L2); Edge = std::max(Lerp(Ln.EL[J], Ln.EL[J + 1], Tq), Lerp(Ln.ER[J], Ln.ER[J + 1], Tq)); Sq = Centre.S[J] + (Centre.S[J + 1] - Centre.S[J]) * Tq; }
+			}
+			return Best;
+		};
+		// the distance between two turned rectangles on the plane (0 when they overlap): the nearest corner of either to the other
+		auto RectGap = [](const V2& Ca, const V2& Fa, double La, double Wa, const V2& Cb, const V2& Fb, double Lb, double Wb)
+		{
+			if (RectsOverlap(Ca, Fa, La, Wa, Cb, Fb, Lb, Wb)) return 0.0;
+			auto PointToRect = [](const V2& Q, const V2& C, const V2& F, double L, double W)
+			{
+				const double Dx = Q.X - C.X, Dy = Q.Y - C.Y;
+				const double U = std::fabs(Dx * F.X + Dy * F.Y) - L, Vv = std::fabs(-Dx * F.Y + Dy * F.X) - W;
+				return std::hypot(std::max(U, 0.0), std::max(Vv, 0.0));
+			};
+			double G = 1e12;
+			for (int K = 0; K < 4; ++K)
+			{
+				const double Sl = (K & 1) ? 1.0 : -1.0, Sw = (K & 2) ? 1.0 : -1.0;
+				const V2 Qa{ Ca.X + Fa.X * La * Sl - Fa.Y * Wa * Sw, Ca.Y + Fa.Y * La * Sl + Fa.X * Wa * Sw };
+				const V2 Qb{ Cb.X + Fb.X * Lb * Sl - Fb.Y * Wb * Sw, Cb.Y + Fb.Y * Lb * Sl + Fb.X * Wb * Sw };
+				G = std::min({ G, PointToRect(Qa, Cb, Fb, Lb, Wb), PointToRect(Qb, Ca, Fa, La, Wa) });
+			}
+			return G;
+		};
+		V2 HeldAt;
 		R.In.bParkingBrake = true;
 		R.Run(1.5);                                                        // settle on the springs
 		R.In.bParkingBrake = false;
@@ -322,8 +383,19 @@ namespace HtsVeh
 		for (int64_t Step = 0; R.Time - TStart < O.MaxSeconds; ++Step)
 		{
 			const VehicleOut& Out = R.Veh->Output();
+			const double Tn = R.Time - TStart;
+			std::vector<AutopilotObstacle> Obs;
+			if (Tn < O.ObstacleUntil)
+				for (AutopilotObstacle Ob : O.Obstacles)
+				{
+					const double Tm = std::min(Tn, O.ObstacleStopAfter);
+					Ob.Centre = V2{ Ob.Centre.X + Ob.Velocity.X * Tm, Ob.Centre.Y + Ob.Velocity.Y * Tm };
+					if (Tn >= O.ObstacleStopAfter) Ob.Velocity = V2();
+					Obs.push_back(Ob);
+				}
 			if ((Step & 1) == 0)
 			{
+				Pilot.SetObstacles(Obs);
 				const DriverInput D = Pilot.Update(R.B.Origin.X, R.B.Origin.Y, R.B.R.Fwd.X, R.B.R.Fwd.Y, Out.SpeedMs, 2.0 * R.Dt, Out.bWheelspin, Out.GradePct);
 				const int32_t Gear = R.In.ForceGear;
 				R.In = D;
@@ -378,6 +450,50 @@ namespace HtsVeh
 			for (const std::pair<double, double>& Z : O.ExcusedS) bExcused |= Pilot.Progress >= Z.first && Pilot.Progress <= Z.second;
 			bExcused |= R.Time < ExcuseUntil;          // the first 2 s after a put-back: the truck is set down 0.25 m above the road (the harness's own landing)
 			if (bExcused) Res.ExcusedSeconds += R.Dt;
+			// the footprint: against the obstacles, and where its corners are on the road
+			{
+				const double Fl = std::max(std::hypot(R.B.R.Fwd.X, R.B.R.Fwd.Y), 1e-9);
+				const V2 F{ R.B.R.Fwd.X / Fl, R.B.R.Fwd.Y / Fl };
+				const double Mid = 0.5 * (O.FootFront - O.FootRear), HalfL = 0.5 * (O.FootFront + O.FootRear);
+				const V2 C{ R.B.Origin.X + F.X * Mid, R.B.Origin.Y + F.Y * Mid };
+				for (const AutopilotObstacle& Ob : Obs)
+				{
+					const double G = RectGap(C, F, HalfL, O.FootHalfWidth, Ob.Centre, Ob.Forward, Ob.HalfLen, Ob.HalfWidth);
+					Res.MinObstacleGap = std::min(Res.MinObstacleGap, G);
+					Res.bObstacleContact |= G <= 0.0;
+				}
+				if (!Obs.empty() && std::fabs(O2.SpeedMs) < 0.05 && Pilot.ObstacleGap < 1e8)
+				{
+					if (!Res.bStoppedForObstacle) { Res.bStoppedForObstacle = true; HeldAt = V2{ R.B.Origin.X, R.B.Origin.Y }; }
+				}
+				if (Res.bStoppedForObstacle && !Obs.empty()) Res.HeldCreep = std::max(Res.HeldCreep, std::hypot(R.B.Origin.X - HeldAt.X, R.B.Origin.Y - HeldAt.Y));
+				{
+					// follow the truck along the route line (the window search of ToRoad starts here)
+					double Best = 1e12;
+					for (int J = std::max(CIdx - 30, 0); J <= std::min(CIdx + 60, static_cast<int>(N) - 2); ++J)
+					{
+						const double D = std::hypot(R.B.Origin.X - CP[J].X, R.B.Origin.Y - CP[J].Y);
+						if (D < Best) { Best = D; CIdx = J; }
+					}
+				}
+				if (!bExcused)
+					for (int K = 0; K < 4; ++K)
+					{
+						const bool bFront = K < 2;
+						const double Along = bFront ? O.FootFront : -O.FootRear, Side = (K & 1) ? O.FootHalfWidth : -O.FootHalfWidth;
+						const double Qx = R.B.Origin.X + F.X * Along - F.Y * Side, Qy = R.B.Origin.Y + F.Y * Along + F.X * Side;
+						double Lat = 0.0, Edge = 0.0, Sq = 0.0;
+						ToRoad(Qx, Qy, Lat, Edge, Sq);
+						bool bSkip = false;
+						for (const std::vector<std::pair<double, double>>* Zs : { &O.ExcusedS, &O.LaneExcusedS })
+							for (const std::pair<double, double>& Z : *Zs) bSkip |= (Sq >= Z.first && Sq <= Z.second) || (Pilot.Progress >= Z.first && Pilot.Progress <= Z.second);
+						if (bSkip) continue;
+						const double In = -Lat;                                    // right of the line: the oncoming lane
+						if (bFront && In > Res.MaxNoseOncoming) { Res.MaxNoseOncoming = In; Res.NoseOncomingS = Sq; }
+						if (In > Res.MaxBodyOncoming) { Res.MaxBodyOncoming = In; Res.BodyOncomingS = Sq; }
+						if (std::fabs(Lat) - Edge > Res.MaxPastEdge) { Res.MaxPastEdge = std::fabs(Lat) - Edge; Res.PastEdgeS = Sq; }
+					}
+			}
 			const int Ev = (bExcused ? Res.Excused : Res.Mon).Tick(R.Dt, R.Time - TStart, Az, O2.GroundedWheels, R.Veh->NumWheels(), Rad2Deg(Rl), Rad2Deg(Pt) - GradeDeg, O2.SpeedMs, Pilot.TargetSpeed,
 				Pilot.Lateral, Pilot.Progress, R.B.Origin.X, R.B.Origin.Y, O2.BrakeEffectiveness, O2.BrakeTempMax, R.In.Brake);
 			Res.MaxBrakeTemp = std::max(Res.MaxBrakeTemp, O2.BrakeTempMax);

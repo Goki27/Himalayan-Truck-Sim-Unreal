@@ -903,6 +903,24 @@ USkeletalMesh* UHtsTrafficSubsystem::MeshForCategory(Hts::VehicleCategory Catego
 	}
 }
 
+void UHtsTrafficSubsystem::GetVehicleBoxesNear(const FVector& CentreCm, double RadiusM, TArray<ContactBox>& Out) const
+{
+	Out.Reset();
+	const double R2 = FMath::Square(RadiusM * 100.0);
+	const auto Add = [&](const UHtsTrafficShellComponent* Shell, const FVector& VelocityCmS)
+	{
+		const FVector C = Shell->GetComponentLocation();
+		if (FVector::DistSquared2D(C, CentreCm) > R2) return;
+		const FVector F = Shell->GetForwardVector().GetSafeNormal2D(), Ext = Shell->GetScaledBoxExtent();
+		Out.Add(ContactBox{ Vec2(C.X * 0.01, C.Y * 0.01), Vec2(F.X, F.Y), Ext.X * 0.01, Ext.Y * 0.01, Vec2(VelocityCmS.X * 0.01, VelocityCmS.Y * 0.01) });
+	};
+	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors) if (Pair.Value && Pair.Value->Shell) Add(Pair.Value->Shell, Pair.Value->Shell->GetKinematicVelocity());
+	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) if (Pair.Value && Pair.Value->Shell) Add(Pair.Value->Shell, Pair.Value->Shell->GetKinematicVelocity());
+	for (const FHtsWreck& W : Wrecks)                          // physics has them: the shell is the root, the actor's velocity is the body's
+		if (const AActor* A = W.Actor.Get())
+			if (const UHtsTrafficShellComponent* Shell = Cast<UHtsTrafficShellComponent>(A->GetRootComponent())) Add(Shell, A->GetVelocity());
+}
+
 double UHtsTrafficSubsystem::NearestVehicleDistanceM() const
 {
 	WaitStep();
