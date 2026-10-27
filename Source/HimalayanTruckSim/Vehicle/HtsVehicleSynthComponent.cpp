@@ -12,11 +12,12 @@ UHtsVehicleSynthComponent::UHtsVehicleSynthComponent(const FObjectInitializer& O
 
 UHtsVehicleSynthComponent::~UHtsVehicleSynthComponent() = default;
 
-void UHtsVehicleSynthComponent::Configure(const HtsAud::EngineProfile& Profile, bool bLight)
+void UHtsVehicleSynthComponent::Configure(const HtsAud::EngineProfile& Profile, bool bLight, std::shared_ptr<const HtsAud::GrainSet> Grains)
 {
 	FScopeLock L(&Lock);
 	PendingProfile = Profile;
 	bPendingLight = bLight;
+	PendingGrains = MoveTemp(Grains);
 	++ProfileSerial;
 }
 
@@ -31,7 +32,7 @@ bool UHtsVehicleSynthComponent::Init(int32& SampleRate)
 	NumChannels = 2;
 	Rate = SampleRate > 0 ? static_cast<float>(SampleRate) : 48000.f;
 	FScopeLock L(&Lock);
-	Synth = MakeUnique<HtsAud::VehicleSynth>(PendingProfile, Rate, bPendingLight);
+	Synth = MakeUnique<HtsAud::VehicleSynth>(PendingProfile, Rate, bPendingLight, PendingGrains);
 	BuiltSerial = ProfileSerial;
 	return true;
 }
@@ -45,13 +46,14 @@ int32 UHtsVehicleSynthComponent::OnGenerateAudio(float* OutAudio, int32 NumSampl
 	}
 	HtsAud::SynthParams Params;
 	HtsAud::EngineProfile NewProfile;
+	std::shared_ptr<const HtsAud::GrainSet> NewGrains;
 	bool bRebuild = false, bLight = false;
 	{
 		FScopeLock L(&Lock);
 		Params = Pending;
-		if (ProfileSerial != BuiltSerial) { NewProfile = PendingProfile; bLight = bPendingLight; BuiltSerial = ProfileSerial; bRebuild = true; }
+		if (ProfileSerial != BuiltSerial) { NewProfile = PendingProfile; bLight = bPendingLight; NewGrains = PendingGrains; BuiltSerial = ProfileSerial; bRebuild = true; }
 	}
-	if (bRebuild) *Synth = HtsAud::VehicleSynth(NewProfile, Rate, bLight);
+	if (bRebuild) *Synth = HtsAud::VehicleSynth(NewProfile, Rate, bLight, MoveTemp(NewGrains));
 	const uint64 C0 = FPlatformTime::Cycles64();
 	Synth->Render(OutAudio, NumSamples / 2, Params);
 	const double Ms = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0);

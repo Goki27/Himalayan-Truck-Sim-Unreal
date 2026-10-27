@@ -1,4 +1,5 @@
-// HtsVehicleAudio: the sound of the truck (v3, 2026-10-26: our own engine sound, Docs/DRIVING.md "Vehicle audio v3"). Every frame the pawn hands it the sim output; the tested plain-C++ logic
+// HtsVehicleAudio: the sound of the truck (v3, 2026-10-26: our own engine sound, Docs/DRIVING.md "Vehicle audio v3"; since 2026-10-27 the engine body of a profile with a grain set is
+// the recorded firings of a real diesel, Vehicle/Core/HtsAudGrain.h, and the four pitched loops are then muted). Every frame the pawn hands it the sim output; the tested plain-C++ logic
 // (Vehicle/Core/HtsAudLogic.h) turns it into the numbers of every layer, the synthesiser (Vehicle/Core/HtsAudSynth.h) plays the engine, the tyres, wind, rain, body and air on the audio thread
 // (UHtsVehicleSynthComponent), and the recordings we own play on top as sample voices: the engine loops as texture near the rpm they were recorded at, the starter, the stall, the shift click,
 // the grinding of a missed shift, the brake puff, the parking valve, the brake squeal, three horns, the reverse beeper.
@@ -142,6 +143,7 @@ private:
 	HtsAud::AudioIn In;
 	bool bReady = false;
 	bool bPaused = false;
+	bool bGrainEngine = false;            // the engine body plays recorded firings (Setup)
 	int32 HornNext = 0;
 	float KerbTonnes = 9.f, MaxCargoTonnes = 20.f, AirMaxBar = 8.f;
 	float RetarderLevel = 0.f;

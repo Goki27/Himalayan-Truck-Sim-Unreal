@@ -1,9 +1,20 @@
 {
   "_doc": "The engine sound of every vehicle of Data/Vehicles/catalogue.json (Vehicle/Core/HtsAudProfiles.h reads it; Tests/VehicleCore/Test_AudProfiles.cpp and Test_AudAllVehicles.cpp check it against the catalogue). A profile is the character of an engine and the vehicle around it (level, gearing, tyres, air brakes); for the player's truck its spec still sets idle, governor, gears and the turbo (a spec without a turbo never whistles); for the traffic the profile is all there is. Keys starting with _ are notes. Sources: Docs/Research/VEHICLE_AUDIO_REFERENCE.md sections 2, 8 and 9, raw notes in Docs/Research/vehicle_audio_raw/D_all_vehicles.md. Docs/DRIVING.md 'Vehicle audio v3'.",
   "default": "diesel_i6_turbo_a",
+  "grain_sets": [
+    {
+      "id": "heavy_diesel_a",
+      "_source": "A six-cylinder air-cooled truck diesel recorded close to the exhaust, idling (firing 41.9 Hz) and pulling hard at the same speed (42.1 Hz): the steady stretches of a store pack the studio licensed (Docs/CREDITS.md), cut 2026-10-27 (idle 24-34 s, pulling 0-6.8 s). The engine body of the player's trucks is made of these firings (Vehicle/Core/HtsAudGrain.h); the profile still sets the rhythm (cylinders, firing order, banks). Docs/Research/VEHICLE_AUDIO_REFERENCE.md section 13.",
+      "banks": [
+        { "file": "grains/heavy_diesel_idle_a.wav", "firing_hz": 41.9, "load": 0 },
+        { "file": "grains/heavy_diesel_load_a.wav", "firing_hz": 42.1, "load": 1 }
+      ]
+    }
+  ],
   "profiles": [
     {
       "id": "diesel_v8_na_a",
+      "grains": "heavy_diesel_a",
       "_spec": "idle, governor, gears and turbo lag come from the vehicle's catalogue spec (the physics session's numbers, ApplySpec), never copied here",
       "_source": "The Yak: an old 14.9 L 90 deg V8 diesel, naturally aspirated, 240 hp at 2100 rpm, firing order 1-5-4-2-6-3-7-8 on a cross-plane crank (each bank fires 180-90-180-270). Bank numbering 1-4 / 5-8 and every formant, gain and delay number: judgement, tuned by ear. Sources: Docs/Research/VEHICLE_AUDIO_REFERENCE.md section 8.",
       "cylinders": 8,
@@ -30,6 +41,7 @@
     },
     {
       "id": "diesel_v10_aircooled_a",
+      "grains": "heavy_diesel_a",
       "_spec": "idle, governor, gears and turbo lag come from the vehicle's catalogue spec (the physics session's numbers, ApplySpec), never copied here",
       "_source": "The Markhor: an air-cooled V10 diesel of a 1980s heavy truck, naturally aspirated, an engine-driven axial cooling fan whose blade-pass howl is the sound of these trucks. Sources: reference section 9.",
       "cylinders": 10,
@@ -57,6 +69,7 @@
     },
     {
       "id": "diesel_i6_turbo_brake_a",
+      "grains": "heavy_diesel_a",
       "_spec": "idle, governor, gears and turbo lag come from the vehicle's catalogue spec (the physics session's numbers, ApplySpec), never copied here",
       "_source": "The Monal: a 13 L inline-six turbo diesel of a modern day cab with a compression-release engine brake (the bark), 13 speeds. Sources: reference section 9.",
       "cylinders": 6,
@@ -79,6 +92,7 @@
     },
     {
       "id": "diesel_i6_turbo_a",
+      "grains": "heavy_diesel_a",
       "_source": "A 6-cylinder 6-12 L turbo diesel of a modern Indian lorry (reference section 4): idle 600, governed 2300, 9 speeds, exhaust flap brake. Same engine numbers as MakeHeavy6() in HtsAudLogic.cpp (the fallback without this file; a test keeps the two equal).",
       "cylinders": 6,
       "idle_rpm": 600,

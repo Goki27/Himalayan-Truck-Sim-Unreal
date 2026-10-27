@@ -19,8 +19,9 @@ public:
 	UHtsVehicleSynthComponent(const FObjectInitializer& ObjectInitializer);
 	virtual ~UHtsVehicleSynthComponent() override;
 
-	/** The engine it sounds like and whether it is a light traffic voice. Takes effect at once, also while playing (the audio thread rebuilds its synthesiser, no allocation). */
-	void Configure(const HtsAud::EngineProfile& Profile, bool bLight);
+	/** The engine it sounds like, whether it is a light traffic voice, and the recorded firings of its engine body (null: all synthesised). Takes effect at once, also while playing
+	 *  (the audio thread rebuilds its synthesiser, no allocation; the caller keeps the grain set alive, so the audio thread never frees it). */
+	void Configure(const HtsAud::EngineProfile& Profile, bool bLight, std::shared_ptr<const HtsAud::GrainSet> Grains = nullptr);
 
 	/** Game thread, every frame: the targets of the next audio blocks. */
 	void PushParams(const HtsAud::SynthParams& Params);
@@ -38,6 +39,7 @@ private:
 	HtsAud::SynthParams Pending;                   // under Lock
 	HtsAud::EngineProfile PendingProfile;          // under Lock
 	bool bPendingLight = false;                    // under Lock
+	std::shared_ptr<const HtsAud::GrainSet> PendingGrains;   // under Lock
 	uint32 ProfileSerial = 0;                      // under Lock: a new profile to rebuild with
 	uint32 BuiltSerial = 0;                        // audio thread
 	TUniquePtr<HtsAud::VehicleSynth> Synth;        // made in Init (game thread, before any render), then only the audio thread touches it

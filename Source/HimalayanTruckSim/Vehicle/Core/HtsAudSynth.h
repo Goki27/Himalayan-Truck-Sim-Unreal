@@ -7,7 +7,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
+#include "Vehicle/Core/HtsAudGrain.h"
 #include "Vehicle/Core/HtsAudTypes.h"
 
 namespace HtsAud
@@ -29,7 +31,9 @@ namespace HtsAud
 	{
 	public:
 		/** Light: the cheap voice of a traffic vehicle (engine pulses and exhaust only, mono, no bed). */
-		VehicleSynth(const EngineProfile& Profile, float SampleRate, bool bLight = false);
+		/** Grains: the recordings of a real diesel cut at their firings (HtsAudGrain.h); with them every running firing plays a recorded grain and the synthesised pulse is left for the
+		 *  cranking and the last of the run-down; without them (or a set that is not usable) the engine is all synthesised. Traffic voices are light and never use grains. */
+		VehicleSynth(const EngineProfile& Profile, float SampleRate, bool bLight = false, std::shared_ptr<const GrainSet> Grains = nullptr);
 
 		/** Renders Frames stereo frames, interleaved L R, into Out (2 x Frames floats). Params are the targets of this block. */
 		void Render(float* Out, int Frames, const SynthParams& Params);
@@ -40,6 +44,12 @@ namespace HtsAud
 		int LastCylinder() const { return LastCyl; }
 		/** The peak of the last block before the limiter (tests, the debug panel). */
 		float LastPeak() const { return Peak; }
+		/** Frames the limiter took more than 1 dB off (a mix that keeps it busy is too hot). */
+		uint64_t LimitedFrames() const { return Limited; }
+		/** The engine body comes from recorded grains. */
+		bool UsesGrains() const { return Grain.Usable(); }
+		/** The largest resampling of a grain so far, |ratio - 1| (never above GrainEngine::MaxPitchDev). */
+		double GrainPitchDev() const { return Grain.PitchDevSeen(); }
 
 	private:
 		static constexpr int Block = 32;
@@ -49,12 +59,15 @@ namespace HtsAud
 		float Rand01();
 
 		EngineProfile P;
+		std::shared_ptr<const GrainSet> GrainSrc;
+		GrainEngine Grain;
 		float Fs = 48000.f;
 		bool bLight = false;
 		uint32_t RngState = 1u;
 		uint64_t Firings = 0;
 		int LastCyl = 0;
 		float Peak = 0.f;
+		uint64_t Limited = 0;
 
 		// engine
 		double Phase = 0.0;               // 0..1 over the 720 degree cycle

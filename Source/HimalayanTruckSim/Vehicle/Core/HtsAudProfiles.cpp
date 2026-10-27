@@ -28,7 +28,7 @@ namespace HtsAud
 			static const char* Known[] = { "id", "cylinders", "firing_order", "banks", "bank_gain", "bank_delay_ms", "cylinder_spread", "idle_rpm", "governor_rpm", "catch_rpm",
 				"exhaust_formant_hz", "exhaust_formant_gain", "clatter_hz", "clatter", "cab_boom_hz", "cab_resonance_gain", "turbo", "turbo_whine_hz", "turbo_spool_s", "blow_off",
 				"engine_brake", "gear_teeth", "top_gear", "direct_gear", "transfer_teeth", "reverse_alert", "seed",
-				"level", "top_speed_kmh", "ratio_spread", "tyre_noise", "air_brakes", "fan_blades", "fan_ratio", "cvt" };
+				"level", "top_speed_kmh", "ratio_spread", "tyre_noise", "air_brakes", "fan_blades", "fan_ratio", "cvt", "grains" };
 			for (const std::string& K : J.Keys)
 				if (K.empty() || K[0] != '_')
 					if (std::none_of(std::begin(Known), std::end(Known), [&](const char* N) { return K == N; })) return FailAt("unknown key \"" + K + "\"");
@@ -126,6 +126,17 @@ namespace HtsAud
 		return Find(Default);
 	}
 
+	const GrainSetSpec* EngineSounds::GrainsOf(std::string_view ProfileId) const
+	{
+		for (size_t I = 0; I < ProfileIds.size() && I < ProfileGrains.size(); ++I)
+			if (ProfileIds[I] == ProfileId)
+			{
+				for (const GrainSetSpec& S : GrainSets) if (!ProfileGrains[I].empty() && S.Id == ProfileGrains[I]) return &S;
+				return nullptr;
+			}
+		return nullptr;
+	}
+
 	bool ParseEngineSounds(std::string_view Text, EngineSounds& Out, std::string& Error)
 	{
 		Out = EngineSounds();
@@ -133,7 +144,44 @@ namespace HtsAud
 		if (!HtsWorld::ParseJson(Text, Root, Error)) return false;
 		if (!Root.IsObject()) { Error = "the file must be an object"; return false; }
 		for (const std::string& K : Root.Keys)
-			if ((K.empty() || K[0] != '_') && K != "default" && K != "profiles" && K != "vehicles") { Error = "unknown key \"" + K + "\""; return false; }
+			if ((K.empty() || K[0] != '_') && K != "default" && K != "profiles" && K != "vehicles" && K != "grain_sets") { Error = "unknown key \"" + K + "\""; return false; }
+		if (const Json* Sets = Root.Find("grain_sets"))
+		{
+			if (!Sets->IsArray() || !Sets->Numbers.empty()) { Error = "\"grain_sets\" must be a list of grain set objects"; return false; }
+			for (size_t I = 0; I < Sets->Items.size(); ++I)
+			{
+				const Json& S = Sets->Items[I];
+				const std::string Where = "grain set " + std::to_string(I + 1);
+				if (!S.IsObject()) { Error = Where + ": must be an object"; return false; }
+				for (const std::string& K : S.Keys) if ((K.empty() || K[0] != '_') && K != "id" && K != "banks") { Error = Where + ": unknown key \"" + K + "\""; return false; }
+				const Json* IdJ = S.Find("id");
+				const Json* Banks = S.Find("banks");
+				if (!IdJ || !IdJ->IsString() || IdJ->Text.empty()) { Error = Where + ": \"id\" (a text) is missing"; return false; }
+				GrainSetSpec Spec;
+				Spec.Id = IdJ->Text;
+				for (const GrainSetSpec& Seen : Out.GrainSets) if (Seen.Id == Spec.Id) { Error = "grain set \"" + Spec.Id + "\" is listed twice"; return false; }
+				if (!Banks || !Banks->IsArray() || !Banks->Numbers.empty() || Banks->Items.empty() || Banks->Items.size() > static_cast<size_t>(GrainEngine::MaxBanks))
+					{ Error = Where + " (" + Spec.Id + "): \"banks\" must be a list of 1.." + std::to_string(GrainEngine::MaxBanks) + " bank objects"; return false; }
+				for (const Json& B : Banks->Items)
+				{
+					const std::string At = Where + " (" + Spec.Id + ")";
+					if (!B.IsObject()) { Error = At + ": a bank must be an object"; return false; }
+					for (const std::string& K : B.Keys) if ((K.empty() || K[0] != '_') && K != "file" && K != "firing_hz" && K != "load") { Error = At + ": unknown bank key \"" + K + "\""; return false; }
+					const Json* File = B.Find("file");
+					const Json* Hz = B.Find("firing_hz");
+					const Json* Load = B.Find("load");
+					// the file is data that becomes a path: a plain lower-case relative name under Data/Audio, nothing that climbs out or points elsewhere
+					const bool bPlain = File && File->IsString() && File->Text.size() > 4 && File->Text.size() < 200 && File->Text.compare(File->Text.size() - 4, 4, ".wav") == 0
+						&& File->Text.find("..") == std::string::npos && File->Text[0] != '/'
+						&& std::all_of(File->Text.begin(), File->Text.end(), [](char C) { return (C >= 'a' && C <= 'z') || (C >= '0' && C <= '9') || C == '_' || C == '-' || C == '.' || C == '/'; });
+					if (!bPlain) { Error = At + ": \"file\" must be a plain lower-case .wav path under Data/Audio"; return false; }
+					if (!Hz || !Hz->IsNumber() || !(Hz->Number >= 5.0 && Hz->Number <= 1000.0)) { Error = At + ": \"firing_hz\" must be a number 5..1000"; return false; }
+					if (!Load || !Load->IsNumber() || !(Load->Number >= 0.0 && Load->Number <= 1.0)) { Error = At + ": \"load\" must be a number 0..1"; return false; }
+					Spec.Banks.push_back(GrainBankSpec{ File->Text, Hz->Number, Load->Number });
+				}
+				Out.GrainSets.push_back(std::move(Spec));
+			}
+		}
 		const Json* Profiles = Root.Find("profiles");
 		if (!Profiles || !Profiles->IsArray() || !Profiles->Numbers.empty() || Profiles->Items.empty()) { Error = "\"profiles\" must be a list of profile objects"; return false; }
 		for (size_t I = 0; I < Profiles->Items.size(); ++I)
@@ -142,8 +190,16 @@ namespace HtsAud
 			EngineProfile P;
 			if (!ReadProfile(Profiles->Items[I], "profile " + std::to_string(I + 1), Id, P, Error)) return false;
 			if (Out.Find(Id)) { Error = "profile \"" + Id + "\" is listed twice"; return false; }
+			std::string Grains;
+			if (const Json* G = Profiles->Items[I].Find("grains"))
+			{
+				const bool bKnown = G->IsString() && std::any_of(Out.GrainSets.begin(), Out.GrainSets.end(), [&](const GrainSetSpec& S) { return S.Id == G->Text; });
+				if (!bKnown) { Error = "profile \"" + Id + "\": \"grains\" must name a grain set"; return false; }
+				Grains = G->Text;
+			}
 			Out.ProfileIds.push_back(Id);
 			Out.Profiles.push_back(P);
+			Out.ProfileGrains.push_back(Grains);
 		}
 		const Json* Default = Root.Find("default");
 		if (!Default || !Default->IsString() || !Out.Find(Default->Text)) { Error = "\"default\" must name a profile"; return false; }

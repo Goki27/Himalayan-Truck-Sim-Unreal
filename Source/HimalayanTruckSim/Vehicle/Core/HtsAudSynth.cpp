@@ -13,6 +13,12 @@ namespace HtsAud
 		constexpr double SynTwoPi = 6.283185307179586;
 
 		float Cf(float V, float Lo, float Hi, float Fallback) { return std::isfinite(V) ? (V < Lo ? Lo : (V > Hi ? Hi : V)) : Fallback; }
+		float SafeRate(float Fs) { return std::isfinite(Fs) ? std::clamp(Fs, 8000.f, 192000.f) : 48000.f; }
+
+		/** The recorded firings against the synthesised path (the grain banks are normalised to rms 0.1). */
+		constexpr float GrainLevel = 1.68f;      // a pull matches the synthesised engine's level (A/B 2026-10-27: 1500 rpm full load -25.5 LUFS at 1.0, the old engine -21.4)
+		/** The make-up of the whole mix (+6 dB, 2026-10-27): the truck outside at idle about -26 LUFS and at full load about -14 (the main chat's targets; the old mix sat 6-7 dB under). */
+		constexpr float OutputGain = 2.0f;
 
 		/** Every number of a params block made safe: non-finite numbers fall back to silence, gains to 0..1.5, frequencies to the audible band. */
 		SynthParams Clean(const SynthParams& R)
@@ -68,7 +74,8 @@ namespace HtsAud
 		Lp = V2; Bp = V1; Hp = X - K * V1 - V2;
 	}
 
-	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight) : P(Sanitise(Profile)), Fs(std::isfinite(InSampleRate) ? std::clamp(InSampleRate, 8000.f, 192000.f) : 48000.f), bLight(bInLight)
+	VehicleSynth::VehicleSynth(const EngineProfile& Profile, float InSampleRate, bool bInLight, std::shared_ptr<const GrainSet> Grains)
+		: P(Sanitise(Profile)), GrainSrc(bInLight ? nullptr : std::move(Grains)), Grain(GrainSrc, SafeRate(InSampleRate), P.Seed ^ 0x6A09E667u), Fs(SafeRate(InSampleRate)), bLight(bInLight)
 	{
 		RngState = P.Seed ? P.Seed : 0x1234567u;
 		for (float& L : CylLag) L = 0.08f * Rand01();
@@ -201,6 +208,16 @@ namespace HtsAud
 				// the pulse reaches the pipe its cylinder's lag later, bank 1's through the longer downpipe later still and weaker (a V8's two banks: the burble); the knock is the block's, no bank.
 				// Every pulse is delayed by one sample and split over two (linear fractional delay)
 				const float Lag = CylLag[K] * static_cast<float>(1.0 / std::max(1e-9, Pos - PrevPos)) + (Bk ? BankDelaySamples : 0.f);
+				// with recordings, a running engine's firing is a recorded grain at the same instant and strength: the fuelled bang (its load picks the on-load recording), on the overrun
+				// the softer breath of the compression against the flap. The cranking and the last of a run-down stay synthesised pulses; between 55 and 85 % of the idle the two cross over
+				const float GrainRun = Grain.Usable() ? std::clamp((RpmCur - 0.55f * static_cast<float>(P.IdleRpm)) / (0.3f * static_cast<float>(P.IdleRpm)), 0.f, 1.f) : 0.f;
+				if (GrainRun > 0.f)
+				{
+					const float Ga = bFired ? (0.6f + 0.4f * Fuel) * Trim * Jit : 0.22f * (1.f + 1.5f * Eb) * Trim;      // idle to full load about 12 dB with the engine level
+					Grain.Fire(Lag + 1.f - After, static_cast<double>(RpmCur) / 60.0 * Cyl / 2.0, bFired ? Fuel : 0.f, Ga * BankG * GrainRun);
+					A *= 1.f - GrainRun;
+					Knock *= 1.f - 0.65f * GrainRun;          // the recording knocks by itself: the synthesised clatter stays as the valve train's tick
+				}
 				const FPulse New{ Lag + 1.f - After, A * BankG, Knock, Eb * Trim * BankG };
 				LastCyl = K + 1;
 				if (NumPulses < 16) Pulses[NumPulses++] = New;
@@ -230,13 +247,14 @@ namespace HtsAud
 			const float Dc = PulseLp2 - DcZ + 0.9974f * DcOut;
 			DcZ = PulseLp2; DcOut = Dc;
 			const float Pulse = Dc;
+			const float Gs = Grain.Next() * GrainLevel;      // the recorded firings (0 without grains)
 			// the exhaust: the pulse through the fixed resonances of the pipe and the silencer
 			float Ext = 0.45f * Pulse;
 			for (int F = 0; F < 3; ++F) Ext += static_cast<float>(P.ExhaustFormantGain[F]) * Formant[F].K * Formant[F].Bandpass(Pulse);
 			float Clat = 0.f, Bark = 0.f, Intake = 0.f;
 			if (!bLight)      // a traffic voice is the pulses through the exhaust only: at 20-180 m the knock, the intake and the body are below the road's own noise
 			{
-				Ext = ExtLp.Lowpass(Ext + 0.5f * Body.K * Body.Bandpass(Pulse));
+				Ext = ExtLp.Lowpass(Ext + 0.5f * Body.K * Body.Bandpass(Pulse)) + Gs;      // a recording has its own brightness: no low-pass on it
 				ClatterEnv *= ClatterDecay;
 				BarkEnv *= BarkDecay;
 				Clat = ClatterBp.K * ClatterBp.Bandpass(Noise() * ClatterEnv);
@@ -379,9 +397,10 @@ namespace HtsAud
 				const float ExtCommon = EngExt + Turbo + 0.6f * Whine + Ret + Start + Mono + 0.3f * RainLowOut;
 				const float ExtL = AirLp.Lowpass(ExtCommon + BedL) * Dist;
 				const float ExtR = AirLpR.Lowpass(ExtCommon + BedR) * Dist;
-				const float EngInt = (0.9f * Pulse + 1.5f * CabRes * CabBoom.K * CabBoom.Bandpass(Pulse) + 0.12f * Clat + 0.3f * Bark + 0.5f * Intake) * Gain * EngScale;
+				const float EngBody = Pulse + Gs;
+				const float EngInt = (0.9f * EngBody + 1.5f * CabRes * CabBoom.K * CabBoom.Bandpass(EngBody) + 0.12f * Clat + 0.3f * Bark + 0.5f * Intake) * Gain * EngScale;
 				const float Cab = CabLp2.Lowpass(CabLp.Lowpass(EngInt + 0.25f * (BedL + BedR) + 0.5f * Mono));
-				const float In = 0.6f * Cab + 0.5f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut;
+				const float In = 0.6f * Cab + 0.15f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut;      // the cab shuts most of the whistle out
 				L = ExtL + (In - ExtL) * Interior;
 				R = ExtR + (In - ExtR) * Interior;
 			}
@@ -392,17 +411,17 @@ namespace HtsAud
 				RelayEnv *= RelayDecay;
 				L += C; R += C;
 			}
-			L *= Master; R *= Master;
+			L *= Master * OutputGain; R *= Master * OutputGain;
 
 			// a peak limiter (instant attack, 150 ms release): nothing ever leaves above 0.9
 			const float A = std::max(std::fabs(L), std::fabs(R));
 			BlockPeak = std::max(BlockPeak, A);
 			LimEnv = A > LimEnv ? A : LimEnv * 0.99986f + A * 0.00014f;
-			if (LimEnv > 0.9f) { const float G = 0.9f / LimEnv; L *= G; R *= G; }
+			if (LimEnv > 0.9f) { const float G = 0.9f / LimEnv; L *= G; R *= G; if (G < 0.89f) ++Limited; }      // counted when it takes more than 1 dB
 			if (!std::isfinite(L) || !std::isfinite(R))
 			{
 				// a filter blew up (it must not; a foreign number got through): silence and a clean restart
-				*this = VehicleSynth(P, Fs, bLight);
+				*this = VehicleSynth(P, Fs, bLight, GrainSrc);
 				L = R = 0.f;
 			}
 			Out[2 * I] = std::clamp(L, -1.f, 1.f);

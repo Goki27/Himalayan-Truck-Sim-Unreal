@@ -224,3 +224,65 @@ For the toll gameplay (the toll-plaza session): `HtsWorldCue(WorldContext, EHtsW
 - **Barrier motor:** a brushed gear motor (boom barriers commonly run on 24 V DC gear motors) whose whine climbs with its speed over about 0.1 s, the gear mesh at 2.3 times the whine, brush hiss; lowering runs 8 % slower. It runs until Stop (the arm's end-stop clunk: 70 / 180 Hz knock and a 950 Hz ring) or stops itself after 8 s. [numbers: judgement]
 - **Receipt:** a thermal printer feeding lines (noise around 2.8 kHz pulsing 45 times a second for 0.7 s), then a 2.7 kHz beep of 0.12 s. **Refused:** two 0.25 s buzzes of a 220 Hz square through a 900 Hz low-pass. [judgement]
 - **Booth hum:** a transformer's hum is twice the mains frequency (magnetostriction); India's mains is 50 Hz, so 100 Hz with its overtones, and a small fan. Fades in over about a second, out in about half. [100 Hz: physics; levels: judgement]
+
+## 13. The engine body from recordings: pitch-synchronous grains (2026-10-27)
+
+The producer's hand test: "the audio of the truck is very bad". The synthesised engine (sections 5, 8, 9) with the four pitched loops at 0.35 on top was measured: its idle combs (cepstral comb score 8.35, section 13.4), the loops slide their recorded resonances with the rpm (a pitched loop at double speed moves a 900 Hz ring to 1800 Hz), and the synthesised firing is an impulse through three fixed formants, which a listener hears as a buzz. Decision D-AUD4 (Docs/DECISIONS.md): the engine body of the player's trucks is made of the firings of a real diesel; the synthesiser keeps the layers a recording cannot follow (turbo whistle, exhaust and compression brake, the injection / valve tick, gear and transfer whine, fan howl, starter, tyres, wind, rain, body, air).
+
+### 13.1 Method
+
+- **Pitch-synchronous overlap-add on firing epochs.** TD-PSOLA (Moulines and Charpentier, *Speech Communication* 9, 1990) applied to engines by Jagla, Maillard and Martin, "Sample-based engine noise synthesis using an enhanced pitch-synchronous overlap-and-add method", *J. Acoust. Soc. Am.* 132(5), 3098-3108, 2012 (doi 10.1121/1.4754663, open copy hal-00730614). They cut one engine cycle per sample from a run-up recording. We cut one **firing** per grain from **steady** recordings (we have no clean run-up of a truck diesel), and the synthesiser's own firing scheduler (every cylinder on its crank angle, the firing order, the V8's banks and their delay, the cylinder-to-cylinder spread) starts a grain at the instant and with the strength it used to give its impulse. So the rhythm is the profile's engine and the sound of each bang is the recorded one.
+- **The cut** (`BuildGrainBank`): the firing frequency is the strongest periodicity of the pulse envelope within 25 % of the frequency the data names (autocorrelation over the first 8 s, parabola between lags); the epochs are placed one interval apart where the signal best matches a running template of the firings before (cross-correlation, +-15 % search): every epoch sits at the same point of its firing, so consecutive grains add in phase. Firings more than 6 dB over or 12 dB under the median level are left out (a knock on the microphone, wind, a dropout). The cut reads the first 20 s at most (ten minutes took 13 s; 20 s take 0.19 s).
+- **Playing** (`GrainEngine`): a grain is read from its epoch +- one interval of the moment under a Hann window, so two neighbours always overlap to a steady level. Its content is resampled by at most **15 %** (the main chat's limit: a real exhaust's resonances stay where they are); the rest of the rpm change is the spacing of the grains. The grains of a recording are read in their recorded order (the cylinder-to-cylinder pattern and the slow hunting of the idle stay) with a jump to a random firing every 8-24 grains (no stretch repeats in a pattern). **Loads:** an off-load bank (idle, overrun) and an on-load bank (pulling); each firing starts one grain from each in proportion to the fuel, **at the same instant**, so the blend never combs (test: the same recording 3 ms later mixed as a plain loop scores 13.9, blended per firing 4.3). Banks at other speeds blend on a log scale of the firing frequency.
+- **Sub-systems kept synthesised:** the cranking and the last of a run-down are the synthesised compression pulses (a starter turning a dead engine is not an idling one); the grains take over between 55 and 85 % of the idle.
+
+### 13.2 The recordings
+
+| Bank | File | From | Firing | Load | Licence |
+|---|---|---|---|---|---|
+| heavy_diesel_a idle | `Data/Audio/grains/heavy_diesel_idle_a.wav` (10 s) | an air-cooled six-cylinder truck diesel idling, 24-34 s of the store pack's idle take | 41.9 Hz | 0 | store pack the producer bought (Docs/CREDITS.md). The standard Unity Asset Store EULA (unity.com/legal/as-terms, read 2026-10-27) licenses an asset for a "Licensed Product" and names no engine; only a "Restricted Asset" says otherwise in its own materials. The same pack's starter loop and the derived loops are already in the game. Check the store page before the Steam build, as for the rest of the pack. |
+| heavy_diesel_a load | `Data/Audio/grains/heavy_diesel_load_a.wav` (6.8 s) | the same engine pulling at the same speed, 0-6.8 s of the pack's load take | 42.1 Hz | 1 | as above |
+
+Measured with the cut (claude_temp/scripts/grain_probe.cpp): the idle's energy sits 95 % under 250 Hz (its 42 Hz firing and a strong 21 Hz half order: the two exhaust manifolds of an inline six alternate), harmonic share 0.70; the pulling take 0.41 (combustion noise between the lines). Probed and **not used**: qubodup 187564 (CC0) cuts cleanly at 31 Hz but holds only 2-3 % of its energy under 250 Hz (a thin microphone); kyles 637514 (CC0) and the pack's "run" take are refused (no firing rhythm within 25 % of the guess: a combine's threshing noise; a pitched loop).
+
+### 13.3 Levels (judgement values, tuned to the measurements of 13.4)
+
+- Firing strength of a grain: 0.6 + 0.4 x fuel (idle to full load about 12 dB with the engine level of the logic); on the overrun 0.22 x (1 + 1.5 x exhaust brake).
+- GrainLevel 1.68: a pull matches the old synthesised engine's level (1500 rpm full load: -25.5 LUFS at 1.0, the old engine -21.4).
+- Output gain 2.0 (+6 dB) on the whole mix: the truck outside at idle about -26 LUFS and at full load about -14 (the main chat's targets; the old mix sat 6-7 dB under). Tyres, wind and the rest keep their balance to the engine.
+- Inside the cab the turbo whistle is 0.15 (was 0.5): the cab shuts most of it out.
+- Key-off: the firings thin out over about 0.3 s (a mechanical pump still delivers a few strokes), the sound's rpm runs down at most 700 rpm/s (a heavy diesel coasts down in 0.5-1.5 s from the idle: judgement), so the sound fades even when the sim drops its rpm in two frames.
+
+### 13.4 Numbers (Tests/VehicleCore/Test_AudGrainEngine.cpp, 2026-10-27)
+
+Loudness (ITU-R BS.1770-4 K-weighting, gated), outside (chase view):
+
+| Truck | Idle | Full load (0.8 x governor) | Span |
+|---|---|---|---|
+| heavy_yak (V8) | -27.2 LUFS | -14.2 LUFS | 13.0 dB |
+| heavy_markhor (V10) | -25.2 | -13.6 | 11.6 |
+| artic_monal (six) | -28.7 | -12.2 | 16.5 |
+
+A/B of the Yak (`claude_temp/out/aud_ab/<clip>_A_old.wav` / `_B_new.wav`; old = the synthesised engine and the four pitched loops at 0.35, as the game played until now, at the same output gain; new = the recorded firings):
+
+| Clip | | LUFS | comb | worst step / rms | 60-250 Hz | > 2 kHz | peak |
+|---|---|---|---|---|---|---|---|
+| idle 10 s | old | -27.2 | **8.35** | 1.36 | 0.61 | 0.04 | 0.30 |
+| | new | -27.4 | 3.48 | 2.69 | 0.08 | 0.01 | 0.23 |
+| 1500 rpm pull | old | -15.4 | 4.65 | 1.31 | 0.48 | 0.02 | 0.90 (limiter) |
+| | new | -15.0 | 5.22 | 1.28 | 0.37 | 0.09 | 0.72 |
+| redline | old | -12.4 | 4.80 | 1.05 | 0.51 | 0.02 | 0.90 (limiter) |
+| | new | -13.6 | 5.12 | 1.37 | 0.43 | 0.08 | 0.83 |
+| gear shifts (19 s) | old | -15.3 | 5.91 | 3.12 | 0.48 | 0.04 | 0.90 |
+| | new | -15.6 | 6.00 | 2.89 | 0.41 | 0.07 | 0.90 |
+| hill climb, cab (10 s) | old | -14.7 | 3.78 | 1.16 | 0.35 | 0.01 | 0.90 |
+| | new | -17.0 | 4.54 | 0.47 | 0.53 | 0.00 | 0.55 |
+
+Comb: the cepstrum of the spectral envelope through the harmonic peaks (Tests/VehicleCore/AudQuality.h); a copy of the sound 3 ms later scores 13.9, a clean engine 3.5-6. The new idle's 60-250 Hz share is low because its body is under 60 Hz (the V8 fires 43 times a second at 650 rpm). Other checks (all three trucks, idle / 1200 rpm / governor / overrun, outside and cab): comb < 8, no step over 3 x the local rms, peak < 0.9, the limiter takes more than 1 dB on 0.000 % of a 12 s drive, no grain resampled beyond 15 %, the strongest low line a firing harmonic with the firing comb at least 1.5 x the comb 13 % away, a rev at 60 frames a second no brighter above 8 kHz than a steady hold (16.2 vs 15.8 dB under the level: no zipper), the cab 16 dB less above 2 kHz than outside (the six 13 dB) and its idle a low boom (over 60 % under 250 Hz), the start: silence, cranking -30 dB, idle -26 dB, the key-off a run-down of about 2 s (300 ms steps: -26, -38, -48, -57 ... silent). Cost: 13.6 ms of CPU per second of audio with grains against 9.0 without (a V10 at 2200 rpm, the dearest mix); reading and cutting the set 0.28 s once per set at load, shared by every truck.
+
+### 13.5 What is sampled, what is synthesised, what is not known
+
+- **Sampled:** the engine body of the three player trucks (the default heavy profile too): every firing heard while the engine runs is a recorded firing of one real six-cylinder diesel at idle and under load. The starter loop, brake puff, parking valve, shift click, horns and beeper stay the recordings they were.
+- **Synthesised:** the rhythm (cylinders, firing order, banks), the cranking, the end of the run-down, turbo whistle, exhaust / compression brake bark, the injection / valve tick (at 35 % of its old level), gear and transfer whine, the V10's fan, tyres, wind, rain, body, air, the cab's filter and boom. The traffic's engines stay synthesised (light voices; grains for them are a follow-up).
+- **One engine for three trucks:** the V8, the V10 and the six play the same recorded firings in their own rhythm. A recording of each engine type would be better; none is in the producer's folders.
+- **Not verified:** nobody has listened. The numbers say no comb, no zipper, no click, no clipping, the right loudness and a firing body; whether it sounds like a truck to the producer is the listening test. The cab's interior filter, the cab boom and the starter were not retuned by ear. Doppler: the player's camera views are fixed to the truck, so there is no shift to hear; the traffic has its own (section 9).

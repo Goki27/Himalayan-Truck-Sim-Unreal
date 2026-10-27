@@ -1,4 +1,5 @@
-// A 16-bit PCM WAV writer for the audio debug tools (the sweep recorder of the editor, the offline renders of the tests). Plain C++, no audio engine. Never used by the game itself.
+// A 16-bit PCM WAV writer and reader: the writer for the audio debug tools (the sweep recorder of the editor, the offline renders of the tests), the reader for the tests and for the
+// recorded engine firings the game cuts when a truck loads (HtsAudGrain.h, Data/Audio/grains). Plain C++, no audio engine.
 #pragma once
 
 #include <cmath>
@@ -43,7 +44,7 @@ namespace HtsAud
 		return std::fclose(F) == 0 && bOk;
 	}
 
-	/** Reads a 16-bit PCM WAV (mono or stereo, folded to mono). Returns false for anything else. For the analysis of our own loops in the tests. */
+	/** Reads a 16-bit PCM WAV (mono or stereo, folded to mono). Returns false for anything else (another format, a truncated or broken file). */
 	inline bool ReadWavMono(const std::string& Path, std::vector<float>& Out, int& SampleRate)
 	{
 		Out.clear(); SampleRate = 0;

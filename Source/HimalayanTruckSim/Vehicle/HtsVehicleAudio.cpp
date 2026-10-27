@@ -55,6 +55,29 @@ namespace
 		return false;
 	}
 
+	/** The recorded firings of a grain set (Data/Audio/<file>), cut once per set and kept for every truck that uses it (game thread). Null with a warning when a file is missing or refused:
+	 *  that truck's engine is then all synthesised. */
+	std::shared_ptr<const HtsAud::GrainSet> LoadGrainsCached(const HtsAud::GrainSetSpec& Spec)
+	{
+		static TMap<FString, std::shared_ptr<const HtsAud::GrainSet>> Cache;
+		const FString Id = UTF8_TO_TCHAR(Spec.Id.c_str());
+		if (const std::shared_ptr<const HtsAud::GrainSet>* Have = Cache.Find(Id)) return *Have;
+		const double T0 = FPlatformTime::Seconds();
+		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Audio"));
+		std::shared_ptr<HtsAud::GrainSet> Set;
+		std::string Why;
+		if (HtsAud::LoadGrainSet(Spec, std::string(TCHAR_TO_UTF8(*Dir)), Set, Why))
+		{
+			UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: grain set %s: %d recordings cut in %.0f ms"), *Id, static_cast<int32>(Set->Banks.size()), 1000.0 * (FPlatformTime::Seconds() - T0));
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("HtsVehicleAudio: grain set refused (%s): the engine is synthesised"), UTF8_TO_TCHAR(Why.c_str()));
+		}
+		Cache.Add(Id, Set);
+		return Set;
+	}
+
 	/** Data/Vehicles/catalogue.json: the package of each vehicle's body mesh -> its id (a traffic actor wears that body). */
 	void LoadBodyMap(TMap<FString, FString>& Out)
 	{
@@ -193,6 +216,14 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	GearRatios = Spec.GearRatios;
 	KerbTonnes = Spec.KerbTonnes; MaxCargoTonnes = FMath::Max(0.1f, Spec.MaxCargoTonnes); AirMaxBar = Spec.AirMaxBar;
 	Logic = MakeUnique<HtsAud::VehicleAudioLogic>(P);
+	// the engine body: the profile's recorded firings (engine_sounds.json "grain_sets", Vehicle/Core/HtsAudGrain.h); without them the synthesiser plays its own engine. With them the
+	// four pitched loops are muted (pitched recordings over the firings phase) and the foreign stall recording stays silent (the truck's own firings run down)
+	std::shared_ptr<const HtsAud::GrainSet> Grains;
+	if (FromData)
+		if (const HtsAud::GrainSetSpec* G = Sounds.GrainsOf(TCHAR_TO_UTF8(*ProfileName))) Grains = LoadGrainsCached(*G);
+	bGrainEngine = Grains != nullptr;
+	if (bGrainEngine) RecordedMix = 0.f;
+	if (EngineVoice) EngineVoice->Configure(P, false, Grains);              // a second Setup (another spec) reconfigures the running voice
 	if (bReady || !GetOwner()) return;
 	// the producer's drop has two naming schemes in play (SW_PD_* of the brief, SW_<file name> of the importer): the first one that exists is used
 	auto UseAlt = [](TSoftObjectPtr<USoundBase>& Sound, const TCHAR* AltName)
@@ -229,7 +260,7 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	EngineVoice = NewObject<UHtsVehicleSynthComponent>(GetOwner(), TEXT("EngineSynthVoice"));
 	EngineVoice->bAllowSpatialization = false;
 	EngineVoice->SetupAttachment(GetOwner()->GetRootComponent());
-	EngineVoice->Configure(P, false);
+	EngineVoice->Configure(P, false, Grains);
 	EngineVoice->RegisterComponent();
 	EngineVoice->Start();
 	bReady = true;
@@ -249,8 +280,8 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 		if (UHtsWorldStateSubsystem* Env = W->GetSubsystem<UHtsWorldStateSubsystem>())
 			EnvEventHandle = Env->OnEvent.AddUObject(this, &UHtsVehicleAudio::OnEnvEvent);
 
-	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: voices started: synth engine %s (profile %s: %d cyl, %s, idle %.0f, governor %.0f, top gear %d) | loops idle %s mid %s run %s load %s | start %s stall %s click %s grind %s squeal %s | horns %s %s %s | traffic voices %d"),
-		EngineVoice ? TEXT("yes") : TEXT("NO"), *ProfileName, P.Cylinders, P.bTurbo ? TEXT("turbo") : TEXT("no turbo"), P.IdleRpm, P.GovernorRpm, P.TopGear,
+	UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: voices started: synth engine %s (profile %s: %d cyl, %s, idle %.0f, governor %.0f, top gear %d, body %s) | loops idle %s mid %s run %s load %s | start %s stall %s click %s grind %s squeal %s | horns %s %s %s | traffic voices %d"),
+		EngineVoice ? TEXT("yes") : TEXT("NO"), *ProfileName, P.Cylinders, P.bTurbo ? TEXT("turbo") : TEXT("no turbo"), P.IdleRpm, P.GovernorRpm, P.TopGear, bGrainEngine ? TEXT("recorded firings") : TEXT("synthesised"),
 		Layer[0] ? TEXT("yes") : TEXT("NO"), Layer[1] ? TEXT("yes") : TEXT("NO"), Layer[2] ? TEXT("yes") : TEXT("NO"), Layer[3] ? TEXT("yes") : TEXT("NO"),
 		StartVoice ? TEXT("yes") : TEXT("NO"), StallVoice ? TEXT("yes") : TEXT("NO"), ClickVoice ? TEXT("yes") : TEXT("NO"), GrindVoice ? TEXT("yes") : TEXT("NO"), SquealVoice ? TEXT("yes") : TEXT("NO"),
 		HornVoice[0] ? TEXT("yes") : TEXT("NO"), HornVoice[1] ? TEXT("yes") : TEXT("NO"), HornVoice[2] ? TEXT("yes") : TEXT("NO"), TrafficVoices);
@@ -420,7 +451,7 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 		if (A.StarterLoopGain < 0.01f && StarterVoice->IsPlaying()) StarterVoice->Stop();
 	}
 	else if (E.StarterOn) PlayOnce(StartVoice, 0.8f);                // no starter loop: the producer's start recording (crank and catch)
-	if (E.Stall) { if (StartVoice) StartVoice->Stop(); PlayOnce(StallVoice, 0.5f); }
+	if (E.Stall) { if (StartVoice) StartVoice->Stop(); if (!bGrainEngine) PlayOnce(StallVoice, 0.5f); }
 	if (E.Shift) PlayOnce(ClickVoice, static_cast<float>(E.Clunk) * 0.5f, static_cast<float>(E.ClunkPitch));
 	if (E.BrakePuff) PlayOnce(PuffVoice, static_cast<float>(E.PuffGain) * 0.6f, FMath::FRandRange(0.94f, 1.06f));
 	if (E.ParkingOn) PlayOnce(ReleaseVoice, 0.6f);

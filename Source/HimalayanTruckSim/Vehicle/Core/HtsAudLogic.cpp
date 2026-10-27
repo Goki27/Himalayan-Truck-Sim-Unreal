@@ -203,7 +203,9 @@ namespace HtsAud
 		bPrevIgnition = In.bIgnition;
 
 		// rpm: phase-continuous in the synthesiser, so a shift's jump is fine; a light smoothing takes the physics step's jitter and a slew limit any broken frame
-		RpmS = Approach(Toward(RpmS, Rpm, 9000.0 * Dt), Rpm, Dt, 0.03);
+		// a running engine's rpm follows the physics closely; a stopped one runs down no faster than its flywheel lets it (about 1 s from the idle: judgement, a heavy diesel coasts
+		// down in 0.5-1.5 s), so the sound fades out even when the sim drops the rpm in a frame or two
+		RpmS = (bRunning || Rpm >= RpmS) ? Approach(Toward(RpmS, Rpm, 9000.0 * Dt), Rpm, Dt, 0.03) : Toward(RpmS, Rpm, 700.0 * Dt);
 		const double RpmN = Cl01((RpmS - P.IdleRpm) / (P.GovernorRpm - P.IdleRpm));
 
 		// fuel: the pedal through the governor, the idle governor's small amount near the idle, nothing on the overrun, in a shift's gap or with the engine brake
@@ -216,7 +218,7 @@ namespace HtsAud
 			if (In.bEngineBrake && Throttle < 0.05) Fuel = 0.0;
 		}
 		FuelS = Approach(FuelS, Fuel, Dt, Fuel > FuelS ? 0.08 : 0.2);
-		FireS = Approach(FireS, Fuel > 0.02 ? 1.0 : 0.0, Dt, 0.05);
+		FireS = Approach(FireS, Fuel > 0.02 ? 1.0 : 0.0, Dt, bRunning ? 0.05 : 0.15);      // at the key-off the pump still delivers a few strokes: the firings thin out over about 0.3 s
 		O.Load = Cl01(FuelS);
 		// roughness: the catch, the cranking and the run-down are ragged, a warm idle is a little lumpy, a pulling engine is even
 		const double RoughT = !bRunning ? (Rpm > 1.0 ? 0.7 : 0.0) : (CatchT < 1.5 ? 1.0 - CatchT / 1.5 : (RpmN < 0.05 ? 0.12 : 0.05));

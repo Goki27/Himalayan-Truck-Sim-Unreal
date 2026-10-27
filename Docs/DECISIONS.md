@@ -6,6 +6,17 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-AUD4 The engine body of the player's trucks is made of recorded firings (pitch-synchronous grains of a real diesel); the synthesiser keeps the layers around it** (vehicle-audio session, 2026-10-27; `Research/VEHICLE_AUDIO_REFERENCE.md` section 13)
+- Producer, after his hand test: "the audio of the truck is very bad"; the main chat: build on real recordings already in the producer's folders, keep the synthesiser for turbo, exhaust brake and valve noise, check it with numbers.
+- Options:
+  - (a) tune the synthesiser further. Measured: its idle with the pitched loops on top combs (cepstral comb score 8.35, a copy 3 ms late scores 13.9, a clean engine 3.5-6), and an impulse through three formants stays a buzz however it is tuned.
+  - (b) more pitched loops, crossfaded by rpm and load (the classic loop engine). A pitched recording slides its exhaust's resonances with the rpm, and two loops of one engine mixed comb.
+  - (c) pitch-synchronous grains: a steady recording cut at its firings, one grain per firing at the instant the synthesiser's scheduler fires (Jagla, Maillard, Martin, JASA 132(5) 2012 do it per engine cycle from a run-up). The rhythm is the profile's engine at any rpm, every bang the recorded one, its content resampled by at most 15 %; the off-load and on-load recordings blend per firing, in phase, so they never comb.
+  - (d) a bought granular engine pack or middleware: no purchases (producer).
+- Chosen (c). Data: `"grain_sets"` in `Data/Audio/engine_sounds.json`, the recordings under `Data/Audio/grains/`, a profile's `"grains"`; a missing or refused set leaves that truck synthesised. The four pitched loops are muted when a truck has grains.
+- Cost and risks: 13.6 ms of CPU per second of audio (9.0 without), 0.28 s once per set at load. One recorded engine (an air-cooled six from a store pack the producer bought; check its store page before the Steam build) plays the V8, the V10 and the six in their own rhythm: a recording of each engine type would be better, none is in the producer's folders. Nobody has listened yet.
+- How others do it: driving games play recordings of engines, as loop sets crossfaded by rpm and load or as granular resynthesis of a recorded run-up (the paper above; commercial audio middleware sells such engines); no source read for any one game's method.
+
 **D-GRD2 Made links steeper than 25 % are closed to vehicles, not lengthened yet; roads of the data are never closed** (road-look session, on D-GRD1 part 2; register I132, the list in `ROAD_CLOSED_LINKS.md`)
 - **Finding:** after the network grade solve, 24 roads the generator made are steeper than 25 % over 30 m (1,275 m of game road; NH 270744: 26 m down in 67 m, 44.6 %). Most are stretches taken back from the highway skeleton, or links between two nodes that the solve may not move. A further 56 roads of the data (6.6 km) are as steep somewhere.
 - **Options:**

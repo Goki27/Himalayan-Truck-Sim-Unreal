@@ -27,10 +27,10 @@ namespace HtsAud
 		return Out;
 	}
 
-	std::vector<float> RenderHold(const EngineProfile& P, double Rpm, double Load, double Seconds, float SampleRate, int View)
+	std::vector<float> RenderHold(const EngineProfile& P, double Rpm, double Load, double Seconds, float SampleRate, int View, std::shared_ptr<const GrainSet> Grains)
 	{
 		VehicleAudioLogic L(P);
-		VehicleSynth S(P, SampleRate);
+		VehicleSynth S(P, SampleRate, false, Grains);
 		L.Hold(Rpm, Load);
 		const int PerFrame = static_cast<int>(SampleRate / 60.f);
 		const int Frames = static_cast<int>(std::max(0.0, Seconds) * 60.0);
@@ -42,10 +42,10 @@ namespace HtsAud
 		return Out;
 	}
 
-	std::vector<float> RenderDrive(const EngineProfile& P, float SampleRate)
+	std::vector<float> RenderDrive(const EngineProfile& P, float SampleRate, std::shared_ptr<const GrainSet> Grains)
 	{
 		VehicleAudioLogic L(P);
-		VehicleSynth S(P, SampleRate);
+		VehicleSynth S(P, SampleRate, false, Grains);
 		const int PerFrame = static_cast<int>(SampleRate / 60.f);
 		std::vector<float> Out;
 		Out.reserve(static_cast<size_t>(60 * 46) * PerFrame * 2);
@@ -295,11 +295,13 @@ namespace HtsAud
 		}
 	}
 
-	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script, std::vector<HighlightFrame>* Trace, const VehicleSpecNumbers* Spec)
+	std::vector<float> RenderHighlight(const EngineProfile& P, float SampleRate, const OfflineRecordings* Rec, HighlightScript Script, std::vector<HighlightFrame>* Trace, const VehicleSpecNumbers* Spec,
+		std::shared_ptr<const GrainSet> Grains)
 	{
 		const float Fs = (SampleRate > 0.f && std::isfinite(SampleRate)) ? SampleRate : 48000.f;
 		VehicleAudioLogic L(P);
-		VehicleSynth S(P, Fs);
+		VehicleSynth S(P, Fs, false, Grains);
+		if (S.UsesGrains()) L.RecordedMix = 0.0;          // as the game: the recorded firings replace the pitched loops
 		const int PerFrame = static_cast<int>(Fs / 60.f);
 		const int Frames = 60 * 60;
 		std::vector<float> Out(static_cast<size_t>(Frames) * PerFrame * 2, 0.f);
