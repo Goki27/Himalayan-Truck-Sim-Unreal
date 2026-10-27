@@ -170,13 +170,13 @@ void UHtsExhaustSmoke::PushToNiagara(float Dt)
 	const float Flow = FMath::Clamp(static_cast<float>(Out.ExhaustKgS) / 0.35f, 0.05f, 1.6f);
 	const float PuffScale = static_cast<float>(EngineSpec.PipeDiameterM / 0.127) * 1.4f * FMath::Lerp(0.8f, 1.15f, FMath::Min(Flow, 1.f));        // 1.4: calibrated with the offline preview (Tools/blender/hts_smoke_preview.py)
 	Fx->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(Out.SpawnRate));
-	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(Out.KTotal * EngineSpec.PipeDiameterM));      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
+	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(Out.KTotal * EngineSpec.PipeDiameterM) * HtsSmokeFx::TauGain);      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
 	Fx->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(Out.Tint[0]), static_cast<float>(Out.Tint[1]), static_cast<float>(Out.Tint[2]), 1.f));
 	Fx->SetVariableVec3(FName("User.ExitDir"), Dir);
-	Fx->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(Out.ExitSpeedMs * 100.0));            // cm/s
+	Fx->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(Out.ExitSpeedMs * 100.0) * HtsSmokeFx::VelocityScale);            // cm/s
 	Fx->SetVariableFloat(FName("User.Buoyancy"), static_cast<float>(Out.BuoyancyAccel * 100.0));          // cm/s2
 	Fx->SetVariableVec3(FName("User.Wind"), FVector(WindX, WindY, WindZ) * 100.0);
-	Fx->SetVariableVec3(FName("User.VehicleVelocity"), Vel);
+	Fx->SetVariableVec3(FName("User.VehicleVelocity"), Vel * HtsSmokeFx::VelocityScale);
 	Fx->SetVariableFloat(FName("User.PuffScale"), PuffScale);
 }
 

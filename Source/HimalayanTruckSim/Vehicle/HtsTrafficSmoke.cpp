@@ -1,4 +1,5 @@
 #include "Vehicle/HtsTrafficSmoke.h"
+#include "Vehicle/HtsExhaustSmoke.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
@@ -175,13 +176,13 @@ void UHtsTrafficSmoke::Step(double Dt)
 			HtsSmoke::PipeDirection(T->Entry.Where, Dir);
 			const FVector D = A ? A->GetActorQuat().RotateVector(FVector(Dir[0], Dir[1], Dir[2])).GetSafeNormal() : FVector::UpVector;
 			C->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(O.SpawnRate));
-			C->SetVariableFloat(FName("User.Tau0"), static_cast<float>(O.KTotal * T->Spec.PipeDiameterM));
+			C->SetVariableFloat(FName("User.Tau0"), static_cast<float>(O.KTotal * T->Spec.PipeDiameterM) * HtsSmokeFx::TauGain);
 			C->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(O.Tint[0]), static_cast<float>(O.Tint[1]), static_cast<float>(O.Tint[2]), 1.f));
 			C->SetVariableVec3(FName("User.ExitDir"), D);
-			C->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(O.ExitSpeedMs * 100.0));
+			C->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(O.ExitSpeedMs * 100.0) * HtsSmokeFx::VelocityScale);
 			C->SetVariableFloat(FName("User.Buoyancy"), static_cast<float>(O.BuoyancyAccel * 100.0));
 			C->SetVariableVec3(FName("User.Wind"), FVector::ZeroVector);
-			C->SetVariableVec3(FName("User.VehicleVelocity"), T->Vel);
+			C->SetVariableVec3(FName("User.VehicleVelocity"), T->Vel * HtsSmokeFx::VelocityScale);
 			C->SetVariableFloat(FName("User.PuffScale"), static_cast<float>(T->Spec.PipeDiameterM / 0.127));
 		}
 	}
