@@ -133,6 +133,7 @@
     "settings.gameplay.hud.full": {"en": "Full", "hi": "पूरा"},
     "settings.gameplay.hud.minimal": {"en": "Minimal", "hi": "कम"},
     "settings.gameplay.hints": {"en": "Driving hints", "hi": "ड्राइविंग सुझाव"},
+    "settings.gameplay.engine_running": {"en": "Start with the engine running", "hi": "इंजन चालू करके शुरू करें"},
 
     "settings.access.ui_scale": {"en": "Menu size", "hi": "मेनू का आकार"},
     "settings.access.text_scale": {"en": "Text size", "hi": "अक्षरों का आकार"},
@@ -377,6 +378,10 @@
     "job.fuel_low": {"en": "Fuel is low. Look for a pump.", "hi": "डीज़ल कम है। पंप ढूँढें।"},
     "job.fuel_empty": {"en": "The tank is empty.", "hi": "टंकी ख़ाली है।"},
     "job.deadline_passed": {"en": "The deadline has passed. The pay shrinks as you wait.", "hi": "समय निकल गया। जितनी देर होगी, भुगतान उतना घटेगा।"},
+    "toll.prompt": {"en": "{0}: toll {1}. Stop at the booth to pay.", "hi": "{0}: टोल {1}। भुगतान के लिए बूथ पर रुकें।"},
+    "toll.paid": {"en": "Toll paid {0}, balance {1}", "hi": "टोल चुकाया {0}, शेष {1}"},
+    "toll.denied": {"en": "Not enough money for the toll ({0}, you have {1}). The barrier stays down: reverse out of the lane.", "hi": "टोल के लिए पैसे कम हैं ({0}, आपके पास {1})। बैरियर बंद रहेगा: लेन से पीछे हटें।"},
+    "toll.free": {"en": "Free drive: no toll is charged.", "hi": "मुक्त ड्राइव: कोई टोल नहीं लगता।"},
     "job.board_for": {"en": "Jobs for your trucks", "hi": "आपके ट्रकों के काम"},
 
     "body.flatbed": {"en": "a flatbed", "hi": "फ़्लैटबेड"},
@@ -440,6 +445,7 @@
     "tx.repair": {"en": "Repair", "hi": "मरम्मत"},
     "tx.fine": {"en": "Fine", "hi": "जुर्माना"},
     "tx.fee": {"en": "Fee", "hi": "शुल्क"},
+    "tx.toll": {"en": "Toll", "hi": "टोल"},
     "tx.purchase": {"en": "Purchase", "hi": "ख़रीद"},
     "tx.sale": {"en": "Sale", "hi": "बिक्री"},
     "tx.tow": {"en": "Tow", "hi": "टोइंग"},

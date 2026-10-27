@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "_note": "Car single-crossing fee in rupees and the names of the plazas the placement stage found on the real map (infra_manifest.json, array toll; the ids are the OSM node ids of the toll nodes). The names are generic and fictional. The fees are design values inside the range of notified single-journey car fees of national highway plazas (75 and 100 rupees at two plazas of the region); a plaza that is not listed takes the default of its road class (0 national highway, 1 state highway, 2 major road, 3 other).",
+  "default_car_rs": { "0": 95, "1": 70, "2": 55, "3": 45 },
+  "plazas": {
+    "T448467387": { "name": { "en": "Sal Valley Toll Plaza", "hi": "साल घाटी टोल प्लाज़ा" }, "car_rs": 85 },
+    "T4766185725": { "name": { "en": "Canal Road Toll Plaza", "hi": "नहर मार्ग टोल प्लाज़ा" }, "car_rs": 50 },
+    "T5489723741": { "name": { "en": "Terai Gate Toll Plaza", "hi": "तराई द्वार टोल प्लाज़ा" }, "car_rs": 95 },
+    "T5489723743": { "name": { "en": "Kosi Bank Toll Plaza", "hi": "कोसी तट टोल प्लाज़ा" }, "car_rs": 105 },
+    "T5976185202": { "name": { "en": "Foothill Toll Plaza", "hi": "तलहटी टोल प्लाज़ा" }, "car_rs": 80 },
+    "T9816764604": { "name": { "en": "Ganga Plain Toll Plaza", "hi": "गंगा मैदान टोल प्लाज़ा" }, "car_rs": 90 },
+    "T9992032762": { "name": { "en": "Bhabar Toll Plaza", "hi": "भाबर टोल प्लाज़ा" }, "car_rs": 110 },
+    "T11982614843": { "name": { "en": "Sarda Canal Toll Plaza", "hi": "शारदा नहर टोल प्लाज़ा" }, "car_rs": 90 }
+  }
+}

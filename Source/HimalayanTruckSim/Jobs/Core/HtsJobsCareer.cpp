@@ -12,7 +12,7 @@ namespace HtsJobs
 	{
 		using JobsCJson = HtsWorld::Json;
 
-		const char* const JobsTxNames[static_cast<int>(TxKind::Count)] = { "job_pay", "fuel", "repair", "fine", "fee", "purchase", "sale", "tow", "wage", "start", "other" };
+		const char* const JobsTxNames[static_cast<int>(TxKind::Count)] = { "job_pay", "fuel", "repair", "fine", "fee", "purchase", "sale", "tow", "wage", "start", "other", "toll" };
 		const char* const JobsStatusNames[5] = { "none", "accepted", "driving", "delivered", "failed" };
 
 		double JobsRound2(double V) { return std::round(V * 100.0) / 100.0; }

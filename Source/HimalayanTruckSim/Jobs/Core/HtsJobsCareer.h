@@ -11,7 +11,7 @@
 
 namespace HtsJobs
 {
-	enum class TxKind : int { JobPay, Fuel, Repair, Fine, Fee, Purchase, Sale, Tow, Wage, Start, Other, Count };
+	enum class TxKind : int { JobPay, Fuel, Repair, Fine, Fee, Purchase, Sale, Tow, Wage, Start, Other, Toll, Count };
 	const char* TxKindName(TxKind K);
 	bool ParseTxKind(const std::string& Name, TxKind& Out);
 

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "_note": "Fee classes and multipliers of the toll plazas (Docs/TOLL_SYSTEM.md). A fee is the plaza's car fee times the class multiplier, rounded to the nearest 5 rupees. The multipliers are the ratios of the per-km base rates of the National Highways Fee Rules 2008 (base year 2007-08, revised every April by the wholesale price index, which scales every class alike): car, jeep, van 0.65; light commercial vehicle, mini bus 1.05; bus or truck of two axles 2.20; three axles 2.40; multi-axle, earth moving or heavy construction vehicles of 4 to 6 axles 3.45; oversized of 7 or more axles 4.20 rupees per km. The two-axle and the four to seven axle rates are in the Lok Sabha / Rajya Sabha answers on user fee; the three-axle rate is the ratio of a notified plaza (3-axle 370 against car 100 = 3.7), tag [E]. A return crossing of the same plaza within 24 hours pays half the single fee (the 24-hour pass of the notifications is 1.5 times the one-way fee).",
+  "multipliers": { "car": 1.0, "lcv": 1.62, "truck2": 3.38, "truck3": 3.69, "multi": 5.31, "oversize": 6.46 },
+  "base_rates_per_km_2008": { "car": 0.65, "lcv": 1.05, "truck2": 2.20, "truck3": 2.40, "multi": 3.45, "oversize": 4.20 },
+  "round_to_rs": 5,
+  "return_factor": 0.5,
+  "return_hours": 24,
+  "max_car_rs": 5000
+}
