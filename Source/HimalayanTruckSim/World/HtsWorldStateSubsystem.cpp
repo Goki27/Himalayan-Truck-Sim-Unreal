@@ -2,6 +2,9 @@
 
 #include "World/HtsSkyWeatherActor.h"
 
+#include "Camera/PlayerCameraManager.h"
+#include "HtsTrafficSubsystem.h"
+
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -149,8 +152,7 @@ void UHtsWorldStateSubsystem::LogWeatherCost(float DeltaTime)
 	for (TActorIterator<AHtsSkyWeatherActor> It(GetWorld()); It; ++It) { SkyCost = It->CostSeconds; bSky = true; break; }
 	const double SkyDelta = FMath::Max(0.0, SkyCost - LastSkyCost);
 	LastSkyCost = SkyCost;
-	FVector Where = FVector::ZeroVector;
-	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController()) if (const APawn* P = PC->GetPawn()) Where = P->GetActorLocation();
+	const FVector Where = PlayerLocation();
 	UE_LOG(LogHtsWeather, Log, TEXT("weather_log: %.1f s, %d frames, frame mean %.2f ms (%.1f fps), worst %.1f ms, sky %s, sky actor CPU %.4f ms per frame, state step %.4f ms per frame | %s"),
 		LogClock, LogFrames, 1000.0 * LogSum / LogFrames, LogFrames / FMath::Max(1e-6, LogSum), 1000.0 * LogMax, bSky ? TEXT("on") : TEXT("off"), 1000.0 * SkyDelta / LogFrames, 1000.0 * LogStateSeconds / LogFrames, *GetSummary(Where));
 	++WeatherLogCount;
@@ -225,6 +227,7 @@ void UHtsWorldStateSubsystem::Tick(float DeltaTime)
 #endif
 	Env.Advance(DeltaTime);
 	DrainEvents();
+	PushAmbientToTraffic(DeltaTime);
 #if !UE_BUILD_SHIPPING
 	if (bDriveLog) LogStateSeconds += FPlatformTime::Seconds() - StepStart;
 	LogWeatherCost(DeltaTime);
@@ -474,3 +477,40 @@ namespace
 		}));
 }
 #endif
+
+// ---- the traffic's light --------------------------------------------------------------------------------------------------------------------
+
+FVector UHtsWorldStateSubsystem::PlayerLocation() const
+{
+	if (const UWorld* World = GetWorld())
+		if (const APlayerController* PC = World->GetFirstPlayerController())
+			return PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : (PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector);
+	return FVector::ZeroVector;
+}
+
+float UHtsWorldStateSubsystem::GetTrafficDaylight() const
+{
+	const UWorld* World = GetWorld();
+	const UHtsTrafficSubsystem* Traffic = World ? World->GetSubsystem<UHtsTrafficSubsystem>() : nullptr;
+	return Traffic ? Traffic->GetDaylight() : -1.f;
+}
+
+void UHtsWorldStateSubsystem::PushAmbientToTraffic(float DeltaTime)
+{
+	// four times a second at most; SetAmbient waits for the traffic step, so it is called when the light or the fog moved, not every frame
+	AmbientClock += FMath::Max(0.f, DeltaTime);
+	if (AmbientClock < 0.25) return;
+	UHtsTrafficSubsystem* Traffic = GetWorld() ? GetWorld()->GetSubsystem<UHtsTrafficSubsystem>() : nullptr;
+	if (!Traffic) return;
+	AmbientClock = 0.0;
+	const HtsEnv::Look L = LookAt(PlayerLocation());
+	const float Daylight = static_cast<float>(HtsEnv::DaylightFromSceneLux(L.SceneLux));
+	const float Visibility = FMath::IsFinite(L.VisibilityM) ? static_cast<float>(FMath::Clamp(L.VisibilityM, 1.0, 100000.0)) : 100000.f;
+	// the traffic only tells fog from no fog below 300 m (headlights, slower driving): a change above that is not a change
+	const float Seen = FMath::Min(Visibility, 300.f), SeenBefore = FMath::Min(SentVisibilityM, 300.f);
+	if (AmbientPushes > 0 && FMath::Abs(Daylight - SentDaylight) < 0.01f && FMath::Abs(Seen - SeenBefore) < 0.05f * SeenBefore) return;
+	Traffic->SetAmbient(Daylight, Visibility);
+	SentDaylight = Daylight;
+	SentVisibilityM = Visibility;
+	++AmbientPushes;
+}

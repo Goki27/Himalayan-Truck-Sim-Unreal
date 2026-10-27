@@ -479,4 +479,58 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+// The traffic drives in the light of the sky: the world state pushes Daylight01 and the fog visibility into UHtsTrafficSubsystem::SetAmbient when they change (not every frame: SetAmbient waits for the traffic step)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherTrafficAmbient, "Hts.Weather.TrafficGetsTheLightAndTheFog", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsWeatherTrafficAmbient::RunTest(const FString& Parameters)
+{
+	HTS_IGNORE_FOREIGN_DATA_ERRORS();
+	FGameWorld G;
+	UHtsWorldStateSubsystem* Sys = G.State();
+	if (!TestNotNull(TEXT("world state"), Sys)) return false;
+	G.Tick(4);
+	if (!TestTrue(TEXT("the traffic subsystem exists in the game world and has been given an ambient"), Sys->GetTrafficDaylight() >= 0.f && Sys->GetAmbientPushCount() >= 1)) return false;
+
+	Sys->ApplyPresetByName(TEXT("ClearNoon"));
+	G.Tick(4);
+	TestTrue(*FString::Printf(TEXT("clear noon: traffic daylight %.2f near 1"), Sys->GetTrafficDaylight()), Sys->GetTrafficDaylight() > 0.95f && Near(Sys->GetTrafficDaylight(), Sys->GetSentDaylight(), 1e-4));
+	TestTrue(*FString::Printf(TEXT("clear noon: no fog (%.0f m)"), Sys->GetSentVisibilityM()), Sys->GetSentVisibilityM() > 1000.f);
+
+	const int32 Before = Sys->GetAmbientPushCount();
+	G.Tick(100, 0.1f);   // ten seconds of the same light: no new pushes (the clock is frozen by the preset)
+	TestTrue(*FString::Printf(TEXT("constant light: %d pushes in 10 s"), Sys->GetAmbientPushCount() - Before), Sys->GetAmbientPushCount() - Before <= 1);
+
+	Sys->ApplyPresetByName(TEXT("NightHeadlights"));
+	G.Tick(4);
+	TestTrue(*FString::Printf(TEXT("night: traffic daylight %.2f below 0.1"), Sys->GetTrafficDaylight()), Sys->GetTrafficDaylight() < 0.1f);
+
+	Sys->ApplyPresetByName(TEXT("MonsoonDusk"));
+	G.Tick(4);
+	TestTrue(*FString::Printf(TEXT("monsoon dusk: traffic daylight %.2f below 0.5 (lights on)"), Sys->GetTrafficDaylight()), Sys->GetTrafficDaylight() < 0.5f);
+
+	GEngine->Exec(G.World, TEXT("hts.wx.valley 1"));   // a valley floor (the test world has no ground to estimate it from)
+	Sys->ApplyPresetByName(TEXT("ValleyFogDawn"));
+	G.Tick(4);
+	TestTrue(*FString::Printf(TEXT("valley fog dawn: fog visibility %.0f m reached the traffic (below 300)"), Sys->GetSentVisibilityM()), Sys->GetSentVisibilityM() < 300.f);
+
+	// a day in a minute (time scale 3600): the pushes follow the light, bounded (dawn and dusk), never one per frame
+	GEngine->Exec(G.World, TEXT("hts.wx.valley -1"));
+	Sys->ApplyPresetByName(TEXT("ClearNoon"));
+	Sys->SetClockRunning(true);
+	Sys->SetTimeScaleX(3600.f);
+	const int32 PushesBefore = Sys->GetAmbientPushCount();
+	G.Tick(600, 0.1f);   // 60 s = 60 game hours: two and a half days
+	const int32 Pushes = Sys->GetAmbientPushCount() - PushesBefore;
+	TestTrue(*FString::Printf(TEXT("a time lapse of 2.5 days made %d pushes of 600 frames (bounded, at least one per night)"), Pushes), Pushes >= 4 && Pushes <= 240);
+
+	// break it: hostile console input around it
+	for (const TCHAR* Cmd : { TEXT("hts.wx.time nan"), TEXT("hts.wx.speed 1e30"), TEXT("hts.wx.fog 1e30"), TEXT("hts.wx.date 99999 99 99 99") })
+	{
+		GEngine->Exec(G.World, Cmd);
+		G.Tick(6);
+		TestTrue(*FString::Printf(TEXT("after %s the ambient stays in range"), Cmd), Sys->GetTrafficDaylight() >= 0.f && Sys->GetTrafficDaylight() <= 1.f && Sys->GetSentVisibilityM() >= 1.f && FMath::IsFinite(Sys->GetSentVisibilityM()));
+	}
+	return true;
+}
+
 #endif

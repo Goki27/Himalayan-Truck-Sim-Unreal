@@ -117,6 +117,12 @@ public:
 	float DebugValleyOverride = -1.f;
 #endif
 
+	/** The light and the fog the traffic was last given (UHtsTrafficSubsystem::SetAmbient): Daylight01 0 night .. 1 day (DaylightFromSceneLux of the light where the player is), the visibility in metres. GetTrafficDaylight asks the traffic subsystem itself: -1 when the world has none. */
+	float GetSentDaylight() const { return SentDaylight; }
+	float GetSentVisibilityM() const { return SentVisibilityM; }
+	int32 GetAmbientPushCount() const { return AmbientPushes; }
+	float GetTrafficDaylight() const;
+
 	/** How many weather_log lines the drive args made (the test reads it). */
 	int32 GetWeatherLogCount() const { return WeatherLogCount; }
 
@@ -129,6 +135,11 @@ public:
 private:
 	HtsEnv::World Env;
 	int32 WeatherLogCount = 0;
+	float SentDaylight = 1.f, SentVisibilityM = 100000.f;
+	int32 AmbientPushes = 0;
+	double AmbientClock = 1e9;
+	void PushAmbientToTraffic(float DeltaTime);
+	FVector PlayerLocation() const;
 	TArray<HtsEnv::Event> PendingThunder;   // thunder arrives later than its flash
 	mutable TMap<FIntPoint, TPair<float, double>> ValleyCache;   // 100 m cell -> (valley depth 0..1, real seconds when measured)
 

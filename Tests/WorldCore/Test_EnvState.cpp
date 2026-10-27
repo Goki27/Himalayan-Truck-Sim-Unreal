@@ -611,3 +611,58 @@ HTS_TEST(EnvState_WorldIsACopyableSnapshot)
 	const Sample SB2 = B.SampleAt(At(1000.0));
 	HTS_CHECK(std::memcmp(&SA, &SB2, sizeof(Sample)) == 0);   // and walks the same road
 }
+
+// The light for the traffic: UHtsTrafficSubsystem::SetAmbient takes Daylight01 (0 night .. 1 full day), each driver switches his headlights at his own level between 0.25 and 0.45 (Hts::HeadlightsByLight)
+HTS_TEST(EnvState_DaylightForTheTrafficFollowsTheSceneLight)
+{
+	HTS_CHECK_NEAR(DaylightFromSceneLux(0.0), 0.0, 1e-12);
+	HTS_CHECK_NEAR(DaylightFromSceneLux(0.05), 0.0, 1e-12);        // a moonless night
+	HTS_CHECK_NEAR(DaylightFromSceneLux(120000.0), 1.0, 1e-12);    // a clear noon
+	HTS_CHECK_NEAR(DaylightFromSceneLux(1e12), 1.0, 1e-12);
+	// monotone in the light, always inside 0..1
+	double Last = -1.0;
+	for (double Lux = 0.01; Lux < 2e5; Lux *= 1.07)
+	{
+		const double D = DaylightFromSceneLux(Lux);
+		HTS_CHECK(D >= Last - 1e-12 && D >= 0.0 && D <= 1.0);
+		Last = D;
+	}
+	// hostile numbers never give a non-finite or out-of-range value (dark is the safe side: headlights on)
+	for (double Bad : { std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::infinity(), -5.0 })
+	{
+		const double D = DaylightFromSceneLux(Bad);
+		HTS_CHECK(std::isfinite(D) && D >= 0.0 && D <= 1.0);
+	}
+	HTS_CHECK(DaylightFromSceneLux(std::numeric_limits<double>::infinity()) == 1.0);
+	// a drive's drivers: the dusk of the trailer asks for lights, the clear noon does not, a monsoon noon (heavy overcast, thousands of lux) is still day
+	SiteQuery Road = At(1200.0, 0.3);
+	{
+		World W;
+		W.ApplyPreset(Preset::ClearNoon);
+		HTS_CHECK(DaylightFromSceneLux(W.MakeLook(Road).SceneLux) > 0.95);
+	}
+	{
+		World W;
+		W.ApplyPreset(Preset::NightHeadlights);
+		HTS_CHECK(DaylightFromSceneLux(W.MakeLook(Road).SceneLux) < 0.1);
+	}
+	{
+		World W;
+		W.ApplyPreset(Preset::MonsoonDusk);
+		const double D = DaylightFromSceneLux(W.MakeLook(Road).SceneLux);
+		HTS_CHECK(D < 0.5);   // dusk in the rain: the drivers have their lights on
+	}
+	{
+		World W;
+		W.ApplyPreset(Preset::OvercastWet);
+		HTS_CHECK(DaylightFromSceneLux(W.MakeLook(Road).SceneLux) > 0.45);   // a grey day is a day: no driver switches the lights on for the light alone (the wet road and the rain are the weather's part)
+	}
+	// along a clear day the value rises through dawn and falls through dusk
+	{
+		World W = Fresh(10, 14, 3.0, Overrides());
+		double Midnight = DaylightFromSceneLux(W.MakeLook(Road).SceneLux);
+		W.SeekTo(Clock::FromDate(2026, 10, 14, 12.0));
+		const double Noon = DaylightFromSceneLux(W.MakeLook(Road).SceneLux);
+		HTS_CHECK(Midnight < 0.1 && Noon > 0.9);
+	}
+}

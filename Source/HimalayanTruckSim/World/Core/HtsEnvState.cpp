@@ -654,3 +654,14 @@ namespace HtsEnv
 		return L;
 	}
 }
+
+namespace HtsEnv
+{
+	double DaylightFromSceneLux(double SceneLux)
+	{
+		constexpr double Night = 3.0, Day = 30000.0;
+		if (!(SceneLux > Night)) return 0.0;   // NaN, negative, zero and the night itself
+		if (SceneLux >= Day) return 1.0;
+		return std::log10(SceneLux / Night) / std::log10(Day / Night);
+	}
+}

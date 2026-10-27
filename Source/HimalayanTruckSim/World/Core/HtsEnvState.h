@@ -128,6 +128,10 @@ namespace HtsEnv
 	/** The preset with this name (any case, spaces and underscores ignored), or Count when there is none. */
 	Preset PresetFromName(const char* Name);
 
+	/** The light the traffic drives in (UHtsTrafficSubsystem::SetAmbient, Hts::HeadlightsByLight): 0 night .. 1 day from the light on a flat surface (Look::SceneLux), linear in the logarithm between 3 lux (a moonless night with the stars: 0) and 30,000 lux (a bright day: 1);
+	 *  a driver switches his lights on at 0.25-0.45 = 30-190 lux, dusk. NaN and negative are dark (lights on is the safe side), infinity is day. */
+	double DaylightFromSceneLux(double SceneLux);
+
 	class World
 	{
 	public:
