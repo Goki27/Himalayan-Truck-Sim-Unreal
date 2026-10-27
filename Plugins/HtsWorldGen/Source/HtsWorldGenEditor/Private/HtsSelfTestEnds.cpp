@@ -6,6 +6,9 @@
 #include "HtsMeshCells.h"
 #include "HtsQuality.h"
 #include "HtsGrades.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 /**
  * Roads that lead nowhere (producer, 2026-10-22: "many roads go till the end and then they go nowhere"). A road may end in a place of the map (a destination) or at the border of the landscape; a free end
@@ -982,6 +985,50 @@ HTS_SCENARIO(links_closed_end_turns)
 		C.Expect(OnLink == 2, FString::Printf(TEXT("%s: the barriers stand on the closed link, beyond the turning area (%d; barriers at%s)"), *S.Name, OnLink, *Spots));
 		const FHtsTestResult* F01 = FindTest(R.Acceptance, TEXT("F01"));
 		C.Expect(F01 && F01->bPass, FString::Printf(TEXT("%s: no furniture on the open roads or the turning area (F01 %.0f)"), *S.Name, F01 ? F01->Value : -1.0));
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(landmark_n44_skips_road_pads)
+{
+	// N44 is meant for the terraces of landmark_placements.json (temples): a terrace must keep 3 m from every verge. The discs of fuel_pads.json and infra_pads.json (forecourts, toll plazas, stations) share
+	// the landmark record for the carve but lie on or beside their road by design (toll session, 2026-10-28: N44 0 -> 146 on the whole map once infra_pads.json reached the carve).
+	// Here a temple and a toll plaza disc both sit on a district road, a second temple stands clear: N44 must count the one temple only.
+	FScenario Sc(TEXT("landmark_n44_skips_road_pads"), TEXT("ends"));
+	AddRoad(Sc, 1, 2, 6.0, Line(FVector2d(-300, 0), FVector2d(300, 0)));
+	FHtsCarveLandmark Temple, Clear, Plaza;
+	Temple.Name = TEXT("temple on the road"); Temple.X = -100.0; Temple.Y = 0.0; Temple.Z = 100.3; Temple.R = 6.0;
+	Clear.Name = TEXT("temple clear of the road"); Clear.X = 0.0; Clear.Y = 60.0; Clear.Z = 100.0; Clear.R = 6.0;
+	Plaza.Name = TEXT("Toll plaza"); Plaza.X = 100.0; Plaza.Y = 0.0; Plaza.Z = 100.3; Plaza.R = 6.9; Plaza.bRoadPad = true;
+	Sc.Inputs.Landmarks = { Temple, Clear, Plaza };
+	Sc.ExpectFail = { TEXT("N44") };
+	Sc.AllowFail = { TEXT("N06"), TEXT("N08"), TEXT("G01"), TEXT("G03"), TEXT("P02") };   // (as furniture_beside_road: a lone road that ends in the open)
+	Sc.bTransforms = false;                                                                // (the transforms do not move the landmarks)
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		const FHtsTestResult* N44 = FindTest(R.Acceptance, TEXT("N44"));
+		C.Expect(N44 && FMath::IsNearlyEqual(N44->Value, 1.0), FString::Printf(TEXT("%s: N44 counts the temple on the road, not the plaza disc (%.0f)"), *S.Name, N44 ? N44->Value : -1.0));
+
+		// the loaders mark the discs: landmark_placements.json = terraces, fuel_pads.json / infra_pads.json = road pads, and a new landmark file starts the list again
+		const FString Dir = FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/selftest/n44_pads");
+		auto Rec = [](const TCHAR* Name, int32 X) { return FString::Printf(TEXT("[{\"name\":\"%s\",\"x\":%d,\"y\":0,\"z\":10,\"r\":6}]"), Name, X); };
+		FFileHelper::SaveStringToFile(Rec(TEXT("temple"), 0), *(Dir / TEXT("landmark_placements.json")));
+		FFileHelper::SaveStringToFile(Rec(TEXT("Toll T1"), 50), *(Dir / TEXT("infra_pads.json")));
+		FFileHelper::SaveStringToFile(Rec(TEXT("fuel"), 90), *(Dir / TEXT("fuel_pads.json")));
+		FHtsCarveInputs In;
+		FString Err;
+		const bool bOk = In.LoadLandmarks(Dir / TEXT("landmark_placements.json"), Err) && In.LoadFuelPads(Dir / TEXT("infra_pads.json"), Err) && In.LoadFuelPads(Dir / TEXT("fuel_pads.json"), Err);
+		C.Expect(bOk && In.Landmarks.Num() == 3, FString::Printf(TEXT("%s: three discs read (%d) %s"), *S.Name, In.Landmarks.Num(), *Err));
+		if (In.Landmarks.Num() == 3)
+			C.Expect(!In.Landmarks[0].bRoadPad && In.Landmarks[1].bRoadPad && In.Landmarks[2].bRoadPad, FString::Printf(TEXT("%s: the temple is a terrace, the plaza and the forecourt are road pads (%d %d %d)"), *S.Name,
+				In.Landmarks[0].bRoadPad, In.Landmarks[1].bRoadPad, In.Landmarks[2].bRoadPad));
+		FHtsCarveInputs Dirs;
+		const bool bDirOk = Dirs.LoadDirectory(Dir, Err);
+		int32 Pads = 0;
+		for (const FHtsCarveLandmark& L : Dirs.Landmarks) Pads += L.bRoadPad;
+		C.Expect(bDirOk && Dirs.Landmarks.Num() == 3 && Pads == 2, FString::Printf(TEXT("%s: the folder load marks the same (%d discs, %d pads)"), *S.Name, Dirs.Landmarks.Num(), Pads));
+		C.Expect(In.LoadLandmarks(Dir / TEXT("landmark_placements.json"), Err) && In.Landmarks.Num() == 1 && !In.Landmarks[0].bRoadPad, FString::Printf(TEXT("%s: a new landmark file starts the list again (%d)"), *S.Name, In.Landmarks.Num()));
+		IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	};
 	return Sc;
 }

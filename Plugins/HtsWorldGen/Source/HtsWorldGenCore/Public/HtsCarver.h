@@ -56,6 +56,7 @@ struct HTSWORLDGENCORE_API FHtsCarveLandmark
 {
 	FString Name;
 	double X = 0.0, Y = 0.0, Z = 0.0, R = 0.0;
+	bool bRoadPad = false;           // a disc of fuel_pads.json / infra_pads.json (forecourt, toll plaza, station): it belongs on or beside its road, so N44 leaves it out
 };
 
 /** A bridge way of OpenStreetMap (osm_bridges.json, Tools/roads/osm_bridges.py): where a real bridge is, in game space. HtsNetworkOps::MarkOsmBridges puts a deck on the road that lies nearest to it. */

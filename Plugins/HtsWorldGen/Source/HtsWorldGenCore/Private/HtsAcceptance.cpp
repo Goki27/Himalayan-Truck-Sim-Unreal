@@ -811,14 +811,22 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		{
 			// the terrace of a landmark (temple) is flattened by the carve from landmark_placements.json: it must not cover a road or come within 3 m of a road verge. The file is placed on the roads of a run
 			// (-Task=BuildLandmarks) and goes stale when the roads change: 5 of its 15 temples lay on a road of the fin6 network before it was set again (register row I120)
+			// (the discs of fuel_pads.json / infra_pads.json share the record but lie on or beside their road by design: left out)
 			FHits Lm;
 			TArray<FVector3d> Xyr;
-			for (const FHtsCarveLandmark& L : In.Carve->Landmarks) Xyr.Add(FVector3d(L.X, L.Y, L.R));
-			const TArray<double> Gaps = FHtsEnvGen::LandmarkClearances(Net, Xyr);          // the road grid is built once for all of them
-			for (int32 Li = 0; Li < Gaps.Num(); ++Li)
+			TArray<int32> Terraces;
+			for (int32 Li = 0; Li < In.Carve->Landmarks.Num(); ++Li)
 			{
 				const FHtsCarveLandmark& L = In.Carve->Landmarks[Li];
-				const double Gap = Gaps[Li];
+				if (L.bRoadPad) continue;
+				Xyr.Add(FVector3d(L.X, L.Y, L.R));
+				Terraces.Add(Li);
+			}
+			const TArray<double> Gaps = FHtsEnvGen::LandmarkClearances(Net, Xyr);          // the road grid is built once for all of them
+			for (int32 Ti = 0; Ti < Gaps.Num(); ++Ti)
+			{
+				const FHtsCarveLandmark& L = In.Carve->Landmarks[Terraces[Ti]];
+				const double Gap = Gaps[Ti];
 				if (Gap < 3.0) Lm.Hit(FVector3d(L.X, L.Y, L.Z), FString::Printf(TEXT("landmark %s: its terrace is %.1f m from the verge of the nearest road (rule: 3 m or more)"), *L.Name, Gap), -1, 1.0);
 			}
 			Finish(Out, Q, TEXT("N44"), TEXT("network"), TEXT("no landmark terrace covers a road or comes within 3 m of a road verge (landmark_placements.json set on the final roads: -Task=BuildLandmarks)"), Lm.Count, 0, TEXT("landmarks"), false, Lm, 3, TEXT("landmark_on_road"));

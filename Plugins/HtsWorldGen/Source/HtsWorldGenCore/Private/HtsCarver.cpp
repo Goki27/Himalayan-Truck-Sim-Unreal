@@ -185,7 +185,9 @@ bool FHtsCarveInputs::LoadRibbons(const FString& File, FString& OutError)
 bool FHtsCarveInputs::LoadLandmarks(const FString& File, FString& OutError)
 {
 	Landmarks.Reset();
-	return LoadFuelPads(File, OutError);
+	if (!LoadFuelPads(File, OutError)) return false;
+	for (FHtsCarveLandmark& Lm : Landmarks) Lm.bRoadPad = false;          // terraces, not road pads (the list was empty before)
+	return true;
 }
 
 /** The flat discs of a landmark-schema file are ADDED to the landmarks (landmark_placements.json first, then fuel_pads.json: the fuel station pads, Docs/FUEL_STATION.md). */
@@ -204,6 +206,7 @@ bool FHtsCarveInputs::LoadFuelPads(const FString& File, FString& OutError)
 		FHtsCarveLandmark Lm;
 		Lm.Name = HtsCarveImpl::Str(E, "name");
 		Lm.X = HtsCarveImpl::Num(E, "x"); Lm.Y = HtsCarveImpl::Num(E, "y"); Lm.Z = HtsCarveImpl::Num(E, "z"); Lm.R = HtsCarveImpl::Num(E, "r");
+		Lm.bRoadPad = true;
 		Landmarks.Add(MoveTemp(Lm));
 	}
 	return true;
