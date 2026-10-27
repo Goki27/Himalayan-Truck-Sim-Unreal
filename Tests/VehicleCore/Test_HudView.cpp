@@ -237,10 +237,10 @@ HTS_TEST(HudView_Ignition_Prompts_Say_Hold_Name_The_Clutch_And_The_Failed_Catch)
 	HTS_CHECK(Has(Hold.Engine, "HOLD E to start"));
 	HTS_CHECK_EQ(Hold.EngineKey, std::string(Prompt::EngineHoldKey));
 	const DrivePrompt NeedClutch = MakePrompt(EngineView::Off, false, false, Hint::ClutchRequired);
-	HTS_CHECK(Has(NeedClutch.Engine, "clutch") && Has(NeedClutch.Engine, "Shift") && Has(NeedClutch.Engine, "HOLD E"));
+	HTS_CHECK(Has(NeedClutch.Engine, "clutch") && Has(NeedClutch.Engine, "(Q)") && Has(NeedClutch.Engine, "HOLD E"));
 	HTS_CHECK_EQ(NeedClutch.EngineKey, std::string(Prompt::EngineClutchKey));
 	HTS_CHECK_EQ(NeedClutch.EngineArg, std::string("E"));
-	HTS_CHECK_EQ(NeedClutch.EngineArg2, std::string("Shift"));
+	HTS_CHECK_EQ(NeedClutch.EngineArg2, std::string("Q"));
 	const DrivePrompt Pad = MakePrompt(EngineView::Off, false, true, Hint::ClutchRequired);
 	HTS_CHECK(Has(Pad.Engine, "LB") && Has(Pad.Engine, Ign->PadLabel));                                       // the pad buttons (the clutch without its "(hold)")
 	HTS_CHECK(Has(Pad.EngineArg2, "LB"));

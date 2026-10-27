@@ -151,7 +151,7 @@ HTS_TEST(Integration_TheWholeFlowFromTheFirstStartToQuittingAndComingBack)
 		G.Current.Language.Language = Lang::Hi;
 		G.Presets.Apply(G.Current.Graphics, PresetLow);
 		G.Current.Audio.Master = 0.4;
-		HTS_CHECK(G.Bindings.Rebind("Horn", BindSlot::Key1, "J", false) == RebindResult::Ok);
+		HTS_CHECK(G.Bindings.Rebind("Horn", BindSlot::Key1, "U", false) == RebindResult::Ok);
 		G.Do(FlowEvent::Back);
 		HTS_CHECK(G.Screens.Current() == Screen::Hub);
 		HTS_CHECK_EQ(G.SavesOfSettings, 1);
@@ -189,7 +189,7 @@ HTS_TEST(Integration_TheWholeFlowFromTheFirstStartToQuittingAndComingBack)
 		HTS_CHECK(G.Current.Language.Language == Lang::Hi);
 		HTS_CHECK_EQ(G.Current.Graphics.Preset, PresetLow);
 		HTS_CHECK_NEAR(G.Current.Audio.Master, 0.4, 1e-9);
-		HTS_CHECK_EQ(G.Bindings.Effective("Horn", BindSlot::Key1), std::string("J"));
+		HTS_CHECK_EQ(G.Bindings.Effective("Horn", BindSlot::Key1), std::string("U"));
 		HTS_CHECK_EQ(G.Bindings.Effective("Throttle", BindSlot::Key1), std::string("W"));   // untouched keys are the defaults
 		G.Do(FlowEvent::BootDone);
 		G.Do(FlowEvent::Continue);
