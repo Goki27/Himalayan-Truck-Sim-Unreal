@@ -87,6 +87,7 @@ public:
 	 *  and the brain's own night and fog driving (WorldParams). Default: full day, no fog. */
 	void SetAmbient(float Daylight01, float FogVisibilityM);
 	float GetDaylight() const { return Daylight; }
+	float GetFogVisibilityM() const { return FogVisibilityM; } // with GetDaylight: the light the player's lamps switch by (Hts::StepPlayerLamps)
 	/** The brain of a vehicle, or null (for tests and the inspector). */
 	const Hts::WorldVehicle* FindVehicle(int32 VehicleId) const { WaitStep(); return World.IsValid() ? World->Find(VehicleId) : nullptr; }
 
