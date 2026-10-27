@@ -337,6 +337,8 @@ private:
 	// camera test ("cam_shots": [[seconds, arm length m, pivot height m, pitch degrees], ...] with "keys"): the chase camera is set to each row, and one second later (the arm lags) a picture is saved
 	struct FCamShot { double T = 0.0; float DistM = 0.f, HeightM = 0.f, PitchDeg = 0.f; };
 	TArray<FCamShot> CamShots;
+	TArray<FVector> LookShots;                                  // test hook "look_shots": [[seconds, yaw, pitch], ...] turns the driver's head (cab view pictures looking down at the dash)
+	int32 NextLookShot = 0;
 	int32 NextCamShot = 0;
 	double CamShotDue = -1.0;
 	void RunKeyScript(float RealDt);

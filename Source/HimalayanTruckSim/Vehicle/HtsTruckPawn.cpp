@@ -209,6 +209,17 @@ void AHtsTruckPawn::BeginPlay()
 				}
 				CamShots.StableSort([](const FCamShot& A, const FCamShot& B) { return A.T < B.T; });
 			}
+			const TArray<TSharedPtr<FJsonValue>>* LookRows = nullptr;
+			if (Root->TryGetArrayField(TEXT("look_shots"), LookRows))
+			{
+				for (const TSharedPtr<FJsonValue>& R : *LookRows)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = R->AsArray();
+					if (A.Num() < 3) continue;
+					LookShots.Add(FVector(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber()));        // seconds, yaw, pitch (degrees; negative pitch = down)
+				}
+				LookShots.StableSort([](const FVector& A, const FVector& B) { return A.X < B.X; });
+			}
 			double StartSpeedArg = 0.0;
 			if (Root->TryGetNumberField(TEXT("start_speed"), StartSpeedArg)) StartSpeedMs = static_cast<float>(FMath::Clamp(StartSpeedArg, 0.0, 40.0));        // m/s along the heading, a hit test at 60 km/h = 16.7
 			double SmokeArg = 0.0;
@@ -1351,6 +1362,11 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 		CamShotDue = KeyTime + 1.0;
 	}
 	if (CamShotDue >= 0.0 && KeyTime >= CamShotDue) { CamShotDue = -1.0; TakeShot(TEXT("CAMSHOT")); }
+	while (NextLookShot < LookShots.Num() && KeyTime >= LookShots[NextLookShot].X)           // "look_shots": the head turned to yaw / pitch (it stays: the swing back is held off)
+	{
+		LookYaw = static_cast<float>(LookShots[NextLookShot].Y); LookPitch = static_cast<float>(LookShots[NextLookShot].Z); LookIdle = -1000.f;
+		++NextLookShot;
+	}
 }
 
 void AHtsTruckPawn::UpdateTestObstacles(float Dt)
