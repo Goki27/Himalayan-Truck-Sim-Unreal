@@ -171,7 +171,7 @@ namespace HtsUi
 		return A.Version == B.Version && UiSetJsonText(CA.Devices) == UiSetJsonText(CB.Devices) && A.Graphics == B.Graphics && A.Audio.Master == B.Audio.Master && A.Audio.Engine == B.Audio.Engine && A.Audio.World == B.Audio.World && A.Audio.Music == B.Audio.Music
 			&& A.Audio.Ui == B.Audio.Ui && A.Audio.Voice == B.Audio.Voice && A.Audio.bMuteUnfocused == B.Audio.bMuteUnfocused
 			&& CA.MouseSens == CB.MouseSens && CA.SteerSens == CB.SteerSens && CA.Deadzone == CB.Deadzone && CA.bVibration == CB.bVibration && CA.bInvertLook == CB.bInvertLook && bBindings
-			&& A.Gameplay.Assist == B.Gameplay.Assist && A.Gameplay.Economy == B.Gameplay.Economy && A.Gameplay.Hud == B.Gameplay.Hud && A.Gameplay.bHints == B.Gameplay.bHints && A.Gameplay.bEngineRunning == B.Gameplay.bEngineRunning && A.Gameplay.Gearbox == B.Gameplay.Gearbox && A.Gameplay.bMirrors == B.Gameplay.bMirrors && A.Gameplay.bMapTilt == B.Gameplay.bMapTilt
+			&& A.Gameplay.Assist == B.Gameplay.Assist && A.Gameplay.Economy == B.Gameplay.Economy && A.Gameplay.Hud == B.Gameplay.Hud && A.Gameplay.bHints == B.Gameplay.bHints && A.Gameplay.bEngineRunning == B.Gameplay.bEngineRunning && A.Gameplay.Gearbox == B.Gameplay.Gearbox && A.Gameplay.CabFovDeg == B.Gameplay.CabFovDeg && A.Gameplay.bLookIntoTurns == B.Gameplay.bLookIntoTurns && A.Gameplay.bMirrors == B.Gameplay.bMirrors && A.Gameplay.bMapTilt == B.Gameplay.bMapTilt
 			&& A.Access.UiScale == B.Access.UiScale && A.Access.TextScale == B.Access.TextScale && A.Access.HudOpacity == B.Access.HudOpacity && A.Access.ColourBlind == B.Access.ColourBlind
 			&& A.Access.bSubtitles == B.Access.bSubtitles && A.Access.bReduceMotion == B.Access.bReduceMotion && A.Access.bHighContrast == B.Access.bHighContrast
 			&& A.Language.Language == B.Language.Language && A.Language.bDevanagariDigits == B.Language.bDevanagariDigits;
@@ -210,7 +210,7 @@ namespace HtsUi
 		const GameplaySettings& P = S.Gameplay;
 		const std::string Gameplay = Section([&](HtsWorld::JsonWriter& W)
 		{
-			W.BeginObject().Key("assist").Int(P.Assist).Key("economy").Int(P.Economy).Key("hud").Int(P.Hud).Key("hints").Bool(P.bHints).Key("engine_running").Bool(P.bEngineRunning).Key("gearbox_mode").Str(GearboxModeCode(P.Gearbox)).Key("mirrors").Bool(P.bMirrors).Key("map_tilt").Bool(P.bMapTilt).EndObject();
+			W.BeginObject().Key("assist").Int(P.Assist).Key("economy").Int(P.Economy).Key("hud").Int(P.Hud).Key("hints").Bool(P.bHints).Key("engine_running").Bool(P.bEngineRunning).Key("gearbox_mode").Str(GearboxModeCode(P.Gearbox)).Key("cab_fov").Num(P.CabFovDeg).Key("look_into_turns").Bool(P.bLookIntoTurns).Key("mirrors").Bool(P.bMirrors).Key("map_tilt").Bool(P.bMapTilt).EndObject();
 		});
 		const AccessSettings& X = S.Access;
 		const std::string Access = Section([&](HtsWorld::JsonWriter& W)
@@ -333,6 +333,8 @@ namespace HtsUi
 				if (M->IsString() && ParseGearboxMode(M->Text, Parsed)) G.Gearbox = Parsed;
 				else P.push_back("gameplay.gearbox_mode: not auto, manual or pure, the default is used");
 			}
+			UiSetNum(J, "gameplay", "cab_fov", G.CabFovDeg, 60.0, 110.0, P);
+			UiSetBool(J, "gameplay", "look_into_turns", G.bLookIntoTurns, P);
 			UiSetBool(J, "gameplay", "mirrors", G.bMirrors, P);
 			UiSetBool(J, "gameplay", "map_tilt", G.bMapTilt, P);
 		}

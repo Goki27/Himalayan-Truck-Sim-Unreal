@@ -76,6 +76,8 @@ namespace HtsUi
 		bool bMirrors = true;       // live reflections in the mirrors of the cab view (hts.Mirrors)
 		bool bMapTilt = false;      // the mini map with a slight 3D tilt (hts.MapTilt)
 		GearboxMode Gearbox = GearboxMode::Manual;
+		double CabFovDeg = 89.0;    // 60 .. 110: the horizontal field of view in the cab view (HtsVeh::Cockpit::FovDeg)
+		bool bLookIntoTurns = true; // in the cab view the camera turns toward the curve
 		bool bEngineRunning = false; // off: the truck starts cold (engine off, handbrake on, neutral) and the player starts it; on: it is made ready to drive when a drive starts from the menu
 	};
 

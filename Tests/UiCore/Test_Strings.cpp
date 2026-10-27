@@ -266,3 +266,16 @@ HTS_TEST(Strings_TheInputDeviceTextsAreMergedWithTheirArguments)
 	HTS_CHECK_EQ(T.Format("input.bind.moved", Lang::En, { "Brake", "Clutch", "Throttle" }), std::string("Brake was already used for Clutch. It now belongs to Throttle."));
 	HTS_CHECK(T.Problems().empty());   // every key has both languages and the same arguments in both
 }
+
+HTS_TEST(Strings_TheCabViewSettingsHaveTextsInBothLanguages)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	for (const char* K : { "settings.gameplay.cab_fov", "settings.gameplay.cab_fov.detail", "settings.gameplay.look_into_turns", "settings.gameplay.look_into_turns.detail" })
+	{
+		HTS_CHECK_MSG(T.Has(K), std::string("missing: ") + K);
+		if (!T.Has(K)) continue;
+		HTS_CHECK_MSG(!T.Get(K, Lang::En).empty() && !T.Get(K, Lang::Hi).empty() && T.Get(K, Lang::En) != T.Get(K, Lang::Hi), K);
+	}
+}

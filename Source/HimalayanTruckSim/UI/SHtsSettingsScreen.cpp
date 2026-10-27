@@ -640,6 +640,15 @@ TSharedRef<SWidget> SHtsSettings::BuildGameplay()
 		[W, GearboxNow](int32 Dir) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.Gearbox = HtsUi::NextGearboxMode(GearboxNow(), Dir); U->SettingsEdited(EHtsUiSettingsPart::Gameplay); },
 		Sub->T("settings.gameplay.gearbox_mode.manual.detail"),
 		[W, GearboxNow]() { UHtsUiSubsystem* U = W.Get(); if (!U) return FString(); const std::string Key = std::string(HtsUi::GearboxModeSettingsKey(GearboxNow())) + ".detail"; return U->T(Key.c_str()); }));
+	Add(SliderRow(Sub->T("settings.gameplay.cab_fov"), 60.0, 110.0, 1.0,
+		[W]() { UHtsUiSubsystem* U = W.Get(); return U ? U->GetSettings().Gameplay.CabFovDeg : 89.0; },
+		[W](double V) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.CabFovDeg = V; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); },
+		[](double V) { return FString::Printf(TEXT("%d\u00B0"), FMath::RoundToInt(static_cast<float>(V))); },
+		Sub->T("settings.gameplay.cab_fov.detail")));
+	Add(ToggleRow(Sub->T("settings.gameplay.look_into_turns"),
+		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bLookIntoTurns; },
+		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bLookIntoTurns = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); },
+		Sub->T("settings.gameplay.look_into_turns.detail")));
 	Add(ToggleRow(Sub->T("settings.gameplay.engine_running"),
 		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bEngineRunning; },
 		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bEngineRunning = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));

@@ -394,3 +394,30 @@ HTS_TEST(Settings_ABadDevicesObjectIsDroppedAndTheRestOfTheFileIsRead)
 	const SettingsLoad Deep = SettingsFromJson(std::string(R"({"controls":{"devices":)") + std::string(5000, '[') + std::string(5000, ']') + "}}");
 	HTS_CHECK(!Deep.Value.Controls.Devices.IsObject());
 }
+
+HTS_TEST(Settings_TheCabFieldOfViewAndLookIntoTurnsHaveDefaultsRoundTripAndClamp)
+{
+	const Settings D;
+	HTS_CHECK_NEAR(D.Gameplay.CabFovDeg, 89.0, 1e-9);                                                      // the producer's default
+	HTS_CHECK(D.Gameplay.bLookIntoTurns);
+	HTS_CHECK_NEAR(SettingsFromJson("{}").Value.Gameplay.CabFovDeg, 89.0, 1e-9);
+	HTS_CHECK(SettingsFromJson("{}").Value.Gameplay.bLookIntoTurns);
+	Settings S;
+	S.Gameplay.CabFovDeg = 72.0; S.Gameplay.bLookIntoTurns = false;
+	const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
+	HTS_CHECK(L.Problems.empty());
+	HTS_CHECK_NEAR(L.Value.Gameplay.CabFovDeg, 72.0, 1e-9);
+	HTS_CHECK(!L.Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(L.Value == S && !(S == D));
+	const std::string Json = SettingsToJson(S);
+	HTS_CHECK(Json.find("\"cab_fov\":72") != std::string::npos && Json.find("\"look_into_turns\":false") != std::string::npos);
+	// break attempts: out of range, wrong types, not a number
+	const SettingsLoad Low = SettingsFromJson(R"({"gameplay":{"cab_fov":20}})");
+	HTS_CHECK_NEAR(Low.Value.Gameplay.CabFovDeg, 60.0, 1e-9);
+	HTS_CHECK(HasProblemAbout(Low, "cab_fov"));
+	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":500}})").Value.Gameplay.CabFovDeg, 110.0, 1e-9);
+	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":"wide"}})").Value.Gameplay.CabFovDeg, 89.0, 1e-9);
+	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":-1e300}})").Value.Gameplay.CabFovDeg, 60.0, 1e-9);
+	const SettingsLoad Bad = SettingsFromJson(R"({"gameplay":{"look_into_turns":"yes"}})");
+	HTS_CHECK(Bad.Value.Gameplay.bLookIntoTurns && HasProblemAbout(Bad, "look_into_turns"));                // a wrong type is repaired to the default
+}
