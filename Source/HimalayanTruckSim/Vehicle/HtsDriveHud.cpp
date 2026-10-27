@@ -12,6 +12,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GlobalRenderResources.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "Misc/FileHelper.h"
@@ -23,6 +24,7 @@
 #include "Vehicle/Core/HtsVehCluster.h"
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehMirrors.h"
+#include "Vehicle/Core/HtsVehMapStyle.h"
 #include "Vehicle/Core/HtsVehMiniMap.h"
 #include "Vehicle/Core/HtsVehRange.h"
 #include "Vehicle/Core/HtsVehView.h"
@@ -32,6 +34,7 @@
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarHtsMapTilt(TEXT("hts.MapTilt"), 0, TEXT("Mini map with a slight 3D tilt: 1 on, 0 off (the default, a flat map)."), ECVF_Default);
 	namespace Cl = HtsVeh::Cluster;
 
 	/** A text with the way to draw it: the canvas font for English, the UI fonts (Devanagari) when the table has the key and the language is Hindi. */
@@ -474,50 +477,78 @@ void AHtsDriveHUD::DrawHUD()
 			if (!bMapZoomInit) { MapZoom.Reset(Mm::ZoomRadiusM(0.0)); bMapZoomInit = true; }
 			const double Radius = MapZoom.Update(Mm::ZoomRadiusM(O.SpeedMs) * (bBig ? 2.2 : 1.0), Dt);
 			Mm::View V;
-			V.Px = Loc.X; V.Py = Loc.Y; V.HeadingDeg = Truck->GetActorRotation().Yaw; V.RadiusM = Radius;
-			V.Cx = C.Cx; V.Cy = C.Cy; V.RadiusPx = C.R;
+			if (!bMapHeadingInit) { MapHeading.Reset(Truck->GetActorRotation().Yaw); bMapHeadingInit = true; }
+			V.Px = Loc.X; V.Py = Loc.Y; V.HeadingDeg = MapHeading.Update(Truck->GetActorRotation().Yaw, Dt); V.RadiusM = Radius;     // the map turns smoothly
+			V.Cx = C.Cx; V.Cy = C.Cy + 0.30 * C.R; V.RadiusPx = C.R * 1.1;                  // the truck sits low in the panel: more road ahead than behind
 			const float Cx = static_cast<float>(C.Cx), Cy = static_cast<float>(C.Cy), R = static_cast<float>(C.R);
 			// the roads near the truck, by class, when the truck has moved or the zoom has changed
 			if (std::hypot(Loc.X - MapQx, Loc.Y - MapQy) > 40.0 || Radius > MapQr * 1.15 || Radius < MapQr * 0.8)
 			{
-				MapData->Query(Loc.X, Loc.Y, Radius * 1.5, MapVisible);
+				MapData->Query(Loc.X, Loc.Y, Radius * 1.9, MapVisible);
 				for (auto& B : MapBuckets) B.clear();
 				for (int Id : MapVisible) MapBuckets[FMath::Min<int>(MapData->Roads[static_cast<size_t>(Id)].Cls, 5)].push_back(Id);
 				MapQx = Loc.X; MapQy = Loc.Y; MapQr = Radius;
 			}
-			// the panel and its ring
-			P.Disc(Cx, Cy, R + 3.f * S, P.Tint(HtsUiStyle::Muted(), 0.9f));
-			P.Disc(Cx, Cy, R, P.Tint(HtsUiStyle::Ink(), bContrast ? 0.97f : 0.9f));
-			// the roads: minor ones first, the main roads over them; a budget of segments keeps the frame cost down
+			// the panel: a dark rounded square with a thin frame and a soft shadow (ETS2 / GPS look); roads, route and arrows are clipped to its inside
+			namespace Ms = HtsVeh::MapStyle;
+			auto Col = [&P](const Ms::Rgb& C, float A = 1.f) { return P.Tint(FLinearColor(static_cast<float>(C.R), static_cast<float>(C.G), static_cast<float>(C.B), 1.f), A); };
+			const float Px0 = Cx - R, Py0 = Cy - R, Pw = 2.f * R, Rc = 10.f * S;                // panel box and the corner radius
+			auto RoundedFill = [&P](float X, float Y, float W, float H, float Rad, const FLinearColor& Colour)
+			{
+				P.Box(X + Rad, Y, W - 2.f * Rad, H, Colour);
+				P.Box(X, Y + Rad, Rad, H - 2.f * Rad, Colour);
+				P.Box(X + W - Rad, Y + Rad, Rad, H - 2.f * Rad, Colour);
+				P.Disc(X + Rad, Y + Rad, Rad, Colour); P.Disc(X + W - Rad, Y + Rad, Rad, Colour); P.Disc(X + Rad, Y + H - Rad, Rad, Colour); P.Disc(X + W - Rad, Y + H - Rad, Rad, Colour);
+			};
+			RoundedFill(Px0 + 3.f * S, Py0 + 4.f * S, Pw, Pw, Rc, P.Tint(FLinearColor::Black, 0.35f));                                   // the shadow
+			RoundedFill(Px0 - 1.5f * S, Py0 - 1.5f * S, Pw + 3.f * S, Pw + 3.f * S, Rc + 1.5f * S, P.Tint(FLinearColor(0.55f, 0.58f, 0.64f, 1.f), 0.85f));        // the thin frame
+			RoundedFill(Px0, Py0, Pw, Pw, Rc, P.Tint(FLinearColor(0.055f, 0.062f, 0.078f, 1.f), bContrast ? 0.98f : 0.93f));             // the land
+			const double ClipX0 = Px0 + 1.0, ClipY0 = Py0 + 1.0, ClipX1 = Px0 + Pw - 1.0, ClipY1 = Py0 + Pw - 1.0;
+			const double TiltF = Ms::TiltFactor(CVarHtsMapTilt.GetValueOnGameThread() != 0);
+			auto ToPanel = [&](double Wx, double Wy)
+			{
+				Cl::P2 Q = Mm::WorldToMap(V, Wx, Wy);
+				Q.Y = Ms::TiltY(Q.Y, V.Cy, TiltF);
+				return Q;
+			};
+			auto Seg = [&](const Cl::P2& A0, const Cl::P2& B0, const FLinearColor& Colour, float Thick)
+			{
+				Cl::P2 A, B;
+				if (!Ms::ClipToRect(A0, B0, ClipX0, ClipY0, ClipX1, ClipY1, A, B)) return false;
+				DrawLine(static_cast<float>(A.X), static_cast<float>(A.Y), static_cast<float>(B.X), static_cast<float>(B.Y), Colour, Thick);
+				return true;
+			};
+			// the roads, class by class from the smallest: a dark casing under the main roads, then the fill; a budget of segments keeps the frame cost down
 			const int32 ClassLimit = FMath::Min(5, Mm::ClassLimitForRadius(Radius));
-			const double Ppm = R / Radius;                                                   // pixels per metre
+			const double Ppm = V.RadiusPx / Radius;                                          // pixels per metre
 			int32 Segments = 0;
-			const int32 Budget = bBig ? 4200 : 2200;
+			const int32 Budget = bBig ? 4600 : 2600;
 			for (int32 Cls = ClassLimit; Cls >= 0 && Segments < Budget; --Cls)
 			{
-				const FLinearColor Col = Cls <= 1 ? HtsUiStyle::Marigold() : (Cls <= 3 ? HtsUiStyle::Cream() : HtsUiStyle::Muted());
-				const float CAlpha = Cls <= 2 ? 1.f : (Cls == 3 ? 0.75f : 0.55f);
-				for (int Id : MapBuckets[Cls])
+				const Ms::RoadLook Look = Ms::RoadLookFor(Cls);
+				const float CAlpha = Cls <= 3 ? 1.f : (Cls == 4 ? 0.85f : 0.7f);
+				for (int Pass = Look.bCasing ? 0 : 1; Pass < 2; ++Pass)
 				{
-					const Mm::Road& Rd = MapData->Roads[static_cast<size_t>(Id)];
-					const float Th = static_cast<float>(FMath::Clamp(Rd.WidthM * Ppm * 1.1, 1.3 * S, (Cls <= 1 ? 6.0 : 4.0) * S));
-					Cl::P2 Prev = Mm::WorldToMap(V, Rd.X[0], Rd.Y[0]);
-					for (size_t K = 1; K < Rd.X.size(); ++K)
+					for (int Id : MapBuckets[Cls])
 					{
-						const Cl::P2 Cur = Mm::WorldToMap(V, Rd.X[K], Rd.Y[K]);
-						Cl::P2 A, B;
-						if (Mm::ClipToCircle(Prev, Cur, C.Cx, C.Cy, C.R - 1.0, A, B))
+						const Mm::Road& Rd = MapData->Roads[static_cast<size_t>(Id)];
+						const float Fill = static_cast<float>(FMath::Clamp(Rd.WidthM * Ppm * 1.1, 1.3 * S, 6.5 * S) * Look.WidthScale);
+						const float Th = Pass == 0 ? Fill + 2.6f * S : Fill;
+						const FLinearColor Colour = Pass == 0 ? Col(Look.Casing, CAlpha) : Col(Look.Fill, CAlpha);
+						Cl::P2 Prev = ToPanel(Rd.X[0], Rd.Y[0]);
+						for (size_t K = 1; K < Rd.X.size(); ++K)
 						{
-							DrawLine(static_cast<float>(A.X), static_cast<float>(A.Y), static_cast<float>(B.X), static_cast<float>(B.Y), P.Tint(Col, CAlpha), Th);
-							if (++Segments >= Budget) break;
+							const Cl::P2 Cur = ToPanel(Rd.X[K], Rd.Y[K]);
+							if (Seg(Prev, Cur, Colour, Th) && ++Segments >= Budget) break;
+							Prev = Cur;
 						}
-						Prev = Cur;
+						if (Segments >= Budget) break;
 					}
-					if (Segments >= Budget) break;
 				}
 			}
 			MapSegments = Segments;
-			// the job: the route (once per job, from its start place to its destination) and the destination marker
+			// the job: the route (once per job, from its start place to its destination) as a bright line with arrow chevrons, the destination pin and the distance chip
+			float ChipKm = -1.f;
 			if (Ui && Ui->IsReady())
 			{
 				const UHtsEconomySubsystem* Eco = UHtsEconomySubsystem::Get(this);
@@ -532,51 +563,96 @@ void AHtsDriveHUD::DrawHUD()
 						MapRouteKey = Key;
 						MapRoute = Mm::FindRoute(*MapData, Cl::P2{ From ? From->X : Loc.X, From ? From->Y : Loc.Y }, Cl::P2{ To->X, To->Y }, 300.0);
 					}
+					const double Left = Eco->DistanceToDestinationM();
+					if (Left >= 0.0) ChipKm = static_cast<float>(Left / 1000.0);
 					if (MapRoute.bOk)
 					{
-						Cl::P2 Prev = Mm::WorldToMap(V, MapRoute.Pts[0].X, MapRoute.Pts[0].Y);
-						for (size_t K = 1; K < MapRoute.Pts.size(); ++K)
+						std::vector<Cl::P2> Screen;
+						Screen.reserve(MapRoute.Pts.size());
+						for (const auto& Pt : MapRoute.Pts) Screen.push_back(ToPanel(Pt.X, Pt.Y));
+						for (int Pass = 0; Pass < 2; ++Pass)
+							for (size_t K = 1; K < Screen.size(); ++K) Seg(Screen[K - 1], Screen[K], Pass == 0 ? Col(Ms::RouteCasing(), 0.95f) : Col(Ms::RouteColour(), 1.f), (Pass == 0 ? 9.f : 5.5f) * S);
+						MapChevronPhase = FMath::Fmod(MapChevronPhase + 26.f * S * Dt, 34.f * S);
+						for (const Ms::Chevron& Ch : Ms::ChevronsAlong(Screen, 34.0 * S, MapChevronPhase, 60))
 						{
-							const Cl::P2 Cur = Mm::WorldToMap(V, MapRoute.Pts[K].X, MapRoute.Pts[K].Y);
-							Cl::P2 A, B;
-							if (Mm::ClipToCircle(Prev, Cur, C.Cx, C.Cy, C.R - 1.0, A, B)) DrawLine(static_cast<float>(A.X), static_cast<float>(A.Y), static_cast<float>(B.X), static_cast<float>(B.Y), P.Tint(HtsUiStyle::Sky(), 0.95f), 5.f * S);
-							Prev = Cur;
+							if (Ch.X < ClipX0 + 6.0 || Ch.X > ClipX1 - 6.0 || Ch.Y < ClipY0 + 6.0 || Ch.Y > ClipY1 - 6.0) continue;
+							const float Ca = static_cast<float>(Ch.AngleRad), Len = 4.5f * S;
+							const FVector2D Tip(Ch.X + FMath::Cos(Ca) * Len, Ch.Y + FMath::Sin(Ca) * Len);
+							const FVector2D W1(Ch.X + FMath::Cos(Ca + 2.4f) * Len, Ch.Y + FMath::Sin(Ca + 2.4f) * Len), W2(Ch.X + FMath::Cos(Ca - 2.4f) * Len, Ch.Y + FMath::Sin(Ca - 2.4f) * Len);
+							DrawLine(static_cast<float>(W1.X), static_cast<float>(W1.Y), static_cast<float>(Tip.X), static_cast<float>(Tip.Y), P.Tint(FLinearColor::White, 0.95f), 2.f * S);
+							DrawLine(static_cast<float>(W2.X), static_cast<float>(W2.Y), static_cast<float>(Tip.X), static_cast<float>(Tip.Y), P.Tint(FLinearColor::White, 0.95f), 2.f * S);
 						}
 					}
 					if (To)
 					{
-						bool bIn = false;
-						const Cl::P2 D = Mm::EdgePoint(V, To->X, To->Y, C.R - 10.0 * S, bIn);
-						const float Dx = static_cast<float>(D.X), Dy = static_cast<float>(D.Y), Sz = (bIn ? 8.f : 7.f) * S;
+						// the destination: a pin when it is on the map, else an arrow at the edge of the panel that points out towards it
+						const Cl::P2 D = ToPanel(To->X, To->Y);
+						const Cl::P2 Me{ V.Cx, V.Cy };
 						const FLinearColor Red = P.Tint(HtsUiStyle::Red());
-						if (bIn)
+						const double Inset = 12.0 * S;
+						if (D.X > ClipX0 + Inset && D.X < ClipX1 - Inset && D.Y > ClipY0 + Inset && D.Y < ClipY1 - Inset)
 						{
-							P.Triangle(FVector2D(Dx, Dy - Sz), FVector2D(Dx - Sz, Dy), FVector2D(Dx + Sz, Dy), Red);
-							P.Triangle(FVector2D(Dx, Dy + Sz), FVector2D(Dx - Sz, Dy), FVector2D(Dx + Sz, Dy), Red);
+							const float Dx = static_cast<float>(D.X), Dy = static_cast<float>(D.Y), Sz = 8.f * S;
+							P.Disc(Dx, Dy - Sz * 1.6f, Sz, Red);
+							P.Triangle(FVector2D(Dx - Sz * 0.85f, Dy - Sz * 1.2f), FVector2D(Dx + Sz * 0.85f, Dy - Sz * 1.2f), FVector2D(Dx, Dy), Red);
+							P.Disc(Dx, Dy - Sz * 1.6f, Sz * 0.4f, P.Tint(FLinearColor::White));
 						}
 						else
 						{
-							// an arrow on the ring that points out towards the destination
-							const float Ang = FMath::Atan2(Dy - Cy, Dx - Cx);
-							const FVector2D Tip(Dx + FMath::Cos(Ang) * Sz, Dy + FMath::Sin(Ang) * Sz), L1(Dx + FMath::Cos(Ang + 2.3f) * Sz, Dy + FMath::Sin(Ang + 2.3f) * Sz), L2(Dx + FMath::Cos(Ang - 2.3f) * Sz, Dy + FMath::Sin(Ang - 2.3f) * Sz);
-							P.Triangle(Tip, L1, L2, Red);
+							Cl::P2 A, B;
+							if (Ms::ClipToRect(Me, D, ClipX0 + Inset, ClipY0 + Inset, ClipX1 - Inset, ClipY1 - Inset, A, B))
+							{
+								const float Ang = FMath::Atan2(static_cast<float>(D.Y - Me.Y), static_cast<float>(D.X - Me.X)), Sz = 8.f * S;
+								const float Dx = static_cast<float>(B.X), Dy = static_cast<float>(B.Y);
+								const FVector2D Tip(Dx + FMath::Cos(Ang) * Sz, Dy + FMath::Sin(Ang) * Sz), L1(Dx + FMath::Cos(Ang + 2.3f) * Sz, Dy + FMath::Sin(Ang + 2.3f) * Sz), L2(Dx + FMath::Cos(Ang - 2.3f) * Sz, Dy + FMath::Sin(Ang - 2.3f) * Sz);
+								P.Triangle(Tip, L1, L2, Red);
+							}
 						}
 					}
 				}
 			}
-			// the player: an arrow in the middle, fixed, pointing up (the map turns, not the arrow)
+			// the player: an arrow in the vehicle position, fixed, pointing up (the map turns, not the arrow), with a soft glow and a light outline
 			{
-				const float Sz = (bBig ? 12.f : 9.f) * S;
-				P.Triangle(FVector2D(Cx, Cy - Sz * 1.5f), FVector2D(Cx - Sz, Cy + Sz), FVector2D(Cx + Sz, Cy + Sz), P.Tint(HtsUiStyle::Ink(), 1.f));
-				P.Triangle(FVector2D(Cx, Cy - Sz * 1.15f), FVector2D(Cx - Sz * 0.72f, Cy + Sz * 0.72f), FVector2D(Cx + Sz * 0.72f, Cy + Sz * 0.72f), P.Tint(HtsUiStyle::Marigold()));
+				const float Vx = static_cast<float>(V.Cx), Vy = static_cast<float>(V.Cy), Sz = (bBig ? 12.f : 9.f) * S;
+				const FLinearColor Glow = HtsUiStyle::Marigold();
+				P.Disc(Vx, Vy, Sz * 2.6f, P.Tint(Glow, 0.10f));
+				P.Disc(Vx, Vy, Sz * 2.0f, P.Tint(Glow, 0.14f));
+				P.Disc(Vx, Vy, Sz * 1.5f, P.Tint(Glow, 0.20f));
+				auto Arrow = [&](float K, const FLinearColor& Colour)
+				{
+					const FVector2D Tip(Vx, Vy - Sz * 1.5f * K), L(Vx - Sz * K, Vy + Sz * K), Rr(Vx + Sz * K, Vy + Sz * K), Notch(Vx, Vy + Sz * 0.45f * K);
+					P.Triangle(Tip, L, Notch, Colour);
+					P.Triangle(Tip, Rr, Notch, Colour);
+				};
+				Arrow(1.22f, P.Tint(FLinearColor::White, 0.95f));
+				Arrow(1.0f, P.Tint(HtsUiStyle::Marigold()));
 			}
-			// the north marker on the ring and the scale
+			// the north marker, the distance chip (top) and the scale bar (bottom left)
 			{
-				const Cl::P2 N = Mm::NorthMarker(V, C.R - 11.0 * S);
+				Mm::View Vc = V;
+				Vc.Cx = Cx; Vc.Cy = Cy;
+				const Cl::P2 N = Mm::NorthMarker(Vc, R * 0.80);
 				P.Disc(static_cast<float>(N.X), static_cast<float>(N.Y), 9.f * S, P.Tint(HtsUiStyle::Red(), 0.95f));
 				P.Put(P.Plain(TEXT("N")), P.Tint(FLinearColor::White), static_cast<float>(N.X), static_cast<float>(N.Y) - 6.5f * S, 13.f * S, 0.5f, false);
-				const int32 Shown = FMath::RoundToInt(static_cast<float>(Radius) / 10.f) * 10;
-				P.Put(P.Plain(FString::Printf(TEXT("%d m"), Shown)), P.Tint(HtsUiStyle::Cream(), 0.9f), Cx, Cy + R - 26.f * S, static_cast<float>(L.LabelPx) * 0.9f, 0.5f);
+				if (ChipKm >= 0.f)
+				{
+					const FHudText Dist = P.Plain(Ui->Km(ChipKm));
+					const float Th = 15.f * S;
+					const FVector2D Sz = P.Measure(Dist, Th);
+					const float W = static_cast<float>(Sz.X) + 18.f * S, H = Th + 8.f * S, X = Cx - W * 0.5f, Y = Py0 + 8.f * S;
+					RoundedFill(X, Y, W, H, H * 0.5f, P.Tint(FLinearColor(0.02f, 0.03f, 0.04f, 1.f), 0.88f));
+					P.Disc(X + 9.f * S, Y + H * 0.5f, 3.2f * S, Col(Ms::RouteColour()));
+					P.Put(Dist, P.Tint(HtsUiStyle::Cream()), X + W * 0.5f + 3.f * S, Y + 3.f * S, Th, 0.5f, false);
+				}
+				const Ms::ScaleBar Bar = Ms::ScaleBarFor(Ppm, Pw * 0.34);
+				if (Bar.LengthM > 0.0)
+				{
+					const float Bx = Px0 + 12.f * S, By = Py0 + Pw - 14.f * S, Bw = static_cast<float>(Bar.Px);
+					P.Box(Bx, By, Bw, 2.f * S, P.Tint(HtsUiStyle::Cream(), 0.9f));
+					P.Box(Bx, By - 3.f * S, 1.6f * S, 5.f * S, P.Tint(HtsUiStyle::Cream(), 0.9f));
+					P.Box(Bx + Bw - 1.6f * S, By - 3.f * S, 1.6f * S, 5.f * S, P.Tint(HtsUiStyle::Cream(), 0.9f));
+					P.Put(P.Plain(UTF8_TO_TCHAR(Bar.Label.c_str())), P.Tint(HtsUiStyle::Cream(), 0.9f), Bx, By - 16.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f);
+				}
 			}
 		}
 		MapMsAcc += (FPlatformTime::Seconds() - MapT0) * 1000.0;

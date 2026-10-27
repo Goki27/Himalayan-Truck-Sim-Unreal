@@ -6,6 +6,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "Vehicle/Core/HtsVehCluster.h"
+#include "Vehicle/Core/HtsVehMapStyle.h"
 #include "Vehicle/Core/HtsVehMiniMap.h"
 #include "Vehicle/Core/HtsVehRange.h"
 #include "HtsDriveGameMode.generated.h"
@@ -34,6 +35,9 @@ private:
 	double MapQx = 1e18, MapQy = 1e18, MapQr = 0.0;
 	HtsVeh::MiniMap::RouteResult MapRoute;
 	FString MapRouteKey;
+	HtsVeh::MapStyle::HeadingFilter MapHeading;
+	bool bMapHeadingInit = false;
+	float MapChevronPhase = 0.f;
 	double MapMsAcc = 0.0;
 	int32 MapFrames = 0, MapSegments = 0;
 };
