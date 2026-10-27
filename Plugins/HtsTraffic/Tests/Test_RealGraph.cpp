@@ -163,6 +163,89 @@ HTS_TEST(Debug_RoadDump)
 	}
 }
 
+/** A rehearsal of a filmed meeting on one road of the real graph, before a Play cycle is spent on it: one AI vehicle is born at s bus_s of the road
+ *  (dir +1, speed bus_v) and the player's truck comes the other way from s truck_s at truck_v (its body as wide as the Play log reports it, wider in
+ *  the bend). Twice a second: where both are and what the vehicle's brain decided; at the end: did it reach WaitAtBend, where did its nose stop
+ *  relative to the hairpin, did the two ever share the bend, any contact. --filter Debug_HairpinScene --set graph=... [--set road=1004 --set bus_s=4.5
+ *  --set bus_v=2 --set type="Hill bus" --set truck_s=61 --set truck_v=7.7 --set truck_d=0.3 --set seconds=30 --set debug=1]. Only when asked for. */
+HTS_TEST(Debug_HairpinScene)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty()) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults)) { std::printf("    cannot read or load %s\n", Path.c_str()); return; }
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	const int RoadId = std::atoi(HtsTest::Setting("road", "1004").c_str());
+	if (RoadId < 0 || RoadId >= Net.GraphRoadCount()) { std::printf("    no road %d\n", RoadId); return; }
+	const Road& R = Net.RoadOf(RoadId);
+	// the hairpin along +s, as the vehicle's own HairpinAhead sees it
+	double HpStart = -1.0, HpEnd = -1.0;
+	for (double X = 0.0; X <= R.Length(); X += 0.5)
+		if ((R.FlagsAt(X) & RoadFlag::Hairpin) != 0) { if (HpStart < 0.0) HpStart = X; HpEnd = X; }
+	std::printf("    road %d: %.1f m, hairpin flags s %.1f-%.1f, grade at s 5 %+.1f %% along +s\n", RoadId, R.Length(), HpStart, HpEnd, 100.0 * R.Grade(5.0, 1));
+	WorldParams P;
+	P.bAllVisible = true;
+	P.bDebug = !HtsTest::Setting("debug").empty();
+	TrafficWorld W;
+	W.Init(Net, P);
+	// the type by its table name; "Hill bus" is the first Bus row, the one the Play's spawn hook picks for category "Bus"
+	const std::string TypeName = HtsTest::Setting("type", "Hill bus");
+	int TypeIndex = -1, PersIndex = 0;
+	for (size_t I = 0; I < W.Types.size() && TypeIndex < 0; ++I) if (W.Types[I].Name == TypeName) TypeIndex = static_cast<int>(I);
+	for (size_t I = 0; I < W.Personalities.size(); ++I) if (W.Personalities[I].Name == "Normal") PersIndex = static_cast<int>(I);
+	if (TypeIndex < 0) { std::printf("    no vehicle type '%s'\n", TypeName.c_str()); return; }
+	const double BusS = std::atof(HtsTest::Setting("bus_s", "4.5").c_str()), BusV = std::atof(HtsTest::Setting("bus_v", "2").c_str());
+	const double TruckS0 = std::atof(HtsTest::Setting("truck_s", "61").c_str()), TruckV = std::atof(HtsTest::Setting("truck_v", "7.7").c_str());
+	const double TruckD = std::atof(HtsTest::Setting("truck_d", "0.3").c_str()), Seconds = std::atof(HtsTest::Setting("seconds", "30").c_str());
+	Body Truck;
+	Truck.Road = RoadId;
+	Truck.S = TruckS0;
+	Truck.D = TruckD;
+	Truck.Dir = -1;
+	Truck.HalfLen = 4.8;
+	Truck.bIsPlayer = true;
+	Truck.AgentId = -1;
+	Truck.State = DriverState::Cruise;
+	W.SetPlayer(Truck);
+	const int Id = W.Spawn(RoadId, +1, BusS, TypeIndex, PersIndex, BusV);
+	if (Id <= 0) { std::printf("    no free place for the %s at s %.1f\n", W.Types[static_cast<size_t>(TypeIndex)].Name.c_str(), BusS); return; }
+	const WorldVehicle* V = W.Find(Id);
+	std::printf("    %s (half length %.1f) born at s %.1f dir +1 at %.1f m/s; the truck at s %.1f d %.2f coming at %.1f m/s (dir -1)\n", V->Brain.Type->Name.c_str(), V->Brain.HalfLen(), BusS, BusV, TruckS0, TruckD, TruckV);
+	double FirstWait = -1.0, StopNose = -1.0, StopTruckS = -1.0, MinVBefore = Unlimited;
+	bool bBothInside = false;
+	int Steps = 0;
+	for (double T = 0.0; T < Seconds && Truck.S > 3.0; T += 0.05, ++Steps)
+	{
+		Truck.S -= TruckV * 0.05;
+		// the Play log's box: 2.9-3.6 m wide on the straights, 4.4-4.9 m from the bend's approach curve on (D67: the truck's body yawed to the samples)
+		const bool bNearBend = Truck.S < HpEnd + 30.0 && Truck.S > HpStart - 10.0;
+		Truck.HalfWidth = bNearBend ? 2.4 : 1.6;
+		Truck.VAlong = -TruckV;
+		W.SetPlayer(Truck);
+		W.Step(0.05);
+		V = W.Find(Id);
+		if (V == nullptr) { std::printf("    t %.1f: the vehicle is gone from the world\n", T); break; }
+		const Driver& D = V->Brain;
+		if (FirstWait < 0.0 && D.State == DriverState::WaitAtBend) FirstWait = T;
+		if (D.S < HpStart) MinVBefore = Min(MinVBefore, D.V);
+		if (StopNose < 0.0 && Steps > 10 && D.V < 0.3) { StopNose = D.S + D.HalfLen(); StopTruckS = Truck.S; }
+		const bool bMeIn = D.S + D.HalfLen() > HpStart && D.S - D.HalfLen() < HpEnd;
+		const bool bHimIn = Truck.S - Truck.HalfLen < HpEnd && Truck.S + Truck.HalfLen > HpStart;
+		bBothInside |= bMeIn && bHimIn;
+		if (Steps % 10 == 0)
+			std::printf("    t %5.1f %s s %5.1f d %5.2f v %4.2f %s/%s | truck s %5.1f (box %.1f wide) | contacts %d%s%s\n", T, D.Type->Name.c_str(), D.S, D.D, D.V, ToString(D.State), ToString(D.PlanRole), Truck.S, 2.0 * Truck.HalfWidth,
+				W.Stats().Contacts, D.DebugText.empty() ? "" : " | ", D.DebugText.c_str());
+	}
+	std::printf("    WaitAtBend first at t %.1f; slowest before the bend %.2f m/s; nose stopped at s %.1f (%.1f m before the flags, the truck then at s %.1f); shared the bend: %s; contacts %d%s%s\n",
+		FirstWait, MinVBefore, StopNose, StopNose > 0.0 ? HpStart - StopNose : 0.0, StopTruckS, bBothInside ? "YES" : "no", W.Stats().Contacts, W.Stats().FirstContact.empty() ? "" : " ", W.Stats().FirstContact.c_str());
+}
+
 /** Drives a crowd on the real graph: --filter Debug_RealWorld --set graph=... [--set vehicles=150 --set seconds=300 --set dt=0.1 --set seed=1]. Only when asked for. */
 HTS_TEST(Debug_RealWorld)
 {
