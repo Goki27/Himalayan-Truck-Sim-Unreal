@@ -172,16 +172,17 @@ void UHtsExhaustSmoke::PushToNiagara(float Dt)
 	const FQuat Q = Owner ? Owner->GetActorQuat() : FQuat::Identity;
 	const FVector Dir = Q.RotateVector(PipeLocalDir).GetSafeNormal();
 	const FVector Vel = Owner ? Owner->GetVelocity() : FVector::ZeroVector;           // cm/s
-	// the size of a puff follows the pipe and the flow (a bigger engine at full load blows a bigger puff)
-	const float Flow = FMath::Clamp(static_cast<float>(Out.ExhaustKgS) / 0.35f, 0.05f, 1.6f);
-	const float PuffScale = static_cast<float>(EngineSpec.PipeDiameterM / 0.127) * 1.4f * FMath::Lerp(0.8f, 1.15f, FMath::Min(Flow, 1.f));        // 1.4: calibrated with the offline preview (Tools/blender/hts_smoke_preview.py)
+	// the size of a puff follows the pipe and the flow (a bigger engine at full load blows a bigger puff); the air beside a moving body goes with it, so the puffs are pulled along (Wind Force of the system)
+	const float PuffScale = static_cast<float>(HtsSmoke::PuffScale(EngineSpec.PipeDiameterM, Out.ExhaustKgS));
+	const FVector AirCmS(WindX * 100.0, WindY * 100.0, WindZ * 100.0);
+	const FVector WakeWind = AirCmS + Vel * static_cast<float>(HtsSmoke::WakeCarry(Vel.Size() / 100.0));
 	Fx->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(Out.SpawnRate));
 	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(Out.KTotal * EngineSpec.PipeDiameterM) * HtsSmokeFx::TauGain);      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
 	Fx->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(Out.Tint[0]), static_cast<float>(Out.Tint[1]), static_cast<float>(Out.Tint[2]), 1.f));
 	Fx->SetVariableVec3(FName("User.ExitDir"), Dir);
 	Fx->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(Out.ExitSpeedMs * 100.0) * HtsSmokeFx::VelocityScale);            // cm/s
 	Fx->SetVariableFloat(FName("User.Buoyancy"), static_cast<float>(Out.BuoyancyAccel * 100.0));          // cm/s2
-	Fx->SetVariableVec3(FName("User.Wind"), FVector(WindX, WindY, WindZ) * 100.0);
+	Fx->SetVariableVec3(FName("User.Wind"), WakeWind);
 	Fx->SetVariableVec3(FName("User.VehicleVelocity"), Vel * HtsSmokeFx::VelocityScale);
 	Fx->SetVariableFloat(FName("User.PuffScale"), PuffScale);
 }

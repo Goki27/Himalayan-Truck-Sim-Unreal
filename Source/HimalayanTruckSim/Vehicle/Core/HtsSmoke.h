@@ -172,4 +172,8 @@ namespace HtsSmoke
 	void PipePosition(const VehicleSmoke& V, double Length, double Width, double Height, double Out[3]);
 	/** The unit direction the gas leaves in, vehicle space (X forward, Y right, Z up). */
 	void PipeDirection(Layout L, double Out[3]);
+	/** The share of a vehicle's speed that the air beside and behind the body carries along (its wake), 0..0.5: 0 standing, 0.45 from 4 m/s on (bluff-body wake: 0.3-0.5 of the speed). The Niagara system pulls the puffs towards Wind + WakeCarry x velocity, so a moving truck streams its smoke back instead of leaving it hanging beside the rear wheels. The sign of the speed does not matter; NaN gives 0. */
+	double WakeCarry(double SpeedMs);
+	/** The size multiplier of a puff of the Niagara system (its sprite is 2.4 m x R(s) x this, R ending at 1.05 m) from the pipe's diameter (m) and the exhaust mass flow (kg/s): about 0.5 for the Yak's 100 mm pipe at full flow, a plume 1.25 m wide at its end. Always finite and positive. */
+	double PuffScale(double PipeDiameterM, double ExhaustKgS);
 }

@@ -717,3 +717,44 @@ HTS_TEST(Smoke_Report_Situation_Table)
 		char Name[80]; std::snprintf(Name, sizeof(Name), "climb at %.0f m", Alt); Row(Name, D);
 	}
 }
+
+// ---- the look of the plume of a moving truck (QA 2026-10-27: at 22 km/h the cloud sat beside the rear wheels and was a lane wide)
+
+HTS_TEST(SmokeFx_Wake_Carries_The_Smoke_Along_With_The_Truck)
+{
+	HTS_CHECK_NEAR(WakeCarry(0.0), 0.0, 1e-9);                       // standing: no wake, the smoke hangs
+	HTS_CHECK(WakeCarry(1.0) > 0.0 && WakeCarry(1.0) < WakeCarry(6.0));
+	HTS_CHECK(WakeCarry(6.0) >= 0.3 && WakeCarry(6.0) <= 0.5);       // 22 km/h: the air beside the body moves with it at 0.3-0.5 of its speed (bluff-body wake, Hucho)
+	HTS_CHECK(WakeCarry(30.0) <= 0.5);                               // never more than half: the wake does not outrun the body
+	HTS_CHECK_NEAR(WakeCarry(-6.0), WakeCarry(6.0), 1e-9);           // reversing carries it just the same (the caller supplies the velocity vector)
+}
+
+HTS_TEST(SmokeFx_Wake_Breaks_On_Foreign_Numbers)
+{
+	HTS_CHECK_NEAR(WakeCarry(Nan), 0.0, 1e-9);
+	HTS_CHECK(WakeCarry(Inf) <= 0.5 && WakeCarry(-Inf) <= 0.5 && WakeCarry(Inf) >= 0.0);
+	HTS_CHECK(std::isfinite(WakeCarry(1e300)));
+}
+
+HTS_TEST(SmokeFx_Puff_Of_The_Yak_Does_Not_Fill_A_Lane)
+{
+	// the sprite is 240 cm x R(s) x scale across and R(s) ends at 1.05 m (Niagara system): the plume of a 100 mm pipe at full flow is about a metre and a half wide, not three
+	const double Scale = PuffScale(0.10, 0.35);
+	HTS_CHECK(Scale >= 0.35 && Scale <= 0.7);
+	const double EndWidthM = 2.4 * 1.05 * Scale;
+	HTS_CHECK(EndWidthM <= 1.8);
+	HTS_CHECK(EndWidthM >= 0.8);                                      // and not a pencil line either
+}
+
+HTS_TEST(SmokeFx_Puff_Scale_Follows_The_Pipe_And_The_Flow_And_Breaks_Safely)
+{
+	HTS_CHECK(PuffScale(0.127, 0.35) > PuffScale(0.05, 0.35));       // a wider pipe, a wider puff
+	HTS_CHECK(PuffScale(0.10, 0.35) > PuffScale(0.10, 0.02));        // more flow, more puff
+	HTS_CHECK(PuffScale(0.10, 5.0) <= PuffScale(0.10, 0.35) * 1.25); // the flow is capped
+	for (double D : { Nan, Inf, -1.0, 0.0, 1e9 })
+		for (double F : { Nan, Inf, -1.0, 0.0, 1e9 })
+		{
+			const double S = PuffScale(D, F);
+			HTS_CHECK(std::isfinite(S) && S > 0.0 && S < 3.0);
+		}
+}

@@ -181,9 +181,9 @@ void UHtsTrafficSmoke::Step(double Dt)
 			C->SetVariableVec3(FName("User.ExitDir"), D);
 			C->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(O.ExitSpeedMs * 100.0) * HtsSmokeFx::VelocityScale);
 			C->SetVariableFloat(FName("User.Buoyancy"), static_cast<float>(O.BuoyancyAccel * 100.0));
-			C->SetVariableVec3(FName("User.Wind"), FVector::ZeroVector);
+			C->SetVariableVec3(FName("User.Wind"), T->Vel * static_cast<float>(HtsSmoke::WakeCarry(T->Vel.Size() / 100.0)));
 			C->SetVariableVec3(FName("User.VehicleVelocity"), T->Vel * HtsSmokeFx::VelocityScale);
-			C->SetVariableFloat(FName("User.PuffScale"), static_cast<float>(T->Spec.PipeDiameterM / 0.127));
+			C->SetVariableFloat(FName("User.PuffScale"), static_cast<float>(HtsSmoke::PuffScale(T->Spec.PipeDiameterM, O.ExhaustKgS)));
 		}
 	}
 }

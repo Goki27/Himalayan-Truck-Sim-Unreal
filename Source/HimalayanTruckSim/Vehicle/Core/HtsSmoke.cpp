@@ -400,4 +400,16 @@ namespace HtsSmoke
 		const double N = std::sqrt(X * X + Y * Y + Z * Z);
 		Out[0] = X / N; Out[1] = Y / N; Out[2] = Z / N;
 	}
+
+	double WakeCarry(double SpeedMs)
+	{
+		return 0.45 * Cl01(std::fabs(Fin(SpeedMs, 0.0)) / 4.0);        // shortcut: one number for the whole body length, upgrade when the stack of a lorry (behind the cab, in the free stream) needs its own
+	}
+
+	double PuffScale(double PipeDiameterM, double ExhaustKgS)
+	{
+		const double D = Cl(Fin(PipeDiameterM, 0.127), 0.02, 0.3);
+		const double Flow = Cl01(Fin(ExhaustKgS, 0.0) / 0.35);
+		return (D / 0.127) * 0.55 * Lerp(0.8, 1.15, Flow);             // 0.55: QA 2026-10-27, the first value (1.4) gave a plume 3 m wide at 22 km/h
+	}
 }
