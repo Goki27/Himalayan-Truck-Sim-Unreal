@@ -412,7 +412,7 @@ void AHtsTruckPawn::LoadCabNeedles()
 		const TSharedPtr<FJsonObject>* MO = nullptr;
 		FString Name;
 		const TArray<TSharedPtr<FJsonValue>>* Needles = nullptr;
-		if (!M.IsValid() || !M->TryGetObject(MO) || !(*MO)->TryGetStringField(TEXT("model"), Name) || Name != Model || !(*MO)->TryGetArrayField(TEXT("needles"), Needles)) continue;
+		if (!M.IsValid() || !M->TryGetObject(MO) || !(*MO)->TryGetStringField(TEXT("folder"), Name) || Name != Model || !(*MO)->TryGetArrayField(TEXT("needles"), Needles)) continue;
 		for (const TSharedPtr<FJsonValue>& V : *Needles)
 		{
 			const TSharedPtr<FJsonObject>* NO = nullptr;
@@ -422,11 +422,15 @@ void AHtsTruckPawn::LoadCabNeedles()
 			N.Source = HtsVeh::GaugeSourceFromName(TCHAR_TO_UTF8(*Source));
 			TObjectPtr<UStaticMeshComponent>* CompP = PartMeshes.Find(FName(*Part));
 			UStaticMeshComponent* Comp = CompP ? CompP->Get() : nullptr;
-			double A0 = 0.0, A1 = 0.0, Mx = 0.0;
-			if (N.Source == HtsVeh::GaugeSource::None || !Comp || !Vec3(*NO, TEXT("pivot"), N.Pivot) || !Vec3(*NO, TEXT("axis"), N.Axis) || N.Axis.IsNearlyZero()) continue;
-			(*NO)->TryGetNumberField(TEXT("zero_deg"), A0); (*NO)->TryGetNumberField(TEXT("full_deg"), A1); (*NO)->TryGetNumberField(TEXT("max"), Mx);
+			double Mn = 0.0, Mx = 0.0, Sw = 0.0;
+			if (N.Source == HtsVeh::GaugeSource::None || !Comp || !VisualRoot || !Vec3(*NO, TEXT("pivot"), N.Pivot) || !Vec3(*NO, TEXT("axis"), N.Axis) || N.Axis.IsNearlyZero()) continue;
+			(*NO)->TryGetNumberField(TEXT("min"), Mn); (*NO)->TryGetNumberField(TEXT("max"), Mx); (*NO)->TryGetNumberField(TEXT("sweep_deg"), Sw);
+			// pivot and axis come in vehicle space (m): into the space of the part (the mesh as imported, under the visual root), where its rotation about the pivot is set
+			const FTransform HullT = Hull->GetComponentTransform(), RootT = VisualRoot->GetComponentTransform();
+			N.Pivot = RootT.InverseTransformPosition(HullT.TransformPosition(N.Pivot * 100.0));
+			N.Axis = RootT.GetRotation().Inverse().RotateVector(HullT.GetRotation().RotateVector(N.Axis.GetSafeNormal()));
 			N.Comp = Comp; N.Axis = N.Axis.GetSafeNormal();
-			N.ZeroDeg = static_cast<float>(A0); N.FullDeg = static_cast<float>(A1); N.Max = static_cast<float>(Mx);
+			N.Min = static_cast<float>(Mn); N.Max = static_cast<float>(Mx); N.SweepDeg = static_cast<float>(Sw);
 			CabNeedles.Add(N);
 		}
 	}
@@ -453,7 +457,7 @@ void AHtsTruckPawn::UpdateCabNeedles(float Dt)
 		case HtsVeh::GaugeSource::Fuel: Value = Eco && Eco->TankCapacity() > 0.0 ? Eco->TankLitres() / Eco->TankCapacity() : 0.0; break;
 		default: break;                                                         // coolant, oil, volts: the sim has no value yet, the needle rests
 		}
-		const float Target = static_cast<float>(HtsVeh::NeedleAngleDeg(Value, N.Max, N.ZeroDeg, N.FullDeg));
+		const float Target = static_cast<float>(HtsVeh::NeedleAngleDeg(Value, N.Min, N.Max, N.SweepDeg));
 		N.Shown += (Target - N.Shown) * A;
 		const FQuat Q(N.Axis, FMath::DegreesToRadians(N.Shown));
 		C->SetRelativeLocationAndRotation(N.Pivot - Q.RotateVector(N.Pivot), Q);

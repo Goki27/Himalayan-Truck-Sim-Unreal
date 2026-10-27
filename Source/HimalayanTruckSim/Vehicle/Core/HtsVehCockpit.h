@@ -42,15 +42,14 @@ namespace HtsVeh
 		return std::isfinite(D) && D <= Cockpit::MaxEyeShiftM;
 	}
 
-	/** The turn of a needle of the cab's own gauges (degrees about its axis, relative to the mesh as imported): the rest angle at 0, the full angle at Max, linear between, stopped at both ends. A value, a
-	 *  maximum or an angle that is not usable gives the rest angle (0 when that is bad too). */
-	inline double NeedleAngleDeg(double Value, double Max, double ZeroDeg, double FullDeg)
+	/** The turn of a needle of the cab's own gauges (degrees about the dial normal, positive = clockwise as the driver sees it), Docs/TRUCK_GAUGES.md: SweepDeg * clamp01((Value - Min) / (Max - Min)); the rest
+	 *  pose as imported is the value Min; a negative sweep turns the other way. A value, a range or a sweep that is not usable gives the rest pose (0). */
+	inline double NeedleAngleDeg(double Value, double Min, double Max, double SweepDeg)
 	{
-		const double Zero = std::isfinite(ZeroDeg) ? ZeroDeg : 0.0;
-		if (!std::isfinite(Value) || !std::isfinite(Max) || !(Max > 0.0) || !std::isfinite(FullDeg)) return Zero;
-		const double T = std::clamp(Value / Max, 0.0, 1.0);
-		return Zero + (FullDeg - Zero) * T;
+		if (!std::isfinite(Value) || !std::isfinite(Min) || !std::isfinite(Max) || !std::isfinite(SweepDeg) || !(Max > Min)) return 0.0;
+		return SweepDeg * std::clamp((Value - Min) / (Max - Min), 0.0, 1.0);
 	}
+
 
 	/** What a needle shows: the data file names it ("speed_kmh", "rpm", "air_bar", "fuel_frac", "coolant_c", "oil_bar", "volts"); an unknown name leaves the needle at rest. */
 	enum class GaugeSource { None, Speed, Rpm, Air, Fuel, Coolant, Oil, Volts };

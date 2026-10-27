@@ -142,16 +142,19 @@ HTS_TEST(Cockpit_Head_Bob_Leans_Against_The_Acceleration_Gently_And_Is_Bounded)
 
 HTS_TEST(Cockpit_Needle_Angle_Follows_The_Value_Within_Its_Dial)
 {
-	HTS_CHECK_NEAR(NeedleAngleDeg(0.0, 120.0, 0.0, 270.0), 0.0, 1e-12);
-	HTS_CHECK_NEAR(NeedleAngleDeg(60.0, 120.0, 0.0, 270.0), 135.0, 1e-12);
-	HTS_CHECK_NEAR(NeedleAngleDeg(120.0, 120.0, 0.0, 270.0), 270.0, 1e-12);
-	HTS_CHECK_NEAR(NeedleAngleDeg(500.0, 120.0, 0.0, 270.0), 270.0, 1e-12);          // past the end of the dial the needle stops
-	HTS_CHECK_NEAR(NeedleAngleDeg(-20.0, 120.0, 0.0, 270.0), 0.0, 1e-12);            // below zero too
-	HTS_CHECK_NEAR(NeedleAngleDeg(30.0, 120.0, -10.0, -250.0), -70.0, 1e-12);        // a dial that turns the other way, with an offset zero
-	HTS_CHECK_NEAR(NeedleAngleDeg(Nan, 120.0, 5.0, 270.0), 5.0, 1e-12);              // bad numbers: the rest position
-	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, 0.0, 5.0, 270.0), 5.0, 1e-12);
-	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, Nan, 5.0, 270.0), 5.0, 1e-12);
-	HTS_CHECK(std::isfinite(NeedleAngleDeg(10.0, 120.0, Nan, 270.0)));
+	// the rule of Docs/TRUCK_GAUGES.md: angle = sweep * clamp01((value - min) / (max - min)), the rest pose (as imported) is the value min
+	HTS_CHECK_NEAR(NeedleAngleDeg(0.0, 0.0, 120.0, 245.8), 0.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(60.0, 0.0, 120.0, 245.8), 122.9, 1e-9);
+	HTS_CHECK_NEAR(NeedleAngleDeg(120.0, 0.0, 120.0, 245.8), 245.8, 1e-9);
+	HTS_CHECK_NEAR(NeedleAngleDeg(500.0, 0.0, 120.0, 245.8), 245.8, 1e-9);           // past the end of the dial the needle stops
+	HTS_CHECK_NEAR(NeedleAngleDeg(-20.0, 0.0, 120.0, 245.8), 0.0, 1e-12);            // below the start too
+	HTS_CHECK_NEAR(NeedleAngleDeg(61.1, 61.1, 120.0, 68.46), 0.0, 1e-12);            // a dial that starts at 61.1 (Markhor coolant): rest at min
+	HTS_CHECK_NEAR(NeedleAngleDeg(1250.0, 0.0, 2500.0, -95.2), -47.6, 1e-9);         // the CT680 tachometer turns counter-clockwise: a negative sweep
+	HTS_CHECK_NEAR(NeedleAngleDeg(Nan, 0.0, 120.0, 245.8), 0.0, 1e-12);              // bad numbers: the rest pose
+	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, 50.0, 50.0, 245.8), 0.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, 60.0, 50.0, 245.8), 0.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, Nan, 50.0, 245.8), 0.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, 0.0, 50.0, Nan), 0.0, 1e-12);
 }
 
 HTS_TEST(Cockpit_Gauge_Sources_Have_Names_And_An_Unknown_One_Is_Left_At_Rest)

@@ -243,8 +243,8 @@ private:
 	void UpdateMirrors(float Dt);
 	HtsVeh::HeadLift HeadLiftState;                          // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)
 	HtsVeh::HeadBob HeadBobState;
-	// the needles of the cab's own gauges (the Gauge_* parts of the model), turned from the sim by Data/Vehicles/cab_gauges.json (pivot, axis, dial range per model; nothing moves while the file or a model in it is missing)
-	struct FCabNeedle { TWeakObjectPtr<UStaticMeshComponent> Comp; FVector Pivot = FVector::ZeroVector, Axis = FVector::ForwardVector; float ZeroDeg = 0.f, FullDeg = 0.f, Max = 1.f, Shown = 0.f; HtsVeh::GaugeSource Source = HtsVeh::GaugeSource::None; };
+	// the needles of the cab's own gauges (the Gauge_* parts of the model), turned from the sim by Data/Vehicles/cab_gauges.json (Docs/TRUCK_GAUGES.md: pivot and axis in vehicle space, min / max / sweep per needle; nothing moves while the file or a model in it is missing)
+	struct FCabNeedle { TWeakObjectPtr<UStaticMeshComponent> Comp; FVector Pivot = FVector::ZeroVector, Axis = FVector::ForwardVector; float Min = 0.f, Max = 1.f, SweepDeg = 0.f, Shown = 0.f; HtsVeh::GaugeSource Source = HtsVeh::GaugeSource::None; };
 	TArray<FCabNeedle> CabNeedles;
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UStaticMeshComponent>> PartMeshes;
 	void LoadCabNeedles();
