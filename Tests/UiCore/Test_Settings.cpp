@@ -351,48 +351,13 @@ HTS_TEST(Settings_TheGearboxModeCyclesInBothDirections)
 	HTS_CHECK(NextGearboxMode(static_cast<GearboxMode>(42), 1) == GearboxMode::Manual);                 // a value that is none of the three is repaired
 }
 
-HTS_TEST(Settings_TheDevicesObjectOfTheInputSystemIsCarriedWithoutLoss)
+HTS_TEST(Settings_AnOldDevicesObjectInTheFileIsIgnoredWithoutAProblem)
 {
-	// controls.devices belongs to the input-devices session (wheels, pedals, calibration): the settings file keeps whatever object it is and writes it back
-	const std::string Devices = R"({"v":3,"devices":[{"id":"usb:046d:c262","axes":{"steer":{"min":-32768,"max":32767,"deadzone":0.02,"invert":false}},"future":[1,2,{"x":null}]}],"note":"caf\u00e9"})";
-	const SettingsLoad L = SettingsFromJson(std::string(R"({"version":2,"controls":{"mouse_sens":1.5,"devices":)") + Devices + "}}");
+	// controls.devices was carried by an earlier version; the device layer keeps its own file (Saved/Config/HtsDevices.json), so the key is unknown now and harmless
+	const SettingsLoad L = SettingsFromJson(R"({"version":2,"controls":{"steer_sens":0.5,"devices":{"v":3,"devices":[{"id":"x"}]}}})");
 	HTS_CHECK(L.Problems.empty());
-	HTS_CHECK(L.Value.Controls.Devices.IsObject());
-	HTS_CHECK_NEAR(L.Value.Controls.MouseSens, 1.5, 1e-9);
-	const std::string Saved = SettingsToJson(L.Value);
-	const SettingsLoad Again = SettingsFromJson(Saved);
-	HTS_CHECK(Again.Problems.empty());
-	HTS_CHECK(Again.Value == L.Value);                                                                       // a round trip loses nothing, not even the keys nobody here understands
-	HTS_CHECK(SettingsToJson(Again.Value) == Saved);
-	HTS_CHECK(Saved.find("\"future\":[1,2,{\"x\":null}]") != std::string::npos);
-	// no devices object: none is written, the settings of before are unchanged
-	HTS_CHECK(SettingsToJson(Settings()).find("\"devices\"") == std::string::npos);
-	HTS_CHECK(!SettingsFromJson("{}").Value.Controls.Devices.IsObject());
-	// it takes part in "has the player changed something"
-	Settings A, B;
-	B.Controls.Devices = L.Value.Controls.Devices;
-	HTS_CHECK(!(A == B));
-	HTS_CHECK(L.Value == Again.Value && !(L.Value == A));
-}
-
-HTS_TEST(Settings_ABadDevicesObjectIsDroppedAndTheRestOfTheFileIsRead)
-{
-	for (const char* Bad : { R"({"controls":{"devices":"x","steer_sens":0.5}})", R"({"controls":{"devices":[1,2],"steer_sens":0.5}})", R"({"controls":{"devices":7,"steer_sens":0.5}})", R"({"controls":{"devices":null,"steer_sens":0.5}})" })
-	{
-		const SettingsLoad L = SettingsFromJson(Bad);
-		HTS_CHECK_MSG(!L.Value.Controls.Devices.IsObject(), Bad);
-		HTS_CHECK_MSG(HasProblemAbout(L, "devices"), Bad);
-		HTS_CHECK_NEAR(L.Value.Controls.SteerSens, 0.5, 1e-9);
-	}
-	// a huge object is refused, a deep one is refused by the reader, neither crashes
-	std::string Big = R"({"controls":{"devices":{"blob":")";
-	Big += std::string(400000, 'x') + R"("},"steer_sens":0.5}})";
-	const SettingsLoad L = SettingsFromJson(Big);
-	HTS_CHECK(!L.Value.Controls.Devices.IsObject());
-	HTS_CHECK(HasProblemAbout(L, "devices"));
 	HTS_CHECK_NEAR(L.Value.Controls.SteerSens, 0.5, 1e-9);
-	const SettingsLoad Deep = SettingsFromJson(std::string(R"({"controls":{"devices":)") + std::string(5000, '[') + std::string(5000, ']') + "}}");
-	HTS_CHECK(!Deep.Value.Controls.Devices.IsObject());
+	HTS_CHECK(SettingsToJson(L.Value).find("devices") == std::string::npos);                              // and it is not written back
 }
 
 HTS_TEST(Settings_TheCabFieldOfViewAndLookIntoTurnsHaveDefaultsRoundTripAndClamp)

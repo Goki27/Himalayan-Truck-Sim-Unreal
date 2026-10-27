@@ -66,15 +66,6 @@ namespace HtsUi
 			return true;
 		}
 
-		std::string UiSetJsonText(const UiSetJson& J)
-		{
-			HtsWorld::JsonWriter W;
-			W.Value(J);
-			return W.Output();
-		}
-
-		constexpr size_t UiSetDevicesMaxBytes = 256 * 1024;   // the devices object of one machine is a few kilobytes; more is a damaged file
-
 		void UiSetWriteBindings(HtsWorld::JsonWriter& W, const std::map<std::string, BindingOverride>& Map)
 		{
 			W.BeginObject();
@@ -168,7 +159,7 @@ namespace HtsUi
 				if (It == CB.Bindings.end() || It->second.bKey1 != O.bKey1 || It->second.bKey2 != O.bKey2 || It->second.bPad != O.bPad || It->second.Key1 != O.Key1 || It->second.Key2 != O.Key2 || It->second.Pad != O.Pad) { bBindings = false; break; }
 			}
 		}
-		return A.Version == B.Version && UiSetJsonText(CA.Devices) == UiSetJsonText(CB.Devices) && A.Graphics == B.Graphics && A.Audio.Master == B.Audio.Master && A.Audio.Engine == B.Audio.Engine && A.Audio.World == B.Audio.World && A.Audio.Music == B.Audio.Music
+		return A.Version == B.Version && A.Graphics == B.Graphics && A.Audio.Master == B.Audio.Master && A.Audio.Engine == B.Audio.Engine && A.Audio.World == B.Audio.World && A.Audio.Music == B.Audio.Music
 			&& A.Audio.Ui == B.Audio.Ui && A.Audio.Voice == B.Audio.Voice && A.Audio.bMuteUnfocused == B.Audio.bMuteUnfocused
 			&& CA.MouseSens == CB.MouseSens && CA.SteerSens == CB.SteerSens && CA.Deadzone == CB.Deadzone && CA.bVibration == CB.bVibration && CA.bInvertLook == CB.bInvertLook && bBindings
 			&& A.Gameplay.Assist == B.Gameplay.Assist && A.Gameplay.Economy == B.Gameplay.Economy && A.Gameplay.Hud == B.Gameplay.Hud && A.Gameplay.bHints == B.Gameplay.bHints && A.Gameplay.bEngineRunning == B.Gameplay.bEngineRunning && A.Gameplay.Gearbox == B.Gameplay.Gearbox && A.Gameplay.CabFovDeg == B.Gameplay.CabFovDeg && A.Gameplay.bLookIntoTurns == B.Gameplay.bLookIntoTurns && A.Gameplay.bMirrors == B.Gameplay.bMirrors && A.Gameplay.bMapTilt == B.Gameplay.bMapTilt
@@ -204,7 +195,6 @@ namespace HtsUi
 		{
 			W.BeginObject().Key("mouse_sens").Num(C.MouseSens).Key("steer_sens").Num(C.SteerSens).Key("deadzone").Num(C.Deadzone).Key("vibration").Bool(C.bVibration).Key("invert_look").Bool(C.bInvertLook).Key("bindings");
 			UiSetWriteBindings(W, C.Bindings);
-			if (C.Devices.IsObject()) W.Key("devices").Value(C.Devices);
 			W.EndObject();
 		});
 		const GameplaySettings& P = S.Gameplay;
@@ -294,12 +284,6 @@ namespace HtsUi
 			UiSetNum(J, "controls", "deadzone", C.Deadzone, 0.0, 0.5, P);
 			UiSetBool(J, "controls", "vibration", C.bVibration, P);
 			UiSetBool(J, "controls", "invert_look", C.bInvertLook, P);
-			if (const UiSetJson* D = J->Find("devices"))
-			{
-				if (!D->IsObject()) P.push_back("controls.devices: not an object, ignored");
-				else if (UiSetJsonText(*D).size() > UiSetDevicesMaxBytes) P.push_back("controls.devices: too big, ignored");
-				else C.Devices = *D;
-			}
 			if (const UiSetJson* B = J->Find("bindings"))
 			{
 				if (!B->IsObject()) P.push_back("controls.bindings: not an object, ignored");

@@ -53,7 +53,6 @@ namespace HtsUi
 		double Deadzone = 0.15;     // 0 .. 0.5
 		bool bVibration = true;
 		bool bInvertLook = false;
-		HtsWorld::Json Devices;     // controls.devices: the object of the input-devices layer (wheels, pedals, calibration), carried as it is read and written back; Null = none
 		std::map<std::string, BindingOverride> Bindings;   // by action name; only what the player changed (a default that changes with an update reaches everybody who did not touch it)
 	};
 

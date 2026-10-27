@@ -298,3 +298,19 @@ HTS_TEST(Strings_TheDevicesPageNamesItsControlsInBothLanguages)
 	// every role the page shows has its text (the keys come from HtsUi::Devices::RoleTextKey)
 	for (const char* R : { "steer", "throttle", "brake", "clutch", "handbrake", "combined" }) HTS_CHECK_MSG(T.Has(std::string("input.role.") + R), R);
 }
+
+HTS_TEST(Strings_TheKindsOfDeviceHaveTranslatedNames)
+{
+	// the Devices page shows the translated kind of a device ("Steering wheel (USB)" in English, the Hindi name in Hindi) instead of the English name of the device database
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	for (const char* K : { "wheel", "pedals", "shifter", "pad", "joystick", "buttonbox", "unknown" })
+	{
+		const std::string Key = std::string("input.kind.") + K;
+		HTS_CHECK_MSG(T.Has(Key), Key);
+		if (!T.Has(Key)) continue;
+		HTS_CHECK_MSG(!T.Get(Key, Lang::En).empty() && !T.Get(Key, Lang::Hi).empty() && T.Get(Key, Lang::En) != T.Get(Key, Lang::Hi), Key);
+	}
+	HTS_CHECK_EQ(T.Get("input.kind.wheel", Lang::En), std::string("Steering wheel (USB)"));
+}
