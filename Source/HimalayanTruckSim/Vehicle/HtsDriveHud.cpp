@@ -381,6 +381,17 @@ void AHtsDriveHUD::DrawHUD()
 		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(SpeedShown)))), Cream, X + 58.f * S, Y + 4.f * S, 34.f * S, 1.f, false);
 		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, X + 62.f * S, Y + 22.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
 		P.Put(P.Plain(UTF8_TO_TCHAR(Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic()).c_str())), Cream, X + W - 14.f * S, Y + 6.f * S, 30.f * S, 1.f, false);
+		{
+			// the indicator and hazard arrows above the chip (the model's own lamps cannot be driven yet): green, blinking at 1.5 Hz with the stalk (the keys Z / X / V)
+			const HtsVeh::PlayerSignals& Sg = Truck->GetSignals();
+			const bool bBlink = Cl::IndicatorOn(Now);
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const bool bOn = Sg.bHazards || Sg.Indicator == Side;
+				const float Ax = X + W * (Side < 0 ? 0.3f : 0.7f), Ay = Y - 12.f * S, Aw = 13.f * S, Ah = 9.f * S;
+				P.Triangle(FVector2D(Ax + Side * Aw, Ay), FVector2D(Ax - Side * Aw * 0.3f, Ay - Ah), FVector2D(Ax - Side * Aw * 0.3f, Ay + Ah), (bOn && bBlink) ? P.Tint(HtsUiStyle::Leaf()) : P.Tint(HtsUiStyle::Muted(), 0.5f));
+			}
+		}
 		P.Put(P.Text(HtsVeh::Ignition::ModeChipKey(Truck->GetGearboxMode()), "", HtsVeh::Ignition::ModeChipEnglish(Truck->GetGearboxMode())), Muted, X + W - 14.f * S, Y + 38.f * S, static_cast<float>(L.LabelPx) * 0.8f, 1.f, false);          // the transmission mode: AUTO / MAN / REAL
 	}
 
