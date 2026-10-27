@@ -205,8 +205,8 @@ HTS_TEST(AudProfiles_The_Synth_Fires_In_The_Firing_Order)
 HTS_TEST(AudProfiles_Code_Fallbacks_Equal_The_Data)
 {
 	const EngineSounds S = Sounds();
-	const EngineProfile* H = S.Find("inline6_turbo_heavy");
-	const EngineProfile* M = S.Find("inline4_turbo_medium");
+	const EngineProfile* H = S.Find("diesel_i6_turbo_a");
+	const EngineProfile* M = S.Find("diesel_i4_turbo_a");
 	HTS_REQUIRE(H && M);
 	auto Same = [](const EngineProfile& A, const EngineProfile& B, const char* Name)
 	{
@@ -216,8 +216,8 @@ HTS_TEST(AudProfiles_Code_Fallbacks_Equal_The_Data)
 		for (int I = 0; I < 3; ++I) bOk = bOk && A.ExhaustFormantHz[I] == B.ExhaustFormantHz[I] && A.ExhaustFormantGain[I] == B.ExhaustFormantGain[I];
 		HTS_CHECK_MSG(bOk, std::string(Name) + " in engine_sounds.json differs from its code fallback");
 	};
-	Same(*H, MakeHeavy6(), "inline6_turbo_heavy");
-	Same(*M, MakeMedium4(), "inline4_turbo_medium");
+	Same(*H, MakeHeavy6(), "diesel_i6_turbo_a");
+	Same(*M, MakeMedium4(), "diesel_i4_turbo_a");
 }
 
 HTS_TEST(AudProfiles_Parser_Refuses_Bad_Data)
@@ -329,7 +329,7 @@ HTS_TEST(AudProfiles_Parser_Survives_Hostile_Text)
 HTS_TEST(AudProfiles_The_Switch_Changes_The_Firing_Frequency)
 {
 	const EngineSounds S = Sounds();
-	const EngineProfile Y = Yak(), H = *S.Find("inline6_turbo_heavy");
+	const EngineProfile Y = Yak(), H = *S.Find("diesel_i6_turbo_a");
 	for (float Rpm : { 700.f, 1000.f, 1600.f })
 	{
 		for (const EngineProfile* P : { &Y, &H })
@@ -358,7 +358,7 @@ HTS_TEST(AudProfiles_The_Banks_Make_The_V8_Burble)
 	const EngineProfile Y = Yak();
 	EngineProfile Even = Y;                      // the same V8 with two identical banks: only the cylinder spread is left
 	Even.BankGain[0] = Even.BankGain[1] = 1.0; Even.BankDelayMs = 0.0;
-	const EngineProfile H = *S.Find("inline6_turbo_heavy");
+	const EngineProfile H = *S.Find("diesel_i6_turbo_a");
 	for (float Rpm : { 600.f, 1000.f, 1500.f })
 	{
 		const double Burble = SubOrderDb(Y, Rpm), Smooth = SubOrderDb(Even, Rpm), Six = SubOrderDb(H, Rpm);
@@ -374,7 +374,7 @@ HTS_TEST(AudProfiles_The_Banks_Make_The_V8_Burble)
 HTS_TEST(AudProfiles_No_Turbo_Means_No_Boost)
 {
 	const EngineSounds S = Sounds();
-	for (const EngineProfile* P : { S.ForVehicle("heavy_kraz250"), S.Find("inline6_turbo_heavy") })
+	for (const EngineProfile* P : { S.ForVehicle("heavy_kraz250"), S.Find("diesel_i6_turbo_a") })
 	{
 		HTS_REQUIRE(P != nullptr);
 		VehicleAudioLogic L(*P);
@@ -404,7 +404,7 @@ HTS_TEST(AudProfiles_Low_Range_Whines_Through_The_Transfer_Box)
 	HTS_CHECK(Low.TransferWhineGain > 0.1f);
 	HTS_CHECK_NEAR(Low.TransferWhineHz, Y.TransferTeeth * 1500.0 / 5.26 / 60.0, 1.0);
 	HTS_CHECK(Run(Y, false, 5.26, 1500.0).TransferWhineGain < 0.01f);                  // high range: the box is quiet
-	HTS_CHECK(Run(*S.Find("inline6_turbo_heavy"), true, 5.26, 1500.0).TransferWhineGain == 0.f);    // no transfer box, nothing
+	HTS_CHECK(Run(*S.Find("diesel_i6_turbo_a"), true, 5.26, 1500.0).TransferWhineGain == 0.f);    // no transfer box, nothing
 	for (double Bad : { 0.0, -3.0, std::nan(""), 1e300, -1e300 })
 	{
 		const SynthParams Q = Run(Y, true, Bad, 1500.0);

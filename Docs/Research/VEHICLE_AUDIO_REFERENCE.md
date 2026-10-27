@@ -95,7 +95,7 @@ From about 55 sources (36 read on the page; Reddit was blocked): appendix B sect
 
 ## 8. The Yak's engine: an old naturally aspirated V8 (2026-10-27)
 
-The studio head's decision after the physics sourcing audit (2026-10-27): the Yak, the story's old company truck, is the real KrAZ-250 class. Its engine sound is now a data profile (`Data/Audio/engine_sounds.json`, `yamz_v8_na`), next to the modern turbo sixes. Evidence tags: **[source]** read on the page that day, **[judgement]** our value, to tune by ear.
+The studio head's decision after the physics sourcing audit (2026-10-27): the Yak, the story's old company truck, is the real KrAZ-250 class. Its engine sound is now a data profile (`Data/Audio/engine_sounds.json`, `diesel_v8_na_a`), next to the modern turbo sixes. Evidence tags: **[source]** read on the page that day, **[judgement]** our value, to tune by ear.
 
 | Fact | Value | Tag and source |
 |---|---|---|
@@ -131,23 +131,23 @@ The main gap: Indian makers publish power, torque and rated rpm, but almost neve
 
 | Profile | Vehicles | Facts used | Tags |
 |---|---|---|---|
-| `yamz_v8_na` | the five Yak bodies | section 8 | section 8 |
-| `deutz_v10_aircooled` | Markhor | Deutz F10L413 air-cooled 90 deg V10, naturally aspirated, an axial cooling fan (thermostatic, oil-hydraulic drive); "circular-saw-like" air-cooled noise; the later 413F range is rated 2500 rpm (kfz-tech.de, museum-digital Deutz brochure, Commercial Motor archive 1975/78) | rated rpm [source, search]; firing order 1-6-5-10-2-7-3-8-4-9, fan blades 10 and ratio 1.6 [judgement]. A 90 deg V10 on a five-throw crank fires unevenly (90/54 deg); our synthesiser fires evenly: **not real yet** |
-| `inline6_13l_jake` | Monal (CT680) | Cat CT13, 12.4 L inline six (Navistar MaxxForce 13 base), 475 hp at 1700 rpm, Jacobs three-stage compression brake on the MaxxForce 13 (truckinginfo.com, trucknews.com) | governed 2100 and idle 650 [judgement] |
-| `inline6_na_old` | hill bus, box and open lorries, box lorry | Tata 697 = licensed Mercedes OM352, 5.755 L naturally aspirated six, firing order 1-5-3-6-2-4, rated 2400 rpm, 5 speeds (GBS-40); LPT 1613 listed with an exhaust brake (Wikipedia Tata LPT 613, Mercedes-Benz OM352) | idle 600 and governor 2600 [judgement] |
-| `inline6_turbo_bus` | city bus | Tata Starbus 697 TCIC turbo six; Ashok Leyland JanBus with an AMT (truckdeal, motorindiaonline) | rpm numbers [judgement] |
-| `inline6_turbo_heavy` | cab-over goods lorry, army lorry, default | army lorry = Ashok Leyland Stallion: W06DT 5.76 L turbo six, 2400 rpm rated, 6 speeds + 2-range transfer box (truck-encyclopedia.com, ashokleyland.com) | the same profile as the modern heavy six [judgement] |
-| `inline4_turbo_medium` | medium 6x6 lorry | Tata 1109 / Eicher 1110: 3.78 L turbo four, rated 2400-2600 (trucksbuses) | governor 2900 kept from v3 [judgement] |
-| `twin_diesel_mini` | tempo, mini cargo van | Tata Ace: 702 cc two-cylinder indirect-injection diesel, rated 3200 rpm, 4 speeds (trucksbuses) | governor 3500, idle 850 [judgement] |
-| `roller_diesel` | road roller | tandem rollers: four-cylinder diesel, rated 2200, held at constant speed while working (commercialvehicle.in, ritchiespecs) | idle 850, top 12 km/h [judgement] |
-| `petrol3_small` | the three Alto-based hatchbacks | Suzuki F8D 796 cc three-cylinder, rated 6000, family redline 6500-7000 (Wikipedia Suzuki F engine); idle 950-1000 (owner forum) | firing order 1-3-2 [judgement] |
-| `petrol4_car` | people carrier A, minibus van (Eeco) | K12 / K15 1.2-1.5 L petrol fours, rated 6000 (Wikipedia Suzuki K engine, carwale, 91wheels) | redline 6200 [judgement] |
-| `diesel4_turbo_car` | the SUVs, people carrier B | Mahindra 2.2 mHawk turbo four, rated 3750; Toyota 2GD-FTV 2.4 L VNT turbo, rated 3400 (cartoq, Wikipedia Toyota GD engine) | governor 4500 [judgement] |
-| `diesel4_van` | minibus, panel and passenger vans, field ambulance | Force Traveller FM 2.6 (Mercedes-derived) 2596 cc turbo four, rated 2950, 5 speeds (Wikipedia Force Traveller) | governor 3400 [judgement] |
-| `single_bike` | sport motorbike (as an Indian 150-200 cc single) | Bajaj Pulsar 150 / NS200 singles, rated 8500 / 9750, 5-6 speeds (bajajauto.com) | idle 1400 [judgement]; the model is a big sport bike, played as the common Indian single [judgement] |
-| `single_rickshaw` | auto-rickshaw | Bajaj RE 236.2 cc four-stroke air-cooled single, petrol / CNG / LPG, rated 4500-5000, 4 speeds (bajajauto.com) | idle 1300 [judgement] |
-| `single_commuter` | commuter motorbike (added 2026-10-27) | Hero Splendor+ class 97 cc four-stroke single, rated about 8000 rpm, 4 speeds (heromotocorp.com, D_all_vehicles.md 4a) | idle 1400, gearing and level [judgement] |
-| `scooter_cvt` | scooter (added 2026-10-27) | Honda Activa class 109.5 cc four-stroke single, about 7.8 PS at 8000 rpm, 8.9-9.05 N m at 5500 rpm, CVT (bikewale.com, bajajfinserv.in, en.wikipedia.org/wiki/Honda_Activa, read 2026-10-27). The CVT holds the engine near its power while the scooter gathers speed (no gear steps), and its belt and variator whine | idle 1500, the whine order 8 and the hold band 55-85 % of the governor [judgement] |
+| `diesel_v8_na_a` | the five Yak bodies | section 8 | section 8 |
+| `diesel_v10_aircooled_a` | Markhor | Deutz F10L413 air-cooled 90 deg V10, naturally aspirated, an axial cooling fan (thermostatic, oil-hydraulic drive); "circular-saw-like" air-cooled noise; the later 413F range is rated 2500 rpm (kfz-tech.de, museum-digital Deutz brochure, Commercial Motor archive 1975/78) | rated rpm [source, search]; firing order 1-6-5-10-2-7-3-8-4-9, fan blades 10 and ratio 1.6 [judgement]. A 90 deg V10 on a five-throw crank fires unevenly (90/54 deg); our synthesiser fires evenly: **not real yet** |
+| `diesel_i6_turbo_brake_a` | Monal (CT680) | Cat CT13, 12.4 L inline six (Navistar MaxxForce 13 base), 475 hp at 1700 rpm, Jacobs three-stage compression brake on the MaxxForce 13 (truckinginfo.com, trucknews.com) | governed 2100 and idle 650 [judgement] |
+| `diesel_i6_na_a` | hill bus, box and open lorries, box lorry | Tata 697 = licensed Mercedes OM352, 5.755 L naturally aspirated six, firing order 1-5-3-6-2-4, rated 2400 rpm, 5 speeds (GBS-40); LPT 1613 listed with an exhaust brake (Wikipedia Tata LPT 613, Mercedes-Benz OM352) | idle 600 and governor 2600 [judgement] |
+| `diesel_i6_turbo_bus_a` | city bus | Tata Starbus 697 TCIC turbo six; Ashok Leyland JanBus with an AMT (truckdeal, motorindiaonline) | rpm numbers [judgement] |
+| `diesel_i6_turbo_a` | cab-over goods lorry, army lorry, default | army lorry = Ashok Leyland Stallion: W06DT 5.76 L turbo six, 2400 rpm rated, 6 speeds + 2-range transfer box (truck-encyclopedia.com, ashokleyland.com) | the same profile as the modern heavy six [judgement] |
+| `diesel_i4_turbo_a` | medium 6x6 lorry | Tata 1109 / Eicher 1110: 3.78 L turbo four, rated 2400-2600 (trucksbuses) | governor 2900 kept from v3 [judgement] |
+| `diesel_twin_na_a` | tempo, mini cargo van | Tata Ace: 702 cc two-cylinder indirect-injection diesel, rated 3200 rpm, 4 speeds (trucksbuses) | governor 3500, idle 850 [judgement] |
+| `diesel_i4_roller_a` | road roller | tandem rollers: four-cylinder diesel, rated 2200, held at constant speed while working (commercialvehicle.in, ritchiespecs) | idle 850, top 12 km/h [judgement] |
+| `petrol_i3_a` | the three Alto-based hatchbacks | Suzuki F8D 796 cc three-cylinder, rated 6000, family redline 6500-7000 (Wikipedia Suzuki F engine); idle 950-1000 (owner forum) | firing order 1-3-2 [judgement] |
+| `petrol_i4_a` | people carrier A, minibus van (Eeco) | K12 / K15 1.2-1.5 L petrol fours, rated 6000 (Wikipedia Suzuki K engine, carwale, 91wheels) | redline 6200 [judgement] |
+| `diesel_i4_turbo_car_a` | the SUVs, people carrier B | Mahindra 2.2 mHawk turbo four, rated 3750; Toyota 2GD-FTV 2.4 L VNT turbo, rated 3400 (cartoq, Wikipedia Toyota GD engine) | governor 4500 [judgement] |
+| `diesel_i4_turbo_van_a` | minibus, panel and passenger vans, field ambulance | Force Traveller FM 2.6 (Mercedes-derived) 2596 cc turbo four, rated 2950, 5 speeds (Wikipedia Force Traveller) | governor 3400 [judgement] |
+| `petrol_single_sport_a` | sport motorbike (as an Indian 150-200 cc single) | Bajaj Pulsar 150 / NS200 singles, rated 8500 / 9750, 5-6 speeds (bajajauto.com) | idle 1400 [judgement]; the model is a big sport bike, played as the common Indian single [judgement] |
+| `petrol_single_rickshaw_a` | auto-rickshaw | Bajaj RE 236.2 cc four-stroke air-cooled single, petrol / CNG / LPG, rated 4500-5000, 4 speeds (bajajauto.com) | idle 1300 [judgement] |
+| `petrol_single_commuter_a` | commuter motorbike (added 2026-10-27) | Hero Splendor+ class 97 cc four-stroke single, rated about 8000 rpm, 4 speeds (heromotocorp.com, D_all_vehicles.md 4a) | idle 1400, gearing and level [judgement] |
+| `petrol_single_cvt_a` | scooter (added 2026-10-27) | Honda Activa class 109.5 cc four-stroke single, about 7.8 PS at 8000 rpm, 8.9-9.05 N m at 5500 rpm, CVT (bikewale.com, bajajfinserv.in, en.wikipedia.org/wiki/Honda_Activa, read 2026-10-27). The CVT holds the engine near its power while the scooter gathers speed (no gear steps), and its belt and variator whine | idle 1500, the whine order 8 and the hold band 55-85 % of the governor [judgement] |
 
 Common facts (D_all_vehicles.md sections 14-16):
 - **Turn signal:** 60-120 flashes a minute (90 +- 30) under UN R48 and AIS-008 (Wikipedia "Automotive lighting", NZTA vehicle inspection manual). The clause text itself could not be read. We play 90 a minute.
@@ -170,3 +170,29 @@ Common facts (D_all_vehicles.md sections 14-16):
   - No real recording of any of these vehicles was compared: nobody may rip one, and none was recorded. The producer's ear is the reference.
   - Traffic voices have no intake, knock or body in their light mode.
   - The horn type per vehicle is the traffic plugin's per-class choice: car, bike, small, bus, truck.
+
+## 10. Brand-free audio data (2026-10-27)
+
+The producer's order: nothing real remains in what ships. `Data/Audio/engine_sounds.json` ships with the game, so its profile ids and `_source` notes name no maker, model or engine code; they describe the engine kind ("an air-cooled V10 diesel of a 1980s heavy truck") and point here. The real classes and every citation stay in this document (Docs/ does not ship): section 8 for the Yak, the table of section 9 for the rest. The test `AudAll_Audio_Data_Names_No_Brand` (Tests/VehicleCore/Test_AudAllVehicles.cpp) scans every `Data/Audio/*.json` for a list of brand words and fails on a hit; `AudAll_Profile_Ids_Are_Fictional_Engine_Kinds` keeps the id style. Known limit: a split spelling ("Ya-MZ") is two plain words and passes. The word list is the test's own until the physics session's shared list exists.
+
+The vehicle ids of the map (`heavy_kraz250`, `heavy_magirus290`, `artic_ct680` ...) are the catalogue's; the physics session renames them, and the test reports them as waiting until then.
+
+| Old id | New id | Real class it was tuned on (sources: section 8 / 9) |
+|---|---|---|
+| `yamz_v8_na` | `diesel_v8_na_a` | KrAZ-250, YaMZ-238M2 V8 |
+| `deutz_v10_aircooled` | `diesel_v10_aircooled_a` | Magirus-Deutz 290 D 26, Deutz F10L413 V10 |
+| `inline6_13l_jake` | `diesel_i6_turbo_brake_a` | Caterpillar CT680, CT13 with a Jacobs brake |
+| `inline6_turbo_heavy` | `diesel_i6_turbo_a` | a modern Indian 6-cylinder lorry (section 4) |
+| `inline6_na_old` | `diesel_i6_na_a` | Tata 697 / Leyland ALU 400 |
+| `inline6_turbo_bus` | `diesel_i6_turbo_bus_a` | Tata Starbus / Ashok Leyland city bus |
+| `inline4_turbo_medium` | `diesel_i4_turbo_a` | Tata 1109 / Eicher 1110 class |
+| `twin_diesel_mini` | `diesel_twin_na_a` | Tata Ace / Maruti Super Carry |
+| `roller_diesel` | `diesel_i4_roller_a` | tandem road rollers |
+| `petrol3_small` | `petrol_i3_a` | Maruti Alto (Suzuki F8D) |
+| `petrol4_car` | `petrol_i4_a` | Kia Carens petrol, Maruti Eeco (Suzuki K12 / K15) |
+| `diesel4_turbo_car` | `diesel_i4_turbo_car_a` | Kia Seltos / Sportage / Carnival diesel, Mahindra mHawk |
+| `diesel4_van` | `diesel_i4_turbo_van_a` | Force Traveller FM 2.6 |
+| `single_bike` | `petrol_single_sport_a` | Bajaj Pulsar / TVS Apache |
+| `single_rickshaw` | `petrol_single_rickshaw_a` | Bajaj RE |
+| `single_commuter` | `petrol_single_commuter_a` | Hero Splendor+ (heromotocorp.com) |
+| `scooter_cvt` | `petrol_single_cvt_a` | Honda Activa (bikewale.com, bajajfinserv.in, en.wikipedia.org/wiki/Honda_Activa) |
