@@ -669,9 +669,11 @@ namespace
 
 void UHtsUiSubsystem::RegisterInputLog()
 {
-	if (InputLog.IsValid() || !FSlateApplication::IsInitialized()) return;
+#if !UE_BUILD_SHIPPING
+	if (InputLog.IsValid() || !FSlateApplication::IsInitialized()) return;   // a shipped game logs no keys
 	InputLog = MakeShared<FUiInputLog>(this);
 	FSlateApplication::Get().RegisterInputPreProcessor(InputLog);
+#endif
 }
 
 void UHtsUiSubsystem::NoteInput(const TCHAR* What)
