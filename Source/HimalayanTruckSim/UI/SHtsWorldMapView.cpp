@@ -859,7 +859,7 @@ int32 SHtsWorldMapView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 	}
 
 	// the dark edge of the page, then the frame: a double line with a diamond at each corner and a compass rose
-	MapGradient(P, FVector2f::ZeroVector, FVector2f(MapWidth, 90.f), FLinearColor(0.f, 0.f, 0.f, 0.55f), FLinearColor(0.f, 0.f, 0.f, 0.f), false, LayerVignette);
+	MapGradient(P, FVector2f::ZeroVector, FVector2f(MapWidth, 190.f), FLinearColor(0.f, 0.f, 0.f, 0.82f), FLinearColor(0.f, 0.f, 0.f, 0.f), false, LayerVignette);   // the title is read over any land
 	MapGradient(P, FVector2f(0.f, Size.Y - 90.f), FVector2f(MapWidth, 90.f), FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.55f), false, LayerVignette);
 	MapGradient(P, FVector2f::ZeroVector, FVector2f(70.f, Size.Y), FLinearColor(0.f, 0.f, 0.f, 0.45f), FLinearColor(0.f, 0.f, 0.f, 0.f), true, LayerVignette);
 	MapGradient(P, FVector2f(MapWidth - 70.f, 0.f), FVector2f(70.f, Size.Y), FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.45f), true, LayerVignette);
