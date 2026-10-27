@@ -204,6 +204,7 @@ namespace Hts
 		// indicator stays on for a moment after a move is complete (IndicatorOffAt); LeadTime and TurnLead are this driver's own seconds.
 		double PendingOvertakeAt = -1.0, IndicatorOffAt = -1.0, LeadTime = 1.75, TurnLead = 2.5;
 		int LastIndicator = 0;
+		bool bBendWaitLatched = false; // decided to wait before the hairpin ahead for the big one coming: kept while he is still coming, whatever the window says now (D70)
 		bool bNarrowsAhead = false;   // a single-lane stretch ahead (NarrowsAhead, looked for once per think), from NarrowsStartS to NarrowsEndS
 		double NarrowsStartS = 0.0, NarrowsEndS = 0.0;
 		Rng Random;

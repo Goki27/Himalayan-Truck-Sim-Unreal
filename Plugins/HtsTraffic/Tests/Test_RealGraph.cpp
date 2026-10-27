@@ -203,6 +203,8 @@ HTS_TEST(Debug_HairpinScene)
 	const double BusS = std::atof(HtsTest::Setting("bus_s", "4.5").c_str()), BusV = std::atof(HtsTest::Setting("bus_v", "2").c_str());
 	const double TruckS0 = std::atof(HtsTest::Setting("truck_s", "61").c_str()), TruckV = std::atof(HtsTest::Setting("truck_v", "7.7").c_str());
 	const double TruckD = std::atof(HtsTest::Setting("truck_d", "0.3").c_str()), Seconds = std::atof(HtsTest::Setting("seconds", "30").c_str());
+	// --set dip_v=4.4 --set dip_from=2 --set dip_to=4.5: the truck's speed eases to dip_v between those seconds (the Play's truck slows on the grade)
+	const double DipV = std::atof(HtsTest::Setting("dip_v", "-1").c_str()), DipFrom = std::atof(HtsTest::Setting("dip_from", "0").c_str()), DipTo = std::atof(HtsTest::Setting("dip_to", "0").c_str());
 	Body Truck;
 	Truck.Road = RoadId;
 	Truck.S = TruckS0;
@@ -222,11 +224,12 @@ HTS_TEST(Debug_HairpinScene)
 	int Steps = 0;
 	for (double T = 0.0; T < Seconds && Truck.S > 3.0; T += 0.05, ++Steps)
 	{
-		Truck.S -= TruckV * 0.05;
+		const double HisV = DipV > 0.0 && T >= DipFrom && T < DipTo ? DipV : TruckV;
+		Truck.S -= HisV * 0.05;
 		// the Play log's box: 2.9-3.6 m wide on the straights, 4.4-4.9 m from the bend's approach curve on (D67: the truck's body yawed to the samples)
 		const bool bNearBend = Truck.S < HpEnd + 30.0 && Truck.S > HpStart - 10.0;
 		Truck.HalfWidth = bNearBend ? 2.4 : 1.6;
-		Truck.VAlong = -TruckV;
+		Truck.VAlong = -HisV;
 		W.SetPlayer(Truck);
 		W.Step(0.05);
 		V = W.Find(Id);

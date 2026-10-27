@@ -905,6 +905,54 @@ HTS_TEST(Hill_ABusWaitsBeforeAHairpinWhenTheTruckWillReachItFirstAndAFastCarGoes
 	HTS_CHECK_MSG(!Car.first, "and never shared the bend with it either");
 }
 
+HTS_TEST(Hill_ACarThatDecidedToWaitBeforeAHairpinKeepsWaitingWhileTheTruckSlowsOnItsWay)
+{
+	// Take 4 of the hairpin film (D70, 2026-10-27 15:40): the SUV stood above NH109's switchback for 2.5 s, the truck 90 m below eased from 5.8 to
+	// 4.5 m/s for a moment, and the SUV's next think found him "not able to reach the bend before I am through" by three metres, let go, and once
+	// rolling at a car's bend pace (which shortens its own time through) it never looked back. The same scene in the second run stood. The window
+	// (his speed times my time through) was re-judged at every think with the numbers of the moment, and the latch "once I wait I keep waiting
+	// while he is still coming" was keyed to the WaitAtBend state, which the meeting director's plan takes over on a 7.2 m road (D64, D68): with
+	// the director on there was no latch at all. The decision to wait is kept in the driver, not in the state.
+	auto Road = MakeBendRoad(400.0, 18.0, Pi * 0.6, 400.0, 3.5);
+	const Hts::Road& R = Road->TheRoad;
+	double HpStart = -1.0, HpEnd = -1.0;
+	for (double X = 0.0; X < R.EndS; X += 2.0)
+		if ((R.FlagsAt(X) & RoadFlag::Hairpin) != 0) { if (HpStart < 0.0) HpStart = X; HpEnd = X; }
+	HTS_REQUIRE(HpStart > 0.0 && HpEnd > HpStart + 10.0);
+	DriveSim W(std::move(Road));
+	W.bDebug = !HtsTest::Setting("trace").empty();
+	// the Play's margin: the SUV 8 m before the flags needs about 18 s through at the 2 m/s floor; the truck 100 m beyond the far end (125 m gap)
+	// is inside that window at 5.5 m/s (reach 100 m beyond the bend) and 17 m outside it when he eases to 3 m/s (reach 55 m)
+	Driver& D = W.Add("SUV", "Normal", HpStart - 8.0, +1, 1.0);
+	W.bHasPlayer = true;
+	W.Player = FixedBody(HpEnd + 100.0, 1.0, 4.8, 1.25, -1);
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	double FirstStandAt = -1.0, FastestWhileHeCame = 0.0, FastestAfterHePassed = 0.0;
+	bool bBothInside = false;
+	for (int I = 0; I < RoundToInt(60.0 / 0.05); ++I)
+	{
+		const double HisV = W.Time > 3.0 && W.Time < 6.5 ? 3.0 : 5.5; // the moment's dip (the Play's truck eased from 5.8 to 4.1 at a thinner margin)
+		W.Player.VAlong = -HisV;
+		W.Step(0.05);
+		W.Player.S = Max(W.Player.S - HisV * 0.05, HpStart - 60.0); // he comes through the bend and on past the car, then stands far below it
+		const bool bMeIn = D.S + D.HalfLen() > HpStart && D.S - D.HalfLen() < HpEnd;
+		const bool bHimIn = W.Player.S - W.Player.HalfLen < HpEnd && W.Player.S + W.Player.HalfLen > HpStart;
+		bBothInside |= bMeIn && bHimIn;
+		if (FirstStandAt < 0.0 && D.V < 0.3) FirstStandAt = W.Time;
+		const bool bHeIsStillComing = W.Player.S > D.S + D.HalfLen() + W.Player.HalfLen;
+		if (FirstStandAt > 0.0 && bHeIsStillComing) FastestWhileHeCame = Max(FastestWhileHeCame, D.V);
+		if (!bHeIsStillComing) FastestAfterHePassed = Max(FastestAfterHePassed, D.V);
+		if (W.bDebug && I % 20 == 0)
+			std::printf("    t %.0f SUV s %.1f (bend %.1f-%.1f) v %.2f %s/%s | truck s %.1f at %.1f | %s\n", W.Time, D.S, HpStart, HpEnd, D.V, ToString(D.State), ToString(D.PlanRole), W.Player.S, HisV, D.DebugText.c_str());
+	}
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(FirstStandAt > 0.0 && FirstStandAt < 3.0, "it decided to wait before his dip: first stood at t " + Show(FirstStandAt));
+	HTS_CHECK_MSG(FastestWhileHeCame < 0.5, "and kept standing while he was still coming, through his dip: fastest " + Show(FastestWhileHeCame) + " m/s");
+	HTS_CHECK_MSG(!bBothInside, "it never shared the bend with him");
+	HTS_CHECK_MSG(FastestAfterHePassed > 2.0, "once he was past it went on: " + Show(FastestAfterHePassed) + " m/s");
+}
+
 HTS_TEST(Hill_TheWorldsEventsAreThoseOfTheLastStepOnly)
 {
 	// The engine layer reads TrafficWorld::Events after each Step (horn samples, headlight flashes). They were only ever cleared in Init, so in

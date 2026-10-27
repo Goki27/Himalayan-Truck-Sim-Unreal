@@ -197,6 +197,7 @@ namespace Hts
 		WaitTimer = 0.0;
 		FollowTimer = 0.0;
 		LastBendHonk = -1;
+		bBendWaitLatched = false;
 		StartAt = -1.0;
 		FlashedGiveWayFor = -1;
 		bNarrowsAhead = false;
@@ -385,6 +386,8 @@ namespace Hts
 		}
 		Body Onc;
 		double OncGap = Unlimited;
+		const bool bWasBendWaiting = bBendWaitLatched;
+		bBendWaitLatched = false; // kept only while there is somebody coming (set again below)
 		if (NearestOncoming(Env, 160.0, Onc, OncGap))
 		{
 			// A truck or bus (or the player's truck) swings wide through a hairpin: wait BEFORE the bend until it is through, instead of
@@ -411,10 +414,15 @@ namespace Hts
 				const bool bGoingDown = R.Grade(S, Dir) < -0.01;
 				bWaitBend = Onc.bIsPlayer || Theirs < HpStart - 3.0 || (std::fabs(Theirs - HpStart) <= 3.0 && bGoingDown) ||
 					(Onc.bIsAgent() && Onc.State != DriverState::WaitAtBend && Theirs < HpStart + 8.0);
-				// once I have decided to wait I keep waiting while he is still coming (the "who is nearer" test flipped back and forth
-				// when both were moving and the vehicle crept, stopped and crept again)
-				if (!bWaitBend && State == DriverState::WaitAtBend && !(Onc.bIsAgent() && Onc.State == DriverState::WaitAtBend)) bWaitBend = true;
 			}
+			// Once I have decided to wait I keep waiting while he is still coming, whatever the window and the "who is nearer" test say with this
+			// moment's numbers: the "who is nearer" test flipped back and forth when both were moving and the vehicle crept, stopped and crept
+			// again; and the window, re-judged at every think, let the waiter go when the truck eased off on the grade for a moment or his place
+			// jittered a metre (D70, take 4 of the hairpin film: the SUV let go at three metres' margin and, once rolling at a car's pace, which
+			// shortens its own time through, never looked back). The latch lives in the driver, not in the state: with the meeting director's plan
+			// the state is his (D64, D68). A vehicle that itself waits at its bend lets me go.
+			if (!bWaitBend && bWasBendWaiting && bHairpinMatters && !(Onc.bIsAgent() && Onc.State == DriverState::WaitAtBend)) bWaitBend = true;
+			bBendWaitLatched = bWaitBend;
 			const bool bDirected = Pl.Role != BrainRole::None;
 			if (bWaitBend)
 			{

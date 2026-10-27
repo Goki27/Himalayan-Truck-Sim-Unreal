@@ -6,6 +6,29 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-GRD2 Made links steeper than 25 % are closed to vehicles, not lengthened yet; roads of the data are never closed** (road-look session, on D-GRD1 part 2; register I132, the list in `ROAD_CLOSED_LINKS.md`)
+- **Finding:** after the network grade solve, 24 roads the generator made are steeper than 25 % over 30 m (1,275 m of game road; NH 270744: 26 m down in 67 m, 44.6 %). Most are stretches taken back from the highway skeleton, or links between two nodes that the solve may not move. A further 56 roads of the data (6.6 km) are as steep somewhere.
+- **Options:**
+  - (a) lengthen every such link with switchbacks. That needs the switchback geometry work, and the map has no room at many of them.
+  - (b) close them: barriers, no traffic, no route.
+  - (c) leave them open. D-GRD1 rules that out.
+  - (d) also close the roads of the data. That cuts the map, and D-GRD1 part 3 says report only.
+- **Decision: (b) now, (a) later per link.**
+  - The limit is 25 %, the startability of a laden Indian hauler (Tata Signa 4825.TK 25-26 %, Ashok Leyland 4825 23.3 %, `Research/TRUCK_PHYSICS_REFERENCE.md`); the hero road's bar stays 16 %.
+  - Only roads with no OSM way behind them are closed (`FHtsRoad::bMade`).
+  - The road stays, so N40 does not move. The road graph leaves it out. A road-closed barrier stands across each end, and an open road that ends at it gets a turning area.
+  - A made deck of the link closes with it. Other made pieces beyond stay open: closing them too took 110 m of 14-20 % highway with link 270726.
+- **Why:** an open 45 % link is a road the player and traffic cannot drive, and a truck that tries it stalls or rolls back. Closing it with barriers is what a road authority does with a washed-out stretch. On the map it costs about 24 km of real road, out of 1,650 km.
+- **Whole-map run (before -> after):**
+  - unchanged: N40, keep all roads (1,482 m);
+  - better: T24, connectors climbing over 35 % (248 -> 155); N42 (3,389 -> 3,315); N45 (16,940 -> 16,872); N23 (379 -> 370);
+  - T06, dead ends with no turning area: see `ROAD_CLOSED_LINKS.md`.
+- **Seen while breaking it, fixed in the same change:**
+  - The grade solve's through-highway rule missed nodes whose side road starts with its first point twice, which a join leaves.
+  - The graph's deck check (T10) counted closed decks as missing.
+  - Barriers stood a pad's cut too deep into the link.
+- **What others do:** ETS2 / ATS close roads with barriers and leave them visible; SnowRunner leaves impassable climbs open as a challenge. That suits its winch-and-mud play, not a road truck sim.
+
 **D-BRAND1 Nothing real ships: fictional vehicle ids, a word list test, the real names only in Docs** (the producer: "make sure all truck names are changed"; the physics session leads, the audio and Indian-vehicles sessions did their files)
 - The player-visible names were already fictional (Yak, Markhor, Monal). Real maker names were left in shipped ids, data texts, folders and asset names.
 - **The id map:**
@@ -163,6 +186,12 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 - The brain's share: D64's line (nose 2 m before the flags, a long vehicle its own half length further) only kept the waiter's body off the approach curve; the bend's END is where the other's centre leaves it, his nose is his half length beyond and still yawed. Decision: the line moves back by the oncoming vehicle's half length as well (a car waiting for the truck: nose 6.8 m before the flags, was 2; the coach: 12.3). Red first: a car's nose stops 2 + 4.8 m before the bend for the truck and 2.7 m less for a 4.2 m body; the D64 test now checks the coach-minus-car difference (5.5 m). Suite 426 / 426.
 - The scene's share: the coach's line on road 1004 was 5 m beyond the road's top end before D69 and is 10 m beyond after it; the spawn hook refuses a place within 3 m of the end. So the coach-versus-truck film at this switchback is blocked until the route autopilot brakes for a standing vehicle (physics session's; the one-line request went to the main chat) or the hook can spawn on the road beyond the junction (bodies'). The rule itself is filmed with an SUV (take 4, `claude_temp/out/hill_hairpin4_*`): rehearsed, it stands with its nose 5.7 m before the flags at its edge (d -2.85), 0.7 m clear of the truck's corner at the worst point, never shares the bend.
 - What a Play log of the hairpin wait proves and what it cannot: the stop (D68) and the room (D69) are the brain's and are read from v and s; a touch with the waiter standing is the other vehicle's path. A real driver of the truck would use the whole road at the exit and brake for the standing coach; the trailer is driven by hand.
+
+**D70 Traffic: a vehicle that decided to wait before a hairpin keeps waiting while the big one is still coming, whatever the window says with this moment's numbers; the latch lives in the driver, not in the state** (hill-traffic session, 2026-10-27 17:00; `HtsDriver.cpp` the bend wait, `HtsDriver.h` `bBendWaitLatched`, `Tests/Test_HillBehaviour.cpp` `Hill_ACarThatDecidedToWaitBeforeAHairpinKeepsWaitingWhileTheTruckSlowsOnItsWay`, `Tests/Test_RealGraph.cpp` `Debug_HairpinScene --set dip_v`)
+- Take 4 (build 15:40 with D69, an SUV instead of the coach): in one run the SUV stood above the bend from 3 s after its birth and the film passed; in the other it crept for 2.5 s at its line, the truck 90 m below eased from 5.8 to 4.5 m/s on the grade, the SUV's next think found him unable to reach the bend before it was through, by three metres, let go, and once rolling at a car's bend pace (which shortens its own time through) it was through the hairpin ten seconds before the truck. Reproduced on the real graph with the speed dip (`Debug_HairpinScene --set dip_v=4.4 --set dip_from=2 --set dip_to=4.5`: "stop 0.9" then "stop -1.0" at t 2.0) and on the test road, red first.
+- Cause: the window (his speed times my time through, D64) was re-judged at every think with the numbers of the moment, and the only latch ("once I wait I keep waiting while he is still coming") was keyed to the `WaitAtBend` state and sat inside the window test, so it only held the "who is nearer" flip-flop; with the meeting director's plan the state is the director's role (D64, D68) and there was no latch at all. A decision at the margin was self-confirming: letting go raises my speed, which shrinks my time through, which shrinks his reach.
+- Decision: the decision to wait is kept in the driver (`bBendWaitLatched`) and holds while the big one is still coming (big, moving, not alongside, me not in the bend, the bend still ahead), whatever the window says now; it clears when he is past or standing or gone, on a road change, and for an AI vehicle that itself waits at its bend. The old state-keyed latch is replaced. Suite green on every test of the bend (the fast car that never waited still goes).
+- Not changed: the window itself. At a 7.2 m road's hairpin the margin is thin by nature (an SUV at the 2 m/s floor against a truck at 4-6 m/s 90 m out); the latch, not a wider window, is the real-life rule: a driver who has pulled in to let the bus come round does not pull out again because the bus is slower than he thought.
 
 **D-WX1 Our own sky, weather and time of day: one plain-C++ core, one world subsystem, one sky actor, one material parameter collection; nothing is bought** (sky / weather session, 2026-10-26; research `Research/SKY_WEATHER_REFERENCE.md`, design `WEATHER_SYSTEM.md`)
 - Options: (a) buy Ultra Dynamic Sky / Weather or Easy Weather (the producer cannot); (b) wrap the engine's `DaySequence` (Experimental) and the SunPosition plugin's Blueprint functions; (c) our own core `HtsEnv` in `World/Core` with the engine's SkyAtmosphere, VolumetricCloud, SkyLight, ExponentialHeightFog, Niagara, post-process exposure and a Material Parameter Collection only as the display.
