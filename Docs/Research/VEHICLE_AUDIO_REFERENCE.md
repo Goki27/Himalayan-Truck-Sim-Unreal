@@ -217,3 +217,10 @@ The producer played the game: "no audio: in the main menu there should be audio"
 **Volumes:** the settings' sliders. Music = music slider, ambience = world slider, UI = ui slider, each times master unless the engine applies master itself (a packaged game: `FApp` volume; in the editor that is off while `hts.Ui.ApplyInEditor` is 0, so the menu's own gains carry master). `HtsAud::BusGain`, tested.
 
 **Not real yet:** nobody has listened to it; the flute is a model, not a recorded bansuri; the tanpura's jawari is an envelope on additive harmonics, not a physical string on a curved bridge; the birds are generic sweeps, not species recordings.
+
+## 12. World machine sounds: the toll plaza (2026-10-27)
+
+For the toll gameplay (the toll-plaza session): `HtsWorldCue(WorldContext, EHtsWorldCue, Location, SourceId)` in `Audio/HtsWorldCues.h`; the sound in `Vehicle/Core/HtsAudWorldCue.*`, tests `Tests/VehicleCore/Test_AudWorldCue.cpp`; all synthesised. One 3D voice per source (full level within 3 m, gone at about 40 m), freed after 2 s of silence, at most 32; the world slider sets the volume.
+- **Barrier motor:** a brushed gear motor (boom barriers commonly run on 24 V DC gear motors) whose whine climbs with its speed over about 0.1 s, the gear mesh at 2.3 times the whine, brush hiss; lowering runs 8 % slower. It runs until Stop (the arm's end-stop clunk: 70 / 180 Hz knock and a 950 Hz ring) or stops itself after 8 s. [numbers: judgement]
+- **Receipt:** a thermal printer feeding lines (noise around 2.8 kHz pulsing 45 times a second for 0.7 s), then a 2.7 kHz beep of 0.12 s. **Refused:** two 0.25 s buzzes of a 220 Hz square through a 900 Hz low-pass. [judgement]
+- **Booth hum:** a transformer's hum is twice the mains frequency (magnetostriction); India's mains is 50 Hz, so 100 Hz with its overtones, and a small fan. Fades in over about a second, out in about half. [100 Hz: physics; levels: judgement]
