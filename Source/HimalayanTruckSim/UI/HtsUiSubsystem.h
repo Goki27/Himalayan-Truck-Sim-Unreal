@@ -22,6 +22,7 @@ class SHtsUiRoot;
 class SWidget;
 class UHtsUiRootWidget;
 class UCommonActivatableWidgetStack;
+class UHtsInputDevices;
 class UHtsEconomySubsystem;
 enum class EHtsEconomyEvent : uint8;
 
@@ -166,6 +167,9 @@ public:
 	void DebugShowScreen(HtsUi::Screen S);
 	TSharedPtr<SWidget> DebugBuildScreen(HtsUi::Screen S);
 	UHtsUiRootWidget* GetRootWidget() const { return RootWidget; }
+	/** The device layer the Settings > Devices page talks to (the game instance's subsystem, or the one a test set). */
+	UHtsInputDevices* GetInputDevices() const;
+	void SetInputDevicesForTesting(UHtsInputDevices* Devices) { InputDevicesForTest = Devices; }
 	/** True while CommonUI carries the screens (hts.Ui.Common 1 and the root is in the viewport): it then sets the input mode and handles back. */
 	bool UsesCommonUi() const;
 
@@ -194,6 +198,8 @@ private:
 	void RunEffect(HtsUi::Effect E);
 	void SetInputMode(bool bMenu);
 	void ShowOnStack(HtsUi::Screen S);
+	/** A wheel, pedal box or pad was plugged in or pulled out (the input-devices layer): the toast. */
+	void OnDeviceEvent(bool bConnected, const FString& Name);
 	void InjectKey(const FKey& Key);
 	void FollowPawnPause();
 	void RegisterInputLog();
@@ -215,6 +221,8 @@ private:
 	FString LoadProblem;
 	bool bReady = false;
 	bool bFrontEnd = false;
+	FDelegateHandle DeviceEventHandle;
+	UHtsInputDevices* InputDevicesForTest = nullptr;   // a test sets it (rooted there); the game finds the subsystem of the game instance
 	bool bSettingsDirty = false;
 	bool bLangOverridden = false;            // -HtsLang=hi on the command line (not shipping): the language of this run, never saved
 	HtsUi::Lang LangOfFile = HtsUi::Lang::En;

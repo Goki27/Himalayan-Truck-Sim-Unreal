@@ -17,7 +17,7 @@
 
 namespace
 {
-	const char* const UiSetTabKeys[6] = { "settings.tab.graphics", "settings.tab.audio", "settings.tab.controls", "settings.tab.gameplay", "settings.tab.access", "settings.tab.language" };
+	const char* const UiSetTabKeys[7] = { "settings.tab.graphics", "settings.tab.audio", "settings.tab.controls", "settings.tab.gameplay", "settings.tab.access", "settings.tab.language", "settings.tab.devices" };
 	const char* const UiSetPresetKeys[5] = { "settings.graphics.preset.low", "settings.graphics.preset.medium", "settings.graphics.preset.high", "settings.graphics.preset.epic", "settings.graphics.preset.custom" };
 	const char* const UiSetWindowKeys[3] = { "settings.graphics.window_mode.fullscreen", "settings.graphics.window_mode.borderless", "settings.graphics.window_mode.windowed" };
 	const char* const UiSetAaKeys[3] = { "settings.graphics.aa.tsr", "settings.graphics.aa.fxaa", "settings.graphics.aa.off" };
@@ -124,7 +124,7 @@ void SHtsSettings::BuildTabs()
 		TSharedPtr<SHtsButton> Button;
 		TabRow->AddSlot().FillWidth(1.f).Padding(FMargin(I == 0 ? 0.f : 8.f, 0.f, 0.f, 0.f))
 		[
-			SAssignNew(Button, SHtsButton).Label(Sub->T(UiSetTabKeys[I])).FontSize(23).bCentered(true).bPrimary(I == Tab)
+			SAssignNew(Button, SHtsButton).Label(Sub->T(UiSetTabKeys[I])).FontSize(20).bCentered(true).bPrimary(I == Tab)
 			.OnClicked(UiSetDelegate([this, I]() { SetTab(I); }))
 		];
 		TabButtons.Add(Button);
@@ -135,6 +135,8 @@ void SHtsSettings::SetTab(int32 NewTab)
 {
 	Tab = UiSetWrap(NewTab, 0, TabCount);
 	CancelCapture(false);
+	DevCancel(false);
+	DevResetAsk = -1;
 	SlotButtons.Reset();
 	BuildTabs();
 	PageBox->SetContent(BuildPage(Tab));
@@ -151,8 +153,15 @@ TSharedRef<SWidget> SHtsSettings::BuildPage(int32 Page)
 	case 2: return BuildControls();
 	case 3: return BuildGameplay();
 	case 4: return BuildAccess();
+	case 6: return BuildDevices();
 	default: return BuildLanguage();
 	}
+}
+
+void SHtsSettings::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SHtsScreenBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	if (Tab == 6) DevicesTick();   // "press the pedal" waits for the device layer, and a plugged-in device changes the page
 }
 
 FReply SHtsSettings::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

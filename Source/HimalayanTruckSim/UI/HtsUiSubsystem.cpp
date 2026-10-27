@@ -26,6 +26,7 @@
 #include "UI/Core/HtsUiFile.h"
 #include "UI/Core/HtsUiStart.h"
 #include "UI/Core/HtsUiVehBindings.h"
+#include "Input/HtsInputDevices.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "CommonActivatableWidget.h"
 #include "Engine/Engine.h"
@@ -135,7 +136,9 @@ bool UHtsUiSubsystem::FrontEndWanted()
 void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Economy = Collection.InitializeDependency<UHtsEconomySubsystem>();
+	UHtsInputDevices* Devices = Collection.InitializeDependency<UHtsInputDevices>();
 	Super::Initialize(Collection);
+	if (Devices) DeviceEventHandle = Devices->OnDeviceEvent.AddUObject(this, &UHtsUiSubsystem::OnDeviceEvent);
 	LoadData();
 	if (!bReady)
 	{
@@ -152,6 +155,18 @@ void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UE_LOG(LogHtsUi, Log, TEXT("UI ready: %d texts (en + hi), language %s, %d presets."), static_cast<int32>(Strings.Size()), *FString(HtsUi::LangCode(Settings.Language.Language)), static_cast<int32>(Presets.Count()));
 }
 
+UHtsInputDevices* UHtsUiSubsystem::GetInputDevices() const
+{
+	if (InputDevicesForTest) return InputDevicesForTest;
+	const UGameInstance* GI = GetGameInstance();
+	return GI ? GI->GetSubsystem<UHtsInputDevices>() : nullptr;
+}
+
+void UHtsUiSubsystem::OnDeviceEvent(bool bConnected, const FString& Name)
+{
+	Notify(bConnected ? "input.event.connected" : "input.event.lost", { Name }, bConnected ? HtsUi::NoteKind::Success : HtsUi::NoteKind::Warning, 0, 4.0, 1.0);
+}
+
 void UHtsUiSubsystem::InitializeForTesting()
 {
 	LoadData();
@@ -163,6 +178,7 @@ void UHtsUiSubsystem::InitializeForTesting()
 
 void UHtsUiSubsystem::Deinitialize()
 {
+	if (UHtsInputDevices* Devices = GetGameInstance() ? GetGameInstance()->GetSubsystem<UHtsInputDevices>() : nullptr) Devices->OnDeviceEvent.Remove(DeviceEventHandle);
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	HtsUi::SetCueSink(nullptr);
 	if (InputLog.IsValid() && FSlateApplication::IsInitialized()) FSlateApplication::Get().UnregisterInputPreProcessor(InputLog);

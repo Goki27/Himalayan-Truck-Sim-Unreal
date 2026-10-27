@@ -9,6 +9,7 @@
 class SBox;
 class SHorizontalBox;
 class SHtsButton;
+namespace HtsInp { struct AxisCal; struct InputProfile; }
 
 class SHtsSettings : public SHtsScreenBase
 {
@@ -24,9 +25,12 @@ public:
 	virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	friend class FHtsUiDevicesTest;   // the automation test of the devices page drives the assign and calibrate steps
 
 private:
-	static constexpr int32 TabCount = 6;
+	static constexpr int32 TabCount = 7;
 
 	void SetTab(int32 NewTab);
 	void BuildTabs();
@@ -36,6 +40,7 @@ private:
 	TSharedRef<SWidget> BuildControls();
 	TSharedRef<SWidget> BuildGameplay();
 	TSharedRef<SWidget> BuildAccess();
+	TSharedRef<SWidget> BuildDevices();   // SHtsDevicesPage.cpp
 	TSharedRef<SWidget> BuildLanguage();
 
 	// rows
@@ -59,6 +64,19 @@ private:
 	void ShowCaptureOverlay(const FString& Text, bool bAsk);
 	void HideCaptureOverlay();
 
+	// devices page (SHtsDevicesPage.cpp)
+	void DevicesTick();
+	void DevAssign(int32 Role);
+	void DevCalibrate(int32 Role);
+	void DevCancel(bool bTell);
+	void DevEditProfile(TFunction<void(HtsInp::InputProfile&)> Fn);
+	void DevEditAxis(int32 Role, TFunction<void(HtsInp::AxisCal&)> Fn);
+	FString DevRoleName(int32 Role) const;
+	FString DevBoundLabel(int32 Role) const;
+	FString DevSourceLabel(const FString& Device, const FString& Key) const;
+	FString DevSignature() const;
+	double DevLive(int32 Role, bool bBipolar) const;
+
 	UHtsUiSubsystem* S() const { return Sys(); }
 
 	int32 Tab = 0;
@@ -68,6 +86,13 @@ private:
 	TArray<TSharedPtr<SHtsButton>> TabButtons;
 	TMap<FString, TSharedPtr<SHtsButton>> SlotButtons;   // "Action|slot"
 	FString DetailText;
+
+	// devices page
+	int32 DevRole = -1;            // the role being assigned or calibrated, -1 = none
+	bool bDevLearning = false;     // a calibration is running (the second press ends it)
+	int32 DevResetAsk = -1;        // the device whose reset waits for its second press
+	FString DevStatus;             // the line under the heading
+	FString DevListSig;            // the devices as the page was built: a change builds it again
 
 	// the display mode the player is choosing (applied by the "apply" row)
 	int32 PendingMode = 1;

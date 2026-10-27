@@ -279,3 +279,22 @@ HTS_TEST(Strings_TheCabViewSettingsHaveTextsInBothLanguages)
 		HTS_CHECK_MSG(!T.Get(K, Lang::En).empty() && !T.Get(K, Lang::Hi).empty() && T.Get(K, Lang::En) != T.Get(K, Lang::Hi), K);
 	}
 }
+
+HTS_TEST(Strings_TheDevicesPageNamesItsControlsInBothLanguages)
+{
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	const struct { const char* Key; int Args; } Wanted[] = { { "settings.tab.devices", 0 }, { "input.key.axis", 1 }, { "input.key.button", 1 }, { "input.key.hat", 2 },
+		{ "input.dir.up", 0 }, { "input.dir.down", 0 }, { "input.dir.left", 0 }, { "input.dir.right", 0 } };
+	for (const auto& W : Wanted)
+	{
+		HTS_CHECK_MSG(T.Has(W.Key), std::string("missing: ") + W.Key);
+		if (!T.Has(W.Key)) continue;
+		for (const Lang L : { Lang::En, Lang::Hi }) HTS_CHECK_MSG(PlaceholderCount(T.Get(W.Key, L)) == W.Args && !T.Get(W.Key, L).empty(), W.Key);
+		HTS_CHECK_MSG(T.Get(W.Key, Lang::Hi) != T.Get(W.Key, Lang::En), W.Key);
+	}
+	HTS_CHECK_EQ(T.Format("input.key.hat", Lang::En, { "2", "Left" }), std::string("Hat 2 Left"));
+	// every role the page shows has its text (the keys come from HtsUi::Devices::RoleTextKey)
+	for (const char* R : { "steer", "throttle", "brake", "clutch", "handbrake", "combined" }) HTS_CHECK_MSG(T.Has(std::string("input.role.") + R), R);
+}
