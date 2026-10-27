@@ -251,6 +251,8 @@ namespace HtsVeh
 		double ObstacleStopAfter = 1e9;     // s after the start when the moving obstacles stop where they are (a car that pulls up and waits)
 		double FootFront = 4.7, FootRear = 4.9, FootHalfWidth = 1.25;   // the truck's footprint around its origin, m (the Yak 6x4: 9.6 x 2.5 m)
 		std::vector<std::pair<double, double>> LaneExcusedS;    // route stretches where the road is too tight for the truck to keep its lane (a bend of the inside lane tighter than its turning circle): left out of the lane measures, as ExcusedS is
+		double RouteShift = 0.0;            // the route handed to the autopilot moved this far left of the road's centre line (a route that is already a lane line: the hill-traffic films moved theirs 1.0 m left for the old autopilot); the ground and the measures stay on the road
+		std::pair<double, double> LineWindowS{ -1.0, -1.0 };    // route stations where the truck's line is measured (DriveResult::MinCentreLat, MaxBoxWidth)
 	};
 
 	struct DriveResult
@@ -277,6 +279,7 @@ namespace HtsVeh
 		double MaxNoseOncoming = 0.0, NoseOncomingS = 0.0;   // the front corners past the route line into the oncoming lane (m) and the route s of the worst (outside DriveOptions::ExcusedS)
 		double MaxBodyOncoming = 0.0, BodyOncomingS = 0.0;   // any corner of the footprint
 		double MaxPastEdge = 0.0, PastEdgeS = 0.0;           // any corner past the edge of the drivable road (the wider of Lane::EL / ER, as the ribbon ground has it), either side
+		double MinCentreLat = 1e9, MaxCentreLat = -1e9, MaxBoxWidth = 0.0, MinBodyLat = 1e9;   // in DriveOptions::LineWindowS: the truck's origin left of the centre line (m; the lane line is +1.75), its footprint's width across the road, its right-most corner
 	};
 
 	inline DriveResult DriveRoute(const Terrain& T, const Lane& Ln, const DriveOptions& O)
@@ -304,7 +307,7 @@ namespace HtsVeh
 		AP.FrontAxleM = Sp.Axles[0].X;
 		AP.FrontM = O.FootFront; AP.RearM = O.FootRear; AP.HalfWidthM = O.FootHalfWidth;
 		Autopilot Pilot;
-		Pilot.Start(Pts, Lim, AP);
+		Pilot.Start(O.RouteShift != 0.0 ? OffsetLeft(Pts, O.RouteShift) : Pts, Lim, AP);
 		Res.Length = Pilot.R.Total;
 		Rig R;
 		const V2 P0 = Pilot.R.P[0], P1 = Pilot.R.P[1];                       // the start of the lane the truck keeps (the route itself without a lane offset)
@@ -474,6 +477,26 @@ namespace HtsVeh
 					{
 						const double D = std::hypot(R.B.Origin.X - CP[J].X, R.B.Origin.Y - CP[J].Y);
 						if (D < Best) { Best = D; CIdx = J; }
+					}
+				}
+				{
+					// the truck's line in DriveOptions::LineWindowS: where its origin is across the road, and how wide its footprint is across it (yawed, it sweeps more)
+					double Lat = 0.0, Edge = 0.0, Sq = 0.0;
+					ToRoad(R.B.Origin.X, R.B.Origin.Y, Lat, Edge, Sq);
+					if (Sq >= O.LineWindowS.first && Sq <= O.LineWindowS.second)
+					{
+						Res.MinCentreLat = std::min(Res.MinCentreLat, Lat);
+						Res.MaxCentreLat = std::max(Res.MaxCentreLat, Lat);
+						double Lo = 1e9, Hi = -1e9;
+						for (int K = 0; K < 4; ++K)
+						{
+							const double Along = K < 2 ? O.FootFront : -O.FootRear, Side = (K & 1) ? O.FootHalfWidth : -O.FootHalfWidth;
+							double CLat = 0.0, CEdge = 0.0, CSq = 0.0;
+							ToRoad(R.B.Origin.X + F.X * Along - F.Y * Side, R.B.Origin.Y + F.Y * Along + F.X * Side, CLat, CEdge, CSq);
+							Lo = std::min(Lo, CLat); Hi = std::max(Hi, CLat);
+						}
+						Res.MaxBoxWidth = std::max(Res.MaxBoxWidth, Hi - Lo);
+						Res.MinBodyLat = std::min(Res.MinBodyLat, Lo);
 					}
 				}
 				if (!bExcused)

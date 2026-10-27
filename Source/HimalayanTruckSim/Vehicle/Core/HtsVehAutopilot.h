@@ -36,7 +36,8 @@ namespace HtsVeh
 		double ObstacleDecel = 2.5;     // m/s^2 the truck slows with for something standing in its way (a firm stop of a loaded truck, half of what its brakes give)
 		double ObstacleStopM = 3.0;     // it comes to rest this far short of it
 		double ObstacleMarginM = 0.4;   // sideways room it keeps past it
-		double MaxSwingM = 1.5;         // how far out of its lane's middle the front axle may swing in a tight bend to the right (a design value: the hero road's 3.5 m lanes in 10.2 m of road leave 1.6 m)
+		double MaxSwingM = 1.5;         // how far out of its lane's middle the line may move in a tight bend (a design value), and never past what RoadHalfWidthM leaves
+		double RoadHalfWidthM = 3.6;    // the road's edge from its centre line, m: the truck's body (HalfWidthM and 0.2 m for the tyres) stays inside it when the line moves (road 1004 of the hill-traffic films, as the traffic measures it)
 	};
 
 	/** Something on the road the truck must not hit (a traffic vehicle, a wreck): a box on the plane in world metres, its facing (unit), half length, half width and velocity. */
@@ -173,24 +174,26 @@ namespace HtsVeh
 			// (0.5 m for the tyres' slip and the steering's lag), what a driver of a long rigid truck does. In a bend to the left the lane is the inside one and the line moves in: the steering
 			// pursues the line from the body's origin, which runs on it, so the front axle runs outside it by (Wheelbase^2 - (Wheelbase - FrontAxleM)^2) / 2R, towards the oncoming lane (the nose
 			// 0.37 m over the centre line at the exit of the take-3 hairpin); moved in by that, the front axle keeps the lane and the tandem uses the verge. Both from 10 m before the bend to 10 m
-			// after it, eased in and out over about 8 m, at most MaxSwingM
+			// after it, eased in and out over about 8 m, at most MaxSwingM and what the road's edge leaves (RoadHalfWidthM)
 			std::vector<double> Off(N, A.LaneOffsetM);
 			if (A.LaneOffsetM > 0.0 && A.MaxSwingM > 0.0)
 			{
 				std::vector<double> Sw(N, 0.0), Mx(N, 0.0);
 				const double Rear = A.Wheelbase - A.FrontAxleM;
+				// on a two-lane hill road of 7.2 m the truck's lane leaves 0.4 m to the edge (the films' road 1004: a line moved 1 m out put the left wheels over it, 450 roll and airborne lines)
+				const double MaxMove = Clamp(A.RoadHalfWidthM - A.LaneOffsetM - A.HalfWidthM - 0.2, 0.0, A.MaxSwingM);
 				for (size_t I = 0; I < N; ++I)
 					if (KapRight[I] > 1e-3)
 					{
 						const double Rc = 1.0 / KapRight[I], Ri = Rc + A.HalfWidthM + 0.5;
-						Sw[I] = Clamp(std::sqrt(Ri * Ri + A.Wheelbase * A.Wheelbase) - (Rc + A.LaneOffsetM), 0.0, A.MaxSwingM);
+						Sw[I] = Clamp(std::sqrt(Ri * Ri + A.Wheelbase * A.Wheelbase) - (Rc + A.LaneOffsetM), 0.0, MaxMove);
 					}
 					else if (Kap[I] > 1e-3)
 					{
 						// never in past the tightest the front axle turns (Wheelbase / sin(lock): 11.1 m for the Yak): the inside lane of a bend tighter than that is out of reach anyway, and the
 						// move made the 8.5 m bend of the hero road's descent 5.3 m (full lock into the dip below it: a roll)
 						const double Rl = 1.0 / Kap[I] - A.LaneOffsetM, RMin = A.Wheelbase / std::max(std::sin(A.MaxSteerRad), 0.1);
-						Sw[I] = Clamp(std::min((A.Wheelbase * A.Wheelbase - Rear * Rear) / (2.0 * std::max(Rl, 1.0)), Rl - RMin), 0.0, A.MaxSwingM);
+						Sw[I] = Clamp(std::min((A.Wheelbase * A.Wheelbase - Rear * Rear) / (2.0 * std::max(Rl, 1.0)), Rl - RMin), 0.0, MaxMove);
 					}
 				for (size_t I = 0; I < N; ++I)
 				{
@@ -402,12 +405,28 @@ namespace HtsVeh
 					double Hx = Pf.X - Pr.X, Hy = Pf.Y - Pr.Y;
 					const double HL = std::hypot(Hx, Hy);
 					if (HL < 1e-6) { Hx = Fx; Hy = Fy; } else { Hx /= HL; Hy /= HL; }
-					F = V2{ Hx, Hy };
 					C = V2{ Pf.X - Hx * (A.FrontAxleM - Mid), Pf.Y - Hy * (A.FrontAxleM - Mid) };
+					// the path starts from where the truck is: straight on along its own heading at first (the wheels take time to turn), joining the path on the line over 10 m. The take-5
+					// film: 0.9 m off its line at a switchback's exit and yawed 20 deg more, the truck's body swept a standing SUV that a path on the line passed 2 m clear
+					const double W = std::max(0.0, 1.0 - D / 10.0);
+					if (W > 0.0)
+					{
+						C = V2{ W * (X + Fx * (Mid + D)) + (1.0 - W) * C.X, W * (Y + Fy * (Mid + D)) + (1.0 - W) * C.Y };
+						Hx = W * Fx + (1.0 - W) * Hx; Hy = W * Fy + (1.0 - W) * Hy;
+						const double Hn = std::max(std::hypot(Hx, Hy), 1e-9);
+						Hx /= Hn; Hy /= Hn;
+					}
+					F = V2{ Hx, Hy };
 				}
-				const double T = bPredict ? std::min(D / std::max(V, 1.0), 4.0) : 0.0;
+				// the others moved on their velocity to when the truck gets there: along the truck's path up to 4 s, across it 1 s at most. Traffic keeps its lane: an SUV coming down out of a
+				// bend in its own lane, its nose a few degrees towards the truck's, drawn straight on for 4 s, stopped the truck for a car that passed it with 3.8 m of air (take 5)
+				const double T = bPredict ? std::min(D / std::max(V, 1.0), 4.0) : 0.0, Tn = std::min(T, 1.0);
 				for (const AutopilotObstacle* O : Ahead)
-					if (RectsOverlap(C, F, HalfLen, HalfW, V2{ O->Centre.X + O->Velocity.X * T, O->Centre.Y + O->Velocity.Y * T }, O->Forward, O->HalfLen, O->HalfWidth)) return O;
+				{
+					const double Va = O->Velocity.X * F.X + O->Velocity.Y * F.Y, Vn = -O->Velocity.X * F.Y + O->Velocity.Y * F.X;
+					const V2 Oc{ O->Centre.X + F.X * Va * T - F.Y * Vn * Tn, O->Centre.Y + F.Y * Va * T + F.X * Vn * Tn };
+					if (RectsOverlap(C, F, HalfLen, HalfW, Oc, O->Forward, O->HalfLen, O->HalfWidth)) return O;
+				}
 				return static_cast<const AutopilotObstacle*>(nullptr);
 			};
 			auto Met = [&](double D, const AutopilotObstacle* O) { if (OutLeadSpeed) *OutLeadSpeed = O->Velocity.X * Fx + O->Velocity.Y * Fy; return D; };

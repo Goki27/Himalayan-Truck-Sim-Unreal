@@ -13,6 +13,15 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 - Chosen (b), as the default (`UHtsVehicleAudio::EngineStyle` 0; `hts.audio.style unity | grains | synth` in the editor). The recordings play inside the synth voice from `Data/Audio/unity/` (no editor import needed, the offline renders are the game). The synthesiser keeps only what Unity did not have: the tyres off the tarmac (Unity's RVP surface loops are not licensed for release), the skid, the bumps, the weather, the indicator relay, the cab's muffling.
 - Cost and risks: 15-20 ms of CPU per second of audio, 7.2 MB of WAV in LFS. The medium truck's pack (most of these takes) needs its store page checked before the Steam build. D-AUD4's firings stay one switch away if the producer prefers them.
 
+**D-AP2 The autopilot's line stays inside the road's edge; its traffic check starts from the truck's pose and keeps traffic in its lane** (the hill-traffic session, take 5, on D-AP1)
+- **Finding:** the films' routes were the hero road moved 1.0 m left, made for the old autopilot. The two runs analysed ran the old autopilot. On that route the new one aims at +2.75 m, and on road 1004 (3.6 m to its edge) the left wheels left the road.
+- **Decision:**
+  - Routes are centre lines.
+  - The line moves in bends at most what the road's edge leaves: `RoadHalfWidthM` 3.6, which is 0.4 m on a 7.2 m road.
+  - The swept path starts straight on along the truck's own heading and joins the line over 10 m.
+  - Other vehicles move along the truck's path up to 4 s, sideways 1 s at most. Traffic keeps its lane; a crossing car is still seen.
+- **Cost:** at a splice on the hero descent the nose reaches 0.53 m over the centre line (band 0.6). The capped move is the price of narrow roads.
+
 **D-AUD4 The engine body of the player's trucks is made of recorded firings (pitch-synchronous grains of a real diesel); the synthesiser keeps the layers around it** (vehicle-audio session, 2026-10-27; `Research/VEHICLE_AUDIO_REFERENCE.md` section 13)
 - Producer, after his hand test: "the audio of the truck is very bad"; the main chat: build on real recordings already in the producer's folders, keep the synthesiser for turbo, exhaust brake and valve noise, check it with numbers.
 - Options:
