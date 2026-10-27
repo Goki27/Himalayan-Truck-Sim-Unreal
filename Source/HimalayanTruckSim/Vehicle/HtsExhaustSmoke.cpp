@@ -13,6 +13,9 @@
 #include "Serialization/JsonSerializer.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
+#include "NiagaraEmitterInstance.h"
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "World/HtsWorldStateSubsystem.h"
@@ -48,6 +51,7 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 	HtsSmoke::PipeDirection(Pipe.Where, Dir);
 	PipeLocalDir = FVector(Dir[0], Dir[1], Dir[2]);
 
+	bool bMirror = false;                                 // debug drive argument "smoke_mirror": the pipe on the other side of the truck (to see the plume from the roadside camera)
 #if !UE_BUILD_SHIPPING
 	{
 		// the recorded drive: "smoke_script": [[seconds, rpm, pedal, boost (-1 estimated), exhaust brake 0 / 1], ...] holds the engine state that drives the smoke at those times (rpm 0 lets go)
@@ -57,6 +61,8 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 		{
 			bool bStats = false;
 			if (Root->TryGetBoolField(TEXT("smoke_stats"), bStats)) bStatsLog = bStats;
+			Root->TryGetBoolField(TEXT("smoke_mirror"), bMirror);
+			if (bMirror) PipeLocalDir.Y = -PipeLocalDir.Y;
 			const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 			if (Root->TryGetArrayField(TEXT("smoke_script"), Rows))
 			{
@@ -88,7 +94,7 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 	Fx->SetAutoActivate(false);
 	Fx->SetCastShadow(false);
 	Fx->SetupAttachment(AttachTo);
-	Fx->SetRelativeLocation(OriginInAttachCm + FVector(P[0], P[1], P[2]) * 100.0);
+	Fx->SetRelativeLocation(OriginInAttachCm + FVector(P[0], bMirror ? -P[1] : P[1], P[2]) * 100.0);
 	Fx->RegisterComponent();
 	Fx->Activate(true);
 	UE_LOG(LogTemp, Log, TEXT("HtsExhaustSmoke: %s class %d (%s), %s pipe at (%.2f, %.2f, %.2f) m, %.0f mm"), *VehicleId.ToString(), Pipe.SmokeClass, UTF8_TO_TCHAR(HtsSmoke::ClassOf(Pipe.SmokeClass).Name),
@@ -211,6 +217,17 @@ void UHtsExhaustSmoke::LogStats() const
 	UE_LOG(LogTemp, Log, TEXT("hts.smoke.stats: %s class %d | k soot %.2f white %.2f blue %.2f vapour %.2f start %.2f total %.2f (opacity %.3f, shade %.1f) lambda %.2f boost %.2f | rate %.0f/s exit %.1f m/s %.0f C buoy %.1f m/s2 flow %.3f kg/s | coolant %.0f C | effect %s %s | %.4f ms a frame | air %.0f C %.0f %% %.0f m"),
 		*VehicleId.ToString(), EngineSpec.SmokeClass, Out.KSoot, Out.KWhite, Out.KBlue, Out.KVapour, Out.KStart, Out.KTotal, Out.Opacity0, Out.Ringelmann, Out.Lambda, Out.Boost, Out.SpawnRate, Out.ExitSpeedMs, Out.ExitTempC,
 		Out.BuoyancyAccel, Out.ExhaustKgS, Out.CoolantC, Fx ? TEXT("yes") : TEXT("NO"), Fx && Fx->IsActive() ? TEXT("active") : TEXT("off"), LastUpdateMs, Air.TempC, Air.Humidity01 * 100.0, Air.AltitudeM);
+	if (Fx)
+	{
+		// what Niagara itself holds: a drive that shows no smoke tells here whether the effect makes particles (and where) or none
+		int32 Particles = -1, EmitterState = -1;
+		FNiagaraSystemInstanceControllerPtr Ctl = Fx->GetSystemInstanceController();
+		if (Ctl.IsValid())
+			if (FNiagaraSystemInstance* Inst = Ctl->GetSystemInstance_Unsafe())
+				if (Inst->GetEmitters().Num() > 0) { Particles = Inst->GetEmitters()[0]->GetNumParticles(); EmitterState = static_cast<int32>(Inst->GetEmitters()[0]->GetExecutionState()); }
+		const FVector L = Fx->GetComponentLocation();
+		UE_LOG(LogTemp, Log, TEXT("hts.smoke.fx: particles %d emitter state %d (0 active) | component at (%.0f, %.0f, %.0f) cm | registered %d visible %d"), Particles, EmitterState, L.X, L.Y, L.Z, Fx->IsRegistered() ? 1 : 0, Fx->IsVisible() ? 1 : 0);
+	}
 }
 
 namespace

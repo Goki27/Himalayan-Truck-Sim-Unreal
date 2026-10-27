@@ -17,7 +17,7 @@ namespace HtsSmoke
 		double Smooth(double X) { X = Cl01(X); return X * X * (3.0 - 2.0 * X); }
 
 		// the albedo of what comes out: soot absorbs (dark warm grey), droplets of fuel and water scatter (white), oil mist scatters blue
-		constexpr double TintSoot[3] = { 0.075, 0.068, 0.062 };
+		constexpr double TintSoot[3] = { 0.066, 0.066, 0.07 };
 		constexpr double TintWhite[3] = { 0.92, 0.92, 0.92 };
 		constexpr double TintBlue[3] = { 0.55, 0.65, 0.85 };
 		constexpr double TintVapour[3] = { 0.95, 0.96, 0.97 };
@@ -326,6 +326,7 @@ namespace HtsSmoke
 			{ "heavy_magirus290",     Side(2, 0.823, 1.004, 0.9, 0.10) },
 			{ "artic_ct680",          Stk(1, 0.75, 1.27, 3.5, 0.127) },
 			{ "traffic_autorickshaw_a",    Rear(1, 0.035, 60.0, 8.0, 800.0) },
+			{ "traffic_bike_commuter_a",   Clean() },
 			{ "traffic_bike_sport_a",      Clean() },
 			{ "traffic_bus_city_a",        Rear(1, 0.09, 900.0, 150.0, 14000.0) },
 			{ "traffic_bus_hill_a",        Rear(3, 0.09, 650.0, 110.0, 9000.0) },
@@ -338,6 +339,7 @@ namespace HtsSmoke
 			{ "traffic_car_suv_b",         Rear(1, 0.05, 280.0, 70.0, 1900.0) },
 			{ "traffic_car_suv_c",         Rear(1, 0.05, 280.0, 70.0, 1900.0) },
 			{ "traffic_roller_road_a",     Rear(3, 0.08, 500.0, 80.0, 9000.0) },
+			{ "traffic_scooter_a",         Clean() },
 			{ "traffic_truck_army_a",      Rear(3, 0.10, 1100.0, 170.0, 11000.0) },
 			{ "traffic_truck_goods_a",     Rear(2, 0.10, 800.0, 130.0, 10000.0) },
 			{ "traffic_truck_goods_b",     Rear(2, 0.10, 800.0, 130.0, 10000.0) },

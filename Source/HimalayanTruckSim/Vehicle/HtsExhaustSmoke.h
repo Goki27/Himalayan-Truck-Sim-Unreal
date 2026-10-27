@@ -13,12 +13,12 @@
 class UNiagaraComponent;
 class UNiagaraSystem;
 
-/** Numbers between the smoke core and the Niagara system NS_HTS_ExhaustSmoke that stand for what its modules do (Docs/EXHAUST_SMOKE.md "calibration"): the system's drag is a constant 1.25 per second, the physics of a jet wants 19 per second in the first 0.15 s,
- *  so the speeds are handed over at 7 % (the puff travels the same distance); the opacity is the optical depth of one puff x 6 (the line of sight crosses many puffs: offline preview). */
+/** Numbers between the smoke core and the Niagara system NS_HTS_ExhaustSmoke (Docs/EXHAUST_SMOKE.md "calibration"). The speeds go to Niagara as they are (the system's drag is the jet's own: 1.1 + 18 exp(-age / 0.15) per second);
+ *  the visibility gain of the opacity (the line of sight crosses many puffs, so the optical depth of one puff is multiplied) lives in the material M_HTS_ExhaustSmoke (the Constant 96 that multiplies the dynamic parameter: change it in the editor), TauGain stays 1. */
 namespace HtsSmokeFx
 {
-	constexpr float VelocityScale = 0.07f;
-	constexpr float TauGain = 6.0f;
+	constexpr float VelocityScale = 1.0f;
+	constexpr float TauGain = 1.0f;
 }
 class UHtsVehicleSpec;
 struct FHtsVehicleOutput;
