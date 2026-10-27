@@ -23,6 +23,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Sound/SoundWave.h"
+#include "Audio/HtsMenuAudio.h"
 #include "Vehicle/Core/HtsAudOffline.h"
 #include "Vehicle/Core/HtsAudProfiles.h"
 #include "Vehicle/Core/HtsAudWav.h"
@@ -158,7 +159,7 @@ void UHtsVehicleAudio::PlayOnce(UAudioComponent* Voice, float Volume, float Pitc
 {
 	if (!Voice) return;
 	const HtsAud::AudioOut* O = LastOut();
-	Voice->SetVolumeMultiplier(Volume * MasterVolume * (O ? O->SampleGain : 1.f));
+	Voice->SetVolumeMultiplier(Volume * MasterVolume * BusEngine * (O ? O->SampleGain : 1.f));
 	Voice->SetPitchMultiplier(Pitch);
 	if (O) Voice->SetLowPassFilterFrequency(O->SampleLowpassHz);
 	Voice->Play();
@@ -344,6 +345,7 @@ void UHtsVehicleAudio::ProbeSurface(float Dt)
 void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool bParkingBrake, bool bIgnition, bool bStarter, bool bAutoBox, float Dt, bool bCockpit)
 {
 	if (!bReady || !Logic || bPaused) return;
+	HtsReadBusVolumes(GetWorld(), BusEngine, BusWorld);   // the settings screen's engine and world sliders
 	const uint64 C0 = FPlatformTime::Cycles64();
 	PullWeather(Dt);
 	ProbeSurface(Dt);
@@ -395,12 +397,12 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	if (EngineVoice)
 	{
 		HtsAud::SynthParams Sp = A.Synth;
-		Sp.Master = A.Synth.Master * MasterVolume;
+		Sp.Master = A.Synth.Master * MasterVolume * BusEngine;
 		EngineVoice->PushParams(Sp);
 	}
 
 	// ---------------------------------------------------------------- the recordings
-	const float Vol = MasterVolume * A.SampleGain;
+	const float Vol = MasterVolume * BusEngine * A.SampleGain;
 	const bool bFilter = FMath::Abs(A.SampleLowpassHz - LastSampleLowpass) > 0.02f * LastSampleLowpass;
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -548,7 +550,7 @@ void UHtsVehicleAudio::UpdateTraffic(float Dt)
 		if (S) V->SetWorldLocation(S->Pos + S->Vel * (Now - S->Time));
 		HtsAud::SynthParams Q = Tv.Params;
 		Q.Rpm *= Tv.Pitch; Q.TyreHz *= Tv.Pitch;
-		Q.Master = MasterVolume;
+		Q.Master = MasterVolume * BusWorld;
 		V->PushParams(Q);
 	}
 }

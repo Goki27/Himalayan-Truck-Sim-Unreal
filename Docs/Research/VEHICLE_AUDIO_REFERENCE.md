@@ -196,3 +196,24 @@ The vehicle ids of the map (`heavy_kraz250`, `heavy_magirus290`, `artic_ct680` .
 | `single_rickshaw` | `petrol_single_rickshaw_a` | Bajaj RE |
 | `single_commuter` | `petrol_single_commuter_a` | Hero Splendor+ (heromotocorp.com) |
 | `scooter_cvt` | `petrol_single_cvt_a` | Honda Activa (bikewale.com, bajajfinserv.in, en.wikipedia.org/wiki/Honda_Activa) |
+
+## 11. Menu audio: music, valley ambience, UI sounds (2026-10-27)
+
+The producer played the game: "no audio: in the main menu there should be audio". Everything below is synthesised by our own code (`Vehicle/Core/HtsAudMenu.*`, tests `Tests/VehicleCore/Test_AudMenu.cpp`); no recording, no download, no sample pack.
+
+**Music (a 72 s score that repeats; every voice runs on through the repeat, so there is no seam to click):**
+- Raga Pahadi, the raga of the hill songs (Jammu, Himachal, Kumaon): aroha S R G P D S', avaroha S' D P G R S, Bilawal thaat, Ga weighted ([ragajunglism.org/ragas/pahadi](https://ragajunglism.org/ragas/pahadi), [soundofindia.com](https://soundofindia.com/posts/raga-pahadi-majestic-maharani-of-mountain-melodies), [songsofyore.com](https://songsofyore.com/film-songs-based-on-classical-ragas-3-music-from-the-mountains)). The score uses only Sa Re Ga Pa Dha; the composition (five phrases of an alap, rests between) is ours [judgement].
+- Tanpura: four strings tuned Pa, Sa, Sa, low Sa (5-8-8-1) and plucked in that order without stopping; the jawari bridge gives the buzzing band of overtones ([Wikipedia "Tanpura" via encycloreader.org](https://encycloreader.org/r/wikipedia.php?q=Tanpura), [tosslevy.nl, the science of jawari](https://www.tosslevy.nl/jawari/the-science-of-jawari/), C. V. Raman's thread observations cited there). Our model: 16 harmonics a string, a band of strong harmonics that climbs the series in the first second after a pluck, then rings; Sa = 138.59 Hz (C#3, a common male pitch), one string every 1.2 s [the band shape, decay rates and timing: judgement].
+- Flute (bansuri-like): a nearly pure tone (2nd harmonic 0.16, 3rd 0.05), breath noise around twice the note, a breath "chiff" at a phrase start, meend glides between notes, vibrato that grows after 0.4 s [all numbers judgement].
+- Pad: Sa, Pa and the high Sa, each a slowly beating pair, very quiet. Reverb: Jezar's Freeverb (public domain) for the valley.
+- Just intonation over Sa: Re 9/8, Ga 5/4, Pa 3/2, Dha 5/3.
+
+**Ambience:** wind as pink noise through a gusting low-pass (gusts every 3-9 s) with a faint whistle in strong gusts; the valley's low air (brown noise under 120 Hz); small birds' chirps (3-6 sweeps around 3 kHz); a great barbet far down the valley (its loud two-note call, Wikipedia ["Great barbet"](https://en.wikipedia.org/wiki/Great_barbet): "piou", territorial "kay-oh"; a Himalayan forest bird trekkers know by its call, [sanctuarynaturefoundation.org](https://www.sanctuarynaturefoundation.org/article/wild-encounter%3A-july-2022)); a truck's two-tone horn far down the valley every 45-100 s with echoes off the slopes (0.42 / 0.67 / 1.1 / 1.3 s). Bird and horn pitches, levels and rates: judgement.
+
+**UI sounds** (tuned to the music's Sa, so they sit in its key): move = a soft wooden tick; value step = a finer tick; confirm = Pa then Sa, a small bell; back = Sa then the Pa below; refused = two low dull knocks with a beating second; screen change = air sweeping past left to right; job taken = Sa Ga Pa rising and a small temple bell. The same sound again within 40 ms is dropped.
+
+**Levels (measured, 48 kHz):** music -28.6 dBFS rms, ambience -33.2 dBFS rms, every chime peaks at least 8 dB over the music. Cost: about 5-7 ms of CPU per second of audio with everything on, 0.1-0.2 ms when silent.
+
+**Volumes:** the settings' sliders. Music = music slider, ambience = world slider, UI = ui slider, each times master unless the engine applies master itself (a packaged game: `FApp` volume; in the editor that is off while `hts.Ui.ApplyInEditor` is 0, so the menu's own gains carry master). `HtsAud::BusGain`, tested.
+
+**Not real yet:** nobody has listened to it; the flute is a model, not a recorded bansuri; the tanpura's jawari is an envelope on additive harmonics, not a physical string on a curved bridge; the birds are generic sweeps, not species recordings.

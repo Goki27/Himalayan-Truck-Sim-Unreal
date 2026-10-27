@@ -64,6 +64,8 @@ public:
 	/** Everything at once; 0 = silent. */
 	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "2"))
 	float MasterVolume = 1.f;
+	/** The settings' engine and world sliders (master included when the engine does not apply it), read every update: the player truck follows engine, the traffic world. */
+	float BusEngine = 1.f, BusWorld = 1.f;
 	/** The turbo whistle (players asked ETS2 for this slider). */
 	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ClampMin = "0", ClampMax = "1"))
 	float TurboVolume = 1.f;
