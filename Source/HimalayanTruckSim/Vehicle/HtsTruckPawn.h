@@ -17,6 +17,7 @@
 #include "Vehicle/Core/HtsVehView.h"
 #include "CollisionQueryParams.h"
 #include "Vehicle/Core/HtsVehWind.h"
+#include "HtsLamps.h"
 #include "HtsTruckPawn.generated.h"
 
 class UBoxComponent;
@@ -29,6 +30,7 @@ class UHtsVehicleSpec;
 class UHtsVehicleDef;
 class UHtsVehicleAudio;
 class UHtsExhaustSmoke;
+class UHtsVehicleLampsComponent;
 
 /** A warning of the cab the audio side may sound (HtsVeh::Air::BuzzerEvent while the air is low): the event name and whether it starts or stops. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHtsDriverAlertSignature, FName, EventName, bool, bOn);
@@ -134,6 +136,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Smoke")
 	TObjectPtr<UHtsExhaustSmoke> Smoke;
 
+	/** The lamps at the model's lenses (HtsLamps.h: UN R48 / R112 / R7 / R6): the dipped beam by the sky's light or the F switch, the main beam on K, stop lamps, indicators. */
+	UPROPERTY(VisibleAnywhere, Category = "Lamps")
+	TObjectPtr<UHtsVehicleLampsComponent> Lamps;
+	const Hts::LampState& GetLampState() const { return LampMemory; }
+
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
 	TObjectPtr<USpringArmComponent> Arm;
 
@@ -172,6 +179,7 @@ private:
 	HtsVeh::EngineStarter Engine;                              // the state machine is plain C++ (Core/HtsVehFeel.h), tested
 	HtsVeh::SignalState Signals;                               // what the player says to the other road users (Core/HtsVehSignals.h, tested)
 	int32 FlashesSeen = 0;                                     // the flash counter at the last tick (the traffic gets the flash as an edge)
+	Hts::LampState LampMemory;                                 // which lamps burn, and the automatic beam's memory (Hts::StepPlayerLamps)
 	HtsVeh::WindField WindModel;                               // the wind model (Core/HtsVehWind.h), built from the Wind properties in SetupSim
 
 public:
@@ -247,6 +255,12 @@ private:
 	TWeakObjectPtr<AHtsTruckPawn> CamIgnoredTrailer;             // the trailer is ignored by the camera traces like the truck
 	float CamPullShownM = 0.f, CamLiftShownM = 0.f, CamLiftMaxM = 0.f, CamPullMaxM = 0.f, CamLiftLogged = 0.f, CamPullLogged = 0.f;
 	FName CamWallActor, CamWallComp;                            // what the wall sweep last pulled the camera in for (the CAMGROUND log line)
+	HtsVeh::HoldFollower CamRaiseHold{ 85.0 };                  // the wall response's extra pitch (degrees), smoothed like the pull-in
+	HtsVeh::WallFallback CamFallback;                           // 0 chase .. 1 cab view while a wall blocks every chase camera
+	float CamRaiseShownDeg = 0.f, CamFallbackShown = 0.f, CamMinLenM = 0.f;
+	bool bCamBlockedLogged = false;
+	FString CamWallNote;                                        // the last wall hit: point, normal, distance (the CAMGROUND log line)
+	double VehicleExtentX(double& OutMinXM, double& OutMaxXM) const;   // the vehicle's bounds along its own X (m, from its origin): body, cab, a trailer
 #if !UE_BUILD_SHIPPING
 	void LogCamGround(const TCHAR* Tag);                        // "CAMGROUND clamp max X m" into the test log
 #endif

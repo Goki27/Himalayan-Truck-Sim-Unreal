@@ -219,7 +219,17 @@ namespace HtsVeh
 		constexpr double MinArmLenM = 3.0;               // the arm is never pulled in closer than this (it would sit in the truck)
 		constexpr double OwnBodyM = 1.0;                 // a sweep hit closer than this to the pivot is a part of the vehicle or its load, not a wall of the world
 		constexpr double WallNormalMaxZ = 0.6;           // a surface whose normal points up more than this is ground (the floor lifts over it); only steeper surfaces and overhangs are walls
-		constexpr double FallOmega = 5.0;                // 1 / s: a lift that is no longer needed goes critically damped, 99 % in about 1.5 s, 0.08 of it left after 1 s
+		constexpr double ChaseClearM = 1.5;              // the camera hangs at least half the vehicle's length plus this from the pivot (QA 2026-10-27: 3 m from the middle of a 12 m truck is inside its cargo box)
+		constexpr double MinFractionOfArm = 0.8;         // ... but never more than this share of the arm
+		constexpr double RaiseLenFactor = 1.3;           // a raised camera hangs this much further than the minimum
+		constexpr double MaxCameraHeightM = 25.0;        // a raised camera is never higher over the pivot than this
+		constexpr double MaxElevDeg = 85.0;              // and never steeper than this
+		constexpr double ThinSlackM = 1.0;               // a hit is thin when the sweeps beside it find nothing within this distance of it
+		constexpr double ThinProbeM = 0.6;               // how far to the side those two sweeps start
+		constexpr double SkimMarginM = 0.1;              // a contact this far above the camera line is an overhead the line passes under
+		constexpr double OverheadNormalZ = -0.3;         // a surface whose normal points down more than this is an underside
+		constexpr double FallbackBlendS = 0.3, FallbackHoldS = 0.5;       // the blend to the cab view and how long it stays after the wall is gone
+		constexpr double FallOmega = 5.0;               // 1 / s: a lift that is no longer needed goes critically damped, 99 % in about 1.5 s, 0.08 of it left after 1 s
 	}
 
 	/** How far to raise the camera (m, >= 0): the ground under it plus the clearance, minus where it is. Nothing is changed when the ground is unknown or any number is not finite. */
@@ -270,6 +280,98 @@ namespace HtsVeh
 		const double NewLen = std::fmax(Len - PullInM, Keep);
 		const double F = NewLen / Len;
 		return Vec3{ Pivot.X + D.X * F, Pivot.Y + D.Y * F, Pivot.Z + D.Z * F };
+	}
+
+	/** The nearest the camera may hang to its pivot in the chase, orbit and cinematic views: half the vehicle's length (the larger end counts: the origin is not always the middle) plus 1.5 m, at least
+	 *  the old minimum and at most 80 % of the arm (a long artic on a short arm must still be able to answer a wall). A bound that is not a number gives the old minimum. */
+	inline double MinChaseDistM(double MinXM, double MaxXM, double FullLenM)
+	{
+		if (!std::isfinite(MinXM) || !std::isfinite(MaxXM)) return CamGuard::MinArmLenM;
+		const double Ext = std::fmax(std::fabs(MinXM), std::fabs(MaxXM));
+		if (!std::isfinite(Ext)) return CamGuard::MinArmLenM;
+		double M = Ext + CamGuard::ChaseClearM;
+		if (std::isfinite(FullLenM) && FullLenM > 0.0) M = std::fmin(M, CamGuard::MinFractionOfArm * FullLenM);
+		return std::fmax(M, CamGuard::MinArmLenM);
+	}
+
+	/** What a wall asks of the camera: PullM shorter, RaiseDeg higher (the pitch of the line from the pivot), bBlocked when nothing of that helps and the cab view has to take over. */
+	struct WallResult { double PullM = 0.0; double RaiseDeg = 0.0; bool bBlocked = false; };
+
+	/** The wall response of the camera, as a ladder; the world is asked through Sweep(ElevationDeg, LengthM) -> the distance (m) from the pivot of a wall on that line, or < 0 when there is none.
+	 *  1. The camera as it is: free to its full length (or a wall far enough: pulled in to a margin before it, but never nearer than MinLenM). 2. A wall nearer than the minimum (it would put the camera in the
+	 *  vehicle): the camera rises on the same side, at 25+ and 50+ degrees more pitch, MinLen x 1.3 away and no higher than 25 m, and is pulled in if that line is blocked later; 3. nothing helps: bBlocked.
+	 *  A hit within a metre of the pivot is the vehicle itself and a hit that is not a number is no hit. */
+	template<class SweepFn>
+	inline WallResult ResolveWall(double FullLenM, double MinLenM, double BaseElevDeg, SweepFn Sweep)
+	{
+		WallResult R;
+		if (!std::isfinite(FullLenM) || !std::isfinite(MinLenM) || !std::isfinite(BaseElevDeg) || !(FullLenM > MinLenM)) return R;
+		auto Free = [](double Hit, double Len) { return (!std::isfinite(Hit) || Hit < CamGuard::OwnBodyM || Hit - CamGuard::SweepMarginM >= Len) ? Len : Hit - CamGuard::SweepMarginM; };
+		const double Eps = 1e-9;
+		const double A = Free(Sweep(BaseElevDeg, FullLenM), FullLenM);
+		if (A + Eps >= FullLenM) return R;
+		if (A + Eps >= MinLenM) { R.PullM = FullLenM - A; return R; }
+		for (const double Step : { 25.0, 50.0 })
+		{
+			const double E = std::fmin(std::fmax(BaseElevDeg + Step, Step == 25.0 ? 40.0 : 65.0), CamGuard::MaxElevDeg - 5.0);
+			const double Len = std::fmin(std::fmin(MinLenM * CamGuard::RaiseLenFactor, FullLenM), CamGuard::MaxCameraHeightM / std::sin(E * 3.14159265358979323846 / 180.0));
+			if (!(Len + Eps >= MinLenM)) continue;
+			const double B = Free(Sweep(E, Len), Len);
+			if (B + Eps >= MinLenM) { R.RaiseDeg = E - BaseElevDeg; R.PullM = FullLenM - B; return R; }
+		}
+		R.bBlocked = true;
+		R.PullM = FullLenM - MinLenM;
+		return R;
+	}
+
+	/** Is a sweep hit a thin thing (a pole, a sign post, a lamp)? Two more sweeps, a little to the left and right of the first, found no surface near the same distance. Unknown (not a number) is not thin. */
+	inline bool IsThinHit(double CentreM, double LeftM, double RightM)
+	{
+		if (!std::isfinite(CentreM) || !std::isfinite(LeftM) || !std::isfinite(RightM)) return false;
+		auto Near = [&](double D) { return D >= 0.0 && std::fabs(D - CentreM) <= CamGuard::ThinSlackM; };
+		return !Near(LeftM) && !Near(RightM);
+	}
+
+	/** Is a hit the underside of something above the camera line (a booth canopy, a gantry): its normal points down and the contact is above the line, the sphere only skims it? */
+	inline bool IsOverheadSkim(double ImpactZM, double LineZM, double NormalZ)
+	{
+		return std::isfinite(ImpactZM) && std::isfinite(LineZM) && std::isfinite(NormalZ) && NormalZ < CamGuard::OverheadNormalZ && ImpactZM > LineZM + CamGuard::SkimMarginM;
+	}
+
+	/** The fallback to the cab view while a wall blocks every chase camera: 0 = chase, 1 = cab. It goes up in 0.3 s, stays while the wall is there and 0.5 s after it, then goes down in 0.3 s: a wall edge that
+	 *  flickers does not flip the picture. */
+	class WallFallback
+	{
+	public:
+		double Update(bool bBlocked, double Dt)
+		{
+			if (!std::isfinite(Dt) || !(Dt > 0.0)) return W;
+			if (Dt > 0.25) Dt = 0.25;
+			if (bBlocked) { Clear = 0.0; W = std::fmin(1.0, W + Dt / CamGuard::FallbackBlendS); }
+			else { Clear += Dt; if (Clear > CamGuard::FallbackHoldS) W = std::fmax(0.0, W - Dt / CamGuard::FallbackBlendS); }
+			return W;
+		}
+		double Value() const { return W; }
+		void Reset() { W = 0.0; Clear = 0.0; }
+	private:
+		double W = 0.0, Clear = 0.0;
+	};
+
+	/** The camera after a wall response: its length from the pivot capped at the arm and shortened by PullM (never under 0.4 m), its pitch raised by RaiseDeg (to 85 at most), the same side. Nothing asked
+	 *  (no pull, no raise) leaves the camera exactly where it is; a number that is not finite does too. */
+	inline Vec3 WallPosition(const Vec3& Pivot, const Vec3& Cam3, double PullM, double RaiseDeg, double ArmCapM)
+	{
+		if (!std::isfinite(PullM) || !std::isfinite(RaiseDeg) || !(PullM > 0.0 || RaiseDeg > 0.0)) return Cam3;
+		const double Dx = Cam3.X - Pivot.X, Dy = Cam3.Y - Pivot.Y, Dz = Cam3.Z - Pivot.Z;
+		double Len = std::sqrt(Dx * Dx + Dy * Dy + Dz * Dz);
+		if (!(Len > 1e-6) || !std::isfinite(Len)) return Cam3;
+		if (std::isfinite(ArmCapM) && ArmCapM > 0.0 && Len > ArmCapM) Len = ArmCapM;
+		const double NewLen = std::fmax(Len - (PullM > 0.0 ? PullM : 0.0), 0.4);
+		const double H = std::sqrt(Dx * Dx + Dy * Dy);
+		if (!(H > 1e-6)) { const double F = NewLen / std::sqrt(Dx * Dx + Dy * Dy + Dz * Dz); return Vec3{ Pivot.X + Dx * F, Pivot.Y + Dy * F, Pivot.Z + Dz * F }; }
+		const double E = std::fmin(std::atan2(Dz, H) + (RaiseDeg > 0.0 ? RaiseDeg : 0.0) * 3.14159265358979323846 / 180.0, CamGuard::MaxElevDeg * 3.14159265358979323846 / 180.0);
+		const double C = std::cos(E) * NewLen / H;
+		return Vec3{ Pivot.X + Dx * C, Pivot.Y + Dy * C, Pivot.Z + std::sin(E) * NewLen };
 	}
 
 	/** A needed lift (or pull-in) that rises at once, so the camera is never under the floor, and falls slowly: a critically damped follower, exact for any frame time. */

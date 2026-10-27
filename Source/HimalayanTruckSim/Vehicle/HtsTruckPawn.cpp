@@ -33,6 +33,7 @@
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
+#include "HtsVehicleLampsComponent.h"
 #include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "World/HtsCareerGameMode.h"
@@ -293,6 +294,14 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		UStaticMeshComponent* C = MakeMesh(VisualRoot, P.Mesh, P.Name);
 		if (C && P.Name == FName(TEXT("Steering_Wheel"))) SteeringWheelMesh = C;
 	}
+	// the lamps at this model's lenses (Hts::PlayerLampLayout, measured from the meshes); a vehicle with no layout drives dark
+	Hts::LampLayout LampAt;
+	if (BodyMesh && Hts::PlayerLampLayout(TCHAR_TO_UTF8(*LoadedDef->VehicleId.ToString()), LampAt))
+	{
+		Lamps = NewObject<UHtsVehicleLampsComponent>(this, TEXT("Lamps"));
+		Lamps->Setup(BodyMesh, LampAt);
+	}
+	else UE_LOG(LogTemp, Warning, TEXT("HtsTruck: no lamp layout for %s: it drives without lamps (add it to Hts::PlayerLampLayout)"), *LoadedDef->VehicleId.ToString());
 	if (SteeringWheelMesh && SteeringWheelMesh->GetStaticMesh())
 	{
 		// the wheel turns about its centre (the bounds) on its axle (the thinnest side of the disc, pointing forward); the mesh pivot is the model origin, so the rotation carries the pivot
@@ -548,6 +557,15 @@ void AHtsTruckPawn::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 		Fov = FMath::Lerp(BlendFromFov, Fov, W);
 	}
 	GuardCamera(Loc, DeltaTime, bNewFrame);                      // after the blend: every view, one place
+	if (CamFallbackShown > 0.001f && HtsVeh::ViewSweeps(ViewIndex))       // a wall blocks every chase camera: the cab view, blended in and out (CamGuard::WallFallback)
+	{
+		FVector CabLoc; FQuat CabRot; float CabFov;
+		if (ComputeViewPose(1, CabLoc, CabRot, CabFov))
+		{
+			const float S = static_cast<float>(BlendWeight(CamFallbackShown));
+			Loc = FMath::Lerp(Loc, CabLoc, S); Rot = FQuat::Slerp(Rot, CabRot, S); Fov = FMath::Lerp(Fov, CabFov, S);
+		}
+	}
 	bHaveCamPose = true;
 	LastCamLoc = Loc; LastCamRot = Rot; LastCamFov = Fov;
 	OutResult.Location = Loc;
@@ -589,10 +607,11 @@ void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
 		CamLiftShownM = static_cast<float>(CamFloorHold.Lifted(Loc.Z * 0.01, GroundZm, bKnown, ViewIndex, Dt));
 		CamLiftMaxM = FMath::Max(CamLiftMaxM, CamLiftShownM);
 
-		// 2. the wall sweep to the LIFTED camera (the road behind a descending truck is above the line to the unlifted camera: that was a "wall"): a sphere from the pivot. Only a steep surface or an overhang
-		//    is a wall (IsWallNormal), a hit within a metre of the pivot is the vehicle's own body (PullInNeeded), the sweep is as long as the arm even when the camera lags far behind. The cockpit and the
-		//    bumper camera sit in or at the body and are exempt.
-		double RawPullM = 0.0;
+		// 2. the wall response to the LIFTED camera (the road behind a descending truck is above the line to the unlifted camera: that was a "wall"): sphere sweeps from the pivot, as a ladder (HtsVeh::ResolveWall):
+		//    pull in to a margin before the wall, never nearer than half the vehicle's length + 1.5 m (QA 2026-10-27: 3 m from the middle of a 12 m truck is inside its cargo box); a wall that is nearer: the
+		//    camera rises (25 and 50 degrees more pitch, 25 m high at most); nothing helps: the cab view for as long as it lasts (CalcCamera blends). Only a steep surface or an overhang is a wall
+		//    (IsWallNormal), not a pole (IsThinHit), not an underside the line passes under (IsOverheadSkim); a hit within a metre of the pivot is the vehicle's own body. The cockpit and the bumper camera are exempt.
+		HtsVeh::WallResult Wall;
 		if (HtsVeh::ViewSweeps(ViewIndex))
 		{
 			const FVector Lifted = Loc + FVector(0.0, 0.0, CamLiftShownM * 100.0);
@@ -600,37 +619,102 @@ void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
 			const double DistM = Dir.Size() * 0.01;
 			if (DistM > 0.01)
 			{
-				const double SweepM = HtsVeh::SweepLength(bArm ? Arm->TargetArmLength * 0.01 : 0.0, DistM);
-				FHitResult Hit;
-				const bool bHit = World->SweepSingleByChannel(Hit, Pivot, Pivot + Dir.GetSafeNormal() * (SweepM * 100.0), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(static_cast<float>(CG::SweepRadiusM * 100.0)), CamTraceParams);
-				if (bHit && !Hit.bStartPenetrating && HtsVeh::IsWallNormal(Hit.ImpactNormal.Z))
+				const double ArmM = bArm ? Arm->TargetArmLength * 0.01 : 0.0;
+				const double FullM = ArmM > 0.0 ? FMath::Min(DistM, ArmM) : DistM;            // a camera that lags beyond the arm counts as hanging at the arm
+				double MinX = 0.0, MaxX = 0.0;
+				VehicleExtentX(MinX, MaxX);
+				CamMinLenM = static_cast<float>(HtsVeh::MinChaseDistM(MinX, MaxX, FullM));
+				const double HLen = FMath::Sqrt(Dir.X * Dir.X + Dir.Y * Dir.Y);
+				const FVector HDir = HLen > 1.0 ? FVector(Dir.X / HLen, Dir.Y / HLen, 0.0) : GetActorForwardVector().GetSafeNormal2D() * -1.0;
+				const double BaseElev = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, FMath::Max(HLen, 1.0)));
+				const FCollisionShape Ball = FCollisionShape::MakeSphere(static_cast<float>(CG::SweepRadiusM * 100.0));
+				// the distance of a wall on the line from the pivot at this pitch and length (m), -1 when there is none or the thing is no wall
+				auto SweepWall = [&](double ElevDeg, double LenM) -> double
 				{
-					RawPullM = HtsVeh::PullInNeeded(true, Hit.Distance * 0.01, DistM);
+					const double E = FMath::DegreesToRadians(ElevDeg);
+					const FVector D = HDir * FMath::Cos(E) + FVector(0.0, 0.0, FMath::Sin(E));
+					FHitResult Hit;
+					if (!World->SweepSingleByChannel(Hit, Pivot, Pivot + D * (LenM * 100.0), FQuat::Identity, ECC_Visibility, Ball, CamTraceParams) || Hit.bStartPenetrating || !HtsVeh::IsWallNormal(Hit.ImpactNormal.Z)) return -1.0;
+					const double HitM = Hit.Distance * 0.01;
+					const double LineZ = Pivot.Z + D.Z * Hit.Distance;
+					if (HtsVeh::IsOverheadSkim(Hit.ImpactPoint.Z, LineZ, Hit.ImpactNormal.Z)) return -1.0;
+					if (HitM > CG::OwnBodyM)
+					{
+						// a pole: two more sweeps a little to the left and right of the first find nothing near this distance
+						const FVector Side = FVector::CrossProduct(D, FVector::UpVector).GetSafeNormal() * (CG::ThinProbeM * 100.0);
+						double Probe[2] = { -1.0, -1.0 };
+						for (int32 S = 0; S < 2; ++S)
+						{
+							FHitResult H2;
+							const FVector Off = S == 0 ? Side : -Side;
+							if (World->SweepSingleByChannel(H2, Pivot + Off, Pivot + Off + D * (LenM * 100.0), FQuat::Identity, ECC_Visibility, Ball, CamTraceParams) && !H2.bStartPenetrating && HtsVeh::IsWallNormal(H2.ImpactNormal.Z)) Probe[S] = H2.Distance * 0.01;
+						}
+						if (HtsVeh::IsThinHit(HitM, Probe[0], Probe[1])) return -1.0;
+					}
 #if !UE_BUILD_SHIPPING
-					if (RawPullM > 0.5) { CamWallActor = Hit.GetActor() ? Hit.GetActor()->GetFName() : NAME_None; CamWallComp = Hit.GetComponent() ? Hit.GetComponent()->GetFName() : NAME_None; }
+					CamWallActor = Hit.GetActor() ? Hit.GetActor()->GetFName() : NAME_None;
+					CamWallComp = Hit.GetComponent() ? Hit.GetComponent()->GetFName() : NAME_None;
+					CamWallNote = FString::Printf(TEXT("hit %.1f m at pitch %.0f point (%.1f %.1f %.1f) normal z %.2f"), HitM, ElevDeg, Hit.ImpactPoint.X * 0.01, Hit.ImpactPoint.Y * 0.01, Hit.ImpactPoint.Z * 0.01, Hit.ImpactNormal.Z);
 #endif
-				}
+					return HitM;
+				};
+				Wall = HtsVeh::ResolveWall(FullM, CamMinLenM, BaseElev, SweepWall);
+				Wall.PullM = FMath::Min(Wall.PullM, FMath::Max(FullM - CamMinLenM, 0.0));        // never above the arm, never under the minimum
 			}
 		}
-		CamPullShownM = static_cast<float>(CamPullHold.Update(RawPullM, Dt));
+		CamPullShownM = static_cast<float>(CamPullHold.Update(Wall.PullM, Dt));
+		CamRaiseShownDeg = static_cast<float>(CamRaiseHold.Update(Wall.RaiseDeg, Dt));
+		CamFallbackShown = static_cast<float>(CamFallback.Update(Wall.bBlocked, Dt));
 		CamPullMaxM = FMath::Max(CamPullMaxM, CamPullShownM);
 #if !UE_BUILD_SHIPPING
 		if (CamLiftMaxM > CamLiftLogged + 0.25f) { CamLiftLogged = CamLiftMaxM; LogCamGround(TEXT("CAMGROUND")); }
 		if (CamPullShownM > CamPullLogged + 1.0f) { CamPullLogged = CamPullShownM; LogCamGround(TEXT("CAMGROUND pull")); }
+		if (Wall.bBlocked != bCamBlockedLogged) { bCamBlockedLogged = Wall.bBlocked; LogCamGround(Wall.bBlocked ? TEXT("CAMGROUND blocked, cab view") : TEXT("CAMGROUND unblocked")); }
 #endif
 	}
 	Loc.Z += CamLiftShownM * 100.f;
-	if (CamPullShownM > 0.001f)
+	if (CamPullShownM > 0.001f || CamRaiseShownDeg > 0.01f)
 	{
-		const HtsVeh::Vec3 P = HtsVeh::PullPosition(HtsVeh::Vec3{ Pivot.X * 0.01, Pivot.Y * 0.01, Pivot.Z * 0.01 }, HtsVeh::Vec3{ Loc.X * 0.01, Loc.Y * 0.01, Loc.Z * 0.01 }, CamPullShownM);
+		const double ArmCapM = bArm ? Arm->TargetArmLength * 0.01 : 0.0;
+		const HtsVeh::Vec3 P = HtsVeh::WallPosition(HtsVeh::Vec3{ Pivot.X * 0.01, Pivot.Y * 0.01, Pivot.Z * 0.01 }, HtsVeh::Vec3{ Loc.X * 0.01, Loc.Y * 0.01, Loc.Z * 0.01 }, CamPullShownM, CamRaiseShownDeg, ArmCapM);
 		Loc = FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0);
 	}
+}
+
+double AHtsTruckPawn::VehicleExtentX(double& OutMinXM, double& OutMaxXM) const
+{
+	OutMinXM = -1.0; OutMaxXM = 1.0;
+	if (Spec)
+	{
+		const UHtsVehicleSpec& S = *Spec;
+		OutMinXM = S.BodyBoxCentre.X - S.BodyBoxSize.X * 0.5; OutMaxXM = S.BodyBoxCentre.X + S.BodyBoxSize.X * 0.5;
+		if (!S.CabBoxSize.IsNearlyZero())
+		{
+			OutMinXM = FMath::Min(OutMinXM, S.CabBoxCentre.X - S.CabBoxSize.X * 0.5);
+			OutMaxXM = FMath::Max(OutMaxXM, S.CabBoxCentre.X + S.CabBoxSize.X * 0.5);
+		}
+	}
+	if (Trailer)
+	{
+		// the trailer's colliding bounds (a world box): its corners in this vehicle's frame
+		FVector O, E;
+		Trailer->GetActorBounds(true, O, E);
+		const FTransform T = GetActorTransform();
+		for (int32 I = 0; I < 8; ++I)
+		{
+			const FVector C = O + FVector((I & 1) ? E.X : -E.X, (I & 2) ? E.Y : -E.Y, (I & 4) ? E.Z : -E.Z);
+			const double X = T.InverseTransformPosition(C).X * 0.01;
+			OutMinXM = FMath::Min(OutMinXM, X); OutMaxXM = FMath::Max(OutMaxXM, X);
+		}
+	}
+	return FMath::Max(-OutMinXM, OutMaxXM);
 }
 
 #if !UE_BUILD_SHIPPING
 void AHtsTruckPawn::LogCamGround(const TCHAR* Tag)
 {
-	const FString Line = FString::Printf(TEXT("%s clamp max %.2f m (now %.2f m) pull-in max %.2f m (now %.2f m) view %d wall %s / %s"), Tag, CamLiftMaxM, CamLiftShownM, CamPullMaxM, CamPullShownM, ViewIndex, *CamWallActor.ToString(), *CamWallComp.ToString());
+	const FString Line = FString::Printf(TEXT("%s clamp max %.2f m (now %.2f m) pull-in max %.2f m (now %.2f m) raise %.0f deg cab %.2f min dist %.1f m arm %.1f m view %d wall %s / %s %s"), Tag, CamLiftMaxM, CamLiftShownM, CamPullMaxM, CamPullShownM,
+		CamRaiseShownDeg, CamFallbackShown, CamMinLenM, Arm ? Arm->TargetArmLength * 0.01f : 0.f, ViewIndex, *CamWallActor.ToString(), *CamWallComp.ToString(), *CamWallNote);
 	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s"), *Line);
 	if (!LogFile.IsEmpty()) FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
@@ -1335,6 +1419,19 @@ void AHtsTruckPawn::Tick(float Dt)
 	else ReadDriverInput(Dt);
 	UpdateEngine(Dt);
 	UpdateAirAlert(Dt);
+	if (Lamps)
+	{
+		// the lamps: the sky's light (the sky hands it to the traffic subsystem), the driver's switches, the service brake (R13's stop-lamp signal)
+		const UHtsTrafficSubsystem* Traffic = GetWorld()->GetSubsystem<UHtsTrafficSubsystem>();
+		const HtsVeh::PlayerSignals& Sg = Signals.Get();
+		Hts::LampInput LI;
+		LI.Dt = Dt; LI.Time = GetWorld()->GetTimeSeconds();
+		if (Traffic) { LI.Daylight01 = Traffic->GetDaylight(); LI.FogVisibilityM = Traffic->GetFogVisibilityM(); }
+		LI.Headlights = Sg.Headlights; LI.Indicator = Sg.Indicator; LI.bHazards = Sg.bHazards;
+		LI.bServiceBrake = LastOutput.BrakeDemand > 0.02f; LI.bIgnition = Input.bIgnition;
+		Hts::StepPlayerLamps(LI, LampMemory);
+		Lamps->SetState(LampMemory);
+	}
 	Sim->PushInput(Input);
 	UpdateTrailer();
 	Hull->WakeRigidBody();                        // a body that rests on its springs falls asleep, and a sleeping body is not stepped by the sim
