@@ -10,6 +10,7 @@
 #include "GameFramework/Pawn.h"
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/Core/HtsVehAutopilot.h"
+#include "Vehicle/Core/HtsVehCockpit.h"
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehFeel.h"
 #include "Vehicle/Core/HtsVehSignals.h"
@@ -219,6 +220,8 @@ private:
 	FVector SmokeAirArg = FVector(NAN, 0, 0);  // "smoke_air": [temperature C, humidity 0..1] of the air for the smoke (X NaN: the world state)
 	bool bEyeInit = false;
 	FVector EyeRest = FVector::ZeroVector;
+	HtsVeh::HeadLift HeadLiftState;                             // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)
+	HtsVeh::HeadBob HeadBobState;
 	bool bSteerWheelOk = false;
 	FVector SteerPivot = FVector::ZeroVector, SteerAxis = FVector::ForwardVector;
 	float SteerRadius = 20.f;

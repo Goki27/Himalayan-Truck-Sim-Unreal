@@ -31,6 +31,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Vehicle/HtsVehiclePhysicsSubsystem.h"
 #include "Vehicle/Core/HtsVehView.h"
+#include "Vehicle/Core/HtsVehCockpit.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
 #include "HtsVehicleLampsComponent.h"
@@ -126,7 +127,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 	CockpitCam = CreateDefaultSubobject<UCameraComponent>(TEXT("CockpitCam"));
 	CockpitCam->SetupAttachment(Hull);
 	CockpitCam->SetRelativeLocation(FVector(205.f, -55.f, 245.f));
-	CockpitCam->FieldOfView = 80.f;
+	CockpitCam->FieldOfView = static_cast<float>(HtsVeh::Cockpit::FovDeg);
 	CockpitCam->SetAutoActivate(false);
 	AutoPossessPlayer = EAutoReceiveInput::Disabled;
 	Audio = CreateDefaultSubobject<UHtsVehicleAudio>(TEXT("Audio"));
@@ -332,6 +333,19 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		SteerRadius = static_cast<float>(R);
 	}
 		bSteerWheelOk = true;
+
+		// the driver's eye from the wheel (behind it along the column, a little higher, on the wheel's side: a right-hand-drive cab gets its eye on the right): used when it lies within 1.5 m of the authored eye
+		const FTransform HullT = Hull->GetComponentTransform();
+		const FTransform WheelT = SteeringWheelMesh->GetComponentTransform();
+		const FVector WheelM = HullT.InverseTransformPosition(WheelT.TransformPosition(SteerPivot)) * 0.01;
+		const FVector AxisV = HullT.GetRotation().Inverse().RotateVector(WheelT.GetRotation().RotateVector(SteerAxis));
+		const HtsVeh::Vec3 Eye = HtsVeh::EyeFromWheel(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z });
+		const bool bUse = HtsVeh::EyeIsPlausible(Eye, HtsVeh::Vec3{ LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z });
+		if (bUse) CockpitCam->SetRelativeLocation(FVector(Eye.X, Eye.Y, Eye.Z) * 100.0);
+#if !UE_BUILD_SHIPPING
+		UE_LOG(LogTemp, Log, TEXT("HtsTruck: COCKPIT eye authored (%.2f %.2f %.2f) wheel (%.2f %.2f %.2f) axis (%.2f %.2f %.2f) derived (%.2f %.2f %.2f) %s"), LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z,
+			WheelM.X, WheelM.Y, WheelM.Z, AxisV.X, AxisV.Y, AxisV.Z, Eye.X, Eye.Y, Eye.Z, bUse ? TEXT("USED") : TEXT("kept the authored eye"));
+#endif
 	}
 	const int32 NumWheels = LoadedDef->Wheels.Num();
 	for (int32 i = 0; i < NumWheels; ++i)
@@ -958,7 +972,11 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 	{
 		if (!bEyeInit) { EyeRest = CockpitCam->GetRelativeLocation(); bEyeInit = true; }
 		const FVector Pivot(0.0, 0.0, SwayPivotZ);
-		CockpitCam->SetRelativeLocation(Pivot + FQuat(FRotator(SwayPitch, 0.f, SwayRoll)).RotateVector(EyeRest - Pivot));
+		// the head: lifted and leaned forward when the driver looks down at the instruments (smoothed), a gentle bob with the body's acceleration (HtsVeh::HeadLift / HeadBob, Core/HtsVehCockpit.h)
+		const HtsVeh::Lift L = HeadLiftState.Update(LookPitch, Dt);
+		const HtsVeh::Vec3 Bob = HeadBobState.Update(A.X, A.Y, Dt);
+		const FVector Eye = EyeRest + FVector(L.FwdM + Bob.X, Bob.Y, L.UpM) * 100.0;
+		CockpitCam->SetRelativeLocation(Pivot + FQuat(FRotator(SwayPitch, 0.f, SwayRoll)).RotateVector(Eye - Pivot));
 	}
 
 	// the steering wheel follows the road wheels (450 degrees at the full lock of 36), the right-hand turn turns it clockwise for the driver
