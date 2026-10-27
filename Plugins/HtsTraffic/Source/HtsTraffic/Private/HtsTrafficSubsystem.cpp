@@ -76,6 +76,9 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	NetworkOptions NetOptions;
 	// D75: the graph's usable verges are bushes 0.45 m below the drawn road; the AI yields and passes on the carriageway only (lane, shoulder, lay-by)
 	NetOptions.Places.VergeUsableMax = 0.0;
+	// D76: the traffic drives on the graph's line, the strip's true centre. A level whose road cells predate the marking fix (d63ebcd81) paints the
+	// SH centre line 0.55 m to the left of +s; the switch for that case is NetOptions.ClassLateralOffset[1] = -0.55 (built and tested, off: the
+	// main chat re-bakes the cells instead)
 	NewNet->Build(*NewGraph, NetOptions, NetFaults);
 	if (NetFaults.ErrorCount > 0)
 	{

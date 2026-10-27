@@ -131,6 +131,8 @@ namespace Hts
 	{
 		/** Target spacing of the uniform grid the traffic works on; the road gets between half this and this (the end points are kept). */
 		double Spacing = 2.0;
+		/** The centre line moved this far sideways (d: positive to the right of +s); the outer edges stay, so the lay-bys change by it (D76). */
+		double LateralOffset = 0.0;
 	};
 
 	/** Resamples a graph road onto a uniform grid. Widths, verges and sight are taken as the narrowest or shortest of the stations a grid cell covers. */

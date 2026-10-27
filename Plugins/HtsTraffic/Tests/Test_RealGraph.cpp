@@ -289,6 +289,8 @@ HTS_TEST(Debug_RealWorld)
 	NO.DesignHalfLen = std::atof(HtsTest::Setting("designhl", "2.6").c_str());
 	NO.MaxSetback = std::atof(HtsTest::Setting("maxsetback", "8").c_str());
 	NO.SwingHalfLen = std::atof(HtsTest::Setting("swinghl", "4.0").c_str());
+	// --set sh_offset=-0.55: the game's D76 stopgap (class 1 roads moved onto the stale paint), to soak the step at the junction mouths
+	NO.ClassLateralOffset[1] = std::atof(HtsTest::Setting("sh_offset", "0").c_str());
 	Net.Build(G, NO, NetFaults);
 	// --set cstats=1: how fast the connectors of the graph let a vehicle through, and how long they are
 	if (!HtsTest::Setting("cstats").empty())

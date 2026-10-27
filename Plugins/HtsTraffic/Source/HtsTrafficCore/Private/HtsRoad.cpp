@@ -343,11 +343,23 @@ namespace Hts
 			};
 			const size_t Ku = static_cast<size_t>(K);
 			Out.Points[Ku] = Vec3(Interp(G.X), Interp(G.Y), Interp(G.Z));
+			const double Off = IsFinite(Options.LateralOffset) ? Options.LateralOffset : 0.0;
+			if (Off != 0.0 && G.Hdg.size() == S.size())
+			{
+				// sideways along the right of the station heading (the heading as a vector, so a wrap at +-pi between two stations cannot turn it round)
+				const Vec2 Tv(Lerp(std::cos(G.Hdg[I0]), std::cos(G.Hdg[I1]), T), Lerp(std::sin(G.Hdg[I0]), std::sin(G.Hdg[I1]), T));
+				const double Tn = Tv.Length();
+				if (Tn > 1e-9)
+				{
+					const Vec2 R = Tv.Right() * (Off / Tn);
+					Out.Points[Ku] = Out.Points[Ku] + Vec3(R.X, R.Y, 0.0);
+				}
+			}
 			const double HwK = NarrowestOf(G.Hw);
 			const double ElK = NarrowestOf(G.El), ErK = NarrowestOf(G.Er);
 			Out.LaneHalfWidth[Ku] = HwK;
-			Out.BayLeft[Ku] = Max(0.0, ElK - HwK);
-			Out.BayRight[Ku] = Max(0.0, ErK - HwK);
+			Out.BayLeft[Ku] = Max(0.0, ElK + Off - HwK);  // the left outer edge is at -El of the old centre: nearer by a move to the left (Off < 0)
+			Out.BayRight[Ku] = Max(0.0, ErK - Off - HwK);
 			Out.VergeLeft[Ku] = NarrowestOf(G.Vl);
 			Out.VergeRight[Ku] = NarrowestOf(G.Vr);
 			Out.SightFwd[Ku] = NarrowestOf(G.Sf);

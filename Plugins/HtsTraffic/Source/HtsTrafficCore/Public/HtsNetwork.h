@@ -38,6 +38,10 @@ namespace Hts
 		double JointMaxGap = 3.0, JointMaxTurn = 0.6;
 		/** How each road's passing places read its cross-section (the shoulder, the verge beyond a drop, the verge at all). */
 		PassingPlacesConfig Places;
+		/** Metres each class's roads are moved sideways from the graph's centre line (d: positive to the right of +s), lanes with them, the strip's
+		 *  outer edges staying put. 0 for every class. The game's stopgap for a level whose road cells were baked before the marking fix (D76:
+		 *  the SH paint sits 0.55 m left of the graph's line): -0.55 on class 1 until the cells are re-baked. Junction paths are not moved. */
+		double ClassLateralOffset[6] = {};
 	};
 
 	/**

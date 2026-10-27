@@ -284,6 +284,7 @@ namespace Hts
 					ChainFwd[static_cast<size_t>(Chain[P].Road)] = Chain[P].bForward ? 1 : 0;
 				}
 			}
+			RO.LateralOffset = Options.ClassLateralOffset[ClampInt(RoadInfo[C]->Cls, 0, 5)];
 			Road R(MakeRoadSamples(*RoadInfo[C], RO));
 			if (R.bRepaired()) Faults.Warning("road_repaired", "roads[" + std::to_string(Chain[0].Road) + "]", "the road model had to repair its samples");
 			R.LanesFwd = RoadInfo[C]->LanesFwd > 1 ? RoadInfo[C]->LanesFwd : 1;

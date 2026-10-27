@@ -1166,3 +1166,47 @@ HTS_TEST(Hill_ALorryYieldingToTheStandingPlayerKeepsItsWheelsOnTheRoad)
 	HTS_CHECK_MSG(Capped.Contacts == 0, "and it never touches the truck: contacts " + std::to_string(Capped.Contacts));
 	HTS_CHECK_MSG(Capped.bLorryStood, "it stood for the truck in its lane (a wall is a wall)");
 }
+
+// ---- the stopgap for the stale paint (D76, 2026-10-28) -------------------------------------------------------------------------------------
+// The level's road cells were baked before the marking fix: on SH roads the painted centre line sits 0.55 m to the left of +s of the graph's
+// line (the true strip centre), on NH 0.10. Until the cells are re-baked the game moves the traffic's roads of class 1 onto the paint by a
+// per-class lateral offset (default 0 for every class, so nothing else moves); it comes out again with the re-baked level.
+
+HTS_TEST(Hill_AClassLateralOffsetMovesTheRoadOntoThePaint)
+{
+	const auto Build = [](int Cls, double OffsetSh)
+	{
+		RoadGraph G;
+		G.Version = 1;
+		G.Region = "paint";
+		G.Run = "t";
+		G.DriveSide = "left";
+		GraphRoad Rd = StraightRoad(Vec2(0.0, 0.0), 0.0, 300.0, 3.0);
+		SetDefaults(Rd, 1, "SH 41", Cls, 50.0);
+		SetCrossSection(Rd, 3.3, 2.0, 2.0);
+		for (double& E : Rd.El) E = 4.8; // the strip's outer edges: the 1.5 m shoulder each side
+		for (double& E : Rd.Er) E = 4.8;
+		G.Roads = { Rd };
+		AddComponentOfAllRoads(G, true);
+		NetworkOptions NO;
+		NO.ClassLateralOffset[1] = OffsetSh;
+		return std::make_unique<WorldRig>(G, WorldParams(), NO);
+	};
+	const auto Plain = Build(1, 0.0);
+	const Road& R0 = Plain->Net.RoadOf(0);
+	HTS_CHECK_MSG(std::fabs(R0.Pos(100.0, 0.0).Y) < 1e-6 && std::fabs(R0.BayLeftAt(100.0) - 1.5) < 1e-6 && std::fabs(R0.BayRightAt(100.0) - 1.5) < 1e-6,
+		"no offset: the road is the graph's line with 1.5 m of shoulder each side: y " + Show(R0.Pos(100.0, 0.0).Y) + " bays " + Show(R0.BayLeftAt(100.0)) + "/" + Show(R0.BayRightAt(100.0)));
+	const auto Moved = Build(1, -0.55);
+	const Road& R1 = Moved->Net.RoadOf(0);
+	// d positive is the right of +s (Vec2::Right of (1, 0) is (0, 1)): -0.55 moves the centre to y -0.55, the left shoulder shrinks, the right one grows
+	HTS_CHECK_MSG(std::fabs(R1.Pos(100.0, 0.0).Y + 0.55) < 1e-6, "the centre line moved 0.55 m to the left of +s: y " + Show(R1.Pos(100.0, 0.0).Y));
+	HTS_CHECK_MSG(std::fabs(R1.Pos(100.0, 0.0).X - 100.0) < 1e-6 && std::fabs(R1.Length() - 300.0) < 1e-6, "and nothing else: x " + Show(R1.Pos(100.0, 0.0).X) + " length " + Show(R1.Length()));
+	HTS_CHECK_MSG(std::fabs(R1.HalfWidth(100.0) - 3.3) < 1e-6, "the lanes keep their half width about the new centre: " + Show(R1.HalfWidth(100.0)));
+	HTS_CHECK_MSG(std::fabs(R1.BayLeftAt(100.0) - 0.95) < 1e-6 && std::fabs(R1.BayRightAt(100.0) - 2.05) < 1e-6, "the strip's outer edges stay where they are: bays " + Show(R1.BayLeftAt(100.0)) + "/" + Show(R1.BayRightAt(100.0)));
+	HTS_CHECK_MSG(std::fabs(R1.VergeLeftAtIndex(R1.Index(100.0)) - 2.0) < 1e-6, "the verge beyond the edge is untouched: " + Show(R1.VergeLeftAtIndex(R1.Index(100.0))));
+	// break tests: another class is not moved; an offset wider than the shoulder cannot make a negative lay-by
+	const auto Nh = Build(0, -0.55);
+	HTS_CHECK_MSG(std::fabs(Nh->Net.RoadOf(0).Pos(100.0, 0.0).Y) < 1e-6, "a class 0 road stays on the graph's line: y " + Show(Nh->Net.RoadOf(0).Pos(100.0, 0.0).Y));
+	const auto Far = Build(1, -3.0);
+	HTS_CHECK_MSG(Far->Net.RoadOf(0).BayLeftAt(100.0) >= 0.0, "a lay-by is never negative: " + Show(Far->Net.RoadOf(0).BayLeftAt(100.0)));
+}
