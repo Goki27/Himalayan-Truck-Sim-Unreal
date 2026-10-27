@@ -365,13 +365,13 @@ namespace
 	// ------------------------------------------------------------------------------------------------ the trucks
 	struct Truck { const char *Id, *Folder, *Spec; double Kerb, Cargo, Front, CargoX, CargoZ, CogZ0, CogZ1; };
 	const Truck TRUCKS[] = {
-		{ "heavy_kraz250", "Kraz250", "heavy_kraz250", 11.2, 12.8, 0.436, -1.764, 2.0, 1.25, 1.65 },          // the KrAZ-250: chassis 9.2 t + the flatbed about 2 t, gross 24 t with 25 % on the front axle (AutoKrAZ catalogue)
-		{ "heavy_kraz250_dump", "Kraz250Dump", "heavy_kraz250_dump", 10.85, 12.5, 0.38, -1.487, 2.2, 1.25, 1.7 },          // the KrAZ-256B1 dump truck (AutoKrAZ): kerb 10,850 kg, 12,500 kg, 4,570 kg on the front axle at the gross
-		{ "heavy_kraz250_tanker", "Kraz250Tanker", "heavy_kraz250_tanker", 12.9, 11.1, 0.36, -1.9, 2.1, 1.25, 1.65 },
-		{ "heavy_kraz250_cement", "Kraz250Cement", "heavy_kraz250_cement", 13.4, 10.6, 0.36, -1.9, 2.3, 1.3, 1.8 },
-		{ "heavy_kraz250_mixer", "Kraz250Mixer", "heavy_kraz250_mixer", 14.0, 10.0, 0.38, -1.3, 2.4, 1.4, 1.9 },
-		{ "heavy_magirus290", "Magirus290", "heavy_magirus290", 7.57, 14.5, 0.40, -1.76, 2.1, 1.2, 1.65 },         // Magirus-Deutz 290 D 26 K: 7,565 kg, 14.5 t (secondary sources); the front share is a design value
-		{ "artic_ct680", "CT680", "artic_ct680", 9.1, 0.0, 0.60, 0.0, 1.0, 1.15, 1.15 },
+		{ "heavy_yak", "Kraz250", "heavy_yak", 11.2, 12.8, 0.436, -1.764, 2.0, 1.25, 1.65 },          // the KrAZ-250: chassis 9.2 t + the flatbed about 2 t, gross 24 t with 25 % on the front axle (AutoKrAZ catalogue)
+		{ "heavy_yak_dump", "Kraz250Dump", "heavy_yak_dump", 10.85, 12.5, 0.38, -1.487, 2.2, 1.25, 1.7 },          // the KrAZ-256B1 dump truck (AutoKrAZ): kerb 10,850 kg, 12,500 kg, 4,570 kg on the front axle at the gross
+		{ "heavy_yak_tanker", "Kraz250Tanker", "heavy_yak_tanker", 12.9, 11.1, 0.36, -1.9, 2.1, 1.25, 1.65 },
+		{ "heavy_yak_cement", "Kraz250Cement", "heavy_yak_cement", 13.4, 10.6, 0.36, -1.9, 2.3, 1.3, 1.8 },
+		{ "heavy_yak_mixer", "Kraz250Mixer", "heavy_yak_mixer", 14.0, 10.0, 0.38, -1.3, 2.4, 1.4, 1.9 },
+		{ "heavy_markhor", "Magirus290", "heavy_markhor", 7.57, 14.5, 0.40, -1.76, 2.1, 1.2, 1.65 },         // Magirus-Deutz 290 D 26 K: 7,565 kg, 14.5 t (secondary sources); the front share is a design value
+		{ "artic_monal", "CT680", "artic_monal", 9.1, 0.0, 0.60, 0.0, 1.0, 1.15, 1.15 },
 	};
 
 	struct Axle { double X, HalfTrack, TyreRadius, TyreWidth; };
@@ -419,7 +419,7 @@ namespace
 			Cols[C.At("name").S] = { { Ce_.A[2].Num(), Ce_.A[0].Num(), Ce_.A[1].Num() }, { Sz.A[2].Num(), Sz.A[0].Num(), Sz.A[1].Num() } };
 		}
 		const bool bTractor = Id.rfind("artic", 0) == 0;
-		const bool bKraz = Id.find("kraz") != std::string::npos;
+		const bool bKraz = Id.rfind("heavy_yak", 0) == 0;      // the Yak family (the real truck: Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 6)
 
 		Jv Spec = Jv::Object();
 		Spec.Set("DisplayName", Jv::Text(Ce.at("displayName")));
@@ -493,7 +493,7 @@ namespace
 			Spec.Set("DrivetrainEfficiency", Jv::Real(0.85)); Spec.Set("ShiftTime", Jv::Real(0.6)); Spec.Set("UpshiftRpm", Jv::Real(1950.0)); Spec.Set("UpshiftRpmLight", Jv::Real(1500.0));
 			Spec.Set("DownshiftRpm", Jv::Real(1100.0)); Spec.Set("ClutchEngageRpm", Jv::Real(850.0)); Spec.Set("StartGear", Jv::Integer(1));
 			// India's speed governors (CMVR Rule 118, G.S.R. 290(E) 2015): 60 km/h for dumpers and tankers (the cement bulker is a tanker of powder); the flatbed and the mixer 80, over what the KrAZ reaches
-			const bool bSixty = Id == "heavy_kraz250_dump" || Id == "heavy_kraz250_tanker" || Id == "heavy_kraz250_cement";
+			const bool bSixty = Id == "heavy_yak_dump" || Id == "heavy_yak_tanker" || Id == "heavy_yak_cement";
 			Spec.Set("GovernorKmh", Jv::Real(bSixty ? 60.0 : 75.0)); Spec.Set("MaxBrakeDecelG", Jv::Real(0.52)); Spec.Set("BrakeApplyTime", Jv::Real(0.45)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.36));
 			Spec.Set("EngineBrakeLevels", Jv::Integer(1)); Spec.Set("BrakeLoadSensing", Jv::Real(0.0)); Spec.Set("EngineInertia", Jv::Real(3.8));
 			Spec.Set("AltitudeFullPowerM", Jv::Real(0.0)); Spec.Set("AltitudePowerLossPerKm", Jv::Real(0.1));
@@ -513,7 +513,7 @@ namespace
 			Spec.Set("StartGear", Jv::Integer(static_cast<long long>(Num(Us, "startGear")))); Spec.Set("GovernorKmh", Jv::Real(Num(Us, "governorKmh"))); Spec.Set("MaxBrakeDecelG", Jv::Real(Num(Us, "maxBrakeDecelG"))); Spec.Set("BrakeApplyTime", Jv::Real(Num(Us, "brakeApplyTime")));
 			Spec.Set("EngineBrakeLevels", Jv::Integer(static_cast<long long>(Num(Us, "engineBrakeLevels")))); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(Num(Us, "exhaustBrakeTorqueFraction"))); Spec.Set("ParkingBrakeG", Jv::Real(Num(Us, "parkingBrakeG")));
 		}
-		if (Id == "heavy_magirus290")
+		if (Id == "heavy_markhor")
 		{
 			// the real Magirus-Deutz 290 D 26 K (no maker data sheet found; the secondary sources that agree, Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 7): the air-cooled F10L413 V10, 14.1 L,
 			// 290 PS at 2650 rpm, 809 Nm at 1200-1600 rpm; 73 km/h; the final drive derived from it (2650 rpm in the direct top gear on the 0.578 m tyre); the gear ratios are design values.
@@ -524,12 +524,12 @@ namespace
 			Spec.Set("GovernorKmh", Jv::Real(73.0)); Spec.Set("MaxBrakeDecelG", Jv::Real(0.52)); Spec.Set("EngineBrakeLevels", Jv::Integer(1)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.36));
 			Spec.Set("AltitudeFullPowerM", Jv::Real(0.0)); Spec.Set("AltitudePowerLossPerKm", Jv::Real(0.1));
 		}
-		if (Id == "artic_ct680")
+		if (Id == "artic_monal")
 		{
 			// the Cat CT680's CT13 (Cat's product page): 475 hp at 1700 rpm, 2304 Nm at 1000 rpm
 			Spec.Set("PeakTorqueRpm", Jv::Real(1000.0)); Spec.Set("RatedRpm", Jv::Real(1700.0));
 		}
-		Spec.Set("bABS", Jv::Boolean(Id == "artic_ct680"));       // the CT680 (2011-16): ABS on every truck tractor under FMVSS 121 and on N3 under UN R13 (5.2.1.22); the KrAZ and the Magirus predate it
+		Spec.Set("bABS", Jv::Boolean(Id == "artic_monal"));       // the CT680 (2011-16): ABS on every truck tractor under FMVSS 121 and on N3 under UN R13 (5.2.1.22); the KrAZ and the Magirus predate it
 		Spec.Set("LoadSensitivity", Jv::Real(0.043));       // across the wheel (cornering): TMeasy truck set, -4.3 % of the peak per doubling of the load; along it UHtsVehicleSpec::LoadSensitivityLong 0.136
 		// the Unity-only numbers kept for the brake / air / fuel models
 		Jv Un = Jv::Object();
@@ -564,10 +564,11 @@ namespace
 		D.Set("camera_eye", Loc("Loc_CamEye")); D.Set("camera_hood", Loc("Loc_CamHood"));
 		{ Jv M = Jv::Array(); M.A = { Sz.At("length_z"), Sz.At("width_x"), Sz.At("height_y") }; D.Set("size_m", M); }
 		D.Set("tris_lod0", Rep.At("lods").At("Lv0").At("tris"));
-		D.Set("source", Rep.Get("source") ? *Rep.Get("source") : Jv::Text(""));
+		// the maker, the licence and the pack of the model stay in Docs/Research/VEHICLE_PROVENANCE.md (it does not ship): nothing under Data/ names a maker (producer, 2026-10-27)
+		D.Set("source", Jv::Text("A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped)."));
 		const std::string Exported = Rep.Get("exported") ? Rep.At("exported").S : "";
-		std::string Notes = "Unity export " + Exported + " (rig report " + T.Folder + "_report.json); LHD as modelled. Public name is fictional (never the maker).";
-		if (Id == "artic_ct680") Notes += " OPEN: the chrome badge on the grille of the FBX body is still there (the Unity game swapped in CT680_Body*_NoBadge meshes, 171/42/13 triangles cut): cut it before any public shot.";
+		std::string Notes = "Unity export " + Exported + "; LHD as modelled. Public name is fictional (never the maker).";
+		if (Id == "artic_monal") Notes += " OPEN: the maker badge on the grille of the FBX body is still there (the Unity game swapped in badge-free body meshes, 171/42/13 triangles cut): cut it before any public shot.";
 		D.Set("notes", Jv::Text(Notes));
 		D.Set("spec", Spec);
 		return D;
@@ -729,7 +730,7 @@ namespace
 		std::vector<std::string> L;
 		L.push_back("# Vehicle catalogue (generated by vehicle_data doc (Tests/VehicleCore) from Data/Vehicles/catalogue.json, 2026-10-22)\n");
 		L.push_back("Every vehicle is a `UHtsVehicleDef` data asset (`/Game/HimalayanTruckSim/Vehicles/Defs/DA_<id>`) listed in the `UHtsVehicleCatalogue` (`/Game/HimalayanTruckSim/Vehicles/VehicleCatalogue`); trucks also have a `UHtsVehicleSpec` (`/Game/HimalayanTruckSim/Vehicles/Specs/DS_<id>`). "
-			"The drive pawn builds itself from a def: put `\"vehicle\": \"<id>\"` into `Data/Generated/ue_drive_args.json` (default `heavy_kraz250`). Traffic reads the same defs (role, size, mesh, yaw, weight). Re-run `vehicle_data catalogue`, then the editor tool `CreateVehicleAssets` (UHtsLevelTools, `Docs/LEVEL_TOOLS.md`: dry run first; create-once, existing assets are kept unless Force).\n");
+			"The drive pawn builds itself from a def: put `\"vehicle\": \"<id>\"` into `Data/Generated/ue_drive_args.json` (default `heavy_yak`). Traffic reads the same defs (role, size, mesh, yaw, weight). Re-run `vehicle_data catalogue`, then the editor tool `CreateVehicleAssets` (UHtsLevelTools, `Docs/LEVEL_TOOLS.md`: dry run first; create-once, existing assets are kept unless Force).\n");
 		L.push_back("Player-visible names are fictional; the model sources are never named in anything public. Art frame: the Unity-export trucks face +Y in their mesh (art yaw -90); the prepared Indian vehicles face +X (art yaw 0) except those marked 180. "
 			"Check any new vehicle in `Maps/Showroom` (`scratch/ue_showroom_build.py`, `scratch/showroom_shots.py`).\n");
 		L.push_back("## Player trucks and the tractor (rigged: Body + Tyre_xx at the hubs + steering wheel + mirrors + gauges, 3 LODs)\n");
@@ -749,7 +750,7 @@ namespace
 				S->At("KerbTonnes").Num(), S->At("MaxCargoTonnes").Num(), S->At("Axles").A.size(), "steer + driven tandem", S->At("Horsepower").Num(), S->At("PeakTorqueNm").Num(), S->At("GearRatios").A.size(),
 				Sz.A[0].Num(), Sz.A[1].Num(), Sz.A[2].Num(), Commas(static_cast<long long>(V.At("tris_lod0").Num())).c_str(), After.c_str()));
 		}
-		L.push_back("\nOpen: the Monal (artic_ct680) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. "
+		L.push_back("\nOpen: the Monal (artic_monal) still wears the maker badge on the grille and radiator in the FBX body (the Unity game swapped in `CT680_Body*_NoBadge` meshes): cut it before any public shot. "
 			"The Unity-exported truck meshes carried up to three UV sets; they were merged into set 0 once (the cab, planks and tarp used to sample one corner of their texture: charcoal instead of cream / teal / canvas); a new Unity-export mesh needs the same fix.\n");
 		L.push_back("## Traffic vehicles (no sim spec; the rigged ones are Body + Tyre_xx at the hubs (art dir, hubs in the catalogue), the others one mesh; Nanite where over 50k triangles)\n");
 		L.push_back("| id | name | role | traffic kind / weight | size L x W x H m | tris | art yaw | issues |");

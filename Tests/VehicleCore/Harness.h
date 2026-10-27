@@ -75,7 +75,7 @@ namespace HtsVeh
 	// The Yak is the real KrAZ-250 (since 2026-10-27, the producer's "make sure everything is real life"): AutoKrAZ catalogue (the 2022-04-12 archive of autokraz.com.ua/acat/acat_ru/info/17/216/model.html):
 	// YaMZ-238M2 naturally aspirated V8, 176 kW (240 hp) at 2100 rpm, 883 Nm at 1250-1450; YaMZ-236N 5-speed 5.26 / 2.90 / 1.52 / 1.00 / 0.66, R 5.48; transfer high 1.23, low 2.28; final drive 8.21;
 	// 75 km/h. The rest, and every design value: Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 6 (the source table)
-	inline Spec MakeKrazSpec(bool bSlip = false)
+	inline Spec MakeYakSpec(bool bSlip = false)
 	{
 		Spec S;
 		AxleSpec Front; Front.X = 3.389; Front.HalfTrack = 1.0866; Front.TyreRadius = 0.5468; Front.TyreWidth = 0.329; Front.bSteered = true; Front.MaxSteerDeg = 30.7; Front.Travel = 0.22; Front.AntiRoll = 0.8;
@@ -140,12 +140,12 @@ namespace HtsVeh
 		return S;
 	}
 
-	/** The Yak 6x4 as the game builds it (FHtsVehicleSim::ToCoreSpec on the catalogue entry heavy_kraz250 with the UPROPERTY defaults): slip driveline, traction control and hill-start hold on (assists
+	/** The Yak 6x4 as the game builds it (FHtsVehicleSim::ToCoreSpec on the catalogue entry heavy_yak with the UPROPERTY defaults): slip driveline, traction control and hill-start hold on (assists
 	 *  of the game's automatic: the real KrAZ-250 had neither, a design value), the feel profile over the asset's axles, brakes sized for the gross mass (24 t: kerb 11.2 + 12.8 of cargo) with no
 	 *  load-sensing valve, the side area of the body and cab boxes. */
 	inline Spec MakeGameYakSpec()
 	{
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		S.bTractionControl = true;
 		S.bHillStartAssist = true;
 		S.BrakeRefMass = 24000.0;           // the gross mass of the catalogue
@@ -294,9 +294,9 @@ namespace HtsVeh
 	};
 
 	/** The KrAZ flatbed rig of the game, empty or with cargo (tonnes). */
-	inline void InitKraz(Rig& R, const Terrain& G, double X = 0.0, double Y = 0.0, double YawRad = 0.0, double CargoT = 0.0, double FrontShare = YakFrontShare, bool bSlip = false)
+	inline void InitYak(Rig& R, const Terrain& G, double X = 0.0, double Y = 0.0, double YawRad = 0.0, double CargoT = 0.0, double FrontShare = YakFrontShare, bool bSlip = false)
 	{
-		const Spec S = MakeKrazSpec(bSlip);
+		const Spec S = MakeYakSpec(bSlip);
 		V3 Cog = CogFromFrontShare(S, FrontShare, 1.25);
 		if (CargoT > 0.0) Cog = (Cog * YakKerbT + YakCargoAt() * CargoT) / (YakKerbT + CargoT);
 		R.Init(S, YakMassKg(CargoT), Cog, G, X, Y, YawRad);

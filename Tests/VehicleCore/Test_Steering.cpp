@@ -86,7 +86,7 @@ HTS_TEST(Steering_Self_Aligning_Torque_Of_The_Road)
 	// the lateral force of the steered tyres acts behind the middle of the patch (pneumatic trail 0.05-0.12 m for truck tyres, memory: Wong, Gillespie) and turns the wheel back: it opposes the steering, grows with
 	// the lateral acceleration, and falls away towards the limit of the tyre (the steering goes light). On a wet road (mu 0.6): there the tyres reach their limit before the laden truck reaches its rollover
 	// threshold; on dry asphalt a laden truck rolls before its tyres slide (the truck tyre keeps its cornering grip under load: TMeasy truck set), so "light at the limit" is a wet-road feel
-	const Spec S0 = MakeKrazSpec(true);
+	const Spec S0 = MakeYakSpec(true);
 	Spec S = S0;
 	ApplyFeel(S, FeelProfile());
 	Terrain G = FlatGround();
@@ -171,7 +171,7 @@ namespace
 	YakTruck TruckFor(bool bLaden)
 	{
 		YakTruck T;
-		T.S = MakeKrazSpec(true);
+		T.S = MakeYakSpec(true);
 		ApplyFeel(T.S, FeelProfile());
 		T.S.bABS = true;
 		T.Cog = YakCog(T.S);

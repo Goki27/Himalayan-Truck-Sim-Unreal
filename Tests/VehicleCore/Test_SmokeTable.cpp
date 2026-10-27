@@ -90,23 +90,23 @@ HTS_TEST(SmokeTable_Classes_Layouts_And_Pipes_Are_Valid_And_On_The_Vehicle)
 
 HTS_TEST(SmokeTable_The_Player_Trucks_Are_Class_2_With_The_Pipes_Of_The_Rig_Reports)
 {
-	for (const char* Id : { "heavy_kraz250", "heavy_kraz250_dump", "heavy_kraz250_tanker", "heavy_kraz250_cement", "heavy_kraz250_mixer", "heavy_magirus290" })
+	for (const char* Id : { "heavy_yak", "heavy_yak_dump", "heavy_yak_tanker", "heavy_yak_cement", "heavy_yak_mixer", "heavy_markhor" })
 	{
 		const VehicleSmoke S = SmokeOfVehicle(Id);
 		HTS_CHECK_MSG(S.SmokeClass == 2, std::string(Id) + ": the Yak and the Markhor are standard (BS-III, serviced)");
 		HTS_CHECK(S.Where == Layout::SideBack && S.bHasPos);
 	}
-	const VehicleSmoke Y = SmokeOfVehicle("heavy_kraz250");
+	const VehicleSmoke Y = SmokeOfVehicle("heavy_yak");
 	HTS_CHECK_NEAR(Y.X, 1.6, 1e-9); HTS_CHECK_NEAR(Y.Y, 1.1, 1e-9); HTS_CHECK_NEAR(Y.Z, 0.9, 1e-9);        // Loc_Exhaust (1.1, 0.9, 1.6) of the Unity rig: x right, y up, z forward
-	const VehicleSmoke M = SmokeOfVehicle("artic_ct680");
+	const VehicleSmoke M = SmokeOfVehicle("artic_monal");
 	HTS_CHECK(M.Where == Layout::Stack);
 	HTS_CHECK_NEAR(M.Z, 3.5, 1e-9);
-	HTS_CHECK_NEAR(SmokeOfVehicle("heavy_magirus290").X, 0.823, 1e-9);
+	HTS_CHECK_NEAR(SmokeOfVehicle("heavy_markhor").X, 0.823, 1e-9);
 }
 
 HTS_TEST(SmokeTable_Unknown_Id_And_Null_Get_The_Default_And_Directions_Are_Unit_Vectors)
 {
-	for (const char* Id : { "no_such_vehicle", "", "HEAVY_KRAZ250" })
+	for (const char* Id : { "no_such_vehicle", "", "HEAVY_YAK" })
 	{
 		const VehicleSmoke S = SmokeOfVehicle(Id);
 		HTS_CHECK(S.SmokeClass == 2 && S.Where == Layout::RearLow);

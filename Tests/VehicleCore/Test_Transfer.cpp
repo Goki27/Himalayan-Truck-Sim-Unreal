@@ -10,7 +10,7 @@ using namespace HtsVeh;
 namespace
 {
 	/** The game's Yak with the drivetrain of the KrAZ-250 (whatever the harness's defaults are). */
-	Spec Kraz250Drivetrain()
+	Spec YakDrivetrain()
 	{
 		Spec S = MakeGameYakSpec();
 		S.GearRatios = { 5.26, 2.90, 1.52, 1.00, 0.66 }; S.ReverseRatio = 5.48; S.FinalDrive = 8.21; S.TransferHigh = 1.23; S.TransferLow = 2.28;
@@ -20,7 +20,7 @@ namespace
 
 	void Init(Rig& R, const Terrain& G, double Mass)
 	{
-		const Spec S = Kraz250Drivetrain();
+		const Spec S = YakDrivetrain();
 		R.Init(S, Mass, CogFromFrontShare(S, Mass > 20000.0 ? 0.25 : 0.45, Mass > 20000.0 ? 1.6 : 1.25), G, 0.0, 0.0, 0.0);
 	}
 }

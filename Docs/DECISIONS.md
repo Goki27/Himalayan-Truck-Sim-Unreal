@@ -6,6 +6,41 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-BRAND1 Nothing real ships: fictional vehicle ids, a word list test, the real names only in Docs** (the producer: "make sure all truck names are changed"; the physics session leads, the audio and Indian-vehicles sessions did their files)
+- The player-visible names were already fictional (Yak, Markhor, Monal). Real maker names were left in shipped ids, data texts, folders and asset names.
+- **The id map:**
+
+  | Old id | New id |
+  |---|---|
+  | `heavy_kraz250` | `heavy_yak` |
+  | `heavy_kraz250_dump` | `heavy_yak_dump` |
+  | `heavy_kraz250_tanker` | `heavy_yak_tanker` |
+  | `heavy_kraz250_cement` | `heavy_yak_cement` |
+  | `heavy_kraz250_mixer` | `heavy_yak_mixer` |
+  | `heavy_magirus290` | `heavy_markhor` |
+  | `artic_ct680` | `artic_monal` |
+
+  - The `artic_` prefix carries the tractor role in the generator. The `traffic_*` ids stay; the Indian-vehicles session made their texts generic (`Docs/Research/AssetOriginals`).
+  - Engine profiles: the audio session's ids (`diesel_v8_na_a` ...), with their old-to-new table in `Docs/Research/VEHICLE_AUDIO_REFERENCE.md` section 10.
+  - Code: `MakeKraz250` became `UHtsVehicleSpec::MakeYak6x4` (object `Spec_Yak6x4`, "Yak 6x4 flatbed"); the test helpers `MakeKrazSpec` / `InitKraz` became `MakeYakSpec` / `InitYak`.
+- **Step 1 (data and code, done):**
+  - The ids are renamed in `Data/Vehicles/catalogue.json`, `Data/Jobs/trucks.json`, `Data/Story/missions.json` and `Data/Audio/engine_sounds.json`, and in the C++ that names them: the pawn's default, the economy's company truck, the smoke table, the audio default and every test.
+  - The catalogue's truck "source" and "notes" name no maker. The originals, the licence (the Monal's model: Sketchfab Standard, author geyges) and the open badge item are kept in `Docs/Research/VEHICLE_PROVENANCE.md`.
+  - The generator `vehicle_data` writes the same texts, and finds the Yak family by its new prefix.
+- **Step 2 (Content, run by the main chat's word that the editor is free):**
+  - Rename the art folders: `Vehicles/Kraz250*` to `Yak*`, `Magirus290` to `Markhor`, `CT680` to `Monal`.
+  - Rename the material `M_Kraz_Accessories` to `M_Yak_Accessories`.
+  - Update the catalogue's "folder" and paths to the new names.
+  - Run `CreateVehicleAssets` with `"Force": true`; it makes `DS_` / `DA_<new id>` and re-lists the catalogue.
+  - Delete the old `DS_` / `DA_<old id>`, with no redirectors left.
+  - Delete the pending lines of the word list.
+- **Test:**
+  - `Tests/VehicleCore/Test_Brands.cpp` scans every text file under `Data/Vehicles`, `Data/Jobs`, `Data/Story`, `Data/Ui` and `Data/Audio` against `Tests/VehicleCore/data/brand_words.txt` (about 95 maker and model words, not shipped).
+  - A word matches a whole run of letters and its camel-case parts.
+  - Ordinary words the story uses (man, hero, ford ...) are left out on purpose; Ford and Force Motors are checked by hand.
+  - "pending:" lines allow the old Content paths until step 2. A pending line that no longer matches fails the test, so the list cannot go stale.
+- **Not in scope:** code comments and test sources that cite the real trucks as sources; they do not ship. `Data/Regions` / `Data/Map` (OpenStreetMap place names, a separate question).
+
 **D-GRD1 Road grades: one grade solve over the whole network; 14 % stays the goal for NH / SH, the hero road Kathgodam -> Nainital is the only road held to a bar now (sustained at most 16 %, no bend under 12 m inside radius, no hole); links that cannot be driven are lengthened or closed, never left open** (studio head, 2026-10-27, on the road-look session's finding; register I131, research `Research/TOUGH_ROADS_GAME_SCALE.md`)
 - Finding: the map squeezes heights 1:10 against 1:19 in plan, so game grades are about 1.9 times the real ones (14 % in the game = 7.4 % real; IRC:52 hill roads: ruling 5 %, exceptional 7 %, from memory, not re-checked offline).
 - A network-wide height solve within 8 m of cut / fill brings the peaks down (hero route 31.6 -> 23.2 %; NH over 14 % 7.96 -> 7.67 km, SH 9.96 -> 8.46 km) but cannot reach 14 % where a road is too short for its climb.

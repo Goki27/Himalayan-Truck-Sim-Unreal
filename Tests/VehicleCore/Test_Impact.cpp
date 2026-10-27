@@ -22,7 +22,7 @@ namespace
 	{
 		Terrain G;
 		G.Height = [=](double X, double Y) { return (X >= X0 && X <= X0 + Len && std::fabs(Y) < 8.0) ? H : 0.0; };
-		Spec S = MakeKrazSpec(false);
+		Spec S = MakeYakSpec(false);
 		S.bImpactGuard = bGuard;
 		Rig R;
 		R.Init(S, YakMassKg(), YakCog(S), G, 0.0, 0.0, 0.0);
@@ -86,7 +86,7 @@ namespace
 		constexpr double Y0 = 4.0;
 		Terrain G;
 		G.Height = [=](double, double Y) { return (Y >= Y0 && Y <= Y0 + 0.4) ? H : 0.0; };
-		Spec S = MakeKrazSpec(false);
+		Spec S = MakeYakSpec(false);
 		S.bImpactGuard = bGuard;
 		Rig R;
 		const double Yaw = Deg2Rad(YawDeg);
@@ -186,7 +186,7 @@ HTS_TEST(Impact_Guard_Does_Not_Touch_Normal_Driving)
 		for (int G2 = 0; G2 < 2; ++G2)
 		{
 			Terrain G = SlopedGround(Slope);
-			Spec S = MakeKrazSpec(false);
+			Spec S = MakeYakSpec(false);
 			S.bImpactGuard = G2 == 1;
 			Rig R;
 			R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);
@@ -204,7 +204,7 @@ namespace
 	void Landing(double DropM, bool bSlowMargin, int& Grounded, double& OriginZ)
 	{
 		Terrain G = FlatGround();
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		ApplyFeel(S, FeelProfile());
 		if (!bSlowMargin) S.BumpMarginSlow = S.BumpMargin;
 		Rig R;
@@ -245,7 +245,7 @@ HTS_TEST(Impact_Start_Speed_Keeps_The_Speed)
 	for (const bool bWithSpeed : { false, true })
 	{
 		Terrain G = FlatGround();
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		Rig R;
 		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);
 		R.In.bParkingBrake = false;

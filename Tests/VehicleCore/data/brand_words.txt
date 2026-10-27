@@ -1,0 +1,114 @@
+# Brand words that must not appear in anything that ships (producer 2026-10-27: "make sure all truck names are changed", nothing real in what ships).
+# Read by Tests/VehicleCore/Test_Brands.cpp (and the audio session's checks): one lowercase word per line, '#' starts a comment.
+# A word matches a whole run of letters in a shipped data file: "heavy_kraz250" holds the word "kraz", "catalogue" does not hold "cat".
+# Left out on purpose (ordinary words that the story and the UI use): man, hero, cat, ford (a river crossing), transit, force, swift, ape, ural, dana, fuller; their
+# makers are caught by longer names (heromotocorp, caterpillar, ct) except Ford and Force Motors, whose names are ordinary words: check vehicle ids and the catalogue by hand for them.
+# The real names belong in Docs/ and Docs/Research/ (source tables, provenance), which do not ship.
+#
+# trucks, engines, gearboxes, brakes (makers and models)
+kraz
+yamz
+maz
+kamaz
+zil
+gaz
+tatra
+praga
+magirus
+deutz
+iveco
+caterpillar
+ct
+cummins
+jacobs
+jake
+navistar
+maxxforce
+paccar
+kenworth
+peterbilt
+freightliner
+mack
+volvo
+scania
+daf
+renault
+mercedes
+benz
+bharatbenz
+daimler
+tata
+leyland
+ashok
+eicher
+mahindra
+bolero
+sml
+isuzu
+hino
+nissan
+mitsubishi
+fuso
+zf
+eaton
+allison
+voith
+telma
+bosch
+wabco
+knorr
+meritor
+hendrickson
+# cars, vans, bikes, rickshaws (makers and models)
+maruti
+suzuki
+alto
+eeco
+dzire
+ertiga
+toyota
+innova
+honda
+activa
+bajaj
+pulsar
+tvs
+splendor
+heromotocorp
+kia
+hyundai
+seltos
+sonet
+sportage
+carens
+carnival
+chevrolet
+gmc
+savana
+crafter
+volkswagen
+yamaha
+enfield
+piaggio
+hayabusa
+starbus
+janbus
+# road machines, tyres
+hamm
+dynapac
+wirtgen
+jcb
+michelin
+bridgestone
+mrf
+apollo
+ceat
+#
+# pending: exact texts allowed until a dated step; the test fails when a pending text no longer occurs (delete its line then)
+# The truck art folders under Content/ keep their old names until the editor renames them (Docs/DECISIONS.md D-BRAND1, step 2; the catalogue's paths follow then)
+pending: /Vehicles/Kraz250
+pending: "folder": "Kraz250
+pending: /Vehicles/Magirus290/
+pending: "folder": "Magirus290"
+pending: /Vehicles/CT680/
+pending: "folder": "CT680"

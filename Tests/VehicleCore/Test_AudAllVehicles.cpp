@@ -142,9 +142,9 @@ HTS_TEST(AudAll_Every_Catalogue_Vehicle_Has_A_Fitting_Profile)
 	}
 	for (const std::string& Id : S.VehicleIds) HTS_CHECK_MSG(Cat.count(Id) == 1, Id + " is not in the catalogue (stale entry)");
 	// the character the brief asked for
-	HTS_CHECK_EQ(Prof("heavy_magirus290").Cylinders, 10);
-	HTS_CHECK(Prof("heavy_magirus290").FanBlades > 0.0 && !Prof("heavy_magirus290").bTurbo);
-	HTS_CHECK(Prof("artic_ct680").bCompressionBrake && Prof("artic_ct680").bTurbo);
+	HTS_CHECK_EQ(Prof("heavy_markhor").Cylinders, 10);
+	HTS_CHECK(Prof("heavy_markhor").FanBlades > 0.0 && !Prof("heavy_markhor").bTurbo);
+	HTS_CHECK(Prof("artic_monal").bCompressionBrake && Prof("artic_monal").bTurbo);
 	HTS_CHECK(Prof("traffic_car_hatch_a").Cylinders == 3 && Prof("traffic_car_hatch_a").GovernorRpm >= 5500.0 && Prof("traffic_car_hatch_a").Clatter < 0.2);
 	HTS_CHECK(Prof("traffic_truck_tempo_a").Cylinders == 2);
 }
@@ -347,7 +347,7 @@ HTS_TEST(AudAll_Indicator_Ticks_90_Times_A_Minute_In_The_Cab)
 
 HTS_TEST(AudAll_The_Air_Cooled_V10_Howls_With_Its_Fan)
 {
-	const EngineProfile& P = Prof("heavy_magirus290");
+	const EngineProfile& P = Prof("heavy_markhor");
 	HTS_REQUIRE(P.FanBlades > 0.0 && P.FanRatio > 0.0);
 	const float Rpm = 1800.f;
 	const double FanHz = P.FanBlades * P.FanRatio * Rpm / 60.0;
@@ -471,7 +471,7 @@ HTS_TEST(AudAll_Highlights_Of_The_Other_Player_Trucks)
 {
 	// the Markhor (air-cooled V10, fan howl) and the Monal (13 L six, compression brake) through the heavy drive; with loops_dir and audio_out, the listening files
 	struct Truck { const char* Id; const char* File; };
-	const Truck Trucks[] = { { "heavy_magirus290", "highlight_markhor_v10" }, { "artic_ct680", "highlight_monal_ct680" } };
+	const Truck Trucks[] = { { "heavy_markhor", "highlight_markhor_v10" }, { "artic_monal", "highlight_monal_ct680" } };
 	const auto Dir = HtsTest::G.Settings.find("loops_dir");
 	const auto Out = HtsTest::G.Settings.find("audio_out");
 	for (const Truck& Tk : Trucks)
@@ -536,16 +536,16 @@ HTS_TEST(AudAll_Player_Trucks_Take_Their_Rpm_From_The_Catalogue)
 	}
 	HTS_CHECK(Drivable >= 7);
 	// the new speeds of the physics session (2026-10-27): the Markhor's V10 to 2800, the Monal's six to 2100
-	HTS_CHECK(ProfSpec("heavy_magirus290").GovernorRpm > 2600.0);
-	HTS_CHECK(ProfSpec("artic_ct680").GovernorRpm < 2300.0);
+	HTS_CHECK(ProfSpec("heavy_markhor").GovernorRpm > 2600.0);
+	HTS_CHECK(ProfSpec("artic_monal").GovernorRpm < 2300.0);
 	// hostile catalogue text and specs: an error, or the profile's own numbers kept
 	VehicleSpecNumbers S;
-	HTS_CHECK(!ReadCatalogueSpec("{", "heavy_kraz250", S, Error));
+	HTS_CHECK(!ReadCatalogueSpec("{", "heavy_yak", S, Error));
 	HTS_CHECK(!ReadCatalogueSpec(Cat, "no_such_vehicle", S, Error));
 	HTS_CHECK(!ReadCatalogueSpec(R"({"vehicles": [{"id": "x", "spec": null}]})", "x", S, Error));
 	VehicleSpecNumbers Junk;
 	Junk.IdleRpm = std::nan(""); Junk.RedlineRpm = -5.0; Junk.TurboLagS = INFINITY; Junk.GearRatios = { std::nan(""), -1.0 };
-	const EngineProfile Base = Prof("heavy_kraz250");
+	const EngineProfile Base = Prof("heavy_yak");
 	const EngineProfile J2 = Sanitise(ApplySpec(Base, Junk));
 	HTS_CHECK(std::isfinite(J2.IdleRpm) && J2.GovernorRpm > J2.IdleRpm && J2.TopGear >= 1 && std::isfinite(J2.TurboSpoolS));
 }

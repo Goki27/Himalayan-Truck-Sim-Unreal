@@ -22,7 +22,7 @@ namespace
 	/** The Yak (empty or laden) with the unsprung mass on, set up on a terrain at a speed. */
 	void SetUp(Rig& R, const Terrain& G, double Kmh, bool bLaden, double DropHeight = 0.12, double UnsprungKg = 320.0)
 	{
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
 		V3 Cog = YakCog(S);

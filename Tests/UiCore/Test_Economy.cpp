@@ -50,7 +50,7 @@ namespace
 		C.Place = P->Id;
 		C.PresetId = PresetId;
 		C.Money = Ledger(Pre->StartMoney, D.Eco().MaxDebt);
-		C.Trucks = { "heavy_kraz250" };
+		C.Trucks = { "heavy_yak" };
 		C.Seed = 7;
 		C.DriverName = "Test";
 		return C;
@@ -62,14 +62,14 @@ namespace
 		JobRequest Req;
 		Req.Origin = C.Place; Req.Day = C.Day; Req.Seed = C.Seed; Req.Licence = LicenceFor(D.Eco(), C.Reputation); Req.TruckIds = C.Trucks; Req.PresetId = C.PresetId; Req.Count = 10;
 		for (const Job& J : GenerateJobs(D, Req))
-			if (CheckJob(D, J, D.FindTruck("heavy_kraz250"), Req.Licence).empty()) { Out = J; return true; }
+			if (CheckJob(D, J, D.FindTruck("heavy_yak"), Req.Licence).empty()) { Out = J; return true; }
 		return false;
 	}
 
 	/** Drives the whole route in positions of 20 game metres at 14 m/s and burns the fuel the way the economy does from what the trip meter reports; returns the litres burnt. */
 	double EconDrive(const JobData& D, CareerState& C, FuelTank& Tank, const Job& J)
 	{
-		const TruckDef* T = D.FindTruck("heavy_kraz250");
+		const TruckDef* T = D.FindTruck("heavy_yak");
 		const double GameMetres = J.Km * 1000.0 / D.Eco().ClockScale;
 		const double GameClimb = J.ClimbUpM / 10.0;
 		const int Steps = static_cast<int>(std::ceil(GameMetres / 20.0));
@@ -98,11 +98,11 @@ HTS_TEST(Economy_AWholeJobFromTheBoardToTheDeliveryAndTheSave)
 	Job J;
 	HTS_REQUIRE(EconPick(D, C, J));
 	HTS_CHECK_EQ(J.From, C.Place);
-	HTS_REQUIRE(C.Accept(J, "heavy_kraz250"));
-	HTS_CHECK(!C.Accept(J, "heavy_kraz250"));                              // one job at a time
+	HTS_REQUIRE(C.Accept(J, "heavy_yak"));
+	HTS_CHECK(!C.Accept(J, "heavy_yak"));                              // one job at a time
 	C.Active.Status = JobStatus::Driving;
 
-	FuelTank Tank(D.FindTruck("heavy_kraz250")->TankL, D.FindTruck("heavy_kraz250")->TankL);
+	FuelTank Tank(D.FindTruck("heavy_yak")->TankL, D.FindTruck("heavy_yak")->TankL);
 	const double Burnt = EconDrive(D, C, Tank, J);
 	HTS_CHECK_MSG(std::fabs(Burnt - J.FuelEstimateL) <= 0.05 * J.FuelEstimateL + 0.5, "the fuel burnt along the route (" + std::to_string(Burnt) + " L) matches the estimate on the board (" + std::to_string(J.FuelEstimateL) + " L)");
 	HTS_CHECK_MSG(C.Active.ElapsedMin < J.DeadlineMin, "driving at 50 km/h of game time gets there before the deadline: " + std::to_string(C.Active.ElapsedMin) + " of " + std::to_string(J.DeadlineMin));
@@ -139,7 +139,7 @@ HTS_TEST(Economy_ABreakInTheMiddleOfTheRoadComesBackAsTheSameJob)
 	CareerState C = EconNewCareer(D, "haldwani", "normal");
 	Job J;
 	HTS_REQUIRE(EconPick(D, C, J));
-	HTS_REQUIRE(C.Accept(J, "heavy_kraz250"));
+	HTS_REQUIRE(C.Accept(J, "heavy_yak"));
 	C.Active.Status = JobStatus::Driving;
 	C.Active.ElapsedMin = 33.5;
 	C.Active.FuelUsedL = 12.25;
@@ -156,7 +156,7 @@ HTS_TEST(Economy_ABreakInTheMiddleOfTheRoadComesBackAsTheSameJob)
 	HTS_CHECK_EQ(Back.Active.Fines.size(), size_t(1));
 	HTS_CHECK_NEAR(Back.TankLitres, 140.5, 1e-9);
 	HTS_CHECK_EQ(Back.Active.Spec.Id, J.Id);
-	HTS_CHECK(!Back.Accept(J, "heavy_kraz250"));                                  // and it is still the running job: no second one
+	HTS_CHECK(!Back.Accept(J, "heavy_yak"));                                  // and it is still the running job: no second one
 }
 
 HTS_TEST(Economy_TheTankRunsDryAndTheBalanceNeverGoesBelowTheLimit)
@@ -195,7 +195,7 @@ HTS_TEST(Economy_GivingUpOnTheRoadCostsTheFeeAndALicenceNeverComesCheap)
 	CareerState C = EconNewCareer(D, "almora", "normal");
 	Job J;
 	HTS_REQUIRE(EconPick(D, C, J));
-	HTS_REQUIRE(C.Accept(J, "heavy_kraz250"));
+	HTS_REQUIRE(C.Accept(J, "heavy_yak"));
 	C.Active.Status = JobStatus::Driving;
 	const double Before = C.Money.Balance();
 	const Settlement S = C.Abandon(D);

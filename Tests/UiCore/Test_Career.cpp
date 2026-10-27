@@ -31,7 +31,7 @@ namespace
 	{
 		Job J;
 		J.Id = "j1-haldwani_mandi-0"; J.CargoId = "vegetables"; J.From = "haldwani_mandi"; J.To = "nainital_market"; J.Km = 38.0; J.ClimbUpM = 1660.0; J.WeightT = 8.0;
-		J.Kind = JobKind::Own; J.Price = 6000.0; J.Pay = 6000.0; J.DeadlineMin = 150.0; J.TruckId = "heavy_kraz250"; J.Licence = 1;
+		J.Kind = JobKind::Own; J.Price = 6000.0; J.Pay = 6000.0; J.DeadlineMin = 150.0; J.TruckId = "heavy_yak"; J.Licence = 1;
 		return J;
 	}
 }
@@ -97,9 +97,9 @@ HTS_TEST(Career_AcceptDeliverAndTheStatsFollow)
 	C.Seed = 9; C.Place = "haldwani_mandi"; C.PresetId = "normal";
 	C.Money = Ledger(25000.0, D.Eco().MaxDebt);
 	const Job J = SampleJob();
-	HTS_CHECK(C.Accept(J, "heavy_kraz250"));
+	HTS_CHECK(C.Accept(J, "heavy_yak"));
 	HTS_CHECK(C.Active.Status == JobStatus::Accepted);
-	HTS_CHECK(!C.Accept(J, "heavy_kraz250"));                              // one job at a time
+	HTS_CHECK(!C.Accept(J, "heavy_yak"));                              // one job at a time
 	C.Active.Status = JobStatus::Driving;
 	C.Active.ElapsedMin = 130.0;                                              // 130 of 150 minutes: in time, but not early (that needs a quarter of the time left)
 	C.Active.FuelUsedL = 40.0;
@@ -123,7 +123,7 @@ HTS_TEST(Career_FinesLateAndDamageChangeThePayAndTheReputation)
 	CareerState C;
 	C.Place = "haldwani_mandi";
 	C.Money = Ledger(10000.0, 50000.0);
-	HTS_REQUIRE(C.Accept(SampleJob(), "heavy_kraz250"));
+	HTS_REQUIRE(C.Accept(SampleJob(), "heavy_yak"));
 	C.Active.Status = JobStatus::Driving;
 	C.Active.ElapsedMin = 180.0;                                              // 30 minutes late: three steps
 	C.Active.Damage = 0.2;
@@ -143,7 +143,7 @@ HTS_TEST(Career_AbandonCostsTheFeeAndReputation)
 	CareerState C;
 	C.Place = "haldwani_mandi"; C.Reputation = 5.0;
 	C.Money = Ledger(10000.0, 50000.0);
-	HTS_REQUIRE(C.Accept(SampleJob(), "heavy_kraz250"));
+	HTS_REQUIRE(C.Accept(SampleJob(), "heavy_yak"));
 	const Settlement S = C.Abandon(D);
 	HTS_CHECK(S.Fee > 0.0); HTS_CHECK_NEAR(S.Income, 0.0, 1e-9);
 	HTS_CHECK_NEAR(C.Money.Balance(), 10000.0 - S.Fee, 1e-6);
@@ -153,7 +153,7 @@ HTS_TEST(Career_AbandonCostsTheFeeAndReputation)
 	HTS_CHECK_NEAR(C.Abandon(D).Fee, 0.0, 1e-9);                            // nothing to abandon
 	CareerState Elsewhere;
 	Elsewhere.Place = "kathgodam_yard";
-	HTS_CHECK(!Elsewhere.Accept(SampleJob(), "heavy_kraz250"));             // the job starts at another place
+	HTS_CHECK(!Elsewhere.Accept(SampleJob(), "heavy_yak"));             // the job starts at another place
 }
 
 HTS_TEST(Career_LicenceFollowsReputation)
@@ -173,11 +173,11 @@ HTS_TEST(Career_SavesLoadsAndRefusesDamagedText)
 	CareerState C;
 	C.TankLitres = 187.5;
 	C.Day = 12; C.Seed = 777; C.DriverName = "रमेश बिष्ट"; C.Company = "company.kumaon"; C.PresetId = "hard"; C.Place = "almora_depot"; C.Deliveries = 7; C.KmDriven = 412.5; C.Reputation = 88.0;
-	C.Trucks = { "heavy_kraz250", "heavy_kraz250_dump" };
+	C.Trucks = { "heavy_yak", "heavy_yak_dump" };
 	C.Money = Ledger(31000.0, 50000.0);
 	C.Money.Earn(500.0, TxKind::JobPay, "x", 11);
 	C.Place = "haldwani_mandi";
-	HTS_REQUIRE(C.Accept(SampleJob(), "heavy_kraz250"));
+	HTS_REQUIRE(C.Accept(SampleJob(), "heavy_yak"));
 	C.Active.Status = JobStatus::Driving; C.Active.ElapsedMin = 33.5; C.Active.Damage = 0.05; C.Active.FuelUsedL = 12.0; C.Active.Fines = { 500.0, 700.0 };
 	CareerState Back;
 	std::string Err;
@@ -201,23 +201,23 @@ HTS_TEST(Career_BuyingATruckChecksLicenceAndMoney)
 {
 	const JobData D = Data();
 	CareerState C;
-	C.Trucks = { "heavy_kraz250" };
+	C.Trucks = { "heavy_yak" };
 	C.Money = Ledger(2000000.0, 50000.0);
 	C.Reputation = 0.0;                                                     // licence 1
-	HTS_CHECK(C.Buy(D, "heavy_kraz250_dump") == BuyResult::Ok);
-	HTS_CHECK_NEAR(C.Money.Balance(), 2000000.0 - D.FindTruck("heavy_kraz250_dump")->Price, 1e-6);
+	HTS_CHECK(C.Buy(D, "heavy_yak_dump") == BuyResult::Ok);
+	HTS_CHECK_NEAR(C.Money.Balance(), 2000000.0 - D.FindTruck("heavy_yak_dump")->Price, 1e-6);
 	HTS_CHECK_EQ(C.Trucks.size(), size_t(2));
-	HTS_CHECK_NEAR(C.Money.Total(0, 99, TxKind::Purchase), -D.FindTruck("heavy_kraz250_dump")->Price, 1e-6);
-	HTS_CHECK(C.Buy(D, "heavy_kraz250_dump") == BuyResult::AlreadyOwned);
-	HTS_CHECK(C.Buy(D, "heavy_kraz250") == BuyResult::AlreadyOwned);
+	HTS_CHECK_NEAR(C.Money.Total(0, 99, TxKind::Purchase), -D.FindTruck("heavy_yak_dump")->Price, 1e-6);
+	HTS_CHECK(C.Buy(D, "heavy_yak_dump") == BuyResult::AlreadyOwned);
+	HTS_CHECK(C.Buy(D, "heavy_yak") == BuyResult::AlreadyOwned);
 	HTS_CHECK(C.Buy(D, "no_such_truck") == BuyResult::Unknown);
-	HTS_CHECK(C.Buy(D, "heavy_kraz250_cement") == BuyResult::LicenceTooLow);   // needs licence 2
+	HTS_CHECK(C.Buy(D, "heavy_yak_cement") == BuyResult::LicenceTooLow);   // needs licence 2
 	C.Reputation = D.Eco().Licence2Rep;
 	C.Money = Ledger(100000.0, 50000.0);
-	HTS_CHECK(C.Buy(D, "heavy_kraz250_cement") == BuyResult::NotEnoughMoney);
+	HTS_CHECK(C.Buy(D, "heavy_yak_cement") == BuyResult::NotEnoughMoney);
 	HTS_CHECK_NEAR(C.Money.Balance(), 100000.0, 1e-9); HTS_CHECK_EQ(C.Trucks.size(), size_t(2));   // refused: nothing changed
-	C.Money = Ledger(D.FindTruck("heavy_kraz250_cement")->Price + 50000.0, 50000.0);           // a loan up to the debt limit still does not buy a truck on credit beyond it
-	HTS_CHECK(C.Buy(D, "heavy_kraz250_cement") == BuyResult::Ok);
+	C.Money = Ledger(D.FindTruck("heavy_yak_cement")->Price + 50000.0, 50000.0);           // a loan up to the debt limit still does not buy a truck on credit beyond it
+	HTS_CHECK(C.Buy(D, "heavy_yak_cement") == BuyResult::Ok);
 	HTS_CHECK(C.Money.Balance() >= 0.0);                                    // buying never puts the account below zero
-	HTS_CHECK(C.OwnsTruck("heavy_kraz250_cement"));
+	HTS_CHECK(C.OwnsTruck("heavy_yak_cement"));
 }

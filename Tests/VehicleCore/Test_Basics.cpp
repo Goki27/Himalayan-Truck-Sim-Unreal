@@ -36,7 +36,7 @@ HTS_TEST(Core_StaticLoads_FrontShare)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare);
+	InitYak(R, G, 0, 0, 0, 0.0, YakFrontShare);
 	Settle(R, 4.0);
 	double Front = 0.0, Total = 0.0;
 	for (int I = 0; I < R.Veh->NumWheels(); ++I) { const double L = R.Veh->Output().Wheels[I].Load; Total += L; if (I < 2) Front += L; }
@@ -48,7 +48,7 @@ HTS_TEST(Core_Settle_Flat)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G);
+	InitYak(R, G);
 	Settle(R, 4.0);
 	// standing on its springs: every wheel grounded, level, near-zero motion, no shimmer
 	HTS_CHECK_EQ(R.Veh->Output().GroundedWheels, 6);
@@ -66,7 +66,7 @@ HTS_TEST(Core_Accel_Flat_Unladen)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G);
+	InitYak(R, G);
 	Settle(R, 2.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -89,7 +89,7 @@ HTS_TEST(Core_Brake_From_9ms)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G);
+	InitYak(R, G);
 	Settle(R, 2.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -106,7 +106,7 @@ HTS_TEST(Core_Hold_Parked_30pct)
 {
 	Terrain G = SlopedGround(0.30);
 	Rig R;
-	InitKraz(R, G);
+	InitYak(R, G);
 	Settle(R, 3.0);
 	const V3 P0 = R.B.Origin;
 	R.Run(20.0);
@@ -119,7 +119,7 @@ HTS_TEST(Core_StandingStart_30pct_Unladen)
 {
 	Terrain G = SlopedGround(0.30);
 	Rig R;
-	InitKraz(R, G);
+	InitYak(R, G);
 	Settle(R, 3.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -133,7 +133,7 @@ HTS_TEST(Core_StandingStart_30pct_Laden)
 {
 	Terrain G = SlopedGround(0.30);
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, YakCargoT);
+	InitYak(R, G, 0, 0, 0, YakCargoT);
 	Settle(R, 3.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -146,7 +146,7 @@ HTS_TEST(Core_SteadyTurn_FullLock_Radius)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G);
+	InitYak(R, G);
 	Settle(R, 2.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 0.5;

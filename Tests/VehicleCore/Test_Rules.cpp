@@ -12,7 +12,7 @@ namespace
 	/** A KrAZ rig with the slip driveline and a spec tweak. */
 	void InitWith(Rig& R, const Terrain& G, const std::function<void(Spec&)>& Tweak, double X = 0.0, double Y = 0.0, double Yaw = 0.0, double CargoT = 0.0)
 	{
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		if (Tweak) Tweak(S);
 		V3 Cog = YakCog(S);
 		double Mass = YakMassKg();

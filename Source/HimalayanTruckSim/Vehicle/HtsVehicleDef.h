@@ -66,7 +66,7 @@ class HIMALAYANTRUCKSIM_API UHtsVehicleDef : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "General", meta = (ToolTip = "Stable id (saves, jobs, traffic tables), e.g. heavy_kraz250. Never shown to the player."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "General", meta = (ToolTip = "Stable id (saves, jobs, traffic tables), e.g. heavy_yak. Never shown to the player."))
 	FName VehicleId;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "General", meta = (ToolTip = "Player-visible name: fictional, never a real maker or model."))

@@ -39,7 +39,7 @@ namespace
 
 	void NewRig(Rig& R, const Terrain& G, double CargoT = 0.0)
 	{
-		InitKraz(R, G, 0.0, 0.0, 0.0, CargoT, YakFrontShare, true);
+		InitYak(R, G, 0.0, 0.0, 0.0, CargoT, YakFrontShare, true);
 		R.In.bParkingBrake = false;
 	}
 
@@ -229,7 +229,7 @@ HTS_TEST(Robust_Stuck_In_A_Ditch)
 	Terrain G;
 	G.Height = [](double, double Y) { const double D = std::min(Y - 1.2, 3.2 - Y); return D > 0.0 ? -std::min(0.8, D) : 0.0; };
 	Rig R;
-	InitKraz(R, G, 0.0, 0.0, 0.0, 0.0, YakFrontShare, true);
+	InitYak(R, G, 0.0, 0.0, 0.0, 0.0, YakFrontShare, true);
 	R.In.bParkingBrake = false;
 	R.In.bDiffLock = true; R.In.bInterAxleLock = true;
 	R.In.Throttle = 0.5;
@@ -288,7 +288,7 @@ HTS_TEST(Robust_Hundreds_Of_Resets)
 	Terrain G;
 	G.Height = [](double X, double Y) { return 0.8 * std::sin(0.05 * X) * std::cos(0.04 * Y); };
 	Rig R;
-	InitKraz(R, G, 0.0, 0.0, 0.0, 0.0, YakFrontShare, true);
+	InitYak(R, G, 0.0, 0.0, 0.0, 0.0, YakFrontShare, true);
 	unsigned Seed = 777;
 	auto Rnd = [&Seed]() { Seed = Seed * 1664525u + 1013904223u; return static_cast<double>(Seed >> 8) / static_cast<double>(1u << 24); };
 	for (int K = 0; K < 500; ++K)

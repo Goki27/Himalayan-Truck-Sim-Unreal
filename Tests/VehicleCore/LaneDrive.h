@@ -274,7 +274,7 @@ namespace HtsVeh
 		std::vector<V2> Pts(N);
 		std::vector<double> Lim(N);
 		for (size_t I = 0; I < N; ++I) { Pts[I] = V2{ Ln.X[I], Ln.Y[I] }; Lim[I] = std::min<double>(O.RouteSpeed, Ln.SpeedKmh / 3.6 * 1.0 + 2.0); }
-		Spec Sp = MakeKrazSpec(O.bSlip);
+		Spec Sp = MakeYakSpec(O.bSlip);
 		Sp.bTractionControl = O.bTractionControl;
 		Sp.BrakeHeatScale = O.HeatScale;
 		if (O.bFeel) ApplyFeel(Sp, FeelProfile());

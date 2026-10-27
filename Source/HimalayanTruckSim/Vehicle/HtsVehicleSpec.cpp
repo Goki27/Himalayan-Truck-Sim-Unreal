@@ -48,10 +48,10 @@ UHtsVehicleSpec* UHtsVehicleSpec::MakeMonal6x4(UObject* Outer)
 	return S;
 }
 
-UHtsVehicleSpec* UHtsVehicleSpec::MakeKraz250(UObject* Outer)
+UHtsVehicleSpec* UHtsVehicleSpec::MakeYak6x4(UObject* Outer)
 {
-	UHtsVehicleSpec* S = NewObject<UHtsVehicleSpec>(Outer, TEXT("Spec_Kraz250"));
-	S->DisplayName = FText::FromString(TEXT("KrAZ-250 flatbed 6x4"));
+	UHtsVehicleSpec* S = NewObject<UHtsVehicleSpec>(Outer, TEXT("Spec_Yak6x4"));
+	S->DisplayName = FText::FromString(TEXT("Yak 6x4 flatbed"));
 	S->bHasEngine = true;
 	// the real KrAZ-250 (AutoKrAZ catalogue, the 2022-04-12 archive of autokraz.com.ua/acat/acat_ru/info/17/216/model.html; Docs/Research/TRUCK_PHYSICS_REFERENCE.md section 6): chassis 9.2 t
 	// (4.58 t front), gross 24.0 t (6.0 t front, 18.0 t on the bogie); the flatbed body about 2 t over the tandem (a design value)

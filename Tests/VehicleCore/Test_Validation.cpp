@@ -252,7 +252,7 @@ HTS_TEST(Validation_Acceleration_And_Laden_Start)
 
 // ---- the KrAZ-250's own figures (AutoKrAZ catalogue, the 2022-04-12 archive of autokraz.com.ua/acat/acat_ru/info/17/216/model.html, read 2026-10-27): the Yak is that truck. The conditions of the
 // catalogue's tests are not printed; Soviet control tests were run at the gross mass (24 t), which is what these drives use
-HTS_TEST(Validation_Kraz250_Catalogue_Figures)
+HTS_TEST(Validation_Yak_Maker_Catalogue_Figures)
 {
 	// coast-down from 50 km/h, 700 m: neutral, level road
 	{

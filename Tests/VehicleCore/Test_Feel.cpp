@@ -9,7 +9,7 @@ namespace
 {
 	Spec MakeSpec(bool bFeel, bool bSlip = false)
 	{
-		Spec S = MakeKrazSpec(bSlip);
+		Spec S = MakeYakSpec(bSlip);
 		if (bFeel) ApplyFeel(S, FeelProfile());
 		return S;
 	}
@@ -128,11 +128,11 @@ HTS_TEST(Feel_Body_Settles_In_One_Bounce)
 
 HTS_TEST(Feel_Profile_Is_Applied_Over_The_Axles)
 {
-	Spec S = MakeKrazSpec(true);
+	Spec S = MakeYakSpec(true);
 	ApplyFeel(S, FeelProfile());
 	for (const AxleSpec& A : S.Axles) { HTS_CHECK_NEAR(A.Travel, 0.28, 1e-9); HTS_CHECK_NEAR(A.DampingBump, 0.45, 1e-9); HTS_CHECK_NEAR(A.DampingRebound, 0.6, 1e-9); }
 	HTS_CHECK_NEAR(S.ShiftTime, 0.9, 1e-9);
-	Spec Same = MakeKrazSpec(true);
+	Spec Same = MakeYakSpec(true);
 	FeelProfile Off; Off.Travel = Off.DampingBump = Off.DampingRebound = Off.AntiRollScale = Off.ShiftTime = 0.0;
 	ApplyFeel(Same, Off);
 	HTS_CHECK_NEAR(Same.Axles[0].Travel, 0.22, 1e-9);

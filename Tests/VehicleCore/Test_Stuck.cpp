@@ -9,7 +9,7 @@ namespace
 {
 	Spec GameYak()
 	{
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		S.bTractionControl = true;
 		S.bHillStartAssist = true;
 		ApplyFeel(S, FeelProfile());

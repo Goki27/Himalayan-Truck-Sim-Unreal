@@ -1,7 +1,7 @@
 {
  "vehicles": [
   {
-   "id": "heavy_kraz250",
+   "id": "heavy_yak",
    "folder": "Kraz250",
    "name": "Yak 6x4 Flatbed",
    "role": "PlayerTruck",
@@ -92,8 +92,8 @@
     3.261
    ],
    "tris_lod0": 126191,
-   "source": "KrAZ-250 flatbed with tarp (purchased pack, D:/assetseuro/truck/kraz-250)",
-   "notes": "Unity export 2026-10-17 12:51 (rig report Kraz250_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:51; LHD as modelled. Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Flatbed",
     "bHasEngine": true,
@@ -227,7 +227,7 @@
    }
   },
   {
-   "id": "heavy_kraz250_dump",
+   "id": "heavy_yak_dump",
    "folder": "Kraz250Dump",
    "name": "Yak 6x4 Tipper",
    "role": "PlayerTruck",
@@ -318,8 +318,8 @@
     2.962
    ],
    "tris_lod0": 120307,
-   "source": "KrAZ-250 dump truck (purchased pack, D:/assetseuro/truck/kraz-250-dump-truck)",
-   "notes": "Unity export 2026-10-17 12:57 (rig report Kraz250Dump_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:57; LHD as modelled. Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Tipper",
     "bHasEngine": true,
@@ -453,7 +453,7 @@
    }
   },
   {
-   "id": "heavy_kraz250_tanker",
+   "id": "heavy_yak_tanker",
    "folder": "Kraz250Tanker",
    "name": "Yak 6x4 Water Tanker",
    "role": "PlayerTruck",
@@ -544,8 +544,8 @@
     2.772
    ],
    "tris_lod0": 120017,
-   "source": "KrAZ-250 water tanker (purchased pack, D:/assetseuro/truck/kraz-250-water-tanker)",
-   "notes": "Unity export 2026-10-17 12:58 (rig report Kraz250Tanker_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:58; LHD as modelled. Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Water Tanker",
     "bHasEngine": true,
@@ -679,7 +679,7 @@
    }
   },
   {
-   "id": "heavy_kraz250_cement",
+   "id": "heavy_yak_cement",
    "folder": "Kraz250Cement",
    "name": "Yak 6x4 Cement Bulker",
    "role": "PlayerTruck",
@@ -770,8 +770,8 @@
     3.407
    ],
    "tris_lod0": 124483,
-   "source": "KrAZ-250 cement bulker (purchased pack, D:/assetseuro/truck/kraz-250-cement-carrier)",
-   "notes": "Unity export 2026-10-17 12:58 (rig report Kraz250Cement_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:58; LHD as modelled. Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Cement Bulker",
     "bHasEngine": true,
@@ -905,7 +905,7 @@
    }
   },
   {
-   "id": "heavy_kraz250_mixer",
+   "id": "heavy_yak_mixer",
    "folder": "Kraz250Mixer",
    "name": "Yak 6x4 Mixer",
    "role": "PlayerTruck",
@@ -996,8 +996,8 @@
     3.473
    ],
    "tris_lod0": 132077,
-   "source": "KrAZ-250 concrete mixer (purchased pack, D:/assetseuro/truck/kraz-250-mixer)",
-   "notes": "Unity export 2026-10-17 12:57 (rig report Kraz250Mixer_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:57; LHD as modelled. Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Mixer",
     "bHasEngine": true,
@@ -1131,7 +1131,7 @@
    }
   },
   {
-   "id": "heavy_magirus290",
+   "id": "heavy_markhor",
    "folder": "Magirus290",
    "name": "Markhor V10 Tipper",
    "role": "PlayerTruck",
@@ -1221,8 +1221,8 @@
     3.048
    ],
    "tris_lod0": 263626,
-   "source": "Magirus-Deutz 290 D 26 tipper (purchased pack, D:/assetseuro/truck/magirus-290-dump-truck)",
-   "notes": "Unity export 2026-10-17 12:56 (rig report Magirus290_report.json); LHD as modelled. Public name is fictional (never the maker).",
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:56; LHD as modelled. Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Markhor V10 Tipper",
     "bHasEngine": true,
@@ -1361,7 +1361,7 @@
    }
   },
   {
-   "id": "artic_ct680",
+   "id": "artic_monal",
    "folder": "CT680",
    "name": "Monal 6x4 Day Cab",
    "role": "Tractor",
@@ -1458,8 +1458,8 @@
     3.942
    ],
    "tris_lod0": 133404,
-   "source": "Caterpillar CT680 6x4 tractor (Sketchfab, geyges, Sketchfab Standard licence) (purchased pack, D:/assetseuro/truck/)",
-   "notes": "Unity export 2026-10-17 12:45 (rig report CT680_report.json); LHD as modelled. Public name is fictional (never the maker). OPEN: the chrome badge on the grille of the FBX body is still there (the Unity game swapped in CT680_Body*_NoBadge meshes, 171/42/13 triangles cut): cut it before any public shot.",
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:45; LHD as modelled. Public name is fictional (never the maker). OPEN: the maker badge on the grille of the FBX body is still there (the Unity game swapped in badge-free body meshes, 171/42/13 triangles cut): cut it before any public shot.",
    "spec": {
     "DisplayName": "Monal 6x4 Day Cab",
     "bHasEngine": true,

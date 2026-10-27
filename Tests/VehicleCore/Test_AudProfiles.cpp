@@ -57,7 +57,7 @@ namespace
 		return ApplySpec(P ? *P : EngineProfile(), Spec);
 	}
 
-	EngineProfile Yak() { return WithSpec("heavy_kraz250"); }
+	EngineProfile Yak() { return WithSpec("heavy_yak"); }
 
 	/** Ids of the catalogue's drivable vehicles. */
 	std::set<std::string> DrivableIds()
@@ -141,7 +141,7 @@ HTS_TEST(AudProfiles_Data_File_Covers_Every_Drivable_Vehicle)
 HTS_TEST(AudProfiles_The_Yak_Is_The_Old_V8_Without_A_Turbo)
 {
 	const EngineSounds S = Sounds();
-	for (const char* Id : { "heavy_kraz250", "heavy_kraz250_dump", "heavy_kraz250_tanker", "heavy_kraz250_cement", "heavy_kraz250_mixer" })
+	for (const char* Id : { "heavy_yak", "heavy_yak_dump", "heavy_yak_tanker", "heavy_yak_cement", "heavy_yak_mixer" })
 	{
 		// the rpm band and the gears are the catalogue spec's (the physics session owns them): the KrAZ-250's 600 idle, 2275 redline, 5 speeds with the 4th direct
 		const EngineProfile P = WithSpec(Id);
@@ -157,7 +157,7 @@ HTS_TEST(AudProfiles_The_Yak_Is_The_Old_V8_Without_A_Turbo)
 	const int Order[8] = { 1, 5, 4, 2, 6, 3, 7, 8 };
 	for (int K = 0; K < 8; ++K) HTS_CHECK_EQ(FiringCylinder(P, K), Order[K]);
 	// the modern trucks stay turbo inline sixes
-	const EngineProfile* Ct = S.ForVehicle("artic_ct680");
+	const EngineProfile* Ct = S.ForVehicle("artic_monal");
 	HTS_REQUIRE(Ct != nullptr);
 	HTS_CHECK_EQ(Ct->Cylinders, 6);
 	HTS_CHECK(Ct->bTurbo);
@@ -374,7 +374,7 @@ HTS_TEST(AudProfiles_The_Banks_Make_The_V8_Burble)
 HTS_TEST(AudProfiles_No_Turbo_Means_No_Boost)
 {
 	const EngineSounds S = Sounds();
-	for (const EngineProfile* P : { S.ForVehicle("heavy_kraz250"), S.Find("diesel_i6_turbo_a") })
+	for (const EngineProfile* P : { S.ForVehicle("heavy_yak"), S.Find("diesel_i6_turbo_a") })
 	{
 		HTS_REQUIRE(P != nullptr);
 		VehicleAudioLogic L(*P);
@@ -431,7 +431,7 @@ HTS_TEST(AudProfiles_Yak_Highlight_Tells_Its_Story)
 	const EngineProfile P = Yak();
 	VehicleSpecNumbers YakSpec;
 	std::string SpecError;
-	HTS_REQUIRE(ReadCatalogueSpec(RepoFile("Data/Vehicles/catalogue.json"), "heavy_kraz250", YakSpec, SpecError));           // the gearing of the drive: the physics session's
+	HTS_REQUIRE(ReadCatalogueSpec(RepoFile("Data/Vehicles/catalogue.json"), "heavy_yak", YakSpec, SpecError));           // the gearing of the drive: the physics session's
 	std::vector<HighlightFrame> Tr;
 	const std::vector<float> Synth = RenderHighlight(P, PrFs, nullptr, HighlightScript::Yak, &Tr, &YakSpec);
 	HTS_REQUIRE(Synth.size() == static_cast<size_t>(60 * PrFs) * 2);

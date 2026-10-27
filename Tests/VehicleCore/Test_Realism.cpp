@@ -25,7 +25,7 @@ namespace
 	Truck MakeTruck(bool bLaden, bool bAbs = true, bool bFeel = true)
 	{
 		Truck T;
-		T.S = MakeKrazSpec(true);
+		T.S = MakeYakSpec(true);
 		if (bFeel) ApplyFeel(T.S, FeelProfile());
 		T.S.bABS = bAbs;
 		T.S.BrakeRefMass = YakMassKg(YakCargoT);       // the brakes are sized for the laden truck

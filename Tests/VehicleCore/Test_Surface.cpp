@@ -11,7 +11,7 @@ namespace
 		Terrain G = FlatGround();
 		G.Surf = [Surf](double, double) { return Surf; };
 		Rig R;
-		InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, bSlip);
+		InitYak(R, G, 0, 0, 0, 0.0, YakFrontShare, bSlip);
 		R.In.bParkingBrake = true; R.Run(2.0); R.In.bParkingBrake = false;
 		R.In.Throttle = 1.0;
 		R.Run(10.0);
@@ -23,7 +23,7 @@ namespace
 		Terrain G = FlatGround();
 		G.Mu = [Surf, Wet](double, double) { return WetMu(Surf, Wet) / SurfaceOf(Surf).Mu; };
 		G.Surf = [Surf](double, double) { return Surf; };
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		S.bABS = true; S.BrakeApplyTime = 0.2;
 		Rig R;
 		R.Init(S, YakMassKg(), YakCog(S), G, 0, 0, 0);

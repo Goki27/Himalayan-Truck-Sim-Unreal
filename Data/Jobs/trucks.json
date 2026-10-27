@@ -2,11 +2,11 @@
   "version": 1,
   "_note": "The trucks as the economy sees them (Docs/UI_SYSTEM.md). id = the vehicle id of Data/Vehicles/catalogue.json; kerb_t and max_t are copied from its spec (a test compares them). body = what it carries (Data/Jobs/cargo.json). tank_l is the fuel tank; bsfc in g/kWh and cda (drag area in m2) and crr (rolling resistance) are the engine and body numbers of the spec that the fuel estimate uses. price = buying a used one in rupees (first values).",
   "trucks": [
-    {"id": "heavy_kraz250", "name": {"en": "Yak 6x4 Flatbed", "hi": "याक 6x4 फ़्लैटबेड"}, "body": "flatbed", "kerb_t": 11.2, "max_t": 12.8, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 650000, "licence": 1},
-    {"id": "heavy_kraz250_dump", "name": {"en": "Yak 6x4 Tipper", "hi": "याक 6x4 टिपर"}, "body": "tipper", "kerb_t": 10.85, "max_t": 12.5, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 720000, "licence": 1},
-    {"id": "heavy_kraz250_tanker", "name": {"en": "Yak 6x4 Water Tanker", "hi": "याक 6x4 पानी का टैंकर"}, "body": "water_tanker", "kerb_t": 12.9, "max_t": 11.1, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 780000, "licence": 1},
-    {"id": "heavy_kraz250_cement", "name": {"en": "Yak 6x4 Cement Bulker", "hi": "याक 6x4 सीमेंट बल्कर"}, "body": "cement_bulker", "kerb_t": 13.4, "max_t": 10.6, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 950000, "licence": 2},
-    {"id": "heavy_kraz250_mixer", "name": {"en": "Yak 6x4 Mixer", "hi": "याक 6x4 मिक्सर"}, "body": "mixer", "kerb_t": 14, "max_t": 10, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 1100000, "licence": 2},
-    {"id": "heavy_magirus290", "name": {"en": "Markhor V10 Tipper", "hi": "मार्खोर V10 टिपर"}, "body": "tipper", "kerb_t": 7.57, "max_t": 14.5, "tank_l": 350, "bsfc": 215, "cda": 7.2, "crr": 0.008, "price": 1250000, "licence": 2}
+    {"id": "heavy_yak", "name": {"en": "Yak 6x4 Flatbed", "hi": "याक 6x4 फ़्लैटबेड"}, "body": "flatbed", "kerb_t": 11.2, "max_t": 12.8, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 650000, "licence": 1},
+    {"id": "heavy_yak_dump", "name": {"en": "Yak 6x4 Tipper", "hi": "याक 6x4 टिपर"}, "body": "tipper", "kerb_t": 10.85, "max_t": 12.5, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 720000, "licence": 1},
+    {"id": "heavy_yak_tanker", "name": {"en": "Yak 6x4 Water Tanker", "hi": "याक 6x4 पानी का टैंकर"}, "body": "water_tanker", "kerb_t": 12.9, "max_t": 11.1, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 780000, "licence": 1},
+    {"id": "heavy_yak_cement", "name": {"en": "Yak 6x4 Cement Bulker", "hi": "याक 6x4 सीमेंट बल्कर"}, "body": "cement_bulker", "kerb_t": 13.4, "max_t": 10.6, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 950000, "licence": 2},
+    {"id": "heavy_yak_mixer", "name": {"en": "Yak 6x4 Mixer", "hi": "याक 6x4 मिक्सर"}, "body": "mixer", "kerb_t": 14, "max_t": 10, "tank_l": 300, "bsfc": 215, "cda": 6, "crr": 0.012, "price": 1100000, "licence": 2},
+    {"id": "heavy_markhor", "name": {"en": "Markhor V10 Tipper", "hi": "मार्खोर V10 टिपर"}, "body": "tipper", "kerb_t": 7.57, "max_t": 14.5, "tank_l": 350, "bsfc": 215, "cda": 7.2, "crr": 0.008, "price": 1250000, "licence": 2}
   ]
 }

@@ -10,7 +10,7 @@ HTS_TEST(Debug_Trace_Start)
 	const double Slope = std::atof(HtsTest::Setting("slope", "0.30").c_str());
 	Terrain G = SlopedGround(Slope);
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, std::atof(HtsTest::Setting("cargo", "0").c_str()), std::atof(HtsTest::Setting("front", "0.436").c_str()), !HtsTest::Setting("slip").empty());
+	InitYak(R, G, 0, 0, 0, std::atof(HtsTest::Setting("cargo", "0").c_str()), std::atof(HtsTest::Setting("front", "0.436").c_str()), !HtsTest::Setting("slip").empty());
 	R.In.bParkingBrake = true;
 	R.Run(3.0);
 	R.In.bParkingBrake = false;

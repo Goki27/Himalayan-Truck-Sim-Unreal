@@ -174,7 +174,7 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	// the engine's character: the vehicle's profile of Data/Audio/engine_sounds.json (the Yak's old V8, the modern sixes ...); without the file the 6-cylinder heavy diesel for the big
 	// trucks, the 4-cylinder for the medium ones. Idle, governor and the gears from the spec; a spec without a turbo never whistles
 	const AHtsTruckPawn* Pawn = Cast<AHtsTruckPawn>(GetOwner());
-	const FName VehicleId = Pawn && Pawn->LoadedDef ? Pawn->LoadedDef->VehicleId : FName(TEXT("heavy_kraz250"));
+	const FName VehicleId = Pawn && Pawn->LoadedDef ? Pawn->LoadedDef->VehicleId : FName(TEXT("heavy_yak"));
 	TrafficSeen.Reset(); Traffic.Reset(); BodyToVehicle.Reset();             // the traffic's profile pointers point into Sounds: forget them before it is read again
 	Sounds = HtsAud::EngineSounds();
 	const bool bSounds = LoadEngineSounds(Sounds);

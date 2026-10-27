@@ -163,7 +163,7 @@ namespace HtsSmoke
 		double MassKg = 0.0;
 	};
 
-	/** The smoke data of the catalogue vehicle with this id (Data/Vehicles/catalogue.json "id": heavy_kraz250, traffic_bus_hill_a, ...); an unknown id gets the default of a rear-low class-2 diesel. */
+	/** The smoke data of the catalogue vehicle with this id (Data/Vehicles/catalogue.json "id": heavy_yak, traffic_bus_hill_a, ...); an unknown id gets the default of a rear-low class-2 diesel. */
 	VehicleSmoke SmokeOfVehicle(const char* VehicleId);
 	/** The catalogue ids that have an entry (for the test that every vehicle of the catalogue is covered). */
 	int SmokeTableCount();

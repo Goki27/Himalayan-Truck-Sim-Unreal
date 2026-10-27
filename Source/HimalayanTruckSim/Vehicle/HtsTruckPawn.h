@@ -45,7 +45,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float Dt) override;
 
-	/** The vehicle (art, cameras, spec); empty: the catalogue entry named by the arguments file's "vehicle" (default heavy_kraz250). */
+	/** The vehicle (art, cameras, spec); empty: the catalogue entry named by the arguments file's "vehicle" (default heavy_yak). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck")
 	TSoftObjectPtr<UHtsVehicleDef> Def;
 

@@ -318,13 +318,13 @@ namespace HtsSmoke
 		// Classes (Research/EXHAUST_SMOKE_REFERENCE.md section 6): 0 BS-VI with a filter, 1 BS-IV, 2 BS-III serviced, 3 old, 4 smoker. The 2026 fleet of Kumaon: new trucks and cars are 0-1, most lorries 2, the old hill buses and
 		// army / open lorries 3. Petrol cars and the bike: nothing to draw (Layout::None). The traffic engines are described by a torque, power and mass class only for the smoke core's flow and pedal estimate.
 		const Entry Table[] = {
-			{ "heavy_kraz250",        Side(2, 1.6, 1.1, 0.9, 0.10) },
-			{ "heavy_kraz250_dump",   Side(2, 1.6, 1.1, 0.9, 0.10) },
-			{ "heavy_kraz250_tanker", Side(2, 1.6, 1.1, 0.9, 0.10) },
-			{ "heavy_kraz250_cement", Side(2, 1.6, 1.1, 0.9, 0.10) },
-			{ "heavy_kraz250_mixer",  Side(2, 1.6, 1.1, 0.9, 0.10) },
-			{ "heavy_magirus290",     Side(2, 0.823, 1.004, 0.9, 0.10) },
-			{ "artic_ct680",          Stk(1, 0.75, 1.27, 3.5, 0.127) },
+			{ "heavy_yak",        Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_yak_dump",   Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_yak_tanker", Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_yak_cement", Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_yak_mixer",  Side(2, 1.6, 1.1, 0.9, 0.10) },
+			{ "heavy_markhor",     Side(2, 0.823, 1.004, 0.9, 0.10) },
+			{ "artic_monal",          Stk(1, 0.75, 1.27, 3.5, 0.127) },
 			{ "traffic_autorickshaw_a",    Rear(1, 0.035, 60.0, 8.0, 800.0) },
 			{ "traffic_bike_commuter_a",   Clean() },
 			{ "traffic_bike_sport_a",      Clean() },

@@ -1,4 +1,4 @@
-// The specs the tests drive (Harness.h: MakeKrazSpec = the Yak 6x4 flatbed, MakeMonalSpec, MakeBoxTrailerSpec) are copies of the specs of the game. A copy drifts: this test reads the numbers out of the game's data
+// The specs the tests drive (Harness.h: MakeYakSpec = the Yak 6x4 flatbed, MakeMonalSpec, MakeBoxTrailerSpec) are copies of the specs of the game. A copy drifts: this test reads the numbers out of the game's data
 // (Data/Vehicles/catalogue.json for the Yak and the Monal, the trailer's factory function in Vehicle/HtsVehicleSpec.cpp, the trailer is not in the catalogue yet) and compares them with the copies, so that a change of
 // a game spec cannot leave the realism tests proving another truck. Plain C++, no Unreal; the files are found from the path of this source.
 #include "HtsTest.h"
@@ -131,8 +131,8 @@ namespace
 HTS_TEST(SpecParity_Yak_Flatbed_Matches_The_Catalogue)
 {
 	J G;
-	HTS_REQUIRE(CatalogueSpec("heavy_kraz250", G));
-	CompareSpec(G, MakeKrazSpec(true), "Yak 6x4 (heavy_kraz250)");
+	HTS_REQUIRE(CatalogueSpec("heavy_yak", G));
+	CompareSpec(G, MakeYakSpec(true), "Yak 6x4 (heavy_yak)");
 	Same(G.Number("KerbTonnes"), YakKerbT, "KerbTonnes", "Yak");
 	Same(G.Number("MaxCargoTonnes"), YakCargoT, "MaxCargoTonnes", "Yak");
 }
@@ -140,8 +140,8 @@ HTS_TEST(SpecParity_Yak_Flatbed_Matches_The_Catalogue)
 HTS_TEST(SpecParity_Monal_Matches_The_Catalogue)
 {
 	J G;
-	HTS_REQUIRE(CatalogueSpec("artic_ct680", G));
-	CompareSpec(G, MakeMonalSpec(true), "Monal (artic_ct680)");
+	HTS_REQUIRE(CatalogueSpec("artic_monal", G));
+	CompareSpec(G, MakeMonalSpec(true), "Monal (artic_monal)");
 	Same(G.Number("KerbTonnes"), 9.1, "KerbTonnes", "Monal");
 }
 
@@ -150,15 +150,15 @@ HTS_TEST(SpecParity_The_Centre_Of_Gravity_Of_The_Tests_Is_The_Games)
 	// the realism tests build the Yak's centre of gravity themselves (Harness.h YakCog: a share of the weight on the steered axle by the lever rule, the cargo at x -1.764, z 2.0); the game builds it from
 	// CogXEmpty / CogXLoaded / CogHeight* of the catalogue (HtsTruckPawn::SetupSim). They must be the same place, else the braking, load transfer and axle-load numbers are those of another truck
 	J G;
-	HTS_REQUIRE(CatalogueSpec("heavy_kraz250", G));
-	const Spec S = MakeKrazSpec(true);
+	HTS_REQUIRE(CatalogueSpec("heavy_yak", G));
+	const Spec S = MakeYakSpec(true);
 	const V3 Empty = YakCog(S), Laden = YakCog(S, YakCargoT);
 	Same(G.Number("CogXEmpty"), Empty.X, "CogXEmpty", "Yak", 0.01);
 	Same(G.Number("CogXLoaded"), Laden.X, "CogXLoaded", "Yak", 0.03);
 	Same(G.Number("CogHeightEmpty"), Empty.Z, "CogHeightEmpty", "Yak", 0.01);
 	Same(G.Number("CogHeightLoaded"), Laden.Z, "CogHeightLoaded", "Yak", 0.06);
 	J M;
-	HTS_REQUIRE(CatalogueSpec("artic_ct680", M));
+	HTS_REQUIRE(CatalogueSpec("artic_monal", M));
 	Same(M.Number("CogXEmpty"), 0.66, "CogXEmpty", "Monal", 0.02);
 	Same(M.Number("CogHeightEmpty"), 1.15, "CogHeightEmpty", "Monal", 0.01);
 	const J* Fifth = M.Get("FifthWheel");
@@ -201,20 +201,20 @@ HTS_TEST(SpecParity_Box136_Trailer_Matches_The_Factory_Spec)
 	HTS_CHECK_MSG(Body.find("Kingpin = FVector(0.f, 0.f, 1.26f)") != std::string::npos, "Box136: the kingpin at (0, 0, 1.26)");
 }
 
-HTS_TEST(SpecParity_Factory_Kraz250_Cog_Matches_The_Catalogue)
+HTS_TEST(SpecParity_Factory_Yak_Cog_Matches_The_Catalogue)
 {
 	// the factory KrAZ spec (the fallback when no catalogue entry is found) said CogXEmpty 0.75 / CogXLoaded -0.55 under a comment "about 36 % of the kerb weight on the steer axle": by the lever rule that is
 	// 53 % empty and 30 % (8.2 t, over the legal 7.5 t) laden, a nose-heavy truck with too little weight on its drive axles. The catalogue (the data the game uses) has -0.167 / -1.064 = 37 % / 21 %
 	const std::string Text = ReadAll(RepoFile("Source/HimalayanTruckSim/Vehicle/HtsVehicleSpec.cpp"));
-	const size_t A = Text.find("UHtsVehicleSpec::MakeKraz250("), B = Text.find("UHtsVehicleSpec* UHtsVehicleSpec::Make", A + 10);
+	const size_t A = Text.find("UHtsVehicleSpec::MakeYak6x4("), B = Text.find("UHtsVehicleSpec* UHtsVehicleSpec::Make", A + 10);
 	HTS_REQUIRE(A != std::string::npos && B != std::string::npos);
 	const std::string Body = Text.substr(A, B - A);
 	J G;
-	HTS_REQUIRE(CatalogueSpec("heavy_kraz250", G));
-	Same(TrailerNumber(Body, R"(S->CogXEmpty)"), G.Number("CogXEmpty"), "CogXEmpty", "factory Kraz250", 0.01);
-	Same(TrailerNumber(Body, R"(S->CogXLoaded)"), G.Number("CogXLoaded"), "CogXLoaded", "factory Kraz250", 0.01);
-	Same(TrailerNumber(Body, R"(S->CogHeightEmpty)"), G.Number("CogHeightEmpty"), "CogHeightEmpty", "factory Kraz250", 0.01);
-	Same(TrailerNumber(Body, R"(S->CogHeightLoaded)"), G.Number("CogHeightLoaded"), "CogHeightLoaded", "factory Kraz250", 0.01);
+	HTS_REQUIRE(CatalogueSpec("heavy_yak", G));
+	Same(TrailerNumber(Body, R"(S->CogXEmpty)"), G.Number("CogXEmpty"), "CogXEmpty", "factory Yak", 0.01);
+	Same(TrailerNumber(Body, R"(S->CogXLoaded)"), G.Number("CogXLoaded"), "CogXLoaded", "factory Yak", 0.01);
+	Same(TrailerNumber(Body, R"(S->CogHeightEmpty)"), G.Number("CogHeightEmpty"), "CogHeightEmpty", "factory Yak", 0.01);
+	Same(TrailerNumber(Body, R"(S->CogHeightLoaded)"), G.Number("CogHeightLoaded"), "CogHeightLoaded", "factory Yak", 0.01);
 }
 
 namespace
@@ -239,13 +239,13 @@ HTS_TEST(SpecParity_Fleet_Numbers_Match_Their_Sources)
 {
 	struct Row { const char* Id; double Hp, Nm, RatedRpm, GrossMax, Governor; bool bAbs; };
 	const Row Rows[] = {
-		{ "heavy_kraz250", 240.0, 883.0, 2100.0, 24.0, 75.0, false },           // AutoKrAZ KrAZ-250: 176 kW (240 PS) at 2100, 883 Nm, gross 24.0 t
-		{ "heavy_kraz250_tanker", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
-		{ "heavy_kraz250_cement", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
-		{ "heavy_kraz250_mixer", 240.0, 883.0, 2100.0, 24.0, 75.0, false },
-		{ "heavy_kraz250_dump", 240.0, 883.0, 2100.0, 23.515, 60.0, false },    // AutoKrAZ KrAZ-256B1: kerb 10,850 kg, 12,500 kg, gross 23,515 kg
-		{ "heavy_magirus290", 290.0, 809.0, 2650.0, 26.0, 73.0, false },         // Magirus-Deutz 290 D 26 K: 290 PS at 2650, 809 Nm, gross 26 t, 73 km/h (secondary)
-		{ "artic_ct680", 475.0, 2304.0, 1700.0, 0.0, 80.0, true },               // Cat CT680: CT13 475 hp at 1700 rpm, 2304 Nm at 1000 rpm; ABS (FMVSS 121, UN R13 5.2.1.22)
+		{ "heavy_yak", 240.0, 883.0, 2100.0, 24.0, 75.0, false },           // AutoKrAZ KrAZ-250: 176 kW (240 PS) at 2100, 883 Nm, gross 24.0 t
+		{ "heavy_yak_tanker", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
+		{ "heavy_yak_cement", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
+		{ "heavy_yak_mixer", 240.0, 883.0, 2100.0, 24.0, 75.0, false },
+		{ "heavy_yak_dump", 240.0, 883.0, 2100.0, 23.515, 60.0, false },    // AutoKrAZ KrAZ-256B1: kerb 10,850 kg, 12,500 kg, gross 23,515 kg
+		{ "heavy_markhor", 290.0, 809.0, 2650.0, 26.0, 73.0, false },         // Magirus-Deutz 290 D 26 K: 290 PS at 2650, 809 Nm, gross 26 t, 73 km/h (secondary)
+		{ "artic_monal", 475.0, 2304.0, 1700.0, 0.0, 80.0, true },               // Cat CT680: CT13 475 hp at 1700 rpm, 2304 Nm at 1000 rpm; ABS (FMVSS 121, UN R13 5.2.1.22)
 	};
 	for (const Row& R : Rows)
 	{
@@ -260,12 +260,12 @@ HTS_TEST(SpecParity_Fleet_Numbers_Match_Their_Sources)
 	}
 	// the KrAZ-256B1 dump: the maker's masses
 	J D;
-	HTS_REQUIRE(CatalogueSpec("heavy_kraz250_dump", D));
+	HTS_REQUIRE(CatalogueSpec("heavy_yak_dump", D));
 	Same(D.Number("KerbTonnes"), 10.85, "KerbTonnes", "dump");
 	Same(D.Number("MaxCargoTonnes"), 12.5, "MaxCargoTonnes", "dump");
 	// the gearing reaches what the trucks are listed at: the KrAZ family at its 2275 rpm 62-75 km/h (the KrAZ-257B1 with the same driveline 68, the KrAZ-256B1 68), the Magirus 73 km/h at its rated speed
 	J K, M;
-	HTS_REQUIRE(CatalogueSpec("heavy_kraz250", K) && CatalogueSpec("heavy_magirus290", M));
+	HTS_REQUIRE(CatalogueSpec("heavy_yak", K) && CatalogueSpec("heavy_markhor", M));
 	const double KTop = TopGearKmh(K, K.Number("RedlineRpm")), MTop = TopGearKmh(M, M.Number("RatedRpm"));
 	std::printf("    top gear: the KrAZ %.1f km/h at %.0f rpm, the Magirus %.1f km/h at %.0f rpm\n", KTop, K.Number("RedlineRpm"), MTop, M.Number("RatedRpm"));
 	HTS_CHECK_MSG(KTop > 62.0 && KTop < 75.0, "the KrAZ's top gear: " + HtsTest::Show(KTop));

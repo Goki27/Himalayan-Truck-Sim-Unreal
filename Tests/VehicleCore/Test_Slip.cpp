@@ -45,7 +45,7 @@ HTS_TEST(Slip_Settle_Flat)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
+	InitYak(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 4.0);
 	HTS_CHECK(Finite(R));
 	HTS_CHECK_EQ(R.Veh->Output().GroundedWheels, 6);
@@ -61,7 +61,7 @@ HTS_TEST(Slip_Accel_Flat)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
+	InitYak(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 2.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -82,7 +82,7 @@ HTS_TEST(Slip_Brake_From_9ms)
 {
 	Terrain G = FlatGround();
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
+	InitYak(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 2.0);
 	R.In.bParkingBrake = false;
 	R.In.Throttle = 1.0;
@@ -100,7 +100,7 @@ HTS_TEST(Slip_Hold_Parked_30pct)
 {
 	Terrain G = SlopedGround(0.30);
 	Rig R;
-	InitKraz(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
+	InitYak(R, G, 0, 0, 0, 0.0, YakFrontShare, true);
 	Settle(R, 3.0);
 	const V3 P0 = R.B.Origin;
 	R.Run(20.0);
@@ -116,7 +116,7 @@ HTS_TEST(Slip_StandingStart_30pct)
 	{
 		Terrain G = SlopedGround(0.30);
 		Rig R;
-		InitKraz(R, G, 0, 0, 0, Cargo, YakFrontShare, true);
+		InitYak(R, G, 0, 0, 0, Cargo, YakFrontShare, true);
 		Settle(R, 3.0);
 		R.In.bParkingBrake = false;
 		R.In.Throttle = 1.0;

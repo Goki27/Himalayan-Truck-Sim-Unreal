@@ -45,7 +45,7 @@ namespace
 	using HtsVeh::ViewCount;
 	using HtsVeh::DefaultView;
 	using HtsVeh::BlendWeight;
-	const TCHAR* DefaultVehicleId = TEXT("heavy_kraz250");
+	const TCHAR* DefaultVehicleId = TEXT("heavy_yak");
 }
 
 AHtsTruckPawn::AHtsTruckPawn()
@@ -251,10 +251,10 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	if (!LoadedDef)
 	{
 		if (const UHtsVehicleCatalogue* Cat = UHtsVehicleCatalogue::Get()) LoadedDef = Cat->Find(VehicleId);
-		if (!LoadedDef) UE_LOG(LogTemp, Warning, TEXT("HtsTruck: no vehicle def '%s' (catalogue %s): driving the factory KrAZ spec without art"), *VehicleId.ToString(), UHtsVehicleCatalogue::Get() ? TEXT("loaded") : TEXT("MISSING"));
+		if (!LoadedDef) UE_LOG(LogTemp, Warning, TEXT("HtsTruck: no vehicle def '%s' (catalogue %s): driving the factory Yak spec without art"), *VehicleId.ToString(), UHtsVehicleCatalogue::Get() ? TEXT("loaded") : TEXT("MISSING"));
 	}
 	if (!Spec && LoadedDef) Spec = LoadedDef->LoadSpec();
-	if (!Spec) Spec = UHtsVehicleSpec::MakeKraz250(this);
+	if (!Spec) Spec = UHtsVehicleSpec::MakeYak6x4(this);
 
 	const UHtsVehicleSpec& S = *Spec;
 	HullBody->SetRelativeLocation(S.BodyBoxCentre * 100.0);
@@ -398,7 +398,7 @@ void AHtsTruckPawn::SetupSim()
 	if (Audio) Audio->Setup(S);
 	if (Smoke)
 	{
-		Smoke->Setup(LoadedDef ? LoadedDef->VehicleId : FName(TEXT("heavy_kraz250")), S, SwayRoot, FVector(0.f, 0.f, -SwayPivotZ));
+		Smoke->Setup(LoadedDef ? LoadedDef->VehicleId : FName(TEXT("heavy_yak")), S, SwayRoot, FVector(0.f, 0.f, -SwayPivotZ));
 #if !UE_BUILD_SHIPPING
 		if (SmokeWarmArg >= 0.f) Smoke->SetEngineTemperature(SmokeWarmArg);
 		if (FMath::IsFinite(SmokeAirArg.X)) Smoke->DebugAmbient(static_cast<float>(SmokeAirArg.X), static_cast<float>(SmokeAirArg.Y), Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f);

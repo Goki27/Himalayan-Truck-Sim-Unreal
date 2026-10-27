@@ -22,7 +22,7 @@ namespace
 
 	Ride Drive(bool bLaden, const Terrain& G, double Kmh, double Meters = 280.0, double UnsprungKg = 0.0)
 	{
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
 		V3 Cog = YakCog(S);
@@ -162,7 +162,7 @@ HTS_TEST(Ride_Cobbles_And_The_Body_Mode)
 			std::snprintf(L, sizeof(L), "%s on cobbles at %.0f km/h: seat weighted RMS (m/s2)", bLaden ? "laden" : "empty", Kmh);
 			HTS_BAND(L, R.SeatWeighted, 0.7, 2.2);
 		}
-	const Spec S = MakeKrazSpec(true);
+	const Spec S = MakeYakSpec(true);
 	HTS_BAND("natural frequency of the sprung mass from the static deflection (Hz)", std::sqrt(Gravity / (0.5 * 0.28)) / 6.283185307, 1.0, 2.5);
 	(void)S;
 }
@@ -174,7 +174,7 @@ namespace
 
 	Rest AtRest(double UnsprungKg, bool bLaden)
 	{
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
 		V3 Cog = YakCog(S);
@@ -250,7 +250,7 @@ namespace
 	{
 		const double V = Kmh / 3.6, N0 = 3.0 / V, N1 = 26.0 / V, L = 13.0 * V;       // a sweep from 3 to 26 Hz in 13 s
 		Terrain G = MakeChirpTerrain(0.004, N0, N1, L);
-		Spec S = MakeKrazSpec(true);
+		Spec S = MakeYakSpec(true);
 		ApplyFeel(S, FeelProfile());
 		S.UnsprungMassKg = UnsprungKg;
 		Rig R;

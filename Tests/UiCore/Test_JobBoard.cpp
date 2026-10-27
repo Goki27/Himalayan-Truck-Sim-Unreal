@@ -39,7 +39,7 @@ namespace
 	{
 		JobRequest R;
 		R.Origin = "low"; R.Day = Day; R.Seed = Seed; R.Licence = 3; R.Count = 8;
-		R.TruckIds = { "heavy_kraz250", "heavy_kraz250_dump" };
+		R.TruckIds = { "heavy_yak", "heavy_yak_dump" };
 		return R;
 	}
 
@@ -165,8 +165,8 @@ HTS_TEST(Board_WhyATruckCannotTakeAJob)
 	const JobData D = MiniData();
 	Job J;
 	J.CargoId = "cement_bulk"; J.Licence = 2;
-	const TruckDef* Flatbed = D.FindTruck("heavy_kraz250");
-	const TruckDef* Bulker = D.FindTruck("heavy_kraz250_cement");
+	const TruckDef* Flatbed = D.FindTruck("heavy_yak");
+	const TruckDef* Bulker = D.FindTruck("heavy_yak_cement");
 	HTS_REQUIRE(Flatbed && Bulker && Flatbed->MaxT > Bulker->MaxT);      // the numbers come from the data: a retuned spec must not break the rule that is tested
 	J.WeightT = Bulker->MaxT - 1.0;
 	HTS_CHECK(CheckJob(D, J, Bulker, 2).empty());                                   // the right truck, the right licence, one tonne under its limit

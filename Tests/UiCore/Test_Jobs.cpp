@@ -108,7 +108,7 @@ HTS_TEST(Pay_FuelFollowsPhysics)
 {
 	JobData D;
 	MustLoad(D);
-	const TruckDef& Yak = *D.FindTruck("heavy_kraz250");
+	const TruckDef& Yak = *D.FindTruck("heavy_yak");
 	const Economy& E = D.Eco();
 	const double Flat100 = FuelLitres(Yak, E, 10.0, 100.0, 0.0);
 	HTS_CHECK_MSG(Flat100 > 22.0 && Flat100 < 40.0, "100 km flat with 10 t: " + std::to_string(Flat100) + " L");   // about 3.5 km per litre
@@ -169,7 +169,7 @@ HTS_TEST(Pay_EveryJobOfEveryCargoPaysMoreThanItCostsAndTheNumbersAreSane)
 	// heavier and longer pay more; fragile cargo pays more than bulk of the same weight
 	const Cargo& Sand = *D.FindCargo("sand");
 	const Cargo& Meds = *D.FindCargo("medicine");
-	const TruckDef& Yak = *D.FindTruck("heavy_kraz250");
+	const TruckDef& Yak = *D.FindTruck("heavy_yak");
 	HTS_CHECK(FreightPrice(Yak, E, Meds, 5.0, 60.0, 600.0, false) > FreightPrice(Yak, E, Sand, 5.0, 60.0, 600.0, false));
 	const Cargo& Rice = *D.FindCargo("rice_sacks");
 	HTS_CHECK(FreightPrice(Yak, E, Rice, 12.0, 60.0, 600.0, false) > FreightPrice(Yak, E, Rice, 6.0, 60.0, 600.0, false));
@@ -188,7 +188,7 @@ HTS_TEST(Pay_TheDriversShareAndTheDifficulty)
 	HTS_CHECK_NEAR(DriverPay(E, Normal, JobKind::Company, 10000.0), 3000.0, 1e-6);
 	HTS_CHECK(DriverPay(E, Easy, JobKind::Company, 10000.0) > DriverPay(E, Normal, JobKind::Company, 10000.0));
 	// the same haul: an own truck earns more per job (and carries the cost), the company job pays a share and the company buys the fuel
-	const TruckDef& Yak = *D.FindTruck("heavy_kraz250");
+	const TruckDef& Yak = *D.FindTruck("heavy_yak");
 	const Cargo& Apples = *D.FindCargo("apples");
 	const double Price = FreightPrice(Yak, E, Apples, 8.0, 38.0, 1660.0, false);
 	const double Fuel = FuelLitres(Yak, E, 8.0, 38.0, 1660.0) * E.DieselRefPrice;
@@ -368,7 +368,7 @@ HTS_TEST(Debug_PrintEconomy)
 		for (const char* Cid : { "vegetables", "cement_bags", "medicine" })
 		{
 			const Cargo& C = *D.FindCargo(Cid);
-			const TruckDef& Yak = *D.FindTruck("heavy_kraz250");
+			const TruckDef& Yak = *D.FindTruck("heavy_yak");
 			const double T = (C.MinT + C.MaxT) * 0.5;
 			const double Fuel = FuelLitres(Yak, E, T, S.Km, S.Climb);
 			const double Cost = HaulCost(Yak, E, T, S.Km, S.Climb);

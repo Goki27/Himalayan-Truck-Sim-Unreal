@@ -134,12 +134,12 @@ bool UHtsEconomySubsystem::BeginCareer(FName AreaId, const FString& Driver, int3
 	C.Company = EcoCompanyKeys[FMath::Clamp(CompanyIndex, 0, 2)];
 	C.PresetId = Pre ? Pre->Id : "normal";
 	C.Money = HtsJobs::Ledger(Pre ? Pre->StartMoney : 25000.0, Jobs.Eco().MaxDebt);
-	C.Trucks = { "heavy_kraz250" };                    // the company truck: the one the game drives
+	C.Trucks = { "heavy_yak" };                    // the company truck: the one the game drives
 	C.Seed = static_cast<uint64_t>(FDateTime::UtcNow().GetTicks()) ^ (static_cast<uint64_t>(GetTypeHash(Driver)) << 32);
 	Career = C;
 	bCareer = true;
 	SelectedJobId.clear();
-	SelectedTruckId = "heavy_kraz250";
+	SelectedTruckId = "heavy_yak";
 	bBoardDirty = true;
 	ApplyStartTank();
 	if (bSave) SaveCareer();
@@ -165,7 +165,7 @@ bool UHtsEconomySubsystem::LoadCareer()
 	if (!Jobs.FindPlace(C.Place)) { UE_LOG(LogHtsEconomy, Warning, TEXT("The career stands in an unknown place '%s'."), *HtsUiStyle::FromUtf8(C.Place)); return false; }
 	Career = C;
 	bCareer = true;
-	if (Career.Trucks.empty()) Career.Trucks = { "heavy_kraz250" };
+	if (Career.Trucks.empty()) Career.Trucks = { "heavy_yak" };
 	SelectedTruckId = !Career.Active.TruckId.empty() ? Career.Active.TruckId : Career.Trucks.front();
 	SelectedJobId.clear();
 	bBoardDirty = true;
