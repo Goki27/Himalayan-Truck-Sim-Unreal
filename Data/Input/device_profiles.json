@@ -1,0 +1,33 @@
+{
+  "comment": "Default setups of known USB steering wheels, pedals, shifters, pads and sticks by vendor / product id (hex). The player sees only 'name' (never a brand); 'note' is for developers. The ids are from public USB id lists, written from memory and NOT verified on hardware (there is none on the dev machine): a wrong id only means the device is treated as the generic row of its kind, which works. range_deg = end stop to end stop of the wheel; steer_axis = 0-based index of the steering axis in DirectInput order (X first), -1 = unknown.",
+  "devices": [
+    { "vendor": "046d", "product": "c24f", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Logitech G29 (PC mode)" },
+    { "vendor": "046d", "product": "c262", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Logitech G920" },
+    { "vendor": "046d", "product": "c26e", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Logitech G923 (Xbox / PC)" },
+    { "vendor": "046d", "product": "c267", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Logitech G923 (PlayStation / PC)" },
+    { "vendor": "046d", "product": "c29b", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Logitech G27" },
+    { "vendor": "046d", "product": "c299", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Logitech G25" },
+    { "vendor": "046d", "product": "c29a", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": true, "steer_axis": 0, "note": "Logitech Driving Force GT (combined pedals in the old driver mode)" },
+    { "vendor": "044f", "product": "b66e", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 1080, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Thrustmaster T300RS" },
+    { "vendor": "044f", "product": "b677", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 1080, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Thrustmaster T150" },
+    { "vendor": "044f", "product": "b67f", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Thrustmaster TMX" },
+    { "vendor": "044f", "product": "b669", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 1080, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Thrustmaster TX" },
+    { "vendor": "044f", "product": "b696", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Thrustmaster T248" },
+    { "vendor": "0eb7", "product": "0020", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 2520, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Fanatec CSL DD / DD Pro (range is set in the vendor tool: 2520 is the largest)" },
+    { "vendor": "346e", "product": "0002", "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 2520, "ffb": true, "combined_pedals": false, "steer_axis": 0, "note": "Moza R9 / R5 class (range set in the vendor tool)" },
+    { "vendor": "054c", "product": "09cc", "kind": "pad", "name": "Game controller (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1, "note": "Sony DualShock 4" },
+    { "vendor": "054c", "product": "0ce6", "kind": "pad", "name": "Game controller (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1, "note": "Sony DualSense" },
+    { "vendor": "057e", "product": "2009", "kind": "pad", "name": "Game controller (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1, "note": "Nintendo Switch Pro controller" },
+    { "vendor": "28de", "product": "1205", "kind": "pad", "name": "Game controller (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1, "note": "Steam Deck (its controls arrive as a pad through Steam Input)" },
+    { "vendor": "044f", "product": "b10a", "kind": "joystick", "name": "Flight stick (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1, "note": "Thrustmaster T16000M" }
+  ],
+  "generic": [
+    { "kind": "wheel", "name": "Steering wheel (USB)", "range_deg": 900, "ffb": false, "combined_pedals": false, "steer_axis": 0 },
+    { "kind": "pedals", "name": "Pedals (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1 },
+    { "kind": "shifter", "name": "Gear shifter (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1 },
+    { "kind": "pad", "name": "Game controller (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1 },
+    { "kind": "joystick", "name": "Flight stick (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1 },
+    { "kind": "buttonbox", "name": "Button box (USB)", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1 },
+    { "kind": "unknown", "name": "USB device", "range_deg": 0, "ffb": false, "combined_pedals": false, "steer_axis": -1 }
+  ]
+}
