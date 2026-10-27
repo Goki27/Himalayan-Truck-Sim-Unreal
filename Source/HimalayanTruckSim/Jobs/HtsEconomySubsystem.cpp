@@ -406,6 +406,15 @@ HtsJobs::RefuelResult UHtsEconomySubsystem::BuyFuel(double Litres)
 	return R;
 }
 
+bool UHtsEconomySubsystem::PayToll(double Rs, const std::string& Memo)
+{
+	if (!bCareer || !FMath::IsFinite(Rs) || Rs <= 0.0 || Career.Money.Balance() < Rs) return false;
+	if (!Career.Money.Spend(Rs, HtsJobs::TxKind::Toll, Memo, Career.Day)) return false;
+	SaveCareer();
+	OnChanged.Broadcast();
+	return true;
+}
+
 HtsJobs::BuyResult UHtsEconomySubsystem::BuyTruck(const std::string& TruckId)
 {
 	if (!bCareer) return HtsJobs::BuyResult::Unknown;
