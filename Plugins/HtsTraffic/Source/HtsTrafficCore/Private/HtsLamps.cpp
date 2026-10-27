@@ -57,6 +57,14 @@ namespace Hts
 		S.bIndicatorRight = bLit && (What == 1 || What == 2);
 	}
 
+	LampState LampOverride(const LampState& S, int Mode)
+	{
+		LampState Out = S;
+		if (Mode == 0) { Out.bDipped = Out.bMain = Out.bPosition = Out.bStop = Out.bIndicatorLeft = Out.bIndicatorRight = false; }
+		else if (Mode == 1) { Out.bDipped = true; Out.bPosition = true; }
+		return Out;
+	}
+
 	BeamShape DippedBeam(double LampHeightM)
 	{
 		// R112 class B: 75L / 50L (left-hand traffic) at least 10,100 cd, zone I under twice 50L: a 20,000 cd peak just under the cut-off. Aim:
@@ -204,17 +212,25 @@ namespace Hts
 	SignalLampLight SignalLampOf(SignalLampKind Kind)
 	{
 		// R7 6.1.3.1 rear position R1: 4 .. 17 cd; R7 6.1.4.1 stop S1: 60 .. 260 cd; R6 6.1 indicators: category 1 (front) 175 .. 1,000 cd,
-		// 2a (rear) 50 .. 500 cd. The light is drawn to where it falls under 1 lux, at most 4 m for the tail lamp and 6 m for the others: a glow
-		// on the road just behind, not a flood light (design value, after the night picture of 27 Oct).
-		double Cd = 10.0, Cap = 6.0;
+		// 2a (rear) 50 .. 500 cd. The light is drawn to where it falls under 1 lux, at most 3.5 m: a glow just behind, not a flood light
+		// (design value, after the night pictures of 27 Oct).
+		double Cd = 10.0;
 		switch (Kind)
 		{
-		case SignalLampKind::Position: Cd = 10.0; Cap = 4.0; break;
+		case SignalLampKind::Position: Cd = 10.0; break;
 		case SignalLampKind::Stop: Cd = 130.0; break;
 		case SignalLampKind::FrontIndicator: Cd = 400.0; break;
 		case SignalLampKind::RearIndicator: Cd = 200.0; break;
 		}
-		return SignalLampLight{ Cd, std::min(std::sqrt(Cd), Cap) };
+		return SignalLampLight{ Cd, std::min(std::sqrt(Cd), 3.5) };
+	}
+
+	SpotBeam SignalSpot(SignalLampKind Kind)
+	{
+		// the R7 / R6 intensity along a level axis (toward the driver behind or ahead), full to 5 deg and nothing past 20 deg (R7 asks for
+		// the light to +-10 deg up and down, +-15 deg for some lamps): the road under the lamp gets only the cone's edge
+		const SignalLampLight L = SignalLampOf(Kind);
+		return SpotBeam{ L.Candela, 20.0, 5.0, 0.0, L.RangeM };
 	}
 
 	bool PlayerLampLayout(const char* VehicleId, LampLayout& Out)

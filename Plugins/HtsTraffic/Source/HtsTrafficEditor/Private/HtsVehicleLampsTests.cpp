@@ -192,14 +192,17 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	const int32 Was = Switch->GetInt();
 
 	// the switch: off by default (since the white night picture of 27 Oct), and off means dark whatever burns
-	TestEqual(TEXT("hts.Lamps.Player defaults to 0"), Switch->GetInt(), 0);
+	TestEqual(TEXT("hts.Lamps.Player defaults to -1 (automatic)"), Switch->GetInt(), -1);
 	Switch->Set(0, ECVF_SetByCode);
 	Hts::LampState Night; Night.bDipped = true; Night.bPosition = true; Night.bStop = true; Night.bIndicatorLeft = true;
 	L.SetState(Night);
 	for (int32 I = 0; I < 2; ++I) TestFalse(TEXT("switched off: headlamp dark"), L.GetHeadLight(I)->IsVisible());
 	for (int32 I = 0; I < 8; ++I) TestFalse(TEXT("switched off: lens dark"), L.GetLens(I)->IsVisible());
 	TestFalse(TEXT("switched off: rear dark"), L.GetRearLight(0)->IsVisible());
-	Switch->Set(1, ECVF_SetByCode);
+	Switch->Set(1, ECVF_SetByCode);                                   // forced on: the headlamps and position lamps burn by day too
+	L.SetState(Hts::LampState());
+	TestTrue(TEXT("forced on: headlamps lit by day"), L.GetHeadLight(0)->IsVisible() && L.GetRearLight(0)->IsVisible());
+	Switch->Set(-1, ECVF_SetByCode);                                  // automatic for the rest
 	L.SetState(Hts::LampState());
 
 	// made: two headlamps, two rear lights, four indicators, eight lenses with their mesh and material; all dark
@@ -222,7 +225,7 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	{
 		USpotLightComponent* R = L.GetRearLight(I);
 		if (!TestNotNull(TEXT("a rear light"), R)) return false;
-		TestTrue(FString::Printf(TEXT("the rear light faces back and a little down (%s)"), *R->GetForwardVector().ToString()), R->GetForwardVector().X < -0.95 && R->GetForwardVector().Z < -0.1);
+		TestTrue(FString::Printf(TEXT("the rear light faces straight back, level (%s)"), *R->GetForwardVector().ToString()), R->GetForwardVector().X < -0.99 && FMath::Abs(R->GetForwardVector().Z) < 0.01);
 		TestFalse(TEXT("signal lights cast no shadow"), R->CastShadows);
 		TestEqual(TEXT("signal lights in candela"), R->IntensityUnits, ELightUnits::Candelas);
 	}
@@ -277,7 +280,7 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	// braking: the stop lamps, stronger and a little further
 	S.bStop = true; L.SetState(S);
 	TestEqual(TEXT("stop: 130 cd"), L.GetRearLight(1)->Intensity, static_cast<float>(Hts::SignalLampOf(Hts::SignalLampKind::Stop).Candela));
-	TestTrue(TEXT("stop: at most 6 m"), L.GetRearLight(1)->AttenuationRadius <= 600.0f && L.GetRearLight(1)->AttenuationRadius > 400.0f);
+	TestTrue(TEXT("stop: the same small reach (3.5 m)"), L.GetRearLight(1)->AttenuationRadius <= 400.0f);
 	// the left indicator lit: only the left two lights and lenses
 	S.bIndicatorLeft = true; L.SetState(S);
 	TestTrue(TEXT("left indicators lit"), L.GetIndicatorLight(0)->IsVisible() && L.GetIndicatorLight(2)->IsVisible() && L.GetLens(4)->IsVisible() && L.GetLens(6)->IsVisible());
@@ -287,7 +290,7 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	Switch->Set(0, ECVF_SetByCode);
 	L.SetState(S);
 	TestFalse(TEXT("switched off while lit: dark"), L.GetHeadLight(0)->IsVisible() || L.GetRearLight(0)->IsVisible() || L.GetIndicatorLight(0)->IsVisible() || L.GetLens(0)->IsVisible());
-	Switch->Set(1, ECVF_SetByCode);
+	Switch->Set(-1, ECVF_SetByCode);
 	// day: all dark again
 	L.SetState(Hts::LampState());
 	for (int32 I = 0; I < 2; ++I) TestFalse(TEXT("day: headlamp dark"), L.GetHeadLight(I)->IsVisible());

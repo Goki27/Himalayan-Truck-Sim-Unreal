@@ -42,6 +42,9 @@ namespace Hts
 
 	/** One step of the player's lamps from the switches, the brake and the light. */
 	HTSTRAFFICCORE_API void StepPlayerLamps(const LampInput& In, LampState& S);
+	/** What is shown under the console override hts.Lamps.Player: -1 (or any other value) the state itself, 0 all dark, 1 the headlamps and
+	 *  position lamps forced on. */
+	HTSTRAFFICCORE_API LampState LampOverride(const LampState& S, int Mode);
 
 	/** A headlamp beam: its peak intensity, how far below the horizon its cut-off lies (0 for the main beam), how far the light is drawn and
 	 *  the colour temperature. Its shape is DippedBeamShare / MainBeamCandela, drawn by the engine as a light profile (BeamProfile). */
@@ -88,6 +91,8 @@ namespace Hts
 	struct SignalLampLight { double Candela = 0.0, RangeM = 0.0; };
 	enum class SignalLampKind : uint8_t { Position, Stop, FrontIndicator, RearIndicator };
 	HTSTRAFFICCORE_API SignalLampLight SignalLampOf(SignalLampKind Kind);
+	/** The light of a signal lamp as the engine draws it: a level spot with the lamp's intensity on its axis. */
+	HTSTRAFFICCORE_API SpotBeam SignalSpot(SignalLampKind Kind);
 
 	/** Where the lamps of a player vehicle sit, in the space of its body mesh (cm, as UE imported it: the same space as a socket), measured
 	 *  from the lens faces of the model (Hts.Lamps.LayoutMatchesTheLenses keeps the table and the meshes together). */

@@ -282,8 +282,7 @@ HTS_TEST(Lamps_SignalLampsAreInTheirBands)
 	HTS_CHECK(F.Candela >= 175.0 && F.Candela <= 1000.0);         // R6 6.1: category 1
 	HTS_CHECK(R.Candela >= 50.0 && R.Candela <= 500.0);           // R6 6.1: category 2a
 	HTS_CHECK(St.Candela > P.Candela);
-	HTS_CHECK(P.RangeM > 2.0 && P.RangeM <= 4.0);                  // a tail lamp is a glow on the road just behind, not a flood light
-	for (const SignalLampLight& L : { St, F, R }) HTS_CHECK(L.RangeM > 2.0 && L.RangeM <= 6.0);
+	for (const SignalLampLight& L : { P, St, F, R }) HTS_CHECK(L.RangeM > 2.0 && L.RangeM <= 4.0); // a glow just behind, never a flood light
 }
 
 
@@ -433,4 +432,49 @@ HTS_TEST(Debug_TheSpotsInNumbers)
 		for (const double A : { 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0 }) std::printf(" %.0f m %.1f", A, RoadLux(D, H, A));
 		std::printf("\n");
 	}
+}
+
+HTS_TEST(Lamps_TailLampsBarelyLightTheRoad)
+{
+	// the night picture of 27 Oct (qa5): an 8 m pink pool behind the truck. R7's intensity is along the lamp's axis, toward the driver behind;
+	// toward the road below, a real lamp gives a few per cent of it. So the signal lights are level spots with a narrow cone: from a lamp
+	// 0.9 m up, the road behind gets at most 0.5 lux from a tail lamp, a few lux from a stop lamp, and nothing past 4 m
+	for (const double H : { 0.9, 1.3 })
+	{
+		double Tail = 0.0, Stop = 0.0;
+		for (double A = 0.25; A <= 20.0; A += 0.25)
+		{
+			Tail = std::max(Tail, RoadLux(SignalSpot(SignalLampKind::Position), H, A));
+			Stop = std::max(Stop, RoadLux(SignalSpot(SignalLampKind::Stop), H, A));
+			if (A > 4.0) HTS_CHECK(RoadLux(SignalSpot(SignalLampKind::Stop), H, A) == 0.0 && RoadLux(SignalSpot(SignalLampKind::RearIndicator), H, A) == 0.0);
+		}
+		HTS_CHECK_MSG(Tail <= 0.5, "tail lamp on the road " + std::to_string(Tail) + " lx");
+		HTS_CHECK_MSG(Stop <= 3.0 && (H > 1.0 || Stop > Tail), "stop lamp on the road " + std::to_string(Stop) + " lx"); // a lamp up high lights no road within 4 m
+	}
+	for (const SignalLampKind K : { SignalLampKind::Position, SignalLampKind::Stop, SignalLampKind::FrontIndicator, SignalLampKind::RearIndicator })
+	{
+		const SpotBeam B = SignalSpot(K);
+		HTS_CHECK(B.Candela == SignalLampOf(K).Candela && B.RangeM == SignalLampOf(K).RangeM); // the R7 / R6 intensity on the axis
+		HTS_CHECK(B.PitchDownDeg == 0.0 && B.OuterHalfDeg >= 15.0 && B.OuterHalfDeg <= 25.0 && B.InnerHalfDeg < B.OuterHalfDeg); // R7: +-10..15 deg up and down
+	}
+}
+
+HTS_TEST(Lamps_TheConsoleOverride)
+{
+	// hts.Lamps.Player: -1 automatic (the default: the rules above, so lit at night and dark by day), 0 always dark, 1 the headlamps and
+	// position lamps always on (signals as they are); anything else counts as automatic
+	LampInput In; In.Daylight01 = 0.0;
+	const LampState Night = [&] { LampState S; In.Dt = 0.1; In.Time = 1.0; StepPlayerLamps(In, S); return S; }();
+	In.Daylight01 = 1.0;
+	const LampState Day = [&] { LampState S; In.Dt = 0.1; In.Time = 1.0; StepPlayerLamps(In, S); return S; }();
+	HTS_CHECK(Night.bDipped && !Day.bDipped);
+	HTS_CHECK(LampOverride(Night, -1).bDipped && !LampOverride(Day, -1).bDipped);   // automatic
+	LampState Busy = Night; Busy.bStop = true; Busy.bIndicatorLeft = true; Busy.bMain = true;
+	const LampState Off = LampOverride(Busy, 0);
+	HTS_CHECK(!Off.bDipped && !Off.bMain && !Off.bPosition && !Off.bStop && !Off.bIndicatorLeft && !Off.bIndicatorRight);
+	const LampState On = LampOverride(Day, 1);
+	HTS_CHECK(On.bDipped && On.bPosition && !On.bMain);
+	HTS_CHECK(LampOverride(Busy, 1).bStop && LampOverride(Busy, 1).bIndicatorLeft && LampOverride(Busy, 1).bMain);
+	HTS_CHECK(LampOverride(Day, 7).bDipped == Day.bDipped && LampOverride(Night, -5).bDipped == Night.bDipped);
+	HTS_CHECK(LampOverride(Busy, -1).bAutoOn == Busy.bAutoOn);      // the memory is untouched
 }

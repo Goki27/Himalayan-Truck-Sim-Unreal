@@ -8,8 +8,8 @@
 
 namespace
 {
-	TAutoConsoleVariable<int32> CVarHtsLampsPlayer(TEXT("hts.Lamps.Player"), 0,
-		TEXT("The player's vehicle lamps: 1 = lit as the switches, the light and the brake say; 0 = always dark (default since the white night picture of 27 Oct 2026)."));
+	TAutoConsoleVariable<int32> CVarHtsLampsPlayer(TEXT("hts.Lamps.Player"), -1,
+		TEXT("The player's vehicle lamps: -1 = automatic (default: the dipped beam by the sky's light, R48 Annex 13; the switches, the brake and the indicators as they are); 0 = always dark; 1 = headlamps and position lamps always on."));
 
 	// R6 / R7 colours: amber and red (the white of the headlamps comes from their colour temperature)
 	const FLinearColor GAmber(1.0f, 0.45f, 0.05f), GRed(1.0f, 0.04f, 0.02f), GHeadWhite(1.0f, 0.9f, 0.75f);
@@ -18,31 +18,30 @@ namespace
 	const TCHAR* GLensMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
 	const TCHAR* GLensMaterial = TEXT("/InterchangeAssets/Materials/FBXLegacyPhongSurfaceMaterial.FBXLegacyPhongSurfaceMaterial");
 	constexpr double LightAheadCm = 10.0;      // the lights sit this far out of the lens, so the lamp's own housing does not shadow them
-	constexpr double SignalDownDeg = 10.0;     // signal lamps face out of the vehicle, a little down: their glow lands on the road, not the sky
-	constexpr float SignalOuterDeg = 60.0f, SignalInnerDeg = 20.0f; // R7 / R6: full intensity near the axis, seen to well past 45 deg (design)
 	FVector OutAndDown(const FVector& Out, double DownDeg)
 	{
 		return Out * FMath::Cos(FMath::DegreesToRadians(DownDeg)) - FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(DownDeg));
 	}
 }
 
-bool UHtsVehicleLampsComponent::LampsEnabled()
+int32 UHtsVehicleLampsComponent::LampMode()
 {
-	return CVarHtsLampsPlayer.GetValueOnGameThread() != 0;
+	return CVarHtsLampsPlayer.GetValueOnGameThread();
 }
 
-USpotLightComponent* UHtsVehicleLampsComponent::MakeSignal(const double* At, const FVector& Out, const FLinearColor& Colour, const Hts::SignalLampLight& Light)
+USpotLightComponent* UHtsVehicleLampsComponent::MakeSignal(const double* At, const FVector& Out, const FLinearColor& Colour, Hts::SignalLampKind Kind)
 {
+	const Hts::SpotBeam B = Hts::SignalSpot(Kind);
 	USpotLightComponent* L = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
 	L->SetupAttachment(this);
 	L->SetRelativeLocation(FVector(At[0], At[1], At[2]) + Out * LightAheadCm);
-	L->SetRelativeRotation(FRotationMatrix::MakeFromX(OutAndDown(Out, SignalDownDeg)).Rotator());
+	L->SetRelativeRotation(FRotationMatrix::MakeFromX(OutAndDown(Out, B.PitchDownDeg)).Rotator());
 	L->SetIntensityUnits(ELightUnits::Candelas);
-	L->SetIntensity(static_cast<float>(Light.Candela));
+	L->SetIntensity(static_cast<float>(B.Candela));
 	L->SetLightColor(Colour);
-	L->SetAttenuationRadius(static_cast<float>(Light.RangeM * 100.0));
-	L->SetOuterConeAngle(SignalOuterDeg);
-	L->SetInnerConeAngle(SignalInnerDeg);
+	L->SetAttenuationRadius(static_cast<float>(B.RangeM * 100.0));
+	L->SetOuterConeAngle(static_cast<float>(B.OuterHalfDeg));
+	L->SetInnerConeAngle(static_cast<float>(B.InnerHalfDeg));
 	L->SetVolumetricScatteringIntensity(0.0f);
 	L->SetCastShadows(false);
 	L->SetVisibility(false);
@@ -102,9 +101,9 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 		H->RegisterComponent();
 		Head.Add(H);
 	}
-	Rear = { MakeSignal(L.TailL, -Forward, GRed, Hts::SignalLampOf(Hts::SignalLampKind::Position)), MakeSignal(L.TailR, -Forward, GRed, Hts::SignalLampOf(Hts::SignalLampKind::Position)) };
-	const Hts::SignalLampLight Front = Hts::SignalLampOf(Hts::SignalLampKind::FrontIndicator), Back = Hts::SignalLampOf(Hts::SignalLampKind::RearIndicator);
-	Indicator = { MakeSignal(L.IndFL, Forward, GAmber, Front), MakeSignal(L.IndFR, Forward, GAmber, Front), MakeSignal(L.IndRL, -Forward, GAmber, Back), MakeSignal(L.IndRR, -Forward, GAmber, Back) };
+	Rear = { MakeSignal(L.TailL, -Forward, GRed, Hts::SignalLampKind::Position), MakeSignal(L.TailR, -Forward, GRed, Hts::SignalLampKind::Position) };
+	Indicator = { MakeSignal(L.IndFL, Forward, GAmber, Hts::SignalLampKind::FrontIndicator), MakeSignal(L.IndFR, Forward, GAmber, Hts::SignalLampKind::FrontIndicator),
+		MakeSignal(L.IndRL, -Forward, GAmber, Hts::SignalLampKind::RearIndicator), MakeSignal(L.IndRR, -Forward, GAmber, Hts::SignalLampKind::RearIndicator) };
 
 	MakeLens(L.HeadL, Forward, L.HeadLensCm); MakeLens(L.HeadR, Forward, L.HeadLensCm);
 	MakeLens(L.TailL, -Forward, L.TailLensCm); MakeLens(L.TailR, -Forward, L.TailLensCm);
@@ -116,7 +115,7 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 	Shown = Hts::LampState();
 	const Hts::SpotBeam D = Hts::DippedSpot(HeadHeightM);
 	UE_LOG(LogTemp, Log, TEXT("LAMPLUX %.1f lux at 10 m (road, one dipped lamp %.2f m up: %.0f cd, cone %.1f deg pitched %.1f down), %.1f lux at 7.5 m, %s"),
-		Hts::RoadLux(D, HeadHeightM, 10.0), HeadHeightM, D.Candela, D.OuterHalfDeg, D.PitchDownDeg, Hts::RoadLux(D, HeadHeightM, 7.5), LampsEnabled() ? TEXT("lamps on (hts.Lamps.Player 1)") : TEXT("lamps OFF (hts.Lamps.Player 0)"));
+		Hts::RoadLux(D, HeadHeightM, 10.0), HeadHeightM, D.Candela, D.OuterHalfDeg, D.PitchDownDeg, Hts::RoadLux(D, HeadHeightM, 7.5), LampMode() == 0 ? TEXT("lamps OFF (hts.Lamps.Player 0)") : LampMode() == 1 ? TEXT("lamps forced on (hts.Lamps.Player 1)") : TEXT("lamps automatic (hts.Lamps.Player -1)"));
 }
 
 void UHtsVehicleLampsComponent::ShowLens(int32 I, bool bOn, const FLinearColor& Colour, double Candela)
@@ -129,7 +128,7 @@ void UHtsVehicleLampsComponent::ShowLens(int32 I, bool bOn, const FLinearColor& 
 void UHtsVehicleLampsComponent::SetState(const Hts::LampState& Wanted)
 {
 	if (!bMade) return;
-	const Hts::LampState S = LampsEnabled() ? Wanted : Hts::LampState();
+	const Hts::LampState S = Hts::LampOverride(Wanted, LampMode());
 	const bool bHeadChange = S.bDipped != Shown.bDipped || S.bMain != Shown.bMain;
 	const bool bRearChange = S.bPosition != Shown.bPosition || S.bStop != Shown.bStop;
 	const bool bIndChange = S.bIndicatorLeft != Shown.bIndicatorLeft || S.bIndicatorRight != Shown.bIndicatorRight;

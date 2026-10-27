@@ -3,11 +3,12 @@
 // The lamps of the player's vehicle as lights (Hts::StepPlayerLamps says which burn; HtsLamps.h has the regulations and the guards):
 // - each headlamp is a spot light that casts shadows, pitched so its top edge sits at the horizon (Hts::DippedSpot / MainSpot: about 25 lux
 //   on the road 10 m ahead, at most 100 lux anywhere), with no fog scattering;
-// - a small spot sits at each rear lamp and indicator, facing out of the vehicle, so nothing lights the cargo body;
+// - a small level spot sits at each rear lamp and indicator (Hts::SignalSpot: the R7 / R6 intensity toward the driver behind or ahead, a 20 deg
+//   cone, 3.5 m), so the road under it gets only a faint glow and nothing lights the cargo body;
 // - each lens gets a small glowing disc of a few hundred cd/m2 (Hts::LensNits), shown only while the lamp burns.
 // Everything is attached to the body mesh, so the lamps sway with the cab; components are touched only when a lamp changes. The console
-// variable hts.Lamps.Player (0 = all dark) switches the lights off. It defaults to 0 since the night picture of 27 Oct went white: the
-// lamps come back on with "hts.Lamps.Player 1". The traffic still uses UHtsTrafficLampsComponent (estimated corners, no lenses).
+// variable hts.Lamps.Player overrides (Hts::LampOverride): -1 automatic (the default: lit at night by the sky's light, dark by day), 0 all
+// dark, 1 headlamps always on. The traffic still uses UHtsTrafficLampsComponent (estimated corners, no lenses).
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
@@ -26,10 +27,10 @@ class HTSTRAFFIC_API UHtsVehicleLampsComponent : public USceneComponent
 public:
 	/** Makes the lights at the layout's lamps (mesh space) and attaches them to Body; call once, after Body is registered. */
 	void Setup(UStaticMeshComponent* Body, const Hts::LampLayout& Layout);
-	/** Shows State, or nothing while hts.Lamps.Player is 0. */
+	/** Shows State under the hts.Lamps.Player override (Hts::LampOverride). */
 	void SetState(const Hts::LampState& State);
-	/** hts.Lamps.Player: false = the player's lamps stay dark whatever burns. */
-	static bool LampsEnabled();
+	/** hts.Lamps.Player: -1 automatic (default), 0 always dark, 1 headlamps always on. */
+	static int32 LampMode();
 
 	const Hts::LampState& GetState() const { return Shown; }
 	USpotLightComponent* GetHeadLight(int32 Side) const { return Head.IsValidIndex(Side) ? Head[Side].Get() : nullptr; } // 0 left, 1 right
@@ -39,7 +40,7 @@ public:
 	double GetLampHeightM() const { return HeadHeightM; }
 
 private:
-	USpotLightComponent* MakeSignal(const double* At, const FVector& Out, const FLinearColor& Colour, const Hts::SignalLampLight& Light);
+	USpotLightComponent* MakeSignal(const double* At, const FVector& Out, const FLinearColor& Colour, Hts::SignalLampKind Kind);
 	UStaticMeshComponent* MakeLens(const double* At, const FVector& Out, double DiameterCm);
 	void ShowLens(int32 I, bool bOn, const FLinearColor& Colour, double Candela);
 
