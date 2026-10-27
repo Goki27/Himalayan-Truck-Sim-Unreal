@@ -22,6 +22,7 @@
 #include "World/Core/HtsWorldJson.h"
 #include "Widgets/SNullWidget.h"
 #include "UI/Core/HtsUiFile.h"
+#include "UI/Core/HtsUiStart.h"
 #include "UI/Core/HtsUiVehBindings.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "UI/HtsUiDiskFs.h"
@@ -101,10 +102,13 @@ UHtsUiSubsystem* UHtsUiSubsystem::Get(const UObject* WorldContext)
 
 bool UHtsUiSubsystem::FrontEndWanted()
 {
+	bool bDirect = false;
+	std::string Args;
 #if !UE_BUILD_SHIPPING
-	if (FParse::Param(FCommandLine::Get(), TEXT("HtsDirectDrive"))) return false;
+	bDirect = FParse::Param(FCommandLine::Get(), TEXT("HtsDirectDrive"));
+	UiSubReadProjectFile(TEXT("Data/Generated/ue_drive_args.json"), Args);   // scripted and recorded drives say so here (front_end, script, route, keys): HtsUiStart.h
 #endif
-	return CVarHtsUiFrontEnd.GetValueOnAnyThread() != 0;
+	return HtsUi::ShouldStartFrontEnd(CVarHtsUiFrontEnd.GetValueOnAnyThread() != 0, bDirect, Args);
 }
 
 void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
