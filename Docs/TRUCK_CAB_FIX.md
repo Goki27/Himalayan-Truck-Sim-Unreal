@@ -8,20 +8,20 @@ Producer's cab picture (Yak, 11 km/h): hazy glass, flags / radio / GPS / clock s
 - If the physics session's folder rename (Kraz250 to Yak, Magirus290 to Markhor, CT680 to Monal) ran first: change the destination column of the tsv to the new folders (`sed` on the folder names), then run.
 - Check: the Yak dash shows a tricolour, a blank radio, a plain blue-green tablet, no clock logo; the Kraz frame plate and the Magirus cab plate are blank.
 
-## 2. Cab glass: clear, 90 % transmittance
+## 2. Cab glass: clear, about 95 % transmittance
 Cause (Unity materials of the three trucks): `M_Kraz_Glass`, `M_Magirus_Glass`, `M_Magirus_InteriorGlass`, `M_CT680_Glass` are tinted by a flat grey atlas texture (mean 0.42 to 0.45, panes 0.47, frames 0.3, a near-black rectangle in the corner: the "band at the top") at a constant alpha of 0.45. That is a 45 % grey veil, plus the dark strip. The CT680 texture has an alpha of 0.56 on average, the same problem.
 
-Fix: replace the content of each of these materials (same asset, so every mesh keeps its slot): Kraz250, Kraz250Dump, Kraz250Tanker, Kraz250Cement, Kraz250Mixer (`M_Kraz_Glass`), Magirus290 (`M_Magirus_Glass`, `M_Magirus_InteriorGlass`), CT680 (`M_CT680_Glass`). Leave `*_MirrorGlass` and `M_CT680_GaugeGlass` alone.
+Fix: replace the content of each of these materials (same asset, so every mesh keeps its slot): Kraz250, Kraz250Dump, Kraz250Tanker, Kraz250Cement, Kraz250Mixer (`M_Kraz_Glass`), Magirus290 (`M_Magirus_Glass`, `M_Magirus_InteriorGlass`), CT680 (`M_CT680_Glass`). `M_CT680_GaugeGlass` gets the same recipe with a constant Opacity 0.03 (HUD session: gauge glass clear too). Leave `*_MirrorGlass` alone. A light tint on the top band of the windscreen is allowed (HUD session) but not needed. Test in the cab view at noon and in shade (journey args or cockpit_args.json); the cab camera is FOV 70, eye 0.93 m behind the wheel: look at the A-pillars and the dash from there.
 
 | Setting | Value |
 |---|---|
 | Blend Mode / Shading Model | Translucent / Default Lit |
-| Two Sided | on (both faces render, no back-face culling hole) |
+| Two Sided | OFF (HUD session: no double-sided blending in the cab view; the panes face outward) |
 | Lighting Mode | Surface Forward Shading |
 | Base Color | constant (0.90, 0.93, 0.93), NO texture |
 | Metallic / Specular / Roughness | 0 / 0.5 / 0.04 |
-| Opacity | Lerp(A = 0.08, B = 0.35, Alpha = Fresnel(Exponent 4, BaseReflectFraction 0.04)) : 91 % transmittance looking straight through, a faint reflection at a grazing angle |
-| Opacity of `M_Magirus_InteriorGlass` | constant 0.02 (it sits behind the outer pane: two layers would add up to 17 %) |
+| Opacity | Lerp(A = 0.04, B = 0.20, Alpha = Fresnel(Exponent 5, BaseReflectFraction 0.04)) : about 95 % transmittance looking straight through, a faint reflection only at a grazing angle |
+| Opacity of `M_Magirus_InteriorGlass` | constant 0.02 (it sits behind the outer pane: two layers would add up) |
 | Refraction, Translucency pass, sort priority | none, Standard, 0 |
 
 - The Body static meshes must not be Nanite (Nanite does not draw translucent sections): check `Nanite Settings` of the Body of each truck; the importer already turns it off for meshes with a `_Glass_` slot, these truck meshes came from another import path, so look once.
