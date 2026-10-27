@@ -16,6 +16,7 @@ namespace HtsJobs
 		struct Road
 		{
 			int FromJ = -1, ToJ = -1;
+			int Cls = 4;                         // road class of the road graph: 0 trunk (NH) .. 4 minor (the atlas draws 0 to 2)
 			std::vector<double> S, X, Y, Z;      // game metres along the road, position and height of each station
 			std::vector<double> CumUp, CumDown;  // game metres of climb and descent from the start of the road to each station
 			double MaxGrade = 0.0;               // steepest |dz/ds| of the road in the game's units

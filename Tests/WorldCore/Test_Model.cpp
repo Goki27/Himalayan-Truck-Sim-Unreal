@@ -179,6 +179,28 @@ HTS_TEST(Model_DraggingMovesTheMapWithTheMouse)
 	HTS_CHECK(M.IsHome());
 }
 
+HTS_TEST(Model_AGlideCanTakeLongerAndNeverZeroOrNegative)
+{
+	const LoadedWorld L = MustLoadWorld();
+	MapModel M;
+	Prepare(M, L.World);
+	M.SetView(M.ViewOfWorld());
+	M.SetGlideDuration(2.0);
+	M.GlideTo(M.ViewHome());
+	int Steps = 0;
+	while (M.IsGliding() && Steps < 1000) { M.Update(1.0 / 60.0); ++Steps; }
+	HTS_CHECK_MSG(Steps >= 118 && Steps <= 122, "a glide of 2 s takes about 120 frames, took " + std::to_string(Steps));
+	M.SetGlideDuration(0.0);                                      // nonsense falls back to the default
+	M.GlideTo(M.ViewOfWorld());
+	Steps = 0;
+	while (M.IsGliding() && Steps < 1000) { M.Update(1.0 / 60.0); ++Steps; }
+	HTS_CHECK_MSG(Steps >= 40 && Steps <= 44, "the default glide is 0.7 s, took " + std::to_string(Steps));
+	M.SetGlideDuration(-5.0);
+	M.GlideTo(M.ViewHome());
+	M.Update(1.0);
+	HTS_CHECK(!M.IsGliding());
+}
+
 HTS_TEST(Model_TheViewGlidesAndArrives)
 {
 	const LoadedWorld L = MustLoadWorld();

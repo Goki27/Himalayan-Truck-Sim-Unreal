@@ -31,6 +31,7 @@ namespace HtsJobs
 			RoadGraph::Road R;
 			R.FromJ = static_cast<int>(J.NumberOr("from_j", -1.0));
 			R.ToJ = static_cast<int>(J.NumberOr("to_j", -1.0));
+			R.Cls = static_cast<int>(J.NumberOr("cls", 4.0));
 			const int N = static_cast<int>(J.NumberOr("n", 0.0));
 			if (N < 2) { Error = Where + ": a road needs at least two stations"; return false; }
 			const char* Names[4] = { "s", "x", "y", "z" };

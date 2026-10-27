@@ -83,6 +83,8 @@ namespace HtsWorld
 		void ZoomAt(const Vec2& ScreenPoint, double Factor);
 		void Update(double DeltaSeconds);
 		bool IsGliding() const { return Progress < 1.0; }
+		/** How long the next glides take (the opening zoom of the atlas is slower than a click); a value that is not positive gives the default GlideSeconds. */
+		void SetGlideDuration(double Seconds) { GlideDuration = Seconds > 0.05 ? Seconds : GlideSeconds; }
 		/** 0 = far out .. 1 = close: small cities appear and the fine grid fades in with it. */
 		double DetailAmount() const;
 
@@ -114,6 +116,8 @@ namespace HtsWorld
 		Vec2 CardSize = Vec2(260, 58);
 		MapView Current, GlideStart, GlideEnd;
 		double Progress = 1.0;
+		double GlideDuration = GlideSeconds;    // for the next glide
+		double ActiveDuration = GlideSeconds;   // of the glide that runs
 		bool bMoved = false;     // the player has moved the camera: a change of the map rectangle keeps the view instead of opening the home view again
 	};
 }

@@ -10,6 +10,7 @@
 #include "World/HtsWorldMapSubsystem.h"
 
 class APlayerController;
+class SHtsButton;
 struct FSlateBrush;
 
 class SHtsWorldMapView : public SCompoundWidget
@@ -89,6 +90,8 @@ private:
 	bool bDragging = false;
 	bool bFocused = false;
 	bool bCenteredOnPlayer = false;
+	TSharedPtr<SHtsButton> StartButton;
+	bool bOpened = false;      // the opening zoom has been started
 	int32 FocusTries = 0;
 	double Seconds = 0.0;
 

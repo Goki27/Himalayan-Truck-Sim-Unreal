@@ -213,6 +213,7 @@ namespace HtsWorld
 		}
 		GlideStart = Current;
 		GlideEnd = Target;
+		ActiveDuration = GlideDuration;   // this glide keeps its time even when the setting changes while it runs
 		Progress = 0.0;
 	}
 
@@ -242,7 +243,7 @@ namespace HtsWorld
 	void MapModel::Update(double DeltaSeconds)
 	{
 		if (Progress >= 1.0) return;
-		Progress = std::min(1.0, Progress + DeltaSeconds / GlideSeconds);
+		Progress = std::min(1.0, Progress + DeltaSeconds / ActiveDuration);
 		Current = Progress >= 1.0 ? GlideEnd : MapView::Blend(GlideStart, GlideEnd, ModelEase(Progress));
 	}
 

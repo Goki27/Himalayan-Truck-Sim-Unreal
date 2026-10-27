@@ -40,6 +40,8 @@ public:
 	// ---------------------------------------------------------------- data (read only)
 	/** False when world_map.json or progress_rules.json could not be loaded: GetLoadProblem says why. */
 	bool IsReady() const { return bReady; }
+	/** For automation tests: loads the data files without a game instance (no save slot is read). */
+	void InitializeForTesting() { LoadData(); }
 	const FString& GetLoadProblem() const { return LoadProblem; }
 	const HtsWorld::WorldMap& GetWorldMap() const { return Data; }
 	const HtsWorld::RuleBook& GetRules() const { return Rules; }
