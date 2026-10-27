@@ -807,23 +807,23 @@ HTS_TEST(Hill_AnOvertakerFlashesInsteadOfTootingAtNight)
 	HTS_CHECK_MSG(Night.second >= 1 && Night.first == 0, "by night flashes: " + std::to_string(Night.second) + ", toots " + std::to_string(Night.first));
 }
 
-HTS_TEST(Hill_ALongVehicleWaitsItsOwnLengthFurtherBackFromAHairpin)
+namespace
 {
-	// D64 (the recorded Play of 2026-10-27, frame t040): a coach waiting for the player's truck with its nose 2 m before the hairpin stood across the
-	// apex the truck swung through. A long vehicle's body on the approach curve is what sweeps into the other's path, so it waits its own half length
-	// further back than a car does; a car keeps the 2 m.
-	auto NoseStopBeforeTheBend = [](const char* Type) -> double
+	/** A vehicle of Type comes to a hairpin the player's truck (half length HisHalfLen) is already crawling down through; returns how far before the
+	 *  bend's first flag its nose came to rest. The meeting director is on, as in the game: the vehicle stands at the bend rule's line while its
+	 *  state is the director's role, so the stop is read from the speed. */
+	double NoseStopBeforeTheBend(const char* Type, double HisHalfLen)
 	{
 		auto Road = MakeBendRoad(400.0, 18.0, Pi * 0.6, 400.0, 3.5);
 		const Hts::Road& R = Road->TheRoad;
 		double HpStart = -1.0, HpEnd = -1.0;
 		for (double X = 0.0; X < R.EndS; X += 2.0)
 			if ((R.FlagsAt(X) & RoadFlag::Hairpin) != 0) { if (HpStart < 0.0) HpStart = X; HpEnd = X; }
-		HTS_REQUIRE(HpStart > 0.0 && HpEnd > HpStart + 10.0);
+		if (!(HpStart > 0.0 && HpEnd > HpStart + 10.0)) return -1.0;
 		DriveSim W(std::move(Road));
 		Driver& D = W.Add(Type, "Normal", HpStart - 120.0, +1, 8.0);
 		W.bHasPlayer = true;
-		W.Player = FixedBody(HpEnd - 6.0, 1.0, 4.5, 1.25, -1); // the player's truck already inside the hairpin, crawling down through it: whoever is in the bend goes first
+		W.Player = FixedBody(HpEnd - 6.0, 1.0, HisHalfLen, 1.25, -1); // the player's truck already inside the hairpin, crawling down through it: whoever is in the bend goes first
 		W.Player.bIsPlayer = true;
 		W.Player.State = DriverState::Cruise;
 		W.Player.VAlong = -1.0;
@@ -831,17 +831,35 @@ HTS_TEST(Hill_ALongVehicleWaitsItsOwnLengthFurtherBackFromAHairpin)
 		for (int I = 0; I < RoundToInt(60.0 / 0.05); ++I)
 		{
 			W.Step(0.05);
-			// the meeting director is on, as in the game: the vehicle stands at the bend rule's line while its state is the director's role, so the stop is read from the speed
 			if (StopAt < 0.0 && I > 40 && D.V < 0.3) StopAt = D.S + D.HalfLen();
 			if (!HtsTest::Setting("trace").empty() && I % 40 == 0)
 				std::printf("    t %.0f %s s %.1f (bend at %.1f) d %.2f v %.1f %s/%s | player s %.1f\n", W.Time, Type, D.S, HpStart, D.D, D.V, ToString(D.State), ToString(D.PlanRole), W.Player.S);
 		}
-		HTS_REQUIRE(StopAt > 0.0);
-		return HpStart - StopAt; // the nose's distance before the hairpin
-	};
-	const double Car = NoseStopBeforeTheBend("Hatchback"), Bus = NoseStopBeforeTheBend("Hill bus");
-	HTS_CHECK_MSG(Car >= 1.5 && Car <= 4.0, "a car's nose stops about 2 m before the bend: " + Show(Car) + " m");
-	HTS_CHECK_MSG(Bus >= 5.5 + 1.5 && Bus <= 5.5 + 4.0, "the coach (half length 5.5 m) stops its own half length further back: " + Show(Bus) + " m");
+		return StopAt > 0.0 ? HpStart - StopAt : -1.0; // the nose's distance before the hairpin
+	}
+}
+
+HTS_TEST(Hill_ALongVehicleWaitsItsOwnLengthFurtherBackFromAHairpin)
+{
+	// D64 (the recorded Play of 2026-10-27, frame t040): a coach waiting for the player's truck with its nose 2 m before the hairpin stood across the
+	// apex the truck swung through. A long vehicle's body on the approach curve is what sweeps into the other's path, so it waits its own half length
+	// further back than a car does; a car keeps the 2 m (plus the room for the truck's own exit sweep, D69, the same for both: the difference is the test).
+	const double Car = NoseStopBeforeTheBend("Hatchback", 4.5), Bus = NoseStopBeforeTheBend("Hill bus", 4.5);
+	HTS_REQUIRE(Car > 0.0 && Bus > 0.0);
+	HTS_CHECK_MSG(Bus - Car >= 5.5 - 1.5 && Bus - Car <= 5.5 + 1.5, "the coach (half length 5.5 m) stops its own half length further back than the car: " + Show(Bus - Car) + " m further");
+}
+
+HTS_TEST(Hill_TheWaitLineBeforeAHairpinLeavesRoomForHisExitSweep)
+{
+	// Take 3 of the hairpin film (D69, 2026-10-27 15:10): the player's truck came through NH109's switchback with its centre hugging the inside at
+	// d +2 and its body yawed 25 degrees across the road at the exit (a 9.7 m vehicle in an 11-20 m bend spans 30-40 degrees of arc), so its nose was
+	// still in the oncoming lane 5 m beyond the bend's flags and its right front corner met the nose of the coach standing 2.4 m before them. The
+	// bend's end is where his CENTRE leaves it; his nose is his half length further. So the waiting vehicle's line moves back by the oncoming
+	// vehicle's half length, on top of its own 2 m and D64's own-body rule.
+	const double Truck = NoseStopBeforeTheBend("Hatchback", 4.8), Small = NoseStopBeforeTheBend("Hatchback", 2.1);
+	HTS_REQUIRE(Truck > 0.0 && Small > 0.0);
+	HTS_CHECK_MSG(Truck >= 2.0 + 4.8 - 1.0 && Truck <= 2.0 + 4.8 + 2.5, "a car's nose stops 2 m plus the truck's half length (4.8 m) before the bend: " + Show(Truck) + " m");
+	HTS_CHECK_MSG(Truck - Small >= 2.7 - 1.0 && Truck - Small <= 2.7 + 1.0, "the room grows with his length: " + Show(Truck - Small) + " m more for the truck than for a 4.2 m body (wanted about 2.7)");
 }
 
 HTS_TEST(Hill_ABusWaitsBeforeAHairpinWhenTheTruckWillReachItFirstAndAFastCarGoes)

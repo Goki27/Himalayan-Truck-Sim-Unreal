@@ -421,8 +421,11 @@ namespace Hts
 				double HpStart2 = 0.0, HpLen2 = 0.0;
 				HairpinAhead(R, 50.0, HpStart2, HpLen2);
 				// the nose stops 2 m before the bend; a long vehicle its own half length further back, so its body stays off the approach curve the other one
-				// sweeps through (D64: a coach with its nose 2 m before the hairpin stood across the apex the truck came round)
-				StopIn(HpStart2 - HalfLen() - 2.0 - (Type->bHeavy ? HalfLen() : 0.0));
+				// sweeps through (D64: a coach with its nose 2 m before the hairpin stood across the apex the truck came round); and his half length
+				// further still, because the bend's end is where his centre leaves it while his nose, still yawed across the road, is his half length
+				// beyond (D69: the truck came out of the 11 m switchback with its centre on its own side and its nose in the other lane, into the
+				// nose of a coach standing 2.4 m before the flags)
+				StopIn(HpStart2 - HalfLen() - 2.0 - (Type->bHeavy ? HalfLen() : 0.0) - Onc.HalfLen);
 				// with a part from the meeting director, his part rules and the bend only adds its stop
 				if (!bDirected)
 				{
