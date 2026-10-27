@@ -167,7 +167,8 @@ HTS_TEST(Strings_TheDriveHudTextsExistInBothLanguagesWithTheirArguments)
 	StringTable T;
 	std::string Err;
 	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
-	const struct { const char* Key; int Args; } Wanted[] = { { "hud.air.low", 1 }, { "hud.air.spring", 0 }, { "hud.engine_off", 1 }, { "hud.starting", 0 }, { "hud.handbrake_on", 1 } };
+	const struct { const char* Key; int Args; } Wanted[] = { { "hud.air.low", 1 }, { "hud.air.spring", 0 }, { "hud.engine_off", 1 }, { "hud.starting", 0 }, { "hud.handbrake_on", 1 },
+		{ "hud.engine_hold", 1 }, { "hud.engine_clutch", 2 }, { "hud.engine_nocatch", 1 }, { "hud.engine_stopping", 0 }, { "hud.clutch_to_shift", 1 }, { "hud.gearbox_auto", 0 }, { "hud.gearbox_manual", 1 } };   // the cold start: hold E, with the clutch on a manual gearbox
 	for (const auto& W : Wanted)
 	{
 		HTS_CHECK_MSG(T.Has(W.Key), std::string("missing: ") + W.Key);
@@ -184,6 +185,9 @@ HTS_TEST(Strings_TheDriveHudTextsExistInBothLanguagesWithTheirArguments)
 	}
 	HTS_CHECK_EQ(T.Format("hud.engine_off", Lang::En, { "E" }), std::string("ENGINE OFF - press E"));
 	HTS_CHECK_EQ(T.Format("hud.air.low", Lang::En, { "4.2" }), std::string("LOW AIR 4.2 bar"));
+	HTS_CHECK_EQ(T.Format("hud.engine_hold", Lang::En, { "E" }), std::string("ENGINE OFF - HOLD E to start"));
+	HTS_CHECK_EQ(T.Format("hud.engine_clutch", Lang::En, { "E", "Shift" }), std::string("ENGINE OFF - press the clutch (Shift) and HOLD E"));   // {1} is the clutch, {0} the key
+	HTS_CHECK_EQ(T.Format("hud.gearbox_manual", Lang::En, { "Shift" }), std::string("MANUAL GEARBOX - clutch: Shift"));
 }
 
 HTS_TEST(Strings_TheDriveClusterTextsExistInBothLanguages)

@@ -232,6 +232,26 @@ HTS_TEST(Bindings_APadKeyMayBeSharedOnlyByTwoDifferentContexts)
 	HTS_CHECK_EQ(Saved.Effective("ShiftDown", BindSlot::Pad), std::string("Gamepad_DPad_Left"));
 }
 
+HTS_TEST(Bindings_TheClutchAndTheExhaustBrakeShareTheLeftBumperInTheirOwnGearboxes)
+{
+	BindingMap M;
+	M.Init(ToBindingDefaults(HtsVeh::Bindings()));
+	HTS_CHECK(M.Collisions().empty());
+	HTS_CHECK_EQ(M.Effective("Clutch", BindSlot::Key1), std::string("LeftShift"));
+	HTS_CHECK_EQ(M.Effective("Clutch", BindSlot::Pad), std::string("Gamepad_LeftShoulder"));
+	HTS_CHECK_EQ(M.Effective("ExhaustBrake", BindSlot::Key1), std::string("LeftControl"));
+	HTS_CHECK_EQ(M.Effective("ExhaustBrake", BindSlot::Pad), std::string("Gamepad_LeftShoulder"));
+	HTS_CHECK_EQ(M.Effective("ShiftUp", BindSlot::Key2), std::string("PageUp"));
+	HTS_CHECK_EQ(M.Effective("ShiftUp", BindSlot::Key1), std::string("MouseScrollUp"));
+	// the player may not take the clutch's key for another action, nor put the horn on the bumper both gearboxes use
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "LeftShift", false) == RebindResult::Conflict);
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Pad, "Gamepad_LeftShoulder", false) == RebindResult::Conflict);
+	// a swap hands each action the other's key and the table stays free of collisions
+	HTS_CHECK(M.Rebind("Horn", BindSlot::Key1, "LeftShift", true) == RebindResult::Swapped);
+	HTS_CHECK_EQ(M.Effective("Clutch", BindSlot::Key1), std::string("H"));
+	HTS_CHECK(M.Collisions().empty());
+}
+
 HTS_TEST(Bindings_TheRealTableKeepsThePadContextOfTheDrivingCode)
 {
 	const std::vector<BindingDefault> Defs = ToBindingDefaults(HtsVeh::Bindings());
