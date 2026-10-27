@@ -35,6 +35,7 @@
 #include "Vehicle/Core/HtsVehMirrors.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "StaticMeshResources.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
@@ -346,6 +347,36 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		const FVector FwdMesh = FRotator(0.f, LoadedDef->ArtYawDeg, 0.f).UnrotateVector(FVector::ForwardVector);
 		if (FVector::DotProduct(Axis, FwdMesh) < 0.0) Axis = -Axis;
 		SteerAxis = Axis;
+		// the true column axis and hub from the vertices (HtsVeh::FitDisc): the cab's wheel is tilted, the thinnest side of the bounding box is not its column and the wheel swung. The vertex data is on the CPU
+		// in the editor; a cooked build without CPU access keeps the box (to be baked into the data of the model before shipping)
+		FString FitNote = TEXT("box (no vertex data)");
+		if (const FStaticMeshRenderData* RD = SteeringWheelMesh->GetStaticMesh()->GetRenderData())
+			if (RD->LODResources.Num() > 0)
+			{
+				const FPositionVertexBuffer& PB = RD->LODResources[0].VertexBuffers.PositionVertexBuffer;
+				const uint32 NV = PB.GetNumVertices();
+				std::vector<HtsVeh::Vec3> Pts;
+				if (NV >= 8 && PB.GetVertexData() != nullptr)
+				{
+					const uint32 Step = FMath::Max<uint32>(1, NV / 6000);
+					for (uint32 V = 0; V < NV; V += Step) { const FVector3f Q = PB.VertexPosition(V); Pts.push_back(HtsVeh::Vec3{ Q.X, Q.Y, Q.Z }); }
+				}
+				const HtsVeh::DiscFit Fit = HtsVeh::FitDisc(Pts);
+				if (Fit.bOk)
+				{
+					FVector N(Fit.Normal.X, Fit.Normal.Y, Fit.Normal.Z);
+					if (FVector::DotProduct(N, FwdMesh) < 0.0) N = -N;
+					SteerAxis = N.GetSafeNormal();
+					SteerPivot = FVector(Fit.Centre.X, Fit.Centre.Y, Fit.Centre.Z);
+					SteerRimM = static_cast<float>(Fit.Radius * 0.01);
+					FitNote = FString::Printf(TEXT("fitted from %d vertices"), static_cast<int32>(Pts.size()));
+				}
+				else FitNote = FString::Printf(TEXT("box (%d vertices, no disc found)"), static_cast<int32>(Pts.size()));
+			}
+#if !UE_BUILD_SHIPPING
+		UE_LOG(LogTemp, Log, TEXT("HtsTruck: STEERWHEEL axis (%.3f %.3f %.3f) hub (%.1f %.1f %.1f) cm in the mesh, %s; box axis (%.0f %.0f %.0f)"), SteerAxis.X, SteerAxis.Y, SteerAxis.Z, SteerPivot.X, SteerPivot.Y, SteerPivot.Z, *FitNote, Axis.X, Axis.Y, Axis.Z);
+		SteerNote = FString::Printf(TEXT("steering wheel axis (%.3f %.3f %.3f) hub (%.1f %.1f %.1f) cm, %s"), SteerAxis.X, SteerAxis.Y, SteerAxis.Z, SteerPivot.X, SteerPivot.Y, SteerPivot.Z, *FitNote);
+#endif
 	{
 		double R = 0.0; for (int32 k = 0; k < 3; ++k) if (k != Min) R = FMath::Max(R, B.BoxExtent[k]);
 		SteerRadius = static_cast<float>(R);
@@ -357,7 +388,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		const FTransform WheelT = SteeringWheelMesh->GetComponentTransform();
 		const FVector WheelM = HullT.InverseTransformPosition(WheelT.TransformPosition(SteerPivot)) * 0.01;
 		const FVector AxisV = HullT.GetRotation().Inverse().RotateVector(WheelT.GetRotation().RotateVector(SteerAxis));
-		const HtsVeh::Vec3 Eye = HtsVeh::EyeFromWheel(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z });
+		const HtsVeh::Vec3 Eye = HtsVeh::EyeForRim(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z }, SteerRimM);      // SteerRimM 0 (no fit): the plain eye
 		const bool bUse = HtsVeh::EyeIsPlausible(Eye, HtsVeh::Vec3{ LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z });
 		if (bUse) CockpitCam->SetRelativeLocation(FVector(Eye.X, Eye.Y, Eye.Z) * 100.0);
 #if !UE_BUILD_SHIPPING
@@ -1038,7 +1069,7 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	if (ViewIndex == 7) { LookYaw = 0.f; LookPitch = 0.f; }                                              // the cinematic view flies by itself
 	LookBackBlend = FMath::FInterpConstantTo(LookBackBlend, bBack ? 1.f : 0.f, Dt, 4.f);
 	const float Yaw = FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend);
-	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(LookPitch + SwayPitch, Yaw, SwayRoll));          // the head rides with the cab
+	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(LookPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg) + SwayPitch, Yaw, SwayRoll));          // the head rides with the cab
 	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + LookPitch, Yaw, 0.f));
 }
 
@@ -1222,6 +1253,14 @@ void AHtsTruckPawn::TakeShot(const TCHAR* Tag)
 	LogTest(Tag);
 #if !UE_BUILD_SHIPPING
 	LogCamGround(TEXT("CAMGROUND shot"));
+	if (SteeringWheelMesh && LastOutput.Wheels.Num() > 0)
+	{
+		const double RoadDeg = FMath::RadiansToDegrees(static_cast<double>(LastOutput.Wheels[0].SteerRad)), WheelDeg = FMath::RadiansToDegrees(HtsVeh::SteeringWheelAngle(LastOutput.Wheels[0].SteerRad));
+		const FQuat RelQ = SteeringWheelMesh->GetRelativeRotation().Quaternion();
+		FVector Ax; float Ang;
+		RelQ.ToAxisAndAngle(Ax, Ang);
+		AppendTestLog(FString::Printf(TEXT("STEER shot: key %.2f, road wheel %.1f deg, steering wheel %.0f deg (shown: %.0f deg about (%.2f %.2f %.2f)); %s"), Input.Steer, RoadDeg, WheelDeg, FMath::RadiansToDegrees(Ang), Ax.X, Ax.Y, Ax.Z, *SteerNote));
+	}
 	if (ViewIndex == 1 && CockpitCam) AppendTestLog(FString::Printf(TEXT("COCKPIT shot: look pitch %.0f yaw %.0f, head lift up %.1f cm forward %.1f cm, bob %.1f %.1f cm, eye (cab space) %.1f %.1f %.1f cm; %s"), LookPitch, LookYaw, HeadLiftNow.UpM * 100.0, HeadLiftNow.FwdM * 100.0, HeadBobNow.X * 100.0, HeadBobNow.Y * 100.0, EyeRest.X, EyeRest.Y, EyeRest.Z, *CockpitEyeNote));
 #endif
 }

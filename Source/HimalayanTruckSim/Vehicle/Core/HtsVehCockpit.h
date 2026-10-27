@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "Vehicle/Core/HtsVehView.h"
 
@@ -14,7 +15,9 @@ namespace HtsVeh
 	{
 		constexpr double FovDeg = 85.0;               // a real cab view (80-90); the old 80 felt like a tunnel
 		constexpr double BackFromWheelM = 0.63;       // the eye is this far back along the steering column from the wheel centre (QA 2026-10-27: 0.50 sat right at the wheel, ETS has it about 60 cm) ...
-		constexpr double UpFromWheelM = 0.20;         // ... and this much higher (the wheel should fill only the lower third of the picture)
+		constexpr double UpFromWheelM = 0.30;         // ... and this much higher (producer: "the cockpit looks too low": with the default pitch below, the wheel rim sits in the lower third)
+		constexpr double RimTopY = 0.66;              // the top of the wheel rim shows this far down the picture (0 top, 1 bottom): the lower third
+		constexpr double DefaultPitchDeg = -8.0;      // the head looks a little down (ETS): the horizon moves up to about the upper third of the picture
 		constexpr double MaxEyeShiftM = 1.5;          // a derived eye further than this from the authored one is a wrong mesh: the authored eye stays
 		constexpr double LookDownStartDeg = 4.0;      // looking down less than this moves nothing
 		constexpr double LookDownFullDeg = 30.0;      // at this angle down the lift is complete
@@ -33,6 +36,42 @@ namespace HtsVeh
 		Vec3 A{ 1.0, 0.0, 0.0 };
 		if (std::isfinite(L) && L > 1e-6 && std::fabs(AxisFwd.Z / L) < 0.9) A = Vec3{ AxisFwd.X / L, AxisFwd.Y / L, AxisFwd.Z / L };
 		return Vec3{ WheelM.X - A.X * Cockpit::BackFromWheelM, WheelM.Y - A.Y * Cockpit::BackFromWheelM, WheelM.Z - A.Z * Cockpit::BackFromWheelM + Cockpit::UpFromWheelM };
+	}
+
+	/** Where a point of the cab shows on the screen, as a fraction of the picture height from the top (0 top, 1 bottom): ForwardM ahead of the eye and UpM above it, the camera pitched PitchDeg (negative = down),
+	 *  HFovDeg the horizontal field of view, Aspect = width / height. NaN when a number is not usable or the point is behind the camera. */
+	inline double ScreenYFraction(double ForwardM, double UpM, double PitchDeg, double HFovDeg, double Aspect)
+	{
+		const double Nan = std::nan("");
+		if (!std::isfinite(ForwardM) || !std::isfinite(UpM) || !std::isfinite(PitchDeg) || !std::isfinite(HFovDeg) || !std::isfinite(Aspect) || !(Aspect > 0.0) || !(ForwardM > 0.0) || !(HFovDeg > 1.0 && HFovDeg < 179.0)) return Nan;
+		const double Rad = 3.14159265358979323846 / 180.0;
+		const double TanV = std::tan(0.5 * HFovDeg * Rad) / Aspect;
+		const double Rel = std::atan2(UpM, ForwardM) - PitchDeg * Rad;
+		return 0.5 - 0.5 * std::tan(Rel) / TanV;
+	}
+
+	/** The eye placed by the wheel's own size: 0.63 m back along the column like EyeFromWheel, and as high as it must be for the top of the rim to show at RimTopY of the picture height (16:9, the default
+	 *  pitch, the cab's field of view), whatever the tilt of the column: the wheel fills the lower third, the horizon is in the upper. A rim radius or an axis that is not usable gives EyeFromWheel. */
+	inline Vec3 EyeForRim(const Vec3& WheelM, const Vec3& AxisFwd, double RimRadiusM)
+	{
+		const Vec3 Plain = EyeFromWheel(WheelM, AxisFwd);
+		if (!std::isfinite(RimRadiusM) || RimRadiusM < 0.1 || RimRadiusM > 0.6) return Plain;
+		const double L = std::sqrt(AxisFwd.X * AxisFwd.X + AxisFwd.Y * AxisFwd.Y + AxisFwd.Z * AxisFwd.Z);
+		if (!(std::isfinite(L) && L > 1e-6 && std::fabs(AxisFwd.Z / L) < 0.9)) return Plain;
+		const Vec3 A{ AxisFwd.X / L, AxisFwd.Y / L, AxisFwd.Z / L };
+		const double Zd = A.Z;                                                    // world up . axis
+		const Vec3 U0{ -Zd * A.X, -Zd * A.Y, 1.0 - Zd * A.Z };                      // up, made perpendicular to the column: the direction of the rim's top
+		const double UL = std::sqrt(U0.X * U0.X + U0.Y * U0.Y + U0.Z * U0.Z);
+		const Vec3 Top{ WheelM.X + RimRadiusM * U0.X / UL, WheelM.Y + RimRadiusM * U0.Y / UL, WheelM.Z + RimRadiusM * U0.Z / UL };
+		const double Ex = WheelM.X - A.X * Cockpit::BackFromWheelM, Ey = WheelM.Y - A.Y * Cockpit::BackFromWheelM;
+		const double F = Top.X - Ex;
+		if (!(F > 0.1)) return Plain;
+		const double Rad = 3.14159265358979323846 / 180.0;
+		const double TanV = std::tan(0.5 * Cockpit::FovDeg * Rad) / (16.0 / 9.0);
+		const double Rel = std::atan((0.5 - Cockpit::RimTopY) * 2.0 * TanV);
+		const double Elev = Rel + Cockpit::DefaultPitchDeg * Rad;
+		const double Z = std::clamp(Top.Z - F * std::tan(Elev), WheelM.Z + 0.15, WheelM.Z + 0.55);
+		return Vec3{ Ex, Ey, Z };
 	}
 
 	/** Is a derived eye usable: a real number and not more than 1.5 m from the eye of the data asset? */
@@ -63,6 +102,69 @@ namespace HtsVeh
 		if (Name == "oil_bar") return GaugeSource::Oil;
 		if (Name == "volts") return GaugeSource::Volts;
 		return GaugeSource::None;
+	}
+
+	/** The plane of a disc-shaped mesh (the steering wheel) from its vertices: Normal is the axis the wheel must turn about (the column), Centre the hub, found as the centre of the oriented box of the points,
+	 *  not of the axis-aligned one. The old axis (the thinnest side of the mesh's own bounding box) was only right when the wheel stood square in the mesh; the cab's wheel is tilted, so it swung. False for fewer
+	 *  than 8 points, a point that is not a number, a line or a ball. The sign of Normal is arbitrary. */
+	struct DiscFit { bool bOk = false; Vec3 Centre; Vec3 Normal; double Radius = 0.0; };      // Radius: half the larger extent in the plane (the rim)
+	inline DiscFit FitDisc(const std::vector<Vec3>& P)
+	{
+		DiscFit Out;
+		const size_t N = P.size();
+		if (N < 8) return Out;
+		double M[3] = { 0, 0, 0 };
+		for (const Vec3& Q : P) { if (!std::isfinite(Q.X) || !std::isfinite(Q.Y) || !std::isfinite(Q.Z)) return Out; M[0] += Q.X; M[1] += Q.Y; M[2] += Q.Z; }
+		for (double& V : M) V /= static_cast<double>(N);
+		double C[3][3] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } };
+		for (const Vec3& Q : P)
+		{
+			const double D[3] = { Q.X - M[0], Q.Y - M[1], Q.Z - M[2] };
+			for (int I = 0; I < 3; ++I) for (int J = 0; J < 3; ++J) C[I][J] += D[I] * D[J];
+		}
+		for (auto& Row : C) for (double& V : Row) V /= static_cast<double>(N);
+		// Jacobi rotations: eigenvalues on the diagonal of A, eigenvectors in the columns of E
+		double A[3][3], E[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+		for (int I = 0; I < 3; ++I) for (int J = 0; J < 3; ++J) A[I][J] = C[I][J];
+		for (int Sweep = 0; Sweep < 60; ++Sweep)
+		{
+			const double Off = std::fabs(A[0][1]) + std::fabs(A[0][2]) + std::fabs(A[1][2]);
+			if (Off < 1e-18) break;
+			for (int Pp = 0; Pp < 2; ++Pp)
+				for (int Qq = Pp + 1; Qq < 3; ++Qq)
+				{
+					if (std::fabs(A[Pp][Qq]) < 1e-30) continue;
+					const double Theta = (A[Qq][Qq] - A[Pp][Pp]) / (2.0 * A[Pp][Qq]);
+					const double T = (Theta >= 0.0 ? 1.0 : -1.0) / (std::fabs(Theta) + std::sqrt(Theta * Theta + 1.0));
+					const double Cs = 1.0 / std::sqrt(T * T + 1.0), Sn = T * Cs;
+					for (int K = 0; K < 3; ++K) { const double Akp = A[K][Pp], Akq = A[K][Qq]; A[K][Pp] = Cs * Akp - Sn * Akq; A[K][Qq] = Sn * Akp + Cs * Akq; }
+					for (int K = 0; K < 3; ++K) { const double Apk = A[Pp][K], Aqk = A[Qq][K]; A[Pp][K] = Cs * Apk - Sn * Aqk; A[Qq][K] = Sn * Apk + Cs * Aqk; }
+					for (int K = 0; K < 3; ++K) { const double Ekp = E[K][Pp], Ekq = E[K][Qq]; E[K][Pp] = Cs * Ekp - Sn * Ekq; E[K][Qq] = Sn * Ekp + Cs * Ekq; }
+				}
+		}
+		int Idx[3] = { 0, 1, 2 };
+		std::sort(Idx, Idx + 3, [&](int L, int R) { return A[L][L] < A[R][R]; });
+		const double L0 = A[Idx[0]][Idx[0]], L1 = A[Idx[1]][Idx[1]], L2 = A[Idx[2]][Idx[2]];
+		if (!std::isfinite(L2) || !(L2 > 1e-9) || !(L1 >= 0.1 * L2) || !(L0 <= 0.25 * L1)) return Out;        // a point, a line (no second direction) or a ball (no thin one)
+		double Ax[3][3];
+		for (int K = 0; K < 3; ++K) for (int R = 0; R < 3; ++R) Ax[K][R] = E[R][Idx[K]];                       // Ax[0] = the normal
+		double Lo[3] = { 1e30, 1e30, 1e30 }, Hi[3] = { -1e30, -1e30, -1e30 };
+		for (const Vec3& Q : P)
+			for (int K = 0; K < 3; ++K) { const double D = Q.X * Ax[K][0] + Q.Y * Ax[K][1] + Q.Z * Ax[K][2]; Lo[K] = std::min(Lo[K], D); Hi[K] = std::max(Hi[K], D); }
+		Out.Centre = Vec3{ 0, 0, 0 };
+		for (int K = 0; K < 3; ++K) { const double Mid = 0.5 * (Lo[K] + Hi[K]); Out.Centre.X += Ax[K][0] * Mid; Out.Centre.Y += Ax[K][1] * Mid; Out.Centre.Z += Ax[K][2] * Mid; }
+		Out.Normal = Vec3{ Ax[0][0], Ax[0][1], Ax[0][2] };
+		Out.Radius = 0.5 * std::max(Hi[1] - Lo[1], Hi[2] - Lo[2]);
+		Out.bOk = true;
+		return Out;
+	}
+
+	/** Which way the driver sees the wheel turn for a wheel angle (radians about the forward column axis, the sense of SteeringWheelAngle: a right turn is negative = clockwise). */
+	enum class WheelTurn { None, Clockwise, CounterClockwise };
+	inline WheelTurn TurnsDriverWheel(double AngleRad)
+	{
+		if (!std::isfinite(AngleRad) || std::fabs(AngleRad) < 1e-9) return WheelTurn::None;
+		return AngleRad < 0.0 ? WheelTurn::Clockwise : WheelTurn::CounterClockwise;
 	}
 
 	struct Lift { double UpM = 0.0; double FwdM = 0.0; };

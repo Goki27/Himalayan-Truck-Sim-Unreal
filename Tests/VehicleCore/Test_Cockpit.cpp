@@ -3,6 +3,7 @@
 // so the instruments and the hand controls come into view. Pure logic, no Unreal.
 #include "HtsTest.h"
 #include "Vehicle/Core/HtsVehCockpit.h"
+#include "Vehicle/Core/HtsVehFeel.h"
 
 #include <cmath>
 
@@ -169,4 +170,145 @@ HTS_TEST(Cockpit_Gauge_Sources_Have_Names_And_An_Unknown_One_Is_Left_At_Rest)
 	HTS_CHECK(GaugeSourceFromName("") == GaugeSource::None);
 	HTS_CHECK(GaugeSourceFromName("SPEED_KMH") == GaugeSource::None);                // exact names: the data file is ours
 	HTS_CHECK(GaugeSourceFromName("banana") == GaugeSource::None);
+}
+
+// ---- the steering wheel's true axis and hub (producer 2026-10-27: "see how the handle acts": the wheel swung instead of spinning; the old axis was the thinnest side of the mesh's bounding box, which is only the
+// column when the wheel stands square in the mesh, and the cab's wheel is tilted) ----
+
+#include <random>
+
+namespace
+{
+	// a wheel: a rim of radius R (ring of points), three spokes, a hub, in a plane with the normal N through C
+	std::vector<Vec3> MakeWheel(const Vec3& C, const Vec3& N, double R, int Rim = 96, double Noise = 0.0, unsigned Seed = 1)
+	{
+		// an orthonormal basis of the plane
+		const double L = std::sqrt(N.X * N.X + N.Y * N.Y + N.Z * N.Z);
+		const Vec3 Nn{ N.X / L, N.Y / L, N.Z / L };
+		Vec3 A = std::fabs(Nn.Z) < 0.9 ? Vec3{ 0, 0, 1 } : Vec3{ 1, 0, 0 };
+		Vec3 U{ A.Y * Nn.Z - A.Z * Nn.Y, A.Z * Nn.X - A.X * Nn.Z, A.X * Nn.Y - A.Y * Nn.X };
+		const double UL = std::sqrt(U.X * U.X + U.Y * U.Y + U.Z * U.Z);
+		U = Vec3{ U.X / UL, U.Y / UL, U.Z / UL };
+		const Vec3 V{ Nn.Y * U.Z - Nn.Z * U.Y, Nn.Z * U.X - Nn.X * U.Z, Nn.X * U.Y - Nn.Y * U.X };
+		std::mt19937 Rng(Seed);
+		std::uniform_real_distribution<double> J(-Noise, Noise);
+		std::vector<Vec3> P;
+		auto Add = [&](double X, double Y, double Z) { P.push_back(Vec3{ C.X + U.X * X + V.X * Y + Nn.X * Z + J(Rng), C.Y + U.Y * X + V.Y * Y + Nn.Y * Z + J(Rng), C.Z + U.Z * X + V.Z * Y + Nn.Z * Z + J(Rng) }); };
+		for (int I = 0; I < Rim; ++I) { const double T = 2.0 * 3.14159265358979323846 * I / Rim; Add(R * std::cos(T), R * std::sin(T), (I % 2) ? 0.012 : -0.012); }        // the rim is a tube: a little thickness
+		for (int S = 0; S < 3; ++S) for (int K = 1; K <= 8; ++K) { const double T = 2.0 * 3.14159265358979323846 * S / 3.0; Add(R * K / 8.0 * std::cos(T), R * K / 8.0 * std::sin(T), 0.0); }
+		Add(0, 0, 0.04); Add(0, 0, -0.01);                                                  // the hub bulges toward the driver
+		return P;
+	}
+	double Angle(const Vec3& A, const Vec3& B)
+	{
+		const double Dot = std::fabs(A.X * B.X + A.Y * B.Y + A.Z * B.Z) / (std::sqrt(A.X * A.X + A.Y * A.Y + A.Z * A.Z) * std::sqrt(B.X * B.X + B.Y * B.Y + B.Z * B.Z));
+		return std::acos(std::fmin(1.0, Dot)) * 180.0 / 3.14159265358979323846;
+	}
+}
+
+HTS_TEST(Cockpit_Wheel_Fit_Finds_The_Tilted_Column_Axis_And_The_Hub)
+{
+	// the cab's wheel: tilted 30 degrees from the vertical toward the driver, centred somewhere off the origin
+	const double T = 30.0 * 3.14159265358979323846 / 180.0;
+	const Vec3 N{ std::cos(T), 0.0, -std::sin(T) };                                  // the column direction, forward and down
+	const Vec3 C{ 2.4, -0.55, 1.85 };
+	DiscFit F = FitDisc(MakeWheel(C, N, 0.26));
+	HTS_REQUIRE(F.bOk);
+	HTS_CHECK(Angle(F.Normal, N) < 1.0);                                              // the axis within one degree
+	HTS_CHECK_NEAR(F.Radius, 0.26, 0.01);                                             // and the rim
+	HTS_CHECK_NEAR(F.Centre.X, C.X, 0.02); HTS_CHECK_NEAR(F.Centre.Y, C.Y, 0.02); HTS_CHECK_NEAR(F.Centre.Z, C.Z, 0.02);
+	// a wheel that is tilted about two axes, and with the mesh noise of a real model (a centimetre)
+	for (const Vec3& N2 : { Vec3{ 0.8, 0.3, -0.5 }, Vec3{ 0.2, -0.4, 0.9 }, Vec3{ 1.0, 0.0, 0.0 }, Vec3{ 0.0, 0.0, 1.0 }, Vec3{ 0.5, 0.5, 0.7 } })
+	{
+		const DiscFit G = FitDisc(MakeWheel(Vec3{ -1.0, 3.0, 0.5 }, N2, 0.25, 96, 0.004, 7));
+		HTS_REQUIRE(G.bOk);
+		HTS_CHECK(Angle(G.Normal, N2) < 2.0);
+		HTS_CHECK_NEAR(G.Centre.X, -1.0, 0.03); HTS_CHECK_NEAR(G.Centre.Y, 3.0, 0.03); HTS_CHECK_NEAR(G.Centre.Z, 0.5, 0.03);
+	}
+	// the old way (the thinnest side of the axis-aligned box) is off by the tilt: the very thing this fixes
+	const std::vector<Vec3> W = MakeWheel(C, N, 0.26);
+	double Lo[3] = { 1e9, 1e9, 1e9 }, Hi[3] = { -1e9, -1e9, -1e9 };
+	for (const Vec3& P : W) { Lo[0] = std::fmin(Lo[0], P.X); Hi[0] = std::fmax(Hi[0], P.X); Lo[1] = std::fmin(Lo[1], P.Y); Hi[1] = std::fmax(Hi[1], P.Y); Lo[2] = std::fmin(Lo[2], P.Z); Hi[2] = std::fmax(Hi[2], P.Z); }
+	int Thin = 0;
+	for (int K = 1; K < 3; ++K) if (Hi[K] - Lo[K] < Hi[Thin] - Lo[Thin]) Thin = K;
+	const Vec3 Box{ Thin == 0 ? 1.0 : 0.0, Thin == 1 ? 1.0 : 0.0, Thin == 2 ? 1.0 : 0.0 };
+	HTS_CHECK(Angle(Box, N) > 10.0);
+}
+
+HTS_TEST(Cockpit_Wheel_Fit_Refuses_What_Is_No_Disc)
+{
+	HTS_CHECK(!FitDisc({}).bOk);
+	HTS_CHECK(!FitDisc({ Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, Vec3{ 2, 0, 0 } }).bOk);                                   // too few points
+	std::vector<Vec3> Line;
+	for (int I = 0; I < 50; ++I) Line.push_back(Vec3{ I * 0.01, 0.0, 0.0 });
+	HTS_CHECK(!FitDisc(Line).bOk);                                                                                    // a line has no plane
+	std::vector<Vec3> Ball;
+	std::mt19937 Rng(3);
+	std::uniform_real_distribution<double> U(-0.2, 0.2);
+	for (int I = 0; I < 200; ++I) Ball.push_back(Vec3{ U(Rng), U(Rng), U(Rng) });
+	HTS_CHECK(!FitDisc(Ball).bOk);                                                                                    // a ball is not a disc (no thin direction)
+	std::vector<Vec3> Bad = MakeWheel(Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, 0.25);
+	Bad[5].X = Nan;
+	HTS_CHECK(!FitDisc(Bad).bOk);
+	// the fit does not depend on the order of the points
+	std::vector<Vec3> W = MakeWheel(Vec3{ 1, 2, 3 }, Vec3{ 0.3, 0.2, 0.9 }, 0.25);
+	const DiscFit A = FitDisc(W);
+	std::reverse(W.begin(), W.end());
+	const DiscFit B = FitDisc(W);
+	HTS_REQUIRE(A.bOk && B.bOk);
+	HTS_CHECK(Angle(A.Normal, B.Normal) < 1e-6);
+	HTS_CHECK_NEAR(A.Centre.X, B.Centre.X, 1e-9);
+}
+
+HTS_TEST(Cockpit_Wheel_Angle_Lock_To_Lock_Direction_And_Sign)
+{
+	// 450 degrees each way at the full lock of 36 degrees: 900 lock to lock (the head asked for 540-900), the sense pinned by Test_Feel
+	const double Deg = 3.14159265358979323846 / 180.0;
+	HTS_CHECK_NEAR(SteeringWheelAngle(36.0 * Deg) / Deg, -450.0, 1e-6);
+	HTS_CHECK_NEAR(SteeringWheelAngle(-36.0 * Deg) / Deg, 450.0, 1e-6);
+	HTS_CHECK_NEAR(SteeringWheelAngle(18.0 * Deg) / Deg, -225.0, 1e-6);               // linear
+	HTS_CHECK_NEAR(SteeringWheelAngle(0.0), 0.0, 1e-12);
+	HTS_CHECK(std::fabs(SteeringWheelAngle(1.0)) / Deg <= 450.0 + 1e-6);               // never past the stops
+	HTS_CHECK(TurnsDriverWheel(-450.0 * Deg) == WheelTurn::Clockwise);                 // a right turn: clockwise for the driver
+	HTS_CHECK(TurnsDriverWheel(+450.0 * Deg) == WheelTurn::CounterClockwise);
+	HTS_CHECK(TurnsDriverWheel(0.0) == WheelTurn::None);
+}
+
+// ---- the composition of the cab view (producer: "the cockpit looks too low": the horizon about the upper third, the wheel rim in the lower third, like ETS) ----
+
+HTS_TEST(Cockpit_Composition_Horizon_High_Wheel_Rim_In_The_Lower_Third)
+{
+	const double Deg = 3.14159265358979323846 / 180.0;
+	HTS_CHECK(DefaultPitchDeg < 0.0 && DefaultPitchDeg >= -12.0);                       // the head looks a little down (ETS)
+	const double Horizon = ScreenYFraction(1000.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
+	HTS_CHECK(Horizon >= 0.30 && Horizon <= 0.42);                                      // about the upper third
+	// the cab's wheel, radius 0.265 m, the column tilted 5 to 25 degrees from horizontal (forward and down): the eye is placed so that the rim's top is where RimTopY says, whatever the tilt
+	for (double Tilt = 5.0; Tilt <= 25.0; Tilt += 5.0)
+	{
+		const double T = Tilt * Deg;
+		const Vec3 N{ std::cos(T), 0.0, -std::sin(T) };
+		const double Rim = 0.265;
+		const Vec3 Eye = EyeForRim(Vec3{ 0, 0, 0 }, N, Rim);                           // the wheel centre is the origin
+		const Vec3 Top{ Rim * std::sin(T), 0.0, Rim * std::cos(T) }, Bottom{ -Rim * std::sin(T), 0.0, -Rim * std::cos(T) };
+		const double YTop = ScreenYFraction(Top.X - Eye.X, Top.Z - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
+		const double YBot = ScreenYFraction(Bottom.X - Eye.X, Bottom.Z - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
+		HTS_CHECK_NEAR(YTop, RimTopY, 0.005);
+		HTS_CHECK(RimTopY >= 0.6 && RimTopY <= 0.72);                                   // the lower third
+		HTS_CHECK(YBot > YTop);
+		HTS_CHECK(Eye.X < -0.4 && Eye.Z > 0.15 && Eye.Z < 0.55);                         // behind the wheel, a head's height above its centre
+		HTS_CHECK(YTop > Horizon + 0.2);                                                // the road above the wheel is clear
+	}
+	// the wheel on the other side (right-hand drive): the same, the eye on the wheel's side
+	const Vec3 R = EyeForRim(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.97, 0.0, -0.26 }, 0.265);
+	HTS_CHECK_NEAR(R.Y, 0.55, 1e-9);
+	// a rim radius, an axis or a centre that is not usable: the plain eye of EyeFromWheel
+	const Vec3 Plain = EyeFromWheel(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.97, 0.0, -0.26 });
+	for (double BadRim : { Nan, 0.0, -1.0, 5.0 })
+	{
+		const Vec3 B = EyeForRim(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.97, 0.0, -0.26 }, BadRim);
+		HTS_CHECK_NEAR(B.X, Plain.X, 1e-12); HTS_CHECK_NEAR(B.Z, Plain.Z, 1e-12);
+	}
+	HTS_CHECK(!std::isfinite(ScreenYFraction(Nan, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0)));
+	HTS_CHECK(!std::isfinite(ScreenYFraction(1.0, 0.0, DefaultPitchDeg, FovDeg, 0.0)));
+	HTS_CHECK(!std::isfinite(ScreenYFraction(-1.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0)));      // behind the camera
 }
