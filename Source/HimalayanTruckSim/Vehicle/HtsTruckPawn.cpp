@@ -34,6 +34,7 @@
 #include "Vehicle/Core/HtsVehCockpit.h"
 #include "Vehicle/Core/HtsVehMirrors.h"
 #include "Jobs/HtsEconomySubsystem.h"
+#include "World/HtsWorldStateSubsystem.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PointLightComponent.h"
 #include "StaticMeshResources.h"
@@ -497,7 +498,10 @@ void AHtsTruckPawn::CreateCabLight()
 void AHtsTruckPawn::UpdateCabLight()
 {
 	if (!CabLight) return;
-	const float I = static_cast<float>(HtsVeh::CabLightCandela(ViewIndex, CVarHtsCabLight.GetValueOnGameThread()));
+	// the light fades out with the daylight (the night exposure would turn the cab white); without a world state the hour is unknown: no light
+	const UHtsWorldStateSubsystem* WS = UHtsWorldStateSubsystem::Get(this);
+	const double Day = HtsVeh::CabLightDayFactor(WS ? static_cast<double>(WS->GetTimeOfDayHours()) : std::nan(""));
+	const float I = static_cast<float>(HtsVeh::CabLightCandela(ViewIndex, CVarHtsCabLight.GetValueOnGameThread(), Day));
 	CabLight->SetVisibility(I > 0.f);
 	CabLight->SetIntensity(I);
 }

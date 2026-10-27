@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "Vehicle/Core/HtsVehCluster.h"
 #include "Vehicle/Core/HtsVehView.h"
 
 namespace HtsVeh
@@ -70,13 +71,23 @@ namespace HtsVeh
 	}
 
 
-	/** The intensity of the cab's fill light (candela): the setting in the cab view, nothing in every other view (the light sits inside the cab; it must not light the truck from within when seen from outside),
-	 *  nothing for a setting that is not a positive number, at most MaxCabLightCd. */
-	inline double CabLightCandela(int View, double Setting)
+	/** How much of the cab light the daylight allows (0..1): all of it by day, going out in the dusk (about 3.5 times as fast as the HUD dims), nothing at night; an hour that is not known: nothing. The night
+	 *  exposure of the eye adapts up, a fixed light would turn the whole cab white (QA, MonsoonDusk). */
+	inline double CabLightDayFactor(double Hour)
 	{
-		if (View != 1 || !std::isfinite(Setting) || !(Setting > 0.0)) return 0.0;
-		return std::min(Setting, Cockpit::MaxCabLightCd);
+		if (!std::isfinite(Hour)) return 0.0;
+		const double Dark = (1.0 - Cluster::NightBrightness(Hour)) / 0.45;
+		return std::clamp(1.0 - 3.5 * Dark, 0.0, 1.0);
 	}
+
+	/** The intensity of the cab's fill light (candela): the setting times the day factor in the cab view, nothing in every other view (the light sits inside the cab; it must not light the truck from within when
+	 *  seen from outside), nothing for a setting or factor that is not a positive number, at most MaxCabLightCd. */
+	inline double CabLightCandela(int View, double Setting, double DayFactor = 1.0)
+	{
+		if (View != 1 || !std::isfinite(Setting) || !(Setting > 0.0) || !std::isfinite(DayFactor) || !(DayFactor > 0.0)) return 0.0;
+		return std::min(Setting * std::min(DayFactor, 1.0), Cockpit::MaxCabLightCd);
+	}
+
 
 	/** Is a derived eye usable: a real number and not more than 1.5 m from the eye of the data asset? */
 	inline bool EyeIsPlausible(const Vec3& Eye, const Vec3& Authored)

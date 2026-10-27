@@ -336,3 +336,25 @@ HTS_TEST(Cockpit_Cab_Light_Only_In_The_Cab_View_And_Bounded)
 	HTS_CHECK(CabLightCandela(1, 1e9) == MaxCabLightCd);                                    // a typo in the console variable cannot blind the driver
 	HTS_CHECK(CabLightDefaultCd > 0.0 && CabLightDefaultCd <= MaxCabLightCd);
 }
+
+HTS_TEST(Cockpit_Cab_Light_Fades_Out_At_Dusk_Because_The_Night_Exposure_Would_Blow_It_Out)
+{
+	// QA (vehicles session, MonsoonDusk, cab view): with the light on the whole cab was overexposed white, off it was right: the eye adapts up in the dark, so a fixed light must go out with the daylight
+	HTS_CHECK_NEAR(CabLightDayFactor(12.0), 1.0, 1e-12);
+	HTS_CHECK_NEAR(CabLightDayFactor(9.0), 1.0, 1e-12);
+	HTS_CHECK_NEAR(CabLightDayFactor(17.0), 1.0, 1e-12);
+	HTS_CHECK(CabLightDayFactor(18.0) < 1.0 && CabLightDayFactor(18.0) > 0.5);          // the first dimming of the dusk
+	HTS_CHECK(CabLightDayFactor(18.5) < 0.4);                                           // a dusk shot: nearly out
+	HTS_CHECK(CabLightDayFactor(19.5) == 0.0 && CabLightDayFactor(23.0) == 0.0 && CabLightDayFactor(2.0) == 0.0);
+	double Prev = 1.0;
+	for (double H = 17.0; H <= 20.0; H += 0.1) { const double F = CabLightDayFactor(H); HTS_CHECK(F <= Prev + 1e-12 && F >= 0.0); Prev = F; }      // dims smoothly, never up in the evening
+	HTS_CHECK(CabLightDayFactor(6.0) < 0.5 && CabLightDayFactor(7.0) == 1.0);          // and comes back in the morning
+	HTS_CHECK(CabLightDayFactor(Nan) == 0.0);                                           // an hour that is not known: no light rather than a white cab
+	// the intensity takes the factor
+	HTS_CHECK_NEAR(CabLightCandela(1, 1500.0, 0.5), 750.0, 1e-9);
+	HTS_CHECK(CabLightCandela(1, 1500.0, 0.0) == 0.0);
+	HTS_CHECK(CabLightCandela(2, 1500.0, 1.0) == 0.0);
+	HTS_CHECK_NEAR(CabLightCandela(1, 1500.0), 1500.0, 1e-9);                           // the factor defaults to 1
+	HTS_CHECK(CabLightCandela(1, 1500.0, Nan) == 0.0);
+	HTS_CHECK(CabLightCandela(1, 1500.0, 5.0) == 1500.0);                                // clamped to 1
+}
