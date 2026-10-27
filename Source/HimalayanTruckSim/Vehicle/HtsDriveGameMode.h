@@ -6,6 +6,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "Vehicle/Core/HtsVehCluster.h"
+#include "Vehicle/Core/HtsVehMiniMap.h"
 #include "Vehicle/Core/HtsVehRange.h"
 #include "HtsDriveGameMode.generated.h"
 
@@ -23,6 +24,18 @@ private:
 	HtsVeh::RangeIndicator RangeState;
 	bool bNeedlesInit = false;
 	double LastDrawTime = -1.0, DriveStartTime = -1.0;
+	// the mini map (Vehicle/HtsDriveHud.cpp, logic in Core/HtsVehMiniMap.h): the road file read once, the key, the zoom, the roads near the truck (re-queried when it moved), the route of the job
+	TSharedPtr<HtsVeh::MiniMap::Data> MapData;
+	bool bMapLoadTried = false, bMapZoomInit = false;
+	HtsVeh::MiniMap::MapKey MapKeyState;
+	HtsVeh::MiniMap::ZoomFilter MapZoom;
+	std::vector<int> MapVisible;
+	std::vector<int> MapBuckets[6];
+	double MapQx = 1e18, MapQy = 1e18, MapQr = 0.0;
+	HtsVeh::MiniMap::RouteResult MapRoute;
+	FString MapRouteKey;
+	double MapMsAcc = 0.0;
+	int32 MapFrames = 0, MapSegments = 0;
 };
 
 UCLASS()

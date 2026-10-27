@@ -3,6 +3,7 @@
 #include "HtsTest.h"
 #include <map>
 #include "Vehicle/Core/HtsVehControls.h"
+#include "Vehicle/Core/HtsVehView.h"
 
 using namespace HtsVeh;
 
@@ -160,4 +161,21 @@ HTS_TEST(Controls_A_Pad_Context_Is_Live_Only_In_Its_Gearbox_Mode)
 		for (Action A : { Action::ShiftDown, Action::RangeLow }) { const Binding* B = Find(A); HTS_REQUIRE(B); if (PadContextLive(B->PadContext, bAuto)) ++Live; }
 		HTS_CHECK_EQ(Live, 1);
 	}
+}
+
+HTS_TEST(Controls_Mini_Map_Key_Is_Tab_M_Stays_The_World_Map)
+{
+	// 2026-10-27: tap Tab shows / hides the mini map, hold Tab shows the big one; M is the world map (and the pad's View button), so the mini map does not take it
+	const Binding* Map = Find(Action::MiniMap);
+	const Binding* World = Find(Action::WorldMap);
+	HTS_REQUIRE(Map && World && Map->Key1 && World->Key1);
+	HTS_CHECK_EQ(std::string(Map->Key1), std::string("Tab"));
+	HTS_CHECK_EQ(std::string(World->Key1), std::string("M"));
+	HTS_CHECK_EQ(std::string(Map->KeyLabel), std::string("Tab"));
+	HTS_CHECK(Map->Help && std::string(Map->Help).find("mini map") != std::string::npos);
+	HTS_CHECK(Collisions().empty());
+	int Users = 0;
+	for (const Binding& B : Bindings()) for (const char* K : { B.Key1, B.Key2 }) if (K && std::string(K) == "Tab") ++Users;
+	HTS_CHECK_EQ(Users, 1);
+	HTS_CHECK_EQ(HtsVeh::ViewOfAction(Action::MiniMap), 0);                                     // not one of the seven camera views
 }

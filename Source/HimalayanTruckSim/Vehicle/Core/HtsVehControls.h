@@ -13,7 +13,7 @@ namespace HtsVeh
 	enum class Action : int
 	{
 		Throttle, Brake, SteerLeft, SteerRight, ParkingBrake, ReverseToggle, GearboxMode, ShiftUp, ShiftDown, ExhaustBrake, DiffLock, Horn, Ignition, RangeToggle, RangeHigh, RangeLow,
-		CameraToggle, LookBack, Look, View1, View2, View3, View4, View5, View6, View7,
+		CameraToggle, LookBack, Look, View1, View2, View3, View4, View5, View6, View7, MiniMap,
 		ResetUpright, WorldMap, Pause,
 		Headlights, HighBeam, IndicatorLeft, IndicatorRight, Hazards, Wipers,                // parked: they need model parts and emissive materials; the keys are reserved
 		PauseResume, PauseRestart, PauseQuit,                                                // only while the game is paused
@@ -62,6 +62,7 @@ namespace HtsVeh
 			{ Action::View5,         "view",     "Five", nullptr, nullptr, "5", "", "camera view 5: roadside, left of the cab at the wheels" },
 			{ Action::View6,         "view",     "Six", nullptr, nullptr, "6", "", "camera view 6: orbit round the truck (mouse, swings back after 3 s)" },
 			{ Action::View7,         "view",     "Seven", nullptr, nullptr, "7", "", "camera view 7: cinematic fly-by, no HUD" },
+			{ Action::MiniMap,       "view",     "Tab", nullptr, nullptr, "Tab", "", "mini map: tap shows / hides it, hold shows the big map" },
 			{ Action::ResetUpright,  "system",   "BackSpace", nullptr, "Gamepad_FaceButton_Right", "Backspace", "B", "stand the truck upright on the spot" },
 			{ Action::WorldMap,      "system",   "M", nullptr, "Gamepad_Special_Left", "M", "View", "world map" },
 			{ Action::Pause,         "system",   "Escape", "P", "Gamepad_Special_Right", "Esc / P", "Menu", "pause menu (P in the editor, where Esc ends the play session)" },

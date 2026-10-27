@@ -10,13 +10,17 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GlobalRenderResources.h"
+#include "HAL/PlatformTime.h"
 #include "Jobs/HtsEconomySubsystem.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Rendering/SlateRenderer.h"
 #include "UI/HtsUiStyle.h"
 #include "UI/HtsUiSubsystem.h"
 #include "Vehicle/Core/HtsVehAlerts.h"
 #include "Vehicle/Core/HtsVehCluster.h"
 #include "Vehicle/Core/HtsVehControls.h"
+#include "Vehicle/Core/HtsVehMiniMap.h"
 #include "Vehicle/Core/HtsVehRange.h"
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/HtsTruckPawn.h"
@@ -219,6 +223,7 @@ void AHtsDriveHUD::DrawHUD()
 	const HtsVeh::RangeIndicator::Out Rg = RangeState.Update(O.bLowRange, O.bLowRangeAuto, Dt, O.bRangeRefused);       // the range the sim reports, its refusals
 
 	// ---- the speedometer
+	if (!bMinimal)
 	{
 		const float Cx = static_cast<float>(L.Speedo.Cx), Cy = static_cast<float>(L.Speedo.Cy), R = static_cast<float>(L.Speedo.R);
 		P.Disc(Cx, Cy, R, Ink);
@@ -268,6 +273,7 @@ void AHtsDriveHUD::DrawHUD()
 	}
 
 	// ---- the tachometer with the real bands of the engine
+	if (!bMinimal)
 	{
 		const float Cx = static_cast<float>(L.Tacho.Cx), Cy = static_cast<float>(L.Tacho.Cy), R = static_cast<float>(L.Tacho.R);
 		P.Disc(Cx, Cy, R, Ink);
@@ -298,6 +304,27 @@ void AHtsDriveHUD::DrawHUD()
 		P.Needle(Cx, Cy, R - 20.f * S, static_cast<float>(Cl::NeedleAngle(RpmNeedleV, 0.0, RpmScale.Max)), 3.5f * S, Cream);
 		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(bWaiting ? 0.0 : O.EngineRpm) / 10.f) * 10)), Cream, Cx, Cy + 8.f * S, static_cast<float>(L.LabelPx) * 1.3f, 0.5f);
 		P.Put(P.Text("hud.rpm", "", "RPM x100"), Muted, Cx, Cy + 29.f * S, static_cast<float>(L.LabelPx) * 0.8f, 0.5f, false);
+	}
+
+	// ---- the plain digital readout (the "minimal" HUD of the settings): one large speed number with its unit and the gear, no dials
+	if (bMinimal)
+	{
+		const float Cx = static_cast<float>(L.Speedo.Cx), Cy = static_cast<float>(L.Speedo.Cy), R = static_cast<float>(L.Speedo.R);
+		const float W = R * 1.5f, H = R * 1.15f;
+		P.Box(Cx - W * 0.5f, Cy - H * 0.5f, W, H, Ink);
+		P.Box(Cx - W * 0.5f, Cy - H * 0.5f, W, 5.f * S, Accent);
+		const FHudText Num = P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(SpeedShown))));
+		P.Put(Num, Cream, Cx, Cy - H * 0.5f + 14.f * S, static_cast<float>(L.SpeedPx) * 1.5f, 0.5f);
+		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, Cx - W * 0.25f, Cy + H * 0.5f - 34.f * S, static_cast<float>(L.LabelPx) * 1.1f, 0.5f, false);
+		P.Put(P.Plain(UTF8_TO_TCHAR(Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic()).c_str())), Cream, Cx + W * 0.25f, Cy + H * 0.5f - 40.f * S, static_cast<float>(L.GearPx), 0.5f);
+		const HtsVeh::PlayerSignals& Sg = Truck->GetSignals();
+		const bool bBlink = Cl::IndicatorOn(Now);
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			const bool bOn = Sg.bHazards || Sg.Indicator == Side;
+			const float Ax = Cx + Side * (W * 0.5f + 20.f * S), Ay = Cy - H * 0.2f, Aw = 15.f * S, Ah = 11.f * S;
+			P.Triangle(FVector2D(Ax + Side * Aw, Ay), FVector2D(Ax - Side * Aw * 0.3f, Ay - Ah), FVector2D(Ax - Side * Aw * 0.3f, Ay + Ah), (bOn && bBlink) ? P.Tint(HtsUiStyle::Leaf()) : P.Tint(HtsUiStyle::Muted(), 0.35f));
+		}
 	}
 
 	// ---- the small gauges: air pressure, brake temperature, fuel (only what the vehicle and the game really know)
@@ -384,6 +411,144 @@ void AHtsDriveHUD::DrawHUD()
 			P.Box(X, Y, 5.f * S, H, Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Accent);
 			P.Put(P.Text("hud.eta", "", "ARRIVAL"), Muted, X + 16.f * S, Y + 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
 			P.Put(P.Plain(Line), Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Cream, X + W - 14.f * S, Y + 6.f * S, static_cast<float>(L.LabelPx) * 1.05f, 1.f);
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------------ the mini map (bottom left; heading up; the zoom widens with speed; Tab: tap = show / hide, hold = big)
+	{
+		const double MapT0 = FPlatformTime::Seconds();
+		if (!bMapLoadTried)
+		{
+			bMapLoadTried = true;
+			TArray<uint8> Bytes;
+			const FString Path = FPaths::ProjectDir() / TEXT("Data/Map/minimap_roads.bin");
+			TSharedPtr<HtsVeh::MiniMap::Data> Loaded = MakeShared<HtsVeh::MiniMap::Data>();
+			std::string Err;
+			if (FFileHelper::LoadFileToArray(Bytes, *Path) && HtsVeh::MiniMap::Parse(Bytes.GetData(), static_cast<size_t>(Bytes.Num()), *Loaded, Err)) MapData = Loaded;
+			else UE_LOG(LogTemp, Warning, TEXT("HtsHUD: no mini map road file (%s): %s"), *Path, UTF8_TO_TCHAR(Err.c_str()));
+		}
+		MapKeyState.Update(Truck->IsMiniMapKeyDown(), Dt);
+		if (MapData.IsValid() && !bWaiting && (MapKeyState.bVisible || MapKeyState.bBig))
+		{
+			namespace Mm = HtsVeh::MiniMap;
+			const bool bBig = MapKeyState.bBig;
+			const Cl::Circle& C = bBig ? L.MapBig : L.MiniMap;
+			const FVector Loc = Truck->GetActorLocation() * 0.01;
+			if (!bMapZoomInit) { MapZoom.Reset(Mm::ZoomRadiusM(0.0)); bMapZoomInit = true; }
+			const double Radius = MapZoom.Update(Mm::ZoomRadiusM(O.SpeedMs) * (bBig ? 2.2 : 1.0), Dt);
+			Mm::View V;
+			V.Px = Loc.X; V.Py = Loc.Y; V.HeadingDeg = Truck->GetActorRotation().Yaw; V.RadiusM = Radius;
+			V.Cx = C.Cx; V.Cy = C.Cy; V.RadiusPx = C.R;
+			const float Cx = static_cast<float>(C.Cx), Cy = static_cast<float>(C.Cy), R = static_cast<float>(C.R);
+			// the roads near the truck, by class, when the truck has moved or the zoom has changed
+			if (std::hypot(Loc.X - MapQx, Loc.Y - MapQy) > 40.0 || Radius > MapQr * 1.15 || Radius < MapQr * 0.8)
+			{
+				MapData->Query(Loc.X, Loc.Y, Radius * 1.5, MapVisible);
+				for (auto& B : MapBuckets) B.clear();
+				for (int Id : MapVisible) MapBuckets[FMath::Min<int>(MapData->Roads[static_cast<size_t>(Id)].Cls, 5)].push_back(Id);
+				MapQx = Loc.X; MapQy = Loc.Y; MapQr = Radius;
+			}
+			// the panel and its ring
+			P.Disc(Cx, Cy, R + 3.f * S, P.Tint(HtsUiStyle::Muted(), 0.9f));
+			P.Disc(Cx, Cy, R, P.Tint(HtsUiStyle::Ink(), bContrast ? 0.97f : 0.9f));
+			// the roads: minor ones first, the main roads over them; a budget of segments keeps the frame cost down
+			const int32 ClassLimit = FMath::Min(5, Mm::ClassLimitForRadius(Radius));
+			const double Ppm = R / Radius;                                                   // pixels per metre
+			int32 Segments = 0;
+			const int32 Budget = bBig ? 4200 : 2200;
+			for (int32 Cls = ClassLimit; Cls >= 0 && Segments < Budget; --Cls)
+			{
+				const FLinearColor Col = Cls <= 1 ? HtsUiStyle::Marigold() : (Cls <= 3 ? HtsUiStyle::Cream() : HtsUiStyle::Muted());
+				const float CAlpha = Cls <= 2 ? 1.f : (Cls == 3 ? 0.75f : 0.55f);
+				for (int Id : MapBuckets[Cls])
+				{
+					const Mm::Road& Rd = MapData->Roads[static_cast<size_t>(Id)];
+					const float Th = static_cast<float>(FMath::Clamp(Rd.WidthM * Ppm * 1.1, 1.3 * S, (Cls <= 1 ? 6.0 : 4.0) * S));
+					Cl::P2 Prev = Mm::WorldToMap(V, Rd.X[0], Rd.Y[0]);
+					for (size_t K = 1; K < Rd.X.size(); ++K)
+					{
+						const Cl::P2 Cur = Mm::WorldToMap(V, Rd.X[K], Rd.Y[K]);
+						Cl::P2 A, B;
+						if (Mm::ClipToCircle(Prev, Cur, C.Cx, C.Cy, C.R - 1.0, A, B))
+						{
+							DrawLine(static_cast<float>(A.X), static_cast<float>(A.Y), static_cast<float>(B.X), static_cast<float>(B.Y), P.Tint(Col, CAlpha), Th);
+							if (++Segments >= Budget) break;
+						}
+						Prev = Cur;
+					}
+					if (Segments >= Budget) break;
+				}
+			}
+			MapSegments = Segments;
+			// the job: the route (once per job, from its start place to its destination) and the destination marker
+			if (Ui && Ui->IsReady())
+			{
+				const UHtsEconomySubsystem* Eco = UHtsEconomySubsystem::Get(this);
+				if (Eco && Eco->HasAcceptedJob())
+				{
+					const auto& JobSpec = Eco->GetCareer().Active.Spec;
+					const HtsJobs::Yard* To = Eco->Data().FindYard(JobSpec.To);
+					const HtsJobs::Yard* From = Eco->Data().FindYard(JobSpec.From);
+					const FString Key = UTF8_TO_TCHAR((JobSpec.From + ">" + JobSpec.To).c_str());
+					if (To && Key != MapRouteKey)
+					{
+						MapRouteKey = Key;
+						MapRoute = Mm::FindRoute(*MapData, Cl::P2{ From ? From->X : Loc.X, From ? From->Y : Loc.Y }, Cl::P2{ To->X, To->Y }, 300.0);
+					}
+					if (MapRoute.bOk)
+					{
+						Cl::P2 Prev = Mm::WorldToMap(V, MapRoute.Pts[0].X, MapRoute.Pts[0].Y);
+						for (size_t K = 1; K < MapRoute.Pts.size(); ++K)
+						{
+							const Cl::P2 Cur = Mm::WorldToMap(V, MapRoute.Pts[K].X, MapRoute.Pts[K].Y);
+							Cl::P2 A, B;
+							if (Mm::ClipToCircle(Prev, Cur, C.Cx, C.Cy, C.R - 1.0, A, B)) DrawLine(static_cast<float>(A.X), static_cast<float>(A.Y), static_cast<float>(B.X), static_cast<float>(B.Y), P.Tint(HtsUiStyle::Sky(), 0.95f), 5.f * S);
+							Prev = Cur;
+						}
+					}
+					if (To)
+					{
+						bool bIn = false;
+						const Cl::P2 D = Mm::EdgePoint(V, To->X, To->Y, C.R - 10.0 * S, bIn);
+						const float Dx = static_cast<float>(D.X), Dy = static_cast<float>(D.Y), Sz = (bIn ? 8.f : 7.f) * S;
+						const FLinearColor Red = P.Tint(HtsUiStyle::Red());
+						if (bIn)
+						{
+							P.Triangle(FVector2D(Dx, Dy - Sz), FVector2D(Dx - Sz, Dy), FVector2D(Dx + Sz, Dy), Red);
+							P.Triangle(FVector2D(Dx, Dy + Sz), FVector2D(Dx - Sz, Dy), FVector2D(Dx + Sz, Dy), Red);
+						}
+						else
+						{
+							// an arrow on the ring that points out towards the destination
+							const float Ang = FMath::Atan2(Dy - Cy, Dx - Cx);
+							const FVector2D Tip(Dx + FMath::Cos(Ang) * Sz, Dy + FMath::Sin(Ang) * Sz), L1(Dx + FMath::Cos(Ang + 2.3f) * Sz, Dy + FMath::Sin(Ang + 2.3f) * Sz), L2(Dx + FMath::Cos(Ang - 2.3f) * Sz, Dy + FMath::Sin(Ang - 2.3f) * Sz);
+							P.Triangle(Tip, L1, L2, Red);
+						}
+					}
+				}
+			}
+			// the player: an arrow in the middle, fixed, pointing up (the map turns, not the arrow)
+			{
+				const float Sz = (bBig ? 12.f : 9.f) * S;
+				P.Triangle(FVector2D(Cx, Cy - Sz * 1.5f), FVector2D(Cx - Sz, Cy + Sz), FVector2D(Cx + Sz, Cy + Sz), P.Tint(HtsUiStyle::Ink(), 1.f));
+				P.Triangle(FVector2D(Cx, Cy - Sz * 1.15f), FVector2D(Cx - Sz * 0.72f, Cy + Sz * 0.72f), FVector2D(Cx + Sz * 0.72f, Cy + Sz * 0.72f), P.Tint(HtsUiStyle::Marigold()));
+			}
+			// the north marker on the ring and the scale
+			{
+				const Cl::P2 N = Mm::NorthMarker(V, C.R - 11.0 * S);
+				P.Disc(static_cast<float>(N.X), static_cast<float>(N.Y), 9.f * S, P.Tint(HtsUiStyle::Red(), 0.95f));
+				P.Put(P.Plain(TEXT("N")), P.Tint(FLinearColor::White), static_cast<float>(N.X), static_cast<float>(N.Y) - 6.5f * S, 13.f * S, 0.5f, false);
+				const int32 Shown = FMath::RoundToInt(static_cast<float>(Radius) / 10.f) * 10;
+				P.Put(P.Plain(FString::Printf(TEXT("%d m"), Shown)), P.Tint(HtsUiStyle::Cream(), 0.9f), Cx, Cy + R - 26.f * S, static_cast<float>(L.LabelPx) * 0.9f, 0.5f);
+			}
+		}
+		MapMsAcc += (FPlatformTime::Seconds() - MapT0) * 1000.0;
+		if (++MapFrames >= 600)
+		{
+#if !UE_BUILD_SHIPPING
+			const_cast<AHtsTruckPawn*>(Truck)->AppendTestLog(FString::Printf(TEXT("MINIMAP %.3f ms a frame over %d frames (%d road segments drawn, %d roads near, radius %.0f m)"), MapMsAcc / MapFrames, MapFrames, MapSegments, static_cast<int32>(MapVisible.size()), MapQr));
+#endif
+			MapMsAcc = 0.0; MapFrames = 0;
 		}
 	}
 

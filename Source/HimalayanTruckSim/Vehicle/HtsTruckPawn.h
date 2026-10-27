@@ -180,6 +180,10 @@ public:
 	const UHtsVehicleSpec* GetSpec() const { return Spec; }          // the loaded vehicle's numbers (the HUD scales its gauges to its engine)
 	float GetCargoTonnes() const { return CargoTonnes; }
 	bool IsExhaustBrakeOn() const { return Input.EngineBrakeLevel > 0; }
+	bool IsMiniMapKeyDown() const { return bMapKeyDown; }              // the mini map key (Tab) is down: the HUD turns a tap into show / hide and a hold into the big map
+#if !UE_BUILD_SHIPPING
+	void AppendTestLog(const FString& Line);                           // a line into the log file of a test drive (the HUD's MINIMAP timing)
+#endif
 
 private:
 	void ToggleEngine();
@@ -235,6 +239,7 @@ private:
 	int32 ViewIndex = HtsVeh::DefaultView;
 	float ViewAge = -1.f, ViewBlendT = 99.f, CineT = 0.f;
 	bool bHaveCamPose = false;
+	bool bMapKeyDown = false;
 	void GuardCamera(FVector& Loc, float Dt, bool bNewFrame);   // the camera never in the ground or through a wall: one wall sweep + one ground trace a frame, smoothed (HtsVeh::CamGuard, Core/HtsVehView.h)
 	HtsVeh::HoldFollower CamPullHold{ 30.0 };
 	HtsVeh::CameraFloorState CamFloorHold;

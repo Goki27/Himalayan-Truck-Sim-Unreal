@@ -387,3 +387,34 @@ HTS_TEST(Cluster_Layout_Digital_Speed_Gear_And_Range_Do_Not_Cover_Each_Other_Or_
 		HTS_CHECK(L.GearPx + L.LabelPx * 0.7 <= L.GearBox.H + 1e-9);
 	}
 }
+
+// ---- 2026-10-27: the mini map in the bottom left corner ---------------------------------------------------------------------------------------------------------------------------------
+
+HTS_TEST(Cluster_Layout_Mini_Map_Is_In_The_Bottom_Left_Corner_Clear_Of_The_Dials)
+{
+	for (const auto& Sz : { std::pair<double, double>{ 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 }, { 1024, 768 }, { 2560, 1080 }, { 1280, 1024 }, { 800, 600 } })
+	{
+		for (double Ui : { 0.8, 1.0, 1.6 })
+		{
+			const double W = Sz.first, H = Sz.second;
+			const Layout L = MakeLayout(W, H, Ui);
+			const Rect M = Bounds(L.MiniMap);
+			HTS_CHECK(Inside(M, W, H));
+			HTS_CHECK(M.X < W * 0.5);                                                         // the left half (bottom left; top left when the screen is too narrow for the dials and the map side by side)
+			if (Ui <= 1.0 && W / H > 1.5) HTS_CHECK(M.Y > H * 0.4 && L.MiniMap.R > 110.0 * L.Scale - 1e-9);   // every 16:9 and wider screen at the normal UI scale: bottom left, full size
+			const Rect Others[] = { Bounds(L.Speedo), Bounds(L.Tacho), Bounds(L.Air), Bounds(L.BrakeTemp), Bounds(L.Fuel), L.LampStrip, L.Cargo, L.KeyHelp };
+			for (size_t I = 0; I < 8; ++I)
+			{
+				const bool bHit = Overlap(M, Others[I]);
+				if (bHit) std::printf("    %.0fx%.0f ui %.1f: the mini map overlaps part %zu\n", W, H, Ui, I);
+				HTS_CHECK(!bHit);
+			}
+			HTS_CHECK(L.MiniMap.R >= 50.0 * L.Scale && L.MiniMap.R <= 130.0 * L.Scale);        // a readable size, not a stamp
+			// the big map is bigger, inside the screen, in the middle
+			const Rect B = Bounds(L.MapBig);
+			HTS_CHECK(Inside(B, W, H));
+			HTS_CHECK(L.MapBig.R > L.MiniMap.R * 2.0);
+			HTS_CHECK_NEAR(L.MapBig.Cx, W * 0.5, 1e-9);
+		}
+	}
+}

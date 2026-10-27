@@ -41,6 +41,7 @@ namespace HtsUi
 		case Action::View5: return "View5";
 		case Action::View6: return "View6";
 		case Action::View7: return "View7";
+		case Action::MiniMap: return "MiniMap";
 		case Action::ResetUpright: return "ResetUpright";
 		case Action::WorldMap: return "WorldMap";
 		case Action::Pause: return "Pause";

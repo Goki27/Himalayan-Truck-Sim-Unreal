@@ -825,6 +825,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		if (RpmAfter > Spec->RedlineRpm * 1.02f) Audio->Fault();
 	}
 	Input.EngineBrakeLevel = ActionDown(PC, Action::ExhaustBrake) ? 2 : 0;
+	bMapKeyDown = ActionDown(PC, Action::MiniMap);
 	// the transfer range: G toggles, the D-pad up / down (automatic gearbox) ask for high / low; one-shot like the shift request, the sim takes it only at a stop (HtsVeh::TransferRange::ShiftMaxMs) and says so when it refuses
 	if (ActionPressed(PC, Action::RangeToggle)) Input.RangeRequest = HtsVeh::TransferRange::Toggle;
 	else if (ActionPressed(PC, Action::RangeHigh)) Input.RangeRequest = HtsVeh::TransferRange::High;
@@ -1356,3 +1357,11 @@ void AHtsTruckPawn::Tick(float Dt)
 			LastOutput.StepMs, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f), LastOutput.StepMs * FMath::Max(1.f, 1.f / FMath::Max(LastOutput.LastDt, 1e-4f) / 60.f), PerfFeelMs, PerfAudioMs);
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+void AHtsTruckPawn::AppendTestLog(const FString& Line)
+{
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s"), *Line);
+	if (!LogFile.IsEmpty()) FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+#endif
