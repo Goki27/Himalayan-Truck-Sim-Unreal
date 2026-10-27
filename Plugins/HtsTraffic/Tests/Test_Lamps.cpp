@@ -381,3 +381,56 @@ HTS_TEST(Debug_TheBeamsInNumbers)
 		std::printf("  road %3.0f m ahead: %.2f lx from one dipped lamp\n", M, Lux);
 	}
 }
+
+HTS_TEST(Lamps_TheSpotBeamsLightTheRoadSanely)
+{
+	// the guard after the white-out of 27 Oct (qa4_hud_night_rain): a dipped lamp lights the road 10 m ahead with about 20-50 lux, never more
+	// than 100 lux anywhere on the road, little beyond 50 m; the cone's top edge stays near the horizon
+	const SpotBeam M = MainSpot();
+	for (const double H : { 1.19, 0.87, 0.6 })                      // the Yak's and the Markhor's lamp heights, and a low one
+	{
+		const SpotBeam D = DippedSpot(H);
+		const double At10 = RoadLux(D, H, 10.0);
+		HTS_CHECK_MSG(At10 >= 20.0 && At10 <= 50.0, "road lux at 10 m " + std::to_string(At10));
+		double Max = 0.0;
+		for (double A = 1.0; A <= 120.0; A += 0.25) Max = std::max(Max, RoadLux(D, H, A));
+		HTS_CHECK_MSG(Max <= 100.0, "road lux max " + std::to_string(Max));
+		HTS_CHECK(RoadLux(D, H, 50.0) < 1.0);
+		HTS_CHECK(D.OuterHalfDeg - D.PitchDownDeg <= 1.5);          // the top edge
+		HTS_CHECK_MSG(SpotCandelaAt(D, D.PitchDownDeg) <= 1750.0, "toward the horizon " + std::to_string(SpotCandelaAt(D, D.PitchDownDeg))); // R112 BL
+		HTS_CHECK(D.InnerHalfDeg < D.OuterHalfDeg && D.Candela <= 40000.0);
+		HTS_CHECK(D.RangeM >= 40.0 && D.RangeM <= 150.0 && M.RangeM > D.RangeM);
+	}
+	HTS_CHECK(DippedSpot(std::numeric_limits<double>::quiet_NaN()).Candela > 0.0); // no height: a sane beam all the same
+	const SpotBeam D = DippedSpot(1.19);
+	// main: R112 class B on the horizon
+	HTS_CHECK(M.Candela >= 40500.0 && M.Candela <= 215000.0 && M.PitchDownDeg == 0.0);
+	HTS_CHECK(SpotCandelaAt(M, 2.5) >= 20300.0 && SpotCandelaAt(M, 5.0) >= 5100.0);
+	HTS_CHECK(M.RangeM > D.RangeM);
+	// hostile input
+	HTS_CHECK(RoadLux(D, std::numeric_limits<double>::quiet_NaN(), 10.0) == 0.0);
+	HTS_CHECK(RoadLux(D, 1.2, -5.0) == 0.0 && RoadLux(D, 0.0, 10.0) == 0.0);
+	HTS_CHECK(SpotCandelaAt(D, std::numeric_limits<double>::quiet_NaN()) == 0.0);
+}
+
+HTS_TEST(Lamps_LensesGlowInASaneRange)
+{
+	// a lens disc is drawn at most MaxLensNits (a few hundred cd/m2), whatever its lamp
+	HTS_CHECK(MaxLensNits <= 1000.0);
+	HTS_CHECK(LensNits(DippedSpot(1.19).Candela) <= MaxLensNits && LensNits(MainSpot().Candela) <= MaxLensNits);
+	const double Tail = LensNits(SignalLampOf(SignalLampKind::Position).Candela), Stop = LensNits(SignalLampOf(SignalLampKind::Stop).Candela);
+	HTS_CHECK(Tail > 10.0 && Stop > 2.0 * Tail);                    // a stop lamp still shows brighter than a tail lamp
+	HTS_CHECK(LensNits(-5.0) == 0.0 && LensNits(std::numeric_limits<double>::quiet_NaN()) == 0.0);
+}
+
+HTS_TEST(Debug_TheSpotsInNumbers)
+{
+	if (HtsTest::Setting("lamps").empty()) return;
+	for (const double H : { 1.19, 0.87 })
+	{
+		const SpotBeam D = DippedSpot(H);
+		std::printf("lamp %.2f m up: %.0f cd, cone %.2f / %.2f deg, pitched %.2f down; toward the horizon %.0f cd; road lux:", H, D.Candela, D.OuterHalfDeg, D.InnerHalfDeg, D.PitchDownDeg, SpotCandelaAt(D, D.PitchDownDeg));
+		for (const double A : { 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0 }) std::printf(" %.0f m %.1f", A, RoadLux(D, H, A));
+		std::printf("\n");
+	}
+}

@@ -1,15 +1,16 @@
 #include "HtsVehicleLampsComponent.h"
 
-#include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/TextureLightProfile.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "TextureResource.h"
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarHtsLampsPlayer(TEXT("hts.Lamps.Player"), 0,
+		TEXT("The player's vehicle lamps: 1 = lit as the switches, the light and the brake say; 0 = always dark (default since the white night picture of 27 Oct 2026)."));
+
 	// R6 / R7 colours: amber and red (the white of the headlamps comes from their colour temperature)
 	const FLinearColor GAmber(1.0f, 0.45f, 0.05f), GRed(1.0f, 0.04f, 0.02f), GHeadWhite(1.0f, 0.9f, 0.75f);
 	// the cylinder of the engine's basic shapes (1 m across, 1 m tall, axis Z) flattened into a lens disc; the FBX phong material every imported
@@ -19,6 +20,15 @@ namespace
 	constexpr double LightAheadCm = 10.0;      // the lights sit this far out of the lens, so the lamp's own housing does not shadow them
 	constexpr double SignalDownDeg = 10.0;     // signal lamps face out of the vehicle, a little down: their glow lands on the road, not the sky
 	constexpr float SignalOuterDeg = 60.0f, SignalInnerDeg = 20.0f; // R7 / R6: full intensity near the axis, seen to well past 45 deg (design)
+	FVector OutAndDown(const FVector& Out, double DownDeg)
+	{
+		return Out * FMath::Cos(FMath::DegreesToRadians(DownDeg)) - FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(DownDeg));
+	}
+}
+
+bool UHtsVehicleLampsComponent::LampsEnabled()
+{
+	return CVarHtsLampsPlayer.GetValueOnGameThread() != 0;
 }
 
 USpotLightComponent* UHtsVehicleLampsComponent::MakeSignal(const double* At, const FVector& Out, const FLinearColor& Colour, const Hts::SignalLampLight& Light)
@@ -26,13 +36,14 @@ USpotLightComponent* UHtsVehicleLampsComponent::MakeSignal(const double* At, con
 	USpotLightComponent* L = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
 	L->SetupAttachment(this);
 	L->SetRelativeLocation(FVector(At[0], At[1], At[2]) + Out * LightAheadCm);
-	L->SetRelativeRotation(FRotationMatrix::MakeFromX(Out * FMath::Cos(FMath::DegreesToRadians(SignalDownDeg)) - FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(SignalDownDeg))).Rotator());
+	L->SetRelativeRotation(FRotationMatrix::MakeFromX(OutAndDown(Out, SignalDownDeg)).Rotator());
 	L->SetIntensityUnits(ELightUnits::Candelas);
 	L->SetIntensity(static_cast<float>(Light.Candela));
 	L->SetLightColor(Colour);
 	L->SetAttenuationRadius(static_cast<float>(Light.RangeM * 100.0));
 	L->SetOuterConeAngle(SignalOuterDeg);
 	L->SetInnerConeAngle(SignalInnerDeg);
+	L->SetVolumetricScatteringIntensity(0.0f);
 	L->SetCastShadows(false);
 	L->SetVisibility(false);
 	L->RegisterComponent();
@@ -63,45 +74,7 @@ UStaticMeshComponent* UHtsVehicleLampsComponent::MakeLens(const double* At, cons
 	C->RegisterComponent();
 	Lens.Add(C);
 	LensMaterial.Add(Mid);
-	LensAreaM2.Add(PI * 0.25 * D * D * 1e-4);
 	return C;
-}
-
-UTextureLightProfile* UHtsVehicleLampsComponent::MakeProfile(bool bMain, double& OutPeak)
-{
-	// the editor's IES import makes the same texture (256 x 256 RGBA16F, clamped, no mips); built here like UTexture2D::CreateTransient, so it
-	// needs no asset and works in a cooked game
-	const int32 S = Hts::ProfileSize;
-	TArray<float> Share;
-	Share.SetNumUninitialized(S * S);
-	OutPeak = Hts::BeamProfile(bMain, CutoffDownDeg, Share.GetData());
-	UTextureLightProfile* T = NewObject<UTextureLightProfile>(this, NAME_None, RF_Transient);
-	FTexturePlatformData* Data = new FTexturePlatformData();
-	Data->SizeX = S;
-	Data->SizeY = S;
-	Data->SetNumSlices(1);
-	Data->PixelFormat = PF_FloatRGBA;
-	FTexture2DMipMap* Mip = new FTexture2DMipMap(S, S, 1);
-	Data->Mips.Add(Mip);
-	Mip->BulkData.Lock(LOCK_READ_WRITE);
-	FFloat16Color* Px = reinterpret_cast<FFloat16Color*>(Mip->BulkData.Realloc(static_cast<int64>(S) * S * sizeof(FFloat16Color)));
-	for (int32 I = 0; I < S * S; ++I)
-	{
-		const FFloat16 V(Share[I]);
-		Px[I].R = V; Px[I].G = V; Px[I].B = V; Px[I].A = V;
-	}
-	Mip->BulkData.Unlock();
-	T->SetPlatformData(Data);
-	T->bNotOfflineProcessed = true;
-	T->SRGB = false;
-	T->CompressionSettings = TC_HDR;
-	T->Filter = TF_Bilinear;
-	T->AddressX = TA_Clamp;
-	T->AddressY = TA_Clamp;
-	T->Brightness = -1.0f;       // a shape only: the light's own intensity (the beam's peak in candela) sets the brightness
-	T->TextureMultiplier = 1.0f; // ULightComponent::ComputeLightBrightness multiplies by it
-	T->UpdateResource();
-	return T;
 }
 
 void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::LampLayout& L)
@@ -112,22 +85,18 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 	if (!IsRegistered()) RegisterComponent();
 	Forward = FVector(L.Forward[0], L.Forward[1], L.Forward[2]).GetSafeNormal();
 	if (Forward.IsNearlyZero()) Forward = FVector::ForwardVector;
-	CutoffDownDeg = Hts::DippedBeam(0.005 * (L.HeadL[2] + L.HeadR[2])).AimDownDeg;
-	DippedProfile = MakeProfile(false, DippedPeak);
-	MainProfile = MakeProfile(true, MainPeak);
+	HeadHeightM = 0.005 * (L.HeadL[2] + L.HeadR[2]);
 
-	// the headlamps: pointing straight down, up axis along the nose (the frame Hts::BeamProfile is written for)
-	const FRotator Down = FRotationMatrix::MakeFromXZ(-FVector::UpVector, Forward).Rotator();
 	for (const double* At : { L.HeadL, L.HeadR })
 	{
-		UPointLightComponent* H = NewObject<UPointLightComponent>(this, NAME_None, RF_Transient);
+		USpotLightComponent* H = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
 		H->SetupAttachment(this);
 		H->SetRelativeLocation(FVector(At[0], At[1], At[2]) + Forward * LightAheadCm);
-		H->SetRelativeRotation(Down);
 		H->SetIntensityUnits(ELightUnits::Candelas);
 		H->SetUseTemperature(true);
 		H->SetTemperature(static_cast<float>(Hts::MainBeam().Kelvin));
 		H->SetSourceRadius(static_cast<float>(0.5 * L.HeadLensCm));
+		H->SetVolumetricScatteringIntensity(0.0f); // the rain fog would glow round the truck
 		H->SetCastShadows(true);
 		H->SetVisibility(false);
 		H->RegisterComponent();
@@ -145,37 +114,43 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 	MakeLens(IndAt(L.IndFL, Forward, T), Forward, L.IndicatorLensCm); MakeLens(IndAt(L.IndFR, Forward, T), Forward, L.IndicatorLensCm);
 	MakeLens(IndAt(L.IndRL, -Forward, T), -Forward, L.IndicatorLensCm); MakeLens(IndAt(L.IndRR, -Forward, T), -Forward, L.IndicatorLensCm);
 	Shown = Hts::LampState();
+	const Hts::SpotBeam D = Hts::DippedSpot(HeadHeightM);
+	UE_LOG(LogTemp, Log, TEXT("LAMPLUX %.1f lux at 10 m (road, one dipped lamp %.2f m up: %.0f cd, cone %.1f deg pitched %.1f down), %.1f lux at 7.5 m, %s"),
+		Hts::RoadLux(D, HeadHeightM, 10.0), HeadHeightM, D.Candela, D.OuterHalfDeg, D.PitchDownDeg, Hts::RoadLux(D, HeadHeightM, 7.5), LampsEnabled() ? TEXT("lamps on (hts.Lamps.Player 1)") : TEXT("lamps OFF (hts.Lamps.Player 0)"));
 }
 
 void UHtsVehicleLampsComponent::ShowLens(int32 I, bool bOn, const FLinearColor& Colour, double Candela)
 {
 	if (!Lens.IsValidIndex(I) || !Lens[I]) return;
 	Lens[I]->SetVisibility(bOn);
-	if (bOn && LensMaterial[I]) LensMaterial[I]->SetVectorParameterValue(TEXT("EmissiveColor"), Colour * static_cast<float>(Candela / FMath::Max(LensAreaM2[I], 1e-6)));
+	if (bOn && LensMaterial[I]) LensMaterial[I]->SetVectorParameterValue(TEXT("EmissiveColor"), Colour * static_cast<float>(Hts::LensNits(Candela)));
 }
 
-void UHtsVehicleLampsComponent::SetState(const Hts::LampState& S)
+void UHtsVehicleLampsComponent::SetState(const Hts::LampState& Wanted)
 {
 	if (!bMade) return;
+	const Hts::LampState S = LampsEnabled() ? Wanted : Hts::LampState();
 	const bool bHeadChange = S.bDipped != Shown.bDipped || S.bMain != Shown.bMain;
 	const bool bRearChange = S.bPosition != Shown.bPosition || S.bStop != Shown.bStop;
 	const bool bIndChange = S.bIndicatorLeft != Shown.bIndicatorLeft || S.bIndicatorRight != Shown.bIndicatorRight;
 	if (bHeadChange)
 	{
 		const bool bOn = S.bDipped || S.bMain;
-		const Hts::BeamShape B = S.bMain ? Hts::MainBeam() : Hts::DippedBeam(1.0);
-		for (UPointLightComponent* H : Head)
+		const Hts::SpotBeam B = S.bMain ? Hts::MainSpot() : Hts::DippedSpot(HeadHeightM);
+		for (USpotLightComponent* H : Head)
 		{
 			if (!H) continue;
 			if (bOn)
 			{
-				H->SetIESTexture(GetProfile(S.bMain));
-				H->SetIntensity(static_cast<float>(GetBeamPeak(S.bMain)));
+				H->SetRelativeRotation(FRotationMatrix::MakeFromX(OutAndDown(Forward, B.PitchDownDeg)).Rotator());
+				H->SetIntensity(static_cast<float>(B.Candela));
+				H->SetOuterConeAngle(static_cast<float>(B.OuterHalfDeg));
+				H->SetInnerConeAngle(static_cast<float>(B.InnerHalfDeg));
 				H->SetAttenuationRadius(static_cast<float>(B.RangeM * 100.0));
 			}
 			H->SetVisibility(bOn);
 		}
-		for (int32 I = 0; I < 2; ++I) ShowLens(I, bOn, GHeadWhite, Hts::LensCandela(S.bMain, CutoffDownDeg));
+		for (int32 I = 0; I < 2; ++I) ShowLens(I, bOn, GHeadWhite, B.Candela);
 	}
 	if (bRearChange)
 	{

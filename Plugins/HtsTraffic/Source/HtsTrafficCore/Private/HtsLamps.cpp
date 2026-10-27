@@ -157,6 +157,50 @@ namespace Hts
 		return Peak;
 	}
 
+	SpotBeam DippedSpot(double LampHeightM)
+	{
+		// the axis meets the road 12 m ahead, the cone's top edge 0.2 deg over the horizon, full intensity in its inner half (toward the horizon it gives a few hundred cd, about
+		// R112's B50 limit of 350); the intensity gives 25 lux on the road 10 m ahead: design values held by Lamps_TheSpotBeamsLightTheRoadSanely
+		const double H = Finite(LampHeightM) && LampHeightM > 0.3 ? LampHeightM : 1.0;
+		SpotBeam B;
+		B.PitchDownDeg = std::atan(H / 12.0) * 180.0 / Pi;
+		B.OuterHalfDeg = B.PitchDownDeg + 0.2;
+		B.InnerHalfDeg = 0.5 * B.OuterHalfDeg;
+		B.RangeM = 60.0;
+		B.Candela = 1.0;
+		B.Candela = std::min(25.0 / std::max(RoadLux(B, H, 10.0), 1e-9), 40000.0);
+		return B;
+	}
+
+	SpotBeam MainSpot()
+	{
+		// R112 class B: Imax 40,500 .. 215,000 cd on the horizon, H-2.5 at least 20,300 and H-5 at least 5,100 cd
+		return SpotBeam{ 75000.0, 10.0, 2.5, 0.0, 150.0 };
+	}
+
+	double SpotCandelaAt(const SpotBeam& Beam, double OffAxisDeg)
+	{
+		if (!Finite(OffAxisDeg)) return 0.0;
+		const double CosO = std::cos(Rad(Beam.OuterHalfDeg)), CosI = std::cos(Rad(Beam.InnerHalfDeg));
+		const double F = std::clamp((std::cos(Rad(std::fabs(OffAxisDeg))) - CosO) / std::max(CosI - CosO, 1e-9), 0.0, 1.0);
+		return Beam.Candela * F * F;
+	}
+
+	double RoadLux(const SpotBeam& Beam, double LampHeightM, double AheadM)
+	{
+		if (!Finite(LampHeightM) || !Finite(AheadM) || LampHeightM <= 0.0 || AheadM <= 0.0) return 0.0;
+		const double Down = std::atan(LampHeightM / AheadM) * 180.0 / Pi;
+		const double Dist2 = AheadM * AheadM + LampHeightM * LampHeightM;
+		if (Dist2 > Beam.RangeM * Beam.RangeM) return 0.0;
+		return SpotCandelaAt(Beam, Down - Beam.PitchDownDeg) * (LampHeightM / std::sqrt(Dist2)) / Dist2;
+	}
+
+	double LensNits(double Candela)
+	{
+		if (!Finite(Candela) || Candela <= 0.0) return 0.0;
+		return MaxLensNits * Candela / (Candela + 100.0);
+	}
+
 	SignalLampLight SignalLampOf(SignalLampKind Kind)
 	{
 		// R7 6.1.3.1 rear position R1: 4 .. 17 cd; R7 6.1.4.1 stop S1: 60 .. 260 cd; R6 6.1 indicators: category 1 (front) 175 .. 1,000 cd,

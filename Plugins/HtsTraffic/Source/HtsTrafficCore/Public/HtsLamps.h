@@ -62,6 +62,22 @@ namespace Hts
 	/** What a lens shows to someone outside its beam: the intensity 10 deg to the side on the horizon (cd); its luminance is this over its area. */
 	HTSTRAFFICCORE_API double LensCandela(bool bMain, double CutoffDownDeg);
 
+	/** The beam as the engine draws it today: a spot light (full inside Inner, nothing past Outer, Unreal's falloff in between) pitched down so
+	 *  its top edge sits about 1 deg over the horizon (a round cone cannot draw R112's cut-off; the profile below can, once it is checked on
+	 *  screen). No fog scattering: the rain fog would glow in every direction. */
+	struct SpotBeam { double Candela = 0.0, OuterHalfDeg = 0.0, InnerHalfDeg = 0.0, PitchDownDeg = 0.0, RangeM = 0.0; };
+	HTSTRAFFICCORE_API SpotBeam DippedSpot(double LampHeightM);
+	HTSTRAFFICCORE_API SpotBeam MainSpot();
+	HTSTRAFFICCORE_API double SpotCandelaAt(const SpotBeam& Beam, double OffAxisDeg);
+	/** The illuminance on a level road AheadM in front of a lamp LampHeightM up (lux, horizontal surface): what the guard tests and the
+	 *  LAMPLUX log line hold the beam to. */
+	HTSTRAFFICCORE_API double RoadLux(const SpotBeam& Beam, double LampHeightM, double AheadM);
+	/** The luminance a lens disc is drawn at (cd/m2): MaxLensNits * I / (I + 100 cd), a few hundred at most, so a lit lamp does not bloom over
+	 *  the night picture and a stop lamp still shows brighter than a tail lamp (a design value: a real lamp face is brighter than a screen can
+	 *  show). */
+	constexpr double MaxLensNits = 500.0;
+	HTSTRAFFICCORE_API double LensNits(double Candela);
+
 	/** Unreal's light profile texture is ProfileSize x ProfileSize: column = angle from the light's axis (0 .. 180 deg), row = angle round it. */
 	constexpr int ProfileSize = 256;
 	/** Fills Out (ProfileSize x ProfileSize, row major, may be null) with the beam for a light that points straight DOWN with its up axis along
