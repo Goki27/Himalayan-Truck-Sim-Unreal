@@ -3,6 +3,7 @@
 # A word matches a whole run of letters in a shipped data file: "heavy_kraz250" holds the word "kraz", "catalogue" does not hold "cat".
 # Left out on purpose (ordinary words that the story and the UI use): man, hero, cat, ford (a river crossing), transit, force, swift, ape, ural, dana, fuller; their
 # makers are caught by longer names (heromotocorp, caterpillar, ct) except Ford and Force Motors, whose names are ordinary words: check vehicle ids and the catalogue by hand for them.
+# Also left out: daf (only hex letters: it turns up inside hashes in the .uasset name tables the vehicle_data audit reads).
 # The real names belong in Docs/ and Docs/Research/ (source tables, provenance), which do not ship.
 #
 # trucks, engines, gearboxes, brakes (makers and models)
@@ -31,7 +32,6 @@ freightliner
 mack
 volvo
 scania
-daf
 renault
 mercedes
 benz
@@ -87,8 +87,13 @@ gmc
 savana
 crafter
 volkswagen
+vw
+skoda
+fiat
+datsun
 yamaha
 enfield
+vespa
 piaggio
 hayabusa
 starbus
@@ -103,6 +108,10 @@ bridgestone
 mrf
 apollo
 ceat
+swaraj
+# drinks and other brands on signs and liveries
+coca
+pepsi
 #
 # pending: exact texts allowed until a dated step; the test fails when a pending text no longer occurs (delete its line then)
 # The truck art folders under Content/ keep their old names until the editor renames them (Docs/DECISIONS.md D-BRAND1, step 2; the catalogue's paths follow then)

@@ -827,7 +827,8 @@ namespace
 	}
 
 	// ------------------------------------------------------------------------------------------------ vehicle_data audit: nothing real ships
-	// Pre-ship audit of the names (producer, 2026-10-27: "make sure all truck names are changed"). A word of the brand list (Docs/Research/BRAND_WORDS.txt, one word per line, '#' comments)
+	// Pre-ship audit of the names (producer, 2026-10-27: "make sure all truck names are changed"). A word of the brand list (Tests/VehicleCore/data/brand_words.txt, the list Test_Brands.cpp reads too:
+	// one word per line, '#' comments, "pending:" lines are texts the data test allows for a while and are no words here)
 	// matches a whole token of: a file or folder name under Content/HimalayanTruckSim and Data, the text of the JSON / text files under Data/Vehicles, Data/Assets, Data/Jobs, Data/Audio, and the
 	// the names (length-prefixed strings) in the first MB of every .uasset / .umap: asset, material, mesh, socket and package names. Tokens split at non-letters (digits too) and at camelCase
 	// (M_Kraz_Body, kraz250, KiaSportage); "KrAZ" is also kept whole. The scan reads only inside the two roots it is given.
@@ -858,7 +859,7 @@ namespace
 		for (std::string Line; std::getline(In, Line);)
 		{
 			while (!Line.empty() && (Line.back() == '\r' || Line.back() == ' ')) Line.pop_back();
-			if (!Line.empty() && Line[0] != '#') W.insert(Lower(Line));
+			if (!Line.empty() && Line[0] != '#' && Line.rfind("pending:", 0) != 0) W.insert(Lower(Line));
 		}
 		return W;
 	}
@@ -978,7 +979,7 @@ int main(int Argc, char** Argv)
 	if (Argc >= 2 && std::strcmp(Argv[1], "catalogue") == 0) return BuildCatalogue();
 	if (Argc >= 2 && std::strcmp(Argv[1], "doc") == 0) return BuildDoc();
 	if (Argc >= 2 && std::strcmp(Argv[1], "audit-selftest") == 0) return BuildAuditSelfTest();
-	if (Argc >= 2 && std::strcmp(Argv[1], "audit") == 0) return BuildAudit(Argc >= 3 ? Argv[2] : ROOT + "/Docs/Research/BRAND_WORDS.txt");
+	if (Argc >= 2 && std::strcmp(Argv[1], "audit") == 0) return BuildAudit(Argc >= 3 ? Argv[2] : ROOT + "/Tests/VehicleCore/data/brand_words.txt");
 	std::printf("usage: vehicle_data catalogue | doc | check | audit [words file] | audit-selftest\n");
 	return 2;
 }
