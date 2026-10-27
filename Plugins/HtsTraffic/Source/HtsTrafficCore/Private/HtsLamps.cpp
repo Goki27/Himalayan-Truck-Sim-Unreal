@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace Hts
 {
@@ -58,47 +59,118 @@ namespace Hts
 
 	BeamShape DippedBeam(double LampHeightM)
 	{
-		// R112 class B: 75R and 50R (0.6-0.9 deg down, 1-2 deg right) at least 10,100 cd, zone I under twice 50R: 15,000 cd on the axis.
-		// The engine's spot is round: full to 8 deg, nothing past 20 deg (25L/25R at 9 deg keep 13,000 cd > 1,700). Aim: R48 6.2.6.1.2, the
-		// middle of the initial-aim band for the lamp's height. Drawn out to where it falls under 1 lux (sqrt(15,000) = 122 m). A halogen lamp.
+		// R112 class B: 75L / 50L (left-hand traffic) at least 10,100 cd, zone I under twice 50L: a 20,000 cd peak just under the cut-off. Aim:
+		// R48 6.2.6.1.2, the middle of the initial-aim band for the lamp's height; the cut-off meets the road at about 70 m. Drawn out to where the
+		// peak falls under 1 lux (sqrt(20,000) = 141 m). A halogen lamp.
 		BeamShape B;
-		B.Candela = 15000.0; B.OuterHalfDeg = 20.0; B.InnerHalfDeg = 8.0;
+		B.Candela = 20000.0;
 		const double AimPct = Finite(LampHeightM) && LampHeightM > 1.0 ? 1.75 : 1.25;
 		B.AimDownDeg = std::atan(AimPct / 100.0) * 180.0 / Pi;
-		B.RangeM = 120.0; B.Kelvin = 3200.0;
+		B.RangeM = 140.0; B.Kelvin = 3200.0;
 		return B;
 	}
 
 	BeamShape MainBeam()
 	{
 		// R112 class B: Imax 40,500 .. 215,000 cd, H-2.5 at least 20,300, H-5 at least 5,100 cd, the maximum on the horizon (HV in the 80 % isolux);
-		// R48 6.1.9.1: both together at most 430,000 cd. 75,000 cd a lamp, drawn out to 1 lux (274 m).
+		// R48 6.1.9.1: both together at most 430,000 cd. A 75,000 cd lobe a lamp (plus the dipped beam under it), drawn out to 1 lux (274 m).
 		BeamShape B;
-		B.Candela = 75000.0; B.OuterHalfDeg = 10.0; B.InnerHalfDeg = 2.5; B.AimDownDeg = 0.0; B.RangeM = 250.0; B.Kelvin = 3200.0;
+		B.Candela = 75000.0; B.AimDownDeg = 0.0; B.RangeM = 270.0; B.Kelvin = 3200.0;
 		return B;
 	}
 
-	double BeamCandelaAt(const BeamShape& Beam, double OffAxisDeg)
+	double DippedBeamShare(double ElevDeg, double HeadingDeg, double CutoffDownDeg)
 	{
-		if (!Finite(OffAxisDeg)) return 0.0;
-		const double CosO = std::cos(Rad(Beam.OuterHalfDeg)), CosI = std::cos(Rad(Beam.InnerHalfDeg));
-		const double F = std::clamp((std::cos(Rad(std::fabs(OffAxisDeg))) - CosO) / std::max(CosI - CosO, 1e-9), 0.0, 1.0);
-		return Beam.Candela * F * F;
+		if (!Finite(ElevDeg) || !Finite(HeadingDeg) || !Finite(CutoffDownDeg)) return 0.0;
+		const double H = std::remainder(HeadingDeg, 360.0);
+		if (std::fabs(H) >= 90.0) return 0.0;                                      // nothing backwards
+		// the cut-off: level on the oncoming side (the right), rising at 15 deg from the middle on the kerb side (the left), at most 1.6 deg up
+		const double Line = -CutoffDownDeg + (H < 0.0 ? std::min(-H, 6.0) * std::tan(Rad(15.0)) : 0.0);
+		const double Below = Line - ElevDeg;                                       // deg under the cut-off line
+		// across: the hot spot 1.5 deg to the kerb, plus the wide foreground that lights the verges
+		const double Across = 0.85 * std::exp(-(H + 1.5) * (H + 1.5) / 50.0) + 0.15 * std::exp(-H * H / (2.0 * 18.0 * 18.0));
+		if (Below >= 0.0)
+		{
+			// a sharp rise in the first 0.35 deg under the line, full to 1.2 deg, then the road in front falls off slowly
+			const double T = std::min(Below / 0.35, 1.0);
+			const double Rise = T * T * (3.0 - 2.0 * T);
+			const double Depth = Below < 1.2 ? 1.0 : std::exp(-(Below - 1.2) * (Below - 1.2) / 32.0);
+			return Rise * Depth * Across;
+		}
+		// above the line: the little light R112 wants for the signs (points 1-8), well under zone III's 625 cd
+		return 0.012 * std::exp(Below / 5.0) * std::exp(-H * H / (2.0 * 15.0 * 15.0));
+	}
+
+	double MainBeamCandela(double ElevDeg, double HeadingDeg, double CutoffDownDeg)
+	{
+		if (!Finite(ElevDeg) || !Finite(HeadingDeg)) return 0.0;
+		const double H = std::remainder(HeadingDeg, 360.0);
+		const double Lobe = std::fabs(H) >= 90.0 ? 0.0 : std::exp(-H * H / (2.0 * 3.2 * 3.2) - ElevDeg * ElevDeg / (2.0 * 1.8 * 1.8));
+		const double Dipped = DippedBeam(1.0).Candela * DippedBeamShare(ElevDeg, H, CutoffDownDeg);
+		return std::min(MainBeam().Candela * Lobe + Dipped, MainBeam().Candela);   // the lobe's top already counts the little dipped light there
+	}
+
+	namespace
+	{
+		double BeamCandela(bool bMain, double E, double H, double Cutoff)
+		{
+			return bMain ? MainBeamCandela(E, H, Cutoff) : DippedBeam(1.0).Candela * DippedBeamShare(E, H, Cutoff);
+		}
+	}
+
+	double BeamLumens(bool bMain, double CutoffDownDeg)
+	{
+		// lumen = the integral of candela over the solid angle, d(omega) = cos(elevation) d(elevation) d(heading)
+		constexpr double StepE = 0.05, StepH = 0.25;
+		double Sum = 0.0;
+		for (double E = -60.0; E <= 30.0; E += StepE)
+		{
+			const double W = std::cos(Rad(E)) * Rad(StepE) * Rad(StepH);
+			for (double H = -90.0; H < 90.0; H += StepH) Sum += BeamCandela(bMain, E, H, CutoffDownDeg) * W;
+		}
+		return Sum;
+	}
+
+	double LensCandela(bool bMain, double CutoffDownDeg)
+	{
+		return BeamCandela(bMain, 0.0, 10.0, CutoffDownDeg);
+	}
+
+	double BeamProfile(bool bMain, double CutoffDownDeg, float* Out)
+	{
+		if (!Out) return 0.0;
+		// Unreal's lookup (IESLightProfilesCommon.ush) for a light pointing down with its up axis along the nose: the column is the angle from
+		// straight down (90 + elevation), the row the angle round it, which is 90 deg less the heading. Texel centres at (i + 0.5) / size.
+		const int S = ProfileSize;
+		std::vector<double> Cd(static_cast<size_t>(S) * S);
+		double Peak = 0.0;
+		for (int Y = 0; Y < S; ++Y)
+			for (int X = 0; X < S; ++X)
+			{
+				const double E = (X + 0.5) / S * 180.0 - 90.0;
+				const double Round = ((Y + 0.5) / S - 0.5) * 360.0;
+				const double V = BeamCandela(bMain, E, 90.0 - Round, CutoffDownDeg);
+				Cd[static_cast<size_t>(Y) * S + X] = V;
+				Peak = std::max(Peak, V);
+			}
+		for (size_t I = 0; I < Cd.size(); ++I) Out[I] = Peak > 0.0 ? static_cast<float>(Cd[I] / Peak) : 0.0f;
+		return Peak;
 	}
 
 	SignalLampLight SignalLampOf(SignalLampKind Kind)
 	{
 		// R7 6.1.3.1 rear position R1: 4 .. 17 cd; R7 6.1.4.1 stop S1: 60 .. 260 cd; R6 6.1 indicators: category 1 (front) 175 .. 1,000 cd,
-		// 2a (rear) 50 .. 500 cd. The light is drawn to where it falls under 1 lux, at most 8 m (a glow on the road, kept cheap).
-		double Cd = 10.0;
+		// 2a (rear) 50 .. 500 cd. The light is drawn to where it falls under 1 lux, at most 4 m for the tail lamp and 6 m for the others: a glow
+		// on the road just behind, not a flood light (design value, after the night picture of 27 Oct).
+		double Cd = 10.0, Cap = 6.0;
 		switch (Kind)
 		{
-		case SignalLampKind::Position: Cd = 10.0; break;
+		case SignalLampKind::Position: Cd = 10.0; Cap = 4.0; break;
 		case SignalLampKind::Stop: Cd = 130.0; break;
 		case SignalLampKind::FrontIndicator: Cd = 400.0; break;
 		case SignalLampKind::RearIndicator: Cd = 200.0; break;
 		}
-		return SignalLampLight{ Cd, std::min(std::sqrt(Cd), 8.0) };
+		return SignalLampLight{ Cd, std::min(std::sqrt(Cd), Cap) };
 	}
 
 	bool PlayerLampLayout(const char* VehicleId, LampLayout& Out)

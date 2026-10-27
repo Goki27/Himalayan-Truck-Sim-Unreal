@@ -43,18 +43,31 @@ namespace Hts
 	/** One step of the player's lamps from the switches, the brake and the light. */
 	HTSTRAFFICCORE_API void StepPlayerLamps(const LampInput& In, LampState& S);
 
-	/** A headlamp beam as a spot light: on-axis intensity, the cone half-angles (full intensity inside Inner, nothing outside Outer), the aim
-	 *  below the horizon, how far the light is drawn and the colour temperature. */
+	/** A headlamp beam: its peak intensity, how far below the horizon its cut-off lies (0 for the main beam), how far the light is drawn and
+	 *  the colour temperature. Its shape is DippedBeamShare / MainBeamCandela, drawn by the engine as a light profile (BeamProfile). */
 	struct BeamShape
 	{
-		double Candela = 0.0, OuterHalfDeg = 0.0, InnerHalfDeg = 0.0, AimDownDeg = 0.0, RangeM = 0.0, Kelvin = 0.0;
+		double Candela = 0.0, AimDownDeg = 0.0, RangeM = 0.0, Kelvin = 0.0;
 	};
 	/** The dipped beam of a lamp LampHeightM over the road (R48 6.2.6.1.2: the initial aim is -1.0 .. -1.5 % up to 1.0 m, -1.5 .. -2.0 % above). */
 	HTSTRAFFICCORE_API BeamShape DippedBeam(double LampHeightM);
 	HTSTRAFFICCORE_API BeamShape MainBeam();
-	/** The intensity of a beam OffAxisDeg away from its axis, with the engine's spot falloff (Unreal: saturate((cos a - cos outer) /
-	 *  (cos inner - cos outer)) squared), so a test can hold the drawn beam against R112's test points. */
-	HTSTRAFFICCORE_API double BeamCandelaAt(const BeamShape& Beam, double OffAxisDeg);
+	/** The dipped beam toward ElevDeg (up +) and HeadingDeg (right +) from a level lamp whose cut-off lies CutoffDownDeg below the horizon, as a
+	 *  share of its peak: R112 class B mirrored for LEFT-hand traffic (India): the long reach and the cut-off rising at 15 deg on the kerb side. */
+	HTSTRAFFICCORE_API double DippedBeamShare(double ElevDeg, double HeadingDeg, double CutoffDownDeg);
+	/** The main beam in candela toward a direction: its lobe on the horizon plus the dipped beam, which stays on (R48 6.2.7.2). */
+	HTSTRAFFICCORE_API double MainBeamCandela(double ElevDeg, double HeadingDeg, double CutoffDownDeg);
+	/** All the light of one lamp's beam (lumen), the integral of its candela over the sphere. */
+	HTSTRAFFICCORE_API double BeamLumens(bool bMain, double CutoffDownDeg);
+	/** What a lens shows to someone outside its beam: the intensity 10 deg to the side on the horizon (cd); its luminance is this over its area. */
+	HTSTRAFFICCORE_API double LensCandela(bool bMain, double CutoffDownDeg);
+
+	/** Unreal's light profile texture is ProfileSize x ProfileSize: column = angle from the light's axis (0 .. 180 deg), row = angle round it. */
+	constexpr int ProfileSize = 256;
+	/** Fills Out (ProfileSize x ProfileSize, row major, may be null) with the beam for a light that points straight DOWN with its up axis along
+	 *  the vehicle's nose (so the horizon ahead lies across the middle of the texture, 0.7 deg a texel), divided by the beam's peak; returns the
+	 *  peak in candela (the light's intensity), 0 when Out is null. */
+	HTSTRAFFICCORE_API double BeamProfile(bool bMain, double CutoffDownDeg, float* Out);
 
 	struct SignalLampLight { double Candela = 0.0, RangeM = 0.0; };
 	enum class SignalLampKind : uint8_t { Position, Stop, FrontIndicator, RearIndicator };
