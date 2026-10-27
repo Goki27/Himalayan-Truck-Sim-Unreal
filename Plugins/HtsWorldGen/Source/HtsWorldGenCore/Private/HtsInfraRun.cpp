@@ -98,10 +98,11 @@ namespace HtsInfra
 		}
 
 		struct Rows { std::map<std::string, std::vector<double>> M; long long N = 0; };
-		void AddRows(Rows& R, const std::vector<Inst>& Recipe, const Frame& F, const Kit& K)
+		void AddRows(Rows& R, const std::vector<Inst>& Recipe, const Frame& F, const Kit& K, const char* SkipPiece = nullptr)
 		{
 			for (const Inst& I : Recipe)
 			{
+				if (SkipPiece && I.Piece.find(SkipPiece) != std::string::npos) continue;                           // the boom arms move: the game spawns them from the manifest ('barriers'), not from the instance file
 				const Row W = ToWorld(I, F);
 				const PieceInfo* Pi = K.Find(I.Piece);
 				for (const std::string* Name : { &I.Piece, Pi && !Pi->Glass.empty() ? &Pi->Glass : nullptr })     // the piece and the mesh with its glass
@@ -202,7 +203,7 @@ namespace HtsInfra
 			for (const TollPlaza& P : Plazas)
 			{
 				Frame F; F.X = P.X; F.Y = P.Y; F.Z = P.Z; F.PsiDeg = P.PsiDeg;
-				AddRows(Rw, P.Recipe, F, TollKit);
+				AddRows(Rw, P.Recipe, F, TollKit, "Boom_Arm");
 				for (const Inst& I : P.Recipe) { Used.insert(I.Piece); if (const PieceInfo* Pi = TollKit.Find(I.Piece)) if (!Pi->Glass.empty()) Used.insert(Pi->Glass); }
 				const double Half = P.Lanes * TollKit.N("pitch") / 2.0;
 				for (const double Xk : { -12.0, 0.0, 12.0 })
@@ -226,6 +227,25 @@ namespace HtsInfra
 				J.Add("width", Num(P.Width, 2)); J.Add("node_dist", Num(P.NodeDist, 1)); J.Add("earthwork", Num(P.Earthwork, 2)); J.Add("grade_pct", Num(P.GradePct, 2)); J.Add("bend_deg", Num(P.BendDeg, 2));
 				J.Add("instances", JValue::Int(static_cast<long long>(P.Recipe.size())));
 				J.Add("funnel_len", Num(P.FunnelM, 1));
+				{
+					// what the game needs to run the plaza (toll gameplay): the lane geometry of the kit and the boom arms with their hinge position and closed heading
+					const double Pitch = TollKit.N("pitch");
+					J.Add("pitch", Num(Pitch, 3)); J.Add("lane_clear", Num(TollKit.N("lane"), 3)); J.Add("island", Num(TollKit.N("island"), 3));
+					J.Add("boom_length", Num(TollKit.N("boom_length"), 3)); J.Add("boom_x_single", Num(TollKit.N("boom_x_single"), 3)); J.Add("boom_x_double", Num(TollKit.N("boom_x_double"), 3));
+					JValue Bj = JValue::Array();
+					for (const Inst& I : P.Recipe)
+					{
+						if (I.Piece.find("Boom_Arm") == std::string::npos) continue;
+						int Lane = 0; double Best = 1e18;
+						for (int Kk = 0; Kk < P.Lanes; ++Kk) { const double D = std::fabs((Kk - (P.Lanes - 1) / 2.0) * Pitch - I.Y); if (D < Best) { Best = D; Lane = Kk; } }
+						const Row Wr = ToWorld(I, F);
+						JValue B = JValue::Object();
+						B.Add("lane", JValue::Int(Lane)); B.Add("piece", JValue::Text(I.Piece)); B.Add("x", Num(Wr.X)); B.Add("y", Num(Wr.Y)); B.Add("z", Num(Wr.Z)); B.Add("yaw", Num(Wr.Yaw, 2));
+						B.Add("x_kit", Num(I.X, 3)); B.Add("y_kit", Num(I.Y, 3));
+						Bj.Push(std::move(B));
+					}
+					J.Add("barriers", std::move(Bj));
+				}
 				JValue Lp = JValue::Array();
 				for (const LanePath& L : P.LanePaths)
 				{

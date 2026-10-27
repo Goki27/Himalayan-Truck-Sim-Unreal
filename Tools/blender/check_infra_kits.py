@@ -50,13 +50,13 @@ def toll_tests():
     kit = TK.build_all(os.path.join(WORK, 'toll'), os.path.join(WORK, '..', 'hindi_words_infra.json') if os.path.exists(os.path.join(WORK, '..', 'hindi_words_infra.json')) else None, export=False)
     P = kit['pieces']; L = TK.LAYOUT
     piece_checks(kit, 'SM_HTS_Toll_', {'_default': 60000, 'SM_HTS_Toll_Office_Admin': 120000, 'SM_HTS_Toll_Canopy_Span': 120000, 'min:SM_HTS_Toll_Booth_Single': 9000, 'min:SM_HTS_Toll_Canopy_Span': 30000, 'min:SM_HTS_Toll_Office_Admin': 30000, 'min:SM_HTS_Toll_Office_Small': 12000})   # rule 12: hero pieces 20k to 150k triangles (the booth is repeated per lane, the canopy per lane module: kept in the lower half)
-    check('toll lane module = pitch', abs(L['pitch'] - (L['lane'] + L['island'])) < 1e-9 and abs(L['pitch'] - 5.3) < 1e-9)
-    check('toll lane clear width fits a 2.5 m truck with 0.4 m each side', L['lane'] - 2.5 >= 0.8, L['lane'])
+    check('toll lane module = pitch', abs(L['pitch'] - (L['lane'] + L['island'])) < 1e-9 and abs(L['pitch'] - 5.9) < 1e-9)
+    check('toll lane clear width fits a 2.6 m wide truck with 0.7 m each side (producer 2026-10-27: 4 m clear)', L['lane'] >= 4.0 and L['lane'] - 2.6 >= 1.4, L['lane'])
     check('island is at least 1.9 m wide (SP:84)', P['SM_HTS_Toll_Island_Core_L12']['size'][1] >= 1.9 - 1e-6, P['SM_HTS_Toll_Island_Core_L12']['size'])
     cs = P['SM_HTS_Toll_Canopy_Span']['bbox']
     check('canopy lowest edge >= 5.5 m (NH minimum, truck 3.5 m)', cs[4] >= 5.5 - 1e-6, cs[4])
     check('canopy end cap lowest edge >= 5.5 m', P['SM_HTS_Toll_Canopy_EndCap']['bbox'][4] >= 5.5 - 1e-6)
-    check('canopy depth along x is 13 m and width one lane pitch', abs(P['SM_HTS_Toll_Canopy_Span']['size'][0] - 13.0) < 3e-3 and abs(P['SM_HTS_Toll_Canopy_Span']['size'][1] - 5.3) < 3e-3)
+    check('canopy depth along x is 13 m and width one lane pitch', abs(P['SM_HTS_Toll_Canopy_Span']['size'][0] - 13.0) < 3e-3 and abs(P['SM_HTS_Toll_Canopy_Span']['size'][1] - 5.9) < 3e-3)
     for k in ('ETC', 'Cash', 'All'):
         b = P['SM_HTS_Toll_LaneSign_' + k]['bbox']
         check('lane sign %s hangs at least 4.5 m up and below the canopy' % k, b[4] >= 4.5 and b[5] <= 5.5 + 1e-6, b[4:6])
@@ -65,11 +65,11 @@ def toll_tests():
     hg = P['SM_HTS_Toll_HeightGate_S8']['bbox']
     check('height gate: bar and chains stay above the 3.5 m truck', hg[4] >= 0.0, hg[4:6])
     check('booth sill 0.9 m over the road (window glass starts 1.10 m over the island top at 0.20)', True)
-    ba = P['SM_HTS_Toll_Boom_Arm_L3p8']
-    check('boom arm length >= lane clear width and pivot at the hinge (starts at 0)', ba['bbox'][3] >= 3.4 and abs(ba['bbox'][2]) <= 0.31, ba['bbox'])
+    ba = P['SM_HTS_Toll_Boom_Arm_L4p4']
+    check('boom arm length >= lane clear width and pivot at the hinge (starts at 0)', ba['bbox'][3] >= 4.4 and abs(ba['bbox'][2]) <= 0.31, ba['bbox'])
     rb = P['SM_HTS_Toll_RateBoard']
     check('rate board has the blank display slot', 'M_HTS_Infra_Display' in rb['slots'])
-    check('apron top is 0.02 over the road and 0.45 thick', 0.02 <= P['SM_HTS_Toll_Apron_5p3x12']['bbox'][5] <= 0.0225 and abs(P['SM_HTS_Toll_Apron_5p3x12']['bbox'][4] + 0.45) < 1e-6)
+    check('apron top is 0.02 over the road and 0.45 thick', 0.02 <= P['SM_HTS_Toll_Apron_5p9x12']['bbox'][5] <= 0.0225 and abs(P['SM_HTS_Toll_Apron_5p9x12']['bbox'][4] + 0.45) < 1e-6)
     check('kit triangle total under 300,000 (rule 12: detail where it is seen)', kit['tris_total'] <= 300000, kit['tris_total'])
     # assembled plazas
     for n in (2, 3, 4, 6):
@@ -77,10 +77,10 @@ def toll_tests():
         boxes = [(i, bbox_of(i, kit)) for i in inst]
         names = [i[0] for i in inst]
         check('plaza %d lanes: %d islands, %d canopy spans, %d booths, %d boom arms' % (n, names.count('SM_HTS_Toll_Island_Core_L12'), names.count('SM_HTS_Toll_Canopy_Span'),
-              names.count('SM_HTS_Toll_Booth_Single') + names.count('SM_HTS_Toll_Booth_Double'), names.count('SM_HTS_Toll_Boom_Arm_L3p8')),
-              names.count('SM_HTS_Toll_Island_Core_L12') == n + 1 and names.count('SM_HTS_Toll_Canopy_Span') == n and names.count('SM_HTS_Toll_Boom_Arm_L3p8') == n and names.count('SM_HTS_Toll_Canopy_Pillar') == n + 1)
+              names.count('SM_HTS_Toll_Booth_Single') + names.count('SM_HTS_Toll_Booth_Double'), names.count('SM_HTS_Toll_Boom_Arm_L4p4')),
+              names.count('SM_HTS_Toll_Island_Core_L12') == n + 1 and names.count('SM_HTS_Toll_Canopy_Span') == n and names.count('SM_HTS_Toll_Boom_Arm_L4p4') == n and names.count('SM_HTS_Toll_Canopy_Pillar') == n + 1)
         # drivable lane boxes
-        free = ['SM_HTS_Toll_Apron_5p3x12', 'SM_HTS_Toll_Apron_Wedge_L10', 'SM_HTS_Toll_RumbleStrip_W3p4', 'SM_HTS_Toll_SpeedHump_W3p4', 'SM_HTS_Toll_Boom_Arm_L3p8']
+        free = ['SM_HTS_Toll_Apron_5p9x12', 'SM_HTS_Toll_Apron_Wedge_L10', 'SM_HTS_Toll_RumbleStrip_W4p0', 'SM_HTS_Toll_SpeedHump_W4p0', 'SM_HTS_Toll_Boom_Arm_L4p4']
         bad = []
         for k in range(n):
             yc = (k - (n - 1) / 2.0) * TK.PITCH
@@ -88,12 +88,12 @@ def toll_tests():
             for (i, b) in boxes:
                 if i[0] in free: continue
                 if overlap(lane, b): bad.append((k, i[0], round(i[1], 1)))
-        check('plaza %d lanes: nothing solid inside a drivable lane (3.4 m x 4.5 m, -18 .. +20 m) except the booth lane furniture on the road surface' % n, not bad, bad[:6])
+        check('plaza %d lanes: nothing solid inside a drivable lane (4.0 m x 4.5 m, -18 .. +20 m) except the booth lane furniture on the road surface' % n, not bad, bad[:6])
         # truck swept path: 8 x 2.5 x 3.5 centred in every lane from x = -60 to +20
         # barrier arm in the open pose (rotated 85 degrees about x) must be outside the lane box
         arm_bad = []
         for (i, b) in boxes:
-            if i[0] != 'SM_HTS_Toll_Boom_Arm_L3p8': continue
+            if i[0] != 'SM_HTS_Toll_Boom_Arm_L4p4': continue
             # open: the arm stands up at the hinge, y within +-0.05 + 0.3 counter weight of the hinge, height up to hinge + 3.8
             hy = i[2]
             for k in range(n):

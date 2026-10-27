@@ -2,11 +2,11 @@
 Writes SM_HTS_Toll_*.fbx (+ UCX_ collision boxes), the six tileable PBR texture sets and toll_kit_manifest.json (sizes, triangles, the LAYOUT numbers the C++ placer reads).
 Numbers: Docs/Research/TOLL_AND_STATION_REFERENCE.md (IRC SP:84: lane 3.2 m, island 1.9 x 25 m, canopy 5.5 m; game values below). Blender's scripting is the one allowed Python.
 
-CONVENTIONS: travel direction +X, left of a driver +Y, Z up, origin on the ground (road level = z 0). One LANE MODULE = LANE_PITCH 5.3 m wide in y, centred on the lane centre; islands stand on the boundaries between modules
+CONVENTIONS: travel direction +X, left of a driver +Y, Z up, origin on the ground (road level = z 0). One LANE MODULE = LANE_PITCH 5.9 m wide in y, centred on the lane centre; islands stand on the boundaries between modules
 (island centre y = lane centre +- 2.65). Along x the plaza reference (x = 0) is the booth centre.
-Pieces (all prefixed SM_HTS_Toll_): Island_Core_L12 Island_Nose_L3 (nose points +X, joint at x = 0: use yaw 180 at the approach end) Booth_Single Booth_Double Boom_Housing Boom_Arm_L3p8 (pivot = hinge, closed pose along +y,
-open pose = rotate about x) Signal_Post LaneSign_ETC / _Cash / _All (hang from the canopy, face -X, lamp lenses red / green) Reader_Pole RateBoard (display slot) RumbleStrip_W3p4 SpeedHump_W3p4 Cone JerseyBlock_L2 Bollard Drum
-Office_Small Office_Admin LampPost_H10 / _Double CctvPole Fence_Seg3 HeightGate_S8 Canopy_Span Canopy_EndCap Canopy_Pillar Apron_5p3x12 Weighbridge_L18"""
+Pieces (all prefixed SM_HTS_Toll_): Island_Core_L12 Island_Nose_L3 (nose points +X, joint at x = 0: use yaw 180 at the approach end) Booth_Single Booth_Double Boom_Housing Boom_Arm_L4p4 (pivot = hinge, closed pose along +y,
+open pose = rotate about x) Signal_Post LaneSign_ETC / _Cash / _All (hang from the canopy, face -X, lamp lenses red / green) Reader_Pole RateBoard (display slot) RumbleStrip_W4p0 SpeedHump_W4p0 Cone JerseyBlock_L2 Bollard Drum
+Office_Small Office_Admin LampPost_H10 / _Double CctvPole Fence_Seg3 HeightGate_S8 Canopy_Span Canopy_EndCap Canopy_Pillar Apron_5p9x12 Weighbridge_L18"""
 import bpy, math, os, sys, json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -29,8 +29,8 @@ def build_all(out_dir, words_json=None, export=True):
     A(rumble_strip(), 'road'); A(speed_hump(), 'road'); A(cone(), 'prop'); A(jersey(), 'prop'); A(bollard(), 'prop'); A(drum(), 'prop')
     A(building('SM_HTS_Toll_Office_Small', 10.0, 5.0, 1, 3.3, C['cream'], C['white']), 'building', 'front = +y'); A(building('SM_HTS_Toll_Office_Admin', 18.0, 8.0, 2, 3.3, C['offwhite'], C['white'], stair=True), 'building', 'front = +y')
     A(lamp_post(False), 'light'); A(lamp_post(True), 'light'); A(cctv_pole(), 'light'); A(fence(), 'fence', 'origin = start post, runs +x 3 m'); A(height_gate(8), 'gate', 'limit bar 4.5 m'); A(height_gate(12), 'gate')
-    A(canopy_span(), 'canopy', 'one lane module 5.3 x 13 m, lowest edge 5.5 m, beam at x = 4.0'); A(canopy_endcap(), 'canopy'); A(canopy_pillar(), 'canopy', 'stands on the island at x = 4.0')
-    A(apron(), 'road', 'concrete lane slab 5.3 x 12 m, top +0.02'); A(apron_wedge(), 'road', 'funnel wedge, scale x / y per instance'); A(weighbridge(), 'road', 'steel deck flush with the road, cabin at +y')
+    A(canopy_span(), 'canopy', 'one lane module 5.9 x 13 m, lowest edge 5.5 m, beam at x = 4.0'); A(canopy_endcap(), 'canopy'); A(canopy_pillar(), 'canopy', 'stands on the island at x = 4.0')
+    A(apron(), 'road', 'concrete lane slab 5.9 x 12 m, top +0.02'); A(apron_wedge(), 'road', 'funnel wedge, scale x / y per instance'); A(weighbridge(), 'road', 'steel deck flush with the road, cabin at +y')
     if export: kit.export()
     return kit.manifest(dict(layout=LAYOUT))
 
@@ -65,12 +65,12 @@ def assemble(n, road_half=3.5, doubles=(), with_extras=True):
         R = (lambda piece, x, y, z=0.0, yaw=0.0, sx=1.0, sy=1.0: A(piece, -x, 2 * yc - y, z, yaw + 180.0, sx, sy)) if rev else A
         A('Canopy_Span', 0, yc)
         R('LaneSign_' + types[k], LAYOUT['lane_sign_x'], yc)
-        for xa in (-12.0, 0.0, 12.0): A('Apron_5p3x12', xa, yc)
-        for xr in LAYOUT['rumble_x']: R('RumbleStrip_W3p4', xr, yc)
-        R('SpeedHump_W3p4', LAYOUT['hump_x'], yc)
+        for xa in (-12.0, 0.0, 12.0): A('Apron_5p9x12', xa, yc)
+        for xr in LAYOUT['rumble_x']: R('RumbleStrip_W4p0', xr, yc)
+        R('SpeedHump_W4p0', LAYOUT['hump_x'], yc)
         bx = LAYOUT['boom_x_double'] if (k in doubles or k + 1 in doubles) else LAYOUT['boom_x_single']
         R('Boom_Housing', bx, yi + ISL / 2 - 0.4 + 0.0, ISL_H)
-        R('Boom_Arm_L3p8', bx, yi + ISL / 2 - 0.4, ISL_H + LAYOUT['boom_hinge_z'])
+        R('Boom_Arm_L4p4', bx, yi + ISL / 2 - 0.4, ISL_H + LAYOUT['boom_hinge_z'])
         R('Signal_Post', bx + 0.6, yi - 0.45 + ISL / 2, ISL_H, 180.0)
     half = n * P / 2.0
     if with_extras:

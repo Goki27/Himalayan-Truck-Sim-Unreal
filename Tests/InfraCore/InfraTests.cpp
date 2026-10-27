@@ -97,7 +97,7 @@ namespace
 		t.Check(K.Ok, "both kit manifests load with every layout number the placer needs", K.Error);
 		if (!K.Ok) return;
 		t.Check(Near(K.Toll.N("pitch"), K.Toll.N("lane") + K.Toll.N("island")), "toll pitch = lane + island");
-		t.Check(Near(K.Toll.N("lane"), 3.4) && Near(K.Toll.N("island"), 1.9), "lane 3.4 m, island 1.9 m (SP:84 3.2 m / 1.9 m)", D(K.Toll.N("lane")));
+		t.Check(Near(K.Toll.N("lane"), 4.0) && Near(K.Toll.N("island"), 1.9), "lane 4.0 m (producer: 4 m clear for a 2.6 m truck), island 1.9 m (SP:84)", D(K.Toll.N("lane")));
 		t.Check(Near(K.Station.N("plat_top") - K.Station.N("rail_head"), 0.84, 1e-9), "platform top 0.84 m over the rail head");
 		t.Check(K.Toll.Pieces.size() >= 30 && K.Station.Pieces.size() >= 30, "30+ pieces in each kit", std::to_string(K.Toll.Pieces.size()) + " " + std::to_string(K.Station.Pieces.size()));
 		const PieceInfo* Span = K.Toll.Find("SM_HTS_Toll_Canopy_Span");

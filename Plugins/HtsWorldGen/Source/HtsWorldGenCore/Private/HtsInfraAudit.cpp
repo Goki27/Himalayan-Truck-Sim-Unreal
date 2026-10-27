@@ -118,7 +118,7 @@ namespace HtsInfra
 				std::set<int> Dbl;
 				if (const JValue* Db = P.Get("double_islands")) { if (Db->K == JValue::Kind::Nums) for (const double D : Db->V) Dbl.insert(static_cast<int>(D)); }
 				const std::vector<Inst> Recipe = AssembleToll(TK, Lanes, RoadHalf, Dbl, true, Fl);
-				static const char* Free[] = { "Apron_5p3x12", "Apron_Wedge", "RumbleStrip", "SpeedHump", "Boom_Arm" };
+				static const char* Free[] = { "Apron_5p9x12", "Apron_Wedge", "RumbleStrip", "SpeedHump", "Boom_Arm" };
 				const double Pitch = TK.N("pitch"), Lane = TK.N("lane");
 				for (int K = 0; K < Lanes; ++K)
 				{

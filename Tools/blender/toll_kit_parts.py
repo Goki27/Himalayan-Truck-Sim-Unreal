@@ -8,15 +8,15 @@ import hts_detail as D
 from hts_infra import C, Part
 
 # ------------------------------------------------------------------------------------------------ the numbers
-LANE = 3.4               # clear lane between two islands (SP:84 3.2 m; +0.2 m margin for a keyboard driver)
+LANE = 4.0               # clear lane between two islands: 4.0 m so a 2.6 m wide, 12 m long truck passes with 0.7 m each side (SP:84 3.2 m is the minimum for cars; the producer asked for 4 m, 2026-10-27)
 ISL = 1.9                # island width (SP:84)
-PITCH = LANE + ISL       # 5.3 m module
+PITCH = LANE + ISL       # 5.9 m module
 ISL_H = 0.20             # kerb height
 ISL_CORE = 12.0; ISL_NOSE = 3.0
 CLEAR = 5.5              # under the canopy beam
 CAN_D = 13.0             # canopy depth along x
 PILLAR_X = 4.0           # pillar / beam position behind the booth centre (a double booth ends at 3.3)
-BOOM_L = 3.8
+BOOM_L = 4.4
 GLASS = 'glass'
 T = H.TILE_M
 
@@ -223,7 +223,7 @@ def boom_housing():
 
 def boom_arm():
     """The boom: a 4.16 m aluminium tube (octagon section) in red and white retro-reflective bands, an LED strip, end cap, mounting flange and the counterweight stub behind the hinge."""
-    p = Part('SM_HTS_Toll_Boom_Arm_L3p8')
+    p = Part('SM_HTS_Toll_Boom_Arm_L4p4')
     n = 8; seg = BOOM_L / n
     for k in range(n):                                          # red / white bands
         y0 = 0.06 + k * seg; y1 = y0 + seg - 0.004
@@ -359,7 +359,7 @@ def rate_board(words=True):
 
 
 def rumble_strip():
-    p = Part('SM_HTS_Toll_RumbleStrip_W3p4')
+    p = Part('SM_HTS_Toll_RumbleStrip_W4p0')
     for k in range(4):                                          # thermoplastic bands: a trapezoid section with a rounded crest, edge lines and glass-bead reflective dots
         x0 = k * 0.55 - 0.9
         p.sweep([(-LANE / 2, 0.0), (LANE / 2, 0.0), (LANE / 2, 0.012), (LANE / 2 - 0.02, 0.035), (-LANE / 2 + 0.02, 0.035), (-LANE / 2, 0.012)], (x0, 0, 0), (x0 + 0.30, 0, 0), up=(0, 0, 1), mat='paint', tint=C['white'])
@@ -369,7 +369,7 @@ def rumble_strip():
 
 
 def speed_hump():
-    p = Part('SM_HTS_Toll_SpeedHump_W3p4')
+    p = Part('SM_HTS_Toll_SpeedHump_W4p0')
     seg = LANE / 8
     for k in range(8):
         y0 = -LANE / 2 + k * seg; y1 = y0 + seg; t = C['yellow'] if k % 2 == 0 else C['black']
@@ -684,7 +684,7 @@ def canopy_pillar():
 
 
 def apron():
-    p = Part('SM_HTS_Toll_Apron_5p3x12')
+    p = Part('SM_HTS_Toll_Apron_5p9x12')
     hy = PITCH / 2
     p.box(-6, 6, -hy, hy, -0.45, 0.02, 'conc', C['conc'], skip=('-z',))
     for x in (-4, -2, 0, 2, 4):                                                                              # contraction joints: a sawn groove with sealant

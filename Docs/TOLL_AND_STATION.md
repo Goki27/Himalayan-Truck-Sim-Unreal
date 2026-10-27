@@ -50,11 +50,11 @@ The heaviest part of a station is the ballast of the track stubs (32,144 triangl
 ### Real sizes (research tags in the research file)
 | Thing | Value | Source |
 |---|---|---|
-| Lane between islands | 3.4 m (code 3.2 m, +0.2 for a keyboard driver), pitch 5.3 m with a 1.9 m island | IRC SP:84 [A] |
+| Lane between islands | 4.0 m clear (producer 2026-10-27: a 2.6 m wide, 12 m long truck must pass with room; SP:84 gives 3.2 m as the minimum for cars), pitch 5.9 m with a 1.9 m island | IRC SP:84 [A], producer |
 | Island | 1.9 m wide, 0.20 m kerb, yellow / black blocks, 12 m core + 2 noses of 3 m with a crash cushion | SP:84 [A] / [E] |
 | Booth | 2.4 x 1.6 x 2.8 m, window sill 0.9 m over the road, windows to both lanes, door at the back, roof AC unit and beacon; double booth = two cabins | sill [A], size [E] |
-| Canopy | module 5.3 x 13 m per lane, beam lowest edge 5.5 m, columns round on the islands, never in a lane | SP:84 [A] |
-| Boom barrier | housing + separate arm, 3.8 m, red / white; the arm turns on x about its hinge at (0, 0, 1.0) of the housing | [E] |
+| Canopy | module 5.9 x 13 m per lane, beam lowest edge 5.5 m, columns round on the islands, never in a lane | SP:84 [A] |
+| Boom barrier | housing + separate arm, 4.4 m, red / white; the arm turns on x about its hinge at (0, 0, 1.0) of the housing | [E] |
 | Lane signs | green "E-TOLL" / "ई-टोल", yellow "CASH" / "नकद", blue "ALL VEHICLES" / "सभी वाहन" with a red lens and a green lens; no brand text | [A] lane signal rule |
 | Rate board | 3.4 x 2.3 m, Hindi + English vehicle classes, blank numbers column (display slot) | Fee Rules 2008 [A] |
 | Platform | top 0.84 m over the rail head (rail head z 0.20, ground z 0), coping face 1.675 m from the track centre, side platform 4.5 m, island 6.0 m, yellow line + tactile band | IRSOD slides [B] |
@@ -76,15 +76,15 @@ The heaviest part of a station is the ballast of the track stubs (32,144 triangl
 | `Toll_Booth_Double` | 6.25 x 1.96 x 3.07 | 22,672 | Concrete, Metal, Paint, Rubber, Roof, Lamp_Amber, Sign_Black, Lamp_White | 1 | on | two cabins 3.3 m apart glass: Toll_Booth_Double_Glass |
 | `Toll_Booth_Double_Glass` | 5.36 x 1.52 x 1.00 | 24 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Toll_Booth_Double: placed with the same transform |
 | `Toll_Boom_Housing` | 0.40 x 0.49 x 1.28 | 2,030 | Metal, Paint, Lamp_Amber | 1 | on | origin = ground at the housing; hinge at (0, 0, 1.0) |
-| `Toll_Boom_Arm_L3p8` | 0.12 x 4.26 x 0.13 | 1,640 | Paint, Metal, Rubber, Lamp_Red | 0 | on | ANIMATED: origin = hinge, closed along +y, open = rotate 85 deg about x |
+| `Toll_Boom_Arm_L4p4` | 0.12 x 4.86 x 0.13 | 1,640 | Paint, Metal, Rubber, Lamp_Red | 0 | on | ANIMATED: origin = hinge, closed along +y, open = rotate 85 deg about x |
 | `Toll_Signal_Post` | 0.30 x 0.28 x 1.81 | 1,406 | Metal, Lamp_Red, Lamp_Green | 1 | on |  |
 | `Toll_LaneSign_ETC` | 0.25 x 3.21 x 0.95 | 2,753 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_White | 1 | on | hangs from the canopy beam, face -X, lens slots red / green |
 | `Toll_LaneSign_Cash` | 0.25 x 3.21 x 0.95 | 2,755 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_Black | 1 | on |  |
 | `Toll_LaneSign_All` | 0.25 x 3.21 x 0.95 | 2,878 | Paint, Metal, Lamp_Red, Lamp_Green, Sign_White | 1 | on |  |
 | `Toll_Reader_Pole` | 0.99 x 1.40 x 5.40 | 3,426 | Concrete, Metal, Sign_Black | 1 | on | ETC reader pole, 5.4 m |
 | `Toll_RateBoard` | 0.28 x 3.40 x 4.10 | 7,551 | Paint, Metal, Sign_Black, Sign_White, Display | 1 | on | slot M_HTS_Infra_Display = numbers column UV 0..1 |
-| `Toll_RumbleStrip_W3p4` | 1.95 x 3.40 x 0.05 | 2,768 | Paint, Lamp_White | 0 | on |  |
-| `Toll_SpeedHump_W3p4` | 0.90 x 3.40 x 0.08 | 87 | Paint | 1 | on |  |
+| `Toll_RumbleStrip_W4p0` | 1.95 x 3.40 x 0.05 | 2,768 | Paint, Lamp_White | 0 | on |  |
+| `Toll_SpeedHump_W4p0` | 0.90 x 3.40 x 0.08 | 87 | Paint | 1 | on |  |
 | `Toll_Cone` | 0.40 x 0.40 x 0.70 | 920 | Rubber, Paint | 0 | on |  |
 | `Toll_JerseyBlock_L2` | 2.00 x 0.60 x 0.83 | 392 | Concrete, Paint, Lamp_White, Metal | 1 | on |  |
 | `Toll_Bollard` | 0.19 x 0.19 x 0.90 | 1,882 | Paint, Metal | 1 | on |  |
@@ -99,10 +99,10 @@ The heaviest part of a station is the ballast of the track stubs (32,144 triangl
 | `Toll_Fence_Seg3` | 3.14 x 0.14 x 1.28 | 2,916 | Metal | 1 | on | origin = start post, runs +x 3 m |
 | `Toll_HeightGate_S8` | 0.40 x 8.40 x 5.35 | 11,865 | Paint, Metal, Sign_Black | 2 | on | limit bar 4.5 m |
 | `Toll_HeightGate_S12` | 0.40 x 12.40 x 5.35 | 11,873 | Paint, Metal, Sign_Black | 2 | on |  |
-| `Toll_Canopy_Span` | 13.00 x 5.30 x 1.00 | 44,004 | Roof, Metal, Paint, Lamp_White | 0 | on | one lane module 5.3 x 13 m, lowest edge 5.5 m, beam at x = 4.0 |
+| `Toll_Canopy_Span` | 13.00 x 5.90 x 1.00 | 44,004 | Roof, Metal, Paint, Lamp_White | 0 | on | one lane module 5.9 x 13 m, lowest edge 5.5 m, beam at x = 4.0 |
 | `Toll_Canopy_EndCap` | 13.00 x 0.18 x 1.00 | 4,488 | Paint, Metal | 0 | on |  |
 | `Toll_Canopy_Pillar` | 1.10 x 1.10 x 5.50 | 3,260 | Concrete, Metal, Paint | 1 | on | stands on the island at x = 4.0 |
-| `Toll_Apron_5p3x12` | 12.00 x 5.30 x 0.47 | 1,236 | Concrete, Rubber | 0 | on | concrete lane slab 5.3 x 12 m, top +0.02 |
+| `Toll_Apron_5p9x12` | 12.00 x 5.90 x 0.47 | 1,236 | Concrete, Rubber | 0 | on | concrete lane slab 5.9 x 12 m, top +0.02 |
 | `Toll_Apron_Wedge_L10` | 10.00 x 1.00 x 0.47 | 205 | Rubber | 0 | on | funnel wedge, scale x / y per instance |
 | `Toll_Weighbridge_L18` | 18.00 x 6.45 x 3.13 | 20,416 | Metal, Paint, Roof | 1 | on | steel deck flush with the road, cabin at +y glass: Toll_Weighbridge_L18_Glass |
 | `Toll_Weighbridge_L18_Glass` | 1.40 x 0.00 x 0.90 | 4 | Glass_Clear | 0 | off (glass) | glass of SM_HTS_Toll_Weighbridge_L18: placed with the same transform |
@@ -199,7 +199,7 @@ IN01 plaza on its road, IN02 heading = road heading (mod 180), IN03 road straigh
 `infra_manifest.json` carries for every plaza the paths of its booth lanes (`lane_paths`): world points `[x, y, z]` every 4 m from the start of the funnel (or 6 m before the aprons) to its end, in travel order, with `dir` (+1 = the direction of the plaza heading `psi`, -1 = the opposite one), `type` (`ETC` / `Cash` / `All`), `speed_kmh` and `stop_index`. The lane graph must stay connected:
 - the two ends of every path lie on the road (IN10: within half the road width + 0.6 m of the centre line), so each path joins the road's own lane at both ends; the plaza's lanes REPLACE the road's lane graph between the two funnel ends (the road mesh stays under the aprons);
 - **slow-down rule** (proposal): from 60 m before the funnel start (the rate board stands there) vehicles slow to 30 km/h at the funnel start, 20 km/h on the aprons; a lane of type `ETC` is driven through at 20 km/h (the barrier opens ahead of the vehicle); `Cash` and `All` lanes: **stop line 1.5 m before the booth window (kit x = -1.5)**, a full stop of 2-4 s while the boom arm lifts, then drive on; heavy vehicles use the outer lanes (the oversize / truck lanes), cars the inner ones; a lane the player blocks is passed by taking another;
-- the barrier arm is a separate mesh with its pivot at the hinge: animate a rotation about the travel axis (x of the kit) from 0 (closed, across the lane) to 85 degrees (open); arm and housing positions are in `infra_instances.json` (`SM_HTS_Toll_Boom_Housing`, `SM_HTS_Toll_Boom_Arm_L3p8`, z = island top 0.20 + hinge 1.0);
+- the barrier arm is a separate mesh with its pivot at the hinge: animate a rotation about the travel axis (x of the kit) from 0 (closed, across the lane) to 85 degrees (open); arm and housing positions are in `infra_instances.json` (`SM_HTS_Toll_Boom_Housing`, `SM_HTS_Toll_Boom_Arm_L4p4`, z = island top 0.20 + hinge 1.0);
 - the toll fee and the payment belong to the economy / UI sessions: the rate board has the blank `M_HTS_Infra_Display` slot for the numbers, the lane signs have the red / green lens materials (`Strength` parameter) to show open / closed.
 
 ## 6 Import into the game (runbook; the main chat does the editor steps, the editor is closed for the headless ones)

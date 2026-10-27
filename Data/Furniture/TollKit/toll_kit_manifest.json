@@ -3,7 +3,7 @@
  "version": 1,
  "units": "m",
  "convention": "Z up, travel / front +X, left +Y, origin on the ground",
- "generated": "2026-10-27 10:01",
+ "generated": "2026-10-27 14:41",
  "pieces": {
   "SM_HTS_Toll_Island_Core_L12": {
    "group": "island",
@@ -183,19 +183,19 @@
    "collision_boxes": 1,
    "note": "origin = ground at the housing; hinge at (0, 0, 1.0)"
   },
-  "SM_HTS_Toll_Boom_Arm_L3p8": {
+  "SM_HTS_Toll_Boom_Arm_L4p4": {
    "group": "barrier",
    "tris": 1640,
    "size": [
     0.12,
-    4.26,
+    4.86,
     0.127
    ],
    "bbox": [
     -0.06,
     0.06,
     -0.3,
-    3.96,
+    4.56,
     -0.06,
     0.067
    ],
@@ -360,19 +360,19 @@
    "collision_boxes": 1,
    "note": "slot M_HTS_Infra_Display = numbers column UV 0..1"
   },
-  "SM_HTS_Toll_RumbleStrip_W3p4": {
+  "SM_HTS_Toll_RumbleStrip_W4p0": {
    "group": "road",
    "tris": 2768,
    "size": [
     1.95,
-    3.4,
+    4.0,
     0.053
    ],
    "bbox": [
     -0.9,
     1.05,
-    -1.7,
-    1.7,
+    -2.0,
+    2.0,
     0.0,
     0.053
    ],
@@ -383,19 +383,19 @@
    "collision_boxes": 0,
    "note": ""
   },
-  "SM_HTS_Toll_SpeedHump_W3p4": {
+  "SM_HTS_Toll_SpeedHump_W4p0": {
    "group": "road",
    "tris": 87,
    "size": [
     0.9,
-    3.4,
+    4.0,
     0.075
    ],
    "bbox": [
     -0.45,
     0.45,
-    -1.7,
-    1.7,
+    -2.0,
+    2.0,
     0.0,
     0.075
    ],
@@ -738,17 +738,17 @@
   },
   "SM_HTS_Toll_Canopy_Span": {
    "group": "canopy",
-   "tris": 44004,
+   "tris": 47688,
    "size": [
     13.0,
-    5.302,
+    5.902,
     0.998
    ],
    "bbox": [
     -6.5,
     6.5,
-    -2.651,
-    2.651,
+    -2.951,
+    2.951,
     5.502,
     6.5
    ],
@@ -759,7 +759,7 @@
     "M_HTS_Infra_Lamp_White"
    ],
    "collision_boxes": 0,
-   "note": "one lane module 5.3 x 13 m, lowest edge 5.5 m, beam at x = 4.0"
+   "note": "one lane module 5.9 x 13 m, lowest edge 5.5 m, beam at x = 4.0"
   },
   "SM_HTS_Toll_Canopy_EndCap": {
    "group": "canopy",
@@ -808,19 +808,19 @@
    "collision_boxes": 1,
    "note": "stands on the island at x = 4.0"
   },
-  "SM_HTS_Toll_Apron_5p3x12": {
+  "SM_HTS_Toll_Apron_5p9x12": {
    "group": "road",
    "tris": 1236,
    "size": [
     12.0,
-    5.3,
+    5.9,
     0.471
    ],
    "bbox": [
     -6.0,
     6.0,
-    -2.65,
-    2.65,
+    -2.95,
+    2.95,
     -0.45,
     0.022
    ],
@@ -829,7 +829,7 @@
     "M_HTS_Infra_Rubber"
    ],
    "collision_boxes": 0,
-   "note": "concrete lane slab 5.3 x 12 m, top +0.02"
+   "note": "concrete lane slab 5.9 x 12 m, top +0.02"
   },
   "SM_HTS_Toll_Apron_Wedge_L10": {
    "group": "road",
@@ -902,11 +902,11 @@
   }
  },
  "piece_count": 37,
- "tris_total": 246608,
+ "tris_total": 250292,
  "layout": {
-  "lane": 3.4,
+  "lane": 4.0,
   "island": 1.9,
-  "pitch": 5.3,
+  "pitch": 5.9,
   "island_h": 0.2,
   "island_core": 12.0,
   "island_nose": 3.0,
@@ -914,7 +914,7 @@
   "canopy_depth": 13.0,
   "pillar_x": 4.0,
   "canopy_clear": 5.5,
-  "boom_length": 3.8,
+  "boom_length": 4.4,
   "boom_hinge_z": 1.0,
   "boom_hinge_y_from_island_centre": 0.5499999999999999,
   "boom_x_single": 2.2,

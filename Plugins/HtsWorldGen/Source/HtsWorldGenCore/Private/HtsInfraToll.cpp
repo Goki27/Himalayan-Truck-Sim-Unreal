@@ -263,7 +263,7 @@ namespace HtsInfra
 			// the pavement pieces of the approach (rumble strips and the hump, 26 to 46 m from the booths) must lie on the road itself: a road that is straight enough for the
 			// booths may have bent 1 m away from the straight kit line by then, and a strip beside the pavement floats over the grass (first Play at a plaza, 2026-10-27)
 			Frame F; F.X = Out.X; F.Y = Out.Y; F.Z = Out.Z; F.PsiDeg = Out.PsiDeg;
-			const double Slack = 0.35, StripHalf = 1.7;                       // the pieces are 3.4 m wide (W3p4); the paved width is the road, wider inside the funnel
+			const double Slack = 0.35, StripHalf = 2.0;                       // the pieces are 4.0 m wide (W4p0); the paved width is the road, wider inside the funnel
 			std::vector<Inst> Kept;
 			for (const Inst& I : Out.Recipe)
 			{

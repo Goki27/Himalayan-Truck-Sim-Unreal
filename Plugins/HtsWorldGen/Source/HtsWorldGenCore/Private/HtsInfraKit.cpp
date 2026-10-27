@@ -116,13 +116,13 @@ namespace HtsInfra
 			};
 			A("Canopy_Span", 0, Yc);
 			R("LaneSign_" + LaneType(Kk, N), K.N("lane_sign_x"), Yc);
-			for (const double Xa : { -12.0, 0.0, 12.0 }) A("Apron_5p3x12", Xa, Yc);
-			for (const double Xr : RumbleX) R("RumbleStrip_W3p4", Xr, Yc);
-			R("SpeedHump_W3p4", K.N("hump_x"), Yc);
+			for (const double Xa : { -12.0, 0.0, 12.0 }) A("Apron_5p9x12", Xa, Yc);
+			for (const double Xr : RumbleX) R("RumbleStrip_W4p0", Xr, Yc);
+			R("SpeedHump_W4p0", K.N("hump_x"), Yc);
 			const double Bx = (Doubles.count(Kk) || Doubles.count(Kk + 1)) ? K.N("boom_x_double") : K.N("boom_x_single");
 			const double Hy = Yi + Isl / 2 - 0.4;
 			R("Boom_Housing", Bx, Hy + 0.0, IslH);
-			R("Boom_Arm_L3p8", Bx, Hy, IslH + K.N("boom_hinge_z"));
+			R("Boom_Arm_L4p4", Bx, Hy, IslH + K.N("boom_hinge_z"));
 			R("Signal_Post", Bx + 0.6, Yi - 0.45 + Isl / 2, IslH, 180.0);
 		}
 		const double Half = N * P / 2.0;

@@ -180,7 +180,8 @@
 		t.Check(std::fabs(P->Num("psi", 99)) < 0.5, "heading east = psi 0", D(P->Num("psi", 99)));
 		t.Check(std::fabs(P->Num("z", 0) - 100.3) < 0.01, "plaza z = road z", D(P->Num("z", 0)));
 		t.Check(Count(R, "SM_HTS_Toll_Island_Core_L12") == 3 && Count(R, "SM_HTS_Toll_Canopy_Span") == 2 && Count(R, "SM_HTS_Toll_Booth_Single") == 1, "3 islands, 2 canopy spans, 1 booth for 2 lanes");
-		t.Check(Count(R, "SM_HTS_Toll_Boom_Arm_L3p8") == 2 && Count(R, "SM_HTS_Toll_LaneSign_ETC") == 2, "a boom arm and a lane sign per lane");
+		const JValue* Bz = P->Get("barriers");
+		t.Check(Count(R, "SM_HTS_Toll_Boom_Arm_L4p4") == 0 && Bz && Bz->Size() == 2 && Count(R, "SM_HTS_Toll_LaneSign_ETC") == 2, "a boom arm in the manifest (the game spawns it, it moves) and a lane sign row per lane", Bz ? std::to_string(Bz->Size()) : "none");
 		t.Check(Count(R, "SM_HTS_Toll_Booth_Single_Glass") == Count(R, "SM_HTS_Toll_Booth_Single") && Count(R, "SM_HTS_Toll_Booth_Single_Glass") == 1, "the glass of the booth is placed as its own mesh with the booth (Nanite draws no translucency)", std::to_string(Count(R, "SM_HTS_Toll_Booth_Single_Glass")));
 		t.Check(CriticalClean(R), "no critical audit test failed", std::to_string(R.R.AuditCritical));
 		t.Check(R.R.AuditFailed == 0, "no audit test failed at all", std::to_string(R.R.AuditFailed));
@@ -214,8 +215,8 @@
 			const double Px = P->Num("x", 0), Py = P->Num("y", 0);
 			const double Along = (Mx - Px) * std::cos(-Pi / 4) + (My - Py) * std::sin(-Pi / 4), Side = -(Mx - Px) * std::sin(-Pi / 4) + (My - Py) * std::cos(-Pi / 4);
 			t.Check(std::fabs(Along) < 3.0, "the middle of a lane path is at the plaza centre along the road", D(Along));
-			// lane 0 of 2 has its centre at kit y = -2.65 (right of the driver = world +side in the u frame)
-			t.Check(Dir < 0 && std::fabs(std::fabs(Side) - 2.65) < 0.2, "lane 0 serves the opposite direction and lies 2.65 m off the centre line", D(Side) + " dir " + D(Dir));
+			// lane 0 of 2 has its centre at kit y = -2.95 (right of the driver = world +side in the u frame)
+			t.Check(Dir < 0 && std::fabs(std::fabs(Side) - 2.95) < 0.2, "lane 0 serves the opposite direction and lies 2.95 m off the centre line", D(Side) + " dir " + D(Dir));
 		}
 		t.Check(CriticalClean(R), "audit clean", std::to_string(R.R.AuditCritical));
 	}
@@ -264,8 +265,8 @@
 		Scene Straight; Straight.Line(1, 0, 7.0, -1000, 0, 1000, 0);
 		Straight.Tolls = { { 0, 0 } };
 		const Out Rs = Go(OptionsFor(t, Straight, "toll_curve_ref", true, false));
-		const size_t Full = Count(Rs, "SM_HTS_Toll_RumbleStrip_W3p4") + Count(Rs, "SM_HTS_Toll_SpeedHump_W3p4");
-		t.Check(Rs.R.TollPlaced == 1 && Full == 8, "reference: on a straight road every strip and hump is placed (3 + 1 for each of the 2 lanes)", std::to_string(Full));
+		const size_t Full = Count(Rs, "SM_HTS_Toll_RumbleStrip_W4p0") + Count(Rs, "SM_HTS_Toll_SpeedHump_W4p0");
+		t.Check(Rs.R.TollPlaced == 1 && Full >= 4, "reference: on a straight road the strips and humps that fit the paved funnel are placed", std::to_string(Full));
 		Scene S; S.Arc(1, 0, 7.0, 0, 1000, 1000.0, 258, 282);                       // the bottom of a circle around (0, 1000): the road passes (0, 0)
 		S.Tolls = { { 0, 0 } };
 		const Out R = Go(OptionsFor(t, S, "toll_curve", true, false));
@@ -273,7 +274,7 @@
 		size_t Kept = 0, Off = 0;
 		const JValue* Pl = Toll0(R);
 		const double Fl = Pl ? Pl->Num("funnel_len", 0) : 0.0;
-		for (const char* Mesh : { "SM_HTS_Toll_RumbleStrip_W3p4", "SM_HTS_Toll_SpeedHump_W3p4" })
+		for (const char* Mesh : { "SM_HTS_Toll_RumbleStrip_W4p0", "SM_HTS_Toll_SpeedHump_W4p0" })
 			if (const JValue* M = R.Instances.Get(Mesh))
 				if (M->K == JValue::Kind::Mat)
 					for (size_t I = 0; I < M->Size(); ++I)
@@ -281,7 +282,7 @@
 						++Kept;
 						const double Xw = M->V[I * static_cast<size_t>(M->Stride)];
 						const double Lat = std::fabs(std::hypot(Xw, M->V[I * static_cast<size_t>(M->Stride) + 1] - 1000.0) - 1000.0);   // distance from the road's own centre line
-						if (std::fabs(Xw) > 18.0 + Fl && Lat + 1.7 > 3.5 + 0.35) ++Off;                                                   // beyond the paved funnel only the road is paved
+						if (std::fabs(Xw) > 18.0 + Fl && Lat + 2.0 > 3.5 + 0.35) ++Off;                                                   // beyond the paved funnel only the road is paved
 					}
 		t.Check(Off == 0, "no strip or hump stands beside the pavement", std::to_string(Off) + " of " + std::to_string(Kept));
 		t.Check(Kept < Full, "some were left out where the road has bent away", std::to_string(Kept) + " of " + std::to_string(Full));
