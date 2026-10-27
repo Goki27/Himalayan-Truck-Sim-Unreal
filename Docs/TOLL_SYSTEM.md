@@ -54,7 +54,7 @@ The stage no longer writes the boom arms into `infra_instances.json`: they move,
 
 ## 5 Hooks for sound (the audio session)
 
-`UHtsTollSubsystem::OnTollEvent` broadcasts every `HtsToll::Event` with the barrier hinge as its place: `ArmOpening` (motor up), `ArmClosing` (motor down), `ArmStopped`, `Paid` (receipt beep), `Denied` (buzz), `FreePass`, `Prompt`, `Left`. The audio session was asked for cue names and the API (message of 2026-10-27); until they answer the events only go to the log (`LogHtsToll`).
+`UHtsTollSubsystem::OnTollEvent` broadcasts (and `HtsWorldCue` plays, see section 7) every `HtsToll::Event` with the barrier hinge as its place: `ArmOpening` (motor up), `ArmClosing` (motor down), `ArmStopped`, `Paid` (receipt beep), `Denied` (buzz), `FreePass`, `Prompt`, `Left`. The audio session answered with `HtsWorldCue(context, cue, location, source)` (`Audio/HtsWorldCues.h`).
 
 ## 6 Rules in one table (the state machine of a lane)
 
@@ -86,6 +86,6 @@ A vehicle that points against the lane's direction is never paid for and never l
 
 - **In the real game with the shared editor: nothing yet.** The level still holds the OLD static always-closed boom arms of the first import (3.4 m lanes): that is why the truck could not pass. To fix: close the editor, `claude_temp/scripts/infra_fresh_import_main.sh` (new kit, fresh meshes, vertex colour), editor: `HtsLevelTools ImportInfra {"region": "uttarakhand"}` (no arm rows any more), restart once. Then the proof run: `claude_temp/scripts/toll_proof_args.ps1` writes the drive args (a start 22 m before the arm, `toll_balance` makes a test career that is never saved), `infra_play.sh` takes the pictures (approach, stop, barrier up, the receipt with the balance, not enough money with `-Balance 100`). The pictures of the pay sequence need the lock; they are not taken.
 - **`SampleOf` on a real `AHtsTruckPawn`** (extents from the spec boxes, trailer axles, speed from the velocity) is the only engine code without a test: it needs a drivable pawn with its assets (the private copy has no vehicle content); it is exercised by the proof run. The arm lift direction is found from the mesh itself and tested (`Hts.Toll.Arms`).
-- **Sound:** the events are broadcast; no cue is played (the audio session was asked for names and the API).
+- **Sound:** wired to the audio session's `HtsWorldCue` (commit 56b3300a6): barrier motor up / down / stop per lane, receipt beep, denied buzz, booth ambience on / off per plaza; one voice per barrier (SourceId = plaza index x 16 + lane). Compiles and the tests run with it; nobody has listened to it in the game.
 - **The look of the notifications** (position, readability while driving) was not seen; they use the front end's own notification list like the fuel warnings.
 - **Not built:** pay-on-key, monthly and local passes, the cash surcharge without a tag, AI traffic queueing at the booth, a job-level toll refund (the economy has no such field), the plazas that the stage cannot place (17 of 25 toll nodes), a hill-road toll without a plaza.

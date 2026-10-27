@@ -70,6 +70,7 @@ private:
 		TArray<TWeakObjectPtr<AHtsTollBarrierActor>> Arms;
 	};
 
+	void Sound(int32 Index, const HtsToll::Event& E) const;
 	FActive* Activate(int32 Index);
 	void Deactivate(int32 Index);
 	void Apply(int32 Index, FActive& A, const TArray<HtsToll::Event>& Events);

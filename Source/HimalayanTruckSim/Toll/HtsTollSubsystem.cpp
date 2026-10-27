@@ -1,6 +1,7 @@
 #include "Toll/HtsTollSubsystem.h"
 
 #include "Dom/JsonObject.h"
+#include "Audio/HtsWorldCues.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Jobs/HtsEconomySubsystem.h"
@@ -154,6 +155,7 @@ UHtsTollSubsystem::FActive* UHtsTollSubsystem::Activate(int32 Index)
 		if (Arm && !bOk) { Arm->Destroy(); Arm = nullptr; UE_LOG(LogHtsToll, Warning, TEXT("toll plaza %s: the boom arm mesh is not in the project (Roads/Toll/SM_HTS_Toll_Boom_Arm_L4p4): the lane has no arm"), UTF8_TO_TCHAR(P.Id.c_str())); }
 		A.Arms.Add(Arm);
 	}
+	HtsWorldCue(this, EHtsWorldCue::BoothAmbienceOn, FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0), Index * 16 + 15);
 	return &Active.Add(Index, MoveTemp(A));
 }
 
@@ -162,6 +164,8 @@ void UHtsTollSubsystem::Deactivate(int32 Index)
 	FActive* A = Active.Find(Index);
 	if (!A) return;
 	for (TWeakObjectPtr<AHtsTollBarrierActor>& Arm : A->Arms) if (Arm.IsValid()) Arm->Destroy();
+	const HtsToll::Plaza& P = Plazas[Index];
+	HtsWorldCue(this, EHtsWorldCue::BoothAmbienceOff, FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0), Index * 16 + 15);
 	Active.Remove(Index);
 }
 
@@ -254,7 +258,24 @@ void UHtsTollSubsystem::Apply(int32 Index, FActive& A, const TArray<HtsToll::Eve
 	for (const HtsToll::Event& E : Events)
 	{
 		Say(Plazas[Index], E);
+	Sound(Index, E);
 		OnTollEvent.Broadcast(E);
+	}
+}
+
+void UHtsTollSubsystem::Sound(int32 Index, const HtsToll::Event& E) const
+{
+	using K = HtsToll::Event::Kind;
+	const FVector At(E.X * 100.0, E.Y * 100.0, E.Z * 100.0);
+	const int32 Source = Index * 16 + E.Lane;                    // one voice per barrier
+	switch (E.K)
+	{
+	case K::ArmOpening: HtsWorldCue(this, EHtsWorldCue::BarrierMotorUp, At, Source); break;
+	case K::ArmClosing: HtsWorldCue(this, EHtsWorldCue::BarrierMotorDown, At, Source); break;
+	case K::ArmStopped: HtsWorldCue(this, EHtsWorldCue::BarrierMotorStop, At, Source); break;
+	case K::Paid: HtsWorldCue(this, EHtsWorldCue::ReceiptBeep, At, Source); break;
+	case K::Denied: HtsWorldCue(this, EHtsWorldCue::DeniedBuzz, At, Source); break;
+	default: break;
 	}
 }
 
