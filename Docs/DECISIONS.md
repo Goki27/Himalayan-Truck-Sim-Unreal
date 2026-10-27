@@ -6,6 +6,13 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-TRANS1 Three transmission modes, one core enum** (the head for the producer, 2026-10-27, superseding "manual by default with the clutch": Automatic / Manual / Pure real, set in Settings and cycled with T, the player's default Manual)
+- **Core:** `HtsVeh::TransmissionMode { Automatic = 0, Manual = 1, PureReal = 2 }` in `Vehicle/Core/HtsVehTypes.h`. `ApplyTransmission(DriverInput&, mode)` sets `bAutomatic` / `bClutchPedal` and lets the pedal up outside PureReal; `TransmissionOf` reads the mode back. A value that is none of the three is Manual. The order is the setting's (`gameplay.gearbox_mode` "auto" / "manual" / "pure", UI `HtsUi::GearboxMode`) and the HUD's (`HtsVeh::Ignition::Mode`).
+- **Automatic:** unchanged.
+- **Manual:** the driver's up and down keys with the automated clutch. The shift now takes the AMT's time (`AutoShiftTime`, 0.35 s on the Tahr, was the 0.9 s feel-profile `ShiftTime`) and is rev-matched; the launch is the automated clutch's. It never stalls or grinds: 200 random shift scripts of 15 s, empty and laden, flat and 6 %, gave 1284 shifts with no stall, no grind, no damage and the engine never under 600 rpm (`Transmission_Manual_200_Random_Shift_Scripts_Never_Stall_Or_Grind`).
+- **PureReal:** D-CLUTCH1. Plus the H-shifter's `DriverInput::GearRequest` (the input-devices session): out to neutral at once without the clutch, into a gear only with the pedal past 65 % (else a grind), reverse under 1 m/s, the synchroniser 0.4 s.
+- **Also:** `WheelOut::Surface` (the surface id under each wheel, -1 off the ground) for the wheel's road rumble. The game's ground query does not set a surface yet, so every wheel reports 0 (dry asphalt) until physical materials are mapped.
+
 **D-CLUTCH1 The real gearbox mode gets the driver's own clutch: it can stall the engine, grind the gears, over-rev the engine and burn its facing** (the head for the producer, 2026-10-27: "make sure those gear changes are REAL like in the real world: if you release the clutch too early the vehicle stops / the engine stalls ... we are building reality")
 - **Decision:**
   - The clutch is a pedal 0..1 (`DriverInput::Clutch`, `FHtsDriverInput::Clutch`), not a switch.

@@ -28,6 +28,7 @@ struct FHtsDriverInput
 	bool bAutoEngineBrake = true;  // the exhaust brake comes on with the brake pedal (ETS2 option)
 	int32 ShiftRequest = 0;        // +1 up / -1 down, consumed once by the physics thread
 	int32 ForceGear = INT32_MIN;   // tests: put it in this gear now
+	int32 GearRequest = INT32_MIN; // Pure real: the H-shifter's gate (-1 R, 0 N, 1..N), consumed once by the physics thread (HtsVeh::DriverInput::GearRequest)
 	bool bDiffLock = false;        // locks the left / right differentials of the driven axles (slip driveline)
 	bool bInterAxleLock = false;   // locks the differential between the driven axles (slip driveline)
 	int32 RangeRequest = 0;        // the driver's transfer-box request, HtsVeh::TransferRange: 1 high, 2 low, 3 toggle; consumed once by the physics thread; taken under 0.5 m/s, else refused (bRangeRefused)
@@ -47,6 +48,7 @@ struct FHtsWheelOutput
 	float SlipAngle = 0.f;         // rad
 	bool bLocked = false;
 	bool bSpinning = false;
+	int32 Surface = -1;            // the ground's surface id under the wheel (HtsVeh::Surface), -1 off the ground (the road rumble)
 };
 
 struct FHtsVehicleOutput

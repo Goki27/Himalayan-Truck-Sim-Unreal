@@ -1223,6 +1223,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	bClutchDown = ActionDown(PC, Action::Clutch);                                                            // left shift / the pad left bumper (manual gearbox)
 	// Pure real only: the key is the driver's foot on the pedal (HtsVeh::Clutch::Pedal: down in 0.2 s, up in 0.3 s after a tap, through the bite slowly after a hold); the other modes have an automated clutch
 	Input.Clutch = GearMode == HtsVeh::Ignition::Mode::PureReal ? static_cast<float>(ClutchPedal.Step(bClutchDown, -1.0, Dt)) : 0.f;
+	if (GearMode == HtsVeh::Ignition::Mode::PureReal) bClutchDown = Input.Clutch >= HtsVeh::Clutch::FreeFrom;    // the start and a shift need the pedal really down, not only the key (the sim's own rule)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	{
 		// the gear keys per mode (HtsVeh::Ignition::DecideShift): Automatic nothing, Manual direct, Pure real with the clutch (refused and ground without it)

@@ -350,6 +350,7 @@ namespace HtsVeh
 			int32_t NHit = 0;
 			V3 PtSum, NrmSum;
 			double MuSum = 0.0, RollSum = 0.0;
+			int32_t SurfaceHit = -1;
 			for (int32_t Kf = -1; Kf <= 1; ++Kf)
 			{
 				const V3 Off = Fwd * (Foot * Kf);
@@ -363,6 +364,7 @@ namespace HtsVeh
 					if (S.bImpactGuard && H3.Dist < Lead + A.TyreRadius - Margin && (!Wh.bGroundZ || H3.Point.Z > Wh.GroundZ + S.LedgeStep)) continue;
 					DistSum += H3.Dist; ++NHit;
 					PtSum += H3.Point; NrmSum += H3.Normal; MuSum += H3.Mu; RollSum += H3.RollMul;
+					if (NHit == 1 || Kf == 0) SurfaceHit = H3.Surface;          // the middle trace's surface, else the first that hit
 				}
 			}
 			const bool bHit = NHit > 0;
@@ -380,6 +382,7 @@ namespace HtsVeh
 				Wh.Normal = NrmSum.Normalized();
 				Wh.Mu = MuSum / NHit;
 				Wh.RollMul = RollSum / NHit;
+				Wh.Surface = SurfaceHit;
 				++Grounded;
 				NormalSum += Wh.Normal;
 			}
@@ -566,7 +569,8 @@ namespace HtsVeh
 			// the driver's clutch (the player's manual gearbox): a gear changes only with the pedal past the bite (else the gears clash: refused, counted for the sound); the synchroniser then
 			// takes Clutch::SyncS and the engine is the driver's meanwhile. Reverse has no synchroniser: asked for while the truck rolls, it clashes
 			const bool bPedalClutch = !In.bAutomatic && In.bClutchPedal;
-			const double ManualGap = bPedalClutch ? Clutch::SyncS : In.bAutomatic ? AutoGap() : S.ShiftTime;
+			// Manual's automated clutch shifts like the automatic's AMT (the head: 0.3-0.5 s, rev-matched); ShiftTime is left for a stop's neutral and reverse
+			const double ManualGap = bPedalClutch ? Clutch::SyncS : AutoGap();
 			if (bPedalClutch && In.ShiftRequest != 0 && ShiftTimer <= 0.0 && In.Clutch < Clutch::FreeFrom) ++GrindCount;
 			else if (In.ShiftRequest > 0 && ShiftTimer <= 0.0)
 			{
@@ -581,6 +585,18 @@ namespace HtsVeh
 				else if (Gear > 0) BeginShift(Gear - 1, Speed, ManualGap);
 				else if (Gear == 0 && std::fabs(Speed) < 1.0) BeginShift(-1, Speed, bPedalClutch ? ManualGap : S.ShiftTime);
 				else if (Gear == 0 && bPedalClutch) ++GrindCount;
+			}
+			// the H-shifter (PureReal): the lever's gate. Out to neutral goes at once (pulling out of gear needs no synchroniser); into a gear needs the clutch, reverse a walking pace; a new gate
+			// replaces a synchronisation still running (the lever passes neutral on its way)
+			if (bPedalClutch && In.GearRequest != INT32_MIN)
+			{
+				const int32_t To = std::clamp(In.GearRequest, -1, NumGears);
+				if (To == 0) { if (Gear != 0) { Gear = 0; ShiftTimer = 0.0; SinceShift = 0.0; } }
+				else if (To != Gear)
+				{
+					if (In.Clutch < Clutch::FreeFrom || (To < 0 && std::fabs(Speed) >= 1.0)) ++GrindCount;
+					else BeginShift(To, Speed, Clutch::SyncS);
+				}
 			}
 
 			// the two-speed transfer box (KrAZ-250: high 1.23, low 2.28): it changes at a stop or a walking pace (TransferRange::ShiftMaxMs), the clutch open for a second. The driver's request (the
@@ -1125,6 +1141,7 @@ namespace HtsVeh
 			WheelOut& O = Out.Wheels[i];
 			O.bContact = Wh.bContact; O.Compression = Wh.Compression; O.SteerRad = Wh.SteerRad; O.SpinAngle = Wh.SpinAngle;
 			O.Load = Wh.Load; O.SlipAngle = Wh.SlipAngle; O.bLocked = Wh.bLocked; O.bSpinning = Wh.bSpinning;
+			O.Surface = Wh.bContact ? Wh.Surface : -1;
 		}
 		Out.SpeedMs = Speed;
 		Out.EngineRpm = EngineRpm;

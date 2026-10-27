@@ -163,6 +163,14 @@ namespace HtsVeh
 		constexpr double RefusedHoldS = 0.25;        // the refusal stays on the output this long, so a reader at the frame rate sees a one-step refusal
 	}
 
+	// the player's three ways to drive the gearbox (the head for the producer, 2026-10-27; the setting gameplay.gearbox_mode and the HUD's T keep this order). ApplyTransmission puts a mode into the input
+	enum class TransmissionMode : int32_t
+	{
+		Automatic = 0,   // the automatic box: no gear keys, no clutch
+		Manual = 1,      // the driver shifts up / down, the clutch is automated (the AMT's shift time, rev-matched, a smooth launch): it never stalls, never grinds
+		PureReal = 2,    // the driver's clutch pedal for the start, every shift and moving off: it stalls, grinds, over-revs and heats (HtsVehClutch.h)
+	};
+
 	struct DriverInput
 	{
 		double Throttle = 0.0;        // 0..1
@@ -177,6 +185,8 @@ namespace HtsVeh
 		bool bAutoEngineBrake = true; // the exhaust brake comes on with the brake pedal
 		int32_t ShiftRequest = 0;     // +1 up / -1 down, consumed by the caller after the step
 		int32_t ForceGear = INT32_MIN;// tests: put it in this gear now (consumed by the caller)
+		int32_t GearRequest = INT32_MIN; // PureReal: the H-shifter's gate (-1 R, 0 N, 1..N), consumed by the caller after the step: out to neutral always goes, into a gear needs the clutch past
+		                              // Clutch::FreeFrom (else a clash, GrindCount), reverse only under 1 m/s; the synchroniser takes Clutch::SyncS. Automatic and Manual ignore it
 		bool bDiffLock = false;       // locks the left / right differentials of the driven axles (slip driveline)
 		bool bInterAxleLock = false;  // locks the differential between the driven axles (slip driveline)
 		int32_t RangeRequest = TransferRange::None;  // the driver's transfer-box request (TransferRange: High, Low, Toggle), consumed by the caller after the step; High and Low may be held
@@ -186,6 +196,16 @@ namespace HtsVeh
 		double RetarderLevel = 0.0;   // 0..1, the retarder lever (with bAutoEngineBrake it also comes in at full with the brake pedal)
 		V3 Wind;                      // the wind over the road, world m/s (a gust on a pass): the relative air speed of the body, with Spec::SideDragArea
 	};
+
+	/** Puts a transmission mode into the driver's input (the one place the pawn needs): the automatic box, the automated clutch or the driver's pedal, which is let up outside PureReal. A value
+	 *  that is none of the three (a broken setting) is Manual, the player's default. */
+	inline void ApplyTransmission(DriverInput& In, TransmissionMode M)
+	{
+		In.bAutomatic = M == TransmissionMode::Automatic;
+		In.bClutchPedal = M == TransmissionMode::PureReal;
+		if (!In.bClutchPedal) In.Clutch = 0.0;
+	}
+	inline TransmissionMode TransmissionOf(const DriverInput& In) { return In.bAutomatic ? TransmissionMode::Automatic : In.bClutchPedal ? TransmissionMode::PureReal : TransmissionMode::Manual; }
 
 	struct WheelOut
 	{
@@ -197,6 +217,7 @@ namespace HtsVeh
 		double SlipAngle = 0.0;       // rad
 		bool bLocked = false;
 		bool bSpinning = false;
+		int32_t Surface = -1;         // the ground's surface id under the wheel (GroundHit::Surface of its middle trace; the road rumble), -1 off the ground
 	};
 
 	struct VehicleOut

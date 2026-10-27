@@ -65,6 +65,7 @@ namespace HtsVeh
 			double HopC = 0.0, HopV = 0.0, PrevCg = 0.0, ArbN = 0.0, TyreLoad = 0.0, NormalToBody = 0.0;
 			bool bHopInit = false;
 			bool bHeld = false;         // stopped by its brake: the contact patch is anchored
+			int32_t Surface = -1;       // the ground's surface id under it this step
 			double GroundZ = 0.0;        // world height of the ground this wheel last stood on (the impact guard tells a ledge, a step up from it, from the same road under a pitched body)
 			bool bGroundZ = false;
 		};

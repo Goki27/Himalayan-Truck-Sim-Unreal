@@ -200,12 +200,13 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		In.Throttle = Input.Throttle; In.Brake = Input.Brake; In.Steer = Input.Steer;
 		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic; In.Clutch = Input.Clutch; In.bClutchPedal = Input.bClutchPedal;
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
-		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
+		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear; In.GearRequest = Input.GearRequest;
 		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.RangeRequest = Input.RangeRequest; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM; In.Wind = ToV3(Input.Wind);
 		bTeleported = bTeleportPending; bTeleportPending = false; TeleSpeed = TeleportSpeed;
 		Input.ShiftRequest = 0;
 		Input.RangeRequest = 0;
 		Input.ForceGear = INT32_MIN;
+		Input.GearRequest = INT32_MIN;
 		for (const uint32 Id : IgnoredIds) Params.AddIgnoredActor(Id);
 		if (bLayoutDirty) { Core.SetMassLayout(LayoutMass, ToV3(LayoutCog)); bLayoutDirty = false; }
 		if (bExternalDirty) { Core.SetExternalLoad(ExternalLoadN, ExternalLoadX); bExternalDirty = false; }
@@ -262,7 +263,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		FHtsWheelOutput& O = Output.Wheels[i];
 		O.bContact = W.bContact; O.Compression = static_cast<float>(W.Compression); O.SteerRad = static_cast<float>(W.SteerRad);
 		O.SpinAngle = static_cast<float>(W.SpinAngle); O.Load = static_cast<float>(W.Load); O.SlipAngle = static_cast<float>(W.SlipAngle);
-		O.bLocked = W.bLocked; O.bSpinning = W.bSpinning;
+		O.bLocked = W.bLocked; O.bSpinning = W.bSpinning; O.Surface = W.Surface;
 	}
 	Output.SpeedMs = static_cast<float>(C.SpeedMs);
 	Output.EngineRpm = static_cast<float>(C.EngineRpm);

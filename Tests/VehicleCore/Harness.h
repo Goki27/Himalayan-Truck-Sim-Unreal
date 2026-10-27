@@ -36,7 +36,7 @@ namespace HtsVeh
 			auto F = [&](double T) { const V3 P = From + D * T; return P.Z - Height(P.X, P.Y); };
 			constexpr int Steps = 24;
 			double Prev = 0.0, FPrev = F(0.0);
-			if (FPrev <= 0.0) { Out.Dist = 0.0; Out.Point = From; Out.Normal = NormalAt(From.X, From.Y); Out.Mu = Mu(From.X, From.Y) * SurfaceOf(Surf(From.X, From.Y)).Mu; Out.RollMul = SurfaceOf(Surf(From.X, From.Y)).RollMul; return true; }
+			if (FPrev <= 0.0) { Out.Dist = 0.0; Out.Point = From; Out.Normal = NormalAt(From.X, From.Y); Out.Mu = Mu(From.X, From.Y) * SurfaceOf(Surf(From.X, From.Y)).Mu; Out.RollMul = SurfaceOf(Surf(From.X, From.Y)).RollMul; Out.Surface = static_cast<int32_t>(Surf(From.X, From.Y)); return true; }
 			for (int I = 1; I <= Steps; ++I)
 			{
 				const double T = static_cast<double>(I) / Steps;
@@ -51,6 +51,7 @@ namespace HtsVeh
 					Out.Normal = NormalAt(P.X, P.Y);
 					Out.Mu = Mu(P.X, P.Y) * SurfaceOf(Surf(P.X, P.Y)).Mu;
 					Out.RollMul = SurfaceOf(Surf(P.X, P.Y)).RollMul;
+					Out.Surface = static_cast<int32_t>(Surf(P.X, P.Y));
 					return true;
 				}
 				Prev = T; FPrev = FT;

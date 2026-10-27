@@ -34,7 +34,7 @@ Sources:
 | Road wheel at 40 / 80 km/h (keys) | about 15° / 5° | about 10° / 2.5° (0.4 g limit) | about 10° / 2.5° |
 | Brakes | 0.45 g, air 0.45 s, no ABS | 0.52 g, 0.45 s, no ABS | 0.55 g, 0.45 s, ABS |
 | Clutch | automated (slips below the engage rpm), no pedal, no stall | automated in Automatic and Manual | **Pure real: the driver's pedal** (D-CLUTCH1): 430 mm, 1690 Nm, bite at 40 % above the floor; stalls under 450 rpm |
-| Gear change | 1.1 s torque gap, automatic | auto 0.5 s, manual 0.9 s | auto 0.35 s; Pure real: the clutch down, the synchroniser 0.4 s, the throttle is the driver's; without the clutch a grind |
+| Gear change | 1.1 s torque gap, automatic | auto 0.5 s, Manual 0.5 s (was 0.9) | auto and Manual 0.35 s, rev-matched; Pure real: the clutch down, the synchroniser 0.4 s, the throttle is the driver's; without the clutch a grind |
 | Start, laden, 12 %, first | not recorded | not measured | half clutch 2.5 s at half throttle: no stall, 120 kJ into the clutch; keyboard: throttle 0.7 then release moves off, no throttle stalls |
 | Lateral grip | the whole truck to 0.8 g | tyre model, peak 0.8 | same |
 | Chase camera | 12.6 m back, 4.6 m up, pitch 11°, FOV 58, +2.5 m at 80 km/h, no shake | 16.0 m back, 2.97 m up | same |

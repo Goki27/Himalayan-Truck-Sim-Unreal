@@ -532,3 +532,121 @@ HTS_TEST(ManualClutch_Integration_Keys_Start_Move_Off_Shift_Stall_Restart)
 	HTS_CHECK(O.bEngineRunning && O.Gear == 1 && R.SpeedKmh() > 2.0);                 // the restart with the clutch down at 30.5 s, first at 34 s, the clutch out at 36 s: moving again
 	HTS_CHECK(LastHint == Ignition::Hint::None);
 }
+
+// ---------------------------------------------------------------- the three transmission modes (the head for the producer, 2026-10-27: Automatic, Manual = the driver's keys with an automated clutch,
+// PureReal = the driver's clutch); the setting gameplay.gearbox_mode and the HUD's T use the same order
+
+HTS_TEST(Transmission_Modes_Map_To_The_Driver_Input)
+{
+	HTS_CHECK(static_cast<int>(TransmissionMode::Automatic) == 0 && static_cast<int>(TransmissionMode::Manual) == 1 && static_cast<int>(TransmissionMode::PureReal) == 2);
+	DriverInput In;
+	In.Clutch = 0.8;
+	ApplyTransmission(In, TransmissionMode::PureReal);
+	HTS_CHECK(!In.bAutomatic && In.bClutchPedal && In.Clutch == 0.8);
+	HTS_CHECK(TransmissionOf(In) == TransmissionMode::PureReal);
+	ApplyTransmission(In, TransmissionMode::Manual);
+	HTS_CHECK(!In.bAutomatic && !In.bClutchPedal && In.Clutch == 0.0);                // the pedal is let up outside PureReal
+	HTS_CHECK(TransmissionOf(In) == TransmissionMode::Manual);
+	ApplyTransmission(In, TransmissionMode::Automatic);
+	HTS_CHECK(In.bAutomatic && !In.bClutchPedal && TransmissionOf(In) == TransmissionMode::Automatic);
+	ApplyTransmission(In, static_cast<TransmissionMode>(7));                          // hostile: a value from a broken setting is the player's default, Manual
+	HTS_CHECK(TransmissionOf(In) == TransmissionMode::Manual);
+	ApplyTransmission(In, static_cast<TransmissionMode>(-3));
+	HTS_CHECK(TransmissionOf(In) == TransmissionMode::Manual);
+}
+
+// the head's Manual test: 200 random up / down shift scripts never stall, never grind, never damage the engine; the automated clutch shifts in the AMT's time (0.3-0.5 s)
+HTS_TEST(Transmission_Manual_200_Random_Shift_Scripts_Never_Stall_Or_Grind)
+{
+	uint32_t Seed = 4242u;
+	auto Rnd = [&]() { Seed = Seed * 1664525u + 1013904223u; return (Seed >> 8) / 16777216.0; };
+	const Terrain Flat = FlatGround();
+	const Terrain Hill = SlopedGround(0.06);
+	double MinRpm = 1e9, MaxRpm = 0.0, GapMin = 1e9, GapMax = 0.0;
+	int Shifts = 0, Stalls = 0, Grinds = 0;
+	double Damage = 0.0;
+	for (int Script = 0; Script < 200; ++Script)
+	{
+		Rig R;
+		InitGameTahr(R, (Script % 2) ? Hill : Flat, (Script % 4) < 2 ? 0.0 : TahrCargoT);
+		ApplyTransmission(R.In, TransmissionMode::Manual);
+		R.In.ForceGear = 1; R.Run(2.0); R.In.ForceGear = INT32_MIN;          // the engine has caught, first gear in
+		double NextShift = 0.5 + 1.5 * Rnd(), NextPedal = 0.0, T = 0.0, ShiftT = -1.0;
+		int Gear0 = R.Veh->Output().Gear;
+		while (T < 15.0)
+		{
+			if (T >= NextPedal) { R.In.Throttle = Rnd() < 0.8 ? Rnd() : 0.0; R.In.Brake = Rnd() < 0.15 ? Rnd() : 0.0; NextPedal = T + 0.5 + 2.0 * Rnd(); }
+			R.In.ShiftRequest = 0;
+			if (T >= NextShift) { R.In.ShiftRequest = Rnd() < 0.6 ? 1 : -1; NextShift = T + 0.4 + 2.1 * Rnd(); }
+			R.Step(); T += R.Dt;
+			const VehicleOut& O = R.Veh->Output();
+			MinRpm = std::min(MinRpm, O.EngineRpm); MaxRpm = std::max(MaxRpm, O.EngineRpm);
+			if (O.Gear != Gear0 && O.Gear > 0 && Gear0 > 0) { ++Shifts; ShiftT = 0.0; }
+			if (ShiftT >= 0.0) { if (O.bShifting) ShiftT += R.Dt; else { GapMin = std::min(GapMin, ShiftT + R.Dt); GapMax = std::max(GapMax, ShiftT + R.Dt); ShiftT = -1.0; } }
+			Gear0 = O.Gear;
+		}
+		Stalls += R.Veh->Output().StallCount; Grinds += R.Veh->Output().GrindCount; Damage = std::max(Damage, R.Veh->Output().EngineDamage);
+		HTS_CHECK(R.Veh->Output().bEngineRunning);
+	}
+	std::printf("    Manual, 200 scripts x 15 s (empty / laden, flat / 6 %%): %d shifts, %d stalls, %d grinds, engine %.0f .. %.0f rpm, damage %.3f, shift gap %.2f .. %.2f s\n", Shifts, Stalls, Grinds, MinRpm,
+		MaxRpm, Damage, GapMin, GapMax);
+	HTS_CHECK(Shifts > 400);
+	HTS_CHECK(Stalls == 0 && Grinds == 0 && Damage == 0.0);
+	HTS_CBAND("lowest engine rpm in Manual (rpm): never under the stall speed 450", MinRpm, 455.0, 2400.0);
+	HTS_CBAND("Manual shift gap, shortest (s): the head's 0.3-0.5", GapMin, 0.3, 0.5);
+	HTS_CBAND("Manual shift gap, longest (s)", GapMax, 0.3, 0.5);
+}
+
+// the H-shifter of PureReal (DriverInput::GearRequest, the input-devices session): out to neutral always goes at once; into a gear needs the clutch (else a clash); reverse only at a walk
+HTS_TEST(Transmission_PureReal_H_Shifter_Gear_Request)
+{
+	const Terrain G = FlatGround();
+	Rig R;
+	RollingTahr(R, G, 0.0, 12.0, 3);
+	R.In.Clutch = 0.0; R.In.Throttle = 0.3;
+	R.Run(0.5);
+	auto Lever = [&](int To) { R.In.GearRequest = To; R.Step(); R.In.GearRequest = INT32_MIN; };
+	Lever(0);
+	HTS_CHECK(R.Veh->Output().Gear == 0 && !R.Veh->Output().bShifting && R.Veh->Output().GrindCount == 0);      // pulled out of gear: no clutch needed
+	Lever(4);
+	HTS_CHECK(R.Veh->Output().Gear == 0 && R.Veh->Output().GrindCount == 1);                                    // into a gear without the clutch: a clash
+	R.In.Clutch = 1.0; R.Run(0.1);
+	Lever(4);
+	R.Run(0.45);
+	HTS_CHECK(R.Veh->Output().Gear == 4 && !R.Veh->Output().bShifting && R.Veh->Output().GrindCount == 1);
+	Lever(0); Lever(-1);
+	HTS_CHECK(R.Veh->Output().Gear == 0 && R.Veh->Output().GrindCount == 2);                                    // reverse at 12 km/h: a clash
+	Lever(99);
+	HTS_CHECK(R.Veh->Output().Gear == static_cast<int>(R.S.GearRatios.size()));                                 // hostile: a gate past the top is the top gear
+	// at a standstill reverse goes in with the clutch
+	Rig S;
+	ReadyTahr(S, G, 0.0);
+	S.In.GearRequest = -1; S.Step(); S.In.GearRequest = INT32_MIN;
+	S.Run(0.5);
+	HTS_CHECK(S.Veh->Output().Gear == -1 && S.Veh->Output().GrindCount == 0);
+	// Manual and Automatic ignore the lever
+	Rig M;
+	RollingTahr(M, G, 0.0, 12.0, 3);
+	ApplyTransmission(M.In, TransmissionMode::Manual);
+	M.In.GearRequest = 5; M.Step(); M.In.GearRequest = INT32_MIN;
+	M.Run(0.6);
+	HTS_CHECK(M.Veh->Output().Gear == 3 && M.Veh->Output().GrindCount == 0);
+}
+
+// the surface under each wheel (WheelOut::Surface, for the wheel's road rumble): the ground's id in contact, -1 off the ground
+HTS_TEST(Transmission_Wheel_Surface_Id)
+{
+	Terrain G = FlatGround();
+	G.Surf = [](double X, double) { return X > 0.0 ? Surface::Gravel : Surface::AsphaltDry; };
+	Rig R;
+	InitGameTahr(R, G, 0.0, -0.5);
+	R.Run(1.0);
+	int Front = -2, Rear = -2;
+	for (int I = 0; I < R.Veh->NumWheels(); ++I)
+	{
+		const WheelOut& W = R.Veh->Output().Wheels[I];
+		HTS_CHECK(W.bContact);
+		if (R.Veh->HubRestLocal(I).X > 0.0) Front = W.Surface; else Rear = W.Surface;
+	}
+	HTS_CHECK(Front == static_cast<int>(Surface::Gravel) && Rear == static_cast<int>(Surface::AsphaltDry));
+}
