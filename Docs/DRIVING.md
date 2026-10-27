@@ -279,7 +279,7 @@ The producer cannot buy the Fab pack "Magic Sound Effects - Truck Engines" (nor 
 - Each has a `_synth_only` twin.
 
 **Recorded Play, 2026-10-27 02:55** (`claude_temp/scripts/audio_round3.sh`, log `claude_temp/audio_play3/log_lines.txt`, three shots):
-- **How it ran:** since the UI front end, the level starts in the main menu, and a recorded run cannot type `hts.Ui.FrontEnd 0`. The round restarts the editor with `-HtsDirectDrive` under the editor lock, plays 100 s, then restarts it normally. A drive-arguments switch was asked of the game-ui session.
+- **How it ran:** since the UI front end, the level starts in the main menu, and a recorded run cannot type `hts.Ui.FrontEnd 0`. The round restarts the editor with `-HtsDirectDrive` under the editor lock, plays 100 s, then restarts it normally. Since the game-ui commit 353d3de93 (after the next main rebuild) a restart is no longer needed: drive arguments with a "keys", "script" or "route" block start in the truck, and "front_end": false forces it (UI/Core/HtsUiStart.*).
 - **Results:**
   - `voices started: synth engine yes (profile yamz_v8_na: 8 cyl, no turbo, idle 600, governor 2200, top gear 9)`. The governor and gear count are still the old spec's: the audio follows the spec until the physics session retunes the Yak.
   - The stats line every 10 s: rpm 600-1585, boost 0.00 throughout, the cab view at 38 s (interior 1.00, sample low-pass 2500 Hz), tyres, wind, rattle, 1-6 traffic voices.
