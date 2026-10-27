@@ -1,0 +1,922 @@
+{
+ "note": "Needles of the dash gauges, in the static mesh space of the imported Gauge_* parts (cm, UE axes). angle = zero_deg + (full_deg - zero_deg) * clamp((value - min) / (max - min), 0, 1), positive = clockwise as the driver sees it. Made by Tools/blender/make_cab_gauges.py.",
+ "models": [
+  {
+   "model": "Kraz250",
+   "needles": [
+    {
+     "part": "Gauge_Oil",
+     "source": "oil_bar",
+     "pivot": [
+      83.49,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Temp",
+     "source": "coolant_c",
+     "pivot": [
+      74.12,
+      266.29,
+      192.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9596,
+      0.2813
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 94.8,
+     "min": 40.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Speed",
+     "source": "speed_kmh",
+     "pivot": [
+      63.14,
+      267.54,
+      196.52
+     ],
+     "axis": [
+      -0.0011,
+      -0.9591,
+      0.2831
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 245.8,
+     "min": 0.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Rpm",
+     "source": "rpm",
+     "pivot": [
+      46.58,
+      267.64,
+      196.88
+     ],
+     "axis": [
+      -0.0013,
+      -0.9593,
+      0.2823
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 208.0,
+     "min": 0.0,
+     "max": 3000.0
+    },
+    {
+     "part": "Gauge_Fuel",
+     "source": "fuel_frac",
+     "pivot": [
+      34.86,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 1.0
+    },
+    {
+     "part": "Gauge_Air1",
+     "source": "air_bar",
+     "pivot": [
+      8.27,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Air2",
+     "source": "air_bar",
+     "pivot": [
+      -9.52,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    }
+   ]
+  },
+  {
+   "model": "Kraz250Dump",
+   "needles": [
+    {
+     "part": "Gauge_Oil",
+     "source": "oil_bar",
+     "pivot": [
+      83.49,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Temp",
+     "source": "coolant_c",
+     "pivot": [
+      74.12,
+      266.29,
+      192.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9596,
+      0.2813
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 94.8,
+     "min": 40.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Speed",
+     "source": "speed_kmh",
+     "pivot": [
+      63.14,
+      267.54,
+      196.52
+     ],
+     "axis": [
+      -0.0011,
+      -0.9591,
+      0.2831
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 245.8,
+     "min": 0.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Rpm",
+     "source": "rpm",
+     "pivot": [
+      46.58,
+      267.64,
+      196.88
+     ],
+     "axis": [
+      -0.0013,
+      -0.9593,
+      0.2823
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 208.0,
+     "min": 0.0,
+     "max": 3000.0
+    },
+    {
+     "part": "Gauge_Fuel",
+     "source": "fuel_frac",
+     "pivot": [
+      34.86,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 1.0
+    },
+    {
+     "part": "Gauge_Air1",
+     "source": "air_bar",
+     "pivot": [
+      8.27,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Air2",
+     "source": "air_bar",
+     "pivot": [
+      -9.52,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    }
+   ]
+  },
+  {
+   "model": "Kraz250Tanker",
+   "needles": [
+    {
+     "part": "Gauge_Oil",
+     "source": "oil_bar",
+     "pivot": [
+      83.49,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Temp",
+     "source": "coolant_c",
+     "pivot": [
+      74.12,
+      266.29,
+      192.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9596,
+      0.2813
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 94.8,
+     "min": 40.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Speed",
+     "source": "speed_kmh",
+     "pivot": [
+      63.14,
+      267.54,
+      196.52
+     ],
+     "axis": [
+      -0.0011,
+      -0.9591,
+      0.2831
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 245.8,
+     "min": 0.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Rpm",
+     "source": "rpm",
+     "pivot": [
+      46.58,
+      267.64,
+      196.88
+     ],
+     "axis": [
+      -0.0013,
+      -0.9593,
+      0.2823
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 208.0,
+     "min": 0.0,
+     "max": 3000.0
+    },
+    {
+     "part": "Gauge_Fuel",
+     "source": "fuel_frac",
+     "pivot": [
+      34.86,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 1.0
+    },
+    {
+     "part": "Gauge_Air1",
+     "source": "air_bar",
+     "pivot": [
+      8.27,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Air2",
+     "source": "air_bar",
+     "pivot": [
+      -9.52,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    }
+   ]
+  },
+  {
+   "model": "Kraz250Cement",
+   "needles": [
+    {
+     "part": "Gauge_Oil",
+     "source": "oil_bar",
+     "pivot": [
+      83.49,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Temp",
+     "source": "coolant_c",
+     "pivot": [
+      74.12,
+      266.29,
+      192.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9596,
+      0.2813
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 94.8,
+     "min": 40.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Speed",
+     "source": "speed_kmh",
+     "pivot": [
+      63.14,
+      267.54,
+      196.52
+     ],
+     "axis": [
+      -0.0011,
+      -0.9591,
+      0.2831
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 245.8,
+     "min": 0.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Rpm",
+     "source": "rpm",
+     "pivot": [
+      46.58,
+      267.64,
+      196.88
+     ],
+     "axis": [
+      -0.0013,
+      -0.9593,
+      0.2823
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 208.0,
+     "min": 0.0,
+     "max": 3000.0
+    },
+    {
+     "part": "Gauge_Fuel",
+     "source": "fuel_frac",
+     "pivot": [
+      34.86,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 1.0
+    },
+    {
+     "part": "Gauge_Air1",
+     "source": "air_bar",
+     "pivot": [
+      8.27,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Air2",
+     "source": "air_bar",
+     "pivot": [
+      -9.52,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    }
+   ]
+  },
+  {
+   "model": "Kraz250Mixer",
+   "needles": [
+    {
+     "part": "Gauge_Oil",
+     "source": "oil_bar",
+     "pivot": [
+      83.49,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Temp",
+     "source": "coolant_c",
+     "pivot": [
+      74.12,
+      266.29,
+      192.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9596,
+      0.2813
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 94.8,
+     "min": 40.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Speed",
+     "source": "speed_kmh",
+     "pivot": [
+      63.14,
+      267.54,
+      196.52
+     ],
+     "axis": [
+      -0.0011,
+      -0.9591,
+      0.2831
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 245.8,
+     "min": 0.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Rpm",
+     "source": "rpm",
+     "pivot": [
+      46.58,
+      267.64,
+      196.88
+     ],
+     "axis": [
+      -0.0013,
+      -0.9593,
+      0.2823
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 208.0,
+     "min": 0.0,
+     "max": 3000.0
+    },
+    {
+     "part": "Gauge_Fuel",
+     "source": "fuel_frac",
+     "pivot": [
+      34.86,
+      266.27,
+      192.24
+     ],
+     "axis": [
+      -0.0011,
+      -0.9597,
+      0.2811
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 74.8,
+     "min": 0.0,
+     "max": 1.0
+    },
+    {
+     "part": "Gauge_Air1",
+     "source": "air_bar",
+     "pivot": [
+      8.27,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    },
+    {
+     "part": "Gauge_Air2",
+     "source": "air_bar",
+     "pivot": [
+      -9.52,
+      266.88,
+      194.3
+     ],
+     "axis": [
+      -0.0013,
+      -0.9589,
+      0.2837
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 271.5,
+     "min": 0.0,
+     "max": 10.0
+    }
+   ]
+  },
+  {
+   "model": "Magirus290",
+   "needles": [
+    {
+     "part": "Gauge_Fuel",
+     "source": "fuel_frac",
+     "pivot": [
+      75.17,
+      194.97,
+      200.7
+     ],
+     "axis": [
+      0.0,
+      -0.7986,
+      0.6018
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 84.94,
+     "min": 0.026,
+     "max": 1.0
+    },
+    {
+     "part": "Gauge_Oil",
+     "source": "oil_bar",
+     "pivot": [
+      67.52,
+      194.96,
+      200.69
+     ],
+     "axis": [
+      0.0003,
+      -0.7986,
+      0.6019
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 93.68,
+     "min": -0.104,
+     "max": 4.0
+    },
+    {
+     "part": "Gauge_Temp",
+     "source": "coolant_c",
+     "pivot": [
+      75.2,
+      189.25,
+      193.07
+     ],
+     "axis": [
+      0.0,
+      -0.7986,
+      0.6018
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 68.46,
+     "min": 61.106,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Speed",
+     "source": "speed_kmh",
+     "pivot": [
+      57.77,
+      191.59,
+      197.37
+     ],
+     "axis": [
+      0.0,
+      -0.7986,
+      0.6019
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 266.16,
+     "min": 0.0,
+     "max": 120.0
+    },
+    {
+     "part": "Gauge_Rpm",
+     "source": "rpm",
+     "pivot": [
+      41.24,
+      193.87,
+      199.4
+     ],
+     "axis": [
+      0.0001,
+      -0.7986,
+      0.6019
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 180.12,
+     "min": 0.0,
+     "max": 3000.0
+    },
+    {
+     "part": "Gauge_Air",
+     "source": "air_bar",
+     "pivot": [
+      46.76,
+      189.24,
+      193.07
+     ],
+     "axis": [
+      0.0,
+      -0.7987,
+      0.6018
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 247.22,
+     "min": 0.0,
+     "max": 9.0
+    }
+   ]
+  },
+  {
+   "model": "CT680",
+   "needles": [
+    {
+     "part": "Gauge_Oil",
+     "source": "oil_bar",
+     "pivot": [
+      60.0,
+      188.6,
+      216.29
+     ],
+     "axis": [
+      -0.0001,
+      -0.944,
+      0.33
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 225.2,
+     "min": 0.0,
+     "max": 6.895
+    },
+    {
+     "part": "Gauge_Volts",
+     "source": "volts",
+     "pivot": [
+      36.5,
+      188.6,
+      216.29
+     ],
+     "axis": [
+      0.0001,
+      -0.9442,
+      0.3294
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 225.2,
+     "min": 10.0,
+     "max": 16.0
+    },
+    {
+     "part": "Gauge_Air1",
+     "source": "air_bar",
+     "pivot": [
+      31.4,
+      187.6,
+      213.39
+     ],
+     "axis": [
+      -0.0002,
+      -0.9442,
+      0.3294
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 225.2,
+     "min": 0.0,
+     "max": 10.342
+    },
+    {
+     "part": "Gauge_Air2",
+     "source": "air_bar",
+     "pivot": [
+      31.3,
+      185.8,
+      208.29
+     ],
+     "axis": [
+      -0.0002,
+      -0.9443,
+      0.3292
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 225.2,
+     "min": 0.0,
+     "max": 10.342
+    },
+    {
+     "part": "Gauge_Water",
+     "source": "coolant_c",
+     "pivot": [
+      60.0,
+      186.6,
+      210.79
+     ],
+     "axis": [
+      -0.0003,
+      -0.9441,
+      0.3296
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 225.2,
+     "min": 60.0,
+     "max": 126.67
+    },
+    {
+     "part": "Gauge_Fuel",
+     "source": "fuel_frac",
+     "pivot": [
+      36.5,
+      186.6,
+      210.79
+     ],
+     "axis": [
+      0.0001,
+      -0.9442,
+      0.3294
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 225.2,
+     "min": 0.0,
+     "max": 1.0
+    },
+    {
+     "part": "Gauge_Speed",
+     "source": "speed_kmh",
+     "pivot": [
+      48.2,
+      187.9,
+      213.49
+     ],
+     "axis": [
+      0.0004,
+      -0.9444,
+      0.3289
+     ],
+     "zero_deg": 0.0,
+     "full_deg": 174.7,
+     "min": 0.0,
+     "max": 137.0
+    },
+    {
+     "part": "Gauge_Rpm",
+     "source": "rpm",
+     "pivot": [
+      48.2,
+      187.9,
+      213.49
+     ],
+     "axis": [
+      0.0004,
+      -0.9444,
+      0.3289
+     ],
+     "zero_deg": 0.0,
+     "full_deg": -95.2,
+     "min": 0.0,
+     "max": 2500.0
+    }
+   ]
+  }
+ ]
+}
