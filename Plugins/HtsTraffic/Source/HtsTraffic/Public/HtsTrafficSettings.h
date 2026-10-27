@@ -43,10 +43,10 @@ public:
 	float DensityScale = 1.5f;
 
 	/** Tier-A (real actor, full detail) radius around the player, metres. 300 m with density 1.0 (D66, 2026-10-27): tier-A
-	 *  drawing is about 30 us an actor and the producer's 500 m only "if the frame cost allows"; 400 m since the D74 result (the Play's
-	 *  Hts.Traffic.Cost lines stayed under 2.0 ms of the traffic's own time); back to 350 if the 1.5 / 400 m gate shows a line over 1.9 ms. */
+	 *  drawing is about 30 us an actor and the producer's 500 m only "if the frame cost allows"; 350 m since the D74 result: 400 m with
+	 *  density 1.5 read 1.9-3.5 ms of the traffic's own time in the towns (the lane probe's lines, 2026-10-28), 300 m stayed under 1.7. */
 	UPROPERTY(EditAnywhere, config, Category = "Hts Traffic")
-	float TierAActorRadius = 400.0f;
+	float TierAActorRadius = 350.0f;
 
 	/** Half-angle (degrees) of a cheap "roughly in the camera's forward view" cone, used to keep a spawn or despawn out of
 	 *  sight in the game (a full view-frustum test needs a live FSceneView; this dot-product check is the stand-in — see
