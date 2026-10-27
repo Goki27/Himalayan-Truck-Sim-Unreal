@@ -755,7 +755,7 @@ def save_textures(objs, name, adir, rec_notes=None):
         for m in o.data.materials:
             if m and m not in mats: mats.append(m)
     for mi, m in enumerate(mats):
-        m.name = ('M_%s_Glass_%02d' if m.get('hts_glass') else 'M_%s_%02d') % (name, mi)             # the engine side finds the glass by its name
+        if m.name != 'Lamps': m.name = ('M_%s_Glass_%02d' if m.get('hts_glass') else 'M_%s_%02d') % (name, mi)             # the engine side finds the glass by its name; the lamp material ('Lamps') keeps its name: the traffic side lights it by that name
         if not m.node_tree: continue
         for n in m.node_tree.nodes:
             if n.type != 'TEX_IMAGE' or not n.image or n.image.name in seen: continue
@@ -968,6 +968,33 @@ def rig(name):
     return emit(name, rec, t0, allobjs, b0, ws, wheel_objs)
 
 
+def lamps_and_sockets(allobjs, b0):
+    """Sockets from the lamp materials of the LOD0 body (original names, before the M_ renaming), then every Body object gets its lamp faces in the shared 'Lamps' material and loses the Socket_ marker faces
+    (a builder marks a point a socket cannot be found from, e.g. the exhaust, with a tiny box in a material named Socket_<Name>). -> (sockets in Blender metres, names that are estimates)."""
+    import vsockets
+    me = b0.data
+    mats = [m.name if m else '' for m in me.materials]
+    mi = np.array([p.material_index for p in me.polygons]); cen = centres(me)
+    by_kind = {}
+    for k in ('head', 'tail', 'amber', 'clear'):
+        idx = [i for i, n in enumerate(mats) if vsockets.lamp_kind(n) == k]
+        by_kind[k] = cen[np.isin(mi, idx)] if idx else None
+    marker = {n[7:]: cen[mi == i].mean(0) for i, n in enumerate(mats) if n.startswith('Socket_') and (mi == i).any()}
+    v = verts(me); lo, hi = v.min(0), v.max(0)
+    half_w = float(np.percentile(np.abs(v[:, 1]), 90))
+    sockets, estimated = vsockets.compute(by_kind, marker, lo, hi, half_w)
+    for o in allobjs:
+        if not o.name.startswith('Body'): continue
+        vsockets.merge_lamps(o)
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        drop = [i for i, m in enumerate(o.data.materials) if m and m.name.startswith('Socket_')]
+        if drop:
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in drop], context='FACES')
+            bm.to_mesh(o.data)
+        bm.free(); o.data.update()
+    return sockets, estimated
+
+
 def emit(name, rec, t0, allobjs, b0, ws, wheel_objs):
     """Common end of rig() and adopt(): wheel pivots at the hubs, materials, textures, rig report, blend, FBX, QA renders. allobjs = Body, Body__Lv1/2, Tyre_xx (+ __Lv1/2);
     ws = per wheel dict(mesh, x, y, z, R, w, tris) (Blender axes); wheel_objs = the LOD0 tyre objects in the order of ws."""
@@ -980,6 +1007,7 @@ def emit(name, rec, t0, allobjs, b0, ws, wheel_objs):
             hub = next(w for w in ws if w['mesh'] == o.name.split('__')[0]); o.location = Vector((hub['x'], hub['y'], hub['z']))
     for o in allobjs: o.data.update()
     bpy.context.view_layer.update()
+    sockets, estimated = lamps_and_sockets(allobjs, b0)
     for o in allobjs:                                   # the joined mesh carries every slot of the source: keep the used ones
         for ob in bpy.context.scene.objects: ob.select_set(False)
         o.select_set(True); bpy.context.view_layer.objects.active = o
@@ -988,6 +1016,9 @@ def emit(name, rec, t0, allobjs, b0, ws, wheel_objs):
     adir = os.path.join(OUT_ROOT, name)
     if os.path.isdir(adir): shutil.rmtree(adir)
     os.makedirs(adir)
+    import vsockets
+    json.dump(vsockets.to_engine_cm(sockets), open(os.path.join(adir, name + '_sockets.json'), 'w'), indent=1)
+    rec['sockets'] = {k: [round(c, 3) for c in p] for k, p in sockets.items()}; rec['sockets_estimated'] = estimated
     rec['textures'], rec['materials'] = save_textures(allobjs, name, adir, rec['notes'])
     # size, rig report (vehicle space of the game: X forward, Y right, Z up -> Blender y is negated)
     v = np.vstack([verts(b0.data)] + [verts(o.data) + np.array(o.location) for o in wheel_objs])

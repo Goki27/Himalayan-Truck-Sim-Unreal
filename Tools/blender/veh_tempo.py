@@ -62,4 +62,5 @@ def tempo(tmp):
     ch.path([(0.9, 0, 0.45), (-1.0, 0, 0.42)], 0.035, steel, 10)
     ch.path([(0.4, -0.4, 0.36), (-1.2, -0.4, 0.3), (-1.95, -0.45, 0.34)], 0.035, chrome, 12); ch.cyl((-0.8, -0.4, 0.3), 0.08, 0.4, 'x', steel, 14)
     ch.cyl((0.0, 0.45, 0.4), 0.14, 0.5, 'x', chas, 18)
+    socket(ch, 'Exhaust', (-1.97, -0.45, 0.34))
     return [shell, det.to_object('details'), ch.to_object('chassis'), bed.to_object('bed'), inn.to_object('interior')], wheels, 'Tempo'

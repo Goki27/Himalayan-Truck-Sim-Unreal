@@ -227,8 +227,14 @@ def wheel_mesh(name, R, W, twin=None, truck=True, q=2):
     return m.to_object(name)
 
 
-def lamp(m, c, size, face, lens, housing, reflector, rim=None):
-    """A lamp on a face looking along `face` ('x', '-x', 'y', '-y'): housing box, reflector bowl (cone), lens plate, a bezel ring."""
+def socket(m, name, c):
+    """A socket marker: a tiny box in a material named Socket_<name>; rig_vehicle.py turns it into an entry of <Name>_sockets.json and removes it from the mesh."""
+    m.box(c, (0.008, 0.008, 0.008), material('Socket_' + name, (1.0, 0.0, 1.0), 0.5, 0.0, 'none'), 0.0)
+
+
+def lamp(m, c, size, face, lens, housing, reflector, rim=None, sock=True):
+    """A lamp on a face looking along `face` ('x', '-x', 'y', '-y'): housing box, reflector bowl (cone), lens plate, a bezel ring. A head, tail or amber lens also marks the socket the traffic system lights
+    (Light_Head_L / R, Light_Tail_L / R, Indicator_FL / FR / RL / RR: the side from the sign of y, F / R from the face); sock=False for lamps that are not those (roof markers)."""
     ax = face.lstrip('-'); sgn = -1 if face.startswith('-') else 1
     sx, sy, sz = size
     off = {'x': (sgn * 1, 0, 0), 'y': (0, sgn * 1, 0)}[ax]
@@ -240,7 +246,9 @@ def lamp(m, c, size, face, lens, housing, reflector, rim=None):
     m.box(cl, ((0.004, sy * 0.88, sz * 0.88) if ax == 'x' else (sx * 0.88, 0.004, sz * 0.88)), lens, 0.0)
     if rim is not None:
         m.torus(tuple(c[i] + off[i] * t * 0.5 for i in range(3)), r * 1.15, r * 0.07, ax, rim, 24, 6)
-
+    side = 'L' if c[1] > 0 else 'R'
+    name = {'Lamp_Head': 'Light_Head_' + side, 'Lamp_Tail': 'Light_Tail_' + side, 'Lamp_Amber': 'Indicator_' + ('F' if sgn > 0 else 'R') + side}.get(lens.name)
+    if sock and name and abs(c[1]) > 0.05: socket(m, name, cl)
 
 def mirror(m, base, arm_to, head_size, steel, dark, glass):
     """A truck mirror: two arms from a bracket to a framed head with a glass face (x forward)."""

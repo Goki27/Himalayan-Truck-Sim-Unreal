@@ -98,7 +98,7 @@ def lorry(kind, tmp):
     det.box((3.97, 0, 2.62), (0.14, 2.3, 0.07), paint, 0.02, 3)                                          # sun visor
     for x in (3.5, 3.0):
         for s in (-1, 1): det.box((x, s * 0.3, 2.98), (0.35, 0.3, 0.05), dark, 0.01, 2)                  # roof vents
-    for s in (-1, 0, 1): lamp(det, (3.96, s * 0.4, 2.9), (0.06, 0.16, 0.09), 'x', amber, dark, refl)    # roof marker lamps
+    for s in (-1, 0, 1): lamp(det, (3.96, s * 0.4, 2.9), (0.06, 0.16, 0.09), 'x', amber, dark, refl, sock=False)    # roof marker lamps
     for s in (-1, 1):
         det.cyl((3.6, s * 0.55, 3.08), 0.04, 0.3, 'z', chrome, 14); det.cyl((3.6, s * 0.55, 3.28), 0.09, 0.14, 'z', chrome, 18, 0.03)    # air horns
     det.box((1.99, 0, 1.9), (0.04, 1.9, 0.9), dark, 0.02, 2)                                              # back wall of the cab
@@ -138,7 +138,7 @@ def lorry(kind, tmp):
     for x in (2.1, -0.9, -2.4): ch.cyl((x, 0, 0.74 if x > -2 else 0.66), 0.065, 0.1, 'x', steel, 14)
     ch.box((1.75, -0.7, 0.95), (0.35, 0.3, 0.3), dark, 0.03, 3); ch.box((1.75, -0.7, 1.12), (0.37, 0.32, 0.02), steel, 0.004, 1)     # battery box
     ch.path([(2.0, -0.5, 0.95), (1.9, -1.0, 0.95), (1.9, -1.05, 3.15)], 0.055, chrome, 14)                # exhaust pipe up the back of the cab
-    ch.cyl((1.9, -1.05, 3.28), 0.08, 0.2, 'z', chrome, 18); ch.cyl((1.9, -1.05, 1.1), 0.16, 0.7, 'z', steel, 20)       # cap and silencer
+    socket(ch, 'Exhaust', (1.9, -1.05, 3.42)); ch.cyl((1.9, -1.05, 3.28), 0.08, 0.2, 'z', chrome, 18); ch.cyl((1.9, -1.05, 1.1), 0.16, 0.7, 'z', steel, 20)       # cap and silencer
     for z in (1.4, 2.0, 2.6): ch.box((1.95, -1.05, z), (0.04, 0.12, 0.05), steel, 0.006, 1)             # exhaust clamps
     ch.box((-4.98, 0, 0.78), (0.1, 2.3, 0.2), steel, 0.025, 3)                                           # rear underrun bar
     for s in (-1, 1): ch.box((-4.9, s * 1.0, 0.78), (0.14, 0.12, 0.3), steel, 0.02, 2)

@@ -67,4 +67,5 @@ def traveller(tmp):
     ch.path([(1.5, 0, 0.55), (-1.6, 0, 0.5)], 0.04, steel, 10)
     ch.cyl((-0.5, 0.6, 0.45), 0.2, 0.7, 'x', chas, 20)
     ch.path([(0.5, -0.5, 0.42), (-2.0, -0.5, 0.34), (-2.9, -0.6, 0.38)], 0.04, chrome, 12); ch.cyl((-1.2, -0.5, 0.34), 0.09, 0.5, 'x', steel, 16)
+    socket(ch, 'Exhaust', (-2.93, -0.6, 0.38))
     return [shell, det.to_object('details'), ch.to_object('chassis'), inn.to_object('interior')], wheels, 'Van'

@@ -8,6 +8,10 @@
 #include "Engine/Texture2D.h"
 #include "TextureCompiler.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Factories/FbxImportUI.h"
 #include "Factories/FbxStaticMeshImportData.h"
@@ -333,8 +337,27 @@ namespace
 							Mesh->MarkPackageDirty();
 							ToSave.AddUnique(Mesh->GetOutermost());
 						}
-						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials, %d collision shapes, Nanite %d; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
-							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num(), Mesh->GetBodySetup() ? Mesh->GetBodySetup()->AggGeom.GetElementCount() : 0, Mesh->NaniteSettings.bEnabled ? 1 : 0);   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
+						// sockets of a vehicle: the rig script writes <Name>_sockets.json beside the FBX ({"Light_Head_L": [x, y, z], ...} in cm, in the space of the Body mesh): the lamp and exhaust sockets of the Body meshes
+						const FString SocketFile = FPaths::GetPath(Todo[I].Source) / (FPaths::GetBaseFilename(Todo[I].Source) + TEXT("_sockets.json"));
+						FString SocketText;
+						TSharedPtr<FJsonObject> SocketJson;
+						if (Mesh->GetName().StartsWith(TEXT("Body")) && FFileHelper::LoadFileToString(SocketText, *SocketFile) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(SocketText), SocketJson) && SocketJson.IsValid())
+						{
+							Mesh->Sockets.Reset();                                                            // a re-import replaces the sockets it made
+							for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : SocketJson->Values)
+							{
+								const TArray<TSharedPtr<FJsonValue>>* Xyz = nullptr;
+								if (!Pair.Value->TryGetArray(Xyz) || Xyz->Num() != 3) continue;
+								UStaticMeshSocket* Socket = NewObject<UStaticMeshSocket>(Mesh);
+								Socket->SocketName = FName(*Pair.Key);
+								Socket->RelativeLocation = FVector((*Xyz)[0]->AsNumber(), (*Xyz)[1]->AsNumber(), (*Xyz)[2]->AsNumber());
+								Mesh->AddSocket(Socket);
+							}
+							Mesh->MarkPackageDirty();
+							ToSave.AddUnique(Mesh->GetOutermost());
+						}
+						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials, %d collision shapes, Nanite %d, %d sockets; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
+							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num(), Mesh->GetBodySetup() ? Mesh->GetBodySetup()->AggGeom.GetElementCount() : 0, Mesh->NaniteSettings.bEnabled ? 1 : 0, Mesh->Sockets.Num());   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
 					}
 				}
 				UE_LOG(LogHtsWorldGen, Log, TEXT("import ok %s -> %s/%s (%d objects) %s"), *Todo[I].Source, *Todo[I].Dest, *Todo[I].Name, Objects.Num(), *Info);

@@ -153,6 +153,9 @@ def commuter(tmp):
     b.box((-0.2, 0.0, 0.62), (0.16, 0.12, 0.12), M['black'], 0.02, 3); b.box((0.26, 0.0, 0.6), (0.04, 0.05, 0.05), M['chrome'], 0.008, 2)
     b.tube((0.12, 0.03, 0.62), (0.1, 0.05, 0.7), 0.006, M['black'], 6); b.cyl((0.1, 0.05, 0.72), 0.012, 0.03, 'z', M['black'], 10)
     for s in (-1, 1): b.tube((0.46, s * 0.05, 1.02), (0.52, s * 0.12, 1.1), 0.004, M['black'], 5)
+    for name, p in (('Light_Head_L', (0.68, 0.04, 1.0)), ('Light_Head_R', (0.68, -0.04, 1.0)), ('Light_Tail_L', (-0.865, 0.04, 0.75)), ('Light_Tail_R', (-0.865, -0.04, 0.75)),
+                    ('Indicator_FL', (0.6, 0.18, 0.9)), ('Indicator_FR', (0.6, -0.18, 0.9)), ('Indicator_RL', (-0.8, 0.18, 0.74)), ('Indicator_RR', (-0.8, -0.18, 0.74)), ('Exhaust', (-0.9, -0.17, 0.3))):
+        socket(b, name, p)
     body = join([b.to_object('bike')], 'Body')
     return [body], wheels, 'TwoWheeler'
 
@@ -207,5 +210,8 @@ def scooter(tmp):
         b.tube((-0.7, s * 0.14, 0.52), (-0.7, s * 0.14, 0.3), 0.012, st, 8)
     b.box((0.5, 0, 0.62), (0.012, 0.12, 0.05), M['whtt'], 0.002, 1); b.box((0.53, 0, 0.9), (0.012, 0.16, 0.04), M['chrome'], 0.003, 1)
     b.path([(0.4, 0.2, 1.15), (0.42, 0.15, 0.95), (0.45, 0.1, 0.78)], 0.004, M['black'], 6)
+    for name, p in (('Light_Head_L', (0.55, 0.04, 1.08)), ('Light_Head_R', (0.55, -0.04, 1.08)), ('Light_Tail_L', (-0.91, 0.04, 0.58)), ('Light_Tail_R', (-0.91, -0.04, 0.58)),
+                    ('Indicator_FL', (0.5, 0.2, 1.0)), ('Indicator_FR', (0.5, -0.2, 1.0)), ('Indicator_RL', (-0.86, 0.14, 0.62)), ('Indicator_RR', (-0.86, -0.14, 0.62)), ('Exhaust', (-0.92, -0.12, 0.3))):
+        socket(b, name, p)
     body = join([b.to_object('scooter')], 'Body')
     return [body], wheels, 'TwoWheeler'
