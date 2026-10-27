@@ -20,7 +20,7 @@ namespace
 		S.Controls.MouseSens = 1.75; S.Controls.SteerSens = 0.5; S.Controls.Deadzone = 0.3; S.Controls.bVibration = false; S.Controls.bInvertLook = true;
 		BindingOverride O; O.bKey1 = true; O.Key1 = "J"; O.bPad = true; O.Pad = "";
 		S.Controls.Bindings["Horn"] = O;
-		S.Gameplay.Assist = 2; S.Gameplay.Economy = 0; S.Gameplay.Hud = 1; S.Gameplay.bHints = false; S.Gameplay.bEngineRunning = false;
+		S.Gameplay.Assist = 2; S.Gameplay.Economy = 0; S.Gameplay.Hud = 1; S.Gameplay.bHints = false; S.Gameplay.bEngineRunning = false; S.Gameplay.bMirrors = false; S.Gameplay.bMapTilt = true;
 		S.Access.UiScale = 1.4; S.Access.TextScale = 1.2; S.Access.HudOpacity = 0.6; S.Access.ColourBlind = 2; S.Access.bSubtitles = false; S.Access.bReduceMotion = true; S.Access.bHighContrast = true;
 		S.Language.Language = Lang::Hi; S.Language.bDevanagariDigits = true;
 		return S;
@@ -131,6 +131,23 @@ HTS_TEST(Settings_StartWithTheEngineRunningIsOnByDefaultAndSaved)
 	HTS_CHECK(!L.Value.Gameplay.bEngineRunning);                                                          // switched off stays off
 	HTS_CHECK(SettingsToJson(S).find("\"engine_running\":false") != std::string::npos);
 	HTS_CHECK(SettingsFromJson(R"({"gameplay":{"engine_running":"yes"}})").Value.Gameplay.bEngineRunning);   // a wrong type is repaired to the default
+}
+
+HTS_TEST(Settings_MirrorsAreOnAndTheMapTiltIsOffByDefaultAndSaved)
+{
+	HTS_CHECK(Settings().Gameplay.bMirrors);
+	HTS_CHECK(!Settings().Gameplay.bMapTilt);
+	const Settings Old = SettingsFromJson(R"({"gameplay":{"hints":false}})").Value;     // a file of before these settings
+	HTS_CHECK(Old.Gameplay.bMirrors); HTS_CHECK(!Old.Gameplay.bMapTilt);
+	Settings S;
+	S.Gameplay.bMirrors = false; S.Gameplay.bMapTilt = true;
+	const std::string Text = SettingsToJson(S);
+	HTS_CHECK(Text.find("\"mirrors\":false") != std::string::npos);
+	HTS_CHECK(Text.find("\"map_tilt\":true") != std::string::npos);
+	const Settings Back = SettingsFromJson(Text).Value;
+	HTS_CHECK(!Back.Gameplay.bMirrors); HTS_CHECK(Back.Gameplay.bMapTilt);
+	const Settings Wrong = SettingsFromJson(R"({"gameplay":{"mirrors":"no","map_tilt":3}})").Value;   // wrong types are repaired to the defaults
+	HTS_CHECK(Wrong.Gameplay.bMirrors); HTS_CHECK(!Wrong.Gameplay.bMapTilt);
 }
 
 HTS_TEST(Settings_UnknownKeysAndNewerVersionsAreHarmless)

@@ -277,6 +277,7 @@ void UHtsUiSubsystem::SettingsEdited(EHtsUiSettingsPart Part)
 	case EHtsUiSettingsPart::Audio: ApplyAudio(); break;
 	case EHtsUiSettingsPart::Access: ApplyAccess(); break;
 	case EHtsUiSettingsPart::Language: ApplyLanguage(); break;
+	case EHtsUiSettingsPart::Gameplay: ApplyGameplay(); break;
 	default: break;
 	}
 	bSettingsDirty = true;
@@ -315,6 +316,13 @@ void UHtsUiSubsystem::ApplyAllSettings()
 	ApplyAudio();
 	ApplyGraphics();
 	ApplyLanguage();
+	ApplyGameplay();
+}
+
+void UHtsUiSubsystem::ApplyGameplay()
+{
+	AHtsTruckPawn::SetMirrorsEnabled(Settings.Gameplay.bMirrors);   // the console variable hts.Mirrors
+	if (IConsoleVariable* Tilt = IConsoleManager::Get().FindConsoleVariable(TEXT("hts.MapTilt"))) Tilt->Set(Settings.Gameplay.bMapTilt ? 1 : 0, ECVF_SetByGameSetting);   // the mini map of the HUD
 }
 
 void UHtsUiSubsystem::ApplyGraphics()

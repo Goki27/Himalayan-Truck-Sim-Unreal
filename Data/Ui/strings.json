@@ -134,6 +134,8 @@
     "settings.gameplay.hud.minimal": {"en": "Minimal", "hi": "कम"},
     "settings.gameplay.hints": {"en": "Driving hints", "hi": "ड्राइविंग सुझाव"},
     "settings.gameplay.engine_running": {"en": "Start with the engine running", "hi": "इंजन चालू करके शुरू करें"},
+    "settings.gameplay.mirrors": {"en": "Live mirrors", "hi": "चलते शीशे (मिरर)"},
+    "settings.gameplay.map_tilt": {"en": "Mini map tilt", "hi": "मिनी मैप का झुकाव"},
 
     "settings.access.ui_scale": {"en": "Menu size", "hi": "मेनू का आकार"},
     "settings.access.text_scale": {"en": "Text size", "hi": "अक्षरों का आकार"},

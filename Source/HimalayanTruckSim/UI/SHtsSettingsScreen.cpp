@@ -636,6 +636,12 @@ TSharedRef<SWidget> SHtsSettings::BuildGameplay()
 	Add(ToggleRow(Sub->T("settings.gameplay.engine_running"),
 		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bEngineRunning; },
 		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bEngineRunning = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));
+	Add(ToggleRow(Sub->T("settings.gameplay.mirrors"),
+		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bMirrors; },
+		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bMirrors = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));
+	Add(ToggleRow(Sub->T("settings.gameplay.map_tilt"),
+		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bMapTilt; },
+		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bMapTilt = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));
 	Add(ActionRow(Sub->T("settings.reset_tab"), FString(), UiSetDelegate([this]() { ResetPage(); })));
 	return Page;
 }

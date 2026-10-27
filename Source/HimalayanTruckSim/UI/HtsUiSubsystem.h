@@ -173,6 +173,7 @@ private:
 	void ApplyGraphics();
 	void ApplyAudio();
 	void ApplyAccess();
+	void ApplyGameplay();
 	void ApplyLanguage();
 	void EnsureRoot();
 	void ShowScreen(HtsUi::Screen S);

@@ -61,6 +61,8 @@ namespace HtsUi
 		int Economy = 1;            // 0 relaxed, 1 normal, 2 hard
 		int Hud = 0;                // 0 full, 1 minimal
 		bool bHints = true;
+		bool bMirrors = true;       // live reflections in the mirrors of the cab view (hts.Mirrors)
+		bool bMapTilt = false;      // the mini map with a slight 3D tilt (hts.MapTilt)
 		bool bEngineRunning = true; // the truck is ready to drive (engine running, handbrake off) when a drive starts from the menu
 	};
 
