@@ -125,10 +125,13 @@ namespace Hts
 
 	void Road::DeriveHairpinFlags()
 	{
-		// A hairpin is a run of samples bending the same way with a radius of 20 m or less that turns by at least 70 degrees: the
-		// switchbacks of the hill roads (the generator's own are 12-16 m arcs of about 180 degrees). The run and one sample each side are marked.
+		// A hairpin is a run of samples bending the same way with a radius of 20 m or less that is at least 10 m long: tight enough that a long
+		// vehicle inside it sweeps the road (an 11 m bus at 11 m radius needs 2.2 m more than its width, two cannot pass) and long enough to be
+		// inside of. The angle does not matter: the real map's switchbacks at 1:19 (NH109 road 1004) turn 74 degrees at 11-20 m and the rest at
+		// 23-45 m, and the old rule (70 degrees at 20 m or less) flagged none of them (2026-10-27, D67). The generator's own 12-16 m arcs of about
+		// 180 degrees still qualify; a joint's kink of a few metres does not. The run and one sample each side are marked.
 		constexpr double MinCurvature = 1.0 / 20.0;
-		constexpr double MinTurn = 1.2;
+		constexpr double MinRunLength = 10.0;
 		const int N = Count();
 		int I = 0;
 		while (I < N)
@@ -140,13 +143,8 @@ namespace Hts
 			}
 			const bool bRight = CurvAt[static_cast<size_t>(I)] > 0.0;
 			int J = I;
-			double Turn = 0.0;
-			while (J < N && std::fabs(CurvAt[static_cast<size_t>(J)]) >= MinCurvature && (CurvAt[static_cast<size_t>(J)] > 0.0) == bRight)
-			{
-				Turn += std::fabs(CurvAt[static_cast<size_t>(J)]) * Step;
-				++J;
-			}
-			if (Turn >= MinTurn)
+			while (J < N && std::fabs(CurvAt[static_cast<size_t>(J)]) >= MinCurvature && (CurvAt[static_cast<size_t>(J)] > 0.0) == bRight) ++J;
+			if ((J - I) * Step >= MinRunLength)
 				for (int K = I - 1 > 0 ? I - 1 : 0; K <= (J < N - 1 ? J : N - 1); ++K) Fl[static_cast<size_t>(K)] |= RoadFlag::Hairpin;
 			I = J;
 		}

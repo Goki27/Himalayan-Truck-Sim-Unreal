@@ -72,6 +72,97 @@ HTS_TEST(Debug_RealGraph)
 	std::printf("    dead ends: %d of %d real-road ends (%.2f %%)\n", DeadEnds, Ends, 100.0 * DeadEnds / Max(1, Ends));
 }
 
+/** One road and one spot of the real graph in numbers: --filter Debug_RoadDump --set graph=... [--set road=482 --set x=1124 --set y=3681 --set radius=40].
+ *  The road: curvature, radius and flags every 5 m, and its hairpin spans; the spot: every road and junction path within the radius with its lanes, width
+ *  and connectors (kind, length, setback). For reading a recorded Play's log against the graph. Only when asked for. */
+HTS_TEST(Debug_RoadDump)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty() || (HtsTest::Setting("road").empty() && HtsTest::Setting("x").empty())) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults)) { std::printf("    cannot read or load %s\n", Path.c_str()); return; }
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	const auto Describe = [&](int RoadId)
+	{
+		const Road& R = Net.RoadOf(RoadId);
+		if (Net.IsConnectorRoad(RoadId))
+		{
+			const NetConnector& C = Net.Connector(Net.ConnectorOfRoad(RoadId));
+			std::printf("    road %d = junction path of connector %d (junction %d): kind %d, %.1f m, from road %d end %d to road %d end %d, vmax %.1f m/s, max curvature 1/%.0f m, setback %.1f m\n",
+				RoadId, Net.ConnectorOfRoad(RoadId), C.Junction, static_cast<int>(C.Kind), C.Length, C.FromRoad, C.FromEnd, C.ToRoad, C.ToEnd, C.VmaxMs, C.MaxCurvature > 1e-6 ? 1.0 / C.MaxCurvature : 0.0, C.Setback);
+			return;
+		}
+		const GraphRoad& Gr = Net.GraphRoadOf(RoadId);
+		std::printf("    road %d: ref '%s', %.1f m, lanes %d/%d, half width %.2f-%.2f m, start (%.1f, %.1f) end (%.1f, %.1f)\n", RoadId, Gr.Ref.c_str(), R.Length(), R.LanesFwd, R.LanesBwd,
+			R.HalfWidth(0.0), R.HalfWidth(R.Length()), R.Pos(0.0, 0.0).X, R.Pos(0.0, 0.0).Y, R.Pos(R.Length(), 0.0).X, R.Pos(R.Length(), 0.0).Y);
+		for (int End = 0; End < 2; ++End)
+			for (int K : Net.ConnectorsFrom(RoadId, End))
+			{
+				const NetConnector& C = Net.Connector(K);
+				std::printf("      end %d -> connector %d (path road %d, junction %d): kind %d, %.1f m, to road %d end %d, setback %.1f m, max curvature 1/%.0f m\n", End, K, C.PathRoadId, C.Junction,
+					static_cast<int>(C.Kind), C.Length, C.ToRoad, C.ToEnd, C.Setback, C.MaxCurvature > 1e-6 ? 1.0 / C.MaxCurvature : 0.0);
+			}
+	};
+	if (!HtsTest::Setting("road").empty())
+	{
+		const int RoadId = std::atoi(HtsTest::Setting("road").c_str());
+		if (RoadId < 0 || RoadId >= Net.RoadCount()) { std::printf("    no road %d\n", RoadId); return; }
+		Describe(RoadId);
+		const Road& R = Net.RoadOf(RoadId);
+		const double Step = std::atof(HtsTest::Setting("step", "5").c_str());
+		for (double S = 0.0; S <= R.Length(); S += Max(Step, 0.5))
+		{
+			const double C = R.AbsCurvature(S);
+			std::printf("      s %6.1f: (%.1f, %.1f) radius %6.1f m %s flags 0x%02x%s half width %.2f sight %.0f/%.0f grade %+.1f %%\n", S, R.Pos(S, 0.0).X, R.Pos(S, 0.0).Y, C > 1e-6 ? 1.0 / C : 9999.0, R.Curv(S) > 0.0 ? "right" : "left ", R.FlagsAt(S),
+				(R.FlagsAt(S) & RoadFlag::Hairpin) != 0 ? " HAIRPIN" : "", R.HalfWidth(S), R.Sight(S, 1), R.Sight(S, -1), 100.0 * R.Grade(S, 1));
+		}
+	}
+	if (!HtsTest::Setting("count").empty())
+	{
+		// how many roads carry a hairpin flag, and the radius histogram of every bend tighter than 60 m (what the real map calls a hairpin)
+		int Flagged = 0, Bins[6] = {}; // <10, 10-15, 15-20, 20-30, 30-45, 45-60 m
+		for (int RoadId = 0; RoadId < Net.GraphRoadCount(); ++RoadId)
+		{
+			const Road& R = Net.RoadOf(RoadId);
+			bool bAny = false;
+			double Tightest = Unlimited;
+			for (double S = 0.0; S <= R.Length(); S += R.Spacing())
+			{
+				bAny |= (R.FlagsAt(S) & RoadFlag::Hairpin) != 0;
+				if (R.AbsCurvature(S) > 1e-6) Tightest = Min(Tightest, 1.0 / R.AbsCurvature(S));
+			}
+			Flagged += bAny ? 1 : 0;
+			if (Tightest < 60.0) ++Bins[Tightest < 10.0 ? 0 : Tightest < 15.0 ? 1 : Tightest < 20.0 ? 2 : Tightest < 30.0 ? 3 : Tightest < 45.0 ? 4 : 5];
+		}
+		std::printf("    %d of %d roads carry a hairpin flag; roads by their tightest radius: <10 m %d, 10-15 %d, 15-20 %d, 20-30 %d, 30-45 %d, 45-60 %d\n", Flagged, Net.GraphRoadCount(), Bins[0], Bins[1], Bins[2], Bins[3], Bins[4], Bins[5]);
+	}
+	if (!HtsTest::Setting("x").empty())
+	{
+		const Vec2 At(std::atof(HtsTest::Setting("x").c_str()), std::atof(HtsTest::Setting("y").c_str()));
+		const double Radius = std::atof(HtsTest::Setting("radius", "40").c_str());
+		std::printf("    within %.0f m of (%.1f, %.1f):\n", Radius, At.X, At.Y);
+		for (int RoadId = 0; RoadId < Net.RoadCount(); ++RoadId)
+		{
+			const Road& R = Net.RoadOf(RoadId);
+			double Best = Unlimited, BestS = 0.0;
+			for (double S = 0.0; S <= R.Length(); S += 2.0)
+			{
+				const double D = (R.Pos(S, 0.0).XY() - At).Length();
+				if (D < Best) { Best = D; BestS = S; }
+			}
+			if (Best > Radius) continue;
+			std::printf("  nearest at s %.1f (%.1f m away, tangent (%.2f, %.2f)):\n", BestS, Best, R.Tangent(BestS).X, R.Tangent(BestS).Y);
+			Describe(RoadId);
+		}
+	}
+}
+
 /** Drives a crowd on the real graph: --filter Debug_RealWorld --set graph=... [--set vehicles=150 --set seconds=300 --set dt=0.1 --set seed=1]. Only when asked for. */
 HTS_TEST(Debug_RealWorld)
 {

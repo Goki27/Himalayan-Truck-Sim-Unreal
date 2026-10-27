@@ -126,6 +126,38 @@ HTS_TEST(Road_LaneScaleOnAHairpin)
 	HTS_CHECK_NEAR(R.LaneLength(10.0, 10.0, 0.0), 0.0, 1e-12);
 }
 
+HTS_TEST(Road_AHairpinIsATightBendLongEnoughToBeInsideWhateverItsAngle)
+{
+	// The real map's switchbacks at 1:19 (NH109 road 1004, 2026-10-27, Debug_RoadDump): 15 m at 11-20 m radius turning 74 degrees, the rest of the
+	// turn at 23-45 m. What makes a hairpin for the traffic is the tightness a long vehicle is inside of (an 11 m bus at 11 m radius sweeps 2.2 m
+	// more than its width: two cannot pass), not the angle; the old rule wanted 69 degrees at 20 m or less and flagged none of them.
+	const auto Flagged = [](const TestRoad& T)
+	{
+		double From = -1.0, To = -1.0;
+		for (double S = 0.0; S <= T.TheRoad.Length(); S += 1.0)
+			if ((T.TheRoad.FlagsAt(S) & RoadFlag::Hairpin) != 0) { if (From < 0.0) From = S; To = S; }
+		return std::make_pair(From, To);
+	};
+	{
+		const auto R = MakeBendRoad(100.0, 11.0, 1.3, 100.0, 3.6); // road 1004's kink: 74 degrees at 11 m
+		const auto F = Flagged(*R);
+		HTS_CHECK_MSG(F.first >= 96.0 && F.first <= 104.0 && F.second >= 110.0 && F.second <= 120.0, "a 74 degree bend at 11 m radius is a hairpin: flagged " + Show(F.first) + "-" + Show(F.second));
+	}
+	{
+		const auto R = MakeBendRoad(100.0, 25.0, 1.3, 100.0, 3.6); // the same angle at 25 m: a sharp bend, two buses pass
+		HTS_CHECK_MSG(Flagged(*R).first < 0.0, "a 74 degree bend at 25 m radius is not a hairpin");
+	}
+	{
+		const auto R = MakeBendRoad(100.0, 9.0, 0.5, 100.0, 3.6); // a 4.5 m kink at a joint: too short to be inside of
+		HTS_CHECK_MSG(Flagged(*R).first < 0.0, "a 4.5 m kink is not a hairpin");
+	}
+	{
+		const auto R = MakeBendRoad(100.0, 14.0, Pi, 100.0, 3.6); // the generator's own 180 degree switchback stays one
+		const auto F = Flagged(*R);
+		HTS_CHECK_MSG(F.first >= 96.0 && F.first <= 104.0 && F.second >= 140.0, "a 180 degree switchback at 14 m is a hairpin: flagged " + Show(F.first) + "-" + Show(F.second));
+	}
+}
+
 HTS_TEST(Road_TangentSweepsThroughABendWithoutSteps)
 {
 	const Road R(ArcSamples(Vec2(0, 0), 20.0, 0.0, Pi / 2.0));
