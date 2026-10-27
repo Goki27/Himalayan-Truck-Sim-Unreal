@@ -48,11 +48,6 @@ HTS_TEST(Cockpit_Derived_Eye_Is_Only_Used_When_It_Is_Near_The_Authored_One)
 	HTS_CHECK(!EyeIsPlausible(Vec3{ 1.8, -0.55, 2.5 }, Vec3{ Nan, 0, 0 }));
 }
 
-HTS_TEST(Cockpit_Field_Of_View_Is_Like_ETS_About_70_Degrees_Horizontal)
-{
-	HTS_CHECK(FovDeg >= 65.0 && FovDeg <= 75.0);                                       // producer: 80+ made the cab look stretched; ETS2 about 70 horizontal on 16:9
-}
-
 HTS_TEST(Cockpit_Look_Down_Lifts_And_Leans_The_Head_Within_ETS_Numbers)
 {
 	HTS_CHECK(LookDownLift(0.0).UpM == 0.0 && LookDownLift(0.0).FwdM == 0.0);
@@ -281,7 +276,7 @@ HTS_TEST(Cockpit_Composition_Horizon_High_Hub_And_Upper_Half_Of_The_Wheel_In_Vie
 	const double Deg = 3.14159265358979323846 / 180.0;
 	HTS_CHECK(DefaultPitchDeg < 0.0 && DefaultPitchDeg >= -12.0);                       // the head looks a little down (ETS)
 	const double Horizon = ScreenYFraction(1000.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
-	HTS_CHECK(Horizon >= 0.30 && Horizon <= 0.42);                                      // about the upper third
+	HTS_CHECK(Horizon >= 0.35 && Horizon <= 0.40);                                      // the horizon at 35-40 % of the height (QA of the steer film)
 	HTS_CHECK(HubY >= 0.88 && HubY <= 0.95);                                            // the wheel fills the lower 25-30 % with the hub in view
 	HTS_CHECK(BackFromWheelM >= 0.85 && BackFromWheelM <= 1.05);                         // the eye 25-35 cm further back than before (0.63)
 	// the cab's wheel: radius 0.265 m, the column tilted 5 to 50 degrees from horizontal (forward and down; the fit of the Yak's wheel found 49): the eye is placed so that the hub is where HubY says
@@ -295,8 +290,8 @@ HTS_TEST(Cockpit_Composition_Horizon_High_Hub_And_Upper_Half_Of_The_Wheel_In_Vie
 		const double YHub = ScreenYFraction(0.0 - Eye.X, 0.0 - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 		const double YTop = ScreenYFraction(Top.X - Eye.X, Top.Z - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 		HTS_CHECK_NEAR(YHub, HubY, 0.005);
-		HTS_CHECK_MSG(YTop > Horizon + 0.05 && YTop < HubY - 0.12, "the rim top at " + HtsTest::Show(YTop) + " of the height, tilt " + HtsTest::Show(Tilt));      // the upper half of the wheel is on the screen, below the road ahead
-		HTS_CHECK(Eye.X < -0.3 && Eye.Z > 0.1 && Eye.Z < 0.6);                           // behind the wheel, a head's height above its centre
+		HTS_CHECK_MSG(YTop >= 0.60 && YTop < HubY - 0.15 && YHub <= 0.97, "the rim top at " + HtsTest::Show(YTop) + " of the height, tilt " + HtsTest::Show(Tilt));      // the upper half of the wheel is on the screen, below the road ahead
+		HTS_CHECK(Eye.X < -0.3 && Eye.Z > 0.1 && Eye.Z < 0.75);                           // behind the wheel, a head's height above its centre
 	}
 	// the wheel on the other side (right-hand drive): the same, the eye on the wheel's side
 	const Vec3 R = EyeForHub(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.65, 0.0, -0.76 });
@@ -357,4 +352,97 @@ HTS_TEST(Cockpit_Cab_Light_Fades_Out_At_Dusk_Because_The_Night_Exposure_Would_Bl
 	HTS_CHECK_NEAR(CabLightCandela(1, 1500.0), 1500.0, 1e-9);                           // the factor defaults to 1
 	HTS_CHECK(CabLightCandela(1, 1500.0, Nan) == 0.0);
 	HTS_CHECK(CabLightCandela(1, 1500.0, 5.0) == 1500.0);                                // clamped to 1
+}
+
+// ---- the producer's hand test, night of 2026-10-27 (steer film): "I cannot see the road in a turn", "the wheel rolling is very bad", "so zoomed" ----
+
+HTS_TEST(Cockpit_Wheel_Visual_Angle_Is_Continuous_Rate_Limited_And_Never_Wrapped)
+{
+	const double Deg = 3.14159265358979323846 / 180.0;
+	// the sim's wheel goes 0 -> 450 degrees in about 0.6 s (700 deg/s); the picture must not follow that fast
+	WheelFollower F;
+	double Prev = 0.0, MaxStep = 0.0, T = 0.0, Final = 0.0;
+	bool bMono = true;
+	for (int I = 0; I < 240; ++I)                                                       // 4 s at 60 Hz
+	{
+		const double Target = std::min(450.0 * Deg, 450.0 * Deg * (I / 36.0));           // the ramp of the sim: full lock after 0.6 s
+		const double A = F.Update(Target, 1.0 / 60.0);
+		MaxStep = std::max(MaxStep, std::fabs(A - Prev));
+		if (A < Prev - 1e-12) bMono = false;
+		Prev = A; Final = A; T += 1.0 / 60.0;
+	}
+	HTS_CHECK(bMono);                                                                   // it only ever goes the one way: no wrap, no snap back
+	HTS_CHECK_MSG(MaxStep / Deg * 3.0 <= 20.0, "the biggest step in a frame: " + HtsTest::Show(MaxStep / Deg) + " deg");      // under 20 deg per 0.05 s (3 frames at 60 Hz)
+	HTS_CHECK(MaxStep <= WheelFollower::MaxRateRadS / 60.0 + 1e-9);                      // 300 deg/s
+	HTS_CHECK_NEAR(Final, 450.0 * Deg, 1e-6);                                           // and it gets there, to the unwrapped 450 degrees (not 90)
+	// the time to full lock is at least 1.4 s (450 / 300)
+	WheelFollower G;
+	double Tt = 0.0;
+	while (G.Update(450.0 * Deg, 1.0 / 120.0) < 449.0 * Deg && Tt < 5.0) Tt += 1.0 / 120.0;
+	HTS_CHECK(Tt >= 1.4 && Tt <= 2.0);
+	// back through zero to the other lock: continuous, the same limit, signed
+	double Last = G.Value(), Worst = 0.0;
+	for (int I = 0; I < 600; ++I) { const double A = G.Update(-450.0 * Deg, 1.0 / 120.0); Worst = std::max(Worst, std::fabs(A - Last)); Last = A; }
+	HTS_CHECK(Worst <= WheelFollower::MaxRateRadS / 120.0 + 1e-9);
+	HTS_CHECK_NEAR(Last, -450.0 * Deg, 1e-6);
+	// the frame rate does not matter
+	WheelFollower A60, A144;
+	for (int I = 0; I < 30; ++I) A60.Update(300.0 * Deg, 1.0 / 60.0);
+	for (int I = 0; I < 72; ++I) A144.Update(300.0 * Deg, 1.0 / 144.0);
+	HTS_CHECK_NEAR(A60.Value(), A144.Value(), 3.0 * Deg);
+	// bad numbers change nothing
+	WheelFollower B;
+	B.Update(100.0 * Deg, 0.1);
+	const double V = B.Value();
+	B.Update(Nan, 0.1); B.Update(1.0, Nan); B.Update(1.0, -1.0);
+	HTS_CHECK_NEAR(B.Value(), V, 1e-12);
+	HTS_CHECK(std::isfinite(B.Update(1e9, 0.016)) && std::fabs(B.Value()) <= 20.0 * 3.14159265358979323846);       // a runaway target is clamped to a sane number of turns
+}
+
+HTS_TEST(Cockpit_Look_Ahead_Into_Turns_Yaws_Toward_The_Curve_Smoothly_And_Looks_Down_Descents)
+{
+	// 0.25 x the road wheel angle, at most 12 degrees, smoothed over 0.4 s; right = positive yaw
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(20.0), 5.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(-20.0), -5.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(48.0), 12.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(-60.0), -12.0, 1e-12);                        // the cap
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(0.0), 0.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(Nan), 0.0, 1e-12);
+	// descents: look a little down, never up on a climb, at most 4 degrees
+	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(0.0), 0.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(+10.0), 0.0, 1e-12);                        // a climb: nothing
+	HTS_CHECK(LookAheadTargetPitchDeg(-10.0) < 0.0 && LookAheadTargetPitchDeg(-10.0) >= -4.0);
+	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(-50.0), -4.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(Nan), 0.0, 1e-12);
+	// smoothing: an exact exponential of 0.4 s, no overshoot, the same at any frame rate
+	LookAhead L;
+	double Last = 0.0;
+	for (int I = 0; I < 120; ++I) { const LookOffset O = L.Update(48.0, -10.0, 1.0 / 60.0); HTS_CHECK(O.YawDeg >= Last - 1e-12 && O.YawDeg <= 12.0 + 1e-12); Last = O.YawDeg; }
+	HTS_CHECK(Last > 11.5);
+	LookAhead A, B;
+	for (int I = 0; I < 30; ++I) A.Update(48.0, 0.0, 1.0 / 60.0);
+	for (int I = 0; I < 72; ++I) B.Update(48.0, 0.0, 1.0 / 144.0);
+	HTS_CHECK_NEAR(A.Update(48.0, 0.0, 1e-6).YawDeg, B.Update(48.0, 0.0, 1e-6).YawDeg, 1e-6);
+	// after 0.4 s about 63 % of the way
+	LookAhead C;
+	double Y = 0.0;
+	for (int I = 0; I < 24; ++I) Y = C.Update(48.0, 0.0, 1.0 / 60.0).YawDeg;
+	HTS_CHECK(Y > 12.0 * 0.6 && Y < 12.0 * 0.66);
+	// straight again: it comes back; bad numbers change nothing; switched off it is zero
+	for (int I = 0; I < 240; ++I) Y = C.Update(0.0, 0.0, 1.0 / 60.0).YawDeg;
+	HTS_CHECK(std::fabs(Y) < 0.05);
+	const LookOffset Bad = C.Update(Nan, Nan, Nan);
+	HTS_CHECK(std::isfinite(Bad.YawDeg) && std::isfinite(Bad.PitchDeg));
+	LookAhead Off;
+	for (int I = 0; I < 60; ++I) HTS_CHECK(Off.Update(48.0, -20.0, 1.0 / 60.0, false).YawDeg == 0.0);
+}
+
+HTS_TEST(Cockpit_Field_Of_View_Default_And_Setting_Range)
+{
+	HTS_CHECK(FovDeg >= 88.0 && FovDeg <= 90.0);                                        // the head: 88-90 (70 looked zoomed)
+	HTS_CHECK_NEAR(ClampFovDeg(89.0), 89.0, 1e-12);
+	HTS_CHECK_NEAR(ClampFovDeg(30.0), 60.0, 1e-12);                                     // the slider 60-110
+	HTS_CHECK_NEAR(ClampFovDeg(150.0), 110.0, 1e-12);
+	HTS_CHECK_NEAR(ClampFovDeg(Nan), FovDeg, 1e-12);
+	HTS_CHECK(LookReturnDelayS >= 1.0 && LookReturnDelayS <= 1.6);                      // free look swings back after 1.5 s
 }

@@ -262,6 +262,9 @@ private:
 	HtsVeh::HeadBob HeadBobState;
 	HtsVeh::Ignition::Sequence IgnitionSeq;
 	HtsVeh::Ignition::Mode GearMode = HtsVeh::Ignition::Mode::Manual;
+	int32 GearSettingSeen = -1;                                 // the last value of the setting gameplay.gearbox_mode that the pawn applied (-1: none yet)
+	bool bGearboxScripted = false;                              // a scripted drive or the "automatic" argument owns the gearbox: the setting is not applied
+	void SyncGearboxSetting();
 	HtsVeh::Ignition::Hint IgnitionHint = HtsVeh::Ignition::Hint::HoldToStart;
 	float StopProgressShown = 0.f, GrindMessageT = 0.f, GearboxToastT = 0.f;
 	bool bIgnitionKeyDown = false, bClutchDown = false;
@@ -273,6 +276,10 @@ private:
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UStaticMeshComponent>> PartMeshes;
 	void LoadCabNeedles();
 	void UpdateCabNeedles(float Dt);
+	HtsVeh::WheelFollower WheelFollower;                        // the steering wheel as the driver sees it (rate limited, unwrapped)
+	float WheelVisualRad = 0.f;
+	HtsVeh::LookAhead LookAheadState;                           // the cab view looks into turns
+	bool bLookIntoTurns = true;                                 // the setting "Look into turns" (default on)
 	HtsVeh::Lift HeadLiftNow;
 	HtsVeh::Vec3 HeadBobNow;
 	FString SteerNote;                                          // how the steering wheel axis was found, for the shot log lines

@@ -14,7 +14,8 @@ namespace HtsVeh
 {
 	namespace Cockpit
 	{
-		constexpr double FovDeg = 70.0;               // like ETS2 (about 70 horizontal on 16:9); 80+ made the cab look stretched (producer 2026-10-27)
+		constexpr double FovDeg = 89.0;               // 88-90 horizontal (QA of the steer film: 70 made everything look zoomed and the road hard to see); the setting "cab field of view" 60-110 overrides it
+		constexpr double LookReturnDelayS = 1.5;      // free look swings back to straight ahead after this many seconds without input
 		constexpr double BackFromWheelM = 0.93;       // the eye is this far back along the steering column from the wheel centre: ETS2 sits 30-40 cm behind the rim, the wheel in the lower 25-30 % of the picture (QA: 0.63 put the rim in the lower half)
 		constexpr double UpFromWheelM = 0.30;         // ... and this much higher (producer: "the cockpit looks too low": with the default pitch below, the wheel rim sits in the lower third)
 		constexpr double HubY = 0.93;                 // the hub of the wheel shows this far down the picture (0 top, 1 bottom): the wheel fills the lower quarter with the hub still in view
@@ -66,7 +67,7 @@ namespace HtsVeh
 		const double Rad = 3.14159265358979323846 / 180.0;
 		const double TanV = std::tan(0.5 * Cockpit::FovDeg * Rad) / (16.0 / 9.0);
 		const double Elev = std::atan((0.5 - Cockpit::HubY) * 2.0 * TanV) + Cockpit::DefaultPitchDeg * Rad;
-		const double Z = std::clamp(WheelM.Z - F * std::tan(Elev), WheelM.Z + 0.1, WheelM.Z + 0.6);
+		const double Z = std::clamp(WheelM.Z - F * std::tan(Elev), WheelM.Z + 0.1, WheelM.Z + 0.75);
 		return Vec3{ Ex, Ey, Z };
 	}
 
@@ -180,6 +181,58 @@ namespace HtsVeh
 		if (!std::isfinite(AngleRad) || std::fabs(AngleRad) < 1e-9) return WheelTurn::None;
 		return AngleRad < 0.0 ? WheelTurn::Clockwise : WheelTurn::CounterClockwise;
 	}
+
+	/** The steering wheel as the driver sees it: the sim's wheel angle (radians, unwrapped, 450 degrees at full lock) followed smoothly and at most 300 deg/s (a real wheel moved by hand does not turn faster; the
+	 *  sim's wheel reached 450 degrees in 0.6 s = 700 deg/s and the picture spun). The angle stays unwrapped (turn the mesh by FQuat(axis, angle), never slerp between wrapped values); exact for any frame time. */
+	class WheelFollower
+	{
+	public:
+		static constexpr double MaxRateRadS = 5.235987755982989;      // 300 degrees a second
+		static constexpr double TauS = 0.06;
+		double Update(double TargetRad, double Dt)
+		{
+			if (!std::isfinite(TargetRad) || !std::isfinite(Dt) || !(Dt > 0.0)) return A;
+			if (Dt > 0.25) Dt = 0.25;
+			const double Cap = 20.0 * 3.14159265358979323846;         // ten turns each way: a runaway target is no reason to spin for ever
+			TargetRad = std::clamp(TargetRad, -Cap, Cap);
+			S += (TargetRad - S) * (1.0 - std::exp(-Dt / TauS));
+			A += std::clamp(S - A, -MaxRateRadS * Dt, MaxRateRadS * Dt);
+			return A;
+		}
+		double Value() const { return A; }
+	private:
+		double A = 0.0, S = 0.0;
+	};
+
+	/** What the head turns toward ahead of the truck (ETS-style): the yaw offset and the pitch offset in degrees. */
+	struct LookOffset { double YawDeg = 0.0; double PitchDeg = 0.0; };
+
+	/** The yaw the head wants for a road wheel angle (degrees, right = positive): a quarter of it, at most 12 degrees either way; nothing for a number that is not usable. */
+	inline double LookAheadTargetYawDeg(double RoadWheelDeg) { return std::isfinite(RoadWheelDeg) ? std::clamp(0.25 * RoadWheelDeg, -12.0, 12.0) : 0.0; }
+
+	/** The pitch the head wants on a grade (percent, negative = downhill): a little down on a descent (0.15 degrees a percent, at most 4), nothing on the level or a climb. */
+	inline double LookAheadTargetPitchDeg(double GradePct) { return std::isfinite(GradePct) && GradePct < 0.0 ? std::clamp(0.15 * GradePct, -4.0, 0.0) : 0.0; }
+
+	/** The head's look-ahead, smoothed (an exponential of 0.4 s, exact for any frame time); with bEnabled false (the setting "Look into turns" off) it is zero. */
+	class LookAhead
+	{
+	public:
+		LookOffset Update(double RoadWheelDeg, double GradePct, double Dt, bool bEnabled = true)
+		{
+			if (!bEnabled) { O = LookOffset{}; return O; }
+			if (!std::isfinite(Dt) || !(Dt > 0.0)) return O;
+			if (Dt > 0.25) Dt = 0.25;
+			const double K = 1.0 - std::exp(-Dt / 0.4);
+			O.YawDeg += (LookAheadTargetYawDeg(RoadWheelDeg) - O.YawDeg) * K;
+			O.PitchDeg += (LookAheadTargetPitchDeg(GradePct) - O.PitchDeg) * K;
+			return O;
+		}
+	private:
+		LookOffset O;
+	};
+
+	/** The cab's field of view from the setting (60 to 110 degrees horizontal); a number that is not usable gives the default. */
+	inline double ClampFovDeg(double Deg) { return std::isfinite(Deg) ? std::clamp(Deg, 60.0, 110.0) : Cockpit::FovDeg; }
 
 	struct Lift { double UpM = 0.0; double FwdM = 0.0; };
 

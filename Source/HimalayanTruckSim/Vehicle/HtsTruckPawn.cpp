@@ -34,6 +34,7 @@
 #include "Vehicle/Core/HtsVehCockpit.h"
 #include "Vehicle/Core/HtsVehMirrors.h"
 #include "Jobs/HtsEconomySubsystem.h"
+#include "UI/HtsUiSubsystem.h"
 #include "World/HtsWorldStateSubsystem.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PointLightComponent.h"
@@ -264,7 +265,7 @@ void AHtsTruckPawn::BeginPlay()
 			}
 			bool bAutoArg = false;
 			Root->TryGetBoolField(TEXT("automatic"), bAutoArg);                                  // "automatic": true in the drive arguments: a key test without the clutch dance
-			if (bScript || bRoute || bAutoArg) ApplyGearboxMode(HtsVeh::Ignition::Mode::Automatic);                          // the scripted drives and the route autopilot drive the automatic gearbox
+			if (bScript || bRoute || bAutoArg) { ApplyGearboxMode(HtsVeh::Ignition::Mode::Automatic); bGearboxScripted = true; }                          // the scripted drives and the route autopilot drive the automatic gearbox
 		}
 	}
 #endif
@@ -276,6 +277,18 @@ void AHtsTruckPawn::ApplyGearboxMode(HtsVeh::Ignition::Mode M)
 	Input.bAutomatic = M == HtsVeh::Ignition::Mode::Automatic;           // Manual and Pure real: the driver picks the gear; the clutch pedal reaches the sim in Pure real only (ReadDriverInput)
 	Input.bClutchPedal = M == HtsVeh::Ignition::Mode::PureReal;          // Pure real: the driver's own clutch (the engine can stall); the other modes have an automated clutch
 	if (!Input.bClutchPedal) Input.Clutch = 0.f;
+}
+
+void AHtsTruckPawn::SyncGearboxSetting()
+{
+	// the setting gameplay.gearbox_mode (default manual) decides the transmission mode of the player; a change on the settings page reaches the pawn here. Scripted drives keep the automatic box.
+	if (bGearboxScripted) return;
+	const UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this);
+	if (!Ui || !Ui->IsReady()) return;
+	const int32 Idx = static_cast<int32>(Ui->GetSettings().Gameplay.Gearbox);
+	if (Idx == GearSettingSeen) return;
+	GearSettingSeen = Idx;
+	ApplyGearboxMode(HtsVeh::Ignition::ModeFromIndex(Idx));
 }
 
 void AHtsTruckPawn::StartReadyToDrive(bool bCrank)
@@ -1107,7 +1120,7 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	if (FMath::Abs(DYaw) + FMath::Abs(DPitch) > 0.01f || bBack) LookIdle = 0.f; else LookIdle += Dt;
 	LookYaw += DYaw;
 	LookPitch += DPitch;
-	if (LookIdle > 3.f)
+	if (LookIdle > (ViewIndex == 1 ? static_cast<float>(HtsVeh::Cockpit::LookReturnDelayS) : 3.f))
 	{
 		LookYaw = FMath::FInterpConstantTo(LookYaw, 0.f, Dt, 120.f);
 		LookPitch = FMath::FInterpConstantTo(LookPitch, 0.f, Dt, 90.f);
@@ -1119,7 +1132,9 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	if (ViewIndex == 7) { LookYaw = 0.f; LookPitch = 0.f; }                                              // the cinematic view flies by itself
 	LookBackBlend = FMath::FInterpConstantTo(LookBackBlend, bBack ? 1.f : 0.f, Dt, 4.f);
 	const float Yaw = FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend);
-	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(LookPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg) + SwayPitch, Yaw, SwayRoll));          // the head rides with the cab
+	const double RoadWheelDeg = LastOutput.Wheels.Num() > 0 ? FMath::RadiansToDegrees(static_cast<double>(LastOutput.Wheels[0].SteerRad)) : 0.0;
+	const HtsVeh::LookOffset Ahead = LookAheadState.Update(RoadWheelDeg, static_cast<double>(LastOutput.GradePct), Dt, bLookIntoTurns && ViewIndex == 1);       // ETS-style: the head yaws toward the curve (a quarter of the road wheel angle, 12 degrees at most), a little down on a descent
+	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(LookPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg + Ahead.PitchDeg) + SwayPitch, Yaw + static_cast<float>(Ahead.YawDeg), SwayRoll));          // the head rides with the cab
 	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + LookPitch, Yaw, 0.f));
 }
 
@@ -1169,7 +1184,21 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		bReverseMode = !bReverseMode;
 		Input.ForceGear = bReverseMode ? -1 : FMath::Max(1, Spec ? Spec->StartGear : 2);
 	}
-	if (ActionPressed(PC, Action::GearboxMode)) { ApplyGearboxMode(HtsVeh::Ignition::NextMode(GearMode)); GearboxToastT = 2.5f; }      // Automatic -> Manual -> Pure real; the HUD says which
+	if (ActionPressed(PC, Action::GearboxMode))                                                              // T: Automatic -> Manual -> Pure real; the HUD says which
+	{
+		GearboxToastT = 2.5f;
+		UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this);
+		if (Ui && Ui->IsReady() && !bGearboxScripted)
+		{
+			// the setting is the one truth (Settings > Gameplay shows the same): T edits it, SyncGearboxSetting applies it
+			HtsUi::Settings& St = Ui->EditSettings();
+			St.Gameplay.Gearbox = HtsUi::NextGearboxMode(St.Gameplay.Gearbox);
+			Ui->SettingsEdited(EHtsUiSettingsPart::Gameplay);
+			GearSettingSeen = static_cast<int32>(St.Gameplay.Gearbox);
+			ApplyGearboxMode(HtsVeh::Ignition::ModeFromIndex(GearSettingSeen));
+		}
+		else ApplyGearboxMode(HtsVeh::Ignition::NextMode(GearMode));
+	}
 	if (ActionPressed(PC, Action::Horn) && Audio) Audio->Horn();
 	{
 		// the signals to the other road users (the traffic reads them): the horn and the flash are counted, the lamps need no model part to be seen by the traffic
@@ -1251,7 +1280,8 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 	// the steering wheel follows the road wheels (450 degrees at the full lock of 36), the right-hand turn turns it clockwise for the driver
 	if (bSteerWheelOk && SteeringWheelMesh && LastOutput.Wheels.Num() > 0)
 	{
-		const FQuat Q(SteerAxis, static_cast<float>(HtsVeh::SteeringWheelAngle(LastOutput.Wheels[0].SteerRad)));       // pinned by Test_Feel.cpp: a right turn turns the wheel clockwise for the driver
+		WheelVisualRad = static_cast<float>(WheelFollower.Update(HtsVeh::SteeringWheelAngle(LastOutput.Wheels[0].SteerRad), Dt));       // the sim wheel reaches 450 degrees in 0.6 s: the picture follows at 300 deg/s at most, unwrapped (HtsVeh::WheelFollower)
+		const FQuat Q(SteerAxis, WheelVisualRad);                                    // the sense is pinned by Test_Feel.cpp: a right turn turns the wheel clockwise for the driver
 		SteeringWheelMesh->SetRelativeLocationAndRotation(SteerPivot - Q.RotateVector(SteerPivot), Q);
 	}
 }
@@ -1274,6 +1304,7 @@ void AHtsTruckPawn::UpdateAirAlert(float Dt)
 
 void AHtsTruckPawn::UpdateEngine(float Dt)
 {
+	SyncGearboxSetting();
 	Engine.Update(Dt);
 	if (LastOutput.StallCount != StallsSeen)
 	{
@@ -1339,7 +1370,7 @@ void AHtsTruckPawn::TakeShot(const TCHAR* Tag)
 		const FQuat RelQ = SteeringWheelMesh->GetRelativeRotation().Quaternion();
 		FVector Ax; float Ang;
 		RelQ.ToAxisAndAngle(Ax, Ang);
-		AppendTestLog(FString::Printf(TEXT("STEER shot: key %.2f, road wheel %.1f deg, steering wheel %.0f deg (shown: %.0f deg about (%.2f %.2f %.2f)); %s"), Input.Steer, RoadDeg, WheelDeg, FMath::RadiansToDegrees(Ang), Ax.X, Ax.Y, Ax.Z, *SteerNote));
+		AppendTestLog(FString::Printf(TEXT("STEER shot: key %.2f, road wheel %.1f deg, steering wheel asked %.0f deg, VISUAL (unwrapped, 300 deg/s at most) %.0f deg (orientation %.0f deg about (%.2f %.2f %.2f)); look ahead yaw %.1f pitch %.1f; fov %.0f; %s"), Input.Steer, RoadDeg, WheelDeg, FMath::RadiansToDegrees(WheelVisualRad), FMath::RadiansToDegrees(Ang), Ax.X, Ax.Y, Ax.Z, LookAheadState.Update(0.0, 0.0, 0.0).YawDeg, LookAheadState.Update(0.0, 0.0, 0.0).PitchDeg, CockpitCam ? CockpitCam->FieldOfView : 0.f, *SteerNote));
 	}
 	if (ViewIndex == 1 && CockpitCam) AppendTestLog(FString::Printf(TEXT("COCKPIT shot: look pitch %.0f yaw %.0f, head lift up %.1f cm forward %.1f cm, bob %.1f %.1f cm, eye (cab space) %.1f %.1f %.1f cm; %s"), LookPitch, LookYaw, HeadLiftNow.UpM * 100.0, HeadLiftNow.FwdM * 100.0, HeadBobNow.X * 100.0, HeadBobNow.Y * 100.0, EyeRest.X, EyeRest.Y, EyeRest.Z, *CockpitEyeNote));
 #endif
