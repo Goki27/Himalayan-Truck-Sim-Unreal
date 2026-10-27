@@ -161,7 +161,11 @@ HTS_TEST(Debug_RoadDump)
 			if (Best > Radius) continue;
 			double Ps = 0.0, Pd = 0.0;
 			R.Project(At, Ps, Pd);
-			std::printf("  nearest at s %.1f (%.1f m away, tangent (%.2f, %.2f)); the spot projects to s %.1f d %+.2f (d positive = the right of +s):\n", BestS, Best, R.Tangent(BestS).X, R.Tangent(BestS).Y, Ps, Pd);
+			double Hp0 = -1.0, Hp1 = -1.0;
+			for (double S = 0.0; S <= R.Length(); S += R.Spacing())
+				if ((R.FlagsAt(S) & RoadFlag::Hairpin) != 0) { if (Hp0 < 0.0) Hp0 = S; Hp1 = S; }
+			std::printf("  nearest at s %.1f (%.1f m away, tangent (%.2f, %.2f), heading %.1f deg); the spot projects to s %.1f d %+.2f (d positive = the right of +s)%s:\n", BestS, Best, R.Tangent(BestS).X, R.Tangent(BestS).Y,
+				std::atan2(R.Tangent(BestS).Y, R.Tangent(BestS).X) * 180.0 / Pi, Ps, Pd, Hp0 >= 0.0 ? (" HAIRPIN s " + std::to_string(static_cast<int>(Hp0)) + "-" + std::to_string(static_cast<int>(Hp1))).c_str() : "");
 			Describe(RoadId);
 		}
 	}
