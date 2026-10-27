@@ -3,6 +3,7 @@
 #include "HtsTrafficSubsystem.h"
 #include "Modules/ModuleManager.h"
 
+#if !UE_BUILD_SHIPPING             // the Hts.Traffic.* console commands are developer tools (one of them names a studio path): a Shipping build has none (Docs/SECURITY_POLICY.md)
 namespace
 {
 	UHtsTrafficSubsystem* GetSys(UWorld* World)
@@ -10,9 +11,11 @@ namespace
 		return World ? World->GetSubsystem<UHtsTrafficSubsystem>() : nullptr;
 	}
 }
+#endif
 
 void FHtsTrafficModule::StartupModule()
 {
+#if !UE_BUILD_SHIPPING
 	Commands.Add(MakeUnique<FAutoConsoleCommandWithWorldAndArgs>(TEXT("Hts.Traffic.Load"),
 		TEXT("Loads a road_graph.json (default: scratch/uk_out/fin4/road_graph.json). Args: [path]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
@@ -71,6 +74,7 @@ void FHtsTrafficModule::StartupModule()
 			const int32 Level = FMath::Clamp(FCString::Atoi(*Args[0]), 0, 3);
 			Sys->SetQuality(static_cast<Hts::QualityLevel>(Level));
 		})));
+#endif
 }
 
 void FHtsTrafficModule::ShutdownModule()

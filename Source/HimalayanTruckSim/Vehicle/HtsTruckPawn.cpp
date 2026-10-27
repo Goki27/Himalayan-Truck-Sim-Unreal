@@ -141,7 +141,9 @@ void AHtsTruckPawn::BeginPlay()
 	BuildControlKeys();
 	CamTraceParams = FCollisionQueryParams(SCENE_QUERY_STAT(HtsCamGuard), false, this);
 
-	// the arguments file (hands-free test drive, vehicle choice)
+	FString VehicleId = DefaultVehicleId;
+#if !UE_BUILD_SHIPPING
+	// the arguments file (hands-free test drive, vehicle choice): a Shipping build never reads it (Docs/SECURITY_POLICY.md, guarded by Tests/VehicleCore/Test_ShipGate.cpp)
 	const FString ArgFile = FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json");
 	FString Text;
 	TSharedPtr<FJsonObject> Root;
@@ -149,13 +151,14 @@ void AHtsTruckPawn::BeginPlay()
 	{
 		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root)) Root.Reset();
 	}
-	FString VehicleId = DefaultVehicleId;
 	if (Root.IsValid()) Root->TryGetStringField(TEXT("vehicle"), VehicleId);
 	FString DrivelineArg;
 	if (Root.IsValid() && Root->TryGetStringField(TEXT("driveline"), DrivelineArg))
 		DrivelineMode = DrivelineArg.Equals(TEXT("legacy"), ESearchCase::IgnoreCase) ? 0 : (DrivelineArg.Equals(TEXT("slip"), ESearchCase::IgnoreCase) ? 1 : -1);
+#endif
 	BuildFromDef(FName(*VehicleId));
 
+#if !UE_BUILD_SHIPPING
 	{
 		if (Root.IsValid())
 		{
@@ -174,7 +177,6 @@ void AHtsTruckPawn::BeginPlay()
 			}
 			const TArray<TSharedPtr<FJsonValue>>* Shots = nullptr;
 			if (Root->TryGetArrayField(TEXT("shots"), Shots)) { for (const TSharedPtr<FJsonValue>& V : *Shots) ShotTimes.Add(static_cast<float>(V->AsNumber())); ShotTimes.Sort(); }
-#if !UE_BUILD_SHIPPING
 			const TArray<TSharedPtr<FJsonValue>>* KeyRows = nullptr;
 			if (Root->TryGetArrayField(TEXT("keys"), KeyRows))
 			{
@@ -222,7 +224,6 @@ void AHtsTruckPawn::BeginPlay()
 					PendingObstacles.Add(O);
 				}
 			}
-#endif
 			const TArray<TSharedPtr<FJsonValue>>* RoutePts = nullptr;
 			if (Root->TryGetArrayField(TEXT("route"), RoutePts) && RoutePts->Num() >= 2)
 			{
@@ -242,6 +243,7 @@ void AHtsTruckPawn::BeginPlay()
 			}
 		}
 	}
+#endif
 }
 
 void AHtsTruckPawn::BuildFromDef(FName VehicleId)

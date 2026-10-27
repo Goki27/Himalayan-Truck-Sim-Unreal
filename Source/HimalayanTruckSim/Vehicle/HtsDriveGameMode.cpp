@@ -33,6 +33,7 @@ bool AHtsDriveGameMode::ReadSpawn(FVector& OutCm, float& OutYaw, float& OutCargo
 	OutCm = FVector(51600.0, 419730.0, 0.0);
 	OutYaw = -176.f;
 	OutCargo = 0.f;
+#if !UE_BUILD_SHIPPING                    // the test spot of the arguments file: a Shipping build always starts at the default spot (Docs/SECURITY_POLICY.md)
 	FString Text;
 	if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json"))))
 	{
@@ -47,6 +48,7 @@ bool AHtsDriveGameMode::ReadSpawn(FVector& OutCm, float& OutYaw, float& OutCargo
 			return true;
 		}
 	}
+#endif
 	return false;
 }
 
