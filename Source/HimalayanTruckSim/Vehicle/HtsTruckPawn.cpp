@@ -282,9 +282,13 @@ void AHtsTruckPawn::ApplyGearboxMode(HtsVeh::Ignition::Mode M)
 void AHtsTruckPawn::SyncGearboxSetting()
 {
 	// the setting gameplay.gearbox_mode (default manual) decides the transmission mode of the player; a change on the settings page reaches the pawn here. Scripted drives keep the automatic box.
-	if (bGearboxScripted) return;
 	const UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this);
 	if (!Ui || !Ui->IsReady()) return;
+	// the cab camera: the field of view (60-110, default 89) and the look into turns (default on) of Settings > Gameplay
+	const HtsUi::Settings& Gs = Ui->GetSettings();
+	if (CockpitCam) CockpitCam->FieldOfView = static_cast<float>(HtsVeh::ClampFovDeg(Gs.Gameplay.CabFovDeg));
+	bLookIntoTurns = Gs.Gameplay.bLookIntoTurns;
+	if (bGearboxScripted) return;
 	const int32 Idx = static_cast<int32>(Ui->GetSettings().Gameplay.Gearbox);
 	if (Idx == GearSettingSeen) return;
 	GearSettingSeen = Idx;
