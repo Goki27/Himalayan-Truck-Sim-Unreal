@@ -244,8 +244,8 @@ void AHtsDriveHUD::DrawHUD()
 		P.Needle(Cx, Cy, R - 14.f * S, static_cast<float>(Cl::NeedleAngle(SpeedNeedleV, 0.0, SpeedScale.Max)), 4.5f * S, P.Tint(HtsUiStyle::Marigold()));
 		// the digital speed and its unit
 		const FHudText Num = P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(SpeedShown))));
-		P.Put(Num, Cream, Cx, Cy + 6.f * S, static_cast<float>(L.SpeedPx), 0.5f);
-		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, Cx, Cy + 6.f * S + static_cast<float>(L.SpeedPx) * 1.0f, static_cast<float>(L.LabelPx), 0.5f, false);
+		P.Put(Num, Cream, Cx, static_cast<float>(L.SpeedBox.Y), static_cast<float>(L.SpeedPx), 0.5f);
+		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, Cx, static_cast<float>(L.SpeedBox.Y + L.SpeedBox.H) + 2.f * S, static_cast<float>(L.LabelPx), 0.5f, false);
 		// the gear (D3 / M3 / N / R) with AUTO / MANUAL, and the transfer range
 		P.Box(static_cast<float>(L.GearBox.X), static_cast<float>(L.GearBox.Y), static_cast<float>(L.GearBox.W), static_cast<float>(L.GearBox.H), P.Tint(HtsUiStyle::Panel(), 0.9f));
 		P.Frame(static_cast<float>(L.GearBox.X), static_cast<float>(L.GearBox.Y), static_cast<float>(L.GearBox.W), static_cast<float>(L.GearBox.H), 1.5f * S, Accent);
@@ -296,8 +296,8 @@ void AHtsDriveHUD::DrawHUD()
 			}
 		}
 		P.Needle(Cx, Cy, R - 20.f * S, static_cast<float>(Cl::NeedleAngle(RpmNeedleV, 0.0, RpmScale.Max)), 3.5f * S, Cream);
-		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(bWaiting ? 0.0 : O.EngineRpm) / 10.f) * 10)), Cream, Cx, Cy + 22.f * S, static_cast<float>(L.LabelPx) * 1.3f, 0.5f);
-		P.Put(P.Text("hud.rpm", "", "RPM x100"), Muted, Cx, Cy + 42.f * S, static_cast<float>(L.LabelPx) * 0.8f, 0.5f, false);
+		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(bWaiting ? 0.0 : O.EngineRpm) / 10.f) * 10)), Cream, Cx, Cy + 8.f * S, static_cast<float>(L.LabelPx) * 1.3f, 0.5f);
+		P.Put(P.Text("hud.rpm", "", "RPM x100"), Muted, Cx, Cy + 29.f * S, static_cast<float>(L.LabelPx) * 0.8f, 0.5f, false);
 	}
 
 	// ---- the small gauges: air pressure, brake temperature, fuel (only what the vehicle and the game really know)

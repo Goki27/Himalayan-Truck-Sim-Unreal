@@ -229,7 +229,7 @@ namespace HtsVeh
 		{
 			double Scale = 1.0;              // design units (pixels at 1080p) to pixels
 			Circle Speedo, Tacho, Air, BrakeTemp, Fuel;
-			Rect LampStrip, Cargo, KeyHelp, GearBox, RangeBox;
+			Rect LampStrip, Cargo, KeyHelp, GearBox, RangeBox, SpeedBox;
 			double LabelPx = 15.0, SpeedPx = 64.0, GearPx = 34.0;     // text heights in pixels
 		};
 
@@ -258,11 +258,12 @@ namespace HtsVeh
 			L.LampStrip = Rect{ Left, AuxTop - 44.0 * S, 630.0 * S, 34.0 * S };
 			L.Cargo = Rect{ W - 324.0 * S, 24.0 * S, 300.0 * S, 64.0 * S };       // the ETA line of a job hangs under it
 			L.KeyHelp = Rect{ 0.0, H - 34.0 * S, W, 34.0 * S };
-			L.GearBox = Rect{ L.Speedo.Cx - 55.0 * S, L.Speedo.Cy + 38.0 * S, 110.0 * S, 46.0 * S };
-			L.RangeBox = Rect{ L.Speedo.Cx + 62.0 * S, L.Speedo.Cy + 38.0 * S, 44.0 * S, 46.0 * S };
+			L.SpeedBox = Rect{ L.Speedo.Cx - 58.0 * S, L.Speedo.Cy + 18.0 * S, 116.0 * S, 60.0 * S };       // the digital speed: in the free gap under the needle hub
+			L.GearBox = Rect{ L.Tacho.Cx - 36.0 * S, L.Tacho.Cy + 48.0 * S, 72.0 * S, 46.0 * S };         // the gear: in the tachometer, under its numbers
+			L.RangeBox = Rect{ L.Speedo.Cx + 62.0 * S, L.Speedo.Cy + 40.0 * S, 36.0 * S, 40.0 * S };
 			L.LabelPx = std::fmax(11.0, 15.0 * S);
-			L.SpeedPx = 64.0 * S;
-			L.GearPx = 34.0 * S;
+			L.SpeedPx = 56.0 * S;
+			L.GearPx = 26.0 * S;
 			return L;
 		}
 	}

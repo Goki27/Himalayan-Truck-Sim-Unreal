@@ -216,7 +216,9 @@ namespace HtsVeh
 		constexpr double MaxLiftM = 8.0;                 // a bridge deck or a tree top hit by the trace never throws the camera further than this
 		constexpr double SweepRadiusM = 0.25;            // the sphere of the wall sweep
 		constexpr double SweepMarginM = 0.3;             // the camera stops this far before a wall
-		constexpr double MinArmLenM = 2.5;               // the arm is never pulled in closer than this (it would sit in the truck)
+		constexpr double MinArmLenM = 3.0;               // the arm is never pulled in closer than this (it would sit in the truck)
+		constexpr double OwnBodyM = 1.0;                 // a sweep hit closer than this to the pivot is a part of the vehicle or its load, not a wall of the world
+		constexpr double WallNormalMaxZ = 0.6;           // a surface whose normal points up more than this is ground (the floor lifts over it); only steeper surfaces and overhangs are walls
 		constexpr double FallOmega = 5.0;                // 1 / s: a lift that is no longer needed goes critically damped, 99 % in about 1.5 s, 0.08 of it left after 1 s
 	}
 
@@ -238,10 +240,23 @@ namespace HtsVeh
 	 *  A hit that is not a usable distance (not finite, zero or negative = the sweep started inside geometry) pulls nothing. */
 	inline double PullInNeeded(bool bHit, double HitDistM, double FullLenM, double MarginM = CamGuard::SweepMarginM, double MinLenM = CamGuard::MinArmLenM)
 	{
-		if (!bHit || !std::isfinite(HitDistM) || !std::isfinite(FullLenM) || !(HitDistM > 0.0) || !(FullLenM > MinLenM)) return 0.0;
+		if (!bHit || !std::isfinite(HitDistM) || !std::isfinite(FullLenM) || !(HitDistM >= CamGuard::OwnBodyM) || !(FullLenM > MinLenM)) return 0.0;
 		const double Allowed = std::fmax(HitDistM - MarginM, MinLenM);
 		const double Need = FullLenM - Allowed;
 		return Need > 0.0 ? Need : 0.0;
+	}
+
+	/** Is a sweep hit with this surface normal (z component) a wall? Ground (a normal pointing up) is not: on a descent the road behind the truck rises into the line from the pivot to the camera, and the
+	 *  floor lifts the camera over it instead of the sweep pulling the camera onto the truck. A normal that is not a number is not a wall. */
+	inline bool IsWallNormal(double NormalZ) { return std::isfinite(NormalZ) && NormalZ < CamGuard::WallNormalMaxZ; }
+
+	/** The length of the sweep: the arm length (plus half a metre), never the distance a lagging camera happens to hang from the pivot (after a teleport it can be tens of metres). */
+	inline double SweepLength(double ArmLenM, double CameraDistM)
+	{
+		if (!std::isfinite(CameraDistM) || !(CameraDistM > 0.0)) return 0.0;
+		if (!std::isfinite(ArmLenM) || !(ArmLenM > 0.0)) return CameraDistM;
+		const double Cap = ArmLenM + 0.5;
+		return CameraDistM < Cap ? CameraDistM : Cap;
 	}
 
 	/** The camera pulled PullInM along the line to its pivot (never closer than 0.4 m to it). */

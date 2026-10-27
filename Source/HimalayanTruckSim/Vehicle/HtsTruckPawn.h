@@ -240,7 +240,8 @@ private:
 	HtsVeh::CameraFloorState CamFloorHold;
 	FCollisionQueryParams CamTraceParams;
 	TWeakObjectPtr<AHtsTruckPawn> CamIgnoredTrailer;             // the trailer is ignored by the camera traces like the truck
-	float CamPullShownM = 0.f, CamLiftShownM = 0.f, CamLiftMaxM = 0.f, CamPullMaxM = 0.f, CamLiftLogged = 0.f;
+	float CamPullShownM = 0.f, CamLiftShownM = 0.f, CamLiftMaxM = 0.f, CamPullMaxM = 0.f, CamLiftLogged = 0.f, CamPullLogged = 0.f;
+	FName CamWallActor, CamWallComp;                            // what the wall sweep last pulled the camera in for (the CAMGROUND log line)
 #if !UE_BUILD_SHIPPING
 	void LogCamGround(const TCHAR* Tag);                        // "CAMGROUND clamp max X m" into the test log
 #endif

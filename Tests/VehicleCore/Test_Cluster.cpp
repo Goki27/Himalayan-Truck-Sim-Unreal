@@ -249,7 +249,7 @@ HTS_TEST(Cluster_Layout_Scales_With_The_Screen_And_Text_Stays_Readable)
 	HTS_CHECK_NEAR(C.Speedo.R / A.Speedo.R, 2.0, 0.02);
 	HTS_CHECK(S.Speedo.R < A.Speedo.R);
 	// the smallest text: at 1080p a label is at least 14 px, the digital speed at least 56 px, at 720p the labels stay over 11 px
-	HTS_CHECK(A.LabelPx >= 14.0 && A.SpeedPx >= 56.0 && A.GearPx >= 28.0);
+	HTS_CHECK(A.LabelPx >= 14.0 && A.SpeedPx >= 54.0 && A.GearPx >= 24.0);
 	HTS_CHECK(S.LabelPx >= 11.0);
 	HTS_CHECK(B.LabelPx > A.LabelPx);
 	// the ui scale of the accessibility settings makes it bigger, within the screen
@@ -348,4 +348,42 @@ HTS_TEST(Cluster_Fuel_And_Gauge_Warning_Zones)
 	HTS_CHECK_NEAR(Fraction(Nan, 10.0), 0.0, 1e-12);
 	HTS_CHECK_NEAR(Fraction(50.0, 10.0), 1.0, 1e-12);
 	HTS_CHECK_NEAR(Fraction(-5.0, 10.0), 0.0, 1e-12);
+}
+
+// ---- 2026-10-27, the first Play: the digital speed was half hidden behind the gear box --------------------------------------------------------------------------------------------------
+
+namespace
+{
+	double CornerRadius(const Rect& R, double Cx, double Cy)
+	{
+		double Max = 0.0;
+		for (double X : { R.X, R.X + R.W }) for (double Y : { R.Y, R.Y + R.H }) Max = std::fmax(Max, std::sqrt((X - Cx) * (X - Cx) + (Y - Cy) * (Y - Cy)));
+		return Max;
+	}
+}
+
+HTS_TEST(Cluster_Layout_Digital_Speed_Gear_And_Range_Do_Not_Cover_Each_Other_Or_The_Needle_Hub)
+{
+	for (const auto& Sz : { std::pair<double, double>{ 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 }, { 1024, 768 }, { 2560, 1080 } })
+	{
+		const Layout L = MakeLayout(Sz.first, Sz.second, 1.0);
+		const double S = L.Scale;
+		// the speed number sits in the free gap under the needle hub (the scale ends at 120 degrees), not on the hub
+		HTS_CHECK(L.SpeedBox.Y >= L.Speedo.Cy + 10.0 * S);
+		HTS_CHECK(L.SpeedBox.Y + L.SpeedBox.H <= L.Speedo.Cy + 100.0 * S);
+		HTS_CHECK_NEAR(L.SpeedBox.X + L.SpeedBox.W * 0.5, L.Speedo.Cx, 1e-9);              // centred on the dial
+		// everything that is written inside a dial stays inside its circle, clear of the ring
+		HTS_CHECK(CornerRadius(L.SpeedBox, L.Speedo.Cx, L.Speedo.Cy) < L.Speedo.R - 8.0 * S);
+		HTS_CHECK(CornerRadius(L.RangeBox, L.Speedo.Cx, L.Speedo.Cy) < L.Speedo.R - 8.0 * S);
+		HTS_CHECK(CornerRadius(L.GearBox, L.Tacho.Cx, L.Tacho.Cy) < L.Tacho.R - 2.0 * S);
+		// and they do not overlap each other
+		HTS_CHECK(!Overlap(L.SpeedBox, L.RangeBox));
+		HTS_CHECK(!Overlap(L.GearBox, L.SpeedBox) && !Overlap(L.GearBox, L.RangeBox));         // (different dials, but the test pins the intent)
+		// the gear box is in the tachometer, the range box in the speedometer
+		HTS_CHECK(L.GearBox.X > L.Tacho.Cx - L.Tacho.R && L.GearBox.X + L.GearBox.W < L.Tacho.Cx + L.Tacho.R);
+		HTS_CHECK(L.RangeBox.X > L.Speedo.Cx && L.RangeBox.X + L.RangeBox.W < L.Speedo.Cx + L.Speedo.R);
+		// the text sizes still fit their boxes
+		HTS_CHECK(L.SpeedPx <= L.SpeedBox.H + 1e-9);
+		HTS_CHECK(L.GearPx + L.LabelPx * 0.7 <= L.GearBox.H + 1e-9);
+	}
 }

@@ -561,34 +561,16 @@ void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
 	if (Trailer.Get() != CamIgnoredTrailer.Get())
 	{
 		CamTraceParams.ClearIgnoredActors();
-		CamTraceParams.AddIgnoredActor(this);
+		CamTraceParams.AddIgnoredActor(this);                    // every component of the truck (body, cargo boxes, welded collision shapes, wheels) belongs to this one actor
 		if (Trailer) CamTraceParams.AddIgnoredActor(Trailer);
 		CamIgnoredTrailer = Trailer;
 	}
-	// 1. the wall sweep: a sphere from the pivot of the view (the arm's pivot in the chase and orbit views, the middle of the truck in the roadside and cinematic views) to the camera. A cut slope, a parapet or a
-	//    tunnel wall pulls the camera in along that line; the cockpit and the bumper camera sit in or at the body and are exempt.
 	const bool bArm = ViewIndex == 2 || ViewIndex == 3 || ViewIndex == 6;
 	const FVector Pivot = bArm ? Arm->GetComponentLocation() : GetActorLocation() + FVector(0.0, 0.0, 160.0);
 	if (bNewFrame)
 	{
-		double RawPullM = 0.0;
-		if (HtsVeh::ViewSweeps(ViewIndex))
-		{
-			FHitResult Hit;
-			const bool bHit = World->SweepSingleByChannel(Hit, Pivot, Loc, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(static_cast<float>(CG::SweepRadiusM * 100.0)), CamTraceParams);
-			RawPullM = HtsVeh::PullInNeeded(bHit && !Hit.bStartPenetrating, Hit.Distance * 0.01, FVector::Dist(Pivot, Loc) * 0.01);
-		}
-		CamPullShownM = static_cast<float>(CamPullHold.Update(RawPullM, Dt));
-	}
-	if (CamPullShownM > 0.001f)
-	{
-		const HtsVeh::Vec3 P = HtsVeh::PullPosition(HtsVeh::Vec3{ Pivot.X * 0.01, Pivot.Y * 0.01, Pivot.Z * 0.01 }, HtsVeh::Vec3{ Loc.X * 0.01, Loc.Y * 0.01, Loc.Z * 0.01 }, CamPullShownM);
-		Loc = FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0);
-	}
-	// 2. the ground under the final camera: a line from just above the camera down (the true ground, also under a bridge); when that finds nothing or something far below (the camera is inside the
-	//    ground) a second line from 6 m above the camera, accepted only when it is no higher than a 35 % climb over the truck.
-	if (bNewFrame)
-	{
+		// 1. the floor, FIRST: the ground under the nominal camera (a line from just above the camera down: the true ground, also under a bridge; when that finds nothing or something far below, the camera
+		//    is inside the ground: a second line from 6 m above it, accepted only when it is no higher than a 35 % climb over the truck). The camera is lifted to ground + clearance.
 		bool bKnown = false;
 		double GroundZm = 0.0;
 		FHitResult H;
@@ -604,18 +586,49 @@ void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
 		}
 		CamLiftShownM = static_cast<float>(CamFloorHold.Lifted(Loc.Z * 0.01, GroundZm, bKnown, ViewIndex, Dt));
 		CamLiftMaxM = FMath::Max(CamLiftMaxM, CamLiftShownM);
+
+		// 2. the wall sweep to the LIFTED camera (the road behind a descending truck is above the line to the unlifted camera: that was a "wall"): a sphere from the pivot. Only a steep surface or an overhang
+		//    is a wall (IsWallNormal), a hit within a metre of the pivot is the vehicle's own body (PullInNeeded), the sweep is as long as the arm even when the camera lags far behind. The cockpit and the
+		//    bumper camera sit in or at the body and are exempt.
+		double RawPullM = 0.0;
+		if (HtsVeh::ViewSweeps(ViewIndex))
+		{
+			const FVector Lifted = Loc + FVector(0.0, 0.0, CamLiftShownM * 100.0);
+			const FVector Dir = (Lifted - Pivot);
+			const double DistM = Dir.Size() * 0.01;
+			if (DistM > 0.01)
+			{
+				const double SweepM = HtsVeh::SweepLength(bArm ? Arm->TargetArmLength * 0.01 : 0.0, DistM);
+				FHitResult Hit;
+				const bool bHit = World->SweepSingleByChannel(Hit, Pivot, Pivot + Dir.GetSafeNormal() * (SweepM * 100.0), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(static_cast<float>(CG::SweepRadiusM * 100.0)), CamTraceParams);
+				if (bHit && !Hit.bStartPenetrating && HtsVeh::IsWallNormal(Hit.ImpactNormal.Z))
+				{
+					RawPullM = HtsVeh::PullInNeeded(true, Hit.Distance * 0.01, DistM);
+#if !UE_BUILD_SHIPPING
+					if (RawPullM > 0.5) { CamWallActor = Hit.GetActor() ? Hit.GetActor()->GetFName() : NAME_None; CamWallComp = Hit.GetComponent() ? Hit.GetComponent()->GetFName() : NAME_None; }
+#endif
+				}
+			}
+		}
+		CamPullShownM = static_cast<float>(CamPullHold.Update(RawPullM, Dt));
 		CamPullMaxM = FMath::Max(CamPullMaxM, CamPullShownM);
 #if !UE_BUILD_SHIPPING
 		if (CamLiftMaxM > CamLiftLogged + 0.25f) { CamLiftLogged = CamLiftMaxM; LogCamGround(TEXT("CAMGROUND")); }
+		if (CamPullShownM > CamPullLogged + 1.0f) { CamPullLogged = CamPullShownM; LogCamGround(TEXT("CAMGROUND pull")); }
 #endif
 	}
 	Loc.Z += CamLiftShownM * 100.f;
+	if (CamPullShownM > 0.001f)
+	{
+		const HtsVeh::Vec3 P = HtsVeh::PullPosition(HtsVeh::Vec3{ Pivot.X * 0.01, Pivot.Y * 0.01, Pivot.Z * 0.01 }, HtsVeh::Vec3{ Loc.X * 0.01, Loc.Y * 0.01, Loc.Z * 0.01 }, CamPullShownM);
+		Loc = FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0);
+	}
 }
 
 #if !UE_BUILD_SHIPPING
 void AHtsTruckPawn::LogCamGround(const TCHAR* Tag)
 {
-	const FString Line = FString::Printf(TEXT("%s clamp max %.2f m (now %.2f m) pull-in max %.2f m (now %.2f m) view %d"), Tag, CamLiftMaxM, CamLiftShownM, CamPullMaxM, CamPullShownM, ViewIndex);
+	const FString Line = FString::Printf(TEXT("%s clamp max %.2f m (now %.2f m) pull-in max %.2f m (now %.2f m) view %d wall %s / %s"), Tag, CamLiftMaxM, CamLiftShownM, CamPullMaxM, CamPullShownM, ViewIndex, *CamWallActor.ToString(), *CamWallComp.ToString());
 	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %s"), *Line);
 	if (!LogFile.IsEmpty()) FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }

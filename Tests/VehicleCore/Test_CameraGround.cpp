@@ -106,10 +106,10 @@ HTS_TEST(CamGround_Wall_Pulls_The_Camera_In_And_Keeps_A_Margin)
 	HTS_CHECK_NEAR(PullInNeeded(true, 16.0, 16.0), CamGuard::SweepMarginM, 1e-9);        // a wall AT the camera: it backs off by the margin
 	HTS_CHECK(PullInNeeded(true, 16.0, 16.0) >= 0.0);
 	HTS_CHECK_NEAR(PullInNeeded(true, 30.0, 16.0), 0.0, 1e-12);                      // a hit beyond the camera
-	// a wall right behind the truck: the camera never comes closer than the minimum length (it would sit inside the truck)
-	const double P = PullInNeeded(true, 0.5, 16.0);
+	// a wall close behind the truck (1.5 m from the pivot): the camera never comes closer than the minimum length (it would sit in the truck)
+	const double P = PullInNeeded(true, 1.5, 16.0);
 	HTS_CHECK_NEAR(16.0 - P, CamGuard::MinArmLenM, 1e-9);
-	HTS_CHECK(CamGuard::MinArmLenM >= 2.0);
+	HTS_CHECK(CamGuard::MinArmLenM >= 3.0);                                           // 3 m in the chase views (2026-10-27: the camera was pulled onto the truck body)
 }
 
 HTS_TEST(CamGround_Wall_Bad_Numbers_Never_Pull_Or_Flip_The_Camera)
@@ -276,4 +276,71 @@ HTS_TEST(CamGround_Follower_Maximum_Is_Configurable_For_The_Pull_In)
 	HTS_CHECK_NEAR(Bad.Update(50.0, 0.016), CamGuard::MaxLiftM, 1e-12);
 	HoldFollower Neg(-4.0);
 	HTS_CHECK_NEAR(Neg.Update(50.0, 0.016), CamGuard::MaxLiftM, 1e-12);
+}
+
+// ---- 2026-10-27, the first Play of the guard: the camera was pulled onto the truck's own cargo side --------------------------------------------------------------------------------------------
+
+HTS_TEST(CamGround_A_Hit_Near_The_Pivot_Is_The_Vehicles_Own_Body_And_Moves_Nothing)
+{
+	// the sweep starts inside the truck: anything it meets within a metre of the pivot is a part of the vehicle or its load, never a wall of the world
+	HTS_CHECK_NEAR(PullInNeeded(true, 0.2, 16.0), 0.0, 1e-12);
+	HTS_CHECK_NEAR(PullInNeeded(true, 0.99, 16.0), 0.0, 1e-12);
+	HTS_CHECK(PullInNeeded(true, 1.0, 16.0) > 0.0);
+	HTS_CHECK_NEAR(CamGuard::OwnBodyM, 1.0, 1e-12);
+	// the same for every arm length of the views
+	for (double Len : { 12.0, 14.5, 16.0, 24.0 }) HTS_CHECK_NEAR(PullInNeeded(true, 0.2, Len), 0.0, 1e-12);
+}
+
+HTS_TEST(CamGround_The_Pull_In_Never_Exceeds_The_Arm_And_Leaves_The_Minimum)
+{
+	for (double Len : { 3.5, 8.0, 16.0, 24.0, 60.0 })
+		for (double Hit : { 1.0, 1.5, 3.0, 8.0, 15.0, 23.0, 50.0 })
+		{
+			const double P = PullInNeeded(true, Hit, Len);
+			HTS_CHECK(P >= 0.0 && P <= Len - CamGuard::MinArmLenM + 1e-9);       // never past the minimum arm
+		}
+	// a lagging camera (after a teleport it hangs far behind the truck) is capped at the arm: the sweep length is the arm, not the distance the camera lags
+	HTS_CHECK_NEAR(SweepLength(16.0, 45.0), 16.5, 1e-9);
+	HTS_CHECK_NEAR(SweepLength(16.0, 10.0), 10.0, 1e-9);
+	HTS_CHECK_NEAR(SweepLength(Nan, 10.0), 10.0, 1e-9);
+	HTS_CHECK_NEAR(SweepLength(16.0, Nan), 0.0, 1e-12);
+	HTS_CHECK_NEAR(SweepLength(16.0, -4.0), 0.0, 1e-12);
+}
+
+HTS_TEST(CamGround_Only_A_Steep_Surface_Is_A_Wall_The_Road_Behind_Is_The_Floors_Business)
+{
+	// on a descent the road behind the truck rises into the line from the pivot to the camera: the sweep hit the ROAD and pulled the camera in. A hit whose surface faces up is ground: the floor
+	// lifts the camera over it, the sweep leaves it alone
+	HTS_CHECK(!IsWallNormal(1.0));                                  // flat road
+	HTS_CHECK(!IsWallNormal(0.9636));                               // a 27 % grade (normal z = 1 / sqrt(1 + 0.27^2))
+	HTS_CHECK(!IsWallNormal(0.8));                                  // a steep road, a 37 degree bank
+	HTS_CHECK(!IsWallNormal(-1.0 * 0.0 + 0.61));
+	HTS_CHECK(IsWallNormal(0.0));                                   // a wall
+	HTS_CHECK(IsWallNormal(0.3));                                   // a cut slope of 70 degrees
+	HTS_CHECK(IsWallNormal(-0.5));                                  // an overhang, a tunnel roof, the underside of a bridge
+	HTS_CHECK(IsWallNormal(-1.0));
+	HTS_CHECK(!IsWallNormal(Nan));                                  // no usable normal: not a wall, nothing moves
+	HTS_CHECK(!IsWallNormal(Inf));
+	HTS_CHECK(CamGuard::WallNormalMaxZ > 0.4 && CamGuard::WallNormalMaxZ < 0.7);
+}
+
+HTS_TEST(CamGround_Order_Ground_First_Then_The_Sweep_To_The_Lifted_Camera)
+{
+	// the line from the pivot to the camera ABOVE the road clears a constant 27 % grade all the way; the line to the unlifted camera dips into it
+	const Vec3 Pivot{ 0, 0, 1.3 };
+	const Vec3 Cam3 = ChaseCameraPosition(Chase::DistanceM, Chase::PivotHeightM, Chase::PitchDeg);
+	auto Clearance = [&](double LiftM)
+	{
+		double Min = 1e9;
+		for (int I = 0; I <= 100; ++I)
+		{
+			const double T = I / 100.0;
+			const double X = Pivot.X + (Cam3.X - Pivot.X) * T, Z = Pivot.Z + (Cam3.Z + LiftM - Pivot.Z) * T;
+			Min = std::fmin(Min, Z - (-0.27 * X));              // the road behind the truck on a descent: higher with every metre
+		}
+		return Min;
+	};
+	const double Lift = FloorLift(Cam3.Z, -0.27 * Cam3.X, true, CamGuard::ClearChaseM);
+	HTS_CHECK(Clearance(0.0) < 0.25);                              // the old order: the sweep ran into the road (sphere radius 0.25 m)
+	HTS_CHECK(Clearance(Lift) > CamGuard::SweepRadiusM);            // the new order: clear
 }
