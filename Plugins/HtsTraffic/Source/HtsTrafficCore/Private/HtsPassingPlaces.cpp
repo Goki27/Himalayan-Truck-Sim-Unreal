@@ -51,6 +51,8 @@ namespace Hts
 			CliffRight[K] = InRoad.DropRightAtIndex(I) ? 1 : 0;
 			if (CliffLeft[K]) ExtraL = Min(ExtraL, Config.CliffVerge);
 			if (CliffRight[K]) ExtraR = Min(ExtraR, Config.CliffVerge);
+			ExtraL = Min(ExtraL, Max(0.0, Config.VergeUsableMax));
+			ExtraR = Min(ExtraR, Max(0.0, Config.VergeUsableMax));
 			LimitLeft[K] = RoadLeft[K] + ExtraL;
 			LimitRight[K] = RoadRight[K] + ExtraR;
 		}

@@ -4,6 +4,7 @@
 
 #include "DriveSim.h"
 #include "HtsTest.h"
+#include "RoadBuilders.h"
 #include "WorldRig.h"
 
 #include <functional>
@@ -1071,4 +1072,97 @@ HTS_TEST(Hill_ManyCarsAtOneBridgeDrainWithoutContact)
 	HTS_CHECK_MSG(!bReversed, "nobody had to back out");
 	for (Driver* D : Ups) HTS_CHECK_MSG(D->S > 1000.0, "an up car got through: s " + Show(D->S));
 	for (Driver* D : Downs) HTS_CHECK_MSG(D->S < 200.0, "a down car got through: s " + Show(D->S));
+}
+
+// ---- the verge is ground, not road (D75, 2026-10-27) ---------------------------------------------------------------------------------------
+// The Haldwani start on SH 41 (road 1280, half width 3.3 m): the road graph gives its verges as usable ground (the world build's vl/vr: up to 6 m
+// of ground within an 18 % cross slope and 0.8 m of the carved level), and the meeting director sent a yielding lorry 2.4 m beyond the pavement
+// onto it, where the drawn world has bushes 0.45 m below the road: the producer saw a box truck standing tilted 20 degrees in the verge, and
+// bikes and a tempo on the grass. The AI keeps every wheel on the carriageway (lane, shoulder, lay-by) unless the game says how much verge it may use.
+
+HTS_TEST(Hill_TheVergeCountsAsAPassingPlaceOnlyUpToTheCap)
+{
+	const auto Verge = [](double) { VergeAt V; V.L = 3.0; V.R = 3.0; return V; };
+	const auto Open = MakeRoad(400.0, 3.3, 0.0, nullptr, Verge);
+	HTS_CHECK_MSG(std::fabs(Open->Places.Limit(200.0, 1) - 6.62) < 1e-9, "without a cap the whole verge counts (today's rule): limit " + Show(Open->Places.Limit(200.0, 1)));
+	PassingPlacesConfig Cfg;
+	Cfg.VergeUsableMax = 0.0;
+	const auto Capped = MakeRoad(400.0, 3.3, 0.0, nullptr, Verge, Cfg);
+	HTS_CHECK_MSG(std::fabs(Capped->Places.Limit(200.0, 1) - Capped->Places.RoadLimit(200.0, 1)) < 1e-9, "capped at 0 the limit is the road's own edge: " + Show(Capped->Places.Limit(200.0, 1)));
+	HTS_CHECK_MSG(std::fabs(Capped->Places.Limit(200.0, -1) - 3.62) < 1e-9, "both sides: " + Show(Capped->Places.Limit(200.0, -1)));
+	// a lorry pushed "all the way out" still stops with its outer side at the shoulder's edge
+	const double D = Capped->Places.EdgeD(200.0, 1, 1.25, 99.0);
+	HTS_CHECK_MSG(std::fabs(D) + 1.25 <= 3.62 + 1e-9, "edge line with the cap: d " + Show(D));
+	Cfg.VergeUsableMax = 0.5;
+	const auto Half = MakeRoad(400.0, 3.3, 0.0, nullptr, Verge, Cfg);
+	HTS_CHECK_MSG(std::fabs(Half->Places.Limit(200.0, 1) - 4.12) < 1e-9, "a cap of 0.5 m lets half a metre of verge count: " + Show(Half->Places.Limit(200.0, 1)));
+	// a lay-by is road, never capped (the builder's verge value counts the lay-by: 4 m of ground = a 3 m lay-by and 1 m of verge beyond it)
+	const auto Bay = MakeRoad(400.0, 3.3, 0.0, Bays({ { 100.0, 300.0, 3.0 } }), [](double) { VergeAt V; V.L = 4.0; return V; }, Cfg);
+	HTS_CHECK_MSG(std::fabs(Bay->Places.Limit(200.0, 1) - (3.62 + 3.0 + 0.5)) < 1e-9, "the lay-by counts in full, the verge beyond it up to the cap: " + Show(Bay->Places.Limit(200.0, 1)));
+}
+
+namespace
+{
+	/** The Haldwani start replayed on a straight road of SH 41's cross-section (half width 3.3, 3 m of usable verge each side): the player's
+	 *  truck stands at s 150 on the lorry's side of the road (d -1.54, facing the lorry, as the density run of 2026-10-27 had it); a lorry born at
+	 *  s 64 drives at it at 8 m/s. Returns how far beyond the shoulder's edge (half width + 0.32) the lorry's outer side ever went, and the contacts. */
+	struct VergeRun
+	{
+		double BeyondShoulder = -99.0;
+		int Contacts = 0;
+		bool bLorryStood = false;
+	};
+	VergeRun LorryMeetsTheStandingPlayer(double VergeUsableMax)
+	{
+		RoadGraph G;
+		G.Version = 1;
+		G.Region = "sh41";
+		G.Run = "t";
+		G.DriveSide = "left";
+		GraphRoad Rd = StraightRoad(Vec2(0.0, 0.0), 0.0, 300.0, 3.0);
+		SetDefaults(Rd, 1, "SH 41", 1, 50.0);
+		SetCrossSection(Rd, 3.3, 3.0, 3.0);
+		G.Roads = { Rd };
+		AddComponentOfAllRoads(G, true);
+		WorldParams P;
+		P.bAllVisible = true;
+		NetworkOptions NO;
+		NO.Places.VergeUsableMax = VergeUsableMax;
+		WorldRig R(G, P, NO);
+		Body Truck;
+		Truck.Road = 0;
+		Truck.S = 150.0;
+		Truck.D = -1.54;
+		Truck.Dir = -1;
+		Truck.HalfLen = 4.8;
+		Truck.HalfWidth = 1.6;
+		Truck.bIsPlayer = true;
+		Truck.AgentId = -1;
+		R.W.SetPlayer(Truck);
+		const int Id = R.W.Spawn(0, +1, 64.0, R.Type("Lorry"), R.Pers("Normal"), 8.0);
+		HTS_REQUIRE(Id > 0);
+		VergeRun Out;
+		const double Edge = 3.3 + 0.32;
+		for (int Step = 0; Step < 600; ++Step)
+		{
+			R.W.SetPlayer(Truck);
+			R.W.Step(0.05);
+			const WorldVehicle* V = R.W.Find(Id);
+			if (V == nullptr) break;
+			Out.BeyondShoulder = Max(Out.BeyondShoulder, std::fabs(V->Brain.D) + V->Brain.HalfWidth() - Edge);
+			Out.bLorryStood |= Step > 20 && std::fabs(V->Brain.V) < 0.3;
+		}
+		Out.Contacts = R.W.Stats().Contacts;
+		return Out;
+	}
+}
+
+HTS_TEST(Hill_ALorryYieldingToTheStandingPlayerKeepsItsWheelsOnTheRoad)
+{
+	const VergeRun Open = LorryMeetsTheStandingPlayer(Unlimited);
+	HTS_CHECK_MSG(Open.BeyondShoulder > 1.0, "the Play's defect, kept as the rule's own record: with the verge usable the lorry went " + Show(Open.BeyondShoulder) + " m beyond the shoulder");
+	const VergeRun Capped = LorryMeetsTheStandingPlayer(0.0);
+	HTS_CHECK_MSG(Capped.BeyondShoulder <= 0.05, "with the verge off limits its outer side stays on the carriageway: " + Show(Capped.BeyondShoulder) + " m beyond the shoulder");
+	HTS_CHECK_MSG(Capped.Contacts == 0, "and it never touches the truck: contacts " + std::to_string(Capped.Contacts));
+	HTS_CHECK_MSG(Capped.bLorryStood, "it stood for the truck in its lane (a wall is a wall)");
 }

@@ -73,7 +73,10 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 
 	TUniquePtr<Network> NewNet = MakeUnique<Network>();
 	FaultList NetFaults;
-	NewNet->Build(*NewGraph, NetworkOptions(), NetFaults);
+	NetworkOptions NetOptions;
+	// D75: the graph's usable verges are bushes 0.45 m below the drawn road; the AI yields and passes on the carriageway only (lane, shoulder, lay-by)
+	NetOptions.Places.VergeUsableMax = 0.0;
+	NewNet->Build(*NewGraph, NetOptions, NetFaults);
 	if (NetFaults.ErrorCount > 0)
 	{
 		const std::string First = NetFaults.Items.empty() ? std::string("?") : NetFaults.Items[0].Message;
@@ -154,21 +157,25 @@ void UHtsTrafficSubsystem::LogCost(float Dt)
 {
 	// the producer's budget for the traffic on the game thread is 2.0 ms a frame at the hero road (D74, was 1.2 before the motion layer took the
 	// step off the game thread): one readable line every 10 s, the average and the worst frame of the window; "tier-A" is the count within
-	// TierAActorRadius of the player, the traffic he can see
+	// TierAActorRadius of the player, the traffic he can see. The budget is judged on the traffic's OWN time (the phases); the wait for the
+	// worker is the step arriving late (a cold run with the shaders compiling: 5-6 ms steps, 1.8 ms of waiting), not work of this thread (D75)
 	CostSumMs += LastFrameMs_;
-	for (int32 P = 0; P < 5; ++P) PhaseSumMs[P] += PhaseMs[P];
+	WaitSumMs += WaitMs_;
+	for (int32 P = 0; P < 6; ++P) PhaseSumMs[P] += PhaseMs[P];
 	CostMaxMs = FMath::Max(CostMaxMs, LastFrameMs_);
 	++CostFrames;
 	CostLogTimer += Dt;
 	if (CostLogTimer < 10.0f) return;
-	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average, %.3f ms worst over %d frames (budget 2.0 ms; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | player %s"),
-		CostSumMs / FMath::Max(1, CostFrames), CostMaxMs, CostFrames, LastStepMs_, VehicleCount(), TierAActorCount(), SolidNow, Wrecks.Num(),
-		bHasPlayerBody ? *FString::Printf(TEXT("on road %d s %.1f d %.2f dir %d v %.1f (%.1f x %.1f m)"), PlayerBody.Road, PlayerBody.S, PlayerBody.D, PlayerBody.Dir, PlayerBody.VAlong, PlayerBody.HalfLen * 2.0, PlayerBody.HalfWidth * 2.0) : TEXT("not on a road"));
 	const double N = FMath::Max(1, CostFrames);
-	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost by phase (average ms): planner + core step %.3f, tier-A actors %.3f, bodies %.3f, horns and lamps %.3f, mid/far instances %.3f"),
-		PhaseSumMs[0] / N, PhaseSumMs[1] / N, PhaseSumMs[2] / N, PhaseSumMs[3] / N, PhaseSumMs[4] / N);
+	double OwnMs = 0.0;
+	for (double S : PhaseSumMs) OwnMs += S / N;
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average = traffic's own %.3f + waiting for the worker %.3f (budget 2.0 ms on its own; %.3f ms worst over %d frames; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | player %s"),
+		CostSumMs / N, OwnMs, WaitSumMs / N, CostMaxMs, CostFrames, LastStepMs_, VehicleCount(), TierAActorCount(), SolidNow, Wrecks.Num(),
+		bHasPlayerBody ? *FString::Printf(TEXT("on road %d s %.1f d %.2f dir %d v %.1f (%.1f x %.1f m)"), PlayerBody.Road, PlayerBody.S, PlayerBody.D, PlayerBody.Dir, PlayerBody.VAlong, PlayerBody.HalfLen * 2.0, PlayerBody.HalfWidth * 2.0) : TEXT("not on a road"));
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost by phase (average ms): planner + core step %.3f, tier-A actors %.3f, bodies %.3f, horns and lamps %.3f, mid/far instances %.3f, join (events, samples, far instances) %.3f"),
+		PhaseSumMs[0] / N, PhaseSumMs[1] / N, PhaseSumMs[2] / N, PhaseSumMs[3] / N, PhaseSumMs[4] / N, PhaseSumMs[5] / N);
 	for (double& S : PhaseSumMs) S = 0.0;
-	CostSumMs = CostMaxMs = 0.0;
+	CostSumMs = CostMaxMs = WaitSumMs = 0.0;
 	CostFrames = 0;
 	CostLogTimer = 0.0f;
 }
@@ -378,7 +385,11 @@ void UHtsTrafficSubsystem::FrameSimulation(double Dt, bool bAsync)
 
 void UHtsTrafficSubsystem::JoinStep()
 {
+	const double W0 = FPlatformTime::Seconds();
 	WaitStep();
+	const double W1 = FPlatformTime::Seconds();
+	WaitMs_ = (W1 - W0) * 1000.0;
+	PhaseMs[5] = 0.0;
 	if (!bStepInFlight) return;
 	bStepInFlight = false;
 	StepTask = UE::Tasks::FTask();
@@ -386,6 +397,7 @@ void UHtsTrafficSubsystem::JoinStep()
 	TaskEvents.clear();
 	if (TaskSteps > 0) LastStepMs_ = TaskMs / TaskSteps;
 	if (World.IsValid()) PostStep();
+	PhaseMs[5] = (FPlatformTime::Seconds() - W1) * 1000.0;
 }
 
 void UHtsTrafficSubsystem::PreStep(double Dt)

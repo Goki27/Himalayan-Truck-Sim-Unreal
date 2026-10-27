@@ -23,9 +23,8 @@ namespace HtsTestUtil
 		FaultList Faults;
 		TrafficWorld W;
 
-		explicit WorldRig(RoadGraph Graph, const WorldParams& Params = WorldParams()) : G(std::move(Graph))
+		explicit WorldRig(RoadGraph Graph, const WorldParams& Params = WorldParams(), NetworkOptions NO = NetworkOptions()) : G(std::move(Graph))
 		{
-			NetworkOptions NO;
 			NO.SwingHalfLen = SwingHalfLenForTests();
 			Net.Build(G, NO, Faults);
 			W.Init(Net, Params);

@@ -22,6 +22,10 @@ namespace Hts
 		double ShoulderUsable = 0.32;
 		/** How much verge counts beyond a drop: nothing by default. */
 		double CliffVerge = 0.0;
+		/** The most of the road graph's usable verge (vl/vr) that counts as a place to yield or pass, metres beyond the lay-by; a lay-by always counts in
+		 *  full. Unlimited by default (the verge map is trusted); the game sets 0 (D75: the drawn verges are bushes 0.45 m below the road, a vehicle
+		 *  sent there stood tilted 20 degrees). */
+		double VergeUsableMax = Unlimited;
 	};
 
 	class PassingPlaces

@@ -119,8 +119,10 @@ HTS_TEST(Debug_RoadDump)
 		for (double S = 0.0; S <= R.Length(); S += Max(Step, 0.5))
 		{
 			const double C = R.AbsCurvature(S);
-			std::printf("      s %6.1f: (%.1f, %.1f) radius %6.1f m %s flags 0x%02x%s half width %.2f sight %.0f/%.0f grade %+.1f %%\n", S, R.Pos(S, 0.0).X, R.Pos(S, 0.0).Y, C > 1e-6 ? 1.0 / C : 9999.0, R.Curv(S) > 0.0 ? "right" : "left ", R.FlagsAt(S),
-				(R.FlagsAt(S) & RoadFlag::Hairpin) != 0 ? " HAIRPIN" : "", R.HalfWidth(S), R.Sight(S, 1), R.Sight(S, -1), 100.0 * R.Grade(S, 1));
+			const int I = R.Index(S);
+			std::printf("      s %6.1f: (%.1f, %.1f) radius %6.1f m %s flags 0x%02x%s half width %.2f bay %.1f/%.1f verge %.1f/%.1f%s%s sight %.0f/%.0f grade %+.1f %%\n", S, R.Pos(S, 0.0).X, R.Pos(S, 0.0).Y, C > 1e-6 ? 1.0 / C : 9999.0, R.Curv(S) > 0.0 ? "right" : "left ", R.FlagsAt(S),
+				(R.FlagsAt(S) & RoadFlag::Hairpin) != 0 ? " HAIRPIN" : "", R.HalfWidth(S), R.BayLeftAtIndex(I), R.BayRightAtIndex(I), R.VergeLeftAtIndex(I), R.VergeRightAtIndex(I),
+				R.DropLeftAtIndex(I) ? " DROP-L" : "", R.DropRightAtIndex(I) ? " DROP-R" : "", R.Sight(S, 1), R.Sight(S, -1), 100.0 * R.Grade(S, 1));
 		}
 	}
 	if (!HtsTest::Setting("count").empty())
@@ -157,7 +159,9 @@ HTS_TEST(Debug_RoadDump)
 				if (D < Best) { Best = D; BestS = S; }
 			}
 			if (Best > Radius) continue;
-			std::printf("  nearest at s %.1f (%.1f m away, tangent (%.2f, %.2f)):\n", BestS, Best, R.Tangent(BestS).X, R.Tangent(BestS).Y);
+			double Ps = 0.0, Pd = 0.0;
+			R.Project(At, Ps, Pd);
+			std::printf("  nearest at s %.1f (%.1f m away, tangent (%.2f, %.2f)); the spot projects to s %.1f d %+.2f (d positive = the right of +s):\n", BestS, Best, R.Tangent(BestS).X, R.Tangent(BestS).Y, Ps, Pd);
 			Describe(RoadId);
 		}
 	}
@@ -180,7 +184,10 @@ HTS_TEST(Debug_HairpinScene)
 	Text.shrink_to_fit();
 	Network Net;
 	FaultList NetFaults;
-	Net.Build(G, NetworkOptions(), NetFaults);
+	NetworkOptions NO;
+	// --set verge=0: the game's reading of the verge map (D75: no verge is a passing place); the default here is the core's own (every usable verge counts)
+	NO.Places.VergeUsableMax = std::atof(HtsTest::Setting("verge", "1e9").c_str());
+	Net.Build(G, NO, NetFaults);
 	const int RoadId = std::atoi(HtsTest::Setting("road", "1004").c_str());
 	if (RoadId < 0 || RoadId >= Net.GraphRoadCount()) { std::printf("    no road %d\n", RoadId); return; }
 	const Road& R = Net.RoadOf(RoadId);
@@ -205,31 +212,33 @@ HTS_TEST(Debug_HairpinScene)
 	const double TruckD = std::atof(HtsTest::Setting("truck_d", "0.3").c_str()), Seconds = std::atof(HtsTest::Setting("seconds", "30").c_str());
 	// --set dip_v=4.4 --set dip_from=2 --set dip_to=4.5: the truck's speed eases to dip_v between those seconds (the Play's truck slows on the grade)
 	const double DipV = std::atof(HtsTest::Setting("dip_v", "-1").c_str()), DipFrom = std::atof(HtsTest::Setting("dip_from", "0").c_str()), DipTo = std::atof(HtsTest::Setting("dip_to", "0").c_str());
+	// --set truck_dir=1: the truck drives +s and the AI vehicle comes the other way (the default is the film's: truck -1, AI +1)
+	const int TruckDir = std::atoi(HtsTest::Setting("truck_dir", "-1").c_str()) >= 0 ? 1 : -1;
 	Body Truck;
 	Truck.Road = RoadId;
 	Truck.S = TruckS0;
 	Truck.D = TruckD;
-	Truck.Dir = -1;
+	Truck.Dir = TruckDir;
 	Truck.HalfLen = 4.8;
 	Truck.bIsPlayer = true;
 	Truck.AgentId = -1;
 	Truck.State = DriverState::Cruise;
 	W.SetPlayer(Truck);
-	const int Id = W.Spawn(RoadId, +1, BusS, TypeIndex, PersIndex, BusV);
+	const int Id = W.Spawn(RoadId, -TruckDir, BusS, TypeIndex, PersIndex, BusV);
 	if (Id <= 0) { std::printf("    no free place for the %s at s %.1f\n", W.Types[static_cast<size_t>(TypeIndex)].Name.c_str(), BusS); return; }
 	const WorldVehicle* V = W.Find(Id);
-	std::printf("    %s (half length %.1f) born at s %.1f dir +1 at %.1f m/s; the truck at s %.1f d %.2f coming at %.1f m/s (dir -1)\n", V->Brain.Type->Name.c_str(), V->Brain.HalfLen(), BusS, BusV, TruckS0, TruckD, TruckV);
-	double FirstWait = -1.0, StopNose = -1.0, StopTruckS = -1.0, MinVBefore = Unlimited;
+	std::printf("    %s (half length %.1f) born at s %.1f dir %+d at %.1f m/s; the truck at s %.1f d %.2f coming at %.1f m/s (dir %+d)\n", V->Brain.Type->Name.c_str(), V->Brain.HalfLen(), BusS, -TruckDir, BusV, TruckS0, TruckD, TruckV, TruckDir);
+	double FirstWait = -1.0, StopNose = -1.0, StopTruckS = -1.0, MinVBefore = Unlimited, Widest = 0.0;
 	bool bBothInside = false;
 	int Steps = 0;
-	for (double T = 0.0; T < Seconds && Truck.S > 3.0; T += 0.05, ++Steps)
+	for (double T = 0.0; T < Seconds && Truck.S > 3.0 && Truck.S < R.Length() - 3.0; T += 0.05, ++Steps)
 	{
 		const double HisV = DipV > 0.0 && T >= DipFrom && T < DipTo ? DipV : TruckV;
-		Truck.S -= HisV * 0.05;
+		Truck.S += TruckDir * HisV * 0.05;
 		// the Play log's box: 2.9-3.6 m wide on the straights, 4.4-4.9 m from the bend's approach curve on (D67: the truck's body yawed to the samples)
 		const bool bNearBend = Truck.S < HpEnd + 30.0 && Truck.S > HpStart - 10.0;
 		Truck.HalfWidth = bNearBend ? 2.4 : 1.6;
-		Truck.VAlong = -HisV;
+		Truck.VAlong = TruckDir * HisV;
 		W.SetPlayer(Truck);
 		W.Step(0.05);
 		V = W.Find(Id);
@@ -241,12 +250,13 @@ HTS_TEST(Debug_HairpinScene)
 		const bool bMeIn = D.S + D.HalfLen() > HpStart && D.S - D.HalfLen() < HpEnd;
 		const bool bHimIn = Truck.S - Truck.HalfLen < HpEnd && Truck.S + Truck.HalfLen > HpStart;
 		bBothInside |= bMeIn && bHimIn;
+		Widest = Max(Widest, std::fabs(D.D) + D.HalfWidth() - R.HalfWidth(D.S)); // how far its outer side went beyond the road's half width (D75)
 		if (Steps % 10 == 0)
 			std::printf("    t %5.1f %s s %5.1f d %5.2f v %4.2f %s/%s | truck s %5.1f (box %.1f wide) | contacts %d%s%s\n", T, D.Type->Name.c_str(), D.S, D.D, D.V, ToString(D.State), ToString(D.PlanRole), Truck.S, 2.0 * Truck.HalfWidth,
 				W.Stats().Contacts, D.DebugText.empty() ? "" : " | ", D.DebugText.c_str());
 	}
-	std::printf("    WaitAtBend first at t %.1f; slowest before the bend %.2f m/s; nose stopped at s %.1f (%.1f m before the flags, the truck then at s %.1f); shared the bend: %s; contacts %d%s%s\n",
-		FirstWait, MinVBefore, StopNose, StopNose > 0.0 ? HpStart - StopNose : 0.0, StopTruckS, bBothInside ? "YES" : "no", W.Stats().Contacts, W.Stats().FirstContact.empty() ? "" : " ", W.Stats().FirstContact.c_str());
+	std::printf("    WaitAtBend first at t %.1f; slowest before the bend %.2f m/s; nose stopped at s %.1f (%.1f m before the flags, the truck then at s %.1f); shared the bend: %s; outer side at most %+.2f m beyond the half width; contacts %d%s%s\n",
+		FirstWait, MinVBefore, StopNose, StopNose > 0.0 ? HpStart - StopNose : 0.0, StopTruckS, bBothInside ? "YES" : "no", Widest, W.Stats().Contacts, W.Stats().FirstContact.empty() ? "" : " ", W.Stats().FirstContact.c_str());
 }
 
 /** Drives a crowd on the real graph: --filter Debug_RealWorld --set graph=... [--set vehicles=150 --set seconds=300 --set dt=0.1 --set seed=1]. Only when asked for. */

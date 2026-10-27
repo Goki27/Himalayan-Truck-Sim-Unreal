@@ -405,8 +405,9 @@ private:
 
 	double LastFrameMs_ = 0.0;
 	double CostSumMs = 0.0, CostMaxMs = 0.0;
-	double PhaseMs[5] = {}; // the last step: player body + planner + core step, tier-A actors, bodies, signals, mid/far instances
-	double PhaseSumMs[5] = {};
+	double PhaseMs[6] = {}; // the last step: player body + planner + core step, tier-A actors, bodies, signals, mid/far instances, the join (events, samples, far instances)
+	double PhaseSumMs[6] = {};
+	double WaitMs_ = 0.0, WaitSumMs = 0.0; // the game thread's wait for the worker's step at the join: the worker's lateness, not the traffic's own cost (D75)
 	int32 CostFrames = 0;
 	float CostLogTimer = 0.0f;
 };

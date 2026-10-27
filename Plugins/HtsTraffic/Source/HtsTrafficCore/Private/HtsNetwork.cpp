@@ -188,6 +188,7 @@ namespace Hts
 	bool Network::Build(const RoadGraph& InGraph, const NetworkOptions& Options, FaultList& Faults)
 	{
 		GraphPtr = &InGraph;
+		PlacesConfig = Options.Places;
 		const int GraphRoads = static_cast<int>(InGraph.Roads.size());
 		Roads.clear();
 		Places.clear();
@@ -531,7 +532,7 @@ namespace Hts
 	{
 		if (RoadId < 0 || RoadId >= NumRoads) return nullptr;
 		std::unique_ptr<PassingPlaces>& P = Places[static_cast<size_t>(RoadId)];
-		if (!P) P = std::make_unique<PassingPlaces>(*Roads[static_cast<size_t>(RoadId)]);
+		if (!P) P = std::make_unique<PassingPlaces>(*Roads[static_cast<size_t>(RoadId)], PlacesConfig);
 		return P.get();
 	}
 

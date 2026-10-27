@@ -36,6 +36,8 @@ namespace Hts
 		bool bMergeJoints = true;
 		/** Roads are joined when their ends are no further apart than this (metres) and the road turns less than JointMaxTurn (radians) there. */
 		double JointMaxGap = 3.0, JointMaxTurn = 0.6;
+		/** How each road's passing places read its cross-section (the shoulder, the verge beyond a drop, the verge at all). */
+		PassingPlacesConfig Places;
 	};
 
 	/**
@@ -138,6 +140,7 @@ namespace Hts
 		std::vector<std::vector<std::pair<double, double>>> SpeedBreaks; // road -> (where a limit begins, km/h), empty for a plain graph road
 		std::vector<std::unique_ptr<Road>> Roads;
 		mutable std::vector<std::unique_ptr<PassingPlaces>> Places;
+		PassingPlacesConfig PlacesConfig; // the options' reading of the cross-sections, kept for the places built on demand
 		std::vector<NetConnector> Connectors;
 		std::vector<int> FromIndex[1]; // unused placeholder to keep the layout simple
 		std::vector<std::vector<int>> FromTable; // [road * 2 + end]
