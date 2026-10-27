@@ -103,7 +103,7 @@ namespace
 #define SAME(Field) Same(GameNumber(G, #Field), static_cast<double>(S.Field), #Field, W)
 		SAME(TyreGrip); SAME(RollingResistance); SAME(DragArea); SAME(PeakTorqueNm); SAME(Horsepower); SAME(IdleRpm); SAME(PeakTorqueRpm); SAME(RatedRpm); SAME(RedlineRpm);
 		SAME(IdleTorqueFraction); SAME(FrictionTorqueFraction); SAME(RevUpTime); SAME(TurboLag); SAME(TurboOffTorque); SAME(ReverseRatio); SAME(FinalDrive); SAME(DrivetrainEfficiency);
-		SAME(UpshiftRpm); SAME(UpshiftRpmLight); SAME(DownshiftRpm); SAME(ClutchEngageRpm); SAME(StartGear); SAME(GovernorKmh);
+		SAME(UpshiftRpm); SAME(UpshiftRpmLight); SAME(DownshiftRpm); SAME(ClutchEngageRpm); SAME(StartGear); SAME(GovernorKmh); SAME(AutoShiftTime);
 		SAME(MaxBrakeDecelG); SAME(BrakeApplyTime); SAME(ParkingBrakeG); SAME(EngineBrakeLevels); SAME(ExhaustBrakeTorqueFraction);
 		SAME(TransferHigh); SAME(TransferLow); SAME(EngineInertia); SAME(AltitudeFullPowerM); SAME(AltitudePowerLossPerKm); SAME(BrakeLoadSensing);
 		SAME(BrakeThermalMassKJ); SAME(BrakeCooling); SAME(FadeStartTemp); SAME(FadeFullTemp); SAME(MinBrakeEffectiveness);
@@ -239,6 +239,7 @@ HTS_TEST(SpecParity_Fleet_Numbers_Match_Their_Sources)
 {
 	struct Row { const char* Id; double Hp, Nm, RatedRpm, GrossMax, Governor; bool bAbs; };
 	const Row Rows[] = {
+		{ "heavy_tahr", 236.0 / 0.7457, 1250.0, 2200.0, 28.0, 80.0, true },   // BharatBenz 2832CM: 236 kW at 2200, 1250 Nm, 28,000 kg; ABS (2828C); 80 km/h (CMVR 118) (D-TRUCK1)
 		{ "heavy_yak", 240.0, 883.0, 2100.0, 24.0, 75.0, false },           // AutoKrAZ KrAZ-250: 176 kW (240 PS) at 2100, 883 Nm, gross 24.0 t
 		{ "heavy_yak_tanker", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
 		{ "heavy_yak_cement", 240.0, 883.0, 2100.0, 24.0, 60.0, false },
@@ -270,4 +271,14 @@ HTS_TEST(SpecParity_Fleet_Numbers_Match_Their_Sources)
 	std::printf("    top gear: the KrAZ %.1f km/h at %.0f rpm, the Magirus %.1f km/h at %.0f rpm\n", KTop, K.Number("RedlineRpm"), MTop, M.Number("RatedRpm"));
 	HTS_CHECK_MSG(KTop > 62.0 && KTop < 75.0, "the KrAZ's top gear: " + HtsTest::Show(KTop));
 	HTS_CHECK_MSG(std::fabs(MTop - 73.0) < 0.05 * 73.0, "the Magirus's top gear: " + HtsTest::Show(MTop));
+}
+
+// the player's first truck (D-TRUCK1): the copy the tests drive (Harness.h MakeTahrSpec) is the catalogue's heavy_tahr
+HTS_TEST(SpecParity_Tahr_Matches_The_Catalogue)
+{
+	J G;
+	HTS_REQUIRE(CatalogueSpec("heavy_tahr", G));
+	CompareSpec(G, MakeTahrSpec(true), "Tahr 6x4 (heavy_tahr)");
+	Same(G.Number("KerbTonnes"), TahrKerbT, "KerbTonnes", "heavy_tahr");
+	Same(G.Number("MaxCargoTonnes"), TahrCargoT, "MaxCargoTonnes", "heavy_tahr");
 }

@@ -363,15 +363,17 @@ namespace
 	}
 
 	// ------------------------------------------------------------------------------------------------ the trucks
+	// Spec: the Unity export the numbers come from (its own file name: the tool never ships, D-BRAND1 keeps the real names in the sources)
 	struct Truck { const char *Id, *Folder, *Spec; double Kerb, Cargo, Front, CargoX, CargoZ, CogZ0, CogZ1; };
 	const Truck TRUCKS[] = {
-		{ "heavy_yak", "Kraz250", "heavy_yak", 11.2, 12.8, 0.436, -1.764, 2.0, 1.25, 1.65 },          // the KrAZ-250: chassis 9.2 t + the flatbed about 2 t, gross 24 t with 25 % on the front axle (AutoKrAZ catalogue)
-		{ "heavy_yak_dump", "Kraz250Dump", "heavy_yak_dump", 10.85, 12.5, 0.38, -1.487, 2.2, 1.25, 1.7 },          // the KrAZ-256B1 dump truck (AutoKrAZ): kerb 10,850 kg, 12,500 kg, 4,570 kg on the front axle at the gross
-		{ "heavy_yak_tanker", "Kraz250Tanker", "heavy_yak_tanker", 12.9, 11.1, 0.36, -1.9, 2.1, 1.25, 1.65 },
-		{ "heavy_yak_cement", "Kraz250Cement", "heavy_yak_cement", 13.4, 10.6, 0.36, -1.9, 2.3, 1.3, 1.8 },
-		{ "heavy_yak_mixer", "Kraz250Mixer", "heavy_yak_mixer", 14.0, 10.0, 0.38, -1.3, 2.4, 1.4, 1.9 },
-		{ "heavy_markhor", "Magirus290", "heavy_markhor", 7.57, 14.5, 0.40, -1.76, 2.1, 1.2, 1.65 },         // Magirus-Deutz 290 D 26 K: 7,565 kg, 14.5 t (secondary sources); the front share is a design value
-		{ "artic_monal", "CT680", "artic_monal", 9.1, 0.0, 0.60, 0.0, 1.0, 1.15, 1.15 },
+		{ "heavy_tahr", "Kraz250", "heavy_kraz250", 9.5, 18.5, 0.45, -1.764, 2.0, 1.2, 1.7 },               // the player's first truck (D-TRUCK1) on the Yak flatbed: a modern 28 t Indian 6x4 rigid, kerb and front share design values
+		{ "heavy_yak", "Kraz250", "heavy_kraz250", 11.2, 12.8, 0.436, -1.764, 2.0, 1.25, 1.65 },          // the KrAZ-250: chassis 9.2 t + the flatbed about 2 t, gross 24 t with 25 % on the front axle (AutoKrAZ catalogue)
+		{ "heavy_yak_dump", "Kraz250Dump", "heavy_kraz250_dump", 10.85, 12.5, 0.38, -1.487, 2.2, 1.25, 1.7 },          // the KrAZ-256B1 dump truck (AutoKrAZ): kerb 10,850 kg, 12,500 kg, 4,570 kg on the front axle at the gross
+		{ "heavy_yak_tanker", "Kraz250Tanker", "heavy_kraz250_tanker", 12.9, 11.1, 0.36, -1.9, 2.1, 1.25, 1.65 },
+		{ "heavy_yak_cement", "Kraz250Cement", "heavy_kraz250_cement", 13.4, 10.6, 0.36, -1.9, 2.3, 1.3, 1.8 },
+		{ "heavy_yak_mixer", "Kraz250Mixer", "heavy_kraz250_mixer", 14.0, 10.0, 0.38, -1.3, 2.4, 1.4, 1.9 },
+		{ "heavy_markhor", "Magirus290", "heavy_magirus290", 7.57, 14.5, 0.40, -1.76, 2.1, 1.2, 1.65 },         // Magirus-Deutz 290 D 26 K: 7,565 kg, 14.5 t (secondary sources); the front share is a design value
+		{ "artic_monal", "CT680", "artic_ct680", 9.1, 0.0, 0.60, 0.0, 1.0, 1.15, 1.15 },
 	};
 
 	struct Axle { double X, HalfTrack, TyreRadius, TyreWidth; };
@@ -386,7 +388,7 @@ namespace
 		std::string SpecText;
 		ReadFile(UNITY + "/Data/Specs/" + T.Spec + ".asset", SpecText);
 		const Flat Us = ParseYamlFlat(SpecText);
-		const std::map<std::string, std::string>& Ce = Cat.at(T.Id);
+		const std::map<std::string, std::string>& Ce = Cat.at(T.Spec);          // the Unity catalogue keeps the Unity ids
 		const std::string Id = T.Id;
 
 		// hubs_to_axles: sim wheel order: axle 0 left, axle 0 right, axle 1 left ..., axles from the front
@@ -473,7 +475,7 @@ namespace
 			Jv A = Jv::Object();
 			A.Set("X", Jv::Real(Axles[I].X)); A.Set("HalfTrack", Jv::Real(Axles[I].HalfTrack)); A.Set("TyreRadius", Jv::Real(Axles[I].TyreRadius)); A.Set("TyreWidth", Jv::Real(Axles[I].TyreWidth));
 			A.Set("bSteered", Jv::Boolean(I == 0)); A.Set("bDriven", Jv::Boolean(I > 0)); A.Set("bParkingBrake", Jv::Boolean(I > 0));
-			A.Set("MaxSteerDeg", Jv::Real(I != 0 ? 0.0 : bTractor ? 38.0 : bKraz ? 30.7 : 36.0));          // the KrAZ-250: the 12 m turning radius of the catalogue
+			A.Set("MaxSteerDeg", Jv::Real(I != 0 ? 0.0 : bTractor ? 38.0 : bKraz ? 30.7 : Id == "heavy_tahr" ? 44.0 : 36.0));          // the KrAZ-250: the 12 m turning radius of the catalogue; the Tahr: the 2828C's 15.5 m turning circle at 4275 mm (inner wheel, derived)
 			A.Set("Travel", Jv::Real(I == 0 ? 0.22 : 0.24));
 			A.Set("DampingBump", Jv::Real(0.25)); A.Set("DampingRebound", Jv::Real(0.4));
 			A.Set("AntiRoll", Jv::Real(I == 0 ? 0.8 : 0.6));
@@ -529,7 +531,27 @@ namespace
 			// the Cat CT680's CT13 (Cat's product page): 475 hp at 1700 rpm, 2304 Nm at 1000 rpm
 			Spec.Set("PeakTorqueRpm", Jv::Real(1000.0)); Spec.Set("RatedRpm", Jv::Real(1700.0));
 		}
-		Spec.Set("bABS", Jv::Boolean(Id == "artic_monal"));       // the CT680 (2011-16): ABS on every truck tractor under FMVSS 121 and on N3 under UN R13 (5.2.1.22); the KrAZ and the Magirus predate it
+		if (Id == "heavy_tahr")
+		{
+			// the player's first truck (D-TRUCK1; Harness.h MakeTahrSpec, claude_temp/out/sources_fleet.md): BharatBenz 2832CM's OM 926, 236 kW at 2200 rpm, 1250 Nm at 1200-1600, 9 gears,
+			// 28,000 kg (S38); the 2828C's 5.375 axle and ABS (S18); ZF 9 S 1310 TO's 9.48-0.75, R 8.97 (S40), spaced evenly (derived); governed at 80 (CMVR 118). Design values: the turbo's
+			// 0.35 s, the engine's 2.1 kg m2 and 15 % drag, the automated shift of 0.35 s and its launch at 1100 rpm (the torque plateau), the brakes' 0.55 g
+			Spec.Set("DisplayName", Jv::Text("Tahr 6x4 Flatbed"));
+			Spec.Set("PeakTorqueNm", Jv::Real(1250.0)); Spec.Set("Horsepower", Jv::Real(236.0 / 0.7457)); Spec.Set("bTurbo", Jv::Boolean(true));
+			Spec.Set("IdleRpm", Jv::Real(600.0)); Spec.Set("PeakTorqueRpm", Jv::Real(1200.0)); Spec.Set("RatedRpm", Jv::Real(2200.0)); Spec.Set("RedlineRpm", Jv::Real(2400.0));
+			Spec.Set("IdleTorqueFraction", Jv::Real(0.72)); Spec.Set("FrictionTorqueFraction", Jv::Real(0.15)); Spec.Set("RevUpTime", Jv::Real(1.0));
+			Spec.Set("TurboLag", Jv::Real(0.35)); Spec.Set("TurboOffTorque", Jv::Real(0.4)); Spec.Set("EngineInertia", Jv::Real(2.1));
+			Spec.Set("GearRatios", GearJ({ 9.48, 6.90, 5.03, 3.66, 2.67, 1.94, 1.41, 1.03, 0.75 }));
+			Spec.Set("ReverseRatio", Jv::Real(8.97)); Spec.Set("FinalDrive", Jv::Real(5.375)); Spec.Set("TransferHigh", Jv::Real(1.0)); Spec.Set("TransferLow", Jv::Real(0.0));
+			Spec.Set("DrivetrainEfficiency", Jv::Real(0.88)); Spec.Set("ShiftTime", Jv::Real(0.6)); Spec.Set("AutoShiftTime", Jv::Real(0.35));
+			Spec.Set("UpshiftRpm", Jv::Real(1900.0)); Spec.Set("UpshiftRpmLight", Jv::Real(1400.0)); Spec.Set("DownshiftRpm", Jv::Real(1100.0)); Spec.Set("ClutchEngageRpm", Jv::Real(1100.0));
+			Spec.Set("StartGear", Jv::Integer(2)); Spec.Set("GovernorKmh", Jv::Real(80.0));
+			Spec.Set("MaxBrakeDecelG", Jv::Real(0.55)); Spec.Set("BrakeApplyTime", Jv::Real(0.45)); Spec.Set("ParkingBrakeG", Jv::Real(0.3)); Spec.Set("BrakeLoadSensing", Jv::Real(0.5));
+			Spec.Set("EngineBrakeLevels", Jv::Integer(2)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.45));
+			Spec.Set("AltitudeFullPowerM", Jv::Real(1000.0)); Spec.Set("AltitudePowerLossPerKm", Jv::Real(0.05));
+			Spec.Set("TyreGrip", Jv::Real(0.8)); Spec.Set("RollingResistance", Jv::Real(0.008)); Spec.Set("DragArea", Jv::Real(6.0));
+		}
+		Spec.Set("bABS", Jv::Boolean(Id == "artic_monal" || Id == "heavy_tahr"));       // the CT680 (2011-16): ABS on every truck tractor under FMVSS 121 and on N3 under UN R13 (5.2.1.22); the KrAZ and the Magirus predate it
 		Spec.Set("LoadSensitivity", Jv::Real(0.043));       // across the wheel (cornering): TMeasy truck set, -4.3 % of the peak per doubling of the load; along it UHtsVehicleSpec::LoadSensitivityLong 0.136
 		// the Unity-only numbers kept for the brake / air / fuel models
 		Jv Un = Jv::Object();
@@ -548,6 +570,11 @@ namespace
 		D.Set("id", Jv::Text(Id)); D.Set("folder", Jv::Text(T.Folder)); D.Set("name", Jv::Text(Ce.at("displayName"))); D.Set("role", Jv::Text(bTractor ? "Tractor" : "PlayerTruck"));
 		D.Set("tier", Jv::Integer(static_cast<long long>(std::strtod(Ce.at("tier").c_str(), nullptr))));
 		D.Set("description", Jv::Text(Ce.count("description") ? StripQuotes(Ce.at("description")) : ""));
+		if (Id == "heavy_tahr")
+		{
+			D.Set("name", Jv::Text("Tahr 6x4 Flatbed"));
+			D.Set("description", Jv::Text("A modern 6x4 flatbed, the hill haulier's workhorse: a turbo-diesel six, nine gears, ABS. Max 18.5 t of cargo."));
+		}
 		D.Set("drivable", Jv::Boolean(true));
 		D.Set("body", Jv::Text(Base + "/Body")); D.Set("body_lod1", Jv::Text(Base + "/Body__Lv1")); D.Set("body_lod2", Jv::Text(Base + "/Body__Lv2"));
 		D.Set("art_yaw", Jv::Real(-90.0)); D.Set("art_dir", Jv::Text(Base + "/"));

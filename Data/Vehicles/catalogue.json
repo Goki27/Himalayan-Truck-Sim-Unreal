@@ -1,6 +1,242 @@
 {
  "vehicles": [
   {
+   "id": "heavy_tahr",
+   "folder": "Kraz250",
+   "name": "Tahr 6x4 Flatbed",
+   "role": "PlayerTruck",
+   "tier": 2,
+   "description": "A modern 6x4 flatbed, the hill haulier's workhorse: a turbo-diesel six, nine gears, ABS. Max 18.5 t of cargo.",
+   "drivable": true,
+   "body": "/Game/HimalayanTruckSim/Vehicles/Kraz250/Body",
+   "body_lod1": "/Game/HimalayanTruckSim/Vehicles/Kraz250/Body__Lv1",
+   "body_lod2": "/Game/HimalayanTruckSim/Vehicles/Kraz250/Body__Lv2",
+   "art_yaw": -90.0,
+   "art_dir": "/Game/HimalayanTruckSim/Vehicles/Kraz250/",
+   "wheels": [
+    {
+     "mesh": "Tyre_FL",
+     "hub": [
+      3.3893,
+      -1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_FR",
+     "hub": [
+      3.3894,
+      1.0866,
+      0.5468
+     ]
+    },
+    {
+     "mesh": "Tyre_ML",
+     "hub": [
+      -1.5303,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_MR",
+     "hub": [
+      -1.5306,
+      1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RL",
+     "hub": [
+      -2.9811,
+      -1.033,
+      0.5461
+     ]
+    },
+    {
+     "mesh": "Tyre_RR",
+     "hub": [
+      -2.9814,
+      1.033,
+      0.5461
+     ]
+    }
+   ],
+   "parts": [
+    "Steering_Wheel",
+    "Mirror_L",
+    "Mirror_R",
+    "Gauge_Air1",
+    "Gauge_Air2",
+    "Gauge_Amp",
+    "Gauge_Fuel",
+    "Gauge_Temp",
+    "Gauge_Oil",
+    "Gauge_Rpm",
+    "Gauge_Speed"
+   ],
+   "camera_eye": [
+    2.05,
+    -0.549,
+    2.45
+   ],
+   "camera_hood": [
+    3.0,
+    -0.0,
+    2.6
+   ],
+   "size_m": [
+    9.572,
+    3.019,
+    3.261
+   ],
+   "tris_lod0": 126191,
+   "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
+   "notes": "Unity export 2026-10-17 12:51; LHD as modelled. Public name is fictional (never the maker).",
+   "spec": {
+    "DisplayName": "Tahr 6x4 Flatbed",
+    "bHasEngine": true,
+    "KerbTonnes": 9.5,
+    "MaxCargoTonnes": 18.5,
+    "CogHeightEmpty": 1.2,
+    "CogHeightLoaded": 1.729,
+    "CogXEmpty": 0.284,
+    "CogXLoaded": -1.069,
+    "BodyBoxCentre": [
+     -1.796,
+     -0.0,
+     2.106
+    ],
+    "BodyBoxSize": [
+     6.159,
+     2.812,
+     2.311
+    ],
+    "CabBoxCentre": [
+     3.025,
+     0.0,
+     1.885
+    ],
+    "CabBoxSize": [
+     2.85,
+     2.5,
+     1.771
+    ],
+    "Axles": [
+     {
+      "X": 3.3894,
+      "HalfTrack": 1.0866,
+      "TyreRadius": 0.5468,
+      "TyreWidth": 0.329,
+      "bSteered": true,
+      "bDriven": false,
+      "bParkingBrake": false,
+      "MaxSteerDeg": 44.0,
+      "Travel": 0.22,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.8
+     },
+     {
+      "X": -1.5305,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     },
+     {
+      "X": -2.9813,
+      "HalfTrack": 1.033,
+      "TyreRadius": 0.5461,
+      "TyreWidth": 0.677,
+      "bSteered": false,
+      "bDriven": true,
+      "bParkingBrake": true,
+      "MaxSteerDeg": 0.0,
+      "Travel": 0.24,
+      "DampingBump": 0.25,
+      "DampingRebound": 0.4,
+      "AntiRoll": 0.6
+     }
+    ],
+    "TyreGrip": 0.8,
+    "RollingResistance": 0.008,
+    "DragArea": 6.0,
+    "PeakTorqueNm": 1250.0,
+    "Horsepower": 316.4811586428859,
+    "bTurbo": true,
+    "IdleRpm": 600.0,
+    "PeakTorqueRpm": 1200.0,
+    "RatedRpm": 2200.0,
+    "RedlineRpm": 2400.0,
+    "IdleTorqueFraction": 0.72,
+    "FrictionTorqueFraction": 0.15,
+    "RevUpTime": 1.0,
+    "TurboLag": 0.35,
+    "TurboOffTorque": 0.4,
+    "GearRatios": [
+     9.48,
+     6.9,
+     5.03,
+     3.66,
+     2.67,
+     1.94,
+     1.41,
+     1.03,
+     0.75
+    ],
+    "ReverseRatio": 8.97,
+    "FinalDrive": 5.375,
+    "DrivetrainEfficiency": 0.88,
+    "ShiftTime": 0.6,
+    "UpshiftRpm": 1900.0,
+    "UpshiftRpmLight": 1400.0,
+    "DownshiftRpm": 1100.0,
+    "ClutchEngageRpm": 1100.0,
+    "StartGear": 2,
+    "GovernorKmh": 80.0,
+    "MaxBrakeDecelG": 0.55,
+    "BrakeApplyTime": 0.45,
+    "EngineBrakeLevels": 2,
+    "ExhaustBrakeTorqueFraction": 0.45,
+    "ParkingBrakeG": 0.3,
+    "EngineInertia": 2.1,
+    "TransferHigh": 1.0,
+    "TransferLow": 0.0,
+    "AutoShiftTime": 0.35,
+    "BrakeLoadSensing": 0.5,
+    "AltitudeFullPowerM": 1000.0,
+    "AltitudePowerLossPerKm": 0.05,
+    "bABS": true,
+    "LoadSensitivity": 0.043,
+    "_unity": {
+     "brakeThermalMassKJ": "81.200005",
+     "brakeCooling": "0.0065",
+     "ambientTemperature": "25",
+     "warningTemperature": "300",
+     "fadeStartTemperature": "350",
+     "fadeFullTemperature": "600",
+     "minBrakeEffectiveness": "0.3",
+     "airMaxBar": "8",
+     "airCompressorBarPerSec": "0.15",
+     "airPerApplication": "0.3",
+     "airWarningBar": "4.5",
+     "airWeakBar": "3",
+     "bsfc": "215",
+     "idleFuelLitresPerHour": "1.2",
+     "drivenLoadShare": "0.7"
+    }
+   }
+  },
+  {
    "id": "heavy_yak",
    "folder": "Kraz250",
    "name": "Yak 6x4 Flatbed",

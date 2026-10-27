@@ -241,7 +241,7 @@ namespace Hts
 		// so the vehicle's left is +X. Hts.Lamps.LayoutMatchesTheLenses holds the table against the meshes.
 		LampLayout L;
 		Set(L.Forward, 0.0, 1.0, 0.0);
-		if (!std::strncmp(VehicleId, "heavy_yak", 9) && (!VehicleId[9] || VehicleId[9] == '_'))
+		if ((!std::strncmp(VehicleId, "heavy_yak", 9) && (!VehicleId[9] || VehicleId[9] == '_')) || !std::strcmp(VehicleId, "heavy_tahr"))          // the Tahr is on the Yak flatbed (D-TRUCK1)
 		{
 			// round headlamps on the wings, a bumper lamp pair each side (the outer one amber), three-part rear lamps on the frame end
 			Set(L.HeadL, 99.7, 426.6, 119.2); Set(L.HeadR, -99.7, 426.6, 119.2);

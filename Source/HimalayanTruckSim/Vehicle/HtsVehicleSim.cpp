@@ -42,7 +42,7 @@ HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 Driveli
 	S.RevUpTime = In.RevUpTime; S.TurboLag = In.TurboLag; S.TurboOffTorque = In.TurboOffTorque;
 	S.ReverseRatio = In.ReverseRatio; S.FinalDrive = In.FinalDrive; S.DrivetrainEfficiency = In.DrivetrainEfficiency;
 	S.TransferHigh = In.TransferHigh; S.TransferLow = In.TransferLow;
-	S.ShiftTime = In.ShiftTime; S.UpshiftRpm = In.UpshiftRpm; S.UpshiftRpmLight = In.UpshiftRpmLight;
+	S.ShiftTime = In.ShiftTime; S.AutoShiftTime = In.AutoShiftTime; S.UpshiftRpm = In.UpshiftRpm; S.UpshiftRpmLight = In.UpshiftRpmLight;
 	S.DownshiftRpm = In.DownshiftRpm; S.ClutchEngageRpm = In.ClutchEngageRpm;
 	S.StartGear = In.StartGear; S.GovernorKmh = In.GovernorKmh;
 	S.MaxBrakeDecelG = In.MaxBrakeDecelG; S.BrakeApplyTime = In.BrakeApplyTime; S.bABS = In.bABS;

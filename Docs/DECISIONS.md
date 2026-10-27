@@ -6,6 +6,37 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-TRUCK1 The player's first truck is a modern Indian-market 6x4, the Tahr; the KrAZ-250 stays as the Army lorry** (the head for the producer, 2026-10-27: "to be honest I am not enjoying the driving at all; Unity driving was far better than this"; the comparison is in `Research/DRIVING_FEEL_UNITY_VS_UE.md`)
+- **Finding:**
+  - Unity's starter was the same KrAZ-class lorry, but with a 9-speed box of close steps (12.65-1.00) and a 50° steering lock.
+  - The UE KrAZ re-spec gave it the real 5-speed with a range box (steps up to 1.8x) and the real 30.7° lock: about 20 s to 60 km/h empty, 47 s laden.
+  - The steering dynamics were already the same in both (1.1 s to full lock, 0.2 s lag).
+- **Decision:** a new catalogue entry `heavy_tahr`, "Tahr 6x4 Flatbed", on the Yak flatbed mesh (which mesh it finally gets is the vehicles session's call). It is the default vehicle of the drive pawn. `heavy_yak` keeps the KrAZ-250 as the Army lorry: a later, slower, tougher truck.
+- **Numbers (primary sources in `claude_temp/out/sources_fleet.md`):**
+  - BharatBenz 2832CM: OM 926, 236 kW at 2200, 1250 Nm at 1200-1600, 9-speed, 28,000 kg gross.
+  - The 2828C's 5.375 axle and ABS.
+  - ZF 9 S 1310 TO 9.48-0.75, spaced evenly (derived).
+  - Governed at 80 km/h (CMVR 118).
+  - The inner lock of 44° from the 2828C's 15.5 m turning circle (derived).
+- **Design values (risks):**
+  - 9.5 t kerb, 45 % on the front axle;
+  - turbo 0.35 s; engine 2.1 kg m², 15 % drag;
+  - an automated shift of 0.35 s, launching at 1100 rpm (the torque plateau);
+  - brakes 0.55 g.
+- **Measured (Tests/VehicleCore/Test_FirstTruck.cpp):**
+  - 0-60 km/h in 12.4 s empty, 31.5 s laden (the head's 12-15 and 25-35);
+  - 20 % laden at 12.1 km/h in 2nd;
+  - pulls away laden on 25 %;
+  - 80.5 km/h governed.
+- **Tried and dropped:** the launch box 9 S 1317 TD (14.10-1.00). Its crawler first ends at 6.5 km/h, and the laden truck stayed in it on 20 %.
+- **Also:**
+  - `UHtsVehicleSpec::AutoShiftTime` is now an asset field (it was the core's 0.5 s for every truck).
+  - vehicle_data reads the Unity exports by their own names again: the brand rename had broken the catalogue's regeneration.
+- **Open (other sessions):**
+  - the career's company truck and the missions still name heavy_yak (Jobs/trucks.json, HtsEconomySubsystem, Story/missions.json);
+  - the chase camera sits 16 m back and 3 m up against Unity's 12.6 m and 4.6 m;
+  - CreateVehicleAssets must run with Force true to make DA_/DS_heavy_tahr.
+
 **D-AUD5 The player's truck sounds as it did in the Unity project: its mix ported number for number, its recordings, the default; the synthesiser and the recorded firings stay behind a switch** (vehicle-audio session, 2026-10-27; `Research/VEHICLE_AUDIO_REFERENCE.md` section 14)
 - Producer, after hearing the UE game: "the audios are too bad: the starting of the truck, everything; earlier when we built in Unity the audios were good". The main chat: the Unity sound is the bar.
 - Found: every recording Unity played is already in the UE project byte for byte, except the two start / stop takes of the medium truck's pack; what differed was the mix. UE played the synthesiser's engine with the loops at 0.35 and the "mid" loop pitched as a 660 rpm take (Unity used it as its 1800 rpm "load high" layer), started with a different recording from the producer's drop instead of Unity's starter loop and the start take from its catch point, and blew a different horn.

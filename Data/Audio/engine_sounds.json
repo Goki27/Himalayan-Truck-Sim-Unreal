@@ -450,6 +450,7 @@
   "vehicles": {
     "traffic_bike_commuter_a": "petrol_single_commuter_a",
     "traffic_scooter_a": "petrol_single_cvt_a",
+    "heavy_tahr": "diesel_i6_turbo_brake_a",
     "heavy_yak": "diesel_v8_na_a",
     "heavy_yak_dump": "diesel_v8_na_a",
     "heavy_yak_tanker": "diesel_v8_na_a",

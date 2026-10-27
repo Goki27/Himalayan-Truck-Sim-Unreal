@@ -318,6 +318,7 @@ namespace HtsSmoke
 		// Classes (Research/EXHAUST_SMOKE_REFERENCE.md section 6): 0 BS-VI with a filter, 1 BS-IV, 2 BS-III serviced, 3 old, 4 smoker. The 2026 fleet of Kumaon: new trucks and cars are 0-1, most lorries 2, the old hill buses and
 		// army / open lorries 3. Petrol cars and the bike: nothing to draw (Layout::None). The traffic engines are described by a torque, power and mass class only for the smoke core's flow and pedal estimate.
 		const Entry Table[] = {
+			{ "heavy_tahr",       Side(2, 1.6, 1.1, 0.9, 0.10) },          // the Yak flatbed's pipe (D-TRUCK1)
 			{ "heavy_yak",        Side(2, 1.6, 1.1, 0.9, 0.10) },
 			{ "heavy_yak_dump",   Side(2, 1.6, 1.1, 0.9, 0.10) },
 			{ "heavy_yak_tanker", Side(2, 1.6, 1.1, 0.9, 0.10) },

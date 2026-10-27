@@ -156,6 +156,8 @@ public:
 	float TransferLow = 0.f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float DrivetrainEfficiency = 0.88f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (Units = "s")) float ShiftTime = 1.0f;
+	UPROPERTY(EditAnywhere, Category = "Gearbox", meta = (Units = "s", ToolTip = "The torque gap of an AUTOMATED shift (an AMT: 0.3-0.6 s); ShiftTime stays the driver's manual shift."))
+	float AutoShiftTime = 0.5f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float UpshiftRpm = 1700.f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float UpshiftRpmLight = 1350.f;
 	UPROPERTY(EditAnywhere, Category = "Gearbox") float DownshiftRpm = 1050.f;

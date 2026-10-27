@@ -343,7 +343,7 @@ HTS_TEST(Lamps_BreakAttempts)
 
 HTS_TEST(Lamps_EveryDrivableTruckHasItsLampsWhereTheModelHasThem)
 {
-	for (const char* Id : { "heavy_yak", "heavy_yak_dump", "heavy_yak_tanker", "heavy_yak_cement", "heavy_yak_mixer", "heavy_markhor", "artic_monal" })
+	for (const char* Id : { "heavy_tahr", "heavy_yak", "heavy_yak_dump", "heavy_yak_tanker", "heavy_yak_cement", "heavy_yak_mixer", "heavy_markhor", "artic_monal" })
 	{
 		LampLayout L;
 		HTS_CHECK_MSG(PlayerLampLayout(Id, L), Id);

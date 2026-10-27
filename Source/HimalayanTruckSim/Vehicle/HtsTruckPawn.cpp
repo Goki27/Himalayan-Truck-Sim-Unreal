@@ -53,7 +53,7 @@ namespace
 	using HtsVeh::ViewCount;
 	using HtsVeh::DefaultView;
 	using HtsVeh::BlendWeight;
-	const TCHAR* DefaultVehicleId = TEXT("heavy_yak");
+	const TCHAR* DefaultVehicleId = TEXT("heavy_tahr");         // the player's first truck (D-TRUCK1); the KrAZ-class heavy_yak is the Army lorry
 }
 
 AHtsTruckPawn::AHtsTruckPawn()
