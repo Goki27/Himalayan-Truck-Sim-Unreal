@@ -31,6 +31,7 @@ public:
 	void SetLocked(bool bLocked);
 	bool IsLocked() const { return bLockedState; }
 	void SetLabel(const FString& NewLabel);
+	const FString& GetLabel() const { return Label; }
 	/** The same as a click of the mouse. */
 	void Click();
 

@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
@@ -144,6 +145,8 @@ void UHtsUiSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	HtsUi::SetCueSink(nullptr);
+	if (InputLog.IsValid() && FSlateApplication::IsInitialized()) FSlateApplication::Get().UnregisterInputPreProcessor(InputLog);
+	InputLog.Reset();
 	if (bSettingsDirty) SaveSettingsNow();
 	RemoveMenuCamera();
 	if (UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this))
@@ -402,11 +405,20 @@ void UHtsUiSubsystem::EnsureRoot()
 	ShownModal = HtsUi::Modal::Count;
 }
 
+void UHtsUiSubsystem::InitializeRootForTesting()
+{
+	TWeakObjectPtr<UHtsUiSubsystem> Weak(this);
+	Root = SNew(SHtsUiRoot).Host(Weak);
+	ShownScreen = HtsUi::Screen::Count;
+	ShownModal = HtsUi::Modal::Count;
+}
+
 void UHtsUiSubsystem::StartFrontEnd(APlayerController* PC)
 {
 	if (!bReady || !PC) return;
 	Player = PC;
 	bFrontEnd = true;
+	RegisterInputLog();
 	bCareerReady = false;
 	Flow = HtsUi::Flow();
 	Queue.Reset();
@@ -462,6 +474,7 @@ HtsUi::FlowContext UHtsUiSubsystem::BuildContext() const
 	C.bStartChosen = Map && Map->IsReady() && !Map->NeedsStartChoice();
 	const AHtsTruckPawn* Truck = Player.IsValid() ? Cast<AHtsTruckPawn>(Player->GetPawn()) : nullptr;
 	C.bTruckReady = Truck && !Truck->IsWaitingForGround();
+	if (bAssumeCareer) { C.bHasSave = C.bNameValid = C.bStartChosen = C.bTruckReady = true; }   // the career itself is made by the flow (bCareerReady)
 	if (Economy && Economy->HasCareer())
 	{
 		C.bJobOffered = Economy->SelectedJob() != nullptr;
@@ -629,10 +642,73 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 	}
 }
 
+namespace
+{
+	/** Sees every key and mouse press that reaches Slate (it takes none): the log says whether the player's input arrives and on which screen, so that a dead key is visible in the log. */
+	class FUiInputLog : public IInputProcessor
+	{
+	public:
+		explicit FUiInputLog(UHtsUiSubsystem* InOwner) : Owner(InOwner) {}
+		virtual void Tick(const float, FSlateApplication&, TSharedRef<ICursor>) override {}
+		virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override
+		{
+			if (UHtsUiSubsystem* S = Owner.Get()) S->NoteInput(*FString::Printf(TEXT("key %s"), *Event.GetKey().GetFName().ToString()));
+			return false;
+		}
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event) override
+		{
+			if (UHtsUiSubsystem* S = Owner.Get()) S->NoteInput(*FString::Printf(TEXT("mouse %s"), *Event.GetEffectingButton().GetFName().ToString()));
+			return false;
+		}
+		virtual const TCHAR* GetDebugName() const override { return TEXT("HtsUiInputLog"); }
+
+	private:
+		TWeakObjectPtr<UHtsUiSubsystem> Owner;
+	};
+}
+
+void UHtsUiSubsystem::RegisterInputLog()
+{
+	if (InputLog.IsValid() || !FSlateApplication::IsInitialized()) return;
+	InputLog = MakeShared<FUiInputLog>(this);
+	FSlateApplication::Get().RegisterInputPreProcessor(InputLog);
+}
+
+void UHtsUiSubsystem::NoteInput(const TCHAR* What)
+{
+	const bool bMouse = FCString::Strncmp(What, TEXT("mouse"), 5) == 0;
+	int32& Logged = bMouse ? InputMouseLoggedOn : InputKeyLoggedOn;
+	const int32 Now = static_cast<int32>(Flow.Current());
+	if (Logged == Now) return;
+	Logged = Now;
+	UE_LOG(LogHtsUi, Display, TEXT("Input: %s on screen %s"), What, ANSI_TO_TCHAR(HtsUi::ScreenName(Flow.Current())));
+}
+
+bool UHtsUiSubsystem::DebugPickFirstJob()
+{
+	if (!Economy || !Economy->HasCareer()) return false;
+	for (const HtsJobs::Job& Job : Economy->GetBoard())
+	{
+		if (!Economy->WhyNot(Job).empty()) continue;
+		Economy->SelectJob(Job.Id);
+		return true;
+	}
+	return false;
+}
+
+FString UHtsUiSubsystem::DescribeState() const
+{
+	const APlayerController* PC = Player.Get();
+	const AHtsTruckPawn* Truck = PC ? Cast<AHtsTruckPawn>(PC->GetPawn()) : nullptr;
+	return FString::Printf(TEXT("screen %s, modal %d, paused %d, front end %d, pawn %d, cursor %d, job %d"), ANSI_TO_TCHAR(HtsUi::ScreenName(Flow.Current())), static_cast<int32>(Flow.CurrentModal()), Flow.IsPaused() ? 1 : 0, bFrontEnd ? 1 : 0, Truck ? 1 : 0, (PC && PC->bShowMouseCursor) ? 1 : 0, (Economy && Economy->HasAcceptedJob()) ? 1 : 0);
+}
+
 void UHtsUiSubsystem::SetInputMode(bool bMenu)
 {
+	LastInputModeSeen = bMenu ? 1 : 0;
 	APlayerController* PC = Player.Get();
 	if (!PC) return;
+	UE_LOG(LogHtsUi, Display, TEXT("Input mode: %s"), bMenu ? (Flow.IsPaused() ? TEXT("menu over the paused game") : TEXT("menu")) : TEXT("game"));
 	if (!bMenu)
 	{
 		PC->SetInputMode(FInputModeGameOnly());
@@ -1027,6 +1103,28 @@ namespace
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
 	{
 		if (UHtsUiSubsystem* S = UiSubDebug(W)) S->StartFrontEnd(W ? W->GetFirstPlayerController() : nullptr);
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdPost(TEXT("hts.Ui.Post"), TEXT("hts.Ui.Post <FlowEvent, for example FreeDrive or OpenJobBoard>: the front end handles that event as if the player had clicked it; the log says which screen follows."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		UHtsUiSubsystem* S = UiSubDebug(W);
+		if (!S || Args.Num() < 1) return;
+		for (int32 I = 0; I < static_cast<int32>(HtsUi::FlowEvent::Count); ++I)
+			if (Args[0].Equals(ANSI_TO_TCHAR(HtsUi::EventName(static_cast<HtsUi::FlowEvent>(I))), ESearchCase::IgnoreCase)) { S->Post(static_cast<HtsUi::FlowEvent>(I)); return; }
+		UE_LOG(LogHtsUi, Warning, TEXT("hts.Ui.Post: no flow event called %s"), *Args[0]);
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdPick(TEXT("hts.Ui.PickJob"), TEXT("Selects the first job of the board that can be taken (then hts.Ui.Post JobAccepted)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
+	{
+		if (UHtsUiSubsystem* S = UiSubDebug(W)) UE_LOG(LogHtsUi, Display, TEXT("PickJob: %s"), S->DebugPickFirstJob() ? TEXT("selected") : TEXT("no job to take"));
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdState(TEXT("hts.Ui.State"), TEXT("Writes the state of the front end to the log (screen, modal, pause, pawn, mouse cursor, job)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
+	{
+		if (const UHtsUiSubsystem* S = UiSubDebug(W)) UE_LOG(LogHtsUi, Display, TEXT("State: %s"), *S->DescribeState());
 	}));
 
 	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdLang(TEXT("hts.Ui.Lang"), TEXT("hts.Ui.Lang <en|hi>: switches the language of the UI."),

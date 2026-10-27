@@ -77,6 +77,18 @@ FReply SHtsScreenBase::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& I
 	return FReply::Unhandled();
 }
 
+FReply SHtsScreenBase::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	const FKey Button = MouseEvent.GetEffectingButton();
+	if (WantsBack() && (Button == EKeys::RightMouseButton || Button == EKeys::ThumbMouseButton))   // the controls take the left button; right click and the back button of the mouse go back
+	{
+		HtsUiStyle::SetUsesGamepad(false);
+		if (UHtsUiSubsystem* S = Sys()) S->Post(HtsUi::FlowEvent::Back);
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
 FReply SHtsScreenBase::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
 {
 	if (FMath::Abs(InAnalogInputEvent.GetAnalogValue()) > 0.4f) HtsUiStyle::SetUsesGamepad(true);
@@ -91,9 +103,10 @@ void SHtsUiRoot::Construct(const FArguments& InArgs)
 	[
 		SNew(SOverlay)
 		+ SOverlay::Slot()[ SNew(SBorder).Visibility(EVisibility::HitTestInvisible).BorderImage(HtsUiStyle::White()).Padding(0.f).BorderBackgroundColor_Lambda([this]() { return FSlateColor(FLinearColor(0.f, 0.f, 0.f, CurtainAlpha)); }) ]
-		+ SOverlay::Slot()[ SAssignNew(ScreenBox, SBox) ]
-		+ SOverlay::Slot()[ SAssignNew(ModalBox, SBox) ]
-		+ SOverlay::Slot()[ SAssignNew(LoadingBox, SBox) ]
+		// the boxes are not hit-testable themselves: an empty one over the screen would take every click (the mouse did nothing), only what they hold does
+		+ SOverlay::Slot()[ SAssignNew(ScreenBox, SBox).Visibility(EVisibility::SelfHitTestInvisible) ]
+		+ SOverlay::Slot()[ SAssignNew(ModalBox, SBox).Visibility(EVisibility::SelfHitTestInvisible) ]
+		+ SOverlay::Slot()[ SAssignNew(LoadingBox, SBox).Visibility(EVisibility::SelfHitTestInvisible) ]
 		+ SOverlay::Slot()[ SNew(SHtsNotifyStack).Host(InArgs._Host) ]
 	];
 	SetVisibility(EVisibility::HitTestInvisible);

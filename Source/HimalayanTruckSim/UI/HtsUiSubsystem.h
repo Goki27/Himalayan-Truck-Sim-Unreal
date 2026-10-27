@@ -79,6 +79,22 @@ public:
 	UHtsEconomySubsystem* GetEconomy() const { return Economy; }
 	/** For automation tests: an economy made without a game instance. */
 	void SetEconomyForTesting(UHtsEconomySubsystem* InEconomy) { Economy = InEconomy; }
+	/** For automation tests: the Slate root without a viewport or a player (the screens can be shown and clicked in an offscreen window). */
+	void InitializeRootForTesting();
+	/** For automation tests: the events the screens have queued and not yet run. */
+	int32 QueuedEventCount() const { return Queue.Num(); }
+	TSharedPtr<SHtsUiRoot> GetRootForTesting() const { return Root; }
+	/** The front end for a console command or a test: the event is run at once, the way a click or a key of a screen would after its queue turn. */
+	void RunFlowNow(HtsUi::FlowEvent E) { RunFlow(E); }
+	FString DescribeState() const;
+	/** Called by the input log: writes the first key / click of each screen to the log. */
+	void NoteInput(const TCHAR* What);
+	/** For automation tests: the flow sees a saved career, a named driver, a chosen start town and a truck standing on the ground (a career is created by the flow itself) (no map subsystem, no player); the economy stays real. */
+	void AssumeCareerForTesting(bool bOn) { bAssumeCareer = bOn; }
+	/** The input mode the last InputMenu / InputGame effect asked for (-1 none yet, 0 game, 1 menu), recorded also when there is no player controller. */
+	int32 LastInputMode() const { return LastInputModeSeen; }
+	/** Selects the first job of the board the player can take (what a click on a card does before JobAccepted); false when there is none. */
+	bool DebugPickFirstJob();
 	FString PlaceName(const std::string& PlaceId) const;
 	FString CargoName(const std::string& CargoId) const;
 	FString TruckName(const std::string& TruckId) const;
@@ -170,6 +186,7 @@ private:
 	void SetInputMode(bool bMenu);
 	void InjectKey(const FKey& Key);
 	void FollowPawnPause();
+	void RegisterInputLog();
 	void SpawnMenuCamera();
 	void RemoveMenuCamera();
 	UFUNCTION()
@@ -198,6 +215,10 @@ private:
 	double ClockSeconds = 0.0;
 	double PauseResumeWait = -1.0;
 	bool bPawnPausedSeen = false;
+	TSharedPtr<class IInputProcessor> InputLog;   // logs the first key and the first click of each screen (LogHtsUi: Input: ...)
+	int32 InputKeyLoggedOn = -1, InputMouseLoggedOn = -1;
+	bool bAssumeCareer = false;
+	int32 LastInputModeSeen = -1;
 
 	TWeakObjectPtr<APlayerController> Player;
 	UPROPERTY(Transient)
