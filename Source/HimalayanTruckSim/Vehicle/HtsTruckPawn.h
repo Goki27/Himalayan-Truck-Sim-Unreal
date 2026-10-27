@@ -29,6 +29,7 @@ class USceneComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class USceneCaptureComponent2D;
+class UPointLightComponent;
 class UTextureRenderTarget2D;
 class UHtsVehicleSpec;
 class UHtsVehicleDef;
@@ -239,6 +240,9 @@ private:
 	HtsVeh::Mirrors::Scheduler MirrorSched;
 	bool bMirrorTile[2] = { false, false }, bMirrorImage[2] = { false, false };
 	double MirrorMsSum = 0.0; int32 MirrorFrames = 0, MirrorRenders = 0;      // the cost of the captures on the game thread (the MIRRORS log line)
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> CabLight;      // a faint fill light inside the cab, on only in the cab view (CabLightCandela, console variable hts.CabLight)
+	void CreateCabLight();
+	void UpdateCabLight();
 	void CreateMirrors();
 	void UpdateMirrors(float Dt);
 	HtsVeh::HeadLift HeadLiftState;                          // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)

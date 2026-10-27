@@ -35,6 +35,7 @@
 #include "Vehicle/Core/HtsVehMirrors.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "Components/PointLightComponent.h"
 #include "StaticMeshResources.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Vehicle/HtsVehicleAudio.h"
@@ -413,6 +414,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		}
 	}
 	CreateMirrors();
+	CreateCabLight();
 	LoadCabNeedles();
 }
 
@@ -467,6 +469,37 @@ void AHtsTruckPawn::LoadCabNeedles()
 #if !UE_BUILD_SHIPPING
 	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %d cab gauge needles for model '%s'"), CabNeedles.Num(), *Model);
 #endif
+}
+
+namespace
+{
+	TAutoConsoleVariable<float> CVarHtsCabLight(TEXT("hts.CabLight"), static_cast<float>(HtsVeh::Cockpit::CabLightDefaultCd), TEXT("Intensity (candela) of the faint fill light inside the cab in the cab view, so the dash is readable in shade; 0 = off."), ECVF_Default);
+}
+
+void AHtsTruckPawn::CreateCabLight()
+{
+	if (!Hull || !CockpitCam || CabLight) return;
+	UPointLightComponent* L = NewObject<UPointLightComponent>(this, TEXT("CabLight"));
+	L->SetupAttachment(Hull);
+	L->SetMobility(EComponentMobility::Movable);
+	L->SetRelativeLocation(CockpitCam->GetRelativeLocation() + FVector(-15.0, 0.0, 15.0));         // a little behind and above the eye: it lights what the driver sees
+	L->IntensityUnits = ELightUnits::Candelas;
+	L->SetCastShadows(false);                                                                       // no shadow: a cheap fill
+	L->SetAttenuationRadius(280.f);
+	L->SetSourceRadius(12.f);
+	L->SetLightColor(FLinearColor(1.0f, 0.96f, 0.88f));
+	L->SetIntensity(0.f);
+	L->SetVisibility(false);
+	L->RegisterComponent();
+	CabLight = L;
+}
+
+void AHtsTruckPawn::UpdateCabLight()
+{
+	if (!CabLight) return;
+	const float I = static_cast<float>(HtsVeh::CabLightCandela(ViewIndex, CVarHtsCabLight.GetValueOnGameThread()));
+	CabLight->SetVisibility(I > 0.f);
+	CabLight->SetIntensity(I);
 }
 
 void AHtsTruckPawn::UpdateCabNeedles(float Dt)
@@ -1724,6 +1757,7 @@ void AHtsTruckPawn::Tick(float Dt)
 	UpdateWheels();
 	UpdateFeel(Dt);
 	UpdateCabNeedles(Dt);
+	UpdateCabLight();
 	UpdateMirrors(Dt);
 	const double TAudio = FPlatformTime::Seconds();
 	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Input.bIgnition, Input.bStarter, Input.bAutomatic, Dt, bCockpitView);

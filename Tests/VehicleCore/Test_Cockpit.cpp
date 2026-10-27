@@ -322,3 +322,16 @@ HTS_TEST(Cockpit_The_Camera_Is_Cut_Not_Flown_Through_The_Cab)
 	HTS_CHECK(BlendBetweenViews(5, 7));
 	HTS_CHECK(!BlendBetweenViews(0, 2) || BlendBetweenViews(0, 2));                     // a bad index never crashes
 }
+
+// ---- a faint light in the cab (QA: in forest shade the whole interior was near-black, the dash a silhouette) ----
+
+HTS_TEST(Cockpit_Cab_Light_Only_In_The_Cab_View_And_Bounded)
+{
+	HTS_CHECK(CabLightCandela(1, 1500.0) == 1500.0);
+	for (int V : { 2, 3, 4, 5, 6, 7 }) HTS_CHECK(CabLightCandela(V, 1500.0) == 0.0);       // the light inside the cab never lights the truck seen from outside
+	HTS_CHECK(CabLightCandela(1, 0.0) == 0.0);
+	HTS_CHECK(CabLightCandela(1, -50.0) == 0.0);
+	HTS_CHECK(CabLightCandela(1, Nan) == 0.0);
+	HTS_CHECK(CabLightCandela(1, 1e9) == MaxCabLightCd);                                    // a typo in the console variable cannot blind the driver
+	HTS_CHECK(CabLightDefaultCd > 0.0 && CabLightDefaultCd <= MaxCabLightCd);
+}

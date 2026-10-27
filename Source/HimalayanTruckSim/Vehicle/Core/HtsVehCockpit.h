@@ -25,6 +25,7 @@ namespace HtsVeh
 		constexpr double LiftTauS = 0.12;             // the head follows in about a tenth of a second
 		constexpr double BobGainM = 0.004;            // metres of head travel per m/s2 of body acceleration
 		constexpr double MaxBobM = 0.04;
+		constexpr double CabLightDefaultCd = 1500.0, MaxCabLightCd = 20000.0;   // a soft fill light inside the cab (candela), so the dash is readable in shade; the console variable hts.CabLight tunes it
 		constexpr double BobHz = 2.5, BobDamping = 0.55;
 	}
 
@@ -68,6 +69,14 @@ namespace HtsVeh
 		return Vec3{ Ex, Ey, Z };
 	}
 
+
+	/** The intensity of the cab's fill light (candela): the setting in the cab view, nothing in every other view (the light sits inside the cab; it must not light the truck from within when seen from outside),
+	 *  nothing for a setting that is not a positive number, at most MaxCabLightCd. */
+	inline double CabLightCandela(int View, double Setting)
+	{
+		if (View != 1 || !std::isfinite(Setting) || !(Setting > 0.0)) return 0.0;
+		return std::min(Setting, Cockpit::MaxCabLightCd);
+	}
 
 	/** Is a derived eye usable: a real number and not more than 1.5 m from the eye of the data asset? */
 	inline bool EyeIsPlausible(const Vec3& Eye, const Vec3& Authored)
