@@ -170,6 +170,7 @@ namespace HtsVeh
 		double Steer = 0.0;           // -1..1, + = right
 		bool bParkingBrake = true;
 		bool bAutomatic = true;
+		bool bClutch = false;         // the clutch pedal of the MANUAL gearbox is down: the engine is cut off from the wheels (torque cut, it revs free with the throttle); the automatic gearbox ignores it
 		int32_t EngineBrakeLevel = 0; // 0 = off .. spec levels
 		bool bAutoEngineBrake = true; // the exhaust brake comes on with the brake pedal
 		int32_t ShiftRequest = 0;     // +1 up / -1 down, consumed by the caller after the step

@@ -141,7 +141,8 @@ AHtsTruckPawn::AHtsTruckPawn()
 	Smoke = CreateDefaultSubobject<UHtsExhaustSmoke>(TEXT("Smoke"));
 
 	Input.bParkingBrake = true;
-	Input.bIgnition = false;                       // the engine is off when the level starts: the driver presses E
+	Input.bIgnition = false;                       // the engine is off when the level starts: the driver holds E (with the clutch)
+	Input.bAutomatic = false;                      // the player starts with the MANUAL gearbox (producer 2026-10-27); T switches; scripted drives and the "automatic" argument keep the automatic one
 }
 
 void AHtsTruckPawn::BeginPlay()
@@ -261,6 +262,9 @@ void AHtsTruckPawn::BeginPlay()
 				bRoute = Route.Num() >= 2 && RouteS.Last() > 1000.f;
 				if (bRoute) { Input.bParkingBrake = false; Engine.S = HtsVeh::EngineStarter::State::Running; BuildPilot(); LogTest(TEXT("ROUTE START")); }
 			}
+			bool bAutoArg = false;
+			Root->TryGetBoolField(TEXT("automatic"), bAutoArg);                                  // "automatic": true in the drive arguments: a key test without the clutch dance
+			if (bScript || bRoute || bAutoArg) Input.bAutomatic = true;                          // the scripted drives and the route autopilot drive the automatic gearbox
 		}
 	}
 #endif
@@ -1175,7 +1179,8 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 			}
 	}
 	bIgnitionKeyDown = ActionDown(PC, Action::Ignition);                                                     // the engine start is a HOLD (UpdateEngine runs HtsVeh::Ignition::Sequence)
-	bClutchDown = ActionDown(PC, Action::Clutch);                                                            // left shift / the pad's left bumper (manual gearbox)
+	bClutchDown = ActionDown(PC, Action::Clutch);                                                            // left shift / the pad left bumper (manual gearbox)
+	Input.bClutch = bClutchDown;                                                                             // the sim cuts the engine off from the wheels while it is down (manual gearbox only)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	{
 		// a gear change on the manual gearbox needs the clutch: without it the request is refused and the gearbox grinds (HtsVeh::Ignition::DecideShift)

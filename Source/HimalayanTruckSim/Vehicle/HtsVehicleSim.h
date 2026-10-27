@@ -22,6 +22,7 @@ struct FHtsDriverInput
 	float Steer = 0.f;             // -1..1, + = right
 	bool bParkingBrake = true;
 	bool bAutomatic = true;
+	bool bClutch = false;          // the clutch pedal of the manual gearbox is down (the pawn: Left Shift / left bumper): the engine is cut off from the wheels
 	int32 EngineBrakeLevel = 0;    // 0 = off .. spec levels
 	bool bAutoEngineBrake = true;  // the exhaust brake comes on with the brake pedal (ETS2 option)
 	int32 ShiftRequest = 0;        // +1 up / -1 down, consumed once by the physics thread

@@ -198,7 +198,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	{
 		FScopeLock L(&Lock);
 		In.Throttle = Input.Throttle; In.Brake = Input.Brake; In.Steer = Input.Steer;
-		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic;
+		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic; In.bClutch = Input.bClutch;
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
 		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.RangeRequest = Input.RangeRequest; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM; In.Wind = ToV3(Input.Wind);

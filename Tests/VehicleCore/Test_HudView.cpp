@@ -176,7 +176,7 @@ HTS_TEST(HudView_Ready_To_Drive_Start_Needs_No_Key_And_Says_Nothing_Alarming)
 	{
 		const ReadyStart R = ReadyToDriveState(bCrank);
 		HTS_CHECK(!R.bParkingBrake);
-		HTS_CHECK(R.bAutomatic);
+		HTS_CHECK(!R.bAutomatic);                                                            // the player starts with the manual gearbox (producer 2026-10-27), first gear in
 		HTS_CHECK(!R.bReverse);
 		const DrivePrompt P = MakePrompt(R.Engine, R.bParkingBrake, false);
 		HTS_CHECK(P.Brake.empty() && P.BrakeKey.empty());                                   // no HANDBRAKE ON

@@ -671,7 +671,8 @@ namespace HtsVeh
 			const double Rat = Ratio(Gear);
 			const double WheelRpm = Speed / (TwoPi * S.DriveRadius) * 60.0;
 			const double DrivenRpm = WheelRpm * Rat;
-			const bool bInGear = Gear != 0 && !bShifting;
+			const bool bClutchOpen = In.bClutch && !In.bAutomatic;             // the driver holds the clutch pedal down on the manual gearbox: not in gear, the fuel is NOT cut (the engine revs free)
+			const bool bInGear = Gear != 0 && !bShifting && !bClutchOpen;
 			if (S.bSlipDriveline) EngineRpm = EngineOmega / RpmToRad;
 			// legacy: the clutch slips while the wheels turn the box slower than the engage rpm; slip driveline: the engaged clutch has kept slipping (25 rad/s) for 0.4 s
 			// (the slip while it closes after a shift, ClutchRamp < 1, is not a reason to shift back)
@@ -719,7 +720,7 @@ namespace HtsVeh
 					Te = Clamp(EngineInertia / 0.15 * (Target - EngineOmega), -0.6 * S.PeakTorqueNm, 0.6 * S.PeakTorqueNm);
 				}
 				Eng.Te = Te; Eng.Ratio = Rat; Eng.bInGear = bInGear; Eng.Fuel = Fuel; Eng.LaunchFuel = Fuel / std::max(1e-3, TcScale); Eng.LaunchShare = TcScale;
-				ClutchRamp = bShifting ? 0.0 : std::min(1.0, ClutchRamp + Dt / 0.35);
+				ClutchRamp = (bShifting || bClutchOpen) ? 0.0 : std::min(1.0, ClutchRamp + Dt / 0.35);
 			}
 			else
 			{

@@ -40,7 +40,7 @@ namespace HtsVeh
 		static constexpr double CrankSeconds = 0.8;
 		EngineView Engine = EngineView::Running;
 		bool bParkingBrake = false;
-		bool bAutomatic = true;
+		bool bAutomatic = false;                  // the player starts with the manual gearbox (T switches)
 		bool bReverse = false;
 	};
 	inline ReadyStart ReadyToDriveState(bool bCrank)
