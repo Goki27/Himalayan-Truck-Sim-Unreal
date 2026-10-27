@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "Vehicle/Core/HtsVehStartTypes.h"
+#include "Vehicle/Core/HtsVehTypes.h"
 
 namespace HtsVeh
 {
@@ -50,7 +51,7 @@ namespace HtsVeh
 
 		/** The transmission modes (producer 2026-10-27): Automatic; Manual (the driver picks the gear with two keys, the clutch is automated: no clutch key); Pure real (the clutch pedal Q is worked by the driver:
 		 *  needed to start the engine and to change gear, the gearbox grinds without it). T cycles them; the settings page stores the index 0 / 1 / 2 (anything else: Manual, the default). */
-		enum class Mode { Automatic, Manual, PureReal };
+		using Mode = TransmissionMode;                         // the physics core's enum (HtsVehTypes.h): the sim owns the clutch rule of a shift (a clash is its GrindCount), this header only the words and the start
 		inline Mode NextMode(Mode M) { return M == Mode::Automatic ? Mode::Manual : (M == Mode::Manual ? Mode::PureReal : Mode::Automatic); }
 		inline Mode ModeFromIndex(int Index) { return Index == 0 ? Mode::Automatic : (Index == 2 ? Mode::PureReal : Mode::Manual); }
 		inline int ModeIndex(Mode M) { return M == Mode::Automatic ? 0 : (M == Mode::PureReal ? 2 : 1); }
@@ -58,17 +59,8 @@ namespace HtsVeh
 		/** May the starter engage: in Pure real only with the clutch pedal down, in the other two modes the start key alone is enough. */
 		inline bool StartClutchOk(Mode M, bool bClutchDown) { return M != Mode::PureReal || bClutchDown; }
 
-		/** What the gear keys do: Automatic: nothing (refused, silently); Manual: the shift goes, no clutch needed; Pure real: the shift goes with the clutch down, without it it is refused and the gearbox grinds.
-		 *  No request is nothing to refuse. */
-		struct ShiftDecision { bool bAllowed = true; bool bGrind = false; };
-		inline ShiftDecision DecideShift(Mode M, bool bClutchDown, int Request)
-		{
-			ShiftDecision D;
-			if (Request == 0) return D;
-			if (M == Mode::Automatic) D.bAllowed = false;
-			else if (M == Mode::PureReal && !bClutchDown) { D.bAllowed = false; D.bGrind = true; }
-			return D;
-		}
+		/** May R put the box in reverse / first (the pawn forces the gear, which skips the sim's clutch rule): Pure real only with the pedal down. */
+		inline bool ReverseToggleOk(Mode M, bool bClutchDown) { return M != Mode::PureReal || bClutchDown; }
 
 		/** The words of the mode: the toast after T (the UI string key and the English fallback; {0} = the clutch key) and the label of the HUD chip (key and English fallback, the UI session's texts). */
 		inline const char* ModeToastKey(Mode M) { return M == Mode::Automatic ? "hud.gearbox_auto" : (M == Mode::PureReal ? "hud.gearbox_pure" : "hud.gearbox_manual"); }

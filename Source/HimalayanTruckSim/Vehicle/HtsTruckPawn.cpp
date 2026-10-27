@@ -1183,11 +1183,12 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	if (ActionDown(PC, Action::DiffLock)) Input.bDiffLock = Input.bInterAxleLock = true;                 // held: the locks stay in
 	if (Throttle > 0.05f && Engine.Ignition()) Input.bParkingBrake = false;                  // W releases the parking brake only with the engine running: a touch of W must not roll a parked truck away
 	if (ActionPressed(PC, Action::ParkingBrake)) Input.bParkingBrake = !Input.bParkingBrake;
-	if (ActionPressed(PC, Action::ReverseToggle) && FMath::Abs(Speed) < 1.5f)
+	if (ActionPressed(PC, Action::ReverseToggle) && FMath::Abs(Speed) < 1.5f && HtsVeh::Ignition::ReverseToggleOk(GearMode, bClutchDown))
 	{
 		bReverseMode = !bReverseMode;
 		Input.ForceGear = bReverseMode ? -1 : FMath::Max(1, Spec ? Spec->StartGear : 2);
 	}
+	else if (ActionPressed(PC, Action::ReverseToggle) && FMath::Abs(Speed) < 1.5f) GrindMessageT = 2.f;               // Pure real without the clutch: refused, the HUD asks for it
 	if (ActionPressed(PC, Action::GearboxMode))                                                              // T: Automatic -> Manual -> Pure real; the HUD says which
 	{
 		GearboxToastT = 2.5f;
@@ -1225,19 +1226,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	Input.Clutch = GearMode == HtsVeh::Ignition::Mode::PureReal ? static_cast<float>(ClutchPedal.Step(bClutchDown, -1.0, Dt)) : 0.f;
 	if (GearMode == HtsVeh::Ignition::Mode::PureReal) bClutchDown = Input.Clutch >= HtsVeh::Clutch::FreeFrom;    // the start and a shift need the pedal really down, not only the key (the sim's own rule)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
-	{
-		// the gear keys per mode (HtsVeh::Ignition::DecideShift): Automatic nothing, Manual direct, Pure real with the clutch (refused and ground without it)
-		const HtsVeh::Ignition::ShiftDecision Dec = HtsVeh::Ignition::DecideShift(GearMode, bClutchDown, Input.ShiftRequest);
-		if (!Dec.bAllowed) { Input.ShiftRequest = 0; if (Dec.bGrind) { GrindMessageT = 2.f; if (Audio) Audio->Fault(); } }
-	}
-	if (!Input.bAutomatic && Input.ShiftRequest < 0 && Audio && Sim.IsValid() && Spec && LastOutput.Gear > 1)
-	{
-		// a manual downshift that would spin the engine past the redline: the gearbox grinds
-		float WheelR = 0.55f;
-		for (const FHtsAxle& Ax : Spec->Axles) { if (Ax.bDriven) { WheelR = Ax.TyreRadius; break; } }
-		const float RpmAfter = FMath::Abs(LastOutput.SpeedMs) / (2.f * PI * WheelR) * 60.f * Sim->Ratio(LastOutput.Gear - 1);
-		if (RpmAfter > Spec->RedlineRpm * 1.02f) Audio->Fault();
-	}
+	if (Input.bAutomatic) Input.ShiftRequest = 0;                                                                // the automatic box has no gear keys; in Manual the sim shifts in its time, in Pure real the sim refuses a shift without the clutch and counts the clash (GrindCount: the HUD message, the sound)
 	Input.EngineBrakeLevel = ActionDown(PC, Action::ExhaustBrake) ? 2 : 0;
 	bMapKeyDown = ActionDown(PC, Action::MiniMap);
 	// the transfer range: G toggles, the D-pad up / down (automatic gearbox) ask for high / low; one-shot like the shift request, the sim takes it only at a stop (HtsVeh::TransferRange::ShiftMaxMs) and says so when it refuses
@@ -1315,7 +1304,14 @@ void AHtsTruckPawn::UpdateEngine(float Dt)
 	{
 		// the sim stalled the engine (Pure real: the clutch let out too early, too high a gear, against the brake): the key goes off, the start sequence asks for the clutch and E again
 		if (LastOutput.StallCount > StallsSeen && LastOutput.bStalled) Engine.S = HtsVeh::EngineStarter::State::Off;
+		if (LastOutput.StallCount > StallsSeen) bStalledPrompt = true;
 		StallsSeen = LastOutput.StallCount;
+	}
+	if (LastOutput.GrindCount != GrindsSeen)
+	{
+		// the sim refused a gear change with a clash (Pure real: no clutch, reverse while rolling): the message only when the pedal really is up (the sound is the audio core's, from the same counter)
+		if (LastOutput.GrindCount > GrindsSeen && Input.Clutch < HtsVeh::Clutch::FreeFrom) GrindMessageT = 2.f;
+		GrindsSeen = LastOutput.GrindCount;
 	}
 	{
 		// the engine start: hold the key (with the clutch pressed on a manual gearbox) and the starter cranks until the engine catches; let go early and it stops; hold the key a second with the engine running
@@ -1327,6 +1323,8 @@ void AHtsTruckPawn::UpdateEngine(float Dt)
 		I.Roll = FMath::FRand();
 		const HtsVeh::Ignition::Out O = IgnitionSeq.Update(I);
 		IgnitionHint = O.Hint;
+		if (I.State != HtsVeh::EngineView::Off) bStalledPrompt = false;                                      // the restart is on its way
+		else if (bStalledPrompt && O.Hint != HtsVeh::Ignition::Hint::DidNotCatch) IgnitionHint = HtsVeh::Ignition::Hint::Stalled;      // the stall says what to do (clutch, hold E), until the next try
 		StopProgressShown = static_cast<float>(O.HoldProgress);
 		if (O.Action == HtsVeh::Ignition::Act::BeginCrank) { Engine.S = HtsVeh::EngineStarter::State::Cranking; Engine.T = 0.0; Engine.CrankSeconds = O.bWillFail ? 1e9 : O.CrankNeededS; }
 		else if (O.Action == HtsVeh::Ignition::Act::Cancel || O.Action == HtsVeh::Ignition::Act::Stop) Engine.S = HtsVeh::EngineStarter::State::Off;

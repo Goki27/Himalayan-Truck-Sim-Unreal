@@ -19,6 +19,7 @@ namespace HtsVeh
 		constexpr const char* EngineHoldKey = "hud.engine_hold";       // "ENGINE OFF - HOLD {0} to start"
 		constexpr const char* EngineClutchKey = "hud.engine_clutch";   // "ENGINE OFF - press the clutch ({1}) and HOLD {0}"
 		constexpr const char* EngineNoCatchKey = "hud.engine_nocatch"; // "The engine did not catch - let go of {0} and hold it again"
+		constexpr const char* EngineStalledKey = "hud.engine_stalled"; // "ENGINE STALLED - press the clutch ({1}) and HOLD {0} to restart" (Pure real: the sim killed the engine)
 		constexpr const char* EngineStoppingKey = "hud.engine_stopping"; // "STOPPING THE ENGINE ..."
 		constexpr const char* StartingKey = "hud.starting";            // "STARTING ..."
 		constexpr const char* HandbrakeKey = "hud.handbrake_on";       // "HANDBRAKE ON - press {0}"
@@ -93,6 +94,14 @@ namespace HtsVeh
 				const size_t Paren = P.EngineArg2.find(" (");
 				if (Paren != std::string::npos) P.EngineArg2 = P.EngineArg2.substr(0, Paren);                    // "Shift (hold)" -> "Shift"
 				P.Engine = "ENGINE OFF - press the clutch (" + P.EngineArg2 + ") and HOLD " + P.EngineArg;
+			}
+			else if (Hint == Ignition::Hint::Stalled && Clutch)
+			{
+				P.EngineKey = Prompt::EngineStalledKey;
+				P.EngineArg2 = FirstLabel(bPad ? Clutch->PadLabel : Clutch->KeyLabel);
+				const size_t Paren = P.EngineArg2.find(" (");
+				if (Paren != std::string::npos) P.EngineArg2 = P.EngineArg2.substr(0, Paren);
+				P.Engine = "ENGINE STALLED - press the clutch (" + P.EngineArg2 + ") and HOLD " + P.EngineArg + " to restart";
 			}
 			else if (Hint == Ignition::Hint::DidNotCatch)
 			{

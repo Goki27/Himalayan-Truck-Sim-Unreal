@@ -7,6 +7,6 @@ namespace HtsVeh
 
 	namespace Ignition
 	{
-		enum class Hint { None, HoldToStart, ClutchRequired, Cranking, DidNotCatch };
+		enum class Hint { None, HoldToStart, ClutchRequired, Cranking, DidNotCatch, Stalled };
 	}
 }

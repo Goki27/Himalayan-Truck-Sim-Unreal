@@ -247,6 +247,15 @@ HTS_TEST(HudView_Ignition_Prompts_Say_Hold_Name_The_Clutch_And_The_Failed_Catch)
 	const DrivePrompt Fail = MakePrompt(EngineView::Off, false, false, Hint::DidNotCatch);
 	HTS_CHECK(Has(Fail.Engine, "did not catch") && Has(Fail.Engine, "E"));
 	HTS_CHECK_EQ(Fail.EngineKey, std::string(Prompt::EngineNoCatchKey));
+	// a stall (Pure real: the sim killed the engine): the words say what to do, with the clutch and start labels of the table
+	const DrivePrompt Stall = MakePrompt(EngineView::Off, false, false, Hint::Stalled);
+	HTS_CHECK(Has(Stall.Engine, "STALLED") && Has(Stall.Engine, "(Q)") && Has(Stall.Engine, "HOLD E") && Has(Stall.Engine, "restart"));
+	HTS_CHECK_EQ(Stall.EngineKey, std::string(Prompt::EngineStalledKey));
+	HTS_CHECK_EQ(Stall.EngineArg, std::string("E"));
+	HTS_CHECK_EQ(Stall.EngineArg2, std::string("Q"));
+	HTS_CHECK(Has(MakePrompt(EngineView::Off, false, true, Hint::Stalled).EngineArg2, "LB"));
+	HTS_CHECK(MakePrompt(EngineView::Running, false, false, Hint::Stalled).Engine.empty());                    // a running engine says nothing about a stall
+	HTS_CHECK(Has(MakePrompt(EngineView::Cranking, false, false, Hint::Stalled).Engine, "STARTING"));          // the restart is on its way
 	// cranking: STARTING whatever the hint says
 	HTS_CHECK(Has(MakePrompt(EngineView::Cranking, false, false, Hint::Cranking).Engine, "STARTING"));
 	// running: nothing, until the hold to stop is on its way

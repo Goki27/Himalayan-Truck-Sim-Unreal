@@ -2,9 +2,11 @@
 // catches (the Unity behaviour he liked); the clutch must be pressed on a manual gearbox; a cold engine needs a little longer and may need a second try below freezing; a tap on E while the engine runs does
 // nothing, holding it for a second stops it (a key turn). Pure sequence logic, no Unreal: the rig below plays the pawn's part (it applies the actions and lets a crank end in a catch).
 #include "HtsTest.h"
+#include "Vehicle/Core/HtsVehTypes.h"
 #include "Vehicle/Core/HtsVehIgnition.h"
 
 #include <cmath>
+#include <type_traits>
 
 using namespace HtsVeh;
 using namespace HtsVeh::Ignition;
@@ -236,25 +238,30 @@ HTS_TEST(Mode_The_Clutch_Is_Needed_To_Start_Only_In_Pure_Real)
 	HTS_CHECK(O.Action == Act::None && O.Hint == Hint::ClutchRequired);
 }
 
-HTS_TEST(Mode_The_Gear_Keys_Per_Mode)
+HTS_TEST(Mode_Is_The_Cores_TransmissionMode)
 {
-	// automatic: the gear keys do nothing, and say nothing
-	for (const int R : { +1, -1 }) for (const bool bClutch : { false, true }) { const ShiftDecision D = DecideShift(Mode::Automatic, bClutch, R); HTS_CHECK(!D.bAllowed && !D.bGrind); }
-	// manual: direct shifts, no clutch key, no grinding
-	for (const int R : { +1, -1 }) for (const bool bClutch : { false, true }) { const ShiftDecision D = DecideShift(Mode::Manual, bClutch, R); HTS_CHECK(D.bAllowed && !D.bGrind); }
-	// pure real: with the clutch down the shift goes, without it it is refused and the gearbox grinds
-	for (const int R : { +1, -1 })
+	// one enum for the pawn, the HUD, the settings index and the sim (the physics core's HtsVeh::TransmissionMode); the clutch rule of a shift lives in the sim (GrindCount), not here
+	static_assert(std::is_same<Mode, HtsVeh::TransmissionMode>::value, "the ignition's Mode is the core's TransmissionMode");
+	HTS_CHECK(static_cast<int>(Mode::Automatic) == 0 && static_cast<int>(Mode::Manual) == 1 && static_cast<int>(Mode::PureReal) == 2);
+	for (int I = 0; I < 3; ++I)
 	{
-		ShiftDecision D = DecideShift(Mode::PureReal, true, R);
-		HTS_CHECK(D.bAllowed && !D.bGrind);
-		D = DecideShift(Mode::PureReal, false, R);
-		HTS_CHECK(!D.bAllowed && D.bGrind);
+		HtsVeh::DriverInput Drv;
+		HtsVeh::ApplyTransmission(Drv, ModeFromIndex(I));
+		HTS_CHECK(HtsVeh::TransmissionOf(Drv) == ModeFromIndex(I));                           // the core's round trip agrees with the settings index
+		HTS_CHECK(Drv.bAutomatic == (I == 0) && Drv.bClutchPedal == (I == 2));
 	}
-	// no request: nothing to refuse, nothing to grind
-	for (const Mode M : { Mode::Automatic, Mode::Manual, Mode::PureReal }) for (const bool bClutch : { false, true }) { const ShiftDecision D = DecideShift(M, bClutch, 0); HTS_CHECK(D.bAllowed && !D.bGrind); }
-	// the request is a sign: a large number counts as one
-	HTS_CHECK(DecideShift(Mode::PureReal, false, 5).bGrind);
-	HTS_CHECK(!DecideShift(Mode::Automatic, false, 5).bGrind);
+}
+
+HTS_TEST(Mode_The_Reverse_Toggle_Needs_The_Clutch_Only_In_Pure_Real)
+{
+	// R puts the box in reverse / first at a stop (ForceGear skips the sim's clutch rule), so Pure real asks for the pedal itself: no clutch, no toggle
+	for (const bool bClutch : { false, true })
+	{
+		HTS_CHECK(ReverseToggleOk(Mode::Automatic, bClutch));
+		HTS_CHECK(ReverseToggleOk(Mode::Manual, bClutch));
+	}
+	HTS_CHECK(!ReverseToggleOk(Mode::PureReal, false));
+	HTS_CHECK(ReverseToggleOk(Mode::PureReal, true));
 }
 
 HTS_TEST(Mode_Names_For_The_Toast_And_The_Chip)

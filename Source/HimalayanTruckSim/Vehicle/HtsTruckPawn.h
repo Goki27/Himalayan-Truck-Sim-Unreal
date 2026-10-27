@@ -270,6 +270,8 @@ private:
 	bool bIgnitionKeyDown = false, bClutchDown = false;
 	HtsVeh::Clutch::Pedal ClutchPedal;                      // Pure real: the clutch key as the driver's foot on the pedal (Core/HtsVehClutch.h)
 	int32 StallsSeen = 0;                                    // the sim's stall count the engine start has already answered
+	int32 GrindsSeen = 0;                                    // the sim's clash count the HUD message has already answered
+	bool bStalledPrompt = false;                             // the engine stalled and has not been started again: the prompt says so
 	// the needles of the cab's own gauges (the Gauge_* parts of the model), turned from the sim by Data/Vehicles/cab_gauges.json (Docs/TRUCK_GAUGES.md: pivot and axis in vehicle space, min / max / sweep per needle; nothing moves while the file or a model in it is missing)
 	struct FCabNeedle { TWeakObjectPtr<UStaticMeshComponent> Comp; FVector Pivot = FVector::ZeroVector, Axis = FVector::ForwardVector; float Min = 0.f, Max = 1.f, SweepDeg = 0.f, Shown = 0.f; HtsVeh::GaugeSource Source = HtsVeh::GaugeSource::None; };
 	TArray<FCabNeedle> CabNeedles;
