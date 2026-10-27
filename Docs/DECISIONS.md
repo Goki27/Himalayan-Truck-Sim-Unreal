@@ -6,6 +6,27 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-27
 
+**D-CLUTCH1 The real gearbox mode gets the driver's own clutch: it can stall the engine, grind the gears, over-rev the engine and burn its facing** (the head for the producer, 2026-10-27: "make sure those gear changes are REAL like in the real world: if you release the clutch too early the vehicle stops / the engine stalls ... we are building reality")
+- **Decision:**
+  - The clutch is a pedal 0..1 (`DriverInput::Clutch`, `FHtsDriverInput::Clutch`), not a switch.
+  - With `bClutchPedal` (the pawn sets it in the **Pure real** mode), the pedal alone sets the clutch's torque: the full clamp up to 15 % of the travel, the bite at 60 %. There is no launch control, so a clutch let out too fast, in too high a gear, against the brake or on a grade drags the engine under 450 rpm (0.75 x idle) and it stalls.
+  - A stalled engine stays dead with the key on until the starter turns it. The pawn turns the key off on `StallCount`, and the start sequence asks for the clutch and E again.
+  - A shift needs the pedal past 65 %, else it is refused and counted (`GrindCount`); reverse while rolling clashes. The synchroniser takes 0.4 s, and the throttle stays the driver's (no fuel cut, no automatic rev matching).
+  - A downshift too low goes in, and the clutch let out drives the engine past the redline: `bOverRev`, then `EngineDamage` over 1.2 x the redline.
+  - The slip heats the clutch: smoke from 250 C (`bClutchSmoke`), fade 300-450 C, glaze over 350 C (`ClutchWear`).
+  - The governor cannot lift a lugged engine past its full-load torque without boost.
+- **Kept:** Automatic and Manual (the HUD session's modes, `HtsVehIgnition.h`) keep the automated clutch and their behaviour. The tests' held gears (29 tests with `bAutomatic = false`) are unchanged.
+- **Keyboard:** the clutch key is the foot: down in 0.2 s; a tap comes up in 0.3 s; after a hold it comes up in 0.6 s, slowly through the bite (`HtsVeh::Clutch::Pedal`). A keyboard start in first needs the throttle down before the release; with none it stalls. A pad's analogue axis can feed the position directly (the HUD session's mapping).
+- **Sources** (Naunheimer, *Automotive Transmissions*; the BharatBenz 2828CH 430 mm clutch; an ITU clutch thesis; Eaton, Caterpillar, Volvo) and the measured numbers are in `Research/TRUCK_PHYSICS_REFERENCE.md` section 10.
+- **Design-value risks:**
+  - the bite position and the keyboard times;
+  - the stall speed (the head's 450);
+  - 1.35 x capacity against real 430 mm parts near 2 x;
+  - the smoke, fade and glaze rates;
+  - the over-speed damage rate;
+  - the dead engine's drag at low speed, probably 2-3 x high.
+- **How others do it:** ETS2 has an automatic clutch option and no stall. BeamNG has a clutch axis with an auto-clutch switch and stalls. Unity (ours) had an automated clutch only.
+
 **D-TRUCK1 The player's first truck is a modern Indian-market 6x4, the Tahr; the KrAZ-250 stays as the Army lorry** (the head for the producer, 2026-10-27: "to be honest I am not enjoying the driving at all; Unity driving was far better than this"; the comparison is in `Research/DRIVING_FEEL_UNITY_VS_UE.md`)
 - **Finding:**
   - Unity's starter was the same KrAZ-class lorry, but with a 9-speed box of close steps (12.65-1.00) and a 50° steering lock.

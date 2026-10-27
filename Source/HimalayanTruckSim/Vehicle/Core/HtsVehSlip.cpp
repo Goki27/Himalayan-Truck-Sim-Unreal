@@ -5,6 +5,7 @@
 //                             wheel k  (Ik/dt + R ck)(wk - wk0) = Tk - Tb_k - Trr_k - R Fx0_k   with Tk = w_k G eta S (we - G sum(w_j wj)) (+ locked-differential couplings)
 // where the tyre force is linearised as Fx = Fx0 + ck (wk - wk0). The clutch torque is clamped to its capacity (then it is a fixed torque and the system is solved again).
 #include "Vehicle/Core/HtsVehVehicle.h"
+#include "Vehicle/Core/HtsVehClutch.h"
 
 namespace HtsVeh
 {
@@ -117,7 +118,8 @@ namespace HtsVeh
 		const double RoadOmega = Dot(Body.V, Body.R.Fwd) / std::max(0.1, S.DriveRadius);
 		const double NLaunch = S.ClutchEngageRpm + 350.0 * Clamp01(Eng.LaunchFuel);
 		const double Ce = std::max(SmoothStep01(S.IdleRpm + 50.0, NLaunch, EngineOmega / RpmToRad) * Clamp01(Eng.LaunchShare), SmoothStep01(1.05 * S.IdleRpm, 1.3 * S.IdleRpm, std::min(G * WpNow, G * RoadOmega) / RpmToRad));      // signed: a box that the wheels turn against the gear (rolling back in a forward gear) is a launch, not a drive
-		const double TCap = S.bHasEngine && Eng.bInGear ? S.ClutchCapacity * PeakT * Ce * ClutchRamp : 0.0;
+		// the driver's clutch (Eng.DriverClutch >= 0): its torque is the pedal's share of the clamp and nothing else: no launch control, it can drag the engine down and stall it
+		const double TCap = S.bHasEngine && Eng.bInGear ? S.ClutchCapacity * PeakT * (Eng.DriverClutch >= 0.0 ? Eng.DriverClutch : Ce * ClutchRamp) : 0.0;
 		const double KLock = 4.0 * (Wheels.empty() ? 22.0 : Wheels[0].Inertia) / Dt;       // stiff but implicit-stable coupling of a locked differential
 
 		// brakes can stop a wheel, not turn it round: a wheel that comes to rest under its brake is held (its contact patch anchored)
@@ -128,6 +130,7 @@ namespace HtsVeh
 		std::vector<double> OmegaNew(NW, 0.0);
 		double EngineNew = EngineOmega;
 		double ClutchT = 0.0;
+		bool bSliding = false;          // the clutch carries its capacity and slips (the locked coupling's small spring slip is not heat)
 		for (int Pass = 0; Pass < 3; ++Pass)
 		{
 			// driven wheels that take part in the solve
@@ -179,7 +182,8 @@ namespace HtsVeh
 				double Wp = 0.0;
 				for (int K = 1; K < N; ++K) Wp += W1 * X[K];
 				ClutchT = ClutchS * (X[0] - G * Wp);
-				if (std::fabs(ClutchT) > TCap)
+				bSliding = std::fabs(ClutchT) > TCap;
+				if (bSliding)
 				{
 					ClutchT = Sign(ClutchT) * TCap;
 					bOk = SolveWith(0.0, true, ClutchT, X);
@@ -227,10 +231,14 @@ namespace HtsVeh
 		}
 
 		// ---- apply: engine state, wheel speeds, forces at the patches
-		EngineOmega = std::max(0.0, EngineNew);
+		EngineOmega = Eng.bMayTurnBack ? EngineNew : std::max(0.0, EngineNew);
 		double Wp = 0.0;
 		for (int32_t i = 0; i < NW; ++i) if (L[i].bDriven) Wp += W1 * OmegaNew[i];
 		ClutchSlipRad = EngineOmega - G * Wp;
+		// the slip's heat in the clutch's faces, the bell housing's air takes it away; above the glaze temperature the facing glazes for good (HtsVehClutch.h)
+		ClutchSlipW = bSliding && std::isfinite(ClutchT * ClutchSlipRad) ? std::fabs(ClutchT * ClutchSlipRad) : 0.0;
+		ClutchTemp += Dt * (ClutchSlipW - Clutch::CoolWK * (ClutchTemp - S.AmbientTemp)) / Clutch::HeatCapJK;
+		if (ClutchTemp > Clutch::GlazeC) ClutchWear = std::min(1.0, ClutchWear + Dt * Clutch::GlazeRatePer100K * (ClutchTemp - Clutch::GlazeC) / 100.0);
 		DriveForceOut = G != 0.0 ? ClutchT * G * Eta / S.DriveRadius : 0.0;
 		bAnySpin = false;
 		bAnyLock = false;

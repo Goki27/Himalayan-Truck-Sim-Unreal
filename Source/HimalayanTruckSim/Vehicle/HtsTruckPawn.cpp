@@ -274,7 +274,8 @@ void AHtsTruckPawn::ApplyGearboxMode(HtsVeh::Ignition::Mode M)
 {
 	GearMode = M;
 	Input.bAutomatic = M == HtsVeh::Ignition::Mode::Automatic;           // Manual and Pure real: the driver picks the gear; the clutch pedal reaches the sim in Pure real only (ReadDriverInput)
-	if (M != HtsVeh::Ignition::Mode::PureReal) Input.bClutch = false;
+	Input.bClutchPedal = M == HtsVeh::Ignition::Mode::PureReal;          // Pure real: the driver's own clutch (the engine can stall); the other modes have an automated clutch
+	if (!Input.bClutchPedal) Input.Clutch = 0.f;
 }
 
 void AHtsTruckPawn::StartReadyToDrive(bool bCrank)
@@ -1187,7 +1188,8 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	}
 	bIgnitionKeyDown = ActionDown(PC, Action::Ignition);                                                     // the engine start is a HOLD (UpdateEngine runs HtsVeh::Ignition::Sequence)
 	bClutchDown = ActionDown(PC, Action::Clutch);                                                            // left shift / the pad left bumper (manual gearbox)
-	Input.bClutch = bClutchDown && GearMode == HtsVeh::Ignition::Mode::PureReal;                            // the sim cuts the engine off from the wheels while it is down (Pure real only: the other modes have an automated clutch)
+	// Pure real only: the key is the driver's foot on the pedal (HtsVeh::Clutch::Pedal: down in 0.2 s, up in 0.3 s after a tap, through the bite slowly after a hold); the other modes have an automated clutch
+	Input.Clutch = GearMode == HtsVeh::Ignition::Mode::PureReal ? static_cast<float>(ClutchPedal.Step(bClutchDown, -1.0, Dt)) : 0.f;
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
 	{
 		// the gear keys per mode (HtsVeh::Ignition::DecideShift): Automatic nothing, Manual direct, Pure real with the clutch (refused and ground without it)
@@ -1273,6 +1275,12 @@ void AHtsTruckPawn::UpdateAirAlert(float Dt)
 void AHtsTruckPawn::UpdateEngine(float Dt)
 {
 	Engine.Update(Dt);
+	if (LastOutput.StallCount != StallsSeen)
+	{
+		// the sim stalled the engine (Pure real: the clutch let out too early, too high a gear, against the brake): the key goes off, the start sequence asks for the clutch and E again
+		if (LastOutput.StallCount > StallsSeen && LastOutput.bStalled) Engine.S = HtsVeh::EngineStarter::State::Off;
+		StallsSeen = LastOutput.StallCount;
+	}
 	{
 		// the engine start: hold the key (with the clutch pressed on a manual gearbox) and the starter cranks until the engine catches; let go early and it stops; hold the key a second with the engine running
 		// and it stops (HtsVeh::Ignition::Sequence, Test_Ignition.cpp). The ambient temperature from the altitude (6.5 degrees a km from a 25 degree valley): a cold morning in the mountains cranks longer

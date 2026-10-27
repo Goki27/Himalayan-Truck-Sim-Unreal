@@ -522,3 +522,35 @@ Method limits: web reading only. Scanned PDFs (UMTRI 1999 rollover report, Simmo
 10. **Rearward amplification too low**, where trailers are present (our 1.02-1.08 against 1.24 real for a tractor-semitrailer), and the opposite failure in games, trailer wobble, comes from FFB feedback loops rather than physics. (§7, §9)
 11. **Jolts in the wrong place.** Real 1.5-2.5 g shocks happen at the axles and trailer bed on bumps at 10-15 km/h; the driver's seat sees weighted RMS 0.3-1 m/s2. Game rigid bodies often put big spikes at the CG on ordinary roads. (§8)
 12. **One differential lock for everything.** A 6x4 has an inter-axle lock separate from the cross-axle locks, and braking or drive torque moves load inside a leaf tandem. (§1)
+
+---
+
+## 10. The driver's clutch, the stall and over-speed (D-CLUTCH1, 2026-10-27)
+
+The head for the producer: "if you release the clutch too early the vehicle stops / the engine stalls: the same should be reflected here, we are building reality". The model is in `Vehicle/Core/HtsVehClutch.h` (numbers), `HtsVehVehicle.cpp` (shift, stall, governor, over-speed) and `HtsVehSlip.cpp` (clutch torque, heat). It is used in the **Pure real** gearbox mode only (`DriverInput::bClutchPedal`); Automatic and Manual keep the automated clutch. Tests: `Tests/VehicleCore/Test_ManualClutch.cpp` (15). Raw notes of the source search: `claude_temp/out/sources_clutch.md`.
+
+| Number | Model | Source |
+|---|---|---|
+| The first truck's clutch | 430 mm single dry plate, hydraulic | bharatbenz.com 2828CH page (the Tahr's spec: OM 926, 236 kW, 1250 Nm, G131 9F, "430 mm") |
+| Torque capacity | 1.35 x the peak torque = 1690 Nm (`ClutchCapacity`, unchanged) | Naunheimer et al., *Automotive Transmissions*, 2nd ed. 2011, p. 385, eq. 10.5: safety factor 1.2-1.4. **Risk:** real 430 mm parts are rated 2240-2500 Nm (Eaton clutch selector; Sachs MF430), a factor near 2; such a clutch grabs harder and stalls sooner |
+| Pedal | full clamp up to 15 % of the travel, the bite at 60 % (40 % above the floor), free from 65 % | the head (35-45 %); hydraulic free play 3-8 mm (Eaton CLSM0200 p. 50). Bite and travel: no primary number found (design) |
+| Synchroniser | 0.4 s from the request to the gear in | Naunheimer p. 311 and Table 9.4 p. 319: synchronising time of a commercial vehicle below 0.4 to 0.25 s; a whole change under 1 s (p. 155) |
+| Stall speed | 0.75 x idle = 450 rpm | the head (no primary source found); heavy-truck idle 500-650 rpm (*Transport Engineer*, 6 Aug 2020) |
+| Governor at a lugged idle | its lift stops at the full-load torque the boost allows (0.4 x the curve without boost) | physics (no separate number); unchanged for the automated clutch |
+| Clutch heat | 15 kJ/K faces, 25 W/K to the bell housing (10 min) | ITU clutch thesis, Table B.1: flywheel 41 kg, pressure plate 40 kg, disc 11 kg at 540 J/kg K (22 / 22 / 15 kJ/K, derived); the faces' node sits between the plate and a 3-5 kJ/K surface layer (design); cooling design |
+| Smoke, fade, glaze | smell and smoke from 250 C; the friction falls to 60 % between 300 and 450 C (back as it cools); glaze for good above 350 C, a full glaze takes half the torque | Naunheimer p. 387: organic facing limit about 280 C; ITU thesis: 300-350 C under abuse, damage from 350-400 C, the diaphragm loses about 50 % of its clamp at 400 C. The smoke point and the rates are design values |
+| Launch heat | 120 kJ for the Tahr laden 28 t on 12 % in first, 2.5 s half clutch (band 50-200 kJ) | ITU thesis: 111.4 kJ (40 t, 10 %, first, simulation); a Volvo patent caps a launch near 200 kJ |
+| Over-speed | warning over the redline + 50; damage over 1.2 x the redline (2880 rpm), 2 x (excess / limit)^2 a second | Caterpillar US6537177: damage at about 2500-3000 rpm; Detroit DD manual: operator over-speed above 2500 rpm (search excerpt only). The rate is a design value |
+| Dead engine in gear | the existing engine drag (friction + 0.2 x peak torque of pumping at idle speed), against the turning; the engine may turn backwards when dead | Naunheimer p. 123: 260 Nm of drag at 2100 rpm for a 173 kW engine (ours about 410 Nm at 2100 for 236 kW). At low speed ours is probably 2-3 x high; a stopped engine's breakaway torque was not found |
+| Keyboard pedal | down 0.2 s; up 0.3 s after a tap (under 0.3 s), 0.6 s after a hold (0.45 s of it through the bite) | the head's numbers; no driver study found |
+
+What the tests measured (the Tahr):
+- **Start, laden 28 t, 12 %, first, half clutch over 2.5 s at half throttle:** no stall, lowest 613 rpm, 19.9 m in 12 s, 120 kJ into the clutch (+8 K).
+- **The same from the keyboard (controlled release):** moves off at 0.7 throttle (17 m); with no throttle it stalls.
+- **Third at 5 km/h, laden, 12 %, quick release at idle:** stalls, once; the engine stays dead with the ignition on until the starter turns it. First gear the same way pulls (1235 rpm).
+- **From a standstill on the flat, laden:** third with a quick release stalls; first with a controlled release at half throttle moves off (9.5 km/h). The parking brake on and the clutch let out in third: stall, the truck stays.
+- **Shift without the clutch, or with the pedal half down:** refused, a grind counted. With the pedal down the gear is in after 0.40 s and the throttle revs the free engine. Reverse while rolling: a grind.
+- **Release jolt, empty, 4th to 5th at 25 km/h:** 0.24 m/s2 with 162 rpm to take up, 3.6 m/s2 with 816 rpm.
+- **Over-speed:** free revs with the clutch down stay at 2398 rpm (fuel cut, no damage); 6th to 4th at 40 km/h laden let out quickly drives the engine to 3420 rpm, warning, damage 0.049. The automatic still refuses that downshift.
+- **Held on the bite, laden, 12 %:** smoke after 38 s, glaze after 56 s (350 C, 93 kW of slip); it cools with the clutch in.
+- **Engine off, in gear, the clutch up, laden, down 12 %, 10 s after the hill-start aid lets go:** neutral 91 m, 9th 58 m, 1st 10 m (it rolls; the dead engine brakes it, a lot in first).

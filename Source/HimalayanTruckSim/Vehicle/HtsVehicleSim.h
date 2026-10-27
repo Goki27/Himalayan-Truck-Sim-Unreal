@@ -22,7 +22,8 @@ struct FHtsDriverInput
 	float Steer = 0.f;             // -1..1, + = right
 	bool bParkingBrake = true;
 	bool bAutomatic = true;
-	bool bClutch = false;          // the clutch pedal of the manual gearbox is down (the pawn: Left Shift / left bumper): the engine is cut off from the wheels
+	float Clutch = 0.f;            // the clutch pedal of the manual gearbox, 0 = up .. 1 = on the floor (the pawn: HtsVeh::Clutch::Pedal from Left Shift / left bumper, or a pad's analogue axis)
+	bool bClutchPedal = false;     // the driver works the clutch (the player's manual gearbox): the pedal alone couples the engine, shifts need it, the engine can stall; false = the automated clutch
 	int32 EngineBrakeLevel = 0;    // 0 = off .. spec levels
 	bool bAutoEngineBrake = true;  // the exhaust brake comes on with the brake pedal (ETS2 option)
 	int32 ShiftRequest = 0;        // +1 up / -1 down, consumed once by the physics thread
@@ -81,6 +82,17 @@ struct FHtsVehicleOutput
 	bool bRangeRefused = false;    // a range request was refused in the last 0.25 s: the truck rolled (the HUD's STOP TO CHANGE RANGE)
 	bool bDiffLockIn = false;      // the dog clutch of the cross-axle locks is in (asked for, the cylinder filled, the sides turned together, under the lock's top speed): the lamp
 	bool bInterAxleLockIn = false; // the same for the lock between the driven axles
+	// the engine and the driver's clutch (HtsVeh::VehicleOut; the counts only grow: a reader compares them with the last value it saw)
+	bool bEngineRunning = false;   // the engine runs on its own fuel
+	bool bStalled = false;         // stalled: dead until the starter turns it or the key goes off (the HUD's ENGINE STALLED)
+	int32 StallCount = 0;          // stalls so far (the pawn turns the key off on a new one; the stall's sound)
+	int32 GrindCount = 0;          // gear changes refused with a clash so far (the grind's sound)
+	bool bOverRev = false;         // over the redline, the wheels drive the engine (the warning)
+	float EngineDamage = 0.f;      // 0..1, over-speed damage so far
+	float ClutchTempC = 25.f;      // degrees C of the clutch's faces
+	bool bClutchSmoke = false;     // hot enough to smell and smoke (the smoke session's hook, the HUD's warning)
+	float ClutchWear = 0.f;        // 0..1, the glaze of an overheated facing
+	float ClutchSlipKW = 0.f;      // kW the slipping clutch turns into heat (the slip's sound)
 	float TractionControl = 1.f;                 // share of the throttle the traction control lets through (1 = not acting)
 	bool bSlipDriveline = false;                 // which model is running
 };

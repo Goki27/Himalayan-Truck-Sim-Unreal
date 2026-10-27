@@ -1,4 +1,5 @@
 #include "Vehicle/Core/HtsVehVehicle.h"
+#include "Vehicle/Core/HtsVehClutch.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -299,7 +300,7 @@ namespace HtsVeh
 		Body.Mass = Clamp(Body.Mass, 100.0, 1.0e6);
 		DriverInput In = InRaw;
 		auto Sane = [](double X, double Lo, double Hi) { return std::isnan(X) ? 0.0 : Clamp(X, Lo, Hi); };
-		In.Throttle = Sane(In.Throttle, 0.0, 1.0); In.Brake = Sane(In.Brake, 0.0, 1.0); In.Steer = Sane(In.Steer, -1.0, 1.0); In.AltitudeM = Sane(In.AltitudeM, -400.0, 9000.0);
+		In.Throttle = Sane(In.Throttle, 0.0, 1.0); In.Brake = Sane(In.Brake, 0.0, 1.0); In.Steer = Sane(In.Steer, -1.0, 1.0); In.AltitudeM = Sane(In.AltitudeM, -400.0, 9000.0); In.Clutch = Sane(In.Clutch, 0.0, 1.0);
 		if (bLoadsDirty) { ComputeStaticLoads(); bLoadsDirty = false; }
 
 		// ---------------------------------------------------------------- body state
@@ -562,17 +563,24 @@ namespace HtsVeh
 		if (S.bHasEngine && NumGears > 0)
 		{
 			if (In.ForceGear != INT32_MIN) { Gear = std::clamp(In.ForceGear, -1, NumGears); ShiftTimer = 0.0; SinceShift = 10.0; }
-			if (In.ShiftRequest > 0 && ShiftTimer <= 0.0)
+			// the driver's clutch (the player's manual gearbox): a gear changes only with the pedal past the bite (else the gears clash: refused, counted for the sound); the synchroniser then
+			// takes Clutch::SyncS and the engine is the driver's meanwhile. Reverse has no synchroniser: asked for while the truck rolls, it clashes
+			const bool bPedalClutch = !In.bAutomatic && In.bClutchPedal;
+			const double ManualGap = bPedalClutch ? Clutch::SyncS : In.bAutomatic ? AutoGap() : S.ShiftTime;
+			if (bPedalClutch && In.ShiftRequest != 0 && ShiftTimer <= 0.0 && In.Clutch < Clutch::FreeFrom) ++GrindCount;
+			else if (In.ShiftRequest > 0 && ShiftTimer <= 0.0)
 			{
-				if (Gear < 0) { if (std::fabs(Speed) < 1.0) BeginShift(0, Speed, S.ShiftTime); }
-				else if (Gear < NumGears) BeginShift(Gear + 1, Speed, In.bAutomatic ? AutoGap() : S.ShiftTime);
+				if (Gear < 0) { if (std::fabs(Speed) < 1.0) BeginShift(0, Speed, bPedalClutch ? ManualGap : S.ShiftTime); }
+				else if (Gear < NumGears) BeginShift(Gear + 1, Speed, ManualGap);
 			}
 			else if (In.ShiftRequest < 0 && ShiftTimer <= 0.0)
 			{
-				// a downshift that would drive the engine past its redline is refused (the synchroniser blocks it, an automated box ignores the request; the pawn plays the grinding)
-				if (Gear > 1 && std::fabs(Speed) / std::max(0.1, S.DriveRadius) * std::fabs(Ratio(Gear - 1)) / RpmToRad > 1.02 * S.RedlineRpm) {}
-				else if (Gear > 0) BeginShift(Gear - 1, Speed, In.bAutomatic ? AutoGap() : S.ShiftTime);
-				else if (Gear == 0 && std::fabs(Speed) < 1.0) BeginShift(-1, Speed, S.ShiftTime);
+				// a downshift that would drive the engine past its redline is refused (an automated box ignores the request; the pawn plays the grinding). The driver's synchroniser lets it in: the
+				// clutch let out then drives the engine past its redline (Clutch::DamageFraction)
+				if (!bPedalClutch && Gear > 1 && std::fabs(Speed) / std::max(0.1, S.DriveRadius) * std::fabs(Ratio(Gear - 1)) / RpmToRad > 1.02 * S.RedlineRpm) {}
+				else if (Gear > 0) BeginShift(Gear - 1, Speed, ManualGap);
+				else if (Gear == 0 && std::fabs(Speed) < 1.0) BeginShift(-1, Speed, bPedalClutch ? ManualGap : S.ShiftTime);
+				else if (Gear == 0 && bPedalClutch) ++GrindCount;
 			}
 
 			// the two-speed transfer box (KrAZ-250: high 1.23, low 2.28): it changes at a stop or a walking pace (TransferRange::ShiftMaxMs), the clutch open for a second. The driver's request (the
@@ -647,7 +655,7 @@ namespace HtsVeh
 			// the launch and creep control of the automated clutch: at walking pace the brake pedal wins, the clutch does not close against a service brake held down (the torque request falls to nothing
 			// between 20 % and 50 % of the pedal). There is no legal brake-override rule for heavy trucks (Docs/Research/TRUCK_PHYSICS_REFERENCE.md): above walking pace the brakes, sized for the laden truck, have
 			// to win on their own. Two-foot hill starts are the hill-start hold's job
-			if (BrakePedal > 0.2) Fuel *= 1.0 - Clamp01((BrakePedal - 0.2) / 0.3) * (1.0 - SmoothStep01(2.0, 3.0, std::fabs(Speed)));
+			if (BrakePedal > 0.2 && !bPedalClutch) Fuel *= 1.0 - Clamp01((BrakePedal - 0.2) / 0.3) * (1.0 - SmoothStep01(2.0, 3.0, std::fabs(Speed)));
 			if (S.bSlipDriveline && S.bTractionControl)
 			{
 				// ASR: wheels that spin past the peak of the tyre curve are at the (lower) sliding force and the engine keeps them there; the engine's share is trimmed until the slip sits just past the
@@ -665,15 +673,32 @@ namespace HtsVeh
 			else TcScale = TcInteg = 1.0;
 			Fuel *= 1.0 - RscCut;                                      // roll stability control: the engine is cut
 			Fuel *= 1.0 - Clamp01(EscOver + 0.6 * EscUnder);              // yaw stability control: the engine is cut
-			if (EngineRpm > S.RedlineRpm || bShifting || (S.bSlipDriveline && !In.bIgnition)) Fuel = 0.0;
+			if (EngineRpm > S.RedlineRpm || (bShifting && !bPedalClutch) || (S.bSlipDriveline && !In.bIgnition)) Fuel = 0.0;       // the driver's own shift keeps the throttle
 			if (Gear < 0 && EngineRpm > S.RedlineRpm + 50.0) BrakePedal = std::max(BrakePedal, Clamp((EngineRpm - S.RedlineRpm - 50.0) / 400.0, 0.0, 1.0));
 
 			const double Rat = Ratio(Gear);
 			const double WheelRpm = Speed / (TwoPi * S.DriveRadius) * 60.0;
 			const double DrivenRpm = WheelRpm * Rat;
-			const bool bClutchOpen = In.bClutch && !In.bAutomatic;             // the driver holds the clutch pedal down on the manual gearbox: not in gear, the fuel is NOT cut (the engine revs free)
+			// the clutch pedal of the manual gearbox down: not in gear, the fuel is NOT cut (the engine revs free). The automated clutch opens at the pedal's free point; the driver's carries the
+			// share of its torque the pedal gives (Clutch::Engagement): open only past the bite
+			const double PedalShare = Clutch::Engagement(In.Clutch);
+			const bool bClutchOpen = !In.bAutomatic && (bPedalClutch ? PedalShare <= 0.0 : In.Clutch >= Clutch::FreeFrom);
 			const bool bInGear = Gear != 0 && !bShifting && !bClutchOpen;
-			if (S.bSlipDriveline) EngineRpm = EngineOmega / RpmToRad;
+			if (S.bSlipDriveline) EngineRpm = std::max(0.0, EngineOmega) / RpmToRad;
+			if (S.bSlipDriveline)
+			{
+				// the engine's life: it runs once it has caught on the ignition; with the driver's clutch a lugged engine under Clutch::StallRpm stalls and stays dead (no fuel, no governor) until
+				// the starter turns it or the key goes off. The automated clutch opens before that
+				if (!In.bIgnition || In.bStarter) bStalled = false;
+				if (!In.bIgnition) bEngineRunning = false;
+				else if (!bStalled && !bEngineRunning && EngineRpm >= 0.9 * S.IdleRpm) bEngineRunning = true;
+				if (bPedalClutch && bEngineRunning && !In.bStarter && EngineRpm < Clutch::StallRpm(S.IdleRpm)) { bEngineRunning = false; bStalled = true; ++StallCount; }
+				if (bStalled) Fuel = 0.0;
+				// over-speed: the wheels drive the engine past its redline (the fuel is already cut); the valves float over Clutch::DamageFraction of it
+				const double DamageRpm = Clutch::DamageFraction * S.RedlineRpm;
+				const double Excess = (EngineRpm - DamageRpm) / DamageRpm;
+				if (Excess > 0.0) EngineDamage = std::min(1.0, EngineDamage + Dt * Clutch::DamageRate * Excess * Excess);
+			}
 			// legacy: the clutch slips while the wheels turn the box slower than the engage rpm; slip driveline: the engaged clutch has kept slipping (25 rad/s) for 0.4 s
 			// (the slip while it closes after a shift, ClutchRamp < 1, is not a reason to shift back)
 			if (S.bSlipDriveline) SlipTimer = (bInGear && ClutchRamp >= 1.0 && std::fabs(ClutchSlipRad) >= 25.0) ? SlipTimer + Dt : 0.0;
@@ -695,7 +720,8 @@ namespace HtsVeh
 			// and the engine control calls the exhaust brake in at full level, so a laden truck in a low gear settles near the redline speed of that gear instead of running away
 			const double OverRpm = Clamp((EngineRpm - S.RedlineRpm) / (0.25 * S.RedlineRpm), 0.0, 2.0);
 			const bool bOverspeed = bEngaged && EngineRpm > S.RedlineRpm + 30.0;
-			const double Friction = S.PeakTorqueNm * (S.FrictionTorqueFraction * (0.25 + 0.75 * RpmNorm) * (1.0 - Fuel) + 3.0 * OverRpm * OverRpm);
+			// (the steep over-speed loss is the automated box's guard; behind the driver's clutch an engine driven past its redline only has its friction and the exhaust brake: it over-revs)
+			const double Friction = S.PeakTorqueNm * (S.FrictionTorqueFraction * (0.25 + 0.75 * RpmNorm) * (1.0 - Fuel) + (bPedalClutch ? 0.0 : 3.0 * OverRpm * OverRpm));
 			// while the ABS regulates a wheel the brake system switches the exhaust brake and the retarder off (they brake only the drive wheels and lock them on ice)
 			const int32_t EBLevel = (S.bABS && AbsTimer > 0.0 && !bOverspeed) ? 0 : bOverspeed ? S.EngineBrakeLevels : (In.bAutoEngineBrake && BrakePedal > 0.1) ? S.EngineBrakeLevels : std::clamp(In.EngineBrakeLevel, 0, S.EngineBrakeLevels);
 			bEngineBrake = bOverspeed || (EBLevel > 0 && bEngaged && Fuel < 0.05 && EngineRpm > S.IdleRpm + 150.0);
@@ -704,12 +730,22 @@ namespace HtsVeh
 			if (S.bSlipDriveline)
 			{
 				// the engine is a state with inertia (EngineOmega): its net torque goes into the implicit solve with the clutch, the differentials and the wheels (StepSlipWheels)
-				double Te = Combustion - Friction - Exhaust;
-				if (In.bIgnition && EngineRpm < S.IdleRpm + 30.0)        // idle governor: holds the idle against the friction and lifts a lugging engine
-					Te += Friction * Clamp((S.IdleRpm + 30.0 - EngineRpm) / 30.0, 0.0, 1.0) + Clamp((S.IdleRpm - EngineRpm) / 50.0, 0.0, 1.0) * 0.6 * S.PeakTorqueNm;
-				if (!In.bIgnition) Te -= 0.2 * S.PeakTorqueNm * Clamp(EngineRpm / S.IdleRpm, 0.0, 1.0);          // an engine without fuel pumps air through its cylinders: it stops in a few seconds
-				if ((In.bIgnition || In.bStarter) && EngineRpm < S.IdleRpm * 0.55) Te += 0.45 * S.PeakTorqueNm;        // the starter turns a stopped engine up to about half the idle, from where the idle governor takes it
-				if (bShifting && Gear != 0)
+				// behind the driver's clutch the losses of a dead engine turned slowly (or backwards, by the wheels) act against its turning, not as a fixed torque that would spin it backwards
+				const double DragSign = bPedalClutch ? std::tanh(EngineOmega / 2.0) : 1.0;
+				double Te = Combustion - (Friction + Exhaust) * DragSign;
+				const bool bFuelOn = In.bIgnition && !bStalled;
+				if (bFuelOn && EngineRpm < S.IdleRpm + 30.0)        // idle governor: holds the idle against the friction and lifts a lugging engine
+				{
+					double Gov = Friction * Clamp((S.IdleRpm + 30.0 - EngineRpm) / 30.0, 0.0, 1.0) + Clamp((S.IdleRpm - EngineRpm) / 50.0, 0.0, 1.0) * 0.6 * S.PeakTorqueNm;
+					// the governor's fuel stops at the full-load stop: a lugged engine behind the driver's clutch has no more than its full torque at that speed without the boost it has not built
+					// (the automated clutch opens long before. shortcut: the automated path keeps the old unlimited lift; upgrade if an automated drive ever lugs the engine under idle)
+					if (bPedalClutch) Gov = std::min(Gov, std::max(0.0, FullT * (S.bTurbo ? Lerp(S.TurboOffTorque, 1.0, TurboBoost) : 1.0) - Combustion));
+					Te += Gov;
+				}
+				if (!bFuelOn) Te -= 0.2 * S.PeakTorqueNm * Clamp(EngineRpm / S.IdleRpm, 0.0, 1.0) * DragSign;          // an engine without fuel pumps air through its cylinders: it stops in a few seconds
+				// the starter turns a stopped engine up to about half the idle, from where the idle governor takes it (the catch); a stalled engine needs the starter again
+				if (((bFuelOn && !(bPedalClutch && bEngineRunning)) || In.bStarter) && EngineRpm < S.IdleRpm * 0.55) Te += 0.45 * S.PeakTorqueNm;
+				if (bShifting && Gear != 0 && !bPedalClutch)
 				{
 					// rev matching: while the clutch is open the engine control brings the engine to the speed the new gear needs, so that the clutch closes without a long slip
 					double Wp = 0.0;
@@ -720,6 +756,8 @@ namespace HtsVeh
 					Te = Clamp(EngineInertia / 0.15 * (Target - EngineOmega), -0.6 * S.PeakTorqueNm, 0.6 * S.PeakTorqueNm);
 				}
 				Eng.Te = Te; Eng.Ratio = Rat; Eng.bInGear = bInGear; Eng.Fuel = Fuel; Eng.LaunchFuel = Fuel / std::max(1e-3, TcScale); Eng.LaunchShare = TcScale;
+				Eng.DriverClutch = bPedalClutch ? PedalShare * Clutch::FrictionShare(ClutchTemp, ClutchWear) : -1.0;
+				Eng.bMayTurnBack = bPedalClutch && !bEngineRunning;
 				ClutchRamp = (bShifting || bClutchOpen) ? 0.0 : std::min(1.0, ClutchRamp + Dt / 0.35);
 			}
 			else
@@ -1118,7 +1156,10 @@ namespace HtsVeh
 		Out.AirBar = AirBar;
 		Out.BrakeTempMax = *std::max_element(AxleTemp.begin(), AxleTemp.end());
 		Out.BrakeEffectiveness = *std::min_element(AxleEff.begin(), AxleEff.end());
-		if (S.bSlipDriveline) Out.EngineRpm = EngineOmega / RpmToRad;
+		if (S.bSlipDriveline) Out.EngineRpm = std::max(0.0, EngineOmega) / RpmToRad;
+		Out.bEngineRunning = bEngineRunning; Out.bStalled = bStalled; Out.StallCount = StallCount; Out.GrindCount = GrindCount;
+		Out.bOverRev = Out.EngineRpm > S.RedlineRpm + Clutch::OverRevMarginRpm; Out.EngineDamage = EngineDamage;
+		Out.ClutchTempC = ClutchTemp; Out.bClutchSmoke = ClutchTemp > Clutch::SmokeC; Out.ClutchWear = ClutchWear; Out.ClutchSlipKW = ClutchSlipW / 1000.0;
 
 		Result.Force = ForceSum;
 		Result.Torque = TorqueSum;

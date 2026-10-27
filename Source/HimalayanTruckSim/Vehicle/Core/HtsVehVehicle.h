@@ -87,6 +87,8 @@ namespace HtsVeh
 			double Fuel = 0.0;
 			double LaunchFuel = 0.0;    // the request without the traction control's cut: the launch speed of the clutch follows the driver (a cut makes the clutch slip, not grab)
 			double LaunchShare = 1.0;   // the traction control's share of the launch clutch's torque (it lets the clutch slip at once, the engine's torque follows through its inertia)
+			double DriverClutch = -1.0; // >= 0: the driver works the clutch, this is the share of its full torque the pedal and the facing give (no launch control); < 0: the automated clutch
+			bool bMayTurnBack = false;  // the engine is not running: the wheels may turn it backwards (a dead engine in gear on a truck rolling back)
 		};
 
 		void ComputeStaticLoads();
@@ -140,6 +142,13 @@ namespace HtsVeh
 		bool bHillHold = false, bHillArmed = true;
 		double HillHoldT = 0.0;
 		double SlipTimer = 0.0;         // s the engaged clutch has been slipping
+		// the driver's clutch and the engine's life (HtsVehClutch.h)
+		bool bEngineRunning = false, bStalled = false;
+		int32_t StallCount = 0, GrindCount = 0;
+		double ClutchTemp = 25.0;       // degrees C of the clutch's faces
+		double ClutchWear = 0.0;        // 0..1, the glaze
+		double ClutchSlipW = 0.0;       // W of slip heat this step
+		double EngineDamage = 0.0;      // 0..1
 		std::vector<double> AxleTemp;   // degrees C, brake drums per axle
 		std::vector<double> AxleEff;    // brake effectiveness per axle (fade)
 		double AirBar = 8.0;            // tank pressure

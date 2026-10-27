@@ -170,7 +170,9 @@ namespace HtsVeh
 		double Steer = 0.0;           // -1..1, + = right
 		bool bParkingBrake = true;
 		bool bAutomatic = true;
-		bool bClutch = false;         // the clutch pedal of the MANUAL gearbox is down: the engine is cut off from the wheels (torque cut, it revs free with the throttle); the automatic gearbox ignores it
+		double Clutch = 0.0;          // the clutch pedal of the MANUAL gearbox, 0 = up .. 1 = on the floor (HtsVehClutch.h: the bite at 0.6, free from 0.65); the automatic gearbox ignores it
+		bool bClutchPedal = false;    // the driver works the clutch (the player's manual gearbox): the pedal alone couples the engine, a shift needs it, the engine can stall. false = the automated clutch
+		                              // (the automatic, the tests' held gears): it closes and opens by itself, the pedal only cuts the drive
 		int32_t EngineBrakeLevel = 0; // 0 = off .. spec levels
 		bool bAutoEngineBrake = true; // the exhaust brake comes on with the brake pedal
 		int32_t ShiftRequest = 0;     // +1 up / -1 down, consumed by the caller after the step
@@ -234,6 +236,17 @@ namespace HtsVeh
 		bool bLowRangeAuto = false;    // ... put in by the automatic for a start the high range could not pull (the driver had not asked for low)
 		bool bRangeRefused = false;    // a range request was refused in the last TransferRange::RefusedHoldS: the truck rolled
 		bool bDiffLockIn = false, bInterAxleLockIn = false;   // the dog clutches of the locks are in (the driver asked, the cylinder filled, the sides turned together, under LockMaxSpeed)
+		// the engine and the driver's clutch (slip driveline; HtsVehClutch.h). The counts only grow: a reader compares them with the last value it saw (one event each)
+		bool bEngineRunning = false;  // the engine runs on its own fuel (caught, not stalled, the ignition on)
+		bool bStalled = false;        // the engine stalled and stays dead until the starter turns it (DriverInput::bStarter) or the ignition goes off
+		int32_t StallCount = 0;       // stalls so far (the HUD's ENGINE STALLED, the stall's sound)
+		int32_t GrindCount = 0;       // gear changes refused with a clash so far: the clutch not down, reverse while rolling (the grind's sound)
+		bool bOverRev = false;        // the engine is over its redline (the fuel is cut; the wheels drive it): the warning
+		double EngineDamage = 0.0;    // 0..1, over-speed damage of the engine so far (over Clutch::DamageFraction x the redline)
+		double ClutchTempC = 25.0;    // degrees C of the clutch's faces
+		bool bClutchSmoke = false;    // the facing is hot enough to smell and smoke (the smoke session's hook, the HUD's warning)
+		double ClutchWear = 0.0;      // 0..1, the glaze of an overheated facing: it carries less torque for good
+		double ClutchSlipKW = 0.0;    // kW the slipping clutch turns into heat this step (the slip's sound, the launch)
 	};
 
 	/** The rigid body the vehicle acts on, in world space, SI. */

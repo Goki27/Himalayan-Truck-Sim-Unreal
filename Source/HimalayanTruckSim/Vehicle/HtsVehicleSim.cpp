@@ -198,7 +198,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	{
 		FScopeLock L(&Lock);
 		In.Throttle = Input.Throttle; In.Brake = Input.Brake; In.Steer = Input.Steer;
-		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic; In.bClutch = Input.bClutch;
+		In.bParkingBrake = Input.bParkingBrake; In.bAutomatic = Input.bAutomatic; In.Clutch = Input.Clutch; In.bClutchPedal = Input.bClutchPedal;
 		In.EngineBrakeLevel = Input.EngineBrakeLevel; In.bAutoEngineBrake = Input.bAutoEngineBrake;
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear;
 		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.RangeRequest = Input.RangeRequest; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM; In.Wind = ToV3(Input.Wind);
@@ -298,6 +298,9 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.bLowRangeAuto = C.bLowRangeAuto;
 	Output.bRangeRefused = C.bRangeRefused;
 	Output.bDiffLockIn = C.bDiffLockIn; Output.bInterAxleLockIn = C.bInterAxleLockIn;
+	Output.bEngineRunning = C.bEngineRunning; Output.bStalled = C.bStalled; Output.StallCount = C.StallCount; Output.GrindCount = C.GrindCount;
+	Output.bOverRev = C.bOverRev; Output.EngineDamage = static_cast<float>(C.EngineDamage);
+	Output.ClutchTempC = static_cast<float>(C.ClutchTempC); Output.bClutchSmoke = C.bClutchSmoke; Output.ClutchWear = static_cast<float>(C.ClutchWear); Output.ClutchSlipKW = static_cast<float>(C.ClutchSlipKW);
 	Output.TractionControl = static_cast<float>(C.TractionControl);
 	Output.bSlipDriveline = bSlip;
 }
