@@ -243,6 +243,15 @@ private:
 	void UpdateMirrors(float Dt);
 	HtsVeh::HeadLift HeadLiftState;                          // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)
 	HtsVeh::HeadBob HeadBobState;
+	// the needles of the cab's own gauges (the Gauge_* parts of the model), turned from the sim by Data/Vehicles/cab_gauges.json (pivot, axis, dial range per model; nothing moves while the file or a model in it is missing)
+	struct FCabNeedle { TWeakObjectPtr<UStaticMeshComponent> Comp; FVector Pivot = FVector::ZeroVector, Axis = FVector::ForwardVector; float ZeroDeg = 0.f, FullDeg = 0.f, Max = 1.f, Shown = 0.f; HtsVeh::GaugeSource Source = HtsVeh::GaugeSource::None; };
+	TArray<FCabNeedle> CabNeedles;
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<UStaticMeshComponent>> PartMeshes;
+	void LoadCabNeedles();
+	void UpdateCabNeedles(float Dt);
+	HtsVeh::Lift HeadLiftNow;
+	HtsVeh::Vec3 HeadBobNow;
+	FString CockpitEyeNote;                                     // how the eye was found (authored / derived), for the shot log lines
 	bool bSteerWheelOk = false;
 	FVector SteerPivot = FVector::ZeroVector, SteerAxis = FVector::ForwardVector;
 	float SteerRadius = 20.f;

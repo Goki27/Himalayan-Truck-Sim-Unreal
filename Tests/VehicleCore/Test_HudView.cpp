@@ -209,3 +209,18 @@ HTS_TEST(HudView_The_Old_Cold_Start_Still_Prompts)
 	const DrivePrompt P = MakePrompt(EngineView::Off, true, false);
 	HTS_CHECK(!P.Engine.empty() && !P.Brake.empty());
 }
+
+// ---- the cab view has its own gauges (QA 2026-10-27: the round overlay dials sat on top of the cab's instruments)
+
+HTS_TEST(HudView_Cab_View_Hides_The_Overlay_Dials_And_Keeps_A_Small_Chip)
+{
+	const HudShape Cab = HudShapeFor(1, false);
+	HTS_CHECK(!Cab.bDials && Cab.bCabChip);
+	for (int V : { 2, 3, 4, 5, 6 }) { const HudShape S = HudShapeFor(V, false); HTS_CHECK(S.bDials && !S.bCabChip); }          // every other view keeps the dials (bumper, side, chase)
+	const HudShape Min = HudShapeFor(2, true);                                                                                   // the minimal HUD setting has its own readout
+	HTS_CHECK(!Min.bDials && !Min.bCabChip);
+	const HudShape MinCab = HudShapeFor(1, true);
+	HTS_CHECK(!MinCab.bDials && !MinCab.bCabChip);
+	const HudShape Bad = HudShapeFor(-5, false);
+	HTS_CHECK(Bad.bDials && !Bad.bCabChip);
+}

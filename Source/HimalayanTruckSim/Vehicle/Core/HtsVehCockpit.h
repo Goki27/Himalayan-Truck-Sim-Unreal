@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "Vehicle/Core/HtsVehView.h"
 
@@ -12,8 +13,8 @@ namespace HtsVeh
 	namespace Cockpit
 	{
 		constexpr double FovDeg = 85.0;               // a real cab view (80-90); the old 80 felt like a tunnel
-		constexpr double BackFromWheelM = 0.50;       // the eye is this far back along the steering column from the wheel's centre ...
-		constexpr double UpFromWheelM = 0.10;         // ... and this much higher
+		constexpr double BackFromWheelM = 0.63;       // the eye is this far back along the steering column from the wheel centre (QA 2026-10-27: 0.50 sat right at the wheel, ETS has it about 60 cm) ...
+		constexpr double UpFromWheelM = 0.20;         // ... and this much higher (the wheel should fill only the lower third of the picture)
 		constexpr double MaxEyeShiftM = 1.5;          // a derived eye further than this from the authored one is a wrong mesh: the authored eye stays
 		constexpr double LookDownStartDeg = 4.0;      // looking down less than this moves nothing
 		constexpr double LookDownFullDeg = 30.0;      // at this angle down the lift is complete
@@ -39,6 +40,30 @@ namespace HtsVeh
 	{
 		const double D = std::sqrt((Eye.X - Authored.X) * (Eye.X - Authored.X) + (Eye.Y - Authored.Y) * (Eye.Y - Authored.Y) + (Eye.Z - Authored.Z) * (Eye.Z - Authored.Z));
 		return std::isfinite(D) && D <= Cockpit::MaxEyeShiftM;
+	}
+
+	/** The turn of a needle of the cab's own gauges (degrees about its axis, relative to the mesh as imported): the rest angle at 0, the full angle at Max, linear between, stopped at both ends. A value, a
+	 *  maximum or an angle that is not usable gives the rest angle (0 when that is bad too). */
+	inline double NeedleAngleDeg(double Value, double Max, double ZeroDeg, double FullDeg)
+	{
+		const double Zero = std::isfinite(ZeroDeg) ? ZeroDeg : 0.0;
+		if (!std::isfinite(Value) || !std::isfinite(Max) || !(Max > 0.0) || !std::isfinite(FullDeg)) return Zero;
+		const double T = std::clamp(Value / Max, 0.0, 1.0);
+		return Zero + (FullDeg - Zero) * T;
+	}
+
+	/** What a needle shows: the data file names it ("speed_kmh", "rpm", "air_bar", "fuel_frac", "coolant_c", "oil_bar", "volts"); an unknown name leaves the needle at rest. */
+	enum class GaugeSource { None, Speed, Rpm, Air, Fuel, Coolant, Oil, Volts };
+	inline GaugeSource GaugeSourceFromName(const std::string& Name)
+	{
+		if (Name == "speed_kmh") return GaugeSource::Speed;
+		if (Name == "rpm") return GaugeSource::Rpm;
+		if (Name == "air_bar") return GaugeSource::Air;
+		if (Name == "fuel_frac") return GaugeSource::Fuel;
+		if (Name == "coolant_c") return GaugeSource::Coolant;
+		if (Name == "oil_bar") return GaugeSource::Oil;
+		if (Name == "volts") return GaugeSource::Volts;
+		return GaugeSource::None;
 	}
 
 	struct Lift { double UpM = 0.0; double FwdM = 0.0; };

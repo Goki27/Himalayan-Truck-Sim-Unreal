@@ -201,6 +201,10 @@ void AHtsDriveHUD::DrawHUD()
 		bContrast = St.Access.bHighContrast;
 		bMinimal = St.Gameplay.Hud == 1;
 	}
+	// the cab view (key 1) has its own gauges in the model: the round overlay dials stay away, a small digital speed / gear chip and the red lamps stay (QA 2026-10-27: double instruments, the wheel hidden)
+	const HtsVeh::HudShape Shape = HtsVeh::HudShapeFor(Truck->GetViewIndex(), bMinimal);
+	const bool bCab = Shape.bCabChip;
+	const bool bNoDials = !Shape.bDials;
 	float Hour = 12.f;
 	if (const UHtsWorldStateSubsystem* WS = UHtsWorldStateSubsystem::Get(this)) Hour = WS->GetTimeOfDayHours();
 	const float Brightness = static_cast<float>(Cl::NightBrightness(Hour));
@@ -263,7 +267,7 @@ void AHtsDriveHUD::DrawHUD()
 	const HtsVeh::RangeIndicator::Out Rg = RangeState.Update(O.bLowRange, O.bLowRangeAuto, Dt, O.bRangeRefused);       // the range the sim reports, its refusals
 
 	// ---- the speedometer
-	if (!bMinimal)
+	if (!bNoDials)
 	{
 		const float Cx = static_cast<float>(L.Speedo.Cx), Cy = static_cast<float>(L.Speedo.Cy), R = static_cast<float>(L.Speedo.R);
 		P.Disc(Cx, Cy, R, Ink);
@@ -313,7 +317,7 @@ void AHtsDriveHUD::DrawHUD()
 	}
 
 	// ---- the tachometer with the real bands of the engine
-	if (!bMinimal)
+	if (!bNoDials)
 	{
 		const float Cx = static_cast<float>(L.Tacho.Cx), Cy = static_cast<float>(L.Tacho.Cy), R = static_cast<float>(L.Tacho.R);
 		P.Disc(Cx, Cy, R, Ink);
@@ -367,8 +371,19 @@ void AHtsDriveHUD::DrawHUD()
 		}
 	}
 
+	// ---- the cab view: a small chip at the bottom right with the speed, its unit and the gear (the cab's own gauges show the rest)
+	if (bCab)
+	{
+		const float W = 150.f * S, H = 46.f * S, X = static_cast<float>(Canvas->ClipX) - W - 24.f * S, Y = static_cast<float>(Canvas->ClipY) - H - 60.f * S;
+		P.Box(X, Y, W, H, P.PanelColour(0.72f));
+		P.Box(X, Y, 4.f * S, H, Accent);
+		P.Put(P.Plain(FString::FromInt(FMath::RoundToInt(static_cast<float>(SpeedShown)))), Cream, X + 58.f * S, Y + 4.f * S, 34.f * S, 1.f, false);
+		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, X + 62.f * S, Y + 22.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
+		P.Put(P.Plain(UTF8_TO_TCHAR(Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic()).c_str())), Cream, X + W - 14.f * S, Y + 6.f * S, 30.f * S, 1.f, false);
+	}
+
 	// ---- the small gauges: air pressure, brake temperature, fuel (only what the vehicle and the game really know)
-	if (!bMinimal)
+	if (!bNoDials)
 	{
 		auto SmallGauge = [&](const Cl::Circle& C, double Value, double Max, double RedBelow, double AmberFrom, double RedFrom, const FHudText& Label, const FString& Num)
 		{
@@ -410,7 +425,7 @@ void AHtsDriveHUD::DrawHUD()
 		const float Right = static_cast<float>(L.LampStrip.X + L.LampStrip.W);
 		for (const Cl::Lamp& Lp : Cl::Lamps(In))
 		{
-			if (bMinimal && Lp.Colour != Cl::LampColour::Red) continue;
+			if (bNoDials && Lp.Colour != Cl::LampColour::Red) continue;
 			const FHudText T = P.Text(Lp.Key, "", Lp.English);
 			const float TH = static_cast<float>(L.LabelPx) * 0.95f;
 			const FVector2D Sz = P.Measure(T, TH);

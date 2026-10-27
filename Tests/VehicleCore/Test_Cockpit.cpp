@@ -137,3 +137,33 @@ HTS_TEST(Cockpit_Head_Bob_Leans_Against_The_Acceleration_Gently_And_Is_Bounded)
 	HTS_CHECK_NEAR(After.X, Before.X, 0.01);
 	HTS_CHECK(std::isfinite(N.Update(1.0, 1.0, Nan).X));
 }
+
+// ---- the needles of the cab's own gauges (QA 2026-10-27: the overlay dials were drawn over them; in the cab view the model's needles must move) ----
+
+HTS_TEST(Cockpit_Needle_Angle_Follows_The_Value_Within_Its_Dial)
+{
+	HTS_CHECK_NEAR(NeedleAngleDeg(0.0, 120.0, 0.0, 270.0), 0.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(60.0, 120.0, 0.0, 270.0), 135.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(120.0, 120.0, 0.0, 270.0), 270.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(500.0, 120.0, 0.0, 270.0), 270.0, 1e-12);          // past the end of the dial the needle stops
+	HTS_CHECK_NEAR(NeedleAngleDeg(-20.0, 120.0, 0.0, 270.0), 0.0, 1e-12);            // below zero too
+	HTS_CHECK_NEAR(NeedleAngleDeg(30.0, 120.0, -10.0, -250.0), -70.0, 1e-12);        // a dial that turns the other way, with an offset zero
+	HTS_CHECK_NEAR(NeedleAngleDeg(Nan, 120.0, 5.0, 270.0), 5.0, 1e-12);              // bad numbers: the rest position
+	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, 0.0, 5.0, 270.0), 5.0, 1e-12);
+	HTS_CHECK_NEAR(NeedleAngleDeg(10.0, Nan, 5.0, 270.0), 5.0, 1e-12);
+	HTS_CHECK(std::isfinite(NeedleAngleDeg(10.0, 120.0, Nan, 270.0)));
+}
+
+HTS_TEST(Cockpit_Gauge_Sources_Have_Names_And_An_Unknown_One_Is_Left_At_Rest)
+{
+	HTS_CHECK(GaugeSourceFromName("speed_kmh") == GaugeSource::Speed);
+	HTS_CHECK(GaugeSourceFromName("rpm") == GaugeSource::Rpm);
+	HTS_CHECK(GaugeSourceFromName("air_bar") == GaugeSource::Air);
+	HTS_CHECK(GaugeSourceFromName("fuel_frac") == GaugeSource::Fuel);
+	HTS_CHECK(GaugeSourceFromName("coolant_c") == GaugeSource::Coolant);
+	HTS_CHECK(GaugeSourceFromName("oil_bar") == GaugeSource::Oil);
+	HTS_CHECK(GaugeSourceFromName("volts") == GaugeSource::Volts);
+	HTS_CHECK(GaugeSourceFromName("") == GaugeSource::None);
+	HTS_CHECK(GaugeSourceFromName("SPEED_KMH") == GaugeSource::None);                // exact names: the data file is ours
+	HTS_CHECK(GaugeSourceFromName("banana") == GaugeSource::None);
+}

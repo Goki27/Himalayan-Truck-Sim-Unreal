@@ -33,6 +33,7 @@
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/Core/HtsVehCockpit.h"
 #include "Vehicle/Core/HtsVehMirrors.h"
+#include "Jobs/HtsEconomySubsystem.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Vehicle/HtsVehicleAudio.h"
@@ -319,6 +320,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	for (const FHtsVehiclePart& P : LoadedDef->Parts)
 	{
 		UStaticMeshComponent* C = MakeMesh(VisualRoot, P.Mesh, P.Name);
+		if (C) PartMeshes.Add(P.Name, C);
 		if (C && P.Name == FName(TEXT("Steering_Wheel"))) SteeringWheelMesh = C;
 		else if (C && P.Name == FName(TEXT("Mirror_L"))) MirrorMesh[0] = C;
 		else if (C && P.Name == FName(TEXT("Mirror_R"))) MirrorMesh[1] = C;
@@ -361,6 +363,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 #if !UE_BUILD_SHIPPING
 		UE_LOG(LogTemp, Log, TEXT("HtsTruck: COCKPIT eye authored (%.2f %.2f %.2f) wheel (%.2f %.2f %.2f) axis (%.2f %.2f %.2f) derived (%.2f %.2f %.2f) %s"), LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z,
 			WheelM.X, WheelM.Y, WheelM.Z, AxisV.X, AxisV.Y, AxisV.Z, Eye.X, Eye.Y, Eye.Z, bUse ? TEXT("USED") : TEXT("kept the authored eye"));
+		CockpitEyeNote = FString::Printf(TEXT("wheel (%.2f %.2f %.2f) m, authored eye (%.2f %.2f %.2f) m, derived eye (%.2f %.2f %.2f) m %s"), WheelM.X, WheelM.Y, WheelM.Z, LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z, Eye.X, Eye.Y, Eye.Z, bUse ? TEXT("USED") : TEXT("not used"));
 #endif
 	}
 	const int32 NumWheels = LoadedDef->Wheels.Num();
@@ -380,6 +383,81 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		}
 	}
 	CreateMirrors();
+	LoadCabNeedles();
+}
+
+void AHtsTruckPawn::LoadCabNeedles()
+{
+	CabNeedles.Reset();
+	if (!LoadedDef) return;
+	FString Text;
+	TSharedPtr<FJsonObject> Root;
+	if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Vehicles/cab_gauges.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return;
+	// the model = the folder of the body mesh (/Game/HimalayanTruckSim/Vehicles/<model>/Body)
+	FString Left, Right;
+	LoadedDef->Body.ToSoftObjectPath().ToString().Split(TEXT("/"), &Left, &Right, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	FString Model, Rest;
+	if (!Left.Split(TEXT("/"), &Rest, &Model, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) return;
+	const TArray<TSharedPtr<FJsonValue>>* Models = nullptr;
+	if (!Root->TryGetArrayField(TEXT("models"), Models)) return;
+	auto Vec3 = [](const TSharedPtr<FJsonObject>& O, const TCHAR* Field, FVector& Out)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+		if (!O->TryGetArrayField(Field, A) || A->Num() < 3) return false;
+		Out = FVector((*A)[0]->AsNumber(), (*A)[1]->AsNumber(), (*A)[2]->AsNumber());
+		return true;
+	};
+	for (const TSharedPtr<FJsonValue>& M : *Models)
+	{
+		const TSharedPtr<FJsonObject>* MO = nullptr;
+		FString Name;
+		const TArray<TSharedPtr<FJsonValue>>* Needles = nullptr;
+		if (!M.IsValid() || !M->TryGetObject(MO) || !(*MO)->TryGetStringField(TEXT("model"), Name) || Name != Model || !(*MO)->TryGetArrayField(TEXT("needles"), Needles)) continue;
+		for (const TSharedPtr<FJsonValue>& V : *Needles)
+		{
+			const TSharedPtr<FJsonObject>* NO = nullptr;
+			FString Part, Source;
+			FCabNeedle N;
+			if (!V.IsValid() || !V->TryGetObject(NO) || !(*NO)->TryGetStringField(TEXT("part"), Part) || !(*NO)->TryGetStringField(TEXT("source"), Source)) continue;
+			N.Source = HtsVeh::GaugeSourceFromName(TCHAR_TO_UTF8(*Source));
+			TObjectPtr<UStaticMeshComponent>* CompP = PartMeshes.Find(FName(*Part));
+			UStaticMeshComponent* Comp = CompP ? CompP->Get() : nullptr;
+			double A0 = 0.0, A1 = 0.0, Mx = 0.0;
+			if (N.Source == HtsVeh::GaugeSource::None || !Comp || !Vec3(*NO, TEXT("pivot"), N.Pivot) || !Vec3(*NO, TEXT("axis"), N.Axis) || N.Axis.IsNearlyZero()) continue;
+			(*NO)->TryGetNumberField(TEXT("zero_deg"), A0); (*NO)->TryGetNumberField(TEXT("full_deg"), A1); (*NO)->TryGetNumberField(TEXT("max"), Mx);
+			N.Comp = Comp; N.Axis = N.Axis.GetSafeNormal();
+			N.ZeroDeg = static_cast<float>(A0); N.FullDeg = static_cast<float>(A1); N.Max = static_cast<float>(Mx);
+			CabNeedles.Add(N);
+		}
+	}
+#if !UE_BUILD_SHIPPING
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: %d cab gauge needles for model '%s'"), CabNeedles.Num(), *Model);
+#endif
+}
+
+void AHtsTruckPawn::UpdateCabNeedles(float Dt)
+{
+	if (CabNeedles.IsEmpty() || Dt <= 0.f) return;
+	const UHtsEconomySubsystem* Eco = UHtsEconomySubsystem::Get(this);
+	const float A = 1.f - FMath::Exp(-Dt / 0.1f);
+	for (FCabNeedle& N : CabNeedles)
+	{
+		UStaticMeshComponent* C = N.Comp.Get();
+		if (!C) continue;
+		double Value = 0.0;
+		switch (N.Source)
+		{
+		case HtsVeh::GaugeSource::Speed: Value = FMath::Abs(LastOutput.SpeedMs) * 3.6; break;
+		case HtsVeh::GaugeSource::Rpm: Value = LastOutput.EngineRpm; break;
+		case HtsVeh::GaugeSource::Air: Value = LastOutput.AirBar; break;
+		case HtsVeh::GaugeSource::Fuel: Value = Eco && Eco->TankCapacity() > 0.0 ? Eco->TankLitres() / Eco->TankCapacity() : 0.0; break;
+		default: break;                                                         // coolant, oil, volts: the sim has no value yet, the needle rests
+		}
+		const float Target = static_cast<float>(HtsVeh::NeedleAngleDeg(Value, N.Max, N.ZeroDeg, N.FullDeg));
+		N.Shown += (Target - N.Shown) * A;
+		const FQuat Q(N.Axis, FMath::DegreesToRadians(N.Shown));
+		C->SetRelativeLocationAndRotation(N.Pivot - Q.RotateVector(N.Pivot), Q);
+	}
 }
 
 namespace
@@ -1072,6 +1150,7 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 		// the head: lifted and leaned forward when the driver looks down at the instruments (smoothed), a gentle bob with the body's acceleration (HtsVeh::HeadLift / HeadBob, Core/HtsVehCockpit.h)
 		const HtsVeh::Lift L = HeadLiftState.Update(LookPitch, Dt);
 		const HtsVeh::Vec3 Bob = HeadBobState.Update(A.X, A.Y, Dt);
+		HeadLiftNow = L; HeadBobNow = Bob;
 		const FVector Eye = EyeRest + FVector(L.FwdM + Bob.X, Bob.Y, L.UpM) * 100.0;
 		CockpitCam->SetRelativeLocation(Pivot + FQuat(FRotator(SwayPitch, 0.f, SwayRoll)).RotateVector(Eye - Pivot));
 	}
@@ -1139,6 +1218,7 @@ void AHtsTruckPawn::TakeShot(const TCHAR* Tag)
 	LogTest(Tag);
 #if !UE_BUILD_SHIPPING
 	LogCamGround(TEXT("CAMGROUND shot"));
+	if (ViewIndex == 1 && CockpitCam) AppendTestLog(FString::Printf(TEXT("COCKPIT shot: look pitch %.0f yaw %.0f, head lift up %.1f cm forward %.1f cm, bob %.1f %.1f cm, eye (cab space) %.1f %.1f %.1f cm; %s"), LookPitch, LookYaw, HeadLiftNow.UpM * 100.0, HeadLiftNow.FwdM * 100.0, HeadBobNow.X * 100.0, HeadBobNow.Y * 100.0, EyeRest.X, EyeRest.Y, EyeRest.Z, *CockpitEyeNote));
 #endif
 }
 
@@ -1599,6 +1679,7 @@ void AHtsTruckPawn::Tick(float Dt)
 	const double TFeel = FPlatformTime::Seconds();
 	UpdateWheels();
 	UpdateFeel(Dt);
+	UpdateCabNeedles(Dt);
 	UpdateMirrors(Dt);
 	const double TAudio = FPlatformTime::Seconds();
 	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Input.bIgnition, Input.bStarter, Input.bAutomatic, Dt, bCockpitView);

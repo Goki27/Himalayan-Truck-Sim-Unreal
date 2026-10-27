@@ -45,6 +45,17 @@ namespace HtsVeh
 		return R;
 	}
 
+	/** What the drive HUD draws in a view: the round dials (not in the cab view, whose model has its own gauges, nor in the minimal HUD of the settings) and the small speed / gear chip of the cab view. */
+	struct HudShape { bool bDials = true; bool bCabChip = false; };
+	inline HudShape HudShapeFor(int View, bool bMinimalSetting)
+	{
+		HudShape S;
+		const bool bCab = View == 1 && !bMinimalSetting;
+		S.bDials = !bMinimalSetting && View != 1;
+		S.bCabChip = bCab;
+		return S;
+	}
+
 	/** The first of several keys of a table label: "W / Up" -> "W". */
 	inline std::string FirstLabel(const char* Label)
 	{
