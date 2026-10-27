@@ -16,7 +16,7 @@ namespace HtsVeh
 		constexpr double FovDeg = 85.0;               // a real cab view (80-90); the old 80 felt like a tunnel
 		constexpr double BackFromWheelM = 0.63;       // the eye is this far back along the steering column from the wheel centre (QA 2026-10-27: 0.50 sat right at the wheel, ETS has it about 60 cm) ...
 		constexpr double UpFromWheelM = 0.30;         // ... and this much higher (producer: "the cockpit looks too low": with the default pitch below, the wheel rim sits in the lower third)
-		constexpr double RimTopY = 0.66;              // the top of the wheel rim shows this far down the picture (0 top, 1 bottom): the lower third
+		constexpr double HubY = 0.86;                 // the hub of the wheel shows this far down the picture (0 top, 1 bottom): its upper half and the hub are in view (QA: the hub sat at the bottom edge)
 		constexpr double DefaultPitchDeg = -8.0;      // the head looks a little down (ETS): the horizon moves up to about the upper third of the picture
 		constexpr double MaxEyeShiftM = 1.5;          // a derived eye further than this from the authored one is a wrong mesh: the authored eye stays
 		constexpr double LookDownStartDeg = 4.0;      // looking down less than this moves nothing
@@ -50,29 +50,24 @@ namespace HtsVeh
 		return 0.5 - 0.5 * std::tan(Rel) / TanV;
 	}
 
-	/** The eye placed by the wheel's own size: 0.63 m back along the column like EyeFromWheel, and as high as it must be for the top of the rim to show at RimTopY of the picture height (16:9, the default
-	 *  pitch, the cab's field of view), whatever the tilt of the column: the wheel fills the lower third, the horizon is in the upper. A rim radius or an axis that is not usable gives EyeFromWheel. */
-	inline Vec3 EyeForRim(const Vec3& WheelM, const Vec3& AxisFwd, double RimRadiusM)
+	/** The eye placed by the wheel: 0.63 m back along the column like EyeFromWheel, and as high as it must be for the HUB of the wheel to show at HubY of the picture height (16:9, the default pitch, the cab's
+	 *  field of view), whatever the tilt of the column: the hub and the upper half of the rim are in view, the horizon is in the upper third. An axis that is not usable gives EyeFromWheel. */
+	inline Vec3 EyeForHub(const Vec3& WheelM, const Vec3& AxisFwd)
 	{
 		const Vec3 Plain = EyeFromWheel(WheelM, AxisFwd);
-		if (!std::isfinite(RimRadiusM) || RimRadiusM < 0.1 || RimRadiusM > 0.6) return Plain;
 		const double L = std::sqrt(AxisFwd.X * AxisFwd.X + AxisFwd.Y * AxisFwd.Y + AxisFwd.Z * AxisFwd.Z);
 		if (!(std::isfinite(L) && L > 1e-6 && std::fabs(AxisFwd.Z / L) < 0.9)) return Plain;
 		const Vec3 A{ AxisFwd.X / L, AxisFwd.Y / L, AxisFwd.Z / L };
-		const double Zd = A.Z;                                                    // world up . axis
-		const Vec3 U0{ -Zd * A.X, -Zd * A.Y, 1.0 - Zd * A.Z };                      // up, made perpendicular to the column: the direction of the rim's top
-		const double UL = std::sqrt(U0.X * U0.X + U0.Y * U0.Y + U0.Z * U0.Z);
-		const Vec3 Top{ WheelM.X + RimRadiusM * U0.X / UL, WheelM.Y + RimRadiusM * U0.Y / UL, WheelM.Z + RimRadiusM * U0.Z / UL };
 		const double Ex = WheelM.X - A.X * Cockpit::BackFromWheelM, Ey = WheelM.Y - A.Y * Cockpit::BackFromWheelM;
-		const double F = Top.X - Ex;
+		const double F = WheelM.X - Ex;
 		if (!(F > 0.1)) return Plain;
 		const double Rad = 3.14159265358979323846 / 180.0;
 		const double TanV = std::tan(0.5 * Cockpit::FovDeg * Rad) / (16.0 / 9.0);
-		const double Rel = std::atan((0.5 - Cockpit::RimTopY) * 2.0 * TanV);
-		const double Elev = Rel + Cockpit::DefaultPitchDeg * Rad;
-		const double Z = std::clamp(Top.Z - F * std::tan(Elev), WheelM.Z + 0.15, WheelM.Z + 0.55);
+		const double Elev = std::atan((0.5 - Cockpit::HubY) * 2.0 * TanV) + Cockpit::DefaultPitchDeg * Rad;
+		const double Z = std::clamp(WheelM.Z - F * std::tan(Elev), WheelM.Z + 0.1, WheelM.Z + 0.6);
 		return Vec3{ Ex, Ey, Z };
 	}
+
 
 	/** Is a derived eye usable: a real number and not more than 1.5 m from the eye of the data asset? */
 	inline bool EyeIsPlausible(const Vec3& Eye, const Vec3& Authored)
@@ -107,7 +102,7 @@ namespace HtsVeh
 	/** The plane of a disc-shaped mesh (the steering wheel) from its vertices: Normal is the axis the wheel must turn about (the column), Centre the hub, found as the centre of the oriented box of the points,
 	 *  not of the axis-aligned one. The old axis (the thinnest side of the mesh's own bounding box) was only right when the wheel stood square in the mesh; the cab's wheel is tilted, so it swung. False for fewer
 	 *  than 8 points, a point that is not a number, a line or a ball. The sign of Normal is arbitrary. */
-	struct DiscFit { bool bOk = false; Vec3 Centre; Vec3 Normal; double Radius = 0.0; };      // Radius: half the larger extent in the plane (the rim)
+	struct DiscFit { bool bOk = false; Vec3 Centre; Vec3 Normal; };
 	inline DiscFit FitDisc(const std::vector<Vec3>& P)
 	{
 		DiscFit Out;
@@ -154,7 +149,6 @@ namespace HtsVeh
 		Out.Centre = Vec3{ 0, 0, 0 };
 		for (int K = 0; K < 3; ++K) { const double Mid = 0.5 * (Lo[K] + Hi[K]); Out.Centre.X += Ax[K][0] * Mid; Out.Centre.Y += Ax[K][1] * Mid; Out.Centre.Z += Ax[K][2] * Mid; }
 		Out.Normal = Vec3{ Ax[0][0], Ax[0][1], Ax[0][2] };
-		Out.Radius = 0.5 * std::max(Hi[1] - Lo[1], Hi[2] - Lo[2]);
 		Out.bOk = true;
 		return Out;
 	}

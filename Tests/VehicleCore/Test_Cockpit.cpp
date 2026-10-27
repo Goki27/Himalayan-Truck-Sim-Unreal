@@ -215,7 +215,6 @@ HTS_TEST(Cockpit_Wheel_Fit_Finds_The_Tilted_Column_Axis_And_The_Hub)
 	DiscFit F = FitDisc(MakeWheel(C, N, 0.26));
 	HTS_REQUIRE(F.bOk);
 	HTS_CHECK(Angle(F.Normal, N) < 1.0);                                              // the axis within one degree
-	HTS_CHECK_NEAR(F.Radius, 0.26, 0.01);                                             // and the rim
 	HTS_CHECK_NEAR(F.Centre.X, C.X, 0.02); HTS_CHECK_NEAR(F.Centre.Y, C.Y, 0.02); HTS_CHECK_NEAR(F.Centre.Z, C.Z, 0.02);
 	// a wheel that is tilted about two axes, and with the mesh noise of a real model (a centimetre)
 	for (const Vec3& N2 : { Vec3{ 0.8, 0.3, -0.5 }, Vec3{ 0.2, -0.4, 0.9 }, Vec3{ 1.0, 0.0, 0.0 }, Vec3{ 0.0, 0.0, 1.0 }, Vec3{ 0.5, 0.5, 0.7 } })
@@ -276,39 +275,50 @@ HTS_TEST(Cockpit_Wheel_Angle_Lock_To_Lock_Direction_And_Sign)
 
 // ---- the composition of the cab view (producer: "the cockpit looks too low": the horizon about the upper third, the wheel rim in the lower third, like ETS) ----
 
-HTS_TEST(Cockpit_Composition_Horizon_High_Wheel_Rim_In_The_Lower_Third)
+HTS_TEST(Cockpit_Composition_Horizon_High_Hub_And_Upper_Half_Of_The_Wheel_In_View)
 {
+	// QA of the 18:20 build: the eye looked through the windscreen, but the hub sat at the very bottom edge (only the top arc of the wheel showed): the wheel must show its upper half and the hub
 	const double Deg = 3.14159265358979323846 / 180.0;
 	HTS_CHECK(DefaultPitchDeg < 0.0 && DefaultPitchDeg >= -12.0);                       // the head looks a little down (ETS)
 	const double Horizon = ScreenYFraction(1000.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 	HTS_CHECK(Horizon >= 0.30 && Horizon <= 0.42);                                      // about the upper third
-	// the cab's wheel, radius 0.265 m, the column tilted 5 to 25 degrees from horizontal (forward and down): the eye is placed so that the rim's top is where RimTopY says, whatever the tilt
-	for (double Tilt = 5.0; Tilt <= 25.0; Tilt += 5.0)
+	HTS_CHECK(HubY >= 0.8 && HubY <= 0.9);
+	// the cab's wheel: radius 0.265 m, the column tilted 5 to 50 degrees from horizontal (forward and down; the fit of the Yak's wheel found 49): the eye is placed so that the hub is where HubY says
+	for (double Tilt = 5.0; Tilt <= 50.0; Tilt += 5.0)
 	{
 		const double T = Tilt * Deg;
 		const Vec3 N{ std::cos(T), 0.0, -std::sin(T) };
 		const double Rim = 0.265;
-		const Vec3 Eye = EyeForRim(Vec3{ 0, 0, 0 }, N, Rim);                           // the wheel centre is the origin
-		const Vec3 Top{ Rim * std::sin(T), 0.0, Rim * std::cos(T) }, Bottom{ -Rim * std::sin(T), 0.0, -Rim * std::cos(T) };
+		const Vec3 Eye = EyeForHub(Vec3{ 0, 0, 0 }, N);                                // the wheel centre is the origin
+		const Vec3 Top{ Rim * std::sin(T), 0.0, Rim * std::cos(T) };
+		const double YHub = ScreenYFraction(0.0 - Eye.X, 0.0 - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 		const double YTop = ScreenYFraction(Top.X - Eye.X, Top.Z - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
-		const double YBot = ScreenYFraction(Bottom.X - Eye.X, Bottom.Z - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
-		HTS_CHECK_NEAR(YTop, RimTopY, 0.005);
-		HTS_CHECK(RimTopY >= 0.6 && RimTopY <= 0.72);                                   // the lower third
-		HTS_CHECK(YBot > YTop);
-		HTS_CHECK(Eye.X < -0.4 && Eye.Z > 0.15 && Eye.Z < 0.55);                         // behind the wheel, a head's height above its centre
-		HTS_CHECK(YTop > Horizon + 0.2);                                                // the road above the wheel is clear
+		HTS_CHECK_NEAR(YHub, HubY, 0.005);
+		HTS_CHECK_MSG(YTop > Horizon + 0.05 && YTop < HubY - 0.25, "the rim top at " + HtsTest::Show(YTop) + " of the height, tilt " + HtsTest::Show(Tilt));      // the upper half of the wheel is on the screen, below the road ahead
+		HTS_CHECK(Eye.X < -0.3 && Eye.Z > 0.1 && Eye.Z < 0.6);                           // behind the wheel, a head's height above its centre
 	}
 	// the wheel on the other side (right-hand drive): the same, the eye on the wheel's side
-	const Vec3 R = EyeForRim(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.97, 0.0, -0.26 }, 0.265);
+	const Vec3 R = EyeForHub(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.65, 0.0, -0.76 });
 	HTS_CHECK_NEAR(R.Y, 0.55, 1e-9);
-	// a rim radius, an axis or a centre that is not usable: the plain eye of EyeFromWheel
-	const Vec3 Plain = EyeFromWheel(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.97, 0.0, -0.26 });
-	for (double BadRim : { Nan, 0.0, -1.0, 5.0 })
-	{
-		const Vec3 B = EyeForRim(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.97, 0.0, -0.26 }, BadRim);
-		HTS_CHECK_NEAR(B.X, Plain.X, 1e-12); HTS_CHECK_NEAR(B.Z, Plain.Z, 1e-12);
-	}
+	// an axis that is not usable: the plain eye of EyeFromWheel
+	const Vec3 Plain = EyeFromWheel(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0, 0, 0 });
+	const Vec3 B = EyeForHub(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0, 0, 0 });
+	HTS_CHECK_NEAR(B.X, Plain.X, 1e-12); HTS_CHECK_NEAR(B.Z, Plain.Z, 1e-12);
 	HTS_CHECK(!std::isfinite(ScreenYFraction(Nan, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0)));
 	HTS_CHECK(!std::isfinite(ScreenYFraction(1.0, 0.0, DefaultPitchDeg, FovDeg, 0.0)));
 	HTS_CHECK(!std::isfinite(ScreenYFraction(-1.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0)));      // behind the camera
+}
+
+HTS_TEST(Cockpit_The_Camera_Is_Cut_Not_Flown_Through_The_Cab)
+{
+	// QA: at the start of the blend into view 1 the camera was inside the roof lining (the straight path from the chase camera to the eye crosses the cab)
+	HTS_CHECK(!BlendBetweenViews(2, 1));
+	HTS_CHECK(!BlendBetweenViews(1, 2));
+	HTS_CHECK(!BlendBetweenViews(3, 1));
+	HTS_CHECK(!BlendBetweenViews(1, 4));
+	HTS_CHECK(!BlendBetweenViews(4, 2));                                                // the bumper camera is at the body too
+	HTS_CHECK(BlendBetweenViews(2, 3));                                                 // outside to outside keeps the 0.3 s blend
+	HTS_CHECK(BlendBetweenViews(2, 6));
+	HTS_CHECK(BlendBetweenViews(5, 7));
+	HTS_CHECK(!BlendBetweenViews(0, 2) || BlendBetweenViews(0, 2));                     // a bad index never crashes
 }

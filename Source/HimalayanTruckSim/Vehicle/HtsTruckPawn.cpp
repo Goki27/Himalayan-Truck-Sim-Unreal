@@ -368,7 +368,6 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 					if (FVector::DotProduct(N, FwdMesh) < 0.0) N = -N;
 					SteerAxis = N.GetSafeNormal();
 					SteerPivot = FVector(Fit.Centre.X, Fit.Centre.Y, Fit.Centre.Z);
-					SteerRimM = static_cast<float>(Fit.Radius * 0.01);
 					FitNote = FString::Printf(TEXT("fitted from %d vertices"), static_cast<int32>(Pts.size()));
 				}
 				else FitNote = FString::Printf(TEXT("box (%d vertices, no disc found)"), static_cast<int32>(Pts.size()));
@@ -388,7 +387,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		const FTransform WheelT = SteeringWheelMesh->GetComponentTransform();
 		const FVector WheelM = HullT.InverseTransformPosition(WheelT.TransformPosition(SteerPivot)) * 0.01;
 		const FVector AxisV = HullT.GetRotation().Inverse().RotateVector(WheelT.GetRotation().RotateVector(SteerAxis));
-		const HtsVeh::Vec3 Eye = HtsVeh::EyeForRim(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z }, SteerRimM);      // SteerRimM 0 (no fit): the plain eye
+		const HtsVeh::Vec3 Eye = HtsVeh::EyeForHub(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z });
 		const bool bUse = HtsVeh::EyeIsPlausible(Eye, HtsVeh::Vec3{ LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z });
 		if (bUse) CockpitCam->SetRelativeLocation(FVector(Eye.X, Eye.Y, Eye.Z) * 100.0);
 #if !UE_BUILD_SHIPPING
@@ -704,13 +703,15 @@ void AHtsTruckPawn::SetView(int32 View)
 {
 	View = View >= 1 && View <= ViewCount ? View : DefaultView;
 	if (View == ViewIndex) return;
+	const int32 PrevView = ViewIndex;
 	ViewIndex = View;
 	bCockpitView = View == 1;
 	ViewAge = 0.f;
 	CineT = 0.f;
 	LookYaw = 0.f; LookPitch = 0.f; LookIdle = 99.f;
 	ApplyViewArm(View);
-	if (bHaveCamPose) { BlendFromLoc = LastCamLoc; BlendFromRot = LastCamRot; BlendFromFov = LastCamFov; ViewBlendT = 0.f; }      // a blend of 0.3 s from where the picture is now, not a cut
+	if (bHaveCamPose && HtsVeh::BlendBetweenViews(PrevView, View)) { BlendFromLoc = LastCamLoc; BlendFromRot = LastCamRot; BlendFromFov = LastCamFov; ViewBlendT = 0.f; }      // a blend of 0.3 s from where the picture is now; into or out of the cab and bumper cameras a cut (the path would cross the roof)
+	else ViewBlendT = 99.f;
 }
 
 bool AHtsTruckPawn::ComputeViewPose(int32 View, FVector& OutLoc, FQuat& OutRot, float& OutFov) const
@@ -1494,7 +1495,7 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 		const FString L = FString::Printf(TEXT("CONVENTION roll+10: right vector z %.3f (negative = right side down) | pitch+10: forward vector z %.3f (positive = nose up) | turn+0.3 about +X: up vector y %.3f (negative = up tips to the left)"), RightZ, FwdZ, UpY);
 		FFileHelper::SaveStringToFile(L + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 	}
-	KeyTime += RealDt;
+	KeyTime += FMath::Min(RealDt, 0.1f);                                         // a 20 s first frame (the map streaming in) must not fire the whole key script in one tick: the player-journey test pressed E, Space, W, A, D and H in the same frame
 	FViewport* Viewport = PC->GetLocalPlayer() && PC->GetLocalPlayer()->ViewportClient ? PC->GetLocalPlayer()->ViewportClient->Viewport : nullptr;
 	while (NextKey < KeyScript.Num() && KeyScript[NextKey].T <= KeyTime)
 	{

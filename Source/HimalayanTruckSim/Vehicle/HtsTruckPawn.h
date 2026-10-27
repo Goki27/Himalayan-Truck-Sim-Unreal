@@ -251,7 +251,6 @@ private:
 	void UpdateCabNeedles(float Dt);
 	HtsVeh::Lift HeadLiftNow;
 	HtsVeh::Vec3 HeadBobNow;
-	float SteerRimM = 0.f;                                      // the steering wheel rim radius from the fit (m), 0 when the mesh had no usable vertex data
 	FString SteerNote;                                          // how the steering wheel axis was found, for the shot log lines
 	FString CockpitEyeNote;                                     // how the eye was found (authored / derived), for the shot log lines
 	bool bSteerWheelOk = false;

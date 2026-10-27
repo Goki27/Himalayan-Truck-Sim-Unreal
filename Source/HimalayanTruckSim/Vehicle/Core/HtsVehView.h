@@ -45,6 +45,10 @@ namespace HtsVeh
 		return R;
 	}
 
+	/** Does a change of view blend over 0.3 s? Not when the cab camera (1) or the bumper camera (4) is on either side: the straight path between them and an outside camera crosses the roof of the cab
+	 *  (QA: the camera was inside the roof lining at the start of the blend), so those changes are cuts. */
+	inline bool BlendBetweenViews(int From, int To) { return From != 1 && From != 4 && To != 1 && To != 4; }
+
 	/** What the drive HUD draws in a view: the round dials (not in the cab view, whose model has its own gauges, nor in the minimal HUD of the settings) and the small speed / gear chip of the cab view. */
 	struct HudShape { bool bDials = true; bool bCabChip = false; };
 	inline HudShape HudShapeFor(int View, bool bMinimalSetting)
