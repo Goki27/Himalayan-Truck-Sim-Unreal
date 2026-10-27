@@ -212,6 +212,7 @@ bool FHtsTrafficAutoStartTest::RunTest(const FString& Parameters)
 	const UHtsTrafficSettings* Settings = GetDefault<UHtsTrafficSettings>();
 	TestTrue(TEXT("density scale setting is in its own clamped range"), Settings->DensityScale >= 0.25f && Settings->DensityScale <= 3.0f);
 	TestTrue(TEXT("tier-A radius setting is positive"), Settings->TierAActorRadius > 0.0f);
+	TestTrue(TEXT("tier-A radius at most 300 m until Play shows the cost under 1.2 ms at more (D66)"), Settings->TierAActorRadius <= 300.0f);
 
 	FString Error;
 	const FString GamePath = FPaths::ProjectDir() / Settings->GraphPath;

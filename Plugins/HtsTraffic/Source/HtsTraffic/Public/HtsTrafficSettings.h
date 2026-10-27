@@ -39,10 +39,11 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Hts Traffic", meta = (ClampMin = "0.25", ClampMax = "3.0"))
 	float DensityScale = 1.0f;
 
-	/** Tier-A (real actor, full detail) radius around the player, metres. 500 m is the producer's ask "if the frame cost
-	 *  allows" — not independently measured here; the first real play session's ms/step is the check. */
+	/** Tier-A (real actor, full detail) radius around the player, metres. 300 m with density 1.0 (D66, 2026-10-27): tier-A
+	 *  drawing is about 37 us an actor and the producer's 500 m only "if the frame cost allows"; it goes back up only when Play's
+	 *  Hts.Traffic.Cost lines stay under 1.2 ms. */
 	UPROPERTY(EditAnywhere, config, Category = "Hts Traffic")
-	float TierAActorRadius = 500.0f;
+	float TierAActorRadius = 300.0f;
 
 	/** Half-angle (degrees) of a cheap "roughly in the camera's forward view" cone, used to keep a spawn or despawn out of
 	 *  sight in the game (a full view-frustum test needs a live FSceneView; this dot-product check is the stand-in — see
