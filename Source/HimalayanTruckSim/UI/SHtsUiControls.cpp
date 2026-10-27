@@ -3,6 +3,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
+#include "UI/Core/HtsUiCue.h"
 #include "UI/HtsUiStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -173,6 +174,7 @@ void SHtsButton::OnMouseLeave(const FPointerEvent& MouseEvent)
 FReply SHtsButton::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
 {
 	bFocused = true;
+	if (InFocusEvent.GetCause() != EFocusCause::SetDirectly) HtsUi::EmitCue(HtsUi::Cue::FocusMoved);   // a screen that opens sets its focus directly: it makes the one sound of the screen change only
 	return SCompoundWidget::OnFocusReceived(MyGeometry, InFocusEvent);
 }
 
@@ -351,7 +353,9 @@ FLinearColor SHtsRow::Background() const
 
 void SHtsRow::Step(int32 Direction)
 {
-	if (Kind == EHtsRowKind::Choice || Kind == EHtsRowKind::Toggle || Kind == EHtsRowKind::Slider) OnStepDelegate.ExecuteIfBound(Direction);
+	if (Kind != EHtsRowKind::Choice && Kind != EHtsRowKind::Toggle && Kind != EHtsRowKind::Slider) return;
+	OnStepDelegate.ExecuteIfBound(Direction);
+	HtsUi::EmitCue(HtsUi::Cue::ValueChanged);
 }
 
 void SHtsRow::SetFractionFromMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -384,6 +388,7 @@ FReply SHtsRow::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEve
 	if (Kind == EHtsRowKind::Slider)
 	{
 		bDragging = true;
+		HtsUi::EmitCue(HtsUi::Cue::ValueChanged);   // one sound for the grab, none while the bar is dragged
 		SetFractionFromMouse(MyGeometry, MouseEvent);
 		return FReply::Handled().CaptureMouse(AsShared());
 	}
@@ -444,6 +449,7 @@ void SHtsRow::OnMouseLeave(const FPointerEvent& MouseEvent)
 FReply SHtsRow::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
 {
 	bFocused = true;
+	if (InFocusEvent.GetCause() != EFocusCause::SetDirectly) HtsUi::EmitCue(HtsUi::Cue::FocusMoved);
 	OnFocusedDelegate.ExecuteIfBound(Detail);
 	return SCompoundWidget::OnFocusReceived(MyGeometry, InFocusEvent);
 }

@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "InputCoreTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "UI/Core/HtsUiCue.h"
 #include "UI/Core/HtsUiFlow.h"
 #include "UI/Core/HtsUiFlyPath.h"
 #include "UI/Core/HtsUiNotify.h"
@@ -99,6 +100,10 @@ public:
 	/** The key now in effect for an action slot (the pawn asks this when it builds its key lists). */
 	FKey GetEffectiveKey(const FString& ActionName, HtsUi::BindSlot Slot) const;
 	FSimpleMulticastDelegate OnBindingsChanged;
+
+	/** The sound moments of the front end (HtsUiCue.h) with the screen they happened on; the menu audio listens here. */
+	TMulticastDelegate<void(HtsUi::Cue, HtsUi::Screen)> OnUiCue;
+	void FireCue(HtsUi::Cue C) { OnUiCue.Broadcast(C, Flow.Current()); }
 	/** The audio volume of one bus, 0 .. 1, master included (engine, world, music, ui, voice). */
 	float GetBusVolume(const FString& Bus) const;
 	HtsUi::DisplayRevert& GetRevert() { return Revert; }

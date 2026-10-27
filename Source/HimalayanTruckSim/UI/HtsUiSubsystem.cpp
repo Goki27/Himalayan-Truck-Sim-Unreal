@@ -127,6 +127,7 @@ void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ApplyAllSettings();
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHtsUiSubsystem::TickFrame), 0.f);
 	if (Economy) Economy->OnEvent.AddUObject(this, &UHtsUiSubsystem::OnEconomyEvent);
+	HtsUi::SetCueSink([this](HtsUi::Cue C) { FireCue(C); });   // the widgets know no subsystem: they emit through this sink
 	UE_LOG(LogHtsUi, Log, TEXT("UI ready: %d texts (en + hi), language %s, %d presets."), static_cast<int32>(Strings.Size()), *FString(HtsUi::LangCode(Settings.Language.Language)), static_cast<int32>(Presets.Count()));
 }
 
@@ -142,6 +143,7 @@ void UHtsUiSubsystem::InitializeForTesting()
 void UHtsUiSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	HtsUi::SetCueSink(nullptr);
 	if (bSettingsDirty) SaveSettingsNow();
 	RemoveMenuCamera();
 	if (UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this))
@@ -487,10 +489,12 @@ void UHtsUiSubsystem::RunFlow(HtsUi::FlowEvent E)
 	if (!R.bHandled)
 	{
 		if (!R.Refusal.empty()) UE_LOG(LogHtsUi, Display, TEXT("Refused: %s"), *HtsUiStyle::FromUtf8(R.Refusal));
+		if (!R.Refusal.empty()) FireCue(HtsUi::Cue::Refused);
 		if (!R.Refusal.empty() && Strings.Has(R.Refusal)) Notify(R.Refusal.c_str(), TArray<FString>(), HtsUi::NoteKind::Warning, 2, 3.0, 1.0);
 		return;
 	}
 	SyncPresentation();
+	if (E != HtsUi::FlowEvent::BootDone && E != HtsUi::FlowEvent::LoadingDone && E != HtsUi::FlowEvent::DisplayChanged) FireCue(E == HtsUi::FlowEvent::Back ? HtsUi::Cue::Back : HtsUi::Cue::Confirmed);   // the events the system itself sends make no sound
 	RunEffects(R);
 }
 
@@ -602,6 +606,7 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 		{
 			const HtsJobs::Job& J = Economy->GetCareer().Active.Spec;
 			Notify("job.taken", { CargoName(J.CargoId), PlaceName(J.To) }, HtsUi::NoteKind::Success, 1, 3.0);
+			FireCue(HtsUi::Cue::JobTaken);
 		}
 		break;
 	case HtsUi::Effect::UnacceptJob:
@@ -700,6 +705,7 @@ TSharedPtr<SWidget> UHtsUiSubsystem::DebugBuildScreen(HtsUi::Screen S)
 void UHtsUiSubsystem::ShowScreen(HtsUi::Screen S)
 {
 	UE_LOG(LogHtsUi, Display, TEXT("Screen: %s"), ANSI_TO_TCHAR(HtsUi::ScreenName(S)));   // the recorded proof runs wait for these lines (claude_temp/scripts/menu_proof.sh)
+	FireCue(HtsUi::Cue::ScreenShown);
 	if (!Root.IsValid()) return;
 	UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
 	if (bWorldMapShown && S != HtsUi::Screen::WorldMap)
