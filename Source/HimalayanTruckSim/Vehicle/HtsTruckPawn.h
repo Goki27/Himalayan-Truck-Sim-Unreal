@@ -11,6 +11,7 @@
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/Core/HtsVehAutopilot.h"
 #include "Vehicle/Core/HtsVehCockpit.h"
+#include "Vehicle/Core/HtsVehMirrors.h"
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehFeel.h"
 #include "Vehicle/Core/HtsVehSignals.h"
@@ -27,6 +28,8 @@ class UStaticMeshComponent;
 class USceneComponent;
 class USpringArmComponent;
 class UCameraComponent;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
 class UHtsVehicleSpec;
 class UHtsVehicleDef;
 class UHtsVehicleAudio;
@@ -157,6 +160,16 @@ public:
 	 *  once with bCrank false), the parking brake is off, the gearbox is automatic in first, no "ENGINE OFF" / "HANDBRAKE ON" prompt. Not called by the scripted test drives: they keep the engine-off start. */
 	UFUNCTION(BlueprintCallable, Category = "Hts")
 	void StartReadyToDrive(bool bCrank = true);
+	// ---- cab mirrors (Core/HtsVehMirrors.h): a scene capture at each mirror of the model, rendered at 20 Hz while the mirror is on screen in the cab view; the HUD draws the render target over the glass, flipped.
+	// The switch is the console variable hts.Mirrors (1 = on, the default); the settings page sets it with SetMirrorsEnabled.
+	static void SetMirrorsEnabled(bool bOn);
+	static bool MirrorsEnabled();
+	int32 GetMirrorCount() const { return 2; }
+	UStaticMeshComponent* GetMirrorMesh(int32 I) const { return I >= 0 && I < 2 ? MirrorMesh[I].Get() : nullptr; }
+	UTextureRenderTarget2D* GetMirrorTarget(int32 I) const { return I >= 0 && I < 2 ? MirrorRT[I].Get() : nullptr; }
+	bool MirrorHasImage(int32 I) const { return I >= 0 && I < 2 && bMirrorImage[I]; }
+	void SetMirrorTile(int32 I, bool bOnScreen) { if (I >= 0 && I < 2) bMirrorTile[I] = bOnScreen; }   // the HUD says which mirror it could draw this frame
+	bool MirrorsWanted() const { return MirrorsEnabled() && (ViewIndex == 1 || ViewIndex == 4); }
 	bool IsParkingBrakeOn() const { return Input.bParkingBrake; }
 	bool IsAutomatic() const { return Input.bAutomatic; }
 	bool IsWaitingForGround() const { return !bGroundReady; }
@@ -220,7 +233,15 @@ private:
 	FVector SmokeAirArg = FVector(NAN, 0, 0);  // "smoke_air": [temperature C, humidity 0..1] of the air for the smoke (X NaN: the world state)
 	bool bEyeInit = false;
 	FVector EyeRest = FVector::ZeroVector;
-	HtsVeh::HeadLift HeadLiftState;                             // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> MirrorMesh[2];     // Mirror_L, Mirror_R of the model (parts)
+	UPROPERTY(Transient) TObjectPtr<USceneCaptureComponent2D> MirrorCap[2];
+	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> MirrorRT[2];
+	HtsVeh::Mirrors::Scheduler MirrorSched;
+	bool bMirrorTile[2] = { false, false }, bMirrorImage[2] = { false, false };
+	double MirrorMsSum = 0.0; int32 MirrorFrames = 0, MirrorRenders = 0;      // the cost of the captures on the game thread (the MIRRORS log line)
+	void CreateMirrors();
+	void UpdateMirrors(float Dt);
+	HtsVeh::HeadLift HeadLiftState;                          // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)
 	HtsVeh::HeadBob HeadBobState;
 	bool bSteerWheelOk = false;
 	FVector SteerPivot = FVector::ZeroVector, SteerAxis = FVector::ForwardVector;

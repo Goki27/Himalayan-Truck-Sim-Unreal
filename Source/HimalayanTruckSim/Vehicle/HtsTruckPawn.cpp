@@ -32,6 +32,9 @@
 #include "Vehicle/HtsVehiclePhysicsSubsystem.h"
 #include "Vehicle/Core/HtsVehView.h"
 #include "Vehicle/Core/HtsVehCockpit.h"
+#include "Vehicle/Core/HtsVehMirrors.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
 #include "HtsVehicleLampsComponent.h"
@@ -306,6 +309,8 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	{
 		UStaticMeshComponent* C = MakeMesh(VisualRoot, P.Mesh, P.Name);
 		if (C && P.Name == FName(TEXT("Steering_Wheel"))) SteeringWheelMesh = C;
+		else if (C && P.Name == FName(TEXT("Mirror_L"))) MirrorMesh[0] = C;
+		else if (C && P.Name == FName(TEXT("Mirror_R"))) MirrorMesh[1] = C;
 	}
 	// the lamps at this model's lenses (Hts::PlayerLampLayout, measured from the meshes); a vehicle with no layout drives dark
 	Hts::LampLayout LampAt;
@@ -363,6 +368,77 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 			WheelMeshes.Add(W);
 		}
 	}
+	CreateMirrors();
+}
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarHtsMirrors(TEXT("hts.Mirrors"), 1, TEXT("Cab mirrors with live reflections in the cab view: 1 on (default), 0 off (the settings page)."), ECVF_Default);
+}
+
+void AHtsTruckPawn::SetMirrorsEnabled(bool bOn) { CVarHtsMirrors->Set(bOn ? 1 : 0); }
+bool AHtsTruckPawn::MirrorsEnabled() { return CVarHtsMirrors.GetValueOnGameThread() != 0; }
+
+void AHtsTruckPawn::CreateMirrors()
+{
+	namespace Mi = HtsVeh::Mirrors;
+	if (!Hull) return;
+	for (int32 I = 0; I < 2; ++I)
+	{
+		UStaticMeshComponent* M = MirrorMesh[I];
+		if (!M || !M->GetStaticMesh() || MirrorCap[I]) continue;
+		UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this);
+		RT->RenderTargetFormat = RTF_RGBA8;
+		RT->bAutoGenerateMips = false;
+		RT->InitAutoFormat(Mi::Width, Mi::Height);
+		RT->UpdateResourceImmediate(true);
+		USceneCaptureComponent2D* Cap = NewObject<USceneCaptureComponent2D>(this, *FString::Printf(TEXT("MirrorCapture%d"), I));
+		Cap->SetupAttachment(Hull);
+		Cap->SetRelativeLocation(Hull->GetComponentTransform().InverseTransformPosition(M->Bounds.Origin));
+		Cap->SetRelativeRotation(FRotator(0.f, static_cast<float>(Mi::LookYawDeg(I == 0)), 0.f));
+		Cap->TextureTarget = RT;
+		Cap->CaptureSource = SCS_FinalColorLDR;
+		Cap->FOVAngle = static_cast<float>(Mi::FovDeg);
+		Cap->bCaptureEveryFrame = false;                          // the pawn renders it at 20 Hz while it is on screen (UpdateMirrors)
+		Cap->bCaptureOnMovement = false;
+		Cap->bAlwaysPersistRenderingState = true;                 // the exposure and the temporal state stay between the renders
+		Cap->MaxViewDistanceOverride = 25000.f;                   // a mirror shows what is near: 250 m
+		Cap->LODDistanceFactor = 2.f;                             // coarser levels of detail than the main view
+		Cap->ShowFlags.SetMotionBlur(false);
+		Cap->ShowFlags.SetBloom(false);
+		Cap->ShowFlags.SetDepthOfField(false);
+		Cap->ShowFlags.SetAmbientOcclusion(false);
+		Cap->ShowFlags.SetScreenSpaceReflections(false);
+		Cap->HideComponent(M);                                    // the capture camera sits in the housing
+		Cap->RegisterComponent();
+		MirrorCap[I] = Cap;
+		MirrorRT[I] = RT;
+	}
+}
+
+void AHtsTruckPawn::UpdateMirrors(float Dt)
+{
+	if (!MirrorCap[0] && !MirrorCap[1]) return;
+	const bool bWanted = MirrorsWanted();
+	const bool Vis[2] = { bWanted && bMirrorTile[0] && MirrorCap[0] != nullptr, bWanted && bMirrorTile[1] && MirrorCap[1] != nullptr };
+	const int32 K = MirrorSched.Next(Dt, Vis, 2);
+	if (K >= 0)
+	{
+		const double T0 = FPlatformTime::Seconds();
+		MirrorCap[K]->CaptureScene();
+		MirrorMsSum += (FPlatformTime::Seconds() - T0) * 1000.0;
+		bMirrorImage[K] = true;
+		++MirrorRenders;
+	}
+	++MirrorFrames;
+	bMirrorTile[0] = bMirrorTile[1] = false;                      // the HUD sets them again every frame it draws (not in a menu, not in the cinematic view)
+#if !UE_BUILD_SHIPPING
+	if (MirrorFrames >= 600 && MirrorRenders > 0)
+	{
+		AppendTestLog(FString::Printf(TEXT("MIRRORS %d renders in %d frames, %.3f ms a frame (game thread), %.3f ms a render"), MirrorRenders, MirrorFrames, MirrorMsSum / MirrorFrames, MirrorMsSum / MirrorRenders));
+		MirrorMsSum = 0.0; MirrorFrames = 0; MirrorRenders = 0;
+	}
+#endif
 }
 
 void AHtsTruckPawn::AddLowShapes(const UHtsVehicleSpec& S)
@@ -1471,6 +1547,7 @@ void AHtsTruckPawn::Tick(float Dt)
 	const double TFeel = FPlatformTime::Seconds();
 	UpdateWheels();
 	UpdateFeel(Dt);
+	UpdateMirrors(Dt);
 	const double TAudio = FPlatformTime::Seconds();
 	if (Audio) Audio->Update(LastOutput, Input.Throttle, Input.bParkingBrake, Input.bIgnition, Input.bStarter, Input.bAutomatic, Dt, bCockpitView);
 	if (Smoke) Smoke->Update(LastOutput, Input.Throttle, Input.bIgnition, Input.bStarter, Input.AltitudeM, Dt);

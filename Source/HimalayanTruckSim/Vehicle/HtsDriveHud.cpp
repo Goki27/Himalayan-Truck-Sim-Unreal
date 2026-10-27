@@ -6,6 +6,8 @@
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -20,6 +22,7 @@
 #include "Vehicle/Core/HtsVehAlerts.h"
 #include "Vehicle/Core/HtsVehCluster.h"
 #include "Vehicle/Core/HtsVehControls.h"
+#include "Vehicle/Core/HtsVehMirrors.h"
 #include "Vehicle/Core/HtsVehMiniMap.h"
 #include "Vehicle/Core/HtsVehRange.h"
 #include "Vehicle/Core/HtsVehView.h"
@@ -199,6 +202,40 @@ void AHtsDriveHUD::DrawHUD()
 	if (const UHtsWorldStateSubsystem* WS = UHtsWorldStateSubsystem::Get(this)) Hour = WS->GetTimeOfDayHours();
 	const float Brightness = static_cast<float>(Cl::NightBrightness(Hour));
 	FPainter P(*this, Canvas, Ui, Brightness, Opacity, bContrast);
+
+	// ------------------------------------------------------------------------------------------------------ the cab mirrors: the render target of each mirror over the projected glass of its model, flipped
+	if (AHtsTruckPawn* TruckW = Cast<AHtsTruckPawn>(GetOwningPawn()))
+	{
+		const bool bWanted = TruckW->MirrorsWanted();
+		for (int32 I = 0; I < TruckW->GetMirrorCount(); ++I)
+		{
+			HtsVeh::Mirrors::Rect R;
+			bool bTile = false;
+			const UStaticMeshComponent* M = TruckW->GetMirrorMesh(I);
+			UTextureRenderTarget2D* RT = TruckW->GetMirrorTarget(I);
+			if (bWanted && M && RT)
+			{
+				const FBox Box = M->Bounds.GetBox();
+				HtsVeh::Mirrors::Pt Pts[8];
+				bool bFront = true;
+				for (int32 K = 0; K < 8; ++K)
+				{
+					const FVector C((K & 1) ? Box.Max.X : Box.Min.X, (K & 2) ? Box.Max.Y : Box.Min.Y, (K & 4) ? Box.Max.Z : Box.Min.Z);
+					const FVector Q = Canvas->Project(C);
+					if (Q.Z <= 0.0) bFront = false;
+					Pts[K] = HtsVeh::Mirrors::Pt{ Q.X, Q.Y };
+				}
+				bTile = bFront && HtsVeh::Mirrors::TileFor(Pts, 8, Canvas->ClipX, Canvas->ClipY, R);
+			}
+			TruckW->SetMirrorTile(I, bTile);
+			if (!bTile || !TruckW->MirrorHasImage(I)) continue;
+			const float W = static_cast<float>(R.X1 - R.X0), H = static_cast<float>(R.Y1 - R.Y0);
+			FCanvasTileItem Tile(FVector2D(R.X0, R.Y0), RT->GameThread_GetRenderTargetResource(), FVector2D(W, H), FVector2D(1.f, 0.f), FVector2D(0.f, 1.f), FLinearColor::White);          // U flipped: a mirror image
+			Tile.BlendMode = SE_BLEND_Opaque;
+			Canvas->DrawItem(Tile);
+			P.Frame(static_cast<float>(R.X0), static_cast<float>(R.Y0), W, H, 2.f, FLinearColor(0.02f, 0.02f, 0.02f, 1.f));
+		}
+	}
 
 	const FHtsVehicleOutput& O = Truck->GetOutput();
 	const Cl::Layout L = Cl::MakeLayout(Canvas->SizeX, Canvas->SizeY, UiScale);
