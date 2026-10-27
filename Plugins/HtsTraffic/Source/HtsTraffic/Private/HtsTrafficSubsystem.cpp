@@ -53,6 +53,7 @@ namespace
 
 bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 {
+	JoinStep(); // never under a step still running on the old world
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *Path))
 	{
@@ -99,6 +100,7 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	Locator = MoveTemp(NewLocator);
 	MotionTracks.Empty(); // a new world: its vehicles are new
 	SimCarry = 0.0;
+	DisplayTime = -1.0;
 	LampWas.Empty();
 	SetAmbient(Daylight, FogVisibilityM); // the new world drives in the same light
 	bHasPlayerBody = false;
@@ -125,13 +127,14 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 void UHtsTrafficSubsystem::Tick(float DeltaTime)
 {
 	const double Start = FPlatformTime::Seconds();
+	JoinStep(); // the step launched at the end of the last frame: its results first, the world is idle from here to the launch below
 	if (bAutoStarted)
 	{
 		UpdateObserverFromPlayer();
 		TimeSinceAutoStart += DeltaTime;
 		RunTestHooks(DeltaTime);
 	}
-	StepSimulation(DeltaTime);
+	FrameSimulation(DeltaTime, true);
 	LastFrameMs_ = (FPlatformTime::Seconds() - Start) * 1000.0;
 	if (bAutoStarted && !bPaused) LogCost(DeltaTime);
 }
@@ -163,12 +166,14 @@ void UHtsTrafficSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (UWorld* W = GetWorld()) DestroyLeftoverTrafficActors(*W); // cleans the editor world too, the moment this code is loaded
 }
 
-void UHtsTrafficSubsystem::DestroyLeftoverTrafficActors(UWorld& InWorld)
+void UHtsTrafficSubsystem::DestroyLeftoverTrafficActors(UWorld& InWorld, bool bOnlyFromDisk)
 {
 	TArray<AActor*> ToDestroy;
 	for (TActorIterator<AHtsTrafficVehicleActor> It(&InWorld); It; ++It) ToDestroy.Add(*It);
 	for (TActorIterator<AHtsTrafficPartVehicleActor> It(&InWorld); It; ++It) ToDestroy.Add(*It);
 	for (TActorIterator<AHtsTrafficMidFarActor> It(&InWorld); It; ++It) ToDestroy.Add(*It);
+	// not RF_Transient: UCLASS(Transient) gives every instance that flag, loaded ones too
+	if (bOnlyFromDisk) ToDestroy.RemoveAll([](const AActor* A) { return !A->HasAnyFlags(RF_WasLoaded); });
 	for (AActor* Actor : ToDestroy) Actor->Destroy();
 	if (ToDestroy.Num() > 0)
 		UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: destroyed %d leftover traffic actor(s) already in the world (editor-saved, or a PIE duplicate of the editor world's own)"), ToDestroy.Num());
@@ -214,6 +219,7 @@ void UHtsTrafficSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void UHtsTrafficSubsystem::Deinitialize()
 {
+	JoinStep(); // a step on a worker holds this subsystem: never torn down under it
 	ClearVehicles();
 	Super::Deinitialize();
 }
@@ -287,22 +293,40 @@ std::function<bool(const Hts::Vec2&)> UHtsTrafficSubsystem::MakeStartupExclusion
 
 void UHtsTrafficSubsystem::StepSimulation(double Dt)
 {
+	JoinStep();
+	FrameSimulation(Dt, false);
+}
+
+void UHtsTrafficSubsystem::FrameSimulation(double Dt, bool bAsync)
+{
 	if (bPaused || !World.IsValid() || !Planner.IsValid()) return;
 	if (!(Dt >= 0.0)) Dt = 0.0;
 
 	// the world at its own fixed pace (as GTA and ETS2 traffic do), as many steps as this frame's time holds; a hitch longer than three
 	// steps is dropped, not replayed in one frame
 	SimCarry = FMath::Min(SimCarry + FMath::Min(Dt, 0.25), 3.0 * SimStepS + 1e-9);
-	StepsLastFrame_ = 0;
-	const double Start = FPlatformTime::Seconds();
-	while (SimCarry >= SimStepS - 1e-9)
+	int32 Steps = 0;
+	while (SimCarry >= SimStepS - 1e-9 && Steps < 3)
 	{
 		SimCarry = FMath::Max(0.0, SimCarry - SimStepS);
-		++StepsLastFrame_;
-		StepWorldOnce(SimStepS);
+		++Steps;
 	}
+	StepsLastFrame_ = Steps;
+	const double Start = FPlatformTime::Seconds();
+	if (!bAsync)
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			PreStep(SimStepS);
+			World->Step(SimStepS);
+			for (const DriverEvent& E : World->Events) QueueSignal(E.What, E.AgentId); // the core keeps this step's events only: read once per step
+			PostStep();
+		}
 	PhaseMs[0] = (FPlatformTime::Seconds() - Start) * 1000.0; // 0 on a frame between steps: the per-frame average is the real cost
-	if (StepsLastFrame_ > 0) LastStepMs_ = PhaseMs[0] / StepsLastFrame_;
+	if (!bAsync && Steps > 0) LastStepMs_ = PhaseMs[0] / Steps;
+
+	// the time the near vehicles are drawn at: a step behind the newest samples, moving on with the frames, never past them
+	DisplayTime = DisplayTime < 0.0 ? World->Now() - SimStepS : DisplayTime + Dt;
+	DisplayTime = FMath::Clamp(DisplayTime, World->Now() - 2.0 * SimStepS, World->Now());
 
 	// every frame: the near vehicles drawn between the last two steps, their bodies, their lamps; the far ones only move with the steps
 	// (shortcut: mid/far instances at 20 Hz, beyond TierAActorRadius a step of under a metre is not seen; upgrade if a long view shows it)
@@ -314,11 +338,44 @@ void UHtsTrafficSubsystem::StepSimulation(double Dt)
 	Lap(2);
 	UpdateSignals(static_cast<float>(Dt));
 	Lap(3);
-	if (StepsLastFrame_ > 0) SyncMidFarInstances();
 	Lap(4);
+
+	// the game: the steps this frame's time owes, on a worker, while the rest of the game frame runs (joined at the next Tick)
+	if (bAsync && Steps > 0)
+	{
+		const double T0 = FPlatformTime::Seconds();
+		PreStep(Steps * SimStepS);
+		TaskSteps = Steps;
+		TaskEvents.clear();
+		bStepInFlight = true;
+		Hts::TrafficWorld* W = World.Get();
+		StepTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, W, Steps]()
+		{
+			const double S0 = FPlatformTime::Seconds();
+			for (int32 I = 0; I < Steps; ++I)
+			{
+				W->Step(SimStepS);
+				TaskEvents.insert(TaskEvents.end(), W->Events.begin(), W->Events.end());
+			}
+			TaskMs = (FPlatformTime::Seconds() - S0) * 1000.0;
+		});
+		PhaseMs[0] += (FPlatformTime::Seconds() - T0) * 1000.0; // the planner and the launch: the step itself is off the game thread
+	}
 }
 
-void UHtsTrafficSubsystem::StepWorldOnce(double Dt)
+void UHtsTrafficSubsystem::JoinStep()
+{
+	WaitStep();
+	if (!bStepInFlight) return;
+	bStepInFlight = false;
+	StepTask = UE::Tasks::FTask();
+	for (const DriverEvent& E : TaskEvents) QueueSignal(E.What, E.AgentId);
+	TaskEvents.clear();
+	if (TaskSteps > 0) LastStepMs_ = TaskMs / TaskSteps;
+	if (World.IsValid()) PostStep();
+}
+
+void UHtsTrafficSubsystem::PreStep(double Dt)
 {
 	// the live observer (editor: the viewport camera; the game: the player), so the planner spawns/despawns around wherever
 	// the tester actually is, not just once at a fixed point (the bug the producer hit — see ObserverPos's own comment).
@@ -348,9 +405,14 @@ void UHtsTrafficSubsystem::StepWorldOnce(double Dt)
 		bAutoSpawned = true;
 	}
 	UpdatePlayerBody(); // before the step: every driver reads the truck where it is now
-	World->Step(Dt);
-	for (const DriverEvent& E : World->Events) QueueSignal(E.What, E.AgentId); // the core keeps this step's events only: read once per step
+}
+
+void UHtsTrafficSubsystem::PostStep()
+{
 	SampleMotion();
+	// shortcut: mid/far instances move with the steps (20 Hz): beyond TierAActorRadius a step of under a metre is not seen; upgrade if a
+	// long view shows it
+	SyncMidFarInstances();
 }
 
 void UHtsTrafficSubsystem::SampleMotion()
@@ -538,13 +600,16 @@ void UHtsTrafficSubsystem::DestroyWrecks()
 
 void UHtsTrafficSubsystem::SetQuality(Hts::QualityLevel Level)
 {
+	JoinStep();
 	Quality = Level;
 	if (Planner.IsValid()) Planner->Params.Profile = ProfileFor(Level);
 }
 
 void UHtsTrafficSubsystem::SpawnOnHeroRoad()
 {
+	JoinStep();
 	if (!World.IsValid() || !Planner.IsValid()) { UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic.Spawn: no graph loaded")); return; }
+	if (UWorld* W = GetWorld()) DestroyLeftoverTrafficActors(*W, true); // a saved one World Partition loaded since Initialize
 	// an editor test needs cars close to the camera right away, not only 150 m+ out (the shipped RingInner/PrefillInner are
 	// sized for the real game, where "out of sight" — not a short ring — is what keeps a spawn invisible).
 	Planner->Params.RingInner = TestRingInnerM;
@@ -556,6 +621,7 @@ void UHtsTrafficSubsystem::SpawnOnHeroRoad()
 
 void UHtsTrafficSubsystem::PrefillAwayFromObserver(double InnerRingM)
 {
+	JoinStep();
 	if (!World.IsValid() || !Planner.IsValid()) return;
 
 	Planner->Params.RingInner = InnerRingM;
@@ -581,6 +647,7 @@ void UHtsTrafficSubsystem::PrefillAwayFromObserver(double InnerRingM)
 
 void UHtsTrafficSubsystem::ClearVehicles()
 {
+	JoinStep();
 	DestroyWrecks();
 	for (FHtsHornPlay& P : HornPlays) if (UAudioComponent* V = P.Voice.Get()) V->Stop();
 	HornPlays.Empty();
@@ -598,6 +665,7 @@ void UHtsTrafficSubsystem::ClearVehicles()
 	MidFarInstances.Empty();
 	MotionTracks.Empty(); // vehicle ids start again with the new world below
 	SimCarry = 0.0;
+	DisplayTime = -1.0;
 
 	if (!World.IsValid() || !Net.IsValid()) return;
 	World = MakeUnique<TrafficWorld>();
@@ -613,6 +681,7 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 	if (!World.IsValid() || !GameWorld) return;
 
 	TSet<int32> LivePartIds, LiveSkeletalIds;
+	++DrawFrame;
 	const int32 Count = World->VehicleCount();
 	LivePartIds.Reserve(Count);
 	for (int32 I = 0; I < Count; ++I)
@@ -632,7 +701,7 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 		const bool bShown = Track && Track->Cur.bValid;
 		if (bShown)
 		{
-			Sample = Hts::Interpolate(Track->Prev, Track->Cur, World->Now() - SimStepS + SimCarry);
+			Sample = Hts::Interpolate(Track->Prev, Track->Cur, DisplayTime);
 			const double L = Track->WheelbaseM > 0.0 ? Track->WheelbaseM : 1.2 * V.Brain.HalfLen();
 			Shown = Hts::MotionStep(Sample, L, Track->Class, static_cast<unsigned>(V.Brain.Id), Dt, Track->State);
 		}
@@ -655,7 +724,12 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 				TierAPartActors.Add(V.Brain.Id, Actor);
 				UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: part-mesh actor (%s) spawned for vehicle %d at (%.0f, %.0f), %d tier-A actors now"), *Part->Id, V.Brain.Id, Pose.Position.X, Pose.Position.Y, TierAActorCount());
 			}
-			if (bShown) Actor->DriveShown(Shown, Sample.FrontTarget.Z, static_cast<float>(Sample.Speed), Dt);
+			// the road under its wheels: traced every frame within 60 m of the camera, every third frame further out (in between carried on
+			// along its grade, Hts::GroundAhead): the traces were most of the drawing's cost
+			// and its wheels turned every frame within 150 m, every third further out (a wheel's spin is not seen there)
+			const double Seen = FVector2D::Distance(PosM, ObserverPos);
+			const uint32 Turn = (DrawFrame + static_cast<uint32>(V.Brain.Id)) % 3u;
+			if (bShown) Actor->DriveShown(Shown, Sample.FrontTarget.Z, static_cast<float>(Sample.Speed), Dt, Seen < 60.0 || Turn == 0u, Seen < 150.0 || Turn == 1u);
 			else Actor->DriveTo(LocationCm, static_cast<float>(Pose.Heading), static_cast<float>(Pose.Speed), Dt);
 		}
 		else
@@ -831,6 +905,7 @@ USkeletalMesh* UHtsTrafficSubsystem::MeshForCategory(Hts::VehicleCategory Catego
 
 double UHtsTrafficSubsystem::NearestVehicleDistanceM() const
 {
+	WaitStep();
 	if (!World.IsValid()) return -1.0;
 	double Best = -1.0;
 	const int32 Count = World->VehicleCount();
@@ -845,6 +920,7 @@ double UHtsTrafficSubsystem::NearestVehicleDistanceM() const
 
 void UHtsTrafficSubsystem::GetTierCounts(int32& OutNear, int32& OutMid, int32& OutFar) const
 {
+	WaitStep();
 	OutNear = OutMid = OutFar = 0;
 	if (!Planner.IsValid()) return;
 	const SpawnStats& S = Planner->Stats();
@@ -855,6 +931,7 @@ void UHtsTrafficSubsystem::GetTierCounts(int32& OutNear, int32& OutMid, int32& O
 
 void UHtsTrafficSubsystem::GetTierTargets(int32& OutNear, int32& OutMid, int32& OutFar) const
 {
+	WaitStep();
 	OutNear = OutMid = OutFar = 0;
 	if (!Planner.IsValid()) return;
 	const SpawnStats& S = Planner->Stats();
@@ -1088,7 +1165,7 @@ void UHtsTrafficSubsystem::QueueSignal(DriverEvent::Kind Kind, int32 VehicleId)
 void UHtsTrafficSubsystem::UpdateSignals(float Dt)
 {
 	if (!World.IsValid()) return;
-	SignalClock += Dt; // the core's events are queued once per step (StepWorldOnce)
+	SignalClock += Dt; // the core's events are queued once per step (FrameSimulation, JoinStep)
 
 	// the horn taps
 	for (int32 I = HornPlays.Num() - 1; I >= 0; --I)
@@ -1150,6 +1227,7 @@ void UHtsTrafficSubsystem::UpdateSignals(float Dt)
 
 void UHtsTrafficSubsystem::SetAmbient(float Daylight01, float InFogVisibilityM)
 {
+	JoinStep();
 	Daylight = FMath::IsFinite(Daylight01) ? FMath::Clamp(Daylight01, 0.0f, 1.0f) : 1.0f;
 	FogVisibilityM = FMath::IsFinite(InFogVisibilityM) ? FMath::Max(1.0f, InFogVisibilityM) : 100000.0f;
 	if (!World.IsValid()) return;

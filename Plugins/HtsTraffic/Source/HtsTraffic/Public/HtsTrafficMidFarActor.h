@@ -13,7 +13,7 @@
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
-UCLASS()
+UCLASS(Transient) // never saved, whatever spawns it: no level and no World Partition actor file (2026-10-27: four were in the Kumaon level)
 class HTSTRAFFIC_API AHtsTrafficMidFarActor : public AActor
 {
 	GENERATED_BODY()

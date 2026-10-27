@@ -1,6 +1,10 @@
 #include "HtsTrafficEditorModule.h"
 
+#include "Editor.h"
+#include "Engine/World.h"
+#include "HtsTrafficSubsystem.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/ObjectSaveContext.h"
 #include "SHtsTrafficPanel.h"
 #include "ToolMenus.h"
 
@@ -11,11 +15,18 @@ void FHtsTrafficEditorModule::StartupModule()
 	Commands.Add(MakeUnique<FAutoConsoleCommand>(TEXT("Hts.Traffic.Panel"), TEXT("Opens the dockable HTS Traffic panel."), FConsoleCommandDelegate::CreateStatic(&SHtsTrafficPanel::OpenTab)));
 	SHtsTrafficPanel::RegisterTab();
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FHtsTrafficEditorModule::RegisterMenus));
+	// a traffic actor saved by older code and loaded back (World Partition loads it with its cell) is destroyed before the level saves,
+	// so that save deletes its actor file too; this session's own traffic is never saved (UCLASS(Transient)) and keeps driving
+	PreSaveHandle = FEditorDelegates::PreSaveWorldWithContext.AddLambda([](UWorld* World, FObjectPreSaveContext)
+	{
+		if (UHtsTrafficSubsystem* Sys = World ? World->GetSubsystem<UHtsTrafficSubsystem>() : nullptr) Sys->DestroyLeftoverTrafficActors(*World, true);
+	});
 }
 
 void FHtsTrafficEditorModule::ShutdownModule()
 {
 	SHtsTrafficPanel::UnregisterTab();
+	FEditorDelegates::PreSaveWorldWithContext.Remove(PreSaveHandle);
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
 	Commands.Reset();

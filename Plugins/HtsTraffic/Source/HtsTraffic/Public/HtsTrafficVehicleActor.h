@@ -15,7 +15,7 @@ class UHtsTrafficShellComponent;
 class UPoseableMeshComponent;
 class USkeletalMesh;
 
-UCLASS()
+UCLASS(Transient) // never saved, whatever spawns it: no level and no World Partition actor file (2026-10-27: four were in the Kumaon level)
 class HTSTRAFFIC_API AHtsTrafficVehicleActor : public AActor
 {
 	GENERATED_BODY()

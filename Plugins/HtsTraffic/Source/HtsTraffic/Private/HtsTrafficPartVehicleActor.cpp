@@ -32,9 +32,9 @@ void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, cons
 	// created here, not as fixed CreateDefaultSubobject members; clears any previous set first (SetupFromCatalogue should
 	// only run once per actor in practice, but stays correct if it doesn't).
 	for (UStaticMeshComponent* Comp : WheelMeshComp) if (Comp) Comp->DestroyComponent();
-	for (USceneComponent* Comp : WheelPivot) if (Comp) Comp->DestroyComponent();
 	WheelMeshComp.Reset();
-	WheelPivot.Reset();
+	WheelTurn.Reset();
+	WheelAt.Reset();
 	HubCm.Reset();
 	bIsFrontWheel.Reset();
 
@@ -42,27 +42,21 @@ void AHtsTrafficPartVehicleActor::SetupFromCatalogue(UStaticMesh* BodyMesh, cons
 	HubCm.Reserve(Count);
 	for (int32 I = 0; I < Count; ++I)
 	{
-		// the pivot sits at the hub; the mesh (a child of the pivot) sits at -hub, cancelling that offset so the mesh's own
-		// baked geometry (already positioned at the hub, relative to the vehicle origin) renders in the right place — but
-		// rotating the PIVOT now swings that same geometry around the hub, which is the wheel spinning in place.
+		// the mesh's own geometry is baked at the hub (in the vehicle's space), so at rest it sits at the body's origin; turning it about the
+		// hub is one relative transform, Translate(hub) x Turn x Translate(-hub) (SpinWheels): one component a wheel, not a pivot and a mesh
 		const FVector HubPosCm = HubM[I] * 100.0;
 		HubCm.Add(HubPosCm);
-
-		USceneComponent* Pivot = NewObject<USceneComponent>(this, NAME_None, RF_Transient);
-		Pivot->SetupAttachment(Body);
-		Pivot->RegisterComponent();
-		Pivot->SetRelativeLocation(HubPosCm);
-		WheelPivot.Add(Pivot);
+		WheelTurn.Add(FQuat::Identity);
+		WheelAt.Add(HubPosCm);
 
 		UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-		MeshComp->SetupAttachment(Pivot);
+		MeshComp->SetupAttachment(Body);
 		MeshComp->RegisterComponent();
 		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		MeshComp->SetMobility(EComponentMobility::Movable);
 		if (WheelMesh.IsValidIndex(I) && WheelMesh[I])
 		{
 			MeshComp->SetStaticMesh(WheelMesh[I]);
-			MeshComp->SetRelativeLocation(-HubPosCm);
 		}
 		else
 		{
@@ -165,7 +159,7 @@ void AHtsTrafficPartVehicleActor::MotionAxlesOf(const TArray<FVector>& HubM, con
 	if (!(OutWheelbaseM > 0.3)) OutWheelbaseM = FMath::Max(MaxX - MinX, 0.5);
 }
 
-void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double CoreZm, float InSpeedMs, float DeltaSeconds)
+void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double CoreZm, float InSpeedMs, float DeltaSeconds, bool bTraceGround, bool bTurnWheels)
 {
 	SpeedMs = InSpeedMs;
 	if (Shell->IsWreck()) return; // physics has it now
@@ -176,38 +170,62 @@ void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double 
 	Shell->SetKinematicVelocity(Fwd * (InSpeedMs * 100.0));
 	FVector SnappedLocation;
 	FRotator GroundRotation;
-	SnapToGround(OriginCm, static_cast<float>(Heading), DeltaSeconds, SnappedLocation, GroundRotation);
+	SnapToGround(OriginCm, static_cast<float>(Heading), DeltaSeconds, SnappedLocation, GroundRotation, bTraceGround);
 	// the ground's own tilt plus the body on its springs (dive, squat, roll out of the bend) and a two-wheeler's lean
 	const FRotator Rotation(GroundRotation.Pitch + FMath::RadiansToDegrees(Pose.Pitch), FMath::RadiansToDegrees(Heading), GroundRotation.Roll + FMath::RadiansToDegrees(Pose.Roll + Pose.Lean));
-	SetActorLocationAndRotation(SnappedLocation, Rotation);
-	// the steer is the motion layer's geometry, within this model's own lock
+	// the steer is the motion layer's geometry, within this model's own lock; the wheels' new places are written first and updated by the
+	// actor's own move below (once, not twice)
 	const float Lock = FMath::DegreesToRadians(Rig.MaxSteerDeg);
 	SteerRadians = FMath::Clamp(static_cast<float>(Pose.Steer), -Lock, Lock);
 	LastHeadingRadians = static_cast<float>(Heading);
 	bHasLastHeading = true;
-	SpinWheels(DeltaSeconds);
+	if (bTurnWheels)
+	{
+		SpinWheels(DeltaSeconds + WheelTimeOwed, true);
+		WheelTimeOwed = 0.0f;
+	}
+	else
+	{
+		WheelTimeOwed += DeltaSeconds;
+	}
+	const FTransform Was = GetActorTransform();
+	SetActorLocationAndRotation(SnappedLocation, Rotation);
+	if (bTurnWheels && GetActorTransform().Equals(Was, 1e-4)) // the actor did not move (standing): the move updated nothing
+		for (UStaticMeshComponent* Wheel : WheelMeshComp) if (Wheel) Wheel->UpdateComponentToWorld();
 }
 
-void AHtsTrafficPartVehicleActor::SpinWheels(float DeltaSeconds)
+void AHtsTrafficPartVehicleActor::SpinWheels(float DeltaSeconds, bool bDeferred)
 {
 	RollRadians = static_cast<float>(Hts::RollStep(RollRadians, SpeedMs, WheelRadiusCm * 0.01, DeltaSeconds)); // the average wheel, for the log
 	const FQuat Steer(FVector::UpVector, SteerRadians);
-	for (int32 I = 0; I < WheelPivot.Num(); ++I)
+	for (int32 I = 0; I < WheelMeshComp.Num(); ++I)
 	{
-		if (!WheelPivot[I]) continue;
+		UStaticMeshComponent* Wheel = WheelMeshComp[I];
+		if (!Wheel) continue;
 		// each wheel by its own radius about the model's axle (the rig: +Y by the catalogue's convention), wrapped (Hts::RollStep)
 		const float R = RadiusCm.IsValidIndex(I) ? RadiusCm[I] : WheelRadiusCm;
 		if (WheelRoll.IsValidIndex(I)) WheelRoll[I] = static_cast<float>(Hts::RollStep(WheelRoll[I], SpeedMs, R * 0.01, DeltaSeconds));
 		const FQuat Roll(Rig.SpinAxis, WheelRoll.IsValidIndex(I) ? WheelRoll[I] : RollRadians);
 		const bool bFront = bIsFrontWheel.IsValidIndex(I) && bIsFrontWheel[I];
-		WheelPivot[I]->SetRelativeRotation(bFront ? (Steer * Roll) : Roll);
 		// the suspension: the hub up or down from rest along the body's up (Hts::FitWheels), the tyre stays on the road
-		const float Travel = GetWheelTravelCm(I);
-		WheelPivot[I]->SetRelativeLocation(HubCm[I] + FVector(0.0, 0.0, Travel));
+		const FVector At = HubCm[I] + FVector(0.0, 0.0, GetWheelTravelCm(I));
+		const FQuat Turn = bFront ? (Steer * Roll) : Roll;
+		WheelTurn[I] = Turn;
+		WheelAt[I] = At;
+		const FVector Place = At - Turn.RotateVector(HubCm[I]); // the baked hub turned onto At
+		if (bDeferred)
+		{
+			Wheel->SetRelativeLocation_Direct(Place);
+			Wheel->SetRelativeRotation_Direct(Turn.Rotator());
+		}
+		else
+		{
+			Wheel->SetRelativeLocationAndRotation(Place, Turn);
+		}
 	}
 }
 
-void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation)
+void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation, bool bTrace)
 {
 	UWorld* World = GetWorld();
 	const int32 Count = HubCm.Num();
@@ -233,10 +251,20 @@ void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, fl
 		Hubs.emplace_back(HubCm[I].X * 0.01, HubCm[I].Y * 0.01, HubCm[I].Z * 0.01); // where the rig put the hub
 		Radii.push_back(R * 0.01);                                                  // the tyre's own radius: its suspension takes the difference
 		const FVector WheelWorldPos = CoreLocationCm + HeadingRotation.RotateVector(HubCm[I]);
+		if (GroundLast.Num() != Count) { GroundLast.Init(FVector(0.0, 0.0, Hts::NoValue), Count); GroundPrev = GroundLast; }
+		if (!bTrace && Hts::IsFinite(GroundLast[I].Z))
+		{
+			// between traces: the road carried on along the grade of this wheel's last two traces
+			const FVector L = GroundLast[I] * 0.01, P = GroundPrev[I] * 0.01; // metres
+			Ground.push_back(Hts::GroundAhead(L.Z, Hts::Vec2(L.X, L.Y), P.Z, Hts::Vec2(P.X, P.Y), Hts::Vec2(WheelWorldPos.X * 0.01, WheelWorldPos.Y * 0.01)));
+			continue;
+		}
 		float GroundZ = 0.0f;
 		const bool bHit = HtsTrafficGround::Trace(World, WheelWorldPos, this, GroundZ); // near window first, then a wide one
 		Ground.push_back(bHit ? GroundZ * 0.01 : Hts::NoValue);
 		if (bHit) Worst = FMath::Max(Worst, FMath::Abs(CoreLocationCm.Z - GroundZ));
+		GroundPrev[I] = GroundLast[I];
+		GroundLast[I] = FVector(WheelWorldPos.X, WheelWorldPos.Y, bHit ? GroundZ : Hts::NoValue);
 	}
 	// the worst gap this tick between the core's own ground claim and the traced surface (for Hts.Traffic.SpawnSmoke's 5 cm check)
 	WorstGroundGapCm_ = Worst;
@@ -246,4 +274,9 @@ void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, fl
 
 	OutLocationCm = FVector(CoreLocationCm.X, CoreLocationCm.Y, FitState.Z * 100.0);
 	OutExtraRotation = FRotator(FMath::RadiansToDegrees(FitState.Pitch), 0.0, FMath::RadiansToDegrees(FitState.Roll));
+}
+
+FVector AHtsTrafficPartVehicleActor::GetWheelHubWorld(int32 Index) const
+{
+	return Body ? Body->GetComponentTransform().TransformPosition(GetWheelHubCm(Index)) : GetActorTransform().TransformPosition(GetWheelHubCm(Index));
 }

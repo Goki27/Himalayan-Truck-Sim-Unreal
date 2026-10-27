@@ -218,3 +218,19 @@ HTS_TEST(Wheels_ATyreSmallerThanItsHubIsHighStillTouchesTheRoad)
 		}
 	}
 }
+
+HTS_TEST(WheelFit_TheGroundBetweenTwoTracesIsTheRoadsOwnGrade)
+{
+	// a far tier-A vehicle traces the road under its wheels every third frame only: in between, the ground is carried on along the grade of
+	// its last two traces (the way the wheel was going)
+	const double Grade = 0.12;
+	const Vec2 P0(0.0, 0.0), P1(0.5, 0.0), P2(0.75, 0.0);
+	HTS_CHECK_NEAR(GroundAhead(Grade * P1.X, P1, Grade * P0.X, P0, P2), Grade * P2.X, 1e-9);           // straight up a 12 % grade
+	const Vec2 Q0(0.0, 0.0), Q1(0.3, 0.4), Q2(0.6, 0.8);
+	HTS_CHECK_NEAR(GroundAhead(-0.28 * 0.5, Q1, 0.0, Q0, Q2), -0.28 * 1.0, 1e-9);                         // down 28 %, diagonally
+	HTS_CHECK_NEAR(GroundAhead(2.0, P1, 2.0, P0, P2), 2.0, 1e-9);                                         // flat
+	HTS_CHECK_NEAR(GroundAhead(1.0, P0, 0.5, P0, P2), 1.0, 1e-9);                                         // standing (no move to read a grade from): the last trace
+	HTS_CHECK_NEAR(GroundAhead(1.0, P1, NoValue, P0, P2), 1.0, 1e-9);                                     // one trace only
+	HTS_CHECK(IsNaN(GroundAhead(NoValue, P1, 0.0, P0, P2)));                                              // no trace at all: none
+	HTS_CHECK_NEAR(GroundAhead(0.0, P1, -5.0, P0, P2), 0.25 * 1.0, 1e-9);                                // a kerb-size step between traces: carried on at 100 % at most
+}

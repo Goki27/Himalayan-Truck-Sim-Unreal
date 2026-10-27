@@ -14,4 +14,5 @@ private:
 	void RegisterMenus();
 
 	TArray<TUniquePtr<FAutoConsoleCommand>> Commands;
+	FDelegateHandle PreSaveHandle;
 };

@@ -45,4 +45,7 @@ namespace Hts
 		const std::vector<double>* Radii = nullptr);
 	/** Where a hub is (world height, and its x and y relative to the body origin) under the fitted body, its suspension included. */
 	HTSTRAFFICCORE_API Vec3 WheelHubWorld(const Vec3& Hub, const WheelFitState& State, size_t Index);
+	/** The ground under a wheel between two traces: the last traced height carried on along the grade of the last two traces, in the way the
+	 *  wheel moved (at most 1:1; flat when it did not move). NaN without a last trace. */
+	HTSTRAFFICCORE_API double GroundAhead(double LastZ, const Vec2& LastXY, double PrevZ, const Vec2& PrevXY, const Vec2& NowXY);
 }

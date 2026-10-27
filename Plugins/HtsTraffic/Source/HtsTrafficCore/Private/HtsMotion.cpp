@@ -58,7 +58,8 @@ namespace Hts
 	MotionClass MotionClassOf(const VehicleType& T)
 	{
 		// roll gradients: 5-7 deg/g for cars (TRAFFIC_MOTION_REFERENCE.md 5), softer for SUVs, vans, buses and lorries (design values);
-		// pitch about half the roll; heavy bodies sit on slower springs; steer rates and locks per class (design values, 6)
+		// pitch about half the roll; ride frequency: street cars 1.0-1.5 Hz, a laden coach 1.75-1.88 Hz (5; Indian hill buses and lorries
+		// run laden); damping, steer rates and locks per class are design values (the list at the end of the reference)
 		MotionClass C;
 		using VC = VehicleCategory;
 		switch (T.Category)
@@ -66,8 +67,8 @@ namespace Hts
 		case VC::Hatchback: case VC::Mpv: C.RollDegPerG = 6.0; C.PitchDegPerG = 3.5; C.Hz = 1.4; C.Damping = 0.55; C.SteerRateDeg = 30.0; C.MaxSteerDeg = 35.0; break;
 		case VC::Suv: case VC::Pickup: C.RollDegPerG = 7.5; C.PitchDegPerG = 4.0; C.Hz = 1.3; C.Damping = 0.55; C.SteerRateDeg = 30.0; C.MaxSteerDeg = 34.0; break;
 		case VC::Van: case VC::MiniTruck: C.RollDegPerG = 8.0; C.PitchDegPerG = 4.0; C.Hz = 1.4; C.Damping = 0.5; C.SteerRateDeg = 28.0; C.MaxSteerDeg = 37.0; break;
-		case VC::Truck: case VC::Tanker: C.RollDegPerG = 8.0; C.PitchDegPerG = 2.5; C.Hz = 1.1; C.Damping = 0.5; C.SteerRateDeg = 25.0; C.MaxSteerDeg = 45.0; C.Wander = 0.12; break;
-		case VC::Bus: C.RollDegPerG = 9.0; C.PitchDegPerG = 3.0; C.Hz = 1.0; C.Damping = 0.5; C.SteerRateDeg = 25.0; C.MaxSteerDeg = 50.0; C.Wander = 0.12; break;
+		case VC::Truck: case VC::Tanker: C.RollDegPerG = 8.0; C.PitchDegPerG = 2.5; C.Hz = 1.8; C.Damping = 0.5; C.SteerRateDeg = 25.0; C.MaxSteerDeg = 45.0; C.Wander = 0.12; break;
+		case VC::Bus: C.RollDegPerG = 9.0; C.PitchDegPerG = 3.0; C.Hz = 1.8; C.Damping = 0.5; C.SteerRateDeg = 25.0; C.MaxSteerDeg = 50.0; C.Wander = 0.12; break;
 		case VC::ThreeWheeler: C.RollDegPerG = 6.0; C.PitchDegPerG = 3.0; C.Hz = 1.6; C.Damping = 0.5; C.SteerRateDeg = 35.0; C.MaxSteerDeg = 40.0; C.Wander = 0.2; break;
 		case VC::Tractor: C.RollDegPerG = 1.0; C.PitchDegPerG = 0.5; C.Hz = 2.5; C.Damping = 0.7; C.SteerRateDeg = 15.0; C.MaxSteerDeg = 30.0; C.Wander = 0.05; break;
 		case VC::Motorbike: case VC::Scooter: C.RollDegPerG = 0.0; C.PitchDegPerG = 2.0; C.Hz = 1.8; C.Damping = 0.55; C.SteerRateDeg = 40.0; C.MaxSteerDeg = 30.0; C.Wander = 0.2; C.bLean = true; break;

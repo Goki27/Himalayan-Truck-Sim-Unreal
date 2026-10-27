@@ -102,3 +102,16 @@ namespace Hts
 		return Vec3(At.X, At.Y, S.Z + At.Z);
 	}
 }
+
+namespace Hts
+{
+	double GroundAhead(double LastZ, const Vec2& LastXY, double PrevZ, const Vec2& PrevXY, const Vec2& NowXY)
+	{
+		if (!IsFinite(LastZ)) return NoValue;
+		const Vec2 Moved = LastXY - PrevXY;
+		const double Run = Moved.Length();
+		if (!IsFinite(PrevZ) || !(Run > 0.05)) return LastZ;
+		const double Slope = Clamp((LastZ - PrevZ) / Run, -1.0, 1.0);
+		return LastZ + Slope * (NowXY - LastXY).Dot(Moved * (1.0 / Run));
+	}
+}

@@ -412,6 +412,39 @@ HTS_TEST(Motion_TheBodyDivesUnderBrakingAndRollsOutOfABend)
 	}
 }
 
+HTS_TEST(Motion_EachBodyPitchesAtItsMeasuredRideFrequency)
+{
+	// TRAFFIC_MOTION_REFERENCE.md 5: street cars ride at 1.0-1.5 Hz; a coach's body bounces and pitches at 1.75-1.88 Hz laden and
+	// 2.40-2.65 Hz empty (measured in stop-braking trials). The brakes go on at once; the time to the nose's first lowest point is half
+	// a damped period, so the frequency the body really shows is 1 / (2 t sqrt(1 - zeta^2))
+	struct Band { VehicleCategory Kind; double Lo, Hi; };
+	for (const Band& B : { Band{ VehicleCategory::Hatchback, 1.0, 1.5 }, Band{ VehicleCategory::Suv, 1.0, 1.5 }, Band{ VehicleCategory::Mpv, 1.0, 1.5 },
+		Band{ VehicleCategory::Bus, 1.75, 2.65 }, Band{ VehicleCategory::Truck, 1.75, 2.65 }, Band{ VehicleCategory::Tanker, 1.75, 2.65 } })
+	{
+		VehicleType T;
+		T.Category = B.Kind;
+		const MotionClass C = MotionClassOf(T);
+		MotionState M;
+		BrainSample S;
+		S.bValid = true;
+		S.Tangent = Vec2(1.0, 0.0);
+		S.Speed = 15.0;
+		double Lowest = 0.0, When = -1.0;
+		for (int I = 0; I < 240; ++I)
+		{
+			S.Accel = I < 10 ? 0.0 : -3.0;
+			S.FrontTarget = Vec3(S.Speed * I * RenderDt, 0.0, 0.0);
+			S.Time = I * RenderDt;
+			const ShownPose P = MotionStep(S, 2.5, C, 1u, RenderDt, M);
+			if (P.Pitch < Lowest) { Lowest = P.Pitch; When = (I - 10) * RenderDt; }
+		}
+		HTS_REQUIRE(When > 0.0);
+		const double Shown = 1.0 / (2.0 * When * std::sqrt(1.0 - C.Damping * C.Damping));
+		HTS_CHECK_MSG(Shown >= B.Lo * 0.95 && Shown <= B.Hi * 1.05, "category " + Show(static_cast<int>(B.Kind)) + ": the body pitches at " + Show(Shown) + " Hz, measured "
+			+ Show(B.Lo) + "-" + Show(B.Hi) + " Hz");
+	}
+}
+
 HTS_TEST(Motion_ABikeLeansIntoTheBend)
 {
 	// the lateral acceleration a rider leans for is the bend's, not one frame's: averaged over half a second
@@ -588,4 +621,81 @@ HTS_TEST(Motion_ALateRoutePickIsNoJolt)
 	}
 	HTS_CHECK_MSG(WorstSecond < 0.02, "a jolt of " + Show(WorstSecond * 100.0) + " cm in a frame");
 	HTS_CHECK_MSG(OffAfter < 0.05, "still " + Show(OffAfter) + " m off the line 1.5 s after the jump");
+}
+
+namespace
+{
+	RoadGraph LongStraight(double Length = 800.0)
+	{
+		GraphRoad R = StraightRoad(Vec2(0.0, 0.0), 0.0, Length, 2.0);
+		SetDefaults(R, 1, "Straight", 4, 60.0);
+		SetCrossSection(R, 3.5, 0.5, 0.5);
+		RoadGraph Gr;
+		Gr.Version = 1;
+		Gr.Region = "straight";
+		Gr.Run = "t";
+		Gr.DriveSide = "left";
+		Gr.Roads = { R };
+		AddComponentOfAllRoads(Gr, true);
+		return Gr;
+	}
+}
+
+HTS_TEST(Debug_TheBrainsJerkMeasured)
+{
+	// a measurement, not a pass mark: TRAFFIC_MOTION_REFERENCE.md 1 puts comfort at about 1-2 m/s3 (3 "small"); the brain changes its
+	// acceleration at up to 6 m/s3 up and 14 m/s3 down (HtsDriver, the jerk limit). Lowering those from outside broke the brain's own
+	// guarantees (the stop gap behind the truck, the guard's creep, two junction soaks: 2026-10-27), so that is the brain's retuning, the
+	// hill session's; this prints where it stands (run_tests.bat --filter Debug_TheBrainsJerkMeasured --set jerk=1)
+	if (HtsTest::Setting("jerk").empty()) return; // only when asked for
+	{
+		WorldRig R(LongStraight());
+		const int Car = R.W.Spawn(0, 1, 20.0, R.Type("Hatchback"), R.Pers("Normal"), 3.0);
+		const int Slow = R.W.Spawn(0, 1, 260.0, R.Type("Road roller"), R.Pers("Normal"), 2.5);
+		HTS_REQUIRE(Car > 0 && Slow > 0);
+		double LastA = R.W.Find(Car)->Brain.LastA, WorstUp = 0.0, WorstDown = 0.0, Hardest = 0.0;
+		for (int Step = 0; Step < 900; ++Step) // 45 s
+		{
+			R.W.Step(SimDt);
+			const WorldVehicle* V = R.W.Find(Car);
+			if (V == nullptr) break;
+			const double Rate = (V->Brain.LastA - LastA) / SimDt;
+			if (LastA >= 0.0) WorstUp = std::max(WorstUp, Rate);                                               // onto the throttle
+			if (V->Brain.LastA >= -V->Brain.Type->ComfortBrake) WorstDown = std::max(WorstDown, -Rate);       // onto the brakes, within comfort
+			Hardest = std::min(Hardest, V->Brain.LastA);
+			LastA = V->Brain.LastA;
+		}
+		std::printf("    the brain's jerk in normal driving: up %.1f m/s3, down (within comfort) %.1f m/s3, hardest braking %.2f m/s2 (reference: 1-2, 3 small)\n", WorstUp, WorstDown, Hardest);
+	}
+}
+
+HTS_TEST(Motion_AnEmergencyStopStillBitesAtOnce)
+{
+	// a body suddenly 25 m ahead at 15 m/s: the brakes bite at once (over 5 m/s2 within half a second) and it is not hit
+	{
+		WorldRig R(LongStraight());
+		const int Car = R.W.Spawn(0, 1, 50.0, R.Type("Hatchback"), R.Pers("Normal"), 15.0);
+		HTS_REQUIRE(Car > 0);
+		R.Run(1.0);
+		const WorldVehicle* V = R.W.Find(Car);
+		HTS_REQUIRE(V != nullptr);
+		Body Obstacle;
+		Obstacle.Road = 0;
+		Obstacle.S = V->Brain.S + 25.0 + V->Brain.HalfLen() + 2.0;
+		Obstacle.D = V->Brain.D;
+		Obstacle.Dir = 1;
+		Obstacle.HalfLen = 2.0;
+		Obstacle.HalfWidth = 1.0;
+		R.W.AddObstacle(Obstacle);
+		double Hardest = 0.0;
+		for (int Step = 0; Step < 200; ++Step)
+		{
+			R.W.Step(SimDt);
+			const WorldVehicle* C = R.W.Find(Car);
+			if (C == nullptr) break;
+			if (Step < 10) Hardest = std::min(Hardest, C->Brain.LastA);
+		}
+		HTS_CHECK_MSG(Hardest < -5.0, "an emergency only braked " + Show(Hardest) + " m/s2 within half a second");
+		HTS_CHECK_EQ(R.W.Stats().Contacts, 0);
+	}
 }

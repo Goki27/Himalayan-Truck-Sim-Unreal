@@ -26,7 +26,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "LevelEditorViewport.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 
 // Runs in the live editor with no click needed (AutomationTestToolset can discover and run these by name): loads the real
 // graph, spawns the real way, steps the real subsystem, and checks the real actors in the world — the same things the
@@ -46,7 +49,7 @@ namespace
 	 *  deterministic. Applies UHtsTrafficSettings::DensityScale the same way OnWorldBeginPlay does (producer, 2026-10-24:
 	 *  "check the performance... with the new densities"), so this measures the real in-game population, not the lonely-
 	 *  road minimum the core's own default represents. */
-	bool HtsTestSpawnAndRun(UHtsTrafficSubsystem* Sys, FAutomationTestBase& Test)
+	bool HtsTestSpawnAndRun(UHtsTrafficSubsystem* Sys, FAutomationTestBase& Test, float Density = -1.0f)
 	{
 		FString Error;
 		if (!Test.TestTrue(FString::Printf(TEXT("graph loaded (%s)"), *Error), Sys->LoadGraph(GHtsTestGraphPath, Error))) return false;
@@ -54,7 +57,7 @@ namespace
 
 		const UHtsTrafficSettings* Settings = GetDefault<UHtsTrafficSettings>();
 		Sys->SetQuality(static_cast<Hts::QualityLevel>(Settings->QualityLevel));
-		Sys->SetDensityScale(Settings->DensityScale);
+		Sys->SetDensityScale(Density >= 0.0f ? Density : Settings->DensityScale); // Density: a test that needs a crowd near the observer
 		Sys->SetObserverPos(GHtsTestObserverM);
 		Sys->SpawnOnHeroRoad();
 		Sys->SetPaused(false);
@@ -91,9 +94,8 @@ bool FHtsTrafficSpawnSmokeTest::RunTest(const FString& Parameters)
 		for (int32 W = 0; W < Actor->GetWheelCount(); ++W) // 2 for a bike, 3 for an auto-rickshaw, 4 for a car or van
 		{
 			const UStaticMeshComponent* WheelMesh = Actor->GetWheelMesh(W);
-			const USceneComponent* Pivot = Actor->GetWheelPivot(W);
 			if (!WheelMesh || !WheelMesh->GetStaticMesh()) ++MeshlessCount;
-			TestTrue(FString::Printf(TEXT("part vehicle wheel %d sits at a real (non-origin) hub"), W), Pivot && !Pivot->GetRelativeLocation().IsNearlyZero());
+			TestTrue(FString::Printf(TEXT("part vehicle wheel %d sits at a real (non-origin) hub"), W), !Actor->GetWheelHubCm(W).IsNearlyZero());
 		}
 	}
 	AddInfo(FString::Printf(TEXT("tier-A actors checked: %d pack-mesh, %d catalogue part-mesh; %d missing a mesh"), CheckedPack, CheckedPart, MeshlessCount));
@@ -250,6 +252,80 @@ bool FHtsTrafficLeftoverActorsTest::RunTest(const FString& Parameters)
 	int32 After = 0;
 	for (TActorIterator<AHtsTrafficMidFarActor> It(World); It; ++It) ++After;
 	TestEqual(TEXT("the sweep destroys every leftover traffic actor found in the world"), After, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficNeverSavedTest, "Hts.Traffic.NoTrafficActorIsEverSavedIntoALevel", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficNeverSavedTest::RunTest(const FString& Parameters)
+{
+	// 2026-10-27: four traffic actors (three box trucks, one mid/far holder) were World Partition actor files of the Kumaon level, one
+	// standing in a lane. A real level save of a world holding every traffic class, spawned WITHOUT RF_Transient (the worst case, as
+	// older code did): the file must hold none of them, and none may get its own actor file. A static mesh actor saved beside them
+	// proves the save really wrote the level's actors.
+	const FString Name = FString::Printf(TEXT("HtsTrafficSaveTest_%s"), *FGuid::NewGuid().ToString());
+	UPackage* Package = CreatePackage(*(TEXT("/Temp/") + Name));
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, FName(*Name), Package);
+	if (!TestNotNull(TEXT("a scratch world"), World)) return false;
+	FActorSpawnParameters Params; // deliberately not transient
+	const FVector Far(0.0, 0.0, 1.0e5);
+	TArray<AActor*> Traffic{ World->SpawnActor<AHtsTrafficPartVehicleActor>(Far, FRotator::ZeroRotator, Params),
+		World->SpawnActor<AHtsTrafficVehicleActor>(Far, FRotator::ZeroRotator, Params), World->SpawnActor<AHtsTrafficMidFarActor>(Far, FRotator::ZeroRotator, Params) };
+	AStaticMeshActor* Control = World->SpawnActor<AStaticMeshActor>(Far, FRotator::ZeroRotator, Params);
+	for (AActor* A : Traffic)
+	{
+		if (!TestNotNull(TEXT("a traffic actor spawned"), A)) continue;
+		TestFalse(FString::Printf(TEXT("%s never gets a World Partition actor file"), *A->GetClass()->GetName()), A->SupportsExternalPackaging());
+	}
+	TestNotNull(TEXT("the control actor spawned"), Control);
+
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / (Name + FPackageName::GetMapPackageExtension()));
+	World->SetFlags(RF_Standalone); // as the editor's own new-level path does
+	FSavePackageArgs Args;
+	Args.TopLevelFlags = RF_Standalone;
+	Args.Error = GLog;
+	const bool bSaved = UPackage::SavePackage(Package, World, *File, Args);
+	TArray<uint8> Bytes;
+	FFileHelper::LoadFileToArray(Bytes, *File);
+	auto Holds = [&Bytes](const char* Text)
+	{
+		const int32 N = FCStringAnsi::Strlen(Text);
+		for (int32 I = 0; I + N <= Bytes.Num(); ++I)
+			if (FMemory::Memcmp(Bytes.GetData() + I, Text, N) == 0) return true;
+		return false;
+	};
+	if (TestTrue(TEXT("the level saved"), bSaved && Bytes.Num() > 0))
+	{
+		TestTrue(TEXT("the control actor is in the saved level (the save really wrote actors)"), Holds("StaticMeshActor"));
+		TestFalse(TEXT("no part-built traffic vehicle in the saved level"), Holds("HtsTrafficPartVehicleActor"));
+		TestFalse(TEXT("no skeletal traffic vehicle in the saved level"), Holds("HtsTrafficVehicleActor"));
+		TestFalse(TEXT("no mid/far instance holder in the saved level"), Holds("HtsTrafficMidFarActor"));
+	}
+
+	World->DestroyWorld(false);
+	World->ClearFlags(RF_Standalone);
+	World->RemoveFromRoot();
+	Package->MarkAsGarbage();
+	IFileManager::Get().Delete(*File);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficSaveSweepTest, "Hts.Traffic.TheSaveSweepKeepsTheLiveTraffic", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficSaveSweepTest::RunTest(const FString& Parameters)
+{
+	// before an editor save and a panel spawn the sweep destroys only actors loaded from a level file, never this session's own traffic
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	AHtsTrafficMidFarActor* Ours = World->SpawnActor<AHtsTrafficMidFarActor>(FVector::ZeroVector, FRotator::ZeroRotator, FActorSpawnParameters());
+	AHtsTrafficMidFarActor* FromDisk = World->SpawnActor<AHtsTrafficMidFarActor>(FVector::ZeroVector, FRotator::ZeroRotator, FActorSpawnParameters());
+	if (!TestNotNull(TEXT("both spawned"), Ours) || !TestNotNull(TEXT("both spawned"), FromDisk)) return false;
+	FromDisk->SetFlags(RF_WasLoaded); // what the engine sets on an actor read from a level file
+	Sys->DestroyLeftoverTrafficActors(*World, true);
+	TestTrue(TEXT("this session's own traffic keeps driving"), IsValid(Ours));
+	TestFalse(TEXT("the one loaded from a level file is gone"), IsValid(FromDisk));
+	Ours->Destroy();
 	return true;
 }
 
@@ -476,9 +552,8 @@ namespace
 	double HtsOffAxleCm(const AHtsTrafficPartVehicleActor* Actor, int32 W)
 	{
 		const UStaticMeshComponent* Mesh = Actor->GetWheelMesh(W);
-		const USceneComponent* Pivot = Actor->GetWheelPivot(W);
-		if (!Mesh || !Pivot || !Mesh->GetStaticMesh()) return 0.0;
-		const FVector Local = Actor->GetActorTransform().InverseTransformVector(Mesh->Bounds.Origin - Pivot->GetComponentLocation());
+		if (!Mesh || !Mesh->GetStaticMesh()) return 0.0;
+		const FVector Local = Actor->GetActorTransform().InverseTransformVector(Mesh->Bounds.Origin - Actor->GetWheelHubWorld(W));
 		return FVector2D(Local.X, Local.Z).Size();
 	}
 }
@@ -513,7 +588,7 @@ bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
 		{
 			FVector Axis;
 			float Angle = 0.0f;
-			A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().ToAxisAndAngle(Axis, Angle);
+			A->GetWheelTurn(W).ToAxisAndAngle(Axis, Angle);
 			const double Expected = 50.0 / FMath::Max(static_cast<double>(A->GetWheelRadiusCm(W)), 1.0); // two steps of 5 m/s x 0.05 s, by the tyre mesh's own radius
 			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls about the lateral axis (axis %s)"), *Pair.Key, W, *Axis.ToString()), FMath::Abs(Axis.Y) > 0.999);
 			TestTrue(*FString::Printf(TEXT("%s wheel %d rolls forwards by %.3f rad (expected %.3f)"), *Pair.Key, W, Angle * FMath::Sign(Axis.Y), Expected), FMath::IsNearlyEqual(Angle * FMath::Sign(Axis.Y), Expected, 0.01));
@@ -526,7 +601,7 @@ bool FHtsTrafficWheelAxesTest::RunTest(const FString& Parameters)
 		for (int32 W = 0; W < A->GetWheelCount(); ++W)
 		{
 			// read off the axle (local Y): rolling leaves it alone, only the steering turns it (the forward axis has rolled past 90 degrees by now)
-			const FVector Axle = A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().GetAxisY();
+			const FVector Axle = A->GetWheelTurn(W).GetAxisY();
 			const double YawDeg = FMath::RadiansToDegrees(FMath::Atan2(-Axle.X, Axle.Y));
 			if (A->IsFrontWheel(W)) TestTrue(*FString::Printf(TEXT("%s front wheel %d steers right (%.1f deg)"), *Pair.Key, W, YawDeg), YawDeg > 1.0);
 			else TestTrue(*FString::Printf(TEXT("%s rear wheel %d does not steer (%.2f deg)"), *Pair.Key, W, YawDeg), FMath::Abs(YawDeg) < 0.1);
@@ -608,7 +683,7 @@ bool FHtsTrafficGroundSnapTest::RunTest(const FString& Parameters)
 					int32 Worse = INDEX_NONE;
 					for (int32 W = 0; W < A->GetWheelCount(); ++W)
 					{
-						const FVector Hub = A->GetWheelPivot(W)->GetComponentLocation();
+						const FVector Hub = A->GetWheelHubWorld(W);
 						const double Radius = A->GetWheelRadiusCm(W); // the tyre's own (measured from its mesh)
 						const FVector Foot(Hub.X, Hub.Y, SurfaceZ(Hub.X, Hub.Y));
 						const double Off = FMath::Abs(FVector::DotProduct(Hub - Foot, Up) - Radius); // hub height over the ground along its normal, minus the radius
@@ -1125,7 +1200,7 @@ bool FHtsTrafficEveryKindTest::RunTest(const FString& Parameters)
 			double Worst = 0.0;
 			for (int32 W = 0; W < A->GetWheelCount(); ++W)
 			{
-				const FVector Hub = A->GetWheelPivot(W)->GetComponentLocation();
+				const FVector Hub = A->GetWheelHubWorld(W);
 				const FVector Foot(Hub.X, Hub.Y, SurfaceZ(G, Ups[G], Hub.X, Hub.Y));
 				const double Off = FVector::DotProduct(Hub - Foot, Ups[G]) - A->GetWheelRadiusCm(W);
 				if (FMath::Abs(Off) > FMath::Abs(Worst)) Worst = Off;
@@ -1152,7 +1227,7 @@ bool FHtsTrafficEveryKindTest::RunTest(const FString& Parameters)
 					if (FMath::Abs(Got - Want) > 0.02 && FMath::Abs(FMath::Abs(Got - Want) - 2.0 * PI) > 0.02) { bRoll = false; Faults.Add(FString::Printf(TEXT("wheel %d rolled %.3f rad for 3 m, the radius says %.3f"), W, Got, Want)); }
 					FVector Axis;
 					float Angle = 0.0f;
-					FQuat Q = A->GetWheelPivot(W)->GetRelativeRotation().Quaternion();
+					FQuat Q = A->GetWheelTurn(W);
 					Q.ToAxisAndAngle(Axis, Angle);
 					if (Angle > 0.01f && FMath::Abs(FVector::DotProduct(Axis, A->GetRig().SpinAxis)) < 0.999) { bRoll = false; Faults.Add(FString::Printf(TEXT("wheel %d turns about %s, not its axle"), W, *Axis.ToString())); }
 				}
@@ -1182,7 +1257,7 @@ bool FHtsTrafficEveryKindTest::RunTest(const FString& Parameters)
 				int32 Steered = 0;
 				for (int32 W = 0; W < A->GetWheelCount(); ++W)
 				{
-					const FVector Axle = A->GetWheelPivot(W)->GetRelativeRotation().Quaternion().RotateVector(A->GetRig().SpinAxis);
+					const FVector Axle = A->GetWheelTurn(W).RotateVector(A->GetRig().SpinAxis);
 					const double Yaw = FMath::Atan2(-Axle.X, Axle.Y);
 					if (A->IsFrontWheel(W)) { ++Steered; if (FMath::Abs(Yaw - A->GetSteerRadians()) > 0.01) { bSteer = false; Faults.Add(FString::Printf(TEXT("front wheel %d points %.3f, the steering is %.3f"), W, Yaw, A->GetSteerRadians())); } }
 					else if (FMath::Abs(Yaw) > 0.001) { bSteer = false; Faults.Add(FString::Printf(TEXT("rear wheel %d steers %.3f"), W, Yaw)); }
@@ -1328,7 +1403,9 @@ bool FHtsTrafficLampsByLightTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	Sys->SetAmbient(1.0f, 100000.0f);
-	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	// the lamps work within 150 m; the game's density 1.0 (D65) leaves about two vehicles that close at the hero road start, too few
+	// to see the rule hold, so this crowds the road (the density does not change what a lamp does)
+	if (!HtsTestSpawnAndRun(Sys, *this, 3.0f)) return false;
 	const auto Count = [&](int32& OutNear, int32& OutHead, int32& OutBrake, int32& OutBrakeWrong)
 	{
 		OutNear = OutHead = OutBrake = OutBrakeWrong = 0;
@@ -1439,5 +1516,75 @@ bool FHtsTrafficRigAuditTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d models audited, written to %s"), Ids.Num(), *Path));
 	TestTrue(TEXT("traffic models to audit"), Ids.Num() > 0);
 	TestEqual(TEXT("no model lacks what it needs to drive right (body, wheels, a steered axle)"), Broken, 0);
+	return true;
+}
+
+namespace
+{
+	/** Every vehicle's place and speed, folded into one number: two runs that agree on it ran the same world. */
+	double HtsWorldFingerprint(const UHtsTrafficSubsystem* Sys, int32& OutCount)
+	{
+		double F = 0.0;
+		OutCount = 0;
+		for (int32 Id = 0; Id < 6000; ++Id)
+			if (const Hts::WorldVehicle* V = Sys->FindVehicle(Id))
+			{
+				F += Id * 1.0e-3 + V->Brain.RoadId * 1.0e-4 + V->Brain.S * 1.3 + V->Brain.D * 7.1 + V->Brain.V * 3.7;
+				++OutCount;
+			}
+		return F;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficWorkerStepTest, "Hts.Traffic.StepsOnAWorkerTheSameWorldOffTheGameThread", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficWorkerStepTest::RunTest(const FString& Parameters)
+{
+	// the game's Tick steps the world on a worker while the rest of the frame runs (here: an 8 ms sleep standing for it): the game thread
+	// pays only for the drawing and the launch, and the world comes out exactly as the same frames stepped on the game thread
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	constexpr int32 Frames = 300;
+	constexpr float Dt = 1.0f / 60.0f;
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	TArray<double> TickMs;
+	double PhaseSum[5] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
+	for (int32 F = 0; F < Frames; ++F)
+	{
+		const double T0 = FPlatformTime::Seconds();
+		Sys->Tick(Dt);
+		TickMs.Add((FPlatformTime::Seconds() - T0) * 1000.0);
+		for (int32 P = 0; P < 5; ++P) PhaseSum[P] += Sys->LastPhaseMs()[P];
+		FPlatformProcess::Sleep(0.008f); // the rest of the game frame: the step runs meanwhile
+	}
+	int32 AsyncCount = 0;
+	const double Async = HtsWorldFingerprint(Sys, AsyncCount); // FindVehicle waits for the last step
+	Sys->StepSimulation(0.0); // harvest it, like the next frame would
+	TickMs.Sort();
+	double Sum = 0.0;
+	for (const double M : TickMs) Sum += M;
+	const double Avg = Sum / TickMs.Num(), P99 = TickMs[FMath::Min(TickMs.Num() - 1, static_cast<int32>(0.99 * TickMs.Num()))];
+	// the same frames, stepped on the game thread
+	Sys->ClearVehicles();
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	double SyncSum = 0.0;
+	for (int32 F = 0; F < Frames; ++F)
+	{
+		const double T0 = FPlatformTime::Seconds();
+		Sys->StepSimulation(Dt);
+		SyncSum += (FPlatformTime::Seconds() - T0) * 1000.0;
+		FPlatformProcess::Sleep(0.008f);
+	}
+	int32 SyncCount = 0;
+	const double Sync = HtsWorldFingerprint(Sys, SyncCount);
+	AddInfo(FString::Printf(TEXT("by phase, ms a frame: planner + launch %.3f, tier-A actors %.3f, bodies %.3f, horns and lamps %.3f, mid/far %.3f; %d tier-A actors"), PhaseSum[0] / Frames, PhaseSum[1] / Frames, PhaseSum[2] / Frames, PhaseSum[3] / Frames, PhaseSum[4] / Frames, Sys->TierAActorCount()));
+	AddInfo(FString::Printf(TEXT("worker steps: %d vehicles, the game thread %.3f ms a frame on average, %.3f ms p99; game-thread steps: %d vehicles, %.3f ms a frame; fingerprints %.6f / %.6f (budget 1.2 ms)"),
+		AsyncCount, Avg, P99, SyncCount, SyncSum / Frames, Async, Sync));
+	TestEqual(TEXT("the same vehicles"), AsyncCount, SyncCount);
+	TestTrue(TEXT("the same world, to the millimetre"), FMath::Abs(Async - Sync) < 1e-6 * FMath::Max(1.0, FMath::Abs(Sync)));
+	// shortcut: no frame-time pass mark here: on a loaded machine (this laptop runs many sessions, 90 % CPU) the worker is starved and the
+	// join waits; the 1.2 ms budget is measured in Play (Hts.Traffic.Cost by phase in the log). Upgrade to a gate on a quiet build machine
+	TestTrue(TEXT("the planner and the launch are all the step costs the game thread (under 0.2 ms a frame)"), PhaseSum[0] / Frames < 0.2);
+	Sys->ClearVehicles();
 	return true;
 }

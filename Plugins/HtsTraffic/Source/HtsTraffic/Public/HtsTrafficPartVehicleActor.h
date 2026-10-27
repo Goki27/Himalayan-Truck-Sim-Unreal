@@ -19,7 +19,7 @@ class UHtsTrafficShellComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-UCLASS()
+UCLASS(Transient) // never saved, whatever spawns it: no level and no World Partition actor file (2026-10-27: four were in the Kumaon level)
 class HTSTRAFFIC_API AHtsTrafficPartVehicleActor : public AActor
 {
 	GENERATED_BODY()
@@ -44,8 +44,10 @@ public:
 	void DriveTo(const FVector& WorldLocationCm, float HeadingRadians, float SpeedMs, float DeltaSeconds);
 	/** One render frame from the motion layer (Hts::MotionStep): the shown axles, heading, steer and body angles. The actor's origin goes
 	 *  where this model's own front axle puts it; CoreZm is the core's ground height (the ground trace refines it); SpeedMs (signed) turns
-	 *  the wheels. */
-	void DriveShown(const Hts::ShownPose& Pose, double CoreZm, float SpeedMs, float DeltaSeconds);
+	 *  the wheels. bTraceGround false: the road under the wheels is carried on from the last two traces (Hts::GroundAhead) instead of traced
+	  *  (a far tier-A vehicle traces every third frame); bTurnWheels false: the wheels are left as they are this frame (beyond 150 m, where a
+	 *  wheel's spin is not seen), their time owed to the next update. */
+	void DriveShown(const Hts::ShownPose& Pose, double CoreZm, float SpeedMs, float DeltaSeconds, bool bTraceGround = true, bool bTurnWheels = true);
 	/** The model's own axles, metres: how far its front axle (the front-most hubs) is ahead of its origin, and the wheelbase to the rear axle
 	 *  (the middle of the other hubs: a lorry's tandem counts as one). For Hts::SampleOf. */
 	double GetFrontAxleAheadM() const { return FrontAxleAheadM; }
@@ -57,7 +59,11 @@ public:
 	int32 GetWheelCount() const { return WheelMeshComp.Num(); }
 	/** Null for an out-of-range index. For the automation test (Hts.Traffic.SpawnSmoke) to confirm every wheel got a mesh and a real hub position. */
 	const UStaticMeshComponent* GetWheelMesh(int32 Index) const { return WheelMeshComp.IsValidIndex(Index) ? WheelMeshComp[Index].Get() : nullptr; }
-	const USceneComponent* GetWheelPivot(int32 Index) const { return WheelPivot.IsValidIndex(Index) ? WheelPivot[Index].Get() : nullptr; }
+	/** A wheel's turn (roll, and steer for a front one) relative to the body, its hub's place relative to the body (cm, the suspension
+	 *  included) and in the world. */
+	FQuat GetWheelTurn(int32 Index) const { return WheelTurn.IsValidIndex(Index) ? WheelTurn[Index] : FQuat::Identity; }
+	FVector GetWheelHubCm(int32 Index) const { return WheelAt.IsValidIndex(Index) ? WheelAt[Index] : (HubCm.IsValidIndex(Index) ? HubCm[Index] : FVector::ZeroVector); }
+	FVector GetWheelHubWorld(int32 Index) const;
 
 	/** The worst (largest) distance, cm, the last SnapToGround found between the core's own ground assumption and the
 	 *  traced surface under a wheel — 0 before the first snap. For the automation test (producer, 2026-10-23: within 5 cm). */
@@ -74,16 +80,21 @@ public:
 	const FHtsWheelRig& GetRig() const { return Rig; }
 
 private:
-	void SpinWheels(float DeltaSeconds);
+	/** bDeferred: the wheels' relative transforms are written without updating them (the actor's move right after updates them all once). */
+	void SpinWheels(float DeltaSeconds, bool bDeferred = false);
+	float WheelTimeOwed = 0.0f; // the time of frames whose wheel update was skipped (far away): the next one rolls them on by it
 	/** Traces down from each wheel hub (world position derived from CoreLocationCm/HeadingRadians, not the actor's current
 	 *  transform, since this runs before the actor is moved) to find pitch and roll from the real surface instead of
 	 *  guessing flat ground; body Z is the average of the hits. All three are smoothed so a momentary miss does not pop the
 	 *  car. Roll is skipped (stays 0) when the wheels share one Y (a bike, or an auto-rickshaw's single front wheel line),
 	 *  since there is no left/right pair to measure it from. */
-	void SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation);
+	void SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation, bool bTrace = true);
+	/** Per wheel, the last two traces of the road under it: world x, y and the ground z (cm; z NaN for a miss). */
+	TArray<FVector> GroundLast, GroundPrev;
 
-	UPROPERTY()
-	TArray<TObjectPtr<USceneComponent>> WheelPivot;
+	// one component a wheel: its mesh (baked at the hub in the body's space) turned about the hub, Translate(hub) x Turn x Translate(-hub)
+	TArray<FQuat> WheelTurn;
+	TArray<FVector> WheelAt;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> WheelMeshComp;
 	TArray<FVector> HubCm;

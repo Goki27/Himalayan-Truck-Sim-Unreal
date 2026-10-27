@@ -18,7 +18,12 @@ what the player sees). Web reading only. Each number says where it comes from an
 What it means for the game: traffic acceleration and normal braking are jerk-limited to about 2 m/s3 (1 m/s3 for a gentle
 start and the last metre of a stop). Emergency braking may be sharper and must look like it (the body dives). The brain today
 limits jerk at 14 m/s3 braking and 6 m/s3 accelerating (HtsDriver.cpp, the `MoveTowards(LastA, ...)` line). That is a "large" jerk by the patent figure, so the
-motion layer smooths what is SHOWN, or the brain's constants change (the hill session's file: asked, not done).
+motion layer smooths what is SHOWN, or the brain's constants change. Tried 2026-10-27 with the main chat's approval and reverted:
+every variant (2/3 m/s3 with an emergency exemption at 4.5 m/s2, comfort band only, throttle only) broke one of the brain's own
+guarantees (the stop gap behind the truck, the guard's creep, a junction soak with a contact at seed 7005). The brain's jerk is
+tied to those guarantees, so lowering it is a retune for the hill session. Measured as it is (`run_tests.bat --filter
+Debug_TheBrainsJerkMeasured --set jerk=1`): up 6.0 m/s3, down 10.3 m/s3 within comfort braking. A known gap: the jerk shows as
+body pitch.
 
 ## 2. Bends (lateral)
 
@@ -27,7 +32,8 @@ motion layer smooths what is SHOWN, or the brain's constants change (the hill se
 | drivers pick their bend speed by lateral acceleration, and accept MORE of it on tighter bends | yes: "the maximum lateral acceleration developed was the major determinant of speed selection ... decreasing with increased curve radius" | TRRL study ([TRID 59610](https://trid.trb.org/View/59610)); Navin's test track at R 16 / 26 / 60 / 100 m ([TRR 1998](https://independent.academia.edu/FrankNavin)). Good (qualitative). |
 | comfortable lateral acceleration (passengers, automated cars) | about 3 m/s2 within a preferred 2-4 m/s2 range; gentler bends: lower | 2025 test-track study, 28 participants ([TRID 2739352](https://trid.trb.org/View/2739352)). Medium. |
 | drivers follow the radius, not the posted limit | yes, 96 curves | Chalmers real-traffic study ([research.chalmers.se 196576](https://research.chalmers.se/en/publication/196576)). Good. |
-| cars vs loaded trucks and buses | no source separated them in this reading; trucks and buses use LESS (rollover margin, standing passengers): the brief's 1.5-2 m/s2 is kept as the design value | not found. Weak. |
+| cars vs loaded trucks and buses | on the same curve, instrumented cars and trucks showed no clear difference in lateral acceleration at a given speed; trucks are driven about 5-10 mph slower, and the authors proposed truck advisory speeds at a 10 deg ball-bank reading against 13 deg for cars | Texas Transportation Institute, TxDOT project 0-4318, "Safe speeds on curves for vehicles with high centres of gravity" ([report 4318-1](https://library.ctr.utexas.edu/hostedPDFs/tti/4318-1.pdf), summary 0-4318-S; read through the search summaries, as the PDFs did not open here). Medium. |
+| heavy trucks in normal driving (33 Volvo trucks, logged) | speed is set before the curve and the lateral acceleration then stays about constant through it; the fitted model gives 54.5 km/h at R 250 m, i.e. about 0.9 m/s2 on a gentle bend (worked out here from the fitted v0; the paper gives no comfort value) | Romano, Godio, Bruzelius, Johannesson, [arXiv 2608.19980](https://arxiv.org/html/2608.19980), 2026. Medium. In the same simulator data, trucks brake at a median 1.06-1.16 m/s2 and accelerate at 0.44-0.52 m/s2 when they change speed |
 
 The brain already slows for bends (`Driver::CurveSpeed`: v = sqrt(a_lat / k) on its own lane radius, braking before it with a
 look-ahead, ComfortLateral per type 1.6-2.6 m/s2). Test: the measured v^2 k on the shown path stays within the type's value
@@ -56,6 +62,9 @@ A bus (wheelbase about 6 m) on a 10 m hairpin: OT = 10 - sqrt(100 - 36) = 2.0 m.
 | roll gradient by class | large car 7.0 deg/g, small car 5.0, sports car 4.2, high-performance road car 3.0, racing car 1.5 | [suspensionsecrets.co.uk](https://suspensionsecrets.co.uk/calculating-ideal-spring-and-roll-bar-rates). Medium (a tuning site; Gillespie's textbook values not read). |
 | SUVs, vans, buses, lorries | softer / higher than cars: no source read; taken as 7-9 deg/g (an SUV, van) and 8-10 deg/g (a bus, a loaded lorry) | not found. Weak. |
 | pitch (dive, squat) | no source read; taken as about 0.6 of the roll gradient (1.5-4 deg/g) | not found. Weak. |
+| ride frequency, street cars | 1.0-1.5 Hz (comfort cars 1.0-1.2, sports 1.5-2.5) | [Penske Shocks](https://www.penskeshocks.com/blog/natural-frequency-ride-frequency-cpm-in-race-suspension), [speed.academy](https://speed.academy/how-to-choose-spring-rates-eibach-koni-marcor/). Medium (suspension makers and tuners, all agree; Gillespie not read). Used: cars 1.3-1.4 Hz |
+| ride frequency, heavy vehicles | a coach's body bounces at 1.75 Hz and pitches at 1.88 Hz laden, 2.40 / 2.65 Hz empty (model matched to stop-braking trials) | IMSDACMD 2020 paper 166 ([abstract](https://imsdacmd2020.iitd.ac.in/web-abstracts/pdf/WEB_ABSTRACTS/IMSDACMD2020_166.pdf)). Medium. Doubling the load lowers the frequency by sqrt(2) (frequency = sqrt(k/m) / 2 pi). Used: bus, truck, tanker 1.8 Hz (they run laden). Until 2026-10-27 the code had 1.0-1.1 Hz, "heavy bodies sit on slower springs": wrong, the test `Motion_EachBodyPitchesAtItsMeasuredRideFrequency` now holds the measured bands |
+| damping ratio | 0.5-0.55 used | not found as a ratio (one source gives a "damping intensity" of 0.3-0.6 for cars without defining it as zeta). Weak: a design value |
 
 ## 6. Two-wheelers
 
@@ -66,8 +75,11 @@ A bus (wheelbase about 6 m) on a 10 m hairpin: OT = 10 - sqrt(100 - 36) = 2.0 m.
 
 ## Not found in this reading (kept as design values, marked in the code)
 
-- truck / bus vs car lateral acceleration in bends (1.5-2 vs 2-3 m/s2);
-- steering-wheel rate of a normal driver (used: front-wheel steer rate at most 25 deg/s at the road wheels for cars, 15 for
-  heavy vehicles);
-- pitch gradients;
+- truck / bus vs car lateral acceleration in bends: now partly sourced (section 2: the same lateral acceleration at a given speed,
+  trucks driven 5-10 mph slower); the per-type ComfortLateral values belong to the brain (DefaultVehicleTypes, hill session);
+- steering-wheel rate of a normal driver: searched again 2026-10-27 (naturalistic lane-change and curve studies give yaw rates,
+  about 1.4 deg/s maximum on local roads and 0.6 on highways, [arXiv 1808.00869](https://arxiv.org/pdf/1808.00869), but no
+  steering rates); used: 25-40 deg/s at the road wheels by class (MotionClassOf), a design value;
+- pitch gradients and damping ratios;
+- roll gradients of SUVs, vans, buses and lorries (a bus study only ranks anti-roll-bar layouts, [TRID 1833946](https://trid.trb.org/View/1833946));
 - the acceleration-vs-speed shape per class (used: the brain's own IDM free-road term, a0 (1 - (v/v0)^4)).

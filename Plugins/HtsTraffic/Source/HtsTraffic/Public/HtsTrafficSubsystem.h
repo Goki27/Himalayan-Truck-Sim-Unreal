@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Tasks/Task.h"
 #include "UObject/ObjectKey.h"
 #include "HtsContact.h"
 #include "HtsModelPicker.h"
@@ -71,13 +72,15 @@ public:
 	void StepSimulation(double Dt);
 	/** How many fixed steps the last StepSimulation call made (0 on a frame between steps). */
 	int32 StepsLastFrame() const { return StepsLastFrame_; }
+	/** The last frame's cost by phase, ms: 0 planner + step (or its launch), 1 tier-A actors, 2 bodies, 3 horns and lamps, 4 mid/far. */
+	const double* LastPhaseMs() const { return PhaseMs; }
 
 	void SetQuality(Hts::QualityLevel Level);
 	Hts::QualityLevel GetQuality() const { return Quality; }
 
 	/** Multiplies the core's own per-km numbers (OnWorldBeginPlay applies UHtsTrafficSettings::DensityScale this way; a test
 	 *  that wants to measure realistic in-game density calls this directly instead of going through a player-less BeginPlay). */
-	void SetDensityScale(float Scale) { if (Planner.IsValid()) Planner->Params.Profile.DensityScale = Scale; }
+	void SetDensityScale(float Scale) { WaitStep(); if (Planner.IsValid()) Planner->Params.Profile.DensityScale = Scale; }
 
 	/** The light and the weather the traffic drives in (for the sky and weather system to call): Daylight01 0 night .. 1 full day, the fog's
 	 *  visibility in metres (anything large for none). It drives the headlights (each driver switches at his own level, Hts::HeadlightsByLight)
@@ -85,7 +88,7 @@ public:
 	void SetAmbient(float Daylight01, float FogVisibilityM);
 	float GetDaylight() const { return Daylight; }
 	/** The brain of a vehicle, or null (for tests and the inspector). */
-	const Hts::WorldVehicle* FindVehicle(int32 VehicleId) const { return World.IsValid() ? World->Find(VehicleId) : nullptr; }
+	const Hts::WorldVehicle* FindVehicle(int32 VehicleId) const { WaitStep(); return World.IsValid() ? World->Find(VehicleId) : nullptr; }
 
 	/** The live observer point (game metres): what the density, the spawn ring and TierAActorRadius are all measured from.
 	 *  Fed every frame by the editor panel from the active viewport camera, so traffic appears wherever the tester looks
@@ -148,8 +151,8 @@ public:
 	int32 RoadCount() const { return Graph.IsValid() ? static_cast<int32>(Graph->Roads.size()) : 0; }
 	int32 JunctionCount() const { return Graph.IsValid() ? static_cast<int32>(Graph->Junctions.size()) : 0; }
 	int32 ComponentCount() const { return Graph.IsValid() ? static_cast<int32>(Graph->Components.size()) : 0; }
-	int32 DeadEndCount() const { return World.IsValid() ? static_cast<int32>(World->Entries().size()) : 0; }
-	int32 VehicleCount() const { return World.IsValid() ? World->VehicleCount() : 0; }
+	int32 DeadEndCount() const { WaitStep(); return World.IsValid() ? static_cast<int32>(World->Entries().size()) : 0; }
+	int32 VehicleCount() const { WaitStep(); return World.IsValid() ? World->VehicleCount() : 0; }
 	double LastStepMs() const { return LastStepMs_; }
 
 	/** So an empty screen is explained rather than silent (producer feedback): how many simulated vehicles currently have a
@@ -163,7 +166,7 @@ public:
 	void GetTierTargets(int32& OutNear, int32& OutMid, int32& OutFar) const;
 
 	/** NH, SH, MDR, ODR, VIL, TRK — vehicles per km (both directions) at density scale 1; the panel's sliders bind straight to these. Null until a graph is loaded. */
-	double* DensityByClass() { return Planner.IsValid() ? Planner->Params.VehiclesPerKm : nullptr; }
+	double* DensityByClass() { WaitStep(); return Planner.IsValid() ? Planner->Params.VehiclesPerKm : nullptr; }
 
 	/** The player's horn / headlight-flash / hazards this tick, read from the player vehicle's own input state on the game
 	 *  side (agreed interface, 2026-10-24, Docs/DRIVING.md "Player signals"): call once per tick, before traffic steps, e.g.
@@ -171,6 +174,7 @@ public:
 	 *  grew since last tick (an edge, not held), bHazards = bHazards. A no-op before a graph is loaded. */
 	void SetPlayerSignals(bool bHonking, bool bHeadlightFlash, bool bHazards)
 	{
+		WaitStep();
 		if (World.IsValid()) World->SetPlayerSignals(bHonking, bHeadlightFlash, bHazards);
 	}
 
@@ -178,8 +182,10 @@ public:
 	 *  a PIE world starts as a frozen duplicate of the editor world's own actors (producer, 2026-10-23: "the cars are not
 	 *  moving" was exactly this), and one got saved into the Kumaon level itself. Called from Initialize (cleans the editor
 	 *  world too, the moment this code is loaded) and OnWorldBeginPlay (covers the PIE-duplicate case). Public so it is
-	 *  directly unit-testable without a saved level or a PIE session (Hts.Traffic.LeftoverActorsAreSwept). */
-	void DestroyLeftoverTrafficActors(UWorld& InWorld);
+	 *  directly unit-testable without a saved level or a PIE session (Hts.Traffic.LeftoverActorsAreSwept). bOnlyFromDisk keeps
+	 *  this session's own traffic and destroys only actors loaded from a level file (RF_WasLoaded): before an editor save
+	 *  (HtsTrafficEditor) and before a panel spawn, when World Partition may have loaded an old saved one since Initialize. */
+	void DestroyLeftoverTrafficActors(UWorld& InWorld, bool bOnlyFromDisk = false);
 
 	/** The player's truck as the traffic sees it (TrafficWorld::SetPlayer through Hts::RoadLocator; playtest 2026-10-26: nobody called it,
 	 *  a van drove inside the truck). Refreshed every step from the first player's pawn: the box of its colliding components, its velocity,
@@ -197,6 +203,7 @@ public:
 	/** Whether vehicles of this category are spawned at all (ApplyModelAvailability), and which catalogue model a vehicle wears (null: pack mesh). */
 	bool SpawnsCategory(Hts::VehicleCategory Category) const
 	{
+		WaitStep();
 		if (!World.IsValid()) return false;
 		for (const Hts::VehicleType& T : World->Types) if (T.Category == Category && (T.DayWeight > 0.0 || T.NightWeight > 0.0)) return true;
 		return false;
@@ -321,8 +328,25 @@ private:
 	TMap<int32, FMotionTrack> MotionTracks;
 	float Daylight = 1.0f, FogVisibilityM = 100000.0f;
 	TMap<int32, uint8> LampWas; // per near vehicle, last frame: 1 headlights by the light, 2 brake lamps (their hysteresis)
-	/** One fixed step of the world (the planner, the player's body, the core, its events), then the near vehicles' samples. */
-	void StepWorldOnce(double Dt);
+	/** The game's Tick runs the world's steps on a worker: launched at the end of the traffic's own frame work, joined at the start of the
+	 *  next (they run while the rest of the game frame does). The world is idle during the traffic's own work; any other caller waits for
+	 *  the step first (WaitStep in every public method that reads the world, JoinStep in every one that changes it). StepSimulation by
+	 *  hand (the editor tests) steps at once, on the game thread. */
+	mutable UE::Tasks::FTask StepTask;
+	bool bStepInFlight = false;
+	std::vector<Hts::DriverEvent> TaskEvents; // the steps' events, gathered on the worker (the core keeps one step's only)
+	double TaskMs = 0.0;
+	int32 TaskSteps = 0;
+	/** The time the near vehicles are drawn at: a step behind the newest samples, moving on with the frames, never past them. */
+	double DisplayTime = -1.0;
+	uint32 DrawFrame = 0; // counts the drawn frames: a far tier-A vehicle traces its ground on every third (staggered by its id)
+	void WaitStep() const { if (StepTask.IsValid()) StepTask.Wait(); }
+	void JoinStep();
+	void FrameSimulation(double Dt, bool bAsync);
+	/** Before a step, on the game thread: the planner, the first fill, the player's body. After it: the events' signals (sync), the near
+	 *  vehicles' samples, the far instances. */
+	void PreStep(double Dt);
+	void PostStep();
 	void SampleMotion();
 
 	/** Set by OnWorldBeginPlay when the game auto-starts traffic; switches StepSimulation to the real-game spawn rule
