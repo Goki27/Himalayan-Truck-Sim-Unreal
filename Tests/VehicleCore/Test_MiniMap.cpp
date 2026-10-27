@@ -490,3 +490,24 @@ HTS_TEST(MiniMap_The_Real_Road_File_Loads_Queries_And_Routes_The_Hero_Road)
 	HTS_CHECK(R.LengthM > 900.0 && R.LengthM < 1700.0);
 	HTS_CHECK(RouteMs < 500.0);
 }
+
+HTS_TEST(MiniMap_Key_Presses_Behind_A_Front_End_Screen_Are_Dropped)
+{
+	// a screen of the front end over the drive (the world map, the pause menu) owns the keys: the HUD cancels the map key, so a Tab that is down or released behind it changes nothing
+	MapKey K;
+	K.Update(true, 0.05);                                           // Tab goes down just before the menu opens
+	K.Cancel();                                                     // the menu is up: the HUD does not read keys
+	K.Update(false, 0.016);                                         // released afterwards: it is not a tap
+	HTS_CHECK(K.bVisible && !K.bBig);
+	// a hold that was showing the big map: gone at once, nothing toggled
+	for (int I = 0; I < 40; ++I) K.Update(true, 0.016);
+	HTS_CHECK(K.bBig);
+	K.Cancel();
+	HTS_CHECK(!K.bBig && K.bVisible);
+	K.Update(false, 0.016);
+	HTS_CHECK(K.bVisible && !K.bBig);
+	// cancelling is idempotent and a real tap afterwards still works
+	K.Cancel(); K.Cancel();
+	K.Update(true, 0.05); K.Update(false, 0.016);
+	HTS_CHECK(!K.bVisible);
+}

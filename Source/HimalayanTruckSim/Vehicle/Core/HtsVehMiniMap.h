@@ -150,6 +150,8 @@ namespace HtsVeh
 				}
 				bWasDown = bDown;
 			}
+			/** The map key was pressed behind a screen that owns the input (the world map, the pause menu): forget the press, so that releasing it later is not a tap and a hold is not a big map. */
+			void Cancel() { bWasDown = false; bBig = false; HeldS = 0.0; }
 		private:
 			bool bWasDown = false;
 		};

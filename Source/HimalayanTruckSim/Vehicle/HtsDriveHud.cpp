@@ -179,12 +179,12 @@ void AHtsDriveHUD::DrawHUD()
 	const double Now = World ? World->GetRealTimeSeconds() : 0.0;
 	const float Dt = LastDrawTime < 0.0 ? 0.f : static_cast<float>(FMath::Clamp(Now - LastDrawTime, 0.0, 0.25));
 	LastDrawTime = Now;
-	if (!HtsVeh::ViewShowsHud(Truck->GetViewIndex()) && !Truck->IsPaused()) return;                  // the cinematic view (7) is for the trailer: no HUD at all
+	if (!HtsVeh::ViewShowsHud(Truck->GetViewIndex()) && !Truck->IsPaused()) { MapKeyState.Cancel(); return; }                  // the cinematic view (7) is for the trailer: no HUD at all
 
 	// the settings of the player and the time of day (night dimming)
 	const UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this);
 	// a screen of the front end over the drive (menus, the pause menu of the UI) owns the screen: no HUD under it
-	if (Ui && Ui->IsReady() && (Ui->IsPauseMenuShown() || (Ui->IsFrontEndActive() && Ui->CurrentScreen() != HtsUi::Screen::Drive))) return;
+	if (Ui && Ui->IsReady() && (Ui->IsPauseMenuShown() || (Ui->IsFrontEndActive() && Ui->CurrentScreen() != HtsUi::Screen::Drive))) { MapKeyState.Cancel(); return; }       // the keys belong to the screen: a Tab behind it changes nothing
 	float Opacity = 1.f, UiScale = 1.f;
 	bool bContrast = false, bMinimal = false, bMph = false;
 	if (Ui && Ui->IsReady())
