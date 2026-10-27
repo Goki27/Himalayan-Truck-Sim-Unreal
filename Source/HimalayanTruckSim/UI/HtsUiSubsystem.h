@@ -21,6 +21,7 @@ class ACameraActor;
 class SHtsUiRoot;
 class SWidget;
 class UHtsUiRootWidget;
+class UCommonActivatableWidgetStack;
 class UHtsEconomySubsystem;
 enum class EHtsEconomyEvent : uint8;
 
@@ -36,6 +37,9 @@ class HIMALAYANTRUCKSIM_API UHtsUiRootWidget : public UUserWidget
 public:
 	void Setup(UHtsUiSubsystem* InSubsystem);
 	TSharedPtr<SHtsUiRoot> GetRoot() const { return Root; }
+	/** The CommonUI stack the screens live on when hts.Ui.Common is on (made on first use). */
+	UCommonActivatableWidgetStack* GetScreenStack();
+	void ClearScreenStack();
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -45,6 +49,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UHtsUiSubsystem> Subsystem;
 	TSharedPtr<SHtsUiRoot> Root;
+	UPROPERTY(Transient)
+	TObjectPtr<UCommonActivatableWidgetStack> ScreenStack;
 };
 
 UCLASS()
@@ -160,6 +166,8 @@ public:
 	void DebugShowScreen(HtsUi::Screen S);
 	TSharedPtr<SWidget> DebugBuildScreen(HtsUi::Screen S);
 	UHtsUiRootWidget* GetRootWidget() const { return RootWidget; }
+	/** True while CommonUI carries the screens (hts.Ui.Common 1 and the root is in the viewport): it then sets the input mode and handles back. */
+	bool UsesCommonUi() const;
 
 	APlayerController* GetPlayerController() const { return Player.Get(); }
 
@@ -185,6 +193,7 @@ private:
 	void RunEffects(const HtsUi::FlowResult& R);
 	void RunEffect(HtsUi::Effect E);
 	void SetInputMode(bool bMenu);
+	void ShowOnStack(HtsUi::Screen S);
 	void InjectKey(const FKey& Key);
 	void FollowPawnPause();
 	void RegisterInputLog();

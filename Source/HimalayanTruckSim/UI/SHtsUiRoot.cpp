@@ -71,9 +71,16 @@ FReply SHtsScreenBase::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& I
 {
 	if (WantsBack() && UiRootIsBackKey(InKeyEvent.GetKey()))
 	{
-		if (UHtsUiSubsystem* S = Sys()) S->Post(HtsUi::FlowEvent::Back);
+		UHtsUiSubsystem* S = Sys();
+		if (S && S->UsesCommonUi()) return FReply::Unhandled();   // the key goes on to the viewport, where CommonUI's action router turns it into the back action of the screen
+		if (S) S->Post(HtsUi::FlowEvent::Back);
 		return FReply::Handled();
 	}
+	// The arrows, Tab and the pad move the focus from here, not further up: above the screen the game viewport may take the key first (CommonUI blocks the game's input in a menu, a menu over the paused game
+	// keeps it), and then nothing would move.
+	const EUINavigation Direction = FSlateApplication::Get().GetNavigationDirectionFromKey(InKeyEvent);
+	if (Direction != EUINavigation::Invalid)
+		return FReply::Handled().SetNavigation(Direction, InKeyEvent.GetKey().IsGamepadKey() ? ENavigationGenesis::Controller : ENavigationGenesis::Keyboard);
 	return FReply::Unhandled();
 }
 
@@ -92,6 +99,8 @@ FReply SHtsScreenBase::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoi
 FReply SHtsScreenBase::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
 {
 	if (FMath::Abs(InAnalogInputEvent.GetAnalogValue()) > 0.4f) HtsUiStyle::SetUsesGamepad(true);
+	const EUINavigation Direction = FSlateApplication::Get().GetNavigationDirectionFromAnalog(InAnalogInputEvent);   // the left stick moves the focus, as with the arrows
+	if (Direction != EUINavigation::Invalid) return FReply::Handled().SetNavigation(Direction, ENavigationGenesis::Controller);
 	return FReply::Unhandled();
 }
 

@@ -7,6 +7,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Framework/Application/IInputProcessor.h"
+#include "Debugging/SlateDebugging.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
@@ -26,7 +27,12 @@
 #include "UI/Core/HtsUiStart.h"
 #include "UI/Core/HtsUiVehBindings.h"
 #include "Jobs/HtsEconomySubsystem.h"
+#include "CommonActivatableWidget.h"
+#include "Engine/Engine.h"
+#include "Framework/Application/SlateApplication.h"
+#include "UI/HtsCommonUi.h"
 #include "UI/HtsUiDiskFs.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 #include "UI/HtsUiStyle.h"
 #include "UI/SHtsJobScreens.h"
 #include "UI/SHtsMenuScreens.h"
@@ -47,6 +53,9 @@ namespace
 
 	TAutoConsoleVariable<int32> CVarHtsUiFrontEnd(TEXT("hts.Ui.FrontEnd"), 1,
 		TEXT("1 (default): the game starts with the main menu. 0: it starts straight in the truck at the spot of the drive arguments (scripted drives, tests)."), ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarHtsUiCommon(TEXT("hts.Ui.Common"), 0,
+		TEXT("1: the screens of the front end stand on CommonUI's activatable stack (back, input config, focus from its action router; needs the CommonGameViewportClient). 0 (default until proven in real Play): the plain Slate root."), ECVF_Default);
 
 	FString UiSubSettingsPath()
 	{
@@ -90,6 +99,17 @@ void UHtsUiRootWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 	Root.Reset();
+}
+
+UCommonActivatableWidgetStack* UHtsUiRootWidget::GetScreenStack()
+{
+	if (!ScreenStack) ScreenStack = NewObject<UCommonActivatableWidgetStack>(this, NAME_None, RF_Transient);
+	return ScreenStack;
+}
+
+void UHtsUiRootWidget::ClearScreenStack()
+{
+	if (ScreenStack) ScreenStack->ClearWidgets();
 }
 
 // ------------------------------------------------------------------------------------------------ the subsystem
@@ -719,11 +739,34 @@ FString UHtsUiSubsystem::DescribeState() const
 	return FString::Printf(TEXT("screen %s, modal %d, paused %d, front end %d, pawn %d, cursor %d, job %d"), ANSI_TO_TCHAR(HtsUi::ScreenName(Flow.Current())), static_cast<int32>(Flow.CurrentModal()), Flow.IsPaused() ? 1 : 0, bFrontEnd ? 1 : 0, Truck ? 1 : 0, (PC && PC->bShowMouseCursor) ? 1 : 0, (Economy && Economy->HasAcceptedJob()) ? 1 : 0);
 }
 
+bool UHtsUiSubsystem::UsesCommonUi() const
+{
+	return CVarHtsUiCommon.GetValueOnGameThread() != 0 && RootWidget && RootWidget->IsInViewport();
+}
+
+void UHtsUiSubsystem::ShowOnStack(HtsUi::Screen S)
+{
+	APlayerController* PC = Player.Get();
+	UCommonActivatableWidgetStack* Stack = RootWidget ? RootWidget->GetScreenStack() : nullptr;
+	UHtsScreenHost* Host = PC ? CreateWidget<UHtsScreenHost>(PC, UHtsScreenHost::StaticClass()) : nullptr;
+	if (!Stack || !Host) { Root->SetScreen(BuildScreen(S)); return; }   // no player yet: the plain root shows it
+	Host->Bind(this, BuildScreen(S), S, UHtsScreenHost::ScreenGoesBack(S), Flow.IsPaused());
+	const TSharedRef<SWidget> StackSlate = Stack->TakeWidget();   // the stack shows a widget only once its own Slate exists
+	Stack->ClearWidgets();
+	Stack->AddWidgetInstance(*Host);
+	Root->SetScreen(StackSlate);
+}
+
 void UHtsUiSubsystem::SetInputMode(bool bMenu)
 {
 	LastInputModeSeen = bMenu ? 1 : 0;
 	APlayerController* PC = Player.Get();
 	if (!PC) return;
+	if (bMenu && UsesCommonUi())
+	{
+		UE_LOG(LogHtsUi, Display, TEXT("Input mode: %s (CommonUI)"), Flow.IsPaused() ? TEXT("menu over the paused game") : TEXT("menu"));   // the action router sets it when the screen activates
+		return;
+	}
 	UE_LOG(LogHtsUi, Display, TEXT("Input mode: %s"), bMenu ? (Flow.IsPaused() ? TEXT("menu over the paused game") : TEXT("menu")) : TEXT("game"));
 	if (!bMenu)
 	{
@@ -810,10 +853,12 @@ void UHtsUiSubsystem::ShowScreen(HtsUi::Screen S)
 	case HtsUi::Screen::Drive:
 	case HtsUi::Screen::Boot:
 		Root->SetScreen(nullptr);
+		if (RootWidget) RootWidget->ClearScreenStack();
 		Root->SetLoading(nullptr);
 		break;
 	case HtsUi::Screen::WorldMap:
 		Root->SetScreen(nullptr);
+		if (RootWidget) RootWidget->ClearScreenStack();
 		Root->SetLoading(nullptr);
 		if (Map && Player.IsValid())
 		{
@@ -824,11 +869,13 @@ void UHtsUiSubsystem::ShowScreen(HtsUi::Screen S)
 		break;
 	case HtsUi::Screen::Loading:
 		Root->SetScreen(nullptr);
+		if (RootWidget) RootWidget->ClearScreenStack();
 		Root->SetLoading(BuildScreen(S));
 		break;
 	default:
 		Root->SetLoading(nullptr);
-		Root->SetScreen(BuildScreen(S));
+		if (UsesCommonUi()) ShowOnStack(S);
+		else Root->SetScreen(BuildScreen(S));
 		break;
 	}
 }
@@ -1151,6 +1198,86 @@ namespace
 		if (!S || Args.Num() < 1 || !HtsUi::ParseLang(HtsUiStyle::ToUtf8(Args[0]), L)) return;
 		S->EditSettings().Language.Language = L;
 		S->SettingsEdited(EHtsUiSettingsPart::Language);
+	}));
+
+	// hts.Ui.Selftest: a scripted pass over the front end with real Slate key events (focus, Down, a screen change, Esc back), the result in the log lines "Selftest: ...". For the CommonUI proof run:
+	// the game is started with -ExecCmds="hts.Ui.Selftest" and the lines are read from its log.
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdSelftest(TEXT("hts.Ui.Selftest"), TEXT("Runs the scripted front-end pass (menu, Down, settings, Esc back) and logs Selftest: lines."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld*)
+	{
+		struct FState { int32 Step = 0; double Since = 0.0; FString Focus; int32 BackBefore = 0; };
+		const TSharedRef<FState> St = MakeShared<FState>();
+#if WITH_SLATE_DEBUGGING
+		FSlateDebugging::InputEvent.AddLambda([](const FSlateDebuggingInputEventArgs& A)
+		{
+			if (A.InputEvent && A.InputEventType == ESlateDebuggingInputEvent::KeyDown && A.Reply.IsEventHandled())
+				UE_LOG(LogHtsUi, Display, TEXT("Selftest: KeyDown handled by %s %s"), A.HandlerWidget.IsValid() ? *A.HandlerWidget->GetTypeAsString() : TEXT("?"), *A.AdditionalContent);
+		});
+#endif
+		if (FSlateApplication::IsInitialized())
+			FSlateApplication::Get().OnFocusChanging().AddLambda([](const FFocusEvent& E, const FWeakWidgetPath& OldPath, const TSharedPtr<SWidget>& Old, const FWidgetPath& NewPath, const TSharedPtr<SWidget>& New)
+			{
+				UE_LOG(LogHtsUi, Display, TEXT("Selftest: focus %s -> %s (cause %d)"), Old.IsValid() ? *Old->GetTypeAsString() : TEXT("none"), New.IsValid() ? *New->GetTypeAsString() : TEXT("none"), static_cast<int32>(E.GetCause()));
+			});
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([St](float Dt)
+		{
+			UHtsUiSubsystem* S = nullptr;
+			if (GEngine) for (const FWorldContext& C : GEngine->GetWorldContexts()) if (C.OwningGameInstance && !S) S = C.OwningGameInstance->GetSubsystem<UHtsUiSubsystem>();
+			if (!S || !FSlateApplication::IsInitialized()) return true;
+			St->Since += Dt;
+			const auto OnScreen = [S](const TCHAR* Name) { return S->DescribeState().Contains(FString::Printf(TEXT("screen %s,"), Name)); };
+			const auto Press = [](const FKey& K)
+			{
+				const FKeyEvent E(K, FModifierKeysState(), FSlateApplication::Get().GetUserIndexForKeyboard(), false, 0, 0);
+				FSlateApplication::Get().ProcessKeyDownEvent(E);
+				FSlateApplication::Get().ProcessKeyUpEvent(E);
+			};
+			const auto FocusText = []() { const TSharedPtr<SWidget> F = FSlateApplication::Get().GetUserFocusedWidget(0); return F.IsValid() ? FString::Printf(TEXT("%s @%p"), *F->ToString(), F.Get()) : FString(TEXT("none")); };   // the address tells two buttons apart
+			switch (St->Step)
+			{
+			case 0:
+				if (OnScreen(TEXT("MainMenu")) && St->Since > 6.0)
+				{
+					St->Focus = FocusText();
+					UE_LOG(LogHtsUi, Display, TEXT("Selftest: main menu up, focus %s, common %d"), *St->Focus, S->UsesCommonUi() ? 1 : 0);
+					Press(EKeys::Down); St->Step = 1; St->Since = 0.0;
+				}
+				else if (St->Since > 90.0) { UE_LOG(LogHtsUi, Display, TEXT("Selftest: FAILED no main menu")); return false; }
+				break;
+			case 1:
+				if (St->Since > 1.0)
+				{
+					UE_LOG(LogHtsUi, Display, TEXT("Selftest: after Down focus %s (%s)"), *FocusText(), FocusText() != St->Focus ? TEXT("moved") : TEXT("DID NOT MOVE"));
+					St->Focus = FocusText();
+					Press(EKeys::Down); St->Step = 5; St->Since = 0.0;
+				}
+				break;
+			case 5:
+				if (St->Since > 1.0)
+				{
+					UE_LOG(LogHtsUi, Display, TEXT("Selftest: after a second Down focus %s (%s)"), *FocusText(), FocusText() != St->Focus ? TEXT("moved") : TEXT("DID NOT MOVE"));
+					S->Post(HtsUi::FlowEvent::OpenSettings); St->Step = 2; St->Since = 0.0;
+				}
+				break;
+			case 2:
+				if (St->Since > 1.5)
+				{
+					UE_LOG(LogHtsUi, Display, TEXT("Selftest: settings %s, focus %s"), OnScreen(TEXT("Settings")) ? TEXT("up") : TEXT("NOT UP"), *FocusText());
+					St->BackBefore = UHtsScreenHost::BackActions;
+					Press(EKeys::Escape); St->Step = 3; St->Since = 0.0;
+				}
+				break;
+			case 3:
+				if (St->Since > 1.5)
+				{
+					UE_LOG(LogHtsUi, Display, TEXT("Selftest: after Esc the screen is %s, CommonUI back actions %d"), OnScreen(TEXT("MainMenu")) ? TEXT("MainMenu (back worked)") : TEXT("NOT the main menu"), UHtsScreenHost::BackActions - St->BackBefore);
+					UE_LOG(LogHtsUi, Display, TEXT("Selftest: done"));
+					return false;
+				}
+				break;
+			}
+			return true;
+		}), 0.25f);
 	}));
 
 	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdNotify(TEXT("hts.Ui.Notify"), TEXT("hts.Ui.Notify <text key>: posts a notification (for example notify.saved)."),
