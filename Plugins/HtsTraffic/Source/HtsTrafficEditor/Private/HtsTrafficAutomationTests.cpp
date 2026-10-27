@@ -31,6 +31,8 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
+#include <string_view>
+
 // Runs in the live editor with no click needed (AutomationTestToolset can discover and run these by name): loads the real
 // graph, spawns the real way, steps the real subsystem, and checks the real actors in the world — the same things the
 // producer's own try-out checks, just without a person. Each default: fin4, High, observer at the hero road start.
@@ -308,6 +310,34 @@ bool FHtsTrafficNeverSavedTest::RunTest(const FString& Parameters)
 	World->RemoveFromRoot();
 	Package->MarkAsGarbage();
 	IFileManager::Get().Delete(*File);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficNoLevelFileTest, "Hts.Traffic.NoLevelFileHoldsATrafficActor", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficNoLevelFileTest::RunTest(const FString& Parameters)
+{
+	// 2026-10-28: seven traffic actor files from one editor save (24 Oct 00:28, before the classes were Transient) were still on disk, six of them
+	// in git; the 27 Oct clean-up had found four. The test above proves a save writes none; this one proves none is left: every level file
+	// of the project (World Partition actor files and maps) is read and must name no traffic class.
+	TArray<FString> Files;
+	IFileManager::Get().FindFilesRecursive(Files, *(FPaths::ProjectContentDir() / TEXT("__ExternalActors__")), TEXT("*.uasset"), true, false);
+	TArray<FString> Maps;
+	IFileManager::Get().FindFilesRecursive(Maps, *FPaths::ProjectContentDir(), TEXT("*.umap"), true, false);
+	TestTrue(TEXT("the project has level files to scan"), Files.Num() > 0 && Maps.Num() > 0);
+	Files.Append(Maps);
+	const std::string_view Module("/Script/HtsTraffic");
+	const std::string_view Classes[] = { "HtsTrafficPartVehicleActor", "HtsTrafficVehicleActor", "HtsTrafficMidFarActor" };
+	TArray<uint8> Bytes;
+	for (const FString& File : Files)
+	{
+		if (!FFileHelper::LoadFileToArray(Bytes, *File, FILEREAD_Silent)) continue; // a file another process holds is read on the next run
+		const std::string_view Text(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num());
+		if (Text.find(Module) == std::string_view::npos) continue;
+		for (const std::string_view Class : Classes)
+			if (Text.find(Class) != std::string_view::npos)
+				AddError(FString::Printf(TEXT("%s holds a saved %s: delete the file (the class is Transient since a0b380ae6, the engine skips it with a warning)"), *File, *FString(static_cast<int32>(Class.size()), Class.data())));
+	}
 	return true;
 }
 
