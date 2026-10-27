@@ -486,6 +486,7 @@ void UHtsUiSubsystem::RunFlow(HtsUi::FlowEvent E)
 	const HtsUi::FlowResult R = Flow.Dispatch(E, BuildContext());
 	if (!R.bHandled)
 	{
+		if (!R.Refusal.empty()) UE_LOG(LogHtsUi, Display, TEXT("Refused: %s"), *HtsUiStyle::FromUtf8(R.Refusal));
 		if (!R.Refusal.empty() && Strings.Has(R.Refusal)) Notify(R.Refusal.c_str(), TArray<FString>(), HtsUi::NoteKind::Warning, 2, 3.0, 1.0);
 		return;
 	}
@@ -698,6 +699,7 @@ TSharedPtr<SWidget> UHtsUiSubsystem::DebugBuildScreen(HtsUi::Screen S)
 
 void UHtsUiSubsystem::ShowScreen(HtsUi::Screen S)
 {
+	UE_LOG(LogHtsUi, Display, TEXT("Screen: %s"), ANSI_TO_TCHAR(HtsUi::ScreenName(S)));   // the recorded proof runs wait for these lines (claude_temp/scripts/menu_proof.sh)
 	if (!Root.IsValid()) return;
 	UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this);
 	if (bWorldMapShown && S != HtsUi::Screen::WorldMap)
