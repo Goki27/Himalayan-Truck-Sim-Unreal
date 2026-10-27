@@ -48,9 +48,9 @@ HTS_TEST(Cockpit_Derived_Eye_Is_Only_Used_When_It_Is_Near_The_Authored_One)
 	HTS_CHECK(!EyeIsPlausible(Vec3{ 1.8, -0.55, 2.5 }, Vec3{ Nan, 0, 0 }));
 }
 
-HTS_TEST(Cockpit_Field_Of_View_Is_80_To_90_Degrees)
+HTS_TEST(Cockpit_Field_Of_View_Is_Like_ETS_About_70_Degrees_Horizontal)
 {
-	HTS_CHECK(FovDeg >= 80.0 && FovDeg <= 90.0);
+	HTS_CHECK(FovDeg >= 65.0 && FovDeg <= 75.0);                                       // producer: 80+ made the cab look stretched; ETS2 about 70 horizontal on 16:9
 }
 
 HTS_TEST(Cockpit_Look_Down_Lifts_And_Leans_The_Head_Within_ETS_Numbers)
@@ -282,7 +282,8 @@ HTS_TEST(Cockpit_Composition_Horizon_High_Hub_And_Upper_Half_Of_The_Wheel_In_Vie
 	HTS_CHECK(DefaultPitchDeg < 0.0 && DefaultPitchDeg >= -12.0);                       // the head looks a little down (ETS)
 	const double Horizon = ScreenYFraction(1000.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 	HTS_CHECK(Horizon >= 0.30 && Horizon <= 0.42);                                      // about the upper third
-	HTS_CHECK(HubY >= 0.8 && HubY <= 0.9);
+	HTS_CHECK(HubY >= 0.88 && HubY <= 0.95);                                            // the wheel fills the lower 25-30 % with the hub in view
+	HTS_CHECK(BackFromWheelM >= 0.85 && BackFromWheelM <= 1.05);                         // the eye 25-35 cm further back than before (0.63)
 	// the cab's wheel: radius 0.265 m, the column tilted 5 to 50 degrees from horizontal (forward and down; the fit of the Yak's wheel found 49): the eye is placed so that the hub is where HubY says
 	for (double Tilt = 5.0; Tilt <= 50.0; Tilt += 5.0)
 	{
@@ -294,7 +295,7 @@ HTS_TEST(Cockpit_Composition_Horizon_High_Hub_And_Upper_Half_Of_The_Wheel_In_Vie
 		const double YHub = ScreenYFraction(0.0 - Eye.X, 0.0 - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 		const double YTop = ScreenYFraction(Top.X - Eye.X, Top.Z - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 		HTS_CHECK_NEAR(YHub, HubY, 0.005);
-		HTS_CHECK_MSG(YTop > Horizon + 0.05 && YTop < HubY - 0.25, "the rim top at " + HtsTest::Show(YTop) + " of the height, tilt " + HtsTest::Show(Tilt));      // the upper half of the wheel is on the screen, below the road ahead
+		HTS_CHECK_MSG(YTop > Horizon + 0.05 && YTop < HubY - 0.12, "the rim top at " + HtsTest::Show(YTop) + " of the height, tilt " + HtsTest::Show(Tilt));      // the upper half of the wheel is on the screen, below the road ahead
 		HTS_CHECK(Eye.X < -0.3 && Eye.Z > 0.1 && Eye.Z < 0.6);                           // behind the wheel, a head's height above its centre
 	}
 	// the wheel on the other side (right-hand drive): the same, the eye on the wheel's side

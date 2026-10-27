@@ -12,7 +12,7 @@ namespace HtsVeh
 {
 	enum class Action : int
 	{
-		Throttle, Brake, SteerLeft, SteerRight, ParkingBrake, ReverseToggle, GearboxMode, ShiftUp, ShiftDown, ExhaustBrake, DiffLock, Horn, Ignition, RangeToggle, RangeHigh, RangeLow,
+		Throttle, Brake, SteerLeft, SteerRight, ParkingBrake, ReverseToggle, GearboxMode, ShiftUp, ShiftDown, Clutch, ExhaustBrake, DiffLock, Horn, Ignition, RangeToggle, RangeHigh, RangeLow,
 		CameraToggle, LookBack, Look, View1, View2, View3, View4, View5, View6, View7, MiniMap,
 		ResetUpright, WorldMap, Pause,
 		Headlights, HighBeam, IndicatorLeft, IndicatorRight, Hazards, Wipers,                // parked: they need model parts and emissive materials; the keys are reserved
@@ -43,12 +43,13 @@ namespace HtsVeh
 			{ Action::ParkingBrake,  "drive",    "SpaceBar", nullptr, "Gamepad_FaceButton_Left", "Space", "X", "parking brake on / off" },
 			{ Action::ReverseToggle, "drive",    "R", nullptr, "Gamepad_DPad_Right", "R", "D-pad right", "reverse / forward (when stopped)" },
 			{ Action::GearboxMode,   "drive",    "T", nullptr, "Gamepad_LeftThumbstick", "T", "L3", "automatic / manual gearbox" },
-			{ Action::ShiftUp,       "drive",    "MouseScrollUp", "Period", "Gamepad_DPad_Up", "Wheel up / .", "D-pad up", "shift up (manual gearbox)", "manual" },
-			{ Action::ShiftDown,     "drive",    "MouseScrollDown", "Comma", "Gamepad_DPad_Down", "Wheel down / ,", "D-pad down", "shift down (manual gearbox)", "manual" },
-			{ Action::ExhaustBrake,  "drive",    "LeftShift", nullptr, "Gamepad_LeftShoulder", "Shift (hold)", "LB (hold)", "exhaust brake" },
+			{ Action::ShiftUp,       "drive",    "MouseScrollUp", "PageUp", "Gamepad_DPad_Up", "Wheel up / PgUp", "D-pad up", "shift up (manual gearbox: hold the clutch)", "manual" },
+			{ Action::ShiftDown,     "drive",    "MouseScrollDown", "PageDown", "Gamepad_DPad_Down", "Wheel down / PgDn", "D-pad down", "shift down (manual gearbox: hold the clutch)", "manual" },
+			{ Action::Clutch,        "drive",    "LeftShift", nullptr, "Gamepad_LeftShoulder", "Shift (hold)", "LB (hold)", "clutch (manual gearbox): needed to start the engine and to change gear; the automatic box needs none", "manual" },
+			{ Action::ExhaustBrake,  "drive",    "LeftControl", nullptr, "Gamepad_LeftShoulder", "Ctrl (hold)", "LB (hold)", "exhaust brake (the pad: automatic gearbox; in manual the left bumper is the clutch)", "auto" },
 			{ Action::DiffLock,      "drive",    "L", nullptr, "Gamepad_RightShoulder", "L (hold)", "RB (hold)", "differential locks (they also come in by themselves on wheelspin)" },
 			{ Action::Horn,          "drive",    "H", nullptr, "Gamepad_FaceButton_Bottom", "H", "A", "horn (each press the next of three)" },
-			{ Action::Ignition,      "drive",    "E", nullptr, "Gamepad_DPad_Left", "E", "D-pad left", "engine start / stop (the engine is off when the level starts; the starter cranks 1.5 s)" },
+			{ Action::Ignition,      "drive",    "E", nullptr, "Gamepad_DPad_Left", "E", "D-pad left", "engine start: HOLD it 1.5 to 2.5 s (manual gearbox: with the clutch pressed), the starter cranks and the engine catches; a tap does nothing; hold 1 s with the engine running to stop it" },
 			{ Action::RangeToggle,   "drive",    "G", nullptr, nullptr, "G", "", "transfer case range high / low (at a stop)" },
 			{ Action::RangeHigh,     "drive",    nullptr, nullptr, "Gamepad_DPad_Up", "-", "D-pad up", "transfer case high range (at a stop; automatic gearbox: in manual the D-pad shifts)", "auto" },
 			{ Action::RangeLow,      "drive",    nullptr, nullptr, "Gamepad_DPad_Down", "-", "D-pad down", "transfer case low range (at a stop; automatic gearbox: in manual the D-pad shifts)", "auto" },

@@ -47,7 +47,7 @@ HTS_TEST(Controls_Gamepad_Reaches_Every_Drive_Action)
 	if (HtsTest::Setting("md") == "1") std::printf("%s", MarkdownTable().c_str());
 }
 
-HTS_TEST(Controls_Engine_Start_On_E_Gears_On_Wheel_And_Comma_Period)
+HTS_TEST(Controls_Engine_Start_On_E_Gears_On_Wheel_And_Page_Keys)
 {
 	// producer 2026-10-24: E starts / stops the engine; the gears moved to the mouse wheel and the keys , . ; R stays reverse; K and Q are free in the game
 	const Binding* Ign = Find(Action::Ignition);
@@ -57,9 +57,9 @@ HTS_TEST(Controls_Engine_Start_On_E_Gears_On_Wheel_And_Comma_Period)
 	const Binding* Down = Find(Action::ShiftDown);
 	HTS_REQUIRE(Up && Down && Up->Key1 && Up->Key2 && Down->Key1 && Down->Key2);
 	HTS_CHECK_EQ(std::string(Up->Key1), std::string("MouseScrollUp"));
-	HTS_CHECK_EQ(std::string(Up->Key2), std::string("Period"));
+	HTS_CHECK_EQ(std::string(Up->Key2), std::string("PageUp"));
 	HTS_CHECK_EQ(std::string(Down->Key1), std::string("MouseScrollDown"));
-	HTS_CHECK_EQ(std::string(Down->Key2), std::string("Comma"));
+	HTS_CHECK_EQ(std::string(Down->Key2), std::string("PageDown"));
 	const Binding* Rev = Find(Action::ReverseToggle);
 	HTS_CHECK(Rev && std::string(Rev->Key1) == "R");
 	for (int I = 0; I < static_cast<int>(Action::Count); ++I)
@@ -101,12 +101,12 @@ HTS_TEST(Controls_Two_Actions_In_The_Same_Context_Cannot_Share_A_Key)
 
 HTS_TEST(Controls_Only_The_Shift_And_Range_Pad_Keys_Overlap_In_The_Real_Table)
 {
-	// the real table has exactly one overlap: D-pad up / down are the manual shifts and the automatic range switch
+	// the real table has exactly two overlaps: D-pad up / down are the manual shifts and the automatic range switch; the left bumper is the clutch (manual) and the exhaust brake (automatic)
 	std::map<std::string, int> Users;
 	for (const Binding& B : Bindings()) if (B.Pad && std::string(B.Group) != "pause") ++Users[B.Pad];
 	int Overlaps = 0;
-	for (const auto& U : Users) if (U.second > 1) { ++Overlaps; HTS_CHECK(U.first == "Gamepad_DPad_Up" || U.first == "Gamepad_DPad_Down"); }
-	HTS_CHECK_EQ(Overlaps, 2);
+	for (const auto& U : Users) if (U.second > 1) { ++Overlaps; HTS_CHECK(U.first == "Gamepad_DPad_Up" || U.first == "Gamepad_DPad_Down" || U.first == "Gamepad_LeftShoulder"); }
+	HTS_CHECK_EQ(Overlaps, 3);
 	const Binding* Up = Find(Action::ShiftUp);
 	const Binding* Down = Find(Action::ShiftDown);
 	const Binding* High = Find(Action::RangeHigh);
@@ -122,9 +122,9 @@ HTS_TEST(Controls_Only_The_Shift_And_Range_Pad_Keys_Overlap_In_The_Real_Table)
 	HTS_CHECK_EQ(std::string(Low->PadContext), std::string("auto"));
 	// the keyboard mapping of the shifts is unchanged
 	HTS_CHECK_EQ(std::string(Up->Key1), std::string("MouseScrollUp"));
-	HTS_CHECK_EQ(std::string(Up->Key2), std::string("Period"));
+	HTS_CHECK_EQ(std::string(Up->Key2), std::string("PageUp"));
 	HTS_CHECK_EQ(std::string(Down->Key1), std::string("MouseScrollDown"));
-	HTS_CHECK_EQ(std::string(Down->Key2), std::string("Comma"));
+	HTS_CHECK_EQ(std::string(Down->Key2), std::string("PageDown"));
 	HTS_CHECK(Collisions().empty());
 }
 
@@ -178,4 +178,25 @@ HTS_TEST(Controls_Mini_Map_Key_Is_Tab_M_Stays_The_World_Map)
 	for (const Binding& B : Bindings()) for (const char* K : { B.Key1, B.Key2 }) if (K && std::string(K) == "Tab") ++Users;
 	HTS_CHECK_EQ(Users, 1);
 	HTS_CHECK_EQ(HtsVeh::ViewOfAction(Action::MiniMap), 0);                                     // not one of the seven camera views
+}
+
+HTS_TEST(Controls_Clutch_Is_Left_Shift_The_Exhaust_Brake_Moved_To_Left_Control)
+{
+	// producer 2026-10-27: the clutch on Left Shift held (the left hand rests on WASD, the shifts are the mouse wheel), the pad's left bumper in the manual gearbox; the exhaust brake gives way
+	const Binding* Cl = Find(Action::Clutch);
+	HTS_REQUIRE(Cl && Cl->Key1 && Cl->Pad && Cl->PadContext);
+	HTS_CHECK_EQ(std::string(Cl->Key1), std::string("LeftShift"));
+	HTS_CHECK_EQ(std::string(Cl->Pad), std::string("Gamepad_LeftShoulder"));
+	HTS_CHECK_EQ(std::string(Cl->PadContext), std::string("manual"));
+	HTS_CHECK_EQ(std::string(Cl->Group), std::string("drive"));
+	const Binding* Ex = Find(Action::ExhaustBrake);
+	HTS_REQUIRE(Ex && Ex->Key1 && Ex->Pad && Ex->PadContext);
+	HTS_CHECK_EQ(std::string(Ex->Key1), std::string("LeftControl"));
+	HTS_CHECK_EQ(std::string(Ex->Pad), std::string("Gamepad_LeftShoulder"));               // the same bumper, the other gearbox mode
+	HTS_CHECK_EQ(std::string(Ex->PadContext), std::string("auto"));
+	HTS_CHECK(Collisions().empty());
+	// the start key is a hold now: the help says so
+	const Binding* Ign = Find(Action::Ignition);
+	HTS_REQUIRE(Ign && Ign->Help);
+	HTS_CHECK(std::string(Ign->Help).find("hold") != std::string::npos);
 }

@@ -13,10 +13,10 @@ namespace HtsVeh
 {
 	namespace Cockpit
 	{
-		constexpr double FovDeg = 85.0;               // a real cab view (80-90); the old 80 felt like a tunnel
-		constexpr double BackFromWheelM = 0.63;       // the eye is this far back along the steering column from the wheel centre (QA 2026-10-27: 0.50 sat right at the wheel, ETS has it about 60 cm) ...
+		constexpr double FovDeg = 70.0;               // like ETS2 (about 70 horizontal on 16:9); 80+ made the cab look stretched (producer 2026-10-27)
+		constexpr double BackFromWheelM = 0.93;       // the eye is this far back along the steering column from the wheel centre: ETS2 sits 30-40 cm behind the rim, the wheel in the lower 25-30 % of the picture (QA: 0.63 put the rim in the lower half)
 		constexpr double UpFromWheelM = 0.30;         // ... and this much higher (producer: "the cockpit looks too low": with the default pitch below, the wheel rim sits in the lower third)
-		constexpr double HubY = 0.86;                 // the hub of the wheel shows this far down the picture (0 top, 1 bottom): its upper half and the hub are in view (QA: the hub sat at the bottom edge)
+		constexpr double HubY = 0.93;                 // the hub of the wheel shows this far down the picture (0 top, 1 bottom): the wheel fills the lower quarter with the hub still in view
 		constexpr double DefaultPitchDeg = -8.0;      // the head looks a little down (ETS): the horizon moves up to about the upper third of the picture
 		constexpr double MaxEyeShiftM = 1.5;          // a derived eye further than this from the authored one is a wrong mesh: the authored eye stays
 		constexpr double LookDownStartDeg = 4.0;      // looking down less than this moves nothing

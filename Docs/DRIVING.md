@@ -15,12 +15,13 @@ One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehC
 | parking brake on / off | Space | X |
 | reverse / forward (when stopped) | R | D-pad right |
 | automatic / manual gearbox | T | L3 |
-| shift up (manual gearbox) | Wheel up / . | D-pad up |
-| shift down (manual gearbox) | Wheel down / , | D-pad down |
-| exhaust brake | Shift (hold) | LB (hold) |
+| shift up (manual gearbox: hold the clutch) | Wheel up / PgUp | D-pad up |
+| shift down (manual gearbox: hold the clutch) | Wheel down / PgDn | D-pad down |
+| clutch (manual gearbox): needed to start the engine and to change gear; the automatic box needs none | Shift (hold) | LB (hold) |
+| exhaust brake (the pad: automatic gearbox; in manual the left bumper is the clutch) | Ctrl (hold) | LB (hold) |
 | differential locks (they also come in by themselves on wheelspin) | L (hold) | RB (hold) |
 | horn (each press the next of three) | H | A |
-| engine start / stop (the engine is off when the level starts; the starter cranks 1.5 s) | E | D-pad left |
+| engine start: HOLD it 1.5 to 2.5 s (manual gearbox: with the clutch pressed), the starter cranks and the engine catches; a tap does nothing; hold 1 s with the engine running to stop it | E | D-pad left |
 | transfer case range high / low (at a stop) | G | - |
 | transfer case high range (at a stop; automatic gearbox: in manual the D-pad shifts) | - | D-pad up |
 | transfer case low range (at a stop; automatic gearbox: in manual the D-pad shifts) | - | D-pad down |
@@ -643,3 +644,9 @@ Order: what the hard missions (`Docs/Research/TOUGH_ROADS.md` section 4, T4 / T5
 | 10 | **Feel and tiers**: force feedback from the aligning torque (Chrono TMeasy), pedal and steering shaping into the core, cockpit jitter probe, quality tiers Low to Epic with ms per step | none | ms per physics step per tier (now 45-130 us on the office laptop depending on load, one truck); chatter detector across the whole map = 0 outside tight bends; steering rate / return tests |
 
 Also open (not driving-core): the bus (passengers, stops), the traffic hand-over of the vehicle list, Monal badge removal before any public shot, Car_SUV_A and the art-yaw fixes in `Docs/VEHICLE_CATALOGUE.md`.
+
+## Engine start, clutch and the cab camera (2026-10-27, producer decisions)
+- **The truck starts OFF by default** (engine off, handbrake on, neutral); "Start with the engine running" (`gameplay.engine_running`) is only an accessibility option (default off).
+- **Engine start = a hold** (`Vehicle/Core/HtsVehIgnition.h`, `Test_Ignition.cpp`, 8 tests): hold E (pad: D-pad left) 1.6 s on a mild day, up to 2.5 s at 0 degrees C or colder (the temperature comes from the altitude, 6.5 degrees a km from 25 degrees in the valley); a manual gearbox needs the clutch pressed (the prompt says so), the automatic box needs none; let go early and the starter stops; below freezing a try may not catch (40 %): the starter turns 3 s, the prompt says so, let go and hold again; a tap while running does nothing, holding it 1 s stops the engine (the key still held after the catch does not count); a script that puts the engine into Running directly is not affected. The HUD prompts: "ENGINE OFF - HOLD E to start", "ENGINE OFF - press the clutch (Shift) and HOLD E", "STARTING ...", "The engine did not catch ...", "STOPPING THE ENGINE ...". Drive-argument key scripts must now hold E for about 2.6 s (`[2,"E",1],[4.6,"E",0]`).
+- **Clutch and shifting**: clutch = Left Shift held (pad: left bumper, manual gearbox); a gear change on the manual gearbox without the clutch is refused with the grind sound and the message "PRESS THE CLUTCH TO SHIFT"; the automatic box needs no clutch; T shows a message with the gearbox now in use. Shifts: mouse wheel up / down, PageUp / PageDown, pad D-pad (manual). The exhaust brake moved to Left Ctrl (pad: left bumper in the automatic gearbox). Not done: the sim has no clutch pedal (no declutched engine while it is held: physics session).
+- **Cab camera (ETS2 numbers)**: horizontal field of view 70 (was 85), the eye 0.93 m behind the wheel centre along the column (was 0.63), the hub at 93 % of the picture height (the wheel fills the lower quarter), default pitch 8 degrees down.

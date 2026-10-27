@@ -1153,7 +1153,7 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 		bReverseMode = !bReverseMode;
 		Input.ForceGear = bReverseMode ? -1 : FMath::Max(1, Spec ? Spec->StartGear : 2);
 	}
-	if (ActionPressed(PC, Action::GearboxMode)) Input.bAutomatic = !Input.bAutomatic;
+	if (ActionPressed(PC, Action::GearboxMode)) { Input.bAutomatic = !Input.bAutomatic; GearboxToastT = 2.5f; }      // the HUD says which gearbox the driver has now
 	if (ActionPressed(PC, Action::Horn) && Audio) Audio->Horn();
 	{
 		// the signals to the other road users (the traffic reads them): the horn and the flash are counted, the lamps need no model part to be seen by the traffic
@@ -1170,8 +1170,14 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 				FlashesSeen = Sg.Flashes;
 			}
 	}
-	if (ActionPressed(PC, Action::Ignition)) ToggleEngine();                                                 // the engine start / stop (E)
+	bIgnitionKeyDown = ActionDown(PC, Action::Ignition);                                                     // the engine start is a HOLD (UpdateEngine runs HtsVeh::Ignition::Sequence)
+	bClutchDown = ActionDown(PC, Action::Clutch);                                                            // left shift / the pad's left bumper (manual gearbox)
 	Input.ShiftRequest = (ActionPressed(PC, Action::ShiftUp) ? 1 : 0) - (ActionPressed(PC, Action::ShiftDown) ? 1 : 0);
+	{
+		// a gear change on the manual gearbox needs the clutch: without it the request is refused and the gearbox grinds (HtsVeh::Ignition::DecideShift)
+		const HtsVeh::Ignition::ShiftDecision Dec = HtsVeh::Ignition::DecideShift(Input.bAutomatic, bClutchDown, Input.ShiftRequest);
+		if (!Dec.bAllowed) { Input.ShiftRequest = 0; GrindMessageT = 2.f; if (Audio) Audio->Fault(); }
+	}
 	if (!Input.bAutomatic && Input.ShiftRequest < 0 && Audio && Sim.IsValid() && Spec && LastOutput.Gear > 1)
 	{
 		// a manual downshift that would spin the engine past the redline: the gearbox grinds
@@ -1251,6 +1257,22 @@ void AHtsTruckPawn::UpdateAirAlert(float Dt)
 void AHtsTruckPawn::UpdateEngine(float Dt)
 {
 	Engine.Update(Dt);
+	{
+		// the engine start: hold the key (with the clutch pressed on a manual gearbox) and the starter cranks until the engine catches; let go early and it stops; hold the key a second with the engine running
+		// and it stops (HtsVeh::Ignition::Sequence, Test_Ignition.cpp). The ambient temperature from the altitude (6.5 degrees a km from a 25 degree valley): a cold morning in the mountains cranks longer
+		HtsVeh::Ignition::In I;
+		I.Dt = Dt; I.bKeyDown = bIgnitionKeyDown; I.bClutchOk = Input.bAutomatic || bClutchDown;
+		I.State = Engine.Ignition() ? HtsVeh::EngineView::Running : (Engine.Starter() ? HtsVeh::EngineView::Cranking : HtsVeh::EngineView::Off);
+		I.AmbientC = 25.0 - 0.0065 * static_cast<double>(Input.AltitudeM);
+		I.Roll = FMath::FRand();
+		const HtsVeh::Ignition::Out O = IgnitionSeq.Update(I);
+		IgnitionHint = O.Hint;
+		StopProgressShown = static_cast<float>(O.HoldProgress);
+		if (O.Action == HtsVeh::Ignition::Act::BeginCrank) { Engine.S = HtsVeh::EngineStarter::State::Cranking; Engine.T = 0.0; Engine.CrankSeconds = O.bWillFail ? 1e9 : O.CrankNeededS; }
+		else if (O.Action == HtsVeh::Ignition::Act::Cancel || O.Action == HtsVeh::Ignition::Act::Stop) Engine.S = HtsVeh::EngineStarter::State::Off;
+		GrindMessageT = FMath::Max(0.f, GrindMessageT - Dt);
+		GearboxToastT = FMath::Max(0.f, GearboxToastT - Dt);
+	}
 	Input.bStarter = Engine.Starter();                    // the starter turns the engine, no fuel
 	Input.bIgnition = Engine.Ignition();                  // then the fuel and the idle governor take it
 	Input.AltitudeM = Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f;   // game height in metres x the vertical compression of the map = the real altitude

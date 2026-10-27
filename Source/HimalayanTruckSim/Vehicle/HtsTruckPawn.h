@@ -11,6 +11,7 @@
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/Core/HtsVehAutopilot.h"
 #include "Vehicle/Core/HtsVehCockpit.h"
+#include "Vehicle/Core/HtsVehIgnition.h"
 #include "Vehicle/Core/HtsVehMirrors.h"
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehFeel.h"
@@ -171,6 +172,12 @@ public:
 	bool MirrorHasImage(int32 I) const { return I >= 0 && I < 2 && bMirrorImage[I]; }
 	void SetMirrorTile(int32 I, bool bOnScreen) { if (I >= 0 && I < 2) bMirrorTile[I] = bOnScreen; }   // the HUD says which mirror it could draw this frame
 	bool MirrorsWanted() const { return MirrorsEnabled() && (ViewIndex == 1 || ViewIndex == 4); }
+	/** The engine start (HtsVeh::Ignition): what the HUD should say (hold the key, press the clutch, did not catch), how far the hold to stop is (0..1), the clutch, and seconds left of the "press the clutch to shift" message. */
+	HtsVeh::Ignition::Hint GetIgnitionHint() const { return IgnitionHint; }
+	float GetStopProgress() const { return StopProgressShown; }
+	bool IsClutchDown() const { return bClutchDown; }
+	float GetGrindMessageSeconds() const { return GrindMessageT; }
+	float GetGearboxToastSeconds() const { return GearboxToastT; }
 	bool IsParkingBrakeOn() const { return Input.bParkingBrake; }
 	bool IsAutomatic() const { return Input.bAutomatic; }
 	bool IsWaitingForGround() const { return !bGroundReady; }
@@ -247,6 +254,10 @@ private:
 	void UpdateMirrors(float Dt);
 	HtsVeh::HeadLift HeadLiftState;                          // the cab view's head: lift when looking down, bob with the body (Core/HtsVehCockpit.h)
 	HtsVeh::HeadBob HeadBobState;
+	HtsVeh::Ignition::Sequence IgnitionSeq;
+	HtsVeh::Ignition::Hint IgnitionHint = HtsVeh::Ignition::Hint::HoldToStart;
+	float StopProgressShown = 0.f, GrindMessageT = 0.f, GearboxToastT = 0.f;
+	bool bIgnitionKeyDown = false, bClutchDown = false;
 	// the needles of the cab's own gauges (the Gauge_* parts of the model), turned from the sim by Data/Vehicles/cab_gauges.json (Docs/TRUCK_GAUGES.md: pivot and axis in vehicle space, min / max / sweep per needle; nothing moves while the file or a model in it is missing)
 	struct FCabNeedle { TWeakObjectPtr<UStaticMeshComponent> Comp; FVector Pivot = FVector::ZeroVector, Axis = FVector::ForwardVector; float Min = 0.f, Max = 1.f, SweepDeg = 0.f, Shown = 0.f; HtsVeh::GaugeSource Source = HtsVeh::GaugeSource::None; };
 	TArray<FCabNeedle> CabNeedles;

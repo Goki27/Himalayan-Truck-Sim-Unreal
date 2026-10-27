@@ -253,7 +253,7 @@ HTS_TEST(AirAlert_Warning_Comes_Before_The_Spring_Brakes_Start)
 HTS_TEST(AirAlert_Prompts_Carry_Keys_And_The_Key_Label_As_Argument)
 {
 	const DrivePrompt P = MakePrompt(EngineView::Off, true, false);
-	HTS_CHECK_EQ(P.EngineKey, std::string(Prompt::EngineOffKey));
+	HTS_CHECK_EQ(P.EngineKey, std::string(Prompt::EngineHoldKey));
 	HTS_CHECK_EQ(P.EngineArg, std::string("E"));
 	HTS_CHECK_EQ(P.BrakeKey, std::string(Prompt::HandbrakeKey));
 	HTS_CHECK_EQ(P.BrakeArg, std::string("Space"));

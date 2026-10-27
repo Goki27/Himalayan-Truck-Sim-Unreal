@@ -24,6 +24,7 @@ namespace HtsUi
 		case Action::GearboxMode: return "GearboxMode";
 		case Action::ShiftUp: return "ShiftUp";
 		case Action::ShiftDown: return "ShiftDown";
+		case Action::Clutch: return "Clutch";
 		case Action::ExhaustBrake: return "ExhaustBrake";
 		case Action::DiffLock: return "DiffLock";
 		case Action::Horn: return "Horn";

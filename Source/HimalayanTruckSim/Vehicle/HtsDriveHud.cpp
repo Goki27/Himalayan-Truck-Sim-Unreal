@@ -58,12 +58,13 @@ namespace
 		/** A panel colour: opaque enough to read in sunlight; high contrast makes it nearly solid. */
 		FLinearColor PanelColour(float Alpha = 0.82f) const { return Tint(HtsUiStyle::Ink(), bHighContrast ? 0.96f : Alpha); }
 
-		FHudText Text(const std::string& Key, const std::string& Arg, const std::string& English) const
+		FHudText Text(const std::string& Key, const std::string& Arg, const std::string& English, const std::string& Arg2 = std::string()) const
 		{
 			if (Ui && Ui->IsReady() && !Key.empty() && Ui->GetStrings().Has(Key))
 			{
 				TArray<FString> Args;
 				if (!Arg.empty()) Args.Add(bHindi ? Ui->Digits(UTF8_TO_TCHAR(Arg.c_str())) : FString(UTF8_TO_TCHAR(Arg.c_str())));
+				if (!Arg2.empty()) Args.Add(FString(UTF8_TO_TCHAR(Arg2.c_str())));
 				return FHudText{ Ui->TF(Key.c_str(), Args), bHindi };
 			}
 			return FHudText{ UTF8_TO_TCHAR(English.c_str()), false };
@@ -692,7 +693,7 @@ void AHtsDriveHUD::DrawHUD()
 	}
 	// the engine is off and the parking brake is on when the level starts: say so, big, in the upper middle of the screen, until the driver has dealt with it
 	const HtsVeh::EngineView EngineState = Truck->IsEngineRunning() ? HtsVeh::EngineView::Running : (Truck->IsEngineCranking() ? HtsVeh::EngineView::Cranking : HtsVeh::EngineView::Off);
-	HtsVeh::DrivePrompt Prompt = HtsVeh::MakePrompt(EngineState, Truck->IsParkingBrakeOn(), Truck->IsUsingGamepad());
+	HtsVeh::DrivePrompt Prompt = HtsVeh::MakePrompt(EngineState, Truck->IsParkingBrakeOn(), Truck->IsUsingGamepad(), Truck->GetIgnitionHint(), Truck->GetStopProgress());
 	if (Ui && Ui->IsReady() && !Truck->IsUsingGamepad())
 	{
 		// the key the player really has (rebinding in the settings), not the default of the table
@@ -704,10 +705,15 @@ void AHtsDriveHUD::DrawHUD()
 			FString Name = K.GetDisplayName(false).ToString();
 			if (Name.Equals(TEXT("Space Bar"), ESearchCase::IgnoreCase)) Name = TEXT("Space");
 			const std::string NewArg = TCHAR_TO_UTF8(*Name);
-			if (English.size() >= Arg.size()) English = English.substr(0, English.size() - Arg.size()) + NewArg;
+			for (size_t At = English.rfind(Arg); At != std::string::npos; At = At == 0 ? std::string::npos : English.rfind(Arg, At - 1))
+			{
+				const bool bWordStart = At == 0 || !std::isalnum(static_cast<unsigned char>(English[At - 1])), bWordEnd = At + Arg.size() >= English.size() || !std::isalnum(static_cast<unsigned char>(English[At + Arg.size()]));
+				if (bWordStart && bWordEnd) { English.replace(At, Arg.size(), NewArg); break; }
+			}
 			Arg = NewArg;
 		};
 		Rebound("Ignition", HtsVeh::Action::Ignition, Prompt.EngineArg, Prompt.Engine);
+		Rebound("Clutch", HtsVeh::Action::Clutch, Prompt.EngineArg2, Prompt.Engine);
 		Rebound("ParkingBrake", HtsVeh::Action::ParkingBrake, Prompt.BrakeArg, Prompt.Brake);
 	}
 	if (!bWaiting)
@@ -716,7 +722,7 @@ void AHtsDriveHUD::DrawHUD()
 		{
 			const std::string& English = Row == 0 ? Prompt.Engine : Prompt.Brake;
 			if (English.empty()) continue;
-			const FHudText Text = P.Text(Row == 0 ? Prompt.EngineKey : Prompt.BrakeKey, Row == 0 ? Prompt.EngineArg : Prompt.BrakeArg, English);
+			const FHudText Text = P.Text(Row == 0 ? Prompt.EngineKey : Prompt.BrakeKey, Row == 0 ? Prompt.EngineArg : Prompt.BrakeArg, English, Row == 0 ? Prompt.EngineArg2 : std::string());
 			const float Px = 44.f * S;
 			const FVector2D Sz = P.Measure(Text, Px);
 			const float PX = (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f;
@@ -734,6 +740,24 @@ void AHtsDriveHUD::DrawHUD()
 			const float PX = (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f;
 			P.Box(PX - 28.f * S, PromptY - 6.f * S, static_cast<float>(Sz.X) + 56.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.PanelColour(0.78f));
 			P.Box(PX - 28.f * S, PromptY - 6.f * S, 7.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.Tint(HtsUiStyle::Marigold()));
+			P.Put(T, P.Tint(HtsUiStyle::Marigold()), PX, PromptY, Px);
+			PromptY += static_cast<float>(Sz.Y) + 18.f * S;
+		}
+		// the clutch and the gearbox: GRIND message (a shift without the clutch on the manual gearbox, 2 s) and the gearbox toast after T (which gearbox, which key is the clutch, 2.5 s)
+		for (int32 Row = 0; Row < 2; ++Row)
+		{
+			FHudText T;
+			const HtsVeh::Binding* ClutchB = HtsVeh::Find(HtsVeh::Action::Clutch);
+			const std::string ClutchLabel = ClutchB ? std::string(HtsVeh::FirstLabel(Truck->IsUsingGamepad() ? ClutchB->PadLabel : ClutchB->KeyLabel)) : std::string("Shift");
+			const std::string ClutchWord = ClutchLabel.substr(0, ClutchLabel.find(" ("));
+			if (Row == 0 && Truck->GetGrindMessageSeconds() > 0.f) T = P.Text("hud.clutch_to_shift", ClutchWord, "PRESS THE CLUTCH TO SHIFT (" + ClutchWord + ")");
+			else if (Row == 1 && Truck->GetGearboxToastSeconds() > 0.f) T = Truck->IsAutomatic() ? P.Text("hud.gearbox_auto", "", "AUTOMATIC GEARBOX") : P.Text("hud.gearbox_manual", ClutchWord, "MANUAL GEARBOX - clutch: " + ClutchWord);
+			else continue;
+			const float Px = 30.f * S;
+			const FVector2D Sz = P.Measure(T, Px);
+			const float PX = (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f;
+			P.Box(PX - 28.f * S, PromptY - 6.f * S, static_cast<float>(Sz.X) + 56.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.PanelColour(0.78f));
+			P.Box(PX - 28.f * S, PromptY - 6.f * S, 7.f * S, static_cast<float>(Sz.Y) + 12.f * S, Row == 0 ? P.Tint(HtsUiStyle::Red()) : P.Tint(HtsUiStyle::Marigold()));
 			P.Put(T, P.Tint(HtsUiStyle::Marigold()), PX, PromptY, Px);
 			PromptY += static_cast<float>(Sz.Y) + 18.f * S;
 		}

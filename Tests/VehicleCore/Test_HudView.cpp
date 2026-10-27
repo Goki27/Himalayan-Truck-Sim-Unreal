@@ -14,7 +14,7 @@ HTS_TEST(HudView_Engine_Off_And_Handbrake_On_Both_Prompt_At_The_Start)
 {
 	// the state of the first frame of the game
 	const DrivePrompt P = MakePrompt(EngineView::Off, true, false);
-	HTS_CHECK_EQ(P.Engine, std::string("ENGINE OFF - press E"));
+	HTS_CHECK_EQ(P.Engine, std::string("ENGINE OFF - HOLD E to start"));
 	HTS_CHECK_EQ(P.Brake, std::string("HANDBRAKE ON - press Space"));
 	HTS_CHECK(P.Any());
 }
@@ -223,4 +223,38 @@ HTS_TEST(HudView_Cab_View_Hides_The_Overlay_Dials_And_Keeps_A_Small_Chip)
 	HTS_CHECK(!MinCab.bDials && !MinCab.bCabChip);
 	const HudShape Bad = HudShapeFor(-5, false);
 	HTS_CHECK(Bad.bDials && !Bad.bCabChip);
+}
+
+// ---- the hold-to-start ignition (producer 2026-10-27): the prompts say HOLD, name the clutch, say when the engine did not catch and show a hold to stop ----
+
+HTS_TEST(HudView_Ignition_Prompts_Say_Hold_Name_The_Clutch_And_The_Failed_Catch)
+{
+	using Ignition::Hint;
+	const Binding* Ign = Find(Action::Ignition);
+	const Binding* Clutch = Find(Action::Clutch);
+	HTS_REQUIRE(Ign && Clutch);
+	const DrivePrompt Hold = MakePrompt(EngineView::Off, false, false, Hint::HoldToStart);
+	HTS_CHECK(Has(Hold.Engine, "HOLD E to start"));
+	HTS_CHECK_EQ(Hold.EngineKey, std::string(Prompt::EngineHoldKey));
+	const DrivePrompt NeedClutch = MakePrompt(EngineView::Off, false, false, Hint::ClutchRequired);
+	HTS_CHECK(Has(NeedClutch.Engine, "clutch") && Has(NeedClutch.Engine, "Shift") && Has(NeedClutch.Engine, "HOLD E"));
+	HTS_CHECK_EQ(NeedClutch.EngineKey, std::string(Prompt::EngineClutchKey));
+	HTS_CHECK_EQ(NeedClutch.EngineArg, std::string("E"));
+	HTS_CHECK_EQ(NeedClutch.EngineArg2, std::string("Shift"));
+	const DrivePrompt Pad = MakePrompt(EngineView::Off, false, true, Hint::ClutchRequired);
+	HTS_CHECK(Has(Pad.Engine, "LB") && Has(Pad.Engine, Ign->PadLabel));                                       // the pad buttons (the clutch without its "(hold)")
+	HTS_CHECK(Has(Pad.EngineArg2, "LB"));
+	const DrivePrompt Fail = MakePrompt(EngineView::Off, false, false, Hint::DidNotCatch);
+	HTS_CHECK(Has(Fail.Engine, "did not catch") && Has(Fail.Engine, "E"));
+	HTS_CHECK_EQ(Fail.EngineKey, std::string(Prompt::EngineNoCatchKey));
+	// cranking: STARTING whatever the hint says
+	HTS_CHECK(Has(MakePrompt(EngineView::Cranking, false, false, Hint::Cranking).Engine, "STARTING"));
+	// running: nothing, until the hold to stop is on its way
+	HTS_CHECK(MakePrompt(EngineView::Running, false, false, Hint::None, 0.0).Engine.empty());
+	HTS_CHECK(MakePrompt(EngineView::Running, false, false, Hint::None, 0.1).Engine.empty());              // a tap shows nothing
+	const DrivePrompt Stopping = MakePrompt(EngineView::Running, false, false, Hint::None, 0.4);
+	HTS_CHECK(Has(Stopping.Engine, "STOPPING"));
+	HTS_CHECK_EQ(Stopping.EngineKey, std::string(Prompt::EngineStoppingKey));
+	// the old three-argument call still means: engine off, the hold prompt
+	HTS_CHECK(Has(MakePrompt(EngineView::Off, true, false).Engine, "HOLD E"));
 }

@@ -6,15 +6,20 @@
 #include <string>
 
 #include "Vehicle/Core/HtsVehControls.h"
+#include "Vehicle/Core/HtsVehStartTypes.h"
 
 namespace HtsVeh
 {
-	enum class EngineView { Off, Cranking, Running };
+	// EngineView and Ignition::Hint: HtsVehStartTypes.h
 
 	namespace Prompt
 	{
 		// keys of the UI string table (Data/Ui/strings.json); the English texts below are the fallback
-		constexpr const char* EngineOffKey = "hud.engine_off";         // "ENGINE OFF - press {0}"
+		constexpr const char* EngineOffKey = "hud.engine_off";         // "ENGINE OFF - press {0}" (the old text; the start is a hold now)
+		constexpr const char* EngineHoldKey = "hud.engine_hold";       // "ENGINE OFF - HOLD {0} to start"
+		constexpr const char* EngineClutchKey = "hud.engine_clutch";   // "ENGINE OFF - press the clutch ({1}) and HOLD {0}"
+		constexpr const char* EngineNoCatchKey = "hud.engine_nocatch"; // "The engine did not catch - let go of {0} and hold it again"
+		constexpr const char* EngineStoppingKey = "hud.engine_stopping"; // "STOPPING THE ENGINE ..."
 		constexpr const char* StartingKey = "hud.starting";            // "STARTING ..."
 		constexpr const char* HandbrakeKey = "hud.handbrake_on";       // "HANDBRAKE ON - press {0}"
 	}
@@ -23,7 +28,7 @@ namespace HtsVeh
 	{
 		std::string Engine;       // "" when nothing is to be said (English text)
 		std::string Brake;
-		std::string EngineKey, EngineArg;     // the same message as a UI string key and its {0} (the key label of the table)
+		std::string EngineKey, EngineArg, EngineArg2;     // the same message as a UI string key and its {0} (the key label of the table) and {1} (the clutch label)
 		std::string BrakeKey, BrakeArg;
 		bool Any() const { return !Engine.empty() || !Brake.empty(); }
 	};
@@ -70,19 +75,38 @@ namespace HtsVeh
 		return S;
 	}
 
-	/** The big messages of the first seconds of the game: the truck starts with the engine off and the parking brake on, and the driver must be told. They go when the engine runs / the brake is off. */
-	inline DrivePrompt MakePrompt(EngineView Engine, bool bParkingBrake, bool bPad)
+	/** The big messages of the first seconds of the game and of the engine start: the truck starts with the engine off and the parking brake on, and the driver must be told how: HOLD the start key (with the
+	 *  clutch pressed on a manual gearbox), what happened when the engine did not catch, and the hold that stops it. They go when the engine runs / the brake is off. */
+	inline DrivePrompt MakePrompt(EngineView Engine, bool bParkingBrake, bool bPad, Ignition::Hint Hint = Ignition::Hint::HoldToStart, double StopProgress = 0.0)
 	{
 		DrivePrompt P;
 		const Binding* Ign = Find(Action::Ignition);
 		const Binding* Park = Find(Action::ParkingBrake);
+		const Binding* Clutch = Find(Action::Clutch);
 		if (Engine == EngineView::Off && Ign)
 		{
-			P.EngineKey = Prompt::EngineOffKey;
 			P.EngineArg = FirstLabel(bPad ? Ign->PadLabel : Ign->KeyLabel);
-			P.Engine = "ENGINE OFF - press " + P.EngineArg;
+			if (Hint == Ignition::Hint::ClutchRequired && Clutch)
+			{
+				P.EngineKey = Prompt::EngineClutchKey;
+				P.EngineArg2 = FirstLabel(bPad ? Clutch->PadLabel : Clutch->KeyLabel);
+				const size_t Paren = P.EngineArg2.find(" (");
+				if (Paren != std::string::npos) P.EngineArg2 = P.EngineArg2.substr(0, Paren);                    // "Shift (hold)" -> "Shift"
+				P.Engine = "ENGINE OFF - press the clutch (" + P.EngineArg2 + ") and HOLD " + P.EngineArg;
+			}
+			else if (Hint == Ignition::Hint::DidNotCatch)
+			{
+				P.EngineKey = Prompt::EngineNoCatchKey;
+				P.Engine = "The engine did not catch - let go of " + P.EngineArg + " and hold it again";
+			}
+			else
+			{
+				P.EngineKey = Prompt::EngineHoldKey;
+				P.Engine = "ENGINE OFF - HOLD " + P.EngineArg + " to start";
+			}
 		}
 		else if (Engine == EngineView::Cranking) { P.EngineKey = Prompt::StartingKey; P.Engine = "STARTING ..."; }
+		else if (Engine == EngineView::Running && std::isfinite(StopProgress) && StopProgress > 0.3) { P.EngineKey = Prompt::EngineStoppingKey; P.Engine = "STOPPING THE ENGINE ..."; }
 		if (bParkingBrake && Park)
 		{
 			P.BrakeKey = Prompt::HandbrakeKey;
