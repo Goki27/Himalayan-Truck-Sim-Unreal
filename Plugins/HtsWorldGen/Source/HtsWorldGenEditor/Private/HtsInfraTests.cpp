@@ -3,6 +3,8 @@
 
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
 #include "Materials/Material.h"
@@ -108,6 +110,16 @@ bool FHtsInfraMaterialsTest::RunTest(const FString& Parameters)
 	UMaterial* Display = Mat(Dest, TEXT("M_HTS_Infra_Display"));
 	TestTrue(TEXT("the blank display is emissive through a texture parameter"), Display && Display->GetEditorOnlyData()->EmissiveColor.Expression);
 
+	// usage flags: a material without them is the engine's grey checker material in a Play session and in a build (found 2026-10-27 in the first Play at a plaza:
+	// the editor viewport sets the flags in memory when it first draws a mesh, the saved asset keeps none). Nanite draws opaque / masked only, every one is drawn as instances
+	for (const FString& N : HtsInfraMaterials::Names())
+	{
+		const UMaterial* M = Mat(Dest, N);
+		if (!M) continue;
+		TestTrue(*FString::Printf(TEXT("%s is usable with instanced static meshes"), *N), M->bUsedWithInstancedStaticMeshes);
+		TestEqual(*FString::Printf(TEXT("%s is usable with Nanite exactly when it is not translucent"), *N), M->bUsedWithNanite, M->BlendMode != BLEND_Translucent);
+	}
+
 	// a second run keeps everything (an artist's edit would stay); Replace remakes them
 	HtsInfraMaterials::FResult Again;
 	TestTrue(TEXT("the same run twice"), HtsInfraMaterials::Make(Dest, TextureFolder, false, Again, Err, false));
@@ -192,10 +204,25 @@ bool FHtsInfraRealAssetsTest::RunTest(const FString& Parameters)
 			// rule 12: static kit pieces are Nanite meshes; the glass companions are not (Nanite draws no translucency)
 			const bool bGlassPiece = Piece->GetStringField(TEXT("group")) == TEXT("glass");
 			TestEqual(*FString::Printf(TEXT("%s: Nanite %s"), *P.Key, bGlassPiece ? TEXT("off (glass)") : TEXT("on")), Mesh->NaniteSettings.bEnabled, !bGlassPiece);
+			// the dirt and wear of the kit are in the vertex colour (the materials multiply the albedo by it): a mesh without colour data is drawn clean white
+			bool bColoured = false;
+			FMeshDescription Md;
+			if (Mesh->CloneMeshDescription(0, Md))
+			{
+				const TVertexInstanceAttributesConstRef<FVector4f> Colours = FStaticMeshConstAttributes(Md).GetVertexInstanceColors();
+				int32 Instances = 0;
+				for (const FVertexInstanceID V : Md.VertexInstances().GetElementIDs()) { ++Instances; if (Colours[V] != FVector4f(1.f, 1.f, 1.f, 1.f)) { bColoured = true; break; } }
+				if (!bColoured) AddInfo(FString::Printf(TEXT("%s: %d vertex instances in the source mesh, every colour white"), *P.Key, Instances));
+			}
+			else AddInfo(FString::Printf(TEXT("%s: no source mesh description to read the colour from"), *P.Key));
+			TestTrue(*FString::Printf(TEXT("%s: the vertex colour (dirt, wear) came through the import"), *P.Key), bColoured);
 			for (int32 I = 0; I < Slots.Num() && I < Mesh->GetStaticMaterials().Num(); ++I)
 			{
 				const UMaterialInterface* Mat = Mesh->GetStaticMaterials()[I].MaterialInterface;
 				TestTrue(*FString::Printf(TEXT("%s: slot %s has its material"), *P.Key, *Slots[I]->AsString()), Mat && Mat->GetName() == Slots[I]->AsString());
+				// the saved flags (not CheckMaterialUsage, which would set them in memory): without them a Play session and a build draw the grey checker material
+				const UMaterial* Base = Mat ? Mat->GetMaterial() : nullptr;
+				if (Base) TestTrue(*FString::Printf(TEXT("%s: slot %s is saved as usable with instanced meshes%s"), *P.Key, *Slots[I]->AsString(), Mesh->NaniteSettings.bEnabled ? TEXT(" and Nanite") : TEXT("")), Base->bUsedWithInstancedStaticMeshes && (!Mesh->NaniteSettings.bEnabled || Base->bUsedWithNanite));
 			}
 		}
 	}

@@ -22,12 +22,14 @@
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
+#include "MeshDescription.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Sound/SoundWave.h"
+#include "StaticMeshAttributes.h"
 #include "UObject/UObjectGlobals.h"
 
 /**
@@ -77,6 +79,17 @@ namespace
 		return Out.IsEmpty() ? FString(TEXT("asset")) : Out;
 	}
 
+	/** Vertex instances of the source mesh whose colour is not white (0 when the import dropped the vertex colour). */
+	int32 ColouredInstances(UStaticMesh* Mesh)
+	{
+		FMeshDescription Md;
+		if (!Mesh || !Mesh->CloneMeshDescription(0, Md)) return -1;
+		const TVertexInstanceAttributesConstRef<FVector4f> Colours = FStaticMeshConstAttributes(Md).GetVertexInstanceColors();
+		int32 N = 0;
+		for (const FVertexInstanceID V : Md.VertexInstances().GetElementIDs()) if (Colours[V] != FVector4f(1.f, 1.f, 1.f, 1.f)) ++N;
+		return N;
+	}
+
 	UFbxImportUI* MakeFbxOptions(bool bSkeletal, bool bKit = false)
 	{
 		UFbxImportUI* Ui = NewObject<UFbxImportUI>(GetTransientPackage());
@@ -94,6 +107,7 @@ namespace
 			Ui->StaticMeshImportData->bAutoGenerateCollision = false;
 			Ui->StaticMeshImportData->bOneConvexHullPerUCX = bKit;       // the UCX_ boxes of a kit piece are hulls already: one hull each (the decomposer of the default path made none)
 			Ui->StaticMeshImportData->bGenerateLightmapUVs = false;
+			if (bKit) Ui->StaticMeshImportData->VertexColorImportOption = EVertexColorImportOption::Replace;   // the dirt, wear and tint of a kit piece are its vertex colour: the editor config default may be Ignore, and a -Replace import of an existing mesh keeps the options stored in the asset (Hts.Infra.RealAssets)
 			Ui->StaticMeshImportData->bBuildNanite = bKit;               // kit pieces are high-poly static props: Nanite (a piece with a glass material is turned off again below: Nanite draws no translucent surfaces)
 		}
 		return Ui;
@@ -357,7 +371,8 @@ namespace
 							ToSave.AddUnique(Mesh->GetOutermost());
 						}
 						Info += FString::Printf(TEXT("%s: %d triangles LOD0 (%d LODs), %.2f x %.2f x %.2f m, centre %.3f %.3f %.3f m, %d materials, %d collision shapes, Nanite %d, %d sockets; "), *Mesh->GetName(), Mesh->GetNumTriangles(0), Mesh->GetNumLODs(), Bounds.BoxExtent.X * 0.02, Bounds.BoxExtent.Y * 0.02, Bounds.BoxExtent.Z * 0.02,
-							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num(), Mesh->GetBodySetup() ? Mesh->GetBodySetup()->AggGeom.GetElementCount() : 0, Mesh->NaniteSettings.bEnabled ? 1 : 0, Mesh->Sockets.Num());   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
+							Bounds.Origin.X * 0.01, Bounds.Origin.Y * 0.01, Bounds.Origin.Z * 0.01, Mesh->GetStaticMaterials().Num(), Mesh->GetBodySetup() ? Mesh->GetBodySetup()->AggGeom.GetElementCount() : 0, Mesh->NaniteSettings.bEnabled ? 1 : 0, Mesh->Sockets.Num());
+						Info += FString::Printf(TEXT("(%d of the vertex instances are not white); "), ColouredInstances(Mesh));   // the centre shows where the pivot sits (a wheel imports at its hub, pivot at the model origin)
 					}
 				}
 				UE_LOG(LogHtsWorldGen, Log, TEXT("import ok %s -> %s/%s (%d objects) %s"), *Todo[I].Source, *Todo[I].Dest, *Todo[I].Name, Objects.Num(), *Info);

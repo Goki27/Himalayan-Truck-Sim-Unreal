@@ -247,7 +247,7 @@ namespace HtsInfra
 			Reason = "no place on road " + std::to_string(static_cast<long long>(R0.Uid)) + " within " + Fmt("%.0f", O.SearchM) + " m (" + (Top.empty() ? std::string("nothing tried") : Top + " at " + std::to_string(N1) + " of " + std::to_string(2 * Steps + 1) + " places") + "; " + Info + ")";
 			return false;
 		}
-		(void)WinS;
+
 		const HtsSigns::Road& Rw = N.Roads[static_cast<size_t>(Win.Road >= 0 ? Win.Road : Best)];
 		Out = TollPlaza();
 		Out.Id = S.Id; Out.NodeIds = S.Ids; Out.Name = S.Name;
@@ -259,6 +259,24 @@ namespace HtsInfra
 		Out.Width = Lanes * P + K.N("island");
 		Out.FunnelM = Fl;
 		Out.Recipe = AssembleToll(K, Lanes, RoadHalf, Out.Doubles, true, Fl);
+		{
+			// the pavement pieces of the approach (rumble strips and the hump, 26 to 46 m from the booths) must lie on the road itself: a road that is straight enough for the
+			// booths may have bent 1 m away from the straight kit line by then, and a strip beside the pavement floats over the grass (first Play at a plaza, 2026-10-27)
+			Frame F; F.X = Out.X; F.Y = Out.Y; F.Z = Out.Z; F.PsiDeg = Out.PsiDeg;
+			const double Slack = 0.35, StripHalf = 1.7;                       // the pieces are 3.4 m wide (W3p4); the paved width is the road, wider inside the funnel
+			std::vector<Inst> Kept;
+			for (const Inst& I : Out.Recipe)
+			{
+				const bool Paved = I.Piece.find("RumbleStrip") != std::string::npos || I.Piece.find("SpeedHump") != std::string::npos;
+				if (!Paved) { Kept.push_back(I); continue; }
+				double Wx, Wy, Rx, Ry, Rz, Tx, Ty;
+				KitToWorld(F, I.X, I.Y, Wx, Wy);
+				Rc.P.At(std::min(std::max(WinS + I.X, 0.0), Rc.P.Len()), Rx, Ry, Rz, Tx, Ty);
+				const double Lat = std::fabs(-(Wx - Rx) * Ty + (Wy - Ry) * Tx);
+				if (Lat + StripHalf <= Edge(I.X, RoadHalf, Half, Fl) + Slack) Kept.push_back(I);
+			}
+			Out.Recipe = std::move(Kept);
+		}
 		// lane paths for the traffic AI: lane k of the plaza, from the funnel start to the funnel end, in travel order; y blends from the lane position of the road to the lane of the plaza
 		const double Xe = 18.0;
 		for (int Kk = 0; Kk < Lanes; ++Kk)

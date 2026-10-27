@@ -56,6 +56,8 @@ namespace HtsInfraMaterials
 
 		void Finish(UMaterial* M, UPackage* Pkg, TArray<UPackage*>& ToSave, bool bCreated)
 		{
+			M->bUsedWithInstancedStaticMeshes = true;
+			M->bUsedWithNanite = M->BlendMode != BLEND_Translucent;
 			M->PreEditChange(nullptr);
 			M->PostEditChange();
 			M->MarkPackageDirty();

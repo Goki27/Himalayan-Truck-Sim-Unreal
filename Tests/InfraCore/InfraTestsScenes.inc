@@ -256,6 +256,38 @@
 		t.Check(Unplaced(R).find("bend") != std::string::npos || Unplaced(R).find("straight") != std::string::npos || Unplaced(R).find("short") != std::string::npos, "the reason names the bend", Unplaced(R));
 	}
 
+	// A gentle curve (R = 1,000 m): straight enough for the booths (22 m either side), but 46 m back it has bent 1 m away from the straight kit line. The rumble strips and the speed hump
+	// (found in the first Play at a plaza: strips floating beside the pavement on grass) are left out where they would not lie on the road; none may stand off the pavement.
+	INFRA_TEST(break_toll_approach_furniture_on_a_curve)
+	{
+		if (!GetKits(t).Ok) { t.Check(false, "kits"); return; }
+		Scene Straight; Straight.Line(1, 0, 7.0, -1000, 0, 1000, 0);
+		Straight.Tolls = { { 0, 0 } };
+		const Out Rs = Go(OptionsFor(t, Straight, "toll_curve_ref", true, false));
+		const size_t Full = Count(Rs, "SM_HTS_Toll_RumbleStrip_W3p4") + Count(Rs, "SM_HTS_Toll_SpeedHump_W3p4");
+		t.Check(Rs.R.TollPlaced == 1 && Full == 8, "reference: on a straight road every strip and hump is placed (3 + 1 for each of the 2 lanes)", std::to_string(Full));
+		Scene S; S.Arc(1, 0, 7.0, 0, 1000, 1000.0, 258, 282);                       // the bottom of a circle around (0, 1000): the road passes (0, 0)
+		S.Tolls = { { 0, 0 } };
+		const Out R = Go(OptionsFor(t, S, "toll_curve", true, false));
+		t.Check(R.Ok && R.R.TollPlaced == 1, "the plaza is placed on the gentle curve", Unplaced(R));
+		size_t Kept = 0, Off = 0;
+		const JValue* Pl = Toll0(R);
+		const double Fl = Pl ? Pl->Num("funnel_len", 0) : 0.0;
+		for (const char* Mesh : { "SM_HTS_Toll_RumbleStrip_W3p4", "SM_HTS_Toll_SpeedHump_W3p4" })
+			if (const JValue* M = R.Instances.Get(Mesh))
+				if (M->K == JValue::Kind::Mat)
+					for (size_t I = 0; I < M->Size(); ++I)
+					{
+						++Kept;
+						const double Xw = M->V[I * static_cast<size_t>(M->Stride)];
+						const double Lat = std::fabs(std::hypot(Xw, M->V[I * static_cast<size_t>(M->Stride) + 1] - 1000.0) - 1000.0);   // distance from the road's own centre line
+						if (std::fabs(Xw) > 18.0 + Fl && Lat + 1.7 > 3.5 + 0.35) ++Off;                                                   // beyond the paved funnel only the road is paved
+					}
+		t.Check(Off == 0, "no strip or hump stands beside the pavement", std::to_string(Off) + " of " + std::to_string(Kept));
+		t.Check(Kept < Full, "some were left out where the road has bent away", std::to_string(Kept) + " of " + std::to_string(Full));
+		t.Check(CriticalClean(R), "no critical audit test failed", std::to_string(R.R.AuditCritical));
+	}
+
 	// A road that climbs 6 per cent: steeper than a plaza may stand on.
 	INFRA_TEST(break_toll_on_a_slope)
 	{
