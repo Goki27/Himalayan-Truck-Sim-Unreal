@@ -20,7 +20,7 @@ VARIANTS = {
     3: dict(src=6, h0=13.0, H=20.0, wxy=0.95, droop=0.30, twist=-0.20, mirror=False, seed=13),
 }
 # per LOD: bark triangles, card fraction kept (of the card islands), card size growth, triangles per card (4 = folded, 2 = flat)
-LODS = [dict(trunk=1800, sides=5, segs=2, parts=220, keep=0.30, grow=1.55, level=2), dict(trunk=700, sides=4, segs=1, parts=90, keep=0.115, grow=2.5, level=2), dict(trunk=220, sides=3, segs=1, parts=30, keep=0.045, grow=4.0, level=2)]
+LODS = [dict(real=250, keep=1.0, grow=1.0, level=4), dict(trunk=1800, sides=5, segs=2, parts=220, keep=0.30, grow=1.55, level=2), dict(trunk=700, sides=4, segs=1, parts=90, keep=0.115, grow=2.5, level=2), dict(trunk=220, sides=3, segs=1, parts=30, keep=0.045, grow=4.0, level=2)]
 
 # ------------------------------------------------------------------ textures: one RGBA needle map, bark at most 2048 high
 def prepare_textures():
@@ -122,6 +122,11 @@ def make_bark(bark0, lod, key):
     """trunk = the largest scanned part, decimated; branches = tapering tubes of the next largest parts (the little twigs go)"""
     if key not in PARTS_CACHE: PARTS_CACHE[key] = TL.split_parts(bark0)
     parts = PARTS_CACHE[key]
+    if lod.get("real"):                                           # LOD0: the real scan, the trunk and the largest branches with every triangle (the twigs are cards)
+        faces = [f for p in parts[:1 + lod["real"]] for f in p]
+        o = TL.extract_part(bark0, faces, "bark")
+        o.data.uv_layers[0].name = "uv0"
+        return o
     trunk = TL.extract_part(bark0, parts[0], "trunk")
     TL.decimate(trunk, min(1.0, lod["trunk"] / max(1, TL.tri_count(trunk))))
     tubes = TL.branch_tubes(bark0, parts[1:1 + lod["parts"]], lod["sides"], lod["segs"])
@@ -151,7 +156,8 @@ def build_variant(n, td):
     for li, lod in enumerate(LODS):
         leaf = TL.copy_obj(leaf0, 'leaf_lod%d' % li)
         nf = rebuild_cards(leaf, lod['level'])
-        TL.thin_islands(leaf, None, lod['keep'], lod['grow'], cfg['seed'], cfg['H'], anchor='base')
+        if lod['keep'] < 1.0:
+            TL.thin_islands(leaf, None, lod['keep'], lod['grow'], cfg['seed'], cfg['H'], anchor='base')
         name = 'CO_Hemlock_%02d_LOD%d' % (n, li)
         o = join(barks[li], leaf, name)
         objs.append(o)
@@ -167,7 +173,7 @@ def build_variant(n, td):
     bpy.data.objects.remove(bark0, do_unlink=True); bpy.data.objects.remove(leaf0, do_unlink=True)
     # LOD3: two crossed cards that carry two renders of LOD0
     atlas = H.bake_view_atlas([objs[0]], cfg["H"], td + "/T_Hemlock_Bill_%02d_D.png" % n)
-    bill = TL.billboard("CO_Hemlock_%02d_LOD3" % n, cfg["H"], cfg["H"] / 2.0, H.foliage_mat("HTS_Hemlock_Bill_%02d" % n, atlas, None))
+    bill = TL.billboard("CO_Hemlock_%02d_LOD%d" % (n, len(LODS)), cfg["H"], cfg["H"] / 2.0, H.foliage_mat("HTS_Hemlock_Bill_%02d" % n, atlas, None))
     TL.set_up_normals(bill); TL.flat_wind(bill)
     objs.append(bill)
     return objs

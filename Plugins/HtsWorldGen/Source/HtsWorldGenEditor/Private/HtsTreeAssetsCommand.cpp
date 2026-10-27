@@ -171,7 +171,7 @@ return float3(dir * sway, 0.0) + float3(float2(-dir.y, dir.x) * fl, fl * 0.5);
 		M->PostEditChange();
 	}
 
-	UMaterial* BuildNeedle(UMaterial* M, UTexture* D, UTexture* N)
+	UMaterial* BuildNeedle(UMaterial* M, UTexture* D, UTexture* N, bool bWind = true)
 	{
 		M->GetExpressionCollection().Empty();
 		M->BlendMode = BLEND_Masked;
@@ -185,12 +185,12 @@ return float3(dir * sway, 0.0) + float3(float2(-dir.y, dir.x) * fl, fl * 0.5);
 		UMaterialExpressionConstant* Rough = Make<UMaterialExpressionConstant>(M, -300, 400);
 		Rough->R = 0.85f;
 		M->GetEditorOnlyData()->Roughness.Connect(0, Rough);
-		AddWind(M);
+		if (bWind) AddWind(M);
 		Finish(M);
 		return M;
 	}
 
-	UMaterial* BuildBark(UMaterial* M, UTexture* D, UTexture* N)
+	UMaterial* BuildBark(UMaterial* M, UTexture* D, UTexture* N, bool bWind = true)
 	{
 		M->GetExpressionCollection().Empty();
 		M->BlendMode = BLEND_Opaque;
@@ -201,7 +201,7 @@ return float3(dir * sway, 0.0) + float3(float2(-dir.y, dir.x) * fl, fl * 0.5);
 		UMaterialExpressionConstant* Rough = Make<UMaterialExpressionConstant>(M, -300, 400);
 		Rough->R = 0.9f;
 		M->GetEditorOnlyData()->Roughness.Connect(0, Rough);
-		AddWind(M);
+		if (bWind) AddWind(M);
 		Finish(M);
 		return M;
 	}
@@ -337,15 +337,18 @@ return float3(dir * sway, 0.0) + float3(float2(-dir.y, dir.x) * fl, fl * 0.5);
 
 				// the FBX import made one mesh per LOD object (Folder/_import/CO_<S>_<VV>_LOD<n>): the tree is the LOD0 mesh duplicated, with the mesh descriptions of the other three as its LODs 1 to 3
 				const FString MeshName = FString::Printf(TEXT("CO_%s_%02d"), S.Name, V);
-				UStaticMesh* Parts[4] = { nullptr, nullptr, nullptr, nullptr };
-				for (int32 L = 0; L < 4; ++L)
+				UStaticMesh* Parts[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
+				int32 NumParts = 0;                                                                   // 4 levels (deodar) or 5 (hemlock: a full detail LOD0 near the camera)
+				for (int32 L = 0; L < 5; ++L)
 				{
 					const FString PartName = FString::Printf(TEXT("%s_LOD%d"), *MeshName, L);
 					Parts[L] = LoadObject<UStaticMesh>(nullptr, *(Folder / TEXT("_import") / PartName + TEXT(".") + PartName));
+					if (!Parts[L]) break;
+					NumParts = L + 1;
 				}
-				const bool bHaveParts = Parts[0] && Parts[1] && Parts[2] && Parts[3];
+				const bool bHaveParts = NumParts >= 4;
 				UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Folder / MeshName + TEXT(".") + MeshName));
-				if (!bHaveParts && !(Mesh && Mesh->GetNumSourceModels() == 4)) { Report += FString::Printf(TEXT("MISSING import meshes of %s (_import/%s_LOD0..3) and no finished mesh\n"), *MeshName, *MeshName); bMissing = true; continue; }
+				if (!bHaveParts && !(Mesh && Mesh->GetNumSourceModels() >= 4)) { Report += FString::Printf(TEXT("MISSING import meshes of %s (_import/%s_LOD0..3) and no finished mesh\n"), *MeshName, *MeshName); bMissing = true; continue; }
 				if (!Mesh) Mesh = Cast<UStaticMesh>(Tools.DuplicateAsset(MeshName, Folder, Parts[0]));
 				if (!Mesh) { Report += FString::Printf(TEXT("FAILED to make %s\n"), *MeshName); bMissing = true; continue; }
 				++Meshes;
@@ -357,9 +360,9 @@ return float3(dir * sway, 0.0) + float3(float2(-dir.y, dir.x) * fl, fl * 0.5);
 					const TArray<FStaticMaterial>& P0 = Parts[0]->GetStaticMaterials();
 					for (int32 K = 0; K < 2 && K < P0.Num(); ++K) Mats0[K] = P0[K];
 					Mats0.Add(FStaticMaterial(MiBill, FName(*BillSlot), FName(*BillSlot)));
-					Mesh->SetNumSourceModels(4);
+					Mesh->SetNumSourceModels(NumParts);
 					Mesh->SetLODGroup(NAME_None);                                                     // no LOD group: its percentages would rebuild the LODs from LOD0 (the first run made 50 % / 25 % / 12 % copies of LOD0)
-					for (int32 L = 0; L < 4; ++L)
+					for (int32 L = 0; L < NumParts; ++L)
 					{
 						if (L > 0)
 						{
@@ -383,9 +386,10 @@ return float3(dir * sway, 0.0) + float3(float2(-dir.y, dir.x) * fl, fl * 0.5);
 					if (Pick) { Mesh->SetMaterial(K, Pick); ++Slots; }
 					else Report += FString::Printf(TEXT("%s: slot %d '%s' matches no tree material\n"), *MeshName, K, *Slot);
 				}
-				const float Screen[] = { 1.0f, 0.30f, 0.12f, 0.045f };
+				const float Screen4[] = { 1.0f, 0.30f, 0.12f, 0.045f }, Screen5[] = { 1.0f, 0.75f, 0.30f, 0.12f, 0.045f };
+				const float* Screen = Mesh->GetNumSourceModels() >= 5 ? Screen5 : Screen4;
 				Mesh->SetAutoComputeLODScreenSize(false);
-				for (int32 L = 0; L < Mesh->GetNumSourceModels() && L < 4; ++L) Mesh->GetSourceModel(L).ScreenSize.Default = Screen[L];
+				for (int32 L = 0; L < Mesh->GetNumSourceModels() && L < 5; ++L) Mesh->GetSourceModel(L).ScreenSize.Default = Screen[L];
 				if (UBodySetup* Body = Mesh->GetBodySetup()) Body->RemoveSimpleCollision();
 				Mesh->bSupportRayTracing = false;
 				Mesh->NaniteSettings.bEnabled = false;                                                // the project imports with Nanite on: masked foliage with wind (WPO) is not for Nanite, and its fallback mesh was a half-size copy of LOD0
@@ -400,10 +404,78 @@ return float3(dir * sway, 0.0) + float3(float2(-dir.y, dir.x) * fl, fl * 0.5);
 				for (int32 L = 0; L < Mesh->GetNumSourceModels(); ++L) if (const FMeshDescription* Md = Mesh->GetMeshDescription(L)) Desc += FString::Printf(TEXT("%s%d"), L ? TEXT("/") : TEXT(""), Md->Triangles().Num());
 				for (int32 L = 0; L < Mesh->GetNumSourceModels(); ++L) Tris += FString::Printf(TEXT("%s%d"), L ? TEXT("/") : TEXT(""), Mesh->GetNumTriangles(L));
 				Report += FString::Printf(TEXT("%s: %d LODs (tris %s) (source description tris %s) sections:%s, %d slots, %.1f x %.1f x %.1f m, base z %.2f m, top z %.1f m%s\n"), *MeshName, Mesh->GetNumSourceModels(), *Tris, *Desc, *Secs, Mats.Num(),
-					(B.Max.X - B.Min.X) / 100.0, (B.Max.Y - B.Min.Y) / 100.0, (B.Max.Z - B.Min.Z) / 100.0, B.Min.Z / 100.0, B.Max.Z / 100.0, Mesh->GetNumSourceModels() == 4 ? TEXT("") : TEXT("  <-- NOT 4 LODs"));
+					(B.Max.X - B.Min.X) / 100.0, (B.Max.Y - B.Min.Y) / 100.0, (B.Max.Z - B.Min.Z) / 100.0, B.Min.Z / 100.0, B.Max.Z / 100.0, Mesh->GetNumSourceModels() == 4 ? TEXT("") : TEXT("  <-- fewer than 4 LODs"));
 				if (!Save(Mesh)) Report += FString::Printf(TEXT("FAILED to save %s\n"), *MeshName);
 			}
 		}
+
+		// ---- the Nanite variants (producer's rule 12: the real detail of the source where it is seen). The full detail hemlock (Blender: build_hemlock_hq.py, 0.9-1.0 million triangles) is imported by -Task=ImportAssets into
+		// <Folder>/_hq as CO_Hemlock_<VV>_HQ; here it becomes three Nanite meshes (shape preservation none / preserve area / voxelize: CO_Hemlock_<VV>_HQ, _HQA, _HQV), and the finished classic deodar gets a Nanite copy of
+		// its LOD0 (CO_Deodar_<VV>_N). Their materials are the masters without wind (Nanite and world position offset are a poor fit, `Docs/HTS_WORLDGEN_PLUGIN.md` I129).
+		bool bNaniteStage = false;
+		{
+			UMaterial* NeedleS = MakeOrLoad<UMaterial>(Tools, Folder, TEXT("M_HTS_ConiferNeedleStatic"), NewObject<UMaterialFactoryNew>(), bExisted);
+			if (NeedleS && (!bExisted || bRebuild)) { BuildNeedle(NeedleS, WhiteTex, FlatNormal, false); Report += Save(NeedleS) ? TEXT("built M_HTS_ConiferNeedleStatic\n") : TEXT("FAILED to save M_HTS_ConiferNeedleStatic\n"); }
+			UMaterial* BarkS = MakeOrLoad<UMaterial>(Tools, Folder, TEXT("M_HTS_ConiferBarkStatic"), NewObject<UMaterialFactoryNew>(), bExisted);
+			if (BarkS && (!bExisted || bRebuild)) { BuildBark(BarkS, WhiteTex, FlatNormal, false); Report += Save(BarkS) ? TEXT("built M_HTS_ConiferBarkStatic\n") : TEXT("FAILED to save M_HTS_ConiferBarkStatic\n"); }
+			for (const FSpecies& S : GSpecies)
+			{
+				UMaterialInstanceConstant* MiNeedleS = nullptr;
+				UMaterialInstanceConstant* MiBarkS = nullptr;
+				if (NeedleS && BarkS)
+				{
+					MiNeedleS = Instance(FString::Printf(TEXT("MI_HTS_%s_NeedleStatic"), S.Name), NeedleS, [&](UMaterialInstanceConstant* Mi)
+					{
+						SetTex(Mi, TEXT("NeedleD"), Tex.FindRef(FString::Printf(TEXT("T_%s_Needle_D"), S.Name))); SetTex(Mi, TEXT("NeedleN"), Tex.FindRef(FString::Printf(TEXT("T_%s_Needle_N"), S.Name)));
+						Mi->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("TintA")), S.NeedleA); Mi->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("TintB")), S.NeedleB);
+						Mi->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Brightness")), S.Brightness);
+					});
+					MiBarkS = Instance(FString::Printf(TEXT("MI_HTS_%s_BarkStatic"), S.Name), BarkS, [&](UMaterialInstanceConstant* Mi)
+					{
+						SetTex(Mi, TEXT("BarkD"), Tex.FindRef(FString::Printf(TEXT("T_%s_Bark_D"), S.Name))); SetTex(Mi, TEXT("BarkN"), Tex.FindRef(FString::Printf(TEXT("T_%s_Bark_N"), S.Name)));
+						Mi->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("TintA")), S.Bark); Mi->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("TintB")), S.Bark * 1.15f);
+					});
+				}
+				if (!MiNeedleS || !MiBarkS) continue;
+				for (int32 V = 1; V <= S.Variants; ++V)
+				{
+					struct FNaniteMake { const TCHAR* Suffix; ENaniteShapePreservation Shape; bool bFromHq; };
+					const FNaniteMake Makes[] = { { TEXT("HQ"), ENaniteShapePreservation::None, true }, { TEXT("HQA"), ENaniteShapePreservation::PreserveArea, true }, { TEXT("HQV"), ENaniteShapePreservation::Voxelize, true }, { TEXT("N"), ENaniteShapePreservation::None, false } };
+					for (const FNaniteMake& Mk : Makes)
+					{
+						const FString Base = FString::Printf(TEXT("CO_%s_%02d"), S.Name, V);
+						const FString HqName = Base + TEXT("_HQ");
+						UStaticMesh* Source = Mk.bFromHq ? LoadObject<UStaticMesh>(nullptr, *(Folder / TEXT("_hq") / HqName + TEXT(".") + HqName)) : (FString(S.Name) == TEXT("Deodar") ? LoadObject<UStaticMesh>(nullptr, *(Folder / Base + TEXT(".") + Base)) : nullptr);
+						if (!Source) continue;
+						const FString Name = Base + TEXT("_") + Mk.Suffix;
+						UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Folder / Name + TEXT(".") + Name));
+						if (!Mesh) Mesh = Cast<UStaticMesh>(Tools.DuplicateAsset(Name, Folder, Source));
+						if (!Mesh) { Report += FString::Printf(TEXT("FAILED to make %s\n"), *Name); continue; }
+						bNaniteStage = true;
+						if (!Mk.bFromHq) { while (Mesh->GetNumSourceModels() > 1) Mesh->SetNumSourceModels(Mesh->GetNumSourceModels() - 1); }       // the Nanite copy of the classic deodar: LOD0 only
+						const TArray<FStaticMaterial>& Mats = Mesh->GetStaticMaterials();
+						for (int32 K = 0; K < Mats.Num(); ++K)
+						{
+							const FString Slot = Mats[K].MaterialSlotName.ToString();
+							if (Slot.Contains(TEXT("Needle"))) Mesh->SetMaterial(K, MiNeedleS);
+							else if (Slot.Contains(TEXT("Bark"))) Mesh->SetMaterial(K, MiBarkS);
+							else if (Slot.Contains(TEXT("Bill"))) Mesh->SetMaterial(K, MiNeedleS);
+						}
+						Mesh->SetLODGroup(NAME_None);
+						Mesh->GetSourceModel(0).BuildSettings.bRecomputeNormals = false;
+						Mesh->GetSourceModel(0).BuildSettings.bRemoveDegenerates = false;
+						Mesh->NaniteSettings.bEnabled = true;
+						Mesh->NaniteSettings.ShapePreservation = Mk.Shape;
+						if (UBodySetup* Body = Mesh->GetBodySetup()) Body->RemoveSimpleCollision();
+						Mesh->bSupportRayTracing = false;
+						Mesh->PostEditChange();
+						Report += FString::Printf(TEXT("%s: Nanite %d, shape preservation %d, %d source triangles, %d slots\n"), *Name, Mesh->NaniteSettings.bEnabled ? 1 : 0, static_cast<int32>(Mk.Shape), Mesh->GetMeshDescription(0) ? Mesh->GetMeshDescription(0)->Triangles().Num() : 0, Mats.Num());
+						if (!Save(Mesh)) Report += FString::Printf(TEXT("FAILED to save %s\n"), *Name);
+					}
+				}
+			}
+		}
+		if (bNaniteStage) IFileManager::Get().DeleteDirectory(*FPackageName::LongPackageNameToFilename(Folder / TEXT("_hq")), false, true);
 
 		// the intermediate import meshes and the materials the importer made from the FBX are not needed any more
 		if (!bMissing) IFileManager::Get().DeleteDirectory(*FPackageName::LongPackageNameToFilename(Folder / TEXT("_import")), false, true);
