@@ -99,6 +99,7 @@ namespace HtsUi
 		case Effect::QuitApp: return "QuitApp";
 		case Effect::RevertDisplay: return "RevertDisplay";
 		case Effect::KeepDisplay: return "KeepDisplay";
+		case Effect::ReadyTruck: return "ReadyTruck";
 		default: return "?";
 		}
 	}
@@ -281,8 +282,8 @@ namespace HtsUi
 		case FlowEvent::StartDrive:
 			if (!C.bJobAccepted) return Refuse("hub.no_job");
 			if (!C.bTruckReady) return Refuse("prep.not_ready");
-			return Replace(Screen::Drive, { Effect::StartJob });
-		case FlowEvent::FreeDrive: return Replace(Screen::Drive, {});
+			return Replace(Screen::Drive, { Effect::StartJob, Effect::ReadyTruck });
+		case FlowEvent::FreeDrive: return Replace(Screen::Drive, { Effect::ReadyTruck });
 		case FlowEvent::Back: return AskModal(Modal::ConfirmMenu);
 		default: return FlowResult();
 		}
@@ -385,7 +386,7 @@ namespace HtsUi
 			if (E == FlowEvent::StartDrive)
 			{
 				if (!C.bTruckReady) return Refuse("prep.not_ready");
-				return Replace(Screen::Drive, { Effect::StartJob });
+				return Replace(Screen::Drive, { Effect::StartJob, Effect::ReadyTruck });
 			}
 			return FlowResult();
 		case Screen::Garage:

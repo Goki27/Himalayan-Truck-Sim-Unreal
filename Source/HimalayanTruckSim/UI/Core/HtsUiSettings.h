@@ -61,6 +61,7 @@ namespace HtsUi
 		int Economy = 1;            // 0 relaxed, 1 normal, 2 hard
 		int Hud = 0;                // 0 full, 1 minimal
 		bool bHints = true;
+		bool bEngineRunning = true; // the truck is ready to drive (engine running, handbrake off) when a drive starts from the menu
 	};
 
 	struct AccessSettings

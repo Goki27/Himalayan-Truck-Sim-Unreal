@@ -73,6 +73,7 @@ HTS_TEST(Flow_WholeNewCareerFromMenuToDeliveryAndBack)
 	R = F.Dispatch(FlowEvent::StartDrive, C);
 	HTS_CHECK(R.bHandled); HTS_CHECK(Has(R, Effect::InputGame)); HTS_CHECK(F.Current() == Screen::Drive);
 	HTS_CHECK(Has(R, Effect::StartJob));                                   // the job begins when the truck leaves the preparation screen
+	HTS_CHECK(Has(R, Effect::ReadyTruck));                                 // and the truck is made ready to drive
 	R = F.Dispatch(FlowEvent::PauseKey, C);
 	HTS_CHECK(Has(R, Effect::PauseGame)); HTS_CHECK(F.Current() == Screen::Pause); HTS_CHECK(F.IsPaused());
 	R = F.Dispatch(FlowEvent::Resume, C);
@@ -232,6 +233,7 @@ HTS_TEST(Flow_NoJobNoTruckAndFreeDriving)
 	HTS_CHECK(!R.bHandled); HTS_CHECK_EQ(R.Refusal, std::string("hub.no_job")); HTS_CHECK(F.Current() == Screen::Hub);
 	R = F.Dispatch(FlowEvent::FreeDrive, C);
 	HTS_CHECK(R.bHandled); HTS_CHECK(F.Current() == Screen::Drive);
+	HTS_CHECK(Has(R, Effect::ReadyTruck));                                 // free driving: the truck is made ready (when the player wants it)
 	// a job that does not fit the truck: the preparation screen stays
 	Flow G = AtMainMenu();
 	G.Dispatch(FlowEvent::Continue, C); G.Dispatch(FlowEvent::LoadingDone, C);

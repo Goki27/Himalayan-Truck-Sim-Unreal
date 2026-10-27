@@ -633,6 +633,9 @@ TSharedRef<SWidget> SHtsSettings::BuildGameplay()
 	Add(ToggleRow(Sub->T("settings.gameplay.hints"),
 		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bHints; },
 		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bHints = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));
+	Add(ToggleRow(Sub->T("settings.gameplay.engine_running"),
+		[W]() { UHtsUiSubsystem* U = W.Get(); return U && U->GetSettings().Gameplay.bEngineRunning; },
+		[W](bool b) { UHtsUiSubsystem* U = W.Get(); if (!U) return; U->EditSettings().Gameplay.bEngineRunning = b; U->SettingsEdited(EHtsUiSettingsPart::Gameplay); }));
 	Add(ActionRow(Sub->T("settings.reset_tab"), FString(), UiSetDelegate([this]() { ResetPage(); })));
 	return Page;
 }

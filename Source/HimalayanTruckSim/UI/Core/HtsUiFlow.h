@@ -43,6 +43,7 @@ namespace HtsUi
 		AcceptJob, UnacceptJob, StartJob, DeliverJob, AbandonJob, RestartJob, ReturnToDepot,
 		PauseGame, ResumeGame, InputMenu, InputGame,
 		ShowLoading, LoadMenuLevel, QuitApp, RevertDisplay, KeepDisplay,
+		ReadyTruck,   // a drive begins from the menu: the truck is made ready (engine running, handbrake off) when the player has that setting on
 		Count
 	};
 

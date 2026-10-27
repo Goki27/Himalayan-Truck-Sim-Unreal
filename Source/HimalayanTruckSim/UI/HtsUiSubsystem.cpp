@@ -628,6 +628,12 @@ void UHtsUiSubsystem::RunEffect(HtsUi::Effect E)
 	case HtsUi::Effect::StartJob:
 		if (Economy) Economy->StartJob();
 		break;
+	case HtsUi::Effect::ReadyTruck:
+	{
+		AHtsTruckPawn* Truck = PC ? Cast<AHtsTruckPawn>(PC->GetPawn()) : nullptr;
+		if (Truck && Settings.Gameplay.bEngineRunning) Truck->StartReadyToDrive();
+		break;
+	}
 	case HtsUi::Effect::DeliverJob:
 		if (Economy) Economy->FinishJob(false);
 		break;
