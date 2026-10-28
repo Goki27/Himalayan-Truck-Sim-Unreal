@@ -945,34 +945,45 @@ bool FHtsTrafficPlayerBodyTest::RunTest(const FString& Parameters)
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
 
-	// a stand-in for the truck (the editor world has no player pawn): a 9.6 x 3 x 3 m box, put down where a tier-A car is now (on a road for sure)
-	AHtsTrafficPartVehicleActor* Car = nullptr;
-	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It && !Car; ++It) Car = *It;
-	if (!TestNotNull(TEXT("a tier-A part-mesh car to stand the truck on"), Car)) { Sys->ClearVehicles(); return false; }
+	// a stand-in for the truck (the editor world has no player pawn): a 9.6 x 3 x 3 m box, put down where a tier-A car is now (on a road for sure),
+	// facing its way. Where both its halves stand on one road: a car in a junction (since D79 the first one found was a bus on a tight path)
+	// puts the truck across two paths, which the core tests Player_ATruckInAJunctionMouthIsOneTruckLong and ..._InAJunctionPad... cover
 	FActorSpawnParameters Params;
 	Params.ObjectFlags |= RF_Transient;
-	AActor* Truck = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Car->GetActorRotation(), Car->GetActorLocation()), Params);
+	AActor* Truck = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
 	UBoxComponent* Box = NewObject<UBoxComponent>(Truck);
 	Box->SetBoxExtent(FVector(480.0, 150.0, 150.0));
 	Truck->SetRootComponent(Box);
 	Box->RegisterComponent();
 	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	Truck->SetActorLocationAndRotation(Car->GetActorLocation() + FVector(0.0, 0.0, 150.0), Car->GetActorRotation());
-
 	Sys->SetPlayerActorOverride(Truck);
-	Sys->StepSimulation(0.05);
+	TArray<AHtsTrafficPartVehicleActor*> Cars;
+	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It; ++It) Cars.Add(*It);
+	AHtsTrafficPartVehicleActor* Car = nullptr;
+	for (AHtsTrafficPartVehicleActor* Candidate : Cars)
+	{
+		if (!IsValid(Candidate)) continue;
+		Truck->SetActorLocationAndRotation(Candidate->GetActorLocation() + FVector(0.0, 0.0, 150.0), Candidate->GetActorRotation());
+		Sys->StepSimulation(0.05);
+		const std::vector<Hts::Body>& Parts = Sys->GetPlayerParts();
+		if (Sys->HasPlayerBody() && Parts.size() == 2 && Parts[0].Road == Parts[1].Road) { Car = Candidate; break; }
+	}
+	if (!TestNotNull(TEXT("a tier-A part-mesh car on a road (not in a junction) to stand the truck on"), Car)) { Sys->SetPlayerActorOverride(nullptr); Truck->Destroy(); Sys->ClearVehicles(); return false; }
 	TestTrue(TEXT("the truck standing on a road is registered with the traffic"), Sys->HasPlayerBody());
 	if (Sys->HasPlayerBody())
 	{
 		const Hts::Body& B = Sys->GetPlayerBody();
 		AddInfo(FString::Printf(TEXT("player body: road %d s %.1f d %.2f dir %d, %.1f x %.1f m"), B.Road, B.S, B.D, B.Dir, B.HalfLen * 2.0, B.HalfWidth * 2.0));
+		for (const Hts::Body& Part : Sys->GetPlayerParts())
+			AddInfo(FString::Printf(TEXT("  half: road %d s %.1f d %.2f dir %d, %.1f x %.1f m"), Part.Road, Part.S, Part.D, Part.Dir, Part.HalfLen * 2.0, Part.HalfWidth * 2.0));
+		AddInfo(FString::Printf(TEXT("  truck at %s yaw %.1f, the car it stands on: %s"), *Truck->GetActorLocation().ToCompactString(), Truck->GetActorRotation().Yaw, *Car->GetName()));
 		TestTrue(TEXT("the body is the player's"), B.bIsPlayer);
-		TestTrue(TEXT("its length is the truck's (9.6 m, more when turned against the road)"), B.HalfLen >= 4.7 && B.HalfLen <= 5.5);
+		TestTrue(*FString::Printf(TEXT("its length is the truck's (9.6 m along its road; to 8.6 m on the outside of a bend, where s runs shorter, more turned against the road): %.1f m"), B.HalfLen * 2.0), B.HalfLen >= 4.3 && B.HalfLen <= 5.5);
 	}
 	TestTrue(TEXT("the car under the truck has a solid body"), Car->Shell && Car->Shell->IsSolid());
 	int32 FarSolid = 0;
 	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It; ++It)
-		if (It->Shell && It->Shell->IsSolid() && FVector::Dist(It->GetActorLocation(), Truck->GetActorLocation()) > 15000.0) ++FarSolid;
+		if (It->Shell && It->Shell->IsSolid() && !It->Shell->IsWreck() && FVector::Dist(It->GetActorLocation(), Truck->GetActorLocation()) > 15000.0) ++FarSolid; // a wreck (one the trial placements above dropped the truck on) stays a physics body
 	TestEqual(TEXT("no car 150 m or more from the truck is solid"), FarSolid, 0);
 	AddInfo(FString::Printf(TEXT("%d solid of %d tier-A, traffic frame %.3f ms"), Sys->SolidBodyCount(), Sys->TierAActorCount(), Sys->LastFrameMs()));
 

@@ -206,7 +206,20 @@ namespace Hts
 			const Body& B = Parts[I];
 			VSum += B.VAlong; // each half's speed along its own tangent: their mean is the truck's middle's
 			double S = B.S, D = B.D;
-			if (B.Road != First.Road) Rd.Project(Net->RoadOf(B.Road).Pos(B.S, B.D).XY(), S, D); // a half already past the junction: taken onto this road by its centre
+			if (B.Road != First.Road)
+			{
+				// a half on the arm while the front is on the path (a junction's mouth): taken onto this road by its centre; past an end of
+				// this road (Road::Project holds s there, which made a 9.6 m truck 7.7 m long and 2.5 m wide) carried on along the end's tangent
+				const Vec2 Q = Net->RoadOf(B.Road).Pos(B.S, B.D).XY();
+				Rd.Project(Q, S, D);
+				if (S <= 1e-6 || S >= Rd.Length() - 1e-6)
+				{
+					const double End = S <= 1e-6 ? 0.0 : Rd.Length();
+					const Vec2 E = Rd.Pos(End, 0.0).XY(), T = Rd.Tangent(End);
+					S = End + (Q - E).Dot(T);
+					D = (Q - E).Dot(T.Right());
+				}
+			}
 			S0 = std::min(S0, S - B.HalfLen); S1 = std::max(S1, S + B.HalfLen);
 			D0 = std::min(D0, D - B.HalfWidth); D1 = std::max(D1, D + B.HalfWidth);
 		}

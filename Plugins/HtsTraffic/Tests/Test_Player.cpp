@@ -949,3 +949,64 @@ HTS_TEST(Player_TheHalvesKeepEveryHairpinMeetingSafe)
 						if (std::string(Type) != "Hill bus" && !bSameWay && Fraction == 0.5) HTS_CHECK_MSG(H.bPassed, Where + ": did not get past");
 					}
 }
+
+HTS_TEST(Player_InAJunctionPadTheTruckIsOnThePathItDrivesAlong)
+{
+	// engine test Hts.Traffic.PlayerBodyAndShells (28 Oct): a truck put down in a junction pad came out 4.8 m long and 9.3 m wide, on a path
+	// crossing its way. In a pad many paths' surfaces overlap (all at edge 0) and the tie went to the nearest centre line. With the truck's
+	// facing known, the tie goes to the path that runs most nearly its way.
+	int Cases = 0;
+	for (const RoadGraph& Gr : { MakeCrossRoads(), MakeTJunction() })
+	{
+		WorldRig R{ RoadGraph(Gr) };
+		RoadLocator L;
+		L.Build(R.Net);
+		for (int K = 0; K < R.Net.ConnectorCount(); ++K)
+		{
+			const int P = R.Net.Connector(K).PathRoadId;
+			const Road& Rd = R.Net.RoadOf(P);
+			for (const double F : { 0.3, 0.5, 0.7 })
+			{
+				const double S = F * Rd.Length();
+				const Vec3 At = Rd.Pos(S, 0.0);
+				const Vec2 T = Rd.Tangent(S);
+				RoadLocation Loc;
+				HTS_REQUIRE(L.Locate(At.XY(), At.Z, -1, Loc, T));
+				const double Dot = R.Net.RoadOf(Loc.Road).Tangent(Loc.S).Dot(T);
+				++Cases;
+				HTS_CHECK_MSG(Dot > std::cos(30.0 * Pi / 180.0), "path " + Show(P) + " at " + Show(F) + ": on road " + Show(Loc.Road) + ", " + Show(std::acos(Clamp(Dot, -1.0, 1.0)) * 180.0 / Pi) + " deg off its way");
+				Body B;
+				HTS_REQUIRE(L.MakePlayerBody(At.XY(), At.Z, T, Vec2(0.0, 0.0), 4.8, 1.25, -1, B));
+				HTS_CHECK_MSG(B.HalfWidth < 3.0, "path " + Show(P) + " at " + Show(F) + ": the truck " + Show(B.HalfWidth * 2.0) + " m wide");
+			}
+		}
+	}
+	HTS_CHECK(Cases > 20);
+}
+
+HTS_TEST(Player_ATruckInAJunctionMouthIsOneTruckLong)
+{
+	// a truck half on the arm, half on the path through the pad (the front already in): the halves are on two roads. Their cover on the front's
+	// road must still be the truck (about 9.6 m along, its own width across), not the rear projected onto the path clamped at its start
+	int Cases = 0;
+	for (const RoadGraph& Gr : { MakeCrossRoads(), MakeTJunction() })
+	{
+		WorldRig R{ RoadGraph(Gr) };
+		RoadLocator L;
+		L.Build(R.Net);
+		for (int K = 0; K < R.Net.ConnectorCount(); ++K)
+		{
+			const int P = R.Net.Connector(K).PathRoadId;
+			const Road& Rd = R.Net.RoadOf(P);
+			if (std::fabs(Rd.Tangent(0.0).Cross(Rd.Tangent(Rd.Length()))) > 0.1 || Rd.Length() < 6.0) continue; // the straight-on paths
+			const Vec3 At = Rd.Pos(1.0, 0.0); // the truck's middle 1 m into the path: its rear half still on the arm
+			std::vector<Body> Halves;
+			Body M;
+			HTS_REQUIRE(L.MakePlayerParts(At.XY(), At.Z, Rd.Tangent(1.0), Vec2(0.0, 0.0), 4.8, 1.25, P, Halves) == 2 && L.MergePlayerParts(Halves, M));
+			++Cases;
+			HTS_CHECK_MSG(M.HalfWidth < 2.0 && std::fabs(M.HalfLen - 4.8) < 0.6, "path " + Show(P) + ": halves on roads " + Show(Halves[0].Road) + " / " + Show(Halves[1].Road) +
+				", cover " + Show(M.HalfLen * 2.0) + " x " + Show(M.HalfWidth * 2.0) + " m");
+		}
+	}
+	HTS_CHECK(Cases > 0);
+}
