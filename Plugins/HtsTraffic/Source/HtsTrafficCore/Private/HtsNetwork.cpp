@@ -365,6 +365,19 @@ namespace Hts
 		{
 			const Road& P = *Roads[static_cast<size_t>(N.PathRoadId)];
 			for (int I = 0; I < P.Count(); ++I) N.MaxCurvature = Max(N.MaxCurvature, P.AbsCurvature(static_cast<double>(I) * P.Spacing()));
+			// the turn between its two roads over its length, driven as the bend of that radius (D82): the graph holds hundreds of joint paths under a metre that it
+			// calls straight between roads meeting at 30-117 degrees, with the roads' own speed as their limit; a bus pivoted 117 degrees in 0.3 s at 41 km/h
+			const Road& From = *Roads[static_cast<size_t>(N.FromRoad)];
+			const Road& To = *Roads[static_cast<size_t>(N.ToRoad)];
+			const Vec2 Hin = From.Tangent(N.FromEnd == 0 ? 0.0 : From.Length()) * (N.FromEnd == 0 ? -1.0 : 1.0);
+			const Vec2 Hout = To.Tangent(N.ToEnd == 0 ? 0.0 : To.Length()) * (N.ToEnd == 0 ? 1.0 : -1.0);
+			const double Turn = std::acos(Clamp(Hin.Dot(Hout), -1.0, 1.0));
+			const double Carried = N.MaxCurvature * N.Length; // the most bend the path's own shape can hold: a real turning path keeps the graph's limit
+			if (Turn > 0.1 && Carried < 0.5 * Turn)
+			{
+				const double Radius = Max(2.0, Max(N.Length, 0.5) / Turn);
+				N.VmaxMs = Max(1.0, Min(N.VmaxMs, std::sqrt(2.2 * Radius))); // 2.2 m/s2 sideways, the brain's own comfortable cornering
+			}
 		}
 		std::unordered_map<int, std::vector<int>> ByJunction;
 		for (size_t K = 0; K < Connectors.size(); ++K) ByJunction[Connectors[K].Junction].push_back(static_cast<int>(K));

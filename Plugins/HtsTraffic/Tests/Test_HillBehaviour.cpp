@@ -1336,3 +1336,47 @@ HTS_TEST(Hill_AHandoverNeverMovesTheVehicleWhenThePathStartsPastTheRoadsEnd)
 	HTS_CHECK_MSG(Gap < 0.3, "with the path starting 1.6 m past the road's end too: worst " + Show(Gap) + " m");
 	HTS_CHECK_MSG(Aside < 0.3, "and with the path's start 2 m beside the lane (the old 1.2 m clamp leapt the rest): worst " + Show(Aside) + " m");
 }
+
+// ---- a connector's speed limit knows the turn its roads make (D82, 2026-10-28) -------------------------------------------------------------
+// The fin4 and game graphs hold about 580 short connectors the graph calls straight whose two roads meet at 30-117 degrees: joint paths of 0.05-1 m
+// whose own shape carries no bend, with the roads' speed (8-11 m/s) as their limit. A bus took junction 3212's 0.3 m path at 11.5 m/s and pivoted
+// 117 degrees in 0.3 s (bodies' smooth-motion test). The network now caps every connector's speed by the turn between its roads over its length,
+// as a bend of that radius would be driven; a path that carries its bend in its own shape is not touched.
+
+HTS_TEST(Hill_AStraightJointPathBetweenRoadsThatTurnIsDrivenAsTheBendItIs)
+{
+	RoadGraph G = MakeTJunction();
+	int KTurn = -1, KThrough = -1;
+	for (size_t I = 0; I < G.Connectors.size(); ++I)
+	{
+		if (G.Connectors[I].FromRoad == 0 && G.Connectors[I].ToRoad == 2) KTurn = static_cast<int>(I);
+		if (G.Connectors[I].FromRoad == 0 && G.Connectors[I].ToRoad == 1) KThrough = static_cast<int>(I);
+	}
+	HTS_REQUIRE(KTurn >= 0 && KThrough >= 0);
+	// the turn onto the minor arm becomes a 0.3 m straight stub the graph calls straight, at the roads' own speed: the fin4 joint's shape
+	GraphConnector& C = G.Connectors[static_cast<size_t>(KTurn)];
+	const Vec2 P0(C.Bez[0], C.Bez[1]), P3(C.Bez[9], C.Bez[10]);
+	const Vec2 Dir = (P3 - P0).Normalized();
+	const Vec2 Q = P0 + Dir * 0.3;
+	for (int P = 1; P < 4; ++P) { C.Bez[P * 3] = Q.X; C.Bez[P * 3 + 1] = Q.Y; }
+	C.Kind = ConnectorKind::Straight;
+	C.VmaxKmh = 40.0;
+	std::vector<Vec2> Pts;
+	std::vector<double> S;
+	SampleConnector(C, 64, Pts, S);
+	C.Len = S.back();
+	WorldRig R(G);
+	const int NTurn = R.Net.NetConnectorOfGraph(KTurn), NThrough = R.Net.NetConnectorOfGraph(KThrough);
+	HTS_REQUIRE(NTurn >= 0 && NThrough >= 0);
+	const NetConnector& T = R.Net.Connector(NTurn);
+	HTS_CHECK_MSG(T.VmaxMs <= 2.5, "a 90 degree turn in 0.3 m is a crawl, whatever the graph says: vmax " + Show(T.VmaxMs) + " m/s for " + Show(T.Length) + " m");
+	HTS_CHECK_MSG(T.VmaxMs >= 1.0, "but never below walking pace: " + Show(T.VmaxMs));
+	const NetConnector& Th = R.Net.Connector(NThrough);
+	HTS_CHECK_MSG(Th.VmaxMs > 8.0, "the straight-through path of the T keeps the roads' speed: " + Show(Th.VmaxMs));
+	// a turn whose path carries its bend keeps its own limit: the T's other turn, from the minor arm onto the main road
+	int KBack = -1;
+	for (size_t I = 0; I < G.Connectors.size(); ++I) if (G.Connectors[I].FromRoad == 2 && G.Connectors[I].ToRoad == 1) KBack = static_cast<int>(I);
+	HTS_REQUIRE(KBack >= 0);
+	const NetConnector& B = R.Net.Connector(R.Net.NetConnectorOfGraph(KBack));
+	HTS_CHECK_MSG(std::fabs(B.VmaxMs - G.Connectors[static_cast<size_t>(KBack)].VmaxKmh / 3.6) < 1e-6, "a real turning path keeps the graph's limit: " + Show(B.VmaxMs) + " for " + Show(B.Length) + " m");
+}

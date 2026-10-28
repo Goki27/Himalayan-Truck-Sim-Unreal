@@ -994,3 +994,41 @@ HTS_TEST(Debug_SpeedJumps)
 	}
 	std::printf("    %d vehicles, %d speed jumps over %.1f m/s in a step in %.0f s; contacts %d\n", W.VehicleCount(), Jumps, Jump, Seconds, W.Stats().Contacts);
 }
+
+/** Kinked joins of the real graph (D82): connectors whose two roads meet at a turn the path's own shape does not carry (a short, nearly straight path
+ *  between roads whose travel headings differ a lot). --filter Debug_KinkedJoins --set graph=... [--set turn=45 --set maxlen=8]. Only when asked for. */
+HTS_TEST(Debug_KinkedJoins)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty()) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults)) { std::printf("    cannot read or load %s\n", Path.c_str()); return; }
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	const double TurnDeg = std::atof(HtsTest::Setting("turn", "45").c_str()), MaxLen = std::atof(HtsTest::Setting("maxlen", "8").c_str());
+	const bool bStraightOnly = !HtsTest::Setting("straight").empty(); // only connectors the graph calls straight (their vmax is the roads' own, no turn slowdown)
+	int Kinked = 0, Short = 0;
+	for (int K = 0; K < Net.ConnectorCount(); ++K)
+	{
+		const NetConnector& C = Net.Connector(K);
+		if (C.Length > MaxLen) continue;
+		++Short;
+		const Road& From = Net.RoadOf(C.FromRoad);
+		const Road& To = Net.RoadOf(C.ToRoad);
+		const int FromDir = C.FromEnd == 0 ? -1 : 1, ToDir = C.ToEnd == 0 ? 1 : -1;
+		const Vec2 Hin = From.Tangent(C.FromEnd == 0 ? 0.0 : From.Length()) * static_cast<double>(FromDir);
+		const Vec2 Hout = To.Tangent(C.ToEnd == 0 ? 0.0 : To.Length()) * static_cast<double>(ToDir);
+		const double Turn = std::acos(Clamp(Hin.Dot(Hout), -1.0, 1.0)) * 180.0 / Pi;
+		if (Turn < TurnDeg || (bStraightOnly && C.Kind != ConnectorKind::Straight)) continue;
+		++Kinked;
+		if (Kinked <= 30)
+			std::printf("    connector %d (path road %d, junction %d): %.2f m, kind %d, from road %d end %d to road %d end %d, turn %.0f deg, vmax %.1f m/s, path curvature 1/%.1f m\n", K, C.PathRoadId, C.Junction, C.Length,
+				static_cast<int>(C.Kind), C.FromRoad, C.FromEnd, C.ToRoad, C.ToEnd, Turn, C.VmaxMs, C.MaxCurvature > 1e-6 ? 1.0 / C.MaxCurvature : 0.0);
+	}
+	std::printf("    %d connectors under %.0f m, %d of them turn %.0f degrees or more between their roads\n", Short, MaxLen, Kinked, TurnDeg);
+}
