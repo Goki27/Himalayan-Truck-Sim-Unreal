@@ -537,13 +537,14 @@ void UHtsTrafficSubsystem::UpdatePlayerBody()
 	PlayerHalfSizeCm = Extent;
 
 	// the truck as its front and rear halves, each on the road under it (D79: one box turned against the road made it a 5-10.5 m wall in a
-	// hairpin); the core takes one Body today: their cover. PlayerParts for the core's SetPlayerParts (hill-traffic) when it takes both.
+	// hairpin); the core takes both (D80: the scans ahead and beside see each half, the meeting director and junction control their cover);
+	// PlayerBody is their cover for the logs and the shells
 	Body B;
 	if (Locator->MakePlayerParts(Vec2(PlayerCentreCm.X * 0.01, PlayerCentreCm.Y * 0.01), GroundCm.Z * 0.01, Vec2(Forward.X, Forward.Y),
 			Vec2(PlayerVelocityCmS.X * 0.01, PlayerVelocityCmS.Y * 0.01), Extent.X * 0.01, Extent.Y * 0.01, PlayerHintRoad, PlayerParts) > 0 &&
 		Locator->MergePlayerParts(PlayerParts, B))
 	{
-		World->SetPlayer(B);
+		World->SetPlayerParts(PlayerParts);
 		PlayerBody = B;
 		PlayerHintRoad = B.Road;
 		bHasPlayerBody = true;
