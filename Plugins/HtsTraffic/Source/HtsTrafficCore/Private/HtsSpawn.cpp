@@ -232,7 +232,7 @@ namespace Hts
 		const double Inner = bPrefill ? Params.PrefillInner : Params.RingInner;
 		const double Factor = Pf.DensityScale * (Params.bNight ? Params.NightFactor : 1.0);
 		const double CreditCap = Max(2.0, Pf.SpawnsPerSecond); // a second of credit at most: nothing pops in a crowd after a quiet spell
-		const auto Seen = [&](const Vec2& P) { return IsVisible != nullptr && IsVisible(P); };
+		const auto Seen = [&](const Vec2& P) { return IsVisible != nullptr && NearestObserver(P, Obs) < Params.VisibleSpawnLimit && IsVisible(P); };
 
 		// the vehicles there are: per tier, and the ones that are far and unseen
 		int Count[3] = { 0, 0, 0 };

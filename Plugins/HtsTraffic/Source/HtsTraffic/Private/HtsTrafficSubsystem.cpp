@@ -95,6 +95,7 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	TUniquePtr<SpawnPlanner> NewPlanner = MakeUnique<SpawnPlanner>();
 	SpawnParams SParams;
 	SParams.Profile = ProfileFor(Quality);
+	SParams.VisibleSpawnLimit = 450.0; // D78: the view cone keeps spawns out of the player's face, not off the whole highway ahead
 	// the towns of the places file beside the graph make their roads busier (D74); no file, no hotspot
 	{
 		FString PlacesText;

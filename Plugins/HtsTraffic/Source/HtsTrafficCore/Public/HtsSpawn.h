@@ -62,6 +62,9 @@ namespace Hts
 		double PrefillInner = 60.0;
 		/** A vehicle is taken out only when it is farther than the far tier's radius plus this from every observer. */
 		double DespawnMargin = 80.0;
+		/** A spawn the observer could see (IsVisible) is still allowed this far away or farther, metres (D78): a vehicle appearing at 450 m is a few pixels, and
+		 *  without a reach a straight highway ahead was never filled. Unlimited = the view check rules at every distance. */
+		double VisibleSpawnLimit = Unlimited;
 		/** Vehicles per kilometre of road, both directions, at density scale 1 in daytime: NH, SH, MDR, ODR, VIL, TRK. A hill NH at 15 is one vehicle
 		 *  every 130 m a way, what the producer asked to see on the Kathgodam-Nainital road (one every 100-200 m in each direction, D74); the old 8 was
 		 *  the off-peak count (40-120 an hour a way at 25-35 km/h) and read as "no traffic" from the cab. */

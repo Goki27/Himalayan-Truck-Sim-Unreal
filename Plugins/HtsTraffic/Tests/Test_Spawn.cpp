@@ -513,3 +513,47 @@ HTS_TEST(Spawn_VehiclesThatDriveInwardDoNotLetTheOuterTiersOverfill)
 	HTS_CHECK_MSG(NearMost > Pf.MaxVehicles[0], "the near tier went over its own cap by the vehicles that drove in (the scene of the overshoot): " + std::to_string(NearMost) + " for a cap of " + std::to_string(Pf.MaxVehicles[0]));
 	HTS_CHECK_MSG(Worst <= SumCaps, "and the population never passed the sum of the caps (" + std::to_string(SumCaps) + "): " + std::to_string(Worst));
 }
+
+// ---- D78 (2026-10-28): the highway ahead is empty because the view cone forbids spawns at any distance ---------------------------------------
+// The game keeps a spawn out of the player's view cone (D43: nothing pops in his face), but the cone had no reach: on a straight NH nothing was ever
+// put on the road ahead, however far, and the producer drove through 321 vehicles seeing none. A spawn in the cone is invisible beyond
+// VisibleSpawnLimit (a car at 450 m is a few pixels), so the planner allows it there.
+
+HTS_TEST(Spawn_AHighwayAheadFillsBeyondTheViewConesReach)
+{
+	const auto Run = [](double VisibleSpawnLimit)
+	{
+		SpawnParams SP = Params(QualityLevel::High);
+		SP.VisibleSpawnLimit = VisibleSpawnLimit;
+		Scene S(OneStraightRoad(0, 12000.0, 60.0), SP, { Watcher(-5000.0, 0.0, 15.0, 0.0) });
+		// the game's cone: everything within 45 degrees of the heading counts as seen, at any distance
+		S.Visible = [&S](const Vec2& P) { const Vec2 To = P - S.Obs[0].Position; return To.Length() > 1e-6 && To.X / To.Length() > 0.7071; };
+		S.P.Prefill(S.R.W, S.Obs, S.Visible);
+		double AheadSum = 0.0;
+		int Samples = 0;
+		for (int Step = 0; Step < 4800; ++Step) // 4 minutes at 15 m/s: 3.6 km of highway
+		{
+			S.Obs[0].Position.X += 15.0 * 0.05;
+			S.P.Update(S.R.W, S.Obs, 0.05, S.Visible);
+			S.R.W.Step(0.05);
+			if (Step >= 1200 && Step % 20 == 0)
+			{
+				int Ahead = 0;
+				for (int I = 0; I < S.R.W.VehicleCount(); ++I)
+				{
+					const double Dx = S.R.W.PoseOf(S.R.W.VehicleAt(I)).Position.X - S.Obs[0].Position.X;
+					if (Dx > 0.0 && Dx < 300.0) ++Ahead;
+				}
+				AheadSum += Ahead;
+				++Samples;
+			}
+		}
+		return AheadSum / std::max(Samples, 1);
+	};
+	const double Unlimited0 = Run(Unlimited);
+	const double Limited = Run(450.0);
+	// 15 a km both ways on an NH: 300 m ahead holds about 4-5 vehicles when the road can be filled, next to nothing when the cone reaches to the horizon
+	HTS_CHECK_MSG(Unlimited0 < 2.0, "the defect: with the cone reaching to the horizon the 300 m ahead hold " + Show(Unlimited0) + " vehicles on average");
+	HTS_CHECK_MSG(Limited >= 2.5, "with spawns allowed beyond 450 m they hold " + Show(Limited) + " (the 150 m ring and 6 spawns a second keep it under the table's 4.5)");
+	HTS_CHECK_MSG(Limited > Unlimited0 + 2.0, "and the difference is the road ahead filling: " + Show(Limited) + " vs " + Show(Unlimited0));
+}
