@@ -247,7 +247,7 @@ HTS_TEST(AudLoad_Shift_Cue_Manual_Soft_Synchro_And_Clunk_Automatic_Smooth)
 	HTS_CHECK(L.Out().Synth.Cues.Count[static_cast<int>(CueKind::Shift)] == 1);
 }
 
-HTS_TEST(AudLoad_A_Shift_Is_A_Torque_Break_Without_A_Click)
+HTS_TEST(AudLoad_A_Shift_Dips_Like_Unity_Without_A_Click)
 {
 	HTS_REQUIRE(LdRec());
 	// the automatic's upshift on a pull: 1800 rpm at full load, the gap 0.4 s (no torque, the rpm falls to 1300), then 1300 at full load; the downshift: 1200 -> 1700
@@ -261,7 +261,8 @@ HTS_TEST(AudLoad_A_Shift_Is_A_Torque_Break_Without_A_Click)
 	const auto Up = Shift(1800.0, 1300.0, 3, 4, true), Down = Shift(1200.0, 1700.0, 4, 3, true), UpMan = Shift(1800.0, 1300.0, 3, 4, false);
 	const double Before = LdMsDb(Up, 2.0, 2.5), Gap = LdMsDb(Up, 2.58, 2.69);      // the gap before the new gear goes in (2.7 s: its cue)
 	std::printf("    upshift (cab): before %.1f dB, in the gap %.1f dB (%+.1f), after %.1f dB\n", Before, Gap, Gap - Before, LdMsDb(Up, 3.4, 4.4));
-	HTS_CHECK_MSG(Gap <= Before - 3.0, "the torque break is not heard");
+	// the Unity mix's dip (its layers take the load to pedal x 0.4 while not in gear: Test_AudShiftUnity), heard but no hard cut
+	HTS_CHECK_MSG(Gap <= Before - 1.0 && Gap >= Before - 6.0, "the shift's dip: " + std::to_string(Gap - Before));
 	for (const auto* X : { &Up, &Down, &UpMan })
 	{
 		HTS_CHECK(AudQ::WorstStepOverRms(AudQ::Mono(LdSlice(*X, 2.0, 4.0)), LdFs) < 6.0);

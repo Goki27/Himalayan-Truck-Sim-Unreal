@@ -187,10 +187,11 @@ namespace HtsAud
 		const bool bUnity = !bLight && T.Unity.bOn && UVoice.Usable();
 		if (bUnity)
 		{
-			// the starter, the puff, the release and the horn are the cue bus's (set over the engine bed): the voice keeps the engine layers, the catch, the stop and the beeper
+			// the starter, the release and the horn are the cue bus's (set over the engine bed): the voice keeps the engine layers, the catch, the stop, the beeper and, as Unity played them
+			// against its engine, the gear change and its air puff (the producer liked Unity's gear change; the bus's louder cues were "very bad")
 			UnityParams Uq = T.Unity;
 			if (CueSrc && CueSrc->Starter[0].Usable()) Uq.StarterGain = 0.f;
-			Uq.PuffCount = Uq.ReleaseCount = Uq.HornCount = 0;
+			Uq.ReleaseCount = Uq.HornCount = 0;
 			UVoice.Begin(Uq, N);
 			UNoise.Begin(T.Unity, T.Rpm);
 		}
@@ -348,7 +349,7 @@ namespace HtsAud
 				UHarsh = (SynStrainKnock * Clat + SynStrainIntake * Intake) * Strain * Gain;
 				UBark = SynJakeBark * Bark * Gain;      // and the engine brake's bark per firing
 				UEng = (UEng * SynUnityLevel * Duck * (1.f + 0.65f * Strain) + UHarsh + UBark) * SynUnityTrim;
-				UFx *= SynUnityLevel; UNz *= SynUnityLevel * SynUnityTrim;
+				UFx *= SynUnityLevel * SynUnityTrim * (1.f + 0.65f * Strain); UNz *= SynUnityLevel * SynUnityTrim;      // the one-shots keep Unity's level against the engine, lift included
 			}
 			float L, R;
 			if (bLight)

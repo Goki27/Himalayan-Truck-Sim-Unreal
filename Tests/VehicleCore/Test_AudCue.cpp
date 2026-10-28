@@ -315,16 +315,16 @@ HTS_TEST(AudCue_The_Shift_Ducks_The_Engine_3_dB_For_0_3_s_Smoothly)
 HTS_TEST(AudCue_Logic_Turns_The_Sims_Events_Into_One_Cue_Each)
 {
 	VehicleAudioLogic L(CuYak());
-	L.bUnityStyle = true;
+	L.bUnityStyle = false;      // the synthesiser's own style: the gear and clutch cues are its (the Unity mix plays Unity's recorded gear change: Test_AudShiftUnity)
 	AudioIn In; In.bIgnition = true; In.Rpm = 900.0; In.bParkingBrake = false; In.SpeedMs = 5.0; In.bAutoBox = false;      // the driver's gearbox (the automatic's change is ShiftAuto: Test_AudLoad)
 	auto C = [&](CueKind K) { return L.Out().Synth.Cues.Count[static_cast<int>(K)]; };
 	auto Run = [&](double Seconds) { for (int F = 0; F < static_cast<int>(Seconds * 60.0); ++F) L.Update(In, 1.0 / 60.0); };
 	In.Gear = 2; Run(1.0);
-	const uint32_t S0 = C(CueKind::Shift), P0 = C(CueKind::Puff);
+	const uint32_t S0 = C(CueKind::Shift), P0 = L.Out().Synth.Unity.PuffCount;
 	// 2 -> neutral -> 3 (a manual shift through the gate): one clunk when 3 goes in, the forward shift's puff with it
 	In.Gear = 0; Run(0.3); In.Gear = 3; Run(0.5);
 	HTS_CHECK(C(CueKind::Shift) == S0 + 1);
-	HTS_CHECK(C(CueKind::Puff) == P0 + 1 && std::fabs(L.Out().Synth.Cues.TrimDb[static_cast<int>(CueKind::Puff)]) < 0.01f);
+	HTS_CHECK(L.Out().Synth.Unity.PuffCount == P0 + 1);
 	// a direct 3 -> 4: one more; 4 -> 4: none; neutral -> 1 at a standstill: one (engaging a gear clunks too)
 	In.Gear = 4; Run(0.5); HTS_CHECK(C(CueKind::Shift) == S0 + 2);
 	Run(0.5); HTS_CHECK(C(CueKind::Shift) == S0 + 2);
@@ -471,6 +471,8 @@ HTS_TEST(AudCue_Journey_Timeline_Every_Cue_Once_At_Its_Second)
 	std::vector<float> Out(static_cast<size_t>(60 * 44) * PerFrame * 2);
 	uint32_t Seen[CueKinds] = {};
 	std::vector<std::pair<double, CueKind>> Fired;
+	std::vector<double> UShifts;
+	uint32_t SeenUShift = 0;
 	double Pedal = 0.0, Rpm = 0.0, Speed = 0.0;
 	int Gear = 0;
 	bool bHornDone = false;
@@ -494,20 +496,19 @@ HTS_TEST(AudCue_Journey_Timeline_Every_Cue_Once_At_Its_Second)
 		if (T >= 30.0 && !bHornDone) { L.Horn(); bHornDone = true; }
 		const SynthParams& Sp = L.Update(In, Dt).Synth;
 		for (int K = 0; K < CueKinds; ++K) if (Sp.Cues.Count[K] != Seen[K]) { Seen[K] = Sp.Cues.Count[K]; Fired.push_back({ T, static_cast<CueKind>(K) }); }
+		if (Sp.Unity.ShiftCount != SeenUShift) { if (F > 0) UShifts.push_back(T); SeenUShift = Sp.Unity.ShiftCount; }      // the Unity mix's gear change (its voice, not a cue)
 		S.Render(Out.data() + static_cast<size_t>(F) * PerFrame * 2, PerFrame, Sp);
 	}
 	for (const auto& Fc : Fired) std::printf("    %5.2f s  %s\n", Fc.first, CueName(Fc.second));
 	auto Near = [&](CueKind K, double At) { for (const auto& Fc : Fired) if (Fc.second == K && std::fabs(Fc.first - At) < 0.7) return true; return false; };
-	HTS_CHECK(Near(CueKind::ClutchDown, 1.2));
+	auto NearU = [&](double At) { for (double T : UShifts) if (std::fabs(T - At) < 0.7) return true; return false; };
 	HTS_CHECK(Near(CueKind::Release, 5.5));
-	HTS_CHECK(Near(CueKind::Shift, 6.0));
-	HTS_CHECK(Near(CueKind::ClutchUp, 9.3));
-	for (double At : { 16.2, 22.2, 28.2, 34.2 }) HTS_CHECK_MSG(Near(CueKind::Shift, At) && Near(CueKind::ClutchDown, At) && Near(CueKind::ClutchUp, At + 0.9), "the shift at " + std::to_string(At));
+	// the gear changes are the Unity mix's own (its recording, once each); it had no clutch or synthesised clunk
+	for (double At : { 6.0, 16.2, 22.2, 28.2, 34.2 }) HTS_CHECK_MSG(NearU(At), "the shift at " + std::to_string(At));
+	HTS_CHECK(UShifts.size() == 5);
+	for (CueKind K : { CueKind::Shift, CueKind::ShiftAuto, CueKind::ClutchDown, CueKind::ClutchUp }) for (const auto& Fc : Fired) HTS_CHECK_MSG(Fc.second != K, std::string(CueName(K)) + " in the Unity mix");
 	HTS_CHECK(Near(CueKind::Horn, 30.0));
 	HTS_CHECK(Near(CueKind::Release, 42.0));
-	// one each: no double cue for one event
-	int Shifts = 0; for (const auto& Fc : Fired) if (Fc.second == CueKind::Shift) ++Shifts;
-	HTS_CHECK(Shifts == 5);
 	// the starter cranks loud (7 dB over the idle floor), the mix never clips
 	float Peak = 0.f; for (float X : Out) Peak = std::max(Peak, std::fabs(X));
 	std::printf("    cranking %.1f dB, the settled idle %.1f dB, peak %.2f\n", CuDb(CuMs(Out, 1.7, 2.4)), CuDb(CuMs(Out, 6.5, 7.8)), Peak);

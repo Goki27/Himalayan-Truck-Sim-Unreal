@@ -27,7 +27,7 @@ namespace HtsAud
 
 
 	/** The recordings of a profile, in the order of Data/Audio/unity/ (UnityRecordingFiles). */
-	enum class UnityClip : int { Idle = 0, Mid, Run, Load, Starter, Start, Stop, Puff, Release, Horn, Beeper, Count };
+	enum class UnityClip : int { Idle = 0, Mid, Run, Load, Starter, Start, Stop, Puff, Release, Horn, Beeper, Shift, Count };      // Shift: the gear change (qubodup, CC BY 4.0)
 
 	struct UnityProfile
 	{
@@ -124,7 +124,7 @@ namespace HtsAud
 		bool Usable() const { return Rec && Rec->Usable(); }
 		/** The targets of the next block (gains ramp over the block, counters start one-shots). */
 		void Begin(const UnityParams& Q, int Frames);
-		/** The next sample: Engine = layers, starter, catch, stop (low-passed layers); Fx = puff, release, horn, beeper. */
+		/** The next sample: Engine = layers, starter, catch, stop (low-passed layers); Fx = puff, release, horn, beeper, the gear change. */
 		void Next(float& Engine, float& Fx);
 
 	private:
@@ -138,8 +138,8 @@ namespace HtsAud
 		uint32_t Rng = 1u;
 		Loop Layers[UnityMaxLayers];
 		Loop Starter, Beeper;
-		Shot Catch, Stop, Puff, Release, Horn;
-		uint32_t SeenCatch = 0, SeenStop = 0, SeenPuff = 0, SeenRelease = 0, SeenHorn = 0;
+		Shot Catch, Stop, Puff, Release, Horn, Shift;
+		uint32_t SeenCatch = 0, SeenStop = 0, SeenPuff = 0, SeenRelease = 0, SeenHorn = 0, SeenShift = 0;
 		bool bCountersSeen = false;
 		float LpG = 0.f, LpK = 1.f, LpA1 = 1.f, LpA2 = 0.f, LpA3 = 0.f, LpIc1 = 0.f, LpIc2 = 0.f;   // state-variable low-pass, Q 1 (Unity's AudioLowPassFilter resonance 1)
 	};

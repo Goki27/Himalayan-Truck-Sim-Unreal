@@ -72,7 +72,7 @@ namespace HtsAud
 		// the event cues (HtsAudCue.h)
 		bool bGrindPending = false, bCueFirst = true, bClutchDownArmed = true, bClutchUpArmed = false;
 		int32_t PrevStall = 0, PrevGrind = 0;
-		uint32_t PrevUPuff = 0, PrevURelease = 0, PrevUHorn = 0;
+		uint32_t PrevURelease = 0, PrevUHorn = 0;
 		double SinceGrind = 99.0;
 		bool bBlinkWas = false, bLampOn = false;          // the indicator relay
 		double BlinkT = 0.0;

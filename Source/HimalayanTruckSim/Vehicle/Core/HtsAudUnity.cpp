@@ -27,7 +27,7 @@ namespace HtsAud
 
 		const char* const UnClipFiles[static_cast<int>(UnityClip::Count)] = {
 			"engine_idle_loop.wav", "engine_mid_loop.wav", "engine_run_loop.wav", "engine_load_loop.wav", "starter_loop.wav", "engine_start.wav", "engine_stop.wav",
-			"air_puff.wav", "air_release.wav", "horn_air.wav", "reverse_beeper_loop.wav" };
+			"air_puff.wav", "air_release.wav", "horn_air.wav", "reverse_beeper_loop.wav", "gear_shift_qubodup_157451.wav" };
 	}
 
 	UnityProfile UnityDiesel6()
@@ -136,7 +136,8 @@ namespace HtsAud
 		if (PrevBoost > 0.6f && Throttle < 0.1f && In.bHasTurbo) { ++O.PuffCount; O.PuffGain = 0.25f * UnitySfx; }
 		PrevBoost = Throttle < 0.1f ? 0.f : Boost;
 
-		// one-shots: the air puff of a shift between forward gears, the release hiss, the horn; the beeper in reverse
+		// one-shots: the gear change (every one, neutral and reverse too) and the air puff of a shift between forward gears, the release hiss, the horn; the beeper in reverse
+		if (In.bShift) { ++O.ShiftCount; O.ShiftGain = 0.7f * UnitySfx; }
 		if (In.bShift && In.ShiftFrom > 0 && In.ShiftTo > 0) { ++O.PuffCount; O.PuffGain = std::max(O.PuffGain, 0.35f * UnitySfx); }
 		if (In.bBrakeReleased) ++O.ReleaseCount;
 		if (In.bHorn) ++O.HornCount;
@@ -222,12 +223,13 @@ namespace HtsAud
 		LpG = std::tan(UnPi * Fc / Fs); LpK = 1.f;
 		LpA1 = 1.f / (1.f + LpG * (LpG + LpK)); LpA2 = LpG * LpA1; LpA3 = LpG * LpA2;
 		// one-shots whose counters moved (the first block only takes the counters as they are)
-		if (!bCountersSeen) { bCountersSeen = true; SeenCatch = Q.CatchCount; SeenStop = Q.StopCount; SeenPuff = Q.PuffCount; SeenRelease = Q.ReleaseCount; SeenHorn = Q.HornCount; }
+		if (!bCountersSeen) { bCountersSeen = true; SeenCatch = Q.CatchCount; SeenStop = Q.StopCount; SeenPuff = Q.PuffCount; SeenRelease = Q.ReleaseCount; SeenHorn = Q.HornCount; SeenShift = Q.ShiftCount; }
 		if (Q.CatchCount != SeenCatch) { SeenCatch = Q.CatchCount; StartShot(Catch, UnityClip::Start, UnitySfx, std::isfinite(Q.CatchSeconds) ? Q.CatchSeconds : 0.0); }
 		if (Q.StopCount != SeenStop) { SeenStop = Q.StopCount; StartShot(Stop, UnityClip::Stop, 0.8f * UnitySfx); Catch.Clip = -1; }
 		if (Q.PuffCount != SeenPuff) { SeenPuff = Q.PuffCount; StartShot(Puff, UnityClip::Puff, Gain(Q.PuffGain)); }
 		if (Q.ReleaseCount != SeenRelease) { SeenRelease = Q.ReleaseCount; StartShot(Release, UnityClip::Release, 0.55f * UnitySfx); }
 		if (Q.HornCount != SeenHorn) { SeenHorn = Q.HornCount; StartShot(Horn, UnityClip::Horn, UnitySfx); }
+		if (Q.ShiftCount != SeenShift) { SeenShift = Q.ShiftCount; StartShot(Shift, UnityClip::Shift, Gain(Q.ShiftGain)); }
 	}
 
 	float UnityVoice::Read(const UnityClipData& C, double& Pos, double Step, bool bLoop, bool& bEnded) const
@@ -273,7 +275,7 @@ namespace HtsAud
 		if (Starter.Gain > 1e-6f) { const UnityClipData& C = Rec->Clip[Starter.Clip]; Engine += Read(C, Starter.Pos, C.SampleRate / Fs, true, bEnded) * Starter.Gain; }
 		for (Shot* S : { &Catch, &Stop })
 			if (S->Clip >= 0) { const UnityClipData& C = Rec->Clip[S->Clip]; Engine += Read(C, S->Pos, C.SampleRate / Fs, false, bEnded) * S->Gain; if (bEnded) S->Clip = -1; }
-		for (Shot* S : { &Puff, &Release, &Horn })
+		for (Shot* S : { &Puff, &Release, &Horn, &Shift })
 			if (S->Clip >= 0) { const UnityClipData& C = Rec->Clip[S->Clip]; Fx += Read(C, S->Pos, C.SampleRate / Fs, false, bEnded) * S->Gain; if (bEnded) S->Clip = -1; }
 		Beeper.Gain = std::max(0.f, Beeper.Gain + Beeper.Inc);
 		if (Beeper.Gain > 1e-6f && Rec->Clip[Beeper.Clip].Usable()) { const UnityClipData& C = Rec->Clip[Beeper.Clip]; Fx += Read(C, Beeper.Pos, C.SampleRate / Fs, true, bEnded) * Beeper.Gain; }

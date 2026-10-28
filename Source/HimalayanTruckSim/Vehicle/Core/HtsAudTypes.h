@@ -141,7 +141,8 @@ namespace HtsAud
 		float LowPassHz = 4500.f;
 		float StarterGain = 0.f;                              // the starter loop while cranking
 		float CatchSeconds = 0.f;
-		uint32_t CatchCount = 0, StopCount = 0, PuffCount = 0, ReleaseCount = 0, HornCount = 0;
+		uint32_t CatchCount = 0, StopCount = 0, PuffCount = 0, ReleaseCount = 0, HornCount = 0, ShiftCount = 0;
+		float ShiftGain = 0.f;                                // the gear change's recording (TruckAudio.OnGearChanged: 0.7 x the SFX slider)
 		float PuffGain = 0.f;
 		float BeeperGain = 0.f;
 		float Roar = 0.f, Wind = 0.f, Turbo = 0.f, TurboPitch = 1.f, Jake = 0.f;   // ProceduralTruckNoise's levels

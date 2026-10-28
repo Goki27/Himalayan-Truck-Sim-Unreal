@@ -504,3 +504,67 @@ The producer did not like the gear sound, and on a steep climb the engine "sound
 - **Not tuned against the sim:** the torque curve is a judgement shape (the physics session's own curve is not exposed). If the automatic still picks a high gear on a climb, the engine sits at low rpm: the strain now makes that sound laboured, but the gear choice is the physics session's.
 - **Strain rattle:** only in the Unity mix. The grain and synth styles keep their own tests.
 - **Not heard by anyone yet.**
+
+## 17. The gear change is Unity's again (2026-10-28, D-AUD8)
+
+The producer (18:40): "the GEAR CHANGE audio is very bad ... in Unity the audio was good".
+
+### 17.1 What Unity did (D:\HimalayanTruckSim, read-only)
+
+- `Scripts/Audio/TruckAudio.cs`, OnGearChanged: on every gear change, PlayOneShot of `gearShift[]` at 0.7 x SfxVolume.
+  - TruckSound_Diesel6.asset has one clip: `Audio/gear_shift_qubodup_157451.wav`, qubodup, Freesound 157451, CC BY 4.0. Its credit line is in `Docs/CREDITS.md`.
+  - The clip: 0.6 s, 48 kHz stereo, peak 0.645.
+- The air puff at 0.35 x Sfx when both gears are forward gears.
+- Update: while shifting (InGear false) the load target is ThrottleInput x 0.4, smoothed with k x 0.6 (0.08 s smoothing).
+  - The rpm follows the sim with 0.08 s.
+  - The low-pass opens with max(load, throttle x 0.6).
+  - No ducking, no clutch sound, no synthesised clunk.
+- Measured with the ported state and voice (`claude_temp/shiftu/measure.cpp`), the clip's 400 ms loudness against Unity's own bed:
+
+| State | Against the bed |
+|---|---|
+| idle | +0.1 dB |
+| coast 1500 | -3.2 dB |
+| cruise 1400 | -5.7 dB |
+| climb 1700, full | -10.0 dB |
+
+  The puff sits 6.4 dB under the clip. A short click reads over an engine at that level: it was never a loud event.
+
+### 17.2 Why ours went wrong
+
+- 429db3000 (the Unity port) muted the glue's own sample voices in the Unity mix, the qubodup click included: only the puff was left ("not audible").
+- f8115000c and 5a759ecc7 replaced it with synthesised cues at +6.5 to +7.5 dB over the bed, with a duck and a torque cut. With the "make room" bed dip they reached the limiter (0.90) on every shift.
+
+### 17.3 Now
+
+- `UnityClip::Shift` (Data/Audio/unity/gear_shift_qubodup_157451.wav).
+- `UnityParams::ShiftCount` and `ShiftGain` from UnityState on every gear change (neutral and reverse too); UnityVoice plays it on its one-shot path.
+- The synth keeps the gear change and the puff in the Unity voice (the bus no longer takes the puff). Its one-shots get the bed's trim and strain lift, so the clip keeps Unity's level against the engine at any load.
+- The logic, in the Unity mix:
+  - Unity's throttle in the gap (pedal x 0.4 load).
+  - The strain holds through the gap.
+  - No Shift, ShiftAuto, ClutchDown or ClutchUp cue (no duck either).
+  - The grain and synth styles keep them.
+- The glue logs `CUE shift_unity t= gain=` for each change (non-shipping).
+- Tests: `Tests/VehicleCore/Test_AudShiftUnity.cpp` (7).
+  - The clip and its credit.
+  - The state's counters, as Unity.
+  - The voice plays the clip sample for sample.
+  - The level against the engine vs the Unity reference within 2 dB:
+
+| Moment | Unity | Ours |
+|---|---|---|
+| idle N->1 | +0.5 | +0.3 |
+| cruise 3->4 | -3.6 | -2.7 |
+| climb 2->3 full | -5.9 | -4.8 |
+
+  - The gap's dip within 1.5 dB (Unity -2.2, ours -2.5).
+  - No synthesised shift or clutch cue in the Unity mix.
+  - Break attempts: no clip, a shift every block with NaN and 1e9 gains, rates of 8 to 192 kHz, a shift every frame at full load under the limiter.
+- A/B for the producer: `claude_temp/out/aud_compare` (README + levels.txt). The four versions (Unity reference, f8115000c, 5a759ecc7, now) cover the auto up/down, the manual, the kickdown, the start, the idle and the climb.
+
+### 17.4 Honest
+
+- **Not heard by the producer yet.**
+- The physics' own rpm in a shift (a dip or a blip) is what the layers follow: the A/B files use scripted rpm.
+- Unity's level is subtle under full load by design. If the producer wants it louder, raise the 0.7 (one constant in UnityState).

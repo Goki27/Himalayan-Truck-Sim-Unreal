@@ -511,6 +511,11 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 		EngineVoice->PushParams(Sp);
 	}
 	LogCues(A.Synth);
+#if !UE_BUILD_SHIPPING
+	if (E.Shift && A.Synth.Unity.bOn)      // the Unity mix's gear change is its voice's recording (Unity's level against the engine), not a bus cue
+		UE_LOG(LogTemp, Log, TEXT("CUE shift_unity t=%.2f gain=%.2f x the Unity engine scale (into gear %d, Unity's level against the engine, %s)"), GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0,
+			A.Synth.Unity.ShiftGain, In.Gear, A.Synth.Interior >= 0.5f ? TEXT("cab") : TEXT("outside"));
+#endif
 
 	// ---------------------------------------------------------------- the recordings (the Unity mix plays its own inside the synth voice: these then stay silent)
 	const bool bUnityMix = Logic->bUnityStyle;

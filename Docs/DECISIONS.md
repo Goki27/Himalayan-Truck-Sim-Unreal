@@ -153,6 +153,20 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   - the chase camera sits 16 m back and 3 m up against Unity's 12.6 m and 4.6 m;
   - CreateVehicleAssets must run with Force true to make DA_/DS_heavy_tahr.
 
+**D-AUD8 The gear change is Unity's again: qubodup's recorded shift and the air puff at Unity's level against the engine, through the Unity mix's own voice** (vehicle-audio session, 2026-10-28; `Research/VEHICLE_AUDIO_REFERENCE.md` section 17)
+- **Why:** the producer, twice on 28 Oct (18:40): "the GEAR CHANGE audio is very bad ... in Unity the audio was good".
+  - Since the Unity port (429db3000) the glue muted its sample voices in the Unity mix, Unity's gear click with them: "not audible".
+  - D-AUD6 and D-AUD7 replaced it with synthesised cues 4-11 dB over the engine. They hit the limiter (peak 0.90) on every shift.
+- **Chosen:**
+  - As TruckAudio.OnGearChanged: the recording (Freesound 157451, CC BY 4.0, credited) at 0.7 x the SFX slider on every gear change; the air puff at 0.35 between forward gears.
+  - In the gap, the layers take the load to pedal x 0.4 (not a torque cut); the strain holds.
+  - No duck, no synthesised clunk, no clutch sounds in the Unity mix. The bus keeps the starter, release, horn, grind and stall.
+  - The synthesised cues stay for the grain and synth styles.
+- **Measured:** the shift against the bed of the same moment matches the Unity reference within 2 dB (idle, cruise, climb, kickdown). The dip is -2.5 dB against Unity's -2.2 dB.
+- **Risks:**
+  - Unity's level is quiet by the 400 ms measure (0 to -6 dB against the engine): a short click reads, but under full load it is subtle, as in Unity.
+  - A/B for the producer in `claude_temp/out/aud_compare`.
+
 **D-AUD7 The truck's sound follows the engine's real load (the sim's drive force through the spec's gearing); the Unity bed 3 dB down for headroom** (vehicle-audio session, 2026-10-28; `Research/VEHICLE_AUDIO_REFERENCE.md` section 16)
 - **Why:** the producer said that on a climb "it sounds like a car cruising", and he did not like the gear sound.
 - **Options:**

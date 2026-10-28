@@ -228,7 +228,7 @@ namespace HtsAud
 			const double Lug = 1.0 - AlRise(P.IdleRpm + 150.0, 0.55 * P.GovernorRpm + 0.45 * P.IdleRpm, RpmS);
 			const double Climb = AlRise(2.0, 12.0, AlFin(In.GradePct, 0.0));
 			const double StrainT = bRunning ? AlCl01(std::pow(FuelS, 1.5) * (0.8 + 0.2 * Lug) + 0.15 * Climb * FuelS) : 0.0;
-			StrainS = AlApproach(StrainS, StrainT, Dt, In.bShifting ? 0.04 : 0.15);
+			if (!(In.bShifting && bUnityStyle)) StrainS = AlApproach(StrainS, StrainT, Dt, In.bShifting ? 0.04 : 0.15);      // the Unity mix: its layers carry the shift's dip (load to pedal x 0.4), the strain holds
 		}
 		// roughness: the catch, the cranking and the run-down are ragged, a warm idle is a little lumpy, a pulling engine is even
 		const double RoughT = !bRunning ? (Rpm > 1.0 ? 0.7 : 0.0) : (CatchT < 1.5 ? 1.0 - CatchT / 1.5 : (RpmN < 0.05 ? 0.12 : 0.05));
@@ -277,16 +277,17 @@ namespace HtsAud
 				PrevStall = In.StallCount; PrevGrind = In.GrindCount;
 				bClutchDownArmed = Pedal < 0.8; bClutchUpArmed = Pedal > 0.2;
 			}
-			if (O.Events.Shift) ++Cq.Count[static_cast<int>(In.bAutoBox ? CueKind::ShiftAuto : CueKind::Shift)];      // the automatic's change is smooth, the driver's clunks
+			// the gear change and the clutch pedal: synthesised cues for the synthesiser's own styles; the Unity mix plays Unity's recorded gear change and no clutch (UnityState)
+			if (O.Events.Shift && !bUnityStyle) ++Cq.Count[static_cast<int>(In.bAutoBox ? CueKind::ShiftAuto : CueKind::Shift)];      // the automatic's change is smooth, the driver's clunks
 			if (In.StallCount > PrevStall) ++Cq.Count[static_cast<int>(CueKind::Stall)];
 			PrevStall = In.StallCount;                   // a falling count is a new sim: taken as it is
 			const bool bClash = In.GrindCount > PrevGrind || bGrindPending;
 			PrevGrind = In.GrindCount; bGrindPending = false;
 			if (bClash && SinceGrind >= 0.1) { ++Cq.Count[static_cast<int>(CueKind::Grind)]; SinceGrind = 0.0; }      // the pawn's Fault and the sim's count of one clash
 			// the pedal on its floor stop and back on its top stop (hysteresis: a trembling foot does not repeat them)
-			if (Pedal >= 0.92 && bClutchDownArmed) { ++Cq.Count[static_cast<int>(CueKind::ClutchDown)]; bClutchDownArmed = false; }
+			if (Pedal >= 0.92 && bClutchDownArmed && !bUnityStyle) { ++Cq.Count[static_cast<int>(CueKind::ClutchDown)]; bClutchDownArmed = false; }
 			if (Pedal < 0.8) bClutchDownArmed = true;
-			if (Pedal <= 0.05 && bClutchUpArmed) { ++Cq.Count[static_cast<int>(CueKind::ClutchUp)]; bClutchUpArmed = false; }
+			if (Pedal <= 0.05 && bClutchUpArmed && !bUnityStyle) { ++Cq.Count[static_cast<int>(CueKind::ClutchUp)]; bClutchUpArmed = false; }
 			if (Pedal > 0.2) bClutchUpArmed = true;
 		}
 		// the whine of the loaded gear pair: teeth x the countershaft (at engine speed through the constant mesh); the direct gear loads no pair; reverse's straight-cut idler whines most
@@ -500,7 +501,7 @@ namespace HtsAud
 		// ---------------------------------------------------------------- the Unity project's mix (HtsAudUnity.h): its state machine on this frame; the voice plays it when bUnityStyle
 		{
 			UnityFrameIn U;
-			U.Dt = static_cast<float>(Dt); U.Rpm = AlToF(Rpm); U.Throttle = AlToF(In.bShifting ? 0.0 : Throttle);      // the shift's gap: no fuel whatever the pedal (the torque break)
+			U.Dt = static_cast<float>(Dt); U.Rpm = AlToF(Rpm); U.Throttle = AlToF(Throttle);      // as TruckAudio: in the shift's gap the layers take the load to pedal x 0.4 (not in gear)
 			U.EngineLoad = AlToF(Fuel);
 			U.bInGear = Gear != 0 && !In.bShifting; U.bRunning = bRunning; U.bStarter = In.bStarter;
 			U.bEngineBrake = In.bEngineBrake; U.TurboBoost = AlToF(BoostS); U.bHasTurbo = P.bTurbo;
@@ -510,17 +511,12 @@ namespace HtsAud
 			U.bBrakeReleased = bLetGo; U.bHorn = bHornPending; bHornPending = false;
 			O.Synth.Unity = UnityMix.Update(U);
 			O.Synth.Unity.bOn = bUnityStyle;
-			// its starter, puff, release and horn are cues (the bus sets them over the bed); Unity's own gains only shape them
+			// its starter, release and horn are cues (the bus sets them over the bed); the gear change and its puff stay the voice's, at Unity's level against the engine
 			const UnityParams& Uo = O.Synth.Unity;
 			CueParams& Cq = O.Synth.Cues;
-			if (Uo.PuffCount != PrevUPuff)
-			{
-				++Cq.Count[static_cast<int>(CueKind::Puff)];
-				Cq.TrimDb[static_cast<int>(CueKind::Puff)] = 20.f * std::log10(std::max(Uo.PuffGain, 1e-3f) / (0.35f * UnitySfx));      // the shift's puff 0 dB, the turbo dump's softer
-			}
 			if (Uo.ReleaseCount != PrevURelease) { ++Cq.Count[static_cast<int>(CueKind::Release)]; Cq.TrimDb[static_cast<int>(CueKind::Release)] = 0.f; }
 			if (Uo.HornCount != PrevUHorn) ++Cq.Count[static_cast<int>(CueKind::Horn)];
-			PrevUPuff = Uo.PuffCount; PrevURelease = Uo.ReleaseCount; PrevUHorn = Uo.HornCount;
+			PrevURelease = Uo.ReleaseCount; PrevUHorn = Uo.HornCount;
 			Cq.Starter = AlToF(AlCl01(Uo.StarterGain / (0.8 * UnitySfx)));
 			Cq.bRecorded = bUnityStyle;
 		}
