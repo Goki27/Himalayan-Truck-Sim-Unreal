@@ -525,3 +525,76 @@ HTS_TEST(Cockpit_Field_Of_View_Default_And_Setting_Range)
 	HTS_CHECK_NEAR(ClampFovDeg(Nan), FovDeg, 1e-12);
 	HTS_CHECK(LookReturnDelayS >= 1.0 && LookReturnDelayS <= 1.6);                      // free look swings back after 1.5 s
 }
+
+// ---- producer order 2026-10-28 14:45: India is right-hand drive (driver on the RIGHT of the cab, traffic keeps LEFT): the cab view puts the eye on the right seat ----
+
+namespace
+{
+	/** The cab seen in a mirror across the centre line (Y -> -Y): a left-hand-drive cab becomes a right-hand-drive one. */
+	Vec3 Flip(const Vec3& P) { return Vec3{ P.X, -P.Y, P.Z }; }
+}
+
+HTS_TEST(Cockpit_Driver_Side_Names_And_Eye_On_Side)
+{
+	HTS_CHECK(DriverSideFromName("right", DriverSide::Left) == DriverSide::Right);
+	HTS_CHECK(DriverSideFromName("RHD", DriverSide::Left) == DriverSide::Right);
+	HTS_CHECK(DriverSideFromName("left", DriverSide::Right) == DriverSide::Left);
+	HTS_CHECK(DriverSideFromName("lhd", DriverSide::Right) == DriverSide::Left);
+	HTS_CHECK(DriverSideFromName("", DriverSide::Right) == DriverSide::Right);                   // not a name: the fallback
+	HTS_CHECK(DriverSideFromName("centre", DriverSide::Left) == DriverSide::Left);
+	// the eye of a left-hand cab (Y -0.55) put on the right seat and back, the rest of the eye untouched
+	const Vec3 L{ 2.05, -0.549, 2.45 };
+	const Vec3 R = EyeOnSide(L, DriverSide::Right);
+	HTS_CHECK_NEAR(R.X, 2.05, 1e-12); HTS_CHECK_NEAR(R.Y, 0.549, 1e-12); HTS_CHECK_NEAR(R.Z, 2.45, 1e-12);
+	const Vec3 Back = EyeOnSide(R, DriverSide::Left);
+	HTS_CHECK_NEAR(Back.Y, -0.549, 1e-12);
+	HTS_CHECK_NEAR(EyeOnSide(L, DriverSide::Left).Y, -0.549, 1e-12);                           // already there: unchanged (a rebuilt right-hand cab with side "right" keeps its own eye)
+	HTS_CHECK_NEAR(EyeOnSide(R, DriverSide::Right).Y, 0.549, 1e-12);
+	// an eye on the centre line (a bus, a cab with a centre seat) stays there; a bad number stays as it is
+	HTS_CHECK_NEAR(EyeOnSide(Vec3{ 2.0, 0.0, 2.4 }, DriverSide::Right).Y, 0.0, 1e-12);
+	HTS_CHECK_NEAR(EyeOnSide(Vec3{ 2.0, 0.03, 2.4 }, DriverSide::Left).Y, 0.03, 1e-12);
+	HTS_CHECK(std::isnan(EyeOnSide(Vec3{ 2.0, Nan, 2.4 }, DriverSide::Right).Y));
+}
+
+HTS_TEST(Cockpit_Eye_From_The_Wheel_Is_The_Mirror_Image_For_A_Right_Hand_Cab)
+{
+	// the eye follows the wheel's side with no setting: a cab and its mirror image give mirrored eyes, for every column tilt and wheel height
+	for (double Wy : { -0.55, -0.4, 0.4, 0.55 })
+		for (double Tilt : { 0.0, 10.0, 25.0, 40.0 })
+			for (double Yaw : { -6.0, 0.0, 6.0 })
+			{
+				const double Rad = 3.14159265358979323846 / 180.0;
+				const Vec3 Wheel{ 2.35, Wy, 1.95 };
+				const Vec3 Axis{ std::cos(Tilt * Rad) * std::cos(Yaw * Rad), std::cos(Tilt * Rad) * std::sin(Yaw * Rad), -std::sin(Tilt * Rad) };
+				const Vec3 A = EyeForHub(Wheel, Axis), B = EyeForHub(Flip(Wheel), Flip(Axis));
+				HTS_CHECK_NEAR(A.X, B.X, 1e-9); HTS_CHECK_NEAR(A.Y, -B.Y, 1e-9); HTS_CHECK_NEAR(A.Z, B.Z, 1e-9);
+				const Vec3 C = EyeFromWheel(Wheel, Axis), D = EyeFromWheel(Flip(Wheel), Flip(Axis));
+				HTS_CHECK_NEAR(C.Y, -D.Y, 1e-9);
+				// the eye stays on the wheel's side of the centre line (the column does not tilt it across)
+				if (std::fabs(Yaw) <= 6.0) HTS_CHECK(A.Y * Wy > 0.0);
+				// the data eye of the left cab and the derived eye of the right cab are not far apart after the side is applied: still plausible
+				const Vec3 Authored{ 2.05, -0.549, 2.45 };
+				HTS_CHECK(EyeIsPlausible(EyeOnSide(A, DriverSide::Right), EyeOnSide(Authored, DriverSide::Right)) == EyeIsPlausible(EyeOnSide(Flip(A), DriverSide::Left), EyeOnSide(Flip(Authored), DriverSide::Left)));
+			}
+}
+
+HTS_TEST(Cockpit_Wheel_Fit_Mirror_Image_Gives_A_Mirrored_Hub_And_Axis)
+{
+	// the steering wheel fit of a right-hand cab: the hub and the column axis are the mirror image of the left-hand cab's (the axis up to its sign), so the picture's wheel turns about the right column
+	const double Rad = 3.14159265358979323846 / 180.0;
+	std::vector<Vec3> Pts, Mir;
+	const double Tilt = 28.0 * Rad;
+	for (int I = 0; I < 120; ++I)
+	{
+		const double A = I * 2.0 * 3.14159265358979323846 / 120.0, R = 0.22 + 0.01 * (I % 2);
+		// a rim in the plane whose normal tilts down by Tilt from forward; the wheel hub at (2.3, -0.5, 1.9)
+		const Vec3 P{ 2.3 + R * std::sin(A) * std::sin(Tilt), -0.5 + R * std::cos(A), 1.9 + R * std::sin(A) * std::cos(Tilt) };
+		Pts.push_back(P); Mir.push_back(Flip(P));
+	}
+	const DiscFit L = FitDisc(Pts), M = FitDisc(Mir);
+	HTS_REQUIRE(L.bOk && M.bOk);
+	HTS_CHECK_NEAR(M.Centre.X, L.Centre.X, 1e-6); HTS_CHECK_NEAR(M.Centre.Y, -L.Centre.Y, 1e-6); HTS_CHECK_NEAR(M.Centre.Z, L.Centre.Z, 1e-6);
+	const double Dot = M.Normal.X * L.Normal.X - M.Normal.Y * L.Normal.Y + M.Normal.Z * L.Normal.Z;       // the mirrored normal (or its negative) is the right cab's
+	HTS_CHECK_NEAR(std::fabs(Dot), 1.0, 1e-6);
+	HTS_CHECK(M.Centre.Y > 0.0 && L.Centre.Y < 0.0);
+}

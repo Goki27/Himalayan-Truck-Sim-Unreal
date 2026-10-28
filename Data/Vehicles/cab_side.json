@@ -1,0 +1,4 @@
+{
+ "_about": "Which side of the cab the driver sits on, for the eye of the cab view (AHtsTruckPawn::BuildFromDef, HtsVeh::EyeOnSide). India drives on the left of the road and the driver sits on the RIGHT of the cab (producer order 2026-10-28). The first models were built left-hand drive: until the indian-vehicles session has rebuilt the cabs, the eye is put on this side of the centre line (the passenger view of a left-hand dash). A rebuilt right-hand cab has its wheel and eye on the right already and the rule changes nothing. Values: right, left.",
+ "side": "right"
+}

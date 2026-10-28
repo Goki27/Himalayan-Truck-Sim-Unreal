@@ -339,7 +339,11 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	// cameras
 	Arm->SetRelativeLocation(FVector(0.f, 0.f, LoadedDef->ChasePivotHeight * 100.f));
 	Arm->TargetArmLength = LoadedDef->ChaseDistance * 100.f;
-	CockpitCam->SetRelativeLocation(LoadedDef->CameraEye * 100.0);
+	DriverSideNow = ReadDriverSide();
+	{
+		const HtsVeh::Vec3 E = HtsVeh::EyeOnSide(HtsVeh::Vec3{ LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z }, DriverSideNow);          // the driver's side of the cab (Data/Vehicles/cab_side.json)
+		CockpitCam->SetRelativeLocation(FVector(E.X, E.Y, E.Z) * 100.0);
+	}
 
 	// art: the body and the parts at the model origin, the wheels on pivots at the hubs (pivot at the rest hub; the mesh is pulled back by the hub so that the model stays assembled)
 	VisualRoot->SetRelativeRotation(FRotator(0.f, LoadedDef->ArtYawDeg, 0.f));
@@ -429,7 +433,7 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 		const FVector AxisV = HullT.GetRotation().Inverse().RotateVector(WheelT.GetRotation().RotateVector(SteerAxis));
 		const HtsVeh::Vec3 Eye = HtsVeh::EyeForHub(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z });
 		const bool bUse = HtsVeh::EyeIsPlausible(Eye, HtsVeh::Vec3{ LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z });
-		if (bUse) CockpitCam->SetRelativeLocation(FVector(Eye.X, Eye.Y, Eye.Z) * 100.0);
+		if (bUse) { const HtsVeh::Vec3 Side = HtsVeh::EyeOnSide(Eye, DriverSideNow); CockpitCam->SetRelativeLocation(FVector(Side.X, Side.Y, Side.Z) * 100.0); }
 #if !UE_BUILD_SHIPPING
 		UE_LOG(LogTemp, Log, TEXT("HtsTruck: COCKPIT eye authored (%.2f %.2f %.2f) wheel (%.2f %.2f %.2f) axis (%.2f %.2f %.2f) derived (%.2f %.2f %.2f) %s"), LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z,
 			WheelM.X, WheelM.Y, WheelM.Z, AxisV.X, AxisV.Y, AxisV.Z, Eye.X, Eye.Y, Eye.Z, bUse ? TEXT("USED") : TEXT("kept the authored eye"));
@@ -455,6 +459,16 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	CreateMirrors();
 	CreateCabLight();
 	LoadCabNeedles();
+}
+
+HtsVeh::DriverSide AHtsTruckPawn::ReadDriverSide() const
+{
+	// the side of the driver: the data file, right (India) when it is missing or says nothing usable
+	FString Text;
+	TSharedPtr<FJsonObject> Root;
+	FString Name;
+	if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Vehicles/cab_side.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid()) Root->TryGetStringField(TEXT("side"), Name);
+	return HtsVeh::DriverSideFromName(TCHAR_TO_UTF8(*Name), HtsVeh::DriverSide::Right);
 }
 
 void AHtsTruckPawn::LoadCabNeedles()

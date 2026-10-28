@@ -90,6 +90,25 @@ namespace HtsVeh
 	}
 
 
+	/** Which side of the cab the driver sits: India drives on the left of the road and the driver sits on the RIGHT of the cab (producer order 2026-10-28). The models of the first purchase were built left-hand drive; until the cabs
+	 *  are rebuilt the eye of the cab view is put on the wanted side by data (Data/Vehicles/cab_side.json), a rebuilt right-hand cab already has its wheel and eye there and the rule changes nothing. */
+	enum class DriverSide { Left = -1, Right = 1 };
+	inline DriverSide DriverSideFromName(const std::string& Name, DriverSide Fallback)
+	{
+		std::string S;
+		for (const char C : Name) S += static_cast<char>(C >= 'A' && C <= 'Z' ? C - 'A' + 'a' : C);
+		if (S == "right" || S == "rhd" || S == "r") return DriverSide::Right;
+		if (S == "left" || S == "lhd" || S == "l") return DriverSide::Left;
+		return Fallback;
+	}
+
+	/** The eye with its lateral place (Y, right positive) on the wanted side of the centre line: the same distance from it. An eye on the centre line (under 5 cm off) or with a Y that is not a number stays as it is. */
+	inline Vec3 EyeOnSide(const Vec3& Eye, DriverSide Side)
+	{
+		if (!std::isfinite(Eye.Y) || std::fabs(Eye.Y) < 0.05) return Eye;
+		return Vec3{ Eye.X, static_cast<double>(static_cast<int>(Side)) * std::fabs(Eye.Y), Eye.Z };
+	}
+
 	/** Is a derived eye usable: a real number and not more than 1.5 m from the eye of the data asset? */
 	inline bool EyeIsPlausible(const Vec3& Eye, const Vec3& Authored)
 	{
