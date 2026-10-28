@@ -169,6 +169,8 @@ namespace Hts
 		bool Tick(const DriverEnv& Env, double Dt);
 		/** Sets a standing wreck: the driver stops thinking. */
 		void Crash();
+		/// When this driver next decides (its reaction clock); the D77 bench counts decisions against ticks.
+		double NextThinkAt() const { return NextThink; }
 
 	private:
 		// habits (Personality), drawn once

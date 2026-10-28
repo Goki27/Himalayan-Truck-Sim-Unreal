@@ -153,6 +153,10 @@ namespace Hts
 		int JamPhantoms = 0;           // vehicles in view that went on through the bodies in their way after standing for WorldParams::JamPhaseAfter seconds (a jam no rule solved)
 		int GuardBrakings = 0;         // vehicle-steps in which the collision guard set the stop mark
 		double GuardHeldSeconds = 0.0; // vehicle-seconds spent standing because of it
+		// where a step's time goes, milliseconds summed over the steps since Init (D77 bench): snapshot and bodies, the collision guard, the meeting director,
+		// the junction control (route choice, verdicts, phantoms), the drivers (environment, lead, think, move), handover and contacts
+		double PhaseMs[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+		int Thinks = 0, Ticks = 0; // driver thinks (decisions) and driver ticks (every vehicle every step) since Init
 		double WorstGuardHold = 0.0;
 		double ChainHeldBy[8] = {};    // ... by what the next junction said (JunctionVerdict::Reason as the index), vehicle-seconds
 		int ChainHoldBins[5] = { 0, 0, 0, 0, 0 }; // how many times a vehicle was held that way, for under 2 s, 2-5 s, 5-10 s, 10-19 s and until its patience ran out

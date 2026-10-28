@@ -1,6 +1,7 @@
 #include "HtsWorld.h"
 
 #include <algorithm>
+#include <chrono>
 
 namespace Hts
 {
@@ -865,8 +866,13 @@ namespace Hts
 		if (NetPtr == nullptr || !IsFinite(Dt) || Dt <= 0.0) return;
 		Events.clear(); // what the drivers do in THIS step; the engine layer reads them after it (they were only ever cleared in Init: a list that grew for a whole session)
 		const Network& N = *NetPtr;
+		// the phase clock of the D77 bench: a few hundred nanoseconds a step
+		auto Tp = std::chrono::steady_clock::now();
+		const auto Lap = [&](int K) { const auto Now = std::chrono::steady_clock::now(); StatsData.PhaseMs[K] += std::chrono::duration<double, std::milli>(Now - Tp).count(); Tp = Now; };
 		BuildSnapshot();
+		Lap(0);
 		ComputeGuard();
+		Lap(1);
 
 		// the meeting director plans the narrow-road encounters of every graph road
 		{
@@ -893,6 +899,7 @@ namespace Hts
 			}
 			Meetings.Step(Parts, [&N](int RoadId) { return N.PlacesOf(RoadId); }, Time);
 		}
+		Lap(2);
 
 		// route choice on the way to a junction, then the junction control for everybody near one
 		JunctionVehicles.clear();
@@ -984,6 +991,7 @@ namespace Hts
 		}
 		Control.Step(Time, JunctionVehicles);
 		PhaseThroughJams();
+		Lap(3);
 
 		// every driver thinks and moves; then the handover to the next road
 		for (size_t I = 0; I < Vehicles.size(); ++I)
@@ -1110,6 +1118,8 @@ namespace Hts
 				W.LeadAgent = Lead.AgentId;
 			}
 
+			++StatsData.Ticks;
+			if (Env.Time >= B.NextThinkAt()) ++StatsData.Thinks;
 			if (!B.Tick(Env, Dt))
 			{
 				W.bRemove = true;
@@ -1201,7 +1211,9 @@ namespace Hts
 			Handover(W);
 		}
 
+		Lap(4);
 		DetectContacts();
+		Lap(5);
 		RemoveMarked();
 		Time += Dt;
 	}

@@ -800,3 +800,54 @@ HTS_TEST(Debug_SpawnHero)
 	for (const std::string& Line : W.Stats().ContactLog) std::printf("      %s\n", Line.c_str());
 	(void)WorstGap;
 }
+
+/** The D77 cost bench: where a step of the real world goes, headless, with the planner's population around a point of the map:
+ *  --filter Debug_StepProfile --set graph=... [--set density=1.5 --set x=1237 --set y=4006 --set steps=200 --set dt=0.05]. Only when asked for. */
+HTS_TEST(Debug_StepProfile)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty()) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults)) { std::printf("    cannot read or load %s\n", Path.c_str()); return; }
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	const Vec2 At(std::atof(HtsTest::Setting("x", "1237").c_str()), std::atof(HtsTest::Setting("y", "4006").c_str()));
+	const int Steps = std::atoi(HtsTest::Setting("steps", "200").c_str());
+	const double Dt = std::atof(HtsTest::Setting("dt", "0.05").c_str());
+	TrafficWorld W;
+	W.Init(Net, WorldParams());
+	SpawnPlanner P;
+	SpawnParams SP;
+	SP.Profile.DensityScale = std::atof(HtsTest::Setting("density", "1.5").c_str());
+	P.Init(Net, SP);
+	const std::vector<SpawnObserver> Obs{ SpawnObserver{ At, Vec2(0.0, 0.0) } };
+	P.Prefill(W, Obs);
+	double Sum = 0.0, Worst = 0.0, PlannerMs = 0.0;
+	int WorstStep = -1;
+	std::vector<double> Each;
+	for (int I = 0; I < Steps; ++I)
+	{
+		const auto T0 = std::chrono::steady_clock::now();
+		P.Update(W, Obs, Dt);
+		const auto T1 = std::chrono::steady_clock::now();
+		W.Step(Dt);
+		const double Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - T1).count();
+		PlannerMs += std::chrono::duration<double, std::milli>(T1 - T0).count();
+		Sum += Ms;
+		Each.push_back(Ms);
+		if (Ms > Worst) { Worst = Ms; WorstStep = I; }
+	}
+	std::sort(Each.begin(), Each.end());
+	const WorldStats& St = W.Stats();
+	const double N = static_cast<double>(std::max(Steps, 1));
+	std::printf("    %d vehicles at density %.2f around (%.0f, %.0f): step %.3f ms average, median %.3f, 95th %.3f, worst %.3f (step %d); planner %.3f ms a step\n", W.VehicleCount(), SP.Profile.DensityScale, At.X, At.Y,
+		Sum / N, Each[Each.size() / 2], Each[static_cast<size_t>(Each.size() * 0.95)], Worst, WorstStep, PlannerMs / N);
+	std::printf("    by phase (ms a step): snapshot %.3f, guard %.3f, meetings %.3f, junctions %.3f, drivers %.3f, contacts %.3f; thinks %.1f and ticks %.1f a step (%.0f %% think)\n",
+		St.PhaseMs[0] / N, St.PhaseMs[1] / N, St.PhaseMs[2] / N, St.PhaseMs[3] / N, St.PhaseMs[4] / N, St.PhaseMs[5] / N, St.Thinks / N, St.Ticks / N, St.Ticks > 0 ? 100.0 * St.Thinks / St.Ticks : 0.0);
+	std::printf("    contacts %d, guard brakings %d\n", St.Contacts, St.GuardBrakings);
+}
