@@ -640,3 +640,39 @@ Measured on the simulated truck: the whole lock at 5 km/h on the flat, two laps 
 - **Width:** about 6.4 m of road across the turn. Both lanes are used: the truck needs the whole width.
 - **Walls:** keep about 0.5 m clear outside the lane line for the tail swing where the turn begins.
 - **Tighter hairpins** need a 3-point turn.
+
+---
+
+## 13. The automatic on climbs: the power band and the tractive-force reserve (D-SHIFT1, 2026-10-28)
+
+The producer's cab picture: D6 at 23 km/h on a steep hairpin climb. The head: "a loaded truck must hold a LOW gear at high rpm (loud) and never upshift under load".
+
+**Audit of the shift map** (`Vehicle::AutoShift`). Already in it:
+- the pull-away gear by load and grade (`LaunchGear`);
+- kickdown at full pedal;
+- the gear held in a tight turn (lateral acceleration over 1.2 m/s² under 8 m/s);
+- the braking skip-down;
+- the descent hold for the engine brake;
+- time hysteresis (2-3 s).
+
+At full pedal it already climbs in the best gear (`Test_AutoClimb.cpp`: empty 14 %: 7th at 1900 rpm, 50.7 km/h, the best single gear; laden 10 %: 4th, 23 km/h).
+
+**The gaps:**
+- **Part pedal on a climb:** the upshift point falls to 1650 rpm at half pedal and the downshift waits until about 1025. Laden on 12 % at 60 % pedal it hunted six times in 25 s, the engine dropping to 939 rpm.
+- **The hairpin, lift then floor:** after a lift on 14 %, flooring left it lugging in 7th at 1261-1483 rpm, at 72 % of the best gear's speed. Kickdown only came below 1200 rpm or when losing 0.3 m/s².
+
+**Added rules:**
+- **The climb test:** the box's own road-load estimate, from the drive force and the acceleration (it includes the grade), is over 4 % of the weight.
+- **Upshift on a climb:** only into a gear that, at the driver's present pedal, still pulls up the grade with a reserve of 0.05 m/s². It must land in the band that pedal holds (Tahr at full pedal: 1500 rpm), unless it pulls briskly (0.15 m/s²): a low gear on a steep grade comes back up at once.
+- **Kickdown on a climb:** floored above 18 km/h with the engine 100 rpm under the band, when the lower gear pulls a tenth harder and lands under the rated speed. Not while the traction control cuts or a wheel spins, and not at a crawl, which is the launch rules' job (the two hunted 1-2-1 on gravel).
+
+This is the tractive-force reserve of a shift map: Naunheimer et al., *Automotive Transmissions*, 2nd ed., ch. 7. AMT performance modes (Volvo I-Shift, ZF TraXon) hold the power band on climbs.
+
+| Case (`Test_AutoClimb.cpp`) | Before | After |
+|---|---|---|
+| Laden 28 t, 12 %, 60 % pedal | 2nd-3rd hunting (6 shifts in 25 s), 939-1769 rpm, 7.7 km/h | 2nd at 2080 rpm, 0 shifts, 11.4 km/h |
+| Empty, 14 %, lift then floor | 7th at 1261-1483 rpm, 72 % of the best gear's speed | engine 1540 rpm and up; back to 90 % of the best speed in 26 s |
+| Full pedal, empty 14 % / laden 10 % | 7th 1900 rpm / 4th 1605-2288 rpm | unchanged |
+| Flat, 35 % pedal | 9th, 1485 rpm | unchanged |
+
+**Design values:** the 4 % climb threshold, the band start at 30 % from the torque peak to the rated speed, and the reserves of 0.05 / 0.15 m/s². No AMT maker publishes its map numbers.

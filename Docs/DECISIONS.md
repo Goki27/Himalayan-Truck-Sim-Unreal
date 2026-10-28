@@ -6,6 +6,16 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-28
 
+**D-SHIFT1 The automatic holds the power band on climbs and never upshifts into a gear that cannot hold the grade** (the producer's cab picture: D6 at 23 km/h on a steep hairpin climb; the head: "never upshift under load")
+- **Decision:**
+  - On a climb (the box's road-load estimate over 4 % of the weight), an upshift needs the next gear to pull up the grade at the driver's present pedal with a 0.05 m/s² reserve. It must land in the band that pedal holds (1500 rpm at full pedal on the Tahr) or pull briskly (0.15 m/s²).
+  - Floored above 18 km/h with the engine under the band, the box kicks down when the lower gear pulls a tenth harder (not while the traction control cuts or a wheel spins).
+- **Results:**
+  - Laden on 12 % at 60 % pedal: the 6-shift hunt down to 939 rpm is gone, it holds 2nd at 2080 rpm (11.4 km/h, was 7.7).
+  - Empty on 14 %, lift then floor: it no longer lugs in 7th at 1261 rpm; the engine stays above 1540.
+  - Full pedal and the flat are unchanged.
+- **Where:** `Research/TRUCK_PHYSICS_REFERENCE.md` section 13; `Test_AutoClimb.cpp` (5 tests).
+
 **D-STEER2 An ETS-like steering key** (the producer, 2026-10-28 evening: "left / right is too slow and not responsive now"; the head: the slowing of D-STEER1 was over-done)
 - **Decision:** a held key ramps fast at first and eases into the lock, `x = 1 - (1 - t / 1.15 s)^3`; let go, it comes back over 0.4 s (quicker at speed and with the road's pull). The road wheels lag 0.12 s. The whole lock is there up to 20 km/h for hairpins, blending to the comfortable bend (D-STEER1's AASHTO side friction) by 30 km/h. The stick and absolute wheels are unchanged.
 - **Numbers at 5 km/h:**

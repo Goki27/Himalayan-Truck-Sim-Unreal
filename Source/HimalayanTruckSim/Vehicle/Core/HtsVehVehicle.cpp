@@ -218,6 +218,12 @@ namespace HtsVeh
 		auto AccelIn = [&](int32_t G_, double N, double Pd, double Boost = -1.0) { return (PullAt(G_, N, Boost) * Pd - Resist) / MassEffective(G_, MassKg); };
 		const double UpRpm = Lerp(S.UpshiftRpmLight, S.UpshiftRpm, P);
 		const double DownRpm = Lerp(S.DownshiftRpm - 150.0, S.DownshiftRpm, P);
+		// a climb (the road load the box estimates from the drive and the acceleration: over 4 % of the weight, a grade from about 3 %): a truck's box keeps the engine in its power band and goes up only
+		// into a gear that holds the grade at the driver's pedal with a reserve, so it neither lugs in a tall gear after a lift nor hunts at part pedal (the head for the producer, 2026-10-28: "on a steep
+		// climb a loaded truck must hold a LOW gear at high rpm and never upshift under load"; the tractive-force reserve of a shift map: Naunheimer et al., Automotive Transmissions, ch. 7). HoldRpm: the
+		// engine speed the box keeps on a climb at this pedal, from the downshift speed at 40 % to 30 % of the way from the torque peak to the rated speed at full pedal (Tahr: 1500 rpm)
+		const bool bClimb = Resist > 0.04 * MassKg * G && Pedal > 0.3;
+		const double HoldRpm = Lerp(DownRpm, S.PeakTorqueRpm + 0.3 * (S.RatedRpm - S.PeakTorqueRpm), Clamp01((P - 0.4) / 0.45));
 		const bool bClutchClosed = !S.bSlipDriveline || std::fabs(ClutchSlipRad) < 10.0;      // a launch (the clutch still slipping) is not lugging
 		// rolling back with the pedal down in a forward gear (a start the gear could not hold): first gear at once
 		if (SpeedMs < -0.3 && Pedal > 0.5 && Gear > 1 && SinceShift > 0.5) { BeginShift(1, SpeedMs, 0.3); return; }
@@ -264,6 +270,14 @@ namespace HtsVeh
 			const bool bRelaunch = NAfter < LandMin && P > 0.85 && VAfter > 0.3 && TcScale > 0.95 && Gear + 1 <= LaunchGear(std::max(LaunchResist, Resist), MassKg);
 			bool bOk = NAfter >= LandMin || bRelaunch;
 			if (bOk && !bRelaunch) bOk = P > 0.85 ? ANext > 0.05 : PullAt(Gear + 1, NAfter) * 0.9 >= std::max(PullAt(Gear, Rpm) * P, 1.1 * Resist);
+			// on a climb: the next gear still pulls the truck up the grade at this pedal with a reserve of 0.05 m/s2 (half a per cent of grade), and it lands in the band this pedal keeps unless it pulls
+			// briskly there (0.15 m/s2: a low gear on a steep grade, where the gap costs much of the speed, brings the engine up again at once); a gear in between is the one the floor's kickdown below
+			// leaves (under the band and barely gaining), so the two rules cannot hunt
+			if (bOk && !bRelaunch && bClimb)
+			{
+				const double ANextP = (PullAt(Gear + 1, NAfter) * P - Resist) / MassEffective(Gear + 1, MassKg);
+				bOk = ANextP > 0.05 && (NAfter >= HoldRpm || ANextP >= 0.15);
+			}
 			// on a descent with a light pedal the upshift must land clear of the band where a touch of the brake takes the box down again (bBrake below: DownRpm + 250), else it hunts 4-5-4 every
 			// half minute down a 10 % road (the laden KrAZ, Hero_Route_Descent_Brakes_Stay_Cool): the gear that holds the engine up is the one a driver keeps for the engine brake
 			if (bOk && P < 0.5 && Resist < -0.02 * MassKg * G && NAfter < DownRpm + 300.0) bOk = false;
@@ -278,10 +292,15 @@ namespace HtsVeh
 			const bool bBrake = BrakePedal > 0.1 && Rpm < DownRpm + 250.0 && SinceShift > 0.5;          // light braking / the exhaust brake on a descent: keep the engine up for the engine brake
 			// losing speed at full pedal below the torque peak (a grade that steepens faster than the load estimates follow): the gear cannot hold, down now, not at the downshift speed
 			const bool bLosing = P > 0.85 && AccelFilt < -0.3 && Rpm < S.PeakTorqueRpm && SinceShift > (LastShiftDir > 0 ? 1.5 : 1.0);
-			if (bStall || bLow || bKick || bBrake || bLosing)
+			// floored on a climb with the engine under the band it should hold (the floor after a lift for a hairpin, a grade that steepens): the kickdown of a truck's box, when the lower gear pulls a
+			// tenth harder and lands under the rated speed. Not at a crawl (under 18 km/h a steep or loose start is the launch rules', which put the next gear in low on purpose: the two hunted 1-2-1 on gravel) and
+			// not while the tyres are the limit (the traction control cuts, a wheel spins: a lower gear only spins them)
+			const bool bHoldBand = bClimb && P > 0.85 && SpeedMs > 5.0 && TcScale > 0.95 && !bSpin && Rpm < HoldRpm - 100.0 && RpmIn(Gear - 1) <= S.RatedRpm + 100.0 && PullAt(Gear - 1, RpmIn(Gear - 1)) > 1.1 * PullAt(Gear, Rpm)
+				&& SinceShift > (LastShiftDir > 0 ? 3.0 : 2.0);
+			if (bStall || bLow || bKick || bBrake || bLosing || bHoldBand)
 			{
-				const double Target = bBrake ? DownRpm + 400.0 : (P > 0.5 && Resist > 0.02 * MassKg * G) ? S.PeakTorqueRpm * 1.1 : DownRpm + 300.0;
-				const double Ceiling = std::min(UpRpm - 150.0, S.RedlineRpm * 0.92);
+				const double Target = bBrake ? DownRpm + 400.0 : bHoldBand ? HoldRpm + 200.0 : (P > 0.5 && Resist > 0.02 * MassKg * G) ? S.PeakTorqueRpm * 1.1 : DownRpm + 300.0;
+				const double Ceiling = bHoldBand ? S.RatedRpm + 100.0 : std::min(UpRpm - 150.0, S.RedlineRpm * 0.92);
 				int32_t To = Gear - 1;
 				while (To > 1 && RpmIn(To) < Target && RpmIn(To - 1) <= Ceiling) --To;
 				BeginShift(To, SpeedMs, Gap);
