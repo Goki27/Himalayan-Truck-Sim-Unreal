@@ -35,10 +35,10 @@ Strict feature freeze (fix, complete, optimize only). No blind downgrades: Lumen
 | PIE (pass 1, 3825x2180, unsampled) | done x3 | done x3 | PRELIM/contaminated, `baseline_prelim_contaminated/pie/` |
 | PIE clean 1920x1080 | not run (only highway noon was ordered for the re-check) | highway noon traced + untraced DONE 01:03-01:10 | CLEAN, `baseline_clean/pie_recheck/` (CSV 1950 / 2380 frames) |
 | PIE 3825x2180 extra pair | - | highway noon traced + untraced | extra evidence only, `baseline_clean/pie_recheck_3825x2180_extra/` |
-| Standalone (editor binary -game) | hairpin_noon DONE 02:27-02:31; hairpin_dusk RUNNING at 02:35; hairpin_night pending | all three pending | INCOMPLETE: `baseline_clean/standalone/` (each run ~4.1 min) |
-| Packaged Development 1080p/Epic | pending x3 | pending x3 | pending, starts after Standalone (~02:52), ~21 min, `baseline_clean/packaged/` |
+| Standalone (editor binary -game) | hairpin_noon DONE (3381 frames), hairpin_dusk RE-RUNNING 03:32, hairpin_night DONE (3848) | highway_noon + highway_dusk RE-RUNNING 03:32-~03:57, highway_night DONE (3677) | 3 valid; 3 were cut at capture t~77 s (standalone startup 110-170 s vs a launch+245 s stop window: `invalid_copies/standalone_short_window_0231/`), re-run with launch+455 s: `baseline_clean/standalone/` |
+| Packaged Development 1080p/Epic | DONE x3 (3181 / 2684 / 3974 frames) | DONE x3 (3088 / 3235 / 3791) | CLEAN, recorded 02:52-03:14, `baseline_clean/packaged/` |
 | Packaged 1280x800 / High preset | done x3 | done x3 | extra evidence ("default first-run experience"), `baseline_clean/packaged_1280x800_extra/`, never combined with the 1080p set |
-| Soak 10 min (Standalone, Haldwani -> Almora, 8 m/s, CsvProfile 20-620 s) | - | - | pending, starts after packaged (~03:14), ends ~03:27, `baseline_clean/soak/` |
+| Soak 10 min (Standalone, Haldwani -> Almora, 8 m/s, CsvProfile 20-620 s) | - | - | DONE 03:15-03:28: 18677 frames, capture 610.7 s, 1920x1080, `baseline_clean/soak/soak.csv` (+ smi/sys); not analysed |
 | Idle-editor control | - | - | DONE, `idle_editor_control/ctrl1/` |
 Failed/invalid (quarantined, labelled): first Standalone x6 + soak 01:13-02:11 (no map), `invalid_copies/` + `screens/baseline_clean/*_failed_nomap`; stale-args runs 02:19-02:26, `invalid_copies/stale_args_0219/`. No incomplete run counts as passed. The running script is `claude_temp/perf/stage_games.sh` (-> `run_baseline.sh` -> `game_run.sh`), background task of the render-perf session, log of its stdout in that session only; progress is visible in `screens/baseline_clean/<mode>_<run>/game.log` and the CSVs appearing in `baseline_clean/<mode>/`.
 
