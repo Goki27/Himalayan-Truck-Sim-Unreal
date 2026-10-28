@@ -617,6 +617,10 @@ namespace HtsEnv
 		L.MoonPhase = Cur.M.Phase;
 		L.MoonLux = MoonDirectLux(Cur.M) * (1.0 - 0.8 * Atten);
 		const double SinMoon = std::max(0.0, std::sin(Rad(Cur.M.ElevDeg)));
+		// the night glow: a design floor (0.04 lux = airglow plus a village's light, about a thin crescent) so that a night is not pitch black: full with the sun below -14 deg, gone at -6 deg, and only what the moon does not already give
+		L.GlowLux = (1.0 - Smooth(-14.0, -6.0, Cur.S.ElevDeg)) * Clamp(0.04 - L.MoonLux * SinMoon, 0.0, 0.04);
+		L.GlowElevDeg = 62.0;   // from above and a little aside: the ground and the road are lit, the walls less
+		L.GlowAzDeg = 225.0;
 		L.SceneLux = L.SunLux * SinSun + L.SkyLux + L.MoonLux * SinMoon;
 
 		const double MoonGlare = 0.6 * Cur.M.Illuminated * (Cur.M.ElevDeg > 0.0 ? 1.0 : 0.0);
@@ -645,7 +649,8 @@ namespace HtsEnv
 		L.Darkness01 = S.Darkness01;
 		L.SuggestedEV100 = Clamp(std::log2(std::max(L.SceneLux, 1e-9) / 2.5), -9.0, 17.0);
 		if (S.bNeedHeadlights) L.SuggestedEV100 = std::max(L.SuggestedEV100, 1.0);   // lights on: exposed for the road a dipped beam lights (25 lux on dark asphalt = 0.8 cd/m2 = EV100 1), never for the starlight: at -9 a beam is a white blob and the rest black
-		L.ExposureMinEV = Clamp(L.SuggestedEV100 - 1.5, -9.0, 17.0);
+		// the auto exposure window: +-1.5 EV by day; with the lights on it reaches 10 EV down to the dark, so the eye adapts to a night with nothing lit (trees, spill, sky glow) and settles on a lit road when there is one (a window of -1..3 crushed the whole night to black)
+		L.ExposureMinEV = Clamp(L.SuggestedEV100 - (S.bNeedHeadlights ? 10.0 : 1.5), -9.0, 17.0);
 		L.ExposureMaxEV = Clamp(L.SuggestedEV100 + 1.5, -9.0, 17.0);
 		L.SaturationScale = Clamp(1.0 - 0.35 * Atten - 0.4 * S.FogAmount01 - 0.3 * S.Darkness01, 0.3, 1.0);
 		L.WindSpeedMs = S.WindSpeedMs;

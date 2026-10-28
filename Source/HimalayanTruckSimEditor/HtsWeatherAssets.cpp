@@ -49,6 +49,10 @@ float2 res = ViewSize.xy;
 float aspect = res.x / max(res.y, 1.0);
 float t = Time.x;
 float skyMask = step(4000000.0, d);
+// debug modes (hts.wx.ppdebug, never set in a shipping build): 1 magenta tint = this material runs, 2 stars on every pixel = the sky-depth mask is off, 3 the scene depth as grey (white = 1e8 cm)
+if (Dbg.x > 0.5 && Dbg.x < 1.5) col = lerp(col, float3(1.0, 0.0, 1.0), 0.35);
+if (Dbg.x > 1.5 && Dbg.x < 2.5) skyMask = 1.0;
+if (Dbg.x > 2.5) return saturate(log10(max(d, 1.0)) / 8.0).xxx;
 
 // rain streaks
 float rainAmt = 0.0;
@@ -237,6 +241,7 @@ return base;
 		auto S = [&](const TCHAR* Name, float Default) { FCollectionScalarParameter P; P.ParameterName = FName(Name); P.DefaultValue = Default; C->ScalarParameters.Add(P); };
 		auto V = [&](const TCHAR* Name, FLinearColor Default) { FCollectionVectorParameter P; P.ParameterName = FName(Name); P.DefaultValue = Default; C->VectorParameters.Add(P); };
 		S(TEXT("Wetness"), 0.f); S(TEXT("Puddle"), 0.f); S(TEXT("SnowCover"), 0.f); S(TEXT("Ice"), 0.f);
+		S(TEXT("PpDebug"), 0.f);
 		S(TEXT("Rain01"), 0.f); S(TEXT("Snow01"), 0.f); S(TEXT("Darkness"), 0.f); S(TEXT("StarVisibility"), 0.f); S(TEXT("Lightning"), 0.f);
 		S(TEXT("FogAmount"), 0.f); S(TEXT("WindSpeed"), 0.f); S(TEXT("WindDirX"), 1.f); S(TEXT("WindDirY"), 0.f); S(TEXT("MoonPhase"), 0.f);
 		S(TEXT("CameraAltitudeM"), 1000.f); S(TEXT("AltitudeScale"), 10.f); S(TEXT("RoadTemperatureC"), 15.f); S(TEXT("SnowLineAltM"), 9000.f);
@@ -267,14 +272,14 @@ return base;
 		Code->Description = TEXT("HtsWeather");
 		Code->OutputType = CMOT_Float3;
 		Code->Code = PostProcessCode;
-		SetCustomInputs(Code, { TEXT("Color"), TEXT("Depth"), TEXT("UV"), TEXT("ViewSize"), TEXT("Time"), TEXT("Rain"), TEXT("Snow"), TEXT("Stars"), TEXT("Flash"), TEXT("WindX"), TEXT("WindY") });
+		SetCustomInputs(Code, { TEXT("Color"), TEXT("Depth"), TEXT("UV"), TEXT("ViewSize"), TEXT("Time"), TEXT("Rain"), TEXT("Snow"), TEXT("Stars"), TEXT("Flash"), TEXT("WindX"), TEXT("WindY"), TEXT("Dbg") });
 		Code->Inputs[0].Input.Connect(0, Color);
 		Code->Inputs[1].Input.Connect(0, Depth);
 		Code->Inputs[2].Input.Connect(0, UV);
 		Code->Inputs[3].Input.Connect(0, Size);
 		Code->Inputs[4].Input.Connect(0, Time);
-		const TCHAR* Names[] = { TEXT("Rain01"), TEXT("Snow01"), TEXT("StarVisibility"), TEXT("Lightning"), TEXT("WindDirX"), TEXT("WindDirY") };
-		for (int32 K = 0; K < 6; ++K) Code->Inputs[5 + K].Input.Connect(0, Param(M, nullptr, C, Names[K], -1000, 600 + 120 * K));
+		const TCHAR* Names[] = { TEXT("Rain01"), TEXT("Snow01"), TEXT("StarVisibility"), TEXT("Lightning"), TEXT("WindDirX"), TEXT("WindDirY"), TEXT("PpDebug") };
+		for (int32 K = 0; K < 7; ++K) Code->Inputs[5 + K].Input.Connect(0, Param(M, nullptr, C, Names[K], -1000, 600 + 120 * K));
 		UMaterialEditingLibrary::ConnectMaterialProperty(Code, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::RecompileMaterial(M);
 	}

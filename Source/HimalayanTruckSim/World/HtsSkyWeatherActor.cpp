@@ -78,6 +78,13 @@ AHtsSkyWeatherActor::AHtsSkyWeatherActor()
 	MoonLight->SetLightColor(FLinearColor(0.72f, 0.82f, 1.f));
 	MoonLight->SetIntensity(0.f);
 	MoonLight->SetCastShadows(false);
+	GlowLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("NightGlow"));
+	GlowLight->SetupAttachment(Root);
+	GlowLight->SetMobility(EComponentMobility::Movable);
+	GlowLight->SetAtmosphereSunLight(false);   // the engine's directional light is an atmosphere sun light by default: this one is only a fill
+	GlowLight->SetLightColor(FLinearColor(0.62f, 0.74f, 1.f));
+	GlowLight->SetIntensity(0.f);
+	GlowLight->SetCastShadows(false);
 
 	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
 	SkyLight->SetupAttachment(Root);
@@ -348,6 +355,10 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 	const float MoonIntensity = static_cast<float>(L.MoonLux * MoonTopFromGround * MoonIntensityScale);
 	if (bForce || Moved(MoonIntensity, MoonLight->Intensity, FMath::Max(0.0005, 0.002 * MoonIntensity))) MoonLight->SetIntensity(MoonIntensity);
 	if (bForce) MoonLight->SetCastShadows(bMoonCastsShadows);
+	if (bForce || Moved(L.GlowElevDeg, Applied.GlowElevDeg, 0.02) || Moved(L.GlowAzDeg, Applied.GlowAzDeg, 0.02))
+		GlowLight->SetWorldRotation(FRotationMatrix::MakeFromX(-DirectionTo(L.GlowAzDeg, L.GlowElevDeg, NorthYawOffsetDeg)).Rotator());
+	const float GlowIntensity = static_cast<float>(L.GlowLux * NightGlowScale);
+	if (bForce || Moved(GlowIntensity, GlowLight->Intensity, FMath::Max(0.0002, 0.002 * GlowIntensity))) GlowLight->SetIntensity(GlowIntensity);
 	if (bForce || Moved(L.SunKelvin, Applied.SunKelvin, 25.0))
 	{
 		SunLight->SetUseTemperature(false);   // the sky atmosphere colours the light; the kelvin value is in the Look for tools
@@ -403,8 +414,10 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 		S.AutoExposureMethod = AEM_Histogram;
 		S.bOverride_AutoExposureMinBrightness = true;
 		S.bOverride_AutoExposureMaxBrightness = true;
-		S.AutoExposureMinBrightness = static_cast<float>(L.SuggestedEV100 - ExposureWindowEV);
-		S.AutoExposureMaxBrightness = static_cast<float>(L.SuggestedEV100 + ExposureWindowEV);
+		// the core's window (+-1.5 EV by day, 10 EV down at night with the lights on) scaled by ExposureWindowEV / 1.5
+		const double Widen = ExposureWindowEV / 1.5;
+		S.AutoExposureMinBrightness = static_cast<float>(FMath::Clamp(L.SuggestedEV100 - (L.SuggestedEV100 - L.ExposureMinEV) * Widen, -10.0, 20.0));
+		S.AutoExposureMaxBrightness = static_cast<float>(FMath::Clamp(L.SuggestedEV100 + (L.ExposureMaxEV - L.SuggestedEV100) * Widen, -10.0, 20.0));
 		S.bOverride_AutoExposureBias = true;
 		S.AutoExposureBias = ExposureCompensationEV;
 		S.bOverride_ColorSaturation = true;
@@ -434,6 +447,9 @@ void AHtsSkyWeatherActor::WriteCollection(const HtsEnv::World& W, const HtsEnv::
 	S(TEXT("Snow01"), L.Snow01);
 	S(TEXT("Darkness"), L.Darkness01);
 	S(TEXT("StarVisibility"), L.StarVisibility01);
+#if !UE_BUILD_SHIPPING
+	S(TEXT("PpDebug"), FMath::Clamp(FMath::RoundToDouble(FMath::IsFinite(DebugPpMode) ? DebugPpMode : 0.0), 0.0, 3.0));
+#endif
 	S(TEXT("Lightning"), L.Lightning01);
 	S(TEXT("FogAmount"), L.FogAmount01);
 	S(TEXT("WindSpeed"), L.WindSpeedMs);
@@ -491,6 +507,11 @@ namespace
 #if !UE_BUILD_SHIPPING
 namespace
 {
+	FAutoConsoleCommandWithWorldAndArgs GWxPpDebug(TEXT("hts.wx.ppdebug"), TEXT("hts.wx.ppdebug <0-3>: 0 off, 1 magenta tint where the weather post material runs, 2 stars on every pixel (sky-depth mask off), 3 scene depth as grey"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			if (!World) return;
+			for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It) { It->DebugPpMode = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f; It->RefreshLook(); }
+		}));
 	FAutoConsoleCommandWithWorldAndArgs GWxCloudRaw(TEXT("hts.wx.cloudraw"), TEXT("hts.wx.cloudraw <coverage|-1> [density]: set the cloud material's Cloud_GlobalCoverage / Cloud_GlobalDensity directly (-1 = the weather decides again)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 			if (!World) return;

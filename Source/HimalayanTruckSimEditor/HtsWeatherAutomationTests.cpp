@@ -114,6 +114,7 @@ bool FHtsWeatherSkyDrivesComponents::RunTest(const FString& Parameters)
 		TestTrue(*(Tag + FString::Printf(TEXT(": sun intensity %.0f lux, expected %.0f"), Sky->SunLight->Intensity, L.SunTopLux * Fade)), Near(Sky->SunLight->Intensity, L.SunTopLux * Fade, FMath::Max(2.0, 0.01 * L.SunTopLux)));
 		TestTrue(*(Tag + TEXT(": atmosphere light indices")), Sky->SunLight->GetAtmosphereSunLightIndex() == 0 && Sky->MoonLight->GetAtmosphereSunLightIndex() == 1);
 		TestTrue(*(Tag + TEXT(": real-time sky light")), Sky->SkyLight->bRealTimeCapture);
+		TestTrue(*(Tag + FString::Printf(TEXT(": night glow light %.4f lux, expected %.4f"), Sky->GlowLight->Intensity, L.GlowLux)), Near(Sky->GlowLight->Intensity, L.GlowLux * Sky->NightGlowScale, 1e-4) && !Sky->GlowLight->IsUsedAsAtmosphereSunLight() && Sky->GlowLight->GetForwardVector().Z < 0.f);   // an ordinary light from above (not an atmosphere light)
 
 		// the post-process material (rain, snow, stars, flash) is loaded and switched on exactly when the look has something to draw; the one-line report (weather_log, hts.wx.report) says so
 		{
@@ -144,7 +145,12 @@ bool FHtsWeatherSkyDrivesComponents::RunTest(const FString& Parameters)
 		TestTrue(*(Tag + FString::Printf(TEXT(": fog density %.4f, expected %.4f"), Sky->HeightFog->FogDensity, ExpectedFog)), Near(Sky->HeightFog->FogDensity, ExpectedFog, 0.002 + 0.01 * ExpectedFog));
 
 		// exposure: the window follows the light of the moment
-		TestTrue(*(Tag + TEXT(": exposure window")), Near(Sky->PostProcess->Settings.AutoExposureMinBrightness, L.SuggestedEV100 - Sky->ExposureWindowEV, 0.01) && Sky->PostProcess->Settings.AutoExposureMaxBrightness > Sky->PostProcess->Settings.AutoExposureMinBrightness);
+		{
+			const double Widen = Sky->ExposureWindowEV / 1.5;   // the core window (1.5 EV by day, 10 EV down at night with the lights on) scaled by the actor property
+			const double ExpectedMin = FMath::Clamp(L.SuggestedEV100 - (L.SuggestedEV100 - L.ExposureMinEV) * Widen, -10.0, 20.0);
+			TestTrue(*(Tag + FString::Printf(TEXT(": exposure window min %.2f, expected %.2f"), Sky->PostProcess->Settings.AutoExposureMinBrightness, ExpectedMin)), Near(Sky->PostProcess->Settings.AutoExposureMinBrightness, ExpectedMin, 0.01) && Sky->PostProcess->Settings.AutoExposureMaxBrightness > Sky->PostProcess->Settings.AutoExposureMinBrightness);
+			if (L.bHeadlights && L.SuggestedEV100 < 1.01) TestTrue(*(Tag + TEXT(": a dark night with the lights on: the window reaches the dark")), Sky->PostProcess->Settings.AutoExposureMinBrightness <= -8.0f);
+		}
 
 		// the collection the road materials read
 		if (UMaterialParameterCollection* Mpc = Sky->Collection.Get())
@@ -488,6 +494,29 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+// The post-process debug switch (hts.wx.ppdebug 0-3) reaches the material through the collection and cannot be set out of range
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherPpDebug, "Hts.Weather.PostDebugSwitchReachesTheCollection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsWeatherPpDebug::RunTest(const FString& Parameters)
+{
+	EnsureAssets();
+	HTS_IGNORE_FOREIGN_DATA_ERRORS();
+	FGameWorld G;
+	AHtsSkyWeatherActor* Sky = G.Sky();
+	if (!TestNotNull(TEXT("sky actor"), Sky) || !TestNotNull(TEXT("collection"), Sky->Collection.Get())) return false;
+	auto Read = [&]() { float V = -99.f; G.Tick(2); UMaterialParameterCollectionInstance* I = G.World->GetParameterCollectionInstance(Sky->Collection.Get()); if (!I || !I->GetScalarParameterValue(FName("PpDebug"), V)) V = -77.f; return V; };
+	TestTrue(*FString::Printf(TEXT("default mode 0, got %.1f"), Read()), Near(Read(), 0.0, 1e-6));
+	const TCHAR* Cases[][2] = { { TEXT("hts.wx.ppdebug 1"), TEXT("1") }, { TEXT("hts.wx.ppdebug 2"), TEXT("2") }, { TEXT("hts.wx.ppdebug 3"), TEXT("3") }, { TEXT("hts.wx.ppdebug 9"), TEXT("3") }, { TEXT("hts.wx.ppdebug -4"), TEXT("0") },
+		{ TEXT("hts.wx.ppdebug nan"), TEXT("0") }, { TEXT("hts.wx.ppdebug 2.4"), TEXT("2") }, { TEXT("hts.wx.ppdebug"), TEXT("0") }, { TEXT("hts.wx.ppdebug 1e30"), TEXT("3") } };
+	for (const TCHAR* const* C : Cases)
+	{
+		GEngine->Exec(G.World, C[0]);
+		const float V = Read();
+		TestTrue(*FString::Printf(TEXT("%s gives mode %s, got %.1f"), C[0], C[1], V), Near(V, FCString::Atof(C[1]), 1e-6));
+	}
+	GEngine->Exec(G.World, TEXT("hts.wx.ppdebug 0"));
+	return true;
+}
 
 // The project must CONTAIN the weather assets: without them the sky plays with no rain, no stars, no wet roads and only a log warning (the night pictures of 27 Oct had no rain streaks for this reason). This test does not build
 // them (EnsureAssets): it is red in a project where hts.wx.buildassets was never run and committed.

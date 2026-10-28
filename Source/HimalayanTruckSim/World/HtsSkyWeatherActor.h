@@ -78,6 +78,9 @@ public:
 	TObjectPtr<UDirectionalLightComponent> SunLight;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UDirectionalLightComponent> MoonLight;
+	/** The night glow (Look::GlowLux, a design floor of 0.04 lux from above): an ordinary directional light, not an atmosphere light, so a moonless night still shows the road in the lamps' reach and the tree line. */
+	UPROPERTY(VisibleAnywhere, Category = "Weather|Components")
+	TObjectPtr<UDirectionalLightComponent> GlowLight;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USkyLightComponent> SkyLight;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -150,6 +153,9 @@ public:
 	float SunIntensityScale = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
 	float MoonIntensityScale = 1.f;
+	/** The night glow light (Look::GlowLux, a design floor of 0.04 lux): 1 as designed, 0 off. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
+	float NightGlowScale = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
 	float SkyLightScale = 1.f;
 	/** Exposure compensation in EV added to the automatic exposure. */
@@ -178,6 +184,8 @@ public:
 #if !UE_BUILD_SHIPPING
 	/** Tuning hooks (hts.wx.cloudraw): below 0 = off; else the material parameters of the cloud are set to these values whatever the weather says. */
 	float DebugCloudCoverage = -1.f, DebugCloudDensity = -1.f;
+	/** hts.wx.ppdebug: 0 off, 1 tints the picture magenta where the weather post material runs, 2 stars on every pixel (the sky-depth mask off), 3 the scene depth as grey (white = 1e8 cm). Written to the collection. */
+	float DebugPpMode = 0.f;
 #endif
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look")
 	bool bVolumetricFog = true;

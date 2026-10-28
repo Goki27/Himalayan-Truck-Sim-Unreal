@@ -677,8 +677,8 @@ HTS_TEST(EnvState_NightExposureServesTheHeadlamps)
 		World W = Fresh(11, 9, std::fmod(Hour, 24.0), Forced(Regime::Clear));
 		const Look L = W.MakeLook(At(1000.0));
 		HTS_CHECK(std::isfinite(L.SuggestedEV100) && L.ExposureMinEV < L.SuggestedEV100 && L.SuggestedEV100 < L.ExposureMaxEV);
-		if (L.bHeadlights) HTS_CHECK(L.SuggestedEV100 >= 0.99);   // lights on: never more sensitive than the lit road
-		else HTS_CHECK(L.SuggestedEV100 > 3.0);                    // lights off: it is bright enough that the plain formula applies
+		if (L.bHeadlights) { HTS_CHECK(L.SuggestedEV100 >= 0.99); HTS_CHECK(L.SuggestedEV100 - L.ExposureMinEV >= 9.0 && L.ExposureMaxEV - L.SuggestedEV100 >= 1.4); }   // lights on: the centre is the lit road, the window reaches down to the dark so that the eye can adapt to it
+		else { HTS_CHECK(L.SuggestedEV100 > 3.0); HTS_CHECK_NEAR(L.SuggestedEV100 - L.ExposureMinEV, 1.5, 1e-9); }   // lights off: bright enough that the plain formula and the narrow window apply
 		(void)Last;
 	}
 	// the day is untouched: noon follows the light exactly
@@ -689,4 +689,33 @@ HTS_TEST(EnvState_NightExposureServesTheHeadlamps)
 	World Storm = Fresh(7, 20, 15.0, Forced(Regime::Storm, 1.0));
 	const Look S = Storm.MakeLook(At(1000.0));
 	HTS_CHECK(!S.bHeadlights || S.SuggestedEV100 >= 0.99);
+}
+
+// A night is not pitch black for the driver's eye and the game's picture: a design floor of about 0.04 lux (a thin crescent's worth: airglow, a village's glow) lights the road within the lamps' reach and the tree line.
+// It fades out through civil twilight, is zero by day, and is not added on top of a real moon
+HTS_TEST(EnvState_NightGlowFillsTheDarkAndFadesWithTheMoonAndTheSun)
+{
+	World Noon = Fresh(6, 21, 12.2, Forced(Regime::Clear));
+	HTS_CHECK_NEAR(Noon.MakeLook(At(1000.0)).GlowLux, 0.0, 1e-12);
+	World Night = Fresh(11, 9, 23.0, Forced(Regime::Clear));
+	const Look N = Night.MakeLook(At(1000.0));
+	HTS_CHECK(N.GlowLux > 0.03 - 1e-9 && N.GlowLux <= 0.04 + 1e-12);
+	HTS_CHECK(N.GlowElevDeg > 30.0 && N.GlowElevDeg < 85.0);   // from above: the ground and the road are lit, the walls less
+	double Last = 1.0;
+	for (double Hour = 16.0; Hour <= 21.0; Hour += 0.1)   // the dusk: the glow only grows as the sun goes down
+	{
+		World W = Fresh(11, 9, Hour, Forced(Regime::Clear));
+		const Look L = W.MakeLook(At(1000.0));
+		HTS_CHECK(L.GlowLux >= 0.0 && L.GlowLux <= 0.04 + 1e-12 && std::isfinite(L.GlowLux));
+		if (Hour > 16.0) HTS_CHECK(L.GlowLux >= Last - 1e-12 || L.SunElevDeg > 0.0);
+		Last = L.GlowLux;
+	}
+	// the moon counts: glow + moon never exceeds the 0.04 floor's worth of fill by more than the moon itself
+	for (int Day = 1; Day <= 28; ++Day)
+	{
+		World W = Fresh(11, Day, 23.0, Forced(Regime::Clear));
+		const Look L = W.MakeLook(At(1000.0));
+		const double MoonOnGround = L.MoonLux * std::max(0.0, std::sin(L.MoonElevDeg * 3.14159265358979 / 180.0));   // a moon under the horizon lights nothing
+		HTS_CHECK(L.GlowLux + MoonOnGround <= std::max(0.04, MoonOnGround) + 1e-9);
+	}
 }

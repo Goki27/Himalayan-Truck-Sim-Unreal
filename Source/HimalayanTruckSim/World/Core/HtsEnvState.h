@@ -91,6 +91,7 @@ namespace HtsEnv
 		double SunElevDeg = 0.0, SunAzDeg = 0.0, SunLux = 0.0, SunKelvin = 5800.0;     // lux is on a surface facing the sun, after the air and the clouds
 		double SunTopLux = 127500.0;        // the same before the air: what the atmosphere sun light of the engine is set to (the sky atmosphere does the air); after the clouds
 		double MoonElevDeg = 0.0, MoonAzDeg = 0.0, MoonLux = 0.0, MoonIlluminated = 0.0, MoonPhase = 0.0;
+		double GlowLux = 0.0, GlowElevDeg = 62.0, GlowAzDeg = 225.0;   // a design floor of night light (airglow, a village's glow, about a thin crescent: 0.04 lux at most), from above, fading out through civil twilight and not added on top of a real moon
 		double SkyLux = 0.0;                // light of the sky dome on the ground, after the clouds (overcast light included)
 		double SceneLux = 0.0;              // all light on a flat horizontal surface: for the exposure
 		double StarVisibility01 = 0.0;
