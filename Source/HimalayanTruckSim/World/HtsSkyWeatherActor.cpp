@@ -514,3 +514,13 @@ namespace
 		}));
 }
 #endif
+
+FString AHtsSkyWeatherActor::DebugLine() const
+{
+	const FPostProcessSettings& S = PostProcess->Settings;
+	const bool bMaterial = S.WeightedBlendables.Array.Num() > 0 && S.WeightedBlendables.Array[0].Object != nullptr;
+	const float Weight = bMaterial ? S.WeightedBlendables.Array[0].Weight : -1.f;
+	return FString::Printf(TEXT("sky: post material %s weight %.0f, collection %s | stars %.2f rain %.2f snow %.2f flash %.2f | EV %.1f window %.1f..%.1f | cloud %.2f | sun light %.0f lux, moon light %.4f lux (moon %.1f deg) | applies %u"),
+		bMaterial ? TEXT("loaded") : TEXT("MISSING"), Weight, Collection.Get() ? TEXT("loaded") : TEXT("MISSING"), Applied.StarVisibility01, Applied.Rain01, Applied.Snow01, Applied.Lightning01,
+		Applied.SuggestedEV100, S.AutoExposureMinBrightness, S.AutoExposureMaxBrightness, Applied.CloudCover, SunLight ? SunLight->Intensity : -1.f, MoonLight ? MoonLight->Intensity : -1.f, Applied.MoonElevDeg, ApplyCount);
+}

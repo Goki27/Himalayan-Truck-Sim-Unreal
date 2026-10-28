@@ -115,6 +115,15 @@ bool FHtsWeatherSkyDrivesComponents::RunTest(const FString& Parameters)
 		TestTrue(*(Tag + TEXT(": atmosphere light indices")), Sky->SunLight->GetAtmosphereSunLightIndex() == 0 && Sky->MoonLight->GetAtmosphereSunLightIndex() == 1);
 		TestTrue(*(Tag + TEXT(": real-time sky light")), Sky->SkyLight->bRealTimeCapture);
 
+		// the post-process material (rain, snow, stars, flash) is loaded and switched on exactly when the look has something to draw; the one-line report (weather_log, hts.wx.report) says so
+		{
+			const FString Line = Sky->DebugLine();
+			const bool bDraws = L.Rain01 > 0.003 || L.Snow01 > 0.003 || L.StarVisibility01 > 0.003 || L.Lightning01 > 0.003;
+			TestTrue(*(Tag + TEXT(": the report says the post material is loaded: ") + Line), Line.Contains(TEXT("post material loaded")));
+			TestTrue(*(Tag + TEXT(": the report's post weight follows what there is to draw: ") + Line), Line.Contains(bDraws ? TEXT("weight 1") : TEXT("weight 0")));
+			TestTrue(*(Tag + TEXT(": the report sees the collection")), Line.Contains(TEXT("collection loaded")));
+		}
+
 		// clouds: the layer sits at the real cloud base / 10 (the vertical squeeze of the map)
 		TestTrue(*(Tag + TEXT(": cloud layer bottom")), Near(Sky->Clouds->LayerBottomAltitude, L.CloudBaseM / 10.0 / 1000.0, 0.002));
 

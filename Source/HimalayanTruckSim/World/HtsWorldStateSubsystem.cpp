@@ -148,13 +148,15 @@ void UHtsWorldStateSubsystem::LogWeatherCost(float DeltaTime)
 	++LogFrames;
 	if (LogClock < 10.0) return;
 	double SkyCost = 0.0;
+	FString SkyLine;
 	bool bSky = false;
-	for (TActorIterator<AHtsSkyWeatherActor> It(GetWorld()); It; ++It) { SkyCost = It->CostSeconds; bSky = true; break; }
+	for (TActorIterator<AHtsSkyWeatherActor> It(GetWorld()); It; ++It) { SkyCost = It->CostSeconds; bSky = true; SkyLine = It->DebugLine(); break; }
 	const double SkyDelta = FMath::Max(0.0, SkyCost - LastSkyCost);
 	LastSkyCost = SkyCost;
 	const FVector Where = PlayerLocation();
 	UE_LOG(LogHtsWeather, Log, TEXT("weather_log: %.1f s, %d frames, frame mean %.2f ms (%.1f fps), worst %.1f ms, sky %s, sky actor CPU %.4f ms per frame, state step %.4f ms per frame | %s"),
 		LogClock, LogFrames, 1000.0 * LogSum / LogFrames, LogFrames / FMath::Max(1e-6, LogSum), 1000.0 * LogMax, bSky ? TEXT("on") : TEXT("off"), 1000.0 * SkyDelta / LogFrames, 1000.0 * LogStateSeconds / LogFrames, *GetSummary(Where));
+	if (!SkyLine.IsEmpty()) UE_LOG(LogHtsWeather, Log, TEXT("weather_log: %s"), *SkyLine);
 	++WeatherLogCount;
 	LogClock = LogSum = LogMax = LogStateSeconds = 0.0;
 	LogFrames = 0;
@@ -473,6 +475,7 @@ namespace
 				FVector At = FVector::ZeroVector;
 				if (World && World->GetFirstPlayerController() && World->GetFirstPlayerController()->GetPawn()) At = World->GetFirstPlayerController()->GetPawn()->GetActorLocation();
 				Say(S.GetSummary(At));
+				for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It) { Say(It->DebugLine()); break; }
 			});
 		}));
 }

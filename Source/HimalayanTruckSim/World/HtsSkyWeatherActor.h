@@ -206,6 +206,8 @@ public:
 #endif
 	/** Apply the look again at the next tick (after a tuning property was changed from code or the console). */
 	void RefreshLook() { bDirty = true; }
+	/** One line of what the sky is doing: the post-process material loaded and switched on or off, the collection, what the look has to draw (stars, rain, snow, flash), the exposure window, the lights. For weather_log and hts.wx.report: a night film without stars says here why. */
+	FString DebugLine() const;
 
 #if WITH_EDITOR
 	/** Editor panel: apply the properties to the preview now. */
