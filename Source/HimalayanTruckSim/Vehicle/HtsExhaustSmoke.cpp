@@ -108,7 +108,9 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 	if (Pipe.bDrawPipe)
 	{
 		// a plain steel stack from the frame up to the outlet: the smoke must start at something (QA 2026-10-28: "it looked like it was coming from the air")
-		UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		// our own stack (Tools/blender/make_exhaust_stack.py: 12.5 cm x 270 cm, pivot in the middle, Z up: the cylinder's pivot and axis) once it is imported; until then the engine's cylinder
+		UStaticMesh* Own = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/HimalayanTruckSim/Vehicles/Parts/SM_HTS_ExhaustStack.SM_HTS_ExhaustStack"));
+		UStaticMesh* Cyl = Own ? Own : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 		if (Cyl)
 		{
@@ -119,7 +121,7 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 			StackMesh->SetCastShadow(true);
 			StackMesh->SetupAttachment(AttachTo);
 			StackMesh->SetRelativeLocation(OriginInAttachCm + FVector(P[0], bMirror ? -P[1] : P[1], BaseZ + 0.5 * Len) * 100.0);
-			StackMesh->SetRelativeScale3D(FVector(Dia, Dia, Len));                     // the engine's cylinder is 1 m across and 1 m long
+			StackMesh->SetRelativeScale3D(Own ? FVector(Dia / 0.125, Dia / 0.125, Len / 2.7) : FVector(Dia, Dia, Len));     // the engine's cylinder is 1 m across and 1 m long; ours 0.125 m x 2.7 m (the Tahr's stack: scale 1)
 			if (Base) { UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, StackMesh); M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.05f, 0.055f)); StackMesh->SetMaterial(0, M); }
 			StackMesh->RegisterComponent();
 		}
