@@ -503,6 +503,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherRebuildKeepsHook, "Hts.Weather.Rebui
 bool FHtsWeatherRebuildKeepsHook::RunTest(const FString& Parameters)
 {
 	EnsureAssets();
+	UHtsWeatherAssets::BuildWeatherAssets(true, false);   // start from a freshly built function: the saved one may predate the fixed ids
 	UMaterial* M = Cast<UMaterial>(NewObject<UMaterialFactoryNew>()->FactoryCreateNew(UMaterial::StaticClass(), GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterial::StaticClass(), TEXT("RebuildHookTest")), RF_Transient, nullptr, GWarn));
 	if (!TestNotNull(TEXT("material"), M)) return false;
 	UMaterialExpression* Base = UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionConstant4Vector::StaticClass(), -600, 0);
@@ -513,6 +514,14 @@ bool FHtsWeatherRebuildKeepsHook::RunTest(const FString& Parameters)
 	TestTrue(*(TEXT("hooked: ") + R), R.Contains(TEXT("hooked")));
 	UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(UMaterialEditingLibrary::GetMaterialPropertyInputNode(M, MP_BaseColor));
 	if (!TestNotNull(TEXT("the call node"), Call)) return false;
+	// a hook whose connections were cut (the function was rebuilt under it, or a load dropped them) is BROKEN, never "already hooked": the script that hooks the road must fail loudly then
+	TestTrue(TEXT("a healthy hook reports as connected"), UHtsWeatherAssets::IsWeatherSurfaceConnected(M));
+	UMaterialExpression* CutBase = Call->FunctionInputs[0].Input.Expression;
+	Call->FunctionInputs[0].Input.Expression = nullptr;
+	const FString Broken = UHtsWeatherAssets::HookWeatherSurface(M, false, false);
+	TestTrue(*(TEXT("a cut colour input is reported BROKEN: ") + Broken), Broken.Contains(TEXT("BROKEN")) && !Broken.Contains(TEXT("already")) && !UHtsWeatherAssets::IsWeatherSurfaceConnected(M));
+	Call->FunctionInputs[0].Input.Expression = CutBase;
+	TestTrue(TEXT("connected again after the repair"), UHtsWeatherAssets::IsWeatherSurfaceConnected(M));
 
 	UMaterialFunction* F = LoadObject<UMaterialFunction>(nullptr, TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface"));
 	if (!TestNotNull(TEXT("the function"), F)) return false;

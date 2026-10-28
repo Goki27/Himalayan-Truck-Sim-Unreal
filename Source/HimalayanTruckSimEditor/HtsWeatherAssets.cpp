@@ -490,7 +490,11 @@ FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVe
 {
 	if (!M) return TEXT("not hooked: no material");
 	const FString Name = M->GetName();
-	if (IsWeatherSurfaceHooked(M)) return Name + TEXT(": already hooked, left alone");
+	if (IsWeatherSurfaceHooked(M))
+	{
+		if (!IsWeatherSurfaceConnected(M)) return Name + TEXT(": BROKEN hook: the function call's colour or roughness input is not connected (the function was rebuilt under it with other ids?): restore the unhooked material (git checkout of its uasset from before the hook) and hook it again");
+		return Name + TEXT(": already hooked, left alone");
+	}
 	UMaterialFunction* F = LoadObject<UMaterialFunction>(nullptr, TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface"));
 	if (!F) return Name + TEXT(": not hooked: MF_HTS_WeatherSurface does not exist yet (run hts.wx.buildassets)");
 
@@ -562,4 +566,14 @@ FString UHtsWeatherAssets::HookRoadAndGround(bool bSave)
 	for (const TCHAR* P : Paths) Report += HookWeatherSurfaceByPath(P, bSave) + TEXT("\n");
 	UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), *Report);
 	return Report;
+}
+
+bool UHtsWeatherAssets::IsWeatherSurfaceConnected(const UMaterial* M)
+{
+	if (!M) return false;
+	for (const TObjectPtr<UMaterialExpression>& E : M->GetExpressions())
+		if (const UMaterialExpressionMaterialFunctionCall* C = Cast<UMaterialExpressionMaterialFunctionCall>(E.Get()))
+			if (C->MaterialFunction && C->MaterialFunction->GetName() == TEXT("MF_HTS_WeatherSurface"))
+				return C->FunctionInputs.Num() >= 2 && C->FunctionInputs[0].Input.Expression && C->FunctionInputs[1].Input.Expression;
+	return false;
 }

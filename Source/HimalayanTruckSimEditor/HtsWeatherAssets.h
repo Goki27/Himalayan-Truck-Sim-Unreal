@@ -28,6 +28,8 @@ public:
 	static FString HookWeatherSurface(UMaterial* Material, bool bSave = false, bool bVerify = false);
 	/** True when the material already calls MF_HTS_WeatherSurface. */
 	static bool IsWeatherSurfaceHooked(const UMaterial* Material);
+	/** True when the material calls the function AND the call's colour and roughness inputs are connected to something. A hooked material that is not connected is broken (the function was rebuilt under it with other ids, or a load dropped the links): it shows the function's grey 0.2 and loses its paint. */
+	static bool IsWeatherSurfaceConnected(const UMaterial* Material);
 
 	/** The same by asset path ("/Game/HimalayanTruckSim/Roads/Materials/M_HTS_Road"), callable from the editor tools: loads the material, hooks it, verifies the shader compile, saves it when bSave. */
 	UFUNCTION(BlueprintCallable, Category = "Hts|Weather|Editor")
