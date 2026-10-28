@@ -78,6 +78,10 @@ def convert(folder, out_dir):
     wy = float(np.mean(vert_world(wheel)[:, 1]))
     box = lambda fc: (fc[:, 1] > wy - cfg['front']) & (fc[:, 1] < wy + cfg['back']) & (fc[:, 2] > cfg['zmin']) & (np.abs(fc[:, 0]) < cfg['halfwidth'])
     stats = {}
+    uv_choice = {}
+    for o in bpy.data.objects:                                          # the engine samples UV set 0: merge the Unity export's sets once, as the Content meshes were (Docs/VEHICLE_CATALOGUE.md)
+        if o.type == 'MESH': uv_choice[o.name] = rhd_cab.merge_uv_sets(o)
+    print('UVSETS', folder, uv_choice.get('Body'), flush=True)
     for name in ('Body', 'Body__Lv1', 'Body__Lv2'):
         o = bpy.data.objects[name]; mats = [s.material.name if s.material else '' for s in o.material_slots]
         asym = asym_faces(o, box) if name == 'Body' else set()          # the coarse LODs: no wipers (a decimated mesh has no clean mirror partners; far away)

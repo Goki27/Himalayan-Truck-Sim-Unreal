@@ -207,5 +207,29 @@ n = rhd_cab.mirror_faces(o, lambda c, m: True); p = o.data.polygons[0]
 check('an 8-sided face: mirrored, still 8 corners, now at x < 0', n == 1 and len(p.vertices) == 8 and wverts(o)[:, 0].max() < -0.19)
 bpy.data.objects.remove(o)
 
+# the three Unity UV sets: per material the set with real (non-degenerate) UVs becomes set 0
+me = bpy.data.meshes.new('uv3'); bm = bmesh.new()
+for k in range(3):
+    r = bmesh.ops.create_cube(bm, size=1.0)
+    for v in r['verts']: v.co.x += 3 * k
+    for f in bm.faces:
+        if f.verts[0] in r['verts']: f.material_index = k
+for n in ('UV_0', 'UVMap', 'UVChannel_1'): bm.loops.layers.uv.new(n)
+lays = list(bm.loops.layers.uv.values())
+for f in bm.faces:
+    k = f.material_index; real_set = k                                  # material k is real in layer k (the last layer is the engine's set 0)
+    for i, lay in enumerate(lays):
+        for j, l in enumerate(f.loops): l[lay].uv = ((0.1 * (0, 1, 1, 0)[j] + 0.2 * k + 0.05, 0.1 * (0, 0, 1, 1)[j] + 0.3) if i == real_set else (0.0, 0.0))
+bm.to_mesh(me); bm.free()
+for i in range(3): me.materials.append(bpy.data.materials.new('u%d' % i))
+o = bpy.data.objects.new('uv3', me); bpy.context.scene.collection.objects.link(o)
+want = {k: np.array([tuple(d.uv) for p in me.polygons if p.material_index == k for d in [me.uv_layers[k].data[li] for li in p.loop_indices]]) for k in range(3)}
+chosen = rhd_cab.merge_uv_sets(o)
+check('merge UV sets: the layer chosen per material is the one with real UV (the last one when it is)', chosen == {0: 0, 1: 1, 2: 2}, str(chosen))
+got = {k: np.array([tuple(me.uv_layers[2].data[li].uv) for p in me.polygons if p.material_index == k for li in p.loop_indices]) for k in range(3)}
+check('merge UV sets: the last layer (engine set 0) now holds the real UV of every material', all(np.allclose(got[k], want[k]) for k in range(3)))
+check('merge UV sets: a mesh with one UV set is left alone', rhd_cab.merge_uv_sets(bpy.data.objects['empty']) == {})
+bpy.data.objects.remove(o)
+
 print('TEST', 'FAILED %d: %s' % (len(FAILS), FAILS) if FAILS else 'all passed', flush=True)
 sys.exit(1 if FAILS else 0)

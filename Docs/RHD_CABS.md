@@ -13,6 +13,9 @@ India drives on the left of the road and the driver sits on the RIGHT of the cab
 
 Counts (faces mirrored, LOD0 / 1 / 2): Yak flatbed 7566 / 2073 / 481 (the four Yak variants 7488 to 7566), Markhor 12872 / 4422 / 1490, Monal 29409 / 6713 / 2075.
 
+## UV sets (found when the first import showed flat orange props and a black cluster)
+The Unity exports carry three UV sets per mesh and the real texture UV differs per material; the engine reads the LAST Blender layer as its set 0. The Content meshes had been merged once (`Docs/VEHICLE_CATALOGUE.md`); a re-import brings the raw order back. `rhd_cab.merge_uv_sets` repeats the merge per material in Blender (the layer with the most faces that have a UV area wins, the last layer within 2 %), before the mirror; it reproduces the choices of the first merge slot for slot (`scratch/uv_fix_all.log`). The import does not touch the materials (checked: their files keep their old time stamps), so `cab_materials.sh` is NOT needed after it.
+
 ## Tests
 - `blender -b --factory-startup --python Tools/blender/test_rhd_cab.py`: 39 checks on small meshes (mirror, winding, normals, UV island flip, shared corners, a moved needle, twice = start, nothing selected, empty mesh, no UV layer, an 8-sided face).
 - `Tests/VehicleCore/run_tests.bat --filter CabGauges` (the existing `CabGauges_Driver_Side_Setting_Matches_The_Cabs_In_The_Build`: camera_eye and every dash gauge on the side of `cab_side.json`): 3 / 3.
@@ -23,9 +26,8 @@ Counts (faces mirrored, LOD0 / 1 / 2): Yak flatbed 7566 / 2073 / 481 (the four Y
 blender -b --factory-startup --python Tools/blender/make_rhd_cabs.py -- [--only Kraz250,CT680]   # -> assets/trucks_rhd/<folder>/<folder>.fbx + _report.json + textures
 bash scratch/run_import_trucks_rhd.sh private     # a test import into HtsDevAssets (done: 7 / 7, 146 s)
 bash scratch/run_import_trucks_rhd.sh main        # the same into the main project, editor closed
-bash scratch/cab_materials.sh apply               # the import replaces the materials: glass / dial settings again (editor lock vehicles 900)
 ```
-The import replaces the meshes `Body`, `Body__Lv1/2`, `Gauge_*`, `Steering_Wheel`, the Loc empties are not imported. The textures of `assets/trucks_rhd/*/textures` are the Unity ones with the cleaned cab textures (`claude_temp/out/truck_cab`) on top, so the clean-up is not undone by the import. Check in the editor: the Body bounds equal the catalogue `size_m` (9.57 x 3.02 x 3.26 for the Yak), `Steering_Wheel` centre at Y > 0.
+The import replaces the meshes (and re-imports the textures, identical) and leaves the materials alone: `Body`, `Body__Lv1/2`, `Gauge_*`, `Steering_Wheel`, the Loc empties are not imported. The textures of `assets/trucks_rhd/*/textures` are the Unity ones with the cleaned cab textures (`claude_temp/out/truck_cab`) on top, so the clean-up is not undone by the import. Check in the editor: the Body bounds equal the catalogue `size_m` (9.57 x 3.02 x 3.26 for the Yak), `Steering_Wheel` centre at Y > 0.
 
 ## Traffic vehicles: audit (renders `claude_temp/rhd/out/cut3`, top / front cut-aways)
 | Steering wheel found | Models |
