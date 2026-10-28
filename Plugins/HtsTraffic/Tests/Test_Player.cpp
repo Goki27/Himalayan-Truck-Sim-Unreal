@@ -1010,3 +1010,41 @@ HTS_TEST(Player_ATruckInAJunctionMouthIsOneTruckLong)
 	}
 	HTS_CHECK(Cases > 0);
 }
+
+HTS_TEST(Player_TheHalvesSurviveEveryBrokenInput)
+{
+	// main chat, 28 Oct (Play crashed in MakePlayerParts; the cause was a split build, the class allocated for an older header): every case the
+	// engine can hand it, the out list always valid, never a write past it
+	WorldRig R(MakeTJunction());
+	RoadLocator L;
+	L.Build(R.Net);
+	const Vec3 On = R.Net.RoadOf(0).Pos(60.0, -1.0);
+	std::vector<Body> Out(5); // stale entries from a frame before: cleared
+	Body M;
+	struct FCase { const char* What; Vec2 P; double Z; Vec2 F; double HalfLen, HalfWidth; int Hint; };
+	const FCase Cases[] = {
+		{ "on the road", On.XY(), On.Z, Vec2(1.0, 0.0), 4.8, 1.25, -1 },
+		{ "no road (a field)", Vec2(5000.0, 5000.0), 0.0, Vec2(1.0, 0.0), 4.8, 1.25, -1 },
+		{ "off the network in height", On.XY(), On.Z + 500.0, Vec2(1.0, 0.0), 4.8, 1.25, -1 },
+		{ "zero length", On.XY(), On.Z, Vec2(1.0, 0.0), 0.0, 1.25, -1 },
+		{ "zero width", On.XY(), On.Z, Vec2(1.0, 0.0), 4.8, 0.0, -1 },
+		{ "zero facing", On.XY(), On.Z, Vec2(0.0, 0.0), 4.8, 1.25, -1 },
+		{ "NaN place", Vec2(NoValue, 0.0), On.Z, Vec2(1.0, 0.0), 4.8, 1.25, -1 },
+		{ "a hint past every road", On.XY(), On.Z, Vec2(1.0, 0.0), 4.8, 1.25, 1 << 30 },
+		{ "a negative hint", On.XY(), On.Z, Vec2(1.0, 0.0), 4.8, 1.25, -7 },
+		{ "a truck 1 km long", On.XY(), On.Z, Vec2(1.0, 0.0), 500.0, 1.25, -1 },
+		{ "a broken transform", Vec2(1.0e12, -1.0e12), 0.0, Vec2(1.0, 0.0), 4.8, 1.25, -1 },
+	};
+	for (const FCase& C : Cases)
+	{
+		const int N = L.MakePlayerParts(C.P, C.Z, C.F, Vec2(0.0, 0.0), C.HalfLen, C.HalfWidth, C.Hint, Out);
+		HTS_CHECK_MSG(N >= 0 && N <= 2 && static_cast<int>(Out.size()) == N, std::string(C.What) + ": " + Show(N) + " parts, list of " + Show(Out.size()));
+		for (const Body& B : Out) HTS_CHECK_MSG(B.Road >= 0 && B.Road < R.Net.RoadCount() && IsFinite(B.S) && IsFinite(B.D) && B.HalfLen > 0.0 && B.HalfWidth > 0.0, std::string(C.What) + ": a broken part");
+		HTS_CHECK(L.MergePlayerParts(Out, M) == (N > 0));
+	}
+	HTS_CHECK_EQ(L.MakePlayerParts(On.XY(), On.Z, Vec2(1.0, 0.0), Vec2(0.0, 0.0), 4.8, 1.25, -1, Out), 2);
+	// a locator never built: nothing, no crash
+	RoadLocator Empty;
+	HTS_CHECK_EQ(Empty.MakePlayerParts(On.XY(), On.Z, Vec2(1.0, 0.0), Vec2(0.0, 0.0), 4.8, 1.25, -1, Out), 0);
+	HTS_CHECK(Out.empty() && !Empty.MergePlayerParts(Out, M));
+}

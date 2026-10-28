@@ -936,6 +936,17 @@ bool FHtsTrafficWallClimbTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficLayoutTest, "Hts.Traffic.TheSubsystemIsBuiltFromOneHeader", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficLayoutTest::RunTest(const FString& Parameters)
+{
+	// 28 Oct 14:17: Play crashed writing a member of the subsystem past its object: the header had been saved while the main build ran, the
+	// generated class size was the old one. Its size as the engine allocates it and as this code (and the subsystem's own, HtsSubsystemLayoutMatches) sees it
+	const int32 Allocated = UHtsTrafficSubsystem::StaticClass()->GetPropertiesSize();
+	TestTrue(*FString::Printf(TEXT("the class is allocated for this code (%d bytes, code %d)"), Allocated, static_cast<int32>(sizeof(UHtsTrafficSubsystem))), Allocated >= static_cast<int32>(sizeof(UHtsTrafficSubsystem)));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficPlayerBodyTest, "Hts.Traffic.PlayerBodyAndShells", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FHtsTrafficPlayerBodyTest::RunTest(const FString& Parameters)

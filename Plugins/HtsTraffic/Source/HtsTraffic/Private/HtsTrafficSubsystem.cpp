@@ -144,8 +144,27 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	return true;
 }
 
+namespace
+{
+	/** False when this object was allocated for an older layout of the class than this code (a split build: the header saved while a build ran,
+	 *  the generated class size from before it, 28 Oct 14:17: Play crashed writing a member past the object). Logged once; nothing runs. */
+	bool HtsSubsystemLayoutMatches(const UObject& Self)
+	{
+		const bool bOk = Self.GetClass()->GetPropertiesSize() >= static_cast<int32>(sizeof(UHtsTrafficSubsystem));
+		static bool bLogged = false;
+		if (!bOk && !bLogged)
+		{
+			bLogged = true;
+			UE_LOG(LogTemp, Error, TEXT("Hts.Traffic: the traffic subsystem was built from two versions of its header (class size %d, code %d): traffic is off; rebuild with no edits in flight"),
+				Self.GetClass()->GetPropertiesSize(), static_cast<int32>(sizeof(UHtsTrafficSubsystem)));
+		}
+		return bOk;
+	}
+}
+
 void UHtsTrafficSubsystem::Tick(float DeltaTime)
 {
+	if (!HtsSubsystemLayoutMatches(*this)) return;
 	const double Start = FPlatformTime::Seconds();
 	JoinStep(); // the step launched at the end of the last frame: its results first, the world is idle from here to the launch below
 	if (bAutoStarted)
@@ -332,6 +351,7 @@ std::function<bool(const Hts::Vec2&)> UHtsTrafficSubsystem::MakeStartupExclusion
 
 void UHtsTrafficSubsystem::StepSimulation(double Dt)
 {
+	if (!HtsSubsystemLayoutMatches(*this)) return;
 	JoinStep();
 	FrameSimulation(Dt, false);
 }
