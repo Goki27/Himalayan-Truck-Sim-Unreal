@@ -941,6 +941,13 @@ void UHtsUiSubsystem::RefreshScreen()
 	if (Root.IsValid() && bFrontEnd) SyncPresentation();
 }
 
+void UHtsUiSubsystem::DebugPressPause()
+{
+	const APlayerController* PC = Player.Get();
+	const AHtsTruckPawn* Truck = PC ? Cast<AHtsTruckPawn>(PC->GetPawn()) : nullptr;
+	if (Truck && !Truck->IsPaused()) InjectKey(GetEffectiveKey(TEXT("Pause"), HtsUi::BindSlot::Key1));
+}
+
 void UHtsUiSubsystem::DebugShowScreen(HtsUi::Screen S)
 {
 	if (!Root.IsValid() || !Player.IsValid()) return;
@@ -1189,6 +1196,7 @@ namespace
 	{
 		UHtsUiSubsystem* S = UiSubDebug(W);
 		if (!S || Args.Num() < 1) return;
+		if (Args[0].Equals(TEXT("PauseKey"), ESearchCase::IgnoreCase)) { S->DebugPressPause(); return; }
 		for (int32 I = 0; I < static_cast<int32>(HtsUi::FlowEvent::Count); ++I)
 			if (Args[0].Equals(ANSI_TO_TCHAR(HtsUi::EventName(static_cast<HtsUi::FlowEvent>(I))), ESearchCase::IgnoreCase)) { S->Post(static_cast<HtsUi::FlowEvent>(I)); return; }
 		UE_LOG(LogHtsUi, Warning, TEXT("hts.Ui.Post: no flow event called %s"), *Args[0]);

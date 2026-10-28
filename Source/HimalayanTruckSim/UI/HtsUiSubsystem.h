@@ -165,6 +165,8 @@ public:
 
 	/** Console / test hooks: show a screen by name without the flow (the screenshots use them). */
 	void DebugShowScreen(HtsUi::Screen S);
+	/** hts.Ui.Post PauseKey: the pawn pauses itself and the flow only follows it, so a bare PauseKey event is undone the same tick ("pause" pictures showed the drive). This presses the real pause key. */
+	void DebugPressPause();
 	TSharedPtr<SWidget> DebugBuildScreen(HtsUi::Screen S);
 	UHtsUiRootWidget* GetRootWidget() const { return RootWidget; }
 	/** The device layer the Settings > Devices page talks to (the game instance's subsystem, or the one a test set). */
