@@ -408,6 +408,12 @@ namespace HtsSmoke
 		return 0.45 * Cl01(std::fabs(Fin(SpeedMs, 0.0)) / 4.0);        // shortcut: one number for the whole body length, upgrade when the stack of a lorry (behind the cab, in the free stream) needs its own
 	}
 
+	bool StackMeshFits(double WidthXCm, double WidthYCm, double LengthCm)
+	{
+		auto Near = [](double V, double Want, double Tol) { return std::isfinite(V) && std::fabs(V - Want) <= Tol; };
+		return Near(LengthCm, 270.0, 27.0) && std::isfinite(WidthXCm) && WidthXCm > 5.0 && WidthXCm <= 50.0 && std::isfinite(WidthYCm) && WidthYCm > 5.0 && WidthYCm <= 50.0;
+	}
+
 	double NightTintScale(double Darkness01)
 	{
 		if (std::isnan(Darkness01)) return 1.0;                          // unknown light: the old look, not a black plume

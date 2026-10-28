@@ -729,6 +729,17 @@ HTS_TEST(SmokeFx_Wake_Carries_The_Smoke_Along_With_The_Truck)
 	HTS_CHECK_NEAR(WakeCarry(-6.0), WakeCarry(6.0), 1e-9);           // reversing carries it just the same (the caller supplies the velocity vector)
 }
 
+HTS_TEST(SmokeFx_Stack_Mesh_Bounds_Guard)
+{
+	// 2026-10-28: the imported stack came in 100 times too big (a metre-wide grey cylinder taller than the truck, FBX unit): the loader checks the asset's bounds before it draws it (cm: 37 x 18 x 270)
+	HTS_CHECK(StackMeshFits(37.35, 18.0, 270.0));
+	HTS_CHECK(!StackMeshFits(3735.0, 1800.0, 27000.0));              // 100 times too big
+	HTS_CHECK(!StackMeshFits(0.3735, 0.18, 2.7));                    // 100 times too small
+	HTS_CHECK(!StackMeshFits(37.0, 18.0, 100.0));                    // wrong length: the scale would stretch it
+	HTS_CHECK(!StackMeshFits(200.0, 18.0, 270.0));                   // never wider than 0.5 m
+	HTS_CHECK(!StackMeshFits(Nan, 18.0, 270.0) && !StackMeshFits(37.0, Inf, 270.0) && !StackMeshFits(37.0, 18.0, -270.0));
+}
+
 HTS_TEST(SmokeFx_Night_Smoke_Is_Not_A_Glowing_Column)
 {
 	// 2026-10-28 night film: the puffs were pre-lit white and stayed bright at 22:00, a lit column 20 m high in the dark; the tint is scaled by the darkness of the place

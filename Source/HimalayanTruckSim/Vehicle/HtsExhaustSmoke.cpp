@@ -110,7 +110,16 @@ void UHtsExhaustSmoke::Setup(FName InVehicleId, const UHtsVehicleSpec& Spec, USc
 		// a plain steel stack from the frame up to the outlet: the smoke must start at something (QA 2026-10-28: "it looked like it was coming from the air")
 		// our own stack (Tools/blender/make_exhaust_stack.py: 12.5 cm x 270 cm, pivot in the middle, Z up: the cylinder's pivot and axis) once it is imported; until then the engine's cylinder
 		UStaticMesh* Own = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/HimalayanTruckSim/Vehicles/Parts/SM_HTS_ExhaustStack.SM_HTS_ExhaustStack"));
-		UStaticMesh* Cyl = Own ? Own : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		if (Own)
+		{
+			const FVector Ext = Own->GetBounds().BoxExtent * 2.0;            // cm; the FBX unit of the first import was wrong (100 times too big): never draw a stack that is not the size it was made with
+			if (!HtsSmoke::StackMeshFits(Ext.X, Ext.Y, Ext.Z))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("HtsExhaustSmoke: SM_HTS_ExhaustStack bounds %.1f x %.1f x %.1f cm are not 37 x 18 x 270: the engine cylinder is drawn instead"), Ext.X, Ext.Y, Ext.Z);
+				Own = nullptr;
+			}
+		}
+		UStaticMesh* Cyl = Own ? Own :LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 		if (Cyl)
 		{

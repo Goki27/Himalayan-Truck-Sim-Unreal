@@ -3,7 +3,7 @@ Writes SM_HTS_ExhaustStack.fbx + import_manifest.tsv (kind fbxkit, ImportAssets 
 It replaces the engine cylinder that UHtsExhaustSmoke drew (Vehicle/HtsExhaustSmoke.cpp): SAME PIVOT AND AXIS, the pipe's centre is the origin, Z up, 270 cm long and 12.5 cm across (the Tahr's drawn stack:
 base 0.9 m, outlet 3.6 m, pipe 0.10 m x 1.25), so the C++ scale is (Dia / 0.125, Dia / 0.125, Len / 2.7) = 1 for the Tahr. Open at the top (the smoke leaves from inside the flared lip), a perforated-looking heat
 shield sleeve on the lower third (plain sleeve, one material slot, the C++ tints it), three clamp bands, a base flange and two straps that reach forward (+X, to the cab's back wall).
-Generic part, no brand. Numbers are CENTIMETRES (the legacy FBX importer of kind fbxkit reads the raw numbers as cm, like the toll and station kits)."""
+Generic part, no brand. The geometry is built in centimetres and scaled by 0.01 before the export, as the kits are: 1 Blender unit = 1 m, FBX_SCALE_NONE writes the cm numbers the legacy importer wants (the first version exported 270 units and came into the editor 100 times too big: the script now re-imports its own FBX and asserts 37.35 x 18 x 270 cm).""" 
 import bpy, bmesh, math, os, sys, json
 from mathutils import Vector
 
@@ -88,6 +88,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     ob = build(); sharpen(ob)
     rep = check(ob)
+    ob.scale = (0.01, 0.01, 0.01)                      # 1 Blender unit = 1 m (the kits' convention); FBX_SCALE_NONE then writes the cm numbers
+    bpy.context.view_layer.objects.active = ob; ob.select_set(True); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     for o in bpy.context.scene.objects: o.select_set(o is ob)
     bpy.context.view_layer.objects.active = ob
     path = os.path.join(out, 'SM_HTS_ExhaustStack.fbx')
@@ -95,6 +97,13 @@ def main():
     root = out.replace('\\', '/')
     with open(os.path.join(out, 'import_manifest.tsv'), 'w', newline='\n') as f:
         f.write('source\tdestination\tname\tkind\n%s/SM_HTS_ExhaustStack.fbx\t/Game/HimalayanTruckSim/Vehicles/Parts\tSM_HTS_ExhaustStack\tfbxkit\n' % root)
+    # integration check: the file as the editor will read it (Blender's importer reads the same FBX unit as the legacy importer: metres out = cm in the file)
+    for o in list(bpy.context.scene.objects): bpy.data.objects.remove(o)
+    bpy.ops.import_scene.fbx(filepath=path)
+    back = [o for o in bpy.context.scene.objects if o.type == 'MESH'][0]
+    d = [round(v * 100.0, 2) for v in back.dimensions]
+    assert abs(d[0] - 37.35) < 0.05 and abs(d[1] - 18.0) < 0.05 and abs(d[2] - 270.0) < 0.05, 'the FBX re-imports as %s cm, not 37.35 x 18 x 270' % d
+    rep['reimported_cm'] = d
     print('EXHAUST_STACK_OK', json.dumps(rep))
 
 
