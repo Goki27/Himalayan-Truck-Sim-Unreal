@@ -27,8 +27,10 @@ namespace Hts
 
 		/** The road whose surface holds P (horizontal position, Height = the truck's ground contact, so a road above or below is not taken):
 		 *  within the road's half width plus Verge sideways, within HeightTolerance vertically, and not beyond a road end. The nearest edge
-		 *  wins; on a tie HintRoad (the road it was on last frame) does. False when the point is on no road. */
-		HTSTRAFFICCORE_API bool Locate(const Vec2& P, double Height, int HintRoad, RoadLocation& Out) const;
+		 *  wins; on a tie HintRoad (the road it was on last frame) does. Forward (the way the truck faces; not finite: none): a junction path
+		 *  runs one way, and one that runs against it counts WrongWayEdge metres further off (D79: the truck stood on the oncoming path).
+		 *  False when the point is on no road. */
+		HTSTRAFFICCORE_API bool Locate(const Vec2& P, double Height, int HintRoad, RoadLocation& Out, const Vec2& Forward = Vec2(NoValue, NoValue)) const;
 
 		/** The player's Body for a box of HalfLen x HalfWidth (metres) centred at P, facing Forward, moving with Velocity. Dir is the way it
 		 *  faces along the road (a reversing truck keeps its facing, VAlong goes negative); the half sizes are those of the box's footprint
@@ -37,6 +39,7 @@ namespace Hts
 
 		double Verge = 3.0;
 		double HeightTolerance = 3.0;
+		double WrongWayEdge = 3.0;
 
 		size_t CellCount() const { return Grid.size(); }
 

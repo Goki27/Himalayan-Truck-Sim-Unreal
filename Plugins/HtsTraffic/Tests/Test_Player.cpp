@@ -798,3 +798,62 @@ HTS_TEST(Debug_RealLocator)
 	HTS_CHECK(Found == Tried);
 	HTS_CHECK(Same * 100 >= Tried * 99);
 }
+
+HTS_TEST(Player_LocatorNeverPutsTheTruckOnTheOncomingPath)
+{
+	// hill-traffic's hairpin jam (D79, 2026-10-28, junction 655 on NH109): the two directions' paths through a junction run side by side and
+	// meet at the same points; the nearest centre line won, so in the mouth the truck was on the ONCOMING path half the time ("road 25895 s 14.4
+	// dir -1"), every car on that path took it for a head-on lead and stopped nose to nose. A junction path runs one way: the truck is put on
+	// the one that runs the way it faces, while one lies within reach; on the other only when no other is there.
+	WorldRig R(MakeTJunction());
+	RoadLocator L;
+	L.Build(R.Net);
+	int Found = 0;
+	for (int K1 = 0; K1 < R.Net.ConnectorCount(); ++K1)
+	{
+		const int P1 = R.Net.Connector(K1).PathRoadId;
+		const Road& R1 = R.Net.RoadOf(P1);
+		const Vec3 Mid = R1.Pos(0.5 * R1.Length(), 0.0);
+		const Vec2 T1 = R1.Tangent(0.5 * R1.Length());
+		for (int K2 = 0; K2 < R.Net.ConnectorCount(); ++K2)
+		{
+			const int P2 = R.Net.Connector(K2).PathRoadId;
+			if (P2 == P1) continue;
+			const Road& R2 = R.Net.RoadOf(P2);
+			double S2 = 0.0, D2 = 0.0;
+			R2.Project(Mid.XY(), S2, D2);
+			const Vec2 Off = Mid.XY() - R2.Pos(S2, 0.0).XY();
+			if (Off.Length() > 4.0 || R2.Tangent(S2).Dot(T1) > -0.5) continue; // the oncoming path, beside this one
+			++Found;
+			// standing on P1's centre line facing along P2 (its own way): never P1 or another path against it, whatever the last road was (P2 or
+			// another path through the pad that runs that way)
+			const Vec2 Along2 = R2.Tangent(S2);
+			RoadLocation Loc;
+			for (const int Hint : { -1, P1 })
+			{
+				HTS_REQUIRE(L.Locate(Mid.XY(), Mid.Z, Hint, Loc, Along2));
+				HTS_CHECK_MSG(Loc.Road != P1 && (!R.Net.IsConnectorRoad(Loc.Road) || R.Net.RoadOf(Loc.Road).Tangent(Loc.S).Dot(Along2) > 0.0), "path " + Show(P1) + " mouth, facing path " + Show(P2) + "'s way, hint " + Show(Hint) + ": on road " + Show(Loc.Road));
+			}
+			// facing P1's own way: P1
+			HTS_REQUIRE(L.Locate(Mid.XY(), Mid.Z, -1, Loc, T1));
+			HTS_CHECK_EQ(Loc.Road, P1);
+			// the truck square across both (its facing at 95 deg to P1): it stays on the road it was on (no flip from frame to frame)
+			const Vec2 Across = T1.Right() * std::cos(5.0 * Pi / 180.0) - T1 * std::sin(5.0 * Pi / 180.0);
+			HTS_REQUIRE(L.Locate(Mid.XY(), Mid.Z, P1, Loc, Across));
+			HTS_CHECK_MSG(Loc.Road == P1, "across, hint " + Show(P1) + ": on road " + Show(Loc.Road));
+			// the Body made from it drives that way
+			Body B;
+			HTS_REQUIRE(L.MakePlayerBody(Mid.XY(), Mid.Z, Along2, Along2 * 3.0, 4.8, 1.25, -1, B));
+			HTS_CHECK(B.Road != P1 && (!R.Net.IsConnectorRoad(B.Road) || B.Dir == 1));
+		}
+	}
+	HTS_CHECK_MSG(Found > 0, "the T junction has no pair of opposite paths side by side");
+	// a single path and nothing else near, the truck facing against it (backing through): still found, not dropped
+	{
+		const int P = R.Net.Connector(0).PathRoadId;
+		const Road& Rd = R.Net.RoadOf(P);
+		const Vec3 Mid = Rd.Pos(0.5 * Rd.Length(), 0.0);
+		RoadLocation Loc;
+		HTS_CHECK(L.Locate(Mid.XY(), Mid.Z, -1, Loc, Rd.Tangent(0.5 * Rd.Length()) * -1.0));
+	}
+}

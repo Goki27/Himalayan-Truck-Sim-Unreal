@@ -37,13 +37,15 @@ namespace Hts
 		}
 	}
 
-	bool RoadLocator::Locate(const Vec2& P, double Height, int HintRoad, RoadLocation& Out) const
+	bool RoadLocator::Locate(const Vec2& P, double Height, int HintRoad, RoadLocation& Out, const Vec2& Forward) const
 	{
 		if (Net == nullptr || !IsFinite(P.X) || !IsFinite(P.Y) || !IsFinite(Height)) return false;
 		if (std::fabs(P.X) > 1.0e9 || std::fabs(P.Y) > 1.0e9) return false; // a broken transform; the cell index would overflow
 		const int64_t Cx0 = static_cast<int64_t>(std::floor((P.X - QueryReach) / CellSize)), Cx1 = static_cast<int64_t>(std::floor((P.X + QueryReach) / CellSize));
 		const int64_t Cy0 = static_cast<int64_t>(std::floor((P.Y - QueryReach) / CellSize)), Cy1 = static_cast<int64_t>(std::floor((P.Y + QueryReach) / CellSize));
 
+		const bool bFacing = IsFinite(Forward.X) && IsFinite(Forward.Y) && Forward.LengthSq() > 1e-12;
+		const Vec2 F = bFacing ? Forward.Normalized() : Vec2();
 		Candidate Best;
 		bool bBestIsHint = false;
 		for (int64_t Cx = Cx0; Cx <= Cx1; ++Cx)
@@ -81,14 +83,18 @@ namespace Hts
 					if (Edge > Verge) continue;
 					if (std::fabs(Rd.Point(S).Z - Height) > HeightTolerance) continue;
 					const bool bHint = R == HintRoad;
+					// a junction path runs one way: one against the way the truck faces counts WrongWayEdge further off (D79: the truck stood on the oncoming
+					// path through a hairpin junction, every car on it stopped nose to nose); the road it was on keeps its way until clearly wrong, so a
+					// truck square across both does not flip from frame to frame
+					const double Rank = Edge + (bFacing && Net->IsConnectorRoad(R) && Rd.Tangent(S).Dot(F) < (bHint ? -0.3 : 0.0) ? WrongWayEdge : 0.0);
 					// the nearest edge wins; within a centimetre (on the surface of two roads, e.g. two paths through one pad) the hint, then the nearer centre line
-					const bool bBetter = Best.Road < 0 || Edge < Best.Edge - 0.01 ||
-						(std::fabs(Edge - Best.Edge) <= 0.01 && ((bHint && !bBestIsHint) || (bHint == bBestIsHint && std::fabs(D) < std::fabs(Best.D))));
+					const bool bBetter = Best.Road < 0 || Rank < Best.Edge - 0.01 ||
+						(std::fabs(Rank - Best.Edge) <= 0.01 && ((bHint && !bBestIsHint) || (bHint == bBestIsHint && std::fabs(D) < std::fabs(Best.D))));
 					if (!bBetter) continue;
 					Best.Road = R;
 					Best.S = S;
 					Best.D = D;
-					Best.Edge = Edge;
+					Best.Edge = Rank;
 					bBestIsHint = bHint;
 				}
 			}
@@ -104,7 +110,7 @@ namespace Hts
 		if (!IsFinite(HalfLen) || !IsFinite(HalfWidth) || HalfLen <= 0.0 || HalfWidth <= 0.0) return false;
 		if (!IsFinite(Forward.X) || !IsFinite(Forward.Y) || !IsFinite(Velocity.X) || !IsFinite(Velocity.Y)) return false;
 		RoadLocation Loc;
-		if (!Locate(P, Height, HintRoad, Loc)) return false;
+		if (!Locate(P, Height, HintRoad, Loc, Forward)) return false;
 		const Vec2 T = Net->RoadOf(Loc.Road).Tangent(Loc.S);
 		const Vec2 F = Forward.Normalized(); // a zero facing becomes east: never a NaN, the body still lands on the road
 		const double Cos = std::fabs(F.Dot(T)), Sin = std::fabs(F.Cross(T));
