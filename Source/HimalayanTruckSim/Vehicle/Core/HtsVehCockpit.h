@@ -232,6 +232,24 @@ namespace HtsVeh
 		double A = 0.0, V = 0.0;
 	};
 
+	/** The look of the head (degrees) as it is shown: the raw mouse / stick look is the target and the picture follows it at 6 per second (k = 1 - exp(-6 dt), a time constant of 0.17 s: the Unity cockpit's Slerp
+	 *  of the eye rotation, which the producer found smooth); exact for any frame time. Snap sets it at once (a view change, the test hooks). */
+	class LookSmoother
+	{
+	public:
+		static constexpr double RatePerS = 6.0;
+		double Update(double Target, double Dt)
+		{
+			if (!std::isfinite(Target) || !std::isfinite(Dt) || !(Dt > 0.0)) return V;
+			V += (Target - V) * (1.0 - std::exp(-RatePerS * std::min(Dt, 1.0)));
+			return V;
+		}
+		void Snap(double Value) { if (std::isfinite(Value)) V = Value; }
+		double Value() const { return V; }
+	private:
+		double V = 0.0;
+	};
+
 	/** What the head turns toward ahead of the truck (ETS-style): the yaw offset and the pitch offset in degrees. */
 	struct LookOffset { double YawDeg = 0.0; double PitchDeg = 0.0; };
 

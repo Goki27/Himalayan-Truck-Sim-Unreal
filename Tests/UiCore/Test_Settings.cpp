@@ -364,18 +364,18 @@ HTS_TEST(Settings_TheCabFieldOfViewAndLookIntoTurnsHaveDefaultsRoundTripAndClamp
 {
 	const Settings D;
 	HTS_CHECK_NEAR(D.Gameplay.CabFovDeg, 89.0, 1e-9);                                                      // the producer's default
-	HTS_CHECK(D.Gameplay.bLookIntoTurns);
+	HTS_CHECK(!D.Gameplay.bLookIntoTurns);                                                                  // off by default (Unity: lookIntoBend 0, the producer found the view turning with the steering; ETS2 has it off): the setting stays
 	HTS_CHECK_NEAR(SettingsFromJson("{}").Value.Gameplay.CabFovDeg, 89.0, 1e-9);
-	HTS_CHECK(SettingsFromJson("{}").Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(!SettingsFromJson("{}").Value.Gameplay.bLookIntoTurns);
 	Settings S;
-	S.Gameplay.CabFovDeg = 72.0; S.Gameplay.bLookIntoTurns = false;
+	S.Gameplay.CabFovDeg = 72.0; S.Gameplay.bLookIntoTurns = true;
 	const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
 	HTS_CHECK(L.Problems.empty());
 	HTS_CHECK_NEAR(L.Value.Gameplay.CabFovDeg, 72.0, 1e-9);
-	HTS_CHECK(!L.Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(L.Value.Gameplay.bLookIntoTurns);
 	HTS_CHECK(L.Value == S && !(S == D));
 	const std::string Json = SettingsToJson(S);
-	HTS_CHECK(Json.find("\"cab_fov\":72") != std::string::npos && Json.find("\"look_into_turns\":false") != std::string::npos);
+	HTS_CHECK(Json.find("\"cab_fov\":72") != std::string::npos && Json.find("\"look_into_turns\":true") != std::string::npos);
 	// break attempts: out of range, wrong types, not a number
 	const SettingsLoad Low = SettingsFromJson(R"({"gameplay":{"cab_fov":20}})");
 	HTS_CHECK_NEAR(Low.Value.Gameplay.CabFovDeg, 60.0, 1e-9);
@@ -384,5 +384,5 @@ HTS_TEST(Settings_TheCabFieldOfViewAndLookIntoTurnsHaveDefaultsRoundTripAndClamp
 	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":"wide"}})").Value.Gameplay.CabFovDeg, 89.0, 1e-9);
 	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":-1e300}})").Value.Gameplay.CabFovDeg, 60.0, 1e-9);
 	const SettingsLoad Bad = SettingsFromJson(R"({"gameplay":{"look_into_turns":"yes"}})");
-	HTS_CHECK(Bad.Value.Gameplay.bLookIntoTurns && HasProblemAbout(Bad, "look_into_turns"));                // a wrong type is repaired to the default
+	HTS_CHECK(!Bad.Value.Gameplay.bLookIntoTurns && HasProblemAbout(Bad, "look_into_turns"));                // a wrong type is repaired to the default
 }

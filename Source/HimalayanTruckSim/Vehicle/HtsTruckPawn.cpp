@@ -798,6 +798,7 @@ void AHtsTruckPawn::SetView(int32 View)
 	ViewAge = 0.f;
 	CineT = 0.f;
 	LookYaw = 0.f; LookPitch = 0.f; LookIdle = 99.f;
+	LookYawShown.Snap(0.0); LookPitchShown.Snap(0.0);                          // a new view starts straight ahead, not swinging from the old one
 	ApplyViewArm(View);
 	if (bHaveCamPose && HtsVeh::BlendBetweenViews(PrevView, View)) { BlendFromLoc = LastCamLoc; BlendFromRot = LastCamRot; BlendFromFov = LastCamFov; ViewBlendT = 0.f; }      // a blend of 0.3 s from where the picture is now; into or out of the cab and bumper cameras a cut (the path would cross the roof)
 	else ViewBlendT = 99.f;
@@ -806,7 +807,7 @@ void AHtsTruckPawn::SetView(int32 View)
 bool AHtsTruckPawn::ComputeViewPose(int32 View, FVector& OutLoc, FQuat& OutRot, float& OutFov) const
 {
 	if (!Hull || !ChaseCam || !CockpitCam) return false;
-	const FQuat LookQ(FRotator(LookPitch, FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend), 0.f));
+	const FQuat LookQ(FRotator(static_cast<float>(LookPitchShown.Value()), FRotator::NormalizeAxis(static_cast<float>(LookYawShown.Value()) + 180.f * LookBackBlend), 0.f));
 	switch (View)
 	{
 	case 1:
@@ -1157,12 +1158,15 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	LookYaw = FMath::Clamp(LookYaw, -YawLimit, YawLimit);
 	LookPitch = FMath::Clamp(LookPitch, bOnArm ? -45.f : -35.f, bOnArm ? 25.f : 30.f);
 	if (ViewIndex == 7) { LookYaw = 0.f; LookPitch = 0.f; }                                              // the cinematic view flies by itself
+	// the picture follows the raw look at 6 per second (HtsVeh::LookSmoother: Unity's eye Slerp, a time constant of 0.17 s); LookYaw / LookPitch stay the raw target
+	LookYawShown.Update(LookYaw, Dt); LookPitchShown.Update(LookPitch, Dt);
+	const float ShownYaw = static_cast<float>(LookYawShown.Value()), ShownPitch = static_cast<float>(LookPitchShown.Value());
 	LookBackBlend = FMath::FInterpConstantTo(LookBackBlend, bBack ? 1.f : 0.f, Dt, 4.f);
-	const float Yaw = FRotator::NormalizeAxis(LookYaw + 180.f * LookBackBlend);
+	const float Yaw = FRotator::NormalizeAxis(ShownYaw + 180.f * LookBackBlend);
 	const double RoadWheelDeg = LastOutput.Wheels.Num() > 0 ? FMath::RadiansToDegrees(static_cast<double>(LastOutput.Wheels[0].SteerRad)) : 0.0;
 	const HtsVeh::LookOffset Ahead = LookAheadState.Update(RoadWheelDeg, static_cast<double>(LastOutput.GradePct), Dt, bLookIntoTurns && ViewIndex == 1);       // ETS-style: the head yaws toward the curve (a quarter of the road wheel angle, 12 degrees at most), a little down on a descent
-	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(LookPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg + Ahead.PitchDeg) + SwayPitch, Yaw + static_cast<float>(Ahead.YawDeg), SwayRoll));          // the head rides with the cab
-	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + LookPitch, Yaw, 0.f));
+	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(ShownPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg + Ahead.PitchDeg) + SwayPitch, Yaw + static_cast<float>(Ahead.YawDeg), SwayRoll));          // the head rides with the cab
+	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + ShownPitch, Yaw, 0.f));
 }
 
 void AHtsTruckPawn::ReadDriverInput(float Dt)
@@ -1323,7 +1327,7 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 		if (!bEyeInit) { EyeRest = CockpitCam->GetRelativeLocation(); bEyeInit = true; }
 		const FVector Pivot(0.0, 0.0, SwayPivotZ);
 		// the head: lifted and leaned forward when the driver looks down at the instruments (smoothed), a gentle bob with the body's acceleration (HtsVeh::HeadLift / HeadBob, Core/HtsVehCockpit.h)
-		const HtsVeh::Lift L = HeadLiftState.Update(LookPitch, Dt);
+		const HtsVeh::Lift L = HeadLiftState.Update(LookPitchShown.Value(), Dt);
 		const HtsVeh::Vec3 Bob = HeadBobState.Update(A.X, A.Y, Dt);
 		HeadLiftNow = L; HeadBobNow = Bob;
 		const FVector Eye = EyeRest + FVector(L.FwdM + Bob.X, Bob.Y, L.UpM) * 100.0;
@@ -1697,6 +1701,7 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 	while (NextLookShot < LookShots.Num() && KeyTime >= LookShots[NextLookShot].X)           // "look_shots": the head turned to yaw / pitch (it stays: the swing back is held off)
 	{
 		LookYaw = static_cast<float>(LookShots[NextLookShot].Y); LookPitch = static_cast<float>(LookShots[NextLookShot].Z); LookIdle = -1000.f;
+		LookYawShown.Snap(LookYaw); LookPitchShown.Snap(LookPitch);                 // the film takes its picture at once: no smoothing swing in it
 		++NextLookShot;
 	}
 }

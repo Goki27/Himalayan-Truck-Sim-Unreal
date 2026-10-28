@@ -288,7 +288,7 @@ private:
 	HtsVeh::WheelFollower WheelFollower;                        // the steering wheel as the driver sees it (rate limited, unwrapped)
 	float WheelVisualRad = 0.f;
 	HtsVeh::LookAhead LookAheadState;                           // the cab view looks into turns
-	bool bLookIntoTurns = true;                                 // the setting "Look into turns" (default on)
+	bool bLookIntoTurns = false;                                 // the setting "Look into turns" (default off: Unity lookIntoBend 0, ETS2 off)
 	HtsVeh::Lift HeadLiftNow;
 	HtsVeh::Vec3 HeadBobNow;
 	FString SteerNote;                                          // how the steering wheel axis was found, for the shot log lines
@@ -358,6 +358,7 @@ private:
 	const char* ActionPadCtx[NumActions] = {};                  // the gearbox context of a pad key ("auto" / "manual" / nullptr), from the control table
 	float ChasePitchDeg = static_cast<float>(HtsVeh::Chase::PitchDeg);      // the chase arm points this far down
 	float LookYaw = 0.f, LookPitch = 0.f, LookIdle = 99.f, LookBackBlend = 0.f;   // free look: degrees, seconds since the last look input, 0..1 while the look-back key is held
+	HtsVeh::LookSmoother LookYawShown, LookPitchShown;           // the look as drawn: follows LookYaw / LookPitch (the raw target) at 6 per second
 	bool bPaused = false;
 	bool bUsingPad = false;
 	bool bInputModeSet = false;

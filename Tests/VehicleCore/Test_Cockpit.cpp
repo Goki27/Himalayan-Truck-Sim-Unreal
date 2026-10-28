@@ -598,3 +598,44 @@ HTS_TEST(Cockpit_Wheel_Fit_Mirror_Image_Gives_A_Mirrored_Hub_And_Axis)
 	HTS_CHECK_NEAR(std::fabs(Dot), 1.0, 1e-6);
 	HTS_CHECK(M.Centre.Y > 0.0 && L.Centre.Y < 0.0);
 }
+
+HTS_TEST(Cockpit_Look_Smoother_Follows_The_Raw_Look_At_Six_Per_Second_Exactly)
+{
+	// physics session's Unity-vs-UE comparison: in Unity the eye's rotation moved to its target at k = 1 - exp(-6 dt), a time constant of 0.17 s; ours put the raw mouse delta straight on the camera
+	HTS_CHECK_NEAR(LookSmoother::RatePerS, 6.0, 1e-12);
+	LookSmoother S;
+	HTS_CHECK_NEAR(S.Value(), 0.0, 1e-12);
+	S.Update(30.0, 1.0 / 6.0);                                                           // one time constant: 63.2 % of the way
+	HTS_CHECK_NEAR(S.Value(), 30.0 * (1.0 - std::exp(-1.0)), 1e-9);
+	// exact for any frame time: one second of a held target at 20, 60 and 144 Hz and as one 0.9 s + 0.1 s step all land on the same angle
+	LookSmoother A20, A60, A144, A2;
+	for (int I = 0; I < 20; ++I) A20.Update(-40.0, 1.0 / 20.0);
+	for (int I = 0; I < 60; ++I) A60.Update(-40.0, 1.0 / 60.0);
+	for (int I = 0; I < 144; ++I) A144.Update(-40.0, 1.0 / 144.0);
+	A2.Update(-40.0, 0.9); A2.Update(-40.0, 0.1);
+	HTS_CHECK_NEAR(A20.Value(), A144.Value(), 1e-9); HTS_CHECK_NEAR(A60.Value(), A144.Value(), 1e-9); HTS_CHECK_NEAR(A2.Value(), A144.Value(), 1e-9);
+	HTS_CHECK_NEAR(A60.Value(), -40.0 * (1.0 - std::exp(-6.0)), 1e-9);
+	// a step never overshoots and never reverses; a reversal of the target comes back without a jump
+	LookSmoother M;
+	double Prev = 0.0;
+	bool bOk = true;
+	for (int I = 0; I < 240; ++I) { const double V = M.Update(110.0, 1.0 / 60.0); if (V < Prev - 1e-12 || V > 110.0 + 1e-12) bOk = false; Prev = V; }
+	HTS_CHECK(bOk);
+	double Worst = 0.0, Last = M.Value();
+	for (int I = 0; I < 240; ++I) { const double V = M.Update(-110.0, 1.0 / 60.0); Worst = std::max(Worst, std::fabs(V - Last)); Last = V; }
+	HTS_CHECK(Worst < 110.0 * 6.0 / 60.0 * 2.0 + 1e-9);                                  // the biggest step in a frame is bounded by the rate: no jump
+	HTS_CHECK_NEAR(Last, -110.0, 0.05);
+	// a still target stays still, a snap (the test hook, a view change) sets it at once, bad numbers change nothing
+	LookSmoother N;
+	N.Snap(12.0);
+	HTS_CHECK_NEAR(N.Update(12.0, 0.016), 12.0, 1e-12);
+	N.Update(Nan, 0.016); N.Update(5.0, Nan); N.Update(5.0, -1.0); N.Update(5.0, 0.0);
+	HTS_CHECK_NEAR(N.Value(), 12.0, 1e-12);
+	N.Snap(Nan);
+	HTS_CHECK_NEAR(N.Value(), 12.0, 1e-12);
+	HTS_CHECK(std::isfinite(N.Update(1e9, 1e9)));                                        // a huge frame: it arrives, finite
+	// half a second after a quick mouse flick of 60 degrees the picture has 95 % of it (not yet all of it): smooth, not sluggish
+	LookSmoother Flick;
+	for (int I = 0; I < 30; ++I) Flick.Update(60.0, 1.0 / 60.0);
+	HTS_CHECK(Flick.Value() > 56.0 && Flick.Value() < 60.0);
+}
