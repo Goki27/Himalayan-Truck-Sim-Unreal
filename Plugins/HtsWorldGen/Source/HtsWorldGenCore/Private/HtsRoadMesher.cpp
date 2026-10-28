@@ -642,6 +642,18 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		HtsNetworkOps::OpenBends(Cur, Options.Bends, BS2);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: late %s"), *BS2.ToString());
 	}
+	if (Options.Switchbacks.bEnabled)
+	{
+		// highways too short for their drop get a zigzag, after the restoration (its stretches of the skeleton run straight down the slope: SH 10 above Haldwani, 22 % over 220 m) and the opener, before the
+		// clearance lift and the grade solve (which lays the heights over the longer road)
+		FHtsSwitchbackOptions SO = Options.Switchbacks;
+		SO.EdgeLo = Options.Sanity.MinXY; SO.EdgeHi = Options.Sanity.MaxXY;
+		FHtsSwitchbackStats SS;
+		const int32 Made = HtsSwitchbacks::Lengthen(Cur, SO, SS);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s"), *SS.ToString());
+		for (int32 i = 0; i < SS.NoRoomAt.Num(); ++i) UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: switchbacks: no room on road %d at (%.1f, %.1f, %.1f)"), SS.NoRoomUid[i], SS.NoRoomAt[i].X, SS.NoRoomAt[i].Y, SS.NoRoomAt[i].Z);
+		if (Stats) Stats->SwitchbacksMade = Made;
+	}
 	if (Options.Clearance.bEnabled)
 	{
 		FHtsClearanceStats CS;
