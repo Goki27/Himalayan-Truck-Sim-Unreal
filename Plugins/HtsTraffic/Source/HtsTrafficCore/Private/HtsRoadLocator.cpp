@@ -136,4 +136,86 @@ namespace Hts
 		Out = B;
 		return true;
 	}
+
+	int RoadLocator::MakePlayerParts(const Vec2& P, double Height, const Vec2& Forward, const Vec2& Velocity, double HalfLen, double HalfWidth, int HintRoad, std::vector<Body>& Out) const
+	{
+		Out.clear();
+		if (!IsFinite(HalfLen) || HalfLen <= 0.0 || !IsFinite(Forward.X) || !IsFinite(Forward.Y)) return 0;
+		const Vec2 F = Forward.Normalized();
+		const double Half = 0.5 * HalfLen;
+		const Vec2 Rt = F.Right();
+		for (const double Side : { 1.0, -1.0 })
+		{
+			const Vec2 C = P + F * (Side * Half);
+			Body B;
+			if (!MakePlayerBody(C, Height, Forward, Velocity, Half, HalfWidth, HintRoad, B)) continue;
+			// the half's own cover on its road: its outline every 0.4 m projected, exact on a bend (a box's s stretches on the inside of the
+			// bend, its edges bulge out of the lane arc: the one box's yaw and swing terms missed up to 1.6 m of s on a 10 m hairpin)
+			const Road& Rd = Net->RoadOf(B.Road);
+			double S0 = Unlimited, S1 = -Unlimited, D0 = Unlimited, D1 = -Unlimited;
+			const auto Add = [&](const Vec2& Q)
+			{
+				double S = 0.0, D = 0.0;
+				Rd.Project(Q, S, D);
+				if (!IsFinite(S) || !IsFinite(D)) return;
+				S0 = std::min(S0, S); S1 = std::max(S1, S); D0 = std::min(D0, D); D1 = std::max(D1, D);
+			};
+			const int NL = std::max(2, static_cast<int>(std::ceil(2.0 * Half / 0.4))), NW = std::max(2, static_cast<int>(std::ceil(2.0 * HalfWidth / 0.4)));
+			for (int I = 0; I <= NL; ++I)
+			{
+				const double X = -Half + 2.0 * Half * I / NL;
+				Add(C + F * X + Rt * HalfWidth);
+				Add(C + F * X - Rt * HalfWidth);
+			}
+			for (int J = 0; J <= NW; ++J)
+			{
+				const double Y = -HalfWidth + 2.0 * HalfWidth * J / NW;
+				Add(C + F * Half + Rt * Y);
+				Add(C - F * Half + Rt * Y);
+			}
+			if (S1 >= S0 && D1 >= D0)
+			{
+				B.S = 0.5 * (S0 + S1);
+				B.HalfLen = 0.5 * (S1 - S0);
+				B.D = 0.5 * (D0 + D1);
+				B.HalfWidth = 0.5 * (D1 - D0);
+				// and the bend allowance of a half's length, as MakePlayerBody's for the whole (taken as if on the inside): a long vehicle's own
+				// corners swing beside the truck on a bend, which the traffic's s / d boxes do not hold (an oncoming bus clipped the exact cover
+				// by 0.13 m on the 10 m hairpin, Player_TheHalvesKeepEveryHairpinMeetingSafe)
+				const double K = Rd.AbsCurvature(B.S);
+				if (K > 1.0e-4)
+				{
+					const double Rw = std::max(1.0, 1.0 / K - std::fabs(B.D)) + HalfWidth;
+					B.HalfWidth += std::sqrt(Rw * Rw + Half * Half) - Rw;
+				}
+			}
+			Out.push_back(B);
+		}
+		return static_cast<int>(Out.size());
+	}
+
+	bool RoadLocator::MergePlayerParts(const std::vector<Body>& Parts, Body& Out) const
+	{
+		if (Net == nullptr || Parts.empty()) return false;
+		const Body& First = Parts[0];
+		const Road& Rd = Net->RoadOf(First.Road);
+		double S0 = First.S - First.HalfLen, S1 = First.S + First.HalfLen, D0 = First.D - First.HalfWidth, D1 = First.D + First.HalfWidth;
+		double VSum = First.VAlong;
+		for (size_t I = 1; I < Parts.size(); ++I)
+		{
+			const Body& B = Parts[I];
+			VSum += B.VAlong; // each half's speed along its own tangent: their mean is the truck's middle's
+			double S = B.S, D = B.D;
+			if (B.Road != First.Road) Rd.Project(Net->RoadOf(B.Road).Pos(B.S, B.D).XY(), S, D); // a half already past the junction: taken onto this road by its centre
+			S0 = std::min(S0, S - B.HalfLen); S1 = std::max(S1, S + B.HalfLen);
+			D0 = std::min(D0, D - B.HalfWidth); D1 = std::max(D1, D + B.HalfWidth);
+		}
+		Out = First;
+		Out.S = 0.5 * (S0 + S1);
+		Out.HalfLen = 0.5 * (S1 - S0);
+		Out.D = 0.5 * (D0 + D1);
+		Out.HalfWidth = 0.5 * (D1 - D0);
+		Out.VAlong = VSum / static_cast<double>(Parts.size());
+		return true;
+	}
 }

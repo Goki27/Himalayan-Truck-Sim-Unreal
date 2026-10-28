@@ -201,6 +201,8 @@ public:
 	 *  its ground height. False while the truck is on no road, or there is no truck. */
 	bool HasPlayerBody() const { return bHasPlayerBody; }
 	const Hts::Body& GetPlayerBody() const { return PlayerBody; }
+	/** The truck's front and rear halves on the roads under them (front first; empty off the road), GetPlayerBody being their cover. */
+	const std::vector<Hts::Body>& GetPlayerParts() const { return PlayerParts; }
 	/** For a test without a player controller (the editor world): this actor stands in for the player's pawn. Null = the real pawn. */
 	void SetPlayerActorOverride(AActor* Actor) { PlayerActorOverride = Actor; }
 	/** The traffic's vehicles within RadiusM of a point, as the boxes of the player-vs-traffic contact check (UpdateBodies): the tier-A shells and the wrecks, centre, facing, half length
@@ -407,6 +409,7 @@ private:
 	TWeakObjectPtr<AActor> PlayerActorOverride;
 	bool bHasPlayerBody = false;
 	Hts::Body PlayerBody;
+	std::vector<Hts::Body> PlayerParts;
 	int32 PlayerHintRoad = -1;
 	FVector PlayerCentreCm = FVector::ZeroVector, PlayerVelocityCmS = FVector::ZeroVector;
 	FVector PlayerFacing = FVector::ForwardVector, PlayerHalfSizeCm = FVector::ZeroVector;

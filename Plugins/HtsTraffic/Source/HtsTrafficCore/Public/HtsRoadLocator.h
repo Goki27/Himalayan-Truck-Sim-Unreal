@@ -36,6 +36,13 @@ namespace Hts
 		 *  faces along the road (a reversing truck keeps its facing, VAlong goes negative); the half sizes are those of the box's footprint
 		 *  along and across the road, so a truck turned across the lane takes the room it really takes. False when the truck is on no road. */
 		HTSTRAFFICCORE_API bool MakePlayerBody(const Vec2& P, double Height, const Vec2& Forward, const Vec2& Velocity, double HalfLen, double HalfWidth, int HintRoad, Body& Out) const;
+		/** The same truck as two Bodies, its front and rear halves, each on the road under it with its own s, d and yaw: on a bend each half
+		 *  lies along the road, where one straight box turned against the tangent at its middle (plus its bend swing) made a 9.6 m truck 5-10.5 m
+		 *  wide in a hairpin (D79: a wall across both lanes). Out: the halves found on a road, the front first; returns how many (0..2). */
+		HTSTRAFFICCORE_API int MakePlayerParts(const Vec2& P, double Height, const Vec2& Forward, const Vec2& Velocity, double HalfLen, double HalfWidth, int HintRoad, std::vector<Body>& Out) const;
+		/** One Body covering the parts, for a core that takes one player Body: their s / d cover on the first part's road (a part on another
+		 *  road is taken onto it by its centre). False without parts. */
+		HTSTRAFFICCORE_API bool MergePlayerParts(const std::vector<Body>& Parts, Body& Out) const;
 
 		double Verge = 3.0;
 		double HeightTolerance = 3.0;

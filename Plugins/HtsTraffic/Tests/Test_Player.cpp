@@ -394,7 +394,7 @@ namespace
 
 	/** The player's truck stands in its lane of a hairpin at Fraction of the bend, along the road there (a rigid box laid on the bend, as the
 	 *  engine draws it); a hill bus comes down the other leg the other way (or up behind it, bSameWay). 40 s, the world's boxes checked every step. */
-	HairpinRun BusMeetsTheTruckOnAHairpin(double Radius, double HalfWidth, double Turn, double Fraction, bool bSameWay, const char* TypeName = "Hill bus")
+	HairpinRun BusMeetsTheTruckOnAHairpin(double Radius, double HalfWidth, double Turn, double Fraction, bool bSameWay, const char* TypeName = "Hill bus", bool bHalves = false)
 	{
 		WorldRig R(Hairpin(Radius, HalfWidth, Turn));
 		RoadLocator L;
@@ -413,7 +413,10 @@ namespace
 		for (int Step = 0; Step < 800; ++Step)
 		{
 			Body Pl;
-			if (L.MakePlayerBody(TruckP.XY(), TruckP.Z, TruckF, Vec2(0.0, 0.0), 4.8, 1.25, Hint, Pl)) { R.W.SetPlayer(Pl); Hint = Pl.Road; }
+			std::vector<Body> Halves;
+			const bool bOn = bHalves ? L.MakePlayerParts(TruckP.XY(), TruckP.Z, TruckF, Vec2(0.0, 0.0), 4.8, 1.25, Hint, Halves) > 0 && L.MergePlayerParts(Halves, Pl)
+				: L.MakePlayerBody(TruckP.XY(), TruckP.Z, TruckF, Vec2(0.0, 0.0), 4.8, 1.25, Hint, Pl);
+			if (bOn) { R.W.SetPlayer(Pl); Hint = Pl.Road; }
 			R.W.Step(0.05);
 			const WorldVehicle* V = R.W.Find(Bus);
 			if (V == nullptr) { Out.bPassed = Out.bBusThere; break; }
@@ -856,4 +859,93 @@ HTS_TEST(Player_LocatorNeverPutsTheTruckOnTheOncomingPath)
 		RoadLocation Loc;
 		HTS_CHECK(L.Locate(Mid.XY(), Mid.Z, -1, Loc, Rd.Tangent(0.5 * Rd.Length()) * -1.0));
 	}
+}
+
+HTS_TEST(Player_TheTruckAsTwoHalvesCoversItAndIsNoWall)
+{
+	// hill-traffic's hairpin jam (D79): one straight box turned against the road's tangent at its middle, plus its bend swing, made the 9.6 m
+	// truck 5-10.5 m wide in a hairpin ("9.6 x 6.9 m" in junction 655): a wall across both lanes. Two halves, each on the road under it with its
+	// own s, d and yaw, lie along the bend. Their cover (one Body for the core's SetPlayer) must hold every point of the real truck, be wider than
+	// the one box by no more than a half's bend allowance (where the one box missed the truck's own bulge), and clearly narrower turned in.
+	double WorstSingle = 0.0, WorstHalves = 0.0;
+	for (const double Radius : { 10.0, 14.0 })
+		for (const double Fraction : { 0.0, 0.3, 0.5 })
+			for (const double YawDeg : { 0.0, 20.0, -20.0 })
+			{
+				WorldRig R(Hairpin(Radius, 3.5, -1.0));
+				RoadLocator L;
+				L.Build(R.Net);
+				const Road& Rd = R.Net.RoadOf(0);
+				const double S = 100.0 + Pi * Radius * Fraction, D = R.Net.LaneCoreD(0, 1, 0, S);
+				const Vec3 P = Rd.Pos(S, D);
+				const Vec2 T = Rd.Tangent(S);
+				const double A = YawDeg * Pi / 180.0;
+				const Vec2 F = T * std::cos(A) + T.Right() * std::sin(A);
+				const std::string At = "radius " + Show(Radius) + ", " + Show(Fraction) + " into the bend, yaw " + Show(YawDeg);
+				Body Single, Merged;
+				std::vector<Body> Halves;
+				HTS_REQUIRE(L.MakePlayerBody(P.XY(), P.Z, F, F * 2.0, 4.8, 1.25, -1, Single));
+				HTS_REQUIRE(L.MakePlayerParts(P.XY(), P.Z, F, F * 2.0, 4.8, 1.25, -1, Halves) == 2);
+				HTS_REQUIRE(L.MergePlayerParts(Halves, Merged));
+				HTS_CHECK(Merged.bIsPlayer && Merged.AgentId == -1 && Merged.Road == 0 && Merged.Dir == Single.Dir);
+				HTS_CHECK_NEAR(Merged.VAlong, Single.VAlong, 0.2); // the front half's own tangent: a few degrees off the middle's on a bend
+				// every point of the real truck (its outline and inside, every 0.2 m) within the cover, to the locator's 0.1 m
+				double Out = 0.0;
+				for (double X = -4.8; X <= 4.8 + 1e-9; X += 0.2)
+					for (double Y = -1.25; Y <= 1.25 + 1e-9; Y += 0.25)
+					{
+						const Vec2 Q = P.XY() + F * X + F.Right() * Y;
+						double Qs = 0.0, Qd = 0.0;
+						Rd.Project(Q, Qs, Qd);
+						Out = std::max(Out, std::max(std::fabs(Qs - Merged.S) - Merged.HalfLen, std::fabs(Qd - Merged.D) - Merged.HalfWidth));
+					}
+				HTS_CHECK_MSG(Out <= 0.1, At + ": a point of the truck " + Show(Out) + " m outside its body");
+				HTS_CHECK_MSG(Merged.HalfWidth <= Single.HalfWidth + 0.35, At + ": halves " + Show(Merged.HalfWidth * 2.0) + " m wide, the one box " + Show(Single.HalfWidth * 2.0));
+				if (YawDeg != 0.0) { WorstSingle = std::max(WorstSingle, Single.HalfWidth); WorstHalves = std::max(WorstHalves, Merged.HalfWidth); }
+			}
+	HTS_CHECK_MSG(WorstHalves < 0.8 * WorstSingle, "turned in: halves " + Show(WorstHalves * 2.0) + " m wide at worst, the one box " + Show(WorstSingle * 2.0) + " m");
+	// a truck on the straight: the halves' cover is the plain box
+	{
+		WorldRig R(Hairpin(10.0, 3.5, -1.0));
+		RoadLocator L;
+		L.Build(R.Net);
+		const Road& Rd = R.Net.RoadOf(0);
+		const Vec3 Q = Rd.Pos(40.0, -1.7);
+		std::vector<Body> Halves;
+		Body M;
+		HTS_REQUIRE(L.MakePlayerParts(Q.XY(), Q.Z, Rd.Tangent(40.0), Vec2(0.0, 0.0), 4.8, 1.25, -1, Halves) == 2 && L.MergePlayerParts(Halves, M));
+		HTS_CHECK_NEAR(M.HalfWidth, 1.25, 1e-3);
+		HTS_CHECK_NEAR(M.HalfLen, 4.8, 0.02);
+		HTS_CHECK_NEAR(M.S, 40.0, 0.05);
+	}
+	// break: nothing, broken numbers, off the road
+	{
+		WorldRig R(Hairpin(10.0, 3.5, -1.0));
+		RoadLocator L;
+		L.Build(R.Net);
+		std::vector<Body> Halves;
+		Body M;
+		HTS_CHECK(!L.MergePlayerParts(Halves, M));
+		HTS_CHECK_EQ(L.MakePlayerParts(Vec2(5000.0, 5000.0), 0.0, Vec2(1.0, 0.0), Vec2(0.0, 0.0), 4.8, 1.25, -1, Halves), 0);
+		HTS_CHECK_EQ(L.MakePlayerParts(Vec2(40.0, 0.0), 0.0, Vec2(NoValue, 0.0), Vec2(0.0, 0.0), 4.8, 1.25, -1, Halves), 0);
+		HTS_CHECK_EQ(L.MakePlayerParts(Vec2(40.0, 0.0), 0.0, Vec2(1.0, 0.0), Vec2(0.0, 0.0), -1.0, 1.25, -1, Halves), 0);
+	}
+}
+
+HTS_TEST(Player_TheHalvesKeepEveryHairpinMeetingSafe)
+{
+	// integration: the hairpin meetings of the one-box tests with the halves' cover as the player's Body: nothing ever goes into the truck, and
+	// where there is room a car and a motorbike still get past
+	for (const char* Type : { "Hill bus", "Hatchback", "Motorbike" })
+		for (const double Radius : { 10.0, 14.0, 25.0 })
+			for (const double Turn : { 1.0, -1.0 })
+				for (const double Fraction : { 0.1, 0.5, 0.9 })
+					for (const bool bSameWay : { false, true })
+					{
+						const HairpinRun H = BusMeetsTheTruckOnAHairpin(Radius, 3.5, Turn, Fraction, bSameWay, Type, true);
+						const std::string Where = std::string(Type) + (bSameWay ? " behind" : " oncoming") + ", radius " + Show(Radius) + ", turn " + Show(Turn) + ", truck at " + Show(Fraction);
+						HTS_CHECK_MSG(H.bBusThere, Where + ": none");
+						HTS_CHECK_MSG(H.Overlaps == 0, Where + ": into the truck " + Show(H.Overlaps) + " steps, deepest " + Show(H.Deepest) + " m" + H.AtDeepest);
+						if (std::string(Type) != "Hill bus" && !bSameWay && Fraction == 0.5) HTS_CHECK_MSG(H.bPassed, Where + ": did not get past");
+					}
 }
