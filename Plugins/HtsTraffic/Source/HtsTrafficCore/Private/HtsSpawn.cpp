@@ -187,6 +187,7 @@ namespace Hts
 				Sample S;
 				S.Road = R;
 				S.S = (K + 0.5) * Step;
+				if ((Rd.FlagsAt(S.S) & RoadFlag::Hairpin) != 0) continue; // nothing is born inside a switchback (D79): the bend wait is judged on the way in
 				S.Where = Rd.Pos(S.S, 0.0).XY();
 				S.PerSample = static_cast<float>(PerKm * Step / 1000.0);
 				if (!IsFinite(S.Where.X) || !IsFinite(S.Where.Y)) continue;
@@ -324,6 +325,7 @@ namespace Hts
 				const Road& Rd = Net->RoadOf(S.Road);
 				const double Len = Rd.Length();
 				const double At = Clamp(S.S + Random.Range(-0.5 * Params.SampleSpacing, 0.5 * Params.SampleSpacing), 8.0, Max(Len - 8.0, 8.0));
+				if ((Rd.FlagsAt(At) & RoadFlag::Hairpin) != 0) continue; // the jitter never lands a vehicle inside a switchback either (D79)
 				const Vec2 P = Rd.Pos(At, 0.0).XY();
 				const double D = NearestObserver(P, Obs);
 				if (D < Inner || D > Outer || Seen(P)) continue;

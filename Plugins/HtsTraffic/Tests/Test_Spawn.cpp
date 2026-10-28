@@ -557,3 +557,65 @@ HTS_TEST(Spawn_AHighwayAheadFillsBeyondTheViewConesReach)
 	HTS_CHECK_MSG(Limited >= 2.5, "with spawns allowed beyond 450 m they hold " + Show(Limited) + " (the 150 m ring and 6 spawns a second keep it under the table's 4.5)");
 	HTS_CHECK_MSG(Limited > Unlimited0 + 2.0, "and the difference is the road ahead filling: " + Show(Limited) + " vs " + Show(Unlimited0));
 }
+
+// ---- D79 (2026-10-28): nothing is born inside a hairpin -----------------------------------------------------------------------------------
+// The producer's jammed hairpin: whatever else happened there, a vehicle that appears in the apex of a switchback is in nobody's plan (the bend
+// wait rule D64-D73 is judged on the way in). The planner keeps no spawn sample on a hairpin-flagged stretch.
+
+namespace
+{
+	/** A road east for 150 m, round a 12 m radius switchback to the right, and 150 m back west: the middle carries the hairpin flags. */
+	RoadGraph OneHairpinRoad()
+	{
+		GraphRoad R;
+		const auto Add = [&R](double S, double X, double Y, double Hdg, double Curv) { R.S.push_back(S); R.X.push_back(X); R.Y.push_back(Y); R.Z.push_back(0.0); R.Hdg.push_back(Hdg); R.Curv.push_back(Curv); R.Grade.push_back(0.0); };
+		double S = 0.0;
+		for (int I = 0; I < 50; ++I, S += 3.0) Add(S, -150.0 + S, 0.0, 0.0, 0.0);
+		const double Radius = 12.0;
+		for (int I = 0; I <= 12; ++I)
+		{
+			const double A = Pi * static_cast<double>(I) / 12.0; // the heading turns from east through south to west (a right turn in a y-south frame)
+			Add(S + Radius * A, Radius * std::sin(A), Radius * (1.0 - std::cos(A)), A, 1.0 / Radius);
+		}
+		S += Radius * Pi;
+		for (int I = 1; I <= 50; ++I) Add(S + 3.0 * I, -3.0 * I, 2.0 * Radius, Pi, 0.0);
+		SetDefaults(R, 1, "NH", 0, 40.0);
+		SetCrossSection(R, 3.6, 1.0, 1.0);
+		RoadGraph G;
+		G.Version = 1;
+		G.Region = "hairpin";
+		G.Run = "t";
+		G.DriveSide = "left";
+		G.Roads = { R };
+		AddComponentOfAllRoads(G, true);
+		return G;
+	}
+}
+
+HTS_TEST(Spawn_NothingIsBornInsideAHairpin)
+{
+	SpawnParams SP = Params(QualityLevel::High);
+	for (double& V : SP.VehiclesPerKm) V = 999.0; // every free place is wanted
+	SP.RingInner = 0.0;
+	SP.PrefillInner = 0.0;
+	Scene S(OneHairpinRoad(), SP, { Watcher(0.0, 12.0) });
+	const Road& R = S.R.Net.RoadOf(0);
+	double HpStart = -1.0, HpEnd = -1.0;
+	for (double X = 0.0; X <= R.Length(); X += 1.0)
+		if ((R.FlagsAt(X) & RoadFlag::Hairpin) != 0) { if (HpStart < 0.0) HpStart = X; HpEnd = X; }
+	HTS_REQUIRE(HpStart > 100.0 && HpEnd > HpStart + 10.0);
+	S.P.Prefill(S.R.W, S.Obs, nullptr);
+	S.Go(60.0);
+	int Inside = 0, Total = 0;
+	for (const SpawnEvent& E : S.P.Log)
+	{
+		++Total;
+		if (E.Road == 0 && E.S >= HpStart && E.S <= HpEnd) ++Inside;
+	}
+	HTS_REQUIRE(Total >= 20);
+	HTS_CHECK_MSG(Inside == 0, std::to_string(Inside) + " of " + std::to_string(Total) + " spawns were inside the hairpin (s " + Show(HpStart) + "-" + Show(HpEnd) + ")");
+	// the road is still filled on both sides of the bend
+	int Before = 0, After = 0;
+	for (const SpawnEvent& E : S.P.Log) { if (E.S < HpStart) ++Before; if (E.S > HpEnd) ++After; }
+	HTS_CHECK_MSG(Before >= 5 && After >= 5, "spawns before the bend " + std::to_string(Before) + ", after " + std::to_string(After));
+}

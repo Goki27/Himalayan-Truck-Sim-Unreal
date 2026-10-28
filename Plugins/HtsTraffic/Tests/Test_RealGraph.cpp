@@ -851,3 +851,76 @@ HTS_TEST(Debug_StepProfile)
 		St.PhaseMs[0] / N, St.PhaseMs[1] / N, St.PhaseMs[2] / N, St.PhaseMs[3] / N, St.PhaseMs[4] / N, St.PhaseMs[5] / N, St.Thinks / N, St.Ticks / N, St.Ticks > 0 ? 100.0 * St.Thinks / St.Ticks : 0.0);
 	std::printf("    contacts %d, guard brakings %d\n", St.Contacts, St.GuardBrakings);
 }
+
+/** A jam around the player on the real graph (D79): the player's body crawls along a road or junction path with the Play's box while the planner's
+ *  population drives around; every 10 s the vehicles within reach are listed with their state. --filter Debug_JunctionJam --set graph=...
+ *  --set road=25895 --set s=14 --set dir=-1 --set speed=0.3 --set halfwidth=3.0 [--set density=1.5 --set seconds=120 --set reach=60]. Only when asked for. */
+HTS_TEST(Debug_JunctionJam)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty() || HtsTest::Setting("road").empty()) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults)) { std::printf("    cannot read or load %s\n", Path.c_str()); return; }
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	const int RoadId = std::atoi(HtsTest::Setting("road").c_str());
+	if (RoadId < 0 || RoadId >= Net.RoadCount()) { std::printf("    no road %d\n", RoadId); return; }
+	const Road& R = Net.RoadOf(RoadId);
+	const int Dir = std::atoi(HtsTest::Setting("dir", "1").c_str()) >= 0 ? 1 : -1;
+	const double Speed = std::atof(HtsTest::Setting("speed", "0.3").c_str()), Seconds = std::atof(HtsTest::Setting("seconds", "120").c_str());
+	const double Reach = std::atof(HtsTest::Setting("reach", "60").c_str());
+	Body Pl;
+	Pl.Road = RoadId;
+	Pl.S = std::atof(HtsTest::Setting("s", "10").c_str());
+	Pl.D = std::atof(HtsTest::Setting("d", "0").c_str());
+	Pl.Dir = Dir;
+	Pl.HalfLen = std::atof(HtsTest::Setting("halflen", "4.8").c_str());
+	Pl.HalfWidth = std::atof(HtsTest::Setting("halfwidth", "1.7").c_str());
+	Pl.bIsPlayer = true;
+	Pl.AgentId = -1;
+	Pl.VAlong = Speed * Dir;
+	WorldParams WP;
+	WP.bDebug = !HtsTest::Setting("debug").empty();
+	TrafficWorld W;
+	W.Init(Net, WP);
+	SpawnPlanner P;
+	SpawnParams SP;
+	SP.Profile.DensityScale = std::atof(HtsTest::Setting("density", "1.5").c_str());
+	P.Init(Net, SP);
+	const Vec2 Centre = R.Pos(Pl.S, 0.0).XY();
+	const std::vector<SpawnObserver> Obs{ SpawnObserver{ Centre, Vec2(0.0, 0.0) } };
+	P.Prefill(W, Obs);
+	std::printf("    road %d%s, the player at s %.1f d %.2f dir %+d at %.1f m/s, box %.1f x %.1f m; %d vehicles around (%.0f, %.0f)\n", RoadId, Net.IsConnectorRoad(RoadId) ? " (a junction path)" : "", Pl.S, Pl.D, Dir, Speed,
+		2.0 * Pl.HalfLen, 2.0 * Pl.HalfWidth, W.VehicleCount(), Centre.X, Centre.Y);
+	int Steps = 0;
+	for (double T = 0.0; T < Seconds && Pl.S > 1.0 && Pl.S < R.Length() - 1.0; T += 0.05, ++Steps)
+	{
+		W.SetPlayer(Pl);
+		P.Update(W, Obs, 0.05);
+		W.Step(0.05);
+		Pl.S += Speed * Dir * 0.05;
+		if (Steps % 200 == 0)
+		{
+			int Standing = 0, Near = 0;
+			std::printf("    t %5.1f player s %.1f:\n", T, Pl.S);
+			for (int I = 0; I < W.VehicleCount(); ++I)
+			{
+				const WorldVehicle& V = W.VehicleAt(I);
+				const VehiclePose Pose = W.PoseOf(V);
+				const double Dist = (Pose.Position.XY() - Centre).Length();
+				if (Dist > Reach) continue;
+				++Near;
+				const Driver& D = V.Brain;
+				if (std::fabs(D.V) < 0.3) ++Standing;
+				std::printf("      %4d %-12s road %6d%s s %6.1f d %5.2f dir %+d v %5.2f %s/%s stood %.0f s%s%s\n", D.Id, D.Type->Name.c_str(), D.RoadId, Net.IsConnectorRoad(D.RoadId) ? "p" : " ", D.S, D.D, D.Dir, D.V,
+					ToString(D.State), ToString(D.PlanRole), V.StandFor, D.DebugText.empty() ? "" : " | ", D.DebugText.c_str());
+			}
+			std::printf("      %d within %.0f m, %d standing; contacts %d%s%s\n", Near, Reach, Standing, W.Stats().Contacts, W.Stats().FirstContact.empty() ? "" : " | first: ", W.Stats().FirstContact.c_str());
+		}
+	}
+}
