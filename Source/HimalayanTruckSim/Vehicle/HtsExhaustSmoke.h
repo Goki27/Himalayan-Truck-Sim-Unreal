@@ -71,6 +71,7 @@ private:
 	FVector PipeLocalDir = FVector(0, 0, 1);       // vehicle space (X forward, Y right, Z up), unit
 	FName VehicleId;
 	float WindX = 0.f, WindY = 0.f, WindZ = 0.f;   // m/s, from the world state
+	float NightScale = 1.f;                        // HtsSmoke::NightTintScale of the place: the pre-lit puffs must not glow at night
 	float AirPullT = 0.f;
 	bool bAirFromWorld = true;
 	bool bMissingLogged = false;

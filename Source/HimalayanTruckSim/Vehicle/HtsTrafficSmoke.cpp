@@ -91,10 +91,12 @@ void UHtsTrafficSmoke::Step(double Dt)
 	if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(W, 0)) Player = Cam->GetCameraLocation(); else return;
 	const double Now = W->GetTimeSeconds();
 	HtsSmoke::Ambient Air;
+	float NightScale = 1.f;
 	if (const UHtsWorldStateSubsystem* Env = W->GetSubsystem<UHtsWorldStateSubsystem>())
 	{
 		const HtsEnv::Sample S = Env->SampleAt(Player);
 		Air.TempC = S.TempC; Air.Humidity01 = S.Humidity;
+		NightScale = static_cast<float>(HtsSmoke::NightTintScale(S.Darkness01));
 	}
 	UNiagaraSystem* System = nullptr;
 
@@ -177,7 +179,7 @@ void UHtsTrafficSmoke::Step(double Dt)
 			const FVector D = A ? A->GetActorQuat().RotateVector(FVector(Dir[0], Dir[1], Dir[2])).GetSafeNormal() : FVector::UpVector;
 			C->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(O.SpawnRate));
 			C->SetVariableFloat(FName("User.Tau0"), static_cast<float>(HtsSmoke::VisibleTau0(HtsSmoke::VisibleK(O), T->Spec.PipeDiameterM)) * HtsSmokeFx::TauGain);
-			C->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(O.Tint[0]), static_cast<float>(O.Tint[1]), static_cast<float>(O.Tint[2]), 1.f));
+			C->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(O.Tint[0]) * NightScale, static_cast<float>(O.Tint[1]) * NightScale, static_cast<float>(O.Tint[2]) * NightScale, 1.f));
 			C->SetVariableVec3(FName("User.ExitDir"), D);
 			C->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(FMath::Min(O.ExitSpeedMs, 25.0) * 100.0) * HtsSmokeFx::VelocityScale);
 			C->SetVariableFloat(FName("User.Buoyancy"), static_cast<float>(O.BuoyancyAccel * 100.0));

@@ -729,6 +729,24 @@ HTS_TEST(SmokeFx_Wake_Carries_The_Smoke_Along_With_The_Truck)
 	HTS_CHECK_NEAR(WakeCarry(-6.0), WakeCarry(6.0), 1e-9);           // reversing carries it just the same (the caller supplies the velocity vector)
 }
 
+HTS_TEST(SmokeFx_Night_Smoke_Is_Not_A_Glowing_Column)
+{
+	// 2026-10-28 night film: the puffs were pre-lit white and stayed bright at 22:00, a lit column 20 m high in the dark; the tint is scaled by the darkness of the place
+	HTS_CHECK_NEAR(NightTintScale(0.0), 1.0, 1e-9);                  // day: untouched
+	HTS_CHECK(NightTintScale(1.0) <= 0.06 && NightTintScale(1.0) > 0.0);   // night: nearly black, not invisible (moon, sky glow)
+	double Prev = 2.0;
+	for (int I = 0; I <= 20; ++I) { const double S = NightTintScale(I / 20.0); HTS_CHECK(S <= Prev + 1e-12); Prev = S; }    // darker place, darker smoke, never brighter
+	HTS_CHECK(NightTintScale(0.5) > 0.2 && NightTintScale(0.5) < 0.8);      // dusk is in between
+}
+
+HTS_TEST(SmokeFx_Night_Scale_Breaks_On_Foreign_Numbers)
+{
+	HTS_CHECK_NEAR(NightTintScale(Nan), 1.0, 1e-9);                  // unknown light: the old look, not a black plume
+	HTS_CHECK_NEAR(NightTintScale(-5.0), 1.0, 1e-9);
+	HTS_CHECK(NightTintScale(5.0) <= 0.06 && NightTintScale(Inf) <= 0.06);
+	HTS_CHECK(NightTintScale(-Inf) == 1.0);
+}
+
 HTS_TEST(SmokeFx_Wake_Breaks_On_Foreign_Numbers)
 {
 	HTS_CHECK_NEAR(WakeCarry(Nan), 0.0, 1e-9);

@@ -155,6 +155,7 @@ void UHtsExhaustSmoke::PullAir(float Dt)
 	{
 		const HtsEnv::Sample S = Env->SampleAt(GetOwner()->GetActorLocation());
 		Air.TempC = S.TempC; Air.Humidity01 = S.Humidity;
+		NightScale = static_cast<float>(HtsSmoke::NightTintScale(S.Darkness01));
 		WindX = static_cast<float>(S.WindX); WindY = static_cast<float>(S.WindY); WindZ = static_cast<float>(S.WindZ);
 	}
 }
@@ -215,7 +216,7 @@ void UHtsExhaustSmoke::PushToNiagara(float Dt)
 	const FVector WakeWind = AirCmS + Vel * static_cast<float>(HtsSmoke::WakeCarry(Vel.Size() / 100.0));
 	Fx->SetVariableFloat(FName("User.SpawnRate"), static_cast<float>(Out.SpawnRate) * TuneRate);
 	Fx->SetVariableFloat(FName("User.Tau0"), static_cast<float>(HtsSmoke::VisibleTau0(HtsSmoke::VisibleK(Out), EngineSpec.PipeDiameterM)) * HtsSmokeFx::TauGain * TuneTau);      // optical depth through the pipe's width: the opacity of the puff at birth is 1 - exp(-Tau0)
-	Fx->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(Out.Tint[0]), static_cast<float>(Out.Tint[1]), static_cast<float>(Out.Tint[2]), 1.f));
+	Fx->SetVariableLinearColor(FName("User.Tint"), FLinearColor(static_cast<float>(Out.Tint[0]) * NightScale, static_cast<float>(Out.Tint[1]) * NightScale, static_cast<float>(Out.Tint[2]) * NightScale, 1.f));
 	Fx->SetVariableVec3(FName("User.ExitDir"), Dir);
 	Fx->SetVariableFloat(FName("User.ExitSpeed"), static_cast<float>(FMath::Min(Out.ExitSpeedMs, static_cast<double>(TuneExitMs)) * 100.0) * HtsSmokeFx::VelocityScale);            // cm/s
 	Fx->SetVariableFloat(FName("User.Buoyancy"), static_cast<float>(Out.BuoyancyAccel * 100.0));          // cm/s2

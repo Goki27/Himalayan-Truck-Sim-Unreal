@@ -408,6 +408,13 @@ namespace HtsSmoke
 		return 0.45 * Cl01(std::fabs(Fin(SpeedMs, 0.0)) / 4.0);        // shortcut: one number for the whole body length, upgrade when the stack of a lorry (behind the cab, in the free stream) needs its own
 	}
 
+	double NightTintScale(double Darkness01)
+	{
+		if (std::isnan(Darkness01)) return 1.0;                          // unknown light: the old look, not a black plume
+		const double D = std::min(1.0, std::max(0.0, Darkness01));
+		return 1.0 - 0.97 * D;                                           // shortcut: the puffs are pre-lit in the flipbook, so this only dims them (no light from the truck own lamps), upgrade with a lit material
+	}
+
 	double VisibleK(const Out& O)
 	{
 		auto P = [](double V) { return Cl(Fin(V, 0.0), 0.0, 1000.0); };
