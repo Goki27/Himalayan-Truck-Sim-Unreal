@@ -107,3 +107,42 @@ HTS_TEST(CabGauges_Heavy_Yak_Needles_Point_Where_The_Dial_Texture_Says)
 	HTS_CHECK_NEAR(HtsVeh::NeedleAngleDeg(-50.0, 0.0, 3000.0, 208.0), 0.0, 1e-9);
 	HTS_CHECK_NEAR(HtsVeh::NeedleAngleDeg(std::nan(""), 0.0, 3000.0, 208.0), 0.0, 1e-9);
 }
+
+HTS_TEST(CabGauges_Driver_Side_Setting_Matches_The_Cabs_In_The_Build)
+{
+	// Data/Vehicles/cab_side.json puts the cab view's eye on the driver's side. If it says "right" while the cabs are still left-hand drive, the producer sees the passenger seat of a left-hand dash (main chat's
+	// condition 2026-10-28): the setting changes in the SAME commit as the right-hand cabs. The proof of a cab's side is data made from the meshes: the authored camera_eye of the catalogue and the pivots of the
+	// dash gauges (cab_gauges.json) lie on the driver's side of the centre line.
+	HtsWorld::Json Side, Catalogue, Gauges;
+	HTS_REQUIRE(ReadJson("Data/Vehicles/cab_side.json", Side));
+	HTS_REQUIRE(ReadJson("Data/Vehicles/catalogue.json", Catalogue));
+	HTS_REQUIRE(ReadJson("Data/Vehicles/cab_gauges.json", Gauges));
+	const std::string Name = Side.StringOr("side", "");
+	HTS_REQUIRE(Name == "left" || Name == "right");
+	const double Sign = Name == "right" ? 1.0 : -1.0;
+	const HtsWorld::Json* Vehicles = Catalogue.Find("vehicles");
+	HTS_REQUIRE(Vehicles && Vehicles->IsArray());
+	int Cabs = 0;
+	for (size_t I = 0; I < Vehicles->Size(); ++I)
+	{
+		const HtsWorld::Json& V = Vehicles->At(I);
+		if (!V.BoolOr("drivable", false)) continue;
+		const HtsWorld::Json* Eye = V.Find("camera_eye");
+		HTS_REQUIRE(Eye && Eye->Size() == 3);
+		++Cabs;
+		HTS_CHECK_MSG(Eye->NumberAt(1) * Sign > 0.05, "cab_side.json says " + Name + " but the camera_eye of " + V.StringOr("folder") + " is at Y " + HtsTest::Show(Eye->NumberAt(1)) + ": change both in one commit");
+	}
+	HTS_CHECK(Cabs >= 3);
+	const HtsWorld::Json* Models = Gauges.Find("models");
+	HTS_REQUIRE(Models && Models->IsArray());
+	for (size_t M = 0; M < Models->Size(); ++M)
+	{
+		const HtsWorld::Json& Model = Models->At(M);
+		const HtsWorld::Json* List = Model.Find("needles");
+		HTS_REQUIRE(List && List->IsArray());
+		double Sum = 0.0;
+		for (size_t N = 0; N < List->Size(); ++N) Sum += List->At(N).Find("pivot")->NumberAt(1);
+		const double Mean = List->Size() ? Sum / static_cast<double>(List->Size()) : 0.0;
+		HTS_CHECK_MSG(Mean * Sign > 0.0, "cab_side.json says " + Name + " but the dash gauges of " + Model.StringOr("folder") + " are on the other side (mean Y " + HtsTest::Show(Mean) + ")");
+	}
+}

@@ -283,7 +283,7 @@ private:
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UStaticMeshComponent>> PartMeshes;
 	void LoadCabNeedles();
 	HtsVeh::DriverSide ReadDriverSide() const;
-	HtsVeh::DriverSide DriverSideNow = HtsVeh::DriverSide::Right;       // the side of the cab the driver sits on: the eye of the cab view
+	HtsVeh::DriverSide DriverSideNow = HtsVeh::DriverSide::Left;       // the side of the cab the driver sits on: the eye of the cab view
 	void UpdateCabNeedles(float Dt);
 	HtsVeh::WheelFollower WheelFollower;                        // the steering wheel as the driver sees it (rate limited, unwrapped)
 	float WheelVisualRad = 0.f;

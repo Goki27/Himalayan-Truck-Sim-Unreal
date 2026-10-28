@@ -463,12 +463,12 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 
 HtsVeh::DriverSide AHtsTruckPawn::ReadDriverSide() const
 {
-	// the side of the driver: the data file, right (India) when it is missing or says nothing usable
+	// the side of the driver: the data file; left (the side of the models in the build) when it is missing or says nothing usable
 	FString Text;
 	TSharedPtr<FJsonObject> Root;
 	FString Name;
 	if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Vehicles/cab_side.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid()) Root->TryGetStringField(TEXT("side"), Name);
-	return HtsVeh::DriverSideFromName(TCHAR_TO_UTF8(*Name), HtsVeh::DriverSide::Right);
+	return HtsVeh::DriverSideFromName(TCHAR_TO_UTF8(*Name), HtsVeh::DriverSide::Left);
 }
 
 void AHtsTruckPawn::LoadCabNeedles()
