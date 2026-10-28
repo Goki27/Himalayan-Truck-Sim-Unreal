@@ -11,7 +11,7 @@ namespace HtsVeh
 	{
 		constexpr int Width = 320, Height = 192;      // render target of one mirror (px): small, the mirror is a small part of the picture
 		constexpr double FovDeg = 45.0;               // what a flat side mirror shows
-		constexpr double OutwardDeg = 22.0;           // the camera looks this far outward from straight back: the field (45 degrees) then ends at the truck's own side, no body in the tile (the first filmed tiles at 8 degrees were 55 % dark body)
+		constexpr double OutwardDeg = 12.0;           // the camera looks this far outward (away from the truck) from straight back: the road behind fills the tile, the truck's own side only the inner 10-15 %
 		constexpr double CaptureOffsetM = 0.4;        // and sits this far outward of the housing centre ...
 		constexpr double CapturePitchDeg = -3.0;      // ... a little down: the road, not the sky
 		constexpr double RateHz = 20.0;               // each visible mirror is rendered this often
@@ -73,7 +73,7 @@ namespace HtsVeh
 		}
 
 		/** The yaw (degrees, in the vehicle's frame) a mirror's capture camera looks: back, turned outward. */
-		inline double LookYawDeg(bool bLeft) { return bLeft ? 180.0 - OutwardDeg : -180.0 + OutwardDeg; }
+		inline double LookYawDeg(bool bLeft) { return bLeft ? -180.0 + OutwardDeg : 180.0 - OutwardDeg; }
 
 		/** Which mirror to render this frame (-1: none): the visible one that has waited longest, when it has waited 1 / RateHz; one a frame at most. A mirror that was hidden is rendered at once when it shows. */
 		class Scheduler
