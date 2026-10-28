@@ -56,6 +56,23 @@ HTS_SCENARIO(switchback_units)
 			C.Expect(MinR >= 13.5, N + Side + TEXT("no bend tighter than 14 m"), FString::Printf(TEXT("%.2f"), MinR));
 			C.Expect(FMath::Abs(MaxV - 40.0) < 0.2, N + Side + TEXT("reaches 26 + 14 m off the line"), FString::Printf(TEXT("%.2f"), MaxV));
 		}
+		// one-sided: three hairpins (far, near, far), legs from 14 to 40 m off the line, all on one side; the near hairpin touches the line
+		for (const bool bLeft : { true, false })
+		{
+			const double W3 = HtsSwitchbacks::ChordFor(3, 14.0);
+			const TArray<FVector2d> Z = HtsSwitchbacks::Zigzag(FVector2d(0, 0), FVector2d(W3, 0), 3, 40.0, 14.0, 2.0, bLeft, true);
+			const FString Side = bLeft ? TEXT("one-sided left: ") : TEXT("one-sided right: ");
+			C.Expect(Z.Num() > 50 && Z[0].IsNearlyZero(1e-6) && FVector2d::Distance(Z.Last(), FVector2d(W3, 0)) < 1e-3, N + Side + TEXT("starts and ends on the line"));
+			if (Z.Num() < 3) continue;
+			double L = 0.0, Other = 0.0, Far = 0.0;
+			for (int32 k = 1; k < Z.Num(); ++k) L += FVector2d::Distance(Z[k - 1], Z[k]);
+			for (const FVector2d& Q : Z) { const double V = bLeft ? Q.Y : -Q.Y; Other = FMath::Min(Other, V); Far = FMath::Max(Far, V); }
+			const double Want = HtsSwitchbacks::LengthOf(3, 40.0, 14.0, true);
+			C.Expect(FMath::Abs(L - Want) < 0.01 * Want, N + Side + TEXT("as long as LengthOf"), FString::Printf(TEXT("%.1f (want %.1f)"), L, Want));
+			C.Expect(Other >= -0.01, N + Side + TEXT("never on the other side of the line"), FString::Printf(TEXT("%.2f"), Other));
+			C.Expect(FMath::Abs(Far - 54.0) < 0.2, N + Side + TEXT("reaches 40 + 14 m out"), FString::Printf(TEXT("%.2f"), Far));
+		}
+		C.Expect(HtsSwitchbacks::Zigzag(FVector2d(0, 0), FVector2d(84, 0), 2, 40.0, 14.0, 2.0, true, true).Num() == 0, N + TEXT("one-sided wants an odd number of hairpins"));
 		C.Expect(HtsSwitchbacks::Zigzag(FVector2d(0, 0), FVector2d(84, 0), 0, 26.0, 14.0, 2.0, true).Num() == 0 && HtsSwitchbacks::Zigzag(FVector2d(0, 0), FVector2d(84, 0), 2, 10.0, 14.0, 2.0, true).Num() == 0
 			&& HtsSwitchbacks::Zigzag(FVector2d(0, 0), FVector2d(0, 0), 2, 26.0, 14.0, 2.0, true).Num() == 0, N + TEXT("no zigzag for no hairpins, legs shorter than the radius, or no line"));
 
@@ -80,6 +97,14 @@ HTS_SCENARIO(switchback_units)
 			C.Expect(St.Steep == 1 && St.Lengthened == 0 && St.NoRoom == 1 && Net.Roads[0].Pts.Num() == 61, N + TEXT("no room: counted, left alone"), FString::Printf(TEXT("%d lengthened, %d no room"), St.Lengthened, St.NoRoom));
 		}
 		{
+			// another SH 15 m to the west all along (SH 10 and SH 11370 above Haldwani): the zigzag goes east, never west of the old road's corridor
+			FHtsSwitchbackStats St;
+			const FHtsRoadNetwork Net = Run({ SbRoad(1, 1, 6.6, FVector3d(0, -150, 150), FVector3d(0, 150, 90)), SbRoad(2, 1, 6.6, FVector3d(-15, -200, 120), FVector3d(-15, 200, 120)) }, St);
+			double West = 0.0;
+			for (const FVector3d& P : Net.Roads[0].Pts) West = FMath::Min(West, P.X);
+			C.Expect(St.Lengthened == 1 && West >= -(4.8 + 1.0) - 0.01, N + TEXT("a neighbour 15 m to one side: lengthened on the other side"), FString::Printf(TEXT("%d lengthened, westmost %.1f m"), St.Lengthened, West));
+		}
+		{
 			// a gentle SH, an ODR, a bridge and a closed link are not touched
 			FHtsSwitchbackStats St;
 			FHtsRoad Br = SbRoad(3, 1, 6.6, FVector3d(500, -150, 150), FVector3d(500, 150, 90)); Br.bBridge = true;
@@ -94,6 +119,22 @@ HTS_SCENARIO(switchback_units)
 			double Gap = 1e9;
 			for (const FVector3d& A : Net.Roads[0].Pts) for (const FVector3d& B : Net.Roads[1].Pts) Gap = FMath::Min(Gap, FVector2d::Distance(FVector2d(A.X, A.Y), FVector2d(B.X, B.Y)));
 			C.Expect(Gap >= 2.0 * 4.8 + 6.0 - 0.5, N + TEXT("two zigzags side by side keep their room"), FString::Printf(TEXT("%.1f m between the centre lines, %d lengthened"), Gap, St.Lengthened));
+		}
+		{
+			// a steep SH on a gentle arc (300 m radius): a zigzag only where the road runs along its chord, never a corner at a joint (rb9: SH 10 got bends of 3.6 m where the zigzag met a bending road)
+			FHtsRoad Arc3; Arc3.Uid = 1; Arc3.Cls = 1; Arc3.Width = 6.6;
+			for (int32 k = 0; k <= 60; ++k) { const double T = -0.5 + k / 60.0; Arc3.Pts.Add(FVector3d(300.0 * FMath::Sin(T) , 300.0 * (1.0 - FMath::Cos(T)), 150.0 - 60.0 * k / 60.0)); }
+			FHtsSwitchbackStats St;
+			const FHtsRoadNetwork Net = Run({ Arc3 }, St);
+			const TArray<FVector3d>& P = Net.Roads[0].Pts;
+			double MinR = 1e9;
+			for (int32 k = 2; k + 2 < P.Num(); ++k)
+			{
+				const FVector2d A(P[k - 2].X, P[k - 2].Y), B(P[k].X, P[k].Y), Cc(P[k + 2].X, P[k + 2].Y);
+				const double Cr = FMath::Abs((B.X - A.X) * (Cc.Y - A.Y) - (B.Y - A.Y) * (Cc.X - A.X));
+				if (Cr > 1e-6) MinR = FMath::Min(MinR, FVector2d::Distance(A, B) * FVector2d::Distance(B, Cc) * FVector2d::Distance(Cc, A) / (2.0 * Cr));
+			}
+			C.Expect(MinR >= 13.0, N + TEXT("a road on an arc: no corner where a zigzag meets it"), FString::Printf(TEXT("tightest %.1f m, %d lengthened"), MinR, St.Lengthened));
 		}
 		{
 			// odd input: a road of NaN, a road of one point

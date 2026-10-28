@@ -634,18 +634,10 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		}
 		Report(TEXT("restored roads (second call)"), Cur);
 	}
-	if (Options.Bends.bEnabled)
-	{
-		// the opener a second time, after the late steps: the roads that the restoration added and the roads that stacking, crossings and joint gaps changed after the first call were never opened (register row I117;
-		// 160 of 513 bends under the class radius lay on restored roads); roads that are fine are not touched, the crossing check of the opener is the same
-		FHtsBendStats BS2;
-		HtsNetworkOps::OpenBends(Cur, Options.Bends, BS2);
-		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: late %s"), *BS2.ToString());
-	}
 	if (Options.Switchbacks.bEnabled)
 	{
-		// highways too short for their drop get a zigzag, after the restoration (its stretches of the skeleton run straight down the slope: SH 10 above Haldwani, 22 % over 220 m) and the opener, before the
-		// clearance lift and the grade solve (which lays the heights over the longer road)
+		// highways too short for their drop get a zigzag, after the restoration (its stretches of the skeleton run straight down the slope: SH 10 above Haldwani, 22 % over 220 m) and the first opener, before the
+		// late bend opener (it rounds what is left of the corners where a zigzag joins a winding road; the zigzag's own 14 m bends are over its target) and the grade solve (which lays the heights over the longer road)
 		FHtsSwitchbackOptions SO = Options.Switchbacks;
 		SO.EdgeLo = Options.Sanity.MinXY; SO.EdgeHi = Options.Sanity.MaxXY;
 		FHtsSwitchbackStats SS;
@@ -653,6 +645,14 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: %s"), *SS.ToString());
 		for (int32 i = 0; i < SS.NoRoomAt.Num(); ++i) UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: switchbacks: no room on road %d at (%.1f, %.1f, %.1f)"), SS.NoRoomUid[i], SS.NoRoomAt[i].X, SS.NoRoomAt[i].Y, SS.NoRoomAt[i].Z);
 		if (Stats) Stats->SwitchbacksMade = Made;
+	}
+	if (Options.Bends.bEnabled)
+	{
+		// the opener a second time, after the late steps: the roads that the restoration added and the roads that stacking, crossings and joint gaps changed after the first call were never opened (register row I117;
+		// 160 of 513 bends under the class radius lay on restored roads); roads that are fine are not touched, the crossing check of the opener is the same
+		FHtsBendStats BS2;
+		HtsNetworkOps::OpenBends(Cur, Options.Bends, BS2);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: late %s"), *BS2.ToString());
 	}
 	if (Options.Clearance.bEnabled)
 	{

@@ -45,12 +45,12 @@ namespace HtsSwitchbacks
 {
 	/**
 	 * The zigzag from P0 to P1 in plan: quarter turn to the left (bFirstLeft) or right of the line, Hairpins legs across it reaching LegHalf to either side, a quarter turn back; every Step metres, both ends included.
-	 * The chord P0 - P1 has to be ChordFor(Hairpins, Radius) long.
+	 * The chord P0 - P1 has to be ChordFor(Hairpins, Radius) long. bOneSided: every leg on the first side, between R and LegHalf off the line (an odd number of hairpins, far and near in turn; the near ones touch the line): for a road with a neighbour close on the other side (SH 10 runs 15 m beside SH 11370 above Haldwani).
 	 */
-	HTSWORLDGENCORE_API TArray<FVector2d> Zigzag(const FVector2d& P0, const FVector2d& P1, int32 Hairpins, double LegHalf, double Radius, double Step, bool bFirstLeft);
+	HTSWORLDGENCORE_API TArray<FVector2d> Zigzag(const FVector2d& P0, const FVector2d& P1, int32 Hairpins, double LegHalf, double Radius, double Step, bool bFirstLeft, bool bOneSided = false);
 	HTSWORLDGENCORE_API double ChordFor(int32 Hairpins, double Radius);
 	/** Plan length of that zigzag. */
-	HTSWORLDGENCORE_API double LengthOf(int32 Hairpins, double LegHalf, double Radius);
+	HTSWORLDGENCORE_API double LengthOf(int32 Hairpins, double LegHalf, double Radius, bool bOneSided = false);
 	/** The stage. Returns the roads lengthened. */
 	HTSWORLDGENCORE_API int32 Lengthen(FHtsRoadNetwork& Net, const FHtsSwitchbackOptions& Options, FHtsSwitchbackStats& Stats);
 }

@@ -2,6 +2,7 @@
 
 #include "HtsMath.h"
 #include "HtsRoadClasses.h"
+#include "HtsWorldGenCore.h"
 
 namespace HtsSwitchbacksImpl
 {
@@ -59,15 +60,16 @@ namespace HtsSwitchbacksImpl
 
 double HtsSwitchbacks::ChordFor(int32 Hairpins, double Radius) { return 2.0 * Radius * (Hairpins + 1); }
 
-double HtsSwitchbacks::LengthOf(int32 Hairpins, double LegHalf, double Radius)
+double HtsSwitchbacks::LengthOf(int32 Hairpins, double LegHalf, double Radius, bool bOneSided)
 {
+	if (bOneSided) return UE_DOUBLE_PI * Radius * (Hairpins + 1) + (Hairpins + 1) * (LegHalf - Radius);
 	return UE_DOUBLE_PI * Radius * (Hairpins + 1) + 2.0 * (LegHalf - Radius) + 2.0 * LegHalf * (Hairpins - 1);
 }
 
-TArray<FVector2d> HtsSwitchbacks::Zigzag(const FVector2d& P0, const FVector2d& P1, int32 Hairpins, double LegHalf, double Radius, double Step, bool bFirstLeft)
+TArray<FVector2d> HtsSwitchbacks::Zigzag(const FVector2d& P0, const FVector2d& P1, int32 Hairpins, double LegHalf, double Radius, double Step, bool bFirstLeft, bool bOneSided)
 {
 	TArray<FVector2d> Out;
-	if (Hairpins < 1 || !(Radius > 0.0) || !(LegHalf >= Radius) || !(Step > 0.0) || FVector2d::Distance(P0, P1) < 1e-6) return Out;
+	if (Hairpins < 1 || !(Radius > 0.0) || !(LegHalf >= Radius) || !(Step > 0.0) || FVector2d::Distance(P0, P1) < 1e-6 || (bOneSided && Hairpins % 2 == 0)) return Out;
 	const FVector2d U = (P1 - P0).GetSafeNormal(), V(-U.Y, U.X);
 	const double Sg = bFirstLeft ? 1.0 : -1.0, R = Radius, A = LegHalf;
 	TArray<FVector2d> L;                                                 // in the frame of the line (u along it, v to its left)
@@ -88,9 +90,9 @@ TArray<FVector2d> HtsSwitchbacks::Zigzag(const FVector2d& P0, const FVector2d& P
 	double Side = Sg;                                                     // the side the current leg runs to
 	for (int32 i = 0; i < Hairpins; ++i)
 	{
-		Line(FVector2d(Ui, Side * A));                                    // the leg out to that side
-		// the hairpin: round (Ui + R, Side A) from (Ui, Side A) over the far side to (Ui + 2R, Side A)
-		const FVector2d C(Ui + R, Side * A);
+		const double Vend = !bOneSided ? Side * A : (Side == Sg ? Sg * A : Sg * R);           // where the leg ends: across to the other side, or (one-sided) out to the far side and back to the near one
+		Line(FVector2d(Ui, Vend));
+		const FVector2d C(Ui + R, Vend);                                  // the hairpin: round (Ui + R, Vend), bulging on in the leg's direction
 		Arc(C, UE_DOUBLE_PI, Side > 0.0 ? 0.0 : 2.0 * UE_DOUBLE_PI);
 		Ui += 2.0 * R;
 		Side = -Side;
@@ -119,14 +121,25 @@ int32 HtsSwitchbacks::Lengthen(FHtsRoadNetwork& Net, const FHtsSwitchbackOptions
 		const double Extra = FMath::Max(0.0, Drop - O.SolveSlackM) / O.MaxGrade - L;
 		if (Extra < O.MinExtraM) continue;
 		++Stats.Steep;
+		// debugging aid: HTS_DEBUG_SWITCHBACK=<uid> logs every window tried on that road and what blocked it
+		const bool bDbg = FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_DEBUG_SWITCHBACK")) == FString::FromInt(Rd.Uid);
+		FString Blocker;
+		if (bDbg) UE_LOG(LogHtsWorldGen, Log, TEXT("SWITCHBACKDBG road %d: %.0f m long, drop %.1f m, lacks %.0f m"), Rd.Uid, L, Drop, Extra);
 		const double H = SbHalf(Rd);
 		bool bDone = false;
 		// the fewest hairpins with the widest legs first: a zigzag of h hairpins adds LengthOf - ChordFor
 		for (int32 Hp = 1; Hp <= O.MaxHairpins && !bDone; ++Hp)
 		{
-			for (double A = O.LegHalfM; A >= O.MinLegHalfM - 1e-6 && !bDone; A -= 4.0)
+			// the shapes in turn: legs across the line on both sides (widest first), then legs on one side only (an odd number of hairpins, legs reaching out to 2 LegHalfM: a road with a neighbour close on the other side)
+			TArray<TPair<bool, double>> Shapes;
+			for (double A = O.LegHalfM; A >= O.MinLegHalfM - 1e-6; A -= 4.0) Shapes.Add({ false, A });
+			if (Hp % 2 == 1) for (double A = 2.0 * O.LegHalfM; A >= O.MinLegHalfM + O.RadiusM - 1e-6; A -= 8.0) Shapes.Add({ true, A });
+			for (const TPair<bool, double>& Shape : Shapes)
 			{
-				if (LengthOf(Hp, A, O.RadiusM) - ChordFor(Hp, O.RadiusM) < Extra) continue;
+				if (bDone) break;
+				const bool bOne = Shape.Key;
+				const double A = Shape.Value;
+				if (LengthOf(Hp, A, O.RadiusM, bOne) - ChordFor(Hp, O.RadiusM) < Extra) continue;
 				const double W = ChordFor(Hp, O.RadiusM);
 				if (L - 2.0 * O.EndKeepM < W) continue;
 				// the window: from the middle of the road outwards, every 5 m; its far end is where the road is W away in a straight line, and the road between has to be nearly straight
@@ -141,17 +154,22 @@ int32 HtsSwitchbacks::Lengthen(FHtsRoadNetwork& Net, const FHtsSwitchbackOptions
 					while (S1 < L - O.EndKeepM && FVector2d::Distance(HtsXy(SbAt(Rd.Pts, S, S1)), HtsXy(A3)) < W) S1 += 0.25;
 					const FVector3d B3 = SbAt(Rd.Pts, S, S1);
 					const double Chord = FVector2d::Distance(HtsXy(A3), HtsXy(B3));
-					if (FMath::Abs(Chord - W) > 0.5 || S1 - S0 > 1.05 * W || S1 > L - O.EndKeepM) continue;
+					if (FMath::Abs(Chord - W) > 0.5 || S1 - S0 > 1.3 * W || S1 > L - O.EndKeepM) continue;          // (the road between is replaced: it may wind)
+					// the road runs along the chord where the zigzag leaves and joins it (within 30 degrees over 6 m each side; the late bend opener rounds what is left of the joint): more and the joint would keep a corner (rb9: SH 10 at 1279, 3796)
+					const FVector2d Cu = (HtsXy(B3) - HtsXy(A3)).GetSafeNormal();
+					auto Along = [&](double At) { const FVector2d T = (HtsXy(SbAt(Rd.Pts, S, At + 6.0)) - HtsXy(SbAt(Rd.Pts, S, At - 6.0))).GetSafeNormal(); return FVector2d::DotProduct(T, Cu) >= FMath::Cos(FMath::DegreesToRadians(30.0)); };
+					if (!Along(S0) || !Along(S1)) continue;
 					for (const bool bLeft : { true, false })
 					{
-						const TArray<FVector2d> Z = Zigzag(HtsXy(A3), HtsXy(B3), Hp, A, O.RadiusM, O.StepM, bLeft);
+						const TArray<FVector2d> Z = Zigzag(HtsXy(A3), HtsXy(B3), Hp, A, O.RadiusM, O.StepM, bLeft, bOne);
 						if (Z.Num() < 3) continue;
 						// room: every other road and junction surface ClearM beyond both edges; the road itself too, away from the window; inside the landscape
 						const double Keep = O.RadiusM + 2.0 * H + O.ClearM;
 						bool bFree = true;
 						for (const FVector2d& Q : Z)
 						{
-							if (Q.X < O.EdgeLo + O.EdgeM || Q.X > O.EdgeHi - O.EdgeM || Q.Y < O.EdgeLo + O.EdgeM || Q.Y > O.EdgeHi - O.EdgeM) { bFree = false; break; }
+							if (FMath::Abs(FVector2d::DotProduct(Q - HtsXy(A3), FVector2d(-Cu.Y, Cu.X))) <= H + 1.0) continue;          // inside the old road's corridor: the road was already there (SH 10 runs 15 m beside SH 11370 above Haldwani)
+							if (Q.X < O.EdgeLo + O.EdgeM || Q.X > O.EdgeHi - O.EdgeM || Q.Y < O.EdgeLo + O.EdgeM || Q.Y > O.EdgeHi - O.EdgeM) { bFree = false; if (bDbg) Blocker = TEXT("the landscape edge"); break; }
 							const int32 Gi = FMath::FloorToInt32(Q.X / FSbObstacles::Cell), Gj = FMath::FloorToInt32(Q.Y / FSbObstacles::Cell);
 							for (int32 di = -3; di <= 3 && bFree; ++di)
 								for (int32 dj = -3; dj <= 3 && bFree; ++dj)
@@ -159,11 +177,11 @@ int32 HtsSwitchbacks::Lengthen(FHtsRoadNetwork& Net, const FHtsSwitchbackOptions
 										for (const FSbObstacles::FPt& P : *Cell)
 										{
 											if (P.Road == r && P.S > S0 - Keep && P.S < S1 + Keep) continue;          // the stretch that is replaced and the road that joins it
-											if (FVector2d::Distance(P.P, Q) < H + P.Half + O.ClearM) { bFree = false; break; }
+											if (FVector2d::Distance(P.P, Q) < H + P.Half + O.ClearM) { bFree = false; if (bDbg) Blocker = P.Road >= 0 ? FString::Printf(TEXT("road %d (class %d) at (%.0f, %.0f)"), Net.Roads[P.Road].Uid, Net.Roads[P.Road].Cls, P.P.X, P.P.Y) : FString::Printf(TEXT("a junction surface at (%.0f, %.0f)"), P.P.X, P.P.Y); break; }
 										}
 							if (!bFree) break;
 						}
-						if (!bFree) continue;
+						if (!bFree) { if (bDbg) UE_LOG(LogHtsWorldGen, Log, TEXT("SWITCHBACKDBG road %d: %d hairpins, legs %.0f m%s, window at s %.0f (chord %.0f m, road %.0f m), %s side: blocked by %s"), Rd.Uid, Hp, A, bOne ? TEXT(" (one side)") : TEXT(""), S0, W, S1 - S0, bLeft ? TEXT("left") : TEXT("right"), *Blocker); continue; }
 						// the new course: the road up to the window, the zigzag, the road after it; the heights run evenly along the whole new course between the two ends
 						TArray<FVector3d> NewPts;
 						int32 k = 0;
@@ -178,6 +196,7 @@ int32 HtsSwitchbacks::Lengthen(FHtsRoadNetwork& Net, const FHtsSwitchbackOptions
 						Rd.Pts = MoveTemp(NewPts);
 						Stats.Hairpins += Hp;
 						++Stats.Lengthened;
+						UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: switchbacks: road %d (class %d) lengthened by %.0f m with %d hairpins at (%.1f, %.1f)"), Rd.Uid, Rd.Cls, S2.Last() - L, Hp, 0.5 * (A3.X + B3.X), 0.5 * (A3.Y + B3.Y));
 						++Done;
 						Obs = FSbObstacles(Net);
 						bDone = true;

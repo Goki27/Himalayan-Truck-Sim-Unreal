@@ -139,8 +139,8 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	{ FString Si; if (FParse::Value(*Params, TEXT("Sites="), Si) && !Si.IsEmpty()) O.SitesFile = FPaths::ConvertRelativePathToFull(Si); }
 	if (FParse::Value(*Params, TEXT("Lat0="), O.Geo.Lat0) | FParse::Value(*Params, TEXT("Lon0="), O.Geo.Lon0)) O.Geo.Update();            // the centre of the map where the project settings do not hold the region (a build copy)
 	O.Mesher.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
-	O.Mesher.bApexes = !FParse::Param(*Params, TEXT("NoApexes"));
-	O.Mesher.Switchbacks.bEnabled = !FParse::Param(*Params, TEXT("NoSwitchbacks"));                // highways too short for their drop get a zigzag (A4)                                  // hairpin apexes widened for the truck (D-HP1)
+	O.Mesher.bApexes = !FParse::Param(*Params, TEXT("NoApexes"));                                  // hairpin apexes widened for the truck (D-HP1)
+	O.Mesher.Switchbacks.bEnabled = !FParse::Param(*Params, TEXT("NoSwitchbacks"));                // highways too short for their drop get a zigzag (A4)
 	O.Mesher.bTrueArmAngle = !FParse::Param(*Params, TEXT("OldArmAngle"));
 	{ int32 ME = 0; if (FParse::Value(*Params, TEXT("MaxExamples="), ME)) FHtsAcceptance::SetMaxExamples(ME); }
 	FParse::Value(*Params, TEXT("WidthScale="), O.Mesher.Widen.Scale);
