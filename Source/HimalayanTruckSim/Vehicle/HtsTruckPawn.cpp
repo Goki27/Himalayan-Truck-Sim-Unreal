@@ -1172,7 +1172,8 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 
 	const float Speed = LastOutput.SpeedMs;
 	const float KeyThrottle = FMath::Clamp(ActionValue(PC, Action::Throttle), 0.f, 1.f);
-	const float KeyBrake = FMath::Clamp(ActionValue(PC, Action::Brake), 0.f, 1.f);
+	// the brake key is the driver's foot: fast down, easing onto the full pedal, off at once (HtsVeh::BrakePedalFeel, Test_BrakeFeel.cpp); the pad's trigger is the position itself
+	const float KeyBrake = static_cast<float>(BrakeFeel.Update(Dt, FMath::Clamp(ActionValue(PC, Action::Brake), 0.f, 1.f), bUsingPad));
 	float Axis = 0.f;
 	for (const FKey& K : ActionKeys[static_cast<int32>(Action::SteerRight)]) if (PC->IsInputKeyDown(K)) Axis += 1.f;
 	for (const FKey& K : ActionKeys[static_cast<int32>(Action::SteerLeft)]) if (PC->IsInputKeyDown(K)) Axis -= 1.f;
@@ -1501,7 +1502,7 @@ void AHtsTruckPawn::PutOnRoute(float S)
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	if (Sim.IsValid()) Sim->RequestTeleport();
-	SteerFeel.Reset(); SteerSmooth = 0.f; AirT = 0.f; StuckT = 0.f; OffT = 0.f; FallT = 0.f;
+	SteerFeel.Reset(); BrakeFeel.Reset(); SteerSmooth = 0.f; AirT = 0.f; StuckT = 0.f; OffT = 0.f; FallT = 0.f;
 	for (int32 i = 0; i + 1 < Route.Num(); ++i) { if (RouteS[i + 1] >= S) { RouteIdx = i; break; } }
 }
 

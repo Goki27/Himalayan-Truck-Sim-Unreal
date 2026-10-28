@@ -676,3 +676,39 @@ This is the tractive-force reserve of a shift map: Naunheimer et al., *Automotiv
 | Flat, 35 % pedal | 9th, 1485 rpm | unchanged |
 
 **Design values:** the 4 % climb threshold, the band start at 30 % from the torque peak to the rated speed, and the reserves of 0.05 / 0.15 m/s². No AMT maker publishes its map numbers.
+
+---
+
+## 14. Service-brake response: the air and the S key (D-BRAKE1, 2026-10-28)
+
+FMVSS 121 (49 CFR 571.121, read 2026-10-28 via law.cornell.edu):
+- **Actuation, S5.3.3:** the brake chamber must "reach 60 psi in not more than 0.45 second" (100 psi supply).
+- **Release, S5.3.4:** it must "fall to 5 psi in not more than 0.55 second" (from 95 psi).
+- **Stopping, Table II at 30 mph:** single-unit trucks 78 ft (23.8 m) loaded, 84 ft (25.6 m) unloaded.
+
+UN R13 Annex 6: 75 % of the pressure within 0.6 s.
+
+**Changes:**
+- **The air:** it now fills and empties the chambers as a first-order lag, as orifice flow does: fast at first, easing into the pressure (it was a straight ramp to full in 0.45 s). Apply tau = 0.55 x `BrakeApplyTime` (0.25 s), release tau 0.15 s; design values inside the limits.
+- **The S key:** it is now the driver's foot (`HtsVeh::BrakePedalFeel`, used by the pawn): fast down and easing onto the full pedal, x = 1 - (1 - t / 0.55 s)^2, off in 0.12 s. A pad's trigger and a pedal are the position itself.
+
+| | Before | After | Limit |
+|---|---|---|---|
+| Air to 60 % / 75 % / 90 % (s) | 0.275 / 0.342 / 0.408 | 0.233 / 0.350 / 0.575 | 0.45 (FMVSS) / 0.6 (R13) / - |
+| Air after 0.1 s | 22 % (straight ramp) | 33 % | - |
+| Released to 5 of 95 psi (s) | 0.267 | 0.442 | 0.55 (FMVSS) |
+| S key: a tap of 0.15 s | 100 % at once | 47 % | - |
+| S key held: after 0.25 s / to 97 % | 100 % / at once | 71 % / 0.45 s | - |
+
+Stopping distance from the first movement of the pedal (Tahr, dry asphalt, ABS):
+
+| | Before, pedal at once | After, pedal at once | After, the S key held |
+|---|---|---|---|
+| Empty, 30 km/h | 5.9 m | 6.0 m | 7.1 m |
+| Empty, 48.3 km/h (30 mph) | 14.1 m | 13.6 m | 15.6 m (FMVSS 25.6 m) |
+| Laden 28 t, 30 km/h | 9.0 m | 9.0 m | 10.3 m |
+| Laden 28 t, 48.3 km/h (30 mph) | 20.3 m | 20.5 m | 22.7 m (FMVSS 23.8 m) |
+
+The brake hardware (0.55 g, ABS) passes FMVSS 121 at 30 mph laden and empty. The key's foot adds 0.1-0.2 s, about 1-2 m.
+
+The fade test's driver (`Rule_BrakeFade_LongDescent`) got a proportional term: a pure integrator swung 6-12 m/s against the air's lag. Its checks are unchanged and pass: drums 308 C, effectiveness 0.82.

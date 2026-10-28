@@ -114,6 +114,34 @@ namespace HtsVeh
 		double Smooth = 0.0, Lagged = 0.0;
 	};
 
+	/** The service-brake pedal a driver gets from the brake key (the pawn's rule; the head, 2026-10-28: an ETS-like S key, "fast onset then easing"): the foot goes down fast and eases onto the full
+	 *  pedal, x = 1 - (1 - t / PressS)^Ease (a tap of 0.15 s gives a light brake of about half the pedal, held it is full after about 0.45 s); let go, the foot comes off in ReleaseS. A pad's trigger or a
+	 *  pedal (bAnalogue) is the position itself. The air in the chambers follows the pedal by itself (Vehicle::Step, FMVSS 121 / R13). Test_BrakeFeel.cpp. */
+	class BrakePedalFeel
+	{
+	public:
+		double PressS = 0.55, Ease = 2.0, ReleaseS = 0.12;
+
+		double Update(double Dt, double Key, bool bAnalogue)
+		{
+			if (!(Dt > 0.0) || !std::isfinite(Dt)) return Pedal;
+			Dt = std::min(Dt, 0.25);
+			const double Want = std::isfinite(Key) ? std::clamp(Key, 0.0, 1.0) : 0.0;
+			if (bAnalogue) { Pedal = Want; return Pedal; }
+			const double D = Want - Pedal;
+			// down: the ease-out dx/dt = Ease / PressS x (Want - x)^((Ease - 1) / Ease); up: straight off
+			const double E = std::max(1.0, Ease);
+			const double Rate = D > 0.0 ? E / std::max(0.05, PressS) * std::pow(std::max(D, 1e-3), (E - 1.0) / E) : 1.0 / std::max(0.02, ReleaseS);
+			const double Step = Rate * Dt;
+			Pedal = std::fabs(D) <= Step ? Want : Pedal + (D > 0.0 ? Step : -Step);
+			return Pedal;
+		}
+		double Value() const { return Pedal; }
+		void Reset() { Pedal = 0.0; }
+	private:
+		double Pedal = 0.0;
+	};
+
 	/** The state of the engine as the driver sees it: off at the start, E cranks it (the starter, no fuel) for CrankSeconds, then it runs; E while it runs stops it, E while it cranks does nothing. */
 	struct EngineStarter
 	{

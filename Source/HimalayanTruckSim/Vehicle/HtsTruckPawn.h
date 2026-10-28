@@ -244,6 +244,7 @@ private:
 	FVector SwayAcc = FVector::ZeroVector;
 	float SwayRoll = 0.f, SwayRollV = 0.f, SwayPitch = 0.f, SwayPitchV = 0.f;
 	HtsVeh::SteeringFeel SteerFeel;                            // the keys and the stick to the steering input (Core/HtsVehFeel.h, tested)
+	HtsVeh::BrakePedalFeel BrakeFeel;                          // the brake key to the service-brake pedal (Core/HtsVehFeel.h, Test_BrakeFeel.cpp)
 	float SteerLagged = 0.f;
 	float PerfFeelMs = 0.f, PerfAudioMs = 0.f, PerfLogT = 0.f;
 	float SmokeWarmArg = -1.f;                 // drive arguments "smoke_warm": coolant C the engine starts at (below 0: cold, the air's temperature)

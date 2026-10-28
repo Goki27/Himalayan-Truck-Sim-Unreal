@@ -6,6 +6,15 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-28
 
+**D-BRAKE1 Air-brake response as first-order pneumatics, and the S key as the driver's foot** (the head for the producer, 2026-10-28: audit the brake time constants, an ETS-like S key, stopping distances)
+- **Audit:** the old model was within FMVSS 121 (60 psi in 0.275 s, limit 0.45; release in 0.267 s, limit 0.55) and R13 (75 % in 0.342 s, limit 0.6), but as a straight ramp. The key was a step, so a tap gave 100 % braking.
+- **Decision:**
+  - The air fills as a first-order lag: tau 0.25 s to apply (33 % in 0.1 s, 75 % in 0.35 s, 90 % in 0.58 s), 0.15 s to release (5 psi in 0.44 s).
+  - The S key ramps x = 1 - (1 - t / 0.55 s)^2: a 0.15 s tap gives 47 %, held it reaches 97 % in 0.45 s, and it comes off in 0.12 s.
+  - The pad trigger and pedals are unchanged.
+- **Stopping from 30 mph (48.3 km/h):** laden 20.5 m with the pedal at once, 22.7 m with the key (FMVSS 121: 23.8 m); empty 13.6 / 15.6 m (25.6 m).
+- **Where:** the source table and the before / after tables are in `Research/TRUCK_PHYSICS_REFERENCE.md` section 14; the tests are in `Test_BrakeFeel.cpp`.
+
 **D-SHIFT1 The automatic holds the power band on climbs and never upshifts into a gear that cannot hold the grade** (the producer's cab picture: D6 at 23 km/h on a steep hairpin climb; the head: "never upshift under load")
 - **Decision:**
   - On a climb (the box's road-load estimate over 4 % of the weight), an upshift needs the next gear to pull up the grade at the driver's present pedal with a 0.05 m/s² reserve. It must land in the band that pedal holds (1500 rpm at full pedal on the Tahr) or pull briskly (0.15 m/s²).

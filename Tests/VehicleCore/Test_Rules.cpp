@@ -152,11 +152,12 @@ HTS_TEST(Rule_BrakeFade_LongDescent)
 	R.In.Throttle = 1.0;
 	while (R.SpeedMs() < 9.0 && R.Time < 60.0) R.Step();
 	R.In.Throttle = 0.0;
-	// the driver holds 9 m/s with the brake pedal alone (a slow integrator): the pedal he needs shows the fade
+	// the driver holds 9 m/s with the brake pedal alone (a slow integrator, and a little of the speed error itself: with the air's first-order lag (2026-10-28) a pure integrator swung 6-12 m/s): the
+	// pedal he needs shows the fade
 	double Pedal = 0.25, Pedal10 = 0.0, Pedal240 = 0.0, T240 = 0.0, E240 = 1.0, Vmin = 99, Vmax = 0;
 	for (int I = 0; I < 120 * 400; ++I)
 	{
-		R.In.Brake = Pedal;
+		R.In.Brake = Clamp(Pedal + 0.05 * (R.SpeedMs() - 9.0), 0.0, 1.0);
 		R.Step();
 		Pedal = Clamp(Pedal + (R.SpeedMs() - 9.0) * 0.02 / 120.0, 0.0, 1.0);
 		if (I == 120 * 10) Pedal10 = Pedal;

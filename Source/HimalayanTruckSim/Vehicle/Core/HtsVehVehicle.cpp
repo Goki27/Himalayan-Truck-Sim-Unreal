@@ -873,8 +873,11 @@ namespace HtsVeh
 		}
 
 		// ---------------------------------------------------------------- brakes: air lag, load-shared service, parking
-		const double ApplyRate = 1.0 / std::max(0.02, S.BrakeApplyTime);
-		BrakeApplied = MoveToward(BrakeApplied, BrakePedal, Dt * (BrakePedal > BrakeApplied ? ApplyRate : ApplyRate * 1.6));
+		// the air fills and empties the chambers as a first-order lag (an orifice flow: fast at first, easing into the pressure; the old straight ramp reached the full pressure in BrakeApplyTime).
+		// Apply: tau = 0.55 x BrakeApplyTime (0.25 s for 0.45): 60 % in 0.23 s (FMVSS 121 S5.3.3: 60 psi of 100 within 0.45 s), 75 % in 0.34 s (UN R13: within 0.6 s), 90 % in 0.57 s. Release: tau
+		// 0.15 s, 95 psi down to 5 psi in 0.44 s (FMVSS 121 S5.3.4: within 0.55 s). The 0.55 and 0.15 are design values inside those limits: Test_BrakeFeel.cpp
+		const double AirTau = BrakePedal > BrakeApplied ? 0.55 * std::max(0.02, S.BrakeApplyTime) : 0.15;
+		BrakeApplied += (BrakePedal - BrakeApplied) * (1.0 - std::exp(-Dt / AirTau));
 		Out.BrakeDemand = Clamp01(BrakePedal);
 		// air tank: the compressor fills it while the engine runs, every application drains it; a low tank weakens the brakes
 		{
