@@ -210,6 +210,13 @@ namespace Hts
 		void ClearAllClosures() { RoadClosure.clear(); }
 		HTSTRAFFICCORE_API void SetPlayer(const Body& B);
 		HTSTRAFFICCORE_API void ClearPlayer();
+		/** The player's truck as several bodies (D80): Parts[0] is the front; a single part is SetPlayer. The lead scan, the per-road bodies and the
+		 *  collision guard see every part; the meeting director, the junction control and the drivers' Env see their union (one box over all of them on
+		 *  the front's road). An empty list is ClearPlayer. */
+		HTSTRAFFICCORE_API void SetPlayerParts(const std::vector<Body>& Parts);
+		bool HasPlayer() const { return bHasPlayer; }
+		const Body& PlayerBody() const { return Player; }
+		const std::vector<Body>& PlayerParts() const { return PlayerPartList; }
 		/** The player's horn/headlight-flash/hazards this tick (see Hts::DriverEnv for what each does); the game side calls this
 		 *  once per tick, before Step, from whatever reads the player vehicle's own input state. bHeadlightFlash is momentary:
 		 *  the caller is expected to pass true for exactly the tick(s) the flash happened (an edge, not a held state) -- this
@@ -280,6 +287,7 @@ namespace Hts
 		std::unordered_map<int, std::pair<bool, bool>> RoadClosure; // graph road -> (the +1 direction closed, the -1 direction closed); absent = open both ways
 		bool bHasPlayer = false;
 		Body Player;
+		std::vector<Body> PlayerPartList; // the parts as given (front first); Player is their union on the front's road
 		bool bPlayerHonking = false;
 		bool bPlayerHeadlightFlash = false;
 		bool bPlayerHazards = false;

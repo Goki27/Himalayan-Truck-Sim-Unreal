@@ -186,12 +186,38 @@ namespace Hts
 	void TrafficWorld::SetPlayer(const Body& B)
 	{
 		Player = B;
+		PlayerPartList.assign(1, B);
+		bHasPlayer = true;
+	}
+
+	void TrafficWorld::SetPlayerParts(const std::vector<Body>& Parts)
+	{
+		if (Parts.empty()) { ClearPlayer(); return; }
+		// the union: the front's road, direction and speed; along the road from the rearmost tail to the foremost nose, across it from the leftmost to the
+		// rightmost side, over the parts on the front's road (a part already on the next road is its own body there)
+		Body U = Parts[0];
+		double S0 = Unlimited, S1 = -Unlimited, D0 = Unlimited, D1 = -Unlimited;
+		for (const Body& P : Parts)
+		{
+			if (P.Road != U.Road) continue;
+			S0 = Min(S0, P.S - P.HalfLen);
+			S1 = Max(S1, P.S + P.HalfLen);
+			D0 = Min(D0, P.D - P.HalfWidth);
+			D1 = Max(D1, P.D + P.HalfWidth);
+		}
+		U.S = 0.5 * (S0 + S1);
+		U.HalfLen = 0.5 * (S1 - S0);
+		U.D = 0.5 * (D0 + D1);
+		U.HalfWidth = 0.5 * (D1 - D0);
+		Player = U;
+		PlayerPartList = Parts;
 		bHasPlayer = true;
 	}
 
 	void TrafficWorld::ClearPlayer()
 	{
 		bHasPlayer = false;
+		PlayerPartList.clear();
 	}
 
 	void TrafficWorld::SetPlayerSignals(bool bHonking, bool bHeadlightFlash, bool bHazards)
@@ -306,11 +332,13 @@ namespace Hts
 				Touch(O.Road);
 				BodiesOf[static_cast<size_t>(O.Road)].push_back(O);
 			}
-		if (bHasPlayer && Player.Road >= 0 && Player.Road < NumRoads)
-		{
-			Touch(Player.Road);
-			BodiesOf[static_cast<size_t>(Player.Road)].push_back(Player);
-		}
+		if (bHasPlayer)
+			for (const Body& P : PlayerPartList) // every part of the truck is a body on its road (D80)
+				if (P.Road >= 0 && P.Road < NumRoads)
+				{
+					Touch(P.Road);
+					BodiesOf[static_cast<size_t>(P.Road)].push_back(P);
+				}
 	}
 
 	void TrafficWorld::ChooseRoute(WorldVehicle& W, const Snap& Me)
@@ -417,6 +445,7 @@ namespace Hts
 		const Snap* BestSnap = nullptr;
 		const Body* BestBody = nullptr;
 		bool bBestPlayer = false;
+		const Body* BestPlayerPart = nullptr;
 		double BestPlayerV = 0.0;
 		// the vehicles (and obstacles) on a road that I will drive onto: Offset = from my front to where that road begins for me
 		const auto Scan = [&](int RoadId, int TravDir, double Offset, double RefD, double Reach)
@@ -456,20 +485,23 @@ namespace Hts
 			// the player's truck on that road, in my way: a lead like any other, at its speed when it goes my way, a standing one when it comes at me or
 			// stands (the hairpin film of 2026-10-27, take 5: a 13 t bus entering a road from the junction drove into the player's truck standing 4 m
 			// inside the mouth, its tail still in the junction; the lead search beyond a junction had never looked for the player, only the guard had)
-			if (bHasPlayer && Player.Road == RoadId && std::fabs(Player.D - RefD) < Player.HalfWidth + Me.HalfWidth + 0.5)
-			{
-				const double FromEntry = TravDir > 0 ? Player.S : RLen - Player.S;
-				const double Rear = FromEntry - Player.HalfLen;
-				const double Gap = Offset + Rear;
-				if (Rear >= -Player.HalfLen * 2.0 && Rear <= Reach && Gap < Best)
+			if (bHasPlayer)
+				for (const Body& P : PlayerPartList) // every part of the truck (D80): the nearest tail in my way is the lead
 				{
-					Best = Gap;
-					BestSnap = nullptr;
-					BestBody = nullptr;
-					bBestPlayer = true;
-					BestPlayerV = Max(Player.VAlong * TravDir, 0.0);
+					if (P.Road != RoadId || std::fabs(P.D - RefD) >= P.HalfWidth + Me.HalfWidth + 0.5) continue;
+					const double FromEntry = TravDir > 0 ? P.S : RLen - P.S;
+					const double Rear = FromEntry - P.HalfLen;
+					const double Gap = Offset + Rear;
+					if (Rear >= -P.HalfLen * 2.0 && Rear <= Reach && Gap < Best)
+					{
+						Best = Gap;
+						BestSnap = nullptr;
+						BestBody = nullptr;
+						bBestPlayer = true;
+						BestPlayerPart = &P;
+						BestPlayerV = Max(P.VAlong * TravDir, 0.0);
+					}
 				}
-			}
 		};
 
 		// where the walk starts: the connector path I am about to drive (on a road), or the road after the path I am on
@@ -549,8 +581,8 @@ namespace Hts
 		else if (bBestPlayer)
 		{
 			OutLead.VAlong = BestPlayerV;
-			OutLead.HalfLen = Player.HalfLen;
-			OutLead.HalfWidth = Player.HalfWidth;
+			OutLead.HalfLen = BestPlayerPart->HalfLen;
+			OutLead.HalfWidth = BestPlayerPart->HalfWidth;
 			OutLead.bIsPlayer = true;
 			OutLead.State = DriverState::Cruise;
 		}
@@ -711,7 +743,7 @@ namespace Hts
 		for (const Body& O : Obstacles) Add(O.Road, O.S, O.D, O.Dir, O.HalfLen, O.HalfWidth, 0.0, -1, -1, false);
 		// the player's truck too (a fixed body where it is now, like an obstacle: its driving comes from outside): without it nothing kept a car on a
 		// junction path from driving into a truck standing with its nose in the junction (2026-10-26, the traffic bodies work)
-		if (bHasPlayer) Add(Player.Road, Player.S, Player.D, Player.Dir, Player.HalfLen, Player.HalfWidth, 0.0, -1, PlayerJunctionId, false);
+		if (bHasPlayer) for (const Body& P : PlayerPartList) Add(P.Road, P.S, P.D, P.Dir, P.HalfLen, P.HalfWidth, 0.0, -1, PlayerJunctionId, false); // every part (D80)
 		if (Items.size() < 2) return;
 
 		// where a moving vehicle's centre is after each tick: along its route at its present speed (a standing body stays where it is)

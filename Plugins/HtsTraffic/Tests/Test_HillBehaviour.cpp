@@ -1210,3 +1210,76 @@ HTS_TEST(Hill_AClassLateralOffsetMovesTheRoadOntoThePaint)
 	const auto Far = Build(1, -3.0);
 	HTS_CHECK_MSG(Far->Net.RoadOf(0).BayLeftAt(100.0) >= 0.0, "a lay-by is never negative: " + Show(Far->Net.RoadOf(0).BayLeftAt(100.0)));
 }
+
+// ---- the player's truck as two bodies (D80, 2026-10-28) ------------------------------------------------------------------------------------
+// In a switchback the one box the road locator makes of the truck grows to 6-10 m across the road (its length times the sine of its yaw), a wall no
+// AI can pass or plan around: the producer's jammed hairpin. The bodies session now feeds the truck as two halves, each with its own s, d and width;
+// the core takes them with SetPlayerParts and every scan sees both, so a follower stops behind the REAR half, not behind the front half's tail.
+
+HTS_TEST(Hill_AFollowerStopsBehindTheRearHalfOfATwoPartPlayer)
+{
+	const auto Run = [](bool bTwoParts)
+	{
+		WorldParams WP;
+		WP.bDebug = true;
+		RoadGraph G = MakeTJunction();
+		SetCrossSection(G.Roads[0], 2.6, 1.0, 1.0); // 5.2 m: a 3.6 m wide half and a car never fit side by side, so the car can only follow
+		WorldRig R(G, WP);
+		Body Front;
+		Front.Road = 0;
+		Front.S = 100.0;
+		Front.D = -1.2;
+		Front.Dir = 1;
+		Front.HalfLen = 2.4;
+		Front.HalfWidth = 1.8; // 3.6 m across a 6 m road: nothing passes beside it
+		Front.bIsPlayer = true;
+		Front.AgentId = -1;
+		Body Rear = Front;
+		Rear.S = 95.2; // the rear half ends at s 92.8; the front half's tail is at 97.6
+		Rear.D = -1.6;
+		if (bTwoParts) R.W.SetPlayerParts({ Front, Rear });
+		else R.W.SetPlayer(Front);
+		const int Car = R.W.Spawn(0, +1, 60.0, R.Type("Sedan"), R.Pers("Normal"), 6.0);
+		HTS_REQUIRE(Car > 0);
+		for (int Step = 0; Step < 600; ++Step)
+		{
+			if (bTwoParts) R.W.SetPlayerParts({ Front, Rear });
+			else R.W.SetPlayer(Front);
+			R.W.Step(0.05);
+		}
+		const WorldVehicle* V = R.W.Find(Car);
+		if (V != nullptr && !HtsTest::Setting("trace").empty()) std::printf("    %s: car s %.1f d %.2f v %.2f %s | %s\n", bTwoParts ? "two parts" : "one part", V->Brain.S, V->Brain.D, V->Brain.V, ToString(V->Brain.State), V->Brain.DebugText.c_str());
+		return V != nullptr ? V->Brain.S + V->Brain.HalfLen() : -1.0;
+	};
+	const double NoseOne = Run(false), NoseTwo = Run(true);
+	HTS_CHECK_MSG(NoseOne > 93.0 && NoseOne < 97.6, "with the front half alone the car stops behind its tail at 97.6, inside the rear half: nose " + Show(NoseOne));
+	HTS_CHECK_MSG(NoseTwo > 0.0 && NoseTwo < 92.8, "with both halves it stops behind the rear half's end at 92.8: nose " + Show(NoseTwo));
+}
+
+HTS_TEST(Hill_OnePlayerPartIsTheOldPlayer)
+{
+	WorldRig R(MakeTJunction());
+	Body B;
+	B.Road = 0;
+	B.S = 50.0;
+	B.D = -1.7;
+	B.Dir = 1;
+	B.HalfLen = 4.8;
+	B.HalfWidth = 1.7;
+	B.bIsPlayer = true;
+	R.W.SetPlayerParts({ B });
+	HTS_CHECK(R.W.HasPlayer());
+	HTS_CHECK_NEAR(R.W.PlayerBody().S, 50.0, 1e-9);
+	HTS_CHECK_NEAR(R.W.PlayerBody().HalfLen, 4.8, 1e-9);
+	HTS_CHECK_EQ(static_cast<int>(R.W.PlayerParts().size()), 1);
+	// the union of two halves is one body over both: from the rear's tail to the front's nose, as wide as the wider half
+	Body F = B, Rr = B;
+	F.S = 52.4; F.HalfLen = 2.4; F.HalfWidth = 1.3;
+	Rr.S = 47.6; Rr.HalfLen = 2.4; Rr.HalfWidth = 1.9; Rr.D = -2.3;
+	R.W.SetPlayerParts({ F, Rr });
+	HTS_CHECK_NEAR(R.W.PlayerBody().S, 50.0, 1e-9);
+	HTS_CHECK_NEAR(R.W.PlayerBody().HalfLen, 4.8, 1e-9);
+	HTS_CHECK_MSG(std::fabs(R.W.PlayerBody().D - (-2.3)) < 1e-9 && std::fabs(R.W.PlayerBody().HalfWidth - 1.9) < 1e-9, "the union spans d -4.2..-0.4: d " + Show(R.W.PlayerBody().D) + " half width " + Show(R.W.PlayerBody().HalfWidth));
+	R.W.SetPlayerParts({});
+	HTS_CHECK(!R.W.HasPlayer()); // no parts = no player, like ClearPlayer
+}
