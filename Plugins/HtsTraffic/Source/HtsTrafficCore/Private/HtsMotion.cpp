@@ -117,6 +117,25 @@ namespace Hts
 			const Network& N = W.Net();
 			int RoadId = V.Brain.RoadId, Dir = V.Brain.Dir;
 			double S = V.Brain.S, D = V.Brain.D;
+			// behind the start of a junction path: on the road it came from, from where the vehicle is, not the path's own start tangent carried
+			// backwards (a 0.3 m joint path's tangent can point well off the road: the smoothing taps behind the vehicle swung 1.2 m sideways at the
+			// hand-over, 28 Oct, the editor's smooth-motion test)
+			if (X < 0.0 && N.IsConnectorRoad(RoadId) && S + Dir * X < 0.0)
+			{
+				const NetConnector& C = N.Connector(N.ConnectorOfRoad(RoadId));
+				if (C.FromRoad >= 0 && C.FromRoad < N.RoadCount())
+				{
+					const Road& F = N.RoadOf(C.FromRoad);
+					const int FDir = C.FromEnd == 1 ? 1 : -1;
+					const double FEnd = FDir > 0 ? F.Length() : 0.0;
+					const Vec2 Here = N.RoadOf(RoadId).PosExtended(S, D), E = F.Point(FEnd).XY(), T = F.Tangent(FEnd);
+					const double At = FEnd + (Here - E).Dot(T) + FDir * X, In = Clamp(At, 0.0, F.Length());
+					OutP = SmoothPos(F, At, (Here - E).Dot(T.Right()));
+					OutDir = F.Tangent(In) * static_cast<double>(FDir);
+					OutCurv = F.Curv(In) * static_cast<double>(FDir);
+					return;
+				}
+			}
 			for (int Hop = 0; Hop < 3; ++Hop)
 			{
 				const Road& R = N.RoadOf(RoadId);
@@ -136,22 +155,48 @@ namespace Hts
 					return;
 				}
 				X -= Left;
-				// the hand-overs exactly as TrafficWorld makes them: onto the path with the deviation from the lane centre (at most 1.2 m), off it
-				// onto the next road's lane centre plus that deviation
+				// the hand-overs exactly as TrafficWorld makes them (D81): on along this road's straight extension until the next road or path
+				// begins (the graph's paths do not always start where a lane ends), then its position projected onto it with its true sideways
+				// offset (at most 2.5 m); a gap of 6 m or more bridged the old way. The look-ahead crossing by another rule than the brain's made
+				// the drawn line jump when the brain itself crossed (28 Oct, the editor's smooth-motion test, a hill bus at a 0.3 m joint path)
 				const NetConnector& C = N.Connector(K);
-				if (!N.IsConnectorRoad(RoadId))
+				const double End = Dir > 0 ? R.Length() : 0.0;
+				const bool bToPath = !N.IsConnectorRoad(RoadId);
+				const int ToDir = bToPath ? 1 : (C.ToEnd == 0 ? 1 : -1);
+				const Road& Next = N.RoadOf(bToPath ? C.PathRoadId : C.ToRoad);
+				const double NextLen = Next.Length(), EntryS = ToDir > 0 ? 0.0 : NextLen;
+				const Vec2 Entry = Next.Point(EntryS).XY(), In = Next.Tangent(EntryS) * static_cast<double>(ToDir);
+				double Reach = -1.0; // metres past the end where the brain hands over (it checks every 0.05 s; to 0.1 m here)
+				for (double O = 0.0; O < 6.0; O += 0.1)
+					if ((R.PosExtended(End + Dir * O, D) - Entry).Dot(In) >= -0.05) { Reach = O; break; }
+				if (Reach < 0.0) Reach = 6.0;
+				if (X < Reach)
 				{
-					const double End = Dir > 0 ? R.Length() : 0.0;
-					D = Clamp(Dir * (D - N.LaneCoreD(RoadId, Dir, C.FromLane, End)), -1.2, 1.2);
-					RoadId = C.PathRoadId; S = 0.0; Dir = 1;
+					OutP = R.PosExtended(End + Dir * X, D);
+					OutDir = R.Tangent(End) * static_cast<double>(Dir);
+					OutCurv = 0.0;
+					return;
+				}
+				const Vec2 Prev = R.PosExtended(End + Dir * Reach, D);
+				double Sn = NoValue, Dn = NoValue;
+				const bool bProject = Reach < 6.0;
+				if (bProject) Next.Project(Prev, Sn, Dn);
+				const bool bProjected = bProject && IsFinite(Sn) && IsFinite(Dn);
+				if (bToPath)
+				{
+					const double Centre = N.LaneCoreD(RoadId, Dir, C.FromLane, End);
+					S = bProjected ? Clamp(Sn, 0.0, C.Length) : Clamp(Reach, 0.0, C.Length);
+					D = Clamp(bProjected ? Dn : Dir * (D - Centre), -2.5, 2.5);
+					RoadId = C.PathRoadId; Dir = 1;
 				}
 				else
 				{
-					const int ToDir = C.ToEnd == 0 ? 1 : -1;
-					const double ToS = ToDir > 0 ? 0.0 : N.RoadOf(C.ToRoad).Length();
-					D = N.LaneCoreD(C.ToRoad, ToDir, C.ToLane, ToS) + ToDir * Clamp(D, -1.2, 1.2);
-					RoadId = C.ToRoad; S = ToS; Dir = ToDir;
+					const double S2 = bProjected ? Clamp(Sn, 0.0, NextLen) : Clamp(ToDir > 0 ? Reach : NextLen - Reach, 0.0, NextLen);
+					const double Centre = N.LaneCoreD(C.ToRoad, ToDir, C.ToLane, S2);
+					D = Centre + Clamp(bProjected ? Dn - Centre : ToDir * D, -2.5, 2.5);
+					RoadId = C.ToRoad; S = S2; Dir = ToDir;
 				}
+				X -= Reach;
 			}
 			const Road& R = N.RoadOf(RoadId);
 			OutP = R.PosExtended(S + Dir * X, D);

@@ -2,9 +2,12 @@
 
 #include "HtsMotion.h"
 #include "HtsRandom.h"
+#include "HtsSpawn.h"
 #include "WorldRig.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
 
@@ -730,4 +733,96 @@ HTS_TEST(Motion_TheSampleCarriesTheRoadsOwnGrade)
 	A.Grade = 0.10; B.Grade = 0.14; B.Time = A.Time + 0.05; B.FrontTarget = Vec3(A.FrontTarget.X + 0.5, A.FrontTarget.Y, A.FrontTarget.Z + 0.06);
 	HTS_CHECK_NEAR(Interpolate(A, B, A.Time + 0.025).Grade, 0.12, 1e-9);
 	HTS_CHECK_NEAR(OneStepBefore(SU, 0.05).Grade, SU.Grade, 1e-12);
+}
+
+namespace
+{
+	bool ReadWholeFile(const std::string& Path, std::string& Out)
+	{
+		std::FILE* F = std::fopen(Path.c_str(), "rb");
+		if (!F) return false;
+		char Buf[65536];
+		size_t N;
+		while ((N = std::fread(Buf, 1, sizeof(Buf), F)) > 0) Out.append(Buf, N);
+		std::fclose(F);
+		return true;
+	}
+}
+
+/** The editor's Hts.Traffic.TrafficMovesSmoothlyEveryFrame headless: the real graph, the scene of HtsTestSpawnAndRun (observer at x, y), the brain
+ *  at 20 Hz and the motion layer drawn at 60 Hz as the subsystem draws it; lists every drawn front axle whose second difference passes 2 cm, with
+ *  the roads it was on. --filter Debug_MotionJumps --set graph=<road_graph.json> [--set x=1237 --set y=4006 --set seconds=10 --set jump=0.02].
+ *  Only when asked for (28 Oct: vehicle 43 at a junction mouth, the look-ahead crossing by the old hand-over rule after D81). */
+HTS_TEST(Debug_MotionJumps)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty()) return;
+	std::string Text;
+	RoadGraph Graph;
+	FaultList Faults;
+	if (!ReadWholeFile(Path, Text) || !LoadRoadGraph(Text, Graph, Faults)) { std::printf("    cannot read or load %s\n", Path.c_str()); return; }
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(Graph, NetworkOptions(), NetFaults);
+	const Vec2 At(std::atof(HtsTest::Setting("x", "1237").c_str()), std::atof(HtsTest::Setting("y", "4006").c_str()));
+	const double Seconds = std::atof(HtsTest::Setting("seconds", "10").c_str()), Jump = std::atof(HtsTest::Setting("jump", "0.02").c_str());
+	TrafficWorld W;
+	W.Init(Net, WorldParams());
+	SpawnPlanner P;
+	SpawnParams SP;
+	SP.Profile.DensityScale = 1.5;
+	SP.RingInner = SP.PrefillInner = 25.0;
+	P.Init(Net, SP);
+	const std::vector<SpawnObserver> Obs{ SpawnObserver{ At, Vec2(0.0, 0.0) } };
+	P.Prefill(W, Obs);
+	struct FTrack { BrainSample Prev, Cur; MotionState M; MotionClass C; Vec2 P1, P2; int N = 0; int Road = -1; };
+	std::map<int, FTrack> Tracks;
+	const double Step = 0.05, Frame = 1.0 / 60.0;
+	const int Who = std::atoi(HtsTest::Setting("who", "-1").c_str());
+	double Display = -1.0;
+	int Jumps = 0, Measured = 0;
+	for (int F = 0; F < static_cast<int>(Seconds * 60.0); ++F)
+	{
+		if (F % 3 == 0)
+		{
+			P.Update(W, Obs, Step);
+			W.Step(Step);
+			for (int I = 0; I < W.VehicleCount(); ++I)
+			{
+				const WorldVehicle& V = W.VehicleAt(I);
+				if (V.bRemove || V.Brain.Type == nullptr) continue;
+				FTrack& T = Tracks[V.Brain.Id];
+				if (T.N == 0 && !T.Cur.bValid) T.C = MotionClassOf(*V.Brain.Type);
+				T.Prev = T.Cur;
+				T.Cur = SampleOf(W, V, 1.35, 2.45);
+				if (V.Brain.Id == Who && T.Prev.bValid)
+					std::printf("    step t %.2f road %d%s s %.2f d %.2f v %.2f: front target (%.2f, %.2f) moved %.3f m, speed says %.3f\n", W.Now(), V.Brain.RoadId, Net.IsConnectorRoad(V.Brain.RoadId) ? "p" : "", V.Brain.S, V.Brain.D, V.Brain.V,
+						T.Cur.FrontTarget.X, T.Cur.FrontTarget.Y, (T.Cur.FrontTarget.XY() - T.Prev.FrontTarget.XY()).Length(), V.Brain.V * Step);
+				if (!T.Prev.bValid) T.Prev = OneStepBefore(T.Cur, Step);
+				LinkSamples(T.Prev, T.Cur);
+			}
+		}
+		Display = Display < 0.0 ? W.Now() - Step : Clamp(Display + Frame, W.Now() - 2.0 * Step, W.Now());
+		for (int I = 0; I < W.VehicleCount(); ++I)
+		{
+			const WorldVehicle& V = W.VehicleAt(I);
+			auto It = Tracks.find(V.Brain.Id);
+			if (V.bRemove || It == Tracks.end() || !It->second.Cur.bValid) continue;
+			FTrack& T = It->second;
+			const ShownPose S = MotionStep(Interpolate(T.Prev, T.Cur, Display), 2.45, T.C, static_cast<unsigned>(V.Brain.Id), Frame, T.M);
+			if (T.N >= 2)
+			{
+				++Measured;
+				const double Second = ((S.FrontAxle - T.P1) - (T.P1 - T.P2)).Length();
+				if (Second > Jump && ++Jumps <= 30)
+					std::printf("    frame %4d #%d %-12s %.1f cm: road %d%s -> road %d%s s %.1f d %.2f v %.2f\n", F, V.Brain.Id, V.Brain.Type->Name.c_str(), Second * 100.0, T.Road,
+						Net.IsConnectorRoad(T.Road) ? "p" : "", V.Brain.RoadId, Net.IsConnectorRoad(V.Brain.RoadId) ? "p" : "", V.Brain.S, V.Brain.D, V.Brain.V);
+			}
+			T.P2 = T.P1;
+			T.P1 = S.FrontAxle;
+			T.Road = V.Brain.RoadId;
+			++T.N;
+		}
+	}
+	std::printf("    %d drawn frames measured, %d over %.0f cm\n", Measured, Jumps, Jump * 100.0);
 }
