@@ -633,15 +633,23 @@ void UHtsTrafficSubsystem::UpdateBodies(float Dt)
 		W.Age += Dt;
 		const FVector P = A->GetActorLocation(); // the shell is the root of a wreck: this is the box centre
 		const bool bSeen = Visible && Visible(Vec2(P.X * 0.01, P.Y * 0.01)) && FVector::Dist2D(P, PlayerCentreCm) < 30000.0;
-		if ((W.Age > 30.0f && !bSeen) || W.Age > 120.0f)
+		const UHtsTrafficShellComponent* Shell = Cast<UHtsTrafficShellComponent>(A->GetRootComponent());
+		const FVector Extent = Shell ? Shell->GetScaledBoxExtent() : FVector(200.0, 85.0, 75.0);
+		const FVector F = A->GetActorForwardVector();
+		// a wreck never stays heaped against the truck (28 Oct): at rest within a metre of it (or on it) for 2 s, it goes, seen or not
+		ContactBox Near = PlayerBox;
+		Near.HalfLen += 1.0;
+		Near.HalfWidth += 1.0;
+		const ContactBox Mine{ Vec2(P.X * 0.01, P.Y * 0.01), Vec2(F.X, F.Y), Extent.X * 0.01, Extent.Y * 0.01, Vec2(0.0, 0.0) };
+		const bool bAtRest = Shell && Shell->GetPhysicsLinearVelocity().Size() < 50.0;
+		W.AgainstPlayer = bHasPlayerBody && bAtRest && BoxesOverlap(Near, Mine) ? W.AgainstPlayer + Dt : 0.0f;
+		if ((W.Age > 30.0f && !bSeen) || W.Age > 120.0f || W.AgainstPlayer > 2.0f)
 		{
+			if (W.AgainstPlayer > 2.0f) UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: a wreck at rest against the truck removed after %.1f s (%s)"), W.Age, *A->GetName());
 			A->Destroy();
 			Wrecks.RemoveAt(I);
 			continue;
 		}
-		const UHtsTrafficShellComponent* Shell = Cast<UHtsTrafficShellComponent>(A->GetRootComponent());
-		const FVector Extent = Shell ? Shell->GetScaledBoxExtent() : FVector(200.0, 85.0, 75.0);
-		const FVector F = A->GetActorForwardVector();
 		Body B;
 		if (Locator.IsValid() && Locator->MakePlayerBody(Vec2(P.X * 0.01, P.Y * 0.01), (P.Z - Extent.Z) * 0.01, Vec2(F.X, F.Y), Vec2(0.0, 0.0), Extent.X * 0.01, Extent.Y * 0.01, -1, B))
 		{

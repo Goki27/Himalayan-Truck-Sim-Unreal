@@ -1846,6 +1846,102 @@ bool FHtsTrafficWorkerStepTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace
+{
+	/** A stand-in for the player's truck (the editor world has no pawn): a 9.6 x 3 x 3 m box, query only, standing still. */
+	AActor* HtsTestTruck(UWorld* World, const FVector& At, const FRotator& Facing)
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		AActor* Truck = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Facing, At), Params);
+		UBoxComponent* Box = NewObject<UBoxComponent>(Truck);
+		Box->SetBoxExtent(FVector(480.0, 150.0, 150.0));
+		Truck->SetRootComponent(Box);
+		Box->RegisterComponent();
+		Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Truck->SetActorLocationAndRotation(At, Facing);
+		return Truck;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficJamNoWreckTest, "Hts.Traffic.AJamAroundTheStandingTruckRollsNoVehicle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficJamNoWreckTest::RunTest(const FString& Parameters)
+{
+	// the producer, 28 Oct 19:00: the truck standing at 0 km/h at a hairpin, a lorry upside down on its cab, a van on its side. Traffic queueing
+	// behind, squeezing past and meeting the standing truck for 20 s: not one vehicle is handed to physics (Contact_AJamAtAHairpinNeverRollsAVehicle)
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!HtsTestSpawnAndRun(Sys, *this, 3.0f)) return false;
+	Sys->DestroyWrecks();
+	AActor* Truck = nullptr;
+	// the truck 25 m ahead of a tier-A car in its lane, where a road holds it
+	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It && !Truck; ++It)
+	{
+		const FVector At = It->GetActorLocation() + It->GetActorForwardVector() * 2500.0 + FVector(0.0, 0.0, 150.0);
+		AActor* T = HtsTestTruck(World, At, It->GetActorRotation());
+		Sys->SetPlayerActorOverride(T);
+		Sys->StepSimulation(0.05);
+		if (Sys->HasPlayerBody()) Truck = T;
+		else { Sys->SetPlayerActorOverride(nullptr); T->Destroy(); }
+	}
+	if (!TestNotNull(TEXT("a place on a road for the standing truck"), Truck)) { Sys->ClearVehicles(); return false; }
+	int32 MaxWrecks = 0, MaxSolid = 0;
+	for (int32 F = 0; F < 400; ++F)
+	{
+		Sys->StepSimulation(0.05);
+		MaxWrecks = FMath::Max(MaxWrecks, Sys->WreckCount());
+		MaxSolid = FMath::Max(MaxSolid, Sys->SolidBodyCount());
+	}
+	AddInfo(FString::Printf(TEXT("20 s around the standing truck: up to %d solid bodies, %d wreck(s)"), MaxSolid, MaxWrecks));
+	TestTrue(TEXT("traffic came near the standing truck (solid bodies)"), MaxSolid > 0);
+	TestEqual(TEXT("no vehicle was handed to physics around the standing truck"), MaxWrecks, 0);
+	Sys->SetPlayerActorOverride(nullptr);
+	Truck->Destroy();
+	Sys->ClearVehicles();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficWreckLeavesTheTruckTest, "Hts.Traffic.AWreckNeverStaysHeapedAgainstTheTruck", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficWreckLeavesTheTruckTest::RunTest(const FString& Parameters)
+{
+	// a real crash leaves a wreck; one that comes to rest against (or on) the truck goes after 2 s, seen or not; one farther off stays
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	Sys->DestroyWrecks();
+	TArray<AHtsTrafficPartVehicleActor*> Cars;
+	for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It && Cars.Num() < 2; ++It) if (It->Shell) Cars.Add(*It);
+	if (!TestEqual(TEXT("two tier-A cars"), Cars.Num(), 2)) { Sys->ClearVehicles(); return false; }
+	const FVector Near = Cars[0]->GetActorLocation(), Far = Cars[1]->GetActorLocation();
+	for (AHtsTrafficPartVehicleActor* C : Cars) C->Shell->RequestWreck();
+	Sys->StepSimulation(0.05);
+	TestEqual(TEXT("two wrecks"), Sys->WreckCount(), 2);
+	for (AHtsTrafficPartVehicleActor* C : Cars) C->Shell->SetPhysicsLinearVelocity(FVector::ZeroVector); // come to rest (the editor world steps no physics)
+	// the truck right beside the first wreck (2.5 m to its side), far from the second
+	AActor* Truck = HtsTestTruck(World, Near + Cars[0]->GetActorRightVector() * 250.0 + FVector(0.0, 0.0, 150.0), Cars[0]->GetActorRotation());
+	Sys->SetPlayerActorOverride(Truck);
+	if (FVector::Dist2D(Near, Far) < 2000.0) AddWarning(TEXT("the two cars are close: the second may count as near the truck"));
+	int32 After1s = 0, After3s = 0;
+	for (int32 F = 0; F < 60; ++F)
+	{
+		Sys->StepSimulation(0.05);
+		if (F == 19) After1s = Sys->WreckCount();
+	}
+	After3s = Sys->WreckCount();
+	AddInfo(FString::Printf(TEXT("wrecks: 2 at first, %d after 1 s, %d after 3 s (truck %s)"), After1s, After3s, Sys->HasPlayerBody() ? TEXT("on a road") : TEXT("off the roads")));
+	TestEqual(TEXT("after 1 s both still lie there (at rest for less than 2 s)"), After1s, 2);
+	TestEqual(TEXT("after 3 s the wreck against the truck is gone, the far one stays"), After3s, 1);
+	Sys->SetPlayerActorOverride(nullptr);
+	Truck->Destroy();
+	Sys->DestroyWrecks();
+	Sys->ClearVehicles();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficOneWreckTest, "Hts.Traffic.AWreckIsHandedOverOnce", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FHtsTrafficOneWreckTest::RunTest(const FString& Parameters)

@@ -419,6 +419,7 @@ private:
 	{
 		TWeakObjectPtr<AActor> Actor;
 		float Age = 0.0f;
+		float AgainstPlayer = 0.0f; // seconds it has lain at rest against the truck
 	};
 	TArray<FHtsWreck> Wrecks;
 	bool bWreckObstacles = false;

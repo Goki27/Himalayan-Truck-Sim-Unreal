@@ -91,6 +91,12 @@ void UHtsTrafficShellComponent::BecomeWreck(float MassKg)
 	SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	SetMassOverrideInKg(NAME_None, FMath::Clamp(MassKg, 80.0f, 40000.0f), true);
+	// a body that begins inside the truck's (the prediction hands it over a few frames before the touch) is eased out, never popped out at the
+	// project's depenetration speed (28 Oct: a lorry launched over the cab came to rest upside down); a vehicle's mass sits low in its box
+	// (the box holds the roof: the centre of mass 30 % of the half height down) and it does not spin on: no roll from a nudge on a grade
+	if (FBodyInstance* Body = GetBodyInstance()) Body->SetMaxDepenetrationVelocity(50.0f);
+	SetAngularDamping(0.5f);
 	SetSimulatePhysics(true);
+	SetCenterOfMass(FVector(0.0, 0.0, -0.3 * GetUnscaledBoxExtent().Z));
 	SetPhysicsLinearVelocity(KinematicVelocityCmS);
 }
