@@ -616,3 +616,27 @@ The film of 2026-10-28 (`claude_temp/logs/steer.log`) looked faster than the ram
 - **Letting go:** back under 1° in 0.58 s (the head: about 0.5 s).
 - **The hairpin lock:** 12 m circle at 10 km/h in 0.41 s (UN R79: within 4 s).
 - **Risk:** the whole lock at 20 km/h is a 0.6 g bend. A laden truck tips at about 0.35 g, so a held key in a hairpin at 20 km/h can roll a laden truck, as a real one would. This is not a guard.
+
+---
+
+## 12. Low-speed turning of the Tahr: turning circle, swept path, tail swing (2026-10-28, for widening the hairpins)
+
+Measured on the simulated truck: the whole lock at 5 km/h on the flat, two laps (`Tests/VehicleCore/Test_TurningCircle.cpp`).
+- **Truck:** the Tahr on the Yak flatbed mesh. Front axle to the tandem's middle 5.65 m, to the first rear axle 4.92 m. Lock 44° (centre), so the inner front wheel turns 49.9° and the outer 39.2°.
+- **Body:** 4.7 m ahead of the origin, 4.9 m behind (rear overhang 2.64 m behind the tandem), 2.5 m wide. The rear duals stand 1.37 m out from the centre line, past the body.
+- **Maker's figure:** BharatBenz 2828C brochure "TCD* 15.5m" for the 4275 mm wheelbase and "19m" for 4875 mm. The mesh's 4.92 m matches the long build.
+
+| | Geometry (Ackermann, no scrub) | Simulated, empty 9.5 t | Simulated, laden 28 t |
+|---|---|---|---|
+| Kerb-to-kerb turning circle (outer front tyre) | 18.1 m | **18.9 m** (maker 19 m) | 19.9 m |
+| Wall-to-wall circle (front outer body corner) | 19.9 m | 20.5 m | 21.5 m |
+| Inner edge radius (inner duals / body at the tandem) | 4.47 m | 4.90 m | 5.49 m |
+| Swept path width (front outer corner to inner edge) | 5.46 m | 5.38 m | 5.25 m |
+| Rear outer corner radius | 7.57 m | 7.95 m | 8.50 m |
+| Tail swing (rear corner outside its line, the whole lock from straight) | 0.48 m | 0.43 m | |
+
+**For the road session (a hairpin the laden Tahr takes in one go, without reversing):**
+- **Clear radii:** the turning area must be clear between radii of about 4.9 m (inner kerb, a 0.6 m margin inside the 5.5 m laden inner edge) and 11.3 m (outer kerb or wall: 10.75 m laden front corner plus a 0.5 m margin).
+- **Width:** about 6.4 m of road across the turn. Both lanes are used: the truck needs the whole width.
+- **Walls:** keep about 0.5 m clear outside the lane line for the tail swing where the turn begins.
+- **Tighter hairpins** need a 3-point turn.
