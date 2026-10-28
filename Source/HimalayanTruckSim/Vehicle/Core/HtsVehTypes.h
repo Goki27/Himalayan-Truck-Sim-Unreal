@@ -232,6 +232,8 @@ namespace HtsVeh
 		double BrakeApplied = 0.0;
 		double BrakeDemand = 0.0;     // the service-brake demand of this step, 0..1 (the pedal that brakes in the gear's direction, or the hill-start hold): what the trailer control valve passes on
 		bool bWheelspin = false, bLocked = false, bEngineBrake = false;
+		bool bGradeHold = false;      // the automatic holds its gear on a climb: an upshift the engine speed asked for is refused, the next gear would not hold the grade (latched 1 s; the HUD's HOLD)
+		bool bKickdown = false;       // the automatic kicked down in the last second (the floor or a lost speed on a climb, the full-pedal kickdown; the HUD's KICKDOWN)
 		int32_t GroundedWheels = 0;
 		double MassKg = 0.0;
 		double SimTime = 0.0;

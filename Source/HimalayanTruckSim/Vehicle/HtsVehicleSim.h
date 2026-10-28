@@ -63,6 +63,8 @@ struct FHtsVehicleOutput
 	float BrakeApplied = 0.f;
 	float BrakeDemand = 0.f;       // the service-brake demand (the pedal that brakes in the gear's direction, or the hill hold): what the trailer's brake line carries
 	bool bWheelspin = false, bLocked = false, bEngineBrake = false;
+	bool bGradeHold = false;       // the automatic holds its gear on a climb (HtsVeh::VehicleOut::bGradeHold, latched 1 s): the HUD's HOLD
+	bool bKickdown = false;        // the automatic kicked down in the last second: the HUD's KICKDOWN
 	int32 GroundedWheels = 0;
 	float MassKg = 0.f;
 	float SelfAligningNm = 0.f;    // torque of the road on the steered axles about their kingpins, N m (+ = towards a right turn): the pull that brings the wheel back

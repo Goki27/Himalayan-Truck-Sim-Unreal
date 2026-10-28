@@ -143,6 +143,7 @@ namespace HtsVeh
 		bool bHillHold = false, bHillArmed = true;
 		double HillHoldT = 0.0;
 		double SlipTimer = 0.0;         // s the engaged clutch has been slipping
+		double GradeHoldT = 0.0, KickT = 0.0;   // s left of the HOLD and KICKDOWN flags of the automatic
 		// the driver's clutch and the engine's life (HtsVehClutch.h)
 		bool bEngineRunning = false, bStalled = false;
 		int32_t StallCount = 0, GrindCount = 0;

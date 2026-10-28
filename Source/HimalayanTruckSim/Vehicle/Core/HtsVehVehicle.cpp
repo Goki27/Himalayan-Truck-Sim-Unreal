@@ -277,6 +277,7 @@ namespace HtsVeh
 			{
 				const double ANextP = (PullAt(Gear + 1, NAfter) * P - Resist) / MassEffective(Gear + 1, MassKg);
 				bOk = ANextP > 0.05 && (NAfter >= HoldRpm || ANextP >= 0.15);
+				if (!bOk) GradeHoldT = 1.0;                                                      // the HUD's HOLD: the engine speed asked for the next gear, the grade said no
 			}
 			// on a descent with a light pedal the upshift must land clear of the band where a touch of the brake takes the box down again (bBrake below: DownRpm + 250), else it hunts 4-5-4 every
 			// half minute down a 10 % road (the laden KrAZ, Hero_Route_Descent_Brakes_Stay_Cool): the gear that holds the engine up is the one a driver keeps for the engine brake
@@ -303,6 +304,7 @@ namespace HtsVeh
 				const double Ceiling = bHoldBand ? S.RatedRpm + 100.0 : std::min(UpRpm - 150.0, S.RedlineRpm * 0.92);
 				int32_t To = Gear - 1;
 				while (To > 1 && RpmIn(To) < Target && RpmIn(To - 1) <= Ceiling) --To;
+				if (bKick || bHoldBand || bLosing) KickT = 1.0;
 				BeginShift(To, SpeedMs, Gap);
 			}
 		}
@@ -683,6 +685,7 @@ namespace HtsVeh
 
 			if (ShiftTimer > 0.0) ShiftTimer -= Dt;
 			SinceShift += Dt;
+			GradeHoldT = std::max(0.0, GradeHoldT - Dt); KickT = std::max(0.0, KickT - Dt);
 			const bool bShifting = ShiftTimer > 0.0;
 			const double Kmh = std::fabs(Speed) * 3.6;
 			const double Limit = Gear < 0 ? 12.0 : S.GovernorKmh;
@@ -1178,6 +1181,7 @@ namespace HtsVeh
 		Out.bWheelspin = bAnySpin;
 		Out.bLocked = bAnyLock;
 		Out.bEngineBrake = bEngineBrake;
+		Out.bGradeHold = GradeHoldT > 0.0 && In.bAutomatic; Out.bKickdown = KickT > 0.0 && In.bAutomatic;
 		Out.GroundedWheels = Grounded;
 		Out.MassKg = Mass;
 		Out.SimTime = SimTime;

@@ -170,3 +170,42 @@ HTS_TEST(AutoClimb_Empty_Hairpin_Lift_Then_Floor_Comes_Back_Down)
 	HTS_ABAND("back to 90 % of the best gear's climbing speed after the floor (s)", Back, 0.0, 30.0);
 	HTS_CHECK(Shifts <= 3);
 }
+
+// the flags the HUD draws next to the gear (VehicleOut::bGradeHold, bKickdown): HOLD while the grade refuses an upshift, KICKDOWN for a second after a kickdown; nothing on the flat
+HTS_TEST(AutoClimb_Hold_And_Kickdown_Flags)
+{
+	{
+		Rig R;
+		const Terrain G = FlatThenClimb(100.0, 0.12);
+		InitGameTahr(R, G, TahrCargoT);
+		R.In.Brake = 1.0; R.Run(1.0); R.In.Brake = 0.0; R.In.Throttle = 0.6;
+		R.Run(55.0);
+		int Hold = 0;
+		for (int I = 0; I < 120 * 25; ++I) { R.Step(); Hold += R.Veh->Output().bGradeHold ? 1 : 0; }
+		std::printf("    laden 12 %%, 60 %% pedal, 2nd at %.0f rpm: HOLD shown %.0f %% of 25 s\n", R.Veh->Output().EngineRpm, 100.0 * Hold / (120.0 * 25.0));
+		HTS_CHECK(Hold > 120 * 20);
+		ApplyTransmission(R.In, TransmissionMode::Manual);
+		R.Run(0.1);
+		HTS_CHECK(!R.Veh->Output().bGradeHold && !R.Veh->Output().bKickdown);                // the driver's box shows neither
+	}
+	{
+		Rig R;
+		const Terrain G = FlatThenClimb(100.0, 0.14);
+		InitGameTahr(R, G, 0.0);
+		R.In.Brake = 1.0; R.Run(1.0); R.In.Brake = 0.0;
+		bool bKick = false;
+		for (double T = 0.0; T < 45.0; T += R.Dt) { R.In.Throttle = (T > 25.0 && T < 31.0) ? 0.3 : 1.0; R.Step(); if (T > 31.0 && T < 40.0) bKick = bKick || R.Veh->Output().bKickdown; }
+		HTS_CHECK(bKick);
+	}
+	{
+		Rig R;
+		const Terrain Flat = FlatGround();
+		InitGameTahr(R, Flat, 0.0);
+		R.In.Throttle = 1.0;
+		bool bAny = false;
+		for (int I = 0; I < 120 * 25; ++I) { R.Step(); bAny = bAny || R.Veh->Output().bGradeHold; }
+		R.In.Throttle = 0.35;
+		for (int I = 0; I < 120 * 20; ++I) { R.Step(); bAny = bAny || R.Veh->Output().bGradeHold; }
+		HTS_CHECK(!bAny);
+	}
+}
