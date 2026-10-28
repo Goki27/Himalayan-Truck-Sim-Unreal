@@ -72,7 +72,7 @@ namespace HtsVeh
 			W.Omega = SpeedMs / std::max(0.1, S.Axles[W.Axle].TyreRadius);                    // the wheels turn with the road when the vehicle is thrown at speed (a test hook), not from rest
 			W.Compression = S.Axles[W.Axle].Travel * 0.5;
 		}
-		LastVel = V3();
+		LastVel = V3(); bLastVelValid = false; AccelSmoothLocal = V3();
 		ShiftTimer = 0.0; SlipTimer = 0.0;
 		LastShiftDir = 0; SinceShift = 10.0; ResistEst = 0.0; SpeedForEst = SpeedMs; AccelFilt = 0.0;
 		bCrossLockIn = bInterLockIn = false; CrossLockFill = InterLockFill = 0.0;
@@ -1157,8 +1157,13 @@ namespace HtsVeh
 		// ---------------------------------------------------------------- output
 		SimTime += Dt;
 		++Steps;
-		const V3 AccelW = (V - LastVel) / Dt;
+		// after a reset or a teleport the velocity of the step before is not known: no acceleration (it was v / dt, 2000 m/s2 for a throw at 60 km/h)
+		const V3 AccelW = bLastVelValid ? (V - LastVel) / Dt : V3();
+		// the cab's acceleration smoothed on every step, 8 per second (Unity's TruckCameraRig.FixedUpdate): the game reads it once a frame, and the raw value of one step would alias the chatter of the
+		// tyres and springs into the sway and the head (D-SMOOTH1, Test_SmoothMotion.cpp)
+		AccelSmoothLocal = AccelSmoothLocal + (R.Unrotate(AccelW) - AccelSmoothLocal) * (1.0 - std::exp(-8.0 * Dt));
 		LastVel = V;
+		bLastVelValid = true;
 		Out.Wheels.resize(NW);
 		for (int32_t i = 0; i < NW; ++i)
 		{
@@ -1189,6 +1194,7 @@ namespace HtsVeh
 		Out.Steps = Steps;
 		Out.AngVelLocal = R.Unrotate(Wv);
 		Out.AccelLocal = R.Unrotate(AccelW);
+		Out.AccelLocalSmooth = AccelSmoothLocal;
 		Out.ClutchSlipRpm = ClutchSlipRad / RpmToRad;
 		Out.TractionControl = TcScale;
 		Out.StabilityIntervention = std::max({ RscCut, EscOver, EscUnder }); Out.EscOver = EscOver; Out.EscUnder = EscUnder;

@@ -43,3 +43,30 @@ Sources:
 - **Camera:** UE sits 3.4 m further back and 1.6 m lower than Unity's, with no speed change. That costs speed sensation. This is the HUD/camera session's code; the proposal is about 12.5 m back, 4.5 m up, pitch 11°, +2.5 m at 80 km/h.
 - **Steering at speed:** the keyboard's 0.4 g bend limit gives 10° at 40 km/h; Unity gave about 15° (0.6 g). The limit stops a laden truck tipping over (`Robust_Player_Slams_The_Steering_At_Speed`). A higher limit when the truck is empty is the option.
 - **Career and story data** still name heavy_yak as the company truck (Jobs/trucks.json, HtsEconomySubsystem, Story/missions.json). Those are the UI and story sessions' files.
+
+## Smoothness and cameras (2026-10-28 evening, D-SMOOTH1)
+
+The producer: "in Unity the driving was so smooth: the interior/cockpit driving view, everything, no issues". This section compares the motion pipeline, the input ramps and the cameras.
+
+Units:
+- Unity's camera FOV is vertical; ours is horizontal. At 16:9, 68° vertical is 100° horizontal and 58° vertical is 89°.
+- A Cinemachine damping is the time to 99 %, so the time constant τ = damping / 4.6.
+
+| Item | Unity | UE | Verdict |
+|---|---|---|---|
+| Physics step | fixed 100 Hz with rigidbody interpolation (the shown pose lags up to a step); catches up to 0.1 s a frame | Chaos substeps of at most 1/120 s, at most 6 per frame, ending exactly on the frame; real time down to 20 fps (with substepping UE caps a frame at 6 × 1/120 s, not MaxPhysicsDeltaTime) | keep: nothing to interpolate |
+| Camera update | Cinemachine in LateUpdate | `CalcCamera` after physics; the cockpit camera is a child of the body; the spring arm ticks after physics | keep |
+| Cab sway / head input | acceleration measured every physics step, low-passed at 8 per second | was the raw acceleration of the last substep, read once a frame (aliased chatter), and v / dt after a teleport | **fixed**: `AccelLocalSmooth` (D-SMOOTH1) |
+| Key steering | linear, 1.1 s to the lock, 0.7 s back; RVP road-wheel lag τ 0.195 s | ETS ease-out, 1.15 s (35 % of the lock in 0.15 s), 0.4 s back; lag τ 0.125 s | keep (D-STEER2) |
+| Key steering lock, km/h 20 / 40 / 60 / 80 | 27.5° / 14.9° / 8.3° / 5.0° (50° × RVP curve × keyboard factor): asks 0.34 / **0.70 / 0.86 / 0.93 g** | 44° / 5.9° / 2.0° / 1.8°: asks 0.54 / 0.23 / 0.18 / 0.27 g | keep: from 40 km/h Unity asked 2-2.5 times the laden rollover threshold, and its tyres slid. Flag: our whole lock at 20 km/h (the hairpin rule) asks 0.54 g. |
+| Brake key → chamber | linear 0.45 s: 50 % at 0.23 s, 90 % at 0.41 s; release 10 % left at 0.25 s | ease-out 0.55 s + air τ 0.14 s: 50 % at 0.29 s, 90 % at 0.57 s; release 10 % left at 0.41 s | keep: inside FMVSS 121 / R13; a tap gives a light brake |
+| Throttle key | 0/1 | 0/1 | same |
+| Shift (torque gap) | 1.1 s | 0.35 s (AMT, D-TRANS1) | keep |
+| Cockpit mount | rigid to the eye anchor (HardLock, damping 0) | rigid child of the body | same |
+| Cockpit look smoothing | eye rotation Slerp at 6 per second (τ 0.17 s) | raw mouse delta | **HUD: adopt 6 per second** |
+| Look into turns | off (the producer, 2026-10-16) | setting, default on | **HUD: default off** |
+| Cab sway | 1.6 Hz, ζ 0.35, 0.5° / 0.4° per m/s², limit 3° | 1.3 Hz, ζ 0.45, 0.8° / 0.55° per m/s², limit 4°; head bob 2.5 Hz | keep |
+| Cockpit FOV / pitch | 100° horizontal / 18° down | 89° horizontal (setting 60-110) / 8° down | keep (the producer's UE picks) |
+| Chase follow | position τ 0.07-0.13 s, yaw τ 0.24 s, aim τ 0.09 s | lag τ 0.083 s, rotation τ 0.2 s | keep: the same |
+
+Not yet shown in the game: a before/after film of the cab view on a rough road (the editor was held by the producer's test).

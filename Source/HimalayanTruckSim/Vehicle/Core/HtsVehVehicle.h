@@ -167,6 +167,8 @@ namespace HtsVeh
 		double SimTime = 0.0;
 		int64_t Steps = 0;
 		V3 LastVel;
+		bool bLastVelValid = false;   // LastVel is the velocity of the step before (not after a reset or a teleport)
+		V3 AccelSmoothLocal;          // VehicleOut::AccelLocalSmooth
 		VehicleOut Out;
 	};
 }

@@ -241,6 +241,7 @@ namespace HtsVeh
 		int64_t Steps = 0;
 		V3 AngVelLocal;               // rad/s in body axes (x roll, y pitch, z yaw) at the last step
 		V3 AccelLocal;                // m/s^2 in body axes at the last step
+		V3 AccelLocalSmooth;          // the same, smoothed on every step (0.12 s): what the cab sway and the head read once a frame (D-SMOOTH1)
 		double ClutchSlipRpm = 0.0;   // engine rpm minus the rpm the wheels impose (slip driveline)
 		double BrakeTempMax = 0.0;    // hottest axle, degrees C
 		double BrakeEffectiveness = 1.0;  // of the most faded axle, 1 = cold

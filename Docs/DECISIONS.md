@@ -6,6 +6,22 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-28
 
+**D-SMOOTH1 The cab sway and the driver's head read an acceleration smoothed on every physics step** (the producer, 2026-10-28 18:40: "in Unity the driving was so smooth: the interior/cockpit driving view, everything, no issues"; the head: compare every feel number with Unity)
+- **Finding:**
+  - UE runs the physics in substeps of at most 1/120 s that end exactly on each frame, so the body and the cameras need no interpolation. Unity needed it for its fixed 100 Hz step.
+  - The visuals had one fault. The pawn's cab sway and head bob read `AccelLocal` once a frame: the raw acceleration of the last substep, which carries the 10-25 Hz chatter of the tyres and springs. One sample a frame folds that chatter into a slow random wobble (aliasing).
+  - Unity smoothed the acceleration on every physics step (`TruckCameraRig.FixedUpdate`, 8 per second).
+  - After a teleport or a throw, the first step also reported v / dt (2000 m/s² at 60 km/h), which put the sway at its limit.
+- **Decision:**
+  - `VehicleOut::AccelLocalSmooth` and `FHtsVehicleOutput::AccelLocalSmooth`: smoothed on every step at 8 per second, as Unity did.
+  - The pawn's sway and head bob read it, and the frame-rate smoothing is gone.
+  - `AccelLocal` reads 0 on the first step after a reset or a teleport.
+- **Numbers** (frame-to-frame change, p95, laden Tahr): class C road at 40 km/h 0.111 → 0.008 m/s², class E at 25 km/h 0.469 → 0.036. A full brake still dives the cab, 0.14 s after the raw value.
+- **Where:**
+  - `Tests/VehicleCore/Test_SmoothMotion.cpp` (3 tests);
+  - the full comparison is in `Research/DRIVING_FEEL_UNITY_VS_UE.md`, "Smoothness and cameras".
+- **Left to the HUD (camera owner):** smooth the mouse look at 6 per second as Unity did, and default "Look into turns" to off (the producer found Unity's view turning with the steering on 2026-10-16).
+
 **D-HP1 A hairpin the truck cannot turn gets its apex widened on the outer side; where another road stands there, it stays on the list for the geometry work** (road-look session, on the producer's order of 2026-10-28 "fix everything"; register I135, the list in `ROAD_HAIRPINS.md`)
 - **Finding:** a 6x4 stuck in a Kathgodam - Nainital switchback. Measured with the truck's swept path (inner rear wheel on 11.5 m, 2.5 m wide, 6.2 m tandem centre to front), 1,737 of the map's 1,949 hairpins on truck roads do not fit it:
   - the bend opener's 9 m (NH / SH) leaves the outer edge 1.5-3 m short;
