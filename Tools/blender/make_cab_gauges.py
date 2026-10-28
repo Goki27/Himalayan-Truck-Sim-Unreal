@@ -18,6 +18,7 @@ def opt(flag, default):
 OUT = opt('--out', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Data', 'Vehicles', 'cab_gauges.json'))
 RENAME = dict(p.split('=') for p in opt('--rename', '').split(',') if p)
 TRUCKS = 'D:/HimalayanTruckSim/Assets/_MAIN_DoNotDelete/HimalayanTruckSim/Art/Trucks'
+RHD = 'D:/HimalayanTruckSim_UE/assets/trucks_rhd'                    # the right-hand-drive cabs (make_rhd_cabs.py): the report with the pivots / axes mirrored replaces the Unity one
 FOLDERS = ('Kraz250', 'Kraz250Dump', 'Kraz250Tanker', 'Kraz250Cement', 'Kraz250Mixer', 'Magirus290', 'CT680')
 # report channel -> the sim's source name; a channel that is not here has no sim value yet and stays out (its needle rests)
 SOURCE = {'speed': 'speed_kmh', 'rpm': 'rpm', 'air': 'air_bar', 'air2': 'air_bar', 'fuel': 'fuel_frac', 'coolant': 'coolant_c', 'oil': 'oil_bar', 'volts': 'volts'}
@@ -43,7 +44,8 @@ def needle(folder, g):
 
 blocks = []
 for f in FOLDERS:
-    rep = json.load(open('%s/%s/%s_report.json' % (TRUCKS, f, f)))
+    rhd = '%s/%s/%s_report.json' % (RHD, f, f)
+    rep = json.load(open(rhd if os.path.exists(rhd) else '%s/%s/%s_report.json' % (TRUCKS, f, f)))
     ns = [needle(f, g) for g in rep['gauges'] if g['channel'] in SOURCE]
     assert ns, '%s: no needles' % f
     blocks.append('  {\n   "folder": "%s",\n   "needles": [\n    %s\n   ]\n  }' % (RENAME.get(f, f), ',\n    '.join(ns)))

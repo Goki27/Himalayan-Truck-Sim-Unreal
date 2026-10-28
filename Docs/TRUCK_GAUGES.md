@@ -1,6 +1,6 @@
 # Dash gauges of the three drivable trucks (for driving the needles from the sim)
 
-Source: the `gauges` list of `D:\HimalayanTruckSim\Assets\_MAIN_DoNotDelete\HimalayanTruckSim\Art\Trucks\<Truck>\<Truck>_report.json` (Unity project, frozen) and `Scripts/Cockpit/DashGauges.cs`, which turned the same parts in Unity. Trucks: Kraz250 = `heavy_yak*`, Magirus290 = `heavy_markhor`, CT680 = `artic_monal`. All three are left-hand drive (the cluster is at y < 0).
+Source: the `gauges` list of `D:\HimalayanTruckSim\Assets\_MAIN_DoNotDelete\HimalayanTruckSim\Art\Trucks\<Truck>\<Truck>_report.json` (Unity project, frozen) and `Scripts/Cockpit/DashGauges.cs`, which turned the same parts in Unity. Trucks: Kraz250 = `heavy_yak*`, Magirus290 = `heavy_markhor`, CT680 = `artic_monal`. The tables below are the numbers of the Unity reports (left-hand drive, cluster at y < 0); since 2026-10-28 the cabs are right-hand drive (`Docs/RHD_CABS.md`): `Data/Vehicles/cab_gauges.json` is made from the mirrored reports (`assets/trucks_rhd/<folder>/<folder>_report.json`), so every pivot y and every axis y of the tables changes sign there (cluster at y > 0).
 
 ## The rule (same as in Unity)
 - A needle is the separate mesh `Gauge_<Name>`. Rest pose (as imported) = the value `min`. Angle = `sweep * clamp01((value - min) / (max - min))` degrees, turned about the dial normal (`axis`, pointing at the driver), **positive = clockwise as the driver sees it**. A negative sweep turns counter-clockwise (the CT680 tachometer).

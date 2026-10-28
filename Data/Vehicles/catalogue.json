@@ -78,12 +78,12 @@
    ],
    "camera_eye": [
     2.05,
-    -0.549,
+    0.549,
     2.45
    ],
    "camera_hood": [
     3.0,
-    -0.0,
+    0.0,
     2.6
    ],
    "size_m": [
@@ -93,7 +93,7 @@
    ],
    "tris_lod0": 126191,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:51; LHD as modelled. Public name is fictional (never the maker).",
+   "notes": "Unity export 2026-10-17 12:51; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Tahr 6x4 Flatbed",
     "bHasEngine": true,
@@ -314,12 +314,12 @@
    ],
    "camera_eye": [
     2.05,
-    -0.549,
+    0.549,
     2.45
    ],
    "camera_hood": [
     3.0,
-    -0.0,
+    0.0,
     2.6
    ],
    "size_m": [
@@ -329,7 +329,7 @@
    ],
    "tris_lod0": 126191,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:51; LHD as modelled. Public name is fictional (never the maker).",
+   "notes": "Unity export 2026-10-17 12:51; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Flatbed",
     "bHasEngine": true,
@@ -540,12 +540,12 @@
    ],
    "camera_eye": [
     2.05,
-    -0.549,
+    0.549,
     2.45
    ],
    "camera_hood": [
     3.0,
-    -0.0,
+    0.0,
     2.6
    ],
    "size_m": [
@@ -555,7 +555,7 @@
    ],
    "tris_lod0": 120307,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:57; LHD as modelled. Public name is fictional (never the maker).",
+   "notes": "Unity export 2026-10-17 12:57; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Tipper",
     "bHasEngine": true,
@@ -766,12 +766,12 @@
    ],
    "camera_eye": [
     2.05,
-    -0.549,
+    0.549,
     2.45
    ],
    "camera_hood": [
     3.0,
-    -0.0,
+    0.0,
     2.6
    ],
    "size_m": [
@@ -781,7 +781,7 @@
    ],
    "tris_lod0": 120017,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:58; LHD as modelled. Public name is fictional (never the maker).",
+   "notes": "Unity export 2026-10-17 12:58; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Water Tanker",
     "bHasEngine": true,
@@ -992,12 +992,12 @@
    ],
    "camera_eye": [
     2.05,
-    -0.549,
+    0.549,
     2.45
    ],
    "camera_hood": [
     3.0,
-    -0.0,
+    0.0,
     2.6
    ],
    "size_m": [
@@ -1007,7 +1007,7 @@
    ],
    "tris_lod0": 124483,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:58; LHD as modelled. Public name is fictional (never the maker).",
+   "notes": "Unity export 2026-10-17 12:58; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Cement Bulker",
     "bHasEngine": true,
@@ -1218,12 +1218,12 @@
    ],
    "camera_eye": [
     2.05,
-    -0.549,
+    0.549,
     2.45
    ],
    "camera_hood": [
     3.0,
-    -0.0,
+    0.0,
     2.6
    ],
    "size_m": [
@@ -1233,7 +1233,7 @@
    ],
    "tris_lod0": 132077,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:57; LHD as modelled. Public name is fictional (never the maker).",
+   "notes": "Unity export 2026-10-17 12:57; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Yak 6x4 Mixer",
     "bHasEngine": true,
@@ -1443,12 +1443,12 @@
    ],
    "camera_eye": [
     1.303,
-    -0.621,
+    0.621,
     2.43
    ],
    "camera_hood": [
     2.126,
-    -0.0,
+    0.0,
     2.616
    ],
    "size_m": [
@@ -1458,7 +1458,7 @@
    ],
    "tris_lod0": 263626,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:56; LHD as modelled. Public name is fictional (never the maker).",
+   "notes": "Unity export 2026-10-17 12:56; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker).",
    "spec": {
     "DisplayName": "Markhor V10 Tipper",
     "bHasEngine": true,
@@ -1680,12 +1680,12 @@
    ],
    "camera_eye": [
     1.136,
-    -0.481,
+    0.481,
     2.58
    ],
    "camera_hood": [
     2.35,
-    -0.0,
+    0.0,
     2.75
    ],
    "size_m": [
@@ -1695,7 +1695,7 @@
    ],
    "tris_lod0": 133404,
    "source": "A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped).",
-   "notes": "Unity export 2026-10-17 12:45; LHD as modelled. Public name is fictional (never the maker). OPEN: the maker badge on the grille of the FBX body is still there (the Unity game swapped in badge-free body meshes, 171/42/13 triangles cut): cut it before any public shot.",
+   "notes": "Unity export 2026-10-17 12:45; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28). Public name is fictional (never the maker). OPEN: the maker badge on the grille of the FBX body is still there (the Unity game swapped in badge-free body meshes, 171/42/13 triangles cut): cut it before any public shot.",
    "spec": {
     "DisplayName": "Monal 6x4 Day Cab",
     "bHasEngine": true,

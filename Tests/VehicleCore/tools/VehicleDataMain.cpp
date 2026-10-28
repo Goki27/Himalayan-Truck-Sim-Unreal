@@ -30,6 +30,7 @@ namespace
 {
 	const std::string UNITY = "D:/HimalayanTruckSim/Assets/_MAIN_DoNotDelete/HimalayanTruckSim";
 	const std::string ROOT = "D:/HimalayanTruckSim_UE/HimalayanTruckSim";
+	const std::string RHD = "D:/HimalayanTruckSim_UE/assets/trucks_rhd";      // the right-hand-drive cabs (Tools/blender/make_rhd_cabs.py): <folder>/<folder>_report.json is the Unity report with the interior's numbers mirrored
 	const std::string OUT = ROOT + "/Data/Vehicles/catalogue.json";
 	const std::string INDIAN = ROOT + "/Docs/Research/AssetOriginals";   // names.json, manifest.json, Rigged/: the original names live outside Data/ (nothing real ships)
 
@@ -384,7 +385,9 @@ namespace
 	Jv BuildTruck(const Truck& T, const std::map<std::string, std::map<std::string, std::string>>& Cat)
 	{
 		Jv Rep;
-		ReadJson(UNITY + "/Art/Trucks/" + T.Folder + "/" + T.Folder + "_report.json", Rep);
+		const std::string RhdPath = RHD + "/" + T.Folder + "/" + T.Folder + "_report.json";
+		const bool bRhd = std::ifstream(RhdPath).good();        // India drives on the left: the driver sits on the right; a rebuilt cab has its own report
+		ReadJson(bRhd ? RhdPath : UNITY + "/Art/Trucks/" + T.Folder + "/" + T.Folder + "_report.json", Rep);
 		std::string SpecText;
 		ReadFile(UNITY + "/Data/Specs/" + T.Spec + ".asset", SpecText);
 		const Flat Us = ParseYamlFlat(SpecText);
@@ -594,7 +597,7 @@ namespace
 		// the maker, the licence and the pack of the model stay in Docs/Research/VEHICLE_PROVENANCE.md (it does not ship): nothing under Data/ names a maker (producer, 2026-10-27)
 		D.Set("source", Jv::Text("A purchased model pack: its maker, licence and files are in Docs/Research/VEHICLE_PROVENANCE.md (not shipped)."));
 		const std::string Exported = Rep.Get("exported") ? Rep.At("exported").S : "";
-		std::string Notes = "Unity export " + Exported + "; LHD as modelled. Public name is fictional (never the maker).";
+		std::string Notes = "Unity export " + Exported + (bRhd ? "; right-hand drive: the interior was mirrored (Tools/blender/make_rhd_cabs.py, 2026-10-28)." : "; LHD as modelled.") + " Public name is fictional (never the maker).";
 		if (Id == "artic_monal") Notes += " OPEN: the maker badge on the grille of the FBX body is still there (the Unity game swapped in badge-free body meshes, 171/42/13 triangles cut): cut it before any public shot.";
 		D.Set("notes", Jv::Text(Notes));
 		D.Set("spec", Spec);
