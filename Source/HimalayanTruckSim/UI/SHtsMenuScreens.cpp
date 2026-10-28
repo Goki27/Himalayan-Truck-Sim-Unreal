@@ -141,14 +141,17 @@ void SHtsMainMenu::Construct(const FArguments& InArgs)
 		[
 			SNew(SBox).WidthOverride(760.f).HAlign(HAlign_Right)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+				SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Veil(0.62f))).Padding(FMargin(16.f, 10.f))
 				[
-					SNew(STextBlock).Text(FText::FromString(S->TF("menu.version", { GetDefault<UGeneralProjectSettings>()->ProjectVersion }))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 22)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(STextBlock).Text(FText::FromString(S->T("brand.legal"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 20)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true).Justification(ETextJustify::Right)
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+					[
+						SNew(STextBlock).Text(FText::FromString(S->TF("menu.version", { GetDefault<UGeneralProjectSettings>()->ProjectVersion }))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 22)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Text(FText::FromString(S->T("brand.legal"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 20)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream())).AutoWrapText(true).Justification(ETextJustify::Right)
+					]
 				]
 			]
 		]

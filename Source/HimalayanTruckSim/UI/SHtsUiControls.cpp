@@ -72,7 +72,7 @@ void SHtsButton::Construct(const FArguments& InArgs)
 				SNew(STextBlock)
 				.Text(FText::FromString(InArgs._Hint))
 				.Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, FMath::Max(12, FMath::RoundToInt(Size * 0.72f))))
-				.ColorAndOpacity(FSlateColor(HtsUiStyle::Muted()))
+				.ColorAndOpacity_Lambda([this]() { return FSlateColor(bPrimaryLook && !bLockedState ? UiCtlWithAlpha(HtsUiStyle::Ink(), 0.78f) : HtsUiStyle::Muted()); })
 			]
 		]
 	];
