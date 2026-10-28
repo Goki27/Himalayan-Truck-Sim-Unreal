@@ -687,3 +687,8 @@ Also open (not driving-core): the bus (passengers, stops), the traffic hand-over
   - **Letting go:** the wheel comes back in 2.2 s from the full lock at a walk, under 0.5 s at speed.
   - **Unchanged:** the stick and absolute wheels.
   - Sources and the before / after table: `Research/TRUCK_PHYSICS_REFERENCE.md` section 11.
+- **Steering key retuned, ETS-like** (D-STEER2, physics session, 2026-10-28 evening, after "too slow and not responsive now"):
+  - **Pressing:** fast at first, easing into the lock. At 5 km/h a held key gives 14° in 0.25 s and the whole 44° lock in 1.15 s.
+  - **Letting go:** back under 1° in 0.6 s.
+  - **The lock:** the whole lock up to 20 km/h (hairpins). At 40 / 60 km/h the comfortable bend: 5.9° / 2.0°.
+  - The table is in `Research/TRUCK_PHYSICS_REFERENCE.md` section 11.

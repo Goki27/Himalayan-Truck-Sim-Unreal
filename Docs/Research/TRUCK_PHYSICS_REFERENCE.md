@@ -594,3 +594,25 @@ Road-wheel angle (degrees, Tahr, 44° lock) against the time a key is held, and 
 The full lock at walking pace now takes 2.0 s, against the head's suggested 0.8-1.2 s: at a real truck's ratio, 1.2 s already needs about 890°/s of hand, an emergency rate. Held at 40 km/h the key gives a 0.23 g bend (was 0.4 g); at 60 km/h 0.18 g.
 
 The film of 2026-10-28 (`claude_temp/logs/steer.log`) looked faster than the ramp. Its times are the key script's clock, which counts at most 0.1 s a frame, while the game (and the ramp) runs the real frame time, up to 0.4 s; the frames of the high-res shots are long. Measure the ramp in a film without shots during the press.
+
+**D-STEER2 (the same evening): an ETS-like key.** The producer found D-STEER1 "too slow and not responsive", and the head asked for an ETS-like key.
+- **The ramp:** a held key now ramps as `x = 1 - (1 - t / 1.15 s)^3`: fast at first, easing into the lock. A smaller angle comes sooner. The road wheels lag 0.12 s (hydraulic power steering: 0.1-0.2 s).
+- **Letting go:** the key comes back over a 0.4 s ramp, quicker with speed and the road's pull.
+- **The lock:** the whole lock is there up to 20 km/h (hairpins), blending to the comfortable bend by 30 km/h.
+- **What was dropped:** the steering-ratio and hand-rate numbers of D-STEER1 no longer set the key; the sources above stay for the cab picture and the record.
+
+| Speed | | 0.25 s | 0.5 s | 0.75 s | 1.0 s | 1.5 s | 2.0 s | 3.0 s | back under 1° |
+|---|---|---|---|---|---|---|---|---|---|
+| 5 km/h | D-STEER1 | 2.5 | 7.2 | 12.6 | 18.1 | 29.2 | 40.3 | 44.0 | 2.22 s |
+| | D-STEER2 | 14.4 | 30.3 | 39.4 | 43.1 | 44.0 | 44.0 | 44.0 | 0.58 s |
+| 20 km/h | D-STEER1 | 2.0 | 5.8 | 10.0 | 14.4 | 23.3 | 30.9 | 32.1 | 1.62 s |
+| | D-STEER2 | 14.4 | 30.3 | 39.4 | 43.1 | 44.0 | 44.0 | 44.0 | 0.57 s |
+| 40 km/h | D-STEER1 | 1.2 | 3.5 | 5.2 | 5.7 | 5.9 | 5.9 | 5.9 | 0.47 s |
+| | D-STEER2 | 3.2 | 5.4 | 5.8 | 5.9 | 5.9 | 5.9 | 5.9 | 0.26 s |
+| 60 km/h | D-STEER1 | 0.4 | 1.2 | 1.8 | 2.0 | 2.0 | 2.0 | 2.0 | 0.17 s |
+| | D-STEER2 | 1.3 | 1.9 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 0.12 s |
+
+- **Pressing:** 33 % of the lock in 0.25 s (the head: about 35 %); 97 % in 0.96 s, the whole lock in 1.15 s (the head: 1.0-1.2 s).
+- **Letting go:** back under 1° in 0.58 s (the head: about 0.5 s).
+- **The hairpin lock:** 12 m circle at 10 km/h in 0.41 s (UN R79: within 4 s).
+- **Risk:** the whole lock at 20 km/h is a 0.6 g bend. A laden truck tips at about 0.35 g, so a held key in a hairpin at 20 km/h can roll a laden truck, as a real one would. This is not a guard.

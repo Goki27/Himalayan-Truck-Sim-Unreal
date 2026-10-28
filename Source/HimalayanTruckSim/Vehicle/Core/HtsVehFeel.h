@@ -55,28 +55,28 @@ namespace HtsVeh
 		return std::min(Fs, 0.35) * 9.80665;
 	}
 
-	/** The steering a driver gets from the keys or the stick (the pawn's rules, moved here so that a test can pin them). A held key is the driver's hands turning the steering wheel: at HandRate degrees a second of
-	 *  the steering wheel, slower as the speed rises, through the truck's steering ratio, up to the lock the speed allows for a comfortable bend (SteerLimitFor with ComfortLatMs2); let go, the hands unwind
-	 *  it as fast, and the self-aligning torque of the loaded front tyres and the speed help, never an overshoot (power steering with its damper). The stick is not ramped by the hand; the road wheels follow
-	 *  with a lag of 0.2 s (first order, rate 5 per second). The producer, 2026-10-28: "the steering is still moving very fast" (a held key used to take the road wheels to the full lock in 1.1 s whatever the
-	 *  lock: 40 degrees a second of the road wheels, about 970 degrees a second of a truck's steering wheel, the rate of an emergency swerve). Numbers: TRUCK_PHYSICS_REFERENCE.md section 11. */
+	/** The steering a driver gets from the keys or the stick (the pawn's rules, moved here so that a test can pin them). A held key ramps the steering like ETS: fast at first, easing into the lock (the ramp
+	 *  x = 1 - (1 - t / PressS)^Ease: about 35 % of the lock in the first quarter second, the full lock at a walking pace in PressS), a smaller angle sooner; let go, it comes back in about ReturnS, quicker with
+	 *  the self-aligning torque of the loaded front tyres and the speed, never an overshoot. The lock of a held key: the whole lock up to the speed of a hairpin, from there the comfortable bend
+	 *  (SteerLimitFor with ComfortLatMs2). The stick is not eased (a rate of PadRate); the road wheels follow with the lag of the power steering. History: D-STEER1 (2026-10-28 noon) slowed the key to a hand
+	 *  on a truck wheel (2.0 s to the lock); the producer the same evening: "too slow and not responsive now", the head: an ETS-like ramp (D-STEER2). Numbers: TRUCK_PHYSICS_REFERENCE.md section 11. */
 	class SteeringFeel
 	{
 	public:
-		double SteerRatio = 24.2;          // steering-wheel degrees per road-wheel degree: the middle of a heavy truck's steering gear (Bosch Servocom 8098: 22.2-26.2), the linkage taken as 1
-		double HandRateLow = 540.0;        // deg/s of the steering wheel, hand over hand at a walking pace: 1.5 turns a second (design value: no measured figure found; an emergency swerve holds 963 deg/s, NHTSA)
-		double HandRateHigh = 90.0;        // deg/s at speed: brisk driving stays under 90 deg/s 99.5 % of the time (US patent 9,969,425)
-		double HandSlowFromMs = 2.0, HandSlowToMs = 16.7;   // the hand slows between these speeds (7 and 60 km/h)
-		double PadRate = 6.0, LagRate = 5.0;                                      // per second
-		double AlignGain = 0.6;                                                   // extra return rate (x the hand's) at 2000 N m of self-aligning torque
-		double SpeedGain = 0.5;                                                   // extra return rate (x the hand's) at 30 m/s
+		double PressS = 1.15;              // s of the ramp from the centre to the full lock with a key held at a walking pace (the head: ETS-like 1.0-1.2 s)
+		double ReturnS = 0.4;              // s of the ramp from the full lock back to the centre when the key is let go at a walking pace (the road wheels are under 1 deg after about 0.5 s: the head's 0.5 s)
+		double Ease = 3.0;                 // the shape of the ramp: 1 = a straight ramp, more = faster at first and easing into the lock (3: about 35 % of the lock at the road wheels in 0.25 s)
+		double PadRate = 6.0, LagRate = 8.0;                                      // per second; the road wheels lag 0.12 s behind (hydraulic power steering: 0.1-0.2 s)
+		double AlignGain = 0.6;                                                   // the return is quicker by this share at 2000 N m of self-aligning torque ...
+		double SpeedGain = 0.5;                                                   // ... and by this share at 30 m/s
+		double HairpinFullKmh = 20.0, HairpinFadeKmh = 30.0;                      // the whole lock up to 20 km/h (a hairpin), the comfortable bend's lock from 30 km/h
 
-		/** The share of the lock a second the hands give at a speed (the key's rate). */
-		double KeyRate(double SpeedMs, double MaxSteerRad) const
+		/** The share of the lock a held key may reach at a speed: the whole lock at a hairpin's speed, from there the comfortable bend (never less than either). */
+		double LockFor(double SpeedMs, double WheelbaseM, double MaxSteerRad) const
 		{
-			const double V = std::isfinite(SpeedMs) ? std::fabs(SpeedMs) : 0.0, LockDeg = std::isfinite(MaxSteerRad) ? MaxSteerRad * 57.29577951308232 : 0.0;
-			const double Hand = HandRateLow + (HandRateHigh - HandRateLow) * std::clamp((V - HandSlowFromMs) / std::max(0.1, HandSlowToMs - HandSlowFromMs), 0.0, 1.0);
-			return Hand / std::max(1.0, SteerRatio) / std::max(1.0, LockDeg);
+			const double V = std::isfinite(SpeedMs) ? std::fabs(SpeedMs) : 0.0;
+			const double Hairpin = 1.0 - std::clamp((V * 3.6 - HairpinFullKmh) / std::max(0.1, HairpinFadeKmh - HairpinFullKmh), 0.0, 1.0);
+			return std::max(SteerLimitFor(V, WheelbaseM, std::isfinite(MaxSteerRad) ? MaxSteerRad : 0.0, ComfortLatMs2(V)), Hairpin);
 		}
 
 		/** One tick: Axis -1..1 (the keys or the stick), SpeedMs along the truck, SelfAligningNm of the steered axles (VehicleOut::SelfAligningNm). Returns the steering input for the vehicle, -1..1. */
@@ -85,16 +85,22 @@ namespace HtsVeh
 			if (!(Dt > 0.0) || !std::isfinite(Dt)) return Lagged;
 			const double Ax = std::isfinite(Axis) ? std::clamp(Axis, -1.0, 1.0) : 0.0;
 			const double V = std::isfinite(SpeedMs) ? SpeedMs : 0.0;
-			const double Lock = std::isfinite(MaxSteerRad) ? MaxSteerRad : 0.0;
-			const double Target = Ax * SteerLimitFor(V, WheelbaseM, Lock, ComfortLatMs2(V));
-			double Rate = bPad ? PadRate : KeyRate(V, Lock);
-			if (!bPad && std::fabs(Ax) <= 0.01)
+			const double Target = Ax * LockFor(V, WheelbaseM, MaxSteerRad);
+			const double D = Target - Smooth;
+			double Rate = PadRate;
+			if (!bPad)
 			{
-				// let go: the wheel spins back through the palms at the walking-pace hand rate, quicker with the pull of the road and the speed (the hand only slows when it turns in at speed)
-				const double Sa = std::isfinite(SelfAligningNm) ? std::fabs(SelfAligningNm) : 0.0;
-				Rate = KeyRate(0.0, Lock) * (1.0 + AlignGain * std::clamp(Sa / 2000.0, 0.0, 1.0) + SpeedGain * std::clamp(std::fabs(V) / 30.0, 0.0, 1.0));
+				// the ease-out ramp dx/dt = Ease / T x |D|^((Ease - 1) / Ease) (shares of the whole lock): from the centre the whole lock takes T, a smaller angle less, the last of it eases in
+				double T = PressS;
+				if (std::fabs(Ax) <= 0.01)
+				{
+					const double Sa = std::isfinite(SelfAligningNm) ? std::fabs(SelfAligningNm) : 0.0;
+					T = ReturnS / (1.0 + AlignGain * std::clamp(Sa / 2000.0, 0.0, 1.0) + SpeedGain * std::clamp(std::fabs(V) / 30.0, 0.0, 1.0));
+				}
+				const double E = std::max(1.0, Ease);
+				Rate = E / std::max(0.05, T) * std::pow(std::max(std::fabs(D), 1e-3), (E - 1.0) / E);
 			}
-			const double Step = Rate * Dt, D = Target - Smooth;
+			const double Step = Rate * Dt;
 			Smooth = std::fabs(D) <= Step ? Target : Smooth + (D > 0.0 ? Step : -Step);
 			Lagged += (Smooth - Lagged) * std::clamp(Dt * LagRate, 0.0, 1.0);
 			return Lagged;

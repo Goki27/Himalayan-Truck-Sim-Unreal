@@ -46,7 +46,7 @@ HTS_TEST(Steering_Feel_Key_Ramp_Lag_And_Pad)
 {
 	SteeringFeel F;
 	Run(F, 0.5, 1.0, false, 2.0);
-	HTS_CHECK_NEAR(F.SmoothValue(), 0.5 * F.KeyRate(2.0, Max), 0.02);   // the key is the hands: the hand rate / the steering ratio / the lock, a second
+	HTS_CHECK_NEAR(F.SmoothValue(), 1.0 - std::pow(1.0 - 0.5 / F.PressS, F.Ease), 0.02);   // the ease-out ramp: fast at first, the whole lock in PressS
 	Run(F, 2.5, 1.0, false, 2.0);
 	HTS_CHECK_NEAR(F.SmoothValue(), 1.0, 1e-9);                           // full lock at walking pace
 	HTS_CHECK(F.LaggedValue() > 0.97);
@@ -76,7 +76,7 @@ HTS_TEST(Steering_Feel_Hands_Off_Returns_To_Centre_Faster_In_A_Bend_At_Speed)
 	const double Stand = ReturnTime(1.0, 0.0), Fast = ReturnTime(25.0, 0.0), FastBend = ReturnTime(25.0, 2000.0);
 	std::printf("    return to centre (to 0.1 of a lock): standing %.2f s, 90 km/h straight %.2f s, 90 km/h in a bend (2000 N m) %.2f s\n", Stand, Fast, FastBend);
 	HTS_CHECK_MSG(Stand > 0.0 && Fast > 0.0 && FastBend > 0.0, "no overshoot and no rise on the way back");
-	HTS_BAND("standing: seconds to come back", Stand, 0.5, 2.5);
+	HTS_BAND("standing: seconds to come back (to 0.1 of the lock)", Stand, 0.15, 1.0);
 	HTS_CHECK_MSG(FastBend < Fast && Fast < Stand, "the return is quicker with the speed and with the pull of the road");
 	HTS_BAND("the pull at speed in a bend: standing time / bend time", Stand / std::max(0.01, FastBend), 1.2, 3.0);
 }
@@ -286,57 +286,6 @@ HTS_TEST(Steering_Key_Press_Table_By_Speed)
 	}
 }
 
-// the producer, 2026-10-28: a held key is the driver's hands on a truck's steering wheel (sources: TRUCK_PHYSICS_REFERENCE.md section 11): the hand rate through the steering ratio sets how fast the road wheels
-// turn, slower at speed; the lock of a held key gives a comfortable bend (the design side friction of the road by speed); let go, the wheel comes back, quicker at speed
-HTS_TEST(Steering_Key_Is_A_Hand_On_A_Truck_Wheel)
-{
-	const Spec S = MakeTahrSpec(true);
-	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0;
-	// the full lock at a walking pace: the lock x the ratio / the hand rate
-	SteeringFeel F;
-	double T = 0.0;
-	while (F.SmoothValue() < 0.999 && T < 10.0) { F.Update(Dt, 1.0, false, 1.4, 0.0, L, Lock); T += Dt; }
-	HTS_BAND("held key at 5 km/h: the full lock of 44 deg after (s)", T, 1.8, 2.6);
-	HTS_CHECK_NEAR(T, S.Axles[0].MaxSteerDeg * F.SteerRatio / F.HandRateLow, 0.05);
-	// the steering wheel never turns faster than the hand, at any speed; the hand is slower at speed
-	for (const double Kmh : { 5.0, 20.0, 40.0, 60.0 })
-	{
-		SteeringFeel G;
-		double Prev = 0.0, MaxWheelRate = 0.0;
-		for (int I = 0; I < 120 * 3; ++I) { G.Update(Dt, 1.0, false, Kmh / 3.6, 0.0, L, Lock); MaxWheelRate = std::max(MaxWheelRate, (G.SmoothValue() - Prev) / Dt * Rad2Deg(Lock) * G.SteerRatio); Prev = G.SmoothValue(); }
-		const double Hand = G.KeyRate(Kmh / 3.6, Lock) * Rad2Deg(Lock) * G.SteerRatio;
-		HTS_CHECK_MSG(MaxWheelRate <= Hand * 1.001 && Hand <= G.HandRateLow + 1e-9, "the steering wheel at " + HtsTest::Show(Kmh) + " km/h: " + HtsTest::Show(MaxWheelRate) + " deg/s");
-	}
-	HTS_CHECK(F.KeyRate(60.0 / 3.6, Lock) < 0.5 * F.KeyRate(1.0, Lock));
-	// a held key at 40 and 60 km/h: the bend of the comfortable lateral acceleration, a few degrees of the road wheels, never 40
-	for (const double Kmh : { 40.0, 60.0 })
-	{
-		SteeringFeel H;
-		for (int I = 0; I < 120 * 4; ++I) H.Update(Dt, 1.0, false, Kmh / 3.6, 0.0, L, Lock);
-		const double Deg = Rad2Deg(H.LaggedValue() * Lock), V = Kmh / 3.6;
-		const double LatG = V * V * std::tan(H.LaggedValue() * Lock) / L / Gravity;
-		std::printf("    held key at %.0f km/h: %.1f deg of the road wheels, a bend of %.2f g (comfort %.2f g)\n", Kmh, Deg, LatG, ComfortLatMs2(V) / Gravity);
-		HTS_CHECK(Deg < 10.0);
-		HTS_CHECK_NEAR(LatG, ComfortLatMs2(V) / Gravity, 0.03);
-	}
-	// let go after the full lock at 5 km/h, and after the lock of 60 km/h: back under 1 degree; quicker at speed
-	auto Back = [&](double Kmh, double Sa)
-	{
-		SteeringFeel B;
-		for (int I = 0; I < 120 * 4; ++I) B.Update(Dt, 1.0, false, Kmh / 3.6, Sa, L, Lock);
-		const double Start = B.LaggedValue();
-		for (double R = 0.0; R < 6.0; R += Dt) { B.Update(Dt, 0.0, false, Kmh / 3.6, Sa, L, Lock); if (std::fabs(Rad2Deg(B.LaggedValue() * Lock)) < 1.0) return R + Dt; if (B.LaggedValue() * Start < 0.0) return -1.0; }
-		return 99.0;
-	};
-	const double Back5 = Back(5.0, 0.0), Back60 = Back(60.0, 800.0);
-	HTS_BAND("let go after the full lock at 5 km/h: back under 1 deg (s)", Back5, 1.0, 2.5);
-	HTS_BAND("let go in a bend at 60 km/h: back under 1 deg (s)", Back60, 0.05, 0.7);
-	// the comfortable lateral acceleration falls with the speed; bad numbers give the low-speed value
-	HTS_CHECK(ComfortLatMs2(4.0) > ComfortLatMs2(11.1) && ComfortLatMs2(11.1) > ComfortLatMs2(16.7) && ComfortLatMs2(16.7) > ComfortLatMs2(25.0));
-	HTS_CHECK_NEAR(ComfortLatMs2(-11.1), ComfortLatMs2(11.1), 1e-12);
-	HTS_CHECK(std::isfinite(ComfortLatMs2(std::nan(""))) && ComfortLatMs2(1e9) > 0.5);
-}
-
 // UN R79 Rev. 4, Table 2 (N3 trucks): the steering must take the truck into a 12 m circle within 4 s at 10 km/h; and released at half lock at 10 km/h or more, the circle must not get tighter (§6.2.2)
 HTS_TEST(Steering_Key_Meets_UN_R79_Turn_In_And_Self_Centring)
 {
@@ -356,7 +305,7 @@ HTS_TEST(Steering_Key_Meets_UN_R79_Turn_In_And_Self_Centring)
 }
 
 // break it: a lock, a wheelbase or a frame that are not numbers, a lock of nothing, a huge frame: the steering stays a number within -1..1 and a key still turns the wheels the right way
-HTS_TEST(Steering_Key_Hand_Model_Hostile_Inputs)
+HTS_TEST(Steering_Key_Hostile_Inputs)
 {
 	const double Nan = std::nan(""), Inf = std::numeric_limits<double>::infinity();
 	const double Locks[] = { Nan, 0.0, -0.7, Inf, 1e-9 }, Wbs[] = { Nan, 0.0, -5.0, Inf };
@@ -366,6 +315,46 @@ HTS_TEST(Steering_Key_Hand_Model_Hostile_Inputs)
 			SteeringFeel F;
 			for (int I = 0; I < 240; ++I) { const double V = F.Update(I % 50 == 0 ? 0.25 : 1.0 / 120.0, 1.0, false, I % 7 == 0 ? Nan : 5.0, I % 11 == 0 ? Inf : 0.0, W, Lk); HTS_CHECK(std::isfinite(V) && std::fabs(V) <= 1.0 + 1e-9); }
 			HTS_CHECK(F.LaggedValue() >= 0.0);
-			HTS_CHECK(std::isfinite(F.KeyRate(Nan, Lk)) && F.KeyRate(Nan, Lk) >= 0.0);
+			HTS_CHECK(std::isfinite(F.LockFor(Nan, W, Lk)) && F.LockFor(Nan, W, Lk) >= 0.0 && F.LockFor(Nan, W, Lk) <= 1.0);
 		}
+}
+
+// the producer, 2026-10-28 evening: "left / right is too slow and not responsive now" (D-STEER1 had slowed the key to a hand on a truck wheel); the head: an ETS-like key (D-STEER2): about 35 % of the
+// wanted angle in the first 0.25 s, the whole lock at a walking pace in 1.0-1.2 s, back to the centre in about 0.5 s, the whole lock there for a hairpin at 20 km/h, the comfortable bend kept at speed
+HTS_TEST(Steering_Key_ETS_Like_Ramp)
+{
+	const Spec S = MakeTahrSpec(true);
+	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0;
+	SteeringFeel F;
+	double T = 0.0, At025 = -1.0, Full = -1.0;
+	while (T < 3.0) { F.Update(Dt, 1.0, false, 1.4, 0.0, L, Lock); T += Dt; if (At025 < 0.0 && T >= 0.25 - 1e-9) At025 = F.LaggedValue(); if (Full < 0.0 && F.LaggedValue() >= 0.97) Full = T; }
+	HTS_BAND("5 km/h: the road wheels after 0.25 s (share of the lock), the head's ~0.35", At025, 0.28, 0.42);
+	HTS_BAND("5 km/h: 97 % of the whole lock after (s), the head's 1.0-1.2", Full, 0.95, 1.3);
+	// the hairpin: at 20 km/h the whole lock is there (a 12 m hairpin needs atan(L / 12) = 23 deg, the Tahr's tightest turn 44)
+	SteeringFeel H;
+	for (int I = 0; I < 120 * 3; ++I) H.Update(Dt, 1.0, false, 20.0 / 3.6, 0.0, L, Lock);
+	HTS_CHECK(H.LaggedValue() > 0.99);
+	// 40 and 60 km/h: the comfortable bend, a few degrees, there within a second
+	for (const double Kmh : { 40.0, 60.0 })
+	{
+		SteeringFeel G;
+		const double V = Kmh / 3.6;
+		double Reach = -1.0;
+		for (int I = 0; I < 120 * 3; ++I) { G.Update(Dt, 1.0, false, V, 0.0, L, Lock); if (Reach < 0.0 && G.LaggedValue() >= 0.95 * G.LockFor(V, L, Lock)) Reach = (I + 1) * Dt; }
+		const double Deg = Rad2Deg(G.LaggedValue() * Lock), LatG = V * V * std::tan(G.LaggedValue() * Lock) / L / Gravity;
+		std::printf("    held key at %.0f km/h: %.1f deg of the road wheels (95 %% after %.2f s), a bend of %.2f g (comfort %.2f g)\n", Kmh, Deg, Reach, LatG, ComfortLatMs2(V) / Gravity);
+		HTS_CHECK(Deg < 10.0 && Reach > 0.0 && Reach < 1.0);
+		HTS_CHECK_NEAR(LatG, ComfortLatMs2(V) / Gravity, 0.03);
+	}
+	// let go after the whole lock at a walking pace: back under 1 degree in about 0.5 s; quicker at speed in a bend
+	auto Back = [&](double Kmh, double Sa)
+	{
+		SteeringFeel B;
+		for (int I = 0; I < 120 * 3; ++I) B.Update(Dt, 1.0, false, Kmh / 3.6, Sa, L, Lock);
+		for (double R = 0.0; R < 6.0; R += Dt) { B.Update(Dt, 0.0, false, Kmh / 3.6, Sa, L, Lock); if (B.LaggedValue() < -1e-9) return -1.0; if (Rad2Deg(B.LaggedValue() * Lock) < 1.0) return R + Dt; }
+		return 99.0;
+	};
+	const double Back5 = Back(5.0, 0.0), Back60 = Back(60.0, 800.0);
+	HTS_BAND("let go after the whole lock at 5 km/h: back under 1 deg (s), the head's ~0.5", Back5, 0.35, 0.75);
+	HTS_CHECK(Back60 > 0.0 && Back60 < Back5);
 }

@@ -6,6 +6,16 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-28
 
+**D-STEER2 An ETS-like steering key** (the producer, 2026-10-28 evening: "left / right is too slow and not responsive now"; the head: the slowing of D-STEER1 was over-done)
+- **Decision:** a held key ramps fast at first and eases into the lock, `x = 1 - (1 - t / 1.15 s)^3`; let go, it comes back over 0.4 s (quicker at speed and with the road's pull). The road wheels lag 0.12 s. The whole lock is there up to 20 km/h for hairpins, blending to the comfortable bend (D-STEER1's AASHTO side friction) by 30 km/h. The stick and absolute wheels are unchanged.
+- **Numbers at 5 km/h:**
+  - 14° of 44° in 0.25 s (33 %);
+  - 97 % in 0.96 s, the whole lock in 1.15 s;
+  - back under 1° in 0.58 s.
+- **At 40 / 60 km/h:** 5.9° / 2.0° (the comfortable bend), reached in about 0.5 s.
+- **Table:** `Research/TRUCK_PHYSICS_REFERENCE.md` section 11.
+- **Risk:** the whole lock held at 20 km/h is a 0.6 g bend that can roll a laden truck, as a real one would.
+
 **D-STEER1 Keyboard steering is the driver's hands on a truck's steering wheel** (the producer, 2026-10-28: "the steering is still moving very fast"; the head: tests first, sourced numbers)
 - **Finding:** the held key took the road wheels to the full lock in 1.1 s whatever the lock: on the Tahr 40°/s of the road wheels, about 970°/s at a real truck's steering gear (ratio 22.2-26.2), the rate of an emergency swerve.
 - **Decision:** the key turns the steering wheel at a hand rate through the steering ratio:
