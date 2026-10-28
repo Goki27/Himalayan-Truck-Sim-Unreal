@@ -46,7 +46,12 @@ HTS_TEST(Contact_AHardHitIsASpeedAlongTheContactNormal)
 	const ContactRule R; // 2.5 m/s, 9 km/h
 	const Vec3 N(1, 0, 0);
 	HTS_CHECK(IsHardHit(N, Vec3(5, 0, 0), Vec3(0, 0, 0), R));          // the truck runs into a standing car at 18 km/h
-	HTS_CHECK(IsHardHit(N, Vec3(0, 0, 0), Vec3(-5, 0, 0), R));         // a car runs into the standing truck
+	// a traffic car running into the standing truck: only a real crash (CarHitSpeed, 29 km/h); a jam's crawl never (the producer, 28 Oct: a
+	// lorry squeezing past the standing truck at a hairpin was handed to physics overlapping it and came to rest upside down on the cab)
+	HTS_CHECK(!IsHardHit(N, Vec3(0, 0, 0), Vec3(-5, 0, 0), R));
+	HTS_CHECK(!IsHardHit(N, Vec3(0, 0, 0), Vec3(-3, 0, 0), R));
+	HTS_CHECK(IsHardHit(N, Vec3(0, 0, 0), Vec3(-9, 0, 0), R));
+	HTS_CHECK(!IsHardHit(Vec3(0, 1, 0), Vec3(0, 0, 0), Vec3(7, 0, 0), R));  // nor a scrape by a car past the standing truck
 	HTS_CHECK(!IsHardHit(N, Vec3(1.5, 0, 0), Vec3(0, 0, 0), R));       // a nudge at walking pace stays a nudge
 	HTS_CHECK(!IsHardHit(N, Vec3(0, 15, 0), Vec3(0, 14, 0), R));       // a sideswipe at speed with almost no speed across the contact
 	// Play, 2026-10-26 (test C): the truck at 16 m/s struck a rickshaw at an angle: the normal sideways, 14 m/s along it. A scrape that fast
@@ -154,4 +159,22 @@ HTS_TEST(Contact_AHardContactIsSeenComingAFewFramesAhead)
 	// bad numbers: no verdict
 	HTS_CHECK(!PredictHardContact(Truck, Box(6.9, 2.0, 0, 1.3, 0.7, NoValue, 0.0), 0.1, R));
 	HTS_CHECK(!PredictHardContact(Truck, Box(6.9, 2.0, 0, 1.3, 0.7, 2.5, 0.0), NoValue, R));
+}
+
+HTS_TEST(Contact_AJamAtAHairpinNeverRollsAVehicle)
+{
+	// the producer, 28 Oct 19:00: the truck standing at 0 km/h on a +15 % hairpin, a red lorry upside down against its cab, a van on its side:
+	// traffic squeezing past the standing (or crawling) truck with its boxes a few centimetres into the truck's must never be a crash
+	const ContactRule R;
+	const ContactBox Standing = Box(0, 0, 0, 4.8, 1.5), Crawling = Box(0, 0, 0, 4.8, 1.5, 0.5, 0.0);
+	for (const ContactBox& Truck : { Standing, Crawling })
+	{
+		HTS_CHECK(!PredictHardContact(Truck, Box(0.0, 2.6, 180, 4.0, 1.25, -3.0, 0.0), 0.1, R));   // an oncoming lorry beside, 0.15 m into the box
+		HTS_CHECK(!PredictHardContact(Truck, Box(-7.0, 0.2, 0, 2.0, 0.9, 3.5, 0.0), 0.1, R));      // a car behind creeping into the tail
+		HTS_CHECK(!PredictHardContact(Truck, Box(6.5, -0.5, 200, 2.0, 0.9, -4.0, 1.0), 0.1, R));   // a car nosing in at the apex
+		HTS_CHECK(!PredictHardContact(Truck, Box(1.0, 2.2, 180, 5.5, 1.25, -6.0, 0.0), 0.1, R));   // a bus brushing past at 22 km/h
+	}
+	// a real crash by a traffic car still is one (an oncoming car into the standing truck's nose at 10 m/s), and the truck driving into traffic
+	HTS_CHECK(PredictHardContact(Standing, Box(7.5, 0.3, 180, 2.0, 0.9, -10.0, 0.0), 0.1, R));
+	HTS_CHECK(PredictHardContact(Box(0, 0, 0, 4.8, 1.5, 4.0, 0.0), Box(6.2, 0, 0, 2.0, 0.9, 0.0, 0.0), 0.1, R)); // 14 km/h into a standing car
 }

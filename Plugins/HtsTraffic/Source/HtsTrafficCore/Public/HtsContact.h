@@ -21,6 +21,10 @@ namespace Hts
 		/** ... and so is any touch with this relative speed at all (m/s, 18 km/h), whichever way it points: a scrape that fast is a crash (Play,
 		 *  2026-10-26: the truck struck a rickshaw at an angle at 14 m/s, the normal sideways; taken for no crash, the kinematic car stopped it dead). */
 		double ScrapeSpeed = 5.0;
+		/** A traffic car striking the truck by itself is a crash only this fast along the contact (m/s, 29 km/h): the producer's 28 Oct hairpin
+		 *  heap was a jam (the truck at 0 km/h, traffic squeezing past at about 3 m/s, its box a few cm into the truck's) turned into physics
+		 *  bodies that were pushed out of the truck and rolled. Below it the kinematic car simply stops. */
+		double CarHitSpeed = 8.0;
 	};
 
 	/** How fast the distance between A and B shrinks (m/s, negative while it grows); 0 when they share a point or a value is not finite. */

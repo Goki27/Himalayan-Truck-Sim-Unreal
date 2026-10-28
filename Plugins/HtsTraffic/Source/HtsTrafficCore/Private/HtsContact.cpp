@@ -39,8 +39,12 @@ namespace Hts
 	{
 		const double N = Normal.Length();
 		if (!IsFinite(N) || N < 1e-9 || !Finite(VelA) || !Finite(VelB)) return false;
+		// the truck (A) driving into the car, or scraping it fast while it drives itself; a traffic car (B) striking the truck only in a real
+		// crash: a jam's crawl past the standing truck is no crash (28 Oct: handed to physics overlapping the truck, a lorry rolled onto the cab)
 		const Vec3 Rel = VelA - VelB;
-		return std::fabs(Dot(Rel, Normal)) / N >= Rule.HardHitSpeed || Rel.Length() >= Rule.ScrapeSpeed;
+		const double Closing = std::fabs(Dot(Rel, Normal)) / N, TruckIn = std::fabs(Dot(VelA, Normal)) / N, CarIn = std::fabs(Dot(VelB, Normal)) / N;
+		return (Closing >= Rule.HardHitSpeed && TruckIn >= Rule.HardHitSpeed) || (Rel.Length() >= Rule.ScrapeSpeed && VelA.Length() >= Rule.ScrapeSpeed) ||
+			(Closing >= Rule.CarHitSpeed && CarIn >= Rule.CarHitSpeed);
 	}
 
 	namespace
