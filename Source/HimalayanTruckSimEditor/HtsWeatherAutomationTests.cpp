@@ -23,6 +23,8 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialFunction.h"
@@ -494,6 +496,44 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+// REGRESSION of 28 Oct: rebuilding MF_HTS_WeatherSurface gave its inputs new random GUIDs and every material that called it lost its connections (the day road went flat dark grey, the paint gone). The function's inputs and
+// outputs now keep fixed GUIDs: a rebuild, any number of times, leaves a hooked material connected.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherRebuildKeepsHook, "Hts.Weather.RebuildingTheFunctionKeepsHookedMaterialsConnected", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsWeatherRebuildKeepsHook::RunTest(const FString& Parameters)
+{
+	EnsureAssets();
+	UMaterial* M = Cast<UMaterial>(NewObject<UMaterialFactoryNew>()->FactoryCreateNew(UMaterial::StaticClass(), GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterial::StaticClass(), TEXT("RebuildHookTest")), RF_Transient, nullptr, GWarn));
+	if (!TestNotNull(TEXT("material"), M)) return false;
+	UMaterialExpression* Base = UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionConstant4Vector::StaticClass(), -600, 0);
+	UMaterialEditingLibrary::ConnectMaterialProperty(Base, TEXT("RGB"), MP_BaseColor);
+	UMaterialExpression* Rough = UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionScalarParameter::StaticClass(), -600, 200);
+	UMaterialEditingLibrary::ConnectMaterialProperty(Rough, FString(), MP_Roughness);
+	const FString R = UHtsWeatherAssets::HookWeatherSurface(M, false, false);
+	TestTrue(*(TEXT("hooked: ") + R), R.Contains(TEXT("hooked")));
+	UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(UMaterialEditingLibrary::GetMaterialPropertyInputNode(M, MP_BaseColor));
+	if (!TestNotNull(TEXT("the call node"), Call)) return false;
+
+	UMaterialFunction* F = LoadObject<UMaterialFunction>(nullptr, TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface"));
+	if (!TestNotNull(TEXT("the function"), F)) return false;
+	auto InputId = [&](const TCHAR* Name) { for (const TObjectPtr<UMaterialExpression>& E : F->GetExpressions()) if (const UMaterialExpressionFunctionInput* In = Cast<UMaterialExpressionFunctionInput>(E.Get())) if (In->InputName == FName(Name)) return In->Id; return FGuid(); };
+	auto OutputId = [&](const TCHAR* Name) { for (const TObjectPtr<UMaterialExpression>& E : F->GetExpressions()) if (const UMaterialExpressionFunctionOutput* Out = Cast<UMaterialExpressionFunctionOutput>(E.Get())) if (Out->OutputName == FName(Name)) return Out->Id; return FGuid(); };
+	// the ids the material stored when it was hooked are the key the engine uses to find the inputs again when it loads
+	TestTrue(TEXT("the hooked call stores the id of the colour input"), Call->FunctionInputs.Num() >= 2 && Call->FunctionInputs[0].ExpressionInputId == InputId(TEXT("BaseColor")) && InputId(TEXT("BaseColor")).IsValid());
+	TestTrue(TEXT("the hooked call stores the id of the roughness input"), Call->FunctionInputs.Num() >= 2 && Call->FunctionInputs[1].ExpressionInputId == InputId(TEXT("Roughness")) && InputId(TEXT("Roughness")).IsValid());
+	const FGuid Ids[4] = { InputId(TEXT("BaseColor")), InputId(TEXT("Roughness")), OutputId(TEXT("BaseColor")), OutputId(TEXT("Roughness")) };
+	for (int32 Round = 1; Round <= 2; ++Round)
+	{
+		UHtsWeatherAssets::BuildWeatherAssets(true, false);   // the function is deleted and built again, in place
+		F = LoadObject<UMaterialFunction>(nullptr, TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface"));
+		if (!TestNotNull(TEXT("the function after the rebuild"), F)) return false;
+		TestTrue(*FString::Printf(TEXT("rebuild %d: the colour input keeps its id"), Round), InputId(TEXT("BaseColor")) == Ids[0]);
+		TestTrue(*FString::Printf(TEXT("rebuild %d: the roughness input keeps its id"), Round), InputId(TEXT("Roughness")) == Ids[1]);
+		TestTrue(*FString::Printf(TEXT("rebuild %d: the colour output keeps its id"), Round), OutputId(TEXT("BaseColor")) == Ids[2] && Ids[2].IsValid());
+		TestTrue(*FString::Printf(TEXT("rebuild %d: the roughness output keeps its id"), Round), OutputId(TEXT("Roughness")) == Ids[3] && Ids[3].IsValid());
+	}
+	return true;
+}
 
 // The post-process debug switch (hts.wx.ppdebug 0-3) reaches the material through the collection and cannot be set out of range
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherPpDebug, "Hts.Weather.PostDebugSwitchReachesTheCollection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)

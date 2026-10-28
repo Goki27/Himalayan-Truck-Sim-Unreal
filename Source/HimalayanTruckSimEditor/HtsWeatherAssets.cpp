@@ -111,7 +111,7 @@ if (Stars.x > 0.003)
 	float present = step(0.965, h);
 	float mag = frac(h * 311.7);
 	float tw = 0.75 + 0.25 * sin(t * (2.0 + mag * 3.0) + h * 40.0);
-	float star = present * saturate(1.0 - dist * 7.0) * (0.15 + mag * mag * 1.6) * tw;
+	float star = present * saturate(1.0 - dist * 3.2) * (0.22 + mag * mag * 1.7) * tw;   // about 1.5 px across at 1080p and 70 deg: a 0.6 px dot was lost in a frame
 	col += float3(0.85, 0.90, 1.0) * star * skyMask * Stars.x * step(-0.02, wdir.z);
 }
 
@@ -302,6 +302,7 @@ return base;
 			E->InputName = FName(Name);
 			E->InputType = Type;
 			E->SortPriority = Priority;
+			E->Id = FGuid(0x48545300u, 0x57535246u, 0x494E0000u, static_cast<uint32>(Priority + 1));   // FIXED: a rebuilt function must keep its input ids, or every material that calls it loses the connections (28 Oct: the day road went dark grey)
 			E->bUsePreviewValueAsDefault = true;
 			return E;
 		};
@@ -335,9 +336,11 @@ return base;
 		UMaterialExpressionFunctionOutput* BaseOut = MakeIn<UMaterialExpressionFunctionOutput>(F, 0, 0);
 		BaseOut->OutputName = TEXT("BaseColor");
 		BaseOut->SortPriority = 0;
+		BaseOut->Id = FGuid(0x48545300u, 0x57535246u, 0x4F555400u, 1u);   // fixed, see the inputs
 		UMaterialExpressionFunctionOutput* RoughOut = MakeIn<UMaterialExpressionFunctionOutput>(F, 0, 160);
 		RoughOut->OutputName = TEXT("Roughness");
 		RoughOut->SortPriority = 1;
+		RoughOut->Id = FGuid(0x48545300u, 0x57535246u, 0x4F555400u, 2u);
 		// the custom node returns the colour and writes the roughness to its additional output
 		BaseOut->A.Connect(0, Code);     // the returned colour
 		RoughOut->A.Connect(1, Code);    // the additional output of the custom node: the roughness
