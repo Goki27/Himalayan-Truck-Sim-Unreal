@@ -292,10 +292,14 @@ namespace Hts
 			StatsData.TierTarget[T] = std::min(Cap, RoundToInt(Expected[T]));
 			Deficit[T] = std::max(0, StatsData.TierTarget[T] - Count[T]);
 		}
+		// the caps are one cap (D77): vehicles that drive inward empty the outer tiers, which would refill while the inner one overflows (375 vehicles on a
+		// 328 profile in the producer's Play), so no spawn past the sum of the capped targets, whatever a tier's own deficit says
+		int Room = 0;
+		for (int T = 0; T < 3; ++T) Room += StatsData.TierTarget[T] - Count[T];
 
 		// spawn, by the deficit of each tier, at the credit the rate allows
 		SpawnCredit = bPrefill ? 1.0e9 : Min(SpawnCredit + Pf.SpawnsPerSecond * Interval, CreditCap);
-		while (SpawnCredit >= 1.0)
+		while (SpawnCredit >= 1.0 && Room > 0)
 		{
 			const int Total = Deficit[0] + Deficit[1] + Deficit[2];
 			if (Total <= 0) break;
@@ -337,6 +341,7 @@ namespace Hts
 				bPlaced = true;
 				++StatsData.Spawned;
 				++Count[static_cast<int>(TierOf(D))];
+				--Room;
 				if (Log.size() < Params.LogLimit) Log.push_back({ Clock, Id, S.Road, Dir, At, V0, D, TierOf(D) });
 			}
 			--Deficit[T]; // this vehicle is placed, or the tier has no room that is free and out of sight

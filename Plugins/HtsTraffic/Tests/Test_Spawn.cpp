@@ -486,3 +486,30 @@ HTS_TEST(Spawn_AFastObserverIsNeverSpawnedOnTopOfOrIntoABody)
 	HTS_CHECK(S.P.Stats().Spawned > 30);
 	for (const SpawnEvent& E : S.P.Log) HTS_CHECK(E.NearestObserver >= S.P.Params.RingInner - 1e-9);
 }
+
+// ---- D77 (2026-10-28): the caps are one cap -----------------------------------------------------------------------------------------------
+// The producer's Play at 1.5 / 350 m: 375 vehicles on a High profile whose caps sum to 328, and 50 tier-A actors against a cap of 28. Each tier's
+// deficit was judged on its own count: vehicles that drive inward empty the outer tiers, which refill, while the inner one overflows. The
+// planner now stops spawning when the whole population is at the sum of the caps, whatever the tiers say.
+
+HTS_TEST(Spawn_VehiclesThatDriveInwardDoNotLetTheOuterTiersOverfill)
+{
+	SpawnParams SP = Params(QualityLevel::High);
+	for (double& V : SP.VehiclesPerKm) V = 999.0; // demand past every cap, as a town at density 1.5 is: the targets are the caps themselves
+	Scene S(LongCross(6000.0), SP, { Watcher(0.0, 0.0) });
+	S.P.Prefill(S.R.W, S.Obs, nullptr);
+	const SpawnProfile& Pf = S.P.Params.Profile;
+	const int SumCaps = Pf.MaxVehicles[0] + Pf.MaxVehicles[1] + Pf.MaxVehicles[2];
+	int Worst = 0, NearMost = 0;
+	for (int Step = 0; Step < 2400; ++Step)
+	{
+		S.P.Update(S.R.W, S.Obs, 0.05, nullptr);
+		S.R.W.Step(0.05);
+		int Alive = 0;
+		for (int I = 0; I < S.R.W.VehicleCount(); ++I) Alive += S.R.W.VehicleAt(I).bRemove ? 0 : 1;
+		Worst = std::max(Worst, Alive);
+		NearMost = std::max(NearMost, S.P.Stats().TierCount[0]);
+	}
+	HTS_CHECK_MSG(NearMost > Pf.MaxVehicles[0], "the near tier went over its own cap by the vehicles that drove in (the scene of the overshoot): " + std::to_string(NearMost) + " for a cap of " + std::to_string(Pf.MaxVehicles[0]));
+	HTS_CHECK_MSG(Worst <= SumCaps, "and the population never passed the sum of the caps (" + std::to_string(SumCaps) + "): " + std::to_string(Worst));
+}

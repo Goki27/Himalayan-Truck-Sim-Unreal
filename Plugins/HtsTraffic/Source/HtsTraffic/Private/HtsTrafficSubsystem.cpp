@@ -155,7 +155,16 @@ void UHtsTrafficSubsystem::Tick(float DeltaTime)
 	}
 	FrameSimulation(DeltaTime, true);
 	LastFrameMs_ = (FPlatformTime::Seconds() - Start) * 1000.0;
-	if (bAutoStarted && !bPaused) LogCost(DeltaTime);
+	if (bAutoStarted && !bPaused)
+	{
+		// the governor (D77) reads the traffic's own time and moves its levers: the far instances' step divisor, the planner's far and mid caps, the actor radius
+		double OwnMs = 0.0;
+		for (double P : PhaseMs) OwnMs += P;
+		Governor.Update(OwnMs, 2.0, DeltaTime);
+		if (Planner.IsValid()) for (int32 T = 0; T < 3; ++T) Planner->Params.TierScale[T] = Governor.TierScale()[T];
+		TierAActorRadius = ConfiguredTierARadius * static_cast<float>(Governor.ActorRadiusScale());
+		LogCost(DeltaTime);
+	}
 }
 
 void UHtsTrafficSubsystem::LogCost(float Dt)
@@ -174,8 +183,9 @@ void UHtsTrafficSubsystem::LogCost(float Dt)
 	const double N = FMath::Max(1, CostFrames);
 	double OwnMs = 0.0;
 	for (double S : PhaseSumMs) OwnMs += S / N;
-	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average = traffic's own %.3f + waiting for the worker %.3f (budget 2.0 ms on its own; %.3f ms worst over %d frames; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | player %s"),
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost: game thread %.3f ms average = traffic's own %.3f + waiting for the worker %.3f (budget 2.0 ms on its own; %.3f ms worst over %d frames; core step %.3f ms last) | %d vehicles, %d tier-A, %d solid, %d wreck(s) | governor: far instances every %d step(s), far tier x%.2f, mid x%.2f, actor radius %.0f m | player %s"),
 		CostSumMs / N, OwnMs, WaitSumMs / N, CostMaxMs, CostFrames, LastStepMs_, VehicleCount(), TierAActorCount(), SolidNow, Wrecks.Num(),
+		Governor.FarUpdateDivisor(), Governor.TierScale()[2], Governor.TierScale()[1], TierAActorRadius,
 		bHasPlayerBody ? *FString::Printf(TEXT("on road %d s %.1f d %.2f dir %d v %.1f (%.1f x %.1f m)"), PlayerBody.Road, PlayerBody.S, PlayerBody.D, PlayerBody.Dir, PlayerBody.VAlong, PlayerBody.HalfLen * 2.0, PlayerBody.HalfWidth * 2.0) : TEXT("not on a road"));
 	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Cost by phase (average ms): planner + core step %.3f, tier-A actors %.3f, bodies %.3f, horns and lamps %.3f, mid/far instances %.3f, join (events, samples, far instances) %.3f"),
 		PhaseSumMs[0] / N, PhaseSumMs[1] / N, PhaseSumMs[2] / N, PhaseSumMs[3] / N, PhaseSumMs[4] / N, PhaseSumMs[5] / N);
@@ -226,7 +236,10 @@ void UHtsTrafficSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	SetQuality(static_cast<Hts::QualityLevel>(Settings->QualityLevel));
 	SetDensityScale(Settings->DensityScale);
-	TierAActorRadius = Settings->TierAActorRadius;
+	ConfiguredTierARadius = Settings->TierAActorRadius;
+	TierAActorRadius = ConfiguredTierARadius;
+	Governor.Init();
+	FarSyncStep = 0;
 	// the editor test tightens these to TestRingInnerM so a click shows cars right away; the game must never do that —
 	// 150 m is the real-game inner spawn distance (producer, 2026-10-24, after a vehicle spawned 3 m ahead of the player).
 	if (Planner.IsValid())
@@ -863,7 +876,7 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 
 	// what each far vehicle wants this step, then the removals, then the updates and additions: a component's pending changes must never
 	// hold an update of an index a removal later moves (2026-10-28, an editor crash in an instance update during the menu's flight)
-	struct FWanted { int32 Id; UInstancedStaticMeshComponent* Comp; FTransform T; };
+	struct FWanted { int32 Id; UInstancedStaticMeshComponent* Comp; FTransform T; double Dist; };
 	TArray<FWanted> Wanted;
 	TSet<int32> LiveIds;
 	const int32 Count = World->VehicleCount();
@@ -873,7 +886,8 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 		if (V.bRemove) continue; // handed over (a wreck) or despawned: it leaves at the next step, no actor or body until then
 		const VehiclePose Pose = World->PoseOf(V);
 		const FVector2D PosM(Pose.Position.X, Pose.Position.Y);
-		if (FVector2D::Distance(PosM, ObserverPos) <= TierAActorRadius) continue; // tier A already has a real actor for this one
+		const double Dist = FVector2D::Distance(PosM, ObserverPos);
+		if (Dist <= TierAActorRadius) continue; // tier A already has a real actor for this one
 
 		const VehicleCategory MidFarCategory = V.Brain.Type != nullptr ? V.Brain.Type->Category : VehicleCategory::Hatchback;
 		UInstancedStaticMeshComponent* Comp = nullptr;
@@ -898,7 +912,7 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 			FVector(Pose.Position.X * 100.0, Pose.Position.Y * 100.0, Pose.Position.Z * 100.0));
 		if (!IsDrawableTransform(T)) { ReportUndrawable(V.Brain.Id, TEXT("mid/far instance"), T); continue; } // no body this step: never a NaN to the renderer
 		LiveIds.Add(V.Brain.Id);
-		Wanted.Add({ V.Brain.Id, Comp, T });
+		Wanted.Add({ V.Brain.Id, Comp, T, Dist });
 	}
 
 	TArray<int32> ToRemove;
@@ -909,11 +923,35 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 			if (E->Component.Get() != W.Comp || !W.Comp->IsValidInstance(E->Index)) ToRemove.Add(W.Id);
 	for (int32 VehicleId : ToRemove) RemoveMidFarInstance(VehicleId);
 
+	// D77 (2026-10-28): one engine call per vehicle per step (UpdateInstanceTransform, each marking the render state dirty) cost 5 ms a frame with 330 far
+	// instances; now a vehicle beyond twice the actor radius moves only when the governor's divisor says so (FarUpdateDue: one in N a step, each once in N
+	// steps; within that reach every step), and each component gets ONE batch update of all its instances, its render state marked dirty once
+	++FarSyncStep;
+	const int32 Divisor = Governor.FarUpdateDivisor();
+	const double EveryStepWithin = 2.0 * TierAActorRadius;
+	TSet<UInstancedStaticMeshComponent*> Touched;
 	for (const FWanted& W : Wanted)
 	{
-		if (const FHtsMidFarInstance* E = MidFarInstances.Find(W.Id)) W.Comp->UpdateInstanceTransform(E->Index, W.T, true, false, true);
-		else MidFarInstances.Add(W.Id, FHtsMidFarInstance{ W.Comp, W.Comp->AddInstance(W.T, true) });
+		if (FHtsMidFarInstance* E = MidFarInstances.Find(W.Id))
+		{
+			if (W.Dist > EveryStepWithin && !Hts::FarUpdateDue(W.Id, FarSyncStep, Divisor)) continue; // keeps the transform it has until its turn
+			E->Last = W.T;
+			Touched.Add(W.Comp);
+		}
+		else
+		{
+			MidFarInstances.Add(W.Id, FHtsMidFarInstance{ W.Comp, W.Comp->AddInstance(W.T, true), W.T });
+		}
 	}
+	TMap<UInstancedStaticMeshComponent*, TArray<FTransform>> Batches;
+	for (UInstancedStaticMeshComponent* Comp : Touched) Batches.Add(Comp).SetNum(Comp->GetInstanceCount());
+	for (const TPair<int32, FHtsMidFarInstance>& Pair : MidFarInstances)
+	{
+		TArray<FTransform>* Arr = Batches.Find(Pair.Value.Component.Get());
+		if (Arr && Arr->IsValidIndex(Pair.Value.Index)) (*Arr)[Pair.Value.Index] = Pair.Value.Last;
+	}
+	for (TPair<UInstancedStaticMeshComponent*, TArray<FTransform>>& B : Batches)
+		if (B.Value.Num() > 0) B.Key->BatchUpdateInstancesTransforms(0, B.Value, true, true, true);
 }
 
 void UHtsTrafficSubsystem::ReportUndrawable(int32 VehicleId, const TCHAR* What, const FTransform& T)

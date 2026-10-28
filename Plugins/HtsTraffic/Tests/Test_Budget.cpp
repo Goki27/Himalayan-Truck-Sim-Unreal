@@ -116,3 +116,67 @@ HTS_TEST(Budget_FeedsStraightIntoTheSpawnPlannerAndHalvesTheFarTier)
 	HTS_CHECK_EQ(HalfFar, RoundToInt(P.Profile.MaxVehicles[2] * 0.5));
 	HTS_CHECK_EQ(Planner2.Stats().TierTarget[0], Planner.Stats().TierTarget[0]); // Near is not affected by Far's scale
 }
+
+// ---- D77 (2026-10-28): the governor also slows the far instances and shrinks the actor radius ---------------------------------------------
+// The producer's Play at 1.5 / 350 m in a town: 50 tier-A actors (3.8 ms) and 330 far instances updated every step (5 ms) on a 2.0 ms budget. The
+// order under a sustained overage: the far instances update every 2nd, then 4th step (nothing visible changes beyond a kilometre), then the far
+// and mid tiers are trimmed as before, and only then the actor radius shrinks towards its floor. Recovery is the reverse: the radius first.
+
+HTS_TEST(Budget_OverBudgetSlowsTheFarInstancesBeforeAnyTierIsTrimmed)
+{
+	BudgetGovernor G;
+	G.Init();
+	HTS_CHECK_EQ(G.FarUpdateDivisor(), 1);
+	HTS_CHECK_NEAR(G.ActorRadiusScale(), 1.0, 1e-9);
+	for (int Step = 0; Step < 15; ++Step) G.Update(5.0, 2.0, 0.1); // 1.5 s over budget: the hold passes at 1.0 s
+	HTS_CHECK_MSG(G.FarUpdateDivisor() == 2, "the far instances go to every 2nd step first: divisor " + std::to_string(G.FarUpdateDivisor()));
+	for (int I = 0; I < 3; ++I) HTS_CHECK_NEAR(G.TierScale()[I], 1.0, 1e-9);
+	HTS_CHECK_NEAR(G.ActorRadiusScale(), 1.0, 1e-9);
+	for (int Step = 0; Step < 10; ++Step) G.Update(5.0, 2.0, 0.1); // another second over
+	HTS_CHECK_MSG(G.FarUpdateDivisor() == 4, "then every 4th: divisor " + std::to_string(G.FarUpdateDivisor()));
+	HTS_CHECK_NEAR(G.TierScale()[2], 1.0, 1e-9);
+	for (int Step = 0; Step < 10; ++Step) G.Update(5.0, 2.0, 0.1); // the divisor is at its most: the far tier starts to lose vehicles
+	HTS_CHECK_EQ(G.FarUpdateDivisor(), 4);
+	HTS_CHECK_MSG(G.TierScale()[2] < 1.0 - 1e-9 && G.TierScale()[1] > 1.0 - 1e-9, "the far tier is trimmed next: far " + Show(G.TierScale()[2]) + " mid " + Show(G.TierScale()[1]));
+}
+
+HTS_TEST(Budget_TheActorRadiusShrinksLastAndComesBackFirst)
+{
+	BudgetGovernor G;
+	G.Init();
+	for (int Step = 0; Step < 400; ++Step) G.Update(5.0, 2.0, 0.1); // 40 s over budget: divisor 4, far and mid at their floors
+	HTS_CHECK_EQ(G.FarUpdateDivisor(), 4);
+	HTS_CHECK_NEAR(G.TierScale()[2], G.Params.MinScale, 1e-9);
+	HTS_CHECK_NEAR(G.TierScale()[1], G.Params.MinScale, 1e-9);
+	HTS_CHECK_MSG(G.ActorRadiusScale() < 1.0 - 1e-9 && G.ActorRadiusScale() >= G.Params.ActorRadiusMinScale - 1e-9, "the radius shrinks only after the tiers: " + Show(G.ActorRadiusScale()));
+	for (int Step = 0; Step < 400; ++Step) G.Update(5.0, 2.0, 0.1);
+	HTS_CHECK_NEAR(G.ActorRadiusScale(), G.Params.ActorRadiusMinScale, 1e-9);
+	HTS_CHECK_NEAR(G.TierScale()[0], 1.0, 1e-9); // the near tier's cap is never trimmed (the radius is the near lever)
+	// recovery: the radius first, then mid, then far, then the divisor
+	for (int Step = 0; Step < 20; ++Step) G.Update(1.0, 2.0, 0.1);
+	HTS_CHECK_MSG(G.ActorRadiusScale() > G.Params.ActorRadiusMinScale + 1e-9 && G.TierScale()[2] < G.Params.MinScale + 1e-9 && G.FarUpdateDivisor() == 4,
+		"the radius comes back at once (with the mid tier), the far tier and the divisor wait: radius " + Show(G.ActorRadiusScale()) + " far " + Show(G.TierScale()[2]) + " divisor " + std::to_string(G.FarUpdateDivisor()));
+	for (int Step = 0; Step < 2000; ++Step) G.Update(1.0, 2.0, 0.1);
+	HTS_CHECK_NEAR(G.ActorRadiusScale(), 1.0, 1e-9);
+	for (int I = 0; I < 3; ++I) HTS_CHECK_NEAR(G.TierScale()[I], 1.0, 1e-9);
+	HTS_CHECK_MSG(G.FarUpdateDivisor() == 1, "everything is back: divisor " + std::to_string(G.FarUpdateDivisor()));
+	// break test: bad input moves nothing
+	G.Update(-1.0, 2.0, 0.1);
+	G.Update(5.0, 0.0, 0.1);
+	HTS_CHECK_EQ(G.FarUpdateDivisor(), 1);
+	HTS_CHECK_NEAR(G.ActorRadiusScale(), 1.0, 1e-9);
+}
+
+HTS_TEST(Budget_FarInstancesAreUpdatedInTurnsUnderADivisor)
+{
+	// which far instance moves this step: every one with divisor 1; one in N by its id with divisor N, so the work spreads evenly over the steps
+	HTS_CHECK(FarUpdateDue(7, 123, 1));
+	int Moved = 0;
+	for (int Id = 0; Id < 400; ++Id) Moved += FarUpdateDue(Id, 10, 4) ? 1 : 0;
+	HTS_CHECK_MSG(Moved == 100, "a quarter of them per step: " + std::to_string(Moved));
+	int Steps = 0;
+	for (int Step = 0; Step < 4; ++Step) Steps += FarUpdateDue(9, Step, 4) ? 1 : 0;
+	HTS_CHECK_MSG(Steps == 1, "and each one exactly once in four steps: " + std::to_string(Steps));
+	HTS_CHECK(FarUpdateDue(-5, 3, 4) || !FarUpdateDue(-5, 3, 4)); // a negative id never crashes
+	HTS_CHECK(FarUpdateDue(3, 3, 0)); // a divisor of 0 or less means every step
+}

@@ -10,6 +10,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Tasks/Task.h"
 #include "UObject/ObjectKey.h"
+#include "HtsBudget.h"
 #include "HtsContact.h"
 #include "HtsModelPicker.h"
 #include "HtsSignals.h"
@@ -42,6 +43,7 @@ struct FHtsMidFarInstance
 {
 	TWeakObjectPtr<UInstancedStaticMeshComponent> Component;
 	int32 Index = INDEX_NONE;
+	FTransform Last; // the transform last sent: a far instance that is not due this step (the governor's divisor, D77) keeps it
 };
 
 UCLASS()
@@ -426,6 +428,10 @@ private:
 	double PhaseMs[6] = {}; // the last step: player body + planner + core step, tier-A actors, bodies, signals, mid/far instances, the join (events, samples, far instances)
 	double PhaseSumMs[6] = {};
 	double WaitMs_ = 0.0, WaitSumMs = 0.0; // the game thread's wait for the worker's step at the join: the worker's lateness, not the traffic's own cost (D75)
+	// the budget governor (D77): fed the traffic's own time every frame; it slows the far instances, trims the far and mid tiers, shrinks the actor radius
+	Hts::BudgetGovernor Governor;
+	float ConfiguredTierARadius = 400.0f; // the setting; TierAActorRadius is this times the governor's scale while auto-started
+	int32 FarSyncStep = 0;              // counts the far-instance syncs, for FarUpdateDue
 	int32 CostFrames = 0;
 	float CostLogTimer = 0.0f;
 };
