@@ -65,10 +65,11 @@ HTS_TEST(HudView_Compact_Help_Is_Short_And_Has_The_Keys_Of_A_First_Drive)
 	const std::string Pad = HelpCompact(true);
 	std::printf("    keyboard: %s\n    gamepad:  %s\n", Kb.c_str(), Pad.c_str());
 	// short enough for ONE line at a readable size on 1920 px (about 100 characters at 18 px)
-	HTS_CHECK(Kb.size() <= 110);
-	HTS_CHECK(Pad.size() <= 130);
-	for (const char* K : { "W throttle", "S brake", "A / D steer", "Space handbrake", "E engine", "C camera", "T gearbox", "Esc pause" }) HTS_CHECK(Has(Kb, K));
-	for (const char* K : { "RT throttle", "LT brake", "left stick steer", "X handbrake", "D-pad left engine", "Y camera", "Menu pause" }) HTS_CHECK(Has(Pad, K));
+	HTS_CHECK(Kb.size() <= 130);
+	HTS_CHECK(Pad.size() <= 150);
+	// the manual gearbox is the default (producer 2026-10-27): the gear keys belong on the first line (scan 2026-10-28: a new player could not know that Shift and Ctrl change gear)
+	for (const char* K : { "W throttle", "S brake", "A / D steer", "Space handbrake", "E engine", "Shift / Ctrl gears", "C camera", "T gearbox", "Esc pause" }) HTS_CHECK(Has(Kb, K));
+	for (const char* K : { "RT throttle", "LT brake", "left stick steer", "X handbrake", "D-pad left engine", "D-pad up / down gears", "Y camera", "Menu pause" }) HTS_CHECK(Has(Pad, K));
 	// every shown key is a real label of the table
 	for (Action A : { Action::Throttle, Action::Brake, Action::ParkingBrake, Action::Ignition, Action::CameraToggle, Action::GearboxMode, Action::Pause })
 	{

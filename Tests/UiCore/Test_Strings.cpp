@@ -170,7 +170,8 @@ HTS_TEST(Strings_TheDriveHudTextsExistInBothLanguagesWithTheirArguments)
 	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
 	const struct { const char* Key; int Args; } Wanted[] = { { "hud.air.low", 1 }, { "hud.air.spring", 0 }, { "hud.engine_off", 1 }, { "hud.starting", 0 }, { "hud.handbrake_on", 1 },
 		{ "hud.engine_hold", 1 }, { "hud.engine_clutch", 2 }, { "hud.engine_nocatch", 1 }, { "hud.engine_stopping", 0 }, { "hud.clutch_to_shift", 1 }, { "hud.gearbox_auto", 0 }, { "hud.gearbox_manual", 0 }, { "hud.gearbox_pure", 1 }, { "hud.gear.real", 0 },
-		{ "hud.toll_prompt", 1 }, { "hud.toll_balance", 1 }, { "hud.toll_paid", 2 }, { "hud.toll_denied", 2 }, { "hud.toll_free", 0 }, { "hud.wallet_label", 0 } };      // the toll plaza's messages and the wallet chip (hud.wallet is "{0}" in both languages)   // the cold start: hold E, with the clutch on a manual gearbox
+		{ "hud.toll_prompt", 1 }, { "hud.toll_balance", 1 }, { "hud.toll_paid", 2 }, { "hud.toll_denied", 2 }, { "hud.toll_free", 0 }, { "hud.wallet_label", 0 },
+		{ "hud.flag_hold", 0 }, { "hud.flag_kickdown", 0 }, { "hud.flag_engbrake", 0 } };      // the toll plaza's messages and the wallet chip (hud.wallet is "{0}" in both languages)   // the cold start: hold E, with the clutch on a manual gearbox
 	for (const auto& W : Wanted)
 	{
 		HTS_CHECK_MSG(T.Has(W.Key), std::string("missing: ") + W.Key);

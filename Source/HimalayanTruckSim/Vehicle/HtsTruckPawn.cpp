@@ -592,8 +592,8 @@ void AHtsTruckPawn::CreateMirrors()
 		RT->UpdateResourceImmediate(true);
 		USceneCaptureComponent2D* Cap = NewObject<USceneCaptureComponent2D>(this, *FString::Printf(TEXT("MirrorCapture%d"), I));
 		Cap->SetupAttachment(Hull);
-		Cap->SetRelativeLocation(Hull->GetComponentTransform().InverseTransformPosition(M->Bounds.Origin));
-		Cap->SetRelativeRotation(FRotator(0.f, static_cast<float>(Mi::LookYawDeg(I == 0)), 0.f));
+		Cap->SetRelativeLocation(Hull->GetComponentTransform().InverseTransformPosition(M->Bounds.Origin) + FVector(0.0, Mi::CaptureOffsetY(I == 0) * 100.0, 0.0));        // outward of the housing: the truck's own side stays out of the picture (Test_Mirrors)
+		Cap->SetRelativeRotation(FRotator(static_cast<float>(Mi::CapturePitchDeg), static_cast<float>(Mi::LookYawDeg(I == 0)), 0.f));
 		Cap->TextureTarget = RT;
 		Cap->CaptureSource = SCS_FinalColorLDR;
 		Cap->FOVAngle = static_cast<float>(Mi::FovDeg);

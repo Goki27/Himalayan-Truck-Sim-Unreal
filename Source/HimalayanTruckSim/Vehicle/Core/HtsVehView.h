@@ -129,7 +129,7 @@ namespace HtsVeh
 	inline std::string HelpCompact(bool bPad)
 	{
 		struct Item { Action A; const char* Word; };
-		static const Item Items[] = { { Action::Throttle, "throttle" }, { Action::Brake, "brake" }, { Action::SteerRight, "steer" }, { Action::ParkingBrake, "handbrake" }, { Action::Ignition, "engine" },
+		static const Item Items[] = { { Action::Throttle, "throttle" }, { Action::Brake, "brake" }, { Action::SteerRight, "steer" }, { Action::ParkingBrake, "handbrake" }, { Action::Ignition, "engine" }, { Action::ShiftUp, "gears" },
 			{ Action::GearboxMode, "gearbox" }, { Action::Horn, "horn" }, { Action::CameraToggle, "camera" }, { Action::Pause, "pause" } };
 		std::string Out;
 		for (const Item& I : Items)
@@ -138,6 +138,7 @@ namespace HtsVeh
 			if (!B) continue;
 			std::string Label = FirstLabel(bPad ? B->PadLabel : B->KeyLabel);
 			if (I.A == Action::SteerRight) Label = bPad ? "left stick" : FirstLabel(Find(Action::SteerLeft)->KeyLabel) + " / " + FirstLabel(B->KeyLabel);     // the table has one row per side
+			if (I.A == Action::ShiftUp) Label = bPad ? "D-pad up / down" : FirstLabel(B->KeyLabel) + " / " + FirstLabel(Find(Action::ShiftDown)->KeyLabel);              // one row per direction in the table
 			if (Label.empty()) continue;
 			if (!Out.empty()) Out += "   ";
 			Out += Label + " " + I.Word;

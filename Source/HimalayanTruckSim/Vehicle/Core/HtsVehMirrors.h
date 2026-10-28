@@ -11,7 +11,9 @@ namespace HtsVeh
 	{
 		constexpr int Width = 320, Height = 192;      // render target of one mirror (px): small, the mirror is a small part of the picture
 		constexpr double FovDeg = 45.0;               // what a flat side mirror shows
-		constexpr double OutwardDeg = 8.0;            // the mirror is turned a little outward from straight back
+		constexpr double OutwardDeg = 22.0;           // the camera looks this far outward from straight back: the field (45 degrees) then ends at the truck's own side, no body in the tile (the first filmed tiles at 8 degrees were 55 % dark body)
+		constexpr double CaptureOffsetM = 0.4;        // and sits this far outward of the housing centre ...
+		constexpr double CapturePitchDeg = -3.0;      // ... a little down: the road, not the sky
 		constexpr double RateHz = 20.0;               // each visible mirror is rendered this often
 		constexpr double InsetFraction = 0.12;        // the glass is this much smaller than the projected housing on every side
 		constexpr double MinSidePx = 24.0;            // a mirror smaller than this on the screen is not drawn or rendered
@@ -54,6 +56,20 @@ namespace HtsVeh
 			const double X0 = bLeft ? ScreenW * DockMarginShare : ScreenW - ScreenW * DockMarginShare - W, Y0 = ScreenH * DockTopShare;
 			Out = Rect{ X0, Y0, X0 + W, Y0 + H };
 			return true;
+		}
+
+		/** The lateral place of a capture camera relative to its housing, vehicle Y (right positive): outward, left = -Y. */
+		inline double CaptureOffsetY(bool bLeft) { return bLeft ? -CaptureOffsetM : CaptureOffsetM; }
+
+		/** The share (0 .. 1) of the horizontal field a flat body side fills, for a camera that looks OutwardDeg outward of straight back with a field of FovDeg, LateralM from the side of a body that is BodyLengthM
+		 *  long behind it: the rays that turn inward by an angle whose tangent is at least LateralM / BodyLengthM hit the body before its end. 0 for bad numbers. */
+		inline double BodyShareOfView(double OutwardDeg_, double FovDeg_, double LateralM, double BodyLengthM)
+		{
+			if (!std::isfinite(OutwardDeg_) || !std::isfinite(FovDeg_) || !std::isfinite(LateralM) || !std::isfinite(BodyLengthM) || !(FovDeg_ > 0.0) || !(BodyLengthM > 0.0) || LateralM < 0.0) return 0.0;
+			const double Rad = 180.0 / 3.14159265358979323846;
+			const double InnerEdge = 0.5 * FovDeg_ - OutwardDeg_;                         // how far the field reaches toward the body, degrees
+			const double Hit = std::atan(LateralM / BodyLengthM) * Rad;                   // where the body's end is, degrees
+			return std::clamp((InnerEdge - Hit) / FovDeg_, 0.0, 1.0);
 		}
 
 		/** The yaw (degrees, in the vehicle's frame) a mirror's capture camera looks: back, turned outward. */

@@ -141,6 +141,29 @@ namespace HtsVeh
 			return std::string(bAutomatic ? "D" : "M") + std::to_string(Gear > 99 ? 99 : Gear);
 		}
 
+		/** The letter height (px) that makes a text of WidthAtPx (measured at Px) fit MaxWidth: Px when it fits or when a number is not usable, smaller in proportion otherwise, never under 12 px (a size that is already
+		 *  under that is left as it is). */
+		inline double FitTextPx(double Px, double WidthAtPx, double MaxWidth)
+		{
+			const double Floor = 12.0;
+			if (!std::isfinite(Px) || !std::isfinite(WidthAtPx) || !(WidthAtPx > 0.0) || !std::isfinite(MaxWidth)) return Px;
+			if (WidthAtPx <= MaxWidth) return Px;
+			const double Fit = MaxWidth > 0.0 ? Px * MaxWidth / WidthAtPx : 0.0;
+			return Px <= Floor ? Px : std::fmax(Fit, Floor);
+		}
+
+		/** The small flag next to the gear: why the box holds or drops a gear. One at a time: a kickdown, then the grade hold, then the exhaust / engine brake. The manual gearbox has no hold and no kickdown. */
+		enum class GearFlag { None, Hold, Kickdown, EngineBrake };
+		struct GearFlagIn { bool bAutomatic = true, bHold = false, bKickdown = false, bEngineBrake = false; };
+		inline GearFlag GearFlagOf(const GearFlagIn& In)
+		{
+			if (In.bAutomatic && In.bKickdown) return GearFlag::Kickdown;
+			if (In.bAutomatic && In.bHold) return GearFlag::Hold;
+			return In.bEngineBrake ? GearFlag::EngineBrake : GearFlag::None;
+		}
+		inline const char* GearFlagKey(GearFlag F) { return F == GearFlag::Hold ? "hud.flag_hold" : F == GearFlag::Kickdown ? "hud.flag_kickdown" : F == GearFlag::EngineBrake ? "hud.flag_engbrake" : ""; }
+		inline const char* GearFlagEnglish(GearFlag F) { return F == GearFlag::Hold ? "HOLD" : F == GearFlag::Kickdown ? "KICKDOWN" : F == GearFlag::EngineBrake ? "ENG BRAKE" : ""; }
+
 		/** The key help is shown for the first 20 s of the drive, then fades out in 2 s; visible when the clock is not usable. */
 		inline double KeyHelpAlpha(double SecondsSinceStart)
 		{

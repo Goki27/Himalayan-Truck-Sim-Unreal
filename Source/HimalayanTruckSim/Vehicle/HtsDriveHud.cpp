@@ -406,6 +406,23 @@ void AHtsDriveHUD::DrawHUD()
 		P.Put(P.Text(bMph ? "hud.unit.mph" : "hud.unit.kmh", "", bMph ? "mph" : "km/h"), Muted, X + 62.f * S, Y + 22.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
 		P.Put(P.Plain(UTF8_TO_TCHAR(Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic()).c_str())), Cream, X + W - 14.f * S, Y + 6.f * S, 30.f * S, 1.f, false);
 		{
+			// why the box holds or drops a gear: HOLD (grade hold), KICKDOWN, ENG BRAKE, a small tag left of the gear (producer 2026-10-28: "D6 AUTOMATIC" at 23 km/h on a climb says nothing)
+			Cl::GearFlagIn Fi;
+			Fi.bAutomatic = Truck->IsAutomatic();
+			Fi.bEngineBrake = O.bEngineBrake;                                // shiftHold / kickdown: the physics session's output once it exposes them (Cl::GearFlagIn::bHold, bKickdown)
+			const Cl::GearFlag Flag = Cl::GearFlagOf(Fi);
+			if (Flag != Cl::GearFlag::None)
+			{
+				const FHudText Gear = P.Plain(UTF8_TO_TCHAR(Cl::GearText(bWaiting ? 0 : O.Gear, Truck->IsAutomatic()).c_str()));
+				const FHudText Tag = P.Text(Cl::GearFlagKey(Flag), "", Cl::GearFlagEnglish(Flag));
+				const float TagPx = static_cast<float>(L.LabelPx) * 0.8f;
+				const FVector2D TagSz = P.Measure(Tag, TagPx);
+				const float Right = X + W - 14.f * S - static_cast<float>(P.Measure(Gear, 30.f * S).X) - 10.f * S;
+				P.Box(Right - static_cast<float>(TagSz.X) - 10.f * S, Y + 10.f * S, static_cast<float>(TagSz.X) + 12.f * S, static_cast<float>(TagSz.Y) + 6.f * S, P.Tint(HtsUiStyle::Marigold(), 0.9f));
+				P.Put(Tag, P.Tint(HtsUiStyle::Ink(), 1.f), Right - 4.f * S, Y + 13.f * S, TagPx, 1.f, false);
+			}
+		}
+		{
 			// the indicator and hazard arrows above the chip (the model's own lamps cannot be driven yet): green, blinking at 1.5 Hz with the stalk (the keys Z / X / V)
 			const HtsVeh::PlayerSignals& Sg = Truck->GetSignals();
 			const bool bBlink = Cl::IndicatorOn(Now);
@@ -737,6 +754,8 @@ void AHtsDriveHUD::DrawHUD()
 
 	// ------------------------------------------------------------------------------------------------------ messages
 	float PromptY = Canvas->SizeY * 0.17f;
+	// a message wider than the window (800 x 600, 720p) gets smaller letters, not a cut-off line (Cl::FitTextPx, Test_Cluster); Extra = the panel's padding
+	auto Fit = [&](const FHudText& T, float Px, float Extra) { return static_cast<float>(Cl::FitTextPx(Px, P.Measure(T, Px).X, Canvas->ClipX * 0.94 - Extra)); };
 	if (bWaiting)
 	{
 		const FHudText T = P.Plain(TEXT("loading the ground under the truck ..."));
@@ -777,7 +796,7 @@ void AHtsDriveHUD::DrawHUD()
 			const std::string& English = Row == 0 ? Prompt.Engine : Prompt.Brake;
 			if (English.empty()) continue;
 			const FHudText Text = P.Text(Row == 0 ? Prompt.EngineKey : Prompt.BrakeKey, Row == 0 ? Prompt.EngineArg : Prompt.BrakeArg, English, Row == 0 ? Prompt.EngineArg2 : std::string());
-			const float Px = 44.f * S;
+			const float Px = Fit(Text, 44.f * S, 72.f * S);
 			const FVector2D Sz = P.Measure(Text, Px);
 			const float PX = (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f;
 			P.Box(PX - 36.f * S, PromptY - 8.f * S, static_cast<float>(Sz.X) + 72.f * S, static_cast<float>(Sz.Y) + 16.f * S, P.PanelColour(0.78f));
@@ -851,7 +870,7 @@ void AHtsDriveHUD::DrawHUD()
 			const bool bUi = Ui && Ui->IsReady();
 			auto Money = [&](const std::string& Fallback, double N) { return bUi ? std::string(TCHAR_TO_UTF8(*Ui->Rupees(N))) : Fallback; };
 			const FHudText T = P.Text(V.Main.Key, V.Main.Arg.empty() ? std::string() : Money(V.Main.Arg, V.Main.Num), V.Main.English, V.Main.Arg2.empty() ? std::string() : Money(V.Main.Arg2, V.Main.Num2));
-			const float Px = 38.f * S;
+			const float Px = Fit(T, 38.f * S, 72.f * S);
 			const FVector2D Sz = P.Measure(T, Px);
 			const bool bSecond = V.bSecond;
 			const FHudText T2 = bSecond ? P.Text(V.Second.Key, Money(V.Second.Arg, V.Second.Num), V.Second.English) : FHudText();
@@ -884,7 +903,7 @@ void AHtsDriveHUD::DrawHUD()
 		if (A > 0.01f)
 		{
 			const FHudText T = P.Plain(UTF8_TO_TCHAR(HtsVeh::HelpCompact(Truck->IsUsingGamepad()).c_str()));
-			const float Px = static_cast<float>(L.LabelPx) * 1.2f;
+			const float Px = Fit(T, static_cast<float>(L.LabelPx) * 1.2f, 24.f * S);
 			const FVector2D Sz = P.Measure(T, Px);
 			P.Box(static_cast<float>(L.KeyHelp.X), static_cast<float>(L.KeyHelp.Y), static_cast<float>(L.KeyHelp.W), static_cast<float>(L.KeyHelp.H), P.PanelColour(0.7f * A));
 			P.Put(T, P.Tint(HtsUiStyle::Cream(), A), (Canvas->SizeX - static_cast<float>(Sz.X)) * 0.5f, static_cast<float>(L.KeyHelp.Y + (L.KeyHelp.H - Sz.Y) * 0.5), Px, 0.f, false);

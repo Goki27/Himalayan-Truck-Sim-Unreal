@@ -227,3 +227,49 @@ HTS_TEST(CamWall_A_Tunnel_Roof_And_Two_Walls_Never_Put_The_Camera_In_The_Truck)
 	HTS_CHECK(Blocked.bBlocked);
 	HTS_CHECK(FinalLen(16.0, Blocked) >= Min - 1e-9);
 }
+
+HTS_TEST(CamWall_Toll_Plaza_And_Hairpin_Cases_From_The_Film_Logs)
+{
+	// KNOWN_ISSUES E2 / DEFECTS 24: at the toll plaza the logged pull-in was 22.26 m on a 16 m arm (the camera inside the cargo box, qa_toll/08.png). The cases below are that plaza (a 12 m truck, the origin 6.5 m
+	// from its rear and 5.5 m from its front, the arm 16 m, canopy pillars and booths at 9, 6 and 3 m behind) and a hairpin (a retaining wall at 3 m, the road of the next leg at 20 m above)
+	const double Full = 16.0, Min = MinChaseDistM(-6.5, 5.5, Full);
+	HTS_CHECK_NEAR(Min, 8.0, 1e-9);                                                           // half of 13 m + 1.5 m
+	for (double Pillar : { 14.0, 12.0, 10.0, 9.0, 8.6, 8.0, 6.0, 3.0, 1.5 })                   // a pillar (wide wall, tall) at this horizontal distance behind the pivot
+		for (double Base : { 4.0, 6.0, 11.0 })
+		{
+			const WallResult R = ResolveWall(Full, Min, Base, WallWorld(Pillar, 9.0));
+			const double L = FinalLen(Full, R);
+			HTS_CHECK_MSG(L >= Min - 1e-9 && L <= Full + 1e-9, "plaza pillar at " + HtsTest::Show(Pillar) + " m, base pitch " + HtsTest::Show(Base) + ": camera at " + HtsTest::Show(L) + " m (min " + HtsTest::Show(Min) + ", arm 16)");
+			HTS_CHECK(R.PullM <= Full - Min + 1e-9);                                           // never the 22 m of the film
+			if (!R.bBlocked && Pillar >= 3.0)
+			{
+				const double Hit = WallWorld(Pillar, 9.0)(FinalElev(Base, R), L);
+				HTS_CHECK(Hit < 0.0 || Hit - CamGuard::SweepMarginM >= L - 1e-6);              // and the camera is on the near side of the pillar
+			}
+		}
+	// a pillar at 9 m: pulled in to just before it, still outside the truck (8 m)
+	const WallResult P9 = ResolveWall(Full, Min, 6.0, WallWorld(9.0, 9.0));
+	HTS_CHECK(!P9.bBlocked && P9.RaiseDeg == 0.0 && FinalLen(Full, P9) >= Min && FinalLen(Full, P9) < 9.0);
+	// a pillar at 3 m (the camera cannot be both outside the truck and in front of it): up and over, or the cab view; never a camera in the cargo
+	const WallResult P3 = ResolveWall(Full, Min, 6.0, WallWorld(3.0, 9.0));
+	HTS_CHECK(P3.bBlocked || P3.RaiseDeg > 0.0);
+	HTS_CHECK(FinalLen(Full, P3) >= Min - 1e-9);
+	// the hairpin: a retaining wall 3 m behind, 6 m high, and the next leg's road 20 m behind at 12 m up
+	auto Hairpin = [](double ElevDeg, double LenM)
+	{
+		const double A = WallWorld(3.0, 6.0)(ElevDeg, LenM), B = WallWorld(20.0, 12.0)(ElevDeg, LenM);
+		return A >= 0.0 ? A : B;
+	};
+	for (double Base : { 0.0, 8.0, 25.0 })
+	{
+		const WallResult R = ResolveWall(Full, Min, Base, Hairpin);
+		HTS_CHECK(FinalLen(Full, R) >= Min - 1e-9 && R.PullM <= Full - Min + 1e-9);
+		HTS_CHECK(R.bBlocked || R.RaiseDeg > 0.0);                                             // a wall 3 m behind a 13 m truck cannot be answered by a pull-in alone
+	}
+	// the arm of the film was shorter than the lagging camera's distance (22 m): the position is capped by the arm, so the pull cannot make it longer
+	const Vec3 Pivot{ 0.0, 0.0, 1.5 };
+	const Vec3 Lag{ -22.26, 0.0, 1.5 };
+	const Vec3 C = WallPosition(Pivot, Lag, 7.0, 0.0, 16.0);
+	HTS_CHECK_NEAR(Pivot.X - C.X, 9.0, 1e-9);                                                 // 16 - 7, not 22.26 - 7 = 15.26
+	HTS_CHECK(Pivot.X - C.X >= Min);
+}

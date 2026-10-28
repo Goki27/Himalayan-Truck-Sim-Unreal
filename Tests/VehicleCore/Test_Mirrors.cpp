@@ -80,7 +80,7 @@ HTS_TEST(Mirrors_Capture_Looks_Back_And_A_Little_Outward)
 {
 	HTS_CHECK_NEAR(LookYawDeg(true), 180.0 - OutwardDeg, 1e-12);
 	HTS_CHECK_NEAR(LookYawDeg(false), -180.0 + OutwardDeg, 1e-12);
-	HTS_CHECK(OutwardDeg >= 5.0 && OutwardDeg <= 15.0);
+	HTS_CHECK(OutwardDeg >= 12.0 && OutwardDeg <= 25.0);                                  // QA 2026-10-28: at 8 degrees the truck's own dark side filled 55 % of each tile
 	HTS_CHECK(FovDeg >= 30.0 && FovDeg <= 60.0);
 	HTS_CHECK(Width >= 256 && Width <= 384 && Height >= 160 && Height <= 384);          // the head's 256-384 px
 }
@@ -127,4 +127,29 @@ HTS_TEST(Mirrors_Docked_Tile_Breaks_Gracefully)
 	HTS_CHECK(DockedTile(true, 16000.0, 9000.0, T));                                    // a huge one still works, inside the screen
 	HTS_CHECK(T.X1 <= 16000.0 && T.Y1 <= 9000.0);
 	HTS_CHECK(DockedTile(true, 7680.0, 800.0, T) && T.Y1 <= 800.0);                    // an absurdly wide screen: the height rules
+}
+
+HTS_TEST(Mirrors_Capture_Pose_Keeps_The_Trucks_Own_Side_Out_Of_The_Picture)
+{
+	// QA 2026-10-28 (9.webp, the first filmed tiles): the camera sat in the housing looking 8 degrees outward with a 45 degree field: the dark side of the truck behind the cab filled 55 % of each tile
+	// and the road was a sliver. The camera now sits further out and looks further out; the body side (a plane parallel to the truck, LateralM from the camera, BodyLengthM long behind it) may fill 8 % at most
+	// of the picture for every lateral distance a mirror arm can have and for every body length from a short rigid truck to a tractor with its trailer
+	HTS_CHECK(CaptureOffsetM >= 0.2 && CaptureOffsetM <= 0.6);
+	HTS_CHECK(CapturePitchDeg <= 0.0 && CapturePitchDeg >= -6.0);                         // a little down: more road than sky
+	HTS_CHECK(BodyShareOfView(8.0, 45.0, 0.40, 6.0) > 0.2);                                  // the old pose: a big part of the tile was body (the model says 24 %, the picture showed 55 %: the real surfaces are rougher than the plane, so the new pose clears the plane completely)
+	for (const double Housing : { 0.2, 0.3, 0.4, 0.6, 0.8 })                             // the housing's own lateral distance from the body side
+		for (const double Len : { 4.0, 6.0, 9.0, 14.0 })
+		{
+			const double Share = BodyShareOfView(OutwardDeg, FovDeg, Housing + CaptureOffsetM, Len);
+			HTS_CHECK_MSG(Share <= 0.08, "body share " + HtsTest::Show(Share) + " at housing " + HtsTest::Show(Housing) + " m, body " + HtsTest::Show(Len) + " m");
+		}
+	// the left and right poses are mirror images: the offset goes outward (left = -Y, right = +Y of the vehicle), the yaw is symmetric
+	HTS_CHECK_NEAR(CaptureOffsetY(true), -CaptureOffsetM, 1e-12);
+	HTS_CHECK_NEAR(CaptureOffsetY(false), CaptureOffsetM, 1e-12);
+	HTS_CHECK_NEAR(LookYawDeg(true) + LookYawDeg(false), 0.0, 1e-9);
+	// the function itself: nothing for a bad number, never outside 0 .. 1, grows as the camera looks less outward
+	HTS_CHECK(BodyShareOfView(Nan, 45.0, 0.5, 6.0) == 0.0 && BodyShareOfView(18.0, 0.0, 0.5, 6.0) == 0.0 && BodyShareOfView(18.0, 45.0, 0.5, 0.0) == 0.0);
+	HTS_CHECK(BodyShareOfView(-40.0, 45.0, 0.5, 6.0) <= 1.0 && BodyShareOfView(-40.0, 45.0, 0.5, 6.0) >= 0.9);   // looking along the body
+	HTS_CHECK(BodyShareOfView(0.0, 45.0, 0.5, 6.0) > BodyShareOfView(10.0, 45.0, 0.5, 6.0));
+	HTS_CHECK(BodyShareOfView(40.0, 45.0, 0.5, 6.0) == 0.0);
 }

@@ -418,3 +418,62 @@ HTS_TEST(Cluster_Layout_Mini_Map_Is_In_The_Bottom_Left_Corner_Clear_Of_The_Dials
 		}
 	}
 }
+
+HTS_TEST(Cluster_Gear_Flag_Says_Why_The_Automatic_Holds_Or_Drops_A_Gear)
+{
+	// producer 2026-10-28 (cab view): "D6 AUTOMATIC" at 23 km/h on a steep climb says nothing of what the box is doing. A small flag next to the gear: HOLD (the grade hold keeps the gear), KICKDOWN, ENG BRAKE
+	GearFlagIn In;
+	In.bAutomatic = true;
+	HTS_CHECK(GearFlagOf(In) == GearFlag::None);                                         // a quiet drive: no flag
+	In.bHold = true;
+	HTS_CHECK(GearFlagOf(In) == GearFlag::Hold);
+	In.bEngineBrake = true;
+	HTS_CHECK(GearFlagOf(In) == GearFlag::Hold);                                         // one flag at a time: the box's own state first ...
+	In.bKickdown = true;
+	HTS_CHECK(GearFlagOf(In) == GearFlag::Kickdown);                                     // ... and a kickdown over everything
+	GearFlagIn Brake;
+	Brake.bAutomatic = true; Brake.bEngineBrake = true;
+	HTS_CHECK(GearFlagOf(Brake) == GearFlag::EngineBrake);
+	// the manual gearbox has no hold and no kickdown (the driver chooses), only the engine brake
+	GearFlagIn Man = In;
+	Man.bAutomatic = false;
+	HTS_CHECK(GearFlagOf(Man) == GearFlag::EngineBrake);
+	Man.bEngineBrake = false;
+	HTS_CHECK(GearFlagOf(Man) == GearFlag::None);
+	// the words: a key of the UI table and the English fallback, all different, all short
+	const GearFlag All[3] = { GearFlag::Hold, GearFlag::Kickdown, GearFlag::EngineBrake };
+	for (int I = 0; I < 3; ++I)
+	{
+		HTS_CHECK(std::string(GearFlagKey(All[I])).rfind("hud.flag_", 0) == 0);
+		HTS_CHECK(std::string(GearFlagEnglish(All[I])).size() >= 4 && std::string(GearFlagEnglish(All[I])).size() <= 10);
+		for (int J = I + 1; J < 3; ++J) HTS_CHECK(std::string(GearFlagKey(All[I])) != GearFlagKey(All[J]) && std::string(GearFlagEnglish(All[I])) != GearFlagEnglish(All[J]));
+	}
+	HTS_CHECK_EQ(std::string(GearFlagEnglish(GearFlag::Hold)), std::string("HOLD"));
+	HTS_CHECK_EQ(std::string(GearFlagEnglish(GearFlag::Kickdown)), std::string("KICKDOWN"));
+	HTS_CHECK_EQ(std::string(GearFlagEnglish(GearFlag::EngineBrake)), std::string("ENG BRAKE"));
+	HTS_CHECK(std::string(GearFlagKey(GearFlag::None)).empty() && std::string(GearFlagEnglish(GearFlag::None)).empty());
+}
+
+HTS_TEST(Cluster_Fit_Text_Px_Shrinks_A_Message_That_Is_Wider_Than_The_Screen)
+{
+	// scan of the HUD at 720p / 800x600: the big prompts are 44 px x the scale; the longest English line ("ENGINE OFF - press the clutch (Q) and HOLD E") and the toll refusal did not fit a small window
+	HTS_CHECK_NEAR(FitTextPx(44.0, 800.0, 1000.0), 44.0, 1e-9);                          // fits: untouched
+	HTS_CHECK_NEAR(FitTextPx(44.0, 1200.0, 900.0), 33.0, 1e-9);                          // 25 % too wide: 25 % smaller letters
+	HTS_CHECK_NEAR(FitTextPx(44.0, 1200.0, 1200.0), 44.0, 1e-9);                         // exactly fitting
+	HTS_CHECK(FitTextPx(44.0, 5000.0, 100.0) >= 12.0);                                   // never a speck: the floor (the text then runs off the edge, which beats an unreadable one)
+	HTS_CHECK_NEAR(FitTextPx(8.0, 5000.0, 100.0), 8.0, 1e-9);                            // a size that is already under the floor is left alone
+	// bad numbers: the size asked for
+	HTS_CHECK_NEAR(FitTextPx(44.0, std::nan(""), 900.0), 44.0, 1e-9);
+	HTS_CHECK_NEAR(FitTextPx(44.0, 1200.0, std::nan("")), 44.0, 1e-9);
+	HTS_CHECK_NEAR(FitTextPx(44.0, 0.0, 900.0), 44.0, 1e-9);
+	HTS_CHECK_NEAR(FitTextPx(44.0, 1200.0, -5.0), 44.0 > 12.0 ? 12.0 : 44.0, 1e-9);     // no room at all: the floor
+	// a layout sweep: for every window size the longest prompt at the scale of MakeLayout fits after the call
+	const double Sizes[][2] = { { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1920, 1080 }, { 2560, 1080 }, { 3440, 1440 }, { 3840, 2160 } };
+	for (const auto& S : Sizes)
+	{
+		const Layout L = MakeLayout(S[0], S[1], 1.0);
+		const double Px = 44.0 * L.Scale, Width = 44.0 * 0.55 * 46.0 * L.Scale;            // 46 letters of about 0.55 em
+		const double Fit = FitTextPx(Px, Width, S[0] * 0.94 - 72.0 * L.Scale);
+		HTS_CHECK_MSG(Width * (Fit / Px) <= S[0] * 0.94 - 72.0 * L.Scale + 1e-6 || Fit <= 12.0 + 1e-9, "window " + HtsTest::Show(S[0]) + " x " + HtsTest::Show(S[1]));
+	}
+}
