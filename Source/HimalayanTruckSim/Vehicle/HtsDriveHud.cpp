@@ -409,7 +409,9 @@ void AHtsDriveHUD::DrawHUD()
 			// why the box holds or drops a gear: HOLD (grade hold), KICKDOWN, ENG BRAKE, a small tag left of the gear (producer 2026-10-28: "D6 AUTOMATIC" at 23 km/h on a climb says nothing)
 			Cl::GearFlagIn Fi;
 			Fi.bAutomatic = Truck->IsAutomatic();
-			Fi.bEngineBrake = O.bEngineBrake;                                // shiftHold / kickdown: the physics session's output once it exposes them (Cl::GearFlagIn::bHold, bKickdown)
+			Fi.bEngineBrake = O.bEngineBrake;
+			Fi.bHold = O.bGradeHold;                                          // the automatic holds its gear on a climb (latched 1 s by the sim)
+			Fi.bKickdown = O.bKickdown;                                       // a kickdown in the last second
 			const Cl::GearFlag Flag = Cl::GearFlagOf(Fi);
 			if (Flag != Cl::GearFlag::None)
 			{
