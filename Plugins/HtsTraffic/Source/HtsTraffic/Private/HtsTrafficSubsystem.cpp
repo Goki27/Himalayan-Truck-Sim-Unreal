@@ -16,6 +16,7 @@
 #include "Components/AudioComponent.h"
 #include "HtsTrafficGround.h"
 #include "HtsTrafficLampsComponent.h"
+#include "HtsLamps.h"
 #include "HtsTrafficPaint.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -1542,6 +1543,21 @@ void UHtsTrafficSubsystem::UpdateSignals(float Dt)
 	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) if (Pair.Value) Drive(Pair.Key, Pair.Value.Get(), Pair.Value->Shell);
 	for (auto It = Lamps.CreateIterator(); It; ++It) if (!It.Value().IsValid()) It.RemoveCurrent(); // its actor went
 	for (auto It = LampWas.CreateIterator(); It; ++It) if (!TierAActorOf(It.Key())) It.RemoveCurrent();
+
+	// real beams for the nearest lit vehicles only (Hts::MaxTrafficBeamVehicles, two spots each, no shadows: the budget); a flash is the main beam
+	TArray<TPair<double, int32>> LitNear;
+	for (const TPair<int32, TWeakObjectPtr<UHtsTrafficLampsComponent>>& Pair : Lamps)
+	{
+		const UHtsTrafficLampsComponent* L = Pair.Value.Get();
+		if (L && L->HeadlightsOn()) LitNear.Emplace(FVector::DistSquared2D(L->GetComponentLocation(), Ear), Pair.Key);
+	}
+	LitNear.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+	const double TrafficCutoff = DippedBeam(0.8).AimDownDeg; // a car's lamps about 0.8 m up (R48 6.2.6.1.2)
+	for (int32 I = 0; I < LitNear.Num(); ++I)
+		if (UHtsTrafficLampsComponent* L = Lamps.FindRef(LitNear[I].Value).Get())
+			L->SetBeam(I < Hts::MaxTrafficBeamVehicles, FlashUntil.FindRef(LitNear[I].Value) > SignalClock, TrafficCutoff);
+	for (const TPair<int32, TWeakObjectPtr<UHtsTrafficLampsComponent>>& Pair : Lamps)
+		if (UHtsTrafficLampsComponent* L = Pair.Value.Get()) if (!L->HeadlightsOn() && L->BeamOn()) L->SetBeam(false, false, TrafficCutoff);
 }
 
 void UHtsTrafficSubsystem::SetAmbient(float Daylight01, float InFogVisibilityM)

@@ -4,6 +4,7 @@
 
 #include "Components/BoxComponent.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
 #include "Engine/StaticMeshActor.h"
@@ -11,6 +12,7 @@
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "HtsContact.h"
+#include "HtsLamps.h"
 #include "HtsTrafficGround.h"
 #include "HtsTrafficLampsComponent.h"
 #include "HtsTrafficMidFarActor.h"
@@ -1663,6 +1665,33 @@ bool FHtsTrafficLampsByLightTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("at night: %d near vehicles, %d with headlights, %d with brake lamps"), Near, Head, Brake));
 	TestEqual(TEXT("at night every near vehicle has its headlights on"), Head, Near);
 	TestEqual(TEXT("brake lamps at night too exactly when the brain brakes"), Wrong, 0);
+	// real beams (28 Oct, main chat): only the nearest Hts::MaxTrafficBeamVehicles lit vehicles to the truck (here the observer), two spots each,
+	// no shadows; every other lit vehicle shows its lamps only
+	{
+		const FVector Ear(GHtsTestObserverM.X * 100.0, GHtsTestObserverM.Y * 100.0, 0.0);
+		int32 Beams = 0, Lit = 0;
+		double FarthestBeam = 0.0, NearestWithout = 1e12;
+		for (TActorIterator<AHtsTrafficPartVehicleActor> It(World); It; ++It)
+		{
+			const UHtsTrafficLampsComponent* L = It->FindComponentByClass<UHtsTrafficLampsComponent>();
+			if (!L || !L->HeadlightsOn()) continue;
+			++Lit;
+			const double D = FVector::Dist2D(It->GetActorLocation(), Ear);
+			if (L->BeamOn())
+			{
+				++Beams;
+				FarthestBeam = FMath::Max(FarthestBeam, D);
+				const USpotLightComponent* S0 = L->GetBeamLight(0);
+				const USpotLightComponent* S1 = L->GetBeamLight(1);
+				TestTrue(TEXT("a beam: two spots, lit, no shadow"), S0 && S1 && S0->IsVisible() && S1->IsVisible() && !S0->CastShadows && !S1->CastShadows);
+				if (S0) TestTrue(TEXT("a beam: down the road ahead of its vehicle"), FVector::DotProduct(S0->GetForwardVector(), It->GetActorForwardVector()) > 0.95);
+			}
+			else NearestWithout = FMath::Min(NearestWithout, D);
+		}
+		AddInfo(FString::Printf(TEXT("at night: %d lit vehicles, %d with beams (the farthest %.0f m, the nearest without %.0f m)"), Lit, Beams, FarthestBeam * 0.01, NearestWithout < 1e11 ? NearestWithout * 0.01 : -1.0));
+		TestEqual(TEXT("beams on the nearest lit vehicles, at most the budget"), Beams, FMath::Min(Lit, Hts::MaxTrafficBeamVehicles));
+		TestTrue(TEXT("the beams are the nearest ones"), FarthestBeam <= NearestWithout + 1.0);
+	}
 	Sys->SetAmbient(1.0f, 80.0f);
 	for (int32 I = 0; I < 20; ++I) Sys->StepSimulation(0.05);
 	Count(Near, Head, Brake, Wrong);

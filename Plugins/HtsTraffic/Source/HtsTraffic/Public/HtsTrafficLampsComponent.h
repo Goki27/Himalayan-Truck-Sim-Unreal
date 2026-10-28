@@ -10,6 +10,7 @@
 #include "HtsTrafficLampsComponent.generated.h"
 
 class UPointLightComponent;
+class USpotLightComponent;
 
 UCLASS(ClassGroup = "Hts Traffic")
 class HTSTRAFFIC_API UHtsTrafficLampsComponent : public USceneComponent
@@ -23,6 +24,11 @@ public:
 	 *  the blink. bBrake: the brake lamps. */
 	void SetState(bool bHeadlights, int32 IndicatorSide, bool bBlinkOn, bool bBrake = false);
 	bool BrakeLampsOn() const { return bBrakeOn; }
+	/** A real beam (Hts::TrafficHeadlampSpots: two spots, no shadow) while the headlights burn; the subsystem gives it to the nearest few lit
+	 *  vehicles only (Hts::MaxTrafficBeamVehicles). CutoffDownDeg: the dipped beam's aim. */
+	void SetBeam(bool bOn, bool bMain, double CutoffDownDeg);
+	bool BeamOn() const { return bBeamOn; }
+	USpotLightComponent* GetBeamLight(int32 I) const { return Beam.IsValidIndex(I) ? Beam[I].Get() : nullptr; }
 
 	bool HeadlightsOn() const { return bHeadOn; }
 	/** The side whose indicator lamps are lit right now (-1, +1), 0 when none is. */
@@ -36,6 +42,8 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Head;      // left, right
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Indicator; // front left, rear left, front right, rear right
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Brake;     // left, right (rear)
+	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Beam;       // the reach, the wide pool (made on first use)
+	bool bBeamOn = false, bBeamMain = false;
 	bool bHeadOn = false;
 	bool bBrakeOn = false;
 	int32 LitSide = 0;

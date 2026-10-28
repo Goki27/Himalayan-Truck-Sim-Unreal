@@ -1,6 +1,52 @@
 #include "HtsTrafficLampsComponent.h"
 
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "HtsLamps.h"
+
+void UHtsTrafficLampsComponent::SetBeam(bool bOn, bool bMain, double CutoffDownDeg)
+{
+	bOn = bOn && bHeadOn; // a beam only with the headlights
+	if (bOn == bBeamOn && (!bOn || bMain == bBeamMain)) return; // nothing changes: no component is touched
+	if (bOn && Beam.Num() == 0)
+	{
+		// the middle of the front face at the lamps' height (both lamps' light in two spots), drawn without shadows
+		for (int32 I = 0; I < 2; ++I)
+		{
+			USpotLightComponent* S = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
+			S->SetupAttachment(this);
+			S->SetRelativeLocation(FVector(HalfSize.X + 5.0, 0.0, -0.2 * HalfSize.Z));
+			S->SetIntensityUnits(ELightUnits::Candelas);
+			S->SetUseTemperature(true);
+			S->SetTemperature(static_cast<float>(Hts::MainBeam().Kelvin));
+			S->SetVolumetricScatteringIntensity(0.0f);
+			S->SetCastShadows(false);
+			S->SetVisibility(false);
+			S->RegisterComponent();
+			Beam.Add(S);
+		}
+	}
+	Hts::BeamSpot Spots[2];
+	Hts::TrafficHeadlampSpots(bMain, CutoffDownDeg, Spots);
+	for (int32 I = 0; I < Beam.Num(); ++I)
+	{
+		USpotLightComponent* S = Beam[I];
+		if (!S) continue;
+		if (bOn)
+		{
+			const double E = FMath::DegreesToRadians(Spots[I].ElevDeg), H = FMath::DegreesToRadians(Spots[I].HeadingDeg);
+			// the component's +X is the vehicle's nose, +Y its right (Unreal's left-handed frame)
+			S->SetRelativeRotation(FRotationMatrix::MakeFromX(FVector(FMath::Cos(E) * FMath::Cos(H), FMath::Cos(E) * FMath::Sin(H), FMath::Sin(E))).Rotator());
+			S->SetIntensity(static_cast<float>(Spots[I].Candela));
+			S->SetOuterConeAngle(static_cast<float>(Spots[I].OuterHalfDeg));
+			S->SetInnerConeAngle(static_cast<float>(Spots[I].InnerHalfDeg));
+			S->SetAttenuationRadius(static_cast<float>(Spots[I].RangeM * 100.0));
+		}
+		S->SetVisibility(bOn);
+	}
+	bBeamOn = bOn;
+	bBeamMain = bMain;
+}
 
 void UHtsTrafficLampsComponent::FitTo(const FVector& HalfSizeCm)
 {
@@ -49,4 +95,5 @@ void UHtsTrafficLampsComponent::SetState(bool bHeadlights, int32 IndicatorSide, 
 		if (Indicator[I]) Indicator[I]->SetVisibility(Lit != 0 && (I < 2 ? Lit < 0 : Lit > 0));
 	bHeadOn = bHeadlights;
 	LitSide = Lit;
+	if (!bHeadOn && bBeamOn) SetBeam(false, false, 0.0); // the beam goes with the headlights
 }

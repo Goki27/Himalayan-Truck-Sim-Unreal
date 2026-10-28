@@ -22,6 +22,20 @@ namespace
 	{
 		return Out * FMath::Cos(FMath::DegreesToRadians(DownDeg)) - FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(DownDeg));
 	}
+	/** A beam spot's axis in the body's space: ElevDeg up and HeadingDeg to the right of the vehicle's forward (the right is up x forward). */
+	FVector SpotAxis(const FVector& Fwd, const Hts::BeamSpot& S)
+	{
+		const double E = FMath::DegreesToRadians(S.ElevDeg), H = FMath::DegreesToRadians(S.HeadingDeg);
+		return Fwd * (FMath::Cos(E) * FMath::Cos(H)) + FVector::CrossProduct(FVector::UpVector, Fwd) * (FMath::Cos(E) * FMath::Sin(H)) + FVector::UpVector * FMath::Sin(E);
+	}
+	void AimSpot(USpotLightComponent* L, const FVector& Fwd, const Hts::BeamSpot& S, double Scale)
+	{
+		L->SetRelativeRotation(FRotationMatrix::MakeFromX(SpotAxis(Fwd, S)).Rotator());
+		L->SetIntensity(static_cast<float>(S.Candela * Scale));
+		L->SetOuterConeAngle(static_cast<float>(S.OuterHalfDeg));
+		L->SetInnerConeAngle(static_cast<float>(S.InnerHalfDeg));
+		L->SetAttenuationRadius(static_cast<float>(S.RangeM * 100.0));
+	}
 }
 
 int32 UHtsVehicleLampsComponent::LampMode()
@@ -101,6 +115,26 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 		H->RegisterComponent();
 		Head.Add(H);
 	}
+	// the beam's wide spots: once, between the two lamps, with both lamps' light (they are two metres apart: from a few metres off the two
+	// lights look like one), no shadows
+	const FVector Middle = 0.5 * (FVector(L.HeadL[0], L.HeadL[1], L.HeadL[2]) + FVector(L.HeadR[0], L.HeadR[1], L.HeadR[2])) + Forward * LightAheadCm;
+	for (int32 I = 1; I < Hts::MaxBeamSpots; ++I)
+	{
+		Hts::BeamSpot Probe[Hts::MaxBeamSpots];
+		if (I >= Hts::HeadlampSpots(false, 1.0, Probe)) break;
+		USpotLightComponent* W = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
+		W->SetupAttachment(this);
+		W->SetRelativeLocation(Middle);
+		W->SetIntensityUnits(ELightUnits::Candelas);
+		W->SetUseTemperature(true);
+		W->SetTemperature(static_cast<float>(Hts::MainBeam().Kelvin));
+		W->SetSourceRadius(static_cast<float>(0.5 * L.HeadLensCm));
+		W->SetVolumetricScatteringIntensity(0.0f);
+		W->SetCastShadows(false);
+		W->SetVisibility(false);
+		W->RegisterComponent();
+		Wide.Add(W);
+	}
 	Rear = { MakeSignal(L.TailL, -Forward, GRed, Hts::SignalLampKind::Position), MakeSignal(L.TailR, -Forward, GRed, Hts::SignalLampKind::Position) };
 	Indicator = { MakeSignal(L.IndFL, Forward, GAmber, Hts::SignalLampKind::FrontIndicator), MakeSignal(L.IndFR, Forward, GAmber, Hts::SignalLampKind::FrontIndicator),
 		MakeSignal(L.IndRL, -Forward, GAmber, Hts::SignalLampKind::RearIndicator), MakeSignal(L.IndRR, -Forward, GAmber, Hts::SignalLampKind::RearIndicator) };
@@ -113,9 +147,12 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 	MakeLens(IndAt(L.IndFL, Forward, T), Forward, L.IndicatorLensCm); MakeLens(IndAt(L.IndFR, Forward, T), Forward, L.IndicatorLensCm);
 	MakeLens(IndAt(L.IndRL, -Forward, T), -Forward, L.IndicatorLensCm); MakeLens(IndAt(L.IndRR, -Forward, T), -Forward, L.IndicatorLensCm);
 	Shown = Hts::LampState();
-	const Hts::SpotBeam D = Hts::DippedSpot(HeadHeightM);
-	UE_LOG(LogTemp, Log, TEXT("LAMPLUX %.1f lux at 10 m (road, one dipped lamp %.2f m up: %.0f cd, cone %.1f deg pitched %.1f down), %.1f lux at 7.5 m, %s"),
-		Hts::RoadLux(D, HeadHeightM, 10.0), HeadHeightM, D.Candela, D.OuterHalfDeg, D.PitchDownDeg, Hts::RoadLux(D, HeadHeightM, 7.5), LampMode() == 0 ? TEXT("lamps OFF (hts.Lamps.Player 0)") : LampMode() == 1 ? TEXT("lamps forced on (hts.Lamps.Player 1)") : TEXT("lamps automatic (hts.Lamps.Player -1)"));
+	Hts::BeamSpot D[Hts::MaxBeamSpots];
+	const int32 ND = Hts::HeadlampSpots(false, Hts::DippedBeam(HeadHeightM).AimDownDeg, D);
+	const auto Lux = [&](double Ahead, double Side) { return 2.0 * Hts::SpotsRoadLux(D, ND, HeadHeightM, Ahead, Side); }; // both lamps
+	UE_LOG(LogTemp, Log, TEXT("LAMPLUX dipped beam, %d spots a lamp %.2f m up (hot spot %.0f cd): road %.1f lux at 10 m, %.1f at 20 m, %.2f at 50 m, verges 5 m aside at 15 m %.2f / %.2f lux, %d lights; %s"),
+		ND, HeadHeightM, D[0].Candela, Lux(10.0, 0.0), Lux(20.0, 0.0), Lux(50.0, -1.0), Lux(15.0, -5.0), Lux(15.0, 5.0), Head.Num() + Wide.Num(),
+		LampMode() == 0 ? TEXT("lamps OFF (hts.Lamps.Player 0)") : LampMode() == 1 ? TEXT("lamps forced on (hts.Lamps.Player 1)") : TEXT("lamps automatic (hts.Lamps.Player -1)"));
 }
 
 void UHtsVehicleLampsComponent::ShowLens(int32 I, bool bOn, const FLinearColor& Colour, double Candela)
@@ -135,21 +172,22 @@ void UHtsVehicleLampsComponent::SetState(const Hts::LampState& Wanted)
 	if (bHeadChange)
 	{
 		const bool bOn = S.bDipped || S.bMain;
-		const Hts::SpotBeam B = S.bMain ? Hts::MainSpot() : Hts::DippedSpot(HeadHeightM);
+		Hts::BeamSpot Spots[Hts::MaxBeamSpots];
+		const int32 N = Hts::HeadlampSpots(S.bMain, Hts::DippedBeam(HeadHeightM).AimDownDeg, Spots);
 		for (USpotLightComponent* H : Head)
 		{
 			if (!H) continue;
-			if (bOn)
-			{
-				H->SetRelativeRotation(FRotationMatrix::MakeFromX(OutAndDown(Forward, B.PitchDownDeg)).Rotator());
-				H->SetIntensity(static_cast<float>(B.Candela));
-				H->SetOuterConeAngle(static_cast<float>(B.OuterHalfDeg));
-				H->SetInnerConeAngle(static_cast<float>(B.InnerHalfDeg));
-				H->SetAttenuationRadius(static_cast<float>(B.RangeM * 100.0));
-			}
+			if (bOn) AimSpot(H, Forward, Spots[0], 1.0);
 			H->SetVisibility(bOn);
 		}
-		for (int32 I = 0; I < 2; ++I) ShowLens(I, bOn, GHeadWhite, B.Candela);
+		for (int32 I = 0; I < Wide.Num(); ++I)
+		{
+			if (!Wide[I]) continue;
+			const bool bThis = bOn && I + 1 < N;
+			if (bThis) AimSpot(Wide[I], Forward, Spots[I + 1], 2.0);
+			Wide[I]->SetVisibility(bThis);
+		}
+		for (int32 I = 0; I < 2; ++I) ShowLens(I, bOn, GHeadWhite, Spots[0].Candela);
 	}
 	if (bRearChange)
 	{

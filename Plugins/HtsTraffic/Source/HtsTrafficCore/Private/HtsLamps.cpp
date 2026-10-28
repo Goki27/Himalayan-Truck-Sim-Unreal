@@ -203,6 +203,79 @@ namespace Hts
 		return SpotCandelaAt(Beam, Down - Beam.PitchDownDeg) * (LampHeightM / std::sqrt(Dist2)) / Dist2;
 	}
 
+	namespace
+	{
+		struct LampDir { double X, Y, Z; };
+		LampDir DirOf(double ElevDeg, double HeadingDeg)
+		{
+			const double E = Rad(ElevDeg), H = Rad(HeadingDeg);
+			return { std::cos(E) * std::cos(H), std::cos(E) * std::sin(H), std::sin(E) };
+		}
+		double SpotOne(const BeamSpot& S, const LampDir& D)
+		{
+			const LampDir A = DirOf(S.ElevDeg, S.HeadingDeg);
+			const double CosA = std::clamp(A.X * D.X + A.Y * D.Y + A.Z * D.Z, -1.0, 1.0);
+			const double CosO = std::cos(Rad(S.OuterHalfDeg)), CosI = std::cos(Rad(S.InnerHalfDeg));
+			const double F = std::clamp((CosA - CosO) / std::max(CosI - CosO, 1e-9), 0.0, 1.0);
+			return S.Candela * F * F;
+		}
+	}
+
+	int HeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[MaxBeamSpots])
+	{
+		const double C = Finite(CutoffDownDeg) ? std::clamp(CutoffDownDeg, 0.0, 3.0) : 1.0;
+		// each spot's axis sits its outer half-angle under its top edge; the tops follow R112's cut-off for left-hand traffic: lowest on the
+		// oncoming side (right), up the 15 deg kink on the kerb side (left). Fitted by Debug_FitTheBeamSpots to R112 class B's points for left-
+		// hand traffic (glare B50R / BL / zone III, reach 75L / 50L / 50V, width 25L / 25R, the 75R / 50R and zone I caps; held by
+		// Lamps_TheSpotBeamIsR112ClassBForLeftHandTraffic) plus +-20 deg of spread and the road guards. Round cones cannot draw R112's flat
+		// zone IV band (2,500 cd under the whole line): 1,000 cd there, and no sign light above the cut-off (points 1-8). Drawn to sqrt(cd) m
+		struct Def { double Cd, Outer, Inner, TopAboveCutoff, Heading, RangeM; };
+		static const Def Dipped[] = {
+			{ 18750.0, 4.60, 4.14, 0.75, -1.5, 140.0 },  // the hot spot toward the kerb: the long reach (75L, 50L, the lane 50-70 m ahead)
+			{ 1976.0, 5.04, 4.44, 0.40, 3.5, 45.0 },     // the oncoming lane under the line
+			{ 2012.0, 4.55, 4.37, 1.00, -6.5, 45.0 },    // the kerb side, up the kink
+			{ 2012.0, 10.40, 9.68, 0.70, -15.0, 45.0 },  // the kerb verge, to -20 deg
+			{ 2012.0, 13.49, 12.55, 0.40, 12.5, 45.0 },  // the oncoming verge, to +20 deg
+		};
+		int N = 0;
+		for (const Def& D : Dipped)
+			Out[N++] = BeamSpot{ D.Cd, D.Outer, D.Inner, -C + D.TopAboveCutoff - D.Outer, D.Heading, D.RangeM };
+		// the main beam: its lobe on the horizon (R112 6.3.3 class B) in the hot spot's place (one lamp, its dipped filament off: HV stays in the
+		// 80 % isolux), the wide spots stay on (R48 6.2.7.2)
+		if (bMain) Out[0] = BeamSpot{ MainBeam().Candela, 6.0, 2.5, 0.0, 0.0, MainBeam().RangeM };
+		return N;
+	}
+
+	double SpotsCandela(const BeamSpot* Spots, int N, double ElevDeg, double HeadingDeg)
+	{
+		if (!Spots || N <= 0 || !Finite(ElevDeg) || !Finite(HeadingDeg)) return 0.0;
+		const LampDir D = DirOf(ElevDeg, HeadingDeg);
+		double Sum = 0.0;
+		for (int I = 0; I < N; ++I) Sum += SpotOne(Spots[I], D);
+		return Sum;
+	}
+
+	double SpotsRoadLux(const BeamSpot* Spots, int N, double LampHeightM, double AheadM, double SideM)
+	{
+		if (!Finite(LampHeightM) || !Finite(AheadM) || !Finite(SideM) || LampHeightM <= 0.0 || AheadM <= 0.0) return 0.0;
+		const double Flat2 = AheadM * AheadM + SideM * SideM, Dist2 = Flat2 + LampHeightM * LampHeightM, Dist = std::sqrt(Dist2);
+		const double Elev = -std::atan2(LampHeightM, std::sqrt(Flat2)) * 180.0 / Pi, Heading = std::atan2(SideM, AheadM) * 180.0 / Pi;
+		double Sum = 0.0;
+		for (int I = 0; I < N && Spots; ++I)
+			if (Dist <= Spots[I].RangeM) Sum += SpotOne(Spots[I], DirOf(Elev, Heading));
+		return Sum * (LampHeightM / Dist) / Dist2;
+	}
+
+	int TrafficHeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[2])
+	{
+		// both lamps' light in two spots at the middle of the front: the reach and a wide pool, fitted by Debug_FitTheTrafficSpots (no glare at
+		// B50R or zone III for the pair, 50L / 50V reach, the road +-12 deg aside); the main beam's lobe takes the reach spot's place
+		const double C = Finite(CutoffDownDeg) ? std::clamp(CutoffDownDeg, 0.0, 3.0) : 1.0;
+		Out[0] = bMain ? BeamSpot{ 2.0 * MainBeam().Candela, 6.0, 2.5, 0.0, 0.0, 200.0 } : BeamSpot{ 28125.0, 3.91, 3.52, -C + 0.60 - 3.91, -1.5, 140.0 };
+		Out[1] = BeamSpot{ 6600.0, 34.5, 32.09, -C + 0.60 - 34.5, 0.0, 40.0 };
+		return 2;
+	}
+
 	double LensNits(double Candela)
 	{
 		if (!Finite(Candela) || Candela <= 0.0) return 0.0;

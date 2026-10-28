@@ -245,8 +245,20 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	// night: dipped beam, position lamps
 	Hts::LampState S; S.bDipped = true; S.bPosition = true;
 	L.SetState(S);
-	const Hts::SpotBeam D = Hts::DippedSpot(L.GetLampHeightM());
-	TestTrue(FString::Printf(TEXT("the guard: %.1f lux on the road 10 m ahead (20 .. 50)"), Hts::RoadLux(D, L.GetLampHeightM(), 10.0)), Hts::RoadLux(D, L.GetLampHeightM(), 10.0) >= 20.0 && Hts::RoadLux(D, L.GetLampHeightM(), 10.0) <= 50.0);
+	// the beam is Hts::HeadlampSpots (28 Oct: one round cone was a 1 m pencil): the hot spot at each lamp, the wide spots once between them at twice
+	// the intensity (the two lamps' light), cut-off at the truck's own aim
+	Hts::BeamSpot Sp[Hts::MaxBeamSpots];
+	const int32 NSp = Hts::HeadlampSpots(false, Hts::DippedBeam(L.GetLampHeightM()).AimDownDeg, Sp);
+	const double Lux10 = 2.0 * Hts::SpotsRoadLux(Sp, NSp, L.GetLampHeightM(), 10.0, 0.0);
+	TestTrue(FString::Printf(TEXT("the guard: %.1f lux on the road 10 m ahead from both lamps (20 .. 100)"), Lux10), Lux10 >= 20.0 && Lux10 <= 100.0);
+	const Hts::BeamSpot& D = Sp[0];
+	TestEqual(TEXT("the wide spots: one light each"), L.GetWideLightCount(), NSp - 1);
+	for (int32 I = 1; I < NSp; ++I)
+	{
+		USpotLightComponent* W = L.GetWideLight(I - 1);
+		TestTrue(TEXT("a wide spot: on, both lamps' light, no shadow"), W && W->IsVisible() && FMath::IsNearlyEqual(W->Intensity, static_cast<float>(2.0 * Sp[I].Candela), 1.0f) && !W->CastShadows);
+		if (W) TestTrue(TEXT("a wide spot: its cone"), FMath::IsNearlyEqual(W->OuterConeAngle, static_cast<float>(Sp[I].OuterHalfDeg), 0.01f));
+	}
 	for (int32 I = 0; I < 2; ++I)
 	{
 		USpotLightComponent* H = L.GetHeadLight(I);
@@ -256,7 +268,9 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 		const FVector Dir = H->GetForwardVector();
 		TestTrue(FString::Printf(TEXT("dipped: down the road (%.3f along the nose)"), FVector::DotProduct(Dir, Nose)), FVector::DotProduct(Dir, Nose) > 0.99);
 		const double Down = -FMath::RadiansToDegrees(FMath::Asin(Dir.Z));
-		TestTrue(FString::Printf(TEXT("dipped: pitched %.2f deg down (%.2f wanted), top edge %.2f deg over the horizon"), Down, D.PitchDownDeg, H->OuterConeAngle - Down), FMath::IsNearlyEqual(Down, D.PitchDownDeg, 0.05) && H->OuterConeAngle - Down < 1.0);
+		TestTrue(FString::Printf(TEXT("dipped: pitched %.2f deg down (%.2f wanted), top edge %.2f deg over the horizon"), Down, -D.ElevDeg, H->OuterConeAngle - Down), FMath::IsNearlyEqual(Down, -D.ElevDeg, 0.05) && H->OuterConeAngle - Down < 1.0);
+		const FVector Flat = FVector(Dir.X, Dir.Y, 0.0).GetSafeNormal();
+		TestTrue(TEXT("dipped: the hot spot leans toward the kerb (left-hand traffic)"), FVector::DotProduct(FVector::CrossProduct(FVector::UpVector, Nose), Flat) < -0.01);
 		TestTrue(TEXT("dipped: drawn no further than its range"), H->AttenuationRadius <= static_cast<float>(D.RangeM * 100.0) + 1.0f);
 	}
 	TestTrue(TEXT("position: the rear lamps glow"), L.GetRearLight(0)->IsVisible() && L.GetRearLight(1)->IsVisible());
@@ -272,7 +286,7 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	}
 	// main beam: on the horizon, its candela, drawn further
 	S.bMain = true; L.SetState(S);
-	TestEqual(TEXT("main: its candela"), L.GetHeadLight(0)->Intensity, static_cast<float>(Hts::MainSpot().Candela));
+	TestEqual(TEXT("main: its candela"), L.GetHeadLight(0)->Intensity, static_cast<float>(Hts::MainBeam().Candela));
 	TestTrue(TEXT("main: level"), FMath::Abs(L.GetHeadLight(0)->GetForwardVector().Z) < 1e-3);
 	TestTrue(TEXT("main: reaches further"), L.GetHeadLight(0)->AttenuationRadius > D.RangeM * 100.0);
 	S.bMain = false; L.SetState(S);

@@ -75,6 +75,25 @@ namespace Hts
 	/** The illuminance on a level road AheadM in front of a lamp LampHeightM up (lux, horizontal surface): what the guard tests and the
 	 *  LAMPLUX log line hold the beam to. */
 	HTSTRAFFICCORE_API double RoadLux(const SpotBeam& Beam, double LampHeightM, double AheadM);
+	/** One round spot of a beam drawn as several: its intensity on the axis, the cone (full inside Inner, Unreal's squared falloff to Outer), the
+	 *  axis's elevation (up +) and heading (right +) from the lamp's level forward, and how far it is drawn. */
+	struct BeamSpot { double Candela = 0.0, OuterHalfDeg = 0.0, InnerHalfDeg = 0.0, ElevDeg = 0.0, HeadingDeg = 0.0, RangeM = 0.0; };
+	constexpr int MaxBeamSpots = 6;
+	/** The spots that draw one headlamp (28 Oct, the producer: "the beam is a 1 m pencil"; one round cone pitched down lit +-6 deg): the dipped
+	 *  beam as a hot spot toward the kerb, a kerb-side and an oncoming-side spot and a wide near flood, summed within R112 class B for LEFT-hand
+	 *  traffic at its test points with the cut-off CutoffDownDeg under the horizon (the same points DippedBeamShare passes); the main beam adds
+	 *  its lobe on the horizon. Plain spots, no light profile: the 27 Oct night picture with a profile lit the whole fog. Returns the count. */
+	HTSTRAFFICCORE_API int HeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[MaxBeamSpots]);
+	/** The summed intensity of N spots toward ElevDeg / HeadingDeg (cd). */
+	HTSTRAFFICCORE_API double SpotsCandela(const BeamSpot* Spots, int N, double ElevDeg, double HeadingDeg);
+	/** The illuminance on a level road AheadM in front of and SideM to the right of a lamp LampHeightM up, from N spots (lux, horizontal). */
+	HTSTRAFFICCORE_API double SpotsRoadLux(const BeamSpot* Spots, int N, double LampHeightM, double AheadM, double SideM);
+	/** A traffic vehicle's cheap beam: two spots for both lamps together (the reach and a wide pool), no shadow; only the nearest few vehicles
+	 *  get them (UHtsTrafficSubsystem budgets them). Returns 2. */
+	HTSTRAFFICCORE_API int TrafficHeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[2]);
+	/** How many traffic vehicles get real beams at once: the nearest lit ones to the truck (main chat, 28 Oct: 2 spots each, the lot within 0.3 ms). */
+	constexpr int MaxTrafficBeamVehicles = 4;
+
 	/** The luminance a lens disc is drawn at (cd/m2): MaxLensNits * I / (I + 100 cd), a few hundred at most, so a lit lamp does not bloom over
 	 *  the night picture and a stop lamp still shows brighter than a tail lamp (a design value: a real lamp face is brighter than a screen can
 	 *  show). */
