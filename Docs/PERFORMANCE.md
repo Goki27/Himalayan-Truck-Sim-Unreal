@@ -22,7 +22,7 @@ Per run: `CsvProfile Start/Stop` over t = 12..72 s (FrameTime, GameThread, Rende
 Evidence folder (raw CSVs, nvidia-smi, logs, memreports, screenshots): `D:\HimalayanTruckSim_UE\claude_temp\perf\baseline_2026-10-28\` (one sub-folder per pass; `analyze2.py` prints the tables).
 
 ### Pass 1: PIE in viewport, 2026-10-28 19:18-19:36 (UNSAMPLED: no CPU/thermal sampler ran; other sessions' compile jobs were seen right after, contamination neither proven nor excluded; to be re-run with samplers on a quiet machine)
-Config: HEAD efc97fef5, revert f888dea6d verified, live cvars read before the first run (`pass1_pie_unsampled/live_cvars_before_PIE.txt`): Epic (sg.* = 3), VSM on, r.RayTracing 1, MegaLights allowed + hardware RT, Lumen software RT, TSR with history 200 %, r.ScreenPercentage default, pool 3500 MB, vsync off, no frame cap (CSV: target 120). CSV system resolution 3825x2180 (the desktop); the PIE viewport size is not recorded (shots are 1920x1080). Build Development, device profile WindowsEditor. No setting changed.
+Config: HEAD efc97fef5, revert f888dea6d verified, live cvars read before the first run (`baseline_prelim_contaminated/live_cvars_before_PIE.txt`): Epic (sg.* = 3), VSM on, r.RayTracing 1, MegaLights allowed + hardware RT, Lumen software RT, TSR with history 200 %, r.ScreenPercentage default, pool 3500 MB, vsync off, no frame cap (CSV: target 120). CSV system resolution 3825x2180 (the desktop); the PIE viewport size is not recorded (shots are 1920x1080). Build Development, device profile WindowsEditor. No setting changed.
 | Run | frames | s | avg fps | median ms | p95 ms | p99 ms | 1 % low fps (p99 / worst-1 % mean) | 0.1 % low fps | worst 3 ms | hitches (n / total ms) | game ms | render ms | RHI ms | GPU ms |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | hairpin_noon | 1542 | 107.1 | 14.4 | 47.3 | 125.1 | 528.4 | 1.9 / 1.8 | 1.7 | 603, 580, 576 | 74 / 35550 | 69.4 | 28.2 | 12.2 | 13.3 |
@@ -61,6 +61,30 @@ Empty until B exists. Candidates from reading code and engine source (UNVERIFIED
 - Packaging finding (2026-10-28, not fixed: a config change is not allowed before the baseline): the game reads loose files from `Data/` at runtime (`Data/Vehicles/catalogue.json`, `Data/Regions`, `Data/Map/minimap_roads.bin`, `Data/Furniture`, `Data/Audio`, `Data/Ui/*.json`, `Data/Generated/*.json`) and `DefaultGame.ini` stages none of them (no `DirectoriesToAlwaysStageAsNonUFS`): a packaged build has no vehicles, UI strings or road data until those folders are copied next to it (the baseline runner copies the ~150 MB runtime set as a documented deviation; `Data/Generated` holds 9.5 GB of build inputs that must not ship).
 - Like-for-like deviations of the baseline: PIE renders in the editor viewport (size not recorded), Standalone and packaged run 1920x1080 windowed; the packaged build compiles the working tree (other sessions' uncommitted C++) while the editor binaries are older; the 10-min soak drives Haldwani->Almora (4.8 km of highway and hill road at 8 m/s) because no continuous 10-min highway route exists.
 - Unverified: the 13 of 16 GB VRAM reading (now explained by pass 1: whole-GPU use incl. the idle editor; the game's own dedicated use is 8-9 GB), that traffic is not the bottleneck (producer's Play showed ~10 fps with 5 tier-A actors), that the hidden RT scene is a real cost.
+
+## F. Packaging and build (baseline support only; no rendering or gameplay change)
+### Runtime data staging (commits 43540e2eb, then 1d3aaed33 after the classification)
+Classification of every folder the game reads at runtime, from the C++ loaders (2026-10-28). None holds .uasset / .umap / Blueprints, so nothing needs cooking; every file is an external file.
+| Folder | Files | Loader (code) | Mechanism | Staging |
+|---|---|---|---|---|
+| Data/Vehicles | 4 json (catalogue, traffic_wheel_rigs, cab_side, cab_gauges) | `Plugins/HtsTraffic/.../HtsVehicleCatalogue.cpp`, `Vehicle/HtsTruckPawn.cpp`, `Vehicle/HtsVehicleAudio.cpp` | `FFileHelper::LoadFileToString` (IFileManager) | non-UFS loose copy |
+| Data/Regions | 62 json; runtime reads `uttarakhand/infra_manifest.json` | `Toll/HtsTollSubsystem.cpp` | FFileHelper | non-UFS |
+| Data/Toll | 2 json (plazas, fees) | `Toll/HtsTollSubsystem.cpp` | FFileHelper | non-UFS (missing in the first commit, added in 1d3aaed33) |
+| Data/Map | 1 bin (minimap_roads) | `Vehicle/HtsDriveHud.cpp` | `FFileHelper::LoadFileToArray` | non-UFS |
+| Data/Audio | 1 json + 14 wav | `Vehicle/HtsVehicleAudio.cpp` -> pure C++ `HtsAud::LoadGrainSet` / `LoadUnityRecordings` (std::ifstream in `Vehicle/Core/HtsAudWav.h`) | plain OS file I/O: must be loose | non-UFS |
+| Data/Ui | 4 json, 4 txt, 1 bin | `UI/HtsUiSubsystem.cpp` (`UiSubReadProjectFile` = FFileHelper), `UI/HtsWorldMapAtlas.cpp` (FFileHelper) | FFileHelper | non-UFS |
+| Data/Furniture | 588 fbx, 18 png, 7 json, 4 tsv | only `HtsWorldGenEditor/HtsInfraTests.cpp` (editor) | build input | NOT staged (was in the first commit, removed in 1d3aaed33) |
+| Data/Generated | 9.5 GB build inputs; runtime reads only `ue_drive_args.json` / `traffic_test_args.json` (test hooks, `#if !UE_BUILD_SHIPPING`) | pawn, game mode, UI, audio, weather, traffic | FFileHelper | NOT staged; the benchmark runner writes the one args file next to the package |
+Note on the mechanism: `FFileHelper` goes through `IFileManager`; in a packaged game the pak platform file serves pak (UFS) content and falls through to the physical file for paths outside the paks, so loose non-UFS files are reachable by both the FFileHelper readers and the OS-level audio core. This is the reason one mechanism (non-UFS) is used for all of them; the packaged smoke test (below) is the proof: every loader must log success and no "cannot be read / failed to load / file not found" line may appear.
+### Cooks
+- Cook 1 (19:58-21:31, `baseline_2026-10-28/manifests/cook1_failed_pkg.log`): 12046 of 12048 packages cooked, FAILED on 2 errors: the engine plugin MovieRenderPipeline's `UI_MovieGraphImagePreview` and `UI_MovieGraph_PreviewWindowBannerMessage` import `MovieRenderPipelineCore.MovieGraphImagePreviewData`, a module absent from the Game target. The plugin is `TargetAllowList: Editor` in the .uproject; the cooker still visits its content. Harmless for the runtime (editor UI widgets of a capture tool). Follow-up for the shipping pipeline, NOT done now: keep `/MovieRenderPipeline` content out of the Game cook (`DirectoriesToNeverCook`).
+- Cook 2 (started 21:33) runs with UAT's `-IgnoreCookErrors`; acceptance rule: its error list must equal exactly those two packages; any error or warning on a HimalayanTruckSim asset or Data file = not clean (checked after it ends, result recorded here).
+- The project targets D3D12 SM6 and D3D11 SM5, so every shader is cooked twice (time only; noted, not changed).
+- Re-staging after cook 2: the staging commits postdate the cook; non-UFS data needs no recook, only a re-stage / re-archive (to be verified: the staged folder must contain the six folders and not Data/Furniture).
+### Packaged exe acceptance (pending)
+Smoke test before any packaged capture: starts, loads Kumaon, vehicles spawn, UI works, toll and road data load, no missing-file errors in its log (grep `Failed to load|file not found|Cannot open|cannot be read|missing`), a short scripted drive works; `Tools/ship/ship_audit.sh` on the staged folder (no absolute paths, no internal tools). Result: TBD.
+### Build consistency (pending)
+Per mode: binary path, size, mtime, sha256; target, configuration, build time; source manifest (`baseline_2026-10-28/manifests/`); cl/dotnet/UBT absence logged before each capture. PIE and Standalone-from-the-editor run the editor DLLs; the packaged exe runs the Game target.
 
 ## How to profile
 - Lock: `bash scratch/editor_lock.sh status`; acquire as `render`, release yourself; never touch the editor while the producer plays.
