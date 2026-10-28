@@ -368,6 +368,15 @@ The producer cannot buy the Fab pack "Magic Sound Effects - Truck Engines" (nor 
   - the journey timeline.
 - **Not checked:** the producer's listening in the editor (the main chat's Play).
 
+### The engine follows its load (2026-10-28)
+- The producer said that on a climb the truck "sounds like a car cruising". The engine's sound now follows its real torque share, read from the sim's drive force through the spec's gearing, and the grade.
+- A labouring engine is louder (up to +4.4 dB), with injection knock, intake roar, cab rattle and gear whine.
+- Outside levels: idle -26 LUFS, a 2nd-gear climb laden -14, a 50 km/h cruise -21.
+- A shift is a torque break: the engine drops about 6 dB in the gap. The manual plays a soft synchro whirr and clunk; the automatic plays its own smooth air-and-thunk.
+- The engine brake barks per firing (+6 dB over the coast).
+- Details: `Research/VEHICLE_AUDIO_REFERENCE.md` section 16. Tests: `Test_AudLoad.cpp` (7).
+- Not checked: the producer's ears, and the physics session's new automatic shift and engine brake (the sound reads `DriveN`, `bShifting`, `bEngineBrake`, `GradePct`).
+
 ## Truck physics pass (2026-10-26 evening): the playtest's crawl, hunting and stuck fixed, the model checked against real trucks
 
 The producer: "I want the physics to be the highest level, no compromise, so our truck should feel real." The real numbers and their sources are in `Docs/Research/TRUCK_PHYSICS_REFERENCE.md` (web reading of 2026-10-26, evidence-tagged, 140+ links); every change below points to a line there. Commits c2c8465fc, b533b7302, 6f6af7af4.

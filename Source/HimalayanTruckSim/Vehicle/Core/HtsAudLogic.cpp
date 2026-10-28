@@ -213,13 +213,23 @@ namespace HtsAud
 		if (bRunning)
 		{
 			const double IdleFuel = 0.18 * (1.0 - AlRise(P.IdleRpm + 60.0, P.IdleRpm + 250.0, Rpm));
-			const double Pedal = Throttle * (In.bShifting ? 0.0 : 1.0) * (1.0 - AlRise(P.GovernorRpm, P.GovernorRpm + 120.0, Rpm));
+			// what the engine gives: the sim's torque share when it is known (a climb at part pedal still labours), else the pedal
+			const double SimLoad = AlFin(In.EngineLoad, -1.0);
+			const double Demand = SimLoad >= 0.0 && !bHold ? AlCl01(SimLoad) : Throttle;
+			const double Pedal = Demand * (In.bShifting ? 0.0 : 1.0) * (1.0 - AlRise(P.GovernorRpm, P.GovernorRpm + 120.0, Rpm));
 			Fuel = std::max(Pedal, IdleFuel);
 			if (In.bEngineBrake && Throttle < 0.05) Fuel = 0.0;
 		}
-		FuelS = AlApproach(FuelS, Fuel, Dt, Fuel > FuelS ? 0.08 : 0.2);
+		FuelS = AlApproach(FuelS, Fuel, Dt, Fuel > FuelS ? 0.08 : (In.bShifting ? 0.04 : 0.2));      // a shift cuts the torque at once: the break is heard
 		FireS = AlApproach(FireS, Fuel > 0.02 ? 1.0 : 0.0, Dt, bRunning ? 0.05 : 0.15);      // at the key-off the pump still delivers a few strokes: the firings thin out over about 0.3 s
 		O.Load = AlCl01(FuelS);
+		// strain: how hard the engine labours: its load (steeply: a light engine is calm), more when it lugs under its torque band, more on a climb
+		{
+			const double Lug = 1.0 - AlRise(P.IdleRpm + 150.0, 0.55 * P.GovernorRpm + 0.45 * P.IdleRpm, RpmS);
+			const double Climb = AlRise(2.0, 12.0, AlFin(In.GradePct, 0.0));
+			const double StrainT = bRunning ? AlCl01(std::pow(FuelS, 1.5) * (0.8 + 0.2 * Lug) + 0.15 * Climb * FuelS) : 0.0;
+			StrainS = AlApproach(StrainS, StrainT, Dt, In.bShifting ? 0.04 : 0.15);
+		}
 		// roughness: the catch, the cranking and the run-down are ragged, a warm idle is a little lumpy, a pulling engine is even
 		const double RoughT = !bRunning ? (Rpm > 1.0 ? 0.7 : 0.0) : (CatchT < 1.5 ? 1.0 - CatchT / 1.5 : (RpmN < 0.05 ? 0.12 : 0.05));
 		RoughS = AlApproach(RoughS, RoughT, Dt, 0.25);
@@ -267,7 +277,7 @@ namespace HtsAud
 				PrevStall = In.StallCount; PrevGrind = In.GrindCount;
 				bClutchDownArmed = Pedal < 0.8; bClutchUpArmed = Pedal > 0.2;
 			}
-			if (O.Events.Shift) ++Cq.Count[static_cast<int>(CueKind::Shift)];
+			if (O.Events.Shift) ++Cq.Count[static_cast<int>(In.bAutoBox ? CueKind::ShiftAuto : CueKind::Shift)];      // the automatic's change is smooth, the driver's clunks
 			if (In.StallCount > PrevStall) ++Cq.Count[static_cast<int>(CueKind::Stall)];
 			PrevStall = In.StallCount;                   // a falling count is a new sim: taken as it is
 			const bool bClash = In.GrindCount > PrevGrind || bGrindPending;
@@ -402,7 +412,7 @@ namespace HtsAud
 		AccelHp = A * (AccelHp + AccelZ - AccelPrev);
 		AccelPrev = AccelZ;
 		Rough2 = AlApproach(Rough2, AccelHp * AccelHp, Dt, 0.5);
-		const double RattleT = AlRise(0.5, 3.0, std::sqrt(Rough2)) * (1.0 - 0.6 * Cargo) * AlRise(0.3, 2.0, Speed);
+		const double RattleT = std::max(AlRise(0.5, 3.0, std::sqrt(Rough2)) * (1.0 - 0.6 * Cargo) * AlRise(0.3, 2.0, Speed), bUnityStyle ? 0.6 * StrainS : 0.0);      // a labouring engine shakes the cab (the Unity mix: the default)
 		RattleS = AlApproach(RattleS, RattleT, Dt, 0.3);
 		O.Synth.Rattle = AlToF(RattleS);
 		if (std::fabs(AccelHp) > 8.0 && SinceThump >= 0.15)
@@ -452,6 +462,7 @@ namespace HtsAud
 		O.Synth.Rough = AlToF(RoughS);
 		O.Synth.EngineGain = AlToF(AlApproach(O.Synth.EngineGain, EngineGainT, Dt, 0.04));
 		O.Synth.EngineBrake = AlToF(EngBrakeS);
+		O.Synth.Strain = AlToF(StrainS);
 		O.Synth.Boost = AlToF(BoostS);
 		O.Synth.TurboGain = AlToF(AlCl01(AlFin(TurboVolume, 1.0)));
 		O.Synth.Master = AlToF(AlCl(AlFin(MasterVolume, 1.0), 0.0, 2.0));
@@ -489,7 +500,8 @@ namespace HtsAud
 		// ---------------------------------------------------------------- the Unity project's mix (HtsAudUnity.h): its state machine on this frame; the voice plays it when bUnityStyle
 		{
 			UnityFrameIn U;
-			U.Dt = static_cast<float>(Dt); U.Rpm = AlToF(Rpm); U.Throttle = AlToF(Throttle); U.EngineLoad = AlToF(Fuel);
+			U.Dt = static_cast<float>(Dt); U.Rpm = AlToF(Rpm); U.Throttle = AlToF(In.bShifting ? 0.0 : Throttle);      // the shift's gap: no fuel whatever the pedal (the torque break)
+			U.EngineLoad = AlToF(Fuel);
 			U.bInGear = Gear != 0 && !In.bShifting; U.bRunning = bRunning; U.bStarter = In.bStarter;
 			U.bEngineBrake = In.bEngineBrake; U.TurboBoost = AlToF(BoostS); U.bHasTurbo = P.bTurbo;
 			U.SpeedKmh = AlToF(Speed * 3.6);

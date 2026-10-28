@@ -24,7 +24,9 @@ namespace HtsAud
 		struct CueBp
 		{
 			double G = 0.0, K = 1.0, A1 = 1.0, A2 = 0.0, A3 = 0.0, Ic1 = 0.0, Ic2 = 0.0;
-			CueBp(double Hz, double Q, double Fs)
+			CueBp(double Hz, double Q, double Fs) { Tune(Hz, Q, Fs); }
+			/** A new corner, the state kept (a sweep). */
+			void Tune(double Hz, double Q, double Fs)
 			{
 				G = std::tan(CuePi * std::min(Hz, 0.45 * Fs) / Fs); K = 1.0 / Q;
 				A1 = 1.0 / (1.0 + G * (G + K)); A2 = G * A1; A3 = G * A2;
@@ -38,20 +40,20 @@ namespace HtsAud
 		};
 
 		/** Adds a decaying sine (a struck part ringing at Hz) from Start seconds. */
-		void CueRing(std::vector<float>& X, double Fs, double Start, double Hz, double Tau, double Amp)
+		void CueRing(std::vector<float>& X, double Fs, double Start, double Hz, double Tau, double Amp, double Onset = 0.0015)
 		{
 			const size_t I0 = static_cast<size_t>(Start * Fs);
 			for (size_t I = I0; I < X.size(); ++I)
 			{
 				const double T = static_cast<double>(I - I0) / Fs;
-				const double E = std::exp(-T / Tau) * std::min(1.0, T / 0.0015);      // 1.5 ms onset: no step
+				const double E = std::exp(-T / Tau) * std::min(1.0, T / Onset);      // the onset (1.5 ms: a struck part, no step)
 				if (E < 1e-5 && T > 0.01) break;
 				X[I] += static_cast<float>(Amp * E * std::sin(2.0 * CuePi * Hz * T));
 			}
 		}
 
 		/** Adds a decaying noise burst through a band-pass (a click, a rattle) from Start seconds. */
-		void CueBurst(std::vector<float>& X, double Fs, double Start, double Hz, double Q, double Tau, double Amp, uint32_t Seed)
+		void CueBurst(std::vector<float>& X, double Fs, double Start, double Hz, double Q, double Tau, double Amp, uint32_t Seed, double Onset = 0.0005)
 		{
 			CueRng R(Seed);
 			CueBp F(Hz, Q, Fs);
@@ -59,22 +61,49 @@ namespace HtsAud
 			for (size_t I = I0; I < X.size(); ++I)
 			{
 				const double T = static_cast<double>(I - I0) / Fs;
-				const double E = std::exp(-T / Tau) * std::min(1.0, T / 0.0005);
+				const double E = std::exp(-T / Tau) * std::min(1.0, T / Onset);
 				if (E < 1e-5 && T > 0.01) break;
 				X[I] += static_cast<float>(Amp * F.Run(R.Next() * E));
 			}
 		}
 
-		/** The gear clunk: the lever's selector clack, then the dog clutch going in and the driveline taking the load (a struck heavy part, a short rattle). */
+		/** A driver's gear change (the producer: "not a loud single clunk"): the lever leaves the gear (a soft tock), the synchroniser's cone brings the speeds together (a whirr whose
+		 *  pitch falls as they meet, 0.03-0.2 s), then the dog clutch goes in with a soft clunk and the driveline's short rattle. */
 		std::vector<float> CueMakeShift(double Fs)
 		{
-			std::vector<float> X(static_cast<size_t>(0.42 * Fs));
-			CueBurst(X, Fs, 0.0, 2800.0, 2.0, 0.006, 0.9, 11u);
-			CueRing(X, Fs, 0.035, 95.0, 0.10, 1.0);
-			CueRing(X, Fs, 0.035, 190.0, 0.06, 0.5);
-			CueRing(X, Fs, 0.035, 610.0, 0.022, 0.3);
-			CueRing(X, Fs, 0.035, 1450.0, 0.010, 0.15);
-			CueBurst(X, Fs, 0.035, 700.0, 1.0, 0.07, 1.2, 12u);
+			std::vector<float> X(static_cast<size_t>(0.5 * Fs));
+			CueBurst(X, Fs, 0.0, 1800.0, 2.0, 0.004, 0.25, 11u);
+			{
+				CueRng R(13u);
+				CueBp Cone(1200.0, 3.0, Fs);
+				double Ph = 0.0;
+				const size_t I0 = static_cast<size_t>(0.03 * Fs), I1 = static_cast<size_t>(0.21 * Fs);
+				for (size_t I = I0; I < I1 && I < X.size(); ++I)
+				{
+					const double T = static_cast<double>(I - I0) / Fs, Len = static_cast<double>(I1 - I0) / Fs, U = T / Len;
+					const double Hz = 1300.0 - 600.0 * U;                                  // the speeds meet: the friction's pitch falls
+					Cone.Tune(Hz, 3.0, Fs);
+					Ph += Hz / Fs;
+					const double Env = std::min(1.0, T / 0.02) * std::min(1.0, (Len - T) / 0.02) * (0.7 + 0.3 * U);
+					X[I] += static_cast<float>(Env * (0.45 * Cone.Run(R.Next() * 3.0) + 0.15 * std::sin(2.0 * CuePi * Ph)));
+				}
+			}
+			CueRing(X, Fs, 0.21, 85.0, 0.09, 0.8);
+			CueRing(X, Fs, 0.21, 170.0, 0.05, 0.35);
+			CueRing(X, Fs, 0.21, 520.0, 0.02, 0.18);
+			CueBurst(X, Fs, 0.21, 650.0, 1.0, 0.09, 0.8, 12u);
+			CueBurst(X, Fs, 0.21, 2600.0, 2.0, 0.003, 0.2, 14u);
+			return X;
+		}
+
+		/** The automatic's gear change: its air actuator's short breath, then the next gear taken up smoothly (a slow-rising thunk, no ringing steel). */
+		std::vector<float> CueMakeShiftAuto(double Fs)
+		{
+			std::vector<float> X(static_cast<size_t>(0.45 * Fs));
+			CueBurst(X, Fs, 0.0, 3500.0, 0.8, 0.04, 0.12, 15u, 0.008);
+			CueRing(X, Fs, 0.06, 75.0, 0.2, 0.8, 0.015);
+			CueRing(X, Fs, 0.06, 150.0, 0.07, 0.3, 0.010);
+			CueBurst(X, Fs, 0.06, 300.0, 0.7, 0.2, 1.1, 16u, 0.010);
 			return X;
 		}
 
@@ -202,7 +231,8 @@ namespace HtsAud
 	{
 		switch (K)
 		{
-		case CueKind::Shift: return 8.f;
+		case CueKind::Shift: return 7.5f;
+		case CueKind::ShiftAuto: return 6.5f;      // the automatic's smooth change: just over the band's floor
 		case CueKind::ClutchDown: return 7.f;
 		case CueKind::ClutchUp: return 7.f;
 		case CueKind::Grind: return 8.5f;
@@ -216,7 +246,7 @@ namespace HtsAud
 
 	const char* CueName(CueKind K)
 	{
-		static const char* const Names[CueKinds] = { "shift", "clutch_down", "clutch_up", "grind", "stall", "brake_release", "horn", "air_puff" };
+		static const char* const Names[CueKinds] = { "shift", "clutch_down", "clutch_up", "grind", "stall", "brake_release", "horn", "air_puff", "shift_auto" };
 		const int I = static_cast<int>(K);
 		return I >= 0 && I < CueKinds ? Names[I] : "?";
 	}
@@ -282,14 +312,15 @@ namespace HtsAud
 			B->Cue[I][0] = CueSound(std::move(X), Fs);
 		};
 		Both(CueKind::Shift, CueDense(CueMakeShift(D), 3.f), false);
+		Both(CueKind::ShiftAuto, CueDense(CueMakeShiftAuto(D), 3.f), false);
 		Both(CueKind::ClutchDown, CueDense(CueMakeClutchDown(D), 3.f), false);
 		Both(CueKind::ClutchUp, CueDense(CueMakeClutchUp(D), 3.f), false);
 		Both(CueKind::Grind, CueDense(CueMakeGrind(D), 3.f), false);
 		Both(CueKind::Stall, CueDense(CueMakeStall(D), 2.f), false);
 		if (Unity)
 		{
-			Both(CueKind::Release, CueResample(Unity->Clip[static_cast<int>(UnityClip::Release)], D), true);
-			Both(CueKind::Horn, CueResample(Unity->Clip[static_cast<int>(UnityClip::Horn)], D), true);
+			Both(CueKind::Release, CueDense(CueResample(Unity->Clip[static_cast<int>(UnityClip::Release)], D), 2.f), true);      // a hiss saturated a little: no audible change, 2-3 dB less peak
+			Both(CueKind::Horn, CueDense(CueResample(Unity->Clip[static_cast<int>(UnityClip::Horn)], D), 1.2f), true);
 			Both(CueKind::Puff, CueResample(Unity->Clip[static_cast<int>(UnityClip::Puff)], D), true);
 			std::vector<float> St = CueResample(Unity->Clip[static_cast<int>(UnityClip::Starter)], D);
 			B->Starter[1] = CueSound(CueCab(St, D), Fs);
@@ -344,7 +375,7 @@ namespace HtsAud
 		const float Need = BedPeak > Free ? std::clamp(Free / std::max(BedPeak, 1e-6f), 0.5f, 1.f) : 1.f;
 		if (Need < 1.f) { RoomTarget = std::min(RoomLeft > 0.f ? RoomTarget : 1.f, Need); RoomLeft = std::max(RoomLeft, static_cast<float>(S.Mono.size()) / Fs); }
 		LastDb = Db;
-		if (K == CueKind::Shift) DuckLeft = DuckSeconds;
+		if (K == CueKind::Shift || K == CueKind::ShiftAuto) DuckLeft = DuckSeconds;
 	}
 
 	void CueBus::Begin(const CueParams& Q, int Frames, float InInterior, float InDistance)

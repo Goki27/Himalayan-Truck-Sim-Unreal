@@ -159,6 +159,7 @@ private:
 	float RetarderLevel = 0.f;
 	bool bLowRange = false;
 	TArray<float> GearRatios;             // the spec's: the transfer box turns at rpm / ratio
+	HtsAud::VehicleSpecNumbers SpecNumbers;   // the spec's gearing and torque: the engine's load from the drive force
 	FString ProfileName;                  // the engine_sounds.json profile in use (log, stats)
 	float LastUpdateMs = 0.f;
 	float StatsT = 0.f;

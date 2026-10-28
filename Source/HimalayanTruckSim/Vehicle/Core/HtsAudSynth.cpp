@@ -21,6 +21,9 @@ namespace HtsAud
 		constexpr float SynOutputGain = 2.0f;
 		/** The Unity mix at its own levels: its AudioSource volumes were the output (the make-up above would double them). */
 		constexpr float SynUnityLevel = 1.f / SynOutputGain;
+		/** The Unity bed 3 dB down (2026-10-28): with the load louder, the truck at idle about -26 LUFS and on a full-load climb about -14 (the main chat's targets), and the cues keep their 6-10 dB under the limiter. */
+		constexpr float SynUnityTrim = 0.708f;
+		constexpr float SynStrainKnock = 1.5f, SynStrainIntake = 2.0f, SynJakeBark = 2.5f, SynHarshCab = 1.5f;    // the strain layer over the Unity engine at full strain (Test_AudLoad: a loaded engine harsher)
 
 		/** Every number of a params block made safe: non-finite numbers fall back to silence, gains to 0..1.5, frequencies to the audible band. */
 		SynthParams SynClean(const SynthParams& R)
@@ -29,6 +32,7 @@ namespace HtsAud
 			T.Rpm = SynCf(R.Rpm, 0.f, 12000.f, 0.f);
 			T.Fire = SynCf(R.Fire, 0.f, 1.f, 0.f); T.Fuel = SynCf(R.Fuel, 0.f, 1.f, 0.f); T.Rough = SynCf(R.Rough, 0.f, 1.f, 0.f);
 			T.EngineGain = SynCf(R.EngineGain, 0.f, 1.5f, 0.f); T.EngineBrake = SynCf(R.EngineBrake, 0.f, 1.f, 0.f); T.Boost = SynCf(R.Boost, 0.f, 1.f, 0.f); T.TurboGain = SynCf(R.TurboGain, 0.f, 1.5f, 0.f);
+			T.Strain = SynCf(R.Strain, 0.f, 1.f, 0.f);
 			T.GearWhineHz = SynCf(R.GearWhineHz, 20.f, 8000.f, 500.f); T.GearWhineGain = SynCf(R.GearWhineGain, 0.f, 1.5f, 0.f);
 			T.TransferWhineHz = SynCf(R.TransferWhineHz, 20.f, 8000.f, 300.f); T.TransferWhineGain = SynCf(R.TransferWhineGain, 0.f, 1.5f, 0.f);
 			T.RetarderHz = SynCf(R.RetarderHz, 20.f, 8000.f, 400.f); T.RetarderGain = SynCf(R.RetarderGain, 0.f, 1.5f, 0.f);
@@ -131,7 +135,7 @@ namespace HtsAud
 		RWhineG.To(T.GearWhineGain, N); RTransG.To(T.TransferWhineGain, N); RRetG.To(T.RetarderGain, N); RStartG.To(T.StarterGain, N);
 		for (int I = 0; I < static_cast<int>(TyreSound::Count); ++I) RTyre[I].To(T.Tyre[I], N);
 		RSkid.To(T.Skid, N); RWind.To(T.Wind, N); RRain.To(T.Rain, N); RRattle.To(T.Rattle, N); RCreak.To(T.Creak, N); RSqueal.To(T.Squeal, N);
-		RInterior.To(T.Interior, N); RDist.To(T.DistanceGain, N); RMaster.To(T.Master, N); RJingle.To(T.JingleGain, N);
+		RInterior.To(T.Interior, N); RDist.To(T.DistanceGain, N); RMaster.To(T.Master, N); RJingle.To(T.JingleGain, N); RStrain.To(T.Strain, N);
 
 		// one-shots whose counters moved
 		if (T.AirHissCount != SeenHiss) { SeenHiss = T.AirHissCount; HissLevel = T.AirHissGain; HissAttack = 0.f; HissEnv = 1.f; HissDecay = std::exp(-1.f / (0.4f * T.AirHissSeconds * Fs)); }
@@ -203,7 +207,7 @@ namespace HtsAud
 			float Ty[static_cast<int>(TyreSound::Count)];
 			for (int K = 0; K < static_cast<int>(TyreSound::Count); ++K) Ty[K] = RTyre[K].Next();
 			const float Skid = RSkid.Next(), Wind = RWind.Next(), Rain = RRain.Next(), Rattle = RRattle.Next(), Creak = RCreak.Next(), Squeal = RSqueal.Next();
-			const float Interior = RInterior.Next(), Dist = RDist.Next(), Master = RMaster.Next(), Jingle = RJingle.Next();
+			const float Interior = RInterior.Next(), Dist = RDist.Next(), Master = RMaster.Next(), Jingle = RJingle.Next(), Strain = RStrain.Next();
 
 			// ---------------------------------------------------------------- the firing: one impulse per cylinder at its crank angle, at its exact sub-sample time
 			const double Cyl = static_cast<double>(P.Cylinders);
@@ -334,9 +338,18 @@ namespace HtsAud
 				Start = (std::sin(Ph) + 0.5f * std::sin(2.f * Ph) + 0.25f * std::sin(3.f * Ph)) * 0.05f * StartG;
 			}
 
-			Turbo *= Own; Whine *= Own; Ret *= Own; Start *= Own; Hiss *= Own;
-			float UEng = 0.f, UFx = 0.f, UNz = 0.f;
-			if (bUnity) { UVoice.Next(UEng, UFx); UNz = UNoise.Next(); UEng *= SynUnityLevel * Duck; UFx *= SynUnityLevel; UNz *= SynUnityLevel; }
+			Turbo *= Own; Start *= Own; Hiss *= Own;      // the gear whine and the retarder sound in the Unity mix too (it had none: a loaded gear pair sings)
+			float UEng = 0.f, UFx = 0.f, UNz = 0.f, UHarsh = 0.f, UBark = 0.f;
+			if (bUnity)
+			{
+				UVoice.Next(UEng, UFx); UNz = UNoise.Next();
+				// the load (the producer: "a car cruising" on a climb): a labouring engine is louder (up to +4.4 dB over the recordings' own layers) and harsh: the injection knock
+				// and the intake's roar of every firing (the synthesiser's own, otherwise silent in this mix) come in with the strain
+				UHarsh = (SynStrainKnock * Clat + SynStrainIntake * Intake) * Strain * Gain;
+				UBark = SynJakeBark * Bark * Gain;      // and the engine brake's bark per firing
+				UEng = (UEng * SynUnityLevel * Duck * (1.f + 0.65f * Strain) + UHarsh + UBark) * SynUnityTrim;
+				UFx *= SynUnityLevel; UNz *= SynUnityLevel * SynUnityTrim;
+			}
 			float L, R;
 			if (bLight)
 			{
@@ -377,7 +390,7 @@ namespace HtsAud
 					Mono += RainBp.K * RainBp.Bandpass(Drop) * 0.35f * Rain;
 					RainLowOut = RainLow.K * RainLow.Bandpass(Drop) * 0.6f * Rain;      // the cab roof drums
 				}
-				if (Rattle * Own > 1e-5f)
+				if (Rattle > 1e-5f)
 				{
 					if (Rand01() < RattleRate) RattleEnv = std::max(RattleEnv, 0.5f + 0.5f * Rand01());
 					RattleEnv *= ClickDecay;
@@ -424,7 +437,7 @@ namespace HtsAud
 				const float EngBody = (Pulse + Gs) * Gain * EngScale * Own + UEng;
 				const float EngInt = 0.9f * EngBody + 1.5f * CabRes * CabBoom.K * CabBoom.Bandpass(EngBody) + (0.12f * Clat + 0.3f * Bark + 0.5f * Intake) * Gain * EngScale * Own;
 				const float Cab = CabLp2.Lowpass(CabLp.Lowpass(EngInt + 0.25f * (BedL + BedR) + 0.5f * (Mono + UNz)));
-				const float In = 0.6f * Cab + 0.15f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut + 0.8f * UFx;      // the cab shuts most of the whistle out
+				const float In = 0.6f * Cab + 0.15f * Turbo + Whine + 0.8f * Start + 0.5f * Ret + RainLowOut + 0.8f * UFx + (SynHarshCab * UHarsh + 0.3f * UBark) * SynUnityTrim;      // the cab shuts most of the whistle out; the knock and the bark come through the firewall
 				L = ExtL + (In - ExtL) * Interior;
 				R = ExtR + (In - ExtR) * Interior;
 			}

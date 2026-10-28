@@ -77,6 +77,8 @@ namespace HtsAud
 	{
 		double Rpm = 0.0;
 		double Throttle = 0.0;            // pedal 0..1 after the traction control
+		double EngineLoad = -1.0;         // the engine's share of its full torque from the sim (TractiveLoad), 0..1; -1 unknown: the pedal stands in
+		double GradePct = 0.0;            // the road's grade, + uphill
 		double SpeedMs = 0.0;             // along the body, + forward
 		int32_t Gear = 0;                 // -1 R, 0 N, 1..
 		bool bShifting = false;           // the torque gap of a shift
@@ -146,7 +148,7 @@ namespace HtsAud
 	};
 
 	/** The event cues (HtsAudCue.h): the sounds that must read over the engine. */
-	enum class CueKind : int { Shift = 0, ClutchDown, ClutchUp, Grind, Stall, Release, Horn, Puff, Count };
+	enum class CueKind : int { Shift = 0, ClutchDown, ClutchUp, Grind, Stall, Release, Horn, Puff, ShiftAuto, Count };      // Shift: a manual gear change, ShiftAuto: the automatic's
 	constexpr int CueKinds = static_cast<int>(CueKind::Count);
 
 	/** The cues as the game thread sends them: a counter that moved starts its cue. */
@@ -167,6 +169,7 @@ namespace HtsAud
 		float Rough = 0.f;                // 0..1 cycle-to-cycle variation (cold start, catch, stall)
 		float EngineGain = 0.f;
 		float EngineBrake = 0.f;          // 0..1
+		float Strain = 0.f;               // 0..1 how hard the engine labours (load, lugging, the grade): its harshness, knock, rattle
 		float Boost = 0.f;                // 0..1 turbo
 		float TurboGain = 1.f;            // the player's turbo volume (players asked ETS2 for a slider: the whistle annoys some)
 		float GearWhineHz = 0.f, GearWhineGain = 0.f;

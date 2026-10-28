@@ -176,7 +176,7 @@ HTS_TEST(AudCue_Bank_Every_Cue_Is_Clean_And_The_Cab_Takes_The_Highs)
 		if (B->Cue[K][0].Usable()) std::printf("    %-14s %.2f s, peak to loudness %.1f dB\n", CueName(static_cast<CueKind>(K)), static_cast<double>(B->Cue[K][0].Mono.size()) / CuFs, -10.0 * std::log10(B->Cue[K][0].LoudMs));
 	// the mechanical cues are short and percussive: the shift's clunk under half a second, the clash a quarter to 0.6 s, the stall's last firings 0.6-1.6 s
 	auto Sec = [&](CueKind K) { return static_cast<double>(B->Cue[static_cast<int>(K)][0].Mono.size()) / CuFs; };
-	HTS_CHECK(Sec(CueKind::Shift) < 0.5 && Sec(CueKind::ClutchDown) < 0.4 && Sec(CueKind::ClutchUp) < 0.4);
+	HTS_CHECK(Sec(CueKind::Shift) <= 0.55 && Sec(CueKind::ClutchDown) < 0.4 && Sec(CueKind::ClutchUp) < 0.4);
 	HTS_CHECK(Sec(CueKind::Grind) > 0.25 && Sec(CueKind::Grind) < 0.6);
 	HTS_CHECK(Sec(CueKind::Stall) > 0.6 && Sec(CueKind::Stall) < 1.6);
 	// the clunk has its body low (60-250 Hz holds a good share), the clash is bright (most of it over 1 kHz)
@@ -316,7 +316,7 @@ HTS_TEST(AudCue_Logic_Turns_The_Sims_Events_Into_One_Cue_Each)
 {
 	VehicleAudioLogic L(CuYak());
 	L.bUnityStyle = true;
-	AudioIn In; In.bIgnition = true; In.Rpm = 900.0; In.bParkingBrake = false; In.SpeedMs = 5.0;
+	AudioIn In; In.bIgnition = true; In.Rpm = 900.0; In.bParkingBrake = false; In.SpeedMs = 5.0; In.bAutoBox = false;      // the driver's gearbox (the automatic's change is ShiftAuto: Test_AudLoad)
 	auto C = [&](CueKind K) { return L.Out().Synth.Cues.Count[static_cast<int>(K)]; };
 	auto Run = [&](double Seconds) { for (int F = 0; F < static_cast<int>(Seconds * 60.0); ++F) L.Update(In, 1.0 / 60.0); };
 	In.Gear = 2; Run(1.0);

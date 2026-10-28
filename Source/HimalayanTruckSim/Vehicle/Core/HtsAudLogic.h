@@ -59,7 +59,7 @@ namespace HtsAud
 		// smoothed numbers
 		double RpmS = 0.0, FuelS = 0.0, FireS = 0.0, RoughS = 0.0, BoostS = 0.0, EngBrakeS = 0.0, InteriorS = 0.0, DistS = 16.0;
 		double TyreS[static_cast<int>(TyreSound::Count)] = {}, SkidS = 0.0, WindS = 0.0, RattleS = 0.0, CreakS = 0.0, SquealS = 0.0, RainS = 0.0;
-		double AccelHp = 0.0, AccelPrev = 0.0, Rough2 = 0.0, RunFade = 0.0;
+		double AccelHp = 0.0, AccelPrev = 0.0, Rough2 = 0.0, RunFade = 0.0, StrainS = 0.0;
 		// state of the engine as the sound sees it
 		bool bRunning = false, bAirArmed = false, bCranking = false, bPrevStarter = false, bPrevIgnition = false, bPrevParking = true;
 		int PrevGear = 0;

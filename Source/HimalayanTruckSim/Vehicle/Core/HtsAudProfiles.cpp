@@ -294,12 +294,29 @@ namespace HtsAud
 			Out.FinalDrive = Spec->NumberOr("FinalDrive", 0.0);
 			Out.TransferHigh = Spec->NumberOr("TransferHigh", 0.0);
 			Out.TransferLow = Spec->NumberOr("TransferLow", 0.0);
+			Out.PeakTorqueNm = Spec->NumberOr("PeakTorqueNm", 0.0);
+			Out.PeakTorqueRpm = Spec->NumberOr("PeakTorqueRpm", 0.0);
+			Out.DrivetrainEfficiency = Spec->NumberOr("DrivetrainEfficiency", 0.0);
 			if (const HtsWorld::Json* Axles = Spec->Find("Axles"); Axles && Axles->IsArray())
 				for (const HtsWorld::Json& A : Axles->Items) if (A.IsObject() && A.BoolOr("bDriven", false)) Out.TyreRadiusM = std::max(Out.TyreRadiusM, A.NumberOr("TyreRadius", 0.0));
 			return true;
 		}
 		Error = std::string(VehicleId) + " is not in the catalogue";
 		return false;
+	}
+
+	double TractiveLoad(const VehicleSpecNumbers& S, double DriveN, int Gear, bool bLowRange, double Rpm)
+	{
+		if (!std::isfinite(DriveN) || !std::isfinite(Rpm) || Gear < 1 || Gear > static_cast<int>(S.GearRatios.size())) return -1.0;
+		const double Transfer = bLowRange ? S.TransferLow : (S.TransferHigh > 0.0 ? S.TransferHigh : 1.0);
+		const double Ratio = S.GearRatios[static_cast<size_t>(Gear - 1)] * S.FinalDrive * Transfer;
+		if (!(Ratio > 0.0) || !(S.TyreRadiusM > 0.0) || !(S.PeakTorqueNm > 0.0) || !(S.DrivetrainEfficiency > 0.0) || !(S.IdleRpm > 0.0) || !(S.RedlineRpm > S.IdleRpm)) return -1.0;
+		if (DriveN <= 0.0) return 0.0;
+		const double Torque = DriveN * S.TyreRadiusM / (Ratio * S.DrivetrainEfficiency);
+		const double PeakRpm = std::clamp(S.PeakTorqueRpm > 0.0 ? S.PeakTorqueRpm : 0.5 * (S.IdleRpm + S.RedlineRpm), S.IdleRpm + 1.0, S.RedlineRpm - 1.0);
+		const double Share = Rpm <= S.IdleRpm ? 0.75 : Rpm <= PeakRpm ? 0.75 + 0.25 * (Rpm - S.IdleRpm) / (PeakRpm - S.IdleRpm)
+			: 1.0 - 0.2 * std::min(1.0, (Rpm - PeakRpm) / (S.RedlineRpm - PeakRpm));
+		return std::clamp(Torque / (S.PeakTorqueNm * Share), 0.0, 1.0);
 	}
 
 	EngineProfile ApplySpec(const EngineProfile& In, const VehicleSpecNumbers& S)

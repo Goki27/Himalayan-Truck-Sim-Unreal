@@ -96,6 +96,22 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   - the chase camera sits 16 m back and 3 m up against Unity's 12.6 m and 4.6 m;
   - CreateVehicleAssets must run with Force true to make DA_/DS_heavy_tahr.
 
+**D-AUD7 The truck's sound follows the engine's real load (the sim's drive force through the spec's gearing); the Unity bed 3 dB down for headroom** (vehicle-audio session, 2026-10-28; `Research/VEHICLE_AUDIO_REFERENCE.md` section 16)
+- **Why:** the producer said that on a climb "it sounds like a car cruising", and he did not like the gear sound.
+- **Options:**
+  - (a) load from the pedal (as before): a climb at part pedal sounds light;
+  - (b) a new engine-torque output from the physics core: their files, rebuilt right now;
+  - (c) the engine's torque from the drive force the sim already outputs, through the spec's gearing (`HtsAud::TractiveLoad`).
+- **Chosen:** (c).
+  - Strain (load, lugging, grade) lifts the Unity engine up to +4.4 dB and brings in the knock, the intake, the rattle and the gear whine.
+  - The shift cuts the torque at once. The manual plays a soft synchro and clunk, the automatic its own smooth cue.
+  - The engine brake's bark is added.
+  - The Unity bed is 3 dB down, so that a full-load climb (about -14 LUFS) leaves the cues 6-10 dB of room under the limiter; idle about -26 LUFS. These are the main chat's first loudness targets.
+- **Risks:**
+  - The torque curve is a judgement shape.
+  - Physics may add an engine-torque output later: the glue would then read it.
+  - The player's truck is 3 dB quieter against the traffic and the world (the traffic's own voices are unchanged).
+
 **D-AUD6 Event cues are set against the engine bed they play over, not at fixed volumes** (vehicle-audio session, 2026-10-28; `Research/VEHICLE_AUDIO_REFERENCE.md` section 15)
 - **Why:** the producer said "the gear change sound was very minimal, not audible". The main chat set the bar: the shift, the clutch, the grind, the stall, the starter, the air-brake release and the horn read 6-10 dB over the engine bed at the moment they play, and a shift ducks the engine 3 dB for 0.3 s.
 - **Options:**

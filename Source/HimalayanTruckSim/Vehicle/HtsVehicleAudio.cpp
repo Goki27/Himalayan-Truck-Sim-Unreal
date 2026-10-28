@@ -236,6 +236,11 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 		Numbers.IdleRpm = Spec.IdleRpm; Numbers.RedlineRpm = Spec.RedlineRpm; Numbers.TurboLagS = Spec.TurboLag; Numbers.bTurbo = Spec.bTurbo;
 		for (float R : Spec.GearRatios) Numbers.GearRatios.push_back(R);
 		P = HtsAud::ApplySpec(P, Numbers);
+		// the gearing and the torque: the engine's load from the drive force (HtsAud::TractiveLoad)
+		Numbers.FinalDrive = Spec.FinalDrive; Numbers.TransferHigh = Spec.TransferHigh; Numbers.TransferLow = Spec.TransferLow;
+		Numbers.PeakTorqueNm = Spec.PeakTorqueNm; Numbers.PeakTorqueRpm = Spec.PeakTorqueRpm; Numbers.DrivetrainEfficiency = Spec.DrivetrainEfficiency;
+		for (const FHtsAxle& A : Spec.Axles) if (A.bDriven) { Numbers.TyreRadiusM = A.TyreRadius; break; }      // the sim's drive radius: the first driven axle's
+		SpecNumbers = Numbers;
 	}
 	GearRatios = Spec.GearRatios;
 	KerbTonnes = Spec.KerbTonnes; MaxCargoTonnes = FMath::Max(0.1f, Spec.MaxCargoTonnes); AirMaxBar = Spec.AirMaxBar;
@@ -454,6 +459,8 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	// ---------------------------------------------------------------- what the truck does, for the logic
 	In.Rpm = O.EngineRpm;
 	In.Throttle = Throttle * O.TractionControl;
+	In.EngineLoad = HtsAud::TractiveLoad(SpecNumbers, O.DriveN, O.Gear, O.bLowRange, O.EngineRpm);      // what the engine gives, not the pedal (a climb labours)
+	In.GradePct = O.GradePct;
 	In.SpeedMs = O.SpeedMs;
 	In.Gear = O.Gear;
 	In.GearRatio = O.Gear >= 1 && O.Gear <= GearRatios.Num() ? GearRatios[O.Gear - 1] : 0.f;

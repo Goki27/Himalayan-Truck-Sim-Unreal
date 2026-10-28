@@ -113,7 +113,7 @@ namespace HtsAud
 		float LimEnv = 0.f;
 
 		// ramped targets
-		Ramp RGain, RFuel, RFire, RRough, RBrake, RBoost, RWhineG, RTransG, RRetG, RStartG, RTyre[static_cast<int>(TyreSound::Count)], RSkid, RWind, RRain, RRattle, RCreak, RSqueal, RInterior, RDist, RMaster, RJingle;
+		Ramp RGain, RFuel, RFire, RRough, RBrake, RBoost, RWhineG, RTransG, RRetG, RStartG, RTyre[static_cast<int>(TyreSound::Count)], RSkid, RWind, RRain, RRattle, RCreak, RSqueal, RInterior, RDist, RMaster, RJingle, RStrain;
 		float RpmCur = 0.f;
 		bool bFirstBlock = true;
 	};

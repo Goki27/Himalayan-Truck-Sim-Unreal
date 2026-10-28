@@ -51,7 +51,13 @@ namespace HtsAud
 		bool bTurbo = true;
 		double FinalDrive = 0.0, TransferHigh = 0.0, TransferLow = 0.0;   // 0 = not in the spec (the offline drives then use their own)
 		double TyreRadiusM = 0.0;         // the driven axles' (the largest radius of the spec's axles)
+		double PeakTorqueNm = 0.0, PeakTorqueRpm = 0.0, DrivetrainEfficiency = 0.0;   // 0 = not in the spec (the engine's load is then the pedal's)
 	};
+
+	/** The engine's share of its full torque at Rpm from the drive force at the wheels: DriveN x tyre radius / (gear x final drive x transfer x efficiency) over a diesel's full-load
+	 *  torque (75 % of the peak at the idle, the peak from the peak-torque speed, 80 % at the redline: a judgement shape of the usual curve), 0..1. A negative force (the engine braking)
+	 *  is 0. -1 when it cannot be known: neutral, reverse (no ratio in the numbers), a gear past the box, a broken number or a spec without the numbers. */
+	double TractiveLoad(const VehicleSpecNumbers& S, double DriveN, int Gear, bool bLowRange, double Rpm);
 
 	/** The spec block of a catalogue entry (catalogue.json text). False with Error when the text is not JSON or the vehicle or its spec is missing. */
 	bool ReadCatalogueSpec(std::string_view CatalogueText, std::string_view VehicleId, VehicleSpecNumbers& Out, std::string& Error);

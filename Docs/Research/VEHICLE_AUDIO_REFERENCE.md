@@ -451,3 +451,56 @@ The producer, after Play: "the gear change sound was very minimal, not audible".
 - **What the bed covers:** only the synthesiser's own mix. The traffic, the menu, the world cues and the UE mixer are not in it.
 - **Gaps from 15.2 not built:** start_bad, the retarder in the Unity mix, the stalks and switches, the low-air buzzer, wipers, windows, lift axle, coupling.
 - **No over-rev or clutch-slip sound** beyond the engine following the rpm. A slipping truck clutch is nearly silent; the smell and the smoke are the smoke session's.
+
+## 16. The engine follows its load; the shift is a torque break; the engine brake barks (2026-10-28)
+
+The producer did not like the gear sound, and on a steep climb the engine "sounds like a car cruising in D6 at 23 km/h". The main chat's order:
+- engine noise follows LOAD (torque demand, the grade), not only rpm;
+- a real truck shift (torque break, rpm drop or rise, whine, a soft synchro and clunk), different for the automatic and the manual, with a lower peak;
+- the exhaust / engine brake on descents.
+
+### 16.1 What changed
+
+- **Load:**
+  - `HtsAud::TractiveLoad` (HtsAudProfiles): the engine's torque share from the sim's drive force, DriveN x drive radius / (gear x final drive x transfer x efficiency), over a diesel full-load curve (judgement shape: 75 % of peak at the idle, the peak from the peak-torque speed, 80 % at the redline).
+  - The glue sends it as `AudioIn::EngineLoad`, with the grade.
+  - The logic's load is the engine's, not the pedal's. A climb at part pedal labours; without the numbers it falls back to the pedal.
+- **Strain** (`SynthParams::Strain`): load^1.5, more when lugging under the torque band, more on a grade over 2-12 %. In the Unity mix (the default):
+  - the engine is up to +4.4 dB louder at full strain;
+  - the synthesiser's injection knock and intake roar come in (also through the cab's firewall: the cab's 2-6 kHz share goes from 0.005 to 0.11 at full load);
+  - the cab rattles.
+  - The gear whine and the retarder now sound in the Unity mix too (they were muted).
+- **Level:** the whole Unity bed is 3 dB down, so the main chat's targets hold. Outside: idle -26.2 LUFS, a 2nd-gear climb at 12 km/h laden -14.4, a 50 km/h cruise -21.1.
+- **The shift:**
+  - The gap cuts the fuel at once (0.04 s; the Unity mix gets no throttle in the gap). The engine drops 6.6 dB in the gap of an upshift, then comes back at the new rpm.
+  - The manual's cue: a soft lever tock, the synchroniser's whirr falling in pitch for 0.2 s, then a softer clunk and rattle (peak to loudness 8.5 dB, was 10.0; 7.5 dB over the bed).
+  - The automatic's own cue (`CueKind::ShiftAuto`): the actuator's short air breath and a slow-rising thunk (10-90 % rise 60+ ms, peak to loudness 7.2 dB, 6.5 dB over the bed).
+  - Both duck the engine 3 dB for 0.3 s.
+- **The engine brake:** the synthesiser's bark per firing (compression pulses against the closed flap) joins Unity's. On a descent at 1800 rpm: +6.5 dB over the coast outside, +6.0 in the cab, the envelope peaking at the firing rate. It plays whenever the sim says `bEngineBrake`.
+- **Cue headroom:**
+  - The horn and the release recordings are lightly saturated (peak to loudness 7.4 and 8.1 dB), so they keep 6-10 dB over a full-load bed under the limiter.
+  - The idle floors were re-measured after the trim: outside 3.4e-3 at distance gain 1, cab 1.0e-3.
+
+### 16.2 Tests (Tests/VehicleCore/Test_AudLoad.cpp, 7)
+
+- **TractiveLoad:** full and half torque, the idle curve, low range, engine braking, and unknown cases (neutral, past the box, NaN, an empty spec).
+- **Load:** the logic's load follows the engine, not the pedal; the gap is zero; strain grows with load and grade.
+- **Same rpm:** 1400 rpm light vs full is +7.2 dB outside and +8.2 dB in the cab, and harsher.
+- **Climb vs cruise:**
+  - the climb is +6.7 dB over the cruise outside and +7.9 in the cab;
+  - the 2-5 kHz turbo / knock share is 3x the cruise's.
+- **Shift cues:** the peak and shape of both shift cues; the automatic's gear change picks ShiftAuto, the manual's Shift.
+- **The torque break:** heard, with no click and no clip.
+- **The engine brake:** level and firing-rate bark.
+- **Listening files (`claude_temp/out/aud/`):**
+  - load_idle.wav;
+  - load_climb_2nd_12kmh_laden.wav (and _cab);
+  - load_cruise_50kmh.wav;
+  - shift_up_auto.wav, shift_down_auto.wav, shift_up_manual.wav;
+  - engine_brake_descent.wav.
+
+### 16.3 Honest
+
+- **Not tuned against the sim:** the torque curve is a judgement shape (the physics session's own curve is not exposed). If the automatic still picks a high gear on a climb, the engine sits at low rpm: the strain now makes that sound laboured, but the gear choice is the physics session's.
+- **Strain rattle:** only in the Unity mix. The grain and synth styles keep their own tests.
+- **Not heard by anyone yet.**

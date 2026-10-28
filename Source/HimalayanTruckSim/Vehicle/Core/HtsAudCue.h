@@ -47,7 +47,7 @@ namespace HtsAud
 
 	/** The mean square of the engine bed (K-weighted, before the synthesiser's output gain) at the idle, outside at distance gain 1 (it falls with the distance gain squared) and in the
 	 *  cab: the floor the cues are set against when the engine is off or quieter (the starter, a horn at a dead truck). Measured from the Unity idle by Test_AudCue. */
-	constexpr double CueIdleBedMsOutside = 6.1e-3, CueIdleBedMsCab = 1.8e-3;
+	constexpr double CueIdleBedMsOutside = 3.4e-3, CueIdleBedMsCab = 1.0e-3;
 
 	/** The cue mixer on the audio thread: measures the bed, starts the cues whose counters moved at their level over it, ducks the engine at a shift. */
 	class CueBus
