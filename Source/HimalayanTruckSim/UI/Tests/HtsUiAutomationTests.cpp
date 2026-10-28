@@ -139,6 +139,7 @@ bool FHtsUiScreensTest::RunTest(const FString& Parameters)
 		{ TEXT("settings_gameplay"), [&]() -> TSharedRef<SWidget> { return SNew(SHtsSettings).Host(Weak).Tab(3); } },
 		{ TEXT("settings_access"), [&]() -> TSharedRef<SWidget> { return SNew(SHtsSettings).Host(Weak).Tab(4); } },
 		{ TEXT("settings_language"), [&]() -> TSharedRef<SWidget> { return SNew(SHtsSettings).Host(Weak).Tab(5); } },
+		{ TEXT("settings_devices"), [&]() -> TSharedRef<SWidget> { return SNew(SHtsSettings).Host(Weak).Tab(6); } },
 		{ TEXT("credits"), [&]() -> TSharedRef<SWidget> { return SNew(SHtsCredits).Host(Weak); } },
 		{ TEXT("new_driver"), [&]() -> TSharedRef<SWidget> { return SNew(SHtsProfileCreate).Host(Weak); } },
 		{ TEXT("depot"), [&]() -> TSharedRef<SWidget> { return SNew(SHtsHub).Host(Weak); } },
