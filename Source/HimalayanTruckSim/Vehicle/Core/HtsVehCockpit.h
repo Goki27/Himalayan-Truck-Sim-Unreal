@@ -182,26 +182,35 @@ namespace HtsVeh
 		return AngleRad < 0.0 ? WheelTurn::Clockwise : WheelTurn::CounterClockwise;
 	}
 
-	/** The steering wheel as the driver sees it: the sim's wheel angle (radians, unwrapped, 450 degrees at full lock) followed smoothly and at most 300 deg/s (a real wheel moved by hand does not turn faster; the
-	 *  sim's wheel reached 450 degrees in 0.6 s = 700 deg/s and the picture spun). The angle stays unwrapped (turn the mesh by FQuat(axis, angle), never slerp between wrapped values); exact for any frame time. */
+	/** The steering wheel as the driver sees it: the sim's road wheel angle (radians, unwrapped, 450 degrees at full lock) followed the way a hand turns a wheel: at most 160 degrees a second, speeding up and slowing
+	 *  down at 600 degrees a second squared (an ease in and out; producer 2026-10-28 in the cab view: "the steering is still moving very fast"; 300 degrees a second was the first limit, the sim's own wheel
+	 *  goes to 450 degrees in 0.6 s). The wanted speed is 6 per second of the angle still to go, so it brakes in time (it needs 21 degrees to stop from the top speed, the gain starts braking at 27) and settles
+	 *  without swinging past. The angle stays unwrapped (turn the mesh by FQuat(axis, angle), never slerp between wrapped values); exact for any frame time (sub-steps of 1 / 240 s). */
 	class WheelFollower
 	{
 	public:
-		static constexpr double MaxRateRadS = 5.235987755982989;      // 300 degrees a second
-		static constexpr double TauS = 0.06;
+		static constexpr double MaxRateRadS = 160.0 * 3.14159265358979323846 / 180.0;
+		static constexpr double AccelRadS2 = 600.0 * 3.14159265358979323846 / 180.0;
+		static constexpr double GainPerS = 6.0;
 		double Update(double TargetRad, double Dt)
 		{
 			if (!std::isfinite(TargetRad) || !std::isfinite(Dt) || !(Dt > 0.0)) return A;
 			if (Dt > 0.25) Dt = 0.25;
 			const double Cap = 20.0 * 3.14159265358979323846;         // ten turns each way: a runaway target is no reason to spin for ever
 			TargetRad = std::clamp(TargetRad, -Cap, Cap);
-			S += (TargetRad - S) * (1.0 - std::exp(-Dt / TauS));
-			A += std::clamp(S - A, -MaxRateRadS * Dt, MaxRateRadS * Dt);
+			const int N = std::max(1, static_cast<int>(std::ceil(Dt * 240.0)));
+			const double H = Dt / N;
+			for (int I = 0; I < N; ++I)
+			{
+				const double Wanted = std::clamp(GainPerS * (TargetRad - A), -MaxRateRadS, MaxRateRadS);
+				V += std::clamp(Wanted - V, -AccelRadS2 * H, AccelRadS2 * H);
+				A += V * H;
+			}
 			return A;
 		}
 		double Value() const { return A; }
 	private:
-		double A = 0.0, S = 0.0;
+		double A = 0.0, V = 0.0;
 	};
 
 	/** What the head turns toward ahead of the truck (ETS-style): the yaw offset and the pitch offset in degrees. */

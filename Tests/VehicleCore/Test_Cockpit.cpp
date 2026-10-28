@@ -5,7 +5,9 @@
 #include "Vehicle/Core/HtsVehCockpit.h"
 #include "Vehicle/Core/HtsVehFeel.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 using namespace HtsVeh;
 using namespace HtsVeh::Cockpit;
@@ -356,47 +358,124 @@ HTS_TEST(Cockpit_Cab_Light_Fades_Out_At_Dusk_Because_The_Night_Exposure_Would_Bl
 
 // ---- the producer's hand test, night of 2026-10-27 (steer film): "I cannot see the road in a turn", "the wheel rolling is very bad", "so zoomed" ----
 
-HTS_TEST(Cockpit_Wheel_Visual_Angle_Is_Continuous_Rate_Limited_And_Never_Wrapped)
+namespace
+{
+	/** The follower as it was until 2026-10-28 (exponential of 0.06 s, 300 degrees a second at most): only for the before / after table of the steer film. */
+	class LegacyFollower
+	{
+	public:
+		double Update(double TargetRad, double Dt)
+		{
+			S += (TargetRad - S) * (1.0 - std::exp(-Dt / 0.06));
+			A += std::clamp(S - A, -5.235987755982989 * Dt, 5.235987755982989 * Dt);
+			return A;
+		}
+	private:
+		double A = 0.0, S = 0.0;
+	};
+}
+
+HTS_TEST(Cockpit_Wheel_Visual_Angle_Is_Continuous_Rate_Limited_Eased_And_Never_Wrapped)
 {
 	const double Deg = 3.14159265358979323846 / 180.0;
-	// the sim's wheel goes 0 -> 450 degrees in about 0.6 s (700 deg/s); the picture must not follow that fast
+	// producer 2026-10-28 (cab view): "the steering is still moving very fast". The picture follows the road wheel angle at 160 degrees a second at most, accelerating and braking at 600 degrees a second squared
+	HTS_CHECK_NEAR(WheelFollower::MaxRateRadS / Deg, 160.0, 1e-9);
+	HTS_CHECK_NEAR(WheelFollower::AccelRadS2 / Deg, 600.0, 1e-9);
+	// a step to the full 450 degrees (the sim's wheel goes there in 0.6 s = 700 deg/s)
 	WheelFollower F;
-	double Prev = 0.0, MaxStep = 0.0, T = 0.0, Final = 0.0;
+	double Prev = 0.0, PrevRate = 0.0, MaxRate = 0.0, MaxAcc = 0.0, MaxA = 0.0, T = 0.0, TFull = -1.0, A01 = 0.0, V01 = 0.0;
 	bool bMono = true;
-	for (int I = 0; I < 240; ++I)                                                       // 4 s at 60 Hz
+	for (int I = 0; I < 720; ++I)                                                       // 6 s at 120 Hz
 	{
-		const double Target = std::min(450.0 * Deg, 450.0 * Deg * (I / 36.0));           // the ramp of the sim: full lock after 0.6 s
-		const double A = F.Update(Target, 1.0 / 60.0);
-		MaxStep = std::max(MaxStep, std::fabs(A - Prev));
+		const double A = F.Update(450.0 * Deg, 1.0 / 120.0);
+		T += 1.0 / 120.0;
+		const double Rate = (A - Prev) * 120.0;
+		MaxRate = std::max(MaxRate, std::fabs(Rate));
+		if (I > 0) MaxAcc = std::max(MaxAcc, std::fabs(Rate - PrevRate) * 120.0);
 		if (A < Prev - 1e-12) bMono = false;
-		Prev = A; Final = A; T += 1.0 / 60.0;
+		MaxA = std::max(MaxA, A);
+		if (TFull < 0.0 && A >= 449.0 * Deg) TFull = T;
+		if (I == 11) { A01 = A; V01 = Rate; }                                           // after 0.1 s
+		Prev = A; PrevRate = Rate;
 	}
-	HTS_CHECK(bMono);                                                                   // it only ever goes the one way: no wrap, no snap back
-	HTS_CHECK_MSG(MaxStep / Deg * 3.0 <= 20.0, "the biggest step in a frame: " + HtsTest::Show(MaxStep / Deg) + " deg");      // under 20 deg per 0.05 s (3 frames at 60 Hz)
-	HTS_CHECK(MaxStep <= WheelFollower::MaxRateRadS / 60.0 + 1e-9);                      // 300 deg/s
-	HTS_CHECK_NEAR(Final, 450.0 * Deg, 1e-6);                                           // and it gets there, to the unwrapped 450 degrees (not 90)
-	// the time to full lock is at least 1.4 s (450 / 300)
-	WheelFollower G;
+	HTS_CHECK(bMono);                                                                   // one way only: no wrap, no snap back
+	HTS_CHECK_MSG(MaxRate <= 160.0 * Deg * 1.001, "the fastest the wheel turned: " + HtsTest::Show(MaxRate / Deg) + " deg/s");
+	HTS_CHECK_MSG(MaxAcc <= 600.0 * Deg * 1.02, "the hardest it speeded up or slowed: " + HtsTest::Show(MaxAcc / Deg) + " deg/s2");        // the ease-in and the ease-out
+	HTS_CHECK_MSG(MaxA <= 450.5 * Deg, "overshoot: " + HtsTest::Show(MaxA / Deg - 450.0) + " deg");                                          // it settles without swinging past
+	HTS_CHECK_NEAR(F.Value(), 450.0 * Deg, 1e-4);                                       // and gets there, unwrapped (450, not 90)
+	HTS_CHECK_MSG(TFull >= 2.8 && TFull <= 3.6, "time to 449 degrees: " + HtsTest::Show(TFull) + " s");
+	HTS_CHECK_MSG(A01 <= 4.0 * Deg && V01 <= 65.0 * Deg, "ease-in: after 0.1 s " + HtsTest::Show(A01 / Deg) + " deg at " + HtsTest::Show(V01 / Deg) + " deg/s");
+	// the ease-out: 5 degrees from the target it is slow
+	WheelFollower E;
 	double Tt = 0.0;
-	while (G.Update(450.0 * Deg, 1.0 / 120.0) < 449.0 * Deg && Tt < 5.0) Tt += 1.0 / 120.0;
-	HTS_CHECK(Tt >= 1.4 && Tt <= 2.0);
-	// back through zero to the other lock: continuous, the same limit, signed
+	while (E.Update(450.0 * Deg, 1.0 / 240.0) < 445.0 * Deg && Tt < 10.0) Tt += 1.0 / 240.0;
+	const double Before = E.Value();
+	E.Update(450.0 * Deg, 1.0 / 240.0);
+	HTS_CHECK_MSG((E.Value() - Before) * 240.0 <= 40.0 * Deg, "rate 5 degrees before the end: " + HtsTest::Show((E.Value() - Before) * 240.0 / Deg) + " deg/s");
+	// back through zero to the other lock: continuous, the same limits, signed
+	WheelFollower G;
+	for (int I = 0; I < 720; ++I) G.Update(450.0 * Deg, 1.0 / 120.0);
 	double Last = G.Value(), Worst = 0.0;
-	for (int I = 0; I < 600; ++I) { const double A = G.Update(-450.0 * Deg, 1.0 / 120.0); Worst = std::max(Worst, std::fabs(A - Last)); Last = A; }
-	HTS_CHECK(Worst <= WheelFollower::MaxRateRadS / 120.0 + 1e-9);
-	HTS_CHECK_NEAR(Last, -450.0 * Deg, 1e-6);
-	// the frame rate does not matter
-	WheelFollower A60, A144;
-	for (int I = 0; I < 30; ++I) A60.Update(300.0 * Deg, 1.0 / 60.0);
-	for (int I = 0; I < 72; ++I) A144.Update(300.0 * Deg, 1.0 / 144.0);
-	HTS_CHECK_NEAR(A60.Value(), A144.Value(), 3.0 * Deg);
+	for (int I = 0; I < 1200; ++I) { const double A = G.Update(-450.0 * Deg, 1.0 / 120.0); Worst = std::max(Worst, std::fabs(A - Last)); Last = A; }
+	HTS_CHECK(Worst <= 160.0 * Deg / 120.0 * 1.001);
+	HTS_CHECK_NEAR(Last, -450.0 * Deg, 1e-4);
+	// the frame rate does not matter (30, 60, 144 Hz, a hitch of 0.2 s inside)
+	WheelFollower A30, A60, A144, Hitch;
+	for (int I = 0; I < 30; ++I) A30.Update(300.0 * Deg, 1.0 / 30.0);
+	for (int I = 0; I < 60; ++I) A60.Update(300.0 * Deg, 1.0 / 60.0);
+	for (int I = 0; I < 144; ++I) A144.Update(300.0 * Deg, 1.0 / 144.0);
+	for (int I = 0; I < 200; ++I) Hitch.Update(300.0 * Deg, 1.0 / 60.0);
+	Hitch.Update(300.0 * Deg, 0.2);
+	for (int I = 0; I < 7; ++I) Hitch.Update(300.0 * Deg, 1.0 / 60.0);
+	HTS_CHECK_NEAR(A30.Value(), A144.Value(), 1.0 * Deg);
+	HTS_CHECK_NEAR(A60.Value(), A144.Value(), 1.0 * Deg);
+	HTS_CHECK(std::fabs(Hitch.Value() - 300.0 * Deg) < 1.0 * Deg);                      // a hitch moves it on, never past
+	// a small move is followed closely (no dead zone, no stuck wheel): 3 degrees in half a second
+	WheelFollower Small;
+	for (int I = 0; I < 60; ++I) Small.Update(3.0 * Deg, 1.0 / 120.0);
+	HTS_CHECK(std::fabs(Small.Value() - 3.0 * Deg) < 0.2 * Deg);
 	// bad numbers change nothing
 	WheelFollower B;
 	B.Update(100.0 * Deg, 0.1);
 	const double V = B.Value();
-	B.Update(Nan, 0.1); B.Update(1.0, Nan); B.Update(1.0, -1.0);
+	B.Update(Nan, 0.1); B.Update(1.0, Nan); B.Update(1.0, -1.0); B.Update(1.0, 0.0);
 	HTS_CHECK_NEAR(B.Value(), V, 1e-12);
 	HTS_CHECK(std::isfinite(B.Update(1e9, 0.016)) && std::fabs(B.Value()) <= 20.0 * 3.14159265358979323846);       // a runaway target is clamped to a sane number of turns
+	HTS_CHECK(std::isfinite(B.Update(INFINITY, 0.016)));
+}
+
+HTS_TEST(Cockpit_Steer_Film_Table_A_1_5_s_A_Press_At_5_And_40_kmh)
+{
+	// the cab view's steering wheel as filmed: A held for 1.5 s, then let go; the road wheels from the keys' SteeringFeel, the picture from the follower, before (300 deg/s) and after (160 deg/s, eased)
+	const double Deg = 3.14159265358979323846 / 180.0;
+	const double Speeds[2] = { 5.0 / 3.6, 40.0 / 3.6 };
+	double MaxOldRate[2] = {}, MaxNewRate[2] = {}, Peak[2] = {};
+	for (int S = 0; S < 2; ++S)
+	{
+		SteeringFeel Feel;
+		WheelFollower New;
+		LegacyFollower Old;
+		const double MaxSteer = 36.0 * Deg;
+		std::printf("    1.5 s A press at %.0f km/h: t [s]   road wheel [deg]   wheel asked [deg]   old visual (300 deg/s)   new visual (160 deg/s, eased)\n", Speeds[S] * 3.6);
+		double PrevOld = 0.0, PrevNew = 0.0;
+		for (int I = 1; I <= 240; ++I)                                                   // 4 s at 60 Hz
+		{
+			const double T = I / 60.0;
+			const double Road = Feel.Update(1.0 / 60.0, T <= 1.5 ? -1.0 : 0.0, false, Speeds[S], 0.0, 4.5, MaxSteer) * MaxSteer;       // A = left = a negative axis
+			const double Asked = SteeringWheelAngle(Road);
+			const double O = Old.Update(Asked, 1.0 / 60.0), N = New.Update(Asked, 1.0 / 60.0);
+			MaxOldRate[S] = std::max(MaxOldRate[S], std::fabs(O - PrevOld) * 60.0);
+			MaxNewRate[S] = std::max(MaxNewRate[S], std::fabs(N - PrevNew) * 60.0);
+			Peak[S] = std::max(Peak[S], std::fabs(N));
+			PrevOld = O; PrevNew = N;
+			if (I % 15 == 0) std::printf("    %27.2f   %16.1f   %17.1f   %22.1f   %29.1f\n", T, Road / Deg, Asked / Deg, O / Deg, N / Deg);
+		}
+		HTS_CHECK_MSG(MaxNewRate[S] <= 160.0 * Deg * 1.001, "new visual rate at " + HtsTest::Show(Speeds[S] * 3.6) + " km/h: " + HtsTest::Show(MaxNewRate[S] / Deg) + " deg/s");
+		HTS_CHECK(MaxNewRate[S] <= MaxOldRate[S] + 1e-9);
+	}
+	HTS_CHECK_MSG(MaxOldRate[0] > 200.0 * Deg, "the old picture turned " + HtsTest::Show(MaxOldRate[0] / Deg) + " deg/s at 5 km/h: that is what the producer saw");
+	HTS_CHECK_MSG(Peak[0] > 150.0 * Deg, "at 5 km/h the wheel does turn visibly: " + HtsTest::Show(Peak[0] / Deg) + " deg");
+	HTS_CHECK(Peak[1] < Peak[0]);                                                        // the speed limits the lock: at 40 km/h the wheel turns less
 }
 
 HTS_TEST(Cockpit_Look_Ahead_Into_Turns_Yaws_Toward_The_Curve_Smoothly_And_Looks_Down_Descents)

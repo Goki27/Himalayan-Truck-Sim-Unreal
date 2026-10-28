@@ -30,7 +30,7 @@ Written 2026-10-27 night by the HUD / camera session. Every line says where it c
 ## 4. Steering wheel
 | ETS2 | Source | Ours |
 |---|---|---|
-| The wheel animation maps full left to full right; the modding wiki recommends keyframes under 45 degrees; a Steering Animation slider in the controller options reaches 2500+ degrees; Logitech recommends 2520 for the RS50, a forum claims 1400-1500 for real trucks (unsourced) | [S] SCS modding wiki, Steam forum, Logitech guide | done: +-450 degrees at the lock of the sim (900 lock to lock), the picture follows at 300 degrees a second at most, unwrapped, about the fitted column axis; a slider is open |
+| The wheel animation maps full left to full right; the modding wiki recommends keyframes under 45 degrees; a Steering Animation slider in the controller options reaches 2500+ degrees; Logitech recommends 2520 for the RS50, a forum claims 1400-1500 for real trucks (unsourced) | [S] SCS modding wiki, Steam forum, Logitech guide | done: +-450 degrees at the lock of the sim (900 lock to lock), the picture follows at 160 degrees a second at most with an ease in and out, unwrapped, about the fitted column axis; a slider is open |
 
 ## 5. HUD overlay
 | ETS2 | Source | Ours |
