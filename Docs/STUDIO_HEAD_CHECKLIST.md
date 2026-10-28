@@ -27,3 +27,10 @@ The producer's standing expectation: "you are the head, like Rockstar: you know 
 
 ## Standing rules the head enforces on every session
 Shared tree always compiles AND links (add Build.cs modules, test the link in a private copy); one editor, one lock; local commits only as Goki27, explicit paths, no AI wording; no Python except Blender; C++ with tests first; temp files in claude_temp; keep the log current; report numbers and what is still below the bar.
+
+## The first-minute player test (added 2026-10-27 after the producer's hand tests; mandatory before the head says "ready")
+Why: the producer found in a minute what the head's scripted QA missed (cockpit height, steering wheel on A/D, audio, mirrors). The head tested what was easy to script (HUD, camera, smoke) and not what a player does first.
+Run `claude_temp/scripts/player_journey.sh <tag>` on every build handed over (editor lock, 15 pictures + log) and LOOK at every frame: start the engine (E), release the brake (Space), cockpit view (1), drive (W), steer left and right in the cockpit and in the chase view, horn (H), views 3-6, brake (S), back to the cockpit. Check: eye height and what the driver sees, steering wheel direction/axis/angle, mirrors visible, no overlay duplicates, camera not in ground/body, HUD readable, truck starts moving, sounds: audio cannot be heard by the head: state it and check the log (engine sound started at the key, levels, cue lines) and say "needs the producer's ears"; never report audio as good. Anything wrong goes back to the owner BEFORE the producer is told "ready".
+
+## The handover gate (added 2026-10-27, the producer's order: "build, analyse against other games, fix, test, THEN give me for testing")
+No "ready to test" message until: (1) the build is rebuilt from the newest commits and the journey test ran; (2) every row of `Docs/REFERENCE_BENCHMARK.md` that the head can measure was measured and the failing ones were sent back, fixed and re-measured (loop, no limit of rounds); (3) the message to the producer lists passed rows with numbers, rows only his ears/eyes can judge, and known gaps. The producer may play meanwhile only when he asks.
