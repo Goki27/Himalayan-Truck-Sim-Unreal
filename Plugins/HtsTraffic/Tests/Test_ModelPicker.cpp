@@ -22,7 +22,7 @@ namespace
 			M("traffic_autorickshaw_a", "ThreeWheeler", "auto_rickshaw", 3.5), M("traffic_bike_sport_a", "TwoWheeler", "two_wheeler", 0.0),
 			M("traffic_bus_city_a", "TrafficBus", "bus", 2.5), M("traffic_bus_hill_a", "TrafficBus", "bus", 3.0),
 			M("traffic_car_hatch_a", "TrafficCar", "car", 3.0), M("traffic_car_hatch_b", "TrafficCar", "car", 3.0), M("traffic_car_hatch_c", "TrafficCar", "car", 3.0),
-			M("traffic_car_mpv_a", "TrafficCar", "car", 1.5), M("traffic_car_mpv_b", "TrafficCar", "car", 0.7),
+			M("traffic_car_mpv_a", "TrafficCar", "mpv", 1.5), M("traffic_car_mpv_b", "TrafficCar", "mpv", 0.7),
 			M("traffic_car_suv_a", "TrafficCar", "suv", 1.5), M("traffic_car_suv_b", "TrafficCar", "suv", 2.0), M("traffic_car_suv_c", "TrafficCar", "suv", 2.5),
 			M("traffic_roller_road_a", "TrafficTruck", "roller", 0.1), M("traffic_truck_army_a", "TrafficTruck", "truck", 0.8),
 			M("traffic_truck_goods_a", "TrafficTruck", "truck", 2.0), M("traffic_truck_goods_b", "TrafficTruck", "truck", 1.5),
@@ -96,10 +96,22 @@ HTS_TEST(Models_TheMixFollowsTheWeightsAndIsStablePerVehicle)
 	HTS_CHECK(Changes > 80);
 }
 
+HTS_TEST(Models_AHatchbackNeverShowsAPeopleCarrierBodyAndTheOtherWayRound)
+{
+	ModelPicker P;
+	P.Build({ M("hatch_a", "TrafficCar", "car", 3.0), M("hatch_b", "TrafficCar", "car", 3.0), M("mpv_a", "TrafficCar", "mpv", 1.5), M("mpv_b", "TrafficCar", "mpv", 0.7) });
+	for (int Id = 0; Id < 500; ++Id)
+	{
+		HTS_CHECK(std::string(P.Pick(VehicleCategory::Hatchback, Id)->Id).rfind("hatch", 0) == 0);
+		HTS_CHECK(std::string(P.Pick(VehicleCategory::Mpv, Id)->Id).rfind("mpv", 0) == 0);
+	}
+}
+
 HTS_TEST(Models_RolesMapToTheCoresCategories)
 {
 	std::vector<VehicleCategory> C;
-	HTS_CHECK(CategoriesOf(M("x", "TrafficCar", "car", 1.0), C) && C == std::vector<VehicleCategory>({ VehicleCategory::Hatchback, VehicleCategory::Mpv }));
+	HTS_CHECK(CategoriesOf(M("x", "TrafficCar", "car", 1.0), C) && C == std::vector<VehicleCategory>({ VehicleCategory::Hatchback }));          // a 3.5 m hatchback is never drawn as a 5 m people carrier
+	HTS_CHECK(CategoriesOf(M("x", "TrafficCar", "mpv", 1.0), C) && C == std::vector<VehicleCategory>({ VehicleCategory::Mpv }));
 	HTS_CHECK(CategoriesOf(M("x", "TrafficCar", "suv", 1.0), C) && C == std::vector<VehicleCategory>({ VehicleCategory::Suv, VehicleCategory::Pickup }));
 	HTS_CHECK(CategoriesOf(M("x", "TrafficTruck", "truck", 1.0), C) && C == std::vector<VehicleCategory>({ VehicleCategory::Truck, VehicleCategory::Tanker }));
 	HTS_CHECK(CategoriesOf(M("x", "TrafficTruck", "tempo", 1.0), C) && C == std::vector<VehicleCategory>({ VehicleCategory::MiniTruck, VehicleCategory::Pickup }));

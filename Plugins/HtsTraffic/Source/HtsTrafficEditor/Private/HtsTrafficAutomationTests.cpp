@@ -1634,7 +1634,7 @@ bool FHtsTrafficRigAuditTest::RunTest(const FString& Parameters)
 			if (LampSlots.IsEmpty()) Gaps.Add(TEXT("no lamp material slot to light by day"));
 		}
 		const Hts::VehicleCategory Cat = Part.TrafficRole == TEXT("bus") ? Hts::VehicleCategory::Bus : Part.TrafficRole == TEXT("truck") ? Hts::VehicleCategory::Truck :
-			Part.TrafficRole == TEXT("suv") ? Hts::VehicleCategory::Suv : (Part.TrafficRole == TEXT("van") || Part.TrafficRole == TEXT("minibus")) ? Hts::VehicleCategory::Van :
+			Part.TrafficRole == TEXT("suv") ? Hts::VehicleCategory::Suv : Part.TrafficRole == TEXT("mpv") ? Hts::VehicleCategory::Mpv : (Part.TrafficRole == TEXT("van") || Part.TrafficRole == TEXT("minibus")) ? Hts::VehicleCategory::Van :
 			Part.TrafficRole == TEXT("tempo") ? Hts::VehicleCategory::MiniTruck : Part.TrafficRole == TEXT("auto_rickshaw") ? Hts::VehicleCategory::ThreeWheeler :
 			Part.TrafficRole == TEXT("two_wheeler") ? Hts::VehicleCategory::Motorbike : Part.TrafficRole == TEXT("roller") ? Hts::VehicleCategory::Tractor : Hts::VehicleCategory::Hatchback;
 		Hts::VehicleType T;

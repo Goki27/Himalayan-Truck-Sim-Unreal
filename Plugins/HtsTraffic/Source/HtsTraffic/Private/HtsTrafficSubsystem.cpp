@@ -1018,8 +1018,8 @@ bool UHtsTrafficSubsystem::IsDrawableTransform(const FTransform& T)
 
 USkeletalMesh* UHtsTrafficSubsystem::MeshForCategory(Hts::VehicleCategory Category) const
 {
-	// shortcut: VV2 has no two-wheeler, bus or tractor mesh — everything without a direct match falls back to the sedan,
-	// which is wrong-looking but visible; swap in the Indian-specific meshes from import batch 3 as they land.
+	// the store pack's meshes: reached only for a category with no catalogue model, and ApplyModelAvailability spawns none of those (checked 2026-10-28:
+	// every category of the traffic table has at least one rigged model), so this is a safety net, not a look the player sees.
 	switch (Category)
 	{
 	case VehicleCategory::Suv:

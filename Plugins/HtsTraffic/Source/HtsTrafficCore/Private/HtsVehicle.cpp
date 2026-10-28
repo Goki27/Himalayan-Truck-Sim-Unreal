@@ -92,7 +92,7 @@ namespace Hts
 			{ "Hill bus", VehicleCategory::Bus, 11.0, 2.5, 3.0, 60, 0.9, 2.0, 5.5, 8.5, 13000, 1.6, true, false, 7.5, 0.25 },
 			{ "Old bus", VehicleCategory::Bus, 10.5, 2.5, 3.1, 50, 0.8, 2.0, 5.5, 9, 11000, 1.5, true, false, 2.5, 0.1 },
 			{ "Fuel tanker", VehicleCategory::Tanker, 8.5, 2.5, 3.2, 45, 0.7, 2.0, 5.5, 5.3, 25000, 1.4, true, false, 0.5, 0.5 },
-			// the one motorbike mesh is a Hayabusa; a commuter bike (190 kg, 32 W/kg) gets its own row when it has a mesh, not before (two rows of one category share the mesh)
+			// the one sport-bike mesh has lettering in its textures; a commuter bike (190 kg, 32 W/kg) gets its own row when it has a mesh, not before (two rows of one category share the mesh)
 			{ "Motorbike", VehicleCategory::Motorbike, 2.0, 0.8, 1.2, 60, 3.0, 2.6, 7.5, 420, 340, 3.0, false, true, 13.0, 0.6 },
 			{ "Scooter", VehicleCategory::Scooter, 1.8, 0.7, 1.4, 55, 2.5, 2.6, 7.5, 32, 180, 2.8, false, true, 7.0, 0.2 },
 			{ "Road roller", VehicleCategory::Tractor, 4.5, 2.3, 3.0, 12, 0.6, 2.0, 5.5, 10, 9600, 1.2, true, false, 0.2, 0.0 },

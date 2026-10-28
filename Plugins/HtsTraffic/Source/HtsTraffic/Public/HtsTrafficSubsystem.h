@@ -121,7 +121,7 @@ public:
 	mutable FString LastAssetError;
 
 	// Mesh per vehicle category (Docs/VEHICLE_INVENTORY.md): editable so a wrong guessed path can be fixed in the Details
-	// panel without a recompile. VV2 has no two-wheeler, bus or tractor mesh yet; MeshForCategory() falls back to the sedan.
+	// panel without a recompile. the store pack (VV2) meshes are only a safety net for a category without a catalogue model (none today; ApplyModelAvailability spawns none of those).
 	UPROPERTY(EditAnywhere, Category = "Hts Traffic")
 	TSoftObjectPtr<USkeletalMesh> SedanMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/VehicleVarietyVol2/Skeletons/SK_Sedan_01a.SK_Sedan_01a")));
 	UPROPERTY(EditAnywhere, Category = "Hts Traffic")

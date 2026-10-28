@@ -26,7 +26,8 @@ namespace Hts
 		Out.clear();
 		// only the traffic role decides: the catalogue's own role "Tractor" is an articulated tractor unit (a truck), not a farm or road tractor
 		if (Model.TrafficRole == "roller" || Model.TrafficRole == "tractor") Out = { C::Tractor }; // the core's road roller is a Tractor
-		else if (Model.TrafficRole == "car") Out = { C::Hatchback, C::Mpv };
+		else if (Model.TrafficRole == "car") Out = { C::Hatchback };          // a hatchback type is only ever drawn with a hatchback body (3.4 to 3.5 m), a people carrier type with an mpv body: sizes differ by a metre and a half
+		else if (Model.TrafficRole == "mpv") Out = { C::Mpv };
 		else if (Model.TrafficRole == "suv") Out = { C::Suv, C::Pickup };
 		else if (Model.TrafficRole == "van" || Model.TrafficRole == "minibus") Out = { C::Van };
 		else if (Model.TrafficRole == "tempo") Out = { C::MiniTruck, C::Pickup };
