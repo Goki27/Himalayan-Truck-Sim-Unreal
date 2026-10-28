@@ -46,8 +46,8 @@ HTS_TEST(Steering_Feel_Key_Ramp_Lag_And_Pad)
 {
 	SteeringFeel F;
 	Run(F, 0.5, 1.0, false, 2.0);
-	HTS_CHECK_NEAR(F.SmoothValue(), 0.45, 0.02);                          // the key ramps at 0.9 per second
-	Run(F, 1.0, 1.0, false, 2.0);
+	HTS_CHECK_NEAR(F.SmoothValue(), 0.5 * F.KeyRate(2.0, Max), 0.02);   // the key is the hands: the hand rate / the steering ratio / the lock, a second
+	Run(F, 2.5, 1.0, false, 2.0);
 	HTS_CHECK_NEAR(F.SmoothValue(), 1.0, 1e-9);                           // full lock at walking pace
 	HTS_CHECK(F.LaggedValue() > 0.97);
 	// the road wheels follow the steering with a lag of 0.2 s
@@ -252,4 +252,120 @@ HTS_TEST(Steering_Tyre_Relaxation_Length)
 	HTS_BAND("relaxation 1.5 m / none: the slowing at 11 km/h", Long.Rise90 / std::max(0.01, None.Rise90), 1.05, 3.0);
 	const Step F0 = StepSteer(T, 68.0, 0.04, 0.0), F1 = StepSteer(T, 68.0, 0.04, 0.5);
 	HTS_BAND("at 68 km/h: 0.5 m of relaxation changes the rise time by (s)", std::fabs(F1.Rise90 - F0.Rise90), 0.0, 0.08);
+}
+
+// ---------------------------------------------------------------- the producer, 2026-10-28 11:40: "the steering is still moving very fast". The table the head asked for: the road-wheel angle (the bicycle angle,
+// degrees) against the time a steering key is held at 5, 20, 40 and 60 km/h, and the time back to under 1 degree after the key is let go. The Tahr: 44 degrees of lock, its wheelbase to the tandem's middle
+
+namespace
+{
+	struct KeyTable { double At[7] = {}; double Back = -1.0; };
+	KeyTable KeyPressTable(double Kmh)
+	{
+		const Spec S = MakeTahrSpec(true);
+		const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), V = Kmh / 3.6;
+		const double Times[7] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 };
+		SteeringFeel F;
+		KeyTable Out;
+		double T = 0.0;
+		int K = 0;
+		const double Dt = 1.0 / 120.0;
+		while (K < 7) { F.Update(Dt, 1.0, false, V, 0.0, S.SteerWheelbase, Lock); T += Dt; if (T >= Times[K] - 1e-9) Out.At[K++] = Rad2Deg(F.LaggedValue() * Lock); }
+		for (double R = 0.0; R < 6.0; R += Dt) { F.Update(Dt, 0.0, false, V, 0.0, S.SteerWheelbase, Lock); if (std::fabs(Rad2Deg(F.LaggedValue() * Lock)) < 1.0) { Out.Back = R + Dt; break; } }
+		return Out;
+	}
+}
+
+HTS_TEST(Steering_Key_Press_Table_By_Speed)
+{
+	std::printf("    key held (road-wheel degrees)   0.25 s  0.5 s 0.75 s  1.0 s  1.5 s  2.0 s  3.0 s | let go: back under 1 deg\n");
+	for (const double Kmh : { 5.0, 20.0, 40.0, 60.0 })
+	{
+		const KeyTable K = KeyPressTable(Kmh);
+		std::printf("    %4.0f km/h                       %6.1f %6.1f %6.1f %6.1f %6.1f %6.1f %6.1f | %.2f s\n", Kmh, K.At[0], K.At[1], K.At[2], K.At[3], K.At[4], K.At[5], K.At[6], K.Back);
+	}
+}
+
+// the producer, 2026-10-28: a held key is the driver's hands on a truck's steering wheel (sources: TRUCK_PHYSICS_REFERENCE.md section 11): the hand rate through the steering ratio sets how fast the road wheels
+// turn, slower at speed; the lock of a held key gives a comfortable bend (the design side friction of the road by speed); let go, the wheel comes back, quicker at speed
+HTS_TEST(Steering_Key_Is_A_Hand_On_A_Truck_Wheel)
+{
+	const Spec S = MakeTahrSpec(true);
+	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0;
+	// the full lock at a walking pace: the lock x the ratio / the hand rate
+	SteeringFeel F;
+	double T = 0.0;
+	while (F.SmoothValue() < 0.999 && T < 10.0) { F.Update(Dt, 1.0, false, 1.4, 0.0, L, Lock); T += Dt; }
+	HTS_BAND("held key at 5 km/h: the full lock of 44 deg after (s)", T, 1.8, 2.6);
+	HTS_CHECK_NEAR(T, S.Axles[0].MaxSteerDeg * F.SteerRatio / F.HandRateLow, 0.05);
+	// the steering wheel never turns faster than the hand, at any speed; the hand is slower at speed
+	for (const double Kmh : { 5.0, 20.0, 40.0, 60.0 })
+	{
+		SteeringFeel G;
+		double Prev = 0.0, MaxWheelRate = 0.0;
+		for (int I = 0; I < 120 * 3; ++I) { G.Update(Dt, 1.0, false, Kmh / 3.6, 0.0, L, Lock); MaxWheelRate = std::max(MaxWheelRate, (G.SmoothValue() - Prev) / Dt * Rad2Deg(Lock) * G.SteerRatio); Prev = G.SmoothValue(); }
+		const double Hand = G.KeyRate(Kmh / 3.6, Lock) * Rad2Deg(Lock) * G.SteerRatio;
+		HTS_CHECK_MSG(MaxWheelRate <= Hand * 1.001 && Hand <= G.HandRateLow + 1e-9, "the steering wheel at " + HtsTest::Show(Kmh) + " km/h: " + HtsTest::Show(MaxWheelRate) + " deg/s");
+	}
+	HTS_CHECK(F.KeyRate(60.0 / 3.6, Lock) < 0.5 * F.KeyRate(1.0, Lock));
+	// a held key at 40 and 60 km/h: the bend of the comfortable lateral acceleration, a few degrees of the road wheels, never 40
+	for (const double Kmh : { 40.0, 60.0 })
+	{
+		SteeringFeel H;
+		for (int I = 0; I < 120 * 4; ++I) H.Update(Dt, 1.0, false, Kmh / 3.6, 0.0, L, Lock);
+		const double Deg = Rad2Deg(H.LaggedValue() * Lock), V = Kmh / 3.6;
+		const double LatG = V * V * std::tan(H.LaggedValue() * Lock) / L / Gravity;
+		std::printf("    held key at %.0f km/h: %.1f deg of the road wheels, a bend of %.2f g (comfort %.2f g)\n", Kmh, Deg, LatG, ComfortLatMs2(V) / Gravity);
+		HTS_CHECK(Deg < 10.0);
+		HTS_CHECK_NEAR(LatG, ComfortLatMs2(V) / Gravity, 0.03);
+	}
+	// let go after the full lock at 5 km/h, and after the lock of 60 km/h: back under 1 degree; quicker at speed
+	auto Back = [&](double Kmh, double Sa)
+	{
+		SteeringFeel B;
+		for (int I = 0; I < 120 * 4; ++I) B.Update(Dt, 1.0, false, Kmh / 3.6, Sa, L, Lock);
+		const double Start = B.LaggedValue();
+		for (double R = 0.0; R < 6.0; R += Dt) { B.Update(Dt, 0.0, false, Kmh / 3.6, Sa, L, Lock); if (std::fabs(Rad2Deg(B.LaggedValue() * Lock)) < 1.0) return R + Dt; if (B.LaggedValue() * Start < 0.0) return -1.0; }
+		return 99.0;
+	};
+	const double Back5 = Back(5.0, 0.0), Back60 = Back(60.0, 800.0);
+	HTS_BAND("let go after the full lock at 5 km/h: back under 1 deg (s)", Back5, 1.0, 2.5);
+	HTS_BAND("let go in a bend at 60 km/h: back under 1 deg (s)", Back60, 0.05, 0.7);
+	// the comfortable lateral acceleration falls with the speed; bad numbers give the low-speed value
+	HTS_CHECK(ComfortLatMs2(4.0) > ComfortLatMs2(11.1) && ComfortLatMs2(11.1) > ComfortLatMs2(16.7) && ComfortLatMs2(16.7) > ComfortLatMs2(25.0));
+	HTS_CHECK_NEAR(ComfortLatMs2(-11.1), ComfortLatMs2(11.1), 1e-12);
+	HTS_CHECK(std::isfinite(ComfortLatMs2(std::nan(""))) && ComfortLatMs2(1e9) > 0.5);
+}
+
+// UN R79 Rev. 4, Table 2 (N3 trucks): the steering must take the truck into a 12 m circle within 4 s at 10 km/h; and released at half lock at 10 km/h or more, the circle must not get tighter (§6.2.2)
+HTS_TEST(Steering_Key_Meets_UN_R79_Turn_In_And_Self_Centring)
+{
+	const Spec S = MakeTahrSpec(true);
+	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0, V = 10.0 / 3.6;
+	const double Need = std::atan(L / 12.0);
+	SteeringFeel F;
+	double T = 0.0;
+	while (F.LaggedValue() * Lock < Need && T < 10.0) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); T += Dt; }
+	HTS_BAND("10 km/h: into a 12 m circle after (s), R79 at most 4", T, 0.3, 4.0);
+	SteeringFeel H;
+	while (H.LaggedValue() < 0.5) H.Update(Dt, 1.0, false, V, 0.0, L, Lock);
+	double Prev = H.LaggedValue();
+	const double Held = H.SmoothValue();                                              // the hands' angle at the release: the 0.2 s lag of the road wheels may still carry them up to it
+	for (int I = 0; I < 120 * 3; ++I) { H.Update(Dt, 0.0, false, V, 300.0, L, Lock); HTS_CHECK(H.LaggedValue() <= Held + 1e-12); if (I > 30) HTS_CHECK(H.LaggedValue() <= Prev + 1e-12); Prev = H.LaggedValue(); }
+	HTS_CHECK(Prev < 0.05);
+}
+
+// break it: a lock, a wheelbase or a frame that are not numbers, a lock of nothing, a huge frame: the steering stays a number within -1..1 and a key still turns the wheels the right way
+HTS_TEST(Steering_Key_Hand_Model_Hostile_Inputs)
+{
+	const double Nan = std::nan(""), Inf = std::numeric_limits<double>::infinity();
+	const double Locks[] = { Nan, 0.0, -0.7, Inf, 1e-9 }, Wbs[] = { Nan, 0.0, -5.0, Inf };
+	for (const double Lk : Locks)
+		for (const double W : Wbs)
+		{
+			SteeringFeel F;
+			for (int I = 0; I < 240; ++I) { const double V = F.Update(I % 50 == 0 ? 0.25 : 1.0 / 120.0, 1.0, false, I % 7 == 0 ? Nan : 5.0, I % 11 == 0 ? Inf : 0.0, W, Lk); HTS_CHECK(std::isfinite(V) && std::fabs(V) <= 1.0 + 1e-9); }
+			HTS_CHECK(F.LaggedValue() >= 0.0);
+			HTS_CHECK(std::isfinite(F.KeyRate(Nan, Lk)) && F.KeyRate(Nan, Lk) >= 0.0);
+		}
 }

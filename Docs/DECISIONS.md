@@ -4,6 +4,27 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-10-28
+
+**D-STEER1 Keyboard steering is the driver's hands on a truck's steering wheel** (the producer, 2026-10-28: "the steering is still moving very fast"; the head: tests first, sourced numbers)
+- **Finding:** the held key took the road wheels to the full lock in 1.1 s whatever the lock: on the Tahr 40°/s of the road wheels, about 970°/s at a real truck's steering gear (ratio 22.2-26.2), the rate of an emergency swerve.
+- **Decision:** the key turns the steering wheel at a hand rate through the steering ratio:
+  - ratio 24.2, the middle of Bosch Servocom 8098;
+  - the hand at 540°/s at a walking pace, 1.5 turns a second (a design value);
+  - 90°/s at speed (brisk driving).
+  - The lock of a held key gives a comfortable bend: AASHTO's design side friction by speed, never over the 0.35 g rollover threshold of a laden truck. Let go, the wheel comes back at the walking-pace hand rate, quicker with speed and the road's pull.
+  - The stick and absolute wheels are unchanged.
+- **Numbers:**
+  - Full lock at 5 km/h in 2.0 s (was 1.1 s). The head suggested 0.8-1.2 s; at a real ratio that needs an emergency hand.
+  - Held at 40 km/h: 5.9° (was 10.1°); at 60 km/h: 2.0° (was 4.5°).
+  - UN R79's 12 m circle within 4 s at 10 km/h: met in 1.4 s.
+  - The table and the sources are in `Research/TRUCK_PHYSICS_REFERENCE.md` section 11.
+- **Design-value risks:**
+  - the walking-pace hand rate;
+  - the return rate;
+  - the linkage ratio of 1.
+- **Not changed:** the cab's steering wheel still draws ratio 12.5 with 450° at the lock (the HUD session's `SteeringWheelAngle` / `WheelFollower`); at 24.2 the full lock is 1065°, about 3 turns.
+
 ## 2026-10-27
 
 **D-TRANS1 Three transmission modes, one core enum** (the head for the producer, 2026-10-27, superseding "manual by default with the clutch": Automatic / Manual / Pure real, set in Settings and cycled with T, the player's default Manual)

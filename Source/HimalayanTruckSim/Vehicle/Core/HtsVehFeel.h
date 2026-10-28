@@ -41,15 +41,43 @@ namespace HtsVeh
 	}
 
 
-	/** The steering a driver gets from the keys or the stick (the pawn's rules, moved here so that a test can pin them): the key ramps to the lock the speed allows (SteerLimitFor) in 1.1 s and comes back faster, the stick is
-	 *  not ramped; the road wheels follow with a lag of 0.2 s (first order, rate 5 per second). When the hands are off the wheels return by themselves: the self-aligning torque of the loaded front tyres and the speed
-	 *  pull them back, so the return is quicker in a bend at speed than at a standstill, never an overshoot (the steering is overdamped: power steering with its damper). */
+	/** The lateral acceleration a driver takes a bend at with the keys held, m/s2, by speed: AASHTO's design side-friction factors ("based on driver comfort": 0.38 at 10 mph down to 0.12 at 60 mph,
+	 *  Green Book Fig. 3-6 via FHWA-HRT-14-020), never above the static rollover threshold of a laden truck (0.35 g: FHWA, UMTRI); the steering lock of a held key follows from it (SteerLimitFor).
+	 *  TRUCK_PHYSICS_REFERENCE.md section 11. */
+	inline double ComfortLatMs2(double SpeedMs)
+	{
+		constexpr int N = 6;
+		constexpr double Kmh[N] = { 16.1, 32.2, 48.3, 64.4, 80.5, 96.6 }, F[N] = { 0.38, 0.26, 0.20, 0.17, 0.14, 0.12 };
+		const double K = std::isfinite(SpeedMs) ? std::fabs(SpeedMs) * 3.6 : 0.0;
+		double Fs = F[N - 1];
+		if (K <= Kmh[0]) Fs = F[0];
+		else for (int I = 0; I < N - 1; ++I) if (K < Kmh[I + 1]) { Fs = F[I] + (F[I + 1] - F[I]) * (K - Kmh[I]) / (Kmh[I + 1] - Kmh[I]); break; }
+		return std::min(Fs, 0.35) * 9.80665;
+	}
+
+	/** The steering a driver gets from the keys or the stick (the pawn's rules, moved here so that a test can pin them). A held key is the driver's hands turning the steering wheel: at HandRate degrees a second of
+	 *  the steering wheel, slower as the speed rises, through the truck's steering ratio, up to the lock the speed allows for a comfortable bend (SteerLimitFor with ComfortLatMs2); let go, the hands unwind
+	 *  it as fast, and the self-aligning torque of the loaded front tyres and the speed help, never an overshoot (power steering with its damper). The stick is not ramped by the hand; the road wheels follow
+	 *  with a lag of 0.2 s (first order, rate 5 per second). The producer, 2026-10-28: "the steering is still moving very fast" (a held key used to take the road wheels to the full lock in 1.1 s whatever the
+	 *  lock: 40 degrees a second of the road wheels, about 970 degrees a second of a truck's steering wheel, the rate of an emergency swerve). Numbers: TRUCK_PHYSICS_REFERENCE.md section 11. */
 	class SteeringFeel
 	{
 	public:
-		double KeyRise = 0.9, KeyReturn = 1.45, PadRate = 6.0, LagRate = 5.0;     // per second
-		double AlignGain = 0.6;                                                   // extra return rate (x KeyReturn) at 2000 N m of self-aligning torque
-		double SpeedGain = 0.5;                                                   // extra return rate (x KeyReturn) at 30 m/s
+		double SteerRatio = 24.2;          // steering-wheel degrees per road-wheel degree: the middle of a heavy truck's steering gear (Bosch Servocom 8098: 22.2-26.2), the linkage taken as 1
+		double HandRateLow = 540.0;        // deg/s of the steering wheel, hand over hand at a walking pace: 1.5 turns a second (design value: no measured figure found; an emergency swerve holds 963 deg/s, NHTSA)
+		double HandRateHigh = 90.0;        // deg/s at speed: brisk driving stays under 90 deg/s 99.5 % of the time (US patent 9,969,425)
+		double HandSlowFromMs = 2.0, HandSlowToMs = 16.7;   // the hand slows between these speeds (7 and 60 km/h)
+		double PadRate = 6.0, LagRate = 5.0;                                      // per second
+		double AlignGain = 0.6;                                                   // extra return rate (x the hand's) at 2000 N m of self-aligning torque
+		double SpeedGain = 0.5;                                                   // extra return rate (x the hand's) at 30 m/s
+
+		/** The share of the lock a second the hands give at a speed (the key's rate). */
+		double KeyRate(double SpeedMs, double MaxSteerRad) const
+		{
+			const double V = std::isfinite(SpeedMs) ? std::fabs(SpeedMs) : 0.0, LockDeg = std::isfinite(MaxSteerRad) ? MaxSteerRad * 57.29577951308232 : 0.0;
+			const double Hand = HandRateLow + (HandRateHigh - HandRateLow) * std::clamp((V - HandSlowFromMs) / std::max(0.1, HandSlowToMs - HandSlowFromMs), 0.0, 1.0);
+			return Hand / std::max(1.0, SteerRatio) / std::max(1.0, LockDeg);
+		}
 
 		/** One tick: Axis -1..1 (the keys or the stick), SpeedMs along the truck, SelfAligningNm of the steered axles (VehicleOut::SelfAligningNm). Returns the steering input for the vehicle, -1..1. */
 		double Update(double Dt, double Axis, bool bPad, double SpeedMs, double SelfAligningNm, double WheelbaseM, double MaxSteerRad)
@@ -57,12 +85,14 @@ namespace HtsVeh
 			if (!(Dt > 0.0) || !std::isfinite(Dt)) return Lagged;
 			const double Ax = std::isfinite(Axis) ? std::clamp(Axis, -1.0, 1.0) : 0.0;
 			const double V = std::isfinite(SpeedMs) ? SpeedMs : 0.0;
-			const double Target = Ax * SteerLimitFor(V, WheelbaseM, MaxSteerRad);
-			double Rate = bPad ? PadRate : (std::fabs(Ax) > 0.01 ? KeyRise : KeyReturn);
+			const double Lock = std::isfinite(MaxSteerRad) ? MaxSteerRad : 0.0;
+			const double Target = Ax * SteerLimitFor(V, WheelbaseM, Lock, ComfortLatMs2(V));
+			double Rate = bPad ? PadRate : KeyRate(V, Lock);
 			if (!bPad && std::fabs(Ax) <= 0.01)
 			{
+				// let go: the wheel spins back through the palms at the walking-pace hand rate, quicker with the pull of the road and the speed (the hand only slows when it turns in at speed)
 				const double Sa = std::isfinite(SelfAligningNm) ? std::fabs(SelfAligningNm) : 0.0;
-				Rate *= 1.0 + AlignGain * std::clamp(Sa / 2000.0, 0.0, 1.0) + SpeedGain * std::clamp(std::fabs(V) / 30.0, 0.0, 1.0);
+				Rate = KeyRate(0.0, Lock) * (1.0 + AlignGain * std::clamp(Sa / 2000.0, 0.0, 1.0) + SpeedGain * std::clamp(std::fabs(V) / 30.0, 0.0, 1.0));
 			}
 			const double Step = Rate * Dt, D = Target - Smooth;
 			Smooth = std::fabs(D) <= Step ? Target : Smooth + (D > 0.0 ? Step : -Step);

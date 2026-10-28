@@ -28,10 +28,10 @@ Sources:
 | Climb, laden | 8 %: 14 km/h | 12 %: 8.4 km/h in 1st | **20 %: 12.1 km/h in 2nd** |
 | Steepest laden start | not recorded | 43 % (24 t) | 25 % pulls away to 8.9 km/h (maker: 60 %) |
 | Steering lock (inner) | 50° | 30.7° | 44° |
-| Keys: to full lock / back | 1.1 s / 0.7 s | 1.1 s / 0.7 s (0.9 and 1.45 per s) | same |
+| Keys: to full lock / back (walking pace) | 1.1 s / 0.7 s | 1.1 s / 0.7 s (0.9 and 1.45 per s) | **2.0 s / 2.2 s** (D-STEER1: the hand 540° per s, ratio 24.2) |
 | Lag of the road wheels | 0.2 s | 0.2 s | same |
-| Steering wheel rate, low speed | about 410° per s (450° lock to lock) | 405° per s (ratio 12.5) | 405° per s |
-| Road wheel at 40 / 80 km/h (keys) | about 15° / 5° | about 10° / 2.5° (0.4 g limit) | about 10° / 2.5° |
+| Steering wheel rate, low speed | about 410° per s (450° lock to lock) | 405° per s (ratio 12.5) | 540° per s at ratio 24.2, falling to 90° per s at 60 km/h |
+| Road wheel at 40 / 80 km/h (keys) | about 15° / 5° | about 10° / 2.5° (0.4 g limit) | 5.9° / 1.8° (AASHTO comfort side friction, 0.23 g at 40 km/h; at 80 km/h the floor of 4 % of the lock, 0.3 g) |
 | Brakes | 0.45 g, air 0.45 s, no ABS | 0.52 g, 0.45 s, no ABS | 0.55 g, 0.45 s, ABS |
 | Clutch | automated (slips below the engage rpm), no pedal, no stall | automated in Automatic and Manual | **Pure real: the driver's pedal** (D-CLUTCH1): 430 mm, 1690 Nm, bite at 40 % above the floor; stalls under 450 rpm |
 | Gear change | 1.1 s torque gap, automatic | auto 0.5 s, Manual 0.5 s (was 0.9) | auto and Manual 0.35 s, rev-matched; Pure real: the clutch down, the synchroniser 0.4 s, the throttle is the driver's; without the clutch a grind |

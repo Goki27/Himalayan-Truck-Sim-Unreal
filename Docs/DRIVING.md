@@ -681,3 +681,9 @@ Also open (not driving-core): the bus (passengers, stops), the traffic hand-over
 - **Manual shift points and the gearbox drive argument** (physics session, 2026-10-28, after the head's acceleration drive sat in 2nd at the limiter for 30 s): the saved setting had started the run in Pure real, and two presses of T gave Automatic, then Manual. Manual is the driver's keys: it does not shift up by itself (`FirstTruck_Manual_Holds_Its_Gear_At_The_Limiter`); the automatic never hangs at the limiter (`FirstTruck_Automatic_Never_Hangs_At_The_Limiter`).
   - **Best Manual driving (Tahr, `FirstTruck_Manual_Shift_Points_And_Acceleration`):** start in 2nd and shift up at about 2200 rpm, at 12-13 / 17 / 23-24 / 31-33 / 43-45 / 59-62 km/h (2-3 ... 7-8). Empty: 0-30 in 4.1 s, 0-60 in 11.5 s (the automatic, shifting at 1900 rpm: 4.8 / 12.4 s). Laden 28 t: 0-30 in 7.9 s, 0-60 in 28.4 s (automatic 8.8 / 31.5 s).
   - **Drive argument `"gearbox": "auto" | "manual" | "pure"`:** a key test runs in that mode, whatever the saved setting says; T still cycles from there.
+- **Keyboard steering = the driver's hands** (D-STEER1, physics session, 2026-10-28, after "the steering is still moving very fast"):
+  - **Pressing:** a held A or D turns the steering wheel at 540° a second at a walking pace (90° a second at 60 km/h) through a truck's steering ratio of 24.2. The full 44° lock takes 2.0 s (was 1.1 s).
+  - **The lock at speed:** the lock of a held key gives a comfortable bend (AASHTO side friction: 0.23 g at 40 km/h, 5.9°; 0.18 g at 60 km/h, 2.0°).
+  - **Letting go:** the wheel comes back in 2.2 s from the full lock at a walk, under 0.5 s at speed.
+  - **Unchanged:** the stick and absolute wheels.
+  - Sources and the before / after table: `Research/TRUCK_PHYSICS_REFERENCE.md` section 11.

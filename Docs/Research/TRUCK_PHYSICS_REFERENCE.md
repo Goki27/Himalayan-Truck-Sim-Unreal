@@ -555,3 +555,42 @@ What the tests measured (the Tahr):
 - **Held on the bite, laden, 12 %:** smoke after 38 s, glaze after 56 s (350 C, 93 kW of slip); it cools with the clutch in.
 - **Engine off, in gear, the clutch up, laden, down 12 %, 10 s after the hill-start aid lets go:** neutral 91 m, 9th 58 m, 1st 10 m (it rolls; the dead engine brakes it, a lot in first).
 - **The three modes (D-TRANS1):** in Manual the automated clutch shifts in the AMT's 0.35 s (Naunheimer: a commercial vehicle's synchronising time under 0.4 s, the whole change under 1 s). 200 random up and down shift scripts gave 1284 shifts, no stall, no grind, no damage, the engine never under 600 rpm. The H-shifter (PureReal) clashes without the clutch and in reverse while rolling; neutral needs no clutch.
+
+---
+
+## 11. Keyboard steering: the driver's hands on a truck's wheel (D-STEER1, 2026-10-28)
+
+The producer, 2026-10-28 11:40: "the steering is still moving very fast". A held key used to take the road wheels to the full lock in 1.1 s whatever the lock. On the Tahr's 44° that is 40°/s of the road wheels: about 970°/s of a truck's steering wheel, the rate of an emergency swerve. The model (`Vehicle/Core/HtsVehFeel.h`, `SteeringFeel`, `ComfortLatMs2`):
+- **Pressing:** a held key turns the steering wheel at the hand rate, through the steering ratio, up to the lock of a comfortable bend at that speed.
+- **Letting go:** the wheel spins back through the palms at the walking-pace hand rate, quicker with speed and with the road's self-aligning pull.
+- **Unchanged:** the stick (6/s) and absolute wheels (1:1, no ramp, the pawn's branch).
+
+Tests: `Tests/VehicleCore/Test_Steering.cpp` (`Steering_Key_Is_A_Hand_On_A_Truck_Wheel`, `Steering_Key_Meets_UN_R79_Turn_In_And_Self_Centring`, `Steering_Key_Press_Table_By_Speed`, `Steering_Key_Hand_Model_Hostile_Inputs`). Raw notes: `claude_temp/out/sources_steering.md`.
+
+| Number | Model | Source |
+|---|---|---|
+| Steering ratio | 24.2 steering-wheel degrees per road-wheel degree | Bosch Servocom 8098 data: ratio 22.2-26.2 (variable), the middle taken; the linkage taken as 1 (not sourced). TRW/ZF TAS 17.8-23.3 (catalogue excerpt) |
+| Hand rate at walking pace | 540°/s (1.5 turns a second) | **design value**: no measured hand-over-hand rate found. Bounds: brisk driving stays under 90°/s 99.5 % of the time (US patent 9,969,425, excerpt); an emergency swerve holds 963°/s for 1 s, peaks 1819°/s (NHTSA DOT HS 809 875, cars, excerpt) |
+| Hand rate at speed | falls linearly to 90°/s between 7 and 60 km/h | the brisk-driving figure above |
+| Road wheels' lag | 0.2 s (unchanged) | hydraulic pressure delay 0.1-0.2 s (US patent 5,301,766, excerpt); 0.04-0.14 s on a hydrostatic tractor (Hohenheim 1984) |
+| Lock of a held key | the bend of the comfortable lateral acceleration: AASHTO design side friction 0.38 at 10 mph, 0.26 at 20, 0.20 at 30, 0.17 at 40, 0.14 at 50, 0.12 at 60 ("based on driver comfort"), never over 0.35 g | AASHTO Green Book Fig. 3-6 via FHWA-HRT-14-020 ch. 2 and a CED course; static rollover threshold of laden trucks 0.34-0.36 g (FHWA Western Uniformity study, Fig. VII-2; UMTRI 1999) |
+| Turn-in floor | the key takes the truck into a 12 m circle at 10 km/h in 1.4 s | UN R79 Rev. 4 Table 2 (N3): within 4 s |
+| Self-centring | let go at half lock at 10 km/h, the circle only opens | UN R79 Rev. 4 §5.1.1 and §6.2.2 |
+| Return speed | the walking-pace hand rate x (1 + 0.6 x self-aligning torque / 2000 N m + 0.5 x speed / 30 m/s) | **design value**: no published return time found |
+
+Road-wheel angle (degrees, Tahr, 44° lock) against the time a key is held, and the time back under 1° after letting go:
+
+| Speed | | 0.25 s | 0.5 s | 0.75 s | 1.0 s | 1.5 s | 2.0 s | 3.0 s | back under 1° |
+|---|---|---|---|---|---|---|---|---|---|
+| 5 km/h | before | 4.4 | 12.8 | 22.3 | 32.1 | 43.0 | 43.9 | 44.0 | 1.17 s |
+| | after | 2.5 | 7.2 | 12.6 | 18.1 | 29.2 | 40.3 | 44.0 | 2.22 s |
+| 20 km/h | before | 4.4 | 12.8 | 22.3 | 31.1 | 35.2 | 35.5 | 35.5 | 1.01 s |
+| | after | 2.0 | 5.8 | 10.0 | 14.4 | 23.3 | 30.9 | 32.1 | 1.62 s |
+| 40 km/h | before | 4.4 | 8.5 | 9.7 | 10.0 | 10.1 | 10.1 | 10.1 | 0.53 s |
+| | after | 1.2 | 3.5 | 5.2 | 5.7 | 5.9 | 5.9 | 5.9 | 0.47 s |
+| 60 km/h | before | 2.9 | 4.1 | 4.4 | 4.5 | 4.5 | 4.5 | 4.5 | 0.33 s |
+| | after | 0.4 | 1.2 | 1.8 | 2.0 | 2.0 | 2.0 | 2.0 | 0.17 s |
+
+The full lock at walking pace now takes 2.0 s, against the head's suggested 0.8-1.2 s: at a real truck's ratio, 1.2 s already needs about 890°/s of hand, an emergency rate. Held at 40 km/h the key gives a 0.23 g bend (was 0.4 g); at 60 km/h 0.18 g.
+
+The film of 2026-10-28 (`claude_temp/logs/steer.log`) looked faster than the ramp. Its times are the key script's clock, which counts at most 0.1 s a frame, while the game (and the ramp) runs the real frame time, up to 0.4 s; the frames of the high-res shots are long. Measure the ramp in a film without shots during the press.
