@@ -289,6 +289,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Output.StepMs = StepMsAvg;
 	Output.AngVelLocal = ToFVector(C.AngVelLocal);
 	Output.AccelLocal = ToFVector(C.AccelLocal);
+	Output.AccelLocalSmooth = ToFVector(C.AccelLocalSmooth);
 	Output.ClutchSlipRpm = static_cast<float>(C.ClutchSlipRpm);
 	Output.BrakeTempMax = static_cast<float>(C.BrakeTempMax);
 	Output.BrakeEffectiveness = static_cast<float>(C.BrakeEffectiveness);

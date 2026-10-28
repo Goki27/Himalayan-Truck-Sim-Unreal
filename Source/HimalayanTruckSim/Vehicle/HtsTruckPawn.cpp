@@ -1306,8 +1306,8 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 {
 	if (!SwayRoot || Dt <= 0.f) return;
 	// body and cab sway (the Unity eye: 1.6 Hz, damping ratio 0.35, 0.5 / 0.4 degrees per m/s2): here a little heavier, the whole body mesh and the driver's eye move, the wheels stay on the hull
-	const FVector A = LastOutput.AccelLocal;                                   // m/s2 in vehicle axes: X forward, Y right
-	SwayAcc = FMath::VInterpTo(SwayAcc, A, Dt, 8.f);
+	const FVector A = LastOutput.AccelLocalSmooth;                             // m/s2 in vehicle axes: X forward, Y right; smoothed on every physics step (8 per second, Unity's rig): the raw value of the last step, read once a frame, aliased the chatter of the tyres into the sway and the head (D-SMOOTH1)
+	SwayAcc = A;
 	const HtsVeh::SwayTarget Tgt = HtsVeh::SwayTargetFor(SwayAcc.X, SwayAcc.Y, SwayRollGain, SwayPitchGain, SwayLimit);       // the signs are pinned by Test_Feel.cpp: a bend rolls the body outwards, braking dives the nose
 	const float RollT = static_cast<float>(Tgt.RollDeg);
 	const float PitchT = static_cast<float>(Tgt.PitchDeg);

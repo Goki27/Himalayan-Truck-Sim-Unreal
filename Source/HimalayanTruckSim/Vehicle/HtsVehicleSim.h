@@ -74,6 +74,7 @@ struct FHtsVehicleOutput
 	int64 Steps = 0;
 	FVector AngVelLocal = FVector::ZeroVector;   // rad/s in body axes (x roll, y pitch, z yaw) at the last step
 	FVector AccelLocal = FVector::ZeroVector;    // m/s^2 in body axes at the last step
+	FVector AccelLocalSmooth = FVector::ZeroVector;   // the same, smoothed on every step (0.12 s): the cab sway and the head read it once a frame (D-SMOOTH1)
 	float ClutchSlipRpm = 0.f;                   // engine rpm minus the rpm the wheels impose (slip driveline)
 	float BrakeTempMax = 0.f;                    // hottest axle, degrees C
 	float BrakeEffectiveness = 1.f;              // of the most faded axle, 1 = cold
