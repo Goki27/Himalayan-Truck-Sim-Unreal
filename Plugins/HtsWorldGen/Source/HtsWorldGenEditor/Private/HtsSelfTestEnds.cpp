@@ -622,6 +622,65 @@ HTS_SCENARIO(grades_route_profile)
 	return Sc;
 }
 
+HTS_SCENARIO(grades_ramp_taut_string)
+{
+	// A3 of the known-issues scan (main chat, 2026-10-28: road drops of -39 / -77 % on the hero legs): a road the grade limit cannot carry gets the least steep profile its fixed heights allow. The straight ramp
+	// between them used to be clamped to the cut / fill band point by point, so a dip in the data's profile came back as a notch (-110 % then +170 % over 5 m). The taut string through the band bends only where the
+	// band forces it: here once, at the bottom of the dip.
+	FScenario Sc(TEXT("grades_ramp_taut_string"));
+	Sc.bTransforms = false;
+	AddRoad(Sc, 1, 2, 6.0, Line(FVector2d(-150, 0), FVector2d(150, 0)));
+	Sc.AllowFail = { TEXT("N08"), TEXT("P02"), TEXT("N06"), TEXT("N21") };
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult&)
+	{
+		FHtsRoadNetwork Net;
+		FHtsRoad D1 = GradeRoad(5, 0, FVector3d(-40, 0, 100), FVector3d(0, 0, 100)); D1.bBridge = true;
+		FHtsRoad Rd = GradeRoad(1, 0, FVector3d(0, 0, 100), FVector3d(100, 0, 130));          // NH, 30 % between two decks: no profile under 14 %
+		Rd.Pts[10].Z = 100.0;                                                                     // the data dips 15 m at s 50
+		FHtsRoad D2 = GradeRoad(6, 0, FVector3d(100, 0, 130), FVector3d(140, 0, 130)); D2.bBridge = true;
+		Net.Roads = { D1, Rd, D2 };
+		auto Junc = [&](double X, double Z, std::initializer_list<FHtsJunctionArm> Arms) { FHtsJunction J; J.X = X; J.Y = 0.0; J.Z = Z; J.R = 4.5; J.Cls = 0; J.Arms = Arms; Net.Junctions.Add(J); };
+		Junc(0.0, 100.0, { { 5, 1 }, { 1, 0 } });
+		Junc(100.0, 130.0, { { 1, 1 }, { 6, 0 } });
+		Net.Reindex();
+		const TArray<FVector3d> Z0 = Net.Roads[1].Pts;
+		FHtsNetGradeOptions O;
+		FHtsNetGradeStats St;
+		HtsGrades::SolveNetwork(Net, O, St);
+		const TArray<FVector3d>& P = Net.Roads[1].Pts;
+		double Worst = 0.0, Kink = 0.0, Out = 0.0, PrevG = 0.0;
+		int32 Bends = 0;                                                                          // bends of more than 2 points between the points kept beside the decks (s 10 .. 90)
+		for (int32 k = 0; k + 1 < P.Num(); ++k)
+		{
+			const double G = (P[k + 1].Z - P[k].Z) / FVector2d::Distance(FVector2d(P[k].X, P[k].Y), FVector2d(P[k + 1].X, P[k + 1].Y));
+			Worst = FMath::Max(Worst, FMath::Abs(G));
+			if (k > 0) { Kink = FMath::Max(Kink, FMath::Abs(G - PrevG)); if (k >= 3 && k <= 17 && FMath::Abs(G - PrevG) > 0.02) ++Bends; }
+			PrevG = G;
+		}
+		for (int32 k = 0; k < P.Num(); ++k) Out = FMath::Max(Out, FMath::Abs(P[k].Z - Z0[k].Z) - O.MaxDeltaM);
+		const FString N = S.Name + TEXT(": ");
+		C.Expect(FMath::IsNearlyEqual(P[0].Z, 100.0, 0.01) && FMath::IsNearlyEqual(P.Last().Z, 130.0, 0.01), N + TEXT("the ends stay with the decks"), FString::Printf(TEXT("%.2f, %.2f"), P[0].Z, P.Last().Z));
+		C.Expect(Out <= 0.01, N + TEXT("every point within the cut / fill limit"), FString::Printf(TEXT("%.2f m beyond"), Out));
+		C.Expect(Worst <= 0.48, N + TEXT("no segment steeper than the taut string's 47.5 % (from the bottom of the dip at 108 m to the point kept 10 m before the deck at 127 m)"), FString::Printf(TEXT("%.0f %% (profile %s)"), 100.0 * Worst, *FString::JoinBy(P, TEXT(" "), [](const FVector3d& V) { return FString::Printf(TEXT("%.1f"), V.Z); })));
+		C.Expect(Bends == 1 && Kink <= 0.36, N + TEXT("one bend between the points kept beside the decks, at the dip (12.5 % down to it, 47.5 % up from it: 35 points); the clamp made a notch of 109 points"), FString::Printf(TEXT("%d bends, %.0f points"), Bends, 100.0 * Kink));
+		// without the dip the band never closes: one straight ramp of 30 %, no bend at all
+		FHtsRoadNetwork Flat = Net;
+		Flat.Roads[1] = GradeRoad(1, 0, FVector3d(0, 0, 100), FVector3d(100, 0, 130));
+		FHtsNetGradeStats St2;
+		HtsGrades::SolveNetwork(Flat, O, St2);
+		const TArray<FVector3d>& Q = Flat.Roads[1].Pts;
+		double Kink2 = 0.0, Prev2 = 0.0;
+		for (int32 k = 0; k + 1 < Q.Num(); ++k)
+		{
+			const double G = (Q[k + 1].Z - Q[k].Z) / FVector2d::Distance(FVector2d(Q[k].X, Q[k].Y), FVector2d(Q[k + 1].X, Q[k + 1].Y));
+			if (k > 0) Kink2 = FMath::Max(Kink2, FMath::Abs(G - Prev2));
+			Prev2 = G;
+		}
+		C.Expect(Kink2 <= 0.01, N + TEXT("without the dip: one straight ramp"), FString::Printf(TEXT("%.1f points"), 100.0 * Kink2));
+	};
+	return Sc;
+}
+
 HTS_SCENARIO(grades_network_solve)
 {
 	// the hero road below Nainital (game 766 / 3461, round 3): a 50 m NH between two switchback nodes climbs 13.6 m (27 %); each road alone has its ends fixed and cannot go under 20 %. Solved as one

@@ -8,6 +8,41 @@ namespace
 	constexpr double Edges[FHtsGradeHistogram::NumBins - 1] = { 0.04, 0.08, 0.10, 0.12, 0.14, 0.16, 0.20, 0.25 };
 	constexpr double SampleM = 2.0;
 
+	/**
+	 * The taut string: the shortest profile from (S[0], Za) to (S.Last(), Zb) that stays within [Lo[k], Hi[k]] at every point (the 1-D funnel: from each bend the string runs straight on as long as one line fits through every
+	 * band ahead; where the bands close the cone it bends at the band edge that closed it). Lo / Hi of the two ends are taken as Za / Zb.
+	 */
+	void GrTautString(const TArray<double>& S, const TArray<double>& Lo, const TArray<double>& Hi, double Za, double Zb, TArray<double>& Out)
+	{
+		const int32 N = S.Num();
+		Out.SetNumZeroed(N);
+		if (N == 0) return;
+		Out[0] = Za;
+		if (N == 1) return;
+		int32 A = 0;
+		double ZA = Za;
+		while (A < N - 1)
+		{
+			double Up = 1e300, Dn = -1e300;
+			int32 IU = A + 1, ID = A + 1, Next = -1;
+			double ZNext = 0.0;
+			for (int32 k = A + 1; k < N; ++k)
+			{
+				const double Ds = FMath::Max(S[k] - S[A], 1e-9);
+				const double H = k == N - 1 ? Zb : Hi[k], L = k == N - 1 ? Zb : Lo[k];
+				const double SU = (H - ZA) / Ds, SD = (L - ZA) / Ds;
+				if (SD > Up) { Next = IU; ZNext = ZA + Up * (S[IU] - S[A]); break; }          // the band ahead lies above every line under the upper edges so far: bend down there at IU
+				if (SU < Dn) { Next = ID; ZNext = ZA + Dn * (S[ID] - S[A]); break; }          // ... below every line over the lower edges: bend up at ID
+				if (SU < Up) { Up = SU; IU = k; }
+				if (SD > Dn) { Dn = SD; ID = k; }
+			}
+			if (Next < 0) { Next = N - 1; ZNext = Zb; }                                        // the end lies in the cone: one straight line to it
+			const double Run = FMath::Max(S[Next] - S[A], 1e-9);
+			for (int32 k = A + 1; k <= Next; ++k) Out[k] = ZA + (ZNext - ZA) * (S[k] - S[A]) / Run;
+			A = Next; ZA = ZNext;
+		}
+	}
+
 	/** Arc length and height along a road's course (plan length; heights interpolated). */
 	struct FProfile
 	{
@@ -371,7 +406,8 @@ void HtsGrades::SolveNetwork(FHtsRoadNetwork& Net, const FHtsNetGradeOptions& Op
 	for (const FPair& P : Pairs) { if (!P.bSegment && P.Cap == 0.0 && P.A >= J0 && !bFixed[P.B]) Z[P.B] = Z[P.A] + P.Off; }
 	// a road still over its limit gets the least steep profile its fixed heights allow, straight ramps between them (its ends, the points kept beside a deck), where that beats what the projections left (they
 	// stop in mid-cycle: saw teeth like -8, -51, -30, -14, -78 % on NH 270744, 26 m of drop in 55 m between two nodes)
-	// shortcut: the ramps are clamped to the cut / fill limit point by point, not the taut string through it; upgrade when the clamp shows up in Stats.Left
+	// (the profile between two fixed heights is the taut string through the cut / fill band of its points, GrTautString: a straight ramp clamped point by point copied every dip of the data back in as a notch,
+	// -110 % then +170 % over 5 m; A3 of the known-issues scan of 2026-10-28)
 	{
 		TArray<double> Worst;
 		Worst.Init(0.0, NR);
@@ -393,9 +429,15 @@ void HtsGrades::SolveNetwork(FHtsRoadNetwork& Net, const FHtsNetGradeOptions& Op
 			{
 				int32 b = a + 1;
 				while (b + 1 < Np && !bFixed[Base[r] + b]) ++b;
-				const double Za = Z[Base[r] + a], Zb = Z[Base[r] + b], Run = FMath::Max(S[b] - S[a], 1e-9);
+				const double Za = Z[Base[r] + a], Zb = Z[Base[r] + b];
 				Zc[a] = Za; Zc[b] = Zb;
-				for (int32 k = a + 1; k < b; ++k) { const int32 i = Base[r] + k; Zc[k] = FMath::Clamp(Za + (Zb - Za) * (S[k] - S[a]) / Run, Z0[i] - Opt.MaxDeltaM, Z0[i] + Opt.MaxDeltaM); }
+				{
+					// the taut string from (a, Za) to (b, Zb) through the cut / fill band of every point between: straight where it can be, bent only at the band edge that forces it
+					TArray<double> Ss, Lo, Hi, Out;
+					for (int32 k = a; k <= b; ++k) { const int32 i = Base[r] + k; Ss.Add(S[k]); Lo.Add(Z0[i] - Opt.MaxDeltaM); Hi.Add(Z0[i] + Opt.MaxDeltaM); }
+					GrTautString(Ss, Lo, Hi, Za, Zb, Out);
+					for (int32 k = a + 1; k < b; ++k) Zc[k] = Out[k - a];
+				}
 				a = b;
 			}
 			double Steepest = 0.0;

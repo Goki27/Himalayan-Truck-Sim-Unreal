@@ -556,6 +556,38 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			for (int32 Cls = 0; Cls <= 1; ++Cls) for (int32 B = HtsGrades::BinOf(0.14); B < FHtsGradeHistogram::NumBins; ++B) OverM += G.Metres[Cls][B];
 			for (const FHtsGradeSpot& W : G.Worst) { if (W.Cls <= 1) Hg.Hit(W.At, FString::Printf(TEXT("%s road %d climbs %.0f %% over 30 m"), W.Cls == 0 ? TEXT("NH") : TEXT("SH"), W.Road, 100.0 * W.Grade), W.Road); }
 			Hg.Count = FMath::RoundToInt32(OverM);
+			// the jolt a truck feels (A2 / A8 of the known-issues scan, 2026-10-28: drops of -39 % and -77 % on the hero legs): the grade over the 5 m before a point against the 5 m after it, along every
+			// numbered road (class 0-2), decks included; a change of more than 20 points is a jolt (a vertical curve a truck takes at 30 km/h with a jump of the cab); one hit per stretch, at its worst point
+			FHits Hj;
+			for (const FHtsRoad& R : Net.Roads)
+			{
+				if (R.Cls > 2 || R.Pts.Num() < 3) continue;
+				TArray<double> S;
+				S.SetNumZeroed(R.Pts.Num());
+				for (int32 k = 1; k < R.Pts.Num(); ++k) S[k] = S[k - 1] + FVector2d::Distance(HtsXy(R.Pts[k - 1]), HtsXy(R.Pts[k]));
+				if (!FMath::IsFinite(S.Last()) || S.Last() > 1e5) continue;                // (a road with points that are not numbers, or one beyond the map: nothing to measure)
+				// the height every metre along the road, in one pass
+				TArray<double> Z1;
+				TArray<FVector3d> P1;
+				for (int32 k = 0, m = 0; m <= FMath::FloorToInt32(S.Last()); ++m)
+				{
+					while (k + 2 < S.Num() && S[k + 1] < m) ++k;
+					const double T = FMath::Clamp((m - S[k]) / FMath::Max(S[k + 1] - S[k], 1e-9), 0.0, 1.0);
+					P1.Add(FMath::Lerp(R.Pts[k], R.Pts[k + 1], T)); Z1.Add(P1.Last().Z);
+				}
+				bool bIn = false;
+				double Worst = 0.0;
+				int32 WorstM = 0;
+				auto Flush = [&]() { if (bIn) Hj.Hit(P1[WorstM], FString::Printf(TEXT("%s road %d%s%s: the grade changes by %.0f points within 10 m (a jolt)"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, R.Ref.IsEmpty() ? TEXT("") : TEXT(" "), *R.Ref, 100.0 * Worst), R.Uid); bIn = false; Worst = 0.0; };
+				for (int32 m = 5; m + 5 < Z1.Num(); ++m)
+				{
+					const double J = FMath::Abs((Z1[m + 5] - Z1[m]) / 5.0 - (Z1[m] - Z1[m - 5]) / 5.0);
+					if (J > 0.20) { if (J > Worst) { Worst = J; WorstM = m; } bIn = true; }
+					else Flush();
+				}
+				Flush();
+			}
+			Finish(Out, Q, TEXT("N48"), TEXT("network"), TEXT("no jolt on a numbered road: the grade over 5 m before and after a point differs by at most 20 points"), Hj.Count, 0, TEXT("jolts"), false, Hj, 2, TEXT("jolt"));
 			Finish(Out, Q, TEXT("N46"), TEXT("network"), TEXT("no sustained grade (over 30 m) of an NH or SH road is steeper than 14 % (metres of road)"), OverM, 0.0, TEXT("m"), false, Hg, 2, TEXT("grade_sustained"));
 		}
 	}

@@ -297,6 +297,14 @@ namespace
 		return Allowed.Contains(Scenario);
 	}
 
+	/** N48 (jolts on numbered roads, A2 / A8 of the known-issues scan) where the scenario's terrain is steep on purpose to test something else: a crest, rolling noise, a hill over a tunnel, a link too steep to keep open. */
+	bool JoltAllows(const FString& Scenario, const FString& Id)
+	{
+		if (Id != TEXT("N48")) return false;
+		static const TSet<FString> Allowed = { TEXT("terrain_hill_crest"), TEXT("terrain_rolling_noise"), TEXT("osm_tunnel_under_hill"), TEXT("links_too_steep_closed_deck") };
+		return Allowed.Contains(Scenario);
+	}
+
 	void Invariants(FChecks& C, const FScenario& S, const FString& Tag, bool bRan, const FString& Err, const FHtsGenerateResult& R, double Secs)
 	{
 		const FString N = Tag.IsEmpty() ? S.Name : FString::Printf(TEXT("%s [%s]"), *S.Name, *Tag);
@@ -309,7 +317,7 @@ namespace
 		{
 			const FString Detail = FString::Printf(TEXT("%.2f %s (limit %.2f) %s"), T.Value, *T.Unit, T.Limit, *T.Examples);
 			if (S.ExpectFail.Contains(T.Id)) { C.Expect(!T.bPass, FString::Printf(TEXT("%s: the detector %s sees the defect the scenario plants (%s)"), *N, *T.Id, *T.Name), Detail); continue; }
-			if (S.AllowFail.Contains(T.Id) || GlobalAllow(T.Id) || RoadGraphAllows(S.Name, T.Id) || WheelAllows(S.Name, T.Id) || HairpinAllows(S.Name, T.Id) || (S.bOnlyCritical && !T.bCritical)) continue;
+			if (S.AllowFail.Contains(T.Id) || GlobalAllow(T.Id) || RoadGraphAllows(S.Name, T.Id) || WheelAllows(S.Name, T.Id) || HairpinAllows(S.Name, T.Id) || JoltAllows(S.Name, T.Id) || (S.bOnlyCritical && !T.bCritical)) continue;
 			C.Expect(T.bPass, FString::Printf(TEXT("%s: %s %s"), *N, *T.Id, *T.Name), Detail);
 		}
 	}
