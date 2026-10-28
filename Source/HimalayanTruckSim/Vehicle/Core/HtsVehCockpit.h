@@ -182,15 +182,15 @@ namespace HtsVeh
 		return AngleRad < 0.0 ? WheelTurn::Clockwise : WheelTurn::CounterClockwise;
 	}
 
-	/** The steering wheel as the driver sees it: the sim's road wheel angle (radians, unwrapped, 450 degrees at full lock) followed the way a hand turns a wheel: at most 160 degrees a second, speeding up and slowing
-	 *  down at 600 degrees a second squared (an ease in and out; producer 2026-10-28 in the cab view: "the steering is still moving very fast"; 300 degrees a second was the first limit, the sim's own wheel
-	 *  goes to 450 degrees in 0.6 s). The wanted speed is 6 per second of the angle still to go, so it brakes in time (it needs 21 degrees to stop from the top speed, the gain starts braking at 27) and settles
+	/** The steering wheel as the driver sees it: the sim's road wheel angle (radians, unwrapped, 450 degrees at full lock) followed the way a hand turns a wheel: at most 240 degrees a second, speeding up and slowing
+	 *  down at 800 degrees a second squared (an ease in and out; producer 2026-10-28 in the cab view: "the steering is still moving very fast"; 300 degrees a second was the first limit, the sim's own wheel
+	 *  goes to 450 degrees in 0.6 s). The wanted speed is 6 per second of the angle still to go, so it brakes in time (it needs 36 degrees to stop from the top speed, the gain starts braking at 40) and settles
 	 *  without swinging past. The angle stays unwrapped (turn the mesh by FQuat(axis, angle), never slerp between wrapped values); exact for any frame time (sub-steps of 1 / 240 s). */
 	class WheelFollower
 	{
 	public:
-		static constexpr double MaxRateRadS = 160.0 * 3.14159265358979323846 / 180.0;
-		static constexpr double AccelRadS2 = 600.0 * 3.14159265358979323846 / 180.0;
+		static constexpr double MaxRateRadS = 240.0 * 3.14159265358979323846 / 180.0;
+		static constexpr double AccelRadS2 = 800.0 * 3.14159265358979323846 / 180.0;
 		static constexpr double GainPerS = 6.0;
 		double Update(double TargetRad, double Dt)
 		{

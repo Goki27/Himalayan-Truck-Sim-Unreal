@@ -1315,7 +1315,7 @@ void AHtsTruckPawn::UpdateFeel(float Dt)
 	// the steering wheel follows the road wheels (450 degrees at the full lock of 36), the right-hand turn turns it clockwise for the driver
 	if (bSteerWheelOk && SteeringWheelMesh && LastOutput.Wheels.Num() > 0)
 	{
-		WheelVisualRad = static_cast<float>(WheelFollower.Update(HtsVeh::SteeringWheelAngle(LastOutput.Wheels[0].SteerRad), Dt));       // the sim wheel reaches 450 degrees in 0.6 s: the picture follows at 160 deg/s at most, eased (600 deg/s2), unwrapped (HtsVeh::WheelFollower)
+		WheelVisualRad = static_cast<float>(WheelFollower.Update(HtsVeh::SteeringWheelAngle(LastOutput.Wheels[0].SteerRad), Dt));       // the sim wheel reaches 450 degrees in 0.6 s: the picture follows at 240 deg/s at most, eased (800 deg/s2), unwrapped (HtsVeh::WheelFollower)
 		const FQuat Q(SteerAxis, WheelVisualRad);                                    // the sense is pinned by Test_Feel.cpp: a right turn turns the wheel clockwise for the driver
 		SteeringWheelMesh->SetRelativeLocationAndRotation(SteerPivot - Q.RotateVector(SteerPivot), Q);
 	}
@@ -1414,7 +1414,7 @@ void AHtsTruckPawn::TakeShot(const TCHAR* Tag)
 		const FQuat RelQ = SteeringWheelMesh->GetRelativeRotation().Quaternion();
 		FVector Ax; float Ang;
 		RelQ.ToAxisAndAngle(Ax, Ang);
-		AppendTestLog(FString::Printf(TEXT("STEER shot: key %.2f, road wheel %.1f deg, steering wheel asked %.0f deg, VISUAL (unwrapped, 160 deg/s at most, eased) %.0f deg (orientation %.0f deg about (%.2f %.2f %.2f)); look ahead yaw %.1f pitch %.1f; fov %.0f; %s"), Input.Steer, RoadDeg, WheelDeg, FMath::RadiansToDegrees(WheelVisualRad), FMath::RadiansToDegrees(Ang), Ax.X, Ax.Y, Ax.Z, LookAheadState.Update(0.0, 0.0, 0.0).YawDeg, LookAheadState.Update(0.0, 0.0, 0.0).PitchDeg, CockpitCam ? CockpitCam->FieldOfView : 0.f, *SteerNote));
+		AppendTestLog(FString::Printf(TEXT("STEER shot: key %.2f, road wheel %.1f deg, steering wheel asked %.0f deg, VISUAL (unwrapped, 240 deg/s at most, eased) %.0f deg (orientation %.0f deg about (%.2f %.2f %.2f)); look ahead yaw %.1f pitch %.1f; fov %.0f; %s"), Input.Steer, RoadDeg, WheelDeg, FMath::RadiansToDegrees(WheelVisualRad), FMath::RadiansToDegrees(Ang), Ax.X, Ax.Y, Ax.Z, LookAheadState.Update(0.0, 0.0, 0.0).YawDeg, LookAheadState.Update(0.0, 0.0, 0.0).PitchDeg, CockpitCam ? CockpitCam->FieldOfView : 0.f, *SteerNote));
 	}
 	if (ViewIndex == 1 && CockpitCam) AppendTestLog(FString::Printf(TEXT("COCKPIT shot: look pitch %.0f yaw %.0f, head lift up %.1f cm forward %.1f cm, bob %.1f %.1f cm, eye (cab space) %.1f %.1f %.1f cm; %s"), LookPitch, LookYaw, HeadLiftNow.UpM * 100.0, HeadLiftNow.FwdM * 100.0, HeadBobNow.X * 100.0, HeadBobNow.Y * 100.0, EyeRest.X, EyeRest.Y, EyeRest.Z, *CockpitEyeNote));
 #endif
