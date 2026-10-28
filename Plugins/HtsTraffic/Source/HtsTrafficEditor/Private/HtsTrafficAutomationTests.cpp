@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "HtsContact.h"
+#include "HtsTrafficGround.h"
 #include "HtsTrafficLampsComponent.h"
 #include "HtsTrafficMidFarActor.h"
 #include "HtsTrafficPaint.h"
@@ -31,6 +32,7 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
+#include <limits>
 #include <string_view>
 
 // Runs in the live editor with no click needed (AutomationTestToolset can discover and run these by name): loads the real
@@ -757,6 +759,107 @@ bool FHtsTrafficGroundSnapTest::RunTest(const FString& Parameters)
 		if (Road) Road->Destroy();
 		if (Deck) Deck->Destroy();
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficMidFarFollowTest, "Hts.Traffic.MidFarInstancesFollowTheirVehicles", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficMidFarFollowTest::RunTest(const FString& Parameters)
+{
+	// 2026-10-28, the menu's flight over Haldwani: far vehicles jumped about, then the editor crashed in an instanced mesh's update. The
+	// bookkeeping took RemoveInstance for a swap with the last instance, but an ISM's default removal shifts every later instance down by
+	// one: each later vehicle then drew into its neighbour's slot and the top one past the end. The view flies along the menu's road with a
+	// small tier-A radius, so vehicles keep crossing between tier A and the instances; after each leg every instance must sit on its vehicle.
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	if (!HtsTestSpawnAndRun(Sys, *this)) return false;
+	const float WasRadius = Sys->TierAActorRadius;
+	Sys->TierAActorRadius = 150.0f;
+	const FVector2D Flight[] = { FVector2D(1170.0, 4227.0), FVector2D(1237.0, 4006.0), FVector2D(1259.0, 3860.0), FVector2D(1229.0, 3815.0), FVector2D(1237.0, 4006.0) };
+	int32 WorstMisplaced = 0, Instances = 0;
+	int32 Leg = 0;
+	for (const FVector2D& At : Flight)
+	{
+		// break: halfway, the instance holder is destroyed under the subsystem (the leftover sweep, a level change): it must come back
+		if (++Leg == 3)
+			for (TActorIterator<AHtsTrafficMidFarActor> It(GEditor->GetEditorWorldContext().World()); It; ++It) It->Destroy();
+		Sys->SetObserverPos(At);
+		for (int32 I = 0; I < 40; ++I) Sys->StepSimulation(0.05);
+		WorstMisplaced = FMath::Max(WorstMisplaced, Sys->CountMisplacedMidFarInstances(1.0));
+		Instances = FMath::Max(Instances, Sys->MidFarInstanceCount());
+	}
+	TestTrue(*FString::Printf(TEXT("there were mid/far instances to check (%d at most)"), Instances), Instances > 20);
+	TestEqual(TEXT("every mid/far instance sits on its own vehicle after each leg of the flight"), WorstMisplaced, 0);
+	Sys->TierAActorRadius = WasRadius;
+	Sys->ClearVehicles();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficDrawableTest, "Hts.Traffic.NoBodyIsDrawnWithABrokenTransform", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficDrawableTest::RunTest(const FString& Parameters)
+{
+	// hostile transforms never reach an instance or an actor: NaN, infinity, a place 1000 km out, a zero or NaN scale, a NaN rotation
+	const double NaN = std::numeric_limits<double>::quiet_NaN(), Inf = std::numeric_limits<double>::infinity();
+	TestTrue(TEXT("a car on the map"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FRotator(0.0, 37.0, 0.0), FVector(123400.0, 400600.0, 5000.0))));
+	TestTrue(TEXT("a car far down a valley (z -2 km)"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FRotator::ZeroRotator, FVector(-250000.0, 90000.0, -200000.0))));
+	TestFalse(TEXT("NaN place"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FRotator::ZeroRotator, FVector(NaN, 0.0, 0.0))));
+	TestFalse(TEXT("infinite place"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FRotator::ZeroRotator, FVector(0.0, Inf, 0.0))));
+	TestFalse(TEXT("1000 km out"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FRotator::ZeroRotator, FVector(1.0e8, 0.0, 0.0))));
+	TestFalse(TEXT("zero scale"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1.0, 0.0, 1.0))));
+	TestFalse(TEXT("NaN scale"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(NaN, 1.0, 1.0))));
+	TestFalse(TEXT("NaN rotation"), UHtsTrafficSubsystem::IsDrawableTransform(FTransform(FQuat(NaN, 0.0, 0.0, 1.0), FVector::ZeroVector)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficGroundTraceTest, "Hts.Traffic.TheGroundTraceFindsTheRoadNotWhatStandsOnIt", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficGroundTraceTest::RunTest(const FString& Parameters)
+{
+	// the producer, 2026-10-28, at the menu's flight over Haldwani: vehicles "flying". The wheel trace took the FIRST surface from above, so a
+	// parapet beside the lane, a sign over it or a canopy over a drop lifted a wheel onto its top. A road slab and those things, a wheel's
+	// hub 40 cm over the road (the core's height on the road): the trace must give the road every time, and the floor of a drop under a canopy.
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("editor world"), World)) return false;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("the engine's cube"), Cube)) return false;
+	const FVector Base = GHtsTestSky + FVector(0.0, 0.0, -80000.0);
+	TArray<AStaticMeshActor*> Made;
+	auto Box = [&](const FVector& Centre, const FVector& Scale) // the engine's 1 m cube, blocking everything, as the level's static meshes do
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		AStaticMeshActor* S = World->SpawnActor<AStaticMeshActor>(Centre, FRotator::ZeroRotator, Params);
+		if (!S) return;
+		S->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		S->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		S->SetActorScale3D(Scale);
+		S->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+		Made.Add(S);
+	};
+	const double RoadTop = Base.Z + 50.0;
+	Box(Base, FVector(40.0, 40.0, 1.0));                                                      // the road: 40 x 40 m, top face at RoadTop
+	Box(FVector(Base.X + 500.0, Base.Y, RoadTop + 40.0), FVector(0.3, 0.3, 0.8));             // a parapet 80 cm high
+	Box(FVector(Base.X + 1000.0, Base.Y, RoadTop + 170.0), FVector(0.5, 0.5, 0.4));           // a sign board 1.5-1.9 m over the lane
+	Box(FVector(Base.X + 5000.0, Base.Y, RoadTop + 40.0 - 1050.0), FVector(10.0, 10.0, 1.0)); // a drop: its floor 10 m under the wheel
+	Box(FVector(Base.X + 5000.0, Base.Y, RoadTop + 40.0 + 600.0), FVector(2.0, 2.0, 1.0));    // a tree's crown over the drop, 5.5-6.5 m up
+	Box(FVector(Base.X - 6000.0, Base.Y, RoadTop + 40.0 + 250.0), FVector(3.0, 3.0, 1.0));    // a road in a cut 3 m over the core's height
+	Box(FVector(Base.X - 6000.0, Base.Y, RoadTop + 40.0 - 1050.0), FVector(10.0, 10.0, 1.0)); // ... and a valley 10 m under it
+	struct FCase { const TCHAR* What; double X; double WantZ; };
+	const FCase Cases[] = {
+		{ TEXT("open road"), 200.0, RoadTop },
+		{ TEXT("beside a parapet (the wheel under its top)"), 500.0, RoadTop },
+		{ TEXT("under a sign board"), 1000.0, RoadTop },
+		{ TEXT("a drop under a tree's crown: the floor, not the crown"), 5000.0, RoadTop + 40.0 - 1000.0 },
+		{ TEXT("a road in a cut 3 m up over a valley: the road"), -6000.0, RoadTop + 40.0 + 300.0 },
+	};
+	for (const FCase& C : Cases)
+	{
+		float Z = 0.0f;
+		const bool bHit = HtsTrafficGround::Trace(World, FVector(Base.X + C.X, Base.Y, RoadTop + 40.0), nullptr, Z);
+		TestTrue(*FString::Printf(TEXT("%s: the ground at %.0f cm over the road top (wanted %.0f)"), C.What, bHit ? Z - RoadTop : -99999.0, C.WantZ - RoadTop), bHit && FMath::Abs(Z - C.WantZ) < 2.0);
+	}
+	for (AStaticMeshActor* S : Made) S->Destroy();
 	return true;
 }
 

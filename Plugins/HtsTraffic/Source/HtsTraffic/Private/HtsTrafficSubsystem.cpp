@@ -14,10 +14,12 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Components/AudioComponent.h"
+#include "HtsTrafficGround.h"
 #include "HtsTrafficLampsComponent.h"
 #include "HtsTrafficPaint.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "UnrealClient.h"
 #include "HtsTrafficShellComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
@@ -727,17 +729,31 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 
 		const VehicleCategory Category = V.Brain.Type != nullptr ? V.Brain.Type->Category : VehicleCategory::Hatchback;
 		const FVector LocationCm(Pose.Position.X * 100.0, Pose.Position.Y * 100.0, Pose.Position.Z * 100.0);
+		if (!IsDrawableTransform(FTransform(FRotator(0.0, FMath::RadiansToDegrees(Pose.Heading), 0.0), LocationCm)))
+		{
+			ReportUndrawable(V.Brain.Id, TEXT("tier-A actor (brain pose)"), FTransform(FRotator::ZeroRotator, LocationCm));
+			LivePartIds.Add(V.Brain.Id); // keeps its actor where it last was, rather than a NaN; a new one is not made
+			LiveSkeletalIds.Add(V.Brain.Id);
+			continue;
+		}
 		// what to show: the motion layer between the brain's last two steps (one step late), else the brain's own pose (a vehicle that has
 		// no samples yet: its first frame)
 		FMotionTrack* Track = MotionTracks.Find(V.Brain.Id);
 		Hts::ShownPose Shown;
 		Hts::BrainSample Sample;
-		const bool bShown = Track && Track->Cur.bValid;
+		bool bShown = Track && Track->Cur.bValid;
 		if (bShown)
 		{
 			Sample = Hts::Interpolate(Track->Prev, Track->Cur, DisplayTime);
 			const double L = Track->WheelbaseM > 0.0 ? Track->WheelbaseM : 1.2 * V.Brain.HalfLen();
 			Shown = Hts::MotionStep(Sample, L, Track->Class, static_cast<unsigned>(V.Brain.Id), Dt, Track->State);
+			const FTransform ShownT(FRotator(FMath::RadiansToDegrees(Shown.Pitch), FMath::RadiansToDegrees(Shown.Yaw), FMath::RadiansToDegrees(Shown.Roll + Shown.Lean)),
+				FVector(Shown.FrontAxle.X * 100.0, Shown.FrontAxle.Y * 100.0, Sample.FrontTarget.Z * 100.0));
+			if (!IsDrawableTransform(ShownT) || !FMath::IsFinite(Shown.Centre.X) || !FMath::IsFinite(Shown.Centre.Y) || !FMath::IsFinite(Shown.Steer) || !FMath::IsFinite(Sample.Speed))
+			{
+				ReportUndrawable(V.Brain.Id, TEXT("tier-A actor (motion layer)"), ShownT);
+				bShown = false; // the brain's own pose, which passed the check above
+			}
 		}
 
 		if (const FHtsCataloguePart* Part = PartForCategory(Category, V.Brain.Id))
@@ -828,6 +844,13 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 	UWorld* GameWorld = GetWorld();
 	if (!World.IsValid() || !GameWorld) return;
 
+	if (MidFarActor && !IsValid(MidFarActor)) // destroyed under us (the leftover sweep, a level change): its components and indices are gone too
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: the mid/far instance holder was destroyed; %d instance(s) made again"), MidFarInstances.Num());
+		MidFarActor = nullptr;
+		MidFarInstances.Empty();
+		PaintedInstanceComponents.Empty();
+	}
 	if (!MidFarActor)
 	{
 		MidFarActor = GameWorld->SpawnActor<AHtsTrafficMidFarActor>(FVector::ZeroVector, FRotator::ZeroRotator, MakeTransientSpawnParams());
@@ -838,6 +861,10 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 		if (UStaticMesh* M = LoadOrReport(CampervanStaticMesh, TEXT("CampervanStaticMesh"), LastAssetError)) MidFarActor->CampervanISM->SetStaticMesh(M);
 	}
 
+	// what each far vehicle wants this step, then the removals, then the updates and additions: a component's pending changes must never
+	// hold an update of an index a removal later moves (2026-10-28, an editor crash in an instance update during the menu's flight)
+	struct FWanted { int32 Id; UInstancedStaticMeshComponent* Comp; FTransform T; };
+	TArray<FWanted> Wanted;
 	TSet<int32> LiveIds;
 	const int32 Count = World->VehicleCount();
 	for (int32 I = 0; I < Count; ++I)
@@ -866,28 +893,40 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 			Comp = MidFarActor->ComponentForCategory(MidFarCategory);
 		}
 		if (!Comp) continue;
-		LiveIds.Add(V.Brain.Id);
 
 		const FTransform T(FRotator(0.0, FMath::RadiansToDegrees(Pose.Heading), 0.0),
 			FVector(Pose.Position.X * 100.0, Pose.Position.Y * 100.0, Pose.Position.Z * 100.0));
-
-		FHtsMidFarInstance* Existing = MidFarInstances.Find(V.Brain.Id);
-		if (Existing && Existing->Component.Get() == Comp)
-		{
-			Comp->UpdateInstanceTransform(Existing->Index, T, true, false, true);
-		}
-		else
-		{
-			if (Existing) RemoveMidFarInstance(V.Brain.Id); // its category changed since last sync (shouldn't happen, handled anyway)
-			const int32 NewIndex = Comp->AddInstance(T, true);
-			MidFarInstances.Add(V.Brain.Id, FHtsMidFarInstance{ Comp, NewIndex });
-		}
+		if (!IsDrawableTransform(T)) { ReportUndrawable(V.Brain.Id, TEXT("mid/far instance"), T); continue; } // no body this step: never a NaN to the renderer
+		LiveIds.Add(V.Brain.Id);
+		Wanted.Add({ V.Brain.Id, Comp, T });
 	}
 
 	TArray<int32> ToRemove;
 	for (const TPair<int32, FHtsMidFarInstance>& Pair : MidFarInstances)
 		if (!LiveIds.Contains(Pair.Key)) ToRemove.Add(Pair.Key);
+	for (const FWanted& W : Wanted) // its body changed (shouldn't happen, handled anyway), or its index is gone from its component
+		if (const FHtsMidFarInstance* E = MidFarInstances.Find(W.Id))
+			if (E->Component.Get() != W.Comp || !W.Comp->IsValidInstance(E->Index)) ToRemove.Add(W.Id);
 	for (int32 VehicleId : ToRemove) RemoveMidFarInstance(VehicleId);
+
+	for (const FWanted& W : Wanted)
+	{
+		if (const FHtsMidFarInstance* E = MidFarInstances.Find(W.Id)) W.Comp->UpdateInstanceTransform(E->Index, W.T, true, false, true);
+		else MidFarInstances.Add(W.Id, FHtsMidFarInstance{ W.Comp, W.Comp->AddInstance(W.T, true) });
+	}
+}
+
+void UHtsTrafficSubsystem::ReportUndrawable(int32 VehicleId, const TCHAR* What, const FTransform& T)
+{
+	// at most one line every 2 s, with how many were held back since the last one: the culprit's id, kind and numbers for the next run
+	++UndrawableCount;
+	const double Now = FPlatformTime::Seconds();
+	if (Now - UndrawableLoggedAt < 2.0) return;
+	UndrawableLoggedAt = Now;
+	const FVector P = T.GetLocation(), S = T.GetScale3D();
+	const FQuat Q = T.GetRotation();
+	UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: vehicle %d %s not drawn this step, broken transform (place %s, scale %s, rotation %s); %d held back so far"),
+		VehicleId, What, *P.ToString(), *S.ToString(), *Q.ToString(), UndrawableCount);
 }
 
 void UHtsTrafficSubsystem::RemoveMidFarInstance(int32 VehicleId)
@@ -897,7 +936,7 @@ void UHtsTrafficSubsystem::RemoveMidFarInstance(int32 VehicleId)
 	UInstancedStaticMeshComponent* Comp = Entry->Component.Get();
 	const int32 RemovedIndex = Entry->Index;
 	MidFarInstances.Remove(VehicleId);
-	if (!Comp) return;
+	if (!Comp || !Comp->IsValidInstance(RemovedIndex)) return; // nothing of it left to remove (and nobody to move into its place)
 
 	const int32 LastIndex = Comp->GetInstanceCount() - 1;
 	Comp->RemoveInstance(RemovedIndex);
@@ -912,6 +951,30 @@ void UHtsTrafficSubsystem::RemoveMidFarInstance(int32 VehicleId)
 			break;
 		}
 	}
+}
+
+int32 UHtsTrafficSubsystem::CountMisplacedMidFarInstances(double ToleranceCm) const
+{
+	WaitStep();
+	int32 Bad = 0;
+	for (const TPair<int32, FHtsMidFarInstance>& Pair : MidFarInstances)
+	{
+		const UInstancedStaticMeshComponent* Comp = Pair.Value.Component.Get();
+		const WorldVehicle* V = World.IsValid() ? World->Find(Pair.Key) : nullptr;
+		FTransform T;
+		if (!Comp || !V || !Comp->GetInstanceTransform(Pair.Value.Index, T, true)) { ++Bad; continue; }
+		const VehiclePose Pose = World->PoseOf(*V);
+		if (FVector::Dist(T.GetLocation(), FVector(Pose.Position.X * 100.0, Pose.Position.Y * 100.0, Pose.Position.Z * 100.0)) > ToleranceCm) ++Bad;
+	}
+	return Bad;
+}
+
+bool UHtsTrafficSubsystem::IsDrawableTransform(const FTransform& T)
+{
+	const FVector P = T.GetLocation(), S = T.GetScale3D();
+	const FQuat Q = T.GetRotation();
+	if (P.ContainsNaN() || S.ContainsNaN() || Q.ContainsNaN() || !FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || !FMath::IsFinite(P.Z)) return false;
+	return P.GetAbsMax() < 1.0e7 && FMath::Abs(S.X) > 1e-3 && FMath::Abs(S.Y) > 1e-3 && FMath::Abs(S.Z) > 1e-3;
 }
 
 USkeletalMesh* UHtsTrafficSubsystem::MeshForCategory(Hts::VehicleCategory Category) const
@@ -1064,6 +1127,18 @@ void UHtsTrafficSubsystem::LoadTestArgs()
 		ReadVector(*Close, TEXT("cam"), TestCamM);
 		ReadVector(*Close, TEXT("look"), TestLookM);
 	}
+	bAudit = false;
+	AuditTimer = AuditShotTimer = 0.0f;
+	AuditShotIndex = AuditPhase = AuditPhaseFrames = 0;
+	const TSharedPtr<FJsonObject>* Audit = nullptr;
+	if (Root->TryGetObjectField(TEXT("audit"), Audit))
+	{
+		bAudit = true;
+		double N = 0.0;
+		if ((*Audit)->TryGetNumberField(TEXT("every"), N)) AuditEvery = static_cast<float>(FMath::Max(N, 0.1));
+		if ((*Audit)->TryGetNumberField(TEXT("shot_every"), N)) AuditShotEvery = static_cast<float>(FMath::Max(N, 1.0));
+		(*Audit)->TryGetStringField(TEXT("shots"), AuditShotsDir);
+	}
 	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Test: %s: %d test vehicle(s), close camera %s, log %s"), *Path, TestSpawns.Num(), bTestCloseup ? TEXT("on") : TEXT("off"), *TestLogPath);
 	TestLog(FString::Printf(TEXT("TEST START %d test vehicle(s), close camera %s"), TestSpawns.Num(), bTestCloseup ? TEXT("on") : TEXT("off")));
 #endif
@@ -1078,10 +1153,12 @@ void UHtsTrafficSubsystem::TestLog(const FString& Line) const
 void UHtsTrafficSubsystem::RunTestHooks(float Dt)
 {
 #if !UE_BUILD_SHIPPING
-	if (TestSpawns.Num() == 0 && !bTestCloseup) return;
+	if (TestSpawns.Num() == 0 && !bTestCloseup && !bAudit) return;
 	TestClock += Dt;
 	UWorld* GameWorld = GetWorld();
 	if (!GameWorld || !World.IsValid() || !Net.IsValid()) return;
+	if (bAudit) RunAudit(Dt);
+	if (TestSpawns.Num() == 0 && !bTestCloseup) return;
 
 	// the test vehicles: on the truck's own road, driving the way it faces, AheadM along it (negative: behind)
 	for (FHtsTestSpawn& S : TestSpawns)
@@ -1187,6 +1264,106 @@ void UHtsTrafficSubsystem::RunTestHooks(float Dt)
 		TestLog(FString::Printf(TEXT("TCAR t %.2f vehicle %d %s %s | %s | actor %s roll %.0f deg steer %.1f deg | gap to truck %.1f m solid %d%s"), TestClock, S.Id, *S.Category, *S.Part, *Sim,
 			Part ? TEXT("part-mesh") : (Pack ? TEXT("pack-mesh") : TEXT("none")), Part ? Part->GetRollDegrees() : (Pack ? Pack->GetRollDegrees() : 0.0f), Part ? Part->GetSteerDegrees() : (Pack ? Pack->GetSteerDegrees() : 0.0f),
 			Gap, Shell && Shell->IsSolid() ? 1 : 0, S.Id == TargetId ? TEXT(" (camera)") : TEXT("")));
+	}
+#endif
+}
+
+void UHtsTrafficSubsystem::RunAudit(float Dt)
+{
+#if !UE_BUILD_SHIPPING
+	UWorld* GameWorld = GetWorld();
+	APlayerController* PC = GameWorld ? GameWorld->GetFirstPlayerController() : nullptr;
+	APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager : nullptr;
+	if (!Cam) return;
+	const FVector CamLoc = Cam->GetCameraLocation();
+	const FVector CamFwd = Cam->GetCameraRotation().Vector();
+
+	// the pictures: the view the player sees, then for a few frames a close camera on the worst body in it, then the view back
+	AActor* Target = TierAActorOf(AuditTargetId);
+	if (AuditPhase == 1 && Target)
+	{
+		if (!TestCam.IsValid())
+			if (ACameraActor* C = GameWorld->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator, MakeTransientSpawnParams()))
+			{
+				C->GetCameraComponent()->SetFieldOfView(55.0f);
+				C->GetCameraComponent()->SetConstraintAspectRatio(false);
+				TestCam = C;
+			}
+		if (ACameraActor* C = TestCam.Get())
+		{
+			const FVector Ext = Target->GetComponentsBoundingBox().GetExtent();
+			const FTransform Car(FRotator(0.0, Target->GetActorRotation().Yaw, 0.0), Target->GetActorLocation());
+			const FVector At = Car.TransformPosition(FVector(1.2 * Ext.X, -(1.6 * Ext.X + 150.0), 0.8 * Ext.Z + 120.0));
+			C->SetActorLocationAndRotation(At, (Target->GetActorLocation() + FVector(0.0, 0.0, 0.4 * Ext.Z) - At).Rotation());
+			if (PC->GetViewTarget() != C) { AuditPrevView = PC->GetViewTarget(); PC->SetViewTarget(C); }
+			if (++AuditPhaseFrames == 4)
+				FScreenshotRequest::RequestScreenshot(AuditShotsDir / FString::Printf(TEXT("close_%03d_v%d.png"), AuditShotIndex, AuditTargetId), false, false);
+			if (AuditPhaseFrames >= 6) AuditPhase = 2;
+		}
+		else AuditPhase = 2;
+	}
+	else if (AuditPhase >= 1)
+	{
+		if (AuditPrevView.IsValid() && PC->GetViewTarget() != AuditPrevView.Get()) PC->SetViewTarget(AuditPrevView.Get());
+		AuditPhase = AuditPhaseFrames = 0;
+		++AuditShotIndex;
+	}
+
+	AuditTimer += Dt;
+	AuditShotTimer += Dt;
+	if (AuditTimer < AuditEvery) return;
+	AuditTimer = 0.0f;
+
+	// every body within 200 m of the view or in trouble: its height over the ground under it (a fair trace), its tilt, the first surface
+	// from 2 m above its origin (the old wheel rule), and the core's own height
+	int32 Seen = 0, High = 0, Sunk = 0, Tilted = 0, NoGround = 0;
+	double WorstScore = 0.0;
+	int32 Worst = INDEX_NONE;
+	const auto Check = [&](int32 Id, AActor* A, const TCHAR* Kind)
+	{
+		const WorldVehicle* V = World->Find(Id);
+		if (!A || !V) return;
+		const VehiclePose Pose = World->PoseOf(*V);
+		const FVector P = A->GetActorLocation();
+		const FRotator R = A->GetActorRotation();
+		const double Dist = FVector::Dist(P, CamLoc) * 0.01;
+		const bool bInView = FVector::DotProduct((P - CamLoc).GetSafeNormal(), CamFwd) > 0.7;
+		float GroundZ = 0.0f;
+		const bool bGround = HtsTrafficGround::Trace(GameWorld, P + FVector(0.0, 0.0, 60.0), A, GroundZ);
+		const double Over = bGround ? (P.Z - GroundZ) * 0.01 : 0.0;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsTrafficAudit), false);
+		Q.AddIgnoredActor(A);
+		FHitResult First;
+		const bool bFirst = GameWorld->LineTraceSingleByChannel(First, P + FVector(0.0, 0.0, 260.0), P - FVector(0.0, 0.0, 400.0), ECC_Visibility, Q);
+		const bool bHigh = bGround && Over > 0.4, bSunk = bGround && Over < -0.25, bTilt = FMath::Abs(R.Pitch) > 15.0 || FMath::Abs(R.Roll) > 15.0;
+		const bool bTrouble = bHigh || bSunk || bTilt || !bGround;
+		if (!bTrouble && (!bInView || Dist > 200.0)) return;
+		Seen += bInView ? 1 : 0;
+		High += bHigh ? 1 : 0;
+		Sunk += bSunk ? 1 : 0;
+		Tilted += bTilt ? 1 : 0;
+		NoGround += bGround ? 0 : 1;
+		const double Score = (bInView && Dist < 150.0) ? FMath::Abs(Over) + (bTilt ? 1.0 : 0.0) + (bGround ? 0.0 : 2.0) + 0.001 * (150.0 - Dist) : 0.0;
+		if (Score > WorstScore) { WorstScore = Score; Worst = Id; }
+		TestLog(FString::Printf(TEXT("AUDIT t %.1f vehicle %d %s %s | %.0f m from the view%s | over the ground %s | pitch %.1f roll %.1f | core z %.2f, body z %.2f | first from above: %s | road %d s %.1f d %.2f v %.1f state %d%s%s%s%s"),
+			TestClock, Id, Kind, V->Brain.Type ? *FString(V->Brain.Type->Name.c_str()) : TEXT("?"), Dist, bInView ? TEXT(" (in view)") : TEXT(""),
+			bGround ? *FString::Printf(TEXT("%.2f m"), Over) : TEXT("NONE"), R.Pitch, R.Roll, Pose.Position.Z, P.Z * 0.01,
+			bFirst ? *FString::Printf(TEXT("%s at %.2f m"), First.GetActor() ? *First.GetActor()->GetClass()->GetName() : TEXT("?"), (First.Location.Z - P.Z) * 0.01) : TEXT("nothing"),
+			V->Brain.RoadId, V->Brain.S, V->Brain.D, V->Brain.V, static_cast<int32>(V->Brain.State),
+			bHigh ? TEXT(" HIGH") : TEXT(""), bSunk ? TEXT(" SUNK") : TEXT(""), bTilt ? TEXT(" TILT") : TEXT(""), bGround ? TEXT("") : TEXT(" NOGROUND")));
+	};
+	for (const TPair<int32, TObjectPtr<AHtsTrafficPartVehicleActor>>& Pair : TierAPartActors) Check(Pair.Key, Pair.Value.Get(), TEXT("part"));
+	for (const TPair<int32, TObjectPtr<AHtsTrafficVehicleActor>>& Pair : TierAActors) Check(Pair.Key, Pair.Value.Get(), TEXT("pack"));
+	TestLog(FString::Printf(TEXT("AUDITSUM t %.1f view (%.0f, %.0f, %.0f) m | %d vehicles, %d tier-A | %d in view near | high %d sunk %d tilted %d no ground %d | worst %d"),
+		TestClock, CamLoc.X * 0.01, CamLoc.Y * 0.01, CamLoc.Z * 0.01, VehicleCount(), TierAActorCount(), Seen, High, Sunk, Tilted, NoGround, Worst));
+
+	if (!AuditShotsDir.IsEmpty() && AuditPhase == 0 && AuditShotTimer >= AuditShotEvery)
+	{
+		AuditShotTimer = 0.0f;
+		FScreenshotRequest::RequestScreenshot(AuditShotsDir / FString::Printf(TEXT("view_%03d.png"), AuditShotIndex), false, false);
+		AuditTargetId = Worst;
+		AuditPhase = 1;
+		TestLog(FString::Printf(TEXT("SHOT %d view, then close on vehicle %d"), AuditShotIndex, Worst));
 	}
 #endif
 }

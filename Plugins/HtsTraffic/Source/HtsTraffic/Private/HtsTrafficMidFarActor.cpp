@@ -18,6 +18,7 @@ AHtsTrafficMidFarActor::AHtsTrafficMidFarActor()
 		Comp->SetupAttachment(Root);
 		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Comp->SetMobility(EComponentMobility::Movable);
+		Comp->SetRemoveSwap(); // RemoveInstance moves the last instance into the gap (the subsystem's bookkeeping); the default shifts every later one
 	}
 }
 
@@ -51,6 +52,7 @@ UInstancedStaticMeshComponent* AHtsTrafficMidFarActor::GetOrCreateComponent(cons
 
 	UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
 	Comp->SetupAttachment(GetRootComponent());
+	Comp->SetRemoveSwap();
 	Comp->RegisterComponent();
 	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Comp->SetMobility(EComponentMobility::Movable);

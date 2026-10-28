@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HtsTrafficGround.h"
+#include "HtsTrafficSubsystem.h"
 #include "HtsTrafficShellComponent.h"
 #include "HtsWheelFit.h"
 
@@ -189,6 +190,7 @@ void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double 
 		WheelTimeOwed += DeltaSeconds;
 	}
 	const FTransform Was = GetActorTransform();
+	if (!UHtsTrafficSubsystem::IsDrawableTransform(FTransform(Rotation, SnappedLocation))) return; // the wheel fit went wrong: it stays where it was, never a NaN to the renderer
 	SetActorLocationAndRotation(SnappedLocation, Rotation);
 	if (bTurnWheels && GetActorTransform().Equals(Was, 1e-4)) // the actor did not move (standing): the move updated nothing
 		for (UStaticMeshComponent* Wheel : WheelMeshComp) if (Wheel) Wheel->UpdateComponentToWorld();

@@ -161,6 +161,12 @@ public:
 	 *  the nearest one from the observer. */
 	int32 TierAActorCount() const { return TierAActors.Num() + TierAPartActors.Num(); }
 	int32 MidFarInstanceCount() const { return MidFarInstances.Num(); }
+	/** Mid/far instances not where their vehicle is (by more than ToleranceCm), or whose index is not on their component: 0 when the
+	 *  bookkeeping holds. */
+	int32 CountMisplacedMidFarInstances(double ToleranceCm) const;
+	/** A transform a body may be drawn with: finite, within the map's reach (100 km of the origin), no zero scale. Anything else reaches
+	 *  the renderer as a NaN or a precision-loss matrix (2026-10-28, an editor crash under the menu's flight). */
+	static bool IsDrawableTransform(const FTransform& T);
 	double NearestVehicleDistanceM() const;
 
 	void GetTierCounts(int32& OutNear, int32& OutMid, int32& OutFar) const;
@@ -289,10 +295,22 @@ private:
 	FVector TestCamM = FVector(1.8, -4.2, 0.9), TestLookM = FVector(0.6, 0.0, 0.35); // vehicle frame, metres: nose +X, left -Y
 	float TestClock = 0.0f, TestLogTimer = 0.0f;
 	TWeakObjectPtr<ACameraActor> TestCam;
+	// "audit": {"every": 1, "shot_every": 6, "shots": "<folder>"}: every tier-A body near the view in the log (its height over the ground,
+	// its tilt, what the first surface from above is), and pictures: the player's own view, then a close one of the worst body in it. Works
+	// with no truck (the main menu's flight over the map, the producer's "vehicles flying", 2026-10-28).
+	void RunAudit(float Dt);
+	bool bAudit = false;
+	float AuditEvery = 1.0f, AuditShotEvery = 6.0f, AuditTimer = 0.0f, AuditShotTimer = 0.0f;
+	FString AuditShotsDir;
+	int32 AuditShotIndex = 0, AuditPhase = 0, AuditPhaseFrames = 0, AuditTargetId = INDEX_NONE;
+	TWeakObjectPtr<AActor> AuditPrevView;
 
 	void SyncTierAActors(float Dt);
 	void SyncMidFarInstances();
 	void RemoveMidFarInstance(int32 VehicleId);
+	void ReportUndrawable(int32 VehicleId, const TCHAR* What, const FTransform& T);
+	int32 UndrawableCount = 0;
+	double UndrawableLoggedAt = -1.0e9;
 	USkeletalMesh* MeshForCategory(Hts::VehicleCategory Category) const;
 	/** A catalogue.json part-mesh vehicle for this category, picked stably per vehicle id (so one simulated vehicle keeps
 	 *  the same mesh for its life); false when the category has no catalogue match yet (falls back to the pack mesh). */
