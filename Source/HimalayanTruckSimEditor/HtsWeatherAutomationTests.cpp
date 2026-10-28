@@ -480,6 +480,17 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 }
 
 
+// The project must CONTAIN the weather assets: without them the sky plays with no rain, no stars, no wet roads and only a log warning (the night pictures of 27 Oct had no rain streaks for this reason). This test does not build
+// them (EnsureAssets): it is red in a project where hts.wx.buildassets was never run and committed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherAssetsInProject, "Hts.Weather.ProjectContainsTheWeatherAssets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsWeatherAssetsInProject::RunTest(const FString& Parameters)
+{
+	const TCHAR* Assets[] = { TEXT("/Game/HimalayanTruckSim/Materials/Weather/MPC_HTS_Weather.MPC_HTS_Weather"), TEXT("/Game/HimalayanTruckSim/Materials/Weather/M_HTS_PP_Weather.M_HTS_PP_Weather"), TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface") };
+	for (const TCHAR* Path : Assets)
+		TestNotNull(*FString::Printf(TEXT("%s exists: run hts.wx.buildassets in the editor and commit Content/HimalayanTruckSim/Materials/Weather"), Path), StaticLoadObject(UObject::StaticClass(), nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+	return true;
+}
+
 // The traffic drives in the light of the sky: the world state pushes Daylight01 and the fog visibility into UHtsTrafficSubsystem::SetAmbient when they change (not every frame: SetAmbient waits for the traffic step)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherTrafficAmbient, "Hts.Weather.TrafficGetsTheLightAndTheFog", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FHtsWeatherTrafficAmbient::RunTest(const FString& Parameters)

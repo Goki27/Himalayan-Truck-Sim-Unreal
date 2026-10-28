@@ -321,7 +321,7 @@ HTS_TEST(EnvState_LookFollowsTheLight)
 	const Look Ni = Night.MakeLook(At(1000.0));
 	HTS_CHECK(Ni.SunLux == 0.0);
 	HTS_CHECK(Ni.StarVisibility01 > 0.6);
-	HTS_CHECK(Ni.SuggestedEV100 < 0.0);
+	HTS_CHECK(Ni.bHeadlights == 1 && Ni.SuggestedEV100 >= 0.99 && Ni.SuggestedEV100 < 3.0);   // a night drive is exposed for the road the headlamps light (1 EV100 = 5 lux), not for the starlight: the beam must not burn out
 	HTS_CHECK(Ni.Darkness01 > 0.97);
 	World Rain = Fresh(7, 20, 15.0, Forced(Regime::Storm, 1.0));
 	const Look R = Rain.MakeLook(At(1000.0));
@@ -665,4 +665,28 @@ HTS_TEST(EnvState_DaylightForTheTrafficFollowsTheSceneLight)
 		const double Noon = DaylightFromSceneLux(W.MakeLook(Road).SceneLux);
 		HTS_CHECK(Midnight < 0.1 && Noon > 0.9);
 	}
+}
+
+// The night exposure follows the headlamps: with the lights on the auto exposure window never goes more sensitive than the road a dipped beam lights (a 25 lux patch of dark asphalt is 0.8 cd/m2: EV100 1 shows it mid grey; at the
+// starlight's -9 it was a white blob and the rest of the road black)
+HTS_TEST(EnvState_NightExposureServesTheHeadlamps)
+{
+	double Last = -100.0;
+	for (double Hour = 12.0; Hour <= 30.0; Hour += 0.25)   // noon to the next dawn
+	{
+		World W = Fresh(11, 9, std::fmod(Hour, 24.0), Forced(Regime::Clear));
+		const Look L = W.MakeLook(At(1000.0));
+		HTS_CHECK(std::isfinite(L.SuggestedEV100) && L.ExposureMinEV < L.SuggestedEV100 && L.SuggestedEV100 < L.ExposureMaxEV);
+		if (L.bHeadlights) HTS_CHECK(L.SuggestedEV100 >= 0.99);   // lights on: never more sensitive than the lit road
+		else HTS_CHECK(L.SuggestedEV100 > 3.0);                    // lights off: it is bright enough that the plain formula applies
+		(void)Last;
+	}
+	// the day is untouched: noon follows the light exactly
+	World Noon = Fresh(6, 21, 12.2, Forced(Regime::Clear));
+	const Look N = Noon.MakeLook(At(1000.0));
+	HTS_CHECK_NEAR(N.SuggestedEV100, std::log2(N.SceneLux / 2.5), 1e-6);
+	// a dark storm afternoon needs lights too and is exposed for them, not for the dark sky alone
+	World Storm = Fresh(7, 20, 15.0, Forced(Regime::Storm, 1.0));
+	const Look S = Storm.MakeLook(At(1000.0));
+	HTS_CHECK(!S.bHeadlights || S.SuggestedEV100 >= 0.99);
 }

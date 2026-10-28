@@ -17,6 +17,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "HtsVehicleLampsComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -115,6 +116,30 @@ namespace
 		}
 		UE_LOG(LogTemp, Log, TEXT("hts.wx.testscene: built (ground at real altitude 1,200 m)"));
 	}
+
+	/** The player's real lamp component (UHtsVehicleLampsComponent, what the pawn uses) on the lab truck instead of the two lab spot lights: to see its beams on the road at night. */
+	void BuildLamps(UWorld* W)
+	{
+		if (!W) return;
+		for (TActorIterator<ASpotLight> It(W); It; ++It) if (It->ActorHasTag(SceneTag)) It->Destroy();
+		AStaticMeshActor* Body = Spawn(W, Mesh(TEXT("Cube")), FVector(0, 200.f, GroundZ), FVector(1.f), FRotator::ZeroRotator, nullptr, nullptr);   // unscaled parent at ground level: lamp positions are metres above the road
+		if (!Body) return;
+		Body->GetStaticMeshComponent()->SetVisibility(false);
+		Hts::LampLayout L;
+		auto Put = [](double* P, double X, double Y, double Z) { P[0] = X; P[1] = Y; P[2] = Z; };
+		Put(L.HeadL, 400, -90, 105); Put(L.HeadR, 400, 90, 105); Put(L.TailL, -400, -90, 110); Put(L.TailR, -400, 90, 110);
+		Put(L.IndFL, 400, -110, 95); Put(L.IndFR, 400, 110, 95); Put(L.IndRL, -400, -110, 100); Put(L.IndRR, -400, 110, 100);
+		L.HeadLensCm = 18; L.TailLensCm = 10; L.IndicatorLensCm = 8;
+		UHtsVehicleLampsComponent* Lamps = NewObject<UHtsVehicleLampsComponent>(Body, TEXT("Lamps"));
+		Lamps->Setup(Body->GetStaticMeshComponent(), L);
+		Hts::LampState S;
+		S.bDipped = true; S.bPosition = true;
+		Lamps->SetState(S);
+		UE_LOG(LogTemp, Log, TEXT("hts.wx.lamps: the player's lamp component is on the lab truck, dipped beam on"));
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs GTestLamps(TEXT("hts.wx.lamps"), TEXT("hts.wx.lamps: put the player's lamp component (dipped beam on) on the lab truck in place of the lab spot lights"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { BuildLamps(World); }));
 
 	FAutoConsoleCommandWithWorldAndArgs GTestScene(TEXT("hts.wx.testscene"), TEXT("hts.wx.testscene: build a small test scene (road, plain, hills, trees, a truck-sized box with headlights, a camera) to look at the sky and the weather in an empty map"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { BuildScene(World); }));

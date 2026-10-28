@@ -644,6 +644,7 @@ namespace HtsEnv
 		L.Ice01 = S.Ice01;
 		L.Darkness01 = S.Darkness01;
 		L.SuggestedEV100 = Clamp(std::log2(std::max(L.SceneLux, 1e-9) / 2.5), -9.0, 17.0);
+		if (S.bNeedHeadlights) L.SuggestedEV100 = std::max(L.SuggestedEV100, 1.0);   // lights on: exposed for the road a dipped beam lights (25 lux on dark asphalt = 0.8 cd/m2 = EV100 1), never for the starlight: at -9 a beam is a white blob and the rest black
 		L.ExposureMinEV = Clamp(L.SuggestedEV100 - 1.5, -9.0, 17.0);
 		L.ExposureMaxEV = Clamp(L.SuggestedEV100 + 1.5, -9.0, 17.0);
 		L.SaturationScale = Clamp(1.0 - 0.35 * Atten - 0.4 * S.FogAmount01 - 0.3 * S.Darkness01, 0.3, 1.0);
