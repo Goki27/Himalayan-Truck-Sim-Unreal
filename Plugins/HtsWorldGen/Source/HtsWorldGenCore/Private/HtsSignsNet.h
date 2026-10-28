@@ -56,8 +56,12 @@ namespace HtsSigns
 		std::string Name;
 		std::vector<Pt3> P;
 		std::vector<double> Cum;              // distance along the road at every point
+		std::vector<std::array<double, 6>> Apex;   // widened hairpin apexes: centre x, y, z, outer radius, direction x, y (the plugin's FHtsApex, D-HP1)
 		double Len = 0.0;
 	};
+
+	/** Metres the surface of road R grows beyond the half width Half at (X, Y, Z): a widened hairpin apex. The same rule as FHtsApex::ExtraAt (HtsRoadNetwork.cpp), kept in plain C++ for the standalone build; without the fade at the road ends (FHtsRoad::ApexEndFade), so a sign keeps clear of a little more. */
+	double ApexExtra(const Road& R, double X, double Y, double Z, double Half);
 
 	struct Arm { int64_t Uid = -1; int Idx = -1; int Side = 0; };       // Idx: index of the road in Net::Roads
 

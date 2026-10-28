@@ -64,7 +64,7 @@ namespace
 				{
 					Ax.Add(static_cast<float>(R.Pts[i].X)); Ay.Add(static_cast<float>(R.Pts[i].Y));
 					Bx.Add(static_cast<float>(R.Pts[i + 1].X)); By.Add(static_cast<float>(R.Pts[i + 1].Y));
-					Half.Add(static_cast<float>(H));
+					Half.Add(static_cast<float>(H + FMath::Max(R.ApexExtra(R.Pts[i], H), R.ApexExtra(R.Pts[i + 1], H))));   // (+ a widened hairpin apex)
 				}
 				for (const FVector3d& P : R.Pts) { X0 = FMath::Min(X0, P.X); Y0 = FMath::Min(Y0, P.Y); X1 = FMath::Max(X1, P.X); Y1 = FMath::Max(Y1, P.Y); }
 			}

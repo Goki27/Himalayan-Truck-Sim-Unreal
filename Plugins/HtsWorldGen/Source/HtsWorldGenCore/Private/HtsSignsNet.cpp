@@ -31,6 +31,21 @@ namespace HtsSigns
 		size_t SearchRight(const std::vector<double>& A, double V) { return static_cast<size_t>(std::upper_bound(A.begin(), A.end(), V) - A.begin()); }
 	}
 
+	double ApexExtra(const Road& R, double X, double Y, double Z, double Half)
+	{
+		double E = 0.0;
+		for (const std::array<double, 6>& A : R.Apex)
+		{
+			if (std::fabs(Z - A[2]) > 2.0) continue;
+			const double Vx = X - A[0], Vy = Y - A[1], D = std::hypot(Vx, Vy);
+			if (!(D > 1e-6)) continue;
+			const double Cos = (Vx * A[4] + Vy * A[5]) / D;
+			const double T = std::min(std::max((Cos + 0.643) / 0.643, 0.0), 1.0);           // smoothstep from -0.643 to 0 (FMath::SmoothStep)
+			E = std::max(E, std::max(0.0, A[3] - D - Half) * T * T * (3.0 - 2.0 * T));
+		}
+		return E;
+	}
+
 	double Shoulder(int Cls)
 	{
 		switch (Cls)
@@ -120,6 +135,17 @@ namespace HtsSigns
 				{
 					const double* Row = &Pts->V[I * static_cast<size_t>(Pts->Stride)];
 					Rd.P[I].X = Row[0]; Rd.P[I].Y = Row[1]; Rd.P[I].Z = Pts->Stride >= 3 ? Row[2] : 0.0;
+				}
+			}
+			const JValue* Ap = R.Get("apex");
+			if (Ap && Ap->K == JValue::Kind::Mat && Ap->Stride >= 6)
+			{
+				for (size_t I = 0; I < Ap->Size(); ++I)
+				{
+					const double* Row = &Ap->V[I * static_cast<size_t>(Ap->Stride)];
+					bool bOk = std::fabs(Row[0]) <= MAX_COORD && std::fabs(Row[1]) <= MAX_COORD && std::isfinite(Row[2]) && Row[3] > 0.0 && Row[3] < 200.0 && std::isfinite(Row[4]) && std::isfinite(Row[5]);
+					const double Dl = bOk ? std::hypot(Row[4], Row[5]) : 0.0;
+					if (bOk && Dl > 1e-6) Rd.Apex.push_back({ Row[0], Row[1], Row[2], Row[3], Row[4] / Dl, Row[5] / Dl });
 				}
 			}
 			Rd.Cum.assign(Rd.P.size() > 1 ? Rd.P.size() : 1, 0.0);
@@ -244,7 +270,8 @@ namespace HtsSigns
 			{
 				if (FirstSeg[U] < 0) FirstSeg[U] = static_cast<int>(Ax.size());
 				Ax.push_back(R.P[K].X); Ay.push_back(R.P[K].Y); Bx.push_back(R.P[K + 1].X); By.push_back(R.P[K + 1].Y);
-				Su.push_back(static_cast<int>(U)); Hh.push_back(Hw);
+				const double Ex = R.Apex.empty() ? 0.0 : std::max(ApexExtra(R, R.P[K].X, R.P[K].Y, R.P[K].Z, Hw), ApexExtra(R, R.P[K + 1].X, R.P[K + 1].Y, R.P[K + 1].Z, Hw));
+				Su.push_back(static_cast<int>(U)); Hh.push_back(Hw + Ex);          // (a widened hairpin apex is road too: no sign on it)
 			}
 		}
 		for (size_t I = 0; I < J.size(); ++I)

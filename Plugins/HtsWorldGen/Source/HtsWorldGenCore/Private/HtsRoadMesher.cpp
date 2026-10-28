@@ -706,6 +706,14 @@ void FHtsRoadMesher::PrepareNetwork(const FHtsRoadNetwork& NetIn, const FHtsMesh
 		if (Turns > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: closed links: %d open roads end at a closed one and get a turning area"), Turns);
 		if (Stats) Stats->ClosedLinks = MoveTemp(Closed);
 	}
+	if (Options.bApexes)
+	{
+		// last: the courses and heights are final here; the apex is a rule in plan around the turn, so the strips, the carve and the furniture all read the same widening
+		Cur.Reindex();
+		const int32 Widened = HtsHairpins::WidenApexes(Cur, Options.Hairpins);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("network ops: hairpins: %d apexes widened on the outer side for the truck's swept path (up to %.1f m, %.1f m on numbered roads)"), Widened, Options.Hairpins.MaxApexM, Options.Hairpins.ApexCap(0));
+		if (Stats) Stats->ApexesWidened = Widened;
+	}
 	Out = MoveTemp(Cur);
 	Out.Reindex();
 }

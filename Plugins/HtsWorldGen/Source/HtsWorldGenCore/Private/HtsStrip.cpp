@@ -297,6 +297,20 @@ void FHtsStrip::Build()
 		}
 	}
 	V.SetNumUninitialized(NSt * Nc);
+	// a widened hairpin apex (FHtsRoad::Apexes, D-HP1): the outer edge column on the side away from the turn's centre goes out by the widening; the lanes and their lines stay
+	TArray<double> ExL, ExR;
+	ExL.Init(0.0, NSt); ExR.Init(0.0, NSt);
+	if (Road)
+	{
+		for (int32 i = 0; i < NSt; ++i)
+			for (const FHtsApex& A : Road->Apexes)
+			{
+				const double E = A.ExtraAt(P[i], Half) * Road->ApexEndFade(P[i]);
+				if (E <= 0.0) continue;
+				double& Side = A.SideAt(P[i], T[i]) > 0 ? ExL[i] : ExR[i];
+				Side = FMath::Max(Side, E);
+			}
+	}
 	for (int32 i = 0; i < NSt; ++i)
 	{
 		const FVector2d N2(-T[i].Y, T[i].X);
@@ -305,6 +319,8 @@ void FHtsStrip::Build()
 			double L = Lat[j];
 			const bool bInner = (L * Kst[i]) > 0.0;
 			if (bInner && FMath::Abs(L) > Lim[i]) L = (L > 0.0 ? 1.0 : -1.0) * Lim[i];
+			if (j == 0) L -= ExR[i];
+			else if (j == Nc - 1) L += ExL[i];
 			V[i * Nc + j] = FVector3d(P[i].X + N2.X * L, P[i].Y + N2.Y * L, P[i].Z + Dz[i * Nc + j]);
 		}
 	}
@@ -331,7 +347,8 @@ void FHtsStrip::Build()
 		{
 			if (bUseCondition) C[i * Nc + j] = Cond->VertexData(S[i], Lat[j], Half);
 			else C[i * Nc + j] = FColor(60, static_cast<uint8>(FMath::Clamp(FMath::Pow(FMath::Abs(Lat[j]) / Half, 1.6), 0.0, 1.0) * 255.0), 0, 255);
-			UV[i * Nc + j] = FVector2f(static_cast<float>(MarkU(Lat[j])), static_cast<float>(S[i]));
+			const double Lu = j == 0 ? Lat[j] - ExR[i] : (j == Nc - 1 ? Lat[j] + ExL[i] : Lat[j]);      // (the widened shoulder is not stretched: its u goes on 1:1)
+			UV[i * Nc + j] = FVector2f(static_cast<float>(MarkU(Lu)), static_cast<float>(S[i]));
 		}
 	}
 }

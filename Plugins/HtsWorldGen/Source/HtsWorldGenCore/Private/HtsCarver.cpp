@@ -316,6 +316,8 @@ namespace HtsCarveImpl
 		double Ax = 0, Ay = 0, Bx = 0, By = 0, Az = 0, Dz = 0;
 		double Abx = 0, Aby = 0, L2 = 0;
 		double Cum = 0;                                   // plan arclength of the road at the start of the segment (the span opening needs the distance to the deck ends)
+		double Extra = 0;                                 // a widened hairpin apex (FHtsRoad::Apexes): the surface, the verge and the faces reach this much farther on the side away from (ExCx, ExCy)
+		double ExCx = 0, ExCy = 0;                        // the centre of that turn
 		uint8 Flags = 0;
 	};
 
@@ -334,6 +336,7 @@ namespace HtsCarveImpl
 	{
 		int32 Cls = 0;
 		double Half = 0, Flat = 0, Band = 0;          // half carriageway + shoulder, + drain, + MaxBandM
+		double MaxExtra = 0;                          // the largest FSeg::Extra of the road (0 on almost every road)
 		int32 NSeg = 0;
 		const TArray<FVector3d>* Pts = nullptr;
 		TArray<FSeg> Segs;
@@ -796,7 +799,7 @@ namespace HtsCarveImpl
 				Op.MinX = FMath::Min(Op.MinX, P[k].X); Op.MaxX = FMath::Max(Op.MaxX, P[k].X);
 				Op.MinY = FMath::Min(Op.MinY, P[k].Y); Op.MaxY = FMath::Max(Op.MaxY, P[k].Y);
 			}
-			if (!MakeWindow(Op.MinX - R.Band, Op.MinY - R.Band, Op.MaxX + R.Band, Op.MaxY + R.Band, Op.Win)) continue;
+			if (!MakeWindow(Op.MinX - R.Band - R.MaxExtra, Op.MinY - R.Band - R.MaxExtra, Op.MaxX + R.Band + R.MaxExtra, Op.MaxY + R.Band + R.MaxExtra, Op.Win)) continue;
 			Out.Add(Op);
 		}
 	}
@@ -1122,6 +1125,21 @@ namespace HtsCarveImpl
 				BuildRoad(i, R.Pts, R.Cls, R.Width, R.bBridge || R.bTunnel, !R.Structure.IsEmpty(), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1), R.bTunnel, OpeningClearM > 0.0 && R.bBridge && !R.bTunnel,
 					R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2), R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2 + 1));          // an end of a tunnel that no road leads out of is closed inside the hill
 				if (SkipUids.Contains(R.Uid)) { for (FSeg& Sg : Roads[i].Segs) Sg.Flags |= SegDegenerate; }          // debugging aid: HTS_CARVE_SKIP_UIDS=25154,103 leaves these roads out of the carve
+				if (R.Apexes.Num() && Roads[i].Pts)
+				{
+					// the widened apex of a hairpin: the ground under the wider surface is cut / filled as the road is, on the outer side only (the island inside the turn holds the other leg up)
+					FWorkRoad& W = Roads[i];
+					const TArray<FVector3d>& Wp = *W.Pts;
+					for (int32 k = 0; k < W.NSeg; ++k)
+					{
+						for (const FHtsApex& Ap : R.Apexes)
+						{
+							const double E = FMath::Max(Ap.ExtraAt(Wp[k], W.Half) * R.ApexEndFade(Wp[k]), Ap.ExtraAt(Wp[k + 1], W.Half) * R.ApexEndFade(Wp[k + 1]));
+							if (E > W.Segs[k].Extra) { W.Segs[k].Extra = E; W.Segs[k].ExCx = Ap.X; W.Segs[k].ExCy = Ap.Y; }
+						}
+						W.MaxExtra = FMath::Max(W.MaxExtra, W.Segs[k].Extra);
+					}
+				}
 				if (R.bTunnel)
 				{
 					int32 SpanSegs = 0;
@@ -1391,7 +1409,7 @@ namespace HtsCarveImpl
 		{
 			const FRoadOp& Op = RoadOps[OpIdx];
 			const FWorkRoad& R = Roads[Op.Road];
-			const double Cut = Stage == 0 ? R.Band : (Stage == 1 ? R.Flat : R.Half);
+			const double Cut = (Stage == 0 ? R.Band : (Stage == 1 ? R.Flat : R.Half)) + R.MaxExtra;
 			FRect Rc = Intersect(T, Op.Win);
 			if (Stage != 0) Rc = Intersect(Rc, RectAround(Op.MinX, Op.MinY, Op.MaxX, Op.MaxY, Cut));
 			if (Rc.IsEmpty()) continue;
@@ -1414,17 +1432,18 @@ namespace HtsCarveImpl
 					const double D = std::hypot(X - Px, Y - Py);
 					const double RoadZ = (G.Az + Tt * G.Dz) - SinkM;
 					const int64 V = static_cast<int64>(J) * N + I;
+					const double Ex = (G.Extra > 0.0 && (X - G.ExCx) * (X - G.ExCx) + (Y - G.ExCy) * (Y - G.ExCy) > (Px - G.ExCx) * (Px - G.ExCx) + (Py - G.ExCy) * (Py - G.ExCy)) ? G.Extra : 0.0;   // (outer side of the turn only)
 					if (Stage == 0)
 					{
-						if (D <= R.Band && D > R.Flat) FaceClip(V, X, Y, Px, Py, D, R.Flat, RoadZ);
+						if (D <= R.Band + Ex && D > R.Flat + Ex) FaceClip(V, X, Y, Px, Py, D, R.Flat + Ex, RoadZ);
 					}
 					else if (Stage == 1)
 					{
-						if (D <= R.Flat && D > R.Half) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
+						if (D <= R.Flat + Ex && D > R.Half + Ex) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
 					}
 					else
 					{
-						if (D <= R.Half) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
+						if (D <= R.Half + Ex) { ZP[V] = static_cast<float>(RoadZ); if (MaskP) MaskP[V] |= 2; }
 					}
 				}
 			}

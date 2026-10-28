@@ -16,6 +16,22 @@ namespace HtsRoadAccess
 	constexpr uint8 Closed = 8;      // closed by the generator: a link it made that no laden truck can climb (HtsGrades::CloseSteepLinks), road-closed barriers at both ends, not in the road graph
 }
 
+/**
+ * The widened apex of a hairpin (HtsHairpins::WidenApexes, D-HP1, producer 2026-10-28): around the centre of the turn the road surface reaches OuterR on the side away from the centre, so the truck's swept path fits.
+ * A rule in plan, not a list of points: it holds for every station of the road near the apex whatever resampling the strip, the carve or the furniture use; it fades out on the legs as they leave the circle
+ * and beyond 90-130 degrees from the apex direction, and leaves stations at another level alone (a stacked leg passing over or under).
+ */
+struct HTSWORLDGENCORE_API FHtsApex
+{
+	double X = 0.0, Y = 0.0, Z = 0.0;   // centre of the turn, height of the apex
+	double OuterR = 0.0;                // the outer edge reaches this far from the centre
+	double DirX = 1.0, DirY = 0.0;      // unit direction from the centre to the apex
+	/** Metres the surface grows beyond the half width Half at P (0: not here). */
+	double ExtraAt(const FVector3d& P, double Half) const;
+	/** The side of the road (seen along its course, tangent T) that grows: +1 left, -1 right. */
+	int32 SideAt(const FVector3d& P, const FVector2d& T) const { return (P.X - X) * -T.Y + (P.Y - Y) * T.X >= 0.0 ? 1 : -1; }
+};
+
 struct HTSWORLDGENCORE_API FHtsRoad
 {
 	int32 Uid = -1;
@@ -43,8 +59,14 @@ struct HTSWORLDGENCORE_API FHtsRoad
 	float MaxWeightT = 0.0f;         // posted weight limit, tonnes
 	float MaxHeightM = 0.0f;         // posted height limit, metres
 	bool bMade = false;              // a piece the generator made (a link to a free end, a bridged pair, the road beyond a deck end), no road of the data behind it; pieces split off keep it (not written)
+	TArray<FHtsApex> Apexes;         // widened hairpin apexes on this road ("apex" in the JSON; the last stage before the meshes sets them)
 
 	double Length() const;
+
+	/** Metres the surface grows beyond the half width Half at P on its outer side (the largest of the apexes; 0 on almost every road). */
+	double ApexExtra(const FVector3d& P, double Half) const { double E = 0.0; for (const FHtsApex& A : Apexes) E = FMath::Max(E, A.ExtraAt(P, Half)); return E * ApexEndFade(P); }
+	/** The widening fades out over the last 6 m before either end of the road: a junction surface or the next road takes over there (two widened strips meeting at a sharp node fanned over each other: rb5, M04 +150). */
+	double ApexEndFade(const FVector3d& P) const { if (Pts.Num() < 2) return 0.0; const double D = FMath::Min(FVector2d::Distance(FVector2d(P.X, P.Y), FVector2d(Pts[0].X, Pts[0].Y)), FVector2d::Distance(FVector2d(P.X, P.Y), FVector2d(Pts.Last().X, Pts.Last().Y))); return FMath::SmoothStep(0.0, 6.0, D); }
 
 	/** Pts were turned round: the one-way direction and the way offset follow. */
 	void ReverseTags();

@@ -139,6 +139,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	{ FString Si; if (FParse::Value(*Params, TEXT("Sites="), Si) && !Si.IsEmpty()) O.SitesFile = FPaths::ConvertRelativePathToFull(Si); }
 	if (FParse::Value(*Params, TEXT("Lat0="), O.Geo.Lat0) | FParse::Value(*Params, TEXT("Lon0="), O.Geo.Lon0)) O.Geo.Update();            // the centre of the map where the project settings do not hold the region (a build copy)
 	O.Mesher.Widen.bEnabled = !FParse::Param(*Params, TEXT("NoWiden"));
+	O.Mesher.bApexes = !FParse::Param(*Params, TEXT("NoApexes"));                                  // hairpin apexes widened for the truck (D-HP1)
 	O.Mesher.bTrueArmAngle = !FParse::Param(*Params, TEXT("OldArmAngle"));
 	{ int32 ME = 0; if (FParse::Value(*Params, TEXT("MaxExamples="), ME)) FHtsAcceptance::SetMaxExamples(ME); }
 	FParse::Value(*Params, TEXT("WidthScale="), O.Mesher.Widen.Scale);
@@ -392,6 +393,14 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 	TArray<float> CarvedZ;
 	auto HullsAndCarve = [&]() -> bool
 	{
+		if (Opt.Mesher.bApexes)
+		{
+			// the hairpin apexes once more on the network as it is carved: the viaducts, tunnels, deck ends and the ground repair after the preparation split and move roads (rb7: SH 41 at 670, 3294
+			// had no apex in the result, the stage had seen the turn before them)
+			Out.Prepared.Reindex();
+			const int32 W = HtsHairpins::WidenApexes(Out.Prepared, Opt.Mesher.Hairpins);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("generate: hairpins: %d apexes widened on the network that is carved"), W);
+		}
 		TArray<FHtsPadHull> Hulls;
 		{
 			FHtsMesherOptions First = MesherOpt;

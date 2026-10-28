@@ -4,6 +4,7 @@
 #include "HtsCarver.h"
 #include "HtsGeoRef.h"
 #include "HtsGrades.h"
+#include "HtsHairpins.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
 #include "HtsNetworkOps.h"
@@ -71,6 +72,8 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsNetGradeOptions NetGrades;           // then the whole network together: NH / SH 14 %, MDR 16 %, 8 % into junctions and hairpins, every height within 8 m (studio head, 2026-10-26; -NoNetGrades)
 	FHtsLinkCloseOptions CloseLinks;         // then the links the generator made that are still steeper than a laden truck climbs are closed to vehicles (studio head D-GRD1, 2026-10-27; -NoCloseLinks)
 	FHtsBendOptions Bends;                   // bends tighter than a truck can turn are rounded (the data's corners come out of the 19:1 squeeze with two metres radius)
+	bool bApexes = true;                     // the hairpins the player's truck cannot turn get their apex widened on the outer side, last of the network stages (D-HP1, producer 2026-10-28; -NoApexes)
+	FHtsHairpinOptions Hairpins;
 	FHtsRestoreOptions Restore;              // the main roads that the data step cut out are taken back from the numbered-road skeleton (Restore.Skeleton; register row I112)
 };
 
@@ -116,6 +119,7 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 LostDropped = 0;           // roads that led nowhere and were removed (always 0 since 2026-10-23: no road is removed)
 	double LostMetres = 0.0;
 	int32 DeckEndsExtended = 0;      // bridges that ended in the open and got a road beyond the end
+	int32 ApexesWidened = 0;         // hairpin apexes widened for the truck (HtsHairpins::WidenApexes)
 	TArray<FHtsClosedLink> ClosedLinks;   // made links too steep for a laden truck, closed to vehicles (HtsGrades::CloseSteepLinks)
 	int32 DeadEndsKept = 0;          // spurs, islands, roads that lead nowhere and decks at a free end that the old pass removed: all stay, every free end gets its turning area
 	int32 LostKept = 0;              // ... of which lead nowhere (a free end outside every place of the map)

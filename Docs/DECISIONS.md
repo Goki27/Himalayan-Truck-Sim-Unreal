@@ -6,6 +6,27 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-28
 
+**D-HP1 A hairpin the truck cannot turn gets its apex widened on the outer side; where another road stands there, it stays on the list for the geometry work** (road-look session, on the producer's order of 2026-10-28 "fix everything"; register I135, the list in `ROAD_HAIRPINS.md`)
+- **Finding:** a 6x4 stuck in a Kathgodam - Nainital switchback. Measured with the truck's swept path (inner rear wheel on 11.5 m, 2.5 m wide, 6.2 m tandem centre to front), 1,737 of the map's 1,949 hairpins on truck roads do not fit it:
+  - the bend opener's 9 m (NH / SH) leaves the outer edge 1.5-3 m short;
+  - many bends of the data are corners of 2-6 m;
+  - on the numbered roads, 146 have another road at another level over or beside the turn (stacked legs).
+- **Options:**
+  - (a) widen the apex on the outer side (real practice on hill roads; the main chat's 1.5-3 m);
+  - (b) open every bend to the truck's radius: the legs of a squeezed switchback are not that far apart;
+  - (c) push the other leg out: a geometry move of 5-15 m for most of the stacked legs;
+  - (d) leave it.
+- **Decision: (a) now, (b) / (c) later per place, with the list.**
+  - 3 m on every truck road, and a turning apron of up to 9 m on NH / SH / MDR: a highway the truck cannot pass is worse than a wide apron.
+  - Never over another surface at the same level. Never so close to a road at another level that the apron's earthwork (verge, wall and face run) reaches it.
+  - Not on village lanes (3 m, 729 of them would need more than 3 m).
+  - Not in the last 6 m before a road end (the junction surface takes over).
+- **Why:** the truck must pass every highway hairpin; a widened apex is what the road authority builds; the geometry moves are the switchback work D-GRD1 left open, and the finder now names every place they are needed.
+- **Whole-map run** (rb8 against the same build with `-NoApexes`):
+  - better: N47, hairpins the truck cannot turn (1,737 -> 1,643); numbered roads too tight 0 / 0 / 4 (NH / SH / MDR);
+  - unchanged: N40;
+  - worse: G03, buried or floating spots (66 -> 80) and M04, overlaps (2,804 -> 2,861), from the apron earthwork, mostly on ODR and MDR.
+
 **D-VAL1 The Tahr is validated against real references; failures are fixes** (the producer, 2026-10-28: "why did you not measure against a real reference?")
 - **The suite:** `Test_ValidationTahr.cpp`, 12 tests, 34 rows. Each row gives the case, the source, the reference, our value and the verdict. The table is in `Research/TRUCK_PHYSICS_REFERENCE.md` section 15.
 - **Sources:**

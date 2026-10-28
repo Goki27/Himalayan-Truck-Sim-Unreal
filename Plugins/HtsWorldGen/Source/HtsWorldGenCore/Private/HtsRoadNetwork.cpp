@@ -38,6 +38,17 @@ double FHtsRoad::WayLow() const
 	return FMath::Max(0.0, WayDir >= 0 ? WayOff : WayOff - RealMetres);
 }
 
+double FHtsApex::ExtraAt(const FVector3d& P, double Half) const
+{
+	if (FMath::Abs(P.Z - Z) > 2.0) return 0.0;                     // a leg at another level
+	const double Vx = P.X - X, Vy = P.Y - Y;
+	const double D = FMath::Sqrt(Vx * Vx + Vy * Vy);
+	if (!(D > 1e-6) || !(OuterR > 0.0)) return 0.0;
+	const double Cos = (Vx * DirX + Vy * DirY) / D;
+	const double Fade = FMath::SmoothStep(-0.643, 0.0, Cos);           // full to 90 degrees from the apex, none beyond 130
+	return FMath::Max(0.0, OuterR - D - Half) * Fade;
+}
+
 double FHtsRoad::Length() const
 {
 	double L = 0.0;
@@ -138,6 +149,22 @@ bool FHtsRoadNetwork::LoadJson(const FString& File, FString& OutError)
 				if (P.IsArray() && P.Size() >= 3 && P[0].IsNumber() && P[1].IsNumber() && P[2].IsNumber()) R.Pts.Add(FVector3d(P[0].GetDouble(), P[1].GetDouble(), P[2].GetDouble()));
 			}
 		}
+		const auto ApexIt = E.FindMember("apex");                       // widened hairpin apexes: [x, y, z, outer radius, dir x, dir y]; a bad entry is left out
+		if (ApexIt != E.MemberEnd() && ApexIt->value.IsArray())
+		{
+			for (const rapidjson::Value& A : ApexIt->value.GetArray())
+			{
+				if (!A.IsArray() || A.Size() < 6) continue;
+				double V[6];
+				bool bOk = true;
+				for (int32 k = 0; k < 6 && bOk; ++k) { bOk = A[k].IsNumber() && FMath::IsFinite(A[k].GetDouble()); V[k] = bOk ? A[k].GetDouble() : 0.0; }
+				const double Dl = FMath::Sqrt(V[4] * V[4] + V[5] * V[5]);
+				if (!bOk || !(V[3] > 0.0 && V[3] < 200.0) || !(Dl > 1e-6)) continue;
+				FHtsApex Ap;
+				Ap.X = V[0]; Ap.Y = V[1]; Ap.Z = V[2]; Ap.OuterR = V[3]; Ap.DirX = V[4] / Dl; Ap.DirY = V[5] / Dl;
+				R.Apexes.Add(Ap);
+			}
+		}
 		UidToIndex.Add(R.Uid, Roads.Num());
 		Roads.Add(MoveTemp(R));
 	}
@@ -220,6 +247,12 @@ bool FHtsRoadNetwork::SaveJson(const FString& File, FString& OutError) const
 			Out += FString::Printf(TEXT("\"%s\": \"%s\", "), Key, *E);
 		};
 		Field(TEXT("structure"), R.Structure); Field(TEXT("ref"), R.Ref); Field(TEXT("name"), R.Name); Field(TEXT("surface"), R.Surface); Field(TEXT("lanes"), R.Lanes);
+		if (R.Apexes.Num())
+		{
+			Out += TEXT("\"apex\": [");
+			for (int32 k = 0; k < R.Apexes.Num(); ++k) { const FHtsApex& A = R.Apexes[k]; Out += FString::Printf(TEXT("%s[%.2f, %.2f, %.2f, %.3f, %.4f, %.4f]"), k ? TEXT(", ") : TEXT(""), A.X, A.Y, A.Z, A.OuterR, A.DirX, A.DirY); }
+			Out += TEXT("], ");
+		}
 		Out += TEXT("\"pts\": [");
 		for (int32 k = 0; k < R.Pts.Num(); ++k) Out += FString::Printf(TEXT("%s[%.2f, %.2f, %.2f]"), k ? TEXT(", ") : TEXT(""), R.Pts[k].X, R.Pts[k].Y, R.Pts[k].Z);
 		Out += (i + 1 < Roads.Num()) ? TEXT("]},\n") : TEXT("]}\n");

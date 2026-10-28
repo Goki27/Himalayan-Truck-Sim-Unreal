@@ -5,6 +5,7 @@
 
 #include "HtsGeoRef.h"
 #include "HtsGrades.h"
+#include "HtsHairpins.h"
 #include "HtsMath.h"
 #include "HtsNetworkOps.h"
 #include "HtsRoadClasses.h"
@@ -644,6 +645,18 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			Flush();
 		}
 		Finish(Out, Q, TEXT("N43"), TEXT("network"), TEXT("no bend of a numbered road (class 0-2) tighter than 0.9 x the class radius of the bend opener (9 m NH / SH, 8.5 m MDR; the first and last 6 m of a road apart)"), H.Count, 0, TEXT("bends"), false, H, 2, TEXT("tight_bend_class"));
+	}
+	// the player's truck through every hairpin (producer, 2026-10-28: a 6x4 stuck in the apex of a switchback, the lower road against the retaining wall of the upper one): its swept path at full lock lies on the
+	// surface, the widened apex included (HtsHairpins, D-HP1); what is left is a hairpin whose outer side another road at another level blocks, or one that would need more than 3 m of widening
+	{
+		FHits H;
+		for (const FHtsHairpin& X : HtsHairpins::Find(Net))
+		{
+			if (X.Verdict == EHtsHairpinVerdict::Fits) continue;
+			H.Hit(X.Apex, FString::Printf(TEXT("%s road %d%s%s: a hairpin of %.1f m (turns %.0f deg) lacks %.1f m on its outer edge for the truck (%.1f m widened, %.1f m of room before another road at another level, legs %.1f m apart): %s"),
+				*FHtsRoadClasses::Get(X.Cls).Name, X.Road, X.Ref.IsEmpty() ? TEXT("") : TEXT(" "), *X.Ref, X.RadiusM, X.TurnDeg, X.NeedM - X.WidenedM, X.WidenedM, FMath::Min(X.RoomM, 999.0), FMath::Min(X.LegGapM, 999.0), HtsHairpins::VerdictName(X.Verdict)), X.Road);
+		}
+		Finish(Out, Q, TEXT("N47"), TEXT("network"), TEXT("the player's truck (inner rear wheel 11.5 m at full lock, 2.5 m wide) turns every hairpin of a truck road on its surface, widened apexes included"), H.Count, 0, TEXT("hairpins"), false, H, 2, TEXT("hairpin_truck"));
 	}
 	// crossings of two roads at the same height without a junction
 	{

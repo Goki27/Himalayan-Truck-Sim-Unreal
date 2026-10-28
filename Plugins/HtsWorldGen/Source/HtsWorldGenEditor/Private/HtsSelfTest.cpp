@@ -283,6 +283,20 @@ namespace
 		return Allowed.Contains(Scenario);
 	}
 
+	/**
+	 * N47 (the player's truck turns every hairpin, D-HP1) where the scenario builds a turn no truck can make on purpose, to test something else: the mesh of a 2 m / 6 m hairpin, a 1 m U-turn, five stacked
+	 * switchbacks, a sharp joint, roads 4 m apart that the generator joins end to end into a U, random bends on noise. The stage widens what 3 m can fix; these stay on the list (hairpin_apex_off is its own test).
+	 */
+	bool HairpinAllows(const FString& Scenario, const FString& Id)
+	{
+		if (Id != TEXT("N47")) return false;
+		static const TSet<FString> Allowed = {
+			TEXT("geometry_hairpin_r2"), TEXT("geometry_hairpin_r6"), TEXT("geometry_u_turn_1m"), TEXT("geometry_switchbacks_5"), TEXT("junction_hairpin_joint"), TEXT("junction_overshoot"),
+			TEXT("junction_parallel_close"), TEXT("village_streets_4m_apart"), TEXT("restore_ladder_detour_left_out"), TEXT("terrain_rolling_noise"), TEXT("geometry_at_landscape_edge"),
+			TEXT("simplify_loop_long_lane_kept") };   // (a lane that loops back to its own node: a turn of more than 180 degrees, the apron rule covers 130 degrees each side of the apex)
+		return Allowed.Contains(Scenario);
+	}
+
 	void Invariants(FChecks& C, const FScenario& S, const FString& Tag, bool bRan, const FString& Err, const FHtsGenerateResult& R, double Secs)
 	{
 		const FString N = Tag.IsEmpty() ? S.Name : FString::Printf(TEXT("%s [%s]"), *S.Name, *Tag);
@@ -295,7 +309,7 @@ namespace
 		{
 			const FString Detail = FString::Printf(TEXT("%.2f %s (limit %.2f) %s"), T.Value, *T.Unit, T.Limit, *T.Examples);
 			if (S.ExpectFail.Contains(T.Id)) { C.Expect(!T.bPass, FString::Printf(TEXT("%s: the detector %s sees the defect the scenario plants (%s)"), *N, *T.Id, *T.Name), Detail); continue; }
-			if (S.AllowFail.Contains(T.Id) || GlobalAllow(T.Id) || RoadGraphAllows(S.Name, T.Id) || WheelAllows(S.Name, T.Id) || (S.bOnlyCritical && !T.bCritical)) continue;
+			if (S.AllowFail.Contains(T.Id) || GlobalAllow(T.Id) || RoadGraphAllows(S.Name, T.Id) || WheelAllows(S.Name, T.Id) || HairpinAllows(S.Name, T.Id) || (S.bOnlyCritical && !T.bCritical)) continue;
 			C.Expect(T.bPass, FString::Printf(TEXT("%s: %s %s"), *N, *T.Id, *T.Name), Detail);
 		}
 	}

@@ -158,7 +158,7 @@ namespace
 				const FHtsRoad& Rd = Net.Roads[Ri];
 				const bool bStruct = Rd.bBridge || Rd.bTunnel || !Rd.Structure.IsEmpty();
 				const double Keep = RoadHalf(Rd) + (bStruct ? Opt.StructureGapM : Opt.RoadGapM);
-				for (int32 P = 0; P + 1 < Rd.Pts.Num(); ++P) Roads.Add(Rd.Pts[P].X, Rd.Pts[P].Y, Rd.Pts[P + 1].X, Rd.Pts[P + 1].Y, Keep, Ri, P);
+				for (int32 P = 0; P + 1 < Rd.Pts.Num(); ++P) Roads.Add(Rd.Pts[P].X, Rd.Pts[P].Y, Rd.Pts[P + 1].X, Rd.Pts[P + 1].Y, Keep + FMath::Max(Rd.ApexExtra(Rd.Pts[P], RoadHalf(Rd)), Rd.ApexExtra(Rd.Pts[P + 1], RoadHalf(Rd))), Ri, P);   // (+ a widened hairpin apex)
 			}
 			for (const FHtsJunction& J : Net.Junctions)
 			{
