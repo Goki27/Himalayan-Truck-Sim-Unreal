@@ -6,6 +6,23 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-28
 
+**D-VAL1 The Tahr is validated against real references; failures are fixes** (the producer, 2026-10-28: "why did you not measure against a real reference?")
+- **The suite:** `Test_ValidationTahr.cpp`, 12 tests, 34 rows. Each row gives the case, the source, the reference, our value and the verdict. The table is in `Research/TRUCK_PHYSICS_REFERENCE.md` section 15.
+- **Sources:**
+  - the maker (BharatBenz 2832CM / 2828C);
+  - FMVSS 121 Table II at 30 / 40 / 50 mph;
+  - UN R13 type-0 (AIS-150 is aligned with it);
+  - the NHVR PBS standards (acceleration, startability, gradeability A / B, the rollover threshold, the swept path, frontal and tail swing);
+  - CMVR 118;
+  - India's fuel-consumption limits for N3;
+  - the EU C3 tyre label, EPA / VECTO drag areas.
+- **Fixed:** the laden coast-down failed, because the Tahr's tyres rolled at 10.9 kg/t at 80 km/h. Its base rolling resistance is now 0.006 (8.2 kg/t at 80 km/h). Run CreateVehicleAssets with Force: true.
+- **Documented (no reference that applies):**
+  - 0-60 km/h: no road test found;
+  - the maker's 60.3 % gradeability: its G 131 box has an unpublished first ratio;
+  - the absolute understeer gradient: none published.
+- **Also fixed (B4):** the pawn's steering-wheel branch gave 77 % of the lock at the wheel's stop (it multiplied by the lock in radians), and the keys now take over from the wheel's angle. The other four shortcut markers are justified in section 15.
+
 **D-BRAKE1 Air-brake response as first-order pneumatics, and the S key as the driver's foot** (the head for the producer, 2026-10-28: audit the brake time constants, an ETS-like S key, stopping distances)
 - **Audit:** the old model was within FMVSS 121 (60 psi in 0.275 s, limit 0.45; release in 0.267 s, limit 0.55) and R13 (75 % in 0.342 s, limit 0.6), but as a straight ramp. The key was a step, so a tap gave 100 % braking.
 - **Decision:**

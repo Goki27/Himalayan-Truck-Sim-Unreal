@@ -109,6 +109,8 @@ namespace HtsVeh
 		double SmoothValue() const { return Smooth; }
 		double LaggedValue() const { return Lagged; }
 		void Reset() { Smooth = Lagged = 0.0; }
+		/** An absolute device (a steering wheel) steers meanwhile: the keys take over from its angle (a share of the lock), not from where they last left the wheels. */
+		void Hold(double Share) { Smooth = Lagged = std::isfinite(Share) ? std::clamp(Share, -1.0, 1.0) : 0.0; }
 
 	private:
 		double Smooth = 0.0, Lagged = 0.0;

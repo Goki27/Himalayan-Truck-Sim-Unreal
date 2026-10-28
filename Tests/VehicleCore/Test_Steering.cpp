@@ -358,3 +358,16 @@ HTS_TEST(Steering_Key_ETS_Like_Ramp)
 	HTS_BAND("let go after the whole lock at 5 km/h: back under 1 deg (s), the head's ~0.5", Back5, 0.35, 0.75);
 	HTS_CHECK(Back60 > 0.0 && Back60 < Back5);
 }
+
+// a steering wheel (an absolute device) drove meanwhile: the keys take over from the wheel's angle (SteeringFeel::Hold), not from where they left the road wheels; bad values are the centre
+HTS_TEST(Steering_Keys_Take_Over_From_A_Steering_Wheel)
+{
+	SteeringFeel F;
+	for (int I = 0; I < 120; ++I) F.Update(1.0 / 120.0, -1.0, false, 2.0, 0.0, Wb, Max);       // the keys left the wheels at a left lock
+	F.Hold(0.6);                                                                                 // the steering wheel turned right meanwhile
+	HTS_CHECK_NEAR(F.LaggedValue(), 0.6, 1e-12);
+	const double First = F.Update(1.0 / 120.0, 0.0, false, 2.0, 0.0, Wb, Max);
+	HTS_CHECK(First > 0.55 && First <= 0.6);                                                     // let go: it comes back from 0.6, no jump to the old left lock
+	F.Hold(std::nan("")); HTS_CHECK_NEAR(F.LaggedValue(), 0.0, 1e-12);
+	F.Hold(7.0); HTS_CHECK_NEAR(F.LaggedValue(), 1.0, 1e-12);
+}

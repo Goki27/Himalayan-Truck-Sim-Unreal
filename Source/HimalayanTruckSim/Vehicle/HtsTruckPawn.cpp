@@ -1221,9 +1221,12 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	// the steering the keys and the stick give (HtsVeh::SteeringFeel, tested): the lock the speed allows, the key ramp of a heavy truck, the 0.2 s lag of the road wheels, and a return to centre that the self-aligning torque of the front tyres and the speed make quicker
 	if (Mrg.bSteerAbsolute)
 	{
-		// a wheel: its angle is the steering (no key ramp, no extra speed lock). shortcut: SteerFeel is not stepped meanwhile, so the first frame back on keys starts from its old state; upgrade if a producer test shows a jump
-		SteerLagged = static_cast<float>(Mrg.Steer) * FMath::DegreesToRadians(MaxSteerDeg);
+		// a wheel: its angle is the steering (no key ramp, no extra speed lock)
+		// the sim's steering is a share of the lock (-1..1), like the wheel's: 1:1 (it was multiplied by the lock in radians, so a wheel at its stop gave 77 % of the Tahr's lock); the keys take over from
+		// the wheel's angle (SteeringFeel::Hold)
+		SteerLagged = static_cast<float>(Mrg.Steer);
 		SteerSmooth = static_cast<float>(Mrg.Steer);
+		SteerFeel.Hold(Mrg.Steer);
 	}
 	else
 	{

@@ -712,3 +712,50 @@ Stopping distance from the first movement of the pedal (Tahr, dry asphalt, ABS):
 The brake hardware (0.55 g, ABS) passes FMVSS 121 at 30 mph laden and empty. The key's foot adds 0.1-0.2 s, about 1-2 m.
 
 The fade test's driver (`Rule_BrakeFade_LongDescent`) got a proportional term: a pure integrator swung 6-12 m/s against the air's lag. Its checks are unchanged and pass: drums 308 C, effectiveness 0.82.
+
+---
+
+## 15. Validation of the Tahr against real references (B3, 2026-10-28)
+
+The producer: "why did you not measure against a real reference?" `Tests/VehicleCore/Test_ValidationTahr.cpp` prints one row per case: the case, the source, the reference, ours and the verdict. A case outside its band is a bug, unless the row says why the reference does not apply ("documented"). Raw sources: `claude_temp/out/sources_validation.md` (FMVSS 121 via law.cornell.edu; the NHVR PBS rules v3.01, read in the PDF; India S.O. 2670(E) via transportpolicy.net), `sources_fleet.md`, `sources_steering.md`.
+
+| Case | Source | Reference | Ours | Verdict |
+|---|---|---|---|---|
+| Full-load torque 1200 / 1600 rpm | BharatBenz 2832CM | 1250 Nm | 1250 / 1250 Nm | pass |
+| Full-load power 2200 rpm | BharatBenz 2832CM | 236 kW | 236.0 kW | pass |
+| Top speed, empty | CMVR Rule 118 (governed) | 80 km/h | 80.5 km/h | pass |
+| Turning circle, kerb to kerb | BharatBenz 2828C brochure, 4875 mm build | 19 m | 18.1 m geometry; 18.9 m simulated empty, 19.9 m laden | pass |
+| Stop from 30 mph, laden / empty | FMVSS 121 Table II, single-unit | 23.8 / 25.6 m | 20.5 / 13.5 m | pass |
+| Stop from 40 mph, laden / empty | FMVSS 121 Table II | 42.1 / 45.4 m | 34.3 / 23.2 m | pass |
+| Stop from 50 mph, laden / empty | FMVSS 121 Table II | 65.8 / 71.0 m | 51.6 / 35.3 m | pass |
+| Stop from 60 km/h, laden / empty | UN R13 type-0 N3 (India: AIS-150 aligned with R13) | 36.7 m | 30.1 / 20.4 m | pass |
+| MFDD from 60 km/h, laden | UN R13 type-0 N3 | at least 5.0 m/s2 | 5.10 m/s2 | pass |
+| 100 m from rest, laden | PBS Table 7, acceleration capability L1 | at most 20 s | 14.4 s | pass |
+| 0-60 km/h, empty / laden | no road test of a 25-30 t truck found | (design 12-15 / 25-35 s) | 12.3 / 30.1 s | documented |
+| Steepest laden start | PBS Table 4, startability L1 | at least 15 % | 35 % | pass |
+| Gradeability by the first gear | BharatBenz 2828C "Maximum Gradeability 60.3%" | 60.3 % | 39 % | documented: the G 131's first ratio is unpublished; ours (ZF 9S1310 TO, 9.48) gives 39 %, 60 % needs a first near 14 |
+| Laden on 20 % | PBS Table 5, gradeability A L1 | keeps moving | 12.1 km/h | pass |
+| Laden on 1 % | PBS Table 6, gradeability B L1 | at least 80 km/h | 79.4 km/h (governed) | pass |
+| Rollover threshold, laden flatbed | PBS Table 16; FHWA laden trucks 0.34-0.36 g | at least 0.35 g | 0.38 g (rigid SSF 0.60) | pass |
+| Low-speed swept path (12.5 m) | PBS Table 10 L1 | at most 7.4 m | 4.6 m | pass |
+| Frontal swing | PBS Table 11, rigid trucks | at most 0.85 m | 0.64 m | pass |
+| Tail swing | PBS Table 14, L1 0.30 / L2-3 0.35 | at most 0.35 m | 0.31 m | pass (L2; L1 misses by 1 cm: the Yak mesh's 2.64 m rear overhang) |
+| Coast-down at 80 / 40 km/h, empty | EU C3 tyre label 4-8 kg/t (ISO 28580, 80 km/h); CdA 6-7 m2 (EPA Phase 2 bin, VECTO rigid) | 0.226-0.297 / 0.086-0.133 m/s2 | 0.25 / 0.10 | pass |
+| Coast-down at 80 / 40 km/h, laden | same | 0.103-0.153 / 0.055-0.097 m/s2 | 0.14 / 0.08 | pass after the fix below (was 0.17: **FAIL**) |
+| Fuel, laden, constant 40 / 60 km/h | India S.O. 2670(E) N3 6x4 limits (0.723X+4.482, 1.151X+3.122) | at most 24.7 / 35.4 l/100 km | 17.6 / 23.5 l/100 km | pass (205 g/kWh, a design value: Weichai WP7; the OM 926's own figure not found) |
+| Understeer gradient, empty / laden | no absolute value found (UMTRI-83-10 gives sensitivities only) | positive | 0.63 / 1.28 deg/g | documented (sign checked) |
+
+**Fixed by the suite:** the laden coast-down at 80 km/h failed. The Tahr's tyres rolled at 10.9 kg/t at 80 km/h (base 0.008 plus the model's speed rise), above the worst truck tyre the EU allows (8.0 kg/t, ISO 28580 at 80 km/h). The base is now 0.006, Wong's low end for truck tyres on concrete and a modern radial: 8.2 kg/t at 80 km/h. Changed in the harness, the generator and `Data/Vehicles/catalogue.json`; CreateVehicleAssets with Force: true carries it into the game. Its effect: 0-60 km/h 12.3 / 30.1 s (was 12.4 / 31.5), and fuel at 60 km/h 23.5 l/100 km (was 28.6).
+
+**Fixed beside it (the pawn's steering-wheel branch):** an absolute steering wheel gave the sim its share times the lock in radians (0.77 for the Tahr), so a wheel at its stop got 77 % of the lock. It is now 1:1. The keys also take over from the wheel's angle (`SteeringFeel::Hold`).
+
+**The shortcut markers (B4), rated:**
+
+| Where | Shortcut | Verdict |
+|---|---|---|
+| `HtsVehVehicle.cpp` wheel hop | a wheel hanging in the air pulls nothing on the body | justified: inside the wheel-hop model, which is off in every spec (`UnsprungMassKg` 0); no effect today |
+| `HtsVehVehicle.cpp` tandem balance beam | not with wheel hop | justified: the same, hop off in every spec |
+| `HtsVehVehicle.cpp` idle governor | the automated clutch keeps the unlimited governor lift | justified: the automated clutch opens before the engine lugs under idle; 200 random Manual scripts kept it at 600 rpm or more (`Transmission_Manual_200_Random_Shift_Scripts_Never_Stall_Or_Grind`) |
+| `HtsVehVehicle.cpp` trailer air | a trailer's tank fills as if the tractor's engine ran | justified for now: only the Monal tractor pulls a trailer, and parked trailers stand on their spring brakes anyway; upgrade with the trailer's air line in the coupling glue |
+| `HtsVehVehicle.cpp` wind | horizontal and uniform; the side force has no peak with the yaw angle | justified: the game's wind is horizontal gusts (`HtsVehWind`); no measured Cy(yaw) for our bodies; upgrade with one |
+| `HtsTruckPawn.cpp` steering wheel to keys | the keys started from their old state after a wheel steered | **fixed** (`SteeringFeel::Hold`), with the 77 % lock bug of the same branch |

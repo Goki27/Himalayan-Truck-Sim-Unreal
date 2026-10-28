@@ -168,7 +168,7 @@
      }
     ],
     "TyreGrip": 0.8,
-    "RollingResistance": 0.008,
+    "RollingResistance": 0.006,
     "DragArea": 6.0,
     "PeakTorqueNm": 1250.0,
     "Horsepower": 316.4811586428859,

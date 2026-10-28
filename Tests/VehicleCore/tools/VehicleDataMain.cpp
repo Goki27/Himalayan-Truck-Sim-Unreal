@@ -552,7 +552,7 @@ namespace
 			Spec.Set("MaxBrakeDecelG", Jv::Real(0.55)); Spec.Set("BrakeApplyTime", Jv::Real(0.45)); Spec.Set("ParkingBrakeG", Jv::Real(0.3)); Spec.Set("BrakeLoadSensing", Jv::Real(0.5));
 			Spec.Set("EngineBrakeLevels", Jv::Integer(2)); Spec.Set("ExhaustBrakeTorqueFraction", Jv::Real(0.45));
 			Spec.Set("AltitudeFullPowerM", Jv::Real(1000.0)); Spec.Set("AltitudePowerLossPerKm", Jv::Real(0.05));
-			Spec.Set("TyreGrip", Jv::Real(0.8)); Spec.Set("RollingResistance", Jv::Real(0.008)); Spec.Set("DragArea", Jv::Real(6.0));
+			Spec.Set("TyreGrip", Jv::Real(0.8)); Spec.Set("RollingResistance", Jv::Real(0.006)); Spec.Set("DragArea", Jv::Real(6.0));     // Wong 0.006-0.010, a modern radial: 8.2 kg/t at 80 km/h (EU C3 cap 8.0; the B3 coast-down)
 		}
 		Spec.Set("bABS", Jv::Boolean(Id == "artic_monal" || Id == "heavy_tahr"));       // the CT680 (2011-16): ABS on every truck tractor under FMVSS 121 and on N3 under UN R13 (5.2.1.22); the KrAZ and the Magirus predate it
 		Spec.Set("LoadSensitivity", Jv::Real(0.043));       // across the wheel (cornering): TMeasy truck set, -4.3 % of the peak per doubling of the load; along it UHtsVehicleSpec::LoadSensitivityLong 0.136
