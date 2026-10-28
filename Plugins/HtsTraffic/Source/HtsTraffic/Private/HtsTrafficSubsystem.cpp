@@ -793,8 +793,9 @@ void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
 			// and its wheels turned every frame within 150 m, every third further out (a wheel's spin is not seen there)
 			const double Seen = FVector2D::Distance(PosM, ObserverPos);
 			const uint32 Turn = (DrawFrame + static_cast<uint32>(V.Brain.Id)) % 3u;
-			if (bShown) Actor->DriveShown(Shown, Sample.FrontTarget.Z, static_cast<float>(Sample.Speed), Dt, Seen < 60.0 || Turn == 0u, Seen < 150.0 || Turn == 1u);
+			if (bShown) Actor->DriveShown(Shown, Sample.FrontTarget.Z, static_cast<float>(Sample.Speed), Dt, Seen < 60.0 || Turn == 0u, Seen < 150.0 || Turn == 1u, Sample.Grade);
 			else Actor->DriveTo(LocationCm, static_cast<float>(Pose.Heading), static_cast<float>(Pose.Speed), Dt);
+			if (Actor->GetWheelsOffRoad() > 0 && Actor->GetHighestOffRoadM() > 0.5) ReportWheelOverWall(V, Actor->GetWheelsOffRoad(), Actor->GetHighestOffRoadM());
 		}
 		else
 		{
@@ -953,6 +954,21 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 	}
 	for (TPair<UInstancedStaticMeshComponent*, TArray<FTransform>>& B : Batches)
 		if (B.Value.Num() > 0) B.Key->BatchUpdateInstancesTransforms(0, B.Value, true, true, true);
+}
+
+void UHtsTrafficSubsystem::ReportWheelOverWall(const Hts::WorldVehicle& V, int32 Wheels, double HighM)
+{
+	// a wheel traced a wall's or parapet's top (not taken as ground, Hts::FitWheels): the brain's line put the body past the road's edge. Its
+	// road, s, d and the edge there, for the brain's own edge line (the parapet's face stands 0.30 m past the surface; at most every 2 s)
+	++WallWheelCount;
+	const double Now = FPlatformTime::Seconds();
+	if (Now - WallLoggedAt < 2.0) return;
+	WallLoggedAt = Now;
+	const bool bRoad = Net.IsValid() && V.Brain.RoadId >= 0 && V.Brain.RoadId < Net->RoadCount();
+	const double Hw = bRoad ? Net->RoadOf(V.Brain.RoadId).HalfWidth(V.Brain.S) : -1.0;
+	const double Bay = bRoad ? (V.Brain.Dir > 0 ? Net->RoadOf(V.Brain.RoadId).BayLeftAt(V.Brain.S) : Net->RoadOf(V.Brain.RoadId).BayRightAt(V.Brain.S)) : -1.0;
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: vehicle %d has %d wheel(s) over a wall (%.2f m up), not taken as ground: road %d s %.1f d %.2f dir %d half width %.2f, its edge's bay %.2f, body half width %.2f, state %d; %d so far"),
+		V.Brain.Id, Wheels, HighM, V.Brain.RoadId, V.Brain.S, V.Brain.D, V.Brain.Dir, Hw, Bay, V.Brain.HalfWidth(), static_cast<int32>(V.Brain.State), WallWheelCount);
 }
 
 void UHtsTrafficSubsystem::ReportUndrawable(int32 VehicleId, const TCHAR* What, const FTransform& T)

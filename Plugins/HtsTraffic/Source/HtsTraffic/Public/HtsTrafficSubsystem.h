@@ -313,6 +313,9 @@ private:
 	void ReportUndrawable(int32 VehicleId, const TCHAR* What, const FTransform& T);
 	int32 UndrawableCount = 0;
 	double UndrawableLoggedAt = -1.0e9;
+	void ReportWheelOverWall(const Hts::WorldVehicle& V, int32 Wheels, double HighM);
+	int32 WallWheelCount = 0;
+	double WallLoggedAt = -1.0e9;
 	USkeletalMesh* MeshForCategory(Hts::VehicleCategory Category) const;
 	/** A catalogue.json part-mesh vehicle for this category, picked stably per vehicle id (so one simulated vehicle keeps
 	 *  the same mesh for its life); false when the category has no catalogue match yet (falls back to the pack mesh). */

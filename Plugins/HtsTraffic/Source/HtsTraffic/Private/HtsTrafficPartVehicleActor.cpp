@@ -160,7 +160,7 @@ void AHtsTrafficPartVehicleActor::MotionAxlesOf(const TArray<FVector>& HubM, con
 	if (!(OutWheelbaseM > 0.3)) OutWheelbaseM = FMath::Max(MaxX - MinX, 0.5);
 }
 
-void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double CoreZm, float InSpeedMs, float DeltaSeconds, bool bTraceGround, bool bTurnWheels)
+void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double CoreZm, float InSpeedMs, float DeltaSeconds, bool bTraceGround, bool bTurnWheels, double CoreGrade)
 {
 	SpeedMs = InSpeedMs;
 	if (Shell->IsWreck()) return; // physics has it now
@@ -171,7 +171,7 @@ void AHtsTrafficPartVehicleActor::DriveShown(const Hts::ShownPose& Pose, double 
 	Shell->SetKinematicVelocity(Fwd * (InSpeedMs * 100.0));
 	FVector SnappedLocation;
 	FRotator GroundRotation;
-	SnapToGround(OriginCm, static_cast<float>(Heading), DeltaSeconds, SnappedLocation, GroundRotation, bTraceGround);
+	SnapToGround(OriginCm, static_cast<float>(Heading), DeltaSeconds, SnappedLocation, GroundRotation, bTraceGround, FrontAxleAheadM, CoreGrade); // CoreZm is at the front axle
 	// the ground's own tilt plus the body on its springs (dive, squat, roll out of the bend) and a two-wheeler's lean
 	const FRotator Rotation(GroundRotation.Pitch + FMath::RadiansToDegrees(Pose.Pitch), FMath::RadiansToDegrees(Heading), GroundRotation.Roll + FMath::RadiansToDegrees(Pose.Roll + Pose.Lean));
 	// the steer is the motion layer's geometry, within this model's own lock; the wheels' new places are written first and updated by the
@@ -227,7 +227,8 @@ void AHtsTrafficPartVehicleActor::SpinWheels(float DeltaSeconds, bool bDeferred)
 	}
 }
 
-void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation, bool bTrace)
+void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation, bool bTrace,
+	double CoreAtXM, double CoreGrade)
 {
 	UWorld* World = GetWorld();
 	const int32 Count = HubCm.Num();
@@ -272,6 +273,8 @@ void AHtsTrafficPartVehicleActor::SnapToGround(const FVector& CoreLocationCm, fl
 	WorstGroundGapCm_ = Worst;
 	Hts::WheelFitParams Params;
 	Params.Travel = Rig.TravelM;
+	Params.CoreAtX = CoreAtXM;
+	Params.CoreGrade = CoreGrade;
 	Hts::FitWheels(Hubs, Ground, CoreLocationCm.Z * 0.01, DeltaSeconds, Params, FitState, &Radii);
 
 	OutLocationCm = FVector(CoreLocationCm.X, CoreLocationCm.Y, FitState.Z * 100.0);

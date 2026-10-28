@@ -47,7 +47,12 @@ public:
 	 *  the wheels. bTraceGround false: the road under the wheels is carried on from the last two traces (Hts::GroundAhead) instead of traced
 	  *  (a far tier-A vehicle traces every third frame); bTurnWheels false: the wheels are left as they are this frame (beyond 150 m, where a
 	 *  wheel's spin is not seen), their time owed to the next update. */
-	void DriveShown(const Hts::ShownPose& Pose, double CoreZm, float SpeedMs, float DeltaSeconds, bool bTraceGround = true, bool bTurnWheels = true);
+	// CoreGrade: the core's road grade at the front axle the way it drives (Hts::BrainSample::Grade); with CoreZm it says which traces are road
+	void DriveShown(const Hts::ShownPose& Pose, double CoreZm, float SpeedMs, float DeltaSeconds, bool bTraceGround = true, bool bTurnWheels = true, double CoreGrade = Hts::NoValue);
+	/** The last ground fit: how many wheels' traces were not road (off the core's road: a parapet's top, a wall, the valley past the edge) and
+	 *  the highest of them over the road (m). */
+	int32 GetWheelsOffRoad() const { return FitState.Rejected; }
+	double GetHighestOffRoadM() const { return FitState.RejectedHigh; }
 	/** The model's own axles, metres: how far its front axle (the front-most hubs) is ahead of its origin, and the wheelbase to the rear axle
 	 *  (the middle of the other hubs: a lorry's tandem counts as one). For Hts::SampleOf. */
 	double GetFrontAxleAheadM() const { return FrontAxleAheadM; }
@@ -88,7 +93,9 @@ private:
 	 *  guessing flat ground; body Z is the average of the hits. All three are smoothed so a momentary miss does not pop the
 	 *  car. Roll is skipped (stays 0) when the wheels share one Y (a bike, or an auto-rickshaw's single front wheel line),
 	 *  since there is no left/right pair to measure it from. */
-	void SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation, bool bTrace = true);
+	// CoreAtXM: where along the body (m ahead of the origin) CoreLocationCm's height is the core's road; CoreGrade its grade (NaN: unknown)
+	void SnapToGround(const FVector& CoreLocationCm, float HeadingRadians, float DeltaSeconds, FVector& OutLocationCm, FRotator& OutExtraRotation, bool bTrace = true,
+		double CoreAtXM = 0.0, double CoreGrade = Hts::NoValue);
 	/** Per wheel, the last two traces of the road under it: world x, y and the ground z (cm; z NaN for a miss). */
 	TArray<FVector> GroundLast, GroundPrev;
 

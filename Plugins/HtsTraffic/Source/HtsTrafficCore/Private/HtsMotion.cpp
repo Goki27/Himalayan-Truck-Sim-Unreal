@@ -37,6 +37,15 @@ namespace Hts
 		 *  starts earlier), and the bend is cut by only about w^2 / 6R. */
 		double SmoothingFor(double Speed, double Wheelbase) { return Clamp(0.5 * std::fabs(Speed) + 0.6 * Wheelbase, 0.5, 8.0); }
 
+		/** The road's rise per metre at s on the line d, the way Dir drives: over 4 m (2 m each side, within the road). */
+		double GradeAt(const Road& R, double S, double D, int Dir)
+		{
+			const double A = Clamp(S - 2.0, 0.0, R.Length()), B = Clamp(S + 2.0, 0.0, R.Length());
+			if (B - A < 0.5) return 0.0;
+			const double G0 = (R.Pos(B, D).Z - R.Pos(A, D).Z) / (B - A) * static_cast<double>(Dir);
+			return IsFinite(G0) ? Clamp(G0, -1.0, 1.0) : 0.0;
+		}
+
 		constexpr double Taps[5] = { -1.0, -0.5, 0.0, 0.5, 1.0 }; // the smoothing's samples, in half-stretches
 
 		/** The brain's line, drawn smooth: a cubic through the road's own samples with their own tangents, d metres to the right of it.
@@ -84,6 +93,7 @@ namespace Hts
 		Vec2 Sum;
 		for (const double T : Taps) Sum = Sum + SmoothPos(R, Front + B.Dir * W * T, B.D);
 		S.FrontTarget = Vec3(Sum.X / 5.0, Sum.Y / 5.0, R.Pos(Front, B.D).Z);
+		S.Grade = GradeAt(R, Front, B.D, B.Dir);
 		S.Tangent = R.Tangent(Front) * static_cast<double>(B.Dir);
 		S.Curvature = R.Curv(Front) * static_cast<double>(B.Dir);
 		S.Speed = B.V;
@@ -166,7 +176,11 @@ namespace Hts
 			SumDir = SumDir + Dir;
 		}
 		AlongRoute(W, V, Front, P, Dir, S.Curvature);
-		S.FrontTarget = Vec3(Sum.X / 5.0, Sum.Y / 5.0, S.FrontTarget.Z);
+		// the road's height and grade at the drawn model's own front axle (its trace check is made there); past the road's end the road's last
+		const Road& R = W.Net().RoadOf(B.RoadId);
+		const double AtS = B.S + B.Dir * Front;
+		S.FrontTarget = Vec3(Sum.X / 5.0, Sum.Y / 5.0, R.Pos(Clamp(AtS, 0.0, R.Length()), B.D).Z);
+		S.Grade = GradeAt(R, AtS, B.D, B.Dir);
 		S.Tangent = SumDir.LengthSq() > 1e-9 ? SumDir.Normalized() : Dir; // the smoothed line's own direction (the target moves along it)
 		return S;
 	}
@@ -210,6 +224,7 @@ namespace Hts
 		BrainSample S = U < 0.5 ? A : B;
 		const Vec2 P = P0 * H00 + M0 * H10 + P1 * H01 + M1 * H11;
 		S.FrontTarget = Vec3(P.X, P.Y, Lerp(A.FrontTarget.Z, B.FrontTarget.Z, U));
+		S.Grade = Lerp(A.Grade, B.Grade, U);
 		S.Tangent = (A.Tangent * (1.0 - U) + B.Tangent * U).Normalized();
 		S.Curvature = Lerp(A.Curvature, B.Curvature, U);
 		S.Speed = Lerp(A.Speed, B.Speed, U);

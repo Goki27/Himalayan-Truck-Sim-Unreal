@@ -699,3 +699,35 @@ HTS_TEST(Motion_AnEmergencyStopStillBitesAtOnce)
 		HTS_CHECK_EQ(R.W.Stats().Contacts, 0);
 	}
 }
+
+HTS_TEST(Motion_TheSampleCarriesTheRoadsOwnGrade)
+{
+	// the drawing checks each wheel's trace against the core's own road (Hts::FitWheels): it needs the road's height at the front axle and its
+	// grade the way the vehicle drives (up a 12 % climb: + 0.12; the same road the other way: - 0.12), between two samples too
+	GraphRoad Climb = StraightRoad(Vec2(0.0, 0.0), 0.0, 200.0, 2.0, 0.12);
+	SetDefaults(Climb, 1, "Climb", 4, 40.0);
+	SetCrossSection(Climb, 3.5, 0.5, 0.5);
+	RoadGraph Gr;
+	Gr.Version = 1;
+	Gr.Region = "climb";
+	Gr.Run = "t";
+	Gr.DriveSide = "left";
+	Gr.Roads = { Climb };
+	AddComponentOfAllRoads(Gr, true);
+	WorldRig R(std::move(Gr));
+	const int Up = R.W.Spawn(0, 1, 60.0, R.Type("Hatchback"), R.Pers("Normal"), 0.0);
+	const int Down = R.W.Spawn(0, -1, 140.0, R.Type("Hatchback"), R.Pers("Normal"), 0.0);
+	HTS_REQUIRE(Up > 0 && Down > 0);
+	R.W.Step(SimDt);
+	const WorldVehicle* VU = R.W.Find(Up);
+	const WorldVehicle* VD = R.W.Find(Down);
+	HTS_REQUIRE(VU != nullptr && VD != nullptr);
+	const BrainSample SU = SampleOf(R.W, *VU, 1.35, 2.45), SD = SampleOf(R.W, *VD, 1.35, 2.45);
+	HTS_CHECK_NEAR(SU.Grade, 0.12, 0.005);
+	HTS_CHECK_NEAR(SD.Grade, -0.12, 0.005);
+	HTS_CHECK_NEAR(SU.FrontTarget.Z, 0.12 * SU.FrontTarget.X, 0.03); // the front axle's own road height
+	BrainSample A = SU, B = SU;
+	A.Grade = 0.10; B.Grade = 0.14; B.Time = A.Time + 0.05; B.FrontTarget = Vec3(A.FrontTarget.X + 0.5, A.FrontTarget.Y, A.FrontTarget.Z + 0.06);
+	HTS_CHECK_NEAR(Interpolate(A, B, A.Time + 0.025).Grade, 0.12, 1e-9);
+	HTS_CHECK_NEAR(OneStepBefore(SU, 0.05).Grade, SU.Grade, 1e-12);
+}

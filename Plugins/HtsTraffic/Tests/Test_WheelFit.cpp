@@ -234,3 +234,160 @@ HTS_TEST(WheelFit_TheGroundBetweenTwoTracesIsTheRoadsOwnGrade)
 	HTS_CHECK(IsNaN(GroundAhead(NoValue, P1, 0.0, P0, P2)));                                              // no trace at all: none
 	HTS_CHECK_NEAR(GroundAhead(0.0, P1, -5.0, P0, P2), 0.25 * 1.0, 1e-9);                                // a kerb-size step between traces: carried on at 100 % at most
 }
+
+HTS_TEST(Wheels_AWallBesideTheRoadIsNeverGround)
+{
+	// the producer, 2026-10-28, a hairpin: cars tucked to the edge for the truck stood with their outer wheels on the parapet's top, tilted
+	// 35-45 degrees. The parapet stands 0.30 m beyond the road's edge and 0.78-1.03 m high; a car at the brain's edge line has its outer
+	// wheels' traces on it. The core knows the road's own height under the car: a trace far off it is a wall, a parapet or the valley beyond
+	// the edge, never the road. Car hubs: track 1.4 m, the left side (y < 0) beside the wall.
+	const std::vector<Vec3> Hubs = Car();
+	for (const double Grade : { 0.0, 0.12, -0.12 })
+		for (const double Wall : { 0.78, 0.90, 1.20 })
+		{
+			WheelFitParams P;
+			P.CoreGrade = Grade;
+			WheelFitState S;
+			std::vector<double> G = Ground(Hubs, 100.0, Grade);
+			for (int I = 0; I < 20; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S); // on the road
+			G[0] += Wall; G[2] += Wall;                                                 // pushed sideways: both left wheels over the wall
+			for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+			const std::string At = "grade " + Show(Grade) + ", wall " + Show(Wall) + " m: ";
+			HTS_CHECK_MSG(std::fabs(S.Roll) < 0.5 * Deg, At + "rolled " + Show(S.Roll / Deg) + " deg");
+			HTS_CHECK_MSG(std::fabs(S.Pitch - std::atan(Grade)) < 0.5 * Deg, At + "pitch " + Show(S.Pitch / Deg) + " deg");
+			HTS_CHECK_MSG(std::fabs(S.Z - 100.0) < 0.02, At + "the body " + Show((S.Z - 100.0) * 100.0) + " cm off the road");
+			HTS_CHECK_MSG(S.Rejected == 2 && S.RejectedHigh > Wall - 0.1, At + Show(S.Rejected) + " wheels not taken, the highest " + Show(S.RejectedHigh) + " m up");
+		}
+	// first frame already beside the wall (a car spawned there), the grade not given: the traces of the road side and the core's height win
+	{
+		const WheelFitParams P;
+		WheelFitState S;
+		std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+		G[0] += 0.9; G[2] += 0.9;
+		for (int I = 0; I < 30; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(std::fabs(S.Roll) < 0.5 * Deg && std::fabs(S.Z - 100.0) < 0.02, "spawned at the wall: roll " + Show(S.Roll / Deg) + " deg, z " + Show(S.Z));
+	}
+	// the other edge: no wall, the valley 6 m down under the right wheels (a wheel past the edge): not the ground either
+	{
+		WheelFitParams P;
+		P.CoreGrade = 0.0;
+		WheelFitState S;
+		std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+		G[1] -= 6.0; G[3] -= 6.0;
+		for (int I = 0; I < 30; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(std::fabs(S.Roll) < 0.5 * Deg && std::fabs(S.Z - 100.0) < 0.02, "over the valley: roll " + Show(S.Roll / Deg) + " deg, z " + Show(S.Z));
+	}
+}
+
+HTS_TEST(Wheels_TheBodyNeverTiltsPastWhatARoadCanBe)
+{
+	// whatever the traces say (no core height to check them against), a car on a road never rolls more than a road's cross fall and a kerb
+	// can tilt it, nor pitches more than the steepest grade
+	const std::vector<Vec3> Hubs = Car();
+	const WheelFitParams P;
+	WheelFitState S;
+	std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+	G[0] += 1.0; G[2] += 1.0;
+	for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, NoValue, 1.0 / 60.0, P, S);
+	HTS_CHECK_MSG(std::fabs(S.Roll) <= P.MaxRoll + 1e-9, "rolled " + Show(S.Roll / Deg) + " deg");
+	G = Ground(Hubs, 100.0, 1.0); // a 100 % "grade"
+	for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, NoValue, 1.0 / 60.0, P, S);
+	HTS_CHECK_MSG(std::fabs(S.Pitch) <= P.MaxPitch + 1e-9, "pitched " + Show(S.Pitch / Deg) + " deg");
+	HTS_CHECK(P.MaxRoll < 25.0 * Deg && P.MaxRoll > std::atan(0.28) && P.MaxPitch > std::atan(0.28) && P.MaxPitch < 25.0 * Deg); // a 28 % grade still fits, along or across
+}
+
+HTS_TEST(Wheels_ACoreHeightOffTheMeshForEveryWheelTrustsTheTraces)
+{
+	// the core's road height and the road mesh disagree by 0.8 m everywhere (a road re-baked after the graph): every wheel is off the core by
+	// the same amount and the four traces lie on one plane. That is the road, not a wall (no car stands with four wheels on a parapet).
+	const std::vector<Vec3> Hubs = Car();
+	WheelFitParams P;
+	P.CoreGrade = 0.0;
+	WheelFitState S;
+	const std::vector<double> G = Ground(Hubs, 100.8, 0.05, 0.02);
+	for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+	HTS_CHECK_MSG(std::fabs(S.Z - 100.8) < 0.02 && std::fabs(S.Pitch - std::atan(0.05)) < 0.3 * Deg, "z " + Show(S.Z) + ", pitch " + Show(S.Pitch / Deg));
+	HTS_CHECK(S.Rejected == 0);
+}
+
+HTS_TEST(Wheels_BreakingTheWallRule)
+{
+	const std::vector<Vec3> Hubs = Car();
+	WheelFitParams P;
+	P.CoreGrade = 0.0;
+	// nosed into a wall corner: three wheels traced on its top, the fourth trace missed. Not "the core's height is off": the core stands.
+	{
+		WheelFitState S;
+		std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+		for (int I = 0; I < 20; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		G[0] += 0.9; G[1] += 0.9; G[2] += 0.9; G[3] = NoValue;
+		for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(std::fabs(S.Z - 100.0) < 0.05 && std::fabs(S.Roll) < 0.5 * Deg && std::fabs(S.Pitch) < 0.5 * Deg, "three on a wall: z " + Show(S.Z) + ", roll " + Show(S.Roll / Deg) + ", pitch " + Show(S.Pitch / Deg));
+	}
+	// one wheel over the wall (angled in): the other three carry the body level
+	{
+		WheelFitState S;
+		std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+		G[0] += 1.0;
+		for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(std::fabs(S.Roll) < 0.5 * Deg && std::fabs(S.Pitch) < 0.5 * Deg && S.Rejected == 1, "one on a wall: roll " + Show(S.Roll / Deg) + ", pitch " + Show(S.Pitch / Deg));
+	}
+	// a wall on the left, the valley on the right (a car wider than the road): nothing is road, it holds the core's height level
+	{
+		WheelFitState S;
+		std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+		for (int I = 0; I < 20; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		G[0] += 0.9; G[2] += 0.9; G[1] -= 6.0; G[3] -= 6.0;
+		for (int I = 0; I < 120; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(std::fabs(S.Z - 100.0) < 0.02 && std::fabs(S.Roll) < 0.5 * Deg, "wall and valley: z " + Show(S.Z) + ", roll " + Show(S.Roll / Deg));
+	}
+	// a 15 cm kerb under one wheel is still ground (its suspension takes it), and a long lorry's far rear axle on a 12 % grade is road
+	{
+		WheelFitState S;
+		std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+		G[0] += 0.15;
+		for (int I = 0; I < 30; ++I) FitWheels(Hubs, G, 100.0, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(S.Rejected == 0 && WorstContactFlat(Hubs, G, S) > -0.012, "kerb: " + Show(S.Rejected) + " rejected, contact " + Show(WorstContactFlat(Hubs, G, S) * 100.0) + " cm");
+		const std::vector<Vec3> Lorry{ Vec3(2.0, -1.0, 0.5), Vec3(2.0, 1.0, 0.5), Vec3(-4.5, -1.0, 0.5), Vec3(-4.5, 1.0, 0.5), Vec3(-5.8, -1.0, 0.5), Vec3(-5.8, 1.0, 0.5) };
+		WheelFitParams PL;
+		PL.CoreGrade = 0.12;
+		PL.CoreAtX = 2.0; // the core's height is at the front axle (DriveShown)
+		WheelFitState SL;
+		const std::vector<double> GL = Ground(Lorry, 50.0, 0.12);
+		for (int I = 0; I < 30; ++I) FitWheels(Lorry, GL, 50.0 + 0.12 * 2.0, 1.0 / 60.0, PL, SL);
+		HTS_CHECK_MSG(SL.Rejected == 0 && std::fabs(SL.Pitch - std::atan(0.12)) < 0.2 * Deg && std::fabs(SL.Z - 50.0) < 0.01, "lorry: " + Show(SL.Rejected) + " rejected, z " + Show(SL.Z));
+	}
+}
+
+HTS_TEST(Wheels_TheCoreMetresOffTheMeshStillLetsTheTracesWin)
+{
+	// regression of the wall rule against Hts.Traffic.TyresOnTheGroundOnFlatAndSteepRoads: the graph and the road mesh disagree by metres in
+	// places. Every wheel traced off the core alike on a plane a road can be: the traces win (a bike's two wheels, a van across a 28 % grade)
+	for (const double CoreOff : { 1.0, -3.0, 6.0 })
+	{
+		const std::vector<Vec3> Bike{ Vec3(0.7, 0.0, 0.3), Vec3(-0.7, 0.0, 0.3) };
+		WheelFitParams P;
+		P.CoreGrade = 0.0;
+		WheelFitState S;
+		for (int I = 0; I < 30; ++I) FitWheels(Bike, Ground(Bike, 100.0, 0.0), 100.0 + CoreOff, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(std::fabs(S.Z - 100.0) < 0.01, "bike, core " + Show(CoreOff) + " m off: z " + Show(S.Z));
+		const std::vector<Vec3> Van{ Vec3(1.5, -0.85, 0.33), Vec3(1.5, 0.85, 0.33), Vec3(-1.5, -0.85, 0.33), Vec3(-1.5, 0.85, 0.33) };
+		WheelFitState SV;
+		for (int I = 0; I < 60; ++I) FitWheels(Van, Ground(Van, 100.0, 0.0, 0.28), 100.0 + CoreOff, 1.0 / 60.0, P, SV);
+		HTS_CHECK_MSG(std::fabs(SV.Z - 100.0) < 0.01 && std::fabs(SV.Roll - std::atan(-0.28)) < 0.3 * Deg && SV.Rejected == 0,
+			"van across 28 %, core " + Show(CoreOff) + " m off: z " + Show(SV.Z) + ", roll " + Show(SV.Roll / Deg) + ", " + Show(SV.Rejected) + " rejected");
+	}
+	// the core off AND a wall under one side (a double fault): the traces alone still never stand the car on the wall
+	{
+		const std::vector<Vec3> Hubs = Car();
+		WheelFitParams P;
+		WheelFitState S;
+		std::vector<double> G = Ground(Hubs, 100.0, 0.0);
+		G[0] += 0.9; G[2] += 0.9;
+		for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, 104.0, 1.0 / 60.0, P, S);
+		HTS_CHECK_MSG(std::fabs(S.Roll) < 0.5 * Deg, "core off and a wall: roll " + Show(S.Roll / Deg) + " deg");
+		WheelFitState SN;
+		for (int I = 0; I < 60; ++I) FitWheels(Hubs, G, NoValue, 1.0 / 60.0, P, SN); // no core height at all: the traces alone, the wall side out
+		HTS_CHECK_MSG(std::fabs(SN.Roll) < 0.5 * Deg && std::fabs(SN.Z - 100.0) < 0.02, "no core and a wall: roll " + Show(SN.Roll / Deg) + " deg, z " + Show(SN.Z));
+	}
+}

@@ -69,7 +69,8 @@ float AHtsTrafficVehicleActor::SnapToGround(const FVector& CoreLocationCm, float
 
 	// 2 m up, 4 m down (the producer's spec), then once 8 m up and 12 m down when that finds nothing (HtsTrafficGround)
 	float HitZ = 0.0f;
-	const bool bHit = HtsTrafficGround::Trace(World, CoreLocationCm, this, HitZ);
+	// a hit far off the core's own road height is a wall's or parapet's top, not the road (Hts::FitWheels' MaxStep): a miss
+	const bool bHit = HtsTrafficGround::Trace(World, CoreLocationCm, this, HitZ) && FMath::Abs(HitZ - CoreLocationCm.Z) <= 45.0f;
 
 	// the trace hits the road surface almost every tick, so tracking it directly (no lag) is what keeps a vehicle's wheels
 	// on the ground while it drives a grade — a hill road's own Z changes continuously, and a smoothed value always trails a

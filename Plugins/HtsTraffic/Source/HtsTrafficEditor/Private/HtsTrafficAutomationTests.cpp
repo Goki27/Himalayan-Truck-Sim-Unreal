@@ -863,6 +863,79 @@ bool FHtsTrafficGroundTraceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficWallClimbTest, "Hts.Traffic.ACarTuckedToTheEdgeNeverClimbsTheParapet", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficWallClimbTest::RunTest(const FString& Parameters)
+{
+	// the producer, 2026-10-28, a hairpin with the truck close: cars tucked to their edge stood with the outer wheels on the parapet's top,
+	// tilted 35-45 degrees. The valley side as the generator makes it (HtsFurniture): the road surface, a parapet 0.45 m thick just past its
+	// edge, footed in the slope, the ground beyond 1.5 m under the road. A part-mesh car drawn by the motion layer's path (DriveShown) moves
+	// sideways until its right wheels stand over the wall: it must stay level on the road.
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("editor world"), World)) return false;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("the engine's cube"), Cube)) return false;
+	const FVector Base = GHtsTestSky + FVector(20000.0, 0.0, -80000.0);
+	TArray<AActor*> Made;
+	auto Box = [&](const FVector& Centre, const FVector& Scale)
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		AStaticMeshActor* S = World->SpawnActor<AStaticMeshActor>(Centre, FRotator::ZeroRotator, Params);
+		if (!S) return;
+		S->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		S->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		S->SetActorScale3D(Scale);
+		S->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+		Made.Add(S);
+	};
+	const double RoadTop = Base.Z + 50.0, EdgeY = Base.Y + 275.0, Floor = RoadTop - 150.0;
+	Box(FVector(Base.X, (Base.Y - 2000.0 + EdgeY) * 0.5, Base.Z), FVector(40.0, (EdgeY - Base.Y + 2000.0) / 100.0, 1.0)); // the road, its right edge at EdgeY
+	Box(FVector(Base.X, EdgeY + 1000.0, Floor - 50.0), FVector(40.0, 20.0, 1.0));                                         // the ground past the edge, 1.5 m down
+	struct FWall { double X, H; };
+	const FWall Walls[] = { { -500.0, 80.0 }, { 500.0, 120.0 } };
+	for (const FWall& W : Walls) Box(FVector(Base.X + W.X, EdgeY + 22.5, (Floor + RoadTop + W.H) * 0.5), FVector(10.0, 0.45, (RoadTop + W.H - Floor) / 100.0));
+
+	for (const FWall& W : Walls)
+	{
+		// the trap is real: a wheel's trace over the wall gives its top (the ground beyond is further off), which the wheel fit used to take
+		float TopZ = 0.0f;
+		const bool bTop = HtsTrafficGround::Trace(World, FVector(Base.X + W.X, EdgeY + 22.5, RoadTop + 50.0), nullptr, TopZ);
+		TestTrue(*FString::Printf(TEXT("the trace over the %.1f m wall finds its top (%.0f cm over the road)"), W.H / 100.0, bTop ? TopZ - RoadTop : -99999.0), bTop && FMath::Abs(TopZ - (RoadTop + W.H)) < 2.0);
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		AHtsTrafficPartVehicleActor* Car = World->SpawnActor<AHtsTrafficPartVehicleActor>(FVector(Base.X + W.X, Base.Y, RoadTop), FRotator::ZeroRotator, Params);
+		if (!TestNotNull(TEXT("a part-mesh car"), Car)) break;
+		Made.Add(Car);
+		// a hatchback's hubs (wheelbase 2.4 m, track 1.4 m) under the cube's 50 cm wheels
+		const TArray<FVector> Hubs = { FVector(1.2, -0.7, 0.5), FVector(1.2, 0.7, 0.5), FVector(-1.2, -0.7, 0.5), FVector(-1.2, 0.7, 0.5) };
+		Car->SetupFromCatalogue(Cube, { Cube, Cube, Cube, Cube }, Hubs);
+		double WorstRoll = 0.0, WorstPitch = 0.0, WorstZ = 0.0;
+		int32 OverWall = 0;
+		for (int32 F = 0; F < 150; ++F)
+		{
+			// from 3 m left of the edge line out until the right wheels (0.7 m right of the centre) stand over the wall's middle, then held
+			const double Y = Base.Y - 300.0 + FMath::Min(F / 90.0, 1.0) * (EdgeY + 22.5 - 70.0 - (Base.Y - 300.0));
+			Hts::ShownPose Pose;
+			Pose.Yaw = 0.0;
+			Pose.FrontAxle = Hts::Vec2((Base.X + W.X) * 0.01 + Car->GetFrontAxleAheadM(), Y * 0.01);
+			Car->DriveShown(Pose, RoadTop * 0.01, 2.0f, 1.0f / 60.0f, true, true, 0.0);
+			const FRotator R = Car->GetActorRotation();
+			WorstRoll = FMath::Max(WorstRoll, FMath::Abs(R.Roll));
+			WorstPitch = FMath::Max(WorstPitch, FMath::Abs(R.Pitch));
+			WorstZ = FMath::Max(WorstZ, FMath::Abs(Car->GetActorLocation().Z - RoadTop));
+			if (F >= 90) OverWall = FMath::Max(OverWall, Car->GetWheelsOffRoad());
+		}
+		const FString At = FString::Printf(TEXT("a %.1f m parapet"), W.H / 100.0);
+		TestTrue(*FString::Printf(TEXT("%s: the right wheels stood over it (%d wheels not taken as ground)"), *At, OverWall), OverWall == 2);
+		TestTrue(*FString::Printf(TEXT("%s: the car rolled %.1f deg at most (a road's own cross fall at most)"), *At, WorstRoll), WorstRoll < 1.5);
+		TestTrue(*FString::Printf(TEXT("%s: the car pitched %.1f deg at most"), *At, WorstPitch), WorstPitch < 1.5);
+		TestTrue(*FString::Printf(TEXT("%s: the body stayed on the road (%.1f cm off at worst)"), *At, WorstZ), WorstZ < 3.0);
+	}
+	for (AActor* A : Made) if (IsValid(A)) A->Destroy();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficPlayerBodyTest, "Hts.Traffic.PlayerBodyAndShells", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FHtsTrafficPlayerBodyTest::RunTest(const FString& Parameters)

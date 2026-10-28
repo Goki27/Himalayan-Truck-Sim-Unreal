@@ -26,6 +26,18 @@ namespace Hts
 		double AngleRate = 10.0;   // how fast the body's pitch and roll follow the ground (1/s)
 		double RecoverRate = 8.0;  // with no trace at all: how fast the body eases to the core's own height and level (1/s)
 		double HoldSeconds = 0.5;  // ... after holding its last pose this long (one missed frame must not pop the car)
+		// what is road: the core knows the road's own height under the vehicle (CoreZ at CoreAtX along the body, rising CoreGrade per metre forward; not
+		// finite: see GradeSlack). A trace further off it than MaxStep (a kerb, a stone, a pothole) plus CrossFall per metre sideways and the grade's
+		// own slack per metre along is a parapet's top, a wall or the valley past the edge (producer, 2026-10-28: cars climbing the parapet at a hairpin)
+		double MaxStep = 0.45;
+		double CrossFall = 0.10;
+		double GradeSlack = 0.05;  // per metre along, the grade known (given, the last fitted pitch, or on a first frame the fore-aft slope of the traces: a wall lifts both wheels of a side alike)
+		double CoreAtX = 0.0;
+		double CoreGrade = NoValue;
+		// the body never tilts past what a road and a kerb can do (rad): 21.8 deg either way (a 28 % grade, 15.6 deg, along or across it: a car turning
+		// across a steep road; a 0.78 m parapet under one side of a 1.4 m track is 29 deg)
+		double MaxRoll = 0.38;
+		double MaxPitch = 0.38;
 	};
 
 	struct WheelFitState
@@ -36,6 +48,8 @@ namespace Hts
 		double Roll = 0.0;           // left side up positive (rad)
 		std::vector<double> Offset;  // each wheel's suspension: its hub up (+) or down (-) from rest, along the body's up (m)
 		double MissFor = 0.0;        // seconds every trace has missed
+		int Rejected = 0;            // the last frame: traces not taken as ground (off the core's road), and the highest of them over it (m)
+		double RejectedHigh = 0.0;
 	};
 
 	/** One frame. Hubs: the vehicle's hubs; GroundZ: the world height traced under each (not finite = missed); CoreZ: the core's own height

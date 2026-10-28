@@ -24,6 +24,7 @@ namespace Hts
 	struct BrainSample
 	{
 		Vec3 FrontTarget;          // where the front axle should be: the brain's line 0.6 half lengths ahead of its s, smoothed over a stretch
+		double Grade = 0.0;        // the road's rise per metre there, the way it drives (the drawing's check of each wheel's trace, Hts::FitWheels)
 		Vec2 Tangent;              // the line's direction there (the way the vehicle drives)
 		double Curvature = 0.0;    // of the line there, 1/m: + = the heading angle grows (atan2 of the forward), - = the other way
 		double LateralRate = 0.0;  // m/s the target moves to the left of the line (a lane change, a pull-in): LinkSamples sets it
