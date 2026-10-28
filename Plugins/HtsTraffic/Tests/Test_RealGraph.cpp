@@ -924,3 +924,73 @@ HTS_TEST(Debug_JunctionJam)
 		}
 	}
 }
+
+/** Speed jumps of the brain on the real graph (the editor's smooth-motion test replayed headless): the planner's population around a point, then every
+ *  20 Hz step a vehicle whose speed changed by more than `jump` m/s in one step is listed with where it was and what it did.
+ *  --filter Debug_SpeedJumps --set graph=... [--set x=1237 --set y=4006 --set ring=25 --set density=1.5 --set seconds=10 --set jump=1.0]. Only when asked for. */
+HTS_TEST(Debug_SpeedJumps)
+{
+	const std::string Path = HtsTest::Setting("graph");
+	if (Path.empty()) return;
+	std::string Text;
+	RoadGraph G;
+	FaultList Faults;
+	if (!ReadWhole(Path, Text) || !LoadRoadGraph(Text, G, Faults)) { std::printf("    cannot read or load %s\n", Path.c_str()); return; }
+	Text.clear();
+	Text.shrink_to_fit();
+	Network Net;
+	FaultList NetFaults;
+	Net.Build(G, NetworkOptions(), NetFaults);
+	const Vec2 At(std::atof(HtsTest::Setting("x", "1237").c_str()), std::atof(HtsTest::Setting("y", "4006").c_str()));
+	const double Seconds = std::atof(HtsTest::Setting("seconds", "10").c_str()), Jump = std::atof(HtsTest::Setting("jump", "1.0").c_str());
+	WorldParams WP;
+	WP.bDebug = !HtsTest::Setting("debug").empty();
+	TrafficWorld W;
+	W.Init(Net, WP);
+	SpawnPlanner P;
+	SpawnParams SP;
+	SP.Profile.DensityScale = std::atof(HtsTest::Setting("density", "1.5").c_str());
+	SP.RingInner = SP.PrefillInner = std::atof(HtsTest::Setting("ring", "25").c_str());
+	P.Init(Net, SP);
+	const std::vector<SpawnObserver> Obs{ SpawnObserver{ At, Vec2(0.0, 0.0) } };
+	P.Prefill(W, Obs);
+	struct Last { double V = 0.0; int Road = -1; double S = 0.0; Vec2 Pos; bool bValid = false; };
+	const double PosJump = std::atof(HtsTest::Setting("posjump", "0.25").c_str()); // metres the pose moved beyond what its speed says, in one step
+	std::map<int, Last> Seen;
+	int Jumps = 0;
+	for (double T = 0.0; T < Seconds; T += 0.05)
+	{
+		P.Update(W, Obs, 0.05);
+		W.Step(0.05);
+		for (int I = 0; I < W.VehicleCount(); ++I)
+		{
+			const WorldVehicle& V = W.VehicleAt(I);
+			const Driver& D = V.Brain;
+			Last& L = Seen[D.Id];
+			const Vec2 Pos = W.PoseOf(V).Position.XY();
+			if (L.bValid)
+			{
+				const double Moved = (Pos - L.Pos).Length(), Said = 0.5 * (std::fabs(D.V) + std::fabs(L.V)) * 0.05;
+				if (std::fabs(Moved - Said) > PosJump)
+				{
+					++Jumps;
+					if (Jumps <= 40)
+						std::printf("    t %5.2f #%d %-12s POSE moved %.2f m, speed says %.2f: road %d%s s %.1f -> road %d%s s %.1f d %.2f v %.2f %s\n", T, D.Id, D.Type->Name.c_str(), Moved, Said, L.Road, Net.IsConnectorRoad(L.Road) ? "p" : "", L.S, D.RoadId, Net.IsConnectorRoad(D.RoadId) ? "p" : "", D.S, D.D, D.V, ToString(D.State));
+				}
+			}
+			if (L.bValid && std::fabs(D.V - L.V) > Jump)
+			{
+				++Jumps;
+				if (Jumps <= 40)
+					std::printf("    t %5.2f #%d %-12s v %5.2f -> %5.2f (%+.1f m/s2) road %d%s s %.1f -> road %d%s s %.1f d %.2f %s/%s%s%s\n", T, D.Id, D.Type->Name.c_str(), L.V, D.V, (D.V - L.V) / 0.05,
+						L.Road, Net.IsConnectorRoad(L.Road) ? "p" : "", L.S, D.RoadId, Net.IsConnectorRoad(D.RoadId) ? "p" : "", D.S, D.D, ToString(D.State), ToString(D.PlanRole), D.DebugText.empty() ? "" : " | ", D.DebugText.c_str());
+			}
+			L.V = D.V;
+			L.Road = D.RoadId;
+			L.S = D.S;
+			L.Pos = Pos;
+			L.bValid = true;
+		}
+	}
+	std::printf("    %d vehicles, %d speed jumps over %.1f m/s in a step in %.0f s; contacts %d\n", W.VehicleCount(), Jumps, Jump, Seconds, W.Stats().Contacts);
+}

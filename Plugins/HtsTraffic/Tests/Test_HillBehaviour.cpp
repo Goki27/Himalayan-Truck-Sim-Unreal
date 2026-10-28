@@ -1283,3 +1283,56 @@ HTS_TEST(Hill_OnePlayerPartIsTheOldPlayer)
 	R.W.SetPlayerParts({});
 	HTS_CHECK(!R.W.HasPlayer()); // no parts = no player, like ClearPlayer
 }
+
+// ---- a handover never moves the vehicle (D81, 2026-10-28) ---------------------------------------------------------------------------------
+// The editor's smooth-motion test went red after D79 reshuffled the spawns: a hill bus crossing junction 3212 of the fin4 graph (a 0.3 m joint
+// path between SH 41 road 1986 and road 7474) jumped 1.9 m and 1.3 m at its two handovers while its speed was smooth. The graph's paths do not
+// always begin where the road's lane ends (here 1.6 m past it); the handover took the path's s 0 for the road's end and the drawn vehicle leapt.
+// Now the handover projects where the vehicle IS onto the next road or path, and waits on the old one's extension until it gets there.
+
+HTS_TEST(Hill_AHandoverNeverMovesTheVehicleWhenThePathStartsPastTheRoadsEnd)
+{
+	const auto Run = [](double GapM, double SideM = 0.0)
+	{
+		RoadGraph G = MakeTJunction();
+		int K = -1;
+		for (size_t I = 0; I < G.Connectors.size(); ++I)
+			if (G.Connectors[I].FromRoad == 0 && G.Connectors[I].ToRoad == 1) K = static_cast<int>(I);
+		HTS_REQUIRE(K >= 0);
+		GraphConnector& C = G.Connectors[static_cast<size_t>(K)];
+		const GraphRoad& RA = G.Roads[0];
+		const Vec2 Along = DirOfHeading(EndTravelHeading(RA, C.FromEnd, true));
+		const Vec2 Side = Along.Right();
+		for (int P = 0; P < 2; ++P) { C.Bez[P * 3] += Along.X * GapM + Side.X * SideM; C.Bez[P * 3 + 1] += Along.Y * GapM + Side.Y * SideM; } // the path's first two control points moved past the road's end, and sideways
+		std::vector<Vec2> Pts;
+		std::vector<double> S;
+		SampleConnector(C, 64, Pts, S);
+		C.Len = S.back();
+		WorldRig R(G);
+		const int Dir = C.FromEnd == 0 ? -1 : 1;
+		const double Len = R.Net.RoadOf(0).Length();
+		const int Car = R.W.Spawn(0, Dir, Dir > 0 ? Len - 60.0 : 60.0, R.Type("Sedan"), R.Pers("Normal"), 8.0, 0, { K });
+		HTS_REQUIRE(Car > 0);
+		double Worst = 0.0, LastV = 8.0;
+		Vec2 LastPos = R.W.PoseOf(*R.W.Find(Car)).Position.XY();
+		bool bReachedRoad1 = false;
+		for (int Step = 0; Step < 400; ++Step)
+		{
+			R.W.Step(0.05);
+			const WorldVehicle* V = R.W.Find(Car);
+			if (V == nullptr) break;
+			const Vec2 Pos = R.W.PoseOf(*V).Position.XY();
+			const double Moved = (Pos - LastPos).Length(), Said = 0.5 * (std::fabs(V->Brain.V) + std::fabs(LastV)) * 0.05;
+			Worst = Max(Worst, std::fabs(Moved - Said));
+			LastPos = Pos;
+			LastV = V->Brain.V;
+			bReachedRoad1 |= V->Brain.RoadId == 1;
+		}
+		HTS_CHECK_MSG(bReachedRoad1, "the car got through the junction onto road 1");
+		return Worst;
+	};
+	const double Tight = Run(0.0), Gap = Run(1.6), Aside = Run(0.0, 2.0);
+	HTS_CHECK_MSG(Tight < 0.3, "with the path at the road's end every step moves the car what its speed says: worst " + Show(Tight) + " m");
+	HTS_CHECK_MSG(Gap < 0.3, "with the path starting 1.6 m past the road's end too: worst " + Show(Gap) + " m");
+	HTS_CHECK_MSG(Aside < 0.3, "and with the path's start 2 m beside the lane (the old 1.2 m clamp leapt the rest): worst " + Show(Aside) + " m");
+}

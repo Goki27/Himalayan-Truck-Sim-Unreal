@@ -626,14 +626,24 @@ namespace Hts
 			const bool bPast = B.Dir > 0 ? B.S >= Len : B.S <= 0.0;
 			if (!bPast) return;
 			const double Over = B.Dir > 0 ? B.S - Len : -B.S; // metres past the end
+			// where the vehicle IS (D81): the graph's paths do not always begin where a road's lane ends (a 0.3 m joint path 1.6 m past the end on the fin4
+			// graph), so the new s and d come from projecting its position onto the next road or path, and it waits on the old one's straight extension
+			// until it gets there; only a gap wider than 6 m is bridged the old way (s 0), so a broken path never holds a vehicle for ever
+			const Vec2 Prev = N.RoadOf(B.RoadId).PosExtended(B.S, B.D);
 			if (N.IsConnectorRoad(B.RoadId))
 			{
 				const NetConnector& C = N.Connector(N.ConnectorOfRoad(B.RoadId));
 				const int ToDir = C.ToEnd == 0 ? 1 : -1;
 				const double ToLen = RoadLength(C.ToRoad);
-				const double S2 = Clamp(ToDir > 0 ? Over : ToLen - Over, 0.0, ToLen);
+				const Road& RR = N.RoadOf(C.ToRoad);
+				const Vec2 Entry = RR.Point(ToDir > 0 ? 0.0 : ToLen).XY(), In = RR.Tangent(ToDir > 0 ? 0.0 : ToLen) * static_cast<double>(ToDir);
+				if ((Prev - Entry).Dot(In) < -0.05 && Over < 6.0) return; // not at the road yet: on along the path's extension
+				double Sr = 0.0, Dr = 0.0;
+				RR.Project(Prev, Sr, Dr);
+				const double S2 = Over < 6.0 && IsFinite(Sr) ? Clamp(Sr, 0.0, ToLen) : Clamp(ToDir > 0 ? Over : ToLen - Over, 0.0, ToLen);
 				const double Centre = N.LaneCoreD(C.ToRoad, ToDir, C.ToLane, S2);
-				B.OnRoadChanged(C.ToRoad, S2, Centre + ToDir * Clamp(B.D, -1.2, 1.2), ToDir);
+				const double Dev = Over < 6.0 && IsFinite(Dr) ? Dr - Centre : ToDir * B.D;
+				B.OnRoadChanged(C.ToRoad, S2, Centre + Clamp(Dev, -2.5, 2.5), ToDir); // the true offset (D81): a 1.2 m clamp leapt the rest sideways; the brain steers it in
 				W.Connector = W.NextConnector >= 0 && NextFits(C, W.NextConnector) ? W.NextConnector : -1;
 				W.NextConnector = -1;
 				++W.Junctions;
@@ -678,8 +688,13 @@ namespace Hts
 				}
 				const double SEnd = B.Dir > 0 ? Len : 0.0;
 				const double Centre = N.LaneCoreD(B.RoadId, B.Dir, C.FromLane, SEnd);
-				const double Deviation = Clamp(B.Dir * (B.D - Centre), -1.2, 1.2);
-				B.OnRoadChanged(C.PathRoadId, Clamp(Over, 0.0, C.Length), Deviation, 1);
+				const Road& PR = N.RoadOf(C.PathRoadId);
+				if ((Prev - PR.Point(0.0).XY()).Dot(PR.Tangent(0.0)) < -0.05 && Over < 6.0) return; // the path starts ahead of the vehicle (D81): on along the road's extension
+				double Sp = 0.0, Dp = 0.0;
+				PR.Project(Prev, Sp, Dp);
+				const bool bProjected = Over < 6.0 && IsFinite(Sp) && IsFinite(Dp);
+				const double Deviation = Clamp(bProjected ? Dp : B.Dir * (B.D - Centre), -2.5, 2.5);
+				B.OnRoadChanged(C.PathRoadId, bProjected ? Clamp(Sp, 0.0, C.Length) : Clamp(Over, 0.0, C.Length), Deviation, 1);
 				if (!W.Plan.empty() && W.Plan.front() == K) W.Plan.erase(W.Plan.begin());
 				W.Connector = -1;
 				if (!(W.NextConnector >= 0 && NextFits(C, W.NextConnector))) W.NextConnector = PickConnector(W, C.ToRoad, C.ToEnd == 0 ? 1 : -1); // the next junction may be close
