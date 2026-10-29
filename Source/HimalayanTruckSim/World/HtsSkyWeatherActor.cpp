@@ -24,6 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogHtsSky, Log, All);
 
 namespace
 {
+	constexpr float ExposureVolumePriority = 100.f;   // above every PostProcessVolume of the level (they default to 0): the weather system owns the exposure window
 	constexpr double MoonTopFromGround = 1.0 / 0.85;   // the moon light is set at the top of the atmosphere: the air takes about 15 % on the way down
 	constexpr float HeightFogUnitsPerExtinction = 14.42f;   // FogDensity = 56.4 / visibility(m) and extinction = 3.912 / visibility(m) (Docs/Research/SKY_WEATHER_REFERENCE.md 2.5)
 
@@ -104,6 +105,7 @@ AHtsSkyWeatherActor::AHtsSkyWeatherActor()
 	PostProcess->SetupAttachment(Root);
 	PostProcess->bUnbound = true;
 	PostProcess->BlendWeight = 1.f;
+	PostProcess->Priority = ExposureVolumePriority;   // the level's own unbound PostProcessVolume (priority 0) clamps the exposure to EV 10..16 with -0.4 bias (HDR overlay of the 29 Oct night film): the night was black through it
 
 	Collection = TSoftObjectPtr<UMaterialParameterCollection>(FSoftObjectPath(TEXT("/Game/HimalayanTruckSim/Materials/Weather/MPC_HTS_Weather.MPC_HTS_Weather")));
 	PostMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/HimalayanTruckSim/Materials/Weather/M_HTS_PP_Weather.M_HTS_PP_Weather")));
@@ -416,8 +418,13 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 		S.bOverride_AutoExposureMaxBrightness = true;
 		// the core's window (+-1.5 EV by day, 10 EV down at night with the lights on) scaled by ExposureWindowEV / 1.5
 		const double Widen = ExposureWindowEV / 1.5;
-		S.AutoExposureMinBrightness = static_cast<float>(FMath::Clamp(L.SuggestedEV100 - (L.SuggestedEV100 - L.ExposureMinEV) * Widen, -10.0, 20.0));
+		const double MinWiden = L.bHeadlights ? 1.0 : Widen;   // the night window below the lit road is a measured value (HtsEnvState NightWindowBelowEV): not stretched
+		S.AutoExposureMinBrightness = static_cast<float>(FMath::Clamp(L.SuggestedEV100 - (L.SuggestedEV100 - L.ExposureMinEV) * MinWiden, -10.0, 20.0));
 		S.AutoExposureMaxBrightness = static_cast<float>(FMath::Clamp(L.SuggestedEV100 + (L.ExposureMaxEV - L.SuggestedEV100) * Widen, -10.0, 20.0));
+#if !UE_BUILD_SHIPPING
+		if (DebugExposureMinEV > -99.f) S.AutoExposureMinBrightness = DebugExposureMinEV;
+		if (DebugExposureMaxEV > -99.f) S.AutoExposureMaxBrightness = DebugExposureMaxEV;
+#endif
 		S.bOverride_AutoExposureBias = true;
 		S.AutoExposureBias = ExposureCompensationEV;
 		S.bOverride_ColorSaturation = true;
@@ -511,6 +518,16 @@ namespace
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 			if (!World) return;
 			for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It) { It->DebugPpMode = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f; It->RefreshLook(); }
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GWxExposure(TEXT("hts.wx.exposure"), TEXT("hts.wx.exposure <minEV> [maxEV]: replace the auto exposure window (EV100); -100 = the weather core decides again"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			if (!World) return;
+			for (TActorIterator<AHtsSkyWeatherActor> It(World); It; ++It)
+			{
+				It->DebugExposureMinEV = Args.Num() > 0 ? FCString::Atof(*Args[0]) : -100.f;
+				It->DebugExposureMaxEV = Args.Num() > 1 ? FCString::Atof(*Args[1]) : -100.f;
+				It->RefreshLook();
+			}
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GWxCloudRaw(TEXT("hts.wx.cloudraw"), TEXT("hts.wx.cloudraw <coverage|-1> [density]: set the cloud material's Cloud_GlobalCoverage / Cloud_GlobalDensity directly (-1 = the weather decides again)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {

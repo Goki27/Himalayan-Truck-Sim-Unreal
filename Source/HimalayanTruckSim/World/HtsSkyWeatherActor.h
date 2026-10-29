@@ -186,6 +186,8 @@ public:
 	float DebugCloudCoverage = -1.f, DebugCloudDensity = -1.f;
 	/** hts.wx.ppdebug: 0 off, 1 tints the picture magenta where the weather post material runs, 2 stars on every pixel (the sky-depth mask off), 3 the scene depth as grey (white = 1e8 cm). Written to the collection. */
 	float DebugPpMode = 0.f;
+	/** hts.wx.exposure: the auto exposure window in EV100 that replaces the core's (A/B of the night look); NoOverride (-100) = the core decides. */
+	float DebugExposureMinEV = -100.f, DebugExposureMaxEV = -100.f;
 #endif
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look")
 	bool bVolumetricFog = true;

@@ -677,7 +677,7 @@ HTS_TEST(EnvState_NightExposureServesTheHeadlamps)
 		World W = Fresh(11, 9, std::fmod(Hour, 24.0), Forced(Regime::Clear));
 		const Look L = W.MakeLook(At(1000.0));
 		HTS_CHECK(std::isfinite(L.SuggestedEV100) && L.ExposureMinEV < L.SuggestedEV100 && L.SuggestedEV100 < L.ExposureMaxEV);
-		if (L.bHeadlights) { HTS_CHECK(L.SuggestedEV100 >= 0.99); HTS_CHECK(L.SuggestedEV100 - L.ExposureMinEV >= 9.0 && L.ExposureMaxEV - L.SuggestedEV100 >= 1.4); }   // lights on: the centre is the lit road, the window reaches down to the dark so that the eye can adapt to it
+		if (L.bHeadlights) { HTS_CHECK(L.SuggestedEV100 >= 0.99); HTS_CHECK_NEAR(L.SuggestedEV100 - L.ExposureMinEV, 5.0, 1e-9); HTS_CHECK(L.ExposureMaxEV - L.SuggestedEV100 >= 1.4); }   // lights on: the centre is the lit road (EV 1), the window reaches 5 EV down (the eye's static range of 1:30 to 1:100 within one adaptation state), no further: an unlit road stays dark (night A/B 2026-10-29: 9 EV down made a moonless night look like dusk)
 		else { HTS_CHECK(L.SuggestedEV100 > 3.0); HTS_CHECK_NEAR(L.SuggestedEV100 - L.ExposureMinEV, 1.5, 1e-9); }   // lights off: bright enough that the plain formula and the narrow window apply
 		(void)Last;
 	}

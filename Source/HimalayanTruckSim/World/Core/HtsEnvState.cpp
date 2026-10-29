@@ -15,6 +15,7 @@ namespace HtsEnv
 		constexpr double SnowIntensityFactor = 0.35;   // cold air holds less water: the same weather gives about a third of the water equivalent as snow
 		constexpr double KWetPerS = 1.0 / 90.0;        // a road under steady rain is soaked within minutes
 		constexpr double KDryBasePerS = 1.0 / 2400.0;  // a damp road in plain conditions loses most of its film in 40 minutes (x the dryness factor)
+		constexpr double NightWindowBelowEV = 5.0;     // EV the auto-exposure window reaches below the lit-road centre when the lights are on (DESIGN VALUE, 5.0 after the 29 Oct night A/B: Test_EnvState)
 
 		double Hypot2(double X, double Y) { return std::sqrt(X * X + Y * Y); }
 
@@ -650,7 +651,7 @@ namespace HtsEnv
 		L.SuggestedEV100 = Clamp(std::log2(std::max(L.SceneLux, 1e-9) / 2.5), -9.0, 17.0);
 		if (S.bNeedHeadlights) L.SuggestedEV100 = std::max(L.SuggestedEV100, 1.0);   // lights on: exposed for the road a dipped beam lights (25 lux on dark asphalt = 0.8 cd/m2 = EV100 1), never for the starlight: at -9 a beam is a white blob and the rest black
 		// the auto exposure window: +-1.5 EV by day; with the lights on it reaches 10 EV down to the dark, so the eye adapts to a night with nothing lit (trees, spill, sky glow) and settles on a lit road when there is one (a window of -1..3 crushed the whole night to black)
-		L.ExposureMinEV = Clamp(L.SuggestedEV100 - (S.bNeedHeadlights ? 10.0 : 1.5), -9.0, 17.0);
+		L.ExposureMinEV = Clamp(L.SuggestedEV100 - (S.bNeedHeadlights ? NightWindowBelowEV : 1.5), -9.0, 17.0);
 		L.ExposureMaxEV = Clamp(L.SuggestedEV100 + 1.5, -9.0, 17.0);
 		L.SaturationScale = Clamp(1.0 - 0.35 * Atten - 0.4 * S.FogAmount01 - 0.3 * S.Darkness01, 0.3, 1.0);
 		L.WindSpeedMs = S.WindSpeedMs;
