@@ -37,6 +37,7 @@
 #include "UI/HtsUiSubsystem.h"
 #include "Input/HtsInputDevices.h"
 #include "World/HtsWorldStateSubsystem.h"
+#include "Vehicle/HtsGripSample.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PointLightComponent.h"
 #include "StaticMeshResources.h"
@@ -1405,6 +1406,14 @@ void AHtsTruckPawn::UpdateEngine(float Dt)
 		Input.Wind = FVector(Wv.X, Wv.Y, 0.0);
 	}
 	else Input.Wind = WindMs;
+	// the weather on the road for the wheels' grip: sampled here, on the game thread, four times a second and pushed by value (the physics thread never reads the world state); which physical material means which surface refreshes every 2 s
+	GripPullT -= Dt; SurfaceMapT -= Dt;
+	if (SurfaceMapT <= 0.f) { SurfaceMapT = 2.f; FHtsVehicleSim::RefreshSurfaceMap(); }
+	if (GripPullT <= 0.f && Hull && GetWorld())
+	{
+		GripPullT = 0.25f;
+		if (const UHtsWorldStateSubsystem* Wx = GetWorld()->GetSubsystem<UHtsWorldStateSubsystem>()) Input.Grip = HtsGripAt(*Wx, Hull->GetComponentLocation());
+	}
 }
 
 void AHtsTruckPawn::LogTest(const TCHAR* Tag)
@@ -1831,7 +1840,7 @@ void AHtsTruckPawn::UpdateTrailer()
 	Mine.bParkingBrake = Input.bParkingBrake;
 	const HtsVeh::DriverInput Line = HtsVeh::BrakeLine(Mine, LastOutput.BrakeDemand);
 	FHtsDriverInput L;
-	L.Throttle = 0.f; L.Brake = static_cast<float>(Line.Brake); L.bParkingBrake = Line.bParkingBrake; L.bIgnition = false; L.Wind = Input.Wind;
+	L.Throttle = 0.f; L.Brake = static_cast<float>(Line.Brake); L.bParkingBrake = Line.bParkingBrake; L.bIgnition = false; L.Wind = Input.Wind; L.Grip = Input.Grip;
 	T->Sim->PushInput(L);
 	T->Hull->WakeRigidBody();
 }

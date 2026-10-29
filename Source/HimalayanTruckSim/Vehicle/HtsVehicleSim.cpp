@@ -5,6 +5,8 @@
 #include "GameFramework/Actor.h"
 #include "CollisionQueryParams.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -13,6 +15,16 @@ namespace
 
 	HtsVeh::V3 ToV3(const FVector& V) { return HtsVeh::V3(V.X, V.Y, V.Z); }
 	FVector ToFVector(const HtsVeh::V3& V) { return FVector(V.X, V.Y, V.Z); }
+	// the physical materials the wheel traces know by name (RefreshSurfaceMap, game thread) as a pointer -> surface table; the physics thread only compares pointers, it never reads the objects
+	using FHtsGripSurfaceMap = TMap<const UPhysicalMaterial*, int32>;
+	FCriticalSection HtsGripMapLock;
+	TSharedPtr<const FHtsGripSurfaceMap, ESPMode::ThreadSafe> HtsGripMapShared;
+
+	TSharedPtr<const FHtsGripSurfaceMap, ESPMode::ThreadSafe> HtsGripMapSnapshot()
+	{
+		FScopeLock L(&HtsGripMapLock);
+		return HtsGripMapShared;
+	}
 }
 
 HtsVeh::Spec FHtsVehicleSim::ToCoreSpec(const UHtsVehicleSpec& In, int32 DrivelineMode)
@@ -134,6 +146,31 @@ void FHtsVehicleSim::PushInput(const FHtsDriverInput& In)
 	if (In.ForceGear == INT32_MIN) Input.ForceGear = PendingForce;
 }
 
+int32 FHtsVehicleSim::RefreshSurfaceMap()
+{
+	TSharedRef<FHtsGripSurfaceMap, ESPMode::ThreadSafe> Map = MakeShared<FHtsGripSurfaceMap, ESPMode::ThreadSafe>();
+	for (TObjectIterator<UPhysicalMaterial> It; It; ++It)
+	{
+		const UPhysicalMaterial* Material = *It;
+		if (!Material || Material->HasAnyFlags(RF_ClassDefaultObject)) continue;
+		const FString Name = Material->GetName();
+		const HtsVeh::Surface Kind = HtsVeh::SurfaceOfMaterialName(TCHAR_TO_UTF8(*Name));
+		if (Kind != HtsVeh::Surface::AsphaltDry || Name.StartsWith(TEXT("PM_HTS_"))) Map->Add(Material, static_cast<int32>(Kind));
+	}
+	const int32 Count = Map->Num();
+	FScopeLock L(&HtsGripMapLock);
+	HtsGripMapShared = Map;
+	return Count;
+}
+
+HtsVeh::Surface FHtsVehicleSim::SurfaceOfPhysMaterial(const UPhysicalMaterial* Material)
+{
+	const TSharedPtr<const FHtsGripSurfaceMap, ESPMode::ThreadSafe> Map = HtsGripMapSnapshot();
+	if (!Map.IsValid() || !Material) return HtsVeh::Surface::AsphaltDry;
+	const int32* Kind = Map->Find(Material);
+	return Kind ? static_cast<HtsVeh::Surface>(*Kind) : HtsVeh::Surface::AsphaltDry;
+}
+
 void FHtsVehicleSim::RequestTeleport(float SpeedMs)
 {
 	FScopeLock L(&Lock);
@@ -195,6 +232,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HtsWheelTrace), false);
 	bool bTeleported = false;
 	float TeleSpeed = 0.f;
+	HtsVeh::GripEnv Weather;
 	{
 		FScopeLock L(&Lock);
 		In.Throttle = Input.Throttle; In.Brake = Input.Brake; In.Steer = Input.Steer;
@@ -203,6 +241,7 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 		In.ShiftRequest = Input.ShiftRequest; In.ForceGear = Input.ForceGear; In.GearRequest = Input.GearRequest;
 		In.bDiffLock = Input.bDiffLock; In.bInterAxleLock = Input.bInterAxleLock; In.RangeRequest = Input.RangeRequest; In.bIgnition = Input.bIgnition; In.bStarter = Input.bStarter; In.AltitudeM = Input.AltitudeM; In.Wind = ToV3(Input.Wind);
 		bTeleported = bTeleportPending; bTeleportPending = false; TeleSpeed = TeleportSpeed;
+		Weather = Input.Grip;
 		Input.ShiftRequest = 0;
 		Input.RangeRequest = 0;
 		Input.ForceGear = INT32_MIN;
@@ -225,14 +264,20 @@ void FHtsVehicleSim::Step_PT(UWorld* World, float Dt)
 	Body.Com = ToV3(FVector(H->X()) * Cm2M + R.RotateVector(FVector(H->CenterOfMass()) * Cm2M));
 
 	// the ground: a line trace per call (the core asks for three per wheel)
-	const HtsVeh::GroundFn Ground = [World, &Params](const HtsVeh::V3& A, const HtsVeh::V3& B, HtsVeh::GroundHit& Out) -> bool
+	// the grip of each hit = the surface of its physical material (a pointer lookup, the object is not read) x the weather the game thread sampled at the truck (HtsVeh::ApplyGrip)
+	const TSharedPtr<const FHtsGripSurfaceMap, ESPMode::ThreadSafe> SurfaceMap = HtsGripMapSnapshot();
+	Params.bReturnPhysicalMaterial = SurfaceMap.IsValid() && SurfaceMap->Num() > 0;
+	const HtsVeh::GroundFn Ground = [World, &Params, &SurfaceMap, Weather](const HtsVeh::V3& A, const HtsVeh::V3& B, HtsVeh::GroundHit& Out) -> bool
 	{
 		FHitResult Hit;
 		if (!World->LineTraceSingleByChannel(Hit, FVector(A.X, A.Y, A.Z) * M2Cm, FVector(B.X, B.Y, B.Z) * M2Cm, ECC_Visibility, Params)) return false;
 		Out.Dist = static_cast<double>(Hit.Distance) * Cm2M;
 		Out.Point = ToV3(FVector(Hit.ImpactPoint) * Cm2M);
 		Out.Normal = ToV3(FVector(Hit.ImpactNormal));
-		Out.Mu = 1.0;
+		HtsVeh::Surface Base = HtsVeh::Surface::AsphaltDry;
+		if (Params.bReturnPhysicalMaterial)
+			if (const int32* Kind = SurfaceMap->Find(Hit.PhysMaterial.Get())) Base = static_cast<HtsVeh::Surface>(*Kind);
+		HtsVeh::ApplyGrip(Out, Base, Weather);
 		return true;
 	};
 

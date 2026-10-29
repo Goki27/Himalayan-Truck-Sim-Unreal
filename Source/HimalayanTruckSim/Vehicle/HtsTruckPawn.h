@@ -350,6 +350,7 @@ private:
 
 	TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe> Sim;
 	FHtsDriverInput Input;
+	float GripPullT = 0.f, SurfaceMapT = 0.f;                 // seconds to the next weather sample for the grip and the next refresh of the physical-material table
 	FHtsVehicleOutput LastOutput;
 	float SteerSmooth = 0.f;
 	static constexpr int32 NumActions = static_cast<int32>(HtsVeh::Action::Count);

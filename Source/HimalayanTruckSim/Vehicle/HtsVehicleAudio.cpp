@@ -27,6 +27,7 @@
 #include "Vehicle/Core/HtsAudOffline.h"
 #include "Vehicle/Core/HtsAudProfiles.h"
 #include "Vehicle/Core/HtsAudWav.h"
+#include "Vehicle/Core/HtsVehGrip.h"
 #include "Vehicle/HtsTruckPawn.h"
 #include "Vehicle/HtsVehicleDef.h"
 #include "Vehicle/HtsVehicleSim.h"
@@ -125,17 +126,7 @@ namespace
 	/** The core surface of a physical material by its name (PM_HTS_<Kind> or any landscape layer material that names its kind); unknown = asphalt. */
 	int32 SurfaceOfMaterialName(const FString& N)
 	{
-		if (N.Contains(TEXT("Wet"))) return 1;
-		if (N.Contains(TEXT("Concrete"))) return 2;
-		if (N.Contains(TEXT("Worn"))) return 3;
-		if (N.Contains(TEXT("Gravel")) || N.Contains(TEXT("Kankar"))) return 4;
-		if (N.Contains(TEXT("Dirt")) || N.Contains(TEXT("Soil")) || N.Contains(TEXT("Earth"))) return 5;
-		if (N.Contains(TEXT("Mud"))) return 6;
-		if (N.Contains(TEXT("Snow"))) return 7;
-		if (N.Contains(TEXT("Ice"))) return 8;
-		if (N.Contains(TEXT("Grass"))) return 9;
-		if (N.Contains(TEXT("Ford")) || N.Contains(TEXT("Water"))) return 10;
-		return 0;
+		return static_cast<int32>(HtsVeh::SurfaceOfMaterialName(TCHAR_TO_UTF8(*N)));       // the one mapper of the grip core (Core/HtsVehGrip.h): the wheels use it too
 	}
 
 	/** A traffic vehicle's kind from the length of its body: a bike under 2.6 m, a car under 6.5 m, a bus or a truck above (a bus when it is tall and long). */

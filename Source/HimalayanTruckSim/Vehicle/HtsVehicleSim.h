@@ -11,9 +11,11 @@
 #include "Vehicle/HtsVehicleSpec.h"
 #include "Vehicle/Core/HtsVehVehicle.h"
 #include "Vehicle/Core/HtsVehCoupling.h"
+#include "Vehicle/Core/HtsVehGrip.h"
 
 class UWorld;
 class AActor;
+class UPhysicalMaterial;
 
 struct FHtsDriverInput
 {
@@ -36,6 +38,7 @@ struct FHtsDriverInput
 	float AltitudeM = 0.f;         // real altitude above sea level (game height x the vertical scale of the map): the thin air derates the engine
 	FVector Wind = FVector::ZeroVector;   // the wind over the road, world m/s (the weather sets it): the relative air speed of the body, the crosswind
 	bool bStarter = false;         // the starter motor cranks the stopped engine (no fuel yet)
+	HtsVeh::GripEnv Grip;          // the weather on the road under the truck (UHtsWorldStateSubsystem::GripAt, sampled on the game thread): the wheels' grip = the surface under each wheel x this (Core/HtsVehGrip.h)
 };
 
 struct FHtsWheelOutput
@@ -124,6 +127,11 @@ public:
 	void SetTrailer(const TSharedPtr<FHtsVehicleSim, ESPMode::ThreadSafe>& InTrailer, const FVector& FifthLocal, const FVector& KingpinLocal);
 	void ClearTrailer();
 	void PushInput(const FHtsDriverInput& In);
+	/** Which physical materials mean which surface of the grip table: the loaded PM_HTS_<Kind> materials (and any material whose name says its kind, Core/HtsVehGrip.h SurfaceOfMaterialName), read by pointer on the
+	 *  physics thread without touching the objects. Game thread, every second or two and after a level load; a wheel hit on any other material is dry asphalt. Returns how many materials were registered. */
+	static int32 RefreshSurfaceMap();
+	/** The surface the wheel traces see for a physical material right now (the table of RefreshSurfaceMap; dry asphalt when unknown). Safe from any thread; the pointer is only compared. */
+	static HtsVeh::Surface SurfaceOfPhysMaterial(const UPhysicalMaterial* Material);
 	/** The body was put somewhere else (recovery, reset upright): the wheels forget where they were anchored. */
 	void RequestTeleport(float SpeedMs = 0.f);       // SpeedMs: the vehicle was thrown onto the road at this speed (a test hook): the wheels turn with it
 	FHtsVehicleOutput ReadOutput() const;

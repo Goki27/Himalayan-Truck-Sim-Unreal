@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "Vehicle/Core/HtsVehGrip.h"
 #include "Vehicle/Core/HtsVehSurface.h"
 #include "Vehicle/Core/HtsVehVehicle.h"
 
@@ -20,6 +21,12 @@ namespace HtsVeh
 		std::function<double(double, double)> Height = [](double, double) { return 0.0; };
 		std::function<double(double, double)> Mu = [](double, double) { return 1.0; };        // extra friction multiplier on top of the surface
 		std::function<Surface(double, double)> Surf = [](double, double) { return Surface::AsphaltDry; };
+		std::function<GripEnv(double, double)> Weather;       // when set, the grip of a hit is the game's: GripOf(Surf, Weather) through ApplyGrip (Mu above is then ignored)
+
+		void Finish(double X, double Y, GroundHit& Out) const
+		{
+			if (Weather) ApplyGrip(Out, Surf(X, Y), Weather(X, Y));
+		}
 
 		virtual V3 NormalAt(double X, double Y) const
 		{
@@ -36,7 +43,7 @@ namespace HtsVeh
 			auto F = [&](double T) { const V3 P = From + D * T; return P.Z - Height(P.X, P.Y); };
 			constexpr int Steps = 24;
 			double Prev = 0.0, FPrev = F(0.0);
-			if (FPrev <= 0.0) { Out.Dist = 0.0; Out.Point = From; Out.Normal = NormalAt(From.X, From.Y); Out.Mu = Mu(From.X, From.Y) * SurfaceOf(Surf(From.X, From.Y)).Mu; Out.RollMul = SurfaceOf(Surf(From.X, From.Y)).RollMul; Out.Surface = static_cast<int32_t>(Surf(From.X, From.Y)); return true; }
+			if (FPrev <= 0.0) { Out.Dist = 0.0; Out.Point = From; Out.Normal = NormalAt(From.X, From.Y); Out.Mu = Mu(From.X, From.Y) * SurfaceOf(Surf(From.X, From.Y)).Mu; Out.RollMul = SurfaceOf(Surf(From.X, From.Y)).RollMul; Out.Surface = static_cast<int32_t>(Surf(From.X, From.Y)); Finish(From.X, From.Y, Out); return true; }
 			for (int I = 1; I <= Steps; ++I)
 			{
 				const double T = static_cast<double>(I) / Steps;
@@ -52,6 +59,7 @@ namespace HtsVeh
 					Out.Mu = Mu(P.X, P.Y) * SurfaceOf(Surf(P.X, P.Y)).Mu;
 					Out.RollMul = SurfaceOf(Surf(P.X, P.Y)).RollMul;
 					Out.Surface = static_cast<int32_t>(Surf(P.X, P.Y));
+					Finish(P.X, P.Y, Out);
 					return true;
 				}
 				Prev = T; FPrev = FT;
