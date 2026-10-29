@@ -7,11 +7,11 @@
 
 namespace HtsEnv
 {
-	/** The place the sky is computed for. Default: Nainital, the middle of the Kumaon map (Docs/KUMAON_MAP.md), India Standard Time. */
+	/** The place the sky is computed for. Default: Almora (29.597 N, 79.659 E, the town, head directive 2026-10-29), India Standard Time (UTC+5:30, no daylight saving). */
 	struct Site
 	{
-		double LatDeg = 29.38;
-		double LonDeg = 79.46;
+		double LatDeg = 29.597;
+		double LonDeg = 79.659;
 		double UtcOffsetH = 5.5;
 	};
 

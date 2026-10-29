@@ -30,8 +30,8 @@ namespace HtsEnv
 		Config Sanitised(Config C)
 		{
 			C.TimeScale = Clamp(Finite(C.TimeScale, 1.0), 0.0, 100000.0);
-			C.Where.LatDeg = Finite(C.Where.LatDeg, 29.38);
-			C.Where.LonDeg = Finite(C.Where.LonDeg, 79.46);
+			C.Where.LatDeg = Finite(C.Where.LatDeg, 29.597);
+			C.Where.LonDeg = Finite(C.Where.LonDeg, 79.659);
 			C.Where.UtcOffsetH = Finite(C.Where.UtcOffsetH, 5.5);
 			return C;
 		}
@@ -94,8 +94,8 @@ namespace HtsEnv
 	void World::SetSite(const Site& Where)
 	{
 		Cfg.Where = Where;
-		Cfg.Where.LatDeg = Finite(Where.LatDeg, 29.38);
-		Cfg.Where.LonDeg = Finite(Where.LonDeg, 79.46);
+		Cfg.Where.LatDeg = Finite(Where.LatDeg, 29.597);
+		Cfg.Where.LonDeg = Finite(Where.LonDeg, 79.659);
 		Cfg.Where.UtcOffsetH = Finite(Where.UtcOffsetH, 5.5);
 		Refresh();
 	}

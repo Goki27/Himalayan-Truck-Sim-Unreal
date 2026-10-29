@@ -52,9 +52,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
 	float AltitudeScale = 10.f;
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
-	float SiteLatitude = 29.38f;
+	float SiteLatitude = 29.597f;
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
-	float SiteLongitude = 79.46f;
+	float SiteLongitude = 79.659f;
 	/** The direction the wind blows towards in game axes: 0 = +X (east), 90 = +Y (south). */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
 	float PrevailingWindToDeg = 90.f;

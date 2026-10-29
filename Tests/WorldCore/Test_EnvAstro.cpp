@@ -45,7 +45,7 @@ HTS_TEST(EnvAstro_DeclinationAndEquationOfTime)
 
 HTS_TEST(EnvAstro_SolarNoonClockTimeIsPhysical)
 {
-	// clock noon = 12 - (lon - 82.5)/15 - EoT: at 79.46 E on 21 June (EoT -1.7 min) about 12:14 IST
+	// clock noon = 12 - (lon - 82.5)/15 - EoT: at 79.659 E on 21 June (EoT -1.7 min) about 12:14 IST
 	const Site S;
 	const SunTimes T = SunTimesOfDay(S, Clock::FromDate(2026, 6, 21).Day);
 	HTS_CHECK_NEAR(T.NoonH, 12.0 + (82.5 - S.LonDeg) / 15.0 + 1.7 / 60.0, 3.0 / 60.0);

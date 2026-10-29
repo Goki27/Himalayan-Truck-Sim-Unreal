@@ -17,7 +17,7 @@ namespace HtsEnv
 		/** A site with foreign numbers made safe: finite, a latitude inside the globe, a longitude and an offset of sane size. */
 		Place Safe(const Site& S)
 		{
-			return Place{ Clamp(Finite(S.LatDeg, 29.38), -90.0, 90.0), Clamp(Finite(S.LonDeg, 79.46), -360.0, 360.0), Clamp(Finite(S.UtcOffsetH, 5.5), -14.0, 14.0) };
+			return Place{ Clamp(Finite(S.LatDeg, 29.597), -90.0, 90.0), Clamp(Finite(S.LonDeg, 79.659), -360.0, 360.0), Clamp(Finite(S.UtcOffsetH, 5.5), -14.0, 14.0) };
 		}
 
 		double SinD(double D) { return std::sin(Rad(D)); }
