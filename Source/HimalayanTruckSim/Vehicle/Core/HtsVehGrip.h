@@ -95,19 +95,19 @@ namespace HtsVeh
 		Mu += ((Mu < IceMu ? Mu : IceMu) - Mu) * IceW;
 		Roll += ((Roll > IceRollMul ? Roll : IceRollMul) - Roll) * IceW;
 
-		Grip G;
-		G.Mu = Clamp(Mu, MuFloor, 1.0);
-		G.RollMul = Clamp(Roll, RollFloor, RollCeil);
-		G.Kind = Snow > 0.5 ? Surface::Snow : (IceW > 0.5 ? Surface::Ice : Base);
-		return G;
+		Grip Out;
+		Out.Mu = Clamp(Mu, MuFloor, 1.0);
+		Out.RollMul = Clamp(Roll, RollFloor, RollCeil);
+		Out.Kind = Snow > 0.5 ? Surface::Snow : (IceW > 0.5 ? Surface::Ice : Base);
+		return Out;
 	}
 
 	/** Fill the friction, rolling resistance and surface id of a ground hit of a Base surface under Env. */
 	inline void ApplyGrip(GroundHit& Hit, Surface Base, const GripEnv& Env)
 	{
-		const Grip G = GripOf(Base, Env);
-		Hit.Mu = G.Mu;
-		Hit.RollMul = G.RollMul;
-		Hit.Surface = static_cast<int32_t>(G.Kind);
+		const Grip Gr = GripOf(Base, Env);
+		Hit.Mu = Gr.Mu;
+		Hit.RollMul = Gr.RollMul;
+		Hit.Surface = static_cast<int32_t>(Gr.Kind);
 	}
 }
