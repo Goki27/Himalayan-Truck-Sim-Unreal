@@ -88,6 +88,13 @@
 			]
 		},
 		{
+			"Name": "ModelContextProtocol",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
 			"Name": "ToolsetRegistry",
 			"Enabled": true,
 			"TargetAllowList": [
@@ -174,6 +181,17 @@
 			"TargetAllowList": [
 				"Editor"
 			]
+		},
+		{
+			"Name": "HtsWorldGen",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
+			"Name": "HtsTraffic",
+			"Enabled": true
 		}
 	]
 }
