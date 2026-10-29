@@ -17,10 +17,12 @@ static bool GNoGapCollapse = false;     // -NoGapCollapse: build every scenario 
 static bool GNoForkBands = false;       // -NoForkBands: build every scenario without the cut-back that parts the bands of two arms leaving a node at a small angle
 static bool GNoPadWedge = false;        // -NoPadWedge: build every scenario without paving the wedge between two arms where the ground in it lies far below the road
 static bool GNoPadPaths = false;        // -NoPadPaths: build every scenario without paving the turning paths between the arms of a pad (the scenarios of acceptance N45 must fail then)
+static bool GNoPadClip = false;         // -NoPadClip: build every scenario without clipping a pad by an overlapping pad of higher rank (pad_overlap_haldwani must fail then)
 static bool GNoNetGrades = false;       // -NoNetGrades: build every scenario without the grade solve over the whole network (its scenarios must fail then)
 static bool GNoClearance = false;      // -NoClearance: build every scenario without lifting the decks that run over a road with less than a truck's height under them
 static bool GNoRestore = false;        // -NoRestore: build every scenario without taking the main roads back from the skeleton (the scenarios of the restoration must fail then)
 static bool GNoHairpinRoute = false;   // -NoHairpinRoute: build every scenario with the connectors of a switchback across the chord between the mouths (the scenario of that rule must fail then)
+static bool GNoMiterTrim = false;       // -NoMiterTrim: build every scenario without stopping a road short of a mitered sharp joint (roadgraph_mitered_joint must fail then)
 static bool GNoRestoreGrade = false;   // -NoRestoreGrade: ... with the stretches of the restoration not pressed down to a grade and none left out as too steep (the scenarios of the hairpin rule must fail then)
 static bool GNoPadWall = false;         // -NoPadWall: build every scenario without turning the steep triangles of a junction surface into wall
 static bool GNoRefLink = false;         // -NoRefLink: build every scenario without the broken-highway link and the ref rule of the plain link (a scenario of those stages must fail then: proves that they are what makes it pass)
@@ -211,6 +213,7 @@ namespace HtsSelfTest
 		if (GNoForkBands) Opt.Mesher.bForkBands = false;
 		if (GNoPadWedge) Opt.Mesher.bPadWedge = false;
 		if (GNoPadPaths) Opt.Mesher.bPadPaths = false;
+		if (GNoPadClip) Opt.Mesher.bPadClip = false;
 		if (GNoNetGrades) Opt.Mesher.NetGrades.bEnabled = false;
 		if (GNoRefLink) { Opt.Mesher.Link.RefReachM = 0.0; Opt.Mesher.Link.RefMaxGrade = 0.0; }
 		Opt.bCheck = true;
@@ -224,6 +227,7 @@ namespace HtsSelfTest
 		if (GNoRestore) Opt.Mesher.Restore.bEnabled = false;
 		if (GNoRestoreGrade) Opt.Mesher.Restore.MaxGrade = 0.0;
 		if (GNoHairpinRoute) Opt.Graph.HairpinChordGrade = 0.0;
+		if (GNoMiterTrim) Opt.Graph.bTrimMiteredEnds = false;
 		const double T0 = FPlatformTime::Seconds();
 		const bool bOk = FHtsGenerator::Run(Opt, Out, Error);
 		Seconds = FPlatformTime::Seconds() - T0;
@@ -410,11 +414,13 @@ namespace
 		GNoForkBands = FParse::Param(*Params, TEXT("NoForkBands"));
 		GNoPadWedge = FParse::Param(*Params, TEXT("NoPadWedge"));
 		GNoPadPaths = FParse::Param(*Params, TEXT("NoPadPaths"));
+		GNoPadClip = FParse::Param(*Params, TEXT("NoPadClip"));
 		GNoNetGrades = FParse::Param(*Params, TEXT("NoNetGrades"));
 		GNoClearance = FParse::Param(*Params, TEXT("NoClearance"));
 		GNoRestore = FParse::Param(*Params, TEXT("NoRestore"));
 		GNoRestoreGrade = FParse::Param(*Params, TEXT("NoRestoreGrade"));
 		GNoHairpinRoute = FParse::Param(*Params, TEXT("NoHairpinRoute"));
+		GNoMiterTrim = FParse::Param(*Params, TEXT("NoMiterTrim"));
 		GNoPadWall = FParse::Param(*Params, TEXT("NoPadWall"));
 		const bool bList = FParse::Param(*Params, TEXT("List")), bNoTransforms = FParse::Param(*Params, TEXT("NoTransforms")), bVerbose = FParse::Param(*Params, TEXT("Verbose"));
 		int32 FuzzCount = 6;

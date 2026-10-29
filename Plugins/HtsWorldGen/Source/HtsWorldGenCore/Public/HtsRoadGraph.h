@@ -70,6 +70,7 @@ struct HTSWORLDGENCORE_API FHtsGraphRoad
 	TArray<uint8> Bl, Br;
 
 	int32 NetIndex = -1;                         // index of the road in the prepared network (not written)
+	double TrimStart = 0.0, TrimEnd = 0.0;       // metres of the strip left off at the start / end: the mitered stretch of a sharp joint (bTrimMiteredEnds; not written)
 
 	int32 Stations() const { return S.Num(); }
 	double Length() const { return S.Num() ? S.Last() : 0.0; }
@@ -216,6 +217,7 @@ struct HTSWORLDGENCORE_API FHtsRoadGraphOptions
 {
 	// stations
 	double StepM = 2.5;                          // spacing on a straight
+	bool bTrimMiteredEnds = true;                // a road whose strip end is mitered into another one at a sharp joint stops where its rows turn away from its course: the connector turns the corner over that stretch (D82, acceptance T25)
 	double MinStepM = 1.0;                       // spacing in the tightest bends
 	double BendStepFactor = 0.25;                // spacing in a bend: this x the radius of the bend (between MinStepM and StepM)
 	// sight

@@ -77,6 +77,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	if (FParse::Param(*Params, TEXT("NoForkBands"))) O.Mesher.bForkBands = false;
 	if (FParse::Param(*Params, TEXT("NoPadWedge"))) O.Mesher.bPadWedge = false;
 	if (FParse::Param(*Params, TEXT("NoPadPaths"))) O.Mesher.bPadPaths = false;
+	if (FParse::Param(*Params, TEXT("NoPadClip"))) O.Mesher.bPadClip = false;
 	FParse::Value(*Params, TEXT("PadWallDeg="), O.Mesher.PadWallDeg);
 	if (FParse::Param(*Params, TEXT("NoPadWall"))) O.Mesher.PadWallDeg = 0.0;
 	O.Mesher.Clearance.bEnabled = FParse::Param(*Params, TEXT("Clearance"));
@@ -162,6 +163,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Graph.bSight = !FParse::Param(*Params, TEXT("NoGraphSight"));
 	if (FParse::Param(*Params, TEXT("NoHairpinRoute"))) O.Graph.HairpinChordGrade = 0.0;            // the connectors of a switchback across the chord between the mouths (the old rule: test T24 sees them)
 	FParse::Value(*Params, TEXT("HairpinGrade="), O.Graph.HairpinChordGrade);
+	if (FParse::Param(*Params, TEXT("NoMiterTrim"))) O.Graph.bTrimMiteredEnds = false;      // the roads run on to a sharp joint and the path between them pivots on the miter line (the old rule: test T25 sees them)
 	FParse::Value(*Params, TEXT("HairpinTurn="), O.Graph.HairpinTurnDeg);
 }
 

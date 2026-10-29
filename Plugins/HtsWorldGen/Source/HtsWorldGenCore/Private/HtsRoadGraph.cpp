@@ -340,13 +340,30 @@ namespace
 			StOuterL[i] = FVector2d::Distance(HtsXy(St.Vert(i, 0)), C);
 			StOuterR[i] = FVector2d::Distance(HtsXy(St.Vert(i, Nc - 1)), C);
 		}
+		// a sharp joint (two strip ends that meet without a pad, FHtsStrip::SetEndTangent): the end rows are turned towards the bisector over the last metres while the centre line runs on to the
+		// corner. Lanes along those rows met on the miter line, and the path between them was a few centimetres long for a turn of up to 120 degrees (D82: a bus pivoted 117 degrees in 0.3 s; 390 such
+		// paths on the rb13 map, acceptance T25). The road stops where its rows turn away from the strip's own tangents (at most MiterTrimMaxM, at least MiterKeepM of road left): the connector
+		// turns the corner over that stretch, on the strips' surface.
+		int32 I0 = 0, I1 = Ns - 1;
+		if (O.bTrimMiteredEnds && Ns >= 3)
+		{
+			constexpr double MiterMinDeg = 15.0, MiterDoneDeg = 2.0, MiterTrimMaxM = 6.0, MiterKeepM = 4.0;
+			TArray<FVector2d> Natural;
+			HtsStripMath::Tangents(St.P, Natural);
+			auto RowOff = [&](int32 i) { return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(Natural[i], St.T[i]), -1.0, 1.0))); };
+			if (RowOff(Ns - 1) >= MiterMinDeg) { int32 i = Ns - 1; while (i > 1 && RowOff(i) >= MiterDoneDeg && L - Cs[i - 1] <= MiterTrimMaxM) --i; I1 = i; }
+			if (RowOff(0) >= MiterMinDeg) { int32 i = 0; while (i + 1 < I1 && RowOff(i) >= MiterDoneDeg && Cs[i + 1] <= MiterTrimMaxM) ++i; I0 = i; }
+			if (Cs[I1] - Cs[I0] < FMath::Min(MiterKeepM, 0.5 * L)) { I0 = 0; I1 = Ns - 1; }           // (a short road keeps its whole length)
+		}
+		const double S0 = Cs[I0], S1 = Cs[I1];
+		G.TrimStart = S0; G.TrimEnd = L - S1;
 		// how many stations each stretch wants
 		TArray<double> H, Uc;
 		H.SetNumUninitialized(Ns); Uc.SetNumUninitialized(Ns);
 		for (int32 i = 0; i < Ns; ++i) H[i] = FMath::Clamp(O.BendStepFactor / FMath::Max(FMath::Abs(K[i]), 1e-4), O.MinStepM, O.StepM);
 		Uc[0] = 0.0;
 		for (int32 i = 0; i + 1 < Ns; ++i) Uc[i + 1] = Uc[i] + (Cs[i + 1] - Cs[i]) / (0.5 * (H[i] + H[i + 1]));
-		const double U = Uc.Last();
+		const double U0 = Uc[I0], U = Uc[I1] - U0;
 		const int32 Nst = FMath::Max(1, FMath::CeilToInt(U - 1e-9));
 		const int32 Count = Nst + 1;
 		G.S.SetNumUninitialized(Count); G.X.SetNumUninitialized(Count); G.Y.SetNumUninitialized(Count); G.Z.SetNumUninitialized(Count);
@@ -356,23 +373,23 @@ namespace
 		G.Bl.Init(0, Count); G.Br.Init(0, Count);
 		TArray<double> EdgeL, EdgeR;                                     // edge of the carriageway (the lanes) at every graph station, as built
 		EdgeL.SetNumUninitialized(Count); EdgeR.SetNumUninitialized(Count);
-		int32 Seg = 0;
+		int32 Seg = I0;
 		for (int32 k = 0; k < Count; ++k)
 		{
 			double T;
-			if (k == Count - 1) { Seg = Ns - 2; T = 1.0; }
-			else if (k == 0) { Seg = 0; T = 0.0; }
+			if (k == Count - 1) { Seg = I1 - 1; T = 1.0; }
+			else if (k == 0) { Seg = I0; T = 0.0; }
 			else
 			{
-				const double Target = U * k / Nst;
-				while (Seg + 1 < Ns - 1 && Uc[Seg + 1] < Target) ++Seg;
+				const double Target = U0 + U * k / Nst;
+				while (Seg + 1 < I1 && Uc[Seg + 1] < Target) ++Seg;
 				T = FMath::Clamp((Target - Uc[Seg]) / FMath::Max(Uc[Seg + 1] - Uc[Seg], 1e-12), 0.0, 1.0);
 			}
 			const FVector3d P = St.P[Seg] + (St.P[Seg + 1] - St.P[Seg]) * T;
 			FVector2d Tg = St.T[Seg] * (1.0 - T) + St.T[Seg + 1] * T;
 			const double Tn = Tg.Size();
 			Tg = Tn > 1e-9 ? Tg / Tn : St.T[Seg];
-			G.S[k] = k == Count - 1 ? L : Cs[Seg] + (Cs[Seg + 1] - Cs[Seg]) * T;
+			G.S[k] = (k == Count - 1 ? S1 : Cs[Seg] + (Cs[Seg + 1] - Cs[Seg]) * T) - S0;
 			G.X[k] = P.X; G.Y[k] = P.Y; G.Z[k] = P.Z;
 			G.Hdg[k] = FMath::Atan2(Tg.Y, Tg.X);
 			G.Curv[k] = FMath::Clamp(K[Seg] + (K[Seg + 1] - K[Seg]) * T, -MaxCurvature, MaxCurvature);
@@ -396,7 +413,7 @@ namespace
 		};
 		for (int32 k = 0; k < Count; ++k)
 		{
-			const double Smin = FMath::Max(0.0, G.S[k] - 3.0), Smax = FMath::Min(L, G.S[k] + 3.0);
+			const double Smin = FMath::Max(0.0, S0 + G.S[k] - 3.0), Smax = FMath::Min(L, S0 + G.S[k] + 3.0);
 			G.Grade[k] = Smax - Smin > 1e-6 ? FMath::Clamp((ZAtS(Smax) - ZAtS(Smin)) / (Smax - Smin), -MaxGrade, MaxGrade) : 0.0;
 		}
 		// verge, what lies beyond it, the lane lines for the sight distances
@@ -561,13 +578,15 @@ namespace
 		{
 			// the z of the two inner control points: the cubic is fitted (least squares over nine samples) to the pad surface under the path, or to a ramp between the two end rows where the pad has no height grid
 			const double Pl[12] = { P0.X, P0.Y, 0.0, P1.X, P1.Y, 0.0, P2.X, P2.Y, 0.0, P3.X, P3.Y, 0.0 };
+			// (a path whose two mouths lie off the pad - the corner of two roads that meet beside it, D82 - runs on the strips: the pad's grid clamped at its edge says nothing about it)
+			const bool bOnPad = Hull && Hull->GridNx >= 2 && (InsideOrNear(Hull->Pts, FVector2d(P0.X, P0.Y), 1.0) || InsideOrNear(Hull->Pts, FVector2d(P3.X, P3.Y), 1.0));
 			double A11 = 0.0, A12 = 0.0, A22 = 0.0, B1 = 0.0, B2 = 0.0;
 			for (int32 q = 1; q <= 9; ++q)
 			{
 				const double T = 0.1 * q, U = 1.0 - T;
 				const double B0w = U * U * U, B1w = 3.0 * U * U * T, B2w = 3.0 * U * T * T, B3w = T * T * T;
 				const FVector3d Q = HtsRoadGraphMath::Bezier(Pl, T);
-				const double Zs = (Hull && Hull->GridNx >= 2) ? PadZAt(*Hull, Q.X, Q.Y) : P0.Z + (P3.Z - P0.Z) * T;
+				const double Zs = bOnPad ? PadZAt(*Hull, Q.X, Q.Y) : P0.Z + (P3.Z - P0.Z) * T;
 				const double Res = Zs - B0w * P0.Z - B3w * P3.Z;
 				A11 += B1w * B1w; A12 += B1w * B2w; A22 += B2w * B2w; B1 += B1w * Res; B2 += B2w * Res;
 			}
@@ -830,8 +849,8 @@ bool FHtsRoadGraphBuilder::Build(const FHtsRoadGraphInputs& In, FHtsRoadGraph& O
 		const FHtsGraphRoad& R = Out.Roads[g];
 		for (int32 e = 0; e < 2; ++e)
 		{
-			const int32 M = e == 0 ? 0 : R.Stations() - 1;
-			FEndPos P; P.Road = g; P.End = e; P.Pos = FVector2d(R.X[M], R.Y[M]);
+			const FHtsStrip& St = Strips[R.NetIndex];
+			FEndPos P; P.Road = g; P.End = e; P.Pos = HtsXy(e == 0 ? St.P[0] : St.P.Last());          // where the strip ends (a road left off before a mitered joint still meets the other road there)
 			EndOf[g * 2 + e] = Ends.Num();
 			EndGrid.FindOrAdd(CellOf(P.Pos, 8.0)).Add(Ends.Num());
 			Ends.Add(P);

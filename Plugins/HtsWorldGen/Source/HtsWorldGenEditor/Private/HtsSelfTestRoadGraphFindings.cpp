@@ -223,3 +223,52 @@ HTS_SCENARIO(roadgraph_turn_speeds)
 	};
 	return Sc;
 }
+
+namespace
+{
+	/** A road of the junction 799 site (rb13, game -133.44 / 5375.11 moved to the origin): its prepared course with the heights of the map run. */
+	void J799Road(FScenario& S, int32 Uid, int32 Cls, double Width, bool bDual, std::initializer_list<FVector3d> Pts)
+	{
+		AddRoad3(S, Uid, Cls, Width, TArray<FVector3d>(Pts));
+		Road(S, Uid).bDual = bDual;
+	}
+}
+
+HTS_SCENARIO(roadgraph_mitered_joint)
+{
+	// D82 / the kinked joins (rb13 junction 799, game -133.4 / 5384.3): SH road 14930 and village road 106445 end at one point 9 m from the junction, at 100 degrees. The mesher joins two strip ends like that
+	// with a miter (FHtsStrip::SetEndTangent turns their end rows to the bisector over the last metres, the centre lines run on to the corner): the lanes along those rows met on the miter line, and the path
+	// between them was 0.3 m long, heading neither way, at the roads' speed (a bus pivoted 117 degrees in 0.3 s at such a joint; 390 of them on the map). The graph road now stops where its rows turn away
+	// from its course, so the path turns the corner with a length of its own (acceptance T25).
+	FScenario Sc(TEXT("roadgraph_mitered_joint"));
+	Sc.Ground = Flat(21.0);
+	J799Road(Sc, 661, 0, 14.00, true, { { -1.64, -13.32, 21.27 }, { -1.81, -15.35, 21.27 }, { -1.97, -17.37, 21.27 }, { -2.13, -19.39, 21.27 }, { -2.30, -21.41, 21.27 }, { -2.46, -23.44, 21.27 }, { -2.62, -25.46, 21.27 }, { -2.78, -27.49, 21.27 }, { -2.95, -29.51, 21.27 }, { -3.12, -31.53, 21.27 }, { -3.28, -33.56, 21.27 }, { -3.46, -35.58, 21.27 }, { -3.64, -37.60, 21.27 }, { -3.84, -39.62, 21.27 }, { -4.03, -41.64, 21.27 } });
+	J799Road(Sc, 12047, 1, 6.60, false, { { -8.17, 1.37, 21.27 }, { -11.17, 2.29, 21.27 }, { -12.71, 2.89, 21.27 }, { -14.18, 3.25, 21.27 }, { -15.59, 3.39, 21.27 }, { -16.95, 3.33, 21.27 }, { -18.25, 3.10, 21.27 }, { -19.51, 2.72, 21.27 }, { -20.71, 2.18, 21.27 }, { -21.85, 1.46, 21.26 }, { -22.95, 0.63, 21.26 }, { -28.35, -3.80, 21.27 }, { -33.75, -8.24, 21.31 }, { -35.91, -10.02, 21.31 } });
+	J799Road(Sc, 14930, 1, 6.60, false, { { 4.27, 22.70, 21.27 }, { -0.22, 19.31, 21.00 }, { -0.11, 9.19, 21.27 } });
+	J799Road(Sc, 106445, 4, 5.40, false, { { 14.70, 18.61, 21.21 }, { 12.26, 14.05, 21.48 }, { 9.41, 12.15, 21.27 }, { 7.93, 11.34, 21.17 }, { 6.36, 10.80, 21.19 }, { -0.11, 9.19, 21.27 } });
+	FHtsJunction J;
+	J.X = 0.0; J.Y = 0.0; J.Z = 21.27; J.R = 9.20; J.CoreR = 7.0; J.Cls = 0;
+	J.Arms = { { 661, 0 }, { 12047, 0 }, { 14930, 1 } };
+	Sc.AllowFail = { TEXT("N12"), TEXT("M02"), TEXT("M04"), TEXT("M07"), TEXT("T15") };      // (the site as the map run left it: the strips of the two roads cross at the corner, N12 / M02 / M04 / M07 also without this rule; T15: the right turn from the highway into road 106445 already looped west of its mouth, it now runs 3.4 m beside the turn into road 14930)
+	Sc.Net.Junctions.Add(J);
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		if (!HaveGraph(C, S, R)) return;
+		const FHtsRoadGraph& G = *R.Graph;
+		int32 Paths = 0;
+		double Shortest = 1e30;
+		for (const FHtsGraphConnector& K : G.Connectors)
+		{
+			const int32 Ua = G.Roads[K.FromRoad].Uid, Ub = G.Roads[K.ToRoad].Uid;
+			if (!((Ua == 14930 && Ub == 106445) || (Ua == 106445 && Ub == 14930))) continue;
+			++Paths;
+			double Len = 0.0;
+			FVector3d Prev = FHtsRoadGraphBuilder::BezierAt(K.Bez, 0.0);
+			for (int32 i = 1; i <= 32; ++i) { const FVector3d Q = FHtsRoadGraphBuilder::BezierAt(K.Bez, i / 32.0); Len += FVector2d::Distance(FVector2d(Q.X, Q.Y), FVector2d(Prev.X, Prev.Y)); Prev = Q; }
+			Shortest = FMath::Min(Shortest, Len);
+		}
+		ExpectAtLeast(C, S, TEXT("the two roads that meet at the corner are joined both ways"), static_cast<double>(Paths), 2.0);
+		ExpectAtLeast(C, S, TEXT("the path round the 100-degree corner has a length of its own (0.3 m before)"), Paths > 0 ? Shortest : 0.0, 2.0);
+	};
+	return Sc;
+}

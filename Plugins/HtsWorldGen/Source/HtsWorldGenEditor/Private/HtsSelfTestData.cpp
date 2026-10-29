@@ -82,7 +82,7 @@ HTS_SCENARIO(data_huge_width)
 	FScenario Sc(TEXT("data_huge_width"));
 	AddRoad(Sc, 1, 2, 50.0, Line(FVector2d(-200, 0), FVector2d(200, 0)));                              // a 50 m wide road
 	AddRoad(Sc, 2, 3, 4.8, Line(FVector2d(0, 0), FVector2d(0, 150)));
-	Sc.AllowFail = { TEXT("M04"), TEXT("G03"), TEXT("G01"), TEXT("N19"), TEXT("N12") };
+	Sc.AllowFail = { TEXT("M04"), TEXT("P04"), TEXT("G03"), TEXT("G01"), TEXT("N19"), TEXT("N12") };      // (P04 and M04: the turning area of a 50 m wide road folds over itself)
 	Sc.bTransforms = false;
 	return Sc;
 }

@@ -12,6 +12,8 @@
 #include "HtsRoadGraph.h"
 #include "HtsWorldGenCore.h"
 #include "Misc/FileHelper.h"
+#include "Algo/BinarySearch.h"
+#include "Async/ParallelFor.h"
 
 namespace
 {
@@ -106,6 +108,77 @@ namespace
 			for (int32 i = 0; i < H.At.Num() && i < GMaxExamples; ++i)
 				Q->Add(Kind, Severity, H.At[i], TEXT("test"), FString::Printf(TEXT("[%s] %s"), Id, *H.Text[i]), 0.0, H.Road[i]);
 		}
+	}
+
+	/** P04: junction surface that lies over another junction surface no more than MaxDz above it (the upper layer of two pads that cover the same ground; within one pad no triangle covers another).
+	 *  Pieces are summed per 3 m square; a square with at least MinM2 is one hit. */
+	void AccPadOverPad(const FHtsMeshCells& Cells, double MaxDz, double MinM2, FHits& H)
+	{
+		struct FTri { FVector3d A, B, C; };
+		TArray<FTri> T;
+		for (const TPair<FIntPoint, FHtsMeshCells::FCell>& KV : Cells.All())
+		{
+			for (const TPair<int32, TArray<int32>>& S : KV.Value.TrisBySlot)
+			{
+				if (S.Key != HtsSlots::Junction && !(S.Key >= HtsSlots::JunctionNH && S.Key <= HtsSlots::JunctionTRK)) continue;
+				for (int32 i = 0; i + 2 < S.Value.Num(); i += 3) T.Add({ KV.Value.P[S.Value[i]], KV.Value.P[S.Value[i + 1]], KV.Value.P[S.Value[i + 2]] });
+			}
+		}
+		const double Cell = 4.0;
+		TArray<TPair<uint64, int32>> Grid;                       // (cell, triangle), sorted by cell
+		for (int32 t = 0; t < T.Num(); ++t)
+		{
+			const FTri& Tr = T[t];
+			const int32 X0 = FMath::FloorToInt(FMath::Min3(Tr.A.X, Tr.B.X, Tr.C.X) / Cell), X1 = FMath::FloorToInt(FMath::Max3(Tr.A.X, Tr.B.X, Tr.C.X) / Cell);
+			const int32 Y0 = FMath::FloorToInt(FMath::Min3(Tr.A.Y, Tr.B.Y, Tr.C.Y) / Cell), Y1 = FMath::FloorToInt(FMath::Max3(Tr.A.Y, Tr.B.Y, Tr.C.Y) / Cell);
+			if ((X1 - X0 + 1) * (Y1 - Y0 + 1) > 400) continue;    // (a broken giant triangle is M-test business)
+			for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) Grid.Add({ Key2(X, Y), t });
+		}
+		Grid.Sort([](const TPair<uint64, int32>& A, const TPair<uint64, int32>& B) { return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value); });
+		struct FPiece { FVector3d At; double M2; double Dz; };
+		const int32 Chunk = 4096, NChunk = FMath::DivideAndRoundUp(T.Num(), Chunk);
+		TArray<TArray<FPiece>> Local;
+		Local.SetNum(NChunk);
+		ParallelFor(NChunk, [&](int32 Ck)
+		{
+			for (int32 t = Ck * Chunk; t < FMath::Min(T.Num(), (Ck + 1) * Chunk); ++t)
+			{
+				const FTri& Tr = T[t];
+				const double Area = 0.5 * FMath::Abs(Cross(HtsXy(Tr.B) - HtsXy(Tr.A), HtsXy(Tr.C) - HtsXy(Tr.A)));
+				if (Area < 0.01) continue;
+				const FVector3d Cen = (Tr.A + Tr.B + Tr.C) / 3.0;
+				const uint64 K = Key2(FMath::FloorToInt(Cen.X / Cell), FMath::FloorToInt(Cen.Y / Cell));
+				int32 R = Algo::LowerBoundBy(Grid, K, [](const TPair<uint64, int32>& E) { return E.Key; });
+				for (; R < Grid.Num() && Grid[R].Key == K; ++R)
+				{
+					const int32 u = Grid[R].Value;
+					if (u == t) continue;
+					const FTri& Uo = T[u];
+					const FVector2d V0 = HtsXy(Uo.B) - HtsXy(Uo.A), V1 = HtsXy(Uo.C) - HtsXy(Uo.A), V2 = HtsXy(Cen) - HtsXy(Uo.A);
+					const double Den = Cross(V0, V1);
+					if (FMath::Abs(Den) < 1e-9) continue;
+					const double L1 = Cross(V2, V1) / Den, L2 = Cross(V0, V2) / Den, L0 = 1.0 - L1 - L2;
+					if (L0 < 0.02 || L1 < 0.02 || L2 < 0.02) continue;
+					const double Dz = Cen.Z - (L0 * Uo.A.Z + L1 * Uo.B.Z + L2 * Uo.C.Z);
+					if (Dz < 0.0 || Dz > MaxDz) continue;                // only the upper layer is counted
+					Local[Ck].Add({ Cen, Area, Dz });
+					break;
+				}
+			}
+		});
+		TMap<FIntPoint, FPiece> Spots;
+		for (const TArray<FPiece>& L : Local)
+		{
+			for (const FPiece& P : L)
+			{
+				FPiece& S = Spots.FindOrAdd(FIntPoint(FMath::FloorToInt(P.At.X / 3.0), FMath::FloorToInt(P.At.Y / 3.0)), FPiece{ FVector3d::ZeroVector, 0.0, 0.0 });
+				S.At += P.At * P.M2; S.M2 += P.M2; S.Dz = FMath::Max(S.Dz, P.Dz);
+			}
+		}
+		TArray<FPiece> Hits;
+		for (const TPair<FIntPoint, FPiece>& KV : Spots) { if (KV.Value.M2 >= MinM2) Hits.Add({ KV.Value.At / KV.Value.M2, KV.Value.M2, KV.Value.Dz }); }
+		Hits.Sort([](const FPiece& A, const FPiece& B) { return A.M2 > B.M2 || (A.M2 == B.M2 && (A.At.X < B.At.X || (A.At.X == B.At.X && A.At.Y < B.At.Y))); });
+		for (const FPiece& P : Hits) H.Hit(P.At, FString::Printf(TEXT("%.1f m2 of junction surface over another junction surface, up to %.2f m above it (two pads, or one folded pad, cover the same ground: a slab edge)"), P.M2, P.Dz), -1, P.M2);
 	}
 }
 
@@ -1384,7 +1457,7 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 	if (In.Mesh)
 	{
 		FHits Failed, Repaired;
-		for (const FHtsPadNote& P : In.Mesh->PadNotes) { if (P.Why >= 3 && P.Why != 8) Failed.Hit(FVector3d(P.At.X, P.At.Y, 0.0), FString::Printf(TEXT("no junction surface at this %d-arm junction: code %d"), P.Arms, P.Why)); }
+		for (const FHtsPadNote& P : In.Mesh->PadNotes) { if (P.Why >= 3 && P.Why != 8 && P.Why != 9) Failed.Hit(FVector3d(P.At.X, P.At.Y, 0.0), FString::Printf(TEXT("no junction surface at this %d-arm junction: code %d"), P.Arms, P.Why)); }
 		Finish(Out, Q, TEXT("P01"), TEXT("pad"), TEXT("no junction surface failed to build (union, close, triangulation)"), Failed.Count, 0, TEXT("pads"), true, Failed, 3, TEXT("pad_failed"));
 		FHits NoPad;
 		for (const FHtsPadNote& P : In.Mesh->PadNotes) { if (P.Why == 1 && P.bDeadEnd) NoPad.Hit(FVector3d(P.At.X, P.At.Y, 0.0), TEXT("a dead end without a turning area")); }
@@ -1392,6 +1465,14 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		FHits Mode;
 		Mode.Count = In.Mesh->PadsRetried + In.Mesh->PadsEarClipped;
 		Finish(Out, Q, TEXT("P03"), TEXT("pad"), TEXT("junction outlines that needed a fallback to be triangulated"), Mode.Count, 0, TEXT("pads"), false, Mode, 2, TEXT("pad_fallback"));
+	}
+	if (In.Cells)
+	{
+		// two junctions closer than their pads are wide (the gap stage leaves them for its width limit): both pads paved the same ground, one a little higher, and its edge stood up as a slab where the
+		// truck stuck and traffic sank in (known issue A5, Haldwani 1163 / 4284). Up to 3 m apart in height: higher than that one surface is a deck over the other (N28 checks the room under it)
+		FHits Over;
+		AccPadOverPad(*In.Cells, 3.0, 1.0, Over);
+		Finish(Out, Q, TEXT("P04"), TEXT("pad"), TEXT("no junction surface lies over another one (spots of 1 m2 or more where two pads cover the same ground up to 3 m apart in height)"), Over.Count, 0, TEXT("spots"), false, Over, 2, TEXT("pad_over_pad"));
 	}
 
 	// ======================================================================================= road graph (stage N14): T01-T17

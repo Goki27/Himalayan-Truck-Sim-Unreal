@@ -217,4 +217,45 @@ void HtsRoadGraphAudit::RunFindings(const FHtsAcceptanceInputs& In, FHtsAcceptan
 		for (int32 c = 0; c < NC; ++c) H.Merge(Per[c]);
 		Finish(Out, Q, TEXT("T24"), TEXT("no connector climbs more than 35 % over any 5 m of its path (a vehicle on the lane stops at the wall between the mouths of two arms at different heights)"), TEXT("connectors"), H, 2, TEXT("graph_connector_grade"));
 	}
+	// ======================================================================================= T25 a path between two roads that turn leaves and enters along their courses, with a length of its own
+	// (D82: at a sharp joint the end rows of the two strips were turned to the miter while their centre lines ran on to the corner; the lanes met on the miter line and the path between them was a few
+	// centimetres long, heading neither way, for a turn of up to 120 degrees: a bus pivoted 117 degrees in 0.3 s, and the traffic core's lane ended 1-2 m from where the path began)
+	{
+		// the direction of increasing s at one end of a road: the chord of its centre line over the last 4 m (half the road if shorter), as the strip takes its end tangent (HtsStripMath::Tangents); not the station heading, which a miter turns
+		auto CourseAtEnd = [](const FHtsGraphRoad& R, int32 End) -> FVector2d
+		{
+			const int32 N = R.Stations();
+			if (N < 2) return FVector2d(1.0, 0.0);
+			const int32 A = End == 0 ? 0 : N - 1, Step = End == 0 ? 1 : -1;
+			int32 B = A + Step;
+			const double Reach = FMath::Min(4.0, 0.5 * R.Length());
+			while (B + Step >= 0 && B + Step < N && FMath::Abs(R.S[B] - R.S[A]) < Reach) B += Step;
+			const FVector2d D(R.X[B] - R.X[A], R.Y[B] - R.Y[A]);
+			return (End == 0 ? D : -D).GetSafeNormal();
+		};
+		auto Deg = [](const FVector2d& A, const FVector2d& B) { return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(A.GetSafeNormal(), B.GetSafeNormal()), -1.0, 1.0))); };
+		TArray<FHits> Per;
+		Per.SetNum(NC);
+		ParallelFor(NC, [&](int32 c)
+		{
+			const FHtsGraphConnector& C = G.Connectors[c];
+			if (C.Kind == EConnectorKind::UTurn || !G.Roads.IsValidIndex(C.FromRoad) || !G.Roads.IsValidIndex(C.ToRoad)) return;
+			Per[c].Keep = Keep;
+			const FVector2d In = CourseAtEnd(G.Roads[C.FromRoad], C.FromEnd) * (C.FromEnd == 1 ? 1.0 : -1.0);          // the way of travel into the junction and out of it
+			const FVector2d Away = CourseAtEnd(G.Roads[C.ToRoad], C.ToEnd) * (C.ToEnd == 0 ? 1.0 : -1.0);
+			const double Turn = Deg(In, Away);
+			if (Turn < 30.0) return;
+			const FVector2d P0(C.Bez[0], C.Bez[1]), P1(C.Bez[3], C.Bez[4]), P2(C.Bez[6], C.Bez[7]), P3(C.Bez[9], C.Bez[10]);
+			const FVector2d T0 = (P1 - P0).SizeSquared() > 1e-6 ? P1 - P0 : P3 - P0, T3 = (P3 - P2).SizeSquared() > 1e-6 ? P3 - P2 : P3 - P0;
+			double Len = 0.0;
+			FVector3d Prev = Bezier(C.Bez, 0.0);
+			for (int32 i = 1; i <= 32; ++i) { const FVector3d Qp = Bezier(C.Bez, i / 32.0); Len += FVector2d::Distance(FVector2d(Qp.X, Qp.Y), FVector2d(Prev.X, Prev.Y)); Prev = Qp; }
+			const double Dev0 = Deg(T0, In), Dev3 = Deg(T3, Away);
+			if (Len < 1.5 || Dev0 > 20.0 || Dev3 > 20.0)
+				Per[c].Hit(FVector3d(P0.X, P0.Y, C.Bez[2]), FString::Printf(TEXT("connector %d (%s, junction %d): the roads turn %.0f degrees, the path is %.2f m long and leaves %.0f / enters %.0f degrees off their courses"), c, UTF8_TO_TCHAR(HtsGraph::Name(C.Kind)), C.J, Turn, Len, Dev0, Dev3));
+		});
+		FHits H = NewHits();
+		for (int32 c = 0; c < NC; ++c) H.Merge(Per[c]);
+		Finish(Out, Q, TEXT("T25"), TEXT("a path between two roads that turn 30 degrees or more leaves and enters along their courses (within 20 degrees) and is at least 1.5 m long (a vehicle turns with the road, it does not pivot at a joint)"), TEXT("connectors"), H, 2, TEXT("graph_connector_kink"));
+	}
 }

@@ -58,7 +58,51 @@ namespace
 		FHtsMeshBatch Skirt;
 		int32 WallTris = 0;                   // triangles of the surface steeper than Opt.PadWallDeg that went to the skirt slot
 		FHtsPadHull Hull;
+		int32 Cls = 99;                       // best class of the arms (the rank of the pad when two pads cover the same ground)
+		double ClipM2 = 0.0;                  // ground given up to pads of higher rank
 	};
+
+	/**
+	 * Two pads that pave the same ground (known issue A5): the surfaces of the pads of higher rank that overlap this one, as the first pass built them. This pad leaves their ground to them (the outline
+	 * is clipped by their triangles), keeps their outline exact (no corner rounding on it), and meets them at their heights: a vertex on the seam takes the height of their surface, the ground within
+	 * PcFeatherM of the seam is blended into it (no step, no ramp steeper than the two surfaces already are).
+	 */
+	struct FPadClipInput
+	{
+		TArray<FVector2d> Tris;               // their triangles near this pad, three points each (world metres)
+		TArray<FVector3d> Seam;               // the edges of their outline inside this pad's first surface, two points each (world metres, with height)
+	};
+	constexpr double PcFeatherM = 4.0;
+	constexpr double PcMaxDzM = 3.0;              // two surfaces further apart in height than this are a deck over a road (N28's business), not one ground paved twice
+	constexpr int32 PcSeamId = 200000;            // Seam[] of a vertex on the seam to a pad of higher rank (no apron along it)
+
+	/** Nearest point of a list of 3D segments (pairs) to a point in plan: distance and the height there. */
+	double PcNearestOnSeam(const TArray<FVector3d>& Segs, const FVector2d& P, double& OutZ)
+	{
+		double Best = 1e30;
+		OutZ = 0.0;
+		for (int32 i = 0; i + 1 < Segs.Num(); i += 2)
+		{
+			const FVector2d A = HtsXy(Segs[i]), E = HtsXy(Segs[i + 1]) - A;
+			const double L2 = E.SquaredLength();
+			const double T = L2 < 1e-12 ? 0.0 : FMath::Clamp(FVector2d::DotProduct(P - A, E) / L2, 0.0, 1.0);
+			const double D = FVector2d::Distance(P, A + E * T);
+			if (D < Best) { Best = D; OutZ = Segs[i].Z + (Segs[i + 1].Z - Segs[i].Z) * T; }
+		}
+		return Best;
+	}
+
+	/** Barycentric test with a margin (plan); OutZ is the height of the triangle there. */
+	bool PcInsideTri(const FVector3d& A, const FVector3d& B, const FVector3d& C, const FVector2d& P, double Margin, double& OutZ)
+	{
+		const FVector2d V0 = HtsXy(B) - HtsXy(A), V1 = HtsXy(C) - HtsXy(A), V2 = P - HtsXy(A);
+		const double Den = V0.X * V1.Y - V0.Y * V1.X;
+		if (FMath::Abs(Den) < 1e-9) return false;
+		const double L1 = (V2.X * V1.Y - V2.Y * V1.X) / Den, L2 = (V0.X * V2.Y - V0.Y * V2.X) / Den, L0 = 1.0 - L1 - L2;
+		if (L0 < Margin || L1 < Margin || L2 < Margin) return false;
+		OutZ = L0 * A.Z + L1 * B.Z + L2 * C.Z;
+		return true;
+	}
 
 	/** The roads that arm a junction, and whether one of them is a deck (the hull then belongs to the end of a bridge). */
 	void FillHullArms(FHtsPadHull& Hull, const FHtsJunction& J, const FHtsRoadNetwork& Net)
@@ -636,13 +680,14 @@ namespace
 	}
 
 
-	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, const TArray<FHtsStrip>& Strips, const TMap<FIntPoint, TArray<int32>>& StripGrid, FPadResult& Out)
+	bool BuildPad(const FHtsJunction& J, const TArray<FArm>& Arms, const FHtsMesherOptions& Opt, const FHtsHeightField* Ground, const FHtsMeshCells& CellsRef, const TArray<FHtsStrip>& Strips, const TMap<FIntPoint, TArray<int32>>& StripGrid, const FPadClipInput* Clip, FPadResult& Out)
 	{
 		const bool bDbg = WantDebug(J);
 		const FVector2d C0(J.X, J.Y);
 		int32 BestCls = 99;
 		TArray<double> Halves;
 		for (const FArm& A : Arms) { BestCls = FMath::Min(BestCls, A.Cls); Halves.Add(A.Half); }
+		Out.Cls = BestCls;
 		Halves.Sort([](double A, double B) { return A > B; });
 		const double Fillet = Opt.FilletM[FMath::Clamp(BestCls, 0, 5)];
 		double CoreR = Halves.Num() > 1 ? Halves[1] : Halves[0];
@@ -875,6 +920,20 @@ namespace
 		}
 		if (SpillU.Num() > 0) PolygonsDifference(Filled, SpillU, Final);
 		else Final = Filled;
+		// the ground that pads of higher rank pave already is theirs (known issue A5: two surfaces over each other, the upper one's edge a slab where the truck stuck)
+		bool bClipped = false;
+		if (Clip && Clip->Tris.Num() >= 3 && Final.Num() > 0)
+		{
+			TArray<FGeneralPolygon2d> Cut, Kept;
+			for (int32 i = 0; i + 2 < Clip->Tris.Num(); i += 3) AddRing({ (Clip->Tris[i] - C0) * CM, (Clip->Tris[i + 1] - C0) * CM, (Clip->Tris[i + 2] - C0) * CM }, Cut);
+			const double Before = PolyArea(Final);
+			if (Cut.Num() > 0 && PolygonsDifference(Final, Cut, Kept))
+			{
+				Out.ClipM2 = FMath::Max(0.0, Before - PolyArea(Kept));
+				bClipped = Out.ClipM2 > 0.01;
+				if (bClipped) Final = MoveTemp(Kept);
+			}
+		}
 		if (bDbg) UE_LOG(LogHtsWorldGen, Log, TEXT("PADDBG areas m2: stubs %.1f union %.1f closed %.1f spill %.1f final %.1f (stub polygons %d, union %d, closed %d, final %d); fillet %.1f core %.2f"), PolyArea(Stubs), PolyArea(Union), PolyArea(Closed), PolyArea(SpillU), PolyArea(Final), Stubs.Num(), Union.Num(), Closed.Num(), Final.Num(), Fillet, CoreR);
 		if (bDbg)
 		{
@@ -907,6 +966,13 @@ namespace
 		}
 		double UsableArea = 0.0;                                                  // only polygons of 0.3 m2 and more become a surface: slivers do not count as a pad
 		for (const FGeneralPolygon2d& GP : Final) { const double Ap = FMath::Abs(GP.GetOuter().Area()) / (CM * CM); if (Ap >= 0.3) UsableArea += Ap; }
+		if (bClipped && UsableArea < 0.3)
+		{
+			// all of its ground lies inside the pads of higher rank: they pave it (and give the carve its ground plan); the arms count as covered
+			for (const FArm& A : Arms) Out.ArmKeys.Add((static_cast<uint64>(A.Road) << 1) | (A.bAtStart ? 1u : 0u));
+			Out.Why = 9;
+			return false;
+		}
 		if (Final.Num() > 0 && UsableArea < 0.3)
 		{
 			// the roads' own surfaces cover the whole junction area: no extra surface is needed, the arms count as covered and the carve still gets the ground plan of the junction
@@ -926,6 +992,7 @@ namespace
 		// the pad's outline is kept exact where it meets a road: the end rows and the outlines of the strips' footprints are protected from the corner rounding
 		TArray<FVector2d> Protect;
 		for (const FArm& Arm : Arms) { Protect.Add(HtsXy(Arm.RowP[0])); Protect.Add(HtsXy(Arm.RowP[4])); }
+		if (bClipped) for (const FVector3d& Q : Clip->Seam) Protect.Add(HtsXy(Q));        // (pairs: the seam to the pads of higher rank stays exact)
 		for (const FGeneralPolygon2d& GP : SpillU)
 		{
 			auto AddRingSegs = [&](const FPolygon2d& Pg) { const int32 Nv = Pg.VertexCount(); for (int32 v = 0; v < Nv; ++v) { Protect.Add(C0 + Pg[v] / CM); Protect.Add(C0 + Pg[(v + 1) % Nv] / CM); } };
@@ -1145,6 +1212,23 @@ namespace
 			Col[v] = FVector4d(Q.C.R, Q.C.G, Q.C.B, 255.0);
 			Seam[v] = 100000 + Q.Strip;
 		}
+		// the seam to the pads of higher rank: their height on it, blended into this pad's own over PcFeatherM
+		auto ClipFeather = [&](const FVector2d& P, double OwnZ) -> double
+		{
+			double Zs;
+			const double D = PcNearestOnSeam(Clip->Seam, P, Zs);
+			return D >= PcFeatherM ? OwnZ : Zs + (OwnZ - Zs) * SmoothStep(0.0, PcFeatherM, D);
+		};
+		if (bClipped && Clip->Seam.Num() >= 2)
+		{
+			for (int32 v = 0; v < NV; ++v)
+			{
+				if (Seam[v] >= 0) continue;                                              // (the rows of the arms and the strips' edges keep their heights)
+				double Zs;
+				if (PcNearestOnSeam(Clip->Seam, Verts[v], Zs) < 0.05) { Z[v] = Zs; Seam[v] = PcSeamId; }
+				else Z[v] = ClipFeather(Verts[v], Z[v]);
+			}
+		}
 		ConvexHull2D(Verts, Out.Hull.Pts);
 		{
 			// the height of the surface on a 2 m grid aligned to the landscape (the same blend of the arms' profiles that gives the vertices their height): the carve lowers the ground to it
@@ -1170,7 +1254,8 @@ namespace
 						const double W = 1.0 / FMath::Square(D + 0.5);
 						Zs += W * Zp; Ws += W;
 					}
-					Out.Hull.GridZ[Gj * Out.Hull.GridNx + Gi] = static_cast<float>(Zs / FMath::Max(Ws, 1e-9));
+					const double Zg = Zs / FMath::Max(Ws, 1e-9);
+					Out.Hull.GridZ[Gj * Out.Hull.GridNx + Gi] = static_cast<float>(bClipped && Clip->Seam.Num() >= 2 ? ClipFeather(Q, Zg) : Zg);      // (the carve follows the blend at the seam too)
 				}
 			}
 		}
@@ -1318,7 +1403,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 	}
 	TArray<FPadResult> Results;
 	Results.SetNum(NJ);
-	ParallelFor(NJ, [&](int32 ji)
+	auto BuildJunction = [&](int32 ji, const FPadClipInput* Clip, FPadResult& Res)
 	{
 		const FHtsJunction& J = Junctions[ji];
 		TArray<FArm> Arms;
@@ -1373,17 +1458,142 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			if (!Cell) continue;
 			for (const FEnd& E : *Cell) { if (FVector2d::Distance(E.Pos, FVector2d(J.X, J.Y)) > J.R + 1.0) continue; const int32* Owner = Claim.Find((static_cast<uint64>(E.Road) << 1) | (E.bAtStart ? 1u : 0u)); if (Owner && *Owner != ji) continue; AddArm(E.Road, E.bAtStart); }
 		}
-		if (Arms.Num() < 2 && !(J.bDeadEnd && Arms.Num() == 1)) { Results[ji].Why = 1; return; }
-		BuildPad(J, Arms, Options, Ground, OutCells, Strips, StripGrid, Results[ji]);
-	});
-	int32 Why[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+		if (Arms.Num() < 2 && !(J.bDeadEnd && Arms.Num() == 1)) { Res.Why = 1; return; }
+		BuildPad(J, Arms, Options, Ground, OutCells, Strips, StripGrid, Clip, Res);
+	};
+	ParallelFor(NJ, [&](int32 ji) { BuildJunction(ji, nullptr, Results[ji]); });
+
+	// second pass (known issue A5): two pads that pave the same ground at one level (up to PcMaxDzM apart in height). The pad of lower rank (worse best class, then the smaller surface,
+	// then the later junction) is built again without the ground of the first-pass surfaces of all pads of higher rank that overlap it, and meets them at their heights. Clipping against the
+	// first-pass surfaces of every pad of higher rank leaves each piece of ground to exactly one pad, also where three pads overlap.
+	if (Options.bPadClip)
+	{
+		struct FPcBox { FVector2d Lo = FVector2d(1e30, 1e30), Hi = FVector2d(-1e30, -1e30); double Area = 0.0; bool bValid = false; };
+		TArray<FPcBox> Box;
+		Box.SetNum(NJ);
+		TMap<FIntPoint, TArray<int32>> PcGrid;
+		for (int32 ji = 0; ji < NJ; ++ji)
+		{
+			const FPadResult& R = Results[ji];
+			if (!R.bOk || R.Pad.Tris.Num() == 0) continue;
+			FPcBox& Bx = Box[ji];
+			Bx.bValid = true;
+			for (const FVector3d& P : R.Pad.P) { Bx.Lo = FVector2d(FMath::Min(Bx.Lo.X, P.X), FMath::Min(Bx.Lo.Y, P.Y)); Bx.Hi = FVector2d(FMath::Max(Bx.Hi.X, P.X), FMath::Max(Bx.Hi.Y, P.Y)); }
+			for (const FIntVector& T : R.Pad.Tris) Bx.Area += 0.5 * FMath::Abs((R.Pad.P[T.Y].X - R.Pad.P[T.X].X) * (R.Pad.P[T.Z].Y - R.Pad.P[T.X].Y) - (R.Pad.P[T.Y].Y - R.Pad.P[T.X].Y) * (R.Pad.P[T.Z].X - R.Pad.P[T.X].X));
+			for (int32 X = FMath::FloorToInt(Bx.Lo.X / G); X <= FMath::FloorToInt(Bx.Hi.X / G); ++X) for (int32 Y = FMath::FloorToInt(Bx.Lo.Y / G); Y <= FMath::FloorToInt(Bx.Hi.Y / G); ++Y) PcGrid.FindOrAdd(FIntPoint(X, Y)).Add(ji);
+		}
+		auto Outranks = [&](int32 A, int32 B)                 // A keeps the ground it shares with B
+		{
+			if (Results[A].Cls != Results[B].Cls) return Results[A].Cls < Results[B].Cls;
+			if (Box[A].Area != Box[B].Area) return Box[A].Area > Box[B].Area;
+			return A < B;
+		};
+		TSet<uint64> Seen;
+		TArray<FIntPoint> Pairs;                              // (keeper, yielder) whose boxes overlap
+		for (const TPair<FIntPoint, TArray<int32>>& KV : PcGrid)
+		{
+			const TArray<int32>& L = KV.Value;
+			for (int32 a = 0; a < L.Num(); ++a) for (int32 b = a + 1; b < L.Num(); ++b)
+			{
+				const int32 I = FMath::Min(L[a], L[b]), K = FMath::Max(L[a], L[b]);
+				if (Box[I].Lo.X > Box[K].Hi.X || Box[K].Lo.X > Box[I].Hi.X || Box[I].Lo.Y > Box[K].Hi.Y || Box[K].Lo.Y > Box[I].Hi.Y) continue;
+				bool bKnown = false;
+				Seen.Add((static_cast<uint64>(I) << 32) | static_cast<uint32>(K), &bKnown);
+				if (!bKnown) Pairs.Add(Outranks(I, K) ? FIntPoint(I, K) : FIntPoint(K, I));
+			}
+		}
+		Pairs.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.Y < B.Y || (A.Y == B.Y && A.X < B.X); });
+		// do the two surfaces share ground at one level: a corner or the centre of a triangle of one strictly inside a triangle of the other, the two heights there within PcMaxDzM
+		TArray<uint8> Shares;
+		Shares.Init(0, Pairs.Num());
+		ParallelFor(Pairs.Num(), [&](int32 q)
+		{
+			auto Probe = [](const FHtsMeshBatch& Of, const FHtsMeshBatch& In) -> bool
+			{
+				for (const FIntVector& T : Of.Tris)
+				{
+					const FVector3d Cen = (Of.P[T.X] + Of.P[T.Y] + Of.P[T.Z]) / 3.0;
+					for (const FVector3d* Pt : { &Cen, &Of.P[T.X], &Of.P[T.Y], &Of.P[T.Z] })
+					{
+						for (const FIntVector& U : In.Tris)
+						{
+							double Zu;
+							if (PcInsideTri(In.P[U.X], In.P[U.Y], In.P[U.Z], HtsXy(*Pt), 0.02, Zu) && FMath::Abs(Zu - Pt->Z) <= PcMaxDzM) return true;
+						}
+					}
+				}
+				return false;
+			};
+			const FHtsMeshBatch &Kp = Results[Pairs[q].X].Pad, &Yp = Results[Pairs[q].Y].Pad;
+			Shares[q] = (Probe(Yp, Kp) || Probe(Kp, Yp)) ? 1 : 0;
+		});
+		// the clip of every pad that gives ground up: the triangles of its keepers near it, and the edges of their outlines that lie on or inside its first surface (the seam)
+		TMap<int32, int32> ClipOf;
+		TArray<int32> Yielders;
+		TArray<FPadClipInput> Clips;
+		TMap<int32, TArray<FVector3d>> BoundaryOf;            // the outline edges of a keeper's first surface (pairs)
+		int32 SharedPairs = 0;
+		for (int32 q = 0; q < Pairs.Num(); ++q)
+		{
+			if (!Shares[q]) continue;
+			++SharedPairs;
+			const int32 Ki = Pairs[q].X, Yi = Pairs[q].Y;
+			if (!ClipOf.Contains(Yi)) { ClipOf.Add(Yi, Clips.Num()); Yielders.Add(Yi); Clips.AddDefaulted(); }
+			FPadClipInput& Cl = Clips[ClipOf[Yi]];
+			const FHtsMeshBatch &Kp = Results[Ki].Pad, &Yp = Results[Yi].Pad;
+			const FVector2d Lo = Box[Yi].Lo - FVector2d(2.0, 2.0), Hi = Box[Yi].Hi + FVector2d(2.0, 2.0);
+			for (const FIntVector& T : Kp.Tris)
+			{
+				const FVector3d &A = Kp.P[T.X], &B = Kp.P[T.Y], &C = Kp.P[T.Z];
+				if (FMath::Max3(A.X, B.X, C.X) < Lo.X || FMath::Min3(A.X, B.X, C.X) > Hi.X || FMath::Max3(A.Y, B.Y, C.Y) < Lo.Y || FMath::Min3(A.Y, B.Y, C.Y) > Hi.Y) continue;
+				Cl.Tris.Add(HtsXy(A)); Cl.Tris.Add(HtsXy(B)); Cl.Tris.Add(HtsXy(C));
+			}
+			if (!BoundaryOf.Contains(Ki))
+			{
+				TArray<FVector3d>& Bd = BoundaryOf.Add(Ki);
+				TMap<uint64, int32> Use;
+				auto EKey = [](int32 A, int32 B) { return (static_cast<uint64>(FMath::Min(A, B)) << 32) | static_cast<uint32>(FMath::Max(A, B)); };
+				for (const FIntVector& T : Kp.Tris) { Use.FindOrAdd(EKey(T.X, T.Y))++; Use.FindOrAdd(EKey(T.Y, T.Z))++; Use.FindOrAdd(EKey(T.Z, T.X))++; }
+				for (const TPair<uint64, int32>& E : Use) { if (E.Value == 1) { Bd.Add(Kp.P[static_cast<int32>(E.Key >> 32)]); Bd.Add(Kp.P[static_cast<int32>(E.Key & 0xFFFFFFFFu)]); } }
+			}
+			const TArray<FVector3d>& Bd = BoundaryOf[Ki];
+			for (int32 e = 0; e + 1 < Bd.Num(); e += 2)
+			{
+				const FVector3d &A = Bd[e], &B = Bd[e + 1];
+				const FVector2d Mid = 0.5 * (HtsXy(A) + HtsXy(B));
+				if (Mid.X < Lo.X || Mid.X > Hi.X || Mid.Y < Lo.Y || Mid.Y > Hi.Y) continue;
+				for (const FIntVector& U : Yp.Tris)
+				{
+					double Zu;
+					if (PcInsideTri(Yp.P[U.X], Yp.P[U.Y], Yp.P[U.Z], Mid, -0.02, Zu)) { Cl.Seam.Add(A); Cl.Seam.Add(B); break; }      // (on or inside the yielder's first surface)
+				}
+			}
+		}
+		TArray<FPadResult> Second;
+		Second.SetNum(Yielders.Num());
+		ParallelFor(Yielders.Num(), [&](int32 k) { BuildJunction(Yielders[k], &Clips[k], Second[k]); });
+		int32 ClipFailed = 0;
+		for (int32 k = 0; k < Yielders.Num(); ++k)
+		{
+			FPadResult& R = Second[k];
+			if (!R.bOk && R.Why != 9) { ++ClipFailed; continue; }     // (the clipped outline did not triangulate: a surface over another one is better than a hole; P04 keeps it on the list)
+			if (R.ClipM2 <= 0.01 && R.Why != 9) continue;            // (nothing was given up after all: the first surface stays)
+			++Stats.PadsClipped;
+			Stats.PadClipM2 += R.ClipM2;
+			if (R.Why == 9) ++Stats.PadsInsidePads;
+			Results[Yielders[k]] = MoveTemp(R);
+		}
+		UE_LOG(LogHtsWorldGen, Log, TEXT("pads: %d pairs of pads shared ground at one level: %d pads clipped by pads of higher rank (%.0f m2 given up), %d of them inside those pads altogether, %d kept whole (the clipped outline failed)"), SharedPairs, Stats.PadsClipped, Stats.PadClipM2, Stats.PadsInsidePads, ClipFailed);
+	}
+	int32 Why[10] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 	int32 Reported = 0;
 	for (int32 Ji = 0; Ji < NJ; ++Ji)
 	{
 		FPadResult& R = Results[Ji];
 		if (!R.bOk)
 		{
-			Why[FMath::Clamp(R.Why, 0, 8)]++;
+			Why[FMath::Clamp(R.Why, 0, 9)]++;
+			if (R.Why == 9) for (uint64 K : R.ArmKeys) OutCovered.Add(K);         // (inside the pads of higher rank: they pave its ground and its arms' ends)
 			if (R.Why == 8)
 			{
 				for (uint64 K : R.ArmKeys) OutCovered.Add(K);
@@ -1404,5 +1614,5 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		if (R.Skirt.Tris.Num() > 0) Stats.PadTris += OutCells.Add(R.Key, R.Skirt, HtsSlots::Skirt);
 	}
 	UE_LOG(LogHtsWorldGen, Log, TEXT("pads: %d triangles steeper than %.0f degrees became wall (skirt slot)"), Stats.PadWallTris, Options.PadWallDeg);
-	UE_LOG(LogHtsWorldGen, Log, TEXT("pads not built: fewer than two arms in reach %d, no stubs %d, union failed %d, empty after close %d, no rings %d, triangulation failed %d, no triangles %d, covered by the roads themselves %d, not tried %d"), Why[1], Why[2], Why[3], Why[4], Why[5], Why[6], Why[7], Why[8], Why[0]);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("pads not built: fewer than two arms in reach %d, no stubs %d, union failed %d, empty after close %d, no rings %d, triangulation failed %d, no triangles %d, covered by the roads themselves %d, inside pads of higher rank %d, not tried %d"), Why[1], Why[2], Why[3], Why[4], Why[5], Why[6], Why[7], Why[8], Why[9], Why[0]);
 }

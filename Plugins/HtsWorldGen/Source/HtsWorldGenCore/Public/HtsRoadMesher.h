@@ -37,6 +37,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	double ExtraMaxM = 24.0;                 // the most a road is cut back from its pad
 	bool bForkBands = true;                  // two arms that leave a node at a small angle are cut back until their bands part, measured on the real directions of the roads beyond their ends (the chord model under-cuts bending arms: 3,174 junctions of the Uttarakhand map kept bands on top of each other)
 	bool bPadPaths = true;                   // the way from every arm into every other one is paved along the cubic of the road graph's lanes, as wide as the narrower road (a truck's wheels on the inner lane of a bend through a node left the pad: acceptance N45)
+	bool bPadClip = true;                    // two pads that pave the same ground (junctions closer than their pads are wide, left by the merge stages at their limits): the one of lower rank is clipped by the other and meets it at its heights (known issue A5, acceptance P04)
 	bool bPadWedge = true;                   // the wedge between two neighbouring arms is paved on along the two roads where the ground in it lies well below the road (a pit with vertical walls: acceptance N26 beside a deck, N27 at other forks)
 	double PadWallDeg = 0.0;                 // OFF (producer, 2026-10-23: the junction surface stays road, no wall instead of it; the apron to the lowest ground is the fix of the hem over a void). On (-PadWallDeg=45): a triangle of a junction surface of 1 m2 or more that is steeper than this is the gore between two arms that leave at very different heights: it goes to the skirt slot (the wall material) with the same geometry, nothing is removed; it makes bare slits (M05) next to it, which is why it is off
 	double LoopMaxM = 25.0;                  // a road whose two ends are arms of one pad and that is shorter than this is a stub loop of the data: no mesh (main roads: LoopMainMaxM)
@@ -101,6 +102,9 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	int32 PadTris = 0;
 	int32 PadsRetried = 0;           // pads whose outline had to be simplified before the triangulation passed its check
 	int32 PadsEarClipped = 0;        // pads that fell back to ear clipping
+	int32 PadsClipped = 0;           // pads clipped by an overlapping pad of higher rank (bPadClip)
+	double PadClipM2 = 0.0;          // ground they gave up
+	int32 PadsInsidePads = 0;        // pads left with no surface of their own (their ground lies inside the pads of higher rank)
 	int32 Linked = 0;                // free road ends joined to a road
 	int32 Widened = 0;               // roads made wider
 	int32 WaterDecks = 0;            // decks made where a road ran through a lake or crossed a river

@@ -439,7 +439,7 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 				const bool bSingle = R.LanesFwd + R.LanesBwd < 2;                              // one lane in all (a one-way street): its lane lies on the centre line
 				if (!(bSingle ? (Df >= -1e-9 && Db <= 1e-9) : (Df > 0.0 && Db < 0.0))) { H.Hit(StationPos(R, k), FString::Printf(TEXT("road %d: the lane of the traffic travelling along the road is not left of the centre line at station %d (d %.2f / %.2f)"), R.Uid, k, Df, Db), R.Uid); break; }
 				int32 Seg; double Tt;
-				SL.Locate(R.S[k], Seg, Tt);
+				SL.Locate(R.S[k] + R.TrimStart, Seg, Tt);
 				const double EdgeL = FVector2d::Distance(HtsXy(St.Vert(Seg, 1)), HtsXy(St.P[Seg])) * (1.0 - Tt) + FVector2d::Distance(HtsXy(St.Vert(Seg + 1, 1)), HtsXy(St.P[Seg + 1])) * Tt;
 				const double EdgeR = FVector2d::Distance(HtsXy(St.Vert(Seg, Nc - 2)), HtsXy(St.P[Seg])) * (1.0 - Tt) + FVector2d::Distance(HtsXy(St.Vert(Seg + 1, Nc - 2)), HtsXy(St.P[Seg + 1])) * Tt;
 				if (FMath::Abs(R.Hw[k] - FMath::Max(0.25, FMath::Min(EdgeL, EdgeR))) > 0.02) { H.Hit(StationPos(R, k), FString::Printf(TEXT("road %d: hw is %.3f m, the strip's carriageway edges are %.3f m left and %.3f m right of its centre line at station %d"), R.Uid, R.Hw[k], EdgeL, EdgeR, k), R.Uid); break; }
@@ -467,7 +467,7 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 			for (int32 k = 0; k < R.Stations(); ++k)
 			{
 				int32 Seg; double T;
-				SL.Locate(R.S[k], Seg, T);
+				SL.Locate(R.S[k] + R.TrimStart, Seg, T);
 				auto Edge = [&](int32 Col) { return FVector2d::Distance(HtsXy(St.Vert(Seg, Col)), HtsXy(St.P[Seg])) * (1.0 - T) + FVector2d::Distance(HtsXy(St.Vert(Seg + 1, Col)), HtsXy(St.P[Seg + 1])) * T; };
 				const double Hw = FMath::Max(0.25, FMath::Min(Edge(1), Edge(Nc - 2))), Ol = Edge(0), Or = Edge(Nc - 1);
 				if (FMath::Abs(R.Hw[k] - Hw) > 0.01 || R.Hw[k] > St.Hw + 0.002 || FMath::Abs(R.El[k] - FMath::Max(Ol, Hw)) > 0.01 || FMath::Abs(R.Er[k] - FMath::Max(Or, Hw)) > 0.01 || R.El[k] < R.Hw[k] - 1e-6 || R.Er[k] < R.Hw[k] - 1e-6)
@@ -548,7 +548,8 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 			bool bBad = false;
 			FString Why;
 			if (FMath::Abs(R.S[0]) > 1e-9) { bBad = true; Why = TEXT("s does not start at 0"); }
-			else if (FMath::Abs(R.Length() - SL.Length()) > 0.002) { bBad = true; Why = FString::Printf(TEXT("length %.3f m, the strip's centre line is %.3f m"), R.Length(), SL.Length()); }
+			else if (R.TrimStart < 0.0 || R.TrimEnd < 0.0 || R.TrimStart > 6.001 || R.TrimEnd > 6.001) { bBad = true; Why = FString::Printf(TEXT("left off %.3f m at the start and %.3f m at the end of the strip (a mitered joint: 0 - 6 m)"), R.TrimStart, R.TrimEnd); }
+			else if (FMath::Abs(R.Length() - (SL.Length() - R.TrimStart - R.TrimEnd)) > 0.002) { bBad = true; Why = FString::Printf(TEXT("length %.3f m, the strip's centre line is %.3f m (%.3f m left off its ends)"), R.Length(), SL.Length(), R.TrimStart + R.TrimEnd); }
 			for (int32 k = 1; k < N && !bBad; ++k)
 			{
 				const double Ds = R.S[k] - R.S[k - 1];
@@ -557,7 +558,7 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 			for (int32 k = 0; k < N && !bBad; ++k)
 			{
 				int32 Seg; double T;
-				SL.Locate(R.S[k], Seg, T);
+				SL.Locate(R.S[k] + R.TrimStart, Seg, T);
 				const FVector3d P = St.P[Seg] + (St.P[Seg + 1] - St.P[Seg]) * T;
 				const double Kc = FMath::Clamp(SL.CurvAt(Seg) * (1.0 - T) + SL.CurvAt(Seg + 1) * T, -5.0, 5.0);
 				const double Off = FMath::Max(PointSegment(FVector2d(R.X[k], R.Y[k]), HtsXy(St.P[Seg]), HtsXy(St.P[Seg + 1])), FMath::Abs(R.Z[k] - P.Z));
@@ -883,7 +884,8 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 						if ((J.Outline[a].Y > Q2.Y) != (J.Outline[b].Y > Q2.Y) && Q2.X < (J.Outline[b].X - J.Outline[a].X) * (Q2.Y - J.Outline[a].Y) / (J.Outline[b].Y - J.Outline[a].Y) + J.Outline[a].X) bIn = !bIn;
 						Best = FMath::Min(Best, PointSegment(Q2, J.Outline[a], J.Outline[b]));
 					}
-					if (!bIn && Best > 1.5) H.Hit(At, FString::Printf(TEXT("junction %d: the stop line of road %d is %.1f m from the junction surface"), j, R.Uid, Best), R.Uid);
+					const double LeftOff = A.End == 0 ? R.TrimStart : R.TrimEnd;          // (a road left off before a mitered joint stops that much short of the surface)
+					if (!bIn && Best > 1.5 + LeftOff) H.Hit(At, FString::Printf(TEXT("junction %d: the stop line of road %d is %.1f m from the junction surface"), j, R.Uid, Best), R.Uid);
 				}
 			}
 		}
