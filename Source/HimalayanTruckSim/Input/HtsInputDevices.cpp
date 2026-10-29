@@ -11,12 +11,37 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Widgets/SWindow.h"
 
 #include "Input/HtsDirectInput.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsApplication.h"
+#include <atomic>
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogHtsInput, Log, All);
+
+#if PLATFORM_WINDOWS
+/** Windows sends WM_DEVICECHANGE to every top-level window when a device is plugged in or pulled out. This only raises a flag; the scan runs on the game thread at the next
+ *  tick, when HtsInp::ScanSchedule allows it. It never swallows the message: the engine's own pad input reacts to the same one. */
+class FHtsDeviceChangeListener : public IWindowsMessageHandler
+{
+public:
+	virtual bool ProcessMessage(HWND, uint32 Msg, WPARAM, LPARAM, int32&) override
+	{
+		if (Msg == WM_DEVICECHANGE) bChanged.store(true);
+		return false;
+	}
+	bool Consume() { return bChanged.exchange(false); }
+
+private:
+	std::atomic<bool> bChanged{ false };
+};
+#endif
 
 namespace
 {
@@ -106,6 +131,10 @@ void UHtsInputDevices::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 #if PLATFORM_WINDOWS
+	if (bListening && DeviceChange && FSlateApplication::IsInitialized())
+		if (const TSharedPtr<GenericApplication> App = FSlateApplication::Get().GetPlatformApplication())
+			static_cast<FWindowsApplication*>(App.Get())->RemoveMessageHandler(*DeviceChange);
+	bListening = false;
 	if (Di) Di->StopAllForce();
 #endif
 	if (APlayerController* PC = LastPc.Get()) SendPadVibration(PC, HtsInp::FfbOut(), false);
@@ -231,10 +260,24 @@ void UHtsInputDevices::RemoveDevice(const FString& Id)
 	}
 }
 
-void UHtsInputDevices::RefreshDevices()
+void UHtsInputDevices::ListenForDeviceChanges()
 {
 #if PLATFORM_WINDOWS
-	if (!Di) return;
+	if (bListening || !FSlateApplication::IsInitialized()) return;
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"))) { bListening = true; return; }   // the platform application is the null one then: no window messages, no listener
+	const TSharedPtr<GenericApplication> App = FSlateApplication::Get().GetPlatformApplication();
+	if (!App.IsValid()) return;
+	if (!DeviceChange) DeviceChange = MakeShared<FHtsDeviceChangeListener>();
+	static_cast<FWindowsApplication*>(App.Get())->AddMessageHandler(*DeviceChange);
+	bListening = true;
+#endif
+}
+
+bool UHtsInputDevices::RefreshDevices()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(HtsInput_RefreshDevices);
+#if PLATFORM_WINDOWS
+	if (!Di) return true;                                                // no DirectInput here: nothing to scan
 	if (!bDiInitTried)
 	{
 		void* Hwnd = nullptr;
@@ -245,10 +288,11 @@ void UHtsInputDevices::RefreshDevices()
 			const TSharedPtr<SWindow> Top = FSlateApplication::Get().GetActiveTopLevelWindow();
 			if (Top.IsValid() && Top->GetNativeWindow().IsValid()) Hwnd = Top->GetNativeWindow()->GetOSWindowHandle();
 		}
-		if (!Hwnd) return;                                               // no window yet: try again at the next refresh
+		if (!Hwnd) return false;                                         // no window yet: try again shortly
 		bDiInitTried = true;
-		if (!Di->Init(Hwnd)) { Di.Reset(); return; }
+		if (!Di->Init(Hwnd)) { Di.Reset(); return true; }
 	}
+	const double T0 = FPlatformTime::Seconds();
 	Di->Refresh();
 	TSet<FString> Present;
 	for (int32 I = 0; I < Di->Num(); ++I) Present.Add(InpToFString(Di->Info(I).Id()));
@@ -263,7 +307,9 @@ void UHtsInputDevices::RefreshDevices()
 		L.Info = Di->Info(I); L.Name = Di->Name(I); L.DiIndex = I;
 		AddDevice(L, true);
 	}
+	UE_LOG(LogHtsInput, Log, TEXT("device scan %d: %.1f ms on the game thread (DirectInput enumeration %.1f ms), %d device(s)"), ScanSchedule.Scans(), (FPlatformTime::Seconds() - T0) * 1000.0, Di->LastEnumerationMs(), Di->Num());
 #endif
+	return true;
 }
 
 // ---------------------------------------------------------------------------------------------------- the frame
@@ -280,7 +326,13 @@ bool UHtsInputDevices::Tick(float Dt)
 {
 	APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
 	const double Now = FPlatformTime::Seconds();
-	if (Now >= NextRefresh) { NextRefresh = Now + 1.5; RefreshDevices(); }
+	// the device list is read at start and after the OS reports a device change, never on a timer: a DirectInput enumeration blocks this thread for
+	// hundreds of milliseconds (it froze the game every 1.5 s until 29 Oct 2026, Docs/PERF_INVESTIGATION_REPORT_2026-10-29.md R1)
+#if PLATFORM_WINDOWS
+	ListenForDeviceChanges();
+	if (DeviceChange && DeviceChange->Consume()) ScanSchedule.DeviceChanged(Now);
+#endif
+	if (ScanSchedule.TakeScan(Now) && !RefreshDevices()) ScanSchedule.DeviceChanged(Now);
 	TickNow(PC, Dt);
 
 	// the force must never outlive its driver: no Update() for a quarter of a second (paused, a loading screen, the pawn gone, the game hitching) stops every effect

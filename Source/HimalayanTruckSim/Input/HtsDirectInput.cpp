@@ -3,6 +3,7 @@
 #if PLATFORM_WINDOWS
 
 #include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 #define DIRECTINPUT_VERSION 0x0800
@@ -108,6 +109,7 @@ struct FHtsDirectInput::FImpl
 	IDirectInput8W* DI = nullptr;
 	HWND Hwnd = nullptr;
 	TArray<FDev> Devs;
+	double LastEnumMs = 0.0;
 
 	static void ReleaseEffects(FDev& D)
 	{
@@ -194,7 +196,14 @@ bool FHtsDirectInput::Refresh()
 {
 	if (!Impl->DI) return false;
 	TArray<DIDEVICEINSTANCEW> Found;
-	if (FAILED(Impl->DI->EnumDevices(DI8DEVCLASS_GAMECTRL, InpCollectDevices, &Found, DIEDFL_ATTACHEDONLY))) return false;
+	HRESULT EnumHr;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(HtsInput_EnumDevices);
+		const double T0 = FPlatformTime::Seconds();
+		EnumHr = Impl->DI->EnumDevices(DI8DEVCLASS_GAMECTRL, InpCollectDevices, &Found, DIEDFL_ATTACHEDONLY);
+		Impl->LastEnumMs = (FPlatformTime::Seconds() - T0) * 1000.0;
+	}
+	if (FAILED(EnumHr)) return false;
 	Found.RemoveAll([](const DIDEVICEINSTANCEW& I) { return InpIsXInputDevice(I.guidProduct); });
 	Found.Sort([](const DIDEVICEINSTANCEW& A, const DIDEVICEINSTANCEW& B) { return FMemory::Memcmp(&A.guidInstance, &B.guidInstance, sizeof(GUID)) < 0; });
 
@@ -260,6 +269,8 @@ bool FHtsDirectInput::Refresh()
 	}
 	return bChanged;
 }
+
+double FHtsDirectInput::LastEnumerationMs() const { return Impl->LastEnumMs; }
 
 int32 FHtsDirectInput::Num() const { return Impl->Devs.Num(); }
 

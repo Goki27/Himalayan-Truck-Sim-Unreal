@@ -19,8 +19,11 @@ public:
 
 	/** Creates the DirectInput object; Hwnd is the game window (needed for force feedback). False when the OS refuses (the game goes on without wheels). */
 	bool Init(void* Hwnd);
-	/** Looks for attached devices, opens new ones, drops those that went away. True when the list changed. Cheap enough to call every second or two. */
+	/** Looks for attached devices, opens new ones, drops those that went away. True when the list changed. NOT cheap: Windows walks every HID device and blocks the calling
+	 *  thread (147-192 ms on the development laptop with no controller, 287-583 ms inside the game): call it at start and after a device change only (HtsInp::ScanSchedule). */
 	bool Refresh();
+	/** How long the last enumeration took (ms), for the scan log line. */
+	double LastEnumerationMs() const;
 
 	int32 Num() const;
 	const HtsInp::DeviceInfo& Info(int32 Index) const;

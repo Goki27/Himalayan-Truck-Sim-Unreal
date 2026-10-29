@@ -186,6 +186,34 @@ Per-pass GPU numbers exist only from pass 1 (3825x2180, labelled contaminated): 
 
 Realistic gain from step 1 (ESTIMATE): packaged 26-40 -> ~35-52 fps average, 1 % low ~2.6 -> ~19-36 fps. 60 fps needs render-thread work as well.
 
+**R1 outcome (29 Oct evening, after this report).**
+- **What changed:** the fix was made and validated, then merged after the producer's approval (R1 commit "Input: read the device list at start and after a device change only"). The device list is read once at start and then only after `WM_DEVICECHANGE`: `HtsInp::ScanSchedule` waits 0.5 s for the messages to settle and keeps scans at least 2 s apart.
+- **Validation:** packaged Development build, three exes:
+  - A = the original exe
+  - B = a control rebuilt without the fix
+  - C = the fix
+
+  B and C come from one snapshot whose source manifests differ only in the 7 R1 files; the pak/ucas/utoc are byte-identical. Interleaved session: 10 runs per exe on a quiet machine on AC. Report: `claude_temp/perf/r1fix/RESULTS.md`.
+- **Results (A / B / C):**
+
+  | Measure | A | B | C |
+  |---|---|---|---|
+  | Frames > 100 ms per 100 s | 66.1 | 59.5 | 0 |
+  | 0.1 % low | 5.2 fps | 6.2 fps | 29.4 fps |
+  | 1 % low | 15.3 fps | 19.7 fps | 50.9 fps |
+  | Max frame in the capture window: mean of the per-run maxima | 210 ms | 212 ms | 48 ms |
+  | Max frame in the capture window: worst single frame, all runs of both sessions | 417 ms | 303 ms | 65 ms |
+  | Average | 66.1 fps | 67.9 fps | 71.8 fps |
+
+  Render thread and GPU time are unchanged. In Insights, A shows 66 long `Tick_Core` scopes per 100 s and C shows none after the startup scan.
+- **Two effects, kept apart:**
+  - **(a) The recurring 1.5 s polling freeze is FIXED** in every test.
+  - **(b) A game-thread hitch on each device-change event REMAINS.** The input subsystem is not hitch-free.
+- **Why today's fps are higher than this report's:** the same exe A now runs at 60-76 fps instead of 26-40. Most likely the 28 Oct baseline carried the open editor's load (3.8 cores) and a 1.3 GHz CPU clock; this is not proven. So the estimate above does not apply to today's machine state.
+- **Open:**
+  - physical wheel / mouse / pad checks
+  - (b) one 108-250 ms game-thread scan per device-change event (twice 0.78 / 1.79 s under a synthetic flood, cause unresolved); the fix bounds how often a scan runs, not how long it takes
+
 ## 14. Unresolved questions and limitations
 
 - No context-switch or stack-sampling data (both need elevation, which was not requested). So it is unknown whether the game thread runs or waits inside `EnumDevices`, and why the in-game call takes ~2x the standalone probe.
@@ -195,5 +223,5 @@ Realistic gain from step 1 (ESTIMATE): packaged 26-40 -> ~35-52 fps average, 1 %
 - The process sampler missed processes that started after it (the packaged game exe, some Standalone runs).
 - There is no 1080p GPU per-pass table. nvidia-smi's SM-clock readings are unusable. The per-core clock of the game thread is unknown. Thermal-zone counters are empty.
 - A 10-minute soak is too short for a memory-leak verdict.
-- The R1 fix is a proposal: it is not implemented or validated (no change was allowed).
+- At the time of writing, the R1 fix was only a proposal (no change was allowed). It has since been implemented, validated and merged; see "R1 outcome" in section 13.
 - All of this is the PRE-ROAD-REBAKE baseline. The post-re-bake performance regression is a separate, later step (the re-bake of road data rb13 started on 29 Oct).

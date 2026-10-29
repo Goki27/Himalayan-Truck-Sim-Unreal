@@ -11,11 +11,13 @@
 
 #include "Input/Core/HtsInpCapture.h"
 #include "Input/Core/HtsInpMapper.h"
+#include "Input/Core/HtsInpScan.h"
 
 #include "HtsInputDevices.generated.h"
 
 class APlayerController;
 class FHtsDirectInput;
+class FHtsDeviceChangeListener;
 
 /** One row of the device list of the Controls > Devices screen. */
 struct FHtsDeviceRow
@@ -109,7 +111,10 @@ private:
 	};
 
 	bool Tick(float Dt);
-	void RefreshDevices();
+	/** Asks DirectInput which devices are attached (expensive: only when ScanSchedule says so). False when it could not run yet (no game window): try again. */
+	bool RefreshDevices();
+	/** Starts listening for the OS's device-change message once the platform application exists (Windows). */
+	void ListenForDeviceChanges();
 	void Inject(APlayerController* PC, const FString& Key, double Value, bool bAxis);
 	void LoadProfile();
 	void SaveProfile() const;
@@ -142,7 +147,9 @@ private:
 	bool bForceLive = false;
 	bool bPersist = true;
 	bool bDiInitTried = false;
-	double NextRefresh = 0.0;
+	HtsInp::ScanSchedule ScanSchedule;                  // when the device list is read: at start and after a device change, never on a timer
+	TSharedPtr<FHtsDeviceChangeListener> DeviceChange;   // Windows: raises a flag on WM_DEVICECHANGE
+	bool bListening = false;
 	bool bForceClipped = false;
 	bool bWheelActive = false;
 	uint64 PadLowHandle = 0, PadHighHandle = 0;
