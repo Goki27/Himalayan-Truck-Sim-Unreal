@@ -37,6 +37,7 @@ namespace
 		case 6: return TEXT("the triangulation failed its check and so did the fallbacks");
 		case 7: return TEXT("the triangulation produced no triangles");
 		case 8: return TEXT("the roads' own surfaces cover the whole junction area: no extra surface is needed");
+		case 9: return TEXT("it lies inside the surface of a junction of higher rank, which paves its ground (the pad clip)");
 		default: return TEXT("not tried");
 		}
 	}
@@ -260,7 +261,7 @@ void HtsQuality::ExplainNetwork(const FHtsLinkStats& Link, const FHtsMesherStats
 	for (const FHtsEndNote& N : Link.Notes)
 		Out.Add(TEXT("free_end"), N.Cls <= 2 ? 2 : 1, N.Pos, TEXT("network"), FString::Printf(TEXT("%s road %d ends here (end %d): %s. It gets a turning area instead."), ClassName(N.Cls), N.Uid, N.Side, *N.Reason), 0.0, N.Uid);
 	for (const FHtsPadNote& P : Mesh.PadNotes)
-		Out.Add(TEXT("pad"), P.Why == 8 ? 0 : (P.bDeadEnd ? 2 : 1), FVector3d(P.At.X, P.At.Y, 0.0), TEXT("pad"), FString::Printf(TEXT("no junction surface at this %d-arm %s: %s"), P.Arms, P.bDeadEnd ? TEXT("dead end (a tapered tip is used)") : TEXT("junction"), WhyText(P.Why)));
+		Out.Add(TEXT("pad"), (P.Why == 8 || P.Why == 9) ? 0 : (P.bDeadEnd ? 2 : 1), FVector3d(P.At.X, P.At.Y, 0.0), TEXT("pad"), FString::Printf(TEXT("no junction surface at this %d-arm %s: %s"), P.Arms, P.bDeadEnd ? TEXT("dead end (a tapered tip is used)") : TEXT("junction"), WhyText(P.Why)));
 	for (const FHtsRepairNote& N : Repair.Notes)
 	{
 		const bool bLeft = N.What == TEXT("left");

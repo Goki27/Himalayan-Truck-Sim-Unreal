@@ -586,7 +586,8 @@ namespace
 				const double T = 0.1 * q, U = 1.0 - T;
 				const double B0w = U * U * U, B1w = 3.0 * U * U * T, B2w = 3.0 * U * T * T, B3w = T * T * T;
 				const FVector3d Q = HtsRoadGraphMath::Bezier(Pl, T);
-				const double Zs = bOnPad ? PadZAt(*Hull, Q.X, Q.Y) : P0.Z + (P3.Z - P0.Z) * T;
+				const bool bPadUnder = bOnPad || (Hull && Hull->GridNx >= 2 && InsideOrNear(Hull->Pts, FVector2d(Q.X, Q.Y), 0.0));      // (off-pad mouths: the pad where the path crosses it, rb14 T01h)
+				const double Zs = bPadUnder ? PadZAt(*Hull, Q.X, Q.Y) : P0.Z + (P3.Z - P0.Z) * T;
 				const double Res = Zs - B0w * P0.Z - B3w * P3.Z;
 				A11 += B1w * B1w; A12 += B1w * B2w; A22 += B2w * B2w; B1 += B1w * Res; B2 += B2w * Res;
 			}

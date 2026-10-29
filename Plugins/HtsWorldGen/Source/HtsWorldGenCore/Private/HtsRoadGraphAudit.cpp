@@ -59,6 +59,19 @@ namespace
 		return A * (1.0 - Ty) + B * Ty;
 	}
 
+	/** Inside the outline, or within Tol of it (plan). */
+	bool AuInHull(const TArray<FVector2d>& Poly, const FVector2d& Q, double Tol)
+	{
+		bool bIn = false;
+		double Best = 1e30;
+		for (int32 a = 0, b = Poly.Num() - 1; a < Poly.Num(); b = a++)
+		{
+			if ((Poly[a].Y > Q.Y) != (Poly[b].Y > Q.Y) && Q.X < (Poly[b].X - Poly[a].X) * (Q.Y - Poly[a].Y) / (Poly[b].Y - Poly[a].Y) + Poly[a].X) bIn = !bIn;
+			Best = FMath::Min(Best, PointSegment(Q, Poly[a], Poly[b]));
+		}
+		return bIn || Best <= Tol;
+	}
+
 	FVector3d StationPos(const FHtsGraphRoad& R, int32 k) { return FVector3d(R.X[k], R.Y[k], R.Z[k]); }
 
 	bool RoadOk(const FHtsRoadGraph& G, int32 R) { return G.Roads.IsValidIndex(R) && G.Roads[R].Stations() >= 2; }
@@ -341,10 +354,12 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 			// that climbs 10 m under it)
 			const FHtsPadHull* Hull = (J.Hull >= 0 && J.Hull < Hulls.Num()) ? &Hulls[J.Hull] : nullptr;
 			double Worst = 0.0, ZMin = FMath::Min(P0.Z, P3.Z), ZMax = FMath::Max(P0.Z, P3.Z);
+			const bool bGrid = Hull && Hull->GridNx >= 2;
+			const bool bMouthOnPad = bGrid && (AuInHull(Hull->Pts, FVector2d(P0.X, P0.Y), 1.0) || AuInHull(Hull->Pts, FVector2d(P3.X, P3.Y), 1.0));      // (both mouths off the pad: the path runs on the strips where it is not over the pad, D-JNT1)
 			for (int32 q = 1; q <= 9; ++q)
 			{
 				const FVector3d B = HtsRoadGraphMath::Bezier(C.Bez, 0.1 * q);
-				const double Want = (Hull && Hull->GridNx >= 2) ? PadZ(*Hull, B.X, B.Y) : P0.Z + (P3.Z - P0.Z) * 0.1 * q;
+				const double Want = (bMouthOnPad || (bGrid && AuInHull(Hull->Pts, FVector2d(B.X, B.Y), 0.0))) ? PadZ(*Hull, B.X, B.Y) : P0.Z + (P3.Z - P0.Z) * 0.1 * q;
 				ZMin = FMath::Min(ZMin, Want); ZMax = FMath::Max(ZMax, Want);
 				if (q == 2 || q == 5 || q == 8) Worst = FMath::Max(Worst, FMath::Abs(B.Z - Want));
 			}
@@ -842,7 +857,8 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 		for (int32 g = 0; g < NR; ++g)
 		{
 			const FHtsGraphRoad& R = G.Roads[g];
-			if (R.Length() >= 6.0 || (R.FromJ < 0 && R.ToJ < 0)) continue;
+			const double StripLen = R.Length() + R.TrimStart + R.TrimEnd;          // (the stretch that the miter trim leaves to the connectors still belongs to the segment)
+			if (StripLen >= 6.0 || (R.FromJ < 0 && R.ToJ < 0)) continue;
 			bool bExempt = R.IsDeck();
 			for (int32 e = 0; e < 2 && !bExempt; ++e)
 			{
@@ -850,7 +866,7 @@ void HtsRoadGraphAudit::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport
 				if (!G.Junctions.IsValidIndex(J) || G.Junctions[J].Arms.Num() != 2) continue;
 				for (const FHtsGraphArm& A : G.Junctions[J].Arms) { if (A.Road != g && G.Roads.IsValidIndex(A.Road) && G.Roads[A.Road].IsDeck()) bExempt = true; }
 			}
-			if (!bExempt) H.Hit(StationPos(R, R.Stations() / 2), FString::Printf(TEXT("%s road %d is %.1f m long between junctions"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, R.Length()), R.Uid);
+			if (!bExempt) H.Hit(StationPos(R, R.Stations() / 2), FString::Printf(TEXT("%s road %d is %.1f m long between junctions"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, StripLen), R.Uid);
 		}
 		Finish(Out, Q, TEXT("T14"), TEXT("no road segment under 6 m next to a junction unless it is a structure joint"), H.Count, 0, TEXT("roads"), false, H, 2, TEXT("graph_short_road"));
 	}

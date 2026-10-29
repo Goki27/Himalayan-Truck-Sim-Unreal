@@ -1531,6 +1531,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		TMap<int32, int32> ClipOf;
 		TArray<int32> Yielders;
 		TArray<FPadClipInput> Clips;
+		TArray<TArray<int32>> KeepersOf;                      // (per clip)
 		TMap<int32, TArray<FVector3d>> BoundaryOf;            // the outline edges of a keeper's first surface (pairs)
 		int32 SharedPairs = 0;
 		for (int32 q = 0; q < Pairs.Num(); ++q)
@@ -1538,8 +1539,9 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			if (!Shares[q]) continue;
 			++SharedPairs;
 			const int32 Ki = Pairs[q].X, Yi = Pairs[q].Y;
-			if (!ClipOf.Contains(Yi)) { ClipOf.Add(Yi, Clips.Num()); Yielders.Add(Yi); Clips.AddDefaulted(); }
+			if (!ClipOf.Contains(Yi)) { ClipOf.Add(Yi, Clips.Num()); Yielders.Add(Yi); Clips.AddDefaulted(); KeepersOf.AddDefaulted(); }
 			FPadClipInput& Cl = Clips[ClipOf[Yi]];
+			KeepersOf[ClipOf[Yi]].Add(Ki);
 			const FHtsMeshBatch &Kp = Results[Ki].Pad, &Yp = Results[Yi].Pad;
 			const FVector2d Lo = Box[Yi].Lo - FVector2d(2.0, 2.0), Hi = Box[Yi].Hi + FVector2d(2.0, 2.0);
 			for (const FIntVector& T : Kp.Tris)
@@ -1581,6 +1583,27 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			++Stats.PadsClipped;
 			Stats.PadClipM2 += R.ClipM2;
 			if (R.Why == 9) ++Stats.PadsInsidePads;
+			// the road graph and the carve still need this junction's whole ground (a dead end's turning area, the mouths of the arms: with the clipped outline, or none, the end of a track lay
+			// beyond the reach of its turning area and became a free end, rb14 T06 +10): its first outline, on the heights of what paves each spot now, its own clipped surface or a keeper's
+			TArray<const FHtsMeshBatch*> Paving = { &R.Pad };
+			for (int32 Ki : KeepersOf[k]) Paving.Add(&Results[Ki].Pad);
+			R.Hull = MoveTemp(Results[Yielders[k]].Hull);
+			FHtsPadHull& Hl = R.Hull;
+			for (int32 g = 0; Hl.GridNx >= 2 && g < Hl.GridZ.Num(); ++g)
+			{
+				const FVector2d Q(Hl.GridX0 + (g % Hl.GridNx) * Hl.GridStep, Hl.GridY0 + (g / Hl.GridNx) * Hl.GridStep);
+				bool bHit = false;
+				for (int32 b = 0; b < Paving.Num() && !bHit; ++b)
+				{
+					const FHtsMeshBatch& Pv = *Paving[b];
+					for (int32 t = 0; t < Pv.Tris.Num() && !bHit; ++t)
+					{
+						double Zk;
+						const FIntVector& T = Pv.Tris[t];
+						if (PcInsideTri(Pv.P[T.X], Pv.P[T.Y], Pv.P[T.Z], Q, -0.02, Zk) && FMath::Abs(Zk - Hl.GridZ[g]) <= PcMaxDzM) { Hl.GridZ[g] = static_cast<float>(Zk); bHit = true; }
+					}
+				}
+			}
 			Results[Yielders[k]] = MoveTemp(R);
 		}
 		UE_LOG(LogHtsWorldGen, Log, TEXT("pads: %d pairs of pads shared ground at one level: %d pads clipped by pads of higher rank (%.0f m2 given up), %d of them inside those pads altogether, %d kept whole (the clipped outline failed)"), SharedPairs, Stats.PadsClipped, Stats.PadClipM2, Stats.PadsInsidePads, ClipFailed);
@@ -1593,8 +1616,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		if (!R.bOk)
 		{
 			Why[FMath::Clamp(R.Why, 0, 9)]++;
-			if (R.Why == 9) for (uint64 K : R.ArmKeys) OutCovered.Add(K);         // (inside the pads of higher rank: they pave its ground and its arms' ends)
-			if (R.Why == 8)
+			if (R.Why == 8 || R.Why == 9)       // (9: inside the pads of higher rank, they pave its ground and its arms' ends)
 			{
 				for (uint64 K : R.ArmKeys) OutCovered.Add(K);
 				if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) { FillHullArms(R.Hull, Junctions[Ji], Net); OutHulls->Add(R.Hull); }

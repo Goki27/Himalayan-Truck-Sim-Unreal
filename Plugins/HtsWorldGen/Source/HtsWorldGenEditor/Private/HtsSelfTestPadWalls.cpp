@@ -1,4 +1,5 @@
 #include "HtsSelfTest.h"
+#include "HtsRoadGraph.h"
 
 // A junction on a slope whose arms leave at very different heights (a viaduct arm that climbs and a road that falls away, the two legs of a hairpin that the squeeze put 25 degrees apart) is draped between
 // them: the wedge of surface between the two arms stood up to 77 degrees steep, a pale slab like a wall (producer, 2026-10-23). A triangle of a junction surface steeper than FHtsMesherOptions::PadWallDeg is wall:
@@ -134,6 +135,76 @@ HTS_SCENARIO(pad_overlap_haldwani)
 		if (P04) ExpectAtMost(C, S, TEXT("no junction surface lies over another one (P04 spots)"), P04->Value, 0.0);
 		ExpectAtLeast(C, S, TEXT("junction 3302 still has surface at its centre (the clip does not drop a pad)"), static_cast<double>(PadTrisNear(*R.Cells, FVector2d(-8.99, 5.83), 3.0)), 1.0);
 		ExpectAtLeast(C, S, TEXT("junction 3288 still has surface at its east arms"), static_cast<double>(PadTrisNear(*R.Cells, FVector2d(14.0, 0.5), 3.0)), 1.0);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(pad_inside_keeps_turning_area)
+{
+	// the pad clip's first whole-map run (rb14, game -538 / 6322): track 247212 ends where an arm of NH junction 1438 ends without being one of its arms, so its turning area lies wholly inside that
+	// junction's pad and gave all its ground up (Why 9). Without an outline the road graph found no turning area there: the end became a free end (T06 +10 on the map) and a vehicle on the track had
+	// nowhere to turn. The pad that lies inside keeps its first outline for the graph, on the heights of the surface that paves it. The prepared network of rb14 around junction 1438, moved to the origin.
+	FScenario Sc(TEXT("pad_inside_keeps_turning_area"), TEXT("junctions"));
+	Sc.Ground = Flat(19.0);
+	auto SiteRoad = [&](int32 Uid, int32 Cls, double Width, bool bDual, std::initializer_list<FVector3d> Pts) { AddRoad3(Sc, Uid, Cls, Width, TArray<FVector3d>(Pts)); Road(Sc, Uid).bDual = bDual; };
+	SiteRoad(1997, 0, 14.00, true, { { 10.46, -4.25, 19.26 }, { 14.39, -5.83, 19.07 }, { 18.31, -7.41, 19.14 }, { 22.24, -9.00, 19.43 }, { 26.17, -10.58, 19.31 } });
+	SiteRoad(71561, 4, 5.40, false, { { -4.00, -55.92, 19.34 }, { -0.53, -53.57, 19.56 }, { 2.94, -51.21, 19.56 }, { 6.40, -48.85, 19.35 }, { 9.87, -46.49, 19.28 }, { 13.33, -44.14, 19.41 }, { 16.80, -41.78, 19.24 }, { 17.67, -41.19, 19.28 }, { 18.61, -40.31, 19.31 }, { 19.53, -39.20, 19.32 }, { 20.26, -37.89, 19.33 }, { 20.74, -36.47, 19.34 }, { 20.90, -34.98, 19.35 }, { 20.72, -33.40, 19.36 }, { 20.18, -31.73, 19.37 }, { 19.24, -29.98, 19.38 }, { 18.11, -28.19, 19.39 }, { 16.84, -26.37, 19.40 }, { 12.74, -20.85, 19.43 }, { 11.47, -19.04, 19.44 }, { 10.33, -17.27, 19.44 }, { 7.74, -12.96, 19.46 }, { 5.63, -9.43, 19.26 } });
+	SiteRoad(265339, 0, 14.00, true, { { -6.69, 2.67, 19.26 }, { -8.64, 3.46, 19.34 }, { -10.59, 4.24, 19.41 }, { -12.54, 5.03, 19.49 }, { -16.43, 6.67, 19.60 }, { -20.33, 8.32, 19.32 }, { -24.22, 9.96, 19.54 }, { -26.81, 11.06, 19.65 } });
+	SiteRoad(247212, 5, 4.40, false, { { 7.71, 17.97, 19.10 }, { 10.21, 13.98, 19.28 }, { 13.32, 10.45, 19.19 }, { 14.40, 9.31, 19.13 }, { 15.17, 8.13, 19.06 }, { 15.66, 6.91, 19.00 }, { 15.88, 5.64, 18.99 }, { 15.83, 4.34, 18.98 }, { 15.52, 3.03, 18.99 }, { 15.03, 1.75, 19.01 }, { 14.30, 0.58, 19.05 }, { 12.55, -1.46, 19.12 }, { 10.46, -4.25, 19.26 } });
+	FHtsJunction J;
+	J.X = 0.0; J.Y = 0.0; J.Z = 19.26; J.R = 8.0; J.CoreR = 7.0; J.Cls = 0;
+	J.Arms = { { 1997, 0 }, { 71561, 1 }, { 265339, 0 } };                // junction 1438 (247212 is not an arm: it ends on the arm end of 1997)
+	Sc.Net.Junctions.Add(J);
+	Sc.Tweak = [](FHtsGenerateOptions& O) { O.Heal.bFillHoles = false; };      // (open: the heal paves the 90 m2 of bare ground in the hook of the track, and in the turned copy that patch laps over the pad: P04 / M04 2; the heal, not the clip)
+	Sc.AllowFail = { TEXT("N45"), TEXT("T15") };                // (the site cut out of the map on flat ground: a path runs off the cut strips at the edge; two paths of junction 1438 run side by side, as on the map)
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		if (!R.Graph.IsValid()) { C.Expect(false, S.Name + TEXT(": the road graph is drawn")); return; }
+		const FHtsRoadGraph& G = *R.Graph;
+		bool bTurn = false;
+		for (const FHtsGraphJunction& Jn : G.Junctions)
+		{
+			if (Jn.Kind != HtsGraph::EJunctionKind::DeadEnd || Jn.Outline.Num() < 3) continue;
+			for (const FHtsGraphArm& A : Jn.Arms) bTurn |= G.Roads.IsValidIndex(A.Road) && G.Roads[A.Road].Uid == 247212 && A.End == 1;
+		}
+		C.Expect(bTurn, S.Name + TEXT(": the end of track 247212 inside the pad of junction 1438 is a dead end with a turning area in the road graph"));
+		const FHtsTestResult* P04 = FindTest(R.Acceptance, TEXT("P04"));
+		if (P04) ExpectAtMost(C, S, TEXT("no junction surface lies over another one (P04 spots)"), P04->Value, 0.0);
+	};
+	return Sc;
+}
+
+HTS_SCENARIO(pad_clipped_keeps_turning_area)
+{
+	// the second whole-map run with the clip (rb14b, game 5583 / 7487): road 75449 ends where the arm of road 71414 ends at junction 8676 without being one of its arms; its turning area reaches past
+	// that junction's pad, so the clip left a crescent of it more than 4 m from the end of the road and the road graph found no turning area there (5 such ends on the map, T06). A clipped pad keeps
+	// its first outline for the graph and the carve, on the heights of what paves each spot (its own clipped surface or a keeper's). The prepared network of rb14b around the junction, moved to the origin.
+	FScenario Sc(TEXT("pad_clipped_keeps_turning_area"), TEXT("junctions"));
+	Sc.Ground = Flat(17.5);
+	auto SiteRoad = [&](int32 Uid, int32 Cls, double Width, std::initializer_list<FVector3d> Pts) { AddRoad3(Sc, Uid, Cls, Width, TArray<FVector3d>(Pts)); };
+	SiteRoad(35247, 3, 5.60, { { 59.78, 1.00, 17.69 }, { 57.61, -0.23, 17.71 }, { 55.47, -1.44, 17.72 }, { 53.36, -2.60, 17.74 }, { 51.25, -3.68, 17.75 }, { 49.12, -4.66, 17.77 }, { 46.97, -5.51, 17.78 }, { 44.77, -6.21, 17.79 }, { 42.52, -6.72, 17.79 }, { 40.18, -7.04, 17.80 }, { 37.76, -7.12, 17.79 }, { 35.22, -6.94, 17.79 }, { 32.42, -6.60, 17.70 }, { 27.84, -5.24, 17.65 }, { 23.25, -3.88, 17.53 }, { 18.67, -2.51, 17.57 } });
+	SiteRoad(36639, 3, 5.60, { { -22.81, -3.42, 17.61 }, { -19.57, -2.96, 17.60 }, { -16.33, -2.49, 17.58 }, { -15.30, -1.97, 17.58 }, { -14.20, -1.60, 17.57 } });
+	SiteRoad(71414, 4, 5.40, { { 25.53, 46.07, 17.57 }, { 29.05, 43.39, 17.66 }, { 32.41, 40.52, 17.87 }, { 35.50, 37.36, 17.64 }, { 38.24, 33.90, 17.72 }, { 40.61, 30.17, 17.70 }, { 42.63, 26.24, 17.76 }, { 43.88, 23.41, 17.72 }, { 44.46, 21.57, 17.71 }, { 44.67, 19.72, 17.70 }, { 44.51, 17.90, 17.69 }, { 44.02, 16.16, 17.69 }, { 43.22, 14.53, 17.68 }, { 42.13, 13.05, 17.67 }, { 40.79, 11.77, 17.65 }, { 39.21, 10.72, 17.63 }, { 37.42, 9.95, 17.61 }, { 34.33, 8.94, 17.66 }, { 30.04, 7.55, 17.58 }, { 25.76, 6.15, 17.52 }, { 21.48, 4.75, 17.58 }, { 17.20, 3.35, 17.57 } });
+	SiteRoad(75449, 4, 5.40, { { -18.43, 38.78, 17.55 }, { -15.66, 35.55, 17.52 }, { -12.89, 32.32, 17.53 }, { -10.12, 29.09, 17.46 }, { -7.35, 25.87, 17.56 }, { -4.57, 22.64, 17.57 }, { -2.27, 20.15, 17.74 }, { 0.31, 17.65, 17.84 }, { 3.10, 15.16, 17.88 }, { 6.00, 12.68, 17.88 }, { 8.94, 10.25, 17.87 }, { 11.84, 7.88, 17.84 }, { 14.62, 5.57, 17.80 }, { 17.20, 3.35, 17.75 } });
+	FHtsJunction J;
+	J.X = 0.0; J.Y = 0.0; J.Z = 17.57; J.R = 11.29; J.CoreR = 3.0; J.Cls = 3;
+	J.Arms = { { 35247, 1 }, { 36639, 1 }, { 71414, 1 } };                  // junction 8676 (75449 is not an arm: it ends on the arm end of 71414)
+	Sc.Net.Junctions.Add(J);
+	Sc.Tweak = [](FHtsGenerateOptions& O) { O.Mesher.bSkipPreparation = true; };   // (the network as the map run prepared it: prepared again, the two road ends at one point became a junction of their own)
+	Sc.AllowFail = { TEXT("N47") };                              // (the bend of road 71414 east of the junction, cut out of the map as it is: a hairpin the truck does not fit, also without the clip)
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		if (!R.Graph.IsValid()) { C.Expect(false, S.Name + TEXT(": the road graph is drawn")); return; }
+		const FHtsRoadGraph& G = *R.Graph;
+		bool bTurn = false;
+		for (const FHtsGraphJunction& Jn : G.Junctions)
+		{
+			if (Jn.Kind != HtsGraph::EJunctionKind::DeadEnd || Jn.Outline.Num() < 3) continue;
+			bTurn |= FVector2d::Distance(FVector2d(Jn.X, Jn.Y), FVector2d(17.20, 3.35)) <= 8.0;           // (the preparation splits road 75449: its end is found by place)
+		}
+		C.Expect(bTurn, S.Name + TEXT(": the end of road 75449 at the pad of junction 8676 is a dead end with a turning area in the road graph"));
+		const FHtsTestResult* P04 = FindTest(R.Acceptance, TEXT("P04"));
+		if (P04) ExpectAtMost(C, S, TEXT("no junction surface lies over another one (P04 spots)"), P04->Value, 0.0);
 	};
 	return Sc;
 }

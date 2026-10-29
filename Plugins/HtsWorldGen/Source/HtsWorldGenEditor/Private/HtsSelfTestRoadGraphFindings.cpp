@@ -272,3 +272,29 @@ HTS_SCENARIO(roadgraph_mitered_joint)
 	};
 	return Sc;
 }
+
+HTS_SCENARIO(roadgraph_trimmed_joint_heights)
+{
+	// the miter trim's first whole-map run (rb14 junction 6095, game -6759 / -2710; T01h 17 -> 31 on the map): roads 31244 and 110655 meet end to end at the edge of the pad of junction 6095, their ends
+	// are trimmed, so both mouths of the path round the corner lie off the pad and its heights ran straight from mouth to mouth, 0.5 m under the pad it crosses. The path takes the pad's heights where it
+	// runs over the pad and the ramp where it runs over the strips (MakeConnector), and T01h measures the same. The prepared network of rb14 around the junction, moved to the origin.
+	FScenario Sc(TEXT("roadgraph_trimmed_joint_heights"));
+	Sc.Ground = Flat(83.0);
+	J799Road(Sc, 31244, 3, 5.60, false, { { -13.31, 0.18, 83.76 }, { -16.86, -2.35, 83.34 }, { -19.43, -3.68, 82.97 }, { -20.75, -4.13, 82.79 }, { -22.08, -4.44, 82.83 }, { -23.44, -4.53, 82.87 }, { -24.80, -4.42, 82.92 }, { -26.17, -4.16, 82.73 }, { -28.91, -3.22, 82.36 }, { -32.81, -1.28, 81.86 }, { -36.71, 0.67, 82.43 }, { -40.61, 2.62, 82.78 }, { -44.53, 4.52, 83.33 }, { -48.56, 6.10, 83.89 }, { -52.87, 6.76, 84.46 } });
+	J799Road(Sc, 110655, 4, 5.40, false, { { -13.31, 0.18, 83.76 }, { -13.11, 4.06, 83.93 }, { -13.30, 8.47, 84.28 }, { -13.71, 13.24, 84.57 }, { -14.22, 18.19, 84.54 }, { -14.67, 23.16, 84.24 }, { -14.91, 27.97, 83.84 }, { -14.81, 32.45, 83.40 }, { -14.21, 36.44, 82.92 }, { -12.97, 39.75, 82.47 } });
+	J799Road(Sc, 75732, 4, 5.40, false, { { 23.31, 12.22, 82.52 }, { 20.48, 8.18, 82.44 }, { 17.66, 4.14, 82.65 }, { 14.84, 0.10, 83.19 }, { 12.01, -3.94, 82.70 } });
+	J799Road(Sc, 97412, 4, 5.40, false, { { 4.76, 17.87, 83.48 }, { 10.18, 18.74, 83.34 }, { 15.60, 19.60, 82.52 } });
+	FHtsJunction J;
+	J.X = 0.0; J.Y = 0.0; J.Z = 83.51; J.R = 18.84; J.CoreR = 3.0; J.Cls = 3;
+	J.Arms = { { 31244, 0 }, { 75732, 1 }, { 97412, 0 } };
+	Sc.Net.Junctions.Add(J);
+	Sc.AllowFail = { TEXT("N45"), TEXT("T22") };                // (the site cut out of the map on flat ground under heights of 81.9-84.6 m; T22: the cut leaves road 75732 with both ends at junction 6095)
+	Sc.Expect = [](FChecks& C, const FScenario& S, const FHtsGenerateResult& R)
+	{
+		if (!HaveGraph(C, S, R)) return;
+		const FHtsTestResult* T01h = FindTest(R.Acceptance, TEXT("T01h"));
+		C.Expect(T01h != nullptr, S.Name + TEXT(": acceptance T01h ran"));
+		if (T01h) ExpectAtMost(C, S, TEXT("every path follows the surface under it: the pad where it crosses the pad, the strips elsewhere (T01h connectors)"), T01h->Value, 0.0);
+	};
+	return Sc;
+}

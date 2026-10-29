@@ -4,6 +4,21 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-10-29
+
+**D-PAD1 Two pads that pave the same ground: the one of lower rank is clipped by the other and meets it at its heights** (road side session, 2026-10-29; known issue A5, register I136; `HtsPadBuilder.cpp`)
+- **Finding:** Haldwani 1163 / 4284: the pad of junction 3288 covered junctions 3302 and 1782; two surfaces lay one over the other, the edge of the upper one a slab. On the map 2,201 such spots (new acceptance P04; M04 sees only those within 10 cm).
+- **Options:** (a) merge such junctions in the network (the gap stage refuses them for its 30 m pad width limit: one pad 40 m wide is worse); (b) let the carve or the heal remove the lower layer afterwards (holes where the upper pad is clipped by strips; the heal works per triangle, not per pad); (c) clip in the pad builder, the outline exact and the heights continuous across the seam.
+- **Decision:** (c), two passes. Rank: best class, then the bigger surface, then the earlier junction (deterministic). Seam vertices take the keeper's height, a 4 m blend (vertices and the carve grid). Pads more than 3 m apart in height are a deck over a road and stay. A clipped pad keeps its first outline as its hull, on the heights of what paves each spot: the road graph and the carve need the junction's whole ground (a dead end's turning area clipped to a crescent left the end of its road in the open).
+- **Result:** map P04 2,201 -> 503, M04 2,861 -> 1,556, M07 1,555 -> 410; T06 / T14 unchanged.
+- **How others do it:** road tools (RoadRunner, Houdini road generators) build one intersection surface per junction and trim neighbours against each other; we keep one pad per junction and trim the lower rank.
+
+**D-JNT1 A road stops where its strip's rows turn into a sharp mitered joint; the connector turns the corner** (road side session, 2026-10-29; D82's open item for worldgen, register I137; `HtsRoadGraph.cpp`)
+- **Finding:** 390 of the 581 kinked joins of rb13 are two roads joined end to end with a miter; the graph's lanes followed the turned rows and met on the miter line (paths of a few centimetres, heading neither way).
+- **Options:** (a) no miter in the mesher (two strips overlapping at the corner: z-fighting, and a pad needed for every joint); (b) the graph follows the centre line and the path bends at the end (a path of zero length still pivots); (c) the graph road stops before the turned rows and the connector turns the corner over the strips (graph only, the mesh unchanged).
+- **Decision:** (c), up to 6 m, at least 4 m of road kept, matched to junctions at the strip's end. A path whose two mouths lie off the pad follows the pad where it crosses it and the ramp elsewhere. T25 measures what is left (sharp turns in small pads, not this class).
+- **Result:** map T25 2,421 -> 435, traffic kinked joins 581 -> 235. Cost: T15 +98 pairs (longer corner paths beside others in crowded pads), accepted.
+
 ## 2026-10-28
 
 **D-SMOOTH1 The cab sway and the driver's head read an acceleration smoothed on every physics step** (the producer, 2026-10-28 18:40: "in Unity the driving was so smooth: the interior/cockpit driving view, everything, no issues"; the head: compare every feel number with Unity)
