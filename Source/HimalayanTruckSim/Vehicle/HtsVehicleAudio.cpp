@@ -737,8 +737,13 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 		RainRiversT = 20.f;
 		const double T0 = FPlatformTime::Seconds();
 		RainRivers.Reset();
+		// each set's box from its own instances, kept per component: the forest's sets report bounds that do not hold their trees (run E, 30 Oct: no tree set ever within
+		// reach of a forested route) and their sphere query found none (run D)
+		TMap<const UInstancedStaticMeshComponent*, FBox> Known;
+		for (const FRainIsm& M : RainIsms) if (M.Ism.IsValid()) Known.Add(M.Ism.Get(), M.Box);
 		RainIsms.Reset();
-		int32 NumIsm = 0, NumEmpty = 0, NumTree = 0, NumHouse = 0;
+		int32 NumIsm = 0, NumEmpty = 0, NumTree = 0, NumHouse = 0, NumStale = 0;
+		FTransform SampleT;
 		TMap<FString, int32> Unmatched;
 		for (TActorIterator<AActor> It(W); It; ++It)
 		{
@@ -753,7 +758,21 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 				if (I->GetInstanceCount() == 0) { ++NumEmpty; continue; }
 				const bool bHouse = I->IsA<UHtsVillageTierHISM>();
 				const bool bTree = !bHouse && I->GetStaticMesh() && HtsRainIsTreeMesh(I->GetStaticMesh()->GetName());
-				if (bHouse || bTree) { RainIsms.Add(FRainIsm{ I, I->Bounds.GetBox(), bHouse }); ++(bHouse ? NumHouse : NumTree); }
+				if (bHouse || bTree)
+				{
+					FBox Box(ForceInit);
+					if (const FBox* Seen = Known.Find(I)) Box = *Seen;
+					else
+					{
+						// at most about 512 instances sampled; 60 m of margin covers the spacing of the samples (the count itself then reads every instance)
+						const int32 N = I->GetInstanceCount(), Step = FMath::Max(1, N / 512);
+						for (int32 K = 0; K < N; K += Step) if (I->GetInstanceTransform(K, SampleT, true)) Box += SampleT.GetLocation();
+						Box = Box.IsValid ? Box.ExpandBy(FVector(6000.0, 6000.0, 4000.0)) : I->Bounds.GetBox();
+						if (!I->Bounds.GetBox().ExpandBy(10000.0).IsInside(Box.GetCenter())) ++NumStale;
+					}
+					RainIsms.Add(FRainIsm{ I, Box, bHouse });
+					++(bHouse ? NumHouse : NumTree);
+				}
 				else if (I->GetStaticMesh() && Unmatched.Num() < 8) Unmatched.FindOrAdd(I->GetStaticMesh()->GetName())++;
 			}
 		}
@@ -763,7 +782,7 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 		{
 			FString Names;
 			for (const TPair<FString, int32>& U : Unmatched) Names += FString::Printf(TEXT(" %s"), *U.Key);
-			UE_LOG(LogTemp, Log, TEXT("RAINPLACE cache %.2f ms: %d instanced meshes (%d empty), %d tree sets, %d house sets, %d rivers; others e.g.%s"), RainCacheMs, NumIsm, NumEmpty, NumTree, NumHouse, RainRivers.Num(), *Names);
+			UE_LOG(LogTemp, Log, TEXT("RAINPLACE cache %.2f ms: %d instanced meshes (%d empty), %d tree sets, %d house sets (%d new sets with bounds away from their instances), %d rivers; others e.g.%s"), RainCacheMs, NumIsm, NumEmpty, NumTree, NumHouse, NumStale, RainRivers.Num(), *Names);
 		}
 #endif
 	}
