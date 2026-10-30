@@ -17,14 +17,13 @@ namespace
 		return R.Centre.Num() >= 2 && Dense.Num() == R.Centre.Num() && OutAt.Num() == R.NodeIds.Num();
 	}
 
-	constexpr double RdsSinkM = 0.45;            // the carve's SinkM (HtsCarver.cpp): the ground under a road surface
 
 	/**
-	 * Seats every road and junction surface on the carved ground: each landscape cell that holds a point of a surface gets its four vertices at most that point's height - RdsSinkM.
+	 * Seats every road and junction surface on the carved ground: each landscape cell that holds a point of a surface gets its four vertices at most that point's height - SinkM (the carve's).
 	 * The carve sets the vertices whose own position is in a road's band; on a 4 m grid a 3 m road can have none, and the bilinear ground at its edge then mixes in the vertex beyond
 	 * it, which a neighbouring road's fill or a hillside holds up (corridor A: 4.75 m over an edge). Lowers only, never raises; bridges and tunnels are left to the carve's spans.
 	 */
-	void RdsSeat(const FHtsGeoRef& Geo, const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const TArray<FHtsPadHull>& Hulls, TArray<float>& Z, int64& OutLowered, double& OutMaxM)
+	void RdsSeat(const FHtsGeoRef& Geo, const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const TArray<FHtsPadHull>& Hulls, double SinkM, TArray<float>& Z, int64& OutLowered, double& OutMaxM)
 	{
 		const int32 N = Geo.LandscapeVerts;
 		const double Corner = Geo.LandscapeCornerM(), Q = Geo.LandscapeQuadM;
@@ -32,7 +31,7 @@ namespace
 		auto Hold = [&](double X, double Y, double SurfaceZ)
 		{
 			const int32 I = FMath::FloorToInt32((X - Corner) / Q), J = FMath::FloorToInt32((Y - Corner) / Q);
-			const float C = float(SurfaceZ - RdsSinkM);
+			const float C = float(SurfaceZ - SinkM);
 			for (int32 dj = 0; dj <= 1; ++dj) for (int32 di = 0; di <= 1; ++di)
 			{
 				const int32 Ii = I + di, Jj = J + dj;
@@ -195,6 +194,19 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 	Stats.Junctions = Out.Junctions.Num();
 }
 
+FHtsCarveOptions HtsCorridorRoads::CarveOptions()
+{
+	// a hill road's formation, not the 19:1 tools' raised shelf (0.45 m under the road, 2.2 m flat verge). Values from secondary summaries of IRC:SP:48 / IRC:52 (the code texts on
+	// hand are scans): formation = carriageway + shoulders (two lane 7.0 + 2 x 0.9 = 8.8 m), lined side drain 0.6 m, toe of a cut at least 1.5 m from the carriageway edge; to be
+	// checked in the texts (a risk).
+	FHtsCarveOptions O;
+	O.SinkM = 0.05;                     // the ground just under the road surface (the mesh lies on it; the seat keeps the 4 m grid under it)
+	O.VergeM = 1.5;                     // shoulder 0.9 m + drain strip 0.6 m at road level = the 1.5 m setback of a cut's toe (design from the two)
+	O.CutSlope = 1.0 / 0.75;            // cut 1V : 0.75H, weathered rock (summary of IRC:52: 1V:0.5-0.75H; soil 1V:1-1.5H): Kumaon cuts are mostly in rock, a design choice
+	O.FillSlope = 1.0 / 1.5;            // fill 1V : 1.5H (steeper than 1V:2H needs a wall per the same summary; walls are R5)
+	return O;
+}
+
 FHtsMesherOptions HtsCorridorRoads::MesherOptions()
 {
 	FHtsMesherOptions O;
@@ -273,8 +285,9 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 	// 2. the carve (river beds and lakes first, then ground SinkM under every road, verge, cut / fill faces, bridge openings)
 	if (Water) ToCarveWater(*Water, Out.Frame, T.QuadM, Inputs);
 	TArray<float> Carved;
-	if (!FHtsCarver::Carve(Out.Net, Inputs, Base, Carved, Out.Carve, Geo)) { OutError = TEXT("carve failed"); return false; }
-	RdsSeat(Geo, Out.Net, FirstStrips, Hulls, Carved, Out.SeatLowered, Out.SeatMaxM);
+	const FHtsCarveOptions CO = CarveOptions();
+	if (!FHtsCarver::Carve(Out.Net, Inputs, Base, Carved, Out.Carve, Geo, CO)) { OutError = TEXT("carve failed"); return false; }
+	RdsSeat(Geo, Out.Net, FirstStrips, Hulls, CO.SinkM, Carved, Out.SeatLowered, Out.SeatMaxM);
 	// 3. the final mesh on the carved ground
 	Out.Cells = MakeUnique<FHtsMeshCells>(Geo);
 	const FHtsHeightField Ground(Geo, TArray<float>(Carved));

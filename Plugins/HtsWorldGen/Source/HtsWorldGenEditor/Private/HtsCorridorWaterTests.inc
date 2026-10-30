@@ -220,6 +220,10 @@ void CorridorWater(FChecks& C, const FString& Work)
 			FString::Printf(TEXT("K17 the bed lies the class depth under the surface on the course, the ground 20 m off is untouched (bed %.3f, want %.3f)"), Cv.IsEmpty() ? 0.0 : Cv[Row * 201 + Col], Surf - Sr->DepthM));
 		FHtsCarveInputs Old = In; Old.Rivers[0].DepthM = 0.0; Old.Rivers[0].HalfBedM = -1.0;
 		C.Check(CarveWith(Old, Legacy) && FMath::Abs(Legacy[Row * 201 + Col] - (Surf - 1.2)) < 0.02, TEXT("K17 unset depth and bed: the 19:1 maps' 1.2 m (Kumaon unchanged)"));
+		{
+			FHtsRoadNetwork Net; FHtsCarveStats St; TArray<float> Out; FHtsCarveOptions Bad; Bad.CutSlope = 0.0; FHtsCarveOptions Neg; Neg.SinkM = -0.1;
+			C.Check(!FHtsCarver::Carve(Net, In, Base, Out, St, F.Geo, Bad) && !FHtsCarver::Carve(Net, In, Base, Out, St, F.Geo, Neg), TEXT("K17 break: a cut slope of 0 or a negative sink is refused"));
+		}
 		HtsCorridor::FTerrain Ct = T;
 		FHtsCarver::ToU16(Cv, F.Geo, Ct.R16);
 		FResult Chk = One;

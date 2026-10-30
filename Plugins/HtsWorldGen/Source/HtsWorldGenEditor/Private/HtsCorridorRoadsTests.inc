@@ -209,12 +209,12 @@ void CorridorRoads(FChecks& C, const FString& Work)
 	for (const auto& Kv : Res.Cells->All()) for (const FVector3d& P : Kv.Value.P) bFinite &= FMath::IsFinite(P.X) && FMath::IsFinite(P.Y) && FMath::IsFinite(P.Z);
 	C.Check(bFinite, TEXT("R3 every mesh vertex finite"));
 
-	// R4 the carve: the ground 0.45 m (the carve's SinkM) under the road, never over an edge; far ground untouched
+	// R4 the carve: the ground the corridor's sink under the road (HtsCorridorRoads::CarveOptions: just under the surface, no raised strip), never over an edge; far ground untouched
 	C.Check(Res.Carved.Verts == T.Verts && Res.Carved.X0 == T.X0 && Res.Carved.Y0 == T.Y0 && Res.Carved.ZScale == T.ZScale && Res.Carved.ActorZM == T.ActorZM, TEXT("R4 the carved terrain keeps the square and its encoding"));
 	TArray<float> Cz; Cz.SetNum(Res.Carved.R16.Num());
 	for (int32 i = 0; i < Cz.Num(); ++i) Cz[i] = float(F.Geo.U16ToGameZ(Res.Carved.R16[i]));
 	const FHtsHeightField Ground(F.Geo, MoveTemp(Cz));
-	double SinkHigh = -1e9, SinkLow = 1e9, Buried = -1e9; int32 N = 0;
+	double SinkHigh = -1e9, SinkLow = 1e9, Buried = -1e9, VergeSum = 0.0; int32 N = 0, NV = 0;
 	const FHtsJunction* J0 = Net.Junctions.Num() ? &Net.Junctions[0] : nullptr;
 	for (const FHtsStrip& St : Res.Strips.Strips)
 	{
@@ -223,10 +223,17 @@ void CorridorRoads(FChecks& C, const FString& Work)
 			if (J0 && FVector2d(St.P[i].X - J0->X, St.P[i].Y - J0->Y).Size() < 30.0) continue;
 			{ const double Gd = Ground.At(St.P[i].X, St.P[i].Y) - St.P[i].Z; SinkHigh = FMath::Max(SinkHigh, Gd); SinkLow = FMath::Min(SinkLow, Gd); }
 			for (int32 c : { 0, St.Columns() - 1 }) Buried = FMath::Max(Buried, Ground.At(St.Vert(i, c).X, St.Vert(i, c).Y) - St.Vert(i, c).Z);
+			for (int32 c : { 0, St.Columns() - 1 })      // the verge 1 m beyond each edge: at road level (the formation: shoulder + drain strip), not a step down
+			{
+				const FVector3d E = St.Vert(i, c), Cc = St.P[i]; const FVector2d Dir = FVector2d(E.X - Cc.X, E.Y - Cc.Y).GetSafeNormal();
+				const double G = Ground.At(E.X + Dir.X, E.Y + Dir.Y);
+				if (FMath::IsFinite(G)) { VergeSum += E.Z - G; ++NV; }
+			}
 			++N;
 		}
 	}
-	C.Check(N > 100 && SinkHigh <= -0.45 + 0.02 && SinkLow >= -1.5, FString::Printf(TEXT("R4 ground under the centre line: never above road - 0.45 m (the carve), never more than 1.5 m under (a 4 m cell on a grade; the apron covers it): %.2f .. %.2f m over %d stations"), SinkLow, SinkHigh, N));
+	C.Check(N > 100 && SinkHigh <= -HtsCorridorRoads::CarveOptions().SinkM + 0.02 && SinkLow >= -1.5, FString::Printf(TEXT("R4 ground under the centre line: never above road - the sink (the carve), never more than 1.5 m under (a 4 m cell on a grade; the apron covers it): %.2f .. %.2f m over %d stations"), SinkLow, SinkHigh, N));
+	C.Check(NV > 100 && VergeSum / NV < 0.25, FString::Printf(TEXT("R4 the verge 1 m beyond each edge lies at road level, no step down (mean %.2f m under the edge over %d points: the 4 m grid blends the 1.5 m verge with the face beyond it; the 19:1 carve gave 0.53 m)"), NV ? VergeSum / NV : 0.0, NV));
 	C.Check(Buried < 0.0, FString::Printf(TEXT("R4 the ground stays under both edges (highest ground over an edge %.3f m)"), Buried));
 	C.Check(Res.BuriedWorstM < 0.0 && FMath::IsNearlyEqual(Res.BuriedWorstM, Buried, 0.05), TEXT("R4 the result reports the same edge clearance"));
 	C.Check(Res.Carved.R16[0] == T.R16[0] && Res.Carved.R16[T.R16.Num() - 1] == T.R16.Last(), TEXT("R4 the corners of the square (far from every road) keep their DEM value"));
@@ -300,7 +307,7 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		FTerrain Pt; Pt.Verts = 129; Pt.QuadM = 4.0; Pt.X0 = -256.0; Pt.Y0 = 256.0; Pt.ActorZM = 1000.0; Pt.ZScale = 100.0; Pt.R16.Init(32768, 129 * 129);
 		HtsCorridorRoads::FResult Pr; FString E;
 		const bool bP = HtsCorridorRoads::Build(Pc, Pt, Pr, E);
-		C.Check(bP && Pr.BuriedWorstM < -0.3, FString::Printf(TEXT("R8 two roads 6 m apart, 5 m apart in height: no ground over either road's edges (highest %.2f m) %s"), Pr.BuriedWorstM, *E));
+		C.Check(bP && Pr.BuriedWorstM < -HtsCorridorRoads::CarveOptions().SinkM + 0.01, FString::Printf(TEXT("R8 two roads 6 m apart, 5 m apart in height: no ground over either road's edges (highest %.2f m) %s"), Pr.BuriedWorstM, *E));
 		C.Check(bP && Pr.SeatLowered > 0 && Pr.SeatMaxM > 1.0, FString::Printf(TEXT("R8 the seat lowered %lld vertices, by up to %.2f m"), Pr.SeatLowered, Pr.SeatMaxM));
 	}
 	// R9 (corridor A: 861 stations narrowed at hairpins that OSM maps with one vertex) a 7 m road turning 115 degrees left at one vertex: the mesh pulls its inner (left) edge in

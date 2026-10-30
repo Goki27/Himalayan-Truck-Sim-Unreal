@@ -44,6 +44,9 @@ namespace HtsCorridorRoads
 	/** The mesher options of the corridor (see the header comment). */
 	HTSWORLDGENCORE_API FHtsMesherOptions MesherOptions();
 
+	/** The corridor's cross-section for the carve (the 19:1 maps keep carve.py's numbers: FHtsCarveOptions defaults). */
+	HTSWORLDGENCORE_API FHtsCarveOptions CarveOptions();
+
 	struct FResult
 	{
 		FFrame Frame;

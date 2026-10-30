@@ -127,6 +127,11 @@ struct HTSWORLDGENCORE_API FHtsCarveOptions
 	double OpeningMarginM = 0.5;     // the opening is this much wider than the deck on each side
 	double OpeningBankSlope = 1.0 / 1.5;
 	bool bOpeningJoin = true;        // two decks that meet end to end at a node of two arms are one bridge: no abutment at the node, the span goes on through it; false: each deck has its abutments there (a dam across the valley in the middle of the bridge)
+	/** The cross-section: carve.py's numbers by default (the 19:1 maps unchanged); the 1:1 corridor sets its own (HtsCorridorRoads::CarveOptions). */
+	double SinkM = 0.45;             // the ground under the road surface and its flat band
+	double VergeM = 2.2;             // the flat band beyond the shoulder, before the cut / fill faces
+	double CutSlope = 1.0 / 0.8;     // cut face, metres up per metre out
+	double FillSlope = 1.0 / 1.8;    // fill face, metres down per metre out
 	bool bOpeningShield = true;      // the opening is not cut where another road or a junction surface holds the ground (a road 8 m beside a viaduct stays on its ground); false: the opening cuts under everything in its footprint
 };
 

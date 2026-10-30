@@ -539,7 +539,8 @@ namespace HtsCarveImpl
 			PFlags = EParallelForFlags::Unbalanced;
 			if (InOptions.bForceSingleThread) PFlags |= EParallelForFlags::ForceSingleThread;
 			SoftenPasses = InOptions.SoftenPasses;
-			DrainM += InOptions.DrainExtraM;
+			DrainM = InOptions.VergeM + InOptions.DrainExtraM;
+			SinkM = InOptions.SinkM; CutSlope = InOptions.CutSlope; FillSlope = InOptions.FillSlope;
 			SoftenMaxM = static_cast<float>(InOptions.SoftenMaxM);
 			OpeningClearM = InOptions.OpeningClearM;
 			OpeningEndsM = InOptions.OpeningEndsM;
@@ -570,6 +571,7 @@ namespace HtsCarveImpl
 		int32 SoftenPasses = 0;
 		float SoftenMaxM = 2.5f;
 		double DrainM = HtsCarveImpl::DrainM;       // the flat verge: wider when the result is filtered (the filter must not reach the road edge)
+		double SinkM = HtsCarveImpl::SinkM, CutSlope = HtsCarveImpl::CutSlope, FillSlope = HtsCarveImpl::FillSlope;      // FHtsCarveOptions: the cross-section
 		double OpeningClearM = 0.0, OpeningEndsM = 6.0, OpeningInsetM = 1.5, OpeningTaperM = 3.0, OpeningMarginM = 0.5, OpeningBankSlope = 1.0 / 1.5;      // FHtsCarveOptions: the span openings (0 clear = off)
 		bool bOpeningShield = true, bOpeningJoin = true;
 		TArray<uint8> Mask;                           // face softening: 1 = moved by a cut / fill face, 2 = stamped flat (verge, surface, landmark flat), 4 = lake or river bed
@@ -1857,6 +1859,11 @@ namespace HtsCarveImpl
 bool FHtsCarver::Carve(const FHtsRoadNetwork& Net, const FHtsCarveInputs& Inputs, const TArray<float>& BaseZ, TArray<float>& CarvedZ, FHtsCarveStats& Stats, const FHtsGeoRef& Geo, const FHtsCarveOptions& Options)
 {
 	const double T0 = FPlatformTime::Seconds();
+	if (!(Options.SinkM >= 0.0 && Options.VergeM >= 0.0 && Options.CutSlope > 0.0 && Options.FillSlope > 0.0))
+	{
+		UE_LOG(LogHtsWorldGen, Error, TEXT("carve: the cross-section needs SinkM >= 0, VergeM >= 0 and positive cut / fill slopes (got %g, %g, %g, %g)"), Options.SinkM, Options.VergeM, Options.CutSlope, Options.FillSlope);
+		return false;
+	}
 	const int64 Expected = static_cast<int64>(Geo.LandscapeVerts) * Geo.LandscapeVerts;
 	if (static_cast<int64>(BaseZ.Num()) != Expected)
 	{

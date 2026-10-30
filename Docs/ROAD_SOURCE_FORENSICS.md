@@ -672,9 +672,43 @@ The road build on the new snapshot is byte-identical to before.
 - The Water plugin's render depth is the 19:1 tools' 1.2 m for all ribbons.
 - Seasonal streams are drawn wet.
 
+**Bridge clearance, measured (`claude_temp/r1to1/scripts/bridge_probe.ps1`).**
+- The Kosi bridge (way 357309432): deck 5.9 m over the Kosi's surface and 6.0 m over the DEM's lowest ground within 40 m.
+- The second bridge (way 684387668) crosses an unnamed 2 m stream, not the Kosi. Its water was lowered to 2.0 m under the deck (design clearance); deck to DEM lowest is 4.3 m.
+- Water work is paused by the producer's roads-first order (30 Oct).
+
 **Tests.**
 - Corridor self test 401/401: E9 (water extract, relations, break), K16-K21 (class values, width tag, the fit, the snap and its break, covered points, carve depth and the 1.2 m default, settle, level files), W0 / W01-W05 with breaks.
 - Plugin self test 49,834/0, environment 511/0, PBF 60/0.
+
+### 9.14 Road body in the terrain: a hill road's formation, not a raised strip (R1, 30 Oct 2026)
+
+**Why.** In the frames the corridor roads read as raised strips with aprons. The cause was the 19:1 tools' cross-section that the corridor inherited:
+- the ground 0.45 m under the road surface;
+- a flat 2.2 m verge also 0.45 m down;
+- the road mesh's apron hiding the step.
+
+The kit placement found the same step: the codes give furniture heights above roadway level.
+
+**Change.** The carver's cross-section became options (`FHtsCarveOptions::SinkM / VergeM / CutSlope / FillSlope`); the defaults are carve.py's, so the 19:1 maps are unchanged (plugin self test 49,834/0). The corridor's own values (`HtsCorridorRoads::CarveOptions`):
+
+| Value | Corridor | 19:1 | Source |
+|---|---|---|---|
+| Ground under the road | 0.05 m | 0.45 m | the mesh lies on the ground; the seat keeps the 4 m grid under the surface |
+| Flat band beyond the edge, at road level | 1.5 m | 2.2 m, 0.45 m down | shoulder 0.9 m (two lane: 7.0 + 2 x 0.9 = 8.8 m formation) + 0.6 m lined drain = the 1.5 m setback of a cut's toe; from secondary summaries of IRC:SP:48 / IRC:52 (the code texts on hand are scans): **to be checked in the texts** |
+| Cut face | 1V : 0.75H | 1V : 0.8H | weathered rock 1V:0.5-0.75H (soil 1V:1-1.5H), same summaries; Kumaon cuts are mostly rock (design choice) |
+| Fill face | 1V : 1.5H | 1V : 1.8H | fills steeper than 1V:2H need a wall (same summaries); walls are R5 |
+
+**Measured on Almora-Ranikhet** (`out/ar_template`, roads only):
+- The ground under the road edges is at most -0.05 m (was -0.45 m); no ground over any edge.
+- Narrowed stations 4 (unchanged).
+- Acceptance unchanged (C06 the only failure).
+
+**Tests.**
+- R4: the verge 1 m beyond each edge is on average 0.20 m under it (was 0.53 m). The 4 m grid blends the 1.5 m band with the face beyond it.
+- R4 / R8 sink from the options.
+- K17: a zero cut slope or a negative sink is refused.
+- Corridor self test 403/403.
 
 ---
 
