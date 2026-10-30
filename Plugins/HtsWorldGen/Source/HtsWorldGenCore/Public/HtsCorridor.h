@@ -32,6 +32,22 @@ namespace HtsCorridor
 		double SquareM = 0.0;             // > 0: every drivable way in this square (the terrain's, centred on the route's extent) is a road, cut at its edge (producer 30 Oct: the whole network); 0 = the buffer of the route
 		double SquareMarginM = 100.0;     // ... less this each side (the terrain square is centred on the processed route: a little off; the meshes stay on the terrain)
 		double PlanToleranceM = 6.0;      // corner fit: a node moves at most this far (OSM vs Ordnance Survey: 6 m mean offset, Haklay 2010, Env. Plan. B 37(4)); 0 = OSM polyline as mapped
+		// the grade-limited profile (GL1, 31 Oct 2026): after the Gaussian, a road's grade is capped by the exceptional gradient of its terrain class (IRC:52-2019 Table 6.12: mountainous terrain 7 %, steep
+		// terrain 8 %; cl. 2.1-2.2: steep = a cross slope over 60 %, mountainous 25-60 %; the table's "above 3,000 m" column takes the mountainous values), inside hairpin bends by cl. 6.10.1(e) (1 in 40 over
+		// the bend and its transitions, cl. 6.10.1(d)), then rounded at the grade changes by the minimum vertical curve of Table 6.13 for the class's ruling design speed (Table 6.4). The DEM-anchored
+		// profile read 60 of the NH's 180 km over 7 % and 30 km over 10 % (C19 after I1), which no built road has. Village roads 10 % and tracks 15 % are design values (no code text on disk; village
+		// tracks are that steep); decks 5 % (the ruling gradient). The limiting gradient (6 %) and cl. 6.9.1.6's 100 m rule for exceptional stretches are reported by C19, not enforced.
+		double GradeMaxMountain = 0.07;   // NH / SH / MDR in mountainous terrain (exceptional, Table 6.12)
+		double GradeMaxSteep = 0.08;      // ... in steep terrain (a cross slope over SteepCrossSlope, below 3,000 m)
+		double SteepCrossSlope = 0.60;    // cl. 2.1
+		double GradeMaxMinor = 0.10;      // ODR / VR: design value
+		double GradeMaxTrack = 0.15;      // track, service: design value
+		double HairpinMaxGrade = 0.025;   // inside a hairpin bend on the numbered classes, cl. 6.10.1(e): 1 in 40 ...
+		double HairpinTransitionM = 15.0; // ... over the bend plus its transition curves, cl. 6.10.1(d)
+		double DeckMaxGrade = 0.05;       // bridge decks: the lower end is raised to this
+		double VerticalCurveMainM = 30.0; // Table 6.13 at 50 km/h (NH / SH ruling design speed in mountainous terrain, Table 6.4): a grade change is spread over at least this
+		double VerticalCurveMdrM = 20.0;  // 40 km/h (MDR)
+		double VerticalCurveMinorM = 15.0;// up to 35 km/h (ODR / VR); tracks none
 	};
 
 	/** A point feature of the corridor (street lamp, bus stop, crossing, barrier, place, ...): source tags + grid position. */
@@ -75,6 +91,7 @@ namespace HtsCorridor
 		TArray<double> DemZ;              // DEM height at each processed point (before the height smoothing)
 		TArray<double> DemSlope;          // the DEM's own slope (tan) at each processed point, central differences over +-15 m (the SRTM post spacing): C06's envelope
 		TArray<double> DemEdgeL, DemEdgeR;    // the natural ground (DEM) at the left / right carriageway edge of each processed point: walls, parapets and W-beam key on it minus the road (graph v2 gl / gr)
+		double GradeRelax = 1.0;          // GL1: the factor the road's grade cap was relaxed by so that the profile stays inside the DEM's own envelope (1 = the class cap held)
 		bool bOnRoute = false;
 		bool bBridge = false, bTunnel = false, bOneway = false;
 		int32 Lanes = 1;                  // graph lanes (both directions)
@@ -108,6 +125,7 @@ namespace HtsCorridor
 		int32 JoinPins = 0;               // JoinHeights: road passes through a shared node that were moved to another road's height there ...
 		double JoinMaxM = 0.0;            // ... and the largest move
 		double JoinMaxGrade = 0.0;        // ... and the steepest grade a correction adds (m/m)
+		int32 DecksCapped = 0;             // GL1: bridge decks whose lower end was raised to DeckMaxGrade (the DEM averaged the gorge under it)
 	};
 
 	/**
@@ -157,6 +175,31 @@ namespace HtsCorridor
 
 	/** Gaussian of Sigma metres over the heights along the line (the plan position is not touched); the ends keep their weight (no pull toward zero). */
 	HTSWORLDGENCORE_API void SmoothHeights(TArray<FVector3d>& Pts, double SigmaM);
+
+
+	/** The grade cap of a road (FSpec::GradeMax*): the numbered classes by terrain class (the median DEM slope at the road: mountainous or steep, cl. 2.1-2.2; above 3,000 m the mountainous values), ODR / VR, tracks. */
+	HTSWORLDGENCORE_API double GradeMaxOf(const FString& Highway, const FSpec& Spec, double TerrainSlope, double AltitudeM);
+
+	/** The minimum vertical curve of a road's class (FSpec::VerticalCurve*, Table 6.13 by the ruling design speed of Table 6.4); 0 for tracks. */
+	HTSWORLDGENCORE_API double VerticalCurveOf(const FString& Highway, const FSpec& Spec);
+
+	/** Keeps the grade along the line within MaxGrade (m per m): the largest MaxGrade-limited profile under the heights and the smallest over them, their middle (the Lipschitz envelope, which
+	 *  minimises the largest deviation). Where the heights already keep the grade nothing moves; a stretch steeper than the cap gets the cap and deviates by (its grade - cap) x half its length at
+	 *  its ends; the ends of the line move too; the plan is not touched. The second form takes a cap per point (a segment's cap is the smaller of its ends'). */
+	HTSWORLDGENCORE_API void GradeLimit(TArray<FVector3d>& Pts, double MaxGrade);
+	HTSWORLDGENCORE_API void GradeLimit(TArray<FVector3d>& Pts, const TArray<double>& MaxGrade);
+
+	/** The whole grade-limited profile of one road: its terrain class and cap, the hairpin bends' cap on the numbered classes, the envelope, then the vertical curves (a Gaussian of a third of the
+	 *  minimum curve length). Reads DemSlope / DemEdgeL / DemEdgeR when they are there. */
+	HTSWORLDGENCORE_API void GradeProfile(FRoad& R, const FSpec& Spec);
+
+	/** A deck or a bore runs straight between its ends (the DEM shows the valley or the hill, not the structure); with MaxGrade > 0 a deck steeper than it has its lower end raised
+	 *  to the cap (the DEM's posts average the gorge under that end): true when it did. */
+	HTSWORLDGENCORE_API bool DeckProfile(TArray<FVector3d>& Pts, double MaxGrade);
+
+	/** The numbered classes (NH / SH / MDR: trunk, primary, secondary, tertiary and their links) and the tracks (track, service). */
+	inline bool IsMainClass(const FString& Highway) { return Highway.StartsWith(TEXT("trunk")) || Highway.StartsWith(TEXT("primary")) || Highway.StartsWith(TEXT("secondary")) || Highway.StartsWith(TEXT("tertiary")); }
+	inline bool IsTrackClass(const FString& Highway) { return Highway.StartsWith(TEXT("track")) || Highway == TEXT("service"); }
 
 	/** Signed curvature radius at every point from the circle through the points ChordM before and after (along the line); +inf on a straight. */
 	HTSWORLDGENCORE_API void Radii(const TArray<FVector3d>& Pts, double ChordM, TArray<double>& Out);

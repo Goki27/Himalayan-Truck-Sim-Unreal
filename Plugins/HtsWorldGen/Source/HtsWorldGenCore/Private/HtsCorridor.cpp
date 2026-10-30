@@ -656,15 +656,9 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 			const FVector2d Pl = Out.Grid.Inverse(R.Centre[i].X + Nl.X * Hw, R.Centre[i].Y + Nl.Y * Hw), Pr = Out.Grid.Inverse(R.Centre[i].X - Nl.X * Hw, R.Centre[i].Y - Nl.Y * Hw);
 			R.DemEdgeL.Add(DemHeight(Dem, Pl.X, Pl.Y)); R.DemEdgeR.Add(DemHeight(Dem, Pr.X, Pr.Y));
 		}
-		if (!R.bBridge && !R.bTunnel) SmoothHeights(R.Centre, Spec.SigmaZM);
-		else if (R.Centre.Num() >= 2)
-		{
-			// a deck or a bore runs straight between its ends (the DEM shows the valley or the hill, not the structure)
-			double Tot = 0.0; TArray<double> Acc; Acc.Add(0.0);
-			for (int32 i = 1; i < R.Centre.Num(); ++i) { Tot += CorLen2(R.Centre[i - 1], R.Centre[i]); Acc.Add(Tot); }
-			const double Z0 = R.Centre[0].Z, Z1 = R.Centre.Last().Z;
-			for (int32 i = 0; i < R.Centre.Num(); ++i) R.Centre[i].Z = Tot > 0 ? Z0 + (Z1 - Z0) * Acc[i] / Tot : Z0;
-		}
+		// the profile: the DEM's heights smoothed along the road, then the grade capped by class (GL1); a deck runs straight between its ends, its grade capped by raising the low end; a bore straight
+		if (!R.bBridge && !R.bTunnel) { SmoothHeights(R.Centre, Spec.SigmaZM); GradeProfile(R, Spec); }
+		else if (DeckProfile(R.Centre, R.bBridge ? Spec.DeckMaxGrade : 0.0)) ++Out.DecksCapped;
 		EdgeKinds(R.Centre, 0.5 * R.Width.FinalM, R.bBridge || R.bTunnel, [&](double X, double Y) { const FVector2d LL = Out.Grid.Inverse(X, Y); return DemHeight(Dem, LL.X, LL.Y); }, R.EdgeL, R.EdgeR);
 	}
 	// ---- roads that share a node meet at one height there
@@ -1115,12 +1109,13 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 	}
 	// C18 / C19 (information, not pass / fail: the roads are OSM's and the DEM's, the generator does not move them): hairpins against IRC:52-2019 cl. 6.10.1-6.10.2 and gradients against Table 6.12
 	{
-		int32 Hp = 0, Tight = 0, Steep = 0, Close = 0;
-		double Km5 = 0.0, Km6 = 0.0, Km7 = 0.0, Longest6 = 0.0;
+		int32 Hp = 0, Tight = 0, Steep = 0, Close = 0, HpMain = 0, HpRoute = 0, TightMain = 0;
+		double Km5 = 0.0, Km6 = 0.0, Km7 = 0.0, Km7Main = 0.0, Longest6 = 0.0, RelaxMax = 1.0; int32 Relaxed = 0;
 		for (const FRoad& R : C.Roads)
 		{
 			const int32 Nn = R.Centre.Num();
 			if (Nn < 2) continue;
+			if (R.GradeRelax > 1.0 + 1e-9) { ++Relaxed; RelaxMax = FMath::Max(RelaxMax, R.GradeRelax); }
 			TArray<double> Ss; Ss.SetNum(Nn); Ss[0] = 0.0;
 			for (int32 i = 1; i < Nn; ++i) Ss[i] = Ss[i - 1] + FVector2d(R.Centre[i].X - R.Centre[i - 1].X, R.Centre[i].Y - R.Centre[i - 1].Y).Size();
 			auto ZAtS = [&](double At) { int32 i = 0; while (i + 1 < Nn && Ss[i + 1] < At) ++i; if (i + 1 >= Nn) return R.Centre[Nn - 1].Z; const double F = (Ss[i + 1] - Ss[i]) > 1e-9 ? FMath::Clamp((At - Ss[i]) / (Ss[i + 1] - Ss[i]), 0.0, 1.0) : 0.0; return FMath::Lerp(R.Centre[i].Z, R.Centre[i + 1].Z, F); };
@@ -1128,8 +1123,8 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 			FindHairpins(R.Centre, 120.0, 60.0, Hps);
 			for (int32 h = 0; h < Hps.Num(); ++h)
 			{
-				++Hp;
-				if (Hps[h].RadiusM - 0.5 * R.Width.FinalM < 14.0) ++Tight;                                              // cl. 6.10.1(c): the inner curve's radius at least 14 m
+				++Hp; if (IsMainClass(R.Highway)) ++HpMain; if (R.bOnRoute) ++HpRoute;
+				if (Hps[h].RadiusM - 0.5 * R.Width.FinalM < 14.0) { ++Tight; if (IsMainClass(R.Highway)) ++TightMain; }                                              // cl. 6.10.1(c): the inner curve's radius at least 14 m
 				const double Aa = FMath::Max(Hps[h].AtM - 30.0, 0.0), Bb = FMath::Min(Hps[h].AtM + 30.0, Ss.Last());
 				if (Bb - Aa > 1.0 && FMath::Abs(ZAtS(Bb) - ZAtS(Aa)) / (Bb - Aa) > 0.025) ++Steep;                        // cl. 6.10.1(e): at most 1 in 40 through the bend
 				if (h > 0 && Hps[h].AtM - Hps[h - 1].AtM < 120.0) ++Close;                                               // cl. 6.10.2: 60 m between successive bends (60 m apex to apex plus a bend's 60 m: design reading)
@@ -1143,16 +1138,16 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 				const double Gg = FMath::Abs(R.Centre[j].Z - R.Centre[i].Z) / (Ss[j] - Ss[i]), LenKm = (Ss[i + 1] - Ss[i]) / 1000.0;
 				if (Gg > 0.05) Km5 += LenKm;
 				if (Gg > 0.06) Km6 += LenKm;
-				if (Gg > 0.07) Km7 += LenKm;
+				if (Gg > 0.07) { Km7 += LenKm; if (IsMainClass(R.Highway)) Km7Main += LenKm; }
 				const double Gloc = FMath::Abs(R.Centre[i + 1].Z - R.Centre[i].Z) / FMath::Max(Ss[i + 1] - Ss[i], 1e-9);
 				Run6 = Gloc > 0.06 ? Run6 + (Ss[i + 1] - Ss[i]) : 0.0;
 				Longest6 = FMath::Max(Longest6, Run6);
 			}
 		}
 		Add(TEXT("C18"), TEXT("INFO hairpins against IRC:52-2019 cl. 6.10 (inner radius 14 m, 1 in 40 through the bend, 60 m between bends): counts only, the roads are not moved"), true, Hp, 0, TEXT("hairpins"),
-			FString::Printf(TEXT("%d with an inner radius under 14 m, %d steeper than 2.5 %% through the bend, %d closer than 120 m apex to apex"), Tight, Steep, Close));
+			FString::Printf(TEXT("%d with an inner radius under 14 m, %d steeper than 2.5 %% through the bend, %d closer than 120 m apex to apex; %d on the numbered classes (NH / SH / MDR; %d of them under 14 m), %d on the route"), Tight, Steep, Close, HpMain, TightMain, HpRoute));
 		Add(TEXT("C19"), TEXT("INFO gradients against IRC:52-2019 Table 6.12 (mountainous terrain: ruling 5 %, limiting 6 %, exceptional 7 % over at most 100 m): km of road over each by 100 m windows, counts only"), true, Km7, 0, TEXT("km over 7 %"),
-			FString::Printf(TEXT("over 5 %%: %.1f km, over 6 %%: %.1f km, over 7 %%: %.1f km; the longest stretch over 6 %%: %.0f m (the DEM's 30 m posts flatten real grades)"), Km5, Km6, Km7, Longest6));
+			FString::Printf(TEXT("over 5 %%: %.1f km, over 6 %%: %.1f km, over 7 %%: %.1f km; the longest stretch over 6 %%: %.0f m; on the numbered classes over 7 %%: %.1f km; %d roads kept their grade above the cap to stay inside the DEM's envelope (cap x up to %.2f)"), Km5, Km6, Km7, Longest6, Km7Main, Relaxed, RelaxMax));
 	}
 	// C14 route continuity
 	{
@@ -1407,4 +1402,108 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 double HtsCorridor::DemToleranceM(double Slope)
 {
 	return DemLe90M + DemHorizontalM * FMath::Max(Slope, 0.0);
+}
+
+double HtsCorridor::GradeMaxOf(const FString& Highway, const FSpec& Spec, double TerrainSlope, double AltitudeM)
+{
+	if (IsTrackClass(Highway)) return Spec.GradeMaxTrack;
+	if (IsMainClass(Highway)) return (TerrainSlope > Spec.SteepCrossSlope && AltitudeM <= 3000.0) ? Spec.GradeMaxSteep : Spec.GradeMaxMountain;
+	return Spec.GradeMaxMinor;
+}
+
+double HtsCorridor::VerticalCurveOf(const FString& Highway, const FSpec& Spec)
+{
+	if (IsTrackClass(Highway)) return 0.0;
+	if (Highway.StartsWith(TEXT("tertiary"))) return Spec.VerticalCurveMdrM;
+	if (IsMainClass(Highway)) return Spec.VerticalCurveMainM;
+	return Spec.VerticalCurveMinorM;
+}
+
+void HtsCorridor::GradeLimit(TArray<FVector3d>& Pts, double MaxGrade)
+{
+	TArray<double> Caps; Caps.Init(MaxGrade, Pts.Num());
+	GradeLimit(Pts, Caps);
+}
+
+void HtsCorridor::GradeLimit(TArray<FVector3d>& Pts, const TArray<double>& MaxGrade)
+{
+	const int32 Nn = Pts.Num();
+	if (Nn < 2 || MaxGrade.Num() != Nn) return;
+	for (double G : MaxGrade) if (!(G > 0.0)) return;
+	TArray<double> S; S.SetNum(Nn); S[0] = 0.0;
+	for (int32 i = 1; i < Nn; ++i) S[i] = S[i - 1] + CorLen2(Pts[i - 1], Pts[i]);
+	// the largest cap-limited profile under the heights (min over j of z_j + the cap's run from j) and the smallest over them (max of z_j - that run): one forward and one backward pass each
+	TArray<double> Lo, Hi; Lo.SetNum(Nn); Hi.SetNum(Nn);
+	for (int32 i = 0; i < Nn; ++i) { Lo[i] = Pts[i].Z; Hi[i] = Pts[i].Z; }
+	for (int32 i = 1; i < Nn; ++i) { const double D = FMath::Min(MaxGrade[i - 1], MaxGrade[i]) * (S[i] - S[i - 1]); Lo[i] = FMath::Min(Lo[i], Lo[i - 1] + D); Hi[i] = FMath::Max(Hi[i], Hi[i - 1] - D); }
+	for (int32 i = Nn - 2; i >= 0; --i) { const double D = FMath::Min(MaxGrade[i], MaxGrade[i + 1]) * (S[i + 1] - S[i]); Lo[i] = FMath::Min(Lo[i], Lo[i + 1] + D); Hi[i] = FMath::Max(Hi[i], Hi[i + 1] - D); }
+	for (int32 i = 0; i < Nn; ++i) Pts[i].Z = 0.5 * (Lo[i] + Hi[i]);
+}
+
+void HtsCorridor::GradeProfile(FRoad& R, const FSpec& Spec)
+{
+	const int32 Nn = R.Centre.Num();
+	if (Nn < 2) return;
+	// the terrain class from the DEM's slope at the road: along the road (DemSlope) and across the carriageway (the edges' DEM heights over the width), the median of the magnitude
+	TArray<double> Mag;
+	for (int32 i = 0; i < Nn; ++i)
+	{
+		const double Along = R.DemSlope.IsValidIndex(i) && FMath::IsFinite(R.DemSlope[i]) ? R.DemSlope[i] : 0.0;
+		const bool bEdges = R.DemEdgeL.IsValidIndex(i) && R.DemEdgeR.IsValidIndex(i) && R.Width.FinalM > 0.0 && FMath::IsFinite(R.DemEdgeL[i]) && FMath::IsFinite(R.DemEdgeR[i]);
+		const double Lat = bEdges ? (R.DemEdgeL[i] - R.DemEdgeR[i]) / R.Width.FinalM : 0.0;
+		Mag.Add(FMath::Sqrt(Along * Along + Lat * Lat));
+	}
+	Mag.Sort();
+	const double Terrain = Mag[Mag.Num() / 2];
+	double Alt = 0.0; for (const FVector3d& P : R.Centre) Alt += P.Z / Nn;
+	TArray<double> Caps; Caps.Init(GradeMaxOf(R.Highway, Spec, Terrain, Alt), Nn);
+	// hairpin bends on the numbered classes: the code's 1 in 40 over the bend and its transitions (tracks' zigzags are OSM's node noise as often as bends: left to their class cap)
+	if (IsMainClass(R.Highway) && Spec.HairpinMaxGrade > 0.0)
+	{
+		TArray<double> S; S.SetNum(Nn); S[0] = 0.0;
+		for (int32 i = 1; i < Nn; ++i) S[i] = S[i - 1] + CorLen2(R.Centre[i - 1], R.Centre[i]);
+		TArray<FHairpin> Hps;
+		FindHairpins(R.Centre, 120.0, 60.0, Hps);
+		for (const FHairpin& H : Hps)
+		{
+			const double Half = 0.5 * FMath::Max(H.RadiusM, 0.0) * FMath::DegreesToRadians(FMath::Abs(H.TurnDeg)) + Spec.HairpinTransitionM;
+			for (int32 i = 0; i < Nn; ++i) if (FMath::Abs(S[i] - H.AtM) <= Half) Caps[i] = FMath::Min(Caps[i], Spec.HairpinMaxGrade);
+		}
+	}
+	// the envelope's deviation from the DEM may use the DEM's own uncertainty (C06's 1 x envelope per point: LE90 + 9 m x the DEM slope) and no more: a road the cap would move
+	// beyond it really is that steep (or the DEM is wrong by more than it states, which the profile cannot know), so its cap is relaxed by a quarter at a time until it fits
+	const TArray<FVector3d> Base = R.Centre;
+	R.GradeRelax = 1.0;
+	for (int32 Pass = 0; Pass < 8; ++Pass)
+	{
+		TArray<FVector3d> Try = Base;
+		GradeLimit(Try, Caps);
+		double Beyond = 0.0;
+		for (int32 i = 0; i < Nn; ++i)
+		{
+			if (!R.DemZ.IsValidIndex(i) || !FMath::IsFinite(R.DemZ[i])) continue;
+			const double Slope = R.DemSlope.IsValidIndex(i) && FMath::IsFinite(R.DemSlope[i]) ? R.DemSlope[i] : 0.0;
+			Beyond = FMath::Max(Beyond, FMath::Abs(Try[i].Z - R.DemZ[i]) - DemToleranceM(Slope));
+		}
+		R.Centre = Try;
+		if (Beyond <= 0.0 || Pass == 7) break;
+		for (double& Cg : Caps) Cg *= 1.25;
+		R.GradeRelax *= 1.25;
+	}
+	// the vertical curves: the grade changes the cap left spread over the class's minimum curve (a Gaussian of a third of it keeps the cap: a positive kernel cannot steepen a profile)
+	const double Lv = VerticalCurveOf(R.Highway, Spec);
+	if (Lv > 0.0) SmoothHeights(R.Centre, Lv / 3.0);
+}
+
+bool HtsCorridor::DeckProfile(TArray<FVector3d>& Pts, double MaxGrade)
+{
+	if (Pts.Num() < 2) return false;
+	double Tot = 0.0; TArray<double> Acc; Acc.Add(0.0);
+	for (int32 i = 1; i < Pts.Num(); ++i) { Tot += CorLen2(Pts[i - 1], Pts[i]); Acc.Add(Tot); }
+	double Z0 = Pts[0].Z, Z1 = Pts.Last().Z;
+	bool bRaised = false;
+	// a deck steeper than MaxGrade: the DEM's 30 m posts average the gorge under the end that reads low (the Kosi deck read 18.8 %): the lower end is raised to the cap
+	if (MaxGrade > 0.0 && Tot > 0.0 && FMath::Abs(Z1 - Z0) > MaxGrade * Tot) { if (Z1 < Z0) Z1 = Z0 - MaxGrade * Tot; else Z0 = Z1 - MaxGrade * Tot; bRaised = true; }
+	for (int32 i = 0; i < Pts.Num(); ++i) Pts[i].Z = Tot > 0.0 ? Z0 + (Z1 - Z0) * Acc[i] / Tot : Z0;
+	return bRaised;
 }

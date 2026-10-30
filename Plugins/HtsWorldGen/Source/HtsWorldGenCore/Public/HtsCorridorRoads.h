@@ -95,6 +95,7 @@ namespace HtsCorridorRoads
 		TArray<FMouthSpot> MouthSpots;      // mouth vertices more than 0.3 m above their pad, worst first (game frame)
 		FHtsFurnitureStats FurnitureStats;   // the roadside furniture (HtsFurniture) built on the final strips: barriers on the valley side, breast walls on the hill side, merged into Cells under its own slots
 		int32 FurnitureOnRoad = 0;          // furniture triangles the audit still finds on a road surface after RemoveOnRoad (0 is the check)
+		int32 FurnitureInKeepOut = 0;      // furniture pieces inside a keep-out (the culvert headwalls) after the build (0 is the check)
 		int32 FurnitureTriangles = 0;
 		struct FSpot { int64 Way = 0; double S = 0.0; FVector3d Grid = FVector3d::ZeroVector; double Value = 0.0, Want = 0.0; };
 		TArray<FSpot> NarrowSpots, BuriedSpots;    // the worst station of each strip that is narrowed / has ground over an edge, worst first
@@ -102,7 +103,7 @@ namespace HtsCorridorRoads
 	};
 
 	/** Network, a first mesh for the junction ground plans, the carve (with the water of Water when given: river beds and lakes, ToCarveWater), the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
-	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water = nullptr);
+	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water = nullptr, const TArray<FHtsFurnitureKeepOut>* FurnitureKeepOut = nullptr);
 
 	/** The ground-use layer (FGroundUse) from the corridor's roads, the junction surfaces and the carve (BaseZ, CarvedZ: game metres per terrain vertex). Build calls it; public for the tests and tools. */
 	HTSWORLDGENCORE_API void BuildGroundUse(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, const TArray<float>& BaseZ, const TArray<float>& CarvedZ, const TArray<FHtsPadHull>& Pads, const FFrame& F, FGroundUse& Out);

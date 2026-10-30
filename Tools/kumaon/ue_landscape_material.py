@@ -287,3 +287,6 @@ for a in eas.get_all_level_actors():
         print('landscape material ->', a.get_actor_label(), mi.get_path_name())
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
 print('done')
+if '-unattended' in unreal.SystemLibrary.get_command_line():
+    # an unattended regenerate (claude_temp/r1to1/main_look12.sh): the editor closes itself; the console 'quit' of -ExecCmds does not take at start-up (the editor idled 25 min, 31 Oct)
+    unreal.SystemLibrary.quit_editor()

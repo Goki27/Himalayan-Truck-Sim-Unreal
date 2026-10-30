@@ -332,6 +332,84 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 		C.Check(C16 && C16->bPass && C16->Value > 0.05 && C16->Detail.Contains(TEXT("over 7 %")), FString::Printf(TEXT("K32 C19 reports the km over 5 / 6 / 7 %% (over 7 %%: %.2f km of the 8 %% stretch; %s)"), C16 ? C16->Value : -1.0, C16 ? *C16->Detail : TEXT("missing")));
 		C.Check(C15 && C15->What.StartsWith(TEXT("INFO")) && C16 && C16->What.StartsWith(TEXT("INFO")), TEXT("K32 C18 / C19 are information lines: they never fail the build (the roads are not moved)"));
 	}
+	// K33 the grade-limited profile (GL1, 31 Oct 2026): the cap by terrain class and road class, a Lipschitz envelope after the Gaussian (GradeLimit), 1 in 40 inside hairpin bends, the vertical curves,
+	// decks capped by raising their low end (DeckProfile)
+	{
+		FSpec Gs;
+		C.Check(FMath::IsNearlyEqual(GradeMaxOf(TEXT("trunk"), Gs, 0.40, 1500.0), 0.07) && FMath::IsNearlyEqual(GradeMaxOf(TEXT("tertiary"), Gs, 0.70, 1500.0), 0.08) && FMath::IsNearlyEqual(GradeMaxOf(TEXT("trunk"), Gs, 0.70, 3200.0), 0.07)
+			&& FMath::IsNearlyEqual(GradeMaxOf(TEXT("unclassified"), Gs, 0.70, 1500.0), 0.10) && FMath::IsNearlyEqual(GradeMaxOf(TEXT("residential"), Gs, 0.40, 1500.0), 0.10) && FMath::IsNearlyEqual(GradeMaxOf(TEXT("track"), Gs, 0.70, 1500.0), 0.15) && FMath::IsNearlyEqual(GradeMaxOf(TEXT("service"), Gs, 0.1, 1500.0), 0.15),
+			TEXT("K33 the caps: NH / SH / MDR 7 % in mountainous terrain, 8 % in steep terrain (cross slope over 60 %), 7 % above 3,000 m (IRC:52-2019 Table 6.12, cl. 2.1-2.2); village roads 10 %, tracks and service ways 15 % (design values)"));
+		C.Check(FMath::IsNearlyEqual(VerticalCurveOf(TEXT("primary"), Gs), 30.0) && FMath::IsNearlyEqual(VerticalCurveOf(TEXT("tertiary"), Gs), 20.0) && FMath::IsNearlyEqual(VerticalCurveOf(TEXT("unclassified"), Gs), 15.0) && VerticalCurveOf(TEXT("track"), Gs) == 0.0,
+			TEXT("K33 the minimum vertical curves: 30 m at 50 km/h (NH / SH), 20 m at 40 (MDR), 15 m up to 35 (ODR / VR), none on tracks (Table 6.13 by Table 6.4's ruling design speeds)"));
+		// a +-3 m sawtooth every 20 m on a level line: the limited profile keeps within 1 m of level and is never steeper than the cap (the envelopes' middle still carries the cap's slope: the Gaussian before it does the smoothing)
+		TArray<FVector3d> Saw; for (int32 i = 0; i <= 100; ++i) Saw.Add(FVector3d(i * 5.0, 0.0, 1000.0 + (((i / 4) % 2) ? 3.0 : -3.0)));
+		TArray<FVector3d> Lim = Saw; GradeLimit(Lim, 0.08);
+		double MaxDev = 0.0, MaxGrade = 0.0;
+		for (int32 i = 0; i < Lim.Num(); ++i) { MaxDev = FMath::Max(MaxDev, FMath::Abs(Lim[i].Z - 1000.0)); if (i > 0) MaxGrade = FMath::Max(MaxGrade, FMath::Abs(Lim[i].Z - Lim[i - 1].Z) / 5.0); }
+		C.Check(MaxDev <= 1.0 && MaxGrade <= 0.08 + 1e-9 && Lim.Num() == Saw.Num() && Lim[0].X == Saw[0].X, FString::Printf(TEXT("K33 a +-3 m sawtooth every 20 m (30 %% pitches) keeps within %.2f m of level, steepest %.1f %% (cap 8 %%), the plan untouched"), MaxDev, 100.0 * MaxGrade));
+		// a 300 m stretch at 12 % between two level plateaus (300 m before, 500 m after) at the mountainous cap (7 %): 7 %, +7.5 m at its foot and -7.5 m at its top; the transitions run 214 m at the cap beyond the stretch, the line's ends do not move; at the track cap (15 %) nothing moves
+		auto Stretch = [](TArray<FVector3d>& Out) { Out.Reset(); for (double s = -300.0; s <= 800.0 + 1e-9; s += 5.0) Out.Add(FVector3d(s, 0.0, s < 0.0 ? 1000.0 : (s < 300.0 ? 1000.0 + 0.12 * s : 1036.0))); };
+		TArray<FVector3d> St, StT; Stretch(St); Stretch(StT);
+		GradeLimit(St, GradeMaxOf(TEXT("trunk"), Gs, 0.4, 1500.0)); GradeLimit(StT, GradeMaxOf(TEXT("track"), Gs, 0.4, 1500.0));
+		double MaxG = 0.0, DevLow = 0.0, DevHigh = 0.0, DevTrack = 0.0;
+		for (int32 i = 1; i < St.Num(); ++i) MaxG = FMath::Max(MaxG, FMath::Abs(St[i].Z - St[i - 1].Z) / 5.0);
+		for (int32 i = 0; i < St.Num(); ++i) { if (FMath::IsNearlyEqual(St[i].X, 0.0)) DevLow = St[i].Z - 1000.0; if (FMath::IsNearlyEqual(St[i].X, 300.0)) DevHigh = St[i].Z - 1036.0; DevTrack = FMath::Max(DevTrack, FMath::Abs(StT[i].Z - (StT[i].X < 0.0 ? 1000.0 : (StT[i].X < 300.0 ? 1000.0 + 0.12 * StT[i].X : 1036.0)))); }
+		C.Check(MaxG <= 0.07 + 1e-9 && FMath::IsNearlyEqual(DevLow, 7.5, 0.05) && FMath::IsNearlyEqual(DevHigh, -7.5, 0.05) && FMath::IsNearlyEqual(St[0].Z, 1000.0) && FMath::IsNearlyEqual(St.Last().Z, 1036.0),
+			FString::Printf(TEXT("K33 a 300 m 12 %% stretch at the mountainous cap: steepest %.1f %%, +%.2f m at its foot, %.2f m at its top, the line's ends unmoved"), 100.0 * MaxG, DevLow, DevHigh));
+		C.Check(DevTrack < 1e-9, FString::Printf(TEXT("K33 the same stretch at the track cap (15 %%) is untouched (largest move %.3f m)"), DevTrack));
+		// a per-point cap: the same stretch with 2.5 % over s in [100, 200]: that part is 2.5 %, the rest at most 7 %
+		TArray<FVector3d> Sp; Stretch(Sp); TArray<double> Cp; for (const FVector3d& P : Sp) Cp.Add(P.X >= 100.0 && P.X <= 200.0 ? 0.025 : 0.07);
+		GradeLimit(Sp, Cp);
+		double MaxIn = 0.0, MaxOut = 0.0;
+		for (int32 i = 1; i < Sp.Num(); ++i) { const double G = FMath::Abs(Sp[i].Z - Sp[i - 1].Z) / 5.0; if (Sp[i - 1].X >= 100.0 && Sp[i].X <= 200.0) MaxIn = FMath::Max(MaxIn, G); else MaxOut = FMath::Max(MaxOut, G); }
+		C.Check(MaxIn <= 0.025 + 1e-9 && MaxOut <= 0.07 + 1e-9, FString::Printf(TEXT("K33 a per-point cap: 2.5 %% inside the capped part (steepest %.2f %%), 7 %% outside (%.2f %%)"), 100.0 * MaxIn, 100.0 * MaxOut));
+		// a trunk with a hairpin (a half circle of 15 m between two 80 m legs) climbing 7 % along it: GradeProfile keeps the bend at 1 in 40 and rounds the grade changes
+		{
+			HtsCorridor::FRoad Hr; Hr.Highway = TEXT("trunk"); Hr.Width.FinalM = 7.0;
+			TArray<FVector2d> Plan;
+			for (double x = -80.0; x <= 0.0; x += 5.0) Plan.Add(FVector2d(x, 0.0));
+			for (double a = -75.0; a <= 90.0; a += 15.0) Plan.Add(FVector2d(15.0 * FMath::Cos(FMath::DegreesToRadians(a)), 15.0 + 15.0 * FMath::Sin(FMath::DegreesToRadians(a))));
+			for (double x = -5.0; x >= -80.0; x -= 5.0) Plan.Add(FVector2d(x, 30.0));
+			TArray<FVector2d> Dense; HtsCorridor::Densify(Plan, 5.0, Dense);
+			double Sacc = 0.0;
+			for (int32 i = 0; i < Dense.Num(); ++i) { if (i > 0) Sacc += (Dense[i] - Dense[i - 1]).Size(); Hr.Centre.Add(FVector3d(Dense[i].X, Dense[i].Y, 1000.0 + 0.07 * Sacc)); Hr.DemZ.Add(1000.0 + 0.07 * Sacc); Hr.DemSlope.Add(0.07); }
+			TArray<FHairpin> Found; FindHairpins(Hr.Centre, 120.0, 60.0, Found);
+			GradeProfile(Hr, Gs);
+			double InBend = 0.0, Steepest = 0.0, Acc = 0.0, MaxStep = 0.0, LastG = 0.0;
+			for (int32 i = 1; i < Hr.Centre.Num(); ++i)
+			{
+				const double Ds = (FVector2d(Hr.Centre[i].X, Hr.Centre[i].Y) - FVector2d(Hr.Centre[i - 1].X, Hr.Centre[i - 1].Y)).Size(); Acc += Ds;
+				const double G = FMath::Abs(Hr.Centre[i].Z - Hr.Centre[i - 1].Z) / FMath::Max(Ds, 1e-9);
+				Steepest = FMath::Max(Steepest, G);
+				if (Found.Num() && FMath::Abs(Acc - Found[0].AtM) <= 10.0) InBend = FMath::Max(InBend, G);
+				if (i > 1) MaxStep = FMath::Max(MaxStep, FMath::Abs(G - LastG)); LastG = G;
+			}
+			C.Check(Found.Num() == 1 && InBend <= 0.03 && Steepest <= 0.07 + 1e-6, FString::Printf(TEXT("K33 the hairpin: %d found, the grade through its middle 20 m %.2f %% (1 in 40 = 2.5 %%, the vertical curves blend a little), steepest on the road %.2f %%"), Found.Num(), 100.0 * InBend, 100.0 * Steepest));
+			C.Check(MaxStep <= 0.02, FString::Printf(TEXT("K33 the vertical curves: no grade change over 2 %% between consecutive 5 m segments on a 50 km/h road (largest %.2f %%; Table 6.13: 30 m curves)"), 100.0 * MaxStep));
+		}
+		// a 40 m deck whose DEM ends differ by 7.52 m (the Kosi deck, 18.8 %): the low end rises to the 5 % cap, the deck stays straight; a bore (no cap) keeps its ends
+		TArray<FVector3d> Deck; for (int32 i = 0; i <= 8; ++i) Deck.Add(FVector3d(i * 5.0, 0.0, 1146.89 - 7.52 * i / 8.0));
+		TArray<FVector3d> Bore = Deck;
+		const bool bRaised = DeckProfile(Deck, Gs.DeckMaxGrade), bBore = DeckProfile(Bore, 0.0);
+		const double Mid = Deck[4].Z, Want = 0.5 * (Deck[0].Z + Deck.Last().Z);
+		C.Check(bRaised && FMath::IsNearlyEqual(Deck[0].Z, 1146.89) && FMath::IsNearlyEqual(Deck.Last().Z, 1146.89 - 2.0, 1e-6) && FMath::IsNearlyEqual(Mid, Want, 1e-6), FString::Printf(TEXT("K33 the Kosi deck's low end rises to 5 %% (ends %.2f / %.2f, middle %.2f), straight between them, reported"), Deck[0].Z, Deck.Last().Z, Mid));
+		C.Check(!bBore && FMath::IsNearlyEqual(Bore[0].Z, 1146.89) && FMath::IsNearlyEqual(Bore.Last().Z, 1146.89 - 7.52), TEXT("K33 a bore keeps its DEM ends (no cap)"));
+		TArray<FVector3d> One = { FVector3d(0, 0, 5) }, Two = { FVector3d(0, 0, 0), FVector3d(10, 0, 5) };
+		GradeLimit(One, 0.08); GradeLimit(Two, 0.08); DeckProfile(One, 0.05); GradeLimit(Two, 0.0); TArray<double> Short = { 0.05 }; GradeLimit(Two, Short);
+		C.Check(One.Num() == 1 && Two.Num() == 2 && FMath::IsNearlyEqual(Two[1].Z - Two[0].Z, 0.8), TEXT("K33 break: one point, two points (a 50 % step becomes 8 %), a zero cap and a cap array of the wrong length are handled"));
+	}
+	// K33b the cap relaxed inside the DEM's own envelope: a road that climbs 30 % for 600 m (a DEM slope of 0.30: envelope 16 + 2.7 m) cannot be flattened to 7 % without leaving the DEM by 69 m,
+	// so its cap grows by a quarter at a time (1.25^6 = 3.81: 26.7 %) until the profile stays inside the envelope; a road within its cap keeps the factor 1
+	{
+		FSpec Gs;
+		auto Climb = [](double Grade, double LenM, const TCHAR* Highway) { HtsCorridor::FRoad Rr; Rr.Highway = Highway; Rr.Width.FinalM = 5.5; for (double s = -200.0; s <= LenM + 200.0 + 1e-9; s += 5.0) { const double Z = 1000.0 + Grade * FMath::Clamp(s, 0.0, LenM); Rr.Centre.Add(FVector3d(s, 0.0, Z)); Rr.DemZ.Add(Z); Rr.DemSlope.Add(s >= 0.0 && s <= LenM ? Grade : 0.0); } return Rr; };
+		HtsCorridor::FRoad Steep = Climb(0.30, 600.0, TEXT("tertiary")), Gentle = Climb(0.05, 600.0, TEXT("tertiary"));
+		GradeProfile(Steep, Gs); GradeProfile(Gentle, Gs);
+		double Worst = 0.0, Steepest = 0.0;
+		for (int32 i = 0; i < Steep.Centre.Num(); ++i) { Worst = FMath::Max(Worst, FMath::Abs(Steep.Centre[i].Z - Steep.DemZ[i]) - DemToleranceM(Steep.DemSlope[i])); if (i > 0) Steepest = FMath::Max(Steepest, FMath::Abs(Steep.Centre[i].Z - Steep.Centre[i - 1].Z) / 5.0); }
+		C.Check(Steep.GradeRelax > 3.0 && Steep.GradeRelax < 4.0 && Worst <= 0.5 && Steepest > 0.20 && Steepest <= 0.27 + 1e-6, FString::Printf(TEXT("K33b a 600 m 30 %% climb keeps its grade (cap x %.2f, steepest %.1f %%) so the profile stays inside the DEM's envelope (worst %.2f m beyond it; the vertical curves' Gaussian adds a little)"), Steep.GradeRelax, 100.0 * Steepest, Worst));
+		C.Check(FMath::IsNearlyEqual(Gentle.GradeRelax, 1.0), FString::Printf(TEXT("K33b a 5 %% climb keeps the class cap (factor %.2f)"), Gentle.GradeRelax));
+	}
 	// graph v2 (agreed with traffic 30 Oct): read back with the engine's JSON parser
 	{
 		const FString GFile = Work / TEXT("graph_v2.json");

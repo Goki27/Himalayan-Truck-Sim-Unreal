@@ -260,7 +260,10 @@ bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI,
 	const double Kg = GrassY > 1e-6 ? MatGrassTargetY / GrassY : 1.0;
 	const double Kd = Y[2] > 1e-6 ? MatSoilTargetY / Y[2] : 1.0;
 	const double Kr = (Y[3] >= MatRockMinY && Y[3] <= MatRockMaxY) || Y[3] <= 1e-6 ? 1.0 : 0.5 * (MatRockMinY + MatRockMaxY) / Y[3];
-	const double K[4] = { Kg, Kg, Kd, Kr };
+	// a factor beyond 1.5 (either way) means the source read and the eye disagree (the first run wanted dirt x 5.8 while the ground read near white, 31 Oct): clamped, flagged, to be settled on a frame
+	const double KRaw[4] = { Kg, Kg, Kd, Kr };
+	double K[4];
+	for (int32 i = 0; i < 4; ++i) { K[i] = FMath::Clamp(KRaw[i], 1.0 / 1.5, 1.5); if (!FMath::IsNearlyEqual(K[i], KRaw[i], 1e-6)) OutReport += FString::Printf(TEXT("  albedo WARNING: %s wanted x %.2f from the source read, clamped to x %.2f: measure the surface in a frame (sky's method on the sheet) before trusting the sources\n"), MatSurfaces[i].Name, KRaw[i], K[i]); }
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const FLinearColor New(float(Tint[i].R * K[i]), float(Tint[i].G * K[i]), float(Tint[i].B * K[i]), 1.f);

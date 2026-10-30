@@ -1,6 +1,7 @@
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
 #include "HtsCorridorMaterial.h"
+#include "HtsFurniture.h"
 #include "HtsCorridorOsm.h"
 #include "HtsCorridorRoads.h"
 #include "HtsCorridorWater.h"
@@ -148,14 +149,35 @@ namespace
 				HtsCorridorWater::MarkCovered(Water, C, Ter.QuadM); HtsCorridorWater::AnchorBridges(Water, C, WSpec);
 				HtsCorridorRoads::FResult Rd;
 				const double RoadT0 = FPlatformTime::Seconds();
-				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, bWater ? &Water : nullptr)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				// the culvert headwalls (env-gap's kit at the crossings' culvert sites): the barriers, parapets and walls leave a gap there (head 31 Oct). The gap: the course's width + 3 m, at least
+				// 5 m, centred on the crossing (a 1,200 mm pipe's headwall with its wings is about 3 m wide: a design value until the kit's measure is in; the audit counts the pieces inside, 0 is the check)
+				TArray<FHtsFurnitureKeepOut> KeepOut;
+				{
+					TArray<HtsCorridorWater::FCrossing> KCul, KBrg; TArray<int32> KNone;
+					HtsCorridorWater::Crossings(Water, C, KCul, KBrg, KNone);
+					for (const HtsCorridorWater::FCrossing& X : KCul)
+					{
+						double WidthM = 0.0;
+						if (Water.Rivers.IsValidIndex(X.Course))
+						{
+							const HtsCorridorWater::FRiver& Rv = Water.Rivers[X.Course];
+							int32 Near = 0; double Best = 1e300;
+							for (int32 i = 0; i < Rv.Pts.Num(); ++i) { const double D = FVector2d(Rv.Pts[i] - X.At).SizeSquared(); if (D < Best) { Best = D; Near = i; } }
+							if (Rv.Width.IsValidIndex(Near)) WidthM = Rv.Width[Near];
+						}
+						FHtsFurnitureKeepOut Ko; Ko.Way = C.Roads.IsValidIndex(X.Road) && C.Roads[X.Road].Source ? C.Roads[X.Road].Source->Id : 0; Ko.S = X.S; Ko.HalfM = 0.5 * FMath::Max(5.0, WidthM + 3.0);
+						KeepOut.Add(Ko);
+					}
+					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture keep-outs: %d culvert sites, gaps of 5 m and up (the course width + 3 m)"), *Name, KeepOut.Num());
+				}
+				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, bWater ? &Water : nullptr, &KeepOut)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
 				// the water settles on the carved ground (a road cut or a neighbour's bed may lower a lip), then the carve runs again on the settled water: at most 3 passes
 				for (int32 Pass = 1; bWater && Pass <= 3; ++Pass)
 				{
 					const int32 Low = HtsCorridorWater::Settle(Water, Rd.Carved);
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s water: settle pass %d lowered %d points"), *Name, Pass, Low);
 					if (Low == 0) break;
-					if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, &Water)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+					if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, &Water, &KeepOut)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
 				}
 				if (bWater)
 				{
@@ -208,7 +230,7 @@ namespace
 				FFileHelper::SaveStringToFile(Rep + TEXT("\n"), *(RoadDir / TEXT("report.json")));
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads (%.1f s): %s"), *Name, FPlatformTime::Seconds() - RoadT0, *Rep);
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads: mesher %s"), *Name, *Rd.Mesh.ToString());
-				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture: %s; %d triangles into the road cells; on a road after the removal: %d"), *Name, *Rd.FurnitureStats.ToString(), Rd.FurnitureTriangles, Rd.FurnitureOnRoad);
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture: %s; %d triangles into the road cells; on a road after the removal: %d; inside a culvert keep-out: %d"), *Name, *Rd.FurnitureStats.ToString(), Rd.FurnitureTriangles, Rd.FurnitureOnRoad, Rd.FurnitureInKeepOut);
 				if (Rd.WidthWorstM > 1e-3 || Rd.NarrowedStations > 0) UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor roads: the mesh is not the record's width at %d stations (worst %.3f m)"), Rd.NarrowedStations, Rd.WidthWorstM);
 				for (int32 k = 0; k < FMath::Min(12, Rd.NarrowSpots.Num()); ++k) { const auto& Sp = Rd.NarrowSpots[k]; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: narrowed: way %lld at %.0f m, (%.0f, %.0f): %.2f m of %.2f m"), Sp.Way, Sp.S, Sp.Grid.X, Sp.Grid.Y, Sp.Value, Sp.Want); }
 				for (int32 k = 0; k < FMath::Min(12, Rd.BuriedSpots.Num()); ++k) { const auto& Sp = Rd.BuriedSpots[k]; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: ground over an edge: way %lld at %.0f m, (%.0f, %.0f, %.1f): %.2f m"), Sp.Way, Sp.S, Sp.Grid.X, Sp.Grid.Y, Sp.Grid.Z, Sp.Value); }

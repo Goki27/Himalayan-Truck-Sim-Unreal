@@ -654,6 +654,38 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		C.Check(Pk.bOk && Pk.Km >= 0.048 && Pk.X1 - Pk.X0 >= 48.0 && Pk.X1 - Pk.X0 <= 64.0, FString::Printf(TEXT("K31 a 20 m pocket of 3.2 m fill grows to a run of at least 50 m (%.0f m, %.3f km): IRC:119 cl. 4.9 (%s)"), Pk.X1 - Pk.X0, Pk.Km, *Pk.Stats));
 		C.Check(F32.bOk && F32.Stats.Contains(TEXT("nothing 0.0 km")), FString::Printf(TEXT("K31 on a trunk no warranted stretch is left without a barrier (%s)"), *F32.Stats));
 	}
+	// K34 the culvert headwalls (env-gap's kit at the crossings' culvert sites, head 31 Oct): the barriers, parapets and walls leave a gap over a stretch of the road's way, and the audit counts the pieces found there (0)
+	{
+		auto Terrain34 = [](HtsCorridor::FTerrain& T) { T.Verts = 129; T.QuadM = 4.0; T.X0 = -256.0; T.Y0 = 256.0; T.ActorZM = 1000.0; T.ZScale = 100.0; T.R16.SetNumUninitialized(129 * 129);
+			for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) { const double Yy = T.Y0 - r * 4.0; T.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - (Yy >= 7.0 ? 3.2 : 0.0) * 12800.0 / T.ZScale), 0, 65535)); } };
+		// the test road has no OSM source: its way id is 0; it runs from x = -200 (s = 0) to x = 200, so s = 200 + x
+		auto Gap = [&](int64 Way, double S, double HalfM, double& OutNearest, int32& OutInside, bool& OutBothSides, FString& OutErr)
+		{
+			FCorridor Fc; Fc.Spec.StepM = 5.0;
+			Fc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, 0), FVector2d(200, 0) }, 1000.05)); Fc.Roads.Last().Width.FinalM = 7.0;
+			FTerrain Ft; Terrain34(Ft);
+			HtsCorridorRoads::FResult Fr;
+			FHtsFurnitureKeepOut K; K.Way = Way; K.S = S; K.HalfM = HalfM;
+			TArray<FHtsFurnitureKeepOut> Ko = { K };
+			if (!HtsCorridorRoads::Build(Fc, Ft, Fr, OutErr, nullptr, &Ko)) return false;
+			const double Xc = S - 200.0;
+			OutNearest = 1e9; bool bLeft = false, bRight = false;
+			for (const auto& Cell : Fr.Cells->All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				if (Sl.Key != HtsSlots::Parapet && Sl.Key != HtsSlots::Steel && Sl.Key != HtsSlots::Concrete) continue;
+				for (int32 Idx : Sl.Value) { const double X = Cell.Value.P[Idx].X; OutNearest = FMath::Min(OutNearest, FMath::Abs(X - Xc)); bLeft |= X < Xc - 4.0; bRight |= X > Xc + 4.0; }
+			}
+			OutInside = Fr.FurnitureInKeepOut; OutBothSides = bLeft && bRight; OutErr = Fr.FurnitureStats.ToString();
+			return true;
+		};
+		double Near = 0.0; int32 Inside = 0; bool bBoth = false; FString Ke;
+		const bool bK = Gap(0, 200.0, 2.5, Near, Inside, bBoth, Ke);
+		C.Check(bK && Near >= 2.5 && Inside == 0 && bBoth, FString::Printf(TEXT("K34 a 5 m gap at s = 200 of the way: no piece nearer than %.2f m to its middle, %d inside the audit discs, the run goes on both sides (%s)"), Near, Inside, *Ke));
+		const bool bK2 = Gap(0, 143.7, 3.5, Near, Inside, bBoth, Ke);
+		C.Check(bK2 && Near >= 3.5 && Inside == 0 && bBoth, FString::Printf(TEXT("K34 a 7 m gap at s = 143.7 (between the samples): nearest piece %.2f m, %d inside, both sides"), Near, Inside));
+		const bool bF = Gap(999, 200.0, 2.5, Near, Inside, bBoth, Ke);
+		C.Check(bF && Near < 1.0 && Inside == 0, FString::Printf(TEXT("K34 break: a keep-out of another way leaves the run whole (nearest piece %.2f m from s = 200)"), Near));
+	}
 }
 
 /** K22 the whole square (producer, 30 Oct: every road in the box, tracks included): with SquareM set, every drivable way with nodes in the square (less MarginM) is a road, cut at

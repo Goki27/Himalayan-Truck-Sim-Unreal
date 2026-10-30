@@ -477,8 +477,8 @@ namespace
 
 FString FHtsFurnitureStats::ToString() const
 {
-	return FString::Printf(TEXT("furniture: W-beam %.1f km, concrete %.1f km, parapet %.1f km, guard stones %.1f km, nothing %.1f km, breast walls %.1f km; %d road-closed barriers; %d roads, %d triangles, %.1f s"),
-		KmWBeam, KmConcrete, KmParapet, KmGuard, KmNone, KmBreast, EndBarriers, Roads, Triangles, Seconds);
+	return FString::Printf(TEXT("furniture: W-beam %.1f km, concrete %.1f km, parapet %.1f km, guard stones %.1f km, nothing %.1f km, breast walls %.1f km; %d road-closed barriers; %d roads, %d triangles, %.1f s; %d pieces inside a keep-out"),
+		KmWBeam, KmConcrete, KmParapet, KmGuard, KmNone, KmBreast, EndBarriers, Roads, Triangles, Seconds, InKeepOut);
 }
 
 void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const FHtsHeightField& Ground, const FHtsFurnitureOptions& Opt, FHtsMeshCells& Out, FHtsFurnitureStats& Stats)
@@ -606,11 +606,12 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 			MovingAverage(Drops[sd], 4);
 			MovingAverage(Rises[sd], 4);
 		}
+		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) if (K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= K.HalfM) return true; return false; };     // inside a keep-out stretch of this way (a culvert headwall)
 		TArray<uint8> Clear;
 		Clear.Init(1, N);
 		for (int32 i = 0; i < N; ++i)
 		{
-			if (Sm.S[i] < 5.0 || Sm.S[i] > Sm.S.Last() - 5.0 || Sm.S[i] < CutS + Opt.PadClearM || Sm.S[i] > Sm.S.Last() - CutE - Opt.PadClearM || NearPad(Sm.P[i].X, Sm.P[i].Y)) Clear[i] = 0;
+			if (Sm.S[i] < 5.0 || Sm.S[i] > Sm.S.Last() - 5.0 || Sm.S[i] < CutS + Opt.PadClearM || Sm.S[i] > Sm.S.Last() - CutE - Opt.PadClearM || NearPad(Sm.P[i].X, Sm.P[i].Y) || InKeep(i)) Clear[i] = 0;
 		}
 		for (int32 End = 0; End < 2; ++End)
 		{
@@ -720,6 +721,41 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 				if (Rng.FRand() < (R.Cls <= 1 ? 0.35 : R.Cls <= 3 ? 0.7 : 0.9)) continue;         // breast walls only on some of the high cuts
 				Stats.KmBreast += (Sm.S[Run.Value] - Sm.S[Run.Key]) / 1000.0;
 				BuildFree(Run.Key, Run.Value, [&](int32 A, int32 B) { BuildBreast(X, Sm, A, B, Side, Hill, Rng); });
+			}
+		}
+	}
+	// the keep-outs' audit: at each keep-out, the strip's nearest station gives a road frame; a valley or hill piece whose centroid lies within the half gap along the road and beside the
+	// carriageway (from half a metre inside the edge out to the shoulder + the furniture line + 1.5 m) stands in the headwall: counted, 0 is the check (a piece of another road crossing there too)
+	for (const FHtsFurnitureKeepOut& K : Opt.KeepOut)
+	{
+		for (int32 r = 0; r < Net.Roads.Num() && r < Strips.Strips.Num(); ++r)
+		{
+			const FHtsRoad& R = Net.Roads[r];
+			const FHtsStrip& St = Strips.Strips[r];
+			if (R.WayId != K.Way || St.Stations() < 2 || St.Columns() < 2 || K.S < R.WayOff - 1.0 || K.S > R.WayOff + St.S.Last() + 1.0) continue;
+			int32 k = 0;
+			for (int32 s = 1; s < St.Stations(); ++s) if (FMath::Abs(R.WayOff + St.S[s] - K.S) < FMath::Abs(R.WayOff + St.S[k] - K.S)) k = s;
+			// the stations within reach of the gap: a piece's offsets are measured from its NEAREST station (the chainage plus the residual along that station's tangent), not by a chord from
+			// the middle station (which under-measures the arc in a hairpin and counted pieces that lie beyond the gap)
+			int32 J0 = k, J1 = k;
+			while (J0 > 0 && R.WayOff + St.S[J0] > K.S - K.HalfM - 15.0) --J0;
+			while (J1 + 1 < St.Stations() && R.WayOff + St.S[J1] < K.S + K.HalfM + 15.0) ++J1;
+			const double Hw = 0.5 * R.Width, LatMax = Hw + FMath::Max(R.ShoulderM, 0.0) + Opt.OutsideM + 1.5;
+			for (const auto& Cell : Out.All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				if (Sl.Key != HtsSlots::Parapet && Sl.Key != HtsSlots::Steel && Sl.Key != HtsSlots::Concrete && Sl.Key != HtsSlots::Rock) continue;
+				for (int32 t = 0; t + 2 < Sl.Value.Num(); t += 3)
+				{
+					const FVector3d Cg = (Cell.Value.P[Sl.Value[t]] + Cell.Value.P[Sl.Value[t + 1]] + Cell.Value.P[Sl.Value[t + 2]]) / 3.0;
+					int32 Jn = k; double Dn = 1e300;
+					for (int32 j = J0; j <= J1; ++j) { const double Dd = FVector2d(Cg.X - St.P[j].X, Cg.Y - St.P[j].Y).SquaredLength(); if (Dd < Dn) { Dn = Dd; Jn = j; } }
+					if (Dn > FMath::Square(LatMax + 1.0)) continue;
+					const FVector3d& Pa = St.P[FMath::Max(Jn - 1, 0)]; const FVector3d& Pb = St.P[FMath::Min(Jn + 1, St.Stations() - 1)];
+					FVector2d Tn(Pb.X - Pa.X, Pb.Y - Pa.Y); if (Tn.Size() < 1e-9) continue; Tn /= Tn.Size();
+					const FVector2d D(Cg.X - St.P[Jn].X, Cg.Y - St.P[Jn].Y);
+					const double Along = R.WayOff + St.S[Jn] + FVector2d::DotProduct(D, Tn) - K.S, Lat = FMath::Abs(FVector2d::DotProduct(D, FVector2d(-Tn.Y, Tn.X)));
+					if (FMath::Abs(Along) <= K.HalfM - 0.25 && Lat >= Hw - 0.5 && Lat <= LatMax && ++Stats.InKeepOut <= 6)     /* a quarter metre inside the gap: a piece touching its edge is outside the headwall (the gap carries a 1.5 m margin), and the arc projection in a hairpin is that uncertain */ UE_LOG(LogHtsWorldGen, Log, TEXT("keep-out audit: way %lld s %.1f (half gap %.1f): a piece of slot %d at along %+.2f m, lateral %.2f m (road piece uid %d, station %d of %d at s %.1f, width %.1f, shoulder %.2f)"), K.Way, K.S, K.HalfM, Sl.Key, Along, Lat, R.Uid, Jn, St.Stations(), R.WayOff + St.S[Jn], R.Width, R.ShoulderM);
+				}
 			}
 		}
 	}
