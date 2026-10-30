@@ -20,7 +20,8 @@ SHEETS = [
     ('truss_khairna', os.path.join(EX, 'test_truss_45p7.json'), 'wm_almora_nainital_midway.jpg', (-40, -70, 25), (23, 0, 0), 35),
     ('bailey_darcha', os.path.join(EX, 'test_bailey_ds_30m.json'), 'wm_darcha_bailey_bridge_bro.jpg', (-11, -1.0, 2.6), (15, 0, 0), 24),
     ('jhula_deck', os.path.join(EX, 'test_jhula_80m.json'), 'wm_new_basti_bridge_kosi_hawalbagh.jpg', (30, 0, 1.7), (-2, 0, 2.2), 22),
-    ('jhula_side', os.path.join(EX, 'test_jhula_80m.json'), 'wm_khumbu_trail_suspension_nepal.jpg', (-15, -45, -2), (40, 0, 3), 26),
+    ('jhula_side', os.path.join(EX, 'test_jhula_80m.json'), 'wm_lakshman_jhula_rishikesh.jpg', (92, -16, -7.3), (20, 2, 1.5), 22),
+    ('jhula_walkway_nepal', os.path.join(EX, 'test_jhula_80m.json'), 'wm_shikha_kindu_trail_bridge_nepal.jpg', (1.2, 0, 2.6), (60, 0, -0.5), 28),
     ('causeway', os.path.join(EX, 'test_causeway_vented_12m.json'), 'wm_jeep_ford_goa.jpg', (-6, -9, 1.0), (6, 0, -0.3), 26),
     ('box_culvert', os.path.join(EX, 'test_box_culvert_2x2.json'), 'wm_box_culvert_rajasthan.jpg', (1, -12, -1.0), (1.4, 0, -1.4), 30),
 ]
@@ -57,5 +58,5 @@ if __name__ == '__main__':
             if o.name.startswith('BR_'): o.hide_render = o is not ob
         loc, tgt = Vector(loc), Vector(tgt)
         frame = os.path.join(OUT, 'frame_%s.png' % name)
-        K.render([ob], frame, view=tuple((loc - tgt).normalized()), target=tgt, dist=(loc - tgt).length, lens=lens, res=(1280, 853))
+        K.render([ob], frame, view=tuple((loc - tgt).normalized()), target=tgt, dist=(loc - tgt).length, lens=lens, res=(1280, 853), bed_z=-p['deck_top_above_bed_m'])
         compose(frame, ph, os.path.join(OUT, 'sheet_%s.png' % name)); print('SHEET', name)

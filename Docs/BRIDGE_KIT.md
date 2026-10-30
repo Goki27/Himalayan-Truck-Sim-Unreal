@@ -2,7 +2,7 @@
 
 **Status (31 Oct 2026, verified against the IRC texts on disk):**
 - Built and tested in Blender. Six Geometry Nodes generators cover 9 bridge types.
-- 69 modular pieces, each in two finishes (clean and `_Old`). 138 FBX in total, 39,984 triangles, 3.6 MB.
+- 71 modular pieces, each in two finishes (clean and `_Old`). 142 FBX in total, 39,632 triangles, 3.6 MB.
 - A JSON parameter schema, plus the real Kosi bridge (OSM way 357309432) and 9 test bridges.
 - Golden instance lists for road-real-scale's C++ assembler.
 - **Not imported into UE yet:** the head does main imports; a private-copy import is the next step.
@@ -13,7 +13,7 @@
 - env-gap (the culvert headwall and causeway post are theirs; this kit reuses them).
 
 **Producer rules applied:**
-- Real data only: 86 of the kit's 110 numbers come from a primary code or manual (66 read, 20 from scanned drawings via their OCR layer). Every other number is labelled. On 31 Oct every value was checked against the IRC texts in `claude_temp/irc` (§0).
+- Real data only: 88 of the kit's 113 numbers come from a primary code or manual (70 read, 18 from scanned drawings via their OCR layer). Every other number is labelled. On 31 Oct every value was checked against the IRC texts in `claude_temp/irc` (§0).
 - Every type is shown beside a CC photo of the same type.
 - Small modular instanced pieces.
 - Tests, including red-first tests and break tests.
@@ -61,7 +61,34 @@
 
 **Not verifiable from these files:**
 - **IRC:21-2000:** the PDF is image only (no text, no extractable figure). Deck slab, web and bulb sizes stay R5.
-- **IRC:SP:13-2022:** the file `irc.gov.in.sp.013.2022.pdf` is actually **IRC:SP:104-2024** (steel bridge fabrication). The archive.org item is mislabelled, so the SP:13 values stay on the 2004 edition read earlier.
+- **IRC:SP:13-2022:** the file `irc.gov.in.sp.013.2022.pdf` is actually **IRC:SP:104-2024** (steel bridge fabrication). The archive.org item is mislabelled.
+
+**IRC:SP:13-2004 (`claude_temp/irc/irc.sp.013.2004.txt`, the head's download, 31 Oct):**
+
+Confirmed, and the tags upgraded from `ocr` to `read`:
+- arch rise = span / 4 (Table 14.2 / Fig. 14.1);
+- Plate 6: clear spans 5.572 / 8.512 m, rise 1500 / 2250 mm, centre-line radius 3750 / 5625 mm, cushion 610 / 760 mm.
+
+Confirmed (already `read`):
+
+| Value | Clause |
+|---|---|
+| NP3 / NP4 pipes, 1000 mm drawings | cl.1.3.2 |
+| pipe cushion ≥ 600 mm | cl.13.3.3 |
+| parapet 450 mm top width; parapets also on hill-road pipe culverts (env-gap's headwall has one) | cl.13.5.1 |
+| guard stones 200 x 200 x 600 | cl.13.5.1 |
+| boxes up to 8 m | cl.14.5 |
+| wing top ≥ 450 mm, wings at 45° | cl.13.5.9 |
+| arch clearance (same rule as IRC:5 cl.106.8.3) | §11 |
+
+New from SP:13, built test first:
+- **Wing walls** (cl.13.5.9): a straight return is 1.5 x the embankment height, and the sections drop from a high end to a low end.
+  - Wings are now 0.5 m columns stacked to the bed, each with a 1:1.5 wedge cap, so the top follows the embankment smoothly 0.1 m above it (IRC:78 cl.710.6.6).
+  - Length = min(1.5 H, 6 m). The 6 m cap is a design value: in a gorge the bridge height is not an embankment height.
+  - Seen against the box culvert photo B20.
+- **Curtain walls** (cl.20.1.2.3): 2 / 2.5 m under rigid bridge flooring. Recorded; the kit has no flooring piece yet.
+
+Still OCR: the Plate 9 slab depths and the arch ring thickness (the plate tables are scans).
 
 ## 1. Files
 
@@ -215,7 +242,7 @@ The full piece table is in section 9.
 - UE mapping (FBX import): Y is flipped. Roll = X, Pitch = -Y, Yaw = -Z.
 - The C++ test should match the multiset within 1 cm.
 
-## 6. Tests (all green, 31 Oct 00:27)
+## 6. Tests (all green, 31 Oct 00:48)
 
 **`check_bridge_params.py`, 64 tests:**
 - **Validator refusals:** zero / negative / NaN / 500 m / no / 10,000 spans, inf and negative height, height below clearance, deck narrower than the carriageway, skew 80°, gradient 40 %, unknown type / railing / pier, a string or bool where a number belongs, weathering 7, wrong schema; arch rise above half the span, a negative rise, an arch taller than its deck, an arch length that leaves no abutment; a 1.5 km jhula, a jhula with zero sag.
@@ -224,7 +251,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 614 tests:**
+**`check_bridge_kit.py`, 651 tests:**
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -273,9 +300,10 @@ The full piece table is in section 9.
 | truss_khairna | B12 Khairna (Kosi) | through truss over the Kosi | photo taken from far; form only |
 | bailey_darcha | B14 Darcha | DS green panels, white end posts, timber chess, ribbands | photo bank seats are low at ground level (ours are full abutments for a 4 m high test bridge) |
 | jhula_deck | B01 New Basti bridge, Kosi, Hawalbagh | walkway view: suspenders, rusty plate deck, handrail posts, whitewashed portal tower with an arched gate | **no wire mesh netting** (needs a masked material), no plate joints, the photo's tower is ~4 m (ours 10 m for an 80 m span), no water pipe |
-| jhula_side | B07 Khumbu (Nepal) | parabolic cables, suspenders, towers, backstays | prayer flags, wind ties |
+| jhula_side | B03 Lakshman Jhula, Rishikesh (from the river bank) | parabolic cables, suspenders, deck seen from below | photo towers are red steel portals and much taller (137 m span); ours are the Kumaon masonry portal |
+| jhula_walkway_nepal | B08 Shikha Kindu trail bridge (Nepal, suspended type) | walkway view down the span | **wire mesh netting** missing (R11); photo is the suspended type without towers |
 | causeway | B21 ford, Goa | slab at stream level | photo is a FLUSH ford, ours a low vented causeway; **no CC hill-road causeway photo found** |
-| box_culvert | B20 box culvert, Rajasthan | 2 x 2 box, headwall / parapet, wings | photo is in the plains |
+| box_culvert | B20 box culvert, Rajasthan | 2 x 2 box, parapet, wings sloping down with the embankment (SP:13 cl.13.5.9) | photo is in the plains; its wings carry a red coping |
 
 ## 8. Risks and design values (no primary source; producer rule: listed)
 
@@ -390,14 +418,17 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | `rcc.dirt_wall_t_m` | 0.28 | read | S9 IRC:78 cl.710.6.4: dirt wall >= 0.20 m (0.28 modelled) |
 | `rcc.wing_len_m` | 4 | read | S9 IRC:78 cl.710.6.8: cantilever returns <= 4 m |
 | `rcc.wing_splay_deg` | 45 | read | S9 IRC:78 cl.710.6.9: wing walls splayed 45 deg on river bridges |
-| `rcc.wing_t_m` | 0.45 | read | S8 IRC:40 cl.403.11.2.3: wing / return wall top width >= 0.45 m |
+| `rcc.wing_t_m` | 0.45 | read | IRC:SP:13-2004 cl.13.5.9 and IRC:40 cl.403.11.2.3: wing / return wall top width >= 450 mm |
+| `rcc.wing_len_per_h` | 1.5 | read | IRC:SP:13-2004 cl.13.5.9: straight return 1.5 x the embankment height (so the wing top follows a 1:1.5 slope) |
+| `rcc.wing_len_cap_m` | 6 | design | cap on the wing length: in hill gorges the abutment sits on rock, the bridge height is not an embankment height |
+| `rcc.wing_above_fill_m` | 0.1 | read | IRC:78-2014 cl.710.6.6 (research S9): wing top >= 100 mm above the embankment |
 | `rcc.module_m` | 2 | design | kit module length (tiles are placed, not stretched) |
 | `arch.span_max_m` | 45 | design | kit limit; the real Kosi arch is 30.80 m (PWD register, env-gap A3). IRC:40 cl.403.13 bans NEW arches > 6 m in zones IV-V |
-| `arch.rise_per_span` | 0.25 | ocr | S7 SP:13 Plate 6 note 2: rise = span / 4 |
+| `arch.rise_per_span` | 0.25 | read | IRC:SP:13-2004 Table 14.2 / Fig.14.1: rise of arch one quarter of span; Plate 6 rise 1500 / 2250 mm |
 | `arch.ring_6m_m` | 0.535 | ocr | S7 SP:13 Plate 6: ring ~535 mm at 6 m span, R 3.75 m |
-| `arch.ring_r_ref_m` | 3.75 | ocr | S7 SP:13 Plate 6: centre-line radius of the 6 m arch |
+| `arch.ring_r_ref_m` | 3.75 | read | IRC:SP:13-2004 Plate 6: radius of centre line 3750 mm (6 m), 5625 mm (9 m) |
 | `arch.cushion_min_m` | 0.5 | read | S8 IRC:40 cl.403.3.2: cushion over the crown >= 0.5 m |
-| `arch.parapet_t_m` | 0.45 | read | S7 SP:13 cl.13.5.1: parapet top width 450 mm |
+| `arch.parapet_t_m` | 0.45 | read | IRC:SP:13-2004 cl.13.5.1: parapet 450 mm top width; on hill roads pipe culverts also get parapets |
 | `arch.coping_t_m` | 0.15 | read | S8 IRC:40 cl.403.15: coping >= 150 mm |
 | `arch.voussoir_len_m` | 0.45 | design | voussoir length along the intrados (not found) |
 | `arch.spandrel_t_m` | 0.75 | design | spandrel wall thickness (not found) |
@@ -435,18 +466,18 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | `jhula.freeboard_m` | 5 | read | S18 / S19: freeboard over HFL >= 5 m |
 | `culv.pipe_d_min_m` | 0.9 | read | IRC:SP:48-2023 cl.2.10.5.2(a): pipes not less than 90 cm, preferably 100-120 cm |
 | `culv.pipe_fall_min` | 0.03333 | read | IRC:SP:48-2023 cl.2.10.5.2(a): pipe gradient not flatter than 1 in 30 |
-| `culv.pipe_d_np3_m` | 1 | read | S7 SP:13 cl.12.5, 13.3.3: minimum pipe 1000 mm (NP3) |
+| `culv.pipe_d_np3_m` | 1 | read | IRC:SP:13-2004 cl.1.3.2, 13.3.3: NP3 / NP4 pipes, standard drawings for 1000 mm |
 | `culv.pipe_d_np4_m` | 1.2 | read | S7 SP:13 cl.13.3.3 (NP4 1200 mm) |
 | `culv.pipe_len_m` | 2.5 | mem | IS 458 pipe length 2.5 m |
 | `culv.pipe_wall_m` | 0.125 | mem | NP4 1200 pipe wall; the value of env-gap's SM_HTS_Rd_Culvert_Head_D1200 opening (OD 1.45), so pipe and headwall meet |
-| `culv.cushion_min_m` | 0.6 | read | S7 SP:13 cl.13.3.3: cushion over a pipe >= 600 mm |
-| `culv.box_span_max_m` | 8 | read | S7 SP:13 cl.14.5: single cell boxes 2 x 2 to 8 x 7 m |
+| `culv.cushion_min_m` | 0.6 | read | IRC:SP:13-2004 cl.13.3.3: top of pipe to road >= 600 mm; IRC:SP:48-2023 cl.2.10.5.2(a): 60 cm |
+| `culv.box_span_max_m` | 8 | read | IRC:SP:13-2004 cl.14.5: single cell box up to 8 m opening |
 | `culv.box_wall_2_m` | 0.36 | ocr | S6 MoST 1992 SD/107: 2 x 2 members ~350-380 mm (column order unconfirmed) |
 | `culv.box_wall_3_m` | 0.42 | ocr | S6 SD/107: 3 x 3 420 / 420 / 420 |
 | `cause.vented_low_max_m` | 1.2 | read | S11 SP:82 cl.3.2.2: low vented causeway < 1.2 m above the bed (max 1.5) |
 | `cause.vented_high_max_m` | 3 | read | S11 SP:82 cl.3.2.2: high vented 1.5-3.0 m |
 | `cause.cutoff_up_m` | 1 | read | IRC:SP:48-1998 Fig 8.15 (env-gap standards S10): cut-off >= 1 m upstream |
-| `cause.cutoff_down_m` | 2 | read | IRC:SP:48-1998 Fig 8.15: >= 2 m downstream; SP:48-2023 cl.2.10.4 ford: downstream trench 1 m wide, 1-1.2 m deep |
+| `cause.cutoff_down_m` | 2 | read | IRC:SP:48-1998 Fig 8.15: >= 2 m downstream; SP:48-2023 cl.2.10.4 ford trench 1-1.2 m; (bridges with rigid flooring: SP:13-2004 cl.20.1.2.3 curtain walls 2 / 2.5 m) |
 | `cause.kerb_l_m` | 0.5 | read | S12 SP:20 cl.7.8.1: kerb block 500 x 250 x 300, 1.5 m runs with 0.3 m gaps |
 | `cause.post_d_m` | 0.3 | read | IRC:SP:48 Fig 8.15 (env-gap standards S10): guard post 0.30 dia |
 
@@ -487,7 +518,8 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | SM_HTS_Br_JhulaTower_H6 | jhula | 1.4 / 3.4 / 7.18 | 956 | - | masonry portal tower (Kumaon type, photo B01): whitewashed pylon with an arched gateway over the walkway, cable saddles on top; 6 m high, 3.2 m wide (photo, design); origin = walkway level at the tower centre; scale Z 0.8-1.25 |
 | SM_HTS_Br_MasonryBlock_2x2_1m | stack | 2 / 2 / 1 | 128 | z | masonry block 2 x 2 m in plan, 1 m module: abutment and approach mass of arch bridges; origin top centre-start (x 0..2) |
 | SM_HTS_Br_MasonryParapet_L2 | edge | 2 / 0.57 / 1.4 | 248 | - | masonry parapet 2 m (0.45 m thick, SP:13 cl.13.5.1) with a 0.15 m coping (IRC:40 cl.403.15) and a string course at road level; origin at the deck edge |
-| SM_HTS_Br_MasonryWing_L4_1m | stack | 4 / 0.6 / 1 | 128 | z | masonry wing wall 4 m along -X, 0.6 m thick, 1 m module; origin top front centre; placed splayed 45 deg (IRC:78 cl.710.6.9) |
+| SM_HTS_Br_MasonryWingCap_0p5 | stack | 0.5 / 0.6 / 0.333 | 20 | - | wing wall cap: wedge 0.5 m long rising 1 in 1.5 toward the abutment (the embankment slope), 0.60 m thick; sits on the wing column top; origin = the column top at its near (high) edge, x = 0; it covers x -0.5..0 |
+| SM_HTS_Br_MasonryWingCol_0p5_1m | stack | 0.5 / 0.6 / 1 | 20 | z | wing wall column 0.5 m along -X, 0.60 m thick, 1 m module; origin top front centre; the generators stack one column per 0.5 m of the wing (length 1.5 x height, top on the 1:1.5 embankment + 0.1 m: IRC:SP:13-2004 cl.13.5.9, IRC:78 cl.710.6.6), splayed 45 deg |
 | SM_HTS_Br_PierBase_L5 | stack | 2.4 / 6.2 / 1 | 344 | x,z | well cap / footing seen at the bed: pier plan + 0.6 m each way, 1 m module, origin top centre |
 | SM_HTS_Br_PierBase_L8 | stack | 2.4 / 9.2 / 1 | 600 | x,z | well cap / footing seen at the bed: pier plan + 0.6 m each way, 1 m module, origin top centre |
 | SM_HTS_Br_PierCap_L6 | stack | 1.8 / 6 / 1 | 260 | z | pier cap beam 6 m across the road, 1.8 m along it, 1.0 m deep with a chamfered soffit; origin top centre (bearing seat) |
@@ -522,4 +554,5 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | SM_HTS_Br_Voussoir_D0p9_W2 | arch | 0.495 / 2 / 0.9 | 76 | - | voussoir course 2 m across the barrel, ring 0.9 m, wedge for R 9 m; origin intrados centre; X along the arc, Z radial; scale Z to the ring |
 | SM_HTS_Br_Voussoir_D1p2_W2 | arch | 0.484 / 2 / 1.2 | 96 | - | voussoir course 2 m across the barrel, ring 1.2 m, wedge for R 16 m; origin intrados centre; X along the arc, Z radial; scale Z to the ring |
 | SM_HTS_Br_WalkDeck_Steel_1p2 | jhula | 1.2 / 1.3 / 1.2 | 332 | - | walkway bay 1.2 m (suspender pitch, S18): steel crossbeam + steel deck plates 1.06 m wide (S18 SSTB) with toe angles, handrail posts and mesh frame 1.1 m (design); origin bay start, centre, deck top = 0; scale Y to the walkway width |
-| SM_HTS_Br_WingWall_L4_1m | stack | 4 / 0.45 / 1 | 128 | z | wing wall: 4 m long (IRC:78 <= 4 m) running along -X from the origin, 0.45 m thick, 1 m module; origin at its top front centre; placed splayed 45 deg |
+| SM_HTS_Br_WingCap_0p5 | stack | 0.5 / 0.45 / 0.333 | 20 | - | wing wall cap: wedge 0.5 m long rising 1 in 1.5 toward the abutment (the embankment slope), 0.45 m thick; sits on the wing column top; origin = the column top at its near (high) edge, x = 0; it covers x -0.5..0 |
+| SM_HTS_Br_WingCol_0p5_1m | stack | 0.5 / 0.45 / 1 | 20 | z | wing wall column 0.5 m along -X, 0.45 m thick, 1 m module; origin top front centre; the generators stack one column per 0.5 m of the wing (length 1.5 x height, top on the 1:1.5 embankment + 0.1 m: IRC:SP:13-2004 cl.13.5.9, IRC:78 cl.710.6.6), splayed 45 deg |

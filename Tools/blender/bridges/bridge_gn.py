@@ -55,7 +55,24 @@ def edges(g, obj, P, length, half_w, mod=2.0, on=1.0):
     return g.row(obj, g.count(2 * n * on), pos, rot=lambda i: g.vec(0, 0, g.floor(i / n) * math.pi), scale=lambda i: g.vec(sc, 1, 1), frame=deck_frame(g, P))
 
 
-def abutments(g, P, shelf, ballast, stem, wing, seat_z, wing_half_w, bed_z, width=None):
+def z_top_bed(g, P, bed_z): return -bed_z                 # embankment height at the abutment = road above the bed
+
+
+def sloped_wings(g, obj, roots, n_wings, H, bed_z, cap=None):
+    """Wing walls as 0.5 m columns: wing w starts at roots(w) -> (x, y, road z, yaw) and runs along its local -X for L = min(1.5 H, 6 m)
+    (IRC:SP:13-2004 cl.13.5.9: straight return 1.5 x embankment height; 6 m cap = design); each column's top sits on the 1:1.5 embankment
+    + 0.1 m (IRC:78 cl.710.6.6), never above the road; columns stack down to the bed."""
+    k = V('rcc.wing_len_per_h'); L = g.min(k * H, V('rcc.wing_len_cap_m')); nc = g.max(g.ceil(L / 0.5 - 1e-4), 1.0)
+    def top(j):                                            # column top at its LOW (far) edge; the wedge cap rises 1 in 1.5 back to the near edge
+        w = g.floor(j / nc); c = g.mod(j, nc); x, y, z, yaw = roots(w); s_ = c * 0.5
+        return x - g.cos(yaw) * s_, y - g.sin(yaw) * s_, z - (s_ + 0.5) / k + V('rcc.wing_above_fill_m')
+    g.stack(obj, n_wings * nc, top, lambda j: top(j)[2] - bed_z, rot=lambda j: g.vec(0, 0, roots(g.floor(j / nc))[3]), nmax=60)
+    if cap is not None:
+        g.row(cap, g.count(n_wings * nc), lambda i: g.vec(*top(i)), rot=lambda i: g.vec(0, 0, roots(g.floor(i / nc))[3]),
+              keep=lambda i: g.gt(top(i)[2], bed_z))
+
+
+def abutments(g, P, shelf, ballast, stem, wing, seat_z, wing_half_w, bed_z, width=None, wing_cap=None):
     """Both abutments: shelf tiles along the (skewed) bearing line, ballast wall stacked up to the road, stem stacked down to the bed, two wing walls each.
     seat_z = shelf top in the deck frame (below the road at the deck end). End abutment = the start one turned 180 deg at x = L."""
     W = width if width is not None else P['W']; SK = P['SK']; TH = P['TH']; L = P['L']
@@ -78,11 +95,12 @@ def abutments(g, P, shelf, ballast, stem, wing, seat_z, wing_half_w, bed_z, widt
         e, s = tile(j); x, y, z, yaw = line_pt(e, s, seat_z); return x, y, z - 1.0
     g.stack(stem, 2 * n, top_stem, lambda j: top_stem(j)[2] - bed_z, rot=lambda j: g.vec(0, 0, SK + g.floor(j / n) * math.pi), scale_xy=lambda j: (1.0, sy), nmax=60)
     # wing walls: 4 per bridge (end e, side sd), at the ends of the abutment line, running back from the deck end
-    def wing_top(j):
-        e = g.floor(j / 2); sd = g.mod(j, 2) * 2 - 1
-        x, y, z, yaw = line_pt(e, sd * (Wsk / 2 - V('rcc.wing_t_m') / 2 / g.cos(SK)), 0.0); return x, y, z
-    spl = math.radians(V('rcc.wing_splay_deg'))      # IRC:78 cl.710.6.9: splayed 45 deg; left wing turns to +Y, right to -Y (seen from its own abutment)
-    g.stack(wing, 4, wing_top, lambda j: wing_top(j)[2] - bed_z, rot=lambda j: g.vec(0, 0, g.floor(j / 2) * math.pi + SK - (g.mod(j, 2) * 2 - 1) * spl * (1 - 2 * g.floor(j / 2))), nmax=60)
+    spl = math.radians(V('rcc.wing_splay_deg'))      # IRC:78 cl.710.6.9 / IRC:5 cl.101.56: splayed 45 deg; left wing turns to +Y, right to -Y (seen from its own abutment)
+    def root(w):
+        e = g.floor(w / 2); sd = g.mod(w, 2) * 2 - 1
+        x, y, z, yaw = line_pt(e, sd * (Wsk / 2 - V('rcc.wing_t_m') / 2 / g.cos(SK)), 0.0)
+        return x, y, z, e * math.pi + SK - sd * spl * (1 - 2 * e)
+    sloped_wings(g, wing, root, 4, z_top_bed(g, P, bed_z), bed_z, cap=wing_cap)
 
 
 # ================================================================================================ RCC girder / slab
@@ -131,7 +149,7 @@ def gn_rcc(pieces, suffix=''):
     g.stack(o_pier, N - 1, lambda j: (joint(j)[0], 0.0, joint(j)[1] - capd), lambda j: joint(j)[1] - capd - (bed + 0.3), rot=lambda j: g.vec(0, 0, SK),
             scale_xy=lambda j: (PT, PWsk / PWN), nmax=150)
     g.row(o_base, g.count(N - 1), lambda i: g.vec(joint(i)[0], 0, bed + 0.3), rot=lambda i: g.vec(0, 0, SK), scale=lambda i: g.vec(PT, PWsk / PWN, 1))
-    abutments(g, P, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingWall_L4_1m'], seat, W / 2, bed)
+    abutments(g, P, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'], seat, W / 2, bed, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])
     return g.done()
 
 
@@ -191,10 +209,10 @@ def gn_arch(pieces, suffix=''):
     # parapets over the whole length, wings
     edges(g, pieces['SM_HTS_Br_MasonryParapet_L2'], P, L, W / 2)
     spl = math.radians(V('rcc.wing_splay_deg'))
-    def wing_top(j):
-        e = g.floor(j / 2); sd = g.mod(j, 2) * 2 - 1
-        return e * L, sd * (W / 2 - 0.3), 0.0
-    g.stack(pieces['SM_HTS_Br_MasonryWing_L4_1m'], 4, wing_top, lambda j: H, rot=lambda j: g.vec(0, 0, g.floor(j / 2) * math.pi - (g.mod(j, 2) * 2 - 1) * spl * (1 - 2 * g.floor(j / 2))), nmax=60)
+    def root(w):
+        e = g.floor(w / 2); sd = g.mod(w, 2) * 2 - 1
+        return e * L, sd * (W / 2 - 0.3), 0.0, e * math.pi - sd * spl * (1 - 2 * e)
+    sloped_wings(g, pieces['SM_HTS_Br_MasonryWingCol_0p5_1m'], root, 4, H, bed, cap=pieces['SM_HTS_Br_MasonryWingCap_0p5'])
     g.row(pieces['SM_HTS_Br_DeckWear_2x2'], g.count(g.fit(L, 2.0) * ny * WALK), lambda i: g.vec(g.mod(i, g.fit(L, 2.0)) * L / g.fit(L, 2.0), -W / 2 + (g.floor(i / g.fit(L, 2.0)) + 0.5) * 2 * sy, 0),
           scale=lambda i: g.vec(L / g.fit(L, 2.0) / 2, sy, 1))
     return g.done()
@@ -239,7 +257,7 @@ def gn_truss(pieces, suffix=''):
     edges(g, pieces['SM_HTS_Br_SteelRailing_L2'], P, L, W / 2)
     # supports: abutments at both ends, piers at the joints (as the RCC group, without girders)
     seat = zb - 0.55
-    abutments(g, P, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingWall_L4_1m'], seat, W / 2, -H, width=2 * TY + 1.0)
+    abutments(g, P, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'], seat, W / 2, -H, width=2 * TY + 1.0, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])
     capd = V('rcc.pier_cap_h_m')
     g.row(pieces['SM_HTS_Br_PierCap_L9'], g.count(N - 1), lambda i: g.vec((i + 1) * S, 0, seat), scale=lambda i: g.vec(1, (2 * TY + 1.0) / 9.0, 1))
     g.stack(pieces['SM_HTS_Br_PierWall_L8_1m'], N - 1, lambda j: ((j + 1) * S, 0.0, seat - capd), lambda j: seat - capd + H - 0.3, scale_xy=lambda j: (1.33, 2 * TY / 8.0), nmax=150)
@@ -266,8 +284,8 @@ def gn_bailey(pieces, suffix=''):
     g.row(pieces['SM_HTS_Br_BaileyEndPost'], g.count(2 * 2 * T), lambda i: g.vec(eq(i)[0] * L, (YI + eq(i)[2] * 0.25) * (1 - 2 * eq(i)[1]), zp))
     g.row(pieces['SM_HTS_Br_BaileyRamp'], g.count(2), lambda i: g.vec(i * L, 0, 0), rot=lambda i: g.vec(0, 0, i * math.pi))
     P2 = dict(P, L=L)
-    abutments(g, P2, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingWall_L4_1m'],
-              zp - 0.11, YI + 0.6, -H, width=2 * (YI + T * 0.25) + 0.6)
+    abutments(g, P2, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'],
+              zp - 0.11, YI + 0.6, -H, width=2 * (YI + T * 0.25) + 0.6, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])
     return g.done()
 
 
@@ -343,8 +361,9 @@ def gn_culvert(pieces, suffix=''):
     # box culvert: N cells at pitch CW + 2 CT along X, barrel in 1 m modules along Y, top slab top at the road (no cushion)
     nb = g.ceil(BARREL - 1e-4); sb = BARREL / nb; pitch = CW + 2 * CT
     g.row(o_cell, g.count(N * nb * k1), lambda i: g.vec((g.floor(i / nb) + 0.5) * pitch, -BARREL / 2 + g.mod(i, nb) * sb, 0), scale=lambda i: g.vec(1, sb, 1))
-    g.stack(pieces['SM_HTS_Br_WingWall_L4_1m'], 4 * k1, lambda j: (g.floor(j / 2) * N * pitch, (BARREL / 2) * (1 - 2 * g.mod(j, 2)), 0.0), lambda j: H,
-            rot=lambda j: g.vec(0, 0, -(1 - 2 * g.mod(j, 2)) * (math.pi / 4 + g.floor(j / 2) * math.pi / 2)), nmax=20)      # splayed 45 deg out of the culvert ends
+    def croot(w):                                           # splayed 45 deg out of the culvert ends
+        return g.floor(w / 2) * N * pitch, (BARREL / 2) * (1 - 2 * g.mod(w, 2)), 0.0, -(1 - 2 * g.mod(w, 2)) * (math.pi / 4 + g.floor(w / 2) * math.pi / 2)
+    sloped_wings(g, pieces['SM_HTS_Br_WingCol_0p5_1m'], croot, 4 * k1, H, -H, cap=pieces['SM_HTS_Br_WingCap_0p5'])
     # pipe culvert: N rows of NP4 pipes (pitch D + 2 x wall + 0.6 m [design]), barrels of 2.5 m along Y, invert on the bed, env-gap headwalls at both ends
     np_ = g.ceil(BARREL / 2.5 - 1e-4); pp = 3.6      # INTERIM: env-gap's headwall is single-pipe and 3.6 m wide; real rows are ~D + 0.8 apart (multi-pipe headwall asked from env-gap)
     th = g.atan(FALL); sb2 = BARREL / (np_ * 2.5)

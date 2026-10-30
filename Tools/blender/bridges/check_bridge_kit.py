@@ -32,7 +32,7 @@ SPEC = {
     'SM_HTS_Br_Girder_D1p6_L2':    (2.0, 0.60, 1.6 - 0.22 + 0.02, 0.012, 'overall depth 1.6 from the slab top, minus the slab, + 20 mm key into it; bulb 0.60 [design]'),
     'SM_HTS_Br_PierWall_L8_1m':    (1.2, 8.0, 1.0, 0.012, 'pier top 1.2 m at 12 m span [S9 IRC:78 cl.710.8.5]'),
     'SM_HTS_Br_AbutBallast_W2_1m': (0.28, 2.0, 1.0, 0.012, 'dirt wall >= 0.20 [S9 cl.710.6.4]'),
-    'SM_HTS_Br_WingWall_L4_1m':    (4.0, 0.45, 1.0, 0.012, 'returns <= 4 m [S9 cl.710.6.8]; top >= 0.45 [S8 cl.403.11.2.3]'),
+    'SM_HTS_Br_WingCol_0p5_1m':    (0.5, 0.45, 1.0, 0.006, 'wing column 0.5 m; wing top width >= 450 (IRC:SP:13-2004 cl.13.5.9, IRC:40 cl.403.11.2.3)'),
     'SM_HTS_Br_PipeBarrel_D1p2_L2p5': (1.45, 2.5, 1.45, 0.005, 'NP4 1200 OD = env-gap Culvert_Head_D1200 opening 1.45 (pipe meets the headwall)'),
 }
 
@@ -152,6 +152,19 @@ for fp in examples:
         dn = [M for nm, M in insts if 'CauseCutoff_D2' in nm]; up = [M for nm, M in insts if 'CauseCutoff_L2' in nm]
         sgn = 1 if (p.get('culvert') or {}).get('downstream_side', 'left') == 'left' else -1
         check('%s: deep cut-off on the downstream side only (IRC:SP:48 Fig 8.15)' % tag, dn and up and all(M.translation.y * sgn > 0 for M in dn) and all(M.translation.y * sgn < 0 for M in up), (len(dn), len(up)))
+    wc = [M for nm, M in insts if 'WingCol' in nm]
+    if p['type'] in ('rcc_girder', 'rcc_slab', 'masonry_arch', 'steel_truss', 'bailey', 'box_culvert'):
+        check('%s: wing walls built from sloped columns (IRC:SP:13-2004 cl.13.5.9)' % tag, len(wc) > 0, len(wc))
+        if wc:
+            tops = {}
+            for M in wc:                                        # the top module of each column: highest z at that (x, y)
+                key = (round(M.translation.x, 2), round(M.translation.y, 2)); tops[key] = max(tops.get(key, -1e9), M.translation.z)
+            zr = max(tops.values()); lowest = min(tops.values())
+            caps = [M for nm, M in insts if 'WingCap' in nm]
+            check('%s: every wing column has its 1:1.5 cap (smooth coping, no steps)' % tag, len(caps) == len(tops), (len(caps), len(tops)))
+            L = min(1.5 * p['deck_top_above_bed_m'], 6.0)
+            check('%s: wing top falls ~1 in 1.5 over the wing (embankment; top 0.1 m above it, IRC:78)' % tag,
+                  abs((zr - lowest) - max(L - 0.5, 0) / 1.5) < 0.35, (round(zr - lowest, 2), round(max(L - 0.5, 0) / 1.5, 2)))
     gfile = os.path.join(BP.DATA, 'golden', f.replace('.json', '.instances.json'))
     if os.path.exists(gfile):
         gold = json.load(open(gfile, encoding='utf-8')); now = K.golden(ob, p)

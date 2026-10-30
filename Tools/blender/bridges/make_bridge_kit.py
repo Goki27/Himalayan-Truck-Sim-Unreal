@@ -210,7 +210,7 @@ def golden(ob, p):
 
 
 # ------------------------------------------------------------------------------------------------ preview render
-def render(objs, path, view=(-0.55, -1.0, 0.32), res=(1280, 720), lens=35, target=None, dist=None):
+def render(objs, path, view=(-0.55, -1.0, 0.32), res=(1280, 720), lens=35, target=None, dist=None, bed_z=None):
     """EEVEE still of the assembled bridges (preview materials: shared textures x vertex colour) from a 3/4 view; grey bed plane at the bed level."""
     scn = bpy.context.scene
     scn.render.engine = 'BLENDER_EEVEE'; scn.render.resolution_x, scn.render.resolution_y = res; scn.render.filepath = path
@@ -238,7 +238,14 @@ def render(objs, path, view=(-0.55, -1.0, 0.32), res=(1280, 720), lens=35, targe
         me = bpy.data.meshes.new('HTS_Bed'); me.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [], [(0, 1, 2, 3)])
         bed = bpy.data.objects.new('HTS_Bed', me); scn.collection.objects.link(bed)
         m = bpy.data.materials.new('HTS_BedMat'); m.use_nodes = True; m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.36, 0.33, 0.28, 1); me.materials.append(m)
-    bed.location = (ctr.x, ctr.y, lo.z + 0.25); bed.scale = (size * 3, size * 3, 1)
+    bed.location = (ctr.x, ctr.y, lo.z + 0.25 if bed_z is None else bed_z); bed.scale = (size * 3, size * 3, 1)
+    # self-check before rendering: a frame with the camera under the ground or the bridge out of view is refused (31 Oct: a blank jhula sheet went out)
+    from bpy_extras.object_utils import world_to_camera_view
+    bpy.context.view_layer.update()                       # the camera matrix is stale until the view layer updates
+    if cam.location.z <= bed.location.z + 0.3: raise RuntimeError('render %s: camera %.2f m is not above the ground plane %.2f m' % (os.path.basename(path), cam.location.z, bed.location.z))
+    pts = [ob.matrix_world @ M.translation for ob in objs for nm, M in hts_gn.instances_of(ob, dg)]
+    seen = sum(1 for p in pts if (lambda v: 0.0 <= v.x <= 1.0 and 0.0 <= v.y <= 1.0 and v.z > 0)(world_to_camera_view(scn, cam, p)))
+    if seen < 0.2 * max(len(pts), 1): raise RuntimeError('render %s: only %d of %d bridge pieces in the camera view' % (os.path.basename(path), seen, len(pts)))
     bpy.ops.render.render(write_still=True)
     return path
 

@@ -202,11 +202,14 @@ def abut_stem(fin, tint):
     p.box(s - t, s, -1, 1, -1.0, 0.0, 'conc', tint); p.col(s - t, s, -1, 1, -1.0, 0.0); return p
 
 
-@piece('stack', 'wing wall: 4 m long (IRC:78 <= 4 m) running along -X from the origin, %.2f m thick, 1 m module; origin at its top front centre; placed splayed 45 deg' % V('rcc.wing_t_m'), free_scale=('z',))
-def wing_wall(fin, tint):
-    L = V('rcc.wing_len_m'); t = V('rcc.wing_t_m') / 2
-    p = _new('SM_HTS_Br_WingWall_L4_1m', fin, STACK)
-    p.box(-L, 0.0, -t, t, -1.0, 0.0, 'conc', tint); p.col(-L, 0.0, -t, t, -1.0, 0.0); return p
+def wing_col(name, mat, colkey, t):
+    @piece('stack', 'wing wall column 0.5 m along -X, %.2f m thick, 1 m module; origin top front centre; the generators stack one column per 0.5 m of the wing '
+                    '(length 1.5 x height, top on the 1:1.5 embankment + 0.1 m: IRC:SP:13-2004 cl.13.5.9, IRC:78 cl.710.6.6), splayed 45 deg' % t, free_scale=('z',))
+    def b(fin, tint):
+        p = _new(name, fin, [('x', -0.5), ('x', 0.0), ('z', -1.0), ('z', 0.0)])
+        c = tint if colkey is None else aged(colkey, fin)
+        p.box(-0.5, 0.0, -t / 2, t / 2, -1.0, 0.0, mat, c); p.col(-0.5, 0.0, -t / 2, t / 2, -1.0, 0.0); return p
+    return b
 
 
 # ================================================================================================ masonry arch (stone; SP:13 Plate 6, IRC:40)
@@ -276,10 +279,25 @@ def arch_pier(fin, tint):
     p.prism(xy, -1.0, 0.0, 'stone', aged('stone_k', fin)); p.col(-t, t, -L - c, L + c, -1.0, 0.0); return p
 
 
-@piece('stack', 'masonry wing wall 4 m along -X, 0.6 m thick, 1 m module; origin top front centre; placed splayed 45 deg (IRC:78 cl.710.6.9)', free_scale=('z',))
-def masonry_wing(fin, tint):
-    p = _new('SM_HTS_Br_MasonryWing_L4_1m', fin, [('z', -1.0), ('z', 0.0)])
-    p.box(-4.0, 0.0, -0.3, 0.3, -1.0, 0.0, 'stone', aged('stone_k', fin)); p.col(-4.0, 0.0, -0.3, 0.3, -1.0, 0.0); return p
+wing_col('SM_HTS_Br_WingCol_0p5_1m', 'conc', None, V('rcc.wing_t_m'))
+wing_col('SM_HTS_Br_MasonryWingCol_0p5_1m', 'stone', 'stone_k', 0.6)
+
+
+def wing_cap(name, mat, colkey, t):
+    @piece('stack', 'wing wall cap: wedge 0.5 m long rising 1 in 1.5 toward the abutment (the embankment slope), %.2f m thick; sits on the wing column top; '
+                    'origin = the column top at its near (high) edge, x = 0; it covers x -0.5..0' % t)
+    def b(fin, tint):
+        h = 0.5 / 1.5; c = tint if colkey is None else aged(colkey, fin)
+        p = _new(name, fin, [('x', -0.5), ('x', 0.0)])
+        lo = [(0.0, -t / 2, 0.0), (-0.5, -t / 2, 0.0), (0.0, -t / 2, h)]
+        hi = [(x, t / 2, z) for x, y, z in lo]
+        p.loft(lo, hi, mat, c)                      # ring at -y then +y: outward winding (volume test)
+        p.col(-0.5, 0.0, -t / 2, t / 2, 0.0, h); return p
+    return b
+
+
+wing_cap('SM_HTS_Br_WingCap_0p5', 'conc', None, V('rcc.wing_t_m'))
+wing_cap('SM_HTS_Br_MasonryWingCap_0p5', 'stone', 'stone_k', 0.6)
 
 
 # ================================================================================================ steel truss (through truss; IRC:24, clearance IRC:5; photos B11 Tandi, B12 Khairna)
