@@ -677,7 +677,7 @@ HTS_TEST(EnvState_NightExposureServesTheHeadlamps)
 		World W = Fresh(11, 9, std::fmod(Hour, 24.0), Forced(Regime::Clear));
 		const Look L = W.MakeLook(At(1000.0));
 		HTS_CHECK(std::isfinite(L.SuggestedEV100) && L.ExposureMinEV < L.SuggestedEV100 && L.SuggestedEV100 < L.ExposureMaxEV);
-		if (L.bHeadlights) { HTS_CHECK(L.SuggestedEV100 >= 0.99); HTS_CHECK_NEAR(L.SuggestedEV100 - L.ExposureMinEV, 5.0, 1e-9); HTS_CHECK(L.ExposureMaxEV - L.SuggestedEV100 >= 1.4); }   // lights on: the centre is the lit road (EV 1), the window reaches 5 EV down (the eye's static range of 1:30 to 1:100 within one adaptation state), no further: an unlit road stays dark (night A/B 2026-10-29: 9 EV down made a moonless night look like dusk)
+		if (L.bHeadlights) { HTS_CHECK(L.SuggestedEV100 >= 0.99); HTS_CHECK_NEAR(L.SuggestedEV100 - L.ExposureMinEV, 1.0, 1e-9); HTS_CHECK(L.ExposureMaxEV - L.SuggestedEV100 >= 1.4); }   // lights on: the centre is the lit road (EV 1), the window reaches 1 EV down (30 Oct: was 5, see EnvState_ANightWithLampsDoesNotBrightenTheDarkAHeadlampLitSceneIsNotWhite), no further: an unlit road stays dark (night A/B 2026-10-29: 9 EV down made a moonless night look like dusk)
 		else { HTS_CHECK(L.SuggestedEV100 > 3.0); HTS_CHECK_NEAR(L.SuggestedEV100 - L.ExposureMinEV, 1.5, 1e-9); }   // lights off: bright enough that the plain formula and the narrow window apply
 		(void)Last;
 	}
@@ -718,4 +718,20 @@ HTS_TEST(EnvState_NightGlowFillsTheDarkAndFadesWithTheMoonAndTheSun)
 		const double MoonOnGround = L.MoonLux * std::max(0.0, std::sin(L.MoonElevDeg * 3.14159265358979 / 180.0));   // a moon under the horizon lights nothing
 		HTS_CHECK(L.GlowLux + MoonOnGround <= std::max(0.04, MoonOnGround) + 1e-9);
 	}
+}
+
+HTS_TEST(EnvState_ANightWithLampsDoesNotBrightenTheDarkAHeadlampLitSceneIsNotWhite)
+{
+	// 30 Oct (night A/B, exposure ladder claude_temp/sky_p5/sheets/exposure_ladder.png): the auto exposure may go down to ExposureMinEV. A surface of luminance L reaches white when L >= 1.2 * 2^EV (the engine's
+	// exposure scale 1 / (1.2 * 2^EV100)). With the window 5 EV below the lit road (EV -4) white starts at 0.075 cd/m2: a verge 20 m ahead lit at 5 lx (2,012 cd) with an albedo of only 0.05 is white, so every
+	// headlamp-lit surface clipped. Real night pictures under headlamps are exposed around EV 1 .. 3 (ISO 3200, f/2, 1/30 s is EV100 1.9): white starts at 2.4 .. 10 cd/m2. The floor is EV 0 (white at 1.2 cd/m2):
+	// the same verge needs an albedo of 0.75 to clip, a road at 0.06 .. 0.16 cd/m2 reads dim but visible.
+	World W;
+	W.ApplyPreset(Preset::NightHeadlights);
+	const Look L = W.MakeLook(At(1000.0));
+	HTS_REQUIRE(L.bHeadlights);
+	HTS_CHECK(L.ExposureMinEV >= -0.01);
+	const double WhiteCdM2 = 1.2 * std::pow(2.0, L.ExposureMinEV);
+	const double VergeLux = 2012.0 / (20.0 * 20.0);
+	HTS_CHECK(WhiteCdM2 * HtsEnv::Pi / VergeLux > 0.5);   // the albedo a lit verge needs to clip at the darkest the exposure may get: far above any soil or rock (0.05 .. 0.4)
 }
