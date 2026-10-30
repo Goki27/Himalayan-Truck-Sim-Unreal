@@ -11,6 +11,7 @@ struct HTSWORLDGENEDITOR_API FHtsImportSettings
 	bool bFlipWinding = true;                                               // the engine's front face is the opposite of the generator's geometric normal
 	bool bSpawnActors = true;
 	bool bNoRayTracing = true;                                              // 10 M triangles of plain road must stay out of the ray tracing scene
+	FVector2d OriginOffsetM = FVector2d::ZeroVector;                         // added to every cell actor's position (metres, x east, y south): the frame of a 1:1 corridor square (HtsCorridorRoads::FFrame)
 };
 
 /** Turns generated cells into static mesh assets (no Nanite, no distance field, complex collision used as simple so a wheel ray sees what is drawn) and cell actors. Editor only. */

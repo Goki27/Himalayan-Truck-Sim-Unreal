@@ -258,7 +258,7 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(S.AssetFolder / Name + TEXT(".") + Name));
 			if (!Mesh) continue;
 			if (UStaticMesh** B = Built.Find(Name)) { if (*B != Mesh) { ++Different; if (Different <= 5) UE_LOG(LogHtsWorldGen, Warning, TEXT("import: %s loaded as another object than the one that was built"), *Name); } }
-			const FVector Origin((Cells.GetGeo().LandscapeCornerM() + Key.X * FHtsMeshCells::CellM) * 100.0, (Cells.GetGeo().LandscapeCornerM() + Key.Y * FHtsMeshCells::CellM) * 100.0, 0.0);
+			const FVector Origin((Cells.GetGeo().LandscapeCornerM() + Key.X * FHtsMeshCells::CellM + S.OriginOffsetM.X) * 100.0, (Cells.GetGeo().LandscapeCornerM() + Key.Y * FHtsMeshCells::CellM + S.OriginOffsetM.Y) * 100.0, 0.0);
 			AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(Origin));
 			if (!A) continue;
 			UStaticMeshComponent* Comp = A->GetStaticMeshComponent();

@@ -128,7 +128,7 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 					if (Along > 1.0) Dist = -Along;
 				}
 			}
-			Arms.Add({ ArmAng, FHtsRoadClasses::Get(R.Cls).Shoulder + R.Width * 0.5, Dist, A.Uid, A.Side, HtsXy(E), Ud, bHaveDir });
+			Arms.Add({ ArmAng, (R.ShoulderM >= 0.0 ? R.ShoulderM : FHtsRoadClasses::Get(R.Cls).Shoulder) + R.Width * 0.5, Dist, A.Uid, A.Side, HtsXy(E), Ud, bHaveDir });
 		}
 		const int32 N = Arms.Num();
 		if (N < 2) continue;
@@ -736,7 +736,7 @@ int32 FHtsRoadMesher::FlagSpanPads(const FHtsRoadNetwork& Net, TArray<FHtsPadHul
 	TArray<FS> S;
 	for (const FHtsRoad& R : Net.Roads)
 	{
-		const double Half = 0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder;
+		const double Half = 0.5 * R.Width + (R.ShoulderM >= 0.0 ? R.ShoulderM : FHtsRoadClasses::Get(R.Cls).Shoulder);
 		double Acc = 0.0, Next = 0.0;
 		for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
 		{
@@ -1036,7 +1036,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 	for (int32 i = 0; i < NR; ++i)
 	{
 		const FHtsStrip& St = Strips[i];
-		if (St.P.Num() < 2 || St.Length < 6.0 || St.bBridge || Net.Roads[i].bTunnel) continue;
+		if (!Options.bFreeEnds || St.P.Num() < 2 || St.Length < 6.0 || St.bBridge || Net.Roads[i].bTunnel) continue;
 		for (int32 k = 0; k < 2; ++k)
 		{
 			const bool bAtStart = k == 0;

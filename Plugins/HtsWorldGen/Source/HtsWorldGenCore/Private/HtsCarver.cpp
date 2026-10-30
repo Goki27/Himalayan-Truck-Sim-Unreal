@@ -624,7 +624,7 @@ namespace HtsCarveImpl
 		}
 
 		// ---- preparation
-		void BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA = false, bool bNoCapB = false, bool bPortalCut = false, bool bDeckOpening = false, bool bFreeA = false, bool bFreeB = false);
+		void BuildRoad(int32 WorkIdx, const TArray<FVector3d>& P, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA = false, bool bNoCapB = false, bool bPortalCut = false, bool bDeckOpening = false, bool bFreeA = false, bool bFreeB = false, double ShoulderM = -1.0);
 		void MakeChunks(int32 WorkIdx, TArray<FRoadOp>& Out) const;
 		void BuildPadPolys();
 		void BuildShields();
@@ -673,11 +673,11 @@ namespace HtsCarveImpl
 	// ------------------------------------------------------------------------------------------------------------------------------------------------------ preparation
 
 	/** One road of the working list: band numbers and its segments, with the bridge / tunnel spans flagged (carve() preamble). */
-	void FCarveJob::BuildRoad(int32 WorkIdx, const TArray<FVector3d>& Pin, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA, bool bNoCapB, bool bPortalCut, bool bDeckOpening, bool bFreeA, bool bFreeB)
+	void FCarveJob::BuildRoad(int32 WorkIdx, const TArray<FVector3d>& Pin, int32 Cls, double Width, bool bAllSpan, bool bStructure, bool bNoCapA, bool bNoCapB, bool bPortalCut, bool bDeckOpening, bool bFreeA, bool bFreeB, double ShoulderM)
 	{
 		FWorkRoad& R = Roads[WorkIdx];
 		R.Cls = Cls;
-		R.Half = Width * 0.5 + ClassShoulder(Cls);
+		R.Half = Width * 0.5 + (ShoulderM >= 0.0 ? ShoulderM : ClassShoulder(Cls));
 		R.Flat = R.Half + DrainM;
 		R.Band = R.Flat + MaxBandM;
 		const TArray<FVector3d>* Src = &Pin;
@@ -1123,7 +1123,7 @@ namespace HtsCarveImpl
 				const FHtsRoad& R = Net.Roads[i];
 				// bridge / tunnel decks: `span = bridge, or tunnel when bridge is false`, all points; a structure keeps SpanEndsM at both ends carved like a road
 				BuildRoad(i, R.Pts, R.Cls, R.Width, R.bBridge || R.bTunnel, !R.Structure.IsEmpty(), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2), PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1), R.bTunnel, OpeningClearM > 0.0 && R.bBridge && !R.bTunnel,
-					R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2), R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2 + 1));          // an end of a tunnel that no road leads out of is closed inside the hill
+					R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2), R.bTunnel ? !PortalEnds.Contains(static_cast<int64>(R.Uid) * 2 + 1) : JoinedDecks.Contains(static_cast<int64>(R.Uid) * 2 + 1), R.ShoulderM);          // an end of a tunnel that no road leads out of is closed inside the hill
 				if (SkipUids.Contains(R.Uid)) { for (FSeg& Sg : Roads[i].Segs) Sg.Flags |= SegDegenerate; }          // debugging aid: HTS_CARVE_SKIP_UIDS=25154,103 leaves these roads out of the carve
 				if (R.Apexes.Num() && Roads[i].Pts)
 				{

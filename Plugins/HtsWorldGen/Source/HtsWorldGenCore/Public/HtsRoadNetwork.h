@@ -37,6 +37,7 @@ struct HTSWORLDGENCORE_API FHtsRoad
 	int32 Uid = -1;
 	int32 Cls = 0;
 	double Width = 3.75;             // carriageway width, real width kept
+	double ShoulderM = -1.0;         // paved / compacted strip each side of the strip and of the carve's flat band; < 0: the class's (not written to the JSON: the 1:1 corridor sets 0 in memory)
 	bool bDual = false;
 	bool bBridge = false;            // a bridge deck: the ground stays under it (carve), the mesh is a deck
 	bool bTunnel = false;

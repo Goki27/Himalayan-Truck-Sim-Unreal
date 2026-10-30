@@ -151,7 +151,7 @@ void FHtsStrip::Init(const FHtsRoad& InRoad, const TArray<FVector3d>& Course, in
 	Cumulative(Base, Bs);
 	Length = Bs.Last();
 	Hw = InRoad.Width * 0.5;
-	Half = Hw + Spec.Shoulder;
+	Half = Hw + (InRoad.ShoulderM >= 0.0 ? InRoad.ShoulderM : Spec.Shoulder);
 	Crown = Spec.Crown;
 	const uint64 Seed = (static_cast<uint64>(InRoad.Uid >= 0 ? InRoad.Uid : InIdx) * 7919ull + 104729ull) & 0xFFFFFFFFull;
 	bBridge = InRoad.bBridge;

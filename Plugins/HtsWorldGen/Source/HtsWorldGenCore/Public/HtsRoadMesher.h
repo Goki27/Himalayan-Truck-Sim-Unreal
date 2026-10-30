@@ -60,6 +60,7 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	FHtsSanitizeOptions Sanity;               // the landscape and the profile limits the data is checked against (the generator sets the landscape)
 	bool bSanitize = true;                   // the data is made safe first (points that are not numbers, duplicate ids, missing roads in junction arms)
 	bool bDeadEnds = true;                   // a road that still ends in the open gets a turning area (pad with one arm) instead of a tapered tip
+	bool bFreeEnds = true;                   // a free end (no pad, no other road end) gets a tip (lanes, tracks: narrowed to a point) or a cap (highways: a rounded bulb); false: the strip simply ends (the 1:1 corridor: a road ends where its data ends)
 	const FHtsCarveInputs* Water = nullptr;       // lakes and rivers: a road that crosses one becomes a deck (and the OSM bridges, FHtsCarveInputs::OsmBridges)
 	FHtsOsmBridgeOptions OsmBridges;         // a road that an OSM bridge lies on becomes a deck over the stretch
 	FHtsOsmTunnelOptions OsmTunnels;         // a road that an OSM tunnel lies on becomes a tunnel over the stretch where a hill stands over it (register row I105)
