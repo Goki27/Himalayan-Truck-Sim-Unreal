@@ -145,6 +145,8 @@ namespace HtsRoadside
 	bool LoadGraphV2(const std::string& JsonText, Graph& Out, std::string& Error);
 	/** A no-go disc over every junction surface: radius = the widest arm's half width + the kerb return of the best class (FHtsMesherOptions::FilletM) + 1 m. */
 	std::vector<Zone> JunctionZones(const Graph& G);
+	/** roads/surfaces.json of the corridor build (R2): every junction surface and deck outline as a no-go zone (kinds "junction", "deck"). False on a broken file or an outline under 3 points. */
+	bool LoadSurfaces(const std::string& JsonText, std::vector<Zone>& Out, std::string& Error);
 	/** The route legs of corridor.json ({road, from, to}: road index and OSM vertex indices) as chain legs (s ranges). */
 	bool LoadRoute(const std::string& CorridorJson, const Graph& G, std::vector<ChainLeg>& Out, std::string& Error);
 
@@ -179,7 +181,7 @@ namespace HtsRoadside
 	/** The whole stage on files (the editor's -Task=Roadside and the standalone runner): graph v2 (+ the corridor's route legs), carved ground, kit manifest, every profile in Standards,
 	 *  every chainage file in Chainage; writes roadside_instances.json, roadside_manifest.json and km_stones.json into Out. False only when an input is missing or broken (Error);
 	 *  the audit result is in Fails. */
-	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out; Options Opt; };
+	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; Options Opt; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)
 	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; };
 	HTSWORLDGENCORE_API bool RunFiles(const RunArgs& A, RunOut& O);
 

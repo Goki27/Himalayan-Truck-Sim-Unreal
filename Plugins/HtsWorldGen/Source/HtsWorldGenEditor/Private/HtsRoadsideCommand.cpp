@@ -39,14 +39,15 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Graph="), GraphFile) || !FParse::Value(*Params, TEXT("Terrain="), TerrainFile) || !FParse::Value(*Params, TEXT("Kit="), KitFile)
 			|| !FParse::Value(*Params, TEXT("Standards="), StdDir) || !FParse::Value(*Params, TEXT("Chainage="), ChainDir) || !FParse::Value(*Params, TEXT("Out="), OutDir))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Corridor="), CorridorFile);
+		FString SurfacesFile; FParse::Value(*Params, TEXT("Surfaces="), SurfacesFile);   // roads/surfaces.json of the corridor build (else the junction discs)
 		FParse::Value(*Params, TEXT("Country="), Country);
 		auto Full = [](const FString& P) { return P.IsEmpty() ? std::string() : RsUtf8(FPaths::ConvertRelativePathToFull(P)); };
 		HtsRoadside::RunArgs A;
-		A.Graph = Full(GraphFile); A.Corridor = Full(CorridorFile); A.Terrain = Full(TerrainFile); A.Kit = Full(KitFile); A.Standards = Full(StdDir); A.Chainage = Full(ChainDir); A.Out = Full(OutDir);
+		A.Graph = Full(GraphFile); A.Corridor = Full(CorridorFile); A.Surfaces = Full(SurfacesFile); A.Terrain = Full(TerrainFile); A.Kit = Full(KitFile); A.Standards = Full(StdDir); A.Chainage = Full(ChainDir); A.Out = Full(OutDir);
 		A.Opt.DefaultCountry = RsUtf8(Country);
 		FParse::Value(*Params, TEXT("Verge="), A.Opt.VergeM);
 		int32 Seed = 1; FParse::Value(*Params, TEXT("Seed="), Seed); A.Opt.Seed = static_cast<uint32_t>(Seed);

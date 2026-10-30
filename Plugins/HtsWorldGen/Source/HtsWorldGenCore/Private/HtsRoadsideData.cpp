@@ -115,6 +115,31 @@ namespace HtsRoadside
 		return V;
 	}
 
+	bool LoadSurfaces(const std::string& JsonText, std::vector<Zone>& Out, std::string& Error)
+	{
+		JValue Doc;
+		if (!HtsSigns::ParseJson(JsonText.data(), JsonText.size(), Doc, Error)) return false;
+		if (!Doc.IsObj()) { Error = "surfaces.json is not an object"; return false; }
+		Out.clear();
+		// the file names each list twice: a note (text), then the list itself: take the list
+		for (const auto& [Key, Val] : Doc.O)
+		{
+			if ((Key != "junctions" && Key != "decks") || Val.K != JValue::Kind::Arr) continue;
+			for (const JValue& Item : Val.A)
+			{
+				const JValue* Ol = Item.Get("outline");
+				std::vector<double> V;
+				if (Ol) { if (Ol->K == JValue::Kind::Mat) V = Ol->V; else for (const JValue& Pt : Ol->A) { std::vector<double> P; RdNumbers(Pt, P); V.insert(V.end(), P.begin(), P.end()); } }
+				const size_t Stride = (Ol && Ol->K == JValue::Kind::Mat && Ol->Stride > 0) ? static_cast<size_t>(Ol->Stride) : 3;
+				if (V.size() < 3 * Stride) { Error = Key + ": an outline with fewer than 3 points"; return false; }
+				Zone Z; Z.Kind = Key == "junctions" ? "junction" : "deck";
+				for (size_t i = 0; i + Stride <= V.size(); i += Stride) { Z.Xy.push_back(V[i]); Z.Xy.push_back(V[i + 1]); }
+				Out.push_back(std::move(Z));
+			}
+		}
+		return true;
+	}
+
 	bool LoadRoute(const std::string& CorridorJson, const Graph& G, std::vector<ChainLeg>& Out, std::string& Error)
 	{
 		JValue Doc;

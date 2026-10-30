@@ -58,6 +58,7 @@ int RunRoadsideFiles(int Argc, char** Argv)
 	RunArgs Ra;
 	Ra.Graph = Need("--graph"); Ra.Terrain = Need("--terrain"); Ra.Kit = Need("--kit"); Ra.Standards = Need("--standards"); Ra.Chainage = Need("--chainage"); Ra.Out = Need("--out");
 	if (A.count("--corridor")) Ra.Corridor = A["--corridor"];
+	if (A.count("--surfaces")) Ra.Surfaces = A["--surfaces"];
 	if (A.count("--country")) Ra.Opt.DefaultCountry = A["--country"];
 	if (A.count("--verge")) Ra.Opt.VergeM = std::atof(A["--verge"].c_str());
 	if (A.count("--seed")) Ra.Opt.Seed = static_cast<uint32_t>(std::atoi(A["--seed"].c_str()));

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <unordered_map>
 
 namespace HtsRoadside
@@ -107,6 +108,7 @@ namespace HtsRoadside
 			std::vector<Geo> Geos;
 			std::unordered_map<CellKey, std::vector<std::pair<int, int>>> Segs;     // road, segment
 			std::unordered_map<CellKey, std::vector<int>> Pieces;
+			std::unordered_map<CellKey, std::vector<int>> ZoneCells;   // zones by cell (a square holds hundreds of junction outlines)
 			size_t Indexed = 0;
 			std::string Note;   // appended to the clause of every piece committed while set (the as-built label)
 			Ctx(const Input& I, Result& O) : In(I), Out(O)
@@ -127,6 +129,16 @@ namespace HtsRoadside
 						for (int ci = I0; ci <= I1; ++ci) for (int cj = J0; cj <= J1; ++cj) Segs[Key(ci, cj)].push_back({ static_cast<int>(r), static_cast<int>(i) });
 					}
 				}
+				for (size_t z = 0; z < In.Zones.size(); ++z)
+				{
+					const std::vector<double>& Xy = In.Zones[z].Xy;
+					if (Xy.size() < 6) continue;
+					double X0 = 1e300, X1 = -1e300, Y0 = 1e300, Y1 = -1e300;
+					for (size_t i = 0; i + 1 < Xy.size(); i += 2) { X0 = std::min(X0, Xy[i]); X1 = std::max(X1, Xy[i]); Y0 = std::min(Y0, Xy[i + 1]); Y1 = std::max(Y1, Xy[i + 1]); }
+					const int I0 = static_cast<int>(std::floor(X0 / CellM)), I1 = static_cast<int>(std::floor(X1 / CellM)), J0 = static_cast<int>(std::floor(Y0 / CellM)), J1 = static_cast<int>(std::floor(Y1 / CellM));
+					if ((I1 - I0) * static_cast<int64_t>(J1 - J0) > 100000) continue;
+					for (int ci = I0; ci <= I1; ++ci) for (int cj = J0; cj <= J1; ++cj) ZoneCells[Key(ci, cj)].push_back(static_cast<int>(z));
+				}
 				Sync();
 			}
 			void IndexPiece(int k)
@@ -141,10 +153,24 @@ namespace HtsRoadside
 			}
 			void Sync() { while (Indexed < Out.P.size()) IndexPiece(static_cast<int>(Indexed++)); }
 
+			/** Every placed piece whose cell lies within R of (X, Y) (a superset: callers test their own distance). */
+			template <typename Fn> void ForNear(double X, double Y, double R, Fn&& F)
+			{
+				Sync();
+				const int I0 = static_cast<int>(std::floor((X - R) / CellM)), I1 = static_cast<int>(std::floor((X + R) / CellM));
+				const int J0 = static_cast<int>(std::floor((Y - R) / CellM)), J1 = static_cast<int>(std::floor((Y + R) / CellM));
+				std::vector<int> Seen;
+				for (int ci = I0; ci <= I1; ++ci) for (int cj = J0; cj <= J1; ++cj)
+				{
+					auto It = Pieces.find(Key(ci, cj)); if (It == Pieces.end()) continue;
+					for (int k : It->second) { if (std::find(Seen.begin(), Seen.end(), k) != Seen.end()) continue; Seen.push_back(k); F(Out.P[static_cast<size_t>(k)]); }
+				}
+			}
 			/** Inside the lane of any road (or on any part of a bridge / tunnel road), inside a zone. */
 			bool Forbidden(double X, double Y, std::string* Why = nullptr) const
 			{
-				for (const Zone& Z : In.Zones) if (Z.Inside(X, Y)) { if (Why) *Why = "on a " + Z.Kind; return true; }
+				auto Zc = ZoneCells.find(Key(static_cast<int>(std::floor(X / CellM)), static_cast<int>(std::floor(Y / CellM))));
+				if (Zc != ZoneCells.end()) for (int z : Zc->second) if (In.Zones[static_cast<size_t>(z)].Inside(X, Y)) { if (Why) *Why = "on a " + In.Zones[static_cast<size_t>(z)].Kind; return true; }
 				auto It = Segs.find(Key(static_cast<int>(std::floor(X / CellM)), static_cast<int>(std::floor(Y / CellM))));
 				if (It == Segs.end()) return false;
 				for (const auto& [r, i] : It->second)
@@ -216,7 +242,12 @@ namespace HtsRoadside
 					Need = std::min(Need, G - 0.05 - K.Bbox[4] - Lx[k] * Tp);
 				}
 				if (K.Bbox[5] <= 0.05) { P.Z = std::min(Gc, Need); return true; }   // flush with the ground, its bottom in the ground at every corner
-				if (Base >= RoadZ) { P.Z = Base; return true; }
+				if (Base >= RoadZ)
+				{
+					P.Z = Base;   // the ground stands above the road here: the piece stands on it, unless the ground rises over its top somewhere (square run, R2: a terminal sank)
+					if (P.Z + K.Bbox[5] < Gc - 0.05) { Why = "uneven ground would bury it"; return false; }
+					return true;
+				}
 				P.Z = std::min(RoadZ, Need);
 				P.ShortM = std::max(0.0, RoadZ - P.Z);
 				if (P.Z + K.Bbox[5] < Gc - 0.05) { Why = "uneven ground would bury it"; return false; }
@@ -254,6 +285,16 @@ namespace HtsRoadside
 				return true;
 			}
 		};
+
+		/** Place builds one context for the whole run (the road grid of a square is large: built once, not per rule and road); the rule functions called on their own (tests)
+		 *  build their own. Single-threaded: Place is not re-entrant. */
+		Ctx* GPlaceCtx = nullptr;
+		Ctx& CtxOf(const Input& In, Result& Out, std::unique_ptr<Ctx>& Hold)
+		{
+			if (GPlaceCtx && &GPlaceCtx->In == &In && &GPlaceCtx->Out == &Out) return *GPlaceCtx;
+			Hold = std::make_unique<Ctx>(In, Out);
+			return *Hold;
+		}
 
 		/** A piece whose road-facing side (-Y of the piece) has its face Off metres beyond the lane limit, on side bLeft (of the sample order), its +X along Dir (+1 sample order, -1 against). */
 		Placement Beside(const Ctx& C, int Ri, double S, bool bLeft, double Off, const std::string& Mesh, int Dir = 0)
@@ -362,10 +403,13 @@ namespace HtsRoadside
 		}
 
 		/** A W-beam stands on this edge near s: pieces go behind it (its face offset + the rail depth + the post clearance). */
-		double RailBeside(const Ctx& C, const Profile& Pr, int Ri, double S, bool bLeft)
+		double RailBeside(Ctx& C, const Profile& Pr, int Ri, double S, bool bLeft)
 		{
-			for (const Placement& Q : C.Out.P) if (Q.Rule == "P3" && Q.Road == Ri && Q.Side == (bLeft ? 'L' : 'R') && std::fabs(Q.S - S) < 6.0) return Pr.N("wbeam.offset_m") + 0.087 + 0.3;
-			return 0.0;
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			double X, Y, Z; const double L = G.Lane(S, bLeft) + 1.0; G.At(S, bLeft ? L : -L, X, Y, Z);
+			bool bRail = false;
+			C.ForNear(X, Y, 10.0, [&](const Placement& Q) { if (Q.Rule == "P3" && Q.Road == Ri && Q.Side == (bLeft ? 'L' : 'R') && std::fabs(Q.S - S) < 6.0) bRail = true; });
+			return bRail ? Pr.N("wbeam.offset_m") + 0.087 + 0.3 : 0.0;
 		}
 
 		// ---- W-beam (P3) and parapets (P1 / P2) ----
@@ -523,7 +567,7 @@ namespace HtsRoadside
 
 	void BarrierPass(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out, bool bRails, bool bParapets)
 	{
-		Ctx C(In, Out);
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (!Usable(C, RoadIdx) || !Pr.Applies("P1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
 		const bool bP1 = !Skipped(Pr, "P1", { "barrier.drop_steep_m", "barrier.steep_slope", "barrier.embankment_m", "barrier.probe_m", "barrier.min_run_m" }, Out, RoadIdx);
 		if (!bP1) return;
@@ -540,7 +584,7 @@ namespace HtsRoadside
 
 	void KmStones(const Input& In, const Options&, const Chain& Ch, const Profile& Pr, Result& Out)
 	{
-		Ctx C(In, Out);
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (Skipped(Pr, "K1", { "km.step_m", "km.fifth", "km.offset_m", "km.shift_max_m" }, Out, -1)) return;
 		const bool bK2 = !Skipped(Pr, "K2", { "hm.step_m" }, Out, -1);
 		const double Step = Pr.N("km.step_m"), Off = Pr.N("km.offset_m"), ShiftMax = Pr.N("km.shift_max_m");
@@ -614,7 +658,7 @@ namespace HtsRoadside
 
 	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
-		Ctx C(In, Out);
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (!Usable(C, RoadIdx) || !Pr.Applies("S1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
 		const bool bS1 = !Skipped(Pr, "S1", { "sign.ahead_m", "sign.lateral_m", "sign.plate_half_m", "sign.speed_kmh", "sign.min_gap_per_kmh" }, Out, RoadIdx);
 		if (!bS1) return;
@@ -645,9 +689,11 @@ namespace HtsRoadside
 				double X, Y, Z; G.At(S, bLeft ? L : -L, X, Y, Z);
 				P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
 				bool bClose = false;
-				for (const Placement& Q : Out.P) if ((Q.Rule == "S1" || Q.Rule == "S2") && Q.Road == RoadIdx && Q.Side == P.Side && Q.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0 && std::hypot(Q.X - P.X, Q.Y - P.Y) < MinGap) bClose = true;
+				C.ForNear(P.X, P.Y, MinGap, [&](const Placement& Q) { if ((Q.Rule == "S1" || Q.Rule == "S2") && Q.Road == RoadIdx && Q.Side == P.Side && Q.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0 && std::hypot(Q.X - P.X, Q.Y - P.Y) < MinGap) bClose = true; });
 				const std::string Rule = B.bHairpin ? "S1" : "S2";
 				if (bClose) { Out.Skips.push_back({ Rule, "closer than 0.6 V to another sign", RoadIdx, S }); continue; }
+				// the plate (0.6 m wide) is checked as well as its post: a post clear of a junction surface can still hold its plate over it (square run, R2)
+				{ std::string PlateWhy; if (!C.Free(P, &PlateWhy, Rule)) { Out.Skips.push_back({ Rule, "sign plate: " + PlateWhy, RoadIdx, S }); continue; } }
 				Placement Post = P; Post.Mesh = "SM_HTS_Rd_SignPost_H2p6";
 				if (!C.Free(Post)) { std::string Why; C.Free(Post, &Why); Out.Skips.push_back({ Rule, "sign post: " + Why, RoadIdx, S }); continue; }
 				if (!C.Commit(Post, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S))) continue;
@@ -659,7 +705,7 @@ namespace HtsRoadside
 
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
-		Ctx C(In, Out);
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (!Usable(C, RoadIdx) || !Pr.Applies("C1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
 		if (Skipped(Pr, "C1", { "chevron.spacing_by_r", "chevron.before_by_r", "chevron.offset_m", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
@@ -711,7 +757,7 @@ namespace HtsRoadside
 
 	void Delineators(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
-		Ctx C(In, Out);
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (!Usable(C, RoadIdx) || !Pr.Applies("D1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
 		if (Skipped(Pr, "D1", { "delineator.spacing_by_r", "delineator.r_max", "delineator.approach", "delineator.approach_max_m", "delineator.straight_m", "delineator.offset_m", "delineator.min_turn_deg" }, Out, RoadIdx)) return;
 		const bool bWarrant = Pr.Rule("P1", { "barrier.drop_steep_m", "barrier.steep_slope", "barrier.embankment_m", "barrier.probe_m" });
@@ -722,14 +768,15 @@ namespace HtsRoadside
 			// a parapet block on this edge within reach: the post goes on top of it (IRC:79 cl.3.6 / 3.8)
 			const Placement* Best = nullptr; double BestD = 1e300;
 			bool bRail = false;
-			for (const Placement& Q : Out.P)
+			double Qx, Qy, Qz; const double Ql = G.Lane(S, bLeft) + 0.5; G.At(S, bLeft ? Ql : -Ql, Qx, Qy, Qz);
+			C.ForNear(Qx, Qy, 10.0, [&](const Placement& Q)
 			{
-				if (Q.Road != RoadIdx || Q.Side != (bLeft ? 'L' : 'R')) continue;
+				if (Q.Road != RoadIdx || Q.Side != (bLeft ? 'L' : 'R')) return;
 				if (Q.Rule == "P3" && std::fabs(Q.S - S) < 4.5) bRail = true;
-				if (Q.Rule != "P2") continue;
+				if (Q.Rule != "P2") return;
 				const double D = std::fabs(Q.S - S);
 				if (D < BestD) { BestD = D; Best = &Q; }
-			}
+			});
 			if (bRail) return;   // the rail carries its own reflective sheeting (cl.3.6)
 			if (Best && BestD <= 4.0)
 			{
@@ -767,7 +814,7 @@ namespace HtsRoadside
 
 	void Drainage(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
-		Ctx C(In, Out);
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (!Usable(C, RoadIdx)) return;
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
 		const Road& Rd = In.Roads[static_cast<size_t>(RoadIdx)];
@@ -877,6 +924,9 @@ namespace HtsRoadside
 			if (!RoadPr[r]) Out.Skips.push_back({ "all", "no standards profile for country " + Country, static_cast<int>(r), 0 });
 		}
 		const int N = static_cast<int>(Clean.Roads.size());
+		Ctx Shared(Clean, Out);
+		struct FReset { ~FReset() { GPlaceCtx = nullptr; } } Reset;
+		GPlaceCtx = &Shared;
 		auto Each = [&](void (*Fn)(const Input&, const Options&, int, const Profile&, Result&)) { for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) Fn(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out); };
 		// order = priority: stones, rails, drainage, signs, chevrons, parapets, delineators (later pieces give way to earlier ones; culverts, signs and chevrons step behind a rail)
 		for (const Chain& Ch : Clean.Chains)

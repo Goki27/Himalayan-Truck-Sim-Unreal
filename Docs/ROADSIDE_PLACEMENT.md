@@ -82,6 +82,7 @@ NH 109 (`chainage/NH109.json`):
    - One actor per 256 m cell (outliner folder `Roadside_Corridor`), holding one instanced component per piece, collision BlockAll.
    - Idempotent: the earlier cell actors, and their external actor files, go first.
    - Only maps in the corridor folder are accepted.
+   With `-Surfaces=<roads/surfaces.json>` (`--surfaces`) the junction surfaces and decks of the road build are the no-go zones; without it, discs estimated from the graph.
 4. **Check**: `-Task=CheckRoadsideLevel -Map= -Instances= -Kit=<roadside_kit_manifest.json>`. It checks:
    - the instance count per mesh, and every position (1 cm);
    - every component blocks;
@@ -91,7 +92,8 @@ NH 109 (`chainage/NH109.json`):
 
 | Claim | State |
 |---|---|
-| Rules, audit, break cases, as-built density | Tested: 135/135 |
+| Rules, audit, break cases, as-built density, surfaces.json | Tested: 144/144 |
+| Road R2 square (`ar_square`: 641 roads, 1,450 km, roads/surfaces.json with 524 junction surfaces and decks) | Tested: 380,308 pieces in about 5 min, audit 0 failed; route: W-beam 24 %, parapets 18 % of one side |
 | Corridor A (old route-only build `ar_roads`) | Tested: 59,845 pieces, audit 0 failed; the UE task's output is byte-identical to the standalone run |
 | Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |
 | Frames next to the photos of the same stretches | Done in the private copy (`claude_temp/env_gap/place/ue/sheets`). The copy renders the ground as snow (no game module); the pieces render correctly |
@@ -121,6 +123,6 @@ NH 109 (`chainage/NH109.json`):
 ## Open (decided by the head on 30 Oct, in work)
 
 - **Earth V-drain** on the stone side (Ranikhet-1 photo): a photo-estimated rule.
-- **Inputs:** move to road's `ar_square` build: the formation band at road level, plus `roads/surfaces.json` junction and deck outlines instead of the junction discs.
+- **Verge on R2:** the carved ground at the lane limit + 0.3 m lies 0.12 / 0.40 / 0.94 m (p5 / p50 / p95) under the road centre on ar_square (0.52 / 0.75 / 1.27 before). Told road: the 1.5 m formation band is narrower than the terrain's 4 m grid.
 - **Country boundaries:** from admin.json, for regions that hold two countries.
 - **Wider road scope** (producer: "roads" = everything on and near the road): direction and destination boards, mandatory signs, bus stops and shelters, shrines at hairpins, power poles and wires, village humps. See `claude_temp/env_gap/PLACEMENT_PLAN.md`.

@@ -22,7 +22,13 @@ namespace HtsRoadside
 		if (!Gr->Load(A.Terrain, Err)) return Fail("terrain");
 		Input& In = O.In;
 		In.Roads = G.Roads;
-		In.Zones = JunctionZones(G);
+		// the junction surfaces and decks as the road build made them (roads/surfaces.json, R2); without it the discs estimated from the graph
+		if (!A.Surfaces.empty())
+		{
+			if (!HtsSigns::ReadFile(A.Surfaces, Text) || !LoadSurfaces(Text, In.Zones, Err)) return Fail("surfaces " + A.Surfaces);
+			O.Log.push_back("zones: " + std::to_string(In.Zones.size()) + " junction surfaces and decks from " + A.Surfaces);
+		}
+		else { In.Zones = JunctionZones(G); O.Log.push_back("zones: " + std::to_string(In.Zones.size()) + " junction discs estimated from the graph (no surfaces.json)"); }
 		In.Ground = [Gr](double X, double Y) { return Gr->At(X, Y); };
 		if (!HtsSigns::ReadFile(A.Kit, Text) || !LoadKit(Text, In.Kit, Err)) return Fail("kit " + A.Kit);
 		std::error_code Ec;

@@ -579,6 +579,27 @@ namespace
 			bool bSkipRail = false; for (const Skip& K : Res.Skips) bSkipRail |= K.Rule == "P3";
 			T.Check(!bSkipRail, "rail: no W-beam panel is dropped");
 		}
+		// (square run, R2) ground above the road and uneven: a piece standing on it must not end up sunk below the ground at its middle
+		{
+			Road R = MakeRoad(Bend(150, 40, 120, 150)); R.Highway = "trunk"; R.Ref = "NH109";
+			auto Bumpy = [R](double X, double Y) { double S, Lat; Locate(R, X, Y, S, Lat); if (Lat < 0) return 1000.0 - 0.45 - 2.0 * std::max(0.0, -Lat - 5.7); return 1000.0 + 0.2 + 0.9 * std::sin(X * 3.7) * std::sin(Y * 3.1) + 0.6; };
+			Input In = MakeInput(R, Bumpy);
+			Result Res; Place(In, O, Res);
+			const std::vector<std::string> A = Audit(In, O, Res.P);
+			T.Check(A.empty(), "uneven high ground: the audit finds nothing" + (A.empty() ? std::string() : ": " + A[0]));
+		}
+		// (square run, R2) a sign's post clear of a junction surface, its plate (0.6 m wide) over it: the plate is checked too
+		{
+			Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
+			Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
+			Zone Z; Z.Kind = "junction"; Z.Xy = { 95, 4.6, 115, 4.6, 115, 12, 95, 12 }; In.Zones.push_back(Z);   // the hairpin sign stands at s 105, y 4.4 (plate 4.1-4.7, post 4.25-4.55)
+			Result Res; Place(In, O, Res);
+			const std::vector<std::string> A = Audit(In, O, Res.P);
+			T.Check(A.empty(), "plate over a junction: the audit finds nothing" + (A.empty() ? std::string() : ": " + A[0]));
+			bool bPair = true; for (const Placement& P : Res.P) if (P.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0) { bool bPost = false; for (const Placement& Q : Res.P) bPost |= Q.Mesh == "SM_HTS_Rd_SignPost_H2p6" && Q.X == P.X && Q.Y == P.Y; bPair &= bPost; }
+			int Posts = 0, Plates = 0; for (const Placement& P : Res.P) { Posts += P.Mesh == "SM_HTS_Rd_SignPost_H2p6"; Plates += P.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0; }
+			T.Check(bPair && Posts == Plates, "plate over a junction: no post is left without its plate");
+		}
 		// junction surfaces: a road passing through a node counts as two arms
 		{
 			Graph G; G.Roads.push_back(MakeRoad(Straight(200))); G.Roads.push_back(MakeRoad({ { 100, 0 }, { 100, 150 } }));
@@ -655,6 +676,25 @@ namespace
 		T.Check(Len(R2) == Len(Rc), "AB: no photo rates in the profile -> the code's density");
 	}
 
+	// road-real-scale's roads/surfaces.json (R2): junction surfaces and decks as polygons; its "junctions" / "decks" keys come twice (a note, then the list)
+	void TestSurfaces(FT& T)
+	{
+		const std::string J = "{\"frame\":\"grid\",\"junctions\":\"note\",\"decks\":\"note\","
+			"\"junctions\":[{\"z\":10,\"deck_arm\":false,\"span\":false,\"ways\":[1,2,3],\"outline\":[[0,0,10],[10,0,10],[10,10,10],[0,10,10]]}],"
+			"\"decks\":[{\"way\":9,\"length_m\":40,\"width_m\":8,\"outline\":[[100,0,5],[140,0,5],[140,8,5],[100,8,5]]}]}";
+		std::vector<Zone> Z; std::string Err;
+		T.Check(LoadSurfaces(J, Z, Err), "surfaces: loads (" + Err + ")");
+		T.Check(Z.size() == 2, "surfaces: one junction and one deck (the list, not the note), got " + std::to_string(Z.size()));
+		if (Z.size() == 2)
+		{
+			T.Check(Z[0].Kind == "junction" && Z[0].Inside(5, 5) && !Z[0].Inside(15, 5), "surfaces: the junction outline is the zone");
+			T.Check(Z[1].Kind == "deck" && Z[1].Inside(120, 4) && !Z[1].Inside(120, 9), "surfaces: the deck outline is the zone");
+		}
+		std::vector<Zone> Z2;
+		T.Check(!LoadSurfaces("{\"junctions\":[{\"outline\":[[0,0,0],[1,0,0]]}]}", Z2, Err), "surfaces: an outline with fewer than 3 points is refused");
+		T.Check(!LoadSurfaces("not json", Z2, Err), "surfaces: broken JSON is refused");
+	}
+
 	struct FCase { const char* Name; void (*Fn)(FT&); };
 }
 
@@ -665,7 +705,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{
