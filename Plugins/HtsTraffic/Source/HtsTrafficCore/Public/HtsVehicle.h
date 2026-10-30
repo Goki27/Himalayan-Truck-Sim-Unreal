@@ -4,6 +4,7 @@
 // are the ones the first brain was tuned with; names are fictional and brand-free.
 
 #include "HtsCoreTypes.h"
+#include "HtsEnvelope.h"
 #include "HtsRandom.h"
 
 #include <string>
@@ -83,6 +84,8 @@ namespace Hts
 	HTSTRAFFICCORE_API std::vector<Personality> DefaultPersonalities();
 	/** The default vehicle table (fictional, brand-free placeholders; the producer's look decisions are pending). */
 	HTSTRAFFICCORE_API std::vector<VehicleType> DefaultVehicleTypes();
+	/** The envelope of a vehicle type: the class preset of its category, stretched to its length and width, with its height, mass and top speed. */
+	HTSTRAFFICCORE_API VehicleEnvelope EnvelopeOf(const VehicleType& T);
 
 	/** Weighted pick; never returns null when the table is not empty. With a vehicle type, the weights are biased by
 	 *  its driving temperament (producer, 2026-10-24: a patient bus driver, a timid scooter, a car or taxi more often

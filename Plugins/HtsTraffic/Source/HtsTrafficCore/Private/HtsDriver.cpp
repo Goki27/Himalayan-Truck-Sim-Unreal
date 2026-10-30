@@ -131,6 +131,7 @@ namespace Hts
 	void Driver::Init(const VehicleType& InType, const Personality& InPers, double InS, double InD, int InDir, double InV, uint64_t Seed, double QuirkScale)
 	{
 		Type = &InType;
+		Envelope = EnvelopeOf(InType);
 		Pers = InPers;
 		// the habit comes from a stream of its own, so the draws below and the ones of every step stay exactly what they were without it
 		Rng HabitRandom(Seed, 11);
@@ -234,6 +235,7 @@ namespace Hts
 		P.Dir = Dir;
 		P.HalfLen = HalfLen();
 		P.HalfWidth = HalfWidth();
+		P.Env = &Envelope;
 		P.bHeavy = Type->bHeavy;
 		P.bTwoWheeler = Type->bTwoWheeler;
 		P.bVisible = bVisible;
@@ -456,6 +458,13 @@ namespace Hts
 			else if (Pl.Role != BrainRole::None)
 			{
 				if (!ExecutePlan(Env, Pl, Dt, bThink, DTarget, VCap)) return false;
+			}
+			else if (Env.bMeetingsDirected)
+			{
+				// the meeting is the director's: no plan means nothing to do for it (a comfortable fit, or it is over). The first brain's own rules (squeeze
+				// to the shoulder, its own yielding and holding, audit T-01/T-06) stay out
+				if (State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse || State == DriverState::HoldPriority || State == DriverState::Squeeze)
+					State = DriverState::Cruise;
 			}
 			else if (State == DriverState::YieldToSpot || State == DriverState::YieldWait || State == DriverState::Reverse)
 			{
@@ -731,7 +740,7 @@ namespace Hts
 		double Acc;
 		if (State == DriverState::Reverse)
 		{
-			double Target = -1.6;
+			double Target = -ReverseSpeed;
 			if (!IsNaN(YieldSpot) && (YieldSpot - S) * Dir >= -0.5) Target = 0.0; // reached the wide spot
 			if (BehindBlocked(Env, 2.5) || !bReverseAllowed) Target = 0.0;        // last vehicle first: wait for the one behind
 			if (RearOccupied(Env, 2.5)) Target = 0.0;                             // and look behind the real rear
@@ -794,7 +803,11 @@ namespace Hts
 		// A vehicle moves sideways only by driving: at a standstill it barely creeps, except while inching into a niche to let someone by
 		const bool bPullingIn = std::fabs(DTarget) > std::fabs(D) + 0.05; // towards the edge
 		const double Creep = (State == DriverState::YieldToSpot || State == DriverState::YieldWait) && bPullingIn ? 0.15 : 0.03;
-		const double LatRate = (Type->bTwoWheeler ? 2.2 : Type->bHeavy ? 0.9 : 1.4) * Clamp01(std::fabs(V) / 2.5 + Creep);   // top sideways speed
+		const double LatRate0 = (Type->bTwoWheeler ? 2.2 : Type->bHeavy ? 0.9 : 1.4) * Clamp01(std::fabs(V) / 2.5 + Creep);   // top sideways speed
+		// easing to the own edge for an oncoming vehicle (a meeting's pass line) is done by driving: never more than a heading of 12 degrees off the lane at
+		// the speed it drives, nothing at a standstill (a passer standing in a queue slid 0.65 m sideways at the creep rate, which the drawn vehicle cannot:
+		// Motion_FiveMinutesOfHillTrafficDriveLikeVehicles, towards the centre p99 0.33 m). An evasive steer keeps the full rate
+		const double LatRate = Pl.Role == BrainRole::Pass ? Min(LatRate0, 0.2126 * std::fabs(V)) : LatRate0;
 		const double LatAcc = (Type->bTwoWheeler ? 2.5 : Type->bHeavy ? 0.8 : 1.4) * Clamp01(std::fabs(V) / 2.5 + 0.25);   // sideways acceleration
 		DbgTarget = DTarget;
 		DbgRate = LatRate;
@@ -808,8 +821,8 @@ namespace Hts
 			DVel = 0.0;
 		}
 		if (Env.bDebug)
-			DebugText = Fmt("V0 %.1f cap %.1f lead %d gap %.1f vL %.1f stop %.1f acc %.2f dT %.2f overtaking %d aborting %d plan %s", V0, VCap < Unlimited ? VCap : -1.0, bHasLead ? 1 : 0, bHasLead ? Gap : -1.0, VL,
-				StopGap < Unlimited ? StopGap : -1.0, Acc, DTarget, bOvertaking ? 1 : 0, bAborting ? 1 : 0, ToString(Pl.Role));
+			DebugText = Fmt("V0 %.1f cap %.1f lead %d gap %.1f vL %.1f stop %.1f acc %.2f dT %.2f overtaking %d aborting %d (for %d) plan %s", V0, VCap < Unlimited ? VCap : -1.0, bHasLead ? 1 : 0, bHasLead ? Gap : -1.0, VL,
+				StopGap < Unlimited ? StopGap : -1.0, Acc, DTarget, bOvertaking ? 1 : 0, bAborting ? 1 : 0, AbortFor, ToString(Pl.Role));
 		// ---- 8. indicators: what the driver is about to do, before he does it (an overtake decided: right, for the lead time; a bay he heads for: left; the
 		// turn the world chose: its side, from 2-3 s before the junction and through the path), then whatever sideways move is actually under way (an abort,
 		// a tuck-in: at once), "come past" while making room; off a moment after the move is complete. A driver who signals late shows only a move under
@@ -1060,7 +1073,7 @@ namespace Hts
 	bool Driver::ExecutePlan(const DriverEnv& Env, const Plan& P, double Dt, bool bThink, double& DTarget, double& VCap)
 	{
 		if (!IsNaN(P.DTarget)) DTarget = P.DTarget;
-		const double StopIn_ = !IsNaN(P.StopAtS) ? (P.StopAtS - S) * Dir : Unlimited;
+		const double StopIn_ = !IsNaN(P.StopAtS) ? (P.StopAtS - S) * Dir - HalfLen() : Unlimited; // StopAtS is where the FRONT stops (Plan); StopIn moves the middle
 		bReverseAllowed = true;
 		switch (P.Role)
 		{
@@ -1092,6 +1105,7 @@ namespace Hts
 			State = DriverState::Reverse;
 			YieldSpot = P.TargetS;
 			bReverseAllowed = P.SpeedCap > 0.0;
+			ReverseSpeed = P.SpeedCap > 0.0 && P.SpeedCap < Unlimited ? Min(1.6, P.SpeedCap) : 1.6;
 			break;
 		case BrainRole::Wait:
 			State = DriverState::YieldWait;
@@ -1448,8 +1462,11 @@ namespace Hts
 			return;
 		}
 		DTarget = D; // moving sideways now is moving into him
-		VCap = Min(VCap, Max(0.0, P->VAlong * Dir - 3.0));
 		State = DriverState::Follow;
+		// he stands: nobody drops back behind a vehicle that does not move (that would be reversing, and he may be waiting for me), I go on past him as
+		// beside anything else that stands in the road (the stop marks and the guard still hold me for whatever made me give up the pass)
+		if (std::fabs(P->VAlong) < 0.5) return;
+		VCap = Min(VCap, Max(0.0, P->VAlong * Dir - 3.0));
 	}
 
 	// ---- horn -----------------------------------------------------------------------------------------------------------------------------------

@@ -197,3 +197,41 @@ namespace Hts
 		return Last;
 	}
 }
+
+namespace Hts
+{
+	VehicleEnvelope EnvelopeOf(const VehicleType& T)
+	{
+		VehicleClass C = VehicleClass::Car;
+		switch (T.Category)
+		{
+		case VehicleCategory::Hatchback: C = VehicleClass::Car; break;
+		case VehicleCategory::Suv: case VehicleCategory::Mpv: C = VehicleClass::Suv; break;
+		case VehicleCategory::Pickup: case VehicleCategory::MiniTruck: case VehicleCategory::Van: case VehicleCategory::Tractor: C = VehicleClass::Lcv; break;
+		case VehicleCategory::Bus: C = VehicleClass::Bus; break;
+		case VehicleCategory::Truck: C = VehicleClass::RigidTruck; break;
+		case VehicleCategory::Tanker: C = VehicleClass::Tanker; break;
+		case VehicleCategory::Motorbike: C = VehicleClass::Motorbike; break;
+		case VehicleCategory::Scooter: C = VehicleClass::Scooter; break;
+		case VehicleCategory::ThreeWheeler: C = VehicleClass::ThreeWheeler; break;
+		}
+		VehicleEnvelope E = ClassEnvelope(C);
+		if (T.Length > 0.5 && T.Width > 0.2 && std::isfinite(T.Length) && std::isfinite(T.Width))
+		{
+			const double K = T.Length / E.Length();
+			E.Wheelbase *= K;
+			E.FrontOverhang *= K;
+			E.RearOverhang *= K;
+			E.MirrorWidth = T.Width + (E.MirrorWidth - E.Width);
+			E.Track *= T.Width / E.Width;
+			E.Width = T.Width;
+		}
+		if (T.Height > 0.5 && std::isfinite(T.Height)) E.Height = T.Height;
+		if (T.MassKg > 10.0 && std::isfinite(T.MassKg)) E.KerbKg = T.MassKg;
+		if (T.MaxSpeedKmh > 1.0 && std::isfinite(T.MaxSpeedKmh)) E.MaxSpeedKmh = Min(E.MaxSpeedKmh, T.MaxSpeedKmh);
+		E.Name = T.Name;
+		E.Source = std::string("class preset (") + ToString(C) + ") scaled to the vehicle type";
+		if (!E.IsValid()) E = ClassEnvelope(C);
+		return E;
+	}
+}

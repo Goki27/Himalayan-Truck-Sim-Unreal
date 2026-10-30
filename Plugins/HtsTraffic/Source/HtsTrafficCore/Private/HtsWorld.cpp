@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 
 namespace Hts
 {
@@ -101,6 +102,23 @@ namespace Hts
 		if (!(S > 0.0 && S < Len)) return -1;
 		const VehicleType& T = Types[static_cast<size_t>(TypeIndex)];
 		if (!IsFree(RoadId, Dir, S, T.Length * 0.5, 3.0)) return -1;
+		// never into a stretch reserved against it: somebody already on the road coming the other way that it could pass nowhere (head decision 30 Oct 2026, game policy)
+		if (Params.bReserveEntry && StretchReserved(RoadId, Dir, S, EnvelopeOf(T), -1)) return -1;
+		if (T.bHeavy && HeavyClosed.count({ RoadId, Dir }) != 0) return -1; // a metered arm without the window: no heavy vehicle comes in
+		// nor against somebody inside the junction on its way into this road, or waiting at / coming up to its far entry (first come, first served)
+		if (Params.bReserveEntry)
+			for (const auto& Wp : Vehicles)
+			{
+				if (Wp->bRemove) continue;
+				const Driver& Bw = Wp->Brain;
+				int Cnx = -1;
+				if (NetPtr->IsConnectorRoad(Bw.RoadId)) Cnx = NetPtr->ConnectorOfRoad(Bw.RoadId); // already in the junction box: committed
+				else if (Wp->Connector >= 0 && (Wp->bEntryHeld || Max(0.0, (Bw.Dir > 0 ? RoadLength(Bw.RoadId) - Bw.S : Bw.S) - Bw.HalfLen()) <= Params.EntryLookahead))
+					Cnx = Wp->Connector;
+				if (Cnx < 0) continue;
+				const NetConnector& Cw = NetPtr->Connector(Cnx);
+				if (Cw.ToRoad == RoadId && (Cw.ToEnd == 0 ? 1 : -1) == -Dir && PairBlocked(RoadId, -Dir, Cw.ToEnd == 0 ? 0.0 : Len, Bw.Envelope, EnvelopeOf(T), S)) return -1;
+			}
 		auto W = std::make_unique<WorldVehicle>();
 		const int Id = NextId++;
 		W->Brain.Id = Id;
@@ -387,6 +405,15 @@ namespace Hts
 			for (int K : Cands)
 				if (K == W.Plan[PlanSkip]) return K;
 			W.Plan.resize(PlanSkip); // the plan does not fit this junction: the world picks from here on
+		}
+		// a heavy vehicle with no plan of its own does not pick an arm a junction meter has closed to heavies while another way out is open (an arm closed
+		// to it has, or will have, a truck coming the other way on a road one-way for the pair: picking it would face the two off across the junction)
+		if (W.Brain.Type != nullptr && W.Brain.Type->bHeavy && !HeavyClosed.empty())
+		{
+			std::vector<int> Open;
+			for (int K : Cands)
+				if (HeavyClosed.count({ N.Connector(K).ToRoad, N.Connector(K).ToEnd == 0 ? 1 : -1 }) == 0) Open.push_back(K);
+			if (!Open.empty()) Cands.swap(Open);
 		}
 		double Total = 0.0;
 		std::vector<double> Weights;
@@ -919,6 +946,7 @@ namespace Hts
 		BuildSnapshot();
 		Lap(0);
 		ComputeGuard();
+		UpdateMeters();
 		Lap(1);
 
 		// the meeting director plans the narrow-road encounters of every graph road
@@ -933,11 +961,11 @@ namespace Hts
 				P.Id = -1;
 				P.Road = Player.Road;
 				P.S = Player.S;
-				P.D = Player.D;
+				P.D = Player.ShapeHalfWidth > 0.0 ? Player.ShapeD : Player.D;
 				P.V = Player.VAlong * Player.Dir;
 				P.Dir = Player.Dir;
-				P.HalfLen = Player.HalfLen;
-				P.HalfWidth = Player.HalfWidth;
+				P.HalfLen = Player.ShapeHalfWidth > 0.0 ? Player.ShapeHalfLen : Player.HalfLen;
+				P.HalfWidth = Player.ShapeHalfWidth > 0.0 ? Player.ShapeHalfWidth : Player.HalfWidth; // the negotiator takes the bend from the road itself
 				P.bIsPlayer = true;
 				P.bHeavy = true;
 				P.bVisible = true;
@@ -1037,7 +1065,6 @@ namespace Hts
 			}
 		}
 		Control.Step(Time, JunctionVehicles);
-		PhaseThroughJams();
 		Lap(3);
 
 		// every driver thinks and moves; then the handover to the next road
@@ -1053,12 +1080,6 @@ namespace Hts
 
 			DriverEnv Env;
 			Env.TheRoad = &N.RoadOf(Me.Road);
-			if (!W.bPhantom && Meetings.PlanFor(Me.Id).Role == BrainRole::PhaseThrough)
-			{
-				W.bPhantom = true;
-				W.PhantomTravel = 0.0;
-				++StatsData.PhaseThroughs;
-			}
 			static const std::vector<Body> NoBodies;
 			Env.Bodies = W.bPhantom ? &NoBodies : &BodiesOf[static_cast<size_t>(Me.Road)];
 			Env.Director = &Meetings;
@@ -1076,6 +1097,7 @@ namespace Hts
 			Env.Events = &Events;
 			Env.bDebug = Params.bDebug && (Params.DebugVehicleId < 0 || Params.DebugVehicleId == Me.Id);
 			Env.bEndsHandledOutside = true;
+			Env.bMeetingsDirected = true;
 			Env.OvertakeEndMargin = !bPath && W.Connector >= 0 ? Params.OvertakeEndMargin : 10.0;
 			// the turn the vehicle will take (for its indicators): the chosen connector's kind, or the kind of the path it is on (a U-turn goes right in left-hand traffic)
 			{
@@ -1138,6 +1160,25 @@ namespace Hts
 					}
 				}
 			}
+			// section reservation at the entry (game policy, see WorldParams::bReserveEntry)
+			if (!bPath && Params.bReserveEntry && W.Connector >= 0)
+			{
+				const NetConnector& Cn = N.Connector(W.Connector);
+				if (FrontToEnd > Params.EntryLookahead) W.bEntryHeld = false;
+				else if (Time - W.EntryCheckAt >= Params.EntryRecheck || FrontToEnd < 15.0) // every tick in the last 15 m: a spawn at the far end must not slip in between two checks
+				{
+					W.EntryCheckAt = Time;
+					W.bEntryHeld = EntryReserved(I, Cn.ToRoad, Cn.ToEnd == 0 ? 1 : -1);
+				}
+				if (W.bEntryHeld) StopFinal = Min(StopFinal, Max(FrontToEnd - Params.Junction.StopMargin - Cn.Setback, 0.0));
+			}
+			// junction metering: a heavy vehicle does not enter an arm closed to heavies at its far end (it waits at this junction's line)
+			if (!bPath && Params.bMeterJunctions && W.Connector >= 0 && B.Type != nullptr && B.Type->bHeavy &&
+				HeavyClosed.count({ N.Connector(W.Connector).ToRoad, N.Connector(W.Connector).ToEnd == 0 ? 1 : -1 }) != 0)
+				StopFinal = Min(StopFinal, Max(FrontToEnd - Params.Junction.StopMargin - N.Connector(W.Connector).Setback, 0.0));
+			// and one coming in on an arm without the window waits at the stop line
+			if (!bPath && Params.bMeterJunctions && W.Connector >= 0 && B.Type != nullptr && B.Type->bHeavy && MeterHolds(N.Connector(W.Connector).Junction, Me.Road, Me.Dir))
+				StopFinal = Min(StopFinal, Max(FrontToEnd - Params.Junction.StopMargin - N.Connector(W.Connector).Setback, 0.0));
 			bool bGuardBinding = false;
 			if (I < GuardStopIn.size() && GuardStopIn[I] < StopFinal && Time >= W.GuardExemptUntil)
 			{
@@ -1248,6 +1289,12 @@ namespace Hts
 				{
 					W.bRemove = true;
 					++StatsData.JamRemovals;
+					// the last resort of a meeting nobody could solve (head decision 30 Oct, game policy): only unseen, and logged with the reason
+					if (StatsData.RemovalLog.size() < 30)
+					{
+						const Plan& Pl = Meetings.PlanFor(B.Id);
+						StatsData.RemovalLog.push_back(Fmt("t %.1f vehicle %d unseen after %.0f s standing: %s", Time, B.Id, W.StandFor, Pl.bBlocked ? Pl.Why.c_str() : "a jam"));
+					}
 					continue;
 				}
 			}
@@ -1278,49 +1325,321 @@ namespace Hts
 		return false;
 	}
 
-	void TrafficWorld::PhaseThroughJams()
+	void TrafficWorld::ApplyMeter(JunctionMeter& M, bool bActiveOpen)
 	{
-		if (!(Params.JamPhaseAfter > 0.0)) return;
-		struct Candidate
+		// the gate closes the arms to heavy vehicles only (spawns and entries at the far ends): a car and a truck pass where two trucks cannot
+		for (size_t A = 0; A < M.Arms.size(); ++A)
 		{
-			size_t Index;
-			double Stand;
-			Vec2 Where;
-		};
-		std::vector<Candidate> Candidates;
-		std::vector<Vec2> Taken; // where a vehicle is already going through: the rest of that knot waits for it
-		for (size_t I = 0; I < Vehicles.size(); ++I)
+			const bool bOpen = static_cast<int>(A) == M.Active && bActiveOpen;
+			if (bOpen) HeavyClosed.erase(M.Arms[A]);
+			else HeavyClosed.insert(M.Arms[A]);
+		}
+	}
+
+	void TrafficWorld::UpdateMeters()
+	{
+		if (!Params.bMeterJunctions || NetPtr == nullptr) return;
+		const Network& N = *NetPtr;
+		if (!bMetersBuilt)
 		{
-			const WorldVehicle& W = *Vehicles[I];
-			if (W.bRemove) continue;
-			if (W.bPhantom)
+			bMetersBuilt = true;
+			for (int K = 0; K < N.ConnectorCount(); ++K)
 			{
-				Taken.push_back(PoseOf(W).Position.XY());
+				const NetConnector& Cn = N.Connector(K);
+				if (Cn.FromRoad < 0 || Cn.FromRoad >= N.GraphRoadCount()) continue;
+				JunctionMeter& M = Meters[Cn.Junction];
+				const std::pair<int, int> Arm{ Cn.FromRoad, Cn.FromEnd == 1 ? 1 : -1 }; // the arm and the direction that comes in to the junction
+				if (std::find(M.Arms.begin(), M.Arms.end(), Arm) == M.Arms.end()) M.Arms.push_back(Arm);
+			}
+			// a junction meters only if one of its arms is one-way for two of the widest heavy vehicles of the type table (nothing to do on a 7.0 m road)
+			const VehicleType* Widest = nullptr;
+			for (const VehicleType& T : Types)
+				if (T.bHeavy && (Widest == nullptr || T.Width > Widest->Width)) Widest = &T;
+			if (Widest != nullptr)
+			{
+				const VehicleEnvelope E = EnvelopeOf(*Widest);
+				for (auto& [J, M] : Meters)
+					for (const auto& Arm : M.Arms)
+					{
+						const double L = RoadLength(Arm.first);
+						if (PairBlocked(Arm.first, -Arm.second, Arm.second > 0 ? L : 0.0, E, E, Arm.second > 0 ? 0.0 : L))
+						{
+							if (!M.bCapable) M.WhyCapable = Fmt("road %d (%.0f m) is one-way for two %s", Arm.first, L, Widest->Name.c_str());
+							M.bCapable = true;
+						}
+					}
+			}
+		}
+		// which junction meters each arm (its far end is closed by that junction), and what the first heavy vehicle on a junction's active arm waits for
+		std::map<std::pair<int, int>, std::pair<int, int>> ArmOwner;
+		for (const auto& [J, M] : Meters)
+			if (M.bCapable)
+				for (size_t A = 0; A < M.Arms.size(); ++A) ArmOwner[M.Arms[A]] = { J, static_cast<int>(A) };
+		struct FrontWait
+		{
+			int HeldBy = -1; // the junction whose closed arm the first heavy vehicle waits for, -1 if none
+			int NeededArm = -1; // that arm, as an index in that junction's arms
+			double Stand = 0.0;
+			bool bEntryHeld = false; // held at the line by somebody on (or coming in on) the road it wants
+		};
+		const auto ActiveFront = [&](int J) -> FrontWait
+		{
+			FrontWait Out;
+			const auto ItM = Meters.find(J);
+			if (ItM == Meters.end() || !ItM->second.bOn || ItM->second.Active < 0) return Out;
+			const std::pair<int, int>& Arm = ItM->second.Arms[static_cast<size_t>(ItM->second.Active)];
+			double Best = Unlimited;
+			const WorldVehicle* Front = nullptr;
+			for (const auto& Wp : Vehicles)
+			{
+				const Driver& B = Wp->Brain;
+				if (Wp->bRemove || B.Type == nullptr || !B.Type->bHeavy || B.RoadId != Arm.first || B.Dir != Arm.second) continue;
+				const double ToEnd = B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S;
+				if (ToEnd < Best)
+				{
+					Best = ToEnd;
+					Front = Wp.get();
+				}
+			}
+			if (Front == nullptr || Front->Connector < 0) return Out;
+			Out.bEntryHeld = Front->bEntryHeld;
+			Out.Stand = Front->StandFor;
+			const NetConnector& Cn = N.Connector(Front->Connector);
+			const std::pair<int, int> Next{ Cn.ToRoad, Cn.ToEnd == 0 ? 1 : -1 };
+			const auto ItO = ArmOwner.find(Next);
+			if (HeavyClosed.count(Next) == 0 || ItO == ArmOwner.end()) return Out;
+			Out.HeldBy = ItO->second.first;
+			Out.NeededArm = ItO->second.second;
+			return Out;
+		};
+		for (auto& [J, M] : Meters)
+		{
+			if (!M.bCapable || M.Arms.empty()) continue;
+			const int Na = static_cast<int>(M.Arms.size());
+			// heavy vehicles inbound on each arm, and how close the nearest is to the junction (arrival order)
+			std::vector<int> HeavyIn(M.Arms.size(), 0);
+			std::vector<double> Nearest(M.Arms.size(), Unlimited);
+			std::vector<int> Demand(M.Arms.size(), 0);
+			bool bBoxBusy = false; // a heavy vehicle inside the junction: no window changes until it is out (it may be heading into the arm that would open)
+			for (const auto& Wp : Vehicles)
+			{
+				const Driver& B = Wp->Brain;
+				if (Wp->bRemove || B.Type == nullptr || !B.Type->bHeavy) continue;
+				if (N.IsConnectorRoad(B.RoadId) && N.ConnectorOfRoad(B.RoadId) >= 0 && N.Connector(N.ConnectorOfRoad(B.RoadId)).Junction == J) bBoxBusy = true;
+				for (int A = 0; A < Na; ++A)
+				{
+					const std::pair<int, int>& Arm = M.Arms[static_cast<size_t>(A)];
+					if (B.RoadId == Arm.first && B.Dir == Arm.second)
+					{
+						++HeavyIn[static_cast<size_t>(A)];
+						Nearest[static_cast<size_t>(A)] = Min(Nearest[static_cast<size_t>(A)], B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S);
+					}
+					else if (N.IsConnectorRoad(B.RoadId) && N.ConnectorOfRoad(B.RoadId) >= 0 && N.Connector(N.ConnectorOfRoad(B.RoadId)).ToRoad == Arm.first &&
+						(N.Connector(N.ConnectorOfRoad(B.RoadId)).ToEnd == 0 ? 1 : -1) == Arm.second)
+					{
+						// inside the junction at the far end, committed to this arm: it is on the arm already as far as the window goes
+						++HeavyIn[static_cast<size_t>(A)];
+						Nearest[static_cast<size_t>(A)] = Min(Nearest[static_cast<size_t>(A)], RoadLength(Arm.first));
+					}
+					else if (Wp->Connector >= 0 && !N.IsConnectorRoad(B.RoadId) && N.Connector(Wp->Connector).ToRoad == Arm.first && (N.Connector(Wp->Connector).ToEnd == 0 ? 1 : -1) == Arm.second &&
+						Max(0.0, (B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S) - B.HalfLen()) <= Params.EntryLookahead)
+					{
+						// waiting at (or coming up to) the far end of this arm: demand for its window, behind everybody already on it
+						++Demand[static_cast<size_t>(A)];
+						Nearest[static_cast<size_t>(A)] = Min(Nearest[static_cast<size_t>(A)], RoadLength(Arm.first) + (B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S));
+					}
+				}
+			}
+			int Total = 0;
+			for (int H : HeavyIn) Total += H;
+			if (!M.bOn)
+			{
+				if (Total == 0) continue;
+				M.bOn = true;
+				++StatsData.TokenEngagements;
+				M.Active = static_cast<int>(std::min_element(Nearest.begin(), Nearest.end()) - Nearest.begin());
+				StatsData.MeterLog.push_back(Fmt("t %.1f junction %d metering ON: %d heavy vehicle(s) coming in, first window to road %d; %s", Time, J, Total, M.Arms[static_cast<size_t>(M.Active)].first, M.WhyCapable.c_str()));
+				if (StatsData.MeterLog.size() > 200) StatsData.MeterLog.erase(StatsData.MeterLog.begin());
+				M.WindowStart = Time;
+				M.EmptyWindows = 0;
+				ApplyMeter(M, true);
 				continue;
 			}
-			if (W.NonSignalStand < Params.JamPhaseAfter || W.Brain.State == DriverState::Crashed || !IsVisibleToPlayer(W)) continue;
-			const JunctionVerdict& Vd = Control.VerdictFor(W.Brain.Id);
-			if (Vd.bStop && Vd.Why == JunctionVerdict::Reason::Signal) continue; // a red light is not a jam
-			Candidates.push_back({ I, W.NonSignalStand, PoseOf(W).Position.XY() });
+			const bool bWindowOver = Time - M.WindowStart >= Params.MeterWindow;
+			// two metered junctions on one link: each active arm's first truck can wait for the other junction's window on the link, a cycle. The window over,
+			// the junction whose waiting truck has stood the shorter time (a tie: the higher id) gives its window to the arm the other one's truck needs
+			int YieldTo = -1;
+			if (HeavyIn[static_cast<size_t>(M.Active)] > 0 && bWindowOver)
+			{
+				const FrontWait Mine = ActiveFront(J);
+				const FrontWait Theirs = Mine.HeldBy >= 0 && Mine.HeldBy != J ? ActiveFront(Mine.HeldBy) : FrontWait();
+				if (Theirs.HeldBy == J && Theirs.NeededArm != M.Active && (Theirs.Stand > Mine.Stand || (Theirs.Stand == Mine.Stand && J > Mine.HeldBy)))
+					YieldTo = Theirs.NeededArm;
+				// its first truck cannot get into the road it wants because a truck waits there to come in (on an arm of this junction, held by this window): the
+				// window goes to the waiting arm, which clears the road (the swap of two trucks across one junction on roads one-way for the pair)
+				double Best = Unlimited;
+				if (YieldTo < 0 && Mine.bEntryHeld)
+					for (int A = 0; A < Na; ++A)
+						if (A != M.Active && HeavyIn[static_cast<size_t>(A)] > 0 && Nearest[static_cast<size_t>(A)] < Best)
+						{
+							Best = Nearest[static_cast<size_t>(A)];
+							YieldTo = A;
+						}
+			}
+			// otherwise the active arm keeps its window until it has drained
+			if (HeavyIn[static_cast<size_t>(M.Active)] > 0 && YieldTo < 0)
+			{
+				// its window is over: no more feed into it, it drains what is on it
+				if (bWindowOver) ApplyMeter(M, false);
+				continue;
+			}
+			if (bBoxBusy) continue;
+			bool bOthersWaiting = false;
+			for (int A = 0; A < Na; ++A) bOthersWaiting |= A != M.Active && HeavyIn[static_cast<size_t>(A)] + Demand[static_cast<size_t>(A)] > 0;
+			// an empty active arm with a truck coming up to its far end keeps its window till the window is over
+			if (!bWindowOver && (!bOthersWaiting || Demand[static_cast<size_t>(M.Active)] > 0)) continue;
+			// next arm: the one whose heavy vehicle is nearest the junction, else the next in turn (its far end opens for a window)
+			int Next = YieldTo;
+			double Best = Unlimited;
+			for (int A = 0; A < Na && YieldTo < 0; ++A)
+				if (A != M.Active && HeavyIn[static_cast<size_t>(A)] + Demand[static_cast<size_t>(A)] > 0 && Nearest[static_cast<size_t>(A)] < Best)
+				{
+					Best = Nearest[static_cast<size_t>(A)];
+					Next = A;
+				}
+			if (Next < 0)
+			{
+				// a full round of windows with no heavy vehicle: stop metering, everything opens
+				if (++M.EmptyWindows >= Na)
+				{
+					M.bOn = false;
+					M.Active = -1;
+					StatsData.MeterLog.push_back(Fmt("t %.1f junction %d metering OFF: a full round of windows with no heavy vehicle coming in", Time, J));
+					if (StatsData.MeterLog.size() > 200) StatsData.MeterLog.erase(StatsData.MeterLog.begin());
+					for (const auto& Arm : M.Arms) HeavyClosed.erase(Arm);
+					continue;
+				}
+				Next = (M.Active + 1) % Na;
+			}
+			else M.EmptyWindows = 0;
+			M.Active = Next;
+			M.WindowStart = Time;
+			ApplyMeter(M, true);
 		}
-		if (Candidates.empty()) return;
-		std::sort(Candidates.begin(), Candidates.end(), [](const Candidate& A, const Candidate& B) { return A.Stand != B.Stand ? A.Stand > B.Stand : A.Index < B.Index; });
-		Vec2 PlayerAt;
-		const bool bPlayerHere = bHasPlayer && Player.Road >= 0 && Player.Road < NetPtr->RoadCount();
-		if (bPlayerHere) PlayerAt = NetPtr->RoadOf(Player.Road).Pos(Player.S, Player.D).XY();
-		for (const Candidate& C : Candidates)
+	}
+
+	bool TrafficWorld::MeterHolds(int Junction, int Road, int Dir) const
+	{
+		const auto It = Meters.find(Junction);
+		if (It == Meters.end() || !It->second.bOn || It->second.Active < 0) return false;
+		return It->second.Arms[static_cast<size_t>(It->second.Active)] != std::pair<int, int>(Road, Dir);
+	}
+
+	bool TrafficWorld::PairBlocked(int Road, int Dir, double FromS, const VehicleEnvelope& Mine, const VehicleEnvelope& Theirs, double TheirS) const
+	{
+		const Network& N = *NetPtr;
+		if (Road < 0 || Road >= N.RoadCount() || N.IsConnectorRoad(Road)) return false;
+		Corridor C;
+		C.R = &N.RoadOf(Road);
+		const NegParams& Np = Params.Director.Negotiation;
+		// the road's narrowest carriageway and tightest bend, once per road (the geometry does not change): a road wide enough for the pair is never reserved
+		auto ItG = RoadGeom.find(Road);
+		if (ItG == RoadGeom.end())
 		{
-			bool bSkip = bPlayerHere && (PlayerAt - C.Where).Length() < 15.0; // never with the player in it
-			for (const Vec2& T : Taken)
-				if ((T - C.Where).Length() < 40.0) bSkip = true;
-			if (bSkip) continue;
-			Taken.push_back(C.Where);
-			WorldVehicle& W = *Vehicles[C.Index];
-			W.bPhantom = true;
-			W.bJamPhantom = true;
-			W.PhantomTravel = 0.0;
-			++StatsData.JamPhantoms;
+			std::pair<double, double> G2{ Unlimited, Unlimited };
+			for (double S = 0.0; S <= C.R->Length() + 1e-9; S += 2.0)
+			{
+				G2.first = Min(G2.first, C.LaneLimit(S, -1) + C.LaneLimit(S, 1));
+				G2.second = Min(G2.second, C.Radius(S));
+			}
+			ItG = RoadGeom.emplace(Road, G2).first;
 		}
+		// the cheap bound first: both swept bands at the tightest bend, the larger margin on both sides, against the narrowest width
+		const double Rt = Max(ItG->second.second - ItG->second.first * 0.25, 0.1);
+		const double Oa = OffTracking(Mine, Rt), Ob = OffTracking(Theirs, Rt);
+		const double Bound = 2.0 * PassingHalfWidth(Mine, Theirs) + Oa + 2.0 * PassingHalfWidth(Theirs, Mine) + Ob + PassingClearance(0.0) +
+			2.0 * (Max(Np.EdgeMargin, Np.DropMargin) + Np.TrackAllowance);
+		if (Oa < Unlimited && Ob < Unlimited && ItG->second.first >= Bound) return false;
+		// the profile of this road for this pair, once: the same width, swept-path and refuge rules as the meetings (this test runs for every vehicle near a
+		// road end every step; the geometry under it does not change)
+		const auto Shape = [](const VehicleEnvelope& E)
+		{
+			return Fmt("%s %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f", E.Name.c_str(), E.Width, E.MirrorWidth, E.Height, E.MirrorHeight, E.Wheelbase, E.FrontOverhang,
+				E.RearOverhang, E.Track, E.MaxSteerDeg);
+		};
+		const std::string Key = Fmt("%d %d|", Road, Dir) + Shape(Mine) + "|" + Shape(Theirs);
+		auto ItP = PairProfiles.find(Key);
+		if (ItP == PairProfiles.end())
+		{
+			Negotiator Geo;
+			Geo.Params = Np;
+			PairProfile P;
+			const int Metres = static_cast<int>(std::floor(C.R->Length()));
+			P.Margin.resize(static_cast<size_t>(Metres) + 1);
+			for (int I = 0; I <= Metres; ++I) P.Margin[static_cast<size_t>(I)] = Geo.StretchMargin(C, Mine, Theirs, I, I, false);
+			const int Spots = static_cast<int>(std::floor(C.R->Length() / 5.0));
+			P.NextRefuge.assign(static_cast<size_t>(Spots) + 2, Spots + 1);
+			for (int K = Spots; K >= 0; --K)
+			{
+				const double S = 5.0 * K;
+				const bool bSpot = Geo.SpotFits(C, Mine, S, Dir, Theirs) || Geo.SpotFits(C, Theirs, S, -Dir, Mine);
+				P.NextRefuge[static_cast<size_t>(K)] = bSpot ? K : P.NextRefuge[static_cast<size_t>(K) + 1];
+			}
+			ItP = PairProfiles.emplace(Key, std::move(P)).first;
+		}
+		const PairProfile& P = ItP->second;
+		const double Lo = Clamp(Min(FromS, TheirS), 0.0, C.R->Length()), Hi = Clamp(Max(FromS, TheirS), 0.0, C.R->Length());
+		// they fit past each other while moving: every metre between them (rounded outwards) has room for both
+		double Worst = Unlimited;
+		const int I1 = std::min(static_cast<int>(std::ceil(Hi)), static_cast<int>(P.Margin.size()) - 1);
+		for (int I = static_cast<int>(std::floor(Lo)); I <= I1; ++I) Worst = Min(Worst, P.Margin[static_cast<size_t>(I)]);
+		if (Worst >= 0.0) return false;
+		// or a refuge between them
+		const int K0 = static_cast<int>(std::ceil(Lo / 5.0)), K1 = static_cast<int>(std::floor(Hi / 5.0));
+		if (K0 <= K1 && K0 < static_cast<int>(P.NextRefuge.size()) && P.NextRefuge[static_cast<size_t>(K0)] <= K1) return false;
+		return true;
+	}
+
+	bool TrafficWorld::StretchReserved(int Road, int Dir, double FromS, const VehicleEnvelope& Mine, int SkipId) const
+	{
+		for (const auto& Wp : Vehicles)
+		{
+			const Driver& O = Wp->Brain;
+			if (Wp->bRemove || O.Id == SkipId || O.RoadId != Road || O.Dir != -Dir) continue;
+			if ((O.S - FromS) * Dir < -O.HalfLen()) continue; // already behind that point: not coming at it
+			if (PairBlocked(Road, Dir, FromS, Mine, O.Envelope, O.S)) return true;
+		}
+		if (bHasPlayer && Player.Road == Road && Player.Dir == -Dir && (Player.S - FromS) * Dir >= -Player.HalfLen)
+			if (PairBlocked(Road, Dir, FromS, Mine, EnvelopeFromSize(2.0 * (Player.ShapeHalfWidth > 0.0 ? Player.ShapeHalfLen : Player.HalfLen), 2.0 * (Player.ShapeHalfWidth > 0.0 ? Player.ShapeHalfWidth : Player.HalfWidth), true, false), Player.S)) return true;
+		return false;
+	}
+
+	bool TrafficWorld::EntryReserved(size_t I, int NextRoad, int NextDir) const
+	{
+		const Network& N = *NetPtr;
+		if (NextRoad < 0 || NextRoad >= N.RoadCount() || N.IsConnectorRoad(NextRoad)) return false;
+		const double Len = N.RoadOf(NextRoad).Length();
+		const double EntryS = NextDir > 0 ? 0.0 : Len;
+		const Driver& Mine = Vehicles[I]->Brain;
+		if (StretchReserved(NextRoad, NextDir, EntryS, Mine.Envelope, Mine.Id)) return true;
+		// nobody on it yet, but somebody about to enter from the other end: the first to reach its entry goes, a tie (within half a second) to the lower id
+		const Snap& Me = Snaps[I];
+		const double MyTime = Max(0.0, (Me.Dir > 0 ? RoadLength(Me.Road) - Me.S : Me.S) - Me.HalfLen) / Max(std::fabs(Me.V), 1.0);
+		for (size_t J = 0; J < Vehicles.size() && J < Snaps.size(); ++J)
+		{
+			const WorldVehicle& Wj = *Vehicles[J];
+			if (J == I || Wj.bRemove || Wj.Connector < 0 || N.IsConnectorRoad(Snaps[J].Road)) continue;
+			const NetConnector& Cj = N.Connector(Wj.Connector);
+			if (Cj.ToRoad != NextRoad || (Cj.ToEnd == 0 ? 1 : -1) != -NextDir) continue;
+			if (Wj.Brain.Type != nullptr && Wj.Brain.Type->bHeavy && HeavyClosed.count({ NextRoad, -NextDir }) != 0) continue; // held out by the metering: it is not coming
+			const Snap& O = Snaps[J];
+			const double ToEntry = Max(0.0, (O.Dir > 0 ? RoadLength(O.Road) - O.S : O.S) - O.HalfLen);
+			if (ToEntry > Params.EntryLookahead) continue;
+			const double TheirTime = ToEntry / Max(std::fabs(O.V), 1.0);
+			const bool bTheyFirst = TheirTime < MyTime - 0.5 || (std::fabs(TheirTime - MyTime) <= 0.5 && O.Id < Me.Id);
+			if (bTheyFirst && PairBlocked(NextRoad, NextDir, EntryS, Mine.Envelope, Wj.Brain.Envelope, NextDir > 0 ? Len : 0.0)) return true;
+		}
+		return false;
 	}
 
 	// ---- contact ----------------------------------------------------------------------------------------------------------------------

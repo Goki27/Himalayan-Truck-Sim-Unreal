@@ -17,6 +17,7 @@
 #include "HtsNetwork.h"
 
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -61,6 +62,18 @@ namespace Hts
 		bool bAllVisible = false;
 		/** A vehicle also asks the junction after the next road for its stop mark (and the vehicles there make room for it). */
 		bool bChainStops = true;
+		/** Section reservation at the entry (head decision 30 Oct 2026, game policy): a vehicle does not drive into the next road while somebody coming the
+		 *  other way is on it and the two could pass nowhere between (no width, no refuge): it waits at its junction, as drivers do who see someone coming. */
+		bool bReserveEntry = true;
+		/** The entry check runs only this close to the end of the road (front to the end, metres), and every EntryRecheck seconds per vehicle. */
+		double EntryLookahead = 40.0;
+		double EntryRecheck = 0.5;
+		/** Junction metering (head decision 30 Oct 2026, game policy, built on SetRoadClosed): at a junction with an arm that is one-way for two of the widest heavy
+		 *  vehicles, while heavy vehicles come in, only one arm at a time carries inbound traffic: the other arms are closed for inbound at their far ends (spawns
+		 *  obey closures) and their heavy vehicles wait at the stop line; so a heavy vehicle always leaves into arms without inbound heavies. One window per arm,
+		 *  in arrival order. */
+		bool bMeterJunctions = true;
+		double MeterWindow = 30.0;
 		/** A vehicle that has stood this long (seconds) stops asking the next junction: waiting for a junction that waits for this one is a lock. */
 		double ChainPatience = 20.0;
 		/** A vehicle also stays before its junction when the next one would only make it wait for the traffic that has the priority there (a prediction of a gap
@@ -85,8 +98,7 @@ namespace Hts
 		/** A vehicle counts as standing until it has made this many metres of progress: one that creeps a few centimetres at a time (a hold that opens for a step
 		 *  and closes again) is as stuck as one that does not move. */
 		double StallProgress = 1.5;
-		/** In view nothing is taken out of the world, so a vehicle that has stood this long (seconds), and is not waiting at a red light, goes on through the bodies
-		 *  in its way as a phantom for PhaseDistance metres (the oldest of the vehicles that stand together; never near the player). 0 = off. */
+		/** Retired in Phase 3 (no effect): nobody drives through anybody any more; a jam nobody sees ends by JamRemoveAfter, one in view waits. Removed with the test port. */
 		double JamPhaseAfter = 100.0;
 	};
 
@@ -116,6 +128,8 @@ namespace Hts
 		int Junctions = 0;          // junctions it has driven through
 		std::vector<int> Plan;      // connectors still to take, next first (the world picks when the plan is empty or does not fit)
 		bool bRemove = false;
+		double EntryCheckAt = -1.0e9; // when the entry reservation was last checked, and its answer (cached for WorldParams::EntryRecheck)
+		bool bEntryHeld = false;
 	};
 
 	struct VehiclePose
@@ -132,6 +146,7 @@ namespace Hts
 		int Exited = 0;             // left at a dead end
 		int RemovedByDirector = 0;  // the meeting director asked for the vehicle to go (nobody could see it and the meeting was stuck)
 		int JamRemovals = 0;        // vehicles nobody could see that had stood for a very long time and were taken out
+		int TokenEngagements = 0;   // times a junction began metering its arms (one arm at a time carries inbound traffic: arms one-way for the pairs present)
 		int Contacts = 0;           // collisions, each pair counted once per contact
 		double DeepestContact = 0.0; // the deepest overlap of any two bodies seen, metres
 		int ContactSteps = 0;       // steps in which any two bodies overlapped
@@ -162,6 +177,9 @@ namespace Hts
 		int ChainHoldBins[5] = { 0, 0, 0, 0, 0 }; // how many times a vehicle was held that way, for under 2 s, 2-5 s, 5-10 s, 10-19 s and until its patience ran out
 		std::string FirstContact;   // who touched whom, where, when (for the failure message of a test)
 		std::vector<std::string> ContactLog; // the first thirty contacts, one line each
+		/** Every time a junction starts or stops metering, with the junction and the reason (the latest 200): for the corridor drives, to see where it happens. */
+		std::vector<std::string> MeterLog;
+		std::vector<std::string> RemovalLog; // the first thirty vehicles taken out unseen, with why (a Blocked meeting's reasons when it was one)
 	};
 
 	class TrafficWorld
@@ -280,6 +298,37 @@ namespace Hts
 			bool bWreck = false;
 		};
 
+		/** Would the vehicle at index I meet somebody it can pass nowhere if it drove into road NextRoad going NextDir now? */
+		bool EntryReserved(size_t I, int NextRoad, int NextDir) const;
+		/** Would a vehicle Mine at FromS on Road going Dir meet somebody already on it coming the other way that it can pass nowhere (no width, no refuge)? */
+		bool StretchReserved(int Road, int Dir, double FromS, const VehicleEnvelope& Mine, int SkipId) const;
+		struct JunctionMeter
+		{
+			std::vector<std::pair<int, int>> Arms; // road, the direction that comes in to the junction
+			bool bCapable = false, bOn = false;
+			std::string WhyCapable; // which arm is one-way for which pair
+			int Active = -1, EmptyWindows = 0;
+			double WindowStart = 0.0;
+		};
+		std::unordered_map<int, JunctionMeter> Meters;
+		/** Arms (road, inbound direction) closed to heavy vehicles by an engaged meter: only trucks and buses are one-way with each other there, cars still pass. */
+		std::set<std::pair<int, int>> HeavyClosed;
+		bool bMetersBuilt = false;
+		void UpdateMeters();
+		void ApplyMeter(JunctionMeter& M, bool bActiveOpen);
+		/** Must a heavy vehicle coming in on Road (going Dir) wait at the stop line of this junction (another arm has the window)? */
+		bool MeterHolds(int Junction, int Road, int Dir) const;
+		/** The pair test of the reservation: Mine from FromS going Dir, Theirs at TheirS coming the other way. */
+		bool PairBlocked(int Road, int Dir, double FromS, const VehicleEnvelope& Mine, const VehicleEnvelope& Theirs, double TheirS) const;
+
+		mutable std::unordered_map<int, std::pair<double, double>> RoadGeom; // road -> narrowest carriageway, tightest bend (EntryReserved)
+		/** One road, one direction, one pair of shapes: the moving margin every metre and the refuges every 5 m, computed once (the geometry does not change). */
+		struct PairProfile
+		{
+			std::vector<double> Margin;  // carriageway minus what the pair needs side by side at s = i metres (-1 on a one-vehicle structure)
+			std::vector<int> NextRefuge; // at s = 5 k metres: the first k' >= k where one of them can stand aside for the other (size + 1 = none)
+		};
+		mutable std::unordered_map<std::string, PairProfile> PairProfiles;
 		const Network* NetPtr = nullptr;
 		std::vector<std::unique_ptr<WorldVehicle>> Vehicles;
 		std::unordered_map<int, size_t> IndexOfId;
@@ -312,8 +361,6 @@ namespace Hts
 		double RoadLength(int RoadId) const { return NetPtr->RoadOf(RoadId).Length(); }
 		void BuildSnapshot();
 		void ComputeGuard();
-		/** In view: a vehicle that has stood for JamPhaseAfter seconds goes on through the bodies in its way (the oldest of a knot of standing vehicles first). */
-		void PhaseThroughJams();
 		/** True when the vehicle with this index, already past its phantom distance, would materialise inside another body. */
 		bool OverlapsOthers(size_t Index) const;
 		std::vector<double> GuardStopIn; // by vehicle index: from the front bumper to the place the guard wants it to stop, Unlimited = none

@@ -151,6 +151,8 @@ namespace Hts
 		static double TravelTime(double Dist, double V, double A, double VMax);
 		static double ThroughSpeed(const JunctionVehicle& V, const NetConnector& C);
 		/** True when the vehicle can no longer stop at its line, even braking as hard as it can: it goes on and the others must make room. */
+		/** The connector's setback when the vehicle can still stop short of it, else 0 (it stops at the line: it cannot keep out of the swing any more). */
+		double EffectiveSetback(const JunctionVehicle& V, const NetConnector& C) const;
 		bool IsCommitted(const JunctionVehicle& V) const;
 		/** True while a vehicle that the patience rule let through still has the right of way. */
 		bool IsClaimed(const JunctionVehicle& V) const;

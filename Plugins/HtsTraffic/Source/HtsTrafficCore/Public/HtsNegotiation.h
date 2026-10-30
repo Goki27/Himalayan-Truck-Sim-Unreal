@@ -11,6 +11,7 @@
 #include "HtsManoeuvre.h"
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,7 @@ namespace Hts
 		double BlockMargin = 0.50;    // debris or a broken-down vehicle is passed this far off (game policy)
 		double Horizon = 150.0;       // a facing vehicle closer than this (bumper to bumper) and in sight starts a meeting
 		double ColumnGap = 25.0;      // same-direction vehicles this close behind a lead belong to its column
+		double ComfortSpare = 1.0;    // a fit with this much width to spare needs nothing from anybody: both drive on as usual (the IRC two-lane case)
 		double HoldGap = 6.0;         // the passer holds this far short of the yielder's zone
 		double SpotGap = 3.0;         // bumper gap between the spots of one column
 		double AlertReaction = 1.5;   // s: a driver already in a meeting reacts faster than the 2.5 s design value (game policy)
@@ -89,9 +91,14 @@ namespace Hts
 		double ReverseSpeedCar = 1.5, ReverseSpeedHeavy = 1.0;  // walking pace, game policy
 		double FlatGrade = 0.02;      // below this the road counts as level for Reg 21 (game policy)
 		double TimeRatio = 2.0;       // Reg 21 decides between options of one kind unless one takes more than this many times the other's time (game policy)
+		double OppositePenalty = 10.0; // s added to an option whose refuge needs the passer to swing into a passing place on its side: a bay on the own side is preferred (game policy)
 		double ProgressTimeout = 30.0;// s without progress -> Recover (re-plan)
 		int MaxReplans = 3;           // then Blocked (reasons logged), re-checked every BlockedRecheck s
 		double BlockedRecheck = 10.0;
+		/** Section reservation (head decision 30 Oct, game policy): two facing vehicles that cannot see each other yet start their meeting anyway when no
+		 *  refuge lies between them within this distance, so one of them waits at the last refuge instead of both entering a stretch nobody can pass in. */
+		double ReserveHorizon = 400.0;
+		bool bReserveSections = true;
 	};
 
 	/** The assessment of one meeting (kept for the log and the scenario captures). */
@@ -111,6 +118,7 @@ namespace Hts
 		double RefugeS = NoValue;               // the yielder lead's spot
 		int Replans = 0;
 		bool bBlocked = false;
+		bool bReserved = false;                 // started before they could see each other: no refuge between them (section reservation, game policy)
 		std::string Outcome;                    // "passed", "blocked: ...", ...
 		double MinClearance = Unlimited;        // smallest box-to-box distance while alongside (mirrors counted)
 	};
@@ -119,6 +127,8 @@ namespace Hts
 	{
 	public:
 		NegParams Params;
+		/** Where meeting ids come from: a director with many corridors gives them one counter, so an id names one meeting of the whole world. */
+		int* IdSource = nullptr;
 
 		/** One tick for every agent on this corridor. */
 		void Step(const Corridor& C, const std::vector<NegAgent>& Agents, double Time);
@@ -127,6 +137,10 @@ namespace Hts
 		const std::vector<MeetingRecord>& Records() const { return RecordList; }
 		/** Finished meetings, then the ones still running. */
 		std::vector<MeetingRecord> AllRecords() const;
+		/** Hands over the events logged since the last call and forgets them (a long session must not grow the log without end). */
+		std::vector<NegEvent> TakeEvents();
+		/** Forgets the finished meetings (their records were read). */
+		void ClearFinished() { RecordList.clear(); }
 		/** Agents skipped in the last step (no envelope, numbers not finite, Dir not +-1, repeated id). */
 		int Skipped() const { return SkippedCount; }
 
@@ -138,8 +152,8 @@ namespace Hts
 		double StretchMargin(const Corridor& C, const VehicleEnvelope& A, const VehicleEnvelope& B, double S0, double S1, bool bBays = true) const;
 		/** Room the yielder Y, standing where it actually stands, leaves for Passer (negative: not enough): the check before a passer is let through. */
 		double RoomLeft(const Corridor& C, const NegAgent& Y, const VehicleEnvelope& Passer) const;
-		/** Can Passer get past Stopped standing tucked in with the middle of its body at s, facing Dir? Also false where stopping is not allowed. */
-		bool SpotFits(const Corridor& C, const VehicleEnvelope& Stopped, double S, int Dir, const VehicleEnvelope& Passer, double* OutMargin = nullptr) const;
+		/** Can Passer get past Stopped standing tucked in with the middle of its body at s, facing Dir? Also false where stopping is not allowed. With bPasserBay the passer may swing into a passing place on its own side ("wait opposite"). */
+		bool SpotFits(const Corridor& C, const VehicleEnvelope& Stopped, double S, int Dir, const VehicleEnvelope& Passer, double* OutMargin = nullptr, bool bPasserBay = true) const;
 		/** The tucked line of a vehicle standing at s facing Dir (its own left edge, bays included, margin kept). */
 		double TuckLine(const Corridor& C, const VehicleEnvelope& E, double S, int Dir) const;
 		/** The normal driving line: keep left, 0.5 m inside the carriageway's own left edge when there is room (Reg 4(4); no bay, blocks avoided). */
@@ -166,9 +180,11 @@ namespace Hts
 		void Plan(const Corridor& C, Live& M, double Time, bool bRecover);
 		void Run(const Corridor& C, Live& M, double Time);
 		bool SideOption(const Corridor& C, const std::vector<int>& Col, const std::vector<int>& Other, bool bRecover, Live& M, std::map<int, double>& Spots,
-			std::map<int, double>& Lines, bool& bReverse, double& Cost, std::string& Why, ReverseResult& Rev) const;
+			std::map<int, double>& Lines, bool& bReverse, std::set<int>& Reversers, double& Cost, std::string& Why, ReverseResult& Rev) const;
 		void Set(int Id, NegState To, const NegCommand& Cmd, double Time);
 		const NegAgent* Find(int Id) const;
+		/** Is there any spot between the two where one could stand and let the other by? */
+		bool RefugeBetween(const Corridor& C, const NegAgent& A, const NegAgent& B) const;
 		std::vector<int> Column(const NegAgent& Lead) const;
 
 		std::vector<NegAgent> AgentList;

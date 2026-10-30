@@ -418,14 +418,17 @@ namespace Hts
 					const int K = GraphK >= 0 && GraphK < static_cast<int>(NetOfGraphConnector.size()) ? NetOfGraphConnector[static_cast<size_t>(GraphK)] : -1;
 					if (K >= 0) PhaseKey[static_cast<size_t>(K)] = static_cast<int>(S) * 256 + static_cast<int>(P);
 				}
-		// how far back a vehicle that gives way must stand: out of the swing of the (design) vehicles of the movements that have the priority
+		// how far back a vehicle that waits must stand: out of the swing of the (design) vehicles of every movement that comes near it. Phase 3 (30 Oct 2026):
+		// not only those with the priority -- a long vehicle turning out of a side road with a lower rank sweeps over a vehicle standing at a mark set for the
+		// priority movements only, and the junction admits it while that vehicle stands queued (the many-spurs soak: buses touching at junction mouths)
 		for (size_t K = 0; K < Connectors.size(); ++K)
 		{
 			double Back = 0.0;
 			for (int F : Connectors[K].Near)
 			{
 			// the vehicles that have the better right: those of a higher rank and, at a signal, those of the other phases (they drive through while this one stands at the red)
-			if (Connectors[static_cast<size_t>(F)].Rank >= Connectors[K].Rank && !(PhaseKey[static_cast<size_t>(K)] >= 0 && PhaseKey[static_cast<size_t>(F)] >= 0 && PhaseKey[static_cast<size_t>(K)] / 256 == PhaseKey[static_cast<size_t>(F)] / 256 && PhaseKey[static_cast<size_t>(K)] != PhaseKey[static_cast<size_t>(F)])) continue;
+				// (the same signal phase drives together and never sweeps over its own waiting line)
+				if (PhaseKey[static_cast<size_t>(K)] >= 0 && PhaseKey[static_cast<size_t>(K)] == PhaseKey[static_cast<size_t>(F)]) continue;
 				// (on a roundabout a vehicle enters the ring along a tangent and the ring is not swept the way a crossing is: the long vehicle is not allowed for there, a queue held back
 				// from the entry by it locks the ring up)
 				const bool bRing = Connectors[K].Junction >= 0 && Connectors[K].Junction < static_cast<int>(InGraph.Junctions.size()) && InGraph.Junctions[static_cast<size_t>(Connectors[K].Junction)].Kind == JunctionKind::Roundabout;

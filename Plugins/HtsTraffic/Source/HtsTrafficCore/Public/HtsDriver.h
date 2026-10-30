@@ -33,6 +33,10 @@ namespace Hts
 		double S = 0.0, D = 0.0;
 		double VAlong = 0.0; // speed along the road's own direction (+ with the road)
 		double HalfLen = 0.0, HalfWidth = 0.0;
+		double ShapeHalfWidth = 0.0; // the player's body before the bend allowance of RoadLocator::MakePlayerBody (0: not known, HalfWidth): the meetings take the
+		                             // bend from the road themselves (the swept band), the old rules and the contact test use HalfWidth
+		double ShapeD = 0.0;         // with ShapeHalfWidth: the d of the truck's own middle (a merged cover's middle is off it on a bend)
+		double ShapeHalfLen = 0.0;   // with ShapeHalfWidth: the truck's own half length along the road (a merged cover's s stretches on a bend)
 		int Dir = 1;         // direction of travel (+1 with the road); a stopped body keeps its facing
 		bool bIsPlayer = false;
 		int Road = -1;       // s and d only compare on the same road
@@ -97,6 +101,9 @@ namespace Hts
 		double ExternalStopIn = NoValue;
 		/** The ends of the road are the world's business (a junction, a dead end that it handles): the driver does not stop short of the end of his road. */
 		bool bEndsHandledOutside = false;
+		/** Meetings with oncoming vehicles are the meeting director's (Phase 3, Docs/TRAFFIC_RIGHT_OF_WAY.md): the driver's own first-brain rules (squeeze to the shoulder, its own
+		 *  yielding, the bend wait) stay out; it carries out the plan. Set by the world and the test worlds that run the director. */
+		bool bMeetingsDirected = false;
 		/** The vehicle ahead beyond the end of this road (on the next road or inside the junction), when there is one in range. */
 		bool bHasVirtualLead = false;
 		Body VirtualLead;           // S, D and Road of this body are not on the driver's road; only its speed and size count
@@ -122,6 +129,8 @@ namespace Hts
 	public:
 		int Id = 0;
 		const VehicleType* Type = nullptr;
+		/** Geometry, mass and brakes of the vehicle (from Type at Init): what the meeting negotiation plans with. */
+		VehicleEnvelope Envelope;
 		Personality Pers;
 		/** The one rule-breaking habit of this driver (drawn once in Init; tests may set it). */
 		Quirk Habit = Quirk::None;
@@ -188,6 +197,7 @@ namespace Hts
 		double AbortBodyS = 0.0, AbortBodyHalfLen = 0.0; // where that standing body is and how long it is
 		double DVel = 0.0;            // sideways speed (m/s, road +d): lane changes are steered, not slid
 		bool bReverseAllowed = true;  // the director says 0 while the vehicle behind has not yet made room
+		double ReverseSpeed = 1.6;    // m/s while backing up: the director's (walking pace, 1.0 heavy / 1.5 car), else the old 1.6
 		int YieldFor = -1;            // whom the current yield is for (agent id; -2 the player)
 		double SecondToot = -1.0;
 		std::string HornSituation;

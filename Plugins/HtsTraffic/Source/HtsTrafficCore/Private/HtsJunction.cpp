@@ -94,9 +94,15 @@ namespace Hts
 
 	bool JunctionControl::IsCommitted(const JunctionVehicle& V) const
 	{
-		const double Setback = V.Connector >= 0 && V.Connector < Net->ConnectorCount() ? Net->Connector(V.Connector).Setback : 0.0;
-		const double StopMark = ToEndOf(V) - V.HalfLen - Params.StopMargin - Setback;
+		// committed = it can no longer stop before the line itself (the setback is where to wait when that can still be reached, see EffectiveSetback)
+		const double StopMark = ToEndOf(V) - V.HalfLen - Params.StopMargin;
 		return V.V > 1.5 && StopMark < V.V * V.V / (2.0 * Max(V.MaxBrake, 1.0)) + 0.5;
+	}
+
+	double JunctionControl::EffectiveSetback(const JunctionVehicle& V, const NetConnector& C) const
+	{
+		const double Mark = ToEndOf(V) - V.HalfLen - Params.StopMargin - C.Setback;
+		return V.V <= 1.5 || Mark >= V.V * V.V / (2.0 * Max(V.MaxBrake, 1.0)) + 0.5 ? C.Setback : 0.0; // too late for the setback mark: it stops at the line
 	}
 
 	bool JunctionControl::IsClaimed(const JunctionVehicle& V) const
@@ -168,7 +174,7 @@ namespace Hts
 		if (V.bGhost && V.StoodFor > 0.0) return Now - V.StoodFor;
 		const auto It = Waits.find(V.Id);
 		if (It != Waits.end() && It->second.bStopped) return It->second.StoppedAt; // it has been standing at its mark since then
-		const double Mark = Max(0.0, ToEndOf(V) - V.HalfLen - Params.StopMargin - C.Setback);
+		const double Mark = Max(0.0, ToEndOf(V) - V.HalfLen - Params.StopMargin - EffectiveSetback(V, C));
 		return Now + TravelTime(Mark, V.V, V.Accel, ThroughSpeed(V, C));
 	}
 
@@ -284,7 +290,7 @@ namespace Hts
 		const NetConnector& C = Net->Connector(X.Connector);
 		const double ToEnd = ToEndOf(X);
 		const double FrontToEnd = ToEnd - X.HalfLen;
-		const double StopMark = FrontToEnd - Params.StopMargin - C.Setback; // from the vehicle's front to where it must stand
+		const double StopMark = FrontToEnd - Params.StopMargin - EffectiveSetback(X, C); // from the vehicle's front to where it must stand
 		Wait& W = Waits[X.Id];
 		W.LastSeen = Now;
 		W.ExitBlockedBy = -1;

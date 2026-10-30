@@ -77,7 +77,7 @@ namespace Hts
 		return Worst;
 	}
 
-	bool Negotiator::SpotFits(const Corridor& C, const VehicleEnvelope& Stopped, double S, int Dir, const VehicleEnvelope& Passer, double* OutMargin) const
+	bool Negotiator::SpotFits(const Corridor& C, const VehicleEnvelope& Stopped, double S, int Dir, const VehicleEnvelope& Passer, double* OutMargin, bool bPasserBay) const
 	{
 		if (!C.Valid() || !std::isfinite(S)) return false;
 		const double Hl = Stopped.Length() * 0.5;
@@ -90,8 +90,10 @@ namespace Hts
 		for (double X = S - Hl - 1.0; X <= S + Hl + 1.0 + 1e-9; X += NegSpotStep)
 		{
 			if (C.IsStructure(X)) return false;
+			// the passer's side with its own bay (a passer swings into a passing place on its side beside a yielder standing opposite it: "wait
+			// opposite a passing place on your right", UK Highway Code rule 155, the practice of single-track hill roads), over its whole length
 			double Far = Unlimited;
-			for (double Y = X - Passer.Length(); Y <= X + Passer.Length() + 1e-9; Y += 1.0) Far = Min(Far, C.LaneLimit(Y, -Own));
+			for (double Y = X - Passer.Length(); Y <= X + Passer.Length() + 1e-9; Y += 1.0) Far = Min(Far, !bPasserBay ? C.LaneLimit(Y, -Own) : Own < 0 ? C.RightLimit(Y) : C.LeftLimit(Y));
 			const double W = (Own < 0 ? C.LeftLimit(X) : C.RightLimit(X)) + Far;
 			const int I = C.R->Index(X);
 			const bool bDrop = Own < 0 ? C.R->DropLeftAtIndex(I) : C.R->DropRightAtIndex(I);
@@ -124,8 +126,8 @@ namespace Hts
 			double S = Y.S, D = 0.0;
 			if (!C.Project(P, Y.S, 20.0, S, D)) return -Unlimited;
 			const double Edge = D * Y.Dir; // towards the passer
-			double Far = Unlimited; // the passer keeps to the carriageway, and to the narrowest of it within its own length
-			for (double X = S - Passer.Length(); X <= S + Passer.Length() + 1e-9; X += 1.0) Far = Min(Far, Y.Dir > 0 ? C.LaneLimit(X, 1) : C.LaneLimit(X, -1));
+			double Far = Unlimited; // the passer keeps to the carriageway and a passing place on its side (as SpotFits), the narrowest of it within its own length
+			for (double X = S - Passer.Length(); X <= S + Passer.Length() + 1e-9; X += 1.0) Far = Min(Far, Y.Dir > 0 ? C.RightLimit(X) : C.LeftLimit(X));
 			const int I = C.R->Index(S);
 			const bool bDrop = Y.Dir > 0 ? C.R->DropRightAtIndex(I) : C.R->DropLeftAtIndex(I);
 			double Rmin = Unlimited;
@@ -174,7 +176,10 @@ namespace Hts
 
 	double Negotiator::PassLine(const Corridor& C, const VehicleEnvelope& E, double S, int Dir, bool bBays) const
 	{
-		return LineFor(C, E, S, Dir, E.Length() * 0.5, E.Length() * 0.5 + 30.0, bBays, 0.0);
+		// past a parked yielder with a passing place on its own side: the room where its body is (the narrowest over the body and 30 m ahead put the
+		// line into a 40 m bay only when all of that was inside it: a truck never swung in, ScenarioFuzz run 15 seed 7)
+		if (bBays) return LineFor(C, E, S, Dir, E.Length() * 0.5, E.Length() * 0.5, true, 0.0);
+		return LineFor(C, E, S, Dir, E.Length() * 0.5, E.Length() * 0.5 + 30.0, false, 0.0);
 	}
 
 	double Negotiator::DriveLine(const Corridor& C, const VehicleEnvelope& E, double S, int Dir) const
@@ -209,6 +214,22 @@ namespace Hts
 			if (From != To) EventList.push_back(NegEvent{ Time, Id, From, To, Next.Why });
 		}
 		Commands[Id] = Next;
+	}
+
+	std::vector<NegEvent> Negotiator::TakeEvents()
+	{
+		std::vector<NegEvent> Out;
+		Out.swap(EventList);
+		return Out;
+	}
+
+	bool Negotiator::RefugeBetween(const Corridor& C, const NegAgent& A, const NegAgent& B) const
+	{
+		// a stretch both fit through while moving needs no reservation at all
+		if (StretchMargin(C, *A.Env, *B.Env, Min(A.S, B.S), Max(A.S, B.S), false) >= 0.0) return true;
+		for (double S = Min(A.S, B.S); S <= Max(A.S, B.S) + 1e-9; S += 5.0)
+			if (SpotFits(C, *A.Env, S, A.Dir, *B.Env) || SpotFits(C, *B.Env, S, B.Dir, *A.Env)) return true;
+		return false;
 	}
 
 	std::vector<int> Negotiator::Column(const NegAgent& Lead) const
@@ -290,6 +311,7 @@ namespace Hts
 		{
 			double Gap;
 			int A, B;
+			bool bReserved;
 		};
 		std::vector<Pair> Pairs;
 		for (const NegAgent& A : AgentList)
@@ -312,23 +334,37 @@ namespace Hts
 			const double Sa = StoppingDistance(*A.Env, std::fabs(A.V), C.R->Grade(A.S, 1), C.Mu, Params.AlertReaction);
 			const double Sb = StoppingDistance(*Near->Env, std::fabs(Near->V), C.R->Grade(Near->S, -1), C.Mu, Params.AlertReaction);
 			const double Hz = Clamp(2.0 * (Sa + Sb) + 60.0, Params.Horizon, 400.0); // game policy: twice both stopping distances, so a refuge can still be reached
-			if (Gap > Hz) continue;
+			if (Gap > Max(Hz, Params.bReserveSections ? Params.ReserveHorizon : 0.0)) continue;
 			// in sight of each other over the terrain (or close enough to hear and see round the bend: 10 m)
 			const bool bSee = Gap < 10.0 || (C.CanSee(A.S, A.D, NegEye(*A.Env), Near->S, Near->D, Near->Env->Height) && C.CanSee(Near->S, Near->D, NegEye(*Near->Env), A.S, A.D, A.Env->Height));
-			if (!bSee) continue;
-			Pairs.push_back(Pair{ Gap, A.Id, Near->Id });
+			// in sight and within the horizon; or, out of sight, a stretch with no refuge between them (section reservation, game policy)
+			bool bReserve = !bSee && Params.bReserveSections && Gap <= Params.ReserveHorizon && !RefugeBetween(C, A, *Near);
+			if (!bReserve && bSee && Gap > Hz && Params.bReserveSections && Gap <= Params.ReserveHorizon)
+			{
+				// in sight but beyond the horizon: where they will meet (by their speeds) has no refuge near it (a long single-lane bridge or cut): the meeting
+				// starts now, while each can still stop at the mouth of it, instead of when both are inside it and one has to back out
+				const double Va = Max(std::fabs(A.V), 1.0), Vb = Max(std::fabs(Near->V), 1.0);
+				const double Meet = A.S + (Near->S - A.S) * Va / (Va + Vb);
+				NegAgent Ma = A, Mb = *Near;
+				Ma.S = Meet - 0.25 * Hz;
+				Mb.S = Meet + 0.25 * Hz;
+				bReserve = !RefugeBetween(C, Ma, Mb);
+			}
+			if (!(bSee && Gap <= Hz) && !bReserve) continue;
+			Pairs.push_back(Pair{ Gap, A.Id, Near->Id, !(bSee && Gap <= Hz) });
 		}
 		std::stable_sort(Pairs.begin(), Pairs.end(), [](const Pair& X, const Pair& Y) { return X.Gap < Y.Gap; });
 		for (const Pair& P : Pairs)
 		{
 			if (Busy.count(P.A) != 0 || Busy.count(P.B) != 0) continue;
 			Live M;
-			M.Rec.Id = NextMeeting++;
+			M.Rec.Id = IdSource != nullptr ? (*IdSource)++ : NextMeeting++;
 			M.Rec.LeadA = P.A;
 			M.Rec.LeadB = P.B;
 			M.Rec.ColA = Column(*Find(P.A));
 			M.Rec.ColB = Column(*Find(P.B));
 			M.Rec.Started = Time;
+			M.Rec.bReserved = P.bReserved;
 			M.LastProgress = Time;
 			for (int Id : M.Rec.ColA) Busy.insert(Id);
 			for (int Id : M.Rec.ColB) Busy.insert(Id);
@@ -338,11 +374,12 @@ namespace Hts
 	}
 
 	bool Negotiator::SideOption(const Corridor& C, const std::vector<int>& Col, const std::vector<int>& Other, bool bRecover, Live& M, std::map<int, double>& Spots,
-		std::map<int, double>& Lines, bool& bReverse, double& Cost, std::string& Why, ReverseResult& Rev) const
+		std::map<int, double>& Lines, bool& bReverse, std::set<int>& Reversers, double& Cost, std::string& Why, ReverseResult& Rev) const
 	{
 		(void)M;
 		Spots.clear();
 		Lines.clear();
+		Reversers.clear();
 		bReverse = false;
 		Cost = Unlimited;
 		const NegAgent* Lead = Find(Col[0]);
@@ -352,14 +389,10 @@ namespace Hts
 			Why = "missing";
 			return false;
 		}
-		for (int Id : Col)
-			if (Find(Id) != nullptr && Find(Id)->bPlayer)
-			{
-				Why = "the player's side: the AI does not command the player";
-				return false;
-			}
 		const int Dir = Lead->Dir;
 		const double Mu = C.Mu;
+		bool bPlayerSide = false;
+		for (int Id : Col) bPlayerSide |= Find(Id) != nullptr && Find(Id)->bPlayer;
 		auto FitsAll = [&](const NegAgent& Me, double S, double* Margin)
 		{
 			double Worst = Unlimited;
@@ -373,6 +406,37 @@ namespace Hts
 			}
 			if (Margin != nullptr) *Margin = Worst;
 			return true;
+		};
+		if (bPlayerSide)
+		{
+			// the AI does not command the player; but a player who stands alone where the other side fits past him has made the room already: he is the
+			// refuge, and the other side passes him (nobody waits in a bay for a truck that is parked)
+			// (where he actually stands, his real outline: a no-stop zone is about choosing a place to stop, not about getting past one who stands there)
+			bool bRoom = Col.size() == 1 && std::fabs(Lead->V) < 0.3;
+			for (int Id : Other)
+				if (bRoom && Find(Id) != nullptr) bRoom = RoomLeft(C, *Lead, *Find(Id)->Env) >= 0.0;
+			if (bRoom)
+			{
+				Spots[Lead->Id] = Lead->S;
+				Lines[Lead->Id] = Lead->D;
+				Cost = 0.0;
+				Why = "the player stands where the other side fits past him";
+				return true;
+			}
+			Why = "the player's side: the AI does not command the player";
+			return false;
+		}
+		// a refuge that works only with the passer swinging into a passing place on its side costs more than one in a bay on the own side
+		auto OppositeCost = [&]()
+		{
+			for (const auto& [Id, S] : Spots)
+			{
+				const NegAgent* A = Find(Id);
+				if (A == nullptr) continue;
+				for (int O : Other)
+					if (Find(O) != nullptr && !SpotFits(C, *A->Env, S, A->Dir, *Find(O)->Env, nullptr, false)) return Params.OppositePenalty;
+			}
+			return 0.0;
 		};
 		// the passer's lead must be able to stop short of the zone of the yielder's lead: its stop line, in its own direction
 		auto PasserCanHold = [&](double SpotS, double YHl)
@@ -448,7 +512,7 @@ namespace Hts
 			if (bOk)
 			{
 				// time to get there at a moderate 5 m/s plus stopping and tucking in (rough, used only to compare)
-				Cost = MaxDist / 5.0 + 3.0;
+				Cost = MaxDist / 5.0 + 3.0 + OppositeCost();
 				Why = NegFmt("pull in ahead (%.0f m)", MaxDist);
 				return true;
 			}
@@ -457,111 +521,154 @@ namespace Hts
 			Lines.clear();
 		}
 
-		// 2. reverse: one vehicle only (a column backing up together is not attempted: known limitation)
-		if (Col.size() > 1)
+		// 2. reverse: the whole column, last vehicle first. The rear one backs up first; each one ahead goes to a refuge ahead of the one behind it. Every
+		// member's reverse is simulated with its own limits, with the members behind it standing at their targets and everybody else where they are.
 		{
-			Why += NegFmt("; a column of %.0f would have to reverse (not attempted)", static_cast<double>(Col.size()));
-			return false;
-		}
-		const VehicleEnvelope& E = *Lead->Env;
-		const double MaxRev = bRecover ? Params.MaxReverseRecover : (E.IsHeavy() ? Params.MaxReverseHeavy : Params.MaxReverseCar);
-		const double Speed = E.IsHeavy() ? Params.ReverseSpeedHeavy : Params.ReverseSpeedCar;
-		int Tried = 0;
-		bool bInRun = false;
-		std::string LastWhy = "no refuge behind";
-		for (double Back = 0.0; Back <= MaxRev + 1e-9 && Tried < 3; Back += NegSpotStep)
-		{
-			const double S = Lead->S - Dir * Back;
-			const bool bFits = FitsAll(*Lead, S, nullptr);
-			if (!bFits)
+			std::map<int, double> RSpots, RLines;
+			std::set<int> RSet;
+			std::vector<Obb> Placed;     // members behind, at their targets
+			double LimitU = -Unlimited;  // front of the spot of the member behind, along the column's direction
+			double MaxTime = 0.0;
+			ReverseResult Longest;
+			std::string Fail;
+			for (int K = static_cast<int>(Col.size()) - 1; K >= 0 && Fail.empty(); --K)
 			{
-				bInRun = false;
-				continue;
-			}
-			if (bInRun) continue; // one plan per run of fitting spots: its nearest end
-			bInRun = true;
-			bool bRoomNow = Back < 0.5;
-			for (int Id : Other)
-				if (bRoomNow && Find(Id) != nullptr && RoomLeft(C, *Lead, *Find(Id)->Env) < 0.0) bRoomNow = false;
-			if (bRoomNow)
-			{
-				// it already stands in a refuge, tucked in far enough: it only has to stay
-				Spots[Lead->Id] = S;
-				Lines[Lead->Id] = TuckLine(C, E, S, Dir);
-				Cost = 3.0;
-				Why = "stands in a refuge";
-				return true;
-			}
-			// within this run: the spot with the most room for the passer, and at least 1.5 wheelbases in from the run's near end so it can tuck in on the way
-			double TargetS = S, BestM = -Unlimited;
-			for (double In = 0.0; Back + In <= MaxRev + 1e-9; In += NegSpotStep)
-			{
-				double Mg = 0.0;
-				const double X = S - Dir * In;
-				if (!FitsAll(*Lead, X, &Mg)) break;
-				const bool bDeepEnough = In >= 1.5 * E.Wheelbase;
-				if (Mg > BestM + 0.01 || (Mg >= BestM - 0.01 && bDeepEnough && (TargetS - S) * -Dir < 1.5 * E.Wheelbase))
+				const NegAgent* A = Find(Col[static_cast<size_t>(K)]);
+				if (A == nullptr)
 				{
-					BestM = Max(BestM, Mg);
-					TargetS = X;
-				}
-			}
-			ReverseRequest Q;
-			Q.Env = E;
-			Q.Start = Lead->Rear;
-			Q.Dir = Dir;
-			Q.TargetS = TargetS;
-			Q.TargetD = TuckLine(C, E, TargetS, Dir);
-			Q.MaxDistance = MaxRev + E.Length();
-			Q.Speed = Speed;
-			Q.EdgeMargin = Params.EdgeMargin;
-			Q.DropMargin = Params.DropMargin;
-			for (const NegAgent& X : AgentList)
-			{
-				if (X.Id == Lead->Id) continue;
-				Obb B = BodyBox(*X.Env, X.Rear, true);
-				B.Owner = X.Id;
-				Q.Obstacles.push_back(B);
-			}
-			++Tried;
-			ReverseResult R = PlanReverse(C, Q);
-			for (int Deeper = 0; R.bFeasible && Deeper < 4; ++Deeper)
-			{
-				NegAgent End = *Lead;
-				End.Rear = R.End;
-				End.S = BodyS(C, E, R.End, Q.TargetS);
-				bool bRoom = true;
-				for (int Id : Other)
-					if (Find(Id) != nullptr && RoomLeft(C, End, *Find(Id)->Env) < 0.0) bRoom = false;
-				if (bRoom) break;
-				// it would end not tucked in: a few metres further in, if that still fits
-				const double Next = Q.TargetS - Dir * 3.0;
-				if (!FitsAll(*Lead, Next, nullptr) || std::fabs(Next - Lead->S) > MaxRev)
-				{
-					R.bFeasible = false;
-					R.Reason = "the reverse ends without leaving room for the other vehicle";
+					Fail = "missing";
 					break;
 				}
-				Q.TargetS = Next;
-				Q.TargetD = TuckLine(C, E, Next, Dir);
-				TargetS = Next;
-				R = PlanReverse(C, Q);
+				const VehicleEnvelope& E = *A->Env;
+				const double Hl = A->HalfLen();
+				const double MaxRev = bRecover ? Params.MaxReverseRecover : (E.IsHeavy() ? Params.MaxReverseHeavy : Params.MaxReverseCar);
+				const double Speed = E.IsHeavy() ? Params.ReverseSpeedHeavy : Params.ReverseSpeedCar;
+				const double U0 = A->S * Dir;
+				auto ClearOfBehind = [&](double U) { return U - Hl >= LimitU + Params.SpotGap; };
+				// already standing in a refuge, tucked in far enough, clear of the member behind: it stays where it is
+				bool bRoomNow = ClearOfBehind(U0) && std::fabs(A->V) < 0.3;
+				for (int Id : Other)
+					if (bRoomNow && Find(Id) != nullptr && RoomLeft(C, *A, *Find(Id)->Env) < 0.0) bRoomNow = false;
+				if (bRoomNow)
+				{
+					RSpots[A->Id] = A->S;
+					RLines[A->Id] = A->D;
+					LimitU = U0 + Hl;
+					Obb B = BodyBox(E, A->Rear, true);
+					B.Owner = A->Id;
+					Placed.push_back(B);
+					continue;
+				}
+				int Tried = 0;
+				bool bInRun = false, bDone = false;
+				std::string LastWhy = "no refuge behind";
+				for (double Back = 0.0; Back <= MaxRev + 1e-9 && Tried < 3 && !bDone; Back += NegSpotStep)
+				{
+					const double U = U0 - Back;
+					if (!ClearOfBehind(U))
+					{
+						LastWhy = "no refuge ahead of the vehicle behind it";
+						break;
+					}
+					if (!FitsAll(*A, U * Dir, nullptr))
+					{
+						bInRun = false;
+						continue;
+					}
+					if (bInRun) continue; // one plan per run of fitting spots
+					bInRun = true;
+					// within this run: the spot with the most room for the passer, at least 1.5 wheelbases in from the run's near end to tuck in on the way
+					double TargetS = U * Dir, BestM = -Unlimited;
+					for (double In = 0.0; Back + In <= MaxRev + 1e-9; In += NegSpotStep)
+					{
+						double Mg = 0.0;
+						const double X = U - In;
+						if (!ClearOfBehind(X) || !FitsAll(*A, X * Dir, &Mg)) break;
+						const bool bDeep = In >= 1.5 * E.Wheelbase;
+						if (Mg > BestM + 0.01 || (Mg >= BestM - 0.01 && bDeep && U - TargetS * Dir < 1.5 * E.Wheelbase))
+						{
+							BestM = Max(BestM, Mg);
+							TargetS = X * Dir;
+						}
+					}
+					ReverseRequest Q;
+					Q.Env = E;
+					Q.Start = A->Rear;
+					Q.Dir = Dir;
+					Q.TargetS = TargetS;
+					Q.TargetD = TuckLine(C, E, TargetS, Dir);
+					Q.MaxDistance = MaxRev + E.Length();
+					Q.Speed = Speed;
+					Q.EdgeMargin = Params.EdgeMargin;
+					Q.DropMargin = Params.DropMargin;
+					Q.Obstacles = Placed;
+					for (const NegAgent& X : AgentList)
+					{
+						if (std::find(Col.begin(), Col.end(), X.Id) != Col.end()) continue; // column members: behind ones are in Placed, ones ahead are not in the way
+						Obb B = BodyBox(*X.Env, X.Rear, true);
+						B.Owner = X.Id;
+						Q.Obstacles.push_back(B);
+					}
+					++Tried;
+					ReverseResult R = PlanReverse(C, Q);
+					for (int Deeper = 0; R.bFeasible && Deeper < 4; ++Deeper)
+					{
+						NegAgent End = *A;
+						End.Rear = R.End;
+						End.S = BodyS(C, E, R.End, Q.TargetS);
+						bool bRoom = true;
+						for (int Id : Other)
+							if (Find(Id) != nullptr && RoomLeft(C, End, *Find(Id)->Env) < 0.0) bRoom = false;
+						if (bRoom) break;
+						// it would end not tucked in: a few metres further in, if that still fits
+						const double Next = Q.TargetS - Dir * 3.0;
+						if (!ClearOfBehind(Next * Dir) || !FitsAll(*A, Next, nullptr) || std::fabs(Next - A->S) > MaxRev)
+						{
+							R.bFeasible = false;
+							R.Reason = "the reverse ends without leaving room for the other vehicle";
+							break;
+						}
+						Q.TargetS = Next;
+						Q.TargetD = TuckLine(C, E, Next, Dir);
+						R = PlanReverse(C, Q);
+					}
+					if (R.bFeasible)
+					{
+						RSpots[A->Id] = Q.TargetS;
+						RLines[A->Id] = R.Line;
+						RSet.insert(A->Id);
+						LimitU = Q.TargetS * Dir + Hl;
+						Obb B = BodyBox(E, R.End, true);
+						B.Owner = A->Id;
+						Placed.push_back(B);
+						MaxTime = Max(MaxTime, R.Distance / Speed);
+						if (R.Distance >= Longest.Distance) Longest = R;
+						bDone = true;
+					}
+					else
+					{
+						LastWhy = "reverse infeasible: " + R.Reason;
+						Rev = R;
+					}
+				}
+				if (!bDone) Fail = (Col.size() > 1 ? NegFmt("member %.0f: ", static_cast<double>(K)) : std::string()) + LastWhy + NegFmt(" (limit %.0f m)", MaxRev);
 			}
-			if (R.bFeasible)
+			if (Fail.empty())
 			{
-				Spots[Lead->Id] = TargetS;
-				Lines[Lead->Id] = R.Line;
-				bReverse = true;
-				Rev = R;
-				Cost = R.Distance / Speed + 5.0;
-				Why = NegFmt("reverse %.0f m (min edge margin %.2f m)", R.Distance, R.MinEdgeMargin);
+				Spots = RSpots;
+				Lines = RLines;
+				Reversers = RSet;
+				bReverse = !RSet.empty();
+				if (bReverse) Rev = Longest;
+				// the members back up one after the other: their times add up only partly (the one ahead starts when the one behind has room), so the longest plus a few seconds each
+				Cost = MaxTime + 5.0 + 3.0 * static_cast<double>(Col.size() - 1) + OppositeCost();
+				Why = bReverse ? NegFmt("reverse %.0f m (min edge margin %.2f m)", Longest.Distance, Longest.MinEdgeMargin) + (Col.size() > 1 ? NegFmt(", a column of %.0f, last first", static_cast<double>(Col.size())) : std::string())
+							   : "stands in a refuge";
 				return true;
 			}
-			LastWhy = "reverse infeasible: " + R.Reason;
-			Rev = R;
+			Why += "; " + Fail;
+			return false;
 		}
-		Why += "; " + LastWhy + NegFmt(" (limit %.0f m)", MaxRev);
-		return false;
 	}
 
 	void Negotiator::Plan(const Corridor& C, Live& M, double Time, bool bRecover)
@@ -599,18 +706,21 @@ namespace Hts
 			Cmd.Meeting = R.Id;
 			Cmd.SpeedCap = PassingSpeedFor(Margin + PassingClearance(0.0));
 			Cmd.Why = NegFmt("fits with %.2f m to spare: keep left, pass at %.1f m/s", Margin, Cmd.SpeedCap);
-			for (int Id : M.Passers) Set(Id, NegState::Pass, Cmd, Time);
+			// plenty of room: nobody changes anything (a two-lane road); a tight fit: hard to the own edge at the speed the spare width allows
+			const NegState St = Margin >= Params.ComfortSpare ? NegState::Drive : NegState::Pass;
+			for (int Id : M.Passers) Set(Id, St, Cmd, Time);
 			return;
 		}
 		R.bFits = false;
 		// 2. options of each side
 		std::map<int, double> SpotsA, LinesA, SpotsB, LinesB;
 		bool bRevA = false, bRevB = false;
+		std::set<int> RevSetA, RevSetB;
 		double CostA = Unlimited, CostB = Unlimited;
 		std::string WhyA, WhyB;
 		ReverseResult RevA, RevB;
-		const bool bOkA = SideOption(C, R.ColA, R.ColB, bRecover, M, SpotsA, LinesA, bRevA, CostA, WhyA, RevA);
-		const bool bOkB = SideOption(C, R.ColB, R.ColA, bRecover, M, SpotsB, LinesB, bRevB, CostB, WhyB, RevB);
+		const bool bOkA = SideOption(C, R.ColA, R.ColB, bRecover, M, SpotsA, LinesA, bRevA, RevSetA, CostA, WhyA, RevA);
+		const bool bOkB = SideOption(C, R.ColB, R.ColA, bRecover, M, SpotsB, LinesB, bRevB, RevSetB, CostB, WhyB, RevB);
 		R.OptionA = (bOkA ? "can: " : "cannot: ") + WhyA;
 		R.OptionB = (bOkB ? "can: " : "cannot: ") + WhyB;
 		int Side = -1;
@@ -632,9 +742,19 @@ namespace Hts
 		const int Previous = R.YieldSide;
 		// 3. the right-of-way model (Docs/TRAFFIC_RIGHT_OF_WAY.md), first rule that decides wins
 		const double Mid = 0.5 * (A->S + B->S);
+		// R0: the player stands where the other side fits past him (the only way the player's side can be feasible): he is the refuge, nobody waits in a bay
+		// for a truck that is not coming
+		{
+			const bool bPa = bOkA && A->bPlayer, bPb = bOkB && B->bPlayer;
+			if (bPa != bPb)
+			{
+				Side = bPa ? 0 : 1;
+				R.Rule = std::string("standing: ") + (bPa ? "A" : "B") + ", the player, stands where the other fits past him; the other passes";
+			}
+		}
 		// a re-plan keeps the side that was already making room while it still can (no oscillation, 3.10)
-		if (bRecover && Previous == 0 && bOkA) { Side = 0; R.Rule = "latched: A keeps making room (re-plan)"; }
-		if (bRecover && Previous == 1 && bOkB) { Side = 1; R.Rule = "latched: B keeps making room (re-plan)"; }
+		if (Side < 0 && bRecover && Previous == 0 && bOkA) { Side = 0; R.Rule = "latched: A keeps making room (re-plan)"; }
+		if (Side < 0 && bRecover && Previous == 1 && bOkB) { Side = 1; R.Rule = "latched: B keeps making room (re-plan)"; }
 		if (Side < 0 && bOkA != bOkB)
 		{
 			Side = bOkA ? 0 : 1;
@@ -716,7 +836,7 @@ namespace Hts
 			Cmd.TargetS = M.Spot[Id];
 			Cmd.TargetD = M.Line[Id];
 			Cmd.Why = R.Rule;
-			const bool bRev = R.bReverse && Id == M.Yielders[0];
+			const bool bRev = (Side == 0 ? RevSetA : RevSetB).count(Id) != 0;
 			M.bReversing[Id] = bRev;
 			Cmd.SpeedCap = bRev ? (Y->Env->IsHeavy() ? Params.ReverseSpeedHeavy : Params.ReverseSpeedCar) : Unlimited;
 			Set(Id, bRev ? NegState::Reverse : NegState::PullIn, Cmd, Time);
@@ -751,16 +871,31 @@ namespace Hts
 	void Negotiator::Run(const Corridor& C, Live& M, double Time)
 	{
 		MeetingRecord& R = M.Rec;
-		for (int Id : R.ColA)
-			if (Find(Id) == nullptr) M.bDone = true;
-		for (int Id : R.ColB)
-			if (Find(Id) == nullptr) M.bDone = true;
-		if (M.bDone)
+		// a member that left the road leaves the meeting; the next of its column takes the lead (the rest of a line still passing parked yielders must
+		// not lose its meeting: the whole-brain fuzz had the next bus drive into them, MeetingRobust_ALeadThatLeavesIsReplacedByTheNextOfItsColumn)
+		const auto Gone = [this](int Id) { return Find(Id) == nullptr; };
+		for (std::vector<int>* Col : { &R.ColA, &R.ColB })
+			for (auto It = Col->begin(); It != Col->end();)
+			{
+				if (!Gone(*It)) { ++It; continue; }
+				const int Id = *It;
+				M.Yielders.erase(std::remove(M.Yielders.begin(), M.Yielders.end(), Id), M.Yielders.end());
+				M.Passers.erase(std::remove(M.Passers.begin(), M.Passers.end(), Id), M.Passers.end());
+				M.Spot.erase(Id);
+				M.Line.erase(Id);
+				M.bReversing.erase(Id);
+				Commands.erase(Id);
+				It = Col->erase(It);
+			}
+		if (R.ColA.empty() || R.ColB.empty())
 		{
+			M.bDone = true;
 			R.Ended = Time;
-			R.Outcome = "ended: a member left the road";
+			R.Outcome = "ended: one side left the road";
 			return;
 		}
+		R.LeadA = R.ColA[0];
+		R.LeadB = R.ColB[0];
 		// clearance between the two columns while alongside (boxes over the mirrors where mirrors meet the other's body)
 		for (int Ia : R.ColA)
 			for (int Ib : R.ColB)
@@ -786,6 +921,23 @@ namespace Hts
 				M.LastProgress = Time;
 			}
 			return;
+		}
+
+		// a column backs up last vehicle first: a member waits while one behind it is still backing up
+		for (size_t K = 0; K < M.Yielders.size(); ++K)
+		{
+			const int Id = M.Yielders[K];
+			if (M.bReversing.count(Id) == 0 || !M.bReversing[Id] || CommandFor(Id).State != NegState::Reverse) continue;
+			bool bWait = false;
+			for (size_t J = K + 1; J < M.Yielders.size(); ++J)
+			{
+				const int Bh = M.Yielders[J];
+				if (M.bReversing.count(Bh) != 0 && M.bReversing[Bh] && CommandFor(Bh).State != NegState::Refuge) bWait = true;
+			}
+			const NegAgent* Y = Find(Id);
+			NegCommand Cur = CommandFor(Id);
+			Cur.SpeedCap = bWait ? 0.0 : (Y->Env->IsHeavy() ? Params.ReverseSpeedHeavy : Params.ReverseSpeedCar);
+			Commands[Id] = Cur;
 		}
 
 		// yielders reaching their refuge
@@ -838,18 +990,24 @@ namespace Hts
 			if (!R.bFits && Cur.State == NegState::Hold && bAllParked)
 			{
 				// the narrowest point it passes the parked yielders at decides the speed: clearance by speed, never less than 0.3 m
-				double Mg = Unlimited;
+				double Mg = Unlimited, MgLane = Unlimited;
 				for (int Y : M.Yielders)
 				{
 					const NegAgent* Ya = Find(Y);
-					double Sm = 0.0;
+					double Sm = 0.0, Sl = 0.0;
 					SpotFits(C, *Ya->Env, Ya->S, Ya->Dir, *P->Env, &Sm);
+					SpotFits(C, *Ya->Env, Ya->S, Ya->Dir, *P->Env, &Sl, false);
 					Mg = Min(Mg, Sm);
+					MgLane = Min(MgLane, Sl);
 				}
 				NegCommand Cmd;
 				Cmd.Meeting = R.Id;
 				Cmd.SpeedCap = Max(PassingSpeedFor(Max(0.0, Mg) + PassingClearance(0.0)), 1.0);
+				// it gets by only by swinging into a passing place on its own side, round a vehicle that stands opposite it: a walking-pace manoeuvre (a
+				// truck at 40 km/h does not get into a 40 m bay and out again: ScenarioFuzz run 15, seed 7, two Tahrs touched)
+				if (MgLane < 0.0) Cmd.SpeedCap = Min(Cmd.SpeedCap, PassingSpeedFor(PassingClearance(0.0)));
 				Cmd.Why = NegFmt("the way is clear: pass at %.1f m/s (spare width %.2f m)", Cmd.SpeedCap, Mg);
+				Cmd.bUseRefuges = true; // the parked yielders' spots count a passing place on the passer's side: its line may use it
 				Set(Id, NegState::Pass, Cmd, Time);
 			}
 		}

@@ -125,6 +125,9 @@ namespace Hts
 		// on a bend the straight truck's front and rear corners stand out of its lane arc by sqrt((r + w)^2 + L^2) - (r + w): taken as if
 		// it were on the inside (r = the lane radius there), where they swing into the other lane. A bus and the player's truck overlapped
 		// on a hairpin while the road frame said they cleared (playtest 2026-10-26, nainital_kainchi s09)
+		B.ShapeHalfWidth = B.HalfWidth;
+		B.ShapeD = B.D;
+		B.ShapeHalfLen = B.HalfLen;
 		const double K = Net->RoadOf(Loc.Road).AbsCurvature(Loc.S);
 		if (K > 1.0e-4)
 		{
@@ -144,11 +147,18 @@ namespace Hts
 		const Vec2 F = Forward.Normalized();
 		const double Half = 0.5 * HalfLen;
 		const Vec2 Rt = F.Right();
+		// the shape the meetings use: the whole truck turned against the road at its middle (a half's own turn against the arc on a bend is the bend,
+		// which the meetings take from the road themselves)
+		Body Whole;
+		const double Shape = MakePlayerBody(P, Height, Forward, Velocity, HalfLen, HalfWidth, HintRoad, Whole) ? Whole.ShapeHalfWidth : 0.0;
 		for (const double Side : { 1.0, -1.0 })
 		{
 			const Vec2 C = P + F * (Side * Half);
 			Body B;
 			if (!MakePlayerBody(C, Height, Forward, Velocity, Half, HalfWidth, HintRoad, B)) continue;
+			B.ShapeHalfWidth = Whole.Road == B.Road ? Shape : 0.0; // across a junction's mouth (two roads): not known, the cover is used
+			B.ShapeD = Whole.D;
+			B.ShapeHalfLen = Whole.HalfLen;
 			// the half's own cover on its road: its outline every 0.4 m projected, exact on a bend (a box's s stretches on the inside of the
 			// bend, its edges bulge out of the lane arc: the one box's yaw and swing terms missed up to 1.6 m of s on a 10 m hairpin)
 			const Road& Rd = Net->RoadOf(B.Road);

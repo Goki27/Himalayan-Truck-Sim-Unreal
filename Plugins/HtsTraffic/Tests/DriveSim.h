@@ -39,6 +39,7 @@ namespace HtsTestUtil
 		int NextId = 1;
 		std::function<bool(bool)> HornSlot;
 		bool bDebug = false;
+		bool bMeetingsDirected = true; // the director runs here: the drivers carry out its plans (Phase 3); false only to look at the first brain alone
 		/** The rule-breaker dial (WorldParams::RuleBreakerScale): 0 here, so every driver of a scenario is by the book unless the test gives him a Habit itself. */
 		double QuirkScale = 0.0;
 
@@ -144,6 +145,7 @@ namespace HtsTestUtil
 				Env.HornSlot = HornSlot;
 				Env.Events = &Events;
 				Env.bDebug = bDebug;
+				Env.bMeetingsDirected = bMeetingsDirected;
 				if (!D.Tick(Env, Dt))
 				{
 					Drivers.erase(Drivers.begin() + static_cast<std::ptrdiff_t>(I));
