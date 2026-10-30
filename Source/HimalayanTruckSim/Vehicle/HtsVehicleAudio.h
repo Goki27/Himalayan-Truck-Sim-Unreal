@@ -12,12 +12,14 @@
 #include "Sound/SoundBase.h"
 #include "Vehicle/Core/HtsAudLogic.h"
 #include "Vehicle/Core/HtsAudProfiles.h"
+#include "Vehicle/Core/HtsAudRain.h"
 #include "Vehicle/Core/HtsAudTraffic.h"
 #include "HtsVehicleAudio.generated.h"
 
 class UAudioComponent;
 class UHtsVehicleSpec;
 class UHtsVehicleSynthComponent;
+class UHtsRainVoiceComponent;
 struct FHtsVehicleOutput;
 
 namespace HtsEnv { struct Sample; struct Event; }
@@ -128,6 +130,8 @@ private:
 	void ProbeSurface(float Dt);
 	void UpdateTraffic(float Dt);
 	void OnEnvEvent(const HtsEnv::Event& E);
+	void UpdateRain(const HtsAud::AudioOut& A, float Dt);
+	void ProbeRainPlace(float Dt);
 
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Layer[4];
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> HornVoice[3];
@@ -142,6 +146,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> SquealVoice;
 	UPROPERTY(Transient) TObjectPtr<UHtsVehicleSynthComponent> EngineVoice;
 	UPROPERTY(Transient) TArray<TObjectPtr<UHtsVehicleSynthComponent>> TrafficVoice;
+	UPROPERTY(Transient) TObjectPtr<UHtsRainVoiceComponent> RainVoice;
 
 	TUniquePtr<HtsAud::VehicleAudioLogic> Logic;
 	TUniquePtr<HtsAud::TrafficVoicePool> Traffic;
@@ -171,6 +176,18 @@ private:
 	// weather
 	float WeatherPushAge = 99.f, WeatherPullT = 0.f;
 	FDelegateHandle EnvEventHandle;
+	// the recorded rain and storm (Vehicle/Core/HtsAudRain.h, Data/AudioWeather): null without the files (the synthesiser's rain plays)
+	TUniquePtr<HtsAud::RainLogic> Rain;
+	std::shared_ptr<const HtsAud::RainBank> RainSet;
+	float RainTempC = 15.f, RainProbeT = 0.f, RainRiversT = 0.f, RainLogT = 0.f;
+	float Foliage01 = 0.f, Village01 = 0.f, Stream01 = 0.f;
+	struct FRainRiver { TWeakObjectPtr<class USplineComponent> Spline; FBox Box; };
+	TArray<FRainRiver> RainRivers;
+	uint32 RainShotsLogged = 0;
+#if !UE_BUILD_SHIPPING
+	TArray<FVector2D> RainSchedule;      // drive arguments "rain_schedule": [[seconds after the truck starts, mm/h], ...] (listening and break tests)
+	double RainScheduleT0 = -1.0;
+#endif
 	// surfaces
 	TArray<int32> WheelSurface;           // -1 = probe
 	int32 ProbedSurface = 0;

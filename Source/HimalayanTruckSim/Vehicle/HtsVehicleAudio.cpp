@@ -33,6 +33,10 @@
 #include "Vehicle/HtsVehicleSim.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "Vehicle/HtsVehicleSynthComponent.h"
+#include "Vehicle/HtsRainVoiceComponent.h"
+#include "Components/SplineComponent.h"
+#include "Engine/OverlapResult.h"
+#include "World/HtsVillageTier.h"
 #include "World/Core/HtsEnvState.h"
 #include "World/HtsWorldStateSubsystem.h"
 
@@ -283,6 +287,19 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 	ApplyStyle();
 	EngineVoice->RegisterComponent();
 	EngineVoice->Start();
+	// the recorded rain and storm (Data/AudioWeather, Vehicle/Core/HtsAudRain.h): its own 2D voice on the world bus; without the files the synthesiser keeps the rain and the thunder
+	if (RainVoice) { RainVoice->DestroyComponent(); RainVoice = nullptr; }
+	Rain.Reset();
+	RainSet = UHtsRainVoiceComponent::LoadBankCached();
+	if (RainSet)
+	{
+		Rain = MakeUnique<HtsAud::RainLogic>(RainSet, 0x2610u);
+		RainVoice = NewObject<UHtsRainVoiceComponent>(GetOwner(), TEXT("RainVoice"));
+		RainVoice->SetBank(RainSet);
+		RainVoice->SetupAttachment(GetOwner()->GetRootComponent());
+		RainVoice->RegisterComponent();
+		RainVoice->Start();
+	}
 	bReady = true;
 #if !UE_BUILD_SHIPPING
 	{
@@ -291,6 +308,12 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 		TSharedPtr<FJsonObject> Root;
 		if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid())
 			Root->TryGetBoolField(TEXT("audio_stats"), bStatsLog);
+		const TArray<TSharedPtr<FJsonValue>>* RainRows = nullptr;
+		RainSchedule.Reset();
+		if (Root.IsValid() && Root->TryGetArrayField(TEXT("rain_schedule"), RainRows))
+			for (const TSharedPtr<FJsonValue>& Row : *RainRows)
+				if (Row->AsArray().Num() >= 2) RainSchedule.Add(FVector2D(Row->AsArray()[0]->AsNumber(), Row->AsArray()[1]->AsNumber()));
+		if (RainSchedule.Num()) UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: rain_schedule with %d steps (the world's rain overridden)"), RainSchedule.Num());
 		if (bStatsLog) UE_LOG(LogTemp, Log, TEXT("HtsVehicleAudio: audio_stats on, a stats line every 10 s"));
 	}
 #endif
@@ -379,6 +402,7 @@ void UHtsVehicleAudio::SetPaused(bool bInPaused)
 		if (V) V->SetPaused(bPaused);
 	if (EngineVoice) EngineVoice->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
 	for (UHtsVehicleSynthComponent* T : TrafficVoice) if (T) T->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
+	if (RainVoice) RainVoice->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
 }
 
 void UHtsVehicleAudio::SetWeather(float RainMmH, float Wetness, float Puddle, float SnowCover, float WindMs, bool bCovered)
@@ -394,12 +418,18 @@ void UHtsVehicleAudio::SetWeatherSample(const HtsEnv::Sample& S, bool bCovered)
 
 void UHtsVehicleAudio::Thunder(float DistanceM)
 {
-	if (Logic) Logic->Thunder(DistanceM);
+	if (Rain) Rain->Thunder(DistanceM);                 // the recordings replace the synthesised thunder (the logic delays it by c(T))
+	else if (Logic) Logic->Thunder(DistanceM);
 }
 
 void UHtsVehicleAudio::OnEnvEvent(const HtsEnv::Event& E)
 {
-	if (E.What == HtsEnv::Event::Kind::Lightning) Thunder(static_cast<float>(E.Value));
+	if (E.What != HtsEnv::Event::Kind::Lightning) return;
+	if (!Rain) { Thunder(static_cast<float>(E.Value)); return; }
+	// its direction against the camera (game axes: yaw 0 = +X, 90 = +Y = to the right)
+	double Yaw = GetOwner() ? GetOwner()->GetActorRotation().Yaw : 0.0;
+	if (APlayerCameraManager* Cam = GetWorld() ? UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0) : nullptr) Yaw = Cam->GetCameraRotation().Yaw;
+	Rain->Thunder(E.Value, E.Azimuth - Yaw);
 }
 
 void UHtsVehicleAudio::SetWheelSurface(int32 Wheel, int32 Surface)
@@ -421,6 +451,7 @@ void UHtsVehicleAudio::PullWeather(float Dt)
 		{
 			const HtsEnv::Sample S = Env->SampleAt(GetOwner()->GetActorLocation());
 			In.RainMmH = S.RainMmH; In.Wetness = S.Wetness; In.Puddle = S.Puddle; In.SnowCover = S.SnowCover01; In.WindMs = S.WindSpeedMs;
+			RainTempC = static_cast<float>(S.TempC);
 		}
 }
 
@@ -491,7 +522,10 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	Logic->TurboVolume = TurboVolume;
 	Logic->SynthMix = SynthMix;
 	Logic->RecordedMix = RecordedMix;
+	const double RainMmH = In.RainMmH;
+	if (Rain) In.RainMmH = 0.0;                                  // the recorded rain plays instead of the synthesiser's
 	const HtsAud::AudioOut& A = Logic->Update(In, Dt);
+	In.RainMmH = RainMmH;
 	const HtsAud::AudioEvents& E = A.Events;
 
 	// ---------------------------------------------------------------- the synthesiser
@@ -557,6 +591,7 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	}
 
 	UpdateTraffic(Dt);
+	UpdateRain(A, Dt);
 	LastUpdateMs = static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0));
 #if !UE_BUILD_SHIPPING
 	StatsT += Dt;
@@ -663,6 +698,134 @@ void UHtsVehicleAudio::UpdateTraffic(float Dt)
 		Q.Master = MasterVolume * BusWorld;
 		V->PushParams(Q);
 	}
+}
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarHtsRainWipers(TEXT("hts.audio.wipers"), 1, TEXT("Wipers of the recorded rain: 0 off, 1 auto (a rain sensor: intermittent / low / high by the WMO rain classes), 2 intermittent, 3 low, 4 high."));
+#if !UE_BUILD_SHIPPING
+	TAutoConsoleVariable<int32> CVarHtsRainLog(TEXT("hts.audio.rainlog"), 0, TEXT("1: a RAIN line every 2 s and a RAINSHOT line per one-shot (wipers, splash, pass-by, thunder) in the log."));
+#endif
+
+	/** A tree's mesh by its name (the forest of the world generator and the producer's trees: SM_Trees60_*, CO_Pine_*, CO_Deodar_*, CO_Hemlock_* ...). */
+	bool HtsRainIsTreeMesh(const FString& N)
+	{
+		for (const TCHAR* K : { TEXT("Tree"), TEXT("Pine"), TEXT("Deodar"), TEXT("Hemlock"), TEXT("Cedar"), TEXT("Oak"), TEXT("Rhodo"), TEXT("Spruce"), TEXT("Banj"), TEXT("Chir") })
+			if (N.Contains(K)) return true;
+		return false;
+	}
+}
+
+void UHtsVehicleAudio::ProbeRainPlace(float Dt)
+{
+	// once a second: trees and buildings within 40 m (the instanced meshes' collision bodies, one overlap per instance), and how near running water is
+	RainProbeT -= Dt;
+	RainRiversT -= Dt;
+	UWorld* W = GetWorld();
+	if (RainProbeT > 0.f || !W || !GetOwner()) return;
+	RainProbeT = 1.f;
+	const FVector C = GetOwner()->GetActorLocation();
+	TArray<FOverlapResult> Hits;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsRainPlace), false, GetOwner());
+	int32 Trees = 0, Houses = 0;
+	if (W->OverlapMultiByObjectType(Hits, C, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(4000.f), Q))
+		for (const FOverlapResult& H : Hits)
+		{
+			const UPrimitiveComponent* P = H.GetComponent();
+			if (!P) continue;
+			if (P->IsA<UHtsVillageTierHISM>()) { ++Houses; continue; }
+			const UStaticMeshComponent* S = Cast<UStaticMeshComponent>(P);
+			if (S && S->GetStaticMesh() && HtsRainIsTreeMesh(S->GetStaticMesh()->GetName())) ++Trees;
+		}
+	// design values: a dozen trees within 40 m is a forest's full patter, four houses a village's gutters
+	Foliage01 = FMath::Clamp(Trees / 12.f, 0.f, 1.f);
+	Village01 = FMath::Clamp(Houses / 4.f, 0.f, 1.f);
+	// the Water plugin's rivers (class WaterBodyRiver, known by name: no module dependency), gathered again every 30 s as World Partition streams them
+	if (RainRiversT <= 0.f)
+	{
+		RainRiversT = 30.f;
+		RainRivers.Reset();
+		for (TActorIterator<AActor> It(W); It; ++It)
+			if (It->GetClass()->GetName().Contains(TEXT("WaterBodyRiver")))
+				if (USplineComponent* Sp = It->FindComponentByClass<USplineComponent>()) RainRivers.Add(FRainRiver{ Sp, It->GetComponentsBoundingBox(true) });
+	}
+	double Nearest = 1e9;
+	for (const FRainRiver& R : RainRivers)
+	{
+		const USplineComponent* Sp = R.Spline.Get();
+		if (!Sp || !R.Box.ExpandBy(10000.0).IsInside(C)) continue;
+		Nearest = FMath::Min(Nearest, FVector::Dist(Sp->FindLocationClosestToWorldLocation(C, ESplineCoordinateSpace::World), C) / 100.0);
+	}
+	// heard from the road beside it to about 80 m away (design value)
+	Stream01 = static_cast<float>(1.0 - FMath::SmoothStep(15.0, 80.0, Nearest));
+}
+
+void UHtsVehicleAudio::UpdateRain(const HtsAud::AudioOut& A, float Dt)
+{
+	if (!Rain || !RainVoice || !GetOwner()) return;
+	ProbeRainPlace(Dt);
+	HtsAud::RainIn R;
+	R.Dt = Dt;
+	R.RainMmH = In.RainMmH; R.Wetness = In.Wetness; R.Puddle = In.Puddle; R.TempC = RainTempC;
+	R.SpeedMs = In.SpeedMs;
+	R.Interior01 = A.Synth.Interior;                              // the logic's smoothed blend of the cab view
+	R.bCovered = In.bCovered;
+	R.bTarp = In.CargoFraction > 0.05f;                           // a loaded truck goes under a tarpaulin in the monsoon (design)
+	R.Foliage01 = Foliage01; R.Village01 = Village01; R.Stream01 = Stream01;
+	R.Wipers = static_cast<HtsAud::RainPhys::WiperMode>(FMath::Clamp(CVarHtsRainWipers.GetValueOnGameThread(), 0, 4));
+#if !UE_BUILD_SHIPPING
+	if (RainSchedule.Num() && GetWorld())
+	{
+		if (RainScheduleT0 < 0.0) RainScheduleT0 = GetWorld()->GetTimeSeconds();
+		const double Ts = GetWorld()->GetTimeSeconds() - RainScheduleT0;
+		for (const FVector2D& S : RainSchedule) if (Ts >= S.X) R.RainMmH = S.Y;
+		if (R.RainMmH > 0.0) { R.Wetness = 1.0; R.Puddle = FMath::Max(R.Puddle, R.RainMmH > 10.0 ? 0.6 : 0.0); }
+	}
+#endif
+	// the traffic the engine voices gathered (TrafficSeen), moved on by its speed, in the camera's frame: X ahead, Y right
+	std::vector<HtsAud::RainCar> Cars;
+	if (UWorld* W = GetWorld())
+	{
+		FVector L = GetOwner()->GetActorLocation();
+		double Yaw = GetOwner()->GetActorRotation().Yaw;
+		if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(W, 0)) { L = Cam->GetCameraLocation(); Yaw = Cam->GetCameraRotation().Yaw; }
+		const FVector Lv = GetOwner()->GetVelocity();
+		const double Now = W->GetTimeSeconds(), Cy = FMath::Cos(FMath::DegreesToRadians(Yaw)), Sy = FMath::Sin(FMath::DegreesToRadians(Yaw));
+		for (const TPair<int32, FTrafficSeen>& T : TrafficSeen)
+		{
+			const FVector P = T.Value.Pos + T.Value.Vel * (Now - T.Value.Time) - L, V = T.Value.Vel - Lv;
+			Cars.push_back(HtsAud::RainCar{ T.Key, (P.X * Cy + P.Y * Sy) / 100.0, (-P.X * Sy + P.Y * Cy) / 100.0, (V.X * Cy + V.Y * Sy) / 100.0, (-V.X * Sy + V.Y * Cy) / 100.0 });
+		}
+	}
+	HtsAud::RainParams P = Rain->Update(R, Cars);
+	P.Master = MasterVolume * BusWorld;
+	RainVoice->PushParams(P);
+#if !UE_BUILD_SHIPPING
+	if (CVarHtsRainLog.GetValueOnGameThread() > 0 || bStatsLog)
+	{
+		static const TCHAR* Names[HtsAud::RainClipCount] = { TEXT("ext_light"), TEXT("ext_steady"), TEXT("ext_downpour"), TEXT("cab_roof"), TEXT("windscreen"), TEXT("tarp"), TEXT("leaves_light"),
+			TEXT("leaves_heavy"), TEXT("puddles"), TEXT("gutter"), TEXT("stream"), TEXT("spray"), TEXT("wiper_1"), TEXT("wiper_2"), TEXT("wiper_3"), TEXT("splash"), TEXT("pass_1"), TEXT("pass_2"),
+			TEXT("pass_3"), TEXT("crack_1"), TEXT("crack_2"), TEXT("crack_3"), TEXT("rumble_1"), TEXT("rumble_2"), TEXT("rumble_3") };
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		for (uint32 S = FMath::Max(RainShotsLogged, P.LastSerial > HtsAud::RainShotRing ? P.LastSerial - HtsAud::RainShotRing : 0u) + 1; S <= P.LastSerial; ++S)
+		{
+			const HtsAud::RainShot& Sh = P.Shots[(S - 1) % HtsAud::RainShotRing];
+			if (Sh.Serial == S && Sh.Clip >= 0 && Sh.Clip < HtsAud::RainClipCount)
+				UE_LOG(LogTemp, Log, TEXT("RAINSHOT t=%.2f %s gain=%.3f (%.1f dB) pan=%.2f lp=%.0f rate=%.2f %s"), Now, Names[Sh.Clip], Sh.Gain, 20.f * FMath::LogX(10.f, FMath::Max(Sh.Gain, 1e-6f)), Sh.Pan, Sh.LowpassHz, Sh.Rate, Sh.bInterior ? TEXT("cab") : TEXT("outside"));
+		}
+		RainShotsLogged = P.LastSerial;
+		RainLogT -= Dt;
+		if (RainLogT <= 0.f)
+		{
+			RainLogT = 2.f;
+			FString Loops;
+			for (int32 I = 0; I < HtsAud::RainLoopCount; ++I) if (P.Loop[I] > 1e-4f) Loops += FString::Printf(TEXT(" %s=%.3f"), Names[I], P.Loop[I]);
+			UE_LOG(LogTemp, Log, TEXT("RAIN t=%.2f mm/h=%.1f wet=%.2f puddle=%.2f T=%.0fC speed=%.1f interior=%.2f covered=%d tarp=%d foliage=%.2f village=%.2f stream=%.2f ext_lp=%.0f master=%.2f | wipes=%d splashes=%d passes=%d thunder_pending=%d | voice peak=%.2f %.3f ms/s |%s"),
+				Now, R.RainMmH, R.Wetness, R.Puddle, R.TempC, R.SpeedMs, R.Interior01, R.bCovered ? 1 : 0, R.bTarp ? 1 : 0, Foliage01, Village01, Stream01, P.ExtLowpassHz, P.Master,
+				Rain->WiperCycles(), Rain->Splashes(), Rain->PassBys(), Rain->PendingThunders(), RainVoice->LastPeak(), RainVoice->RenderMsPerSecond(), *Loops);
+		}
+	}
+#endif
 }
 
 #if !UE_BUILD_SHIPPING
