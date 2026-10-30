@@ -960,7 +960,10 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 
 	// D77 (2026-10-28): one engine call per vehicle per step (UpdateInstanceTransform, each marking the render state dirty) cost 5 ms a frame with 330 far
 	// instances; now a vehicle beyond twice the actor radius moves only when the governor's divisor says so (FarUpdateDue: one in N a step, each once in N
-	// steps; within that reach every step), and each component gets ONE batch update of all its instances, its render state marked dirty once
+	// steps; within that reach every step), and each component gets ONE batch update of all its instances.
+	// 2026-10-30 (perf step 4): the batch no longer marks the render state dirty. The engine already sends each changed instance to the renderer
+	// (PrimitiveInstanceDataManager::TransformChanged); the dirty flag rebuilt every touched component's scene proxy 20 times a second, re-caching its
+	// mesh draw commands (~1.6 ms of worker time a frame in the packaged trace, claude_temp/perf/r2/RESULTS.md section 4.4)
 	++FarSyncStep;
 	const int32 Divisor = Governor.FarUpdateDivisor();
 	const double EveryStepWithin = 2.0 * TierAActorRadius;
@@ -986,7 +989,7 @@ void UHtsTrafficSubsystem::SyncMidFarInstances()
 		if (Arr && Arr->IsValidIndex(Pair.Value.Index)) (*Arr)[Pair.Value.Index] = Pair.Value.Last;
 	}
 	for (TPair<UInstancedStaticMeshComponent*, TArray<FTransform>>& B : Batches)
-		if (B.Value.Num() > 0) B.Key->BatchUpdateInstancesTransforms(0, B.Value, true, true, true);
+		if (B.Value.Num() > 0) B.Key->BatchUpdateInstancesTransforms(0, B.Value, true, false, true);
 }
 
 void UHtsTrafficSubsystem::ReportWheelOverWall(const Hts::WorldVehicle& V, int32 Wheels, double HighM)
