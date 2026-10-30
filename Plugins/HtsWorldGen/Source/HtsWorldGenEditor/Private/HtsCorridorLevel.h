@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HtsCorridorRoads.h"
+#include "HtsMeshCells.h"
 
 /**
  * The real-scale corridor's own level (route A of 30 Oct 2026): a NEW World Partition map in /Game/HimalayanTruckSim/Maps/Corridor/ with the 1:1 terrain that -Task=CorridorBuild wrote
@@ -44,11 +46,23 @@ namespace HtsCorridorLevel
 	/** The player start: above the road at the route's first point, and never inside the terrain (the smoothed road can lie below the DEM): 2 m above the higher of the two. */
 	FVector StartWorldCm(const FPlan& P, const TArray<uint16>& Heights);
 
+	/** The road meshes of a corridor map: /Game/HimalayanTruckSim/Roads/Corridor/<map name> (Kumaon's cells stay in Roads/Cells). */
+	FString RoadAssetFolder(const FString& Map);
+
+	/** The frame the roads were meshed in (HtsCorridorRoads::MakeFrame of the plan's square). */
+	HtsCorridorRoads::FFrame FrameOf(const FPlan& P);
+
+	/** The road cells of -Task=CorridorBuild -Roads (manifest.json, the .hrc files, report.json): refused when report.json's frame offset is not this plan's (cells of another square). */
+	bool ReadRoads(const FPlan& P, const FString& RoadsDir, TUniquePtr<FHtsMeshCells>& Out, FString& OutError);
+
 	/** Makes the map: new World Partition world, the landscape from the .r16 (2 x 127-quad sections per component, 2 x 2 components per streaming proxy, as Kumaon), the material
-	 *  when MaterialPath loads, the player start, saved; then reads the heights back from the saved landscape at sample vertices. OutReport is one JSON text. */
-	bool CreateLevel(const FPlan& P, const FString& MaterialPath, FString& OutReport, FString& OutError);
+	 *  when MaterialPath loads, the player start, saved; then reads the heights back from the saved landscape at sample vertices. With RoadsDir: the road cells too, as static meshes
+	 *  in RoadAssetFolder (complex collision used as simple) and actors in the outliner folder Roads_Corridor, placed in the level's metres; an asset folder that is not empty is refused
+	 *  before anything is made. bReplace: an existing map of that name (and its actor folders and road assets) is deleted first. OutReport is one JSON text. */
+	bool CreateLevel(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, bool bReplace, FString& OutReport, FString& OutError);
 
 	/** Opens the saved map again (no other map is touched), loads its streaming proxies and the player start, and checks: one landscape, every component, the collision heights at
-	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. The proof that the SAVED map holds the 1:1 terrain. */
-	bool CheckLevel(const FPlan& P, FString& OutReport, FString& OutError);
+	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. With RoadsDir: one road actor per cell, and line traces onto road surface
+	 *  points from the cells hit the road's collision at the mesh height (2 cm). The proof that the SAVED map holds the 1:1 terrain and roads. */
+	bool CheckLevel(const FPlan& P, const FString& RoadsDir, FString& OutReport, FString& OutError);
 }

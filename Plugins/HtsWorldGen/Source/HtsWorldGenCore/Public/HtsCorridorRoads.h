@@ -1,0 +1,72 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsCarver.h"
+#include "HtsCorridor.h"
+#include "HtsGeoRef.h"
+#include "HtsMeshCells.h"
+#include "HtsRoadMesher.h"
+#include "HtsRoadNetwork.h"
+
+/**
+ * The corridor's road meshes and carved terrain at 1:1 (S5-S7 of Docs/ROAD_SOURCE_FORENSICS.md section 10): the 19:1 generator's mesher (strips, junction surfaces, bridge decks) and
+ * carve reused on the corridor's square, not rewritten. What the corridor changes: no preparation stage (nothing is moved, merged, widened or rounded), no shoulder (OSM maps none:
+ * the strip's paved edge is the carriageway edge), no turning area, tip or cap at a free end (a road ends where its data ends), no paved paths or wedges inside a junction. What stays
+ * from the 19:1 tools and is a design value: the kerb returns of a junction surface (FHtsMesherOptions::FilletM), the carve's flat verge (2.2 m, 0.45 m under the road surface) and its
+ * cut / fill slopes (1 : 0.8, 1 : 1.8).
+ *
+ * The frame: the tools work in game metres (x east, y SOUTH) on a square centred on game (0, 0) (FHtsGeoRef). The corridor's square is not centred on its grid origin, so game =
+ * grid shifted by the square's centre: game = (gx - OffX, -gy - OffY), and the level's metres (Unreal x east, y south) = game + (OffX, OffY). H and V scale are 1.
+ */
+namespace HtsCorridorRoads
+{
+	struct FFrame
+	{
+		FHtsGeoRef Geo;
+		double OffX = 0.0, OffY = 0.0;
+		FVector3d GridToGame(const FVector3d& G) const { return FVector3d(G.X - OffX, -G.Y - OffY, G.Z); }
+		FVector3d GameToGrid(const FVector3d& P) const { return FVector3d(P.X + OffX, -(P.Y + OffY), P.Z); }
+	};
+
+	/** The frame of a corridor terrain (its verts, quad, actor z and z scale). */
+	HTSWORLDGENCORE_API FFrame MakeFrame(const HtsCorridor::FTerrain& T);
+
+	struct FNetStats { int32 Pieces = 0, Junctions = 0, Joints = 0, Skipped = 0; };
+
+	/**
+	 * The corridor's roads as a mesher network (game frame): every OSM way cut at the nodes it shares with another corridor road (or with itself); width = the record's final width;
+	 * shoulder 0; class from the highway value; bridge / tunnel from the tags; the way id and the offset along it kept. A node where three or more pieces end is a junction; where
+	 * two end it is a joint (the mesher gives both the same cross-section). A road with fewer than two points is skipped and counted.
+	 */
+	HTSWORLDGENCORE_API void ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& F, FHtsRoadNetwork& Out, FNetStats& Stats);
+
+	/** The mesher options of the corridor (see the header comment). */
+	HTSWORLDGENCORE_API FHtsMesherOptions MesherOptions();
+
+	struct FResult
+	{
+		FFrame Frame;
+		FHtsRoadNetwork Net;
+		FNetStats NetStats;
+		FHtsMesherStats Mesh;
+		FHtsCarveStats Carve;
+		TUniquePtr<FHtsMeshCells> Cells;
+		FHtsMeshedStrips Strips;            // of the final mesh (index = road of Net)
+		HtsCorridor::FTerrain Carved;       // the terrain with the roads cut in: same square, same encoding
+		int32 Stations = 0;                 // strip stations measured
+		double WidthWorstM = 0.0;           // largest |mesh carriageway width - record width|
+		int32 NarrowedStations = 0;         // stations where the mesh is more than 1 mm narrower than the record
+		double BuriedWorstM = 0.0;          // highest carved ground over a strip edge vertex (negative = every edge above the ground)
+		double CarveMovedMaxM = 0.0;        // largest change of a terrain vertex
+		int64 SeatLowered = 0;              // landscape vertices the seat lowered (a 4 m grid cannot hold a 3 m road: every cell under a road surface is brought under it)
+		double SeatMaxM = 0.0;              // ... and the largest lowering
+		struct FSpot { int64 Way = 0; double S = 0.0; FVector3d Grid = FVector3d::ZeroVector; double Value = 0.0, Want = 0.0; };
+		TArray<FSpot> NarrowSpots, BuriedSpots;    // the worst station of each strip that is narrowed / has ground over an edge, worst first
+	};
+
+	/** Network, a first mesh for the junction ground plans, the carve, the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
+	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError);
+
+	/** The numbers of a build as one JSON object. */
+	HTSWORLDGENCORE_API FString Report(const FResult& R);
+}

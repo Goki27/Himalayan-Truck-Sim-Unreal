@@ -1,6 +1,7 @@
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
 #include "HtsCorridorOsm.h"
+#include "HtsCorridorRoads.h"
 #include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
@@ -37,8 +38,9 @@ namespace
 
 	/**
 	 * -Task=CorridorBuild -Snapshot=<snapshot.json> -Dem=<folder of N..E...hgt.gz> -Waypoints=<lat,lon;lat,lon;...> -Name=<name> -OutDir=<folder>
-	 *   [-Buffer=150] [-Step=5] [-SigmaZ=30] [-Catalogue=Data/Vehicles/catalogue.json] [-Truck=heavy_tahr]
-	 * Writes corridor.json, corridor.obj, tag_coverage.md, acceptance.md / .json. Exit 0 when every acceptance test passes, 5 when one fails.
+	 *   [-Buffer=150] [-Step=5] [-SigmaZ=30] [-Catalogue=Data/Vehicles/catalogue.json] [-Truck=heavy_tahr] [-TerrainVerts=8129 -TerrainQuad=4 [-Roads]]
+	 * Writes corridor.json, corridor.obj, tag_coverage.md, acceptance.md / .json. With -TerrainVerts: terrain.r16 / .json (the level's landscape); with -Roads too:
+	 * the road meshes in roads/ (cells + report.json), terrain.r16 carved to them and the DEM-only square as terrain_dem.r16 / .json. Exit 0 when every acceptance test passes, 5 when one fails.
 	 */
 	int32 CorridorBuildMain(const FString& Params)
 	{
@@ -128,6 +130,27 @@ namespace
 			HtsCorridor::FTerrain Ter;
 			if (!HtsCorridor::BuildTerrain(C, Mosaic, TerrainVerts, TerrainQuad, Ter, Err) || !HtsCorridor::SaveTerrain(Ter, C, OutDir / TEXT("terrain.r16"), OutDir / TEXT("terrain.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor terrain: %s"), *Err); return 4; }
 			UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s terrain: %d x %d at %.1f m (%.1f km a side), DEM %.1f .. %.1f m, actor z %.1f m, z scale %.3f (step %.2f cm), written"), *Name, Ter.Verts, Ter.Verts, Ter.QuadM, (Ter.Verts - 1) * Ter.QuadM / 1000.0, Ter.ZMin, Ter.ZMax, Ter.ActorZM, Ter.ZScale, Ter.ZScale / 128.0);
+			if (FParse::Param(*Params, TEXT("Roads")))
+			{
+				// the road meshes and the terrain carved to them (HtsCorridorRoads): terrain.r16 becomes the carved ground, the DEM-only square stays as terrain_dem.r16, the meshes go to roads/
+				HtsCorridorRoads::FResult Rd;
+				const double RoadT0 = FPlatformTime::Seconds();
+				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				const FString RoadDir = OutDir / TEXT("roads");
+				IFileManager::Get().DeleteDirectory(*RoadDir, false, true);
+				if (!HtsCorridor::SaveTerrain(Ter, C, OutDir / TEXT("terrain_dem.r16"), OutDir / TEXT("terrain_dem.json"), Err) || !HtsCorridor::SaveTerrain(Rd.Carved, C, OutDir / TEXT("terrain.r16"), OutDir / TEXT("terrain.json"), Err) || !Rd.Cells->WriteHrc(RoadDir, Err))
+				{
+					UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4;
+				}
+				const FString Rep = HtsCorridorRoads::Report(Rd);
+				FFileHelper::SaveStringToFile(Rep + TEXT("\n"), *(RoadDir / TEXT("report.json")));
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads (%.1f s): %s"), *Name, FPlatformTime::Seconds() - RoadT0, *Rep);
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads: mesher %s"), *Name, *Rd.Mesh.ToString());
+				if (Rd.WidthWorstM > 1e-3 || Rd.NarrowedStations > 0) UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor roads: the mesh is not the record's width at %d stations (worst %.3f m)"), Rd.NarrowedStations, Rd.WidthWorstM);
+				for (int32 k = 0; k < FMath::Min(12, Rd.NarrowSpots.Num()); ++k) { const auto& Sp = Rd.NarrowSpots[k]; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: narrowed: way %lld at %.0f m, (%.0f, %.0f): %.2f m of %.2f m"), Sp.Way, Sp.S, Sp.Grid.X, Sp.Grid.Y, Sp.Value, Sp.Want); }
+				for (int32 k = 0; k < FMath::Min(12, Rd.BuriedSpots.Num()); ++k) { const auto& Sp = Rd.BuriedSpots[k]; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: ground over an edge: way %lld at %.0f m, (%.0f, %.0f, %.1f): %.2f m"), Sp.Way, Sp.S, Sp.Grid.X, Sp.Grid.Y, Sp.Grid.Z, Sp.Value); }
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: %d strips narrowed somewhere, %d with ground over an edge somewhere"), Rd.NarrowSpots.Num(), Rd.BuriedSpots.Num());
+			}
 		}
 		{
 			TArray<const FHtsOsmWayRec*> AllWays, CorWays; TArray<const FHtsOsmNodeRec*> AllNodes, CorNodes;
@@ -161,8 +184,9 @@ namespace
 	}
 
 	/**
-	 * -Task=CreateCorridorLevel -Terrain=<terrain.json of CorridorBuild> -Map=/Game/HimalayanTruckSim/Maps/Corridor/<Name> [-Material=<landscape material>] : a NEW World Partition map with the
-	 * 1:1 terrain and a player start on the route (HtsCorridorLevel.h). Refuses an existing map and every path outside the corridor folder; Kumaon is never loaded.
+	 * -Task=CreateCorridorLevel -Terrain=<terrain.json of CorridorBuild> -Map=/Game/HimalayanTruckSim/Maps/Corridor/<Name> [-Material=<landscape material>] [-Roads=<roads folder of CorridorBuild -Roads>]
+	 * [-Replace] : a NEW World Partition map with the 1:1 terrain, a player start on the route and the road meshes (HtsCorridorLevel.h). Refuses an existing map (unless -Replace) and every
+	 * path outside the corridor folder; Kumaon is never loaded.
 	 */
 	int32 CreateCorridorLevelMain(const FString& Params)
 	{
@@ -173,17 +197,20 @@ namespace
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Material="), Material);
+		FString Roads;
+		FParse::Value(*Params, TEXT("Roads="), Roads);
+		if (!Roads.IsEmpty()) Roads = FPaths::ConvertRelativePathToFull(Roads);
 		if (!Material.IsEmpty() && !Material.Contains(TEXT("."))) Material += TEXT(".") + FPackageName::GetShortName(Material);
 		HtsCorridorLevel::FPlan P; FString Err, Report;
 		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level: %s"), *Err); return 3; }
-		const bool bOk = HtsCorridorLevel::CreateLevel(P, Material, Report, Err);
+		const bool bOk = HtsCorridorLevel::CreateLevel(P, Material, Roads, FParse::Param(*Params, TEXT("Replace")), Report, Err);
 		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: %s"), *Report);
 		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level: %s"), *Err); return 4; }
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: %s made from %s"), *P.Map, *P.R16);
 		return 0;
 	}
 
-	/** -Task=CheckCorridorLevel -Terrain=<terrain.json> -Map=<the map> : opens the saved corridor map again and checks it against the .r16 (HtsCorridorLevel::CheckLevel). Changes nothing. */
+	/** -Task=CheckCorridorLevel -Terrain=<terrain.json> -Map=<the map> [-Roads=<roads folder>] : opens the saved corridor map again and checks it against the .r16 (HtsCorridorLevel::CheckLevel). Changes nothing. */
 	int32 CheckCorridorLevelMain(const FString& Params)
 	{
 		FString Terrain, Map;
@@ -192,9 +219,12 @@ namespace
 			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CheckCorridorLevel -Terrain=<terrain.json> -Map=%s<Name>"), HtsCorridorLevel::MapFolder);
 			return 1;
 		}
+		FString Roads;
+		FParse::Value(*Params, TEXT("Roads="), Roads);
+		if (!Roads.IsEmpty()) Roads = FPaths::ConvertRelativePathToFull(Roads);
 		HtsCorridorLevel::FPlan P; FString Err, Report;
 		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level check: %s"), *Err); return 3; }
-		const bool bOk = HtsCorridorLevel::CheckLevel(P, Report, Err);
+		const bool bOk = HtsCorridorLevel::CheckLevel(P, Roads, Report, Err);
 		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level check: %s"), *Report);
 		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level check: %s"), *Err); return 4; }
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level check: PASS %s"), *P.Map);

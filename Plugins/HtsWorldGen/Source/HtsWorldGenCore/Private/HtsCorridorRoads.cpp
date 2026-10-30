@@ -1,0 +1,307 @@
+#include "HtsCorridorRoads.h"
+
+#include "HtsHeightField.h"
+#include "HtsWorldGenCore.h"
+#include "HtsRoadClasses.h"
+#include "HtsStrip.h"
+
+namespace
+{
+	double RdsLen2(const FVector3d& A, const FVector3d& B) { return FVector2d(B.X - A.X, B.Y - A.Y).Size(); }
+
+	/** Where each OSM vertex of a corridor road lies on its processed centreline (the build's densify); empty when the centreline is not the build's. */
+	bool RdsVertexAt(const HtsCorridor::FCorridor& C, const HtsCorridor::FRoad& R, TArray<int32>& OutAt)
+	{
+		TArray<FVector2d> Plan, Dense;
+		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
+		HtsCorridor::Densify(Plan, C.Spec.StepM, Dense, &OutAt);
+		return R.Centre.Num() >= 2 && Dense.Num() == R.Centre.Num() && OutAt.Num() == R.NodeIds.Num();
+	}
+
+	constexpr double RdsSinkM = 0.45;            // the carve's SinkM (HtsCarver.cpp): the ground under a road surface
+
+	/**
+	 * Seats every road and junction surface on the carved ground: each landscape cell that holds a point of a surface gets its four vertices at most that point's height - RdsSinkM.
+	 * The carve sets the vertices whose own position is in a road's band; on a 4 m grid a 3 m road can have none, and the bilinear ground at its edge then mixes in the vertex beyond
+	 * it, which a neighbouring road's fill or a hillside holds up (corridor A: 4.75 m over an edge). Lowers only, never raises; bridges and tunnels are left to the carve's spans.
+	 */
+	void RdsSeat(const FHtsGeoRef& Geo, const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const TArray<FHtsPadHull>& Hulls, TArray<float>& Z, int64& OutLowered, double& OutMaxM)
+	{
+		const int32 N = Geo.LandscapeVerts;
+		const double Corner = Geo.LandscapeCornerM(), Q = Geo.LandscapeQuadM;
+		TArray<float> Cap; Cap.Init(TNumericLimits<float>::Max(), Z.Num());
+		auto Hold = [&](double X, double Y, double SurfaceZ)
+		{
+			const int32 I = FMath::FloorToInt32((X - Corner) / Q), J = FMath::FloorToInt32((Y - Corner) / Q);
+			const float C = float(SurfaceZ - RdsSinkM);
+			for (int32 dj = 0; dj <= 1; ++dj) for (int32 di = 0; di <= 1; ++di)
+			{
+				const int32 Ii = I + di, Jj = J + dj;
+				if (Ii < 0 || Jj < 0 || Ii >= N || Jj >= N) continue;
+				float& V = Cap[int64(Jj) * N + Ii];
+				V = FMath::Min(V, C);
+			}
+		};
+		const double Step = 0.5 * Q;                 // samples closer than half a cell: every cell the surface crosses holds one
+		for (int32 i = 0; i < Strips.Strips.Num(); ++i)
+		{
+			const FHtsStrip& St = Strips.Strips[i];
+			if (St.Stations() < 2 || !Net.Roads.IsValidIndex(i) || Net.Roads[i].bBridge || Net.Roads[i].bTunnel) continue;
+			const int32 Nc = St.Columns();
+			for (int32 s = 0; s + 1 < St.Stations(); ++s)
+			{
+				const FVector3d A0 = St.Vert(s, 0), A1 = St.Vert(s, Nc - 1), B0 = St.Vert(s + 1, 0), B1 = St.Vert(s + 1, Nc - 1);
+				const int32 Na = FMath::Max(1, FMath::CeilToInt32(FMath::Max(RdsLen2(A0, B0), RdsLen2(A1, B1)) / Step));
+				const int32 Nl = FMath::Max(1, FMath::CeilToInt32(FMath::Max(RdsLen2(A0, A1), RdsLen2(B0, B1)) / Step));
+				for (int32 a = 0; a <= Na; ++a)
+				{
+					const double Ta = double(a) / Na;
+					const FVector3d L = A0 + (B0 - A0) * Ta, R = A1 + (B1 - A1) * Ta;
+					for (int32 l = 0; l <= Nl; ++l) { const FVector3d P = L + (R - L) * (double(l) / Nl); Hold(P.X, P.Y, P.Z); }      // (linear between the edges: under the crown)
+				}
+			}
+		}
+		for (const FHtsPadHull& H : Hulls)
+		{
+			if (H.bSpan || H.Pts.Num() < 3 || H.GridNx < 1 || H.GridNy < 1 || H.GridZ.Num() != H.GridNx * H.GridNy) continue;
+			for (int32 gy = 0; gy < H.GridNy; ++gy) for (int32 gx = 0; gx < H.GridNx; ++gx)
+			{
+				const FVector2d P(H.GridX0 + gx * H.GridStep, H.GridY0 + gy * H.GridStep);
+				bool bIn = false;                            // even-odd test against the ground plan
+				for (int32 k = 0, m = H.Pts.Num() - 1; k < H.Pts.Num(); m = k++)
+				{
+					const FVector2d& U = H.Pts[k]; const FVector2d& W = H.Pts[m];
+					if ((U.Y > P.Y) != (W.Y > P.Y) && P.X < (W.X - U.X) * (P.Y - U.Y) / (W.Y - U.Y) + U.X) bIn = !bIn;
+				}
+				if (bIn) Hold(P.X, P.Y, H.GridZ[gy * H.GridNx + gx]);
+			}
+		}
+		OutLowered = 0; OutMaxM = 0.0;
+		for (int64 v = 0; v < Z.Num(); ++v)
+		{
+			if (Z[v] <= Cap[v]) continue;
+			OutMaxM = FMath::Max<double>(OutMaxM, Z[v] - Cap[v]);
+			Z[v] = Cap[v];
+			++OutLowered;
+		}
+	}
+}
+
+HtsCorridorRoads::FFrame HtsCorridorRoads::MakeFrame(const HtsCorridor::FTerrain& T)
+{
+	FFrame F;
+	F.Geo.HScale = 1.0;
+	F.Geo.VScale = 1.0;
+	F.Geo.LandscapeVerts = T.Verts;
+	F.Geo.LandscapeQuadM = T.QuadM;
+	F.Geo.LandscapeActorZM = T.ActorZM;
+	F.Geo.LandscapeZScale = T.ZScale;
+	const double Half = 0.5 * (T.Verts - 1) * T.QuadM;
+	F.OffX = T.X0 + Half;
+	F.OffY = -T.Y0 + Half;
+	return F;
+}
+
+void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& F, FHtsRoadNetwork& Out, FNetStats& Stats)
+{
+	Out = FHtsRoadNetwork();
+	Stats = FNetStats();
+	const int32 NR = C.Roads.Num();
+	TArray<TArray<int32>> VAt; VAt.SetNum(NR);
+	TArray<bool> Ok; Ok.Init(false, NR);
+	TMap<int64, int32> Uses;                                    // passes of corridor roads through each node
+	for (int32 r = 0; r < NR; ++r)
+	{
+		Ok[r] = RdsVertexAt(C, C.Roads[r], VAt[r]);
+		if (!Ok[r])
+		{
+			++Stats.Skipped;
+			UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor roads: way %lld skipped: %d centre points, %d OSM vertices, %d found on the centreline"), C.Roads[r].Source ? C.Roads[r].Source->Id : 0ll, C.Roads[r].Centre.Num(), C.Roads[r].NodeIds.Num(), VAt[r].Num());
+			continue;
+		}
+		for (int64 Id : C.Roads[r].NodeIds) Uses.FindOrAdd(Id)++;
+	}
+	struct FEnd { int64 Node; int32 Uid; int32 Side; };
+	TArray<FEnd> Ends;
+	for (int32 r = 0; r < NR; ++r)
+	{
+		if (!Ok[r]) continue;
+		const HtsCorridor::FRoad& R = C.Roads[r];
+		const int32 N = R.Centre.Num();
+		TMap<int32, int64> NodeAt;                               // centre index -> OSM node
+		TArray<int32> Cuts = { 0, N - 1 };
+		for (int32 k = 0; k < R.NodeIds.Num(); ++k)
+		{
+			NodeAt.Add(VAt[r][k], R.NodeIds[k]);
+			if (Uses.FindRef(R.NodeIds[k]) >= 2) Cuts.AddUnique(VAt[r][k]);
+		}
+		Cuts.Sort();
+		const int32 Cls = FHtsRoadClasses::FromHighway(R.Highway);
+		double S = 0.0;
+		for (int32 c = 0; c + 1 < Cuts.Num(); ++c)
+		{
+			const int32 A = Cuts[c], B = Cuts[c + 1];
+			if (B <= A) continue;
+			FHtsRoad P;
+			P.Uid = Out.Roads.Num();
+			P.Cls = Cls < 0 ? 5 : Cls;
+			P.Width = R.Width.FinalM;
+			P.ShoulderM = 0.0;
+			P.bBridge = R.bBridge;
+			P.bTunnel = R.bTunnel;
+			P.Structure = R.bBridge ? TEXT("osm") : (R.bTunnel ? TEXT("tunnel") : TEXT(""));
+			if (R.Source)
+			{
+				P.WayId = R.Source->Id;
+				if (const FString* V = R.Source->Tags.Find(TEXT("ref"))) P.Ref = *V;
+				if (const FString* V = R.Source->Tags.Find(TEXT("name"))) P.Name = *V;
+				if (const FString* V = R.Source->Tags.Find(TEXT("surface"))) P.Surface = *V;
+				if (const FString* V = R.Source->Tags.Find(TEXT("lanes"))) P.Lanes = *V;
+			}
+			P.WayOff = S;
+			P.WayDir = 1;
+			P.OneWayDir = R.bOneway ? 1 : 0;
+			for (int32 i = A; i <= B; ++i) { P.Pts.Add(F.GridToGame(R.Centre[i])); if (i > A) S += RdsLen2(R.Centre[i - 1], R.Centre[i]); }
+			P.RealMetres = S - P.WayOff;
+			if (const int64* Na = NodeAt.Find(A)) Ends.Add({ *Na, P.Uid, 0 });
+			if (const int64* Nb = NodeAt.Find(B)) Ends.Add({ *Nb, P.Uid, 1 });
+			Out.Roads.Add(MoveTemp(P));
+		}
+	}
+	Out.Reindex();
+	TMap<int64, TArray<int32>> ByNode;
+	for (int32 e = 0; e < Ends.Num(); ++e) ByNode.FindOrAdd(Ends[e].Node).Add(e);
+	TArray<int64> Nodes; ByNode.GetKeys(Nodes); Nodes.Sort();
+	for (int64 Nd : Nodes)
+	{
+		const TArray<int32>& L = ByNode[Nd];
+		if (L.Num() == 2) { ++Stats.Joints; continue; }
+		if (L.Num() < 3) continue;
+		FHtsJunction J;
+		const FHtsRoad& R0 = Out.Roads[Out.FindRoad(Ends[L[0]].Uid)];
+		const FVector3d& P0 = Ends[L[0]].Side == 0 ? R0.Pts[0] : R0.Pts.Last();
+		J.X = P0.X; J.Y = P0.Y; J.Z = P0.Z;
+		J.R = 2.5; J.CoreR = 3.0; J.Cls = 99;
+		for (int32 e : L)
+		{
+			const FHtsRoad& R = Out.Roads[Out.FindRoad(Ends[e].Uid)];
+			J.Arms.Add({ Ends[e].Uid, Ends[e].Side });
+			J.W = FMath::Max(J.W, R.Width);
+			J.Cls = FMath::Min(J.Cls, R.Cls);
+		}
+		Out.Junctions.Add(MoveTemp(J));
+	}
+	Stats.Pieces = Out.Roads.Num();
+	Stats.Junctions = Out.Junctions.Num();
+}
+
+FHtsMesherOptions HtsCorridorRoads::MesherOptions()
+{
+	FHtsMesherOptions O;
+	O.bSkipPreparation = true;          // nothing moved, merged, widened, rounded or lengthened
+	O.bDeadEnds = false;                // no turning area that the data does not have
+	O.bFreeEnds = false;                // no tip (narrowing) or cap (bulb) at a free end
+	O.bPadPaths = false;                // a junction is the union of its roads plus the kerb returns, no paved turning paths
+	O.bPadWedge = false;
+	O.bApexes = false;
+	O.bCondition = false;               // no potholes or crumbled edges: OSM maps no smoothness here, so damage would be invented
+	return O;
+}
+
+bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError)
+{
+	Out = FResult();
+	if (T.Verts < 2 || T.R16.Num() != int64(T.Verts) * T.Verts || !(T.QuadM > 0.0) || !(T.ZScale > 0.0)) { OutError = TEXT("empty or broken terrain"); return false; }
+	if (C.Roads.Num() == 0) { OutError = TEXT("no roads in the corridor"); return false; }
+	for (const HtsCorridor::FRoad& R : C.Roads)
+	{
+		bool bFinite = FMath::IsFinite(R.Width.FinalM) && R.Width.FinalM > 0.0;
+		for (const FVector3d& P : R.Centre) bFinite &= FMath::IsFinite(P.X) && FMath::IsFinite(P.Y) && FMath::IsFinite(P.Z);
+		if (!bFinite) { OutError = FString::Printf(TEXT("road (way %lld) has a NaN or infinite point or width"), R.Source ? R.Source->Id : 0ll); return false; }
+	}
+	Out.Frame = MakeFrame(T);
+	const FHtsGeoRef& Geo = Out.Frame.Geo;
+	ToNetwork(C, Out.Frame, Out.Net, Out.NetStats);
+	if (Out.Net.Roads.Num() == 0) { OutError = TEXT("no road of the corridor could be meshed"); return false; }
+	TArray<float> Base;
+	Base.SetNumUninitialized(T.R16.Num());
+	for (int64 i = 0; i < T.R16.Num(); ++i) Base[i] = static_cast<float>(Geo.U16ToGameZ(T.R16[i]));
+	const FHtsMesherOptions MO = MesherOptions();
+	// 1. the junctions' ground plans from a mesh on the natural ground (as -Task=Generate)
+	TArray<FHtsPadHull> Hulls;
+	FHtsMeshedStrips FirstStrips;
+	FHtsCarveInputs Inputs;
+	{
+		const FHtsHeightField Natural(Geo, TArray<float>(Base));
+		FHtsMesherOptions First = MO;
+		First.bCondition = false;
+		First.bStructures = false;
+		FHtsMeshCells Scratch(Geo);
+		FHtsMesherStats S;
+		FHtsRoadMesher::Build(Out.Net, Geo, &Natural, First, Scratch, S, nullptr, &Hulls, &FirstStrips);
+		FHtsRoadMesher::FlagSpanPads(Out.Net, Hulls);
+		for (const FHtsPadHull& H : Hulls) { FHtsCarvePadHull Ph; Ph.bSpan = H.bSpan; Ph.Pts = H.Pts; Ph.Z = H.Z; Ph.GridX0 = H.GridX0; Ph.GridY0 = H.GridY0; Ph.GridStep = H.GridStep; Ph.GridNx = H.GridNx; Ph.GridNy = H.GridNy; Ph.GridZ = H.GridZ; Inputs.PadHulls.Add(MoveTemp(Ph)); }
+	}
+	// 2. the carve (ground SinkM under every road, verge, cut / fill faces, bridge openings)
+	TArray<float> Carved;
+	if (!FHtsCarver::Carve(Out.Net, Inputs, Base, Carved, Out.Carve, Geo)) { OutError = TEXT("carve failed"); return false; }
+	RdsSeat(Geo, Out.Net, FirstStrips, Hulls, Carved, Out.SeatLowered, Out.SeatMaxM);
+	// 3. the final mesh on the carved ground
+	Out.Cells = MakeUnique<FHtsMeshCells>(Geo);
+	const FHtsHeightField Ground(Geo, TArray<float>(Carved));
+	FHtsRoadMesher::Build(Out.Net, Geo, &Ground, MO, *Out.Cells, Out.Mesh, nullptr, nullptr, &Out.Strips);
+	// 4. the carved terrain in the corridor's encoding
+	Out.Carved = T;
+	FHtsCarver::ToU16(Carved, Geo, Out.Carved.R16);
+	Out.Carved.ZMin = TNumericLimits<double>::Max(); Out.Carved.ZMax = -TNumericLimits<double>::Max();
+	for (int64 i = 0; i < Carved.Num(); ++i)
+	{
+		Out.Carved.ZMin = FMath::Min<double>(Out.Carved.ZMin, Carved[i]); Out.Carved.ZMax = FMath::Max<double>(Out.Carved.ZMax, Carved[i]);
+		Out.CarveMovedMaxM = FMath::Max<double>(Out.CarveMovedMaxM, FMath::Abs(Carved[i] - Base[i]));
+	}
+	// 5. the checks: the carriageway is the record's width at every station; the ground stays under both edges
+	Out.BuriedWorstM = -TNumericLimits<double>::Max();
+	for (int32 i = 0; i < Out.Strips.Strips.Num(); ++i)
+	{
+		const FHtsStrip& St = Out.Strips.Strips[i];
+		if (St.Stations() < 2 || !Out.Net.Roads.IsValidIndex(i)) continue;
+		const FHtsRoad& Road = Out.Net.Roads[i];
+		const double Want = Road.Width;
+		const int32 Nc = St.Columns();
+		FResult::FSpot Narrow, Buried;
+		Narrow.Value = 1e30; Buried.Value = -1e30;
+		for (int32 s = 0; s < St.Stations(); ++s)
+		{
+			const FVector3d& L = St.Vert(s, 0);
+			const FVector3d& R = St.Vert(s, Nc - 1);
+			const double W = RdsLen2(L, R);
+			const double D = W - Want;
+			Out.WidthWorstM = FMath::Max(Out.WidthWorstM, FMath::Abs(D));
+			if (D < -1e-3) ++Out.NarrowedStations;
+			if (W < Narrow.Value) { Narrow.Value = W; Narrow.S = Road.WayOff + St.S[s]; Narrow.Grid = Out.Frame.GameToGrid(St.P[s]); }
+			++Out.Stations;
+			if (St.bBridge || Road.bTunnel) continue;
+			const double Over = FMath::Max(Ground.At(L.X, L.Y) - L.Z, Ground.At(R.X, R.Y) - R.Z);
+			Out.BuriedWorstM = FMath::Max(Out.BuriedWorstM, Over);
+			if (Over > Buried.Value) { Buried.Value = Over; Buried.S = Road.WayOff + St.S[s]; Buried.Grid = Out.Frame.GameToGrid(St.P[s]); }
+		}
+		Narrow.Way = Buried.Way = Road.WayId; Narrow.Want = Buried.Want = Want;
+		if (Narrow.Value < Want - 1e-3) Out.NarrowSpots.Add(Narrow);
+		if (Buried.Value > 0.0) Out.BuriedSpots.Add(Buried);
+	}
+	Out.NarrowSpots.Sort([](const FResult::FSpot& A, const FResult::FSpot& B) { return A.Value - A.Want < B.Value - B.Want; });
+	Out.BuriedSpots.Sort([](const FResult::FSpot& A, const FResult::FSpot& B) { return A.Value > B.Value; });
+	return true;
+}
+
+FString HtsCorridorRoads::Report(const FResult& R)
+{
+	const FHtsMesherStats& M = R.Mesh;
+	return FString::Printf(TEXT("{\"offset_m\":[%.3f,%.3f],\"pieces\":%d,\"junctions\":%d,\"joints\":%d,\"skipped\":%d,\"strips\":%d,\"stations\":%d,\"width_worst_m\":%.4f,\"narrowed_stations\":%d,")
+		TEXT("\"buried_worst_m\":%.3f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
+		TEXT("\"carve_roads\":%d,\"carve_moved_max_m\":%.2f,\"carve_moved_over_05\":%lld,\"seat_lowered\":%lld,\"seat_max_m\":%.2f,\"terrain_min_m\":%.2f,\"terrain_max_m\":%.2f,")
+		TEXT("\"design_values\":\"kerb returns FilletM by class; carve: ground 0.45 m under the road, flat verge 2.2 m, cut 1:0.8, fill 1:1.8, faces up to 50 m\"}"),
+		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
+		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
+		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax);
+}

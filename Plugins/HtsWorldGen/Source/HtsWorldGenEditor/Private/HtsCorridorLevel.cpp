@@ -4,6 +4,11 @@
 
 #include "Dom/JsonObject.h"
 #include "Editor.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "HtsCellImport.h"
 #include "FileHelpers.h"
 #include "GameFramework/PlayerStart.h"
 #include "HAL/FileManager.h"
@@ -121,6 +126,35 @@ bool HtsCorridorLevel::ReadPlan(const FString& TerrainJson, const FString& Map, 
 	return true;
 }
 
+FString HtsCorridorLevel::RoadAssetFolder(const FString& Map) { return FString(TEXT("/Game/HimalayanTruckSim/Roads/Corridor/")) + FPackageName::GetShortName(Map); }
+
+HtsCorridorRoads::FFrame HtsCorridorLevel::FrameOf(const FPlan& P)
+{
+	HtsCorridor::FTerrain T;
+	T.Verts = P.Verts; T.QuadM = P.QuadM; T.X0 = P.X0; T.Y0 = P.Y0; T.ActorZM = P.ActorZM; T.ZScale = P.ZScale;
+	return HtsCorridorRoads::MakeFrame(T);
+}
+
+bool HtsCorridorLevel::ReadRoads(const FPlan& P, const FString& RoadsDir, TUniquePtr<FHtsMeshCells>& Out, FString& OutError)
+{
+	Out.Reset();
+	const HtsCorridorRoads::FFrame F = FrameOf(P);
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *(RoadsDir / TEXT("report.json")))) { OutError = FString::Printf(TEXT("%s has no report.json (the roads folder of -Task=CorridorBuild -Roads carries its frame there)"), *RoadsDir); return false; }
+	TSharedPtr<FJsonObject> O;
+	const TArray<TSharedPtr<FJsonValue>>* Off = nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), O) || !O.IsValid() || !O->TryGetArrayField(TEXT("offset_m"), Off) || Off->Num() != 2) { OutError = FString::Printf(TEXT("%s/report.json has no offset_m [x, y]"), *RoadsDir); return false; }
+	const double Ox = (*Off)[0]->AsNumber(), Oy = (*Off)[1]->AsNumber();
+	if (!(FMath::Abs(Ox - F.OffX) <= 1e-3) || !(FMath::Abs(Oy - F.OffY) <= 1e-3))
+	{
+		OutError = FString::Printf(TEXT("the roads in %s were meshed for another square (frame offset %.3f, %.3f m; this terrain's is %.3f, %.3f m)"), *RoadsDir, Ox, Oy, F.OffX, F.OffY);
+		return false;
+	}
+	Out = MakeUnique<FHtsMeshCells>(F.Geo);
+	if (!Out->ReadHrc(RoadsDir, OutError)) { Out.Reset(); return false; }
+	return true;
+}
+
 FVector HtsCorridorLevel::VertexWorldCm(const FPlan& P, int32 Col, int32 Row, uint16 V)
 {
 	return P.CornerCm() + FVector(Col * P.QuadM * 100.0, Row * P.QuadM * 100.0, (double(V) - 32768.0) * P.ZScale / 128.0);
@@ -133,17 +167,50 @@ FVector HtsCorridorLevel::StartWorldCm(const FPlan& P, const TArray<uint16>& Hei
 	return GridToWorldCm(P.StartGrid.X, P.StartGrid.Y, Z);
 }
 
-bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, FString& OutReport, FString& OutError)
+bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, bool bReplace, FString& OutReport, FString& OutError)
 {
 	const double T0 = FPlatformTime::Seconds();
 	// everything is checked before the new map exists
 	if (!CheckMapPath(P.Map, OutError)) return false;
 	if (!GEditor) { OutError = TEXT("no editor"); return false; }
-	if (FPackageName::DoesPackageExist(P.Map)) { OutError = FString::Printf(TEXT("map %s exists already: this tool only makes new maps (pick another -Map name, or delete that map in the editor)"), *P.Map); return false; }
+	TUniquePtr<FHtsMeshCells> Roads;
+	if (!RoadsDir.IsEmpty() && !ReadRoads(P, RoadsDir, Roads, OutError)) return false;
+	const FString RoadDir = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RoadAssetFolder(P.Map) + TEXT("/")));
+	const FString MapFile = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(P.Map, FPackageName::GetMapPackageExtension()));
+	// a World Partition map writes its default HLOD layers beside itself: <Name>_HLODLayer_Instanced / _Merged
+	TArray<FString> Hlod;
+	IFileManager::Get().FindFiles(Hlod, *(FPaths::GetPath(MapFile) / (FPackageName::GetShortName(P.Map) + TEXT("_HLODLayer_*.uasset"))), true, false);
+	for (FString& F : Hlod) F = FPaths::GetPath(MapFile) / F;
+	if (bReplace)
+	{
+		for (const FString& F : Hlod)
+		{
+			if (!IFileManager::Get().Delete(*F, false, true, true)) { OutError = FString::Printf(TEXT("replace: %s could not be deleted"), *F); return false; }
+			UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: replace: deleted %s"), *F);
+		}
+		Hlod.Reset();
+		// only what this tool made under this one name (the map path was checked: one name directly in the corridor folder)
+		if (IFileManager::Get().FileExists(*MapFile)) { if (!IFileManager::Get().Delete(*MapFile, false, true, true)) { OutError = FString::Printf(TEXT("replace: %s could not be deleted"), *MapFile); return false; } UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: replace: deleted %s"), *MapFile); }
+		for (const FString& Dir : { LevExternalDir(TEXT("__ExternalActors__"), P.Map), LevExternalDir(TEXT("__ExternalObjects__"), P.Map), RoadDir })
+		{
+			if (!IFileManager::Get().DirectoryExists(*Dir)) continue;
+			if (!IFileManager::Get().DeleteDirectory(*Dir, false, true)) { OutError = FString::Printf(TEXT("replace: %s could not be deleted (open in another program?)"), *Dir); return false; }
+			UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: replace: deleted %s"), *Dir);
+		}
+	}
+	// (after a replace the file system decides: the package cache of this process still lists the deleted map; found by the replace break run, which then made no map at all)
+	if ((!bReplace && FPackageName::DoesPackageExist(P.Map)) || IFileManager::Get().FileExists(*MapFile)) { OutError = FString::Printf(TEXT("map %s exists already: this tool only makes new maps (pick another -Map name, or -Replace)"), *P.Map); return false; }
+	if (Hlod.Num() > 0) { OutError = FString::Printf(TEXT("%s is left over from an earlier map of that name (pick another -Map name, or -Replace)"), *Hlod[0]); return false; }
 	for (const TCHAR* Kind : { TEXT("__ExternalActors__"), TEXT("__ExternalObjects__") })
 	{
 		const FString Dir = LevExternalDir(Kind, P.Map);
 		if (IFileManager::Get().DirectoryExists(*Dir)) { OutError = FString::Printf(TEXT("%s is left over from an earlier map of that name: its actors would join the new map (remove it or pick another -Map name)"), *Dir); return false; }
+	}
+	if (Roads.IsValid())
+	{
+		TArray<FString> Left;
+		IFileManager::Get().FindFilesRecursive(Left, *RoadDir, TEXT("*.uasset"), true, false);
+		if (Left.Num() > 0) { OutError = FString::Printf(TEXT("%s holds %d road assets of an earlier run (pick another -Map name, or -Replace)"), *RoadDir, Left.Num()); return false; }
 	}
 	TArray<uint8> Bytes;
 	if (!FFileHelper::LoadFileToArray(Bytes, *P.R16) || Bytes.Num() != int64(P.Verts) * P.Verts * 2) { OutError = FString::Printf(TEXT("cannot read %s as %d x %d uint16"), *P.R16, P.Verts, P.Verts); return false; }
@@ -199,22 +266,37 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 	int32 Proxies = 0, Components = 0;
 	for (TActorIterator<ALandscapeStreamingProxy> It(World); It; ++It) { ++Proxies; Components += It->LandscapeComponents.Num(); }
 
-	const bool bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+	bool bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+	// the roads go into the saved map (their actors get the map's external packages), then the map is saved again
+	int32 RoadMeshes = 0, RoadActors = 0;
+	if (bSaved && Roads.IsValid())
+	{
+		if (GEditor->GetEditorWorldContext().World() != World) { OutError = TEXT("the editor world is not the new map: no road actors are spawned"); return false; }
+		const HtsCorridorRoads::FFrame F = FrameOf(P);
+		FHtsImportSettings S;
+		S.AssetFolder = RoadAssetFolder(P.Map);
+		S.ActorFolder = TEXT("Roads_Corridor");
+		S.OriginOffsetM = FVector2d(F.OffX, F.OffY);
+		RoadMeshes = FHtsCellImporter::Import(*Roads, S);
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(S.ActorFolder) ? 1 : 0;
+		bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+	}
 	TArray<FString> ActorFiles;
 	IFileManager::Get().FindFilesRecursive(ActorFiles, *LevExternalDir(TEXT("__ExternalActors__"), P.Map), TEXT("*.uasset"), true, false);
 	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);          // one height step, at least 1 cm (float precision at 2 km is 0.02 cm)
-	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"saved\":%s,\"actor_files\":%d,\"verts\":%d,\"quad_m\":%g,\"extent_m\":%.1f,\"components\":%d,\"streaming_proxies\":%d,\"material\":\"%s\",")
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"saved\":%s,\"actor_files\":%d,\"road_cells\":%d,\"road_meshes\":%d,\"road_actors\":%d,\"verts\":%d,\"quad_m\":%g,\"extent_m\":%.1f,\"components\":%d,\"streaming_proxies\":%d,\"material\":\"%s\",")
 		TEXT("\"start_cm\":[%.1f,%.1f,%.1f],\"start_yaw_deg\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"seconds\":%.1f}"),
-		*P.Map, bSaved ? TEXT("true") : TEXT("false"), ActorFiles.Num(), P.Verts, P.QuadM, (P.Verts - 1) * P.QuadM, Components, Proxies, Material ? *Material->GetPathName() : TEXT("none"),
+		*P.Map, bSaved ? TEXT("true") : TEXT("false"), ActorFiles.Num(), Roads.IsValid() ? Roads->CellCount() : 0, RoadMeshes, RoadActors, P.Verts, P.QuadM, (P.Verts - 1) * P.QuadM, Components, Proxies, Material ? *Material->GetPathName() : TEXT("none"),
 		StartCm.X, StartCm.Y, StartCm.Z, P.StartYawDeg, Samples, Missing, WorstCm, TolCm, FPlatformTime::Seconds() - T0);
 	if (!bSaved) { OutError = TEXT("the map or one of its actor packages could not be saved (see the log)"); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("read-back: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components in streaming proxies, %d expected"), Components, WantComponents); return false; }
+	if (Roads.IsValid() && (RoadMeshes != Roads->CellCount() || RoadActors != Roads->CellCount())) { OutError = FString::Printf(TEXT("roads: %d cells, %d meshes built, %d actors placed"), Roads->CellCount(), RoadMeshes, RoadActors); return false; }
 	return true;
 }
 
-bool HtsCorridorLevel::CheckLevel(const FPlan& P, FString& OutReport, FString& OutError)
+bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FString& OutReport, FString& OutError)
 {
 	const double T0 = FPlatformTime::Seconds();
 	if (!CheckMapPath(P.Map, OutError)) return false;
@@ -225,12 +307,14 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, FString& OutReport, FString& O
 	TArray<uint16> H; H.SetNumUninitialized(int64(P.Verts) * P.Verts);
 	for (int64 i = 0; i < H.Num(); ++i) H[i] = uint16(Bytes[2 * i] | (Bytes[2 * i + 1] << 8));
 	Bytes.Empty();
+	TUniquePtr<FHtsMeshCells> Roads;
+	if (!RoadsDir.IsEmpty() && !ReadRoads(P, RoadsDir, Roads, OutError)) return false;
 	UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(P.Map);
 	if (!World || World->GetOutermost()->GetName() != P.Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *P.Map); return false; }
 	// the streaming proxies and the player start are spatially loaded: load them all and keep them loaded for the samples
 	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
 	Params.bKeepReferences = true;
-	Params.ActorClasses = { ALandscapeStreamingProxy::StaticClass(), APlayerStart::StaticClass() };
+	Params.ActorClasses = { ALandscapeStreamingProxy::StaticClass(), APlayerStart::StaticClass(), AStaticMeshActor::StaticClass() };
 	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
 	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
 	ALandscape* Landscape = nullptr;
@@ -253,15 +337,67 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, FString& OutReport, FString& O
 			WorstCm = FMath::Max(WorstCm, FMath::Abs(double(Got.GetValue()) - W.Z));
 		}
 	}
+	// the roads: one actor per cell in the outliner folder, and the collision is the mesh: a trace onto a surface point taken from the cells lands on a road cell at that point's height
+	int32 RoadActors = 0, Traces = 0, TraceMiss = 0, TraceOther = 0, TraceOff = 0, Overlaps = 0;
+	double TraceWorstCm = 0.0, OverWorstCm = 0.0;
+	if (Roads.IsValid())
+	{
+		// a map opened in a commandlet does not tick: the road meshes' triangle collision is built here (from the saved assets) and their bodies made, as a running game does on load
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (!It->GetFolderPath().ToString().StartsWith(TEXT("Roads_Corridor"))) continue;
+			UStaticMeshComponent* Comp = It->GetStaticMeshComponent();
+			UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+			if (!Mesh || !Mesh->GetBodySetup()) continue;
+			Mesh->GetBodySetup()->CreatePhysicsMeshes();
+			Comp->RecreatePhysicsState();
+		}
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(TEXT("Roads_Corridor")) ? 1 : 0;
+		const HtsCorridorRoads::FFrame F = FrameOf(P);
+		TArray<FIntPoint> Keys; Roads->All().GetKeys(Keys);
+		Keys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+		FCollisionQueryParams Q(FName(TEXT("HtsCorridorRoadCheck")), /*bTraceComplex*/ true);
+		for (const FIntPoint& K : Keys)
+		{
+			const FHtsMeshCells::FCell& Cell = Roads->All()[K];
+			for (const auto& Sl : Cell.TrisBySlot)
+			{
+				const bool bSurface = Sl.Key < HtsSlots::Skirt || (Sl.Key >= HtsSlots::JunctionNH && Sl.Key <= HtsSlots::JunctionTRK);
+				if (!bSurface || Sl.Value.Num() < 3) continue;
+				const TArray<int32>& I = Sl.Value;
+				for (int32 t : { 0, (I.Num() / 3 / 2) * 3 })                  // the first triangle and one from the middle, per surface slot and cell
+				{
+					const FVector3d Cg = (Cell.P[I[t]] + Cell.P[I[t + 1]] + Cell.P[I[t + 2]]) / 3.0;
+					const FVector W((Cg.X + F.OffX) * 100.0, (Cg.Y + F.OffY) * 100.0, Cg.Z * 100.0);
+					FHitResult Hit;
+					++Traces;
+					if (!World->LineTraceSingleByChannel(Hit, W + FVector(0, 0, 1.0), W - FVector(0, 0, 200.0), ECC_Visibility, Q)) { if (++TraceMiss <= 3) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: trace at (%.0f, %.0f, %.0f) cm hit nothing"), W.X, W.Y, W.Z); continue; }
+					const AActor* A = Hit.GetActor();
+					if (!A || !A->IsA<AStaticMeshActor>() || !A->GetFolderPath().ToString().StartsWith(TEXT("Roads_Corridor"))) { if (++TraceOther <= 3) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: trace at (%.0f, %.0f, %.0f) cm hit %s at z %.0f cm"), W.X, W.Y, W.Z, A ? *A->GetActorNameOrLabel() : TEXT("nothing named"), Hit.ImpactPoint.Z); continue; }
+					TraceWorstCm = FMath::Max(TraceWorstCm, FMath::Abs(Hit.ImpactPoint.Z - W.Z));
+					if (FMath::Abs(Hit.ImpactPoint.Z - W.Z) > 2.0 && ++TraceOff <= 8) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: slot %s, cell %d %d, trace at (%.0f, %.0f, %.1f) cm hit %s at z %.1f cm (%+.1f cm)"), HtsSlots::Name(Sl.Key), K.X, K.Y, W.X, W.Y, W.Z, *A->GetActorNameOrLabel(), Hit.ImpactPoint.Z, Hit.ImpactPoint.Z - W.Z);
+					// overlaps: another road surface over this one (a junction surface over a strip end, two strips at a joint) is reported, the collision check above is the pass / fail
+					FHitResult Up;
+					if (World->LineTraceSingleByChannel(Up, W + FVector(0, 0, 200.0), W - FVector(0, 0, 200.0), ECC_Visibility, Q) && Up.ImpactPoint.Z - W.Z > 2.0)
+					{
+						OverWorstCm = FMath::Max(OverWorstCm, Up.ImpactPoint.Z - W.Z);
+						if (++Overlaps <= 8) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: overlap: slot %s at (%.0f, %.0f, %.1f) cm has %s %.1f cm above it"), HtsSlots::Name(Sl.Key), W.X, W.Y, W.Z, Up.GetActor() ? *Up.GetActor()->GetActorNameOrLabel() : TEXT("?"), Up.ImpactPoint.Z - W.Z);
+					}
+				}
+			}
+		}
+	}
 	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);
 	const FVector WantStart = P.bStart ? StartWorldCm(P, H) : FVector::ZeroVector;
 	const double StartOffCm = P.bStart ? (StartCm - WantStart).Size() : 0.0;
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
-	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"seconds\":%.1f}"),
-		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, FPlatformTime::Seconds() - T0);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"roads\":{\"cells\":%d,\"actors\":%d,\"traces\":%d,\"missed\":%d,\"hit_other\":%d,\"off_over_2cm\":%d,\"worst_cm\":%.3f,\"overlaps\":%d,\"overlap_worst_cm\":%.1f},\"seconds\":%.1f}"),
+		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, Roads.IsValid() ? Roads->CellCount() : 0, RoadActors, Traces, TraceMiss, TraceOther, TraceOff, TraceWorstCm, Overlaps, OverWorstCm, FPlatformTime::Seconds() - T0);
 	if (Landscapes != 1) { OutError = FString::Printf(TEXT("%d landscapes in the map, 1 expected"), Landscapes); return false; }
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components loaded, %d expected"), Components, WantComponents); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("after reload: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
 	if (P.bStart && (Starts != 1 || StartOffCm > 1.0)) { OutError = FString::Printf(TEXT("%d player starts, %.1f cm from the planned spot"), Starts, StartOffCm); return false; }
+	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
+	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
 	return true;
 }

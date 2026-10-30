@@ -87,4 +87,30 @@ void CorridorLevel(FChecks& C, const FString& Work)
 	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2, LevJson(255), J) && !ReadPlan(J, TEXT("/Game/HimalayanTruckSim/Maps/Kumaon"), X, Err), TEXT("L5 the plan refuses the Kumaon map"));
 	IFileManager::Get().Delete(*(Work / TEXT("lev_terrain.r16")));
 	C.Check(!ReadPlan(J, Map, X, Err), TEXT("L5 a missing .r16 is refused"));
+
+	// L6 the roads of the level: their own asset folder, the frame of the plan, a cells folder that belongs to this plan only
+	C.Check(RoadAssetFolder(Map) == TEXT("/Game/HimalayanTruckSim/Roads/Corridor/AlmoraRanikhet"), TEXT("L6 road meshes in /Game/HimalayanTruckSim/Roads/Corridor/<map name> (never Kumaon's Roads/Cells)"));
+	if (bOk)
+	{
+		HtsCorridor::FTerrain T; T.Verts = P.Verts; T.QuadM = P.QuadM; T.X0 = P.X0; T.Y0 = P.Y0; T.ActorZM = P.ActorZM; T.ZScale = P.ZScale;
+		const HtsCorridorRoads::FFrame Want = HtsCorridorRoads::MakeFrame(T), Got = FrameOf(P);
+		C.Check(Got.OffX == Want.OffX && Got.OffY == Want.OffY && Got.Geo.LandscapeVerts == Want.Geo.LandscapeVerts && Got.Geo.LandscapeQuadM == Want.Geo.LandscapeQuadM && Got.Geo.LandscapeActorZM == Want.Geo.LandscapeActorZM && Got.Geo.LandscapeZScale == Want.Geo.LandscapeZScale,
+			TEXT("L6 the level's frame = the frame CorridorBuild meshed in"));
+		const FString Rd = Work / TEXT("lev_roads");
+		IFileManager::Get().DeleteDirectory(*Rd, false, true);
+		FHtsMeshCells Cells(Got.Geo);
+		FHtsMeshBatch Bt; Bt.P = { FVector3d(0, 0, 1500), FVector3d(4, 0, 1500), FVector3d(0, 4, 1500) }; Bt.N.Init(FVector3f(0, 0, 1), 3); Bt.UV.Init(FVector2f(0, 0), 3); Bt.C.Init(FColor::White, 3); Bt.Tris = { FIntVector(0, 1, 2) };
+		Cells.Add(Cells.KeyOf(0, 0), Bt, HtsSlots::ODR);
+		FString E;
+		const bool bW = Cells.WriteHrc(Rd, E);
+		auto Report = [&](double Ox, double Oy) { FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"offset_m\":[%.3f,%.3f]}"), Ox, Oy), *(Rd / TEXT("report.json"))); };
+		TUniquePtr<FHtsMeshCells> Back;
+		Report(Got.OffX, Got.OffY);
+		C.Check(bW && ReadRoads(P, Rd, Back, E) && Back.IsValid() && Back->TriangleCount() == 1, FString::Printf(TEXT("L6 a cells folder of this plan is read (%s)"), *E));
+		Report(Got.OffX + 4.0, Got.OffY);
+		C.Check(!ReadRoads(P, Rd, Back, E) && E.Contains(TEXT("offset")), TEXT("L6 cells meshed for another square (offset 4 m off) are refused"));
+		IFileManager::Get().Delete(*(Rd / TEXT("report.json")));
+		C.Check(!ReadRoads(P, Rd, Back, E), TEXT("L6 cells without their report (no frame) are refused"));
+		C.Check(!ReadRoads(P, Work / TEXT("no_such_roads"), Back, E), TEXT("L6 a missing roads folder is refused"));
+	}
 }

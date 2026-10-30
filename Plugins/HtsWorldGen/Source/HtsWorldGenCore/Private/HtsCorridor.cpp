@@ -1,7 +1,9 @@
 #include "HtsCorridor.h"
 
 #include "Algo/Sort.h"
+#include "HtsRoadClasses.h"
 #include "HtsTerrainGen.h"
+#include "HtsWorldGenCore.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RapidJsonIncludes.h"
@@ -110,6 +112,127 @@ void HtsCorridor::EdgeKinds(const TArray<FVector3d>& Centre, double HalfWidthM, 
 		}
 		(Side == 0 ? OutLeft : OutRight) = MoveTemp(Runs);
 	}
+}
+
+double HtsCorridor::JoinHeights(FCorridor& C)
+{
+	C.JoinPins = 0; C.JoinMaxM = 0.0; C.JoinMaxGrade = 0.0;
+	const int32 NR = C.Roads.Num();
+	// where each OSM vertex lies on the processed centreline (the build's own densify), and s along it
+	TArray<TArray<int32>> VAt; VAt.SetNum(NR);
+	TArray<TArray<double>> S; S.SetNum(NR);
+	for (int32 r = 0; r < NR; ++r)
+	{
+		const FRoad& R = C.Roads[r];
+		TArray<FVector2d> Plan, Dense;
+		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
+		Densify(Plan, C.Spec.StepM, Dense, &VAt[r]);
+		if (Dense.Num() != R.Centre.Num() || VAt[r].Num() != R.NodeIds.Num()) { VAt[r].Reset(); continue; }        // not a centreline of this build: left alone
+		S[r].SetNum(R.Centre.Num());
+		for (int32 i = 0; i < R.Centre.Num(); ++i) S[r][i] = i ? S[r][i - 1] + CorLen2(R.Centre[i - 1], R.Centre[i]) : 0.0;
+	}
+	auto IsStructure = [&](int32 r) { return C.Roads[r].bBridge || C.Roads[r].bTunnel; };
+	auto ClassOf = [&](int32 r) { const int32 K = FHtsRoadClasses::FromHighway(C.Roads[r].Highway); return K < 0 ? 99 : K; };
+	TArray<int32> Order; for (int32 r = 0; r < NR; ++r) Order.Add(r);
+	TArray<double> Len; for (const FRoad& R : C.Roads) Len.Add(R.LengthM());
+	Order.Sort([&](int32 A, int32 B)
+	{
+		if (IsStructure(A) != IsStructure(B)) return IsStructure(A);
+		if (ClassOf(A) != ClassOf(B)) return ClassOf(A) < ClassOf(B);
+		if (Len[A] != Len[B]) return Len[A] > Len[B];
+		return A < B;
+	});
+	TArray<int32> Rank; Rank.SetNum(NR);
+	for (int32 k = 0; k < NR; ++k) Rank[Order[k]] = k;
+	TMap<int64, TArray<TPair<int32, int32>>> At;          // node -> (road, centre index) of every pass
+	for (int32 r = 0; r < NR; ++r) for (int32 k = 0; k < VAt[r].Num(); ++k) At.FindOrAdd(C.Roads[r].NodeIds[k]).Add({ r, VAt[r][k] });
+	for (int32 r : Order)
+	{
+		FRoad& R = C.Roads[r];
+		TArray<TPair<double, double>> Pins;                // (s, dz)
+		for (int32 k = 0; k < VAt[r].Num(); ++k)
+		{
+			const TArray<TPair<int32, int32>>& L = At[R.NodeIds[k]];
+			if (L.Num() < 2) continue;
+			TPair<int32, int32> Best = L[0];
+			for (const TPair<int32, int32>& P : L) if (Rank[P.Key] < Rank[Best.Key] || (P.Key == Best.Key && P.Value < Best.Value)) Best = P;
+			const int32 Idx = VAt[r][k];
+			double Dz = 0.0;
+			if (Best.Key == r)
+			{
+				// this road is the reference here: its own passes (a loop) meet at their mean, each pinned, so that the correction of one pass cannot move the other
+				double Sum = 0.0; int32 Cnt = 0;
+				for (const TPair<int32, int32>& P : L) if (P.Key == r) { Sum += R.Centre[P.Value].Z; ++Cnt; }
+				if (Cnt < 2) continue;
+				Dz = Sum / Cnt - R.Centre[Idx].Z;
+			}
+			else Dz = C.Roads[Best.Key].Centre[Best.Value].Z - R.Centre[Idx].Z;
+			if (Pins.ContainsByPredicate([&](const TPair<double, double>& Q) { return Q.Key == S[r][Idx]; })) continue;
+			Pins.Add({ S[r][Idx], Dz });
+		}
+		if (Pins.Num() == 0) continue;
+		Pins.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+		const int32 N = R.Centre.Num();
+		TArray<double> Before; for (const FVector3d& P : R.Centre) Before.Add(P.Z);
+		if (IsStructure(r))
+		{
+			// a deck or a bore stays straight: the correction is linear between the pins (and toward 0 at an end without one)
+			TArray<TPair<double, double>> Lin = Pins;
+			if (Lin[0].Key > 0.0) Lin.Insert(TPair<double, double>(0.0, 0.0), 0);
+			if (Lin.Last().Key < S[r].Last()) Lin.Add(TPair<double, double>(S[r].Last(), 0.0));
+			for (int32 j = 0; j < N; ++j)
+			{
+				int32 q = 0; while (q + 2 < Lin.Num() && Lin[q + 1].Key <= S[r][j]) ++q;
+				const double Span = Lin[q + 1].Key - Lin[q].Key;
+				R.Centre[j].Z += Span > 0.0 ? Lin[q].Value + (Lin[q + 1].Value - Lin[q].Value) * (S[r][j] - Lin[q].Key) / Span : Lin[q].Value;
+			}
+		}
+		else
+		{
+			// each pin fades over its own length: a smoothstep's steepest slope is 1.5 dz / B, so B = 1.5 |dz| / JoinMaxAddedGrade keeps the added grade within the limit
+			TArray<double> B; for (const TPair<double, double>& P : Pins) B.Add(FMath::Max(JoinBlendM, 1.5 * FMath::Abs(P.Value) / JoinMaxAddedGrade));
+			for (int32 j = 0; j < N; ++j)
+			{
+				const double Sj = S[r][j];
+				int32 Lf = INDEX_NONE, Rt = INDEX_NONE;
+				for (int32 q = 0; q < Pins.Num(); ++q) { if (Pins[q].Key <= Sj) Lf = q; if (Pins[q].Key >= Sj && Rt == INDEX_NONE) Rt = q; }
+				double Cz = 0.0;
+				if (Lf != INDEX_NONE && Rt != INDEX_NONE && Pins[Rt].Key - Pins[Lf].Key <= B[Lf] + B[Rt])
+				{
+					const double Span = Pins[Rt].Key - Pins[Lf].Key;
+					Cz = Span > 0.0 ? Pins[Lf].Value + (Pins[Rt].Value - Pins[Lf].Value) * (Sj - Pins[Lf].Key) / Span : Pins[Lf].Value;
+				}
+				else
+				{
+					if (Lf != INDEX_NONE) Cz += Pins[Lf].Value * (1.0 - FMath::SmoothStep(0.0, B[Lf], Sj - Pins[Lf].Key));
+					if (Rt != INDEX_NONE) Cz += Pins[Rt].Value * (1.0 - FMath::SmoothStep(0.0, B[Rt], Pins[Rt].Key - Sj));
+				}
+				R.Centre[j].Z += Cz;
+			}
+		}
+		double RoadGrade = 0.0;
+		for (int32 j = 1; j < N; ++j)
+		{
+			const double Ds = S[r][j] - S[r][j - 1];
+			if (Ds > 1e-6) RoadGrade = FMath::Max(RoadGrade, FMath::Abs((R.Centre[j].Z - Before[j]) - (R.Centre[j - 1].Z - Before[j - 1])) / Ds);
+		}
+		C.JoinMaxGrade = FMath::Max(C.JoinMaxGrade, RoadGrade);
+		if (RoadGrade > JoinMaxAddedGrade + 1e-3)
+		{
+			FString L; for (const TPair<double, double>& P : Pins) L += FString::Printf(TEXT(" (s %.0f m: %+.2f m)"), P.Key, P.Value);
+			UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor heights: way %lld (%s): its junctions ask for heights %.0f %% apart:%s"), R.Source ? R.Source->Id : 0ll, *R.Highway, 100.0 * RoadGrade, *L);
+		}
+		for (const TPair<double, double>& P : Pins)
+		{
+			++C.JoinPins; C.JoinMaxM = FMath::Max(C.JoinMaxM, FMath::Abs(P.Value));
+			if (FMath::Abs(P.Value) > 3.0)
+			{
+				int32 Ip = 0; while (Ip + 1 < N && S[r][Ip] < P.Key) ++Ip;
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor heights: way %lld (%s) moved %.2f m at s %.0f m, (%.0f, %.0f), to meet a better-ranked road there"), R.Source ? R.Source->Id : 0ll, *R.Highway, P.Value, P.Key, R.Centre[Ip].X, R.Centre[Ip].Y);
+			}
+		}
+	}
+	return C.JoinMaxM;
 }
 
 double HtsCorridor::FRoad::LengthM() const
@@ -396,6 +519,8 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		}
 		EdgeKinds(R.Centre, 0.5 * R.Width.FinalM, R.bBridge || R.bTunnel, [&](double X, double Y) { const FVector2d LL = Out.Grid.Inverse(X, Y); return DemHeight(Dem, LL.X, LL.Y); }, R.EdgeL, R.EdgeR);
 	}
+	// ---- roads that share a node meet at one height there
+	JoinHeights(Out);
 	// ---- excluded: drivable ways of the snapshot with a node in the buffer that are not roads now (none by design; the list makes a later filter visible)
 	for (int32 d = 0; d < Drivable.Num(); ++d)
 	{
@@ -803,6 +928,29 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 			if (A.NodeIds[C.Route[i - 1].To] != B.NodeIds[C.Route[i].From]) ++Gaps;
 		}
 		Add(TEXT("C14"), TEXT("route: consecutive legs share their node (one continuous drivable path)"), Gaps == 0 && C.Route.Num() > 0, Gaps, 0, TEXT("gaps"), FString::Printf(TEXT("%d legs"), C.Route.Num()));
+	}
+	// C15 junction heights: every pass through a shared OSM node at one height (JoinHeights)
+	{
+		TMap<int64, TPair<double, double>> ZRange;
+		for (const FRoad& R : C.Roads)
+		{
+			TArray<FVector2d> Plan, Dense; TArray<int32> VAt;
+			for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
+			Densify(Plan, C.Spec.StepM, Dense, &VAt);
+			for (int32 k = 0; k < R.NodeIds.Num() && k < VAt.Num(); ++k)
+			{
+				if (!R.Centre.IsValidIndex(VAt[k])) continue;
+				const double Z = R.Centre[VAt[k]].Z;
+				TPair<double, double>* Rg = ZRange.Find(R.NodeIds[k]);
+				if (!Rg) ZRange.Add(R.NodeIds[k], TPair<double, double>(Z, Z));
+				else { Rg->Key = FMath::Min(Rg->Key, Z); Rg->Value = FMath::Max(Rg->Value, Z); }
+			}
+		}
+		int64 WorstNode = 0;
+		double Worst = 0.0;
+		for (const auto& Kv : ZRange) { const double D = Kv.Value.Value - Kv.Value.Key; if (D > Worst) { Worst = D; WorstNode = Kv.Key; } }
+		Add(TEXT("C15"), TEXT("junction heights: every road through a shared OSM node at one height there"), Worst <= 0.01, Worst, 0.01, TEXT("m"),
+			FString::Printf(TEXT("%d passes moved to the best-ranked road's height, largest move %.2f m, steepest added grade %.1f %% (limit %.0f %%, blend at least %.0f m); worst node %lld"), C.JoinPins, C.JoinMaxM, 100.0 * C.JoinMaxGrade, 100.0 * JoinMaxAddedGrade, JoinBlendM, WorstNode));
 	}
 }
 

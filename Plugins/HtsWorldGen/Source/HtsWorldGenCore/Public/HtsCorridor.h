@@ -98,7 +98,22 @@ namespace HtsCorridor
 		TArray<FFeature> Features;
 		TArray<int64> ExcludedWays;       // drivable ways of the snapshot near the route that were NOT taken, with reasons in ExcludedWhy
 		TArray<FString> ExcludedWhy;
+		int32 JoinPins = 0;               // JoinHeights: road passes through a shared node that were moved to another road's height there ...
+		double JoinMaxM = 0.0;            // ... and the largest move
+		double JoinMaxGrade = 0.0;        // ... and the steepest grade a correction adds (m/m)
 	};
+
+	/**
+	 * Roads that share an OSM node meet at one height there (each road's heights are smoothed on their own, so two roads disagree by up to a few metres at their junction). Ranking:
+	 * bridges and tunnels first (their straight line is kept), then the better class, the longer road, the lower index. Each road, in rank order, takes the height of the best-ranked
+	 * road through each of its shared nodes (and a road that passes its own node twice takes its first pass's height); the correction fades along the road over max(JoinBlendM,
+	 * 1.5 |dz| / JoinMaxAddedGrade), so it adds at most JoinMaxAddedGrade to the road's own grade (exact at every pinned node, linear between two pins closer than their two
+	 * blend lengths) and is a straight line on a bridge or tunnel. The plan position is never touched. Returns JoinMaxM;
+	 * Build calls it after the height smoothing.
+	 */
+	constexpr double JoinBlendM = 30.0;
+	constexpr double JoinMaxAddedGrade = 0.05;    // design value: a junction height correction adds at most 5 % to the road's own grade
+	HTSWORLDGENCORE_API double JoinHeights(FCorridor& C);
 
 	/** Drivable by a motor vehicle (OSM highway value, _link included): motorway .. service, track, road. */
 	HTSWORLDGENCORE_API bool IsDrivable(const FString& Highway);
