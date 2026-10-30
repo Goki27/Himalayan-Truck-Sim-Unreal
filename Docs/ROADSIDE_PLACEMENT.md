@@ -28,6 +28,30 @@ Other fields:
 - `rules: {id: clause}`: a rule runs only when it is listed here and every value it needs is present.
 - `applies_to: {rule: [OSM highway classes]}`: the class lists are themselves a design value.
 
+## Split with the road generator, and the road surface (road R5, 31 Oct)
+
+**Who builds what:** since road R5 (`06d57b4ee`) the road generator (HtsFurniture, in the road cells) builds the parapets, guard stones, W-beam, concrete barriers and breast walls. So P1-P3 are left out by default:
+- run tools: `--skip` / `-Skip=`, default `P1,P2,P3`; `none` places them again;
+- core: `Options.SkipRules`.
+
+The stage keeps the delineators, chevrons, signs, km and 200 m stones, drains and culverts, and the coming bus stops, power, shrines, gates and lamps (`Docs/ROAD_FURNITURE_RULES.md`).
+
+**Road surface:** the graph's centre-line z sits a median 0.38 m (p5-p95 0.15-0.94 m) above the ground carved under the road. Measured on ar_square of 31 Oct 00:20.
+- Across the formation the carved ground is level within millimetres at the median.
+- So the built surface is the carved ground plus the seat, not the graph's z.
+- With `--seat auto` / `-Seat=<m>` (`Input.SurfaceSeatM`), a piece's code height is measured from the carved surface at the lane edge on its own side, which follows crossfall and superelevation.
+- `auto` reads "ground X m under the road" from roads/report.json and adds one height step of the terrain: 0.05 + 0.0219 = 0.0719 m.
+
+**Square run:** 307,754 pieces, audit 0, about 22 s. Pieces short of code height:
+
+| Height reference | Pieces short | Mean shortfall |
+|---|---|---|
+| Graph z | 48,840 | 0.33 m |
+| Surface at the centre line | (not counted) | |
+| Surface at the edge | 24,117 | 0.15 m |
+
+The remaining pieces stand beyond the level formation, where the ground falls away.
+
 ## Checked against the code texts (31 Oct 2026)
 
 The code texts are in `claude_temp/irc`; tables that are images in the scans were read from rendered pages in `claude_temp/env_gap/research/irc_pages`. Every value of `IN-IRC.json` now says `verified: <file> <clause>` or `unverified: <why>`.
@@ -134,7 +158,7 @@ NH 109 (`chainage/NH109.json`):
 
 | Claim | State |
 |---|---|
-| Rules, audit, break cases, as-built density, surfaces.json, dome text, verified values | Tested: 154/154 |
+| Rules, audit, break cases, as-built density, surfaces.json, dome text, verified values, seat, skipped rules | Tested: 160/160 |
 | Road R2 square (`ar_square`: 641 roads, 1,450 km, roads/surfaces.json with 524 junction surfaces and decks) | Tested: 380,308 pieces in about 5 min, audit 0 failed; route: W-beam 24 %, parapets 18 % of one side |
 | Corridor A (old route-only build `ar_roads`) | Tested: 59,845 pieces, audit 0 failed; the UE task's output is byte-identical to the standalone run |
 | Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |

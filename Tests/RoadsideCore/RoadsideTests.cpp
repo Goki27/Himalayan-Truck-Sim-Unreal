@@ -726,6 +726,43 @@ namespace
 		T.Check(KmStonesJson({ P }, { C }, M).find("\"route\": \"NH 109\"") != std::string::npos, "stone route: without it the ref");
 	}
 
+	// road R5 (31 Oct): the graph's centre-line z sits about 0.4 m above the carved road seat; the surface is the ground under the centre line + the seat
+	void TestSeat(FT& T)
+	{
+		Road R = MakeRoad(Straight(3000)); R.Highway = "trunk"; R.Ref = "NH109";   // samples at z 1000
+		auto Seat = [](double, double) { return 999.6 - 0.07; };                    // flat carved ground: road surface 999.6, seat 0.07 under it, formation at road level
+		Input In = MakeInput(R, Seat); In.Chains.push_back(OneLegChain(0, 3000, 0.0, true));
+		Options O; O.Density = "code";
+		Result A; Place(In, O, A);
+		double Short = 0; for (const Placement& P : A.P) if (P.Rule == "K1") Short = std::max(Short, P.ShortM);
+		T.Check(Short > 0.15, "seat: from the graph z (0.47 m over the carved seat) the stones stand short (" + std::to_string(Short).substr(0, 5) + " m)");
+		In.SurfaceSeatM = 0.07;
+		Result B; Place(In, O, B);
+		bool bTop = !B.P.empty(); double ShortB = 0;
+		for (const Placement& P : B.P) if (P.Rule == "K1") { ShortB = std::max(ShortB, P.ShortM); bTop &= std::fabs(P.Z + 0.66 - (999.6 + 0.66)) < 0.02; }
+		T.Check(ShortB < 0.01 && bTop, "seat: from the carved seat the stones stand at their code height above the real surface (top " + std::to_string(ShortB).substr(0, 5) + " short)");
+		T.Check(Audit(In, O, B.P).empty(), "seat: the audit finds nothing");
+		// a superelevated section: the left edge of the surface 0.3 m under the centre (the formation follows it): pieces there are measured from that edge
+		auto Tilt = [R](double X, double Y) { double S, Lat; Locate(R, X, Y, S, Lat); const double Edge = Lat > 0 ? -0.3 * std::min(1.0, Lat / 3.5) : 0.0; return 999.6 - 0.07 + Edge; };
+		Input It = MakeInput(R, Tilt); It.Chains.push_back(OneLegChain(0, 3000, 0.0, true)); It.SurfaceSeatM = 0.07;
+		Result C; Place(It, O, C);
+		double ShortC = 0; for (const Placement& P : C.P) if (P.Rule == "K1" || P.Rule == "D1") ShortC = std::max(ShortC, P.ShortM);
+		T.Check(ShortC < 0.02, "seat: on a superelevated section the code height counts from the road edge beside the piece (short " + std::to_string(ShortC).substr(0, 5) + ")");
+	}
+
+	// road R5 (31 Oct): parapets, W-beam and guard stones are built by the road generator; the stage can leave their rules out
+	void TestSkipRules(FT& T)
+	{
+		Road N = MakeRoad(Bend(150, 100, 60, 150)); N.Highway = "trunk"; N.Ref = "NH109";
+		Input In = MakeInput(N, GroundOf(N, { 0, 0, 0 }, { 0, 1000, 2.0 }));
+		Options O; O.Density = "code"; O.SkipRules = { "P1", "P2", "P3" };
+		Result Res; Place(In, O, Res);
+		bool bNone = true; for (const Placement& P : Res.P) bNone &= P.Rule != "P1" && P.Rule != "P2" && P.Rule != "P3";
+		T.Check(bNone && !Res.P.empty(), "skip: no parapet, W-beam or terminal; the other rules still place");
+		bool bSaid = false; for (const Skip& K : Res.Skips) bSaid |= K.Rule == "P1" && K.Why.find("left out") != std::string::npos;
+		T.Check(bSaid, "skip: the skipped rules are reported");
+	}
+
 	struct FCase { const char* Name; void (*Fn)(FT&); };
 }
 
@@ -736,7 +773,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

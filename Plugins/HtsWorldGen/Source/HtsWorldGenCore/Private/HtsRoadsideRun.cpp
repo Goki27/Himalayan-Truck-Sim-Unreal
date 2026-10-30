@@ -30,6 +30,9 @@ namespace HtsRoadside
 		}
 		else { In.Zones = JunctionZones(G); O.Log.push_back("zones: " + std::to_string(In.Zones.size()) + " junction discs estimated from the graph (no surfaces.json)"); }
 		In.Ground = [Gr](double X, double Y) { return Gr->At(X, Y); };
+		// the road surface: the carved seat + its depth (road R5: the graph's z sits above the built surface), or the graph's z
+		In.SurfaceSeatM = A.SeatM;
+		if (In.SurfaceSeatM >= 0.0) O.Log.push_back("road surface: the carved ground under the centre line + " + std::to_string(In.SurfaceSeatM) + " m");
 		if (!HtsSigns::ReadFile(A.Kit, Text) || !LoadKit(Text, In.Kit, Err)) return Fail("kit " + A.Kit);
 		std::error_code Ec;
 		std::string ProfIds;

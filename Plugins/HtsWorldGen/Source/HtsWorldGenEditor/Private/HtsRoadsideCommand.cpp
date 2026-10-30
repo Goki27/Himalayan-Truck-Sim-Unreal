@@ -39,7 +39,7 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Graph="), GraphFile) || !FParse::Value(*Params, TEXT("Terrain="), TerrainFile) || !FParse::Value(*Params, TEXT("Kit="), KitFile)
 			|| !FParse::Value(*Params, TEXT("Standards="), StdDir) || !FParse::Value(*Params, TEXT("Chainage="), ChainDir) || !FParse::Value(*Params, TEXT("Out="), OutDir))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Corridor="), CorridorFile);
@@ -52,6 +52,17 @@ namespace
 		FParse::Value(*Params, TEXT("Verge="), A.Opt.VergeM);
 		int32 Seed = 1; FParse::Value(*Params, TEXT("Seed="), Seed); A.Opt.Seed = static_cast<uint32_t>(Seed);
 		FString Density; if (FParse::Value(*Params, TEXT("Density="), Density)) A.Opt.Density = RsUtf8(Density);   // as_built (default) or code
+		// road R5: the road generator builds the parapets, W-beam and guard stones: P1-P3 left out unless -Skip= says otherwise ("none" or a list)
+		A.Opt.SkipRules = { "P1", "P2", "P3" };
+		FString SkipList;
+		if (FParse::Value(*Params, TEXT("Skip="), SkipList, false))
+		{
+			A.Opt.SkipRules.clear();
+			TArray<FString> Ids; SkipList.ParseIntoArray(Ids, TEXT(","));
+			for (const FString& Id : Ids) if (Id != TEXT("none")) A.Opt.SkipRules.insert(RsUtf8(Id));
+		}
+		// -Seat=<m>: the road surface = the carved ground under the centre line + the seat (road R5: the graph's z sits above the built surface)
+		FParse::Value(*Params, TEXT("Seat="), A.SeatM);
 		const double T0 = FPlatformTime::Seconds();
 		HtsRoadside::RunOut O;
 		if (!HtsRoadside::RunFiles(A, O)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside: %s"), UTF8_TO_TCHAR(O.Error.c_str())); return 3; }

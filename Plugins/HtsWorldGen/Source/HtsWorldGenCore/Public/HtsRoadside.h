@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,7 @@ namespace HtsRoadside
 		std::function<std::string(double, double)> Country;         // ISO country at a point (empty function: Options.DefaultCountry)
 		std::map<std::string, Profile> Profiles;                     // by country
 		std::map<std::string, KitPiece> Kit;
+		double SurfaceSeatM = -1.0;                                  // >= 0: the road surface is the carved ground under the centre line + this (road R5: the graph's z sits above the built surface); < 0: the graph's z
 	};
 
 	struct Options
@@ -102,6 +104,7 @@ namespace HtsRoadside
 		std::string DefaultCountry = "IN";
 		uint32_t Seed = 1;
 		double VergeM = 2.2;                 // flat verge beyond the lane limit (the carve's; read from its report)
+		std::set<std::string> SkipRules;     // rules left out (road R5: P1-P3, the parapets, W-beam and guard stones, are built by the road generator)
 		std::string Density = "as_built";   // "as_built": the code's warrants thinned to the photo-observed rates (the profile's asbuilt.* values, strongest warrants first); "code": the code alone
 	};
 
@@ -183,7 +186,7 @@ namespace HtsRoadside
 	/** The whole stage on files (the editor's -Task=Roadside and the standalone runner): graph v2 (+ the corridor's route legs), carved ground, kit manifest, every profile in Standards,
 	 *  every chainage file in Chainage; writes roadside_instances.json, roadside_manifest.json and km_stones.json into Out. False only when an input is missing or broken (Error);
 	 *  the audit result is in Fails. */
-	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; Options Opt; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)
+	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; Options Opt; double SeatM = -1.0; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)
 	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; };
 	HTSWORLDGENCORE_API bool RunFiles(const RunArgs& A, RunOut& O);
 

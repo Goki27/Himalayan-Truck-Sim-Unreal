@@ -211,6 +211,13 @@ namespace HtsRoadside
 				}
 				return true;
 			}
+			/** The road surface at s: the carved ground under the centre line + the seat when the input says so (road R5), else the graph's z. */
+			double SurfaceZ(int Ri, double S) const
+			{
+				double X, Y, Z; Geos[static_cast<size_t>(Ri)].Pos(S, X, Y, Z);
+				if (In.SurfaceSeatM >= 0.0 && In.Ground) { const double G = In.Ground(X, Y); if (std::isfinite(G)) return G + In.SurfaceSeatM; }
+				return Z;
+			}
 			/** Lowest ground under the footprint (NaN when any sample is outside the ground). */
 			double GroundMin(const Placement& P, double* Centre = nullptr) const
 			{
@@ -262,12 +269,21 @@ namespace HtsRoadside
 				if (!std::isfinite(P.X) || !std::isfinite(P.Y)) return false;
 				std::string Why;
 				if (bCheck && !Free(P, &Why, IgnoreRule)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
+				// code heights count above the roadway beside the piece: with the carved seat that is the surface at the lane edge on its side (the formation follows the crossfall and superelevation)
+				if (In.SurfaceSeatM >= 0.0 && In.Ground && Ri >= 0 && Geos[static_cast<size_t>(Ri)].R && (P.Side == 'L' || P.Side == 'R'))
+				{
+					const Geo& Ge = Geos[static_cast<size_t>(Ri)];
+					const bool bLeft = P.Side == 'L';
+					double Ex, Ey, Ez; const double L = std::max(0.0, Ge.Lane(S, bLeft) - 0.05); Ge.At(S, bLeft ? L : -L, Ex, Ey, Ez);
+					const double G = In.Ground(Ex, Ey);
+					if (std::isfinite(G)) RoadZ = G + In.SurfaceSeatM;
+				}
 				// a long piece follows the grade of the road under it
 				const KitPiece& K = In.Kit.at(P.Mesh);
 				if (std::fabs(K.Bbox[1] - K.Bbox[0]) >= 1.5 && Ri >= 0 && Geos[static_cast<size_t>(Ri)].R)
 				{
 					const Geo& G = Geos[static_cast<size_t>(Ri)];
-					double X, Y, Za, Zb; G.Pos(S - 2.0, X, Y, Za); G.Pos(S + 2.0, X, Y, Zb);
+					const double Za = SurfaceZ(Ri, S - 2.0), Zb = SurfaceZ(Ri, S + 2.0);
 					const double Ds = std::min(G.Len, S + 2.0) - std::max(0.0, S - 2.0);
 					const double Along = std::cos((P.Yaw - RsDeg(G.SegHeading(S))) * RsPi / 180.0);   // pitch raises the yaw-forward end (scale, mirror included, applies before the rotation)
 					if (Ds > 1e-6) P.Pitch = RsDeg(std::atan((Zb - Za) / Ds)) * (Along >= 0 ? 1.0 : -1.0);
@@ -311,7 +327,10 @@ namespace HtsRoadside
 			if (bLeft != (D > 0)) { P.Sx = -1.0; }   // facing the road but running the other way: mirror (only asked for by terminals)
 			return P;
 		}
-		double RoadZAt(const Ctx& C, int Ri, double S) { double X, Y, Z; C.Geos[static_cast<size_t>(Ri)].Pos(S, X, Y, Z); return Z; }
+		double RoadZAt(const Ctx& C, int Ri, double S) { return C.SurfaceZ(Ri, S); }
+
+		/** A rule the run leaves out (Options.SkipRules): reported once per road. */
+		bool Off(const Options& O, const char* RuleId, Result& Out, int Ri) { if (!O.SkipRules.count(RuleId)) return false; Out.Skips.push_back({ RuleId, "left out of this run (Options.SkipRules)", Ri, 0.0 }); return true; }
 
 		bool Skipped(const Profile& Pr, const std::string& RuleId, const std::vector<std::string>& Keys, Result& Out, int Ri)
 		{
@@ -338,6 +357,7 @@ namespace HtsRoadside
 			G.At(S, bLeft ? Lane + O.VergeM + Probe : -(Lane + O.VergeM + Probe), X2, Y2, Z);
 			const double G1 = C.In.Ground(X1, Y1), G2 = C.In.Ground(X2, Y2);
 			if (!std::isfinite(G1) || !std::isfinite(G2) || !std::isfinite(Z)) return false;
+			Z = C.SurfaceZ(Ri, S);   // the road surface (the graph z, or the carved seat + its depth)
 			const double H = Z - G2;
 			if (H >= Pr.N("barrier.embankment_m")) return true;
 			return H >= Pr.N("barrier.drop_steep_m") && (G1 - G2) / Probe > Pr.N("barrier.steep_slope");
@@ -568,11 +588,11 @@ namespace HtsRoadside
 	void BarrierPass(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out, bool bRails, bool bParapets)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
-		if (!Usable(C, RoadIdx) || !Pr.Applies("P1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		if (!Usable(C, RoadIdx) || !Pr.Applies("P1", In.Roads[static_cast<size_t>(RoadIdx)].Highway) || Off(Opt, "P1", Out, RoadIdx)) return;
 		const bool bP1 = !Skipped(Pr, "P1", { "barrier.drop_steep_m", "barrier.steep_slope", "barrier.embankment_m", "barrier.probe_m", "barrier.min_run_m" }, Out, RoadIdx);
 		if (!bP1) return;
-		const bool bP3 = !Skipped(Pr, "P3", { "wbeam.curve_r_max", "wbeam.beyond_m", "wbeam.min_run_m", "wbeam.panel_m", "wbeam.offset_m", "wbeam.nh_only" }, Out, RoadIdx);
-		const bool bP2 = !Skipped(Pr, "P2", { "parapet.block_m", "parapet.gap_m" }, Out, RoadIdx);
+		const bool bP3 = !Off(Opt, "P3", Out, RoadIdx) && !Skipped(Pr, "P3", { "wbeam.curve_r_max", "wbeam.beyond_m", "wbeam.min_run_m", "wbeam.panel_m", "wbeam.offset_m", "wbeam.nh_only" }, Out, RoadIdx);
+		const bool bP2 = !Off(Opt, "P2", Out, RoadIdx) && !Skipped(Pr, "P2", { "parapet.block_m", "parapet.gap_m" }, Out, RoadIdx);
 		for (int Side = 0; Side < 2; ++Side)
 		{
 			const bool bLeft = Side == 0;
@@ -582,8 +602,9 @@ namespace HtsRoadside
 		}
 	}
 
-	void KmStones(const Input& In, const Options&, const Chain& Ch, const Profile& Pr, Result& Out)
+	void KmStones(const Input& In, const Options& Opt, const Chain& Ch, const Profile& Pr, Result& Out)
 	{
+		if (Off(Opt, "K1", Out, -1)) return;
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (Skipped(Pr, "K1", { "km.step_m", "km.fifth", "km.offset_m", "km.shift_max_m" }, Out, -1)) return;
 		const bool bK2 = !Skipped(Pr, "K2", { "hm.step_m" }, Out, -1);
@@ -659,7 +680,7 @@ namespace HtsRoadside
 	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
-		if (!Usable(C, RoadIdx) || !Pr.Applies("S1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		if (!Usable(C, RoadIdx) || !Pr.Applies("S1", In.Roads[static_cast<size_t>(RoadIdx)].Highway) || Off(Opt, "S1", Out, RoadIdx)) return;
 		const bool bS1 = !Skipped(Pr, "S1", { "sign.ahead_m", "sign.lateral_m", "sign.plate_half_m", "sign.speed_kmh", "sign.min_gap_per_kmh" }, Out, RoadIdx);
 		if (!bS1) return;
 		const bool bS2 = !Skipped(Pr, "S2", { "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx);
@@ -706,7 +727,7 @@ namespace HtsRoadside
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
-		if (!Usable(C, RoadIdx) || !Pr.Applies("C1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		if (!Usable(C, RoadIdx) || !Pr.Applies("C1", In.Roads[static_cast<size_t>(RoadIdx)].Highway) || Off(Opt, "C1", Out, RoadIdx)) return;
 		if (Skipped(Pr, "C1", { "chevron.spacing_by_r", "chevron.before_by_r", "chevron.offset_m", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
 		std::vector<Bend> Bs = Bends(C, RoadIdx, Pr.N("curve.r_max"), Pr.N("curve.min_turn_deg"));
@@ -758,7 +779,7 @@ namespace HtsRoadside
 	void Delineators(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
-		if (!Usable(C, RoadIdx) || !Pr.Applies("D1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		if (!Usable(C, RoadIdx) || !Pr.Applies("D1", In.Roads[static_cast<size_t>(RoadIdx)].Highway) || Off(Opt, "D1", Out, RoadIdx)) return;
 		if (Skipped(Pr, "D1", { "delineator.spacing_by_r", "delineator.r_max", "delineator.approach", "delineator.approach_max_m", "delineator.straight_m", "delineator.offset_m", "delineator.min_turn_deg" }, Out, RoadIdx)) return;
 		const bool bWarrant = Pr.Rule("P1", { "barrier.drop_steep_m", "barrier.steep_slope", "barrier.embankment_m", "barrier.probe_m" });
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];

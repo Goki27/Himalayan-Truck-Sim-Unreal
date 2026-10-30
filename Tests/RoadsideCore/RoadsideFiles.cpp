@@ -49,6 +49,25 @@ namespace
 	}
 }
 
+namespace
+{
+	/** The seat of a corridor road build: "ground X m under the road" in roads/report.json beside the graph, plus one height step of the terrain (z_scale / 128 cm). */
+	bool SeatAuto(const std::string& GraphFile, const std::string& TerrainFile, double& Out)
+	{
+		const size_t Sl = GraphFile.find_last_of("/\\");
+		std::string Rep, Ter;
+		if (!HtsSigns::ReadFile((Sl == std::string::npos ? std::string() : GraphFile.substr(0, Sl + 1)) + "roads/report.json", Rep) || !HtsSigns::ReadFile(TerrainFile, Ter)) return false;
+		const size_t K = Rep.find(" m under the road"); if (K == std::string::npos) return false;
+		size_t B = Rep.rfind("ground ", K); if (B == std::string::npos) return false;
+		const double Depth = std::atof(Rep.c_str() + B + 7);
+		const size_t Z = Ter.find("\"z_scale\":"); if (Z == std::string::npos) return false;
+		const double ZScale = std::atof(Ter.c_str() + Z + 10);
+		Out = Depth + ZScale / 12800.0;
+		std::printf("seat: %.3f m under the road (report) + one height step %.4f m = %.4f m\n", Depth, ZScale / 12800.0, Out);
+		return Depth > 0 && ZScale > 0;
+	}
+}
+
 int RunRoadsideFiles(int Argc, char** Argv)
 {
 	std::map<std::string, std::string> A;
@@ -59,6 +78,15 @@ int RunRoadsideFiles(int Argc, char** Argv)
 	Ra.Graph = Need("--graph"); Ra.Terrain = Need("--terrain"); Ra.Kit = Need("--kit"); Ra.Standards = Need("--standards"); Ra.Chainage = Need("--chainage"); Ra.Out = Need("--out");
 	if (A.count("--corridor")) Ra.Corridor = A["--corridor"];
 	if (A.count("--surfaces")) Ra.Surfaces = A["--surfaces"];
+	// road R5: the road generator builds the parapets, W-beam and guard stones (P1-P3): left out unless --skip says otherwise ("none" or a list)
+	Ra.Opt.SkipRules = { "P1", "P2", "P3" };
+	if (A.count("--skip")) { Ra.Opt.SkipRules.clear(); std::string L = A["--skip"]; size_t i = 0; while (L != "none" && i < L.size()) { size_t j = L.find(',', i); if (j == std::string::npos) j = L.size(); if (j > i) Ra.Opt.SkipRules.insert(L.substr(i, j - i)); i = j + 1; } }
+	// --seat <m> or auto: the road surface = the carved ground under the centre line + the seat; auto = roads/report.json's "ground X m under the road" + one height step of the terrain
+	if (A.count("--seat"))
+	{
+		if (A["--seat"] != "auto") Ra.SeatM = std::atof(A["--seat"].c_str());
+		else if (!SeatAuto(Ra.Graph, Ra.Terrain, Ra.SeatM)) { std::printf("--seat auto: no 'ground X m under the road' in roads/report.json beside the graph\n"); return 2; }
+	}
 	if (A.count("--country")) Ra.Opt.DefaultCountry = A["--country"];
 	if (A.count("--verge")) Ra.Opt.VergeM = std::atof(A["--verge"].c_str());
 	if (A.count("--seed")) Ra.Opt.Seed = static_cast<uint32_t>(std::atoi(A["--seed"].c_str()));
