@@ -1,4 +1,4 @@
-# Step 4 optimization results (30 Oct 2026, evening): measured, one change at a time
+# Step 4 optimization results (30 Oct 2026 evening - 31 Oct 03:20): measured, one change at a time
 
 Package N (`Packaged\Win64Dev_r2`, main HEAD `bae8c4417`, on-disk config: Lumen HWRT off, pool 3500, Epic sg 3 set by the drive args). Other sessions ran builds, commandlets and tests throughout (producer's order: no freezes), so **every A/B here is made inside one run** where possible, with the state toggled every 2 s of script time during the 100 s CsvProfiler window (script 20-120 s). The paired difference of the 25 adjacent 2-s segments is immune to slow drifts and to a background job that hits one segment; a job that hits only one segment shows as an outlier in the per-pair list. Statistics are named at each table. Foreign load per run is recorded in `runs/labels_step4c.txt`.
 
@@ -132,6 +132,13 @@ Same camera (truck parked, engine off, identical pose to 0.01 m), CAS set at t =
 | Lumen radiance cache 32→16 | −0.2 ms | producer's call | slight | Packaged build tested; pictures |
 | Lumen reflections downsample 2 | 0 | reject | none | Packaged build tested; pictures |
 | Lumen short-range AO half res | −0.3 ms | candidate (needs a close-up check) | none here | Packaged build tested; pictures |
+| TSR history 200 → 100 % (section 10) | −0.66 / −0.74 ms | producer's call; **not recommended** (softer, −0.5/255 darker on the highway) | visible on the highway, 2× noise on the hairpin | Packaged build tested; pictures |
+| highway_dusk 52 fps outlier (section 9) | re-run 63.5 fps: the 52 was a busy-machine run | resolved | n/a | Packaged build tested |
+| Road / furniture / wall cells → Nanite (section 11.3) | **+0.35 ms GPU at dusk** net of the control, 0 at night; classic base pass only −0.15..−0.23 | **REJECTED** (decision of 20 Oct stands, measured reason) | road identical; lighting changes measurably (Lumen cards on the cells), not visible in crops | Packaged build tested (own cook, 2 toggle drives, 4 picture runs) |
+| Vegetation, rocks, signs, furniture, accessories → Nanite (11.1 − 11.2) | ≈ −0.9 ms frame / −0.4 ms GPU at dusk, 0 at night (additivity assumed; cells absent in that package) | **not kept**: needs its own picture pair (Nanite foliage cards vs the HISM LOD chain) and a clean package before anything | not judged | Packaged build tested, visual pending |
+| Today's Nanite buildings → classic meshes (11.2 control) | −0.84 ms GPU / −1.3 ms frame at dusk, 0 at night | option for the producer, **not applied** (the fallback is the auto-simplified mesh) | pictures not taken | Packaged build tested |
+
+**Kept: 1 (traffic ISM re-cache, committed by the head as cf9ebb5c5). Rejected as gains: VRS CAS, HUD, Lumen reflections downsample, Nanite cells. Producer's call with pictures: Lumen probe 32, radiance cache 16, short-range AO half res (crop verdict pending), TSR 100 %. Not finished: vegetation → Nanite pictures, Nanite buildings → classic pictures, the night run with traffic for the sky commits (needs a package of the current HEAD).**
 
 ## 8. Lumen cvars, one at a time (in-run 2-s toggles on hairpin_dusk, the Lumen-heavy drive; same-camera parked pictures on static_hairpin_noon against the default pictures VP1 / VP1R; `runs/LT`, `runs/LP`, `runs/lumen_imgdiff_hairpin.csv`, `visual/lumen_*_crop.png`)
 
@@ -147,3 +154,126 @@ Candidates = the engine's own scalability steps below Epic for each setting. **N
 - The loads during these runs: a long `find`, `hts_roadside`, UnrealEditor-Cmd and cl from other sessions (`runs/labels_step4f.txt`); the in-run pairing cancels them except for single-segment spikes, which show as the one +3..+4 ms outlier pair in three of the runs (the medians are the robust number).
 - Lumen's big cost (screen-probe gather 4.6-6.4 ms of async compute) does not translate into frame time one-for-one: halving the probe count saved 0.4 ms of frame, not 2-3 ms, because the async queue overlaps the graphics queue. **The frame is bound by the graphics queue** (base pass, TSR, MegaLights, Lumen's graphics-side passes), not by the async Lumen work.
 - Classification: Packaged build tested (4 toggle runs); In-game validated for the pictures (1 scene, 3 pictures × 2 references each). Not tested: night / dusk pictures (headlight-lit scenes may show the AO and probe changes more).
+## 9. highway_dusk 52 fps outlier, re-checked (head's request, 31 Oct 00:2x)
+
+Exe C, highway_dusk, one run (`runs/HC`), quiet before launch (GPU 0 %, editor 0, total 13 %), UnrealEditor-Cmd + git-lfs from other sessions during it; all 11 `sg.*Quality` read-backs = 3 (Epic) at script 6 s.
+
+| run | date | avg fps | median ms | p99 ms | 0.1 % low | frames > 33 ms | render ms | GPU ms | CPU clock / GPU W |
+|---|---|---|---|---|---|---|---|---|---|
+| 29 Oct S1C / C1 | 29 Oct | 67.1 / 64.1 | 15.1 / 14.6 | 24.4 / 30.5 | 28.5 / 24.8 | 6 / 27 | 14.9 / 15.6 | 13.5 / 14.2 | 3951 / 3261 MHz, 74 / 88 W |
+| R3C1 | 30 Oct 15:01 | 61.3 | 16.5 | 24.6 | 31.8 | 2 | 16.3 | 14.8 | 3924 MHz / 65 W |
+| FC (the outlier) | 30 Oct 19:45 | **52.0** | 17.0 | 43.7 | 17.3 | **389** | 19.2 | 17.4 | 3719 MHz / 67 W |
+| **HC (re-check)** | 31 Oct 00:19 | **63.5** | 16.0 | 24.2 | 29.3 | 2 | 15.7 | 14.3 | 3958 MHz / 69 W |
+
+- **Resolved:** the 52 fps run was a disturbed run (389 frames over 33 ms, i.e. a long hitchy stretch while a `find` and UnrealEditor-Cmd ran), not a regression. The re-check lands on the 61-67 fps band of all other C highway_dusk runs. The R3 verdict (idle editor ≈ no cost) now has 4 consistent clean-or-near-clean C runs.
+## 10. TSR history 200 → 100 % (`r.TSR.History.ScreenPercentage`; in-run 2-s toggles; pictures pending)
+
+| Drive | 200 % (frame ms / GPU ms, means) | 100 % | paired difference 100 − 200, frame ms: median / mean ± sd (25 pairs) | GPU ms |
+|---|---|---|---|---|
+| hairpin_dusk (cl + hts_roadside during the run) | 16.16 / 14.64 | 15.49 / 13.91 | **−0.66** / −0.67 ± 0.34 (24 of 25 pairs negative) | −0.71 / −0.74 ± 0.25 |
+| highway_night (hts_roadside + UnrealEditor-Cmd 6.4 cores during the run) | 13.47 / 11.84 | 12.91 / 11.37 | **−0.74** / −0.62 ± 0.84 (23 of 25 negative; one +3.06 outlier pair) | −0.69 / −0.53 ± 0.76 |
+
+- The 25 switches are confirmed by the read-backs in game.log (`scripted at 22.0 s: r.TSR.History.ScreenPercentage 100` → `= "100"`).
+### 10.1 Pictures (parked scenes, 100 % against the 200 % defaults VP1 / VP1R; `runs/tsr_imgdiff.csv`, crops `visual/tsr100_vs_200_*_crop.png`)
+
+| Scene | 100 % vs 200 %: MAE (block-32) over 6 pairs | mean-brightness difference | same-state noise (block-32) |
+|---|---|---|---|
+| hairpin noon | 2.0-3.1 (0.24-0.28) | −0.14..−0.18 | 0.14-0.15 |
+| highway noon | 3.1-3.9 (**0.73-0.93**) | **−0.53..−0.61** | 0.33-0.36 |
+
+- **Measurable, and visible on the highway scene:** at 100 % history the picture is a little softer and about 0.5/255 darker overall (less of TSR's resolved detail and sharpening); on the hairpin it is at twice the noise. A parked scene understates it: the history resolution matters most in motion.
+- **Gain:** −0.66 / −0.74 ms per frame (4-5 %). **Verdict: the producer's call; under "keep the look" not recommended** (it is the High-preset value, i.e. a quality step down).
+- Classification: Packaged build tested (toggle runs); pictures pending.
+
+## 11. Nanite for the non-Nanite base pass (private copy HtsDevR1Fix, own content copy and three cooks; 00:5x-03:15): **REJECTED for the cells; vegetation open**
+
+- **Why the road cells are non-Nanite (evidence):** `Docs/DECISIONS.md:1073-1076`: the cell importer makes "one static mesh per 256 m cell (no Nanite, no distance field, complex collision used as simple, CPU access on)" and "Plain static meshes, not Nanite: a road cell is about 3,000 triangles, Nanite would add cost and a collision fallback mesh for nothing"; `DECISIONS.md:1031`: the cells "cast no shadow (1,700 non-Nanite cells overflowed the virtual shadow map marking queue)". The code: `Plugins/HtsWorldGen/Source/HtsWorldGenEditor/Private/HtsCellImport.cpp:150-152` (`Nanite.bEnabled = false`, same commit as the importer, 989babea4, 20 Oct). So the reasons on record are **triangle count** (assumed low) and **collision** (the fallback mesh), not decals or markings.
+- **Measured today:** the 2,836 Kumaon road-cell meshes hold **27.2 million LOD0 triangles, about 9,600 per cell**, three times the 3,000 the decision assumed (SetNanite dry run, `claude_temp/perf/step4/nanite/dryrun.log`). At that density the base-pass cost of ~1,700 loaded cells is the 2.1-2.9 ms measured in the R2 traces.
+- **The collision concern is handled:** the Nanite settings are set with the fallback at 100 % of the source triangles (`FallbackPercentTriangles = 1.0`, `FallbackRelativeError = 0`), so the complex-as-simple collision keeps today's geometry, and `r.Nanite 0` inside a run renders exactly today's mesh (the in-run A/B).
+- **Scope of the test package:** Roads/Cells, FurnCells, WallCells, Signs, Furniture, Accessories, Vegetation/Trees, Vegetation/Rocks (the HISM sources). Base materials get the Nanite usage flag. Private copy only: `HtsSetNaniteCommand.cpp` (editor task) exists only in HtsDevR1Fix; nothing in main changes.
+- **Measurement:** in-run 2-s toggles of `r.Nanite` 1/0 on hairpin_dusk and highway_night inside the Nanite package (`Packaged\Win64Dev_nanite`, exe 1fc37277…; cook of the private copy, 7 m 44 s, plus the loose `Data` files from package N); same-camera parked pictures Nanite on vs off, and against package N; markings, decals, foliage and the VSM shadow of the cells checked by eye and by region diff. `r.Nanite 0` switches Nanite off for **every** mesh, including what the main project already renders as Nanite (package N: 0.49 ms `GPU/NaniteVisBuffer`, 0.22 MB of Nanite root data on hairpin_dusk), so a second toggle run on package N (section 11.2) is the control.
+
+### 11.0 The first Nanite package had NO road cells (found 01:10 by the pictures; `visual/nanite_on_vs_today_hairpin_crop.png`, `runs/NV` Nanite visualization)
+
+The parked pictures of `Packaged\Win64Dev_nanite` show the landscape where the road, kerbs and retaining walls should be, with Nanite on **and** off (N1 vs N0 MAE 2.0 = noise; both vs today's VP1 MAE 22, block-32 19), and `r.Nanite.Visualize Triangles` shows trees, signs, rocks and buildings as Nanite but nothing at the road. The 24 cell meshes around the hairpin do load ("Mesh is marked for CPU read"); they have no geometry. **Cause (engine source read, 01:30):** `HtsCellImport.cpp:155-166` builds the cells with `UStaticMesh::BuildFromMeshDescriptions(bFastBuild = true)`. That call does commit the mesh description, but it also sets the mesh's persistent `bDoFastBuild` flag (`StaticMesh.cpp:8932`), and from then on every build of the mesh takes the fast path, which never builds Nanite (`StaticMesh.cpp:4323`; the commandlet log: cells "Built static mesh [0.02s]" against 2-3.5 s for the FBX trees and rocks). The editor clears the flag only when the Nanite settings are edited as a property (`PostEditChangeProperty`, `StaticMesh.cpp:5454`); my task called `PostEditChange()` without one, so the flag stayed, and a Nanite-enabled mesh with no Nanite data and a fast-built LOD renders nothing in the cooked game. FBX-imported trees, rocks, signs, furniture and accessories never had the flag and converted correctly. For the main project this means: **the cells cannot be switched to Nanite by setting the flag alone**; `bDoFastBuild` has to be cleared (and `GenerateFallback = Enabled` kept, since the cells' complex-as-simple collision reads the fallback geometry). Also pre-existing, both cooks: 138 cell meshes carry a non-finite vertex ("FStaticMeshRenderData::Serialize found NaN in Bounds", 288 warnings in package N's cook, `pkg_r2.log`).
+
+**Fix in the private copy (`HtsSetNaniteCommand.cpp`, 01:33-01:58, three attempts):** `bDoFastBuild = false` and `GenerateFallback = Enabled` were necessary but not sufficient: with the flag cleared, the **asynchronous** build that `PostEditChange()` queues in the commandlet still wrote 0 Nanite clusters and garbage bounds (road cell: Y extent 0; furniture cell: 1e33) into the DDC, and the cells-only package of 01:39 was as empty as the first (`runs/NPC` of 01:50, MAE 21.7 against today). A diagnostic task (`HtsMeshInfoCommand.cpp`, 01:54) showed the source geometry intact (15,004 triangles, 1 UV channel, no NaN, no degenerate triangle) and a **synchronous** `UStaticMesh::Build()` of the same cell giving 243 clusters and sane bounds. The task now builds synchronously, verifies clusters > 0 and finite bounds per mesh, and sets full-precision UVs on the cells (a new DDC key, and 16-bit UVs on a 256 m cell are a quality risk anyway). My first guess, an empty source model, was wrong; the restore-from-render-data path stays in the task but is not used. Second package = **road, furniture and wall cells only** (the 5 FBX folders set back to non-Nanite at 01:26), section 11.3.
+
+So the 11.1 numbers below are **vegetation, rocks, signs, furniture and accessories → Nanite, with the cells absent in both states** (the cells' own effect is in 11.3).
+
+### 11.1 In-run toggles, Nanite package (`runs/NT`, `runs/nanite_segments_*.txt`, `runs/nanite_segcols_*.txt`; N1 = Nanite on, N0 = off; first 1.0 s after each switch dropped because a toggle re-creates every proxy; 25 adjacent pairs; GPU pass times = CsvProfiler `GPU/*` stats, means over frames)
+
+| Drive | Frame N1 / N0 (ms) | N0 − N1 frame, median / mean ± sd | GPU median | Load during the run |
+|---|---|---|---|---|
+| hairpin_dusk (01:00) | 15.24 / 14.80 (65.6 / 67.6 fps) | **−0.51** / −0.45 ± 0.52 | −0.42 | Windows BackgroundDownload 56 % of a core, git-lfs |
+| highway_night (01:04) | 11.80 / 11.87 (84.7 / 84.2 fps) | **−0.03** / +0.08 ± 0.91 | −0.05 | clean (one pair at +4.0 ms = a foreign spike) |
+
+Where the GPU time moves (N1 → N0, ms per frame, medians of the pair differences):
+
+| Pass | hairpin_dusk N1 / N0 | highway_night N1 / N0 |
+|---|---|---|
+| `GPU/Basepass` (non-Nanite) | 0.82 / 1.51 (**−0.77 with Nanite**) | 0.76 / 1.51 (**−0.75**) |
+| `GPU/Prepass` | 0.31 / 0.65 (−0.37) | 0.24 / 0.83 (−0.61) |
+| `GPU/RenderVelocities` | 0.16 / 0.51 (−0.39) | 0.23 / 0.23 (0) |
+| `GPU/MegaLights` | 1.17 / 1.47 (−0.34) | 1.22 / 1.24 (0) |
+| `GPU/NaniteVisBuffer` | 1.37 / 0.04 (**+1.52 with Nanite**) | 1.16 / 0.02 (**+1.26**) |
+| `GPU/NaniteBasePass` | 0.27 / 0.01 (+0.31) | 0.22 / 0.00 (+0.25) |
+| `GPU/ShadowDepths` (VSM) | 2.25 / 1.35 (**+1.02 with Nanite**) | 0.01 / 0.01 (no sun at night) |
+| `DrawCall/Basepass` | 422 / 695 | 443 / 702 |
+| render thread | 15.14 / 14.73 | 11.77 / 11.85 |
+
+- **Reading:** moving the cells, furniture, signs, trees and rocks into Nanite takes **1.1-1.5 ms out of the classic base pass + prepass (+0.4 velocities at dusk)** and puts **1.5-1.8 ms into the Nanite visibility buffer + Nanite base pass**: on this GPU the cluster rasterizer is not cheaper than ~700 plain draws of ~9,600-triangle cells. At dusk the **virtual shadow map of the Nanite trees and rocks costs another 1.0 ms** (the cells themselves cast no shadow; the HISM trees used LODs in the VSM before, Nanite rasterizes the full cards). Net: **+0.45 ms (−2 fps) on hairpin_dusk, 0 on highway_night**. No gain.
+- The render-thread side is unchanged (the CPU-side mesh draw commands for 270 fewer draws are not the bottleneck; the GPU is).
+
+### 11.2 Control: the same toggles on package N = today's content (`runs/NTN`, `runs/nanite_*_ctrl_*.txt`; N1 = today's Nanite meshes as Nanite, N0 = the same meshes as their fallback)
+
+| Drive | Frame N1 / N0 (ms) | N0 − N1 frame, median / mean ± sd | GPU median | where | Load |
+|---|---|---|---|---|---|
+| hairpin_dusk (01:18) | 16.57 / 15.20 (60.4 / 65.8 fps) | **−1.34** / −1.41 ± 0.87 | **−0.84** (sd 0.19) | VisBuffer +0.51, Nanite base +0.14, **VSM ShadowDepths +0.65** with Nanite; classic base pass −0.08, prepass −0.05, MegaLights −0.21 | my editor-module build (cl.exe) overlapped |
+| highway_night (01:22) | 12.41 / 12.47 (80.6 / 80.2 fps) | −0.13 / +0.07 ± 1.25 | −0.07 | VisBuffer +0.58, Nanite base +0.15; base pass −0.31, prepass −0.26 | git-lfs 83 % of a core, a commandlet (one +4.9 ms pair) |
+
+- **What is Nanite in the main project today:** 0.2-0.7 MB of Nanite root data, 0.47-0.50 ms of visibility buffer: the buildings and props (the shop at the hairpin shows as Nanite in `r.Nanite.Visualize`), not the roads, cells or HISM vegetation.
+- **Reading:** on this GPU today's Nanite buildings cost **0.84 ms more as Nanite than as their fallback meshes at dusk** (the Nanite virtual-shadow-map raster is the big part, +0.65 ms) and nothing at night. That is a lever in the *opposite* direction (Nanite → classic meshes with LODs, −1.3 ms at dusk), but the fallback is the auto-simplified mesh (engine default relative error), so it is **not visually free** and is listed as an option for the producer, with pictures still to take, not applied.
+- **Vegetation, rocks, signs, furniture, accessories → Nanite, corrected by the control** (11.1 minus 11.2, assuming the costs add; the cells were absent in 11.1): dusk **−0.9 ms frame / −0.4 ms GPU** in favour of Nanite (the HISM trees' classic VSM raster with LODs is dearer than Nanite's), night **+0.1 ms** (noise). A small gain at dusk with the sun up, nothing at night. Its visual side (Nanite foliage cards vs the HISM LOD chain) is in the 11.1 pictures only with the cells missing, so it needs its own picture pair before anything is kept; not done tonight.
+
+### 11.3 Road, furniture and wall cells as Nanite (package `Packaged\Win64Dev_nanite_cells`, cook 02:42, exe 1fc37277…; 5,540 cell meshes, 32.4 M triangles, synchronous Nanite build, 0 failures; the 5 FBX folders back to non-Nanite; `runs/NPC`, `runs/NTC`)
+
+**Pictures, hairpin noon, Nanite on vs today (package N):** `visual/nanite_cells_vs_today_hairpin_crop.png` (road), `..._trees_crop.png`, `..._diffmap.png`.
+
+| Region (same camera) | cells-Nanite vs today, MAE | same-state noise (VP1 vs VP1R) |
+|---|---|---|
+| road near (300-1600 × 600-780) | 1.87 | 0.83 |
+| road far, through the valley | 3.39 | 1.12 |
+| left edge line | 2.83 | 1.14 |
+| right retaining wall | 4.24 | 1.75 |
+| tree canopy, top of frame | 17.3 | 6.1 |
+| HUD gauge (reference) | 1.57 | 0.83 |
+| whole frame (3 shots) | 6.3-6.5 (block-32 0.63-0.65, 12-13 % of pixels > 16) | 2.5-2.6 (0.14-0.15) |
+
+- **The road itself is the same:** markings, kerbs, the retaining wall and the asphalt detail match the classic mesh in the crop; the edge lines show only the thin sub-pixel outline of a different rasterizer in the diff map; the road regions sit at about 2× the noise, which is what a different raster path and TSR give. **No missing decal, marking or kerb.**
+- **The frame differs mostly away from the road** (55 % of the difference in the top third: trees, cliffs, grass; +0.3/255 brighter overall). Two candidates, which the n0 picture of the same package separates (below): the Nanite cells now carry Lumen cards, so the road bounces light into the scene (today's cells have no distance field and, being plain meshes, only the screen-space contribution), or the trees' LOD screen sizes changed when the FBX folders were rebuilt back to non-Nanite at 01:26. Subtle to the eye in `..._trees_crop.png`; the producer judges on the full frames (`runs/NPC/pic_n1_hairpin_noon/shots` vs `runs/VP1/static_hairpin_noon/shots`).
+- The `TMatrix::InverseFast NIL matrix` errors that package N logs in about half of its runs (the known VisualizeMeshDistanceField ensure) do not appear in this package's parked run (0 of 3 earlier packages' parked runs had 4-8). Hypothesis only: the fast-built cells' bounds (138 of them NaN in every cook of the main project, `pkg_r2.log`) are the source; the full build gives finite bounds (`HtsMeshInfoCommand`). Not proven.
+
+**In-run toggles, cells-only package** (`runs/NTC`, `runs/nanite_*_cells_*.txt`; N1 = cells and today's Nanite buildings as Nanite, N0 = all as fallback; the machine was busy during the runs: another session's commandlet at 4.7 cores, a compiler at 78 polls, `labels_step4k.txt`; the paired in-run difference is robust to that, the absolute fps are not):
+
+| Drive | Frame N1 / N0 (ms) | N0 − N1 frame, median / mean ± sd | GPU median (sd) | GPU passes, N0 − N1 medians |
+|---|---|---|---|---|
+| hairpin_dusk (02:47) | 17.09 / 16.12 (58.5 / 62.0 fps) | **−1.26** / −1.03 ± 1.73 | **−1.20** (1.29, one +5.2 outlier) | VisBuffer −0.51, Nanite base pass −0.46, VSM ShadowDepths −0.77, LumenSceneUpdate −0.25, readback −0.05; classic base pass +0.23, prepass +0.05, MegaLights +0.11, TSR +0.06; 39 fewer base-pass draws |
+| highway_night (02:51) | 14.76 / 15.32 (67.8 / 65.3 fps) | **0.00** / +0.89 ± 2.43 (two foreign spikes +6.0, +9.9 ms) | **+0.02** (0.97) | VisBuffer +0.11, Nanite base +0.06, LumenSceneUpdate −0.10, classic base pass −0.08: nothing; no sun, so no VSM term |
+
+**Pictures, same package, Nanite on (n1) against off (n0 = the same cells as their fallback mesh, the buildings as theirs), and both against today (`runs/nanite_cells_imgdiff.csv`; MAE / block-32 MAE / % pixels > 16, three shots each):**
+
+| Scene | n1 vs n0 | n1 vs today (VP1) | n0 vs today | noise (VP1 vs VP1R) |
+|---|---|---|---|---|
+| hairpin noon | 6.9-7.3 / 0.50-0.52 / 14-15 % | 6.3-6.5 / 0.63-0.65 / 12-13 % | **2.8-3.1 / 0.43-0.44 / 3-4 %** | 2.5-2.6 / 0.14-0.15 / 2.7-3.0 % |
+| highway noon | 3.5-3.7 / 0.70-0.74 / 5.6-6.0 % | 3.8 / 0.78-0.80 / 6.5-6.7 % | 2.8-3.1 / 0.71-0.77 / 4.4-5.3 % | 2.4-2.5 / 0.33-0.36 / 3.7-4.0 % |
+
+Regions, hairpin shot 1 (MAE): n1 vs n0 — road near 2.0, road far 3.8, edge line 2.9, retaining wall 5.0, **tree canopy 19.4**, HUD 1.8; n0 vs today — 1.1 / 1.3 / 1.3 / 2.3 / **6.7** / 1.0 (noise 0.8 / 1.1 / 1.1 / 1.8 / 6.1 / 0.8). Highway shot 1: n1 vs n0 — road right 2.3, road left 2.9, centre line 0.8, trees 3.4 (noise 0.6 / 1.4 / 0.5 / 3.0).
+
+- **With Nanite off, the package looks like today** (n0 vs VP1 at the noise floor on the hairpin, trees included): the rebuilt trees are not the cause of anything. **The whole difference is the Nanite state**, and it sits mostly off the road: the canopy and cliffs (56 % of the n1-n0 difference in the top third, `visual/nanite_cells_on_vs_off_hairpin_diffmap.png`), i.e. **lighting, not geometry** — the Nanite cells carry Lumen cards and get captured into the Lumen scene (`GPU/LumenSceneUpdate` +0.25 ms at dusk), so the road now bounces light into the trees and cut slopes; today's fast-built cells have no distance field and only the screen-space contribution. In the crops (`visual/nanite_cells_on_vs_off_hairpin_cliff_crop.png`, `..._vs_today_highway_crop.png`) the difference is not visible at frame size; the metric sees it. Whether that bounce is wanted is the producer's call; it is a look change either way.
+- **Verdict, cells as Nanite: REJECTED as an optimization.** +0.35 ms GPU at dusk (−1.3 fps with the buildings' share), 0 at night, the classic base pass only loses 0.15-0.23 ms (the R2 "non-Nanite base pass" is mostly not the cells), the Lumen scene update grows, and the look changes measurably. The 20 Oct decision (`DECISIONS.md:1073`) stands, for a measured reason now: not "3,000 triangles" (they are 9,600) but because Nanite's fixed per-material and Lumen-card costs exceed what it saves on big, flat, 11-material meshes on this GPU. The collision argument also holds in a new form: shipping Nanite cells needs `GenerateFallback = Enabled` or the complex-as-simple collision loses its geometry.
+- **What the attempt found that matters beyond Nanite** (follow-ups for the head, nothing changed in main): (1) `bDoFastBuild` pins every cell to the fast build; any future full rebuild of a cell in the editor (a Nanite tick, a build-settings edit) must clear it or ship an empty mesh — `HtsCellImport` could clear the flag after the fast build; (2) 138 cells have NaN bounds in every cook (`pkg_r2.log`, 288 warnings) — their render-data bounds come from the fast path; the synchronous full build gave all 5,540 finite bounds; a check of those 138 in the main level (do they draw at all?) is worth a look; (3) the `TMatrix::InverseFast NIL matrix` ensure (the hung run of 30 Oct 22:07, half of all runs) did not occur in any of the 6 runs of this package — hypothesis, not proof, that it comes from the same bad bounds.
+
+- **The cells' own cost at dusk = this toggle minus the control (11.2, same toggle on package N: GPU +0.84 with the buildings as Nanite):** **about +0.35 ms GPU per frame with the cells as Nanite**, made of Nanite base pass +0.32 (11 road materials per cell = many shading bins), Lumen scene update +0.25 (the cells now have Lumen cards and get captured), VSM +0.12, against a classic base pass saving of only −0.15 ms. The visibility buffer itself does not move (−0.51 in both the control and here): rasterizing 1,700 cells of 9,600 triangles through Nanite's cluster path costs the same as the ~40 plain draws it replaces.
+- **Reading so far: no gain; a small loss at dusk.** The road cells are big flat meshes with few triangles per pixel and many materials; Nanite's advantages (cluster LOD, overdraw-free raster of dense geometry) do not apply, and its fixed costs (shading bins, card capture) do. The 2.1-2.9 ms "non-Nanite base pass" of the R2 traces is not reducible this way: the classic base pass only drops by 0.15-0.23 ms when the cells leave it, so most of that time is the other classic meshes (landscape, foliage, vehicles, props).
+
