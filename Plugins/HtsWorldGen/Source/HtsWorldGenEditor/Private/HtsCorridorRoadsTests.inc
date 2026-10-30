@@ -21,6 +21,12 @@ namespace
 		for (const FVector3d& P : R.Centre) if (FVector2d(P.X - X, P.Y - Y).Size() < 1e-6) return P.Z;
 		return NAN;
 	}
+	double RdZNear(const HtsCorridor::FRoad& R, double X, double Y)      // the nearest centre point within 3 m (between the densified vertices)
+	{
+		double Best = 9.0, Z = NAN;
+		for (const FVector3d& P : R.Centre) { const double D2 = FVector2d(P.X - X, P.Y - Y).SizeSquared(); if (D2 < Best) { Best = D2; Z = P.Z; } }
+		return Z;
+	}
 
 	bool RdWriteTile(const FString& Folder, TFunctionRef<int16(int32, int32)> Z)
 	{
@@ -76,6 +82,39 @@ void CorridorJoinHeights(FChecks& C)
 		C.Check(bStraight, TEXT("J3 the deck keeps its straight line"));
 	}
 	{
+	{
+		// J5 an acute merge (found on the square: NH 238411816 and a tertiary 3 m beside it for 27 m, 5 m apart in height, the junction surface following the low road): where the
+		// lower-ranked road's centreline lies inside the reference road's footprint the two carriageways overlap, so it takes the reference's surface height there, not only at the node
+		FCorridor Cor; Cor.Spec.StepM = 5.0;
+		Cor.Roads.Add(RdRoad(TEXT("primary"), { 1, 2, 3 }, { FVector2d(0, 0), FVector2d(100, 0), FVector2d(300, 0) }, 100.0));
+		Cor.Roads.Add(RdRoad(TEXT("tertiary"), { 2, 5, 6, 7 }, { FVector2d(100, 0), FVector2d(160, 3), FVector2d(200, 30), FVector2d(240, 300) }, 99.0));
+		Cor.Roads[0].Width.FinalM = 7.0; Cor.Roads[1].Width.FinalM = 3.75;            // half widths 3.5 + 1.875 = 5.375 m: the tertiary leaves the primary's footprint about 4 m past node 5
+		JoinHeights(Cor);
+		C.Near(RdZNear(Cor.Roads[1], 130, 1.5), 100.0, 0.02, TEXT("J5 30 m along the merge (1.5 m beside the primary) the tertiary is at the primary's height"));
+		C.Near(RdZAt(Cor.Roads[1], 160, 3), 100.0, 0.02, TEXT("J5 60 m along (3 m beside, still inside the footprint) too"));
+		C.Near(RdZAt(Cor.Roads[1], 240, 300), 99.0, 1e-9, TEXT("J5 far beyond the overlap and its fade the tertiary has its own height"));
+		const double Mid = RdZNear(Cor.Roads[1], 175, 13);
+		C.Check(Mid > 99.0 && Mid < 100.0, FString::Printf(TEXT("J5 past the footprint the correction fades (got %.3f)"), Mid));
+		bool bA = true; for (const FVector3d& P : Cor.Roads[0].Centre) bA &= P.Z == 100.0;
+		C.Check(bA && Cor.JoinPins > 1, FString::Printf(TEXT("J5 the primary is not moved; more than one pin on the tertiary (%d)"), Cor.JoinPins));
+		// break: the same tertiary leaving at a right angle: the pinning stops as soon as its centreline is clear of the footprint (5.125 m: the node and the 5 m point), 10 m along it is already climbing back
+		FCorridor Sq; Sq.Spec.StepM = 5.0;
+		Sq.Roads.Add(RdRoad(TEXT("primary"), { 1, 2, 3 }, { FVector2d(0, 0), FVector2d(100, 0), FVector2d(300, 0) }, 100.0));
+		Sq.Roads.Add(RdRoad(TEXT("tertiary"), { 2, 8 }, { FVector2d(100, 0), FVector2d(100, 200) }, 99.0));
+		Sq.Roads[0].Width.FinalM = 7.0; Sq.Roads[1].Width.FinalM = 3.75;
+		JoinHeights(Sq);
+		const double Ten = RdZNear(Sq.Roads[1], 100, 10);
+		C.Check(Ten > 99.0 && Ten < 100.0 && Sq.JoinPins <= 2, FString::Printf(TEXT("J5 break: at a right angle the pins stop at the footprint (z at 10 m %.3f, %d pins)"), Ten, Sq.JoinPins));
+		// a better-ranked road crossing the tertiary 40 m along the merge decides the height at its node: the merge pins stop there (the primary's surface is not carried past another junction)
+		FCorridor Cx; Cx.Spec.StepM = 5.0;
+		Cx.Roads.Add(RdRoad(TEXT("primary"), { 1, 2, 3 }, { FVector2d(0, 0), FVector2d(100, 0), FVector2d(300, 0) }, 100.0));
+		Cx.Roads.Add(RdRoad(TEXT("tertiary"), { 2, 9, 5, 6, 7 }, { FVector2d(100, 0), FVector2d(140, 2), FVector2d(160, 3), FVector2d(200, 30), FVector2d(240, 300) }, 99.0));
+		Cx.Roads.Add(RdRoad(TEXT("secondary"), { 9, 10 }, { FVector2d(140, 2), FVector2d(140, 200) }, 97.0));
+		Cx.Roads[0].Width.FinalM = 7.0; Cx.Roads[1].Width.FinalM = 3.75; Cx.Roads[2].Width.FinalM = 5.5;
+		JoinHeights(Cx);
+		C.Near(RdZAt(Cx.Roads[1], 140, 2), 97.0, 1e-6, TEXT("J5 at the secondary's node the tertiary takes the secondary's height (that node's own pin, not the merge)"));
+		C.Near(RdZNear(Cx.Roads[1], 120, 1), 100.0, 0.02, TEXT("J5 before that node the merge still holds the primary's height"));
+	}
 		// J4 a way that comes back to its own first node (a loop)
 		FCorridor Cor; Cor.Spec.StepM = 5.0;
 		FRoad L = RdRoad(TEXT("residential"), { 7, 8, 9, 7 }, { FVector2d(0, 0), FVector2d(60, 0), FVector2d(60, 60), FVector2d(0, 0) }, 0.0);
@@ -237,6 +276,61 @@ void CorridorRoads(FChecks& C, const FString& Work)
 	C.Check(Buried < 0.0, FString::Printf(TEXT("R4 the ground stays under both edges (highest ground over an edge %.3f m)"), Buried));
 	C.Check(Res.BuriedWorstM < 0.0 && FMath::IsNearlyEqual(Res.BuriedWorstM, Buried, 0.05), TEXT("R4 the result reports the same edge clearance"));
 	C.Check(Res.Carved.R16[0] == T.R16[0] && Res.Carved.R16[T.R16.Num() - 1] == T.R16.Last(), TEXT("R4 the corners of the square (far from every road) keep their DEM value"));
+	// K23 what the kit placement reads (env-gap, 30 Oct): the junction surfaces and bridge decks as outlines (roads/surfaces.json, grid metres), the strip mouths under the pads,
+	// and a report that names the corridor's own cross-section
+	{
+		const double MidSlope = Cor.Roads[0].DemSlope.Num() == Cor.Roads[0].Centre.Num() && Cor.Roads[0].Centre.Num() > 4 ? Cor.Roads[0].DemSlope[Cor.Roads[0].Centre.Num() / 2] : -1.0;
+		C.Check(MidSlope > 0.07 && MidSlope < 0.13, FString::Printf(TEXT("K23 the DEM slope is measured at every processed point (this tile falls 3 m per arc second, about 0.10: got %.3f)"), MidSlope));
+		C.Check(Res.Pads.Num() == 1 && Res.Pads[0].Pts.Num() >= 3 && Res.Pads[0].ArmUids.Num() == 3, FString::Printf(TEXT("K23 the result keeps the junction surface of node 2 with its 3 arms (%d pads)"), Res.Pads.Num()));
+		C.Check(Res.MouthsUnderPad > 0 && Res.MouthAboveWorstM <= 0.02, FString::Printf(TEXT("K23 the strip mouths run under the junction surface and none pokes above it (%d mouth vertices under a pad, worst above %.3f m, worst below %.3f m)"), Res.MouthsUnderPad, Res.MouthAboveWorstM, Res.MouthBelowWorstM));
+		TArray<FHtsPadHull> Low = Res.Pads; for (FHtsPadHull& H : Low) { H.Z -= 0.5; for (float& Z : H.GridZ) Z -= 0.5f; }
+		int32 Under = 0; double Above = -1e9, Below = -1e9;
+		TArray<int32> Uids; for (const FHtsRoad& Rd : Res.Net.Roads) Uids.Add(Rd.Uid);
+		HtsCorridorRoads::MeasureMouths(Res.Strips, Uids, Low, Under, Above, Below);
+		C.Check(Under == Res.MouthsUnderPad && Under > 0 && Above >= 0.45, FString::Printf(TEXT("K23 break: a pad lowered 0.5 m puts the strip mouths above it (%d under, %.2f m above)"), Under, Above));
+		const FString Sf = Work / TEXT("surfaces_test.json"); FString Se;
+		C.Check(HtsCorridorRoads::SaveSurfaces(Cor, Res, Sf, Se), FString::Printf(TEXT("K23 surfaces.json written (%s)"), *Se));
+		FString Txt; FFileHelper::LoadFileToString(Txt, *Sf);
+		TSharedPtr<FJsonObject> J; const TArray<TSharedPtr<FJsonValue>>* Jn = nullptr; const TArray<TSharedPtr<FJsonValue>>* Dk = nullptr;
+		const bool bJ = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Txt), J) && J.IsValid() && J->TryGetArrayField(TEXT("junctions"), Jn) && J->TryGetArrayField(TEXT("decks"), Dk);
+		bool bArms = false, bZ = false;
+		if (bJ && Jn->Num() == 1)
+		{
+			const TSharedPtr<FJsonObject> Jo = (*Jn)[0]->AsObject();
+			TArray<int64> Arms; for (const TSharedPtr<FJsonValue>& V : Jo->GetArrayField(TEXT("ways"))) Arms.Add((int64)V->AsNumber()); Arms.Sort();
+			bArms = Arms == TArray<int64>({ 10, 10, 11 });
+			const TArray<TSharedPtr<FJsonValue>>& Pts = Jo->GetArrayField(TEXT("outline"));
+			bZ = Pts.Num() >= 3;
+			for (const TSharedPtr<FJsonValue>& V : Pts) { const TArray<TSharedPtr<FJsonValue>>& A = V->AsArray(); bZ &= A.Num() == 3 && A[2]->AsNumber() > T.ZMin - 5.0 && A[2]->AsNumber() < T.ZMax + 5.0; }
+		}
+		C.Check(bJ && Jn->Num() == 1 && bArms && bZ && Dk->Num() == 0, FString::Printf(TEXT("K23 surfaces.json: one junction outline of [x, y, z] vertices inside the DEM's range, its arms as OSM ways (10, 10, 11), no deck (%s)"), bJ ? TEXT("parsed") : TEXT("not parsed")));
+		const FString Rep = HtsCorridorRoads::Report(Res);
+		C.Check(Rep.Contains(TEXT("ground 0.05 m under the road")) && !Rep.Contains(TEXT("0.45 m")) && Rep.Contains(TEXT("\"mouths_under_pad\"")), TEXT("K23 the report names the corridor's own cross-section (not the 19:1 numbers) and the mouths"));
+		// a deck: a 40 m bridge between two approach roads on flat ground
+		FCorridor Bc; Bc.Spec.StepM = 5.0;
+		Bc.Roads.Add(RdRoad(TEXT("primary"), { 1, 2 }, { FVector2d(-150, 0), FVector2d(0, 0) }, 1000.05));
+		Bc.Roads.Add(RdRoad(TEXT("primary"), { 2, 3 }, { FVector2d(0, 0), FVector2d(40, 0) }, 1000.05, true));
+		Bc.Roads.Add(RdRoad(TEXT("primary"), { 3, 4 }, { FVector2d(40, 0), FVector2d(190, 0) }, 1000.05));
+		for (FRoad& R : Bc.Roads) R.Width.FinalM = 7.0;
+		FTerrain Bt; Bt.Verts = 129; Bt.QuadM = 4.0; Bt.X0 = -256.0; Bt.Y0 = 256.0; Bt.ActorZM = 1000.0; Bt.ZScale = 100.0; Bt.R16.Init(32768, 129 * 129);
+		HtsCorridorRoads::FResult Br; FString Be;
+		const bool bB = HtsCorridorRoads::Build(Bc, Bt, Br, Be);
+		const FString Sf2 = Work / TEXT("surfaces_deck_test.json");
+		bool bDeck = bB && HtsCorridorRoads::SaveSurfaces(Bc, Br, Sf2, Se);
+		if (bDeck)
+		{
+			FString T2; FFileHelper::LoadFileToString(T2, *Sf2);
+			TSharedPtr<FJsonObject> J2; const TArray<TSharedPtr<FJsonValue>>* Dk2 = nullptr;
+			bDeck = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(T2), J2) && J2.IsValid() && J2->TryGetArrayField(TEXT("decks"), Dk2) && Dk2->Num() == 1;
+			if (bDeck)
+			{
+				const TArray<TSharedPtr<FJsonValue>>& Ol = (*Dk2)[0]->AsObject()->GetArrayField(TEXT("outline"));
+				bDeck = Ol.Num() >= 4;
+				for (const TSharedPtr<FJsonValue>& V : Ol) { const TArray<TSharedPtr<FJsonValue>>& A = V->AsArray(); bDeck &= A.Num() == 3 && A[0]->AsNumber() > -8.0 && A[0]->AsNumber() < 48.0 && FMath::Abs(A[1]->AsNumber()) < 6.0 && FMath::Abs(A[2]->AsNumber() - 1000.05) < 0.5; }
+			}
+		}
+		C.Check(bDeck, FString::Printf(TEXT("K23 a bridge deck is written as the outline of its strip in grid metres, 40 m long, 7 m wide, at deck height (%s %s)"), bB ? TEXT("built") : TEXT("not built"), *Be));
+	}
 
 	// R5 the cells as the editor reads them
 	const FString CellDir = Work / TEXT("roads_cells");
@@ -366,4 +460,47 @@ void CorridorRoads(FChecks& C, const FString& Work)
 			C.Check(bB && Rb.Mesh.PadsBuilt == 1 && Rb.BuriedWorstM < 0.0, FString::Printf(TEXT("R7 the crossing has its surface, no edge under the ground (pads %d, buried %.3f m)"), Rb.Mesh.PadsBuilt, Rb.BuriedWorstM));
 		}
 	}
+}
+
+/** K22 the whole square (producer, 30 Oct: every road in the box, tracks included): with SquareM set, every drivable way with nodes in the square (less MarginM) is a road, cut at
+ *  the square's edge, a way that leaves and comes back is two roads; paths are not roads; without SquareM only the buffer of the route (as before). */
+void CorridorSquare(FChecks& C, const FString& Work)
+{
+	using namespace HtsCorridor;
+	using TP = TPair<FString, FString>;
+	const FString Dem = Work / TEXT("dem_square");
+	C.Check(RdWriteTile(Dem, [](int32 r, int32 c) { return int16(1500 - 3 * (r - 1440)); }), TEXT("K22 relief tile written"));
+	FHtsCorridorOsm O; O.South = 29.5; O.West = 79.5; O.North = 29.7; O.East = 79.7;
+	auto Node = [&](int64 Id, double La, double Lo) { FHtsOsmNodeRec& N = O.Nodes.AddDefaulted_GetRef(); N.Id = Id; N.Lat = La; N.Lon = Lo; };
+	auto Way = [&](int64 Id, TArray<int64> Refs, const TCHAR* Hw) { FHtsOsmWayRec& W = O.Ways.AddDefaulted_GetRef(); W.Id = Id; W.Refs = Refs; W.Tags.Keys.Add(TEXT("highway")); W.Tags.Values.Add(Hw); };
+	Node(1, 29.600, 79.600); Node(2, 29.600, 79.605); Node(3, 29.600, 79.610);                                   // the route, 970 m
+	Node(4, 29.605, 79.603); Node(5, 29.605, 79.607);                                                            // 550 m north: in the square, out of the buffer
+	Node(6, 29.6005, 79.6052); Node(7, 29.604, 79.6052); Node(8, 29.620, 79.6052);                              // north out of the square (2.2 km)
+	Node(9, 29.596, 79.600); Node(10, 29.596, 79.602); Node(11, 29.596, 79.620); Node(12, 29.595, 79.603); Node(13, 29.595, 79.601);   // out and back in
+	Node(14, 29.602, 79.604); Node(15, 29.602, 79.606);                                                          // a path
+	Way(10, { 1, 2, 3 }, TEXT("tertiary"));
+	Way(20, { 4, 5 }, TEXT("residential"));
+	Way(30, { 6, 7, 8 }, TEXT("track"));
+	Way(40, { 9, 10, 11, 12, 13 }, TEXT("unclassified"));
+	Way(50, { 14, 15 }, TEXT("path"));
+	auto Ids = [](const FCorridor& Cor) { TArray<int64> I; for (const FRoad& R : Cor.Roads) I.Add(R.Source ? R.Source->Id : 0); I.Sort(); return I; };
+	auto Txt = [](const TArray<int64>& I) { return FString::JoinBy(I, TEXT(","), [](int64 X) { return FString::Printf(TEXT("%lld"), X); }); };
+	FSpec Spec; Spec.Name = TEXT("square"); Spec.Waypoints = { FVector2d(29.60, 79.60), FVector2d(29.60, 79.61) };
+	FCorridor Buf; FString Err;
+	C.Check(Build(O, Dem, Spec, Buf, Err) && Ids(Buf) == TArray<int64>({ 10, 30 }), FString::Printf(TEXT("K22 buffer mode (no SquareM): the route and the track that touches it only (%s %s)"), *Txt(Ids(Buf)), *Err));
+	Spec.SquareM = 2000.0; Spec.SquareMarginM = 100.0;
+	FCorridor Sq;
+	const bool bSq = Build(O, Dem, Spec, Sq, Err);
+	C.Check(bSq && Ids(Sq) == TArray<int64>({ 10, 20, 30, 40, 40 }), FString::Printf(TEXT("K22 square mode: every drivable way in the square, the out-and-back way twice, no path (%s %s)"), *Txt(Ids(Sq)), *Err));
+	if (bSq)
+	{
+		const FRoad* T30 = Sq.Roads.FindByPredicate([](const FRoad& R) { return R.Source && R.Source->Id == 30; });
+		C.Check(T30 && T30->NodeIds == TArray<int64>({ 6, 7 }) && T30->bClipped, TEXT("K22 a way that leaves the square is cut at its last node inside, flagged clipped"));
+		TArray<TArray<int64>> Runs; for (const FRoad& R : Sq.Roads) if (R.Source && R.Source->Id == 40) Runs.Add(R.NodeIds);
+		C.Check(Runs.Num() == 2 && Runs.Contains(TArray<int64>({ 9, 10 })) && Runs.Contains(TArray<int64>({ 12, 13 })), TEXT("K22 out and back in: two roads, each its run of nodes inside"));
+		C.Check(Sq.ExcludedWays.Num() == 0, TEXT("K22 C11 coverage: no drivable way in the square dropped"));
+	}
+	Spec.SquareM = -5.0;
+	FCorridor Bad;
+	C.Check(!Build(O, Dem, Spec, Bad, Err) && !Err.IsEmpty(), TEXT("K22 break: a negative square is refused"));
 }

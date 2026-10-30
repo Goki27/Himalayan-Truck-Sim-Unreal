@@ -282,6 +282,7 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 		FHtsRoadMesher::FlagSpanPads(Out.Net, Hulls);
 		for (const FHtsPadHull& H : Hulls) { FHtsCarvePadHull Ph; Ph.bSpan = H.bSpan; Ph.Pts = H.Pts; Ph.Z = H.Z; Ph.GridX0 = H.GridX0; Ph.GridY0 = H.GridY0; Ph.GridStep = H.GridStep; Ph.GridNx = H.GridNx; Ph.GridNy = H.GridNy; Ph.GridZ = H.GridZ; Inputs.PadHulls.Add(MoveTemp(Ph)); }
 	}
+	Out.Pads = Hulls;
 	// 2. the carve (river beds and lakes first, then ground SinkM under every road, verge, cut / fill faces, bridge openings)
 	if (Water) ToCarveWater(*Water, Out.Frame, T.QuadM, Inputs);
 	TArray<float> Carved;
@@ -300,6 +301,10 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 	{
 		Out.Carved.ZMin = FMath::Min<double>(Out.Carved.ZMin, Carved[i]); Out.Carved.ZMax = FMath::Max<double>(Out.Carved.ZMax, Carved[i]);
 		Out.CarveMovedMaxM = FMath::Max<double>(Out.CarveMovedMaxM, FMath::Abs(Carved[i] - Base[i]));
+	}
+	{
+		TArray<int32> Uids; for (const FHtsRoad& Rd : Out.Net.Roads) Uids.Add(Rd.Uid);
+		MeasureMouths(Out.Strips, Uids, Out.Pads, Out.MouthsUnderPad, Out.MouthAboveWorstM, Out.MouthBelowWorstM, &Out.MouthAboveAt, &Out.MouthAboveStrip, &Out.MouthSpots);
 	}
 	// 5. the checks: the carriageway is the record's width at every station; the ground stays under both edges
 	Out.BuriedWorstM = -TNumericLimits<double>::Max();
@@ -339,13 +344,16 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 FString HtsCorridorRoads::Report(const FResult& R)
 {
 	const FHtsMesherStats& M = R.Mesh;
+	const FHtsCarveOptions CO = CarveOptions();
 	return FString::Printf(TEXT("{\"offset_m\":[%.3f,%.3f],\"pieces\":%d,\"junctions\":%d,\"joints\":%d,\"skipped\":%d,\"strips\":%d,\"stations\":%d,\"width_worst_m\":%.4f,\"narrowed_stations\":%d,")
 		TEXT("\"buried_worst_m\":%.3f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
 		TEXT("\"carve_roads\":%d,\"carve_moved_max_m\":%.2f,\"carve_moved_over_05\":%lld,\"seat_lowered\":%lld,\"seat_max_m\":%.2f,\"terrain_min_m\":%.2f,\"terrain_max_m\":%.2f,")
-		TEXT("\"design_values\":\"kerb returns FilletM by class; carve: ground 0.45 m under the road, flat verge 2.2 m, cut 1:0.8, fill 1:1.8, faces up to 50 m\"}"),
+		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,")
+		TEXT("\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, flat verge %.1f m at road level (shoulder + drain), cut 1:%.2f, fill 1:%.2f, faces up to 50 m\"}"),
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
 		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
-		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax);
+		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax,
+		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
 }
 
 void HtsCorridorRoads::MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out)
@@ -443,4 +451,95 @@ TArray<uint8> HtsCorridorRoads::MinimapBytes(const HtsCorridor::FCorridor& C, do
 	}
 	FMemory::Memcpy(B.GetData() + CountAt, &Count, 4);
 	return B;
+}
+
+namespace
+{
+	double RdsPadZ(const FHtsPadHull& H, double X, double Y)      // the pad surface from its height grid (FHtsCarvePadHull::ZAt), the flat Z without one
+	{
+		if (H.GridNx < 2 || H.GridNy < 2 || H.GridZ.Num() < H.GridNx * H.GridNy) return H.Z;
+		const double Fx = FMath::Clamp((X - H.GridX0) / H.GridStep, 0.0, H.GridNx - 1.000001), Fy = FMath::Clamp((Y - H.GridY0) / H.GridStep, 0.0, H.GridNy - 1.000001);
+		const int32 I = static_cast<int32>(Fx), J = static_cast<int32>(Fy);
+		const double Tx = Fx - I, Ty = Fy - J;
+		const double A = H.GridZ[J * H.GridNx + I] * (1.0 - Tx) + H.GridZ[J * H.GridNx + I + 1] * Tx, B = H.GridZ[(J + 1) * H.GridNx + I] * (1.0 - Tx) + H.GridZ[(J + 1) * H.GridNx + I + 1] * Tx;
+		return A * (1.0 - Ty) + B * Ty;
+	}
+	bool RdsInside(const TArray<FVector2d>& Ring, double X, double Y)
+	{
+		bool bIn = false;
+		for (int32 i = 0, j = Ring.Num() - 1; i < Ring.Num(); j = i++)
+			if ((Ring[i].Y > Y) != (Ring[j].Y > Y) && X < (Ring[j].X - Ring[i].X) * (Y - Ring[i].Y) / (Ring[j].Y - Ring[i].Y) + Ring[i].X) bIn = !bIn;
+		return bIn;
+	}
+}
+
+void HtsCorridorRoads::MeasureMouths(const FHtsMeshedStrips& Strips, const TArray<int32>& StripUids, const TArray<FHtsPadHull>& Pads, int32& OutUnder, double& OutAboveWorstM, double& OutBelowWorstM, FVector3d* OutAboveAt, int32* OutAboveStrip, TArray<FResult::FMouthSpot>* OutSpots)
+{
+	OutUnder = 0; OutAboveWorstM = -1e9; OutBelowWorstM = -1e9;
+	if (OutSpots) OutSpots->Reset();
+	struct FBox { double X0, Y0, X1, Y1; };
+	TArray<FBox> Boxes;
+	for (const FHtsPadHull& H : Pads)
+	{
+		FBox B{ 1e300, 1e300, -1e300, -1e300 };
+		for (const FVector2d& P : H.Pts) { B.X0 = FMath::Min(B.X0, P.X); B.Y0 = FMath::Min(B.Y0, P.Y); B.X1 = FMath::Max(B.X1, P.X); B.Y1 = FMath::Max(B.Y1, P.Y); }
+		Boxes.Add(B);
+	}
+	for (int32 p = 0; p < Strips.Strips.Num(); ++p)
+	{
+		const FHtsStrip& St = Strips.Strips[p];
+		const int32 NS = St.Stations(), NC = St.Columns();
+		const int32 Uid = StripUids.IsValidIndex(p) ? StripUids[p] : -1;       // only the strip's own junctions: a pad of another road over or under it (a viaduct) is no seam
+		TSet<int32> Mouth;
+		for (int32 k = 0; k < 3; ++k) { if (k < NS) Mouth.Add(k); if (NS - 1 - k >= 0) Mouth.Add(NS - 1 - k); }
+		for (int32 s : Mouth) for (int32 c = 0; c < NC; ++c)
+		{
+			const FVector3d& V = St.Vert(s, c);
+			for (int32 q = 0; q < Pads.Num(); ++q)
+			{
+				const FBox& B = Boxes[q];
+				if (V.X < B.X0 || V.X > B.X1 || V.Y < B.Y0 || V.Y > B.Y1 || Pads[q].Pts.Num() < 3 || !Pads[q].ArmUids.Contains(Uid) || !RdsInside(Pads[q].Pts, V.X, V.Y)) continue;
+				++OutUnder;
+				const double Dz = V.Z - RdsPadZ(Pads[q], V.X, V.Y);
+				if (Dz > OutAboveWorstM) { OutAboveWorstM = Dz; if (OutAboveAt) *OutAboveAt = V; if (OutAboveStrip) *OutAboveStrip = p; }
+				if (OutSpots && Dz > 0.3) { FResult::FMouthSpot Sp; Sp.Strip = p; Sp.At = V; Sp.AboveM = Dz; OutSpots->Add(Sp); }
+				OutBelowWorstM = FMath::Max(OutBelowWorstM, -Dz);
+				break;
+			}
+		}
+	}
+	if (OutUnder == 0) { OutAboveWorstM = 0.0; OutBelowWorstM = 0.0; }
+	if (OutSpots) OutSpots->Sort([](const FResult::FMouthSpot& A, const FResult::FMouthSpot& B) { return A.AboveM > B.AboveM; });
+}
+
+bool HtsCorridorRoads::SaveSurfaces(const HtsCorridor::FCorridor& C, const FResult& R, const FString& File, FString& OutError)
+{
+	auto WayOfPiece = [&](int32 Piece) -> int64 { const int32 Ri = R.NetStats.RoadOf.IsValidIndex(Piece) ? R.NetStats.RoadOf[Piece] : INDEX_NONE; return C.Roads.IsValidIndex(Ri) && C.Roads[Ri].Source ? C.Roads[Ri].Source->Id : 0; };
+	auto Pt = [&](double X, double Y, double Z) { const FVector3d G = R.Frame.GameToGrid(FVector3d(X, Y, Z)); return FString::Printf(TEXT("[%.3f,%.3f,%.3f]"), G.X, G.Y, G.Z); };
+	FString O = TEXT("{\"frame\":\"grid metres x east, y north (graph_v2's), z EGM96 m\",\"junctions\":\"outline = the junction surface's ground plan with the surface height at each vertex; ways = the OSM way of each arm\",")
+		TEXT("\"decks\":\"outline = the bridge strip's left edge forward then its right edge back\",\n\"junctions\":[");
+	for (int32 p = 0; p < R.Pads.Num(); ++p)
+	{
+		const FHtsPadHull& H = R.Pads[p];
+		O += FString::Printf(TEXT("%s\n{\"z\":%.3f,\"deck_arm\":%s,\"span\":%s,\"ways\":["), p ? TEXT(",") : TEXT(""), H.Z, H.bDeckArm ? TEXT("true") : TEXT("false"), H.bSpan ? TEXT("true") : TEXT("false"));
+		for (int32 a = 0; a < H.ArmUids.Num(); ++a) O += FString::Printf(TEXT("%s%lld"), a ? TEXT(",") : TEXT(""), WayOfPiece(R.Net.FindRoad(H.ArmUids[a])));
+		O += TEXT("],\"outline\":[");
+		for (int32 i = 0; i < H.Pts.Num(); ++i) O += (i ? TEXT(",") : TEXT("")) + Pt(H.Pts[i].X, H.Pts[i].Y, RdsPadZ(H, H.Pts[i].X, H.Pts[i].Y));
+		O += TEXT("]}");
+	}
+	O += TEXT("],\n\"decks\":[");
+	int32 Decks = 0;
+	for (int32 p = 0; p < R.Strips.Strips.Num(); ++p)
+	{
+		const FHtsStrip& St = R.Strips.Strips[p];
+		if (!St.bBridge || St.Stations() < 2 || St.Columns() < 2) continue;
+		O += FString::Printf(TEXT("%s\n{\"way\":%lld,\"length_m\":%.2f,\"width_m\":%.2f,\"outline\":["), Decks++ ? TEXT(",") : TEXT(""), WayOfPiece(p), St.Length, 2.0 * St.Hw);
+		int32 n = 0;
+		for (int32 s = 0; s < St.Stations(); ++s) { const FVector3d& V = St.Vert(s, 0); O += (n++ ? TEXT(",") : TEXT("")) + Pt(V.X, V.Y, V.Z); }
+		for (int32 s = St.Stations() - 1; s >= 0; --s) { const FVector3d& V = St.Vert(s, St.Columns() - 1); O += (n++ ? TEXT(",") : TEXT("")) + Pt(V.X, V.Y, V.Z); }
+		O += TEXT("]}");
+	}
+	O += TEXT("]}\n");
+	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
+	return true;
 }

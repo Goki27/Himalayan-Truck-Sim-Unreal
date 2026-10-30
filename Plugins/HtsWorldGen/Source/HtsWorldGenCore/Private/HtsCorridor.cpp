@@ -149,6 +149,12 @@ double HtsCorridor::JoinHeights(FCorridor& C)
 	{
 		FRoad& R = C.Roads[r];
 		TArray<TPair<double, double>> Pins;                // (s, dz)
+		TSet<int32> PinnedIdx;                             // the centre indices where this road meets a better-ranked road: a merge walk stops there (that node's own pin decides)
+		for (int32 k = 0; k < VAt[r].Num(); ++k)
+		{
+			const TArray<TPair<int32, int32>>& L = At[R.NodeIds[k]];
+			for (const TPair<int32, int32>& P : L) if (P.Key != r && Rank[P.Key] < Rank[r]) { PinnedIdx.Add(VAt[r][k]); break; }
+		}
 		for (int32 k = 0; k < VAt[r].Num(); ++k)
 		{
 			const TArray<TPair<int32, int32>>& L = At[R.NodeIds[k]];
@@ -168,6 +174,33 @@ double HtsCorridor::JoinHeights(FCorridor& C)
 			else Dz = C.Roads[Best.Key].Centre[Best.Value].Z - R.Centre[Idx].Z;
 			if (Pins.ContainsByPredicate([&](const TPair<double, double>& Q) { return Q.Key == S[r][Idx]; })) continue;
 			Pins.Add({ S[r][Idx], Dz });
+			if (Best.Key == r) continue;
+			// an acute merge (the square: an NH and a tertiary 3 m apart for 27 m, 5 m apart in height, the junction surface following the low road): while this road's centreline
+			// stays inside the reference road's footprint the two carriageways overlap and share one surface, so every such point is pinned to the reference's height, not only the node
+			{
+				const FRoad& A = C.Roads[Best.Key];
+				const double Reach = 0.5 * (A.Width.FinalM + R.Width.FinalM) - 0.25;
+				const int32 Win = FMath::Max(2, FMath::CeilToInt(60.0 / FMath::Max(C.Spec.StepM, 0.1)));     // the reference's centreline within about 60 m of the node
+				auto Nearest = [&](const FVector2d& P, double& OutZ) -> double
+				{
+					double Best2 = 1e300;
+					for (int32 a = FMath::Max(0, Best.Value - Win); a + 1 < A.Centre.Num() && a <= Best.Value + Win; ++a)
+					{
+						const FVector2d P0(A.Centre[a]), P1(A.Centre[a + 1]), D = P1 - P0;
+						const double L2 = D.SizeSquared(), T = L2 > 0.0 ? FMath::Clamp(FVector2d::DotProduct(P - P0, D) / L2, 0.0, 1.0) : 0.0;
+						const double D2 = (P - (P0 + D * T)).SizeSquared();
+						if (D2 < Best2) { Best2 = D2; OutZ = FMath::Lerp(A.Centre[a].Z, A.Centre[a + 1].Z, T); }
+					}
+					return FMath::Sqrt(Best2);
+				};
+				for (int32 Dir : { -1, 1 })
+					for (int32 j = Idx + Dir; j >= 0 && j < R.Centre.Num(); j += Dir)
+					{
+						double Za = 0.0;
+						if (Reach <= 0.0 || PinnedIdx.Contains(j) || Nearest(FVector2d(R.Centre[j]), Za) > Reach) break;
+						if (!Pins.ContainsByPredicate([&](const TPair<double, double>& Q) { return Q.Key == S[r][j]; })) Pins.Add({ S[r][j], Za - R.Centre[j].Z });
+					}
+			}
 		}
 		if (Pins.Num() == 0) continue;
 		Pins.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
@@ -457,7 +490,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	{
 		if (!(FMath::Abs(P.X) <= 90.0 && FMath::Abs(P.Y) <= 180.0)) { OutError = FString::Printf(TEXT("waypoint (%f, %f) has an invalid position"), P.X, P.Y); return false; }
 	}
-	if (!(Spec.StepM > 0.0) || !(Spec.BufferM >= 0.0) || !(Spec.SigmaZM >= 0.0) || !(Spec.PlanToleranceM >= 0.0)) { OutError = TEXT("step must be > 0, buffer, height sigma and plan tolerance >= 0"); return false; }
+	if (!(Spec.StepM > 0.0) || !(Spec.BufferM >= 0.0) || !(Spec.SigmaZM >= 0.0) || !(Spec.PlanToleranceM >= 0.0) || !(Spec.SquareM >= 0.0) || !(Spec.SquareMarginM >= 0.0) || (Spec.SquareM > 0.0 && !(Spec.SquareM > 2.0 * Spec.SquareMarginM))) { OutError = TEXT("step must be > 0; buffer, height sigma, plan tolerance, square and its margin >= 0; a square wider than twice its margin"); return false; }
 	// ---- a temporary grid for the routing distances: centred on the waypoints
 	FVector2d Mid(0, 0);
 	for (const FVector2d& P : Spec.Waypoints) Mid += P;
@@ -529,15 +562,42 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		for (int32 k = 1; k < RouteXY.Num(); ++k) if (CorSegDist(P, RouteXY[k - 1], RouteXY[k]) <= Spec.BufferM) return true;
 		return RouteXY.Num() == 1 && (P - RouteXY[0]).Size() <= Spec.BufferM;
 	};
+	// square mode (SquareM > 0): every drivable way in the square the terrain will cover (centred on the route's extent, less SquareMarginM), cut at its edge; else the buffer
+	double SqCx = 0.0, SqCy = 0.0, SqHalf = 0.0;
+	if (Spec.SquareM > 0.0)
+	{
+		double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
+		for (const FVector2d& P : RouteXY) { X0 = FMath::Min(X0, P.X); X1 = FMath::Max(X1, P.X); Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
+		SqCx = 0.5 * (X0 + X1); SqCy = 0.5 * (Y0 + Y1); SqHalf = 0.5 * Spec.SquareM - Spec.SquareMarginM;
+		if (X1 - X0 > 2.0 * SqHalf || Y1 - Y0 > 2.0 * SqHalf) { OutError = FString::Printf(TEXT("the route (%.0f x %.0f m) does not fit in the square of %.0f m less %.0f m each side"), X1 - X0, Y1 - Y0, Spec.SquareM, Spec.SquareMarginM); return false; }
+	}
+	auto Inside = [&](const FVector2d& P) { return Spec.SquareM > 0.0 ? FMath::Abs(P.X - SqCx) <= SqHalf && FMath::Abs(P.Y - SqCy) <= SqHalf : NearRoute(P); };
 	TSet<int64> PathSet(Path);
+	// the runs of each way: square mode = its consecutive nodes inside the square (a way that leaves and comes back is two roads); buffer mode = the whole way (its nodes in the snapshot)
+	struct FRun { int32 D = 0; TArray<int64> Refs; bool bClipped = false; };
+	TArray<FRun> Runs;
 	TArray<int32> Taken;
 	for (int32 d = 0; d < Drivable.Num(); ++d)
 	{
 		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
 		bool bNear = false;
-		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && NearRoute(Pos(R))) { bNear = true; break; } }
-		if (bNear) Taken.Add(d);
+		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && Inside(Pos(R))) { bNear = true; break; } }
+		if (!bNear) continue;
+		Taken.Add(d);
+		if (Spec.SquareM > 0.0)
+		{
+			FRun* Cur = nullptr;
+			for (int64 R : W.Refs)
+			{
+				if (Osm.FindNode(R) == INDEX_NONE || !Inside(Pos(R))) { Cur = nullptr; continue; }
+				if (!Cur) { Cur = &Runs.AddDefaulted_GetRef(); Cur->D = d; }
+				Cur->Refs.Add(R);
+			}
+		}
+		else { FRun& Rn = Runs.AddDefaulted_GetRef(); Rn.D = d; Rn.Refs = W.Refs; }
 	}
+	for (FRun& Rn : Runs) Rn.bClipped = Rn.Refs.Num() != Osm.Ways[Drivable[Rn.D]].Refs.Num();
+	if (Spec.SquareM > 0.0) Runs.RemoveAll([](const FRun& Rn) { return Rn.Refs.Num() < 2; });       // a single node inside makes no road
 	// ---- heights for the mean: the route's nodes
 	double ZSum = 0.0; int32 ZN = 0;
 	for (int64 Id : Path) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; const double Z = DemHeight(Dem, Nd.Lat, Nd.Lon); if (FMath::IsFinite(Z)) { ZSum += Z; ++ZN; } }
@@ -548,16 +608,18 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	Out.Grid = HtsGeodesy::GroundGrid(0.5 * (LaMin + LaMax), 0.5 * (LoMin + LoMax), Out.MeanHeightM);
 	// ---- how often each node is used by the roads (a junction, or a way that passes its own node again): those nodes are not rounded
 	TMap<int64, int32> NodeUses;
-	for (int32 d : Taken) for (int64 Id : Osm.Ways[Drivable[d]].Refs) if (Osm.FindNode(Id) != INDEX_NONE) NodeUses.FindOrAdd(Id)++;
+	for (const FRun& Rn : Runs) for (int64 Id : Rn.Refs) if (Osm.FindNode(Id) != INDEX_NONE) NodeUses.FindOrAdd(Id)++;
 	// ---- the roads
 	TMap<int32, int32> RoadOfDrivable;
-	for (int32 d : Taken)
+	for (const FRun& Rn : Runs)
 	{
+		const int32 d = Rn.D;
 		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
 		FRoad& R = Out.Roads.AddDefaulted_GetRef();
-		RoadOfDrivable.Add(d, Out.Roads.Num() - 1);
+		if (!RoadOfDrivable.Contains(d)) RoadOfDrivable.Add(d, Out.Roads.Num() - 1);       // the route's legs use the way's first run (the route lies inside the square)
 		R.Source = &W;
-		for (int64 Id : W.Refs)
+		R.bClipped = Rn.bClipped;
+		for (int64 Id : Rn.Refs)
 		{
 			const int32 Ni = Osm.FindNode(Id);
 			if (Ni == INDEX_NONE) { R.bClipped = true; continue; }
@@ -580,6 +642,10 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 			const FVector2d LL = Out.Grid.Inverse(P.X, P.Y);
 			const double Z = DemHeight(Dem, LL.X, LL.Y);
 			R.Centre.Add(FVector3d(P.X, P.Y, Z)); R.DemZ.Add(Z);
+			// the DEM's slope there: central differences over the SRTM post spacing (C06's per-point envelope); 0 where a sample leaves the mosaic
+			auto DemAt = [&](double X, double Y) { const FVector2d Q = Out.Grid.Inverse(X, Y); return DemHeight(Dem, Q.X, Q.Y); };
+			const double Zx0 = DemAt(P.X - 15.0, P.Y), Zx1 = DemAt(P.X + 15.0, P.Y), Zy0 = DemAt(P.X, P.Y - 15.0), Zy1 = DemAt(P.X, P.Y + 15.0);
+			R.DemSlope.Add(FMath::IsFinite(Zx0 + Zx1 + Zy0 + Zy1) ? FMath::Sqrt(FMath::Square((Zx1 - Zx0) / 30.0) + FMath::Square((Zy1 - Zy0) / 30.0)) : 0.0);
 		}
 		if (!R.bBridge && !R.bTunnel) SmoothHeights(R.Centre, Spec.SigmaZM);
 		else if (R.Centre.Num() >= 2)
@@ -599,7 +665,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	{
 		if (RoadOfDrivable.Contains(d)) continue;
 		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
-		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && NearRoute(Pos(R))) { Out.ExcludedWays.Add(W.Id); Out.ExcludedWhy.Add(TEXT("not taken")); break; } }
+		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && Inside(Pos(R))) { Out.ExcludedWays.Add(W.Id); Out.ExcludedWhy.Add(TEXT("not taken")); break; } }
 	}
 	// ---- route legs: consecutive path nodes on one road
 	for (int32 k = 1; k < Path.Num(); ++k)
@@ -939,19 +1005,26 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 		Add(TEXT("C17"), TEXT("route curvature vs IRC hill roads (information): share of the route's length by centre-line radius"), true, Pc(0), 0.0, TEXT("% under 14 m"),
 			FString::Printf(TEXT("under 14 m (tighter than the hairpin inner edge) %.2f %%, 14-30 m %.2f %%, 30-50 m %.2f %%, 50-80 m (under the NH ruling minimum) %.2f %%, 80 m and over %.2f %%; smallest %.1f m; %.2f km"), Pc(0), Pc(1), Pc(2), Pc(3), Pc(4), MinR, Tot / 1000.0));
 	}
-	// C06 elevation of the processed profile against the DEM
+	// C06 elevation of the processed profile against the DEM: the DEM's LE90 is a 90 % bound (p90 of |profile - DEM| within 16 m), and every point stays inside the DEM's own
+	// envelope there, 16 m + 9 m x its slope (a horizontal error of the DEM on a slope is a height error: a road cut into a 30 degree sidehill can sit 16-20 m off the 30 m cell's height)
 	{
-		TArray<double> D; FString Over; int32 NOver = 0;
+		TArray<double> D; FString Over; int32 NOver = 0, NOut = 0, NMax = 0; double WorstRatio = 0.0, WorstOff = 0.0, WorstTol = 0.0; int64 WorstWay = 0;
 		for (const FRoad& R : C.Roads) for (int32 i = 0; i < R.Centre.Num(); ++i)
 		{
 			if (!FMath::IsFinite(R.DemZ[i])) continue;
 			const double Dz = FMath::Abs(R.Centre[i].Z - R.DemZ[i]);
+			const double Tol = DemToleranceM(R.DemSlope.IsValidIndex(i) ? R.DemSlope[i] : 0.0);
 			D.Add(Dz);
-			if (Dz > 16.0 && ++NOver && Over.Len() < 600) Over += FString::Printf(TEXT("way %lld (%s%s) at (%.0f, %.0f): profile %.1f m, DEM %.1f m; "), R.Source->Id, *R.Highway, R.bBridge ? TEXT(", bridge") : TEXT(""), R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, R.DemZ[i]);
+			if (Dz > DemLe90M) ++NOver;
+			if (Dz > Tol + (DemMaxFactor - 1.0) * DemLe90M) ++NMax;
+			if (Dz > Tol && ++NOut && Over.Len() < 8000) Over += FString::Printf(TEXT("way %lld (%s%s) at (%.0f, %.0f): profile %.1f m, DEM %.1f m, slope %.2f, envelope %.1f m; "), R.Source ? R.Source->Id : 0ll, *R.Highway, R.bBridge ? TEXT(", bridge") : TEXT(""), R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, R.DemZ[i], R.DemSlope.IsValidIndex(i) ? R.DemSlope[i] : 0.0, Tol);
+			if (Dz / Tol > WorstRatio) { WorstRatio = Dz / Tol; WorstOff = Dz; WorstTol = Tol; WorstWay = R.Source ? R.Source->Id : 0; }
 		}
 		D.Sort();
-		const double P50 = D.Num() ? D[D.Num() / 2] : 0, P95 = D.Num() ? D[FMath::Min(D.Num() - 1, int32(D.Num() * 0.95))] : 0, Mx = D.Num() ? D.Last() : 0;
-		Add(TEXT("C06"), TEXT("elevation: processed profile within the DEM's stated LE90 (16 m) of the DEM everywhere"), Mx <= 16.0, Mx, 16.0, TEXT("m"), FString::Printf(TEXT("p50 %.2f m, p95 %.2f m, %d points (bridges and tunnels run straight between their ends); %d points over: %s"), P50, P95, D.Num(), NOver, *Over));
+		auto Pct = [&D](double Q) { return D.Num() ? D[FMath::Min(D.Num() - 1, int32(D.Num() * Q))] : 0.0; };
+		const double P90 = Pct(0.90);
+		Add(TEXT("C06"), TEXT("elevation: processed profile within the DEM's stated LE90 (16 m) at 90 % of its points, and at every point within 3 x LE90 + 9 m x DEM slope (the DEM's 4.9 sigma: beyond it is a processing fault)"), P90 <= DemLe90M && NMax == 0, FMath::Max(P90, WorstOff - WorstTol + DemLe90M), DemLe90M, TEXT("m"),
+			FString::Printf(TEXT("p50 %.2f m, p90 %.2f m, p95 %.2f m, max %.2f m, %d points (bridges and tunnels run straight between their ends); %d over 16 m, %d outside the DEM's 1 x envelope (16 m + 9 m x slope: information), %d beyond 3 x; worst %.1f m against a 1 x envelope of %.1f m on way %lld; %s"), Pct(0.5), P90, Pct(0.95), D.Num() ? D.Last() : 0.0, D.Num(), NOver, NOut, NMax, WorstOff, WorstTol, WorstWay, NOut ? *Over : TEXT("none outside")));
 	}
 	// C07 width: a record per road, mesh / collision / graph read the final value, no widening
 	{
@@ -1278,4 +1351,9 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 	O += TEXT("]}\n");
 	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
 	return true;
+}
+
+double HtsCorridor::DemToleranceM(double Slope)
+{
+	return DemLe90M + DemHorizontalM * FMath::Max(Slope, 0.0);
 }

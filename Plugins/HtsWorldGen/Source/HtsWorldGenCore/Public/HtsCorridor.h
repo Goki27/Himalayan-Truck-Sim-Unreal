@@ -29,6 +29,8 @@ namespace HtsCorridor
 		double BufferM = 150.0;
 		double StepM = 5.0;
 		double SigmaZM = 30.0;
+		double SquareM = 0.0;             // > 0: every drivable way in this square (the terrain's, centred on the route's extent) is a road, cut at its edge (producer 30 Oct: the whole network); 0 = the buffer of the route
+		double SquareMarginM = 100.0;     // ... less this each side (the terrain square is centred on the processed route: a little off; the meshes stay on the terrain)
 		double PlanToleranceM = 6.0;      // corner fit: a node moves at most this far (OSM vs Ordnance Survey: 6 m mean offset, Haklay 2010, Env. Plan. B 37(4)); 0 = OSM polyline as mapped
 	};
 
@@ -71,6 +73,7 @@ namespace HtsCorridor
 		TArray<double> CornerR;           // the arc radius at each OSM vertex (0 = kept as mapped: an end, a shared node, a straight); empty = none rounded
 		TArray<FVector3d> Centre;         // processed centreline
 		TArray<double> DemZ;              // DEM height at each processed point (before the height smoothing)
+		TArray<double> DemSlope;          // the DEM's own slope (tan) at each processed point, central differences over +-15 m (the SRTM post spacing): C06's envelope
 		bool bOnRoute = false;
 		bool bBridge = false, bTunnel = false, bOneway = false;
 		int32 Lanes = 1;                  // graph lanes (both directions)
@@ -120,6 +123,15 @@ namespace HtsCorridor
 
 	/** Drivable by a motor vehicle (OSM highway value, _link included): motorway .. service, track, road. */
 	HTSWORLDGENCORE_API bool IsDrivable(const FString& Highway);
+
+	/** The DEM's stated accuracy, SRTM: 16 m absolute vertical at 90 % (the mission specification, LE90), and about 9 m absolute horizontal at 90 % (Eurasia 8.8 m, Rodriguez et al. 2006,
+	 *  JPL D-31639, table from the paper's summary: to re-read). A horizontal error on a slope is a height error: the per-point envelope of C06 is Le90 + Horizontal x slope. */
+	constexpr double DemLe90M = 16.0;
+	constexpr double DemHorizontalM = 9.0;
+	/** The sanity bound of C06 on every point: three times the LE90 (a normal error model puts 16 m at 1.645 sigma, so 48 m is 4.9 sigma: one point in 1.5 million; a profile further from the DEM
+	 *  than that is a processing fault, not the DEM's uncertainty) plus the slope term. A design value; the 1 x envelope is reported as information. */
+	constexpr double DemMaxFactor = 3.0;
+	HTSWORLDGENCORE_API double DemToleranceM(double Slope);
 
 	/** Bilinear SRTM height at (lat, lon) from a mosaic (pixel-is-point, row 0 = LatMax). NaN outside the mosaic. */
 	HTSWORLDGENCORE_API double DemHeight(const FHtsDemMosaic& M, double Lat, double Lon);

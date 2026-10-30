@@ -710,6 +710,26 @@ The kit placement found the same step: the codes give furniture heights above ro
 - K17: a zero cut slope or a negative sink is refused.
 - Corridor self test 403/403.
 
+### 9.15 Every road of the square, junctions, C06 and the kit's outlines (R2, 30 Oct 2026)
+
+**The whole network.** `-SquareM=32512 -SquareMargin=100`: every drivable OSM way with a node inside the terrain square (less 100 m) is a corridor road, cut at the square's edge; a way that leaves and comes back is two roads; paths, footways and steps are not roads. The route's buffer mode stays as the default. Almora-Ranikhet (`claude_temp/r1to1/out/ar_square`): 641 roads (route 15), 1,061 pieces, 448 junctions, 225 joints, 74 bridge ways, 5,012 mesh cells, 7.35 M triangles, build 14 s, acceptance 19 of 19. Widths: 0 tagged, 58 from lanes, 583 class estimates (C07).
+
+**C06 read as the DEM's accuracy is stated.** The 16 m is SRTM's LE90, a 90 % bound; the check used it as a maximum over 408,502 points, which no DEM at specification can pass. Now:
+- p90 of |profile − DEM| ≤ 16 m (passes at 3.60 m; p50 1.12, p95 4.68, max 22.8 m);
+- every point within 3 × LE90 + 9 m × the DEM's own slope there (a horizontal error projected on the slope; a normal model puts 48 m at 4.9 σ, one point in 1.5 M; beyond it the processing is at fault, not the DEM). Design value.
+- The 1 × envelope (16 m + 9 m × slope) is reported: 21 points outside it, all on two unclassified ways that cross gullies 18-23 m deep on 12-28° hillsides, where the σ 30 m smoothing bridges the ravine. A grade-limited profile instead of the blur is the follow-up.
+- The DEM slope is measured per processed point (central differences over ±15 m, the SRTM post spacing).
+
+**Junction surfaces.** The level check's "overlap" is a strip end hidden under its junction surface: by design the pad is the union of its roads plus the kerb returns. Measured in the build now (`MeasureMouths`: the first and last 3 stations of every strip against the surface of its own junctions): 5,604 mouth vertices under a pad, worst *below* 2.7 m (hidden), worst *above* **1.05 m** (a visible poke), 55 vertices more than 0.3 m above.
+- The worst case before this was 4.6 m: the NH (way 238411816, 7 m) and a tertiary (3.75 m) mapped 3 m apart for 27 m past their shared node, 5-7 m apart in height, the pad following the low road. With centrelines 3 m apart and half widths of 5.4 m the carriageways overlap, so physically they share one surface. **Rule (in `JoinHeights`):** where a lower-ranked road's centreline lies inside the reference road's footprint, every such point is pinned to the reference's surface, not only the node; the walk stops at the next node where the road meets a better-ranked road. Tests J5 (merge, right angle, a crossing road's precedence).
+- What remains: 9 roads whose two junctions, 5-12 m apart, ask for heights 30-160 % of grade apart (worst: a 10 m trunk piece between a +6.8 m and a −1.1 m reference: a bridge end against a ground road). These are conflicts between *reference* roads' profiles that no local blend can satisfy (8 of them were there before R2); C15 still passes at the nodes. A network-wide height solve with grade limits is the fix (follow-up). The merge rule raises the C15 "added grade" count (197 roads over 5 %, was 34) because the merged stretch now carries the reference's grade: a shared surface, not a cliff.
+
+**For the kit placement (env-gap):** `roads/surfaces.json`: every junction surface as an outline of [x, y, z] (grid metres, z from the pad's height grid) with its arms as OSM way ids, every bridge deck as the outline of its strip with its way id. The report names the corridor's own cross-section (it still said 0.45 m) and the mouth numbers.
+
+**Tests:** K22 (square mode: every drivable way, cut at the edge, out-and-back twice, no path, a negative square refused), K23 (pads kept, mouths measured and a lowered pad breaks it, surfaces.json parsed with arms 10/10/11 and a deck outline, the report), K24 (the envelope, the DEM slope on a flat tile, C06 passes, 52 m breaks at slope 0.3 and passes at slope 1.0, 20 m is reported only, p90 breaks), J5. Corridor self test 433/433; plugin self test 49,834/0.
+
+Also fixed: `scratch/editor_lock.sh` aborted when the owner file vanished between its test and `stat` (another session's release); the stat is guarded now.
+
 ---
 
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)

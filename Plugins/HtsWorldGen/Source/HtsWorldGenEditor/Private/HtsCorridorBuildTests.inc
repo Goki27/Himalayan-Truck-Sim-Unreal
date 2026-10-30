@@ -278,6 +278,35 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 		const FTest* T16 = Find(Tk, TEXT("C16"));
 		C.Check(T16 && !T16->bPass && T16->Value >= 1.0, TEXT("K15 break: a corner put into the centreline away from a kept node fails C16"));
 	}
+	// K24 C06 reads the DEM's LE90 as the 90 % bound it is, and gives every point the DEM's own slope-dependent envelope (its horizontal error projected on its slope); the DEM slope is
+	// measured per point at the build
+	{
+		auto Find = [](const TArray<FTest>& Ts, const TCHAR* Id) { for (const FTest& X : Ts) if (X.Id == Id) return &X; return (const FTest*)nullptr; };
+		C.Check(FMath::IsNearlyEqual(DemToleranceM(0.0), 16.0) && FMath::IsNearlyEqual(DemToleranceM(1.0), 25.0) && FMath::IsNearlyEqual(DemToleranceM(-2.0), 16.0), TEXT("K24 the per-point envelope: 16 m on flat ground, + 9 m per unit of DEM slope, never less than 16 m"));
+		const FRoad& A = Cor.Roads[0];
+		const double MidSlope = A.DemSlope.Num() == A.Centre.Num() && A.Centre.Num() > 4 ? A.DemSlope[A.Centre.Num() / 2] : -1.0;
+		C.Check(MidSlope >= 0.0 && MidSlope < 1e-9, FString::Printf(TEXT("K24 the DEM slope is measured at every processed point: 0 on this flat tile (got %.3f; the relief case is K23)"), MidSlope));
+		const FTest* T6 = Find(Tests, TEXT("C06"));
+		C.Check(T6 && T6->bPass && T6->Detail.Contains(TEXT("p90")), TEXT("K24 C06 passes on the synthetic corridor and reports p90"));
+		FCorridor Lift = Cor; FRoad& Lr = Lift.Roads[0];
+		if (Lr.Centre.Num() > 4 && Lr.DemSlope.Num() == Lr.Centre.Num()) { Lr.Centre[2].Z += 52.0; Lr.DemSlope[2] = 0.3; }
+		TArray<FTest> Tl; Accept(Lift, O, M, T, Tl);
+		const FTest* L6 = Find(Tl, TEXT("C06"));
+		C.Check(L6 && !L6->bPass, TEXT("K24 break: a point 52 m off the DEM on a 0.3 slope (3 x envelope 50.7 m) fails C06"));
+		if (Lr.Centre.Num() > 4 && Lr.DemSlope.Num() == Lr.Centre.Num()) Lr.DemSlope[2] = 1.0;
+		TArray<FTest> Ts2; Accept(Lift, O, M, T, Ts2);
+		const FTest* S6 = Find(Ts2, TEXT("C06"));
+		C.Check(S6 && S6->bPass, TEXT("K24 the same point on a 45 degree DEM slope (3 x envelope 57 m) passes: the DEM itself is that uncertain there"));
+		FCorridor Info = Cor; if (Info.Roads[0].Centre.Num() > 4 && Info.Roads[0].DemSlope.Num() == Info.Roads[0].Centre.Num()) { Info.Roads[0].Centre[2].Z += 20.0; Info.Roads[0].DemSlope[2] = 0.3; }
+		TArray<FTest> Ti; Accept(Info, O, M, T, Ti);
+		const FTest* I6 = Find(Ti, TEXT("C06"));
+		C.Check(I6 && I6->bPass && I6->Detail.Contains(TEXT("1 outside the DEM's 1 x envelope")), TEXT("K24 a point 20 m off on a 0.3 slope (1 x envelope 18.7 m) passes and is reported as outside the 1 x envelope"));
+		FCorridor Many = Cor; int32 Lifted = 0, All = 0;
+		for (FRoad& R : Many.Roads) for (int32 i = 0; i < R.Centre.Num(); ++i) { ++All; if (i % 7 == 0) { R.Centre[i].Z += 17.0; if (R.DemSlope.IsValidIndex(i)) R.DemSlope[i] = 1.0; ++Lifted; } }
+		TArray<FTest> Tm2; Accept(Many, O, M, T, Tm2);
+		const FTest* M6 = Find(Tm2, TEXT("C06"));
+		C.Check(M6 && !M6->bPass && Lifted * 10 > All, FString::Printf(TEXT("K24 break: %d of %d points 17 m off (more than 10 %%, each inside its own envelope) fails C06 on p90"), Lifted, All));
+	}
 	// graph v2 (agreed with traffic 30 Oct): read back with the engine's JSON parser
 	{
 		const FString GFile = Work / TEXT("graph_v2.json");

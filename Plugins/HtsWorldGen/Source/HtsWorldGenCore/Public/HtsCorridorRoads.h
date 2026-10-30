@@ -64,6 +64,13 @@ namespace HtsCorridorRoads
 		double CarveMovedMaxM = 0.0;        // largest change of a terrain vertex
 		int64 SeatLowered = 0;              // landscape vertices the seat lowered (a 4 m grid cannot hold a 3 m road: every cell under a road surface is brought under it)
 		double SeatMaxM = 0.0;              // ... and the largest lowering
+		TArray<FHtsPadHull> Pads;           // the junction surfaces (ground plans with their height grids and arm uids): SaveSurfaces, the carve
+		int32 MouthsUnderPad = 0;           // strip stations (first and last 3 of each strip) that lie inside a junction surface: hidden under it by design (the pad is the union of its roads + kerb returns)
+		double MouthAboveWorstM = 0.0;      // the highest such strip vertex ABOVE the pad surface there (a visible poke through the junction: the fault), negative when none
+		double MouthBelowWorstM = 0.0;      // ... and the deepest under it (hidden)
+		FVector3d MouthAboveAt = FVector3d::ZeroVector; int32 MouthAboveStrip = INDEX_NONE;   // where the worst vertex above a pad is (game frame) and which strip
+		struct FMouthSpot { int32 Strip = INDEX_NONE; FVector3d At = FVector3d::ZeroVector; double AboveM = 0.0; };
+		TArray<FMouthSpot> MouthSpots;      // mouth vertices more than 0.3 m above their pad, worst first (game frame)
 		struct FSpot { int64 Way = 0; double S = 0.0; FVector3d Grid = FVector3d::ZeroVector; double Value = 0.0, Want = 0.0; };
 		TArray<FSpot> NarrowSpots, BuriedSpots;    // the worst station of each strip that is narrowed / has ground over an edge, worst first
 	};
@@ -79,6 +86,13 @@ namespace HtsCorridorRoads
 	 *  on the sample's own left / right normal in grid metres (sides by geometry: the game frame mirrors y), at the nearest station of the piece of that road; at most hw, hw
 	 *  where the mesh is not narrower (1 mm), where no station lies within 3 m (under a junction surface) and for a road that has no mesh. */
 	HTSWORLDGENCORE_API void MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out);
+
+	/** The strip mouths against the junction surfaces: every vertex of the first and last 3 stations of each strip that lies inside a pad's ground plan, against the pad surface there (its height grid). */
+	HTSWORLDGENCORE_API void MeasureMouths(const FHtsMeshedStrips& Strips, const TArray<int32>& StripUids, const TArray<FHtsPadHull>& Pads, int32& OutUnder, double& OutAboveWorstM, double& OutBelowWorstM, FVector3d* OutAboveAt = nullptr, int32* OutAboveStrip = nullptr, TArray<FResult::FMouthSpot>* OutSpots = nullptr);   // OutSpots: every vertex more than 0.3 m above its pad, worst first. OutAboveAt / OutAboveStrip: the worst vertex above a pad (game frame) and its strip. StripUids: the network road uid of each strip, by index (only a strip's own junctions count)
+
+	/** roads/surfaces.json for the kit placement (env-gap): every junction surface as an outline of [x, y, z] (grid metres, z from the pad's height grid) with its arms as OSM way ids,
+	 *  every bridge deck as the outline of its strip (left edge forward, right edge back) with its way id. */
+	HTSWORLDGENCORE_API bool SaveSurfaces(const HtsCorridor::FCorridor& C, const FResult& R, const FString& File, FString& OutError);
 
 	/**
 	 * The minimap's road file of the corridor, in the game's layout (Vehicle/Core/HtsVehMiniMap.h Serialize / Parse, "HMM1"): the roads cut at the nodes they share (the pieces of

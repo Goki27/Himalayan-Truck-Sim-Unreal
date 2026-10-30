@@ -52,7 +52,7 @@ namespace
 		FString Snap, Dem, Wp, Name, OutDir, Cat, TruckId = TEXT("heavy_tahr");
 		if (!FParse::Value(*Params, TEXT("Snapshot="), Snap) || !FParse::Value(*Params, TEXT("Dem="), Dem) || !FParse::Value(*Params, TEXT("Waypoints="), Wp, false) || !FParse::Value(*Params, TEXT("OutDir="), OutDir) || !FParse::Value(*Params, TEXT("Catalogue="), Cat))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorBuild -Snapshot= -Dem= -Waypoints=lat,lon;lat,lon -OutDir= -Catalogue= [-Name=] [-Truck=] [-Buffer=] [-Step=] [-SigmaZ=] [-PlanTol=] [-TerrainVerts= -TerrainQuad= [-Roads [-NoWater]]]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorBuild -Snapshot= -Dem= -Waypoints=lat,lon;lat,lon -OutDir= -Catalogue= [-Name=] [-Truck=] [-Buffer=] [-Step=] [-SigmaZ=] [-PlanTol=] [-SquareM= [-SquareMargin=]] [-TerrainVerts= -TerrainQuad= [-Roads [-NoWater]]]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Name="), Name);
@@ -63,6 +63,8 @@ namespace
 		FParse::Value(*Params, TEXT("Step="), Spec.StepM);
 		FParse::Value(*Params, TEXT("SigmaZ="), Spec.SigmaZM);
 		FParse::Value(*Params, TEXT("PlanTol="), Spec.PlanToleranceM);
+		FParse::Value(*Params, TEXT("SquareM="), Spec.SquareM);           // the whole network of the terrain square ((TerrainVerts - 1) x TerrainQuad), cut at its edge
+		FParse::Value(*Params, TEXT("SquareMargin="), Spec.SquareMarginM);
 		TArray<FString> Pts; Wp.ParseIntoArray(Pts, TEXT(";"));
 		for (const FString& P : Pts) { FString A, B; if (P.Split(TEXT(","), &A, &B)) Spec.Waypoints.Add(FVector2d(FCString::Atod(*A), FCString::Atod(*B))); }
 		IFileManager::Get().MakeDirectory(*OutDir, true);
@@ -174,6 +176,11 @@ namespace
 				{
 					UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4;
 				}
+				// the junction surfaces and decks as outlines for the kit placement (env-gap)
+				if (!HtsCorridorRoads::SaveSurfaces(C, Rd, RoadDir / TEXT("surfaces.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s surfaces: %d junction surfaces -> roads/surfaces.json; strip mouths under a pad: %d, worst above the pad %.3f m at grid (%.1f, %.1f, %.1f) on strip %d (way %lld), worst below %.3f m"), *Name, Rd.Pads.Num(), Rd.MouthsUnderPad, Rd.MouthAboveWorstM, Rd.Frame.GameToGrid(Rd.MouthAboveAt).X, Rd.Frame.GameToGrid(Rd.MouthAboveAt).Y, Rd.MouthAboveAt.Z, Rd.MouthAboveStrip, Rd.NetStats.RoadOf.IsValidIndex(Rd.MouthAboveStrip) && C.Roads.IsValidIndex(Rd.NetStats.RoadOf[Rd.MouthAboveStrip]) && C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source ? C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source->Id : 0ll, Rd.MouthBelowWorstM);
+				for (int32 k = 0; k < FMath::Min(8, Rd.MouthSpots.Num()); ++k) { const auto& Sp = Rd.MouthSpots[k]; const FVector3d G = Rd.Frame.GameToGrid(Sp.At); const int32 Ri = Rd.NetStats.RoadOf.IsValidIndex(Sp.Strip) ? Rd.NetStats.RoadOf[Sp.Strip] : INDEX_NONE; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor surfaces: mouth above its pad: %.2f m at grid (%.1f, %.1f, %.1f), strip %d, way %lld (%s)"), Sp.AboveM, G.X, G.Y, G.Z, Sp.Strip, C.Roads.IsValidIndex(Ri) && C.Roads[Ri].Source ? C.Roads[Ri].Source->Id : 0ll, C.Roads.IsValidIndex(Ri) ? *C.Roads[Ri].Highway : TEXT("?")); }
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor surfaces: %d mouth vertices more than 0.3 m above their pad"), Rd.MouthSpots.Num());
 				// graph v2 again, now with the mesh's own edges per sample (ml / mr): traffic's lane limit is min(hw, ml / mr)
 				TArray<TArray<FVector2d>> Edges;
 				HtsCorridorRoads::MeshEdges(C, Rd, Edges);
