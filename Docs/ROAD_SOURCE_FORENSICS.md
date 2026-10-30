@@ -421,10 +421,7 @@ B stays as a second test case: its larger relief and the C06 failures are useful
 
 **Envelope check against the traffic session** (`HtsDevTraffic`, `HtsEnvelope.cpp:212`, also read from `heavy_tahr`).
 - Wheelbase 5.6453, width 2.812, rear overhang 2.6196 and steer 44° agree.
-- **The front overhang differs: 1.40 m there, 1.31 m here.**
-  - The traffic session centres the 9.572 m mesh length on the vehicle origin.
-  - This session puts the rear end at the deck box and the rest in front.
-  - Neither reading is proven. The mesh bounds of `Body` decide.
+- **Front overhang: settled 30 Oct at 1.307 m in both readers.** The traffic session first centred the 9.572 m mesh length on the origin (1.40 m, parts summing to 9.66 m). Both readers now use one rule from `catalogue.json`: rear end = the deck box end, front end = rear end + `size_m`. Front 1.307 + wheelbase 5.645 + rear 2.620 = 9.572 m. Pinned by test K6 here (commit `2028b3509`) and by the traffic session's preset and tests.
 - The swept-path model is the same in both: rear axle on √(R² − L²), outer front corner √((Rr + w/2)² + (L + front)²).
 
 **Not yet compared with the physics core's turning circle.** `DRIVING.md` gives a 22.5 m outer-front diameter; this model gives 20.1 m at full lock. Reconciling the two is open.
