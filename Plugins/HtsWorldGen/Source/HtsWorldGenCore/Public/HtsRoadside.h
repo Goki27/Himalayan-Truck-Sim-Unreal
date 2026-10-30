@@ -133,6 +133,7 @@ namespace HtsRoadside
 	void BarrierPass(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out, bool bRails, bool bParapets);   // Place: the rails first, the parapets after the culverts and signs
 	void KmStones(const Input& In, const Options& Opt, const Chain& C, const Profile& Pr, Result& Out);
 	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+	void MandatorySigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);   // M1 horn + no overtaking, M2 speed limits
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 	void Delineators(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 	void Drainage(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);

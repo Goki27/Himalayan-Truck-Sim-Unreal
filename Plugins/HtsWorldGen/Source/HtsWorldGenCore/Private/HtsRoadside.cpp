@@ -729,6 +729,34 @@ namespace HtsRoadside
 		}
 	}
 
+	namespace
+	{
+		/** One sign plate on its post at s, on the left of the traffic approaching in the sample order (bFwd) or against it, facing it (IRC:67-2012 cl.4.1).
+		 *  The plate edge 0.6 m from the carriageway edge in the shoulder, else beyond the band / the hill drain / the rail (cl.4.2 allows 0.6-3 m); no other plate
+		 *  closer than 0.6 V on that side (cl.4.8). Skips are recorded under Rule. */
+		bool PutSign(Ctx& C, const Profile& Pr, int RoadIdx, double S, bool bFwd, const std::string& Mesh, const std::string& Rule, Result& Out)
+		{
+			const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+			if (S < 0 || S > G.Len) { Out.Skips.push_back({ Rule, "the sign would stand beyond the road end", RoadIdx, S }); return false; }
+			const double MinGap = Pr.N("sign.min_gap_per_kmh") * Pr.N("sign.speed_kmh");
+			const bool bLeft = bFwd;   // left of the approaching traffic
+			Placement P = Beside(C, RoadIdx, S, bLeft, 0.0, Mesh);
+			const double L = G.Lane(S, bLeft) + NearEdge(C, Pr, RoadIdx, S, bLeft, Pr.N("sign.lateral_m"), 2.0 * Pr.N("sign.plate_half_m")) + Pr.N("sign.plate_half_m");
+			double X, Y, Z; G.At(S, bLeft ? L : -L, X, Y, Z);
+			P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
+			bool bClose = false;
+			C.ForNear(P.X, P.Y, MinGap, [&](const Placement& Q) { if (Q.Road == RoadIdx && Q.Side == P.Side && (Q.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0 || Q.Mesh.rfind("SM_HTS_Rd_SignM_", 0) == 0) && std::hypot(Q.X - P.X, Q.Y - P.Y) < MinGap) bClose = true; });
+			if (bClose) { Out.Skips.push_back({ Rule, "closer than 0.6 V to another sign", RoadIdx, S }); return false; }
+			// the plate (0.6 m wide) is checked as well as its post: a post clear of a junction surface can still hold its plate over it (square run, R2)
+			{ std::string PlateWhy; if (!C.Free(P, &PlateWhy, Rule)) { Out.Skips.push_back({ Rule, "sign plate: " + PlateWhy, RoadIdx, S }); return false; } }
+			Placement Post = P; Post.Mesh = "SM_HTS_Rd_SignPost_H2p6";
+			if (!C.Free(Post)) { std::string Why; C.Free(Post, &Why); Out.Skips.push_back({ Rule, "sign post: " + Why, RoadIdx, S }); return false; }
+			if (!C.Commit(Post, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S))) return false;
+			P.Z = Out.P.back().Z; P.ShortM = Out.P.back().ShortM;
+			return C.Commit(P, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false);
+		}
+	}
+
 	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
@@ -737,7 +765,7 @@ namespace HtsRoadside
 		if (!bS1) return;
 		const bool bS2 = !Skipped(Pr, "S2", { "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx);
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
-		const double Ahead = Pr.N("sign.ahead_m"), MinGap = Pr.N("sign.min_gap_per_kmh") * Pr.N("sign.speed_kmh");
+		const double Ahead = Pr.N("sign.ahead_m");
 		std::vector<Bend> Bs = Bends(C, RoadIdx, bS2 ? Pr.N("curve.r_max") : 1.0, bS2 ? Pr.N("curve.min_turn_deg") : 1e9);
 		// as built: hairpins first, then the sharpest curves, until the photo-observed plates per km are used
 		const bool bAb = AsBuilt(Opt, Pr, "asbuilt.warn_per_km");
@@ -751,28 +779,33 @@ namespace HtsRoadside
 				const bool bFwd = Way == 0;
 				if (Plates >= MaxPlates) { Out.Skips.push_back({ B.bHairpin ? "S1" : "S2", "as built: the photo-observed warning signs per km are used up", RoadIdx, B.B0 }); continue; }
 				const double S = bFwd ? B.B0 - Ahead : B.B1 + Ahead;
-				if (S < 0 || S > G.Len) { Out.Skips.push_back({ B.bHairpin ? "S1" : "S2", "the sign would stand beyond the road end", RoadIdx, S }); continue; }
 				const bool bTurnLeft = bFwd ? B.bLeft : !B.bLeft;
 				const std::string Mesh = std::string("SM_HTS_Rd_SignW_") + (B.bHairpin ? "Hairpin" : "Curve") + (bTurnLeft ? "L" : "R");
-				const bool bLeft = bFwd;   // left of the approaching traffic
-				Placement P = Beside(C, RoadIdx, S, bLeft, 0.0, Mesh);
-				// the plate edge 0.6 m beyond the carriageway edge in the shoulder, else beyond the band / the hill drain / the rail (cl.4.2 allows 0.6-3 m)
-				const double L = G.Lane(S, bLeft) + NearEdge(C, Pr, RoadIdx, S, bLeft, Pr.N("sign.lateral_m"), 2.0 * Pr.N("sign.plate_half_m")) + Pr.N("sign.plate_half_m");
-				double X, Y, Z; G.At(S, bLeft ? L : -L, X, Y, Z);
-				P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
-				bool bClose = false;
-				C.ForNear(P.X, P.Y, MinGap, [&](const Placement& Q) { if ((Q.Rule == "S1" || Q.Rule == "S2") && Q.Road == RoadIdx && Q.Side == P.Side && Q.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0 && std::hypot(Q.X - P.X, Q.Y - P.Y) < MinGap) bClose = true; });
-				const std::string Rule = B.bHairpin ? "S1" : "S2";
-				if (bClose) { Out.Skips.push_back({ Rule, "closer than 0.6 V to another sign", RoadIdx, S }); continue; }
-				// the plate (0.6 m wide) is checked as well as its post: a post clear of a junction surface can still hold its plate over it (square run, R2)
-				{ std::string PlateWhy; if (!C.Free(P, &PlateWhy, Rule)) { Out.Skips.push_back({ Rule, "sign plate: " + PlateWhy, RoadIdx, S }); continue; } }
-				Placement Post = P; Post.Mesh = "SM_HTS_Rd_SignPost_H2p6";
-				if (!C.Free(Post)) { std::string Why; C.Free(Post, &Why); Out.Skips.push_back({ Rule, "sign post: " + Why, RoadIdx, S }); continue; }
-				if (!C.Commit(Post, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S))) continue;
-				P.Z = Out.P.back().Z; P.ShortM = Out.P.back().ShortM;
-				if (C.Commit(P, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false)) ++Plates;
+				if (PutSign(C, Pr, RoadIdx, S, bFwd, Mesh, B.bHairpin ? "S1" : "S2", Out)) ++Plates;
 			}
 		}
+	}
+
+	void MandatorySigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
+		if (!Usable(C, RoadIdx) || !Pr.Applies("M1", In.Roads[static_cast<size_t>(RoadIdx)].Highway) || Off(Opt, "M1", Out, RoadIdx)) return;
+		if (Skipped(Pr, "M1", { "sign.ahead_m", "sign.lateral_m", "sign.plate_half_m", "sign.speed_kmh", "sign.min_gap_per_kmh", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
+		// M1: on each approach of a sharp curve the horn sign and, at the start of the length, overtaking prohibited (SP:48-2023 cl.10.9.3 e; the horn at hairpins cl.10.9.6),
+		// 0.6 V either side of the warning sign: the horn between it and the curve, the no-overtaking sign before it
+		const double Ahead = Pr.N("sign.ahead_m"), Gap = Pr.N("sign.min_gap_per_kmh") * Pr.N("sign.speed_kmh");
+		std::vector<Bend> Bs = Bends(C, RoadIdx, Pr.N("curve.r_max"), Pr.N("curve.min_turn_deg"));
+		const bool bAb = AsBuilt(Opt, Pr, "asbuilt.mandatory_hairpins_only") && Pr.N("asbuilt.mandatory_hairpins_only") > 0.5;
+		if (bAb) { Bs.erase(std::remove_if(Bs.begin(), Bs.end(), [](const Bend& B) { return !B.bHairpin; }), Bs.end()); C.Note = AsBuiltNote; }
+		for (const Bend& B : Bs)
+			for (int Way = 0; Way < 2; ++Way)
+			{
+				const bool bFwd = Way == 0;
+				const double Horn = std::max(0.0, Ahead - Gap), NoOver = Ahead + Gap;
+				PutSign(C, Pr, RoadIdx, bFwd ? B.B0 - Horn : B.B1 + Horn, bFwd, "SM_HTS_Rd_SignM_Horn", "M1", Out);
+				PutSign(C, Pr, RoadIdx, bFwd ? B.B0 - NoOver : B.B1 + NoOver, bFwd, "SM_HTS_Rd_SignM_NoOvertake", "M1", Out);
+			}
+		C.Note.clear();
 	}
 
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
@@ -1054,6 +1087,7 @@ namespace HtsRoadside
 		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, true, false);
 		Each(&Drainage);
 		Each(&WarningSigns);
+		Each(&MandatorySigns);
 		Each(&Chevrons);
 		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, false, true);
 		Each(&Delineators);

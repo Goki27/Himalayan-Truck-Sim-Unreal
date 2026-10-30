@@ -345,6 +345,50 @@ namespace
 		T.Check(bGap, "S1: signs on one side at least 0.6 V apart (IRC:67)");
 	}
 
+	/** M1: the horn and no-overtaking pair on each approach (SP:48-2023 cl.10.9.3 e on each side of sharp curves, cl.10.9.6 the horn at hairpins; IRC:67-2012 cl.14.11.12,
+	 *  cl.14.7.20 at the start of the affected length). Spaced 0.6 V from the 50 m warning sign: the horn 20 m before the curve, the no-overtaking sign 80 m before it. */
+	void TestMandatory(FT& T)
+	{
+		Road R = MakeRoad(Bend(200, 12, 180, 200)); R.Hairpins.push_back({ 200 + 6 * kPi, 12, 180 });
+		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
+		Options O; O.Density = "code"; Result Res;
+		WarningSigns(In, O, 0, GIrc, Res); MandatorySigns(In, O, 0, GIrc, Res);
+		const double B0 = 200, B1 = 200 + 12 * kPi;
+		std::vector<Placement> Hn = Of(Res, "SM_HTS_Rd_SignM_Horn"), No = Of(Res, "SM_HTS_Rd_SignM_NoOvertake");
+		T.Check(Hn.size() == 2 && No.size() == 2, "M1: a horn and a no-overtaking sign on each approach of the hairpin (" + std::to_string(Hn.size()) + ", " + std::to_string(No.size()) + ")");
+		bool bAt = true, bLeftOf = true, bPost = true, bClause = true;
+		for (const Placement& P : Hn) { const bool bFwd = P.S < B0; bAt &= std::fabs(P.S - (bFwd ? B0 - 20 : B1 + 20)) < 3; }
+		for (const Placement& P : No) { const bool bFwd = P.S < B0; bAt &= std::fabs(P.S - (bFwd ? B0 - 80 : B1 + 80)) < 3; }
+		for (const std::vector<Placement>* V : { &Hn, &No })
+			for (const Placement& P : *V)
+			{
+				const bool bFwd = P.S < B0; double S, Lat; Locate(R, P.X, P.Y, S, Lat);
+				bLeftOf &= bFwd ? Lat > 0 : Lat < 0;
+				bool bHas = false; for (const Placement& Q : Res.P) bHas |= Q.Mesh == "SM_HTS_Rd_SignPost_H2p6" && std::fabs(Q.X - P.X) < 0.01 && std::fabs(Q.Y - P.Y) < 0.01;
+				bPost &= bHas;
+				bClause &= P.Rule == "M1" && P.Clause.find("10.9.6") != std::string::npos && P.Clause.find("14.7.20") != std::string::npos;
+			}
+		T.Check(bAt, "M1: horn 20 m and no-overtaking 80 m before the curve (0.6 V either side of the 50 m warning sign)");
+		T.Check(bLeftOf && bPost && bClause, "M1: on the left of the approach (IRC:67 cl.4.1), on a post, rule and clauses carried");
+		bool bGap = true; std::vector<Placement> All = Of(Res, "SM_HTS_Rd_Sign");
+		for (size_t i = 0; i < All.size(); ++i) for (size_t j = i + 1; j < All.size(); ++j)
+			if (All[i].Side == All[j].Side && All[i].Mesh.find("Post") == std::string::npos && All[j].Mesh.find("Post") == std::string::npos) bGap &= std::hypot(All[i].X - All[j].X, All[i].Y - All[j].Y) >= 0.6 * 50 - 0.5;
+		T.Check(bGap, "M1: every plate on one side at least 0.6 V from the next (IRC:67-2012 cl.4.8)");
+		// a 60 degree R 100 curve: the code puts the pair there too (cl.10.9.3 e), as built only hairpins keep it (cl.10.9.6)
+		Road C = MakeRoad(Bend(200, 100, 60, 200));
+		Input Ic = MakeInput(C, GroundOf(C, { 0, 0, 0 }, { 0, 0, 0 }));
+		Result Rc, Ra; Options Oa; MandatorySigns(Ic, O, 0, GIrc, Rc); MandatorySigns(Ic, Oa, 0, GIrc, Ra);
+		T.Check(Of(Rc, "SM_HTS_Rd_SignM_").size() == 4 && Of(Ra, "SM_HTS_Rd_SignM_").empty(), "M1: code at every sharp curve, as built at hairpins only");
+		// a track: none (applies_to)
+		Road Tk = R; Tk.Highway = "track"; Input It = MakeInput(Tk, GroundOf(Tk, { 0, 0, 0 }, { 0, 0, 0 }));
+		Result Rt; MandatorySigns(It, O, 0, GIrc, Rt);
+		T.Check(Of(Rt, "SM_HTS_Rd_SignM_").empty(), "M1: no mandatory signs on a track");
+		// through Place: the audit is clean
+		Result Rp; Options Op; Op.SkipRules = { "P1", "P2", "P3" }; Place(In, Op, Rp);
+		const std::vector<std::string> F = Audit(In, Op, Rp.P);
+		T.Check(!Of(Rp, "SM_HTS_Rd_SignM_Horn").empty() && F.empty(), "M1: in Place, audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -723,7 +767,7 @@ namespace
 			const std::vector<std::string> A = Audit(In, O, Res.P);
 			T.Check(A.empty(), "plate over a junction: the audit finds nothing" + (A.empty() ? std::string() : ": " + A[0]));
 			bool bPair = true; for (const Placement& P : Res.P) if (P.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0) { bool bPost = false; for (const Placement& Q : Res.P) bPost |= Q.Mesh == "SM_HTS_Rd_SignPost_H2p6" && Q.X == P.X && Q.Y == P.Y; bPair &= bPost; }
-			int Posts = 0, Plates = 0; for (const Placement& P : Res.P) { Posts += P.Mesh == "SM_HTS_Rd_SignPost_H2p6"; Plates += P.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0; }
+			int Posts = 0, Plates = 0; for (const Placement& P : Res.P) { Posts += P.Mesh == "SM_HTS_Rd_SignPost_H2p6"; Plates += P.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0 || P.Mesh.rfind("SM_HTS_Rd_SignM_", 0) == 0; }
 			T.Check(bPair && Posts == Plates, "plate over a junction: no post is left without its plate");
 		}
 		// junction surfaces: a road passing through a node counts as two arms
@@ -886,7 +930,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

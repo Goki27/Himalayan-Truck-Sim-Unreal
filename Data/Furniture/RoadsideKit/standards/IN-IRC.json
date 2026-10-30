@@ -15,7 +15,8 @@
   "D1": "Delineators at all the curves of a hill road, spacing S from IRC:SP:48-2023 Table 10.3 (= IRC:79-2019 Table 1 to R 300, extended to R 1000); approaches 1.8 S, 3 S, 6 S (max 50 m): IRC:79-2019 cl.3.11; valley side of hill roads: cl.3.7; on a parapet: cl.3.8; straights 50-70 m in pairs, one on each side: cl.3.10 (as built: the valley edge only, asbuilt.delineator_one_side)",
   "W1": "Cross-drainage 8-10 culverts per km on hill roads: IRC:SP:48-2023 cl.2.4.2 c; one 20 m before every hairpin: IRC:52-2019 cl.6.10.5; NP4 pipe >= 1200 mm: IRC:SP:73-2018 cl.7.7; object hazard marker on objects within 3 m of the edge: SP:73 cl.9.4.3",
   "W2": "Hill-side drain 0.6 x 0.6 m along the cut face: IRC:SP:48-2023 cl.2.4.2 a; IRC:52-2019 Table 6.2 note 5",
-  "AB": "As-built density (the default): the code's warrants thinned to the rates seen on the Kumaon photos (GAP_LIST Appendix R, 44 CC photos), strongest warrants first; photo-estimated until drive-video counts exist"
+  "AB": "As-built density (the default): the code's warrants thinned to the rates seen on the Kumaon photos (GAP_LIST Appendix R, 44 CC photos), strongest warrants first; photo-estimated until drive-video counts exist",
+  "M1": "Compulsory sound horn and overtaking prohibited on each approach of sharp curves: IRC:SP:48-2023 cl.10.9.3 e (on each side of the curve), cl.10.9.6 (the horn at hairpins and blind curves); IRC:67-2012 cl.14.11.12, cl.14.7.20 (at the start of the affected length); 0.6 V either side of the warning sign: cl.4.8; 600 mm circles: Table 14.4"
  },
  "applies_to_note": "OSM highway classes each rule is used on. DESIGN (risk): IRC:SP:73 is the 2-lane NH manual; IRC:8 / 67 / 79 and SP:48 are written for NH, SH, MDR and ODR; village roads, town streets and tracks are left bare apart from drainage of rural roads",
  "applies_to": {
@@ -27,7 +28,8 @@
   "W2": ["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified"],
   "shoulder.nh_sh_m": ["trunk", "primary", "secondary"],
   "shoulder.mdr_m": ["tertiary", "unclassified"],
-  "shoulder.track_m": ["track", "service", "living_street"]
+  "shoulder.track_m": ["track", "service", "living_street"],
+  "M1": ["motorway", "trunk", "primary", "secondary", "tertiary"]
  },
  "values": {
   "formation.max_drop_m": {"v": 1.5, "clause": "", "design": "a piece may stand at most this far below its code height; deeper ground = no formation (an un-carved spot): the piece is left out and reported. Corridor A measured 30 Oct: the carved ground at the lane limit + 0.3 m lies 0.52 / 0.75 / 1.27 m (p5 / p50 / p95) under the road centre (the carve design is 0.45 m)"},
@@ -87,6 +89,7 @@
   "shoulder.mdr_m": {"v": 1.0, "clause": "", "design": "road I1's MDR / ODR value: the cells of IRC:52-2019 Table 6.2 did not survive the text extraction; IRC:SP:73-2018 Table 2.3's 1.0 m earthen width as the proxy"},
   "shoulder.track_m": {"v": 0.5, "clause": "", "design": "road I1's track value (no code for tracks)"},
   "shoulder.other_m": {"v": 0.75, "clause": "", "design": "road I1's village-road value (IRC:52-2019 Table 6.2 VR cell lost in the extraction); every class not listed above"},
-  "formation.band_m": {"v": 0.6, "clause": "IRC:52-2019 Table 6.2 note 5 (parapets, usual width 0.6 m; side drains, usual width 0.6 m): the band beyond the shoulder, the hill drain or the road generator's parapet", "verified": "irc.gov.in.052.2019 (IRC:52-2019) Table 6.2 note 5"}
+  "formation.band_m": {"v": 0.6, "clause": "IRC:52-2019 Table 6.2 note 5 (parapets, usual width 0.6 m; side drains, usual width 0.6 m): the band beyond the shoulder, the hill drain or the road generator's parapet", "verified": "irc.gov.in.052.2019 (IRC:52-2019) Table 6.2 note 5"},
+  "asbuilt.mandatory_hairpins_only": {"v": 1, "clause": "", "design": "as built the horn and no-overtaking pair stands at hairpins only: SP:48-2023 cl.10.9.6 names hairpins and blind curves for the horn, and IRC:67-2012 cl.14.7.20 lets the no-overtaking markings stand in for the sign on the other curves; no photo count behind it (a risk)"}
  }
 }

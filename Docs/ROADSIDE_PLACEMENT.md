@@ -84,7 +84,7 @@ Since road I1 (`ce213e6c4`) the formation beyond the carriageway edge is: the sh
 
 The code texts are in `claude_temp/irc`; tables that are images in the scans were read from rendered pages in `claude_temp/env_gap/research/irc_pages`. Every value of `IN-IRC.json` now says `verified: <file> <clause>` or `unverified: <why>`.
 
-Result: of 58 values, 36 are verified, 3 unverified and 16 our own design values (6 of them the photo-estimated as-built values, 3 road's shoulder values) (the 4 IRC:67 values were verified on 31 Oct against the real IRC:67-2012, `irc.gov.in.067.2012.txt`).
+Result: of 59 values, 36 are verified, 3 unverified and 17 our own design values (7 of them as-built values, 3 road's shoulder values) (the 4 IRC:67 values were verified on 31 Oct against the real IRC:67-2012, `irc.gov.in.067.2012.txt`).
 
 **Values fixed after the check:**
 
@@ -135,6 +135,7 @@ Result: of 58 values, 36 are verified, 3 unverified and 16 our own design values
 | K1 | Km stones every km, left of the direction of rising chainage, 5th-km stone every 5 km, faces with the next place each way | IRC:8-1980 cl.4-7, Plates 1-2; SP:73 cl.12.3 |
 | K2 | 200 m stones at 200 / 400 / 600 / 800 m, face to the road | IRC:26-1967 |
 | S1 / S2 | Hairpin / curve warning signs 50 m ahead (hill roads), plate edge 0.6 m from the carriageway in the earthen shoulder (beyond the band and the drain when it does not fit, behind the rail where there is one), 0.6 V apart | SP:48-2023 cl.10.18.3; IRC:67-2012 cl.4.2, cl.4.8, Table 15.1; SP:73 cl.9.2.7 |
+| M1 | Compulsory sound horn 20 m and overtaking prohibited 80 m before each sharp curve (0.6 V either side of the 50 m warning sign), on the left of the approach. Code: every sharp curve; as built: hairpins only (design, no photo count: `asbuilt.mandatory_hairpins_only`). Route (as built): 33 horn, 35 no-overtaking plates; ar_square audit 0 | SP:48-2023 cl.10.9.3 e, cl.10.9.6; IRC:67-2012 cl.14.11.12, cl.14.7.20, cl.4.8 |
 | C1 | Chevrons on the outer edge, spacing and lead from SP:48-2023 Table 10.2, one set per direction (interleaved). Board by bend: triple at hairpins, double where the deflection is over 90 deg, single otherwise; a wide board with no room steps down to the narrower one. Plates from the IRC:67-2012 drawings: single 500 x 600 (yellow, black arrow), double 1550 x 600 and triple 2300 x 600 (black, yellow 90 deg chevrons). One board per spot of the single-chevron spacing (no spacing table for double / triple: design) | SP:48-2023 Table 10.2, cl.10.18.3, cl.10.9.3 g; IRC:67-2012 Fig 15.72, 15.74, 15.75 |
 | D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m with the partner post on the other side (pairs, cl.3.10; as built the valley edge only, photo-estimated), on a parapet the parapet-top piece, else at the outer edge of the shoulder (cl.3.8). Concrete post 0.9 m (cl.3.1: 800-900 mm) | SP:48-2023 cl.10.18.3 b; IRC:79-2019 cl.3.1, 3.10 |
 | W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48-2023 cl.2.4.2 c, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
