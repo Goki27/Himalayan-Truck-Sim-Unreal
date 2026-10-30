@@ -1,0 +1,522 @@
+#include "HtsTest.h"
+
+#include "ScenarioSim.h"
+
+// The 20 reproducible traffic scenarios of the producer's directive (29 Oct 2026, Part 10.2), on synthetic roads at REAL widths (Uttarakhand:
+// single lane 3.75 m, intermediate 5.5 m, two-lane 7.0 m; IRC:73 passing places 3.75 m x 30 m plus tapers; IRC:73 hairpin apex widths) until the
+// 1:1 corridor exists. Every scenario captures positions, headings, actual road width, envelopes, minimum clearance, state transitions, the chosen
+// yielder, reverse feasibility, collisions and the completion or failure reason (Scenario::Report; CSV + text with HTS_SCENARIO_OUT). None widens a road.
+
+using namespace Hts;
+using namespace HtsTestUtil;
+using HtsTest::Show;
+
+namespace
+{
+	RealRoad Straight(double Len, double Width)
+	{
+		RealRoad R;
+		R.Pieces = { Piece{ Len, 0.0, true } };
+		R.Width = [Width](double) { return Width; };
+		return R;
+	}
+
+	VehicleEnvelope Env(VehicleClass C, double Load = 0.5)
+	{
+		VehicleEnvelope E = ClassEnvelope(C);
+		E.Load = Load;
+		return E;
+	}
+
+	/** What every scenario must show: no contact, nobody off the road, clearance kept, every vehicle through (unless the scenario says otherwise). */
+	void Judge(Scenario& Sc, bool bArrived, bool bExpectArrive = true)
+	{
+		const std::string Rep = Sc.Report();
+		if (HtsTest::G.bVerbose) std::printf("%s", Rep.c_str());
+		HTS_CHECK_MSG(Sc.Collisions == 0, Sc.FirstCollision + "\n" + Rep);
+		HTS_CHECK_MSG(Sc.OffRoad == 0, Sc.FirstOffRoad + "\n" + Rep);
+		HTS_CHECK_MSG(Sc.MinClearance >= 0.25, "min clearance " + Show(Sc.MinClearance) + "\n" + Rep);
+		if (bExpectArrive) HTS_CHECK_MSG(bArrived, "not everybody arrived\n" + Rep);
+		for (const SimAgent& A : Sc.Agents) HTS_CHECK_MSG(A.MaxSpeedOverSight < 0.3, A.Label + " faster than its sight allows by " + Show(A.MaxSpeedOverSight) + "\n" + Rep);
+	}
+
+	/** A 3.75 m single lane on a steady 10 % grade with a bay for the descending side; the climbing loaded truck should never have to stop. */
+	Scenario* UphillTruck(const char* Name, double Load, double Mu)
+	{
+		RealRoad R = Straight(600.0, 3.75);
+		R.Height = [](double S) { return 0.10 * S; };
+		R.Bays = { Bay{ 250.0, 295.0, 1, 3.75 } };
+		Scenario* Sc = new Scenario(Name, R);
+		Sc->C.Mu = Mu;
+		Sc->Add(1, "truck", Env(VehicleClass::RigidTruck, Load), 50.0, 1, 5.0, 11.0, 590.0);
+		Sc->Add(2, "car", Env(VehicleClass::Car), 550.0, -1, 8.0, 11.0, 10.0);
+		return Sc;
+	}
+
+	/** A blind right-hand bend (radius 30 m, 90 degrees) cut into a hillside that fills the inside of the bend (x < 176 m, y > 4 m: the road runs east
+	 *  along y = 0, then south along x = 180): line of sight over the terrain, not the road's own sight. */
+	Scenario* BlindBend(const char* Name, double Mu)
+	{
+		RealRoad R;
+		R.Pieces = { Piece{ 150.0, 0.0, true }, Piece{ Pi * 15.0, 30.0, true }, Piece{ 150.0, 0.0, true } };
+		R.Width = [](double S) { return Taper(S, 60.0, 100.0, 5.5, 3.75); }; // a wider stretch before the bend
+		Scenario* Sc = new Scenario(Name, R);
+		Sc->C.Mu = Mu;
+		Sc->C.LineOfSight = [](const Vec3& A, const Vec3& Q)
+		{
+			// the segment meets the quadrant if an end is inside or it crosses the boundary x = 176 (above y 4) or y = 4 (left of x 176)
+			auto In = [](const Vec2& P) { return P.X < 176.0 && P.Y > 4.0; };
+			const Vec2 P0 = A.XY(), P1 = Q.XY();
+			if (In(P0) || In(P1)) return false;
+			if ((P0.X - 176.0) * (P1.X - 176.0) < 0.0)
+			{
+				const double T = (176.0 - P0.X) / (P1.X - P0.X);
+				if (P0.Y + T * (P1.Y - P0.Y) > 4.0) return false;
+			}
+			if ((P0.Y - 4.0) * (P1.Y - 4.0) < 0.0)
+			{
+				const double T = (4.0 - P0.Y) / (P1.Y - P0.Y);
+				if (P0.X + T * (P1.X - P0.X) < 176.0) return false;
+			}
+			return true;
+		};
+		Sc->Add(1, "carA", Env(VehicleClass::Car), 20.0, 1, 11.0, 13.0, 340.0);
+		Sc->Add(2, "carB", Env(VehicleClass::Car), 330.0, -1, 11.0, 13.0, 10.0);
+		return Sc;
+	}
+
+	/** Two trucks on a 700 m single lane, bays only near the ends. */
+	Scenario* Deadlock(const char* Name, double Len, double SA, double SB, double BayA1, double BayB0)
+	{
+		RealRoad R = Straight(Len, 3.75);
+		R.Bays = { Bay{ 0.0, BayA1, -1, 3.75 }, Bay{ BayB0, Len, 1, 3.75 } };
+		Scenario* Sc = new Scenario(Name, R);
+		Sc->Add(1, "truckA", Env(VehicleClass::RigidTruck), SA, 1, 0.0, 8.0, Len - 10.0);
+		Sc->Add(2, "truckB", Env(VehicleClass::RigidTruck), SB, -1, 0.0, 8.0, 10.0);
+		return Sc;
+	}
+}
+
+// 1. car meets car on a 3.75 m single lane; a naturally wider 5.5 m stretch (no bay, nothing widened) lies nearer one of them
+HTS_TEST(Scenario01_CarMeetsCarOnASingleLane)
+{
+	RealRoad R = Straight(400.0, 3.75);
+	R.Width = [](double S) { return Taper(S, 150.0, 200.0, 5.5, 3.75); };
+	Scenario Sc("01_car_car_narrow", R);
+	Sc.Add(1, "carA", Env(VehicleClass::Car), 30.0, 1, 11.0, 11.0, 390.0);
+	Sc.Add(2, "carB", Env(VehicleClass::Car), 370.0, -1, 11.0, 11.0, 10.0);
+	const bool bOk = Sc.Run(120.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK(!Sc.FirstMeeting()->bFits);
+	HTS_CHECK_EQ(Sc.YielderLead(), 1);
+	HTS_CHECK(!Sc.FirstMeeting()->bReverse);
+	HTS_CHECK(Sc.Visited(1, NegState::PullIn) && Sc.Visited(1, NegState::Refuge) && Sc.Visited(2, NegState::Hold) && Sc.Visited(2, NegState::Pass));
+	HTS_CHECK(Sc.FirstMeeting()->RefugeS >= 135.0 && Sc.FirstMeeting()->RefugeS <= 215.0); // the wider stretch with its tapers
+}
+
+// 2. car meets a rigid truck on a 5.5 m intermediate lane: the truck's mirrors pass over the car's roof, so both fit at walking pace, nobody stops
+HTS_TEST(Scenario02_CarMeetsRigidTruck)
+{
+	Scenario Sc("02_car_truck", Straight(400.0, 5.5));
+	Sc.Add(1, "car", Env(VehicleClass::Car), 30.0, 1, 11.0, 11.0, 390.0);
+	Sc.Add(2, "truck", Env(VehicleClass::RigidTruck), 370.0, -1, 11.0, 11.0, 10.0);
+	const bool bOk = Sc.Run(120.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK(Sc.FirstMeeting()->bFits);
+	HTS_CHECK_EQ(Sc.FirstMeeting()->YieldSide, -1);
+	HTS_CHECK(Sc.FirstMeeting()->FitMargin < 0.5); // a genuinely tight pass, not a widened road
+	for (const SimAgent& A : Sc.Agents) HTS_CHECK_MSG(A.StoppedTime < 0.5, A.Label);
+	HTS_CHECK(Sc.MinClearance >= 0.3 - 1e-6);
+}
+
+// 3. truck meets truck on 5.5 m: they cannot pass; the one with a real passing bay ahead (45 m incl. tapers) pulls in
+HTS_TEST(Scenario03_TruckMeetsTruck)
+{
+	RealRoad R = Straight(500.0, 5.5);
+	R.Bays = { Bay{ 180.0, 225.0, -1, 3.75 } };
+	Scenario Sc("03_truck_truck", R);
+	Sc.Add(1, "truckA", Env(VehicleClass::RigidTruck), 40.0, 1, 11.0, 11.0, 490.0);
+	Sc.Add(2, "truckB", Env(VehicleClass::RigidTruck), 460.0, -1, 11.0, 11.0, 10.0);
+	const bool bOk = Sc.Run(150.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK(!Sc.FirstMeeting()->bFits);
+	HTS_CHECK_EQ(Sc.YielderLead(), 1);
+	HTS_CHECK(Sc.FirstMeeting()->RefugeS > 165.0 && Sc.FirstMeeting()->RefugeS < 240.0); // the bay with its tapers
+}
+
+// 4. bus meets truck on a 6 % grade, both need to reverse to a real bay: Reg 21(1), the downhill bus gives way
+HTS_TEST(Scenario04_BusMeetsTruckOnAGrade)
+{
+	RealRoad R = Straight(500.0, 5.5);
+	R.Height = [](double S) { return 0.06 * S; };
+	R.Bays = { Bay{ 80.0, 125.0, -1, 3.75 }, Bay{ 325.0, 370.0, 1, 3.75 } };
+	Scenario Sc("04_bus_truck_grade", R);
+	Sc.Add(1, "truck", Env(VehicleClass::RigidTruck, 1.0), 150.0, 1, 0.0, 8.0, 490.0);
+	Sc.Add(2, "bus", Env(VehicleClass::Bus), 300.0, -1, 0.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(Sc.FirstMeeting()->bReverse);
+	HTS_CHECK(Sc.FirstMeeting()->Rev.bFeasible);
+	HTS_CHECK_MSG(Sc.FirstMeeting()->Rule.find("Reg 21") != std::string::npos, Sc.FirstMeeting()->Rule);
+	HTS_CHECK(Sc.Agents[1].ReversedDistance > 20.0 && Sc.Agents[1].ReversedDistance < 60.0);
+}
+
+// 5. meeting on a hairpin (IRC:73 single-lane SH apex 9.0 m, radius 14 m, 3.75 m legs): the truck is on the hairpin where stopping is not allowed and
+//    cannot back up through it; the car below reverses to a bay even though it is the one climbing
+HTS_TEST(Scenario05_MeetingOnAHairpin)
+{
+	RealRoad R;
+	R.Pieces = { Piece{ 120.0, 0.0, true }, Piece{ Pi * 14.0, 14.0, true }, Piece{ 150.0, 0.0, true } };
+	R.Width = [](double S) { return Taper(S, 120.0, 120.0 + Pi * 14.0, 9.0, 3.75); };
+	R.Height = [](double S) { return 0.05 * S; };
+	R.Bays = { Bay{ 40.0, 80.0, -1, 3.75 } };
+	Scenario Sc("05_hairpin", R);
+	Sc.Add(1, "car", Env(VehicleClass::Car), 95.0, 1, 0.0, 8.0, 300.0);
+	Sc.Add(2, "truck", Env(VehicleClass::RigidTruck), 142.0, -1, 3.0, 6.0, 5.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	// the truck could back up the wide hairpin exit (its plan says so), but it is on the hairpin where nobody stops (Reg 22): the car below makes room
+	HTS_CHECK_EQ(Sc.YielderLead(), 1);
+	HTS_CHECK_MSG(Sc.FirstMeeting()->Rule.find("entered first") != std::string::npos || Sc.FirstMeeting()->Rule.find("feasibility") != std::string::npos, Sc.FirstMeeting()->Rule);
+}
+
+// 6. steep uphill (10 %): the loaded truck climbs at the speed its power allows; the descending car gives way into its bay
+HTS_TEST(Scenario06_SteepUphill)
+{
+	std::unique_ptr<Scenario> Sc(UphillTruck("06_steep_uphill", 1.0, 0.8));
+	const bool bOk = Sc->Run(200.0);
+	Judge(*Sc, bOk);
+	HTS_REQUIRE(Sc->FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc->YielderLead(), 2);
+	const SimAgent& T = Sc->Agents[0];
+	HTS_CHECK(T.MaxSpeed <= ClimbSpeed(T.Env, 0.10, 0.8) + 0.05);
+	// it holds short of the car's bay only while the car is still pulling in (Reg 21: the car stops; it does not hold the climb for long)
+	HTS_CHECK_MSG(T.StoppedTime < 10.0, "the climbing truck stopped for " + Show(T.StoppedTime) + " s");
+}
+
+// 7. steep downhill (9 %): the loaded truck's speed is set by its stopping distance on the descent; it gives way into a bay ahead
+HTS_TEST(Scenario07_SteepDownhill)
+{
+	RealRoad R = Straight(600.0, 3.75);
+	R.Height = [](double S) { return 60.0 - 0.09 * S; };
+	R.Bays = { Bay{ 300.0, 345.0, -1, 3.75 } };
+	Scenario Sc("07_steep_downhill", R);
+	Sc.Add(1, "truck", Env(VehicleClass::RigidTruck, 1.0), 50.0, 1, 5.0, 11.0, 590.0);
+	Sc.Add(2, "car", Env(VehicleClass::Car), 560.0, -1, 5.0, 11.0, 10.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 1);
+	const SimAgent& T = Sc.Agents[0];
+	// downhill is not flat: the truck never goes faster than it can stop in half its sight on this descent (single lane)
+	HTS_CHECK(T.MaxSpeed <= SpeedToStopWithin(T.Env, 150.0, -0.09, 0.8) + 0.3);
+	HTS_CHECK(SpeedToStopWithin(T.Env, 150.0, -0.09, 0.8) < SpeedToStopWithin(T.Env, 150.0, 0.0, 0.8));
+}
+
+// 8. near a genuine passing bay: the bus has a bay just ahead, the car would have to reverse: the bigger vehicle makes room ("larger always reverses" is not a rule)
+HTS_TEST(Scenario08_NearAPassingBay)
+{
+	RealRoad R = Straight(450.0, 3.75);
+	R.Bays = { Bay{ 60.0, 95.0, -1, 3.75 }, Bay{ 200.0, 245.0, 1, 3.75 } };
+	Scenario Sc("08_near_bay", R);
+	Sc.Add(1, "car", Env(VehicleClass::Car), 155.0, 1, 0.0, 11.0, 440.0);
+	Sc.Add(2, "bus", Env(VehicleClass::Bus), 300.0, -1, 0.0, 11.0, 10.0);
+	const bool bOk = Sc.Run(150.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(!Sc.FirstMeeting()->bReverse);
+	HTS_CHECK(Sc.FirstMeeting()->RefugeS > 200.0 && Sc.FirstMeeting()->RefugeS < 245.0);
+}
+
+// 9. no passing bay: the only room is where the lane meets a two-lane road (7.0 m) behind one car; it backs up to it
+HTS_TEST(Scenario09_NoBay)
+{
+	RealRoad R = Straight(400.0, 3.75);
+	R.Width = [](double S) { return Taper(S, -100.0, 40.0, 7.0, 3.75); };
+	Scenario Sc("09_no_bay", R);
+	Sc.Add(1, "carA", Env(VehicleClass::Car), 70.0, 1, 0.0, 8.0, 390.0);
+	Sc.Add(2, "carB", Env(VehicleClass::Car), 220.0, -1, 0.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(150.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 1);
+	HTS_CHECK(Sc.FirstMeeting()->bReverse);
+	HTS_CHECK(Sc.FirstMeeting()->RefugeS <= 40.0);
+	HTS_CHECK(Sc.Agents[0].ReversedDistance > 25.0 && Sc.Agents[0].ReversedDistance < 45.0);
+}
+
+// 10. safe reversing required: the truck's refuge is beyond its reversing limit; the car backs up about 35 m to a bay, every point of its envelope checked
+HTS_TEST(Scenario10_SafeReversing)
+{
+	RealRoad R = Straight(450.0, 3.75);
+	R.Bays = { Bay{ 0.0, 30.0, -1, 3.75 }, Bay{ 320.0, 355.0, 1, 3.75 } };
+	Scenario Sc("10_safe_reverse", R);
+	Sc.Add(1, "truck", Env(VehicleClass::RigidTruck), 150.0, 1, 0.0, 8.0, 440.0);
+	Sc.Add(2, "car", Env(VehicleClass::Car), 290.0, -1, 0.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(150.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	const MeetingRecord& M = *Sc.FirstMeeting();
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(M.bReverse && M.Rev.bFeasible);
+	HTS_CHECK(M.Rev.MinEdgeMargin >= 0.0);
+	HTS_CHECK_MSG(M.OptionA.find("cannot") == 0, M.OptionA);
+	HTS_CHECK(Sc.Agents[1].ReversedDistance > 25.0 && Sc.Agents[1].ReversedDistance < 50.0);
+}
+
+// 11. reverse physically impossible: the downhill truck (Reg 21 would make it give way) would have to back up through a village hairpin (radius 10 m,
+//     6.5 m wide): no single continuous reverse keeps its envelope on the road, so the climbing car reverses instead
+HTS_TEST(Scenario11_ReverseImpossible)
+{
+	RealRoad R;
+	R.Pieces = { Piece{ 150.0, 0.0, true }, Piece{ Pi * 10.0, 10.0, true }, Piece{ 100.0, 0.0, true } };
+	R.Width = [](double S) { return Taper(S, 150.0, 150.0 + Pi * 10.0, 6.5, 3.75); };
+	R.Height = [](double S) { return 0.06 * S; };
+	R.Bays = { Bay{ 0.0, 35.0, -1, 3.75 }, Bay{ 200.0, 245.0, 1, 3.75 } };
+	Scenario Sc("11_reverse_impossible", R);
+	Sc.Add(1, "car", Env(VehicleClass::Car), 100.0, 1, 0.0, 8.0, 270.0);
+	Sc.Add(2, "truck", Env(VehicleClass::RigidTruck), 140.0, -1, 0.0, 6.0, 5.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	const MeetingRecord& M = *Sc.FirstMeeting();
+	HTS_CHECK_EQ(Sc.YielderLead(), 1);
+	HTS_CHECK_MSG(M.OptionB.find("reverse infeasible") != std::string::npos, M.OptionB);
+	HTS_CHECK_MSG(M.Rule.find("feasibility") != std::string::npos, M.Rule);
+}
+
+// 12. blind corner: speed set by what can be seen past the rock (twice the stopping distance on a single lane), horn before the bend, the meeting starts
+//     only once they see each other, and they sort it out at the wider stretch
+HTS_TEST(Scenario12_BlindCorner)
+{
+	std::unique_ptr<Scenario> Sc(BlindBend("12_blind_corner", 0.8));
+	double SeenAt = NoValue;
+	bool bSawAtStart = false, bHiddenWhileClose = false;
+	double GapAtStart = NoValue;
+	Sc->OnTick = [&](Scenario& S)
+	{
+		const SimAgent& A = S.Agents[0];
+		const SimAgent& B = S.Agents[1];
+		const bool bSee = S.C.CanSee(A.S, A.D, 1.2, B.S, B.D, B.Env.Height);
+		if (IsNaN(SeenAt) && S.N.CommandFor(1).Meeting != 0)
+		{
+			SeenAt = S.Time;
+			bSawAtStart = bSee;
+			GapAtStart = B.S - A.S - 0.5 * (A.Env.Length() + B.Env.Length());
+		}
+		// before the meeting: close enough along the road to matter, but the rock hid them from each other
+		if (IsNaN(SeenAt) && B.S - A.S < 300.0 && !bSee) bHiddenWhileClose = true; // within an open road's sight (300 m), the rock hid them
+	};
+	const bool bOk = Sc->Run(400.0);
+	Judge(*Sc, bOk);
+	HTS_REQUIRE(Sc->FirstMeeting() != nullptr);
+	HTS_CHECK(Sc->Agents[0].bHonked && Sc->Agents[1].bHonked);
+	// the meeting starts only once they can see each other over the terrain, and the spur did hide them while they were already close
+	HTS_CHECK_MSG(bSawAtStart || GapAtStart < 10.0, Show(GapAtStart)); // seen over the terrain, or close enough to hear the horn round a fully blind bend
+	HTS_CHECK(bHiddenWhileClose);
+}
+
+// 13. narrow bridge (3.5 m deck on a 5.5 m road): never two on it, nobody stops on it; (a) the car waits before it, (b) the car already on it goes first
+HTS_TEST(Scenario13_NarrowBridge)
+{
+	for (int Variant = 0; Variant < 2; ++Variant)
+	{
+		RealRoad R = Straight(450.0, 5.5);
+		R.Width = [](double S) { return Taper(S, 200.0, 230.0, 3.5, 5.5, 8.0); }; // the approach walls close in over 8 m
+		R.S0Structure = 200.0;
+		R.S1Structure = 230.0;
+		Scenario Sc(Variant == 0 ? "13a_bridge_wait" : "13b_bridge_entered", R);
+		Sc.Add(1, "car", Env(VehicleClass::Car), Variant == 0 ? 120.0 : 204.0, 1, 8.0, 8.0, 440.0);
+		Sc.Add(2, "truck", Env(VehicleClass::RigidTruck), Variant == 0 ? 330.0 : 300.0, -1, 8.0, 8.0, 10.0);
+		const bool bOk = Sc.Run(150.0);
+		Judge(Sc, bOk);
+		HTS_CHECK_EQ(Sc.MaxOnStructure, 1);
+		for (const SimAgent& A : Sc.Agents) HTS_CHECK_MSG(!A.bStoppedOnStructure, A.Label + " stopped on the bridge");
+		if (Variant == 1)
+		{
+			HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+			HTS_CHECK_EQ(Sc.YielderLead(), 2);
+		}
+	}
+}
+
+// 14. road obstruction: debris takes 2.4 m of the car's half of a 5.5 m road; the car (its own lane blocked) waits, the bus passes, the car goes round
+HTS_TEST(Scenario14_RoadObstruction)
+{
+	Scenario Sc("14_obstruction", Straight(450.0, 5.5));
+	Sc.C.Blocks.push_back(Corridor::Block{ 200.0, 212.0, -1, 2.4 });
+	Sc.Add(1, "car", Env(VehicleClass::Car), 100.0, 1, 8.0, 8.0, 440.0);
+	Sc.Add(2, "bus", Env(VehicleClass::Bus), 330.0, -1, 8.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(150.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 1);
+	HTS_CHECK_MSG(Sc.FirstMeeting()->Rule.find("obstruction") != std::string::npos, Sc.FirstMeeting()->Rule);
+}
+
+// 15. deadlock: neither truck can reach a refuge within its reversing limit -> Blocked (logged), re-checked, recovered by the longer recovery reverse of
+//     the quicker side; no oscillation, deterministic. (b) truly impossible: stays Blocked, never touches, never flip-flops.
+HTS_TEST(Scenario15_DeadlockRecovery)
+{
+	std::vector<std::string> Runs;
+	for (int Run = 0; Run < 2; ++Run)
+	{
+		std::unique_ptr<Scenario> Sc(Deadlock("15a_deadlock_recovery", 700.0, 260.0, 400.0, 40.0, 660.0));
+		const bool bOk = Sc->Run(600.0);
+		Judge(*Sc, bOk);
+		HTS_REQUIRE(Sc->FirstMeeting() != nullptr);
+		HTS_CHECK(Sc->Visited(1, NegState::Blocked) && Sc->Visited(2, NegState::Blocked));
+		HTS_CHECK(Sc->Visited(1, NegState::Reverse));
+		HTS_CHECK(!Sc->Visited(2, NegState::Reverse)); // the decision did not flip
+		HTS_CHECK(Sc->FirstMeeting()->Replans >= 1);
+		std::string Log;
+		for (const NegEvent& E : Sc->N.Events()) Log += Show(E.Time) + ToString(E.To) + std::to_string(E.Id) + ";";
+		Runs.push_back(Log);
+	}
+	HTS_CHECK(Runs[0] == Runs[1]);
+	std::unique_ptr<Scenario> Sc(Deadlock("15b_deadlock_impossible", 900.0, 400.0, 500.0, 10.0, 890.0));
+	const bool bOk = Sc->Run(120.0);
+	Judge(*Sc, bOk, false);
+	HTS_CHECK(!bOk);
+	HTS_CHECK(Sc->Visited(1, NegState::Blocked));
+	HTS_CHECK(Sc->N.Events().size() < 10u);
+	for (const SimAgent& A : Sc->Agents) HTS_CHECK(A.ReversedDistance < 0.5);
+}
+
+// 16. loaded vs unloaded: the same climb; the loaded truck climbs slower and needs more road to stop, and neither has to stop
+HTS_TEST(Scenario16_LoadedVsUnloaded)
+{
+	std::unique_ptr<Scenario> Loaded(UphillTruck("16a_loaded", 1.0, 0.8)), Empty(UphillTruck("16b_unloaded", 0.0, 0.8));
+	Judge(*Loaded, Loaded->Run(200.0));
+	Judge(*Empty, Empty->Run(200.0));
+	HTS_CHECK(Loaded->Agents[0].MaxSpeed < Empty->Agents[0].MaxSpeed - 0.5);
+	HTS_CHECK(Loaded->Agents[0].ArrivedAt > Empty->Agents[0].ArrivedAt);
+	HTS_CHECK(StoppingDistance(Loaded->Agents[0].Env, 8.0, -0.10, 0.8) > StoppingDistance(Empty->Agents[0].Env, 8.0, -0.10, 0.8));
+}
+
+// 17. rain: wet asphalt (0.8 x 0.65): the same blind bend at lower speeds, same safe outcome
+HTS_TEST(Scenario17_RainReducedGrip)
+{
+	std::unique_ptr<Scenario> Dry(BlindBend("17a_dry", 0.8)), Wet(BlindBend("17b_wet", 0.52));
+	Judge(*Dry, Dry->Run(400.0));
+	Judge(*Wet, Wet->Run(400.0));
+	// round the blind bend (s 150-197): the wet road's longer stopping distance means a lower speed for the same sight
+	for (size_t I = 0; I < 2; ++I) HTS_CHECK(Wet->Agents[I].MaxSpeedBetween(150.0, 197.0) < Dry->Agents[I].MaxSpeedBetween(150.0, 197.0) - 0.2);
+}
+
+// 18. snow and ice: on snow (grip 0.2) the descending truck crawls within its stopping distance and the meeting still resolves; on ice (0.08) an 8 %
+//     descent is rejected for every class: no grip to stop
+HTS_TEST(Scenario18_SnowAndIce)
+{
+	RealRoad R = Straight(500.0, 3.75);
+	R.Height = [](double S) { return 40.0 - 0.08 * S; };
+	R.Bays = { Bay{ 250.0, 295.0, -1, 3.75 } };
+	Scenario Sc("18_snow", R);
+	Sc.C.Mu = 0.2;
+	Sc.Add(1, "truck", Env(VehicleClass::RigidTruck, 1.0), 40.0, 1, 3.0, 11.0, 490.0);
+	Sc.Add(2, "suv", Env(VehicleClass::Suv), 460.0, -1, 3.0, 11.0, 10.0);
+	const bool bOk = Sc.Run(400.0);
+	Judge(Sc, bOk);
+	HTS_CHECK(Sc.Agents[0].MaxSpeed <= SpeedToStopWithin(Sc.Agents[0].Env, 150.0, -0.08, 0.2) + 0.3);
+	EdgeLimits Ice;
+	Ice.MaxGrade = 0.08;
+	Ice.Mu = 0.08;
+	for (const VehicleEnvelope& E : AllClassEnvelopes())
+	{
+		const Traversal T = CheckTraversable(E, Ice);
+		HTS_CHECK_MSG(!T.bOk, E.Name);
+	}
+}
+
+// 19. route rejected for dimensions and restrictions: the short route's village lane, low bridge and weight limit turn the loaded truck to the long route;
+//     the car takes the short one. The width and the bend come from the road geometry itself, not from a table.
+HTS_TEST(Scenario19_RouteRejectedForDimensions)
+{
+	RealRoad Village;
+	Village.Pieces = { Piece{ 60.0, 0.0, true }, Piece{ Pi * 9.0 * 0.5, 9.0, true }, Piece{ 60.0, 0.0, true } };
+	Village.Width = [](double) { return 3.2; };
+	Road VillageRoad(Village.Samples());
+	Corridor Vc;
+	Vc.R = &VillageRoad;
+	auto FromGeometry = [](const Corridor& C)
+	{
+		EdgeLimits L;
+		for (double S = 0.0; S <= C.R->Length(); S += 1.0)
+		{
+			L.MinWidth = Min(L.MinWidth, 2.0 * C.R->HalfWidth(S));
+			L.MinRadius = Min(L.MinRadius, C.Radius(S));
+		}
+		return L;
+	};
+	struct Edge
+	{
+		std::string Name;
+		EdgeLimits L;
+	};
+	std::vector<Edge> Short = { { "village lane", FromGeometry(Vc) }, { "old bridge", EdgeLimits() } };
+	Short[1].L.MaxHeight = 3.0;
+	Short[1].L.MaxWeightT = 10.0;
+	std::vector<Edge> Long = { { "state highway", EdgeLimits() } };
+	Long[0].L.MinWidth = 7.0;
+	Long[0].L.MinRadius = 40.0;
+	auto Allowed = [](const VehicleEnvelope& E, const std::vector<Edge>& Route, std::string& Why)
+	{
+		bool bOk = true;
+		for (const Edge& Ed : Route)
+		{
+			const Traversal T = CheckTraversable(E, Ed.L);
+			for (const std::string& Rs : T.Reasons) Why += Ed.Name + ": " + Rs + "; ";
+			bOk &= T.bOk;
+		}
+		return bOk;
+	};
+	const VehicleEnvelope Truck = Env(VehicleClass::RigidTruck, 1.0), Car = Env(VehicleClass::Car);
+	std::string WhyT, WhyC, WhyL;
+	HTS_CHECK(!Allowed(Truck, Short, WhyT));
+	HTS_CHECK_MSG(WhyT.find("village lane: swept width") != std::string::npos, WhyT);
+	HTS_CHECK_MSG(WhyT.find("maxheight") != std::string::npos && WhyT.find("maxweight") != std::string::npos, WhyT);
+	HTS_CHECK_MSG(Allowed(Truck, Long, WhyL), WhyL);
+	HTS_CHECK_MSG(Allowed(Car, Short, WhyC), WhyC);
+	if (HtsTest::G.bVerbose) std::printf("  truck on the short route: %s\n", WhyT.c_str());
+}
+
+// 20. multiple approaching vehicles: (a) a truck meets a column of car, car, bus: it pulls into the bay ahead and the whole column passes one by one;
+//     (b) a column of two cars meets a truck: both cars pull into one bay, packed, and the truck passes
+HTS_TEST(Scenario20_MultipleApproachingVehicles)
+{
+	{
+		RealRoad R = Straight(600.0, 3.75);
+		R.Bays = { Bay{ 230.0, 275.0, -1, 3.75 } };
+		Scenario Sc("20a_column_passes", R);
+		Sc.Add(1, "truck", Env(VehicleClass::RigidTruck), 100.0, 1, 6.0, 9.0, 590.0);
+		Sc.Add(2, "car1", Env(VehicleClass::Car), 380.0, -1, 6.0, 9.0, 10.0);
+		Sc.Add(3, "car2", Env(VehicleClass::Car), 392.0, -1, 6.0, 9.0, 10.0);
+		Sc.Add(4, "bus", Env(VehicleClass::Bus), 408.0, -1, 6.0, 9.0, 10.0);
+		const bool bOk = Sc.Run(200.0);
+		Judge(Sc, bOk);
+		HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+		HTS_CHECK_EQ(Sc.YielderLead(), 1);
+		HTS_CHECK_EQ(static_cast<int>(Sc.FirstMeeting()->ColB.size()), 3);
+		for (int Id : { 2, 3, 4 }) HTS_CHECK(Sc.Visited(Id, NegState::Pass));
+	}
+	{
+		RealRoad R = Straight(600.0, 3.75);
+		R.Bays = { Bay{ 300.0, 350.0, 1, 3.75 } };
+		Scenario Sc("20b_column_yields", R);
+		Sc.Add(1, "truck", Env(VehicleClass::RigidTruck), 100.0, 1, 6.0, 9.0, 590.0);
+		Sc.Add(2, "car1", Env(VehicleClass::Car), 420.0, -1, 6.0, 9.0, 10.0);
+		Sc.Add(3, "car2", Env(VehicleClass::Car), 432.0, -1, 6.0, 9.0, 10.0);
+		const bool bOk = Sc.Run(200.0);
+		Judge(Sc, bOk);
+		HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+		HTS_CHECK_EQ(Sc.YielderLead(), 2);
+		HTS_CHECK(Sc.Visited(2, NegState::Refuge) && Sc.Visited(3, NegState::Refuge));
+	}
+}
