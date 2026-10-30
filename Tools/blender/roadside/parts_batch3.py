@@ -439,47 +439,6 @@ def cowshed(M):
     return p
 
 
-def kumaoni_house(M):
-    """Two-storey Kumaoni stone house facing the road (-Y): 8 x 5 m, 0.45 m stone walls, storeys 2.4 m, carved and ochre-painted wooden door / window frames (likhai),
-    wooden balcony on the upper floor, slate gable roof at ~30 deg [design: photos]."""
-    C = M.C; p = Part('SM_HTS_Rd_KumaoniHouse_A'); p.finish = dict(bevel=0.0, seg=1, subdiv=0.0, dirt=1.0)   # see parts_batch4.house
-    W, Dp, F = 4.0, 2.5, 2.4
-    ochre, red_trim = (0.70, 0.45, 0.16), (0.55, 0.12, 0.08)
-    p.box(-W - 0.2, W + 0.2, -Dp - 0.4, Dp + 0.2, -0.3, 0.2, 'stone', C['stone_d'])                       # plinth + front terrace
-    p.box(-W, W, -Dp + 0.45, Dp, 0.2, 0.2 + 2 * F, 'stone', C['stone'], skip=('-y',))
-    # front wall with openings: ground door x 3 (cattle / store), upper: door to the balcony + 2 windows
-    z0 = 0.2
-    def wall_with(openings, za, zb):
-        xs = sorted(openings)
-        x = -W
-        for (oa, ob, oza, ozb) in xs:
-            p.box(x, oa, -Dp, -Dp + 0.45, za, zb, 'stone', C['stone'])
-            p.box(oa, ob, -Dp, -Dp + 0.45, za, oza, 'stone', C['stone']) if oza > za else None
-            p.box(oa, ob, -Dp, -Dp + 0.45, ozb, zb, 'stone', C['stone'])
-            p.box(oa, ob, -Dp + 0.38, -Dp + 0.42, oza, ozb, 'paint', C['wood'])                          # leaf / shutter
-            for (fa, fb) in ((oa - 0.12, oa), (ob, ob + 0.12)): p.box(fa, fb, -Dp - 0.03, -Dp + 0.05, oza, ozb + 0.12, 'paint', ochre)   # carved frame
-            p.box(oa - 0.12, ob + 0.12, -Dp - 0.03, -Dp + 0.05, ozb, ozb + 0.12, 'paint', red_trim)
-            x = ob
-        p.box(x, W, -Dp, -Dp + 0.45, za, zb, 'stone', C['stone'])
-    wall_with([(-3.0, -2.1, z0, z0 + 1.7), (-0.45, 0.45, z0, z0 + 1.7), (2.1, 3.0, z0, z0 + 1.7)], z0, z0 + F)
-    wall_with([(-2.6, -1.9, z0 + F + 0.8, z0 + F + 1.6), (-0.45, 0.45, z0 + F, z0 + F + 1.9), (1.9, 2.6, z0 + F + 0.8, z0 + F + 1.6)], z0 + F, z0 + 2 * F)
-    p.box(-W - 0.02, W + 0.02, -Dp - 0.02, Dp + 0.02, z0 + F - 0.1, z0 + F, 'conc', C['whitewash'], skip=('+z', '-z'))   # floor band
-    p.box(-W + 0.3, W - 0.3, -Dp - 0.9, -Dp, z0 + F - 0.05, z0 + F + 0.05, 'paint', C['wood'])           # balcony floor (chhaj), cantilevered on the upper floor
-    for k in range(5): x = -W + 0.5 + k * (2 * W - 1.0) / 4; p.box(x - 0.08, x + 0.08, -Dp - 0.9, -Dp, z0 + F - 0.35, z0 + F - 0.05, 'paint', C['wood'])   # carved brackets under it
-    p.box(-W + 0.3, W - 0.3, -Dp - 0.92, -Dp - 0.86, z0 + F + 0.85, z0 + F + 0.92, 'paint', ochre)          # hand rail
-    nb = int((2 * W - 0.6) / 0.15)
-    for k in range(nb + 1): x = -W + 0.3 + k * (2 * W - 0.6) / nb; p.box(x - 0.022, x + 0.022, -Dp - 0.90, -Dp - 0.87, z0 + F + 0.05, z0 + F + 0.85, 'paint', C['wood'])   # balusters
-    for k in range(5): x = -W + 0.35 + k * (2 * W - 0.7) / 4; p.box(x - 0.06, x + 0.06, -Dp - 0.90, -Dp - 0.78, z0 + F + 0.05, z0 + 2 * F, 'paint', C['wood'])   # upper-floor posts to the eaves
-    rz = z0 + 2 * F; ridge = rz + (Dp + 0.6) * math.tan(math.radians(30))
-    for sy in (-1, 1):
-        p.loft([(-W - 0.5, sy * (Dp + 1.2 if sy < 0 else Dp + 0.6), rz - 0.1), (W + 0.5, sy * (Dp + 1.2 if sy < 0 else Dp + 0.6), rz - 0.1), (W + 0.5, sy * (Dp + 1.2 if sy < 0 else Dp + 0.6), rz - 0.04), (-W - 0.5, sy * (Dp + 1.2 if sy < 0 else Dp + 0.6), rz - 0.04)][::sy],
-               [(-W - 0.5, 0.0, ridge), (W + 0.5, 0.0, ridge), (W + 0.5, 0.0, ridge + 0.06), (-W - 0.5, 0.0, ridge + 0.06)][::sy], 'roof', C['roof_grey'])
-    for sx in (-1, 1): p.face([(sx * W, -Dp, rz), (sx * W, Dp, rz), (sx * W, 0.0, ridge - 0.1)][::(-1 if sx < 0 else 1)], 'stone', C['stone'])
-    p.box(-W, W, -Dp + 0.45, Dp, rz - 0.01, rz, 'stone', C['stone_d'], skip=('-z',))
-    p.col(-W, W, -Dp, Dp, 0, rz); p.col(-W - 0.2, W + 0.2, -Dp - 0.4, Dp + 0.2, -0.3, 0.2)
-    return p
-
-
 def prayer_flags(M):
     """String of 25 prayer flags (blue, white, red, green, yellow) between two 3.5 m poles 10 m apart, sag 0.6 m [design]. Origin = first pole."""
     C = M.C; p = Part('SM_HTS_Rd_PrayerFlags_L10'); p.finish = None
@@ -625,7 +584,7 @@ def add_all(A, M):
     A(mobile_tower(M), 'utility'); A(water_tank(M), 'utility'); A(water_pipe(M), 'utility')
     A(checkpost_hut(M), 'shelter', 'boom: re-use SM_HTS_Toll_Boom_* / owned PoleBarrier'); A(fruit_stall(M), 'shop'); A(brake_water_point(M), 'shop')
     A(waiting_shed(M), 'shelter'); A(chabutra(M), 'shelter')
-    A(rcc_frame(M), 'building'); A(cowshed(M), 'building'); A(kumaoni_house(M), 'building')
+    A(rcc_frame(M), 'building'); A(cowshed(M), 'building')
     A(prayer_flags(M), 'shrine'); A(memorial_stone(M), 'shrine'); A(naula(M), 'water'); A(standpost(M), 'water')
     A(debris_landslide(M), 'hazard'); A(log_pine(M), 'hazard'); A(tar_boiler(M), 'works'); A(labour_tent(M), 'works')
     A(bailey_panel(M), 'bridge'); A(lamp_tube(M), 'light'); A(lamp_bulb(M), 'light')

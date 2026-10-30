@@ -74,6 +74,8 @@ def setup():
     sun = eas.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, M(50)), unreal.Rotator(0, -40, -60))
     lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
     lc.set_editor_property('atmosphere_sun_light', True); lc.set_intensity(10.0)
+    fill = eas.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, M(40)), unreal.Rotator(0, -20, -90))   # shadowless fill from the camera side: the capture has no GI, shadow under eaves rendered pure black
+    fc = fill.get_component_by_class(unreal.DirectionalLightComponent); fc.set_intensity(2.5); fc.set_editor_property('cast_shadows', False); fc.set_editor_property('atmosphere_sun_light', False)
     sky = eas.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, M(10)), unreal.Rotator())
     sky.get_component_by_class(unreal.SkyLightComponent).set_editor_property('real_time_capture', True)
     eas.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(), unreal.Rotator())
@@ -102,7 +104,7 @@ def setup():
         if chunk: shots.append(chunk)
         shots.append(dict(name='%s_all' % group, actors=row, x0=-14.0, x1=x, h=max(maxh, 3.5), d=maxd, y=y, items=[]))
         y -= 40.0
-    shots.extend(roadside_scene()); shots.extend(km_letter_scene())
+    shots.extend(roadside_scene()); shots.extend(km_letter_scene()); shots.extend(house_scene())
     return shots
 
 
@@ -234,7 +236,7 @@ def _tick(s):
                     loc, rot, fov = r['cam']; capture(r['name'], loc, rot, fov)
                 else:
                     loc, rot, fov = fit_camera(r['x0'], r['x1'], r['y'], r['d'], r['h'])
-                    capture(r['name'], loc, rot, fov, show_only=r['actors'])
+                    capture(r['name'], loc, rot, fov)        # no show-only list: show-only captures drew the 256-triangle Nanite fallback (shredded thin parts); rows stand 40 m apart instead
                 s['i'] += 1; s['t'] = 0.0
             else:
                 s['step'] = 3
@@ -259,3 +261,15 @@ def finish():
 
 os.makedirs(OUT, exist_ok=True)
 handle = unreal.register_slate_post_tick_callback(tick)
+
+
+def house_scene():
+    """The four Kumaoni houses at 1:1 in the FULL scene (no show-only list: show-only captures drew the 256-triangle Nanite fallback, which shredded thin
+    timbers), a 1.8 m figure at each door, one camera per house, three-quarter front view."""
+    Y = -1200.0; shots = []
+    for i, n in enumerate(['SM_HTS_Rd_KumaoniHouse_A', 'SM_HTS_Rd_KumaoniHouse_B', 'SM_HTS_Rd_KumaoniHouse_C', 'SM_HTS_Rd_KumaoniHouse_Ruin']):
+        x = i * 25.0
+        spawn_list('%s/%s' % (KIT, n), (M(x), M(Y), 0), 0.0)
+        figure(M(x + 1.6), M(Y + 3.6))
+        shots.append(dict(name='house_%s' % n.split('_')[-1], actors=None, cam=((M(x - 5.5), M(Y + 13.0), M(3.4)), unreal.Rotator(0, -6, -66), 55.0), items=[n]))
+    return shots

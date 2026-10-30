@@ -95,6 +95,20 @@ The first frames came from a private copy that rendered on DX11 / SM5, where Nan
 4. **The frame script re-entered its own tick** while an asset was saving (setup ran 1,476 times). Fix: a busy guard.
    - Decal material: set the blend mode before the domain, or it fails to compile.
 
+5. **Kumaoni houses rebuilt** after the head's review: one builder (`parts_batch4.house`) for A / B / C / Ruin.
+   - Dark plank doors with a three-layer stepped likhai frame, a carved lintel board with rosettes, and a cornice.
+   - Small barred windows with projecting timber lintels.
+   - Chhaj gallery: 0.15 m posts with capitals on carved brackets, carved board balustrade, eave beam.
+   - The ruin's remaining roof sits on the surviving stone gable.
+   - References: refs `wm_walls_that_remember.jpg` (Aghar) and `wm_traditional_kumaoni_house.jpg` (CC BY-SA 4.0).
+   - New viewer-ray tests: posts solid, door leaf dark, frame stepped in 3 layers, lintel proud, ruin roof carried by stone.
+6. **Decal materials in main:** `/Game/HimalayanTruckSim/Roads/Accessories/Decals/M_HTS_Decal_*` (6) with the 12 textures.
+   - Made headless by `Tools/blender/roadside/ue_decal_materials.py` (`-run=pythonscript`), which checks domain, blend and inputs itself.
+   - `Data/Furniture/RoadsideKit/import_decals_manifest.tsv`.
+7. **Frames: a scene capture with a show-only actor list draws the Nanite fallback** (256 triangles), which shredded thin parts.
+   - `ue_frames.py` no longer uses show-only; rows stand 40 m apart.
+   - A shadowless fill light stands in for the GI the capture lacks, which had drawn shadow as pure black.
+
 **Private copies:** for frames that match main, give the copy main's `[/Script/Engine.RendererSettings]` and the DX12 /
 SM6 RHI lines (HtsDevInfra has them since 30 Oct).
 

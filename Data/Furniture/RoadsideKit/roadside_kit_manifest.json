@@ -3,7 +3,7 @@
  "version": 1,
  "units": "m",
  "convention": "Z up, travel / front +X, left +Y, origin on the ground",
- "generated": "2026-10-30 18:51",
+ "generated": "2026-10-30 19:20",
  "pieces": {
   "SM_HTS_Rd_KmStone_NH": {
    "group": "stone",
@@ -2596,32 +2596,6 @@
    "note": "",
    "folder": "buildings"
   },
-  "SM_HTS_Rd_KumaoniHouse_A": {
-   "group": "building",
-   "tris": 1286,
-   "size": [
-    9.0,
-    6.8,
-    7.15
-   ],
-   "bbox": [
-    -4.5,
-    4.5,
-    -3.7,
-    3.1,
-    -0.3,
-    6.85
-   ],
-   "slots": [
-    "M_HTS_Infra_Stone",
-    "M_HTS_Infra_Paint",
-    "M_HTS_Infra_Concrete",
-    "M_HTS_Infra_Roof"
-   ],
-   "collision_boxes": 2,
-   "note": "",
-   "folder": "buildings"
-  },
   "SM_HTS_Rd_PrayerFlags_L10": {
    "group": "shrine",
    "tris": 340,
@@ -2883,21 +2857,46 @@
    "note": "",
    "folder": "lights"
   },
+  "SM_HTS_Rd_KumaoniHouse_A": {
+   "group": "building",
+   "tris": 2212,
+   "size": [
+    9.0,
+    6.6,
+    6.969
+   ],
+   "bbox": [
+    -4.5,
+    4.5,
+    -3.65,
+    2.95,
+    -0.3,
+    6.669
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 2,
+   "note": "stone house, two storeys, chhaj gallery, likhai doors",
+   "folder": "buildings"
+  },
   "SM_HTS_Rd_KumaoniHouse_B": {
    "group": "building",
-   "tris": 442,
+   "tris": 946,
    "size": [
     7.0,
-    5.7,
-    4.645
+    5.4,
+    4.436
    ],
    "bbox": [
     -3.5,
     3.5,
-    -2.85,
-    2.85,
+    -2.7,
+    2.7,
     -0.3,
-    4.345
+    4.136
    ],
    "slots": [
     "M_HTS_Infra_Stone",
@@ -2910,59 +2909,58 @@
   },
   "SM_HTS_Rd_KumaoniHouse_C": {
    "group": "building",
-   "tris": 1548,
+   "tris": 1888,
    "size": [
     8.0,
-    7.8,
-    7.478
+    7.6,
+    7.234
    ],
    "bbox": [
     -4.0,
     4.0,
-    -4.2,
-    3.6,
+    -4.15,
+    3.45,
     -0.3,
-    7.178
+    6.934
    ],
    "slots": [
     "M_HTS_Infra_Stone",
     "M_HTS_Infra_Paint",
     "M_HTS_Infra_Metal",
-    "M_HTS_Infra_Concrete",
     "M_HTS_Infra_Roof"
    ],
    "collision_boxes": 2,
-   "note": "bazaar house: two shutter shops below, balcony above",
+   "note": "bazaar house: two shutter shops below, gallery above",
    "folder": "buildings"
   },
   "SM_HTS_Rd_KumaoniHouse_Ruin": {
    "group": "building",
-   "tris": 518,
+   "tris": 668,
    "size": [
     5.4,
-    4.8,
-    5.361
+    4.6,
+    5.008
    ],
    "bbox": [
     -2.7,
     2.7,
     -2.2,
-    2.6,
+    2.4,
     -0.3,
-    5.061
+    4.708
    ],
    "slots": [
     "M_HTS_Infra_Stone",
-    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
     "M_HTS_Infra_Roof"
    ],
    "collision_boxes": 2,
-   "note": "abandoned stone house, upper walls and half the roof gone",
+   "note": "abandoned stone house, upper walls and half the roof gone, left gable stands",
    "folder": "buildings"
   }
  },
  "piece_count": 121,
- "tris_total": 83351,
+ "tris_total": 85271,
  "layout": {
   "wbeam_post_pitch": 2.0,
   "wbeam_min_run_m": 50.0,

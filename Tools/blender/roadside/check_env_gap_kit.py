@@ -223,6 +223,43 @@ def run():
         bm = bmesh.new(); bm.from_mesh(me)
         tiny = sum(1 for e in bm.edges if e.calc_length() < 0.001); degen = sum(1 for f in bm.faces if f.calc_area() < 1e-7); bm.free()
         check('clean mesh ' + n, tiny == 0 and degen == 0, (tiny, degen))
+    # Kumaoni houses, checked by rays like a viewer (head review 30 Oct: posts read as slivers, doors flat orange without frames, ruin ridge floating)
+    import parts_batch4 as B4
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    for hn, info in B4.HOUSE_INFO.items():
+        me = bpy.data.meshes.get(hn)
+        if not me: check('house built ' + hn, False); continue
+        bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); bvh = BVHTree.FromBMesh(bm); col = me.color_attributes.get('Col')
+        def hits_along(o, d, maxn=60):
+            out = []; p = Vector(o)
+            for _ in range(maxn):
+                loc, nrm, idx, dist = bvh.ray_cast(p, Vector(d), 100)
+                if loc is None: break
+                out.append((loc, bm.faces[idx])); p = loc + Vector(d) * 1e-4
+            return out
+        def lum(face):
+            cs = [col.data[l.index].color for l in face.loops]; return sum(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] for c in cs) / len(cs)
+        for (px, py, z0, z1) in info['posts']:                                       # a post is a solid timber: a ray across it enters and leaves, >= 0.12 apart
+            hs = [h for h in hits_along((px - 3.0, py, (z0 + z1) / 2), (1, 0, 0)) if abs(h[0].x - px) < 0.2]
+            w = (max(h[0].x for h in hs) - min(h[0].x for h in hs)) if len(hs) >= 2 else 0.0
+            check('post solid %s x %.2f' % (hn, px), w >= 0.12, round(w, 3))
+        for (oa, ob, za, zb, kind, yf) in info['openings']:
+            if kind != 'door': continue
+            hs = hits_along(((oa + ob) / 2, yf - 5.0, (za + zb) / 2), (0, 1, 0), 3)
+            check('door leaf dark wood %s x %.2f' % (hn, oa), hs and lum(hs[0][1]) < 0.25, round(lum(hs[0][1]), 3) if hs else None)
+            ys = set()
+            for dx in (0.03, 0.10, 0.17):
+                h = hits_along((oa - dx, yf - 5.0, (za + zb) / 2), (0, 1, 0), 1)
+                if h: ys.add(round(h[0][0].y, 3))
+            check('door frame stepped (3 layers) %s x %.2f' % (hn, oa), len(ys) >= 3, sorted(ys))
+            h = hits_along(((oa + ob) / 2, yf - 5.0, zb + 0.15), (0, 1, 0), 1)
+            check('door lintel proud %s x %.2f' % (hn, oa), h and h[0][0].y < yf - 0.04, round(h[0][0].y, 3) if h else None)
+        if info.get('ruin'):
+            rz = [v.co.z for f in bm.faces if me.materials[f.material_index].name == 'M_HTS_Infra_Roof' for v in f.verts]
+            sz = [v.co.z for f in bm.faces if me.materials[f.material_index].name == 'M_HTS_Infra_Stone' for v in f.verts]
+            check('ruin roof carried by stone %s' % hn, rz and max(rz) <= max(sz) + 0.15, (round(max(rz), 2), round(max(sz), 2)) if rz else None)
+        bm.free()
     # no polygon with more than 4 corners: concave n-gons (glyphs, pictograms) were triangulated into shards on the way to UE (frames 30 Oct)
     for n in P:
         me = bpy.data.meshes.get(n)
