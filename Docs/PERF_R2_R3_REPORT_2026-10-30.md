@@ -8,6 +8,8 @@ Measurement only. No project code or config was changed, no scopes were added, n
 
 Every frame number names its statistic. "Clean" means no foreign process ran during the run; see section 2.
 
+**Config scope:** HEAD commits Lumen hardware ray tracing ON. These numbers come from the on-disk (skip-worktree) config with `r.Lumen.HardwareRayTracing=False` and `r.Streaming.PoolSize=3500`, the same as the A/B/C packages. So they describe the producer's local setup, not a build made from git. A run with HWRT on is **Not tested**.
+
 ## Summary for the producer
 
 **What costs the frame time today.**
@@ -34,7 +36,7 @@ Every frame number names its statistic. "Clean" means no foreign process ran dur
   | MegaLights | 1.5 | graphics |
   | Nanite (DrawGeometry 0.79 incl. VisBuffer, NaniteBasePass 0.24, EmitDepth 0.10) | ~1.1 | graphics |
 
-- **The idle open editor (R3) costs nothing measurable.** Exe C with the editor closed today runs 66-79 fps on the hairpin drives (clean runs), the same range as 29 Oct with the editor open but idle (62.8-78.0). The 28 Oct baseline's low numbers came with a *busy* editor (3.8 cores) and a 1.3 GHz CPU; that state was not reproduced, so its exact attribution stays unresolved.
+- **The idle open editor (R3) costs nothing measurable, but only 2 clean runs back this.** Exe C with the editor closed today ran 68.6 fps (hairpin_dusk) and 78.7 fps (hairpin_night), inside the 29 Oct range with the editor open but idle (62.8-78.0). The 28 Oct baseline's low numbers came with a *busy* editor (3.8 cores) and a 1.3 GHz CPU; that state was not reproduced, so its exact attribution stays unresolved.
 
 **Three biggest candidate fixes.** None was tried; all are measurement-based proposals. The gains are ESTIMATES and need A/B frames.
 
@@ -93,38 +95,38 @@ Every frame number names its statistic. "Clean" means no foreign process ran dur
 
 | drive | exe | tag | avg fps | median ms | p99 ms | 1 % low fps | 0.1 % low fps | max frame ms (worst single frame in the window) | frames > 50 ms | game ms (mean) | render ms (mean) | GPU ms (mean) | CPU clock / GPU power (means) | check |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| hairpin_noon | C | QC | 67.8 | 15.7 | 18.6 | 53.9 | 26.5 | 69 | 1 | 4.6 | 14.4 | 13.3 | 3952 MHz / 68 W | typeperf clean (no poll yet) |
-| hairpin_noon | C | R3C2 | 66.3 | 15.8 | 18.9 | 53 | 30.3 | 39 | 0 | 4.7 | 14.6 | 13.6 | 3892 MHz / 67 W | typeperf clean (no poll yet) |
-| hairpin_dusk | C | QC | 68.6 | 15.8 | 18.4 | 54.4 | 31 | 42 | 0 | 4.5 | 14 | 13.2 | 3823 MHz / 71 W | typeperf clean (no poll yet) |
-| hairpin_night | C | QC | 78.7 | 13.5 | 15.8 | 63.5 | 29.7 | 64 | 1 | 4.3 | 12.3 | 11.2 | 3876 MHz / 69 W | typeperf clean (no poll yet) |
-| hairpin_noon | N | QN | 66.7 | 15.6 | 18.4 | 54.4 | 30.9 | 43 | 0 | 4.6 | 14.6 | 13.6 | 3882 MHz / 66 W | typeperf clean (no poll yet) |
-| hairpin_dusk | N | QN | 65.7 | 16.1 | 18.7 | 53.4 | 25.9 | 73 | 1 | 4.5 | 14.8 | 13.7 | 3842 MHz / 69 W | typeperf clean (no poll yet) |
-| highway_noon | N | R3N1 | 52.8 | 18.3 | 33.7 | 29.7 | 18.3 | 68 | 3 | 9.2 | 18.9 | 10.5 | 2253 MHz / 79 W | typeperf clean, SUSPECT: CPU 2253 MHz, 56 % total CPU |
-| highway_dusk | N | R3N1 | 59 | 16.8 | 24.6 | 40.6 | 31.9 | 35 | 0 | 4.6 | 16.9 | 15.4 | 3918 MHz / 62 W | typeperf clean (no poll yet) |
-| highway_night | N | R3N1 | 74.9 | 13.6 | 18.1 | 55.2 | 13.4 | 115 | 9 | 5.4 | 13.3 | 11.7 | 3777 MHz / 64 W | typeperf clean (no poll yet) |
-| highway_night | N | TRN | 74.5 | 13.7 | 17 | 58.8 | 33.4 | 43 | 0 | 5.3 | 13.4 | 11.8 | 3764 MHz / 64 W | typeperf clean; Insights trace on (overhead) |
-| corridor_static | N | COR | 207.2 | 4.7 | 9.5 | 105.2 | 74.8 | 31 | 0 | 2.1 | 4.8 | 3.7 | 3612 MHz / 77 W | typeperf clean; bare terrain, not representative |
+| hairpin_noon | C | QC | 67.8 | 15.7 | 18.6 | 53.9 | 26.5 | 69 | 1 | 4.6 | 14.4 | 13.3 | 3952 MHz / 68 W | **BUSY** (15:42-15:45: env-gap Blender window and a road-real-scale git commit at 15:41:17) |
+| hairpin_noon | C | R3C2 | 66.3 | 15.8 | 18.9 | 53 | 30.3 | 39 | 0 | 4.7 | 14.6 | 13.6 | 3892 MHz / 67 W | **BUSY** (15:12-15:15: env-gap headless Blender runs 15:05-15:45, reported by the head) |
+| hairpin_dusk | C | QC | 68.6 | 15.8 | 18.4 | 54.4 | 31 | 42 | 0 | 4.5 | 14 | 13.2 | 3823 MHz / 71 W | **clean** (15:52-15:54) |
+| hairpin_night | C | QC | 78.7 | 13.5 | 15.8 | 63.5 | 29.7 | 64 | 1 | 4.3 | 12.3 | 11.2 | 3876 MHz / 69 W | **clean** (15:55-15:58) |
+| hairpin_noon | N | QN | 66.7 | 15.6 | 18.4 | 54.4 | 30.9 | 43 | 0 | 4.6 | 14.6 | 13.6 | 3882 MHz / 66 W | clean (15:45:17-15:48:09; the capture starts ~15:45:50, the head measured quiet from ~15:46: borderline) |
+| hairpin_dusk | N | QN | 65.7 | 16.1 | 18.7 | 53.4 | 25.9 | 73 | 1 | 4.5 | 14.8 | 13.7 | 3842 MHz / 69 W | **clean** (15:48-15:51) |
+| highway_noon | N | R3N1 | 52.8 | 18.3 | 33.7 | 29.7 | 18.3 | 68 | 3 | 9.2 | 18.9 | 10.5 | 2253 MHz / 79 W | typeperf clean (14:51-14:54), SUSPECT: CPU 2253 MHz, 56 % total CPU |
+| highway_dusk | N | R3N1 | 59 | 16.8 | 24.6 | 40.6 | 31.9 | 35 | 0 | 4.6 | 16.9 | 15.4 | 3918 MHz / 62 W | **clean** (15:01-15:04, before the Blender window) |
+| highway_night | N | R3N1 | 74.9 | 13.6 | 18.1 | 55.2 | 13.4 | 115 | 9 | 5.4 | 13.3 | 11.7 | 3777 MHz / 64 W | **BUSY** (15:05-15:07: env-gap Blender window) |
+| highway_night | N | TRN | 74.5 | 13.7 | 17 | 58.8 | 33.4 | 43 | 0 | 5.3 | 13.4 | 11.8 | 3764 MHz / 64 W | **BUSY** (15:31-15:34: env-gap Blender window); Insights trace on (overhead) |
+| corridor_static | N | COR | 207.2 | 4.7 | 9.5 | 105.2 | 74.8 | 31 | 0 | 2.1 | 4.8 | 3.7 | 3612 MHz / 77 W | **BUSY** (15:35-15:37: env-gap Blender window, git commit 15:36:37); bare terrain, not representative |
 
-The 'typeperf clean' runs were checked only against the processes present when the sampler started; the 5-s process poll that also catches processes starting during a run existed only from 16:34 (every later run failed it). So a short foreign process inside these runs cannot be excluded. The power-coupling evidence (section 4.5) and the R3 verdict hold within that limit.
+Labels follow the head's later report of other sessions' work (env-gap headless Blender test/export runs 15:05-15:45, road-real-scale git commits 15:36:37 / 15:39:00 / 15:41:17): runs overlapping those windows are **BUSY**. **5 runs remain clean** (C hairpin_dusk, C hairpin_night, N hairpin_noon (borderline), N hairpin_dusk, N highway_dusk). The typeperf check itself only saw processes present when the sampler started; the 5-s process poll that also catches processes starting during a run existed only from 16:34 (every later run failed it). So a short foreign process inside these runs cannot be excluded. The power-coupling evidence (section 4.5) and the R3 verdict hold within that limit.
 
 ## 3. R3: the editor's background load
 
 | Drive | C, 29 Oct, editor open but idle (8-22 % of a core); average fps per run | C, today, editor closed, clean; average fps per run |
 |---|---|---|
-| hairpin_noon | 67.7, 68.3, 65.7, 71.4, 66.5, 73.0 | 67.8, 66.3 |
+| hairpin_noon | 67.7, 68.3, 65.7, 71.4, 66.5, 73.0 | not measured cleanly (67.8 and 66.3 ran in the busy window) |
 | hairpin_dusk | 66.8, 62.8 | 68.6 |
 | hairpin_night | 78.0, 77.7 | 78.7 |
 | highway noon / dusk / night | 70.6 / 64.1 / 80.5 (session 1); 72.1, 71.9, 72.6 / 67.1 / 82.4 (session 2) | not measured cleanly |
 
 **Verdict:**
-- **An open but idle editor costs nothing measurable.** Today's editor-closed numbers lie inside the 29 Oct range.
+- **An open but idle editor costs nothing measurable, on the evidence of only TWO clean runs** (C hairpin_dusk 68.6 fps, hairpin_night 78.7 fps). Both lie inside or at the top of the 29 Oct range. Too few for a firm verdict; the follow-up runs (section 7) add C hairpin_noon and the three highway drives.
 - The run-to-run spread on the same drive (about 66-80 fps) comes from the **CPU/GPU power split** (section 4.4), not from the editor.
 - **Not reproduced:** the 28 Oct baseline, where the editor was *busy* (3.8 cores) and the CPU ran at 1.3 GHz. Its attribution stays **unresolved**.
 - Classification: **Packaged build tested.**
 
 ## 4. R2: where the frame goes
 
-**Source:** the clean Insights trace `runs/TRN/highway_night/trace.utrace` (N, highway_night, `-trace=cpu,gpu,frame,task,counters,log,bookmark -statnamedevents`).
+**Source:** the Insights trace `runs/TRN/highway_night/trace.utrace`. **Caveat:** it ran 15:31-15:34, inside the env-gap headless-Blender window (BUSY by the head's report; typeperf saw no foreign process ≥ 0.3 core in it). A repeat trace is in the follow-up runs. (N, highway_night, `-trace=cpu,gpu,frame,task,counters,log,bookmark -statnamedevents`).
 - **Window:** trace time 60-90 s, inside the drive, before the diagnostic console commands; 2,184 rendering frames.
 - **Exports:** `insights/hn_*.csv`. Aggregators: `rt_breakdown.ps1` and `rt_breakdown_parent.ps1` (one thread; exclusive = duration minus its children), `worker_breakdown.ps1` (all worker threads).
 - **Units:** ms per rendered frame; per-run means over the 30 s window (statistic: mean).
@@ -217,18 +219,37 @@ The render thread's own work is about **13.7 − 4.2 (occlusion wait) ≈ 9.5 ms
 |---|---|
 | Package Win64Dev_r2 built and cooked from HEAD bae8c4417 (+ on-disk config) | Compiled; Packaged build tested |
 | Corridor map cooks without a config change and runs | Packaged build tested |
-| Idle open editor costs no measurable frame time (R3) | Packaged build tested (clean hairpin runs only) |
+| Idle open editor costs no measurable frame time (R3) | Packaged build tested (only 2 clean runs: C hairpin_dusk and hairpin_night) |
 | Highway drives with the editor closed (C) | **Not tested** (no clean run) |
 | 28 Oct baseline gap = busy editor + 1.3 GHz CPU | Known limitation / unresolved (not reproduced) |
-| The render thread waits ~4.2 ms/frame for GPU occlusion queries | Packaged build tested (1 clean trace, highway_night) |
-| GPU per-pass table (section 4.2-4.3) | Packaged build tested (1 clean trace) |
+| The render thread waits ~4.2 ms/frame for GPU occlusion queries | Packaged build tested (1 trace, highway_night, in a BUSY window; repeat pending) |
+| GPU per-pass table (section 4.2-4.3) | Packaged build tested (1 trace in a BUSY window; repeat pending) |
 | hairpin_dusk trace | **Not tested** (the run was contaminated by a commandlet; no clean repeat), so the R2 tables rest on ONE drive (highway_night) |
 | Laptop CPU/GPU power coupling limits the frame | Packaged build tested (correlation); mechanism inferred |
 | The three candidate fixes and their gains | **Not tested** (proposals; gains are estimates) |
 | Canvas HUD 1.3 ms on the render thread | Packaged build tested (trace) |
 | Mesh draw commands re-cached every frame (~1.6 ms of worker CPU) | Packaged build tested (trace); the cause is **not tested** |
+| A package built from git with HEAD's committed config (Lumen HWRT on) | **Not tested** |
 
-## 7. Files
+## 7. Follow-up runs (running now under the head's rules, results added as an update)
+
+**Rules:**
+- Wait up to 20 min for a quiet machine.
+- Take the editor lock only if it is free; packaged runs do not need it.
+- Allow at most one retry. A run still disturbed on the retry is kept and labelled **machine busy**, with its foreign load recorded in `runs/labels_r2d.txt`.
+
+**Schedule:** `sched_r2d.sh`, tags FC (exe C) / FN (N) / FT (traces) / FCOR.
+
+| Run | What it adds |
+|---|---|
+| FC hairpin_noon | a clean C point on the drive with the most 29 Oct repeats (R3) |
+| FN hairpin_night | N vs C at night (N looked slower there, but in a contaminated run) |
+| FC highway_noon / dusk / night | R3 on the highway drives (no clean C highway run yet) |
+| FN highway_noon / night | clean N highway points (noon was suspect, night in a busy window) |
+| FT highway_night (trace) | a repeat of the R2 trace outside a busy window |
+| FT hairpin_dusk (trace) | a second drive for the R2 tables |
+| FCOR corridor_static | a corridor run outside a busy window |
+## 8. Files
 
 - `pkg_r2.bat`, `pkg_r2.log`, `head_at_package.txt`, `manifests/package_Win64Dev_r2.sha256`.
 - `run_r2.sh`, `sched_r2.sh`, `sched_r2b.sh`, `sched_r2c.sh`, `foreign.sh` (+ `../r1fix/quiet.sh`, `../r1fix/ab_metrics.ps1`), `r2_table.ps1`.
