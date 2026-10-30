@@ -107,6 +107,8 @@ namespace HtsSigns
 		if (HaveCentre && (!std::isfinite(R.Lat0) || !std::isfinite(R.Lon0) || std::fabs(R.Lat0) > 90.0 || std::fabs(R.Lon0) > 360.0)) { Error = "the centre of the map (" + std::to_string(R.Lat0) + ", " + std::to_string(R.Lon0) + ") is not a place on Earth"; return false; }
 		if (!HaveCentre) { Error = "region " + O.Region + " not found in " + O.RegionsJson + " and no centre given"; return false; }
 		R.KmScale = O.KmScale;
+		if (!(O.MapHalfM > 0.0) || !std::isfinite(O.MapHalfM)) { Error = "invalid option: MapHalfM (half the map width) must be a number above 0"; return false; }
+		R.Half = O.MapHalfM;
 		R.Update();
 		return true;
 	}

@@ -33,6 +33,7 @@ namespace HtsSigns
 		std::string ShapeScript;          // Tools/blender/hindi_outlines.ps1: shapes the Hindi words that the cache does not hold yet (Windows PowerShell, offline)
 		bool Hindi = true;
 		double KmScale = 1.0;             // km on the boards = game metres x 19 / 1000 x KmScale
+		double MapHalfM = 8128.0;         // half the map width (game m): places and signs beyond it are off the map (8128: the 1:19 region maps; a 1:1 corridor square is wider)
 		double CellM = 1000.0;            // cell size of signs_cells.json
 		int MinMainExits = 1;
 		bool NoRouteMarkers = false;

@@ -19,12 +19,12 @@ namespace HtsSigns
 	struct Region
 	{
 		std::string Id;
-		double Lat0 = 0, Lon0 = 0, H = 19.0, V = 10.0, KmScale = 1.0, MLat = 110574.0, MLon = 0.0;
+		double Lat0 = 0, Lon0 = 0, H = 19.0, V = 10.0, KmScale = 1.0, MLat = 110574.0, MLon = 0.0, Half = 8128.0;
 		std::unordered_set<std::string> Districts;      // folded names
 
 		void Update();
 		void ToGame(double Lat, double Lon, double& X, double& Y) const;
-		bool Inside(double X, double Y, double Margin) const { return std::fabs(X) <= 8128.0 - Margin && std::fabs(Y) <= 8128.0 - Margin; }
+		bool Inside(double X, double Y, double Margin) const { return std::fabs(X) <= Half - Margin && std::fabs(Y) <= Half - Margin; }
 	};
 
 	bool LoadRegion(const Options& O, Region& R, std::string& Error);

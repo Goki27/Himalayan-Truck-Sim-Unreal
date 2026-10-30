@@ -1330,6 +1330,25 @@ namespace
 	struct Guard { static bool Call(TestFn Fn, T& t) { __try { Fn(t); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } } };
 }
 
+namespace
+{
+	// a 1:1 corridor square is wider than the 1:19 map: the half size of the map is an option (env-gap G1, 31 Oct); the default keeps the 8128 m of the region maps
+	SIGN_TEST(map_half_size)
+	{
+		Region Def; Def.Lat0 = 29.64; Def.Lon0 = 79.55; Def.Update();
+		t.Check(Def.Inside(8000.0, 0.0, 40.0) && !Def.Inside(11000.0, 0.0, 40.0), "default: the 8128 m map (a place 11 km out is off the map)");
+		Options O; O.HaveCenter = true; O.Lat0 = 29.64; O.Lon0 = 79.55; O.MapHalfM = 20000.0;
+		Region R; std::string Err;
+		const bool bOk = LoadRegion(O, R, Err);
+		t.Check(bOk && R.Inside(11000.0, -4000.0, 40.0) && !R.Inside(19990.0, 0.0, 40.0), "MapHalfM 20 km: Almora 11 km out is on the map, the margin still counts (" + Err + ")");
+		for (double Bad : { 0.0, -5.0, std::nan("") })
+		{
+			Options B = O; B.MapHalfM = Bad; Region Rb; std::string E2;
+			t.Check(!LoadRegion(B, Rb, E2) && !E2.empty(), "MapHalfM " + D(Bad) + " is refused with a reason");
+		}
+	}
+}
+
 int RunSignTests(const std::string& Root, const std::string& Tmp, const std::string& Only)
 {
 	// a test that does not come back (an endless loop in the stage is a break too): after 120 s the program says which and ends
