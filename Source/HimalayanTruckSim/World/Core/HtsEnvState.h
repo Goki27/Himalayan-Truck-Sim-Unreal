@@ -94,6 +94,7 @@ namespace HtsEnv
 		double GlowLux = 0.0, GlowElevDeg = 62.0, GlowAzDeg = 225.0;   // a design floor of night light (airglow, a village's glow, about a thin crescent: 0.04 lux at most), from above, fading out through civil twilight and not added on top of a real moon
 		double SkyLux = 0.0;                // light of the sky dome on the ground, after the clouds (overcast light included)
 		double SkyDiffuseBoost = 1.0;       // how many times brighter than the engine's own sky capture (the atmosphere lit by the cut sun light) the SkyLight and the sky luminance must be so that the diffuse light rendered equals SkyLux: 1 in a clear sky and at night, 3 .. 12 under thick cloud by day
+		double SkyDiffuseTint[3] = { 1.0, 1.0, 1.0 };   // linear RGB multiplier of that sky light and dome (Rec.709 luminance 1): 1 in a clear sky and at night, toward 6,750 K (warmer, less blue) under thick cloud by day
 		double SceneLux = 0.0;              // all light on a flat horizontal surface: for the exposure
 		double StarVisibility01 = 0.0;
 		double CloudCover = 0.0, CloudThickness = 0.0, CloudBaseM = 4500.0, CloudSpeedMs = 8.0, CloudDirDeg = 90.0;

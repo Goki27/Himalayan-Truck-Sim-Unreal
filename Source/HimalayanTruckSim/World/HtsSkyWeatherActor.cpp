@@ -376,7 +376,12 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 	const float SkyBoost = static_cast<float>(L.SkyDiffuseBoost);
 	const float SkyScale = SkyLightScale * SkyBoost * (1.f + 8.f * static_cast<float>(L.Lightning01));
 	if (bForce || Moved(SkyScale, SkyLight->Intensity, 0.01)) SkyLight->SetIntensity(SkyScale);
-	if (bForce || Moved(L.SkyDiffuseBoost, Applied.SkyDiffuseBoost, 0.02)) SkyAtmosphere->SetSkyLuminanceFactor(FLinearColor(SkyBoost, SkyBoost, SkyBoost));
+	const FLinearColor SkyTint(static_cast<float>(L.SkyDiffuseTint[0]), static_cast<float>(L.SkyDiffuseTint[1]), static_cast<float>(L.SkyDiffuseTint[2]));   // overcast light is near neutral (6,750 K), the engine's sky is the clear blue: Test_EnvState
+	if (bForce || Moved(L.SkyDiffuseBoost, Applied.SkyDiffuseBoost, 0.02) || Moved(L.SkyDiffuseTint[2], Applied.SkyDiffuseTint[2], 0.01))
+	{
+		SkyAtmosphere->SetSkyLuminanceFactor(SkyTint * SkyBoost);
+		SkyLight->SetLightColor(SkyTint);
+	}
 
 	// aerial perspective: the haze of the month in 1:19 game distances
 	if (bForce || Moved(L.HazeExtinctionPerM, Applied.HazeExtinctionPerM, 1e-5))

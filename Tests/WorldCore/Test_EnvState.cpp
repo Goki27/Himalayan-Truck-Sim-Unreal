@@ -808,3 +808,35 @@ HTS_TEST(EnvState_AStormCanRainBelowItsCloudOrInIt)
 		}
 	}
 }
+
+HTS_TEST(EnvState_AnOvercastSkyLightsInNeutralGreyNotBlue)
+{
+	// 30 Oct (road's corridor frames and the Lansdowne monsoon photo): with SkyDiffuseBoost the overcast light came out blue, because the engine's sky is the clear atmosphere (Rayleigh blue, a clear blue sky is 12,000 .. 27,000 K)
+	// scaled up. Overcast daylight is about 6,500 .. 7,000 K (uniform overcast 7,000 K, overcast daylight 6,500 K: colour temperature tables). SkyDiffuseTint turns the sky light and the sky dome from the engine's
+	// clear-sky colour (taken as 15,000 K, class E) to 6,750 K in proportion to the cloud's attenuation, keeping the luminance (Rec.709 Y = 1).
+	auto Y = [](const Look& L) { return 0.2126 * L.SkyDiffuseTint[0] + 0.7152 * L.SkyDiffuseTint[1] + 0.0722 * L.SkyDiffuseTint[2]; };
+	World Over;
+	Over.ApplyPreset(Preset::OvercastWet);
+	const Look O = Over.MakeLook(At(1000.0));
+	HTS_CHECK_NEAR(Y(O), 1.0, 0.01);
+	HTS_CHECK_MSG(O.SkyDiffuseTint[0] > 1.1 && O.SkyDiffuseTint[2] < 0.8, "overcast tint " + std::to_string(O.SkyDiffuseTint[0]) + " " + std::to_string(O.SkyDiffuseTint[1]) + " " + std::to_string(O.SkyDiffuseTint[2]));   // warmer: less blue, more red
+	World Clear;
+	Clear.ApplyPreset(Preset::ClearNoon);
+	const Look C = Clear.MakeLook(At(1000.0));
+	for (int K = 0; K < 3; ++K) HTS_CHECK_NEAR(C.SkyDiffuseTint[K], 1.0, 0.05);   // a clear sky keeps its own blue
+	World Night;
+	Night.ApplyPreset(Preset::NightHeadlights);
+	const Look N = Night.MakeLook(At(1000.0));
+	for (int K = 0; K < 3; ++K) HTS_CHECK_EQ(N.SkyDiffuseTint[K], 1.0);
+	for (int P = 0; P < static_cast<int>(Preset::Count); ++P)                       // break attempts: every preset and hour, finite, luminance kept, never a negative channel
+	{
+		World X;
+		X.ApplyPreset(static_cast<Preset>(P));
+		for (double Hour = 0.0; Hour < 24.0; Hour += 1.5)
+		{
+			X.SeekTo(Clock::FromDate(2026, 8, 10, Hour));
+			const Look L = X.MakeLook(At(1000.0));
+			HTS_CHECK(std::isfinite(Y(L)) && std::fabs(Y(L) - 1.0) < 0.01 && L.SkyDiffuseTint[0] > 0.0 && L.SkyDiffuseTint[1] > 0.0 && L.SkyDiffuseTint[2] > 0.0);
+		}
+	}
+}

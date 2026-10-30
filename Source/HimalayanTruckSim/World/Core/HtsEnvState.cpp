@@ -673,6 +673,13 @@ namespace HtsEnv
 		L.SceneLux = L.SunLux * SinSun + L.SkyLux + L.MoonLux * SinMoon;
 		// the engine's sky capture sees the atmosphere lit by the sun light cut to SunTopLux, so it gives about ClearSky x that share: the diffuse light of a clouded day (SkyLux) needs the SkyLight and the sky dome scaled up to it
 		L.SkyDiffuseBoost = (SinSun > 0.05 && ClearSky > 500.0) ? Clamp(L.SkyLux / std::max(ClearSky * L.SunTopLux / 127500.0, 1.0), 1.0, 12.0) : 1.0;
+		// its colour: the engine's sky is the clear atmosphere (taken as 15,000 K; a clear blue sky is 12,000 .. 27,000 K, class E), an overcast one is about 6,750 K (uniform overcast 7,000 K, overcast daylight 6,500 K:
+		// colour temperature tables). OvercastTint = linear sRGB of the Planckian 6,750 K / of 15,000 K, scaled to luminance 1; the cloud's attenuation says how far toward it
+		{
+			static const double OvercastTint[3] = { 1.253, 0.964, 0.605 };
+			const double W = (SinSun > 0.05 && ClearSky > 500.0) ? Atten : 0.0;
+			for (int K = 0; K < 3; ++K) L.SkyDiffuseTint[K] = 1.0 + (OvercastTint[K] - 1.0) * W;
+		}
 
 		const double MoonGlare = 0.6 * Cur.M.Illuminated * (Cur.M.ElevDeg > 0.0 ? 1.0 : 0.0);
 		L.StarVisibility01 = Clamp01((1.0 - Smooth(-18.0, -8.0, Cur.S.ElevDeg)) * (1.0 - 0.9 * D.CloudCover) * (1.0 - MoonGlare) * (1.0 - S.FogAmount01));

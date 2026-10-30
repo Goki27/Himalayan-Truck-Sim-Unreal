@@ -145,6 +145,10 @@ Not built: rain drops on the windscreen and wipers (cab and camera), splash part
 
 Producer decisions: (1) the time scale of the game (15 = a day in 96 minutes, ETS2 uses 1:15 too); (2) the start date (14 October: the clearest month; the monsoon and the snow are the season of the long game); (3) whether the six old lighting actors may be deleted once the new sky is approved; (4) whether the first trailer shows the December dry slice (clear, long nights, valley fog) or the monsoon.
 
+## 8b. Lighting (30 Oct)
+
+Headlamps, the night exposure floor, the overcast diffuse light and tint, the albedo check and the storm presets are written up in `LIGHTING.md`. Two changes there touch this system: a frozen clock now freezes the sun and the hour only (the road surface follows edited weather; presets that rain start soaked), and `Look` carries `SkyDiffuseBoost` and `SkyDiffuseTint` for the sky light under cloud.
+
 ## 9. Hand-over for the other sessions
 
 Ready-to-paste patches and the reasons are in the shared notes folder (`sky_weather_handover.md`). In one line each:
