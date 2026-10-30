@@ -372,8 +372,11 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 	}
 
 	// sky light: the real-time capture sees the atmosphere and the clouds; a flash of lightning lifts it
-	const float SkyScale = SkyLightScale * (1.f + 8.f * static_cast<float>(L.Lightning01));
+	// under thick cloud by day the diffuse light of the sky (SkyLux) is far more than the capture of an atmosphere lit by the cut sun gives: SkyDiffuseBoost scales the SkyLight and the sky luminance up to it (Test_EnvState)
+	const float SkyBoost = static_cast<float>(L.SkyDiffuseBoost);
+	const float SkyScale = SkyLightScale * SkyBoost * (1.f + 8.f * static_cast<float>(L.Lightning01));
 	if (bForce || Moved(SkyScale, SkyLight->Intensity, 0.01)) SkyLight->SetIntensity(SkyScale);
+	if (bForce || Moved(L.SkyDiffuseBoost, Applied.SkyDiffuseBoost, 0.02)) SkyAtmosphere->SetSkyLuminanceFactor(FLinearColor(SkyBoost, SkyBoost, SkyBoost));
 
 	// aerial perspective: the haze of the month in 1:19 game distances
 	if (bForce || Moved(L.HazeExtinctionPerM, Applied.HazeExtinctionPerM, 1e-5))

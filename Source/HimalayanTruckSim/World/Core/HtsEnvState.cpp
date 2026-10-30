@@ -656,6 +656,8 @@ namespace HtsEnv
 		L.GlowElevDeg = 62.0;   // from above and a little aside: the ground and the road are lit, the walls less
 		L.GlowAzDeg = 225.0;
 		L.SceneLux = L.SunLux * SinSun + L.SkyLux + L.MoonLux * SinMoon;
+		// the engine's sky capture sees the atmosphere lit by the sun light cut to SunTopLux, so it gives about ClearSky x that share: the diffuse light of a clouded day (SkyLux) needs the SkyLight and the sky dome scaled up to it
+		L.SkyDiffuseBoost = (SinSun > 0.05 && ClearSky > 500.0) ? Clamp(L.SkyLux / std::max(ClearSky * L.SunTopLux / 127500.0, 1.0), 1.0, 12.0) : 1.0;
 
 		const double MoonGlare = 0.6 * Cur.M.Illuminated * (Cur.M.ElevDeg > 0.0 ? 1.0 : 0.0);
 		L.StarVisibility01 = Clamp01((1.0 - Smooth(-18.0, -8.0, Cur.S.ElevDeg)) * (1.0 - 0.9 * D.CloudCover) * (1.0 - MoonGlare) * (1.0 - S.FogAmount01));

@@ -735,3 +735,36 @@ HTS_TEST(EnvState_ANightWithLampsDoesNotBrightenTheDarkAHeadlampLitSceneIsNotWhi
 	const double VergeLux = 1320.0 / (20.0 * 20.0);   // after the UMTRI refit: the median lamp at 20 deg aside, 3 D, x1.16 = 820 .. 1,320 cd
 	HTS_CHECK(WhiteCdM2 * HtsEnv::Pi / VergeLux > 0.25);   // the albedo a lit verge needs to clip at the darkest the exposure may get: above a dry soil (0.15 .. 0.25)
 }
+
+HTS_TEST(EnvState_AnOvercastDayRendersTheDiffuseLightTheCoreAdvertises)
+{
+	// 30 Oct (road's wet frames: OvercastWet at 10:30 was about two stops darker than the Bhowali overcast photo): the core sets the exposure from SceneLux = sun on the ground + SkyLux (19 klx under a thick overcast at 59 deg
+	// sun), but the engine only lights the world with the sun light (cut to 3 % under the clouds) and a SkyLight that captures a sky atmosphere lit by that same cut sun: the diffuse light that makes an overcast day (15 klx)
+	// was never put in the scene, the ground got a quarter of the light the exposure assumed. SkyDiffuseBoost is the factor the SkyLight (and the sky's luminance) needs so that the diffuse light rendered = SkyLux.
+	World W;
+	W.ApplyPreset(Preset::OvercastWet);
+	const Look L = W.MakeLook(At(1000.0));
+	const double SinSun = std::sin(L.SunElevDeg * HtsEnv::Pi / 180.0);
+	const double Captured = SkyLux(L.SunElevDeg) * L.SunTopLux / 127500.0;       // what the capture of the sun-lit atmosphere gives
+	HTS_CHECK_MSG(L.SkyDiffuseBoost > 4.0 && L.SkyDiffuseBoost <= 12.0, "boost " + std::to_string(L.SkyDiffuseBoost));
+	HTS_CHECK_NEAR((L.SunLux * SinSun + L.SkyDiffuseBoost * Captured) / L.SceneLux, 1.0, 0.1);   // the light rendered is the light the exposure was set for
+	World Clear;
+	Clear.ApplyPreset(Preset::ClearNoon);
+	const Look C = Clear.MakeLook(At(1000.0));
+	HTS_CHECK_MSG(C.SkyDiffuseBoost >= 1.0 && C.SkyDiffuseBoost < 1.1, "clear noon boost " + std::to_string(C.SkyDiffuseBoost));   // a clear sky needs nothing
+	World Night;
+	Night.ApplyPreset(Preset::NightHeadlights);
+	HTS_CHECK_EQ(Night.MakeLook(At(1000.0)).SkyDiffuseBoost, 1.0);               // no day light at night
+	// break attempts: every preset, every hour, every cloud and fog: finite, at least 1, at most 12
+	for (int P = 0; P < static_cast<int>(Preset::Count); ++P)
+	{
+		World X;
+		X.ApplyPreset(static_cast<Preset>(P));
+		for (double Hour = 0.0; Hour < 24.0; Hour += 1.5)
+		{
+			X.SeekTo(Clock::FromDate(2026, 8, 10, Hour));
+			const double B = X.MakeLook(At(1000.0)).SkyDiffuseBoost;
+			HTS_CHECK_MSG(std::isfinite(B) && B >= 1.0 && B <= 12.0, "preset " + std::to_string(P) + " hour " + std::to_string(Hour) + ": " + std::to_string(B));
+		}
+	}
+}
