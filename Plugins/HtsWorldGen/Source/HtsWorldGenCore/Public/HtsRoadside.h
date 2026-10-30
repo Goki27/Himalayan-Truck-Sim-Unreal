@@ -101,6 +101,7 @@ namespace HtsRoadside
 		std::string DefaultCountry = "IN";
 		uint32_t Seed = 1;
 		double VergeM = 2.2;                 // flat verge beyond the lane limit (the carve's; read from its report)
+		std::string Density = "as_built";   // "as_built": the code's warrants thinned to the photo-observed rates (the profile's asbuilt.* values, strongest warrants first); "code": the code alone
 	};
 
 	struct Result

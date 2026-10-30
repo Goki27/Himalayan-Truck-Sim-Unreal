@@ -39,7 +39,7 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Graph="), GraphFile) || !FParse::Value(*Params, TEXT("Terrain="), TerrainFile) || !FParse::Value(*Params, TEXT("Kit="), KitFile)
 			|| !FParse::Value(*Params, TEXT("Standards="), StdDir) || !FParse::Value(*Params, TEXT("Chainage="), ChainDir) || !FParse::Value(*Params, TEXT("Out="), OutDir))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Corridor="), CorridorFile);
@@ -50,6 +50,7 @@ namespace
 		A.Opt.DefaultCountry = RsUtf8(Country);
 		FParse::Value(*Params, TEXT("Verge="), A.Opt.VergeM);
 		int32 Seed = 1; FParse::Value(*Params, TEXT("Seed="), Seed); A.Opt.Seed = static_cast<uint32_t>(Seed);
+		FString Density; if (FParse::Value(*Params, TEXT("Density="), Density)) A.Opt.Density = RsUtf8(Density);   // as_built (default) or code
 		const double T0 = FPlatformTime::Seconds();
 		HtsRoadside::RunOut O;
 		if (!HtsRoadside::RunFiles(A, O)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside: %s"), UTF8_TO_TCHAR(O.Error.c_str())); return 3; }

@@ -108,6 +108,7 @@ namespace HtsRoadside
 			std::unordered_map<CellKey, std::vector<std::pair<int, int>>> Segs;     // road, segment
 			std::unordered_map<CellKey, std::vector<int>> Pieces;
 			size_t Indexed = 0;
+			std::string Note;   // appended to the clause of every piece committed while set (the as-built label)
 			Ctx(const Input& I, Result& O) : In(I), Out(O)
 			{
 				Geos.resize(In.Roads.size());
@@ -225,7 +226,7 @@ namespace HtsRoadside
 			bool Commit(Placement P, const std::string& RuleId, const Profile& Pr, int Ri, double S, double RoadZ, bool bCheck = true, const std::string& IgnoreRule = std::string())
 			{
 				P.Rule = RuleId; P.Road = Ri; P.S = S;
-				auto Cl = Pr.Clause.find(RuleId); P.Clause = Cl == Pr.Clause.end() ? std::string() : Cl->second;
+				auto Cl = Pr.Clause.find(RuleId); P.Clause = Cl == Pr.Clause.end() ? std::string() : Cl->second + Note;
 				if (!In.Kit.count(P.Mesh)) { Out.Skips.push_back({ RuleId, "no kit piece " + P.Mesh, Ri, S }); return false; }
 				if (!std::isfinite(P.X) || !std::isfinite(P.Y)) return false;
 				std::string Why;
@@ -280,6 +281,10 @@ namespace HtsRoadside
 		}
 
 		bool IsNH(const Road& R) { return R.Ref.rfind("NH", 0) == 0 || R.Highway == "trunk" || R.Highway == "motorway"; }
+
+		/** The as-built density applies to this value: the run asks for it and the profile has the photo-observed rate. */
+		bool AsBuilt(const Options& O, const Profile& Pr, const char* Key) { return O.Density == "as_built" && Pr.Has(Key); }
+		const char* const AsBuiltNote = " | as-built density: photo-estimated rate (AB)";
 
 		/** The barrier warrant at s on one side: the carved ground falls more than drop_steep_m steeper than steep_slope beyond the verge, or the fill is embankment_m high. */
 		bool Warrant(const Ctx& C, const Options& O, const Profile& Pr, int Ri, double S, bool bLeft)
@@ -371,6 +376,7 @@ namespace HtsRoadside
 			if (Pr.N("wbeam.nh_only") > 0 && !IsNH(Rd)) return V;
 			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
 			const double Beyond = Pr.N("wbeam.beyond_m"), MinRun = Pr.N("wbeam.min_run_m");
+			std::vector<std::pair<double, std::pair<double, double>>> Cand;   // smallest radius, run
 			for (const Curve& Cv : Curves(Rd, Pr.N("wbeam.curve_r_max"), 0.0))
 			{
 				double A = Cv.S0 - Beyond, B = Cv.S1 + Beyond;
@@ -378,7 +384,17 @@ namespace HtsRoadside
 				A = std::max(A, 0.0); B = std::min(B, G.Len);
 				bool bAny = false;
 				for (double S = A; S <= B && !bAny; S += 2.0) bAny = Warrant(C, O, Pr, Ri, S, bLeft);
-				if (bAny) V.push_back({ A, B });
+				if (bAny) Cand.push_back({ Cv.MinR, { A, B } });
+			}
+			// as built: the sharpest curves keep their rail until the photo-observed share of the side is used (the others get the parapets their warrant gives)
+			const bool bAb = AsBuilt(O, Pr, "asbuilt.wbeam_share");
+			if (bAb) std::stable_sort(Cand.begin(), Cand.end(), [](const auto& X, const auto& Y) { return X.first < Y.first; });
+			double Used = 0.0;
+			for (const auto& Cd : Cand)
+			{
+				const double L = Cd.second.second - Cd.second.first;
+				if (bAb && Used + L > Pr.N("asbuilt.wbeam_share") * G.Len) continue;
+				Used += L; V.push_back(Cd.second);
 			}
 			std::sort(V.begin(), V.end());
 			std::vector<std::pair<double, double>> M;
@@ -517,7 +533,7 @@ namespace HtsRoadside
 		{
 			const bool bLeft = Side == 0;
 			std::vector<std::pair<double, double>> W;
-			if (bP3) { W = WBeamRuns(C, Opt, RoadIdx, Pr, bLeft); if (bRails) for (const auto& R : W) PlaceWBeam(C, RoadIdx, Pr, bLeft, R.first, R.second); }
+			if (bP3) { W = WBeamRuns(C, Opt, RoadIdx, Pr, bLeft); C.Note = AsBuilt(Opt, Pr, "asbuilt.wbeam_share") ? AsBuiltNote : ""; if (bRails) for (const auto& R : W) PlaceWBeam(C, RoadIdx, Pr, bLeft, R.first, R.second); C.Note.clear(); }
 			if (bP2 && bParapets) PlaceParapets(C, Opt, RoadIdx, Pr, bLeft, W);
 		}
 	}
@@ -596,7 +612,7 @@ namespace HtsRoadside
 		}
 	}
 
-	void WarningSigns(const Input& In, const Options&, int RoadIdx, const Profile& Pr, Result& Out)
+	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		Ctx C(In, Out);
 		if (!Usable(C, RoadIdx) || !Pr.Applies("S1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
@@ -605,12 +621,18 @@ namespace HtsRoadside
 		const bool bS2 = !Skipped(Pr, "S2", { "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx);
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
 		const double Ahead = Pr.N("sign.ahead_m"), MinGap = Pr.N("sign.min_gap_per_kmh") * Pr.N("sign.speed_kmh");
-		const std::vector<Bend> Bs = Bends(C, RoadIdx, bS2 ? Pr.N("curve.r_max") : 1.0, bS2 ? Pr.N("curve.min_turn_deg") : 1e9);
+		std::vector<Bend> Bs = Bends(C, RoadIdx, bS2 ? Pr.N("curve.r_max") : 1.0, bS2 ? Pr.N("curve.min_turn_deg") : 1e9);
+		// as built: hairpins first, then the sharpest curves, until the photo-observed plates per km are used
+		const bool bAb = AsBuilt(Opt, Pr, "asbuilt.warn_per_km");
+		const int MaxPlates = bAb ? static_cast<int>(std::floor(Pr.N("asbuilt.warn_per_km") * G.Len / 1000.0 + 1e-9)) : 1 << 30;
+		if (bAb) { std::stable_sort(Bs.begin(), Bs.end(), [](const Bend& X, const Bend& Y) { if (X.bHairpin != Y.bHairpin) return X.bHairpin; return X.R < Y.R; }); C.Note = AsBuiltNote; }
+		int Plates = 0;
 		for (const Bend& B : Bs)
 		{
 			for (int Way = 0; Way < 2; ++Way)
 			{
 				const bool bFwd = Way == 0;
+				if (Plates >= MaxPlates) { Out.Skips.push_back({ B.bHairpin ? "S1" : "S2", "as built: the photo-observed warning signs per km are used up", RoadIdx, B.B0 }); continue; }
 				const double S = bFwd ? B.B0 - Ahead : B.B1 + Ahead;
 				if (S < 0 || S > G.Len) { Out.Skips.push_back({ B.bHairpin ? "S1" : "S2", "the sign would stand beyond the road end", RoadIdx, S }); continue; }
 				const bool bTurnLeft = bFwd ? B.bLeft : !B.bLeft;
@@ -630,18 +652,32 @@ namespace HtsRoadside
 				if (!C.Free(Post)) { std::string Why; C.Free(Post, &Why); Out.Skips.push_back({ Rule, "sign post: " + Why, RoadIdx, S }); continue; }
 				if (!C.Commit(Post, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S))) continue;
 				P.Z = Out.P.back().Z; P.ShortM = Out.P.back().ShortM;
-				C.Commit(P, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false);
+				if (C.Commit(P, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false)) ++Plates;
 			}
 		}
 	}
 
-	void Chevrons(const Input& In, const Options&, int RoadIdx, const Profile& Pr, Result& Out)
+	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		Ctx C(In, Out);
 		if (!Usable(C, RoadIdx) || !Pr.Applies("C1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
 		if (Skipped(Pr, "C1", { "chevron.spacing_by_r", "chevron.before_by_r", "chevron.offset_m", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
-		for (const Bend& B : Bends(C, RoadIdx, Pr.N("curve.r_max"), Pr.N("curve.min_turn_deg")))
+		std::vector<Bend> Bs = Bends(C, RoadIdx, Pr.N("curve.r_max"), Pr.N("curve.min_turn_deg"));
+		// as built: hairpins always, and the sharpest share of the other curves; at most N per curve and direction
+		const bool bAb = AsBuilt(Opt, Pr, "asbuilt.chevron_curve_share");
+		int MaxEach = 1 << 30;
+		if (bAb)
+		{
+			C.Note = AsBuiltNote;
+			std::vector<Bend> Hp, Cv;
+			for (const Bend& B : Bs) (B.bHairpin ? Hp : Cv).push_back(B);
+			std::stable_sort(Cv.begin(), Cv.end(), [](const Bend& X, const Bend& Y) { return X.R < Y.R; });
+			Cv.resize(std::min(Cv.size(), static_cast<size_t>(std::ceil(Pr.N("asbuilt.chevron_curve_share") * static_cast<double>(Cv.size()) - 1e-9))));
+			Bs = Hp; Bs.insert(Bs.end(), Cv.begin(), Cv.end());
+			if (Pr.Has("asbuilt.chevron_max_each")) MaxEach = static_cast<int>(Pr.N("asbuilt.chevron_max_each"));
+		}
+		for (const Bend& B : Bs)
 		{
 			const double Sp = Interp(Pr.A("chevron.spacing_by_r"), B.R), Before = Interp(Pr.A("chevron.before_by_r"), B.R);
 			const bool bOuterLeft = !B.bLeft;
@@ -652,7 +688,11 @@ namespace HtsRoadside
 				std::vector<double> Ss;
 				Ss.push_back(bFwd ? B.B0 - Before : B.B1 + Before);
 				const double Start = B.B0 + (bFwd ? 0.0 : 0.5 * Sp);
-				for (double S = Start; S <= B.B1 + 1e-6; S += Sp) Ss.push_back(S);
+				std::vector<double> On;
+				for (double S = Start; S <= B.B1 + 1e-6; S += Sp) On.push_back(S);
+				// at most MaxEach in the set (the lead one included): the middle of the curve keeps its chevrons
+				while (static_cast<int>(On.size()) + 1 > MaxEach && On.size() > 1) { if (On.size() % 2) On.erase(On.begin()); else On.pop_back(); }
+				Ss.insert(Ss.end(), On.begin(), On.end());
 				const bool bArrowLeft = bFwd ? B.bLeft : !B.bLeft;
 				for (double S : Ss)
 				{
@@ -735,7 +775,10 @@ namespace HtsRoadside
 		if (!Skipped(Pr, "W1", { "drain.cross_step_m", "drain.before_hairpin_m", "drain.snap_m", "ohm.within_m" }, Out, RoadIdx) && Pr.Applies("W1", Rd.Highway))
 		{
 			const std::vector<double>& St = Pr.A("drain.cross_step_m");
-			const double Step = 0.5 * (St.front() + St.back()), Snap = Pr.N("drain.snap_m");
+			// as built: the photo-observed cross-drains per km (the hairpin drains of IRC:52 stay); the code: SP:48's 8-10 per km
+			const bool bAb = AsBuilt(Opt, Pr, "asbuilt.culverts_per_km");
+			if (bAb) C.Note = AsBuiltNote;
+			const double Step = bAb ? 1000.0 / Pr.N("asbuilt.culverts_per_km") : 0.5 * (St.front() + St.back()), Snap = Pr.N("drain.snap_m");
 			const auto Zs = [&](double S) { return RoadZAt(C, RoadIdx, S); };
 			std::vector<double> Fixed;
 			for (const Bend& B : Bends(C, RoadIdx, 1.0, 1e9)) if (B.bHairpin && B.B0 - Pr.N("drain.before_hairpin_m") >= 0) Fixed.push_back(B.B0 - Pr.N("drain.before_hairpin_m"));
@@ -750,7 +793,7 @@ namespace HtsRoadside
 						if (Sg >= 1.0 && Sg <= G.Len - 1.0 && Zs(Sg) < Zs(Sg - 1.0) && Zs(Sg) <= Zs(Sg + 1.0)) { Best = Sg; bFound = true; break; }
 					if (bFound) break;
 				}
-				bool bNear = false; for (double F : Fixed) if (std::fabs(F - Best) < Snap) bNear = true;
+				bool bNear = false; for (double F : Fixed) if (std::fabs(F - Best) < (bAb ? 0.5 * Step : Snap)) bNear = true;
 				for (double F : Cross) if (std::fabs(F - Best) < Snap) bNear = true;
 				if (!bNear) Cross.push_back(Best);
 			}
@@ -787,6 +830,7 @@ namespace HtsRoadside
 				}
 			}
 		}
+		C.Note.clear();   // the hill drain follows the code (no photo rate thins it)
 		if (!Pr.Applies("W2", Rd.Highway) || Skipped(Pr, "W2", { "drain.side_w_m", "drain.panel_m" }, Out, RoadIdx)) return;
 		const double Panel = Pr.N("drain.panel_m");
 		for (int Side = 0; Side < 2; ++Side)

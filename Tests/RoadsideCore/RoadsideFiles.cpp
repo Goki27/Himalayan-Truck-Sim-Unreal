@@ -61,6 +61,7 @@ int RunRoadsideFiles(int Argc, char** Argv)
 	if (A.count("--country")) Ra.Opt.DefaultCountry = A["--country"];
 	if (A.count("--verge")) Ra.Opt.VergeM = std::atof(A["--verge"].c_str());
 	if (A.count("--seed")) Ra.Opt.Seed = static_cast<uint32_t>(std::atoi(A["--seed"].c_str()));
+	if (A.count("--density")) Ra.Opt.Density = A["--density"];   // as_built (default) or code
 	RunOut Ro;
 	if (!RunFiles(Ra, Ro)) { std::printf("roadside: %s\n", Ro.Error.c_str()); return 3; }
 	for (const std::string& L : Ro.Log) std::printf("%s\n", L.c_str());

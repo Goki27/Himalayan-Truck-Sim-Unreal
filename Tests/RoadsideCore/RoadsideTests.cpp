@@ -167,7 +167,7 @@ namespace
 		// P1 steep fall on the left between s 100 and 200 (1:0.5 = fall 2 per m), nothing on the right
 		Road R = MakeRoad(Straight(300));
 		Input In = MakeInput(R, GroundOf(R, { 100, 200, 2.0 }, { 0, 0, 0 }));
-		Options O; Result Res;
+		Options O; O.Density = "code"; Result Res;
 		Barriers(In, O, 0, GIrc, Res);
 		std::vector<Placement> B = Of(Res, "SM_HTS_Rd_Parapet");
 		T.Check(!B.empty(), "P1/P2: parapets on a steep valley side");
@@ -248,7 +248,7 @@ namespace
 	{
 		Road R = MakeRoad(Straight(3500)); R.Highway = "trunk"; R.Ref = "NH109";
 		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
-		Options O;
+		Options O; O.Density = "code";
 		Result Res; KmStones(In, O, OneLegChain(0, 3500, 13.2, false), GIrc, Res);
 		std::vector<Placement> K = Of(Res, "SM_HTS_Rd_KmStone");
 		T.Check(K.size() == 3, "K1: three km stones on 3.5 km (km 14, 15, 16), got " + std::to_string(K.size()));
@@ -288,7 +288,7 @@ namespace
 		// a left hairpin R 12, turning 180 degrees, 150 m approaches
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
 		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
-		Options O; Result Res;
+		Options O; O.Density = "code"; Result Res;
 		WarningSigns(In, O, 0, GIrc, Res);
 		std::vector<Placement> H = Of(Res, "SM_HTS_Rd_SignW_Hairpin");
 		T.Check(H.size() == 2, "S1: one hairpin sign per direction (got " + std::to_string(H.size()) + ")");
@@ -334,7 +334,7 @@ namespace
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
 		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
-		Options O; Result Res;
+		Options O; O.Density = "code"; Result Res;
 		Chevrons(In, O, 0, GIrc, Res);
 		std::vector<Placement> C = Of(Res, "SM_HTS_Rd_Chevron");
 		T.Check(C.size() >= 4, "C1: chevrons on the hairpin (got " + std::to_string(C.size()) + ")");
@@ -365,7 +365,7 @@ namespace
 	{
 		Road R = MakeRoad(Bend(200, 100, 90, 200));
 		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
-		Options O; Result Res;
+		Options O; O.Density = "code"; Result Res;
 		Delineators(In, O, 0, GIrc, Res);
 		std::vector<Placement> D = Of(Res, "SM_HTS_Rd_Delineator");
 		const double C0 = 200, C1 = 200 + 100 * kPi / 2;
@@ -415,7 +415,7 @@ namespace
 		Road R = MakeRoad(Straight(1000), Zf);
 		R.EdgeL = { { 0, 1000, "wall", 0.5 } }; R.EdgeR = { { 0, 1000, "drop", -0.5 } };
 		Input In = MakeInput(R, GroundOf(R, { 0, 1000, -0.8 }, { 0, 1000, 2.0 }));
-		Options O; Result Res;
+		Options O; O.Density = "code"; Result Res;
 		Drainage(In, O, 0, GIrc, Res);
 		std::vector<Placement> Hw = Of(Res, "SM_HTS_Rd_Culvert_Head");
 		T.Check(Hw.size() >= 8 && Hw.size() <= 10, "W1: 8-10 cross-drains per km (SP:48 cl.8.4.2.4), got " + std::to_string(Hw.size()));
@@ -456,7 +456,7 @@ namespace
 		In.Roads.push_back(Br);
 		Zone Z; Z.Kind = "pad"; Z.Xy = { 90, -15, 130, -15, 130, 15, 90, 15 }; In.Zones.push_back(Z);
 		In.Chains.push_back(OneLegChain(0, 600, 0.0, true));
-		Options O; Result Res;
+		Options O; O.Density = "code"; Result Res;
 		T.Check(Place(In, O, Res), "Place runs");
 		T.Check(Res.P.size() > 50, "Place puts pieces down (" + std::to_string(Res.P.size()) + ")");
 		bool bBr = true; for (const Placement& P : Res.P) bBr &= P.Road != 1;
@@ -483,7 +483,7 @@ namespace
 		Profile Np; std::string Err;
 		T.Check(LoadProfile("{\"id\":\"NP-DoR\",\"country\":\"NP\",\"drive\":\"left\",\"rules\":{},\"values\":{}}", Np, Err), "an empty profile loads");
 		In.Profiles["NP"] = Np;
-		Options O; Result Res;
+		Options O; O.Density = "code"; Result Res;
 		Place(In, O, Res);
 		T.Check(Res.P.empty(), "NP without sourced values: nothing placed (IRC is not applied blindly)");
 		T.Check(Res.Skips.size() >= 6, "NP: every rule reported as skipped (" + std::to_string(Res.Skips.size()) + ")");
@@ -502,7 +502,7 @@ namespace
 
 	void TestBreak(FT& T)
 	{
-		Options O;
+		Options O; O.Density = "code";
 		{ Input In; In.Profiles["IN"] = GIrc; In.Kit = GKit; In.Ground = [](double, double) { return 0.0; }; Result R; T.Check(Place(In, O, R) && R.P.empty(), "break: an empty graph places nothing and does not fail"); }
 		{ Road R = MakeRoad(Straight(1)); R.Smp.resize(1); Input In = MakeInput(R, [](double, double) { return 0.0; }); Result Res; T.Check(Place(In, O, Res), "break: a one-sample road is skipped"); }
 		{
@@ -521,7 +521,7 @@ namespace
 	// breaks found on the real corridor A run (30 Oct): each kept as a regression test
 	void TestRealBreaks(FT& T)
 	{
-		Options O;
+		Options O; O.Density = "code";
 		// a 10 % grade: long pieces follow it (pitch) and nothing floats or sinks at its ends
 		{
 			Road R = MakeRoad(Straight(400), [](double S) { return 1000.0 + 0.10 * S; });
@@ -587,6 +587,74 @@ namespace
 		}
 	}
 
+	// a zigzag of arcs (radius, turn degrees, + = left) joined by straights, starting along +x
+	std::vector<std::pair<double, double>> Zigzag(const std::vector<std::pair<double, double>>& Arcs, double Straight)
+	{
+		std::vector<std::pair<double, double>> P{ { 0.0, 0.0 }, { Straight, 0.0 } };
+		double H = 0.0;
+		for (const auto& [Rad, TurnDeg] : Arcs)
+		{
+			const double Sg = TurnDeg >= 0 ? 1.0 : -1.0, Turn = std::fabs(TurnDeg) * kPi / 180.0;
+			const double X0 = P.back().first, Y0 = P.back().second;
+			const double Cx = X0 - Sg * std::sin(H) * Rad, Cy = Y0 + Sg * std::cos(H) * Rad;
+			const int N = std::max(8, static_cast<int>(Turn * Rad / 1.0));
+			for (int k = 1; k <= N; ++k)
+			{
+				const double A = H + Sg * Turn * k / N;
+				P.push_back({ Cx + Sg * std::sin(A) * Rad, Cy - Sg * std::cos(A) * Rad });
+			}
+			H += Sg * Turn;
+			P.push_back({ P.back().first + Straight * std::cos(H), P.back().second + Straight * std::sin(H) });
+		}
+		return P;
+	}
+
+	void TestAsBuilt(FT& T)
+	{
+		// an NH with 12 bends from R 20 to R 300, a valley on both sides: the code puts W-beam, signs and chevrons on all of them
+		const std::vector<std::pair<double, double>> Arcs = { { 20, 70 }, { 300, -70 }, { 40, 70 }, { 150, -70 }, { 25, 70 }, { 80, -70 }, { 200, 70 }, { 30, -70 }, { 120, 70 }, { 60, -70 }, { 250, 70 }, { 35, -70 } };
+		Road R = MakeRoad(Zigzag(Arcs, 90.0)); R.Highway = "trunk"; R.Ref = "NH109";
+		R.EdgeL = { { 0, 1e6, "drop", -0.5 } }; R.EdgeR = { { 0, 1e6, "drop", -0.5 } };
+		Input In = MakeInput(R, GroundOf(R, { 0, 1e6, 2.0 }, { 0, 1e6, 2.0 }));
+		const double Km = R.Smp.back().S / 1000.0;
+		Options Oc; Oc.Density = "code"; Options Oa;
+		T.Check(Oa.Density == "as_built", "AB: as-built is the default");
+		Result Rc, Ra; Place(In, Oc, Rc); Place(In, Oa, Ra);
+		auto Len = [&](const Result& Res) { double L = 0; for (const Placement& P : Res.P) if (P.Mesh == "SM_HTS_Rd_WBeam_L4") L += 4.0; return L; };
+		auto N = [&](const Result& Res, const std::string& Prefix) { return static_cast<int>(Of(Res, Prefix).size()); };
+		T.Check(Len(Ra) < Len(Rc), "AB: less W-beam than the code (" + std::to_string(static_cast<int>(Len(Ra))) + " m against " + std::to_string(static_cast<int>(Len(Rc))) + " m)");
+		T.Check(Len(Ra) <= 2 * 0.30 * R.Smp.back().S + 8.0, "AB: W-beam on at most 30 % of each side (photo-estimated 20-40 %)");
+		// the sharpest bends keep their rail: every bend with a rail is sharper than every bend without one
+		double MaxRailR = 0, MinBareR = 1e9;
+		for (const Curve& Cv : Curves(R, 450, 0))
+		{
+			bool bRail = false; for (const Placement& P : Ra.P) if (P.Rule == "P3" && P.S >= Cv.S0 - 25 && P.S <= Cv.S1 + 25) bRail = true;
+			if (bRail) MaxRailR = std::max(MaxRailR, Cv.MinR); else MinBareR = std::min(MinBareR, Cv.MinR);
+		}
+		T.Check(MaxRailR <= MinBareR + 1.0, "AB: the sharpest curves keep the W-beam (railed up to R " + std::to_string(static_cast<int>(MaxRailR)) + ", bare from R " + std::to_string(static_cast<int>(MinBareR)) + ")");
+		T.Check(!Of(Ra, "SM_HTS_Rd_Parapet").empty(), "AB: the valley the rail no longer covers keeps its parapets");
+		T.Check(N(Ra, "SM_HTS_Rd_SignW_") <= static_cast<int>(3.0 * Km + 1e-9) && N(Ra, "SM_HTS_Rd_SignW_") < N(Rc, "SM_HTS_Rd_SignW_"), "AB: at most 3 warning plates per km (" + std::to_string(N(Ra, "SM_HTS_Rd_SignW_")) + " on " + std::to_string(Km).substr(0, 4) + " km; code " + std::to_string(N(Rc, "SM_HTS_Rd_SignW_")) + ")");
+		// chevrons: the sharpest quarter of the curves, at most 5 per curve and direction
+		std::map<int, int> ChevPerBend; int Bends = 0;
+		const std::vector<Curve> Cs = Curves(R, 450, 45);
+		for (size_t b = 0; b < Cs.size(); ++b) for (const Placement& P : Ra.P) if (P.Rule == "C1" && P.S >= Cs[b].S0 - 1 && P.S <= Cs[b].S1 + 1 && P.Mesh == "SM_HTS_Rd_Chevron" + std::string(Cs[b].bLeftTurn ? "" : "_R")) ++ChevPerBend[static_cast<int>(b)];
+		bool bMax = true; for (const auto& [b, n] : ChevPerBend) { ++Bends; bMax &= n <= 5; }
+		T.Check(Bends >= 1 && Bends <= static_cast<int>(std::ceil(0.25 * Cs.size())) && bMax, "AB: chevrons on the sharpest quarter of the curves (" + std::to_string(Bends) + " of " + std::to_string(Cs.size()) + "), at most 5 each");
+		bool bSharp = true; double MaxChevR = 0, MinNoChevR = 1e9;
+		for (size_t b = 0; b < Cs.size(); ++b) { if (ChevPerBend.count(static_cast<int>(b))) MaxChevR = std::max(MaxChevR, Cs[b].MinR); else MinNoChevR = std::min(MinNoChevR, Cs[b].MinR); }
+		bSharp = MaxChevR <= MinNoChevR + 1.0;
+		T.Check(bSharp, "AB: the chevroned curves are the sharpest");
+		const int Culv = N(Ra, "SM_HTS_Rd_Culvert_Head");
+		T.Check(Culv <= static_cast<int>(std::ceil(2.0 * Km)) + 1 && Culv < N(Rc, "SM_HTS_Rd_Culvert_Head"), "AB: about 2 cross-drains per km (" + std::to_string(Culv) + " on " + std::to_string(Km).substr(0, 4) + " km; code " + std::to_string(N(Rc, "SM_HTS_Rd_Culvert_Head")) + ")");
+		bool bLabel = true; for (const Placement& P : Ra.P) if (P.Rule == "P3" || P.Rule == "S2" || P.Rule == "C1" || P.Rule == "W1") bLabel &= P.Clause.find("photo-estimated") != std::string::npos;
+		T.Check(bLabel, "AB: the thinned rules say so in their clause (photo-estimated)");
+		T.Check(Audit(In, Oa, Ra.P).empty(), "AB: the audit finds nothing");
+		// a profile without asbuilt values: as-built falls back to the code, and says so
+		Profile NoAb = GIrc; for (auto It = NoAb.Num.begin(); It != NoAb.Num.end();) It = It->first.rfind("asbuilt.", 0) == 0 ? NoAb.Num.erase(It) : std::next(It);
+		Input In2 = In; In2.Profiles["IN"] = NoAb; Result R2; Place(In2, Oa, R2);
+		T.Check(Len(R2) == Len(Rc), "AB: no photo rates in the profile -> the code's density");
+	}
+
 	struct FCase { const char* Name; void (*Fn)(FT&); };
 }
 
@@ -597,7 +665,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

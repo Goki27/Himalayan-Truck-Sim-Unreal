@@ -91,18 +91,35 @@ NH 109 (`chainage/NH109.json`):
 
 | Claim | State |
 |---|---|
-| Rules, audit, break cases | Tested: 123/123 |
+| Rules, audit, break cases, as-built density | Tested: 135/135 |
 | Corridor A (old route-only build `ar_roads`) | Tested: 59,845 pieces, audit 0 failed; the UE task's output is byte-identical to the standalone run |
 | Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |
 | Frames next to the photos of the same stretches | Done in the private copy (`claude_temp/env_gap/place/ue/sheets`). The copy renders the ground as snow (no game module); the pieces render correctly |
 | Main map | Not done: waits for road's R2 (graph and surfaces final), then under the editor lock |
 
+## Density: as built (default) or code
+
+`Options.Density`: `-Density=as_built|code` / `--density`.
+
+- **As built (the head's decision of 30 Oct, the default):** the code's warrants decide where an item may stand. Their number is thinned to the rates seen on the Kumaon photos, keeping the strongest warrants. The rates are the profile's `asbuilt.*` values, all photo-estimated (GAP_LIST Appendix R, 44 CC photos):
+  - W-beam on 30 % of a side: the sharpest curves keep their rail, the others get the parapets their warrant gives.
+  - At most 3 warning plates per km: hairpins first, then the sharpest curves.
+  - Chevrons on the sharpest 25 % of the curves and on every hairpin, at most 5 per curve and direction.
+  - 2 cross-drains per km in the sags; the IRC:52 hairpin drains stay.
+- **Labelling:** each thinned piece carries "as-built density: photo-estimated rate (AB)" in its clause.
+- **Fallback:** a profile without the rates falls back to the code.
+- **Corridor A route (54 km):**
+
+  | Item | As built | Code | Photos |
+  |---|---|---|---|
+  | W-beam | 23 % | 48 % | 20-40 % |
+  | Warning plates | 2.8 per km | 8 per km | 1-3 per km |
+  | Cross-drains | 1.6 per km | 7 per km | 1-3 per km |
+
+  The audit finds nothing in either mode.
+
 ## Open (decided by the head on 30 Oct, in work)
 
-- **Density:**
-  - Default = AS-BUILT: the code's warrants, thinned to the photo-observed rates, strongest warrants first, labelled "photo-estimated".
-  - The code profile stays a switch.
-  - Strict code on corridor A gave W-beam on 48 % of the route and 8 curve signs per km; the photos show 1-3.
 - **Earth V-drain** on the stone side (Ranikhet-1 photo): a photo-estimated rule.
 - **Inputs:** move to road's `ar_square` build: the formation band at road level, plus `roads/surfaces.json` junction and deck outlines instead of the junction discs.
 - **Country boundaries:** from admin.json, for regions that hold two countries.
