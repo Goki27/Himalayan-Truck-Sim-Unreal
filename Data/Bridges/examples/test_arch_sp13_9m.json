@@ -1,0 +1,5 @@
+{"schema": "hts_bridge/1", "id": "test_arch_sp13_9m", "name": "Test: IRC:SP:13 Plate 6 standard 9 m stone arch (rise 2.25, R 5.625, cushion 0.76), single lane",
+ "type": "masonry_arch", "spans_m": [8.512], "length_m": 14.5, "deck_width_m": 5.15, "carriageway_m": 4.25, "deck_top_above_bed_m": 6.0,
+ "arch": {"rise_m": 2.128, "cushion_m": 0.76, "shape": "segmental"}, "pier": {"type": "none"}, "abutment": {"type": "masonry"}, "railing": "masonry_parapet",
+ "material": "stone", "age": {"year": 1960, "weathering": 0.7},
+ "provenance": {"spans_m": "code: SP:13 Plate 6 clear span 8.512 (OCR)", "arch": "code: rise = clear span / 4 (Plate 6 note 2), cushion 0.76 (OCR)", "deck_width_m": "code: 4.25 carriageway (IRC:5 cl.104.3.1) + 2 x 0.45 parapet (SP:13 cl.13.5.1)", "deck_top_above_bed_m": "design"}}

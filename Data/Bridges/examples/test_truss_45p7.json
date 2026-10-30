@@ -1,0 +1,4 @@
+{"schema": "hts_bridge/1", "id": "test_truss_45p7", "name": "Test: 45.7 m single-lane steel through truss (span of the Ramganga bridge, Chaukhutiya, PWD register Ch 154.605, truss 1962)",
+ "type": "steel_truss", "spans_m": [45.7], "deck_width_m": 5.15, "carriageway_m": 4.25, "deck_top_above_bed_m": 8.0,
+ "truss": {"form": "lattice"}, "pier": {"type": "none"}, "abutment": {"type": "rcc_wall"}, "railing": "steel_rail", "material": "steel", "age": {"year": 1962, "weathering": 0.6},
+ "provenance": {"spans_m": "register: PWD UK NH 109 Ch 154.605 truss 1962 45.7 m (env-gap A3) - not verified on site", "carriageway_m": "code: single lane 4.25 (IRC:5 cl.104.3.1) - design choice", "truss": "photo: lattice with vertical end posts as Tandi B11 - design for Ramganga", "deck_top_above_bed_m": "design"}}

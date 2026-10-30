@@ -1,0 +1,4 @@
+{"schema": "hts_bridge/1", "id": "test_causeway_vented_12m", "name": "Test: 12 m low vented causeway, mountain single lane",
+ "type": "causeway", "spans_m": [12.0], "deck_width_m": 6.0, "carriageway_m": 5.5, "deck_top_above_bed_m": 1.0,
+ "culvert": {"vented": true}, "pier": {"type": "none"}, "abutment": {"type": "none"}, "railing": "guard_posts", "material": "concrete", "age": {"year": 2010, "weathering": 0.5},
+ "provenance": {"carriageway_m": "ocr: SP:82 Table 3.2 mountainous single lane 5.5", "deck_top_above_bed_m": "read: SP:82 cl.3.2.2 low vented < 1.2 m", "spans_m": "design"}}

@@ -1,0 +1,4 @@
+{"schema": "hts_bridge/1", "id": "test_bailey_ds_30m", "name": "Test: 30 m BRO Bailey, double-single, M1 roadway",
+ "type": "bailey", "spans_m": [30.0], "deck_width_m": 3.6, "carriageway_m": 3.277, "deck_top_above_bed_m": 4.0,
+ "truss": {"form": "bailey_ds"}, "pier": {"type": "none"}, "abutment": {"type": "rcc_wall"}, "railing": "none", "material": "steel", "age": {"year": 2015, "weathering": 0.4},
+ "provenance": {"carriageway_m": "read: TM 5-277 par.2a 10 ft 9 in", "spans_m": "design: 10 bays of 3.048 m", "deck_top_above_bed_m": "design"}}

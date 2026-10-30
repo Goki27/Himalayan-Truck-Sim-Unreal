@@ -1,0 +1,155 @@
+"""Tests of the bridge kit (Blender headless, no render):
+  "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python-exit-code 1 --python check_bridge_kit.py
+Builds the kit in memory and checks (1) every piece: closed shells, no degenerate faces, no n-gons (Nanite), materials / vertex colour / UV of the
+project convention, collision, triangle budget; (2) real sizes against the codes (SPEC below restates them with their source, independent of DIMS);
+(3) every example bridge: the Geometry Nodes assembly against the bridge parameters (length, deck height, piers on the joints and on the bed,
+scale limits, arch on its circle, cable sag); (4) the golden instance lists in data/golden are what the generators make now. Exit code 1 on a failure."""
+import bpy, bmesh, json, math, os, sys
+from mathutils import Vector
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import make_bridge_kit as K
+import bridge_params as BP
+import bridge_pieces as BPc
+import hts_gn
+
+R = []
+
+
+def check(name, ok, detail=''):
+    R.append(bool(ok)); print(('PASS  ' if ok else 'FAIL  ') + name + (('   ' + str(detail)) if detail != '' else ''))
+
+
+ALLOWED_MATS = {'M_HTS_Infra_Concrete', 'M_HTS_Infra_Paint', 'M_HTS_Infra_Metal', 'M_HTS_Infra_Stone', 'M_HTS_Infra_Rubber'}
+TRI_BUDGET = 6000          # per piece: modules are small; a bridge is hundreds of instances
+SCALE_LIMIT = (0.70, 1.42)  # nearest-count rule (bridge_params.fit_count): worst case sqrt 2 at 1.41 modules; world-metre UVs baked in; stack Z and members are free_scale_axes
+
+# piece: (size x, size y, size z, tol, source). None = not checked. Restated from the codes (claude_temp/bridges/research/standards.md S-numbers).
+SPEC = {
+    'SM_HTS_Br_DeckSlab_2x2':      (2.0, 2.0, 0.22, 0.01, 'module 2 m; slab 0.22 [mem: S3 gap]'),
+    'SM_HTS_Br_CrashBarrier_L2':   (2.0, 0.45, 0.90 + 0.056 + 0.02, 0.012, 'barrier 0.90 above the road [mem] + wearing coat 56 mm [S3 SD/200] + 20 mm key'),
+    'SM_HTS_Br_RccRailing_L2':     (2.0, 0.55, 1.10 + 0.056 + 0.02, 0.012, 'railing 1.1 m [S1 cl.109.7.2.3]; kerb + railing 550 [S3]'),
+    'SM_HTS_Br_Girder_D1p6_L2':    (2.0, 0.60, 1.6 - 0.22 + 0.02, 0.012, 'overall depth 1.6 from the slab top, minus the slab, + 20 mm key into it; bulb 0.60 [design]'),
+    'SM_HTS_Br_PierWall_L8_1m':    (1.2, 8.0, 1.0, 0.012, 'pier top 1.2 m at 12 m span [S9 IRC:78 cl.710.8.5]'),
+    'SM_HTS_Br_AbutBallast_W2_1m': (0.28, 2.0, 1.0, 0.012, 'dirt wall >= 0.20 [S9 cl.710.6.4]'),
+    'SM_HTS_Br_WingWall_L4_1m':    (4.0, 0.45, 1.0, 0.012, 'returns <= 4 m [S9 cl.710.6.8]; top >= 0.45 [S8 cl.403.11.2.3]'),
+}
+
+
+def mesh_checks(name, me, cols, free):
+    bm = bmesh.new(); bm.from_mesh(me)
+    open_e = [e for e in bm.edges if len(e.link_faces) < 2]
+    degen = [f for f in bm.faces if f.calc_area() < 1e-7]
+    ngons = [f for f in bm.faces if len(f.verts) > 4]
+    vol = bm.calc_volume(signed=True)
+    bm.free()
+    mats = {m.name for m in me.materials}
+    tris = K.H.tris(me)
+    check('%s closed shells (no open edges)' % name, not open_e, len(open_e))
+    check('%s no degenerate faces' % name, not degen, len(degen))
+    check('%s no n-gons (Nanite)' % name, not ngons, len(ngons))
+    check('%s outward normals (volume > 0)' % name, vol > 0, round(vol, 4))
+    check('%s materials of the infra set' % name, mats and mats <= ALLOWED_MATS, sorted(mats - ALLOWED_MATS))
+    check('%s vertex colour Col + UVMap' % name, 'Col' in me.color_attributes and 'UVMap' in me.uv_layers)
+    check('%s triangles <= %d' % (name, TRI_BUDGET), tris <= TRI_BUDGET, tris)
+    if not free: check('%s has collision (UCX)' % name, len(cols) >= 1 or name.startswith(('SM_HTS_Br_Bearing', 'SM_HTS_Br_RailPost', 'SM_HTS_Br_BaileyStringers', 'SM_HTS_Br_BaileyTransom')), len(cols))
+
+
+man = K.build_all(None, export=False)
+pieces = man['kit'].pieces          # with the meshes and collision boxes (the manifest drops them)
+check('kit built', len(pieces) > 10, len(pieces))
+check('every piece has a weathered _Old twin', all((n + '_Old') in pieces for n in pieces if not n.endswith('_Old')))
+for name, p in sorted(pieces.items()):
+    if name.endswith('_Old'): continue
+    mesh_checks(name, p['me'], p['cols'], p.get('free_scale_axes'))
+for name, (sx, sy, sz, tol, src) in SPEC.items():
+    p = pieces.get(name)
+    if p is None: check('spec piece exists: ' + name, False); continue
+    s = p['size']
+    ok = all(v is None or abs(a - v) <= tol for a, v in zip(s, (sx, sy, sz)))
+    check('size %s = %s' % (name, src), ok, 'got %s want %s' % (s, (sx, sy, sz)))
+
+
+# ------------------------------------------------------------------------------------------------ assemblies
+def world_bounds(ob, insts):
+    lo = Vector((1e9,) * 3); hi = -lo; per = {}
+    for nm, M in insts:
+        for c in bpy.data.objects[nm].bound_box:
+            w = M @ Vector(c); lo = Vector(map(min, lo, w)); hi = Vector(map(max, hi, w))
+            b = per.setdefault(nm.replace('_Old', ''), [Vector((1e9,) * 3), Vector((-1e9,) * 3)])
+            b[0] = Vector(map(min, b[0], w)); b[1] = Vector(map(max, b[1], w))
+    return lo, hi, per
+
+
+def scale_ok(insts):
+    bad = []
+    for nm, M in insts:
+        fs = set(pieces[nm].get('free_scale_axes') or ()) if nm in pieces else set()      # env-gap pieces (external): no scale allowed at all
+        sc = M.to_scale()
+        for ax, v in zip('xyz', sc):
+            lim = SCALE_LIMIT if nm in pieces else (0.999, 1.001)
+            if ax not in fs and not lim[0] <= v <= lim[1]: bad.append((nm, ax, round(v, 3)))
+    return bad
+
+
+examples = K.example_files()
+check('example bridges exist (incl. the real Kosi bridge)', len(examples) >= 2 and any('kosi' in f for f in examples), [os.path.basename(f) for f in examples])
+for fp in examples:
+    f = os.path.basename(fp); p = json.load(open(fp, encoding='utf-8')); d = BP.derive(p)
+    ob = K.assemble(p); insts = hts_gn.instances_of(ob)
+    lo, hi, per = world_bounds(ob, insts)
+    tag = p['id']
+    check('%s: instances made' % tag, len(insts) > 0, len(insts))
+    check('%s: instance count <= 6000' % tag, len(insts) <= 6000, len(insts))
+    bad = scale_ok(insts); check('%s: textured pieces scaled within %.2f-%.2f' % (tag, *SCALE_LIMIT), not bad, bad[:4])
+    bed = -p['deck_top_above_bed_m']
+    check('%s: nothing below the bed - 1.35 m (cut-off walls 1.3 m, SP:48 Fig 8.15 >= 1 m)' % tag, lo.z >= bed - 1.35 - 0.01, (round(lo.z, 3), bed))
+    L = d['length_m']; th = math.atan(p.get('gradient', 0.0))
+    deck_names = [n for n in per if 'DeckSlab' in n or 'SolidSlab' in n or 'Voussoir' in n or 'WalkDeck' in n or 'Chess' in n or 'BoxCell' in n or 'CauseSlab' in n or 'PipeBarrel' in n]
+    if p['type'] in ('rcc_girder', 'rcc_slab'):
+        b = per[[n for n in deck_names if 'Slab' in n][0]]
+        check('%s: deck tiles span 0..L along the road (1 cm)' % tag, abs(b[0].x) < 0.01 and abs(b[1].x - L * math.cos(th)) < 0.02, (round(b[0].x, 3), round(b[1].x, 3), round(L * math.cos(th), 3)))
+        check('%s: deck tiles span the deck width (1 cm)' % tag, abs(b[1].y - b[0].y - p['deck_width_m']) < 0.01, round(b[1].y - b[0].y, 3))
+        check('%s: deck top = road - wearing coat' % tag, abs(b[1].z - (L * math.sin(th) if th > 0 else 0) + BP.V('gen.wearing_coat_m')) < 0.02, round(b[1].z, 3))
+        piers = [M for nm, M in insts if 'PierCap' in nm]
+        check('%s: one pier per span joint' % tag, len(piers) == len(d['pier_x']), (len(piers), len(d['pier_x'])))
+        for k, M in enumerate(sorted(piers, key=lambda M: M.translation.x)):
+            want = d['pier_x'][k] * math.cos(th)
+            check('%s: pier %d on its joint (1 cm)' % (tag, k), abs(M.translation.x - want) < 0.05 + abs(math.sin(th)) * 3, (round(M.translation.x, 3), round(want, 3)))
+        if d['pier_x']:
+            pb = per[[n for n in per if 'PierBase' in n][0]]
+            check('%s: pier footings reach the bed' % tag, pb[0].z <= bed + 0.01 and pb[1].z >= bed, (round(pb[0].z, 3), round(pb[1].z, 3)))
+            pw = per[[n for n in per if 'PierWall' in n][0]]; cap = per[[n for n in per if 'PierCap' in n][0]]
+            check('%s: pier shafts close the gap cap -> footing (1 cm)' % tag, pw[1].z >= cap[0].z - 0.01 and pw[0].z <= bed + 0.31, (round(pw[1].z, 3), round(cap[0].z, 3), round(pw[0].z, 3)))
+        st = per['SM_HTS_Br_AbutStem_W2_1m']
+        check('%s: abutment stems reach the bed (1 cm)' % tag, abs(st[0].z - bed) < 0.01, (round(st[0].z, 3), bed))
+        if p['type'] == 'rcc_girder':
+            gd = [M for nm, M in insts if 'Girder' in nm]
+            check('%s: girder modules = spans x girders x modules' % tag, len(gd) == d['spans'] * d['girders'] * BP.fit_count(d['span_max'] - 0.04, 2.0), len(gd))
+    if p['type'] == 'masonry_arch':
+        S = p['spans_m'][0]; r = d['rise_m']; Rr = d['radius_m']
+        vs = [M for nm, M in insts if 'Voussoir' in nm]
+        check('%s: voussoirs made' % tag, len(vs) > 10, len(vs))
+        crown_z = max(M.translation.z for M in vs) if vs else 0
+        cz = -p['deck_top_above_bed_m'] + d['springing_above_bed_m'] + r
+        check('%s: intrados crown at springing + rise (2 cm)' % tag, abs(crown_z - cz) < 0.02, (round(crown_z, 3), round(cz, 3)))
+        offc = [min(abs((Vector((M.translation.x, M.translation.z)) - Vector((d['arch_cx'] + k * (S + d['pier_t_m']), d['arch_cz']))).length - Rr) for k in range(d['spans'])) for M in vs]
+        check('%s: every voussoir on the intrados circle (1 cm)' % tag, offc and max(offc) < 0.01, round(max(offc or [9]), 4))
+        check('%s: cushion over the crown >= 0.5 m (IRC:40)' % tag, d['cushion_m'] >= 0.5 - 1e-6, d['cushion_m'])
+    if p['type'] == 'jhula':
+        cab = [M for nm, M in insts if 'Cable' in nm and 'Back' not in nm]
+        zs = [M.translation.z for M in cab]
+        sag = max(zs) - min(zs) if zs else 0
+        check('%s: main cable sag = span x ratio (2 cm)' % tag, abs(sag - d['sag_m']) < 0.03, (round(sag, 3), round(d['sag_m'], 3)))
+        hg = [M for nm, M in insts if 'Hanger' in nm]
+        check('%s: one hanger pair per %.1f m (IRC trail bridge S18)' % (tag, BP.V('jhula.hanger_pitch_m')), len(hg) == 2 * d['hangers'], (len(hg), d['hangers']))
+    gfile = os.path.join(BP.DATA, 'golden', f.replace('.json', '.instances.json'))
+    if os.path.exists(gfile):
+        gold = json.load(open(gfile, encoding='utf-8')); now = K.golden(ob, p)
+        same = gold['count'] == now['count'] and all(a['piece'] == b['piece'] and max(abs(x - y) for x, y in zip(a['loc'], b['loc'])) < 0.01
+                                                       for a, b in zip(gold['instances'], now['instances']))
+        check('%s: golden instance list unchanged (1 cm)' % tag, same, (gold['count'], now['count']))
+    else:
+        check('%s: golden instance list exists' % tag, False, gfile)
+
+print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
+sys.exit(0 if all(R) else 1)

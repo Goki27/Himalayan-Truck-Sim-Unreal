@@ -1,0 +1,41 @@
+{
+ "schema": "hts_bridge/1",
+ "id": "osm_357309432",
+ "name": "Kosi Bridge, NH 109, Kosi / Hawalbagh (Almora - Ranikhet corridor)",
+ "source": {
+  "osm_way": 357309432,
+  "register": "PWD Uttarakhand bridge register, NH 109 segment 12 (https://mis.pwduk.in/im/detailedBridge/segment/12): Ch 79.615 'Kosi Bridge', arch, 1923, span 30.80 m, Kosi River",
+  "tags": {"bridge": "yes", "highway": "trunk", "layer": "1", "ref": "NH109"},
+  "photos": []
+ },
+ "type": "masonry_arch",
+ "start": [7473.798, -907.466, 1146.892],
+ "end": [7512.306, -914.913, 1139.373],
+ "length_m": 39.94,
+ "spans_m": [30.8],
+ "carriageway_m": 7.0,
+ "deck_width_m": 7.9,
+ "deck_top_above_bed_m": 5.9,
+ "skew_deg": 0.0,
+ "gradient": 0.0,
+ "arch": {"shape": "segmental", "cushion_m": 0.6},
+ "pier": {"type": "none"},
+ "abutment": {"type": "masonry"},
+ "railing": "masonry_parapet",
+ "material": "stone",
+ "age": {"year": 1923, "weathering": 0.8},
+ "provenance": {
+  "type": "register: 'arch' (PWD); STONE masonry is inferred (1923 PWD hill road; no photo found: CC search, Commons geosearch, Street View has no pano on the deck) = RISK",
+  "spans_m": "register: span 30.80 m, one span (OSM way 38-40 m long fits one span + two abutments)",
+  "length_m": "osm: corridor.json derived length_m of way 357309432",
+  "start": "osm: corridor.json centre, first and last samples (corridor metres)",
+  "end": "osm: same",
+  "carriageway_m": "class_estimate: corridor width method class_estimate, confidence low (IRC:52 two-lane 7.0 m); a 1923 arch may be narrower = RISK",
+  "deck_width_m": "code: carriageway + 2 x 0.45 m parapet (SP:13 cl.13.5.1)",
+  "deck_top_above_bed_m": "head brief: ~5.9 m above the water (corridor data). RISK: the 30 m DEM cannot resolve the narrow Kosi gorge (satellite), the real height is probably larger; the arch rise below is fitted to it",
+  "gradient": "design: 0. The corridor profile drops 7.52 m over 39.9 m (18.8 %) across the bridge: not a real arch deck; reported to road-real-scale",
+  "arch": "design: rise fitted under the deck (bridge_params.fit_rise; SP:13 span / 4 does not fit 5.9 m), ring by the SP:13 sqrt(R) rule, cushion 0.6 (IRC:40 >= 0.5)",
+  "railing": "design: masonry parapet with coping (photo needed)",
+  "age": "register: built 1923; weathering 0.8 design"
+ }
+}

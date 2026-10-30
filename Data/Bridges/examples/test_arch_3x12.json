@@ -1,0 +1,4 @@
+{"schema": "hts_bridge/1", "id": "test_arch_3x12", "name": "Test: 3 x 12 m stone arch viaduct with cutwater piers (multi-span check)",
+ "type": "masonry_arch", "spans_m": [12.0, 12.0, 12.0], "length_m": 52.0, "deck_width_m": 6.0, "carriageway_m": 5.1, "deck_top_above_bed_m": 9.0,
+ "arch": {"rise_m": 3.0, "shape": "segmental"}, "pier": {"type": "cutwater_masonry", "thickness_m": 2.4}, "abutment": {"type": "masonry"}, "railing": "masonry_parapet",
+ "material": "stone", "age": {"year": 1930, "weathering": 0.3}, "provenance": {"all": "design: a test bridge"}}

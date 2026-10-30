@@ -1,0 +1,5 @@
+{"schema": "hts_bridge/1", "id": "test_rcc_girder_3x20", "name": "Test: 3 x 20 m RCC T-beam, two-lane NH, 9 m high",
+ "type": "rcc_girder", "spans_m": [20.0, 20.0, 20.0], "deck_width_m": 8.5, "carriageway_m": 7.5, "deck_top_above_bed_m": 9.0,
+ "skew_deg": 0.0, "gradient": 0.0, "pier": {"type": "wall"}, "abutment": {"type": "rcc_wall"}, "railing": "crash_barrier_rcc",
+ "material": "concrete", "age": {"year": 2005, "weathering": 0.3},
+ "provenance": {"all": "design: a test bridge, not a real one"}}

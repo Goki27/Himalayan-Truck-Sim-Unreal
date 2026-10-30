@@ -1,0 +1,36 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "hts_bridge/1",
+ "title": "Himalayan Truck Sim bridge parameter file",
+ "description": "One real bridge. Read by the Blender bridge kit (GN generators, golden instance lists) and by road-real-scale's C++ assembler. Units: metres, degrees. Frame: corridor metres, Z up. Validator with the per-type limits: Tools/blender/bridges/bridge_params.py (the schema gives the shape; the validator gives the limits and their sources).",
+ "type": "object",
+ "required": ["schema", "id", "type", "spans_m", "deck_width_m", "carriageway_m", "deck_top_above_bed_m"],
+ "properties": {
+  "schema": {"const": "hts_bridge/1"},
+  "id": {"type": "string", "description": "osm_<way id> or a register id"},
+  "name": {"type": "string"},
+  "source": {"type": "object", "description": "Where the bridge comes from: osm_way, register entry, tags, photos", "properties": {
+    "osm_way": {"type": "integer"}, "register": {"type": "string"}, "tags": {"type": "object"}, "photos": {"type": "array", "items": {"type": "string"}}}},
+  "type": {"enum": ["rcc_slab", "rcc_girder", "steel_truss", "bailey", "masonry_arch", "jhula", "causeway", "box_culvert", "pipe_culvert"]},
+  "start": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "deck-top centre-line point where the bridge starts (corridor m)"},
+  "end": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+  "spans_m": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 1, "maxItems": 60, "description": "clear spans in order from start to end; for a pipe culvert the pipe diameter"},
+  "deck_width_m": {"type": "number", "description": "out-to-out deck width (carriageway + kerbs / barriers / footpaths)"},
+  "carriageway_m": {"type": "number", "description": "kerb-to-kerb road width = the road's real width"},
+  "deck_top_above_bed_m": {"type": "number", "description": "road surface above the river bed (or the ground under the bridge) at the start"},
+  "bed_z": {"type": "number", "description": "bed level in corridor metres (optional; else start.z - deck_top_above_bed_m)"},
+  "hfl_above_bed_m": {"type": "number", "description": "high flood level above the bed, when known"},
+  "skew_deg": {"type": "number", "description": "angle between the pier / abutment line and the square to the road, + = turned anticlockwise seen from above"},
+  "gradient": {"type": "number", "description": "rise / run of the deck from start to end (derived from start / end when both are given)"},
+  "pier": {"type": "object", "properties": {"type": {"enum": ["wall", "circular", "twin_circular", "cutwater_masonry", "trestle", "none"]}, "thickness_m": {"type": "number"}}},
+  "abutment": {"type": "object", "properties": {"type": {"enum": ["rcc_wall", "masonry", "anchor", "none"]}}},
+  "railing": {"enum": ["crash_barrier_rcc", "rcc_post", "masonry_parapet", "steel_rail", "cable", "guard_posts", "none"]},
+  "arch": {"type": "object", "properties": {"rise_m": {"type": "number"}, "ring_depth_m": {"type": "number"}, "shape": {"enum": ["segmental", "semicircular"]}}},
+  "truss": {"type": "object", "properties": {"form": {"enum": ["pratt", "warren", "lattice", "bailey_ss", "bailey_ds", "bailey_ts", "bailey_dd"]}, "panel_m": {"type": "number"}, "depth_m": {"type": "number"}}},
+  "jhula": {"type": "object", "properties": {"sag_ratio": {"type": "number"}, "tower_h_m": {"type": "number"}, "walkway_m": {"type": "number"}, "deck": {"enum": ["timber", "steel"]}}},
+  "culvert": {"type": "object", "properties": {"cells": {"type": "integer", "minimum": 1}, "cell_h_m": {"type": "number"}, "barrel_len_m": {"type": "number"}, "vented": {"type": "boolean"}}},
+  "material": {"enum": ["concrete", "stone", "steel", "timber"]},
+  "age": {"type": "object", "properties": {"year": {"type": "integer"}, "weathering": {"type": "number", "minimum": 0, "maximum": 1}}},
+  "provenance": {"type": "object", "description": "per field: osm | register | photo | code | design | class_estimate (+ note)", "additionalProperties": {"type": "string"}}
+ }
+}

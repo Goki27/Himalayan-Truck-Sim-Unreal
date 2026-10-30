@@ -1,0 +1,4 @@
+{"schema": "hts_bridge/1", "id": "test_box_culvert_2x2", "name": "Test: single-cell 2 x 2 m RCC box culvert under a 7 m NH",
+ "type": "box_culvert", "spans_m": [2.0], "deck_width_m": 7.9, "carriageway_m": 7.0, "deck_top_above_bed_m": 2.72,
+ "culvert": {"cells": 1, "cell_h_m": 2.0}, "pier": {"type": "none"}, "abutment": {"type": "none"}, "railing": "masonry_parapet", "material": "concrete", "age": {"year": 2018, "weathering": 0.3},
+ "provenance": {"spans_m": "read: SP:13 cl.14.5 smallest box 2 x 2", "deck_top_above_bed_m": "derived: 2.0 + 2 x 0.36 (MoST SD/107 OCR), no cushion"}}

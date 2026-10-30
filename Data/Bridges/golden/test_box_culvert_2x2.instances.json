@@ -1,0 +1,424 @@
+{
+"schema": "hts_bridge_instances/1",
+"id": "test_box_culvert_2x2",
+"type": "box_culvert",
+"frame": "bridge frame: origin = road surface on the centre line at the start, +X along the road, +Y left, Z up, metres",
+"euler": "XYZ (Blender) degrees; UE: Roll = X, Pitch = -Y, Yaw = -Z after the Y flip of the FBX import",
+"count": 23,
+"instances": [
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+-4.45,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+-3.4611,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+-2.4722,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+-1.4833,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+-0.4944,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+0.4944,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+1.4833,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+2.4722,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BoxCell_2x2_1m",
+"loc": [
+1.36,
+3.4611,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9889,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_MasonryParapet_L2",
+"loc": [
+0.0,
+3.95,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.36,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_MasonryParapet_L2",
+"loc": [
+2.72,
+-3.95,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.36,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+-4.45,
+-1.8133
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+45.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+-4.45,
+-0.9067
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+45.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+-4.45,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+45.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+4.45,
+-1.8133
+],
+"rot_xyz_deg": [
+0.0,
+0.0,
+-45.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+4.45,
+-0.9067
+],
+"rot_xyz_deg": [
+0.0,
+0.0,
+-45.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+4.45,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+0.0,
+-45.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+2.72,
+-4.45,
+-1.8133
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+135.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+2.72,
+-4.45,
+-0.9067
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+135.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+2.72,
+-4.45,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+135.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+2.72,
+4.45,
+-1.8133
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-135.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+2.72,
+4.45,
+-0.9067
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-135.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+2.72,
+4.45,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-135.0
+],
+"scale": [
+1.0,
+1.0,
+0.9067
+]
+}
+]
+}

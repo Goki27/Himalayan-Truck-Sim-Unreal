@@ -1,0 +1,102 @@
+"""Break tests of the bridge kit (Blender headless): blender -b --factory-startup --python-exit-code 1 --python break_bridge_kit.py
+Each case tries to make the kit do the wrong thing quietly; it must refuse loudly or stay bounded instead."""
+import bpy, json, math, os, shutil, stat, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import make_bridge_kit as K
+import bridge_params as BP
+import hts_gn
+R = []
+
+
+def check(name, ok, detail=''):
+    R.append(bool(ok)); print(('PASS  ' if ok else 'FAIL  ') + name + (('   ' + str(detail)) if detail != '' else ''))
+
+
+# 1 shared textures missing: refuse, write nothing into the folder
+empty = tempfile.mkdtemp(prefix='hts_notex_'); real = K.TEX_DIR; K.TEX_DIR = empty
+try:
+    K.build_all(None, export=False); check('missing textures refused', False, 'built anyway')
+except RuntimeError as ex:
+    check('missing textures refused', True, str(ex)[:70])
+check('nothing written into the texture folder', os.listdir(empty) == [], os.listdir(empty))
+K.TEX_DIR = real; shutil.rmtree(empty, ignore_errors=True)
+
+man = K.build_all(None, export=False)
+base = json.load(open(os.path.join(K.EXAMPLES, 'test_rcc_girder_3x20.json'), encoding='utf-8'))
+
+# 2 hostile parameter files through the driver: every one must raise ValueError before the generator sees it
+for name, change in [('zero span', dict(spans_m=[0.0])), ('500 m RCC span', dict(spans_m=[500.0])), ('negative height', dict(deck_top_above_bed_m=-3.0)),
+                     ('NaN width', dict(deck_width_m=float('nan'))), ('no spans', dict(spans_m=[])), ('skew 89 deg', dict(skew_deg=89.0)),
+                     ('gradient 1.0', dict(gradient=1.0)), ('type missing', dict(type=None)), ('10000 spans', dict(spans_m=[20.0] * 10000)),
+                     ('jhula 500 m with a 3 m tower', dict(type='jhula', spans_m=[500.0], carriageway_m=1.06, deck_width_m=1.3, jhula=dict(sag_ratio=0.09, tower_h_m=3.0))),
+                     ('jhula with a tower too low for its sag', dict(type='jhula', spans_m=[100.0], carriageway_m=1.06, deck_width_m=1.3, jhula=dict(sag_ratio=0.12, tower_h_m=4.0))),
+                     ('arch taller than the deck height', dict(type='masonry_arch', spans_m=[30.8], length_m=40.0, railing='masonry_parapet', deck_top_above_bed_m=4.0, arch=dict(rise_m=7.7)))]:
+    p = dict(base, **change)
+    try:
+        K.assemble(p, 'BR_hostile'); check('driver refuses: ' + name, False, 'assembled')
+    except ValueError as ex:
+        check('driver refuses: ' + name, True, str(ex)[:90])
+    except Exception as ex:
+        check('driver refuses: ' + name, False, 'wrong error %s %s' % (type(ex).__name__, ex))
+
+# 3 hostile numbers straight into the GN groups (an artist typing in the modifier, bypassing the validator): bounded, no crash, nothing below a sane floor
+ob = K.assemble(base, 'BR_direct')
+mod = ob.modifiers['HTS_Bridge']
+for name, vals in [('zero length', dict(LengthM=0.0)), ('negative height', dict(HeightM=-5.0)), ('zero spans', dict(Spans=0.0)), ('huge length', dict(LengthM=2000.0, Spans=1.0)),
+                   ('girders 0', dict(Girders=0.0)), ('NaN height', dict(HeightM=float('nan')))]:
+    K.apply_params(ob, base)
+    try:
+        for k, v in vals.items(): hts_gn.set_input(mod, k, v)
+        ob.update_tag(); n = len(hts_gn.instances_of(ob))
+        check('GN stays bounded: ' + name, n <= 400000, n)
+    except Exception as ex:
+        check('GN stays bounded: ' + name, False, repr(ex)[:90])
+bpy.data.objects.remove(ob, do_unlink=True)
+
+# 4 export to a folder that cannot be made
+try:
+    K.build_all('Q:/no/such/drive/bridges', export=True); check('bad output folder refused', False, 'reported success')
+except Exception as ex:
+    check('bad output folder refused', True, type(ex).__name__)
+
+# 5 export to a path with spaces and non-ASCII; over a stale file (kept, not deleted); every FBX re-imports at real size
+out = os.path.join(tempfile.gettempdir(), 'hts bridge ä प')
+shutil.rmtree(out, ignore_errors=True); os.makedirs(os.path.join(out, 'fbx'))
+open(os.path.join(out, 'fbx', 'SM_HTS_Br_Stale.fbx'), 'w').write('x')
+try:
+    man = K.build_all(out, export=True, blend=True)
+    fb = os.path.join(out, 'fbx')
+    check('odd output path: every piece written', all(os.path.getsize(os.path.join(fb, n + '.fbx')) > 1000 for n in man['pieces']), len(man['pieces']))
+    check('stale file not deleted', os.path.exists(os.path.join(fb, 'SM_HTS_Br_Stale.fbx')))
+    check('blend saved', os.path.exists(os.path.join(out, K.BLEND_NAME)))
+    check('manifest written', os.path.exists(os.path.join(fb, 'bridge_kit_manifest.json')))
+    # round trip: 3 pieces back through the FBX importer keep their size (cm in the file, legacy importer convention)
+    for n in ('SM_HTS_Br_DeckSlab_2x2', 'SM_HTS_Br_BaileyPanel', 'SM_HTS_Br_Voussoir_D1p2_W2'):
+        before = set(bpy.data.objects); bpy.ops.import_scene.fbx(filepath=os.path.join(fb, n + '.fbx'))
+        new = [o for o in set(bpy.data.objects) - before if o.type == 'MESH' and not o.name.startswith('UCX_')]
+        o = new[0]; dims = [round(v, 3) for v in o.dimensions]; want = man['pieces'][n]['size']
+        check('FBX round trip keeps the size: ' + n, all(abs(a - b) < 0.01 for a, b in zip(sorted(dims), sorted(want))), (dims, want))
+        for o in set(bpy.data.objects) - before: bpy.data.objects.remove(o, do_unlink=True)
+except Exception as ex:
+    check('odd output path works', False, repr(ex)[:120])
+
+# 6 read-only target file: the export must fail loudly, not report success
+ro = os.path.join(out, 'fbx', 'SM_HTS_Br_DeckSlab_2x2.fbx')
+if os.path.exists(ro):
+    os.chmod(ro, stat.S_IREAD)
+    try:
+        K.build_all(out, export=True, blend=False); check('read-only FBX refused', False, 'no error')
+    except Exception as ex:
+        check('read-only FBX refused', True, type(ex).__name__)
+    os.chmod(ro, stat.S_IWRITE | stat.S_IREAD)
+shutil.rmtree(out, ignore_errors=True)
+
+# 7 the golden check catches a moved piece (tests the test)
+gfile = os.path.join(BP.DATA, 'golden', 'test_rcc_girder_3x20.instances.json')
+gold = json.load(open(gfile, encoding='utf-8')); ob = K.assemble(base, 'BR_gold'); now = K.golden(ob, base)
+gold['instances'][5]['loc'][2] += 0.05
+same = all(a['piece'] == b['piece'] and max(abs(x - y) for x, y in zip(a['loc'], b['loc'])) < 0.01 for a, b in zip(gold['instances'], now['instances']))
+check('golden comparison catches a 5 cm move', not same)
+
+print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
+sys.exit(0 if all(R) else 1)

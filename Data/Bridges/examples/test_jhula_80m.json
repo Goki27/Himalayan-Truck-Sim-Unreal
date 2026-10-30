@@ -1,0 +1,4 @@
+{"schema": "hts_bridge/1", "id": "test_jhula_80m", "name": "Test: 80 m jhula pul, Nepal SSTB walkway, Kumaon masonry portal towers (photo B01)",
+ "type": "jhula", "spans_m": [80.0], "deck_width_m": 1.3, "carriageway_m": 1.06, "deck_top_above_bed_m": 9.0,
+ "jhula": {"sag_ratio": 0.09, "deck": "steel"}, "pier": {"type": "none"}, "abutment": {"type": "anchor"}, "railing": "cable", "material": "steel", "age": {"year": 1995, "weathering": 0.6},
+ "provenance": {"carriageway_m": "read: S18 SSTB walkway 1.06", "jhula": "read: suspension type sag 0.075-0.14 L (S19 F3), 0.09 chosen; tower height fitted", "deck_top_above_bed_m": "design (freeboard >= 5 m, S18)"}}

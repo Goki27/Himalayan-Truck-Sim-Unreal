@@ -1,0 +1,2476 @@
+{
+"schema": "hts_bridge_instances/1",
+"id": "test_bailey_ds_30m",
+"type": "bailey",
+"frame": "bridge frame: origin = road surface on the centre line at the start, +X along the road, +Y left, Z up, metres",
+"euler": "XYZ (Blender) degrees; UE: Roll = X, Pitch = -Y, Yaw = -Z after the Y flip of the FBX import",
+"count": 137,
+"instances": [
+{
+"piece": "SM_HTS_Br_AbutBallast_W2_1m",
+"loc": [
+0.0,
+-1.8257,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.619
+]
+},
+{
+"piece": "SM_HTS_Br_AbutBallast_W2_1m",
+"loc": [
+0.0,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.619
+]
+},
+{
+"piece": "SM_HTS_Br_AbutBallast_W2_1m",
+"loc": [
+0.0,
+1.8257,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.619
+]
+},
+{
+"piece": "SM_HTS_Br_AbutBallast_W2_1m",
+"loc": [
+30.48,
+-1.8257,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.619
+]
+},
+{
+"piece": "SM_HTS_Br_AbutBallast_W2_1m",
+"loc": [
+30.48,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.619
+]
+},
+{
+"piece": "SM_HTS_Br_AbutBallast_W2_1m",
+"loc": [
+30.48,
+1.8257,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.619
+]
+},
+{
+"piece": "SM_HTS_Br_AbutShelf_W2",
+"loc": [
+0.0,
+-1.8257,
+-0.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_AbutShelf_W2",
+"loc": [
+0.0,
+0.0,
+-0.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_AbutShelf_W2",
+"loc": [
+0.0,
+1.8257,
+-0.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_AbutShelf_W2",
+"loc": [
+30.48,
+-1.8257,
+-0.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_AbutShelf_W2",
+"loc": [
+30.48,
+0.0,
+-0.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_AbutShelf_W2",
+"loc": [
+30.48,
+1.8257,
+-0.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+-1.8257,
+-3.2063
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+-1.8257,
+-2.4127
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+-1.8257,
+-1.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+0.0,
+-3.2063
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+0.0,
+-2.4127
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+0.0,
+-1.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+1.8257,
+-3.2063
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+1.8257,
+-2.4127
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+0.0,
+1.8257,
+-1.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+-1.8257,
+-3.2063
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+-1.8257,
+-2.4127
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+-1.8257,
+-1.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+0.0,
+-3.2063
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+0.0,
+-2.4127
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+0.0,
+-1.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+1.8257,
+-3.2063
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+1.8257,
+-2.4127
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_AbutStem_W2_1m",
+"loc": [
+30.48,
+1.8257,
+-1.619
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+0.9128,
+0.7937
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+0.0,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+3.048,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+6.096,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+9.144,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+12.192,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+15.24,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+18.288,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+21.336,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+24.384,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyChess",
+"loc": [
+27.432,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+0.0,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+0.0,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+0.0,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+0.0,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+30.48,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+30.48,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+30.48,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyEndPost",
+"loc": [
+30.48,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+0.0,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+0.0,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+0.0,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+0.0,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+3.048,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+3.048,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+3.048,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+3.048,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+6.096,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+6.096,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+6.096,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+6.096,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+9.144,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+9.144,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+9.144,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+9.144,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+12.192,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+12.192,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+12.192,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+12.192,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+15.24,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+15.24,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+15.24,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+15.24,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+18.288,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+18.288,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+18.288,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+18.288,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+21.336,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+21.336,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+21.336,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+21.336,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+24.384,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+24.384,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+24.384,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+24.384,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+27.432,
+-2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+27.432,
+-1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+27.432,
+1.9385,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyPanel",
+"loc": [
+27.432,
+2.1885,
+-0.509
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyRamp",
+"loc": [
+0.0,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyRamp",
+"loc": [
+30.48,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+0.0,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+3.048,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+6.096,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+9.144,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+12.192,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+15.24,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+18.288,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+21.336,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+24.384,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyStringers",
+"loc": [
+27.432,
+0.0,
+-0.051
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+0.0,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+1.524,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+3.048,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+4.572,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+6.096,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+7.62,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+9.144,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+10.668,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+12.192,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+13.716,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+15.24,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+16.764,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+18.288,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+19.812,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+21.336,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+22.86,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+24.384,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+25.908,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+27.432,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+28.956,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_BaileyTransom",
+"loc": [
+30.48,
+0.0,
+-0.153
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+-2.5135,
+-3.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+-2.5135,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+-2.5135,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+-2.5135,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+2.5135,
+-3.0
+],
+"rot_xyz_deg": [
+0.0,
+0.0,
+-45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+2.5135,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+0.0,
+-45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+2.5135,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+0.0,
+-45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+0.0,
+2.5135,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+0.0,
+-45.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+-2.5135,
+-3.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+-2.5135,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+-2.5135,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+-2.5135,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+2.5135,
+-3.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+2.5135,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+2.5135,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_WingWall_L4_1m",
+"loc": [
+30.48,
+2.5135,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-135.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+}
+]
+}

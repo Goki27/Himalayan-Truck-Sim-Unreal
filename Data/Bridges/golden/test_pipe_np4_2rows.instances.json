@@ -1,0 +1,226 @@
+{
+"schema": "hts_bridge_instances/1",
+"id": "test_pipe_np4_2rows",
+"type": "pipe_culvert",
+"frame": "bridge frame: origin = road surface on the centre line at the start, +X along the road, +Y left, Z up, metres",
+"euler": "XYZ (Blender) degrees; UE: Roll = X, Pitch = -Y, Yaw = -Z after the Y flip of the FBX import",
+"count": 12,
+"instances": [
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+1.8,
+-4.95,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+1.8,
+-2.45,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+1.8,
+0.05,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+1.8,
+2.55,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+5.4,
+-4.95,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+5.4,
+-2.45,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+5.4,
+0.05,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_PipeBarrel_D1p2_L2p5",
+"loc": [
+5.4,
+2.55,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+0.99,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Rd_Culvert_Head_D1200",
+"loc": [
+1.8,
+-4.95,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Rd_Culvert_Head_D1200",
+"loc": [
+1.8,
+4.95,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Rd_Culvert_Head_D1200",
+"loc": [
+5.4,
+-4.95,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+-180.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Rd_Culvert_Head_D1200",
+"loc": [
+5.4,
+4.95,
+-2.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+}
+]
+}
