@@ -15,7 +15,7 @@ Sky, weather, presets and the road-wetness model are in `WEATHER_SYSTEM.md`; thi
 | Wet look numbers | `Source/HimalayanTruckSim/World/Core/HtsEnvWetLook.h` (pinned to the HLSL of `MF_HTS_WeatherSurface` by a test) | `Tests/WorldCore/Test_EnvWetLook.cpp` |
 | Graphics default (Epic) and the fog grid at High | `Source/HimalayanTruckSim/UI/Core/HtsUiSettings.h`, `Config/DefaultScalability.ini` | `Tests/UiCore/Test_Settings.cpp` |
 
-Commits on main (not pushed): 84dc6f837 lamp core (lens luminance, AIS-010 refit, UMTRI fall-off), ed206bfc1 lens glow in the component, 9e83545a0 the drawn beam refitted to UMTRI, 39f5c14aa then db25a217e night exposure floor, 0be459495 overcast diffuse light, 45a8adbed StormInCloud / StormBelowCloud, 4ef73c798 wet look + frozen-clock surfaces, 9901bd862 / 55e546297 Epic default, the overcast tint (this file's commit).
+Commits on main (not pushed): 84dc6f837 lamp core (lens luminance, AIS-010 refit, UMTRI fall-off), ed206bfc1 lens glow in the component, 9e83545a0 the drawn beam refitted to UMTRI, 39f5c14aa then db25a217e night exposure floor, 0be459495 overcast diffuse light, 45a8adbed StormInCloud / StormBelowCloud, 4ef73c798 wet look + frozen-clock surfaces, 9901bd862 / 55e546297 Epic default, 303c37e8b the overcast tint and this file; proof frames in `Benchmarks/2026-10-30_lighting/`.
 
 ## 2. The dipped beam
 
@@ -70,7 +70,7 @@ The core sets the exposure from `SceneLux` = sun on the ground + `SkyLux`, but t
 
 - `Look.SkyDiffuseBoost` = SkyLux / (ClearSky x SunTopLux / 127,500), 1 .. 12, by day only; the sky actor multiplies the SkyLight intensity and the SkyAtmosphere `SkyLuminanceFactor` by it. Test `EnvState_AnOvercastDayRendersTheDiffuseLightTheCoreAdvertises` (rendered light = SceneLux within 10 %).
 - `Look.SkyDiffuseTint`: the boosted sky is the clear atmosphere's blue (taken as 15,000 K [E]; a clear blue sky is 12,000-27,000 K), an overcast sky is about 6,750 K (uniform overcast 7,000 K, overcast daylight 6,500 K: colour-temperature tables [S2]). Tint = linear sRGB of the Planckian 6,750 K over 15,000 K, luminance 1 = (1.253, 0.964, 0.605), weighted by the cloud's attenuation [P from S2/E]. Applied to the SkyLight colour and the sky luminance. Test `EnvState_AnOvercastSkyLightsInNeutralGreyNotBlue`.
-- Frames: `claude_temp/sky_p5/sheets/overcast_before_after.png` (the boost); the tint compiles and passes its test, its in-game frame was still waiting for the editor lock when this was written.
+- Frames (`Benchmarks/2026-10-30_lighting/`): Kumaon OvercastWet before / boost / boost + tint: the blue cast is gone, neutral grey-green like the Lansdowne monsoon photo. On the corridor start the light is now right for the exposure, but the corridor's pale ground (the road session's landscape material) reads near white (open item 9).
 
 ## 6. Wet roads (see also `WEATHER_SYSTEM.md`)
 
@@ -95,3 +95,4 @@ Frames, sheets (game frame beside a CC reference photo) and reports stay outside
 6. Zone IV 1,000 cd and no sign light with round spots (an IES profile would fix it; the 27 Oct profile lit the whole fog).
 7. Cost of 9 lights a truck and the lens tick for traffic: not measured (perf session).
 8. In-cloud fog thins for a high camera (the height fog sits at the camera): noted, not fixed.
+9. The corridor ground under overcast daylight reads near white after the boost and tint (`Benchmarks/2026-10-30_lighting/overcast_corridor_boost_tint.png`): the corridor's landscape material (road session) is paler than the Kumaon one, and the auto exposure brightens toward its window floor on the dark trees. Its albedo needs the same check as section 4. Not started (no new tasks).
