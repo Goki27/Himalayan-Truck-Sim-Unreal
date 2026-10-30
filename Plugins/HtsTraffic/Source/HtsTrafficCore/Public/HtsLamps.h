@@ -78,7 +78,7 @@ namespace Hts
 	/** One round spot of a beam drawn as several: its intensity on the axis, the cone (full inside Inner, Unreal's squared falloff to Outer), the
 	 *  axis's elevation (up +) and heading (right +) from the lamp's level forward, and how far it is drawn. */
 	struct BeamSpot { double Candela = 0.0, OuterHalfDeg = 0.0, InnerHalfDeg = 0.0, ElevDeg = 0.0, HeadingDeg = 0.0, RangeM = 0.0; };
-	constexpr int MaxBeamSpots = 6;
+	constexpr int MaxBeamSpots = 8;
 	/** The spots that draw one headlamp (28 Oct, the producer: "the beam is a 1 m pencil"; one round cone pitched down lit +-6 deg): the dipped
 	 *  beam as a hot spot toward the kerb, a kerb-side and an oncoming-side spot and a wide near flood, summed within R112 class B for LEFT-hand
 	 *  traffic at its test points with the cut-off CutoffDownDeg under the horizon (the same points DippedBeamShare passes); the main beam adds

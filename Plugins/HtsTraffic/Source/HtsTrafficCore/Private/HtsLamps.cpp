@@ -264,11 +264,16 @@ namespace Hts
 		// zone IV band (2,500 cd under the whole line): 1,000 cd there, and no sign light above the cut-off (points 1-8). Drawn to sqrt(cd) m
 		struct Def { double Cd, Outer, Inner, TopAboveCutoff, Heading, RangeM; };
 		static const Def Dipped[] = {
-			{ 17899.0, 3.56, 2.94, 0.75, -1.5, 140.0 },  // the hot spot toward the kerb: the long reach (75L, 50L, the lane 50-70 m ahead)
-			{ 1659.0, 4.47, 3.93, 0.70, 3.5, 45.0 },     // the oncoming lane under the line
-			{ 2012.0, 4.55, 4.37, 1.00, -6.5, 45.0 },    // the kerb side, up the kink
-			{ 2012.0, 10.40, 9.68, 0.70, -15.0, 45.0 },  // the kerb verge, to -20 deg
-			{ 2012.0, 15.75, 15.40, 0.40, 12.5, 45.0 },  // the oncoming verge, to +20 deg
+			// 30 Oct: refitted to the UMTRI-2003-37 median low beam (Table 4, 20 European lamps) together with the R112 / AIS-010 points: soft edges (inner far under outer), the verges no longer 2-6 times too bright, 8 spots
+			// (the first shadowed, the rest shared by both lamps, no shadow). Debug_FitTheBeamSpots with the UMTRI loss; rms ln error 0.57 (a factor 1.8; the old table 1.03 / 2.8), the lamp flux under 1,000 lm in the fit.
+			{ 18277.0, 3.00, 1.49, 1.15, -1.50, 140.0 },  // the hot spot toward the kerb: the long reach (75L, 50L, the lane 50-70 m ahead), soft edge
+			{ 2287.0, 9.15, 8.48, 0.70, 4.12, 45.0 },     // the oncoming side, wide
+			{ 3713.0, 4.45, 4.26, 2.04, -7.40, 45.0 },    // the kerb side, up the kink
+			{ 2012.0, 16.30, 9.42, 3.66, -17.17, 45.0 },  // the kerb verge
+			{ 2010.0, 13.58, 13.31, 1.39, 12.32, 45.0 },  // the oncoming verge
+			{ 1544.0, 4.91, 2.75, 1.40, 3.50, 45.0 },     // the oncoming lane under the line
+			{ 5310.0, 3.21, 1.63, 2.42, -5.00, 45.0 },    // the kerb road ahead, close
+			{ 1054.0, 5.01, 3.61, 1.20, 1.50, 45.0 },     // the lane in front
 		};
 		int N = 0;
 		for (const Def& D : Dipped)

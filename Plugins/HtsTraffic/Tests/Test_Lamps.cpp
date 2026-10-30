@@ -655,7 +655,7 @@ HTS_TEST(Lamps_TheSpotBeamIsR112ClassBForLeftHandTraffic)
 	double Max = 0.0;
 	for (double A = 5.0; A <= 120.0; A += 0.5) for (double Side = -8.0; Side <= 8.0; Side += 1.0) Max = std::max(Max, SpotsRoadLux(T, NT, H, A, Side)); // from 5 m: under the bumper is not seen from the cab
 	HTS_CHECK_MSG(Max <= 100.0, "road lux max " + std::to_string(Max));
-	HTS_CHECK_MSG(SpotsRoadLux(T, NT, H, 10.0, 0.0) >= 5.0 && SpotsRoadLux(T, NT, H, 10.0, 0.0) <= 14.0, "10 m ahead " + std::to_string(SpotsRoadLux(T, NT, H, 10.0, 0.0)) + " lux"); // 30 Oct: was at least 10 (22 drawn): the near road clipped to white
+	HTS_CHECK_MSG(SpotsRoadLux(T, NT, H, 10.0, 0.0) >= 1.8 && SpotsRoadLux(T, NT, H, 10.0, 0.0) <= 4.5, "10 m ahead " + std::to_string(SpotsRoadLux(T, NT, H, 10.0, 0.0)) + " lux"); // 30 Oct: UMTRI-2003-37 window (1.8 .. 4.5 a lamp; the median lamp gives 2.6 at that angle); was 5 .. 14 (a design value); was at least 10 (22 drawn): the near road clipped to white
 	HTS_CHECK_MSG(SpotsRoadLux(T, NT, H, 15.0, -5.0) >= 0.5 && SpotsRoadLux(T, NT, H, 15.0, 5.0) >= 0.5, "the verges 5 m aside at 15 m");
 	HTS_CHECK_MSG(SpotsRoadLux(T, NT, H, 50.0, -1.0) >= 0.15, "the lane 50 m ahead " + std::to_string(SpotsRoadLux(T, NT, H, 50.0, -1.0)) + " lux");
 	// broken input
@@ -722,6 +722,43 @@ namespace
 		for (const FitSpot& F : P) S.push_back(BeamSpot{ std::max(F.Cd, 0.0), F.Outer, F.Outer * std::clamp(F.InnerShare, 0.05, 0.98), -C + F.Top - F.Outer, F.Heading, 140.0 });
 		return S;
 	}
+	/** UMTRI-2003-37 Table 4, median cd of 20 European halogen low beams (12.8 V), rows 1 D .. 5 D below the axis; the left half is the oncoming side of a right-hand-traffic lamp (our right, +heading in left-hand traffic),
+	 *  the right half the kerb side (our left, -heading). Columns: left 45L .. 0 (23 values), right 0.5R .. 45R (22 values). Checked against the PDF (refs/UMTRI-2003-37.SOURCE.txt). */
+	struct UmtriRow { double DownDeg; double Left[23]; double Right[22]; };
+	const double UmtriLeftDeg[23] = { 45, 40, 35, 30, 25, 20, 15, 10, 9, 8, 7, 6, 5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5, 0 };
+	const double UmtriRightDeg[22] = { 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45 };
+	const UmtriRow UmtriRows[] = {
+		{ 1.0, { 18, 23, 34, 66, 140, 222, 343, 858, 1087, 1303, 1548, 1939, 2226, 2435, 2773, 3080, 3317, 3606, 3909, 4303, 4829, 5678, 7744 }, { 10418, 13340, 14238, 14134, 13278, 11974, 10568, 8604, 7041, 6129, 4925, 4177, 3431, 2614, 2046, 805, 374, 184, 78, 40, 12, 6 } },
+		{ 1.5, { 19, 23, 42, 87, 243, 463, 1026, 2436, 3093, 3743, 4641, 5189, 6291, 6563, 7364, 8362, 8653, 9187, 9874, 10615, 12409, 12675, 14242 }, { 15185, 16848, 16582, 15552, 14166, 13119, 11891, 10502, 9244, 7760, 6239, 5083, 4285, 3000, 2373, 1172, 496, 179, 86, 44, 12, 7 } },
+		{ 2.0, { 20, 28, 45, 105, 341, 714, 1663, 3702, 4294, 5022, 5394, 6228, 7748, 8529, 9397, 10211, 10905, 11736, 12599, 13716, 14302, 14482, 16128 }, { 17250, 16410, 15291, 14418, 13589, 12543, 11683, 11033, 9952, 8830, 7254, 6132, 5300, 4196, 3382, 1812, 580, 269, 102, 52, 12, 7 } },
+		{ 3.0, { 25, 32, 48, 134, 437, 1141, 2396, 4131, 5018, 5701, 6075, 6647, 7379, 7808, 8286, 8882, 9378, 9740, 10003, 9994, 10008, 10925, 10709 }, { 10310, 10145, 10099, 10333, 10285, 9780, 9063, 8390, 8038, 7842, 6715, 5876, 5188, 4737, 4466, 2152, 708, 326, 141, 57, 13, 5 } },
+		{ 4.0, { 18, 47, 57, 191, 516, 1301, 2373, 3443, 3733, 4165, 4336, 4638, 4926, 5208, 5395, 5568, 5642, 5719, 5891, 6089, 6423, 6369, 6248 }, { 6174, 6288, 6205, 6026, 5862, 5811, 5743, 5585, 5419, 5298, 4756, 4197, 4061, 3805, 3599, 2282, 931, 370, 171, 55, 13, 5 } },
+		{ 5.0, { 24, 41, 75, 207, 601, 1384, 2190, 2756, 2941, 3081, 3099, 3425, 3693, 3779, 3801, 3832, 3838, 4037, 4091, 4032, 3917, 3856, 3920 }, { 4014, 3983, 4065, 4210, 4239, 4222, 4200, 4175, 4096, 3977, 3694, 3462, 3133, 2914, 2801, 1794, 944, 356, 148, 63, 12, 5 } },
+	};
+	/** Mean squared natural-log error of a beam against the UMTRI medians (x TruckScale: the truck's 1,200 lm H4 against the cars' lamps; the model's cut-off line at 0.57 against the data's 0.85 D: the elevation is shifted by 0.28),
+	 *  from 30 deg left of the kerb side to 30 deg right, with 100 cd of floor so the dark far field does not dominate. */
+	double UmtriError(const std::function<double(double, double)>& I)
+	{
+		constexpr double TruckScale = 1.16;
+		double Sum = 0.0; int N = 0;
+		for (const UmtriRow& R : UmtriRows)
+		{
+			for (int K = 0; K < 23; ++K) if (UmtriLeftDeg[K] <= 30.0) { const double M = I(-(R.DownDeg - 0.28), +UmtriLeftDeg[K]); const double E = std::log((M + 100.0) / (TruckScale * R.Left[K] + 100.0)); Sum += E * E; ++N; }
+			for (int K = 0; K < 22; ++K) if (UmtriRightDeg[K] <= 30.0) { const double M = I(-(R.DownDeg - 0.28), -UmtriRightDeg[K]); const double E = std::log((M + 100.0) / (TruckScale * R.Right[K] + 100.0)); Sum += E * E; ++N; }
+		}
+		return N ? Sum / N : 0.0;
+	}
+	/** All the light of a lamp's spots, lumen, on a coarse grid (the fit calls it thousands of times; SpotsLumens uses 0.1 x 0.25 deg). */
+	double CoarseLumens(const std::vector<BeamSpot>& S)
+	{
+		double Sum = 0.0;
+		for (double E = -45.0; E <= 20.0; E += 0.5)
+		{
+			const double W = std::cos(E * Pi / 180.0) * (0.5 * Pi / 180.0) * (1.0 * Pi / 180.0);
+			for (double H = -90.0; H < 90.0; H += 1.0) Sum += SpotsCandela(S.data(), static_cast<int>(S.size()), E, H) * W;
+		}
+		return Sum;
+	}
 	/** What Lamps_TheSpotBeamIsR112ClassBForLeftHandTraffic asks, as one number (0 = every check passes), with a small push toward less light. */
 	double BeamLoss(const std::vector<FitSpot>& P)
 	{
@@ -733,16 +770,18 @@ namespace
 		L += Shortfall(I(-0.86, -1.72), 11000.0) + Excess(I(-0.86, 3.43), 8800.0) + Shortfall(I(-0.86, 0.0), 5600.0);
 		L += Shortfall(I(-1.72, -9.0), 1900.0) + Shortfall(I(-1.72, 9.0), 1900.0);
 		double ZoneI = 0.0, ZoneIV = 1e9, ZoneIII = 0.0;
-		for (double Up = -1.72; Up >= -4.0; Up -= 0.2) for (double R = -9.0; R <= 9.0; R += 1.0) ZoneI = std::max(ZoneI, I(Up, R));
+		for (double Up = -1.72; Up >= -4.0; Up -= 0.1) for (double R = -9.0; R <= 9.0; R += 0.5) ZoneI = std::max(ZoneI, I(Up, R));
 		for (double Up = -1.72; Up <= -0.86; Up += 0.1) for (double R = -5.15; R <= 5.15; R += 0.5) ZoneIV = std::min(ZoneIV, I(Up, R));
-		for (double Up = 0.0; Up <= 4.0; Up += 0.2) for (double R = -8.0; R <= 8.0; R += 0.5) if (Up >= 1.5 || R >= 0.0) ZoneIII = std::max(ZoneIII, I(Up, R));
+		for (double Up = 0.0; Up <= 4.0; Up += 0.1) for (double R = -8.0; R <= 8.0; R += 0.25) if (Up >= 1.5 || R >= 0.0) ZoneIII = std::max(ZoneIII, I(Up, R));
 		L += Excess(ZoneI, 1.9 * I(-0.86, -1.72)) + Excess(ZoneIII, 410.0) + Shortfall(ZoneIV, 1100.0);
-		L += Shortfall(I(-3.0, -20.0), 600.0) + Shortfall(I(-3.0, 20.0), 600.0) + Shortfall(I(-1.5, -10.0), 1.2 * I(-1.5, 10.0));
+		L += Shortfall(I(-3.0, -20.0), 600.0) + Shortfall(I(-3.0, 20.0), 600.0) + Shortfall(I(-1.5, -10.0), 0.9 * I(-1.5, 10.0));
+		L += 0.5 * UmtriError(I);   // 30 Oct: the real median low beam (UMTRI-2003-37): no hard-edged hot spot, no over-lit verges
+		L += 3.0 * Excess(CoarseLumens(S), 1000.0);   // a lamp cannot give more than its bulb (1,200 lm H4): the old table drew 1,666
 		const std::vector<BeamSpot> T = SpotsOf(P, DippedBeam(1.19).AimDownDeg);
 		const int NT = static_cast<int>(T.size());
 		double Max = 0.0;
 		for (double A = 5.0; A <= 60.0; A += 1.0) for (double Side = -8.0; Side <= 8.0; Side += 2.0) Max = std::max(Max, SpotsRoadLux(T.data(), NT, 1.19, A, Side));
-		L += Excess(Max, 90.0) + Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 10.0, 0.0), 5.5) + Excess(SpotsRoadLux(T.data(), NT, 1.19, 10.0, 0.0), 12.5);
+		L += Excess(Max, 90.0) + Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 10.0, 0.0), 1.8) + Excess(SpotsRoadLux(T.data(), NT, 1.19, 10.0, 0.0), 4.2);   // 30 Oct: UMTRI-based 10 m window (shape gives 2.6 lx a lamp)
 		for (const double Hd : { -1.5, 0.0, 3.5 }) L += Excess(I(-0.57 - 6.0, Hd), 7000.0);   // the near road (30 Oct): 6 deg under the line at most ~40 % of the peak
 		L += Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 15.0, -5.0), 0.6) + Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 15.0, 5.0), 0.6) + Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 50.0, -1.0), 0.17);
 		double Cd = 0.0;
@@ -757,8 +796,8 @@ HTS_TEST(Debug_FitTheBeamSpots)
 {
 	if (HtsTest::Setting("fit").empty()) return;
 	std::vector<FitSpot> P = {
-		{ 15000.0, 4.0, 0.9, 0.45, -1.5 }, { 4000.0, 6.0, 0.88, 0.4, 3.5 }, { 4000.0, 6.0, 0.88, 1.0, -6.5 }, { 4000.0, 11.0, 0.85, 0.7, -15.0 },
-		{ 3000.0, 11.0, 0.85, 0.1, 14.0 },
+		{ 17899.0, 3.56, 0.826, 0.75, -1.5 }, { 1659.0, 4.47, 0.879, 0.70, 3.5 }, { 2012.0, 4.55, 0.96, 1.00, -6.5 }, { 2012.0, 10.40, 0.931, 0.70, -15.0 },
+		{ 2012.0, 15.75, 0.978, 0.40, 12.5 }, { 1500.0, 8.0, 0.4, 0.5, 5.0 }, { 1500.0, 8.0, 0.4, 0.5, -5.0 }, { 800.0, 14.0, 0.4, 0.3, 0.0 },
 	};
 	{
 		const std::vector<BeamSpot> S0 = SpotsOf(P, 0.57);
@@ -772,12 +811,12 @@ HTS_TEST(Debug_FitTheBeamSpots)
 	double Best = BeamLoss(P);
 	unsigned Seed = 7u;
 	const auto Rnd = [&Seed]() { Seed = Seed * 1103515245u + 12345u; return ((Seed >> 8) % 20001) / 10000.0 - 1.0; };
-	for (int Restart = 0; Restart < 8; ++Restart)
+	for (int Restart = 0; Restart < 24; ++Restart)
 	{
 	if (Restart > 0)
 	{
 		std::vector<FitSpot> Kick = P;
-		for (FitSpot& F : Kick) { F.Cd *= 1.0 + 0.3 * Rnd(); F.Top += 0.3 * Rnd(); F.Heading += 1.0 * Rnd(); }
+		for (FitSpot& F : Kick) { F.Cd *= 1.0 + 0.3 * Rnd(); F.Top += 0.3 * Rnd(); F.Heading += 1.0 * Rnd(); F.Outer *= 1.0 + 0.1 * Rnd(); F.InnerShare = std::clamp(F.InnerShare + 0.1 * Rnd(), 0.05, 0.98); }
 		if (BeamLoss(Kick) < Best * 1.5) P = Kick;
 		Best = BeamLoss(P);
 	}
@@ -804,6 +843,7 @@ HTS_TEST(Debug_FitTheBeamSpots)
 	for (const FitSpot& F : P) std::printf("    { %.0f, %.2f, %.2f, %.2f, %.2f },\n", F.Cd, F.Outer, F.Outer * F.InnerShare, F.Top, F.Heading);
 	const std::vector<BeamSpot> S = SpotsOf(P, 0.57);
 	std::printf("    fails: %s\n", Joined(R112DippedFails([&](double U, double R) { return SpotsCandela(S.data(), static_cast<int>(S.size()), U, R); }, true)).c_str());
+	std::printf("    UMTRI rms ln error %.3f\n", std::sqrt(UmtriError([&](double U, double R) { return SpotsCandela(S.data(), static_cast<int>(S.size()), U, R); })));
 }
 
 namespace
@@ -895,4 +935,22 @@ HTS_TEST(Lamps_BreakTheNearRoadFallOff)
 	const double NaN = std::numeric_limits<double>::quiet_NaN(), Inf = std::numeric_limits<double>::infinity();
 	for (const double E : { NaN, Inf, -Inf, 1e300, -1e300 })
 		HTS_CHECK(DippedBeamShare(E, 0.0, 1.0) == 0.0 || (std::isfinite(DippedBeamShare(E, 0.0, 1.0)) && DippedBeamShare(E, 0.0, 1.0) >= 0.0));
+}
+
+HTS_TEST(Lamps_TheDrawnBeamIsTheMedianEuropeanLowBeamNotASpotlight)
+{
+	// 30 Oct (the producer: "spotlight"; the head: the white wedges on verges and cut faces): the beam the engine draws against the median of UMTRI-2003-37 (20 European halogen low beams, rows 1 D .. 5 D, 30 deg
+	// each side, x1.16 for the truck's lamp) as a mean squared natural-log error with a 100 cd floor. The table before this fit scored 1.03 (a factor 2.8 on average: hard-edged 17,899 cd disc, verges 2-6 times too
+	// bright, nothing at 20 deg and more); now about 0.57 (1.8). The hot spot's edge is soft (inner under 60 % of outer: Unreal's squared falloff over 1.2 deg instead of 0.6), the verges 20 deg out are not
+	// brighter than twice the median lamp at 3 D, and no spot is brighter than the hot spot.
+	BeamSpot S[MaxBeamSpots];
+	const int N = HeadlampSpots(false, 0.57, S);
+	const auto Drawn = [&](double Up, double Right) { return SpotsCandela(S, N, Up, Right); };
+	const double Rms = std::sqrt(UmtriError(Drawn));
+	HTS_CHECK_MSG(Rms <= 0.65, "rms ln error against the UMTRI median " + std::to_string(Rms));
+	HTS_CHECK_MSG(S[0].InnerHalfDeg <= 0.6 * S[0].OuterHalfDeg, "the hot spot's edge is soft: inner " + std::to_string(S[0].InnerHalfDeg) + " of outer " + std::to_string(S[0].OuterHalfDeg));
+	for (const double H : { -20.0, 20.0 }) HTS_CHECK_MSG(Drawn(-(3.0 - 0.28), H) <= 2.0 * 1.16 * (H < 0 ? 708.0 : 1141.0) + 400.0, "3 D, " + std::to_string(H) + " deg: " + std::to_string(Drawn(-(3.0 - 0.28), H)) + " cd");
+	for (int I = 1; I < N; ++I) HTS_CHECK(S[I].Candela < S[0].Candela);
+	const double Lm = SpotsLumens(S, N);
+	HTS_CHECK_MSG(Lm <= 1050.0, "one lamp's light " + std::to_string(Lm) + " lm");
 }
