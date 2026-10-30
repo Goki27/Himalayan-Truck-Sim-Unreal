@@ -2,6 +2,7 @@
 #include "HtsRoadClasses.h"
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
+#include "HtsCorridorMaterial.h"
 #include "HtsCorridorOsm.h"
 #include "HtsCorridorRoads.h"
 #include "HtsHeightField.h"

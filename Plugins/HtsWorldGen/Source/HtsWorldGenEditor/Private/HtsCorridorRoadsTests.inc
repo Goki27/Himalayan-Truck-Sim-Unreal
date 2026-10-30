@@ -194,6 +194,17 @@ void CorridorRoads(FChecks& C, const FString& Work)
 	C.Check(Res.Stations > 100 && Res.WidthWorstM <= 1e-3 && Res.NarrowedStations == 0, FString::Printf(TEXT("R3 mesh carriageway = record width at all %d stations (worst %.4f m, %d narrowed)"), Res.Stations, Res.WidthWorstM, Res.NarrowedStations));
 	C.Check(Res.Mesh.Tips == 0 && Res.Mesh.DeadEndPads == 0 && Res.Mesh.Widened == 0 && Res.Mesh.ApexesWidened == 0, TEXT("R3 no tip, cap, turning area, widening or widened apex"));
 	C.Check(Res.Mesh.PadsBuilt == 1, FString::Printf(TEXT("R3 one junction surface (got %d)"), Res.Mesh.PadsBuilt));
+	// R3b (frames of 30 Oct: the corridor roads drew as dirt) vertex G is the road material's edge dirt; without a shoulder the 19:1 formula ran it across the whole carriageway
+	bool bClean = Res.Strips.Strips.Num() > 0;
+	int32 Unpaved = 0, Paved = 0;
+	for (const FHtsStrip& St : Res.Strips.Strips)
+	{
+		if (St.Stations() < 2) continue;
+		const bool bU = St.Cond.IsValid() && St.Cond->IsUnpaved();
+		(bU ? Unpaved : Paved) += 1;
+		for (const FColor& Cv : St.C) bClean &= Cv.G == 0 && Cv.B == (bU ? 255 : 0);
+	}
+	C.Check(bClean && Unpaved > 0 && Paved > 0, FString::Printf(TEXT("R3b shoulderless strips: no edge dirt (G 0); gravel blend (B) only on unpaved roads (the track: %d unpaved, %d paved strips)"), Unpaved, Paved));
 	bool bFinite = true;
 	for (const auto& Kv : Res.Cells->All()) for (const FVector3d& P : Kv.Value.P) bFinite &= FMath::IsFinite(P.X) && FMath::IsFinite(P.Y) && FMath::IsFinite(P.Z);
 	C.Check(bFinite, TEXT("R3 every mesh vertex finite"));

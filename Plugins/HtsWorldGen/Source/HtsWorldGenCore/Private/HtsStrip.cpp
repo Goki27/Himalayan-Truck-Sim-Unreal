@@ -346,7 +346,10 @@ void FHtsStrip::Build()
 		for (int32 j = 0; j < Nc; ++j)
 		{
 			if (bUseCondition) C[i * Nc + j] = Cond->VertexData(S[i], Lat[j], Half);
-			else C[i * Nc + j] = FColor(60, static_cast<uint8>(FMath::Clamp(FMath::Pow(FMath::Abs(Lat[j]) / Half, 1.6), 0.0, 1.0) * 255.0), 0, 255);
+			else if (Half - Hw > 1e-3) C[i * Nc + j] = FColor(60, static_cast<uint8>(FMath::Clamp(FMath::Pow(FMath::Abs(Lat[j]) / Half, 1.6), 0.0, 1.0) * 255.0), 0, 255);
+			// no shoulder (the 1:1 corridor): the edge dirt ran across the whole carriageway and the material drew the road as gravel; no data says dirt, so none, and the gravel blend
+			// only on an unpaved road (FHtsCondition's rule: an unpaved surface tag, or class TRK)
+			else C[i * Nc + j] = FColor(60, 0, (Cond.IsValid() && Cond->IsUnpaved()) ? 255 : 0, 255);
 			const double Lu = j == 0 ? Lat[j] - ExR[i] : (j == Nc - 1 ? Lat[j] + ExL[i] : Lat[j]);      // (the widened shoulder is not stretched: its u goes on 1:1)
 			UV[i * Nc + j] = FVector2f(static_cast<float>(MarkU(Lu)), static_cast<float>(S[i]));
 		}

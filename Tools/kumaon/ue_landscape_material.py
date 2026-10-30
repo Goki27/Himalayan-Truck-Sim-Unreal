@@ -96,6 +96,12 @@ def tex(key, uv, x, y):
     n = node(E.MaterialExpressionTextureSample, x, y, texture=t, sampler_type=sampler_for(t),
              sampler_source=E.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)           # shared wrap sampler: more than 16 textures per material
     link(uv, n, '', 'UVs'); return n
+def texp(pname, key, uv, x, y):
+    """A texture sample as a parameter (the data textures: the 1:1 corridor's instance MI_HTS_Landscape_Corridor sets them to black, HtsCorridorMaterial.cpp)."""
+    t = load(T[key] if key in T else key)
+    n = node(E.MaterialExpressionTextureSampleParameter2D, x, y, parameter_name=pname, group='Kumaon', texture=t, sampler_type=sampler_for(t),
+             sampler_source=E.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+    link(uv, n, '', 'UVs'); return n
 def smooth(val, lo_name, lo, hi_name, hi, x, y):
     s = node(E.MaterialExpressionSmoothStep, x, y)
     link(scalar(lo_name, lo, x - 220, y - 40), s, '', 'Min'); link(scalar(hi_name, hi, x - 220, y + 40), s, '', 'Max'); link(val, s, '', 'Value')
@@ -144,9 +150,9 @@ mr2 = cmask(macro2, 'r', -1100, 1350)
 # ---- the biome texture (tree cover) and the ground-use texture (road distance, farmland, built-up, bare) -------------------------------------------------------------------------------------------------------------------
 bio_uv = op(E.MaterialExpressionDivide, op(E.MaterialExpressionAdd, xy, node(E.MaterialExpressionConstant2Vector, -2000, -1300, r=HALF_M, g=HALF_M), -1800, -1300),
             const(2.0 * HALF_M, -1800, -1200), -1600, -1300)                                           # 0..1, row 0 = north (game +Y = south)
-bio = tex(BIOME, bio_uv, -1400, -1300)
+bio = texp('BiomeTex', BIOME, bio_uv, -1400, -1300)
 cover = sat(op(E.MaterialExpressionMax, cmask(bio, 'r', -1100, -1350), cmask(bio, 'g', -1100, -1250), -950, -1300), -800, -1300)    # tree cover 0..1
-gnd = tex(GROUND, bio_uv, -1400, -1500)
+gnd = texp('GroundTex', GROUND, bio_uv, -1400, -1500)
 road_d = op(E.MaterialExpressionSubtract, op(E.MaterialExpressionMultiply, cmask(gnd, 'r', -1100, -1550), const(32.0, -1100, -1450), -950, -1500), const(4.0, -950, -1400), -800, -1500)   # metres from the road edge
 verge = one_minus(smooth(road_d, 'VergeBareM', 0.5, 'VergeGrassM', 2.5, -650, -1500), -450, -1500)      # 1 on the road and its shoulder, 0 from 2.5 m beyond the edge: gravel strip, no grass
 farm_t = cmask(gnd, 'g', -1100, -1650); built_t = cmask(gnd, 'b', -1100, -1750); bare_t = cmask(gnd, 'a', -1100, -1850)

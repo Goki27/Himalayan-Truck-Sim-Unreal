@@ -1,0 +1,32 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UMaterial;
+
+/**
+ * The 1:1 corridor's landscape material: an instance of the Kumaon auto material (M_HTS_LandscapeAuto, Tools/kumaon/ue_landscape_material.py) with the values of a real-scale map.
+ * The parent was built for 1:19 / 1:10: altitude = world z x VerticalScale 10 (the corridor's 776-2,191 m read as 7,800-21,900 m: snow everywhere, the grey of the first frames),
+ * rock from 65-78 degrees of game slope (game slopes ~1.9 x real), and two data textures over the Kumaon square (tree cover; road distance, farmland, built-up, bare) that wrap
+ * onto the corridor as Kumaon's patterns. The instance sets the altitude to world z, rock and fields by real slope with their sources, and the data textures to black (no data:
+ * the corridor has no tree cover or ground-use layer yet). For the textures the parent's two fixed samples become texture parameters with the same defaults (Kumaon unchanged).
+ */
+namespace HtsCorridorMaterial
+{
+	extern const TCHAR* const ParentPath;        // /Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto
+	extern const TCHAR* const InstancePath;      // /Game/HimalayanTruckSim/Materials/Landscape/MI_HTS_Landscape_Corridor
+
+	/** The material's "steep" (1 - normal.z) of a slope of Deg degrees. */
+	inline double SlopeOf(double Deg) { return 1.0 - FMath::Cos(FMath::DegreesToRadians(Deg)); }
+
+	struct FParam { const TCHAR* Name; double Value; const TCHAR* Source; };
+
+	/** The instance's scalar values, each with its primary source or labelled a design value. */
+	const TArray<FParam>& Params();
+
+	/** The parent's tree-cover and ground-use samples as texture parameters BiomeTex / GroundTex (same textures, same sampler, same wiring); a no-op when done already. */
+	bool ExposeDataTextures(UMaterial* M, int32& OutConverted, FString& OutError);
+
+	/** Converts the parent once (saved), makes or updates the corridor instance (saved). OutReport: one line per value. */
+	bool Make(FString& OutReport, FString& OutError);
+}

@@ -88,6 +88,22 @@ void CorridorLevel(FChecks& C, const FString& Work)
 	IFileManager::Get().Delete(*(Work / TEXT("lev_terrain.r16")));
 	C.Check(!ReadPlan(J, Map, X, Err), TEXT("L5 a missing .r16 is refused"));
 
+	// L7 the corridor's landscape material instance: 1:1 values, each with its source or labelled a design value (producer order 30 Oct)
+	{
+		using namespace HtsCorridorMaterial;
+		C.Near(SlopeOf(0.0), 0.0, 1e-12, TEXT("L7 steep(0 deg) = 1 - cos 0 = 0"));
+		C.Near(SlopeOf(35.0), 1.0 - FMath::Cos(FMath::DegreesToRadians(35.0)), 1e-12, TEXT("L7 steep(35 deg) = 1 - cos 35 (the material's 1 - normal.z)"));
+		TMap<FString, double> V; bool bSourced = true;
+		for (const FParam& Pm : Params()) { V.Add(Pm.Name, Pm.Value); bSourced &= FMath::IsFinite(Pm.Value) && FString(Pm.Source).Len() > 10; }
+		C.Check(bSourced && V.Num() >= 12, TEXT("L7 every value finite and with its source or the words 'design value'"));
+		C.Check(V.FindRef(TEXT("VerticalScale")) == 1.0, TEXT("L7 altitude = world z at 1:1 (the Kumaon default 10 made the corridor 7,800-21,900 m: snow everywhere)"));
+		C.Check(FMath::IsNearlyEqual(V.FindRef(TEXT("RockSlopeStart")), SlopeOf(35.0)) && V.FindRef(TEXT("RockSlopeFull")) > V.FindRef(TEXT("RockSlopeStart")), TEXT("L7 rock from 35 deg (soil-mantled threshold), rising to full"));
+		C.Check(V.FindRef(TEXT("FieldSlopeStart")) < V.FindRef(TEXT("FieldSlopeFull")) && V.FindRef(TEXT("FieldSlopeFull")) < V.FindRef(TEXT("RockSlopeStart")) && FMath::IsNearlyEqual(V.FindRef(TEXT("FieldSlopeStart")), SlopeOf(15.0)), TEXT("L7 fields from 15 deg out, gone before rock starts"));
+		C.Check(V.FindRef(TEXT("ForestFloorAmount")) == 0.0 && V.FindRef(TEXT("ForestStartAltM")) > 9000.0 && V.FindRef(TEXT("BuiltUpBare")) == 0.0 && V.FindRef(TEXT("VergeGrassM")) < -50.0, TEXT("L7 no Kumaon data on the corridor: forest floor, built-up and verge off"));
+		C.Check(V.FindRef(TEXT("SnowLineAltM")) > 2191.0, TEXT("L7 no snow below the corridor's highest ground (2,191 m)"));
+		C.Check(FString(InstancePath).StartsWith(TEXT("/Game/HimalayanTruckSim/Materials/Landscape/")) && FString(InstancePath) != FString(ParentPath), TEXT("L7 the corridor instance sits beside the Kumaon one, never replaces the parent"));
+	}
+
 	// L6 the roads of the level: their own asset folder, the frame of the plan, a cells folder that belongs to this plan only
 	C.Check(RoadAssetFolder(Map) == TEXT("/Game/HimalayanTruckSim/Roads/Corridor/AlmoraRanikhet"), TEXT("L6 road meshes in /Game/HimalayanTruckSim/Roads/Corridor/<map name> (never Kumaon's Roads/Cells)"));
 	if (bOk)

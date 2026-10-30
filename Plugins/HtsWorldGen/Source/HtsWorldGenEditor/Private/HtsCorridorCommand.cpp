@@ -1,5 +1,6 @@
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
+#include "HtsCorridorMaterial.h"
 #include "HtsCorridorOsm.h"
 #include "HtsCorridorRoads.h"
 #include "HtsTerrainGen.h"
@@ -197,7 +198,8 @@ namespace
 	 */
 	int32 CreateCorridorLevelMain(const FString& Params)
 	{
-		FString Terrain, Map, Material = TEXT("/Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto");
+		// the 1:1 instance of the auto material when -Task=CorridorMaterial made it (the parent alone reads the corridor as 1:10: snow everywhere)
+		FString Terrain, Map, Material = FPackageName::DoesPackageExist(HtsCorridorMaterial::InstancePath) ? FString(HtsCorridorMaterial::InstancePath) : FString(HtsCorridorMaterial::ParentPath);
 		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map))
 		{
 			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CreateCorridorLevel -Terrain=<terrain.json> -Map=%s<Name> [-Material=<path>]"), HtsCorridorLevel::MapFolder);
@@ -241,5 +243,16 @@ namespace
 	FHtsCommandRegistrar GCorridorExtract(TEXT("CorridorExtract"), &CorridorExtractMain);
 	FHtsCommandRegistrar GCheckCorridorLevel(TEXT("CheckCorridorLevel"), &CheckCorridorLevelMain);
 	FHtsCommandRegistrar GCreateCorridorLevel(TEXT("CreateCorridorLevel"), &CreateCorridorLevelMain);
+	/** -Task=CorridorMaterial : the 1:1 landscape material instance MI_HTS_Landscape_Corridor (HtsCorridorMaterial.h); the parent's two data samples become texture parameters once. */
+	int32 CorridorMaterialMain(const FString& Params)
+	{
+		FString Report, Err;
+		const bool bOk = HtsCorridorMaterial::Make(Report, Err);
+		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor material: %s"), *Report);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor material: %s"), *Err); return 4; }
+		return 0;
+	}
+
+	FHtsCommandRegistrar GCorridorMaterial(TEXT("CorridorMaterial"), &CorridorMaterialMain);
 	FHtsCommandRegistrar GCorridorBuild(TEXT("CorridorBuild"), &CorridorBuildMain);
 }
