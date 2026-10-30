@@ -166,6 +166,11 @@ namespace HtsRoadside
 	};
 	/** graph_v2.json of -Task=CorridorBuild (schema 2): roads with samples [s, x, y, z, hw, curv, ml, mr], edge kinds, hairpins, vertices; junctions. */
 	bool LoadGraphV2(const std::string& JsonText, Graph& Out, std::string& Error);
+	/** G1: graph v2 as the sign stage's network JSON (HtsSignsNet format, its game frame: x east, y south, metres at 1:1). Roads are split where a junction arm meets them mid-way;
+	 *  a junction's radius comes from the junction surface (Zones) round it, else the widest arm + 3 m. */
+	HTSWORLDGENCORE_API std::string SignsNetJson(const Graph& G, const std::vector<Zone>& Zones);
+	/** The road class of the sign stage / HtsRoadClasses (0 NH, 1 SH, 2 MDR, 3 ODR, 4 village, 5 track; -1 none) from an OSM highway value. */
+	HTSWORLDGENCORE_API int SignsClass(const std::string& Highway);
 	/** Overpass JSON (pois.json / places.json of the OSM layers): highway=bus_stop, place=village / hamlet, amenity=place_of_worship nodes (or way centres), into G's grid; appends. */
 	HTSWORLDGENCORE_API bool LoadPois(const std::string& JsonText, const Graph& G, std::vector<Poi>& Out, std::string& Error);
 	/** A no-go disc over every junction surface: radius = the widest arm's half width + the kerb return of the best class (FHtsMesherOptions::FilletM) + 1 m. */

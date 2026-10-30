@@ -662,6 +662,44 @@ namespace
 		}
 	}
 
+	/** G1 step 1: graph v2 -> the sign stage's network (HtsSignsNet: roads {uid, cls, width, ref, pts}, junctions {x, y, z, r, arms [[uid, side]]}) in its game frame (y south),
+	 *  roads split where a junction arm meets them mid-way (the stage wants arms at road ends). */
+	void TestSignsNet(FT& T)
+	{
+		Graph Gv;
+		Road A = MakeRoad(Straight(300)); A.Highway = "trunk"; A.Ref = "NH109"; A.Way = 11;
+		Road Bn = MakeRoad({ { 150, 0 }, { 150, 200 } }); Bn.Highway = "unclassified"; Bn.Way = 22;
+		Road Br = MakeRoad({ { 300, 0 }, { 340, 0 } }); Br.Highway = "trunk"; Br.Bridge = true; Br.Way = 33;
+		Gv.Roads = { A, Bn, Br };
+		Junction J; J.X = 150; J.Y = 0; J.Arms = { { 0, 150.0 }, { 1, 0.0 } }; Gv.Junctions.push_back(J);
+		Junction K; K.X = 300; K.Y = 0; K.Arms = { { 0, 300.0 }, { 2, 0.0 } }; Gv.Junctions.push_back(K);
+		Zone Z; Z.Kind = "junction"; Z.Xy = { 140, -6, 160, -6, 160, 9, 140, 9 }; std::vector<Zone> Zs = { Z };
+		const std::string Js = SignsNetJson(Gv, Zs);
+		HtsSigns::JValue Doc; std::string Err;
+		const bool bOk = HtsSigns::ParseJson(Js.data(), Js.size(), Doc, Err);
+		const HtsSigns::JValue* Rs = bOk ? Doc.Get("roads") : nullptr; const HtsSigns::JValue* Jn = bOk ? Doc.Get("junctions") : nullptr;
+		T.Check(Rs && Jn && Rs->A.size() == 4 && Jn->A.size() == 2, "G1 net: the trunk split at the mid-road arm -> 4 roads, 2 junctions (" + Err + ")");
+		if (!(Rs && Jn && Rs->A.size() == 4 && Jn->A.size() == 2)) return;
+		std::map<long long, const HtsSigns::JValue*> ByUid; for (const HtsSigns::JValue& R : Rs->A) ByUid[static_cast<long long>(R.Num("uid", -1))] = &R;
+		const HtsSigns::JValue& J0 = Jn->A[0];
+		T.Check(std::fabs(J0.Num("x", 0) - 150) < 1e-6 && std::fabs(J0.Num("y", 1) - 0.0) < 1e-6, "G1 net: junction at the grid point, y flipped (0 stays 0)");
+		const HtsSigns::JValue* Arms = J0.Get("arms");
+		bool bArms = Arms && Arms->K == HtsSigns::JValue::Kind::Mat && Arms->Size() == 3;
+		int Ends = 0, Starts = 0;
+		if (bArms) for (size_t i = 0; i < Arms->Size(); ++i) { const long long U = static_cast<long long>(Arms->V[i * 2]); const int Sd = static_cast<int>(Arms->V[i * 2 + 1]); bArms &= ByUid.count(U) > 0; (Sd == 1 ? Ends : Starts) += 1; }
+		T.Check(bArms && Ends == 1 && Starts == 2, "G1 net: the mid-road junction has 3 arms: the first half's end, the second half's start, the side road's start");
+		T.Check(std::fabs(J0.Num("r", 0) - std::hypot(10.0, 9.0)) < 1e-3, "G1 net: junction radius from its surface outline (farthest corner)");
+		bool bCls = false, bFlip = false, bW = false, bBridge = false, bRef = false;
+		for (const HtsSigns::JValue& R : Rs->A)
+		{
+			const HtsSigns::JValue* Pt = R.Get("pts");
+			if (R.Num("cls", -1) == 4) { bCls = true; bFlip = Pt && Pt->Size() >= 2 && Pt->V[Pt->Size() * 3 - 2] < -199.0; }   // the side road runs north: y south = -200 at its end
+			if (R.Num("cls", -1) == 0 && !R.Flag("bridge")) { bW = std::fabs(R.Num("width", 0) - 7.0) < 1e-9; bRef = R.Str("ref") == "NH109"; }
+			if (R.Flag("bridge")) bBridge = true;
+		}
+		T.Check(bCls && bFlip && bW && bRef && bBridge, "G1 net: class from the highway (village road 4, trunk 0), points in the stage's frame (y south), width 2 hw, ref, bridge kept");
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -1203,7 +1241,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{
