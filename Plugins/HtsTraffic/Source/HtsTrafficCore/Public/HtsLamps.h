@@ -86,6 +86,8 @@ namespace Hts
 	HTSTRAFFICCORE_API int HeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[MaxBeamSpots]);
 	/** The summed intensity of N spots toward ElevDeg / HeadingDeg (cd). */
 	HTSTRAFFICCORE_API double SpotsCandela(const BeamSpot* Spots, int N, double ElevDeg, double HeadingDeg);
+	/** All the light of N spots (lumen): the integral of SpotsCandela over the sphere. */
+	HTSTRAFFICCORE_API double SpotsLumens(const BeamSpot* Spots, int N);
 	/** The illuminance on a level road AheadM in front of and SideM to the right of a lamp LampHeightM up, from N spots (lux, horizontal). */
 	HTSTRAFFICCORE_API double SpotsRoadLux(const BeamSpot* Spots, int N, double LampHeightM, double AheadM, double SideM);
 	/** A traffic vehicle's cheap beam: two spots for both lamps together (the reach and a wide pool), no shadow; only the nearest few vehicles
@@ -93,6 +95,14 @@ namespace Hts
 	HTSTRAFFICCORE_API int TrafficHeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[2]);
 	/** How many traffic vehicles get real beams at once: the nearest lit ones to the truck (main chat, 28 Oct: 2 spots each, the lot within 0.3 ms). */
 	constexpr int MaxTrafficBeamVehicles = 4;
+
+	/** What the face of a lit headlamp shows a viewer in the direction ElevDeg (up +) / HeadingDeg (right +) from the lamp's forward, in cd/m2: the
+	 *  beam's intensity that way over the lens area seen from there (I / A: along a dipped beam about 1.3 million cd/m2 for a 14 cm lens, the range
+	 *  of the glare sources NHTSA tested, 160,000 .. 1,400,000), at least HeadLensFloorCd of reflector glow, nothing from behind. MaxNits caps it
+	 *  where the scene colour's float range ends (the engine's hts.Lamps.LensMaxNits). 0 for any value that is not a number, a lens that is not
+	 *  there, or a cap that is not positive. */
+	constexpr double HeadLensFloorCd = 15.0;   // design value: the reflector's own glow seen from the side
+	HTSTRAFFICCORE_API double HeadlampNits(bool bMain, double CutoffDownDeg, double ElevDeg, double HeadingDeg, double LensDiameterCm, double MaxNits);
 
 	/** The luminance a lens disc is drawn at (cd/m2): MaxLensNits * I / (I + 100 cd), a few hundred at most, so a lit lamp does not bloom over
 	 *  the night picture and a stop lamp still shows brighter than a tail lamp (a design value: a real lamp face is brighter than a screen can

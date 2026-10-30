@@ -62,6 +62,7 @@ namespace Hts
 		LampState Out = S;
 		if (Mode == 0) { Out.bDipped = Out.bMain = Out.bPosition = Out.bStop = Out.bIndicatorLeft = Out.bIndicatorRight = false; }
 		else if (Mode == 1) { Out.bDipped = true; Out.bPosition = true; }
+		else if (Mode == 2) { Out.bDipped = true; Out.bMain = true; Out.bPosition = true; }   // the main beam held, without a key (the fog A/B)
 		return Out;
 	}
 
@@ -87,6 +88,24 @@ namespace Hts
 		return B;
 	}
 
+	namespace
+	{
+		/** The intensity of the road in front relative to the plateau under the cut-off line, by degrees under the line. Data: UMTRI-2003-37 Table 4 (20 European halogen low beams, sales-weighted median, 12.8 V): the peak is 2 D below the axis, the
+		 *  cut-off line (half of the rise) 0.85 D, so the plateau ends 1.15 D under the line; the points are the mean of the median at 0.5R and at 0, normalised to the peak: 2.5 D .847, 3 D .631, 3.5 D .504, 4 D .373, 4.5 D .304, 5 D .238.
+		 *  Beyond the 5 D the report prints, the fall-off of the last degree carries on (e-fold 2.2 deg): an extrapolation, class E. */
+		double NearRoadDepth(double Below)
+		{
+			static const double X[] = { 1.2, 1.65, 2.15, 2.65, 3.15, 3.65, 4.15 };
+			static const double Y[] = { 1.0, 0.847, 0.631, 0.504, 0.373, 0.304, 0.238 };
+			constexpr int N = 7;
+			if (!(Below > X[0])) return 1.0;
+			if (Below >= X[N - 1]) return Y[N - 1] * std::exp(-(Below - X[N - 1]) / 2.2);
+			for (int I = 1; I < N; ++I)
+				if (Below <= X[I]) return Y[I - 1] + (Y[I] - Y[I - 1]) * (Below - X[I - 1]) / (X[I] - X[I - 1]);
+			return Y[N - 1];
+		}
+	}
+
 	double DippedBeamShare(double ElevDeg, double HeadingDeg, double CutoffDownDeg)
 	{
 		if (!Finite(ElevDeg) || !Finite(HeadingDeg) || !Finite(CutoffDownDeg)) return 0.0;
@@ -96,13 +115,16 @@ namespace Hts
 		const double Line = -CutoffDownDeg + (H < 0.0 ? std::min(-H, 6.0) * std::tan(Rad(15.0)) : 0.0);
 		const double Below = Line - ElevDeg;                                       // deg under the cut-off line
 		// across: the hot spot 1.5 deg to the kerb, plus the wide foreground that lights the verges
-		const double Across = 0.85 * std::exp(-(H + 1.5) * (H + 1.5) / 50.0) + 0.15 * std::exp(-H * H / (2.0 * 18.0 * 18.0));
+		// (30 Oct) narrower on the oncoming (right) side: AIS-010 Table 1 caps 50R at 15 lx = 9,375 cd and 75R at 7,500 cd, below the kerb side's minima
+		const double Hc = H + 1.5;
+		const double Across = 0.85 * std::exp(-Hc * Hc / (Hc > 0.0 ? 28.0 : 50.0)) + 0.15 * std::exp(-H * H / (2.0 * 18.0 * 18.0));
 		if (Below >= 0.0)
 		{
 			// a sharp rise in the first 0.35 deg under the line, full to 1.2 deg, then the road in front falls off slowly
 			const double T = std::min(Below / 0.35, 1.0);
 			const double Rise = T * T * (3.0 - 2.0 * T);
-			const double Depth = Below < 1.2 ? 1.0 : std::exp(-(Below - 1.2) * (Below - 1.2) / 32.0);
+			// 30 Oct: the road in front falls off as the median low beam of UMTRI-2003-37 does (see NearRoadDepth); it was a design value (4 deg e-fold)
+			const double Depth = NearRoadDepth(Below);
 			return Rise * Depth * Across;
 		}
 		// above the line: the little light R112 wants for the signs (points 1-8), well under zone III's 625 cd
@@ -142,6 +164,17 @@ namespace Hts
 	double LensCandela(bool bMain, double CutoffDownDeg)
 	{
 		return BeamCandela(bMain, 0.0, 10.0, CutoffDownDeg);
+	}
+
+	double HeadlampNits(bool bMain, double CutoffDownDeg, double ElevDeg, double HeadingDeg, double LensDiameterCm, double MaxNits)
+	{
+		if (!Finite(ElevDeg) || !Finite(HeadingDeg) || !Finite(CutoffDownDeg) || !Finite(LensDiameterCm) || !(LensDiameterCm > 0.0) || std::isnan(MaxNits) || !(MaxNits > 0.0)) return 0.0;
+		const double H = std::remainder(HeadingDeg, 360.0);
+		if (std::fabs(H) >= 90.0) return 0.0;                                      // the lens faces forward: nothing from behind or edge-on
+		const double R = 0.005 * LensDiameterCm;
+		const double CosOff = std::cos(Rad(ElevDeg)) * std::cos(Rad(H));
+		const double Area = Pi * R * R * std::max(CosOff, 0.25);                   // the disc as seen from there (a floor: a lens is a bulging dome, not a flat disc)
+		return std::min(std::max(BeamCandela(bMain, ElevDeg, H, CutoffDownDeg), HeadLensFloorCd) / Area, MaxNits);
 	}
 
 	double BeamProfile(bool bMain, double CutoffDownDeg, float* Out)
@@ -231,11 +264,11 @@ namespace Hts
 		// zone IV band (2,500 cd under the whole line): 1,000 cd there, and no sign light above the cut-off (points 1-8). Drawn to sqrt(cd) m
 		struct Def { double Cd, Outer, Inner, TopAboveCutoff, Heading, RangeM; };
 		static const Def Dipped[] = {
-			{ 18750.0, 4.60, 4.14, 0.75, -1.5, 140.0 },  // the hot spot toward the kerb: the long reach (75L, 50L, the lane 50-70 m ahead)
-			{ 1976.0, 5.04, 4.44, 0.40, 3.5, 45.0 },     // the oncoming lane under the line
+			{ 17899.0, 3.56, 2.94, 0.75, -1.5, 140.0 },  // the hot spot toward the kerb: the long reach (75L, 50L, the lane 50-70 m ahead)
+			{ 1659.0, 4.47, 3.93, 0.70, 3.5, 45.0 },     // the oncoming lane under the line
 			{ 2012.0, 4.55, 4.37, 1.00, -6.5, 45.0 },    // the kerb side, up the kink
 			{ 2012.0, 10.40, 9.68, 0.70, -15.0, 45.0 },  // the kerb verge, to -20 deg
-			{ 2012.0, 13.49, 12.55, 0.40, 12.5, 45.0 },  // the oncoming verge, to +20 deg
+			{ 2012.0, 15.75, 15.40, 0.40, 12.5, 45.0 },  // the oncoming verge, to +20 deg
 		};
 		int N = 0;
 		for (const Def& D : Dipped)
@@ -252,6 +285,20 @@ namespace Hts
 		const LampDir D = DirOf(ElevDeg, HeadingDeg);
 		double Sum = 0.0;
 		for (int I = 0; I < N; ++I) Sum += SpotOne(Spots[I], D);
+		return Sum;
+	}
+
+	double SpotsLumens(const BeamSpot* Spots, int N)
+	{
+		if (!Spots || N <= 0) return 0.0;
+		// lumen = the integral of candela over the solid angle, d(omega) = cos(elevation) d(elevation) d(heading); the spots lie within -45 .. +20 deg up, +-90 deg across
+		constexpr double StepE = 0.1, StepH = 0.25;
+		double Sum = 0.0;
+		for (double E = -45.0; E <= 20.0; E += StepE)
+		{
+			const double W = std::cos(Rad(E)) * Rad(StepE) * Rad(StepH);
+			for (double H = -90.0; H < 90.0; H += StepH) Sum += SpotsCandela(Spots, N, E, H) * W;
+		}
 		return Sum;
 	}
 
