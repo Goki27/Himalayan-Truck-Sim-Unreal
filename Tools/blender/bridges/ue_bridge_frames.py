@@ -7,15 +7,13 @@ then: (1) SceneCapture frames with the same cameras as the Blender sheets (make_
 ('stat dumpframe'). Writes claude_temp/bridges/ue/ue_report.json and frames/*.png, then quits. Runs from a Slate tick (shaders and streaming get time)."""
 import unreal, json, math, os, sys
 
-KIT = '/Game/HimalayanTruckSim/Bridges/Kit'
-EXT = '/Game/HimalayanTruckSim/Roads/Accessories'
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
 GOLD = ROOT + '/Data/Bridges/golden'
 OUT = 'D:/HimalayanTruckSim_UE/claude_temp/bridges/ue'
 WAIT_SHADERS_S = 240.0
 sys.path.insert(0, ROOT + '/Tools/blender/bridges')
+from ue_bridge_frames_core import ue_rotator, find_mesh, mesh_facts_of, KIT, EXT
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 report = dict(meshes={}, bridges={}, frames=[], notes=[], missing=[])
 GAP = 20000.0                                               # 200 m between bridges along UE +Y
 
@@ -30,27 +28,7 @@ CAMS = [('rcc_girder', 'test_rcc_girder_3x20', (-14, -38, -6), (30, 0, -5), 28),
 def bl_to_ue_point(p, oy): return unreal.Vector(p[0] * 100.0, -p[1] * 100.0 + oy, p[2] * 100.0)
 
 
-def euler_xyz_matrix(rx, ry, rz):
-    """Blender XYZ euler (radians) -> 3x3 rows (R = Rz Ry Rx)."""
-    cx, sx, cy, sy, cz, sz = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
-    return [[cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
-            [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
-            [-sy, cy * sx, cy * cx]]
-
-
-def ue_rotator(rot_deg):
-    """Blender rotation -> UE: M_ue = S M S with S = diag(1, -1, 1) (the FBX import flips Y); rotator from the mirrored X and Z axes."""
-    R = euler_xyz_matrix(*[math.radians(a) for a in rot_deg])
-    col = lambda k: (R[0][k], -R[1][k], R[2][k])           # column k mirrored (S on the left); S on the right flips column 1 only, unused here
-    x, z = col(0), col(2)
-    return unreal.MathLibrary.make_rot_from_xz(unreal.Vector(*x), unreal.Vector(*z))
-
-
-def mesh(name):
-    for base in (KIT, EXT):
-        p = '%s/%s' % (base, name)
-        if unreal.EditorAssetLibrary.does_asset_exist(p): return unreal.EditorAssetLibrary.load_asset(p)
-    report['missing'].append(name); return None
+def mesh(name): return find_mesh(name, report)
 
 
 def spawn(m, loc, rot, scale=(1, 1, 1)):
@@ -70,12 +48,7 @@ def flat_material(name, rgb, rough=0.9):
 
 
 def mesh_facts(name, m):
-    if name in report['meshes'] or m is None: return
-    ns = m.get_editor_property('nanite_settings')
-    b = m.get_bounding_box()
-    report['meshes'][name] = dict(nanite=bool(ns.get_editor_property('enabled')), simple_collision=sms.get_simple_collision_count(m), convex_collision=sms.get_convex_collision_count(m),
-                                  lods=sms.get_lod_count(m), size_m=[round((b.max.x - b.min.x) / 100.0, 3), round((b.max.y - b.min.y) / 100.0, 3), round((b.max.z - b.min.z) / 100.0, 3)],
-                                  materials=[str(s.material_interface.get_name()) if s.material_interface else None for s in m.static_materials])
+    if name not in report['meshes'] and m is not None: report['meshes'][name] = mesh_facts_of(m)
 
 
 def setup():

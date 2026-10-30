@@ -63,6 +63,14 @@ check('every piece has a weathered _Old twin', all((n + '_Old') in pieces for n 
 for name, p in sorted(pieces.items()):
     if name.endswith('_Old'): continue
     mesh_checks(name, p['me'], p['cols'], p.get('free_scale_axes'))
+# paint colour measured in the Tandi photo (B11): sunlit members, normalised by the sunlit concrete in the same frame (sRGB 0.63 = linear 0.36);
+# lit paint sRGB (0.157, 0.216, 0.192). The clean piece's undirtied faces must carry it (byte colour attribute = sRGB).
+def srgb(c): return [((1.055 * v ** (1 / 2.4) - 0.055) if v > 0.0031308 else 12.92 * v) for v in c]
+me = pieces['SM_HTS_Br_TrussPanel_Lattice']['me']; cols = sorted((tuple(srgb(d.color[:3])) for d in me.color_attributes['Col'].data), key=lambda c: sum(c))
+top = cols[int(len(cols) * 0.9)]          # the least dirty corners
+check('truss paint = Tandi photo dark green (sRGB 0.157 0.216 0.192, 0.04)', all(abs(a - b) <= 0.04 for a, b in zip(top, (0.157, 0.216, 0.192))), [round(v, 3) for v in top])
+check('jhula mesh netting piece exists (photos B01 Kosi Hawalbagh, B08 Shikha Kindu)', 'SM_HTS_Br_JhulaMesh_1p2' in pieces)
+
 for name, (sx, sy, sz, tol, src) in SPEC.items():
     p = pieces.get(name)
     if p is None: check('spec piece exists: ' + name, False); continue
@@ -147,6 +155,8 @@ for fp in examples:
         zs = [M.translation.z for M in cab]
         sag = max(zs) - min(zs) if zs else 0
         check('%s: main cable sag = span x ratio (2 cm)' % tag, abs(sag - d['sag_m']) < 0.03, (round(sag, 3), round(d['sag_m'], 3)))
+        mp = [M for nm, M in insts if 'JhulaMesh' in nm]
+        check('%s: mesh netting both sides of every bay' % tag, len(mp) == 2 * d['bays'], (len(mp), d['bays']))
         hg = [M for nm, M in insts if 'Hanger' in nm]
         check('%s: one hanger pair per %.1f m (IRC trail bridge S18)' % (tag, BP.V('jhula.hanger_pitch_m')), len(hg) == 2 * d['hangers'], (len(hg), d['hangers']))
     if p['type'] == 'pipe_culvert':

@@ -190,7 +190,7 @@ def apply_params(host, p):
     if p['type'] == 'bailey':
         S('Bays', float(d['bays'])); S('Trusses', float(d['trusses'])); S('InnerTrussY', d['inner_truss_y'])
     if p['type'] == 'jhula':
-        S('SagM', d['sag_m']); S('TowerHM', d['tower_h_m']); S('CamberM', d['camber_m']); S('WalkScaleY', d['walk_scale_y']); S('Bays', float(d['bays'])); S('BackstayM', d['backstay_m'])
+        S('SagM', d['sag_m']); S('TowerHM', d['tower_h_m']); S('CamberM', d['camber_m']); S('WalkScaleY', d['walk_scale_y']); S('Bays', float(d['bays'])); S('BackstayM', d['backstay_m']); S('Netting', 1.0 if (p.get('jhula') or {}).get('netting', True) else 0.0)
         to, tv = variant('tower', d['tower_h_m'], BPc.JHULA_TOWERS, 'SM_HTS_Br_JhulaTower_H%s', old); S('TowerPiece', to); S('TowerPieceHM', tv)
     if p['type'] in ('causeway', 'box_culvert', 'pipe_culvert'):
         S('Kind', float(d['kind'])); S('CellWM', d['cell_w_m']); S('CellWallM', d['cell_wall_m']); S('BarrelM', d['barrel_m'])

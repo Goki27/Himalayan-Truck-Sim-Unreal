@@ -27,7 +27,7 @@
   "railing": {"enum": ["crash_barrier_rcc", "rcc_post", "masonry_parapet", "steel_rail", "cable", "guard_posts", "none"]},
   "arch": {"type": "object", "properties": {"rise_m": {"type": "number"}, "ring_depth_m": {"type": "number"}, "shape": {"enum": ["segmental", "semicircular"]}}},
   "truss": {"type": "object", "properties": {"form": {"enum": ["pratt", "warren", "lattice", "bailey_ss", "bailey_ds", "bailey_ts", "bailey_dd"]}, "panel_m": {"type": "number"}, "depth_m": {"type": "number"}}},
-  "jhula": {"type": "object", "properties": {"sag_ratio": {"type": "number"}, "tower_h_m": {"type": "number"}, "walkway_m": {"type": "number"}, "deck": {"enum": ["timber", "steel"]}}},
+  "jhula": {"type": "object", "properties": {"sag_ratio": {"type": "number"}, "tower_h_m": {"type": "number"}, "walkway_m": {"type": "number"}, "deck": {"enum": ["timber", "steel"]}, "netting": {"type": "boolean", "description": "wire-mesh netting on both sides (default true: photos B01, B08)"}}},
   "culvert": {"type": "object", "properties": {"cells": {"type": "integer", "minimum": 1}, "cell_h_m": {"type": "number"}, "barrel_len_m": {"type": "number"}, "vented": {"type": "boolean"}}},
   "material": {"enum": ["concrete", "stone", "steel", "timber"]},
   "age": {"type": "object", "properties": {"year": {"type": "integer"}, "weathering": {"type": "number", "minimum": 0, "maximum": 1}}},

@@ -17,8 +17,10 @@ import bridge_params as BP
 V = BP.V
 
 C = dict(H.C, rcc=(0.66, 0.65, 0.62), rcc_old=(0.52, 0.51, 0.48), stone_k=(0.58, 0.53, 0.46), ashlar=(0.64, 0.60, 0.52), silver=(0.70, 0.71, 0.70),
-         bro_green=(0.20, 0.30, 0.18), rust_plate=(0.40, 0.32, 0.28), timber=(0.40, 0.27, 0.15), black=(0.05, 0.05, 0.05), whitewash=(0.88, 0.88, 0.84), yellow=(0.95, 0.70, 0.04))
+         bro_green=(0.165, 0.222, 0.198), rust_plate=(0.40, 0.32, 0.28), timber=(0.40, 0.27, 0.15), black=(0.05, 0.05, 0.05), whitewash=(0.88, 0.88, 0.84), yellow=(0.95, 0.70, 0.04))
 WC = V('gen.wearing_coat_m')
+# bro_green: photo-measured (Tandi B11, sunlit members, paint / sunlit-concrete ratio in linear light, 31 Oct): dark blue-green; the old (0.20, 0.30, 0.18)
+# rendered ~1.8x too bright and too yellow. Colours are sRGB (the 'Col' attribute is BYTE_COLOR).
 FIN_CLEAN = dict(bevel=0.006, seg=1, subdiv=0.6, dirt=0.35)
 FIN_OLD = dict(bevel=0.006, seg=1, subdiv=0.6, dirt=1.0, old=True)
 PIECES = []          # (builder, group, note, free_scale)
@@ -504,6 +506,20 @@ def jhula_tower(Hh):
 
 JHULA_TOWERS = (6.0, 10.0)
 for _h in JHULA_TOWERS: jhula_tower(_h)
+
+
+@piece('jhula', 'wire-mesh netting panel of one walkway side, 1.2 m bay (scale X with the bay), from the deck to the handrail; 3 mm wires at 50 mm pitch '
+                'as geometry (photo estimate B01 / B08: ~50 mm square mesh; a masked mesh material would be cheaper, none exists in M_HTS_Infra_*, risk R11); origin bay start '
+                'on the post line, panel in the X-Z plane', free_scale=('x',))
+def jhula_mesh(fin, tint):
+    p = _new('SM_HTS_Br_JhulaMesh_1p2', fin); p.finish['bevel'] = 0; p.finish['subdiv'] = 0; c = aged('grey', fin)
+    hr = V('jhula.handrail_h_m') - 0.04; t = 0.0015; n = 24                 # 1.2 m / 24 = 50 mm
+    for k in range(n + 1):                                     # verticals every 50 mm
+        x = 1.2 * k / n; x0 = min(max(x - t, 0.0), 1.2 - 2 * t); p.box(x0, x0 + 2 * t, -t, t, 0.05, hr, 'metal', c)
+    nz = int(round((hr - 0.05) / 0.05))
+    for k in range(nz + 1):                                    # horizontals every ~50 mm, on the verticals' back faces
+        z = 0.05 + (hr - 0.05) * k / nz; z0 = min(max(z - t, 0.05), hr - 2 * t); p.box(0.0, 1.2, -t * 2.6, -t * 1.1, z0, z0 + 2 * t, 'metal', c)   # 0.15 mm off the verticals: touching shells merged into open edges
+    p.col(0.0, 1.2, -0.01, 0.01, 0.05, hr); return p
 
 
 @piece('jhula', 'cable anchorage block (concrete + masonry, S18), 2.0 x 3.0 x 1.5 m; origin top front centre')

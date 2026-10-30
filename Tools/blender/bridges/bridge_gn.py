@@ -302,6 +302,12 @@ def gn_jhula(pieces, suffix=''):
     # walkway bays, pitched along the camber
     g.row(pieces['SM_HTS_Br_WalkDeck_Steel_1p2'], g.count(NH), lambda i: g.vec(i * pl, 0, dz(i * pl)),
           rot=lambda i: g.vec(0, -g.atan2(dz((i + 1) * pl) - dz(i * pl), pl), 0), scale=lambda i: g.vec(pl / 1.2, SY, 1))
+    MESH = g.inp('Netting', 1.0, 0.0, 1.0, desc='1 = wire-mesh netting panels on both walkway sides')
+    def mp(i):
+        side = g.floor(i / NH); k = g.mod(i, NH); return side, k
+    g.row(pieces['SM_HTS_Br_JhulaMesh_1p2'], g.count(2 * NH * MESH),
+          lambda i: g.vec((mp(i)[1] + mp(i)[0]) * pl, (V('jhula.walkway_m') / 2 + 0.02) * SY * (1 - 2 * mp(i)[0]), dz((mp(i)[1] + mp(i)[0]) * pl)),
+          rot=lambda i: g.vec(0, -g.atan2(dz((mp(i)[1] + 1) * pl) - dz(mp(i)[1] * pl), pl) * (1 - 2 * mp(i)[0]), mp(i)[0] * math.pi), scale=lambda i: g.vec(pl / 1.2, 1, 1))
     # main cables (2 x NH segments)
     def cs(i):
         side = g.floor(i / NH); k = g.mod(i, NH); x0 = k * pl; x1 = x0 + pl; return side, x0, x1
