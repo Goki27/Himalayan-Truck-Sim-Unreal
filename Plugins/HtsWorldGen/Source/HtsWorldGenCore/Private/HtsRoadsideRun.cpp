@@ -21,7 +21,7 @@ namespace HtsRoadside
 		auto Gr = std::make_shared<Ground16>();
 		if (!Gr->Load(A.Terrain, Err)) return Fail("terrain");
 		Input& In = O.In;
-		In.Roads = G.Roads;
+		In.Roads = G.Roads; In.Junctions = G.Junctions;
 		// the junction surfaces and decks as the road build made them (roads/surfaces.json, R2); without it the discs estimated from the graph
 		if (!A.Surfaces.empty())
 		{

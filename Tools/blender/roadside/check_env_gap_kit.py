@@ -42,6 +42,10 @@ SPEC = {
     # IRC:67 Table 15.1: triangle 600 side (height 520) for <= 50 km/h; Table 14.4: circle 600
     'SM_HTS_Rd_SignW_Blank':      (None, 0.600, None, 0.006, 'IRC:67 T15.1'),
     'SM_HTS_Rd_SignM_Blank':      (None, 0.600, None, 0.006, 'IRC:67 T14.4'),
+    # IRC:67-2012 Fig 14.37 / cl.14.9.8: maximum speed limit, 600 mm circle, the values OSM maxspeed carries on the corridor (30, 40, 50)
+    'SM_HTS_Rd_SignM_Speed30':    (None, 0.600, None, 0.006, 'IRC:67-2012 Fig 14.37'),
+    'SM_HTS_Rd_SignM_Speed40':    (None, 0.600, None, 0.006, 'IRC:67-2012 Fig 14.37'),
+    'SM_HTS_Rd_SignM_Speed50':    (None, 0.600, None, 0.006, 'IRC:67-2012 Fig 14.37'),
     # IRC:67-2012 Fig 15.72 / 15.74 / 15.75 (plate drawings, archive.org govlawircy2012sp67_0 images 141, 143, 144): single 500 x 600, double 1550 x 600, triple 2300 x 600
     'SM_HTS_Rd_Chevron':         (None, 0.50, None, 0.012, 'IRC:67-2012 Fig 15.72'),
     'SM_HTS_Rd_Chevron_R':       (None, 0.50, None, 0.012, 'IRC:67-2012 Fig 15.72'),
@@ -210,6 +214,15 @@ def run():
             if me.materials[poly.material_index].name == 'M_HTS_Sign_Black': black += poly.area
             elif all(is_yellow(c) for c in loop_colours_at_poly(me, poly)): yellow += poly.area
         check('chevron colours ' + n, black > 0 and yellow > 0 and (black > yellow) == want_black, 'black %.3f yellow %.3f m2' % (black, yellow))
+    # IRC:67-2012 Fig 14.37: the numerals 225 mm high, "50" 335 mm wide, black on white inside the red ring
+    for v in (30, 40, 50):
+        me = bpy.data.meshes.get('SM_HTS_Rd_SignM_Speed%d' % v)
+        if not me: continue
+        ink = [me.vertices[i].co for poly in me.polygons if me.materials[poly.material_index].name == 'M_HTS_Sign_Black' for i in poly.vertices]
+        if not ink: check('speed numerals ' + str(v), False, 'no black ink'); continue
+        hz = max(c.z for c in ink) - min(c.z for c in ink); wy = max(c.y for c in ink) - min(c.y for c in ink)
+        check('speed numerals height %d (Fig 14.37: 225 mm)' % v, abs(hz - 0.225) <= 0.012, '%.3f' % hz)
+        check('speed numerals width %d (Fig 14.37: "50" 335 mm)' % v, wy <= 0.335 + 0.005 and wy >= 0.25, '%.3f' % wy)
     me = bpy.data.meshes.get('SM_HTS_Rd_KmStone_MDR')
     if me:
         dome = loop_colours_at(me, 0.50, 0.66, 'M_HTS_Infra_Paint')

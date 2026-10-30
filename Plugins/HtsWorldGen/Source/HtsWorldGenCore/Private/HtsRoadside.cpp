@@ -789,7 +789,29 @@ namespace HtsRoadside
 	void MandatorySigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
-		if (!Usable(C, RoadIdx) || !Pr.Applies("M1", In.Roads[static_cast<size_t>(RoadIdx)].Highway) || Off(Opt, "M1", Out, RoadIdx)) return;
+		if (!Usable(C, RoadIdx)) return;
+		const Road& Rd = In.Roads[static_cast<size_t>(RoadIdx)];
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		// M2: OSM maxspeed. Where the limit changes across a junction the limited road gets its plate 25 m from it, facing the traffic entering it (IRC:67-2012 cl.14.9.2: at the
+		// beginning and at each intersection with a road not subject to it; cl.14.9.9: 25 m). No tag, no plate: limits are never invented.
+		if (Rd.MaxSpeedKmh > 0.0 && Pr.Applies("M2", Rd.Highway) && !Off(Opt, "M2", Out, RoadIdx)
+			&& !Skipped(Pr, "M2", { "sign.lateral_m", "sign.plate_half_m", "sign.speed_kmh", "sign.min_gap_per_kmh", "speed.from_junction_m" }, Out, RoadIdx))
+		{
+			const double V = Rd.MaxSpeedKmh, D = Pr.N("speed.from_junction_m");
+			for (const Junction& J : In.Junctions)
+			{
+				double Sj = -1.0; bool bChange = false;
+				for (const auto& [Ri, Sa] : J.Arms) if (Ri == RoadIdx) Sj = Sa;
+				if (Sj < 0.0) continue;
+				for (const auto& [Ri, Sa] : J.Arms) if (Ri != RoadIdx && Ri >= 0 && Ri < static_cast<int>(In.Roads.size()) && std::fabs(In.Roads[static_cast<size_t>(Ri)].MaxSpeedKmh - V) > 0.5) bChange = true;
+				if (!bChange) continue;
+				if (std::fabs(V - 5.0 * std::round(V / 5.0)) > 0.01) { char W[128]; std::snprintf(W, sizeof(W), "maxspeed %.1f km/h is not a multiple of 5 (IRC:67-2012 cl.14.9.8)", V); Out.Skips.push_back({ "M2", W, RoadIdx, Sj }); continue; }
+				char Mesh[64]; std::snprintf(Mesh, sizeof(Mesh), "SM_HTS_Rd_SignM_Speed%d", static_cast<int>(std::lround(V)));
+				if (Sj > 1.0) PutSign(C, Pr, RoadIdx, Sj - D, false, Mesh, "M2", Out);
+				if (Sj < G.Len - 1.0) PutSign(C, Pr, RoadIdx, Sj + D, true, Mesh, "M2", Out);
+			}
+		}
+		if (!Pr.Applies("M1", Rd.Highway) || Off(Opt, "M1", Out, RoadIdx)) return;
 		if (Skipped(Pr, "M1", { "sign.ahead_m", "sign.lateral_m", "sign.plate_half_m", "sign.speed_kmh", "sign.min_gap_per_kmh", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
 		// M1: on each approach of a sharp curve the horn sign and, at the start of the length, overtaking prohibited (SP:48-2023 cl.10.9.3 e; the horn at hairpins cl.10.9.6),
 		// 0.6 V either side of the warning sign: the horn between it and the curve, the no-overtaking sign before it

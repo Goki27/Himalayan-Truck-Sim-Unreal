@@ -91,10 +91,16 @@ def s_steep_up(M):
     return f
 
 
+SPEED_INK = 0.225      # IRC:67-2012 Fig 14.37 (600 mm sign): numerals 225 mm high, "50" 335 mm wide
+SPEED_W = 0.335
+SPEED_OVERSHOOT = 1.064   # the round digits' ink stands 6.4 % taller than the cap height (measured on the kit font: 0.200 cap -> 0.213 ink)
+
+
 def c_speed(M, n):
     def f(p, zc, x):
-        cap, _ = M._fit_latin(str(n), 0.20, 0.36)
-        H.add_text(p, str(n), (x, 0.0, zc - cap / 2), (0.0, -1.0), cap, mat='inkb', align='center', raise_m=0.001)
+        cap = SPEED_INK / SPEED_OVERSHOOT
+        k = min(1.0, SPEED_W / H.latin_width(str(n), cap))     # wider than the drawing's "50": narrowed, never lowered (as IRC:8 cl.5.2 does for names)
+        H.add_text(p, str(n), (x, 0.0, zc - cap / 2), (0.0, -k), cap, mat='inkb', align='center', raise_m=0.001)
     return f
 
 
@@ -574,7 +580,7 @@ def add_all(A, M):
     for nm, fn in (('MenAtWork', s_men_at_work), ('Gravel', s_gravel), ('Slippery', s_slippery), ('SpeedBreaker', s_speed_breaker), ('School', s_school),
                    ('Cattle', s_cattle), ('NarrowBridge', s_narrow_bridge), ('SteepUp', s_steep_up)):
         A(M.triangle_plate('SM_HTS_Rd_SignW_' + nm, fn(M)), 'sign', 'IRC:67 600 triangle; pictogram traced from memory of the figure [design]')
-    for n in (20, 30, 40): A(M.circle_plate('SM_HTS_Rd_SignM_Speed%d' % n, c_speed(M, n)), 'sign', 'speed limit')
+    for n in (20, 30, 40, 50): A(M.circle_plate('SM_HTS_Rd_SignM_Speed%d' % n, c_speed(M, n)), 'sign', 'speed limit, IRC:67-2012 Fig 14.37')
     A(M.circle_plate('SM_HTS_Rd_SignM_NoEntry', c_no_entry(M)), 'sign'); A(M.circle_plate('SM_HTS_Rd_SignM_NoParking', c_no_parking(M)), 'sign')
     A(M.circle_plate('SM_HTS_Rd_SignM_NoTrucks', c_no_trucks(M)), 'sign'); A(M.circle_plate('SM_HTS_Rd_SignM_Height4p5', c_height(M, '4.5 m')), 'sign')
     A(conc_barrier(M, 3), 'barrier'); A(conc_barrier(M, 6), 'barrier'); A(conc_barrier_end(M), 'barrier', 'end ramp toward -X')

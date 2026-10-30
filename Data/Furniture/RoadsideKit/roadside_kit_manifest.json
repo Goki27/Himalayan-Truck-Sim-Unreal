@@ -3,7 +3,7 @@
  "version": 1,
  "units": "m",
  "convention": "Z up, travel / front +X, left +Y, origin on the ground",
- "generated": "2026-10-31 01:34",
+ "generated": "2026-10-31 02:31",
  "pieces": {
   "SM_HTS_Rd_KmStone_NH": {
    "group": "stone",
@@ -1994,7 +1994,7 @@
     "M_HTS_Sign_Black"
    ],
    "collision_boxes": 0,
-   "note": "speed limit",
+   "note": "speed limit, IRC:67-2012 Fig 14.37",
    "folder": "signs"
   },
   "SM_HTS_Rd_SignM_Speed30": {
@@ -2019,7 +2019,7 @@
     "M_HTS_Sign_Black"
    ],
    "collision_boxes": 0,
-   "note": "speed limit",
+   "note": "speed limit, IRC:67-2012 Fig 14.37",
    "folder": "signs"
   },
   "SM_HTS_Rd_SignM_Speed40": {
@@ -2044,7 +2044,32 @@
     "M_HTS_Sign_Black"
    ],
    "collision_boxes": 0,
-   "note": "speed limit",
+   "note": "speed limit, IRC:67-2012 Fig 14.37",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_Speed50": {
+   "group": "sign",
+   "tris": 531,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "speed limit, IRC:67-2012 Fig 14.37",
    "folder": "signs"
   },
   "SM_HTS_Rd_SignM_NoEntry": {
@@ -3063,8 +3088,8 @@
    "folder": "buildings"
   }
  },
- "piece_count": 125,
- "tris_total": 92679,
+ "piece_count": 126,
+ "tris_total": 93210,
  "layout": {
   "wbeam_post_pitch": 2.0,
   "wbeam_min_run_m": 50.0,

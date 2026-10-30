@@ -389,6 +389,62 @@ namespace
 		T.Check(!Of(Rp, "SM_HTS_Rd_SignM_Horn").empty() && F.empty(), "M1: in Place, audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
 	}
 
+	/** M2: OSM maxspeed. A plate wherever the limit changes across a junction, on the limited road 25 m from the junction, facing the traffic entering it
+	 *  (IRC:67-2012 cl.14.9.2 at the beginning and at each intersection with a road not subject to it, cl.14.9.9 at 25 m, cl.14.9.8 multiples of 5 km/h). */
+	void TestSpeedLimits(FT& T)
+	{
+		auto Two = [&](double Va, double Vb, double SideAt)   // road A 0..300 along +x, road B 300..600, a side road C north from A at x = SideAt (< 0: none)
+		{
+			Input In; In.Profiles["IN"] = GIrc; In.Kit = GKit;
+			Road A = MakeRoad(Straight(300)); A.MaxSpeedKmh = Va;
+			Road B = MakeRoad({ { 300, 0 }, { 600, 0 } }); B.MaxSpeedKmh = Vb;
+			In.Roads = { A, B };
+			Junction J; J.X = 300; J.Y = 0; J.Arms = { { 0, 300.0 }, { 1, 0.0 } }; In.Junctions.push_back(J);
+			if (SideAt >= 0) { Road Cr = MakeRoad({ { SideAt, 0 }, { SideAt, 300 } }); Cr.Highway = "unclassified"; In.Roads.push_back(Cr); Junction K; K.X = SideAt; K.Y = 0; K.Arms = { { 0, SideAt }, { 2, 0.0 } }; In.Junctions.push_back(K); }
+			const Road& R0 = In.Roads[0];
+			In.Ground = GroundOf(R0, { 0, 0, 0 }, { 0, 0, 0 });
+			return In;
+		};
+		Options O; O.Density = "code";
+		{
+			Input In = Two(50, 0, -1); Result Res;
+			for (int r = 0; r < 2; ++r) MandatorySigns(In, O, r, GIrc, Res);
+			std::vector<Placement> Sp = Of(Res, "SM_HTS_Rd_SignM_Speed");
+			T.Check(Sp.size() == 1 && Sp[0].Mesh == "SM_HTS_Rd_SignM_Speed50" && Sp[0].Road == 0 && std::fabs(Sp[0].S - 275) < 0.5, "M2: a 50 plate on the limited road 25 m from the junction (cl.14.9.9)");
+			T.Check(Sp.size() == 1 && Sp[0].Y < 0 && YawDiff(Sp[0].Yaw, 180.0) < 2, "M2: on the left of the traffic entering it (travelling -x), facing it");
+			T.Check(Sp.size() == 1 && Sp[0].Rule == "M2" && Sp[0].Clause.find("14.9.2") != std::string::npos, "M2: rule and clause");
+		}
+		{
+			Input In = Two(50, 50, -1); Result Res; for (int r = 0; r < 2; ++r) MandatorySigns(In, O, r, GIrc, Res);
+			T.Check(Of(Res, "SM_HTS_Rd_SignM_Speed").empty(), "M2: the same limit on both sides: no plate");
+		}
+		{
+			Input In = Two(50, 50, 150); Result Res; for (int r = 0; r < 3; ++r) MandatorySigns(In, O, r, GIrc, Res);
+			std::vector<Placement> Sp = Of(Res, "SM_HTS_Rd_SignM_Speed");
+			bool b125 = false, b175 = false; for (const Placement& P : Sp) { b125 |= P.Road == 0 && std::fabs(P.S - 125) < 0.5 && P.Y < 0; b175 |= P.Road == 0 && std::fabs(P.S - 175) < 0.5 && P.Y > 0; }
+			T.Check(Sp.size() == 2 && b125 && b175, "M2: an unlimited side road joins: a plate each way 25 m from it, facing the traffic turning in (cl.14.9.2)");
+		}
+		{
+			Input In = Two(47, 0, -1); Result Res; for (int r = 0; r < 2; ++r) MandatorySigns(In, O, r, GIrc, Res);
+			bool bWhy = false; for (const Skip& K : Res.Skips) bWhy |= K.Rule == "M2" && K.Why.find("multiple of 5") != std::string::npos;
+			T.Check(Of(Res, "SM_HTS_Rd_SignM_Speed").empty() && bWhy, "M2: a maxspeed that is not a multiple of 5 km/h gets no plate, and says why (cl.14.9.8)");
+			Input I2 = Two(45, 0, -1); Result R2; for (int r = 0; r < 2; ++r) MandatorySigns(I2, O, r, GIrc, R2);
+			bool bKit = false; for (const Skip& K : R2.Skips) bKit |= K.Rule == "M2" && K.Why.find("no kit piece") != std::string::npos;
+			T.Check(Of(R2, "SM_HTS_Rd_SignM_Speed").empty() && bKit, "M2: a limit with no plate in the kit (45) is skipped with the reason");
+		}
+		{
+			const char* Js = R"({"schema":2,"roads":[{"way":1,"highway":"trunk","tags":{"maxspeed":"50"},"samples":[[0,0,0,1000,3.5],[10,10,0,1000,3.5]]},)"
+				R"({"way":2,"highway":"trunk","tags":{"maxspeed":"signals"},"samples":[[0,0,0,1000,3.5],[10,10,0,1000,3.5]]},{"way":3,"highway":"trunk","samples":[[0,0,0,1000,3.5],[10,10,0,1000,3.5]]}]})";
+			Graph Gv; std::string Err; const bool bOk = LoadGraphV2(Js, Gv, Err);
+			T.Check(bOk && Gv.Roads.size() == 3 && Gv.Roads[0].MaxSpeedKmh == 50 && Gv.Roads[1].MaxSpeedKmh == 0 && Gv.Roads[2].MaxSpeedKmh == 0, "M2: maxspeed read from the OSM tags; a word or no tag is no limit (" + Err + ")");
+		}
+		{
+			Input In = Two(50, 0, -1); Result Res; Options Op; Op.SkipRules = { "P1", "P2", "P3" }; Place(In, Op, Res);
+			const std::vector<std::string> F = Audit(In, Op, Res.P);
+			T.Check(Of(Res, "SM_HTS_Rd_SignM_Speed50").size() == 1 && F.empty(), "M2: in Place, audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
+		}
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -930,7 +986,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

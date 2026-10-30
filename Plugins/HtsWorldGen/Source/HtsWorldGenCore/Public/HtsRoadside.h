@@ -35,6 +35,7 @@ namespace HtsRoadside
 		// the formation beyond the lane limit (road I1): the shoulder, then the band of the hill-side drain / valley-side parapet. Graph v2 shoulder_l / shoulder_r when given,
 		// else the profile's class table (ResolveShoulders); < 0 = not resolved, read as 0 (the old layout: everything from the lane limit)
 		double ShoulderL = -1.0, ShoulderR = -1.0, BandM = -1.0;
+		double MaxSpeedKmh = 0.0;            // OSM maxspeed in km/h (mph converted); 0 = not tagged, or not a number ("signals", "none")
 		double LaneLimit(size_t I, bool bLeft) const;            // min(hw, ml or mr)
 		double Shoulder(bool bLeft) const { const double V = bLeft ? ShoulderL : ShoulderR; return V > 0.0 ? V : 0.0; }
 		double Band() const { return BandM > 0.0 ? BandM : 0.0; }
@@ -92,9 +93,12 @@ namespace HtsRoadside
 
 	struct Skip { std::string Rule, Why; int Road = -1; double S = 0; };
 
+	struct Junction { int64_t Node = 0; double X = 0, Y = 0; std::vector<std::pair<int, double>> Arms; };   // shared OSM node: (road, s) of every arm
+
 	struct Input
 	{
 		std::vector<Road> Roads;
+		std::vector<Junction> Junctions;                             // graph v2's (arms index Roads)
 		std::vector<Zone> Zones;
 		std::vector<Chain> Chains;
 		std::function<double(double, double)> Ground;               // carved ground z (NaN outside)
@@ -144,7 +148,6 @@ namespace HtsRoadside
 
 	// ---------------- files (HtsRoadsideIo.cpp) ----------------
 
-	struct Junction { int64_t Node = 0; double X = 0, Y = 0; std::vector<std::pair<int, double>> Arms; };   // shared OSM node: (road, s) of every arm
 	struct Graph
 	{
 		std::vector<Road> Roads;

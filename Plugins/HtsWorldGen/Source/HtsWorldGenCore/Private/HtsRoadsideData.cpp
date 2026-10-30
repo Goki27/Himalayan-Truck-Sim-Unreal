@@ -48,7 +48,14 @@ namespace HtsRoadside
 		{
 			Road R;
 			R.Way = static_cast<int64_t>(J.Num("way", 0)); R.Highway = J.Str("highway");
-			if (const JValue* T = J.Get("tags")) R.Ref = T->Str("ref");
+			if (const JValue* T = J.Get("tags"))
+			{
+				R.Ref = T->Str("ref");
+				// OSM maxspeed: "50" km/h, "30 mph"; words ("signals", "none", "IN:urban") are no number: not a limit we can sign
+				const std::string Ms = T->Str("maxspeed");
+				char* End = nullptr; const double V = Ms.empty() ? 0.0 : std::strtod(Ms.c_str(), &End);
+				if (End && End != Ms.c_str() && V > 0.0) R.MaxSpeedKmh = Ms.find("mph") != std::string::npos ? V * 1.609344 : V;
+			}
 			R.Bridge = J.Flag("bridge"); R.Tunnel = J.Flag("tunnel"); R.OnRoute = J.Flag("on_route");
 			if (const JValue* Sl = J.Get("shoulder_l")) if (Sl->K == JValue::Kind::Num) R.ShoulderL = Sl->N;   // null until the road generator writes them: the class table then
 			if (const JValue* Sr = J.Get("shoulder_r")) if (Sr->K == JValue::Kind::Num) R.ShoulderR = Sr->N;
