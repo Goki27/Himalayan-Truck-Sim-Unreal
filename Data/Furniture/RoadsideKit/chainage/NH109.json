@@ -10,6 +10,10 @@
  },
  "check": "ADB 47229-001 IEE (2014) Table III.2 quotes old NH-87E stone km: Khairna 35, Karbala 66, Lower Mall Road 70, Pandeykhola 72 [read]; they agree with the PWD series to about 1 km",
  "accuracy_km": 1.0,
+ "stone_route": {
+  "text": "87E",
+  "source": "photo Ranikhet-1.jpg (Wikimedia Commons, Lalitgupta isgec, CC BY-SA 4.0, taken 2010-01-03; claude_temp/env_gap/refs/wm_ranikhet_1.jpg): the NH stone 5 km before Ranikhet has a yellow dome lettered '87E', the old number (old NH-87E, now NH 109), above the Devanagari 'Ranikhet 5' [read from the photo]. Risk: one photo, 2010; stones repainted since may read '109'"
+ },
  "places": [
   { "name": "KHAIRNA", "hindi": "", "km": 35.0, "source": "ADB 47229-001 IEE (2014) Table III.2: 'This road starts from place Kherna (NH-87E, Km 35.00)' [read]" },
   { "name": "ALMORA", "hindi": "Almora_f642", "osm_node": 245768522, "lat": 29.6016990, "lon": 79.6632635 },

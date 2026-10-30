@@ -695,6 +695,24 @@ namespace
 		T.Check(!LoadSurfaces("not json", Z2, Err), "surfaces: broken JSON is refused");
 	}
 
+	// the text painted on the stone's dome as the photos show it (Ranikhet-1: "87E", the old NH number, still on the stones of NH 109): a photo-sourced field of the chainage file
+	void TestStoneRoute(FT& T)
+	{
+		const std::string Base = "{\"ref\":\"NH109\",\"cls\":\"NH\",\"status\":\"anchored\",\"anchor\":{\"osm_way\":5,\"km\":10,\"source\":\"s\"}";
+		ChainageSpec Sp; std::string Err;
+		T.Check(LoadChainage(Base + ",\"stone_route\":{\"text\":\"87E\",\"source\":\"photo wm_ranikhet_1.jpg\"}}", Sp, Err) && Sp.StoneRoute == "87E" && !Sp.StoneRouteSource.empty(), "stone route: read with its source (" + Err + ")");
+		T.Check(!LoadChainage(Base + ",\"stone_route\":{\"text\":\"87E\"}}", Sp, Err), "stone route: a text without a source is refused");
+		T.Check(LoadChainage(Base + "}", Sp, Err) && Sp.StoneRoute.empty(), "stone route: optional (the stones then show the ref)");
+		Chain C; C.Ref = "NH109"; C.Cls = "NH"; C.StoneRoute = "87E"; C.Places = { { "ALMORA|Almora_f642", 69.2 }, { "RANIKHET|Ranikhet_6f01", 111.8 } };
+		Placement P; P.Rule = "K1"; P.Mesh = "SM_HTS_Rd_KmStone_NH"; P.Text = "NH 109|RANIKHET 5|107";
+		std::map<std::string, std::string> M;
+		const std::string J = KmStonesJson({ P }, { C }, M);
+		T.Check(J.find("\"route\": \"87E\"") != std::string::npos, "stone route: km_stones.json letters the photo's text on the dome");
+		T.Check(M.count("K1:" + P.Text) && M["K1:" + P.Text] == "SM_HTS_Rd_KmStone_NH_NH109_K107", "stone route: the mesh name still follows the ref");
+		C.StoneRoute.clear();
+		T.Check(KmStonesJson({ P }, { C }, M).find("\"route\": \"NH 109\"") != std::string::npos, "stone route: without it the ref");
+	}
+
 	struct FCase { const char* Name; void (*Fn)(FT&); };
 }
 
@@ -705,7 +723,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

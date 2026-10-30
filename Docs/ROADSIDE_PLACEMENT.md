@@ -59,6 +59,7 @@ NH 109 (`chainage/NH109.json`):
   - ADB 2014 IEE stone km (Lower Mall Road = 70, Karbala = 66) agrees within about 1 km.
   - The Ranikhet-1 photo shows "रानीखेत 5" five km before Ranikhet; our stone 107 reads "RANIKHET 5".
 - **Places:** Khairna is km 35 (ADB), used as the place behind the start.
+- **Dome text as built:** the chainage file's photo-sourced `stone_route` (`{text, source}`; a text without a source is refused) is what the stones show on their dome. NH 109: "87E", the old NH-87E number the Ranikhet-1 photo shows on the real stone (2010; risk: stones repainted since may read "109"). The mesh names still follow the ref. Sheet: `claude_temp/env_gap/place/ue/sheets/sheet_km107_close.png` (stone 107 beside the photo: 87E, रानीखेत 80 mm, 5).
 - **Without a chainage file:** a numbered route gets no stones, and that is reported.
 
 ## Runs
@@ -92,7 +93,7 @@ NH 109 (`chainage/NH109.json`):
 
 | Claim | State |
 |---|---|
-| Rules, audit, break cases, as-built density, surfaces.json | Tested: 144/144 |
+| Rules, audit, break cases, as-built density, surfaces.json, dome text | Tested: 150/150 |
 | Road R2 square (`ar_square`: 641 roads, 1,450 km, roads/surfaces.json with 524 junction surfaces and decks) | Tested: 380,308 pieces in about 5 min, audit 0 failed; route: W-beam 24 %, parapets 18 % of one side |
 | Corridor A (old route-only build `ar_roads`) | Tested: 59,845 pieces, audit 0 failed; the UE task's output is byte-identical to the standalone run |
 | Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |

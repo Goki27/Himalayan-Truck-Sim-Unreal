@@ -195,6 +195,11 @@ namespace HtsRoadside
 		Out.AnchorWay = static_cast<int64_t>(A->Num("osm_way", 0)); Out.AnchorKm = A->Num("km", NAN); Out.Source = A->Str("source");
 		if (!Out.AnchorWay || !std::isfinite(Out.AnchorKm) || Out.Source.empty()) { Error = "anchor needs osm_way, km and source"; return false; }
 		if (Out.Status != "sourced" && Out.Status != "anchored" && Out.Status != "estimated") { Error = "status must be sourced, anchored or estimated"; return false; }
+		if (const JValue* Sr = J.Get("stone_route"))
+		{
+			Out.StoneRoute = Sr->Str("text"); Out.StoneRouteSource = Sr->Str("source");
+			if (Out.StoneRoute.empty() || Out.StoneRouteSource.empty()) { Error = "stone_route needs text and source (a photo of a real stone of this road)"; return false; }
+		}
 		if (const JValue* Ps = J.Get("places"))
 			for (const JValue& P : Ps->A)
 			{
@@ -209,7 +214,7 @@ namespace HtsRoadside
 
 	bool BuildChain(const ChainageSpec& Spec, const Graph& G, const std::vector<ChainLeg>* RouteLegs, Chain& Out, std::string& Why)
 	{
-		Out = Chain(); Out.Ref = Spec.Ref; Out.Cls = Spec.Cls;
+		Out = Chain(); Out.Ref = Spec.Ref; Out.Cls = Spec.Cls; Out.StoneRoute = Spec.StoneRoute;
 		if (RouteLegs) Out.Legs = *RouteLegs;
 		else
 		{
@@ -378,7 +383,7 @@ namespace HtsRoadside
 			const std::string Cls = Q.Mesh.find("_NH") != std::string::npos ? "NH" : Q.Mesh.find("_SH") != std::string::npos ? "SH" : Q.Mesh.find("_MDR") != std::string::npos ? "MDR" : "ODR";
 			OutMeshOfStone["K1:" + Q.Text] = "SM_HTS_Rd_KmStone_" + Cls + "_" + Id;
 			O += bF ? "\n  " : ",\n  "; bF = false;
-			O += "{\"id\": \"" + Id + "\", \"cls\": \"" + Cls + "\", \"route\": \"" + Route + "\", \"km\": " + std::to_string(K) + ", \"estimated\": " + (Ch->Estimated ? "true" : "false") + ", \"fwd\": " + Face(*Fw, K, bFwEst) + ", \"back\": " + Face(*Bk, K, bBkEst) + "}";
+			O += "{\"id\": \"" + Id + "\", \"cls\": \"" + Cls + "\", \"route\": \"" + (Ch->StoneRoute.empty() ? Route : Ch->StoneRoute) + "\", \"km\": " + std::to_string(K) + ", \"estimated\": " + (Ch->Estimated ? "true" : "false") + ", \"fwd\": " + Face(*Fw, K, bFwEst) + ", \"back\": " + Face(*Bk, K, bBkEst) + "}";
 		}
 		O += "\n ]\n}\n";
 		return O;

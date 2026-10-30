@@ -49,6 +49,7 @@ namespace HtsRoadside
 		bool Estimated = true;               // false only when StartKm is sourced (a milestone, the notified start point)
 		std::string ChainageSource;          // where StartKm comes from (or why it is an estimate)
 		std::vector<std::pair<std::string, double>> Places;   // place names with their chainage (km), for the stone faces
+		std::string StoneRoute;              // the text on the stones' dome where the photos show another than the ref (NH 109: "87E", the old number); empty: the ref
 	};
 
 	/** A standards profile (all numbers + the clause they come from). Missing = not sourced = the rule is off for this profile. */
@@ -166,6 +167,7 @@ namespace HtsRoadside
 		int64_t AnchorWay = 0; double AnchorKm = 0, AccuracyKm = 0;
 		struct PlaceIn { std::string Name, Hindi; double Lat = 0, Lon = 0, Km = 0; bool bKm = false; };   // a position (projected on the chain) or a sourced km (a place off the chain)
 		std::vector<PlaceIn> Places;   // in the order of rising chainage
+		std::string StoneRoute, StoneRouteSource;   // "stone_route": {text, source}: what the real stones of this road show on their dome (photo-sourced)
 	};
 	bool LoadChainage(const std::string& JsonText, ChainageSpec& Out, std::string& Error);
 	/** The chain of a numbered route: the route legs when given (a corridor), else the roads carrying the ref joined at their junctions. Chainage from the anchor; place km from the
