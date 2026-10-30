@@ -15,7 +15,7 @@ namespace HtsEnv
 		constexpr double SnowIntensityFactor = 0.35;   // cold air holds less water: the same weather gives about a third of the water equivalent as snow
 		constexpr double KWetPerS = 1.0 / 90.0;        // a road under steady rain is soaked within minutes
 		constexpr double KDryBasePerS = 1.0 / 2400.0;  // a damp road in plain conditions loses most of its film in 40 minutes (x the dryness factor)
-		constexpr double NightWindowBelowEV = 1.0;     // EV the auto-exposure window reaches below the lit-road centre when the lights are on (DESIGN VALUE, 1.0 since 30 Oct: at 5 white started at 0.075 cd/m2 and every headlamp-lit surface clipped, see Test_EnvState)
+		constexpr double NightWindowBelowEV = 3.0;     // EV the auto-exposure window reaches below the lit-road centre when the lights are on (DESIGN VALUE, 3.0 since 30 Oct: at 5 white started at 0.075 cd/m2 and every lit surface clipped, at 1 the cab and road were black: sheets/exposure_floor_ladder.png; see Test_EnvState)
 
 		double Hypot2(double X, double Y) { return std::sqrt(X * X + Y * Y); }
 
