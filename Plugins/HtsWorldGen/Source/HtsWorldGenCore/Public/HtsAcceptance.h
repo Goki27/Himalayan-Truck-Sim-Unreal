@@ -55,6 +55,7 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 	const FHtsRoadNetwork* Net = nullptr;                // the prepared network
 	const FHtsRoadNetwork* Source = nullptr;             // the network as the data gave it (before the preparation): N40 checks that no road of it is missing from the result
 	double SourceMinXY = -1.0e30, SourceMaxXY = 1.0e30;  // the landscape square: a road outside it was cut at the border on purpose
+	const FHtsRoadNetwork* OsmSource = nullptr;          // the drivable ways of the OSM extract (HtsLoadOsmBaseline): when given, N40 measures against them instead of Source (Source is already thinned by the data step)
 	const FHtsCarveInputs* Carve = nullptr;              // lakes and rivers (optional)
 	const FHtsHeightField* Ground = nullptr;             // carved ground
 	const FHtsHeightField* Natural = nullptr;            // natural ground
@@ -76,6 +77,9 @@ struct HTSWORLDGENCORE_API FHtsAcceptanceInputs
 	const TArray<struct FHtsDriveIssue>* DriveIssues = nullptr;
 	const TArray<FVector3d>* FurnitureEnds = nullptr;    // where a road-closed barrier stands across a road on purpose
 };
+
+/** The drivable ways (motorway .. track, links) of an ExtractOsm roads.json as a network in the map's game coordinates (one road per way, WayId set, no junctions): the OSM baseline of N40. */
+HTSWORLDGENCORE_API bool HtsLoadOsmBaseline(const FString& RoadsJson, const FHtsGeoRef& Geo, FHtsRoadNetwork& Out, FString& OutError);
 
 class HTSWORLDGENCORE_API FHtsAcceptance
 {

@@ -86,6 +86,7 @@ void FHtsGenerator::ParseOptions(const FString& Params, FHtsGenerateOptions& O)
 	O.Furniture.bEnabled = !FParse::Param(*Params, TEXT("NoFurniture"));
 	FParse::Value(*Params, TEXT("FurnitureOutside="), O.Furniture.OutsideM);
 	{ FString Pl; if (FParse::Value(*Params, TEXT("Places="), Pl)) O.PlacesFile = FPaths::ConvertRelativePathToFull(Pl); }
+	{ FString Ob; if (FParse::Value(*Params, TEXT("OsmBaseline="), Ob)) O.OsmBaselineFile = FPaths::ConvertRelativePathToFull(Ob); }
 	{ double LM = 0.0; if (FParse::Value(*Params, TEXT("LostMaxM="), LM)) { for (int32 c = 0; c < 6; ++c) O.Mesher.Stubs.LostMaxM[c] = LM; } }
 	FParse::Value(*Params, TEXT("TunnelEnterM="), O.TunnelPlan.EnterM);
 	FParse::Value(*Params, TEXT("TunnelExitM="), O.TunnelPlan.ExitM);
@@ -227,6 +228,13 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 		}
 	}
 	// where a road may end: the places of the map and the border of the landscape; anything else that a road runs into leads nowhere
+	FHtsRoadNetwork OsmBaseline;
+	if (!Opt.OsmBaselineFile.IsEmpty())
+	{
+		FString ObErr;
+		if (HtsLoadOsmBaseline(Opt.OsmBaselineFile, Geo, OsmBaseline, ObErr)) { UE_LOG(LogHtsWorldGen, Log, TEXT("generate: OSM baseline for N40: %d drivable ways from %s"), OsmBaseline.Roads.Num(), *Opt.OsmBaselineFile); }
+		else { UE_LOG(LogHtsWorldGen, Warning, TEXT("generate: OSM baseline not loaded (N40 falls back to the input network): %s"), *ObErr); }
+	}
 	FHtsDestinations Dest;
 	if (Opt.bLostEnds && !Opt.NetworkIn && !Opt.PlacesFile.IsEmpty() && IFileManager::Get().FileExists(*Opt.PlacesFile))      // (a run on the data of the self test has its own places or none)
 	{
@@ -370,6 +378,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			FHtsAcceptanceInputs AI;
 			AI.Net = &Out.Prepared; AI.Carve = &Inputs; AI.Natural = &NaturalField; AI.Mesh = &Out.MeshStats; AI.Stack = &Opt.Mesher.Stack; AI.Clearance = &Opt.Mesher.Clearance; AI.Widths = &Opt.Mesher.Widen; AI.Destinations = MesherOpt.Destinations;
 			AI.Source = &Net; AI.SourceMinXY = Geo.LandscapeCornerM() + 1.0; AI.SourceMaxXY = Geo.LandscapeCornerM() + Geo.LandscapeExtentM() - 1.0;
+			if (OsmBaseline.Roads.Num() > 0) AI.OsmSource = &OsmBaseline;
 			if (MustReach.Num() > 0) AI.MustReach = &MustReach;
 			if (MesherOpt.Restore.Skeleton) AI.Restore = &MesherOpt.Restore;
 			FHtsAcceptance::Run(AI, Out.Acceptance, &Q);
@@ -635,6 +644,7 @@ bool FHtsGenerator::Run(const FHtsGenerateOptions& Opt, FHtsGenerateResult& Out,
 			if (Out.Graph.IsValid()) { AI.Graph = Out.Graph.Get(); AI.GraphInputs = &GraphIn; } AI.CarveOptions = &Opt.Carve; AI.OsmBridges = &Opt.Mesher.OsmBridges;
 			AI.Destinations = MesherOpt.Destinations;
 			AI.Source = &Net; AI.SourceMinXY = Geo.LandscapeCornerM() + 1.0; AI.SourceMaxXY = Geo.LandscapeCornerM() + Geo.LandscapeExtentM() - 1.0;
+			if (OsmBaseline.Roads.Num() > 0) AI.OsmSource = &OsmBaseline;
 			if (MustReach.Num() > 0) AI.MustReach = &MustReach;
 			if (MesherOpt.Restore.Skeleton) AI.Restore = &MesherOpt.Restore;
 			AI.Furniture = Out.Furniture.Get(); AI.FurnitureEnds = &Out.FurnitureStats.EndSpots;

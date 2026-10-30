@@ -834,7 +834,9 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 		for (int32 k = 0; k < CS.ShortAt.Num(); ++k) H.Hit(CS.ShortAt[k], FString::Printf(TEXT("road %d is a deck over a road with less than %.1f m between the two surfaces"), CS.ShortUid[k], In.Clearance->ClearM), CS.ShortUid[k]);
 		Finish(Out, Q, TEXT("N28"), TEXT("network"), TEXT("a truck fits under every deck that runs over a road (surface 4.7 m above the road under it)"), H.Count, 0, TEXT("decks"), false, H, 2, TEXT("low_deck"));
 	}
-	if (In.Source && In.Source->Roads.Num() > 0)
+	// the baseline: the OSM extract when the run has it (directive 2026-10-29, register F-03: the input network is already thinned by the data step, so what the data step dropped was never "missing")
+	const FHtsRoadNetwork* Base = (In.OsmSource && In.OsmSource->Roads.Num() > 0) ? In.OsmSource : In.Source;
+	if (Base && Base->Roads.Num() > 0)
 	{
 		// producer, 2026-10-23, "keep all the roads, no need to remove anything": every road of the data is still on the map. Each road of the input is walked in steps of StepM; a sample that lies farther than CoverM
 		// from every road of the prepared network is a stretch that was lost (a spur, an island, a road that led nowhere ...). Duplicates lie on the road that is kept, collapsed connectors and loops within a pad's reach of
@@ -870,13 +872,21 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			return false;
 		};
 		FHits H;
-		for (const FHtsRoad& R : In.Source->Roads)
+		const bool bOsm = Base == In.OsmSource;
+		double Sampled[6] = {}, Lost[6] = {};
+		for (const FHtsRoad& R : Base->Roads)
 		{
 			double Run = 0.0, Carry = 0.0;
 			FVector3d RunAt = FVector3d::ZeroVector;
+			const int32 Cl = FMath::Clamp(R.Cls, 0, 5);
 			auto Flush = [&]()
 			{
-				if (Run >= MinLostM) H.Hit(RunAt, FString::Printf(TEXT("%s road %d of the data: %.0f m of it are not on the map any more"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, Run), R.Uid, Run);
+				if (Run >= MinLostM)
+				{
+					Lost[Cl] += Run;
+					if (bOsm) H.Hit(RunAt, FString::Printf(TEXT("%s OSM way %lld: %.0f m of it are not on the map"), *FHtsRoadClasses::Get(R.Cls).Name, R.WayId, Run), R.Uid, Run);
+					else H.Hit(RunAt, FString::Printf(TEXT("%s road %d of the data: %.0f m of it are not on the map any more"), *FHtsRoadClasses::Get(R.Cls).Name, R.Uid, Run), R.Uid, Run);
+				}
 				Run = 0.0;
 			};
 			for (int32 i = 0; i + 1 < R.Pts.Num(); ++i)
@@ -889,6 +899,7 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 				{
 					const FVector2d Pt = A + (B - A) * (S / L);
 					const bool bInside = Pt.X >= In.SourceMinXY && Pt.X <= In.SourceMaxXY && Pt.Y >= In.SourceMinXY && Pt.Y <= In.SourceMaxXY;
+					if (bInside) Sampled[Cl] += StepM;
 					if (bInside && !OnMap(Pt)) { if (Run <= 0.0) RunAt = FVector3d(Pt.X, Pt.Y, R.Pts[i].Z); Run += StepM; }
 					else Flush();
 				}
@@ -896,7 +907,11 @@ void FHtsAcceptance::Run(const FHtsAcceptanceInputs& In, FHtsAcceptanceReport& O
 			}
 			Flush();
 		}
-		Finish(Out, Q, TEXT("N40"), TEXT("network"), TEXT("no road of the data is missing from the result (every 6 m of every input road lies within 24 m of a road of the prepared network)"), H.Sum, 0, TEXT("m"), false, H, 3, TEXT("road_lost"));
+		FString Cover;
+		for (int32 c = 0; c < 6; ++c) if (Sampled[c] > 0.0) Cover += FString::Printf(TEXT("%s%s %.1f %%"), Cover.IsEmpty() ? TEXT("") : TEXT(", "), *FHtsRoadClasses::Get(c).Name, 100.0 * (1.0 - Lost[c] / Sampled[c]));
+		UE_LOG(LogHtsWorldGen, Log, TEXT("acceptance N40: baseline %s, coverage per class (share of the baseline within 24 m of the map): %s"), bOsm ? TEXT("OpenStreetMap extract") : TEXT("input network (thinned by the data step)"), *Cover);
+		if (bOsm) Finish(Out, Q, TEXT("N40"), TEXT("network"), *FString::Printf(TEXT("no drivable OpenStreetMap way is missing from the result (every 6 m of every OSM way lies within 24 m of a road of the prepared network); coverage %s"), *Cover), H.Sum, 0, TEXT("m"), false, H, 3, TEXT("road_lost"));
+		else Finish(Out, Q, TEXT("N40"), TEXT("network"), TEXT("no road of the data is missing from the result (every 6 m of every input road lies within 24 m of a road of the prepared network; baseline: the input network, not OpenStreetMap)"), H.Sum, 0, TEXT("m"), false, H, 3, TEXT("road_lost"));
 	}
 	if (In.Carve)
 	{

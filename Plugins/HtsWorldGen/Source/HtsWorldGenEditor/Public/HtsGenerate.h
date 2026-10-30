@@ -35,6 +35,7 @@ struct HTSWORLDGENEDITOR_API FHtsGenerateOptions
 	FHtsCarveOptions Carve;          // the carve's own options: the bridge span openings (off: -NoOpening, depth -OpeningClear=); face softening and super sampling below are applied on top
 	FHtsTunnelPlanOptions TunnelPlan;   // deep cuts become tunnels before the first carve (off: -NoTerrainTunnels)
 	FString PlacesFile;              // building_places.json: the places of the map are where a road may end (-Places=); a road that ends anywhere else leads nowhere
+	FString OsmBaselineFile;         // ExtractOsm roads.json of the map: N40 measures the result against its drivable ways (-OsmBaseline=); empty = against the input network (already thinned by the data step)
 	bool bPrepareOnly = false;       // -PrepareOnly: stop after the network is prepared (seconds instead of minutes), write the prepared network and, with a quality file, the acceptance tests that need no mesh: the connectivity of the main roads can be judged on it
 	double WindowX = 0.0, WindowY = 0.0, WindowHalfM = 0.0;   // -Window=x,y,half: only the roads inside this square window (game metres) are generated: a lab run of seconds for one site (junctions in the window and the roads of their arms are kept); 0: the whole network
 	FString SkeletonFile;            // the numbered-road skeleton (-Skeleton=; default: kumaon_roads_numbered.json in the inputs folder): the main roads the data step cut out are taken back from it (off: -NoRestore)
