@@ -13,7 +13,7 @@
 - env-gap (the culvert headwall and causeway post are theirs; this kit reuses them).
 
 **Producer rules applied:**
-- Real data only: 76 of the kit's 101 numbers come from a primary code or manual (56 from text, 20 from scanned drawings via their OCR layer). Every other number is labelled.
+- Real data only: 76 of the kit's 102 numbers come from a primary code or manual (56 from text, 20 from scanned drawings via their OCR layer). Every other number is labelled.
 - Every type is shown beside a CC photo of the same type.
 - Small modular instanced pieces.
 - Tests, including red-first tests and break tests.
@@ -179,7 +179,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 602 tests:**
+**`check_bridge_kit.py`, 603 tests:**
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -247,7 +247,7 @@ The full piece table is in section 9.
 | R9 | Bailey truss spacing 0.25 m, panel member layout | design (sizes read) | FM 5-277 figures |
 | R10 | Jhula handrail 1.1 m, camber 0.02 L, tower 3.2 m wide portal | design / read range / photo | S18 / S19 give no handrail number |
 | R11 | Jhula wire-mesh netting | not modelled | needs a masked material (`M_HTS_Infra_*` has none) |
-| R12 | Pipe rows 3.6 m apart | interim | env-gap headwall is single-pipe; asked env-gap for a multi-pipe headwall |
+| R12 | Pipe rows 3.6 m apart | interim | env-gap headwall is single-pipe; asked env-gap for a multi-pipe headwall. Pipe wall 0.125 m = env-gap headwall opening (OD 1.45 m, road 1.925 m above the invert) |
 | R13 | Guide post spacing ~4 m, kerb skip | design | SP:48 Fig 8.15 shows posts, the spacing was not read |
 | R14 | Short stacks compress the 1 m courses (down to 0.5x) | free-scale Z | acceptable on concrete; visible on stone below 2 m |
 | R15 | Seismic | IRC:40 cl.403.13 bans NEW masonry arches > 6 m in zones IV-V | the kit models existing old arches; flag new ones |
@@ -387,6 +387,7 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | `culv.pipe_d_np3_m` | 1 | read | S7 SP:13 cl.12.5, 13.3.3: minimum pipe 1000 mm (NP3) |
 | `culv.pipe_d_np4_m` | 1.2 | read | S7 SP:13 cl.13.3.3 (NP4 1200 mm) |
 | `culv.pipe_len_m` | 2.5 | mem | IS 458 pipe length 2.5 m |
+| `culv.pipe_wall_m` | 0.125 | mem | NP4 1200 pipe wall; the value of env-gap's SM_HTS_Rd_Culvert_Head_D1200 opening (OD 1.45), so pipe and headwall meet |
 | `culv.cushion_min_m` | 0.6 | read | S7 SP:13 cl.13.3.3: cushion over a pipe >= 600 mm |
 | `culv.box_span_max_m` | 8 | read | S7 SP:13 cl.14.5: single cell boxes 2 x 2 to 8 x 7 m |
 | `culv.box_wall_2_m` | 0.36 | ocr | S6 MoST 1992 SD/107: 2 x 2 members ~350-380 mm (column order unconfirmed) |
@@ -439,8 +440,8 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | SM_HTS_Br_PierCap_L9 | stack | 1.8 / 9 / 1 | 452 | z | pier cap beam 9 m across the road, 1.8 m along it, 1.0 m deep with a chamfered soffit; origin top centre (bearing seat) |
 | SM_HTS_Br_PierWall_L5_1m | stack | 1.2 / 5 / 1 | 192 | x,z | solid wall pier with round cutwaters, 1 m module; plan 5 m across the road x 1.2 m; origin top centre; stack down to the bed; X scales to the IRC:78 top width |
 | SM_HTS_Br_PierWall_L8_1m | stack | 1.2 / 8 / 1 | 192 | x,z | solid wall pier with round cutwaters, 1 m module; plan 8 m across the road x 1.2 m; origin top centre; stack down to the bed; X scales to the IRC:78 top width |
-| SM_HTS_Br_PipeBarrel_D1_L2p5 | culvert | 1.2 / 2.5 / 1.2 | 400 | - | RCC pipe NP3 (IS 458), D 1.0 m, wall 0.1 m [mem], 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
-| SM_HTS_Br_PipeBarrel_D1p2_L2p5 | culvert | 1.4 / 2.5 / 1.4 | 400 | - | RCC pipe NP4 (IS 458), D 1.2 m, wall 0.1 m [mem], 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
+| SM_HTS_Br_PipeBarrel_D1_L2p5 | culvert | 1.2 / 2.5 / 1.2 | 400 | - | RCC pipe NP3 (IS 458), D 1.0 m, wall 0.125 m (= env-gap headwall), 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
+| SM_HTS_Br_PipeBarrel_D1p2_L2p5 | culvert | 1.4 / 2.5 / 1.4 | 400 | - | RCC pipe NP4 (IS 458), D 1.2 m, wall 0.125 m (= env-gap headwall), 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
 | SM_HTS_Br_RailPost | edge | 0.1 / 0.2 / 0.875 | 44 | - | end post of the RCC railing (x = 0 .. 0.1) |
 | SM_HTS_Br_RccRailing_L2 | edge | 2 / 0.55 / 1.176 | 228 | - | old-style RCC post-and-rail railing on a safety kerb, 2 m module (post at x = 0; add one SM_HTS_Br_RailPost at the far end) |
 | SM_HTS_Br_SolidSlab_D0p5_2x2 | deck | 2 / 2 / 0.5 | 96 | - | solid RCC slab deck tile, depth 0.5 m (span / 12); scale Z 0.8-1.25 to the span |

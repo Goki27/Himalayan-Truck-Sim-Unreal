@@ -1,4 +1,4 @@
 {"schema": "hts_bridge/1", "id": "test_pipe_np4_2rows", "name": "Test: two-row NP4 1200 mm pipe culvert under a 7 m NH, env-gap headwalls",
- "type": "pipe_culvert", "spans_m": [1.2, 1.2], "deck_width_m": 7.9, "carriageway_m": 7.0, "deck_top_above_bed_m": 2.0,
+ "type": "pipe_culvert", "spans_m": [1.2, 1.2], "deck_width_m": 7.9, "carriageway_m": 7.0, "deck_top_above_bed_m": 1.925,
  "pier": {"type": "none"}, "abutment": {"type": "none"}, "railing": "none", "material": "concrete", "age": {"year": 2018, "weathering": 0.3},
- "provenance": {"spans_m": "read: SP:13 / SP:73 NP4 1200 mm on NH", "deck_top_above_bed_m": "derived: 1.2 + 2 x 0.1 + 0.6 cushion (SP:13 cl.13.3.3)"}}
+ "provenance": {"spans_m": "read: SP:13 / SP:73 NP4 1200 mm on NH", "deck_top_above_bed_m": "derived: 1.2 + 0.125 wall + 0.6 cushion (SP:13 cl.13.3.3) = env-gap headwall road level"}}

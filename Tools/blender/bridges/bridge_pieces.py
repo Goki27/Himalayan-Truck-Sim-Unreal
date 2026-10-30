@@ -555,9 +555,9 @@ box_cell(2, 2, V('culv.box_wall_2_m')); box_cell(3, 3, V('culv.box_wall_3_m'))
 
 
 def pipe_barrel(d, name):
-    @piece('culvert', 'RCC pipe %s (IS 458), D %.1f m, wall 0.1 m [mem], 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start' % (name, d))
+    @piece('culvert', 'RCC pipe %s (IS 458), D %.1f m, wall %.3f m (= env-gap headwall), 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start' % (name, d, V('culv.pipe_wall_m')))
     def b(fin, tint):
-        p = _new('SM_HTS_Br_PipeBarrel_D%s_L2p5' % _n(d), fin, [('y', 0.0), ('y', 2.5)]); r = d / 2; t = 0.1; n = 20
+        p = _new('SM_HTS_Br_PipeBarrel_D%s_L2p5' % _n(d), fin, [('y', 0.0), ('y', 2.5)]); r = d / 2; t = V('culv.pipe_wall_m'); n = 20
         ri = [(r * math.cos(2 * math.pi * k / n), r + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
         ro = [((r + t) * math.cos(2 * math.pi * k / n), r + (r + t) * math.sin(2 * math.pi * k / n)) for k in range(n)]
         for k in range(n):

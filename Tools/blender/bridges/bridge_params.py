@@ -113,6 +113,7 @@ DIMS = {
     'culv.pipe_d_np3_m':       (1.0, 'read', 'S7 SP:13 cl.12.5, 13.3.3: minimum pipe 1000 mm (NP3)'),
     'culv.pipe_d_np4_m':       (1.2, 'read', 'S7 SP:13 cl.13.3.3 (NP4 1200 mm)'),
     'culv.pipe_len_m':         (2.5, 'mem', 'IS 458 pipe length 2.5 m'),
+    'culv.pipe_wall_m':        (0.125, 'mem', 'NP4 1200 pipe wall; the value of env-gap\'s SM_HTS_Rd_Culvert_Head_D1200 opening (OD 1.45), so pipe and headwall meet'),
     'culv.cushion_min_m':      (0.6, 'read', 'S7 SP:13 cl.13.3.3: cushion over a pipe >= 600 mm'),
     'culv.box_span_max_m':     (8.0, 'read', 'S7 SP:13 cl.14.5: single cell boxes 2 x 2 to 8 x 7 m'),
     'culv.box_wall_2_m':       (0.36, 'ocr', 'S6 MoST 1992 SD/107: 2 x 2 members ~350-380 mm (column order unconfirmed)'),
@@ -203,7 +204,7 @@ def min_height(p):
     t = p.get('type'); sp = [s for s in (p.get('spans_m') or []) if _num(s) and s > 0] if isinstance(p.get('spans_m'), list) else []
     smax = max(sp) if sp else 0.0
     if t == 'causeway': return 0.0
-    if t == 'pipe_culvert': return smax + 0.2 + V('culv.cushion_min_m')                     # pipe + 2 walls + SP:13 cushion
+    if t == 'pipe_culvert': return smax + V('culv.pipe_wall_m') + V('culv.cushion_min_m')   # road above the invert = D + wall + SP:13 cushion (env-gap headwall: 1.925 m)
     if t == 'box_culvert': c = p.get('culvert') or {}; return float(c.get('cell_h_m', smax)) + 2 * box_wall(smax)
     if t == 'masonry_arch': return 1.0
     if t == 'jhula': return 1.0

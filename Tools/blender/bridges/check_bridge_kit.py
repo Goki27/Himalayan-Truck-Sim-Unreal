@@ -32,6 +32,7 @@ SPEC = {
     'SM_HTS_Br_PierWall_L8_1m':    (1.2, 8.0, 1.0, 0.012, 'pier top 1.2 m at 12 m span [S9 IRC:78 cl.710.8.5]'),
     'SM_HTS_Br_AbutBallast_W2_1m': (0.28, 2.0, 1.0, 0.012, 'dirt wall >= 0.20 [S9 cl.710.6.4]'),
     'SM_HTS_Br_WingWall_L4_1m':    (4.0, 0.45, 1.0, 0.012, 'returns <= 4 m [S9 cl.710.6.8]; top >= 0.45 [S8 cl.403.11.2.3]'),
+    'SM_HTS_Br_PipeBarrel_D1p2_L2p5': (1.45, 2.5, 1.45, 0.005, 'NP4 1200 OD = env-gap Culvert_Head_D1200 opening 1.45 (pipe meets the headwall)'),
 }
 
 
