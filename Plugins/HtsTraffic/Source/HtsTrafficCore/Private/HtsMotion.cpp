@@ -12,7 +12,7 @@ namespace Hts
 {
 	namespace
 	{
-		constexpr double Deg = Pi / 180.0, G = 9.81;
+		constexpr double Deg = Pi / 180.0, MoGravity = 9.81; // (not G: a unity build shares this namespace with HtsNetwork.cpp and HtsRoad.cpp, which use G as a local)
 
 		double Wrap(double A)
 		{
@@ -378,15 +378,15 @@ namespace Hts
 
 		// ---- the body on its springs: dive and squat from the brain's acceleration, roll out of the bend; a bike leans into it
 		const double Lat = std::fabs(S.Speed) * St.YawRate * (S.Speed < 0.0 ? -1.0 : 1.0); // + = towards the heading-growing side (the right)
-		Spring(St.Pitch, St.PitchVel, C.PitchDegPerG * Deg * Clamp(S.Accel, -8.0, 4.0) / G, C.Hz, C.Damping, H);
+		Spring(St.Pitch, St.PitchVel, C.PitchDegPerG * Deg * Clamp(S.Accel, -8.0, 4.0) / MoGravity, C.Hz, C.Damping, H);
 		if (C.bLean)
 		{
 			St.Roll = St.RollVel = 0.0;
-			St.Lean = MoveTowards(St.Lean, std::atan(Clamp(Lat, -8.0, 8.0) / G), 1.2 * H); // a rider tips in over a fraction of a second
+			St.Lean = MoveTowards(St.Lean, std::atan(Clamp(Lat, -8.0, 8.0) / MoGravity), 1.2 * H); // a rider tips in over a fraction of a second
 		}
 		else
 		{
-			Spring(St.Roll, St.RollVel, -C.RollDegPerG * Deg * Clamp(Lat, -8.0, 8.0) / G, C.Hz, C.Damping, H);
+			Spring(St.Roll, St.RollVel, -C.RollDegPerG * Deg * Clamp(Lat, -8.0, 8.0) / MoGravity, C.Hz, C.Damping, H);
 		}
 		return Shown(std::fabs(S.Speed) < 0.01 ? 0.0 : V);
 	}
