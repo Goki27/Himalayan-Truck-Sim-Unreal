@@ -78,6 +78,9 @@ void CorridorTruck(FChecks& C, const FString& Catalogue)
 	C.Near(T.MaxSteerDeg, 44.0, 1e-9, TEXT("K6 max steer of the front axle"));
 	C.Near(T.BodyWidthM, 2.812, 1e-3, TEXT("K6 body width (deck box), mirrors excluded"));
 	C.Check(T.FrontOverhangM > 1.0 && T.FrontOverhangM < 2.0 && T.RearOverhangM > 2.0 && T.RearOverhangM < 3.5, FString::Printf(TEXT("K6 overhangs plausible for a 9.6 m 6x4 (front %.2f, rear %.2f)"), T.FrontOverhangM, T.RearOverhangM));
+	// one reading of the catalogue for every session (the rule proposed to traffic-narrow on 30 Oct): rear end = the deck box end, front end = rear end + size_m; the parts sum to the mesh length
+	C.Near(T.FrontOverhangM + T.WheelbaseM + T.RearOverhangM, 9.572, 1e-3, TEXT("K6 front overhang + wheelbase + rear overhang = size_m (9.572 m)"));
+	C.Near(T.RearOverhangM, 2.6196, 1e-3, TEXT("K6 rear overhang = tandem middle to the deck box end (2.6196 m)"));
 	HtsCorridor::FTruck X;
 	C.Check(!HtsCorridor::ReadTruck(Catalogue, TEXT("no_such_truck"), X, Err) && Err.Contains(TEXT("no_such_truck")), TEXT("K6 an unknown vehicle is refused by name"));
 }
