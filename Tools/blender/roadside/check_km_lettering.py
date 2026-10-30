@@ -21,9 +21,11 @@ def verts_of(me, polys): return [me.vertices[i].co for p in polys for i in p.ver
 
 
 def run():
-    rows = K.build_km_set(os.path.join(HERE, 'km_stones_SAMPLE.json'), None, export=False)
+    # HTS_KM_LIST = a placed set (km_stones.json of the roadside stage): the per-stone IRC:8 checks on every stone of it, not the SAMPLE-only ones
+    lst = os.environ.get('HTS_KM_LIST')
+    rows = K.build_km_set(lst or os.path.join(HERE, 'km_stones_SAMPLE.json'), None, export=False)
     by = {r['id']: r for r in rows}
-    check('one mesh per stone', len(rows) == 3, len(rows))
+    check('one mesh per stone', len(rows) == (len(json.load(open(lst, encoding='utf-8'))['stones']) if lst else 3), len(rows))
     for r in rows:
         me = bpy.data.meshes.get(r['mesh']); g = r['geom']
         check('mesh exists ' + r['id'], me is not None)
@@ -45,8 +47,22 @@ def run():
         if edge:
             zs = sorted(v.z for v in edge)
             check('chainage stacked (taller than wide) ' + r['id'], (zs[-1] - zs[0]) > (max(v.x for v in edge) - min(v.x for v in edge)), r['sizes'].get('chain'))
+            # IRC:8 cl.6: the place name 80 mm. For Devanagari read as the full height of the line, matras included (the Ranikhet-1 photo: the name fills the face):
+            # measured on the ink itself, it must reach 75 mm where the width allows it (ALMORA / RANIKHET do: ink 1.24 / 1.08 em high, 3.4 em wide)
+            if r['script'] == 'hi' and body_ink:
+                z_split = g['z_plinth'] + 0.075 + r['sizes']['dist'] + 0.02
+                up = [v.z for v in body_ink if v.z > z_split]
+                hgt = (max(up) - min(up)) if up else 0.0
+                check('Hindi place name 75-81 mm high (IRC:8 80 mm) ' + r['id'], 0.075 <= hgt <= 0.081, round(hgt, 4))
         for k, lim in (('place', 0.080), ('dist', 0.130), ('route', 0.100), ('chain', 0.130)):
             if k in r['sizes']: check('%s height <= IRC %d mm %s' % (k, lim * 1000, r['id']), r['sizes'][k] <= lim + 1e-6, r['sizes'][k])
+    if lst:
+        # the placed set: the script cycle (Roman every 5th km, Hindi between unless an outline is missing) and the 5th-km stone on every km divisible by 5
+        kmof = {s['id']: s['km'] for s in json.load(open(lst, encoding='utf-8'))['stones']}
+        for r in rows:
+            fifth = kmof[r['id']] % 5 == 0
+            check('script cycle ' + r['id'], r['script'] == 'latin' if fifth else r['script'] in ('hi', 'latin'), r['script'])
+        return
     check('km 12 in Hindi (IRC:8 script cycle)', by['SAMPLE_K12']['script'] == 'hi', by['SAMPLE_K12']['script'])
     check('km 15 (5th) in Roman', by['SAMPLE_K15']['script'] == 'latin', by['SAMPLE_K15']['script'])
     check('km 15 uses the 5th-km stone', by['SAMPLE_K15']['base'] == 'NH_5th')

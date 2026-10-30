@@ -472,6 +472,7 @@ KM_BASE = {   # class -> (stone name, body w, body t, plinth h, body h, dome r, 
     'MDR': ('MDR', 0.35, 0.25, 0.10, 0.385, 0.175, 'white', False, 'inkb'), 'ODR': ('ODR', 0.35, 0.18, 0.10, 0.385, 0.0, 'white', True, 'inkb')}
 KM_5TH = ('NH_5th', 0.50, 0.25, 0.13, 0.695, 0.25)
 TXT = dict(place=0.080, route=0.100, dist=0.130, chain=0.130, margin_side=0.05, margin_top=0.05, margin_bottom=0.075, gap=0.05)      # IRC:8 cl.6
+DIGIT_OVERSHOOT = 0.008   # round digits overshoot the base and cap lines by about this (the margin test measures the ink)
 HINDI_CACHE = os.path.normpath(os.path.join(TOOLS, '..', '..', 'Data', 'Regions', 'uttarakhand', 'hindi_cache.json'))
 
 
@@ -500,14 +501,19 @@ def _letter_face(p, sx, g, side, script, sizes):
     z_top = g['z_body_top'] - TXT['margin_top']; z_bot = g['z_plinth'] + TXT['margin_bottom'] + 0.008     # round digits overshoot the baseline by a few mm (test)
     # distance (largest, lowest line), then the place name above it
     dist = str(int(side['km']))
-    cap_d, _ = _fit_latin(dist, TXT['dist'], maxw)
+    cap_d, _ = _fit_latin(dist, TXT['dist'] - DIGIT_OVERSHOOT, maxw)                   # IRC:8's 130 mm is the visible height: the round digits overshoot the cap line
     H.add_text(p, dist, (x, 0.0, z_bot), right, cap_d, mat='inkb', align='center', raise_m=0.0015)
     z_place = z_bot + cap_d + TXT['gap']
     if script == 'hi':
         polys, wem = H._words[side['hindi']]
-        em = min(TXT['place'] * 1.35, maxw / wem, (z_top - z_place) / 1.3)          # em of the Devanagari word: matra above / below the head line need about 1.3 em
-        H.add_text(p, '', (x, 0.0, z_place + 0.25 * em), right, em, mat='inkb', align='center', hindi=side['hindi'], raise_m=0.0015)
-        sizes['place'] = round(em * 0.6, 4)                                            # cap-equivalent height of the Hindi line (head line to base)
+        # IRC:8's 80 mm read as the full height of the Devanagari word as drawn, matras included (the Ranikhet-1 stone fills its face that way) [interpretation]:
+        # the word's own ink (1.08 em for RANIKHET, 1.24 em for ALMORA) is sized to 80 mm where the face's width and height allow, its lowest ink on the line
+        vmin = min(v for poly in polys for _, v in poly); vmax = max(v for poly in polys for _, v in poly); ink = vmax - vmin
+        # sideways the ink can reach a little past the advance width the text is centred on: the farther ink edge from the centre keeps the 50 mm margins
+        half = max(abs(u - wem / 2) for poly in polys for u, _ in poly)
+        em = min(TXT['place'] / ink, (maxw / 2) / half, (z_top - z_place) / ink)
+        H.add_text(p, '', (x, 0.0, z_place - vmin * em), right, em, mat='inkb', align='center', hindi=side['hindi'], raise_m=0.0015)
+        sizes['place'] = round(em * ink, 4)                                            # the height of the word's ink
     else:
         cap_p, _ = _fit_latin(side['place'], TXT['place'], maxw)
         cap_p = min(cap_p, z_top - z_place - 0.005)                                     # round letters overshoot the cap line (test)

@@ -16,7 +16,7 @@ This stage places the roadside kit (`Content/HimalayanTruckSim/Roads/Accessories
 | Standards profiles | `Data/Furniture/RoadsideKit/standards/IN-IRC.json` (India: IRC / MoRTH), `NP-DoR.json` (Nepal: DoR; sourced values only, every rule off, each with its reason) |
 | Chainage sources | `Data/Furniture/RoadsideKit/chainage/<ref>.json`: an anchor (an OSM way with its sourced km), the status (sourced / anchored / estimated), the accuracy, and the places on the stone faces |
 | Tests | `Tests/RoadsideCore/run_roadside_tests.bat` (123 checks: unit, break, regression from the corridor run), `run_roadside.bat --graph ...` (a run on real files without Unreal) |
-| Lettered km stones | `Tools/blender/roadside` `build_km_set` (reads `km_stones.json` from this stage) |
+| Lettered km stones | `Tools/blender/roadside/build_km_stones.py <km_stones.json> <out>` (`build_km_set`); check: `HTS_KM_LIST=<km_stones.json>` + `check_km_lettering.py` (765 checks on the 43 NH 109 stones). The Hindi place name is sized so its ink is IRC:8's 80 mm, read as the full height of the Devanagari word, matras included (the Ranikhet-1 stone fills its face that way) [interpretation]; the distance figure's 130 mm is its visible height |
 
 ### Profile format
 
@@ -103,7 +103,6 @@ NH 109 (`chainage/NH109.json`):
   - Default = AS-BUILT: the code's warrants, thinned to the photo-observed rates, strongest warrants first, labelled "photo-estimated".
   - The code profile stays a switch.
   - Strict code on corridor A gave W-beam on 48 % of the route and 8 curve signs per km; the photos show 1-3.
-- **Hindi place names on the stones:** about 33 mm, against IRC:8's 80 mm.
 - **Earth V-drain** on the stone side (Ranikhet-1 photo): a photo-estimated rule.
 - **Inputs:** move to road's `ar_square` build: the formation band at road level, plus `roads/surfaces.json` junction and deck outlines instead of the junction discs.
 - **Country boundaries:** from admin.json, for regions that hold two countries.

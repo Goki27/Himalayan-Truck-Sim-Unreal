@@ -115,7 +115,7 @@ SM6 RHI lines (HtsDevInfra has them since 30 Oct).
 ## Risks
 
 - About half the sizes are design values (shops, shrines, houses, pole fittings, plate sizes not in the code text). See the gap list's risk table.
-- Hindi place names on km stones come out about 33 mm tall: the 250 mm face limits long words, against 80 mm in IRC:8.
+- Hindi place names on km stones: fixed 30 Oct. The ink is 80 mm, IRC:8's height read as the whole Devanagari word with its matras [interpretation]; a word too wide for the 250 mm face still shrinks.
 - The demo km numbers are corridor chainage, not NH 109 chainage.
 - The palette is bright, the same finding as the toll kit.
 - Placement: the strict codes give a busier road than the photos (W-beam on 48 % of the route, 8 curve signs per km against 1-3): the default becomes as-built (photo-estimated rates), the code profile a switch.
