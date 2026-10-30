@@ -600,6 +600,26 @@ The 14 m band: 0.93 % of the route (about 0.5 km) is still tighter than the IRC 
 
 **Tests:** K15 (16 checks: circle, one-vertex hairpin, kept junction, tolerance 0 = Densify exactly, collinear, duplicate node, reversal spike, two nodes, empty, tight zigzag); C04 / C05 / C16 break tests (a plan moved 7 m fails C04 and C05, a corner put back fails C16). CorridorSelfTest 341 of 341.
 
+### 9.12 Ground in rain, and the open follow-ups (30 Oct 2026)
+
+**Rain on the ground.** The parent ground material `M_HTS_LandscapeAuto` calls the sky session's `MF_HTS_WeatherSurface` since 30 Oct (wet darkening, puddles, snow, ice; numbers and sources in `World/Core/HtsEnvWetLook.h`), so the verges and slopes of every map get wet with the road.
+
+It is dry-neutral, measured in main on 30 Oct (ClearNoon, same spot, before and after the hook):
+- Kumaon: mean pixel difference 2.80 and 2.78 of 255. The run-to-run noise floor is 2.5-3.0.
+- Corridor 70 m view: 0.60.
+- Corridor 22 m view: 5.49, from the truck standing a little further on; the ground's colour is unchanged.
+
+Rain frames: `claude_temp/r1to1/out/compare/wet_*_ovc.png`. Regenerating the parent drops the hook; the regenerate script now hooks it again and fails loudly (`Docs/RUNBOOK_ROADS.md`, I). Guard test 6/6.
+
+**Core work since the producer's order of 30 Oct ("dont ignore river or any such thing, they should be there"):** water (the Kosi and every OSM waterway, section 9.13), then land cover by visibility from the road: chir pine and banj oak forest (ESA WorldCover 10 m), terraced fields, villages, the roadside kit, far ridges. Plan: `claude_temp/r1to1/WATER_AND_LANDCOVER_PLAN.md`.
+
+**Still open:**
+- Terrain beyond the 32.5 km square (the horizon is blue).
+- Roads read as raised strips in the far frames.
+- The roadside kit placed along the corridor (env-gap).
+- C06: the DEM sidehill spot on way 684112193.
+- Hard-edged lime patches of the parent's Voronoi variation (a parent edit, which Kumaon shares).
+
 ---
 
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)

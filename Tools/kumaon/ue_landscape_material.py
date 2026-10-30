@@ -251,6 +251,16 @@ mel.recompile_material(m)
 unreal.EditorAssetLibrary.save_loaded_asset(m)
 print('material expressions', mel.get_num_material_expressions(m))
 
+# The graph above is rebuilt from nothing, so it has lost the wet / puddle / snow / ice hook (MF_HTS_WeatherSurface, Docs/WEATHER_SYSTEM.md): every map's ground
+# (Kumaon and the corridor instance) would stay dry in rain. Hook it again and stop loudly if the hook is not there.
+report = unreal.HtsWeatherAssets.hook_weather_surface_by_path(DIR + '/' + MAT, True)
+print(report)
+node = mel.get_material_property_input_node(m, unreal.MaterialProperty.MP_BASE_COLOR)
+fn = node.get_editor_property('material_function') if isinstance(node, unreal.MaterialExpressionMaterialFunctionCall) else None
+bad = [l for l in report.splitlines() if 'not hooked' in l or 'BROKEN' in l or 'FAILED' in l or ('shader compile errors' in l and not l.rstrip().endswith(': 0 shader compile errors'))]
+if not fn or fn.get_name() != 'MF_HTS_WeatherSurface' or bad:
+    raise RuntimeError('M_HTS_LandscapeAuto is NOT hooked to MF_HTS_WeatherSurface (the ground stays dry in rain): ' + report)
+
 if unreal.EditorAssetLibrary.does_asset_exist(DIR + '/' + MI):
     mi = load(DIR + '/' + MI)
 else:
