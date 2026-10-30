@@ -47,7 +47,7 @@ namespace HtsRoadside
 			std::string Kind;
 			const std::string Pl = T->Str("place");
 			if (T->Str("highway") == "bus_stop") Kind = "bus_stop";
-			else if (Pl == "village" || Pl == "hamlet") Kind = Pl;
+			else if (Pl == "village" || Pl == "hamlet" || Pl == "town" || Pl == "city" || Pl == "suburb" || Pl == "locality" || Pl == "isolated_dwelling") Kind = Pl;
 			else if (T->Str("amenity") == "place_of_worship") Kind = "worship";
 			else continue;
 			const JValue* Ct = E.Get("center");

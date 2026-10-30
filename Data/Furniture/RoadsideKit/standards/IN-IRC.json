@@ -20,7 +20,8 @@
   "M2": "Maximum speed limit plate (OSM maxspeed, multiples of 5 km/h: cl.14.9.8; 600 mm, numerals 225 mm: Fig 14.37) where the limit changes across a junction, on the limited road, facing the entering traffic: IRC:67-2012 cl.14.9.2; 25 m from the junction: cl.14.9.9",
   "B1": "Bus shelter at each OSM highway=bus_stop (data (c) OpenStreetMap contributors, ODbL) within 30 m of a road, beyond the shoulder and the band, on the stop's side; as built also one per village or hamlet near the road (photo-estimated, GAP_LIST item 77); IRC:80 sets the bus bay, which the road generator owns",
   "R1": "Roadside shrines (small masonry or stone shrine, red flag pole), as built only: 4.5 per 10 km at hairpins first, then the sharpest curves, at least 1 km apart, beyond the shoulder and the band (photo-estimated, GAP_LIST item 86 / Appendix R; no code asks for them)",
-  "H1": "Speed breaker on a village road where it meets an NH / SH, to bring traffic to 30 km/h or below at the junction: IRC:99-2018 cl.4.4.1 (cl.4.3: not on the highway through the village; cl.3.1.1: not on bus routes, which OSM does not mark here); the 20 km/h circular hump of Table 3.1 (R 11 m, 3.0 m chord, 100 mm rise) across the carriageway"
+  "H1": "Speed breaker on a village road where it meets an NH / SH, to bring traffic to 30 km/h or below at the junction: IRC:99-2018 cl.4.4.1 (cl.4.3: not on the highway through the village; cl.3.1.1: not on bus routes, which OSM does not mark here); the 20 km/h circular hump of Table 3.1 (R 11 m, 3.0 m chord, 100 mm rise) across the carriageway",
+  "E1": "LT distribution line (PSC 8 m poles every 40 m at the outer shoulder edge on the hill side, wires pole to pole) along the road within 600 m of a settlement, as built only (photo-estimated, GAP_LIST Appendix R; OSM maps only the HV lines here, which the kit does not model; no code asks for it)"
  },
  "applies_to_note": "OSM highway classes each rule is used on. DESIGN (risk): IRC:SP:73 is the 2-lane NH manual; IRC:8 / 67 / 79 and SP:48 are written for NH, SH, MDR and ODR; village roads, town streets and tracks are left bare apart from drainage of rural roads",
  "applies_to": {
@@ -37,7 +38,8 @@
   "B1": ["trunk", "primary", "secondary", "tertiary"],
   "R1": ["trunk", "primary", "secondary", "tertiary", "unclassified"],
   "H1": ["unclassified", "residential"],
-  "hump.major": ["trunk", "primary", "secondary"]
+  "hump.major": ["trunk", "primary", "secondary"],
+  "E1": ["trunk", "primary", "secondary", "tertiary", "unclassified"]
  },
  "values": {
   "formation.max_drop_m": {"v": 1.5, "clause": "", "design": "a piece may stand at most this far below its code height; deeper ground = no formation (an un-carved spot): the piece is left out and reported. Corridor A measured 30 Oct: the carved ground at the lane limit + 0.3 m lies 0.52 / 0.75 / 1.27 m (p5 / p50 / p95) under the road centre (the carve design is 0.45 m)"},
@@ -106,6 +108,8 @@
   "asbuilt.bus_village_shelters": {"v": 1, "clause": "", "design": "photo-estimated: about one bus shelter per village on the road (GAP_LIST item 77: 6-10 on the route; the route has 7 villages and hamlets within 150 m)"},
   "shrine.min_gap_m": {"v": 1000.0, "clause": "", "design": "roadside shrines at least 1 km apart (the photo rate is 3-6 per 10 km; no clusters)"},
   "asbuilt.shrines_per_10km": {"v": 4.5, "clause": "", "design": "photo-estimated: 3-6 roadside shrines per 10 km, at hairpins and springs (GAP_LIST item 86, Appendix R): the middle of the band"},
-  "hump.from_junction_m": {"v": 15.0, "clause": "IRC:99-2018 Table 3.3 (speed humps 10-20 m before the crossing at intersections; the middle)", "unverified": "the OCR of Table 3.3 mixes its columns: the 10-20 m is read for intersections, not proven"}
+  "hump.from_junction_m": {"v": 15.0, "clause": "IRC:99-2018 Table 3.3 (speed humps 10-20 m before the crossing at intersections; the middle)", "unverified": "the OCR of Table 3.3 mixes its columns: the 10-20 m is read for intersections, not proven"},
+  "power.span_m": {"v": 40.0, "clause": "", "design": "photo-estimated: LT poles every 40-60 m (GAP_LIST Appendix R) and 35-45 m in the kit layout; 40 m fits both and is the wire piece's span"},
+  "asbuilt.lt_line_reach_m": {"v": 600.0, "clause": "", "design": "photo-estimated: the LT line follows ~60 % of the road (GAP_LIST Appendix R); the stretches within 600 m of an OSM settlement are 63 % of the route (measured on ar_square, 31 Oct)"}
  }
 }

@@ -252,6 +252,7 @@ namespace HtsRoadside
 					{
 						const Placement& Q = Out.P[static_cast<size_t>(k)];
 						if (!IgnoreRule.empty() && Q.Rule == IgnoreRule) continue;
+						if (Q.Mesh.rfind("SM_HTS_Rd_Wire", 0) == 0) continue;   // a wire hangs over everything
 						auto Kq = In.Kit.find(Q.Mesh); if (Kq == In.Kit.end()) continue;
 						if (Overlap(Rc, RectOf(Q, Kq->second), FreeM)) { if (Why) *Why = "overlaps " + Q.Mesh; return false; }
 					}
@@ -327,7 +328,7 @@ namespace HtsRoadside
 				}
 				// a long piece follows the grade of the road under it
 				const KitPiece& K = In.Kit.at(P.Mesh);
-				if (std::fabs(K.Bbox[1] - K.Bbox[0]) >= 1.5 && Ri >= 0 && Geos[static_cast<size_t>(Ri)].R)
+				if (std::fabs(K.Bbox[1] - K.Bbox[0]) >= 1.5 && Ri >= 0 && Geos[static_cast<size_t>(Ri)].R && P.Mesh.rfind("SM_HTS_Rd_Wire", 0) != 0)   // a wire is pitched pole to pole
 				{
 					const Geo& G = Geos[static_cast<size_t>(Ri)];
 					const double Za = SurfaceZ(Ri, S - 2.0), Zb = SurfaceZ(Ri, S + 2.0);
@@ -994,6 +995,68 @@ namespace HtsRoadside
 		}
 	}
 
+	void PowerLines(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
+		const Road& Rd = In.Roads[static_cast<size_t>(RoadIdx)];
+		if (!Usable(C, RoadIdx) || In.Pois.empty() || !Pr.Applies("E1", Rd.Highway) || Off(Opt, "E1", Out, RoadIdx)) return;
+		// no code asks for a distribution line: the as-built density draws the photo pattern
+		if (!AsBuilt(Opt, Pr, "asbuilt.lt_line_reach_m")) return;
+		if (Skipped(Pr, "E1", { "power.span_m" }, Out, RoadIdx)) return;
+		const KitPiece* Kp = In.Kit.count("SM_HTS_Rd_Pole_PSC8_LT") ? &In.Kit.at("SM_HTS_Rd_Pole_PSC8_LT") : nullptr;
+		const KitPiece* Kw = In.Kit.count("SM_HTS_Rd_Wire_LT_Span40") ? &In.Kit.at("SM_HTS_Rd_Wire_LT_Span40") : nullptr;
+		if (!Kp || !Kw) { Out.Skips.push_back({ "E1", "no kit pole or wire", RoadIdx, 0 }); return; }
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		const double Reach = Pr.N("asbuilt.lt_line_reach_m"), Span = Pr.N("power.span_m"), WireLen = Kw->Bbox[1] - Kw->Bbox[0];
+		// the settlements that can reach this road
+		double Bx0 = 1e300, By0 = 1e300, Bx1 = -1e300, By1 = -1e300;
+		for (const Sample& Sm : Rd.Smp) { Bx0 = std::min(Bx0, Sm.X); By0 = std::min(By0, Sm.Y); Bx1 = std::max(Bx1, Sm.X); By1 = std::max(By1, Sm.Y); }
+		std::vector<const Poi*> Near;
+		for (const Poi& P : In.Pois)
+			if (P.Kind != "bus_stop" && P.Kind != "worship" && P.X >= Bx0 - Reach && P.X <= Bx1 + Reach && P.Y >= By0 - Reach && P.Y <= By1 + Reach) Near.push_back(&P);
+		if (Near.empty()) return;
+		// the hill side carries the line (the side with more cut wall), the left without one
+		double WallL = 0, WallR = 0;
+		for (const EdgeRun& E : Rd.EdgeL) if (E.Kind == "wall") WallL += E.S1 - E.S0;
+		for (const EdgeRun& E : Rd.EdgeR) if (E.Kind == "wall") WallR += E.S1 - E.S0;
+		const bool bLeft = WallR <= WallL;
+		const double Sh = ShM(Rd, Pr, bLeft);
+		C.Note = AsBuiltNote;
+		auto Settled = [&](double S) { double X, Y, Z; G.At(S, 0.0, X, Y, Z); for (const Poi* P : Near) if (std::hypot(P->X - X, P->Y - Y) < Reach) return true; return false; };
+		for (const auto& [A, Bend_] : Runs(G.Len, 5.0, Span, Span, Settled))
+		{
+			const Placement* Prev = nullptr; size_t PrevIdx = 0;
+			for (double S0 = A; S0 <= Bend_ + 1e-6; S0 += Span)
+			{
+				// at the outer edge of the shoulder (as the delineators), a few metres along when the spot is taken
+				bool bOk = false;
+				for (double Ds : { 0.0, 3.0, -3.0, 6.0, -6.0 })
+				{
+					const double S = S0 + Ds;
+					if (S < 0.0 || S > G.Len) continue;
+					const double Off = Sh > 0.0 ? std::max(0.05, Sh - (Kp->Bbox[3] - Kp->Bbox[2]) - 0.05) : 0.3 + DrainBeside(C, Pr, RoadIdx, S, bLeft);
+					if (C.Commit(Beside(C, RoadIdx, S, bLeft, Off, "SM_HTS_Rd_Pole_PSC8_LT"), "E1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), true, Sh > 0.0 ? "W2" : "")) { bOk = true; break; }   // it may touch the drain's lip
+				}
+				if (!bOk) { Prev = nullptr; continue; }   // the line breaks here
+				const size_t Idx = Out.P.size() - 1;
+				if (Prev)
+				{
+					// the wire of this span: from the last pole to this one, the kit's 40 m span stretched to the slant length and pitched to the height difference
+					const Placement& P0 = Out.P[PrevIdx]; const Placement& P1 = Out.P[Idx];
+					const double Dx = P1.X - P0.X, Dy = P1.Y - P0.Y, Dh = std::hypot(Dx, Dy), Dz = P1.Z - P0.Z;
+					if (Dh > 1.0 && Dh < 1.6 * Span)
+					{
+						Placement W; W.Mesh = "SM_HTS_Rd_Wire_LT_Span40"; W.Side = P0.Side;
+						W.X = P0.X; W.Y = P0.Y; W.Z = P0.Z; W.Yaw = RsDeg(std::atan2(Dy, Dx)); W.Pitch = RsDeg(std::atan2(Dz, Dh)); W.Sx = std::hypot(Dh, Dz) / WireLen;
+						C.Commit(W, "E1", Pr, RoadIdx, 0.5 * (P0.S + P1.S), W.Z, false);
+					}
+				}
+				Prev = &Out.P[Idx]; PrevIdx = Idx;
+			}
+		}
+		C.Note.clear();
+	}
+
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
@@ -1278,6 +1341,7 @@ namespace HtsRoadside
 		Each(&WarningSigns);
 		Each(&MandatorySigns);
 		Each(&Chevrons);
+		Each(&PowerLines);
 		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, false, true);
 		Each(&Delineators);
 		return true;
@@ -1288,6 +1352,19 @@ namespace HtsRoadside
 		std::vector<std::string> F;
 		Input In = InRaw; ResolveShoulders(In, Opt);   // the shoulder bands as Place saw them
 		Result Tmp; Ctx C(In, Tmp);
+		// the poles by 10 m cell: a wire's two ends are looked up there (27,000 wires on the square)
+		std::unordered_map<CellKey, std::vector<size_t>> Poles;
+		auto PKey = [](double X, double Y) { return Key(static_cast<int>(std::floor(X / 10.0)), static_cast<int>(std::floor(Y / 10.0))); };
+		for (size_t i = 0; i < P.size(); ++i) if (P[i].Mesh.rfind("SM_HTS_Rd_Pole", 0) == 0) Poles[PKey(P[i].X, P[i].Y)].push_back(i);
+		auto PoleNear = [&](double X, double Y, double R)
+		{
+			for (int di = -1; di <= 1; ++di) for (int dj = -1; dj <= 1; ++dj)
+			{
+				auto It = Poles.find(Key(static_cast<int>(std::floor(X / 10.0)) + di, static_cast<int>(std::floor(Y / 10.0)) + dj));
+				if (It != Poles.end()) for (size_t i : It->second) if (std::hypot(P[i].X - X, P[i].Y - Y) < R) return true;
+			}
+			return false;
+		};
 		char Buf[256];
 		for (size_t k = 0; k < P.size(); ++k)
 		{
@@ -1298,6 +1375,14 @@ namespace HtsRoadside
 			if (Q.Rule.empty() || Q.Clause.empty()) F.push_back("piece " + std::to_string(k) + ": no rule or clause");
 			double Px[5], Py[5]; Corners(RectOf(Q, It->second), Px, Py);
 			std::string Why;
+			if (Q.Mesh.rfind("SM_HTS_Rd_Wire", 0) == 0)
+			{
+				// a wire hangs from pole to pole: both ends on a pole of its line
+				const double L = (It->second.Bbox[1] - It->second.Bbox[0]) * Q.Sx, Yr = Q.Yaw * RsPi / 180.0, Pt = Q.Pitch * RsPi / 180.0;
+				const double Ex = Q.X + L * std::cos(Pt) * std::cos(Yr), Ey = Q.Y + L * std::cos(Pt) * std::sin(Yr);
+				if (!PoleNear(Q.X, Q.Y, 0.05) || !PoleNear(Ex, Ey, 0.3)) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): wire end without a pole", k, Q.Mesh.c_str(), Q.X, Q.Y); F.push_back(Buf); }
+				continue;
+			}
 			const bool bHump = Q.Rule == "H1";
 			for (int c = 0; c < 5; ++c) if (C.Forbidden(Px[c], Py[c], &Why, bHump)) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): %s", k, Q.Mesh.c_str(), Q.X, Q.Y, Why.c_str()); F.push_back(Buf); break; }
 			if (bHump)

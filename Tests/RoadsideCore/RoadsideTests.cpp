@@ -598,6 +598,70 @@ namespace
 		}
 	}
 
+	/** E1: the LT line along the road where people live (photo-estimated: GAP_LIST Appendix R, poles every 40-60 m along ~60 % of the road; OSM maps no LT line here):
+	 *  stretches within 600 m of a settlement, a PSC 8 m pole every 40 m at the outer shoulder edge on the hill side, one wire per span from pole to pole. As built only. */
+	void TestPowerLines(FT& T)
+	{
+		auto Make = [&](std::vector<Poi> Ps, bool bWallRight)
+		{
+			Road R = MakeRoad(Straight(2000)); R.Highway = "trunk";
+			if (bWallRight) { R.EdgeR = { { 0, 2000, "wall", 0.5 } }; }
+			Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }, 2.1));
+			In.Pois = std::move(Ps);
+			return In;
+		};
+		Options Ab, Co; Co.Density = "code";
+		{
+			Input In = Make({ { "village", "Kosi", 1000, 300 } }, false);
+			Result Ra, Rc; PowerLines(In, Ab, 0, GIrc, Ra); PowerLines(In, Co, 0, GIrc, Rc);
+			std::vector<Placement> Po = Of(Ra, "SM_HTS_Rd_Pole_PSC8_LT"), Wi = Of(Ra, "SM_HTS_Rd_Wire_LT");
+			// covered where the village is within 600 m: |x - 1000| < sqrt(600^2 - 300^2) = 520 m -> 1040 m of road, a pole every 40 m
+			T.Check(Po.size() >= 25 && Po.size() <= 28 && Wi.size() == Po.size() - 1, "E1: poles every 40 m where a settlement is within 600 m, a wire per span (" + std::to_string(Po.size()) + " poles, " + std::to_string(Wi.size()) + " wires)");
+			bool bRun = true, bEdge = true;
+			for (const Placement& P : Po) { bRun &= std::fabs(P.X - 1000.0) <= 522.0; double S, Lat; Locate(In.Roads[0], P.X, P.Y, S, Lat); bEdge &= Lat > 0 && Lat - 3.5 <= 1.5 && Lat - 3.5 >= 1.5 - 0.45; }
+			T.Check(bRun && bEdge, "E1: only along the settled stretch, at the outer edge of the shoulder (the left without a cut)");
+			bool bEnds = true;
+			for (const Placement& W : Wi)
+			{
+				const double L = 40.0 * W.Sx, Yr = W.Yaw * kPi / 180.0, Pr = W.Pitch * kPi / 180.0;
+				const double Ex = W.X + L * std::cos(Pr) * std::cos(Yr), Ey = W.Y + L * std::cos(Pr) * std::sin(Yr);
+				bool bA = false, bB = false;
+				for (const Placement& P : Po) { bA |= std::hypot(P.X - W.X, P.Y - W.Y) < 0.05; bB |= std::hypot(P.X - Ex, P.Y - Ey) < 0.3; }
+				bEnds &= bA && bB;
+			}
+			T.Check(!Wi.empty() && bEnds, "E1: every wire starts at a pole and ends at the next");
+			T.Check(!Po.empty() && Po[0].Rule == "E1" && Po[0].Clause.find("photo-estimated") != std::string::npos && Of(Rc, "SM_HTS_Rd_Pole").empty(), "E1: photo-estimated, as built only (no code asks for it)");
+		}
+		{
+			// (square run, 31 Oct) a road climbing 6 % with a hill drain and a verge that falls away in places: poles may touch the drain lip, every wire still ends on its pole
+			Road R = MakeRoad(Straight(2000), [](double S) { return 1000.0 + 0.06 * S; }); R.Highway = "trunk"; R.EdgeR = { { 0, 2000, "wall", 0.5 } };
+			Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 2000, -0.8 }, 2.1));
+			In.Ground = [G0 = In.Ground](double X, double Y) { return G0(X, Y) - (std::fmod(X, 97.0) < 20.0 ? 0.7 : 0.0); };   // dips the poles must step down into
+			In.Pois = { { "village", "Kosi", 1000, 300 } };
+			Result Res; Options Op; Op.SkipRules = { "P1", "P2", "P3" }; Place(In, Op, Res);
+			const std::vector<std::string> F = Audit(In, Op, Res.P);
+			int NPole = static_cast<int>(Of(Res, "SM_HTS_Rd_Pole_PSC8_LT").size());
+			T.Check(NPole >= 25 && F.empty(), "E1: a 6 % grade, a hill drain, dips in the verge: " + std::to_string(NPole) + " poles, audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
+		}
+		{
+			Input In = Make({ { "village", "Kosi", 1000, 300 } }, true); Result Ra; PowerLines(In, Ab, 0, GIrc, Ra);
+			bool bRight = !Of(Ra, "SM_HTS_Rd_Pole_PSC8_LT").empty(); for (const Placement& P : Of(Ra, "SM_HTS_Rd_Pole_PSC8_LT")) bRight &= P.Y < 0;
+			T.Check(bRight, "E1: on the hill side (the cut walls) when there is one");
+			Input I0 = Make({}, false); Result R0; PowerLines(I0, Ab, 0, GIrc, R0);
+			T.Check(Of(R0, "SM_HTS_Rd_Pole").empty(), "E1: no settlement near the road: no line");
+		}
+		{
+			Input In = Make({ { "village", "Kosi", 1000, 300 } }, false); Result Res; Options Op; Op.SkipRules = { "P1", "P2", "P3" }; Place(In, Op, Res);
+			std::vector<std::string> F = Audit(In, Op, Res.P);
+			T.Check(!Of(Res, "SM_HTS_Rd_Wire_LT").empty() && F.empty(), "E1: in Place, the audit lets the wires hang (" + (F.empty() ? std::string() : F[0]) + ")");
+			// break: a wire whose far end hangs in the air is caught
+			std::vector<Placement> Bad = Res.P; const std::vector<Placement> Ws = Of(Res, "SM_HTS_Rd_Wire_LT");
+			bool bCaught = false;
+			if (!Ws.empty()) { Placement W = Ws[0]; W.Sx *= 1.3; Bad.push_back(W); for (const std::string& L : Audit(In, Op, Bad)) bCaught |= L.find("wire") != std::string::npos; }
+			T.Check(bCaught, "E1 audit: a wire with no pole at its end is caught");
+		}
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -1139,7 +1203,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{
