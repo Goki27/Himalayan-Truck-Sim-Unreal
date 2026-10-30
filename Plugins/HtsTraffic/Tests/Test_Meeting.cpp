@@ -27,7 +27,8 @@ namespace
 
 	std::unique_ptr<Sim> TruckBus()
 	{
-		auto W = std::make_unique<Sim>(MakeRoad(800.0, 1.8, 0.05, Bays({ { 130.0, 170.0, 3.0 }, { 260.0, 300.0, 3.0 } })));
+		// 60 m passing places (31 Oct 2026: with the 8 m swing-in lead-in a 40 m place without tapers is too short for a bus to pass a truck waiting opposite it)
+		auto W = std::make_unique<Sim>(MakeRoad(800.0, 1.8, 0.05, Bays({ { 130.0, 190.0, 3.0 }, { 260.0, 320.0, 3.0 } })));
 		W->Ps.push_back(Truck(1, 100.0, +1));
 		W->Ps.push_back(Bus(2, 200.0, -1));
 		return W;
@@ -125,7 +126,7 @@ namespace
 		if (W->Dir.Meetings().size() != 1) return { false, "meeting gone" };
 		const MeetingDirector::Meeting& M2 = W->Dir.Meetings()[0];
 		const bool bOk = M2.Id == M.Id && M2.Yielding == Y && M2.bBackward == bBack && std::fabs(W->PlanOf(2).TargetS - T) < 0.01;
-		return { bOk, Fmt("yielding %d->%d, backward %d->%d, target %.1f->%.1f", Y, M2.Yielding, bBack, M2.bBackward, T, W->PlanOf(2).TargetS) };
+		return { bOk, Fmt("yielding %d->%d, backward %d->%d, target %.1f->%.1f | ", Y, M2.Yielding, bBack, M2.bBackward, T, W->PlanOf(2).TargetS) + W->Dir.Stats() };
 	}
 
 	CaseResult C20()

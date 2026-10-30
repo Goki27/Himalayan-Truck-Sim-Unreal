@@ -451,8 +451,26 @@ HTS_TEST(MeetingDirector_ThePlayerHintSaysWhereToBackUp)
 	HTS_CHECK_MSG(H.TargetS > 120.0 && H.TargetS < 165.0, "the bay: s " + Show(H.TargetS));
 	HTS_CHECK_MSG(H.Distance > 50.0 && H.Distance < 110.0, "about 60 m: " + Show(H.Distance));
 	HTS_CHECK(W->Dir.PlanFor(2).Role != BrainRole::Reverse);
-	// with a refuge for the car itself, nobody asks the player
-	auto W2 = std::make_unique<Sim>(MakeRoad(700.0, 1.875, 0.0, Bays({ { 120.0, 165.0, 3.75 }, { 380.0, 425.0, 3.75 } })));
+	// with a refuge for the car itself, nobody asks the player to move: he is only told to wait while the car makes room
+	auto W2 = std::make_unique<Sim>(MakeRoad(700.0, 1.875, 0.0, Bays({ { 120.0, 165.0, 3.75 }, { 375.0, 435.0, 3.75 } })));
 	W2->Dir.Step({ Pl, Ai }, [&W2](int RoadId) { return W2->PlacesOf(RoadId); }, 0.0);
-	HTS_CHECK(!W2->Dir.Hint().bActive);
+	HTS_CHECK_MSG(W2->Dir.Hint().bActive && W2->Dir.Hint().bWait, W2->Dir.Stats());
+}
+
+HTS_TEST(MeetingDirector_ThePlayerIsToldToWaitWhileTheTruckMakesRoom)
+{
+	// the AI truck coming down has a passing place ahead of it and makes room; the player (never commanded) is told to wait for it: "WAIT: ONCOMING TRUCK"
+	auto W = std::make_unique<Sim>(MakeRoad(700.0, 1.875, 0.0, Bays({ { 260.0, 305.0, 3.75 } })));
+	Participant Pl = Car(1, 200.0, +1);
+	Pl.bIsPlayer = true;
+	Pl.D = 0.0;
+	Participant Ai = Truck(2, 330.0, -1);
+	Ai.bHeavy = true;
+	Ai.HalfLen = 4.8; // a 9.6 m rigid truck (a heavy of 9 m or less is taken for a bus when only its size is known)
+	Ai.D = 0.0;
+	W->Dir.Step({ Pl, Ai }, [&W](int RoadId) { return W->PlacesOf(RoadId); }, 0.0);
+	const MeetingDirector::PlayerHint& H = W->Dir.Hint();
+	HTS_CHECK_MSG(H.bActive && H.bWait, W->Dir.Stats());
+	HTS_CHECK(H.bOtherHeavy && !H.bOtherBus && !H.bOtherTwoWheeler);
+	HTS_CHECK(W->Dir.PlanFor(2).Role == BrainRole::PullAhead || W->Dir.PlanFor(2).Role == BrainRole::Reverse);
 }

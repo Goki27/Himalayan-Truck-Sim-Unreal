@@ -122,6 +122,8 @@ namespace Hts
 			double TargetS = NoValue; // where the middle of his truck has to go, on Road
 			bool bReverse = false;    // he backs up to it (else he pulls ahead into it)
 			double Distance = 0.0;    // how far, metres along the road
+			bool bWait = false;       // nothing to move: the other side is making room for him, he waits (no TargetS)
+			bool bOtherHeavy = false, bOtherBus = false, bOtherTwoWheeler = false; // what is coming, for the prompt's words
 			std::string Why;
 		};
 		const PlayerHint& Hint() const { return HintNow; }

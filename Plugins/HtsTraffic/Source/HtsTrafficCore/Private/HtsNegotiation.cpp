@@ -22,6 +22,9 @@ namespace Hts
 				std::isfinite(A.Rear.P.X) && std::isfinite(A.Rear.P.Y) && std::isfinite(A.Rear.Heading);
 		}
 		constexpr double NegSpotStep = 1.0;
+		// a passer swinging into a passing place round a vehicle standing opposite it: 1.7 m across at a 12 degree heading (the pass easing) takes 8 m
+		// before the vehicle and 8 m after it to swing back (design value)
+		constexpr double NegBayLeadIn = 8.0;
 	}
 
 	const char* ToString(NegState S)
@@ -92,8 +95,12 @@ namespace Hts
 			if (C.IsStructure(X)) return false;
 			// the passer's side with its own bay (a passer swings into a passing place on its side beside a yielder standing opposite it: "wait
 			// opposite a passing place on your right", UK Highway Code rule 155, the practice of single-track hill roads), over its whole length
-			double Far = Unlimited;
-			for (double Y = X - Passer.Length(); Y <= X + Passer.Length() + 1e-9; Y += 1.0) Far = Min(Far, !bPasserBay ? C.LaneLimit(Y, -Own) : Own < 0 ? C.RightLimit(Y) : C.LeftLimit(Y));
+			// the passer's lane alone, or its passing place with the room to swing into it and out again (NegBayLeadIn before and after)
+			double Far = Unlimited, FarBay = Unlimited;
+			for (double Y = X - Passer.Length(); Y <= X + Passer.Length() + 1e-9; Y += 1.0) Far = Min(Far, C.LaneLimit(Y, -Own));
+			if (bPasserBay)
+				for (double Y = X - Passer.Length() - NegBayLeadIn; Y <= X + Passer.Length() + NegBayLeadIn + 1e-9; Y += 1.0) FarBay = Min(FarBay, Own < 0 ? C.RightLimit(Y) : C.LeftLimit(Y));
+			if (bPasserBay) Far = Max(Far, FarBay);
 			const double W = (Own < 0 ? C.LeftLimit(X) : C.RightLimit(X)) + Far;
 			const int I = C.R->Index(X);
 			const bool bDrop = Own < 0 ? C.R->DropLeftAtIndex(I) : C.R->DropRightAtIndex(I);
@@ -127,7 +134,10 @@ namespace Hts
 			if (!C.Project(P, Y.S, 20.0, S, D)) return -Unlimited;
 			const double Edge = D * Y.Dir; // towards the passer
 			double Far = Unlimited; // the passer keeps to the carriageway and a passing place on its side (as SpotFits), the narrowest of it within its own length
-			for (double X = S - Passer.Length(); X <= S + Passer.Length() + 1e-9; X += 1.0) Far = Min(Far, Y.Dir > 0 ? C.RightLimit(X) : C.LeftLimit(X));
+			double FarBay = Unlimited;
+			for (double X = S - Passer.Length(); X <= S + Passer.Length() + 1e-9; X += 1.0) Far = Min(Far, Y.Dir > 0 ? C.LaneLimit(X, 1) : C.LaneLimit(X, -1));
+			for (double X = S - Passer.Length() - NegBayLeadIn; X <= S + Passer.Length() + NegBayLeadIn + 1e-9; X += 1.0) FarBay = Min(FarBay, Y.Dir > 0 ? C.RightLimit(X) : C.LeftLimit(X));
+			Far = Max(Far, FarBay);
 			const int I = C.R->Index(S);
 			const bool bDrop = Y.Dir > 0 ? C.R->DropRightAtIndex(I) : C.R->DropLeftAtIndex(I);
 			double Rmin = Unlimited;

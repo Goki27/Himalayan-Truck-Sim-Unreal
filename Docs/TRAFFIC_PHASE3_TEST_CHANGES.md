@@ -23,6 +23,7 @@ MeetingRobust_ALeadThatLeavesIsReplacedByTheNextOfItsColumn (a member that leave
 | World_TwoTrucksHeadOnOnAShortSingleLaneLinkDoNotStandForEver | policy: out of view one removed (logged); in view nobody pops out, no phase-through, no contact | phase-through and the jam phantom are retired (head decision) | yes: a truck drove through the other in view |
 | Spawn_AHighwayAheadFillsBeyondTheViewConesReach | checks spawns placed ahead (37 vs 0) and ahead > 1.5 x the cone-to-horizon run | the mean ahead moves with how traffic drives (2.73 -> 1.8-2.4) with the same 154/155 spawns | no, intent kept |
 | Meeting harness (MeetingSim.h), 10 kept cases | a plan's stop line is where the FRONT stops | the negotiator's contract (the driver had the same bug, fixed) | yes |
+| Meeting_C18_DecisionDoesNotFlipWhileTheyManoeuvre | its passing places 40 m -> 60 m (31 Oct) | with the 8 m swing-in lead-in a 40 m place without tapers is too short for a bus to pass a truck waiting opposite it, so the meeting was Blocked; the case is about the decision not flipping | no |
 
 ## Retired (28; head approval 30 Oct 2026: each MeetingSim case names the scenario that covers it, or NOT COVERED: those get a new scenario later)
 Why the MeetingSim cases go: the harness is a toy kinematic (sideways at a fixed 1.2 m/s at any speed, no lane keeping without a plan, box overlap); it cannot carry out the negotiator's plans. Where a case asked for retired behaviour (verge squeeze T-01, stage escalation T-01, respawn T-02, phase-through T-03) the behaviour is gone on purpose.
@@ -61,10 +62,10 @@ Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom: with the current marg
 
 ## Known limitations (open failures, not part of the default-seed suite)
 The DriverFuzz and ScenarioFuzz numbers are after the last negotiator fix (the bay-pass line). The World items were measured before it and will be checked again.
-- DriverFuzz_NarrowRoads (synthetic narrow roads) fails at 6 of 10 seeds (1, 2, 3, 4, 5, 4242; passes 6, 7 after the bay-pass fix, 8, 99): 1-3 pairs per seed stand in latched re-plans ("B keeps making room") without becoming Blocked.
+- DriverFuzz_NarrowRoads: the stalls (1-3 pairs standing in latched re-plans on seeds 1-5 and 4242) are FIXED 31 Oct: a passing place on the passer's side counts as a refuge only with 8 m to swing in before the waiting vehicle and 8 m after it (NegBayLeadIn); 0 unpassed pairs and 0 contacts on all 10 seeds (more pairs end Blocked instead, honestly: those places are too short).
 - Seed 5, run 35: one contact (a bike moved over into a truck still half in a passing place): FIXED 31 Oct (HtsDriver: nobody moves sideways into a body beside it), regression DriverFuzz_Seed5Run35ABikeAndATruckRejoiningFromOneBayNeverTouch; DriverFuzz seeds 1-6: 0 contacts.
-- World_RandomisedRuns, "two T junctions 3 m apart", sub-seed 9161 (suite seeds 7 and 99): one vehicle stuck 150 s.
-- World_ManyKeptDeadEnds at seed 4242: worst stand 146 s (limit 90 s); 0 contacts. World_SoakTwoJunctions at seed 4242: throughput 89-91 (limit 100), also failing with the old code.
+- World_RandomisedRuns fails at seeds 2, 5, 7, 8 and 99 (a vehicle stuck about 150 s, e.g. two T junctions 3 m apart, sub-seed 9161) and World_ManyKeptDeadEnds at seeds 1, 4, 6 and 4242 (worst stand over 90 s); 0 contacts. Identical on the committed code before the last fixes (checked 31 Oct), so not from them; open.
+- World_SoakTwoJunctions at seed 4242: throughput 89-91 (limit 100), also failing with the old code.
 - World_TwoTrucksHeadOn on a 2.2 m link (narrower than the trucks): junction priority and the entry reservation hold each other at one junction; out of view it ends by a removal, in view they stand.
 - The old code also failed one test at each of seeds 7, 99 and 4242.
 

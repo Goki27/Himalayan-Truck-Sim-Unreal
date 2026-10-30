@@ -250,6 +250,26 @@ namespace Hts
 							HintNow.Distance = std::fabs(R.HintS - A.S);
 							HintNow.Why = R.HintPlayer == R.LeadA ? R.OptionA : R.OptionB;
 						}
+				// the player in a meeting the other side is solving: the negotiation would hold him (he is never commanded, so the HUD tells him to wait)
+				if (!HintNow.bActive && IsNaN(R.Ended) && !R.bBlocked && R.YieldSide >= 0)
+					for (const NegAgent& A : Agents)
+					{
+						if (!A.bPlayer || N.CommandFor(A.Id).State != NegState::Hold) continue;
+						const bool bInA = std::find(R.ColA.begin(), R.ColA.end(), A.Id) != R.ColA.end();
+						if (!bInA && std::find(R.ColB.begin(), R.ColB.end(), A.Id) == R.ColB.end()) continue;
+						HintNow.bActive = true;
+						HintNow.bWait = true;
+						HintNow.Meeting = R.Id;
+						HintNow.Road = RoadId;
+						HintNow.Why = N.CommandFor(A.Id).Why;
+						for (const NegAgent& O : Agents)
+							if (O.Id == (bInA ? R.LeadB : R.LeadA) && O.Env != nullptr)
+							{
+								HintNow.bOtherHeavy = O.Env->IsHeavy();
+								HintNow.bOtherBus = O.Env->Class == VehicleClass::Bus;
+								HintNow.bOtherTwoWheeler = O.Env->bTwoWheeler;
+							}
+					}
 			}
 			for (NegEvent& Ev : N.TakeEvents()) Recent.push_back(std::move(Ev));
 		}
