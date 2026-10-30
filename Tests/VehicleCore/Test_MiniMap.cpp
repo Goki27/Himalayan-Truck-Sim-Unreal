@@ -511,3 +511,35 @@ HTS_TEST(MiniMap_Key_Presses_Behind_A_Front_End_Screen_Are_Dropped)
 	K.Update(true, 0.05); K.Update(false, 0.016);
 	HTS_CHECK(!K.bVisible);
 }
+
+// ---- the file of each map (the 1:1 corridor has its own; head approval 30 Oct 2026): picked by the loaded map's name, never a path from it
+HTS_TEST(MiniMap_The_Road_File_Of_A_Map_Is_Picked_By_Its_Name)
+{
+	HTS_CHECK(FileForMap("Kumaon") == "minimap_roads.bin");                                  // the Kumaon file keeps its name
+	HTS_CHECK(FileForMap("AlmoraRanikhet") == "minimap_roads_AlmoraRanikhet.bin");
+	HTS_CHECK(FileForMap("Corridor_2").size() > 0);
+	HTS_CHECK(FileForMap("").empty());                                                        // no name: no minimap (the HUD logs it)
+	HTS_CHECK(FileForMap("../Kumaon").empty());                                               // a name never becomes a path
+	HTS_CHECK(FileForMap("a b").empty());
+	HTS_CHECK(FileForMap(std::string(65, 'A')).empty());
+}
+
+HTS_TEST(MiniMap_The_Corridor_Road_File_Reads_With_The_Game_Reader)
+{
+	// written by the WorldGen plugin (-Task=CorridorBuild -Roads, HtsCorridorRoads::MinimapBytes): the same layout, read here by the game's own Parse
+	std::string Path = __FILE__;
+	Path = Path.substr(0, Path.find_last_of("/\\")) + "/../../Data/Map/" + FileForMap("AlmoraRanikhet");
+	std::ifstream In(Path, std::ios::binary);
+	if (!In) { std::printf("    (no %s: skipped)\n", Path.c_str()); return; }
+	const std::string Bytes((std::istreambuf_iterator<char>(In)), std::istreambuf_iterator<char>());
+	Data D; std::string Err;
+	HTS_REQUIRE(Parse(reinterpret_cast<const unsigned char*>(Bytes.data()), Bytes.size(), D, Err));
+	std::printf("    %zu corridor roads, %.2f MB\n", D.Roads.size(), Bytes.size() / 1048576.0);
+	HTS_CHECK(D.Roads.size() > 100);
+	std::vector<int> Near;
+	D.Query(10733.2, 4678.5, 100.0, Near);                                                     // the route start of the corridor (world metres: x east, y south)
+	HTS_CHECK(!Near.empty());
+	int MaxCls = 0;
+	for (const Road& R : D.Roads) MaxCls = std::max<int>(MaxCls, R.Cls);
+	HTS_CHECK(MaxCls <= 5);
+}

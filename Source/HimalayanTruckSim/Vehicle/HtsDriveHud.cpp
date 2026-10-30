@@ -550,10 +550,13 @@ void AHtsDriveHUD::DrawHUD()
 		{
 			bMapLoadTried = true;
 			TArray<uint8> Bytes;
-			const FString Path = FPaths::ProjectDir() / TEXT("Data/Map/minimap_roads.bin");
+			// the road file of the loaded map (Kumaon: minimap_roads.bin; the 1:1 corridor: minimap_roads_<map>.bin); a map without one has no minimap (logged below)
+			const FString MapName = GetWorld() ? UWorld::RemovePIEPrefix(GetWorld()->GetMapName()) : FString();
+			const FString File = UTF8_TO_TCHAR(HtsVeh::MiniMap::FileForMap(TCHAR_TO_UTF8(*MapName)).c_str());
+			const FString Path = FPaths::ProjectDir() / TEXT("Data/Map") / File;
 			TSharedPtr<HtsVeh::MiniMap::Data> Loaded = MakeShared<HtsVeh::MiniMap::Data>();
-			std::string Err;
-			if (FFileHelper::LoadFileToArray(Bytes, *Path) && HtsVeh::MiniMap::Parse(Bytes.GetData(), static_cast<size_t>(Bytes.Num()), *Loaded, Err)) MapData = Loaded;
+			std::string Err = File.IsEmpty() ? std::string("the map name has no road file") : std::string();
+			if (!File.IsEmpty() && FFileHelper::LoadFileToArray(Bytes, *Path) && HtsVeh::MiniMap::Parse(Bytes.GetData(), static_cast<size_t>(Bytes.Num()), *Loaded, Err)) MapData = Loaded;
 			else UE_LOG(LogTemp, Warning, TEXT("HtsHUD: no mini map road file (%s): %s"), *Path, UTF8_TO_TCHAR(Err.c_str()));
 		}
 		MapKeyState.Update(Truck->IsMiniMapKeyDown(), Dt);

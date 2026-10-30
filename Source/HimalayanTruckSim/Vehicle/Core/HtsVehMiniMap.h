@@ -227,6 +227,15 @@ namespace HtsVeh
 			}
 		}
 
+		/** The road file of a map in Data/Map/, by the loaded map's short name: Kumaon keeps minimap_roads.bin, any other map minimap_roads_<name>.bin (the 1:1 corridor's comes from
+		 *  -Task=CorridorBuild -Roads); "" (no minimap) for an empty name or one that is not 1-64 letters, digits or _ (a name never becomes a path). */
+		inline std::string FileForMap(const std::string& MapName)
+		{
+			if (MapName.empty() || MapName.size() > 64) return std::string();
+			for (const char Ch : MapName) if (!((Ch >= 'A' && Ch <= 'Z') || (Ch >= 'a' && Ch <= 'z') || (Ch >= '0' && Ch <= '9') || Ch == '_')) return std::string();
+			return MapName == "Kumaon" ? std::string("minimap_roads.bin") : "minimap_roads_" + MapName + ".bin";
+		}
+
 		/** The road file: "HMM1", the road count, per road (class, width, from, to, length, point count, x y floats). Little endian. */
 		inline std::string Serialize(const Data& D)
 		{
