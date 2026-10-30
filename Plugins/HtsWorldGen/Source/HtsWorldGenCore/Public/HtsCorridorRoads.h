@@ -31,7 +31,7 @@ namespace HtsCorridorRoads
 	/** The frame of a corridor terrain (its verts, quad, actor z and z scale). */
 	HTSWORLDGENCORE_API FFrame MakeFrame(const HtsCorridor::FTerrain& T);
 
-	struct FNetStats { int32 Pieces = 0, Junctions = 0, Joints = 0, Skipped = 0; TArray<int32> RoadOf; };    // RoadOf: the corridor road of each piece (index = road of the network)
+	struct FNetStats { int32 Pieces = 0, Junctions = 0, Joints = 0, Skipped = 0; TArray<int32> RoadOf; TArray<int64> NodeA, NodeB; };    // per piece (index = road of the network): its corridor road and the OSM nodes at its two ends
 
 	/**
 	 * The corridor's roads as a mesher network (game frame): every OSM way cut at the nodes it shares with another corridor road (or with itself); width = the record's final width;
@@ -71,6 +71,13 @@ namespace HtsCorridorRoads
 	 *  on the sample's own left / right normal in grid metres (sides by geometry: the game frame mirrors y), at the nearest station of the piece of that road; at most hw, hw
 	 *  where the mesh is not narrower (1 mm), where no station lies within 3 m (under a junction surface) and for a road that has no mesh. */
 	HTSWORLDGENCORE_API void MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out);
+
+	/**
+	 * The minimap's road file of the corridor, in the game's layout (Vehicle/Core/HtsVehMiniMap.h Serialize / Parse, "HMM1"): the roads cut at the nodes they share (the pieces of
+	 * ToNetwork), each thinned by Douglas-Peucker to TolM, in world metres (x east, y south: the minimap reads the truck's location), with its class (0 NH ... 5 TRK), its width
+	 * (rounded, 1-255 m), the junction ids of its two ends (one id per shared node, its own id per free end) and its length. The game picks it by the map's name.
+	 */
+	HTSWORLDGENCORE_API TArray<uint8> MinimapBytes(const HtsCorridor::FCorridor& C, double TolM);
 
 	/** The numbers of a build as one JSON object. */
 	HTSWORLDGENCORE_API FString Report(const FResult& R);

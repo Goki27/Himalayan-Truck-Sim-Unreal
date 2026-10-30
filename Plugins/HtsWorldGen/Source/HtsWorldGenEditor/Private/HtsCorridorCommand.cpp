@@ -150,6 +150,10 @@ namespace
 				for (int32 r = 0; r < C.Roads.Num(); ++r) for (const FVector2d& E : Edges[r]) { ++All; Short += (FMath::Min(E.X, E.Y) < 0.5 * C.Roads[r].Width.FinalM - 1e-3) ? 1 : 0; }
 				if (!HtsCorridor::SaveGraphV2(C, Osm, OutDir / TEXT("graph_v2.json"), Err, &Edges)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor graph: %s"), *Err); return 4; }
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s graph v2 with mesh edges: %d of %d samples have a mesh edge inside hw"), *Name, Short, All);
+				// the minimap's road file (the game reads Data/Map/minimap_roads_<map name>.bin; run_main_roads.sh copies it there)
+				const TArray<uint8> Mm = HtsCorridorRoads::MinimapBytes(C, 1.5);
+				if (!FFileHelper::SaveArrayToFile(Mm, *(OutDir / TEXT("minimap_roads.bin")))) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor minimap: cannot write %s"), *(OutDir / TEXT("minimap_roads.bin"))); return 4; }
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s minimap: %d bytes, %u roads"), *Name, Mm.Num(), Mm.Num() >= 8 ? *reinterpret_cast<const uint32*>(Mm.GetData() + 4) : 0u);
 				const FString Rep = HtsCorridorRoads::Report(Rd);
 				FFileHelper::SaveStringToFile(Rep + TEXT("\n"), *(RoadDir / TEXT("report.json")));
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads (%.1f s): %s"), *Name, FPlatformTime::Seconds() - RoadT0, *Rep);

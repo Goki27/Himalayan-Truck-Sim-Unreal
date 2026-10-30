@@ -240,6 +240,41 @@ void CorridorRoads(FChecks& C, const FString& Work)
 	TSharedPtr<FJsonObject> Jo;
 	C.Check(FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Rep), Jo) && Jo.IsValid() && Jo->HasField(TEXT("width_worst_m")) && Jo->HasField(TEXT("offset_m")), TEXT("R5 the report is JSON with the width check and the frame offset"));
 
+	// R10 the minimap file of the corridor (the game's "HMM1" layout, Vehicle/Core/HtsVehMiniMap.h): pieces cut at the shared nodes, junction ids, world metres (x east, y south)
+	{
+		const TArray<uint8> Mm = HtsCorridorRoads::MinimapBytes(Cor, 1.5);
+		auto U32 = [&](int32 At) { uint32 V = 0; FMemory::Memcpy(&V, Mm.GetData() + At, 4); return V; };
+		auto I32 = [&](int32 At) { int32 V = 0; FMemory::Memcpy(&V, Mm.GetData() + At, 4); return V; };
+		auto F32 = [&](int32 At) { float V = 0; FMemory::Memcpy(&V, Mm.GetData() + At, 4); return V; };
+		const bool bHead = Mm.Num() > 8 && FMemory::Memcmp(Mm.GetData(), "HMM1", 4) == 0;
+		C.Check(bHead && U32(4) == 3, FString::Printf(TEXT("R10 header HMM1 and 3 roads (way 10 cut at node 2, way 11) (got %u)"), bHead ? U32(4) : 0u));
+		if (bHead && U32(4) == 3)
+		{
+			// walk the records: cls u8, width u8, from i32, to i32, length f32, n u32, n x (x f32, y f32)
+			int32 At = 8; TArray<int32> From, To, Np; TArray<FVector2d> First; TArray<uint8> Cls; bool bFits = true;
+			for (int32 r = 0; r < 3 && bFits; ++r)
+			{
+				bFits = At + 18 <= Mm.Num();
+				if (!bFits) break;
+				Cls.Add(Mm[At]); From.Add(I32(At + 2)); To.Add(I32(At + 6)); Np.Add(int32(U32(At + 14)));
+				First.Add(FVector2d(F32(At + 18), F32(At + 22)));
+				At += 18 + 8 * Np.Last();
+			}
+			C.Check(bFits && At == Mm.Num(), TEXT("R10 the records fill the file exactly"));
+			if (bFits && Np.Num() == 3)
+			{
+				const FVector3d& G0 = Cor.Roads[0].Centre[0];
+				C.Check(FMath::Abs(First[0].X - G0.X) < 0.01 && FMath::Abs(First[0].Y + G0.Y) < 0.01, TEXT("R10 points in world metres: x east, y = -grid y (south)"));
+				C.Check(Np[0] == 2 && Np[1] == 2, TEXT("R10 a straight piece thins to its two ends (Douglas-Peucker 1.5 m)"));
+				C.Check(To[0] == From[1] && (From[2] == To[0] || To[2] == To[0]), TEXT("R10 the three pieces share one junction id at node 2"));
+				C.Check(Cls[0] == 3 && Cls[2] == 5, TEXT("R10 classes: tertiary ODR 3, track TRK 5"));
+			}
+		}
+		FCorridor None; None.Spec = Cor.Spec;
+		const TArray<uint8> E0 = HtsCorridorRoads::MinimapBytes(None, 1.5);
+		C.Check(E0.Num() == 8 && FMemory::Memcmp(E0.GetData(), "HMM1", 4) == 0, TEXT("R10 no roads: a valid empty file"));
+	}
+
 	// R6 break: no roads, a road of one point, an empty terrain
 	{
 		FCorridor Empty = Cor; Empty.Roads.Reset();

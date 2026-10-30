@@ -163,7 +163,7 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 			P.OneWayDir = R.bOneway ? 1 : 0;
 			for (int32 i = A; i <= B; ++i) { P.Pts.Add(F.GridToGame(R.Centre[i])); if (i > A) S += RdsLen2(R.Centre[i - 1], R.Centre[i]); }
 			P.RealMetres = S - P.WayOff;
-			Stats.RoadOf.Add(r);
+			Stats.RoadOf.Add(r); Stats.NodeA.Add(NodeAt.FindRef(A)); Stats.NodeB.Add(NodeAt.FindRef(B));
 			if (const int64* Na = NodeAt.Find(A)) Ends.Add({ *Na, P.Uid, 0 });
 			if (const int64* Nb = NodeAt.Find(B)) Ends.Add({ *Nb, P.Uid, 1 });
 			Out.Roads.Add(MoveTemp(P));
@@ -347,4 +347,59 @@ void HtsCorridorRoads::MeshEdges(const HtsCorridor::FCorridor& C, const FResult&
 			Out[r][i] = FVector2d(Side(FMath::Max(DL, DR)), Side(-FMath::Min(DL, DR)));
 		}
 	}
+}
+
+TArray<uint8> HtsCorridorRoads::MinimapBytes(const HtsCorridor::FCorridor& C, double TolM)
+{
+	// the pieces in the level's own metres: a frame without offsets turns grid (x, y) into (x, -y)
+	FFrame World;
+	FHtsRoadNetwork Net; FNetStats S;
+	ToNetwork(C, World, Net, S);
+	TArray<uint8> B;
+	auto Put = [&B](const void* P, int32 N) { B.Append(static_cast<const uint8*>(P), N); };
+	Put("HMM1", 4);
+	uint32 Count = 0;
+	const int32 CountAt = B.Num();
+	Put(&Count, 4);
+	TMap<int64, int32> Jid;
+	auto IdOf = [&Jid](int64 Node) { if (const int32* J = Jid.Find(Node)) return *J; const int32 New = Jid.Num(); Jid.Add(Node, New); return New; };
+	for (int32 p = 0; p < Net.Roads.Num(); ++p)
+	{
+		const FHtsRoad& R = Net.Roads[p];
+		const int32 N = R.Pts.Num();
+		if (N < 2) continue;
+		// Douglas-Peucker on the plan (the minimap draws lines; heights are not in the file)
+		TArray<bool> Keep; Keep.Init(false, N); Keep[0] = Keep[N - 1] = true;
+		TArray<TPair<int32, int32>> Stack; Stack.Add({ 0, N - 1 });
+		while (Stack.Num())
+		{
+			const TPair<int32, int32> Sp = Stack.Pop();
+			const FVector2d A(R.Pts[Sp.Key].X, R.Pts[Sp.Key].Y), E(R.Pts[Sp.Value].X, R.Pts[Sp.Value].Y);
+			const FVector2d D = E - A; const double L2 = D.SizeSquared();
+			double Far = -1.0; int32 At = -1;
+			for (int32 i = Sp.Key + 1; i < Sp.Value; ++i)
+			{
+				const FVector2d Q(R.Pts[i].X, R.Pts[i].Y);
+				const double T = L2 > 1e-18 ? FMath::Clamp(FVector2d::DotProduct(Q - A, D) / L2, 0.0, 1.0) : 0.0;
+				const double Dist = (Q - (A + D * T)).Size();
+				if (Dist > Far) { Far = Dist; At = i; }
+			}
+			if (At >= 0 && Far > TolM) { Keep[At] = true; Stack.Add({ Sp.Key, At }); Stack.Add({ At, Sp.Value }); }
+		}
+		const uint8 Cls = static_cast<uint8>(FMath::Clamp(R.Cls, 0, 255));
+		const uint8 Width = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(R.Width), 1, 255));
+		const int32 From = IdOf(S.NodeA.IsValidIndex(p) ? S.NodeA[p] : -1 - p * 2), To = IdOf(S.NodeB.IsValidIndex(p) ? S.NodeB[p] : -2 - p * 2);
+		const float Length = static_cast<float>(R.RealMetres);
+		uint32 Np = 0; for (bool K : Keep) Np += K ? 1 : 0;
+		Put(&Cls, 1); Put(&Width, 1); Put(&From, 4); Put(&To, 4); Put(&Length, 4); Put(&Np, 4);
+		for (int32 i = 0; i < N; ++i)
+		{
+			if (!Keep[i]) continue;
+			const float X = static_cast<float>(R.Pts[i].X), Y = static_cast<float>(R.Pts[i].Y);
+			Put(&X, 4); Put(&Y, 4);
+		}
+		++Count;
+	}
+	FMemory::Memcpy(B.GetData() + CountAt, &Count, 4);
+	return B;
 }
