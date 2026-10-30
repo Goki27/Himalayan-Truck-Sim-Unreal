@@ -9,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "HtsTrafficSubsystem.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GlobalRenderResources.h"
@@ -26,6 +27,7 @@
 #include "Vehicle/Core/HtsVehControls.h"
 #include "Vehicle/Core/HtsVehMirrors.h"
 #include "Vehicle/Core/HtsVehMapStyle.h"
+#include "Vehicle/Core/HtsVehMeetingPrompt.h"
 #include "Vehicle/Core/HtsVehMiniMap.h"
 #include "Vehicle/Core/HtsVehRange.h"
 #include "Vehicle/Core/HtsVehView.h"
@@ -820,6 +822,35 @@ void AHtsDriveHUD::DrawHUD()
 			P.Box(PX - 28.f * S, PromptY - 6.f * S, 7.f * S, static_cast<float>(Sz.Y) + 12.f * S, P.Tint(HtsUiStyle::Marigold()));
 			P.Put(T, P.Tint(HtsUiStyle::Marigold()), PX, PromptY, Px);
 			PromptY += static_cast<float>(Sz.Y) + 18.f * S;
+		}
+		// a narrow-road meeting only the player can end (traffic Phase 3, UHtsTrafficSubsystem::GetMeetingHint): REVERSE 60 m TO THE PASSING PLACE with an arrow,
+		// or WAIT: ONCOMING TRUCK while the other side makes room (the words and the 5 m rounding: Vehicle/Core/HtsVehMeetingPrompt.h)
+		if (const UHtsTrafficSubsystem* MeetTraffic = GetWorld() ? GetWorld()->GetSubsystem<UHtsTrafficSubsystem>() : nullptr)
+		{
+			const Hts::MeetingDirector::PlayerHint MeetH = MeetTraffic->GetMeetingHint();
+			HtsVeh::MeetingPrompt::In MeetIn;
+			if (MeetH.bActive) MeetIn.K = MeetH.bWait ? HtsVeh::MeetingPrompt::Kind::Wait : MeetH.bReverse ? HtsVeh::MeetingPrompt::Kind::Reverse : HtsVeh::MeetingPrompt::Kind::PullAhead;
+			MeetIn.Metres = MeetH.Distance;
+			MeetIn.O = HtsVeh::MeetingPrompt::OtherOf(MeetH.bOtherHeavy, MeetH.bOtherBus, MeetH.bOtherTwoWheeler);
+			const HtsVeh::MeetingPrompt::Out MeetOut = HtsVeh::MeetingPrompt::Make(MeetIn);
+			if (MeetOut.bShow)
+			{
+				const FHudText MeetText = P.Text(MeetOut.Key, MeetOut.Arg, MeetOut.English);
+				const float MeetPx = 30.f * S;
+				const FVector2D MeetSz = P.Measure(MeetText, MeetPx);
+				const float MeetArrowW = MeetOut.Arrow != 0 ? MeetPx * 1.2f : 0.f;
+				const float MeetX = (Canvas->SizeX - static_cast<float>(MeetSz.X) + MeetArrowW) * 0.5f;
+				P.Box(MeetX - 28.f * S - MeetArrowW, PromptY - 6.f * S, static_cast<float>(MeetSz.X) + 56.f * S + MeetArrowW, static_cast<float>(MeetSz.Y) + 12.f * S, P.PanelColour(0.78f));
+				P.Box(MeetX - 28.f * S - MeetArrowW, PromptY - 6.f * S, 7.f * S, static_cast<float>(MeetSz.Y) + 12.f * S, P.Tint(HtsUiStyle::Marigold()));
+				if (MeetOut.Arrow != 0)
+				{
+					// down = back up, up = pull ahead (the truck's own frame, as the reversing lamps)
+					const float MeetCx = MeetX - MeetArrowW * 0.55f, MeetCy = PromptY + static_cast<float>(MeetSz.Y) * 0.5f, MeetHh = MeetPx * 0.42f, MeetDy = MeetOut.Arrow < 0 ? 1.f : -1.f;
+					P.Triangle(FVector2D(MeetCx - MeetHh, MeetCy - MeetDy * MeetHh * 0.6f), FVector2D(MeetCx + MeetHh, MeetCy - MeetDy * MeetHh * 0.6f), FVector2D(MeetCx, MeetCy + MeetDy * MeetHh * 0.8f), P.Tint(HtsUiStyle::Marigold()));
+				}
+				P.Put(MeetText, P.Tint(HtsUiStyle::Marigold()), MeetX, PromptY, MeetPx);
+				PromptY += static_cast<float>(MeetSz.Y) + 18.f * S;
+			}
 		}
 		// the clutch and the gearbox: GRIND message (a shift without the clutch on the manual gearbox, 2 s) and the gearbox toast after T (which gearbox, which key is the clutch, 2.5 s)
 		for (int32 Row = 0; Row < 2; ++Row)
