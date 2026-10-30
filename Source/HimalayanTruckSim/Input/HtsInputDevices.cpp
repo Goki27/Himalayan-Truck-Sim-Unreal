@@ -264,7 +264,9 @@ void UHtsInputDevices::ListenForDeviceChanges()
 {
 #if PLATFORM_WINDOWS
 	if (bListening || !FSlateApplication::IsInitialized()) return;
-	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"))) { bListening = true; return; }   // the platform application is the null one then: no window messages, no listener
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"))) { bListening = true; return; }   // the platform application is the null one then: no window messages, no listener (a test flag: ship gate)
+#endif
 	const TSharedPtr<GenericApplication> App = FSlateApplication::Get().GetPlatformApplication();
 	if (!App.IsValid()) return;
 	if (!DeviceChange) DeviceChange = MakeShared<FHtsDeviceChangeListener>();
