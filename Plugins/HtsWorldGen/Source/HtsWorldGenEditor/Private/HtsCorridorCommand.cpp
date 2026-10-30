@@ -116,6 +116,7 @@ namespace
 		HtsCorridor::SaveJson(C, OutDir / TEXT("corridor.json"), Err);
 		HtsCorridor::SaveObj(C, OutDir / TEXT("corridor.obj"), Err);
 		FFileHelper::SaveStringToFile(Csv, *(OutDir / TEXT("hairpins.csv")));
+		if (!HtsCorridor::SaveGraphV2(C, Osm, OutDir / TEXT("graph_v2.json"), Err)) UE_LOG(LogHtsWorldGen, Error, TEXT("corridor graph: %s"), *Err);
 		int32 TerrainVerts = 0; double TerrainQuad = 4.0;
 		FParse::Value(*Params, TEXT("TerrainVerts="), TerrainVerts);
 		FParse::Value(*Params, TEXT("TerrainQuad="), TerrainQuad);

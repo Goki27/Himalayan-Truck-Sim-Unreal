@@ -3,6 +3,7 @@
 #include "Algo/Sort.h"
 #include "HtsTerrainGen.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "RapidJsonIncludes.h"
 
 namespace
@@ -839,5 +840,88 @@ bool HtsCorridor::SaveTerrain(const FTerrain& T, const FCorridor& C, const FStri
 		TEXT("\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f},\"dem\":%s,\"vertical\":\"EGM96 orthometric metres, 1:1\"}\n"),
 		*CorJson(C.Spec.Name), T.Verts, T.QuadM, T.X0, T.Y0, T.ActorZM, T.ZScale, T.ZMin, T.ZMax, C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles));
 	if (!FFileHelper::SaveStringToFile(J, *JsonFile)) { OutError = FString::Printf(TEXT("cannot write %s"), *JsonFile); return false; }
+	return true;
+}
+
+namespace
+{
+	/** A weight tag in tonnes ("9", "9 t", "9.5t"); NaN when it is not one (the raw tag stays in the tags). */
+	double CorTonnes(const FString* V)
+	{
+		if (!V) return NAN;
+		FString S = V->TrimStartAndEnd();
+		S.ReplaceCharInline(TEXT(','), TEXT('.'));
+		if (S.EndsWith(TEXT("t"))) { S.LeftChopInline(1); S.TrimEndInline(); }
+		if (S.IsEmpty() || !S.IsNumeric()) return NAN;
+		const double X = FCString::Atod(*S);
+		return (X > 0.0 && X < 1000.0) ? X : NAN;
+	}
+	double CorMetres(const FString* V)
+	{
+		double M = 0.0; FString U;
+		return (V && HtsRoadWidth::ParseLength(*V, M, U)) ? M : NAN;
+	}
+	FString CorRaw(const FString* V) { return V ? CorJson(*V) : FString(TEXT("null")); }
+}
+
+bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, const FString& File, FString& OutError)
+{
+	FString O = FString::Printf(TEXT("{\"schema\":2,\"scale\":\"1:1\",\"name\":%s,\n\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f,\"x\":\"east m\",\"y\":\"north m\",\"z\":\"EGM96 m\"},\n\"source\":{\"dem\":%s,\"files\":["),
+		*CorJson(C.Spec.Name), C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles));
+	for (int32 i = 0; i < Osm.Files.Num(); ++i) O += FString::Printf(TEXT("%s{\"path\":%s,\"osm_replication_ts\":%lld}"), i ? TEXT(",") : TEXT(""), *CorJson(FPaths::GetCleanFilename(Osm.Files[i].Path)), Osm.Files[i].ReplicationTimestamp);
+	O += TEXT("]},\n\"roads\":[");
+	// OSM node -> (road, s) for the junctions
+	TMap<int64, TArray<TPair<int32, double>>> At;
+	for (int32 r = 0; r < C.Roads.Num(); ++r)
+	{
+		const FRoad& R = C.Roads[r];
+		TArray<FVector2d> Plan, Dense; TArray<int32> VAt;
+		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
+		Densify(Plan, C.Spec.StepM, Dense, &VAt);
+		TArray<double> S; S.SetNum(R.Centre.Num());
+		for (int32 i = 0; i < R.Centre.Num(); ++i) S[i] = i ? S[i - 1] + CorLen2(R.Centre[i - 1], R.Centre[i]) : 0.0;
+		TArray<double> Rad; Radii(R.Centre, 10.0, Rad);
+		TArray<FHairpin> Hp; FindHairpins(R.Centre, 120.0, 60.0, Hp);
+		const FHtsOsmTagList& Tg = R.Source->Tags;
+		const HtsRoadWidth::FRecord& W = R.Width;
+		O += r ? TEXT(",\n") : TEXT("\n");
+		O += FString::Printf(TEXT("{\"way\":%lld,\"version\":%d,\"timestamp\":%lld,\"highway\":%s,\"tags\":{"), R.Source->Id, R.Source->Version, R.Source->Timestamp, *CorJson(R.Highway));
+		for (int32 t = 0; t < Tg.Num(); ++t) O += FString::Printf(TEXT("%s%s:%s"), t ? TEXT(",") : TEXT(""), *CorJson(Tg.Keys[t]), *CorJson(Tg.Values[t]));
+		O += FString::Printf(TEXT("},\n \"width\":{\"final_m\":%.3f,\"method\":%s,\"confidence\":%s,\"source_key\":%s,\"source_value\":%s,\"source_unit\":%s,\"source_ts\":%s},\"lanes\":%d,\"oneway\":%s,\"bridge\":%s,\"tunnel\":%s,\"on_route\":%s,\n"),
+			W.FinalM, *CorJson(HtsRoadWidth::MethodName(W.Method)), *CorJson(HtsRoadWidth::ConfidenceName(W.Confidence)), *CorJson(W.SourceKey), *CorJson(W.SourceValue), *CorJson(W.SourceUnit), *CorJson(W.SourceTimestamp.GetTicks() ? W.SourceTimestamp.ToIso8601() : FString()),
+			R.Lanes, R.bOneway ? TEXT("true") : TEXT("false"), R.bBridge ? TEXT("true") : TEXT("false"), R.bTunnel ? TEXT("true") : TEXT("false"), R.bOnRoute ? TEXT("true") : TEXT("false"));
+		O += FString::Printf(TEXT(" \"maxheight_m\":%s,\"maxweight_t\":%s,\"maxaxleload_t\":%s,\"hgv\":%s,\"access\":%s,\"shoulder_l\":null,\"shoulder_r\":null,\"edge_l\":\"unknown\",\"edge_r\":\"unknown\",\"edge_source\":\"none yet (DEM cross-slope planned)\",\n \"samples\":["),
+			*CorNum(CorMetres(Tg.Find(TEXT("maxheight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxweight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxaxleload")))), *CorRaw(Tg.Find(TEXT("hgv"))), *CorRaw(Tg.Find(TEXT("access"))));
+		for (int32 i = 0; i < R.Centre.Num(); ++i)
+		{
+			const double Curv = FMath::Abs(Rad[i]) < 1e12 ? 1.0 / Rad[i] : 0.0;
+			O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.6f]"), i ? TEXT(",") : TEXT(""), S[i], R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, 0.5 * W.FinalM, Curv);
+		}
+		O += TEXT("],\n \"hairpins\":[");
+		for (int32 h = 0; h < Hp.Num(); ++h) O += FString::Printf(TEXT("%s{\"s\":%.2f,\"radius_m\":%.2f,\"turn_deg\":%.1f}"), h ? TEXT(",") : TEXT(""), Hp[h].AtM, Hp[h].RadiusM, Hp[h].TurnDeg);
+		O += TEXT("],\n \"vertices\":[");
+		for (int32 k = 0; k < R.NodeIds.Num(); ++k)
+		{
+			const double Sk = VAt.IsValidIndex(k) && S.IsValidIndex(VAt[k]) ? S[VAt[k]] : 0.0;
+			O += FString::Printf(TEXT("%s[%lld,%.3f]"), k ? TEXT(",") : TEXT(""), R.NodeIds[k], Sk);
+			At.FindOrAdd(R.NodeIds[k]).Add({ r, Sk });
+		}
+		O += TEXT("],\"passing_places\":[]}");
+	}
+	O += TEXT("],\n\"junctions\":[");
+	TArray<int64> Ids; At.GetKeys(Ids); Ids.Sort();
+	int32 NJ = 0;
+	for (int64 Id : Ids)
+	{
+		const TArray<TPair<int32, double>>& L = At[Id];
+		if (L.Num() < 2) continue;
+		const int32 Ni = Osm.FindNode(Id);
+		const FVector2d P = Ni != INDEX_NONE ? C.Grid.Forward(Osm.Nodes[Ni].Lat, Osm.Nodes[Ni].Lon) : FVector2d::ZeroVector;
+		O += FString::Printf(TEXT("%s\n{\"node\":%lld,\"x\":%.3f,\"y\":%.3f,\"roads\":["), NJ++ ? TEXT(",") : TEXT(""), Id, P.X, P.Y);
+		for (int32 k = 0; k < L.Num(); ++k) O += FString::Printf(TEXT("%s{\"road\":%d,\"s\":%.3f}"), k ? TEXT(",") : TEXT(""), L[k].Key, L[k].Value);
+		O += TEXT("]}");
+	}
+	O += TEXT("]}\n");
+	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
 	return true;
 }

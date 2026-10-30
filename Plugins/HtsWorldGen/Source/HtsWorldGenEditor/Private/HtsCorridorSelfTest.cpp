@@ -12,6 +12,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 /**
  * -Task=CorridorSelfTest : the cores of the real-scale corridor (projection, geodesic distance, width records) against published values and against each other. Exit 0 when all pass, 5 when not.

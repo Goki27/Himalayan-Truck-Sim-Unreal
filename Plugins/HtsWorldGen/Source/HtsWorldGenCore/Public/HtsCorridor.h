@@ -176,6 +176,15 @@ namespace HtsCorridor
 	/** Writes the .r16 (little-endian uint16, row 0 = north) and a JSON with the numbers an import needs (verts, quad, actor z, z scale, the grid, the DEM). */
 	HTSWORLDGENCORE_API bool SaveTerrain(const FTerrain& T, const FCorridor& C, const FString& R16File, const FString& JsonFile, FString& OutError);
 
+	/**
+	 * The corridor's lane-graph data, schema v2 (agreed with the traffic session on 30 Oct 2026): geometric facts only, no vehicle results (traffic decides per class from the
+	 * catalogue envelope). Per road: OSM way, version, timestamp, all tags; the width record; lanes; bridge / tunnel; maxheight_m, maxweight_t, maxaxleload_t (null when not
+	 * mapped or not parsable); hgv, access (raw or null); shoulder_l / shoulder_r null (unknown); samples [s, x, y, z, hw, curv] (curv = 1/R, + = left, 0 on a straight) with
+	 * edge_l / edge_r "unknown" until derived from the DEM; hairpins [s, radius_m, turn_deg]; OSM vertices [node, s]; passing_places: a separate list, empty without evidence.
+	 * Junctions: the OSM nodes that two or more corridor roads share (or one road twice), with each road's s there.
+	 */
+	HTSWORLDGENCORE_API bool SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, const FString& File, FString& OutError);
+
 	/** The corridor as JSON: source and derived values per road, route, features, the width records. */
 	HTSWORLDGENCORE_API bool SaveJson(const FCorridor& C, const FString& File, FString& OutError);
 

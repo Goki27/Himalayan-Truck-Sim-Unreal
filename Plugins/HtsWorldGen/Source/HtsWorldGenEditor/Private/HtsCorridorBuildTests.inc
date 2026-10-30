@@ -120,7 +120,7 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 	auto Way = [&](int64 Id, TArray<int64> Refs, std::initializer_list<TP> Tags) { FHtsOsmWayRec& W = O.Ways.AddDefaulted_GetRef(); W.Id = Id; W.Version = 2; W.Timestamp = 1710000000; W.Refs = Refs; for (const TP& T : Tags) { W.Tags.Keys.Add(T.Key); W.Tags.Values.Add(T.Value); } };
 	Node(1, 29.60, 79.60); Node(2, 29.60, 79.605); Node(3, 29.605, 79.61); Node(4, 29.601, 79.6025); Node(5, 29.65, 79.60); Node(6, 29.651, 79.60);
 	Node(7, 29.6001, 79.601, { TP(TEXT("highway"), TEXT("street_lamp")) }); Node(8, 29.6002, 79.603, { TP(TEXT("highway"), TEXT("bus_stop")), TP(TEXT("name"), TEXT("Kosi")) }); Node(9, 29.69, 79.69, { TP(TEXT("highway"), TEXT("street_lamp")) });
-	Way(100, { 1, 2, 3 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")), TP(TEXT("lit"), TEXT("yes")), TP(TEXT("bridge"), TEXT("no")) });
+	Way(100, { 1, 2, 3 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")), TP(TEXT("lit"), TEXT("yes")), TP(TEXT("bridge"), TEXT("no")), TP(TEXT("maxheight"), TEXT("3.8")), TP(TEXT("maxweight"), TEXT("9 t")), TP(TEXT("hgv"), TEXT("destination")) });
 	Way(101, { 2, 4 }, { TP(TEXT("highway"), TEXT("track")) });
 	Way(102, { 5, 6 }, { TP(TEXT("highway"), TEXT("primary")) });
 	Way(103, { 1, 4 }, { TP(TEXT("highway"), TEXT("footway")) });
@@ -150,6 +150,39 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 	TArray<FTest> Tests; Accept(Cor, O, M, T, Tests);
 	for (const FTest& X : Tests) C.Check(X.bPass, FString::Printf(TEXT("K9 acceptance %s on the synthetic corridor: %s = %g %s %s"), *X.Id, *X.What, X.Value, *X.Unit, *X.Detail.Left(200)));
 	C.Check(Tests.Num() >= 14, TEXT("K9 all acceptance tests ran"));
+	// graph v2 (agreed with traffic 30 Oct): read back with the engine's JSON parser
+	{
+		const FString GFile = Work / TEXT("graph_v2.json");
+		const bool bSaved = SaveGraphV2(Cor, O, GFile, Err);
+		FString Text; FFileHelper::LoadFileToString(Text, *GFile);
+		TSharedPtr<FJsonObject> G; const TSharedRef<TJsonReader<>> Rd = TJsonReaderFactory<>::Create(Text);
+		const bool bParsed = bSaved && FJsonSerializer::Deserialize(Rd, G) && G.IsValid();
+		C.Check(bParsed && G->GetIntegerField(TEXT("schema")) == 2 && G->GetStringField(TEXT("scale")) == TEXT("1:1"), FString::Printf(TEXT("K14 graph v2 written and parsed, schema 2, 1:1 (%s)"), *Err));
+		if (bParsed)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& Roads = G->GetArrayField(TEXT("roads"));
+			const TArray<TSharedPtr<FJsonValue>>& Junctions = G->GetArrayField(TEXT("junctions"));
+			C.Check(Roads.Num() == Cor.Roads.Num(), TEXT("K14 one graph road per corridor road"));
+			bool bJ = Junctions.Num() == 1;
+			if (bJ) { const TSharedPtr<FJsonObject> J = Junctions[0]->AsObject(); bJ = J->GetIntegerField(TEXT("node")) == 2 && J->GetArrayField(TEXT("roads")).Num() == 2; }
+			C.Check(bJ, TEXT("K14 the shared OSM node 2 is the one junction, with both roads"));
+			const TSharedPtr<FJsonObject> R0 = Roads[0]->AsObject();
+			const TSharedPtr<FJsonObject> W = R0->GetObjectField(TEXT("width"));
+			C.Check(FMath::IsNearlyEqual(W->GetNumberField(TEXT("final_m")), 3.2) && W->GetStringField(TEXT("method")) == TEXT("tagged_width"), TEXT("K14 the width record travels with the road"));
+			C.Check(R0->HasTypedField<EJson::Null>(TEXT("shoulder_l")) && R0->HasTypedField<EJson::Null>(TEXT("shoulder_r")) && R0->GetArrayField(TEXT("passing_places")).Num() == 0, TEXT("K14 shoulders null (unknown), no passing places without evidence"));
+			C.Check(FMath::IsNearlyEqual(R0->GetNumberField(TEXT("maxheight_m")), 3.8) && FMath::IsNearlyEqual(R0->GetNumberField(TEXT("maxweight_t")), 9.0) && R0->HasTypedField<EJson::Null>(TEXT("maxaxleload_t")) && R0->GetStringField(TEXT("hgv")) == TEXT("destination") && R0->HasTypedField<EJson::Null>(TEXT("access")), TEXT("K14 limits parsed (3.8 m, 9 t), absent ones null, hgv raw"));
+			const TArray<TSharedPtr<FJsonValue>>& S = R0->GetArrayField(TEXT("samples"));
+			bool bS = S.Num() == Cor.Roads[0].Centre.Num(); double Prev = -1.0;
+			for (int32 i = 0; bS && i < S.Num(); ++i)
+			{
+				const TArray<TSharedPtr<FJsonValue>>& A = S[i]->AsArray();
+				bS = A.Num() == 6 && A[0]->AsNumber() > Prev && FMath::IsNearlyEqual(A[4]->AsNumber(), 1.6) && FMath::IsFinite(A[5]->AsNumber());
+				Prev = A[0]->AsNumber();
+			}
+			C.Check(bS, TEXT("K14 samples [s, x, y, z, hw, curv]: s rising, hw = final / 2, curv finite"));
+			C.Check(R0->GetStringField(TEXT("edge_l")) == TEXT("unknown") && R0->GetStringField(TEXT("edge_r")) == TEXT("unknown"), TEXT("K14 edge kinds unknown until DEM-derived"));
+		}
+	}
 	// break: an unreachable waypoint, one waypoint, a corrupt node position
 	{
 		FSpec Bad = Spec; Bad.Waypoints = { FVector2d(29.60, 79.60), FVector2d(29.651, 79.60) };
