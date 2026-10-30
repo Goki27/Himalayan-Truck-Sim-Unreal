@@ -39,7 +39,7 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Graph="), GraphFile) || !FParse::Value(*Params, TEXT("Terrain="), TerrainFile) || !FParse::Value(*Params, TEXT("Kit="), KitFile)
 			|| !FParse::Value(*Params, TEXT("Standards="), StdDir) || !FParse::Value(*Params, TEXT("Chainage="), ChainDir) || !FParse::Value(*Params, TEXT("Out="), OutDir))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>] [-Pois=<pois.json>;<places.json>]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Corridor="), CorridorFile);
@@ -63,6 +63,13 @@ namespace
 		}
 		// -Seat=<m>: the road surface = the carved ground under the centre line + the seat (road R5: the graph's z sits above the built surface)
 		FParse::Value(*Params, TEXT("Seat="), A.SeatM);
+		// OSM points of interest (bus stops, villages, places of worship): -Pois=<pois.json>;<places.json>
+		FString PoiList;
+		if (FParse::Value(*Params, TEXT("Pois="), PoiList, false))
+		{
+			TArray<FString> Parts; PoiList.ParseIntoArray(Parts, TEXT(";"), true);
+			for (const FString& F : Parts) A.Pois.push_back(Full(F));
+		}
 		const double T0 = FPlatformTime::Seconds();
 		HtsRoadside::RunOut O;
 		if (!HtsRoadside::RunFiles(A, O)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside: %s"), UTF8_TO_TCHAR(O.Error.c_str())); return 3; }

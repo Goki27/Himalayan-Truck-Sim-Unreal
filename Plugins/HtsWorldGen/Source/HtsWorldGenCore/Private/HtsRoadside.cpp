@@ -209,6 +209,29 @@ namespace HtsRoadside
 				}
 				return false;
 			}
+			/** The road nearest to (X, Y) within Reach (no bridge or tunnel): its index, s and lateral offset (+ left of the sample order). False when none. */
+			bool NearestRoad(double X, double Y, double Reach, int& Ri, double& S, double& Lat) const
+			{
+				double Best = Reach; Ri = -1;
+				const int I0 = static_cast<int>(std::floor((X - Reach) / CellM)), I1 = static_cast<int>(std::floor((X + Reach) / CellM));
+				const int J0 = static_cast<int>(std::floor((Y - Reach) / CellM)), J1 = static_cast<int>(std::floor((Y + Reach) / CellM));
+				for (int ci = I0; ci <= I1; ++ci) for (int cj = J0; cj <= J1; ++cj)
+				{
+					auto It = Segs.find(Key(ci, cj)); if (It == Segs.end()) continue;
+					for (const auto& [r, i] : It->second)
+					{
+						const Road& Rd = In.Roads[static_cast<size_t>(r)];
+						if (Rd.Bridge || Rd.Tunnel) continue;
+						const Sample& A = Rd.Smp[static_cast<size_t>(i)]; const Sample& Bs = Rd.Smp[static_cast<size_t>(i) + 1];
+						const double Dx = Bs.X - A.X, Dy = Bs.Y - A.Y, L2 = Dx * Dx + Dy * Dy;
+						if (L2 <= 0) continue;
+						const double T = std::clamp(((X - A.X) * Dx + (Y - A.Y) * Dy) / L2, 0.0, 1.0);
+						const double D = std::hypot(X - (A.X + T * Dx), Y - (A.Y + T * Dy));
+						if (D < Best) { Best = D; Ri = r; S = A.S + T * (Bs.S - A.S); Lat = ((X - A.X) * (-Dy) + (Y - A.Y) * Dx) / std::sqrt(L2); }
+					}
+				}
+				return Ri >= 0;
+			}
 			/** The pieces that belong in the band: the hill drain and its catch pits, the culvert headwalls (their parapet in line with the valley parapets), the barriers, a delineator on a parapet. */
 			static bool BandPiece(const Placement& P) { return P.Rule == "W2" || P.Rule == "P1" || P.Rule == "P2" || P.Rule == "P3" || P.Mesh == "SM_HTS_Rd_CatchPit" || P.Mesh.rfind("SM_HTS_Rd_Culvert_Head", 0) == 0 || P.Mesh == "SM_HTS_Rd_Delineator_Parapet"; }
 			/** Free footprint: no corner forbidden or (unless it belongs there) in a shoulder band, no overlap with a piece already placed (Ignore: rules whose pieces may touch it). */
@@ -830,6 +853,65 @@ namespace HtsRoadside
 		C.Note.clear();
 	}
 
+	void BusStops(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
+		const Road& Rd = In.Roads[static_cast<size_t>(RoadIdx)];
+		if (!Usable(C, RoadIdx) || In.Pois.empty() || !Pr.Applies("B1", Rd.Highway) || Off(Opt, "B1", Out, RoadIdx)) return;
+		if (Skipped(Pr, "B1", { "bus.stop_reach_m", "bus.village_reach_m", "bus.village_gap_m" }, Out, RoadIdx)) return;
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		// the road's box grown by the larger reach: a point outside it cannot belong to this road (the square holds ~37,000 OSM points and 641 roads)
+		double Bx0 = 1e300, By0 = 1e300, Bx1 = -1e300, By1 = -1e300;
+		for (const Sample& Sm : Rd.Smp) { Bx0 = std::min(Bx0, Sm.X); By0 = std::min(By0, Sm.Y); Bx1 = std::max(Bx1, Sm.X); By1 = std::max(By1, Sm.Y); }
+		const double Reach = std::max(Pr.N("bus.stop_reach_m"), Pr.N("bus.village_reach_m"));
+		auto InBox = [&](const Poi& P) { return P.X >= Bx0 - Reach && P.X <= Bx1 + Reach && P.Y >= By0 - Reach && P.Y <= By1 + Reach; };
+		// a shelter beyond the shoulder and the band (and the hill drain), on the stop's side first, a few metres along if the spot is taken; one skip line per stop
+		auto Put = [&](double S0, bool bLeft0) -> bool
+		{
+			const size_t Sk = Out.Skips.size();
+			for (int Side = 0; Side < 2; ++Side)
+				for (double Ds : { 0.0, 6.0, -6.0, 12.0, -12.0 })
+				{
+					const bool bLeft = Side == 0 ? bLeft0 : !bLeft0;
+					const double S = S0 + Ds;
+					if (S < 0.0 || S > G.Len) continue;
+					const double Off = ShM(Rd, Pr, bLeft) + std::max(BdM(Rd, Pr), DrainBeside(C, Pr, RoadIdx, S, bLeft));
+					if (C.Commit(Beside(C, RoadIdx, S, bLeft, Off, "SM_HTS_Rd_BusShelter"), "B1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S)))
+					{
+						Out.Skips.erase(Out.Skips.begin() + static_cast<std::ptrdiff_t>(Sk), Out.Skips.end());
+						return true;
+					}
+				}
+			if (Out.Skips.size() > Sk + 1) Out.Skips.erase(Out.Skips.begin() + static_cast<std::ptrdiff_t>(Sk), Out.Skips.end() - 1);
+			return false;
+		};
+		// the OSM bus stops whose nearest road this is
+		for (const Poi& P : In.Pois)
+		{
+			if (P.Kind != "bus_stop" || !InBox(P)) continue;
+			int Ri; double S, Lat;
+			if (!C.NearestRoad(P.X, P.Y, Pr.N("bus.stop_reach_m"), Ri, S, Lat) || Ri != RoadIdx) continue;
+			Put(S, Lat >= 0.0);
+		}
+		// as built: a shelter for each village or hamlet near this road with no OSM stop within the gap (photo-estimated: about one per village)
+		if (!AsBuilt(Opt, Pr, "asbuilt.bus_village_shelters") || Pr.N("asbuilt.bus_village_shelters") < 0.5) return;
+		C.Note = AsBuiltNote;
+		const double Gap = Pr.N("bus.village_gap_m");
+		for (const Poi& P : In.Pois)
+		{
+			if ((P.Kind != "village" && P.Kind != "hamlet") || !InBox(P)) continue;
+			int Ri; double S, Lat;
+			if (!C.NearestRoad(P.X, P.Y, Pr.N("bus.village_reach_m"), Ri, S, Lat) || Ri != RoadIdx) continue;
+			double X, Y, Z; G.At(S, 0.0, X, Y, Z);
+			bool bServed = false;
+			for (const Poi& Q : In.Pois) if (Q.Kind == "bus_stop" && std::hypot(Q.X - X, Q.Y - Y) < Gap) bServed = true;
+			C.ForNear(X, Y, Gap, [&](const Placement& Q) { if (Q.Rule == "B1" && std::hypot(Q.X - X, Q.Y - Y) < Gap) bServed = true; });
+			if (bServed) continue;
+			Put(S, Lat >= 0.0);
+		}
+		C.Note.clear();
+	}
+
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
@@ -1108,6 +1190,7 @@ namespace HtsRoadside
 		}
 		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, true, false);
 		Each(&Drainage);
+		Each(&BusStops);
 		Each(&WarningSigns);
 		Each(&MandatorySigns);
 		Each(&Chevrons);

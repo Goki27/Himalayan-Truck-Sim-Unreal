@@ -30,6 +30,12 @@ namespace HtsRoadside
 		}
 		else { In.Zones = JunctionZones(G); O.Log.push_back("zones: " + std::to_string(In.Zones.size()) + " junction discs estimated from the graph (no surfaces.json)"); }
 		In.Ground = [Gr](double X, double Y) { return Gr->At(X, Y); };
+		// OSM points of interest (bus stops, villages, places of worship): (c) OpenStreetMap contributors, ODbL
+		for (const std::string& F : A.Pois)
+		{
+			if (!HtsSigns::ReadFile(F, Text) || !LoadPois(Text, G, In.Pois, Err)) return Fail("pois " + F);
+		}
+		if (!A.Pois.empty()) O.Log.push_back("pois: " + std::to_string(In.Pois.size()) + " from " + std::to_string(A.Pois.size()) + " file(s) (OpenStreetMap)");
 		// the road surface: the carved seat + its depth (road R5: the graph's z sits above the built surface), or the graph's z
 		In.SurfaceSeatM = A.SeatM;
 		if (In.SurfaceSeatM >= 0.0) O.Log.push_back("road surface: the carved ground under the centre line + " + std::to_string(In.SurfaceSeatM) + " m");

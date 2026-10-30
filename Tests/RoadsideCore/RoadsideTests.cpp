@@ -445,6 +445,68 @@ namespace
 		}
 	}
 
+	/** B1: bus shelters at the OSM bus stops (highway=bus_stop within 30 m of a road); as built also one per village or hamlet within 150 m of a bus road that has no stop
+	 *  within 500 m (photo-estimated: GAP_LIST item 77, 6-10 on the route against 7 villages there). Beyond the shoulder and the band, on the stop's side first. */
+	void TestBusStops(FT& T)
+	{
+		{
+			const char* Js = R"({"elements":[{"type":"node","id":1,"lat":29.64,"lon":79.548,"tags":{"highway":"bus_stop","name":"Jeep Stop"}},)"
+				R"({"type":"node","id":2,"lat":29.65,"lon":79.55,"tags":{"place":"village","name":"Kosi"}},{"type":"node","id":3,"lat":29.65,"lon":79.55,"tags":{"amenity":"place_of_worship"}},)"
+				R"({"type":"node","id":4,"lat":29.65,"lon":79.55,"tags":{"amenity":"bank"}},{"type":"node","id":5,"lat":29.65,"lon":79.55,"tags":{"place":"hamlet"}}]})";
+			Graph Gv; Gv.Lat0 = 29.63982865; Gv.Lon0 = 79.5479687; Gv.K0 = 1.0;
+			std::vector<Poi> Ps; std::string Err;
+			const bool bOk = LoadPois(Js, Gv, Ps, Err);
+			std::map<std::string, int> K; for (const Poi& P : Ps) ++K[P.Kind];
+			T.Check(bOk && Ps.size() == 4 && K["bus_stop"] == 1 && K["village"] == 1 && K["hamlet"] == 1 && K["worship"] == 1 && Ps[0].Name == "Jeep Stop", "POIs: bus stops, villages, hamlets, places of worship read from Overpass JSON; the rest left out (" + Err + ")");
+			T.Check(bOk && std::fabs(Ps[0].Y - 19.0) < 1.0 && std::fabs(Ps[0].X - 3.0) < 1.0, "POIs: projected into the graph's grid (0.00017 deg north, 0.00003 east of its centre: 19 m, 3 m)");
+		}
+		auto Make = [&](std::vector<Poi> Ps, const char* Hw = "trunk", double LeftSlope = 0.0)
+		{
+			Road R = MakeRoad(Straight(1000)); R.Highway = Hw;
+			Input In = MakeInput(R, GroundOf(R, { 0, 1000, LeftSlope, 2.0 }, { 0, 0, 0 }, 2.1));
+			In.Pois = std::move(Ps);
+			return In;
+		};
+		auto Shelters = [&](const Result& Res) { return Of(Res, "SM_HTS_Rd_BusShelter"); };
+		Options O; O.Density = "code"; Options Ab;
+		{
+			Input In = Make({ { "bus_stop", "Jeep Stop", 100, 8 } }); Result Res; BusStops(In, O, 0, GIrc, Res);
+			std::vector<Placement> Sh = Shelters(Res);
+			bool bOk = Sh.size() == 1;
+			if (bOk) { double S, Lat; Locate(In.Roads[0], Sh[0].X, Sh[0].Y, S, Lat); bOk = std::fabs(S - 100) < 13 && Lat > 0 && Lat - 1.1 >= 3.5 + 1.5 + 0.6 - 0.05 && Sh[0].Rule == "B1" && Sh[0].Clause.find("OpenStreetMap") != std::string::npos; }
+			T.Check(bOk, "B1: a shelter at the OSM stop, on its side, beyond the shoulder and the band, credited to OSM");
+		}
+		{
+			Input In = Make({ { "bus_stop", "far", 100, 40 } }); Result Res; BusStops(In, O, 0, GIrc, Res);
+			T.Check(Shelters(Res).empty(), "B1: a stop 40 m from the road belongs to no road (30 m)");
+		}
+		{
+			Input In = Make({ { "village", "Kosi", 300, 100 } }); Result Rc, Ra; BusStops(In, O, 0, GIrc, Rc); BusStops(In, Ab, 0, GIrc, Ra);
+			std::vector<Placement> Sa = Shelters(Ra);
+			bool bAt = Sa.size() == 1 && std::fabs(Sa[0].S - 300) < 13 && Sa[0].Clause.find("photo-estimated") != std::string::npos;
+			T.Check(Shelters(Rc).empty() && bAt, "B1: a village 100 m off the road: as built a shelter at the nearest point (photo-estimated), the code none");
+		}
+		{
+			Input In = Make({ { "village", "Kosi", 300, 100 }, { "bus_stop", "", 600, 6 } }); Result Ra; BusStops(In, Ab, 0, GIrc, Ra);
+			T.Check(Shelters(Ra).size() == 1 && std::fabs(Shelters(Ra)[0].S - 600) < 13, "B1: a village with an OSM stop within 500 m gets no second shelter");
+		}
+		{
+			Input In = Make({ { "village", "Kosi", 300, 100 } }, "track"); Result Ra; BusStops(In, Ab, 0, GIrc, Ra);
+			T.Check(Shelters(Ra).empty(), "B1: no shelters on a track (applies_to)");
+		}
+		{
+			Input In = Make({ { "bus_stop", "", 100, 8 } }, "trunk", 50.0); Result Res; BusStops(In, O, 0, GIrc, Res);   // the left falls away at once: no footing there
+			std::vector<Placement> Sh = Shelters(Res);
+			bool bR = Sh.size() == 1; if (bR) { double S, Lat; Locate(In.Roads[0], Sh[0].X, Sh[0].Y, S, Lat); bR = Lat < 0; }
+			T.Check(bR, "B1: no footing on the stop's side: the shelter goes across the road");
+		}
+		{
+			Input In = Make({ { "bus_stop", "", 100, 8 }, { "village", "Kosi", 800, 100 } }); Result Res; Options Op; Op.SkipRules = { "P1", "P2", "P3" }; Place(In, Op, Res);
+			const std::vector<std::string> F = Audit(In, Op, Res.P);
+			T.Check(Shelters(Res).size() == 2 && F.empty(), "B1: in Place, audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
+		}
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -986,7 +1048,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

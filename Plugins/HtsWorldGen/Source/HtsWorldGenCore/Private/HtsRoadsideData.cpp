@@ -35,6 +35,30 @@ namespace HtsRoadside
 		Y = (Lat - Lat0) * IoPi / 180.0 * Mr * K0;
 	}
 
+	bool LoadPois(const std::string& JsonText, const Graph& G, std::vector<Poi>& Out, std::string& Error)
+	{
+		JValue Doc;
+		if (!HtsSigns::ParseJson(JsonText.data(), JsonText.size(), Doc, Error)) return false;
+		const JValue* El = Doc.Get("elements");
+		if (!El || El->K != JValue::Kind::Arr) { Error = "no elements (Overpass JSON)"; return false; }
+		for (const JValue& E : El->A)
+		{
+			const JValue* T = E.Get("tags"); if (!T) continue;
+			std::string Kind;
+			const std::string Pl = T->Str("place");
+			if (T->Str("highway") == "bus_stop") Kind = "bus_stop";
+			else if (Pl == "village" || Pl == "hamlet") Kind = Pl;
+			else if (T->Str("amenity") == "place_of_worship") Kind = "worship";
+			else continue;
+			const JValue* Ct = E.Get("center");
+			const double Lat = Ct ? Ct->Num("lat", NAN) : E.Num("lat", NAN), Lon = Ct ? Ct->Num("lon", NAN) : E.Num("lon", NAN);
+			if (!std::isfinite(Lat) || !std::isfinite(Lon)) continue;
+			Poi P; P.Kind = Kind; P.Name = T->Str("name"); G.ToGrid(Lat, Lon, P.X, P.Y);
+			Out.push_back(P);
+		}
+		return true;
+	}
+
 	bool LoadGraphV2(const std::string& JsonText, Graph& Out, std::string& Error)
 	{
 		JValue Doc;

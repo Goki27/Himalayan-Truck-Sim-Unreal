@@ -95,9 +95,13 @@ namespace HtsRoadside
 
 	struct Junction { int64_t Node = 0; double X = 0, Y = 0; std::vector<std::pair<int, double>> Arms; };   // shared OSM node: (road, s) of every arm
 
+	/** A point of interest from OSM (Overpass JSON, (c) OpenStreetMap contributors, ODbL): bus_stop, village, hamlet, worship. Grid metres. */
+	struct Poi { std::string Kind, Name; double X = 0, Y = 0; };
+
 	struct Input
 	{
 		std::vector<Road> Roads;
+		std::vector<Poi> Pois;
 		std::vector<Junction> Junctions;                             // graph v2's (arms index Roads)
 		std::vector<Zone> Zones;
 		std::vector<Chain> Chains;
@@ -139,6 +143,7 @@ namespace HtsRoadside
 	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 	void MandatorySigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);   // M1 horn + no overtaking, M2 speed limits
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+	void BusStops(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);   // B1
 	void Delineators(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 	void Drainage(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 
@@ -158,6 +163,8 @@ namespace HtsRoadside
 	};
 	/** graph_v2.json of -Task=CorridorBuild (schema 2): roads with samples [s, x, y, z, hw, curv, ml, mr], edge kinds, hairpins, vertices; junctions. */
 	bool LoadGraphV2(const std::string& JsonText, Graph& Out, std::string& Error);
+	/** Overpass JSON (pois.json / places.json of the OSM layers): highway=bus_stop, place=village / hamlet, amenity=place_of_worship nodes (or way centres), into G's grid; appends. */
+	HTSWORLDGENCORE_API bool LoadPois(const std::string& JsonText, const Graph& G, std::vector<Poi>& Out, std::string& Error);
 	/** A no-go disc over every junction surface: radius = the widest arm's half width + the kerb return of the best class (FHtsMesherOptions::FilletM) + 1 m. */
 	std::vector<Zone> JunctionZones(const Graph& G);
 	/** roads/surfaces.json of the corridor build (R2): every junction surface and deck outline as a no-go zone (kinds "junction", "deck"). False on a broken file or an outline under 3 points. */
@@ -197,7 +204,7 @@ namespace HtsRoadside
 	/** The whole stage on files (the editor's -Task=Roadside and the standalone runner): graph v2 (+ the corridor's route legs), carved ground, kit manifest, every profile in Standards,
 	 *  every chainage file in Chainage; writes roadside_instances.json, roadside_manifest.json and km_stones.json into Out. False only when an input is missing or broken (Error);
 	 *  the audit result is in Fails. */
-	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; Options Opt; double SeatM = -1.0; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)
+	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; std::vector<std::string> Pois; Options Opt; double SeatM = -1.0; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)
 	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; };
 	HTSWORLDGENCORE_API bool RunFiles(const RunArgs& A, RunOut& O);
 

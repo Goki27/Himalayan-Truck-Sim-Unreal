@@ -17,7 +17,8 @@
   "W2": "Hill-side drain 0.6 x 0.6 m along the cut face: IRC:SP:48-2023 cl.2.4.2 a; IRC:52-2019 Table 6.2 note 5",
   "AB": "As-built density (the default): the code's warrants thinned to the rates seen on the Kumaon photos (GAP_LIST Appendix R, 44 CC photos), strongest warrants first; photo-estimated until drive-video counts exist",
   "M1": "Compulsory sound horn and overtaking prohibited on each approach of sharp curves: IRC:SP:48-2023 cl.10.9.3 e (on each side of the curve), cl.10.9.6 (the horn at hairpins and blind curves); IRC:67-2012 cl.14.11.12, cl.14.7.20 (at the start of the affected length); 0.6 V either side of the warning sign: cl.4.8; 600 mm circles: Table 14.4",
-  "M2": "Maximum speed limit plate (OSM maxspeed, multiples of 5 km/h: cl.14.9.8; 600 mm, numerals 225 mm: Fig 14.37) where the limit changes across a junction, on the limited road, facing the entering traffic: IRC:67-2012 cl.14.9.2; 25 m from the junction: cl.14.9.9"
+  "M2": "Maximum speed limit plate (OSM maxspeed, multiples of 5 km/h: cl.14.9.8; 600 mm, numerals 225 mm: Fig 14.37) where the limit changes across a junction, on the limited road, facing the entering traffic: IRC:67-2012 cl.14.9.2; 25 m from the junction: cl.14.9.9",
+  "B1": "Bus shelter at each OSM highway=bus_stop (data (c) OpenStreetMap contributors, ODbL) within 30 m of a road, beyond the shoulder and the band, on the stop's side; as built also one per village or hamlet near the road (photo-estimated, GAP_LIST item 77); IRC:80 sets the bus bay, which the road generator owns"
  },
  "applies_to_note": "OSM highway classes each rule is used on. DESIGN (risk): IRC:SP:73 is the 2-lane NH manual; IRC:8 / 67 / 79 and SP:48 are written for NH, SH, MDR and ODR; village roads, town streets and tracks are left bare apart from drainage of rural roads",
  "applies_to": {
@@ -30,7 +31,8 @@
   "shoulder.nh_sh_m": ["trunk", "primary", "secondary"],
   "shoulder.mdr_m": ["tertiary", "unclassified"],
   "shoulder.track_m": ["track", "service", "living_street"],
-  "M1": ["motorway", "trunk", "primary", "secondary", "tertiary"]
+  "M1": ["motorway", "trunk", "primary", "secondary", "tertiary"],
+  "B1": ["trunk", "primary", "secondary", "tertiary"]
  },
  "values": {
   "formation.max_drop_m": {"v": 1.5, "clause": "", "design": "a piece may stand at most this far below its code height; deeper ground = no formation (an un-carved spot): the piece is left out and reported. Corridor A measured 30 Oct: the carved ground at the lane limit + 0.3 m lies 0.52 / 0.75 / 1.27 m (p5 / p50 / p95) under the road centre (the carve design is 0.45 m)"},
@@ -92,6 +94,10 @@
   "shoulder.other_m": {"v": 0.75, "clause": "", "design": "road I1's village-road value (IRC:52-2019 Table 6.2 VR cell lost in the extraction); every class not listed above"},
   "formation.band_m": {"v": 0.6, "clause": "IRC:52-2019 Table 6.2 note 5 (parapets, usual width 0.6 m; side drains, usual width 0.6 m): the band beyond the shoulder, the hill drain or the road generator's parapet", "verified": "irc.gov.in.052.2019 (IRC:52-2019) Table 6.2 note 5"},
   "asbuilt.mandatory_hairpins_only": {"v": 1, "clause": "", "design": "as built the horn and no-overtaking pair stands at hairpins only: SP:48-2023 cl.10.9.6 names hairpins and blind curves for the horn, and IRC:67-2012 cl.14.7.20 lets the no-overtaking markings stand in for the sign on the other curves; no photo count behind it (a risk)"},
-  "speed.from_junction_m": {"v": 25.0, "clause": "IRC:67-2012 cl.14.9.9 (the speed limit sign at 25 m from the intersection)", "verified": "irc.gov.in.067.2012 (IRC:67-2012) cl.14.9.9"}
+  "speed.from_junction_m": {"v": 25.0, "clause": "IRC:67-2012 cl.14.9.9 (the speed limit sign at 25 m from the intersection)", "verified": "irc.gov.in.067.2012 (IRC:67-2012) cl.14.9.9"},
+  "bus.stop_reach_m": {"v": 30.0, "clause": "", "design": "an OSM bus stop belongs to the nearest road within 30 m (mappers put the node at the kerb or on the way)"},
+  "bus.village_reach_m": {"v": 150.0, "clause": "", "design": "a village or hamlet node within 150 m of a road is served by it (the node marks the settlement centre)"},
+  "bus.village_gap_m": {"v": 500.0, "clause": "", "design": "no second shelter within 500 m of a stop or shelter"},
+  "asbuilt.bus_village_shelters": {"v": 1, "clause": "", "design": "photo-estimated: about one bus shelter per village on the road (GAP_LIST item 77: 6-10 on the route; the route has 7 villages and hamlets within 150 m)"}
  }
 }
