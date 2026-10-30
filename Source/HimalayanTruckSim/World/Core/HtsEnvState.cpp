@@ -46,7 +46,14 @@ namespace HtsEnv
 			Out[N] = 0;
 		}
 
-		const char* const PresetNames[] = { "ClearNoon", "GoldenHour", "MonsoonDusk", "ValleyFogDawn", "SnowPass", "NightHeadlights", "StormAfternoon", "OvercastWet" };
+		/** The height of the cloud base above sea level at a place of altitude Alt: the regime's, or the place's own plus the override's height above ground (a storm that rains below its cloud). */
+		double EffectiveCloudBaseM(const Drivers& D, const Overrides& O, double Alt)
+		{
+			const double A = Finite(O.CloudBaseAboveGroundM, 0.0);
+			return (A > 0.0 && A < 20000.0) ? Alt + A : D.CloudBaseM;
+		}
+
+		const char* const PresetNames[] = { "ClearNoon", "GoldenHour", "MonsoonDusk", "ValleyFogDawn", "SnowPass", "NightHeadlights", "StormInCloud", "OvercastWet", "StormBelowCloud" };
 
 		Overrides ForcedRegime(Regime R, double Intensity = -1.0)
 		{
@@ -69,6 +76,7 @@ namespace HtsEnv
 		char A[64];
 		Normalise(Name, A, sizeof(A));
 		if (!A[0]) return Preset::Count;
+		if (std::strcmp(A, "stormafternoon") == 0) return Preset::StormInCloud;   // the old name
 		for (int I = 0; I < static_cast<int>(Preset::Count); ++I)
 		{
 			char B[64];
@@ -481,7 +489,7 @@ namespace HtsEnv
 			History = ForcedRegime(Regime::Rain, 0.5);
 			bHistory = true; EndsBefore = 6.0;
 			break;
-		case Preset::StormAfternoon:
+		case Preset::StormInCloud:
 			Month = 7; Day = 18; Hour = 16.33;
 			Now = ForcedRegime(Regime::Storm, 0.7);
 			break;
@@ -490,6 +498,12 @@ namespace HtsEnv
 			Now = ForcedRegime(Regime::Overcast);
 			History = ForcedRegime(Regime::Rain, 0.5);
 			bHistory = true; EndsBefore = 1.0;
+			break;
+		case Preset::StormBelowCloud:
+			// the same storm as StormInCloud, but a convective storm over the valley: its base 1,000 m above the road (monsoon cloud bases are 500 .. 1,000 m above ground in lidar at Pune, under 2 km in aircraft data; nothing specific to Kumaon: class E)
+			Month = 7; Day = 18; Hour = 16.33;
+			Now = ForcedRegime(Regime::Storm, 0.7);
+			Now.CloudBaseAboveGroundM = 1000.0;
 			break;
 		default: break;
 		}
@@ -582,7 +596,8 @@ namespace HtsEnv
 
 		// fog: valley bank, mist after rain, and the cloud itself on the hills
 		const double Cover = Clamp01((D.CloudCover - 0.5) * 2.0);
-		const double InCloud = Cover * Smooth(D.CloudBaseM - 50.0, D.CloudBaseM + 300.0, Alt) * (1.0 - Smooth(D.CloudBaseM + 1300.0, D.CloudBaseM + 2000.0, Alt));
+		const double CloudBase = EffectiveCloudBaseM(D, Over, Alt);
+		const double InCloud = Cover * Smooth(CloudBase - 50.0, CloudBase + 300.0, Alt) * (1.0 - Smooth(CloudBase + 1300.0, CloudBase + 2000.0, Alt));
 		const double ValleyFog = FogBank * Smooth(0.35, 0.8, Valley) * (1.0 - Smooth(2200.0, 3200.0, Alt));
 		const double MistAmt = 0.5 * Mist * (1.0 - Clamp01(D.RainMmH / 3.0)) * Smooth(0.6, 0.9, D.Humidity) * (0.3 + 0.7 * Valley);
 		double Fog = 1.0 - (1.0 - ValleyFog) * (1.0 - MistAmt) * (1.0 - InCloud);
@@ -664,10 +679,11 @@ namespace HtsEnv
 
 		L.CloudCover = D.CloudCover;
 		L.CloudThickness = D.CloudThickness;
-		L.CloudBaseM = D.CloudBaseM;
+		const double CloudBase = EffectiveCloudBaseM(D, Over, Alt);
+		L.CloudBaseM = CloudBase;
 		L.CloudSpeedMs = 4.0 + 6.0 * D.WindScale;
 		L.CloudDirDeg = Finite(Cfg.PrevailingWindToDeg, 90.0);
-		L.CloudImmersion01 = Clamp01(Clamp01((D.CloudCover - 0.5) * 2.0) * Smooth(D.CloudBaseM - 50.0, D.CloudBaseM + 300.0, Alt) * (1.0 - Smooth(D.CloudBaseM + 1300.0, D.CloudBaseM + 2000.0, Alt)));
+		L.CloudImmersion01 = Clamp01(Clamp01((D.CloudCover - 0.5) * 2.0) * Smooth(CloudBase - 50.0, CloudBase + 300.0, Alt) * (1.0 - Smooth(CloudBase + 1300.0, CloudBase + 2000.0, Alt)));
 
 		L.RainMmH = S.RainMmH;
 		L.SnowfallMmH = S.SnowfallMmH;

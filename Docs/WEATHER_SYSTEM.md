@@ -115,7 +115,8 @@ All freeze the clock; the road's last 36 hours are rebuilt under the look's own 
 | ValleyFogDawn | 10 Dec, 9 minutes after sunrise | sun 1 deg, 5 deg C, a valley bank of strength 1 (41 m visibility at 700 m altitude), clear above it |
 | SnowPass | 18 Jan, 10:00 | light snow at 1.0 intensity on a -5.5 deg cold spell: rain at Kathgodam (2 deg C), patchy at 1,200 m, white from 1,500 m (cover 1.0, 4-7 cm at 2,000-2,500 m, grip 0.25 at 2,000 m), cloud on the hills |
 | NightHeadlights | 9 Nov, 22:30 | four hours before the new moon: stars (0.89), no moon, a road still damp from rain six hours ago (puddles 0.63), headlights on |
-| StormAfternoon | 18 Jul, 16:20 | rain 61 mm/h, lightning 1-5 a minute, thunder after distance / 343 s, visibility 0.6 km |
+| StormInCloud (the old StormAfternoon name still works) | 18 Jul, 16:20 | a monsoon storm that envelops the road: rain 61 mm/h at 1,000 m (74 mm/h at 1,600 m), lightning 1-5 a minute, thunder after distance / 343 s; the regime's cloud base is 1,100 m above sea level, so a road at 1,600 m is inside the cloud: visibility 44 m (rain alone would give 540 m), the ground gone at 22 m |
+| StormBelowCloud | 18 Jul, 16:20 | the same storm as a convective storm over the valley, its cloud base 1,000 m above the road (monsoon cloud bases are 500 to 1,000 m above ground in lidar at Pune and below 2 km in aircraft data over India; nothing specific to Kumaon was found, so the 1,000 m is class E, the upper end of the Pune range), the rain falls below it, the sight is the rain's own, a few hundred metres at 70 mm/h; this is the one for trailers |
 | OvercastWet | 25 Aug, 10:30 | solid overcast (cloud 0.88), direct sun 13,000 lux, wet road, mist 0.33 in the valleys |
 
 ## 7. Proof

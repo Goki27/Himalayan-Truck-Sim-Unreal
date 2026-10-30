@@ -501,7 +501,7 @@ HTS_TEST(EnvState_EachPresetLooksAsNamed)
 	}
 	{
 		World W;
-		W.ApplyPreset(Preset::StormAfternoon);
+		W.ApplyPreset(Preset::StormInCloud);
 		const Look L = W.MakeLook(Road);
 		HTS_CHECK(L.RainMmH > 8.0 && L.CloudThickness > 0.9);
 		HTS_CHECK(W.CurrentDrivers().ThunderPerMin > 0.8);
@@ -765,6 +765,46 @@ HTS_TEST(EnvState_AnOvercastDayRendersTheDiffuseLightTheCoreAdvertises)
 			X.SeekTo(Clock::FromDate(2026, 8, 10, Hour));
 			const double B = X.MakeLook(At(1000.0)).SkyDiffuseBoost;
 			HTS_CHECK_MSG(std::isfinite(B) && B >= 1.0 && B <= 12.0, "preset " + std::to_string(P) + " hour " + std::to_string(Hour) + ": " + std::to_string(B));
+		}
+	}
+}
+
+HTS_TEST(EnvState_AStormCanRainBelowItsCloudOrInIt)
+{
+	// 30 Oct (head): both are real Himalayan situations. StormInCloud (the old StormAfternoon): the regime's cloud base is 1,100 m a.s.l., a road at 1,600 m is in the cloud: fog 40 m in its heart, 44 m of sight.
+	// StormBelowCloud: a convective storm over the valley with its base 1,000 m above the road (monsoon cloud bases are 500 .. 1,000 m above ground in lidar at Pune and under 2 km in aircraft data; nothing specific to Kumaon
+	// was found: class E, see Docs/WEATHER_SYSTEM.md), the rain falls under it and the sight is the rain's own: a few hundred metres at 70 mm/h.
+	HTS_CHECK(PresetFromName("StormInCloud") == Preset::StormInCloud);
+	HTS_CHECK(PresetFromName("StormAfternoon") == Preset::StormInCloud);          // the old name keeps working (road's scripts, the level's enum)
+	HTS_CHECK(PresetFromName("storm_below_cloud") == Preset::StormBelowCloud);
+	HTS_CHECK(std::string(PresetName(Preset::StormInCloud)) == "StormInCloud" && std::string(PresetName(Preset::StormBelowCloud)) == "StormBelowCloud");
+	const SiteQuery Road = At(1600.0, 0.3);
+	World In;
+	In.ApplyPreset(Preset::StormInCloud);
+	const Sample SIn = In.SampleAt(Road);
+	const Look LIn = In.MakeLook(Road);
+	HTS_CHECK_MSG(SIn.VisibilityM < 100.0 && SIn.FogAmount01 > 0.8 && LIn.CloudImmersion01 > 0.5, "in cloud: vis " + std::to_string(SIn.VisibilityM) + " m, fog " + std::to_string(SIn.FogAmount01));
+	World Below;
+	Below.ApplyPreset(Preset::StormBelowCloud);
+	const Sample SB = Below.SampleAt(Road);
+	const Look LB = Below.MakeLook(Road);
+	HTS_CHECK_MSG(SB.RainMmH > 25.0, "rain " + std::to_string(SB.RainMmH));
+	HTS_CHECK_MSG(SB.FogAmount01 < 0.3 && SB.VisibilityM > 250.0 && SB.VisibilityM < 1500.0, "below cloud: vis " + std::to_string(SB.VisibilityM) + " m, fog " + std::to_string(SB.FogAmount01));
+	HTS_CHECK_NEAR(LB.CloudBaseM, 1600.0 + 1000.0, 1.0);                           // above the road, whatever the road's altitude
+	HTS_CHECK(LB.CloudImmersion01 < 0.01);
+	HTS_CHECK_NEAR(Below.MakeLook(At(300.0)).CloudBaseM, 300.0 + 1000.0, 1.0);
+	HTS_CHECK(Below.CurrentDrivers().ThunderPerMin > 0.8 && LB.CloudThickness > 0.9);    // still a thunderstorm
+	// break attempts: a hostile base above ground is ignored (the regime's own base), every altitude finite
+	for (const double Base : { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -500.0, 0.0, 1e300 })
+	{
+		World X;
+		Overrides O = Below.GetOverrides();
+		O.CloudBaseAboveGroundM = Base;
+		X.SetOverrides(O);
+		for (double Alt = -500.0; Alt <= 9000.0; Alt += 500.0)
+		{
+			const Look L = X.MakeLook(At(Alt));
+			HTS_CHECK(std::isfinite(L.CloudBaseM) && std::isfinite(L.CloudImmersion01) && std::isfinite(L.VisibilityM));
 		}
 	}
 }

@@ -35,8 +35,9 @@ enum class EHtsWeatherPreset : uint8
 	ValleyFogDawn,
 	SnowPass,
 	NightHeadlights,
-	StormAfternoon,
+	StormAfternoon UMETA(DisplayName = "Storm in cloud (StormInCloud: the road is inside the storm cloud)"),
 	OvercastWet,
+	StormBelowCloud UMETA(DisplayName = "Storm below its cloud (rain under a cloud base 1,000 m above the road)"),
 };
 
 UENUM(BlueprintType)

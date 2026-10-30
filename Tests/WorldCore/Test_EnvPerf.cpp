@@ -48,7 +48,7 @@ HTS_TEST(EnvPerf_StateStepUnderFiftyMicroseconds)
 HTS_TEST(EnvPerf_SamplesAndLooksAreCheap)
 {
 	World W;
-	W.ApplyPreset(Preset::StormAfternoon);
+	W.ApplyPreset(Preset::StormInCloud);
 	SiteQuery Q;
 	double Sink = 0.0;
 	const double Us = MicrosPerCall(20000, [&](int I) { Q.XGame = I; Sink += W.SampleAt(Q).GripScale; });

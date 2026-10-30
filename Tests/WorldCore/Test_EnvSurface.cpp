@@ -308,7 +308,7 @@ HTS_TEST(EnvSurface_SettleIsTheSteadyStateOfTheStepModel)
 HTS_TEST(EnvSurface_ARainingPresetStartsOnASoakedRoad)
 {
 	// a preset that rains is "it has been raining like this for a while": the road sits at the film model's steady state at once
-	for (const Preset P : { Preset::MonsoonDusk, Preset::StormAfternoon })
+	for (const Preset P : { Preset::MonsoonDusk, Preset::StormInCloud })
 	{
 		World W;
 		W.ApplyPreset(P);

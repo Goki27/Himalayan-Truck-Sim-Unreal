@@ -146,7 +146,7 @@ void UHtsWorldStateSubsystem::ApplyStartKeys()
 {
 	if (bDriveSeed) SetWeatherSeed(DriveSeed);   // first: a preset or an hour seeks with the seed it will keep
 	if (!DrivePreset.IsEmpty() && !ApplyPresetByName(DrivePreset))
-		UE_LOG(LogHtsWeather, Warning, TEXT("drive args: unknown weather_preset \"%s\" (ClearNoon, GoldenHour, MonsoonDusk, ValleyFogDawn, SnowPass, NightHeadlights, StormAfternoon, OvercastWet)"), *DrivePreset);
+		UE_LOG(LogHtsWeather, Warning, TEXT("drive args: unknown weather_preset \"%s\" (ClearNoon, GoldenHour, MonsoonDusk, ValleyFogDawn, SnowPass, NightHeadlights, StormInCloud (StormAfternoon), OvercastWet, StormBelowCloud)"), *DrivePreset);
 	if (DriveHour >= 0.0) SetTimeOfDayHours(static_cast<float>(DriveHour));   // after the preset: a preset's look at another hour; the preset's frozen clock stays frozen
 	if (bDriveSeed || !DrivePreset.IsEmpty() || DriveHour >= 0.0 || bDriveLog || bDriveNoSky)
 		UE_LOG(LogHtsWeather, Log, TEXT("drive args: %s"), *GetSummary(FVector::ZeroVector));
@@ -428,7 +428,7 @@ namespace
 		else Say(TEXT("hts.wx: no world state in this world"));
 	}
 
-	FAutoConsoleCommandWithWorldAndArgs GWxPreset(TEXT("hts.wx.preset"), TEXT("hts.wx.preset <ClearNoon|GoldenHour|MonsoonDusk|ValleyFogDawn|SnowPass|NightHeadlights|StormAfternoon|OvercastWet>: a trailer look, the clock frozen"),
+	FAutoConsoleCommandWithWorldAndArgs GWxPreset(TEXT("hts.wx.preset"), TEXT("hts.wx.preset <ClearNoon|GoldenHour|MonsoonDusk|ValleyFogDawn|SnowPass|NightHeadlights|StormInCloud|OvercastWet|StormBelowCloud (StormAfternoon = StormInCloud)>: a trailer look, the clock frozen"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 			WithState(World, [&](UHtsWorldStateSubsystem& S) { Say(Args.Num() && S.ApplyPresetByName(Args[0]) ? S.GetSummary(FVector::ZeroVector) : TEXT("hts.wx.preset: unknown preset")); });
 		}));

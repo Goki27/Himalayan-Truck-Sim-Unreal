@@ -25,6 +25,7 @@ namespace HtsEnv
 		double TempOffsetC = 0.0;      // added to the temperature everywhere (a cold snap that brings the snow line down)
 		double FogBias = 0.0;          // 0..1: a valley fog bank of at least this strength every morning
 		double WindScale = 1.0;
+		double CloudBaseAboveGroundM = 0.0;   // > 0: the cloud base is this high above the place asked about (a storm that rains below its cloud), not the regime's height above sea level; NaN, negative and absurd values are ignored
 	};
 
 	/** The weather of the region at one moment, before the place (altitude, valley) is applied. */

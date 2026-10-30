@@ -125,7 +125,7 @@ namespace HtsEnv
 	};
 
 	/** The named looks of the trailer (Docs/WEATHER_SYSTEM.md). */
-	enum class Preset : uint8_t { ClearNoon, GoldenHour, MonsoonDusk, ValleyFogDawn, SnowPass, NightHeadlights, StormAfternoon, OvercastWet, Count };
+	enum class Preset : uint8_t { ClearNoon, GoldenHour, MonsoonDusk, ValleyFogDawn, SnowPass, NightHeadlights, StormInCloud, OvercastWet, StormBelowCloud, Count };   // StormInCloud was StormAfternoon (the old name still resolves); the order is the order of EHtsWeatherPreset after Auto
 	const char* PresetName(Preset P);
 	/** The preset with this name (any case, spaces and underscores ignored), or Count when there is none. */
 	Preset PresetFromName(const char* Name);

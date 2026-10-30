@@ -94,7 +94,7 @@ public:
 	float GetTimeOfDayHours() const { return static_cast<float>(Env.GetClock().Hour()); }
 	UFUNCTION(BlueprintCallable, Category = "Hts|Weather")
 	void SetWeatherSeed(int32 NewSeed);
-	/** Apply a trailer preset by name ("ClearNoon", "GoldenHour", "MonsoonDusk", "ValleyFogDawn", "SnowPass", "NightHeadlights", "StormAfternoon", "OvercastWet"). False for an unknown name. */
+	/** Apply a trailer preset by name ("ClearNoon", "GoldenHour", "MonsoonDusk", "ValleyFogDawn", "SnowPass", "NightHeadlights", "StormInCloud" (also "StormAfternoon"), "OvercastWet", "StormBelowCloud"). False for an unknown name. */
 	UFUNCTION(BlueprintCallable, Category = "Hts|Weather")
 	bool ApplyPresetByName(const FString& Name);
 	/** Force a weather regime ("Clear" ... "Storm") with an intensity 0..1 (below 0 = from the seed). False for an unknown name. */
