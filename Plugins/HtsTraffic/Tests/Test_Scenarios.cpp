@@ -29,13 +29,13 @@ namespace
 	}
 
 	/** What every scenario must show: no contact, nobody off the road, clearance kept, every vehicle through (unless the scenario says otherwise). */
-	void Judge(Scenario& Sc, bool bArrived, bool bExpectArrive = true)
+	void Judge(Scenario& Sc, bool bArrived, bool bExpectArrive = true, double MinClearanceKept = 0.25)
 	{
 		const std::string Rep = Sc.Report();
 		if (HtsTest::G.bVerbose) std::printf("%s", Rep.c_str());
 		HTS_CHECK_MSG(Sc.Collisions == 0, Sc.FirstCollision + "\n" + Rep);
 		HTS_CHECK_MSG(Sc.OffRoad == 0, Sc.FirstOffRoad + "\n" + Rep);
-		HTS_CHECK_MSG(Sc.MinClearance >= 0.25, "min clearance " + Show(Sc.MinClearance) + "\n" + Rep);
+		HTS_CHECK_MSG(Sc.MinClearance >= MinClearanceKept, "min clearance " + Show(Sc.MinClearance) + "\n" + Rep);
 		if (bExpectArrive) HTS_CHECK_MSG(bArrived, "not everybody arrived\n" + Rep);
 		for (const SimAgent& A : Sc.Agents) HTS_CHECK_MSG(A.MaxSpeedOverSight < 0.3, A.Label + " faster than its sight allows by " + Show(A.MaxSpeedOverSight) + "\n" + Rep);
 	}
@@ -539,4 +539,215 @@ HTS_TEST(Scenario21_WaitOppositeAPassingPlace)
 	HTS_CHECK_EQ(Sc.YielderLead(), 2);
 	HTS_CHECK(Sc.Visited(1, NegState::Pass));
 	HTS_CHECK(Sc.MinClearance >= 0.3 - 1e-6);
+}
+
+// ---- 22-31 (Phase 3 port, 31 Oct 2026, head ruling): the situations of the retired first-brain cases that no scenario covered, on real widths ----------
+
+namespace
+{
+	/** Seconds into the run of the first tick an agent was reversing (NaN: never), from its (s, v) trace (one sample a tick from t = 0). */
+	double FirstReverseAt(const Scenario& Sc, const SimAgent& A)
+	{
+		for (size_t I = 0; I < A.Trace.size(); ++I)
+			if (A.Trace[I].second < -0.05) return static_cast<double>(I) * Sc.Dt;
+		return NoValue;
+	}
+}
+
+// 22 (C04): a column of three cars meets a truck; a short passing place (one car, 15 m plus tapers) and a long one (45 m) lie ahead of the column:
+// the column splits between them, nobody reverses, the truck passes all three
+HTS_TEST(Scenario22_AColumnSplitsBetweenAShortAndALongPassingPlace)
+{
+	RealRoad R = Straight(600.0, 3.75);
+	R.Bays = { Bay{ 335.0, 350.0, 1, 3.75 }, Bay{ 260.0, 305.0, 1, 3.75 } };
+	Scenario Sc("22_column_split", R);
+	Sc.Add(1, "truck", Env(VehicleClass::RigidTruck), 40.0, 1, 8.0, 10.0, 590.0);
+	Sc.Add(2, "car1", Env(VehicleClass::Car), 420.0, -1, 8.0, 10.0, 10.0);
+	Sc.Add(3, "car2", Env(VehicleClass::Car), 432.0, -1, 8.0, 10.0, 10.0);
+	Sc.Add(4, "car3", Env(VehicleClass::Car), 444.0, -1, 8.0, 10.0, 10.0);
+	const bool bOk = Sc.Run(240.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(!Sc.FirstMeeting()->bReverse);
+	for (int Id : { 2, 3, 4 }) HTS_CHECK_MSG(Sc.Visited(Id, NegState::Refuge), "car " + std::to_string(Id) + " stood in a refuge");
+}
+
+// 23 (C08): the player climbs and drives on (the AI never commands him); the car coming down has its only refuge behind it: it reverses to it
+HTS_TEST(Scenario23_ThePlayerDrivesOnTheAICarBacksUpToItsPassingPlace)
+{
+	RealRoad R = Straight(500.0, 3.75);
+	R.Height = [](double S) { return 0.06 * S; };
+	R.Bays = { Bay{ 330.0, 375.0, 1, 3.75 } };
+	Scenario Sc("23_player_climbs", R);
+	SimAgent& P = Sc.Add(1, "player", Env(VehicleClass::RigidTruck), 40.0, 1, 6.0, 8.0, 490.0);
+	P.bPlayer = true;
+	Sc.Add(2, "car", Env(VehicleClass::Car), 300.0, -1, 6.0, 10.0, 10.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(Sc.Visited(2, NegState::Reverse));
+}
+
+// 24 (C09): the player stands on the single lane for 20 s, then drives on; the AI car does not wait nose to nose: it makes room in the bay behind it,
+// and when the player comes the meeting ends. (The hint asking the player to back up comes with the PlayerReverse work.)
+HTS_TEST(Scenario24_ThePlayerStandsTheAICarMakesRoomAndWaitsForHim)
+{
+	RealRoad R = Straight(500.0, 3.75);
+	R.Bays = { Bay{ 330.0, 375.0, 1, 3.75 } };
+	Scenario Sc("24_player_stands", R);
+	SimAgent& P = Sc.Add(1, "player", Env(VehicleClass::RigidTruck), 200.0, 1, 0.0, 8.0, 490.0);
+	P.bPlayer = true;
+	P.PlayerDrive = [](const Scenario& S, const SimAgent&, double& V, double&) { if (S.Time < 20.0) V = 0.0; };
+	Sc.Add(2, "car", Env(VehicleClass::Car), 320.0, -1, 6.0, 10.0, 10.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(Sc.Visited(2, NegState::Refuge));
+}
+
+// 25 (C14): two meetings on one road at the same time, far apart; each is solved on its own
+HTS_TEST(Scenario25_TwoMeetingsOnOneRoadAtOnceBothEnd)
+{
+	RealRoad R = Straight(1000.0, 3.75);
+	R.Bays = { Bay{ 180.0, 225.0, 1, 3.75 }, Bay{ 700.0, 745.0, -1, 3.75 } };
+	Scenario Sc("25_two_meetings", R);
+	Sc.Add(1, "carA1", Env(VehicleClass::Car), 40.0, 1, 8.0, 10.0, 990.0);
+	Sc.Add(2, "carB1", Env(VehicleClass::Car), 300.0, -1, 8.0, 10.0, 10.0);
+	Sc.Add(3, "carA2", Env(VehicleClass::Car), 600.0, 1, 8.0, 10.0, 990.0);
+	Sc.Add(4, "carB2", Env(VehicleClass::Car), 900.0, -1, 8.0, 10.0, 10.0);
+	size_t MostLive = 0;
+	Sc.OnTick = [&MostLive](Scenario& S)
+	{
+		const size_t All = S.N.AllRecords().size(), Done = S.N.Records().size();
+		MostLive = std::max(MostLive, All - Done);
+	};
+	const bool bOk = Sc.Run(300.0);
+	Judge(Sc, bOk);
+	HTS_CHECK_MSG(MostLive >= 2, "two meetings were running at the same time: most at once " + std::to_string(MostLive));
+}
+
+// 26 (C19): a passing place shorter than the truck (12 m) is not a refuge for it; the car, with a full one ahead of it, makes room
+HTS_TEST(Scenario26_APassingPlaceShorterThanTheTruckIsNoRefugeForIt)
+{
+	RealRoad R = Straight(500.0, 3.75);
+	R.Bays = { Bay{ 130.0, 142.0, -1, 3.75, 3.0 }, Bay{ 300.0, 345.0, 1, 3.75 } };
+	Scenario Sc("26_short_bay", R);
+	Sc.Add(1, "truck", Env(VehicleClass::RigidTruck), 60.0, 1, 6.0, 10.0, 490.0);
+	Sc.Add(2, "car", Env(VehicleClass::Car), 420.0, -1, 6.0, 10.0, 10.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(!Sc.Visited(1, NegState::PullIn));
+}
+
+// 27 (C22): a column of two cars must back up to the only passing place behind it (the truck has none within its reach): the last one moves first
+HTS_TEST(Scenario27_AColumnBacksUpLastVehicleFirst)
+{
+	RealRoad R = Straight(600.0, 3.75);
+	R.Bays = { Bay{ 400.0, 445.0, 1, 3.75 } };
+	Scenario Sc("27_column_reverse", R);
+	Sc.Add(1, "truck", Env(VehicleClass::RigidTruck), 200.0, 1, 0.0, 8.0, 590.0);
+	Sc.Add(2, "car1", Env(VehicleClass::Car), 330.0, -1, 0.0, 8.0, 10.0);
+	Sc.Add(3, "car2", Env(VehicleClass::Car), 340.0, -1, 0.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(300.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(Sc.FirstMeeting()->bReverse);
+	const double T1 = FirstReverseAt(Sc, Sc.Agents[1]), T2 = FirstReverseAt(Sc, Sc.Agents[2]);
+	HTS_REQUIRE(!IsNaN(T1) && !IsNaN(T2));
+	HTS_CHECK_MSG(T2 <= T1 + 1e-9, "the last car moved first: car2 at " + Show(T2) + " s, car1 at " + Show(T1) + " s");
+}
+
+// 28 (C26): the car that would reverse has a truck right behind it, so it cannot back up alone; nobody backs into anybody and the meeting ends
+HTS_TEST(Scenario28_AVehicleBehindTheYielderBlocksItsReverse)
+{
+	RealRoad R = Straight(600.0, 3.75);
+	R.Bays = { Bay{ 150.0, 195.0, -1, 3.75 }, Bay{ 420.0, 465.0, 1, 3.75 } };
+	Scenario Sc("28_blocked_reverse", R);
+	Sc.Add(1, "carA", Env(VehicleClass::Car), 240.0, 1, 0.0, 8.0, 590.0);
+	Sc.Add(2, "carB", Env(VehicleClass::Car), 330.0, -1, 0.0, 8.0, 10.0);
+	Sc.Add(3, "truckB", Env(VehicleClass::RigidTruck), 341.0, -1, 0.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(300.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	const double TCar = FirstReverseAt(Sc, Sc.Agents[1]), TTruck = FirstReverseAt(Sc, Sc.Agents[2]);
+	HTS_CHECK_MSG(IsNaN(TCar) || (!IsNaN(TTruck) && TTruck <= TCar + 1e-9), "carB never started backing up before the truck behind it: car " + Show(TCar) + " s, truck " + Show(TTruck) + " s");
+}
+
+// 29 (C29): on a 5.0 m road a bus backs up to its passing place (with the design margins a car and a bus do not pass moving); the player in a car does
+// not wait and squeezes past (a car and a bus physically fit): the bus never backs up while he is beside it
+HTS_TEST(Scenario29_ABusNeverBacksUpBesideThePlayer)
+{
+	RealRoad R = Straight(500.0, 5.0);
+	R.Bays = { Bay{ 330.0, 375.0, 1, 3.75 } };
+	Scenario Sc("29_player_squeezes", R);
+	SimAgent& P = Sc.Add(1, "player", Env(VehicleClass::Car), 120.0, 1, 6.0, 8.0, 490.0);
+	P.bPlayer = true;
+	Sc.Add(2, "bus", Env(VehicleClass::Bus), 300.0, -1, 6.0, 10.0, 10.0);
+	bool bBackedUpBeside = false;
+	Sc.OnTick = [&bBackedUpBeside](Scenario& S)
+	{
+		const SimAgent& Pl = S.Agents[0];
+		const SimAgent& Bus = S.Agents[1];
+		const bool bBeside = std::fabs(Pl.S - Bus.S) < Pl.Env.Length() * 0.5 + Bus.Env.Length() * 0.5 + 1.0;
+		bBackedUpBeside |= bBeside && Bus.Body.V < -0.05;
+	};
+	const bool bOk = Sc.Run(200.0);
+	// the clearance is the player's own choice as he squeezes by (0.23 m); the AI's part is to stand still and not touch
+	Judge(Sc, bOk, true, 0.0);
+	HTS_CHECK_MSG(!bBackedUpBeside, "the bus backed up with the player beside it");
+}
+
+// 30 (C30): the player pulls into the passing place on his side and stops; the bus coming down passes him (he is the refuge: rule 0)
+HTS_TEST(Scenario30_ThePlayerPullsInAndStopsTheBusPassesHim)
+{
+	RealRoad R = Straight(500.0, 3.75);
+	R.Bays = { Bay{ 230.0, 275.0, -1, 3.75 } };
+	Scenario Sc("30_player_pulls_in", R);
+	SimAgent& P = Sc.Add(1, "player", Env(VehicleClass::Car), 150.0, 1, 6.0, 8.0, 490.0);
+	P.bPlayer = true;
+	P.PlayerDrive = [](const Scenario& S, const SimAgent& Me, double& V, double& Line)
+	{
+		// into the bay and stop in it until 45 s, then on
+		if (S.Time < 45.0 && Me.S > 200.0)
+		{
+			Line = -(3.75 * 0.5 + 3.75 - Me.Env.Width * 0.5 - 0.5);
+			if (Me.S > 252.0) V = 0.0;
+		}
+	};
+	Sc.Add(2, "bus", Env(VehicleClass::Bus), 420.0, -1, 6.0, 10.0, 10.0);
+	double BusPastAt = -1.0;
+	Sc.OnTick = [&BusPastAt](Scenario& S)
+	{
+		const SimAgent& Pl = S.Agents[0];
+		const SimAgent& Bus = S.Agents[1];
+		if (BusPastAt < 0.0 && Bus.S + Bus.Env.Length() * 0.5 < Pl.S - Pl.Env.Length() * 0.5) BusPastAt = S.Time;
+	};
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	// the bus began to make room before he stopped (right then); once he stands aside it goes past him, it does not wait in its bay for him (he moves on at 45 s)
+	HTS_CHECK_MSG(BusPastAt > 0.0 && BusPastAt < 45.0, "the bus went past the player standing aside: at " + Show(BusPastAt) + " s");
+}
+
+// 31 (C31): they meet where the road is 5.5 m (they fit there), a 3.75 m stretch lies further back on each side. The fit is checked over the whole
+// stretch between them (where they could be alongside if one of them slows), so the lighter car waits briefly in the wide part instead of driving on
+// on a forecast meeting point: nobody backs up, the wait is in the wide stretch and short (the old "nobody yields" trusted the forecast)
+HTS_TEST(Scenario31_RoomWhereTheyMeetANarrowStretchBehindNobodyYields)
+{
+	RealRoad R = Straight(600.0, 3.75);
+	R.Width = [](double S) { return Taper(S, 230.0, 370.0, 5.5, 3.75); };
+	Scenario Sc("31_room_where_they_meet", R);
+	Sc.Add(1, "car", Env(VehicleClass::Car), 200.0, 1, 6.0, 8.0, 590.0);
+	Sc.Add(2, "truck", Env(VehicleClass::RigidTruck), 400.0, -1, 6.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(200.0);
+	Judge(Sc, bOk);
+	for (int Id : { 1, 2 }) HTS_CHECK_MSG(!Sc.Visited(Id, NegState::Reverse), "vehicle " + std::to_string(Id) + " backed up where there was room");
+	if (Sc.FirstMeeting() != nullptr && Sc.FirstMeeting()->YieldSide >= 0)
+		HTS_CHECK_MSG(Sc.FirstMeeting()->RefugeS >= 230.0 && Sc.FirstMeeting()->RefugeS <= 370.0, "the wait is in the wide stretch: s " + Show(Sc.FirstMeeting()->RefugeS));
+	for (const SimAgent& A : Sc.Agents) HTS_CHECK_MSG(A.StoppedTime < 15.0, A.Label + " stood " + Show(A.StoppedTime) + " s");
 }

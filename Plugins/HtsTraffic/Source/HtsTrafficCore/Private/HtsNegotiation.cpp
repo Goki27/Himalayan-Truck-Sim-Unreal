@@ -935,6 +935,11 @@ namespace Hts
 				if (M.bReversing.count(Bh) != 0 && M.bReversing[Bh] && CommandFor(Bh).State != NegState::Refuge) bWait = true;
 			}
 			const NegAgent* Y = Find(Id);
+			// nor while one of the other side is beside it or about to be (the player, who is not held, squeezing past): it stands before he arrives
+			// (2 s of his approach plus 2 m: a design value) until he is by
+			for (int P : M.Passers)
+				if (const NegAgent* Pa = Find(P))
+					bWait |= std::fabs(Pa->S - Y->S) < Pa->HalfLen() + Y->HalfLen() + 2.0 + 2.0 * std::fabs(Pa->V);
 			NegCommand Cur = CommandFor(Id);
 			Cur.SpeedCap = bWait ? 0.0 : (Y->Env->IsHeavy() ? Params.ReverseSpeedHeavy : Params.ReverseSpeedCar);
 			Commands[Id] = Cur;
@@ -1063,6 +1068,21 @@ namespace Hts
 			M.LastProgress = Time;
 		}
 		else if (Metric > M.Metric + 5.0) M.Metric = Metric;
+		// the yielders wait parked for the player, and he has pulled over and stopped where they fit past him: he is the refuge now (rule 0), re-plan at
+		// once instead of both standing until the no-progress timeout
+		if (M.Passers.size() == 1 && !M.Yielders.empty() && R.YieldSide >= 0)
+		{
+			const NegAgent* Pl = Find(M.Passers[0]);
+			bool bSwap = Pl != nullptr && Pl->bPlayer && std::fabs(Pl->V) < 0.3;
+			for (int Y : M.Yielders)
+				bSwap = bSwap && CommandFor(Y).State == NegState::Refuge && Find(Y) != nullptr && RoomLeft(C, *Pl, *Find(Y)->Env) >= 0.0;
+			if (bSwap)
+			{
+				M.LastProgress = Time;
+				Plan(C, M, Time, true);
+				return;
+			}
+		}
 		// waiting in a refuge for a passer that is coming is progress enough only while it moves; a stand-still is caught here
 		if (Time - M.LastProgress > Params.ProgressTimeout)
 		{

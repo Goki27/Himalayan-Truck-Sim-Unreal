@@ -23,9 +23,15 @@ namespace HtsTestUtil
 	/** AASHTO Green Book deceleration for stopping sight distance, 3.4 m/s2: what a driver brakes with for a planned stop. */
 	constexpr double ComfortDecel = 3.4;
 
+	struct Scenario;
+
 	struct SimAgent
 	{
 		int Id = 0;
+		// the player: never commanded by the negotiation (it only knows where he is); he drives by the scenario's script, which may change the wanted
+		// speed and line (by default he drives the road like anybody and stops for whatever is in his path)
+		bool bPlayer = false;
+		std::function<void(const Scenario&, const SimAgent&, double& V, double& Line)> PlayerDrive;
 		std::string Label;
 		VehicleEnvelope Env;
 		KinematicBody Body;
@@ -197,6 +203,7 @@ namespace HtsTestUtil
 				G.D = A.D;
 				G.Dir = A.Dir;
 				G.V = A.Body.V;
+				G.bPlayer = A.bPlayer;
 				Na.push_back(G);
 			}
 			// 2. the negotiation
@@ -209,7 +216,17 @@ namespace HtsTestUtil
 				const VehicleEnvelope& E = A.Env;
 				const double Hl = E.Length() * 0.5;
 				double V = 0.0, Steer = 0.0;
-				if (Cmd.State == NegState::Reverse && A.Body.V > 0.1)
+				if (A.bPlayer)
+				{
+					V = FreeSpeed(A);
+					const double Gap = GapAhead(A);
+					if (Gap < Unlimited) V = Min(V, SpeedToStopWithin(E, Gap - 2.0, Grade(A), C.Mu, 1.0));
+					double Line = N.DriveLine(C, E, A.S, A.Dir);
+					if (A.PlayerDrive) A.PlayerDrive(*this, A, V, Line);
+					Steer = SteerForward(C, A.Body, A.Dir, Line, A.S);
+					if (std::fabs(Line - A.D) > 0.5) V = Min(V, 4.0);
+				}
+				else if (Cmd.State == NegState::Reverse && A.Body.V > 0.1)
 				{
 					// told to reverse while still rolling forward: stop first, steering as a forward driver
 					V = 0.0;

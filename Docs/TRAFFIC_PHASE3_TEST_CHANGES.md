@@ -31,30 +31,30 @@ Why the MeetingSim cases go: the harness is a toy kinematic (sideways at a fixed
 |---|---|---|
 | Meeting_C01 LayByBetweenThem_DownhillCarPullsInClimberPasses | lay-by between two cars, one pulls in, the other passes | Scenario01_CarMeetsCarOnASingleLane, Scenario21_WaitOppositeAPassingPlace |
 | Meeting_C02 LayByOnlyBehindDownhillCar_ItReverses | the only refuge is behind one car: it reverses to it | Scenario10_SafeReversing, Scenario09_NoBay |
-| Meeting_C04 ColumnOfThree_OneIntoShortBayTwoIntoLongOne | a column split between a short and a long bay | NOT COVERED (Scenario20 packs a column into one bay only) |
+| Meeting_C04 ColumnOfThree_OneIntoShortBayTwoIntoLongOne | a column split between a short and a long bay | Scenario22_AColumnSplitsBetweenAShortAndALongPassingPlace (31 Oct) |
 | Meeting_C05 SqueezeOntoVerge_SideWithGroundGoesOntoDirt | squeeze onto the verge | NOT COVERED: behaviour retired (verges never used; shoulder use after the DEM edge kinds) |
 | Meeting_C06 OnlyVergeIsCliffSide_NeverUsedNobodySqueezes | never onto a cliff-side verge | NOT COVERED (holds by construction: the corridor never uses verges) |
 | Meeting_C07 TruckVsBus_DownhillSideYields | truck and bus on a grade, the downhill one yields | Scenario04_BusMeetsTruckOnAGrade |
-| Meeting_C08 PlayerClimbingLeads_AiDownhillReverses | the player climbs, the AI coming down reverses | NOT COVERED |
-| Meeting_C09 PlayerDownhillNotMoving_AiHoldsHonksAsksThenGivesWay | the player stands, the AI asks him to back up, then gives way | NOT COVERED (needs the PlayerReverse hint, next after P1) |
+| Meeting_C08 PlayerClimbingLeads_AiDownhillReverses | the player climbs, the AI coming down reverses | Scenario23_ThePlayerDrivesOnTheAICarBacksUpToItsPassingPlace (31 Oct) |
+| Meeting_C09 PlayerDownhillNotMoving_AiHoldsHonksAsksThenGivesWay | the player stands, the AI asks him to back up, then gives way | Scenario24_ThePlayerStandsTheAICarMakesRoomAndWaitsForHim (the hint asking the player to back up: PlayerReverse, next) (31 Oct) |
 | Meeting_C10 Watchdog_BothWaiting_Stage3AtOnce_CrawlGetsThemThrough | both wait, nothing works | Scenario15_DeadlockRecovery (Blocked, re-check, recovery reverse; the crawl is retired) |
 | Meeting_C11 NothingWorksFor90s_UnseenColumnRespawns | an unsolvable meeting out of view | NOT COVERED by a scenario: respawn retired; the world's removal out of view is tested by World_TwoTrucksHeadOnOnAShortSingleLaneLinkDoNotStandForEver |
-| Meeting_C14 TwoMeetingsAtOnce_BothResolve | two meetings on one road at once | NOT COVERED |
+| Meeting_C14 TwoMeetingsAtOnce_BothResolve | two meetings on one road at once | Scenario25_TwoMeetingsOnOneRoadAtOnceBothEnd (31 Oct) |
 | Meeting_C17 TwoLaneRoad_BothPassNoSqueezeNoCap | a two-lane road: both pass, nobody stops | Scenario02_CarMeetsRigidTruck (and OneWayArms_IrcTwoLaneRoadNeverEngagesTheMetering) |
-| Meeting_C19 BayShorterThanTruck_Rejected | a bay shorter than the truck is not a refuge | NOT COVERED by a scenario (unit test Negotiation_SpotsAreRealBaysNeverInventedAndNeverOnABridge) |
+| Meeting_C19 BayShorterThanTruck_Rejected | a bay shorter than the truck is not a refuge | Scenario26_APassingPlaceShorterThanTheTruckIsNoRefugeForIt (31 Oct) |
 | Meeting_C21 BikeMeetsTruckOnSingleLane_Squeeze | a bike squeezes past a truck | NOT COVERED: behaviour retired (squeeze, T-01) |
-| Meeting_C22 LineReversesLastVehicleFirst | a column reverses, last vehicle first | NOT COVERED (column reverse is a known limitation, RoW doc section 7) |
+| Meeting_C22 LineReversesLastVehicleFirst | a column reverses, last vehicle first | Scenario27_AColumnBacksUpLastVehicleFirst (31 Oct) |
 | Meeting_C25 YielderParksOnRoadNeverOnCliffVerge | the yielder parks on the road, never on a cliff verge | NOT COVERED (holds by construction) |
-| Meeting_C26 ThirdVehicleBehindBlocksReversing | a vehicle behind the yielder blocks its reverse | NOT COVERED (unit tests in Test_Manoeuvre check the reverse against vehicles behind) |
+| Meeting_C26 ThirdVehicleBehindBlocksReversing | a vehicle behind the yielder blocks its reverse | Scenario28_AVehicleBehindTheYielderBlocksItsReverse (31 Oct) |
 | Meeting_C27 YielderCannotMove_After15sOtherSideGivesWay | the yielder cannot move: the other side makes room | Scenario15_DeadlockRecovery (re-plan after no progress) |
-| Meeting_C29 PlayerSqueezesPastReversingYielder_NeverBacksUpBesideHim | the player squeezes past a reversing yielder: it never backs up beside him | NOT COVERED |
-| Meeting_C30 PlayerPullsOverAndStops_ReversingBusStopsAndPasses | the player pulls over and stops: the bus passes him | NOT COVERED by a scenario (unit test Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge) |
-| Meeting_C31 RoomWhereTheyMeet_NarrowStretchFurtherBack_NobodyYields | room where they meet, a narrow stretch further back: nobody yields | NOT COVERED |
+| Meeting_C29 PlayerSqueezesPastReversingYielder_NeverBacksUpBesideHim | the player squeezes past a reversing yielder: it never backs up beside him | Scenario29_ABusNeverBacksUpBesideThePlayer (new rule: a reversing yielder stands while one of the other side is beside it or about to be) (31 Oct) |
+| Meeting_C30 PlayerPullsOverAndStops_ReversingBusStopsAndPasses | the player pulls over and stops: the bus passes him | Scenario30_ThePlayerPullsInAndStopsTheBusPassesHim (new: yielders parked for a player who stops aside re-plan at once, rule 0) (31 Oct) |
+| Meeting_C31 RoomWhereTheyMeet_NarrowStretchFurtherBack_NobodyYields | room where they meet, a narrow stretch further back: nobody yields | Scenario31_RoomWhereTheyMeetANarrowStretchBehindNobodyYields (changed expectation: the lighter car waits briefly in the wide part; nobody backs up) (31 Oct) |
 | Meeting_C32 StandOffInView_After60s_OneColumnGoesThrough | a stand-off in view | NOT COVERED by a scenario: phase-through retired; the policy is tested by World_TwoTrucksHeadOn... |
 | MeetingFuzz_NeverACollision, MeetingFuzz_ManySeedsShortRuns | random meetings in the same harness | ScenarioFuzz_NoContactNoEdgeNoFlipFlop (real kinematics, outlines), DriverFuzz (real drivers) |
 | Hill_ACourteousCarWaves..., Hill_ACourteousDriverYields...Flashes, Hill_ADriverWhoDoesNotGiveWayPushes..., Hill_APusherAgainstAStoppedPlayer... | personality overrides of the documented right of way (T-06); the horn and flash as signals stay | approved (T-06) |
 
-To build (head, 30 Oct 2026: after P1, before the producer's corridor traffic drive): scenarios for C04, C08, C09, C14, C19, C22, C26, C29, C30, C31.
+All ten NOT COVERED situations got their scenario on 31 Oct 2026 (Scenario22-31, real widths; the harness drives the player by script, never commanded).
 
 ## Design-value risk (head, 30 Oct 2026)
 Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom: with the current margins (mirrors +0.2 m, 0.3 m walking clearance, 0.2 m edges) a 2.6 m bus misses passing a 2.5 m truck parked mid-lane on a 7.0 m R60 bend by 0.07 m, so on 7.0 m IRC roads players will see buses wait behind parked trucks. Accepted as the result of the margins, not changed; the producer judges it on the corridor drive.
@@ -68,5 +68,5 @@ The DriverFuzz and ScenarioFuzz numbers are after the last negotiator fix (the b
 - World_TwoTrucksHeadOn on a 2.2 m link (narrower than the trucks): junction priority and the entry reservation hold each other at one junction; out of view it ends by a removal, in view they stand.
 - The old code also failed one test at each of seeds 7, 99 and 4242.
 
-## New (8)
+## New (8, then 31 Oct: 12 more: the 10 scenarios 22-31 and the two P1 tests)
 OneWayArms_FourWayJunctionAtFullLoadDrains, OneWayArms_TwoJunctionsOnAShortLinkDrain, OneWayArms_IrcTwoLaneRoadNeverEngagesTheMetering, Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge (red before: the car reversed), Player_TheBodyKeepsTheTrucksOwnShapeForTheMeetings, Scenario21_WaitOppositeAPassingPlace (red before: oscillation PullIn/Reverse, 136 m reversed), Hill_APassGivenUpBesideAVehicleThatThenStandsIsNotHeldBesideItForEver (the soak is its real reproduction), Debug_HairpinRun (debug aid, runs only with --set hairpin=1).
