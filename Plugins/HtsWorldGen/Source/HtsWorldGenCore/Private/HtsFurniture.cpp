@@ -160,7 +160,7 @@ namespace
 	enum class EKind : uint8 { None, WBeam, Concrete, Parapet, Guard };
 
 	/** Valley-side barrier type of a stretch and its paint style. */
-	void PickStyle(FRandomStream& Rng, int32 Cls, double Drop, EKind& Kind, int32& Style)
+	void PickStyle(FRandomStream& Rng, int32 Cls, double Drop, EKind& Kind, int32& Style, bool bNoNone = false)
 	{
 		struct FW { EKind K; double W; };
 		TArray<FW> W;
@@ -172,7 +172,7 @@ namespace
 		case 3: W = { { EKind::Guard, 0.42 }, { EKind::Parapet, 0.26 }, { EKind::None, 0.32 } }; break;
 		default: W = { { EKind::Guard, 0.30 }, { EKind::Parapet, 0.08 }, { EKind::None, 0.62 } }; break;
 		}
-		if (Drop > 8.0) { TArray<FW> NoNone; for (const FW& X : W) { if (X.K != EKind::None) NoNone.Add(X); } if (NoNone.Num() > 0) W = NoNone; }
+		if (Drop > 8.0 || bNoNone) { TArray<FW> NoNone; for (const FW& X : W) { if (X.K != EKind::None) NoNone.Add(X); } if (NoNone.Num() > 0) W = NoNone; }
 		double Sum = 0.0;
 		for (const FW& X : W) Sum += X.W;
 		double Pick = Rng.FRand() * Sum;
@@ -194,6 +194,7 @@ namespace
 		TArray<FVector2d> T, N;
 		TArray<double> HalfL, HalfR;       // distance from the centre to the left / right edge of the surface
 		TArray<double> ZL, ZR;             // surface height at those edges
+		double Shoulder = 0.0;             // the road's own shoulder beyond the surface edge (FHtsRoad::ShoulderM when set: the 1:1 corridor's bare-carriageway strips); 0 when the strip carries it (the 19:1 maps)
 		int32 Num() const { return S.Num(); }
 	};
 
@@ -258,8 +259,8 @@ namespace
 	};
 
 	/** The lateral position of the furniture line of sample i on `Side` (+1 left, -1 right) and the surface height there. */
-	double LatOf(const FSamples& Sm, int32 i, double Side, double Beyond) { return (Side > 0 ? Sm.HalfL[i] : Sm.HalfR[i]) + Beyond; }
-	double ZAt(const FSamples& Sm, int32 i, double Side, double Beyond) { return (Side > 0 ? Sm.ZL[i] : Sm.ZR[i]) - 0.04 * Beyond; }
+	double LatOf(const FSamples& Sm, int32 i, double Side, double Beyond) { return (Side > 0 ? Sm.HalfL[i] : Sm.HalfR[i]) + Sm.Shoulder + Beyond; }
+	double ZAt(const FSamples& Sm, int32 i, double Side, double Beyond) { return (Side > 0 ? Sm.ZL[i] : Sm.ZR[i]) - 0.04 * (Sm.Shoulder + Beyond); }
 	FVector3d PointAt(const FSamples& Sm, int32 i, double Side, double Beyond)
 	{
 		const double L = LatOf(Sm, i, Side, Beyond);
@@ -558,6 +559,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		if (R.bBridge || R.bTunnel || !R.Structure.IsEmpty()) continue;
 		FSamples Sm;
 		if (!Resample(Strips.Strips[r], Opt.StepM, Sm)) continue;
+		Sm.Shoulder = FMath::Max(R.ShoulderM, 0.0);
 		++Stats.Roads;
 		{
 			// debugging aid: HTS_DEBUG_FURN=x,y,radius logs the samples of the roads near a spot (where the furniture line lies against the surface edge)
@@ -598,7 +600,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 				const double Zr = ZAt(Sm, i, Side, Opt.OutsideM);
 				const double Zo = Ground.At(Sm.P[i].X + Sm.N[i].X * Side * (Lb + Opt.Out1M), Sm.P[i].Y + Sm.N[i].Y * Side * (Lb + Opt.Out1M));
 				const double Zf = Ground.At(Sm.P[i].X + Sm.N[i].X * Side * (Lb + Opt.Out2M), Sm.P[i].Y + Sm.N[i].Y * Side * (Lb + Opt.Out2M));
-				Drops[sd][i] = Zr - FMath::Min(Zo, Zf + 0.3);
+				Drops[sd][i] = Zr - FMath::Min(Zo, Zf + Opt.FarProbeFudgeM);
 				Rises[sd][i] = FMath::Max(Zo, Zf) - Zr;
 			}
 			MovingAverage(Drops[sd], 4);
@@ -633,6 +635,8 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 			const double Cr = Sm.T[i - 1].X * Sm.T[i + 1].Y - Sm.T[i - 1].Y * Sm.T[i + 1].X, Dt = Dot2(Sm.T[i - 1], Sm.T[i + 1]);
 			Kappa[i] = FMath::Atan2(Cr, Dt) / FMath::Max(Sm.S[i + 1] - Sm.S[i - 1], 1e-6);
 		}
+		TArray<double> Ksm = Kappa;                                                                               // the signed curvature smoothed over 17 m: the curve warrants read side and radius from it (the raw value wobbles between the chord vertices)
+		MovingAverage(Ksm, 8);
 		for (int32 sd = 0; sd < 2; ++sd)
 		{
 			const double Side = sd == 0 ? 1.0 : -1.0;
@@ -645,6 +649,24 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 				const bool bOk = Clear[i] && !bFolds && !OnOtherRoad(PointAt(Sm, i, Side, Opt.OutsideM), r, Sm.S[i]);
 				Mask[i] = bOk ? Drops[sd][i] : 0.0; Hill[i] = bOk ? Rises[sd][i] : 0.0;
 				Blocked[i] = bOk ? 0 : 1;
+			}
+			// the codes' curve warrants (the 1:1 corridor; off for the 19:1 maps): the outside of a curve of CurveMainRadiusM or tighter on a class 0-1 road, or of CurveSharpRadiusM or tighter on any road,
+			// is a barrier run continued CurveMainExtendM / CurveSharpExtendM beyond the curve; never against a cut face (the hill side of a bend around a gully)
+			if (Opt.CurveMainRadiusM > 0.0 || Opt.CurveSharpRadiusM > 0.0)
+			{
+				TArray<uint8> Want; Want.Init(0, N);
+				for (int32 i = 0; i < N; ++i)
+				{
+					if (Side * Ksm[i] >= 0.0 || FMath::Abs(Ksm[i]) < 1e-9) continue;        // the inside of the bend, or straight
+					const double Rk = 1.0 / FMath::Abs(Ksm[i]);
+					double Ext = 0.0;
+					if (Opt.CurveSharpRadiusM > 0.0 && Rk <= Opt.CurveSharpRadiusM) Ext = Opt.CurveSharpExtendM;
+					else if (Opt.CurveMainRadiusM > 0.0 && R.Cls <= 1 && Rk <= Opt.CurveMainRadiusM) Ext = Opt.CurveMainExtendM;
+					else continue;
+					for (int32 k = i; k >= 0 && Sm.S[i] - Sm.S[k] <= Ext; --k) Want[k] = 1;
+					for (int32 k = i; k < N && Sm.S[k] - Sm.S[i] <= Ext; ++k) Want[k] = 1;
+				}
+				for (int32 i = 0; i < N; ++i) if (Want[i] && !Blocked[i] && Rises[sd][i] < 1.0) Mask[i] = FMath::Max(Mask[i], Opt.ValleyDropM);
 			}
 			// a run bridges gaps of up to 14 m: the pieces are built only on the samples that are free (not on a pad, not inside a bend, not on another road)
 			auto BuildFree = [&](int32 R0, int32 R1, TFunctionRef<void(int32, int32)> Fn)
@@ -661,12 +683,25 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 			};
 			TArray<TPair<int32, int32>> Rs;
 			Runs(Mask, Opt.ValleyDropM, Opt.ValleyDropM * 0.65, Sm.S, Opt.MinRunM, 14.0, Rs);
+			if (Opt.MinBarrierM > 0.0 && Rs.Num() > 0)
+			{
+				// IRC:119-2015 cl. 4.9: a run shorter than the minimum barrier length grows at both ends to it; runs that then touch are one run
+				for (TPair<int32, int32>& Run : Rs)
+					while (Sm.S[Run.Value] - Sm.S[Run.Key] < Opt.MinBarrierM && (Run.Key > 0 || Run.Value + 1 < N))
+					{
+						if (Run.Key > 0) --Run.Key;
+						if (Run.Value + 1 < N && Sm.S[Run.Value] - Sm.S[Run.Key] < Opt.MinBarrierM) ++Run.Value;
+					}
+				TArray<TPair<int32, int32>> Joined;
+				for (const TPair<int32, int32>& Run : Rs) { if (Joined.Num() > 0 && Run.Key <= Joined.Last().Value + 1) Joined.Last().Value = FMath::Max(Joined.Last().Value, Run.Value); else Joined.Add(Run); }
+				Rs = Joined;
+			}
 			for (const TPair<int32, int32>& Run : Rs)
 			{
 				double MaxDrop = 0.0;
 				for (int32 k = Run.Key; k <= Run.Value; ++k) MaxDrop = FMath::Max(MaxDrop, Drops[sd][k]);
 				EKind Kind; int32 Style;
-				PickStyle(Rng, R.Cls, MaxDrop, Kind, Style);
+				PickStyle(Rng, R.Cls, MaxDrop, Kind, Style, Opt.bNoGapsOnMain && R.Cls <= 1);
 				const double Len = Sm.S[Run.Value] - Sm.S[Run.Key];
 				switch (Kind)
 				{

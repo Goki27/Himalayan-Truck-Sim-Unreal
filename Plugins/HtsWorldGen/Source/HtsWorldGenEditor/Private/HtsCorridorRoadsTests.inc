@@ -567,9 +567,9 @@ void CorridorRoads(FChecks& C, const FString& Work)
 			return Worst;
 		};
 		double OnRoad = 0.0;
-		const double W1 = bG ? BandWorst(FVector2d(-200, 0), FVector2d(200, 0), 3.5, 0.9 + 0.6, OnRoad) : 1e9;                      // trunk: shoulder 0.9 + drain 0.6
+		const double W1 = bG ? BandWorst(FVector2d(-200, 0), FVector2d(200, 0), 3.5, 1.5 + 0.6, OnRoad) : 1e9;                      // trunk: shoulder 1.5 (IRC:52 Table 6.2) + drain 0.6
 		C.Check(bG && W1 <= VergeBareM && OnRoad <= 0.5, FString::Printf(TEXT("K30 the 7 m trunk's formation band reads under VergeBareM everywhere (worst %.2f m, on the carriageway %.2f m)"), W1, OnRoad));
-		const double W2 = bG ? BandWorst(FVector2d(-200, -200), FVector2d(0, -80), 1.875, 1.25 + 0.6, OnRoad) : 1e9;                // the diagonal single lane: shoulder 1.25 + drain 0.6
+		const double W2 = bG ? BandWorst(FVector2d(-200, -200), FVector2d(0, -80), 1.875, 1.0 + 0.6, OnRoad) : 1e9;                 // the diagonal single lane (unclassified): shoulder 1.0 + drain 0.6
 		C.Check(bG && W2 <= VergeBareM && OnRoad <= 0.5, FString::Printf(TEXT("K30 the diagonal 3.75 m road's band reads under VergeBareM between the texels too (worst %.2f m, on the carriageway %.2f m)"), W2, OnRoad));
 		const double Open6 = bG ? Gu.DistAt(-100.0, 3.5 + 6.0) : 0.0, Open60 = bG ? Gu.DistAt(-100.0, 60.0) : 0.0;
 		C.Check(bG && Open6 > VergeGrassM && Open6 < 8.0 && Open60 > 27.0, FString::Printf(TEXT("K30 open ground 6 m beyond the edge reads %.2f m (grass), 60 m out %.2f m (the encoding's top)"), Open6, Open60));
@@ -599,6 +599,60 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		HtsCorridorRoads::FGroundUse Bad; FString Be;
 		C.Check(bS && !HtsCorridorRoads::LoadGroundUse(GuDir / TEXT("bad.json"), Bad, Be) && !Be.IsEmpty(), FString::Printf(TEXT("K30 break: a json whose size does not match the raw file is refused (%s)"), *Be));
 		C.Check(bG && FMath::IsFinite(Gu.DistAt(-5000.0, 5000.0)) && FMath::IsFinite(Gu.DistAt(1e6, -1e6)), TEXT("K30 break: a read outside the square clamps to the edge texel, no crash"));
+	}
+	// K31 the furniture's warrants from the codes (I1, 31 Oct 2026; HtsCorridorRoads::FurnitureOptions): a fill of 3 m or more gets a barrier (IRC:SP:73-2018 cl. 9.7.1(i)) and 2.5 m does not; the outside of
+	// a curve of R <= 450 m on a trunk gets one with 20 m beyond the curve (same clause), the same curve on a tertiary road does not, a curve of R <= 150 m does on any road (IRC:SP:48-2023 cl. 10.9.3(c))
+	// with 100 m beyond (IRC:119-2015 cl. 4.3.7); a warranted pocket of 20 m grows to a 50 m run (IRC:119-2015 cl. 4.9); on a trunk a warranted run is never left without a barrier
+	{
+		// flat ground with a step down of DropM beyond grid y = 7 (the formation band of a 7 m trunk ends 5.6 m from the centre: 3.5 + 1.5 + 0.6), over x in [PocketX0, PocketX1]
+		auto Terrain = [](double DropM, double PocketX0, double PocketX1, HtsCorridor::FTerrain& T) { T.Verts = 129; T.QuadM = 4.0; T.X0 = -256.0; T.Y0 = 256.0; T.ActorZM = 1000.0; T.ZScale = 100.0; T.R16.SetNumUninitialized(129 * 129);
+			for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) { const double Xx = T.X0 + c * 4.0, Yy = T.Y0 - r * 4.0; const double Dz = (Yy >= 7.0 && Xx >= PocketX0 && Xx <= PocketX1) ? DropM : 0.0; T.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - Dz * 12800.0 / T.ZScale), 0, 65535)); } };
+		// one road of a class on that ground: the valley furniture's total length and its extent along x (the pieces' vertices in the game frame; x is the same in both frames)
+		struct FK31 { double Km = 0.0, X0 = 1e9, X1 = -1e9; FString Stats; bool bOk = false; };
+		auto Run = [&](const TCHAR* Highway, double Width, const TArray<FVector2d>& Plan, double DropM, double PocketX0, double PocketX1)
+		{
+			FK31 K;
+			FCorridor Fc; Fc.Spec.StepM = 5.0;
+			HtsCorridor::FRoad Rd; Rd.Highway = Highway; Rd.Width.FinalM = Width;
+			for (int32 k = 0; k < Plan.Num(); ++k) Rd.NodeIds.Add(1 + k);          // one OSM node per plan vertex (the network needs them to match)
+			TArray<FVector2d> Dense; HtsCorridor::Densify(Plan, 5.0, Dense);
+			for (const FVector2d& V : Plan) Rd.OsmGrid.Add(FVector3d(V.X, V.Y, 1000.05));
+			for (const FVector2d& V : Dense) { Rd.Centre.Add(FVector3d(V.X, V.Y, 1000.05)); Rd.DemZ.Add(1000.05); }
+			Fc.Roads.Add(Rd);
+			FTerrain Ft; Terrain(DropM, PocketX0, PocketX1, Ft);
+			HtsCorridorRoads::FResult Fr; FString E;
+			if (!HtsCorridorRoads::Build(Fc, Ft, Fr, E)) { K.Stats = E; return K; }
+			K.bOk = true;
+			K.Km = Fr.FurnitureStats.KmWBeam + Fr.FurnitureStats.KmConcrete + Fr.FurnitureStats.KmParapet + Fr.FurnitureStats.KmGuard;
+			for (const auto& Cell : Fr.Cells->All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				if (Sl.Key != HtsSlots::Parapet && Sl.Key != HtsSlots::Steel && Sl.Key != HtsSlots::Concrete) continue;
+				for (int32 Idx : Sl.Value) { K.X0 = FMath::Min(K.X0, Cell.Value.P[Idx].X); K.X1 = FMath::Max(K.X1, Cell.Value.P[Idx].X); }
+			}
+			K.Stats = Fr.FurnitureStats.ToString();
+			return K;
+		};
+		const TArray<FVector2d> Straight = { FVector2d(-200, 0), FVector2d(200, 0) };
+		const FK31 F32 = Run(TEXT("trunk"), 7.0, Straight, 3.2, -1e9, 1e9), F25 = Run(TEXT("trunk"), 7.0, Straight, 2.5, -1e9, 1e9);
+		C.Check(F32.bOk && F32.Km > 0.3 && F25.bOk && F25.Km < 0.02, FString::Printf(TEXT("K31 a 3.2 m fill along a 400 m trunk gets a barrier (%.2f km), a 2.5 m fill does not (%.2f km): SP:73 cl. 9.7.1(i) (%s / %s)"), F32.Km, F25.Km, *F32.Stats, *F25.Stats));
+		// a left turn of R = 300 m over 30 degrees between a 150 m leg and a 60 m leg, flat ground: the outside of the curve gets a barrier on a trunk (+ 20 m each way), nothing on a tertiary road
+		auto Arc = [](double R, double Deg)
+		{
+			TArray<FVector2d> P;
+			P.Add(FVector2d(-150.0, 0.0));
+			for (double a = -90.0; a <= -90.0 + Deg + 1e-9; a += 5.0) P.Add(FVector2d(R * FMath::Cos(FMath::DegreesToRadians(a)), R + R * FMath::Sin(FMath::DegreesToRadians(a))));
+			const FVector2d End = P.Last(), Dir(FMath::Cos(FMath::DegreesToRadians(Deg)), FMath::Sin(FMath::DegreesToRadians(Deg)));
+			P.Add(End + Dir * 60.0);
+			return P;
+		};
+		const FK31 M300 = Run(TEXT("trunk"), 7.0, Arc(300.0, 30.0), 0.0, -1e9, 1e9), T300 = Run(TEXT("tertiary"), 5.5, Arc(300.0, 30.0), 0.0, -1e9, 1e9);
+		C.Check(M300.bOk && M300.Km > 0.15 && M300.Km < 0.26 && M300.X0 < -10.0 && M300.X0 > -35.0 && M300.X1 > 158.0 && M300.X1 < 185.0, FString::Printf(TEXT("K31 the outside of a 300 m curve on a trunk gets a barrier over the arc + 20 m each way (%.2f km, x %.0f..%.0f; the arc spans x 0..150): SP:73 cl. 9.7.1(i) (%s)"), M300.Km, M300.X0, M300.X1, *M300.Stats));
+		C.Check(T300.bOk && T300.Km < 0.02, FString::Printf(TEXT("K31 the same 300 m curve on a tertiary road gets none (%.2f km): not sharp, not a main road"), T300.Km));
+		const FK31 T120 = Run(TEXT("tertiary"), 5.5, Arc(120.0, 60.0), 0.0, -1e9, 1e9);
+		C.Check(T120.bOk && T120.Km > 0.2 && T120.X0 < -85.0 && T120.X0 > -115.0, FString::Printf(TEXT("K31 a 120 m curve on a tertiary road gets a barrier with 100 m before it (%.2f km, from x %.0f; the arc starts at x 0): SP:48 cl. 10.9.3(c), IRC:119 cl. 4.3.7 (%s)"), T120.Km, T120.X0, *T120.Stats));
+		const FK31 Pk = Run(TEXT("trunk"), 7.0, Straight, 3.2, -10.0, 10.0);
+		C.Check(Pk.bOk && Pk.Km >= 0.048 && Pk.X1 - Pk.X0 >= 48.0 && Pk.X1 - Pk.X0 <= 64.0, FString::Printf(TEXT("K31 a 20 m pocket of 3.2 m fill grows to a run of at least 50 m (%.0f m, %.3f km): IRC:119 cl. 4.9 (%s)"), Pk.X1 - Pk.X0, Pk.Km, *Pk.Stats));
+		C.Check(F32.bOk && F32.Stats.Contains(TEXT("nothing 0.0 km")), FString::Printf(TEXT("K31 on a trunk no warranted stretch is left without a barrier (%s)"), *F32.Stats));
 	}
 }
 

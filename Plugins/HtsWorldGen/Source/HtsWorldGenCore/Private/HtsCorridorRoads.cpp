@@ -23,12 +23,17 @@ namespace
 	}
 
 
-	/** The formation beyond the carriageway at 1:1: half of (formation width - carriageway width) per IRC:SP:48 (two lane 8.8 - 7.0 = 2 x 0.9 m; single lane 6.25 - 3.75 = 2 x 1.25 m; from secondary
-	 *  summaries, to verify in the text); tracks, service and village streets 0.5 m (design). The carve keeps it at road level and the furniture stands beyond it. */
+	/** The shoulder beyond the carriageway edge, by class. IRC:52-2019 Table 6.2 (mountainous and steep terrain, NH / SH): 1.5 m on the hill side and 1.5 m on the valley side, "exclusive of parapets on valley
+	 *  side and side drains on hill side" (IRC:SP:73-2018 Table 2.3 adds 1.0 m earthen on the valley side); the roadway is carriageway + shoulders, exclusive of the 0.6 m parapet and the 0.6 m drain (cl. 2.14,
+	 *  Table 6.2 Note 5). The MDR / ODR / VR cells of Table 6.2 did not survive the text extraction: 1.0 m (SP:73 Table 2.3's earthen width as the proxy) and 0.75 m are design values, tracks 0.5 m a design value.
+	 *  Risk: the real NH109 shoulders look narrower than 1.5 m in the photos (an existing road, not a new design): to measure. */
 	double RdsShoulderM(double WidthM, const FString& Highway)
 	{
+		(void)WidthM;
 		if (Highway.StartsWith(TEXT("track")) || Highway == TEXT("service") || Highway == TEXT("living_street")) return 0.5;
-		return WidthM >= 5.5 ? 0.9 : 1.25;
+		if (Highway.StartsWith(TEXT("trunk")) || Highway.StartsWith(TEXT("primary")) || Highway.StartsWith(TEXT("secondary"))) return 1.5;
+		if (Highway.StartsWith(TEXT("tertiary")) || Highway == TEXT("unclassified")) return 1.0;
+		return 0.75;
 	}
 
 	/**
@@ -211,25 +216,33 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 FHtsFurnitureOptions HtsCorridorRoads::FurnitureOptions()
 {
 	FHtsFurnitureOptions O;
-	// 1:1 metres. Valley side: the ground 1.0 m or more below the road 4.5-7 m out (Docs/ROAD_FURNITURE_RULES.md F1: a design value from the Kosi photos, parapets along every drop; the generator's 1.8 m
-	// was a 19:1 game-metre value). Hill side: a cut face rising 3.0 m or more there gets a breast wall (design value; IRC:SP:48 breast walls: to source). Nothing within 6 m of a junction surface.
-	O.ValleyDropM = 2.0;                // the edge-kind "drop" threshold (0.35 m/m, about 19 degrees: a vehicle leaving the road does not come back) at the probe distance; 1.0 m put a barrier on 1,226 km of the square's 1,230 km of edges
+	// 1:1 metres, the warrants from the IRC texts (31 Oct 2026). Valley side: the ground 7 m beyond the furniture line 3 m or more below it = a fill of 3 m or more at the carve's 2H:1V (IRC:SP:73-2018
+	// cl. 9.7.1(i): "all embankments with height 3 m or more shall have safety barriers at the edge of formation"; IRC:119-2015 cl. 4.3.1 warrants by height and slope, its Fig. 4 is an image), or a natural drop
+	// that steep within 7 m (IRC:119-2015 Table 1: a drop-off steeper than 1:1 and higher than 0.6 m needs a barrier; risk: the 30 m DEM shows no step shorter than its post spacing). Hill side: a cut face
+	// rising 3.0 m or more there gets a breast wall (no height trigger in the codes: a design value; IRC:SP:73-2018 cl. 13.11.1 warrants walls where cutting is essential). Nothing within 6 m of a junction surface.
+	O.ValleyDropM = 3.0;
+	O.FarProbeFudgeM = 0.0;
 	O.HillRiseM = 3.0;
 	O.bEndBarriers = false;             // the square's roads are cut at its edge, not dead ends
-	O.OutsideM = 1.45;                  // the furniture line 0.55 m beyond the SHOULDER's edge (the generator's 0.55 was beyond its strips, which carried the shoulder): 0.9 + 0.55 on a two-lane road
+	O.OutsideM = 0.3;                   // the furniture line beyond the road's own shoulder (FSamples::Shoulder): the middle of the 0.6 m parapet band outside the shoulder (IRC:52-2019 Table 6.2 Note 5)
+	O.CurveMainRadiusM = 450.0;         // IRC:SP:73-2018 cl. 9.7.1(i): W-beam along all curves of R <= 450 m, 20 m before and after (CurveMainExtendM)
+	O.CurveSharpRadiusM = 150.0;        // IRC:SP:48-2023 cl. 10.9.3(c): the valley side at all sharp curves; "sharp" read as R < 150 m (SP:48 cl. 11.5.4's threshold: a design reading), 100 m beyond (IRC:119-2015 cl. 4.3.7)
+	O.MinBarrierM = 50.0;               // IRC:119-2015 cl. 4.9
+	O.bNoGapsOnMain = true;             // a warranted run on NH / SH always gets a barrier (the codes); the kinds' mix stays the generator's design value
 	return O;
 }
 
 FHtsCarveOptions HtsCorridorRoads::CarveOptions()
 {
-	// a hill road's formation, not the 19:1 tools' raised shelf (0.45 m under the road, 2.2 m flat verge). Values from secondary summaries of IRC:SP:48 / IRC:52 (the code texts on
-	// hand are scans): formation = carriageway + shoulders (two lane 7.0 + 2 x 0.9 = 8.8 m), lined side drain 0.6 m, toe of a cut at least 1.5 m from the carriageway edge; to be
-	// checked in the texts (a risk).
+	// a hill road's formation, not the 19:1 tools' raised shelf (0.45 m under the road, 2.2 m flat verge). From the IRC texts (31 Oct 2026): roadway = carriageway + shoulders (RdsShoulderM: 1.5 m each side on
+	// NH / SH, IRC:52-2019 Table 6.2), exclusive of the 0.6 m lined side drain on the hill side and the 0.6 m parapet on the valley side (Table 6.2 Note 5; the drain 60 x 60 cm, IRC:SP:48-2023 cl. 2.4.2(a)).
 	FHtsCarveOptions O;
 	O.SinkM = 0.05;                     // the ground just under the road surface (the mesh lies on it; the seat keeps the 4 m grid under it)
 	O.VergeM = 0.6;                     // the lined side drain beyond the shoulder (IRC:52 summary: 0.6 x 0.6 m), at road level; the shoulder itself is per road (RdsShoulderM, ToNetwork): shoulder + drain = the cut's 1.5 m toe setback on a two-lane road
-	O.CutSlope = 1.0 / 0.75;            // cut 1V : 0.75H, weathered rock (summary of IRC:52: 1V:0.5-0.75H; soil 1V:1-1.5H): Kumaon cuts are mostly in rock, a design choice
-	O.FillSlope = 1.0 / 1.5;            // fill 1V : 1.5H (steeper than 1V:2H needs a wall per the same summary; walls are R5)
+	O.CutSlope = 1.0 / 0.75;            // the carve's cut is a thickness wedge that thins at this rate from the band edge (carve.py face_bounds), so the FACE is steeper than the natural hillside by it: 53 deg on flat
+	                                    // ground, about 63 deg on a 31 deg sidehill. IRC:SP:48-2023 cl. 1.4.1: ordinary soil 1:1 (H:V) to a steeper figure the OCR lost, soft rock 1/4:1 to 1/8:1, hard rock 80-90 deg:
+	                                    // the corridor's faces lie inside that range; one value for soil and rock alike is a design choice (no material map; risk: hard-rock stretches should stand steeper)
+	O.FillSlope = 1.0 / 2.0;            // fill 2H : 1V: "side slopes shall not be steeper than 2H:1V unless soil is retained by suitable soil retaining structures" (IRC:SP:73-2018 cl. 4.2.3.2); was 1:1.5
 	return O;
 }
 
@@ -404,7 +417,7 @@ FString HtsCorridorRoads::Report(const FResult& R)
 		TEXT("\"buried_worst_m\":%.3f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
 		TEXT("\"carve_roads\":%d,\"carve_moved_max_m\":%.2f,\"carve_moved_over_05\":%lld,\"seat_lowered\":%lld,\"seat_max_m\":%.2f,\"terrain_min_m\":%.2f,\"terrain_max_m\":%.2f,")
 		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,\"furniture\":\"%s\",\"furniture_triangles\":%d,\"furniture_on_road\":%d,")
-		TEXT("\"ground_use\":{\"size\":%d,\"texel_m\":%.3f,\"road_texels\":%lld,\"bare_texels\":%lld},\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, flat verge %.1f m at road level (shoulder + drain), cut 1:%.2f, fill 1:%.2f, faces up to 50 m\"}"),
+		TEXT("\"ground_use\":{\"size\":%d,\"texel_m\":%.3f,\"road_texels\":%lld,\"bare_texels\":%lld},\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, drain / parapet band %.1f m at road level beyond the shoulder (1.5 / 1.0 / 0.75 / 0.5 m by class, IRC:52 Table 6.2), cut wedge 1:%.2f (faces 53-63 deg), fill 1:%.2f (SP:73 4.2.3.2), faces up to 50 m; barriers: fill >= 3 m (SP:73 9.7.1), curves R <= 450 m NH/SH + 20 m, R <= 150 m + 100 m, runs >= 50 m (IRC:119)\"}"),
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
 		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
 		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax,

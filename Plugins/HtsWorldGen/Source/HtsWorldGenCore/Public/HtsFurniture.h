@@ -31,6 +31,14 @@ struct HTSWORLDGENCORE_API FHtsFurnitureOptions
 	double EndBlockM = 3.0;
 	bool bEndBarriers = true;        // a road-closed barrier across a free end of a main road; false for a square cut out of a wider network (the roads go on beyond the edge)
 	int32 Seed = 1;
+	// the 1:1 corridor's warrants from the codes (31 Oct 2026); the defaults keep the 19:1 maps' output
+	double FarProbeFudgeM = 0.3;     // the far probe (Out2M) counts as this much less of a drop (the 19:1 maps' allowance); the corridor sets 0 and reads SP:73's 3 m as it is
+	double CurveMainRadiusM = 0.0;   // > 0: the outside of every curve of this radius or tighter on class 0-1 roads is a barrier run (IRC:SP:73-2018 cl. 9.7.1(i): W-beam along all curves of R <= 450 m) ...
+	double CurveMainExtendM = 20.0;  // ... continued this far beyond the curve (same clause: 20 m before and after)
+	double CurveSharpRadiusM = 0.0;  // > 0: the outside of every curve of this radius or tighter on any road (IRC:SP:48-2023 cl. 10.9.3(c): parapets, guard stones, crash barriers on the valley side at all sharp curves) ...
+	double CurveSharpExtendM = 100.0;// ... continued this far (IRC:119-2015 cl. 4.3.7: W-beam 100 m beyond the beginning and end of sharp curves)
+	double MinBarrierM = 0.0;        // > 0: a warranted run shorter than this grows to it at both ends (IRC:119-2015 cl. 4.9: the minimum length of a safety barrier is 50 m)
+	bool bNoGapsOnMain = false;      // class 0-1 roads: a warranted run always gets a barrier (the dice's "none" share goes to the other kinds; the 19:1 maps keep their gaps)
 };
 
 struct HTSWORLDGENCORE_API FHtsFurnitureStats

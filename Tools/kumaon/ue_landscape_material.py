@@ -80,8 +80,8 @@ def sat(a, x, y):
 def mul(a, b, x, y): return op(E.MaterialExpressionMultiply, a, b, x, y)
 def cmask(src, ch, x, y):
     n = node(E.MaterialExpressionComponentMask, x, y, r=(ch == 'r'), g=(ch == 'g'), b=(ch == 'b'), a=(ch == 'a'))
-    # a texture sample's first output is RGB (no alpha to mask): take its RGBA output
-    link(src, n, 'RGBA' if src.get_class().get_name() == 'MaterialExpressionTextureSample' else ''); return n
+    # a texture sample's first output is RGB (no alpha to mask): take its RGBA output (a texture PARAMETER too: the first regenerate with texp made 'a' masks of float3, 31 Oct 2026)
+    link(src, n, 'RGBA' if src.get_class().get_name() in ('MaterialExpressionTextureSample', 'MaterialExpressionTextureSampleParameter2D') else ''); return n
 def const(v, x, y): return node(E.MaterialExpressionConstant, x, y, r=v)
 def sampler_for(t):
     """The sampler type a texture's own settings need (normal map / linear mask / sRGB colour)."""
@@ -254,7 +254,8 @@ print('material expressions', mel.get_num_material_expressions(m))
 
 # The graph above is rebuilt from nothing, so it has lost the wet / puddle / snow / ice hook (MF_HTS_WeatherSurface, Docs/WEATHER_SYSTEM.md): every map's ground
 # (Kumaon and the corridor instance) would stay dry in rain. Hook it again and stop loudly if the hook is not there.
-report = unreal.HtsWeatherAssets.hook_weather_surface_by_path(DIR + '/' + MAT, True)
+# hooked WITHOUT saving: the compile check below decides; a broken graph must never reach the disk (31 Oct 2026: a regenerate with compile errors was saved before the guard ran, Kumaon's parent broken on disk)
+report = unreal.HtsWeatherAssets.hook_weather_surface_by_path(DIR + '/' + MAT, False)
 print(report)
 node = mel.get_material_property_input_node(m, unreal.MaterialProperty.MP_BASE_COLOR)
 fn = node.get_editor_property('material_function') if isinstance(node, unreal.MaterialExpressionMaterialFunctionCall) else None

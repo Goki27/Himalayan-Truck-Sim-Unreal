@@ -307,6 +307,31 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 		const FTest* M6 = Find(Tm2, TEXT("C06"));
 		C.Check(M6 && !M6->bPass && Lifted * 10 > All, FString::Printf(TEXT("K24 break: %d of %d points 17 m off (more than 10 %%, each inside its own envelope) fails C06 on p90"), Lifted, All));
 	}
+	// K32 C18 / C19 report the hairpins and gradients against IRC:52-2019 (information checks, I1 31 Oct 2026): a synthetic road with a 10 m hairpin on an 8 % grade, then 6.5 %
+	{
+		auto Find32 = [](const TArray<FTest>& Ts, const TCHAR* Id) { for (const FTest& X : Ts) if (X.Id == Id) return &X; return (const FTest*)nullptr; };
+		FCorridor Hc = Cor;
+		FRoad Hr; Hr.Highway = TEXT("primary"); Hr.NodeIds = { 9001, 9002 }; Hr.Width.FinalM = 7.0;
+		TArray<FVector2d> Plan;
+		for (double x = 0.0; x <= 60.0; x += 5.0) Plan.Add(FVector2d(x, 0.0));
+		for (double a = -75.0; a <= 90.0; a += 15.0) Plan.Add(FVector2d(60.0 + 10.0 * FMath::Cos(FMath::DegreesToRadians(a)), 10.0 + 10.0 * FMath::Sin(FMath::DegreesToRadians(a))));
+		for (double x = 55.0; x >= -200.0; x -= 5.0) Plan.Add(FVector2d(x, 20.0));
+		TArray<FVector2d> Dense; HtsCorridor::Densify(Plan, 5.0, Dense);
+		double Sacc = 0.0;
+		for (int32 i = 0; i < Dense.Num(); ++i)
+		{
+			if (i > 0) Sacc += (Dense[i] - Dense[i - 1]).Size();
+			const double Z = 1000.0 + (Sacc < 150.0 ? 0.08 * Sacc : 0.08 * 150.0 + 0.065 * (Sacc - 150.0));
+			Hr.Centre.Add(FVector3d(Dense[i].X, Dense[i].Y, Z)); Hr.DemZ.Add(Z); Hr.DemSlope.Add(0.0); Hr.DemEdgeL.Add(Z); Hr.DemEdgeR.Add(Z);
+		}
+		for (const FVector2d& V : Plan) Hr.OsmGrid.Add(FVector3d(V.X, V.Y, 1000.0));
+		Hc.Roads.Add(Hr);
+		TArray<FTest> Th; Accept(Hc, O, M, T, Th);
+		const FTest* C15 = Find32(Th, TEXT("C18")); const FTest* C16 = Find32(Th, TEXT("C19"));
+		C.Check(C15 && C15->bPass && C15->Value >= 1.0 && C15->Detail.Contains(TEXT("1 with an inner radius under 14 m")) && C15->Detail.Contains(TEXT("1 steeper than 2.5 %")), FString::Printf(TEXT("K32 C18 counts the 10 m hairpin on 8 %% as under 14 m and over 1 in 40 (%s)"), C15 ? *C15->Detail : TEXT("missing")));
+		C.Check(C16 && C16->bPass && C16->Value > 0.05 && C16->Detail.Contains(TEXT("over 7 %")), FString::Printf(TEXT("K32 C19 reports the km over 5 / 6 / 7 %% (over 7 %%: %.2f km of the 8 %% stretch; %s)"), C16 ? C16->Value : -1.0, C16 ? *C16->Detail : TEXT("missing")));
+		C.Check(C15 && C15->What.StartsWith(TEXT("INFO")) && C16 && C16->What.StartsWith(TEXT("INFO")), TEXT("K32 C18 / C19 are information lines: they never fail the build (the roads are not moved)"));
+	}
 	// graph v2 (agreed with traffic 30 Oct): read back with the engine's JSON parser
 	{
 		const FString GFile = Work / TEXT("graph_v2.json");

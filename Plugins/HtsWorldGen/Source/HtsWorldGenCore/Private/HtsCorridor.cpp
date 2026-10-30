@@ -1113,6 +1113,47 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 	{
 		Add(TEXT("C11"), TEXT("coverage vs OSM: every drivable OSM way within the buffer is a corridor road (none dropped)"), C.ExcludedWays.Num() == 0, C.ExcludedWays.Num(), 0, TEXT("ways"), FString::Printf(TEXT("%d roads in the corridor"), C.Roads.Num()));
 	}
+	// C18 / C19 (information, not pass / fail: the roads are OSM's and the DEM's, the generator does not move them): hairpins against IRC:52-2019 cl. 6.10.1-6.10.2 and gradients against Table 6.12
+	{
+		int32 Hp = 0, Tight = 0, Steep = 0, Close = 0;
+		double Km5 = 0.0, Km6 = 0.0, Km7 = 0.0, Longest6 = 0.0;
+		for (const FRoad& R : C.Roads)
+		{
+			const int32 Nn = R.Centre.Num();
+			if (Nn < 2) continue;
+			TArray<double> Ss; Ss.SetNum(Nn); Ss[0] = 0.0;
+			for (int32 i = 1; i < Nn; ++i) Ss[i] = Ss[i - 1] + FVector2d(R.Centre[i].X - R.Centre[i - 1].X, R.Centre[i].Y - R.Centre[i - 1].Y).Size();
+			auto ZAtS = [&](double At) { int32 i = 0; while (i + 1 < Nn && Ss[i + 1] < At) ++i; if (i + 1 >= Nn) return R.Centre[Nn - 1].Z; const double F = (Ss[i + 1] - Ss[i]) > 1e-9 ? FMath::Clamp((At - Ss[i]) / (Ss[i + 1] - Ss[i]), 0.0, 1.0) : 0.0; return FMath::Lerp(R.Centre[i].Z, R.Centre[i + 1].Z, F); };
+			TArray<FHairpin> Hps;
+			FindHairpins(R.Centre, 120.0, 60.0, Hps);
+			for (int32 h = 0; h < Hps.Num(); ++h)
+			{
+				++Hp;
+				if (Hps[h].RadiusM - 0.5 * R.Width.FinalM < 14.0) ++Tight;                                              // cl. 6.10.1(c): the inner curve's radius at least 14 m
+				const double Aa = FMath::Max(Hps[h].AtM - 30.0, 0.0), Bb = FMath::Min(Hps[h].AtM + 30.0, Ss.Last());
+				if (Bb - Aa > 1.0 && FMath::Abs(ZAtS(Bb) - ZAtS(Aa)) / (Bb - Aa) > 0.025) ++Steep;                        // cl. 6.10.1(e): at most 1 in 40 through the bend
+				if (h > 0 && Hps[h].AtM - Hps[h - 1].AtM < 120.0) ++Close;                                               // cl. 6.10.2: 60 m between successive bends (60 m apex to apex plus a bend's 60 m: design reading)
+			}
+			// gradients over 100 m windows (Table 6.12, mountainous terrain: ruling 5 %, limiting 6 %, exceptional 7 %; cl. 6.9.1.6: exceptional stretches at most 100 m long)
+			double Run6 = 0.0;
+			for (int32 i = 0; i + 1 < Nn; ++i)
+			{
+				int32 j = i; while (j + 1 < Nn && Ss[j + 1] - Ss[i] < 100.0) ++j;
+				if (Ss[j] - Ss[i] < 50.0) break;
+				const double Gg = FMath::Abs(R.Centre[j].Z - R.Centre[i].Z) / (Ss[j] - Ss[i]), LenKm = (Ss[i + 1] - Ss[i]) / 1000.0;
+				if (Gg > 0.05) Km5 += LenKm;
+				if (Gg > 0.06) Km6 += LenKm;
+				if (Gg > 0.07) Km7 += LenKm;
+				const double Gloc = FMath::Abs(R.Centre[i + 1].Z - R.Centre[i].Z) / FMath::Max(Ss[i + 1] - Ss[i], 1e-9);
+				Run6 = Gloc > 0.06 ? Run6 + (Ss[i + 1] - Ss[i]) : 0.0;
+				Longest6 = FMath::Max(Longest6, Run6);
+			}
+		}
+		Add(TEXT("C18"), TEXT("INFO hairpins against IRC:52-2019 cl. 6.10 (inner radius 14 m, 1 in 40 through the bend, 60 m between bends): counts only, the roads are not moved"), true, Hp, 0, TEXT("hairpins"),
+			FString::Printf(TEXT("%d with an inner radius under 14 m, %d steeper than 2.5 %% through the bend, %d closer than 120 m apex to apex"), Tight, Steep, Close));
+		Add(TEXT("C19"), TEXT("INFO gradients against IRC:52-2019 Table 6.12 (mountainous terrain: ruling 5 %, limiting 6 %, exceptional 7 % over at most 100 m): km of road over each by 100 m windows, counts only"), true, Km7, 0, TEXT("km over 7 %"),
+			FString::Printf(TEXT("over 5 %%: %.1f km, over 6 %%: %.1f km, over 7 %%: %.1f km; the longest stretch over 6 %%: %.0f m (the DEM's 30 m posts flatten real grades)"), Km5, Km6, Km7, Longest6));
+	}
 	// C14 route continuity
 	{
 		int32 Gaps = 0;
