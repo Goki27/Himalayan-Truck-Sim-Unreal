@@ -224,3 +224,14 @@ HTS_TEST(DriverFuzz_ManySeedsShortRuns)
 	HTS_CHECK_MSG(Total > 60, "too few scenarios");
 	HTS_CHECK_MSG(Bad == 0, std::to_string(Bad) + " runs with a collision, first:\n" + FirstBad);
 }
+
+HTS_TEST(DriverFuzz_Seed5Run35ABikeAndATruckRejoiningFromOneBayNeverTouch)
+{
+	// P1 (31 Oct 2026): DriverFuzz at seed 5, run 35. The meeting over, a truck pulled out of the passing place slowly while the motorbike that had waited
+	// behind it rode on and moved over towards its own keep-left line, into the truck still half in the bay beside it. Nobody moves sideways into a
+	// body beside it
+	DriverScenario Sc = MakeDriverRun(35, 5, false);
+	HTS_REQUIRE(Sc.World != nullptr);
+	const RunResult Res = Simulate(Sc, 300.0);
+	HTS_CHECK_MSG(Res.Collisions == 0, "collisions " + std::to_string(Res.Collisions) + "\n" + Res.Detail);
+}

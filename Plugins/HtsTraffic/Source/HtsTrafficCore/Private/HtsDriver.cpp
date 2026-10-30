@@ -809,6 +809,19 @@ namespace Hts
 		// Motion_FiveMinutesOfHillTrafficDriveLikeVehicles, towards the centre p99 0.33 m). An evasive steer keeps the full rate
 		const double LatRate = Pl.Role == BrainRole::Pass ? Min(LatRate0, 0.2126 * std::fabs(V)) : LatRate0;
 		const double LatAcc = (Type->bTwoWheeler ? 2.5 : Type->bHeavy ? 0.8 : 1.4) * Clamp01(std::fabs(V) / 2.5 + 0.25);   // sideways acceleration
+		// nobody moves sideways into a body beside it (its keep-left line, an edge line, a rejoin from a bay): the move stops where the clearance to it would
+		// drop below the walking-pace 0.3 m; moving away from it is free (DriverFuzz seed 5 run 35: a bike moved over into a truck still half in a bay)
+		if (Env.Bodies != nullptr && std::fabs(DTarget - D) > 0.01)
+		{
+			const double Side = DTarget > D ? 1.0 : -1.0;
+			for (const Body& O : *Env.Bodies)
+			{
+				if (!Usable(O) || O.Road != RoadId || (O.bIsAgent() && O.AgentId == Id)) continue;
+				if (std::fabs(O.S - S) > HalfLen() + O.HalfLen + 0.5 || (O.D - D) * Side <= 0.0) continue; // not beside me, or not on the side I move to
+				const double Keep = HalfWidth() + O.HalfWidth + 0.3;
+				DTarget = Side > 0.0 ? Min(DTarget, Max(D, O.D - Keep)) : Max(DTarget, Min(D, O.D + Keep));
+			}
+		}
 		DbgTarget = DTarget;
 		DbgRate = LatRate;
 		const double Err = DTarget - D;

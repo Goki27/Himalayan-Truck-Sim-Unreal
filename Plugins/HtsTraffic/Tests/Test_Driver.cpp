@@ -938,3 +938,29 @@ HTS_TEST(Driver_StepSizeDoesNotChangeTheStory)
 	HTS_CHECK_MSG(std::fabs(A.first - B.first) < 25.0, "positions " + Show(A.first) + " vs " + Show(B.first));
 	HTS_CHECK_MSG(std::fabs(A.second - B.second) < 1.0, "speeds " + Show(A.second) + " vs " + Show(B.second));
 }
+
+HTS_TEST(Driver_ATruckRejoiningFromAPassingPlaceGivesWayToTheBikeOnTheRoad)
+{
+	// P1 (DriverFuzz seed 5 run 35, 31 Oct 2026): a meeting over, a truck pulled out of the passing place into a motorbike that was riding up the lane
+	// beside it. The one rejoining the carriageway gives way to traffic already on it ("move off only when it is safe": UK Highway Code rule 159);
+	// the bike on the road goes first
+	for (const double Gap : { 6.0, 10.2, 12.0 })
+	{
+		DriveSim W(MakeRoad(800.0, 1.6, 0.0, Bays({ { 200.0, 260.0, 3.0 } })));
+		W.bDebug = !HtsTest::Setting("trace").empty();
+		Driver& Truck = W.Add("Medium truck", "Normal", 235.0, +1, 0.0, -(1.6 + 3.0 - 1.25 - 0.3)); // parked in the bay, tucked to its outer edge
+		Driver& Bike = W.Add("Motorbike", "Normal", 235.0 - Gap, +1, 0.0, -1.35); // it waited at the lane edge behind the truck, as in the fuzz run
+		double BikePassedAt = -1.0, TruckBackOnLaneAt = -1.0;
+		for (int I = 0; I < RoundToInt(40.0 / 0.05); ++I)
+		{
+			W.Step(0.05);
+			if (BikePassedAt < 0.0 && Bike.S - Bike.HalfLen() > Truck.S + Truck.HalfLen()) BikePassedAt = W.Time;
+			if (TruckBackOnLaneAt < 0.0 && Truck.D > -1.6 + Truck.HalfWidth()) TruckBackOnLaneAt = W.Time;
+			if (!HtsTest::Setting("trace").empty() && I % 10 == 0)
+				std::printf("    gap %.0f t %.1f truck s %.1f d %.2f v %.1f | bike s %.1f d %.2f v %.1f\n", Gap, W.Time, Truck.S, Truck.D, Truck.V, Bike.S, Bike.D, Bike.V);
+		}
+		HTS_CHECK_MSG(W.Collisions == 0, "gap " + Show(Gap) + ": the truck pulled out into the bike: " + std::to_string(W.Collisions) + " steps");
+		HTS_CHECK_MSG(BikePassedAt > 0.0 || Bike.S > 330.0, "gap " + Show(Gap) + ": the bike got going (past the truck, or behind it): s " + Show(Bike.S));
+		HTS_CHECK_MSG(TruckBackOnLaneAt > 0.0, "gap " + Show(Gap) + ": and the truck got back onto the lane after it");
+	}
+}

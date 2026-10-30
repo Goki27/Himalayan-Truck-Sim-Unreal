@@ -245,7 +245,12 @@ HTS_TEST(MeetingRobust_AbsurdParametersNeverHangOrCrash)
 			const auto T0 = std::chrono::steady_clock::now();
 			Sc.World->Run(120.0);
 			const double Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - T0).count();
-			HTS_CHECK_MSG(Ms < 20000.0, std::string(V.Name) + " took " + Show(Ms) + " ms");
+#ifdef __SANITIZE_ADDRESS__
+			const double LimitMs = 200000.0; // the address sanitizer runs about ten times slower: the bound is for a hang, not for its speed
+#else
+			const double LimitMs = 20000.0;
+#endif
+			HTS_CHECK_MSG(Ms < LimitMs, std::string(V.Name) + " took " + Show(Ms) + " ms");
 			for (const auto& KV : Sc.World->Dir.Plans())
 			{
 				std::string Why;

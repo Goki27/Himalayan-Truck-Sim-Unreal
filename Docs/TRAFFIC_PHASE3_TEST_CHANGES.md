@@ -10,7 +10,7 @@ MeetingRobust_ALeadThatLeavesIsReplacedByTheNextOfItsColumn (a member that leave
 ## Changed (13)
 | Test | Change | Reason | Encoded a defect? |
 |---|---|---|---|
-| MeetingRobust_AbsurdParametersNeverHangOrCrash | absurd parameters ported to NegParams | the old director's parameters are retired | no, intent kept |
+| MeetingRobust_AbsurdParametersNeverHangOrCrash | absurd parameters ported to NegParams (31 Oct: the never-hang bound is 200 s under the address sanitizer, 20 s otherwise) | the old director's parameters are retired | no, intent kept |
 | World_AVehicleAboutToComeOutOfTheSideRoadIsSeenOnTheMainRoad | hatchback starts 8 m from the end, not 11 m | "committed" is measured to the line; from 11 m it can still stop (needs 5.9 m) | partly: the old commitment counted a vehicle that could stop |
 | Meeting_C12_OncomingBeyondHorizon_NoMeeting | a lay-by at the meeting point | with no refuge anywhere the section reservation rightly starts the meeting early; the lay-by keeps the case it is about | no |
 | Hill_NobodyEntersASingleLaneBridgeWhileTheOtherIsComingThroughIt | B's wait counted as WaitAtBend or the director's YieldWait | the director now holds B at the mouth (s 613) | no |
@@ -62,7 +62,7 @@ Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom: with the current marg
 ## Known limitations (open failures, not part of the default-seed suite)
 The DriverFuzz and ScenarioFuzz numbers are after the last negotiator fix (the bay-pass line). The World items were measured before it and will be checked again.
 - DriverFuzz_NarrowRoads (synthetic narrow roads) fails at 6 of 10 seeds (1, 2, 3, 4, 5, 4242; passes 6, 7 after the bay-pass fix, 8, 99): 1-3 pairs per seed stand in latched re-plans ("B keeps making room") without becoming Blocked.
-- Seed 5, run 35: one contact: a bike and a truck rejoining the lane from the same passing place after the meeting (the driver's merge priority). P1, next after this commit: fixed, with 0 contacts on all 10 DriverFuzz seeds, before the producer's corridor traffic drive.
+- Seed 5, run 35: one contact (a bike moved over into a truck still half in a passing place): FIXED 31 Oct (HtsDriver: nobody moves sideways into a body beside it), regression DriverFuzz_Seed5Run35ABikeAndATruckRejoiningFromOneBayNeverTouch; DriverFuzz seeds 1-6: 0 contacts.
 - World_RandomisedRuns, "two T junctions 3 m apart", sub-seed 9161 (suite seeds 7 and 99): one vehicle stuck 150 s.
 - World_ManyKeptDeadEnds at seed 4242: worst stand 146 s (limit 90 s); 0 contacts. World_SoakTwoJunctions at seed 4242: throughput 89-91 (limit 100), also failing with the old code.
 - World_TwoTrucksHeadOn on a 2.2 m link (narrower than the trucks): junction priority and the entry reservation hold each other at one junction; out of view it ends by a removal, in view they stand.
