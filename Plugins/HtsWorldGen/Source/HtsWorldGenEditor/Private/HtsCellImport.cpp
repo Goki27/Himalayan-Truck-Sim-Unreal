@@ -58,7 +58,7 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 	Cells.All().GetKeys(Keys);
 	Keys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
 	int32 Count = 0;
-	int32 StaleBefore = 0, MaterialsReset = 0, SectionsFixed = 0, FilesDeleted = 0;
+	int32 StaleBefore = 0, MaterialsReset = 0, SectionsFixed = 0, FilesDeleted = 0, BadBounds = 0;   // BadBounds: cells whose full build gave bounds that are not finite (left out; 0 is the check)
 	TMap<FString, UStaticMesh*> Built;
 	TMap<FString, int32> BuiltTris;
 	const bool bDiag = !FPlatformMisc::GetEnvironmentVariable(TEXT("HTS_IMPORT_DIAG")).IsEmpty() || true;
@@ -192,6 +192,26 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 				}
 			}
 		}
+		// The fast build above gives the editor its render data at once, but it leaves UStaticMesh::bDoFastBuild set: every later full build (the cook, a PostEditChange) then took the fast path
+		// again, and in a -nullrhi commandlet the asynchronous full build wrote garbage bounds and 0 Nanite clusters into the DDC (138 cells with NaN bounds in every cook; a synchronous Build()
+		// of the same cell gives sane bounds: perf, STEP4_RESULTS.md 11.0, 31 Oct 2026). So the flag is cleared and the full build run synchronously here, and a cell whose bounds are not
+		// finite is counted and left out (the level check counts NaN bounds too).
+		SM->bDoFastBuild = false;
+		{
+			UStaticMesh::FBuildParameters BP;
+			BP.bInSilent = true;
+			SM->Build(BP);
+		}
+		{
+			const FBoxSphereBounds Bnd = SM->GetBounds();
+			const bool bFinite = !Bnd.ContainsNaN() && FMath::IsFinite(Bnd.SphereRadius) && Bnd.BoxExtent.GetAbsMax() < 1.0e7 && Bnd.SphereRadius > 0.0;
+			if (!bFinite)
+			{
+				++BadBounds;
+				UE_LOG(LogHtsWorldGen, Error, TEXT("cell %d_%d: the full build gave bounds that are not finite (origin %s, extent %s, radius %g): left out"), Key.X, Key.Y, *Bnd.Origin.ToString(), *Bnd.BoxExtent.ToString(), Bnd.SphereRadius);
+				continue;
+			}
+		}
 		Built.Add(Name, SM);
 		if (FStaticMeshRenderData* RD2 = SM->GetRenderData()) { if (RD2->LODResources.Num() > 0) BuiltTris.Add(Name, RD2->LODResources[0].GetNumTriangles()); }
 		SM->CreateBodySetup();
@@ -226,7 +246,7 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 				Again, (Again && Again->GetRenderData() && Again->GetRenderData()->LODResources.Num() > 0) ? Again->GetRenderData()->LODResources[0].GetNumTriangles() : -1, IFileManager::Get().FileSize(*File), FilesDeleted);
 		}
 	}
-	UE_LOG(LogHtsWorldGen, Log, TEXT("import: material slots: %d meshes came in with a stale slot list, %d were changed by the build (restored), %d section material indices corrected"), StaleBefore, MaterialsReset, SectionsFixed);
+	UE_LOG(LogHtsWorldGen, Log, TEXT("import: material slots: %d meshes came in with a stale slot list, %d were changed by the build (restored), %d section material indices corrected, %d cells left out for bounds that are not finite"), StaleBefore, MaterialsReset, SectionsFixed, BadBounds);
 
 	int32 Actors = 0;
 	int32 Different = 0;

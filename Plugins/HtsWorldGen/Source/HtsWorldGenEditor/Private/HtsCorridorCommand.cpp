@@ -1,6 +1,8 @@
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
 #include "HtsCorridorMaterial.h"
+#include "Engine/StaticMesh.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "HtsFurniture.h"
 #include "HtsCorridorOsm.h"
 #include "HtsCorridorRoads.h"
@@ -403,5 +405,42 @@ namespace
 			}
 			if (bQuit) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.Water quit"));
 		}));
+	/** -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair] : every static mesh under the paths is loaded and its bounds checked (finite, not absurd, no fast-build flag left); the count of bad meshes is
+	 *  the result (0 = PASS, exit 5 otherwise). -Repair clears the fast-build flag, runs a synchronous full build and saves the bad ones (head 31 Oct: 138 Kumaon cells with NaN bounds in every cook). */
+	int32 MeshBoundsMain(const FString& Params)
+	{
+		FString PathList;
+		if (!FParse::Value(*Params, TEXT("Paths="), PathList)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair]")); return 1; }
+		const bool bRepair = FParse::Param(*Params, TEXT("Repair"));
+		TArray<FString> Paths; PathList.ParseIntoArray(Paths, TEXT(","), true);
+		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		TArray<FAssetData> Assets;
+		for (const FString& P : Paths) { TArray<FAssetData> A; ARM.Get().GetAssetsByPath(FName(*P), A, true); for (const FAssetData& D : A) if (D.AssetClassPath == UStaticMesh::StaticClass()->GetClassPathName()) Assets.Add(D); }
+		int32 Bad = 0, Fast = 0, Repaired = 0; TArray<UPackage*> ToSave;
+		for (int32 i = 0; i < Assets.Num(); ++i)
+		{
+			UStaticMesh* SM = Cast<UStaticMesh>(Assets[i].GetAsset());
+			if (!SM) { ++Bad; UE_LOG(LogHtsWorldGen, Warning, TEXT("mesh bounds: %s did not load"), *Assets[i].GetObjectPathString()); continue; }
+			const FBoxSphereBounds Bnd = SM->GetBounds();
+			const bool bFinite = !Bnd.ContainsNaN() && FMath::IsFinite(Bnd.SphereRadius) && Bnd.BoxExtent.GetAbsMax() < 1.0e7 && Bnd.SphereRadius > 0.0;
+			if (SM->bDoFastBuild) ++Fast;
+			if (bFinite && !SM->bDoFastBuild) continue;
+			++Bad;
+			if (Bad <= 10) UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds: %s: extent %s, radius %g, fast build %d"), *SM->GetPathName(), *Bnd.BoxExtent.ToString(), Bnd.SphereRadius, SM->bDoFastBuild ? 1 : 0);
+			if (!bRepair) continue;
+			SM->bDoFastBuild = false;
+			UStaticMesh::FBuildParameters BP; BP.bInSilent = true;
+			SM->Build(BP);
+			const FBoxSphereBounds After = SM->GetBounds();
+			if (!After.ContainsNaN() && FMath::IsFinite(After.SphereRadius) && After.BoxExtent.GetAbsMax() < 1.0e7) { ++Repaired; SM->MarkPackageDirty(); ToSave.AddUnique(SM->GetOutermost()); }
+			else UE_LOG(LogHtsWorldGen, Error, TEXT("mesh bounds: %s: the synchronous build still gave bounds that are not finite (extent %s)"), *SM->GetPathName(), *After.BoxExtent.ToString());
+			if (ToSave.Num() >= 40) { UEditorLoadingAndSavingUtils::SavePackages(ToSave, false); ToSave.Reset(); }
+		}
+		if (ToSave.Num() > 0) UEditorLoadingAndSavingUtils::SavePackages(ToSave, false);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds: %d static meshes under %s: %d bad (%d with the fast-build flag), %d repaired and saved: %s"), Assets.Num(), *PathList, Bad, Fast, Repaired, (Bad - Repaired) == 0 ? TEXT("PASS") : TEXT("FAIL"));
+		return (Bad - Repaired) == 0 ? 0 : 5;
+	}
+	FHtsCommandRegistrar GMeshBounds(TEXT("MeshBounds"), &MeshBoundsMain);
+
 	FHtsCommandRegistrar GCorridorBuild(TEXT("CorridorBuild"), &CorridorBuildMain);
 }

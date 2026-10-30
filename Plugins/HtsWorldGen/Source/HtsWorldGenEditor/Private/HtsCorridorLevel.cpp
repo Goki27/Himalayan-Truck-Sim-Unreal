@@ -459,7 +459,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		}
 	}
 	// the roads: one actor per cell in the outliner folder, and the collision is the mesh: a trace onto a surface point taken from the cells lands on a road cell at that point's height
-	int32 RoadActors = 0, Traces = 0, TraceMiss = 0, TraceOther = 0, TraceOff = 0, Overlaps = 0;
+	int32 RoadActors = 0, Traces = 0, TraceMiss = 0, TraceOther = 0, TraceOff = 0, Overlaps = 0, NanBounds = 0;
 	double TraceWorstCm = 0.0, OverWorstCm = 0.0;
 	if (Roads.IsValid())
 	{
@@ -474,6 +474,14 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 			Comp->RecreatePhysicsState();
 		}
 		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(TEXT("Roads_Corridor")) ? 1 : 0;
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (!It->GetFolderPath().ToString().StartsWith(TEXT("Roads_Corridor"))) continue;
+			const UStaticMesh* Msh = It->GetStaticMeshComponent() ? It->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+			if (!Msh) { ++NanBounds; continue; }
+			const FBoxSphereBounds Bnd = Msh->GetBounds();
+			if (Bnd.ContainsNaN() || !FMath::IsFinite(Bnd.SphereRadius) || Bnd.BoxExtent.GetAbsMax() > 1.0e7 || Msh->bDoFastBuild) { if (++NanBounds <= 5) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: %s has bounds that are not finite or a fast-build flag (extent %s, fast build %d)"), *Msh->GetPathName(), *Bnd.BoxExtent.ToString(), Msh->bDoFastBuild ? 1 : 0); }
+		}
 		const HtsCorridorRoads::FFrame F = FrameOf(P);
 		TArray<FIntPoint> Keys; Roads->All().GetKeys(Keys);
 		Keys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
@@ -518,7 +526,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		const double SideM = (P.Verts - 1) * P.QuadM;
 		if (!HtsCorridorRoads::LoadGroundUse(FPaths::GetPath(P.R16) / TEXT("ground_use.json"), G, GuWhy)) {}
 		else if (!MI) GuWhy = TEXT("the landscape material is not a material instance");
-		else if (!MI->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(TEXT("GroundTex"))), Tex) || !Tex || !Tex->GetPathName().Contains(FPackageName::GetShortName(P.Map) + TEXT("_GroundUse"))) GuWhy = FString::Printf(TEXT("GroundTex is %s, not this map's ground-use texture"), Tex ? *Tex->GetPathName() : TEXT("none"));
+		else if (!MI->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(TEXT("GroundTex"))), Tex) || !Tex || !Tex->GetPathName().Contains(TEXT("T_") + P.Name + TEXT("_GroundUse"))) GuWhy = FString::Printf(TEXT("GroundTex is %s, not this terrain's ground-use texture (T_<terrain name>_GroundUse)"), Tex ? *Tex->GetPathName() : TEXT("none"));
 		else if (!MI->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("DataOffsetM"))), Off) || !MI->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("DataSizeM"))), SizeM)
 			|| !FMath::IsNearlyEqual(double(Off.R), -P.X0, 0.01) || !FMath::IsNearlyEqual(double(Off.G), P.Y0, 0.01) || !FMath::IsNearlyEqual(double(SizeM), SideM, 0.01))
 			GuWhy = FString::Printf(TEXT("the instance's data square (%.1f, %.1f, %.1f) is not the plan's (%.1f, %.1f, %.1f)"), Off.R, Off.G, SizeM, -P.X0, P.Y0, SideM);
@@ -561,8 +569,8 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	const FVector WantStart = P.bStart ? StartWorldCm(P, H) : FVector::ZeroVector;
 	const double StartOffCm = P.bStart ? (StartCm - WantStart).Size() : 0.0;
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
-	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"roads\":{\"cells\":%d,\"actors\":%d,\"traces\":%d,\"missed\":%d,\"hit_other\":%d,\"off_over_2cm\":%d,\"worst_cm\":%.3f,\"overlaps\":%d,\"overlap_worst_cm\":%.1f},\"ground_use\":{\"texture\":\"%s\",\"texels_compared\":%d,\"texels_differ\":%d,\"surface_points\":%d,\"worst_dist_m\":%.2f,\"verge_bare_m\":%.1f,\"grass_possible\":%d,\"why\":\"%s\"},\"seconds\":%.1f}"),
-		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, Roads.IsValid() ? Roads->CellCount() : 0, RoadActors, Traces, TraceMiss, TraceOther, TraceOff, TraceWorstCm, Overlaps, OverWorstCm, *GuTexture, GuTexels, GuMismatch, GuPoints, GuWorst, GuVergeBare, GuGrassPossible, *GuWhy.Replace(TEXT("\""), TEXT("'")), FPlatformTime::Seconds() - T0);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"roads\":{\"cells\":%d,\"actors\":%d,\"traces\":%d,\"missed\":%d,\"hit_other\":%d,\"off_over_2cm\":%d,\"worst_cm\":%.3f,\"overlaps\":%d,\"overlap_worst_cm\":%.1f,\"nan_bounds\":%d},\"ground_use\":{\"texture\":\"%s\",\"texels_compared\":%d,\"texels_differ\":%d,\"surface_points\":%d,\"worst_dist_m\":%.2f,\"verge_bare_m\":%.1f,\"grass_possible\":%d,\"why\":\"%s\"},\"seconds\":%.1f}"),
+		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, Roads.IsValid() ? Roads->CellCount() : 0, RoadActors, Traces, TraceMiss, TraceOther, TraceOff, TraceWorstCm, Overlaps, OverWorstCm, NanBounds, *GuTexture, GuTexels, GuMismatch, GuPoints, GuWorst, GuVergeBare, GuGrassPossible, *GuWhy.Replace(TEXT("\""), TEXT("'")), FPlatformTime::Seconds() - T0);
 	if (Landscapes != 1) { OutError = FString::Printf(TEXT("%d landscapes in the map, 1 expected"), Landscapes); return false; }
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components loaded, %d expected"), Components, WantComponents); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("after reload: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
@@ -570,6 +578,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (P.bStart && (Starts != 1 || StartOffCm > 1.0)) { OutError = FString::Printf(TEXT("%d player starts, %.1f cm from the planned spot"), Starts, StartOffCm); return false; }
 	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
+	if (Roads.IsValid() && NanBounds > 0) { OutError = FString::Printf(TEXT("road meshes: %d of %d have bounds that are not finite or still carry the fast-build flag (the cook would ship them empty or with NaN bounds)"), NanBounds, RoadActors); return false; }
 	if (!GuWhy.IsEmpty() || GuTexels == 0 || GuMismatch > 0 || (Roads.IsValid() && GuPoints == 0) || GuGrassPossible > 0) { OutError = FString::Printf(TEXT("ground use: %s%d of %d texels differ from the file, %d of %d road surface points could grow grass (over VergeBareM %.1f)"), GuWhy.IsEmpty() ? TEXT("") : *(GuWhy + TEXT("; ")), GuMismatch, GuTexels, GuGrassPossible, GuPoints, GuVergeBare); return false; }
 	return true;
 }
