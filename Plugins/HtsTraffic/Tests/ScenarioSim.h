@@ -223,7 +223,8 @@ namespace HtsTestUtil
 					if (Gap < Unlimited) V = Min(V, SpeedToStopWithin(E, Gap - 2.0, Grade(A), C.Mu, 1.0));
 					double Line = N.DriveLine(C, E, A.S, A.Dir);
 					if (A.PlayerDrive) A.PlayerDrive(*this, A, V, Line);
-					Steer = SteerForward(C, A.Body, A.Dir, Line, A.S);
+					if (V < 0.0 && BehindBlocked(A, 0.5)) V = 0.0;
+					Steer = V < 0.0 ? SteerReverse(C, A.Body, A.Dir, Line, A.S) : SteerForward(C, A.Body, A.Dir, Line, A.S);
 					if (std::fabs(Line - A.D) > 0.5) V = Min(V, 4.0);
 				}
 				else if (Cmd.State == NegState::Reverse && A.Body.V > 0.1)

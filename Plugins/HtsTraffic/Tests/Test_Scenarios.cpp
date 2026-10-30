@@ -751,3 +751,40 @@ HTS_TEST(Scenario31_RoomWhereTheyMeetANarrowStretchBehindNobodyYields)
 		HTS_CHECK_MSG(Sc.FirstMeeting()->RefugeS >= 230.0 && Sc.FirstMeeting()->RefugeS <= 370.0, "the wait is in the wide stretch: s " + Show(Sc.FirstMeeting()->RefugeS));
 	for (const SimAgent& A : Sc.Agents) HTS_CHECK_MSG(A.StoppedTime < 15.0, A.Label + " stood " + Show(A.StoppedTime) + " s");
 }
+
+// 32 (PlayerReverse, approved 30 Oct 2026): the AI car has no refuge within its reach, the player's truck has a passing place 40-80 m behind him. The AI
+// never commands the player: the meeting stands Blocked and carries the hint (back up to s, the bay); the player follows it, stops in the bay, and
+// the car passes him (rule 0). The HUD reads the hint from TrafficWorld::MeetingHint()
+HTS_TEST(Scenario32_ThePlayerIsAskedToBackUpAndTheMeetingEnds)
+{
+	RealRoad R = Straight(700.0, 3.75);
+	R.Bays = { Bay{ 120.0, 165.0, -1, 3.75 } };
+	Scenario Sc("32_player_reverse_hint", R);
+	SimAgent& P = Sc.Add(1, "player", Env(VehicleClass::RigidTruck), 220.0, 1, 0.0, 8.0, 690.0);
+	P.bPlayer = true;
+	bool bHinted = false, bHintBackward = false;
+	double HintS = NoValue;
+	P.PlayerDrive = [&](const Scenario& S, const SimAgent& Me, double& V, double& Line)
+	{
+		// the player does what the HUD asks: back up to the spot, tuck into the bay, wait there; once nobody asks, drive on
+		for (const MeetingRecord& M : S.N.AllRecords())
+			if (M.HintPlayer == Me.Id && IsNaN(M.Ended))
+			{
+				bHinted = true;
+				bHintBackward |= M.bHintReverse; // at the spot the option reads "stands in a refuge"
+				HintS = M.HintS;
+			}
+		if (bHinted && !IsNaN(HintS) && S.Time < 120.0 && (Me.S - HintS) * Me.Dir > -1.0)
+		{
+			Line = S.N.TuckLine(S.C, Me.Env, HintS, Me.Dir);
+			V = (Me.S - HintS) * Me.Dir > 0.3 ? -1.5 : 0.0;
+		}
+	};
+	Sc.Add(2, "car", Env(VehicleClass::Car), 330.0, -1, 0.0, 8.0, 10.0);
+	const bool bOk = Sc.Run(240.0);
+	Judge(Sc, bOk);
+	HTS_CHECK_MSG(bHinted, "the meeting asked the player");
+	HTS_CHECK(bHintBackward);
+	HTS_CHECK_MSG(HintS > 120.0 && HintS < 165.0, "the hint's spot is the bay behind him: s " + Show(HintS));
+	HTS_CHECK_MSG(Sc.Agents[1].ReversedDistance < 0.5, "the car did not back up (it had nowhere to go)");
+}

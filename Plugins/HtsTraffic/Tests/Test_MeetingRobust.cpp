@@ -430,3 +430,29 @@ HTS_TEST(MeetingRobust_ParticipantBasics)
 	HTS_CHECK_EQ(Fmt("").size(), size_t(0));
 	HTS_CHECK_EQ(Fmt("%s", std::string(5000, 'a').c_str()).size(), size_t(5000));
 }
+
+HTS_TEST(MeetingDirector_ThePlayerHintSaysWhereToBackUp)
+{
+	// PlayerReverse (approved 30 Oct 2026), through the director the world runs (TrafficWorld::MeetingHint): a single lane, the AI car has no refuge in
+	// reach, the player's truck has a passing place behind him. The hint: back up, to the bay, about 60 m; nothing for the car to do but wait
+	auto W = std::make_unique<Sim>(MakeRoad(700.0, 1.875, 0.0, Bays({ { 120.0, 165.0, 3.75 } })));
+	Participant Pl = Truck(1, 220.0, +1);
+	Pl.bIsPlayer = true;
+	Pl.V = 0.0;
+	Pl.D = 0.0; // a 2.5 m truck on a 3.75 m single lane drives on its middle
+	Participant Ai = Car(2, 330.0, -1);
+	Ai.V = 0.0;
+	W->Dir.Step({ Pl, Ai }, [&W](int RoadId) { return W->PlacesOf(RoadId); }, 0.0);
+	const MeetingDirector::PlayerHint& H = W->Dir.Hint();
+	HTS_CHECK_MSG(H.bActive, W->Dir.Stats());
+	HTS_REQUIRE(H.bActive);
+	HTS_CHECK(H.bReverse);
+	HTS_CHECK_EQ(H.Road, 0);
+	HTS_CHECK_MSG(H.TargetS > 120.0 && H.TargetS < 165.0, "the bay: s " + Show(H.TargetS));
+	HTS_CHECK_MSG(H.Distance > 50.0 && H.Distance < 110.0, "about 60 m: " + Show(H.Distance));
+	HTS_CHECK(W->Dir.PlanFor(2).Role != BrainRole::Reverse);
+	// with a refuge for the car itself, nobody asks the player
+	auto W2 = std::make_unique<Sim>(MakeRoad(700.0, 1.875, 0.0, Bays({ { 120.0, 165.0, 3.75 }, { 380.0, 425.0, 3.75 } })));
+	W2->Dir.Step({ Pl, Ai }, [&W2](int RoadId) { return W2->PlacesOf(RoadId); }, 0.0);
+	HTS_CHECK(!W2->Dir.Hint().bActive);
+}

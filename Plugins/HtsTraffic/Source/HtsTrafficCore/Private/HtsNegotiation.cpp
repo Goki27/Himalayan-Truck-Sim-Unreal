@@ -374,7 +374,7 @@ namespace Hts
 	}
 
 	bool Negotiator::SideOption(const Corridor& C, const std::vector<int>& Col, const std::vector<int>& Other, bool bRecover, Live& M, std::map<int, double>& Spots,
-		std::map<int, double>& Lines, bool& bReverse, std::set<int>& Reversers, double& Cost, std::string& Why, ReverseResult& Rev) const
+		std::map<int, double>& Lines, bool& bReverse, std::set<int>& Reversers, double& Cost, std::string& Why, ReverseResult& Rev, bool bAsIfAI) const
 	{
 		(void)M;
 		Spots.clear();
@@ -407,7 +407,7 @@ namespace Hts
 			if (Margin != nullptr) *Margin = Worst;
 			return true;
 		};
-		if (bPlayerSide)
+		if (bPlayerSide && !bAsIfAI)
 		{
 			// the AI does not command the player; but a player who stands alone where the other side fits past him has made the room already: he is the
 			// refuge, and the other side passes him (nobody waits in a bay for a truck that is parked)
@@ -724,6 +724,32 @@ namespace Hts
 		R.OptionA = (bOkA ? "can: " : "cannot: ") + WhyA;
 		R.OptionB = (bOkB ? "can: " : "cannot: ") + WhyB;
 		int Side = -1;
+		// nobody the AI commands can make room, but the player could: his option as if he were any driver is the hint (the HUD asks him; the AI waits)
+		R.HintPlayer = 0;
+		R.HintS = NoValue;
+		R.bHintReverse = false;
+		if (!bOkA && !bOkB)
+			for (int K = 0; K < 2 && R.HintPlayer == 0; ++K)
+			{
+				const std::vector<int>& Col = K == 0 ? R.ColA : R.ColB;
+				const std::vector<int>& Oth = K == 0 ? R.ColB : R.ColA;
+				if (Col.size() != 1 || Find(Col[0]) == nullptr || !Find(Col[0])->bPlayer) continue;
+				std::map<int, double> Sp, Ln;
+				bool bRv = false;
+				std::set<int> Rs;
+				double Cs = Unlimited;
+				std::string Wh;
+				ReverseResult Rr;
+				if (SideOption(C, Col, Oth, bRecover, M, Sp, Ln, bRv, Rs, Cs, Wh, Rr, true) && Sp.count(Col[0]) != 0)
+				{
+					R.HintPlayer = Col[0];
+					R.HintS = Sp[Col[0]];
+					R.bHintReverse = bRv;
+					(K == 0 ? R.OptionA : R.OptionB) += " | the player could: " + Wh;
+				}
+				else
+					(K == 0 ? R.OptionA : R.OptionB) += " | the player cannot either: " + Wh;
+			}
 		if (!bOkA && !bOkB)
 		{
 			R.bBlocked = true;
@@ -913,7 +939,10 @@ namespace Hts
 		// blocked: re-check now and then (the world may have changed: someone behind left)
 		if (R.bBlocked)
 		{
-			if (Time - M.BlockedAt >= Params.BlockedRecheck)
+			// the player did what the hint asked (he stands at the spot): re-plan now, not at the next re-check (rule 0 makes him the refuge)
+			const NegAgent* Hp = R.HintPlayer != 0 ? Find(R.HintPlayer) : nullptr;
+			const bool bHintDone = Hp != nullptr && std::fabs(Hp->V) < 0.3 && std::fabs(Hp->S - R.HintS) < 2.0;
+			if (bHintDone || Time - M.BlockedAt >= Params.BlockedRecheck)
 			{
 				++R.Replans;
 				Plan(C, M, Time, true);

@@ -122,6 +122,7 @@ namespace Hts
 	{
 		PlanMap.clear();
 		MeetingList.clear();
+		HintNow = PlayerHint();
 		Skipped = 0;
 		std::map<int, std::vector<NegAgent>> PerRoad;
 		std::set<int> Seen;
@@ -237,6 +238,18 @@ namespace Hts
 				if (R.YieldSide >= 0 && !IsNaN(R.RefugeS)) M.Targets[R.YieldSide == 0 ? R.LeadA : R.LeadB] = R.RefugeS;
 				if (Params.bExplain) M.Why = R.Rule + (R.Outcome.empty() ? std::string() : " | " + R.Outcome);
 				MeetingList.push_back(M);
+				if (R.HintPlayer != 0 && IsNaN(R.Ended) && !HintNow.bActive)
+					for (const NegAgent& A : Agents)
+						if (A.Id == R.HintPlayer)
+						{
+							HintNow.bActive = true;
+							HintNow.Meeting = R.Id;
+							HintNow.Road = RoadId;
+							HintNow.TargetS = R.HintS;
+							HintNow.bReverse = R.bHintReverse;
+							HintNow.Distance = std::fabs(R.HintS - A.S);
+							HintNow.Why = R.HintPlayer == R.LeadA ? R.OptionA : R.OptionB;
+						}
 			}
 			for (NegEvent& Ev : N.TakeEvents()) Recent.push_back(std::move(Ev));
 		}

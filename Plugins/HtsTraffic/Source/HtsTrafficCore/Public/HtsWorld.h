@@ -277,6 +277,8 @@ namespace Hts
 		/** For tests and the inspector: the junction control writes what it weighed about this vehicle into Junctions().DebugText every step (-1 = none). */
 		void WatchJunctionVerdict(int VehicleId) { Control.DebugId = VehicleId; }
 		const MeetingDirector& Director() const { return Meetings; }
+		/** The HUD's hint for the player (PlayerReverse): where to move his truck so that a meeting nobody else can solve ends; bActive false = none. */
+		const MeetingDirector::PlayerHint& MeetingHint() const { return Meetings.Hint(); }
 		/** Road ends where traffic may come in or go out of the world: a road end with no connector. */
 		struct Entry
 		{

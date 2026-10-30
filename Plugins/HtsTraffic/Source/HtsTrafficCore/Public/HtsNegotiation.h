@@ -121,6 +121,11 @@ namespace Hts
 		bool bReserved = false;                 // started before they could see each other: no refuge between them (section reservation, game policy)
 		std::string Outcome;                    // "passed", "blocked: ...", ...
 		double MinClearance = Unlimited;        // smallest box-to-box distance while alongside (mirrors counted)
+		// the player's hint: nobody else can make room, but he could (the same refuge and reverse rules as for an AI driver): where the middle of his
+		// truck has to go and whether he has to back up to get there. 0 = no hint
+		int HintPlayer = 0;
+		double HintS = NoValue;
+		bool bHintReverse = false;
 	};
 
 	class Negotiator
@@ -180,7 +185,7 @@ namespace Hts
 		void Plan(const Corridor& C, Live& M, double Time, bool bRecover);
 		void Run(const Corridor& C, Live& M, double Time);
 		bool SideOption(const Corridor& C, const std::vector<int>& Col, const std::vector<int>& Other, bool bRecover, Live& M, std::map<int, double>& Spots,
-			std::map<int, double>& Lines, bool& bReverse, std::set<int>& Reversers, double& Cost, std::string& Why, ReverseResult& Rev) const;
+			std::map<int, double>& Lines, bool& bReverse, std::set<int>& Reversers, double& Cost, std::string& Why, ReverseResult& Rev, bool bAsIfAI = false) const;
 		void Set(int Id, NegState To, const NegCommand& Cmd, double Time);
 		const NegAgent* Find(int Id) const;
 		/** Is there any spot between the two where one could stand and let the other by? */

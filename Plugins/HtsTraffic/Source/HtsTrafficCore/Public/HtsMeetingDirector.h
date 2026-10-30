@@ -114,6 +114,17 @@ namespace Hts
 		const Plan& PlanFor(int Id) const;
 		const std::unordered_map<int, Plan>& Plans() const { return PlanMap; }
 		const std::vector<Meeting>& Meetings() const { return MeetingList; }
+		/** The HUD's hint for the player (PlayerReverse): a meeting nobody the AI commands can solve, which he can by moving his truck to a refuge. */
+		struct PlayerHint
+		{
+			bool bActive = false;
+			int Meeting = 0, Road = -1;
+			double TargetS = NoValue; // where the middle of his truck has to go, on Road
+			bool bReverse = false;    // he backs up to it (else he pulls ahead into it)
+			double Distance = 0.0;    // how far, metres along the road
+			std::string Why;
+		};
+		const PlayerHint& Hint() const { return HintNow; }
 		/** Meetings that ended with everybody past each other. */
 		int Resolved() const { return ResolvedCount; }
 		/** Re-plans that changed nothing about who makes room (the negotiation latches its decision): kept for the panels, always 0. */
@@ -140,6 +151,7 @@ namespace Hts
 		std::vector<Meeting> MeetingList;
 		std::vector<NegEvent> Recent;
 		int ResolvedCount = 0, BlockedCount = 0, Skipped = 0;
+		PlayerHint HintNow;
 		int NextMeetingId = 1; // one counter for the meetings of every road (Negotiator::IdSource)
 	};
 

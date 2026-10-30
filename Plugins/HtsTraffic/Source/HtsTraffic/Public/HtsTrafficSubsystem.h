@@ -90,6 +90,9 @@ public:
 	void SetAmbient(float Daylight01, float FogVisibilityM);
 	float GetDaylight() const { return Daylight; }
 	float GetFogVisibilityM() const { return FogVisibilityM; } // with GetDaylight: the light the player's lamps switch by (Hts::StepPlayerLamps)
+	/** The HUD's hint for the player (PlayerReverse): a meeting that only he can end by moving his truck: where to (TargetS on Road), backing up or
+	 *  pulling ahead, how far. bActive false = nothing to show. Read after the step, every frame or a few times a second. */
+	Hts::MeetingDirector::PlayerHint GetMeetingHint() const { WaitStep(); return World.IsValid() ? World->MeetingHint() : Hts::MeetingDirector::PlayerHint(); }
 	/** The brain of a vehicle, or null (for tests and the inspector). */
 	const Hts::WorldVehicle* FindVehicle(int32 VehicleId) const { WaitStep(); return World.IsValid() ? World->Find(VehicleId) : nullptr; }
 

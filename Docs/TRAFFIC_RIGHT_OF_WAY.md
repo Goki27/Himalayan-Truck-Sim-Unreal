@@ -56,7 +56,7 @@ Speed comes from physics only (`HtsEnvelope`): curve speed from the lateral fric
 - Reverse feasibility means one continuous reverse along one of eight lines; shunting (multi-point) manoeuvres are not attempted.
 - Superelevation is not in the data: taken as zero.
 - Test roads are synthetic at real widths; the 1:1 Almora corridor and its terrain line of sight are not used yet.
-- A meeting with nowhere to pass ends Blocked; in view of the player it stands until it is out of view (then one side is removed, logged). The player-reverse hint (the HUD asking the player to back up when his column must move) is approved but not built yet.
+- A meeting with nowhere to pass ends Blocked; in view of the player it stands until it is out of view (then one side is removed, logged). When only the player can end it, the meeting carries the player-reverse hint (TrafficWorld::MeetingHint, UHtsTrafficSubsystem::GetMeetingHint: where to move his truck, backing up or pulling ahead, how far: his option worked out with the same refuge and reverse rules as for any driver); once he stands there, rule 0 ends the meeting. The HUD that shows it is not built here.
 - Junctions: on a link narrower than the trucks (2.2 m, World_TwoTrucksHeadOn) junction priority and the entry reservation can hold each other at one junction; out of view it ends by a removal. Not seen on the real-width soaks.
 - Shoulders and verges are never used (follow-up after the DEM edge kinds).
 - Graph v2 reading (open): links no vehicle class can climb (way 484273039, 79 %) are not closed by the traffic loader yet (CheckTraversable is not used for routing); at 1 % of mesh stations (one-vertex OSM corners) the mesh is narrower than the graph half width, so the corridor sees more room than the mesh there.

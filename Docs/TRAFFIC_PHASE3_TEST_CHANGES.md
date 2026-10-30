@@ -68,5 +68,5 @@ The DriverFuzz and ScenarioFuzz numbers are after the last negotiator fix (the b
 - World_TwoTrucksHeadOn on a 2.2 m link (narrower than the trucks): junction priority and the entry reservation hold each other at one junction; out of view it ends by a removal, in view they stand.
 - The old code also failed one test at each of seeds 7, 99 and 4242.
 
-## New (8, then 31 Oct: 12 more: the 10 scenarios 22-31 and the two P1 tests)
+## New (8, then 31 Oct: 14 more: the 10 scenarios 22-31, the two P1 tests, Scenario32_ThePlayerIsAskedToBackUpAndTheMeetingEnds and MeetingDirector_ThePlayerHintSaysWhereToBackUp (both red without the hint))
 OneWayArms_FourWayJunctionAtFullLoadDrains, OneWayArms_TwoJunctionsOnAShortLinkDrain, OneWayArms_IrcTwoLaneRoadNeverEngagesTheMetering, Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge (red before: the car reversed), Player_TheBodyKeepsTheTrucksOwnShapeForTheMeetings, Scenario21_WaitOppositeAPassingPlace (red before: oscillation PullIn/Reverse, 136 m reversed), Hill_APassGivenUpBesideAVehicleThatThenStandsIsNotHeldBesideItForEver (the soak is its real reproduction), Debug_HairpinRun (debug aid, runs only with --set hairpin=1).
