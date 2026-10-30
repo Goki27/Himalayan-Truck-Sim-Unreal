@@ -105,6 +105,23 @@ namespace
 		if (Val.IsValid() && Val->Type != EJson::Array && Val->Type != EJson::Object) Out = Val->AsString();
 	}
 
+	/** A flag read as the Python's truthiness of p.get(key, default) (apply_params: 1.0 if value else 0.0): absent -> untouched; null -> false; a bool -> it; a number -> nonzero; a text -> non-empty; a list / object -> non-empty. */
+	void BpBool(const TSharedPtr<FJsonObject>& J, const TCHAR* Key, bool& Out)
+	{
+		const TSharedPtr<FJsonValue> Val = J.IsValid() ? J->TryGetField(Key) : TSharedPtr<FJsonValue>();   // the raw field: a null is present and falsy (dict.get gives None), unlike BpField
+		if (!Val.IsValid()) return;
+		switch (Val->Type)
+		{
+		case EJson::Null: Out = false; break;
+		case EJson::Boolean: Out = Val->AsBool(); break;
+		case EJson::Number: Out = Val->AsNumber() != 0.0; break;
+		case EJson::String: Out = !Val->AsString().IsEmpty(); break;
+		case EJson::Array: Out = Val->AsArray().Num() > 0; break;
+		case EJson::Object: Out = Val->AsObject().IsValid() && Val->AsObject()->Values.Num() > 0; break;
+		default: break;
+		}
+	}
+
 	/** A JSON number at an index of a list (a bool or a numeric text is none). */
 	bool BpNumAt(const TArray<TSharedPtr<FJsonValue>>& A, int32 I, double& Out)
 	{
@@ -387,6 +404,7 @@ bool HtsBridgeParams::Parse(const TSharedPtr<FJsonObject>& Json, FBridgeParams& 
 	BpNum(Jhula, TEXT("sag_ratio"), TEXT("jhula.sag_ratio"), Out, Out.Jhula.SagRatio, Out.Jhula.bHasSag);
 	BpNum(Jhula, TEXT("tower_h_m"), TEXT("jhula.tower_h_m"), Out, Out.Jhula.TowerHM, Out.Jhula.bHasTower);
 	BpNum(Jhula, TEXT("walkway_m"), TEXT("jhula.walkway_m"), Out, Out.Jhula.WalkwayM, Out.Jhula.bHasWalkway);
+	BpBool(Jhula, TEXT("netting"), Out.Jhula.bNetting);
 	const TSharedPtr<FJsonObject> Culvert = BpObj(Json, TEXT("culvert"));
 	BpStr(Culvert, TEXT("downstream_side"), Out.Culvert.DownstreamSide);
 	BpNum(Culvert, TEXT("barrel_len_m"), TEXT("culvert.barrel_len_m"), Out, Out.Culvert.BarrelLenM, Out.Culvert.bHasBarrel);

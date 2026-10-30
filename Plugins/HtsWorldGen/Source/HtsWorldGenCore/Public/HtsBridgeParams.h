@@ -68,7 +68,7 @@ namespace HtsBridgeParams
 		FString Railing = TEXT("none");
 		struct FArch { double RiseM = NAN, RingDepthM = NAN, CushionM = NAN; FString Shape; bool bHasRise = false, bHasRing = false, bHasCushion = false; } Arch;
 		struct FTruss { double PanelM = NAN, DepthM = NAN; FString Form; bool bHasPanel = false, bHasDepth = false; } Truss;
-		struct FJhula { double SagRatio = NAN, TowerHM = NAN, WalkwayM = NAN; bool bHasSag = false, bHasTower = false, bHasWalkway = false; } Jhula;
+		struct FJhula { double SagRatio = NAN, TowerHM = NAN, WalkwayM = NAN; bool bHasSag = false, bHasTower = false, bHasWalkway = false; bool bNetting = true; } Jhula;   // bNetting: jhula.netting (schema ea9d8e69b; the GN Netting input: make_bridge_kit.apply_params sets 1.0 if the field is truthy or absent, else 0.0)
 		struct FCulvert { FString DownstreamSide = TEXT("left"); double BarrelLenM = NAN, CellHM = NAN; bool bHasBarrel = false, bHasCellH = false; } Culvert;
 		FString Material;
 		struct FAge { int32 Year = 0; double Weathering = 0.0; bool bHasYear = false; } Age;

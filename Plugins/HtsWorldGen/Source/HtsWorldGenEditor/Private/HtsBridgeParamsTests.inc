@@ -1,6 +1,6 @@
 // Included by HtsCorridorSelfTest.cpp (namespace HtsCorridorTests) after #include "HtsBridgeParams.h"; call BridgeParams(C) from Main.
 // The bridge parameter core (HtsBridgeParams.h): the 64 checks of Tools/blender/bridges/check_bridge_params.py, same numbers, in its order (B1-B64), on the Python's hand-made
-// files; then the 9 example files + the Kosi of Data/Bridges (B65, B66) and two break tests (B67, B68).
+// files; then the 9 example files + the Kosi of Data/Bridges (B65, B66) and two break tests (B67, B68); the netting flag (B69).
 
 void BridgeParams(FChecks& C)
 {
@@ -212,5 +212,14 @@ void BridgeParams(FChecks& C)
 		TArray<FString> Qe;
 		const bool bLoaded = LoadFile(Data / TEXT("no_such_bridge_file.json"), Q, Qe);
 		C.Check(!bLoaded && Qe.Num() == 1 && Qe[0].Contains(TEXT("cannot read"), ESearchCase::CaseSensitive) && Q.Type.IsEmpty(), FString::Printf(TEXT("B68 break: a file that does not exist is refused with one message, the struct untouched (%s)"), Qe.Num() ? *Qe[0] : TEXT("-")));
+	}
+
+	// ---- B69: jhula.netting (schema ea9d8e69b) read as the Python's truthiness at the GN's Netting input: absent / true / "x" / [1] -> on; false / 0 / null / "" / [] -> off
+	{
+		const bool bOn = Make(TEXT("\"type\": \"jhula\", \"spans_m\": [80.0], \"jhula\": {\"sag_ratio\": 0.09}")).Jhula.bNetting && Make(TEXT("\"jhula\": {\"netting\": true}")).Jhula.bNetting
+			&& Make(TEXT("\"jhula\": {\"netting\": \"x\"}")).Jhula.bNetting && Make(TEXT("\"jhula\": {\"netting\": [1]}")).Jhula.bNetting && Make(TEXT("\"jhula\": {\"netting\": 2}")).Jhula.bNetting;
+		const bool bOff = !Make(TEXT("\"jhula\": {\"netting\": false}")).Jhula.bNetting && !Make(TEXT("\"jhula\": {\"netting\": 0}")).Jhula.bNetting && !Make(TEXT("\"jhula\": {\"netting\": null}")).Jhula.bNetting
+			&& !Make(TEXT("\"jhula\": {\"netting\": \"\"}")).Jhula.bNetting && !Make(TEXT("\"jhula\": {\"netting\": []}")).Jhula.bNetting;
+		C.Check(bOn && bOff, FString::Printf(TEXT("B69 jhula.netting: absent, true, a non-empty text, a list and 2 are on; false, 0, null, an empty text and an empty list are off (on %d, off %d)"), bOn ? 1 : 0, bOff ? 1 : 0));
 	}
 }

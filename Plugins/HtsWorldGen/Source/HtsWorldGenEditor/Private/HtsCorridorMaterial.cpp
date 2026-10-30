@@ -271,6 +271,6 @@ bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI,
 		OutReport += FString::Printf(TEXT("  %s = (%.3f, %.3f, %.3f)  (albedo %.3f -> %.3f: x %.3f; %s)\n"), MatSurfaces[i].TintParam, New.R, New.G, New.B, Y[i], Y[i] * K[i],
 			K[i], i < 2 ? TEXT("grass mix target 0.21, Oke 1987 Table 1.1 grass 0.16-0.26") : (i == 2 ? TEXT("soil target 0.20, design value inside Oke 1987's 0.05-0.40 (head: 0.15-0.25)") : TEXT("rock kept inside 0.10-0.30, else pulled to 0.20 (head 31 Oct)")));
 	}
-	OutReport += FString::Printf(TEXT("  albedo: grass mix %.3f -> %.3f, dirt %.3f -> %.3f, rock %.3f -> %.3f (Rec.709 Y of the linear base colour; measured from the texture sources, every 4th texel)\n"), GrassY, GrassY * Kg, Y[2], Y[2] * Kd, Y[3], Y[3] * Kr);
+	OutReport += FString::Printf(TEXT("  albedo: grass mix %.3f -> %.3f, dirt %.3f -> %.3f, rock %.3f -> %.3f (Rec.709 Y of the linear base colour; measured from the texture sources, every 4th texel)\n"), GrassY, GrassY * K[0], Y[2], Y[2] * K[2], Y[3], Y[3] * K[3]);   // the clamped factors (the per-surface lines above): the summary once printed the raw wish (look13, 31 Oct)
 	return true;
 }
