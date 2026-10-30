@@ -7,10 +7,10 @@ What a wheel's grip is, where each number comes from, how sure we are, and which
 | Claim | Class |
 |---|---|
 | Grip core `Vehicle/Core/HtsVehGrip.h` (surface + weather -> `Mu`, `RollMul`), 11-surface table now reachable | Implemented, Automated tests passed |
-| Wheel ground callback sets `Mu`, `RollMul`, `Surface` per hit from the physical material and the sampled weather (`HtsVehicleSim.cpp`) | Implemented, Compiled (see "Compiled" below) |
+| Wheel ground callback sets `Mu`, `RollMul`, `Surface` per hit from the physical material and the sampled weather (`HtsVehicleSim.cpp`) | Implemented, Compiled (UE game module in a private copy; the main editor build after aca8caed2 renamed two locals that hid a unity-build name), In-game validated for the weather part |
 | Pawn samples the world state 4x/s and pushes it by value (`HtsTruckPawn.cpp`, `HtsGripAt`) | Implemented, Compiled |
 | Braking distance dry / wet / puddles / snow / ice, rigid truck (Tahr 6x4), empty and laden, vs sourced bands | Automated tests passed (`Test_Grip.cpp`) |
-| A wet road changes the stopping distance in the running game | **Not tested** (needs the main editor build; recipe below) |
+| A wet road changes the stopping distance in the running game | **In-game validated** (editor Play, 6 runs, table below; not a packaged build; snow and ice not exercised in game) |
 | Surface by physical material on the real roads and terrain | **Known limitation**: no `PM_HTS_*` asset exists in `Content` (the `Physics` folder is empty) and no road material carries one, so every wheel is "dry asphalt x weather" today |
 | Surface by road class | Not implemented (the road meshes carry no per-hit class; see limitations) |
 | Speed dependence of wet grip, hydroplaning, temperature of the rubber, tyre pressure/wear | **Known limitation**, not modelled |
@@ -98,9 +98,20 @@ Measured (60 km/h, flat, full pedal, ABS), the numbers behind the bands:
 
 The laden truck is brake-limited on dry (0.55 g brakes) and barely feels the wet; the empty truck is tyre-limited and stops 43 % longer in the wet. This is how a real heavy truck with brakes sized for the gross mass behaves.
 
-## In-game check (recipe; not yet run)
+## In-game check (run 29 Oct 2026, editor Play, main editor with commit 0399c84ec + aca8caed2)
 
-After the grip code is in the main tree and the main editor is rebuilt (editor lock, head's go): `bash claude_temp/grip/gen_stop_args.sh X Y YAW` for a straight paved stretch, copy `stop_ClearNoon_laden.json` to `Data/Generated/ue_drive_args.json`, Play, read the log for the distance between brake onset and speed < 0.5 m/s; repeat for `OvercastWet` and `SnowPass`, empty and laden. Expected from the unit tests: wet longer than dry (laden +3 %, empty +43 %), snow 2.4x, with the weather presets' own wetness values (the preset sets how wet the road is, so the stop will land between the dry and soaked rows).
+Setup: Tahr (`heavy_tahr`, slip driveline) on the 614 m straight of SH37 (road graph uid 2205, 0.5 % slope, paved class 1; the truck starts at x -2022.34 y 5319.78 yaw 97.8, 20 m into the straight), 16.7 m/s at the start, throttle off, full service brake from t = 2.0 s, via `Data/Generated/ue_drive_args.json` (`weather_preset`, `script`, `start_speed`, `cargo`). One Play session per case, same seed (12345). Driver: `claude_temp/grip/run_stop_matrix.sh`. The only thing that changes between the runs is the weather preset. The stop distance is measured from the brake onset (speed 15.2-15.6 m/s then: the truck coasts and the road is not perfectly smooth) to speed < 0.3 m/s from the 0.5 s truck log.
+
+| Case (weather at the truck, from the weather log) | grip scale | laden (18.5 t cargo, 28 t) stop m / mean decel | empty (9.5 t) stop m / mean decel |
+|---|---|---|---|
+| ClearNoon: dry road | 1.00 | 26.7 / 0.47 g | 17.0 / 0.69 g |
+| OvercastWet: wet 0.46-0.49, puddle 0.74-0.77 | 0.79 | 29.0 / 0.43 g | not run |
+| SnowPass: wet 1.0, 3 C, light rain, no snow or ice at 195 m | 0.65 | 30.5 / 0.41 g | not run |
+| StormAfternoon: wet 1.0, puddle 1.0, rain 35 mm/h | 0.55 | 32.7 / 0.38 g | 28.3 / 0.42 g |
+
+Reading it: the weather alone lengthens the stop, in the order of the road state; the laden truck, brake-limited on dry, loses 9-22 %, the empty truck, tyre-limited, 66 % (storm / dry). The harness predicted +15 % laden and +65 % empty for the soaked-with-standing-water case, and its dry laden stop scaled to this entry speed (30.7 m x (15.6 / 16.7)^2 = 26.8 m) agrees with the 26.7 m measured. Evidence: logs `claude_temp/grip/out/stop_<Preset>_<load>.log`, the weather at the start of each run `claude_temp/grip/out/weather_at_start.txt`, console `claude_temp/grip/out_matrix_console.log`.
+
+Limits of this check: Editor Play, not a packaged build; one run per case, no repeats (the physics is deterministic at a fixed step but the Play timing is not); the 0.5 s log resolution gives about +-0.5 m on the distance; the truck started from the same spot each time but the coasting and the road bumps (grade swings of up to 9 % in the log, a road-mesh matter) change the entry speed by 0.4 m/s. The sampled weather is the road-band state at 195 m, so snow and ice were NOT exercised in game (SnowPass is cold rain at that altitude): snow and ice stay Automated-tests-only. The wheels' surface was dry asphalt throughout (no physical-material assets), so the effect shown is the weather part of the grip only.
 
 ## Files
 
