@@ -69,3 +69,7 @@ The recorded cracks and rumbles replace the synthesiser's thunder when the files
 - Tarpaulin: 12 t of cargo -> 0.74 outside at 47 mm/h, 0.09 in the cab. Gutter 0.11 beside village houses. Place cache 0.2-0.6 ms every 20 s.
 - Why the earlier runs missed these: the weather presets freeze the weather clock (lightning only comes from clock steps); a route run never reads the driver's keys (harness limit, not a player issue); the "cargo" drive argument is in tonnes.
 - Open: trees. The forest's instances have no collision (by design), so they are now counted from the instanced meshes, but at a spot where the baked forest has ~26 trees within 40 m the cache found only the 105 village sets. The diagnostic line RAINPLACE (39571231f) is not in a built binary yet; follow-up.
+
+## In-game runs D / E: trees (30 Oct 18:24-19:17)
+- The place cache finds 75-106 forest tree sets and 30-58 village house sets in 0.3-0.8 ms every 20 s; the forest's engine bounds hold their instances (0 sets off, run E 18:49).
+- Along the 150 s route at 8 mm/h the forest stands 89-199 m from the cut road: no tree within 40 m, so the first rule (a dozen trees within 40 m) never heard it. With the spreading rule (a353cdbe3, main 5b14fdde8): 7 trees within 150 m, nearest 89-105 m -> foliage 0.02, leaves_heavy 0.002-0.004 under the steady bed 0.335; houses within 40 m 0-9 -> gutter. The leaves voice works end to end; on this road it is faint because the trees are far (cut slopes between road and forest are not modelled).
