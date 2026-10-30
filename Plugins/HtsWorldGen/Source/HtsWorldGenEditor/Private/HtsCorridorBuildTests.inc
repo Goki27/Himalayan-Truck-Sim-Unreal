@@ -13,6 +13,62 @@ void CorridorGeometry(FChecks& C)
 		Densify({ FVector2d(1, 1), FVector2d(1, 1) }, 5.0, Out);
 		C.Check(Out.Num() == 2, TEXT("K1 a zero-length segment densifies to its two points (no division by zero)"));
 	}
+	// K15 corner fit (head 30 Oct: the NH read as a polyline with sharp corners; fit curves within OSM's accuracy, nothing widened)
+	{
+		auto SegD = [](const FVector2d& P, const FVector2d& A, const FVector2d& B) { const FVector2d D = B - A; const double L2 = D.SizeSquared(); const double T = L2 > 0 ? FMath::Clamp(((P - A) | D) / L2, 0.0, 1.0) : 0.0; return (P - (A + D * T)).Size(); };
+		auto LineD = [&](const FVector2d& P, const TArray<FVector2d>& L) { double D = TNumericLimits<double>::Max(); for (int32 i = 1; i < L.Num(); ++i) D = FMath::Min(D, SegD(P, L[i - 1], L[i])); return D; };
+		auto MaxTurnDeg = [](const TArray<FVector2d>& L) { double M = 0; for (int32 i = 1; i + 1 < L.Num(); ++i) { const FVector2d A = L[i] - L[i - 1], B = L[i + 1] - L[i]; if (A.Size() < 1e-9 || B.Size() < 1e-9) continue; M = FMath::Max(M, FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(A ^ B), A | B))); } return M; };
+		auto MaxStep = [](const TArray<FVector2d>& L) { double M = 0; for (int32 i = 1; i < L.Num(); ++i) M = FMath::Max(M, (L[i] - L[i - 1]).Size()); return M; };
+		// an evenly mapped curve: 24 vertices on a 60 m circle (15 degrees each), the arcs give back the circle tangent to the chords: 60 cos 7.5 = 59.49 m
+		TArray<FVector2d> Ring; TArray<bool> Free;
+		for (int32 i = 0; i <= 12; ++i) { const double A = FMath::DegreesToRadians(15.0 * i); Ring.Add(FVector2d(60 * FMath::Cos(A), 60 * FMath::Sin(A))); Free.Add(false); }
+		TArray<double> Rr; CornerRadii(Ring, Free, 6.0, Rr);
+		C.Check(Rr.Num() == 13 && Rr[0] == 0.0 && Rr[12] == 0.0, TEXT("K15 the two ends are never rounded"));
+		C.Near(Rr.Num() == 13 ? Rr[6] : 0.0, 60.0 * FMath::Cos(FMath::DegreesToRadians(7.5)), 1e-6, TEXT("K15 an evenly mapped 60 m curve: arc radius = the circle tangent to its chords (59.49 m)"));
+		TArray<FVector2d> Fit; TArray<int32> At; FitPlan(Ring, Rr, 5.0, Fit, &At);
+		TArray<FVector3d> Fit3; for (const FVector2d& P : Fit) Fit3.Add(FVector3d(P.X, P.Y, 0));
+		TArray<double> Rad; Radii(Fit3, 10.0, Rad);
+		C.Near(Rad.Num() ? FMath::Abs(Rad[Rad.Num() / 2]) : 0.0, 59.49, 0.6, TEXT("K15 the fitted curve's radius mid-way is the circle's (10 m chords, 1 %)"));
+		C.Check(MaxTurnDeg(Fit) <= 10.0 + 1e-6 && MaxTurnDeg(Ring) > 14.9, FString::Printf(TEXT("K15 no corner left on a free curve: at most 10 degrees between two steps (got %.2f; the OSM line has 15)"), MaxTurnDeg(Fit)));
+		C.Check(MaxStep(Fit) <= 5.0 + 1e-9, TEXT("K15 fitted steps <= StepM"));
+		C.Check(At.Num() == 13 && (Fit[At[0]] - Ring[0]).Size() < 1e-12 && (Fit[At[12]] - Ring[12]).Size() < 1e-12, TEXT("K15 the ends stay exactly where OSM maps them"));
+		bool bNear = At.Num() == 13; for (int32 i = 1; bNear && i < 12; ++i) bNear = (Fit[At[i]] - Ring[i]).Size() <= 6.0 + 1e-9 && LineD(Ring[i], Fit) >= (Fit[At[i]] - Ring[i]).Size() - 1e-6;
+		C.Check(bNear, TEXT("K15 each node's point is the fitted line's point nearest the node, within the tolerance"));
+		// a hairpin mapped with ONE vertex: 115 degrees, 60 m legs; only the tolerance limits the arc: R = 6 / (sec 57.5 - 1) = 6.97 m, the node 6 m from the arc
+		const TArray<FVector2d> Pin = { FVector2d(0, 0), FVector2d(60, 0), FVector2d(60 + 60 * FMath::Cos(FMath::DegreesToRadians(115.0)), 60 * FMath::Sin(FMath::DegreesToRadians(115.0))) };
+		CornerRadii(Pin, { false, false, false }, 6.0, Rr);
+		C.Near(Rr.Num() == 3 ? Rr[1] : 0.0, 6.0 / (1.0 / FMath::Cos(FMath::DegreesToRadians(57.5)) - 1.0), 1e-9, TEXT("K15 a one-vertex hairpin: the arc as large as the tolerance lets it (6.97 m)"));
+		FitPlan(Pin, Rr, 5.0, Fit, &At);
+		double Off = 0; for (const FVector2d& P : Fit) Off = FMath::Max(Off, LineD(P, Pin));
+		C.Near(At.Num() == 3 ? (Fit[At[1]] - Pin[1]).Size() : 0.0, 6.0, 0.05, TEXT("K15 the hairpin's node lies 6 m from the arc's middle"));
+		C.Check(Off <= 6.0 + 1e-9 && MaxTurnDeg(Fit) <= 10.0 + 1e-6, FString::Printf(TEXT("K15 the fitted hairpin stays within 6 m of the OSM line and turns in steps of 10 degrees or less (%.2f m, %.2f deg)"), Off, MaxTurnDeg(Fit)));
+		// a fixed vertex (a junction) keeps its corner exactly
+		CornerRadii(Pin, { false, true, false }, 6.0, Rr);
+		FitPlan(Pin, Rr, 5.0, Fit, &At);
+		C.Check(Rr[1] == 0.0 && At.Num() == 3 && (Fit[At[1]] - Pin[1]).Size() < 1e-12, TEXT("K15 a shared node is not rounded: it stays on the line where OSM maps it"));
+		// tolerance 0, or all radii 0 = Densify exactly (the old processed line)
+		TArray<FVector2d> D0, F0; TArray<int32> A0, B0;
+		CornerRadii(Ring, Free, 0.0, Rr); Densify(Ring, 5.0, D0, &A0); FitPlan(Ring, Rr, 5.0, F0, &B0);
+		bool bSame = D0.Num() == F0.Num() && A0 == B0; for (int32 i = 0; bSame && i < D0.Num(); ++i) bSame = D0[i] == F0[i];
+		C.Check(bSame, TEXT("K15 tolerance 0: the plan is the OSM polyline densified (nothing moved)"));
+		// break: a collinear vertex, a zero-length segment, a reversal spike, two nodes only, an empty line
+		CornerRadii({ FVector2d(0, 0), FVector2d(5, 0), FVector2d(10, 0) }, {}, 6.0, Rr);
+		C.Check(Rr.Num() == 3 && Rr[1] == 0.0, TEXT("K15 a vertex on a straight is not rounded"));
+		CornerRadii({ FVector2d(0, 0), FVector2d(5, 0), FVector2d(5, 0), FVector2d(5, 5) }, {}, 6.0, Rr);
+		C.Check(Rr.Num() == 4 && Rr[1] == 0.0 && Rr[2] == 0.0, TEXT("K15 a duplicate node: no arc on the zero-length segment (no NaN)"));
+		CornerRadii({ FVector2d(0, 0), FVector2d(20, 0), FVector2d(0, 0.1) }, {}, 6.0, Rr);
+		C.Check(Rr.Num() == 3 && Rr[1] == 0.0, TEXT("K15 a reversal spike (over 179 degrees) is a mapping error, not a bend: not rounded"));
+		FitPlan({ FVector2d(0, 0), FVector2d(12, 0) }, { 0.0, 0.0 }, 5.0, Fit, &At);
+		C.Check(Fit.Num() == 4 && At == TArray<int32>({ 0, 3 }), TEXT("K15 two nodes: a densified straight"));
+		FitPlan({}, {}, 5.0, Fit, &At);
+		C.Check(Fit.Num() == 0 && At.Num() == 0, TEXT("K15 an empty line stays empty"));
+		// tight zigzag: short legs keep each arc within its half of the segment (the arcs never overlap, the line never runs backwards)
+		const TArray<FVector2d> Zig = { FVector2d(0, 0), FVector2d(10, 0), FVector2d(12, 8), FVector2d(22, 8), FVector2d(24, 0), FVector2d(34, 0) };
+		CornerRadii(Zig, {}, 6.0, Rr); FitPlan(Zig, Rr, 5.0, Fit, &At);
+		bool bFwd = true; for (int32 i = 1; i < Fit.Num(); ++i) bFwd &= ((Fit[i] - Fit[i - 1]) | FVector2d(1, 0)) >= -1e-9;
+		bool bOrder = At.Num() == Zig.Num(); for (int32 i = 1; bOrder && i < At.Num(); ++i) bOrder = At[i] > At[i - 1];
+		C.Check(bFwd && bOrder && MaxTurnDeg(Fit) <= 10.0 + 1e-6, FString::Printf(TEXT("K15 a tight zigzag: arcs stay in their half segments, the line runs forward, node points in order (max turn %.2f deg)"), MaxTurnDeg(Fit)));
+	}
 	{
 		TArray<FVector3d> Flat, Ramp, Spike;
 		for (int32 i = 0; i <= 200; ++i) { Flat.Add(FVector3d(i, 0, 50)); Ramp.Add(FVector3d(i, 0, 0.1 * i)); Spike.Add(FVector3d(i, 0, i == 100 ? 10.0 : 0.0)); }
@@ -202,6 +258,26 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 	TArray<FTest> Tests; Accept(Cor, O, M, T, Tests);
 	for (const FTest& X : Tests) C.Check(X.bPass, FString::Printf(TEXT("K9 acceptance %s on the synthetic corridor: %s = %g %s %s"), *X.Id, *X.What, X.Value, *X.Unit, *X.Detail.Left(200)));
 	C.Check(Tests.Num() >= 14, TEXT("K9 all acceptance tests ran"));
+	// K15 the corner fit in the build: node 2 (shared by ways 100 and 101) is kept exactly; the acceptance sees a plan moved past the OSM accuracy, and a corner put back
+	{
+		auto Find = [](const TArray<FTest>& Ts, const TCHAR* Id) { for (const FTest& X : Ts) if (X.Id == Id) return &X; return (const FTest*)nullptr; };
+		const FRoad& A = Cor.Roads[0];
+		bool bKept = A.CornerR.Num() == A.OsmGrid.Num() && A.CornerR.Num() == 3 && A.CornerR[1] == 0.0;
+		bool bOnLine = false; for (const FVector3d& P : A.Centre) bOnLine |= FVector2d(P.X - A.OsmGrid[1].X, P.Y - A.OsmGrid[1].Y).Size() < 1e-9;
+		bKept &= bOnLine;
+		C.Check(bKept, TEXT("K15 the junction node 2 is not rounded (it is shared with way 101)"));
+		const FTest* T17 = Find(Tests, TEXT("C17"));
+		C.Check(T17 && T17->bPass && T17->Detail.Contains(TEXT("80 m and over")), TEXT("K15 C17 reports the route's radius bands"));
+		FCorridor Moved = Cor; for (FVector3d& P : Moved.Roads[0].Centre) P.Y += 7.0;
+		TArray<FTest> Tm; Accept(Moved, O, M, T, Tm);
+		const FTest* T4 = Find(Tm, TEXT("C04")); const FTest* T5 = Find(Tm, TEXT("C05"));
+		C.Check(T4 && !T4->bPass && T5 && !T5->bPass, TEXT("K15 break: a plan moved 7 m (past the 6 m OSM accuracy) fails C04 and C05"));
+		FCorridor Kinked = Cor; FRoad& Kr = Kinked.Roads[0];
+		if (Kr.Centre.Num() > 4) { Kr.Centre[2].Y += 3.0; }
+		TArray<FTest> Tk; Accept(Kinked, O, M, T, Tk);
+		const FTest* T16 = Find(Tk, TEXT("C16"));
+		C.Check(T16 && !T16->bPass && T16->Value >= 1.0, TEXT("K15 break: a corner put into the centreline away from a kept node fails C16"));
+	}
 	// graph v2 (agreed with traffic 30 Oct): read back with the engine's JSON parser
 	{
 		const FString GFile = Work / TEXT("graph_v2.json");

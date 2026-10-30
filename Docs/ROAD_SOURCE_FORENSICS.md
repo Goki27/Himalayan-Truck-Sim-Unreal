@@ -349,7 +349,7 @@ Code lives in the private copy `HtsDevRoad1to1` (not in the main tree yet). Outp
 **Why not UTM 44N.** At Almora UTM 44N is 1.34° off its meridian, at k = 0.99981. Over a 1,640 m relief that adds 0.04 % (C01 test G6). A ground grid is 2 ppm from the projection.
 
 **Processing.**
-- The OSM polyline is densified to 5 m steps. Points are only added on segments; no plan smoothing.
+- The OSM polyline is densified to 5 m steps. Since 30 Oct (9.11) every free corner is first rounded by a circular arc, at most 6 m (OSM's positional accuracy) from the node; ends and shared nodes stay exactly. Before that: points only added on segments, no plan smoothing.
 - Heights are the DEM's, smoothed with a Gaussian of σ 30 m along the road (heights only).
 - Ways tagged as bridges or tunnels run straight between their end heights.
 
@@ -545,7 +545,7 @@ OSM data © OpenStreetMap contributors, ODbL 1.0. SRTM GL1: NASA / USGS.
 | Break runs | same map again refused; -Replace over an existing map rebuilt it (check PASS); a roads folder without its frame refused; cells of another square refused (unit test) |
 
 **Known limitations (not hidden, numbers above):**
-1. **Narrowed at under-resolved OSM corners.** OSM maps some hairpins with one vertex (the NH at (2490, -83) turns 115 degrees at a single point). A full-width band around such a corner folds on its inner side, so the mesh's inner edge is pulled in there: 861 stations (1 %), 59 strips. Since ml / mr (30 Oct) the graph carries the mesh's own edges, so traffic and the mesh agree (option a, done). Still open: (b) round under-resolved corners with the smallest radius the width allows (moves the centreline up to about 3 m at such corners: a change to the no-plan-smoothing rule, a producer decision).
+1. **Narrowed at under-resolved OSM corners.** OSM maps some hairpins with one vertex (the NH at (2490, -83) turns 115 degrees at a single point). A full-width band around such a corner folds on its inner side, so the mesh's inner edge is pulled in there: 861 stations (1 %), 59 strips. Since ml / mr (30 Oct) the graph carries the mesh's own edges, so traffic and the mesh agree (option a, done). Still open: (b) round under-resolved corners with the smallest radius the width allows (moves the centreline up to about 3 m at such corners: a change to the no-plan-smoothing rule, a producer decision). **Done 30 Oct (9.11):** corners rounded within the OSM accuracy; 861 stations / 59 strips became 4 / 4 (worst 0.41 m).
 2. **C06 at 4 points.** Way 684112193 follows the NH's height at their junction (the two smoothed profiles disagree by 11.8 m there); 37 m from the node it lies 16.0-16.9 m under the DEM (limit 16 m, the DEM's LE90). Acceptance 16 of 17. **Checked 30 Oct (read-only, `out/ar_roads/corridor.json`, `graph_v2.json`): most likely a DEM error on a sidehill, not a profile error.** At the junction node (11037, -3047) the joined profile is 0.8 m under the DEM. Going north, the DEM along the road line rises from 1,532.6 m to 1,551.5 m in 45 m (42 %). The road stays at 1,532-1,535 m. The road's own smoothed profile before the join would have climbed about 14 m in 37 m (38 %). A secondary road cannot climb 38 %, far above any IRC:52 design grade, so the DEM, not the road, is what rises. Graph v2 gives both sides there as steep cross slopes (left -0.33, right +0.30 m/m): the road crosses a hillside. On such a slope, the 30 m DEM cell, or a horizontal shift of 1-2 cells, takes its height from the slope above the road, as it would for a bench or cutting. Whether it is a cutting cannot be confirmed without imagery or a survey (none on disk). C06 is not loosened: it stays FAIL at these 4 points, with this explanation.
 3. **Height conflicts in the data.** Way 484273039 (service, 10 m) joins two roads whose heights differ by 8 m: 79 % between them (logged). Three more roads need 6-10 % from their junctions. Not drivable as data; traffic should treat such links as closed.
 4. **Overlaps.** 5 of 1,662 traced points lie under another road surface 2-20 cm above (junction surfaces over strip ends): small steps.
@@ -567,6 +567,38 @@ OSM data © OpenStreetMap contributors, ODbL 1.0. SRTM GL1: NASA / USGS.
 | Kerb returns at junctions | 2.6-5 m by class | 19:1 mesher FilletM, **design value** | Junction corners too tight for the Tahr's swept path |
 | Landscape grid | 4 m | Chosen to hold 32.5 km in 8,129 vertices (9.7), **design value** | Terrain detail under 4 m lost; the seat lowers up to one cell beside a road |
 | Truck | `heavy_tahr` catalogue | `Data/Vehicles/catalogue.json` (9.3) | As the catalogue |
+| Corner fit: largest node move | 6 m | OSM vs Ordnance Survey mean offset about 6 m (Haklay 2010, Environment and Planning B 37(4) 682-703; London, not Kumaon) | Kumaon imagery may be worse (a real bend further off) or better (we move a node more than needed) |
+| Corner fit: arc point spacing | 10 degrees, 5 m | **Design value** | A visible facet on a tight arc (none at 10 degrees from the cab) |
+| IRC radius bands (C17, information only) | NH ruling 80 m, absolute 50 m; hairpin inner edge 14 m | IRC:SP:48-1998 as quoted by Arunachal PWD SK chapter 6 (secondary); IRC:52 hairpin 14 m from secondary sources only (the IRC PDF is a scan, not readable here) | The bands only label the route, nothing is changed to meet them |
+
+### 9.11 Corner fit: the roads follow curves, not the OSM polyline (30 Oct 2026)
+
+**Why.** Next to a real photo of the hairpin (head, 30 Oct), the NH read as straight pieces with sharp corners: OSM maps a curve by points on its centreline, and the corridor drew the chords between them.
+
+**Method** (`HtsCorridor::CornerRadii`, `FitPlan`, `PlanOf`):
+- At every free OSM vertex, a circular arc tangent to both neighbour segments. Its tangent points lie at the middle of the shorter neighbour segment, so an evenly mapped curve gives back its own circle: the one tangent to its chords (24 points on a 60 m circle give 59.49 m, test K15).
+- The arc is shrunk until the node is at most 6 m from it (OSM's positional accuracy, table above). A hairpin mapped with one vertex (115 degrees) gets a 6.97 m arc, its node 6 m from the arc's middle.
+- Kept exactly: the ends of a way, and every node another road (or the same road again) passes. Junctions, route legs and junction heights use those nodes.
+- Nothing is widened. The width record, heights from the DEM, the height smoothing and the junction heights are unchanged; they run on the fitted line.
+- Every reader of node positions on the centreline goes through `PlanOf`, so they all see the same line.
+
+**Measured on Almora-Ranikhet (the same code with `-PlanTol=0` as "before"):**
+
+| | Before (as mapped) | After (fitted) |
+|---|---|---|
+| Nodes rounded / kept | 0 / all | 7,083 / 283 (kept: worst 0.0000 m off) |
+| Largest node move (C04), largest line offset (C05) | 0 / 0 | 6.00 m / 5.83 m (limit 6) |
+| Corners over 10 degrees between two 5 m steps | 5,545 | 27, all at shared or end nodes (C16: 0 at free nodes) |
+| Plan length, 83 roads | 199.603 km | 195.876 km (-1.87 %: chords cut) |
+| Mesh narrower than the width record | 861 stations, 59 strips, worst 2.57 m | 4 stations, 4 strips, worst 0.41 m |
+| Route length under 14 m radius / 14-30 / 30-50 / 50-80 / 80+ (C17) | 1.35 % / 9.60 / 10.38 / 10.13 / 68.5 | 0.93 % / 7.04 / 9.50 / 11.21 / 71.31 |
+| Hairpins (120 degrees in 60 m), smallest radius (C08) | 45, 5.04 m | 39 (37 fit the Tahr), 4.69 m (at a kept junction corner) |
+| C06 (profile vs DEM, limit 16 m) | FAIL 4 points, 16.86 m | FAIL 7 points, 16.19 m, the same sidehill spot on way 684112193 (9.10, limit 2), not loosened |
+| Level (private copy, 651 road cells) | 1,662 traces, 5 overlaps up to 20.1 cm | 1,664 traces, 0 missed, worst 0.000 cm, 1 overlap of 18.8 cm |
+
+The 14 m band: 0.93 % of the route (about 0.5 km) is still tighter than the IRC hairpin inner edge. These are real tight bends as mapped (nodes 2-5 m apart), or corners kept at junctions. They are labelled, not changed.
+
+**Tests:** K15 (16 checks: circle, one-vertex hairpin, kept junction, tolerance 0 = Densify exactly, collinear, duplicate node, reversal spike, two nodes, empty, tight zigzag); C04 / C05 / C16 break tests (a plan moved 7 m fails C04 and C05, a corner put back fails C16). CorridorSelfTest 341 of 341.
 
 ---
 

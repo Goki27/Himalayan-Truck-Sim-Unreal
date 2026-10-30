@@ -124,9 +124,8 @@ double HtsCorridor::JoinHeights(FCorridor& C)
 	for (int32 r = 0; r < NR; ++r)
 	{
 		const FRoad& R = C.Roads[r];
-		TArray<FVector2d> Plan, Dense;
-		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
-		Densify(Plan, C.Spec.StepM, Dense, &VAt[r]);
+		TArray<FVector2d> Dense;
+		PlanOf(R, C.Spec.StepM, Dense, &VAt[r]);
 		if (Dense.Num() != R.Centre.Num() || VAt[r].Num() != R.NodeIds.Num()) { VAt[r].Reset(); continue; }        // not a centreline of this build: left alone
 		S[r].SetNum(R.Centre.Num());
 		for (int32 i = 0; i < R.Centre.Num(); ++i) S[r][i] = i ? S[r][i - 1] + CorLen2(R.Centre[i - 1], R.Centre[i]) : 0.0;
@@ -269,6 +268,75 @@ void HtsCorridor::Densify(const TArray<FVector2d>& In, double StepM, TArray<FVec
 	}
 }
 
+void HtsCorridor::CornerRadii(const TArray<FVector2d>& In, const TArray<bool>& Fixed, double ToleranceM, TArray<double>& OutR)
+{
+	OutR.Init(0.0, In.Num());
+	if (!(ToleranceM > 0.0)) return;
+	for (int32 i = 1; i + 1 < In.Num(); ++i)
+	{
+		if (Fixed.IsValidIndex(i) && Fixed[i]) continue;
+		const FVector2d A = In[i] - In[i - 1], B = In[i + 1] - In[i];
+		const double La = A.Size(), Lb = B.Size();
+		if (!(La > 1e-6 && Lb > 1e-6)) continue;
+		const double TurnDeg = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(A ^ B), A | B));
+		if (!(TurnDeg >= CornerMinTurnDeg && TurnDeg <= CornerMaxTurnDeg)) continue;
+		const double Half = FMath::DegreesToRadians(0.5 * TurnDeg);
+		const double NodeOffPerM = 1.0 / FMath::Cos(Half) - 1.0;        // node to the arc's middle, per metre of radius
+		OutR[i] = FMath::Min(0.5 * FMath::Min(La, Lb) / FMath::Tan(Half), ToleranceM / NodeOffPerM);
+	}
+}
+
+void HtsCorridor::FitPlan(const TArray<FVector2d>& In, const TArray<double>& CornerR, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt)
+{
+	Out.Reset();
+	if (OutVertexAt) OutVertexAt->Reset();
+	// a straight piece from the last point to P, densified as Densify does (a zero-length one adds P again, as Densify does)
+	auto StraightTo = [&](const FVector2d& P)
+	{
+		if (Out.Num())
+		{
+			const FVector2d A = Out.Last();
+			const double L = (P - A).Size();
+			const int32 K = StepM > 0.0 ? FMath::Max(1, FMath::CeilToInt32(L / StepM)) : 1;
+			for (int32 k = 1; k < K; ++k) Out.Add(A + (P - A) * (double(k) / K));
+		}
+		Out.Add(P);
+	};
+	for (int32 i = 0; i < In.Num(); ++i)
+	{
+		const double R = CornerR.IsValidIndex(i) ? CornerR[i] : 0.0;
+		const bool bArc = R > 0.0 && i > 0 && i + 1 < In.Num();
+		const FVector2d A = bArc ? (In[i] - In[i - 1]).GetSafeNormal() : FVector2d::ZeroVector, B = bArc ? (In[i + 1] - In[i]).GetSafeNormal() : FVector2d::ZeroVector;
+		if (!bArc || A.IsNearlyZero() || B.IsNearlyZero())
+		{
+			StraightTo(In[i]);
+			if (OutVertexAt) OutVertexAt->Add(Out.Num() - 1);
+			continue;
+		}
+		const double Turn = FMath::Atan2(FMath::Abs(A ^ B), A | B);
+		const double Side = (A ^ B) >= 0.0 ? 1.0 : -1.0;                   // + turns left
+		const FVector2d P1 = In[i] - A * (R * FMath::Tan(0.5 * Turn));
+		const FVector2d Ctr = P1 + FVector2d(-A.Y, A.X) * (Side * R);
+		const FVector2d U = P1 - Ctr;
+		int32 N = FMath::Max(FMath::CeilToInt32(R * Turn / FMath::Max(StepM, 1e-3)), FMath::CeilToInt32(FMath::RadiansToDegrees(Turn) / ArcMaxStepDeg));
+		N = FMath::Max(2, N + (N & 1));                                      // even: the middle point is a point of the arc
+		if (!Out.Num() || (Out.Last() - P1).Size() > 1e-9) StraightTo(P1);   // the arc before may end where this one starts
+		for (int32 k = 1; k <= N; ++k)
+		{
+			double S, Co; FMath::SinCos(&S, &Co, Side * Turn * k / N);
+			Out.Add(Ctr + FVector2d(U.X * Co - U.Y * S, U.X * S + U.Y * Co));
+			if (k == N / 2 && OutVertexAt) OutVertexAt->Add(Out.Num() - 1);
+		}
+	}
+}
+
+void HtsCorridor::PlanOf(const FRoad& R, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt)
+{
+	TArray<FVector2d> Plan;
+	for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
+	FitPlan(Plan, R.CornerR, StepM, Out, OutVertexAt);
+}
+
 void HtsCorridor::SmoothHeights(TArray<FVector3d>& Pts, double SigmaM)
 {
 	const int32 Nn = Pts.Num();
@@ -389,7 +457,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	{
 		if (!(FMath::Abs(P.X) <= 90.0 && FMath::Abs(P.Y) <= 180.0)) { OutError = FString::Printf(TEXT("waypoint (%f, %f) has an invalid position"), P.X, P.Y); return false; }
 	}
-	if (!(Spec.StepM > 0.0) || !(Spec.BufferM >= 0.0) || !(Spec.SigmaZM >= 0.0)) { OutError = TEXT("step must be > 0, buffer and height sigma >= 0"); return false; }
+	if (!(Spec.StepM > 0.0) || !(Spec.BufferM >= 0.0) || !(Spec.SigmaZM >= 0.0) || !(Spec.PlanToleranceM >= 0.0)) { OutError = TEXT("step must be > 0, buffer, height sigma and plan tolerance >= 0"); return false; }
 	// ---- a temporary grid for the routing distances: centred on the waypoints
 	FVector2d Mid(0, 0);
 	for (const FVector2d& P : Spec.Waypoints) Mid += P;
@@ -478,6 +546,9 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	double LaMin = 90, LaMax = -90, LoMin = 180, LoMax = -180;
 	for (int64 Id : Path) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; LaMin = FMath::Min(LaMin, Nd.Lat); LaMax = FMath::Max(LaMax, Nd.Lat); LoMin = FMath::Min(LoMin, Nd.Lon); LoMax = FMath::Max(LoMax, Nd.Lon); }
 	Out.Grid = HtsGeodesy::GroundGrid(0.5 * (LaMin + LaMax), 0.5 * (LoMin + LoMax), Out.MeanHeightM);
+	// ---- how often each node is used by the roads (a junction, or a way that passes its own node again): those nodes are not rounded
+	TMap<int64, int32> NodeUses;
+	for (int32 d : Taken) for (int64 Id : Osm.Ways[Drivable[d]].Refs) if (Osm.FindNode(Id) != INDEX_NONE) NodeUses.FindOrAdd(Id)++;
 	// ---- the roads
 	TMap<int32, int32> RoadOfDrivable;
 	for (int32 d : Taken)
@@ -499,9 +570,11 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		R.bOneway = CorIsYes(W.Tags.Find(TEXT("oneway"))) || R.Highway.StartsWith(TEXT("motorway"));
 		R.Lanes = (R.Width.FinalM >= 5.5 && !R.bOneway) ? 2 : 1;
 		for (const FVector2d& L : R.LatLon) { const FVector2d P = Out.Grid.Forward(L.X, L.Y); R.OsmGrid.Add(FVector3d(P.X, P.Y, DemHeight(Dem, L.X, L.Y))); }
-		TArray<FVector2d> Plan, Dense;
-		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
-		Densify(Plan, Spec.StepM, Dense);
+		// the plan: free corners rounded within the OSM accuracy; the ends and the nodes another road (or this one again) passes stay where OSM maps them
+		TArray<FVector2d> Plan, Dense; TArray<bool> Fixed;
+		for (int32 k = 0; k < R.OsmGrid.Num(); ++k) { Plan.Add(FVector2d(R.OsmGrid[k].X, R.OsmGrid[k].Y)); Fixed.Add(k == 0 || k + 1 == R.OsmGrid.Num() || NodeUses.FindRef(R.NodeIds[k]) >= 2); }
+		CornerRadii(Plan, Fixed, Spec.PlanToleranceM, R.CornerR);
+		PlanOf(R, Spec.StepM, Dense);
 		for (const FVector2d& P : Dense)
 		{
 			const FVector2d LL = Out.Grid.Inverse(P.X, P.Y);
@@ -556,9 +629,8 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	for (const FRouteLeg& L : Out.Route)
 	{
 		const FRoad& R = Out.Roads[L.Road];
-		TArray<int32> VAt; TArray<FVector2d> Plan, Dense;
-		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
-		Densify(Plan, Spec.StepM, Dense, &VAt);
+		TArray<int32> VAt; TArray<FVector2d> Dense;
+		PlanOf(R, Spec.StepM, Dense, &VAt);
 		const int32 A = VAt[L.From], B = VAt[L.To];
 		const int32 Step = A <= B ? 1 : -1;
 		for (int32 i = A; i != B + Step; i += Step) { if (Out.RouteLine.Num() && FVector3d::Dist(Out.RouteLine.Last(), R.Centre[i]) < 1e-6) continue; Out.RouteLine.Add(R.Centre[i]); }
@@ -807,25 +879,65 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 		}
 		Add(TEXT("C03"), TEXT("1:1 vertical: the height of every OSM vertex is the DEM height in metres (no vertical scale)"), Worst <= 1e-6 && NaNs == 0, Worst, 1e-6, TEXT("m"), FString::Printf(TEXT("%d vertices without a DEM height"), NaNs));
 	}
-	// C04 length, C05 centreline offset
+	// C04 nodes on the fitted plan, C05 the plan on the OSM polyline, C16 no corner left at a free node (the corner fit, head 30 Oct)
 	{
-		double WorstRatio = 0.0, WorstOff = 0.0; double RouteKm = 0.0;
+		const double Tol = FMath::Max(C.Spec.PlanToleranceM, 0.0) + 1e-6;
+		double WorstNode = 0.0, WorstKept = 0.0, WorstOff = 0.0, LenOsm = 0.0, LenFit = 0.0, RouteKm = 0.0;
+		int32 Rounded = 0, Kept = 0, KeptCorners = 0, Kinks = 0, NotFit = 0; FString KinkAt;
+		auto LineDist = [](const FVector2d& P, const TArray<FVector3d>& L) { double D = TNumericLimits<double>::Max(); for (int32 i = 1; i < L.Num(); ++i) D = FMath::Min(D, CorSegDist(P, FVector2d(L[i - 1].X, L[i - 1].Y), FVector2d(L[i].X, L[i].Y))); return D; };
 		for (const FRoad& R : C.Roads)
 		{
-			double A = 0.0, B = 0.0;
-			for (int32 i = 1; i < R.OsmGrid.Num(); ++i) A += CorLen2(R.OsmGrid[i - 1], R.OsmGrid[i]);
-			for (int32 i = 1; i < R.Centre.Num(); ++i) B += CorLen2(R.Centre[i - 1], R.Centre[i]);
-			if (A > 0.0) WorstRatio = FMath::Max(WorstRatio, FMath::Abs(B / A - 1.0));
-			for (const FVector3d& P : R.Centre)
+			if (R.OsmGrid.Num() < 2 || R.Centre.Num() < 2) continue;
+			for (int32 i = 1; i < R.OsmGrid.Num(); ++i) LenOsm += CorLen2(R.OsmGrid[i - 1], R.OsmGrid[i]);
+			for (int32 i = 1; i < R.Centre.Num(); ++i) LenFit += CorLen2(R.Centre[i - 1], R.Centre[i]);
+			for (const FVector3d& P : R.Centre) WorstOff = FMath::Max(WorstOff, LineDist(FVector2d(P.X, P.Y), R.OsmGrid));
+			TArray<FVector2d> Plan; TArray<int32> VAt;
+			PlanOf(R, C.Spec.StepM, Plan, &VAt);
+			if (Plan.Num() != R.Centre.Num() || VAt.Num() != R.OsmGrid.Num()) { ++NotFit; continue; }
+			TSet<int32> KeptAt;
+			for (int32 k = 0; k < R.OsmGrid.Num(); ++k)
 			{
-				double D = TNumericLimits<double>::Max();
-				for (int32 i = 1; i < R.OsmGrid.Num(); ++i) D = FMath::Min(D, CorSegDist(FVector2d(P.X, P.Y), FVector2d(R.OsmGrid[i - 1].X, R.OsmGrid[i - 1].Y), FVector2d(R.OsmGrid[i].X, R.OsmGrid[i].Y)));
-				if (R.OsmGrid.Num() >= 2) WorstOff = FMath::Max(WorstOff, D);
+				const double D = LineDist(FVector2d(R.OsmGrid[k].X, R.OsmGrid[k].Y), R.Centre);
+				WorstNode = FMath::Max(WorstNode, D);
+				const bool bRounded = R.CornerR.IsValidIndex(k) && R.CornerR[k] > 0.0;
+				if (bRounded) { ++Rounded; continue; }
+				++Kept; KeptAt.Add(VAt[k]); WorstKept = FMath::Max(WorstKept, D);
+			}
+			for (int32 i = 1; i + 1 < R.Centre.Num(); ++i)
+			{
+				const FVector2d A(R.Centre[i].X - R.Centre[i - 1].X, R.Centre[i].Y - R.Centre[i - 1].Y), B(R.Centre[i + 1].X - R.Centre[i].X, R.Centre[i + 1].Y - R.Centre[i].Y);
+				if (A.Size() < 1e-9 || B.Size() < 1e-9) continue;
+				if (FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(A ^ B), A | B)) <= ArcMaxStepDeg + 1e-6) continue;
+				if (KeptAt.Contains(i)) { ++KeptCorners; continue; }
+				if (++Kinks && KinkAt.Len() < 300) KinkAt += FString::Printf(TEXT("way %lld (%.0f, %.0f); "), R.Source ? R.Source->Id : 0, R.Centre[i].X, R.Centre[i].Y);
 			}
 		}
 		for (int32 i = 1; i < C.RouteLine.Num(); ++i) RouteKm += FVector3d::Dist(C.RouteLine[i - 1], C.RouteLine[i]) / 1000.0;
-		Add(TEXT("C04"), TEXT("road length: processed plan length = OSM plan length (densified only, nothing smoothed or cut)"), WorstRatio <= 1e-9, WorstRatio * 1e6, 0.001, TEXT("ppm"), FString::Printf(TEXT("route %.2f km (3D)"), RouteKm));
-		Add(TEXT("C05"), TEXT("centreline: processed points lie on the OSM polyline"), WorstOff <= 0.001, WorstOff, 0.001, TEXT("m"), TEXT(""));
+		Add(TEXT("C04"), TEXT("plan fit: every OSM node within the OSM accuracy of the processed centreline; ends and shared nodes exactly on it"), WorstNode <= Tol && WorstKept <= 0.001 && NotFit == 0, WorstNode, Tol, TEXT("m"),
+			FString::Printf(TEXT("%d nodes rounded, %d kept (worst kept %.4f m); plan length %.3f km fitted vs %.3f km mapped (%.3f %%); route %.2f km (3D); %d roads not of this build"), Rounded, Kept, WorstKept, LenFit / 1000.0, LenOsm / 1000.0, LenOsm > 0 ? 100.0 * (LenFit / LenOsm - 1.0) : 0.0, RouteKm, NotFit));
+		Add(TEXT("C05"), TEXT("centreline: every processed point within the OSM accuracy (PlanToleranceM, Haklay 2010) of the OSM polyline"), WorstOff <= Tol, WorstOff, Tol, TEXT("m"), TEXT(""));
+		Add(TEXT("C16"), TEXT("no corner at a free node: the centreline turns at most ArcMaxStepDeg between two steps except at kept nodes (ends, junctions)"), Kinks == 0, Kinks, 0, TEXT("stations"), FString::Printf(TEXT("%d corners kept at shared or end nodes; %s"), KeptCorners, *KinkAt));
+	}
+	// C17 radius distribution of the route against the Indian hill-road values (a sanity band, information: nothing is widened or moved to meet them). Centre-line radius over 10 m
+	// chords, length-weighted. NH ruling minimum 80 m, absolute minimum 50 m (IRC:SP:48-1998, as quoted by Arunachal PWD SK chapter 6); hairpin inner-edge radius 14 m (IRC:52,
+	// secondary sources only: the IRC text was not readable here).
+	{
+		const double Bands[] = { 14.0, 30.0, 50.0, 80.0 };
+		double Len[5] = { 0, 0, 0, 0, 0 }, Tot = 0.0, MinR = TNumericLimits<double>::Max();
+		for (const FRoad& R : C.Roads)
+		{
+			if (!R.bOnRoute || R.Centre.Num() < 3) continue;
+			TArray<double> Rad; Radii(R.Centre, 10.0, Rad);
+			for (int32 i = 1; i < R.Centre.Num() && i < Rad.Num(); ++i)
+			{
+				const double L = CorLen2(R.Centre[i - 1], R.Centre[i]), Ra = FMath::Abs(Rad[i]);
+				int32 B = 0; while (B < 4 && Ra >= Bands[B]) ++B;
+				Len[B] += L; Tot += L; MinR = FMath::Min(MinR, Ra);
+			}
+		}
+		auto Pc = [&](int32 B) { return Tot > 0 ? 100.0 * Len[B] / Tot : 0.0; };
+		Add(TEXT("C17"), TEXT("route curvature vs IRC hill roads (information): share of the route's length by centre-line radius"), true, Pc(0), 0.0, TEXT("% under 14 m"),
+			FString::Printf(TEXT("under 14 m (tighter than the hairpin inner edge) %.2f %%, 14-30 m %.2f %%, 30-50 m %.2f %%, 50-80 m (under the NH ruling minimum) %.2f %%, 80 m and over %.2f %%; smallest %.1f m; %.2f km"), Pc(0), Pc(1), Pc(2), Pc(3), Pc(4), MinR, Tot / 1000.0));
 	}
 	// C06 elevation of the processed profile against the DEM
 	{
@@ -934,9 +1046,8 @@ void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const F
 		TMap<int64, TPair<double, double>> ZRange;
 		for (const FRoad& R : C.Roads)
 		{
-			TArray<FVector2d> Plan, Dense; TArray<int32> VAt;
-			for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
-			Densify(Plan, C.Spec.StepM, Dense, &VAt);
+			TArray<FVector2d> Dense; TArray<int32> VAt;
+			PlanOf(R, C.Spec.StepM, Dense, &VAt);
 			for (int32 k = 0; k < R.NodeIds.Num() && k < VAt.Num(); ++k)
 			{
 				if (!R.Centre.IsValidIndex(VAt[k])) continue;
@@ -1117,9 +1228,8 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 	for (int32 r = 0; r < C.Roads.Num(); ++r)
 	{
 		const FRoad& R = C.Roads[r];
-		TArray<FVector2d> Plan, Dense; TArray<int32> VAt;
-		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
-		Densify(Plan, C.Spec.StepM, Dense, &VAt);
+		TArray<FVector2d> Dense; TArray<int32> VAt;
+		PlanOf(R, C.Spec.StepM, Dense, &VAt);
 		TArray<double> S; S.SetNum(R.Centre.Num());
 		for (int32 i = 0; i < R.Centre.Num(); ++i) S[i] = i ? S[i - 1] + CorLen2(R.Centre[i - 1], R.Centre[i]) : 0.0;
 		TArray<double> Rad; Radii(R.Centre, 10.0, Rad);

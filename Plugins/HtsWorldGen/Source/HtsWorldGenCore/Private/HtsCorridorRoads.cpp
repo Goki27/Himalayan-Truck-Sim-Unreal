@@ -9,12 +9,11 @@ namespace
 {
 	double RdsLen2(const FVector3d& A, const FVector3d& B) { return FVector2d(B.X - A.X, B.Y - A.Y).Size(); }
 
-	/** Where each OSM vertex of a corridor road lies on its processed centreline (the build's densify); empty when the centreline is not the build's. */
+	/** Where each OSM vertex of a corridor road lies on its processed centreline (the build's fitted plan); empty when the centreline is not the build's. */
 	bool RdsVertexAt(const HtsCorridor::FCorridor& C, const HtsCorridor::FRoad& R, TArray<int32>& OutAt)
 	{
-		TArray<FVector2d> Plan, Dense;
-		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
-		HtsCorridor::Densify(Plan, C.Spec.StepM, Dense, &OutAt);
+		TArray<FVector2d> Dense;
+		HtsCorridor::PlanOf(R, C.Spec.StepM, Dense, &OutAt);
 		return R.Centre.Num() >= 2 && Dense.Num() == R.Centre.Num() && OutAt.Num() == R.NodeIds.Num();
 	}
 

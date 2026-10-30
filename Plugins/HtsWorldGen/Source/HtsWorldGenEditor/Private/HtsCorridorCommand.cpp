@@ -39,7 +39,7 @@ namespace
 
 	/**
 	 * -Task=CorridorBuild -Snapshot=<snapshot.json> -Dem=<folder of N..E...hgt.gz> -Waypoints=<lat,lon;lat,lon;...> -Name=<name> -OutDir=<folder>
-	 *   [-Buffer=150] [-Step=5] [-SigmaZ=30] [-Catalogue=Data/Vehicles/catalogue.json] [-Truck=heavy_tahr] [-TerrainVerts=8129 -TerrainQuad=4 [-Roads]]
+	 *   [-Buffer=150] [-Step=5] [-SigmaZ=30] [-PlanTol=6] [-Catalogue=Data/Vehicles/catalogue.json] [-Truck=heavy_tahr] [-TerrainVerts=8129 -TerrainQuad=4 [-Roads]]
 	 * Writes corridor.json, corridor.obj, tag_coverage.md, acceptance.md / .json. With -TerrainVerts: terrain.r16 / .json (the level's landscape); with -Roads too:
 	 * the road meshes in roads/ (cells + report.json), terrain.r16 carved to them and the DEM-only square as terrain_dem.r16 / .json. Exit 0 when every acceptance test passes, 5 when one fails.
 	 */
@@ -48,7 +48,7 @@ namespace
 		FString Snap, Dem, Wp, Name, OutDir, Cat, TruckId = TEXT("heavy_tahr");
 		if (!FParse::Value(*Params, TEXT("Snapshot="), Snap) || !FParse::Value(*Params, TEXT("Dem="), Dem) || !FParse::Value(*Params, TEXT("Waypoints="), Wp, false) || !FParse::Value(*Params, TEXT("OutDir="), OutDir) || !FParse::Value(*Params, TEXT("Catalogue="), Cat))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorBuild -Snapshot= -Dem= -Waypoints=lat,lon;lat,lon -OutDir= -Catalogue= [-Name=] [-Truck=] [-Buffer=] [-Step=] [-SigmaZ=]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorBuild -Snapshot= -Dem= -Waypoints=lat,lon;lat,lon -OutDir= -Catalogue= [-Name=] [-Truck=] [-Buffer=] [-Step=] [-SigmaZ=] [-PlanTol=]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Name="), Name);
@@ -58,6 +58,7 @@ namespace
 		FParse::Value(*Params, TEXT("Buffer="), Spec.BufferM);
 		FParse::Value(*Params, TEXT("Step="), Spec.StepM);
 		FParse::Value(*Params, TEXT("SigmaZ="), Spec.SigmaZM);
+		FParse::Value(*Params, TEXT("PlanTol="), Spec.PlanToleranceM);
 		TArray<FString> Pts; Wp.ParseIntoArray(Pts, TEXT(";"));
 		for (const FString& P : Pts) { FString A, B; if (P.Split(TEXT(","), &A, &B)) Spec.Waypoints.Add(FVector2d(FCString::Atod(*A), FCString::Atod(*B))); }
 		IFileManager::Get().MakeDirectory(*OutDir, true);

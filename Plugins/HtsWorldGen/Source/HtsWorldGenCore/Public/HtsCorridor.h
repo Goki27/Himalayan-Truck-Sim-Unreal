@@ -14,8 +14,9 @@
  *             x east, y north, z = SRTM height (EGM96 orthometric), metres; no game scale anywhere.
  *  route      the shortest drivable path through the waypoints over the OSM graph (motor roads only).
  *  roads      every drivable OSM way with a node within BufferM of the route, whole (not cut at the buffer): none is dropped, none is merged, none is moved.
- *  processed  each road's centreline densified to at most StepM (points only added ON the OSM segments), heights from the DEM, then a Gaussian of SigmaZM along the road on the
- *             heights only (a road cannot follow the 30 m surface model's canopy steps); the plan position is never smoothed.
+ *  processed  each road's centreline: every free OSM corner rounded by a circular arc (CornerRadii: tangents to the middle of the shorter neighbour segment, which on a mapped
+ *             curve is the curve's own circle, and never more than PlanToleranceM, OSM's positional accuracy, from the node), ends and nodes shared with another road kept exactly;
+ *             densified to at most StepM; heights from the DEM, then a Gaussian of SigmaZM along the road on the heights only (a road cannot follow the 30 m surface model's canopy steps).
  *  surface    the carriageway ribbon: half the record's final width either side of the processed centreline. Collision = the same vertices. Lane graph = the same centreline and the
  *             same width (two lanes of width/2 from 5.5 m, else one). Where the inside of a bend is tighter than the half-width, the ribbon would fold: that is reported, not hidden.
  */
@@ -28,6 +29,7 @@ namespace HtsCorridor
 		double BufferM = 150.0;
 		double StepM = 5.0;
 		double SigmaZM = 30.0;
+		double PlanToleranceM = 6.0;      // corner fit: a node moves at most this far (OSM vs Ordnance Survey: 6 m mean offset, Haklay 2010, Env. Plan. B 37(4)); 0 = OSM polyline as mapped
 	};
 
 	/** A point feature of the corridor (street lamp, bus stop, crossing, barrier, place, ...): source tags + grid position. */
@@ -66,6 +68,7 @@ namespace HtsCorridor
 		FString Highway;
 		HtsRoadWidth::FRecord Width;
 		TArray<FVector3d> OsmGrid;        // the OSM vertices on the grid, z = DEM
+		TArray<double> CornerR;           // the arc radius at each OSM vertex (0 = kept as mapped: an end, a shared node, a straight); empty = none rounded
 		TArray<FVector3d> Centre;         // processed centreline
 		TArray<double> DemZ;              // DEM height at each processed point (before the height smoothing)
 		bool bOnRoute = false;
@@ -123,6 +126,21 @@ namespace HtsCorridor
 
 	/** Densifies a polyline: the OSM vertices stay, points are added on the segments so that no step is longer than StepM. */
 	HTSWORLDGENCORE_API void Densify(const TArray<FVector2d>& In, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt = nullptr);
+
+	/** Corner fit: the radius of the arc at each vertex. The arc's tangent points lie at the middle of the shorter neighbour segment (an evenly mapped curve gives back its circle,
+	 *  the one tangent to its chords), shrunk until the node lies at most ToleranceM from the arc. 0 at the ends, at Fixed vertices, on straights (under CornerMinTurnDeg) and at
+	 *  reversals (over CornerMaxTurnDeg: a mapping spike, not a bend). ToleranceM <= 0: all 0. */
+	constexpr double CornerMinTurnDeg = 0.1;
+	constexpr double CornerMaxTurnDeg = 179.0;
+	constexpr double ArcMaxStepDeg = 10.0;  // design value: an arc turns at most this much between two points (a 7 m hairpin arc gets 12 points, not 3)
+	HTSWORLDGENCORE_API void CornerRadii(const TArray<FVector2d>& In, const TArray<bool>& Fixed, double ToleranceM, TArray<double>& OutR);
+
+	/** The fitted plan: each vertex with a radius > 0 becomes its arc (points at most StepM and ArcMaxStepDeg apart), the straight pieces between are densified as Densify does.
+	 *  OutVertexAt: the point of each vertex (the arc's middle point, the one nearest the node, for a rounded one). All radii 0 = Densify exactly. */
+	HTSWORLDGENCORE_API void FitPlan(const TArray<FVector2d>& In, const TArray<double>& CornerR, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt = nullptr);
+
+	/** A road's processed plan: FitPlan of its OSM vertices with its CornerR (Densify when it has none). Every reader of node stations goes through this. */
+	HTSWORLDGENCORE_API void PlanOf(const FRoad& R, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt = nullptr);
 
 	/** Gaussian of Sigma metres over the heights along the line (the plan position is not touched); the ends keep their weight (no pull toward zero). */
 	HTSWORLDGENCORE_API void SmoothHeights(TArray<FVector3d>& Pts, double SigmaM);
