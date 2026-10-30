@@ -3,6 +3,7 @@
 // Plain C++, no Unreal.
 #include "HtsTest.h"
 #include "Harness.h"
+#include "Vehicle/Core/HtsVehCockpit.h"
 #include "Vehicle/Core/HtsVehFeel.h"
 
 using namespace HtsVeh;
@@ -370,4 +371,48 @@ HTS_TEST(Steering_Keys_Take_Over_From_A_Steering_Wheel)
 	HTS_CHECK(First > 0.55 && First <= 0.6);                                                     // let go: it comes back from 0.6, no jump to the old left lock
 	F.Hold(std::nan("")); HTS_CHECK_NEAR(F.LaggedValue(), 0.0, 1e-12);
 	F.Hold(7.0); HTS_CHECK_NEAR(F.LaggedValue(), 1.0, 1e-12);
+}
+
+// producer 2026-10-30: "I tried the steering left right but the response is very late". The chain a held key runs through, as the pawn runs it: SteeringFeel (the key ramp and the power-steering lag)
+// -> the road wheels -> the truck's yaw; and the cab picture, WheelFollower of the steering-wheel angle. Prints the latency budget; the picture shows the steering, so it must not trail it.
+HTS_TEST(Steering_Latency_Budget_Key_To_Road_Wheels_Yaw_And_Cab_Picture)
+{
+	const YakTruck T = TruckFor(false);
+	const double Lock = Deg2Rad(T.S.Axles[0].MaxSteerDeg), Dt = 1.0 / 120.0;
+	auto TimeTo = [Dt](const std::vector<double>& V, double Share)
+	{
+		const double Final = std::fabs(V.back());
+		for (size_t I = 0; I < V.size(); ++I) if (std::fabs(V[I]) >= Share * Final) return (I + 1) * Dt;
+		return 99.0;
+	};
+	for (const double Kmh : { 10.0, 30.0 })
+	{
+		Terrain G = FlatGround();
+		Rig R;
+		R.Init(T.S, T.Mass, T.Cog, G, 0.0, 0.0, 0.0);
+		R.B.V = V3(Kmh / 3.6, 0.0, 0.0); R.Veh->OnTeleport(Kmh / 3.6);
+		SteeringFeel Feel;
+		WheelFollower Picture;
+		const int Warm = 120 * 2;
+		std::vector<double> Road, Pic, Yaw;
+		for (int I = 0; I < 120 * 6; ++I)
+		{
+			R.In.Throttle = Clamp(0.3 + 0.6 * (Kmh / 3.6 - R.SpeedMs()), 0.0, 1.0);
+			const double Steer = Feel.Update(Dt, I >= Warm ? 1.0 : 0.0, false, R.SpeedMs(), R.Veh->Output().SelfAligningNm, T.S.SteerWheelbase, Lock);
+			R.In.Steer = Steer;
+			R.Step();
+			const double Wheel = SteeringWheelAngle(Steer * Lock);
+			const double Shown = Picture.Update(Wheel, Dt);
+			if (I < Warm) continue;
+			Road.push_back(Wheel); Pic.push_back(Shown); Yaw.push_back(R.B.W.Z);
+		}
+		char Label[160];
+		for (const double Share : { 0.1, 0.5, 0.9 })
+		{
+			const double TRoad = TimeTo(Road, Share), TPic = TimeTo(Pic, Share), TYaw = TimeTo(Yaw, Share);
+			std::printf("    %.0f km/h, key held: %3.0f %% of the final value: road wheels %.2f s, yaw rate %.2f s, cab picture %.2f s\n", Kmh, Share * 100.0, TRoad, TYaw, TPic);
+			std::snprintf(Label, sizeof(Label), "%.0f km/h: the cab picture trails the steering at %.0f %% by (s)", Kmh, Share * 100.0);
+			HTS_BAND(Label, TPic - TRoad, -0.02, 0.10);
+		}
+	}
 }

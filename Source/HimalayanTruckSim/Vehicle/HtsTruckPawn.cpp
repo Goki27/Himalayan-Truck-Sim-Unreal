@@ -128,7 +128,7 @@ AHtsTruckPawn::AHtsTruckPawn()
 	Arm->bInheritRoll = false;
 	Arm->bInheritYaw = true;
 	Arm->bEnableCameraRotationLag = true;
-	Arm->CameraRotationLagSpeed = 5.f;
+	Arm->CameraRotationLagSpeed = 10.f;                    // the view trails the truck's heading by about 0.1 s (was 5 = 0.2 s, producer 2026-10-30: "the response is very late"); design value
 	Arm->bEnableCameraLag = true;
 	Arm->CameraLagSpeed = 12.f;
 	ChaseCam = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCam"));

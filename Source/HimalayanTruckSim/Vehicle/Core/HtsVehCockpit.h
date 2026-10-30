@@ -201,16 +201,18 @@ namespace HtsVeh
 		return AngleRad < 0.0 ? WheelTurn::Clockwise : WheelTurn::CounterClockwise;
 	}
 
-	/** The steering wheel as the driver sees it: the sim's road wheel angle (radians, unwrapped, 450 degrees at full lock) followed the way a hand turns a wheel: at most 240 degrees a second, speeding up and slowing
-	 *  down at 800 degrees a second squared (an ease in and out; producer 2026-10-28 in the cab view: "the steering is still moving very fast"; 300 degrees a second was the first limit, the sim's own wheel
-	 *  goes to 450 degrees in 0.6 s). The wanted speed is 6 per second of the angle still to go, so it brakes in time (it needs 36 degrees to stop from the top speed, the gain starts braking at 40) and settles
-	 *  without swinging past. The angle stays unwrapped (turn the mesh by FQuat(axis, angle), never slerp between wrapped values); exact for any frame time (sub-steps of 1 / 240 s). */
+	/** The steering wheel as the driver sees it: the sim's road wheel angle (radians, unwrapped, 450 degrees at full lock) shown within a few hundredths of a second (the wanted speed is 40 per second of the
+	 *  angle still to go: 25 ms behind a ramp), never faster than a hand can turn a wheel: 1200 degrees a second, between an emergency swerve's sustained 963 and its peak 1819 (NHTSA DOT HS 809 875,
+	 *  TRUCK_PHYSICS_REFERENCE.md section 11), speeding up and slowing down at 30000 degrees a second squared so that it stops without swinging past (24 degrees to stop from the top speed, braking starts at 30).
+	 *  History: 240 deg/s (producer 2026-10-28, "the steering is still moving very fast") made the picture trail the steering by 0.6-0.8 s; producer 2026-10-30: "the response is very late"
+	 *  (Test_Steering.cpp, Steering_Latency_Budget...). If the wheel looks too fast, the key ramp is too fast (SteeringFeel), not the picture. The angle stays unwrapped (turn the mesh by
+	 *  FQuat(axis, angle), never slerp between wrapped values); exact for any frame time (sub-steps of 1 / 240 s). */
 	class WheelFollower
 	{
 	public:
-		static constexpr double MaxRateRadS = 240.0 * 3.14159265358979323846 / 180.0;
-		static constexpr double AccelRadS2 = 800.0 * 3.14159265358979323846 / 180.0;
-		static constexpr double GainPerS = 6.0;
+		static constexpr double MaxRateRadS = 1200.0 * 3.14159265358979323846 / 180.0;
+		static constexpr double AccelRadS2 = 30000.0 * 3.14159265358979323846 / 180.0;
+		static constexpr double GainPerS = 40.0;
 		double Update(double TargetRad, double Dt)
 		{
 			if (!std::isfinite(TargetRad) || !std::isfinite(Dt) || !(Dt > 0.0)) return A;
