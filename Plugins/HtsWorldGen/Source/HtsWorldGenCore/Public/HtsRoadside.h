@@ -144,6 +144,7 @@ namespace HtsRoadside
 	void MandatorySigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);   // M1 horn + no overtaking, M2 speed limits
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 	void BusStops(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);   // B1
+	void Shrines(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);    // R1
 	void Delineators(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 	void Drainage(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
 

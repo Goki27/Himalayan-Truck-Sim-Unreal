@@ -912,6 +912,44 @@ namespace HtsRoadside
 		C.Note.clear();
 	}
 
+	void Shrines(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
+		const Road& Rd = In.Roads[static_cast<size_t>(RoadIdx)];
+		if (!Usable(C, RoadIdx) || !Pr.Applies("R1", Rd.Highway) || Off(Opt, "R1", Out, RoadIdx)) return;
+		// no code asks for roadside shrines: only the as-built density places them, at the photo-observed rate
+		if (!AsBuilt(Opt, Pr, "asbuilt.shrines_per_10km")) return;
+		if (Skipped(Pr, "R1", { "shrine.min_gap_m", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		const int N = static_cast<int>(std::floor(Pr.N("asbuilt.shrines_per_10km") * G.Len / 10000.0 + 1e-9));
+		if (N <= 0) return;
+		std::vector<Bend> Bs = Bends(C, RoadIdx, Pr.N("curve.r_max"), Pr.N("curve.min_turn_deg"));
+		std::stable_sort(Bs.begin(), Bs.end(), [](const Bend& X, const Bend& Y) { if (X.bHairpin != Y.bHairpin) return X.bHairpin; return X.R < Y.R; });   // hairpins, then the sharpest
+		C.Note = AsBuiltNote;
+		std::vector<double> Done;
+		for (const Bend& B : Bs)
+		{
+			if (static_cast<int>(Done.size()) >= N) break;
+			const double Sa = 0.5 * (B.B0 + B.B1);
+			bool bClose = false; for (double D : Done) bClose |= std::fabs(D - Sa) < Pr.N("shrine.min_gap_m");
+			if (bClose) continue;
+			const size_t Sk = Out.Skips.size();
+			const char* Mesh = Done.size() % 2 ? "SM_HTS_Rd_Shrine_Stone" : "SM_HTS_Rd_Shrine_Small";
+			for (int Side = 0; Side < 2; ++Side)
+			{
+				const bool bLeft = Side == 0 ? B.bLeft : !B.bLeft;   // the inside of the bend first
+				const double Off = ShM(Rd, Pr, bLeft) + std::max(BdM(Rd, Pr), DrainBeside(C, Pr, RoadIdx, Sa, bLeft));
+				if (!C.Commit(Beside(C, RoadIdx, Sa, bLeft, Off, Mesh), "R1", Pr, RoadIdx, Sa, RoadZAt(C, RoadIdx, Sa))) continue;
+				const double Sf = Sa + (bLeft ? 1.2 : -1.2);   // the flag pole beside it, downstream of the shrine's +X
+				C.Commit(Beside(C, RoadIdx, Sf, bLeft, Off, "SM_HTS_Rd_Shrine_Flag"), "R1", Pr, RoadIdx, Sf, RoadZAt(C, RoadIdx, Sf));
+				Done.push_back(Sa);
+				break;
+			}
+			if (!Done.empty() && Done.back() == Sa) Out.Skips.erase(Out.Skips.begin() + static_cast<std::ptrdiff_t>(Sk), Out.Skips.end());
+		}
+		C.Note.clear();
+	}
+
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
@@ -1191,6 +1229,7 @@ namespace HtsRoadside
 		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, true, false);
 		Each(&Drainage);
 		Each(&BusStops);
+		Each(&Shrines);
 		Each(&WarningSigns);
 		Each(&MandatorySigns);
 		Each(&Chevrons);

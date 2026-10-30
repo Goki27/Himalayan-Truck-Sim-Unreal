@@ -507,6 +507,46 @@ namespace
 		}
 	}
 
+	/** R1: roadside shrines, as built only (photo-estimated: GAP_LIST item 86 / Appendix R, 3-6 per 10 km at hairpins and springs; no code asks for them):
+	 *  4.5 per 10 km, hairpins first then the sharpest curves, at least 1 km apart, beyond the shoulder and the band, a red flag pole beside each. */
+	std::vector<std::pair<double, double>> Zigzag(const std::vector<std::pair<double, double>>& Arcs, double Straight);
+	void TestShrines(FT& T)
+	{
+		Road R = MakeRoad(Straight(10000)); R.Highway = "trunk";
+		for (double S : { 500.0, 1000.0, 2000.0, 2600.0, 4000.0, 6000.0, 8000.0, 9500.0 }) R.Hairpins.push_back({ S, 15.0, 170.0 });
+		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
+		Options Ab, Co; Co.Density = "code";
+		Result Ra, Rc; Shrines(In, Ab, 0, GIrc, Ra); Shrines(In, Co, 0, GIrc, Rc);
+		std::vector<Placement> Sh = Of(Ra, "SM_HTS_Rd_Shrine_S"); std::vector<Placement> Fl = Of(Ra, "SM_HTS_Rd_Shrine_Flag");
+		T.Check(Sh.size() == 4 && Fl.size() == 4, "R1: 4.5 per 10 km -> 4 shrines on 10 km, each with its flag (" + std::to_string(Sh.size()) + ", " + std::to_string(Fl.size()) + ")");
+		bool bAt = true, bGap = true, bOut = true;
+		for (const Placement& P : Sh)
+		{
+			bool bNear = false; for (const Hairpin& H : R.Hairpins) bNear |= std::fabs(P.S - H.S) < 30.0;
+			bAt &= bNear;
+			for (const Placement& Q : Sh) if (&Q != &P) bGap &= std::fabs(Q.S - P.S) >= 1000.0 - 1e-6;
+			double S, Lat; Locate(R, P.X, P.Y, S, Lat); bOut &= std::fabs(Lat) - 3.5 >= 1.5 + 0.6 - 0.05;
+		}
+		T.Check(bAt && bGap, "R1: at hairpins, at least 1 km apart");
+		T.Check(bOut, "R1: beyond the shoulder and the band");
+		T.Check(!Sh.empty() && Sh[0].Rule == "R1" && Sh[0].Clause.find("photo-estimated") != std::string::npos, "R1: rule and the photo-estimated label");
+		T.Check(Of(Rc, "SM_HTS_Rd_Shrine").empty(), "R1: the code density places none (no code asks for shrines)");
+		// no hairpins: the sharpest curves
+		Road C = MakeRoad(Zigzag({ { 30, 100 }, { 300, -60 }, { 40, 100 }, { 200, -60 }, { 25, 100 } }, 900.0)); C.Highway = "secondary";
+		Input Ic = MakeInput(C, GroundOf(C, { 0, 0, 0 }, { 0, 0, 0 }));
+		Result Rz; Shrines(Ic, Ab, 0, GIrc, Rz);
+		const double Km = C.Smp.back().S / 1000.0;
+		std::vector<Placement> Sz = Of(Rz, "SM_HTS_Rd_Shrine_S");
+		bool bSharp = !Sz.empty(); for (const Placement& P : Sz) { bool bOk = false; for (const Curve& Cv : Curves(C, 450, 45)) if (P.S >= Cv.S0 - 30 && P.S <= Cv.S1 + 30) bOk |= Cv.MinR <= 40.0; bSharp &= bOk; }
+		T.Check(static_cast<int>(Sz.size()) <= static_cast<int>(std::floor(0.45 * Km + 1e-9)) && bSharp, "R1: without hairpins the sharpest curves take them (" + std::to_string(Sz.size()) + " on " + std::to_string(Km).substr(0, 4) + " km)");
+		// through Place: audit clean; a track gets none
+		Result Rp; Options Op; Op.SkipRules = { "P1", "P2", "P3" }; Place(In, Op, Rp);
+		const std::vector<std::string> F = Audit(In, Op, Rp.P);
+		T.Check(Of(Rp, "SM_HTS_Rd_Shrine_S").size() == 4 && F.empty(), "R1: in Place, audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
+		Road Tk = R; Tk.Highway = "track"; Input It = MakeInput(Tk, GroundOf(Tk, { 0, 0, 0 }, { 0, 0, 0 })); Result Rt; Shrines(It, Ab, 0, GIrc, Rt);
+		T.Check(Of(Rt, "SM_HTS_Rd_Shrine").empty(), "R1: none on a track");
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -1048,7 +1088,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{
