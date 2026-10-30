@@ -738,6 +738,8 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 		const double T0 = FPlatformTime::Seconds();
 		RainRivers.Reset();
 		RainIsms.Reset();
+		int32 NumIsm = 0, NumEmpty = 0, NumTree = 0, NumHouse = 0;
+		TMap<FString, int32> Unmatched;
 		for (TActorIterator<AActor> It(W); It; ++It)
 		{
 			// the Water plugin's rivers (class WaterBodyRiver, known by name: no module dependency)
@@ -746,12 +748,24 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 			TInlineComponentArray<UInstancedStaticMeshComponent*> Isms(*It);
 			for (UInstancedStaticMeshComponent* I : Isms)
 			{
-				if (!I || I->GetInstanceCount() == 0) continue;
+				if (!I) continue;
+				++NumIsm;
+				if (I->GetInstanceCount() == 0) { ++NumEmpty; continue; }
 				const bool bHouse = I->IsA<UHtsVillageTierHISM>();
-				if (bHouse || (I->GetStaticMesh() && HtsRainIsTreeMesh(I->GetStaticMesh()->GetName()))) RainIsms.Add(FRainIsm{ I, I->Bounds.GetBox(), bHouse });
+				const bool bTree = !bHouse && I->GetStaticMesh() && HtsRainIsTreeMesh(I->GetStaticMesh()->GetName());
+				if (bHouse || bTree) { RainIsms.Add(FRainIsm{ I, I->Bounds.GetBox(), bHouse }); ++(bHouse ? NumHouse : NumTree); }
+				else if (I->GetStaticMesh() && Unmatched.Num() < 8) Unmatched.FindOrAdd(I->GetStaticMesh()->GetName())++;
 			}
 		}
 		RainCacheMs = static_cast<float>((FPlatformTime::Seconds() - T0) * 1000.0);
+#if !UE_BUILD_SHIPPING
+		if (CVarHtsRainLog.GetValueOnGameThread() > 0 || bStatsLog)
+		{
+			FString Names;
+			for (const TPair<FString, int32>& U : Unmatched) Names += FString::Printf(TEXT(" %s"), *U.Key);
+			UE_LOG(LogTemp, Log, TEXT("RAINPLACE cache %.2f ms: %d instanced meshes (%d empty), %d tree sets, %d house sets, %d rivers; others e.g.%s"), RainCacheMs, NumIsm, NumEmpty, NumTree, NumHouse, RainRivers.Num(), *Names);
+		}
+#endif
 	}
 	int32 Trees = 0, Houses = 0;
 	for (const FRainIsm& M : RainIsms)
