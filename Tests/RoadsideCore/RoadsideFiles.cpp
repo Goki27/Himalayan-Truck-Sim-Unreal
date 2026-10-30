@@ -78,6 +78,7 @@ int RunRoadsideFiles(int Argc, char** Argv)
 	Ra.Graph = Need("--graph"); Ra.Terrain = Need("--terrain"); Ra.Kit = Need("--kit"); Ra.Standards = Need("--standards"); Ra.Chainage = Need("--chainage"); Ra.Out = Need("--out");
 	if (A.count("--corridor")) Ra.Corridor = A["--corridor"];
 	if (A.count("--surfaces")) Ra.Surfaces = A["--surfaces"];
+	if (A.count("--signs-root")) { Ra.SignsRoot = A["--signs-root"]; Ra.SignsOsm = A.count("--signs-osm") ? A["--signs-osm"] : std::string(); }   // G1: the sign stage's boards too
 	if (A.count("--pois")) { const std::string L = A["--pois"]; size_t i = 0; while (i < L.size()) { size_t j = L.find(';', i); if (j == std::string::npos) j = L.size(); if (j > i) Ra.Pois.push_back(L.substr(i, j - i)); i = j + 1; } }   // OSM pois.json;places.json
 	// road R5: the road generator builds the parapets, W-beam and guard stones (P1-P3): left out unless --skip says otherwise ("none" or a list)
 	Ra.Opt.SkipRules = { "P1", "P2", "P3" };

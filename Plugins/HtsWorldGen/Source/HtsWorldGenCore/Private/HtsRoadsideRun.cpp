@@ -36,6 +36,14 @@ namespace HtsRoadside
 			if (!HtsSigns::ReadFile(F, Text) || !LoadPois(Text, G, In.Pois, Err)) return Fail("pois " + F);
 		}
 		if (!A.Pois.empty()) O.Log.push_back("pois: " + std::to_string(In.Pois.size()) + " from " + std::to_string(A.Pois.size()) + " file(s) (OpenStreetMap)");
+		// G1: the direction boards, town entry boards and route shields of the sign stage, on the corridor at 1:1 (into <Out>/signs)
+		if (!A.SignsRoot.empty())
+		{
+			if (!RunBoards(G, In.Zones, In.Ground, A.SignsRoot, A.SignsOsm, A.Out + "/signs", O.Boards, O.Log)) return Fail("signs: " + O.Boards.Error);
+			{ std::string Man, E2; if (!HtsSigns::ReadFile(O.Boards.Manifest, Man) || !AddBoards(In, Man, E2)) return Fail("signs manifest " + O.Boards.Manifest + ": " + E2); }
+			O.Log.push_back("signs: " + std::to_string(O.Boards.Dir) + " direction, " + std::to_string(O.Boards.Town) + " town, " + std::to_string(O.Boards.Route) + " route boards, " + std::to_string(O.Boards.Unplaced)
+				+ " unplaced, audit " + std::to_string(O.Boards.AuditFailed) + " failed (" + std::to_string(O.Boards.AuditCritical) + " critical)");
+		}
 		// the road surface: the carved seat + its depth (road R5: the graph's z sits above the built surface), or the graph's z
 		In.SurfaceSeatM = A.SeatM;
 		if (In.SurfaceSeatM >= 0.0) O.Log.push_back("road surface: the carved ground under the centre line + " + std::to_string(In.SurfaceSeatM) + " m");
@@ -76,7 +84,9 @@ namespace HtsRoadside
 		const std::string Head = "\n\"graph\": " + Gj + ",\n\"profiles\": \"" + ProfIds + "\",\n\"verge_m\": " + std::to_string(A.Opt.VergeM) + ", \"seed\": " + std::to_string(A.Opt.Seed)
 			+ ",\n\"frame\": \"pieces: grid of the graph (x east, y north); roadside_instances.json: game metres x, -y, z, yaw mirrored, pitch\",\n\"chains\": [" + ChainNotes + "]";
 		std::filesystem::create_directories(HtsSigns::Path8(A.Out), Ec);
-		if (!HtsSigns::WriteFile(A.Out + "/roadside_instances.json", InstancesJson(O.R.P, StoneMesh)) || !HtsSigns::WriteFile(A.Out + "/roadside_manifest.json", ManifestJson(O.R, O.Fails, Head))
+		std::string Inst = InstancesJson(O.R.P, StoneMesh), SignInst;
+		if (!A.SignsRoot.empty() && HtsSigns::ReadFile(O.Boards.Instancesfile, SignInst)) Inst = MergeInstances(Inst, SignInst);   // G1: the boards spawn with the roadside pieces (one level step)
+		if (!HtsSigns::WriteFile(A.Out + "/roadside_instances.json", Inst) || !HtsSigns::WriteFile(A.Out + "/roadside_manifest.json", ManifestJson(O.R, O.Fails, Head))
 			|| !HtsSigns::WriteFile(A.Out + "/km_stones.json", Stones))
 			return Fail("cannot write into " + A.Out);
 		return true;

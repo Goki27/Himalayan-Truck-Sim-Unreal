@@ -1,6 +1,10 @@
 // G1: the roadside stage's adapter to the sign stage (HtsSigns): graph v2 as its network file.
 #include "HtsRoadside.h"
+#include "HtsSigns.h"
 #include "HtsSignsJson.h"
+
+#include <filesystem>
+#include <functional>
 
 #include <algorithm>
 #include <cmath>
@@ -111,5 +115,91 @@ namespace HtsRoadside
 		}
 		O += "\n]}\n";
 		return O;
+	}
+
+	namespace
+	{
+		/** The districts of the project's region (its regions.json entry): the sign stage takes a place named like its district as the district HQ. */
+		std::string BdDistricts(const std::string& RegionsFile, const std::string& Region)
+		{
+			std::string Text, Err; HtsSigns::JValue Doc;
+			std::string Out = "[]";
+			if (!HtsSigns::ReadFile(RegionsFile, Text) || !HtsSigns::ParseJson(Text.data(), Text.size(), Doc, Err)) return Out;
+			const HtsSigns::JValue* Rs = Doc.Get("regions"); const HtsSigns::JValue* Rg = Rs ? Rs->Get(Region.c_str()) : nullptr; const HtsSigns::JValue* D = Rg ? Rg->Get("districts") : nullptr;
+			if (!D || D->K != HtsSigns::JValue::Kind::Arr) return Out;
+			Out = "[";
+			for (size_t i = 0; i < D->A.size(); ++i) { if (i) Out += ", "; HtsSigns::AppendString(Out, D->A[i].S); }
+			return Out + "]";
+		}
+	}
+
+	bool RunBoards(const Graph& G, const std::vector<Zone>& Zones, const std::function<double(double, double)>& GroundGrid, const std::string& Root, const std::string& OsmDir, const std::string& OutDir, BoardsOut& Out, std::vector<std::string>& Log)
+	{
+		Out = BoardsOut();
+		std::error_code Ec;
+		std::filesystem::create_directories(HtsSigns::Path8(OutDir), Ec);
+		if (Ec) { Out.Error = "cannot make " + OutDir + ": " + Ec.message(); return false; }
+		// the network in the stage's frame, and a region of this corridor at 1:1 (km on the boards = metres / 1000)
+		const std::string NetFile = OutDir + "/net.json", RegFile = OutDir + "/regions.json";
+		if (!HtsSigns::WriteFile(NetFile, SignsNetJson(G, Zones))) { Out.Error = "cannot write " + NetFile; return false; }
+		double Half = 0;
+		for (const Road& Rd : G.Roads) for (const Sample& Sm : Rd.Smp) Half = std::max(Half, std::max(std::fabs(Sm.X), std::fabs(Sm.Y)));
+		Half += 2000.0;   // places a little beyond the last road still name the exits that lead there
+		char Ctr[96]; std::snprintf(Ctr, sizeof(Ctr), "[%.9f, %.9f]", G.Lat0, G.Lon0);
+		const std::string Reg = std::string("{\"note\": \"env-gap G1: the corridor at 1:1 for the sign stage\", \"h_scale\": 1.0, \"v_scale\": 1.0, \"regions\": {\"corridor\": {\"center\": ") + Ctr
+			+ ", \"districts\": " + BdDistricts(Root + "/Data/Regions/regions.json", "uttarakhand") + "}}}\n";
+		if (!HtsSigns::WriteFile(RegFile, Reg)) { Out.Error = "cannot write " + RegFile; return false; }
+		// the Hindi word cache is copied: the stage adds words to it, and the project's own cache is not ours to write
+		const std::string Cache = OutDir + "/hindi_cache.json";
+		if (!std::filesystem::exists(HtsSigns::Path8(Cache))) std::filesystem::copy_file(HtsSigns::Path8(Root + "/Data/Regions/uttarakhand/hindi_cache.json"), HtsSigns::Path8(Cache), Ec);
+		HtsSigns::Options O;
+		O.Region = "corridor"; O.RegionsJson = RegFile; O.NetFile = NetFile; O.OsmDir = OsmDir; O.OutDir = OutDir;
+		O.KitDir = Root + "/Data/Furniture/SignKit"; O.OverridesFile = Root + "/Data/Regions/uttarakhand/signs_overrides.json";
+		O.HindiCacheFile = Cache; O.ShapeScript = Root + "/Tools/blender/hindi_outlines.ps1";
+		O.GroundFn = [GroundGrid](double X, double Y) { return GroundGrid(X, -Y); };   // the stage's y runs south
+		O.MatchRefs = false;   // the graph carries the OSM refs
+		O.MapHalfM = Half;
+		// the reassurance shields: the 1:19 maps put one every 1200 / 2000 game metres = 22.8 / 38 km of real road; at 1:1 the same real spacing (design value of the region maps)
+		O.MarkerNH = 1200.0 * 19.0; O.MarkerSH = 2000.0 * 19.0;
+		HtsSigns::Result Res;
+		const bool bOk = HtsSigns::Run(O, Res, [&](const std::string& L) { Log.push_back("signs: " + L); });
+		Out.Dir = Res.Dir; Out.Town = Res.Town; Out.Route = Res.Route; Out.Instances = Res.Instances; Out.Unplaced = Res.Unplaced;
+		Out.AuditFailed = Res.AuditFailed; Out.AuditCritical = Res.AuditCritical; Out.Error = Res.Error;
+		Out.Manifest = OutDir + "/signs_manifest.json"; Out.Instancesfile = OutDir + "/signs_instances.json";
+		return bOk;
+	}
+
+	bool AddBoards(Input& In, const std::string& ManifestJson, std::string& Error)
+	{
+		HtsSigns::JValue Doc;
+		if (!HtsSigns::ParseJson(ManifestJson.data(), ManifestJson.size(), Doc, Error)) return false;
+		const HtsSigns::JValue* Ss = Doc.Get("signs");
+		if (!Ss || Ss->K != HtsSigns::JValue::Kind::Arr) { Error = "no signs in the sign manifest"; return false; }
+		for (const HtsSigns::JValue& Sg : Ss->A)
+		{
+			const std::string Frame = Sg.Str("frame");
+			if (Frame.empty()) continue;
+			// the footprint: a square of the board's width round its posts (the stage's frames face the traffic; a square holds every yaw), its height for the record
+			const double W = std::max(0.5, Sg.Num("w", 1.0)), Hh = Sg.Num("h", 1.0);
+			KitPiece K; K.Bbox[0] = -0.5 * W; K.Bbox[1] = 0.5 * W; K.Bbox[2] = -0.5 * W; K.Bbox[3] = 0.5 * W; K.Bbox[4] = -0.5; K.Bbox[5] = Hh + 2.0;
+			In.Kit[Frame] = K;
+			Placement P; P.Mesh = Frame; P.Rule = "G1"; P.Clause = "sign stage (HtsSigns): " + Sg.Str("type");
+			P.X = Sg.Num("x", 0.0); P.Y = -Sg.Num("y", 0.0); P.Z = Sg.Num("z", 0.0); P.Yaw = -Sg.Num("yaw_deg", 0.0);   // the stage's game frame (y south) back to the grid
+			In.Fixed.push_back(P);
+		}
+		return true;
+	}
+
+	std::string MergeInstances(const std::string& A, const std::string& Bj)
+	{
+		// two objects {mesh: [[...]], ...} with different meshes: one object
+		const size_t Ae = A.find_last_of('}'), Bs = Bj.find('{');
+		if (Ae == std::string::npos || Bs == std::string::npos) return A;
+		std::string Inner = Bj.substr(Bs + 1); const size_t Be = Inner.find_last_of('}'); if (Be == std::string::npos) return A; Inner = Inner.substr(0, Be);
+		bool bEmptyB = Inner.find_first_not_of(" \t\r\n") == std::string::npos;
+		std::string Head = A.substr(0, Ae); const size_t Last = Head.find_last_not_of(" \t\r\n");
+		const bool bEmptyA = Last != std::string::npos && Head[Last] == '{';
+		if (bEmptyB) return A;
+		return Head + (bEmptyA ? "" : ",") + Inner + "}\n";
 	}
 }

@@ -1322,6 +1322,8 @@ namespace HtsRoadside
 			if (!RoadPr[r]) Out.Skips.push_back({ "all", "no standards profile for country " + Country, static_cast<int>(r), 0 });
 		}
 		const int N = static_cast<int>(Clean.Roads.size());
+		for (const Placement& Fx : Clean.Fixed) { Placement P = Fx; if (P.Rule.empty()) P.Rule = "G1"; Out.P.push_back(P); }   // another stage's pieces: the rules give way to them
+		const size_t NFixed = Clean.Fixed.size();
 		Ctx Shared(Clean, Out);
 		struct FReset { ~FReset() { GPlaceCtx = nullptr; } } Reset;
 		GPlaceCtx = &Shared;
@@ -1344,6 +1346,7 @@ namespace HtsRoadside
 		Each(&PowerLines);
 		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, false, true);
 		Each(&Delineators);
+		Out.P.erase(Out.P.begin(), Out.P.begin() + static_cast<std::ptrdiff_t>(NFixed));   // not ours: the other stage writes its own pieces
 		return true;
 	}
 

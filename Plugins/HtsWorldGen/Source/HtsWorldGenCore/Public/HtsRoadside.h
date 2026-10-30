@@ -102,6 +102,7 @@ namespace HtsRoadside
 	{
 		std::vector<Road> Roads;
 		std::vector<Poi> Pois;
+		std::vector<Placement> Fixed;                                // pieces another stage placed (G1: the sign stage's boards): every rule gives way to them; never in the output
 		std::vector<Junction> Junctions;                             // graph v2's (arms index Roads)
 		std::vector<Zone> Zones;
 		std::vector<Chain> Chains;
@@ -169,6 +170,16 @@ namespace HtsRoadside
 	/** G1: graph v2 as the sign stage's network JSON (HtsSignsNet format, its game frame: x east, y south, metres at 1:1). Roads are split where a junction arm meets them mid-way;
 	 *  a junction's radius comes from the junction surface (Zones) round it, else the widest arm + 3 m. */
 	HTSWORLDGENCORE_API std::string SignsNetJson(const Graph& G, const std::vector<Zone>& Zones);
+	/** G1: what the sign stage made on the corridor. */
+	struct BoardsOut { int Dir = 0, Town = 0, Route = 0, Unplaced = 0, AuditFailed = 0, AuditCritical = 0; long long Instances = 0; std::string Manifest, Instancesfile, Error; };
+	/** G1: the sign stage (HtsSigns::Run, Docs/ROAD_SIGNS.md) on the corridor at 1:1: writes net.json, regions.json and the stage's files into OutDir. Root = the project (Data/, Tools/),
+	 *  OsmDir = places.json (+ admin*.json); GroundGrid = the carved ground in the graph's grid (x east, y north). */
+	HTSWORLDGENCORE_API bool RunBoards(const Graph& G, const std::vector<Zone>& Zones, const std::function<double(double, double)>& GroundGrid, const std::string& Root, const std::string& OsmDir,
+		const std::string& OutDir, BoardsOut& Out, std::vector<std::string>& Log);
+	/** G1: the boards of a signs_manifest.json as fixed obstacles (In.Fixed, with a square footprint of the board's width in In.Kit), in the graph's grid. */
+	HTSWORLDGENCORE_API bool AddBoards(Input& In, const std::string& ManifestJson, std::string& Error);
+	/** G1: one instance file {mesh: [[x, y, z, yaw, sx, sy, sz]]} from two (the roadside's and the sign stage's: their meshes differ). */
+	HTSWORLDGENCORE_API std::string MergeInstances(const std::string& A, const std::string& B);
 	/** The road class of the sign stage / HtsRoadClasses (0 NH, 1 SH, 2 MDR, 3 ODR, 4 village, 5 track; -1 none) from an OSM highway value. */
 	HTSWORLDGENCORE_API int SignsClass(const std::string& Highway);
 	/** Overpass JSON (pois.json / places.json of the OSM layers): highway=bus_stop, place=village / hamlet, amenity=place_of_worship nodes (or way centres), into G's grid; appends. */
@@ -212,8 +223,8 @@ namespace HtsRoadside
 	/** The whole stage on files (the editor's -Task=Roadside and the standalone runner): graph v2 (+ the corridor's route legs), carved ground, kit manifest, every profile in Standards,
 	 *  every chainage file in Chainage; writes roadside_instances.json, roadside_manifest.json and km_stones.json into Out. False only when an input is missing or broken (Error);
 	 *  the audit result is in Fails. */
-	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; std::vector<std::string> Pois; Options Opt; double SeatM = -1.0; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)
-	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; };
+	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; std::vector<std::string> Pois; std::string SignsRoot, SignsOsm; Options Opt; double SeatM = -1.0; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)   // SignsRoot / SignsOsm (G1): the project root (Data/, Tools/) and the OSM folder (places.json, admin*.json) of the sign stage; empty: no direction boards
+	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; BoardsOut Boards; };
 	HTSWORLDGENCORE_API bool RunFiles(const RunArgs& A, RunOut& O);
 
 	/** Table lookup with linear interpolation (pairs x0, y0, x1, y1 ...; clamped at the ends). */

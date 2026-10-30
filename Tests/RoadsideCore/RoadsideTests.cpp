@@ -5,6 +5,7 @@
 #include "HtsSignsJson.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -700,6 +701,53 @@ namespace
 		T.Check(bCls && bFlip && bW && bRef && bBridge, "G1 net: class from the highway (village road 4, trunk 0), points in the stage's frame (y south), width 2 hw, ref, bridge kept");
 	}
 
+	/** G1 step 3: the sign stage run on a corridor (1:1, our frame) from the roadside run: an NH crossing an SH with a town at each far end gets direction boards,
+	 *  and the stage's own audit (SG01-SG10) finds nothing critical. */
+	void TestBoards(FT& T)
+	{
+		std::string Root = GRoot; std::error_code Ec;
+		if (!std::filesystem::exists(Root + "/Data/Furniture/SignKit", Ec)) { const char* E = std::getenv("HTS_SIGNS_ROOT"); Root = E ? E : "D:/HimalayanTruckSim_UE/HimalayanTruckSim"; }
+		const std::string Tmp = "D:/HimalayanTruckSim_UE/scratch/roadside_core/tmp/boards_test";
+		std::filesystem::remove_all(HtsSigns::Path8(Tmp), Ec); std::filesystem::create_directories(HtsSigns::Path8(Tmp + "/osm"), Ec);
+		Graph Gv; Gv.Lat0 = 29.64; Gv.Lon0 = 79.55; Gv.K0 = 1.0;
+		auto Rd = [&](double X0, double Y0, double X1, double Y1, const char* Hw, const char* Ref) { Road R = MakeRoad({ { X0, Y0 }, { X1, Y1 } }); R.Highway = Hw; R.Ref = Ref; R.Way = static_cast<int64_t>(Gv.Roads.size() + 1); Gv.Roads.push_back(R); };
+		Rd(-4000, 0, 0, 0, "trunk", "NH109"); Rd(0, 0, 4000, 0, "trunk", "NH109"); Rd(0, 0, 0, 4000, "primary", "SH10"); Rd(0, 0, 0, -4000, "primary", "SH10");
+		Junction J; J.X = 0; J.Y = 0; J.Arms = { { 0, 4000.0 }, { 1, 0.0 }, { 2, 0.0 }, { 3, 0.0 } }; Gv.Junctions.push_back(J);
+		// four towns at the far ends (Overpass JSON as the OSM layers): lat = lat0 + y / 110574, lon = lon0 + x / (111320 cos lat0)
+		const double MLon = 111320.0 * std::cos(29.64 * kPi / 180.0);
+		auto Pl = [&](int Id, const char* Name, double X, double Y) { char B[256]; std::snprintf(B, sizeof(B), "{\"type\": \"node\", \"id\": %d, \"lat\": %.7f, \"lon\": %.7f, \"tags\": {\"place\": \"town\", \"name\": \"%s\"}}", Id, 29.64 + Y / 110574.0, 79.55 + X / MLon, Name); return std::string(B); };
+		HtsSigns::WriteFile(Tmp + "/osm/places.json", "{\"elements\": [" + Pl(1, "Alpha", -3900, 60) + ", " + Pl(2, "Bravo", 3900, 60) + ", " + Pl(3, "Charlie", 60, 3900) + ", " + Pl(4, "Delta", 60, -3900) + "]}\n");
+		BoardsOut Bo; std::vector<std::string> Log;
+		const bool bOk = RunBoards(Gv, {}, [](double, double) { return 1000.0 - 0.45; }, Root, Tmp + "/osm", Tmp + "/signs", Bo, Log);
+		T.Check(bOk && Bo.Error.empty(), "G1 boards: the sign stage runs on the corridor (" + Bo.Error + ")");
+		T.Check(Bo.Dir >= 2, "G1 boards: direction boards before the NH / SH junction (" + std::to_string(Bo.Dir) + ")");
+		T.Check(Bo.AuditCritical == 0, "G1 boards: the stage's audit finds nothing critical (" + std::to_string(Bo.AuditCritical) + ")");
+		std::string Man; bool bKm = HtsSigns::ReadFile(Bo.Manifest, Man) && Man.find("Bravo 4 km") != std::string::npos;
+		T.Check(bKm || Man.find("Bravo 3 km") != std::string::npos, "G1 boards: km at 1:1 (Bravo is ~3.9 km from the junction: 'Bravo 4 km', not 19 times that)");
+	}
+
+	/** G1 step 4: the boards of the sign stage stand where it put them; the roadside pieces give way to them (fixed obstacles), they are not roadside output, and
+	 *  one instance file carries both for the level. */
+	void TestBoardsFixed(FT& T)
+	{
+		// a hairpin's warning sign stands at s 150 - 50 = 100 on the left (y 3.5 + 0.6 + 0.3): a board of the sign stage put there first
+		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
+		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
+		const std::string Man = R"({"signs": [{"id": "D00001", "type": "dir", "x": 100.0, "y": -4.4, "z": 999.55, "yaw_deg": 0.0, "frame": "SM_HTS_SignKit_Frame_W32_H190", "w": 3.2, "h": 1.9}]})";
+		std::string Err;
+		T.Check(AddBoards(In, Man, Err) && In.Fixed.size() == 1 && std::fabs(In.Fixed[0].Y - 4.4) < 1e-9 && In.Kit.count("SM_HTS_SignKit_Frame_W32_H190"), "G1 fixed: a board of the sign manifest, y back to the grid (" + Err + ")");
+		Options O; O.Density = "code"; O.SkipRules = { "P1", "P2", "P3" }; Result Res; Place(In, O, Res);
+		bool bNoBoard = true; for (const Placement& P : Res.P) bNoBoard &= P.Rule != "G1";
+		bool bGave = true; for (const Placement& P : Of(Res, "SM_HTS_Rd_Sign")) bGave &= std::hypot(P.X - 100.0, P.Y - 4.4) > 1.6 + 0.3;
+		bool bSkip = false; for (const Skip& K : Res.Skips) bSkip |= K.Why.find("SM_HTS_SignKit_Frame") != std::string::npos;
+		T.Check(bNoBoard, "G1 fixed: the board is not roadside output");
+		T.Check(bGave && bSkip, "G1 fixed: the warning sign gives way to the board (skip names it)");
+		const std::vector<std::string> F = Audit(In, O, Res.P);
+		T.Check(F.empty(), "G1 fixed: audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
+		T.Check(MergeInstances("{\"A\": [[1]]}\n", "{\"B\": [[2]], \"C\": [[3]]}") == "{\"A\": [[1]],\"B\": [[2]], \"C\": [[3]]}\n" && MergeInstances("{}", "{\"B\": [[2]]}") == "{\"B\": [[2]]}\n" && MergeInstances("{\"A\": [[1]]}", "{ }") == "{\"A\": [[1]]}",
+			"G1: one instance file from the roadside and the sign stage (empty sides kept valid)");
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -1241,7 +1289,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

@@ -39,7 +39,7 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Graph="), GraphFile) || !FParse::Value(*Params, TEXT("Terrain="), TerrainFile) || !FParse::Value(*Params, TEXT("Kit="), KitFile)
 			|| !FParse::Value(*Params, TEXT("Standards="), StdDir) || !FParse::Value(*Params, TEXT("Chainage="), ChainDir) || !FParse::Value(*Params, TEXT("Out="), OutDir))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>] [-Pois=<pois.json>;<places.json>]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>] [-Pois=<pois.json>;<places.json>] [-SignsRoot=<project> -SignsOsm=<osm folder>]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Corridor="), CorridorFile);
@@ -63,6 +63,9 @@ namespace
 		}
 		// -Seat=<m>: the road surface = the carved ground under the centre line + the seat (road R5: the graph's z sits above the built surface)
 		FParse::Value(*Params, TEXT("Seat="), A.SeatM);
+		// G1: the sign stage's direction / town boards and route shields too (HtsSigns on the corridor at 1:1, into <Out>/signs)
+		FString SignsRoot, SignsOsm;
+		if (FParse::Value(*Params, TEXT("SignsRoot="), SignsRoot)) { A.SignsRoot = Full(SignsRoot); if (FParse::Value(*Params, TEXT("SignsOsm="), SignsOsm)) A.SignsOsm = Full(SignsOsm); }
 		// OSM points of interest (bus stops, villages, places of worship): -Pois=<pois.json>;<places.json>
 		FString PoiList;
 		if (FParse::Value(*Params, TEXT("Pois="), PoiList, false))
@@ -109,7 +112,9 @@ namespace
 
 	UStaticMesh* RsMesh(const FString& Name, const FString& MeshFolder, const FString& StoneFolder)
 	{
-		for (const FString& Dir : { StoneFolder, MeshFolder })
+		TArray<FString> Dirs; Dirs.Add(StoneFolder);
+		TArray<FString> List; MeshFolder.ParseIntoArray(List, TEXT(";"), true); Dirs.Append(List);   // -MeshFolder=a;b: the roadside kit, then the sign stage's (G1)
+		for (const FString& Dir : Dirs)
 		{
 			if (Dir.IsEmpty()) continue;
 			const FString Path = Dir / Name + TEXT(".") + Name;
@@ -276,7 +281,9 @@ namespace
 				++Comps;
 				if (H->GetCollisionEnabled() != ECollisionEnabled::QueryAndPhysics || H->GetCollisionProfileName() != UCollisionProfile::BlockAll_ProfileName) ++CompsBad;
 				const UBodySetup* Bs = H->GetStaticMesh()->GetBodySetup();
-				if ((!Bs || Bs->AggGeom.GetElementCount() == 0) && !NoCollisionByDesign.Contains(H->GetStaticMesh()->GetName())) NoGeom.Add(H->GetStaticMesh()->GetName());
+				const FString Mn = H->GetStaticMesh()->GetName();
+				const bool bBoardPart = Mn.StartsWith(TEXT("SM_HTS_Sign")) && !Mn.StartsWith(TEXT("SM_HTS_SignKit_Frame")) && !Mn.StartsWith(TEXT("SM_HTS_SignKit_Shield"));   // G1: letters, arrows, words on a board
+				if ((!Bs || Bs->AggGeom.GetElementCount() == 0) && !NoCollisionByDesign.Contains(Mn) && !bBoardPart) NoGeom.Add(Mn);
 			}
 		}
 		if (CompsBad) { ++Failed; UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %d of %d components do not block"), CompsBad, Comps); }
