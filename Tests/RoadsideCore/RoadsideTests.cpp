@@ -134,6 +134,16 @@ namespace
 		T.Check(GIrc.A("delineator.spacing_by_r").size() == 24, "SP:48-2023 Table 10.3 has 12 rows (IRC:79 Table 1 extended to R 1000)");
 		T.Check(Interp(GIrc.A("chevron.spacing_by_r"), 450) == 70 && Interp(GIrc.A("chevron.before_by_r"), 450) == 140 && Interp(GIrc.A("chevron.spacing_by_r"), 600) == 75, "SP:48-2023 Table 10.2: R 450 -> 70 / 140 m, 451-750 -> 75 m");
 		T.Check(GIrc.N("sign.ahead_m") == 50 && GIrc.N("parapet.thick_m") == 0.6 && GIrc.N("delineator.r_max") == 1000, "verified values: signs 50 m ahead (SP:48-2023 10.18.3), parapet width 0.6 m (IRC:52-2019 T6.2 n5), delineators on all curves to R 1000 (SP:48-2023 T10.3)");
+		// IRC:67-2012 (claude_temp/irc/irc.gov.in.067.2012.txt): cl.4.2 600 mm to 3 m, cl.4.8 0.6 V apart, Table 15.1 600 mm triangle up to 50 km/h, Table 15.3 = SP:48 Table 10.2 to R 400
+		T.Check(GIrc.N("sign.lateral_m") == 0.6 && GIrc.N("chevron.offset_m") == 0.6 && GIrc.N("sign.plate_half_m") == 0.3 && GIrc.N("sign.min_gap_per_kmh") == 0.6, "IRC:67-2012 cl.4.2 0.6 m, Table 15.1 600 mm, cl.4.8 0.6 V");
+		{
+			bool Same = true; const double R67[] = { 50, 15, 30, 100, 20, 40, 200, 30, 60, 300, 45, 90, 400, 60, 120 };
+			for (int i = 0; i < 15; i += 3) Same = Same && Interp(GIrc.A("chevron.spacing_by_r"), R67[i]) == R67[i + 1] && Interp(GIrc.A("chevron.before_by_r"), R67[i]) == R67[i + 2];
+			T.Check(Same, "chevron spacing = IRC:67-2012 Table 15.3 from R 50 to R 400");
+			std::string Text; HtsSigns::ReadFile(GRoot + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text);
+			size_t N67 = 0; for (size_t k = Text.find("(IRC:67-2012) cl.4.2"); k != std::string::npos; k = Text.find("(IRC:67-2012) cl.4.2", k + 1)) ++N67;
+			T.Check(Text.find("IRC:67 is not on disk") == std::string::npos && N67 == 2, "the IRC:67 values cite the real IRC:67-2012 text (sign and chevron clearance)");
+		}
 		T.Check(GIrc.Clause.count("P1") && GIrc.Clause.at("C1").find("Table 10.2") != std::string::npos, "rule clauses present");
 		T.Check(GIrc.Design.count("km.offset_m") == 1 && GIrc.Design.count("km.step_m") == 0, "design values are marked, code values are not");
 		std::string Miss;

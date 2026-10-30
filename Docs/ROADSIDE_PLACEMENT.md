@@ -56,13 +56,13 @@ The remaining pieces stand beyond the level formation, where the ground falls aw
 
 The code texts are in `claude_temp/irc`; tables that are images in the scans were read from rendered pages in `claude_temp/env_gap/research/irc_pages`. Every value of `IN-IRC.json` now says `verified: <file> <clause>` or `unverified: <why>`.
 
-Result: of 51 values, 29 are verified, 7 unverified and 12 our own design values.
+Result: of 51 values, 33 are verified, 3 unverified and 12 our own design values (the 4 IRC:67 values were verified on 31 Oct against the real IRC:67-2012, `irc.gov.in.067.2012.txt`).
 
 **Values fixed after the check:**
 
 | Value | Before | After | Source |
 |---|---|---|---|
-| Warning signs ahead of a curve | 45 m (IRC:67 plains table, secondary) | 50 m | SP:48-2023 cl.10.18.3: "at least 50 to 75 m in advance" on hill roads |
+| Warning signs ahead of a curve | 45 m (IRC:67-2012 Table 15.1, up to 50 km/h) | 50 m | SP:48-2023 cl.10.18.3: "at least 50 to 75 m in advance" on hill roads |
 | Chevron spacing | R 500 -> 70 / 140 m | R 450 -> 70 / 140 m, plus the 451-750 and > 750 rows | SP:48-2023 Table 10.2 |
 | Delineators | curves R <= 300 m | all curves to R 1000 m, table extended | SP:48-2023 cl.10.18.3 b and Table 10.3 |
 | Parapet width | 0.45 m | 0.6 m (usual width); the kit block is 0.45 m and stands inside that band | IRC:52-2019 Table 6.2 note 5 |
@@ -83,9 +83,13 @@ Result: of 51 values, 29 are verified, 7 unverified and 12 our own design values
   - Plate 1: 660 mm = 100 + 385 + 175, body 350 x 250;
   - Plate 2: 1075 mm, body 500 x 250.
 - IRC:26 cl.3-4.
+- IRC:67-2012:
+  - cl.4.2: sign and chevron edge 600 mm to 3 m from the carriageway or paved shoulder edge (we use 0.6 m);
+  - cl.4.8: signs at least 0.6 V m apart;
+  - Table 15.1: up to 50 km/h a 600 mm triangle, 45 m from the hazard (our 50 m from SP:48-2023 meets both);
+  - Table 15.3: chevron spacing equals SP:48-2023 Table 10.2 from R 50 to R 400. Above that the older IRC:67 rows (R 500 -> 70 m, > 500 -> 80 m) differ; we keep the newer hill-road SP:48-2023 table, and chevrons only go on R <= 450 m.
 
 **Still unverified:**
-- The IRC:67 values (sign lateral clearance, plate size, 0.6 V spacing). The file on disk named IRC:67-2022 is IRC:136-2023.
 - The parapet block sizes (2-6 m long, 0.6-1.0 m gaps, 0.6 m high). They are only in the superseded SP:48-1998; SP:48-2023 keeps only "parapets with intermittent gaps" (cl.2.7.4).
 
 **Gaps the texts show:**
@@ -102,7 +106,7 @@ Result: of 51 values, 29 are verified, 7 unverified and 12 our own design values
 | P3 | W-beam on NH curves R ≤ 450 m + 20 m each side, min. 50 m, panels 4 m, a terminal at each end; culverts, signs and chevrons step behind it | SP:73 cl.9.7.1, IRC:119 cl.4.6 / 4.9 |
 | K1 | Km stones every km, left of the direction of rising chainage, 5th-km stone every 5 km, faces with the next place each way | IRC:8-1980 cl.4-7, Plates 1-2; SP:73 cl.12.3 |
 | K2 | 200 m stones at 200 / 400 / 600 / 800 m, face to the road | IRC:26-1967 |
-| S1 / S2 | Hairpin / curve warning signs 50 m ahead (hill roads), plate edge 0.6 m beyond the edge (beyond the drain or the rail where there is one), 0.6 V apart | SP:48-2023 cl.10.18.3; IRC:67 cl.4.2 (unverified); SP:73 cl.9.2.7 |
+| S1 / S2 | Hairpin / curve warning signs 50 m ahead (hill roads), plate edge 0.6 m beyond the edge (beyond the drain or the rail where there is one), 0.6 V apart | SP:48-2023 cl.10.18.3; IRC:67-2012 cl.4.2, cl.4.8, Table 15.1; SP:73 cl.9.2.7 |
 | C1 | Chevrons on the outer edge, spacing and lead from SP:48-2023 Table 10.2, one set per direction (interleaved) | SP:48-2023 Table 10.2, cl.10.18.3 |
 | D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m, on a parapet the parapet-top piece | SP:48-2023 cl.10.18.3 b; IRC:79-2019 |
 | W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48-2023 cl.2.4.2 c, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
