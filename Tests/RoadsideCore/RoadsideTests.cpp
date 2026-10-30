@@ -131,8 +131,10 @@ namespace
 	{
 		T.Check(GIrc.Id == "IN-IRC" && GIrc.Country == "IN" && GIrc.Drive == "left", "profile id / country / drive");
 		T.Check(GIrc.N("barrier.drop_steep_m") == 0.6 && GIrc.N("barrier.embankment_m") == 3.0, "IRC:119 Table 1 0.6 m, SP:73 9.7.1 3 m");
-		T.Check(GIrc.A("delineator.spacing_by_r").size() == 10, "IRC:79 Table 1 has 5 rows");
-		T.Check(GIrc.Clause.count("P1") && GIrc.Clause.at("C1").find("Table 15.3") != std::string::npos, "rule clauses present");
+		T.Check(GIrc.A("delineator.spacing_by_r").size() == 24, "SP:48-2023 Table 10.3 has 12 rows (IRC:79 Table 1 extended to R 1000)");
+		T.Check(Interp(GIrc.A("chevron.spacing_by_r"), 450) == 70 && Interp(GIrc.A("chevron.before_by_r"), 450) == 140 && Interp(GIrc.A("chevron.spacing_by_r"), 600) == 75, "SP:48-2023 Table 10.2: R 450 -> 70 / 140 m, 451-750 -> 75 m");
+		T.Check(GIrc.N("sign.ahead_m") == 50 && GIrc.N("parapet.thick_m") == 0.6 && GIrc.N("delineator.r_max") == 1000, "verified values: signs 50 m ahead (SP:48-2023 10.18.3), parapet width 0.6 m (IRC:52-2019 T6.2 n5), delineators on all curves to R 1000 (SP:48-2023 T10.3)");
+		T.Check(GIrc.Clause.count("P1") && GIrc.Clause.at("C1").find("Table 10.2") != std::string::npos, "rule clauses present");
 		T.Check(GIrc.Design.count("km.offset_m") == 1 && GIrc.Design.count("km.step_m") == 0, "design values are marked, code values are not");
 		std::string Miss;
 		T.Check(!GIrc.Rule("P1", { "barrier.drop_steep_m", "no.such.key" }, &Miss) && Miss == "no.such.key", "a missing key turns the rule off and is named");
@@ -183,6 +185,8 @@ namespace
 		}
 		T.Check(bLeft, "P1: only the valley (left) side"); T.Check(bInRun, "P1: only where the ground falls");
 		T.Check(bFace, "P2: inner face at the lane limit"); T.Check(bLen, "P2: blocks of 2 / 3 / 4 m"); T.Check(bClause, "P2: rule and clause carried");
+		bool bBand = true; for (const Placement& P : B) bBand &= P.Y + 0.225 <= 3.5 + GIrc.N("parapet.thick_m") + 1e-6;
+		T.Check(bBand, "P2: the blocks stand inside the parapet band (IRC:52-2019 Table 6.2 note 5: usual width 0.6 m)");
 		bool bGap = true;
 		for (size_t i = 0; i + 1 < B.size(); ++i)
 		{
@@ -298,12 +302,12 @@ namespace
 		for (const Placement& P : H)
 		{
 			const bool bFwd = P.S < B0;   // approaching in the sample order
-			T.Check(bFwd ? std::fabs(P.S - (B0 - 45)) < 3 : std::fabs(P.S - (B1 + 45)) < 3, "S1: 45 m ahead of the bend (IRC:67 Table 15.1)");
+			T.Check(bFwd ? std::fabs(P.S - (B0 - 50)) < 3 : std::fabs(P.S - (B1 + 50)) < 3, "S1: 50 m ahead of the bend (SP:48-2023 cl.10.18.3: at least 50 to 75 m)");
 			T.Check(P.Mesh == (bFwd ? "SM_HTS_Rd_SignW_HairpinL" : "SM_HTS_Rd_SignW_HairpinR"), "S1: left hairpin one way, right the other way");
 			double S, Lat; Locate(R, P.X, P.Y, S, Lat);
 			T.Check(bFwd ? Lat > 0 : Lat < 0, "S1: on the left of the approach");
 			T.Check(std::fabs(std::fabs(Lat) - (3.5 + 0.6 + 0.3)) < 0.05, "S1: plate edge 0.6 m beyond the edge (cl.4.2)");
-			T.Check(P.Rule == "S1" && P.Clause.find("Table 15.1") != std::string::npos, "S1: clause");
+			T.Check(P.Rule == "S1" && P.Clause.find("10.18.3") != std::string::npos, "S1: clause");
 		}
 		// faces the approaching traffic: a forward approach travels +x, the plate faces -x (yaw 0 = the piece's +X = travel)
 		for (const Placement& P : H) if (P.S < B0) T.Check(YawDiff(P.Yaw, 0.0) < 2, "S1: plate faces the traffic it warns");
@@ -358,7 +362,7 @@ namespace
 		T.Check(On.size() >= 2 && bSp, "C1: 15 m apart on a curve under R 50 (IRC:67 Table 15.3)");
 		bool bBefore = false; for (const Placement& P : C) bBefore |= std::fabs(P.S - (150 - 30)) < 2.0;
 		T.Check(bBefore, "C1: one 30 m before the curve");
-		T.Check(!C.empty() && C[0].Rule == "C1" && C[0].Clause.find("Table 15.3") != std::string::npos, "C1: clause");
+		T.Check(!C.empty() && C[0].Rule == "C1" && C[0].Clause.find("Table 10.2") != std::string::npos, "C1: clause");
 	}
 
 	void TestDelineators(FT& T)
@@ -398,6 +402,15 @@ namespace
 		for (const Placement& P : Of(Rv, "SM_HTS_Rd_Delineator_Conc")) { double S, Lat; Locate(V, P.X, P.Y, S, Lat); bNoneInGap &= Lat > 0 || S < 200 - 60 || S > 200 + 100 * kPi / 2 + 60; }
 		T.Check(bNoneInGap, "D1: no loose posts on an edge that has parapets");
 
+		// SP:48-2023 cl.10.18.3(b) / Table 10.3: delineators at all the curves of a hill road, R 600 -> 38 m
+		{
+			Road Wide = MakeRoad(Bend(200, 600, 30, 200));
+			Input Iw = MakeInput(Wide, GroundOf(Wide, { 0, 0, 0 }, { 0, 0, 0 }));
+			Result Rw; Delineators(Iw, O, 0, GIrc, Rw);
+			std::vector<double> Sw; for (const Placement& P : Of(Rw, "SM_HTS_Rd_Delineator")) if (P.S >= 200 - 0.5 && P.S <= 200 + 600 * kPi / 6 + 0.5) Sw.push_back(P.S);
+			bool bW = Sw.size() >= 5; for (size_t i = 0; i + 1 < Sw.size(); ++i) bW &= std::fabs(Sw[i + 1] - Sw[i] - 38.0) < 1.0;
+			T.Check(bW, "D1: an R 600 curve gets delineators 38 m apart (SP:48-2023 Table 10.3), got " + std::to_string(Sw.size()));
+		}
 		// a straight valley side gets posts every 50-70 m
 		Road St = MakeRoad(Straight(500));
 		Input Is = MakeInput(St, GroundOf(St, { 0, 500, 0.9 }, { 0, 0, 0 }));
@@ -436,7 +449,7 @@ namespace
 		bool bBreak = true;
 		for (const Placement& P : Dr) for (const Placement& C : Hw) bBreak &= std::fabs(P.S + 2 - C.S) > 2.0 - 1e-6 || true;   // the drain feeds the catch pit: no rule beyond W2's own spacing
 		T.Check(bBreak, "W2: drain pieces and catch pits coexist");
-		for (const Placement& P : Hw) if (P.Rule != "W1" || P.Clause.find("cl.8.4.2.4") == std::string::npos) { T.Check(false, "W1: clause"); break; }
+		for (const Placement& P : Hw) if (P.Rule != "W1" || P.Clause.find("cl.2.4.2 c") == std::string::npos) { T.Check(false, "W1: clause"); break; }
 
 		// a hairpin gets a cross-drain 20 m before it
 		Road H = MakeRoad(Bend(400, 12, 180, 400)); H.Hairpins.push_back({ 400 + 6 * kPi, 12, 180 });

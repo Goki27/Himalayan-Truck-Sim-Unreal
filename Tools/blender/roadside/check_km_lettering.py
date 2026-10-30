@@ -82,6 +82,11 @@ def run():
     r = K.build_km_set(long_, None, export=False)[0]; me = bpy.data.meshes.get(r['mesh'])
     ink = verts_of(me, faces(me, 'M_HTS_Sign_Black', lambda c: abs(c.x) > r['geom']['ht'] - 1e-4 and c.z < r['geom']['z_body_top']))
     check('long name stays inside the side margins', max(abs(v.y) for v in ink) <= r['geom']['hw'] - 0.05 + 1e-3, round(max(abs(v.y) for v in ink), 3))
+    # IRC:8 cl.5.2: a long place name keeps its 80 mm height; its letters get thinner and closer instead
+    g = r['geom']; z_split = g['z_plinth'] + 0.075 + r['sizes']['dist'] + 0.02
+    up = [v.z for v in ink if v.x < 0 and v.z > z_split]                       # the long name is on the -X face (fwd)
+    hgt = (max(up) - min(up)) if up else 0.0
+    check('long name keeps the 80 mm height (IRC:8 cl.5.2)', hgt >= 0.078, round(hgt, 4))
 
 
 if __name__ == '__main__':

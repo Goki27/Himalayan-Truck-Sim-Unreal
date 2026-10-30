@@ -511,13 +511,15 @@ def _letter_face(p, sx, g, side, script, sizes):
         vmin = min(v for poly in polys for _, v in poly); vmax = max(v for poly in polys for _, v in poly); ink = vmax - vmin
         # sideways the ink can reach a little past the advance width the text is centred on: the farther ink edge from the centre keeps the 50 mm margins
         half = max(abs(u - wem / 2) for poly in polys for u, _ in poly)
-        em = min(TXT['place'] / ink, (maxw / 2) / half, (z_top - z_place) / ink)
-        H.add_text(p, '', (x, 0.0, z_place - vmin * em), right, em, mat='inkb', align='center', hindi=side['hindi'], raise_m=0.0015)
+        em = min(TXT['place'] / ink, (z_top - z_place) / ink)
+        # IRC:8 cl.5.2: a long name keeps its height; its letters get thinner and closer (the text is narrowed to the face, its farthest ink inside the 50 mm margins)
+        k = min(1.0, (maxw / 2) / (half * em))
+        H.add_text(p, '', (x, 0.0, z_place - vmin * em), (right[0] * k, right[1] * k), em, mat='inkb', align='center', hindi=side['hindi'], raise_m=0.0015)
         sizes['place'] = round(em * ink, 4)                                            # the height of the word's ink
     else:
-        cap_p, _ = _fit_latin(side['place'], TXT['place'], maxw)
-        cap_p = min(cap_p, z_top - z_place - 0.005)                                     # round letters overshoot the cap line (test)
-        H.add_text(p, side['place'], (x, 0.0, z_place), right, cap_p, mat='inkb', align='center', raise_m=0.0015)
+        cap_p = min(TXT['place'], z_top - z_place - 0.005)                              # round letters overshoot the cap line (test)
+        k = min(1.0, maxw / H.latin_width(side['place'], cap_p))                          # IRC:8 cl.5.2: a long name is narrowed, never lowered
+        H.add_text(p, side['place'], (x, 0.0, z_place), (right[0] * k, right[1] * k), cap_p, mat='inkb', align='center', raise_m=0.0015)
         sizes['place'] = round(cap_p, 4)
     sizes['dist'] = round(cap_d, 4)
     if not g['flat']:

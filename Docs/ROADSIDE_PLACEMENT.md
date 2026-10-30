@@ -28,6 +28,47 @@ Other fields:
 - `rules: {id: clause}`: a rule runs only when it is listed here and every value it needs is present.
 - `applies_to: {rule: [OSM highway classes]}`: the class lists are themselves a design value.
 
+## Checked against the code texts (31 Oct 2026)
+
+The code texts are in `claude_temp/irc`; tables that are images in the scans were read from rendered pages in `claude_temp/env_gap/research/irc_pages`. Every value of `IN-IRC.json` now says `verified: <file> <clause>` or `unverified: <why>`.
+
+Result: of 51 values, 29 are verified, 7 unverified and 12 our own design values.
+
+**Values fixed after the check:**
+
+| Value | Before | After | Source |
+|---|---|---|---|
+| Warning signs ahead of a curve | 45 m (IRC:67 plains table, secondary) | 50 m | SP:48-2023 cl.10.18.3: "at least 50 to 75 m in advance" on hill roads |
+| Chevron spacing | R 500 -> 70 / 140 m | R 450 -> 70 / 140 m, plus the 451-750 and > 750 rows | SP:48-2023 Table 10.2 |
+| Delineators | curves R <= 300 m | all curves to R 1000 m, table extended | SP:48-2023 cl.10.18.3 b and Table 10.3 |
+| Parapet width | 0.45 m | 0.6 m (usual width); the kit block is 0.45 m and stands inside that band | IRC:52-2019 Table 6.2 note 5 |
+| Long place names on km stones | shrunk to fit the face | keep their 80 mm height; the letters are narrowed instead | IRC:8 cl.5.2 |
+| Culvert clause | SP:48-1998 cl.8.4.2.4 | SP:48-2023 cl.2.4.2 c (8 to 10 per km) | |
+| Side-drain clause | SP:48-1998 cl.8.4 | SP:48-2023 cl.2.4.2 a (60 x 60 cm) | |
+
+**Confirmed as they were:**
+- IRC:119 Table 1 (0.6 m drop-off steeper than 1:1), cl.4.6 (700 mm rail, posts 2 m apart) and cl.4.9 (50 m minimum).
+- SP:73 cl.9.7.1 (3 m embankments; W-beam on R <= 450 m plus 20 m; 0.75-1.0 m clear), cl.9.2.7, cl.9.4.3 (3 m) and cl.12.3.
+- IRC:79 Table 1, cl.3.7, 3.8, 3.10 and 3.11.
+- IRC:52 cl.6.10.5 (cross-drain 20 m before a hairpin).
+- IRC:8:
+  - cl.5.1: 80 / 130 / 100 mm;
+  - margins 50 / 75 / 50 mm;
+  - cl.5.3: round characters overshoot the line, which supports the digit handling;
+  - cl.7.1-7.2;
+  - Plate 1: 660 mm = 100 + 385 + 175, body 350 x 250;
+  - Plate 2: 1075 mm, body 500 x 250.
+- IRC:26 cl.3-4.
+
+**Still unverified:**
+- The IRC:67 values (sign lateral clearance, plate size, 0.6 V spacing). The file on disk named IRC:67-2022 is IRC:136-2023.
+- The parapet block sizes (2-6 m long, 0.6-1.0 m gaps, 0.6 m high). They are only in the superseded SP:48-1998; SP:48-2023 keeps only "parapets with intermittent gaps" (cl.2.7.4).
+
+**Gaps the texts show:**
+- IRC:8 Plate 2: the 5th-km stone faces carry four lines (starting or terminal station and its km, then the next important station and its km). Our 5th-km stones carry two.
+- SP:48-2023 cl.10.18.3 asks for double chevrons where a curve turns more than 90 degrees and triple chevrons at hairpins. The kit has single chevrons only.
+- SP:48-2023 cl.10.18.3 asks for at least three chevrons in view; the placer keeps two or more.
+
 ## Rules (IN-IRC)
 
 | Id | What | Source |
@@ -37,11 +78,11 @@ Other fields:
 | P3 | W-beam on NH curves R ≤ 450 m + 20 m each side, min. 50 m, panels 4 m, a terminal at each end; culverts, signs and chevrons step behind it | SP:73 cl.9.7.1, IRC:119 cl.4.6 / 4.9 |
 | K1 | Km stones every km, left of the direction of rising chainage, 5th-km stone every 5 km, faces with the next place each way | IRC:8-1980 cl.4-7, Plates 1-2; SP:73 cl.12.3 |
 | K2 | 200 m stones at 200 / 400 / 600 / 800 m, face to the road | IRC:26-1967 |
-| S1 / S2 | Hairpin / curve warning signs 45 m ahead (≤ 50 km/h), plate edge 0.6 m beyond the edge (beyond the drain or the rail where there is one), 0.6 V apart | IRC:67 Table 15.1, cl.4.2; SP:73 cl.9.2.7 |
-| C1 | Chevrons on the outer edge, spacing and lead from Table 15.3, one set per direction (interleaved) | IRC:67 Table 15.3, cl.15.63 |
-| D1 | Delineators: curves R ≤ 300 m (Table 1 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m, on a parapet the parapet-top piece | IRC:79-2019 |
-| W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48 cl.8.4.2.4, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
-| W2 | Hill-side drain (0.6 m) along the cut-face ("wall") runs of graph v2 | SP:48 cl.8.4 |
+| S1 / S2 | Hairpin / curve warning signs 50 m ahead (hill roads), plate edge 0.6 m beyond the edge (beyond the drain or the rail where there is one), 0.6 V apart | SP:48-2023 cl.10.18.3; IRC:67 cl.4.2 (unverified); SP:73 cl.9.2.7 |
+| C1 | Chevrons on the outer edge, spacing and lead from SP:48-2023 Table 10.2, one set per direction (interleaved) | SP:48-2023 Table 10.2, cl.10.18.3 |
+| D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m, on a parapet the parapet-top piece | SP:48-2023 cl.10.18.3 b; IRC:79-2019 |
+| W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48-2023 cl.2.4.2 c, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
+| W2 | Hill-side drain (0.6 m) along the cut-face ("wall") runs of graph v2 | SP:48-2023 cl.2.4.2 a |
 
 **Height.** Pieces stand at their code height above the roadway wherever their buried part reaches the ground. Otherwise they are lowered onto the ground and the shortfall is reported. A piece deeper than `formation.max_drop_m` is left out ("no formation").
 
@@ -93,7 +134,7 @@ NH 109 (`chainage/NH109.json`):
 
 | Claim | State |
 |---|---|
-| Rules, audit, break cases, as-built density, surfaces.json, dome text | Tested: 150/150 |
+| Rules, audit, break cases, as-built density, surfaces.json, dome text, verified values | Tested: 154/154 |
 | Road R2 square (`ar_square`: 641 roads, 1,450 km, roads/surfaces.json with 524 junction surfaces and decks) | Tested: 380,308 pieces in about 5 min, audit 0 failed; route: W-beam 24 %, parapets 18 % of one side |
 | Corridor A (old route-only build `ar_roads`) | Tested: 59,845 pieces, audit 0 failed; the UE task's output is byte-identical to the standalone run |
 | Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |
