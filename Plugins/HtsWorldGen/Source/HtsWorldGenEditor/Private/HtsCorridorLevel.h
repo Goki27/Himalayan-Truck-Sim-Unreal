@@ -69,4 +69,8 @@ namespace HtsCorridorLevel
 	/** Merges the landscape's edit layers into the heightmap the game draws (a GPU step: run where the editor renders, hts.Corridor.MergeLayers in the editor), checks the rendered
 	 *  heights at 25 vertices against the .r16 and saves. CreateLevel in a -nullrhi commandlet leaves the merge undone and the game draws the corridor flat until this ran. */
 	bool MergeLayers(const FPlan& P, FString& OutReport, FString& OutError);
+
+	/** In the editor (rendering on): renders the grass maps, spawns the landscape grass around each spot (game metres) as the game would and counts the instances that stand on a road
+	 *  surface (the cells' carriageway and junction triangles; 0 is the check, producer rule R8) and inside the bare band of the ground-use layer. Nothing is saved. */
+	bool GrassAudit(const FPlan& P, const FString& RoadsDir, const TArray<FVector2d>& SpotsM, FString& OutReport, FString& OutError);
 }

@@ -176,6 +176,10 @@ namespace
 				{
 					UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4;
 				}
+				// the ground-use layer (the landscape material's road-distance field and bare faces; CreateCorridorLevel makes the texture)
+				if (!HtsCorridorRoads::SaveGroundUse(Rd.GroundUse, OutDir / TEXT("ground_use.rgba8"), OutDir / TEXT("ground_use.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor ground use: %s"), *Err); return 4; }
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s ground use: %d x %d texels of %.3f m, %.2f %% road, %.2f %% bare faces -> ground_use.rgba8 + .json"), *Name, Rd.GroundUse.Size, Rd.GroundUse.Size, Rd.GroundUse.TexelM,
+					100.0 * Rd.GroundUse.RoadTexels / FMath::Max<double>(1.0, double(Rd.GroundUse.Size) * Rd.GroundUse.Size), 100.0 * Rd.GroundUse.BareTexels / FMath::Max<double>(1.0, double(Rd.GroundUse.Size) * Rd.GroundUse.Size));
 				// the junction surfaces and decks as outlines for the kit placement (env-gap)
 				if (!HtsCorridorRoads::SaveSurfaces(C, Rd, RoadDir / TEXT("surfaces.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s surfaces: %d junction surfaces -> roads/surfaces.json; strip mouths under a pad: %d, worst above the pad %.3f m at grid (%.1f, %.1f, %.1f) on strip %d (way %lld), worst below %.3f m"), *Name, Rd.Pads.Num(), Rd.MouthsUnderPad, Rd.MouthAboveWorstM, Rd.Frame.GameToGrid(Rd.MouthAboveAt).X, Rd.Frame.GameToGrid(Rd.MouthAboveAt).Y, Rd.MouthAboveAt.Z, Rd.MouthAboveStrip, Rd.NetStats.RoadOf.IsValidIndex(Rd.MouthAboveStrip) && C.Roads.IsValidIndex(Rd.NetStats.RoadOf[Rd.MouthAboveStrip]) && C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source ? C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source->Id : 0ll, Rd.MouthBelowWorstM);
@@ -335,6 +339,28 @@ namespace
 			if (Args.Num() < 2) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.MergeLayers <terrain.json> <map> [quit]")); return; }
 			MergeCorridorLayers(Args[0], Args[1]);
 			if (Args.Num() > 2 && Args[2].Equals(TEXT("quit"), ESearchCase::IgnoreCase)) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.MergeLayers quit"));
+		}));
+	/** hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x,y;x,y ... game metres> [quit] : in the editor (the grass maps render from the material): spawns the landscape grass
+	 *  around each spot as the game would and counts the instances that stand on a road surface (0 is the check; producer rule R8) and inside the bare band. */
+	FAutoConsoleCommand GCorridorGrassCmd(TEXT("hts.Corridor.GrassAudit"), TEXT("hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x,y;x,y game m> [quit]: the landscape grass around each spot, counted on the road surfaces (0 = PASS)"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			const bool bQuit = Args.Num() > 4 && Args[4].Equals(TEXT("quit"), ESearchCase::IgnoreCase);
+			if (Args.Num() < 4) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x,y;x,y> [quit]")); }
+			else
+			{
+				TArray<FVector2d> Spots; TArray<FString> Parts; Args[3].ParseIntoArray(Parts, TEXT(";"));
+				for (const FString& S : Parts) { TArray<FString> Xy; S.ParseIntoArray(Xy, TEXT(",")); if (Xy.Num() == 2) Spots.Add(FVector2d(FCString::Atod(*Xy[0]), FCString::Atod(*Xy[1]))); }
+				HtsCorridorLevel::FPlan P; FString Err, Report;
+				if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Args[0]), Args[1], P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("grass audit: %s"), *Err); }
+				else
+				{
+					const bool bOk = HtsCorridorLevel::GrassAudit(P, FPaths::ConvertRelativePathToFull(Args[2]), Spots, Report, Err);
+					if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("grass audit: %s"), *Report);
+					if (bOk) { UE_LOG(LogHtsWorldGen, Log, TEXT("grass audit: PASS %s"), *P.Map); } else { UE_LOG(LogHtsWorldGen, Error, TEXT("grass audit: FAIL %s"), *Err); }
+				}
+			}
+			if (bQuit) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.GrassAudit quit"));
 		}));
 	/** hts.Corridor.Water <folder> <map> <square side m> [quit] : in the editor (the Water plugin's bodies need it), the rivers and lakes of CorridorBuild's water_rivers.json /
 	 *  water_lakes.json as Water bodies of the corridor map (UHtsLevelTools::BuildWaterBodiesFiles: the earlier bodies go first), saved; never the Kumaon map. */

@@ -148,8 +148,9 @@ mr = cmask(macro, 'r', -1100, 1200)
 mr2 = cmask(macro2, 'r', -1100, 1350)
 
 # ---- the biome texture (tree cover) and the ground-use texture (road distance, farmland, built-up, bare) -------------------------------------------------------------------------------------------------------------------
-bio_uv = op(E.MaterialExpressionDivide, op(E.MaterialExpressionAdd, xy, node(E.MaterialExpressionConstant2Vector, -2000, -1300, r=HALF_M, g=HALF_M), -1800, -1300),
-            const(2.0 * HALF_M, -1800, -1200), -1600, -1300)                                           # 0..1, row 0 = north (game +Y = south)
+# the data textures' square: Kumaon's landscape is 2 x HALF_M wide, centred on the origin; the 1:1 corridor's instance sets its own square (HtsCorridorLevel.cpp: DataOffsetM = (-x0, y0), DataSizeM = the side; 31 Oct)
+data_off = node(E.MaterialExpressionComponentMask, -1900, -1300, r=True, g=True, b=False, a=False); link(vector('DataOffsetM', (HALF_M, HALF_M, 0.0), -2100, -1300), data_off)
+bio_uv = op(E.MaterialExpressionDivide, op(E.MaterialExpressionAdd, xy, data_off, -1800, -1300), scalar('DataSizeM', 2.0 * HALF_M, -1800, -1200), -1600, -1300)   # 0..1, row 0 = north (game +Y = south)
 bio = texp('BiomeTex', BIOME, bio_uv, -1400, -1300)
 cover = sat(op(E.MaterialExpressionMax, cmask(bio, 'r', -1100, -1350), cmask(bio, 'g', -1100, -1250), -950, -1300), -800, -1300)    # tree cover 0..1
 gnd = texp('GroundTex', GROUND, bio_uv, -1400, -1500)

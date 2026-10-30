@@ -51,6 +51,24 @@ namespace HtsCorridorRoads
 	/** The corridor's furniture thresholds at 1:1 (the generator's defaults were the 19:1 maps' game metres). */
 	HTSWORLDGENCORE_API FHtsFurnitureOptions FurnitureOptions();
 
+	constexpr double GuDistOffsetM = 4.0, GuDistRangeM = 32.0;     // FGroundUse R = (d + 4) / 32 (the encoding of build_ground.py)
+	/** The ground-use layer of the square: the landscape material's GroundTex at 1:1, in the encoding of Kumaon's T_HTS_KumaonGround (build_ground.py, ue_landscape_material.py). Size x Size
+	 *  RGBA8 texels over the terrain square (the power of two at or above the quads a side: 8,192 for the 32.5 km square, 3.97 m texels), row 0 = north, texel centres at X0 + (c + 0.5) TexelM.
+	 *  R = (d + 4) / 32 with d the signed distance from the nearest carriageway edge or junction surface in metres (negative on the road, clamped to -4..28): the material's verge rule makes
+	 *  d <= VergeBareM bare (no grass) and fades the grass in by VergeGrassM; it reads the texture bilinearly, and a distance field stays exact between texels (a mask would blur).
+	 *  G farmland and B built-up are 0 (no land-cover layer on the corridor yet). A = 255 where the carve moved the ground 0.5 m or more outside the carriageway (a cut or fill face: bare). */
+	struct HTSWORLDGENCORE_API FGroundUse
+	{
+		int32 Size = 0;
+		double X0 = 0.0, Y0 = 0.0, TexelM = 0.0;       // grid metres: the west and north edge (the terrain's), the texel side
+		TArray<uint8> Rgba;                            // Size * Size * 4, R G B A
+		int64 RoadTexels = 0, BareTexels = 0;
+		static uint8 Encode(double DistM) { return static_cast<uint8>(FMath::Clamp(FMath::RoundToInt((DistM + GuDistOffsetM) / GuDistRangeM * 255.0), 0, 255)); }
+		static double Decode(double R255) { return R255 / 255.0 * GuDistRangeM - GuDistOffsetM; }
+		/** The distance the material reads at a grid point: bilinear between texel centres, clamped at the square's edge (the material's shared wrap sampler differs only in the outermost half texel). */
+		double DistAt(double X, double Y) const;
+	};
+
 	struct FResult
 	{
 		FFrame Frame;
@@ -80,10 +98,18 @@ namespace HtsCorridorRoads
 		int32 FurnitureTriangles = 0;
 		struct FSpot { int64 Way = 0; double S = 0.0; FVector3d Grid = FVector3d::ZeroVector; double Value = 0.0, Want = 0.0; };
 		TArray<FSpot> NarrowSpots, BuriedSpots;    // the worst station of each strip that is narrowed / has ground over an edge, worst first
+		FGroundUse GroundUse;               // the ground-use layer of the square (BuildGroundUse at the end of Build): the landscape material's GroundTex
 	};
 
 	/** Network, a first mesh for the junction ground plans, the carve (with the water of Water when given: river beds and lakes, ToCarveWater), the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
 	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water = nullptr);
+
+	/** The ground-use layer (FGroundUse) from the corridor's roads, the junction surfaces and the carve (BaseZ, CarvedZ: game metres per terrain vertex). Build calls it; public for the tests and tools. */
+	HTSWORLDGENCORE_API void BuildGroundUse(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, const TArray<float>& BaseZ, const TArray<float>& CarvedZ, const TArray<FHtsPadHull>& Pads, const FFrame& F, FGroundUse& Out);
+
+	/** ground_use.rgba8 (the texels) and ground_use.json (size, texel, origin, the layout text) beside terrain.json; the level tool reads them into the corridor's texture. */
+	HTSWORLDGENCORE_API bool SaveGroundUse(const FGroundUse& G, const FString& RawFile, const FString& JsonFile, FString& OutError);
+	HTSWORLDGENCORE_API bool LoadGroundUse(const FString& JsonFile, FGroundUse& Out, FString& OutError);
 
 	/** The carve inputs of the water: a river per run of similar width (a step of more than 2 m starts a new run; culverts are left out), its bed half width at least half a terrain cell
 	 *  (shortcut: a course narrower than the grid shows about one cell wide; upgrade: a finer terrain or a stream-bed mesh), the class depth; a lake per water area. Game frame. */

@@ -4,6 +4,11 @@
 #include "HtsWorldGenCore.h"
 #include "HtsRoadClasses.h"
 #include "HtsStrip.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace
 {
@@ -350,6 +355,8 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 		Out.Carved.ZMin = FMath::Min<double>(Out.Carved.ZMin, Carved[i]); Out.Carved.ZMax = FMath::Max<double>(Out.Carved.ZMax, Carved[i]);
 		Out.CarveMovedMaxM = FMath::Max<double>(Out.CarveMovedMaxM, FMath::Abs(Carved[i] - Base[i]));
 	}
+	// 4b. the ground-use layer: the material's road-distance field and the bare faces, from the same roads, surfaces and carve
+	BuildGroundUse(C, T, Base, Carved, Out.Pads, Out.Frame, Out.GroundUse);
 	{
 		TArray<int32> Uids; for (const FHtsRoad& Rd : Out.Net.Roads) Uids.Add(Rd.Uid);
 		MeasureMouths(Out.Strips, Uids, Out.Pads, Out.MouthsUnderPad, Out.MouthAboveWorstM, Out.MouthBelowWorstM, &Out.MouthAboveAt, &Out.MouthAboveStrip, &Out.MouthSpots);
@@ -397,11 +404,11 @@ FString HtsCorridorRoads::Report(const FResult& R)
 		TEXT("\"buried_worst_m\":%.3f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
 		TEXT("\"carve_roads\":%d,\"carve_moved_max_m\":%.2f,\"carve_moved_over_05\":%lld,\"seat_lowered\":%lld,\"seat_max_m\":%.2f,\"terrain_min_m\":%.2f,\"terrain_max_m\":%.2f,")
 		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,\"furniture\":\"%s\",\"furniture_triangles\":%d,\"furniture_on_road\":%d,")
-		TEXT("\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, flat verge %.1f m at road level (shoulder + drain), cut 1:%.2f, fill 1:%.2f, faces up to 50 m\"}"),
+		TEXT("\"ground_use\":{\"size\":%d,\"texel_m\":%.3f,\"road_texels\":%lld,\"bare_texels\":%lld},\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, flat verge %.1f m at road level (shoulder + drain), cut 1:%.2f, fill 1:%.2f, faces up to 50 m\"}"),
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
 		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
 		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax,
-		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, *R.FurnitureStats.ToString().Replace(TEXT("\""), TEXT("'")), R.FurnitureTriangles, R.FurnitureOnRoad, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
+		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, *R.FurnitureStats.ToString().Replace(TEXT("\""), TEXT("'")), R.FurnitureTriangles, R.FurnitureOnRoad, R.GroundUse.Size, R.GroundUse.TexelM, R.GroundUse.RoadTexels, R.GroundUse.BareTexels, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
 }
 
 void HtsCorridorRoads::MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out)
@@ -589,5 +596,139 @@ bool HtsCorridorRoads::SaveSurfaces(const HtsCorridor::FCorridor& C, const FResu
 	}
 	O += TEXT("]}\n");
 	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
+	return true;
+}
+
+// ---- the ground-use layer (FGroundUse) -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+	constexpr double GuRangeM = 28.0;        // a road's stamp reaches this far from its edge (the encoding's top: 255 = 28 m and beyond)
+	constexpr double GuBareFaceM = 0.5;      // design value: ground the carve moved by this much or more, outside the carriageway, is a bare cut / fill face (A = 255); risk: an old, grassed-over bank reads bare
+}
+
+double HtsCorridorRoads::FGroundUse::DistAt(double X, double Y) const
+{
+	if (Size < 2 || Rgba.Num() < int64(Size) * Size * 4) return 1e9;
+	const double Fx = FMath::Clamp((X - X0) / TexelM - 0.5, 0.0, double(Size - 1)), Fy = FMath::Clamp((Y0 - Y) / TexelM - 0.5, 0.0, double(Size - 1));
+	const int32 C0 = FMath::Min(int32(Fx), Size - 2), R0 = FMath::Min(int32(Fy), Size - 2);
+	const double Tx = Fx - C0, Ty = Fy - R0;
+	auto R = [&](int32 c, int32 r) { return double(Rgba[4 * (int64(r) * Size + c)]); };
+	return Decode(FMath::Lerp(FMath::Lerp(R(C0, R0), R(C0 + 1, R0), Tx), FMath::Lerp(R(C0, R0 + 1), R(C0 + 1, R0 + 1), Tx), Ty));
+}
+
+namespace
+{
+	double GuSegDist(const FVector2d& P, const FVector2d& A, const FVector2d& B)
+	{
+		const FVector2d Ab = B - A;
+		const double L2 = Ab.SquaredLength();
+		const double t = L2 > 1e-12 ? FMath::Clamp(FVector2d::DotProduct(P - A, Ab) / L2, 0.0, 1.0) : 0.0;
+		return (P - (A + Ab * t)).Size();
+	}
+
+	/** Signed distance to a polygon: negative inside (ray parity), the distance to the nearest edge. */
+	double GuPolyDist(const FVector2d& P, const TArray<FVector2d>& Poly)
+	{
+		double D = 1e30; bool bIn = false;
+		for (int32 i = 0, j = Poly.Num() - 1; i < Poly.Num(); j = i++)
+		{
+			D = FMath::Min(D, GuSegDist(P, Poly[j], Poly[i]));
+			if ((Poly[i].Y > P.Y) != (Poly[j].Y > P.Y) && P.X < (Poly[j].X - Poly[i].X) * (P.Y - Poly[i].Y) / (Poly[j].Y - Poly[i].Y) + Poly[i].X) bIn = !bIn;
+		}
+		return bIn ? -D : D;
+	}
+}
+
+void HtsCorridorRoads::BuildGroundUse(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, const TArray<float>& BaseZ, const TArray<float>& CarvedZ, const TArray<FHtsPadHull>& Pads, const FFrame& F, FGroundUse& Out)
+{
+	Out = FGroundUse();
+	if (T.Verts < 2 || !(T.QuadM > 0.0) || BaseZ.Num() != CarvedZ.Num() || BaseZ.Num() != int64(T.Verts) * T.Verts) return;
+	Out.Size = int32(FMath::Max<uint32>(4u, FMath::RoundUpToPowerOfTwo(uint32(T.Verts - 1))));
+	Out.TexelM = (T.Verts - 1) * T.QuadM / Out.Size;
+	Out.X0 = T.X0; Out.Y0 = T.Y0;
+	const int32 N = Out.Size;
+	TArray<float> Dist; Dist.Init(1e9f, int64(N) * N);
+	// every texel centre within GuRangeM of a shape takes the smaller of its distance so far and the distance to that shape
+	auto Stamp = [&](double MinX, double MaxX, double MinY, double MaxY, auto&& DistTo)
+	{
+		const int32 C0 = FMath::Clamp(int32(FMath::FloorToDouble((MinX - GuRangeM - Out.X0) / Out.TexelM)), 0, N - 1), C1 = FMath::Clamp(int32(FMath::CeilToDouble((MaxX + GuRangeM - Out.X0) / Out.TexelM)), 0, N - 1);
+		const int32 R0 = FMath::Clamp(int32(FMath::FloorToDouble((Out.Y0 - MaxY - GuRangeM) / Out.TexelM)), 0, N - 1), R1 = FMath::Clamp(int32(FMath::CeilToDouble((Out.Y0 - MinY + GuRangeM) / Out.TexelM)), 0, N - 1);
+		for (int32 r = R0; r <= R1; ++r) for (int32 c = C0; c <= C1; ++c)
+		{
+			const FVector2d P(Out.X0 + (c + 0.5) * Out.TexelM, Out.Y0 - (r + 0.5) * Out.TexelM);
+			float& D = Dist[int64(r) * N + c];
+			D = FMath::Min(D, float(DistTo(P)));
+		}
+	};
+	// the roads: a capsule of the carriageway half width around every centreline segment (their union is the road's outline; inside, the depth to the nearest segment)
+	for (const HtsCorridor::FRoad& Rd : C.Roads)
+	{
+		const double Hw = 0.5 * Rd.Width.FinalM;
+		for (int32 i = 0; i + 1 < Rd.Centre.Num(); ++i)
+		{
+			const FVector2d A(Rd.Centre[i].X, Rd.Centre[i].Y), B(Rd.Centre[i + 1].X, Rd.Centre[i + 1].Y);
+			Stamp(FMath::Min(A.X, B.X) - Hw, FMath::Max(A.X, B.X) + Hw, FMath::Min(A.Y, B.Y) - Hw, FMath::Max(A.Y, B.Y) + Hw, [&](const FVector2d& P) { return GuSegDist(P, A, B) - Hw; });
+		}
+	}
+	// the junction surfaces (ground plans in the game frame -> grid)
+	for (const FHtsPadHull& H : Pads)
+	{
+		if (H.Pts.Num() < 3) continue;
+		TArray<FVector2d> Poly; Poly.Reserve(H.Pts.Num());
+		double MinX = 1e30, MaxX = -1e30, MinY = 1e30, MaxY = -1e30;
+		for (const FVector2d& Pg : H.Pts)
+		{
+			const FVector3d G = F.GameToGrid(FVector3d(Pg.X, Pg.Y, 0.0));
+			Poly.Add(FVector2d(G.X, G.Y));
+			MinX = FMath::Min(MinX, G.X); MaxX = FMath::Max(MaxX, G.X); MinY = FMath::Min(MinY, G.Y); MaxY = FMath::Max(MaxY, G.Y);
+		}
+		Stamp(MinX, MaxX, MinY, MaxY, [&](const FVector2d& P) { return GuPolyDist(P, Poly); });
+	}
+	Out.Rgba.SetNumZeroed(int64(N) * N * 4);
+	for (int32 r = 0; r < N; ++r) for (int32 c = 0; c < N; ++c)
+	{
+		const int64 i = int64(r) * N + c;
+		const double D = Dist[i];
+		Out.Rgba[4 * i] = FGroundUse::Encode(D);
+		// A: the carve moved the ground around the texel centre (the 2 x 2 terrain vertices of its cell: a face is one or two vertices wide on the 4 m grid), outside the carriageway
+		const int32 Col = FMath::Clamp(int32(FMath::FloorToDouble((c + 0.5) * Out.TexelM / T.QuadM)), 0, T.Verts - 2), Row = FMath::Clamp(int32(FMath::FloorToDouble((r + 0.5) * Out.TexelM / T.QuadM)), 0, T.Verts - 2);
+		double Moved = 0.0;
+		for (int32 dr = 0; dr <= 1; ++dr) for (int32 dc = 0; dc <= 1; ++dc) { const int64 v = int64(Row + dr) * T.Verts + Col + dc; Moved = FMath::Max(Moved, FMath::Abs(double(CarvedZ[v]) - double(BaseZ[v]))); }
+		const bool bFace = D > 0.0 && Moved >= GuBareFaceM;
+		Out.Rgba[4 * i + 3] = bFace ? 255 : 0;
+		Out.RoadTexels += D <= 0.0 ? 1 : 0;
+		Out.BareTexels += bFace ? 1 : 0;
+	}
+}
+
+bool HtsCorridorRoads::SaveGroundUse(const FGroundUse& G, const FString& RawFile, const FString& JsonFile, FString& OutError)
+{
+	if (G.Size <= 0 || G.Rgba.Num() != int64(G.Size) * G.Size * 4) { OutError = TEXT("no ground-use layer to save"); return false; }
+	if (!FFileHelper::SaveArrayToFile(G.Rgba, *RawFile)) { OutError = FString::Printf(TEXT("cannot write %s"), *RawFile); return false; }
+	const FString J = FString::Printf(TEXT("{\"size\":%d,\"texel_m\":%.6f,\"x0_m\":%.3f,\"y0_m\":%.3f,\"file\":\"%s\",\"road_texels\":%lld,\"bare_texels\":%lld,\n\"layout\":\"RGBA8 row-major, row 0 = north edge (y0), columns east from x0, texel centres at x0 + (c + 0.5) texel; R = (d + 4) / 32: d = signed distance from the nearest carriageway edge or junction surface, m (negative on the road; 255 = 28 m and beyond); G farmland 0, B built-up 0 (no land-cover layer yet); A 255 = ground the carve moved %.1f m or more outside the carriageway (a cut or fill face, bare)\"}\n"),
+		G.Size, G.TexelM, G.X0, G.Y0, *FPaths::GetCleanFilename(RawFile), G.RoadTexels, G.BareTexels, GuBareFaceM);
+	if (!FFileHelper::SaveStringToFile(J, *JsonFile)) { OutError = FString::Printf(TEXT("cannot write %s"), *JsonFile); return false; }
+	return true;
+}
+
+bool HtsCorridorRoads::LoadGroundUse(const FString& JsonFile, FGroundUse& Out, FString& OutError)
+{
+	Out = FGroundUse();
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *JsonFile)) { OutError = FString::Printf(TEXT("cannot read %s"), *JsonFile); return false; }
+	TSharedPtr<FJsonObject> J;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid()) { OutError = FString::Printf(TEXT("%s is not JSON"), *JsonFile); return false; }
+	FString File;
+	if (!J->TryGetNumberField(TEXT("size"), Out.Size) || !J->TryGetNumberField(TEXT("texel_m"), Out.TexelM) || !J->TryGetNumberField(TEXT("x0_m"), Out.X0) || !J->TryGetNumberField(TEXT("y0_m"), Out.Y0) || !J->TryGetStringField(TEXT("file"), File) || Out.Size < 2 || !(Out.TexelM > 0.0))
+	{
+		OutError = FString::Printf(TEXT("%s lacks size / texel_m / x0_m / y0_m / file"), *JsonFile); return false;
+	}
+	J->TryGetNumberField(TEXT("road_texels"), Out.RoadTexels); J->TryGetNumberField(TEXT("bare_texels"), Out.BareTexels);
+	const FString Raw = FPaths::GetPath(JsonFile) / File;
+	if (!FFileHelper::LoadFileToArray(Out.Rgba, *Raw) || Out.Rgba.Num() != int64(Out.Size) * Out.Size * 4)
+	{
+		OutError = FString::Printf(TEXT("%s is not %d x %d RGBA8 (%lld bytes)"), *Raw, Out.Size, Out.Size, int64(Out.Rgba.Num())); Out = FGroundUse(); return false;
+	}
 	return true;
 }

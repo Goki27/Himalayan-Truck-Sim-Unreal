@@ -27,6 +27,10 @@ namespace HtsCorridorMaterial
 	/** The parent's tree-cover and ground-use samples as texture parameters BiomeTex / GroundTex (same textures, same sampler, same wiring); a no-op when done already. */
 	bool ExposeDataTextures(UMaterial* M, int32& OutConverted, FString& OutError);
 
+	/** The ground's albedo: the linear mean of each base-colour texture source times the parent's tint (sky's method, ALBEDO_REPORT.md), the instance's tints set so that grass, soil
+	 *  and rock land on sourced values (Oke 1987 Table 1.1; the head's rock range). */
+	bool SetAlbedo(UMaterial* M, class UMaterialInstanceConstant* MI, FString& OutReport, FString& OutError);
+
 	/** Converts the parent once (saved), makes or updates the corridor instance (saved). OutReport: one line per value. */
 	bool Make(FString& OutReport, FString& OutError);
 }

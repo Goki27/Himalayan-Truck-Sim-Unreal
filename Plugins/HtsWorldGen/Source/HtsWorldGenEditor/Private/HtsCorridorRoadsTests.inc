@@ -512,7 +512,7 @@ void CorridorRoads(FChecks& C, const FString& Work)
 			C.Check(Kr.NarrowedStations > 0, TEXT("R9 the mesh check counts the same narrowing"));
 		}
 	}
-	// R7 a bridge between two roads, and an X crossing (a residential road across the tertiary at a shared node)
+	// G1 a bridge between two roads, and an X crossing (a residential road across the tertiary at a shared node)
 	{
 		FHtsCorridorOsm O2; O2.South = 29.5; O2.West = 79.5; O2.North = 29.7; O2.East = 79.7;
 		auto Node2 = [&](int64 Id, double La, double Lo) { FHtsOsmNodeRec& Nn = O2.Nodes.AddDefaulted_GetRef(); Nn.Id = Id; Nn.Lat = La; Nn.Lon = Lo; };
@@ -525,17 +525,80 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		FSpec Sp; Sp.Name = TEXT("bridge"); Sp.Waypoints = { FVector2d(29.61, 79.60), FVector2d(29.61, 79.605) };
 		FCorridor Cb; FTerrain Tb; FString E;
 		const bool bOk = Build(O2, Dem, Sp, Cb, E) && BuildTerrain(Cb, M, 257, 4.0, Tb, E);
-		C.Check(bOk, FString::Printf(TEXT("R7 bridge corridor and terrain (%s)"), *E));
+		C.Check(bOk, FString::Printf(TEXT("G1 bridge corridor and terrain (%s)"), *E));
 		if (bOk)
 		{
 			FHtsRoadNetwork Nb; HtsCorridorRoads::FNetStats Sb;
 			HtsCorridorRoads::ToNetwork(Cb, HtsCorridorRoads::MakeFrame(Tb), Nb, Sb);
-			C.Check(Sb.Pieces == 6 && Sb.Junctions == 1 && Nb.Junctions.Num() == 1 && Nb.Junctions[0].Arms.Num() == 4 && Sb.Joints == 2, FString::Printf(TEXT("R7 6 pieces, one 4-arm crossing, 2 joints at the deck ends (got %d pieces, %d junctions, %d joints, %d skipped, %d corridor roads)"), Sb.Pieces, Sb.Junctions, Sb.Joints, Sb.Skipped, Cb.Roads.Num()));
+			C.Check(Sb.Pieces == 6 && Sb.Junctions == 1 && Nb.Junctions.Num() == 1 && Nb.Junctions[0].Arms.Num() == 4 && Sb.Joints == 2, FString::Printf(TEXT("G1 6 pieces, one 4-arm crossing, 2 joints at the deck ends (got %d pieces, %d junctions, %d joints, %d skipped, %d corridor roads)"), Sb.Pieces, Sb.Junctions, Sb.Joints, Sb.Skipped, Cb.Roads.Num()));
 			HtsCorridorRoads::FResult Rb;
 			const bool bB = HtsCorridorRoads::Build(Cb, Tb, Rb, E);
 			C.Check(bB && Rb.Mesh.Bridges >= 1 && Rb.WidthWorstM <= 1e-3 && Rb.NarrowedStations == 0, FString::Printf(TEXT("R7 the deck is built and every station keeps the record width (%d bridges, worst %.4f m) %s"), Rb.Mesh.Bridges, Rb.WidthWorstM, *E));
 			C.Check(bB && Rb.Mesh.PadsBuilt == 1 && Rb.BuriedWorstM < 0.0, FString::Printf(TEXT("R7 the crossing has its surface, no edge under the ground (pads %d, buried %.3f m)"), Rb.Mesh.PadsBuilt, Rb.BuriedWorstM));
 		}
+	}
+	// K30 the ground-use layer (FGroundUse = the landscape material's GroundTex at 1:1). Grass grew through the road (t8_hairpin_near, 30 Oct): the corridor's material instance had no
+	// road-distance data and its verge rule was off, so the grass weight was 1 on the carriageway. The build now writes a signed distance field from the carriageway edges and the
+	// junction surfaces; read bilinearly as the material reads it, the formation band (carriageway + shoulder + drain) must stay under VergeBareM (2.5 m: no grass), open ground
+	// 6 m out must read over VergeGrassM (4 m: grass), a junction surface reads negative, a cut or fill face is bare (A), and the files round-trip.
+	{
+		const double VergeBareM = 2.5, VergeGrassM = 4.0;     // HtsCorridorMaterial::Params
+		FCorridor Gc; Gc.Spec.StepM = 5.0;
+		Gc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, 0), FVector2d(200, 0) }, 1000.05)); Gc.Roads.Last().Width.FinalM = 7.0;                                   // east-west, two lanes
+		Gc.Roads.Add(RdRoad(TEXT("tertiary"), { 3, 2, 4 }, { FVector2d(200, -200), FVector2d(200, 0), FVector2d(200, 200) }, 1000.05)); Gc.Roads.Last().Width.FinalM = 5.5;     // north-south through node 2: a junction
+		Gc.Roads.Add(RdRoad(TEXT("unclassified"), { 5, 6 }, { FVector2d(-200, -200), FVector2d(0, -80) }, 1000.05)); Gc.Roads.Last().Width.FinalM = 3.75;                        // 31 degrees to the texel grid, single lane
+		FTerrain Gt; Gt.Verts = 129; Gt.QuadM = 4.0; Gt.X0 = -256.0; Gt.Y0 = 256.0; Gt.ActorZM = 1000.0; Gt.ZScale = 100.0; Gt.R16.Init(32768, 129 * 129);
+		HtsCorridorRoads::FResult Gr; FString Ge;
+		const bool bG = HtsCorridorRoads::Build(Gc, Gt, Gr, Ge);
+		const HtsCorridorRoads::FGroundUse& Gu = Gr.GroundUse;
+		C.Check(bG && Gu.Size == 128 && FMath::IsNearlyEqual(Gu.TexelM, 4.0) && Gu.X0 == -256.0 && Gu.Y0 == 256.0 && Gu.Rgba.Num() == 128 * 128 * 4, FString::Printf(TEXT("K30 the layer covers the 129-vertex square with 128 texels of 4 m (size %d, texel %.2f) %s"), Gu.Size, Gu.TexelM, *Ge));
+		// the band of every road, read as the material reads it: samples every 0.25 m across, every 2 m along
+		auto BandWorst = [&](const FVector2d& A, const FVector2d& B, double Hw, double BandM, double& OutOnRoad)
+		{
+			double Worst = -1e9; OutOnRoad = -1e9;
+			const FVector2d T = (B - A) / (B - A).Size(), Nn(-T.Y, T.X);
+			for (double s = 10.0; s < (B - A).Size() - 10.0; s += 2.0) for (double u = -(Hw + BandM); u <= Hw + BandM + 1e-9; u += 0.25)
+			{
+				const FVector2d P = A + T * s + Nn * u;
+				const double D = Gu.DistAt(P.X, P.Y);
+				Worst = FMath::Max(Worst, D);
+				if (FMath::Abs(u) <= Hw) OutOnRoad = FMath::Max(OutOnRoad, D);
+			}
+			return Worst;
+		};
+		double OnRoad = 0.0;
+		const double W1 = bG ? BandWorst(FVector2d(-200, 0), FVector2d(200, 0), 3.5, 0.9 + 0.6, OnRoad) : 1e9;                      // trunk: shoulder 0.9 + drain 0.6
+		C.Check(bG && W1 <= VergeBareM && OnRoad <= 0.5, FString::Printf(TEXT("K30 the 7 m trunk's formation band reads under VergeBareM everywhere (worst %.2f m, on the carriageway %.2f m)"), W1, OnRoad));
+		const double W2 = bG ? BandWorst(FVector2d(-200, -200), FVector2d(0, -80), 1.875, 1.25 + 0.6, OnRoad) : 1e9;                // the diagonal single lane: shoulder 1.25 + drain 0.6
+		C.Check(bG && W2 <= VergeBareM && OnRoad <= 0.5, FString::Printf(TEXT("K30 the diagonal 3.75 m road's band reads under VergeBareM between the texels too (worst %.2f m, on the carriageway %.2f m)"), W2, OnRoad));
+		const double Open6 = bG ? Gu.DistAt(-100.0, 3.5 + 6.0) : 0.0, Open60 = bG ? Gu.DistAt(-100.0, 60.0) : 0.0;
+		C.Check(bG && Open6 > VergeGrassM && Open6 < 8.0 && Open60 > 27.0, FString::Printf(TEXT("K30 open ground 6 m beyond the edge reads %.2f m (grass), 60 m out %.2f m (the encoding's top)"), Open6, Open60));
+		const double Jc = bG ? Gu.DistAt(200.0, 0.0) : 1.0, Jk = bG ? Gu.DistAt(196.5, 3.5) : 1.0;
+		C.Check(bG && Jc < 0.0 && Jk < VergeBareM, FString::Printf(TEXT("K30 the junction surface reads negative at its centre (%.2f m) and bare in its kerb return (%.2f m)"), Jc, Jk));
+		int64 BareFlat = 0; if (bG) for (int64 i = 3; i < Gu.Rgba.Num(); i += 4) BareFlat += Gu.Rgba[i] ? 1 : 0;
+		C.Check(bG && BareFlat == 0 && Gu.RoadTexels > 100, FString::Printf(TEXT("K30 flat ground: no texel is a face (%lld), %lld texels are road"), BareFlat, Gu.RoadTexels));
+		// a 31 degree sidehill (K28's): the cut face above the hill-side band and the fill face below the valley-side band are bare, the far slope is not
+		FCorridor Hc; Hc.Spec.StepM = 5.0;
+		Hc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, 0), FVector2d(200, 0) }, 1000.05)); Hc.Roads.Last().Width.FinalM = 7.0;
+		FTerrain Ht; Ht.Verts = 129; Ht.QuadM = 4.0; Ht.X0 = -256.0; Ht.Y0 = 256.0; Ht.ActorZM = 1000.0; Ht.ZScale = 100.0; Ht.R16.SetNumUninitialized(129 * 129);
+		for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) Ht.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - 0.6 * (Ht.Y0 - r * 4.0) * 12800.0 / Ht.ZScale), 0, 65535));   // z = 1000 - 0.6 y: grid -y rises (the cut side)
+		HtsCorridorRoads::FResult Hr; FString He;
+		const bool bH = HtsCorridorRoads::Build(Hc, Ht, Hr, He);
+		auto AAt = [&](double X, double Y) { const int32 c = int32((X - Hr.GroundUse.X0) / Hr.GroundUse.TexelM), r = int32((Hr.GroundUse.Y0 - Y) / Hr.GroundUse.TexelM); return int32(Hr.GroundUse.Rgba[4 * (int64(r) * Hr.GroundUse.Size + c) + 3]); };
+		const bool bHa = bH && Hr.GroundUse.Size > 0 && Hr.GroundUse.Rgba.Num() == 4 * int64(Hr.GroundUse.Size) * Hr.GroundUse.Size;     // (an empty layer must fail the check, not index it)
+		const int32 ACut = bHa ? AAt(0.0, -6.0) : 0, AFill = bHa ? AAt(0.0, 6.0) : 0, AFar = bHa ? AAt(0.0, -60.0) : 1, ARoad = bHa ? AAt(0.0, 0.0) : 1;
+		C.Check(bHa && ACut == 255 && AFill == 255 && AFar == 0 && ARoad == 0, FString::Printf(TEXT("K30 sidehill: the cut face (A %d) and the fill face (A %d) are bare, the far slope (A %d) and the road (A %d) are not; %lld bare texels %s"), ACut, AFill, AFar, ARoad, Hr.GroundUse.BareTexels, *He));
+		// the files round-trip and a broken pair is refused
+		const FString GuDir = Work / TEXT("ground_use_k30");
+		IFileManager::Get().MakeDirectory(*GuDir, true);
+		HtsCorridorRoads::FGroundUse GuBack; FString Se, Le;
+		const bool bS = bG && HtsCorridorRoads::SaveGroundUse(Gu, GuDir / TEXT("ground_use.rgba8"), GuDir / TEXT("ground_use.json"), Se);
+		const bool bL = bS && HtsCorridorRoads::LoadGroundUse(GuDir / TEXT("ground_use.json"), GuBack, Le);
+		C.Check(bS && bL && GuBack.Size == Gu.Size && GuBack.Rgba == Gu.Rgba && FMath::IsNearlyEqual(GuBack.TexelM, Gu.TexelM) && GuBack.X0 == Gu.X0 && GuBack.Y0 == Gu.Y0 && FMath::IsNearlyEqual(GuBack.DistAt(-100.0, 9.5), Open6), FString::Printf(TEXT("K30 ground_use.rgba8 + .json round-trip (%s %s)"), *Se, *Le));
+		FFileHelper::SaveStringToFile(TEXT("{\"size\":64,\"texel_m\":8.0,\"x0_m\":-256,\"y0_m\":256,\"file\":\"ground_use.rgba8\"}"), *(GuDir / TEXT("bad.json")));
+		HtsCorridorRoads::FGroundUse Bad; FString Be;
+		C.Check(bS && !HtsCorridorRoads::LoadGroundUse(GuDir / TEXT("bad.json"), Bad, Be) && !Be.IsEmpty(), FString::Printf(TEXT("K30 break: a json whose size does not match the raw file is refused (%s)"), *Be));
+		C.Check(bG && FMath::IsFinite(Gu.DistAt(-5000.0, 5000.0)) && FMath::IsFinite(Gu.DistAt(1e6, -1e6)), TEXT("K30 break: a read outside the square clamps to the edge texel, no crash"));
 	}
 }
 

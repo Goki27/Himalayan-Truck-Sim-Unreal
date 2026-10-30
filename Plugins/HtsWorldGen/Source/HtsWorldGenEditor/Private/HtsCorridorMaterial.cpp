@@ -12,6 +12,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Math/Float16.h"
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
@@ -21,7 +22,7 @@ const TCHAR* const HtsCorridorMaterial::InstancePath = TEXT("/Game/HimalayanTruc
 namespace
 {
 	constexpr TCHAR MatNoTrees[] = TEXT("the corridor has no tree cover layer yet (the Kumaon biome data does not reach it): the forest floor comes back with that layer");
-	constexpr TCHAR MatNoGround[] = TEXT("the Kumaon ground-use texture (road distance, farmland, built-up, bare) does not cover the corridor: off until a corridor layer exists");
+	constexpr TCHAR MatNoGround[] = TEXT("the data textures: zero until CreateCorridorLevel sets the build's ground-use layer (T_<map>_GroundUse: road distance, bare faces) and its square (DataOffsetM / DataSizeM) on the instance; the Kumaon textures never cover the corridor");
 	constexpr TCHAR MatMacro[] = TEXT("measured conversion: the parent's land-cover variation (two grass textures and a brightness by a Voronoi texture, 900 / 140 m tiles) is sized in Kumaon game metres at 1:19 (Data/Regions/regions.json h_scale 19); at 1:1 the same patches are 19 x larger (patches of a few hundred metres, not 20 m camo, 30 Oct). The Kumaon sizes themselves are design values; the surface texture tiles (grass, rock, 6-14 m) are real size and stay");
 	constexpr TCHAR MatNoFarms[] = TEXT("no farmland data on the corridor: the parent's procedural field patches (Voronoi) are off, gone below all corridor ground (776 m and up), because they read as camo next to real photos (30 Oct); fields come back with a farmland layer (OSM landuse=farmland); FieldSlope* keep their sources for that day");
 
@@ -56,8 +57,8 @@ const TArray<HtsCorridorMaterial::FParam>& HtsCorridorMaterial::Params()
 		{ TEXT("FieldWarpAmountM"), 160.0 * FHtsGeoRef().HScale, MatMacro },
 		{ TEXT("SnowLineAltM"), 4300.0, TEXT("Kumaon value of the parent kept, design value; the corridor's highest ground is 2,191 m, so no base snow: winter snow belongs to the weather layer (MF_HTS_WeatherSurface)") },
 		{ TEXT("SnowFullAltM"), 4900.0, TEXT("Kumaon value of the parent kept, design value (see SnowLineAltM)") },
-		{ TEXT("VergeBareM"), -100.0, MatNoGround },
-		{ TEXT("VergeGrassM"), -99.0, MatNoGround },
+		{ TEXT("VergeBareM"), 2.5, TEXT("bare (no grass) to 2.5 m beyond the carriageway edge: the formation band is the shoulder (0.9 / 1.25 / 0.5 m, HtsCorridorRoads::RdsShoulderM) + the lined drain 0.6 m = 1.5-1.85 m, plus 0.65 m for the bilinear read of the 4 m texel (K30 margin); design value: grass stops at the drain") },
+		{ TEXT("VergeGrassM"), 4.0, TEXT("full grass from 4 m beyond the carriageway edge: producer rule R8 (nothing solid within 4 m of the road); the fade 2.5-4 m is a design value") },
 		{ TEXT("BuiltUpBare"), 0.0, MatNoGround },
 	};
 	return P;
@@ -172,11 +173,101 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 		MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(W.Param)), NoData[W.Param]);
 		OutReport += FString::Printf(TEXT("  %s = T_HTS_NoData_%s, zero in every channel  (%s)\n"), W.Param, W.Param, MatNoGround);
 	}
+	// the ground's albedo: measured from the texture sources, the tints set to sourced values (the open ground read near white under overcast light, sky 31 Oct)
+	if (!SetAlbedo(M, MI, OutReport, OutError)) return false;
 	MI->PostEditChange();
 	MI->MarkPackageDirty();
 	if (bNew) FAssetRegistryModule::AssetCreated(MI);
 	Save.Add(Pkg);
 	if (!UEditorLoadingAndSavingUtils::SavePackages(Save, false)) { OutError = TEXT("saving the parent or the instance failed (see the log)"); return false; }
 	OutReport += FString::Printf(TEXT("instance %s %s"), InstancePath, bNew ? TEXT("made") : TEXT("updated"));
+	return true;
+}
+
+// ---- albedo of the corridor's ground (head, 31 Oct: the corridor's open ground read near white under overcast light) -------------------------------------------------------------------------------
+// Sky's method (claude_temp/sky_p5/ALBEDO_REPORT.md): the linear mean of each base-colour texture (sRGB decoded per texel) times the tints of the graph = the surface's base colour, its
+// Rec.709 luminance Y is the albedo the lighting sees. Measured here from the texture sources in the editor, then the instance's tints are set so that each surface lands on a sourced value.
+namespace
+{
+	struct FMatSurface { const TCHAR* Name; const TCHAR* TexPath; const TCHAR* TintParam; };
+	// the parent's textures (Tools/kumaon/ue_landscape_material.py, dict T) and the tint parameter that multiplies each
+	const FMatSurface MatSurfaces[] = {
+		{ TEXT("grass A (Iceland)"), TEXT("/Game/ThirdParty/Iceland_Environment/Textures/T_Iceland_Grass/T_Iceland_Grass_BaseColor"), TEXT("GrassTint") },
+		{ TEXT("grass B (STF)"), TEXT("/Game/ThirdParty/STF/Pack03-LandscapePro/Environment/Landscape/Landscape/T_ground_grass_01_diffuse"), TEXT("Grass2Tint") },
+		{ TEXT("dirt (STF)"), TEXT("/Game/ThirdParty/STF/Pack03-LandscapePro/Environment/Landscape/Landscape/T_ground_dirt_01_diffuse"), TEXT("DirtTint") },
+		{ TEXT("rock (STF)"), TEXT("/Game/ThirdParty/STF/Pack03-LandscapePro/Environment/Landscape/Landscape/T_ground_rock_01_diffuse"), TEXT("RockTint") },
+	};
+	constexpr TCHAR MatMacroTex[] = TEXT("/Game/ThirdParty/Iceland_Environment/Textures/T_Voronoi_Perturbed_4k");     // mr / mr2: the brightness tint lerp(MacroDark, MacroBright, mr) and the grass A / B mix by mr2
+	// targets (albedo = Rec.709 Y of the linear base colour)
+	constexpr double MatGrassTargetY = 0.21;      // Oke, T. R. (1987) Boundary Layer Climates, 2nd ed., Table 1.1: grass long (1 m) 0.16, short (0.02 m) 0.26; the middle
+	constexpr double MatSoilTargetY = 0.20;       // Oke 1987 Table 1.1: soils from dark wet 0.05 to light dry 0.40; 0.20 = a dry light-brown hill soil, design value inside the range (head: soil about 0.15-0.25)
+	constexpr double MatRockMinY = 0.10, MatRockMaxY = 0.30;    // head 31 Oct (rock 0.1-0.3; granite 0.20-0.25, Engineering ToolBox via sky's report): kept when inside, pulled to 0.20 when outside
+
+	double MatY(const FLinearColor& C) { return 0.2126 * C.R + 0.7152 * C.G + 0.0722 * C.B; }
+
+	/** The linear mean colour of a texture's source (every 4th texel each way; sRGB decoded when the texture is sRGB). */
+	bool MatTextureMean(const TCHAR* Path, FLinearColor& OutMean, FString& OutWhy)
+	{
+		UTexture2D* T = LoadObject<UTexture2D>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!T) { OutWhy = TEXT("not found"); return false; }
+		if (!T->Source.IsValid()) { OutWhy = TEXT("no source data"); return false; }
+		TArray64<uint8> Data;
+		if (!T->Source.GetMipData(Data, 0)) { OutWhy = TEXT("the source mip could not be read"); return false; }
+		const int64 W = T->Source.GetSizeX(), Hh = T->Source.GetSizeY(), Bpp = T->Source.GetBytesPerPixel();
+		const ETextureSourceFormat Fmt = T->Source.GetFormat();
+		if (W < 1 || Hh < 1 || Data.Num() < W * Hh * Bpp) { OutWhy = TEXT("the source is shorter than its size"); return false; }
+		auto Lin = [bSrgb = T->SRGB](double c) { return bSrgb ? (c <= 0.04045 ? c / 12.92 : FMath::Pow((c + 0.055) / 1.055, 2.4)) : c; };
+		double R = 0.0, G = 0.0, B = 0.0; int64 N = 0;
+		for (int64 y = 0; y < Hh; y += 4) for (int64 x = 0; x < W; x += 4)
+		{
+			const uint8* P = Data.GetData() + (y * W + x) * Bpp;
+			double r, g, b;
+			switch (Fmt)
+			{
+			case TSF_BGRA8: b = P[0] / 255.0; g = P[1] / 255.0; r = P[2] / 255.0; break;
+			case TSF_G8: r = g = b = P[0] / 255.0; break;
+			case TSF_RGBA16: { const uint16* Q = reinterpret_cast<const uint16*>(P); r = Q[0] / 65535.0; g = Q[1] / 65535.0; b = Q[2] / 65535.0; break; }
+			case TSF_RGBA16F: { const FFloat16* Q = reinterpret_cast<const FFloat16*>(P); r = Q[0].GetFloat(); g = Q[1].GetFloat(); b = Q[2].GetFloat(); break; }
+			default: OutWhy = FString::Printf(TEXT("source format %d not read"), int32(Fmt)); return false;
+			}
+			R += Lin(r); G += Lin(g); B += Lin(b); ++N;
+		}
+		OutMean = FLinearColor(float(R / N), float(G / N), float(B / N), 1.f);
+		return true;
+	}
+}
+
+bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI, FString& OutReport, FString& OutError)
+{
+	FLinearColor Macro; FString Why;
+	if (!MatTextureMean(MatMacroTex, Macro, Why)) { OutError = FString::Printf(TEXT("albedo: the macro texture %s: %s"), MatMacroTex, *Why); return false; }
+	float Dark = 0.75f, Bright = 1.15f;
+	M->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(FName(TEXT("MacroDark"))), Dark);
+	M->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(FName(TEXT("MacroBright"))), Bright);
+	const double Mr = Macro.R;                                    // the mean of the Voronoi channel: the brightness tint's and the grass mix's weight
+	const double MacroY = FMath::Lerp(double(Dark), double(Bright), Mr);
+	OutReport += FString::Printf(TEXT("  albedo: macro texture mean %.3f -> brightness tint %.3f (MacroDark %.2f, MacroBright %.2f)\n"), Mr, MacroY, Dark, Bright);
+	FLinearColor Mean[4], Tint[4]; double Y[4] = { 0, 0, 0, 0 };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (!MatTextureMean(MatSurfaces[i].TexPath, Mean[i], Why)) { OutError = FString::Printf(TEXT("albedo: %s %s: %s"), MatSurfaces[i].Name, MatSurfaces[i].TexPath, *Why); return false; }
+		if (!M->GetVectorParameterDefaultValue(FHashedMaterialParameterInfo(FName(MatSurfaces[i].TintParam)), Tint[i])) { OutError = FString::Printf(TEXT("albedo: the parent has no vector parameter %s"), MatSurfaces[i].TintParam); return false; }
+		Y[i] = MatY(Mean[i] * Tint[i]) * MacroY;                      // the surface's effective albedo with the parent's tint
+		OutReport += FString::Printf(TEXT("  albedo: %s texture mean Y %.3f (R %.3f G %.3f B %.3f), tint %s Y %.3f -> effective %.3f\n"), MatSurfaces[i].Name, MatY(Mean[i]), Mean[i].R, Mean[i].G, Mean[i].B, MatSurfaces[i].TintParam, MatY(Tint[i]), Y[i]);
+	}
+	// grass: the two textures mixed by the same Voronoi channel (lerp(grass A, grass B, mr2)); both tints scaled alike so the patches keep their contrast
+	const double GrassY = (1.0 - Mr) * Y[0] + Mr * Y[1];
+	const double Kg = GrassY > 1e-6 ? MatGrassTargetY / GrassY : 1.0;
+	const double Kd = Y[2] > 1e-6 ? MatSoilTargetY / Y[2] : 1.0;
+	const double Kr = (Y[3] >= MatRockMinY && Y[3] <= MatRockMaxY) || Y[3] <= 1e-6 ? 1.0 : 0.5 * (MatRockMinY + MatRockMaxY) / Y[3];
+	const double K[4] = { Kg, Kg, Kd, Kr };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const FLinearColor New(float(Tint[i].R * K[i]), float(Tint[i].G * K[i]), float(Tint[i].B * K[i]), 1.f);
+		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(MatSurfaces[i].TintParam)), New);
+		OutReport += FString::Printf(TEXT("  %s = (%.3f, %.3f, %.3f)  (albedo %.3f -> %.3f: x %.3f; %s)\n"), MatSurfaces[i].TintParam, New.R, New.G, New.B, Y[i], Y[i] * K[i],
+			K[i], i < 2 ? TEXT("grass mix target 0.21, Oke 1987 Table 1.1 grass 0.16-0.26") : (i == 2 ? TEXT("soil target 0.20, design value inside Oke 1987's 0.05-0.40 (head: 0.15-0.25)") : TEXT("rock kept inside 0.10-0.30, else pulled to 0.20 (head 31 Oct)")));
+	}
+	OutReport += FString::Printf(TEXT("  albedo: grass mix %.3f -> %.3f, dirt %.3f -> %.3f, rock %.3f -> %.3f (Rec.709 Y of the linear base colour; measured from the texture sources, every 4th texel)\n"), GrassY, GrassY * Kg, Y[2], Y[2] * Kd, Y[3], Y[3] * Kr);
 	return true;
 }

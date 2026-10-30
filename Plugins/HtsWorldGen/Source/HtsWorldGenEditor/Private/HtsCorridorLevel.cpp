@@ -20,6 +20,12 @@
 #include "LandscapeProxy.h"
 #include "LandscapeStreamingProxy.h"
 #include "LandscapeSubsystem.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Engine/Texture2D.h"
+#include "LandscapeEditTypes.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -200,6 +206,71 @@ FVector HtsCorridorLevel::StartWorldCm(const FPlan& P, const TArray<uint16>& Hei
 	return GridToWorldCm(P.StartGrid.X, P.StartGrid.Y, Z);
 }
 
+
+	/** The corridor's ground-use texture (T_<map>_GroundUse beside the map) from CorridorBuild's ground_use files beside the .r16, and the landscape material instance's GroundTex /
+	 *  DataOffsetM / DataSizeM set to it, both saved (G1, 31 Oct: without the layer the instance's grass weight was 1 on the carriageway and grass grew through the road, t8_hairpin_near).
+	 *  Refuses a missing layer, a layer of another square, a material that is not an instance, a parent without the square parameters, and a verge rule that is off. */
+	bool LevGroundUseTexture(const HtsCorridorLevel::FPlan& P, UMaterialInterface* Material, FString& OutInfo, FString& OutError)
+	{
+		HtsCorridorRoads::FGroundUse G;
+		if (!HtsCorridorRoads::LoadGroundUse(FPaths::GetPath(P.R16) / TEXT("ground_use.json"), G, OutError)) { OutError = FString::Printf(TEXT("ground use: %s (a build older than the ground-use layer of 31 Oct: run -Task=CorridorBuild again)"), *OutError); return false; }
+		const double SideM = (P.Verts - 1) * P.QuadM;
+		if (!FMath::IsNearlyEqual(G.X0, P.X0, 1e-3) || !FMath::IsNearlyEqual(G.Y0, P.Y0, 1e-3) || !FMath::IsNearlyEqual(G.TexelM * G.Size, SideM, 1e-3)) { OutError = TEXT("ground use: the layer's square is not the terrain's"); return false; }
+		UMaterialInstanceConstant* MI = Cast<UMaterialInstanceConstant>(Material);
+		if (!MI) { OutError = TEXT("ground use: the landscape material must be the corridor's instance (-Task=CorridorMaterial): the layer is set on it"); return false; }
+		UMaterial* Parent = MI->GetMaterial();
+		FLinearColor OffDef; float SizeDef = 0.f, VergeBare = 0.f;
+		if (!Parent || !Parent->GetVectorParameterDefaultValue(FHashedMaterialParameterInfo(FName(TEXT("DataOffsetM"))), OffDef) || !Parent->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(FName(TEXT("DataSizeM"))), SizeDef))
+		{
+			OutError = TEXT("ground use: the parent material has no DataOffsetM / DataSizeM: regenerate M_HTS_LandscapeAuto with Tools/kumaon/ue_landscape_material.py (the data textures' square is a parameter since 31 Oct)"); return false;
+		}
+		if (!MI->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("VergeBareM"))), VergeBare) || VergeBare < 2.0) { OutError = FString::Printf(TEXT("ground use: the instance's VergeBareM is %.1f (the verge rule is off): run -Task=CorridorMaterial again"), VergeBare); return false; }
+		// the texture: BGRA8 source, linear, BC7 with a mip chain, bilinear, never streamed (Kumaon's ue_import_biome.py)
+		const FString Name = TEXT("T_") + P.Name + TEXT("_GroundUse"), Path = FString(HtsCorridorLevel::MapFolder) + Name;
+		UPackage* Pkg = CreatePackage(*Path);
+		UTexture2D* T = LoadObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const bool bNew = T == nullptr;
+		if (!T) T = NewObject<UTexture2D>(Pkg, *Name, RF_Public | RF_Standalone | RF_Transactional);
+		TArray64<uint8> Bgra; Bgra.SetNumUninitialized(G.Rgba.Num());
+		for (int64 i = 0; i + 3 < G.Rgba.Num(); i += 4) { Bgra[i] = G.Rgba[i + 2]; Bgra[i + 1] = G.Rgba[i + 1]; Bgra[i + 2] = G.Rgba[i]; Bgra[i + 3] = G.Rgba[i + 3]; }
+		T->PreEditChange(nullptr);
+		T->Source.Init(G.Size, G.Size, 1, 1, TSF_BGRA8, Bgra.GetData());
+		T->SRGB = false;
+		T->CompressionSettings = TC_BC7;
+		T->MipGenSettings = TMGS_SimpleAverage;
+		T->Filter = TF_Bilinear;
+		T->NeverStream = true;
+		T->PostEditChange();
+		T->MarkPackageDirty();
+		if (bNew) FAssetRegistryModule::AssetCreated(T);
+		MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("GroundTex"))), T);
+		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("DataOffsetM"))), FLinearColor(float(-P.X0), float(P.Y0), 0.f, 1.f));     // game x = grid x, game y = -grid y: v = 0 at the north edge y0
+		MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("DataSizeM"))), float(SideM));
+		MI->PostEditChange();
+		MI->MarkPackageDirty();
+		if (!UEditorLoadingAndSavingUtils::SavePackages({ Pkg, MI->GetOutermost() }, false)) { OutError = TEXT("ground use: the texture or the material instance could not be saved (see the log)"); return false; }
+		OutInfo = FString::Printf(TEXT("%s: %d x %d texels of %.3f m, %lld road, %lld bare face; %s GroundTex -> it, DataOffsetM (%.0f, %.0f), DataSizeM %.0f, VergeBareM %.1f"), *Path, G.Size, G.Size, G.TexelM, G.RoadTexels, G.BareTexels, *MI->GetPathName(), -P.X0, P.Y0, SideM, VergeBare);
+		return true;
+	}
+
+	/** A point (game metres) inside a road surface triangle (the strips' carriageway and the junction surfaces) of the cells. */
+	bool LevOnRoadSurface(const FHtsMeshCells& Roads, double X, double Y)
+	{
+		const FHtsMeshCells::FCell* Cell = Roads.All().Find(Roads.KeyOf(X, Y));
+		if (!Cell) return false;
+		for (const auto& Sl : Cell->TrisBySlot)
+		{
+			const bool bSurface = Sl.Key < HtsSlots::Skirt || (Sl.Key >= HtsSlots::JunctionNH && Sl.Key <= HtsSlots::JunctionTRK);
+			if (!bSurface) continue;
+			for (int32 t = 0; t + 2 < Sl.Value.Num(); t += 3)
+			{
+				const FVector3d& A = Cell->P[Sl.Value[t]]; const FVector3d& B = Cell->P[Sl.Value[t + 1]]; const FVector3d& Cc = Cell->P[Sl.Value[t + 2]];
+				const double D1 = (B.X - A.X) * (Y - A.Y) - (B.Y - A.Y) * (X - A.X), D2 = (Cc.X - B.X) * (Y - B.Y) - (Cc.Y - B.Y) * (X - B.X), D3 = (A.X - Cc.X) * (Y - Cc.Y) - (A.Y - Cc.Y) * (X - Cc.X);
+				if ((D1 >= 0.0 && D2 >= 0.0 && D3 >= 0.0) || (D1 <= 0.0 && D2 <= 0.0 && D3 <= 0.0)) return true;
+			}
+		}
+		return false;
+	}
 bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, bool bReplace, FString& OutReport, FString& OutError)
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -252,6 +323,10 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 	Bytes.Empty();
 	UMaterialInterface* Material = MaterialPath.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *MaterialPath);
 	if (!MaterialPath.IsEmpty() && !Material) UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor level: material %s not found: the landscape gets the engine default"), *MaterialPath);
+	// the ground-use layer: the material's road-distance field over this square (the texture beside the map, the instance set to it), before the map is made
+	FString GroundInfo;
+	if (!LevGroundUseTexture(P, Material, GroundInfo, OutError)) return false;
+	UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: ground use: %s"), *GroundInfo);
 
 	UWorld* World = GEditor->NewMap(/*bIsPartitionedWorld*/ true);
 	if (!World || !World->GetWorldPartition()) { OutError = TEXT("the editor did not make a World Partition map"); return false; }
@@ -433,6 +508,51 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 			}
 		}
 	}
+	// the ground-use layer (G1): the saved instance reads the level's texture over this square with the verge rule on, the texture holds the file, and no road surface point reads
+	// farther than VergeBareM from a road edge (where the material would let grass grow)
+	int32 GuTexels = 0, GuMismatch = 0, GuPoints = 0, GuGrassPossible = 0; double GuWorst = -1e9; float GuVergeBare = 0.f; FString GuTexture, GuWhy;
+	{
+		HtsCorridorRoads::FGroundUse G;
+		UMaterialInstanceConstant* MI = Landscape ? Cast<UMaterialInstanceConstant>(Landscape->LandscapeMaterial.Get()) : nullptr;
+		UTexture* Tex = nullptr; FLinearColor Off(0, 0, 0, 0); float SizeM = 0.f;
+		const double SideM = (P.Verts - 1) * P.QuadM;
+		if (!HtsCorridorRoads::LoadGroundUse(FPaths::GetPath(P.R16) / TEXT("ground_use.json"), G, GuWhy)) {}
+		else if (!MI) GuWhy = TEXT("the landscape material is not a material instance");
+		else if (!MI->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(TEXT("GroundTex"))), Tex) || !Tex || !Tex->GetPathName().Contains(FPackageName::GetShortName(P.Map) + TEXT("_GroundUse"))) GuWhy = FString::Printf(TEXT("GroundTex is %s, not this map's ground-use texture"), Tex ? *Tex->GetPathName() : TEXT("none"));
+		else if (!MI->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("DataOffsetM"))), Off) || !MI->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("DataSizeM"))), SizeM)
+			|| !FMath::IsNearlyEqual(double(Off.R), -P.X0, 0.01) || !FMath::IsNearlyEqual(double(Off.G), P.Y0, 0.01) || !FMath::IsNearlyEqual(double(SizeM), SideM, 0.01))
+			GuWhy = FString::Printf(TEXT("the instance's data square (%.1f, %.1f, %.1f) is not the plan's (%.1f, %.1f, %.1f)"), Off.R, Off.G, SizeM, -P.X0, P.Y0, SideM);
+		else if (!MI->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("VergeBareM"))), GuVergeBare) || GuVergeBare < 2.0) GuWhy = FString::Printf(TEXT("VergeBareM %.1f: the verge rule is off"), GuVergeBare);
+		else
+		{
+			GuTexture = Tex->GetPathName();
+			UTexture2D* T2 = Cast<UTexture2D>(Tex); TArray64<uint8> Src;
+			if (T2 && T2->Source.IsValid() && T2->Source.GetFormat() == TSF_BGRA8 && T2->Source.GetSizeX() == G.Size && T2->Source.GetSizeY() == G.Size && T2->Source.GetMipData(Src, 0) && Src.Num() == G.Rgba.Num())
+				for (int64 i = 0; i + 3 < Src.Num(); i += 4 * 61) { ++GuTexels; GuMismatch += (Src[i + 2] != G.Rgba[i] || Src[i + 3] != G.Rgba[i + 3]) ? 1 : 0; }      // every 61st texel: R and A of the saved source against the file
+			else GuWhy = TEXT("the texture's source is not the layer (size, format or data)");
+			if (Roads.IsValid())
+			{
+				const HtsCorridorRoads::FFrame F = FrameOf(P);
+				for (const auto& Cell : Roads->All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+				{
+					const bool bSurface = Sl.Key < HtsSlots::Skirt || (Sl.Key >= HtsSlots::JunctionNH && Sl.Key <= HtsSlots::JunctionTRK);
+					if (!bSurface) continue;
+					for (int32 t = 0; t + 2 < Sl.Value.Num(); t += 3)
+					{
+						const FVector3d Pts[4] = { Cell.Value.P[Sl.Value[t]], Cell.Value.P[Sl.Value[t + 1]], Cell.Value.P[Sl.Value[t + 2]], (Cell.Value.P[Sl.Value[t]] + Cell.Value.P[Sl.Value[t + 1]] + Cell.Value.P[Sl.Value[t + 2]]) / 3.0 };
+						for (const FVector3d& Pg : Pts)
+						{
+							const FVector3d Gd = F.GameToGrid(Pg);
+							const double D = G.DistAt(Gd.X, Gd.Y);
+							++GuPoints; GuWorst = FMath::Max(GuWorst, D);
+							if (D > GuVergeBare && ++GuGrassPossible <= 5) UE_LOG(LogHtsWorldGen, Log, TEXT("ground use: the road surface point at grid (%.1f, %.1f) reads %.2f m from a road edge, over VergeBareM %.1f: grass possible there"), Gd.X, Gd.Y, D, GuVergeBare);
+						}
+					}
+				}
+			}
+		}
+	}
+	UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level check: ground use: texture %s, %d texels compared (%d differ), %d road surface points read at most %.2f m from a road edge (VergeBareM %.1f), %d could grow grass%s%s"), *GuTexture, GuTexels, GuMismatch, GuPoints, GuWorst, GuVergeBare, GuGrassPossible, GuWhy.IsEmpty() ? TEXT("") : TEXT("; "), *GuWhy);
 	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);
 	// the heightmap the game draws (the merged edit layers), at 25 other vertices: the collision alone passed while the game drew the corridor flat (30 Oct)
 	int32 RenderSamples = 0, RenderMissing = 0;
@@ -441,8 +561,8 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	const FVector WantStart = P.bStart ? StartWorldCm(P, H) : FVector::ZeroVector;
 	const double StartOffCm = P.bStart ? (StartCm - WantStart).Size() : 0.0;
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
-	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"roads\":{\"cells\":%d,\"actors\":%d,\"traces\":%d,\"missed\":%d,\"hit_other\":%d,\"off_over_2cm\":%d,\"worst_cm\":%.3f,\"overlaps\":%d,\"overlap_worst_cm\":%.1f},\"seconds\":%.1f}"),
-		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, Roads.IsValid() ? Roads->CellCount() : 0, RoadActors, Traces, TraceMiss, TraceOther, TraceOff, TraceWorstCm, Overlaps, OverWorstCm, FPlatformTime::Seconds() - T0);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"roads\":{\"cells\":%d,\"actors\":%d,\"traces\":%d,\"missed\":%d,\"hit_other\":%d,\"off_over_2cm\":%d,\"worst_cm\":%.3f,\"overlaps\":%d,\"overlap_worst_cm\":%.1f},\"ground_use\":{\"texture\":\"%s\",\"texels_compared\":%d,\"texels_differ\":%d,\"surface_points\":%d,\"worst_dist_m\":%.2f,\"verge_bare_m\":%.1f,\"grass_possible\":%d,\"why\":\"%s\"},\"seconds\":%.1f}"),
+		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, Roads.IsValid() ? Roads->CellCount() : 0, RoadActors, Traces, TraceMiss, TraceOther, TraceOff, TraceWorstCm, Overlaps, OverWorstCm, *GuTexture, GuTexels, GuMismatch, GuPoints, GuWorst, GuVergeBare, GuGrassPossible, *GuWhy.Replace(TEXT("\""), TEXT("'")), FPlatformTime::Seconds() - T0);
 	if (Landscapes != 1) { OutError = FString::Printf(TEXT("%d landscapes in the map, 1 expected"), Landscapes); return false; }
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components loaded, %d expected"), Components, WantComponents); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("after reload: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
@@ -450,6 +570,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (P.bStart && (Starts != 1 || StartOffCm > 1.0)) { OutError = FString::Printf(TEXT("%d player starts, %.1f cm from the planned spot"), Starts, StartOffCm); return false; }
 	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
+	if (!GuWhy.IsEmpty() || GuTexels == 0 || GuMismatch > 0 || (Roads.IsValid() && GuPoints == 0) || GuGrassPossible > 0) { OutError = FString::Printf(TEXT("ground use: %s%d of %d texels differ from the file, %d of %d road surface points could grow grass (over VergeBareM %.1f)"), GuWhy.IsEmpty() ? TEXT("") : *(GuWhy + TEXT("; ")), GuMismatch, GuTexels, GuGrassPossible, GuPoints, GuVergeBare); return false; }
 	return true;
 }
 
@@ -491,5 +612,70 @@ bool HtsCorridorLevel::MergeLayers(const FPlan& P, FString& OutReport, FString& 
 		*P.Map, S0, M0, Before, S1, M1, After, TolCm, bSaved ? TEXT("true") : TEXT("false"), Pkgs.Num(), FPlatformTime::Seconds() - T0);
 	if (M1 > 0 || After > TolCm) { OutError = FString::Printf(TEXT("after the merge the rendered heightmap is still not the terrain (%d missing, worst %.1f cm)"), M1, After); return false; }
 	if (!bSaved) { OutError = TEXT("saving failed (see the log)"); return false; }
+	return true;
+}
+
+bool HtsCorridorLevel::GrassAudit(const FPlan& P, const FString& RoadsDir, const TArray<FVector2d>& SpotsM, FString& OutReport, FString& OutError)
+{
+	const double T0 = FPlatformTime::Seconds();
+	if (!CheckMapPath(P.Map, OutError)) return false;
+	if (!GEditor) { OutError = TEXT("no editor"); return false; }
+	if (!FApp::CanEverRender()) { OutError = TEXT("this run cannot render: the grass maps come from the material on the GPU (run hts.Corridor.GrassAudit in the editor)"); return false; }
+	if (SpotsM.Num() == 0) { OutError = TEXT("no spots"); return false; }
+	if (!FPackageName::DoesPackageExist(P.Map)) { OutError = FString::Printf(TEXT("map %s does not exist"), *P.Map); return false; }
+	TUniquePtr<FHtsMeshCells> Roads;
+	if (!ReadRoads(P, RoadsDir, Roads, OutError)) return false;
+	HtsCorridorRoads::FGroundUse G; FString GuErr;
+	const bool bGu = HtsCorridorRoads::LoadGroundUse(FPaths::GetPath(P.R16) / TEXT("ground_use.json"), G, GuErr);
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World || World->GetOutermost()->GetName() != P.Map) World = UEditorLoadingAndSavingUtils::LoadMap(P.Map);       // only this one map is opened (never Kumaon: CheckMapPath)
+	if (!World || World->GetOutermost()->GetName() != P.Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *P.Map); return false; }
+	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
+	Params.bKeepReferences = true;
+	Params.ActorClasses = { ALandscapeStreamingProxy::StaticClass() };
+	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
+	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
+	ALandscape* Landscape = nullptr;
+	for (TActorIterator<ALandscape> It(World); It; ++It) Landscape = *It;
+	if (!Landscape) { OutError = TEXT("no landscape in the map"); return false; }
+	float VergeBare = 0.f;
+	if (UMaterialInstanceConstant* MI = Cast<UMaterialInstanceConstant>(Landscape->LandscapeMaterial.Get())) MI->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("VergeBareM"))), VergeBare);
+	TArray<ALandscapeProxy*> Proxies;
+	for (TActorIterator<ALandscapeProxy> It(World); It; ++It) Proxies.Add(*It);
+	// the grass maps (the material's grass weights per landscape vertex) are rendered first; the amortized builder of the subsystem would need ticks
+	if (ULandscapeSubsystem* LS = World->GetSubsystem<ULandscapeSubsystem>()) LS->BuildGrassMaps(UE::Landscape::EBuildFlags::None);
+	const HtsCorridorRoads::FFrame F = FrameOf(P);
+	int32 TotalInstances = 0, TotalOnRoad = 0, TotalInBand = 0; FString Spots;
+	for (const FVector2d& S : SpotsM)
+	{
+		for (ALandscapeProxy* Pr : Proxies) Pr->FlushGrassComponents(nullptr, false);
+		FVector Cam(S.X * 100.0, S.Y * 100.0, 0.0);
+		const TOptional<float> Z = Landscape->GetHeightAtLocation(Cam, EHeightfieldSource::Editor);
+		Cam.Z = Z.IsSet() ? Z.GetValue() + 200.0 : 0.0;
+		for (ALandscapeProxy* Pr : Proxies) Pr->UpdateGrass(TArray<FVector>{ Cam }, /*bForceSync*/ true);
+		int32 Inst = 0, Road = 0, Band = 0, Comps = 0;
+		for (ALandscapeProxy* Pr : Proxies) for (UHierarchicalInstancedStaticMeshComponent* Hc : Pr->FoliageComponents)
+		{
+			if (!Hc) continue;
+			++Comps;
+			const int32 N = Hc->GetInstanceCount();
+			for (int32 i = 0; i < N; ++i)
+			{
+				FTransform Tf;
+				if (!Hc->GetInstanceTransform(i, Tf, /*bWorldSpace*/ true)) continue;
+				const double X = Tf.GetLocation().X / 100.0, Y = Tf.GetLocation().Y / 100.0;
+				++Inst;
+				if (LevOnRoadSurface(*Roads, X, Y) && ++Road <= 5) UE_LOG(LogHtsWorldGen, Log, TEXT("grass audit: a grass instance stands on a road surface at (%.1f, %.1f) m (grid %.1f, %.1f)"), X, Y, F.GameToGrid(FVector3d(X, Y, 0.0)).X, F.GameToGrid(FVector3d(X, Y, 0.0)).Y);
+				if (bGu) { const FVector3d Gd = F.GameToGrid(FVector3d(X, Y, 0.0)); if (G.DistAt(Gd.X, Gd.Y) <= VergeBare) ++Band; }
+			}
+		}
+		TotalInstances += Inst; TotalOnRoad += Road; TotalInBand += Band;
+		Spots += FString::Printf(TEXT("%s{\"x\":%.1f,\"y\":%.1f,\"z\":%.1f,\"components\":%d,\"instances\":%d,\"on_road\":%d,\"in_bare_band\":%d}"), Spots.IsEmpty() ? TEXT("") : TEXT(","), S.X, S.Y, Cam.Z / 100.0, Comps, Inst, Road, Band);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("grass audit: spot (%.1f, %.1f) m: %d grass components, %d instances, %d on a road surface, %d inside the bare band (VergeBareM %.1f)"), S.X, S.Y, Comps, Inst, Road, Band, VergeBare);
+	}
+	for (ALandscapeProxy* Pr : Proxies) Pr->FlushGrassComponents(nullptr, false);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"spots\":[%s],\"instances\":%d,\"on_road\":%d,\"in_bare_band\":%d,\"verge_bare_m\":%.1f,\"ground_use\":%s,\"seconds\":%.1f}"), *P.Map, *Spots, TotalInstances, TotalOnRoad, TotalInBand, VergeBare, bGu ? TEXT("true") : TEXT("false"), FPlatformTime::Seconds() - T0);
+	if (TotalInstances == 0) { OutError = TEXT("no grass instance was made at any spot (the grass maps did not render, or the grass types are off): nothing proven"); return false; }
+	if (TotalOnRoad > 0) { OutError = FString::Printf(TEXT("%d grass instances stand on a road surface (producer rule R8: nothing in a drivable lane)"), TotalOnRoad); return false; }
 	return true;
 }
