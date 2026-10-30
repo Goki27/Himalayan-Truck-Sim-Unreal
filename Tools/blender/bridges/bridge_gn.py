@@ -314,6 +314,7 @@ def gn_culvert(pieces, suffix=''):
     env-gap headwalls). Road along +X; the stream crosses along Y."""
     g = GN('GN_HTS_Bridge_Culvert' + suffix); P = common(g)
     KIND = g.inp('Kind', 0.0, 0.0, 2.0); CW = g.inp('CellWM', 2.0, 0.5, 8.0); CT = g.inp('CellWallM', 0.36, 0.1, 1.5); BARREL = g.inp('BarrelM', 9.0, 1.0, 60.0)
+    DS = g.inp('DownSign', 1.0, -1.0, 1.0, desc='+1: downstream (valley) side is left = +Y'); FALL = g.inp('PipeFall', 1 / 30.0, 0.0, 0.2, desc='pipe gradient (SP:48-2023 >= 1 in 30)')
     o_cell = g.obj('CellPiece', pieces['SM_HTS_Br_BoxCell_2x2_1m'])
     L, N, W, H = P['L'], P['N'], P['W'], P['H']
     k0 = g.lt(KIND, 0.5); k1 = g.gt(KIND, 0.5) * g.lt(KIND, 1.5); k2 = g.gt(KIND, 1.5)
@@ -324,8 +325,11 @@ def gn_culvert(pieces, suffix=''):
     g.row(pieces['SM_HTS_Br_CauseSlab_2x2'], g.count(nx * ny * k0 * (1 - vented)), tile, scale=lambda i: g.vec(L / nx / 2, W / ny / 2, 1))
     g.row(pieces['SM_HTS_Br_CauseVent_D1p0_2x2'], g.count(nx * ny * k0 * vented), tile, scale=lambda i: g.vec(L / nx / 2, W / ny / 2, H / 1.35))
     nc = g.fit(L, 2.0); scc = L / (nc * 2.0)
-    g.row(pieces['SM_HTS_Br_CauseCutoff_L2'], g.count(2 * nc * k0), lambda i: g.vec((g.mod(i, nc) + g.floor(i / nc)) * 2.0 * scc, W / 2 * (1 - 2 * g.floor(i / nc)), -H * vented),
-          rot=lambda i: g.vec(0, 0, g.floor(i / nc) * math.pi), scale=lambda i: g.vec(scc, 1, 1))
+    down_side = (1 - DS) / 2                              # edge index of the downstream side: 0 = +Y, 1 = -Y
+    for piece_name, is_down in (('SM_HTS_Br_CauseCutoff_L2', 0.0), ('SM_HTS_Br_CauseCutoff_D2_L2', 1.0)):     # 1 m upstream, 2 m downstream (SP:48 Fig 8.15)
+        g.row(pieces[piece_name], g.count(2 * nc * k0), lambda i: g.vec((g.mod(i, nc) + g.floor(i / nc)) * 2.0 * scc, W / 2 * (1 - 2 * g.floor(i / nc)), -H * vented),
+              rot=lambda i: g.vec(0, 0, g.floor(i / nc) * math.pi), scale=lambda i: g.vec(scc, 1, 1),
+              keep=lambda i, d=is_down: 1 - g.abs(g.abs(g.floor(i / nc) - down_side) - (1 - d)))      # deep wall on the downstream edge only
     PP = 2 * L / nx                                       # guide posts at every second tile joint (~4 m [design]): between the vents, the 0.5 m buried foot clear of them
     npst = g.floor(L / PP + 1e-4) + 1
     nk = g.floor(L / 1.8)                                 # kerb runs 1.5 m + 0.3 m gaps (SP:20 cl.7.8.1), skipped where a post stands
@@ -343,10 +347,12 @@ def gn_culvert(pieces, suffix=''):
             rot=lambda j: g.vec(0, 0, -(1 - 2 * g.mod(j, 2)) * (math.pi / 4 + g.floor(j / 2) * math.pi / 2)), nmax=20)      # splayed 45 deg out of the culvert ends
     # pipe culvert: N rows of NP4 pipes (pitch D + 2 x wall + 0.6 m [design]), barrels of 2.5 m along Y, invert on the bed, env-gap headwalls at both ends
     np_ = g.ceil(BARREL / 2.5 - 1e-4); pp = 3.6      # INTERIM: env-gap's headwall is single-pipe and 3.6 m wide; real rows are ~D + 0.8 apart (multi-pipe headwall asked from env-gap)
-    g.row(pieces['SM_HTS_Br_PipeBarrel_D1p2_L2p5'], g.count(N * np_ * k2), lambda i: g.vec((g.floor(i / np_) + 0.5) * pp, -BARREL / 2 + g.mod(i, np_) * 2.5, -H),
-          scale=lambda i: g.vec(1, BARREL / (np_ * 2.5), 1))
+    th = g.atan(FALL); sb2 = BARREL / (np_ * 2.5)
+    def pz(y): return -H + (BARREL / 2 - DS * y) * FALL     # invert falls toward the outlet on the downstream side (SP:48-2023 cl.2.10.5.2(a))
+    g.row(pieces['SM_HTS_Br_PipeBarrel_D1p2_L2p5'], g.count(N * np_ * k2), lambda i: g.vec((g.floor(i / np_) + 0.5) * pp, -BARREL / 2 + g.mod(i, np_) * 2.5 * sb2, pz(-BARREL / 2 + g.mod(i, np_) * 2.5 * sb2)),
+          rot=lambda i: g.vec(-DS * th, 0, 0), scale=lambda i: g.vec(1, sb2 / g.cos(th), 1))
     if external.get('SM_HTS_Rd_Culvert_Head_D1200'):
-        g.row(external['SM_HTS_Rd_Culvert_Head_D1200'], g.count(N * 2 * k2), lambda i: g.vec((g.floor(i / 2) + 0.5) * pp, (BARREL / 2) * (1 - 2 * g.mod(i, 2)), -H),
+        g.row(external['SM_HTS_Rd_Culvert_Head_D1200'], g.count(N * 2 * k2), lambda i: g.vec((g.floor(i / 2) + 0.5) * pp, (BARREL / 2) * (1 - 2 * g.mod(i, 2)), pz((BARREL / 2) * (1 - 2 * g.mod(i, 2)))),
               rot=lambda i: g.vec(0, 0, g.mod(i, 2) * math.pi))
     edges(g, pieces['SM_HTS_Br_MasonryParapet_L2'], P, N * pitch, W / 2, on=k1)
     return g.done()

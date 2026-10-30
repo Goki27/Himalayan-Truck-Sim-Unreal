@@ -16,12 +16,13 @@ TAGS = ('read', 'ocr', 'snippet', 'photo', 'mem', 'design', 'derived')
 DIMS = {
     # ---- general (IRC:5-2015 = S1, IRC:5-1998 = S2, MoST standard plans S3 / S4)
     'gen.lane_single_m':       (4.25, 'read', 'S1 IRC:5-2015 cl.104.3.1: single-lane carriageway >= 4.25 m'),
-    'gen.lane_two_m':          (7.5, 'read', 'S1 IRC:5-2015 cl.104.3.1; S13 IRC:52 cl.6.2.4: two-lane >= 7.5 m'),
+    'gen.lane_two_m':          (7.5, 'read', 'IRC:5-2015 cl.104.3.1; IRC:52-2019 cl.6.2.4: two-lane bridge >= 7.5 m between kerbs (warning below)'),
     'gen.std_deck_m':          (12.0, 'ocr', 'S3 MoST T-beam plans 1991 SD/210: 12.0 m overall, 10.9 m kerb to kerb'),
     'gen.rail_kerb_w_m':       (0.55, 'ocr', 'S3 MoST SD/210, 215: 550 kerb + railing each side of the 12 m deck'),
     'gen.kerb_h_m':            (0.225, 'ocr', 'S2 IRC:5-1998 Fig.2: kerb 225 (min) high'),
-    'gen.crash_barrier_w_m':   (0.45, 'mem', 'IRC:5 Figs.1-5 are images (not read): RCC barrier base 0.45 m; design value'),
-    'gen.crash_barrier_h_m':   (0.90, 'mem', 'IRC:5 Figs.1-5 not read: 0.90 m above the deck; design value'),
+    'gen.crash_barrier_w_m':   (0.45, 'read', 'IRC:5-2015 Fig.2 (cl.109.6.3), figure read from the PDF image: base 450 = 50 back batter + 175 top + 225 front'),
+    'gen.crash_barrier_h_m':   (1.10, 'read', 'IRC:5-2015 Fig.2, bridges without footpath: 1100 = 100 kerb + 250 slope + 750 (Fig.1 with footpath: 900)'),
+    'gen.crash_barrier_top_m': (0.175, 'read', 'IRC:5-2015 Figs.1-3: top width 175; New Jersey type (IRC:SP:73-2018 cl.9.7.3, cl.7.17)'),
     'gen.railing_h_m':         (1.10, 'read', 'S1 IRC:5-2015 cl.109.7.2.3: railing / parapet >= 1.1 m above the roadway or kerb'),
     'gen.rail_gap_max_m':      (0.15, 'read', 'S1 IRC:5-2015 cl.109.7.2.5: bottom gap and infill gaps <= 150 mm'),
     'gen.wearing_coat_m':      (0.056, 'ocr', 'S3 MoST SD/200: 6 mm mastic + 50 mm asphaltic concrete, drawn "56 THICK"'),
@@ -83,7 +84,10 @@ DIMS = {
     'truss.span_min_m':        (25.0, 'design', 'kit range (no code range)'),
     'truss.span_max_m':        (100.0, 'design', 'kit range'),
     'truss.clear_h_m':         (5.0, 'read', 'S1 IRC:5-2015 cl.104.4.2.1: 5.0 m vertical clearance (non-urban), applies between end posts (S2 Fig.3)'),
-    'truss.depth_per_span':    (1 / 8.0, 'mem', 'truss depth span / 6 to span / 10: design value, risk'),
+    'truss.depth_per_span':    (1 / 8.0, 'design', 'span / 8, inside the code minimum below'),
+    'truss.depth_min_per_span': (0.1, 'read', 'IRC:24-2010 cl.504.4(a): truss depth preferably >= 1/10 of the effective span'),
+    'truss.depth_max_per_spacing': (3.0, 'read', 'IRC:24-2010 cl.504.4: effective depth <= 3 x the distance between girder centres'),
+    'truss.spacing_min_per_span': (1 / 20.0, 'read', 'IRC:24-2010 cl.504.3: girder centres >= 1/20 of the span'),
     'truss.depth_min_m':       (6.5, 'derived', 'clearance 5.0 + portal bracing ~1.0 + floor ~0.5'),
     'truss.panel_m':           (5.5, 'mem', 'panel ~ depth, 5-8 m typical: design value, risk'),
     'bailey.panel_m':          (3.048, 'read', 'S14 TM 5-277 par.7: panel 10 ft pin centres'),
@@ -110,6 +114,8 @@ DIMS = {
     'jhula.handrail_h_m':      (1.10, 'design', 'not found in S18 / S19 (gap): IRC:5 railing height used'),
     'jhula.freeboard_m':       (5.0, 'read', 'S18 / S19: freeboard over HFL >= 5 m'),
     # ---- causeway / culverts (S7 SP:13, S11 SP:82, S12 SP:20)
+    'culv.pipe_d_min_m':       (0.9, 'read', 'IRC:SP:48-2023 cl.2.10.5.2(a): pipes not less than 90 cm, preferably 100-120 cm'),
+    'culv.pipe_fall_min':      (1 / 30.0, 'read', 'IRC:SP:48-2023 cl.2.10.5.2(a): pipe gradient not flatter than 1 in 30'),
     'culv.pipe_d_np3_m':       (1.0, 'read', 'S7 SP:13 cl.12.5, 13.3.3: minimum pipe 1000 mm (NP3)'),
     'culv.pipe_d_np4_m':       (1.2, 'read', 'S7 SP:13 cl.13.3.3 (NP4 1200 mm)'),
     'culv.pipe_len_m':         (2.5, 'mem', 'IS 458 pipe length 2.5 m'),
@@ -120,6 +126,8 @@ DIMS = {
     'culv.box_wall_3_m':       (0.42, 'ocr', 'S6 SD/107: 3 x 3 420 / 420 / 420'),
     'cause.vented_low_max_m':  (1.2, 'read', 'S11 SP:82 cl.3.2.2: low vented causeway < 1.2 m above the bed (max 1.5)'),
     'cause.vented_high_max_m': (3.0, 'read', 'S11 SP:82 cl.3.2.2: high vented 1.5-3.0 m'),
+    'cause.cutoff_up_m':       (1.0, 'read', 'IRC:SP:48-1998 Fig 8.15 (env-gap standards S10): cut-off >= 1 m upstream'),
+    'cause.cutoff_down_m':     (2.0, 'read', 'IRC:SP:48-1998 Fig 8.15: >= 2 m downstream; SP:48-2023 cl.2.10.4 ford: downstream trench 1 m wide, 1-1.2 m deep'),
     'cause.kerb_l_m':          (0.5, 'read', 'S12 SP:20 cl.7.8.1: kerb block 500 x 250 x 300, 1.5 m runs with 0.3 m gaps'),
     'cause.post_d_m':          (0.30, 'read', 'IRC:SP:48 Fig 8.15 (env-gap standards S10): guard post 0.30 dia'),
 }
@@ -136,7 +144,7 @@ ABUTMENTS = ('rcc_wall', 'masonry', 'anchor', 'none')
 SPAN = dict(rcc_slab=(V('rcc.slab_span_min_m'), V('rcc.slab_span_max_m')), rcc_girder=(V('rcc.girder_span_min_m') - 1.0, V('rcc.girder_span_max_m') + 1.0),
             steel_truss=(V('truss.span_min_m'), V('truss.span_max_m')), bailey=(V('bailey.panel_m'), V('bailey.span_max_m')),
             masonry_arch=(2.0, V('arch.span_max_m')), jhula=(10.0, V('jhula.span_max_m')), causeway=(1.0, 40.0),
-            box_culvert=(1.0, V('culv.box_span_max_m')), pipe_culvert=(0.6, 3.0))
+            box_culvert=(1.0, V('culv.box_span_max_m')), pipe_culvert=(V('culv.pipe_d_min_m'), 3.0))
 MAX_SPANS = 60
 
 
@@ -188,6 +196,14 @@ def validate(p):
             e.append('height: arch rise %.2f + ring %.2f + cushion %.2f = %.2f m does not fit under the deck %.2f m above the bed (lower the rise or check the height)'
                      % (d['rise_m'], d['ring_m'], d['cushion_m'], d['rise_m'] + d['ring_m'] + d['cushion_m'], h))
         if d['abut_len_m'] < 0.5: e.append('length_m: %.2f m leaves %.2f m for each abutment (< 0.5 m)' % (d['length_m'], d['abut_len_m']))
+    if t == 'masonry_arch' and not e and _num(p.get('hfl_above_bed_m')):
+        d = derive(p); hfl = float(p['hfl_above_bed_m'])
+        need = hfl + hfl / 10.0 + d['rise_m'] / 3.0; crown = d['springing_above_bed_m'] + d['rise_m']
+        if crown < need - 1e-9: e.append('HFL: arch crown %.2f m above the bed is below HFL %.2f + depth/10 + rise/3 = %.2f m (IRC:5-2015 cl.106.8.3)' % (crown, hfl, need))
+    if t == 'steel_truss' and not e:
+        d = derive(p); S = d['span_max']; sp_ = 2 * d['truss_half_m']
+        if sp_ < S * V('truss.spacing_min_per_span') - 1e-9: e.append('spacing: trusses %.2f m apart, below span / 20 = %.2f m (IRC:24-2010 cl.504.3)' % (sp_, S / 20))
+        if d['depth_m'] > V('truss.depth_max_per_spacing') * sp_ + 1e-9: e.append('depth: %.2f m above 3 x the truss spacing (IRC:24-2010 cl.504.4)' % d['depth_m'])
     if t == 'jhula':
         j = p.get('jhula') or {}; sr = j.get('sag_ratio'); th = j.get('tower_h_m')
         if not _num(sr) or not V('jhula.sag_ratio_min') <= sr <= V('jhula.sag_ratio_max'):
@@ -264,7 +280,7 @@ def derive(p):
         d['voussoirs'] = n
     if t == 'steel_truss':
         S = max(sp); n = 2 * max(1, int(round(S / (2 * V('truss.panel_m')))))
-        d.update(panels=n, depth_m=max(V('truss.depth_min_m'), S * V('truss.depth_per_span')), truss_half_m=W / 2 + 0.25,
+        d.update(panels=n, depth_m=max(V('truss.depth_min_m'), S * V('truss.depth_per_span'), S * V('truss.depth_min_per_span')), truss_half_m=W / 2 + 0.25,
                  form={'warren': 'warren', 'lattice': 'lattice'}.get((p.get('truss') or {}).get('form'), 'pratt'))
     if t == 'bailey':
         form = (p.get('truss') or {}).get('form', 'bailey_ds')
@@ -282,6 +298,11 @@ def derive(p):
         c = p.get('culvert') or {}
         d.update(kind={'causeway': 0, 'box_culvert': 1, 'pipe_culvert': 2}[t], cell_w_m=max(sp), cell_wall_m=box_wall(max(sp)) if t == 'box_culvert' else 0.1,
                  barrel_m=float(c.get('barrel_len_m') or W + (2.0 if t == 'pipe_culvert' else 1.0)), pier_x=[])
+        d['down_sign'] = 1.0 if c.get('downstream_side', 'left') == 'left' else -1.0          # downstream (valley, the graph's 'drop' edge) side: left = +Y
+        if t == 'pipe_culvert': d['pipe_fall'] = V('culv.pipe_fall_min')
+        if t == 'causeway': d.update(cutoff_up_m=V('cause.cutoff_up_m'), cutoff_down_m=V('cause.cutoff_down_m'))
+    if t in ('rcc_slab', 'rcc_girder', 'steel_truss', 'masonry_arch') and V('gen.lane_single_m') < float(p['carriageway_m']) < V('gen.lane_two_m') - 1e-9:
+        d['warnings'].append('carriageway %.2f m: wider than one lane but under the 7.5 m two-lane minimum (IRC:5-2015 cl.104.3.1, IRC:52-2019 cl.6.2.4); old or 1.5-lane bridge' % float(p['carriageway_m']))
     if abs(p.get('gradient', 0.0)) > V('gen.max_gradient'): d['warnings'].append('gradient %.1f %% above the %.0f %% bridge limit' % (100 * p['gradient'], 100 * V('gen.max_gradient')))
     return d
 

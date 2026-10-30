@@ -7,9 +7,99 @@
 "count": 44,
 "instances": [
 {
-"piece": "SM_HTS_Br_CauseCutoff_L2",
+"piece": "SM_HTS_Br_CauseCutoff_D2_L2",
 "loc": [
 0.0,
+3.0,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_CauseCutoff_D2_L2",
+"loc": [
+2.0,
+3.0,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_CauseCutoff_D2_L2",
+"loc": [
+4.0,
+3.0,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_CauseCutoff_D2_L2",
+"loc": [
+6.0,
+3.0,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_CauseCutoff_D2_L2",
+"loc": [
+8.0,
+3.0,
+-1.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0,
+1.0,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_CauseCutoff_D2_L2",
+"loc": [
+10.0,
 3.0,
 -1.0
 ],
@@ -45,24 +135,6 @@
 {
 "piece": "SM_HTS_Br_CauseCutoff_L2",
 "loc": [
-2.0,
-3.0,
--1.0
-],
-"rot_xyz_deg": [
-0.0,
--0.0,
-0.0
-],
-"scale": [
-1.0,
-1.0,
-1.0
-]
-},
-{
-"piece": "SM_HTS_Br_CauseCutoff_L2",
-"loc": [
 4.0,
 -3.0,
 -1.0
@@ -71,24 +143,6 @@
 0.0,
 -0.0,
 -180.0
-],
-"scale": [
-1.0,
-1.0,
-1.0
-]
-},
-{
-"piece": "SM_HTS_Br_CauseCutoff_L2",
-"loc": [
-4.0,
-3.0,
--1.0
-],
-"rot_xyz_deg": [
-0.0,
--0.0,
-0.0
 ],
 "scale": [
 1.0,
@@ -117,24 +171,6 @@
 {
 "piece": "SM_HTS_Br_CauseCutoff_L2",
 "loc": [
-6.0,
-3.0,
--1.0
-],
-"rot_xyz_deg": [
-0.0,
--0.0,
-0.0
-],
-"scale": [
-1.0,
-1.0,
-1.0
-]
-},
-{
-"piece": "SM_HTS_Br_CauseCutoff_L2",
-"loc": [
 8.0,
 -3.0,
 -1.0
@@ -153,24 +189,6 @@
 {
 "piece": "SM_HTS_Br_CauseCutoff_L2",
 "loc": [
-8.0,
-3.0,
--1.0
-],
-"rot_xyz_deg": [
-0.0,
--0.0,
-0.0
-],
-"scale": [
-1.0,
-1.0,
-1.0
-]
-},
-{
-"piece": "SM_HTS_Br_CauseCutoff_L2",
-"loc": [
 10.0,
 -3.0,
 -1.0
@@ -179,24 +197,6 @@
 0.0,
 -0.0,
 -180.0
-],
-"scale": [
-1.0,
-1.0,
-1.0
-]
-},
-{
-"piece": "SM_HTS_Br_CauseCutoff_L2",
-"loc": [
-10.0,
-3.0,
--1.0
-],
-"rot_xyz_deg": [
-0.0,
--0.0,
-0.0
 ],
 "scale": [
 1.0,

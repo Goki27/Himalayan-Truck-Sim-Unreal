@@ -26,7 +26,8 @@ SCALE_LIMIT = (0.70, 1.42)  # nearest-count rule (bridge_params.fit_count): wors
 # piece: (size x, size y, size z, tol, source). None = not checked. Restated from the codes (claude_temp/bridges/research/standards.md S-numbers).
 SPEC = {
     'SM_HTS_Br_DeckSlab_2x2':      (2.0, 2.0, 0.22, 0.01, 'module 2 m; slab 0.22 [mem: S3 gap]'),
-    'SM_HTS_Br_CrashBarrier_L2':   (2.0, 0.45, 0.90 + 0.056 + 0.02, 0.012, 'barrier 0.90 above the road [mem] + wearing coat 56 mm [S3 SD/200] + 20 mm key'),
+    'SM_HTS_Br_CrashBarrier_L2':   (2.0, 0.45, 1.10 + 0.056 + 0.02, 0.006, 'IRC:5-2015 Fig.2 (bridges without footpath): 450 base, 1100 above the road; + wearing coat 56 mm [S3 SD/200] + 20 mm key'),
+    'SM_HTS_Br_CauseCutoff_D2_L2': (2.0, 0.30, 2.30, 0.006, 'downstream cut-off 2 m below the 0.3 m slab (IRC:SP:48 Fig 8.15)'),
     'SM_HTS_Br_RccRailing_L2':     (2.0, 0.55, 1.10 + 0.056 + 0.02, 0.012, 'railing 1.1 m [S1 cl.109.7.2.3]; kerb + railing 550 [S3]'),
     'SM_HTS_Br_Girder_D1p6_L2':    (2.0, 0.60, 1.6 - 0.22 + 0.02, 0.012, 'overall depth 1.6 from the slab top, minus the slab, + 20 mm key into it; bulb 0.60 [design]'),
     'SM_HTS_Br_PierWall_L8_1m':    (1.2, 8.0, 1.0, 0.012, 'pier top 1.2 m at 12 m span [S9 IRC:78 cl.710.8.5]'),
@@ -103,7 +104,7 @@ for fp in examples:
     check('%s: instance count <= 6000' % tag, len(insts) <= 6000, len(insts))
     bad = scale_ok(insts); check('%s: textured pieces scaled within %.2f-%.2f' % (tag, *SCALE_LIMIT), not bad, bad[:4])
     bed = -p['deck_top_above_bed_m']
-    check('%s: nothing below the bed - 1.35 m (cut-off walls 1.3 m, SP:48 Fig 8.15 >= 1 m)' % tag, lo.z >= bed - 1.35 - 0.01, (round(lo.z, 3), bed))
+    check('%s: nothing below the bed - 2.35 m (downstream cut-off 2.3 m, SP:48 Fig 8.15)' % tag, lo.z >= bed - 2.35 - 0.01, (round(lo.z, 3), bed))
     L = d['length_m']; th = math.atan(p.get('gradient', 0.0))
     deck_names = [n for n in per if 'DeckSlab' in n or 'SolidSlab' in n or 'Voussoir' in n or 'WalkDeck' in n or 'Chess' in n or 'BoxCell' in n or 'CauseSlab' in n or 'PipeBarrel' in n]
     if p['type'] in ('rcc_girder', 'rcc_slab'):
@@ -143,6 +144,14 @@ for fp in examples:
         check('%s: main cable sag = span x ratio (2 cm)' % tag, abs(sag - d['sag_m']) < 0.03, (round(sag, 3), round(d['sag_m'], 3)))
         hg = [M for nm, M in insts if 'Hanger' in nm]
         check('%s: one hanger pair per %.1f m (IRC trail bridge S18)' % (tag, BP.V('jhula.hanger_pitch_m')), len(hg) == 2 * d['hangers'], (len(hg), d['hangers']))
+    if p['type'] == 'pipe_culvert':
+        pz = sorted(((M.translation.y, M.translation.z) for nm, M in insts if 'PipeBarrel' in nm))
+        fall = (pz[0][1] - pz[-1][1]) / max(pz[-1][0] - pz[0][0], 1e-9) if len(pz) > 1 else 0
+        check('%s: pipe barrels fall >= 1 in 30 toward the outlet (IRC:SP:48-2023 cl.2.10.5.2(a))' % tag, fall >= 1 / 30 - 1e-4, round(fall, 4))
+    if p['type'] == 'causeway':
+        dn = [M for nm, M in insts if 'CauseCutoff_D2' in nm]; up = [M for nm, M in insts if 'CauseCutoff_L2' in nm]
+        sgn = 1 if (p.get('culvert') or {}).get('downstream_side', 'left') == 'left' else -1
+        check('%s: deep cut-off on the downstream side only (IRC:SP:48 Fig 8.15)' % tag, dn and up and all(M.translation.y * sgn > 0 for M in dn) and all(M.translation.y * sgn < 0 for M in up), (len(dn), len(up)))
     gfile = os.path.join(BP.DATA, 'golden', f.replace('.json', '.instances.json'))
     if os.path.exists(gfile):
         gold = json.load(open(gfile, encoding='utf-8')); now = K.golden(ob, p)

@@ -1,8 +1,8 @@
 # Bridge kit (bridge builder)
 
-**Status (30 Oct 2026):**
+**Status (31 Oct 2026, verified against the IRC texts on disk):**
 - Built and tested in Blender. Six Geometry Nodes generators cover 9 bridge types.
-- 68 modular pieces, each in two finishes (clean and `_Old`). 136 FBX in total, 39,712 triangles, 3.6 MB.
+- 69 modular pieces, each in two finishes (clean and `_Old`). 138 FBX in total, 39,984 triangles, 3.6 MB.
 - A JSON parameter schema, plus the real Kosi bridge (OSM way 357309432) and 9 test bridges.
 - Golden instance lists for road-real-scale's C++ assembler.
 - **Not imported into UE yet:** the head does main imports; a private-copy import is the next step.
@@ -13,10 +13,55 @@
 - env-gap (the culvert headwall and causeway post are theirs; this kit reuses them).
 
 **Producer rules applied:**
-- Real data only: 76 of the kit's 102 numbers come from a primary code or manual (56 from text, 20 from scanned drawings via their OCR layer). Every other number is labelled.
+- Real data only: 86 of the kit's 110 numbers come from a primary code or manual (66 read, 20 from scanned drawings via their OCR layer). Every other number is labelled. On 31 Oct every value was checked against the IRC texts in `claude_temp/irc` (§0).
 - Every type is shown beside a CC photo of the same type.
 - Small modular instanced pieces.
 - Tests, including red-first tests and break tests.
+
+## 0. Verification against the IRC texts (31 Oct 2026)
+
+**What this checked:**
+- Source: the head's request, using the official texts in `D:\HimalayanTruckSim_UE\claude_temp\irc\` (`SOURCE.txt`: archive.org Public.Resource.Org scans; `.txt` made with pdftotext).
+- Figures that exist only as images were pulled out of the PDF (`claude_temp/bridges/scripts/pdf_images.py`; the images are in `claude_temp/bridges/pdfimg/irc5`) and read.
+
+**Confirmed (value and clause):**
+
+| Value | Clause |
+|---|---|
+| bridge > 6 m, culvert ≤ 6 m | IRC:5-2015 cl.101.6 / 101.13; IRC:SP:48-2023 cl.2.10.5.1 |
+| carriageway 4.25 / 7.5 m | IRC:5 cl.104.3.1; IRC:52-2019 cl.6.2.4 |
+| footpath 1.5 m | IRC:5 cl.104.3.6 |
+| vertical clearance over a road 5.0 m | IRC:5 cl.104.4.2.1 |
+| lateral 600 mm | IRC:5 cl.104.4.2.2 |
+| skew preferably ≤ 30° | IRC:5 cl.105.3.3 |
+| soffit clearance table 150 to 1500 mm | IRC:5 cl.106.8.2 |
+| bearings ≥ 500 mm above HFL | IRC:5 cl.106.8.4 |
+| railing ≥ 1.1 m | IRC:5 cl.109.7.2.3 |
+| rail gaps ≤ 150 mm | IRC:5 cl.109.7.2.5 |
+| safety kerb ≥ 750 mm | IRC:5 cl.109.8.3 |
+| concrete crash barriers on all new bridges without footpaths, IRC:5 type | IRC:SP:73-2018 cl.7.17 |
+| New Jersey type | IRC:SP:73-2018 cl.9.7.3 |
+| pipe cushion 60 cm | IRC:SP:48-2023 cl.2.10.5.2(a) |
+| 8-10 culverts per km | IRC:SP:48-2023 cl.2.10.5.1 |
+| culvert slab 215 mm under a 75 mm bituminous coat | IRC:SP:48-2023 Fig 2.16 |
+| arch culvert cushion ≥ 0.6 m | IRC:SP:48-2023 Fig 2.15 |
+| minor bridges 6-60 m, major bridges > 60 m; single spans preferred in hills | IRC:SP:48-2023 cl.2.10.6 |
+
+**Changed, each with a test written first and seen failing:**
+
+| Item | Was | Now | Source |
+|---|---|---|---|
+| RCC crash barrier | 0.45 x 0.90 m [mem] | 0.45 base, 0.175 top, **1.10 m** high (100 kerb + 250 slope + 750), back batter 50, front batter 50 | IRC:5-2015 Fig.2 (bridges without footpath; Fig.1 with footpath = 0.90 m), figure image read |
+| Truss limits | none | depth ≥ span/10, depth ≤ 3 x truss spacing, trusses ≥ span/20 apart (validator refuses) | IRC:24-2010 cl.504.3, 504.4 |
+| Pipe culvert minimum | 0.6 m | 0.9 m (validator) | IRC:SP:48-2023 cl.2.10.5.2(a) |
+| Pipe barrel gradient | flat | falls 1 in 30 to the outlet on the downstream side; headwalls follow | IRC:SP:48-2023 cl.2.10.5.2(a) |
+| Causeway cut-offs | 1.0 m both edges | 1.0 m upstream, **2.0 m downstream** (new piece `CauseCutoff_D2_L2`) | IRC:SP:48-1998 Fig 8.15 (env-gap read); SP:48-2023 cl.2.10.4 (ford: downstream trench 1-1.2 m) |
+| Arch clearance | none | crown ≥ HFL + depth/10 + rise/3 when `hfl_above_bed_m` is given (validator) | IRC:5-2015 cl.106.8.3 |
+| Two-lane bridge width | none | warning when the carriageway is between 4.25 and 7.5 m (Kosi gets it: 7.0 m, old bridge) | IRC:5 cl.104.3.1, IRC:52-2019 cl.6.2.4 |
+
+**Not verifiable from these files:**
+- **IRC:21-2000:** the PDF is image only (no text, no extractable figure). Deck slab, web and bulb sizes stay R5.
+- **IRC:SP:13-2022:** the file `irc.gov.in.sp.013.2022.pdf` is actually **IRC:SP:104-2024** (steel bridge fabrication). The archive.org item is mislabelled, so the SP:13 values stay on the 2004 edition read earlier.
 
 ## 1. Files
 
@@ -170,16 +215,16 @@ The full piece table is in section 9.
 - UE mapping (FBX import): Y is flipped. Roll = X, Pitch = -Y, Yaw = -Z.
 - The C++ test should match the multiset within 1 cm.
 
-## 6. Tests (all green, 30 Oct 23:30)
+## 6. Tests (all green, 31 Oct 00:27)
 
-**`check_bridge_params.py`, 49 tests:**
+**`check_bridge_params.py`, 64 tests:**
 - **Validator refusals:** zero / negative / NaN / 500 m / no / 10,000 spans, inf and negative height, height below clearance, deck narrower than the carriageway, skew 80°, gradient 40 %, unknown type / railing / pier, a string or bool where a number belongs, weathering 7, wrong schema; arch rise above half the span, a negative rise, an arch taller than its deck, an arch length that leaves no abutment; a 1.5 km jhula, a jhula with zero sag.
 - **`derive()` rules:** they check the numbers the assemblers use.
 - **`fit_count`.**
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 603 tests:**
+**`check_bridge_kit.py`, 614 tests:**
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -238,17 +283,17 @@ The full piece table is in section 9.
 |---|---|---|---|
 | R1 | Kosi bridge type and material | stone masonry arch | no photo; a site photo or Mapillary on a GPU machine settles it |
 | R2 | Kosi deck height | 5.9 m (from the corridor data) | the DEM cannot see the gorge; the rise is fitted to it |
-| R3 | Crash barrier profile | 0.45 x 0.90 m NJ shape [mem] | IRC:5 Figs. 1-5 are images (OCR gap) |
+| R3 | Crash barrier profile | RESOLVED 31 Oct: IRC:5-2015 Fig.2 read from the PDF image (0.45 base, 0.175 top, 1.10 high) | the R250 / R50 fillets are drawn as straight segments |
 | R4 | T-beam depth | span / 11.5 from ONE OCR value (2.08 m at 24 m) | read MoST SD/214 drawing images |
 | R5 | Deck slab 0.22, web 0.30, bulb 0.60 | [mem / ocr] | IRC:21 mirror has no text layer |
 | R6 | Arch ring | SP:13 0.535 m at R 3.75 scaled by √R (Rankine) | only one plate value |
 | R7 | Voussoir length 0.45, spandrel 0.75 m | design | not in the codes read |
-| R8 | Truss depth span/8 (min 6.5), panel 5.5 m | [mem] / derived | IRC:24 gives no geometry; get the Ramganga / Khairna drawings |
+| R8 | Truss depth span/8 (min 6.5), panel 5.5 m | design inside IRC:24-2010 cl.504.3 / 504.4 (read: depth >= span/10, <= 3 x spacing, spacing >= span/20) | panel length still design; get the Ramganga / Khairna drawings |
 | R9 | Bailey truss spacing 0.25 m, panel member layout | design (sizes read) | FM 5-277 figures |
 | R10 | Jhula handrail 1.1 m, camber 0.02 L, tower 3.2 m wide portal | design / read range / photo | S18 / S19 give no handrail number |
 | R11 | Jhula wire-mesh netting | not modelled | needs a masked material (`M_HTS_Infra_*` has none) |
 | R12 | Pipe rows 3.6 m apart | interim | env-gap headwall is single-pipe; asked env-gap for a multi-pipe headwall. Pipe wall 0.125 m = env-gap headwall opening (OD 1.45 m, road 1.925 m above the invert) |
-| R13 | Guide post spacing ~4 m, kerb skip | design | SP:48 Fig 8.15 shows posts, the spacing was not read |
+| R13 | Guide post spacing ~4 m, kerb skip | design | SP:48 Fig 8.15 shows posts, the spacing was not read. Downstream side = `culvert.downstream_side` (default left = +Y; road-real-scale: use the graph's 'drop' edge) |
 | R14 | Short stacks compress the 1 m courses (down to 0.5x) | free-scale Z | acceptable on concrete; visible on stone below 2 m |
 | R15 | Seismic | IRC:40 cl.403.13 bans NEW masonry arches > 6 m in zones IV-V | the kit models existing old arches; flag new ones |
 | R16 | `_Old` = baked vertex dirt only | - | per-instance weathering needs a material parameter (UE side) |
@@ -295,12 +340,13 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | Key | Value | Tag | Source |
 |---|---|---|---|
 | `gen.lane_single_m` | 4.25 | read | S1 IRC:5-2015 cl.104.3.1: single-lane carriageway >= 4.25 m |
-| `gen.lane_two_m` | 7.5 | read | S1 IRC:5-2015 cl.104.3.1; S13 IRC:52 cl.6.2.4: two-lane >= 7.5 m |
+| `gen.lane_two_m` | 7.5 | read | IRC:5-2015 cl.104.3.1; IRC:52-2019 cl.6.2.4: two-lane bridge >= 7.5 m between kerbs (warning below) |
 | `gen.std_deck_m` | 12 | ocr | S3 MoST T-beam plans 1991 SD/210: 12.0 m overall, 10.9 m kerb to kerb |
 | `gen.rail_kerb_w_m` | 0.55 | ocr | S3 MoST SD/210, 215: 550 kerb + railing each side of the 12 m deck |
 | `gen.kerb_h_m` | 0.225 | ocr | S2 IRC:5-1998 Fig.2: kerb 225 (min) high |
-| `gen.crash_barrier_w_m` | 0.45 | mem | IRC:5 Figs.1-5 are images (not read): RCC barrier base 0.45 m; design value |
-| `gen.crash_barrier_h_m` | 0.9 | mem | IRC:5 Figs.1-5 not read: 0.90 m above the deck; design value |
+| `gen.crash_barrier_w_m` | 0.45 | read | IRC:5-2015 Fig.2 (cl.109.6.3), figure read from the PDF image: base 450 = 50 back batter + 175 top + 225 front |
+| `gen.crash_barrier_h_m` | 1.1 | read | IRC:5-2015 Fig.2, bridges without footpath: 1100 = 100 kerb + 250 slope + 750 (Fig.1 with footpath: 900) |
+| `gen.crash_barrier_top_m` | 0.175 | read | IRC:5-2015 Figs.1-3: top width 175; New Jersey type (IRC:SP:73-2018 cl.9.7.3, cl.7.17) |
 | `gen.railing_h_m` | 1.1 | read | S1 IRC:5-2015 cl.109.7.2.3: railing / parapet >= 1.1 m above the roadway or kerb |
 | `gen.rail_gap_max_m` | 0.15 | read | S1 IRC:5-2015 cl.109.7.2.5: bottom gap and infill gaps <= 150 mm |
 | `gen.wearing_coat_m` | 0.056 | ocr | S3 MoST SD/200: 6 mm mastic + 50 mm asphaltic concrete, drawn "56 THICK" |
@@ -359,7 +405,10 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | `truss.span_min_m` | 25 | design | kit range (no code range) |
 | `truss.span_max_m` | 100 | design | kit range |
 | `truss.clear_h_m` | 5 | read | S1 IRC:5-2015 cl.104.4.2.1: 5.0 m vertical clearance (non-urban), applies between end posts (S2 Fig.3) |
-| `truss.depth_per_span` | 0.125 | mem | truss depth span / 6 to span / 10: design value, risk |
+| `truss.depth_per_span` | 0.125 | design | span / 8, inside the code minimum below |
+| `truss.depth_min_per_span` | 0.1 | read | IRC:24-2010 cl.504.4(a): truss depth preferably >= 1/10 of the effective span |
+| `truss.depth_max_per_spacing` | 3 | read | IRC:24-2010 cl.504.4: effective depth <= 3 x the distance between girder centres |
+| `truss.spacing_min_per_span` | 0.05 | read | IRC:24-2010 cl.504.3: girder centres >= 1/20 of the span |
 | `truss.depth_min_m` | 6.5 | derived | clearance 5.0 + portal bracing ~1.0 + floor ~0.5 |
 | `truss.panel_m` | 5.5 | mem | panel ~ depth, 5-8 m typical: design value, risk |
 | `bailey.panel_m` | 3.048 | read | S14 TM 5-277 par.7: panel 10 ft pin centres |
@@ -384,6 +433,8 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | `jhula.tower_h_ref_m` | 5.5 | ocr | S19 Table F.3.1: 5.50 m steel tower for ~60 m spans |
 | `jhula.handrail_h_m` | 1.1 | design | not found in S18 / S19 (gap): IRC:5 railing height used |
 | `jhula.freeboard_m` | 5 | read | S18 / S19: freeboard over HFL >= 5 m |
+| `culv.pipe_d_min_m` | 0.9 | read | IRC:SP:48-2023 cl.2.10.5.2(a): pipes not less than 90 cm, preferably 100-120 cm |
+| `culv.pipe_fall_min` | 0.03333 | read | IRC:SP:48-2023 cl.2.10.5.2(a): pipe gradient not flatter than 1 in 30 |
 | `culv.pipe_d_np3_m` | 1 | read | S7 SP:13 cl.12.5, 13.3.3: minimum pipe 1000 mm (NP3) |
 | `culv.pipe_d_np4_m` | 1.2 | read | S7 SP:13 cl.13.3.3 (NP4 1200 mm) |
 | `culv.pipe_len_m` | 2.5 | mem | IS 458 pipe length 2.5 m |
@@ -394,6 +445,8 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | `culv.box_wall_3_m` | 0.42 | ocr | S6 SD/107: 3 x 3 420 / 420 / 420 |
 | `cause.vented_low_max_m` | 1.2 | read | S11 SP:82 cl.3.2.2: low vented causeway < 1.2 m above the bed (max 1.5) |
 | `cause.vented_high_max_m` | 3 | read | S11 SP:82 cl.3.2.2: high vented 1.5-3.0 m |
+| `cause.cutoff_up_m` | 1 | read | IRC:SP:48-1998 Fig 8.15 (env-gap standards S10): cut-off >= 1 m upstream |
+| `cause.cutoff_down_m` | 2 | read | IRC:SP:48-1998 Fig 8.15: >= 2 m downstream; SP:48-2023 cl.2.10.4 ford: downstream trench 1 m wide, 1-1.2 m deep |
 | `cause.kerb_l_m` | 0.5 | read | S12 SP:20 cl.7.8.1: kerb block 500 x 250 x 300, 1.5 m runs with 0.3 m gaps |
 | `cause.post_d_m` | 0.3 | read | IRC:SP:48 Fig 8.15 (env-gap standards S10): guard post 0.30 dia |
 
@@ -415,11 +468,12 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | SM_HTS_Br_BoxCell_2x2_1m | culvert | 2.72 / 1 / 2.72 | 272 | - | RCC box culvert cell 2 x 2 m clear, members 0.36 m (MoST 1992 SD/107, OCR), 1 m along the barrel (Y); origin = top slab top, centre of the opening, module start |
 | SM_HTS_Br_BoxCell_3x3_1m | culvert | 3.84 / 1 / 3.84 | 368 | - | RCC box culvert cell 3 x 3 m clear, members 0.42 m (MoST 1992 SD/107, OCR), 1 m along the barrel (Y); origin = top slab top, centre of the opening, module start |
 | SM_HTS_Br_Cable_1m | jhula | 1 / 0.032 / 0.028 | 20 | x | main / handrail cable 1 m segment, 32 mm wire rope (S19), free scale X (segment length); origin at the segment start, along +X |
+| SM_HTS_Br_CauseCutoff_D2_L2 | culvert | 2 / 0.3 / 2.3 | 136 | - | downstream causeway cut-off wall, 2 m module, 0.3 m thick, 2.0 m below the slab (IRC:SP:48 Fig 8.15: >= 2 m d/s); origin at the slab edge |
 | SM_HTS_Br_CauseCutoff_L2 | culvert | 2 / 0.3 / 1.3 | 96 | - | causeway cut-off wall along the up / downstream edge, 2 m module, 0.3 m thick, 1.0 m below the slab (SP:48 Fig 8.15: cut-off >= 1 m u/s); origin at the slab edge |
 | SM_HTS_Br_CauseKerb_L1p5 | culvert | 1.5 / 0.25 / 0.3 | 60 | - | submersible kerb run 1.5 m x 0.25 x 0.30 m (SP:20 cl.7.8.1: 1.5 m runs, 0.3 m gaps); origin run start at the slab edge |
 | SM_HTS_Br_CauseSlab_2x2 | culvert | 2 / 2 / 0.3 | 96 | - | causeway slab tile 2 x 2 m, 0.3 m concrete (75 mm concrete wearing coat on top, SP:20 cl.7.4) on the bed; origin tile start, centre, top = road |
 | SM_HTS_Br_CauseVent_D1p0_2x2 | culvert | 2 / 2 / 1.35 | 280 | - | vented causeway cell 2 m along the road: concrete body with one NP3 1.0 m pipe vent across the road (SP:82 cl.3.2.2, SP:13 cl.13.3.3), 1.35 m deep; 2 m across (tile across the road); origin top centre-start |
-| SM_HTS_Br_CrashBarrier_L2 | edge | 2 / 0.45 / 0.976 | 136 | - | RCC crash barrier (New Jersey face) 2 m module; origin at the deck edge, body to -Y; right side = turn 180 deg about Z and start at x + 2 |
+| SM_HTS_Br_CrashBarrier_L2 | edge | 2 / 0.45 / 1.176 | 136 | - | RCC crash barrier (New Jersey face) 2 m module; origin at the deck edge, body to -Y; right side = turn 180 deg about Z and start at x + 2 |
 | SM_HTS_Br_DeckSlab_2x2 | deck | 2 / 2 / 0.22 | 96 | - | slab tile 2 x 2 m; tile along X and across Y; scale 0.8-1.25 to fit |
 | SM_HTS_Br_DeckWear_2x2 | deck | 2 / 2 / 0.056 | 96 | - | asphalt wearing coat tile 2 x 2 m (only where the road mesh does not run over the bridge) |
 | SM_HTS_Br_Diaphragm_D0p9 | deck | 0.25 / 2 / 0.9 | 76 | - | cross girder between two T-beams: 2.0 m nominal clear gap across Y, 0.9 m deep below the slab, origin at the gap centre on the slab soffit; scale Y to the gap |
@@ -440,8 +494,8 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | SM_HTS_Br_PierCap_L9 | stack | 1.8 / 9 / 1 | 452 | z | pier cap beam 9 m across the road, 1.8 m along it, 1.0 m deep with a chamfered soffit; origin top centre (bearing seat) |
 | SM_HTS_Br_PierWall_L5_1m | stack | 1.2 / 5 / 1 | 192 | x,z | solid wall pier with round cutwaters, 1 m module; plan 5 m across the road x 1.2 m; origin top centre; stack down to the bed; X scales to the IRC:78 top width |
 | SM_HTS_Br_PierWall_L8_1m | stack | 1.2 / 8 / 1 | 192 | x,z | solid wall pier with round cutwaters, 1 m module; plan 8 m across the road x 1.2 m; origin top centre; stack down to the bed; X scales to the IRC:78 top width |
-| SM_HTS_Br_PipeBarrel_D1_L2p5 | culvert | 1.2 / 2.5 / 1.2 | 400 | - | RCC pipe NP3 (IS 458), D 1.0 m, wall 0.125 m (= env-gap headwall), 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
-| SM_HTS_Br_PipeBarrel_D1p2_L2p5 | culvert | 1.4 / 2.5 / 1.4 | 400 | - | RCC pipe NP4 (IS 458), D 1.2 m, wall 0.125 m (= env-gap headwall), 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
+| SM_HTS_Br_PipeBarrel_D1_L2p5 | culvert | 1.25 / 2.5 / 1.25 | 400 | - | RCC pipe NP3 (IS 458), D 1.0 m, wall 0.125 m (= env-gap headwall), 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
+| SM_HTS_Br_PipeBarrel_D1p2_L2p5 | culvert | 1.45 / 2.5 / 1.45 | 400 | - | RCC pipe NP4 (IS 458), D 1.2 m, wall 0.125 m (= env-gap headwall), 2.5 m long (IS 458 [mem]) along Y; origin = invert centre at the start |
 | SM_HTS_Br_RailPost | edge | 0.1 / 0.2 / 0.875 | 44 | - | end post of the RCC railing (x = 0 .. 0.1) |
 | SM_HTS_Br_RccRailing_L2 | edge | 2 / 0.55 / 1.176 | 228 | - | old-style RCC post-and-rail railing on a safety kerb, 2 m module (post at x = 0; add one SM_HTS_Br_RailPost at the far end) |
 | SM_HTS_Br_SolidSlab_D0p5_2x2 | deck | 2 / 2 / 0.5 | 96 | - | solid RCC slab deck tile, depth 0.5 m (span / 12); scale Z 0.8-1.25 to the span |

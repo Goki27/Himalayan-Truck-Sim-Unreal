@@ -180,6 +180,7 @@ def apply_params(host, p):
         to, tv = variant('tower', d['tower_h_m'], BPc.JHULA_TOWERS, 'SM_HTS_Br_JhulaTower_H%s', old); S('TowerPiece', to); S('TowerPieceHM', tv)
     if p['type'] in ('causeway', 'box_culvert', 'pipe_culvert'):
         S('Kind', float(d['kind'])); S('CellWM', d['cell_w_m']); S('CellWallM', d['cell_wall_m']); S('BarrelM', d['barrel_m'])
+        S('DownSign', d['down_sign']); S('PipeFall', d.get('pipe_fall', 0.0))
         if p['type'] == 'box_culvert':
             nm = 'SM_HTS_Br_BoxCell_%dx%d_1m' % ((2, 2) if d['cell_w_m'] < 2.5 else (3, 3))
             S('CellPiece', bpy.data.objects[nm + ('_Old' if old else '')])

@@ -110,8 +110,9 @@ def bearing(fin, tint):
 
 @piece('edge', 'RCC crash barrier (New Jersey face) 2 m module; origin at the deck edge, body to -Y; right side = turn 180 deg about Z and start at x + 2')
 def crash_barrier(fin, tint):
-    h = V('gen.crash_barrier_h_m'); b = V('gen.crash_barrier_w_m')
-    prof = [(0.0, -WC - 0.02), (0.0, h), (-0.175, h), (-0.235, 0.33), (-b + 0.035, 0.075), (-b, 0.0), (-b, -WC - 0.02)]
+    h = V('gen.crash_barrier_h_m'); b = V('gen.crash_barrier_w_m'); tw = V('gen.crash_barrier_top_m')
+    # IRC:5-2015 Fig.2: back face battered 50, top 175, front face 50 batter over the upper 750, 175 slope over 250, 100 vertical kerb
+    prof = [(0.0, -WC - 0.02), (0.0, 0.0), (-0.05, h), (-0.05 - tw, h), (-0.05 - tw - 0.05, 0.35), (-b, 0.10), (-b, -WC - 0.02)]
     p = _new('SM_HTS_Br_CrashBarrier_L2', fin, ALONG_X)
     p.sweep(prof, (0, 0, 0), (2, 0, 0), up=(0, 0, 1), mat='conc', tint=tint)
     p.col(0, 2, -b, 0.0, -WC, h); return p
@@ -501,6 +502,11 @@ def cause_slab(fin, tint):
 @piece('culvert', 'causeway cut-off wall along the up / downstream edge, 2 m module, 0.3 m thick, 1.0 m below the slab (SP:48 Fig 8.15: cut-off >= 1 m u/s); origin at the slab edge')
 def cause_cutoff(fin, tint):
     p = _new('SM_HTS_Br_CauseCutoff_L2', fin, ALONG_X); p.box(0, 2, -0.30, 0.0, -1.30, 0.0, 'conc', tint); p.col(0, 2, -0.30, 0.0, -1.30, 0.0); return p
+
+
+@piece('culvert', 'downstream causeway cut-off wall, 2 m module, 0.3 m thick, 2.0 m below the slab (IRC:SP:48 Fig 8.15: >= 2 m d/s); origin at the slab edge')
+def cause_cutoff_down(fin, tint):
+    p = _new('SM_HTS_Br_CauseCutoff_D2_L2', fin, ALONG_X); p.box(0, 2, -0.30, 0.0, -2.30, 0.0, 'conc', tint); p.col(0, 2, -0.30, 0.0, -2.30, 0.0); return p
 
 
 @piece('culvert', 'submersible kerb run 1.5 m x 0.25 x 0.30 m (SP:20 cl.7.8.1: 1.5 m runs, 0.3 m gaps); origin run start at the slab edge')
