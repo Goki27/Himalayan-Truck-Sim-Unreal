@@ -62,6 +62,14 @@ namespace HtsAud
 		/** The three exterior rain loops' amplitudes at MmH: equal power (the squares add to 1) in log rain between the class middles (light 0.7, steady 5, downpour 25 mm/h). */
 		struct Weights3 { double Light = 0.0, Steady = 0.0, Downpour = 0.0; };
 		Weights3 IntensityWeights(double MmH);
+
+		/** Rain on the leaves around: each tree is an incoherent source, so the powers add and each falls with spherical spreading, (FoliageRefM / d)^2; a dozen trees at 20 m
+		 *  is the full patter of the recording (design value). Nearer than 5 m counts as 5 m (under the crown), beyond FoliageMaxM nothing (lost in the rain bed). */
+		constexpr double FoliageRefM = 20.0, FoliageFullTrees = 12.0, FoliageMaxM = 150.0;
+		/** One tree's share of the full patter at DistanceM. */
+		double FoliageTreePower(double DistanceM);
+		/** The leaves voice's input 0..1 from the trees' summed shares. */
+		double Foliage01(double PowerSum);
 	}
 
 	/** The recordings, in the order of RainClipFile. Loops first. */

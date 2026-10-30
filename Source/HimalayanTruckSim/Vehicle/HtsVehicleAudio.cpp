@@ -737,13 +737,8 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 		RainRiversT = 20.f;
 		const double T0 = FPlatformTime::Seconds();
 		RainRivers.Reset();
-		// each set's box from its own instances, kept per component: the forest's sets report bounds that do not hold their trees (run E, 30 Oct: no tree set ever within
-		// reach of a forested route) and their sphere query found none (run D)
-		TMap<const UInstancedStaticMeshComponent*, FBox> Known;
-		for (const FRainIsm& M : RainIsms) if (M.Ism.IsValid()) Known.Add(M.Ism.Get(), M.Box);
 		RainIsms.Reset();
-		int32 NumIsm = 0, NumEmpty = 0, NumTree = 0, NumHouse = 0, NumStale = 0;
-		FTransform SampleT;
+		int32 NumIsm = 0, NumEmpty = 0, NumTree = 0, NumHouse = 0;
 		TMap<FString, int32> Unmatched;
 		for (TActorIterator<AActor> It(W); It; ++It)
 		{
@@ -758,21 +753,7 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 				if (I->GetInstanceCount() == 0) { ++NumEmpty; continue; }
 				const bool bHouse = I->IsA<UHtsVillageTierHISM>();
 				const bool bTree = !bHouse && I->GetStaticMesh() && HtsRainIsTreeMesh(I->GetStaticMesh()->GetName());
-				if (bHouse || bTree)
-				{
-					FBox Box(ForceInit);
-					if (const FBox* Seen = Known.Find(I)) Box = *Seen;
-					else
-					{
-						// at most about 512 instances sampled; 60 m of margin covers the spacing of the samples (the count itself then reads every instance)
-						const int32 N = I->GetInstanceCount(), Step = FMath::Max(1, N / 512);
-						for (int32 K = 0; K < N; K += Step) if (I->GetInstanceTransform(K, SampleT, true)) Box += SampleT.GetLocation();
-						Box = Box.IsValid ? Box.ExpandBy(FVector(6000.0, 6000.0, 4000.0)) : I->Bounds.GetBox();
-						if (!I->Bounds.GetBox().ExpandBy(10000.0).IsInside(Box.GetCenter())) ++NumStale;
-					}
-					RainIsms.Add(FRainIsm{ I, Box, bHouse });
-					++(bHouse ? NumHouse : NumTree);
-				}
+				if (bHouse || bTree) { RainIsms.Add(FRainIsm{ I, I->Bounds.GetBox(), bHouse }); ++(bHouse ? NumHouse : NumTree); }
 				else if (I->GetStaticMesh() && Unmatched.Num() < 8) Unmatched.FindOrAdd(I->GetStaticMesh()->GetName())++;
 			}
 		}
@@ -782,34 +763,35 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 		{
 			FString Names;
 			for (const TPair<FString, int32>& U : Unmatched) Names += FString::Printf(TEXT(" %s"), *U.Key);
-			UE_LOG(LogTemp, Log, TEXT("RAINPLACE cache %.2f ms: %d instanced meshes (%d empty), %d tree sets, %d house sets (%d new sets with bounds away from their instances), %d rivers; others e.g.%s"), RainCacheMs, NumIsm, NumEmpty, NumTree, NumHouse, NumStale, RainRivers.Num(), *Names);
+			UE_LOG(LogTemp, Log, TEXT("RAINPLACE cache %.2f ms: %d instanced meshes (%d empty), %d tree sets, %d house sets, %d rivers; others e.g.%s"), RainCacheMs, NumIsm, NumEmpty, NumTree, NumHouse, RainRivers.Num(), *Names);
 		}
 #endif
 	}
-	// each instance's own place, so the count does not hang on the component's spatial tree (the sphere query found no forest tree in run D, 30 Oct)
-	int32 Trees = 0, Houses = 0, NearSets = 0;
-	double NearestTreeM = 1e9;
+	// trees: every tree within 150 m adds its rain by spherical spreading (HtsAud::RainPhys::FoliageTreePower: the forest stands 80-100 m back from many cut roads, run E);
+	// houses: the gutters of the houses within 40 m (four = full: design value)
+	int32 Trees = 0, Houses = 0;
+	double TreePower = 0.0, NearestTreeM = 1e9;
 	FTransform InstanceT;
 	for (const FRainIsm& M : RainIsms)
 	{
 		const UInstancedStaticMeshComponent* I = M.Ism.Get();
-		if (!I || !M.Box.ExpandBy(4000.0).IsInside(C)) continue;
-		++NearSets;
+		if (!I || !M.Box.ExpandBy(M.bHouse ? 4000.0 : HtsAud::RainPhys::FoliageMaxM * 100.0).IsInside(C)) continue;
 		for (int32 K = 0, N = I->GetInstanceCount(); K < N; ++K)
 		{
 			if (!I->GetInstanceTransform(K, InstanceT, true)) continue;
 			const double D = FVector::Dist(InstanceT.GetLocation(), C) / 100.0;
-			if (!M.bHouse) NearestTreeM = FMath::Min(NearestTreeM, D);
-			if (D <= 40.0) ++(M.bHouse ? Houses : Trees);
+			if (M.bHouse) { Houses += D <= 40.0 ? 1 : 0; continue; }
+			NearestTreeM = FMath::Min(NearestTreeM, D);
+			Trees += D <= HtsAud::RainPhys::FoliageMaxM ? 1 : 0;
+			TreePower += HtsAud::RainPhys::FoliageTreePower(D);
 		}
 	}
+	Foliage01 = static_cast<float>(HtsAud::RainPhys::Foliage01(TreePower));
+	Village01 = FMath::Clamp(Houses / 4.f, 0.f, 1.f);
 #if !UE_BUILD_SHIPPING
 	if (RainRiversT >= 19.5f && (CVarHtsRainLog.GetValueOnGameThread() > 0 || bStatsLog))      // once per gather (every 20 s)
-		UE_LOG(LogTemp, Log, TEXT("RAINPLACE near: %d sets within reach, %d trees and %d houses within 40 m, the nearest tree %.0f m away"), NearSets, Trees, Houses, NearestTreeM);
+		UE_LOG(LogTemp, Log, TEXT("RAINPLACE near: %d trees within %.0f m (nearest %.0f m) -> foliage %.2f, %d houses within 40 m"), Trees, HtsAud::RainPhys::FoliageMaxM, NearestTreeM, Foliage01, Houses);
 #endif
-	// design values: a dozen trees within 40 m is a forest's full patter, four houses a village's gutters
-	Foliage01 = FMath::Clamp(Trees / 12.f, 0.f, 1.f);
-	Village01 = FMath::Clamp(Houses / 4.f, 0.f, 1.f);
 	double Nearest = 1e9;
 	for (const FRainRiver& R : RainRivers)
 	{

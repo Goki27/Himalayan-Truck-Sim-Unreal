@@ -692,3 +692,23 @@ HTS_TEST(Rain_Integration_AStormRenderedWithTheRealFiles)
 	auto It = HtsTest::G.Settings.find("audio_out");
 	if (It != HtsTest::G.Settings.end()) HTS_CHECK(WriteWav16(It->second + "/rain_storm.wav", All, 48000, 2));
 }
+
+HTS_TEST(Rain_Phys_TreesAddTheirRainWithSpreading)
+{
+	// each tree is an incoherent source: powers add, each falls with (Ref / d)^2; a dozen trees at 20 m is the full patter (design)
+	HTS_CHECK_NEAR(12.0 * FoliageTreePower(20.0), 1.0, 1e-12);
+	HTS_CHECK_NEAR(FoliageTreePower(40.0), FoliageTreePower(20.0) / 4.0, 1e-12);
+	HTS_CHECK_NEAR(FoliageTreePower(2.0), FoliageTreePower(5.0), 1e-12);         // under a tree's crown: no nearer than 5 m
+	HTS_CHECK_EQ(FoliageTreePower(FoliageMaxM + 1.0), 0.0);
+	HTS_CHECK_EQ(FoliageTreePower(std::nan("")), 0.0);
+	HTS_CHECK_EQ(FoliageTreePower(-3.0), FoliageTreePower(5.0));
+	// the forest of run E: a hundred trees 80-150 m from the road is heard, about a quarter of the full patter
+	double Sum = 0.0;
+	for (int I = 0; I < 100; ++I) Sum += FoliageTreePower(80.0 + 0.7 * I);
+	HTS_CHECK(Foliage01(Sum) > 0.15 && Foliage01(Sum) < 0.4);
+	HTS_CHECK_EQ(Foliage01(5.0), 1.0);
+	HTS_CHECK_EQ(Foliage01(-1.0), 0.0);
+	HTS_CHECK_EQ(Foliage01(std::nan("")), 0.0);
+	double Prev = 1e9;
+	for (double D = 0.0; D <= FoliageMaxM; D += 1.0) { HTS_REQUIRE(FoliageTreePower(D) <= Prev + 1e-15); Prev = FoliageTreePower(D); }
+}

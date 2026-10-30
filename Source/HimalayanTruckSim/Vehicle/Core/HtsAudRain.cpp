@@ -163,6 +163,16 @@ namespace HtsAud
 			else W.Downpour = 1.0;
 			return W;
 		}
+
+		double FoliageTreePower(double DistanceM)
+		{
+			if (std::isnan(DistanceM)) return 0.0;
+			const double D = DistanceM > 5.0 ? DistanceM : 5.0;          // a negative distance is a bad input: under the crown
+			if (D > FoliageMaxM) return 0.0;
+			return (FoliageRefM / D) * (FoliageRefM / D) / FoliageFullTrees;
+		}
+
+		double Foliage01(double PowerSum) { return RnCl01(PowerSum); }
 	}
 
 	const char* RainClipFile(RainClip C)
