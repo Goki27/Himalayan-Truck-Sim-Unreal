@@ -61,3 +61,11 @@ The recorded cracks and rumbles replace the synthesiser's thunder when the files
 - A river spline beside the road: stream 0.7-1.0. Trees and village houses: 0 (no collision near this road), tarpaulin 0 (cargo not seen by the audio in a route run).
 - The synthesiser's rain stayed 0.00 while the recordings played; with `Data/AudioWeather` hidden the bank refused (every file named), and the synthesiser's rain played (0.93): the fallback works.
 - Not proven in the game: the cab view and the pause (the key script's view and Esc keys reached the controller but the view stayed 2 and nothing paused in this route-driven run); both are covered by the core tests only.
+
+## In-game run C (30 Oct 17:57, main at 28648397c, player mode: no route; drive arguments `wx` freeze 0 / speed 1 / regime Storm, cargo 12 t; logs `claude_temp/audio_rain/logs/rain_lines_C.txt`, `game_run_c.log`)
+- Thunder (14.9 C, c = 340.2 m/s), flash -> sound: 3606 m, due 10.60 s, rumble after 10.60 s (-4.6 dB, low-pass 2146 Hz, pan -0.35 for -26 deg); 1096 m, due 3.22 s, crack after 3.23 s (low-pass 7118 Hz, -13.6 dB = +4.4 design - 18 cab); 7997 m, due 23.51 s, rumble after 23.67 s (-29.5 dB, 267 Hz). The 0.16 s lag: the logic caps a frame at 0.25 s and the run had 400 ms hitches.
+- Cab view: interior 1.0 within 2 s of key 1: the outside rain -17.3 dB under a 1.2 kHz low-pass, the roof 0.19 -> 1.20 (+16 dB), the windscreen 0.05 -> 0.33; a 1 s flip to the cab and back blends without a step.
+- Pause: Esc paused 6 s; the rain logic froze (8 s of real time, 2 s of world time between two RAIN lines) and resumed in sequence.
+- Tarpaulin: 12 t of cargo -> 0.74 outside at 47 mm/h, 0.09 in the cab. Gutter 0.11 beside village houses. Place cache 0.2-0.6 ms every 20 s.
+- Why the earlier runs missed these: the weather presets freeze the weather clock (lightning only comes from clock steps); a route run never reads the driver's keys (harness limit, not a player issue); the "cargo" drive argument is in tonnes.
+- Open: trees. The forest's instances have no collision (by design), so they are now counted from the instanced meshes, but at a spot where the baked forest has ~26 trees within 40 m the cache found only the 105 village sets. The diagnostic line RAINPLACE (39571231f) is not in a built binary yet; follow-up.
