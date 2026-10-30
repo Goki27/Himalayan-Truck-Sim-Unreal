@@ -69,6 +69,58 @@ void CorridorGeometry(FChecks& C)
 	}
 }
 
+// The edge kinds of graph v2 (agreed with traffic 30 Oct: DEM-derived and labelled): the ground's slope from the carriageway edge out to EdgeReachM, per side, as runs along the road.
+void CorridorEdges(FChecks& C)
+{
+	using namespace HtsCorridor;
+	TArray<FVector3d> North, South;                                   // 200 m due north / due south along x = 0, a point every 5 m
+	for (int32 i = 0; i <= 40; ++i) { North.Add(FVector3d(0, 5.0 * i, 1000)); South.Add(FVector3d(0, 200.0 - 5.0 * i, 1000)); }
+	TArray<FEdgeRun> L, R;
+	auto One = [](const TArray<FEdgeRun>& Runs, EEdge K) { return Runs.Num() == 1 && Runs[0].Kind == K && Runs[0].S0 == 0.0 && FMath::IsNearlyEqual(Runs[0].S1, 200.0, 1e-9); };
+
+	// E1 heading north the left side is west: ground rising 0.5 m per m westward = a wall on the left, a drop on the right
+	EdgeKinds(North, 2.0, false, [](double X, double Y) { return 1000.0 - 0.5 * X; }, L, R);
+	C.Check(One(L, EEdge::Wall) && FMath::IsNearlyEqual(L[0].Slope, 0.5, 1e-9), FString::Printf(TEXT("E1 ground rising 0.5 to the left: one wall run over the road, slope +0.5 (got %d runs)"), L.Num()));
+	C.Check(One(R, EEdge::Drop) && FMath::IsNearlyEqual(R[0].Slope, -0.5, 1e-9), TEXT("E1 ... and one drop run on the right, slope -0.5"));
+	// E2 the same ground under a road heading south: the sides swap (left = east)
+	EdgeKinds(South, 2.0, false, [](double X, double Y) { return 1000.0 - 0.5 * X; }, L, R);
+	C.Check(One(L, EEdge::Drop) && One(R, EEdge::Wall), TEXT("E2 heading south the left is east: drop left, wall right (sides follow the point order)"));
+	// E3 level and gentle ground; the threshold either side
+	EdgeKinds(North, 2.0, false, [](double, double) { return 1000.0; }, L, R);
+	C.Check(One(L, EEdge::Open) && One(R, EEdge::Open) && L[0].Slope == 0.0, TEXT("E3 level ground: open both sides"));
+	EdgeKinds(North, 2.0, false, [](double X, double) { return 1000.0 - 0.34 * X; }, L, R);
+	C.Check(One(L, EEdge::Open) && One(R, EEdge::Open), TEXT("E3 a 0.34 slope (under the 0.35 threshold) is open"));
+	EdgeKinds(North, 2.0, false, [](double X, double) { return 1000.0 - 0.36 * X; }, L, R);
+	C.Check(One(L, EEdge::Wall) && One(R, EEdge::Drop), TEXT("E3 a 0.36 slope is a wall / a drop"));
+	// E4 the slope is measured from the carriageway edge outward, not from the centre: a step at the centre line does not count
+	EdgeKinds(North, 3.0, false, [](double X, double) { return FMath::Abs(X) < 2.0 ? 1010.0 : 1000.0; }, L, R);
+	C.Check(One(L, EEdge::Open) && One(R, EEdge::Open), TEXT("E4 a hump under the carriageway (inside hw) does not make an edge"));
+	// E5 bridges and tunnels: the DEM shows the valley or the hill, not the structure's edge
+	EdgeKinds(North, 2.0, true, [](double X, double) { return 1000.0 - 0.5 * X; }, L, R);
+	C.Check(One(L, EEdge::Structure) && One(R, EEdge::Structure) && !FMath::IsFinite(L[0].Slope), TEXT("E5 a structure: one 'structure' run each side, no slope"));
+	// E6 ground off the DEM (NaN) on one side
+	EdgeKinds(North, 2.0, false, [](double X, double) { return X > 0.0 ? NAN : 1000.0; }, L, R);
+	C.Check(One(L, EEdge::Open) && One(R, EEdge::Unknown), TEXT("E6 no DEM on the right: unknown there, the left still classified"));
+	// E7 runs shorter than EdgeMinRunM join a neighbour; longer ones stay, with their bounds on the samples
+	EdgeKinds(North, 2.0, false, [](double X, double Y) { return (Y >= 100.0 && Y < 106.0) ? 1000.0 - 0.5 * X : 1000.0; }, L, R);
+	C.Check(One(L, EEdge::Open), FString::Printf(TEXT("E7 a 5 m wall in an open road is merged away (got %d runs)"), L.Num()));
+	EdgeKinds(North, 2.0, false, [](double X, double Y) { return (Y >= 100.0 && Y < 140.0) ? 1000.0 - 0.5 * X : 1000.0; }, L, R);
+	const bool bThree = L.Num() == 3 && L[0].Kind == EEdge::Open && L[1].Kind == EEdge::Wall && L[2].Kind == EEdge::Open;
+	C.Check(bThree && FMath::IsNearlyEqual(L[1].S0, 100.0, 1e-9) && FMath::IsNearlyEqual(L[1].S1, 140.0, 1e-9), FString::Printf(TEXT("E7 a 40 m wall: open / wall [100, 140] / open (got %d runs)"), L.Num()));
+	bool bTiles = L.Num() > 0 && L[0].S0 == 0.0 && FMath::IsNearlyEqual(L.Last().S1, 200.0, 1e-9);
+	for (int32 k = 1; bTiles && k < L.Num(); ++k) bTiles = L[k].S0 == L[k - 1].S1 && L[k].S1 > L[k].S0;
+	C.Check(bTiles, TEXT("E7 the runs tile the road: from 0 to its length, no gap, no overlap"));
+	// E8 break: fewer than two points, a bad half width
+	EdgeKinds({ FVector3d(0, 0, 0) }, 2.0, false, [](double, double) { return 0.0; }, L, R);
+	C.Check(L.Num() == 0 && R.Num() == 0, TEXT("E8 one point: no runs"));
+	EdgeKinds(North, NAN, false, [](double, double) { return 0.0; }, L, R);
+	C.Check(One(L, EEdge::Unknown) && One(R, EEdge::Unknown), TEXT("E8 a NaN half width: unknown both sides, not a guess"));
+	TArray<FVector3d> Stutter = North; const FVector3d Rep = North[20]; Stutter.Insert(Rep, 20); Stutter.Insert(Rep, 20);       // the same point three times (a data stutter)
+	EdgeKinds(Stutter, 2.0, false, [](double X, double) { return 1000.0 - 0.5 * X; }, L, R);
+	C.Check(One(L, EEdge::Wall) && One(R, EEdge::Drop) && FMath::IsFinite(L[0].Slope), TEXT("E8 a point repeated three times: still one wall / drop run, no NaN"));
+	C.Check(FString(EdgeName(EEdge::Wall)) == TEXT("wall") && FString(EdgeName(EEdge::Drop)) == TEXT("drop") && FString(EdgeName(EEdge::Open)) == TEXT("open") && FString(EdgeName(EEdge::Structure)) == TEXT("structure") && FString(EdgeName(EEdge::Unknown)) == TEXT("unknown"), TEXT("E9 the names traffic reads"));
+}
+
 void CorridorTruck(FChecks& C, const FString& Catalogue)
 {
 	HtsCorridor::FTruck T; FString Err;
@@ -180,7 +232,17 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 				Prev = A[0]->AsNumber();
 			}
 			C.Check(bS, TEXT("K14 samples [s, x, y, z, hw, curv]: s rising, hw = final / 2, curv finite"));
-			C.Check(R0->GetStringField(TEXT("edge_l")) == TEXT("unknown") && R0->GetStringField(TEXT("edge_r")) == TEXT("unknown"), TEXT("K14 edge kinds unknown until DEM-derived"));
+			// edge kinds: runs [s0, s1, kind, slope] per side, from the DEM (the synthetic tile is level: open), the method named
+			const TArray<TSharedPtr<FJsonValue>>* El = nullptr; const TArray<TSharedPtr<FJsonValue>>* Er = nullptr;
+			bool bE = R0->TryGetArrayField(TEXT("edge_l"), El) && R0->TryGetArrayField(TEXT("edge_r"), Er) && El->Num() == 1 && Er->Num() == 1;
+			if (bE)
+			{
+				const TArray<TSharedPtr<FJsonValue>>& A = (*El)[0]->AsArray();
+				bE = A.Num() == 4 && A[0]->AsNumber() == 0.0 && FMath::IsNearlyEqual(A[1]->AsNumber(), S.Last()->AsArray()[0]->AsNumber(), 1e-3) && A[2]->AsString() == TEXT("open") && A[3]->AsNumber() == 0.0;
+			}
+			C.Check(bE, TEXT("K14 edge_l / edge_r: one run [0, length, open, 0] each on level ground"));
+			C.Check(R0->GetStringField(TEXT("edge_source")).Contains(TEXT("DEM")) && R0->GetStringField(TEXT("edge_source")).Contains(TEXT("0.35")), TEXT("K14 edge_source names the DEM and the threshold"));
+			C.Check(Cor.Roads[0].EdgeL.Num() == 1 && Cor.Roads[0].EdgeL[0].Kind == EEdge::Open, TEXT("K14 the build stores the runs on the road"));
 		}
 	}
 	// break: an unreachable waypoint, one waypoint, a corrupt node position

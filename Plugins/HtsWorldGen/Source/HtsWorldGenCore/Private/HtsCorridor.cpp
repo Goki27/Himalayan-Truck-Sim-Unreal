@@ -39,6 +39,79 @@ bool HtsCorridor::IsDrivable(const FString& HighwayIn)
 	return false;
 }
 
+const TCHAR* HtsCorridor::EdgeName(EEdge K)
+{
+	switch (K)
+	{
+	case EEdge::Open: return TEXT("open");
+	case EEdge::Wall: return TEXT("wall");
+	case EEdge::Drop: return TEXT("drop");
+	case EEdge::Structure: return TEXT("structure");
+	default: return TEXT("unknown");
+	}
+}
+
+void HtsCorridor::EdgeKinds(const TArray<FVector3d>& Centre, double HalfWidthM, bool bStructure, TFunctionRef<double(double, double)> Ground, TArray<FEdgeRun>& OutLeft, TArray<FEdgeRun>& OutRight)
+{
+	OutLeft.Reset(); OutRight.Reset();
+	const int32 N = Centre.Num();
+	if (N < 2) return;
+	TArray<double> S; S.SetNum(N);
+	for (int32 i = 0; i < N; ++i) S[i] = i ? S[i - 1] + CorLen2(Centre[i - 1], Centre[i]) : 0.0;
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		TArray<EEdge> K; TArray<double> G;
+		K.SetNum(N); G.SetNum(N);
+		for (int32 i = 0; i < N; ++i)
+		{
+			K[i] = bStructure ? EEdge::Structure : EEdge::Unknown;
+			G[i] = NAN;
+			if (bStructure || !(HalfWidthM >= 0.0)) continue;
+			const FVector3d& A = Centre[FMath::Max(i - 1, 0)];
+			const FVector3d& B = Centre[FMath::Min(i + 1, N - 1)];
+			FVector2d T(B.X - A.X, B.Y - A.Y);
+			if (T.Size() < 1e-9) continue;
+			T /= T.Size();
+			const FVector2d Nrm = Side == 0 ? FVector2d(-T.Y, T.X) : FVector2d(T.Y, -T.X);       // left, right of the direction of the points
+			const FVector2d E = FVector2d(Centre[i].X, Centre[i].Y) + Nrm * HalfWidthM;
+			const FVector2d O = E + Nrm * EdgeReachM;
+			const double Slope = (Ground(O.X, O.Y) - Ground(E.X, E.Y)) / EdgeReachM;
+			if (!FMath::IsFinite(Slope)) continue;
+			G[i] = Slope;
+			K[i] = Slope >= EdgeSlope ? EEdge::Wall : (Slope <= -EdgeSlope ? EEdge::Drop : EEdge::Open);
+		}
+		// runs of equal kind, bounds on the samples; the last run ends at the road's end
+		TArray<FEdgeRun> Runs;
+		for (int32 i = 0; i < N; ++i)
+		{
+			if (Runs.Num() && Runs.Last().Kind == K[i]) continue;
+			if (Runs.Num()) Runs.Last().S1 = S[i];
+			FEdgeRun& Nw = Runs.AddDefaulted_GetRef(); Nw.S0 = S[i]; Nw.Kind = K[i];
+		}
+		Runs.Last().S1 = S.Last();
+		// a run of EdgeMinRunM or less joins its longer neighbour (repeatedly, shortest first), then equal neighbours become one
+		for (;;)
+		{
+			int32 Best = INDEX_NONE;
+			for (int32 r = 0; r < Runs.Num() && Runs.Num() > 1; ++r) if (Runs[r].S1 - Runs[r].S0 <= EdgeMinRunM && (Best == INDEX_NONE || Runs[r].S1 - Runs[r].S0 < Runs[Best].S1 - Runs[Best].S0)) Best = r;
+			if (Best == INDEX_NONE) break;
+			const double Lp = Best > 0 ? Runs[Best - 1].S1 - Runs[Best - 1].S0 : -1.0, Ln = Best + 1 < Runs.Num() ? Runs[Best + 1].S1 - Runs[Best + 1].S0 : -1.0;
+			const int32 Into = Lp >= Ln ? Best - 1 : Best + 1;
+			Runs[Into].S0 = FMath::Min(Runs[Into].S0, Runs[Best].S0); Runs[Into].S1 = FMath::Max(Runs[Into].S1, Runs[Best].S1);
+			Runs.RemoveAt(Best);
+			for (int32 r = Runs.Num() - 1; r > 0; --r) if (Runs[r].Kind == Runs[r - 1].Kind) { Runs[r - 1].S1 = Runs[r].S1; Runs.RemoveAt(r); }
+		}
+		// the slope of a run: the mean of its samples (none for a structure or unknown ground)
+		for (FEdgeRun& Rn : Runs)
+		{
+			double Sum = 0.0; int32 Cnt = 0;
+			for (int32 i = 0; i < N; ++i) if (S[i] >= Rn.S0 && (S[i] < Rn.S1 || i == N - 1) && FMath::IsFinite(G[i])) { Sum += G[i]; ++Cnt; }
+			Rn.Slope = (Rn.Kind == EEdge::Structure || Rn.Kind == EEdge::Unknown || Cnt == 0) ? NAN : Sum / Cnt;
+		}
+		(Side == 0 ? OutLeft : OutRight) = MoveTemp(Runs);
+	}
+}
+
 double HtsCorridor::FRoad::LengthM() const
 {
 	double L = 0.0;
@@ -321,6 +394,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 			const double Z0 = R.Centre[0].Z, Z1 = R.Centre.Last().Z;
 			for (int32 i = 0; i < R.Centre.Num(); ++i) R.Centre[i].Z = Tot > 0 ? Z0 + (Z1 - Z0) * Acc[i] / Tot : Z0;
 		}
+		EdgeKinds(R.Centre, 0.5 * R.Width.FinalM, R.bBridge || R.bTunnel, [&](double X, double Y) { const FVector2d LL = Out.Grid.Inverse(X, Y); return DemHeight(Dem, LL.X, LL.Y); }, R.EdgeL, R.EdgeR);
 	}
 	// ---- excluded: drivable ways of the snapshot with a node in the buffer that are not roads now (none by design; the list makes a later filter visible)
 	for (int32 d = 0; d < Drivable.Num(); ++d)
@@ -872,6 +946,14 @@ namespace
 		return (V && HtsRoadWidth::ParseLength(*V, M, U)) ? M : NAN;
 	}
 	FString CorRaw(const FString* V) { return V ? CorJson(*V) : FString(TEXT("null")); }
+
+	/** Edge runs as [[s0, s1, "kind", slope], ...] (slope null for a structure or unknown ground). */
+	FString CorEdges(const TArray<HtsCorridor::FEdgeRun>& Runs)
+	{
+		FString O = TEXT("[");
+		for (int32 k = 0; k < Runs.Num(); ++k) O += FString::Printf(TEXT("%s[%.3f,%.3f,\"%s\",%s]"), k ? TEXT(",") : TEXT(""), Runs[k].S0, Runs[k].S1, HtsCorridor::EdgeName(Runs[k].Kind), *CorNum(Runs[k].Slope));
+		return O + TEXT("]");
+	}
 }
 
 bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, const FString& File, FString& OutError)
@@ -880,6 +962,8 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 		*CorJson(C.Spec.Name), C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles));
 	for (int32 i = 0; i < Osm.Files.Num(); ++i) O += FString::Printf(TEXT("%s{\"path\":%s,\"osm_replication_ts\":%lld}"), i ? TEXT(",") : TEXT(""), *CorJson(FPaths::GetCleanFilename(Osm.Files[i].Path)), Osm.Files[i].ReplicationTimestamp);
 	O += TEXT("]},\n\"roads\":[");
+	const FString EdgeSource = FString::Printf(TEXT("DEM-derived, low confidence: ground slope over %.0f m beyond the carriageway edge from %s; wall >= +%.2f, drop <= -%.2f (design threshold), open between; runs of %.0f m or less join a neighbour; structure = bridge / tunnel; a 30 m DEM cannot see parapets, retaining walls or ditches"),
+		EdgeReachM, *C.DemTiles, EdgeSlope, EdgeSlope, EdgeMinRunM);
 	// OSM node -> (road, s) for the junctions
 	TMap<int64, TArray<TPair<int32, double>>> At;
 	for (int32 r = 0; r < C.Roads.Num(); ++r)
@@ -900,8 +984,8 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 		O += FString::Printf(TEXT("},\n \"width\":{\"final_m\":%.3f,\"method\":%s,\"confidence\":%s,\"source_key\":%s,\"source_value\":%s,\"source_unit\":%s,\"source_ts\":%s},\"lanes\":%d,\"oneway\":%s,\"bridge\":%s,\"tunnel\":%s,\"on_route\":%s,\n"),
 			W.FinalM, *CorJson(HtsRoadWidth::MethodName(W.Method)), *CorJson(HtsRoadWidth::ConfidenceName(W.Confidence)), *CorJson(W.SourceKey), *CorJson(W.SourceValue), *CorJson(W.SourceUnit), *CorJson(W.SourceTimestamp.GetTicks() ? W.SourceTimestamp.ToIso8601() : FString()),
 			R.Lanes, R.bOneway ? TEXT("true") : TEXT("false"), R.bBridge ? TEXT("true") : TEXT("false"), R.bTunnel ? TEXT("true") : TEXT("false"), R.bOnRoute ? TEXT("true") : TEXT("false"));
-		O += FString::Printf(TEXT(" \"maxheight_m\":%s,\"maxweight_t\":%s,\"maxaxleload_t\":%s,\"hgv\":%s,\"access\":%s,\"shoulder_l\":null,\"shoulder_r\":null,\"edge_l\":\"unknown\",\"edge_r\":\"unknown\",\"edge_source\":\"none yet (DEM cross-slope planned)\",\n \"samples\":["),
-			*CorNum(CorMetres(Tg.Find(TEXT("maxheight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxweight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxaxleload")))), *CorRaw(Tg.Find(TEXT("hgv"))), *CorRaw(Tg.Find(TEXT("access"))));
+		O += FString::Printf(TEXT(" \"maxheight_m\":%s,\"maxweight_t\":%s,\"maxaxleload_t\":%s,\"hgv\":%s,\"access\":%s,\"shoulder_l\":null,\"shoulder_r\":null,\n \"edge_l\":%s,\"edge_r\":%s,\"edge_source\":%s,\n \"samples\":["),
+			*CorNum(CorMetres(Tg.Find(TEXT("maxheight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxweight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxaxleload")))), *CorRaw(Tg.Find(TEXT("hgv"))), *CorRaw(Tg.Find(TEXT("access"))), *CorEdges(R.EdgeL), *CorEdges(R.EdgeR), *CorJson(EdgeSource));
 		for (int32 i = 0; i < R.Centre.Num(); ++i)
 		{
 			const double Curv = FMath::Abs(Rad[i]) < 1e12 ? 1.0 / Rad[i] : 0.0;

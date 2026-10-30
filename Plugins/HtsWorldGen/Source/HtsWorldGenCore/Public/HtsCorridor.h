@@ -40,6 +40,21 @@ namespace HtsCorridor
 		const FHtsOsmNodeRec* Source = nullptr;
 	};
 
+	/**
+	 * What lies beside a carriageway edge, from the DEM alone (graph v2, agreed with traffic 30 Oct 2026: DEM-derived and labelled, low confidence). The ground's slope from the edge
+	 * out to EdgeReachM: wall = rises by EdgeSlope m/m or more (hillside, cut), drop = falls by that much (valley side, fill, cliff), open = in between. A 30 m surface model cannot
+	 * see a parapet, a retaining wall or a 1 m ditch: "wall" is rising ground, not a built wall. Bridges and tunnels are "structure" (the DEM shows the valley or the hill).
+	 */
+	enum class EEdge : uint8 { Open, Wall, Drop, Structure, Unknown };
+	constexpr double EdgeReachM = 10.0;
+	constexpr double EdgeSlope = 0.35;    // design value (about 19 degrees): steeper than a vehicle leaves the road over and comes back
+	constexpr double EdgeMinRunM = 10.0;  // shorter runs join a neighbour (the DEM's 30 m cells make shorter ones noise)
+	struct FEdgeRun { double S0 = 0.0, S1 = 0.0; EEdge Kind = EEdge::Unknown; double Slope = 0.0; };   // s along the processed centreline; Slope = mean over the run, + rising away from the road
+	HTSWORLDGENCORE_API const TCHAR* EdgeName(EEdge K);
+
+	/** Both sides of a line (left = left of the direction of the points): runs that tile [0, length]. Ground(x, y) is the DEM in grid metres (NaN = no data). */
+	HTSWORLDGENCORE_API void EdgeKinds(const TArray<FVector3d>& Centre, double HalfWidthM, bool bStructure, TFunctionRef<double(double, double)> Ground, TArray<FEdgeRun>& OutLeft, TArray<FEdgeRun>& OutRight);
+
 	struct FRoad
 	{
 		// ---- source (as mapped)
@@ -56,7 +71,8 @@ namespace HtsCorridor
 		bool bOnRoute = false;
 		bool bBridge = false, bTunnel = false, bOneway = false;
 		int32 Lanes = 1;                  // graph lanes (both directions)
-		double LengthM() const;           // 3D length of the processed centreline
+		TArray<FEdgeRun> EdgeL, EdgeR;    // EdgeKinds of the processed centreline
+		double LengthM() const;          // 3D length of the processed centreline
 	};
 
 	struct FRouteLeg { int32 Road = INDEX_NONE; int32 From = 0, To = 0; };     // a stretch of a road between two of its node indices (From > To = driven against the way)

@@ -210,6 +210,7 @@ namespace HtsCorridorTests
 		if (!FParse::Value(*Params, TEXT("Catalogue="), Catalogue)) Catalogue = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../HimalayanTruckSim/Data/Vehicles/catalogue.json"));
 		OsmSnapshot(C, Work);
 		CorridorGeometry(C);
+		CorridorEdges(C);
 		CorridorTruck(C, Catalogue);
 		CorridorBuildSynthetic(C, Work, Catalogue);
 		CorridorTerrain(C, Work);
