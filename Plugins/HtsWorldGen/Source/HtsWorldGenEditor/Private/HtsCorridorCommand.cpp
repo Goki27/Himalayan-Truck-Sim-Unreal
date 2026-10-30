@@ -3,6 +3,10 @@
 #include "HtsCorridorMaterial.h"
 #include "HtsCorridorOsm.h"
 #include "HtsCorridorRoads.h"
+#include "HtsCorridorWater.h"
+#include "HtsLevelTools.h"
+#include "Editor.h"
+#include "FileHelpers.h"
 #include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
@@ -48,7 +52,7 @@ namespace
 		FString Snap, Dem, Wp, Name, OutDir, Cat, TruckId = TEXT("heavy_tahr");
 		if (!FParse::Value(*Params, TEXT("Snapshot="), Snap) || !FParse::Value(*Params, TEXT("Dem="), Dem) || !FParse::Value(*Params, TEXT("Waypoints="), Wp, false) || !FParse::Value(*Params, TEXT("OutDir="), OutDir) || !FParse::Value(*Params, TEXT("Catalogue="), Cat))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorBuild -Snapshot= -Dem= -Waypoints=lat,lon;lat,lon -OutDir= -Catalogue= [-Name=] [-Truck=] [-Buffer=] [-Step=] [-SigmaZ=] [-PlanTol=]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorBuild -Snapshot= -Dem= -Waypoints=lat,lon;lat,lon -OutDir= -Catalogue= [-Name=] [-Truck=] [-Buffer=] [-Step=] [-SigmaZ=] [-PlanTol=] [-TerrainVerts= -TerrainQuad= [-Roads [-NoWater]]]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Name="), Name);
@@ -135,9 +139,35 @@ namespace
 			if (FParse::Param(*Params, TEXT("Roads")))
 			{
 				// the road meshes and the terrain carved to them (HtsCorridorRoads): terrain.r16 becomes the carved ground, the DEM-only square stays as terrain_dem.r16, the meshes go to roads/
+				// the water of the square first (HtsCorridorWater): its beds and lakes are carved before the roads; -NoWater = the roads alone
+				HtsCorridorWater::FResult Water; const HtsCorridorWater::FSpec WSpec;
+				const bool bWater = !FParse::Param(*Params, TEXT("NoWater"));
+				if (bWater && !HtsCorridorWater::Build(Osm, C.Grid, Ter, WSpec, Water, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
+				if (bWater) { HtsCorridorWater::MarkCovered(Water, C, Ter.QuadM); HtsCorridorWater::AnchorBridges(Water, C, WSpec); }
 				HtsCorridorRoads::FResult Rd;
 				const double RoadT0 = FPlatformTime::Seconds();
-				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, bWater ? &Water : nullptr)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				// the water settles on the carved ground (a road cut or a neighbour's bed may lower a lip), then the carve runs again on the settled water: at most 3 passes
+				for (int32 Pass = 1; bWater && Pass <= 3; ++Pass)
+				{
+					const int32 Low = HtsCorridorWater::Settle(Water, Rd.Carved);
+					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s water: settle pass %d lowered %d points"), *Name, Pass, Low);
+					if (Low == 0) break;
+					if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, &Water)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				}
+				if (bWater)
+				{
+					HtsCorridorWater::Check(Water, C, Ter, Rd.Carved, WSpec);
+					if (!HtsCorridorWater::SaveJson(Water, OutDir / TEXT("water.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
+					int32 Ribbons = 0;
+					if (!HtsCorridorWater::SaveLevelFiles(Water, [&Rd](const FVector3d& G) { return Rd.Frame.GridToGame(G); }, Ter.QuadM, OutDir / TEXT("water_rivers.json"), OutDir / TEXT("water_lakes.json"), Err, &Ribbons)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
+					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s water: %d ribbons -> water_rivers.json, water_lakes.json (hts.Corridor.Water in the editor)"), *Name, Ribbons);
+					double WaterKm = 0.0;
+					for (const HtsCorridorWater::FRiver& R : Water.Rivers) for (int32 i = 1; i < R.Pts.Num(); ++i) WaterKm += FVector2d(R.Pts[i] - R.Pts[i - 1]).Size() / 1000.0;
+					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s water: %d courses (%.1f km), %d lakes -> water.json"), *Name, Water.Rivers.Num(), WaterKm, Water.Lakes.Num());
+					for (const HtsCorridorWater::FCheck& K : Water.Checks)
+						UE_LOG(LogHtsWorldGen, Log, TEXT("corridor water %s %s: %s: %s"), *K.Id, K.bInfo ? TEXT("INFO") : (K.bPass ? TEXT("PASS") : TEXT("FAIL")), *K.Text, *K.Detail);
+				}
 				const FString RoadDir = OutDir / TEXT("roads");
 				IFileManager::Get().DeleteDirectory(*RoadDir, false, true);
 				if (!HtsCorridor::SaveTerrain(Ter, C, OutDir / TEXT("terrain_dem.r16"), OutDir / TEXT("terrain_dem.json"), Err) || !HtsCorridor::SaveTerrain(Rd.Carved, C, OutDir / TEXT("terrain.r16"), OutDir / TEXT("terrain.json"), Err) || !Rd.Cells->WriteHrc(RoadDir, Err))
@@ -289,6 +319,25 @@ namespace
 			if (Args.Num() < 2) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.MergeLayers <terrain.json> <map> [quit]")); return; }
 			MergeCorridorLayers(Args[0], Args[1]);
 			if (Args.Num() > 2 && Args[2].Equals(TEXT("quit"), ESearchCase::IgnoreCase)) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.MergeLayers quit"));
+		}));
+	/** hts.Corridor.Water <folder> <map> <square side m> [quit] : in the editor (the Water plugin's bodies need it), the rivers and lakes of CorridorBuild's water_rivers.json /
+	 *  water_lakes.json as Water bodies of the corridor map (UHtsLevelTools::BuildWaterBodiesFiles: the earlier bodies go first), saved; never the Kumaon map. */
+	FAutoConsoleCommand GCorridorWaterCmd(TEXT("hts.Corridor.Water"), TEXT("hts.Corridor.Water <folder of water_rivers.json + water_lakes.json> <map> <square side m> [quit]: the corridor's rivers and lakes as Water bodies, saved"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			const bool bQuit = Args.Num() > 3 && Args[3].Equals(TEXT("quit"), ESearchCase::IgnoreCase);
+			FString Err;
+			const double Side = Args.Num() > 2 ? FCString::Atod(*Args[2]) : 0.0;
+			if (Args.Num() < 3 || !(Side > 0.0)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.Water <folder> <map> <square side m> [quit]")); }
+			else if (!HtsCorridorLevel::CheckMapPath(Args[1], Err) || !GEditor || !FPackageName::DoesPackageExist(Args[1])) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water level: %s"), Err.IsEmpty() ? *FString::Printf(TEXT("map %s does not exist"), *Args[1]) : *Err); }
+			else
+			{
+				UWorld* World = GEditor->GetEditorWorldContext().World();
+				if (!World || World->GetOutermost()->GetName() != Args[1]) World = UEditorLoadingAndSavingUtils::LoadMap(Args[1]);
+				if (!World || World->GetOutermost()->GetName() != Args[1]) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water level: %s did not open"), *Args[1]); }
+				else { UE_LOG(LogHtsWorldGen, Log, TEXT("corridor water level: %s"), *UHtsLevelTools::BuildWaterBodiesFiles(World, Args[0] / TEXT("water_rivers.json"), Args[0] / TEXT("water_lakes.json"), Side, Args[1])); }
+			}
+			if (bQuit) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.Water quit"));
 		}));
 	FHtsCommandRegistrar GCorridorBuild(TEXT("CorridorBuild"), &CorridorBuildMain);
 }

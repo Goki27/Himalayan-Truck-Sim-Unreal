@@ -208,7 +208,35 @@ FHtsMesherOptions HtsCorridorRoads::MesherOptions()
 	return O;
 }
 
-bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError)
+void HtsCorridorRoads::ToCarveWater(const HtsCorridorWater::FResult& W, const FFrame& F, double QuadM, FHtsCarveInputs& Out)
+{
+	for (const HtsCorridorWater::FRiver& R : W.Rivers)
+	{
+		if (R.bCulvert || R.Pts.Num() < 2) continue;
+		int32 A = 0;
+		while (A + 1 < R.Pts.Num())
+		{
+			int32 B = A + 1;
+			while (B + 1 < R.Pts.Num() && FMath::Abs(R.Width[B] - R.Width[A]) <= 2.0) ++B;
+			FHtsCarveRiver Cr;
+			Cr.Name = R.Name;
+			Cr.DepthM = R.DepthM;
+			for (int32 i = A; i <= B; ++i) { Cr.Width = FMath::Max(Cr.Width, R.Width[i]); Cr.Pts.Add(F.GridToGame(R.Pts[i])); }
+			Cr.HalfBedM = FMath::Max(0.5 * Cr.Width - 1.5 * Cr.DepthM, 0.5 * QuadM);      // banks 1 : 1.5 (the carve's BankSlope): the water's edge at width / 2
+			Out.Rivers.Add(MoveTemp(Cr));
+			A = B;
+		}
+	}
+	for (const HtsCorridorWater::FLake& L : W.Lakes)
+	{
+		FHtsCarveLake Cl;
+		Cl.Name = L.Name; Cl.Z = L.Z; Cl.Depth = L.DepthM;
+		for (const FVector2d& P : L.Ring) { const FVector3d G = F.GridToGame(FVector3d(P.X, P.Y, 0.0)); Cl.Pts.Add(FVector2d(G.X, G.Y)); }
+		Out.Lakes.Add(MoveTemp(Cl));
+	}
+}
+
+bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water)
 {
 	Out = FResult();
 	if (T.Verts < 2 || T.R16.Num() != int64(T.Verts) * T.Verts || !(T.QuadM > 0.0) || !(T.ZScale > 0.0)) { OutError = TEXT("empty or broken terrain"); return false; }
@@ -242,7 +270,8 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 		FHtsRoadMesher::FlagSpanPads(Out.Net, Hulls);
 		for (const FHtsPadHull& H : Hulls) { FHtsCarvePadHull Ph; Ph.bSpan = H.bSpan; Ph.Pts = H.Pts; Ph.Z = H.Z; Ph.GridX0 = H.GridX0; Ph.GridY0 = H.GridY0; Ph.GridStep = H.GridStep; Ph.GridNx = H.GridNx; Ph.GridNy = H.GridNy; Ph.GridZ = H.GridZ; Inputs.PadHulls.Add(MoveTemp(Ph)); }
 	}
-	// 2. the carve (ground SinkM under every road, verge, cut / fill faces, bridge openings)
+	// 2. the carve (river beds and lakes first, then ground SinkM under every road, verge, cut / fill faces, bridge openings)
+	if (Water) ToCarveWater(*Water, Out.Frame, T.QuadM, Inputs);
 	TArray<float> Carved;
 	if (!FHtsCarver::Carve(Out.Net, Inputs, Base, Carved, Out.Carve, Geo)) { OutError = TEXT("carve failed"); return false; }
 	RdsSeat(Geo, Out.Net, FirstStrips, Hulls, Carved, Out.SeatLowered, Out.SeatMaxM);

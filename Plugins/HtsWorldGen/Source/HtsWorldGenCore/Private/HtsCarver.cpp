@@ -414,7 +414,7 @@ namespace HtsCarveImpl
 
 	struct FRiverWork
 	{
-		double Hb = 1.0, Band = 0.0;
+		double Hb = 1.0, Band = 0.0, Depth = RiverDepthM;
 		TArray<FSeg> Segs;
 	};
 
@@ -1029,8 +1029,9 @@ namespace HtsCarveImpl
 		{
 			const FHtsCarveRiver& Rv = Inputs.Rivers[V];
 			FRiverWork& W = RiverWork[V];
-			W.Hb = FMath::Max(1.0, Rv.Width * 0.5 - 1.5);
-			W.Band = W.Hb + RiverDepthM / BankSlope + 8.0;
+			W.Depth = Rv.DepthM > 0.0 ? Rv.DepthM : RiverDepthM;
+			W.Hb = Rv.HalfBedM >= 0.0 ? Rv.HalfBedM : FMath::Max(1.0, Rv.Width * 0.5 - 1.5);
+			W.Band = W.Hb + W.Depth / BankSlope + 8.0;
 			const int32 NP = Rv.Pts.Num();
 			W.Segs.SetNumUninitialized(FMath::Max(NP - 1, 0));
 			for (int32 k = 0; k + 1 < NP; ++k) W.Segs[k] = MakeSeg(Rv.Pts[k], Rv.Pts[k + 1]);
@@ -1388,7 +1389,7 @@ namespace HtsCarveImpl
 					const double Tt = FMath::Clamp(((X - G.Ax) * G.Abx + (Y - G.Ay) * G.Aby) / G.L2, 0.0, 1.0);
 					const double D = std::hypot(X - (G.Ax + Tt * G.Abx), Y - (G.Ay + Tt * G.Aby));
 					if (D > W.Band) continue;
-					const double Upper = (G.Az + Tt * G.Dz) - RiverDepthM + FMath::Max(D - W.Hb, 0.0) * BankSlope;
+					const double Upper = (G.Az + Tt * G.Dz) - W.Depth + FMath::Max(D - W.Hb, 0.0) * BankSlope;
 					const int64 V = static_cast<int64>(J) * N + I;
 					ZP[V] = static_cast<float>(FMath::Min(static_cast<double>(ZP[V]), Upper));
 					if (MaskP) MaskP[V] |= 4;
@@ -1616,7 +1617,7 @@ namespace HtsCarveImpl
 							const double Tr = FMath::Clamp(((X - H.Ax) * H.Abx + (Y - H.Ay) * H.Aby) / H.L2, 0.0, 1.0);
 							const double Dr = std::hypot(X - (H.Ax + Tr * H.Abx), Y - (H.Ay + Tr * H.Aby));
 							if (Dr > RW.Band) continue;
-							const double Upper = (H.Az + Tr * H.Dz) - RiverDepthM + FMath::Max(Dr - RW.Hb, 0.0) * BankSlope;
+							const double Upper = (H.Az + Tr * H.Dz) - RW.Depth + FMath::Max(Dr - RW.Hb, 0.0) * BankSlope;
 							const int64 V = static_cast<int64>(J) * N + I;
 							if (static_cast<double>(ZP[V]) > Upper && !Claimed(*Shield, X, Y)) { ZP[V] = static_cast<float>(Upper); ++Opened; }
 						}

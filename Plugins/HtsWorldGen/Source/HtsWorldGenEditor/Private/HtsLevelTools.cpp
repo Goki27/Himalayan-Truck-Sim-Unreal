@@ -910,20 +910,28 @@ FString UHtsLevelTools::ImportVillageWalls(const FString& Dir)
 
 FString UHtsLevelTools::BuildWaterBodies(const FString& RegionArg)
 {
-	FReport R;
 	FString Error, Region;
 	UWorld* World = KumaonWorld(true, Error);
 	if (!World) return Fail(Error);
 	if (!ResolveRegion(RegionArg, Region, Error)) return Fail(Error);
 	const FString Gen = Root() / TEXT("Data/Generated") / Region;
+	return BuildWaterBodiesFiles(World, Gen / TEXT("kumaon_rivers.json"), Gen / TEXT("kumaon_lakes.json"), 16256.0, Region);    // landscape 16.256 km, centred on the origin (mapspec.LS_CORNER = -8128 m)
+}
+
+FString UHtsLevelTools::BuildWaterBodiesFiles(UWorld* World, const FString& RiversFile, const FString& LakesFile, double ExtentM, const FString& Label)
+{
+	FReport R;
+	FString Error;
+	if (!World) return Fail(TEXT("no world"));
+	if (!(ExtentM > 0.0)) return Fail(TEXT("the zone extent must be positive"));
 
 	// everything is checked before the zone is touched and the old bodies are removed
 	TSharedPtr<FJsonObject> RiverJson, LakeJson;
 	const TArray<TSharedPtr<FJsonValue>>* RiverList = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* LakeList = nullptr;
-	if (!ReadJsonFile(Gen / TEXT("kumaon_rivers.json"), RiverJson, Error) || !ReadJsonFile(Gen / TEXT("kumaon_lakes.json"), LakeJson, Error)) return Fail(Error);
-	if (!RiverJson->TryGetArrayField(TEXT("rivers"), RiverList) || RiverList->IsEmpty()) return Fail(FString::Printf(TEXT("%s has no \"rivers\""), *(Gen / TEXT("kumaon_rivers.json"))));
-	if (!LakeJson->TryGetArrayField(TEXT("lakes"), LakeList)) return Fail(FString::Printf(TEXT("%s has no \"lakes\" list"), *(Gen / TEXT("kumaon_lakes.json"))));
+	if (!ReadJsonFile(RiversFile, RiverJson, Error) || !ReadJsonFile(LakesFile, LakeJson, Error)) return Fail(Error);
+	if (!RiverJson->TryGetArrayField(TEXT("rivers"), RiverList) || RiverList->IsEmpty()) return Fail(FString::Printf(TEXT("%s has no \"rivers\""), *RiversFile));
+	if (!LakeJson->TryGetArrayField(TEXT("lakes"), LakeList)) return Fail(FString::Printf(TEXT("%s has no \"lakes\" list"), *LakesFile));
 	if (!RequireStatic<FRiversParams>(GMapBuildLibrary, TEXT("SpawnRiversFromJson"), Error) || !RequireStatic<FLakesParams>(GMapBuildLibrary, TEXT("SpawnLakesFromJson"), Error)) return Fail(Error);
 	// the Water plugin's materials and the zone binding: without them the bodies draw grey slabs and nothing renders (Docs/HTS_WORLDGEN_PLUGIN.md I30)
 	const FString W = TEXT("/Water/Materials/WaterSurface/");
@@ -942,7 +950,7 @@ FString UHtsLevelTools::BuildWaterBodies(const FString& RegionArg)
 	for (AActor* Actor : Subsystem->GetAllLevelActors()) if (AWaterZone* Found = Cast<AWaterZone>(Actor)) { Zone = Found; break; }
 	if (!Zone) Zone = World->SpawnActor<AWaterZone>(FVector::ZeroVector, FRotator::ZeroRotator);
 	if (!Zone) return Fail(TEXT("cannot spawn the WaterZone"));
-	const double ExtentCm = 16256.0 * 100.0;                    // landscape 16.256 km, centred on the origin (mapspec.LS_CORNER = -8128 m)
+	const double ExtentCm = ExtentM * 100.0;
 	Zone->SetZoneExtent(FVector2D(ExtentCm + 20000.0, ExtentCm + 20000.0));
 	const bool bLocal = true;
 	const FVector Tessellation(400000.0, 400000.0, 200000.0);   // the water info texture covers a 4 km window around the camera: 5-24 m rivers keep their shape
@@ -961,10 +969,10 @@ FString UHtsLevelTools::BuildWaterBodies(const FString& RegionArg)
 	if (Alive > 0) return Fail(FString::Printf(TEXT("%d old water bodies could not be removed; the open map is changed in memory"), Alive));
 	const int32 Brushes = RemoveOrphanBrushes();
 	if (Brushes < 0) return Fail(TEXT("a brush manager without a landscape could not be removed; the open map is changed in memory"));
-	FRiversParams Rivers; Rivers.JsonFile = Gen / TEXT("kumaon_rivers.json"); Rivers.DepthM = 1.2f; Rivers.VelocityMps = 1.5f; Rivers.Folder = TEXT("Water/Rivers");
+	FRiversParams Rivers; Rivers.JsonFile = RiversFile; Rivers.DepthM = 1.2f; Rivers.VelocityMps = 1.5f; Rivers.Folder = TEXT("Water/Rivers");
 	if (!CallStatic(GMapBuildLibrary, TEXT("SpawnRiversFromJson"), Rivers, Error)) return Fail(Error);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: BuildWaterBodies: %d rivers (%.0f s)"), Rivers.Return, FPlatformTime::Seconds() - R.T0);
-	FLakesParams Lakes; Lakes.JsonFile = Gen / TEXT("kumaon_lakes.json"); Lakes.Folder = TEXT("Water/Lakes");
+	FLakesParams Lakes; Lakes.JsonFile = LakesFile; Lakes.Folder = TEXT("Water/Lakes");
 	if (!CallStatic(GMapBuildLibrary, TEXT("SpawnLakesFromJson"), Lakes, Error)) return Fail(Error);
 	UE_LOG(LogHtsWorldGen, Log, TEXT("level tools: BuildWaterBodies: %d lakes (%.0f s)"), Lakes.Return, FPlatformTime::Seconds() - R.T0);
 
@@ -993,7 +1001,7 @@ FString UHtsLevelTools::BuildWaterBodies(const FString& RegionArg)
 		Component->SetWaterZoneOverride(Zone);
 	}
 	const FString SaveError = SaveProblem();
-	R.Json->SetStringField(TEXT("region"), Region);
+	R.Json->SetStringField(TEXT("region"), Label);
 	R.Json->SetNumberField(TEXT("old_bodies_removed"), Old.Num());
 	R.Json->SetNumberField(TEXT("orphan_brushes_removed"), Brushes);
 	R.Json->SetNumberField(TEXT("rivers_spawned"), Rivers.Return);

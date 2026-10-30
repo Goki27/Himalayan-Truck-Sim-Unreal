@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "HtsCarver.h"
 #include "HtsCorridor.h"
+#include "HtsCorridorWater.h"
 #include "HtsGeoRef.h"
 #include "HtsMeshCells.h"
 #include "HtsRoadMesher.h"
@@ -64,8 +65,12 @@ namespace HtsCorridorRoads
 		TArray<FSpot> NarrowSpots, BuriedSpots;    // the worst station of each strip that is narrowed / has ground over an edge, worst first
 	};
 
-	/** Network, a first mesh for the junction ground plans, the carve, the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
-	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError);
+	/** Network, a first mesh for the junction ground plans, the carve (with the water of Water when given: river beds and lakes, ToCarveWater), the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
+	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water = nullptr);
+
+	/** The carve inputs of the water: a river per run of similar width (a step of more than 2 m starts a new run; culverts are left out), its bed half width at least half a terrain cell
+	 *  (shortcut: a course narrower than the grid shows about one cell wide; upgrade: a finer terrain or a stream-bed mesh), the class depth; a lake per water area. Game frame. */
+	HTSWORLDGENCORE_API void ToCarveWater(const HtsCorridorWater::FResult& W, const FFrame& F, double QuadM, FHtsCarveInputs& Out);
 
 	/** The mesh's edge offsets at every sample of every corridor road (index = road of C, then sample): (ml, mr) = how far the strip's left / right edge lies from the sample, measured
 	 *  on the sample's own left / right normal in grid metres (sides by geometry: the game frame mirrors y), at the nearest station of the piece of that road; at most hw, hw

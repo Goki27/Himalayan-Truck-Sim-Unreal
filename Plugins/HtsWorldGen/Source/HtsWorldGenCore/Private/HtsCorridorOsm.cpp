@@ -74,10 +74,25 @@ namespace
 	struct FOsmSnapBlockOut
 	{
 		TArray<FHtsOsmNodeRec> Nodes;       // every node of the box (tags only where present)
-		TArray<FHtsOsmWayRec> Ways;         // highway ways (box test later: needs all nodes)
+		TArray<FHtsOsmWayRec> Ways;         // highway and water ways (box test later: needs all nodes)
+		TArray<FHtsOsmRelRec> Rels;         // water multipolygons (box test later: needs their member ways)
 	};
 
-	void OsmSnapReadBlock(const HtsPbf::FBlock& Blk, double S, double W, double N, double E, FOsmSnapBlockOut& Out)
+	/** Water: every waterway (lines and riverbank areas), any water=* (the kind of a water area), natural=water, landuse=reservoir / basin. */
+	bool OsmSnapIsWater(const HtsPbf::FBlock& Blk, const TArray<uint64>& Keys, const TArray<uint64>& Vals, int32 NT)
+	{
+		for (int32 t = 0; t < NT; ++t)
+		{
+			const int32 K = static_cast<int32>(Keys[t]), V = static_cast<int32>(Vals[t]);
+			if (Blk.StringIs(K, "waterway") || Blk.StringIs(K, "water")) return true;
+			if (Blk.StringIs(K, "natural") && Blk.StringIs(V, "water")) return true;
+			if (Blk.StringIs(K, "landuse") && (Blk.StringIs(V, "reservoir") || Blk.StringIs(V, "basin"))) return true;
+		}
+		return false;
+	}
+
+	/** WantWays null: the box's nodes, highway and water ways, water multipolygons. WantWays set: only the ways with those ids (the untagged members of the water multipolygons). */
+	void OsmSnapReadBlock(const HtsPbf::FBlock& Blk, double S, double W, double N, double E, FOsmSnapBlockOut& Out, const TSet<int64>* WantWays = nullptr)
 	{
 		const int64 Dg = OsmSnapDateGranularity(Blk);
 		auto Ts = [Dg](int64 Raw) { return Raw * Dg / 1000; };
@@ -87,7 +102,7 @@ namespace
 			HtsPbf::FWire Wg(G); uint32 F = 0, T = 0; uint64 V = 0; HtsPbf::FView B;
 			while (Wg.Next(F, T, V, B))
 			{
-				if (F == 2 && T == 2)                                   // dense nodes
+				if (F == 2 && T == 2 && !WantWays)                      // dense nodes
 				{
 					Ids.Reset(); Lats.Reset(); Lons.Reset(); Kv.Reset(); Vers.Reset(); Tss.Reset();
 					HtsPbf::FWire D(B); uint32 F2 = 0, T2 = 0; uint64 V2 = 0; HtsPbf::FView B2;
@@ -143,12 +158,16 @@ namespace
 							while (I.Next(F3, T3, V3, B3)) { if (F3 == 1 && T3 == 0) Ver = static_cast<int32>(V3); else if (F3 == 2 && T3 == 0) Wts = Ts(static_cast<int64>(V3)); }
 						}
 					}
-					if (!KeysV.P || !RefsV.P) continue;
-					HtsPbf::UnpackVarints(KeysV, Keys); HtsPbf::UnpackVarints(ValsV, Vals);
+					if (!RefsV.P || (WantWays ? !WantWays->Contains(WayId) : !KeysV.P)) continue;
+					Keys.Reset(); Vals.Reset();
+					if (KeysV.P) { HtsPbf::UnpackVarints(KeysV, Keys); HtsPbf::UnpackVarints(ValsV, Vals); }
 					const int32 NT = FMath::Min(Keys.Num(), Vals.Num());
-					bool bHighway = false;
-					for (int32 t = 0; t < NT && !bHighway; ++t) bHighway = Blk.StringIs(static_cast<int32>(Keys[t]), "highway");
-					if (!bHighway) continue;
+					if (!WantWays)
+					{
+						bool bHighway = false;
+						for (int32 t = 0; t < NT && !bHighway; ++t) bHighway = Blk.StringIs(static_cast<int32>(Keys[t]), "highway");
+						if (!bHighway && !OsmSnapIsWater(Blk, Keys, Vals, NT)) continue;
+					}
 					FHtsOsmWayRec& R = Out.Ways.AddDefaulted_GetRef();
 					R.Id = WayId; R.Version = Ver; R.Timestamp = Wts;
 					for (int32 t = 0; t < NT; ++t) { R.Tags.Keys.Add(Blk.String(static_cast<int32>(Keys[t]))); R.Tags.Values.Add(Blk.String(static_cast<int32>(Vals[t]))); }
@@ -156,6 +175,47 @@ namespace
 					int64 Acc = 0;
 					R.Refs.Reserve(Refs.Num());
 					for (int64 X : Refs) { Acc += X; R.Refs.Add(Acc); }
+				}
+				else if (F == 4 && T == 2 && !WantWays)                 // a relation: water multipolygons only
+				{
+					int64 RelId = 0; int32 Ver = 0; int64 Rts = 0; HtsPbf::FView KeysV, ValsV, RolesV, MemV, TypesV;
+					HtsPbf::FWire Y(B); uint32 F2 = 0, T2 = 0; uint64 V2 = 0; HtsPbf::FView B2;
+					while (Y.Next(F2, T2, V2, B2))
+					{
+						if (F2 == 1 && T2 == 0) RelId = static_cast<int64>(V2);
+						else if (F2 == 2 && T2 == 2) KeysV = B2;
+						else if (F2 == 3 && T2 == 2) ValsV = B2;
+						else if (F2 == 8 && T2 == 2) RolesV = B2;
+						else if (F2 == 9 && T2 == 2) MemV = B2;
+						else if (F2 == 10 && T2 == 2) TypesV = B2;
+						else if (F2 == 4 && T2 == 2)
+						{
+							HtsPbf::FWire I(B2); uint32 F3 = 0, T3 = 0; uint64 V3 = 0; HtsPbf::FView B3;
+							while (I.Next(F3, T3, V3, B3)) { if (F3 == 1 && T3 == 0) Ver = static_cast<int32>(V3); else if (F3 == 2 && T3 == 0) Rts = Ts(static_cast<int64>(V3)); }
+						}
+					}
+					if (!KeysV.P || !MemV.P || !TypesV.P) continue;
+					HtsPbf::UnpackVarints(KeysV, Keys); HtsPbf::UnpackVarints(ValsV, Vals);
+					const int32 NT = FMath::Min(Keys.Num(), Vals.Num());
+					bool bMulti = false;
+					for (int32 t = 0; t < NT && !bMulti; ++t) bMulti = Blk.StringIs(static_cast<int32>(Keys[t]), "type") && Blk.StringIs(static_cast<int32>(Vals[t]), "multipolygon");
+					if (!bMulti || !OsmSnapIsWater(Blk, Keys, Vals, NT)) continue;
+					TArray<uint64> Roles, Types; TArray<int64> Mem;
+					if (RolesV.P) HtsPbf::UnpackVarints(RolesV, Roles);
+					HtsPbf::UnpackVarints(TypesV, Types); HtsPbf::UnpackSints(MemV, Mem);
+					FHtsOsmRelRec R;
+					R.Id = RelId; R.Version = Ver; R.Timestamp = Rts;
+					int64 Acc = 0;
+					for (int32 m = 0; m < FMath::Min(Mem.Num(), Types.Num()); ++m)
+					{
+						Acc += Mem[m];
+						if (Types[m] != 1) continue;                    // 0 node, 1 way, 2 relation
+						R.Ways.Add(Acc);
+						R.Roles.Add(Roles.IsValidIndex(m) ? Blk.String(static_cast<int32>(Roles[m])) : FString());
+					}
+					if (R.Ways.IsEmpty()) continue;
+					for (int32 t = 0; t < NT; ++t) { R.Tags.Keys.Add(Blk.String(static_cast<int32>(Keys[t]))); R.Tags.Values.Add(Blk.String(static_cast<int32>(Vals[t]))); }
+					Out.Rels.Add(MoveTemp(R));
 				}
 			}
 		}
@@ -199,52 +259,73 @@ bool FHtsCorridorOsm::Extract(const TArray<FString>& PbfFiles, double South, dou
 	Out.South = South; Out.West = West; Out.North = North; Out.East = East;
 	TMap<int64, int32> NodeAt;                  // id -> index in AllNodes
 	TArray<FHtsOsmNodeRec> AllNodes;
-	TSet<int64> WaySeen;
+	TSet<int64> WaySeen, RelSeen;
 	TArray<FHtsOsmWayRec> AllWays;
-	for (const FString& Path : PbfFiles)
+	TArray<FHtsOsmRelRec> AllRels;
+	// pass 1: nodes, highway + water ways, water multipolygons; pass 2 (Want): the members of those multipolygons that carry no tag of their own
+	auto ReadFiles = [&](const TSet<int64>* Want) -> bool
 	{
-		FHtsOsmFileMeta& Meta = Out.Files.AddDefaulted_GetRef();
-		Meta.Path = Path;
-		if (!IFileManager::Get().FileExists(*Path)) { OutError = FString::Printf(TEXT("file %s is missing"), *Path); return false; }
-		Meta.Modified = IFileManager::Get().GetTimeStamp(*Path).ToIso8601();
-		if (!OsmSnapReadHeader(Path, Meta, OutError)) return false;
-		HtsPbf::FFileReader Reader;
-		if (!Reader.Open(Path, OutError)) return false;
-		TArray<HtsPbf::FRawBlob> Raw;
-		FString Err;
-		while (Reader.NextBatch(64, Raw, Err))
+		for (const FString& Path : PbfFiles)
 		{
-			TArray<FOsmSnapBlockOut> Outs; Outs.SetNum(Raw.Num());
-			TArray<uint8> Bad; Bad.Init(0, Raw.Num());
-			ParallelFor(Raw.Num(), [&](int32 i)
+			if (!Want)
 			{
-				HtsPbf::FBlock Blk;
-				if (!HtsPbf::DecodeBlob(Raw[i], Blk)) { Bad[i] = 1; return; }
-				OsmSnapReadBlock(Blk, South, West, North, East, Outs[i]);
-			});
-			for (int32 i = 0; i < Outs.Num(); ++i)
+				FHtsOsmFileMeta& Meta = Out.Files.AddDefaulted_GetRef();
+				Meta.Path = Path;
+				if (!IFileManager::Get().FileExists(*Path)) { OutError = FString::Printf(TEXT("file %s is missing"), *Path); return false; }
+				Meta.Modified = IFileManager::Get().GetTimeStamp(*Path).ToIso8601();
+				if (!OsmSnapReadHeader(Path, Meta, OutError)) return false;
+			}
+			HtsPbf::FFileReader Reader;
+			if (!Reader.Open(Path, OutError)) return false;
+			TArray<HtsPbf::FRawBlob> Raw;
+			FString Err;
+			while (Reader.NextBatch(64, Raw, Err))
 			{
-				Out.BadBlobs += Bad[i];
-				for (FHtsOsmNodeRec& Nd : Outs[i].Nodes)
+				TArray<FOsmSnapBlockOut> Outs; Outs.SetNum(Raw.Num());
+				TArray<uint8> Bad; Bad.Init(0, Raw.Num());
+				ParallelFor(Raw.Num(), [&](int32 i)
 				{
-					if (NodeAt.Contains(Nd.Id)) { ++Out.DuplicateNodes; continue; }
-					NodeAt.Add(Nd.Id, AllNodes.Num());
-					AllNodes.Add(MoveTemp(Nd));
-				}
-				for (FHtsOsmWayRec& Wy : Outs[i].Ways)
+					HtsPbf::FBlock Blk;
+					if (!HtsPbf::DecodeBlob(Raw[i], Blk)) { Bad[i] = 1; return; }
+					OsmSnapReadBlock(Blk, South, West, North, East, Outs[i], Want);
+				});
+				for (int32 i = 0; i < Outs.Num(); ++i)
 				{
-					bool bInBox = false;
-					for (int64 R : Wy.Refs) { if (NodeAt.Contains(R)) { bInBox = true; break; } }     // nodes come before ways in a sorted file
-					if (!bInBox) continue;
-					if (WaySeen.Contains(Wy.Id)) { ++Out.DuplicateWays; continue; }
-					WaySeen.Add(Wy.Id);
-					AllWays.Add(MoveTemp(Wy));
+					Out.BadBlobs += Bad[i];
+					for (FHtsOsmNodeRec& Nd : Outs[i].Nodes)
+					{
+						if (NodeAt.Contains(Nd.Id)) { ++Out.DuplicateNodes; continue; }
+						NodeAt.Add(Nd.Id, AllNodes.Num());
+						AllNodes.Add(MoveTemp(Nd));
+					}
+					for (FHtsOsmWayRec& Wy : Outs[i].Ways)
+					{
+						bool bInBox = false;
+						for (int64 R : Wy.Refs) { if (NodeAt.Contains(R)) { bInBox = true; break; } }     // nodes come before ways in a sorted file
+						if (!bInBox) continue;
+						if (WaySeen.Contains(Wy.Id)) { if (!Want) ++Out.DuplicateWays; continue; }
+						WaySeen.Add(Wy.Id);
+						AllWays.Add(MoveTemp(Wy));
+					}
+					for (FHtsOsmRelRec& Rl : Outs[i].Rels) { if (!RelSeen.Contains(Rl.Id)) { RelSeen.Add(Rl.Id); AllRels.Add(MoveTemp(Rl)); } }
 				}
 			}
+			if (!Err.IsEmpty()) { OutError = FString::Printf(TEXT("%s: %s"), *Path, *Err); return false; }
+			if (Out.BadBlobs > 0) { OutError = FString::Printf(TEXT("%s: %lld blobs could not be decoded"), *Path, Out.BadBlobs); return false; }
 		}
-		if (!Err.IsEmpty()) { OutError = FString::Printf(TEXT("%s: %s"), *Path, *Err); return false; }
-		if (Out.BadBlobs > 0) { OutError = FString::Printf(TEXT("%s: %lld blobs could not be decoded"), *Path, Out.BadBlobs); return false; }
+		return true;
+	};
+	if (!ReadFiles(nullptr)) return false;
+	TSet<int64> Members;
+	for (const FHtsOsmRelRec& Rl : AllRels) for (int64 Id : Rl.Ways) if (!WaySeen.Contains(Id)) Members.Add(Id);
+	if (Members.Num() > 0 && !ReadFiles(&Members)) return false;
+	for (FHtsOsmRelRec& Rl : AllRels)                       // a multipolygon is in the box when one of its ways is
+	{
+		bool bIn = false;
+		for (int64 Id : Rl.Ways) bIn |= WaySeen.Contains(Id);
+		if (bIn) Out.Relations.Add(MoveTemp(Rl));
 	}
+	Algo::SortBy(Out.Relations, [](const FHtsOsmRelRec& R) { return R.Id; });
 	// keep the nodes that are tagged or carry a kept way
 	TSet<int64> Used;
 	for (const FHtsOsmWayRec& Wy : AllWays) for (int64 R : Wy.Refs) Used.Add(R);
@@ -284,6 +365,15 @@ bool FHtsCorridorOsm::SaveJson(const FString& File, FString& OutError) const
 		O += FString::Printf(TEXT("\n{\"id\":%lld,\"v\":%d,\"t\":%lld,\"refs\":["), W.Id, W.Version, W.Timestamp);
 		for (int32 r = 0; r < W.Refs.Num(); ++r) { if (r) O += TEXT(","); O += FString::Printf(TEXT("%lld"), W.Refs[r]); }
 		O += TEXT("],\"tags\":"); OsmSnapTags(O, W.Tags); O += TEXT("}");
+	}
+	O += TEXT("],\n\"relations\":[");
+	for (int32 i = 0; i < Relations.Num(); ++i)
+	{
+		const FHtsOsmRelRec& R = Relations[i];
+		if (i) O += TEXT(",");
+		O += FString::Printf(TEXT("\n{\"id\":%lld,\"v\":%d,\"t\":%lld,\"members\":["), R.Id, R.Version, R.Timestamp);
+		for (int32 m = 0; m < R.Ways.Num(); ++m) { if (m) O += TEXT(","); O += FString::Printf(TEXT("[%lld,"), R.Ways[m]); OsmSnapEsc(O, R.Roles[m]); O += TEXT("]"); }
+		O += TEXT("],\"tags\":"); OsmSnapTags(O, R.Tags); O += TEXT("}");
 	}
 	O += TEXT("]}\n");
 	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
@@ -330,6 +420,20 @@ bool FHtsCorridorOsm::LoadJson(const FString& File, FHtsCorridorOsm& Out, FStrin
 		R.Id = W["id"].GetInt64(); R.Version = W["v"].GetInt(); R.Timestamp = W["t"].GetInt64();
 		for (const auto& X : W["refs"].GetArray()) R.Refs.Add(X.GetInt64());
 		OsmSnapReadTags(W["tags"], R.Tags);
+	}
+	if (D.HasMember("relations") && D["relations"].IsArray())   // snapshots before 30 Oct have none
+	{
+		for (const auto& Rv : D["relations"].GetArray())
+		{
+			FHtsOsmRelRec& R = Out.Relations.AddDefaulted_GetRef();
+			R.Id = Rv["id"].GetInt64(); R.Version = Rv["v"].GetInt(); R.Timestamp = Rv["t"].GetInt64();
+			for (const auto& M : Rv["members"].GetArray())
+			{
+				if (!M.IsArray() || M.Size() != 2 || !M[0].IsInt64() || !M[1].IsString()) { OutError = FString::Printf(TEXT("%s: relation %lld: bad member"), *File, R.Id); return false; }
+				R.Ways.Add(M[0].GetInt64()); R.Roles.Add(UTF8_TO_TCHAR(M[1].GetString()));
+			}
+			OsmSnapReadTags(Rv["tags"], R.Tags);
+		}
 	}
 	return true;
 }

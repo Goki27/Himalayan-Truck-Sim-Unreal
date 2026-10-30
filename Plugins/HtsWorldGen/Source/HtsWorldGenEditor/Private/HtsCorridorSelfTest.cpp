@@ -5,6 +5,7 @@
 #include "HtsCorridorMaterial.h"
 #include "HtsCorridorOsm.h"
 #include "HtsCorridorRoads.h"
+#include "HtsCorridorWater.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
 #include "HtsGeodesy.h"
@@ -204,6 +205,7 @@ namespace HtsCorridorTests
 #include "HtsN40Tests.inc"
 #include "HtsCorridorLevelTests.inc"
 #include "HtsCorridorRoadsTests.inc"
+#include "HtsCorridorWaterTests.inc"
 
 	int32 Main(const FString& Params)
 	{
@@ -223,6 +225,7 @@ namespace HtsCorridorTests
 		CorridorTerrain(C, Work);
 		N40Baseline(C, Work);
 		CorridorLevel(C, Work);
+		CorridorWater(C, Work);
 		CorridorRoads(C, Work);
 		for (const FString& L : C.Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %s"), *L);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %d checks, %d failed: %s"), C.Run, C.Failed, C.Failed == 0 ? TEXT("PASS") : TEXT("FAIL"));

@@ -65,6 +65,10 @@ public:
 	UFUNCTION(meta = (AICallable))
 	static FString BuildWaterBodies(const FString& Region);
 
+	/** The same in an open World (the corridor maps: HtsCorridorLevel): rivers and lakes from the two files (the layout of kumaon_rivers.json / kumaon_lakes.json, game metres), the
+	 *  WaterZone over a square of ExtentM centred on the origin; Label names the run in the report. */
+	static FString BuildWaterBodiesFiles(UWorld* World, const FString& RiversFile, const FString& LakesFile, double ExtentM, const FString& Label);
+
 	/** Imports the village buildings of a region (Data/Regions/<Region>/villages_instances.json + building_kits.json) with the plugin's importer: one actor per CellM cell and tier, outliner
 	 *  folders Villages/Core, Fill, Detail (emptied first). Replaces Tools/kumaon/ue_villages_import_hts.py. */
 	UFUNCTION(meta = (AICallable))

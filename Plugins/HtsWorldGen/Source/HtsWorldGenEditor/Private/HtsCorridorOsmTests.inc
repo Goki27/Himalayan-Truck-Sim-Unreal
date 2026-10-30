@@ -15,9 +15,10 @@ struct FPbfEnc
 
 struct FPbfNode { int64 Id; double Lat, Lon; int32 Ver; int64 Ts; TArray<TPair<FString, FString>> Tags; };
 struct FPbfWay { int64 Id; int32 Ver; int64 Ts; TArray<int64> Refs; TArray<TPair<FString, FString>> Tags; };
+struct FPbfRel { int64 Id; int32 Ver; int64 Ts; TArray<TPair<int64, FString>> WayMembers; TArray<TPair<FString, FString>> Tags; int64 NodeMember = 0; };   // NodeMember: one node member too when > 0
 
-/** One .osm.pbf: an OSMHeader blob (replication timestamp when Ts > 0), one block of dense nodes, one block of ways (raw blobs, default granularities). */
-TArray<uint8> WritePbf(const TArray<FPbfNode>& Nodes, const TArray<FPbfWay>& Ways, int64 HeaderTs, const FString& Program)
+/** One .osm.pbf: an OSMHeader blob (replication timestamp when Ts > 0), one block of dense nodes, one block of ways, one block of relations (raw blobs, default granularities). */
+TArray<uint8> WritePbf(const TArray<FPbfNode>& Nodes, const TArray<FPbfWay>& Ways, int64 HeaderTs, const FString& Program, const TArray<FPbfRel>& Rels = {})
 {
 	auto Frame = [](TArray<uint8>& File, const TCHAR* Type, const TArray<uint8>& Payload)
 	{
@@ -76,8 +77,26 @@ TArray<uint8> WritePbf(const TArray<FPbfNode>& Nodes, const TArray<FPbfWay>& Way
 			}
 		});
 	}
+	if (Rels.Num())
+	{
+		Block([&](TArray<FString>& S, FPbfEnc& G)
+		{
+			for (const FPbfRel& Rl : Rels)
+			{
+				TArray<uint64> K, V; for (const auto& T : Rl.Tags) { K.Add(Str(S, T.Key)); V.Add(Str(S, T.Value)); }
+				TArray<uint64> Roles, Types; TArray<int64> Mem; int64 P = 0;
+				if (Rl.NodeMember > 0) { Roles.Add(Str(S, TEXT("label"))); Types.Add(0); Mem.Add(Rl.NodeMember - P); P = Rl.NodeMember; }
+				for (const auto& M : Rl.WayMembers) { Roles.Add(Str(S, M.Value)); Types.Add(1); Mem.Add(M.Key - P); P = M.Key; }
+				FPbfEnc Info; Info.Uint(1, Rl.Ver); Info.Uint(2, static_cast<uint64>(Rl.Ts));
+				FPbfEnc E; E.Uint(1, static_cast<uint64>(Rl.Id)); E.PackedUints(2, K); E.PackedUints(3, V); E.Bytes(4, Info.B); E.PackedUints(8, Roles); E.PackedSints(9, Mem); E.PackedUints(10, Types);
+				G.Bytes(4, E.B);
+			}
+		});
+	}
 	return File;
 }
+
+void OsmWater(FChecks& C, const FString& Work);
 
 void OsmSnapshot(FChecks& C, const FString& Work)
 {
@@ -110,15 +129,15 @@ void OsmSnapshot(FChecks& C, const FString& Work)
 	TArray<int64> NodeIds; for (const FHtsOsmNodeRec& N : O.Nodes) NodeIds.Add(N.Id);
 	TArray<int64> WayIds; for (const FHtsOsmWayRec& W : O.Ways) WayIds.Add(W.Id);
 	C.Check(NodeIds == TArray<int64>({ 1, 2, 3, 6, 7 }), FString::Printf(TEXT("E1 nodes kept = tagged + on kept ways, in the box (got %s)"), *FString::JoinBy(NodeIds, TEXT(","), [](int64 X) { return FString::Printf(TEXT("%lld"), X); })));
-	C.Check(WayIds == TArray<int64>({ 10, 13, 14 }), FString::Printf(TEXT("E1 ways kept = highway with a node in the box (got %s)"), *FString::JoinBy(WayIds, TEXT(","), [](int64 X) { return FString::Printf(TEXT("%lld"), X); })));
+	C.Check(WayIds == TArray<int64>({ 10, 12, 13, 14 }), FString::Printf(TEXT("E1 ways kept = highway or waterway with a node in the box (got %s)"), *FString::JoinBy(WayIds, TEXT(","), [](int64 X) { return FString::Printf(TEXT("%lld"), X); })));
 	C.Check(O.DuplicateWays == 1 && O.DuplicateNodes == 1, TEXT("E5 a way and a node in two files: the first file wins, counted"));
-	if (O.Ways.Num() == 3)
+	if (O.Ways.Num() == 4)
 	{
 		const FHtsOsmWayRec& W = O.Ways[0];
 		C.Check(W.Version == 3 && W.Timestamp == 1600000123 && W.Refs == TArray<int64>({ 2, 3, 4 }), TEXT("E3 way 10: version, timestamp, all refs (also the one outside the box)"));
 		C.Check(W.Tags.Num() == 5 && W.Tags.Find(TEXT("foo:bar")) && *W.Tags.Find(TEXT("foo:bar")) == TEXT("baz") && W.Tags.Find(TEXT("incline")) && *W.Tags.Find(TEXT("incline")) == TEXT("8%"), TEXT("E2 every tag kept as mapped (no keep list)"));
 		C.Check(W.Tags.Find(TEXT("highway")) && *W.Tags.Find(TEXT("highway")) == TEXT("tertiary"), TEXT("E5 first file's version of way 10"));
-		const FString* Note = O.Ways[1].Tags.Find(TEXT("note"));
+		const FString* Note = O.Ways[2].Tags.Find(TEXT("note"));
 		C.Check(Note && Note->IsEmpty(), TEXT("E2 an empty tag value is kept"));
 	}
 	const int32 N2 = O.FindNode(2), N1 = O.FindNode(1), N4 = O.FindNode(4);
@@ -155,4 +174,54 @@ void OsmSnapshot(FChecks& C, const FString& Work)
 		const bool b1 = FHtsCorridorOsm::Extract({ Q }, 29.5, 79.5, 29.7, 79.7, X, E3) && X.SaveJson(Work / TEXT("quote.json"), E3) && FHtsCorridorOsm::LoadJson(Work / TEXT("quote.json"), Y, E3);
 		C.Check(b1 && Y.Ways.Num() == 1 && Y.Ways[0].Tags.Values == X.Ways[0].Tags.Values, TEXT("E8 quotes, backslash and Devanagari survive the JSON round trip"));
 	}
+	OsmWater(C, Work);
+}
+
+/** E9: the water of the box (producer, 30 Oct: rivers are core). Waterway lines, water areas, and water multipolygons with their untagged member ways (read in a second pass:
+ *  in a sorted file the ways come before the relation that names them). Other relations, members outside the box and untagged ways of no water relation stay out. */
+void OsmWater(FChecks& C, const FString& Work)
+{
+	using TP = TPair<FString, FString>;
+	using TM = TPair<int64, FString>;
+	auto Ids = [](const auto& Arr) { TArray<int64> I; for (const auto& X : Arr) I.Add(X.Id); return I; };
+	auto Txt = [](const TArray<int64>& I) { return FString::JoinBy(I, TEXT(","), [](int64 X) { return FString::Printf(TEXT("%lld"), X); }); };
+	TArray<FPbfNode> N;
+	for (int32 k = 0; k < 8; ++k) N.Add({ 40 + k, 29.60 + 0.001 * k, 79.60 + 0.001 * (k % 3), 1, 1, {} });
+	N.Add({ 48, 30.50, 80.50, 1, 1, {} }); N.Add({ 49, 30.51, 80.51, 1, 1, {} });
+	TArray<FPbfWay> W = {
+		{ 20, 1, 1, { 40, 41 }, { TP(TEXT("waterway"), TEXT("stream")) } },
+		{ 21, 1, 1, { 42, 43, 44, 42 }, { TP(TEXT("natural"), TEXT("water")) } },
+		{ 22, 1, 1, { 40, 41 }, { TP(TEXT("building"), TEXT("yes")) } },
+		{ 23, 1, 1, { 42, 44, 43, 42 }, { TP(TEXT("landuse"), TEXT("reservoir")) } },
+		{ 30, 2, 5, { 45, 46, 47, 45 }, {} },
+		{ 31, 1, 1, { 48, 49, 48 }, {} },
+		{ 32, 1, 1, { 45, 46 }, {} } };
+	TArray<FPbfRel> R = {
+		{ 100, 3, 7, { TM(30, TEXT("outer")) }, { TP(TEXT("type"), TEXT("multipolygon")), TP(TEXT("natural"), TEXT("water")), TP(TEXT("water"), TEXT("river")) }, 40 },
+		{ 101, 1, 1, { TM(31, TEXT("outer")) }, { TP(TEXT("type"), TEXT("multipolygon")), TP(TEXT("natural"), TEXT("water")) } },
+		{ 102, 1, 1, { TM(32, TEXT("")) }, { TP(TEXT("type"), TEXT("route")), TP(TEXT("route"), TEXT("bus")) } },
+		{ 103, 1, 1, { TM(30, TEXT("outer")) }, { TP(TEXT("type"), TEXT("multipolygon")), TP(TEXT("building"), TEXT("yes")) } },
+		{ 104, 1, 1, {}, { TP(TEXT("type"), TEXT("multipolygon")), TP(TEXT("natural"), TEXT("water")) }, 41 } };     // break: a water relation of a node only
+	const FString F = Work / TEXT("water.osm.pbf");
+	FFileHelper::SaveArrayToFile(WritePbf(N, W, 0, TEXT("w"), R), *F);
+	FHtsCorridorOsm O; FString Err;
+	C.Check(FHtsCorridorOsm::Extract({ F }, 29.5, 79.5, 29.7, 79.7, O, Err), FString::Printf(TEXT("E9 extract with relations runs (%s)"), *Err));
+	C.Check(Ids(O.Ways) == TArray<int64>({ 20, 21, 23, 30 }), FString::Printf(TEXT("E9 ways = stream, water area, reservoir, the untagged outer of a water multipolygon; not a building, a member outside the box or a route's way (got %s)"), *Txt(Ids(O.Ways))));
+	C.Check(Ids(O.Relations) == TArray<int64>({ 100 }), FString::Printf(TEXT("E9 relations = water multipolygons with a member in the box only (got %s)"), *Txt(Ids(O.Relations))));
+	if (O.Relations.Num() == 1)
+	{
+		const FHtsOsmRelRec& Rl = O.Relations[0];
+		C.Check(Rl.Ways == TArray<int64>({ 30 }) && Rl.Roles == TArray<FString>({ TEXT("outer") }), TEXT("E9 a relation keeps its way members and roles (node members dropped)"));
+		C.Check(Rl.Version == 3 && Rl.Timestamp == 7 && Rl.Tags.Find(TEXT("water")) && *Rl.Tags.Find(TEXT("water")) == TEXT("river"), TEXT("E9 a relation keeps its version, timestamp and every tag"));
+	}
+	C.Check(O.FindNode(45) != INDEX_NONE && O.FindNode(47) != INDEX_NONE, TEXT("E9 the nodes of a member way are kept"));
+	FHtsCorridorOsm L;
+	const bool bRt = O.SaveJson(Work / TEXT("water.json"), Err) && FHtsCorridorOsm::LoadJson(Work / TEXT("water.json"), L, Err);
+	C.Check(bRt && Ids(L.Relations) == Ids(O.Relations) && L.Relations.Num() == 1 && L.Relations[0].Ways == O.Relations[0].Ways && L.Relations[0].Roles == O.Relations[0].Roles && L.Relations[0].Tags.Values == O.Relations[0].Tags.Values && L.Relations[0].Version == 3,
+		FString::Printf(TEXT("E9 relations survive the JSON round trip (%s)"), *Err));
+	// break: a member that is not [id, "role"]
+	const FString Bad = Work / TEXT("water_bad.json");
+	FFileHelper::SaveStringToFile(TEXT("{\"box\":[29.5,79.5,29.7,79.7],\"nodes\":[],\"ways\":[],\"relations\":[{\"id\":5,\"v\":1,\"t\":1,\"members\":[[30]],\"tags\":{}}]}"), *Bad);
+	FHtsCorridorOsm B; FString E2;
+	C.Check(!FHtsCorridorOsm::LoadJson(Bad, B, E2) && E2.Contains(TEXT("bad member")), FString::Printf(TEXT("E9 break: a malformed relation member fails with a message (%s)"), *E2));
 }

@@ -620,6 +620,62 @@ Rain frames: `claude_temp/r1to1/out/compare/wet_*_ovc.png`. Regenerating the par
 - C06: the DEM sidehill spot on way 684112193.
 - Hard-edged lime patches of the parent's Voronoi variation (a parent edit, which Kumaon shares).
 
+### 9.13 Water at 1:1: the Kosi and every waterway (30 Oct 2026)
+
+**Why.** The producer, 30 Oct: "dont ignore river or any such thing, they should be there". Before this, the route crossed the Kosi on 2 bridges over dry ground.
+
+**Source.** The corridor snapshot now also keeps the box's water (`HtsCorridorOsm`): every `waterway=*` way, water areas (`natural=water`, `water=*`, `landuse=reservoir/basin`), and water multipolygons with their untagged member ways (read in a second pass). The Geofabrik files are those of the roads (replication 2026-10-19).
+
+Box 29.3-29.8 N, 79.35-79.8 E:
+- 212 streams, 24 river ways, 1 ditch, a dam, a weir, 2 waterfalls;
+- 15 water areas and 1 multipolygon (Bhimtal Lake, outside the square);
+- the Kosi carries `width=10` on 3 ways.
+
+The road build on the new snapshot is byte-identical to before.
+
+**Method** (`HtsCorridorWater`; numbers in the table below):
+- **Course.** Densified at 10 m. Small courses (stream, brook, ditch, drain: hand-traced) move onto the DEM's valley bottom within 20 m, the moves smoothed over 3 points each way. Rivers and canals stay as mapped.
+- **Width per point.** The OSM width tag; else measured across a mapped river area; else the class value, labelled.
+- **Surface.** The lowest natural ground across the width, then its non-increasing least-squares fit (pool adjacent violators). A DEM pit is pooled, not held for the rest of the course.
+- **Bank cap.** The surface is capped at the lower bank one terrain cell beyond each edge, then made non-increasing again.
+- **Direction.** Downstream = the OSM way direction (the OSM rule), unless the DEM rises more than 5 m along it.
+- **Bridges.** Under a corridor bridge the surface is at most the deck minus 2 m. The 30 m DEM puts a gorge floor about at the deck.
+- **Covered.** Points under a road that is not a bridge (culverts, drains beside the road) get no water drawn.
+- **Carve.** The carve cuts each bed by the class depth (the carver's depth and bed width per river; unset = the 19:1 maps' 1.2 m, so Kumaon is unchanged).
+- **Settle.** The water settles on the carved ground and the carve runs again, 3 passes at most.
+- **Level.** Ribbons are the width + one terrain cell each side, their edges buried in the banks (`water_rivers.json`, `water_lakes.json`). In the editor, `hts.Corridor.Water` spawns them as Water plugin bodies.
+
+| Value | Number | Source / class |
+|---|---|---|
+| Snap of small courses | 20 m | OSM position error (about 6 m, Haklay 2010; hand-traced streams more) + SRTM horizontal error 9-13 m at 90 % (Rodriguez et al. 2006, JPL D-31639); design value from the two, a risk |
+| River width / depth | 10 m / 0.8 m | width = the Kosi's own OSM tag (10 m on 3 ways); depth design |
+| Stream, brook, canal, drain, ditch | 2 / 1 / 3 / 1.5 / 1 m wide; 0.3 / 0.2 / 1.0 / 0.4 / 0.3 m deep | design values (typical gadhera / gul sizes), labelled "class" in water.json |
+| Lake depth | 2 m | design |
+| Bridge clearance | 2 m over the water | design (IRC:5 asks 0.15-1.5 m over the high flood level by discharge: to be checked in the text) |
+| Mapped-against-the-flow threshold | 5 m | design |
+| Bank slope, bed | 1 : 1.5, at least half a terrain cell | the carver's own rule |
+
+**Measured on Almora-Ranikhet** (`claude_temp/r1to1/out/ar_water`): 122 courses, 494 km, 1 lake, 127 ribbons.
+
+| Check | Result |
+|---|---|
+| W01 valley bottom | PASS. Small courses: 7.6 % of 32,473 points in a DEM trough lie more than 1 m above its bottom, worst 10.6 m. 7,792 points lie on a plain DEM slope and are burnt in. Burn depth under the natural ground: p50 0.83 m, p90 7.16 m, max 42.0 m. Rivers as mapped: 29.5 % of 9,225 points are off the DEM bottom. |
+| W02 no water over its banks | **FAIL**. 930 of 111,300 edge points (0.8 %) under the surface, worst 1.51 m (85 at confluences, 845 other). 40,481 points were lowered to their lip in 3 settle passes, and each pass still lowers points: the 4 m grid cannot draw a channel narrower than a cell. Kept as a failure, not loosened. |
+| W03 downhill | PASS: 0 steps up. |
+| W04 bridges over water | PASS: both bridges over water, lowest clearance 2.0 m after lowering the Kosi 1.9 m under one deck. |
+| W05 widths | tag 14.5 %, area 0.0 %, class 85.5 %. |
+
+**Risks and open items:**
+- 85.5 % of the widths are class values. Sentinel-2 imagery (open data, approved 30 Oct) can measure the Kosi's real width.
+- The burn depth reaches 42 m on way 684336175: a stream through a DEM spur.
+- W02: the residual spills.
+- The Water plugin's render depth is the 19:1 tools' 1.2 m for all ribbons.
+- Seasonal streams are drawn wet.
+
+**Tests.**
+- Corridor self test 401/401: E9 (water extract, relations, break), K16-K21 (class values, width tag, the fit, the snap and its break, covered points, carve depth and the 1.2 m default, settle, level files), W0 / W01-W05 with breaks.
+- Plugin self test 49,834/0, environment 511/0, PBF 60/0.
+
 ---
 
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)

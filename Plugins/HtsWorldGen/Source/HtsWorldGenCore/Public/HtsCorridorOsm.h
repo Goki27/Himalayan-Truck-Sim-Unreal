@@ -37,6 +37,17 @@ struct HTSWORLDGENCORE_API FHtsOsmWayRec
 	FHtsOsmTagList Tags;
 };
 
+/** A water multipolygon (natural=water, water=*, landuse=reservoir/basin, waterway=riverbank): its way members in order with their roles; node and relation members are not kept. */
+struct HTSWORLDGENCORE_API FHtsOsmRelRec
+{
+	int64 Id = 0;
+	int32 Version = 0;
+	int64 Timestamp = 0;
+	TArray<int64> Ways;
+	TArray<FString> Roles;            // per way: outer, inner, or as mapped
+	FHtsOsmTagList Tags;
+};
+
 struct HTSWORLDGENCORE_API FHtsOsmFileMeta
 {
 	FString Path;
@@ -52,12 +63,13 @@ struct HTSWORLDGENCORE_API FHtsCorridorOsm
 	TArray<FHtsOsmFileMeta> Files;
 	TArray<FHtsOsmNodeRec> Nodes;     // sorted by id
 	TArray<FHtsOsmWayRec> Ways;       // sorted by id
+	TArray<FHtsOsmRelRec> Relations;  // water multipolygons with a way member in the box, sorted by id
 	int64 DuplicateWays = 0, DuplicateNodes = 0, BadBlobs = 0;
 
 	/** Index of a node by id, INDEX_NONE when not in the snapshot (outside the box). */
 	int32 FindNode(int64 Id) const;
 
-	/** Reads the files (in order; a way or node already read from an earlier file is skipped and counted) for the box. Ways with a highway tag and a node in the box are kept. */
+	/** Reads the files (in order; a way or node already read from an earlier file is skipped and counted) for the box. Ways with a highway tag and a node in the box are kept, and the water of the box (every waterway, water areas, water multipolygons with their untagged members, read in a second pass). */
 	static bool Extract(const TArray<FString>& PbfFiles, double South, double West, double North, double East, FHtsCorridorOsm& Out, FString& OutError);
 
 	bool SaveJson(const FString& File, FString& OutError) const;

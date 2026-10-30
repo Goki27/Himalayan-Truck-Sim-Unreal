@@ -28,6 +28,8 @@ struct HTSWORLDGENCORE_API FHtsCarveRiver
 	FString Name;
 	double Width = 0.0;
 	TArray<FVector3d> Pts;           // course with the water surface height as z (the file also carries a width per point, the carve does not use it)
+	double DepthM = 0.0;             // water over the flat bed; 0 = the 19:1 maps' 1.2 m
+	double HalfBedM = -1.0;          // half width of the flat bed; < 0 = the 19:1 maps' Width / 2 - 1.5 (at least 1 m)
 };
 
 /** A ribbon pad (pad_ribbons.json): the ribbon of a junction pad of the last mesh run, carved as a road of its own (only when the roads it joins still exist). */
