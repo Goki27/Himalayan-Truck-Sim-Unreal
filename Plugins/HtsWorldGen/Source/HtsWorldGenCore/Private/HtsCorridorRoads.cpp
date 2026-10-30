@@ -163,6 +163,7 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 			P.OneWayDir = R.bOneway ? 1 : 0;
 			for (int32 i = A; i <= B; ++i) { P.Pts.Add(F.GridToGame(R.Centre[i])); if (i > A) S += RdsLen2(R.Centre[i - 1], R.Centre[i]); }
 			P.RealMetres = S - P.WayOff;
+			Stats.RoadOf.Add(r);
 			if (const int64* Na = NodeAt.Find(A)) Ends.Add({ *Na, P.Uid, 0 });
 			if (const int64* Nb = NodeAt.Find(B)) Ends.Add({ *Nb, P.Uid, 1 });
 			Out.Roads.Add(MoveTemp(P));
@@ -304,4 +305,46 @@ FString HtsCorridorRoads::Report(const FResult& R)
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
 		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
 		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax);
+}
+
+void HtsCorridorRoads::MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out)
+{
+	Out.Reset();
+	Out.SetNum(C.Roads.Num());
+	TArray<TArray<int32>> Pieces; Pieces.SetNum(C.Roads.Num());
+	for (int32 p = 0; p < R.NetStats.RoadOf.Num() && p < R.Strips.Strips.Num(); ++p) if (Pieces.IsValidIndex(R.NetStats.RoadOf[p])) Pieces[R.NetStats.RoadOf[p]].Add(p);
+	for (int32 r = 0; r < C.Roads.Num(); ++r)
+	{
+		const HtsCorridor::FRoad& Rd = C.Roads[r];
+		const double Hw = 0.5 * Rd.Width.FinalM;
+		const int32 N = Rd.Centre.Num();
+		Out[r].Init(FVector2d(Hw, Hw), N);
+		if (N < 2) continue;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector3d& G = Rd.Centre[i];
+			const FVector3d& A = Rd.Centre[FMath::Max(i - 1, 0)];
+			const FVector3d& B = Rd.Centre[FMath::Min(i + 1, N - 1)];
+			FVector2d T(B.X - A.X, B.Y - A.Y);
+			if (T.Size() < 1e-9) continue;
+			T /= T.Size();
+			const FVector2d Nl(-T.Y, T.X);                              // grid left of the sample order (the game frame mirrors y: sides come from geometry, not from the strip's columns)
+			const FHtsStrip* Best = nullptr; int32 BestK = 0; double BestD = 3.0;      // no station within 3 m: the sample lies under a junction surface, hw stays
+			for (int32 p : Pieces[r])
+			{
+				const FHtsStrip& St = R.Strips.Strips[p];
+				for (int32 k = 0; k < St.Stations(); ++k)
+				{
+					const FVector3d Sg = R.Frame.GameToGrid(St.P[k]);
+					const double D = FVector2d(Sg.X - G.X, Sg.Y - G.Y).Size();
+					if (D < BestD) { BestD = D; Best = &St; BestK = k; }
+				}
+			}
+			if (!Best) continue;
+			const FVector3d L = R.Frame.GameToGrid(Best->Vert(BestK, 0)), Rv = R.Frame.GameToGrid(Best->Vert(BestK, Best->Columns() - 1));
+			const double DL = FVector2d::DotProduct(FVector2d(L.X - G.X, L.Y - G.Y), Nl), DR = FVector2d::DotProduct(FVector2d(Rv.X - G.X, Rv.Y - G.Y), Nl);
+			auto Side = [Hw](double M) { return Hw - M < 1e-3 ? Hw : FMath::Max(0.0, M); };
+			Out[r][i] = FVector2d(Side(FMath::Max(DL, DR)), Side(-FMath::Min(DL, DR)));
+		}
+	}
 }

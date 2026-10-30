@@ -31,7 +31,7 @@ namespace HtsCorridorRoads
 	/** The frame of a corridor terrain (its verts, quad, actor z and z scale). */
 	HTSWORLDGENCORE_API FFrame MakeFrame(const HtsCorridor::FTerrain& T);
 
-	struct FNetStats { int32 Pieces = 0, Junctions = 0, Joints = 0, Skipped = 0; };
+	struct FNetStats { int32 Pieces = 0, Junctions = 0, Joints = 0, Skipped = 0; TArray<int32> RoadOf; };    // RoadOf: the corridor road of each piece (index = road of the network)
 
 	/**
 	 * The corridor's roads as a mesher network (game frame): every OSM way cut at the nodes it shares with another corridor road (or with itself); width = the record's final width;
@@ -66,6 +66,11 @@ namespace HtsCorridorRoads
 
 	/** Network, a first mesh for the junction ground plans, the carve, the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
 	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError);
+
+	/** The mesh's edge offsets at every sample of every corridor road (index = road of C, then sample): (ml, mr) = how far the strip's left / right edge lies from the sample, measured
+	 *  on the sample's own left / right normal in grid metres (sides by geometry: the game frame mirrors y), at the nearest station of the piece of that road; at most hw, hw
+	 *  where the mesh is not narrower (1 mm), where no station lies within 3 m (under a junction surface) and for a road that has no mesh. */
+	HTSWORLDGENCORE_API void MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out);
 
 	/** The numbers of a build as one JSON object. */
 	HTSWORLDGENCORE_API FString Report(const FResult& R);

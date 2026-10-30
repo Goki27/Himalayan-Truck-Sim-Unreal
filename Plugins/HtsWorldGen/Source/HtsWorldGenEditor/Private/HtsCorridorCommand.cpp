@@ -142,6 +142,13 @@ namespace
 				{
 					UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4;
 				}
+				// graph v2 again, now with the mesh's own edges per sample (ml / mr): traffic's lane limit is min(hw, ml / mr)
+				TArray<TArray<FVector2d>> Edges;
+				HtsCorridorRoads::MeshEdges(C, Rd, Edges);
+				int32 Short = 0, All = 0;
+				for (int32 r = 0; r < C.Roads.Num(); ++r) for (const FVector2d& E : Edges[r]) { ++All; Short += (FMath::Min(E.X, E.Y) < 0.5 * C.Roads[r].Width.FinalM - 1e-3) ? 1 : 0; }
+				if (!HtsCorridor::SaveGraphV2(C, Osm, OutDir / TEXT("graph_v2.json"), Err, &Edges)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor graph: %s"), *Err); return 4; }
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s graph v2 with mesh edges: %d of %d samples have a mesh edge inside hw"), *Name, Short, All);
 				const FString Rep = HtsCorridorRoads::Report(Rd);
 				FFileHelper::SaveStringToFile(Rep + TEXT("\n"), *(RoadDir / TEXT("report.json")));
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads (%.1f s): %s"), *Name, FPlatformTime::Seconds() - RoadT0, *Rep);

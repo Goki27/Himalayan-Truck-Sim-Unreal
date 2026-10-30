@@ -257,6 +257,37 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		C.Check(bP && Pr.BuriedWorstM < -0.3, FString::Printf(TEXT("R8 two roads 6 m apart, 5 m apart in height: no ground over either road's edges (highest %.2f m) %s"), Pr.BuriedWorstM, *E));
 		C.Check(bP && Pr.SeatLowered > 0 && Pr.SeatMaxM > 1.0, FString::Printf(TEXT("R8 the seat lowered %lld vertices, by up to %.2f m"), Pr.SeatLowered, Pr.SeatMaxM));
 	}
+	// R9 (corridor A: 861 stations narrowed at hairpins that OSM maps with one vertex) a 7 m road turning 115 degrees left at one vertex: the mesh pulls its inner (left) edge in
+	// there; the graph's per-sample mesh edges ml / mr say so (agreed with traffic 30 Oct: lane limit = min(hw, ml / mr); el / er are traffic's own fields)
+	{
+		const double A = FMath::DegreesToRadians(115.0);
+		FCorridor Kc; Kc.Spec.StepM = 5.0;
+		Kc.Roads.Add(RdRoad(TEXT("primary"), { 1, 2, 3 }, { FVector2d(-100, 0), FVector2d(0, 0), FVector2d(100 * FMath::Cos(A), 100 * FMath::Sin(A)) }, 1000.45));
+		Kc.Roads.Add(RdRoad(TEXT("track"), { 7 }, { FVector2d(50, -50) }, 1000.45));              // one point: ToNetwork skips it
+		Kc.Roads[0].Width.FinalM = 7.0; Kc.Roads[1].Width.FinalM = 3.0;
+		FTerrain Kt; Kt.Verts = 129; Kt.QuadM = 4.0; Kt.X0 = -256.0; Kt.Y0 = 256.0; Kt.ActorZM = 1000.0; Kt.ZScale = 100.0; Kt.R16.Init(32768, 129 * 129);
+		HtsCorridorRoads::FResult Kr; FString E;
+		const bool bK = HtsCorridorRoads::Build(Kc, Kt, Kr, E);
+		TArray<TArray<FVector2d>> Me;
+		if (bK) HtsCorridorRoads::MeshEdges(Kc, Kr, Me);
+		C.Check(bK && Me.Num() == 2 && Me[0].Num() == Kc.Roads[0].Centre.Num() && Me[1].Num() == 1, FString::Printf(TEXT("R9 one (ml, mr) per sample of every road (%s)"), *E));
+		if (Me.Num() == 2 && Me[0].Num() == Kc.Roads[0].Centre.Num())
+		{
+			double CornerMl = 1e9, FarWorst = 0.0, MrWorst = 0.0;
+			for (int32 i = 0; i < Kc.Roads[0].Centre.Num(); ++i)
+			{
+				const double D = FVector2d(Kc.Roads[0].Centre[i].X, Kc.Roads[0].Centre[i].Y).Size();
+				if (D < 3.0) CornerMl = FMath::Min(CornerMl, Me[0][i].X);
+				if (D > 30.0) FarWorst = FMath::Max(FarWorst, FMath::Max(FMath::Abs(Me[0][i].X - 3.5), FMath::Abs(Me[0][i].Y - 3.5)));
+				if (D > 10.0) MrWorst = FMath::Max(MrWorst, FMath::Abs(Me[0][i].Y - 3.5));      // (at the apex the mesh's spline cuts inside the one-vertex corner: the outer edge too lies short of the graph's polyline there, found by this test)
+			}
+			C.Check(CornerMl < 3.5 - 0.1 && CornerMl > 0.0, FString::Printf(TEXT("R9 at the corner the inner (left) mesh edge is short of hw: ml %.2f m of 3.5"), CornerMl));
+			C.Check(MrWorst <= 1e-3, FString::Printf(TEXT("R9 the outer (right) edge keeps hw beyond 10 m of the corner (worst %.4f m)"), MrWorst));
+			C.Check(FarWorst <= 1e-3, FString::Printf(TEXT("R9 30 m from the corner both edges are hw (worst %.4f m)"), FarWorst));
+			C.Check(Me[1][0].X == 1.5 && Me[1][0].Y == 1.5, TEXT("R9 a road without a mesh keeps hw (no guess)"));
+			C.Check(Kr.NarrowedStations > 0, TEXT("R9 the mesh check counts the same narrowing"));
+		}
+	}
 	// R7 a bridge between two roads, and an X crossing (a residential road across the tertiary at a shared node)
 	{
 		FHtsCorridorOsm O2; O2.South = 29.5; O2.West = 79.5; O2.North = 29.7; O2.East = 79.7;

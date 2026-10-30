@@ -228,10 +228,10 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 			for (int32 i = 0; bS && i < S.Num(); ++i)
 			{
 				const TArray<TSharedPtr<FJsonValue>>& A = S[i]->AsArray();
-				bS = A.Num() == 6 && A[0]->AsNumber() > Prev && FMath::IsNearlyEqual(A[4]->AsNumber(), 1.6) && FMath::IsFinite(A[5]->AsNumber());
+				bS = A.Num() == 8 && A[0]->AsNumber() > Prev && FMath::IsNearlyEqual(A[4]->AsNumber(), 1.6) && FMath::IsFinite(A[5]->AsNumber()) && FMath::IsNearlyEqual(A[6]->AsNumber(), 1.6) && FMath::IsNearlyEqual(A[7]->AsNumber(), 1.6);
 				Prev = A[0]->AsNumber();
 			}
-			C.Check(bS, TEXT("K14 samples [s, x, y, z, hw, curv]: s rising, hw = final / 2, curv finite"));
+			C.Check(bS, TEXT("K14 samples [s, x, y, z, hw, curv, ml, mr]: s rising, hw = final / 2, curv finite, mesh edges = hw when no mesh was built"));
 			// edge kinds: runs [s0, s1, kind, slope] per side, from the DEM (the synthetic tile is level: open), the method named
 			const TArray<TSharedPtr<FJsonValue>>* El = nullptr; const TArray<TSharedPtr<FJsonValue>>* Er = nullptr;
 			bool bE = R0->TryGetArrayField(TEXT("edge_l"), El) && R0->TryGetArrayField(TEXT("edge_r"), Er) && El->Num() == 1 && Er->Num() == 1;
@@ -243,7 +243,24 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 			C.Check(bE, TEXT("K14 edge_l / edge_r: one run [0, length, open, 0] each on level ground"));
 			C.Check(R0->GetStringField(TEXT("edge_source")).Contains(TEXT("DEM")) && R0->GetStringField(TEXT("edge_source")).Contains(TEXT("0.35")), TEXT("K14 edge_source names the DEM and the threshold"));
 			C.Check(Cor.Roads[0].EdgeL.Num() == 1 && Cor.Roads[0].EdgeL[0].Kind == EEdge::Open, TEXT("K14 the build stores the runs on the road"));
+			C.Check(G->GetStringField(TEXT("mesh_edges")).Contains(TEXT("ml")), TEXT("K14 the file says what ml / mr are"));
 		}
+		// the mesh edges given by the road build: written as given; an array of the wrong size is not trusted (hw)
+		TArray<TArray<FVector2d>> Me; Me.SetNum(Cor.Roads.Num());
+		for (int32 r = 0; r < Cor.Roads.Num(); ++r) Me[r].Init(FVector2d(1.25, 1.5), Cor.Roads[r].Centre.Num());
+		Me[1].SetNum(1);
+		FString T2;
+		const bool bS2 = SaveGraphV2(Cor, O, GFile, Err, &Me) && FFileHelper::LoadFileToString(T2, *GFile);
+		TSharedPtr<FJsonObject> G2;
+		bool bM = bS2 && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(T2), G2) && G2.IsValid();
+		if (bM)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& Rs = G2->GetArrayField(TEXT("roads"));
+			const TArray<TSharedPtr<FJsonValue>>& A0 = Rs[0]->AsObject()->GetArrayField(TEXT("samples"))[0]->AsArray();
+			const TArray<TSharedPtr<FJsonValue>>& A1 = Rs[1]->AsObject()->GetArrayField(TEXT("samples"))[0]->AsArray();
+			bM = A0.Num() == 8 && FMath::IsNearlyEqual(A0[6]->AsNumber(), 1.25) && FMath::IsNearlyEqual(A0[7]->AsNumber(), 1.5) && A1.Num() == 8 && FMath::IsNearlyEqual(A1[6]->AsNumber(), A1[4]->AsNumber()) && FMath::IsNearlyEqual(A1[7]->AsNumber(), A1[4]->AsNumber());
+		}
+		C.Check(bM, TEXT("K14 given mesh edges are written as ml / mr; a road whose array does not match its samples gets hw"));
 	}
 	// break: an unreachable waypoint, one waypoint, a corrupt node position
 	{

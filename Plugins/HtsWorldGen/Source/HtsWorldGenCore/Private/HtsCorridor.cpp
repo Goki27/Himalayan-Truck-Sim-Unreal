@@ -1104,9 +1104,9 @@ namespace
 	}
 }
 
-bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, const FString& File, FString& OutError)
+bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, const FString& File, FString& OutError, const TArray<TArray<FVector2d>>* MeshEdges)
 {
-	FString O = FString::Printf(TEXT("{\"schema\":2,\"scale\":\"1:1\",\"name\":%s,\n\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f,\"x\":\"east m\",\"y\":\"north m\",\"z\":\"EGM96 m\"},\n\"source\":{\"dem\":%s,\"files\":["),
+	FString O = FString::Printf(TEXT("{\"schema\":2,\"scale\":\"1:1\",\"name\":%s,\n\"mesh_edges\":\"samples [s, x, y, z, hw, curv, ml, mr]: ml / mr = the road mesh's left / right edge offset from the centreline (m, sides in sample order); smaller than hw only where the mesh pulls its inner edge in (bends tighter than the half width at OSM vertices); hw where no mesh was built. Lane limit = min(hw, ml / mr)\",\n\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f,\"x\":\"east m\",\"y\":\"north m\",\"z\":\"EGM96 m\"},\n\"source\":{\"dem\":%s,\"files\":["),
 		*CorJson(C.Spec.Name), C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles));
 	for (int32 i = 0; i < Osm.Files.Num(); ++i) O += FString::Printf(TEXT("%s{\"path\":%s,\"osm_replication_ts\":%lld}"), i ? TEXT(",") : TEXT(""), *CorJson(FPaths::GetCleanFilename(Osm.Files[i].Path)), Osm.Files[i].ReplicationTimestamp);
 	O += TEXT("]},\n\"roads\":[");
@@ -1123,6 +1123,7 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 		TArray<double> S; S.SetNum(R.Centre.Num());
 		for (int32 i = 0; i < R.Centre.Num(); ++i) S[i] = i ? S[i - 1] + CorLen2(R.Centre[i - 1], R.Centre[i]) : 0.0;
 		TArray<double> Rad; Radii(R.Centre, 10.0, Rad);
+		const TArray<FVector2d>* Edges = (MeshEdges && MeshEdges->IsValidIndex(r) && (*MeshEdges)[r].Num() == R.Centre.Num()) ? &(*MeshEdges)[r] : nullptr;      // (a wrong size is not trusted)
 		TArray<FHairpin> Hp; FindHairpins(R.Centre, 120.0, 60.0, Hp);
 		const FHtsOsmTagList& Tg = R.Source->Tags;
 		const HtsRoadWidth::FRecord& W = R.Width;
@@ -1137,7 +1138,8 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 		for (int32 i = 0; i < R.Centre.Num(); ++i)
 		{
 			const double Curv = FMath::Abs(Rad[i]) < 1e12 ? 1.0 / Rad[i] : 0.0;
-			O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.6f]"), i ? TEXT(",") : TEXT(""), S[i], R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, 0.5 * W.FinalM, Curv);
+			const FVector2d E = Edges ? (*Edges)[i] : FVector2d(0.5 * W.FinalM, 0.5 * W.FinalM);
+			O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.6f,%.3f,%.3f]"), i ? TEXT(",") : TEXT(""), S[i], R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, 0.5 * W.FinalM, Curv, E.X, E.Y);
 		}
 		O += TEXT("],\n \"hairpins\":[");
 		for (int32 h = 0; h < Hp.Num(); ++h) O += FString::Printf(TEXT("%s{\"s\":%.2f,\"radius_m\":%.2f,\"turn_deg\":%.1f}"), h ? TEXT(",") : TEXT(""), Hp[h].AtM, Hp[h].RadiusM, Hp[h].TurnDeg);
