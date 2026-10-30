@@ -378,7 +378,7 @@ namespace HtsUi
 				if (!E.Find(Key)) P.push_back(Name + "." + Key + ": missing");
 			};
 			Need("view_distance", G.ViewDistance, 0, 3); Need("shadows", G.Shadows, 0, 3); Need("textures", G.Textures, 0, 3); Need("effects", G.Effects, 0, 3);
-			Need("foliage", G.Foliage, 0, 3); Need("post", G.Post, 0, 3); Need("mirrors", G.Mirrors, 0, 3); Need("traffic", G.Traffic, 0, 3);
+			Need("foliage", G.Foliage, 0, 3); Need("post", G.Post, 0, 3); Need("mirrors", G.Mirrors, 0, 3);
 			Need("resolution_scale", G.ResolutionScale, 50, 100); Need("aa", G.Aa, 0, 2);
 			if (!P.empty()) { Error = P.front(); return false; }
 			G.Preset = static_cast<int>(I);
@@ -393,7 +393,7 @@ namespace HtsUi
 		if (Preset < 0 || Preset > 3 || Presets.size() != 4) return;
 		const GraphicsSettings& P = Presets[static_cast<size_t>(Preset)];
 		G.ViewDistance = P.ViewDistance; G.Shadows = P.Shadows; G.Textures = P.Textures; G.Effects = P.Effects; G.Foliage = P.Foliage; G.Post = P.Post;
-		G.Mirrors = P.Mirrors; G.Traffic = P.Traffic; G.ResolutionScale = P.ResolutionScale; G.Aa = P.Aa;
+		G.Mirrors = P.Mirrors; G.ResolutionScale = P.ResolutionScale; G.Aa = P.Aa;
 		G.Preset = Preset;
 	}
 
@@ -403,14 +403,14 @@ namespace HtsUi
 		{
 			const GraphicsSettings& P = Presets[I];
 			if (G.ViewDistance == P.ViewDistance && G.Shadows == P.Shadows && G.Textures == P.Textures && G.Effects == P.Effects && G.Foliage == P.Foliage && G.Post == P.Post
-				&& G.Mirrors == P.Mirrors && G.Traffic == P.Traffic && G.ResolutionScale == P.ResolutionScale && G.Aa == P.Aa) return static_cast<int>(I);
+				&& G.Mirrors == P.Mirrors && G.ResolutionScale == P.ResolutionScale && G.Aa == P.Aa) return static_cast<int>(I);
 		}
 		return PresetCustom;
 	}
 
 	double PresetTable::Cost(const GraphicsSettings& G)
 	{
-		const double Quality = 3.0 * G.ViewDistance + 4.0 * G.Shadows + 2.0 * G.Textures + 2.0 * G.Effects + 2.0 * G.Foliage + 1.5 * G.Post + 2.0 * G.Mirrors + 2.0 * G.Traffic;
+		const double Quality = 3.0 * G.ViewDistance + 4.0 * G.Shadows + 2.0 * G.Textures + 2.0 * G.Effects + 2.0 * G.Foliage + 1.5 * G.Post + 2.0 * G.Mirrors;
 		const double Pixels = (G.ResolutionScale / 100.0) * (G.ResolutionScale / 100.0);   // the cost grows with the rendered pixels
 		return Quality + 20.0 * Pixels;
 	}

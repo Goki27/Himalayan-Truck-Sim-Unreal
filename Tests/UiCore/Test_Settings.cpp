@@ -226,7 +226,7 @@ HTS_TEST(Presets_LowIsReallyLighter)
 	for (int P = 0; P < 3; ++P)
 	{
 		T.Apply(A, P); T.Apply(B, P + 1);
-		HTS_CHECK(A.ViewDistance <= B.ViewDistance && A.Shadows <= B.Shadows && A.Textures <= B.Textures && A.Effects <= B.Effects && A.Foliage <= B.Foliage && A.Post <= B.Post && A.Mirrors <= B.Mirrors && A.Traffic <= B.Traffic && A.ResolutionScale <= B.ResolutionScale);
+		HTS_CHECK(A.ViewDistance <= B.ViewDistance && A.Shadows <= B.Shadows && A.Textures <= B.Textures && A.Effects <= B.Effects && A.Foliage <= B.Foliage && A.Post <= B.Post && A.Mirrors <= B.Mirrors && A.ResolutionScale <= B.ResolutionScale);
 	}
 }
 
@@ -408,4 +408,39 @@ HTS_TEST(Presets_TheDefaultGraphicsAreTheEpicPreset)
 	const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
 	HTS_REQUIRE(L.bUsable);
 	HTS_CHECK_EQ(L.Value.Graphics.Shadows, 1); HTS_CHECK_EQ(L.Value.Graphics.Effects, 2); HTS_CHECK_EQ(L.Value.Graphics.Post, 0);
+}
+
+HTS_TEST(Presets_TrafficIsNotAGraphicsPreset)
+{
+	// 30 Oct (the head): traffic density is a gameplay and realism value, not a GPU tier. A preset leaves it alone, the preset detection ignores it, the default is Normal (2).
+	PresetTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/graphics_presets.json"), Err));
+	const GraphicsSettings D;
+	HTS_CHECK_EQ(D.Traffic, 2);
+	HTS_CHECK_EQ(T.Detect(D), PresetEpic);              // the default reads Epic, not Custom
+	for (int P = 0; P < 4; ++P)
+	{
+		GraphicsSettings G; G.Traffic = 0;              // the player turned traffic off: no preset brings it back
+		T.Apply(G, P);
+		HTS_CHECK_EQ(G.Traffic, 0);
+		G.Traffic = 3;
+		HTS_CHECK_EQ(T.Detect(G), P);                   // and a different density is still the same preset
+	}
+	GraphicsSettings A, B; A.Traffic = 0; B.Traffic = 3;
+	HTS_CHECK_NEAR(PresetTable::Cost(A), PresetTable::Cost(B), 1e-9);   // the cost of a preset is the cost of the picture
+}
+
+HTS_TEST(Presets_AnOldPresetFileWithATrafficKeyStillLoads)
+{
+	// break attempt: a copy of graphics_presets.json from before 30 Oct has "traffic" in every row; the key is ignored, nothing is refused
+	std::string Text = HtsUiTest::MustReadProjectFile("Data/Ui/graphics_presets.json");
+	for (size_t At = Text.find("\"resolution_scale\""); At != std::string::npos; At = Text.find("\"resolution_scale\"", At + 40))
+		Text.insert(At, "\"traffic\": 3, ");
+	PresetTable T;
+	std::string Err;
+	HTS_CHECK_MSG(T.Load(Text, Err), Err);
+	GraphicsSettings G; G.Traffic = 1;
+	T.Apply(G, PresetLow);
+	HTS_CHECK_EQ(G.Traffic, 1);
 }

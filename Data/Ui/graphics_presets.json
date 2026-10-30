@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "_note": "The four quality presets in order Low, Medium, High, Epic (Docs/UI_SYSTEM.md). Quality values 0 .. 3 (sg.*Quality of the engine), resolution_scale in percent (the upscaler fills the rest), aa 0 temporal TSR / 1 FXAA / 2 off, traffic 0 off .. 3 dense. Low is meant for 4 to 6 GB of video memory (D9 of Docs/Research/PLAYER_WANTS_TRUCK_SIMS.md); the test Presets_LowIsReallyLighter checks that each step costs more than the one before. The numbers are first values until the benchmark flythrough has measured them.",
+  "_note": "The four quality presets in order Low, Medium, High, Epic (Docs/UI_SYSTEM.md). Quality values 0 .. 3 (sg.*Quality of the engine), resolution_scale in percent (the upscaler fills the rest), aa 0 temporal TSR / 1 FXAA / 2 off. Low is meant for 4 to 6 GB of video memory (D9 of Docs/Research/PLAYER_WANTS_TRUCK_SIMS.md); the test Presets_LowIsReallyLighter checks that each step costs more than the one before. The numbers are first values until the benchmark flythrough has measured them.",
   "presets": [
-    {"id": "low",    "view_distance": 0, "shadows": 0, "textures": 0, "effects": 0, "foliage": 0, "post": 0, "mirrors": 0, "traffic": 1, "resolution_scale": 67,  "aa": 0},
-    {"id": "medium", "view_distance": 1, "shadows": 1, "textures": 1, "effects": 1, "foliage": 1, "post": 1, "mirrors": 1, "traffic": 2, "resolution_scale": 77,  "aa": 0},
-    {"id": "high",   "view_distance": 2, "shadows": 2, "textures": 2, "effects": 2, "foliage": 2, "post": 2, "mirrors": 2, "traffic": 2, "resolution_scale": 100, "aa": 0},
-    {"id": "epic",   "view_distance": 3, "shadows": 3, "textures": 3, "effects": 3, "foliage": 3, "post": 3, "mirrors": 3, "traffic": 3, "resolution_scale": 100, "aa": 0}
+    {"id": "low",    "view_distance": 0, "shadows": 0, "textures": 0, "effects": 0, "foliage": 0, "post": 0, "mirrors": 0, "resolution_scale": 67,  "aa": 0},
+    {"id": "medium", "view_distance": 1, "shadows": 1, "textures": 1, "effects": 1, "foliage": 1, "post": 1, "mirrors": 1, "resolution_scale": 77,  "aa": 0},
+    {"id": "high",   "view_distance": 2, "shadows": 2, "textures": 2, "effects": 2, "foliage": 2, "post": 2, "mirrors": 2, "resolution_scale": 100, "aa": 0},
+    {"id": "epic",   "view_distance": 3, "shadows": 3, "textures": 3, "effects": 3, "foliage": 3, "post": 3, "mirrors": 3, "resolution_scale": 100, "aa": 0}
   ]
 }

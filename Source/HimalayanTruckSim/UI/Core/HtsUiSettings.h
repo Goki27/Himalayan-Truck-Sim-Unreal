@@ -29,7 +29,7 @@ namespace HtsUi
 		int Aa = 0;                         // 0 temporal (TSR), 1 FXAA, 2 off
 		int ViewDistance = 3, Shadows = 3, Textures = 3, Effects = 3, Foliage = 3, Post = 3;   // 0 .. 3
 		int Mirrors = 3;                    // 0 .. 3
-		int Traffic = 3;                    // 0 off, 1 low, 2 normal, 3 dense
+		int Traffic = 2;                    // 0 off, 1 low, 2 normal, 3 dense: a gameplay value, not part of a graphics preset (30 Oct)
 		double Fov = 75.0;                  // degrees, 60 .. 110
 		bool bMotionBlur = false;
 	};
