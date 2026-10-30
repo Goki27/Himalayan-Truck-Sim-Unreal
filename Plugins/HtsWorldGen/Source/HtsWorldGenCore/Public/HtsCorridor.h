@@ -173,7 +173,8 @@ namespace HtsCorridor
 	/** Builds the square of Verts x Verts vertices centred on the route's extent. Refuses fewer than 2 or more than 46,340 vertices a side (int32 array limit) and a square that leaves the DEM. */
 	HTSWORLDGENCORE_API bool BuildTerrain(const FCorridor& C, const FHtsDemMosaic& Dem, int32 Verts, double QuadM, FTerrain& Out, FString& OutError);
 
-	/** Writes the .r16 (little-endian uint16, row 0 = north) and a JSON with the numbers an import needs (verts, quad, actor z, z scale, the grid, the DEM). */
+	/** Writes the .r16 (little-endian uint16, row 0 = north) and a JSON with the numbers an import needs (verts, quad, actor z, z scale, the grid, the DEM) and the route start
+	 *  ("start": grid x, y, z of the first route point and the unit direction dx, dy toward the route 10 m on: the level's player start). */
 	HTSWORLDGENCORE_API bool SaveTerrain(const FTerrain& T, const FCorridor& C, const FString& R16File, const FString& JsonFile, FString& OutError);
 
 	/**

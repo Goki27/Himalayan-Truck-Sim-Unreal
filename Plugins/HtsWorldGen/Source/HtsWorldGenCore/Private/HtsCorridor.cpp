@@ -835,10 +835,20 @@ bool HtsCorridor::SaveTerrain(const FTerrain& T, const FCorridor& C, const FStri
 	TArray<uint8> B; B.SetNumUninitialized(T.R16.Num() * 2);
 	for (int32 i = 0; i < T.R16.Num(); ++i) { B[2 * i] = uint8(T.R16[i] & 0xff); B[2 * i + 1] = uint8(T.R16[i] >> 8); }
 	if (!FFileHelper::SaveArrayToFile(B, *R16File)) { OutError = FString::Printf(TEXT("cannot write %s"), *R16File); return false; }
+	FString Start;
+	if (C.RouteLine.Num() >= 2)
+	{
+		// where the level puts its player start: the route's first point, facing the first point at least 10 m on (a 5 m step can be a kink)
+		const FVector3d& S0 = C.RouteLine[0];
+		FVector2d D(C.RouteLine[1].X - S0.X, C.RouteLine[1].Y - S0.Y);
+		for (const FVector3d& P : C.RouteLine) if (FVector2d(P.X - S0.X, P.Y - S0.Y).Size() >= 10.0) { D = FVector2d(P.X - S0.X, P.Y - S0.Y); break; }
+		D.Normalize();
+		Start = FString::Printf(TEXT(",\n\"start\":{\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"dx\":%.6f,\"dy\":%.6f}"), S0.X, S0.Y, S0.Z, D.X, D.Y);
+	}
 	const FString J = FString::Printf(TEXT("{\"name\":%s,\"verts\":%d,\"quad_m\":%.6f,\"x0_m\":%.3f,\"y0_m\":%.3f,\"actor_z_m\":%.4f,\"z_scale\":%.6f,\"dem_min_m\":%.2f,\"dem_max_m\":%.2f,\n")
 		TEXT("\"layout\":\"uint16 little-endian, row 0 = north edge (y0), columns east from x0; world z cm = actor_z_m*100 + (v - 32768) * z_scale / 128\",\n")
-		TEXT("\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f},\"dem\":%s,\"vertical\":\"EGM96 orthometric metres, 1:1\"}\n"),
-		*CorJson(C.Spec.Name), T.Verts, T.QuadM, T.X0, T.Y0, T.ActorZM, T.ZScale, T.ZMin, T.ZMax, C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles));
+		TEXT("\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f},\"dem\":%s,\"vertical\":\"EGM96 orthometric metres, 1:1\"%s}\n"),
+		*CorJson(C.Spec.Name), T.Verts, T.QuadM, T.X0, T.Y0, T.ActorZM, T.ZScale, T.ZMin, T.ZMax, C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles), *Start);
 	if (!FFileHelper::SaveStringToFile(J, *JsonFile)) { OutError = FString::Printf(TEXT("cannot write %s"), *JsonFile); return false; }
 	return true;
 }

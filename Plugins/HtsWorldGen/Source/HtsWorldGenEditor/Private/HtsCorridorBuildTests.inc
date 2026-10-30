@@ -245,6 +245,15 @@ void CorridorTerrain(FChecks& C, const FString& Work)
 	C.Check(SaveTerrain(T, Cor, R16, Js, Err) && FFileHelper::LoadFileToArray(Bytes, *R16) && Bytes.Num() == 2 * 257 * 257 && (Bytes[0] | (Bytes[1] << 8)) == T.R16[0], TEXT("K12 .r16 written little-endian, row 0 first"));
 	FString JText; FFileHelper::LoadFileToString(JText, *Js);
 	C.Check(JText.Contains(TEXT("\"z_scale\"")) && JText.Contains(TEXT("\"quad_m\"")) && JText.Contains(TEXT("\"actor_z_m\"")), TEXT("K12 the JSON carries the import numbers"));
+	{
+		TSharedPtr<FJsonObject> Jo; const TSharedPtr<FJsonObject>* St = nullptr;
+		const bool bJ = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JText), Jo) && Jo.IsValid() && Jo->TryGetObjectField(TEXT("start"), St);
+		const FVector3d& S0 = Cor.RouteLine[0];
+		const double Dx = bJ ? (*St)->GetNumberField(TEXT("dx")) : 0.0, Dy = bJ ? (*St)->GetNumberField(TEXT("dy")) : 0.0;
+		C.Check(bJ && FMath::Abs((*St)->GetNumberField(TEXT("x")) - S0.X) < 1e-3 && FMath::Abs((*St)->GetNumberField(TEXT("y")) - S0.Y) < 1e-3 && FMath::Abs((*St)->GetNumberField(TEXT("z")) - S0.Z) < 1e-3,
+			TEXT("K12 the JSON carries the route start (grid x, y, z of the first route point) for the level's player start"));
+		C.Check(bJ && FMath::Abs(FMath::Sqrt(Dx * Dx + Dy * Dy) - 1.0) < 1e-6 && Dx > 0.99, TEXT("K12 the start direction is a unit vector along the route (east here)"));
+	}
 	// break: too few, too many vertices, a square that leaves the DEM
 	FTerrain X;
 	C.Check(!BuildTerrain(Cor, M, 1, 4.0, X, Err), TEXT("K13 one vertex is refused"));
