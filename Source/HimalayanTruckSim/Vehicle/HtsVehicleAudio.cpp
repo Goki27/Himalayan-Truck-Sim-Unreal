@@ -767,13 +767,27 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 		}
 #endif
 	}
-	int32 Trees = 0, Houses = 0;
+	// each instance's own place, so the count does not hang on the component's spatial tree (the sphere query found no forest tree in run D, 30 Oct)
+	int32 Trees = 0, Houses = 0, NearSets = 0;
+	double NearestTreeM = 1e9;
+	FTransform InstanceT;
 	for (const FRainIsm& M : RainIsms)
 	{
 		const UInstancedStaticMeshComponent* I = M.Ism.Get();
 		if (!I || !M.Box.ExpandBy(4000.0).IsInside(C)) continue;
-		(M.bHouse ? Houses : Trees) += I->GetInstancesOverlappingSphere(C, 4000.f, true).Num();
+		++NearSets;
+		for (int32 K = 0, N = I->GetInstanceCount(); K < N; ++K)
+		{
+			if (!I->GetInstanceTransform(K, InstanceT, true)) continue;
+			const double D = FVector::Dist(InstanceT.GetLocation(), C) / 100.0;
+			if (!M.bHouse) NearestTreeM = FMath::Min(NearestTreeM, D);
+			if (D <= 40.0) ++(M.bHouse ? Houses : Trees);
+		}
 	}
+#if !UE_BUILD_SHIPPING
+	if (RainRiversT >= 19.5f && (CVarHtsRainLog.GetValueOnGameThread() > 0 || bStatsLog))      // once per gather (every 20 s)
+		UE_LOG(LogTemp, Log, TEXT("RAINPLACE near: %d sets within reach, %d trees and %d houses within 40 m, the nearest tree %.0f m away"), NearSets, Trees, Houses, NearestTreeM);
+#endif
 	// design values: a dozen trees within 40 m is a forest's full patter, four houses a village's gutters
 	Foliage01 = FMath::Clamp(Trees / 12.f, 0.f, 1.f);
 	Village01 = FMath::Clamp(Houses / 4.f, 0.f, 1.f);
