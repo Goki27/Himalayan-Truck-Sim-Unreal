@@ -429,7 +429,7 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 			const TSharedPtr<FJsonObject> R0 = Roads[0]->AsObject();
 			const TSharedPtr<FJsonObject> W = R0->GetObjectField(TEXT("width"));
 			C.Check(FMath::IsNearlyEqual(W->GetNumberField(TEXT("final_m")), 3.2) && W->GetStringField(TEXT("method")) == TEXT("tagged_width"), TEXT("K14 the width record travels with the road"));
-			C.Check(R0->HasTypedField<EJson::Null>(TEXT("shoulder_l")) && R0->HasTypedField<EJson::Null>(TEXT("shoulder_r")) && R0->GetArrayField(TEXT("passing_places")).Num() == 0, TEXT("K14 shoulders null (unknown), no passing places without evidence"));
+			C.Check(R0->HasTypedField<EJson::Number>(TEXT("shoulder_l")) && FMath::IsNearlyEqual(R0->GetNumberField(TEXT("shoulder_l")), 1.0) && FMath::IsNearlyEqual(R0->GetNumberField(TEXT("shoulder_r")), 1.0) && R0->GetArrayField(TEXT("passing_places")).Num() == 0, TEXT("K14 shoulders 1.0 m per side for the tertiary (IRC:52 Table 6.2 class value, G2 31 Oct), no passing places without evidence"));
 			C.Check(FMath::IsNearlyEqual(R0->GetNumberField(TEXT("maxheight_m")), 3.8) && FMath::IsNearlyEqual(R0->GetNumberField(TEXT("maxweight_t")), 9.0) && R0->HasTypedField<EJson::Null>(TEXT("maxaxleload_t")) && R0->GetStringField(TEXT("hgv")) == TEXT("destination") && R0->HasTypedField<EJson::Null>(TEXT("access")), TEXT("K14 limits parsed (3.8 m, 9 t), absent ones null, hgv raw"));
 			const TArray<TSharedPtr<FJsonValue>>& S = R0->GetArrayField(TEXT("samples"));
 			bool bS = S.Num() == Cor.Roads[0].Centre.Num(); double Prev = -1.0;

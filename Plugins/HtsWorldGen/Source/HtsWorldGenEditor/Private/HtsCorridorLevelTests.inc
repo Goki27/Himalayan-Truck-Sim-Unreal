@@ -136,4 +136,21 @@ void CorridorLevel(FChecks& C, const FString& Work)
 		C.Check(!ReadRoads(P, Rd, Back, E), TEXT("L6 cells without their report (no frame) are refused"));
 		C.Check(!ReadRoads(P, Work / TEXT("no_such_roads"), Back, E), TEXT("L6 a missing roads folder is refused"));
 	}
+
+	// L8 the collision check's verdict per trace (I2b, 31 Oct): a hit on a road mesh is the road (its height goes to worst_cm); something else at the road's own height within the mesh
+	// tolerance is a tie (look13: one of 12,074 traces hit the landscape at z = the sample z, a bilinear cell meeting the road's plane); beyond it the landscape pokes through, or the road
+	// collision has a hole: other, the failure
+	{
+		using HtsCorridorLevel::TraceVerdict; using HtsCorridorLevel::ETraceVerdict;
+		C.Check(TraceVerdict(true, 151127.0, 151127.0, 2.0) == ETraceVerdict::Road && TraceVerdict(true, 151130.5, 151127.0, 2.0) == ETraceVerdict::Road, TEXT("L8 a road mesh hit is the road whatever its height"));
+		C.Check(TraceVerdict(false, 151127.0, 151127.0, 2.0) == ETraceVerdict::Tie && TraceVerdict(false, 151128.9, 151127.0, 2.0) == ETraceVerdict::Tie && TraceVerdict(false, 151125.1, 151127.0, 2.0) == ETraceVerdict::Tie, TEXT("L8 another actor within 2 cm of the road surface is a tie"));
+		C.Check(TraceVerdict(false, 151129.5, 151127.0, 2.0) == ETraceVerdict::Other && TraceVerdict(false, 151124.0, 151127.0, 2.0) == ETraceVerdict::Other, TEXT("L8 another actor more than 2 cm above (poking through) or below (a hole in the road collision) is other"));
+	}
+	// L9 -Paths=a,b: FParse::Value stops at the comma unless told not to (the Kumaon count of 31 Oct 04:29 read only the first path)
+	{
+		FString One, All;
+		FParse::Value(TEXT("-Task=MeshBounds -Paths=/Game/a,/Game/b -Repair"), TEXT("Paths="), One);
+		FParse::Value(TEXT("-Task=MeshBounds -Paths=/Game/a,/Game/b -Repair"), TEXT("Paths="), All, false);
+		C.Check(One == TEXT("/Game/a") && All == TEXT("/Game/a,/Game/b"), FString::Printf(TEXT("L9 FParse::Value reads the whole path list only with bShouldStopOnSeparator false (%s | %s)"), *One, *All));
+	}
 }

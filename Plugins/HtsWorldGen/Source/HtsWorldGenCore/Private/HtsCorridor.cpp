@@ -1,4 +1,5 @@
 #include "HtsCorridor.h"
+#include "HtsCorridorRoads.h"
 
 #include "Algo/Sort.h"
 #include "HtsRoadClasses.h"
@@ -1361,8 +1362,8 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 		O += FString::Printf(TEXT("},\n \"width\":{\"final_m\":%.3f,\"method\":%s,\"confidence\":%s,\"source_key\":%s,\"source_value\":%s,\"source_unit\":%s,\"source_ts\":%s},\"lanes\":%d,\"oneway\":%s,\"bridge\":%s,\"tunnel\":%s,\"on_route\":%s,\n"),
 			W.FinalM, *CorJson(HtsRoadWidth::MethodName(W.Method)), *CorJson(HtsRoadWidth::ConfidenceName(W.Confidence)), *CorJson(W.SourceKey), *CorJson(W.SourceValue), *CorJson(W.SourceUnit), *CorJson(W.SourceTimestamp.GetTicks() ? W.SourceTimestamp.ToIso8601() : FString()),
 			R.Lanes, R.bOneway ? TEXT("true") : TEXT("false"), R.bBridge ? TEXT("true") : TEXT("false"), R.bTunnel ? TEXT("true") : TEXT("false"), R.bOnRoute ? TEXT("true") : TEXT("false"));
-		O += FString::Printf(TEXT(" \"maxheight_m\":%s,\"maxweight_t\":%s,\"maxaxleload_t\":%s,\"hgv\":%s,\"access\":%s,\"shoulder_l\":null,\"shoulder_r\":null,\n \"edge_l\":%s,\"edge_r\":%s,\"edge_source\":%s,\n \"samples\":["),
-			*CorNum(CorMetres(Tg.Find(TEXT("maxheight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxweight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxaxleload")))), *CorRaw(Tg.Find(TEXT("hgv"))), *CorRaw(Tg.Find(TEXT("access"))), *CorEdges(R.EdgeL), *CorEdges(R.EdgeR), *CorJson(EdgeSource));
+		O += FString::Printf(TEXT(" \"maxheight_m\":%s,\"maxweight_t\":%s,\"maxaxleload_t\":%s,\"hgv\":%s,\"access\":%s,\"shoulder_l\":%.2f,\"shoulder_r\":%.2f,\n \"edge_l\":%s,\"edge_r\":%s,\"edge_source\":%s,\n \"samples\":["),
+			*CorNum(CorMetres(Tg.Find(TEXT("maxheight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxweight")))), *CorNum(CorTonnes(Tg.Find(TEXT("maxaxleload")))), *CorRaw(Tg.Find(TEXT("hgv"))), *CorRaw(Tg.Find(TEXT("access"))), HtsCorridorRoads::ShoulderM(W.FinalM, R.Highway), HtsCorridorRoads::ShoulderM(W.FinalM, R.Highway), *CorEdges(R.EdgeL), *CorEdges(R.EdgeR), *CorJson(EdgeSource));
 		for (int32 i = 0; i < R.Centre.Num(); ++i)
 		{
 			const double Curv = FMath::Abs(Rad[i]) < 1e12 ? 1.0 / Rad[i] : 0.0;

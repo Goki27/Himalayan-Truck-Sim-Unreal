@@ -37,6 +37,12 @@ namespace HtsCorridorLevel
 	/** The map is a single name of letters, digits and _ directly in MapFolder. */
 	bool CheckMapPath(const FString& Map, FString& OutError);
 
+	/** The collision check's verdict for one trace from 1 cm above a road surface point: a road mesh hit is Road (its height goes to the worst-case figure); another actor within TolCm of the
+	 *  sample height is Tie (a bilinear landscape cell meeting the road plane: harmless, counted; look13 31 Oct 2026: 1 of 12,074 traces); beyond it Other (the landscape poking through,
+	 *  or a hole in the road collision): the failure. */
+	enum class ETraceVerdict { Road, Tie, Other };
+	ETraceVerdict TraceVerdict(bool bHitRoad, double HitZCm, double SampleZCm, double TolCm);
+
 	/** Reads and checks terrain.json and the .r16 beside it (same base name): size 254 k + 1 vertices, positive quad and z scale, the file length. Nothing is made. */
 	bool ReadPlan(const FString& TerrainJson, const FString& Map, FPlan& Out, FString& OutError);
 

@@ -836,6 +836,18 @@ C06 stays the gate: a stretch whose DEM mean grade exceeds the cap over a long r
 
 **Tests:** corridor self test 578 / 578 (549 + A1-A28 + B69); mock 97 / 97; A28 and B69 seen red first; A1-A27 were written by the sub-agent against the golden lists and were not seen red in this session (their red is the mock build before the port existed).
 
+### 9.23 look13 on main, the check's tie rule, the Kumaon flag count, graph shoulders (I2b + G2, 31 Oct 2026)
+
+**look13 on main (ea9d8e69b, 04:13-04:28, under the editor lock).** The parent material regenerated with `DataOffsetM` / `DataSizeM`, `CorridorMaterial` with the albedo factors clamped at × 1.5 (grass mix 0.101 → 0.152, dirt 0.035 → 0.052, rock 0.037 → 0.056: the sources read dark, the frame decides, §9.18), the corridor level recreated from the frozen template `out/ar_square_level` (5,041 cells built synchronously, **0 left out for bounds that are not finite**, 11 min), the edit layers merged, the check run: **grass_possible 0** of 19,507,448 road surface points within 1.2 m of a road edge (G1 proven on main), texels_differ 0, rendered heightmap worst 0.77 cm, 12,074 collision traces 0 missed, worst 0.98 cm off the mesh, **nan_bounds 0**, overlaps 64 (junction surfaces over strip ends, worst 67 cm, informational) — and one trace that hit `LandscapeStreamingProxy_14_2_0` at exactly the sample's own z (game (13171.7, −11392.4) m, a bilinear landscape cell meeting the road plane), on which the check failed, so the grass audit, the Kumaon dry A/B, the frames and the t13 sheets did not run (`main_look13b.sh` runs them behind the bridge import's and env-gap's lock slots).
+
+**The tie rule (I2b).** `HtsCorridorLevel::TraceVerdict(bHitRoad, HitZ, SampleZ, TolCm)`: a road mesh hit is Road (its height goes to `worst_cm` as before); another actor within the 2 cm mesh tolerance of the sample height is Tie, counted as `hit_other_tie` in the report and logged (the first six), not a failure; beyond it Other (the landscape poking through, or a hole in the road collision), the failure as before. Test L8 (red first: the function did not exist; three checks).
+
+**The Kumaon count (the head's order of 04:12, read-only).** `-Task=MeshBounds -Paths=/Game/HimalayanTruckSim/Roads/Cells,...` on main at 04:29: **2,836 of 2,836 cell meshes carry `bDoFastBuild`** (their bounds are finite in the editor; the cook's NaN bounds came from the asynchronous full build on these, §9.21), 0 repaired (no `-Repair`): a repair touches every cell asset of the frozen rb13, the head's call. The second path was not read: `FParse::Value` stops at the first comma unless `bShouldStopOnSeparator` is false — fixed, pinned by L9; the corridor's 5,041 cells are covered by the level check's `nan_bounds` 0 anyway.
+
+**Graph v2 shoulders (G2, env-gap's request of 04:30).** `shoulder_l` / `shoulder_r` were null ("unknown"); they now carry the class shoulder per side that the mesh, the carve and the furniture already use (`HtsCorridorRoads::ShoulderM`, exposed): IRC:52-2019 Table 6.2 NH / SH 1.5 m; MDR 1.0 m and ODR 0.75 m are design values (the cells did not survive the text extraction, §9.19); tracks 0.5 m a design value; the same value both sides (no asymmetric source; the real NH109 shoulders look narrower than 1.5 m in the photos: to measure). K14 expects the numbers (red first: null).
+
+**Tests:** corridor self test 582 / 582 in the private copy (578 + L8 × 3 + L9; K14 changed); L8 and K14 seen red first, L9 pins engine behaviour (green at once). Not yet run on main: the check with the tie rule (after the head's next rebuild, 2 min) and look13's frames.
+
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)
 
 How to read this section:

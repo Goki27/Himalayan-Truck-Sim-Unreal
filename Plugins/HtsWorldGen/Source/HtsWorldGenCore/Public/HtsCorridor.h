@@ -285,7 +285,7 @@ namespace HtsCorridor
 	/**
 	 * The corridor's lane-graph data, schema v2 (agreed with the traffic session on 30 Oct 2026): geometric facts only, no vehicle results (traffic decides per class from the
 	 * catalogue envelope). Per road: OSM way, version, timestamp, all tags; the width record; lanes; bridge / tunnel; maxheight_m, maxweight_t, maxaxleload_t (null when not
-	 * mapped or not parsable); hgv, access (raw or null); shoulder_l / shoulder_r null (unknown); edge_l / edge_r as DEM runs (EdgeKinds);
+	 * mapped or not parsable); hgv, access (raw or null); shoulder_l / shoulder_r the class shoulder in m per side (IRC:52 Table 6.2 via HtsCorridorRoads::ShoulderM, the same both sides); edge_l / edge_r as DEM runs (EdgeKinds);
 	 * samples [s, x, y, z, hw, curv, ml, mr] (curv = 1/R, + = left, 0 on a straight; ml / mr = the road mesh's left / right edge offset from the centreline, from
 	 * HtsCorridorRoads::MeshEdges, hw where no array of the road's sample count is given; traffic's lane limit = min(hw, ml / mr)); hairpins [s, radius_m, turn_deg]; OSM vertices [node, s]; passing_places: a separate list, empty without evidence.
 	 * Junctions: the OSM nodes that two or more corridor roads share (or one road twice), with each road's s there.

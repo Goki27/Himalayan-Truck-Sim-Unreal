@@ -410,7 +410,8 @@ namespace
 	int32 MeshBoundsMain(const FString& Params)
 	{
 		FString PathList;
-		if (!FParse::Value(*Params, TEXT("Paths="), PathList)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair]")); return 1; }
+		// the whole comma-separated list: FParse::Value stops at the first comma by default (the Kumaon count of 31 Oct 04:29 read one path)
+		if (!FParse::Value(*Params, TEXT("Paths="), PathList, false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair]")); return 1; }
 		const bool bRepair = FParse::Param(*Params, TEXT("Repair"));
 		TArray<FString> Paths; PathList.ParseIntoArray(Paths, TEXT(","), true);
 		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");

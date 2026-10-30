@@ -22,6 +22,10 @@
  */
 namespace HtsCorridorRoads
 {
+	/** The shoulder beyond the carriageway edge, per side, by class (IRC:52-2019 Table 6.2: NH / SH 1.5 m; MDR 1.0 m and ODR 0.75 m design values, the cells did not survive the text extraction;
+	 *  tracks 0.5 m design value): the mesh, the carve and the furniture use it, graph v2 publishes it as shoulder_l / shoulder_r (the same both sides: no asymmetric source). */
+	HTSWORLDGENCORE_API double ShoulderM(double WidthM, const FString& Highway);
+
 	struct FFrame
 	{
 		FHtsGeoRef Geo;

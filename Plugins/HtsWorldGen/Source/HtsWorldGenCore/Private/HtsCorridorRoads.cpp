@@ -103,6 +103,11 @@ namespace
 	}
 }
 
+double HtsCorridorRoads::ShoulderM(double WidthM, const FString& Highway)
+{
+	return RdsShoulderM(WidthM, Highway);
+}
+
 HtsCorridorRoads::FFrame HtsCorridorRoads::MakeFrame(const HtsCorridor::FTerrain& T)
 {
 	FFrame F;

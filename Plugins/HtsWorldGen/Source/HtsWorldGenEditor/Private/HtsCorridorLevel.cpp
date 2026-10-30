@@ -107,6 +107,12 @@ FVector HtsCorridorLevel::GridToWorldCm(double X, double Y, double Z) { return F
 
 double HtsCorridorLevel::GridYawDeg(double Dx, double Dy) { return FMath::RadiansToDegrees(FMath::Atan2(-Dy, Dx)); }
 
+HtsCorridorLevel::ETraceVerdict HtsCorridorLevel::TraceVerdict(bool bHitRoad, double HitZCm, double SampleZCm, double TolCm)
+{
+	if (bHitRoad) return ETraceVerdict::Road;
+	return FMath::Abs(HitZCm - SampleZCm) <= TolCm ? ETraceVerdict::Tie : ETraceVerdict::Other;
+}
+
 bool HtsCorridorLevel::CheckMapPath(const FString& Map, FString& OutError)
 {
 	const FString Folder(MapFolder);
@@ -459,7 +465,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		}
 	}
 	// the roads: one actor per cell in the outliner folder, and the collision is the mesh: a trace onto a surface point taken from the cells lands on a road cell at that point's height
-	int32 RoadActors = 0, Traces = 0, TraceMiss = 0, TraceOther = 0, TraceOff = 0, Overlaps = 0, NanBounds = 0;
+	int32 RoadActors = 0, Traces = 0, TraceMiss = 0, TraceOther = 0, TraceTie = 0, TraceOff = 0, Overlaps = 0, NanBounds = 0;
 	double TraceWorstCm = 0.0, OverWorstCm = 0.0;
 	if (Roads.IsValid())
 	{
@@ -502,7 +508,10 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 					++Traces;
 					if (!World->LineTraceSingleByChannel(Hit, W + FVector(0, 0, 1.0), W - FVector(0, 0, 200.0), ECC_Visibility, Q)) { if (++TraceMiss <= 3) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: trace at (%.0f, %.0f, %.0f) cm hit nothing"), W.X, W.Y, W.Z); continue; }
 					const AActor* A = Hit.GetActor();
-					if (!A || !A->IsA<AStaticMeshActor>() || !A->GetFolderPath().ToString().StartsWith(TEXT("Roads_Corridor"))) { if (++TraceOther <= 3) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: trace at (%.0f, %.0f, %.0f) cm hit %s at z %.0f cm"), W.X, W.Y, W.Z, A ? *A->GetActorNameOrLabel() : TEXT("nothing named"), Hit.ImpactPoint.Z); continue; }
+					const bool bRoadHit = A && A->IsA<AStaticMeshActor>() && A->GetFolderPath().ToString().StartsWith(TEXT("Roads_Corridor"));
+					const ETraceVerdict Verdict = TraceVerdict(bRoadHit, Hit.ImpactPoint.Z, W.Z, 2.0);
+					if (Verdict == ETraceVerdict::Tie) { if (++TraceTie <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: tie: trace at (%.0f, %.0f, %.1f) cm hit %s at z %.1f cm (%+.1f cm, within the 2 cm tolerance: counted, not a failure)"), W.X, W.Y, W.Z, A ? *A->GetActorNameOrLabel() : TEXT("nothing named"), Hit.ImpactPoint.Z, Hit.ImpactPoint.Z - W.Z); continue; }
+					if (Verdict == ETraceVerdict::Other) { if (++TraceOther <= 3) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: trace at (%.0f, %.0f, %.0f) cm hit %s at z %.0f cm"), W.X, W.Y, W.Z, A ? *A->GetActorNameOrLabel() : TEXT("nothing named"), Hit.ImpactPoint.Z); continue; }
 					TraceWorstCm = FMath::Max(TraceWorstCm, FMath::Abs(Hit.ImpactPoint.Z - W.Z));
 					if (FMath::Abs(Hit.ImpactPoint.Z - W.Z) > 2.0 && ++TraceOff <= 8) UE_LOG(LogHtsWorldGen, Log, TEXT("road check: slot %s, cell %d %d, trace at (%.0f, %.0f, %.1f) cm hit %s at z %.1f cm (%+.1f cm)"), HtsSlots::Name(Sl.Key), K.X, K.Y, W.X, W.Y, W.Z, *A->GetActorNameOrLabel(), Hit.ImpactPoint.Z, Hit.ImpactPoint.Z - W.Z);
 					// overlaps: another road surface over this one (a junction surface over a strip end, two strips at a joint) is reported, the collision check above is the pass / fail
@@ -569,8 +578,8 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	const FVector WantStart = P.bStart ? StartWorldCm(P, H) : FVector::ZeroVector;
 	const double StartOffCm = P.bStart ? (StartCm - WantStart).Size() : 0.0;
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
-	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"roads\":{\"cells\":%d,\"actors\":%d,\"traces\":%d,\"missed\":%d,\"hit_other\":%d,\"off_over_2cm\":%d,\"worst_cm\":%.3f,\"overlaps\":%d,\"overlap_worst_cm\":%.1f,\"nan_bounds\":%d},\"ground_use\":{\"texture\":\"%s\",\"texels_compared\":%d,\"texels_differ\":%d,\"surface_points\":%d,\"worst_dist_m\":%.2f,\"verge_bare_m\":%.1f,\"grass_possible\":%d,\"why\":\"%s\"},\"seconds\":%.1f}"),
-		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, Roads.IsValid() ? Roads->CellCount() : 0, RoadActors, Traces, TraceMiss, TraceOther, TraceOff, TraceWorstCm, Overlaps, OverWorstCm, NanBounds, *GuTexture, GuTexels, GuMismatch, GuPoints, GuWorst, GuVergeBare, GuGrassPossible, *GuWhy.Replace(TEXT("\""), TEXT("'")), FPlatformTime::Seconds() - T0);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"landscapes\":%d,\"streaming_proxies\":%d,\"components\":%d,\"player_starts\":%d,\"start_off_cm\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"roads\":{\"cells\":%d,\"actors\":%d,\"traces\":%d,\"missed\":%d,\"hit_other\":%d,\"hit_other_tie\":%d,\"off_over_2cm\":%d,\"worst_cm\":%.3f,\"overlaps\":%d,\"overlap_worst_cm\":%.1f,\"nan_bounds\":%d},\"ground_use\":{\"texture\":\"%s\",\"texels_compared\":%d,\"texels_differ\":%d,\"surface_points\":%d,\"worst_dist_m\":%.2f,\"verge_bare_m\":%.1f,\"grass_possible\":%d,\"why\":\"%s\"},\"seconds\":%.1f}"),
+		*P.Map, Landscapes, Proxies, Components, Starts, StartOffCm, Samples, Missing, WorstCm, TolCm, Roads.IsValid() ? Roads->CellCount() : 0, RoadActors, Traces, TraceMiss, TraceOther, TraceTie, TraceOff, TraceWorstCm, Overlaps, OverWorstCm, NanBounds, *GuTexture, GuTexels, GuMismatch, GuPoints, GuWorst, GuVergeBare, GuGrassPossible, *GuWhy.Replace(TEXT("\""), TEXT("'")), FPlatformTime::Seconds() - T0);
 	if (Landscapes != 1) { OutError = FString::Printf(TEXT("%d landscapes in the map, 1 expected"), Landscapes); return false; }
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components loaded, %d expected"), Components, WantComponents); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("after reload: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
