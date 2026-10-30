@@ -24,7 +24,7 @@
 | stones | IRC:8 km stones NH / SH / MDR / NH 5th / ODR, 200 m stone, boundary stone |
 | signs | IRC:67 600 mm warning triangles: hairpin L/R, curve L/R, bends, narrow road / bridge, steep up / down, falling rocks, men at work, gravel, slippery, speed breaker, school, cattle, blank |
 | | 600 mm mandatory circles: horn, no overtaking, speed 20/30/40, no entry, no parking, no trucks, height 4.5 m |
-| | banded GI post, chevrons, hazard markers, slogan boards (our own wording) |
+| | banded GI post, chevrons (single 500 x 600, double 1550 x 600, triple 2300 x 600, IRC:67-2012 Fig 15.72 / 15.74 / 15.75), hazard markers, slogan boards (our own wording) |
 | delineators | steel 1.0 m, concrete 0.9 m, parapet-top |
 | parapets | SP:48 0.45 × 0.60 blocks L2/L3/L4 plain, L3 black/white, L3 yellow/black, L2/L3 whitewashed |
 | barriers | W-beam L4 + end, NJ concrete L3/L6 + end, pipe railing, kerbs, barbed / bamboo fence |

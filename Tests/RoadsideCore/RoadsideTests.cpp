@@ -357,14 +357,15 @@ namespace
 		T.Check(bOuter, "C1: on the outer edge (a left turn: the right side)");
 		T.Check(bOff, "C1: clear of the carriageway edge");
 		// spacing on the curve: R 12 < 50 -> 15 m (Table 15.3, first row)
+		auto ArrowR = [](const Placement& P) { return P.Mesh.size() > 2 && P.Mesh.compare(P.Mesh.size() - 2, 2, "_R") == 0; };   // single, double or triple: _R = the arrows point right
 		bool bSp = true; std::vector<Placement> On;
-		for (const Placement& P : C) if (P.Mesh == "SM_HTS_Rd_Chevron" && P.S > 150 && P.S < 150 + 12 * kPi) On.push_back(P);   // the forward set: arrow left (a left turn), facing the forward traffic
+		for (const Placement& P : C) if (!ArrowR(P) && P.S > 150 && P.S < 150 + 12 * kPi) On.push_back(P);   // the forward set: arrow left (a left turn), facing the forward traffic
 		// before the curve the forward traffic (heading +x) sees a left arrow; after it the traffic coming back (on the straight heading -x, travelling +x) sees a right arrow
 		bool bPair = true; int NPair = 0;
 		for (const Placement& P : C)
 		{
-			if (std::fabs(P.S - 120) < 2) { ++NPair; bPair &= P.Mesh == "SM_HTS_Rd_Chevron" && YawDiff(P.Yaw, 0.0) < 5; }
-			if (std::fabs(P.S - (150 + 12 * kPi + 30)) < 2) { ++NPair; bPair &= P.Mesh == "SM_HTS_Rd_Chevron_R" && YawDiff(P.Yaw, 0.0) < 5; }
+			if (std::fabs(P.S - 120) < 2) { ++NPair; bPair &= !ArrowR(P) && YawDiff(P.Yaw, 0.0) < 5; }
+			if (std::fabs(P.S - (150 + 12 * kPi + 30)) < 2) { ++NPair; bPair &= ArrowR(P) && YawDiff(P.Yaw, 0.0) < 5; }
 		}
 		bPair &= NPair == 2;
 		T.Check(bPair, "C1: left-arrow chevrons face the forward traffic, right-arrow ones the other way");
@@ -373,6 +374,29 @@ namespace
 		bool bBefore = false; for (const Placement& P : C) bBefore |= std::fabs(P.S - (150 - 30)) < 2.0;
 		T.Check(bBefore, "C1: one 30 m before the curve");
 		T.Check(!C.empty() && C[0].Rule == "C1" && C[0].Clause.find("Table 10.2") != std::string::npos, "C1: clause");
+		// SP:48-2023 cl.10.9.3 g: triple chevrons at hairpins, double where the deflection is over 90 deg, single otherwise (plates IRC:67-2012 Fig 15.72-15.75)
+		auto Boards = [&](double Turn, bool bHairpin)
+		{
+			Road Rb = MakeRoad(Bend(150, 40, Turn, 150));
+			if (bHairpin) Rb.Hairpins.push_back({ 150 + 20 * Turn * kPi / 180.0, 40, Turn });
+			Input Ib = MakeInput(Rb, GroundOf(Rb, { 0, 0, 0 }, { 0, 0, 0 }));
+			Result Rs; Chevrons(Ib, O, 0, GIrc, Rs);
+			std::map<std::string, int> N; for (const Placement& P : Of(Rs, "SM_HTS_Rd_Chevron")) ++N[P.Mesh.substr(0, P.Mesh.size() - (P.Mesh.size() > 2 && P.Mesh.compare(P.Mesh.size() - 2, 2, "_R") == 0 ? 2 : 0))];
+			return N;
+		};
+		auto N3 = Boards(170, true), N2 = Boards(120, false), N1 = Boards(60, false);
+		T.Check(N3["SM_HTS_Rd_Chevron3"] >= 2 && N3.size() == 1, "C1: a hairpin gets triple chevron boards only (SP:48-2023 cl.10.9.3 g)");
+		T.Check(N2["SM_HTS_Rd_Chevron2"] >= 2 && N2.size() == 1, "C1: a 120 deg bend gets double chevron boards only (deflection over 90 deg)");
+		T.Check(N1["SM_HTS_Rd_Chevron"] >= 2 && N1.size() == 1, "C1: a 60 deg bend keeps single chevrons");
+		// a board that does not fit (the ground falls away beside the road) steps down to a narrower one instead of leaving the spot empty
+		{
+			Road Rb = MakeRoad(Bend(150, 40, 170, 150)); Rb.Hairpins.push_back({ 150 + 20 * 170 * kPi / 180.0, 40, 170 });
+			// the ground falls away 1.5 m beyond the right lane edge (the outer side of this left bend): the 2.3 m triple and 1.55 m double boards cannot stand, the 0.5 m single can
+			Input Ib = MakeInput(Rb, GroundOf(Rb, { 0, 0, 0 }, { 0, 1e4, 50.0 }, 1.5));
+			Result Rs; Chevrons(Ib, O, 0, GIrc, Rs);
+			int NSingle = 0, NWide = 0; for (const Placement& P : Of(Rs, "SM_HTS_Rd_Chevron")) (P.Mesh.find("Chevron2") != std::string::npos || P.Mesh.find("Chevron3") != std::string::npos ? NWide : NSingle) += 1;
+			T.Check(NSingle >= 2 && NWide == 0, "C1: no room for a wide board -> single chevrons (" + std::to_string(NSingle) + " single, " + std::to_string(NWide) + " wide)");
+		}
 	}
 
 	void TestDelineators(FT& T)
@@ -426,9 +450,25 @@ namespace
 		Input Is = MakeInput(St, GroundOf(St, { 0, 500, 0.9 }, { 0, 0, 0 }));
 		Result Rs; Delineators(Is, O, 0, GIrc, Rs);
 		std::vector<Placement> Ds = Of(Rs, "SM_HTS_Rd_Delineator");
-		bool bStr = Ds.size() >= 6;
-		for (size_t i = 0; i + 1 < Ds.size(); ++i) bStr &= Ds[i + 1].S - Ds[i].S >= 50 - 1e-6 && Ds[i + 1].S - Ds[i].S <= 70 + 1e-6;
+		std::vector<double> Sv; for (const Placement& P : Ds) { double S, Lat; Locate(St, P.X, P.Y, S, Lat); if (Lat > 0) Sv.push_back(S); }
+		std::sort(Sv.begin(), Sv.end());
+		bool bStr = Sv.size() >= 6;
+		for (size_t i = 0; i + 1 < Sv.size(); ++i) bStr &= Sv[i + 1] - Sv[i] >= 50 - 1e-3 && Sv[i + 1] - Sv[i] <= 70 + 1e-3;
 		T.Check(bStr, "D1: straights 50-70 m on the valley side (cl.3.10)");
+		// cl.3.10: on straights "the posts being in pairs, one on each side of the roadway" (code density); as built only the valley edge carries them (photo-estimated)
+		{
+			int NL = 0, NR = 0, NPair = 0;
+			for (const Placement& P : Ds)
+			{
+				double S, Lat; Locate(St, P.X, P.Y, S, Lat); (Lat > 0 ? NL : NR) += 1;
+				if (Lat > 0) for (const Placement& Q : Ds) { double S2, L2; Locate(St, Q.X, Q.Y, S2, L2); NPair += L2 < 0 && std::fabs(S2 - S) < 0.5; }
+			}
+			T.Check(NL >= 6 && NR == NL && NPair == NL, "D1: straight posts in pairs, one on each side (IRC:79 cl.3.10): " + std::to_string(NL) + " left, " + std::to_string(NR) + " right, " + std::to_string(NPair) + " paired");
+			Options Ab; Ab.Density = "as_built"; Result Ra; Delineators(Is, Ab, 0, GIrc, Ra);
+			bool bOne = !Of(Ra, "SM_HTS_Rd_Delineator").empty();
+			for (const Placement& P : Of(Ra, "SM_HTS_Rd_Delineator")) { double S, Lat; Locate(St, P.X, P.Y, S, Lat); bOne &= Lat > 0; }
+			T.Check(bOne, "D1 as built: straight posts on the valley edge only (asbuilt.delineator_one_side)");
+		}
 	}
 
 	void TestDrainage(FT& T)

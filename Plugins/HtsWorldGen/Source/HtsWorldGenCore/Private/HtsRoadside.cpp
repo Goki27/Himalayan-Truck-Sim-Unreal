@@ -728,7 +728,7 @@ namespace HtsRoadside
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
 		if (!Usable(C, RoadIdx) || !Pr.Applies("C1", In.Roads[static_cast<size_t>(RoadIdx)].Highway) || Off(Opt, "C1", Out, RoadIdx)) return;
-		if (Skipped(Pr, "C1", { "chevron.spacing_by_r", "chevron.before_by_r", "chevron.offset_m", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
+		if (Skipped(Pr, "C1", { "chevron.spacing_by_r", "chevron.before_by_r", "chevron.offset_m", "chevron.double_turn_deg", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
 		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
 		std::vector<Bend> Bs = Bends(C, RoadIdx, Pr.N("curve.r_max"), Pr.N("curve.min_turn_deg"));
 		// as built: hairpins always, and the sharpest share of the other curves; at most N per curve and direction
@@ -748,6 +748,8 @@ namespace HtsRoadside
 		{
 			const double Sp = Interp(Pr.A("chevron.spacing_by_r"), B.R), Before = Interp(Pr.A("chevron.before_by_r"), B.R);
 			const bool bOuterLeft = !B.bLeft;
+			// SP:48-2023 cl.10.9.3 g: triple chevron boards at hairpins, double where the deflection is over 90 deg, single otherwise
+			const int Kind = B.bHairpin ? 3 : (B.Turn > Pr.N("chevron.double_turn_deg") ? 2 : 1);
 			for (int Way = 0; Way < 2; ++Way)
 			{
 				const bool bFwd = Way == 0;
@@ -764,13 +766,24 @@ namespace HtsRoadside
 				for (double S : Ss)
 				{
 					if (S < 0 || S > G.Len) continue;
-					Placement P = Beside(C, RoadIdx, S, bOuterLeft, 0.0, bArrowLeft ? "SM_HTS_Rd_Chevron" : "SM_HTS_Rd_Chevron_R");
-					const KitPiece& K = In.Kit.count(P.Mesh) ? In.Kit.at(P.Mesh) : KitPiece();
 					const double Extra = std::max(DrainBeside(C, Pr, RoadIdx, S, bOuterLeft), RailBeside(C, Pr, RoadIdx, S, bOuterLeft));
-					double X, Y, Z; const double L = G.Lane(S, bOuterLeft) + std::max(Pr.N("chevron.offset_m"), Extra + 0.1) + 0.5 * (K.Bbox[3] - K.Bbox[2]);
-					G.At(S, bOuterLeft ? L : -L, X, Y, Z);
-					P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
-					C.Commit(P, "C1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S));
+					// a wide board with no room (the ground falls away, a piece in the way) steps down to the narrower one: the spot keeps a chevron
+					const size_t Sk = Out.Skips.size();
+					bool bPlaced = false;
+					for (int Kd = Kind; Kd >= 1 && !bPlaced; --Kd)
+					{
+						const std::string Mesh = std::string("SM_HTS_Rd_Chevron") + (Kd > 1 ? std::to_string(Kd) : std::string()) + (bArrowLeft ? "" : "_R");
+						if (!In.Kit.count(Mesh)) continue;
+						Placement P = Beside(C, RoadIdx, S, bOuterLeft, 0.0, Mesh);
+						const KitPiece& K = In.Kit.at(Mesh);
+						double X, Y, Z; const double L = G.Lane(S, bOuterLeft) + std::max(Pr.N("chevron.offset_m"), Extra + 0.1) + 0.5 * (K.Bbox[3] - K.Bbox[2]);
+						G.At(S, bOuterLeft ? L : -L, X, Y, Z);
+						P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
+						bPlaced = C.Commit(P, "C1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S));
+					}
+					// the skip list keeps one line per spot: none when a board stood, else the last (narrowest) refusal
+					if (bPlaced) Out.Skips.erase(Out.Skips.begin() + static_cast<std::ptrdiff_t>(Sk), Out.Skips.end());
+					else if (Out.Skips.size() > Sk + 1) Out.Skips.erase(Out.Skips.begin() + static_cast<std::ptrdiff_t>(Sk), Out.Skips.end() - 1);
 				}
 			}
 		}
@@ -823,13 +836,18 @@ namespace HtsRoadside
 			CurveSpans.push_back({ Cv.S0 - Far - 1.0, Cv.S1 + Far + 1.0 });
 		}
 		if (!bWarrant) return;
-		// straights: the valley side of a hill road (cl.3.7), every 50-70 m (cl.3.10)
+		// straights: the valley side of a hill road (cl.3.7), every 50-70 m, the posts in pairs, one on each side (cl.3.10); as built the valley edge only (photo-estimated)
 		const double Step = Pr.N("delineator.straight_m");
+		const bool bOneSide = AsBuilt(Opt, Pr, "asbuilt.delineator_one_side") && Pr.N("asbuilt.delineator_one_side") > 0.5;
 		for (int Side = 0; Side < 2; ++Side)
 		{
 			const bool bLeft = Side == 0;
 			for (const auto& [A, B] : Runs(G.Len, 1.0, 5.0, 1.0, [&](double S) { for (const auto& Sp : CurveSpans) if (S >= Sp.first && S <= Sp.second) return false; return Warrant(C, Opt, Pr, RoadIdx, S, bLeft); }))
-				for (double S = A + 0.5 * std::fmod(B - A, Step); S <= B + 1e-6; S += Step) Post(S, bLeft);
+				for (double S = A + 0.5 * std::fmod(B - A, Step); S <= B + 1e-6; S += Step)
+				{
+					Post(S, bLeft);
+					if (!bOneSide && !Warrant(C, Opt, Pr, RoadIdx, S, !bLeft)) Post(S, !bLeft);   // the partner; a warranted far side places its own posts
+				}
 		}
 	}
 

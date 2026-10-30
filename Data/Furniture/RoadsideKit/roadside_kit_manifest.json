@@ -3,7 +3,7 @@
  "version": 1,
  "units": "m",
  "convention": "Z up, travel / front +X, left +Y, origin on the ground",
- "generated": "2026-10-30 19:20",
+ "generated": "2026-10-31 01:34",
  "pieces": {
   "SM_HTS_Rd_KmStone_NH": {
    "group": "stone",
@@ -567,17 +567,17 @@
   },
   "SM_HTS_Rd_Chevron": {
    "group": "sign",
-   "tris": 890,
+   "tris": 900,
    "size": [
     0.24,
-    0.45,
+    0.5,
     2.32
    ],
    "bbox": [
     -0.12,
     0.12,
-    -0.225,
-    0.225,
+    -0.25,
+    0.25,
     -0.5,
     1.82
    ],
@@ -593,17 +593,17 @@
   },
   "SM_HTS_Rd_Chevron_R": {
    "group": "sign",
-   "tris": 890,
+   "tris": 900,
    "size": [
     0.24,
-    0.45,
+    0.5,
     2.32
    ],
    "bbox": [
     -0.12,
     0.12,
-    -0.225,
-    0.225,
+    -0.25,
+    0.25,
     -0.5,
     1.82
    ],
@@ -614,6 +614,110 @@
     "M_HTS_Sign_Black"
    ],
    "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_Chevron2": {
+   "group": "sign",
+   "tris": 1820,
+   "size": [
+    0.24,
+    1.55,
+    2.32
+   ],
+   "bbox": [
+    -0.12,
+    0.12,
+    -0.775,
+    0.775,
+    -0.5,
+    1.82
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 2,
+   "note": "double chevron, IRC:67-2012 Fig 15.74",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_Chevron2_R": {
+   "group": "sign",
+   "tris": 1820,
+   "size": [
+    0.24,
+    1.55,
+    2.32
+   ],
+   "bbox": [
+    -0.12,
+    0.12,
+    -0.775,
+    0.775,
+    -0.5,
+    1.82
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 2,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_Chevron3": {
+   "group": "sign",
+   "tris": 1874,
+   "size": [
+    0.24,
+    2.3,
+    2.32
+   ],
+   "bbox": [
+    -0.12,
+    0.12,
+    -1.15,
+    1.15,
+    -0.5,
+    1.82
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 2,
+   "note": "triple chevron, IRC:67-2012 Fig 15.75",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_Chevron3_R": {
+   "group": "sign",
+   "tris": 1874,
+   "size": [
+    0.24,
+    2.3,
+    2.32
+   ],
+   "bbox": [
+    -0.12,
+    0.12,
+    -1.15,
+    1.15,
+    -0.5,
+    1.82
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 2,
    "note": "",
    "folder": "signs"
   },
@@ -2959,8 +3063,8 @@
    "folder": "buildings"
   }
  },
- "piece_count": 121,
- "tris_total": 85271,
+ "piece_count": 125,
+ "tris_total": 92679,
  "layout": {
   "wbeam_post_pitch": 2.0,
   "wbeam_min_run_m": 50.0,

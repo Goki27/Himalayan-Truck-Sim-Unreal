@@ -303,21 +303,49 @@ def sym_no_overtake(p, zc, x):
     _car(p, -0.065, zc - 0.01, x, 'inkb', None); _car(p, 0.065, zc - 0.01, x, 'paint', C['red'])
 
 
-def chevron(right=False):
-    """Single chevron (IRC:67 cl.15.63, Fig 15.72): yellow plate, black arrow pointing the way the road turns. Plate DESIGN 450 x 600 [mem], lower edge 1.2 m
-    (IRC:35 14.3.4 object markers >= 1.2 m), on a 50 NB post with 250 mm bands."""
-    p = Part('SM_HTS_Rd_Chevron' + ('_R' if right else '')); p.finish = dict(bevel=0.002, seg=1, subdiv=0.3, dirt=0.35)
-    p.box(-0.12, 0.12, -0.12, 0.12, -0.50, 0.02, 'conc', C['conc'])
-    banded_cyl(p, 0.030, 0.02, 1.2, 0.25, C['black'], C['white'], segs=12)
-    p.cyl(0, 0, 1.2, 1.82, 0.030, 12, 'metal', C['galv'])
-    z0, w, h = 1.2, 0.45, 0.60
+def _chevron_arms(tip_u, notch_u, outer_u, inner_u, z0, h, ah, right):
+    """The two arms of one '<' (pointing -u, the viewer's left) as convex quads: tip at mid height, arm ends at z0 + ah / z0 + h - ah."""
+    zm = z0 + h / 2
+    top = [(tip_u, zm), (outer_u, z0 + h - ah), (inner_u, z0 + h - ah), (notch_u, zm)]
+    bot = [(tip_u, zm), (notch_u, zm), (inner_u, z0 + ah), (outer_u, z0 + ah)]
+    return [mirror_u(q) if right else q for q in (top, bot)]
+
+
+def chevron(right=False, n=1):
+    """Chevron board on the outside of a curve (IRC:67-2012 cl.15.63; SP:48-2023 cl.10.9.3 g: double where the deflection is over 90 deg, triple at hairpins),
+    the arrows pointing the way the road turns. Plates from the IRC:67-2012 drawings:
+      n = 1, Fig 15.72: 500 x 600, yellow plate, black arrow 251 wide (horizontal), arms 26 mm from the top and bottom edges, the tip at the left edge.
+      n = 2 / 3, Fig 15.74 / 15.75: 1550 / 2300 x 600, black plate, yellow chevrons of 90 deg, 300 wide; the first arm end 400 from the left edge, 450 between, 100 at the right.
+    Lower edge 1.2 m (IRC:35 14.3.4 object markers >= 1.2 m), 50 NB posts with 250 mm bands; one post for the single plate, two for the wide ones (DESIGN: posts 0.25 m in from the plate ends)."""
+    p = Part('SM_HTS_Rd_Chevron' + ('' if n == 1 else str(n)) + ('_R' if right else '')); p.finish = dict(bevel=0.002, seg=1, subdiv=0.3, dirt=0.35)
+    z0, h = 1.2, 0.60
+    w = {1: 0.50, 2: 1.55, 3: 2.30}[n]
+    posts = [0.0] if n == 1 else [-(w / 2 - 0.25), w / 2 - 0.25]
+    for pu in posts:          # material slots in the order of the single board before 31 Oct: concrete, paint, metal, black
+        y = -pu
+        p.box(-0.12, 0.12, y - 0.12, y + 0.12, -0.50, 0.02, 'conc', C['conc'])
+        z = 0.02; k = 0
+        while z < 1.2 - 1e-6:     # banded_cyl, at the post's y: 250 mm bands, the lowest black (IRC:67 cl.8.2)
+            zb = min(1.2, z + 0.25)
+            p.cyl(0, y, z, zb, 0.030, 12, 'paint', C['black'] if k % 2 == 0 else C['white'], cap_top=(zb >= 1.2 - 1e-6), cap_bot=False)
+            z = zb; k += 1
+        p.cyl(0, y, 1.2, 1.82, 0.030, 12, 'metal', C['galv'])
+        p.col(-0.03, 0.03, y - 0.03, y + 0.03, 0, 1.82)
+        for z in (z0 + 0.12, z0 + 0.48): D.ring(p, (0, y, z), (0, 0, 1), 0.036, 0.005, 12, 4, 'metal', C['galv'])
     rect = [(-w / 2, z0), (w / 2, z0), (w / 2, z0 + h), (-w / 2, z0 + h)]
     xf = -0.035
-    uvface(p, rect, xf - 0.001, 'paint', C['yellow']); plate_back(p, rect, xf - 0.001)
-    pts = [(0.09, z0 + 0.10), (-0.09, z0 + 0.30), (0.09, z0 + 0.50)]
-    stroke(p, mirror_u(pts) if right else pts, 0.075, xf - 0.0025)
-    for z in (z0 + 0.12, z0 + 0.48): D.ring(p, (0, 0, z), (0, 0, 1), 0.036, 0.005, 12, 4, 'metal', C['galv'])
-    p.col(-0.03, 0.03, -0.03, 0.03, 0, 1.82)
+    L = -w / 2
+    if n == 1:
+        uvface(p, rect, xf - 0.001, 'paint', C['yellow']); plate_back(p, rect, xf - 0.001)
+        tip = L + 0.010; ext = 0.228 - 0.010      # the arm ends 228 from the left edge, the tip ~10 mm in
+        for q in _chevron_arms(tip, tip + 0.251, tip + ext, tip + ext + 0.251, z0, h, 0.026, right): uvface(p, q, xf - 0.0025, 'inkb')
+    else:
+        uvface(p, rect, xf - 0.001, 'inkb')
+        m = int(round(w / 0.1))      # the 2 mm rim of a long plate in 0.1 m pieces: the detail pass cut its long edges into collinear sliver triangles
+        plate_back(p, [(L + w * k / m, z0) for k in range(m)] + [(-L, z0)] + [(-L - w * k / m, z0 + h) for k in range(m)] + [(L, z0 + h)], xf - 0.001)
+        for k in range(n):
+            xo = L + 0.400 + 0.750 * k          # the outer end of the arms; 90 deg chevron over the full 600 height: the tip 300 to the left
+            for q in _chevron_arms(xo - 0.300, xo, xo, xo + 0.300, z0, h, 0.003, right): uvface(p, q, xf - 0.0025, 'paint', C['yellow'])
     return p
 
 
@@ -619,6 +647,7 @@ def build_all(out_dir, export=True):
     A(circle_plate('SM_HTS_Rd_SignM_Horn', sym_horn), 'sign', 'compulsory sound horn, Fig 14.57')
     A(circle_plate('SM_HTS_Rd_SignM_NoOvertake', sym_no_overtake), 'sign', 'overtaking prohibited, Fig 14.23')
     A(chevron(False), 'sign'); A(chevron(True), 'sign')
+    for n in (2, 3): A(chevron(False, n), 'sign', ('double' if n == 2 else 'triple') + ' chevron, IRC:67-2012 Fig 15.7' + ('4' if n == 2 else '5')); A(chevron(True, n), 'sign')
     A(hazard_marker(False), 'sign'); A(hazard_marker(True), 'sign')
     for L in (2, 3, 4): A(parapet(L), 'parapet', 'SP:48 dry rubble block; gaps 0.6-1.0 m by the placer')
     A(parapet(3, 'BW'), 'parapet'); A(parapet(3, 'YB'), 'parapet'); A(parapet(3, 'WW'), 'parapet'); A(parapet(2, 'WW'), 'parapet')

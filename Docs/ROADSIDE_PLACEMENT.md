@@ -56,7 +56,7 @@ The remaining pieces stand beyond the level formation, where the ground falls aw
 
 The code texts are in `claude_temp/irc`; tables that are images in the scans were read from rendered pages in `claude_temp/env_gap/research/irc_pages`. Every value of `IN-IRC.json` now says `verified: <file> <clause>` or `unverified: <why>`.
 
-Result: of 51 values, 33 are verified, 3 unverified and 12 our own design values (the 4 IRC:67 values were verified on 31 Oct against the real IRC:67-2012, `irc.gov.in.067.2012.txt`).
+Result: of 53 values, 34 are verified, 3 unverified, 12 our own design values and 4 photo-estimated as-built rates plus `asbuilt.delineator_one_side` (the 4 IRC:67 values were verified on 31 Oct against the real IRC:67-2012, `irc.gov.in.067.2012.txt`).
 
 **Values fixed after the check:**
 
@@ -107,8 +107,8 @@ Result: of 51 values, 33 are verified, 3 unverified and 12 our own design values
 | K1 | Km stones every km, left of the direction of rising chainage, 5th-km stone every 5 km, faces with the next place each way | IRC:8-1980 cl.4-7, Plates 1-2; SP:73 cl.12.3 |
 | K2 | 200 m stones at 200 / 400 / 600 / 800 m, face to the road | IRC:26-1967 |
 | S1 / S2 | Hairpin / curve warning signs 50 m ahead (hill roads), plate edge 0.6 m beyond the edge (beyond the drain or the rail where there is one), 0.6 V apart | SP:48-2023 cl.10.18.3; IRC:67-2012 cl.4.2, cl.4.8, Table 15.1; SP:73 cl.9.2.7 |
-| C1 | Chevrons on the outer edge, spacing and lead from SP:48-2023 Table 10.2, one set per direction (interleaved) | SP:48-2023 Table 10.2, cl.10.18.3 |
-| D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m, on a parapet the parapet-top piece | SP:48-2023 cl.10.18.3 b; IRC:79-2019 |
+| C1 | Chevrons on the outer edge, spacing and lead from SP:48-2023 Table 10.2, one set per direction (interleaved). Board by bend: triple at hairpins, double where the deflection is over 90 deg, single otherwise; a wide board with no room steps down to the narrower one. Plates from the IRC:67-2012 drawings: single 500 x 600 (yellow, black arrow), double 1550 x 600 and triple 2300 x 600 (black, yellow 90 deg chevrons). One board per spot of the single-chevron spacing (no spacing table for double / triple: design) | SP:48-2023 Table 10.2, cl.10.18.3, cl.10.9.3 g; IRC:67-2012 Fig 15.72, 15.74, 15.75 |
+| D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m with the partner post on the other side (pairs, cl.3.10; as built the valley edge only, photo-estimated), on a parapet the parapet-top piece. Concrete post 0.9 m (cl.3.1: 800-900 mm) | SP:48-2023 cl.10.18.3 b; IRC:79-2019 cl.3.1, 3.10 |
 | W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48-2023 cl.2.4.2 c, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
 | W2 | Hill-side drain (0.6 m) along the cut-face ("wall") runs of graph v2 | SP:48-2023 cl.2.4.2 a |
 
@@ -177,6 +177,7 @@ NH 109 (`chainage/NH109.json`):
   - W-beam on 30 % of a side: the sharpest curves keep their rail, the others get the parapets their warrant gives.
   - At most 3 warning plates per km: hairpins first, then the sharpest curves.
   - Chevrons on the sharpest 25 % of the curves and on every hairpin, at most 5 per curve and direction.
+  - Straight delineators on the valley edge only (the photos show no hill-side partner).
   - 2 cross-drains per km in the sags; the IRC:52 hairpin drains stay.
 - **Labelling:** each thinned piece carries "as-built density: photo-estimated rate (AB)" in its clause.
 - **Fallback:** a profile without the rates falls back to the code.
@@ -190,7 +191,19 @@ NH 109 (`chainage/NH109.json`):
 
   The audit finds nothing in either mode.
 
+  Chevron boards on the route (as built, 31 Oct): 185 single, 228 double, 308 triple; ar_square 307,754 pieces, audit 0 (code density 374,613, audit 0).
+
 ## Open (decided by the head on 30 Oct, in work)
+
+- **Road's F-list (31 Oct, Docs/ROAD_FURNITURE_RULES.md):**
+  - Done: F4 double / triple chevrons; F3 pairs on straights.
+  - Kept: delineators on all curves to R 1000 (SP:48-2023 cl.10.18.3 b, the hill-road manual) against road's R <= 300 m (IRC:79 cl.3.7).
+  - To do:
+    - F7 `Rock Fall Area` sign at least 100 m before (SP:48-2023 cl.10.11.1): no rock-fall sites mapped yet;
+    - F11 toe wall along the lined drain;
+    - F19 rumble strips (IRC:99);
+    - offsets +0.6 m when road's 1.5 m shoulder lands (R8).
+- **UE import:** the four new chevron boards and the 500 mm single need the import (Data/Furniture/RoadsideKit/import_manifest.tsv) before RoadsideLevel runs on the main map.
 
 - **Earth V-drain** on the stone side (Ranikhet-1 photo): a photo-estimated rule.
 - **Verge on R2:** the carved ground at the lane limit + 0.3 m lies 0.12 / 0.40 / 0.94 m (p5 / p50 / p95) under the road centre on ar_square (0.52 / 0.75 / 1.27 before). Told road: the 1.5 m formation band is narrower than the terrain's 4 m grid.

@@ -42,8 +42,13 @@ SPEC = {
     # IRC:67 Table 15.1: triangle 600 side (height 520) for <= 50 km/h; Table 14.4: circle 600
     'SM_HTS_Rd_SignW_Blank':      (None, 0.600, None, 0.006, 'IRC:67 T15.1'),
     'SM_HTS_Rd_SignM_Blank':      (None, 0.600, None, 0.006, 'IRC:67 T14.4'),
-    # chevron plate not in the code text: DESIGN 450 x 600 [mem]
-    'SM_HTS_Rd_Chevron':         (None, 0.45, None, 0.012, 'design value 450 x 600'),
+    # IRC:67-2012 Fig 15.72 / 15.74 / 15.75 (plate drawings, archive.org govlawircy2012sp67_0 images 141, 143, 144): single 500 x 600, double 1550 x 600, triple 2300 x 600
+    'SM_HTS_Rd_Chevron':         (None, 0.50, None, 0.012, 'IRC:67-2012 Fig 15.72'),
+    'SM_HTS_Rd_Chevron_R':       (None, 0.50, None, 0.012, 'IRC:67-2012 Fig 15.72'),
+    'SM_HTS_Rd_Chevron2':        (None, 1.55, None, 0.012, 'IRC:67-2012 Fig 15.74'),
+    'SM_HTS_Rd_Chevron2_R':      (None, 1.55, None, 0.012, 'IRC:67-2012 Fig 15.74'),
+    'SM_HTS_Rd_Chevron3':        (None, 2.30, None, 0.012, 'IRC:67-2012 Fig 15.75'),
+    'SM_HTS_Rd_Chevron3_R':      (None, 2.30, None, 0.012, 'IRC:67-2012 Fig 15.75'),
     # object hazard marker: DESIGN 300 x 900 [mem]
     'SM_HTS_Rd_HazardMarker_L':  (None, 0.30, None, 0.012, 'design value 300 x 900'),
     # IRC:SP:48 cl.9.4.1 [S10]: 0.45 thick, 0.60 high, blocks 2-6 m
@@ -152,6 +157,11 @@ def visible_size(me, zmin=0.005):
     return (max(v.x for v in vs) - min(v.x for v in vs), max(v.y for v in vs) - min(v.y for v in vs)) if vs else (0.0, 0.0)
 
 
+def loop_colours_at_poly(me, poly):
+    col = me.color_attributes.get('Col')
+    return [col.data[li].color for li in poly.loop_indices] if col else []
+
+
 def is_dark(c): return max(c) < 0.12
 def is_light(c): return min(c) > 0.45
 def is_yellow(c): return c[0] > 0.45 and c[1] > 0.30 and c[2] < 0.15
@@ -190,6 +200,16 @@ def run():
     if me:
         dome = loop_colours_at(me, 0.50, 0.66, 'M_HTS_Infra_Paint')
         check('NH km stone dome yellow (IRC:8 cl.5)', dome and sum(is_yellow(c) for c in dome) > 0.8 * len(dome), len(dome))
+    # IRC:67-2012 Fig 15.72: single = yellow plate, black arrow; Fig 15.74 / 15.75: black plate, yellow chevrons (front faces of the plate, normal -X)
+    for n, want_black in (('SM_HTS_Rd_Chevron', False), ('SM_HTS_Rd_Chevron2', True), ('SM_HTS_Rd_Chevron3_R', True)):
+        me = bpy.data.meshes.get(n)
+        if not me: continue
+        black = yellow = 0.0
+        for poly in me.polygons:
+            if poly.normal.x > -0.9 or poly.center.z < 1.2: continue
+            if me.materials[poly.material_index].name == 'M_HTS_Sign_Black': black += poly.area
+            elif all(is_yellow(c) for c in loop_colours_at_poly(me, poly)): yellow += poly.area
+        check('chevron colours ' + n, black > 0 and yellow > 0 and (black > yellow) == want_black, 'black %.3f yellow %.3f m2' % (black, yellow))
     me = bpy.data.meshes.get('SM_HTS_Rd_KmStone_MDR')
     if me:
         dome = loop_colours_at(me, 0.50, 0.66, 'M_HTS_Infra_Paint')
