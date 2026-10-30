@@ -8,6 +8,7 @@
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
 #include "HtsGeodesy.h"
+#include "HtsGeoRef.h"
 #include "HtsRoadWidth.h"
 #include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"

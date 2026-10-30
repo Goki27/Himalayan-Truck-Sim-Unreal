@@ -1,5 +1,6 @@
 #include "HtsCorridorMaterial.h"
 
+#include "HtsGeoRef.h"
 #include "HtsWorldGenCore.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -21,6 +22,7 @@ namespace
 {
 	constexpr TCHAR MatNoTrees[] = TEXT("the corridor has no tree cover layer yet (the Kumaon biome data does not reach it): the forest floor comes back with that layer");
 	constexpr TCHAR MatNoGround[] = TEXT("the Kumaon ground-use texture (road distance, farmland, built-up, bare) does not cover the corridor: off until a corridor layer exists");
+	constexpr TCHAR MatMacro[] = TEXT("measured conversion: the parent's land-cover variation (two grass textures and a brightness by a Voronoi texture, 900 / 140 m tiles) is sized in Kumaon game metres at 1:19 (Data/Regions/regions.json h_scale 19); at 1:1 the same patches are 19 x larger (patches of a few hundred metres, not 20 m camo, 30 Oct). The Kumaon sizes themselves are design values; the surface texture tiles (grass, rock, 6-14 m) are real size and stay");
 	constexpr TCHAR MatNoFarms[] = TEXT("no farmland data on the corridor: the parent's procedural field patches (Voronoi) are off, gone below all corridor ground (776 m and up), because they read as camo next to real photos (30 Oct); fields come back with a farmland layer (OSM landuse=farmland); FieldSlope* keep their sources for that day");
 
 	struct FMatTex { const TCHAR* TexPath; const TCHAR* Param; };
@@ -46,6 +48,8 @@ const TArray<HtsCorridorMaterial::FParam>& HtsCorridorMaterial::Params()
 		{ TEXT("FieldSlopeFull"), SlopeOf(25.0), TEXT("25 deg: design value (fields fully gone); risk: terraced hillsides read by their overall slope on the 4 m grid") },
 		{ TEXT("FieldAltStartM"), -1000.0, MatNoFarms },
 		{ TEXT("FieldAltFullM"), -999.0, MatNoFarms },
+		{ TEXT("MacroTileM"), 900.0 * FHtsGeoRef().HScale, MatMacro },
+		{ TEXT("Macro2TileM"), 140.0 * FHtsGeoRef().HScale, MatMacro },
 		{ TEXT("SnowLineAltM"), 4300.0, TEXT("Kumaon value of the parent kept, design value; the corridor's highest ground is 2,191 m, so no base snow: winter snow belongs to the weather layer (MF_HTS_WeatherSurface)") },
 		{ TEXT("SnowFullAltM"), 4900.0, TEXT("Kumaon value of the parent kept, design value (see SnowLineAltM)") },
 		{ TEXT("VergeBareM"), -100.0, MatNoGround },
