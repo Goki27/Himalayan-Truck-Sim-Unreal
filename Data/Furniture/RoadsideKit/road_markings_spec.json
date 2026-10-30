@@ -1,0 +1,35 @@
+{
+ "_about": "Road markings for the 1:1 corridor, from IRC:35-2015 (read, law.resource.org S3), IRC:SP:73-2018 (S8), IRC:99-2018 (S12). Units m. 'src' = clause read; 'design' = no clause found. For road-real-scale (road material / decals). env-gap session, 30 Oct 2026.",
+ "colours": {"white": "general markings", "yellow_IS356": "do-not-cross / no-overtaking studs / parking restriction", "src": "IRC:35 cl.2.6"},
+ "material": {"kind": "hot-applied thermoplastic with glass beads", "thickness_m": 0.0025, "src": "SP:73 cl.9.3; thickness 2.5 mm is a tender snippet (S20), not a clause"},
+ "rules_by_carriageway_width": [
+  {"width_lt_m": 5.5, "centre_line": "none (optional at critical spots)", "edge_line": "LM23 continuous", "src": "IRC:35 cl.4.1.1, Table 4.3"},
+  {"width_from_m": 5.5, "width_to_m": 7.0, "centre_line": "LM01 normal / LM04 warning / LM23 no-overtaking", "edge_line": "LM23 continuous", "src": "IRC:35 Table 4.3"}
+ ],
+ "centre_line": {
+  "normal":  {"mark_m": 3.0, "gap_m": 6.0, "width_m": [0.10, 0.15], "src": "IRC:35 cl.4.6.1"},
+  "warning": {"mark_m": 6.0, "gap_m": 3.0, "min_segments_before_no_overtaking": 7, "src": "IRC:35 cl.4.6.1, 4.4.2"},
+  "no_overtaking": {"kind": "solid single or double", "always_with_studs": true, "src": "IRC:35 cl.4.3.2, 4.3.8"},
+  "double_line_spacing_m": "not read: use 0.10 gap between two 0.10 lines [design]",
+  "curve_offset_ratio_ei_over_ea": [[10, 15, 1.4], [16, 20, 1.3], [21, 30, 1.2], [31, 60, 1.1], [61, 1e9, 1.0]],
+  "curve_offset_note": "inner radius R_inner from..to: the centre line moves toward the outside so the inner lane is wider (ratio inner/outer lane width)",
+  "curve_offset_src": "IRC:35 Table 4.2",
+  "on_bridges": "continue if kerb-to-kerb >= 6 m, else stop 30-35 m before the abutment (cl.4.1.4)"
+ },
+ "no_overtaking_zones": {"where": "curves where sight distance < the visibility distance below; hill roads: both sides of sharp curves with the 'overtaking prohibited' sign (SP:48 16.8.2.1)",
+  "visibility_m_by_85pct_speed": {"le50": 75, "51_65": 120, "66_80": 170, "gt80": 240}, "warning_line_length_m_by_speed": {"le50": 120, "51_65": 180, "66_80": 240, "gt80": 330}, "src": "IRC:35 Table 4.1"},
+ "hairpin_apex_hatch": {"kind": "ladder hatch between two solid lines >= 0.60 apart (0.10 / 0.15 wide), 0.20 diagonals every 4 m (<= 65 km/h)", "src": "IRC:35 cl.4.3.3; splayed island cl.4.3.7"},
+ "edge_line": {"width_m_two_way_lt_7m": 0.10, "width_m_other": 0.15, "inset_from_carriageway_edge_m": 0.15, "at_raised_kerb_setback_m": 0.20, "src": "IRC:35 cl.4.5.2, 4.5.4, 4.5.5"},
+ "studs": {
+  "colours": {"centre_or_lane": "white", "left_edge_shoulder": "red", "median_edge_or_no_overtaking_centre": "yellow", "crossable_edge_laybys": "green", "src": "IRC:35 cl.5.4"},
+  "spacing_m": {"normal": 18, "warning": 9, "no_overtaking": 6, "src": "IRC:35 Table 5.1"},
+  "nh_curves_spacing_m": [[0, 450, 6], [451, 750, 9], [751, 2000, 18]], "nh_curves_extend_m": 20, "nh_src": "SP:73 Table 9.1",
+  "offset_outside_edge_line_m": 0.05, "mesh": "SM_HTS_Rd_RoadStud / _R / _Y (env-gap kit, 100 x 100 x 20 mm [design])"
+ },
+ "stop_line": {"single_width_m": {"urban": 0.20, "rural": 0.30}, "double": "two 0.20 lines 0.30 apart with STOP sign; 'STOP' word 2.5-15 m before", "position": "2-3 m before a zebra, else 1.25-9 m from the crossing road edge", "src": "IRC:35 cl.6.1.3, 6.1.4, 6.1.7"},
+ "zebra": {"width_m": [2.0, 4.0], "refuge_if_longer_than_m": 10.5, "stripe_and_gap_m": "0.5 / 0.5 [mem, figure only]", "src": "IRC:35 cl.11.3.3; SP:73 Fig 9.21"},
+ "transverse_bars_TM08": {"bars_per_set": 6, "bar_width_m": 0.30, "height_m": 0.005, "pitch_m": 0.60, "sets": "1 set <= 50 km/h; 2 sets 51-65; extra sets at 50 / 80 / 120 / 180 m from the hazard", "src": "IRC:35 cl.11.2, Table 11.1"},
+ "speed_hump_marking": {"kind": "two rows of 0.5 m black / white checks; triangles 0.75 base, <= 1.85 high", "src": "IRC:35 cl.11.1.2", "mesh_note": "SM_HTS_Rd_Hump_* carry simplified 0.5 m bands [design]"},
+ "words": {"SLOW": "20 m and 40 m before a hump (IRC:99 cl.2.3.3)", "STOP": "with double stop line"},
+ "object_markings": {"in_carriageway": ">= 6 black / yellow 45 deg stripes, each >= 0.30", "beside_carriageway_culvert_headwall": ">= 6 black / white 45 deg stripes", "poles": "black / white horizontal bands >= 0.10 up to 1.25 m", "trees": "white to 1.25 m with a 0.30 black band in the middle", "kerbs_barriers_island_noses": "vertical black / white 0.50 stripes", "src": "IRC:35 cl.14.2-14.3"}
+}

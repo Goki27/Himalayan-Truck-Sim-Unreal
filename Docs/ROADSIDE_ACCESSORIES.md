@@ -1,0 +1,86 @@
+# Roadside accessories kit (env gap, 30 Oct 2026)
+
+**Producer order (30 Oct):**
+- List every road and environment accessory we lack, compared against ETS2/ATS, other games, real Kumaon photos and the Indian codes.
+- Build them in Blender at 1:1. Every number needs a primary source; anything without one is a labelled design value and a risk.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Gap list | `Docs/ROAD_ENV_GAP_LIST.md`: 110 items, status, frequency on Almora–Ranikhet, priority, source, effort, build status, design-value risk table, agreed placement rules |
+| Research | `Docs/Research/ROADSIDE_STANDARDS.md` (IRC / MoRTH clauses read, S1–S28), `ROADSIDE_GAMES.md` (ETS2/ATS/SnowRunner/… checklist), `ROADSIDE_PHOTOS.md` (Kumaon photos, licences, frequencies) |
+| Builder + tests (Blender) | `Tools/blender/roadside/` (uses `Tools/blender/hts_infra.py`) |
+| Kit manifest | `Data/Furniture/RoadsideKit/roadside_kit_manifest.json`: sizes, bboxes, slots, collision, layout / spacing rules with sources, wire sockets |
+| Import manifest | `Data/Furniture/RoadsideKit/import_manifest.tsv` |
+| Decals manifest | `Data/Furniture/RoadsideKit/wear_decals_manifest.json` |
+| Imported meshes | `Content/HimalayanTruckSim/Roads/Accessories/SM_HTS_Rd_*` (121) + the 14 `M_HTS_Infra_*` / `M_HTS_Sign_*` slot materials |
+| Source FBX and in-engine frames (not in git) | `D:\HimalayanTruckSim_UE\assets\env_gap\road_accessories\<category>\` (FBX), `claude_temp\env_gap\frames\` (64 frames) |
+
+## Pieces (121), by category folder
+
+| Category | Pieces |
+|---|---|
+| stones | IRC:8 km stones NH / SH / MDR / NH 5th / ODR, 200 m stone, boundary stone |
+| signs | IRC:67 600 mm warning triangles: hairpin L/R, curve L/R, bends, narrow road / bridge, steep up / down, falling rocks, men at work, gravel, slippery, speed breaker, school, cattle, blank |
+| | 600 mm mandatory circles: horn, no overtaking, speed 20/30/40, no entry, no parking, no trucks, height 4.5 m |
+| | banded GI post, chevrons, hazard markers, slogan boards (our own wording) |
+| delineators | steel 1.0 m, concrete 0.9 m, parapet-top |
+| parapets | SP:48 0.45 × 0.60 blocks L2/L3/L4 plain, L3 black/white, L3 yellow/black, L2/L3 whitewashed |
+| barriers | W-beam L4 + end, NJ concrete L3/L6 + end, pipe railing, kerbs, barbed / bamboo fence |
+| walls | retaining wall with weep holes, breast wall, gabion 2 × 1 × 1 |
+| drainage | 60 × 60 drain, saucer drain, scupper outlet, NP4 1200 culvert headwall, catch pit, causeway post |
+| utilities | PSC 8 m LT pole, PSC 9 m 11 kV pole, rail pole, stay set, LT wire span, double-pole transformer, mobile tower, water tank, HDPE pipe |
+| shrines | small shrine, stone shrine, temple flag, bell frame, prayer flags, memorial |
+| water | naula, standpost |
+| traffic_calming | IRC:99 humps (3.0 m, 3.7 m chord), road studs W/R/Y |
+| roadside_shops, shelters, props | chai stall, dhaba shed, fruit stall, brake-water point, tyre sign, bus shelter, tin waiting shed, chabutra, check-post hut, plastic chair, charpai, bench, gravel heap |
+| buildings | Kumaoni houses A (stone, 2 storeys, balcony), B (limewashed with a gerua band), C (bazaar house, shops below), Ruin; RCC frame; cowshed |
+| hazards, road_works, bridges, lights | landslide debris, fallen pine; tar boiler, labour tent; Bailey panel; tube light, bulb |
+
+**Conventions** are those of `hts_infra`:
+- 1 unit = 1 m, travel +X, the driver's left +Y, Z up, origin on the ground.
+- Signs and stones face −X.
+- Roadside fronts face −Y, toward the road.
+- Sign plates are modelled in their post's frame.
+- Colour is vertex colour × the shared tileable sets.
+- Nanite on for every piece except glass companions.
+- UCX collision.
+
+## Runbook
+
+1. **Build and test (Blender 5.2, headless, no render):** in `Tools/blender/roadside/`, run `bash run_tests.sh --export <out>`. The tests:
+   - `check_env_gap_kit.py`: sizes against the IRC clauses, pictograms inside their field, paint rules, collision, FBX export.
+   - `check_km_lettering.py`: IRC:8 margins, text heights, script cycle.
+   - `check_wear_decals.py`: decal border alpha, coverage, normals.
+   - `break_env_gap_kit.py`: missing textures, a bad output folder, stale files, odd paths.
+   - Pass `--python-exit-code 1` to Blender, or a crash still exits 0.
+2. **Import (headless commandlet, editor lock):**
+   - First `-run=HtsWorldGen -Task=InfraMaterials -Dest=/Game/HimalayanTruckSim/Roads/Accessories`.
+   - Then `-Task=ImportAssets -Manifest=Data/Furniture/RoadsideKit/import_manifest.tsv` (kind fbxkit: Nanite, UCX collision, vertex colour Replace).
+   - From Git Bash, set `MSYS_NO_PATHCONV=1`, or `/Game/...` turns into a Windows path.
+   - A changed mesh needs a FRESH import (delete its `.uasset` first). A `-Replace` re-import keeps the old options.
+3. **Check:** `powershell -ExecutionPolicy Bypass -File Tools/blender/roadside/check_ue_import.ps1 -Log <import log> -Manifest <roadside_kit_manifest.json>` checks size (within 1 cm), collision, Nanite and vertex colour per mesh.
+4. **Frames (private copy only):** `ue_frames.py`, started with `UnrealEditor.exe <copy> -ExecCmds="py …/ue_frames.py" -unattended`. Notes:
+   - Not `-ExecutePythonScript`: it quits after running the script.
+   - Not `new_level()` from a tick: it crashes the editor in GC.
+   - Make and save assets before spawning.
+
+## Status (claims)
+
+| Claim | State |
+|---|---|
+| Kit sizes / rules | Tested: 968 checks with export, 52 lettering, 47 decals, 6 break |
+| Private-copy import (HtsDevInfra) | Tested: 708 / 708 |
+| In-engine frames against the Sarna Garden road photo | Done; the head reviewed them on 30 Oct |
+| Main import | Tested (30 Oct, headless under the editor lock "env-gap", about 2 min): 14 materials + 121 meshes, 0 failed; `check_ue_import.ps1` 726 / 726 |
+| Placement on the corridor | Not done. Rules agreed with road-real-scale (gap list "Placement rules"); placement is theirs |
+| In-game | Not tested |
+
+## Risks
+
+- About half the sizes are design values (shops, shrines, houses, pole fittings, plate sizes not in the code text). See the gap list's risk table.
+- Hindi place names on km stones come out about 33 mm tall: the 250 mm face limits long words, against 80 mm in IRC:8.
+- The demo km numbers are corridor chainage, not NH 109 chainage.
+- The palette is bright, the same finding as the toll kit.
+- Decal materials exist only in the private copy.

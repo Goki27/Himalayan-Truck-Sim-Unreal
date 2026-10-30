@@ -1,0 +1,3152 @@
+{
+ "kit": "roadside_kit",
+ "version": 1,
+ "units": "m",
+ "convention": "Z up, travel / front +X, left +Y, origin on the ground",
+ "generated": "2026-10-30 17:56",
+ "pieces": {
+  "SM_HTS_Rd_KmStone_NH": {
+   "group": "stone",
+   "tris": 224,
+   "size": [
+    0.27,
+    0.37,
+    0.96
+   ],
+   "bbox": [
+    -0.135,
+    0.135,
+    -0.185,
+    0.185,
+    -0.3,
+    0.66
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:8 plate 1; NH dome canary yellow; lettering by the placer (80 / 100 / 130 mm)",
+   "folder": "stones"
+  },
+  "SM_HTS_Rd_KmStone_SH": {
+   "group": "stone",
+   "tris": 224,
+   "size": [
+    0.27,
+    0.37,
+    0.96
+   ],
+   "bbox": [
+    -0.135,
+    0.135,
+    -0.185,
+    0.185,
+    -0.3,
+    0.66
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:8 plate 1; SH dome green",
+   "folder": "stones"
+  },
+  "SM_HTS_Rd_KmStone_MDR": {
+   "group": "stone",
+   "tris": 224,
+   "size": [
+    0.27,
+    0.37,
+    0.96
+   ],
+   "bbox": [
+    -0.135,
+    0.135,
+    -0.185,
+    0.185,
+    -0.3,
+    0.66
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:8 plate 1; MDR dome white",
+   "folder": "stones"
+  },
+  "SM_HTS_Rd_KmStone_NH_5th": {
+   "group": "stone",
+   "tris": 256,
+   "size": [
+    0.27,
+    0.52,
+    1.375
+   ],
+   "bbox": [
+    -0.135,
+    0.135,
+    -0.26,
+    0.26,
+    -0.3,
+    1.075
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:8 plate 2; every 5th km",
+   "folder": "stones"
+  },
+  "SM_HTS_Rd_KmStone_ODR": {
+   "group": "stone",
+   "tris": 106,
+   "size": [
+    0.2,
+    0.37,
+    0.785
+   ],
+   "bbox": [
+    -0.1,
+    0.1,
+    -0.185,
+    0.185,
+    -0.3,
+    0.485
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:8 plate 3; ODR / village road, flat top",
+   "folder": "stones"
+  },
+  "SM_HTS_Rd_HmStone": {
+   "group": "stone",
+   "tris": 170,
+   "size": [
+    0.1,
+    0.3,
+    1.15
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.15,
+    0.15,
+    -0.6,
+    0.55
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:26; outline design",
+   "folder": "stones"
+  },
+  "SM_HTS_Rd_BoundaryStone": {
+   "group": "stone",
+   "tris": 92,
+   "size": [
+    0.15,
+    0.15,
+    0.9
+   ],
+   "bbox": [
+    -0.075,
+    0.075,
+    -0.075,
+    0.075,
+    -0.6,
+    0.3
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:25",
+   "folder": "stones"
+  },
+  "SM_HTS_Rd_Delineator_Steel": {
+   "group": "delineator",
+   "tris": 468,
+   "size": [
+    0.2,
+    0.2,
+    1.25
+   ],
+   "bbox": [
+    -0.1,
+    0.1,
+    -0.1,
+    0.1,
+    -0.25,
+    1.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "delineators"
+  },
+  "SM_HTS_Rd_Delineator_Conc": {
+   "group": "delineator",
+   "tris": 202,
+   "size": [
+    0.154,
+    0.15,
+    1.2
+   ],
+   "bbox": [
+    -0.077,
+    0.077,
+    -0.075,
+    0.075,
+    -0.3,
+    0.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "delineators"
+  },
+  "SM_HTS_Rd_Delineator_Parapet": {
+   "group": "delineator",
+   "tris": 132,
+   "size": [
+    0.084,
+    0.08,
+    0.3
+   ],
+   "bbox": [
+    -0.042,
+    0.042,
+    -0.04,
+    0.04,
+    0.0,
+    0.3
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": "origin = parapet top",
+   "folder": "delineators"
+  },
+  "SM_HTS_Rd_SignPost_H2p6": {
+   "group": "sign",
+   "tris": 756,
+   "size": [
+    0.3,
+    0.3,
+    3.2
+   ],
+   "bbox": [
+    -0.15,
+    0.15,
+    -0.15,
+    0.15,
+    -0.6,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "post axis = origin; plates use the same transform",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_Blank": {
+   "group": "sign",
+   "tris": 289,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle, lower edge 2.0 m",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_HairpinL": {
+   "group": "sign",
+   "tris": 396,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_HairpinR": {
+   "group": "sign",
+   "tris": 396,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_CurveL": {
+   "group": "sign",
+   "tris": 380,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_CurveR": {
+   "group": "sign",
+   "tris": 380,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_Bends": {
+   "group": "sign",
+   "tris": 412,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_NarrowRoad": {
+   "group": "sign",
+   "tris": 325,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_SteepDown": {
+   "group": "sign",
+   "tris": 290,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_FallingRocks": {
+   "group": "sign",
+   "tris": 307,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_Blank": {
+   "group": "sign",
+   "tris": 474,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 circle",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_Horn": {
+   "group": "sign",
+   "tris": 480,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "compulsory sound horn, Fig 14.57",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_NoOvertake": {
+   "group": "sign",
+   "tris": 490,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "overtaking prohibited, Fig 14.23",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_Chevron": {
+   "group": "sign",
+   "tris": 902,
+   "size": [
+    0.24,
+    0.45,
+    2.32
+   ],
+   "bbox": [
+    -0.12,
+    0.12,
+    -0.225,
+    0.225,
+    -0.5,
+    1.82
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_Chevron_R": {
+   "group": "sign",
+   "tris": 902,
+   "size": [
+    0.24,
+    0.45,
+    2.32
+   ],
+   "bbox": [
+    -0.12,
+    0.12,
+    -0.225,
+    0.225,
+    -0.5,
+    1.82
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_HazardMarker_L": {
+   "group": "sign",
+   "tris": 303,
+   "size": [
+    0.2,
+    0.3,
+    1.65
+   ],
+   "bbox": [
+    -0.1,
+    0.1,
+    -0.15,
+    0.15,
+    -0.4,
+    1.25
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_HazardMarker_R": {
+   "group": "sign",
+   "tris": 303,
+   "size": [
+    0.2,
+    0.3,
+    1.65
+   ],
+   "bbox": [
+    -0.1,
+    0.1,
+    -0.15,
+    0.15,
+    -0.4,
+    1.25
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_Parapet_L2": {
+   "group": "parapet",
+   "tris": 964,
+   "size": [
+    2.0,
+    0.45,
+    0.75
+   ],
+   "bbox": [
+    -1.0,
+    1.0,
+    -0.225,
+    0.225,
+    -0.15,
+    0.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "SP:48 dry rubble block; gaps 0.6-1.0 m by the placer",
+   "folder": "parapets"
+  },
+  "SM_HTS_Rd_Parapet_L3": {
+   "group": "parapet",
+   "tris": 1412,
+   "size": [
+    3.0,
+    0.45,
+    0.75
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -0.225,
+    0.225,
+    -0.15,
+    0.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "SP:48 dry rubble block; gaps 0.6-1.0 m by the placer",
+   "folder": "parapets"
+  },
+  "SM_HTS_Rd_Parapet_L4": {
+   "group": "parapet",
+   "tris": 1872,
+   "size": [
+    4.0,
+    0.45,
+    0.75
+   ],
+   "bbox": [
+    -2.0,
+    2.0,
+    -0.225,
+    0.225,
+    -0.15,
+    0.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "SP:48 dry rubble block; gaps 0.6-1.0 m by the placer",
+   "folder": "parapets"
+  },
+  "SM_HTS_Rd_Parapet_L3_BW": {
+   "group": "parapet",
+   "tris": 160,
+   "size": [
+    3.0,
+    0.45,
+    0.749
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -0.225,
+    0.225,
+    -0.15,
+    0.599
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "parapets"
+  },
+  "SM_HTS_Rd_Parapet_L3_YB": {
+   "group": "parapet",
+   "tris": 160,
+   "size": [
+    3.0,
+    0.45,
+    0.749
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -0.225,
+    0.225,
+    -0.15,
+    0.599
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "parapets"
+  },
+  "SM_HTS_Rd_Parapet_L3_WW": {
+   "group": "parapet",
+   "tris": 148,
+   "size": [
+    3.002,
+    0.452,
+    0.749
+   ],
+   "bbox": [
+    -1.501,
+    1.501,
+    -0.226,
+    0.226,
+    -0.15,
+    0.599
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "parapets"
+  },
+  "SM_HTS_Rd_Parapet_L2_WW": {
+   "group": "parapet",
+   "tris": 148,
+   "size": [
+    2.002,
+    0.452,
+    0.749
+   ],
+   "bbox": [
+    -1.001,
+    1.001,
+    -0.226,
+    0.226,
+    -0.15,
+    0.599
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "parapets"
+  },
+  "SM_HTS_Rd_WBeam_L4": {
+   "group": "barrier",
+   "tris": 704,
+   "size": [
+    4.32,
+    0.09,
+    1.81
+   ],
+   "bbox": [
+    -0.16,
+    4.16,
+    -0.087,
+    0.003,
+    -1.1,
+    0.71
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "origin = foot of the first post; next piece at x + 4",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_WBeam_End": {
+   "group": "barrier",
+   "tris": 572,
+   "size": [
+    4.375,
+    0.4,
+    1.81
+   ],
+   "bbox": [
+    -4.3,
+    0.075,
+    -0.25,
+    0.15,
+    -1.1,
+    0.71
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "approach end, runs to -X",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_Drain_L4": {
+   "group": "drain",
+   "tris": 412,
+   "size": [
+    4.0,
+    0.8,
+    0.6
+   ],
+   "bbox": [
+    0.0,
+    4.0,
+    -0.4,
+    0.4,
+    -0.6,
+    0.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 0,
+   "note": "below road level; hill side",
+   "folder": "drainage"
+  },
+  "SM_HTS_Rd_Culvert_Head_D1200": {
+   "group": "drain",
+   "tris": 1822,
+   "size": [
+    3.601,
+    2.4,
+    2.926
+   ],
+   "bbox": [
+    -1.801,
+    1.801,
+    -0.9,
+    1.5,
+    -0.401,
+    2.525
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 2,
+   "note": "outlet headwall; origin = pipe invert at the outlet",
+   "folder": "drainage"
+  },
+  "SM_HTS_Rd_Pole_PSC8_LT": {
+   "group": "utility",
+   "tris": 1150,
+   "size": [
+    0.15,
+    0.297,
+    8.0
+   ],
+   "bbox": [
+    -0.075,
+    0.075,
+    -0.125,
+    0.172,
+    -1.5,
+    6.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "PSC 8 m LT pole, 4 shackles; sockets in the manifest layout",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_Pole_PSC9_11kV": {
+   "group": "utility",
+   "tris": 1276,
+   "size": [
+    0.16,
+    1.227,
+    9.25
+   ],
+   "bbox": [
+    -0.08,
+    0.08,
+    -0.613,
+    0.613,
+    -1.5,
+    7.75
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "PSC 9 m 11 kV pole, V arm + 3 pin insulators",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_Pole_Rail9": {
+   "group": "utility",
+   "tris": 730,
+   "size": [
+    0.24,
+    0.3,
+    9.0
+   ],
+   "bbox": [
+    -0.12,
+    0.12,
+    -0.12,
+    0.18,
+    -1.5,
+    7.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "old rail-section pole (hill towns)",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_Transformer_DP": {
+   "group": "utility",
+   "tris": 5792,
+   "size": [
+    3.8,
+    0.94,
+    9.0
+   ],
+   "bbox": [
+    -1.9,
+    1.9,
+    -0.47,
+    0.47,
+    -1.5,
+    7.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Rubber"
+   ],
+   "collision_boxes": 3,
+   "note": "double-pole transformer structure",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_Pole_Stay": {
+   "group": "utility",
+   "tris": 116,
+   "size": [
+    0.5,
+    2.753,
+    7.201
+   ],
+   "bbox": [
+    -0.25,
+    0.25,
+    0.097,
+    2.85,
+    -1.2,
+    6.001
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 0,
+   "note": "stay set, origin = pole axis",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_Wire_LT_Span40": {
+   "group": "utility",
+   "tris": 960,
+   "size": [
+    40.001,
+    0.008,
+    1.859
+   ],
+   "bbox": [
+    -0.0,
+    40.0,
+    0.115,
+    0.124,
+    4.446,
+    6.304
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "LT span 40 m, scale x to the span",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_Shrine_Small": {
+   "group": "shrine",
+   "tris": 1130,
+   "size": [
+    1.3,
+    1.4,
+    2.7
+   ],
+   "bbox": [
+    -0.65,
+    0.65,
+    -0.8,
+    0.6,
+    -0.2,
+    2.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "shrines"
+  },
+  "SM_HTS_Rd_Shrine_Stone": {
+   "group": "shrine",
+   "tris": 704,
+   "size": [
+    1.24,
+    1.2,
+    1.462
+   ],
+   "bbox": [
+    -0.62,
+    0.62,
+    -0.6,
+    0.6,
+    -0.15,
+    1.312
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "shrines"
+  },
+  "SM_HTS_Rd_Shrine_Flag": {
+   "group": "shrine",
+   "tris": 624,
+   "size": [
+    0.562,
+    0.873,
+    4.3
+   ],
+   "bbox": [
+    -0.306,
+    0.256,
+    -0.253,
+    0.62,
+    -0.3,
+    4.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Stone"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "shrines"
+  },
+  "SM_HTS_Rd_Shrine_BellFrame": {
+   "group": "shrine",
+   "tris": 4764,
+   "size": [
+    2.1,
+    0.133,
+    2.6
+   ],
+   "bbox": [
+    -1.05,
+    1.05,
+    -0.066,
+    0.066,
+    -0.3,
+    2.3
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "shrines"
+  },
+  "SM_HTS_Rd_Hump_C3p0": {
+   "group": "calming",
+   "tris": 566,
+   "size": [
+    3.0,
+    7.0,
+    0.105
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -3.5,
+    3.5,
+    -0.005,
+    0.1
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:99-2018, 20 km/h, R 11 m",
+   "folder": "traffic_calming"
+  },
+  "SM_HTS_Rd_Hump_C3p7": {
+   "group": "calming",
+   "tris": 566,
+   "size": [
+    3.7,
+    7.0,
+    0.105
+   ],
+   "bbox": [
+    -1.85,
+    1.85,
+    -3.5,
+    3.5,
+    -0.005,
+    0.1
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "IRC:99-1988, R 17 m",
+   "folder": "traffic_calming"
+  },
+  "SM_HTS_Rd_RoadStud": {
+   "group": "calming",
+   "tris": 34,
+   "size": [
+    0.1,
+    0.1,
+    0.02
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.05,
+    0.05,
+    -0.0,
+    0.02
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:35 5.4 colour rules",
+   "folder": "traffic_calming"
+  },
+  "SM_HTS_Rd_RoadStud_R": {
+   "group": "calming",
+   "tris": 34,
+   "size": [
+    0.1,
+    0.1,
+    0.02
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.05,
+    0.05,
+    -0.0,
+    0.02
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:35 5.4 colour rules",
+   "folder": "traffic_calming"
+  },
+  "SM_HTS_Rd_RoadStud_Y": {
+   "group": "calming",
+   "tris": 34,
+   "size": [
+    0.1,
+    0.1,
+    0.02
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.05,
+    0.05,
+    -0.0,
+    0.02
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:35 5.4 colour rules",
+   "folder": "traffic_calming"
+  },
+  "SM_HTS_Rd_Scupper_Outlet": {
+   "group": "drain",
+   "tris": 1116,
+   "size": [
+    2.6,
+    1.8,
+    1.4
+   ],
+   "bbox": [
+    -1.3,
+    1.3,
+    -0.8,
+    1.0,
+    -0.2,
+    1.2
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone"
+   ],
+   "collision_boxes": 2,
+   "note": "",
+   "folder": "drainage"
+  },
+  "SM_HTS_Rd_CatchPit": {
+   "group": "drain",
+   "tris": 326,
+   "size": [
+    1.014,
+    1.0,
+    0.82
+   ],
+   "bbox": [
+    -0.507,
+    0.507,
+    -0.5,
+    0.5,
+    -0.82,
+    0.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "drainage"
+  },
+  "SM_HTS_Rd_CausewayPost": {
+   "group": "drain",
+   "tris": 302,
+   "size": [
+    0.3,
+    0.3,
+    1.4
+   ],
+   "bbox": [
+    -0.15,
+    0.15,
+    -0.15,
+    0.15,
+    -0.5,
+    0.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "drainage"
+  },
+  "SM_HTS_Rd_ChaiStall": {
+   "group": "shop",
+   "tris": 1848,
+   "size": [
+    2.7,
+    2.8,
+    2.379
+   ],
+   "bbox": [
+    -1.35,
+    1.35,
+    -1.65,
+    1.15,
+    0.0,
+    2.379
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 2,
+   "note": "",
+   "glass_companion": "SM_HTS_Rd_ChaiStall_Glass",
+   "folder": "roadside_shops"
+  },
+  "SM_HTS_Rd_ChaiStall_Glass": {
+   "group": "glass",
+   "tris": 168,
+   "size": [
+    1.12,
+    0.114,
+    0.18
+   ],
+   "bbox": [
+    -1.06,
+    0.06,
+    0.803,
+    0.917,
+    1.24,
+    1.42
+   ],
+   "slots": [
+    "M_HTS_Infra_Glass_Clear"
+   ],
+   "collision_boxes": 0,
+   "note": "glass of SM_HTS_Rd_ChaiStall: placed with the same transform",
+   "folder": "roadside_shops"
+  },
+  "SM_HTS_Rd_Dhaba_Shed": {
+   "group": "shop",
+   "tris": 2458,
+   "size": [
+    6.4,
+    4.52,
+    2.795
+   ],
+   "bbox": [
+    -3.2,
+    3.2,
+    -2.32,
+    2.2,
+    -0.005,
+    2.79
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Display"
+   ],
+   "collision_boxes": 8,
+   "note": "",
+   "folder": "roadside_shops"
+  },
+  "SM_HTS_Rd_PlasticChair": {
+   "group": "prop",
+   "tris": 416,
+   "size": [
+    0.534,
+    0.566,
+    0.897
+   ],
+   "bbox": [
+    -0.267,
+    0.267,
+    -0.257,
+    0.309,
+    -0.003,
+    0.894
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "props"
+  },
+  "SM_HTS_Rd_Charpai": {
+   "group": "prop",
+   "tris": 1160,
+   "size": [
+    1.9,
+    0.9,
+    0.45
+   ],
+   "bbox": [
+    -0.95,
+    0.95,
+    -0.45,
+    0.45,
+    -0.0,
+    0.45
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "props"
+  },
+  "SM_HTS_Rd_Bench_Wood": {
+   "group": "prop",
+   "tris": 220,
+   "size": [
+    1.5,
+    0.34,
+    0.45
+   ],
+   "bbox": [
+    -0.75,
+    0.75,
+    -0.17,
+    0.17,
+    0.0,
+    0.45
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "props"
+  },
+  "SM_HTS_Rd_BusShelter": {
+   "group": "shelter",
+   "tris": 1516,
+   "size": [
+    4.42,
+    2.2,
+    2.82
+   ],
+   "bbox": [
+    -2.21,
+    2.21,
+    -1.1,
+    1.1,
+    -0.1,
+    2.72
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Display"
+   ],
+   "collision_boxes": 5,
+   "note": "",
+   "folder": "shelters"
+  },
+  "SM_HTS_Rd_SafetyBoard": {
+   "group": "board",
+   "tris": 1139,
+   "size": [
+    0.3,
+    1.2,
+    2.35
+   ],
+   "bbox": [
+    -0.15,
+    0.15,
+    -0.6,
+    0.6,
+    -0.5,
+    1.85
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SafetyBoard_2": {
+   "group": "board",
+   "tris": 1165,
+   "size": [
+    0.3,
+    1.2,
+    2.35
+   ],
+   "bbox": [
+    -0.15,
+    0.15,
+    -0.6,
+    0.6,
+    -0.5,
+    1.85
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SafetyBoard_3": {
+   "group": "board",
+   "tris": 1260,
+   "size": [
+    0.3,
+    1.2,
+    2.35
+   ],
+   "bbox": [
+    -0.15,
+    0.15,
+    -0.6,
+    0.6,
+    -0.5,
+    1.85
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_TyreSign": {
+   "group": "shop",
+   "tris": 1378,
+   "size": [
+    0.247,
+    1.098,
+    1.169
+   ],
+   "bbox": [
+    -0.124,
+    0.124,
+    -0.549,
+    0.549,
+    -0.249,
+    0.92
+   ],
+   "slots": [
+    "M_HTS_Infra_Rubber",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "roadside_shops"
+  },
+  "SM_HTS_Rd_Heap_Gravel": {
+   "group": "prop",
+   "tris": 138,
+   "size": [
+    2.438,
+    1.581,
+    0.56
+   ],
+   "bbox": [
+    -1.21,
+    1.229,
+    -0.816,
+    0.764,
+    0.0,
+    0.56
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "props"
+  },
+  "SM_HTS_Rd_SignW_MenAtWork": {
+   "group": "sign",
+   "tris": 321,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_Gravel": {
+   "group": "sign",
+   "tris": 341,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_Slippery": {
+   "group": "sign",
+   "tris": 405,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_SpeedBreaker": {
+   "group": "sign",
+   "tris": 302,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_School": {
+   "group": "sign",
+   "tris": 347,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_Cattle": {
+   "group": "sign",
+   "tris": 307,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_NarrowBridge": {
+   "group": "sign",
+   "tris": 333,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignW_SteepUp": {
+   "group": "sign",
+   "tris": 290,
+   "size": [
+    0.1,
+    0.6,
+    0.52
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "IRC:67 600 triangle; pictogram traced from memory of the figure [design]",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_Speed20": {
+   "group": "sign",
+   "tris": 524,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "speed limit",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_Speed30": {
+   "group": "sign",
+   "tris": 528,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "speed limit",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_Speed40": {
+   "group": "sign",
+   "tris": 515,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "speed limit",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_NoEntry": {
+   "group": "sign",
+   "tris": 514,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_NoParking": {
+   "group": "sign",
+   "tris": 534,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_White"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_NoTrucks": {
+   "group": "sign",
+   "tris": 497,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_SignM_Height4p5": {
+   "group": "sign",
+   "tris": 547,
+   "size": [
+    0.1,
+    0.6,
+    0.6
+   ],
+   "bbox": [
+    -0.05,
+    0.05,
+    -0.3,
+    0.3,
+    2.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_ConcBarrier_L3": {
+   "group": "barrier",
+   "tris": 196,
+   "size": [
+    3.0,
+    0.45,
+    0.9
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -0.225,
+    0.225,
+    0.0,
+    0.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_ConcBarrier_L6": {
+   "group": "barrier",
+   "tris": 340,
+   "size": [
+    6.0,
+    0.45,
+    0.9
+   ],
+   "bbox": [
+    -3.0,
+    3.0,
+    -0.225,
+    0.225,
+    0.0,
+    0.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_ConcBarrier_End": {
+   "group": "barrier",
+   "tris": 556,
+   "size": [
+    8.5,
+    0.45,
+    0.9
+   ],
+   "bbox": [
+    -8.5,
+    0.0,
+    -0.225,
+    0.225,
+    0.0,
+    0.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "end ramp toward -X",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_PipeRailing_L3": {
+   "group": "barrier",
+   "tris": 500,
+   "size": [
+    3.0,
+    0.2,
+    1.4
+   ],
+   "bbox": [
+    -0.1,
+    2.9,
+    -0.1,
+    0.1,
+    -0.4,
+    1.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "origin = first post; next piece at x + 3",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_Kerb_L0p5": {
+   "group": "barrier",
+   "tris": 56,
+   "size": [
+    0.5,
+    0.15,
+    0.3
+   ],
+   "bbox": [
+    -0.25,
+    0.25,
+    -0.075,
+    0.075,
+    -0.15,
+    0.15
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_Kerb_L0p5_Black": {
+   "group": "barrier",
+   "tris": 56,
+   "size": [
+    0.5,
+    0.15,
+    0.3
+   ],
+   "bbox": [
+    -0.25,
+    0.25,
+    -0.075,
+    0.075,
+    -0.15,
+    0.15
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_Fence_Barbed_L3": {
+   "group": "barrier",
+   "tris": 964,
+   "size": [
+    3.0,
+    0.064,
+    1.75
+   ],
+   "bbox": [
+    0.0,
+    3.0,
+    -0.04,
+    0.024,
+    -0.4,
+    1.35
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_Fence_Bamboo_L3": {
+   "group": "barrier",
+   "tris": 420,
+   "size": [
+    3.03,
+    0.12,
+    1.51
+   ],
+   "bbox": [
+    -0.03,
+    3.0,
+    -0.03,
+    0.09,
+    -0.3,
+    1.21
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "barriers"
+  },
+  "SM_HTS_Rd_Gabion_2x1x1": {
+   "group": "wall",
+   "tris": 2724,
+   "size": [
+    2.003,
+    1.013,
+    1.001
+   ],
+   "bbox": [
+    -1.001,
+    1.001,
+    -0.506,
+    0.506,
+    0.0,
+    1.001
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "walls"
+  },
+  "SM_HTS_Rd_RetainingWall_L3_H2": {
+   "group": "wall",
+   "tris": 600,
+   "size": [
+    3.0,
+    1.117,
+    2.0
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -0.02,
+    1.097,
+    0.0,
+    2.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Rubber"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "walls"
+  },
+  "SM_HTS_Rd_BreastWall_L3_H1p5": {
+   "group": "wall",
+   "tris": 258,
+   "size": [
+    3.0,
+    0.996,
+    1.5
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    0.004,
+    1.0,
+    0.0,
+    1.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Rubber"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "walls"
+  },
+  "SM_HTS_Rd_SaucerDrain_L4": {
+   "group": "drain",
+   "tris": 16,
+   "size": [
+    4.0,
+    0.6,
+    0.15
+   ],
+   "bbox": [
+    0.0,
+    4.0,
+    -0.3,
+    0.3,
+    -0.15,
+    -0.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "drainage"
+  },
+  "SM_HTS_Rd_MobileTower_30": {
+   "group": "utility",
+   "tris": 2956,
+   "size": [
+    6.8,
+    6.8,
+    30.524
+   ],
+   "bbox": [
+    -3.4,
+    3.4,
+    -3.4,
+    3.4,
+    -0.5,
+    30.024
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 2,
+   "note": "",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_WaterTank_1000L": {
+   "group": "utility",
+   "tris": 784,
+   "size": [
+    1.12,
+    1.12,
+    1.25
+   ],
+   "bbox": [
+    -0.56,
+    0.56,
+    -0.56,
+    0.56,
+    0.0,
+    1.25
+   ],
+   "slots": [
+    "M_HTS_Infra_Rubber"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_WaterPipe_L6": {
+   "group": "utility",
+   "tris": 264,
+   "size": [
+    6.005,
+    0.18,
+    0.12
+   ],
+   "bbox": [
+    -0.002,
+    6.002,
+    -0.08,
+    0.1,
+    0.0,
+    0.12
+   ],
+   "slots": [
+    "M_HTS_Infra_Rubber",
+    "M_HTS_Infra_Stone"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "utilities"
+  },
+  "SM_HTS_Rd_CheckPost_Hut": {
+   "group": "shelter",
+   "tris": 1144,
+   "size": [
+    4.392,
+    3.392,
+    2.81
+   ],
+   "bbox": [
+    -1.5,
+    2.892,
+    -1.892,
+    1.5,
+    -0.1,
+    2.71
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Display"
+   ],
+   "collision_boxes": 2,
+   "note": "boom: re-use SM_HTS_Toll_Boom_* / owned PoleBarrier",
+   "glass_companion": "SM_HTS_Rd_CheckPost_Hut_Glass",
+   "folder": "shelters"
+  },
+  "SM_HTS_Rd_CheckPost_Hut_Glass": {
+   "group": "glass",
+   "tris": 12,
+   "size": [
+    1.2,
+    0.02,
+    1.0
+   ],
+   "bbox": [
+    -0.6,
+    0.6,
+    -1.15,
+    -1.13,
+    1.0,
+    2.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Glass_Clear"
+   ],
+   "collision_boxes": 0,
+   "note": "glass of SM_HTS_Rd_CheckPost_Hut: placed with the same transform",
+   "folder": "shelters"
+  },
+  "SM_HTS_Rd_FruitStall": {
+   "group": "shop",
+   "tris": 2704,
+   "size": [
+    2.2,
+    1.4,
+    2.205
+   ],
+   "bbox": [
+    -1.1,
+    1.1,
+    -0.7,
+    0.7,
+    0.0,
+    2.205
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "roadside_shops"
+  },
+  "SM_HTS_Rd_BrakeWaterPoint": {
+   "group": "shop",
+   "tris": 696,
+   "size": [
+    1.0,
+    3.701,
+    1.6
+   ],
+   "bbox": [
+    -0.5,
+    0.5,
+    -0.7,
+    3.001,
+    0.0,
+    1.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Rubber",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "roadside_shops"
+  },
+  "SM_HTS_Rd_WaitingShed_Tin": {
+   "group": "shelter",
+   "tris": 1548,
+   "size": [
+    3.4,
+    2.5,
+    2.53
+   ],
+   "bbox": [
+    -1.7,
+    1.7,
+    -1.3,
+    1.2,
+    -0.1,
+    2.43
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Roof",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 2,
+   "note": "",
+   "folder": "shelters"
+  },
+  "SM_HTS_Rd_Chabutra": {
+   "group": "shelter",
+   "tris": 240,
+   "size": [
+    3.0,
+    3.0,
+    0.6
+   ],
+   "bbox": [
+    -1.5,
+    1.5,
+    -1.5,
+    1.5,
+    -0.1,
+    0.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "shelters"
+  },
+  "SM_HTS_Rd_RccFrame_2F": {
+   "group": "building",
+   "tris": 3336,
+   "size": [
+    6.4,
+    5.4,
+    4.9
+   ],
+   "bbox": [
+    -3.2,
+    3.2,
+    -2.7,
+    2.7,
+    -0.2,
+    4.7
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 11,
+   "note": "",
+   "folder": "buildings"
+  },
+  "SM_HTS_Rd_Cowshed": {
+   "group": "building",
+   "tris": 1186,
+   "size": [
+    5.697,
+    3.6,
+    2.6
+   ],
+   "bbox": [
+    -2.3,
+    3.397,
+    -1.8,
+    1.8,
+    -0.0,
+    2.6
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "buildings"
+  },
+  "SM_HTS_Rd_KumaoniHouse_A": {
+   "group": "building",
+   "tris": 5866,
+   "size": [
+    9.0,
+    6.8,
+    7.15
+   ],
+   "bbox": [
+    -4.5,
+    4.5,
+    -3.7,
+    3.1,
+    -0.3,
+    6.85
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 2,
+   "note": "",
+   "folder": "buildings"
+  },
+  "SM_HTS_Rd_PrayerFlags_L10": {
+   "group": "shrine",
+   "tris": 340,
+   "size": [
+    10.05,
+    0.05,
+    3.8
+   ],
+   "bbox": [
+    -0.025,
+    10.025,
+    -0.025,
+    0.025,
+    -0.3,
+    3.5
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "shrines"
+  },
+  "SM_HTS_Rd_MemorialStone": {
+   "group": "shrine",
+   "tris": 368,
+   "size": [
+    0.6,
+    0.4,
+    0.86
+   ],
+   "bbox": [
+    -0.3,
+    0.3,
+    -0.2,
+    0.2,
+    -0.1,
+    0.76
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "shrines"
+  },
+  "SM_HTS_Rd_Naula": {
+   "group": "water",
+   "tris": 680,
+   "size": [
+    2.092,
+    1.893,
+    3.025
+   ],
+   "bbox": [
+    -1.046,
+    1.046,
+    -0.946,
+    0.946,
+    -0.6,
+    2.425
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "water"
+  },
+  "SM_HTS_Rd_Standpost": {
+   "group": "water",
+   "tris": 250,
+   "size": [
+    1.0,
+    1.004,
+    1.0
+   ],
+   "bbox": [
+    -0.5,
+    0.5,
+    -0.504,
+    0.5,
+    -0.05,
+    0.95
+   ],
+   "slots": [
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 2,
+   "note": "",
+   "folder": "water"
+  },
+  "SM_HTS_Rd_Debris_Landslide": {
+   "group": "hazard",
+   "tris": 286,
+   "size": [
+    6.189,
+    4.483,
+    1.252
+   ],
+   "bbox": [
+    -2.922,
+    3.267,
+    -1.497,
+    2.986,
+    -0.052,
+    1.2
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "hazards"
+  },
+  "SM_HTS_Rd_Log_Pine": {
+   "group": "hazard",
+   "tris": 144,
+   "size": [
+    8.012,
+    0.935,
+    0.4
+   ],
+   "bbox": [
+    -4.008,
+    4.004,
+    -0.467,
+    0.468,
+    0.0,
+    0.4
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "hazards"
+  },
+  "SM_HTS_Rd_TarBoiler": {
+   "group": "works",
+   "tris": 568,
+   "size": [
+    2.003,
+    1.127,
+    1.905
+   ],
+   "bbox": [
+    -1.403,
+    0.6,
+    -0.563,
+    0.563,
+    -0.005,
+    1.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Rubber"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "road_works"
+  },
+  "SM_HTS_Rd_LabourTent": {
+   "group": "works",
+   "tris": 55,
+   "size": [
+    3.15,
+    2.0,
+    1.9
+   ],
+   "bbox": [
+    -1.575,
+    1.575,
+    -1.0,
+    1.0,
+    0.0,
+    1.9
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "road_works"
+  },
+  "SM_HTS_Rd_BaileyPanel": {
+   "group": "bridge",
+   "tris": 300,
+   "size": [
+    3.148,
+    0.15,
+    1.548
+   ],
+   "bbox": [
+    -0.05,
+    3.098,
+    -0.05,
+    0.1,
+    0.0,
+    1.548
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint"
+   ],
+   "collision_boxes": 1,
+   "note": "",
+   "folder": "bridges"
+  },
+  "SM_HTS_Rd_Lamp_TubeLight": {
+   "group": "light",
+   "tris": 48,
+   "size": [
+    1.24,
+    0.06,
+    0.072
+   ],
+   "bbox": [
+    -0.62,
+    0.62,
+    -0.03,
+    0.03,
+    -0.072,
+    0.0
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Lamp_White"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "lights"
+  },
+  "SM_HTS_Rd_Lamp_Bulb": {
+   "group": "light",
+   "tris": 88,
+   "size": [
+    0.06,
+    0.06,
+    0.32
+   ],
+   "bbox": [
+    -0.03,
+    0.03,
+    -0.03,
+    0.03,
+    -0.02,
+    0.3
+   ],
+   "slots": [
+    "M_HTS_Infra_Rubber",
+    "M_HTS_Infra_Lamp_White"
+   ],
+   "collision_boxes": 0,
+   "note": "",
+   "folder": "lights"
+  },
+  "SM_HTS_Rd_KumaoniHouse_B": {
+   "group": "building",
+   "tris": 2940,
+   "size": [
+    7.0,
+    5.7,
+    4.645
+   ],
+   "bbox": [
+    -3.5,
+    3.5,
+    -2.85,
+    2.85,
+    -0.3,
+    4.345
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 2,
+   "note": "limewashed single storey with gerua band, slate roof",
+   "folder": "buildings"
+  },
+  "SM_HTS_Rd_KumaoniHouse_C": {
+   "group": "building",
+   "tris": 8136,
+   "size": [
+    8.0,
+    7.8,
+    7.478
+   ],
+   "bbox": [
+    -4.0,
+    4.0,
+    -4.2,
+    3.6,
+    -0.3,
+    7.178
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 2,
+   "note": "bazaar house: two shutter shops below, balcony above",
+   "folder": "buildings"
+  },
+  "SM_HTS_Rd_KumaoniHouse_Ruin": {
+   "group": "building",
+   "tris": 2768,
+   "size": [
+    5.4,
+    4.8,
+    6.555
+   ],
+   "bbox": [
+    -2.7,
+    2.7,
+    -2.2,
+    2.6,
+    -0.3,
+    6.255
+   ],
+   "slots": [
+    "M_HTS_Infra_Stone",
+    "M_HTS_Infra_Concrete",
+    "M_HTS_Infra_Roof"
+   ],
+   "collision_boxes": 2,
+   "note": "abandoned stone house, upper walls and half the roof gone",
+   "folder": "buildings"
+  }
+ },
+ "piece_count": 121,
+ "tris_total": 102045,
+ "layout": {
+  "wbeam_post_pitch": 2.0,
+  "wbeam_min_run_m": 50.0,
+  "wbeam_on_curves_r_le": 450.0,
+  "wbeam_beyond_curve_m": 20.0,
+  "parapet_block_m": [
+   2.0,
+   3.0,
+   4.0
+  ],
+  "parapet_gap_m": [
+   0.6,
+   1.0
+  ],
+  "km_stone_side": "left from the starting station, beyond the shoulder, clear of the drain",
+  "hm_stones_m": [
+   200,
+   400,
+   600,
+   800
+  ],
+  "delineator_spacing_by_radius": {
+   "30": 6,
+   "50": 8,
+   "100": 12,
+   "200": 20,
+   "300": 25
+  },
+  "delineator_straight_m": [
+   50,
+   70
+  ],
+  "chevron_spacing_by_radius": {
+   "50": 15,
+   "100": 20,
+   "200": 30,
+   "300": 45,
+   "400": 60,
+   "500": 70
+  },
+  "chevron_before_curve": {
+   "50": 30,
+   "100": 40,
+   "200": 60,
+   "300": 90
+  },
+  "warning_sign_ahead_m": 45.0,
+  "sign_lateral_m": [
+   0.6,
+   3.0
+  ],
+  "sign_bottom_z": 2.0,
+  "cross_drains_per_km": [
+   8,
+   10
+  ],
+  "cross_drain_before_hairpin_m": 20.0,
+  "lt_pole_span_m": [
+   35.0,
+   45.0
+  ],
+  "pole_band_top_m": 1.25,
+  "hump_marking": "alternate 0.5 m black / white bands across the hump (IRC:35 11.1.2 checks simplified) [design]",
+  "hump_before_village_m": null,
+  "sockets": {
+   "SM_HTS_Rd_Pole_PSC8_LT": [
+    [
+     0.0,
+     0.12,
+     6.3
+    ],
+    [
+     0.0,
+     0.12,
+     5.95
+    ],
+    [
+     0.0,
+     0.12,
+     5.6
+    ],
+    [
+     0.0,
+     0.12,
+     5.25
+    ]
+   ],
+   "SM_HTS_Rd_Pole_PSC9_11kV": [
+    [
+     0,
+     -0.55,
+     7.38
+    ],
+    [
+     0,
+     0.55,
+     7.38
+    ],
+    [
+     0,
+     0,
+     7.73
+    ]
+   ],
+   "SM_HTS_Rd_Pole_Rail9": [
+    [
+     0.0,
+     0.13,
+     7.3
+    ],
+    [
+     0.0,
+     0.13,
+     6.95
+    ],
+    [
+     0.0,
+     0.13,
+     6.6
+    ],
+    [
+     0.0,
+     0.13,
+     6.25
+    ]
+   ],
+   "SM_HTS_Rd_Transformer_DP": [
+    [
+     -0.75,
+     0.0,
+     7.38
+    ],
+    [
+     0.0,
+     0.0,
+     7.38
+    ],
+    [
+     0.75,
+     0.0,
+     7.38
+    ]
+   ]
+  },
+  "conc_barrier_flare": {
+   "100": 17,
+   "80": 14,
+   "60": 11,
+   "40": 8
+  },
+  "conc_barrier_end_ramp_m": [
+   8.0,
+   9.0
+  ],
+  "gabion_box_m": [
+   2.0,
+   1.0,
+   1.0
+  ],
+  "weep_hole_grid_m": 1.0,
+  "house_front": "-Y (road side)",
+  "house_storey_m": 2.4,
+  "house_wall_m": 0.45
+ },
+ "folders": {
+  "stone": "stones",
+  "delineator": "delineators",
+  "sign": "signs",
+  "parapet": "parapets",
+  "barrier": "barriers",
+  "drain": "drainage",
+  "utility": "utilities",
+  "shrine": "shrines",
+  "calming": "traffic_calming",
+  "shop": "roadside_shops",
+  "shelter": "shelters",
+  "board": "signs",
+  "prop": "props",
+  "wall": "walls",
+  "building": "buildings",
+  "water": "water",
+  "hazard": "hazards",
+  "works": "road_works",
+  "bridge": "bridges",
+  "light": "lights"
+ }
+}

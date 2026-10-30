@@ -1,0 +1,11 @@
+{
+ "_note": "DEMO set for the in-engine lettering check. Distances use our corridor's 44 km (Almora -> Ranikhet, claude_temp/r1to1 corridor A); the real NH 109 chainage is NOT known, so 'km' here is corridor chainage from Almora [design]. The placed set must come from road-real-scale's route legs.",
+ "stones": [
+  {"id": "DEMO_K01", "cls": "NH", "route": "NH 109", "km": 1, "fwd": {"place": "RANIKHET", "hindi": "Ranikhet_6f01", "km": 43}, "back": {"place": "ALMORA", "hindi": "Almora_f642", "km": 1}},
+  {"id": "DEMO_K02", "cls": "NH", "route": "NH 109", "km": 2, "fwd": {"place": "RANIKHET", "hindi": "Ranikhet_6f01", "km": 42}, "back": {"place": "ALMORA", "hindi": "Almora_f642", "km": 2}},
+  {"id": "DEMO_K05", "cls": "NH", "route": "NH 109", "km": 5, "fwd": {"place": "RANIKHET", "hindi": "Ranikhet_6f01", "km": 39}, "back": {"place": "ALMORA", "hindi": "Almora_f642", "km": 5}},
+  {"id": "DEMO_K22", "cls": "NH", "route": "NH 87E", "km": 22, "fwd": {"place": "RANIKHET", "hindi": "Ranikhet_6f01", "km": 22}, "back": {"place": "ALMORA", "hindi": "Almora_f642", "km": 22}},
+  {"id": "DEMO_SH7", "cls": "SH", "route": "SH 37", "km": 7, "fwd": {"place": "DWARAHAT", "km": 18}, "back": {"place": "MAJKHALI", "km": 7}},
+  {"id": "DEMO_ODR3", "cls": "ODR", "route": "ODR", "km": 3, "fwd": {"place": "BISRA", "km": 2}, "back": {"place": "KOSI", "km": 3}}
+ ]
+}

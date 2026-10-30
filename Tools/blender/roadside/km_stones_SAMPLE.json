@@ -1,0 +1,14 @@
+{
+ "_note": "SAMPLE values for the tests only (not surveyed chainage). The real list comes from the corridor graph (road-real-scale): one row per stone.",
+ "stones": [
+  {"id": "SAMPLE_K12", "cls": "NH", "route": "NH 109", "km": 12,
+   "fwd": {"place": "RANIKHET", "hindi": "Ranikhet_6f01", "km": 32},
+   "back": {"place": "ALMORA", "hindi": "Almora_f642", "km": 12}},
+  {"id": "SAMPLE_K15", "cls": "NH", "route": "NH 109", "km": 15,
+   "fwd": {"place": "RANIKHET", "hindi": "Ranikhet_6f01", "km": 29},
+   "back": {"place": "ALMORA", "hindi": "Almora_f642", "km": 15}},
+  {"id": "SAMPLE_K108", "cls": "SH", "route": "SH 37", "km": 108,
+   "fwd": {"place": "KOSI", "hindi": "Kosi_0000", "km": 7},
+   "back": {"place": "ALMORA", "hindi": "Almora_f642", "km": 101}}
+ ]
+}

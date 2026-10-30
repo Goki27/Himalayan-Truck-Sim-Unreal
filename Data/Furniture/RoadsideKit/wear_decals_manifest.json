@@ -1,0 +1,73 @@
+{
+ "kit": "wear_decals",
+ "units": "m",
+ "px": 1024,
+ "decals": {
+  "Pothole": {
+   "albedo": "T_HTS_Decal_Pothole_A.png",
+   "normal": "T_HTS_Decal_Pothole_N.png",
+   "roughness": 0.55,
+   "size_m": [
+    1.2,
+    1.2
+   ],
+   "note": "pothole 0.6-1.0 m across, 50-100 mm deep",
+   "source": "generated (numpy), design values"
+  },
+  "Patch": {
+   "albedo": "T_HTS_Decal_Patch_A.png",
+   "normal": "T_HTS_Decal_Patch_N.png",
+   "roughness": 0.7,
+   "size_m": [
+    2.0,
+    1.2
+   ],
+   "note": "tar patch, rolled premix, raised 5-10 mm",
+   "source": "generated (numpy), design values"
+  },
+  "Cracks": {
+   "albedo": "T_HTS_Decal_Cracks_A.png",
+   "normal": "T_HTS_Decal_Cracks_N.png",
+   "roughness": 0.8,
+   "size_m": [
+    2.0,
+    2.0
+   ],
+   "note": "alligator / block cracking",
+   "source": "generated (numpy), design values"
+  },
+  "OilStain": {
+   "albedo": "T_HTS_Decal_OilStain_A.png",
+   "normal": "T_HTS_Decal_OilStain_N.png",
+   "roughness": 0.15,
+   "size_m": [
+    1.5,
+    1.5
+   ],
+   "note": "oil / diesel stain at stalls and parking",
+   "source": "generated (numpy), design values"
+  },
+  "PineNeedles": {
+   "albedo": "T_HTS_Decal_PineNeedles_A.png",
+   "normal": "T_HTS_Decal_PineNeedles_N.png",
+   "roughness": 0.85,
+   "size_m": [
+    3.0,
+    1.5
+   ],
+   "note": "chir pine needle mat on the shoulder (spring)",
+   "source": "generated (numpy), design values"
+  },
+  "Skid": {
+   "albedo": "T_HTS_Decal_Skid_A.png",
+   "normal": "T_HTS_Decal_Skid_N.png",
+   "roughness": 0.6,
+   "size_m": [
+    4.0,
+    0.6
+   ],
+   "note": "braking marks of a dual-tyre axle on a hairpin",
+   "source": "generated (numpy), design values"
+  }
+ }
+}

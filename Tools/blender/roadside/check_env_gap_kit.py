@@ -1,0 +1,238 @@
+"""Tests of the roadside kit (env gap batch 1), Blender headless:
+  "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python check_env_gap_kit.py -- [--export <dir>]
+Builds the kit in memory (make_env_gap_kit.build_all) and checks every piece against the real sizes of the Indian codes
+(claude_temp/env_gap/research/standards.md, tags S1..S27 there). Exit code 1 on any failure.
+Size convention of the kit (hts_infra): travel +X, left of the driver +Y, Z up, origin on the ground; a sign / stone face looks along -X (at the oncoming driver)."""
+import bpy, os, sys, math
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import make_env_gap_kit as K
+H = K.H
+
+ARGV = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+RESULTS = []
+
+
+def check(name, ok, detail=''):
+    RESULTS.append((name, bool(ok), detail))
+    print(('PASS  ' if ok else 'FAIL  ') + name + (('   ' + str(detail)) if detail != '' else ''))
+
+
+def near(a, b, tol=0.006): return abs(a - b) <= tol
+
+
+# piece: (size x, size y, z top above ground, tolerance, source). None = not checked. Sizes include plinths / plates as drawn in the code.
+SPEC = {
+    # IRC:8-1980 plates 1-3 [S4]: plinth 370 x 270 (ordinary), 520 x 270 (5th km), 370 x 200 (ODR / VR); total height above the road 660 / 1075 / 485
+    'SM_HTS_Rd_KmStone_NH':      (0.27, 0.37, 0.660, 0.006, 'IRC:8 plate 1'),
+    'SM_HTS_Rd_KmStone_SH':      (0.27, 0.37, 0.660, 0.006, 'IRC:8 plate 1'),
+    'SM_HTS_Rd_KmStone_MDR':     (0.27, 0.37, 0.660, 0.006, 'IRC:8 plate 1'),
+    'SM_HTS_Rd_KmStone_NH_5th':  (0.27, 0.52, 1.075, 0.006, 'IRC:8 plate 2'),
+    'SM_HTS_Rd_KmStone_ODR':     (0.20, 0.37, 0.485, 0.006, 'IRC:8 plate 3'),
+    # IRC:26-1967 [S5]: slab 100 mm thick; outline not readable: DESIGN width 0.30, 0.55 above ground
+    'SM_HTS_Rd_HmStone':         (0.10, 0.30, 0.55, 0.006, 'IRC:26 (thickness) + design value'),
+    # IRC:25-1967 [S6]: 150 mm square, 300 mm above ground
+    'SM_HTS_Rd_BoundaryStone':   (0.15, 0.15, 0.30, 0.006, 'IRC:25 plate'),
+    # IRC:SP:73 cl.9.4.1 [S8]: circular post 1.0 m high; IRC:79 [S7]: 800-900 concrete on hill roads (design 0.9, 0.15 square)
+    'SM_HTS_Rd_Delineator_Steel': (0.10, 0.10, 1.00, 0.012, 'IRC:SP:73 9.4.1'),
+    'SM_HTS_Rd_Delineator_Conc':  (0.15, 0.15, 0.90, 0.012, 'IRC:79 3.1'),
+    # IRC:79 cl.3.6/3.8: indicator on top of the parapet: design 0.30 m stub on a 0.45 wide parapet
+    'SM_HTS_Rd_Delineator_Parapet': (0.08, 0.08, 0.30, 0.012, 'IRC:79 3.8 + design value'),
+    # IRC:67 cl.4.3: lowest sign edge 2.0 m above the road; one 600 plate: post to 2.0 + 0.52 + 0.05
+    'SM_HTS_Rd_SignPost_H2p6':   (None, None, 2.60, 0.012, 'IRC:67 4.3'),
+    # IRC:67 Table 15.1: triangle 600 side (height 520) for <= 50 km/h; Table 14.4: circle 600
+    'SM_HTS_Rd_SignW_Blank':      (None, 0.600, None, 0.006, 'IRC:67 T15.1'),
+    'SM_HTS_Rd_SignM_Blank':      (None, 0.600, None, 0.006, 'IRC:67 T14.4'),
+    # chevron plate not in the code text: DESIGN 450 x 600 [mem]
+    'SM_HTS_Rd_Chevron':         (None, 0.45, None, 0.012, 'design value 450 x 600'),
+    # object hazard marker: DESIGN 300 x 900 [mem]
+    'SM_HTS_Rd_HazardMarker_L':  (None, 0.30, None, 0.012, 'design value 300 x 900'),
+    # IRC:SP:48 cl.9.4.1 [S10]: 0.45 thick, 0.60 high, blocks 2-6 m
+    'SM_HTS_Rd_Parapet_L2':      (2.0, 0.45, 0.60, 0.012, 'IRC:SP:48 9.4.1'),
+    'SM_HTS_Rd_Parapet_L3':      (3.0, 0.45, 0.60, 0.012, 'IRC:SP:48 9.4.1'),
+    'SM_HTS_Rd_Parapet_L4':      (4.0, 0.45, 0.60, 0.012, 'IRC:SP:48 9.4.1'),
+    'SM_HTS_Rd_Parapet_L3_BW':   (3.0, 0.45, 0.60, 0.012, 'IRC:SP:48 9.4.1 + IRC:35 14.3.5'),
+    'SM_HTS_Rd_Parapet_L3_YB':   (3.0, 0.45, 0.60, 0.012, 'IRC:SP:48 9.4.1 + BRO practice'),
+    'SM_HTS_Rd_Parapet_L3_WW':   (3.0, 0.45, 0.60, 0.012, 'IRC:SP:48 9.4.1 + photo Sarna Garden road, Ranikhet (CC BY-SA 3.0): plastered, whitewashed'),
+    'SM_HTS_Rd_Parapet_L2_WW':   (2.0, 0.45, 0.60, 0.012, 'same'),
+    # IRC:119 cl.4.6 [S9]: post 700 above ground, posts 2 m c/c; W-beam 310 deep
+    'SM_HTS_Rd_WBeam_L4':        (None, None, 0.70, 0.02, 'IRC:119 4.6'),
+    'SM_HTS_Rd_WBeam_End':       (None, None, 0.70, 0.02, 'IRC:119 4.10 (ramped end as design)'),
+    # IRC:SP:48 8.4.2.2: side drain 60 x 60 cm (top width 0.6, depth 0.6 below the edge)
+    'SM_HTS_Rd_Drain_L4':        (4.0, None, None, 0.02, 'IRC:SP:48 8.4.2.2'),
+    # IRC:SP:73 7.7 [S8]: NH pipe culvert NP4 >= 1200 mm
+    'SM_HTS_Rd_Culvert_Head_D1200': (None, None, None, 0.02, 'IRC:SP:73 7.7'),
+    # ---- batch 2. Poles: PSC 8 / 9 m (rate lists S25, snippet); planting depth 1/6 of the length + 0.2 [design, REC drawing not read]
+    'SM_HTS_Rd_Pole_PSC8_LT':     (None, None, 6.50, 0.03, 'PSC 8 m (S25) - 1.5 m planted [design]'),
+    'SM_HTS_Rd_Pole_PSC9_11kV':   (None, None, 7.75, 0.12, 'PSC 9 m (S25) - 1.5 m planted + pin insulators [design]'),
+    'SM_HTS_Rd_Pole_Rail9':       (None, None, 7.50, 0.03, 'rail pole 9 m [mem] - 1.5 m planted [design]'),
+    'SM_HTS_Rd_Transformer_DP':   (None, None, None, 0.05, 'double pole 9 m, 3 m apart, platform 4 m [mem/design]'),
+    'SM_HTS_Rd_Pole_Stay':        (None, None, None, 0.05, 'stay set [design]'),
+    'SM_HTS_Rd_Wire_LT_Span40':   (40.0, None, None, 0.05, 'span 40 m [design; 11 kV spans ~60 m S25]'),
+    # shrines, flags: photo-based design values (photos.md pending)
+    'SM_HTS_Rd_Shrine_Small':     (None, None, None, 0.05, 'design (photos)'),
+    'SM_HTS_Rd_Shrine_Stone':     (None, None, None, 0.05, 'design (photos)'),
+    'SM_HTS_Rd_Shrine_Flag':      (None, None, 4.0, 0.15, 'design (photos)'),
+    'SM_HTS_Rd_Shrine_BellFrame': (None, None, None, 0.05, 'design (photos)'),
+    # IRC:99-2018 Table 3.1 (read): 20 km/h circular hump chord 3.0 m, rise 100 mm; IRC:99-1988 (snippet): 3.7 m, 100 mm
+    'SM_HTS_Rd_Hump_C3p0':        (3.0, None, 0.10, 0.01, 'IRC:99-2018 T3.1'),
+    'SM_HTS_Rd_Hump_C3p7':        (3.7, None, 0.10, 0.01, 'IRC:99-1988 (snippet)'),
+    'SM_HTS_Rd_RoadStud':         (0.10, 0.10, 0.02, 0.005, 'design 100 x 100 x 20'),
+    # SP:48 8.10.5.12 (read): scupper gap 0.5-0.6 m, ~1 m abutments
+    'SM_HTS_Rd_Scupper_Outlet':   (2.6, None, None, 0.03, 'IRC:SP:48 8.10.5.12'),
+    'SM_HTS_Rd_CatchPit':         (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_CausewayPost':     (0.30, 0.30, None, 0.012, 'IRC:SP:48 Fig 8.15 (0.30 dia)'),
+    # shops, shelters, boards: design values (photos pending)
+    'SM_HTS_Rd_ChaiStall':        (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_Dhaba_Shed':       (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_PlasticChair':     (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_Charpai':          (1.90, 0.90, None, 0.03, 'design (traditional cot)'),
+    'SM_HTS_Rd_Bench_Wood':       (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_BusShelter':       (None, None, None, 0.05, 'design (IRC:80 gives the bay, not the shelter)'),
+    'SM_HTS_Rd_SafetyBoard':      (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_TyreSign':         (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_Heap_Gravel':      (None, None, None, 0.05, 'design'),
+    # ---- batch 3
+    'SM_HTS_Rd_ConcBarrier_L3':   (3.0, 0.45, 0.90, 0.012, 'precast <= 6 m (SP:73 9.7.3 read); NJ 900 / 450 [mem IRC:5 Fig 2]'),
+    'SM_HTS_Rd_ConcBarrier_L6':   (6.0, 0.45, 0.90, 0.012, 'same'),
+    'SM_HTS_Rd_ConcBarrier_End':  (None, 0.45, None, 0.012, 'end ramp 8-9 m (SP:73 9.7.3 read)'),
+    'SM_HTS_Rd_PipeRailing_L3':   (3.0, None, None, 0.03, 'SP:48 9.4.2 (type), sizes design'),
+    'SM_HTS_Rd_Kerb_L0p5':        (0.5, None, 0.15, 0.006, '150 barrier kerb [mem IS 5758], 0.5 block'),
+    'SM_HTS_Rd_Fence_Barbed_L3':  (3.0, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_Fence_Bamboo_L3':  (3.0, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_Gabion_2x1x1':     (2.0, 1.0, 1.0, 0.02, 'box 2 x 1 x 1 (MoRTH 2500 / IS 16014 snippet S21)'),
+    'SM_HTS_Rd_RetainingWall_L3_H2': (3.0, 1.10, 2.0, 0.02, 'SP:48 9.2.10.8: base 0.4H + 0.3, top 0.6, batter 1:3'),
+    'SM_HTS_Rd_BreastWall_L3_H1p5':  (3.0, None, 1.5, 0.02, 'SP:48 9.3.4: 1.5 m, batter 1:3'),
+    'SM_HTS_Rd_SaucerDrain_L4':   (4.0, 0.60, None, 0.02, 'SP:48 8.4.2.1 saucer; 0.6 wide (SP:48 8.4.2.2)'),
+    'SM_HTS_Rd_MobileTower_30':   (None, None, 30.0, 0.3, 'design 30 m lattice [mem]'),
+    'SM_HTS_Rd_WaterTank_1000L':  (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_WaterPipe_L6':     (6.0, None, None, 0.03, 'design 63 mm HDPE'),
+    'SM_HTS_Rd_CheckPost_Hut':    (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_FruitStall':       (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_BrakeWaterPoint':  (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_WaitingShed_Tin':  (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_Chabutra':         (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_RccFrame_2F':      (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_Cowshed':          (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_KumaoniHouse_A':   (None, None, None, 0.05, 'design (photos)'),
+    'SM_HTS_Rd_PrayerFlags_L10':  (10.0, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_MemorialStone':    (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_Naula':            (None, None, None, 0.05, 'design (photos)'),
+    'SM_HTS_Rd_Standpost':        (None, None, None, 0.03, 'design'),
+    'SM_HTS_Rd_Debris_Landslide': (None, None, None, 0.1, 'design'),
+    'SM_HTS_Rd_Log_Pine':         (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_TarBoiler':        (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_LabourTent':       (None, None, None, 0.05, 'design'),
+    'SM_HTS_Rd_BaileyPanel':      (3.15, None, 1.55, 0.05, 'pin centres 3.048 x 1.448, overall ~1.45-1.55 high (S27 Titagarh, read); lugs +-0.05'),
+    'SM_HTS_Rd_Lamp_TubeLight':   (None, None, None, 0.02, 'design'),
+    # ---- batch 4: Kumaoni houses (photos K3: stone / limewash with ochre band, slate roofs, likhai frames) [design]
+    'SM_HTS_Rd_KumaoniHouse_B':   (7.0, None, None, 0.05, 'design: 6 x 4.5 m single storey + attic, roof overhang 0.5'),
+    'SM_HTS_Rd_KumaoniHouse_C':   (8.0, None, None, 0.05, 'design: 7 x 6 m bazaar house, shop below'),
+    'SM_HTS_Rd_KumaoniHouse_Ruin': (5.4, None, None, 0.05, 'design: 5 x 4 m, plinth 0.2 each side, roof half gone'),
+}
+WARN_SYMBOLS = ['HairpinL', 'HairpinR', 'CurveL', 'CurveR', 'Bends', 'NarrowRoad', 'SteepDown', 'FallingRocks',
+                'MenAtWork', 'Gravel', 'Slippery', 'SpeedBreaker', 'School', 'Cattle', 'NarrowBridge', 'SteepUp']
+MAND_SYMBOLS = ['Horn', 'NoOvertake', 'Speed20', 'Speed30', 'Speed40', 'NoEntry', 'NoParking', 'NoTrucks', 'Height4p5']
+NEEDS_COLLISION = [n for n in SPEC if not n.startswith(('SM_HTS_Rd_SignW', 'SM_HTS_Rd_SignM', 'SM_HTS_Rd_Drain', 'SM_HTS_Rd_Delineator_Parapet', 'SM_HTS_Rd_Wire', 'SM_HTS_Rd_RoadStud', 'SM_HTS_Rd_Pole_Stay', 'SM_HTS_Rd_SaucerDrain', 'SM_HTS_Rd_WaterPipe', 'SM_HTS_Rd_PrayerFlags', 'SM_HTS_Rd_Lamp_'))]
+
+
+def loop_colours_at(me, zlo, zhi, slot=None):
+    """Mean vertex colour of every face whose centre lies at zlo <= z <= zhi (optionally of one material slot)."""
+    col = me.color_attributes.get('Col'); out = []
+    for poly in me.polygons:
+        if slot is not None and me.materials[poly.material_index].name != slot: continue
+        if not (zlo <= poly.center.z <= zhi): continue
+        cs = [col.data[li].color for li in poly.loop_indices]
+        out.append(tuple(sum(c[k] for c in cs) / len(cs) for k in range(3)))
+    return out
+
+
+def visible_size(me, zmin=0.005):
+    """Size x, y of the part above the ground (buried footings and anchors do not count)."""
+    vs = [v.co for v in me.vertices if v.co.z >= zmin]
+    return (max(v.x for v in vs) - min(v.x for v in vs), max(v.y for v in vs) - min(v.y for v in vs)) if vs else (0.0, 0.0)
+
+
+def is_dark(c): return max(c) < 0.12
+def is_light(c): return min(c) > 0.45
+def is_yellow(c): return c[0] > 0.45 and c[1] > 0.30 and c[2] < 0.15
+
+
+def run():
+    man = K.build_all(None, export=False)
+    P = man['pieces']
+    check('kit has pieces', len(P) >= len(SPEC), len(P))
+    for name, (sx, sy, ztop, tol, src) in SPEC.items():
+        if name not in P:
+            check('piece exists ' + name, False, src); continue
+        b = P[name]['bbox']; me = bpy.data.meshes.get(name)
+        size = visible_size(me) if (me and b[4] < -0.01 and b[5] > 0.05) else P[name]['size']      # wholly sunk pieces (drains): full size
+        if sx is not None: check('size x ' + name, near(size[0], sx, tol), '%.3f want %.3f (%s)' % (size[0], sx, src))
+        if sy is not None: check('size y ' + name, near(size[1], sy, tol), '%.3f want %.3f (%s)' % (size[1], sy, src))
+        if ztop is not None: check('top z ' + name, near(b[5], ztop, tol), '%.3f want %.3f (%s)' % (b[5], ztop, src))
+    for s in WARN_SYMBOLS: check('warning sign ' + s, 'SM_HTS_Rd_SignW_' + s in P)
+    for s in MAND_SYMBOLS: check('mandatory sign ' + s, 'SM_HTS_Rd_SignM_' + s in P)
+    for n, p in P.items():
+        check('name prefix ' + n, n.startswith('SM_HTS_Rd_'))
+        check('slots known ' + n, set(p['slots']) <= set(H.MATS), p['slots'])
+        check('tri budget ' + n, 0 < p['tris'] <= 60000, p['tris'])
+        b = p['bbox']
+        check('not floating ' + n, b[4] <= 0.001 or n.endswith('_Glass') or n.startswith(('SM_HTS_Rd_SignW', 'SM_HTS_Rd_SignM', 'SM_HTS_Rd_Chevron_Plate', 'SM_HTS_Rd_Wire', 'SM_HTS_Rd_PrayerFlags', 'SM_HTS_Rd_Lamp_')), b[4])
+        check('foundation depth ' + n, b[4] >= -1.6, b[4])          # poles are planted 1.5 m
+    for n in NEEDS_COLLISION:
+        if n in P: check('collision ' + n, P[n]['collision_boxes'] >= 1)
+    # paint rules
+    me = bpy.data.meshes.get('SM_HTS_Rd_SignPost_H2p6')
+    if me:
+        low = loop_colours_at(me, 0.02, 0.20, 'M_HTS_Infra_Paint'); mid = loop_colours_at(me, 0.30, 0.45, 'M_HTS_Infra_Paint')
+        check('sign post lowest band black (IRC:67 8.2)', low and all(is_dark(c) for c in low), len(low))
+        check('sign post second band white (IRC:67 8.2)', mid and all(is_light(c) for c in mid), len(mid))
+    me = bpy.data.meshes.get('SM_HTS_Rd_KmStone_NH')
+    if me:
+        dome = loop_colours_at(me, 0.50, 0.66, 'M_HTS_Infra_Paint')
+        check('NH km stone dome yellow (IRC:8 cl.5)', dome and sum(is_yellow(c) for c in dome) > 0.8 * len(dome), len(dome))
+    me = bpy.data.meshes.get('SM_HTS_Rd_KmStone_MDR')
+    if me:
+        dome = loop_colours_at(me, 0.50, 0.66, 'M_HTS_Infra_Paint')
+        check('MDR km stone dome white (IRC:8 cl.5)', dome and sum(is_light(c) for c in dome) > 0.8 * len(dome), len(dome))
+    # a sign plate faces the oncoming driver: its front (red border / symbol) lies at the smallest x of the plate
+    me = bpy.data.meshes.get('SM_HTS_Rd_SignW_HairpinL')
+    if me:
+        ink = [v for poly in me.polygons if me.materials[poly.material_index].name == 'M_HTS_Sign_Black' for v in poly.vertices]
+        xs = [me.vertices[i].co.x for i in ink]
+        check('warning symbol on the -X face', xs and max(xs) < -0.001, (min(xs), max(xs)) if xs else None)
+    # every pictogram lies inside the white field of its plate (u = -y, v = z; triangle base at 2.0 + border, circle centre 2.3)
+    s3 = math.sqrt(3); ins = K.TRI_BORDER * s3; s_in = K.TRI_SIDE - 2 * ins
+    def in_tri(u, v):
+        v0 = K.SIGN_Z0 + K.TRI_BORDER; h_in = s_in * s3 / 2
+        return v0 - 1e-4 <= v <= v0 + h_in and abs(u) <= (s_in / 2) * (1 - (v - v0) / h_in) + 1e-4
+    def in_cir(u, v): return math.hypot(u, v - (K.SIGN_Z0 + K.CIR_D / 2)) <= K.CIR_D / 2 - K.CIR_BORDER + 1e-4
+    for n in P:
+        if not n.startswith(('SM_HTS_Rd_SignW_', 'SM_HTS_Rd_SignM_')): continue
+        me = bpy.data.meshes.get(n); inside = in_tri if 'SignW' in n else in_cir
+        ink = {v for poly in me.polygons if poly.center.x < K.PLATE_X - 0.002 for v in poly.vertices}
+        out = [i for i in ink if not inside(-me.vertices[i].co.y, me.vertices[i].co.z)]
+        check('pictogram inside the field ' + n, not out, '%d of %d vertices out' % (len(out), len(ink)))
+    # a second build in the same session gives the same meshes (no .001 copies)
+    man2 = K.build_all(None, export=False)
+    check('rebuild is idempotent', sorted(man2['pieces']) == sorted(P) and not [m.name for m in bpy.data.meshes if m.name.startswith('SM_HTS_Rd_') and '.0' in m.name])
+    # W-beam: posts 2 m apart (IRC:119 4.6) -> two posts in a 4 m piece
+    if 'SM_HTS_Rd_WBeam_L4' in P:
+        check('W-beam piece length 4 m + rail lap', 4.0 <= P['SM_HTS_Rd_WBeam_L4']['size'][0] <= 4.4, P['SM_HTS_Rd_WBeam_L4']['size'][0])
+        check('W-beam layout posts 2 m', man.get('layout', {}).get('wbeam_post_pitch') == 2.0)
+    if '--export' in ARGV:
+        out = ARGV[ARGV.index('--export') + 1]
+        K.build_all(out, export=True)
+        for n in P:
+            g = P[n[:-6]]['group'] if P[n]['group'] == 'glass' else P[n]['group']
+            f = os.path.join(out, K.FOLDERS.get(g, 'misc'), n + '.fbx')
+            check('fbx written ' + n, os.path.exists(f) and os.path.getsize(f) > 1000)
+
+
+if __name__ == '__main__':
+    try:
+        run()
+    except Exception as ex:
+        import traceback; traceback.print_exc(); check('kit builds without error', False, repr(ex))
+    bad = [r for r in RESULTS if not r[1]]
+    print('RESULT %d passed, %d failed' % (len(RESULTS) - len(bad), len(bad)))
+    sys.exit(1 if bad else 0)
