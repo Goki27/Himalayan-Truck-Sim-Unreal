@@ -26,6 +26,16 @@ namespace HtsCorridorRoads
 	 *  tracks 0.5 m design value): the mesh, the carve and the furniture use it, graph v2 publishes it as shoulder_l / shoulder_r (the same both sides: no asymmetric source). */
 	HTSWORLDGENCORE_API double ShoulderM(double WidthM, const FString& Highway);
 
+	/** Keep-outs from another session's file (env-gap's 2,358 cross-drain headwalls, 31 Oct 2026): {"headwalls": [{"way", "s", "x", "y", "along_m"}]} or a bare list of those; one gap per entry on
+	 *  the way's chainage s (2D, as graph v2's samples and the furniture stations), HalfM = max(2.5, along_m / 2 + 0.7) (env-gap's rule: the headwall's length along the road + 0.7 m each side;
+	 *  2.5 = the 5 m culvert gap). OutXY keeps the entries' grid positions in step with Out, for DropKeepOutsOffRoad. Entries without a numeric way or s are skipped and counted in OutMessages;
+	 *  false (both outputs emptied) when the file cannot be read, is not JSON, or holds no list. */
+	HTSWORLDGENCORE_API bool LoadKeepOutFile(const FString& File, TArray<FHtsFurnitureKeepOut>& Out, TArray<FVector2d>& OutXY, FString& OutMessages);
+
+	/** Drops the keep-outs whose way is not in the corridor or whose (x, y) lies more than TolM from that way's centreline at s (the file's chainage is another session's: a wrong s would cut the
+	 *  parapet in the wrong place); XY is kept in step with KeepOut; gives the number dropped, the first few named in OutMessages. */
+	HTSWORLDGENCORE_API int32 DropKeepOutsOffRoad(const HtsCorridor::FCorridor& C, TArray<FHtsFurnitureKeepOut>& KeepOut, TArray<FVector2d>& XY, double TolM, FString& OutMessages);
+
 	struct FFrame
 	{
 		FHtsGeoRef Geo;

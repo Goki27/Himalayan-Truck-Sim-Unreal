@@ -848,6 +848,14 @@ C06 stays the gate: a stretch whose DEM mean grade exceeds the cap over a long r
 
 **Tests:** corridor self test 582 / 582 in the private copy (578 + L8 × 3 + L9; K14 changed); L8 and K14 seen red first, L9 pins engine behaviour (green at once). Not yet run on main: the check with the tie rule (after the head's next rebuild, 2 min) and look13's frames.
 
+### 9.24 Furniture keep-outs from env-gap's headwall file (G3, 31 Oct 2026)
+
+**The request (env-gap, 04:46).** The culvert gaps of §9.20 cover the 76 water crossings; env-gap's W1 cross-drain headwalls follow the sags and the spacing rule (1.3 per km as built: 2,358 on the square), most of them away from any mapped course, and a headwall is 3.6 m along the road (its kit bbox ± 1.80 m), so the parapet / W-beam runs must leave each one a gap of its length + 0.7 m each side. The positions come from env-gap's placement on the frozen template (`claude_temp/env_gap/place/out/square_level_dry/culvert_headwalls.json`: way, s, x, y, along_m; deterministic from the same inputs as the main run).
+
+**The reader (`HtsCorridorRoads::LoadKeepOutFile`).** `{"headwalls": [{way, s, x, y, along_m}]}` or a bare list → one `FHtsFurnitureKeepOut` per entry on the way's chainage (2D, as graph v2's samples and the furniture stations measure it), `HalfM = max(2.5, along_m / 2 + 0.7)` (env-gap's rule; 2.5 m = the 5 m culvert gap). Entries without a numeric way or s are skipped and counted; a file that cannot be read, is not JSON or holds no list is refused with the reason. **The on-road check (`DropKeepOutsOffRoad`):** the file is another session's, so an entry whose (x, y) lies more than 5 m from its way's centreline at its s, or whose way is not in the corridor, is dropped and named: a wrong chainage would cut the parapet in the wrong place. **`CorridorBuild -KeepOut=<file>`** joins the entries to the culvert keep-outs before the furniture runs; more than 5 % dropped refuses the file (a chainage frame mismatch would otherwise lose the gaps silently); the audit of §9.20 (`furniture_in_keepout`) covers them.
+
+**Tests:** K37 (red first): the counts and half widths (2.5 for a 3.6 m headwall, 3.7 for a 6 m one), two entries without way / s skipped, the drop of an entry 20 m off its way and of an unknown way, a bare list, a missing file, a file without the list, a truncated file. Corridor self test 588 / 588. Not yet applied to the template: the ar_square rebuild with the file and the level (look14) follow env-gap's main run; the gaps are then visible in the frames next to env-gap's headwalls.
+
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)
 
 How to read this section:

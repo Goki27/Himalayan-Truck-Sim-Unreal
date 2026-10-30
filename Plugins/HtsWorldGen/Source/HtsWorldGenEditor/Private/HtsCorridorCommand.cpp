@@ -172,6 +172,19 @@ namespace
 					}
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture keep-outs: %d culvert sites, gaps of 5 m and up (the course width + 3 m)"), *Name, KeepOut.Num());
 				}
+				// keep-outs from another session's file (env-gap's 2,358 cross-drain headwalls, 31 Oct 2026): -KeepOut=<file>; entries not on their way at their s are dropped, and more than 5 % of them
+				// refuses the file (a chainage frame mismatch would otherwise lose the gaps silently)
+				FString KeepOutFile;
+				if (FParse::Value(*Params, TEXT("KeepOut="), KeepOutFile, false))
+				{
+					TArray<FHtsFurnitureKeepOut> Ext; TArray<FVector2d> ExtXY; FString KoMsg, DropMsg;
+					if (!HtsCorridorRoads::LoadKeepOutFile(KeepOutFile, Ext, ExtXY, KoMsg)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor %s keep-out file: %s"), *Name, *KoMsg); return 4; }
+					const int32 Read = Ext.Num();
+					const int32 Off = HtsCorridorRoads::DropKeepOutsOffRoad(C, Ext, ExtXY, 5.0, DropMsg);
+					if (Read > 0 && Off > Read / 20) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor %s keep-out file %s: %d of %d entries are not on their way at their s (%s): a chainage frame mismatch, the file is refused"), *Name, *KeepOutFile, Off, Read, *DropMsg); return 4; }
+					KeepOut.Append(Ext);
+					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture keep-outs: %d from %s (%d dropped as not on their way at their s%s%s), %d in all"), *Name, Ext.Num(), *KeepOutFile, Off, KoMsg.IsEmpty() ? TEXT("") : TEXT("; "), *KoMsg, KeepOut.Num());
+				}
 				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, bWater ? &Water : nullptr, &KeepOut)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
 				// the water settles on the carved ground (a road cut or a neighbour's bed may lower a lip), then the carve runs again on the settled water: at most 3 passes
 				for (int32 Pass = 1; bWater && Pass <= 3; ++Pass)

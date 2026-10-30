@@ -108,6 +108,64 @@ double HtsCorridorRoads::ShoulderM(double WidthM, const FString& Highway)
 	return RdsShoulderM(WidthM, Highway);
 }
 
+bool HtsCorridorRoads::LoadKeepOutFile(const FString& File, TArray<FHtsFurnitureKeepOut>& Out, TArray<FVector2d>& OutXY, FString& OutMessages)
+{
+	Out.Reset(); OutXY.Reset(); OutMessages.Reset();
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *File)) { OutMessages = FString::Printf(TEXT("cannot read %s"), *File); return false; }
+	TSharedPtr<FJsonValue> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()) { OutMessages = FString::Printf(TEXT("%s is not JSON: %s"), *File, *Reader->GetErrorMessage()); return false; }
+	const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+	if (Root->Type == EJson::Array) Root->TryGetArray(List);
+	else if (Root->Type == EJson::Object) Root->AsObject()->TryGetArrayField(TEXT("headwalls"), List);
+	if (!List) { OutMessages = FString::Printf(TEXT("%s holds no list (a bare list, or an object with \"headwalls\")"), *File); return false; }
+	int32 Skipped = 0;
+	for (const TSharedPtr<FJsonValue>& V : *List)
+	{
+		const TSharedPtr<FJsonObject>* Obj = nullptr;
+		double Way = 0.0, S = 0.0, X = 0.0, Y = 0.0, Along = 3.6;
+		if (!V.IsValid() || !V->TryGetObject(Obj) || !Obj || !(*Obj)->TryGetNumberField(TEXT("way"), Way) || !(*Obj)->TryGetNumberField(TEXT("s"), S)) { ++Skipped; continue; }
+		(*Obj)->TryGetNumberField(TEXT("x"), X); (*Obj)->TryGetNumberField(TEXT("y"), Y); (*Obj)->TryGetNumberField(TEXT("along_m"), Along);
+		FHtsFurnitureKeepOut K; K.Way = int64(Way); K.S = S; K.HalfM = FMath::Max(2.5, 0.5 * Along + 0.7);
+		Out.Add(K); OutXY.Add(FVector2d(X, Y));
+	}
+	if (Skipped > 0) OutMessages = FString::Printf(TEXT("%d skipped (no numeric way or s)"), Skipped);
+	return true;
+}
+
+int32 HtsCorridorRoads::DropKeepOutsOffRoad(const HtsCorridor::FCorridor& C, TArray<FHtsFurnitureKeepOut>& KeepOut, TArray<FVector2d>& XY, double TolM, FString& OutMessages)
+{
+	OutMessages.Reset();
+	TMap<int64, int32> RoadOfWay;
+	for (int32 r = 0; r < C.Roads.Num(); ++r) if (C.Roads[r].Source) RoadOfWay.FindOrAdd(C.Roads[r].Source->Id, r);
+	int32 Dropped = 0;
+	for (int32 k = KeepOut.Num() - 1; k >= 0; --k)
+	{
+		const int32* Ri = RoadOfWay.Find(KeepOut[k].Way);
+		bool bOn = false;
+		if (Ri)
+		{
+			const TArray<FVector3d>& P = C.Roads[*Ri].Centre;
+			double Acc = 0.0;
+			FVector2d At = P.Num() ? FVector2d(P[0].X, P[0].Y) : FVector2d::ZeroVector;
+			for (int32 i = 1; i < P.Num(); ++i)
+			{
+				const FVector2d A(P[i - 1].X, P[i - 1].Y), B(P[i].X, P[i].Y);
+				const double Len = FVector2d::Distance(A, B);
+				if (Acc + Len >= KeepOut[k].S || i == P.Num() - 1) { At = Len > 1e-9 ? FMath::Lerp(A, B, FMath::Clamp((KeepOut[k].S - Acc) / Len, 0.0, 1.0)) : B; break; }
+				Acc += Len;
+			}
+			bOn = P.Num() > 0 && FVector2d::Distance(At, XY.IsValidIndex(k) ? XY[k] : At) <= TolM;
+		}
+		if (bOn) continue;
+		if (++Dropped <= 6) OutMessages += FString::Printf(TEXT("%sway %lld s %.1f at (%.1f, %.1f): %s"), Dropped > 1 ? TEXT("; ") : TEXT(""), KeepOut[k].Way, KeepOut[k].S, XY.IsValidIndex(k) ? XY[k].X : 0.0, XY.IsValidIndex(k) ? XY[k].Y : 0.0, Ri ? TEXT("not on that way at that s") : TEXT("no such way"));
+		KeepOut.RemoveAt(k);
+		if (XY.IsValidIndex(k)) XY.RemoveAt(k);
+	}
+	return Dropped;
+}
+
 HtsCorridorRoads::FFrame HtsCorridorRoads::MakeFrame(const HtsCorridor::FTerrain& T)
 {
 	FFrame F;

@@ -492,6 +492,36 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 		const bool bZ = Build(O, Dem, Far, Z, E3);
 		C.Check(!bZ || (Z.Roads.Num() > 0 && Z.Route.Num() > 0), TEXT("K10 a zero buffer still keeps the route's own roads, or is refused"));
 	}
+
+	// K37 keep-outs from another session's file (env-gap's 2,358 cross-drain headwalls, 31 Oct): {"headwalls": [{way, s, x, y, along_m}]} -> a gap on the way's chainage, HalfM = along / 2 + 0.7
+	// (their rule), at least 2.5 (the 5 m culvert gap); an entry whose (x, y) is not on that way at that s is dropped (a wrong chainage would cut the parapet in the wrong place)
+	{
+		const FRoad& Ra = Cor.Roads[0];
+		const FVector3d P1 = Ra.Centre.IsValidIndex(1) ? Ra.Centre[1] : Ra.Centre[0];
+		const double S1 = Ra.Centre.IsValidIndex(1) ? FVector2d(P1.X - Ra.Centre[0].X, P1.Y - Ra.Centre[0].Y).Length() : 0.0;
+		const FString KFile = Work / TEXT("keepout.json");
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"note\": \"t\", \"count\": 5, \"headwalls\": [{\"way\": 100, \"s\": %.3f, \"x\": %.3f, \"y\": %.3f, \"along_m\": 3.6}, {\"way\": 100, \"s\": %.3f, \"x\": %.3f, \"y\": %.3f, \"along_m\": 6.0}, {\"way\": 999, \"s\": 5.0, \"x\": 0.0, \"y\": 0.0, \"along_m\": 3.6}, {\"s\": 1.0, \"x\": 1.0, \"y\": 1.0}, {\"way\": 101, \"s\": \"abc\", \"x\": 1.0, \"y\": 1.0}]}"),
+			S1, P1.X, P1.Y, S1, P1.X + 20.0, P1.Y), *KFile);
+		TArray<FHtsFurnitureKeepOut> Ko; TArray<FVector2d> XY; FString Msg;
+		const bool bLoaded = HtsCorridorRoads::LoadKeepOutFile(KFile, Ko, XY, Msg);
+		C.Check(bLoaded && Ko.Num() == 3 && XY.Num() == 3 && Ko[0].Way == 100 && FMath::IsNearlyEqual(Ko[0].S, S1, 1e-3) && FMath::IsNearlyEqual(Ko[0].HalfM, 2.5) && FMath::IsNearlyEqual(Ko[1].HalfM, 3.7) && Ko[2].Way == 999 && Msg.Contains(TEXT("2 skipped")),
+			FString::Printf(TEXT("K37 the file gives 3 keep-outs (HalfM 2.5 for a 3.6 m headwall, 3.7 for 6 m), 2 entries without way / s skipped (%d, %s)"), Ko.Num(), *Msg));
+		FString Drop;
+		const int32 Dropped = HtsCorridorRoads::DropKeepOutsOffRoad(Cor, Ko, XY, 5.0, Drop);
+		C.Check(Dropped == 2 && Ko.Num() == 1 && XY.Num() == 1 && Ko[0].Way == 100 && FMath::IsNearlyEqual(Ko[0].S, S1, 1e-3), FString::Printf(TEXT("K37 the entry 20 m off its way and the unknown way are dropped, the one on way 100 stays (%d dropped, %s)"), Dropped, *Drop));
+		TArray<FHtsFurnitureKeepOut> Ko2; TArray<FVector2d> XY2; FString Msg2;
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("[{\"way\": 100, \"s\": %.3f, \"x\": %.3f, \"y\": %.3f, \"along_m\": 3.6}]"), S1, P1.X, P1.Y), *(Work / TEXT("keepout_list.json")));
+		const bool bList = HtsCorridorRoads::LoadKeepOutFile(Work / TEXT("keepout_list.json"), Ko2, XY2, Msg2);
+		C.Check(bList && Ko2.Num() == 1 && Msg2.IsEmpty(), FString::Printf(TEXT("K37 a bare list is read too, no message (%s)"), *Msg2));
+		Ko2.Add(FHtsFurnitureKeepOut());
+		const bool bMissing = HtsCorridorRoads::LoadKeepOutFile(Work / TEXT("no_such_keepout.json"), Ko2, XY2, Msg2);
+		C.Check(!bMissing && Ko2.IsEmpty() && XY2.IsEmpty() && Msg2.Contains(TEXT("cannot read")), FString::Printf(TEXT("K37 break: a missing file is refused and the outputs emptied (%s)"), *Msg2));
+		FFileHelper::SaveStringToFile(TEXT("{\"note\": \"nothing\"}"), *(Work / TEXT("keepout_none.json")));
+		const bool bNoList = HtsCorridorRoads::LoadKeepOutFile(Work / TEXT("keepout_none.json"), Ko2, XY2, Msg2);
+		C.Check(!bNoList && Msg2.Contains(TEXT("headwalls")), FString::Printf(TEXT("K37 break: a file without the list is refused by name (%s)"), *Msg2));
+		FFileHelper::SaveStringToFile(TEXT("{\"headwalls\": [1, 2"), *(Work / TEXT("keepout_bad.json")));
+		C.Check(!HtsCorridorRoads::LoadKeepOutFile(Work / TEXT("keepout_bad.json"), Ko2, XY2, Msg2) && !Msg2.IsEmpty(), FString::Printf(TEXT("K37 break: a truncated file is refused with a reason (%s)"), *Msg2));
+	}
 }
 
 void CorridorTerrain(FChecks& C, const FString& Work)
