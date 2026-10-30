@@ -154,6 +154,28 @@ namespace HtsCorridor
 	/** The geography acceptance tests (directive Part 10.1) on a built corridor. */
 	HTSWORLDGENCORE_API void Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const FHtsDemMosaic& Dem, const FTruck& Truck, TArray<FTest>& Out);
 
+	/**
+	 * A square landscape on the corridor grid at 1:1 (the first step of the corridor's own level): vertex (0, 0) at the north-west corner, columns east, rows south, QuadM apart,
+	 * heights = the DEM at each vertex (through the grid's inverse), stored as Unreal landscape values: world z (cm) = ActorZM * 100 + (v - 32768) * ZScale / 128. ZScale is chosen
+	 * from the data (the range plus 10 m either side fills the 16 bits), so no relief is clipped and nothing is scaled: a step is ZScale / 128 cm.
+	 */
+	struct FTerrain
+	{
+		int32 Verts = 0;
+		double QuadM = 0.0;
+		double X0 = 0.0, Y0 = 0.0;        // grid metres of vertex (0, 0): west and north edge
+		double ActorZM = 0.0, ZScale = 0.0;
+		double ZMin = 0.0, ZMax = 0.0;    // DEM heights inside the square
+		TArray<uint16> R16;               // row-major, row 0 = north
+		double HeightM(int32 Col, int32 Row) const { return ActorZM + (double(R16[int64(Row) * Verts + Col]) - 32768.0) * ZScale / 12800.0; }
+	};
+
+	/** Builds the square of Verts x Verts vertices centred on the route's extent. Refuses fewer than 2 or more than 46,340 vertices a side (int32 array limit) and a square that leaves the DEM. */
+	HTSWORLDGENCORE_API bool BuildTerrain(const FCorridor& C, const FHtsDemMosaic& Dem, int32 Verts, double QuadM, FTerrain& Out, FString& OutError);
+
+	/** Writes the .r16 (little-endian uint16, row 0 = north) and a JSON with the numbers an import needs (verts, quad, actor z, z scale, the grid, the DEM). */
+	HTSWORLDGENCORE_API bool SaveTerrain(const FTerrain& T, const FCorridor& C, const FString& R16File, const FString& JsonFile, FString& OutError);
+
 	/** The corridor as JSON: source and derived values per road, route, features, the width records. */
 	HTSWORLDGENCORE_API bool SaveJson(const FCorridor& C, const FString& File, FString& OutError);
 

@@ -116,6 +116,16 @@ namespace
 		HtsCorridor::SaveJson(C, OutDir / TEXT("corridor.json"), Err);
 		HtsCorridor::SaveObj(C, OutDir / TEXT("corridor.obj"), Err);
 		FFileHelper::SaveStringToFile(Csv, *(OutDir / TEXT("hairpins.csv")));
+		int32 TerrainVerts = 0; double TerrainQuad = 4.0;
+		FParse::Value(*Params, TEXT("TerrainVerts="), TerrainVerts);
+		FParse::Value(*Params, TEXT("TerrainQuad="), TerrainQuad);
+		if (TerrainVerts > 0)
+		{
+			// the corridor level's landscape at 1:1 (-TerrainVerts=8129 -TerrainQuad=4: 32.5 km a side)
+			HtsCorridor::FTerrain Ter;
+			if (!HtsCorridor::BuildTerrain(C, Mosaic, TerrainVerts, TerrainQuad, Ter, Err) || !HtsCorridor::SaveTerrain(Ter, C, OutDir / TEXT("terrain.r16"), OutDir / TEXT("terrain.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor terrain: %s"), *Err); return 4; }
+			UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s terrain: %d x %d at %.1f m (%.1f km a side), DEM %.1f .. %.1f m, actor z %.1f m, z scale %.3f (step %.2f cm), written"), *Name, Ter.Verts, Ter.Verts, Ter.QuadM, (Ter.Verts - 1) * Ter.QuadM / 1000.0, Ter.ZMin, Ter.ZMax, Ter.ActorZM, Ter.ZScale, Ter.ZScale / 128.0);
+		}
 		{
 			TArray<const FHtsOsmWayRec*> AllWays, CorWays; TArray<const FHtsOsmNodeRec*> AllNodes, CorNodes;
 			for (const FHtsOsmWayRec& W : Osm.Ways) AllWays.Add(&W);

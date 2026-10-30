@@ -170,3 +170,49 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 		C.Check(!bZ || (Z.Roads.Num() > 0 && Z.Route.Num() > 0), TEXT("K10 a zero buffer still keeps the route's own roads, or is refused"));
 	}
 }
+
+void CorridorTerrain(FChecks& C, const FString& Work)
+{
+	using namespace HtsCorridor;
+	using TP = TPair<FString, FString>;
+	const FString Dem = Work / TEXT("dem");                    // the flat tile CorridorBuildSynthetic wrote
+	FHtsDemMosaic M; FString Err;
+	if (!FHtsTerrainGen::LoadMosaic(Dem, 29, 30, 79, 80, M, Err)) { C.Check(false, TEXT("K12 DEM for the terrain test")); return; }
+	// a slope across the tile so that heights move: 1000 m at the west edge rising 1 m per column (~27 m per arc second... 3600 m over the tile)
+	for (int32 r = 0; r < M.Rows; ++r) for (int32 c = 0; c < M.Cols; ++c) M.Grid[int64(r) * M.Cols + c] = int16(FMath::Min(1000 + c, 32000));
+	FHtsCorridorOsm O; O.South = 29.5; O.West = 79.5; O.North = 29.7; O.East = 79.7;
+	auto Node = [&](int64 Id, double La, double Lo) { FHtsOsmNodeRec& N = O.Nodes.AddDefaulted_GetRef(); N.Id = Id; N.Lat = La; N.Lon = Lo; };
+	Node(1, 29.60, 79.60); Node(2, 29.60, 79.61);
+	FHtsOsmWayRec& W = O.Ways.AddDefaulted_GetRef(); W.Id = 5; W.Refs = { 1, 2 }; W.Tags.Keys = { TEXT("highway") }; W.Tags.Values = { TEXT("tertiary") };
+	FSpec Spec; Spec.Waypoints = { FVector2d(29.60, 79.60), FVector2d(29.60, 79.61) };
+	FCorridor Cor;
+	if (!Build(O, Dem, Spec, Cor, Err)) { C.Check(false, FString::Printf(TEXT("K12 corridor for the terrain test (%s)"), *Err)); return; }
+	FTerrain T;
+	const bool bOk = BuildTerrain(Cor, M, 257, 4.0, T, Err);
+	C.Check(bOk && T.R16.Num() == 257 * 257, FString::Printf(TEXT("K12 a 257 x 257 terrain at 4 m (%s)"), *Err));
+	if (!bOk) return;
+	// every vertex decodes to the DEM at its own lat/lon within half a step (ZScale / 256 cm)
+	double Worst = 0.0;
+	for (int32 r = 0; r < T.Verts; r += 16) for (int32 c = 0; c < T.Verts; c += 16)
+	{
+		const FVector2d LL = Cor.Grid.Inverse(T.X0 + c * T.QuadM, T.Y0 - r * T.QuadM);
+		Worst = FMath::Max(Worst, FMath::Abs(T.HeightM(c, r) - DemHeight(M, LL.X, LL.Y)));
+	}
+	C.Check(Worst <= T.ZScale / 25600.0 + 1e-9, FString::Printf(TEXT("K12 every vertex = the DEM at 1:1 within half a step (worst %.4f m, step %.4f m)"), Worst, T.ZScale / 12800.0));
+	C.Check(T.ZMax > T.ZMin + 10.0 && T.HeightM(T.Verts - 1, 0) > T.HeightM(0, 0), TEXT("K12 the slope rises to the east (columns run east, nothing mirrored)"));
+	const double MidX = T.X0 + 0.5 * (T.Verts - 1) * T.QuadM, MidY = T.Y0 - 0.5 * (T.Verts - 1) * T.QuadM;
+	double RX0 = 1e30, RX1 = -1e30, RY0 = 1e30, RY1 = -1e30; for (const FVector3d& P : Cor.RouteLine) { RX0 = FMath::Min(RX0, P.X); RX1 = FMath::Max(RX1, P.X); RY0 = FMath::Min(RY0, P.Y); RY1 = FMath::Max(RY1, P.Y); }
+	C.Check(FMath::Abs(MidX - 0.5 * (RX0 + RX1)) <= T.QuadM && FMath::Abs(MidY - 0.5 * (RY0 + RY1)) <= T.QuadM, TEXT("K12 the square is centred on the route"));
+	C.Check(T.ZMin - 10.0 >= T.ActorZM - 32768.0 * T.ZScale / 12800.0 - 1e-6 && T.ZMax + 10.0 <= T.ActorZM + 32767.0 * T.ZScale / 12800.0 + 1e-6, TEXT("K12 the 16 bits hold the whole range plus 10 m (no clipping)"));
+	const FString R16 = Work / TEXT("terrain.r16"), Js = Work / TEXT("terrain.json");
+	TArray<uint8> Bytes;
+	C.Check(SaveTerrain(T, Cor, R16, Js, Err) && FFileHelper::LoadFileToArray(Bytes, *R16) && Bytes.Num() == 2 * 257 * 257 && (Bytes[0] | (Bytes[1] << 8)) == T.R16[0], TEXT("K12 .r16 written little-endian, row 0 first"));
+	FString JText; FFileHelper::LoadFileToString(JText, *Js);
+	C.Check(JText.Contains(TEXT("\"z_scale\"")) && JText.Contains(TEXT("\"quad_m\"")) && JText.Contains(TEXT("\"actor_z_m\"")), TEXT("K12 the JSON carries the import numbers"));
+	// break: too few, too many vertices, a square that leaves the DEM
+	FTerrain X;
+	C.Check(!BuildTerrain(Cor, M, 1, 4.0, X, Err), TEXT("K13 one vertex is refused"));
+	C.Check(!BuildTerrain(Cor, M, 46341, 2.0, X, Err), TEXT("K13 46,341 vertices a side is refused (int32 array limit)"));
+	C.Check(!BuildTerrain(Cor, M, 8129, 40.0, X, Err) && Err.Contains(TEXT("DEM")), TEXT("K13 a square larger than the DEM is refused with the reason"));
+	C.Check(!BuildTerrain(Cor, M, 257, 0.0, X, Err), TEXT("K13 a zero quad is refused"));
+}

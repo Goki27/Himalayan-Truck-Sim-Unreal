@@ -207,6 +207,7 @@ namespace HtsCorridorTests
 		CorridorGeometry(C);
 		CorridorTruck(C, Catalogue);
 		CorridorBuildSynthetic(C, Work, Catalogue);
+		CorridorTerrain(C, Work);
 		N40Baseline(C, Work);
 		for (const FString& L : C.Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %s"), *L);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %d checks, %d failed: %s"), C.Run, C.Failed, C.Failed == 0 ? TEXT("PASS") : TEXT("FAIL"));

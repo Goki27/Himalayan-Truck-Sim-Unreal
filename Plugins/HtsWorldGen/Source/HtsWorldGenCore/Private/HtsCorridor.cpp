@@ -789,3 +789,55 @@ bool HtsCorridor::SaveObj(const FCorridor& C, const FString& File, FString& OutE
 	if (!FFileHelper::SaveStringToFile(O, *File)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
 	return true;
 }
+
+bool HtsCorridor::BuildTerrain(const FCorridor& C, const FHtsDemMosaic& Dem, int32 Verts, double QuadM, FTerrain& Out, FString& OutError)
+{
+	Out = FTerrain();
+	if (Verts < 2 || Verts > 46340) { OutError = FString::Printf(TEXT("%d vertices a side: 2 .. 46,340 (an int32 array holds 46,340^2)"), Verts); return false; }
+	if (!(QuadM > 0.0) || !FMath::IsFinite(QuadM)) { OutError = TEXT("the quad size must be > 0"); return false; }
+	if (C.RouteLine.Num() < 2) { OutError = TEXT("the corridor has no route"); return false; }
+	double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
+	for (const FVector3d& P : C.RouteLine) { X0 = FMath::Min(X0, P.X); X1 = FMath::Max(X1, P.X); Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
+	const double Half = 0.5 * (Verts - 1) * QuadM;
+	Out.Verts = Verts; Out.QuadM = QuadM;
+	Out.X0 = FMath::RoundToDouble(0.5 * (X0 + X1) / QuadM) * QuadM - Half;           // on the quad grid
+	Out.Y0 = FMath::RoundToDouble(0.5 * (Y0 + Y1) / QuadM) * QuadM + Half;
+	TArray<double> Z; Z.SetNumUninitialized(int64(Verts) * Verts);
+	int64 Missing = 0;
+	for (int32 r = 0; r < Verts; ++r)
+	{
+		for (int32 c = 0; c < Verts; ++c)
+		{
+			const FVector2d LL = C.Grid.Inverse(Out.X0 + c * QuadM, Out.Y0 - r * QuadM);
+			const double H = DemHeight(Dem, LL.X, LL.Y);
+			if (!FMath::IsFinite(H)) ++Missing;
+			Z[int64(r) * Verts + c] = H;
+		}
+	}
+	if (Missing > 0) { OutError = FString::Printf(TEXT("%lld of the square's vertices lie outside the DEM tiles (square %.1f km a side)"), Missing, 2.0 * Half / 1000.0); return false; }
+	Out.ZMin = TNumericLimits<double>::Max(); Out.ZMax = -Out.ZMin;
+	for (double H : Z) { Out.ZMin = FMath::Min(Out.ZMin, H); Out.ZMax = FMath::Max(Out.ZMax, H); }
+	// the 16 bits cover 65535 steps of ZScale / 128 cm: range + 10 m either side, centred
+	Out.ActorZM = 0.5 * (Out.ZMin + Out.ZMax);
+	Out.ZScale = FMath::Max(1.0, (Out.ZMax - Out.ZMin + 20.0) * 100.0 * 128.0 / 65534.0);
+	Out.R16.SetNumUninitialized(Z.Num());
+	for (int64 i = 0; i < Z.Num(); ++i)
+	{
+		const double V = 32768.0 + (Z[i] - Out.ActorZM) * 12800.0 / Out.ZScale;
+		Out.R16[i] = uint16(FMath::Clamp(FMath::RoundToDouble(V), 0.0, 65535.0));
+	}
+	return true;
+}
+
+bool HtsCorridor::SaveTerrain(const FTerrain& T, const FCorridor& C, const FString& R16File, const FString& JsonFile, FString& OutError)
+{
+	TArray<uint8> B; B.SetNumUninitialized(T.R16.Num() * 2);
+	for (int32 i = 0; i < T.R16.Num(); ++i) { B[2 * i] = uint8(T.R16[i] & 0xff); B[2 * i + 1] = uint8(T.R16[i] >> 8); }
+	if (!FFileHelper::SaveArrayToFile(B, *R16File)) { OutError = FString::Printf(TEXT("cannot write %s"), *R16File); return false; }
+	const FString J = FString::Printf(TEXT("{\"name\":%s,\"verts\":%d,\"quad_m\":%.6f,\"x0_m\":%.3f,\"y0_m\":%.3f,\"actor_z_m\":%.4f,\"z_scale\":%.6f,\"dem_min_m\":%.2f,\"dem_max_m\":%.2f,\n")
+		TEXT("\"layout\":\"uint16 little-endian, row 0 = north edge (y0), columns east from x0; world z cm = actor_z_m*100 + (v - 32768) * z_scale / 128\",\n")
+		TEXT("\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f},\"dem\":%s,\"vertical\":\"EGM96 orthometric metres, 1:1\"}\n"),
+		*CorJson(C.Spec.Name), T.Verts, T.QuadM, T.X0, T.Y0, T.ActorZM, T.ZScale, T.ZMin, T.ZMax, C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles));
+	if (!FFileHelper::SaveStringToFile(J, *JsonFile)) { OutError = FString::Printf(TEXT("cannot write %s"), *JsonFile); return false; }
+	return true;
+}
