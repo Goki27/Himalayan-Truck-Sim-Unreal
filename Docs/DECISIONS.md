@@ -4,6 +4,14 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-10-30
+
+**D-AUD9 Rain, storm and wet road of the player's truck play the producer's recordings, levelled by sourced physics; the synthesised rain and thunder stay the fallback** (rain-audio session, 2026-10-30, on the producer's "i have added most of the audios use them"; `Research/RAIN_AUDIO_REFERENCE.md`, tests `Tests/VehicleCore/Test_AudRain.cpp`)
+- **Options:** (a) import the clips as SoundWave assets and play them through UAudioComponents (needs the shared editor for every change, no offline test of the mix); (b) the vehicle audio's own pattern (D-AUD5): plain-C++ core with the files read at run time, one synth voice, the whole mix rendered offline in the tests; (c) keep the synthesised rain.
+- **Decision:** (b), in its own 2D voice on the world bus, files in `Data/AudioWeather` staged into the .pak (the Pixabay licence: never a loose standalone copy). Levels follow the drops' kinetic energy (Brown & Foster 1987) across the WMO intensity classes, thunder by the speed of sound at the air temperature and ISO 9613-2 absorption, wipers at FMVSS 104 rates; the rest are design values listed with their risk in the reference.
+- **Thunder:** the recordings replace the synthesised thunder (two per flash would double it); crack under 1.3 km, rumble beyond.
+- **Cost:** 66 MB of 16-bit audio in memory, one more synth voice (audio thread), a 40 m overlap query and a river-spline check once a second on the game thread.
+
 ## 2026-10-29
 
 **D-PAD1 Two pads that pave the same ground: the one of lower rank is clipped by the other and meets it at its heights** (road side session, 2026-10-29; known issue A5, register I136; `HtsPadBuilder.cpp`)

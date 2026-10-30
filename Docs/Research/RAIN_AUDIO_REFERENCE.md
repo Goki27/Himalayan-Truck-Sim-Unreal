@@ -1,0 +1,55 @@
+# Rain and storm audio from recordings (2026-10-30)
+
+The producer's Pixabay rain set (`D:\HimalayanTruckSim_UE\audio\rain\` and `audio\`, 30 Oct) now plays the rain, the storm and the wet road of the player's truck. Decision D-AUD9.
+Inventory, measurements, licence, what each file became and what is still missing: `D:\HimalayanTruckSim_UE\claude_temp\audio_rain\INVENTORY.md` (copied below in short).
+
+## How it plays
+- **Files:** `Data/AudioWeather/*.wav` (25 clips, 48 kHz 16-bit, 66 MB), made from the MP3s by `claude_temp/audio_rain/scripts/prep_all.sh` (ffmpeg cut and level, `rainprep.cpp` seamless loops), sources kept in `D:\HimalayanTruckSim_UE\assets\audio_rain\prepared\` with `levels.txt`. Staged into the .pak (`DirectoriesToAlwaysStageAsUFS` in `Config/DefaultGame.ini`): the Pixabay licence forbids giving the raw files away on their own, so they are not a loose folder in the package.
+- **Core:** `Source/HimalayanTruckSim/Vehicle/Core/HtsAudRain.{h,cpp}`: `RainPhys` (the sourced numbers), the WAV reader and bank, `RainLogic` (game thread: loop levels, wipers, splashes, pass-bys, thunder timing), `RainVoice` (audio thread: loops, one-shots, the cab's low-pass, a -1 dBFS safety limiter). Tests `Tests/VehicleCore/Test_AudRain.cpp` (25).
+- **Glue:** `Vehicle/HtsRainVoiceComponent.*` (a 2D synth component on the world bus, the player's truck only) and `Vehicle/HtsVehicleAudio.cpp` (`UpdateRain`, `ProbeRainPlace`). When the files are there the vehicle synthesiser's own rain is muted (its rain input is 0) and the lightning events of the world state go to the recorded thunder; without them everything sounds as before.
+- **Inputs:** rain mm/h, wetness, puddles and temperature from the world state at the truck; the cab view blend of the vehicle logic; the truck's speed and cargo (a loaded truck has a tarpaulin); trees and village buildings within 40 m (instanced meshes' collision bodies, once a second); the nearest Water-plugin river spline; the traffic the engine voices already gather (pass-bys).
+- **Console:** `hts.audio.wipers` 0 off, 1 auto (default), 2 intermittent, 3 low, 4 high; `hts.audio.rainlog 1` (non-shipping) logs a `RAIN` line every 2 s and a `RAINSHOT` line per one-shot. `"audio_stats": true` in the drive arguments turns the rain log on too.
+
+## Sourced numbers
+| what | value | source |
+|---|---|---|
+| rain classes | light < 2.5 mm/h, moderate 2.5-10, heavy 10-50, violent > 50 | WMO-No. 8, Guide to Instruments and Methods of Observation (CIMO Guide), intensity of precipitation for present-weather reports; AMS Glossary of Meteorology "rain" gives 2.5 / 7.6 mm/h (cross-check) |
+| loudness against intensity | sound power follows the drops' kinetic energy flux R e(R), e = 0.29 (1 - 0.72 e^(-0.05 i)) MJ/(ha mm) | Brown & Foster 1987 (Trans. ASAE 30(2)), the RUSLE equation (Renard et al. 1997, USDA Agriculture Handbook 703). 1 -> 50 mm/h = +21.7 dB |
+| speed of sound | 331.3 sqrt(1 + T/273.15) m/s, T from the world state | ISO 9613-1, any acoustics text |
+| air absorption | 0.1 / 0.3 / 1.1 / 2.8 / 5.0 / 9.0 / 22.9 / 76.6 dB/km at 63 Hz .. 8 kHz (20 C, 70 % RH) | ISO 9613-2:1996 table 2 |
+| crack or rumble | crack while the 4 kHz band has lost < 30 dB: < 1.3 km | from the ISO 9613-2 4 kHz figure |
+| thunder level | spherical spreading -20 log10(D / Dref) | point source in free field |
+| thunder dullness | low-pass corner where the extra air absorbs 6 dB | ISO 9613-2 table, inverted |
+| wiper rates | FMVSS 104 S4.1.1: >= 2 speeds, one >= 45 cycles/min, the lower >= 20 and >= 15 below the highest; we use 40 (the recording's own 39.7) and 60, intermittent 10 | 49 CFR 571.104 |
+| drop speed | 6.49 m/s (2 mm drop) | Gunn & Kinzer 1949, J. Meteorol. 6 |
+| windscreen vs roof | impacts per area x energy per impact: v (v^2 + vt^2) / vt^3 when moving, sin 20 deg standing | kinematics with the drop speed above |
+| cab insulation bound | mass law TL = 20 log10(m f) - 47: 35 dB for 5 mm glass at 1 kHz | field-incidence mass law (Beranek & Ver, Noise and Vibration Control Engineering) |
+| tyre spray against speed | +35 log10(v) | tyre/road noise rises 30-40 log10(v): Sandberg & Ejsmont 2002, Tyre/Road Noise Reference Book |
+
+## Design values (risks: tune by listening)
+| value | number | risk |
+|---|---|---|
+| exterior bed in a 50 mm/h downpour | -24 LUFS | the absolute level of rain against the engine (Unity mix: idle -26, climb -14 LUFS): may be too loud or too soft |
+| cab roof drumming (in the cab) | -21 LUFS at 50 mm/h | the take is a tin roof, not a truck cab |
+| windscreen at the roof's share | -31 LUFS (4 dB under the roof: air over the cab deflects drops) | at 15 m/s the screen is +16 dB: cab can get loud (cab -19 LUFS at 25 mm/h, 54 km/h, in the storm render) |
+| cab insulation | 18 dB, low-pass 1.2 kHz | an old cab leaks; the mass law bound is 35 dB |
+| cab roof heard from outside | -16 dB | |
+| tunnel / roof cover | -20 dB on the exterior bed, no roof / screen / tarp / leaves | nobody sets "covered" yet (the world state has no tunnel query) |
+| tarp, leaves | -27 LUFS at 50 mm/h | tarp only when loaded (cargo > 5 %) |
+| puddles, gutter | -30 LUFS at 50 mm/h; gutter runoff rises in 5 s, drains in 30 s | gutter needs village buildings within 40 m (4 = full) |
+| stream | -28 LUFS, +3 dB on soaked ground, full within 15 m of a river spline, gone at 80 m | big rivers sound like a gentle stream |
+| leaves | a dozen tree instances with collision within 40 m = full | trees without collision are not heard |
+| tyre spray | -26 LUFS at 15 m/s on a flooded road | added to the synthesiser's wet hiss (not instead) |
+| splashes | 0.04 per metre of puddled road, -28 LUFS at 10 m/s, +20 log10(v/10) | one take only |
+| wet pass-by | -24 LUFS at 4 m and 25 m/s closing, needs wetness > 0.2, closing > 8 m/s, miss < 12 m; the clip's loudest 50 ms lands on the closest approach | cars only; pan fixed to the passing side |
+| thunder | crack -22 LUFS at 1 km, rumble -26 LUFS at 3 km; under a roof x 0.3 | recordings' real distance unknown |
+| wiper | -24 LUFS in the cab | one recorded rate pitched for high speed (x 1.51) |
+| intensity cross-fade | equal power between 0.7 / 5 / 25 mm/h in log rain | |
+| cloudburst cap | +6 dB over 50 mm/h | |
+
+## Thunder: recorded replaces synthesised
+The recorded cracks and rumbles replace the synthesiser's thunder when the files are there (two thunders per flash would double it); the synthesised one stays the fallback. The logic delays each flash by D / c(T) (6 pending at most, the farthest gives way), picks a crack under 1.3 km else a rumble, levels it by spreading and dulls it by ISO absorption, pans by the flash's direction against the camera.
+
+## Tests and proof
+- `Test_AudRain.cpp`, 25 tests: the numbers against their sources, the WAV reader (mono, stereo, 44.1 kHz, truncated, 6-channel, 8-bit, junk, empty), the bank (missing files named; a missing exterior loop = synthesiser fallback), the logic (no rain no sound, the intensity and energy law, the cab, tunnel, the place voices, wipers at FMVSS rates, splashes, a pass-by timed to its closest moment, thunder at the speed of sound and the storm of flashes), the voice (silence, gain, 44.1 kHz, loop wrap without a click, the one-shot ring), break cases (400 -> 0 mm/h, pause, NaN and junk input, view switch mid-loop) and an offline storm with the real files (`rain_storm.wav`).
+- Storm render LUFS (real files): clear silent, drizzle 0.8 mm/h -42.6, steady 5 mm/h -33.7, cab at 25 mm/h and 54 km/h -19.1, downpour 25 mm/h outside -24.8, cloudburst 400 mm/h -14.7, after the rain silent; peak 0.89 (the limiter caught a near crack).
