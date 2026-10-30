@@ -37,6 +37,20 @@ Part._hts_build_orig = _build_orig
 Part.build = _build_triangulated
 
 
+def export_clean(kit):
+    """FBX export with every same-named object moved aside: an existing object 'X' made the exporter's object 'X.001', and UE then dropped the
+    UCX_X_NN collision (31 Oct, all 142 pieces imported with 0 collision shapes). Test: break_bridge_kit 'FBX keeps the mesh name'."""
+    aside = [o for o in (bpy.data.objects.get(n) for n in kit.pieces) if o is not None]
+    for o in aside: o.name = o.name + '__aside'
+    before = set(bpy.data.objects)
+    try: kit.export()
+    finally:
+        for o in set(bpy.data.objects) - before:                # a failed export leaves its object + UCX boxes behind: remove them first
+            d = o.data; bpy.data.objects.remove(o, do_unlink=True)
+            if d is not None and d.name.startswith('UCX_') and d.users == 0: bpy.data.meshes.remove(d)
+        for o in aside: o.name = o.name[:-len('__aside')]
+
+
 def piece_objects(kit):
     """One object per piece mesh in a collection excluded from the view layer: the generators' Object Info sources."""
     coll = bpy.data.collections.get(PIECE_COLL) or bpy.data.collections.new(PIECE_COLL)
@@ -95,6 +109,7 @@ def build_all(out_dir=None, export=True, blend=True):
             me = kit.add(p, group, note + (' (weathered finish)' if old else ''))
             free[me.name] = list(fs)
     for n in kit.pieces: kit.pieces[n]['free_scale_axes'] = free[n]
+    if export: export_clean(kit)
     objs = piece_objects(kit)
     clean = {n: o for n, o in objs.items() if not n.endswith('_Old')}
     old = {n[:-4]: o for n, o in objs.items() if n.endswith('_Old')}
@@ -103,7 +118,6 @@ def build_all(out_dir=None, export=True, blend=True):
     for t, (gname, fn) in BG.GENERATORS.items():
         if gname not in groups: groups[gname] = (fn(clean, ''), fn(old, '_Old'))
     if export:
-        kit.export()
         if blend: save_blend(os.path.join(out_dir, BLEND_NAME))
     man = kit.manifest(dict(generators={t: v[0] for t, v in BG.GENERATORS.items()}, dims={k: list(v) for k, v in BP.DIMS.items()},
                             frames=BPc.__doc__.split('Frames (all pieces):')[1].split('Each piece:')[0].strip()))

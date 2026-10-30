@@ -251,7 +251,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 651 tests:**
+**`check_bridge_kit.py`, 668 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -267,7 +267,7 @@ The full piece table is in section 9.
   - jhula cable sag = span x ratio (3 cm) and the suspender count.
 - **Golden lists:** unchanged (1 cm).
 
-**`break_bridge_kit.py`, 30 tests:**
+**`break_bridge_kit.py`, 36 tests:**
 - **Refused or caught:**
   - missing textures (nothing written);
   - 12 hostile parameter files through the driver (all `ValueError`);
@@ -334,6 +334,53 @@ The full piece table is in section 9.
 4. Wire-mesh material for the jhula (R11).
 5. A real Kosi photo (R1 / R2).
 6. More real bridges as parameter files from the PWD register (segment 12 lists 20+ on NH 109).
+
+## 11. In engine (private copy HtsDevInfra, 31 Oct)
+
+Run with `Tools/blender/bridges/run_ue_bridges.sh [import|frames|all]` (launcher `launch.ps1`). It takes the editor lock as `bridges` for one step at a time.
+
+**The runs:**
+1. **Materials, then import.** `-Task=InfraMaterials -Dest=/Game/HimalayanTruckSim/Bridges/Kit` runs first. Then `-Task=ImportAssets -Manifest=import_manifest.tsv` (kind `fbxkit`) on a FRESH folder: a `-Replace` re-import keeps the old empty material slots.
+2. **Frames.** `ue_bridge_frames.py` runs in the GUI editor, DX12 / SM6, Nanite and Lumen, via `-ExecCmds="py ..."`.
+   - It places all 10 example bridges from their golden lists as static mesh actors, 200 m apart. The conversion is Blender to UE: x, -y, z in cm, rotation S M S with S = diag(1, -1, 1).
+   - It shoots the sheet cameras with SceneCapture: full scene, a fill light from the camera side.
+   - It dumps `stat dumpframe` with only Kosi in view, then with nothing in view.
+
+**Checks (all pass):**
+- `check_ue_import.ps1`: **852 / 852**. Every one of the 142 meshes imported, sizes within 1 cm, UCX hulls = Blender boxes, Nanite on, vertex colour present.
+- `check_ue_bridges.py` (Blender, against `ue_report.json`): **232 / 232**.
+  - Every mesh is Nanite.
+  - Every slot is bound to an `M_HTS_Infra_*` material.
+  - Collision hulls = UCX boxes.
+  - Every golden instance is placed.
+  - Each bridge's UE world bounds equal the Blender generator's bounds, Y mirrored, error < 1 cm on all 10 bridges.
+
+**Found and fixed on the way (each now has a test):**
+1. **All 142 pieces came in with 0 collision.** The kit created its Blender piece objects before the FBX export, so the exporter's object was named `X.001` and UE no longer paired the `UCX_X_NN` boxes. The export now moves same-named objects aside (`export_clean`), and a failed export cleans up. Tests: break_bridge_kit "FBX keeps the mesh name", "FBX UCX boxes named for the mesh".
+2. **The meshes rendered grey.** They were imported without the infra materials, so every slot was empty. Materials now come first and the import is fresh. Test: check_ue_bridges "every slot bound".
+3. **Faces away from the sun rendered black.** The frames now have a fill light from the camera side.
+
+**Measured (Kosi assembly, 1,226 instances as separate static mesh actors = the worst case; one editor frame, same camera, Kosi in view vs nothing):**
+
+| Counter | Kosi in view | Nothing | Note |
+|---|---|---|---|
+| Nanite source triangles | 65.6 k | - | all 13 meshes Nanite (sum of instance triangles) |
+| Mesh draw calls (non-Nanite) | 5 | 10 | the bridge adds none: all its pieces are Nanite |
+| Processed primitives | 1,260 | 34 | one per actor; ISM / HISM in the C++ assembler makes this 13 |
+| Visible ray-tracing primitives | 682 | 4 | Lumen HW RT instances |
+| GPU Nanite BasePass | 0.1 ms | 0.0 ms | 0.1 ms resolution |
+| CPU NaniteMeshPass | 0.20 ms | - | |
+| CPU InitViews | 0.12 ms | 0.13 ms | no change |
+
+Laptop RTX PRO 4000, editor viewport, vsync 16.7 ms, single frame. These are first numbers for R6, not a benchmark: road-real-scale will measure on the corridor.
+
+**In-engine sheets:** `claude_temp/bridges/sheets_ue/sheet_ue_*.png` (UE frame | CC photo).
+
+**Differences from the photos still open:**
+- The truss green reads paler than Tandi's dark green: vertex-colour tint through the shared infra pipeline. To check under main's lighting before changing the tint.
+- The arch soffits are black: no GI in a SceneCapture.
+- The jhula mesh netting (R11).
+- No terrain or water around the bridges.
 
 ## 9. Source table (generated from `bridge_params.DIMS`)
 

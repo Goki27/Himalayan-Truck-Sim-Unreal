@@ -72,11 +72,18 @@ try:
     check('manifest written', os.path.exists(os.path.join(fb, 'bridge_kit_manifest.json')))
     # round trip: 3 pieces back through the FBX importer keep their size (cm in the file, legacy importer convention)
     for n in ('SM_HTS_Br_DeckSlab_2x2', 'SM_HTS_Br_BaileyPanel', 'SM_HTS_Br_Voussoir_D1p2_W2'):
+        clash = bpy.data.objects.get(n)
+        if clash: clash.name = n + '_kit_tmp'                 # free the name, so the re-import shows the FBX's own node name
         before = set(bpy.data.objects); bpy.ops.import_scene.fbx(filepath=os.path.join(fb, n + '.fbx'))
         new = [o for o in set(bpy.data.objects) - before if o.type == 'MESH' and not o.name.startswith('UCX_')]
-        o = new[0]; dims = [round(v, 3) for v in o.dimensions]; want = man['pieces'][n]['size']
+        ucx = [x for x in set(bpy.data.objects) - before if x.name.startswith('UCX_')]
+        o = new[0]
+        check('FBX keeps the mesh name (UE pairs UCX_<name>_NN by it): ' + n, o.name == n, o.name)
+        check('FBX UCX boxes named for the mesh: ' + n, len(ucx) == man['pieces'][n]['collision_boxes'] and all(x.name.startswith('UCX_%s_' % o.name) for x in ucx), [x.name for x in ucx])
+        dims = [round(v, 3) for v in o.dimensions]; want = man['pieces'][n]['size']
         check('FBX round trip keeps the size: ' + n, all(abs(a - b) < 0.01 for a, b in zip(sorted(dims), sorted(want))), (dims, want))
         for o in set(bpy.data.objects) - before: bpy.data.objects.remove(o, do_unlink=True)
+        if clash: clash.name = n
 except Exception as ex:
     check('odd output path works', False, repr(ex)[:120])
 
@@ -92,6 +99,7 @@ if os.path.exists(ro):
 shutil.rmtree(out, ignore_errors=True)
 
 # 7 the golden check catches a moved piece (tests the test)
+man = K.build_all(None, export=False)          # a fresh build: the failed export above stops its build before the piece objects are made
 gfile = os.path.join(BP.DATA, 'golden', 'test_rcc_girder_3x20.instances.json')
 gold = json.load(open(gfile, encoding='utf-8')); ob = K.assemble(base, 'BR_gold'); now = K.golden(ob, base)
 gold['instances'][5]['loc'][2] += 0.05
