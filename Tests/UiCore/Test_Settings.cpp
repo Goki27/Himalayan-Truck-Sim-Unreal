@@ -1,6 +1,7 @@
 #include "HtsTest.h"
 
 #include <cmath>
+#include <map>
 #include <string>
 
 #include "TestSupport.h"
@@ -385,4 +386,26 @@ HTS_TEST(Settings_TheCabFieldOfViewAndLookIntoTurnsHaveDefaultsRoundTripAndClamp
 	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":-1e300}})").Value.Gameplay.CabFovDeg, 60.0, 1e-9);
 	const SettingsLoad Bad = SettingsFromJson(R"({"gameplay":{"look_into_turns":"yes"}})");
 	HTS_CHECK(!Bad.Value.Gameplay.bLookIntoTurns && HasProblemAbout(Bad, "look_into_turns"));                // a wrong type is repaired to the default
+}
+
+HTS_TEST(Presets_TheDefaultGraphicsAreTheEpicPreset)
+{
+	// 30 Oct (the head, master directive: visual quality first): a new player starts at Epic, the state the perf numbers measured; Low / Medium / High stay in the menu.
+	// Before this, the defaults were High (every sg group but a few at 2) and the engine's fog grid, shadows and sky ran coarser than the numbers said.
+	PresetTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/graphics_presets.json"), Err));
+	const GraphicsSettings D;
+	HTS_CHECK_EQ(D.Preset, PresetEpic);
+	HTS_CHECK_EQ(T.Detect(D), PresetEpic);              // the default values ARE the Epic row of the table
+	std::map<std::string, std::string> M;
+	for (const EngineCommand& C : GraphicsToEngineCommands(D)) M[C.Name] = C.Value;
+	for (const char* Name : { "sg.ViewDistanceQuality", "sg.ShadowQuality", "sg.TextureQuality", "sg.EffectsQuality", "sg.FoliageQuality", "sg.PostProcessQuality" })
+		HTS_CHECK_MSG(M[Name] == "3", std::string(Name) + " is " + M[Name]);
+	// a player's saved choice keeps its values (only a missing key falls back to the default)
+	Settings S;
+	S.Graphics.Preset = PresetCustom; S.Graphics.Shadows = 1; S.Graphics.Effects = 2; S.Graphics.Post = 0;
+	const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
+	HTS_REQUIRE(L.bUsable);
+	HTS_CHECK_EQ(L.Value.Graphics.Shadows, 1); HTS_CHECK_EQ(L.Value.Graphics.Effects, 2); HTS_CHECK_EQ(L.Value.Graphics.Post, 0);
 }

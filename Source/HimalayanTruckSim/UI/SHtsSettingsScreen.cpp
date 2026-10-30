@@ -782,7 +782,7 @@ void SHtsSettings::ResetPage()
 		E.Graphics.WindowModeValue = Keep.WindowModeValue;
 		E.Graphics.ResX = Keep.ResX;
 		E.Graphics.ResY = Keep.ResY;
-		Sub->GetPresets().Apply(E.Graphics, HtsUi::PresetHigh);
+		Sub->GetPresets().Apply(E.Graphics, HtsUi::PresetEpic);
 		Sub->SettingsEdited(EHtsUiSettingsPart::Graphics);
 		break;
 	}

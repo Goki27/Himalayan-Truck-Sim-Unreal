@@ -369,6 +369,12 @@ void UHtsUiSubsystem::ApplyGraphics()
 		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*HtsUiStyle::FromUtf8(C.Name))) V->Set(*HtsUiStyle::FromUtf8(C.Value), ECVF_SetByGameSetting);
 		else UE_LOG(LogHtsUi, Verbose, TEXT("Console variable %s does not exist"), *HtsUiStyle::FromUtf8(C.Name));
 	}
+	// one line per application: what the run really uses (a run's log says its quality level; 30 Oct: the fog grid, shadows and sky ran at High while the numbers said Epic)
+	FString Levels;
+	for (const TCHAR* Name : { TEXT("sg.ViewDistanceQuality"), TEXT("sg.ShadowQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"), TEXT("sg.FoliageQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.AntiAliasingQuality"), TEXT("sg.GlobalIlluminationQuality"), TEXT("sg.ReflectionQuality"), TEXT("sg.ShadingQuality") })
+		if (const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name)) Levels += FString::Printf(TEXT("%s=%d "), Name + 3, V->GetInt());
+	const IConsoleVariable* FogGrid = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricFog.GridPixelSize"));
+	UE_LOG(LogHtsUi, Log, TEXT("Graphics applied (preset %d): effective %sfog grid %d px, render scale %d %%"), Settings.Graphics.Preset, *Levels, FogGrid ? FogGrid->GetInt() : 0, Settings.Graphics.ResolutionScale);
 }
 
 void UHtsUiSubsystem::ApplyAudio()

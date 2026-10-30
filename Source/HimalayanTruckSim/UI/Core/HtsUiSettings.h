@@ -20,16 +20,16 @@ namespace HtsUi
 
 	struct GraphicsSettings
 	{
-		int Preset = PresetHigh;            // 0 Low .. 3 Epic, 4 Custom (any quality value differs from the preset)
+		int Preset = PresetEpic;            // 0 Low .. 3 Epic, 4 Custom (any quality value differs from the preset). Epic since 30 Oct 2026 (the master directive: visual quality first; the state the perf numbers measured): the defaults below are the Epic row of Data/Ui/graphics_presets.json
 		int WindowModeValue = static_cast<int>(WindowMode::Borderless);
 		int ResX = 1920, ResY = 1080;       // 640x360 .. 15360x8640
 		bool bVSync = false;
 		int FpsCap = 0;                     // 0 = no limit, else 30 .. 360
 		int ResolutionScale = 100;          // percent of the screen resolution that is rendered, 50 .. 100 (the upscaler does the rest)
 		int Aa = 0;                         // 0 temporal (TSR), 1 FXAA, 2 off
-		int ViewDistance = 2, Shadows = 2, Textures = 2, Effects = 2, Foliage = 2, Post = 2;   // 0 .. 3
-		int Mirrors = 2;                    // 0 .. 3
-		int Traffic = 2;                    // 0 off, 1 low, 2 normal, 3 dense
+		int ViewDistance = 3, Shadows = 3, Textures = 3, Effects = 3, Foliage = 3, Post = 3;   // 0 .. 3
+		int Mirrors = 3;                    // 0 .. 3
+		int Traffic = 3;                    // 0 off, 1 low, 2 normal, 3 dense
 		double Fov = 75.0;                  // degrees, 60 .. 110
 		bool bMotionBlur = false;
 	};
