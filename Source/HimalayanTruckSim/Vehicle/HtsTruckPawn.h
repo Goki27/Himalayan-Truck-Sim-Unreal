@@ -69,8 +69,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck", meta = (ClampMin = "0", Units = "t"))
 	float CargoTonnes = 0.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Truck", meta = (ClampMin = "1", ToolTip = "Vertical compression of the map (Data/Regions/regions.json v_scale): the real altitude is the game height times this. It sets the thin-air power loss."))
-	float AltitudeScale = 10.f;
+	/** Real altitude of the truck in metres: its game height times the LOADED MAP's vertical scale (UHtsWorldStateSubsystem::GetAltitudeScale, World/Core/HtsWorldScale.h): the
+	 *  one source for the thin-air power loss, the wind and the weather. No factor of its own (30 Oct 2026: a 10 left over from Kumaon made the 1:1 corridor's 1,600 m route 16,000 m). */
+	double RealAltitudeM() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Truck", meta = (ToolTip = "The wind over the road in world m/s (the weather sets it; a gale on a pass is 25 m/s): it pushes the truck sideways through its side drag area and changes the drag."))
 	FVector WindMs = FVector::ZeroVector;

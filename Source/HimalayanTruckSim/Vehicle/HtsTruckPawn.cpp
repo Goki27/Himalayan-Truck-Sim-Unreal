@@ -37,6 +37,7 @@
 #include "UI/HtsUiSubsystem.h"
 #include "Input/HtsInputDevices.h"
 #include "World/HtsWorldStateSubsystem.h"
+#include "World/Core/HtsWorldScale.h"
 #include "Vehicle/HtsGripSample.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PointLightComponent.h"
@@ -530,6 +531,12 @@ namespace
 	TAutoConsoleVariable<float> CVarHtsCabLight(TEXT("hts.CabLight"), static_cast<float>(HtsVeh::Cockpit::CabLightDefaultCd), TEXT("Intensity (candela) of the faint fill light inside the cab in the cab view, so the dash is readable in shade; 0 = off."), ECVF_Default);
 }
 
+double AHtsTruckPawn::RealAltitudeM() const
+{
+	const UHtsWorldStateSubsystem* WS = UHtsWorldStateSubsystem::Get(this);
+	return Hull ? HtsEnv::RealAltitudeM(Hull->GetComponentLocation().Z, WS ? static_cast<double>(WS->GetAltitudeScale()) : 1.0) : 0.0;
+}
+
 void AHtsTruckPawn::CreateCabLight()
 {
 	if (!Hull || !CockpitCam || CabLight) return;
@@ -727,7 +734,7 @@ void AHtsTruckPawn::SetupSim()
 		Smoke->Setup(LoadedDef ? LoadedDef->VehicleId : FName(TEXT("heavy_yak")), S, SwayRoot, FVector(0.f, 0.f, -SwayPivotZ));
 #if !UE_BUILD_SHIPPING
 		if (SmokeWarmArg >= 0.f) Smoke->SetEngineTemperature(SmokeWarmArg);
-		if (FMath::IsFinite(SmokeAirArg.X)) Smoke->DebugAmbient(static_cast<float>(SmokeAirArg.X), static_cast<float>(SmokeAirArg.Y), Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f);
+		if (FMath::IsFinite(SmokeAirArg.X)) Smoke->DebugAmbient(static_cast<float>(SmokeAirArg.X), static_cast<float>(SmokeAirArg.Y), static_cast<float>(RealAltitudeM()));
 #endif
 	}
 	Sim->SetIgnoredActors({ this });
@@ -1397,12 +1404,12 @@ void AHtsTruckPawn::UpdateEngine(float Dt)
 	}
 	Input.bStarter = Engine.Starter();                    // the starter turns the engine, no fuel
 	Input.bIgnition = Engine.Ignition();                  // then the fuel and the idle governor take it
-	Input.AltitudeM = Hull ? static_cast<float>(Hull->GetComponentLocation().Z * 0.01 * AltitudeScale) : 0.f;   // game height in metres x the vertical compression of the map = the real altitude
+	Input.AltitudeM = static_cast<float>(RealAltitudeM());   // game height in metres x the loaded map's vertical scale = the real altitude (one source: the world-state subsystem)
 	if (bWindModel && Hull)
 	{
 		// the wind model: the place (game metres), the real altitude, the exposure and the game time give the wind vector; the gusts travel with the mean wind
 		const FVector Loc = Hull->GetComponentLocation();
-		const HtsVeh::V3 Wv = WindModel.WindAt(Loc.X * 0.01, Loc.Y * 0.01, Loc.Z * 0.01 * AltitudeScale, WindExposure, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
+		const HtsVeh::V3 Wv = WindModel.WindAt(Loc.X * 0.01, Loc.Y * 0.01, RealAltitudeM(), WindExposure, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
 		Input.Wind = FVector(Wv.X, Wv.Y, 0.0);
 	}
 	else Input.Wind = WindMs;

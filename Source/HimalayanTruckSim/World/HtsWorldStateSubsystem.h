@@ -48,9 +48,10 @@ public:
 	/** A preset name ("GoldenHour", ...) applied at the start instead of the date above; empty = none. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
 	FString StartPreset;
-	/** Real altitude = game height in metres x this: the vertical squeeze of the map (Docs/KUMAON_MAP.md: 1:10). */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
-	float AltitudeScale = 10.f;
+	/** Real altitude in metres = game height in metres x this: the vertical squeeze of the LOADED MAP, the ONE source for the weather core, the sky, the truck's thin-air
+	 *  power loss and its wind (World/Core/HtsWorldScale.h: Kumaon 10, the 1:1 corridor 1; an unlisted map logs a warning and gets 1). Not a setting any more. */
+	UFUNCTION(BlueprintPure, Category = "Hts|Weather")
+	float GetAltitudeScale() const { return AltitudeScale; }
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
 	float SiteLatitude = 29.597f;
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Hts|Weather")
@@ -134,6 +135,8 @@ public:
 
 private:
 	HtsEnv::World Env;
+	float AltitudeScale = 1.f;   // resolved per loaded map in Initialize (ResolveAltitudeScale); read through GetAltitudeScale()
+	void ResolveAltitudeScale();
 	int32 WeatherLogCount = 0;
 	float SentDaylight = 1.f, SentVisibilityM = 100000.f;
 	int32 AmbientPushes = 0;

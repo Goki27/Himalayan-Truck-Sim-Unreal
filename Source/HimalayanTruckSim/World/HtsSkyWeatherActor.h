@@ -143,9 +143,10 @@ public:
 	float PreviewValleyDepth = 0.3f;
 
 	// ---------------------------------------------------------------- look tuning (art direction; the physics numbers are in the core)
-	/** Real altitude = game height x this (the 1:10 vertical squeeze of the map). The cloud layers are placed at real height / this. */
+	/** Editor preview only (no world-state subsystem): real altitude = game height x this. While playing, the loaded map's scale is used (UHtsWorldStateSubsystem::GetAltitudeScale,
+	 *  World/Core/HtsWorldScale.h): the cloud layers are placed at real height / that. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look")
-	float AltitudeScale = 10.f;
+	float AltitudeScale = 1.f;
 	/** Turns the sun's azimuth: the angle between true north and the map's -Y axis (GeoReferencing). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look")
 	float NorthYawOffsetDeg = 0.f;
@@ -236,6 +237,8 @@ private:
 	HtsEnv::World Preview;                 // the state of the editor preview (not used in a game world)
 	HtsEnv::Look Applied;
 	TWeakObjectPtr<UHtsWorldStateSubsystem> Subsystem;
+	/** The map's altitude scale while playing (the subsystem's), the preview property otherwise. */
+	double EffectiveAltitudeScale() const;
 	TObjectPtr<UMaterialInstanceDynamic> CloudMaterial;
 	TArray<TWeakObjectPtr<AActor>> HiddenActors;
 	uint32 LastPropertyHash = 0;

@@ -343,6 +343,11 @@ void AHtsSkyWeatherActor::Tick(float DeltaSeconds)
 
 // ---- the engine components ------------------------------------------------------------------------------------------------------------------
 
+double AHtsSkyWeatherActor::EffectiveAltitudeScale() const
+{
+	return Subsystem.IsValid() ? static_cast<double>(Subsystem->GetAltitudeScale()) : static_cast<double>(AltitudeScale);
+}
+
 void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, bool bForce)
 {
 	// sun and moon
@@ -380,7 +385,7 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 	// clouds: the layer at the real cloud base / the vertical squeeze (the road drives into it), thickness grows with the cloud's weight
 	if (bForce || Moved(L.CloudBaseM, Applied.CloudBaseM, 5.0) || Moved(L.CloudThickness, Applied.CloudThickness, 0.01))
 	{
-		const double ScaleM = FMath::Max(1.0, static_cast<double>(AltitudeScale));
+		const double ScaleM = FMath::Max(1.0, EffectiveAltitudeScale());
 		Clouds->SetLayerBottomAltitude(static_cast<float>(L.CloudBaseM / ScaleM / 1000.0));
 		// the layer keeps a cloud's real size (1.2 km of a fair-weather cloud to 3.2 km of a rain cloud, in game units): squeezed 1:10 like the land it would be 100 m thin and render as a grainy sheet
 		Clouds->SetLayerHeight(static_cast<float>(CloudLayerThinKm + (CloudLayerThickKm - CloudLayerThinKm) * L.CloudThickness));
@@ -462,7 +467,7 @@ void AHtsSkyWeatherActor::WriteCollection(const HtsEnv::World& W, const HtsEnv::
 	S(TEXT("WindSpeed"), L.WindSpeedMs);
 	S(TEXT("MoonPhase"), L.MoonPhase);
 	S(TEXT("CameraAltitudeM"), Q.AltitudeM);
-	S(TEXT("AltitudeScale"), AltitudeScale);
+	S(TEXT("AltitudeScale"), EffectiveAltitudeScale());
 	S(TEXT("RoadTemperatureC"), L.TempC);
 	// wind direction in the game plane (the post-process rain leans with it)
 	const double WindDir = FMath::DegreesToRadians(L.WindDirDeg);

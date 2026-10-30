@@ -1,6 +1,8 @@
 #include "World/HtsWorldStateSubsystem.h"
 
 #include "World/HtsSkyWeatherActor.h"
+#include "World/Core/HtsWorldScale.h"
+#include "Misc/PackageName.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "HtsTrafficSubsystem.h"
@@ -49,9 +51,20 @@ TStatId UHtsWorldStateSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UHtsWorldStateSubsystem, STATGROUP_Tickables);
 }
 
+void UHtsWorldStateSubsystem::ResolveAltitudeScale()
+{
+	const UWorld* World = GetWorld();
+	const FString Map = World ? FPackageName::GetShortName(World->GetOutermost()->GetName()) : FString();
+	double Scale = 1.0;
+	if (HtsEnv::AltitudeScaleForMap(TCHAR_TO_UTF8(*Map), Scale)) { UE_LOG(LogHtsWeather, Log, TEXT("map '%s': altitude scale %.0f (real altitude = game height x %.0f)"), *Map, Scale, Scale); }
+	else { UE_LOG(LogHtsWeather, Warning, TEXT("map '%s' has no altitude scale in World/Core/HtsWorldScale.cpp: real size (1) is used. Add the map there (the weather, the sky and the truck's thin-air power loss read it)"), *Map); }
+	AltitudeScale = static_cast<float>(Scale);
+}
+
 void UHtsWorldStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	ResolveAltitudeScale();
 	HtsEnv::Config C;
 	C.Seed = static_cast<uint64>(static_cast<uint32>(Seed));
 	C.TimeScale = TimeScale;
@@ -302,7 +315,7 @@ float UHtsWorldStateSubsystem::EstimateValleyDepth(const FVector& Loc) const
 HtsEnv::SiteQuery UHtsWorldStateSubsystem::MakeQuery(const FVector& Loc, bool bCovered) const
 {
 	HtsEnv::SiteQuery Q;
-	Q.AltitudeM = Loc.Z * 0.01 * AltitudeScale;
+	Q.AltitudeM = HtsEnv::RealAltitudeM(Loc.Z, AltitudeScale);
 	Q.ValleyDepth01 = bCovered ? 0.5 : EstimateValleyDepth(Loc);
 #if !UE_BUILD_SHIPPING
 	if (DebugValleyOverride >= 0.f && !bCovered) Q.ValleyDepth01 = DebugValleyOverride;
