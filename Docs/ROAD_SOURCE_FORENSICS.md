@@ -730,6 +730,14 @@ The kit placement found the same step: the codes give furniture heights above ro
 
 Also fixed: `scratch/editor_lock.sh` aborted when the owner file vanished between its test and `stat` (another session's release); the stat is guarded now.
 
+### 9.16 The data the kit and the structures run on (R4 / R6 data, 30 Oct 2026)
+
+- **Ground at the carriageway edges:** every processed point carries the natural ground (DEM) at its left and right edge (`FRoad::DemEdgeL/R`); graph v2 samples gain `gl, gr` = that ground minus the road surface (+ cut, − fill). Parapets, W-beam, breast and retaining walls key on it. K23: on the roads test tile (3 m per arc second) the left edge of an eastbound 3.2 m road reads +0.16 m, the right −0.16 m; K14 updated to 10 fields.
+- **Power lines:** `CorridorExtract` keeps `power=line / minor_line / cable` ways (the box: 6 lines, 289 towers as tagged nodes). E9.
+- **Crossings:** the courses are now built on every run (the carve and the level files only with water); `roads/crossings.json` lists culvert sites (one per run of a course's points under a road that is not a bridge: 76 on the square, 95 of the covered runs under streams), bridges over a course with their clearance (41 roads), and OSM bridges over no mapped course (33: causeways or unmapped streams, to check against imagery). W04 reads from the same lists. K27.
+- **The rules:** `Docs/ROAD_FURNITURE_RULES.md` (F1-F18 with their triggers, sources and design values; the gaps: no passing places, lay-bys or humps mapped; direction boards need `signs.json`, a follow-up).
+- Tests: corridor self test 439/439, plugin 49,834/0, PBF 60/0. Honest note: K27 and the J5 crossing-road case were first run together with their code (their red runs were lost to an aborted shell command), so they were not seen failing.
+
 ---
 
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)

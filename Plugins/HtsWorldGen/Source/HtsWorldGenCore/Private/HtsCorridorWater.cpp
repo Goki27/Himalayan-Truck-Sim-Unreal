@@ -185,16 +185,19 @@ void HtsCorridorWater::MarkCovered(FResult& W, const HtsCorridor::FCorridor& C, 
 {
 	// the road segments that are not bridges in a grid of 64 m cells; each course point looks at its own cell and the eight around it (a segment is filed under every cell its box touches)
 	constexpr double Cell = 64.0;
-	struct FSeg { FVector2d A, B; double Reach; };
+	struct FSeg { FVector2d A, B; double Reach; int32 Road; double S0; };
 	TArray<FSeg> Segs;
 	TMap<FIntPoint, TArray<int32>> Grid;
-	for (const HtsCorridor::FRoad& Rd : C.Roads)
+	for (int32 RoadIdx = 0; RoadIdx < C.Roads.Num(); ++RoadIdx)
 	{
+		const HtsCorridor::FRoad& Rd = C.Roads[RoadIdx];
+		double Cum = 0.0;
 		if (Rd.bBridge) continue;
 		const double Reach = 0.5 * Rd.Width.FinalM + MarginM;
 		for (int32 i = 0; i + 1 < Rd.Centre.Num(); ++i)
 		{
-			const FSeg S{ FVector2d(Rd.Centre[i]), FVector2d(Rd.Centre[i + 1]), Reach };
+			const FSeg S{ FVector2d(Rd.Centre[i]), FVector2d(Rd.Centre[i + 1]), Reach, RoadIdx, Cum };
+			Cum += FVector2d(Rd.Centre[i + 1] - Rd.Centre[i]).Size();
 			const int32 Id = Segs.Add(S);
 			const FIntPoint Lo(FMath::FloorToInt(FMath::Min(S.A.X, S.B.X) / Cell), FMath::FloorToInt(FMath::Min(S.A.Y, S.B.Y) / Cell));
 			const FIntPoint Hi(FMath::FloorToInt(FMath::Max(S.A.X, S.B.X) / Cell), FMath::FloorToInt(FMath::Max(S.A.Y, S.B.Y) / Cell));
@@ -203,7 +206,7 @@ void HtsCorridorWater::MarkCovered(FResult& W, const HtsCorridor::FCorridor& C, 
 	}
 	for (FRiver& R : W.Rivers)
 	{
-		R.Covered.Init(false, R.Pts.Num());
+		R.Covered.Init(false, R.Pts.Num()); R.CoveredBy.Init(INDEX_NONE, R.Pts.Num()); R.CoveredS.Init(0.0, R.Pts.Num());
 		for (int32 i = 0; i < R.Pts.Num(); ++i)
 		{
 			const FVector2d P(R.Pts[i]);
@@ -215,7 +218,7 @@ void HtsCorridorWater::MarkCovered(FResult& W, const HtsCorridor::FCorridor& C, 
 						const FSeg& S = Segs[Id];
 						const FVector2d D = S.B - S.A;
 						const double T = FMath::Clamp(D.SizeSquared() > 0.0 ? FVector2d::DotProduct(P - S.A, D) / D.SizeSquared() : 0.0, 0.0, 1.0);
-						if ((P - (S.A + D * T)).Size() <= S.Reach) { R.Covered[i] = true; break; }
+						if ((P - (S.A + D * T)).Size() <= S.Reach) { R.Covered[i] = true; R.CoveredBy[i] = S.Road; R.CoveredS[i] = S.S0 + T * D.Size(); break; }
 					}
 		}
 	}
@@ -488,36 +491,22 @@ void HtsCorridorWater::Check(FResult& W, const HtsCorridor::FCorridor& C, const 
 		K.bPass = Steps == 0;
 		K.Detail = FString::Printf(TEXT("%d courses, %lld steps up, worst %.3f m (way %lld)"), W.Rivers.Num(), Steps, Worst, WorstWay);
 	}
-	// W04 bridges over water
+	// W04 bridges over water, from the crossings
 	{
-		int32 Over = 0; double MinClear = 1e300; TArray<FString> Low, Dry; int32 DryOther = 0;
-		for (const HtsCorridor::FRoad& Rd : C.Roads)
+		TArray<FCrossing> Cul, Brg; TArray<int32> None;
+		Crossings(W, C, Cul, Brg, None);
+		TSet<int32> Over; double MinClear = 1e300; TArray<FString> Low, Dry; int32 DryOther = 0;
+		for (const FCrossing& X : Brg)
 		{
-			if (!Rd.bBridge || Rd.Centre.Num() < 2) continue;
-			const int64 Id = Rd.Source ? Rd.Source->Id : 0;
-			bool bWater = false;
-			for (int32 a = 0; a + 1 < Rd.Centre.Num(); ++a)
-				for (const FRiver& R : W.Rivers)
-				{
-					if (R.bCulvert) continue;
-					for (int32 b = 0; b + 1 < R.Pts.Num(); ++b)
-					{
-						double Ta, Tb;
-						if (!CwCross(FVector2d(Rd.Centre[a]), FVector2d(Rd.Centre[a + 1]), FVector2d(R.Pts[b]), FVector2d(R.Pts[b + 1]), Ta, Tb)) continue;
-						bWater = true;
-						const double Clear = FMath::Lerp(Rd.Centre[a].Z, Rd.Centre[a + 1].Z, Ta) - FMath::Lerp(R.Pts[b].Z, R.Pts[b + 1].Z, Tb);
-						MinClear = FMath::Min(MinClear, Clear);
-						if (Clear < S.BridgeClearM) Low.AddUnique(FString::Printf(TEXT("way %lld over %lld (%.1f m)"), Id, R.Way, Clear));
-					}
-				}
-			if (bWater) ++Over;
-			else if (Rd.bOnRoute) Dry.Add(FString::Printf(TEXT("way %lld"), Id));
-			else ++DryOther;
+			Over.Add(X.Road); MinClear = FMath::Min(MinClear, X.ClearM);
+			const int64 Id = C.Roads[X.Road].Source ? C.Roads[X.Road].Source->Id : 0;
+			if (X.ClearM < S.BridgeClearM) Low.AddUnique(FString::Printf(TEXT("way %lld over %lld (%.1f m)"), Id, W.Rivers[X.Course].Way, X.ClearM));
 		}
+		for (int32 Rd : None) { if (C.Roads[Rd].bOnRoute) Dry.Add(FString::Printf(TEXT("way %lld"), C.Roads[Rd].Source ? C.Roads[Rd].Source->Id : 0ll)); else ++DryOther; }
 		FCheck& K = W.Checks.AddDefaulted_GetRef(); K.Id = TEXT("W04"); K.Text = TEXT("bridges span water (every route bridge crosses a course, deck at least BridgeClearM over the surface)");
 		K.bPass = Low.IsEmpty() && Dry.IsEmpty();
-		K.Detail = FString::Printf(TEXT("%d bridges over water, lowest clearance %.1f m; low: %s; route bridges over no water: %s; other bridges over no mapped water: %d; water lowered under %d deck crossings (largest %.1f m)"), Over, Over ? MinClear : 0.0,
-			Low.IsEmpty() ? TEXT("none") : *FString::Join(Low, TEXT(", ")), Dry.IsEmpty() ? TEXT("none") : *FString::Join(Dry, TEXT(", ")), DryOther, W.BridgeAnchored, W.BridgeDropM);
+		K.Detail = FString::Printf(TEXT("%d bridges over water, lowest clearance %.1f m; low: %s; route bridges over no water: %s; other bridges over no mapped water: %d; water lowered under %d deck crossings (largest %.1f m); %d culvert sites"), Over.Num(), Over.Num() ? MinClear : 0.0,
+			Low.IsEmpty() ? TEXT("none") : *FString::Join(Low, TEXT(", ")), Dry.IsEmpty() ? TEXT("none") : *FString::Join(Dry, TEXT(", ")), DryOther, W.BridgeAnchored, W.BridgeDropM, Cul.Num());
 	}
 	// W05 where the widths came from
 	{
@@ -636,5 +625,78 @@ bool HtsCorridorWater::SaveLevelFiles(const FResult& W, TFunctionRef<FVector3d(c
 		return false;
 	}
 	if (OutRibbons) *OutRibbons = Ribbons;
+	return true;
+}
+
+void HtsCorridorWater::Crossings(const FResult& W, const HtsCorridor::FCorridor& C, TArray<FCrossing>& OutCulverts, TArray<FCrossing>& OutBridges, TArray<int32>& OutNoCourse)
+{
+	OutCulverts.Reset(); OutBridges.Reset(); OutNoCourse.Reset();
+	for (int32 r = 0; r < W.Rivers.Num(); ++r)
+	{
+		const FRiver& R = W.Rivers[r];
+		if (R.CoveredBy.Num() != R.Pts.Num()) continue;
+		int32 i = 0;
+		while (i < R.Pts.Num())
+		{
+			if (R.CoveredBy[i] == INDEX_NONE) { ++i; continue; }
+			int32 j = i;
+			while (j + 1 < R.Pts.Num() && R.CoveredBy[j + 1] == R.CoveredBy[i]) ++j;
+			const int32 m = (i + j) / 2;
+			FCrossing X; X.Course = r; X.Road = R.CoveredBy[m]; X.At = R.Pts[m]; X.S = R.CoveredS[m];
+			OutCulverts.Add(X);
+			i = j + 1;
+		}
+	}
+	for (int32 Rd = 0; Rd < C.Roads.Num(); ++Rd)
+	{
+		const HtsCorridor::FRoad& Road = C.Roads[Rd];
+		if (!Road.bBridge || Road.Centre.Num() < 2) continue;
+		const int32 Before = OutBridges.Num();
+		double Cum = 0.0;
+		for (int32 a = 0; a + 1 < Road.Centre.Num(); ++a)
+		{
+			const double SegL = FVector2d(Road.Centre[a + 1] - Road.Centre[a]).Size();
+			for (int32 r = 0; r < W.Rivers.Num(); ++r)
+			{
+				const FRiver& R = W.Rivers[r];
+				if (R.bCulvert) continue;
+				for (int32 b = 0; b + 1 < R.Pts.Num(); ++b)
+				{
+					double Ta, Tb;
+					if (!CwCross(FVector2d(Road.Centre[a]), FVector2d(Road.Centre[a + 1]), FVector2d(R.Pts[b]), FVector2d(R.Pts[b + 1]), Ta, Tb)) continue;
+					FCrossing X; X.Course = r; X.Road = Rd; X.S = Cum + Ta * SegL;
+					X.At = FMath::Lerp(R.Pts[b], R.Pts[b + 1], Tb);
+					X.ClearM = FMath::Lerp(Road.Centre[a].Z, Road.Centre[a + 1].Z, Ta) - X.At.Z;
+					OutBridges.Add(X);
+				}
+			}
+			Cum += SegL;
+		}
+		if (OutBridges.Num() == Before) OutNoCourse.Add(Rd);
+	}
+}
+
+bool HtsCorridorWater::SaveCrossingsJson(const FResult& W, const HtsCorridor::FCorridor& C, const TArray<FCrossing>& Culverts, const TArray<FCrossing>& Bridges, const TArray<int32>& NoCourse, const FString& File, FString& OutError)
+{
+	auto Esc = [](const FString& S) { return S.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\"")); };
+	auto WayOf = [&](int32 Rd) -> int64 { return C.Roads.IsValidIndex(Rd) && C.Roads[Rd].Source ? C.Roads[Rd].Source->Id : 0; };
+	auto Entry = [&](const FCrossing& X, bool bBridge)
+	{
+		const FRiver& R = W.Rivers[X.Course];
+		int32 Near = 0; double Best = 1e300;
+		for (int32 i = 0; i < R.Pts.Num(); ++i) { const double D = FVector2d(R.Pts[i] - X.At).SizeSquared(); if (D < Best) { Best = D; Near = i; } }
+		FString O = FString::Printf(TEXT("{\"course\":%lld,\"kind\":\"%s\",\"name\":\"%s\",\"width_m\":%.2f,\"seasonal\":%s,\"at\":[%.3f,%.3f,%.3f],\"road\":%lld,\"highway\":\"%s\",\"s\":%.2f"),
+			R.Way, *Esc(R.Kind), *Esc(R.Name), R.Width.IsValidIndex(Near) ? R.Width[Near] : 0.0, R.bSeasonal ? TEXT("true") : TEXT("false"), X.At.X, X.At.Y, X.At.Z, WayOf(X.Road), C.Roads.IsValidIndex(X.Road) ? *Esc(C.Roads[X.Road].Highway) : TEXT(""), X.S);
+		if (bBridge) O += FString::Printf(TEXT(",\"clearance_m\":%.2f"), X.ClearM);
+		return O + TEXT("}");
+	};
+	FString O = TEXT("{\"frame\":\"grid metres x east, y north; z = the water surface (EGM96 m)\",\"culverts_are\":\"one site per run of a course's points under a road that is not a bridge, at the run's middle\",\n\"culverts\":[");
+	for (int32 i = 0; i < Culverts.Num(); ++i) O += (i ? TEXT(",\n") : TEXT("\n")) + Entry(Culverts[i], false);
+	O += TEXT("],\n\"bridges\":[");
+	for (int32 i = 0; i < Bridges.Num(); ++i) O += (i ? TEXT(",\n") : TEXT("\n")) + Entry(Bridges[i], true);
+	O += TEXT("],\n\"bridges_without_course\":[");
+	for (int32 i = 0; i < NoCourse.Num(); ++i) O += FString::Printf(TEXT("%s{\"road\":%lld,\"highway\":\"%s\",\"on_route\":%s}"), i ? TEXT(",") : TEXT(""), WayOf(NoCourse[i]), *Esc(C.Roads[NoCourse[i]].Highway), C.Roads[NoCourse[i]].bOnRoute ? TEXT("true") : TEXT("false"));
+	O += TEXT("]}\n");
+	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
 	return true;
 }

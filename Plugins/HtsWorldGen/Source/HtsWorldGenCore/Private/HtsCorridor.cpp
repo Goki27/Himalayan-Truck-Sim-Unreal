@@ -647,6 +647,15 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 			const double Zx0 = DemAt(P.X - 15.0, P.Y), Zx1 = DemAt(P.X + 15.0, P.Y), Zy0 = DemAt(P.X, P.Y - 15.0), Zy1 = DemAt(P.X, P.Y + 15.0);
 			R.DemSlope.Add(FMath::IsFinite(Zx0 + Zx1 + Zy0 + Zy1) ? FMath::Sqrt(FMath::Square((Zx1 - Zx0) / 30.0) + FMath::Square((Zy1 - Zy0) / 30.0)) : 0.0);
 		}
+		// the natural ground at each carriageway edge (half the record width out along the left / right normal of the processed line)
+		for (int32 i = 0; i < R.Centre.Num(); ++i)
+		{
+			const FVector3d& A = R.Centre[FMath::Max(i - 1, 0)]; const FVector3d& B = R.Centre[FMath::Min(i + 1, R.Centre.Num() - 1)];
+			FVector2d D(B.X - A.X, B.Y - A.Y); const double L = D.Size(); const FVector2d Nl = L > 1e-9 ? FVector2d(-D.Y / L, D.X / L) : FVector2d(0, 1);
+			const double Hw = 0.5 * R.Width.FinalM;
+			const FVector2d Pl = Out.Grid.Inverse(R.Centre[i].X + Nl.X * Hw, R.Centre[i].Y + Nl.Y * Hw), Pr = Out.Grid.Inverse(R.Centre[i].X - Nl.X * Hw, R.Centre[i].Y - Nl.Y * Hw);
+			R.DemEdgeL.Add(DemHeight(Dem, Pl.X, Pl.Y)); R.DemEdgeR.Add(DemHeight(Dem, Pr.X, Pr.Y));
+		}
 		if (!R.bBridge && !R.bTunnel) SmoothHeights(R.Centre, Spec.SigmaZM);
 		else if (R.Centre.Num() >= 2)
 		{
@@ -1290,7 +1299,7 @@ namespace
 
 bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, const FString& File, FString& OutError, const TArray<TArray<FVector2d>>* MeshEdges)
 {
-	FString O = FString::Printf(TEXT("{\"schema\":2,\"scale\":\"1:1\",\"name\":%s,\n\"mesh_edges\":\"samples [s, x, y, z, hw, curv, ml, mr]: ml / mr = the road mesh's left / right edge offset from the centreline (m, sides in sample order); smaller than hw only where the mesh pulls its inner edge in (bends tighter than the half width at OSM vertices); hw where no mesh was built. Lane limit = min(hw, ml / mr)\",\n\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f,\"x\":\"east m\",\"y\":\"north m\",\"z\":\"EGM96 m\"},\n\"source\":{\"dem\":%s,\"files\":["),
+	FString O = FString::Printf(TEXT("{\"schema\":2,\"scale\":\"1:1\",\"name\":%s,\n\"mesh_edges\":\"samples [s, x, y, z, hw, curv, ml, mr, gl, gr]: gl / gr = the natural ground (DEM) at the left / right carriageway edge minus the road surface, m (+ the ground rises above the road: a cut; - it drops: a fill); ml / mr = the road mesh's left / right edge offset from the centreline (m, sides in sample order); smaller than hw only where the mesh pulls its inner edge in (bends tighter than the half width at OSM vertices); hw where no mesh was built. Lane limit = min(hw, ml / mr)\",\n\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f,\"x\":\"east m\",\"y\":\"north m\",\"z\":\"EGM96 m\"},\n\"source\":{\"dem\":%s,\"files\":["),
 		*CorJson(C.Spec.Name), C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, *CorJson(C.DemTiles));
 	for (int32 i = 0; i < Osm.Files.Num(); ++i) O += FString::Printf(TEXT("%s{\"path\":%s,\"osm_replication_ts\":%lld}"), i ? TEXT(",") : TEXT(""), *CorJson(FPaths::GetCleanFilename(Osm.Files[i].Path)), Osm.Files[i].ReplicationTimestamp);
 	O += TEXT("]},\n\"roads\":[");
@@ -1322,7 +1331,8 @@ bool HtsCorridor::SaveGraphV2(const FCorridor& C, const FHtsCorridorOsm& Osm, co
 		{
 			const double Curv = FMath::Abs(Rad[i]) < 1e12 ? 1.0 / Rad[i] : 0.0;
 			const FVector2d E = Edges ? (*Edges)[i] : FVector2d(0.5 * W.FinalM, 0.5 * W.FinalM);
-			O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.6f,%.3f,%.3f]"), i ? TEXT(",") : TEXT(""), S[i], R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, 0.5 * W.FinalM, Curv, E.X, E.Y);
+			const double Gl = R.DemEdgeL.IsValidIndex(i) && FMath::IsFinite(R.DemEdgeL[i]) ? R.DemEdgeL[i] - R.Centre[i].Z : 0.0, Gr = R.DemEdgeR.IsValidIndex(i) && FMath::IsFinite(R.DemEdgeR[i]) ? R.DemEdgeR[i] - R.Centre[i].Z : 0.0;
+			O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.6f,%.3f,%.3f,%.2f,%.2f]"), i ? TEXT(",") : TEXT(""), S[i], R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, 0.5 * W.FinalM, Curv, E.X, E.Y, Gl, Gr);
 		}
 		O += TEXT("],\n \"hairpins\":[");
 		for (int32 h = 0; h < Hp.Num(); ++h) O += FString::Printf(TEXT("%s{\"s\":%.2f,\"radius_m\":%.2f,\"turn_deg\":%.1f}"), h ? TEXT(",") : TEXT(""), Hp[h].AtM, Hp[h].RadiusM, Hp[h].TurnDeg);

@@ -182,6 +182,26 @@ void CorridorWater(FChecks& C, const FString& Work)
 		const FCheck* K2 = Bad.Checks.FindByPredicate([](const FCheck& K) { return K.Id == TEXT("W02"); });
 		C.Check(K2 && K2->bPass, TEXT("K18 W02 skips covered points"));
 		// K21 the level's files: a course is cut where a road covers it (two ribbons for way 1), the ribbon is a terrain cell wider on each side (its edges buried in the banks), game frame
+	// K27 crossings (the structures of R6 and the kit's culverts): a road over a course is a culvert site (one per run of covered points), a deck over a course a bridge with its
+	// clearance, a deck over nothing is listed (an OSM bridge over a dry gully or an unmapped stream)
+	{
+		HtsCorridor::FCorridor Cr27;
+		HtsCorridor::FRoad& Rd27 = Cr27.Roads.AddDefaulted_GetRef(); Rd27.Width.FinalM = 6.0;
+		Rd27.Centre = { FVector3d(-30, -100, Valley(0, -100) + 1.0), FVector3d(30, -100, Valley(0, -100) + 1.0) };
+		HtsCorridor::FRoad& Br27 = Cr27.Roads.AddDefaulted_GetRef(); Br27.bBridge = true; Br27.Width.FinalM = 6.0;
+		Br27.Centre = { FVector3d(-30, 200, Valley(0, 200) + 6.0), FVector3d(30, 200, Valley(0, 200) + 6.0) };
+		HtsCorridor::FRoad& Dry27 = Cr27.Roads.AddDefaulted_GetRef(); Dry27.bBridge = true; Dry27.Width.FinalM = 6.0;
+		Dry27.Centre = { FVector3d(400, -300, 1100), FVector3d(420, -300, 1100) };
+		FResult Cv27 = R; MarkCovered(Cv27, Cr27, T.QuadM);
+		TArray<FCrossing> Cul, Brg; TArray<int32> None;
+		Crossings(Cv27, Cr27, Cul, Brg, None);
+		C.Check(Cul.Num() == 1 && Cul[0].Road == 0 && Cv27.Rivers.IsValidIndex(Cul[0].Course) && Cv27.Rivers[Cul[0].Course].Way == 1 && FMath::Abs(Cul[0].At.Y + 100.0) < 3.0 && FMath::Abs(Cul[0].S - 30.0) < 6.0, FString::Printf(TEXT("K27 one culvert where the road crosses stream 1 (%d culverts; road %d, at y %.1f, s %.1f)"), Cul.Num(), Cul.Num() ? Cul[0].Road : -1, Cul.Num() ? Cul[0].At.Y : 0.0, Cul.Num() ? Cul[0].S : 0.0));
+		C.Check(Brg.Num() == 1 && Brg[0].Road == 1 && FMath::Abs(Brg[0].ClearM - 6.0) < 0.5 && None.Num() == 1 && None[0] == 2, FString::Printf(TEXT("K27 one bridge over stream 1 with about 6 m clearance, one deck over no course (%d bridges, clear %.2f, %d without)"), Brg.Num(), Brg.Num() ? Brg[0].ClearM : 0.0, None.Num()));
+		const FString Cf = Work / TEXT("crossings_test.json"); FString Ce;
+		C.Check(SaveCrossingsJson(Cv27, Cr27, Cul, Brg, None, Cf, Ce), FString::Printf(TEXT("K27 crossings.json written (%s)"), *Ce));
+		FString Ct; FFileHelper::LoadFileToString(Ct, *Cf);
+		C.Check(Ct.Contains(TEXT("\"culverts\":[")) && Ct.Contains(TEXT("\"bridges\":[")) && Ct.Contains(TEXT("\"bridges_without_course\":[")) && Ct.Contains(TEXT("\"stream\"")), TEXT("K27 crossings.json holds the three lists and the course kind"));
+	}
 		const FString Rf = Work / TEXT("water_rivers_test.json"), Lf = Work / TEXT("water_lakes_test.json");
 		int32 Ribbons = 0; FString Le;
 		const bool bSaved = SaveLevelFiles(Cv, [](const FVector3d& G) { return FVector3d(G.X - 1.0, -G.Y, G.Z); }, 5.0, Rf, Lf, Le, &Ribbons);

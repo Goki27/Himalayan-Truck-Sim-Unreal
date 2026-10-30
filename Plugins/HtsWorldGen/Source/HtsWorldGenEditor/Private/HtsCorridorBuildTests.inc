@@ -333,10 +333,10 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 			for (int32 i = 0; bS && i < S.Num(); ++i)
 			{
 				const TArray<TSharedPtr<FJsonValue>>& A = S[i]->AsArray();
-				bS = A.Num() == 8 && A[0]->AsNumber() > Prev && FMath::IsNearlyEqual(A[4]->AsNumber(), 1.6) && FMath::IsFinite(A[5]->AsNumber()) && FMath::IsNearlyEqual(A[6]->AsNumber(), 1.6) && FMath::IsNearlyEqual(A[7]->AsNumber(), 1.6);
+				bS = A.Num() == 10 && A[0]->AsNumber() > Prev && FMath::IsNearlyEqual(A[4]->AsNumber(), 1.6) && FMath::IsFinite(A[5]->AsNumber()) && FMath::IsNearlyEqual(A[6]->AsNumber(), 1.6) && FMath::IsNearlyEqual(A[7]->AsNumber(), 1.6);
 				Prev = A[0]->AsNumber();
 			}
-			C.Check(bS, TEXT("K14 samples [s, x, y, z, hw, curv, ml, mr]: s rising, hw = final / 2, curv finite, mesh edges = hw when no mesh was built"));
+			C.Check(bS, TEXT("K14 samples [s, x, y, z, hw, curv, ml, mr, gl, gr]: s rising, hw = final / 2, curv finite, mesh edges = hw when no mesh was built"));
 			// edge kinds: runs [s0, s1, kind, slope] per side, from the DEM (the synthetic tile is level: open), the method named
 			const TArray<TSharedPtr<FJsonValue>>* El = nullptr; const TArray<TSharedPtr<FJsonValue>>* Er = nullptr;
 			bool bE = R0->TryGetArrayField(TEXT("edge_l"), El) && R0->TryGetArrayField(TEXT("edge_r"), Er) && El->Num() == 1 && Er->Num() == 1;
@@ -363,7 +363,7 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 			const TArray<TSharedPtr<FJsonValue>>& Rs = G2->GetArrayField(TEXT("roads"));
 			const TArray<TSharedPtr<FJsonValue>>& A0 = Rs[0]->AsObject()->GetArrayField(TEXT("samples"))[0]->AsArray();
 			const TArray<TSharedPtr<FJsonValue>>& A1 = Rs[1]->AsObject()->GetArrayField(TEXT("samples"))[0]->AsArray();
-			bM = A0.Num() == 8 && FMath::IsNearlyEqual(A0[6]->AsNumber(), 1.25) && FMath::IsNearlyEqual(A0[7]->AsNumber(), 1.5) && A1.Num() == 8 && FMath::IsNearlyEqual(A1[6]->AsNumber(), A1[4]->AsNumber()) && FMath::IsNearlyEqual(A1[7]->AsNumber(), A1[4]->AsNumber());
+			bM = A0.Num() == 10 && FMath::IsNearlyEqual(A0[6]->AsNumber(), 1.25) && FMath::IsNearlyEqual(A0[7]->AsNumber(), 1.5) && A1.Num() == 10 && FMath::IsNearlyEqual(A1[6]->AsNumber(), A1[4]->AsNumber()) && FMath::IsNearlyEqual(A1[7]->AsNumber(), A1[4]->AsNumber());
 		}
 		C.Check(bM, TEXT("K14 given mesh edges are written as ml / mr; a road whose array does not match its samples gets hw"));
 	}

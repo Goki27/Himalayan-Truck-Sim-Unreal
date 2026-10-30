@@ -141,11 +141,11 @@ namespace
 			if (FParse::Param(*Params, TEXT("Roads")))
 			{
 				// the road meshes and the terrain carved to them (HtsCorridorRoads): terrain.r16 becomes the carved ground, the DEM-only square stays as terrain_dem.r16, the meshes go to roads/
-				// the water of the square first (HtsCorridorWater): its beds and lakes are carved before the roads; -NoWater = the roads alone
+				// the water of the square (HtsCorridorWater): the courses are always built (the crossings are the roads' culverts and bridges); with -NoWater the beds are not carved and no level files are written
 				HtsCorridorWater::FResult Water; const HtsCorridorWater::FSpec WSpec;
 				const bool bWater = !FParse::Param(*Params, TEXT("NoWater"));
-				if (bWater && !HtsCorridorWater::Build(Osm, C.Grid, Ter, WSpec, Water, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
-				if (bWater) { HtsCorridorWater::MarkCovered(Water, C, Ter.QuadM); HtsCorridorWater::AnchorBridges(Water, C, WSpec); }
+				if (!HtsCorridorWater::Build(Osm, C.Grid, Ter, WSpec, Water, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
+				HtsCorridorWater::MarkCovered(Water, C, Ter.QuadM); HtsCorridorWater::AnchorBridges(Water, C, WSpec);
 				HtsCorridorRoads::FResult Rd;
 				const double RoadT0 = FPlatformTime::Seconds();
 				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, bWater ? &Water : nullptr)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
@@ -181,6 +181,14 @@ namespace
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s surfaces: %d junction surfaces -> roads/surfaces.json; strip mouths under a pad: %d, worst above the pad %.3f m at grid (%.1f, %.1f, %.1f) on strip %d (way %lld), worst below %.3f m"), *Name, Rd.Pads.Num(), Rd.MouthsUnderPad, Rd.MouthAboveWorstM, Rd.Frame.GameToGrid(Rd.MouthAboveAt).X, Rd.Frame.GameToGrid(Rd.MouthAboveAt).Y, Rd.MouthAboveAt.Z, Rd.MouthAboveStrip, Rd.NetStats.RoadOf.IsValidIndex(Rd.MouthAboveStrip) && C.Roads.IsValidIndex(Rd.NetStats.RoadOf[Rd.MouthAboveStrip]) && C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source ? C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source->Id : 0ll, Rd.MouthBelowWorstM);
 				for (int32 k = 0; k < FMath::Min(8, Rd.MouthSpots.Num()); ++k) { const auto& Sp = Rd.MouthSpots[k]; const FVector3d G = Rd.Frame.GameToGrid(Sp.At); const int32 Ri = Rd.NetStats.RoadOf.IsValidIndex(Sp.Strip) ? Rd.NetStats.RoadOf[Sp.Strip] : INDEX_NONE; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor surfaces: mouth above its pad: %.2f m at grid (%.1f, %.1f, %.1f), strip %d, way %lld (%s)"), Sp.AboveM, G.X, G.Y, G.Z, Sp.Strip, C.Roads.IsValidIndex(Ri) && C.Roads[Ri].Source ? C.Roads[Ri].Source->Id : 0ll, C.Roads.IsValidIndex(Ri) ? *C.Roads[Ri].Highway : TEXT("?")); }
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor surfaces: %d mouth vertices more than 0.3 m above their pad"), Rd.MouthSpots.Num());
+				// where the roads meet the water courses: culvert sites, bridges with their clearance, OSM bridges over no mapped course (R6 structures, the kit's culverts)
+				{
+					TArray<HtsCorridorWater::FCrossing> Cul, Brg; TArray<int32> None;
+					HtsCorridorWater::Crossings(Water, C, Cul, Brg, None);
+					if (!HtsCorridorWater::SaveCrossingsJson(Water, C, Cul, Brg, None, RoadDir / TEXT("crossings.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor crossings: %s"), *Err); return 4; }
+					TSet<int32> Over; for (const HtsCorridorWater::FCrossing& X : Brg) Over.Add(X.Road);
+					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s crossings: %d culvert sites, %d bridge roads over a course (%d crossings), %d bridge roads over no mapped course -> roads/crossings.json"), *Name, Cul.Num(), Over.Num(), Brg.Num(), None.Num());
+				}
 				// graph v2 again, now with the mesh's own edges per sample (ml / mr): traffic's lane limit is min(hw, ml / mr)
 				TArray<TArray<FVector2d>> Edges;
 				HtsCorridorRoads::MeshEdges(C, Rd, Edges);

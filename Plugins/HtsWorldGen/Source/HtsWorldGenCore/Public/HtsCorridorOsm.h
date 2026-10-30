@@ -69,7 +69,7 @@ struct HTSWORLDGENCORE_API FHtsCorridorOsm
 	/** Index of a node by id, INDEX_NONE when not in the snapshot (outside the box). */
 	int32 FindNode(int64 Id) const;
 
-	/** Reads the files (in order; a way or node already read from an earlier file is skipped and counted) for the box. Ways with a highway tag and a node in the box are kept, and the water of the box (every waterway, water areas, water multipolygons with their untagged members, read in a second pass). */
+	/** Reads the files (in order; a way or node already read from an earlier file is skipped and counted) for the box. Ways with a highway tag and a node in the box are kept, the water of the box (every waterway, water areas, water multipolygons with their untagged members, read in a second pass) and the power lines. */
 	static bool Extract(const TArray<FString>& PbfFiles, double South, double West, double North, double East, FHtsCorridorOsm& Out, FString& OutError);
 
 	bool SaveJson(const FString& File, FString& OutError) const;

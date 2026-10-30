@@ -74,6 +74,7 @@ namespace HtsCorridor
 		TArray<FVector3d> Centre;         // processed centreline
 		TArray<double> DemZ;              // DEM height at each processed point (before the height smoothing)
 		TArray<double> DemSlope;          // the DEM's own slope (tan) at each processed point, central differences over +-15 m (the SRTM post spacing): C06's envelope
+		TArray<double> DemEdgeL, DemEdgeR;    // the natural ground (DEM) at the left / right carriageway edge of each processed point: walls, parapets and W-beam key on it minus the road (graph v2 gl / gr)
 		bool bOnRoute = false;
 		bool bBridge = false, bTunnel = false, bOneway = false;
 		int32 Lanes = 1;                  // graph lanes (both directions)

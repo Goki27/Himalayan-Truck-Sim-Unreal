@@ -195,7 +195,9 @@ void OsmWater(FChecks& C, const FString& Work)
 		{ 23, 1, 1, { 42, 44, 43, 42 }, { TP(TEXT("landuse"), TEXT("reservoir")) } },
 		{ 30, 2, 5, { 45, 46, 47, 45 }, {} },
 		{ 31, 1, 1, { 48, 49, 48 }, {} },
-		{ 32, 1, 1, { 45, 46 }, {} } };
+		{ 32, 1, 1, { 45, 46 }, {} },
+		{ 33, 1, 1, { 40, 43 }, { TP(TEXT("power"), TEXT("minor_line")), TP(TEXT("voltage"), TEXT("11000")) } },
+		{ 34, 1, 1, { 48, 49 }, { TP(TEXT("power"), TEXT("line")) } } };
 	TArray<FPbfRel> R = {
 		{ 100, 3, 7, { TM(30, TEXT("outer")) }, { TP(TEXT("type"), TEXT("multipolygon")), TP(TEXT("natural"), TEXT("water")), TP(TEXT("water"), TEXT("river")) }, 40 },
 		{ 101, 1, 1, { TM(31, TEXT("outer")) }, { TP(TEXT("type"), TEXT("multipolygon")), TP(TEXT("natural"), TEXT("water")) } },
@@ -206,7 +208,7 @@ void OsmWater(FChecks& C, const FString& Work)
 	FFileHelper::SaveArrayToFile(WritePbf(N, W, 0, TEXT("w"), R), *F);
 	FHtsCorridorOsm O; FString Err;
 	C.Check(FHtsCorridorOsm::Extract({ F }, 29.5, 79.5, 29.7, 79.7, O, Err), FString::Printf(TEXT("E9 extract with relations runs (%s)"), *Err));
-	C.Check(Ids(O.Ways) == TArray<int64>({ 20, 21, 23, 30 }), FString::Printf(TEXT("E9 ways = stream, water area, reservoir, the untagged outer of a water multipolygon; not a building, a member outside the box or a route's way (got %s)"), *Txt(Ids(O.Ways))));
+	C.Check(Ids(O.Ways) == TArray<int64>({ 20, 21, 23, 30, 33 }), FString::Printf(TEXT("E9 ways = stream, water area, reservoir, the untagged outer of a water multipolygon, a power line in the box (the kit hangs wires between its poles); not a building, a member or a power line outside the box, or a route's way (got %s)"), *Txt(Ids(O.Ways))));
 	C.Check(Ids(O.Relations) == TArray<int64>({ 100 }), FString::Printf(TEXT("E9 relations = water multipolygons with a member in the box only (got %s)"), *Txt(Ids(O.Relations))));
 	if (O.Relations.Num() == 1)
 	{

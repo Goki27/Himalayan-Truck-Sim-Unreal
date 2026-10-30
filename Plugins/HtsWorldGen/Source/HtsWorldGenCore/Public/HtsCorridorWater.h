@@ -41,6 +41,8 @@ namespace HtsCorridorWater
 		TArray<double> Width;         // metres, per point
 		TArray<EWidthFrom> From;      // per point
 		TArray<bool> Covered;         // a road that is not a bridge lies over the point (a culvert, a drain beside the road): no water drawn there, W02 skips it (MarkCovered)
+		TArray<int32> CoveredBy;      // the corridor road over each covered point (MarkCovered), INDEX_NONE elsewhere
+		TArray<double> CoveredS;      // ... and the s along that road
 		double DepthM = 0.0;          // water depth: class value (design)
 	};
 
@@ -100,6 +102,21 @@ namespace HtsCorridorWater
 	 *  course between covered points (no water drawn under a road; a culvert has none), at least 10 m long, its width the course's + RibbonMarginM each side (the edges buried in the
 	 *  banks: a channel cannot be drawn finer than the terrain grid); a lake per lake. OutRibbons: the ribbons written. */
 	HTSWORLDGENCORE_API bool SaveLevelFiles(const FResult& W, TFunctionRef<FVector3d(const FVector3d&)> ToGame, double RibbonMarginM, const FString& RiversFile, const FString& LakesFile, FString& OutError, int32* OutRibbons = nullptr);
+
+	struct FCrossing
+	{
+		int32 Course = INDEX_NONE;    // index in FResult::Rivers
+		int32 Road = INDEX_NONE;      // index in FCorridor::Roads
+		FVector3d At = FVector3d::ZeroVector;   // grid metres; z = the water surface there
+		double S = 0.0;               // along the road's processed centreline
+		double ClearM = 0.0;          // bridges: deck surface minus water surface
+	};
+	/** Where the roads meet the courses: culverts = one per run of a course's covered points under one road that is not a bridge (at the run's middle); bridges = every deck segment crossing a
+	 *  course, with its clearance; OutNoCourse = the bridge roads that cross no course (an OSM bridge over a dry gully, a causeway, or an unmapped stream). */
+	HTSWORLDGENCORE_API void Crossings(const FResult& W, const HtsCorridor::FCorridor& C, TArray<FCrossing>& OutCulverts, TArray<FCrossing>& OutBridges, TArray<int32>& OutNoCourse);
+
+	/** roads/crossings.json (grid metres): the three lists with OSM way ids, the course's kind and width, the road's class. */
+	HTSWORLDGENCORE_API bool SaveCrossingsJson(const FResult& W, const HtsCorridor::FCorridor& C, const TArray<FCrossing>& Culverts, const TArray<FCrossing>& Bridges, const TArray<int32>& NoCourse, const FString& File, FString& OutError);
 
 	/** water.json: rivers (way, name, kind, flags, depth, points [x, y, z, width, from, covered]) and lakes (id, name, z, depth, ring) in grid metres, the counts and the checks. */
 	HTSWORLDGENCORE_API bool SaveJson(const FResult& W, const FString& File, FString& OutError);

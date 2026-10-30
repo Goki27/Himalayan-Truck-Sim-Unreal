@@ -91,6 +91,13 @@ namespace
 		return false;
 	}
 
+	/** A power line (line, minor_line, cable): the kit hangs its wires between the poles along the road. */
+	bool OsmSnapIsPower(const HtsPbf::FBlock& Blk, const TArray<uint64>& Keys, const TArray<uint64>& Vals, int32 NT)
+	{
+		for (int32 t = 0; t < NT; ++t) if (Blk.StringIs(static_cast<int32>(Keys[t]), "power")) { const int32 V = static_cast<int32>(Vals[t]); return Blk.StringIs(V, "line") || Blk.StringIs(V, "minor_line") || Blk.StringIs(V, "cable"); }
+		return false;
+	}
+
 	/** WantWays null: the box's nodes, highway and water ways, water multipolygons. WantWays set: only the ways with those ids (the untagged members of the water multipolygons). */
 	void OsmSnapReadBlock(const HtsPbf::FBlock& Blk, double S, double W, double N, double E, FOsmSnapBlockOut& Out, const TSet<int64>* WantWays = nullptr)
 	{
@@ -166,7 +173,7 @@ namespace
 					{
 						bool bHighway = false;
 						for (int32 t = 0; t < NT && !bHighway; ++t) bHighway = Blk.StringIs(static_cast<int32>(Keys[t]), "highway");
-						if (!bHighway && !OsmSnapIsWater(Blk, Keys, Vals, NT)) continue;
+						if (!bHighway && !OsmSnapIsWater(Blk, Keys, Vals, NT) && !OsmSnapIsPower(Blk, Keys, Vals, NT)) continue;
 					}
 					FHtsOsmWayRec& R = Out.Ways.AddDefaulted_GetRef();
 					R.Id = WayId; R.Version = Ver; R.Timestamp = Wts;

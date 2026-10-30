@@ -281,6 +281,20 @@ void CorridorRoads(FChecks& C, const FString& Work)
 	{
 		const double MidSlope = Cor.Roads[0].DemSlope.Num() == Cor.Roads[0].Centre.Num() && Cor.Roads[0].Centre.Num() > 4 ? Cor.Roads[0].DemSlope[Cor.Roads[0].Centre.Num() / 2] : -1.0;
 		C.Check(MidSlope > 0.07 && MidSlope < 0.13, FString::Printf(TEXT("K23 the DEM slope is measured at every processed point (this tile falls 3 m per arc second, about 0.10: got %.3f)"), MidSlope));
+		// the natural ground at each carriageway edge (the kit's walls, parapets and W-beam key on ground minus road): this tile rises to the north, the road runs east, 3.2 m wide
+		const bool bEdge = Cor.Roads[0].DemEdgeL.Num() == Cor.Roads[0].Centre.Num() && Cor.Roads[0].DemEdgeR.Num() == Cor.Roads[0].Centre.Num() && Cor.Roads[0].Centre.Num() > 4;
+		double Gl = 0.0, Gr = 0.0; if (bEdge) { const int32 m = Cor.Roads[0].Centre.Num() / 2; Gl = Cor.Roads[0].DemEdgeL[m] - Cor.Roads[0].Centre[m].Z; Gr = Cor.Roads[0].DemEdgeR[m] - Cor.Roads[0].Centre[m].Z; }
+		C.Check(bEdge && Gl > 0.08 && Gl < 0.25 && Gr < -0.08 && Gr > -0.25, FString::Printf(TEXT("K23 ground at the edges: left (north, uphill) about +0.16 m over the road, right about -0.16 m (got %.3f / %.3f)"), Gl, Gr));
+		{
+			const FString Gf = Work / TEXT("graph_edges_test.json"); FString Ge; FString Gt;
+			TSharedPtr<FJsonObject> Gj; const TArray<TSharedPtr<FJsonValue>>* Gr2 = nullptr; int32 NumFields = 0; double Gl2 = 1e9;
+			if (HtsCorridor::SaveGraphV2(Cor, O, Gf, Ge) && FFileHelper::LoadFileToString(Gt, *Gf) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Gt), Gj) && Gj.IsValid() && Gj->TryGetArrayField(TEXT("roads"), Gr2) && Gr2->Num() > 0)
+			{
+				const TArray<TSharedPtr<FJsonValue>>& Sm = (*Gr2)[0]->AsObject()->GetArrayField(TEXT("samples"));
+				if (Sm.Num() > 4) { const TArray<TSharedPtr<FJsonValue>>& A = Sm[Sm.Num() / 2]->AsArray(); NumFields = A.Num(); if (A.Num() >= 10) Gl2 = A[8]->AsNumber(); }
+			}
+			C.Check(NumFields == 10 && FMath::Abs(Gl2 - Gl) < 0.02 && Gt.Contains(TEXT("gl, gr")), FString::Printf(TEXT("K23 graph v2 samples carry gl, gr after ml, mr (%d fields, gl %.3f) and the schema names them"), NumFields, Gl2));
+		}
 		C.Check(Res.Pads.Num() == 1 && Res.Pads[0].Pts.Num() >= 3 && Res.Pads[0].ArmUids.Num() == 3, FString::Printf(TEXT("K23 the result keeps the junction surface of node 2 with its 3 arms (%d pads)"), Res.Pads.Num()));
 		C.Check(Res.MouthsUnderPad > 0 && Res.MouthAboveWorstM <= 0.02, FString::Printf(TEXT("K23 the strip mouths run under the junction surface and none pokes above it (%d mouth vertices under a pad, worst above %.3f m, worst below %.3f m)"), Res.MouthsUnderPad, Res.MouthAboveWorstM, Res.MouthBelowWorstM));
 		TArray<FHtsPadHull> Low = Res.Pads; for (FHtsPadHull& H : Low) { H.Z -= 0.5; for (float& Z : H.GridZ) Z -= 0.5f; }
