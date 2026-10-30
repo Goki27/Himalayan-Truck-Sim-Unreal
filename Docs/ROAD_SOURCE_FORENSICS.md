@@ -550,6 +550,22 @@ OSM data © OpenStreetMap contributors, ODbL 1.0. SRTM GL1: NASA / USGS.
 5. **Design values kept from the 19:1 tools:** kerb returns at junctions, the carve's 0.45 m sink, 2.2 m verge, cut 1 : 0.8, fill 1 : 1.8. A 4 m landscape grid; the gap between road and ground (up to about 1 m on a grade) is covered by the road's apron.
 6. **Not done:** the run in main, a look and a drive in the editor, road materials checked in the corridor, lighting.
 
+**Numbers of 9.10 and their source (producer standing order 30 Oct: a primary source or a measurement, else a design value listed as a risk).**
+
+| Number | Value | Source | Risk if wrong |
+|---|---|---|---|
+| Carriageway widths | 3.0-7.0 m | OSM `lanes` (6 roads) or IRC class estimates (77 roads), labelled low confidence (9.4) | Roads too wide / narrow for the meeting rules; needs a survey or photo measurement |
+| DEM | SRTM GL1, 30 m, LE90 16 m | NASA / USGS product spec (9.6) | Grades over 100 m are noise; profiles within +-16 m only |
+| Edge-kind slope threshold | 0.35 m/m over 10 m | **Design value** | A real cut wall or drop classed "open" (or the reverse) where the slope is near 0.35; a 30 m DEM cannot see parapets or retaining walls |
+| Edge run merge length | 10 m | **Design value** (a third of a DEM cell) | Short real edges (a 6 m culvert wall) disappear |
+| Junction blend | at least 30 m, and 1.5 dz / 0.05 | **Design value** (5 % added grade) | Profile near junctions off the DEM (C06 at 4 points) |
+| Ground under the road | 0.45 m | 19:1 carve (`HtsCarver.cpp` SinkM), **design value** | Visible gap under the edge; covered by the 0.6-8 m apron |
+| Verge beside the road | 2.2 m flat | 19:1 carve DrainM, **design value** (IRC:52 hill-side drain 0.6 m would fit inside, not checked against a drawing) | A flat drivable strip that the real road may not have |
+| Cut / fill slopes | 1 : 0.8 / 1 : 1.8 | 19:1 carve, **design value** | Faces steeper / flatter than the real cuttings |
+| Kerb returns at junctions | 2.6-5 m by class | 19:1 mesher FilletM, **design value** | Junction corners too tight for the Tahr's swept path |
+| Landscape grid | 4 m | Chosen to hold 32.5 km in 8,129 vertices (9.7), **design value** | Terrain detail under 4 m lost; the seat lowers up to one cell beside a road |
+| Truck | `heavy_tahr` catalogue | `Data/Vehicles/catalogue.json` (9.3) | As the catalogue |
+
 ---
 
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)
