@@ -106,6 +106,7 @@ namespace HtsEnv
 	void World::SetOverrides(const Overrides& O)
 	{
 		Over = O;
+		bWeatherEdited = true;
 		Refresh();
 	}
 
@@ -167,6 +168,19 @@ namespace HtsEnv
 		{
 			Accum -= 0.1;
 			if (!bFreezeTime) StepSim(0.1 * Cfg.TimeScale);
+			else if (bWeatherEdited) StepStanding(0.1 * Cfg.TimeScale);   // a frozen clock holds the sun and the hour; once the weather was changed the film and puddles follow it (a preset shot that nobody touched stays as composed)
+		}
+	}
+
+	void World::StepStanding(double SimSeconds)
+	{
+		if (!(SimSeconds > 0.0)) return;
+		double Left = std::min(SimSeconds, MaxAdvanceS);
+		while (Left > 1e-9)
+		{
+			const double Dt = std::min(Left, ChunkS);
+			Chunk(Dt, Over, false, true);
+			Left -= Dt;
 		}
 	}
 
@@ -195,67 +209,83 @@ namespace HtsEnv
 		}
 	}
 
-	void World::Chunk(double Dt, const Overrides& O, bool bEvents)
+	/** The surfaces of every altitude band for Dt simulated seconds under the drivers D (the wet film and the puddles relax toward their steady state over FilmDt, which is Dt in a step and "forever" in SettleSurfaces). */
+	void World::StepSurfaces(double Dt, double FilmDt, const Drivers& D, const MonthClimate& C, double Hour, double SunTerm)
+	{
+		const double OrographicRef = OrographicRainFactor(ReferenceAltitudeM);
+		for (int B = 0; B < BandCount; ++B)
+		{
+			const double Alt = B * BandSpacingM;
+			const double Rain01 = Clamp01(D.RainMmH / 10.0);
+			const double T = TemperatureC(C, Hour, Alt, D.CloudCover, Rain01, 0.3) + D.TempOffsetC;
+			const double Rate = D.RainMmH * OrographicRainFactor(Alt) / OrographicRef;
+			const double SnowFrac = SnowFraction(T);
+			const double Liquid = Rate * (1.0 - SnowFrac);
+			const double Snowfall = Rate * SnowFrac * SnowIntensityFactor;
+			const double WindMs = Wind.MeanSpeed(Alt) * D.WindScale;
+			const double Dryness = (0.15 + 1.4 * SunTerm) * Clamp(std::exp(0.06 * (T - 15.0)), 0.1, 3.0) * Clamp(0.7 + 0.15 * WindMs, 0.7, 2.0) * (1.0 - 0.6 * D.Humidity * D.Humidity);
+			Surface& Sf = Bands[B];
+
+			// wet film: dW/dt = kWet R (1 - W) - kDry (1 - R) W, exact for a constant R over the step
+			const double R = 1.0 - std::exp(-Liquid / 1.5);
+			const double KDry = KDryBasePerS * Dryness;
+			const double K = KWetPerS * R + KDry * (1.0 - R);
+			if (K > 1e-12)
+			{
+				const double Weq = KWetPerS * R / K;
+				Sf.Wetness = Clamp01(Weq + (Sf.Wetness - Weq) * std::exp(-K * FilmDt));
+			}
+			// puddles: only heavy rain fills them, and they outlast the film
+			const double Rh = Clamp01((Liquid - 5.0) / 15.0);
+			const double KP = Rh / 900.0;
+			const double KD = (1.0 - Rh) * Clamp(std::sqrt(Dryness), 0.3, 1.7) / 18000.0;
+			if (KP + KD > 1e-12)
+			{
+				const double Peq = KP / (KP + KD);
+				Sf.Puddle = Clamp01(Peq + (Sf.Puddle - Peq) * std::exp(-(KP + KD) * FilmDt));
+			}
+			// snow: water equivalent x 10 as depth; a warm road holds less of it; degree-day melt helped by the sun
+			const double Deposit = Snowfall * 0.01 / 3600.0 * Clamp01(0.4 - 0.2 * T);
+			const double Melt = std::max(0.0, T + 3.0 * SunTerm) * 4.6e-7;
+			Sf.SnowM = Clamp(Sf.SnowM + (Deposit - Melt) * Dt, 0.0, 2.0);
+			// black ice: a wet road below freezing, faster to form than to thaw
+			const double IceTarget = Sf.Wetness * (1.0 - Smooth(-1.5, 0.5, T)) * (Sf.SnowM < 0.01 ? 1.0 : 0.3);
+			const double Tau = IceTarget > Sf.Ice ? 1200.0 : 900.0;
+			Sf.Ice = Clamp01(Sf.Ice + (IceTarget - Sf.Ice) * (1.0 - std::exp(-Dt / Tau)));
+		}
+	}
+
+	void World::SettleSurfaces()
+	{
+		// "it has been like this for a while": the steady state of the film model under the weather of this moment (snow and ice keep their depth: they take hours to build)
+		const Clock Now = Time;
+		const Drivers D = Wx.At(Now.AbsSeconds(), Over);
+		const SunState S = Sun(Cfg.Where, Now);
+		const double SunTerm = Clamp01(std::sin(Rad(S.ElevDeg))) * (1.0 - 0.75 * D.CloudCover);
+		StepSurfaces(0.0, 1e12, D, ClimateOn(Now), Now.Hour(), SunTerm);
+		Refresh();
+	}
+
+	void World::Chunk(double Dt, const Overrides& O, bool bEvents, bool bClockStands)
 	{
 		const double T0 = Time.AbsSeconds();
-		const double Mid = T0 + 0.5 * Dt;
+		const double Mid = bClockStands ? T0 : T0 + 0.5 * Dt;   // a standing clock: the surfaces relax under the weather of this very moment
 		const Clock MidClock = Clock::FromAbsSeconds(Mid);
 		const MonthClimate C = ClimateOn(MidClock);
 		const Drivers D = Wx.At(Mid, O);
 		const SunState S = Sun(Cfg.Where, MidClock);
 		const double Hour = MidClock.Hour();
 		const double SunTerm = Clamp01(std::sin(Rad(S.ElevDeg))) * (1.0 - 0.75 * D.CloudCover);
+
 		const double OrographicRef = OrographicRainFactor(ReferenceAltitudeM);
-
-		if (!bFreezeSurfaces)
-		{
-			for (int B = 0; B < BandCount; ++B)
-			{
-				const double Alt = B * BandSpacingM;
-				const double Rain01 = Clamp01(D.RainMmH / 10.0);
-				const double T = TemperatureC(C, Hour, Alt, D.CloudCover, Rain01, 0.3) + D.TempOffsetC;
-				const double Rate = D.RainMmH * OrographicRainFactor(Alt) / OrographicRef;
-				const double SnowFrac = SnowFraction(T);
-				const double Liquid = Rate * (1.0 - SnowFrac);
-				const double Snowfall = Rate * SnowFrac * SnowIntensityFactor;
-				const double WindMs = Wind.MeanSpeed(Alt) * D.WindScale;
-				const double Dryness = (0.15 + 1.4 * SunTerm) * Clamp(std::exp(0.06 * (T - 15.0)), 0.1, 3.0) * Clamp(0.7 + 0.15 * WindMs, 0.7, 2.0) * (1.0 - 0.6 * D.Humidity * D.Humidity);
-				Surface& Sf = Bands[B];
-
-				// wet film: dW/dt = kWet R (1 - W) - kDry (1 - R) W, exact for a constant R over the step
-				const double R = 1.0 - std::exp(-Liquid / 1.5);
-				const double KDry = KDryBasePerS * Dryness;
-				const double K = KWetPerS * R + KDry * (1.0 - R);
-				if (K > 1e-12)
-				{
-					const double Weq = KWetPerS * R / K;
-					Sf.Wetness = Clamp01(Weq + (Sf.Wetness - Weq) * std::exp(-K * Dt));
-				}
-				// puddles: only heavy rain fills them, and they outlast the film
-				const double Rh = Clamp01((Liquid - 5.0) / 15.0);
-				const double KP = Rh / 900.0;
-				const double KD = (1.0 - Rh) * Clamp(std::sqrt(Dryness), 0.3, 1.7) / 18000.0;
-				if (KP + KD > 1e-12)
-				{
-					const double Peq = KP / (KP + KD);
-					Sf.Puddle = Clamp01(Peq + (Sf.Puddle - Peq) * std::exp(-(KP + KD) * Dt));
-				}
-				// snow: water equivalent x 10 as depth; a warm road holds less of it; degree-day melt helped by the sun
-				const double Deposit = Snowfall * 0.01 / 3600.0 * Clamp01(0.4 - 0.2 * T);
-				const double Melt = std::max(0.0, T + 3.0 * SunTerm) * 4.6e-7;
-				Sf.SnowM = Clamp(Sf.SnowM + (Deposit - Melt) * Dt, 0.0, 2.0);
-				// black ice: a wet road below freezing, faster to form than to thaw
-				const double IceTarget = Sf.Wetness * (1.0 - Smooth(-1.5, 0.5, T)) * (Sf.SnowM < 0.01 ? 1.0 : 0.3);
-				const double Tau = IceTarget > Sf.Ice ? 1200.0 : 900.0;
-				Sf.Ice = Clamp01(Sf.Ice + (IceTarget - Sf.Ice) * (1.0 - std::exp(-Dt / Tau)));
-			}
-		}
+		if (!bFreezeSurfaces) StepSurfaces(Dt, Dt, D, C, Hour, SunTerm);
 		// mist: the memory of recent rain, quick to build, slow to thin out
 		{
 			const double Target = Clamp01(D.RainMmH);
 			const double Tau = Target > Mist ? 600.0 : 9000.0;
 			Mist = Clamp01(Mist + (Target - Mist) * (1.0 - std::exp(-Dt / Tau)));
 		}
+		if (bClockStands) { Refresh(); return; }
 
 		const double EBefore = LastSunElev;
 		Time.Advance(Dt);
@@ -390,6 +420,7 @@ namespace HtsEnv
 		Refresh();
 		InitFlags();
 		EventCount = 0;
+		bWeatherEdited = false;   // the surfaces were just built for this weather
 		EventHead = 0;
 	}
 
@@ -473,6 +504,8 @@ namespace HtsEnv
 		bFreezeSurfaces = false;
 		if (bHistory) SeekWithHistory(C, History, EndsBefore);
 		else SeekTo(C);
+		// a preset that rains says "it has been raining like this for a while": the road is at the steady state of the film model for that rain (one model: the same function as the steps)
+		if (!bHistory && Cur.D.RainMmH >= 0.5) SettleSurfaces();
 	}
 
 	// ---- sampling --------------------------------------------------------------------------------------------------------------------------------

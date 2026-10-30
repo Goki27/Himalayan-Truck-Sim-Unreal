@@ -235,3 +235,125 @@ HTS_TEST(EnvSurface_FrozenSurfacesStayWhileTheClockRuns)
 	HTS_CHECK_EQ(W.SurfaceAt(1000.0).Wetness, Wet);
 	HTS_CHECK(W.GetClock().Hour() > 13.9);   // the clock ran
 }
+
+HTS_TEST(EnvSurface_AFrozenClockStillWetsTheRoad)
+{
+	// 30 Oct (the head): a frozen clock holds the sun and the hour, not the road. A shot at a fixed night hour in which the rain starts gets a wet road, as a running clock would give it.
+	Config C;
+	C.TimeScale = 15.0;
+	World W(C);
+	W.SetOverrides(Forced(Regime::Clear));
+	W.SeekTo(Clock::FromDate(2026, 11, 9, 22.0));
+	W.bFreezeTime = true;
+	HTS_CHECK(W.SurfaceAt(1000.0).Wetness < 0.01);
+	const Clock Before = W.GetClock();
+	const double Sun0 = W.CurrentSun().ElevDeg;
+	W.SetOverrides(Forced(Regime::Rain, 1.0));
+	for (int I = 0; I < 400; ++I) W.Advance(0.1);        // 40 real seconds = 10 minutes of weather
+	HTS_CHECK(W.SurfaceAt(1000.0).Wetness > 0.95);
+	HTS_CHECK(W.MistLevel() > 0.5);                       // the mist of the rain builds too
+	HTS_CHECK_EQ(W.GetClock().Day, Before.Day);
+	HTS_CHECK_EQ(W.GetClock().SecOfDay, Before.SecOfDay);  // the hour did not move
+	HTS_CHECK_EQ(W.CurrentSun().ElevDeg, Sun0);            // nor the sun
+	W.bFreezeSurfaces = true;                              // and the explicit hold still holds
+	const double Wet = W.SurfaceAt(1000.0).Wetness;
+	W.SetOverrides(Forced(Regime::Clear));
+	for (int I = 0; I < 2000; ++I) W.Advance(0.1);
+	HTS_CHECK_EQ(W.SurfaceAt(1000.0).Wetness, Wet);
+}
+
+HTS_TEST(EnvSurface_SettleIsTheSteadyStateOfTheStepModel)
+{
+	// one model, not two numbers: SettleSurfaces() must land where an endless spell of the same weather stepped by the film model lands (a standing clock keeps the weather of the moment constant)
+	for (const double Intensity : { 0.3, 0.6, 1.0 })
+	{
+		auto Make = [&]()
+		{
+			Config C;
+			C.TimeScale = 3000.0;                           // 0.1 real seconds = 5 minutes
+			World W(C);
+			W.SetOverrides(Forced(Regime::Clear));
+			W.SeekTo(Clock::FromDate(2026, 8, 10, 14.0));
+			W.bFreezeTime = true;
+			W.SetOverrides(Forced(Regime::Rain, Intensity));
+			return W;
+		};
+		World Stepped = Make(), Settled = Make();
+		for (int I = 0; I < 600; ++I) Stepped.Advance(0.1);   // 50 hours of that weather
+		Settled.SettleSurfaces();
+		for (const double Alt : { 500.0, 1000.0, 1600.0 })
+		{
+			const Surface A = Settled.SurfaceAt(Alt), B = Stepped.SurfaceAt(Alt);
+			HTS_CHECK_NEAR(A.Wetness, B.Wetness, 0.01);
+			HTS_CHECK_NEAR(A.Puddle, B.Puddle, 0.03);
+		}
+	}
+	// settled dry: a clear sky leaves no film; settling twice changes nothing; the clock and the snow stay
+	World W = Fresh(8, 10, 14.0, Forced(Regime::Rain, 1.0));
+	const Clock At = W.GetClock();
+	W.SetOverrides(Forced(Regime::Clear));
+	W.SettleSurfaces();
+	HTS_CHECK(W.SurfaceAt(1000.0).Wetness < 0.001);
+	const Surface Once = W.SurfaceAt(1000.0);
+	W.SettleSurfaces();
+	HTS_CHECK_EQ(W.SurfaceAt(1000.0).Wetness, Once.Wetness);
+	HTS_CHECK_EQ(W.GetClock().SecOfDay, At.SecOfDay);
+	World Snowy = Fresh(1, 18, 10.0, Forced(Regime::LightRain, 1.0));
+	Snowy.SetOverrides(Forced(Regime::LightRain, 1.0));
+	const double Snow = Snowy.SurfaceAt(3000.0).SnowM;
+	Snowy.SettleSurfaces();
+	HTS_CHECK_EQ(Snowy.SurfaceAt(3000.0).SnowM, Snow);
+}
+
+HTS_TEST(EnvSurface_ARainingPresetStartsOnASoakedRoad)
+{
+	// a preset that rains is "it has been raining like this for a while": the road sits at the film model's steady state at once
+	for (const Preset P : { Preset::MonsoonDusk, Preset::StormAfternoon })
+	{
+		World W;
+		W.ApplyPreset(P);
+		const Surface S = W.SurfaceAt(1000.0);
+		HTS_CHECK(S.Wetness > 0.97);
+		HTS_CHECK(S.Puddle > 0.3);
+		World Twin;
+		Twin.ApplyPreset(P);
+		Twin.SettleSurfaces();                              // already settled: settling again moves nothing
+		HTS_CHECK_NEAR(Twin.SurfaceAt(1000.0).Wetness, S.Wetness, 1e-9);
+		HTS_CHECK_NEAR(Twin.SurfaceAt(1000.0).Puddle, S.Puddle, 1e-9);
+	}
+	World Night;                                            // a preset with a designed road history keeps it: the road dried 6 hours ago
+	Night.ApplyPreset(Preset::NightHeadlights);
+	HTS_CHECK(Night.SurfaceAt(1000.0).Wetness < 0.5);
+}
+
+HTS_TEST(EnvSurface_BreakAttemptsSettleAndTheStandingClock)
+{
+	// break attempts: hostile intensities, a zero and a huge time scale, a thousand edits in one frozen second, settling at every altitude: nothing leaves 0 .. 1 or turns into NaN
+	const double NaN = std::numeric_limits<double>::quiet_NaN(), Inf = std::numeric_limits<double>::infinity();
+	for (const double Scale : { 0.0, 1.0, 100000.0 })
+	{
+		Config C;
+		C.TimeScale = Scale;
+		World W(C);
+		W.SeekTo(Clock::FromDate(2026, 7, 20, 12.0));
+		W.bFreezeTime = true;
+		for (const double Intensity : { NaN, Inf, -Inf, -5.0, 1e300, 0.5 })
+		{
+			W.SetOverrides(Forced(Regime::Storm, Intensity));
+			W.SettleSurfaces();
+			for (int I = 0; I < 50; ++I) W.Advance(0.1);
+			for (double Alt = -500.0; Alt <= 5000.0; Alt += 250.0)
+			{
+				const Surface S = W.SurfaceAt(Alt);
+				HTS_CHECK(std::isfinite(S.Wetness) && S.Wetness >= 0.0 && S.Wetness <= 1.0);
+				HTS_CHECK(std::isfinite(S.Puddle) && S.Puddle >= 0.0 && S.Puddle <= 1.0);
+				HTS_CHECK(std::isfinite(S.SnowM) && S.SnowM >= 0.0 && std::isfinite(S.Ice));
+			}
+		}
+	}
+	World W;
+	W.ApplyPreset(Preset::GoldenHour);
+	const double Wet = W.SurfaceAt(1000.0).Wetness;
+	for (int I = 0; I < 1000; ++I) { W.Advance(0.001); }   // untouched frozen preset: the road keeps the composed look
+	HTS_CHECK_EQ(W.SurfaceAt(1000.0).Wetness, Wet);
+}

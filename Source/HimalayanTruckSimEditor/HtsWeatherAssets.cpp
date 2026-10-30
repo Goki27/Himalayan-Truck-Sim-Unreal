@@ -158,7 +158,7 @@ float rough = Roughness.x;
 
 // wet film
 base *= lerp(1.0, 0.62, saturate(W));
-rough = lerp(rough, rough * 0.45, saturate(W));
+rough = lerp(rough, min(rough, 0.25), saturate(W));
 // puddles: where the noise is low and the ground lies flat
 float flatness = smoothstep(0.90, 0.985, N.z);
 float pm = saturate((P * 1.15 - n) * 6.0) * flatness;

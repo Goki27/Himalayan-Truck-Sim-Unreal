@@ -145,7 +145,7 @@ namespace HtsEnv
 		const Clock& GetClock() const { return Time; }
 		const Overrides& GetOverrides() const { return Over; }
 		void SetOverrides(const Overrides& O);
-		bool bFreezeTime = false;       // the clock stands still (weather and surfaces too): a fixed time of day for a shot
+		bool bFreezeTime = false;       // the clock stands still (the sun and the hour): a fixed time of day for a shot. The wet film, puddles and mist still follow the weather of that moment (bFreezeSurfaces holds them)
 		bool bFreezeSurfaces = false;   // the clock runs but wet roads, snow and puddles stay as they are
 
 		/** Jump to a time and rebuild the road surfaces from the 36 hours before it (under the current overrides): the same result, bit for bit, whatever came before. */
@@ -154,6 +154,8 @@ namespace HtsEnv
 		void SeekWithHistory(const Clock& At, const Overrides& History, double HistoryEndsHoursBefore);
 		/** Set a trailer preset: the date, the hour (relative to sunrise or sunset for the golden and blue hours), the overrides and a frozen clock; the surfaces are rebuilt. */
 		void ApplyPreset(Preset P);
+		/** Puts the wet film and the puddles of every band at the steady state of the weather of this moment (the end state of an endless spell of it); snow and ice keep their depth. */
+		void SettleSurfaces();
 
 		/** Advance by real time: game time moves by RealDt x TimeScale unless frozen. Steps of 0.1 s of real time are summed before the state is stepped (10 Hz). A negative, NaN or huge RealDt is cut to 0 .. 1 s. */
 		void Advance(double RealDt);
@@ -209,6 +211,7 @@ namespace HtsEnv
 		Current Cur;
 		Surface Bands[BandCount];
 		double Mist = 0.0;        // memory of recent rain, 0..1
+		bool bWeatherEdited = false;   // SetOverrides was called since the surfaces were last rebuilt: a frozen clock then lets them follow the weather
 		double FogBank = 0.0;
 		double Accum = 0.0;       // real seconds not yet stepped
 		uint64_t Steps = 0;
@@ -224,7 +227,9 @@ namespace HtsEnv
 		void Refresh();
 		void InitFlags();
 		void Integrate(double SimSeconds, const Overrides& O);
-		void Chunk(double Dt, const Overrides& O, bool bEvents);
+		void Chunk(double Dt, const Overrides& O, bool bEvents, bool bClockStands = false);
+		void StepSurfaces(double Dt, double FilmDt, const Drivers& D, const MonthClimate& C, double Hour, double SunTerm);
+		void StepStanding(double SimSeconds);
 		void Push(const Event& E);
 		const SunTimes& TimesOfDay(int64_t Day) const;
 		double FogBankAt(const Clock& C, const Drivers& D, const SunTimes& T) const;
