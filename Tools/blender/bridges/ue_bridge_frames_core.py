@@ -30,8 +30,9 @@ def find_mesh(name, report):
 
 
 def mesh_facts_of(m):
-    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) or unreal.EditorStaticMeshLibrary     # in a -run=pythonscript commandlet the subsystem is None (31 Oct)
     ns = m.get_editor_property('nanite_settings'); b = m.get_bounding_box()
     return dict(nanite=bool(ns.get_editor_property('enabled')), simple_collision=sms.get_simple_collision_count(m), convex_collision=sms.get_convex_collision_count(m),
                 lods=sms.get_lod_count(m), size_m=[round((b.max.x - b.min.x) / 100.0, 3), round((b.max.y - b.min.y) / 100.0, 3), round((b.max.z - b.min.z) / 100.0, 3)],
-                materials=[str(s.material_interface.get_name()) if s.material_interface else None for s in m.static_materials])
+                materials=[str(s.material_interface.get_name()) if s.material_interface else None for s in m.static_materials],
+                nanite_tris=m.get_num_nanite_triangles())         # head 31 Oct: a -nullrhi build can leave no Nanite data: this must equal the source triangles

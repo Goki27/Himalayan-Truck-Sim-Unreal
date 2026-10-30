@@ -8,7 +8,7 @@ import unreal, json, math, os, sys
 
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
 sys.path.insert(0, ROOT + '/Tools/blender/bridges')
-from ue_bridge_frames_core import ue_rotator, mesh_facts_of, find_mesh       # shared with the GUI frame script
+from ue_bridge_frames_core import ue_rotator, mesh_facts_of, find_mesh, KIT       # shared with the GUI frame script
 GOLD = ROOT + '/Data/Bridges/golden'
 OUT = os.environ.get('HTS_BRIDGE_REPORT', 'D:/HimalayanTruckSim_UE/claude_temp/bridges/ue/ue_report_main.json')
 report = dict(meshes={}, bridges={}, frames=[], notes=[], missing=[])
@@ -18,7 +18,18 @@ try:
         for r in g['instances']:
             m = find_mesh(r['piece'], report)
             if m is None: continue
-            if r['piece'] not in report['meshes']: report['meshes'][r['piece']] = mesh_facts_of(m)
+            if r['piece'] not in report['meshes']:
+                report['meshes'][r['piece']] = mesh_facts_of(m)
+                bb = m.get_bounding_box(); vals = [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]
+                report['meshes'][r['piece']]['bounds_finite'] = all(math.isfinite(v) and abs(v) < 1e7 for v in vals)
+                if 'nanite_probe' not in report:                # what the Python API exposes about Nanite data (cluster counts are C++ only in 5.8)
+                    pr = {}
+                    for nm in dir(m):
+                        if 'nanite' in nm.lower():
+                            try:
+                                v = getattr(m, nm); pr[nm] = str(v() if callable(v) else v)[:200]
+                            except Exception as ex: pr[nm] = 'call failed: %s' % str(ex)[:80]
+                    report['nanite_probe'] = pr
             kinds.add(r['piece']); n += 1
             t = unreal.Transform(unreal.Vector(r['loc'][0] * 100.0, -r['loc'][1] * 100.0, r['loc'][2] * 100.0), ue_rotator(r['rot_xyz_deg']), unreal.Vector(*r['scale']))
             b = m.get_bounding_box()
@@ -29,6 +40,13 @@ try:
                         for i, v in enumerate((w.x, w.y, w.z)): lo[i] = min(lo[i], v); hi[i] = max(hi[i], v)
         report['bridges'][g['id']] = dict(file=f, instances=n, golden_count=g['count'], distinct_meshes=len(kinds), y_offset_m=0.0,
                                           ue_bounds_m=[round(v / 100.0, 3) for v in lo] + [round(v / 100.0, 3) for v in hi])
+    for path in unreal.EditorAssetLibrary.list_assets(KIT, recursive=False):          # EVERY mesh of the kit, not only the ones the examples use (head 31 Oct)
+        nm = path.split('.')[-1]
+        if not nm.startswith('SM_HTS_Br_') or nm in report['meshes']: continue
+        m = unreal.EditorAssetLibrary.load_asset(path)
+        if not isinstance(m, unreal.StaticMesh): continue
+        report['meshes'][nm] = mesh_facts_of(m); bb = m.get_bounding_box()
+        report['meshes'][nm]['bounds_finite'] = all(math.isfinite(v) and abs(v) < 1e7 for v in (bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z))
 except Exception as ex:
     import traceback
     report['notes'].append('error: %r\n%s' % (ex, traceback.format_exc()))

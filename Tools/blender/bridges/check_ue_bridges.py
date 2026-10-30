@@ -18,12 +18,20 @@ rep = json.load(open(sys.argv[sys.argv.index('--') + 1], encoding='utf-8'))
 man = K.build_all(None, export=False)
 check('no mesh missing in UE', not rep['missing'], rep['missing'][:5])
 check('no script error in UE', not rep['notes'], [n[:200] for n in rep['notes']])
+kit_names = [n for n in man['kit'].pieces]
+check('every kit mesh is in the UE report (%d)' % len(kit_names), all(n in rep['meshes'] for n in kit_names), [n for n in kit_names if n not in rep['meshes']][:5])
 for n, m in rep['meshes'].items():
     if n.startswith('SM_HTS_Br_'):
         check('UE %s Nanite on' % n, m['nanite'])
         p = man['kit'].pieces.get(n)
+        if p and 'bounds_finite' in m:      # head 31 Oct: headless builds can write NaN bounds: finite and equal to the Blender piece (1 cm)
+            check('UE %s bounds finite and = Blender size (1 cm)' % n, m['bounds_finite'] and all(abs(a - b) <= 0.011 for a, b in zip(m['size_m'], p['size'])), (m['size_m'], p['size']))
         check('UE %s every slot bound to an M_HTS_Infra_* material (else the grey default: colour lost)' % n, m['materials'] and all(x and x.startswith('M_HTS_Infra_') for x in m['materials']), m['materials'])
-        if p and 'convex_collision' in m:      # UCX boxes import as convex hulls (simple = sphere / box / capsule only); the import log's AggGeom count is checked by check_ue_import.ps1
+        if p and 'nanite_tris' in m:
+            check('UE %s Nanite data built: triangles = Blender (%d)' % (n, p['tris']), m['nanite_tris'] == p['tris'], m['nanite_tris'])
+        if p and 'convex_collision' in m and m['convex_collision'] < 0:
+            pass       # unavailable in a commandlet (-1); the collision count is checked from the engine by check_ue_import.ps1 (AggGeom)
+        elif p and 'convex_collision' in m:      # UCX boxes import as convex hulls (simple = sphere / box / capsule only); the import log's AggGeom count is checked by check_ue_import.ps1
             check('UE %s collision hulls = UCX boxes' % n, m['simple_collision'] + m['convex_collision'] == len(p['cols']), (m['simple_collision'], m['convex_collision'], len(p['cols'])))
 for fp in K.example_files():
     p = json.load(open(fp, encoding='utf-8')); b = rep['bridges'].get(p['id'])

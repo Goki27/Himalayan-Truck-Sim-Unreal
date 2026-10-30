@@ -251,7 +251,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 668 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
+**`check_bridge_kit.py`, 678 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -319,7 +319,7 @@ The full piece table is in section 9.
 | R8 | Truss depth span/8 (min 6.5), panel 5.5 m | design inside IRC:24-2010 cl.504.3 / 504.4 (read: depth >= span/10, <= 3 x spacing, spacing >= span/20) | panel length still design; get the Ramganga / Khairna drawings |
 | R9 | Bailey truss spacing 0.25 m, panel member layout | design (sizes read) | FM 5-277 figures |
 | R10 | Jhula handrail 1.1 m, camber 0.02 L, tower 3.2 m wide portal | design / read range / photo | S18 / S19 give no handrail number |
-| R11 | Jhula wire-mesh netting | not modelled | needs a masked material (`M_HTS_Infra_*` has none) |
+| R11 | Jhula wire-mesh netting | 3 mm wires at 50 mm as geometry (31 Oct) | a masked material would be cheaper; mesh size from photos only |
 | R12 | Pipe rows 3.6 m apart | interim | env-gap headwall is single-pipe; asked env-gap for a multi-pipe headwall. Pipe wall 0.125 m = env-gap headwall opening (OD 1.45 m, road 1.925 m above the invert) |
 | R13 | Guide post spacing ~4 m, kerb skip | design | SP:48 Fig 8.15 shows posts, the spacing was not read. Downstream side = `culvert.downstream_side` (default left = +Y; road-real-scale: use the graph's 'drop' edge) |
 | R14 | Short stacks compress the 1 m courses (down to 0.5x) | free-scale Z | acceptable on concrete; visible on stone below 2 m |
@@ -381,6 +381,35 @@ Laptop RTX PRO 4000, editor viewport, vsync 16.7 ms, single frame. These are fir
 - The arch soffits are black: no GI in a SceneCapture.
 - The jhula mesh netting (R11).
 - No terrain or water around the bridges.
+
+## 12. Main import (31 Oct, head order)
+
+**Done in main:** `/Game/HimalayanTruckSim/Bridges/Kit` holds 144 meshes (72 pieces x clean / `_Old`) and 14 `M_HTS_Infra_*` materials, all LFS.
+
+**How it ran:** headless commandlets under the editor lock as `bridges`, after the head's rebuild and road's look13 run (`Tools/blender/bridges/run_main_bridges.sh`), in this order:
+1. `-Task=InfraMaterials`;
+2. a fresh `-Task=ImportAssets`;
+3. road's `-Task=MeshBounds -Repair` (head warning: `-nullrhi` builds can leave NaN bounds or no Nanite data in the DDC);
+4. `ue_check_main.py` (`-run=pythonscript`, no spawning).
+
+**Checks on main (all pass):**
+- `check_ue_import.ps1`: **864 / 864**. Size, UCX hulls as counted by the engine (`AggGeom`), Nanite on, vertex colour.
+- `MeshBounds`: **144 meshes, 0 bad**, 0 repaired.
+- `check_ue_bridges.py` against `ue_report_main.json`: **599 / 599**.
+  - Every kit mesh is present.
+  - Nanite triangles (`get_num_nanite_triangles`) = Blender triangles, so the Nanite data was built.
+  - Bounds are finite and equal the Blender size (1 cm).
+  - Every slot has an `M_HTS_Infra_*` material.
+  - All 10 bridges' bounds equal the Blender generator's (1 cm).
+  - In a commandlet the Python collision counts return -1; collision is covered by the engine count in the import check.
+
+**Lessons:**
+- A stopped background runner kept running: the app stopped the wrapper, not the bash loop. Kill leftover runners by PID before re-queuing.
+- In a `-run=pythonscript` commandlet, `get_editor_subsystem(StaticMeshEditorSubsystem)` is None.
+
+**31 Oct also:**
+- **Truss / Bailey paint** measured against the Tandi photo: sRGB (0.165, 0.222, 0.198), the sunlit-member to sunlit-concrete ratio. The old tint was ~1.8x too bright.
+- **Jhula wire-mesh netting:** 3 mm wires at 50 mm on both sides (photos B01, B08). R11 is closed as geometry; a masked material would be cheaper.
 
 ## 9. Source table (generated from `bridge_params.DIMS`)
 

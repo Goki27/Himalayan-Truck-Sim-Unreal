@@ -20,6 +20,9 @@ echo "materials exit $?"; grep -E "infra materials: /Game/HimalayanTruckSim/Brid
 echo "main import $(date +%T)"
 MSYS_NO_PATHCONV=1 $PS $W/launch.ps1 $E/UnrealEditor-Cmd.exe $W/main_import.log 1800 $U -run=HtsWorldGen -Task=ImportAssets -Manifest=$W/import_manifest.tsv -unattended -nosplash -nullrhi -stdout -FullStdOutLogOutput
 echo "import exit $?"
+echo "main mesh bounds $(date +%T)"      # head 31 Oct: -nullrhi builds can leave NaN bounds / no Nanite data in the DDC: road's check, -Repair = synchronous rebuild + save of the bad ones
+MSYS_NO_PATHCONV=1 $PS $W/launch.ps1 $E/UnrealEditor-Cmd.exe $W/main_meshbounds.log 1800 $U -run=HtsWorldGen -Task=MeshBounds -Paths=/Game/HimalayanTruckSim/Bridges/Kit -Repair -unattended -nosplash -nullrhi -stdout -FullStdOutLogOutput
+echo "meshbounds exit $?"; grep -E "mesh bounds: [0-9]+ static meshes" $W/main_meshbounds.log | tail -1 | cut -c1-220
 echo "main placement check $(date +%T)"
 MSYS_NO_PATHCONV=1 HTS_BRIDGE_REPORT=$W/ue_report_main.json $PS $W/launch.ps1 $E/UnrealEditor-Cmd.exe $W/main_check.log 900 $U -run=pythonscript -script=$T/ue_check_main.py -unattended -nosplash -nullrhi -stdout
 echo "check run exit $?"; grep -E "HTSBRIDGE" $W/main_check.log | tail -1 | cut -c1-200
