@@ -38,11 +38,11 @@ One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehC
 | stand the truck upright on the spot | Backspace | B |
 | world map | M | View |
 | pause menu (P in the editor, where Esc ends the play session) | Esc / P | Menu |
-| headlights (signal only for now: the traffic sees it, the lamps come with the model parts) | F | - |
-| high beam (hold) / flash (tap): the traffic sees it; the lamps come with the model parts | K | - |
-| indicator left (signal only for now) | Z | - |
-| indicator right (signal only for now) | X | - |
-| hazard lights (signal only for now) | V | - |
+| headlights (low beam on / off: the truck's lamps and the traffic see it) | F | - |
+| high beam (hold) / flash (tap): the main beam of the truck's lamps; the traffic sees the flash | K | - |
+| indicator left (the truck's indicator lamps and the traffic) | Z | - |
+| indicator right (the truck's indicator lamps and the traffic) | X | - |
+| hazard lights (all indicator lamps and the traffic) | V | - |
 | wipers (parked) | N | - |
 Paused: Esc / P / Menu resume; R / X restart the level; Q / B quit to the world map (or end the game); 
 
