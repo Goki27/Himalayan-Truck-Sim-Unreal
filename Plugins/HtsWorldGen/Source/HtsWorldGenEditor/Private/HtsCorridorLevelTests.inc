@@ -100,6 +100,7 @@ void CorridorLevel(FChecks& C, const FString& Work)
 		C.Check(FMath::IsNearlyEqual(V.FindRef(TEXT("RockSlopeStart")), SlopeOf(35.0)) && V.FindRef(TEXT("RockSlopeFull")) > V.FindRef(TEXT("RockSlopeStart")), TEXT("L7 rock from 35 deg (soil-mantled threshold), rising to full"));
 		C.Check(V.FindRef(TEXT("FieldSlopeStart")) < V.FindRef(TEXT("FieldSlopeFull")) && V.FindRef(TEXT("FieldSlopeFull")) < V.FindRef(TEXT("RockSlopeStart")) && FMath::IsNearlyEqual(V.FindRef(TEXT("FieldSlopeStart")), SlopeOf(15.0)), TEXT("L7 fields from 15 deg out, gone before rock starts"));
 		C.Check(V.FindRef(TEXT("ForestFloorAmount")) == 0.0 && V.FindRef(TEXT("ForestStartAltM")) > 9000.0 && V.FindRef(TEXT("BuiltUpBare")) == 0.0 && V.FindRef(TEXT("VergeGrassM")) < -50.0, TEXT("L7 no Kumaon data on the corridor: forest floor, built-up and verge off"));
+		C.Check(V.FindRef(TEXT("FieldAltStartM")) < V.FindRef(TEXT("FieldAltFullM")) && V.FindRef(TEXT("FieldAltFullM")) < 776.0, TEXT("L7 no procedural field patches: gone below the corridor's lowest ground (776 m), no farmland data (the Voronoi patches read as camo next to real photos, 30 Oct)"));
 		C.Check(V.FindRef(TEXT("SnowLineAltM")) > 2191.0, TEXT("L7 no snow below the corridor's highest ground (2,191 m)"));
 		C.Check(FString(InstancePath).StartsWith(TEXT("/Game/HimalayanTruckSim/Materials/Landscape/")) && FString(InstancePath) != FString(ParentPath), TEXT("L7 the corridor instance sits beside the Kumaon one, never replaces the parent"));
 	}
