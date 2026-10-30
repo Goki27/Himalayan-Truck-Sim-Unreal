@@ -1,8 +1,11 @@
 #include "HtsVehicleLampsComponent.h"
 
 #include "Components/SpotLightComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -13,6 +16,12 @@ namespace
 
 	// R6 / R7 colours: amber and red (the white of the headlamps comes from their colour temperature)
 	const FLinearColor GAmber(1.0f, 0.45f, 0.05f), GRed(1.0f, 0.04f, 0.02f), GHeadWhite(1.0f, 0.9f, 0.75f);
+	// the most a headlamp face is drawn at (cd/m2): a real face is 1e5 .. 1e6, but the scene colour is a half float after the exposure's scale, so
+	// the engine's cap is found on screen (the B0 ramp of the night A/B: 500 -> 5,000 -> 50,000 looking for NaN squares in the bloom)
+	TAutoConsoleVariable<float> CVarHtsLampsScatter(TEXT("hts.Lamps.Scatter"), 0.f,
+		TEXT("The headlamps' scatter in the volumetric fog (the lights' VolumetricScatteringIntensity): 0 = none (default since the rain fog glowed round the truck on 28 Oct); try 0.15-0.5 together with hts.wx.fogphase 0.7."));
+	TAutoConsoleVariable<float> CVarHtsLampsLensMaxNits(TEXT("hts.Lamps.LensMaxNits"), 20000.f,
+		TEXT("The most a lit headlamp face is drawn at, cd/m2 (a real one shows 100,000 .. 1,000,000). Raise until the bloom shows NaN squares, then back."));
 	// the cylinder of the engine's basic shapes (1 m across, 1 m tall, axis Z) flattened into a lens disc; the FBX phong material every imported
 	// vehicle material derives from (so it is cooked), black with an emissive colour
 	const TCHAR* GLensMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
@@ -35,6 +44,43 @@ namespace
 		L->SetOuterConeAngle(static_cast<float>(S.OuterHalfDeg));
 		L->SetInnerConeAngle(static_cast<float>(S.InnerHalfDeg));
 		L->SetAttenuationRadius(static_cast<float>(S.RangeM * 100.0));
+	}
+}
+
+UHtsVehicleLampsComponent::UHtsVehicleLampsComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;   // on only while a headlamp burns
+}
+
+void UHtsVehicleLampsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	const bool bOn = Shown.bDipped || Shown.bMain;
+	// the headlamps' light in the fog and rain (30 Oct A/B): 0 as before; the lights' scatter intensity follows the cvar while a lamp burns
+	const float Scatter = CVarHtsLampsScatter.GetValueOnGameThread();
+	if (bOn && Scatter != AppliedScatter)
+	{
+		AppliedScatter = Scatter;
+		for (USpotLightComponent* H : Head) if (H) H->SetVolumetricScatteringIntensity(Scatter);
+		for (USpotLightComponent* W : Wide) if (W) W->SetVolumetricScatteringIntensity(Scatter);
+	}
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (!bOn || !PC || !PC->PlayerCameraManager) return;
+	// the camera's direction from each lamp in the lamp's own frame (elevation up, heading right of the vehicle's forward; right = up x forward)
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	const double Cutoff = Hts::DippedBeam(HeadHeightM).AimDownDeg, Max = CVarHtsLampsLensMaxNits.GetValueOnGameThread();
+	const FVector Camera = GetComponentTransform().InverseTransformPositionNoScale(PC->PlayerCameraManager->GetCameraLocation());
+	for (int32 I = 0; I < 2 && I < Lens.Num(); ++I)
+	{
+		if (!Lens[I] || !LensMaterial[I]) continue;
+		const FVector Local = Camera - Lens[I]->GetRelativeLocation();       // lens discs hang on this component, so their relative location is in its space
+		const double Len = Local.Size();
+		if (Len < 1.0) continue;
+		const double ElevDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Local.Z / Len, -1.0, 1.0)));
+		const double HeadingDeg = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(Local, Right), FVector::DotProduct(Local, Forward)));
+		LensMaterial[I]->SetVectorParameterValue(TEXT("EmissiveColor"), GHeadWhite * static_cast<float>(Hts::HeadlampNits(Shown.bMain, Cutoff, ElevDeg, HeadingDeg, HeadLensCm, Max)));
 	}
 }
 
@@ -99,6 +145,7 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 	Forward = FVector(L.Forward[0], L.Forward[1], L.Forward[2]).GetSafeNormal();
 	if (Forward.IsNearlyZero()) Forward = FVector::ForwardVector;
 	HeadHeightM = 0.005 * (L.HeadL[2] + L.HeadR[2]);
+	HeadLensCm = L.HeadLensCm;
 
 	for (const double* At : { L.HeadL, L.HeadR })
 	{
@@ -187,7 +234,15 @@ void UHtsVehicleLampsComponent::SetState(const Hts::LampState& Wanted)
 			if (bThis) AimSpot(Wide[I], Forward, Spots[I + 1], 2.0);
 			Wide[I]->SetVisibility(bThis);
 		}
-		for (int32 I = 0; I < 2; ++I) ShowLens(I, bOn, GHeadWhite, Spots[0].Candela);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			if (!Lens.IsValidIndex(I) || !Lens[I]) continue;
+			Lens[I]->SetVisibility(bOn);
+			// the glow follows the camera (TickComponent); until its first tick the lamp is seen from straight ahead
+			if (bOn && LensMaterial[I])
+				LensMaterial[I]->SetVectorParameterValue(TEXT("EmissiveColor"), GHeadWhite * static_cast<float>(Hts::HeadlampNits(S.bMain, Hts::DippedBeam(HeadHeightM).AimDownDeg, 0.0, 0.0, HeadLensCm, CVarHtsLampsLensMaxNits.GetValueOnGameThread())));
+		}
+		SetComponentTickEnabled(bOn);
 	}
 	if (bRearChange)
 	{

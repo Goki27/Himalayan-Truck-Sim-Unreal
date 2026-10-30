@@ -6,7 +6,9 @@
 //   scattering;
 // - a small level spot sits at each rear lamp and indicator (Hts::SignalSpot: the R7 / R6 intensity toward the driver behind or ahead, a 20 deg
 //   cone, 3.5 m), so the road under it gets only a faint glow and nothing lights the cargo body;
-// - each lens gets a small glowing disc of a few hundred cd/m2 (Hts::LensNits), shown only while the lamp burns.
+// - each lens gets a small glowing disc, shown only while the lamp burns: the signal lamps' at a few hundred cd/m2 (Hts::LensNits), a headlamp's at
+//   what a real lamp face shows to the camera (Hts::HeadlampNits, I / A seen from the camera, capped by hts.Lamps.LensMaxNits), updated each frame
+//   while a headlamp burns.
 // Everything is attached to the body mesh, so the lamps sway with the cab; components are touched only when a lamp changes. The console
 // variable hts.Lamps.Player overrides (Hts::LampOverride): -1 automatic (the default: lit at night by the sky's light, dark by day), 0 all
 // dark, 1 headlamps always on. The traffic still uses UHtsTrafficLampsComponent (estimated corners, no lenses).
@@ -26,6 +28,8 @@ class HTSTRAFFIC_API UHtsVehicleLampsComponent : public USceneComponent
 	GENERATED_BODY()
 
 public:
+	UHtsVehicleLampsComponent();
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	/** Makes the lights at the layout's lamps (mesh space) and attaches them to Body; call once, after Body is registered. */
 	void Setup(UStaticMeshComponent* Body, const Hts::LampLayout& Layout);
 	/** Shows State under the hts.Lamps.Player override (Hts::LampOverride). */
@@ -56,6 +60,8 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> LensMaterial;
 	FVector Forward = FVector::ForwardVector; // the vehicle's forward in the body mesh
 	double HeadHeightM = 1.0;
+	double HeadLensCm = 14.0;
+	float AppliedScatter = 0.f;
 	Hts::LampState Shown;
 	bool bMade = false;
 };
