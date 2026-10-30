@@ -15,28 +15,30 @@ Every frame number names its statistic. "Clean" means no foreign process ran dur
 **What costs the frame time today.**
 - **The GPU is the limit, not the render thread.**
   - In every run the render-thread time equals the GPU time plus 1-1.5 ms.
-  - In the trace, the render thread spends **~4.2 ms per frame waiting** for the GPU's occlusion-query results (`WaitForVisibilityTasks` → `GPUBound_WaitingForGPUForOcclusionQueries`).
+  - In the two clean traces (follow-up, 20:0x-20:2x), the render thread spends **6.3-6.5 ms per frame waiting** for the GPU's occlusion-query results (`WaitForVisibilityTasks` → `GPUBound_WaitingForGPUForOcclusionQueries`). The first, busy-window trace showed 4.2 ms.
   - The GPU runs at 86-88 % utilisation.
 - **The GPU is power-limited.** This laptop shares one power budget between CPU and GPU:
   - With the CPU at ~3.9 GHz, the GPU gets ~65 W and the game runs ~66 fps (hairpin noon).
   - With the CPU at 3.1-3.4 GHz, the GPU gets ~90 W and the game runs ~78 fps.
   - Across 39 runs the correlation of CPU clock with GPU power is −0.52, and of GPU power with GPU time −0.62.
-- **The biggest GPU costs** (highway night, clean trace, ms per frame):
+- **The biggest GPU costs** (highway night, clean trace FT, ms per frame; hairpin dusk in brackets):
 
   | Cost | ms per frame | Where |
   |---|---|---|
   | Lumen, total | ~7-8 | |
-  | Lumen screen-probe gather | 4.7 | async compute |
+  | Lumen screen-probe gather | 4.6 (6.4) | async compute |
   | Lumen diffuse/AO | 1.6 | graphics |
   | Lumen reflections | 0.6 | graphics |
   | Lumen radiosity | 0.6 | async |
-  | Non-Nanite base-pass draws | 2.2 | graphics |
-  | Contrast Adaptive Shading (VRS) image | 2.0 | async |
-  | TSR | 1.8 | graphics |
-  | MegaLights | 1.5 | graphics |
+  | Non-Nanite base-pass draws | 2.1 (2.9) | graphics |
+  | Contrast Adaptive Shading (VRS) image | 2.1 (2.3) | async |
+  | TSR | 1.7 (1.5) | graphics |
+  | MegaLights | 1.4 (1.6) | graphics |
   | Nanite (DrawGeometry 0.79 incl. VisBuffer, NaniteBasePass 0.24, EmitDepth 0.10) | ~1.1 | graphics |
 
-- **The idle open editor (R3) costs nothing measurable, but only 2 clean runs back this.** Exe C with the editor closed today ran 68.6 fps (hairpin_dusk) and 78.7 fps (hairpin_night), inside the 29 Oct range with the editor open but idle (62.8-78.0). The 28 Oct baseline's low numbers came with a *busy* editor (3.8 cores) and a 1.3 GHz CPU; that state was not reproduced, so its exact attribution stays unresolved.
+- **R3, the idle open editor: no measurable cost found, on 4 clean runs.**
+  - Exe C with the editor closed today: hairpin_dusk 68.6 fps, hairpin_night 78.7, highway_night 81.6. All are inside or above 29 Oct's range with the editor open but idle.
+  - **One clean run is 19-22 % slower: highway_dusk 52.0 fps** against 64.1/67.1 on 29 Oct (GPU 17.4 ms at 67 W). Closing the editor cannot slow a run, so that drop is **unexplained**. The 28 Oct baseline's low numbers came with a *busy* editor (3.8 cores) and a 1.3 GHz CPU; that state was not reproduced, so its exact attribution stays unresolved.
 
 **Three biggest candidate fixes.** None was tried; all are measurement-based proposals. The gains are ESTIMATES and need A/B frames.
 
@@ -56,10 +58,10 @@ Every frame number names its statistic. "Clean" means no foreign process ran dur
 
 **Lower priority while the GPU limits.** The canvas HUD costs 1.3 ms of render thread per frame (`DispatchCanvasRenderCommands`, ~100 buffer creations per frame). It only matters once the GPU is no longer the limit. Visual risk: none if the look is kept.
 
-**What could not be completed.**
+**What could not be completed (updated 20:40).**
 - Other sessions' builds, commandlets, test runners and git-lfs ran during 13 of the first 19 runs. Later runs hit a private editor and `cl` compiles too.
 - The lock was lost once (16:34), see section 2.
-- Not measured cleanly: C on the three highway drives, N on hairpin_night, and the hairpin_dusk Insights trace. See section 2 for what exists.
+- After the follow-up runs (section 7), still not measured cleanly: C hairpin_noon, C highway_noon, N hairpin_night, N highway_noon and a clean corridor run. Their runs exist but are labelled **machine busy**.
 
 ## 1. Package (Packaged\Win64Dev_r2)
 
@@ -113,13 +115,15 @@ Labels follow the head's later report of other sessions' work (env-gap headless 
 
 | Drive | C, 29 Oct, editor open but idle (8-22 % of a core); average fps per run | C, today, editor closed, clean; average fps per run |
 |---|---|---|
-| hairpin_noon | 67.7, 68.3, 65.7, 71.4, 66.5, 73.0 | not measured cleanly (67.8 and 66.3 ran in the busy window) |
+| hairpin_noon | 67.7, 68.3, 65.7, 71.4, 66.5, 73.0 | not measured cleanly (67.8, 66.3 and FC 61.4 are all busy) |
 | hairpin_dusk | 66.8, 62.8 | 68.6 |
 | hairpin_night | 78.0, 77.7 | 78.7 |
-| highway noon / dusk / night | 70.6 / 64.1 / 80.5 (session 1); 72.1, 71.9, 72.6 / 67.1 / 82.4 (session 2) | not measured cleanly |
+| highway noon / dusk / night | 70.6 / 64.1 / 80.5 (session 1); 72.1, 71.9, 72.6 / 67.1 / 82.4 (session 2) | noon not measured cleanly (FC 59.4 busy) / **52.0** (FC, clean, GPU 17.4 ms at 67 W, unexplained) / **81.6** (FC, clean) |
 
 **Verdict:**
-- **An open but idle editor costs nothing measurable, on the evidence of only TWO clean runs** (C hairpin_dusk 68.6 fps, hairpin_night 78.7 fps). Both lie inside or at the top of the 29 Oct range. Too few for a firm verdict; the follow-up runs (section 7) add C hairpin_noon and the three highway drives.
+- **No measurable cost of an open but idle editor was found, on 4 clean C runs.** Three lie inside or above 29 Oct's range: hairpin_dusk 68.6, hairpin_night 78.7, highway_night 81.6.
+- The fourth, highway_dusk at 52.0, is 19-22 % *below*. Closing the editor cannot make a run slower, so that run points to another, unidentified factor (GPU 17.4 ms at 67 W against 13.5-14.2 ms at 74-88 W on 29 Oct).
+- Four runs are few. C hairpin_noon and highway_noon have only busy runs.
 - The run-to-run spread on the same drive (about 66-80 fps) comes from the **CPU/GPU power split** (section 4.4), not from the editor.
 - **Not reproduced:** the 28 Oct baseline, where the editor was *busy* (3.8 cores) and the CPU ran at 1.3 GHz. Its attribution stays **unresolved**.
 - Classification: **Packaged build tested.**
@@ -131,6 +135,50 @@ Labels follow the head's later report of other sessions' work (env-gap headless 
 - **Exports:** `insights/hn_*.csv`. Aggregators: `rt_breakdown.ps1` and `rt_breakdown_parent.ps1` (one thread; exclusive = duration minus its children), `worker_breakdown.ps1` (all worker threads).
 - **Units:** ms per rendered frame; per-run means over the 30 s window (statistic: mean).
 - **The same run's CsvProfiler numbers:** 74.5 fps average, render thread 13.4 ms, GPU 11.8 ms, game thread 5.3 ms.
+
+### 4.0 Update 30 Oct ~20:40: two CLEAN traces, side by side with the first trace
+
+**The traces:** follow-up traces `runs/FT/highway_night` and `runs/FT/hairpin_dusk`. Both are clean by the 5-s process poll and by typeperf.
+- Windows: 60-90 s for the render thread and GPU, 60-66 s for the workers.
+- Frames: 2,239 and 1,768 rendered frames (60-90 s); 450 and 352 (60-66 s).
+- Exports: `insights/fhn_*`, `insights/fhd_*`. Comparison table: `insights/r2_trace_comparison.csv`.
+- The same runs' CsvProfiler numbers: highway_night 79.4 fps average (GPU 11.1 ms, render thread 12.6 ms); hairpin_dusk 64.8 fps (GPU 13.7 ms, render thread 15.0 ms).
+
+| where | item (ms per rendered frame, mean over the window) | highway_night, TRN (busy window, 15:31) | **highway_night, FT (clean, 20:0x)** | **hairpin_dusk, FT (clean, 20:1x)** |
+|---|---|---|---|---|
+| RT | Frame (render thread, wall) | 13.735 | 13.397 | 16.97 |
+| RT | WaitForVisibilityTasks | 4.152 | 6.547 | 6.333 |
+| RT | RenderGraphExecute | 2.954 | 2.127 | 3.189 |
+| RT | DispatchCanvasRenderCommands (canvas HUD) | 1.308 | 0.932 | 1.494 |
+| RT | UpdatePrimitive | 0.681 | 0.509 | 0.599 |
+| RT | UpdateLumenScene | 0.432 | 0.295 | 0.348 |
+| GPU | Frame (graphics queue, wall) | 13.679 | 13.345 | 16.917 |
+| GPU | BasePass ParallelDraw (non-Nanite) | 2.155 | 2.092 | 2.857 |
+| GPU | TSR | 1.774 | 1.705 | 1.503 |
+| GPU | MegaLights | 1.455 | 1.392 | 1.581 |
+| GPU | DiffuseIndirectAndAO (Lumen, graphics) | 1.564 | 1.54 | 0.73 |
+| GPU | LumenReflections | 0.608 | 0.61 | 0.566 |
+| GPU | Nanite::DrawGeometry | 0.791 | 0.805 | 1.162 |
+| GPU | RayTracingDynamicGeometry | 0.49 | 0.509 | 0.647 |
+| GPU | PostProcessing (incl. TSR) | 2.274 | 2.199 | 1.937 |
+| ASYNC | LumenScreenProbeGather | 4.694 | 4.569 | 6.424 |
+| ASYNC | ContrastAdaptiveShading (VRS) | 1.988 | 2.056 | 2.334 |
+| ASYNC | Radiosity | 0.593 | 0.553 | 0.523 |
+| WORKERS | OcclusionCullPipe (GPU occlusion wait) | 4.42 | 7.23 | 6.61 |
+| WORKERS | ParallelDraw (base-pass recording) | 4.38 | 3.41 | 5.11 |
+| WORKERS | FPrimitiveSceneInfo_CacheMeshDrawCommand | 1.59 | 0.99 | 1.82 |
+| WORKERS | GenerateDynamicMeshDrawCommands | 1.77 | 1.15 | 3.12 |
+| WORKERS | HISM dynamic mesh elements | 1.2 | 0.93 | 2.91 |
+
+**Reading of the clean traces:**
+- **The render thread waits even longer for the GPU than in the first trace.** WaitForVisibilityTasks (occlusion-query readback) takes 6.3-6.5 ms per frame. Its own work is about 13.4 − 6.5 ≈ **6.9 ms** on highway_night and 17.0 − 6.3 ≈ **10.6 ms** on hairpin_dusk.
+- **GPU pass costs are stable across all three traces** (within ~0.1 ms on highway_night).
+- **hairpin_dusk is the heavier drive:**
+  - non-Nanite base pass 2.9 ms
+  - Lumen screen probes 6.4 ms (async compute)
+  - HISM dynamic gathering 2.9 ms of worker CPU
+  - dynamic mesh draw commands 3.1 ms of worker CPU
+- **Sections 4.1-4.4 below** are the first (busy-window) trace. They agree with the clean traces within the table above.
 
 ### 4.1 Render thread (`RenderThread 0`): 13.7 ms per frame of wall time, including waits
 
@@ -219,22 +267,22 @@ The render thread's own work is about **13.7 − 4.2 (occlusion wait) ≈ 9.5 ms
 |---|---|
 | Package Win64Dev_r2 built and cooked from HEAD bae8c4417 (+ on-disk config) | Compiled; Packaged build tested |
 | Corridor map cooks without a config change and runs | Packaged build tested |
-| Idle open editor costs no measurable frame time (R3) | Packaged build tested (only 2 clean runs: C hairpin_dusk and hairpin_night) |
+| Idle open editor costs no measurable frame time (R3) | Packaged build tested (4 clean C runs; 3 consistent, highway_dusk 19-22 % slower, unexplained) |
 | Highway drives with the editor closed (C) | **Not tested** (no clean run) |
 | 28 Oct baseline gap = busy editor + 1.3 GHz CPU | Known limitation / unresolved (not reproduced) |
-| The render thread waits ~4.2 ms/frame for GPU occlusion queries | Packaged build tested (1 trace, highway_night, in a BUSY window; repeat pending) |
-| GPU per-pass table (section 4.2-4.3) | Packaged build tested (1 trace in a BUSY window; repeat pending) |
-| hairpin_dusk trace | **Not tested** (the run was contaminated by a commandlet; no clean repeat), so the R2 tables rest on ONE drive (highway_night) |
+| The render thread waits 6.3-6.5 ms/frame for GPU occlusion queries | Packaged build tested (2 clean traces, highway_night and hairpin_dusk; 4.2 ms in the busy trace) |
+| GPU per-pass table (section 4.0-4.3) | Packaged build tested (2 clean traces + 1 busy, consistent) |
+| hairpin_dusk trace | Packaged build tested (clean follow-up trace FT) |
 | Laptop CPU/GPU power coupling limits the frame | Packaged build tested (correlation); mechanism inferred |
 | The three candidate fixes and their gains | **Not tested** (proposals; gains are estimates) |
 | Canvas HUD 1.3 ms on the render thread | Packaged build tested (trace) |
 | Mesh draw commands re-cached every frame (~1.6 ms of worker CPU) | Packaged build tested (trace); the cause is **not tested** |
 | A package built from git with HEAD's committed config (Lumen HWRT on) | **Not tested** |
 
-## 7. Follow-up runs (running now under the head's rules, results added as an update)
+## 7. Follow-up runs (head's rules of 30 Oct evening)
 
 **Rules:**
-- Wait up to 20 min for a quiet machine.
+- Wait up to 8 min for a quiet machine (the runner itself no longer waits or refuses).
 - Take the editor lock only if it is free; packaged runs do not need it.
 - Allow at most one retry. A run still disturbed on the retry is kept and labelled **machine busy**, with its foreign load recorded in `runs/labels_r2d.txt`.
 
@@ -249,6 +297,23 @@ The render thread's own work is about **13.7 − 4.2 (occlusion wait) ≈ 9.5 ms
 | FT highway_night (trace) | a repeat of the R2 trace outside a busy window |
 | FT hairpin_dusk (trace) | a second drive for the R2 tables |
 | FCOR corridor_static | a corridor run outside a busy window |
+
+**Results (finished 20:37).** Clean = typeperf AND 5-s poll show no foreign process ≥ 0.3 core; busy = the second try was still disturbed, kept with its load (% of one core; poll counts). Full lines: `runs/labels_r2d.txt`.
+
+| drive | exe | tag | avg fps | p99 ms | 0.1 % low fps | max frame ms (worst single frame) | render ms (mean) | GPU ms (mean) | CPU clock / GPU power | state |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hairpin_noon | C | FC | 61.4 | 19 | 25.6 | 57 | 16.3 | 14.7 | 3528 MHz / 54 W | machine busy: UnrealEditor=190 cl=83 cl=124 cl=225 cl=208 cl=172 cl=95 poll: UnrealEditor.exe(4x) cl.exe(101x) dotnet.exe(33x) git-lfs.exe(3x) git.exe(4x) hts_core_tests_release_p3.exe(10x) link.exe(4x) |
+| hairpin_night | N | FN | 41.6 | 30.1 | 10.7 | 178 | 24 | 21.3 | 3846 MHz / 54 W | machine busy: UnrealEditor-Cmd=96 dotnet=41 cl=195 UnrealEditor=293 cl=152 cl=102 poll: UnrealEditor-Cmd.exe(15x) UnrealEditor.exe(25x) cl.exe(104x) dotnet.exe(18x) git-lfs.exe(4x) git.exe(13x) hts_core_tests_release_p3.exe(13x) link.exe(2x) |
+| highway_noon | C | FC | 59.4 | 42.3 | 13.2 | 92 | 16.8 | 14.9 | 3342 MHz / 63 W | machine busy: UnrealEditor=233 poll: UnrealEditor-Cmd.exe(12x) UnrealEditor.exe(23x) cl.exe(1x) dotnet.exe(6x) git-lfs.exe(14x) git.exe(35x) link.exe(2x) |
+| highway_noon | N | FN | 37.1 | 36.6 | 23 | 51 | 26.9 | 24.2 | 4059 MHz / 54 W | machine busy: UnrealEditor=243 hts_core_tests_release_p3=93 UnrealEditor-Cmd=87 poll: UnrealEditor-Cmd.exe(4x) UnrealEditor.exe(26x) git-lfs.exe(4x) git.exe(6x) hts_core_tests_release_p3.exe(3x) |
+| highway_night | N | FN | 78.4 | 16 | 26 | 78 | 12.8 | 11.2 | 3745 MHz / 67 W | **clean** |
+| highway_dusk | C | FC | 52 | 43.7 | 17.3 | 66 | 19.2 | 17.4 | 3719 MHz / 67 W | **clean** |
+| highway_night | C | FC | 81.6 | 17 | 17.6 | 86 | 12.3 | 10.8 | 3835 MHz / 70 W | **clean** |
+| highway_night | N | FT | 79.4 | 16.1 | 35.1 | 43 | 12.6 | 11.1 | 3853 MHz / 68 W | **clean** |
+| hairpin_dusk | N | FT | 64.8 | 22.7 | 24.3 | 53 | 15 | 13.7 | 3683 MHz / 69 W | **clean** |
+| corridor_static | N | FCOR | 175.1 | 20.4 | 35.4 | 38 | 5.7 | 2.9 | 2425 MHz / 54 W | machine busy: cl=81 cl=342 cl=360 link=158 poll: cl.exe(8x) dotnet.exe(4x) git-lfs.exe(1x) git.exe(2x) link.exe(1x) |
+
+The machine became quiet around 19:40. The five clean runs are all from 19:40-20:25. The busy runs show the disturbance in their numbers too: GPU 21-24 ms in FN hairpin_night and FN highway_noon (other editors were rendering).
 ## 8. Files
 
 - `pkg_r2.bat`, `pkg_r2.log`, `head_at_package.txt`, `manifests/package_Win64Dev_r2.sha256`.
@@ -256,4 +321,5 @@ The render thread's own work is about **13.7 − 4.2 (occlusion wait) ≈ 9.5 ms
 - `runs/<tag>/` (R3C1, R3N1, R3C2, R3N2, QC, QN, TRN, TRN2, COR; set-aside runs in `X_*`), `runs/r2_runs.csv`, `runs/r2_quiet_runs.csv`.
 - `args/` (six drives + `corridor_static.json`).
 - `insights/hn_frames.csv`, `hn_rt.csv` (+ `hn_rt_timers.csv`), `hn_gpu.csv` (+ `hn_gpu_timers*.csv`), `hn_workers.csv` (+ `hn_fg_timers.csv`, `hn_bg_timers.csv`).
+- Clean traces: `runs/FT/highway_night/trace.utrace`, `runs/FT/hairpin_dusk/trace.utrace`; exports `insights/fhn_*`, `insights/fhd_*`; comparison `insights/r2_trace_comparison.csv`; follow-up metrics `runs/r2_followup_runs.csv`, labels `runs/labels_r2d.txt`, clock and power `runs/clock_power.txt`, schedule `sched_r2d.sh`.
 - Scripts: `rt_breakdown.ps1`, `rt_breakdown_parent.ps1`, `worker_breakdown.ps1`.
