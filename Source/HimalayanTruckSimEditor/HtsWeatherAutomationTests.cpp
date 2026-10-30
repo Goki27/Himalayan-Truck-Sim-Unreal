@@ -38,7 +38,8 @@
 #include "World/HtsWorldStateSubsystem.h"
 
 // The private test project has none of the game's data files, so other subsystems report their missing data as errors; they are not what is tested here.
-#define HTS_IGNORE_FOREIGN_DATA_ERRORS() AddExpectedError(TEXT("Data/Jobs/cargo.json"), EAutomationExpectedErrorFlags::Contains, 0); AddExpectedError(TEXT("Data/Ui/strings.json"), EAutomationExpectedErrorFlags::Contains, 0); AddExpectedError(TEXT("Data/World/world_map.json"), EAutomationExpectedErrorFlags::Contains, 0)
+// (Occurrences -1 = silently ignored, whether they occur or not: with 0 the engine REQUIRES one or more, so the tests failed in a project that has the data files.)
+#define HTS_IGNORE_FOREIGN_DATA_ERRORS() AddExpectedError(TEXT("Data/Jobs/cargo.json"), EAutomationExpectedErrorFlags::Contains, -1); AddExpectedError(TEXT("Data/Ui/strings.json"), EAutomationExpectedErrorFlags::Contains, -1); AddExpectedError(TEXT("Data/World/world_map.json"), EAutomationExpectedErrorFlags::Contains, -1)
 
 namespace
 {
@@ -127,8 +128,8 @@ bool FHtsWeatherSkyDrivesComponents::RunTest(const FString& Parameters)
 			TestTrue(*(Tag + TEXT(": the report sees the collection")), Line.Contains(TEXT("collection loaded")));
 		}
 
-		// clouds: the layer sits at the real cloud base / 10 (the vertical squeeze of the map)
-		TestTrue(*(Tag + TEXT(": cloud layer bottom")), Near(Sky->Clouds->LayerBottomAltitude, L.CloudBaseM / 10.0 / 1000.0, 0.002));
+		// clouds: the layer sits at the real cloud base / the map's vertical scale (the subsystem's: an unlisted test world gets 1 and a warning; Kumaon 10, the corridor 1)
+		TestTrue(*(Tag + TEXT(": cloud layer bottom")), Near(Sky->Clouds->LayerBottomAltitude, L.CloudBaseM / static_cast<double>(Sys->GetAltitudeScale()) / 1000.0, 0.002));
 
 		// the cloud material is not monotonic in its coverage parameter (1 = clear sky, 0 = broken cumulus, 0.4-0.5 = grey sheet): clear skies must read as clear, overcast as a sheet
 		if (UMaterialInstanceDynamic* CloudMat = Sky->GetCloudMaterial())
