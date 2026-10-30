@@ -23,8 +23,8 @@ Side convention: "left" / "right" are the sides of the road's sample order (`gl`
 
 | # | Piece | Where (trigger) | Height / spacing | Source |
 |---|---|---|---|---|
-| F1 | Masonry parapet | valley side, along every `drop` run; also where `gl`/`gr` ≤ −1.0 m for 10 m or more | top 600 mm above roadway; continuous, posts per the kit | SP:48 (600 mm, env-gap's reading); the −1.0 m fill threshold is a **design value** (the Kosi photos show parapets along every drop) |
-| F2 | W-beam guardrail | instead of F1 on `trunk`, `primary`, `secondary` where `gl`/`gr` ≤ −3.0 m (a fill of 3 m or more) for 20 m or more | 700 mm; posts 2 m (kit) | IRC:119 (700 mm, env-gap); the 3 m embankment criterion is IRC:119's (**to verify in the text**) |
+| F1 | Masonry parapet, guard stones | **built by the road session** (the generator's `HtsFurniture` on the corridor's real surface, in the road cells: valley side where the ground 4.5-7 m beyond the formation edge lies 2.0 m or more below the road; the kind by class and drop; none inside a junction surface or on a structure) | per the generator | the 2.0 m is the edge-kind `drop` threshold at the probe distance (design); SP:48 600 mm parapets |
+| F2 | W-beam, concrete barrier | **built by the road session** with F1 (the generator picks W-beam / concrete / parapet / guard stones / none by class and drop: NH 45 / 22 / 25 / 0 / 8 %, SH 27 / 7 / 38 / 18 / 10 %, minor roads mostly guard stones or none; a drop over 8 m never none); breast walls on the hill side where the cut rises 3 m or more at the probe distance, on 65 % of NH cuts (dice) | IRC:119 700 mm | the shares are the generator's **design values** (producer feedback 2026-10-19: nothing regular); the kit places nothing of F1 / F2 |
 | F3 | Delineators | outside of every curve with radius ≤ 150 m (`curv` ≥ 1/150); both sides on `trunk` / `primary` | spacing by radius: R ≤ 30 m: 5 m; 30-60: 10 m; 60-150: 20 m; straights on NH every 50 m; 0.9-1.0 m high | IRC:79 (height, env-gap); the spacing table is a **design value** shaped like IRC:79's table (**to verify**) |
 | F4 | Chevron signs | outside of every hairpin (`hairpins[]`) and of curves with radius ≤ 30 m, from 10 m before the apex to 10 m after | every 5 m, 1.0 m to the sign's centre | IRC:67 chevron sign; spacing **design value** |
 | F5 | Hairpin bend warning sign | left side, 60 m before each hairpin on each approach (`s − 60` and `s + 60` on the road) | post 2.0 m to the sign's bottom edge (IRC:67 rural mounting) | IRC:67 (hill roads: warning signs 40-60 m ahead; **to verify**) |
@@ -43,7 +43,7 @@ Side convention: "left" / "right" are the sides of the road's sample order (`gl`
 | F18 | Street lamps | at the 2 `highway=street_lamp` nodes; bazaar streets (`living_street`, `residential` through a `place=town`) get the kit's village lamp every 30 m: **design value** | | OSM + design |
 
 ## What the road session builds (not the kit)
-- R5 retaining walls (valley side, `gl`/`gr` ≤ −2 m where the fill face would stand steeper than 1:1.5), breast walls (hill side, `gl`/`gr` ≥ 1.5 m), gabions and rock netting on cuts ≥ 4 m: thresholds to be sourced from IRC:SP:48 / IRC:52 (the texts on hand are scans).
+- R5 parapets, guard stones, W-beam, concrete barriers and breast walls: done through the generator's `HtsFurniture` (F1 / F2 above). Retaining walls on fills, gabions and rock netting on cuts ≥ 4 m: still open; thresholds to be sourced from IRC:SP:48 / IRC:52 (the texts on hand are scans).
 - R6 bridges (41 decks over a course, 33 OSM bridges over no mapped course: causeways or unmapped streams, to be checked against imagery), culverts as structures at the 76 sites, tunnels (none in the box).
 - R3 markings (IRC:35, env-gap's `road_markings_spec.json`).
 

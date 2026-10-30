@@ -204,6 +204,7 @@ namespace
 				FFileHelper::SaveStringToFile(Rep + TEXT("\n"), *(RoadDir / TEXT("report.json")));
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads (%.1f s): %s"), *Name, FPlatformTime::Seconds() - RoadT0, *Rep);
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s roads: mesher %s"), *Name, *Rd.Mesh.ToString());
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture: %s; %d triangles into the road cells; on a road after the removal: %d"), *Name, *Rd.FurnitureStats.ToString(), Rd.FurnitureTriangles, Rd.FurnitureOnRoad);
 				if (Rd.WidthWorstM > 1e-3 || Rd.NarrowedStations > 0) UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor roads: the mesh is not the record's width at %d stations (worst %.3f m)"), Rd.NarrowedStations, Rd.WidthWorstM);
 				for (int32 k = 0; k < FMath::Min(12, Rd.NarrowSpots.Num()); ++k) { const auto& Sp = Rd.NarrowSpots[k]; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: narrowed: way %lld at %.0f m, (%.0f, %.0f): %.2f m of %.2f m"), Sp.Way, Sp.S, Sp.Grid.X, Sp.Grid.Y, Sp.Value, Sp.Want); }
 				for (int32 k = 0; k < FMath::Min(12, Rd.BuriedSpots.Num()); ++k) { const auto& Sp = Rd.BuriedSpots[k]; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: ground over an edge: way %lld at %.0f m, (%.0f, %.0f, %.1f): %.2f m"), Sp.Way, Sp.S, Sp.Grid.X, Sp.Grid.Y, Sp.Grid.Z, Sp.Value); }

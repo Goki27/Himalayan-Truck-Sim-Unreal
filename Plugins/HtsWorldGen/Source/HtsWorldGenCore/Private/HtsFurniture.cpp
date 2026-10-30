@@ -510,7 +510,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 	for (int32 r = 0; r < Net.Roads.Num(); ++r)
 	{
 		const FHtsRoad& R = Net.Roads[r];
-		const double Half = 0.5 * R.Width + FHtsRoadClasses::Get(R.Cls).Shoulder;
+		const double Half = 0.5 * R.Width + (R.ShoulderM >= 0.0 ? R.ShoulderM : FHtsRoadClasses::Get(R.Cls).Shoulder);      // the road's own shoulder when it has one (a 1:1 corridor), else the class's
 		double Acc = 0.0;
 		for (int32 k = 0; k + 1 < R.Pts.Num(); ++k)
 		{
@@ -612,7 +612,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		}
 		for (int32 End = 0; End < 2; ++End)
 		{
-			if (FreeMain.Contains(static_cast<int64>(R.Uid) * 2 + End) && Sm.S.Last() >= 10.0)
+			if (Opt.bEndBarriers && FreeMain.Contains(static_cast<int64>(R.Uid) * 2 + End) && Sm.S.Last() >= 10.0)
 			{
 				if (BuildEnd(X, Sm, End == 1, Rng, Opt.EndBackM)) ++Stats.EndBarriers;
 			}

@@ -317,6 +317,11 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 		S.AssetFolder = RoadAssetFolder(P.Map);
 		S.ActorFolder = TEXT("Roads_Corridor");
 		S.OriginOffsetM = FVector2d(F.OffX, F.OffY);
+		// the roadside furniture (HtsFurniture) travels in the road cells under its own slots: the 19:1 furniture materials
+		S.SlotMaterials.Add(HtsSlots::Parapet, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
+		S.SlotMaterials.Add(HtsSlots::Concrete, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
+		S.SlotMaterials.Add(HtsSlots::Steel, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Steel"));
+		S.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
 		RoadMeshes = FHtsCellImporter::Import(*Roads, S);
 		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(S.ActorFolder) ? 1 : 0;
 		bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);

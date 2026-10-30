@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "HtsCarver.h"
+#include "HtsFurniture.h"
 #include "HtsCorridor.h"
 #include "HtsCorridorWater.h"
 #include "HtsGeoRef.h"
@@ -47,6 +48,9 @@ namespace HtsCorridorRoads
 	/** The corridor's cross-section for the carve (the 19:1 maps keep carve.py's numbers: FHtsCarveOptions defaults). */
 	HTSWORLDGENCORE_API FHtsCarveOptions CarveOptions();
 
+	/** The corridor's furniture thresholds at 1:1 (the generator's defaults were the 19:1 maps' game metres). */
+	HTSWORLDGENCORE_API FHtsFurnitureOptions FurnitureOptions();
+
 	struct FResult
 	{
 		FFrame Frame;
@@ -71,6 +75,9 @@ namespace HtsCorridorRoads
 		FVector3d MouthAboveAt = FVector3d::ZeroVector; int32 MouthAboveStrip = INDEX_NONE;   // where the worst vertex above a pad is (game frame) and which strip
 		struct FMouthSpot { int32 Strip = INDEX_NONE; FVector3d At = FVector3d::ZeroVector; double AboveM = 0.0; };
 		TArray<FMouthSpot> MouthSpots;      // mouth vertices more than 0.3 m above their pad, worst first (game frame)
+		FHtsFurnitureStats FurnitureStats;   // the roadside furniture (HtsFurniture) built on the final strips: barriers on the valley side, breast walls on the hill side, merged into Cells under its own slots
+		int32 FurnitureOnRoad = 0;          // furniture triangles the audit still finds on a road surface after RemoveOnRoad (0 is the check)
+		int32 FurnitureTriangles = 0;
 		struct FSpot { int64 Way = 0; double S = 0.0; FVector3d Grid = FVector3d::ZeroVector; double Value = 0.0, Want = 0.0; };
 		TArray<FSpot> NarrowSpots, BuriedSpots;    // the worst station of each strip that is narrowed / has ground over an edge, worst first
 	};

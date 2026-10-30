@@ -345,6 +345,69 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		}
 		C.Check(bDeck, FString::Printf(TEXT("K23 a bridge deck is written as the outline of its strip in grid metres, 40 m long, 7 m wide, at deck height (%s %s)"), bB ? TEXT("built") : TEXT("not built"), *Be));
 	}
+	// K28 roadside furniture from the generator's HtsFurniture on the corridor's real surface (R5 / F1 / F2): a barrier on the valley side where the ground falls away, a breast wall on the hill
+	// side where the cut face rises (on some of the cuts: the generator's dice, 35 % skipped on NH, so three roads = three seeds), nothing on the road; the pieces go into the road cells
+	// under their own slots. The cells are in the game frame (y flipped): grid +y is game -y.
+	{
+		auto Hill = [](double Fall, HtsCorridor::FTerrain& T) { T.Verts = 129; T.QuadM = 4.0; T.X0 = -256.0; T.Y0 = 256.0; T.ActorZM = 1000.0; T.ZScale = 100.0; T.R16.SetNumUninitialized(129 * 129);
+			for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) T.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - Fall * (T.Y0 - r * 4.0) * 12800.0 / T.ZScale), 0, 65535)); };   // z = 1000 - Fall * y (grid): the grid +y side of an eastbound road falls away, grid -y rises
+		auto Furn = [&](double Fall, int32 Roads, double& OutValleyKm, double& OutBreastKm, double& OutSideValley, double& OutSideRock, int32& OutOnRoad, FString& OutErr)
+		{
+			FCorridor Fc; Fc.Spec.StepM = 5.0;
+			TArray<double> Ys; for (int32 k = 0; k < Roads; ++k) Ys.Add(Roads == 1 ? 0.0 : -80.0 + 80.0 * k);
+			for (int32 k = 0; k < Roads; ++k) { Fc.Roads.Add(RdRoad(TEXT("trunk"), { 1 + 2 * k, 2 + 2 * k }, { FVector2d(-200, Ys[k]), FVector2d(200, Ys[k]) }, 1000.05 - Fall * Ys[k])); Fc.Roads.Last().Width.FinalM = 7.0; }
+			FTerrain Ft; Hill(Fall, Ft);
+			HtsCorridorRoads::FResult Fr;
+			if (!HtsCorridorRoads::Build(Fc, Ft, Fr, OutErr)) return false;
+			OutValleyKm = Fr.FurnitureStats.KmWBeam + Fr.FurnitureStats.KmConcrete + Fr.FurnitureStats.KmParapet + Fr.FurnitureStats.KmGuard; OutBreastKm = Fr.FurnitureStats.KmBreast; OutOnRoad = Fr.FurnitureOnRoad; OutErr = Fr.FurnitureStats.ToString();
+			// the side of each piece against its nearest road: game y minus the road's game y (-Ys), + = game +y
+			double SumV = 0.0, SumR = 0.0; int32 NV = 0, NR = 0;
+			for (const auto& Cell : Fr.Cells->All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				const bool bValley = Sl.Key == HtsSlots::Parapet || Sl.Key == HtsSlots::Steel || Sl.Key == HtsSlots::Concrete, bRock = Sl.Key == HtsSlots::Rock;
+				if (!bValley && !bRock) continue;
+				for (int32 Idx : Sl.Value)
+				{
+					const double Y = Cell.Value.P[Idx].Y;
+					double Ry = -Ys[0]; for (double Yk : Ys) if (FMath::Abs(Y + Yk) < FMath::Abs(Y - Ry)) Ry = -Yk;
+					if (bValley) { SumV += Y - Ry; ++NV; } else { SumR += Y - Ry; ++NR; }
+				}
+			}
+			OutSideValley = NV ? SumV / NV : 0.0; OutSideRock = NR ? SumR / NR : 0.0;
+			return true;
+		};
+		double Vk = 0, Bk = 0, Sv = 0, Sr = 0; int32 OnRoad = 0; FString Fe;
+		const bool b1 = Furn(0.6, 1, Vk, Bk, Sv, Sr, OnRoad, Fe);     // 0.6 m per m: 4.5 m out the ground is 2.7 m down on the grid +y (game -y) side, 2.7 m up on the other
+		C.Check(b1 && Vk > 0.2 && Sv < 0.0 && OnRoad == 0, FString::Printf(TEXT("K28 a 31 degree sidehill: a barrier along the valley side (game -y) of the 400 m trunk (%.2f km, side %.1f), none on the road (%d) (%s)"), Vk, Sv, OnRoad, *Fe));
+		C.Check(b1 && Bk < 1e-6, FString::Printf(TEXT("K28 a 2.7 m rise within 4.5 m is no breast wall (%.2f km)"), Bk));
+		const bool b2 = Furn(1.2, 3, Vk, Bk, Sv, Sr, OnRoad, Fe);     // 1.2 m per m: the cut face rises 6-9 m at 4.5-7 m out; three roads, three dice
+		C.Check(b2 && Bk > 0.2 && Sr > 0.0 && OnRoad == 0, FString::Printf(TEXT("K28 a 50 degree sidehill: breast walls along the hill side (game +y) of at least one of three trunks (%.2f km, side %.1f), none on the road (%s)"), Bk, Sr, *Fe));
+		const bool b3 = Furn(0.0, 1, Vk, Bk, Sv, Sr, OnRoad, Fe);     // flat
+		C.Check(b3 && Vk < 1e-6 && Bk < 1e-6, FString::Printf(TEXT("K28 break: flat ground gets no barrier and no wall (%.2f / %.2f km)"), Vk, Bk));
+	}
+	// K29 the ground stays under the road EDGES between stations too (main_look9, the whole square: one trace of 12,074 hit the landscape at the edge of a 3 m road: the carve sinks the band
+	// under the CENTRELINE, the crown puts the edge 2.5 % x hw lower, and the seat only knew the cells that hold a strip vertex, so a cell between two stations was missed)
+	{
+		FCorridor Ec; Ec.Spec.StepM = 5.0;
+		Ec.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-150, 0), FVector2d(150, 0) }, 1000.05));
+		Ec.Roads[0].Width.FinalM = 7.0;
+		FTerrain Et; Et.Verts = 129; Et.QuadM = 4.0; Et.X0 = -256.0; Et.Y0 = 256.0; Et.ActorZM = 1000.0; Et.ZScale = 280.0; Et.R16.Init(32768, 129 * 129);   // the square's z scale: a 16-bit step is 2.19 cm (100 hid the coincidence) Et.R16.Init(32768, 129 * 129);
+		HtsCorridorRoads::FResult Er; FString Ee;
+		const bool bE = HtsCorridorRoads::Build(Ec, Et, Er, Ee);
+		double Worst9 = -1e9; int32 Nn9 = 0;
+		if (bE)
+		{
+			TArray<float> Cz9; Cz9.SetNum(Er.Carved.R16.Num()); for (int32 i = 0; i < Cz9.Num(); ++i) Cz9[i] = float(Er.Frame.Geo.U16ToGameZ(Er.Carved.R16[i]));
+			const FHtsHeightField Gd9(Er.Frame.Geo, MoveTemp(Cz9));
+			for (const FHtsStrip& St : Er.Strips.Strips) for (int32 s = 0; s + 1 < St.Stations(); ++s) for (int32 c = 0; c < St.Columns(); ++c) for (int32 k = 1; k < 5; ++k)
+			{
+				const FVector3d V = FMath::Lerp(St.Vert(s, c), St.Vert(s + 1, c), k / 5.0);
+				if (FMath::Abs(V.X) > 120.0) continue;
+				Worst9 = FMath::Max(Worst9, Gd9.At(V.X, V.Y) - V.Z); ++Nn9;
+			}
+		}
+		C.Check(bE && Nn9 > 50 && Worst9 <= -0.04, FString::Printf(TEXT("K29 the carved ground between stations stays at least 4 cm under every column of a 7 m crowned road (worst %.3f m over %d points) %s"), Worst9, Nn9, *Ee));
+	}
 
 	// R5 the cells as the editor reads them
 	const FString CellDir = Work / TEXT("roads_cells");

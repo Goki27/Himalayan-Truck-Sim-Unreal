@@ -52,7 +52,7 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 {
 	const double T0 = FPlatformTime::Seconds();
 	TMap<int32, UMaterialInterface*> Mats;
-	for (int32 i = 0; i < HtsSlots::Count; ++i) Mats.Add(i, ResolveSlot(S.MaterialPrefix, HtsSlots::Name(i)));
+	for (int32 i = 0; i < HtsSlots::Count; ++i) Mats.Add(i, S.SlotMaterials.Contains(i) ? ResolveSlot(S.SlotMaterials[i], TEXT("")) : ResolveSlot(S.MaterialPrefix, HtsSlots::Name(i)));
 
 	TArray<FIntPoint> Keys;
 	Cells.All().GetKeys(Keys);

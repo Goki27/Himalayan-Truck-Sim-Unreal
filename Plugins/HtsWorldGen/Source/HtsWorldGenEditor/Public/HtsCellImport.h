@@ -8,6 +8,7 @@ struct HTSWORLDGENEDITOR_API FHtsImportSettings
 	FString AssetFolder = TEXT("/Game/HimalayanTruckSim/Roads/Cells");     // SM_RoadCell_<cx>_<cy> assets
 	FString ActorFolder = TEXT("Roads_Generated");                          // outliner folder of the cell actors (replaced on every run)
 	FString MaterialPrefix = TEXT("/Game/HimalayanTruckSim/Roads/Materials/MI_HTS_Road_");
+	TMap<int32, FString> SlotMaterials;                                      // slot -> full material path, used before the prefix rule (a corridor's furniture slots: PARAPET, STEEL, CONCRETE, ROCK)
 	bool bFlipWinding = true;                                               // the engine's front face is the opposite of the generator's geometric normal
 	bool bSpawnActors = true;
 	bool bNoRayTracing = true;                                              // 10 M triangles of plain road must stay out of the ray tracing scene

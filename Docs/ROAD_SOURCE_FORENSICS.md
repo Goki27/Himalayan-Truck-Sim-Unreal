@@ -695,7 +695,7 @@ The kit placement found the same step: the codes give furniture heights above ro
 | Value | Corridor | 19:1 | Source |
 |---|---|---|---|
 | Ground under the road | 0.05 m | 0.45 m | the mesh lies on the ground; the seat keeps the 4 m grid under the surface |
-| Flat band beyond the edge, at road level | 1.5 m | 2.2 m, 0.45 m down | shoulder 0.9 m (two lane: 7.0 + 2 x 0.9 = 8.8 m formation) + 0.6 m lined drain = the 1.5 m setback of a cut's toe; from secondary summaries of IRC:SP:48 / IRC:52 (the code texts on hand are scans): **to be checked in the texts** |
+| Formation beyond the carriageway edge, at road level | shoulder per road + 0.6 m drain: two-lane 0.9 + 0.6 = 1.5 m; single-lane 1.25 + 0.6; tracks, service and village streets 0.5 + 0.6 | the class shoulder + 2.2 m, all 0.45 m down | shoulders = half of (IRC:SP:48 formation − carriageway): 8.8 − 7.0 and 6.25 − 3.75 (secondary summaries, **to be checked in the texts**); the track shoulder is a design value; the 0.6 m lined drain from the IRC:52 summary. (R1 as first committed added a 1.5 m band to the class shoulder instead: corrected with R5) |
 | Cut face | 1V : 0.75H | 1V : 0.8H | weathered rock 1V:0.5-0.75H (soil 1V:1-1.5H), same summaries; Kumaon cuts are mostly rock (design choice) |
 | Fill face | 1V : 1.5H | 1V : 1.8H | fills steeper than 1V:2H need a wall (same summaries); walls are R5 |
 
@@ -737,6 +737,22 @@ Also fixed: `scratch/editor_lock.sh` aborted when the owner file vanished betwee
 - **Crossings:** the courses are now built on every run (the carve and the level files only with water); `roads/crossings.json` lists culvert sites (one per run of a course's points under a road that is not a bridge: 76 on the square, 95 of the covered runs under streams), bridges over a course with their clearance (41 roads), and OSM bridges over no mapped course (33: causeways or unmapped streams, to check against imagery). W04 reads from the same lists. K27.
 - **The rules:** `Docs/ROAD_FURNITURE_RULES.md` (F1-F18 with their triggers, sources and design values; the gaps: no passing places, lay-bys or humps mapped; direction boards need `signs.json`, a follow-up).
 - Tests: corridor self test 439/439, plugin 49,834/0, PBF 60/0. Honest note: K27 and the J5 crossing-road case were first run together with their code (their red runs were lost to an aborted shell command), so they were not seen failing.
+
+### 9.17 Roadside furniture from the generator, the formation corrected, the seat against the height step (R5, 31 Oct 2026)
+
+**Reuse.** The plugin's `FHtsFurniture` (the port of `barriers.py`: W-beam, concrete barriers, masonry parapets, guard stones on the valley side; rubble breast walls on the hill side; nothing regular; never on a road) runs on the corridor's final strips and carved ground. The pieces are merged into the road cells under their own slots (PARAPET, STEEL, CONCRETE, ROCK), the corridor level maps those slots to the furniture materials (`FHtsImportSettings::SlotMaterials`, default empty: the 1:19 import is untouched), and the on-road audit after `RemoveOnRoad` is a check (0 on the square).
+
+**What the corridor sets** (`HtsCorridorRoads::FurnitureOptions`): valley side where the ground 4.5-7 m beyond the furniture line lies 2.0 m or more below the road (the edge-kind `drop` threshold, 0.35 m/m, at the probe distance; 1.0 m put a barrier on 1,226 of the square's 1,230 km of edges); a breast wall where the cut rises 3.0 m or more there (design); no road-closed barriers (the square's roads are cut at its edge, not dead ends: a new `bEndBarriers` option); the furniture line 1.45 m beyond the carriageway edge (0.55 m beyond a 0.9 m shoulder: the generator's strips carried the shoulder, the corridor's do not). The kinds and their shares by class are the generator's design values (NH: W-beam 45 %, concrete 22 %, parapet 25 %, none 8 %; breast walls on 65 % of NH cuts by dice).
+
+**Two things it found.**
+- The generator's "is this point on another road" test used the *class* shoulder: with the corridor's bare-carriageway strips every furniture point was "on the road" and nothing was built. It now uses a road's own shoulder when it has one. And the corridor's network carried no shoulder of its own, so the carve had been adding the class shoulder to my 1.5 m band (R1's documented cross-section was wrong by that). Now every piece gets a shoulder from the IRC formation widths (0.9 m two-lane, 1.25 m single-lane, 0.5 m tracks) and the verge is the 0.6 m drain.
+- The whole-square level (main_look9, 641 roads, 5,012 cells) failed its check on one trace of 12,074: at a joint of two roads the landscape coincided with the road edge. The carved vertex there was 2.7 cm under the surface: the seat's 5 cm had lost a 16-bit height step (2.19 cm at the square's z scale) to rounding, and the edit-layer merge another 0.8 cm. The seat now sinks one height step more. K29 reproduces it with the square's z scale.
+
+**Measured on the square:** W-beam 74.7 km, concrete 35.3 km, parapets 264.4 km, guard stones 426.5 km, none 233.1 km, breast walls 269.5 km on 978 of 1,061 pieces; 10.57 M furniture triangles into the road cells (17.9 M in all, 5,046 cells); 0 on a road after the removal. Acceptance 19 of 19; narrowed stations 31; ground under the edges at most −0.072 m.
+
+**Tests:** K28 (a 31° sidehill: a barrier on the valley side and no wall; a 50° sidehill: breast walls on the hill side of at least one of three roads — the dice; flat ground: nothing; never on the road), K29 (the ground between stations stays 4 cm under every column of a crowned 7 m road at the square's z scale). Corridor self test 444/444, plugin 49,834/0. Honest note: K28 and K29 were built together with their code; K29's quantisation case was not seen red.
+
+**Open:** retaining walls on high fills, gabions and rock netting on high cuts (no sourced thresholds yet); the furniture's share of the triangle budget (10.6 M: guard stones are many small pieces) against the producer's size target, to measure in the cook.
 
 ---
 

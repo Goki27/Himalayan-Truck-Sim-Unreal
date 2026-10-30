@@ -18,6 +18,14 @@ namespace
 	}
 
 
+	/** The formation beyond the carriageway at 1:1: half of (formation width - carriageway width) per IRC:SP:48 (two lane 8.8 - 7.0 = 2 x 0.9 m; single lane 6.25 - 3.75 = 2 x 1.25 m; from secondary
+	 *  summaries, to verify in the text); tracks, service and village streets 0.5 m (design). The carve keeps it at road level and the furniture stands beyond it. */
+	double RdsShoulderM(double WidthM, const FString& Highway)
+	{
+		if (Highway.StartsWith(TEXT("track")) || Highway == TEXT("service") || Highway == TEXT("living_street")) return 0.5;
+		return WidthM >= 5.5 ? 0.9 : 1.25;
+	}
+
 	/**
 	 * Seats every road and junction surface on the carved ground: each landscape cell that holds a point of a surface gets its four vertices at most that point's height - SinkM (the carve's).
 	 * The carve sets the vertices whose own position is in a road's band; on a 4 m grid a 3 m road can have none, and the bilinear ground at its edge then mixes in the vertex beyond
@@ -31,7 +39,7 @@ namespace
 		auto Hold = [&](double X, double Y, double SurfaceZ)
 		{
 			const int32 I = FMath::FloorToInt32((X - Corner) / Q), J = FMath::FloorToInt32((Y - Corner) / Q);
-			const float C = float(SurfaceZ - SinkM);
+			const float C = float(SurfaceZ - SinkM - Geo.LandscapeZScale / 12800.0);      // one 16-bit height step more: ToU16 and the landscape round, and a seat of 5 cm came out as 2.7 cm on the square (one trace of 12,074 touched the landscape)
 			for (int32 dj = 0; dj <= 1; ++dj) for (int32 di = 0; di <= 1; ++di)
 			{
 				const int32 Ii = I + di, Jj = J + dj;
@@ -144,6 +152,7 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 			P.Uid = Out.Roads.Num();
 			P.Cls = Cls < 0 ? 5 : Cls;
 			P.Width = R.Width.FinalM;
+			P.ShoulderM = RdsShoulderM(R.Width.FinalM, R.Highway);
 			P.ShoulderM = 0.0;
 			P.bBridge = R.bBridge;
 			P.bTunnel = R.bTunnel;
@@ -194,6 +203,18 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 	Stats.Junctions = Out.Junctions.Num();
 }
 
+FHtsFurnitureOptions HtsCorridorRoads::FurnitureOptions()
+{
+	FHtsFurnitureOptions O;
+	// 1:1 metres. Valley side: the ground 1.0 m or more below the road 4.5-7 m out (Docs/ROAD_FURNITURE_RULES.md F1: a design value from the Kosi photos, parapets along every drop; the generator's 1.8 m
+	// was a 19:1 game-metre value). Hill side: a cut face rising 3.0 m or more there gets a breast wall (design value; IRC:SP:48 breast walls: to source). Nothing within 6 m of a junction surface.
+	O.ValleyDropM = 2.0;                // the edge-kind "drop" threshold (0.35 m/m, about 19 degrees: a vehicle leaving the road does not come back) at the probe distance; 1.0 m put a barrier on 1,226 km of the square's 1,230 km of edges
+	O.HillRiseM = 3.0;
+	O.bEndBarriers = false;             // the square's roads are cut at its edge, not dead ends
+	O.OutsideM = 1.45;                  // the furniture line 0.55 m beyond the SHOULDER's edge (the generator's 0.55 was beyond its strips, which carried the shoulder): 0.9 + 0.55 on a two-lane road
+	return O;
+}
+
 FHtsCarveOptions HtsCorridorRoads::CarveOptions()
 {
 	// a hill road's formation, not the 19:1 tools' raised shelf (0.45 m under the road, 2.2 m flat verge). Values from secondary summaries of IRC:SP:48 / IRC:52 (the code texts on
@@ -201,7 +222,7 @@ FHtsCarveOptions HtsCorridorRoads::CarveOptions()
 	// checked in the texts (a risk).
 	FHtsCarveOptions O;
 	O.SinkM = 0.05;                     // the ground just under the road surface (the mesh lies on it; the seat keeps the 4 m grid under it)
-	O.VergeM = 1.5;                     // shoulder 0.9 m + drain strip 0.6 m at road level = the 1.5 m setback of a cut's toe (design from the two)
+	O.VergeM = 0.6;                     // the lined side drain beyond the shoulder (IRC:52 summary: 0.6 x 0.6 m), at road level; the shoulder itself is per road (RdsShoulderM, ToNetwork): shoulder + drain = the cut's 1.5 m toe setback on a two-lane road
 	O.CutSlope = 1.0 / 0.75;            // cut 1V : 0.75H, weathered rock (summary of IRC:52: 1V:0.5-0.75H; soil 1V:1-1.5H): Kumaon cuts are mostly in rock, a design choice
 	O.FillSlope = 1.0 / 1.5;            // fill 1V : 1.5H (steeper than 1V:2H needs a wall per the same summary; walls are R5)
 	return O;
@@ -293,6 +314,33 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 	Out.Cells = MakeUnique<FHtsMeshCells>(Geo);
 	const FHtsHeightField Ground(Geo, TArray<float>(Carved));
 	FHtsRoadMesher::Build(Out.Net, Geo, &Ground, MO, *Out.Cells, Out.Mesh, nullptr, nullptr, &Out.Strips);
+	// 3b. the roadside furniture on the final strips (barriers on the valley side, breast walls on the hill side, never on a road), merged into the road cells under its own slots
+	{
+		FHtsMeshCells Furniture(Geo);
+		FHtsFurniture::Build(Out.Net, Out.Strips, Ground, FurnitureOptions(), Furniture, Out.FurnitureStats);
+		Out.FurnitureStats.RemovedOnRoad = FHtsFurniture::RemoveOnRoad(Furniture, *Out.Cells, Out.FurnitureStats.EndSpots);
+		TArray<FVector3d> OnRoadAt;
+		Out.FurnitureOnRoad = FHtsFurniture::AuditOnRoad(Furniture, *Out.Cells, Out.FurnitureStats.EndSpots, OnRoadAt, 8);
+		Out.FurnitureTriangles = Furniture.TriangleCount();
+		for (const auto& Cell : Furniture.All())
+			for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				FHtsMeshBatch B; TMap<int32, int32> Remap;
+				for (int32 t = 0; t + 2 < Sl.Value.Num(); t += 3)
+				{
+					FIntVector Tri;
+					for (int32 k = 0; k < 3; ++k)
+					{
+						const int32 Src = Sl.Value[t + k];
+						int32* Dst = Remap.Find(Src);
+						if (!Dst) { Dst = &Remap.Add(Src, B.P.Num()); B.P.Add(Cell.Value.P[Src]); B.N.Add(Cell.Value.N.IsValidIndex(Src) ? Cell.Value.N[Src] : FVector3f::UpVector); B.UV.Add(Cell.Value.UV.IsValidIndex(Src) ? Cell.Value.UV[Src] : FVector2f::ZeroVector); B.C.Add(Cell.Value.C.IsValidIndex(Src) ? Cell.Value.C[Src] : FColor::White); }
+						Tri[k] = *Dst;
+					}
+					B.Tris.Add(Tri);
+				}
+				if (B.Tris.Num()) Out.Cells->Add(Cell.Key, B, Sl.Key);
+			}
+	}
 	// 4. the carved terrain in the corridor's encoding
 	Out.Carved = T;
 	FHtsCarver::ToU16(Carved, Geo, Out.Carved.R16);
@@ -348,12 +396,12 @@ FString HtsCorridorRoads::Report(const FResult& R)
 	return FString::Printf(TEXT("{\"offset_m\":[%.3f,%.3f],\"pieces\":%d,\"junctions\":%d,\"joints\":%d,\"skipped\":%d,\"strips\":%d,\"stations\":%d,\"width_worst_m\":%.4f,\"narrowed_stations\":%d,")
 		TEXT("\"buried_worst_m\":%.3f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
 		TEXT("\"carve_roads\":%d,\"carve_moved_max_m\":%.2f,\"carve_moved_over_05\":%lld,\"seat_lowered\":%lld,\"seat_max_m\":%.2f,\"terrain_min_m\":%.2f,\"terrain_max_m\":%.2f,")
-		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,")
+		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,\"furniture\":\"%s\",\"furniture_triangles\":%d,\"furniture_on_road\":%d,")
 		TEXT("\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, flat verge %.1f m at road level (shoulder + drain), cut 1:%.2f, fill 1:%.2f, faces up to 50 m\"}"),
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
 		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
 		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax,
-		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
+		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, *R.FurnitureStats.ToString().Replace(TEXT("\""), TEXT("'")), R.FurnitureTriangles, R.FurnitureOnRoad, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
 }
 
 void HtsCorridorRoads::MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out)

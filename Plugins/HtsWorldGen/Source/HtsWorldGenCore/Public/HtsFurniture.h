@@ -29,6 +29,7 @@ struct HTSWORLDGENCORE_API FHtsFurnitureOptions
 	double OutsideM = 0.55;          // the centre line of the valley furniture lies this far beyond the edge of the road surface (the widest piece, a concrete barrier, is 0.60 m thick)
 	double EndBackM = 1.5;           // a road-closed barrier stands this far before the end of a free highway end
 	double EndBlockM = 3.0;
+	bool bEndBarriers = true;        // a road-closed barrier across a free end of a main road; false for a square cut out of a wider network (the roads go on beyond the edge)
 	int32 Seed = 1;
 };
 
