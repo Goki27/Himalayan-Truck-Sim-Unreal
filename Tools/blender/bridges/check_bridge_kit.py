@@ -102,6 +102,11 @@ for fp in examples:
     tag = p['id']
     check('%s: instances made' % tag, len(insts) > 0, len(insts))
     check('%s: instance count <= 6000' % tag, len(insts) <= 6000, len(insts))
+    tri_of = lambda nm: pieces[nm]['tris'] if nm in pieces else K.H.tris(bpy.data.objects[nm].data)
+    tsum = sum(tri_of(nm) for nm, M in insts); kinds = len({nm for nm, M in insts})
+    if p['type'] not in ('box_culvert', 'pipe_culvert', 'causeway'):     # road-real-scale budget (design, 31 Oct): <= 120 k triangles per 40 m of bridge
+        check('%s: triangles <= 120 k per 40 m (road-real-scale budget)' % tag, tsum <= 120000 * max(1.0, d['length_m'] / 40.0), tsum)
+    check('%s: distinct meshes (= instanced draws) <= 40' % tag, kinds <= 40, kinds)
     bad = scale_ok(insts); check('%s: textured pieces scaled within %.2f-%.2f' % (tag, *SCALE_LIMIT), not bad, bad[:4])
     bed = -p['deck_top_above_bed_m']
     check('%s: nothing below the bed - 2.35 m (downstream cut-off 2.3 m, SP:48 Fig 8.15)' % tag, lo.z >= bed - 2.35 - 0.01, (round(lo.z, 3), bed))
