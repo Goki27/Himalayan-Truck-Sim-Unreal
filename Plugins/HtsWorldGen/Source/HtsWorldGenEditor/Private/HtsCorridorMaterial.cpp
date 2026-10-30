@@ -4,6 +4,8 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "FileHelpers.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionTextureSample.h"
@@ -88,7 +90,7 @@ bool HtsCorridorMaterial::ExposeDataTextures(UMaterial* M, int32& OutConverted, 
 		for (UMaterialExpression* E : All)
 		{
 			if (!E || E == Old) continue;
-			for (FExpressionInput* In : E->GetInputsView()) if (In && In->Expression == Old) { In->Expression = New; ++Rewired; }
+			for (FExpressionInputIterator It{ E }; It; ++It) if (It.Input->Expression == Old) { It.Input->Expression = New; ++Rewired; }
 		}
 		M->GetExpressionCollection().RemoveExpression(Old);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor material: %s sample -> texture parameter %s (%d inputs rewired)"), W.TexPath, W.Param, Rewired);
@@ -112,8 +114,38 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 		float Def = 0.f;
 		if (!M->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(FName(Pm.Name)), Def)) { OutError = FString::Printf(TEXT("%s has no scalar parameter %s"), ParentPath, Pm.Name); return false; }
 	}
-	UTexture* Black = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
-	if (!Black) { OutError = TEXT("/Engine/EngineResources/Black not found"); return false; }
+	// "no data" textures: zero in every channel (no cover, no road distance, no farmland, built-up or bare), made with the sRGB / compression / VT settings of the texture they
+	// replace, so the parameter's sampler type accepts them (the engine's Black is sRGB colour: on these linear parameters the instance failed to compile and the corridor
+	// landscape did not draw, frames of 30 Oct 17:33)
+	TMap<FString, UTexture*> NoData;
+	for (const FMatTex& W : MatData)
+	{
+		const UMaterialExpressionTextureSampleParameter2D* Pm = nullptr;
+		for (UMaterialExpression* E : M->GetExpressions()) if (const UMaterialExpressionTextureSampleParameter2D* P2 = Cast<UMaterialExpressionTextureSampleParameter2D>(E)) if (P2->ParameterName == FName(W.Param)) Pm = P2;
+		if (!Pm || !Pm->Texture) { OutError = FString::Printf(TEXT("%s has no texture parameter %s"), ParentPath, W.Param); return false; }
+		const FString Name = FString(TEXT("T_HTS_NoData_")) + W.Param;
+		const FString Path = FString(TEXT("/Game/HimalayanTruckSim/Materials/Landscape/")) + Name;
+		UPackage* TPkg = CreatePackage(*Path);
+		UTexture2D* T = LoadObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const bool bNewT = T == nullptr;
+		if (!T) T = NewObject<UTexture2D>(TPkg, *Name, RF_Public | RF_Standalone | RF_Transactional);
+		T->PreEditChange(nullptr);
+		TArray<uint8> Px; Px.Init(0, 4 * 4 * 4);
+		T->Source.Init(4, 4, 1, 1, TSF_BGRA8, Px.GetData());
+		T->SRGB = Pm->Texture->SRGB;
+		T->CompressionSettings = Pm->Texture->CompressionSettings;
+		T->VirtualTextureStreaming = Pm->Texture->VirtualTextureStreaming;
+		T->PostEditChange();
+		T->MarkPackageDirty();
+		if (bNewT) FAssetRegistryModule::AssetCreated(T);
+		const EMaterialSamplerType Want = Pm->SamplerType, Got = MaterialExpressionUtils::GetSamplerTypeForTexture(T);
+		if (Want != Got) { OutError = FString::Printf(TEXT("%s: the no-data texture needs sampler type %d, it gives %d: not used"), W.Param, int32(Want), int32(Got)); return false; }
+		NoData.Add(W.Param, T);
+		const UTexture* EngineBlack = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/Black.Black"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor material: %s sampler type %d (texture sRGB %d); the no-data texture gives %d; the engine's Black would give %d"), W.Param, int32(Want), Pm->Texture->SRGB ? 1 : 0, int32(Got),
+			EngineBlack ? int32(MaterialExpressionUtils::GetSamplerTypeForTexture(EngineBlack)) : -1);
+		Save.Add(TPkg);
+	}
 	const FString Short = FPackageName::GetShortName(InstancePath);
 	UPackage* Pkg = CreatePackage(InstancePath);
 	UMaterialInstanceConstant* MI = LoadObject<UMaterialInstanceConstant>(nullptr, *(FString(InstancePath) + TEXT(".") + Short), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -128,8 +160,8 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 	}
 	for (const FMatTex& W : MatData)
 	{
-		MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(W.Param)), Black);
-		OutReport += FString::Printf(TEXT("  %s = black  (%s)\n"), W.Param, MatNoGround);
+		MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(W.Param)), NoData[W.Param]);
+		OutReport += FString::Printf(TEXT("  %s = T_HTS_NoData_%s, zero in every channel  (%s)\n"), W.Param, W.Param, MatNoGround);
 	}
 	MI->PostEditChange();
 	MI->MarkPackageDirty();
