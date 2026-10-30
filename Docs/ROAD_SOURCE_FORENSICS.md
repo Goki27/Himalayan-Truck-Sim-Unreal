@@ -856,6 +856,8 @@ C06 stays the gate: a stretch whose DEM mean grade exceeds the cap over a long r
 
 **Tests:** K37 (red first): the counts and half widths (2.5 for a 3.6 m headwall, 3.7 for a 6 m one), two entries without way / s skipped, the drop of an entry 20 m off its way and of an unknown way, a bare list, a missing file, a file without the list, a truncated file. Corridor self test 588 / 588. Not yet applied to the template: the ar_square rebuild with the file and the level (look14) follow env-gap's main run; the gaps are then visible in the frames next to env-gap's headwalls.
 
+**G3b, the first template run (05:00).** The run refused the file: 372 of 2,358 entries "not on their way at their s", because the entry's (x, y) is the headwall's own spot at the road EDGE (5-6 m from the centreline on a trunk road) and the check was a plain 5 m radius around the centreline point at s. The check now projects the spot onto the way's centreline and tests the CHAINAGE there (within 5 m of the entry's s: the frame check that matters) and the lateral distance (within 15 m); the messages say which failed (K37 changed first: a headwall 6 m beside the road at the right s stays). The same run of look13c found that the editor's `-ExecCmds` splits its commands on commas, so the grass audit's `x,y;x,y` spot list arrived as "no spots" and its `quit` never ran: the audit takes `x:y` pairs too, the look scripts use them, and the audit runs on main after the head's next rebuild.
+
 ## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)
 
 How to read this section:

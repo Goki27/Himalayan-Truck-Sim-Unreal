@@ -32,8 +32,9 @@ namespace HtsCorridorRoads
 	 *  false (both outputs emptied) when the file cannot be read, is not JSON, or holds no list. */
 	HTSWORLDGENCORE_API bool LoadKeepOutFile(const FString& File, TArray<FHtsFurnitureKeepOut>& Out, TArray<FVector2d>& OutXY, FString& OutMessages);
 
-	/** Drops the keep-outs whose way is not in the corridor or whose (x, y) lies more than TolM from that way's centreline at s (the file's chainage is another session's: a wrong s would cut the
-	 *  parapet in the wrong place); XY is kept in step with KeepOut; gives the number dropped, the first few named in OutMessages. */
+	/** Drops the keep-outs whose way is not in the corridor, whose (x, y) lies more than 15 m beside that way's centreline, or whose chainage at the nearest centreline point differs from s by more
+	 *  than TolM (the file's chainage is another session's: a wrong s would cut the parapet in the wrong place; the (x, y) is the headwall's spot at the road edge, so the lateral offset is
+	 *  not the test); XY is kept in step with KeepOut; gives the number dropped, the first few named in OutMessages. */
 	HTSWORLDGENCORE_API int32 DropKeepOutsOffRoad(const HtsCorridor::FCorridor& C, TArray<FHtsFurnitureKeepOut>& KeepOut, TArray<FVector2d>& XY, double TolM, FString& OutMessages);
 
 	struct FFrame

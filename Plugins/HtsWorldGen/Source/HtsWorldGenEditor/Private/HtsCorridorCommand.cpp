@@ -379,15 +379,15 @@ namespace
 		}));
 	/** hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x,y;x,y ... game metres> [quit] : in the editor (the grass maps render from the material): spawns the landscape grass
 	 *  around each spot as the game would and counts the instances that stand on a road surface (0 is the check; producer rule R8) and inside the bare band. */
-	FAutoConsoleCommand GCorridorGrassCmd(TEXT("hts.Corridor.GrassAudit"), TEXT("hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x,y;x,y game m> [quit]: the landscape grass around each spot, counted on the road surfaces (0 = PASS)"),
+	FAutoConsoleCommand GCorridorGrassCmd(TEXT("hts.Corridor.GrassAudit"), TEXT("hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x:y;x:y game m (or x,y)> [quit]: the landscape grass around each spot, counted on the road surfaces (0 = PASS)"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			const bool bQuit = Args.Num() > 4 && Args[4].Equals(TEXT("quit"), ESearchCase::IgnoreCase);
-			if (Args.Num() < 4) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x,y;x,y> [quit]")); }
+			if (Args.Num() < 4) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.GrassAudit <terrain.json> <map> <roads folder> <x:y;x:y> [quit] (a colon or a comma in a pair; -ExecCmds eats commas)")); }
 			else
 			{
 				TArray<FVector2d> Spots; TArray<FString> Parts; Args[3].ParseIntoArray(Parts, TEXT(";"));
-				for (const FString& S : Parts) { TArray<FString> Xy; S.ParseIntoArray(Xy, TEXT(",")); if (Xy.Num() == 2) Spots.Add(FVector2d(FCString::Atod(*Xy[0]), FCString::Atod(*Xy[1]))); }
+				for (const FString& S : Parts) { TArray<FString> Xy; FString Pair = S; Pair.ReplaceInline(TEXT(":"), TEXT(",")); Pair.ParseIntoArray(Xy, TEXT(",")); if (Xy.Num() == 2) Spots.Add(FVector2d(FCString::Atod(*Xy[0]), FCString::Atod(*Xy[1]))); }   // x:y as well as x,y: the editor's -ExecCmds splits its commands on commas (look13c, 31 Oct: "no spots")
 				HtsCorridorLevel::FPlan P; FString Err, Report;
 				if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Args[0]), Args[1], P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("grass audit: %s"), *Err); }
 				else
