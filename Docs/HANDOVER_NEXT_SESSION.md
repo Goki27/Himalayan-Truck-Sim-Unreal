@@ -1,4 +1,65 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
+
+## LATEST STATE: 30 Oct 2026, 22:45 IST (read this first; the older sections below are history)
+**Read first:**
+1. `Docs/ROADMAP_2026-10-30.md`: the rules, the current work and the next steps.
+2. `Docs/MASTER_DIRECTIVE_2026-10-28.md`: the "Rockstar optimization" rule: RDR2/GTA V look, remove waste, never downgrade the look.
+3. Claude memory: `C:\Users\GS119577\.claude\projects\D--HimalayanTruckSim-UE\memory\MEMORY.md`, especially `real-scale-directive-2026-10-29.md` (the running log).
+
+**Producer's standing orders (30 Oct):**
+- **Real data at 1:1, nothing fake.** Missing data = a labelled estimate. Fictional truck brands are the only exception.
+- **Every visual result next to a real photo.**
+- **Scope:** the WHOLE MAP at 1:1: Uttarakhand, Himachal, Leh-Ladakh, Nepal.
+- **Order:** roads first. "Roads" = EVERYTHING on and near the road: signs, boards, km stones, parapets, W-beam, walls, drains, culverts, bridges, tunnels, bus stops, shrines, poles. Done and checked before rivers, then ground (forest, fields, villages).
+- **Size:** small game, real look. Detail tiers: 4 m near roads, 30 m far. Instances, shared materials, per-region paks. Target about 25-35 GB.
+- **Working style:**
+  - never freeze, never ask permission;
+  - decide, test (unit + integration + break), report;
+  - check anything stuck for more than 5 min;
+  - finish current work before new work;
+  - keep everything committed locally plus documented in md, so a new team or Claude can continue.
+- **Git:**
+  - Goki27 <gokisingh27@gmail.com> only;
+  - commit through a PRIVATE INDEX (the default index is stale);
+  - no AI trailer;
+  - NO push.
+
+**Main HEAD 841f6e6b7+ (30 Oct), with what landed today:**
+- **Corridor at 1:1:**
+  - map `/Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet`, untracked like Kumaon;
+  - smooth curves 338ffd7cc, material at 1:1 8911316b3;
+  - road body in the terrain d7c234e28 (R1);
+  - water code 869954d5c (complete, PAUSED until roads pass);
+  - wet ground 36995d5f1.
+- **Traffic:** wiring fbdb3e43e, P1 62f0022ef, scenarios 29da5d28a, HUD hint c05a5740f.
+- **Steering lag fixed** 9c2315086.
+- **Graphics:** Epic is the default 9901bd862 (the producer's own saved settings are still High: he must pick Epic once).
+- **Per-map altitude scale** 9e6af54fe.
+- **Headlights:**
+  - AIS-010/UMTRI beam 84dc6f837, lens glow ed206bfc1;
+  - refit 9e83545a0, night exposure floor EV -2 db25a217e;
+  - overcast 0be459495, StormInCloud/StormBelowCloud 45a8adbed.
+- **Rain audio** c983a2220.
+- **Roadside kit** 1c6a338fb.
+- **Performance report** c8eec2a5b (Docs/PERF_R2_R3_REPORT_2026-10-30.md).
+
+**Sessions** (names in the app sidebar; ids for SendMessage):
+- "Phase 1-2: road forensic audit + 1:1 Almora corridor" (local_286871d5..., Fable max): R2-R9 of `claude_temp/r1to1/ROADS_FIRST_PLAN.md`, then the region button.
+- "Road + environment accessories: gap list vs ETS2 and real photos" (local_2e837cbe...):
+  - roadside placement tool, `claude_temp/env_gap/PLACEMENT_PLAN.md`;
+  - as-built density;
+  - real NH 109 chainage from the PWD register.
+- "Phase 5: day/night validation and night lighting" (local_39862619...): dome tint next, then anything left in `claude_temp/sky_p5`.
+- "Validate the input-freeze fix in the packaged build" (local_ca5c4b88..., Fable xhigh): optimization step 4. The final report goes to the producer.
+- Finished: traffic, rain audio, grip, repo-integrity, road-fixes, road-rebake.
+
+**How-to:**
+- **Rebuild main:** `bash claude_temp/head_rebuild/rebuild_when_free.sh <n>` (waits until no main-project editor runs and takes the lock).
+- **Lock:** `scratch/editor_lock.sh`.
+- **Watchdog:** `claude_temp/head_rebuild/watchdog.sh` (stuck locks or processes).
+- **Downloads:** open no-login data only, into `claude_temp/downloads/<name>/` with a SOURCE.txt. The ESA WorldCover N27E078 tile is there.
+
+**Open follow-ups:** `Docs/ROADMAP_2026-10-30.md` "Follow-ups" plus `claude_temp/env_gap/FOLLOW_UP.md`.
 Written by the head session at ~84 % of its context window (measured: 823,255 of 1,000,000 tokens at 22:35 on 28 Oct 2026; the account spend limit is a separate number: 66 % of 140 USD). Updated at the 90 % mark if it is reached. The incoming Claude must be able to work from this file, the ZIP next to it and the repository alone, without this conversation.
 
 ## 0. FIRST ACTIONS (in this order, before touching anything)
@@ -77,4 +138,22 @@ A: road hairpins/grades (A1-A9), HUD camera, night headlight beam is a thin penc
 - State verified at 09:53: HEAD 238e1957c, lock free, 470 commits unpushed, ~28,900 uncommitted level Content files. The default git index is stale (private-index commits): a plain `git commit` would delete Docs/HANDOVER_RENDER_PERFORMANCE.md and Docs/PROJECT_ASSESSMENT_2026-10-28.md from the repo; commit only through a private index.
 - 14-point investigation report DONE: `Docs/PERF_INVESTIGATION_REPORT_2026-10-29.md`. Root cause of the 1.5 s stall = `UHtsInputDevices::Tick` re-scanning DirectInput devices on the game thread (`HtsInputDevices.cpp:283`); 19-27 % of frame time in every mode. No fix made: the producer reviews first (then R1 fix, R3 editor-closed control, packaged Insights trace).
 - New side sessions of this account: `road-rebake` (rb13 re-bake into the level + validation, lock owner `rebake`) and `road-fixes` (A5 overlapping pads, kinked joins; private copy HtsDevLook; no main-tree edits while the lock is `rebake`).
+
+## 14. R1 FIX IN PROGRESS (user approved 29 Oct ~10:55: only the steering-wheel device re-scan fix; stop and present evidence after)
+- Design: HtsInp::ScanSchedule (new Input/Core/HtsInpScan.*): scan at start, then only after WM_DEVICECHANGE (IWindowsMessageHandler on FWindowsApplication), settle 0.5 s, min gap 2 s; never on a timer; scan stays on the game thread (DirectInput not documented thread-safe). Timing: trace scopes HtsInput_RefreshDevices / HtsInput_EnumDevices + one log line per scan. Build.cs + ApplicationCore.
+- State: written in the private copy D:/HimalayanTruckSim_UE/HtsDevInput (unit tests Tests/InputCore Test_Scan.cpp: 9 tests, red against the old 1.5 s behaviour, green now, 5 mutations caught); NOT yet in the main tree, NOT committed. Private game-target build: claude_temp/scripts/input_build.sh (log claude_temp/logs/r1fix_private_build.out).
+- Validation kit: claude_temp/perf/r1fix/ (run_ab.sh = baseline packaged runner with lock owner r1fix; ab_metrics.ps1 reproduces the baseline numbers exactly; args/ = the six drives; devchange_post/ = posts WM_DEVICECHANGE to the game window). Package copy for the fixed exe: D:/HimalayanTruckSim_UE/Packaged/Win64Dev_r1fix (baseline exe b7d374c4 until replaced). Next: copy into main, build the game target, put the exe into Win64Dev_r1fix, run before (Win64Dev) and after x6 on a quiet machine, device-change tests, docs, one commit.
+- 29 Oct ~11:20: the user set extra conditions (no merge into main before a packaged A/B and his authorisation). The HtsDevInput exe cannot load the main package (other project name, fewer plugins), so the side session `r1-validation` (local_ca5c4b88-9ec8-4b21-9c94-e1763cfe496f) builds a full private copy D:/HimalayanTruckSim_UE/HtsDevR1Fix/HimalayanTruckSim (main + the fix only), puts the exe into Packaged/Win64Dev_r1fix and runs the A/B, Insights, device-event, key and screenshot checks; results in claude_temp/perf/r1fix/RESULTS.md. It does not touch the main tree.
+- Models and effort as requested (active effort not verifiable from here): head chat = Opus 5.5; road-rebake = Opus 5.5, effort high; road-fixes = Opus 5.5, effort high; r1-validation = Opus 5.5, effort high. Permanent model policy of the user (29 Oct): memory feedback-model-routing-block.
+- 29 Oct ~11:45 VERIFIED from the app's session metadata (get_session): head chat local_ce43cab4-fd10-4a35-ace7-1d7808dac23a = claude-opus-5-5, effort xhigh; r1-validation = claude-opus-5-5, high; road-rebake = claude-opus-5-5, high; road-fixes = claude-opus-5-5, high (all permission mode auto). The user's three-way comparison requirements (A original packaged, B rebuilt control without the fix, C rebuilt with the fix; same snapshot; interleaved repeats; full metric list; no merge) were passed to r1-validation.
 - 29 Oct 12:26 ROAD RE-BAKE rb13 DONE, VERDICT KEEP (session road-rebake, lock released, editor up in menu mode): the level holds rb13 (aprons 29e95590f, taut string 74b147f75, switchbacks 50bdcdcdf + 63a93bb4b); SH 10 at 1306/3734 sustained grade 15.1 % (was 25.1 %), Play drive through the switchback 0 anomaly lines, hero legs anomaly lines 15 -> 10, jolt samples 7 -> 2, bench (HEAD build) 251/251, toll pads flat; NaN bounds NOT fixed (77 packages after, they move between imports = import side; 10_45 now finite). Rollback: bash claude_temp/backup_roads_20261029/restore.sh (editor closed). Report Docs/ROAD_REBAKE_RB13_2026-10-29.md; performance regression NOT run (by order); level Content NOT committed (OPD-15).
+- 29 Oct ~17:30: read-only discovery report written: Docs/PROJECT_MASTER_DISCOVERY_ASSESSMENT.md (sections A-AA, 20 owner decisions in AA, roadmap P0-P4). Uncommitted; waits for the producer's review before any Master Development Directive.
+- 29 Oct ~18:40: producer approved the REAL-SCALE DIRECTIVE (1:1 scale, real widths, AI adapts to roads; condensed text claude_temp/DIRECTIVE_2026-10-29_REAL_SCALE.md). Sessions: repo-integrity (Phase 0, push plan), road-real-scale (Ph 1-2 + OSM tags), traffic-narrow (Ph 3), grip-surface (Ph 4, Sonnet), sky-lighting (Ph 5, Sonnet). All work in private copies until the Phase 0 checkpoint; pushes only after head review.
+- 29 Oct ~19:10: R1 three-way validation final (claude_temp/perf/r1fix/RESULTS.md: ACCEPT WITH CONDITIONS; frames>100 ms per 100 s A 66.1 / B 59.5 / C 0). Producer approved the merge ('Approve merge'). r1-validation merges it as one isolated commit AFTER the Phase 0 checkpoint; physical wheel test outstanding.
+- 29 Oct ~19:50: Phase 0 done (backup_phase0_20261029 17.1 GB verified; HEAD b95e9a33a restores the deleted assessment doc). Producer: 'Skip push for now' -> no push; the local backup is the checkpoint.
+- 29 Oct ~20:30: Docs/DEVELOPMENT_IMPACT_ASSESSMENT.md written (option B partial redesign recommended; 82/145/240 engineer-days to the first 1:1 corridor milestone, +10-20 if tiling; uncommitted). Refine with road/traffic session tables when they arrive.
+- 30 Oct: traffic (a) in main (4 commits, unwired); traffic (b) wiring in private copy with head rulings (see memory real-scale-directive); corridor level waits on producer's editor-rebuild OK.
+- 30 Oct 09:47: main editor rebuilt at 2171c042b + relaunched (Kumaon OK); CreateCorridorLevel being written by road-real-scale, needs one more restart.
+- 30 Oct: producer: perf R2/R3 measurement waits for the corridor level (then editor closed ~1.5 h, packaged trace).
+- 30 Oct 14:14: corridor map /Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet created in main (check PASS), untracked in git; editor relaunched.
+- 30 Oct 16:20: steering fix 9c2315086, ship gate baa438c87, traffic wiring fbdb3e43e/284b57cb4, editor binaries rebuilt at baa438c87; corridor roads import next.
