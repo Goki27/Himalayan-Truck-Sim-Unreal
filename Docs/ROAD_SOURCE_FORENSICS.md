@@ -1,0 +1,589 @@
+# Road source forensics (Phase 1 of the producer directive of 29 Oct 2026)
+
+What the road network of the Kumaon level is made from, the stages that change it, and every place where the 19:1 / 10:1 compression and artificial widening enter. **No behaviour has been changed.** Phase 2 (the real-scale corridor) builds on these findings; it is a separate section at the end.
+
+Status labels: **Verified** = read in the source or measured on disk by this session; **Agent** = found by a read-only search agent, with spot checks marked; **Inferred** = derived, not proven.
+
+Session: road-1to1 side session, 29 Oct 2026. Sources: the main tree at `194a81996`, run folder `scratch/uk_out/rb13` (the network in the level since 29 Oct 10:45), `scratch/net_uk_v5`.
+
+---
+
+## 1. Datasets on disk
+
+### 1.1 OpenStreetMap (Verified)
+
+All three extracts sit in `Data/Raw/osm/geofabrik/`. Each `.txt` file next to it holds the download URL, the server date and the size.
+
+| File | Geofabrik URL | Server Last-Modified | Downloaded (local) | Bytes | SHA-256 |
+|---|---|---|---|---|---|
+| `central-zone.osm.pbf` | `asia/india/central-zone-latest.osm.pbf` | Tue 20 Oct 2026 10:47:16 GMT | 2026-10-21 00:43:26 | 351,838,534 | `6243ab7d945cd66f52b3e9d4e1e40b1e75c6097d4c05ed8cd911c53eb93f1e44` |
+| `northern-zone.osm.pbf` | `asia/india/northern-zone-latest.osm.pbf` | Tue 20 Oct 2026 10:53:50 GMT | 2026-10-21 00:39:30 | 224,063,634 | `c10267be450fde43d7de6e1c6d30abc737bd35184aa0f30299541a83a2e8b5ca` |
+| `nepal.osm.pbf` | `asia/nepal-latest.osm.pbf` | Tue 20 Oct 2026 09:07:50 GMT | 2026-10-21 00:40:09 | 414,682,709 | `b2ad65670dfa5d7b20f032cfe13d9753fde127848a861a81a35ea67ee49f35c0` |
+
+- **Date correction.** Earlier documents give 2026-10-19. The metadata on disk says the files were downloaded on 21 Oct 00:39-00:43 local time, from server copies dated 20 Oct.
+- **OSM data date: 2026-10-19 20:21:11 UTC.** This is the replication timestamp in the `OSMHeader` blob of both Indian zone files (written by osmium 1.16.0), read by the Phase 2 extractor (§9). The 19:1 chain's extractor skips the header, which explains the "19 Oct" in earlier documents.
+- **No other OSM data is on disk.** These are the only OSM extracts. The Python extractor and the C++ `ExtractOsm` both read them (`Docs/OSM_DATA_STEP.md`; `scratch/net_uk_v5/README.txt`).
+- **v4 input: Inferred.** That `net_uk_v4.json` (written 21 Oct 08:16, after the download) came from these same files is an inference. The Python extract log of that run was not found.
+
+### 1.2 Elevation (Verified)
+
+- **Dataset:** SRTM GL1, 1 arc-second, about 30 m.
+  - Fetched by `Tools/osm/fetch_srtm.py` from the AWS Open Data bucket `elevation-tiles-prod/skadi`.
+  - Format: `.hgt.gz`, big-endian int16, 3601 × 3601 per tile.
+- **What is on disk:** 68 tiles in `Data/Raw/dem/`, N27-N36 × E075-E084. They were fetched on 18, 21 and 23 Oct.
+- **The corridor tile:** Almora, Ranikhet, Bhowali and Kainchi all lie in one tile, `N29E079.hgt.gz` (fetched 18 Oct 19:43).
+  - SHA-256: `6e16aec11401c587f045f25a6a434aa76dacae73dcdedfa591e5bfe07c4b82e1`.
+- **Datum:**
+  - Horizontal: WGS 84.
+  - Vertical: EGM96 orthometric heights (geoid).
+  - Model type: a surface model (forest canopy and buildings included), not bare earth.
+- **Accuracy.** The mission specification gives 16 m absolute vertical (LE90) and 20 m horizontal (CE90). The assessment §E.2 has the sources.
+- **How the level uses it.** The level does not use SRTM directly. It uses `Data/Generated/uttarakhand/kumaon_base.r16`, made by `FHtsTerrainGen` (`HtsTerrainGen.cpp:147-162`):
+  - SRTM is resampled bilinearly at 2 game-metre vertices, which is 38 m real;
+  - heights are divided by `VScale` 10;
+  - ridged noise up to 3 game metres is added on steep ground (`AddDetail`, `:168-212`).
+
+### 1.3 Other inputs of a road run (Verified, from the rb13 command line, `scratch/uk_out/rb13/log.txt:32`)
+
+```
+-Task=Generate -Network=scratch/uk_out/net_uk_v4.json -Base=Data/Generated/uttarakhand/kumaon_base.r16 -Inputs=scratch/inputs_rb2
+-Lat0=29.95 -Lon0=79.3 -RoadGraph -Places=Data/Regions/uttarakhand/building_places.json ...   (binary: HtsDevLook)
+```
+
+`scratch/inputs_rb2` holds:
+- `kumaon_roads_numbered.json` (6,983 numbered roads used by the restore stage);
+- rivers;
+- lakes;
+- OSM bridges and tunnels;
+- landmark placements;
+- infra pads.
+
+## 2. Which network do the rb runs start from? Resolved: `net_uk_v4.json` (Python)
+
+- **The deciding evidence.** The rb13 log reads `network file D:/.../scratch/uk_out/net_uk_v4.json: 83715 roads, 18342 junctions, 1646.5 km` (log line 1599). It loads `net_uk_v4.json` as `-Network=`.
+- **What v4 is.** The `kumaon_roads.json` of the **Python chain** of 2026-10-21 (`Tools/roads/network.py` → `Tools/kumaon/route_roads.py` → `finalize_roads.py` → `structures.py`).
+  - SHA-256: `ce30c2c28c506288e74313cfb04fd615f3b043be466d9729570123ba30c7092a`.
+  - Size: 49,887,994 bytes.
+- **What v5 is.** `scratch/net_uk_v5/net_uk_v5.json` (23 Oct) is the C++ port of that chain on the same map files. It is equal to the **current** Python code in every field except the tags.
+  - v5 is not equal to v4: the Python code changed after 21 Oct (the chain-aware stub rule). v5 has 89,089 roads, 1,676.9 km; v4 has 83,715 roads, 1,646.5 km.
+  - The switch to v5 was never made. It needs the producer's decision on register row I111.
+- **Consequence.** The road geometry of every rb run so far (rb2 … rb14) depends on a Python snapshot that no current code reproduces. v4 carries no tags at all: no way id, no maxspeed, no oneway, no access.
+
+## 3. Pipeline, OSM to the baked level (Verified for the stage list; numbers from rb13)
+
+```
+Geofabrik .osm.pbf (3 files, 20 Oct)            SRTM GL1 tiles (EGM96, 30 m, DSM)
+        |                                                   |
+ [1] ExtractOsm / pbf_extract.py                     [T] BuildHeightmap (FHtsTerrainGen)
+     roads.json: ways + kept tags (KEEP list)           kumaon_base.r16 / _z.npy  (/VScale 10, +noise, 38 m real grid)
+        |                                                   |
+ [2] BuildRoadNetwork / network.py   <-- equirectangular /HScale 19, class table width,      |
+     simplify 4 m (=76 m real), Chaikin x2, Gaussian sigma 3-6 m (=57-114 m real),            |
+     resample 5 m, FitProfile (class grade cap), dual = 2 x class width                       |
+        |                                                                                     |
+ [3] RouteRoads / route_roads.py     bends tighter than RouteRmin 8-12 m re-laid by A* (4 m grid)
+        |
+ [4] FinalizeRepair, FinalizePads (parts 2-4), DataStructures / finalize_roads.py + structures.py
+     thinning: 528,862 built pieces -> 87,429; islands 354 km dropped; LimitCurvature; joints smoothed;
+     viaducts/tunnels/decks from the (compressed) profile
+        |
+     net_uk_v4.json  (Python, 21 Oct)   [ net_uk_v5.json = C++ port, unused ]
+        |
+ [5] Generate: PrepareNetwork (HtsRoadMesher.cpp:182-725)
+     Sanitize -> WidenRoads (two-truck floor) -> WeldChains -> Duplicates -> Snap/Topology/Loops/Gaps ->
+     LinkFreeEnds -> LinkSameRefEnds -> RestoreMainRoads (+WidenRoads again) -> MergeThroughNodes ->
+     OpenBends -> RelaxGrades -> MarkStackedLegs -> SplitCrossings -> Water/OSM bridges/tunnels ->
+     deck links -> late links / DropDeadEndStubs -> BridgeJointGaps -> Restore (2nd) ->
+     Switchbacks::Lengthen -> OpenBends (late) -> LiftDecksOverRoads -> ReconcileStructureHeights ->
+     DropMicroRoads -> Grades::SolveNetwork (taut string) -> CloseSteepLinks -> Hairpins::WidenApexes
+        |                                       \
+ [6] Carve (HtsCarver) into the landscape       [7] Strips + pads + cells (HtsStrip, HtsPadBuilder, HtsMeshCells)
+     edit layer, Width/2+shoulder+2.2 m drain        fold guard narrows the inside of tight bends; apex extra
+        |                                               |                      \
+        |                                      [8] Collision = render tris     [9] Lane graph (HtsRoadGraph):
+        |                                          (complex-as-simple)            width MEASURED from strip
+        |                                               |                          vertices after the fold guard
+ [10] Acceptance (HtsAcceptance, 91 tests) ------------ + -------------------------/
+        |
+ [11] Import into the Kumaon level: Hts.WorldGen.ImportCells, landscape replace, furniture, etc. (rebake_level.sh)
+```
+
+### 3.1 What each stage does to a road on rb13 (Verified, `rb13/log.txt`)
+
+| Stage | Effect on rb13 |
+|---|---|
+| input | 83,715 roads, 1,646.1 km |
+| **WidenRoads** | **81,548 roads widened to the class floor** (7.20 / 6.60 / 6.00 / 5.60 / 5.40 / 4.40 m); later calls widen another 613 + 40 + 32 |
+| Duplicates | 5,734 roads dropped (they lie on a wider road) |
+| stub loops, gaps, topology | 83,715 → 31,656 roads by merges and drops (km 1,646 → 1,527) |
+| free-end links, restore | +125 km of invented links and restored main roads |
+| MergeThroughNodes | 5,557 two-arm nodes redrawn as curves |
+| **OpenBends** (twice) | 9,509 + 609 roads bent open, 83,457 + 2,641 points moved, by up to 15.3 m game (≈ 290 m real) |
+| RelaxGrades | 87 roads re-profiled (by up to 7 m) |
+| **Switchbacks** | 8 highways lengthened with invented hairpins (678 m game ≈ 12.9 km real); 4 had no room |
+| **WidenApexes** | 262 apexes widened (up to 3 m, 9 m on numbered roads), 253 on the carved network |
+| Lane graph | 29,328 roads, 1,555.5 km |
+| Acceptance | N09 PASS, N18 PASS (trivial: every road was floored); N46 16,099 m too steep; N47 1,648 hairpins the truck cannot turn; N40 1,482 m "missing" |
+
+## 4. Every place the compression enters (Agent report, spot-checked lines marked ✔)
+
+### 4.1 Definition
+
+- **`HtsGeoRef.h:12-23` ✔**
+  - Scale: `HScale 19`, `VScale 10`.
+  - Projection: equirectangular, `MetresPerDegLat 110574` (the equator value; 0.25 % short at 30 N), `MetresPerDegLon = 111320·cos(Lat0)`.
+  - Landscape: 8129 vertices × 2 m = 16.256 km game.
+  - U16 height range: ZScale 160 / ActorZ 400, so −9.6 … 809.6 game m. **At 1:1 vertical that is only 810 m of relief.**
+  - Default origin: 29.60 / 79.88 (the old Kumaon centre). The active region is centred at 29.95 / 79.30.
+- **Data files:** `Data/Regions/regions.json:3-4` (`h_scale 19`, `v_scale 10`), `Data/World/world_map.json:4-5`, `accuracy_places.json:7-8`, `signs_manifest.json:7`, `Data/Jobs/economy.json:4` (`clock_scale 19`).
+- **Gap: nothing reads `h_scale` / `v_scale` from `regions.json` into `FHtsGeoRef`.** Only `-HScale=` exists on two commands (`HtsRoadBuildCommand.cpp:34`, `HtsOsmExtractCommand.cpp:129`). There is no VScale override anywhere.
+- **Second copy:** `Source/HimalayanTruckSim/World/Core/HtsWorldGeo.h:57-68` (game module). **Third copy:** `HtsSignsInput.h:18-22`. **Python:** `Tools/kumaon/mapspec.py:8-17`, `geo.py`.
+
+### 4.2 Hard-coded 19 or 10 that bypass the georef (bugs at any scale other than 19:1)
+
+- **Hard-coded 19:**
+  - `HtsNetworkOps.cpp:1019, 1186, 1576, 1587, 1762` ✔ (`RealMetres = L * 19.0`)
+  - `HtsNetworkSimplify.cpp:809, 821` ✔
+  - `Source/.../Vehicle/HtsDriveHud.cpp:520` (distance to destination × 19)
+- **Hard-coded 10:**
+  - `HtsBuildingPlacer.cpp:962` (`P.Z * 10.0`)
+  - `World/HtsWeatherTestScene.cpp:60` (× 0.1)
+- **Self tests with 19 built in:** `HtsSelfTest.cpp:71,79`, `HtsSelfTestBridges.cpp:198`, `HtsSelfTestEnds.cpp:46`, `HtsOsmBridgeFileTests.inc:41,49`, `HtsTerrainTests.inc:238`, `HtsEnvWaterTests.inc:125`, `HtsRoadBuildSelfTest.cpp:211`.
+- **Python with 19 hard-coded:** `Tools/roads/place_signs.py:20`, `signlib.py:7`.
+
+### 4.3 Game-module consumers of the scale (outside the generator)
+
+- `Jobs/Core/HtsJobsTrip.h:17`: TripMeter(19, 10).
+- `HtsJobsRoutes.cpp:194-197`: km, climb, and max grade × V/H.
+- `HtsJobsData.h:64`: ClockScale 19.
+- `Vehicle/HtsTruckPawn.h:73`: AltitudeScale 10 (altitude, wind).
+- `World/HtsSkyWeatherActor.h:148`: AltitudeScale 10, cloud base.
+- `World/HtsSkyWeatherActor.h:171`: AerialPerspectiveScale 8 ("1:19 distances").
+- `UI/SHtsWorldMapView.cpp:521,555,920`: map legend "1:19 across, 1:10 up".
+- **`Vehicle/Core/HtsVehTypes.h:76` ✔ `BrakeHeatScale`.** The comment says to set it to 10 because the map drops 10× less height. Physics compensating for geography.
+
+### 4.4 Constants in game metres that were tuned for the compressed map (Agent; ✔ = spot-checked)
+
+These must be re-derived, not divided by 19, when a 1:1 map uses the same code.
+
+- **Road classes** (`HtsRoadClasses.cpp:20-25` ✔):
+  - widths 7 / 5.5 / 3.75 / 3.75 / 3 / 2.6 m are real (IRC-like);
+  - grades 0.10-0.18 are game grades (×0.526 real);
+  - smoothing σ 3-6 m = 57-114 m real.
+- **Road build:** simplify 4 m (76 m real), resample 5 m, Chaikin × 2 (`HtsRoadBuild.cpp:23-24, 594-598`).
+- **Router:** the whole stage exists because of the squeeze (`HtsRouteRoads.h:9`): RouteRmin 8-12, corridor 120-150, comfort 0.07-0.14.
+- **OpenBends:**
+  - MaxShift 12 / 20 m (`HtsNetworkOps.h:214-222`);
+  - the comment at `:207` says "squeezed 19 times";
+  - MinRadius 6-9 m.
+- **Switchbacks:** the whole stage is a squeeze artefact (`HtsSwitchbacks.h:8`); MaxGrade 0.13, radius 14 m.
+- **Grades:**
+  - `HtsGrades.h:47-55`: NH/SH 0.14 = 7.4 % real; comment at `:2-3`;
+  - N46 limit 0.14 (`HtsAcceptance.cpp:623-664`);
+  - many trigger and limit values in `HtsNetworkOps.h`.
+- **Structures** (`HtsDataStructures.cpp:23`): fill 12 m, cut 16 m, run 40 m. These trigger decks and tunnels against relief that is 1.9× steeper than real.
+  - `MinDeckM 28/24/20/16` exists because a 20 m bridge is 1 m at 1:19.
+- **Carve:** MaxBandM 50 (`HtsCarver.cpp:30-44`); FinalizeClearance SlopeMax 0.8.
+- **Distances:**
+  - `HtsNetworkOps.h` reach, snap and detour (40-3000 m game);
+  - `HtsBuildings.h:79` 100 m;
+  - signs 1200/2000 m;
+  - `HtsEconomySubsystem.cpp:18` arrival 60 m;
+  - traffic plugin height-separation rules for squeeze-stacked legs (`HtsTrafficGround.h:4`, `HtsWorld.h:83`, `HtsRoad.cpp:130`).
+
+### 4.5 Projection
+- **The equirectangular projection is implemented four times:** `HtsGeoRef.h`, `geo.py`, `HtsWorldGeo.h`, `HtsSignsInput.h`.
+- **Its error** (`Docs/MAP_ACCURACY.md` B1-B4): +1.37 % / −1.43 % east-west at the map edges, −0.25 % north-south.
+- **No transverse Mercator or UTM code exists** in HtsWorldGen, Source or Tools.
+  - The only UTM is in third-party RoadBuilder (`OSMActor.cpp:146`, EPSG:32651 Shanghai, unused).
+  - A Lambert conic (Survey of India) is used only by the world-map UI.
+
+## 5. Every width floor, widening or narrowing (Agent report; ✔ = spot-checked)
+
+### 5.1 How width is set
+
+**The OSM `width` tag is never used.**
+- It is extracted (`HtsOsmExtract.cpp:80` ✔) and then never read.
+- `lanes` only sets the graph's lane **count** (`HtsRoadGraph.cpp:126-145`).
+
+The only source of width is the class table:
+- `HtsRoadBuild.cpp:631` ✔ `R.Width = Spec.Width * (bDual ? 2 : 1)`;
+- the Python equivalent: `Tools/roads/network.py:208`.
+
+A missing width in the network JSON becomes 3.75 (`HtsRoadNetwork.cpp:124`). A non-finite width becomes the class width (`HtsNetworkOps.cpp:2900`).
+
+### 5.2 Enlargements (each one raises a road above its data)
+
+| # | Where | What | Default | Switch |
+|---|---|---|---|---|
+| W1 | `HtsNetworkOps.h:360-375` ✔, `HtsNetworkOps.cpp:1771-1783` ✔ | **`WidenRoads`**: every non-dual carriageway is raised to at least `MinM {7.2, 6.6, 6.0, 5.6, 5.4, 4.4}`. `TruckM 2.65`, `PassGapM 0.1` ("two trucks pass"). rb13: 81,548 of 83,715 roads. | on | `-NoWiden`, `-WidthScale=`, `-WidthExtra=`, `-TruckWidth=`, `-PassGap=` (`HtsGenerate.cpp:142-150`, `HtsMeshCommand.cpp:41-43`) |
+| W2 | `HtsWorldGenSettings.h:42-77`, `.cpp:15-27` | The **same floor table again**, as Project Settings (`MinNhM..MinTrkM`, `RoadWidthScale`, `ExtraCarriagewayM`). They override the command line. **A hidden second copy of the floor.** | same values | editor settings |
+| W3 | `HtsRoadMesher.cpp:364` region | `WidenRoads` re-applied to restored roads (rb13: 613 + 40 + 32) | on | as W1 |
+| W4 | `HtsNetworkSimplify.cpp:442`, `HtsRoadMesher.cpp:1019` | Joint-gap and connector roads take `max(A.Width, B.Width)` | on | — |
+| W5 | `HtsNetworkSimplify.cpp:814` | Restored skeleton roads copy the skeleton width | on | — |
+| W6 | `HtsHairpins.cpp:297-350`, `HtsHairpins.h:13-45` ✔ | **`WidenApexes`** (D-HP1): the outer apex is widened by up to 3 m, or 9 m on classes 0-2, for an assumed truck (inner radius 11.5, width 2.5, front 6.2, margin 0.3). It runs twice (`HtsGenerate.cpp:398-406`). rb13: 262 + 253. | on | `-NoApexes` |
+| W7 | `HtsRoadBuild.cpp:631` | A dual carriageway gets 2 × class width; the reverse way is dropped | on | — |
+| W8 | `HtsStrip.cpp:153-154, 216-225` | Mesh half-width = `Width/2 + class Shoulder` (1.5 / 1.5 / 1.5 / 1.0 / 0.6 / 0). The shoulder is added to every road, even where no shoulder is mapped. | on | — |
+| W9 | `HtsCarver.cpp:30-36, 680-682` | The carve adds `DrainM 2.2` of flat verge, plus a 50 m band, to Width/2 + Shoulder | on | — |
+| W10 | `HtsStrip.cpp:301-323`, `HtsCarver.cpp:1128-1142` | The apex extra (W6) is added to the mesh's outer column and to the carve | on | `-NoApexes` |
+| W11 | `HtsStrip.cpp:422-461` | Skirt / apron under the edges, 0.6 m (up to 8 m) | on | — |
+| W12 | `HtsPadBuilder.cpp:872, 1003`, `HtsRoadMesher.cpp:990` | Junction pads: morphological close with `FilletM 5-2.6`; dead-end turning areas of radius 3.8-7 m | on | — |
+| W13 | `HtsRoadGraph.cpp:1243-1360` | Passing places as graph metadata wherever (El − Hw) + verge ≥ 2.2 m. **They come from the shoulder and apex enlargements, not from evidence.** | on | — |
+
+### 5.3 Narrowing (the other way: the mesh is narrower than its data)
+
+- **Fold guard** (`HtsStrip.cpp:247-283, 274, 321`). The inside of tight bends is pulled in to `min(0.85 / mean curvature over 6 m, 1/κ)`. It is always on, with no switch.
+  - The strip records narrowing below `TwoTrucksM` (`HtsStrip.cpp:286-296`).
+- **Game runtime** (`HtsTraffic/.../HtsRoad.cpp:338-362`): the traffic core takes the **narrowest** hw / el / er in each 2 m cell.
+
+### 5.4 Smoothing, simplifying and flattening (geometry)
+
+| Stage | File | Effect |
+|---|---|---|
+| Douglas-Peucker 4 m, Chaikin × 2, Gaussian σ 3-6 m, resample 5 m | `HtsRoadBuild.cpp:594-598`, `HtsRoadBuildGeom.cpp:259-275` | bends smoothed over 57-114 m real |
+| FitProfile (class grade cap) | `HtsRoadBuild.cpp:613` | vertical profile flattened to the game grade cap |
+| A* re-lay of tight bends | `HtsRouteRoads.cpp:32, 236-238` | real hairpins replaced by routed curves |
+| LimitCurvature, SmoothJoints | `HtsFinalizePads.cpp:29, 486-490`, `HtsFinalizeHeal.cpp:21, 110-160` | radius floors 6-9 m |
+| MergeThroughNodes fillets | `HtsNetworkOps.cpp:299-410` | two-arm nodes redrawn |
+| OpenBends × 2 | `HtsNetworkSimplify.cpp:213-400` | points moved up to 12 / 20 m game |
+| RelaxGrades, Grades::SolveNetwork (taut string), CloseSteepLinks | `HtsNetworkOps.h:258-265`, `HtsGrades.h:44-56` | grades capped at 14 / 15.5 % game |
+| Switchbacks | `HtsSwitchbacks.h:15-30` | invented hairpins |
+| Duplicates, stub loops, dead-end stubs, islands (finalize) | `HtsNetworkOps.cpp:662`, `HtsFinalizeIslands.cpp` | real roads dropped (354 km of islands in finalize) |
+| Strip Catmull-Rom resample | `HtsStrip.cpp:63-100, 149` | 0.9-2.5 m stations |
+
+### 5.5 Mesh, collision and graph: one field, three different widths
+
+- **Mesh:** `Width/2 + Shoulder`, minus the fold guard, plus the apex.
+- **Collision:** the same triangles (`HtsCellImport.cpp:157, 200-203`, complex-as-simple).
+- **Carve:** Width/2 + Shoulder + 2.2 m. It has no fold guard and follows the network polyline, not the strip's spline.
+- **Lane graph:** does **not** read `Width`. It measures the strip's carriageway columns after the fold guard: `Hw = max(0.25, min(EdgeL, EdgeR))` (`HtsRoadGraph.cpp:400`). Lane width = 2·Hw / lanes.
+- **Player autopilot:** ignores all of it. `HtsVehAutopilot.h:40` hard-codes `RoadHalfWidthM 3.6`.
+
+### 5.6 Python, importers and tests
+
+- **Python:** no Python stage widens roads. `roadspec.py:12-18` holds the same class table; the dual rule is at `network.py:208`. `gen_roads.py` (legacy mesh) has its own fold guard and fillets.
+- **Importers:** they do not change width (`HtsCellImport.cpp` imports the triangles as they are).
+- **Acceptance:** two tests enforce the floor.
+  - N09 (`HtsAcceptance.cpp:583-586` ✔): width ≥ WantM.
+  - N18 (`:589-596` ✔): Width + 2·Shoulder ≥ 5.4.
+
+### 5.7 Do rb13 / rb14 inherit them? **Yes, all of them.**
+
+- **rb13** ran with the defaults: W1-W13 on, no `-NoWiden`, no `-NoApexes` (command line above). Its log shows each stage firing (§3.1).
+- **rb14 / rb14c** (road-fixes session) used the same binary defaults plus pad clip and miter trim. Nothing in those runs turns the widening off.
+
+## 6. Source of every major road attribute (data flow)
+
+| Attribute | Source today | Changed by | Final consumer |
+|---|---|---|---|
+| Plan position (centreline) | OSM node lat/lon | equirectangular /19; DP 4 m; Chaikin; σ 3-6 m; resample 5 m; A* re-lay; LimitCurvature; fillets; OpenBends; Switchbacks; strip spline | mesh, carve, graph |
+| Height | SRTM (EGM96 DSM) at 38 m real, /10, + noise | FitProfile; RelaxGrades; taut string; decks/tunnels; carve | landscape, mesh, graph |
+| Class | OSM `highway` | `_link` kept apart | width table, shoulder, grades, sigma |
+| Carriageway width | **class table** (OSM `width` ignored) | ×2 dual; **WidenRoads floor**; restored/joint copies; apex extra; fold guard | mesh, carve, collision; graph measures the mesh |
+| Shoulder | class table | — (always added) | mesh, carve |
+| Lane count | OSM `lanes` / `lanes:*`, else 1+1 | graph rules | graph |
+| Oneway | OSM `oneway` | dual merge drops the reverse way | graph (v5 only; **v4 has no tags**) |
+| Speed limit | OSM `maxspeed` | parsed | graph (v5 only) |
+| Access / hgv / maxheight / maxweight | OSM | parsed into bits and limits | graph (v5 only); unused in routing |
+| Surface / smoothness / tracktype | OSM | stored | unused (condition from other rules) |
+| Bridge / tunnel | OSM `bridge` / `tunnel` + profile rules (12 m fill, 16 m cut, rivers) | clearance filter drops 2,485 map flags | decks, carve openings |
+| `incline`, `lit`, `highway=street_lamp`, bus stops | **ignored** | — | — |
+| Passing places | **invented** from shoulder + apex room | — | graph metadata |
+
+## 7. Answers to the directive's Part 2.1 questions
+
+| Question | Answer |
+|---|---|
+| Exact source datasets and OSM versions | §1: Geofabrik central-zone / northern-zone / nepal, server 20 Oct 2026, hashes above; SRTM GL1 skadi tiles, hashes for N29E079 |
+| Pipeline OSM → current network | §3 |
+| v4 vs v5 | §2: rb13 starts from Python `net_uk_v4.json`; v5 is unused |
+| Where compression happens | §4 |
+| Every global minimum width | §5.2 W1 (and its hidden copy W2), W3; acceptance N09/N18 enforce it |
+| Stages that enlarge, flatten, simplify or modify | §5.2-5.4 |
+| Do rb13 and later inherit them? | §5.7: yes |
+
+## 8. Consequences for the real-scale work (decisions taken in this session)
+
+1. **The corridor does not start from v4, v5 or any cooked file.** It starts from the Geofabrik `.osm.pbf` and the SRTM tile, with hashes recorded.
+2. **The current `Generate` cannot be run at 1:1 by changing `HScale`:**
+   - 19 is hard-coded in 7 places;
+   - VScale has no override;
+   - the U16 landscape range is only 810 m;
+   - the landscape is only 16 km;
+   - about 60 constants are tuned to the squeeze, and whole stages exist only because of it (router, switchbacks, OpenBends, structures thresholds).
+
+   The corridor therefore gets its own source-true data stage (projection, DEM, widths, tags), and every geometry stage it uses is listed with its tolerance. Re-using the mesher at 1:1 means re-deriving those constants, stage by stage, with tests. It is not a flag.
+3. **Width is one record per road** (source value, unit, timestamp, method, confidence, final). Mesh, collision and graph read the same final value. No floor, no shoulder unless mapped or explicitly estimated, no fold-guard squeeze: a bend too tight for its width is reported, not hidden.
+4. **N40** measures against the thinned input network (`HtsGenerate.cpp:372, 637` `AI.Source = &Net`). The corridor's coverage test measures against the OSM ways themselves.
+
+---
+
+## 9. Phase 2: real-scale corridor prototype (first acceptance run 30 Oct 2026)
+
+Code lives in the private copy `HtsDevRoad1to1` (not in the main tree yet). Outputs are in `claude_temp/r1to1/out/`.
+
+### 9.1 What was built
+
+| Piece | Files (HtsWorldGenCore / Editor) | Status |
+|---|---|---|
+| Transverse Mercator (Krüger n⁶, Karney 2011), point scale factor, Vincenty geodesic, ground grid | `HtsGeodesy.h/.cpp` | Automated tests passed |
+| Width record: source key/value/unit/timestamp, method, confidence, final, basis, note; length parser | `HtsRoadWidth.h/.cpp` | Automated tests passed |
+| OSM source snapshot from the `.osm.pbf` | `HtsCorridorOsm.h/.cpp`, `-Task=CorridorExtract` | Automated tests passed; run on the real files |
+| Corridor build, tag coverage, swept path, acceptance C01-C14 | `HtsCorridor.h/.cpp`, `-Task=CorridorBuild` | Automated tests passed; run on the real data |
+| Self test | `-Task=CorridorSelfTest` (`HtsCorridorSelfTest.cpp`, `HtsCorridorOsmTests.inc`, `HtsCorridorBuildTests.inc`) | **147 checks, 0 failed** |
+
+**The OSM snapshot.**
+- Keeps every tag of every road way, plus each way's version and timestamp.
+- Keeps every tagged node in the box: lamps, bus stops, barriers, places and the rest.
+- Records each file's size, mtime, OSM replication timestamp and writer.
+- Real run: box 29.30-29.80 N, 79.35-79.80 E; 2,461 road ways, 147,579 nodes (2,943 tagged); 2.6 s.
+- **The OSM data date is 2026-10-19 20:21:11 UTC** (header `osmosis_replication_timestamp`, osmium 1.16.0), for both Indian zone files.
+
+**Grid (1:1).**
+- Projection: transverse Mercator on WGS 84.
+- Origin and central meridian: the centre of the route's extent.
+- Scale factor: k0 = 1 + h̄/R at the route's mean height h̄. Grid metres then equal ground metres there.
+- Axes: x east, y north, z = SRTM GL1 height (EGM96 orthometric metres).
+- Inputs are unchanged: the DEM is sampled bilinearly and nothing is scaled.
+
+**Why not UTM 44N.** At Almora UTM 44N is 1.34° off its meridian, at k = 0.99981. Over a 1,640 m relief that adds 0.04 % (C01 test G6). A ground grid is 2 ppm from the projection.
+
+**Processing.**
+- The OSM polyline is densified to 5 m steps. Points are only added on segments; no plan smoothing.
+- Heights are the DEM's, smoothed with a Gaussian of σ 30 m along the road (heights only).
+- Ways tagged as bridges or tunnels run straight between their end heights.
+
+**The carriageway.**
+- One width per road, from the record. The ribbon spans ±final/2 either side of the centreline.
+- Collision uses the same vertices.
+- The lane graph uses the same centreline and width: 2 lanes from 5.5 m when two-way, else 1.
+- There is no floor, no shoulder and no fold-guard squeeze. A fold is reported (C13).
+
+### 9.2 Corridor choice (measured, same snapshot and code)
+
+| | **A: Almora → Ranikhet (chosen)** | B: Almora → Kainchi → Bhowali |
+|---|---|---|
+| Route (shortest drivable, OSM) | 44.13 km, 15 ways | 53.66 km, 17 ways |
+| Heights / climb / descent | 1,139-1,798 m / 1,568 m / 1,391 m | 901-1,700 m / 2,110 m / 2,014 m |
+| Hairpins (≥120° in 60 m) on the route | **45**; smallest radius 7.2 m | 30; smallest radius 6.5 m |
+| Steepest grade over 500 m (DEM) | 12.0 % | 15.4 % |
+| Bridge ways | 2 (Kosi) | 4 |
+| Route widths | 3.00-7.00 m (narrow single-lane roads to the two-lane NH) | 3.00-7.00 m |
+| Settlement streets | Almora (Lala Bazar), Kosi, Majkhali, Ranikhet | Khairna, Garampani, Kainchi, Bhowali |
+| Acceptance | **16 / 16 pass** | 15 / 16 (C06: DEM cliff spikes at 2 points, 17.9 m) |
+
+**Why A.**
+- It has the most hairpins per km (1.0 per km against 0.56), so it gives the most swept-path cases.
+- It has two towns with bazaar streets at both ends.
+- It crosses the Kosi river.
+- Its relief is smaller, so its height-factor distortion is smaller (61 ppm against 101 ppm).
+- It is the corridor the producer named first.
+
+B stays as a second test case: its larger relief and the C06 failures are useful.
+
+### 9.3 Acceptance, corridor A (`out/almora_ranikhet/acceptance.md`)
+
+| Test | Result | Value |
+|---|---|---|
+| C01 projection scale error at every vertex | PASS | 2.0 ppm (limit 10) |
+| C01b grid/ground = projection × height factor, no other scale; within 1:1 tolerance | PASS | 61.4 ppm. Model residual 0.002 ppm; heights 1,088-1,859 m alone give 61 ppm (limit 200 ppm = 20 cm/km) |
+| C02 every road's grid length = ground length | PASS | 52 ppm worst |
+| C03 1:1 vertical (vertex z = DEM metres) | PASS | 0 m difference |
+| C04 processed length = OSM length | PASS | 5e-9 ppm |
+| C05 centreline offset processed vs OSM | PASS | 2e-12 m |
+| C06 profile vs DEM (≤ LE90 16 m) | PASS | max 11.3 m, p50 0.90 m, p95 3.63 m |
+| C07 width record on every road | PASS | 0 tagged, 6 from `lanes`, 77 class estimates |
+| C07b no widening | PASS | 70 of 83 roads are below the old 5.4 m floor and stay there |
+| C08 smallest centreline radius | info | 5.0 m |
+| C09 hairpins vs the Tahr's real swept path | classified | 45: **43 fit** the carriageway; **2 leave it by 0.37 m and 0.59 m** (secondary roads, 3.75 m estimated, radii 16.9 m and 14.2 m); 0 need reversing. Full list in `hairpins.csv` |
+| C10 collision box = mesh box, finite | PASS | 30.2 km diagonal |
+| C11 coverage vs OSM (no way dropped) | PASS | 83 roads, 0 excluded |
+| C12 no NaN / Inf | PASS | 0 |
+| C13 ribbon folds | info | 0 stations |
+| C14 route continuity | PASS | 15 legs, 0 gaps |
+
+**The 2 hairpins that leave the carriageway** (way 120106737 at 575 m and way 684112193 at 518 m, both OSM `secondary`) are **real constraints, not widened**.
+
+- **What the numbers say.** Both widths are a 3.75 m class estimate. Their real width is unknown: hill hairpins are often wider at the apex than the road either side.
+- **In one sweep.** At full lock the Tahr's swept band (4.1 m and 4.3 m wide) crosses the carriageway edge by 0.37 m and 0.59 m. That is room the truck would take from a shoulder or verge, which is unmapped here (OSM `shoulder` 0 %).
+- **If no such room exists,** the truck must shunt: stop short of the apex, reverse a few metres on the outer line, then go forward again on full lock. That is two or three sweeps, each with a smaller swept width than a single 180° sweep.
+- **Who handles it.** Planning the shunt (feasibility, reverse path, clearance, no cliff-edge breach) belongs to the traffic session's reverse planner and to the physics drive. This stage only reports it.
+- **Status.** Swept-path classification: automated tests passed. A shunt through these two bends: Not tested.
+
+**The truck.** `heavy_tahr`, read from `Data/Vehicles/catalogue.json` (axles, body and cab boxes, size):
+- wheelbase 5.65 m (steer axle to the tandem middle);
+- front overhang 1.31 m;
+- rear overhang 2.62 m;
+- body width 2.81 m;
+- max steer 44°.
+
+**The swept-path model.** A low-speed steady turn in the bicycle model, with the front axle on the best path across the full carriageway and no oncoming vehicle.
+
+**Envelope check against the traffic session** (`HtsDevTraffic`, `HtsEnvelope.cpp:212`, also read from `heavy_tahr`).
+- Wheelbase 5.6453, width 2.812, rear overhang 2.6196 and steer 44° agree.
+- **The front overhang differs: 1.40 m there, 1.31 m here.**
+  - The traffic session centres the 9.572 m mesh length on the vehicle origin.
+  - This session puts the rear end at the deck box and the rest in front.
+  - Neither reading is proven. The mesh bounds of `Body` decide.
+- The swept-path model is the same in both: rear axle on √(R² − L²), outer front corner √((Rr + w/2)² + (L + front)²).
+
+**Not yet compared with the physics core's turning circle.** `DRIVING.md` gives a 22.5 m outer-front diameter; this model gives 20.1 m at full lock. Reconciling the two is open.
+
+### 9.4 Tag coverage (`out/almora_ranikhet/tag_coverage.md`)
+
+**Region** (the snapshot box, 1,979 drivable ways, 3,346 km):
+- `width`: 1 way (a 2.5 m track).
+- `lanes`: 16 % of km (trunk 86 %).
+- `surface`: 16 %.
+- `maxspeed`: 12 %.
+- `lit`: 1 way.
+- `incline`, `hgv`, `maxheight`, `maxweight`, `shoulder`: 0.
+- Nodes: **2 street lamps**, 3 bus stops, 6 bus stations, 4 fuel stations, 0 passing places, 0 traffic signals; 1,456 hamlets, 449 villages, 4 towns.
+
+**Corridor A** (83 ways, 199.6 km of whole ways within 150 m of the route):
+- `width` 0 %; `lanes` 16 %; `surface` 17 %; `maxspeed` 16 %; `lit` 1 way.
+- Nodes: 0 street lamps, 1 bus stop, 4 bus stations, 2 fuel stations.
+
+**Consequences.**
+1. **Every carriageway width in the corridor is an estimate.** There are 6 from `lanes` and 77 class estimates, all labelled low confidence. Real widths need a source: a survey, photos with a measuring method, or OSM edits made under ODbL.
+2. **OSM cannot place street lamps here.** The lighting classes of the directive (§6.3) will be "unknown" almost everywhere.
+
+### 9.5 Reconciliation (OSM → processed → mesh → collision → graph)
+
+| Pair | Measured on A |
+|---|---|
+| OSM centreline → processed centreline | offset ≤ 2e-12 m; length ratio 1 ± 5e-15 (C04 / C05) |
+| processed → mesh ribbon | the centre is the processed line; half-width = final/2 at every station (by construction, guarded by C10 / C13) |
+| mesh → collision | the same vertices (C10: same box) |
+| processed → lane graph | same centreline, same final width, lanes from the width (2 lanes from 5.5 m when two-way) |
+| profile → DEM | p50 0.90 m, p95 3.63 m, max 11.3 m |
+
+The 19:1 chain cannot be reconciled the same way: its mesh, carve and graph read three different widths (§5.5).
+
+### 9.6 DEM limits (known limitation)
+
+- **SRTM GL1 is a 30 m surface model.** The steepest 100 m figure (37 % on A, 43 % on B) is canopy and cliff noise, not a road grade; the 500 m figures (12 %, 15.4 %) are plausible. A DEM is not an engineering survey.
+- **What is still needed.** A road-profile fit with a stated grade bound, or a better DEM (assessment §E.2: Copernicus GLO-30 after legal review). Until then, grades from this corridor are labelled "DEM-derived".
+
+### 9.7 What is not done yet (honest status)
+
+| Item | Status |
+|---|---|
+| Corridor as its own region / level variant in the editor (landscape at 1:1, road meshes imported, collision in Chaos) | **Not done**: needs the shared editor and the Phase 0 checkpoint. The ribbons exist as `corridor.obj` (grid metres) only. |
+| In-game drive of the Tahr through the 45 hairpins | Not tested |
+| N40 of the 19:1 generator measured against OSM | **Implemented + automated tests passed** (private copy) — see §9.9 |
+| Envelopes reconciled with the traffic session | Not done |
+| Packaged build | Not tested |
+
+### 9.9 N40 against OpenStreetMap (19:1 generator, register F-03)
+
+**The change.**
+- New `-OsmBaseline=<ExtractOsm roads.json>` on `Generate`.
+- `FHtsAcceptanceInputs::OsmSource` and `HtsLoadOsmBaseline` (new file `HtsOsmBaseline.cpp`): the drivable ways, through the run's own georef.
+- N40 walks the OSM ways instead of the input network and logs coverage per class.
+- Without the switch, N40 is unchanged, and its name now says the baseline is the input network.
+
+**Tests** (`HtsN40Tests.inc`, part of CorridorSelfTest; red seen first):
+- A way dropped by the data step is invisible to the old baseline (0 m) and found by the new one (its length ± 12 m).
+- Way ids above 2³¹ survive.
+- A missing or non-extract file is refused.
+
+**Run on the rb13 inputs** (`net_uk_v4.json`, `-PrepareOnly`, baseline `scratch/net_uk_v5/stage1_extract/roads.json`; `claude_temp/r1to1/out/n40`): **FAIL, 1,738.8 km** (game length) of drivable OSM ways lie more than 24 game m (456 m real) from the map.
+
+| Class | Coverage |
+|---|---|
+| NH | 94.8 % |
+| SH | 94.4 % |
+| MDR | 93.8 % |
+| ODR | 78.1 % |
+| VIL | 72.4 % |
+| TRK (track + service) | 66.7 % |
+
+The old baseline reported 1.48 km for the same map. Listing which of these roads were dropped on purpose (islands, stubs, dead lanes, register I111) is still open.
+
+### 9.8 How to run
+
+```
+bash claude_temp/r1to1/build.sh <tag>                         # builds HtsDevRoad1to1 under the editor lock
+bash claude_temp/r1to1/run.sh st "-Task=CorridorSelfTest"      # 147 checks
+bash claude_temp/r1to1/run.sh ex "-Task=CorridorExtract -Pbf=<central-zone.osm.pbf>;<northern-zone.osm.pbf> -Box=29.30,79.35,29.80,79.80 -Out=<snapshot.json>" 10 lock
+bash claude_temp/r1to1/run.sh ca "-Task=CorridorBuild -Snapshot=<snapshot.json> -Dem=HimalayanTruckSim/Data/Raw/dem -Catalogue=HimalayanTruckSim/Data/Vehicles/catalogue.json -Truck=heavy_tahr -Buffer=150 -Name=almora_ranikhet -Waypoints=29.5971,79.6591;29.6434,79.4322 -OutDir=<folder>"
+```
+
+OSM data © OpenStreetMap contributors, ODbL 1.0. SRTM GL1: NASA / USGS.
+
+---
+
+## 10. Impact per generator stage: improve, do not rewrite (producer requirement of 29 Oct)
+
+How to read this section:
+- **Verdicts**: KEEP / SMALL CHANGE / SUBSTANTIAL CHANGE / ARCHITECTURAL CHANGE / REPLACE / OBSOLETE AT 1:1.
+- **Effort**: engineering days as low / likely / high. **Every figure is an estimate**, made from reading the code, not measured.
+- **"Corridor" vs "whole map"**: what the 1:1 corridor level variant needs, against what a 1:1 Kumaon map would need.
+- **Line counts**: the main tree at `c7b747a95`.
+
+### 10.1 Stage table
+
+| # | Stage | Files (lines) | Verdict | Reason (from the code) | Effort L/Lk/H d (est.) | Tests: valid / to update | Data: reuse / regenerate |
+|---|---|---|---|---|---|---|---|
+| S1 | Extract | `HtsPbf.cpp` 204, `HtsOsmExtract.cpp` 562, `HtsOsm.cpp` 104, `HtsOsmControls.cpp` 42, `HtsOsmLayerExtract.cpp` 904 | **KEEP** (19:1 chain) + new corridor snapshot (done) | Keep list drops `lit`, `incline`, `est_width`, versions, timestamps and lamp / bus-stop nodes (`HtsOsmExtract.cpp:80`). The new `HtsCorridorOsm` keeps all of them | 0 / 0.5 / 1 (the snapshot itself is done) | PbfSelfTest valid; CorridorSelfTest E1-E8 new | reuse: `roads.json` is lat/lon |
+| S2 | Network build | `HtsRoadBuild.cpp` 888, `HtsRoadBuildGeom.cpp` 384, `HtsRoadBuildIo.cpp` 502, `HtsRawNetwork.cpp` 185, `HtsRoadClasses.cpp` 51 | **SUBSTANTIAL** | Projection /HScale (`:593`, `Io:487`). Width from the class table only (`:631`). Line simplify 4 m and Gaussian sigma 3-6 m, both game m (`:23-24, 594-598`). `FitProfile` class grade caps (`:613`) | corridor 0 (replaced by the corridor stage) / whole map 3 / 5 / 8 | RoadBuildSelfTest is a gate against the 19:1 Python chain: invalid at 1:1, needs new references | regenerate: game-space |
+| S3 | Routing (A* re-lay) | `HtsRouteRoads.cpp` 520 | **OBSOLETE AT 1:1** | The stage exists only because of the squeeze (`HtsRouteRoads.h:9`). At 1:1 the real hairpins survive | 0 / 0.5 / 1 (bypass) | RouteRoadsSelfTest stays for 19:1 only | none |
+| S4 | Finalize + structures | `HtsFinalize*.cpp` 4,349, `HtsBridgeGaps.cpp` 540, `HtsDataStructures.cpp` 468 | **SUBSTANTIAL** (whole map); not used by the corridor | Fill 12 / cut 16 / run 40 m and MinDeck 28-16 m, all game m (`HtsDataStructures.cpp:23`). `LsSize 8129` (`HtsFinalizePart4.h:60`). Islands, stubs and dead lanes dropped (354 km, register I111). Radius floors 6-9 m | corridor 0 / whole map 5 / 8 / 13 | Finalize* self tests are Python gates: new references needed | regenerate |
+| S5 | Prepare in Generate | `HtsRoadMesher.cpp` 1,106 (prepare `:182-725`), `HtsNetworkOps.cpp` 3,495, `HtsNetworkSimplify.cpp` 1,206, `HtsSwitchbacks.cpp` 211, `HtsGrades.cpp` 633, `HtsHairpins.cpp` 362 | **ARCHITECTURAL CHANGE** | Remove WidenRoads plus its hidden Settings copy (W1-W3). Switchbacks, OpenBends and WidenApexes are OBSOLETE AT 1:1: they move or enlarge real roads. Literal x19 at `HtsNetworkOps.cpp:1019, 1186, 1576, 1587, 1762` and `HtsNetworkSimplify.cpp:809, 821`. Grade caps 0.14 / 0.155 are game grades. About 40 reach / snap / detour thresholds in game m | corridor 4 / 7 / 12 / whole map 8 / 13 / 20 | **To update:** N09, N18 (they enforce the floor: replace with C07 / C07b); N46 (game grade); N47 (swept path from the catalogue truck); bench scenarios that assume the floor (to be counted when the floor goes; estimate 10-30). Valid: topology, junction and NaN tests | regenerate |
+| S6 | Carve + terrain | `HtsCarver.cpp` 1,994, `HtsTerrainGen.cpp` 310, `HtsHeightmap.cpp` 47, `HtsHeightField.cpp` 30 | **SUBSTANTIAL** (corridor) / **ARCHITECTURAL** (whole map) | U16 heights: ZScale 160 holds +-409.6 m about ActorZ 400 game m, so only 819 m of relief at 1:1 (`HtsGeoRef.h:21-23`). One landscape is 8,129 x 2 m = 16.3 km; corridor A is 25 x 17 km (C10). `AddDetail` noise is map-tuned and must be off at 1:1. Shoulder and drain go on every road | corridor 4 / 6 / 10 / whole map 10 / 15 / 25 | G01-G07 valid in kind, limits to recheck | regenerate the landscape; SRTM is reused |
+| S7 | Mesh (strips, pads, cells, structures, furniture) | `HtsStrip.cpp` 466, `HtsPadBuilder.cpp` 1,640, `HtsMeshCells.cpp` 153, `HtsStructures.cpp` 372, `HtsFurniture.cpp` 1,449 | **SMALL CHANGE** | Strips already read the network width. To change: shoulder from the record, not the class; fold guard reports instead of narrowing (`HtsStrip.cpp:247-283`); apex extra removed. Furniture spacing 5000/H | 2 / 4 / 7 | M01-M07, P01-P04 valid; pad and strip scenarios re-baselined | regenerate cells |
+| S8 | Collision / import | `HtsCellImport.cpp` 276 | **KEEP** + small NaN gate | Complex-as-simple; uses the same triangles as the mesh | 0.5 / 1 / 2 | add a bounds test (F-09) | regenerate |
+| S9 | Lane graph | `HtsRoadGraph*.cpp` 4,042 | **SUBSTANTIAL** | Width is measured from the strip after the fold guard (`:400`), not read from the record. Passing places are derived from shoulder and apex room (`:1243-1360`), not from evidence. Traffic's per-edge fields go in here | 3 / 5 / 8 | T01-T25 mostly valid; T09 / T17 (passing places) to replace | regenerate the graph; ids change |
+| S10 | Acceptance | `HtsAcceptance.cpp` 1,480 | **SMALL** (N40 done) + SUBSTANTIAL retune | N09 / N18 obsolete; N46 / N47 retune; corridor tests C01-C14 exist | 2 / 3 / 5 | 91 tests: about 6 change | none |
+| S11 | Level / import tools | `HtsLevelTools.cpp` 1,344, `HtsGenerate.cpp` 731, `scratch/rebake_level.sh` | **ARCHITECTURAL** (whole map) / SUBSTANTIAL (corridor) | Hard-coded 8128 half-extent (`HtsLevelTools.cpp:400, 945`). One landscape per level. World Partition grid. Large world coordinates are fine | corridor 3 / 5 / 8 / whole map 6 / 10 / 15 | none | new level |
+| S12 | Signs, gantries, buildings, env, infra | `HtsSigns*`, `HtsBuild*`, `HtsEnv*` (19,810 lines in total with the self tests) | **SUBSTANTIAL** (whole map) / not needed for the first corridor | H 19 / V 10 copies (`HtsSignsInput.h:18-22`), `LS_N 8129` (`HtsSignsNet.h:34-35`), the x10 bug (`HtsBuildingPlacer.cpp:962`), radii 100-2000 m game | corridor 1 / 3 / 5 / whole map 8 / 12 / 18 | sign and env self tests carry 19 | regenerate |
+| S13 | Game-module consumers (other owners) | `HtsJobsTrip.h:17`, `HtsJobsData.h:64`, `HtsTruckPawn.h:73`, `HtsSkyWeatherActor.h:148,171`, `HtsDriveHud.cpp:520`, `HtsVehTypes.h:76` (BrakeHeatScale), `SHtsWorldMapView.cpp`, `HtsWorldGeo.h:57-68` | **SMALL each** | The scale is read from `world_map.json`, or hard-coded 19 / 10 | 2 / 4 / 6 (owners: jobs, vehicle, sky, UI) | their own suites | per level |
+
+### 10.2 Totals (estimates)
+
+| Scope | Low | Likely | High |
+|---|---|---|---|
+| **Corridor level variant**: S5 subset, S6, S7, S8, S9, S10, S11 (plus S12 for signs) | **15 d** | **25 d** | **42 d** |
+| **Whole Kumaon map at 1:1** (S1-S13) | **45 d** | **74 d** | **116 d** |
+
+Done already, outside these totals:
+- the corridor data stage;
+- the projection;
+- the width records;
+- tag coverage;
+- the swept-path classification;
+- N40 against OSM (§9).
+
+### 10.3 The head's scan, confirmed or corrected
+
+| Claim | Verdict |
+|---|---|
+| U16 heights, ZScale 160, about +-409 m | **Confirmed**: -9.6 ... 809.6 game m about ActorZ 400. At 1:1 vertical that is 819 m of relief; Almora alone spans 1,088-1,859 m |
+| int32 `TArray` caps one heightfield near 46k vertices per side (about 93 km at 2 m) | **Confirmed arithmetic**: 46,340^2 < 2^31 |
+| 12 hard-coded 8129 / 8128 sites | **Corrected: 14 code sites** outside the tests, listed below. The self tests carry more |
+| Literal `*19.0` in `HtsNetworkOps.cpp:1019, 1186, 1576, 1587, 1762` and `HtsNetworkSimplify.cpp:809, 821` | **Confirmed**: 7 sites. Also `HtsDriveHud.cpp:520` (x19) and `HtsBuildingPlacer.cpp:962` (x10) |
+
+The 14 code sites:
+- `HtsFinalizePart4.h:60`
+- `HtsInfraStation.cpp:277`
+- `HtsRouteRoads.cpp:320`
+- `HtsSignsInput.h:27`
+- `HtsSignsNet.cpp:408`, `HtsSignsNet.h:34-35`
+- `HtsDataStructures.h:26`
+- `HtsGeoRef.h:20`
+- `HtsRawNetwork.h:27`
+- `HtsRoadBuild.h:64`
+- `HtsLevelTools.cpp:400, 945`
+- `World/Core/HtsWorldGeo.h:58`
+
+### 10.4 What 1:1 work could damage, and how it is protected
+
+| At risk | How | Protection |
+|---|---|---|
+| Traffic graph ids (`road_graph.json`) | Any re-bake renumbers roads and junctions | The corridor writes its own files under its own region and level. The Kumaon graph, level and rb13 are frozen and untouched |
+| Place and job coordinates, spawn points (game metres of the 19:1 map) | A 1:1 grid moves every position | Corridor places, jobs and spawns are generated from lat/lon on the corridor grid. Kumaon data is not edited |
+| Minimap atlases, world-map legend (1:19 text) | They assume the 19:1 scale | Separate per level; the corridor gets its own atlas. The UI scale is read from data (S13) |
+| Saves (positions) | A position in one frame is wrong in the other | A new level name. Whether the save system keys positions per level is **not verified**: to check with the save owner before the corridor level is playable |
+| The 19:1 generator | Shared code paths | Every new behaviour sits behind a new task (`CorridorExtract` / `CorridorBuild`) or an opt-in switch (`-OsmBaseline`). Bench before and after: 256 scenarios, 49,834 checks, 0 failed |
+| Old vs new comparison | none | Both stay runnable side by side: `net_uk_v4.json` + rb13 against `corridor.json` from the same `.osm.pbf` and SRTM. N40 can be run with or without the OSM baseline |
