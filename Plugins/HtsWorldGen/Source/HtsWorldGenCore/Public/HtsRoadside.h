@@ -32,7 +32,12 @@ namespace HtsRoadside
 		std::vector<Sample> Smp;
 		std::vector<EdgeRun> EdgeL, EdgeR;
 		std::vector<Hairpin> Hairpins;
+		// the formation beyond the lane limit (road I1): the shoulder, then the band of the hill-side drain / valley-side parapet. Graph v2 shoulder_l / shoulder_r when given,
+		// else the profile's class table (ResolveShoulders); < 0 = not resolved, read as 0 (the old layout: everything from the lane limit)
+		double ShoulderL = -1.0, ShoulderR = -1.0, BandM = -1.0;
 		double LaneLimit(size_t I, bool bLeft) const;            // min(hw, ml or mr)
+		double Shoulder(bool bLeft) const { const double V = bLeft ? ShoulderL : ShoulderR; return V > 0.0 ? V : 0.0; }
+		double Band() const { return BandM > 0.0 ? BandM : 0.0; }
 	};
 
 	/** A surface nothing may stand on: a junction pad or a deck (polygon in the grid frame). */
@@ -116,6 +121,8 @@ namespace HtsRoadside
 		std::string Error;
 	};
 
+	/** Fills the unresolved shoulders and bands of every road from the profile of its country: shoulder.* by highway class (prefix match, as the road generator), formation.band_m. */
+	HTSWORLDGENCORE_API void ResolveShoulders(Input& In, const Options& Opt);
 	HTSWORLDGENCORE_API bool Place(const Input& In, const Options& Opt, Result& Out);
 
 	/** The independent audit: re-measures placements against the roads, zones and ground. Returns the failed checks (empty = pass). */

@@ -52,11 +52,39 @@ The stage keeps the delineators, chevrons, signs, km and 200 m stones, drains an
 
 The remaining pieces stand beyond the level formation, where the ground falls away.
 
+## Shoulders and the band (road I1, 31 Oct)
+
+Since road I1 (`ce213e6c4`) the formation beyond the carriageway edge is: the shoulder, then a 0.6 m band (the hill-side drain or the valley-side parapet), then the cut or the 2H:1V fill.
+
+| Class | Shoulder | Source |
+|---|---|---|
+| trunk, primary, secondary (NH / SH) | 1.5 m | IRC:52-2019 Table 6.2 (verified) |
+| tertiary, unclassified (MDR / ODR) | 1.0 m | road's design value (the table cell was lost in the extraction) |
+| track, service, living_street | 0.5 m | road's design value |
+| every other class (VR) | 0.75 m | road's design value |
+| band beyond the shoulder | 0.6 m | IRC:52-2019 Table 6.2 note 5 (verified) |
+
+- **Source of the numbers:** graph v2 `shoulder_l` / `shoulder_r` when the road generator writes them (null today), else the profile's `shoulder.*` values with their `applies_to` class lists (prefix match, as the road generator). The same table as `HtsCorridorRoads.cpp` `RdsShoulderM`.
+- **Layout:**
+  - Warning signs and single chevrons stand in the earthen shoulder, plate edge 0.6 m from the carriageway (IRC:67-2012 cl.4.2: 0.6-3 m).
+  - A board too wide for the shoulder (double, triple) goes beyond the band and the drain. Behind a W-beam, everything goes behind the rail.
+  - Delineators stand at the outer edge of the usable shoulder (IRC:79-2019 cl.3.8); they may touch the drain lip.
+  - Km and 200 m stones stand beyond the shoulder and the band (IRC:8 cl.7.1; road F9).
+  - The hill drain and the catch pits sit in the band.
+  - Culvert headwalls sit at the valley formation edge, their parapet in line with the valley parapets. The headwall is committed before its catch pit, so a refused headwall leaves no orphan pit.
+  - The W-beam (when P3 runs) stands at least 0.75 m out (SP:73 cl.9.7.1) and at the shoulder edge.
+- **Audit:** nothing but drains, catch pits, culvert headwalls, barriers and parapet-top delineators may stand in the band (`in the shoulder band`).
+- **Square run (I1 build, 31 Oct):** 327,477 pieces, audit 0 failed, as built and code (396,552).
+  - Route culverts: 1.3 per km as built, 5.2 per km code.
+  - 834 culvert spots were refused because the 2.4 m deep headwall finds no footing on a fill steeper than the formation allows.
+  - Pieces short of code height: 51,865, mean 0.35 m. Pieces in the shoulder stand on the 4 m terrain grid, which cannot hold the level formation.
+- **Coordination:** the road generator does not know my culvert sites. Its valley parapet may run through a headwall; it should leave a gap there (to tell road).
+
 ## Checked against the code texts (31 Oct 2026)
 
 The code texts are in `claude_temp/irc`; tables that are images in the scans were read from rendered pages in `claude_temp/env_gap/research/irc_pages`. Every value of `IN-IRC.json` now says `verified: <file> <clause>` or `unverified: <why>`.
 
-Result: of 53 values, 34 are verified, 3 unverified, 12 our own design values and 4 photo-estimated as-built rates plus `asbuilt.delineator_one_side` (the 4 IRC:67 values were verified on 31 Oct against the real IRC:67-2012, `irc.gov.in.067.2012.txt`).
+Result: of 58 values, 36 are verified, 3 unverified and 16 our own design values (6 of them the photo-estimated as-built values, 3 road's shoulder values) (the 4 IRC:67 values were verified on 31 Oct against the real IRC:67-2012, `irc.gov.in.067.2012.txt`).
 
 **Values fixed after the check:**
 
@@ -106,9 +134,9 @@ Result: of 53 values, 34 are verified, 3 unverified, 12 our own design values an
 | P3 | W-beam on NH curves R ≤ 450 m + 20 m each side, min. 50 m, panels 4 m, a terminal at each end; culverts, signs and chevrons step behind it | SP:73 cl.9.7.1, IRC:119 cl.4.6 / 4.9 |
 | K1 | Km stones every km, left of the direction of rising chainage, 5th-km stone every 5 km, faces with the next place each way | IRC:8-1980 cl.4-7, Plates 1-2; SP:73 cl.12.3 |
 | K2 | 200 m stones at 200 / 400 / 600 / 800 m, face to the road | IRC:26-1967 |
-| S1 / S2 | Hairpin / curve warning signs 50 m ahead (hill roads), plate edge 0.6 m beyond the edge (beyond the drain or the rail where there is one), 0.6 V apart | SP:48-2023 cl.10.18.3; IRC:67-2012 cl.4.2, cl.4.8, Table 15.1; SP:73 cl.9.2.7 |
+| S1 / S2 | Hairpin / curve warning signs 50 m ahead (hill roads), plate edge 0.6 m from the carriageway in the earthen shoulder (beyond the band and the drain when it does not fit, behind the rail where there is one), 0.6 V apart | SP:48-2023 cl.10.18.3; IRC:67-2012 cl.4.2, cl.4.8, Table 15.1; SP:73 cl.9.2.7 |
 | C1 | Chevrons on the outer edge, spacing and lead from SP:48-2023 Table 10.2, one set per direction (interleaved). Board by bend: triple at hairpins, double where the deflection is over 90 deg, single otherwise; a wide board with no room steps down to the narrower one. Plates from the IRC:67-2012 drawings: single 500 x 600 (yellow, black arrow), double 1550 x 600 and triple 2300 x 600 (black, yellow 90 deg chevrons). One board per spot of the single-chevron spacing (no spacing table for double / triple: design) | SP:48-2023 Table 10.2, cl.10.18.3, cl.10.9.3 g; IRC:67-2012 Fig 15.72, 15.74, 15.75 |
-| D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m with the partner post on the other side (pairs, cl.3.10; as built the valley edge only, photo-estimated), on a parapet the parapet-top piece. Concrete post 0.9 m (cl.3.1: 800-900 mm) | SP:48-2023 cl.10.18.3 b; IRC:79-2019 cl.3.1, 3.10 |
+| D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m with the partner post on the other side (pairs, cl.3.10; as built the valley edge only, photo-estimated), on a parapet the parapet-top piece, else at the outer edge of the shoulder (cl.3.8). Concrete post 0.9 m (cl.3.1: 800-900 mm) | SP:48-2023 cl.10.18.3 b; IRC:79-2019 cl.3.1, 3.10 |
 | W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48-2023 cl.2.4.2 c, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
 | W2 | Hill-side drain (0.6 m) along the cut-face ("wall") runs of graph v2 | SP:48-2023 cl.2.4.2 a |
 
@@ -202,7 +230,6 @@ NH 109 (`chainage/NH109.json`):
     - F7 `Rock Fall Area` sign at least 100 m before (SP:48-2023 cl.10.11.1): no rock-fall sites mapped yet;
     - F11 toe wall along the lined drain;
     - F19 rumble strips (IRC:99);
-    - offsets +0.6 m when road's 1.5 m shoulder lands (R8).
 - **UE import:** the four new chevron boards and the 500 mm single need the import (Data/Furniture/RoadsideKit/import_manifest.tsv) before RoadsideLevel runs on the main map.
 
 - **Earth V-drain** on the stone side (Ranikhet-1 photo): a photo-estimated rule.

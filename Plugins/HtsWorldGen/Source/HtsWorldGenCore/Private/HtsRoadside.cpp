@@ -188,7 +188,30 @@ namespace HtsRoadside
 				}
 				return false;
 			}
-			/** Free footprint: no corner forbidden and no overlap with a piece already placed (Ignore: rules whose pieces may touch it). */
+			/** In the band beyond the shoulder of a road (road I1: the hill-side drain, the valley-side parapet; IRC:52-2019 Table 6.2 note 5): only resolved roads have one. */
+			bool InBand(double X, double Y) const
+			{
+				auto It = Segs.find(Key(static_cast<int>(std::floor(X / CellM)), static_cast<int>(std::floor(Y / CellM))));
+				if (It == Segs.end()) return false;
+				for (const auto& [r, i] : It->second)
+				{
+					const Road& Rd = In.Roads[static_cast<size_t>(r)];
+					if (Rd.Band() <= 0.0 || Rd.Bridge || Rd.Tunnel) continue;
+					const Sample& A = Rd.Smp[static_cast<size_t>(i)]; const Sample& B = Rd.Smp[static_cast<size_t>(i) + 1];
+					const double Dx = B.X - A.X, Dy = B.Y - A.Y, L2 = Dx * Dx + Dy * Dy;
+					if (L2 <= 0) continue;
+					const double T = ((X - A.X) * Dx + (Y - A.Y) * Dy) / L2;
+					if (T < 0.0 || T > 1.0) continue;   // beside this segment only (a road end or a junction arm is not its band)
+					const double D = std::hypot(X - (A.X + T * Dx), Y - (A.Y + T * Dy));
+					const bool bLeft = (X - A.X) * (-Dy) + (Y - A.Y) * Dx >= 0;
+					const double In0 = (1 - T) * Rd.LaneLimit(static_cast<size_t>(i), bLeft) + T * Rd.LaneLimit(static_cast<size_t>(i) + 1, bLeft) + Rd.Shoulder(bLeft);
+					if (D > In0 + LaneTolM && D < In0 + Rd.Band() - LaneTolM) return true;
+				}
+				return false;
+			}
+			/** The pieces that belong in the band: the hill drain and its catch pits, the culvert headwalls (their parapet in line with the valley parapets), the barriers, a delineator on a parapet. */
+			static bool BandPiece(const Placement& P) { return P.Rule == "W2" || P.Rule == "P1" || P.Rule == "P2" || P.Rule == "P3" || P.Mesh == "SM_HTS_Rd_CatchPit" || P.Mesh.rfind("SM_HTS_Rd_Culvert_Head", 0) == 0 || P.Mesh == "SM_HTS_Rd_Delineator_Parapet"; }
+			/** Free footprint: no corner forbidden or (unless it belongs there) in a shoulder band, no overlap with a piece already placed (Ignore: rules whose pieces may touch it). */
 			bool Free(const Placement& P, std::string* Why = nullptr, const std::string& IgnoreRule = std::string())
 			{
 				auto It = In.Kit.find(P.Mesh);
@@ -196,6 +219,7 @@ namespace HtsRoadside
 				const Rect Rc = RectOf(P, It->second);
 				double Px[5], Py[5]; Corners(Rc, Px, Py);
 				for (int k = 0; k < 5; ++k) if (Forbidden(Px[k], Py[k], Why)) return false;
+				if (!BandPiece(P)) for (int k = 0; k < 5; ++k) if (InBand(Px[k], Py[k])) { if (Why) *Why = "in the shoulder band (the drain / the road's parapet)"; return false; }
 				Sync();
 				const int Ci = static_cast<int>(std::floor(P.X / CellM)), Cj = static_cast<int>(std::floor(P.Y / CellM));
 				for (int di = -1; di <= 1; ++di) for (int dj = -1; dj <= 1; ++dj)
@@ -422,6 +446,21 @@ namespace HtsRoadside
 			return 0.0;
 		}
 
+		/** The shoulder by class from the profile: shoulder.* with their applies_to class lists, prefix match (trunk_link is a trunk, as the road generator reads it). */
+		double ClassShoulderM(const Profile& Pr, const std::string& Highway)
+		{
+			for (const char* Key : { "shoulder.track_m", "shoulder.nh_sh_m", "shoulder.mdr_m" })
+			{
+				auto It = Pr.Classes.find(Key);
+				if (!Pr.Has(Key) || It == Pr.Classes.end()) continue;
+				for (const std::string& Cl : It->second) if (Highway.rfind(Cl, 0) == 0) return Pr.N(Key);
+			}
+			return Pr.Has("shoulder.other_m") ? Pr.N("shoulder.other_m") : 0.0;
+		}
+		/** The shoulder of a road on one side (graph v2 or resolved, else the class table: a test that calls one rule) and the band beyond it. */
+		double ShM(const Road& Rd, const Profile& Pr, bool bLeft) { const double V = bLeft ? Rd.ShoulderL : Rd.ShoulderR; return V >= 0.0 ? V : ClassShoulderM(Pr, Rd.Highway); }
+		double BdM(const Road& Rd, const Profile& Pr) { return Rd.BandM >= 0.0 ? Rd.BandM : (Pr.Has("formation.band_m") ? Pr.N("formation.band_m") : 0.0); }
+
 		/** A W-beam stands on this edge near s: pieces go behind it (its face offset + the rail depth + the post clearance). */
 		double RailBeside(Ctx& C, const Profile& Pr, int Ri, double S, bool bLeft)
 		{
@@ -429,7 +468,19 @@ namespace HtsRoadside
 			double X, Y, Z; const double L = G.Lane(S, bLeft) + 1.0; G.At(S, bLeft ? L : -L, X, Y, Z);
 			bool bRail = false;
 			C.ForNear(X, Y, 10.0, [&](const Placement& Q) { if (Q.Rule == "P3" && Q.Road == Ri && Q.Side == (bLeft ? 'L' : 'R') && std::fabs(Q.S - S) < 6.0) bRail = true; });
-			return bRail ? Pr.N("wbeam.offset_m") + 0.087 + 0.3 : 0.0;
+			return bRail ? std::max(Pr.N("wbeam.offset_m"), ShM(C.In.Roads[static_cast<size_t>(Ri)], Pr, bLeft)) + 0.087 + 0.3 : 0.0;
+		}
+
+		/** Where the near edge of a plate Width wide goes, from the lane limit: IRC:67-2012 cl.4.2 allows 0.6-3 m from the carriageway edge, so it stands in the earthen
+		 *  shoulder when it fits there; else beyond the band (and the drain, 0.2 m wider than the band). Without a shoulder: beyond the drain or the rail, as before. */
+		double NearEdge(Ctx& C, const Profile& Pr, int Ri, double S, bool bLeft, double Lateral, double Width)
+		{
+			const Road& Rd = C.In.Roads[static_cast<size_t>(Ri)];
+			const double Sh = ShM(Rd, Pr, bLeft), Extra = std::max(DrainBeside(C, Pr, Ri, S, bLeft), RailBeside(C, Pr, Ri, S, bLeft));
+			if (Sh <= 0.0) return std::max(Lateral, Extra + 0.1);
+			if (RailBeside(C, Pr, Ri, S, bLeft) > 0.0) return std::max({ Lateral, Extra + 0.1, Sh + BdM(Rd, Pr) + 0.1 });   // behind the rail (it carries the sheeting), clear of its band
+			if (Lateral + Width <= Sh - 0.05) return Lateral;
+			return std::max(Lateral, Sh + std::max(BdM(Rd, Pr), Extra) + 0.1);
 		}
 
 		// ---- W-beam (P3) and parapets (P1 / P2) ----
@@ -469,7 +520,7 @@ namespace HtsRoadside
 		void PlaceWBeam(Ctx& C, int Ri, const Profile& Pr, bool bLeft, double A, double B)
 		{
 			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
-			const double Panel = Pr.N("wbeam.panel_m"), Off = Pr.N("wbeam.offset_m");
+			const double Panel = Pr.N("wbeam.panel_m"), Off = std::max(Pr.N("wbeam.offset_m"), ShM(C.In.Roads[static_cast<size_t>(Ri)], Pr, bLeft));   // SP:73 cl.9.7.1 at least 0.75 m; beyond an earthen shoulder
 			const int Dir = bLeft ? 1 : -1;                         // panels run so that their -Y faces the road
 			double S = bLeft ? A : B;
 			const double SEnd = bLeft ? B : A;
@@ -523,7 +574,7 @@ namespace HtsRoadside
 					const double K = G.Curv(Sc), Inner = (bLeft ? K : -K);
 					double Sag = 0.0;
 					if (Inner > 1e-6) { const double Re = std::max(1.0, 1.0 / Inner - G.Lane(Sc, bLeft)); Sag = L * L / (8.0 * Re); }
-					Placement P = Beside(C, Ri, Sc, bLeft, Sag, Name);
+					Placement P = Beside(C, Ri, Sc, bLeft, ShM(C.In.Roads[static_cast<size_t>(Ri)], Pr, bLeft) + Sag, Name);
 					C.Commit(P, "P2", Pr, Ri, Sc, RoadZAt(C, Ri, Sc));
 					S += L + Gap[0] + Rng.Next() * (Gap[1] - Gap[0]);
 				}
@@ -641,7 +692,8 @@ namespace HtsRoadside
 				const Road& Rd = In.Roads[static_cast<size_t>(Ri)];
 				bool bWall = false; for (const EdgeRun& E : (bLeft ? Rd.EdgeL : Rd.EdgeR)) if (S >= E.S0 && S <= E.S1 && E.Kind == "wall") bWall = true;
 				const double Drain = (bWall && Pr.Has("drain.side_w_m")) ? Pr.N("drain.side_w_m") + 0.2 : 0.0;
-				Placement P = Beside(C, Ri, S, bLeft, Off + Drain, Mesh);
+				const double Sh = ShM(Rd, Pr, bLeft);
+				Placement P = Beside(C, Ri, S, bLeft, Sh > 0.0 ? Sh + std::max(BdM(Rd, Pr), Drain) + Off : Off + Drain, Mesh);
 				const double H = RsDeg(C.Geos[static_cast<size_t>(Ri)].SegHeading(S));
 				P.Yaw = bSquare ? H + (bFwd ? 0.0 : 180.0) : H + (bLeft ? 90.0 : -90.0);
 				P.Sx = 1.0;
@@ -704,9 +756,8 @@ namespace HtsRoadside
 				const std::string Mesh = std::string("SM_HTS_Rd_SignW_") + (B.bHairpin ? "Hairpin" : "Curve") + (bTurnLeft ? "L" : "R");
 				const bool bLeft = bFwd;   // left of the approaching traffic
 				Placement P = Beside(C, RoadIdx, S, bLeft, 0.0, Mesh);
-				// the plate edge 0.6 m beyond the edge, or beyond the hill drain / behind the rail where there is one (cl.4.2 allows 0.6-3 m)
-				const double Extra = std::max(DrainBeside(C, Pr, RoadIdx, S, bLeft), RailBeside(C, Pr, RoadIdx, S, bLeft));
-				const double L = G.Lane(S, bLeft) + std::max(Pr.N("sign.lateral_m"), Extra + 0.1) + Pr.N("sign.plate_half_m");
+				// the plate edge 0.6 m beyond the carriageway edge in the shoulder, else beyond the band / the hill drain / the rail (cl.4.2 allows 0.6-3 m)
+				const double L = G.Lane(S, bLeft) + NearEdge(C, Pr, RoadIdx, S, bLeft, Pr.N("sign.lateral_m"), 2.0 * Pr.N("sign.plate_half_m")) + Pr.N("sign.plate_half_m");
 				double X, Y, Z; G.At(S, bLeft ? L : -L, X, Y, Z);
 				P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
 				bool bClose = false;
@@ -766,7 +817,6 @@ namespace HtsRoadside
 				for (double S : Ss)
 				{
 					if (S < 0 || S > G.Len) continue;
-					const double Extra = std::max(DrainBeside(C, Pr, RoadIdx, S, bOuterLeft), RailBeside(C, Pr, RoadIdx, S, bOuterLeft));
 					// a wide board with no room (the ground falls away, a piece in the way) steps down to the narrower one: the spot keeps a chevron
 					const size_t Sk = Out.Skips.size();
 					bool bPlaced = false;
@@ -776,7 +826,8 @@ namespace HtsRoadside
 						if (!In.Kit.count(Mesh)) continue;
 						Placement P = Beside(C, RoadIdx, S, bOuterLeft, 0.0, Mesh);
 						const KitPiece& K = In.Kit.at(Mesh);
-						double X, Y, Z; const double L = G.Lane(S, bOuterLeft) + std::max(Pr.N("chevron.offset_m"), Extra + 0.1) + 0.5 * (K.Bbox[3] - K.Bbox[2]);
+						const double W = K.Bbox[3] - K.Bbox[2];
+						double X, Y, Z; const double L = G.Lane(S, bOuterLeft) + NearEdge(C, Pr, RoadIdx, S, bOuterLeft, Pr.N("chevron.offset_m"), W) + 0.5 * W;
 						G.At(S, bOuterLeft ? L : -L, X, Y, Z);
 						P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
 						bPlaced = C.Commit(P, "C1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S));
@@ -802,7 +853,8 @@ namespace HtsRoadside
 			// a parapet block on this edge within reach: the post goes on top of it (IRC:79 cl.3.6 / 3.8)
 			const Placement* Best = nullptr; double BestD = 1e300;
 			bool bRail = false;
-			double Qx, Qy, Qz; const double Ql = G.Lane(S, bLeft) + 0.5; G.At(S, bLeft ? Ql : -Ql, Qx, Qy, Qz);
+			const double Sh = ShM(In.Roads[static_cast<size_t>(RoadIdx)], Pr, bLeft);
+			double Qx, Qy, Qz; const double Ql = G.Lane(S, bLeft) + Sh + 0.5; G.At(S, bLeft ? Ql : -Ql, Qx, Qy, Qz);
 			C.ForNear(Qx, Qy, 10.0, [&](const Placement& Q)
 			{
 				if (Q.Road != RoadIdx || Q.Side != (bLeft ? 'L' : 'R')) return;
@@ -823,7 +875,11 @@ namespace HtsRoadside
 				C.Commit(P, "D1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), true, "P2");
 				return;
 			}
-			C.Commit(Beside(C, RoadIdx, S, bLeft, Pr.N("delineator.offset_m") + DrainBeside(C, Pr, RoadIdx, S, bLeft), "SM_HTS_Rd_Delineator_Conc"), "D1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S));
+			// the outer edge of the usable shoulder (cl.3.8): the post's back 0.05 m inside it; without a shoulder offset_m beyond the lane (beyond the hill drain)
+			const KitPiece* Kd = In.Kit.count("SM_HTS_Rd_Delineator_Conc") ? &In.Kit.at("SM_HTS_Rd_Delineator_Conc") : nullptr;
+			const double Kw = Kd ? Kd->Bbox[3] - Kd->Bbox[2] : 0.15;
+			const double Od = Sh > 0.0 ? std::max(0.05, Sh - Kw - 0.05) : Pr.N("delineator.offset_m") + DrainBeside(C, Pr, RoadIdx, S, bLeft);
+			C.Commit(Beside(C, RoadIdx, S, bLeft, Od, "SM_HTS_Rd_Delineator_Conc"), "D1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), true, Sh > 0.0 ? "W2" : "");   // it may touch the drain's lip
 		};
 		std::vector<std::pair<double, double>> CurveSpans;
 		for (const Curve& Cv : Curves(In.Roads[static_cast<size_t>(RoadIdx)], Pr.N("delineator.r_max"), Pr.N("delineator.min_turn_deg")))
@@ -894,14 +950,17 @@ namespace HtsRoadside
 				if (!std::isfinite(Gl) || !std::isfinite(Gr)) { Out.Skips.push_back({ "W1", "no ground", RoadIdx, S }); continue; }
 				const bool bValleyLeft = Gl < Gr;
 				const double Rz = RoadZAt(C, RoadIdx, S);
-				Placement Pit = Beside(C, RoadIdx, S, !bValleyLeft, 0.0, "SM_HTS_Rd_CatchPit");
-				if (!C.Commit(Pit, "W1", Pr, RoadIdx, S, Rz)) continue;
-				// behind a W-beam the headwall (with its own parapet) stands behind the rail, and the rail carries the reflective sheeting instead of hazard markers (IRC:79 cl.3.6)
+				const double ShH = ShM(Rd, Pr, !bValleyLeft), ShV = ShM(Rd, Pr, bValleyLeft);
+				// behind a W-beam the headwall (with its own parapet) stands behind the rail, and the rail carries the reflective sheeting instead of hazard markers (IRC:79 cl.3.6);
+				// else at the formation edge beyond the shoulder, its parapet in line with the valley parapets (in the band)
 				const double Rail = RailBeside(C, Pr, RoadIdx, S, bValleyLeft);
-				Placement Hw = Beside(C, RoadIdx, S, bValleyLeft, Rail, "SM_HTS_Rd_Culvert_Head_D1200");
+				Placement Hw = Beside(C, RoadIdx, S, bValleyLeft, Rail > 0 ? Rail : ShV, "SM_HTS_Rd_Culvert_Head_D1200");
 				const KitPiece& K = In.Kit.at(Hw.Mesh);
 				// the piece's road level is its parapet foot (0.6 m under its top): that is its code height; on a falling slope it goes down to its footing (or out, when deeper than the formation allows)
+				// the headwall first: a refused headwall leaves no catch pit behind (an inlet with no outlet)
 				if (!C.Commit(Hw, "W1", Pr, RoadIdx, S, Rz - (K.Bbox[5] - 0.6))) continue;
+				Placement Pit = Beside(C, RoadIdx, S, !bValleyLeft, ShH, "SM_HTS_Rd_CatchPit");
+				if (!C.Commit(Pit, "W1", Pr, RoadIdx, S, Rz)) continue;
 				// object hazard markers before the headwall for both directions (it stands within 3 m of the edge)
 				if (Rail > 0) continue;
 				const double Half = 0.5 * (K.Bbox[1] - K.Bbox[0]) + 0.6;
@@ -910,7 +969,7 @@ namespace HtsRoadside
 					const bool bFwd = Way == 0;
 					const double So = S + (bFwd ? -Half : Half);
 					const bool bTrafficLeft = bFwd == bValleyLeft;   // the marker stands on the traffic's left
-					Placement M = Beside(C, RoadIdx, So, bValleyLeft, 0.05, bTrafficLeft ? "SM_HTS_Rd_HazardMarker_L" : "SM_HTS_Rd_HazardMarker_R");
+					Placement M = Beside(C, RoadIdx, So, bValleyLeft, ShV > 0.0 ? std::max(0.05, ShV - 0.35) : 0.05, bTrafficLeft ? "SM_HTS_Rd_HazardMarker_L" : "SM_HTS_Rd_HazardMarker_R");
 					M.Yaw = RsDeg(G.SegHeading(So)) + (bFwd ? 0.0 : 180.0); M.Sx = 1.0;
 					C.Commit(M, "W1", Pr, RoadIdx, So, RoadZAt(C, RoadIdx, So));
 				}
@@ -927,15 +986,32 @@ namespace HtsRoadside
 				if (E.Kind != "wall") continue;
 				for (double S = std::max(0.0, E.S0); S + Panel <= std::min(E.S1, G.Len) + 1e-6; S += Panel)
 				{
-					Placement P = Beside(C, RoadIdx, S, bLeft, 0.0, "SM_HTS_Rd_Drain_L4", 1);
-					P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S));
-					double X2, Y2, Z2; G.At(S + Panel, bLeft ? G.Lane(S + Panel, true) + 0.4 : -(G.Lane(S + Panel, false) + 0.4), X2, Y2, Z2);
+					const double Sh = ShM(Rd, Pr, bLeft);
+					Placement P = Beside(C, RoadIdx, S, bLeft, Sh, "SM_HTS_Rd_Drain_L4", 1);
+					P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)); P.Rule = "W2";
+					double X2, Y2, Z2; G.At(S + Panel, bLeft ? G.Lane(S + Panel, true) + Sh + 0.4 : -(G.Lane(S + Panel, false) + Sh + 0.4), X2, Y2, Z2);
 					P.Yaw = RsDeg(std::atan2(Y2 - P.Y, X2 - P.X));
 					std::string Why;
 					if (!C.Free(P, &Why, "W2")) continue;   // a catch pit or a junction: the drain breaks there (its own panels touch end to end)
 					C.Commit(P, "W2", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false);
 				}
 			}
+		}
+	}
+
+	void ResolveShoulders(Input& In, const Options& Opt)
+	{
+		for (Road& R : In.Roads)
+		{
+			if (R.Smp.empty()) continue;
+			const Sample& M = R.Smp[R.Smp.size() / 2];
+			std::string Country = In.Country ? In.Country(M.X, M.Y) : Opt.DefaultCountry;
+			if (Country.empty()) Country = Opt.DefaultCountry;
+			auto It = In.Profiles.find(Country);
+			if (It == In.Profiles.end()) continue;
+			if (R.ShoulderL < 0.0) R.ShoulderL = ClassShoulderM(It->second, R.Highway);
+			if (R.ShoulderR < 0.0) R.ShoulderR = ClassShoulderM(It->second, R.Highway);
+			if (R.BandM < 0.0) R.BandM = It->second.Has("formation.band_m") ? It->second.N("formation.band_m") : 0.0;
 		}
 	}
 
@@ -946,6 +1022,7 @@ namespace HtsRoadside
 		Input Clean = In;
 		for (Road& R : Clean.Roads)
 			R.Smp.erase(std::remove_if(R.Smp.begin(), R.Smp.end(), [](const Sample& Sm) { return !std::isfinite(Sm.X) || !std::isfinite(Sm.Y) || !std::isfinite(Sm.Z) || !std::isfinite(Sm.S) || !std::isfinite(Sm.Hw); }), R.Smp.end());
+		ResolveShoulders(Clean, Opt);
 		auto ProfileAt = [&](double X, double Y, std::string& Country) -> const Profile*
 		{
 			Country = Clean.Country ? Clean.Country(X, Y) : Opt.DefaultCountry;
@@ -983,9 +1060,10 @@ namespace HtsRoadside
 		return true;
 	}
 
-	std::vector<std::string> Audit(const Input& In, const Options&, const std::vector<Placement>& P)
+	std::vector<std::string> Audit(const Input& InRaw, const Options& Opt, const std::vector<Placement>& P)
 	{
 		std::vector<std::string> F;
+		Input In = InRaw; ResolveShoulders(In, Opt);   // the shoulder bands as Place saw them
 		Result Tmp; Ctx C(In, Tmp);
 		char Buf[256];
 		for (size_t k = 0; k < P.size(); ++k)
@@ -998,6 +1076,7 @@ namespace HtsRoadside
 			double Px[5], Py[5]; Corners(RectOf(Q, It->second), Px, Py);
 			std::string Why;
 			for (int c = 0; c < 5; ++c) if (C.Forbidden(Px[c], Py[c], &Why)) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): %s", k, Q.Mesh.c_str(), Q.X, Q.Y, Why.c_str()); F.push_back(Buf); break; }
+			if (!Ctx::BandPiece(Q)) for (int c = 0; c < 5; ++c) if (C.InBand(Px[c], Py[c])) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): in the shoulder band (the drain / the road's parapet)", k, Q.Mesh.c_str(), Q.X, Q.Y); F.push_back(Buf); break; }
 			double Gc = NAN; const double G = C.GroundMin(Q, &Gc);
 			if (!std::isfinite(G)) { F.push_back("piece " + std::to_string(k) + ": no ground under it"); continue; }
 			const KitPiece& K = It->second;

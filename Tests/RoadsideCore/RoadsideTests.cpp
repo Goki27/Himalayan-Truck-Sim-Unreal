@@ -90,8 +90,9 @@ namespace
 		}
 	}
 
-	// ground: the carve's verge (0.45 m under the road, flat VergeM wide), then per side a fall or rise with the given slope (fall per m) inside [S0, S1]; flat elsewhere
-	struct Side { double S0 = 0, S1 = 0, Slope = 0; };
+	// ground: the carve's verge (0.45 m under the road, flat VergeM wide), then per side a fall or rise with the given slope (fall per m) inside [S0, S1]; flat elsewhere.
+	// Fill > 0: road I1's fill face (2H:1V, IRC:SP:73 cl.4.2.3.2) for Fill m beyond the verge before the natural slope
+	struct Side { double S0 = 0, S1 = 0, Slope = 0, Fill = 0; };
 	std::function<double(double, double)> GroundOf(const Road& R, Side L, Side Rr, double VergeM = 2.2)
 	{
 		return [R, L, Rr, VergeM](double X, double Y) -> double
@@ -103,7 +104,7 @@ namespace
 			const double Out = std::fabs(Lat) - Hw - VergeM;
 			const Side& Sd = Lat >= 0 ? L : Rr;
 			double Z = Zr - 0.45;
-			if (Out > 0 && S >= Sd.S0 && S <= Sd.S1) Z -= Sd.Slope * Out;
+			if (Out > 0 && S >= Sd.S0 && S <= Sd.S1) Z -= Sd.Slope > 0 && Sd.Fill > 0 ? 0.5 * std::min(Out, Sd.Fill) + Sd.Slope * std::max(0.0, Out - Sd.Fill) : Sd.Slope * Out;
 			return Z;
 		};
 	}
@@ -188,14 +189,14 @@ namespace
 		{
 			bLeft &= P.Side == 'L' && P.Y > 0;
 			bInRun &= P.S > 95 && P.S < 205;
-			bFace &= std::fabs((P.Y - 0.225) - 3.5) < 0.02;          // inner face at the lane limit (SP:48: follows the road edge)
+			bFace &= std::fabs((P.Y - 0.225) - (3.5 + 1.5)) < 0.02;  // inner face at the shoulder edge (road I1: the parapet in the band beyond the 1.5 m shoulder, IRC:52-2019 Table 6.2)
 			const double L = 2 * HalfLen(P.Mesh);
 			bLen &= (L == 2.0 || L == 3.0 || L == 4.0);
 			bClause &= P.Rule == "P2" && P.Clause.find("SP:48") != std::string::npos;
 		}
 		T.Check(bLeft, "P1: only the valley (left) side"); T.Check(bInRun, "P1: only where the ground falls");
-		T.Check(bFace, "P2: inner face at the lane limit"); T.Check(bLen, "P2: blocks of 2 / 3 / 4 m"); T.Check(bClause, "P2: rule and clause carried");
-		bool bBand = true; for (const Placement& P : B) bBand &= P.Y + 0.225 <= 3.5 + GIrc.N("parapet.thick_m") + 1e-6;
+		T.Check(bFace, "P2: inner face at the shoulder edge"); T.Check(bLen, "P2: blocks of 2 / 3 / 4 m"); T.Check(bClause, "P2: rule and clause carried");
+		bool bBand = true; for (const Placement& P : B) bBand &= P.Y + 0.225 <= 3.5 + 1.5 + GIrc.N("parapet.thick_m") + 1e-6;
 		T.Check(bBand, "P2: the blocks stand inside the parapet band (IRC:52-2019 Table 6.2 note 5: usual width 0.6 m)");
 		bool bGap = true;
 		for (size_t i = 0; i + 1 < B.size(); ++i)
@@ -471,13 +472,73 @@ namespace
 		}
 	}
 
+	/** Road I1 (31 Oct): carriageway | shoulder (IRC:52-2019 Table 6.2, NH / SH 1.5 m) | 0.6 m band (the hill-side drain, the valley-side parapet: Note 5) | the slope.
+	 *  The band is the drain's and the road generator's barriers'; signs may stand in the earthen shoulder (IRC:67-2012 cl.4.2: 0.6-3 m from the carriageway edge),
+	 *  delineators at the edge of the usable shoulder (IRC:79-2019 cl.3.8), km stones beyond the shoulders (IRC:8 cl.7.1). */
+	void TestShoulders(FT& T)
+	{
+		Input In; In.Profiles["IN"] = GIrc;
+		for (const char* H : { "trunk", "trunk_link", "tertiary", "residential", "track", "service" }) { Road R = MakeRoad(Straight(100)); R.Highway = H; In.Roads.push_back(R); }
+		Road G = MakeRoad(Straight(100)); G.Highway = "trunk"; G.ShoulderL = 0.9; In.Roads.push_back(G);
+		ResolveShoulders(In, Options());
+		const double Want[] = { 1.5, 1.5, 1.0, 0.75, 0.5, 0.5 };
+		bool bCls = true; for (int i = 0; i < 6; ++i) bCls &= std::fabs(In.Roads[static_cast<size_t>(i)].Shoulder(true) - Want[i]) < 1e-9 && std::fabs(In.Roads[static_cast<size_t>(i)].Shoulder(false) - Want[i]) < 1e-9;
+		T.Check(bCls, "shoulders by class as road's I1: NH / SH 1.5 (IRC:52-2019 Table 6.2), MDR / ODR 1.0, VR 0.75, tracks 0.5");
+		T.Check(In.Roads[6].Shoulder(true) == 0.9 && In.Roads[6].Shoulder(false) == 1.5, "a shoulder given by the graph (shoulder_l) wins; the other side from the class");
+		T.Check(In.Roads[0].Band() == 0.6, "the drain / parapet band 0.6 m (IRC:52-2019 Table 6.2 note 5)");
+		{
+			// graph v2: shoulder_l / shoulder_r as numbers win; null (today's graphs) or a negative value fall back to the class table
+			const char* Js = R"({"schema":2,"roads":[{"way":1,"highway":"trunk","shoulder_l":0.9,"shoulder_r":null,"samples":[[0,0,0,1000,3.5],[10,10,0,1000,3.5]]},)"
+				R"({"way":2,"highway":"trunk","shoulder_l":-2,"samples":[[0,0,0,1000,3.5],[10,10,0,1000,3.5]]}]})";
+			Graph Gv; std::string Err;
+			const bool bOk = LoadGraphV2(Js, Gv, Err);
+			Input Ig; Ig.Profiles["IN"] = GIrc; if (bOk) Ig.Roads = Gv.Roads;
+			ResolveShoulders(Ig, Options());
+			T.Check(bOk && Ig.Roads.size() == 2 && Ig.Roads[0].Shoulder(true) == 0.9 && Ig.Roads[0].Shoulder(false) == 1.5 && Ig.Roads[1].Shoulder(true) == 1.5,
+				"graph shoulder_l read, null and negative fall back to the class table (" + Err + ")");
+		}
+		{
+			Input Np = In; Profile E; std::string Err; LoadProfile("{\"id\":\"NP-DoR\",\"country\":\"NP\",\"drive\":\"left\",\"rules\":{},\"values\":{}}", E, Err);
+			for (Road& R : Np.Roads) { R.ShoulderL = R.ShoulderR = -1; R.BandM = -1; }
+			Np.Profiles["IN"] = E; ResolveShoulders(Np, Options());
+			T.Check(Np.Roads[0].Shoulder(true) == 0 && Np.Roads[0].Band() == 0, "a profile without shoulder values: none (the old lane-edge layout)");
+		}
+		// a trunk straight: a cut on the left (the drain), a fill on the right (delineators on straights, as built the valley edge)
+		Road R = MakeRoad(Straight(1200)); R.Highway = "trunk";
+		R.EdgeL = { { 0, 1200, "wall", 0.5 } }; R.EdgeR = { { 0, 1200, "drop", -0.5 } };
+		Input I = MakeInput(R, GroundOf(R, { 0, 1200, -0.8 }, { 0, 1200, 2.0, 2.0 }, 2.1));
+		Options O; O.SkipRules = { "P1", "P2", "P3" }; Result Res;
+		ResolveShoulders(I, O); Place(I, O, Res);
+		auto Out = [&](const Placement& P) { double S, Lat; Locate(R, P.X, P.Y, S, Lat); return std::fabs(Lat) - 3.5; };   // the piece's origin beyond the carriageway edge
+		bool bDr = !Of(Res, "SM_HTS_Rd_Drain_L4").empty(); for (const Placement& P : Of(Res, "SM_HTS_Rd_Drain_L4")) bDr &= Out(P) >= 1.5 - 0.01 && Out(P) <= 1.5 + 0.8 + 0.01;
+		T.Check(bDr, "W2: the hill-side drain lies in the band beyond the 1.5 m shoulder");
+		std::vector<Placement> Dl = Of(Res, "SM_HTS_Rd_Delineator");
+		bool bDl = !Dl.empty(); for (const Placement& P : Dl) bDl &= Out(P) >= 1.5 - 0.3 && Out(P) <= 1.5;
+		T.Check(bDl, "D1: posts at the outer edge of the usable shoulder (IRC:79-2019 cl.3.8)");
+		bool bPit = true; for (const Placement& P : Of(Res, "SM_HTS_Rd_CatchPit")) bPit &= Out(P) >= 1.5 - 0.01;
+		bool bHw = !Of(Res, "SM_HTS_Rd_Culvert_Head").empty(); for (const Placement& P : Of(Res, "SM_HTS_Rd_Culvert_Head")) bHw &= Out(P) >= 1.5 - 0.01;
+		T.Check(bPit && bHw, "W1: the catch pit in the hill-side band, the headwall at the valley formation edge (in line with the parapets)");
+		const std::vector<std::string> Fails = Audit(I, O, Res.P);
+		T.Check(Fails.empty(), "audit clean with the shoulders (" + (Fails.empty() ? std::string() : Fails[0]) + ")");
+		// break: a delineator planted in the valley band (where the road generator's parapet stands) is caught
+		if (!Dl.empty())
+		{
+			std::vector<Placement> Bad = Res.P; Placement P = Dl[0];
+			double S, Lat; Locate(R, P.X, P.Y, S, Lat); const double Sg = Lat >= 0 ? 1.0 : -1.0;
+			P.Y += Sg * 0.35;   // the straight runs along +x: lateral = y
+			Bad.push_back(P);
+			bool bCaught = false; for (const std::string& F : Audit(I, O, Bad)) bCaught |= F.find("shoulder band") != std::string::npos;
+			T.Check(bCaught, "audit: a piece in the drain / parapet band is caught");
+		}
+	}
+
 	void TestDrainage(FT& T)
 	{
 		// 1 km with a wavy profile (lows every 70 m), a wall on the left and a fall on the right
 		auto Zf = [](double S) { return 1000.0 + 0.04 * S + 0.6 * std::sin(S * 2 * kPi / 70.0); };
 		Road R = MakeRoad(Straight(1000), Zf);
 		R.EdgeL = { { 0, 1000, "wall", 0.5 } }; R.EdgeR = { { 0, 1000, "drop", -0.5 } };
-		Input In = MakeInput(R, GroundOf(R, { 0, 1000, -0.8 }, { 0, 1000, 2.0 }));
+		Input In = MakeInput(R, GroundOf(R, { 0, 1000, -0.8 }, { 0, 1000, 0.5 }, 2.1));   // road I1: 1.5 m shoulder + 0.6 m band, fill 2H:1V (IRC:SP:73 cl.4.2.3.2)
 		Options O; O.Density = "code"; Result Res;
 		Drainage(In, O, 0, GIrc, Res);
 		std::vector<Placement> Hw = Of(Res, "SM_HTS_Rd_Culvert_Head");
@@ -614,7 +675,7 @@ namespace
 			Result Res; Place(In, O, Res);
 			T.Check(Res.P.empty(), "classes: a track gets no signs, chevrons, barriers or delineators (" + std::to_string(Res.P.size()) + ")");
 		}
-		// the outer edge of a curve is a cut face with the hill drain: delineators, chevrons and sign posts stand beyond the drain
+		// the outer edge of a curve is a cut face with the hill drain beyond the 1.5 m shoulder: delineators at the shoulder edge (IRC:79 cl.3.8), chevrons in the earthen shoulder (IRC:67 cl.4.2), clear of the drain
 		{
 			Road R = MakeRoad(Bend(200, 30, -120, 200));   // a right turn: the outer edge is the left side
 			R.EdgeL = { { 0, 1000, "wall", 0.5 } };
@@ -625,10 +686,12 @@ namespace
 			{
 				if (P.Side != 'L' || (P.Rule != "D1" && P.Rule != "C1")) continue;
 				(P.Rule == "D1" ? NDel : NChev)++;
-				double S, Lat; Locate(R, P.X, P.Y, S, Lat); bBeyond &= Lat >= 3.5 + 0.6 + 0.2 - 0.05;
+				double S, Lat; Locate(R, P.X, P.Y, S, Lat);
+				const double Half = 0.5 * (GKit.at(P.Mesh).Bbox[3] - GKit.at(P.Mesh).Bbox[2]);
+				bBeyond &= (Lat - Half >= 3.5 + 0.6 - 0.05 && Lat + Half <= 3.5 + 1.5) || Lat - Half >= 3.5 + 1.5 + 0.8;   // in the shoulder, or (a board too wide for it) beyond the 0.8 m drain piece
 			}
 			T.Check(NDel > 5 && NChev > 2, "drain side: delineators and chevrons still placed on the outer edge (" + std::to_string(NDel) + ", " + std::to_string(NChev) + ")");
-			T.Check(bBeyond, "drain side: they stand beyond the 0.6 m drain");
+			T.Check(bBeyond, "drain side: in the shoulder (IRC:67 cl.4.2 from 0.6 m, IRC:79 cl.3.8 at its edge) or, too wide for it, beyond the drain");
 		}
 		// an NH curve with W-beam on the valley side: chevrons stand behind the rail, the rail is whole
 		{
@@ -699,7 +762,7 @@ namespace
 		const std::vector<std::pair<double, double>> Arcs = { { 20, 70 }, { 300, -70 }, { 40, 70 }, { 150, -70 }, { 25, 70 }, { 80, -70 }, { 200, 70 }, { 30, -70 }, { 120, 70 }, { 60, -70 }, { 250, 70 }, { 35, -70 } };
 		Road R = MakeRoad(Zigzag(Arcs, 90.0)); R.Highway = "trunk"; R.Ref = "NH109";
 		R.EdgeL = { { 0, 1e6, "drop", -0.5 } }; R.EdgeR = { { 0, 1e6, "drop", -0.5 } };
-		Input In = MakeInput(R, GroundOf(R, { 0, 1e6, 2.0 }, { 0, 1e6, 2.0 }));
+		Input In = MakeInput(R, GroundOf(R, { 0, 1e6, 2.0, 2.0 }, { 0, 1e6, 2.0, 2.0 }, 2.1));   // road I1: 2.1 m formation, 2 m of 2H:1V fill, then the valley
 		const double Km = R.Smp.back().S / 1000.0;
 		Options Oc; Oc.Density = "code"; Options Oa;
 		T.Check(Oa.Density == "as_built", "AB: as-built is the default");
@@ -823,7 +886,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{
