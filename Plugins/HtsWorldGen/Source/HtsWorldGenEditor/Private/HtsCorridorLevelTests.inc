@@ -103,6 +103,10 @@ void CorridorLevel(FChecks& C, const FString& Work)
 		C.Check(V.FindRef(TEXT("FieldAltStartM")) < V.FindRef(TEXT("FieldAltFullM")) && V.FindRef(TEXT("FieldAltFullM")) < 776.0, TEXT("L7 no procedural field patches: gone below the corridor's lowest ground (776 m), no farmland data (the Voronoi patches read as camo next to real photos, 30 Oct)"));
 		C.Check(FMath::IsNearlyEqual(V.FindRef(TEXT("MacroTileM")), 900.0 * FHtsGeoRef().HScale) && FMath::IsNearlyEqual(V.FindRef(TEXT("Macro2TileM")), 140.0 * FHtsGeoRef().HScale) && !V.Contains(TEXT("GrassTileM")),
 			TEXT("L7 the land-cover variation at real size: the parent's macro tiles (900 / 140 Kumaon game m) x 19 at 1:1 (the camo next to real photos, 30 Oct); surface texture tiles stay"));
+		bool bFieldSizes = true;
+		for (const TPair<const TCHAR*, double>& F : { TPair<const TCHAR*, double>(TEXT("FieldPatchM"), 150.0), TPair<const TCHAR*, double>(TEXT("FieldColorM"), 60.0), TPair<const TCHAR*, double>(TEXT("FieldWarpM"), 230.0), TPair<const TCHAR*, double>(TEXT("FieldWarpAmountM"), 160.0) })
+			bFieldSizes &= FMath::IsNearlyEqual(V.FindRef(F.Key), F.Value * FHtsGeoRef().HScale);
+		C.Check(bFieldSizes, TEXT("L7 the field patch sizes (Kumaon game m) x 19 too, ready for a farmland layer (head 30 Oct: every 1:19 size in one pass)"));
 		C.Check(V.FindRef(TEXT("SnowLineAltM")) > 2191.0, TEXT("L7 no snow below the corridor's highest ground (2,191 m)"));
 		C.Check(FString(InstancePath).StartsWith(TEXT("/Game/HimalayanTruckSim/Materials/Landscape/")) && FString(InstancePath) != FString(ParentPath), TEXT("L7 the corridor instance sits beside the Kumaon one, never replaces the parent"));
 	}
