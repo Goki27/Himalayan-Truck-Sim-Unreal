@@ -11,11 +11,14 @@ LAYOUT = dict(house_front='-Y (road side)', house_storey_m=2.4, house_wall_m=0.4
 GERUA, OCHRE, RED_TRIM, LIME = (0.55, 0.26, 0.12), (0.70, 0.45, 0.16), (0.55, 0.12, 0.08), (0.90, 0.89, 0.84)
 
 
-def wall_x(p, M, y0, y1, xa, xb, za, zb, openings, mat, tint, frame=True):
+def wall_x(p, M, y0, y1, xa, xb, za, zb, openings, mat, tint, frame=True, band=None):
     """A wall along X between y0 and y1 (thickness) from xa to xb, za to zb, with openings [(oa, ob, oza, ozb, kind)] (kind: 'door', 'window', 'shop', 'hole')."""
     C = M.C; x = xa
+    def seg(a, b):                                                                       # a solid piece of wall, with the gerua band on its outer face
+        p.box(a, b, y0, y1, za, zb, mat, tint)
+        if band and b - a > 1e-3: p.box(a, b, y0 - 0.004, y0, za, za + band[1], 'paint', band[0])
     for (oa, ob, oza, ozb, kind) in sorted(openings):
-        p.box(x, oa, y0, y1, za, zb, mat, tint)
+        seg(x, oa)
         if oza > za: p.box(oa, ob, y0, y1, za, oza, mat, tint)
         p.box(oa, ob, y0, y1, ozb, zb, mat, tint)
         if kind == 'shop':                                                              # rolling shutter, half open
@@ -30,7 +33,7 @@ def wall_x(p, M, y0, y1, xa, xb, za, zb, openings, mat, tint, frame=True):
                 p.box(oa - 0.12, ob + 0.12, y0 - 0.03, y0 + 0.05, ozb, ozb + 0.14, 'paint', RED_TRIM)
                 if kind == 'door': p.box(oa - 0.05, ob + 0.05, y0 - 0.05, y0 + 0.05, ozb + 0.14, ozb + 0.30, 'paint', C['wood'])   # carved lintel panel
         x = ob
-    p.box(x, xb, y0, y1, za, zb, mat, tint)
+    seg(x, xb)
 
 
 def gable_roof(p, M, xa, xb, y_front, y_back, z_eave, ridge, tint):
@@ -42,7 +45,7 @@ def gable_roof(p, M, xa, xb, y_front, y_back, z_eave, ridge, tint):
 
 
 def house(M, name, hx, hy, floors, wash=False, shop=False, balcony=False, ruin=False, seed=1):
-    C = M.C; p = Part(name); p.finish = dict(bevel=0.012, seg=1, subdiv=0.8, dirt=1.0)
+    C = M.C; p = Part(name); p.finish = dict(bevel=0.0, seg=1, subdiv=0.0, dirt=1.0)   # no bevel / edge cuts on these box assemblies: they folded into spikes on Nanite
     F, t, z0 = 2.4, 0.45, 0.2
     rng = random.Random(seed)
     p.box(-hx - 0.2, hx + 0.2, -hy - 0.2, hy + 0.2, -0.3, z0, 'stone', C['stone_d'])    # plinth / terrace
@@ -59,12 +62,13 @@ def house(M, name, hx, hy, floors, wash=False, shop=False, balcony=False, ruin=F
             ops = [(-0.45, 0.45, za, za + 1.9, 'door' if balcony else 'window')] + [(s * (hx - 1.6), s * (hx - 1.6) + 0.7, za + 0.8, za + 1.6, 'window') for s in (-1, 1)]
             ops = [(min(a, b), max(a, b), c, d, k) for a, b, c, d, k in ops]
             if ruin: ops = [(o[0], o[1], o[2], min(o[3], zb - 0.1), 'hole') for o in ops]
-        wall_x(p, M, -hy, -hy + t, -hx, hx, za, zb, ops, wall_mat, wall_tint, frame=not ruin)
+        wall_x(p, M, -hy, -hy + t, -hx, hx, za, zb, ops, wall_mat, wall_tint, frame=not ruin, band=(GERUA, 0.9) if (wash and f == 0) else None)
         p.box(-hx, hx, hy - t, hy, za, zb, wall_mat, wall_tint)                           # back
         for s in (-1, 1): p.box(min(s * hx, s * (hx - t)), max(s * hx, s * (hx - t)), -hy + t, hy - t, za, zb, wall_mat, wall_tint)
         if f < floors - 1: p.box(-hx - 0.02, hx + 0.02, -hy - 0.02, hy + 0.02, zb - 0.1, zb, 'conc', LIME if not wash else C['wood'], skip=('+z', '-z'))   # floor band / beam ends
-    if wash:                                                                              # gerua lower band, 0.9 m
-        p.box(-hx - 0.004, hx + 0.004, -hy - 0.004, hy + 0.004, z0, z0 + 0.9, 'paint', GERUA, skip=('+z', '-z'))
+    if wash:                                                                              # gerua lower band, 0.9 m, on the back and sides (the front gets it per wall piece, clear of the openings)
+        p.box(-hx - 0.004, hx + 0.004, hy, hy + 0.004, z0, z0 + 0.9, 'paint', GERUA)
+        for s in (-1, 1): p.box(min(s * hx, s * (hx + 0.004)), max(s * hx, s * (hx + 0.004)), -hy, hy, z0, z0 + 0.9, 'paint', GERUA)
     if ruin:
         for k in range(6):                                                                # broken wall tops and rubble
             x = -hx + 0.5 + k * (2 * hx - 1.0) / 5; h = 0.2 + 0.6 * rng.random()
@@ -81,9 +85,10 @@ def house(M, name, hx, hy, floors, wash=False, shop=False, balcony=False, ruin=F
         for k in range(nb + 1): x = -hx + 0.3 + k * (2 * hx - 0.6) / nb; p.box(x - 0.022, x + 0.022, -hy - 0.90, -hy - 0.87, zf + 0.05, zf + 0.85, 'paint', C['wood'])
         for k in range(5): x = -hx + 0.35 + k * (2 * hx - 0.7) / 4; p.box(x - 0.06, x + 0.06, -hy - 0.90, -hy - 0.78, zf + 0.05, top, 'paint', C['wood'])
     ridge = top + (hy + 0.6) * math.tan(math.radians(30))
-    if ruin:                                                                              # one roof plane left on the left half, sagging, no overhang beyond the plinth
-        lo = [(-hx - 0.2, hy + 0.6, top - 0.06), (-0.2, hy + 0.6, top - 0.06), (-0.2, hy + 0.6, top), (-hx - 0.2, hy + 0.6, top)]
-        hi = [(-hx - 0.2, 0.0, ridge - 0.3), (-0.2, 0.0, ridge - 0.5), (-0.2, 0.0, ridge - 0.44), (-hx - 0.2, 0.0, ridge - 0.24)]
+    if ruin:                                                                              # one roof plane left on the left half, sagging onto the broken walls (it floated 2 m above them)
+        tr = top - F + 1.2; rr = tr + (hy + 0.6) * math.tan(math.radians(30))
+        lo = [(-hx - 0.2, hy + 0.6, tr - 0.06), (-0.2, hy + 0.6, tr - 0.06), (-0.2, hy + 0.6, tr), (-hx - 0.2, hy + 0.6, tr)]
+        hi = [(-hx - 0.2, 0.0, rr - 0.3), (-0.2, 0.0, rr - 0.6), (-0.2, 0.0, rr - 0.54), (-hx - 0.2, 0.0, rr - 0.24)]
         p.loft(lo, hi, 'roof', C['roof_grey'])
         p.col(-hx, hx, -hy, hy, 0, top - F + 1.2)
     else:

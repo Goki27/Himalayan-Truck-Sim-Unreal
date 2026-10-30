@@ -137,7 +137,8 @@ def build(out_dir):
     for name, fn in DECALS.items():
         col, alpha, height, rough, size, note = fn()
         alpha = np.clip(alpha, 0, 1) * win
-        rgba = np.dstack([np.clip(col, 0, 1), alpha])
+        lin = np.clip(col, 0, 1); srgb = np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * lin ** (1 / 2.4) - 0.055)   # the PNG is 8-bit sRGB: raw linear values came out near black (frames 30 Oct)
+        rgba = np.dstack([srgb, alpha])
         nrm = normal_from_height(height * win, 0.08)
         a_name, n_name = 'T_HTS_Decal_%s_A.png' % name, 'T_HTS_Decal_%s_N.png' % name
         save_png(rgba, os.path.join(out_dir, a_name)); save_png(np.dstack([nrm, np.ones_like(alpha)]), os.path.join(out_dir, n_name))

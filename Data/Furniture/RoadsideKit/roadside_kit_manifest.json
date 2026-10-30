@@ -3,7 +3,7 @@
  "version": 1,
  "units": "m",
  "convention": "Z up, travel / front +X, left +Y, origin on the ground",
- "generated": "2026-10-30 17:56",
+ "generated": "2026-10-30 18:51",
  "pieces": {
   "SM_HTS_Rd_KmStone_NH": {
    "group": "stone",
@@ -173,7 +173,7 @@
   },
   "SM_HTS_Rd_Delineator_Steel": {
    "group": "delineator",
-   "tris": 468,
+   "tris": 452,
    "size": [
     0.2,
     0.2,
@@ -197,7 +197,7 @@
   },
   "SM_HTS_Rd_Delineator_Conc": {
    "group": "delineator",
-   "tris": 202,
+   "tris": 186,
    "size": [
     0.154,
     0.15,
@@ -221,7 +221,7 @@
   },
   "SM_HTS_Rd_Delineator_Parapet": {
    "group": "delineator",
-   "tris": 132,
+   "tris": 116,
    "size": [
     0.084,
     0.08,
@@ -567,7 +567,7 @@
   },
   "SM_HTS_Rd_Chevron": {
    "group": "sign",
-   "tris": 902,
+   "tris": 890,
    "size": [
     0.24,
     0.45,
@@ -593,7 +593,7 @@
   },
   "SM_HTS_Rd_Chevron_R": {
    "group": "sign",
-   "tris": 902,
+   "tris": 890,
    "size": [
     0.24,
     0.45,
@@ -619,7 +619,7 @@
   },
   "SM_HTS_Rd_HazardMarker_L": {
    "group": "sign",
-   "tris": 303,
+   "tris": 287,
    "size": [
     0.2,
     0.3,
@@ -645,7 +645,7 @@
   },
   "SM_HTS_Rd_HazardMarker_R": {
    "group": "sign",
-   "tris": 303,
+   "tris": 287,
    "size": [
     0.2,
     0.3,
@@ -671,7 +671,7 @@
   },
   "SM_HTS_Rd_Parapet_L2": {
    "group": "parapet",
-   "tris": 964,
+   "tris": 948,
    "size": [
     2.0,
     0.45,
@@ -695,7 +695,7 @@
   },
   "SM_HTS_Rd_Parapet_L3": {
    "group": "parapet",
-   "tris": 1412,
+   "tris": 1396,
    "size": [
     3.0,
     0.45,
@@ -719,7 +719,7 @@
   },
   "SM_HTS_Rd_Parapet_L4": {
    "group": "parapet",
-   "tris": 1872,
+   "tris": 1840,
    "size": [
     4.0,
     0.45,
@@ -888,7 +888,7 @@
   },
   "SM_HTS_Rd_Drain_L4": {
    "group": "drain",
-   "tris": 412,
+   "tris": 364,
    "size": [
     4.0,
     0.8,
@@ -912,11 +912,11 @@
   },
   "SM_HTS_Rd_Culvert_Head_D1200": {
    "group": "drain",
-   "tris": 1822,
+   "tris": 1518,
    "size": [
     3.601,
     2.4,
-    2.926
+    2.925
    ],
    "bbox": [
     -1.801,
@@ -937,7 +937,7 @@
   },
   "SM_HTS_Rd_Pole_PSC8_LT": {
    "group": "utility",
-   "tris": 1150,
+   "tris": 1048,
    "size": [
     0.15,
     0.297,
@@ -962,7 +962,7 @@
   },
   "SM_HTS_Rd_Pole_PSC9_11kV": {
    "group": "utility",
-   "tris": 1276,
+   "tris": 1264,
    "size": [
     0.16,
     1.227,
@@ -1012,7 +1012,7 @@
   },
   "SM_HTS_Rd_Transformer_DP": {
    "group": "utility",
-   "tris": 5792,
+   "tris": 5702,
    "size": [
     3.8,
     0.94,
@@ -1086,7 +1086,7 @@
   },
   "SM_HTS_Rd_Shrine_Small": {
    "group": "shrine",
-   "tris": 1130,
+   "tris": 480,
    "size": [
     1.3,
     1.4,
@@ -1111,7 +1111,7 @@
   },
   "SM_HTS_Rd_Shrine_Stone": {
    "group": "shrine",
-   "tris": 704,
+   "tris": 686,
    "size": [
     1.24,
     1.2,
@@ -1161,7 +1161,7 @@
   },
   "SM_HTS_Rd_Shrine_BellFrame": {
    "group": "shrine",
-   "tris": 4764,
+   "tris": 4412,
    "size": [
     2.1,
     0.133,
@@ -1303,7 +1303,7 @@
   },
   "SM_HTS_Rd_Scupper_Outlet": {
    "group": "drain",
-   "tris": 1116,
+   "tris": 1108,
    "size": [
     2.6,
     1.8,
@@ -1326,7 +1326,7 @@
   },
   "SM_HTS_Rd_CatchPit": {
    "group": "drain",
-   "tris": 326,
+   "tris": 322,
    "size": [
     1.014,
     1.0,
@@ -1373,7 +1373,7 @@
   },
   "SM_HTS_Rd_ChaiStall": {
    "group": "shop",
-   "tris": 1848,
+   "tris": 1816,
    "size": [
     2.7,
     2.8,
@@ -1423,7 +1423,7 @@
   },
   "SM_HTS_Rd_Dhaba_Shed": {
    "group": "shop",
-   "tris": 2458,
+   "tris": 2394,
    "size": [
     6.4,
     4.52,
@@ -1450,7 +1450,7 @@
   },
   "SM_HTS_Rd_PlasticChair": {
    "group": "prop",
-   "tris": 416,
+   "tris": 288,
    "size": [
     0.534,
     0.566,
@@ -1519,7 +1519,7 @@
   },
   "SM_HTS_Rd_BusShelter": {
    "group": "shelter",
-   "tris": 1516,
+   "tris": 1508,
    "size": [
     4.42,
     2.2,
@@ -1544,7 +1544,7 @@
   },
   "SM_HTS_Rd_SafetyBoard": {
    "group": "board",
-   "tris": 1139,
+   "tris": 1115,
    "size": [
     0.3,
     1.2,
@@ -1570,7 +1570,7 @@
   },
   "SM_HTS_Rd_SafetyBoard_2": {
    "group": "board",
-   "tris": 1165,
+   "tris": 1141,
    "size": [
     0.3,
     1.2,
@@ -1596,7 +1596,7 @@
   },
   "SM_HTS_Rd_SafetyBoard_3": {
    "group": "board",
-   "tris": 1260,
+   "tris": 1236,
    "size": [
     0.3,
     1.2,
@@ -2090,7 +2090,7 @@
   },
   "SM_HTS_Rd_ConcBarrier_End": {
    "group": "barrier",
-   "tris": 556,
+   "tris": 552,
    "size": [
     8.5,
     0.45,
@@ -2398,7 +2398,7 @@
   },
   "SM_HTS_Rd_CheckPost_Hut": {
    "group": "shelter",
-   "tris": 1144,
+   "tris": 1112,
    "size": [
     4.392,
     3.392,
@@ -2448,7 +2448,7 @@
   },
   "SM_HTS_Rd_FruitStall": {
    "group": "shop",
-   "tris": 2704,
+   "tris": 2696,
    "size": [
     2.2,
     1.4,
@@ -2498,7 +2498,7 @@
   },
   "SM_HTS_Rd_WaitingShed_Tin": {
    "group": "shelter",
-   "tris": 1548,
+   "tris": 1500,
    "size": [
     3.4,
     2.5,
@@ -2548,7 +2548,7 @@
   },
   "SM_HTS_Rd_RccFrame_2F": {
    "group": "building",
-   "tris": 3336,
+   "tris": 2760,
    "size": [
     6.4,
     5.4,
@@ -2598,7 +2598,7 @@
   },
   "SM_HTS_Rd_KumaoniHouse_A": {
    "group": "building",
-   "tris": 5866,
+   "tris": 1286,
    "size": [
     9.0,
     6.8,
@@ -2648,7 +2648,7 @@
   },
   "SM_HTS_Rd_MemorialStone": {
    "group": "shrine",
-   "tris": 368,
+   "tris": 360,
    "size": [
     0.6,
     0.4,
@@ -2672,7 +2672,7 @@
   },
   "SM_HTS_Rd_Naula": {
    "group": "water",
-   "tris": 680,
+   "tris": 670,
    "size": [
     2.092,
     1.893,
@@ -2697,7 +2697,7 @@
   },
   "SM_HTS_Rd_Standpost": {
    "group": "water",
-   "tris": 250,
+   "tris": 218,
    "size": [
     1.0,
     1.004,
@@ -2885,7 +2885,7 @@
   },
   "SM_HTS_Rd_KumaoniHouse_B": {
    "group": "building",
-   "tris": 2940,
+   "tris": 442,
    "size": [
     7.0,
     5.7,
@@ -2910,7 +2910,7 @@
   },
   "SM_HTS_Rd_KumaoniHouse_C": {
    "group": "building",
-   "tris": 8136,
+   "tris": 1548,
    "size": [
     8.0,
     7.8,
@@ -2937,11 +2937,11 @@
   },
   "SM_HTS_Rd_KumaoniHouse_Ruin": {
    "group": "building",
-   "tris": 2768,
+   "tris": 518,
    "size": [
     5.4,
     4.8,
-    6.555
+    5.361
    ],
    "bbox": [
     -2.7,
@@ -2949,7 +2949,7 @@
     -2.2,
     2.6,
     -0.3,
-    6.255
+    5.061
    ],
    "slots": [
     "M_HTS_Infra_Stone",
@@ -2962,7 +2962,7 @@
   }
  },
  "piece_count": 121,
- "tris_total": 102045,
+ "tris_total": 83351,
  "layout": {
   "wbeam_post_pitch": 2.0,
   "wbeam_min_run_m": 50.0,

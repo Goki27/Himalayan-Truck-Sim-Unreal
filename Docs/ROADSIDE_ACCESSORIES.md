@@ -70,12 +70,33 @@
 
 | Claim | State |
 |---|---|
-| Kit sizes / rules | Tested: 968 checks with export, 52 lettering, 47 decals, 6 break |
+| Kit sizes / rules / clean meshes | Tested: 1,212 checks with export, 55 lettering, 48 decals, 6 break |
+| Lettering on Nanite (DX12) | In-engine validated in the private copy: "NH 109", रानीखेत, 42, RANIKHET read cleanly |
 | Private-copy import (HtsDevInfra) | Tested: 708 / 708 |
 | In-engine frames against the Sarna Garden road photo | Done; the head reviewed them on 30 Oct |
 | Main import | Tested (30 Oct, headless under the editor lock "env-gap", about 2 min): 14 materials + 121 meshes, 0 failed; `check_ue_import.ps1` 726 / 726 |
 | Placement on the corridor | Not done. Rules agreed with road-real-scale (gap list "Placement rules"); placement is theirs |
 | In-game | Not tested |
+
+## Fixes after the first main import (30 Oct evening): found in the in-engine frames
+
+The first frames came from a private copy that rendered on DX11 / SM5, where Nanite is off and the engine draws the
+256-triangle fallback mesh. That hid four defects; on DX12 / SM6 (as in main) they showed:
+
+1. **Degenerate geometry: 39 pieces.** Zero-area faces and sub-millimetre edges came from cone tips, touching boxes
+   and bevel corners, and n-gons triangulated badly. The house assemblies folded into spikes.
+   - Fix in the shared build step (`make_env_gap_kit.py`): collapse degenerates (1.1 mm, two passes) and triangulate
+     n-gons with beauty fill.
+   - Houses get no bevel or edge cuts.
+   - Tests: "clean mesh" and "no n-gons" on every piece.
+2. **Decal colour stored linear in an 8-bit sRGB PNG** (near black). Fix: encode to sRGB. Test: "albedo stored
+   sRGB-encoded".
+3. **House C:** the gerua band covered the shop shutters. **Ruin:** the roof floated. Both are fixed, each with a test.
+4. **The frame script re-entered its own tick** while an asset was saving (setup ran 1,476 times). Fix: a busy guard.
+   - Decal material: set the blend mode before the domain, or it fails to compile.
+
+**Private copies:** for frames that match main, give the copy main's `[/Script/Engine.RendererSettings]` and the DX12 /
+SM6 RHI lines (HtsDevInfra has them since 30 Oct).
 
 ## Risks
 

@@ -15,6 +15,25 @@ sys.path.insert(0, TOOLS)
 import hts_infra as H
 import hts_detail as D
 from hts_infra import C, Part, Kit
+import bmesh
+
+_build_orig = getattr(Part, '_hts_build_orig', Part.build)
+
+
+def _build_triangulated(self):
+    """Part.build + n-gons (> 4 corners) cut into triangles in Blender: concave glyph / pictogram polygons and bevel corners came out as shards after the UE
+    import (frames 30 Oct). Beauty fill keeps the loop data (vertex colour, UV). Only for this kit's process; hts_infra itself is unchanged."""
+    me = _build_orig(self)
+    bm = bmesh.new(); bm.from_mesh(me)
+    for _ in range(2): bmesh.ops.dissolve_degenerate(bm, dist=0.0011, edges=bm.edges[:])         # zero-area faces and sub-mm edges (cone tips, touching boxes, bevel corners) render as shards on Nanite
+    ng = [f for f in bm.faces if len(f.verts) > 4]
+    if ng: bmesh.ops.triangulate(bm, faces=ng, quad_method='BEAUTY', ngon_method='BEAUTY')
+    bm.to_mesh(me); bm.free(); me.update()
+    return me
+
+
+Part._hts_build_orig = _build_orig
+Part.build = _build_triangulated
 
 TEX_DIR = os.path.normpath(os.path.join(TOOLS, '..', '..', 'Data', 'Furniture', 'InfraTextures'))   # the shared sets (read, never regenerated here)
 C = dict(C, green_sh=(0.02, 0.42, 0.10), whitewash=(0.88, 0.88, 0.84), mortar=(0.62, 0.60, 0.56), galv=(0.66, 0.68, 0.70))

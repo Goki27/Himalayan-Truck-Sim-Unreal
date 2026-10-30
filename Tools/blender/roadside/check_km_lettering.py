@@ -41,6 +41,7 @@ def run():
                 check('top margin 50 / bottom 75 mm ' + side + ' ' + r['id'], min(zs) >= g['z_plinth'] + 0.075 - 1e-3 and max(zs) <= g['z_body_top'] - 0.05 + 1e-3, (round(min(zs), 3), round(max(zs), 3)))
         edge = verts_of(me, faces(me, 'M_HTS_Sign_Black', lambda c: c.y < -g['hw'] + 1e-4))
         check('chainage on the road-side edge ' + r['id'], len(edge) > 10, len(edge))
+        check('no n-gons ' + r['id'], max(len(pg.vertices) for pg in me.polygons) <= 4, max(len(pg.vertices) for pg in me.polygons))
         if edge:
             zs = sorted(v.z for v in edge)
             check('chainage stacked (taller than wide) ' + r['id'], (zs[-1] - zs[0]) > (max(v.x for v in edge) - min(v.x for v in edge)), r['sizes'].get('chain'))

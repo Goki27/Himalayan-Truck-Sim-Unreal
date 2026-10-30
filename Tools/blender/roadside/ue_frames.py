@@ -10,7 +10,7 @@ TRUCK = '/Game/EnvGapRef/Truck'
 OUT = 'D:/HimalayanTruckSim_UE/claude_temp/env_gap/frames'
 MAN = 'D:/HimalayanTruckSim_UE/assets/env_gap/road_accessories/roadside_kit_manifest.json'
 FACE_X = ('stone', 'delineator', 'sign', 'board')         # pieces whose front looks at -X: turned to look at the camera (+Y in UE)
-WAIT_SHADERS_S = 150.0
+WAIT_SHADERS_S = 300.0
 
 man = json.load(open(MAN, encoding='utf-8'))
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -152,7 +152,7 @@ def decal_material(name):
     ta = unreal.EditorAssetLibrary.load_asset('%s/Decals/T_HTS_Decal_%s_A' % (KIT, name)); tn = unreal.EditorAssetLibrary.load_asset('%s/Decals/T_HTS_Decal_%s_N' % (KIT, name))
     tn.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_NORMALMAP); tn.set_editor_property('srgb', False); unreal.EditorAssetLibrary.save_loaded_asset(tn)
     m = unreal.AssetToolsHelpers.get_asset_tools().create_asset('M_Decal_' + name, '/Game/EnvGapRef', unreal.Material, unreal.MaterialFactoryNew())
-    m.set_editor_property('material_domain', unreal.MaterialDomain.MD_DEFERRED_DECAL); m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT); m.set_editor_property('material_domain', unreal.MaterialDomain.MD_DEFERRED_DECAL)   # blend first: a decal domain on an opaque material fails to compile
     mel = unreal.MaterialEditingLibrary
     sa = mel.create_material_expression(m, unreal.MaterialExpressionTextureSample, -400, 0); sa.set_editor_property('texture', ta)
     sn = mel.create_material_expression(m, unreal.MaterialExpressionTextureSample, -400, 300); sn.set_editor_property('texture', tn); sn.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
@@ -213,7 +213,15 @@ MATS = {}
 
 def tick(dt):
     s = state; s['t'] += dt
-    if s['step'] == 99: return
+    if s['step'] == 99 or s.get('busy'): return            # saving an asset pumps Slate and re-entered this tick: setup ran 1,476 times
+    s['busy'] = True
+    try:
+        _tick(s)
+    finally:
+        s['busy'] = False
+
+
+def _tick(s):
     try:
         if s['step'] == 0 and s['t'] > 8.0:
             s['rows'] = setup(); s['step'] = 1; s['t'] = 0.0

@@ -442,7 +442,7 @@ def cowshed(M):
 def kumaoni_house(M):
     """Two-storey Kumaoni stone house facing the road (-Y): 8 x 5 m, 0.45 m stone walls, storeys 2.4 m, carved and ochre-painted wooden door / window frames (likhai),
     wooden balcony on the upper floor, slate gable roof at ~30 deg [design: photos]."""
-    C = M.C; p = Part('SM_HTS_Rd_KumaoniHouse_A'); p.finish = dict(bevel=0.012, seg=1, subdiv=0.8, dirt=1.0)
+    C = M.C; p = Part('SM_HTS_Rd_KumaoniHouse_A'); p.finish = dict(bevel=0.0, seg=1, subdiv=0.0, dirt=1.0)   # see parts_batch4.house
     W, Dp, F = 4.0, 2.5, 2.4
     ochre, red_trim = (0.70, 0.45, 0.16), (0.55, 0.12, 0.08)
     p.box(-W - 0.2, W + 0.2, -Dp - 0.4, Dp + 0.2, -0.3, 0.2, 'stone', C['stone_d'])                       # plinth + front terrace

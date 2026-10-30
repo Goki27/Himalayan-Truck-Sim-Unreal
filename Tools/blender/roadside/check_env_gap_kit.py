@@ -215,6 +215,33 @@ def run():
     # a second build in the same session gives the same meshes (no .001 copies)
     man2 = K.build_all(None, export=False)
     check('rebuild is idempotent', sorted(man2['pieces']) == sorted(P) and not [m.name for m in bpy.data.meshes if m.name.startswith('SM_HTS_Rd_') and '.0' in m.name])
+    # no degenerate faces or sub-millimetre edges: the detail pass (merge + edge cuts + bevel) folded the house assemblies into spikes on Nanite (frames 30 Oct, DX12)
+    import bmesh
+    for n in P:
+        me = bpy.data.meshes.get(n)
+        if not me: continue
+        bm = bmesh.new(); bm.from_mesh(me)
+        tiny = sum(1 for e in bm.edges if e.calc_length() < 0.001); degen = sum(1 for f in bm.faces if f.calc_area() < 1e-7); bm.free()
+        check('clean mesh ' + n, tiny == 0 and degen == 0, (tiny, degen))
+    # no polygon with more than 4 corners: concave n-gons (glyphs, pictograms) were triangulated into shards on the way to UE (frames 30 Oct)
+    for n in P:
+        me = bpy.data.meshes.get(n)
+        if me: check('no n-gons ' + n, max((len(pg.vertices) for pg in me.polygons), default=3) <= 4, max((len(pg.vertices) for pg in me.polygons), default=0))
+    # house C: the gerua band must not cover the shop openings (it ran across the shutters)
+    me = bpy.data.meshes.get('SM_HTS_Rd_KumaoniHouse_C')
+    if me:
+        col = me.color_attributes.get('Col'); bad = 0
+        for pg in me.polygons:
+            c = pg.center
+            if c.y < -2.9 and abs(c.x) > 0.3 and abs(c.x) < 3.0 and 0.25 < c.z < 1.05:
+                cs = [col.data[li].color for li in pg.loop_indices]; r, g, b = (sum(x[k] for x in cs) / len(cs) for k in range(3))
+                if r > 0.4 and 0.15 < g < 0.35 and b < 0.2: bad += 1
+        check('gerua band clear of the shop openings', bad == 0, bad)
+    # ruin: what is left of the roof rests on the walls (it floated 2 m above them)
+    me = bpy.data.meshes.get('SM_HTS_Rd_KumaoniHouse_Ruin')
+    if me:
+        rz = [me.vertices[i].co.z for pg in me.polygons if me.materials[pg.material_index].name == 'M_HTS_Infra_Roof' for i in pg.vertices]
+        check('ruin roof rests on the walls', rz and min(rz) <= 0.2 + 2.4 + 1.2 + 0.05, round(min(rz), 2) if rz else None)
     # W-beam: posts 2 m apart (IRC:119 4.6) -> two posts in a 4 m piece
     if 'SM_HTS_Rd_WBeam_L4' in P:
         check('W-beam piece length 4 m + rail lap', 4.0 <= P['SM_HTS_Rd_WBeam_L4']['size'][0] <= 4.4, P['SM_HTS_Rd_WBeam_L4']['size'][0])

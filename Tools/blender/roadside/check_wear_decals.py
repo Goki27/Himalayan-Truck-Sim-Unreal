@@ -45,6 +45,9 @@ def run():
         m = al > 0.5
         lum[name] = float((a[..., :3][m] @ np.array([0.2126, 0.7152, 0.0722])).mean()) if m.any() else 1.0
         check('size note ' + name, 0.3 <= d['size_m'][0] <= 5.0 and 0.3 <= d['size_m'][1] <= 5.0, d['size_m'])
+    a = load(os.path.join(out, man['decals']['Patch']['albedo'])); m = a[..., 3] > 0.5
+    med = float(np.median(a[..., 0][m])); want = 1.055 * 0.09 ** (1 / 2.4) - 0.055
+    check('albedo stored sRGB-encoded (patch 0.09 linear)', abs(med - want) < 0.06, (round(med, 3), round(want, 3)))
     check('pothole darker than tar patch', lum['Pothole'] < lum['Patch'], (round(lum['Pothole'], 3), round(lum['Patch'], 3)))
     check('oil is the darkest', lum['OilStain'] <= min(lum.values()) + 1e-6, {k: round(v, 3) for k, v in lum.items()})
     a = load(os.path.join(out, man['decals']['PineNeedles']['albedo'])); m = a[..., 3] > 0.5
