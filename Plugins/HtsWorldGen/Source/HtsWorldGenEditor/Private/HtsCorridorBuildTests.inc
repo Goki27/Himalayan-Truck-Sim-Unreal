@@ -1,0 +1,172 @@
+// Included by HtsCorridorSelfTest.cpp (namespace HtsCorridorTests): the corridor build's geometry helpers, the truck sweep, the DEM sampler and a whole build on a synthetic snapshot.
+
+void CorridorGeometry(FChecks& C)
+{
+	using namespace HtsCorridor;
+	{
+		TArray<FVector2d> Out; TArray<int32> At;
+		Densify({ FVector2d(0, 0), FVector2d(12, 0), FVector2d(12, 7) }, 5.0, Out, &At);
+		const TArray<FVector2d> Want = { FVector2d(0, 0), FVector2d(4, 0), FVector2d(8, 0), FVector2d(12, 0), FVector2d(12, 3.5), FVector2d(12, 7) };
+		bool bSame = Out.Num() == Want.Num();
+		for (int32 i = 0; bSame && i < Out.Num(); ++i) bSame = (Out[i] - Want[i]).Size() < 1e-12;
+		C.Check(bSame && At == TArray<int32>({ 0, 3, 5 }), TEXT("K1 densify adds points on the segments only, keeps the vertices"));
+		Densify({ FVector2d(1, 1), FVector2d(1, 1) }, 5.0, Out);
+		C.Check(Out.Num() == 2, TEXT("K1 a zero-length segment densifies to its two points (no division by zero)"));
+	}
+	{
+		TArray<FVector3d> Flat, Ramp, Spike;
+		for (int32 i = 0; i <= 200; ++i) { Flat.Add(FVector3d(i, 0, 50)); Ramp.Add(FVector3d(i, 0, 0.1 * i)); Spike.Add(FVector3d(i, 0, i == 100 ? 10.0 : 0.0)); }
+		SmoothHeights(Flat, 30.0); SmoothHeights(Ramp, 30.0); SmoothHeights(Spike, 30.0);
+		double WF = 0, WR = 0; for (int32 i = 0; i <= 200; ++i) { WF = FMath::Max(WF, FMath::Abs(Flat[i].Z - 50)); if (i >= 95 && i <= 105) WR = FMath::Max(WR, FMath::Abs(Ramp[i].Z - 0.1 * i)); }
+		C.Check(WF < 1e-9, TEXT("K2 a level road stays level to the ends"));
+		C.Check(WR < 1e-6, TEXT("K2 a constant grade stays that grade more than 3 sigma from the ends"));
+		C.Check(Spike[100].Z < 2.0 && FMath::Abs(Spike[100].X - 100) < 1e-12, TEXT("K2 a 10 m one-sample DEM step is cut to under 2 m; plan untouched"));
+	}
+	{
+		TArray<FVector3d> Arc, Line;
+		for (int32 i = 0; i <= 120; ++i) { const double A = i / 20.0; Arc.Add(FVector3d(20 * FMath::Cos(A), 20 * FMath::Sin(A), 0)); Line.Add(FVector3d(i, 0, 0)); }
+		TArray<double> R; Radii(Arc, 10.0, R);
+		C.Near(R[60], 20.0, 0.05, TEXT("K3 radius of a 20 m circle (counter-clockwise = +)"));
+		Radii(Line, 10.0, R);
+		C.Check(R[60] >= 1e300, TEXT("K3 a straight has no finite radius"));
+	}
+	{
+		auto UTurn = [](TArray<FVector3d>& P, double X0, double Rr)
+		{
+			for (int32 i = 0; i <= 50; ++i) P.Add(FVector3d(X0 + i, 0, 0));
+			for (int32 i = 1; i < 32; ++i) { const double A = -HALF_PI + PI * i / 32.0; P.Add(FVector3d(X0 + 50 + Rr * FMath::Cos(A), Rr + Rr * FMath::Sin(A), 0)); }
+			for (int32 i = 0; i <= 50; ++i) P.Add(FVector3d(X0 + 50 - i, 2 * Rr, 0));
+		};
+		TArray<FVector3d> P; UTurn(P, 0, 10.0);
+		TArray<FHairpin> H; FindHairpins(P, 120.0, 60.0, H);
+		C.Check(H.Num() == 1 && FMath::Abs(H[0].TurnDeg - 180.0) < 6.0 && FMath::Abs(H[0].RadiusM - 10.0) < 0.6, FString::Printf(TEXT("K4 one U-turn of 10 m radius is one hairpin of ~180 deg, ~10 m (got %d)"), H.Num()));
+		TArray<FVector3d> Bend;
+		for (int32 i = 0; i <= 50; ++i) Bend.Add(FVector3d(i, 0, 0));
+		for (int32 i = 1; i <= 47; ++i) { const double A = -HALF_PI + HALF_PI * i / 47.0; Bend.Add(FVector3d(50 + 30 * FMath::Cos(A), 30 + 30 * FMath::Sin(A), 0)); }
+		FindHairpins(Bend, 120.0, 60.0, H);
+		C.Check(H.Num() == 0, TEXT("K4 a 90 degree bend is no hairpin"));
+		TArray<FVector3d> Two; UTurn(Two, 0, 10.0);
+		TArray<FVector3d> Back; for (int32 i = 1; i <= 50; ++i) Two.Add(FVector3d(-i, 20, 0));
+		for (int32 i = 1; i < 32; ++i) { const double A = HALF_PI + PI * i / 32.0; Two.Add(FVector3d(-50 + 10 * FMath::Cos(A), 30 + 10 * FMath::Sin(A), 0)); }
+		for (int32 i = 0; i <= 50; ++i) Two.Add(FVector3d(-50 + i, 40, 0));
+		FindHairpins(Two, 120.0, 60.0, H);
+		C.Check(H.Num() == 2, FString::Printf(TEXT("K4 a switchback pair is two hairpins (got %d)"), H.Num()));
+	}
+	{
+		FTruck T; T.Id = TEXT("t"); T.WheelbaseM = 5.0; T.FrontOverhangM = 1.5; T.BodyWidthM = 2.5; T.MaxSteerDeg = 45.0;
+		const FSweep S = Sweep(T, 10.0);
+		C.Near(S.RearAxleR, FMath::Sqrt(75.0), 1e-9, TEXT("K5 rear axle radius sqrt(Rf^2 - L^2)"));
+		C.Near(S.OuterR, FMath::Sqrt(FMath::Square(FMath::Sqrt(75.0) + 1.25) + 6.5 * 6.5), 1e-9, TEXT("K5 outer front corner radius"));
+		C.Near(S.InnerR, FMath::Sqrt(75.0) - 1.25, 1e-9, TEXT("K5 inner rear radius"));
+		C.Near(S.SteerDeg, 30.0, 1e-9, TEXT("K5 steer angle atan(L / Rr)"));
+		C.Check(S.bSteerable, TEXT("K5 30 degrees is within 45"));
+		C.Check(!Sweep(T, 5.0).bSteerable && !Sweep(T, 6.0).bSteerable, TEXT("K5 a front path at or inside the wheelbase-limited radius is not steerable"));
+		const FHairpinFit F30 = FitBend(T, 30.0, 3.75), F5 = FitBend(T, 5.0, 3.0), F12 = FitBend(T, 12.0, 3.0), FS = FitBend(T, TNumericLimits<double>::Max(), 3.0);
+		C.Check(F30.bSteerable && F30.NeedM == 0.0, TEXT("K11 a 30 m bend on 3.75 m: the swept path (3.2 m) fits"));
+		C.Check(!F5.bSteerable, TEXT("K11 a 5 m bend on 3 m: no front path within the lock (needs reversing)"));
+		C.Check(F12.bSteerable && F12.NeedM > 0.9 && F12.NeedM < 2.0, FString::Printf(TEXT("K11 a 12 m bend on 3 m: steerable but leaves the carriageway (need %.2f m)"), F12.NeedM));
+		C.Check(FS.bSteerable && FS.NeedM == 0.0, TEXT("K11 a straight always fits"));
+	}
+}
+
+void CorridorTruck(FChecks& C, const FString& Catalogue)
+{
+	HtsCorridor::FTruck T; FString Err;
+	const bool bOk = HtsCorridor::ReadTruck(Catalogue, TEXT("heavy_tahr"), T, Err);
+	C.Check(bOk, FString::Printf(TEXT("K6 the rigid truck heavy_tahr is read from the catalogue (%s)"), *Err));
+	C.Near(T.WheelbaseM, 3.3894 + 0.5 * (1.5305 + 2.9813), 1e-3, TEXT("K6 wheelbase = steered axle to the tandem middle"));
+	C.Near(T.MaxSteerDeg, 44.0, 1e-9, TEXT("K6 max steer of the front axle"));
+	C.Near(T.BodyWidthM, 2.812, 1e-3, TEXT("K6 body width (deck box), mirrors excluded"));
+	C.Check(T.FrontOverhangM > 1.0 && T.FrontOverhangM < 2.0 && T.RearOverhangM > 2.0 && T.RearOverhangM < 3.5, FString::Printf(TEXT("K6 overhangs plausible for a 9.6 m 6x4 (front %.2f, rear %.2f)"), T.FrontOverhangM, T.RearOverhangM));
+	HtsCorridor::FTruck X;
+	C.Check(!HtsCorridor::ReadTruck(Catalogue, TEXT("no_such_truck"), X, Err) && Err.Contains(TEXT("no_such_truck")), TEXT("K6 an unknown vehicle is refused by name"));
+}
+
+/** A flat SRTM tile N29E079 of height Z (gzip), with a ridge of RidgeZ along the meridian 79.5 (to see heights move). */
+bool WriteTile(const FString& Folder, int16 Z, int16 RidgeZ)
+{
+	const int32 S = FHtsTerrainGen::TileSize;
+	TArray<uint8> Raw; Raw.SetNumUninitialized(S * S * 2);
+	for (int32 r = 0; r < S; ++r) for (int32 c = 0; c < S; ++c) { const int16 V = (c == 1800) ? RidgeZ : Z; Raw[2 * (r * S + c)] = uint8(uint16(V) >> 8); Raw[2 * (r * S + c) + 1] = uint8(V & 0xff); }
+	int32 Size = FCompression::CompressMemoryBound(NAME_Gzip, Raw.Num());
+	TArray<uint8> Gz; Gz.SetNumUninitialized(Size);
+	if (!FCompression::CompressMemory(NAME_Gzip, Gz.GetData(), Size, Raw.GetData(), Raw.Num())) return false;
+	Gz.SetNum(Size);
+	IFileManager::Get().MakeDirectory(*Folder, true);
+	return FFileHelper::SaveArrayToFile(Gz, *(Folder / TEXT("N29E079.hgt.gz")));
+}
+
+void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Catalogue)
+{
+	using namespace HtsCorridor;
+	using TP = TPair<FString, FString>;
+	const FString Dem = Work / TEXT("dem");
+	C.Check(WriteTile(Dem, 1000, 1000), TEXT("K8 synthetic DEM tile written"));
+	// DEM sampler
+	{
+		FHtsDemMosaic M; FString E;
+		const bool bOk = FHtsTerrainGen::LoadMosaic(Dem, 29, 30, 79, 80, M, E);
+		C.Check(bOk && FMath::Abs(DemHeight(M, 29.5, 79.3) - 1000.0) < 1e-9, TEXT("K7 DEM height of a flat tile"));
+		C.Check(!FMath::IsFinite(DemHeight(M, 30.2, 79.3)), TEXT("K7 outside the tiles: NaN, not a clamp"));
+		if (bOk) { M.Grid[0] = 1200; C.Near(DemHeight(M, 30.0 - 0.5 / 3600.0, 79.0), 1100.0, 1e-9, TEXT("K7 bilinear half way between two samples (row 0 = north edge)")); }
+	}
+	// snapshot: a tertiary A-B with a mapped width, a track beside it, a primary 3 km away, a footway on the route, a lamp and a bus stop
+	FHtsCorridorOsm O;
+	O.South = 29.5; O.West = 79.5; O.North = 29.7; O.East = 79.7;
+	auto Node = [&](int64 Id, double La, double Lo, std::initializer_list<TP> Tags = {}) { FHtsOsmNodeRec& N = O.Nodes.AddDefaulted_GetRef(); N.Id = Id; N.Lat = La; N.Lon = Lo; N.Version = 1; N.Timestamp = 1700000000; for (const TP& T : Tags) { N.Tags.Keys.Add(T.Key); N.Tags.Values.Add(T.Value); } };
+	auto Way = [&](int64 Id, TArray<int64> Refs, std::initializer_list<TP> Tags) { FHtsOsmWayRec& W = O.Ways.AddDefaulted_GetRef(); W.Id = Id; W.Version = 2; W.Timestamp = 1710000000; W.Refs = Refs; for (const TP& T : Tags) { W.Tags.Keys.Add(T.Key); W.Tags.Values.Add(T.Value); } };
+	Node(1, 29.60, 79.60); Node(2, 29.60, 79.605); Node(3, 29.605, 79.61); Node(4, 29.601, 79.6025); Node(5, 29.65, 79.60); Node(6, 29.651, 79.60);
+	Node(7, 29.6001, 79.601, { TP(TEXT("highway"), TEXT("street_lamp")) }); Node(8, 29.6002, 79.603, { TP(TEXT("highway"), TEXT("bus_stop")), TP(TEXT("name"), TEXT("Kosi")) }); Node(9, 29.69, 79.69, { TP(TEXT("highway"), TEXT("street_lamp")) });
+	Way(100, { 1, 2, 3 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")), TP(TEXT("lit"), TEXT("yes")), TP(TEXT("bridge"), TEXT("no")) });
+	Way(101, { 2, 4 }, { TP(TEXT("highway"), TEXT("track")) });
+	Way(102, { 5, 6 }, { TP(TEXT("highway"), TEXT("primary")) });
+	Way(103, { 1, 4 }, { TP(TEXT("highway"), TEXT("footway")) });
+	FSpec Spec; Spec.Name = TEXT("synthetic"); Spec.Waypoints = { FVector2d(29.60, 79.60), FVector2d(29.605, 79.61) }; Spec.BufferM = 150.0;
+	FCorridor Cor; FString Err;
+	const bool bBuilt = Build(O, Dem, Spec, Cor, Err);
+	C.Check(bBuilt, FString::Printf(TEXT("K8 build runs (%s)"), *Err));
+	if (!bBuilt) return;
+	TArray<int64> Ways; for (const FRoad& R : Cor.Roads) Ways.Add(R.Source->Id);
+	C.Check(Ways == TArray<int64>({ 100, 101 }), FString::Printf(TEXT("K8 corridor roads = the drivable ways near the route (got %s)"), *FString::JoinBy(Ways, TEXT(","), [](int64 X) { return FString::Printf(TEXT("%lld"), X); })));
+	if (Cor.Roads.Num() == 2)
+	{
+		const FRoad& A = Cor.Roads[0];
+		C.Check(A.bOnRoute && !Cor.Roads[1].bOnRoute, TEXT("K8 the route runs on way 100 only"));
+		C.Check(A.Width.Method == HtsRoadWidth::EMethod::Tagged && FMath::IsNearlyEqual(A.Width.FinalM, 3.2) && A.Width.SourceTimestamp == FDateTime::FromUnixTimestamp(1710000000), TEXT("K8 mapped width 3.2 m kept with the way's timestamp"));
+		C.Check(Cor.Roads[1].Width.Method == HtsRoadWidth::EMethod::ClassEstimate && FMath::IsNearlyEqual(Cor.Roads[1].Width.FinalM, 3.0), TEXT("K8 the track's width is a labelled class estimate"));
+		C.Check(!A.bBridge && A.Lanes == 1, TEXT("K8 bridge=no is no bridge; a 3.2 m road has one lane in the graph"));
+		const FVector2d Orig = Cor.Grid.Forward(Cor.Grid.Lat0Deg, Cor.Grid.Lon0Deg);
+		C.Check(Orig.Size() < 1e-9 && FMath::Abs(Cor.MeanHeightM - 1000.0) < 1e-6, TEXT("K8 the grid sits at the route's centre, true at the route's mean height"));
+		double MaxStep = 0; for (int32 i = 1; i < A.Centre.Num(); ++i) MaxStep = FMath::Max(MaxStep, FVector2d(A.Centre[i].X - A.Centre[i - 1].X, A.Centre[i].Y - A.Centre[i - 1].Y).Size());
+		C.Check(MaxStep <= Spec.StepM + 1e-9, TEXT("K8 processed centreline steps <= StepM"));
+	}
+	TArray<FString> Kinds; for (const FFeature& F : Cor.Features) Kinds.Add(F.Kind);
+	C.Check(Kinds.Contains(TEXT("highway=street_lamp")) && Kinds.Contains(TEXT("highway=bus_stop")) && Cor.Features.Num() == 2, TEXT("K8 the lamp and the bus stop by the route are features; the far lamp is not"));
+	HtsCorridor::FTruck T; ReadTruck(Catalogue, TEXT("heavy_tahr"), T, Err);
+	FHtsDemMosaic M; FHtsTerrainGen::LoadMosaic(Dem, 29, 30, 79, 80, M, Err);
+	TArray<FTest> Tests; Accept(Cor, O, M, T, Tests);
+	for (const FTest& X : Tests) C.Check(X.bPass, FString::Printf(TEXT("K9 acceptance %s on the synthetic corridor: %s = %g %s %s"), *X.Id, *X.What, X.Value, *X.Unit, *X.Detail.Left(200)));
+	C.Check(Tests.Num() >= 14, TEXT("K9 all acceptance tests ran"));
+	// break: an unreachable waypoint, one waypoint, a corrupt node position
+	{
+		FSpec Bad = Spec; Bad.Waypoints = { FVector2d(29.60, 79.60), FVector2d(29.651, 79.60) };
+		FCorridor X; FString E;
+		C.Check(!Build(O, Dem, Bad, X, E) && E.Contains(TEXT("no drivable path")), TEXT("K10 two waypoints on unconnected roads: refused, says why"));
+		Bad.Waypoints = { FVector2d(29.60, 79.60) };
+		C.Check(!Build(O, Dem, Bad, X, E), TEXT("K10 one waypoint is refused"));
+		C.Check(!Build(O, Dem + TEXT("_missing"), Spec, X, E) && E.Contains(TEXT("missing")), TEXT("K10 a missing DEM tile is named"));
+		// (found by this test: a NaN node routed through nothing and the build "succeeded" with an empty corridor)
+		FHtsCorridorOsm O2 = O; O2.Nodes[1].Lat = NAN;
+		FCorridor Y; FString E2;
+		C.Check(!Build(O2, Dem, Spec, Y, E2) && E2.Contains(TEXT("invalid position")), TEXT("K10 a NaN node position is refused by the build, with the node"));
+		O2 = O; O2.Nodes[1].Lon = 1e300;
+		C.Check(!Build(O2, Dem, Spec, Y, E2), TEXT("K10 a node at 1e300 degrees is refused"));
+		FSpec Neg = Spec; Neg.StepM = 0.0;
+		C.Check(!Build(O, Dem, Neg, Y, E2), TEXT("K10 a step of 0 m is refused (it would never end)"));
+		// a route whose roads lie outside the buffer cannot leave an empty corridor
+		FSpec Far = Spec; Far.Waypoints = { FVector2d(29.60, 79.60), FVector2d(29.605, 79.61) }; Far.BufferM = 0.0;
+		FCorridor Z; FString E3;
+		const bool bZ = Build(O, Dem, Far, Z, E3);
+		C.Check(!bZ || (Z.Roads.Num() > 0 && Z.Route.Num() > 0), TEXT("K10 a zero buffer still keeps the route's own roads, or is refused"));
+	}
+}

@@ -1,0 +1,791 @@
+#include "HtsCorridor.h"
+
+#include "Algo/Sort.h"
+#include "HtsTerrainGen.h"
+#include "Misc/FileHelper.h"
+#include "RapidJsonIncludes.h"
+
+namespace
+{
+	double CorLen2(const FVector3d& A, const FVector3d& B) { return FVector2d(B.X - A.X, B.Y - A.Y).Size(); }
+
+	/** Distance from P to segment AB in plan. */
+	double CorSegDist(const FVector2d& P, const FVector2d& A, const FVector2d& B)
+	{
+		const FVector2d AB = B - A;
+		const double L2 = AB.SizeSquared();
+		const double T = L2 > 1e-18 ? FMath::Clamp(FVector2d::DotProduct(P - A, AB) / L2, 0.0, 1.0) : 0.0;
+		return (P - (A + AB * T)).Size();
+	}
+
+	FString CorJson(const FString& S)
+	{
+		FString O = TEXT("\"");
+		for (TCHAR C : S) { if (C == TEXT('"')) O += TEXT("\\\""); else if (C == TEXT('\\')) O += TEXT("\\\\"); else if (C < 0x20) O += FString::Printf(TEXT("\\u%04x"), int32(C)); else O += C; }
+		return O + TEXT("\"");
+	}
+	FString CorNum(double V) { return FMath::IsFinite(V) ? FString::Printf(TEXT("%.6f"), V) : FString(TEXT("null")); }
+
+	bool CorIsYes(const FString* V) { return V && (*V == TEXT("yes") || *V == TEXT("true") || *V == TEXT("1")); }
+}
+
+bool HtsCorridor::IsDrivable(const FString& HighwayIn)
+{
+	FString H = HighwayIn;
+	H.RemoveFromEnd(TEXT("_link"));
+	static const TCHAR* const D[] = { TEXT("motorway"), TEXT("trunk"), TEXT("primary"), TEXT("secondary"), TEXT("tertiary"), TEXT("unclassified"), TEXT("residential"), TEXT("living_street"), TEXT("service"), TEXT("track"), TEXT("road") };
+	for (const TCHAR* X : D) { if (H == X) return true; }
+	return false;
+}
+
+double HtsCorridor::FRoad::LengthM() const
+{
+	double L = 0.0;
+	for (int32 i = 1; i < Centre.Num(); ++i) L += FVector3d::Dist(Centre[i - 1], Centre[i]);
+	return L;
+}
+
+double HtsCorridor::DemHeight(const FHtsDemMosaic& M, double Lat, double Lon)
+{
+	const double R = (M.LatMax - Lat) * 3600.0, Cc = (Lon - M.LonMin) * 3600.0;
+	if (!(R >= 0.0 && Cc >= 0.0 && R <= M.Rows - 1 && Cc <= M.Cols - 1) || M.Grid.Num() != int64(M.Rows) * M.Cols) return NAN;
+	const int32 R0 = FMath::Min(int32(R), M.Rows - 2), C0 = FMath::Min(int32(Cc), M.Cols - 2);
+	const double Fr = R - R0, Fc = Cc - C0;
+	auto G = [&](int32 r, int32 c) { return double(M.Grid[int64(r) * M.Cols + c]); };
+	return (G(R0, C0) * (1 - Fc) + G(R0, C0 + 1) * Fc) * (1 - Fr) + (G(R0 + 1, C0) * (1 - Fc) + G(R0 + 1, C0 + 1) * Fc) * Fr;
+}
+
+void HtsCorridor::Densify(const TArray<FVector2d>& In, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt)
+{
+	Out.Reset();
+	if (OutVertexAt) OutVertexAt->Reset();
+	for (int32 i = 0; i < In.Num(); ++i)
+	{
+		if (i > 0)
+		{
+			const double L = (In[i] - In[i - 1]).Size();
+			const int32 K = StepM > 0.0 ? FMath::Max(1, FMath::CeilToInt32(L / StepM)) : 1;
+			for (int32 k = 1; k < K; ++k) Out.Add(In[i - 1] + (In[i] - In[i - 1]) * (double(k) / K));
+		}
+		if (OutVertexAt) OutVertexAt->Add(Out.Num());
+		Out.Add(In[i]);
+	}
+}
+
+void HtsCorridor::SmoothHeights(TArray<FVector3d>& Pts, double SigmaM)
+{
+	const int32 Nn = Pts.Num();
+	if (Nn < 3 || !(SigmaM > 0.0)) return;
+	TArray<double> S; S.SetNum(Nn); S[0] = 0.0;
+	for (int32 i = 1; i < Nn; ++i) S[i] = S[i - 1] + CorLen2(Pts[i - 1], Pts[i]);
+	TArray<double> Z; Z.SetNum(Nn);
+	int32 Lo = 0, Hi = 0;
+	for (int32 i = 0; i < Nn; ++i)
+	{
+		while (S[i] - S[Lo] > 3.0 * SigmaM) ++Lo;
+		while (Hi + 1 < Nn && S[Hi + 1] - S[i] <= 3.0 * SigmaM) ++Hi;
+		double W = 0.0, Acc = 0.0;
+		for (int32 j = Lo; j <= Hi; ++j)
+		{
+			// weight by the length each sample stands for, so uneven spacing does not bias the mean
+			const double Span = 0.5 * ((j > 0 ? S[j] - S[j - 1] : 0.0) + (j + 1 < Nn ? S[j + 1] - S[j] : 0.0)) + 1e-9;
+			const double D = (S[j] - S[i]) / SigmaM;
+			const double Wj = FMath::Exp(-0.5 * D * D) * Span;
+			W += Wj; Acc += Wj * Pts[j].Z;
+		}
+		Z[i] = Acc / W;
+	}
+	for (int32 i = 0; i < Nn; ++i) Pts[i].Z = Z[i];
+}
+
+void HtsCorridor::Radii(const TArray<FVector3d>& Pts, double ChordM, TArray<double>& Out)
+{
+	const int32 Nn = Pts.Num();
+	Out.Init(TNumericLimits<double>::Max(), Nn);
+	TArray<double> S; S.SetNum(Nn);
+	if (Nn == 0) return;
+	S[0] = 0.0;
+	for (int32 i = 1; i < Nn; ++i) S[i] = S[i - 1] + CorLen2(Pts[i - 1], Pts[i]);
+	int32 A = 0, B = 0;
+	for (int32 i = 0; i < Nn; ++i)
+	{
+		while (A + 1 < i && S[i] - S[A + 1] >= ChordM) ++A;
+		if (B < i) B = i;
+		while (B + 1 < Nn && S[B] - S[i] < ChordM) ++B;
+		if (S[i] - S[A] < 0.5 * ChordM || S[B] - S[i] < 0.5 * ChordM) continue;          // too near an end for a fit
+		const FVector2d P(Pts[A].X, Pts[A].Y), Q(Pts[i].X, Pts[i].Y), Rr(Pts[B].X, Pts[B].Y);
+		const double Cross = (Q - P) ^ (Rr - Q);
+		const double Den = 2.0 * Cross;
+		if (FMath::Abs(Den) < 1e-12) continue;
+		const double R = (Q - P).Size() * (Rr - Q).Size() * (Rr - P).Size() / FMath::Abs(Den);
+		Out[i] = Cross > 0 ? R : -R;                                  // + = turning left
+	}
+}
+
+void HtsCorridor::FindHairpins(const TArray<FVector3d>& Pts, double MinTurnDeg, double WindowM, TArray<FHairpin>& Out)
+{
+	Out.Reset();
+	const int32 Nn = Pts.Num();
+	if (Nn < 3) return;
+	TArray<double> S; S.SetNum(Nn); S[0] = 0.0;
+	for (int32 i = 1; i < Nn; ++i) S[i] = S[i - 1] + CorLen2(Pts[i - 1], Pts[i]);
+	// turn at each inner point (signed, radians), zero-length segments carry no heading
+	TArray<double> Turn; Turn.Init(0.0, Nn);
+	int32 Prev = 0;
+	for (int32 i = 1; i + 1 < Nn; ++i)
+	{
+		const FVector2d D0(Pts[i].X - Pts[Prev].X, Pts[i].Y - Pts[Prev].Y), D1(Pts[i + 1].X - Pts[i].X, Pts[i + 1].Y - Pts[i].Y);
+		if (D0.SizeSquared() < 1e-8 || D1.SizeSquared() < 1e-8) continue;
+		Turn[i] = FMath::Atan2(D0 ^ D1, D0 | D1);
+		Prev = i;
+	}
+	TArray<double> R; Radii(Pts, 10.0, R);
+	const double Need = FMath::DegreesToRadians(MinTurnDeg);
+	int32 i = 0;
+	while (i < Nn)
+	{
+		double Sum = 0.0; int32 j = i;
+		while (j + 1 < Nn && S[j + 1] - S[i] <= WindowM) { ++j; Sum += Turn[j]; if (FMath::Abs(Sum) >= Need) break; }
+		if (FMath::Abs(Sum) >= Need)
+		{
+			FHairpin H;
+			int32 Best = i; double BestR = TNumericLimits<double>::Max();
+			for (int32 k = i; k <= j; ++k) { if (FMath::Abs(R[k]) < BestR) { BestR = FMath::Abs(R[k]); Best = k; } }
+			// the full turn of the bend: carry on while it keeps turning the same way
+			int32 e = j; double Tot = Sum;
+			while (e + 1 < Nn && S[e + 1] - S[Best] <= WindowM && FMath::Sign(Turn[e + 1]) == FMath::Sign(Sum)) { ++e; Tot += Turn[e]; }
+			H.AtM = S[Best]; H.Apex = Pts[Best]; H.TurnDeg = FMath::RadiansToDegrees(FMath::Abs(Tot)); H.RadiusM = BestR;
+			Out.Add(H);
+			i = e + 1;
+			while (i < Nn && S[i] - S[e] < 0.5 * WindowM) ++i;                // one bend, one hairpin
+			continue;
+		}
+		++i;
+	}
+}
+
+bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, const FSpec& Spec, FCorridor& Out, FString& OutError)
+{
+	Out = FCorridor();
+	Out.Spec = Spec;
+	if (Spec.Waypoints.Num() < 2) { OutError = TEXT("a corridor needs two waypoints at least"); return false; }
+	// ---- the DEM tiles of the snapshot box
+	FHtsDemMosaic Dem;
+	const int32 LatMin = FMath::FloorToInt32(Osm.South), LatMax = FMath::CeilToInt32(Osm.North), LonMin = FMath::FloorToInt32(Osm.West), LonMax = FMath::CeilToInt32(Osm.East);
+	if (!FHtsTerrainGen::LoadMosaic(DemFolder, LatMin, LatMax, LonMin, LonMax, Dem, OutError)) return false;
+	Out.DemTiles = FString::Printf(TEXT("SRTM GL1 N%02d..N%02d E%03d..E%03d (%d voids filled)"), LatMin, LatMax - 1, LonMin, LonMax - 1, Dem.Voids);
+	// ---- drivable graph: node id -> (road, index) incidences
+	TArray<int32> Drivable;
+	for (int32 w = 0; w < Osm.Ways.Num(); ++w) { const FString* H = Osm.Ways[w].Tags.Find(TEXT("highway")); if (H && IsDrivable(*H)) Drivable.Add(w); }
+	TMap<int64, TArray<TPair<int32, int32>>> At;                  // node id -> (way index in Drivable, position in the way)
+	for (int32 d = 0; d < Drivable.Num(); ++d)
+	{
+		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
+		for (int32 k = 0; k < W.Refs.Num(); ++k) if (Osm.FindNode(W.Refs[k]) != INDEX_NONE) At.FindOrAdd(W.Refs[k]).Add({ d, k });
+	}
+	// ---- trust boundary: every position the build reads must be a real one (a NaN would route through nothing and leave an empty corridor)
+	for (const FHtsOsmNodeRec& Nd : Osm.Nodes)
+	{
+		if (!(FMath::Abs(Nd.Lat) <= 90.0 && FMath::Abs(Nd.Lon) <= 180.0)) { OutError = FString::Printf(TEXT("node %lld has an invalid position (%f, %f)"), Nd.Id, Nd.Lat, Nd.Lon); return false; }
+	}
+	for (const FVector2d& P : Spec.Waypoints)
+	{
+		if (!(FMath::Abs(P.X) <= 90.0 && FMath::Abs(P.Y) <= 180.0)) { OutError = FString::Printf(TEXT("waypoint (%f, %f) has an invalid position"), P.X, P.Y); return false; }
+	}
+	if (!(Spec.StepM > 0.0) || !(Spec.BufferM >= 0.0) || !(Spec.SigmaZM >= 0.0)) { OutError = TEXT("step must be > 0, buffer and height sigma >= 0"); return false; }
+	// ---- a temporary grid for the routing distances: centred on the waypoints
+	FVector2d Mid(0, 0);
+	for (const FVector2d& P : Spec.Waypoints) Mid += P;
+	Mid /= Spec.Waypoints.Num();
+	HtsGeodesy::FTransverseMercator G0 = HtsGeodesy::GroundGrid(Mid.X, Mid.Y, 0.0);
+	auto Pos = [&](int64 Id) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; return G0.Forward(Nd.Lat, Nd.Lon); };
+	// edges: consecutive nodes of a drivable way (both directions; one-way rules are not routing constraints for a corridor's extent)
+	TMap<int64, TArray<TPair<int64, double>>> Adj;
+	for (int32 d = 0; d < Drivable.Num(); ++d)
+	{
+		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
+		for (int32 k = 1; k < W.Refs.Num(); ++k)
+		{
+			if (Osm.FindNode(W.Refs[k - 1]) == INDEX_NONE || Osm.FindNode(W.Refs[k]) == INDEX_NONE) continue;
+			const double L = (Pos(W.Refs[k]) - Pos(W.Refs[k - 1])).Size();
+			Adj.FindOrAdd(W.Refs[k - 1]).Add({ W.Refs[k], L });
+			Adj.FindOrAdd(W.Refs[k]).Add({ W.Refs[k - 1], L });
+		}
+	}
+	// waypoint -> nearest node of a main drivable road (not service / track: a waypoint names a town on the road)
+	auto Nearest = [&](const FVector2d& LatLon) -> int64
+	{
+		const FVector2d P = G0.Forward(LatLon.X, LatLon.Y);
+		int64 Best = 0; double BestD = TNumericLimits<double>::Max();
+		for (const auto& It : At)
+		{
+			bool bMain = false;
+			for (const auto& Inc : It.Value) { const FString* H = Osm.Ways[Drivable[Inc.Key]].Tags.Find(TEXT("highway")); if (H && !H->StartsWith(TEXT("service")) && !H->StartsWith(TEXT("track"))) bMain = true; }
+			if (!bMain) continue;
+			const double D = (Pos(It.Key) - P).SizeSquared();
+			if (D < BestD) { BestD = D; Best = It.Key; }
+		}
+		return Best;
+	};
+	TArray<int64> Path;
+	for (int32 w = 1; w < Spec.Waypoints.Num(); ++w)
+	{
+		const int64 Src = Nearest(Spec.Waypoints[w - 1]), Dst = Nearest(Spec.Waypoints[w]);
+		if (!Src || !Dst) { OutError = TEXT("a waypoint has no drivable road near it"); return false; }
+		TMap<int64, double> Dist; TMap<int64, int64> From;
+		TArray<TPair<double, int64>> Heap;
+		Dist.Add(Src, 0.0); Heap.HeapPush({ 0.0, Src }, [](const auto& A, const auto& B) { return A.Key < B.Key; });
+		while (Heap.Num())
+		{
+			TPair<double, int64> Top; Heap.HeapPop(Top, [](const auto& A, const auto& B) { return A.Key < B.Key; });
+			if (Top.Value == Dst) break;
+			if (Top.Key > Dist.FindRef(Top.Value) + 1e-9) continue;
+			if (const auto* E = Adj.Find(Top.Value))
+			{
+				for (const auto& Ed : *E)
+				{
+					const double Nd = Top.Key + Ed.Value;
+					const double* Old = Dist.Find(Ed.Key);
+					if (!Old || Nd < *Old - 1e-9) { Dist.Add(Ed.Key, Nd); From.Add(Ed.Key, Top.Value); Heap.HeapPush({ Nd, Ed.Key }, [](const auto& A, const auto& B) { return A.Key < B.Key; }); }
+				}
+			}
+		}
+		if (!Dist.Contains(Dst)) { OutError = FString::Printf(TEXT("no drivable path from waypoint %d to %d"), w - 1, w); return false; }
+		TArray<int64> Leg;
+		for (int64 X = Dst; ; X = From[X]) { Leg.Add(X); if (X == Src) break; }
+		Algo::Reverse(Leg);
+		if (Path.Num() && Path.Last() == Leg[0]) Leg.RemoveAt(0);
+		Path.Append(Leg);
+	}
+	// ---- the roads near the route: any node within the buffer of the route polyline
+	TArray<FVector2d> RouteXY; for (int64 Id : Path) RouteXY.Add(Pos(Id));
+	auto NearRoute = [&](const FVector2d& P)
+	{
+		for (int32 k = 1; k < RouteXY.Num(); ++k) if (CorSegDist(P, RouteXY[k - 1], RouteXY[k]) <= Spec.BufferM) return true;
+		return RouteXY.Num() == 1 && (P - RouteXY[0]).Size() <= Spec.BufferM;
+	};
+	TSet<int64> PathSet(Path);
+	TArray<int32> Taken;
+	for (int32 d = 0; d < Drivable.Num(); ++d)
+	{
+		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
+		bool bNear = false;
+		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && NearRoute(Pos(R))) { bNear = true; break; } }
+		if (bNear) Taken.Add(d);
+	}
+	// ---- heights for the mean: the route's nodes
+	double ZSum = 0.0; int32 ZN = 0;
+	for (int64 Id : Path) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; const double Z = DemHeight(Dem, Nd.Lat, Nd.Lon); if (FMath::IsFinite(Z)) { ZSum += Z; ++ZN; } }
+	Out.MeanHeightM = ZN ? ZSum / ZN : 0.0;
+	// ---- the ground grid at the centre of the route's extent
+	double LaMin = 90, LaMax = -90, LoMin = 180, LoMax = -180;
+	for (int64 Id : Path) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; LaMin = FMath::Min(LaMin, Nd.Lat); LaMax = FMath::Max(LaMax, Nd.Lat); LoMin = FMath::Min(LoMin, Nd.Lon); LoMax = FMath::Max(LoMax, Nd.Lon); }
+	Out.Grid = HtsGeodesy::GroundGrid(0.5 * (LaMin + LaMax), 0.5 * (LoMin + LoMax), Out.MeanHeightM);
+	// ---- the roads
+	TMap<int32, int32> RoadOfDrivable;
+	for (int32 d : Taken)
+	{
+		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
+		FRoad& R = Out.Roads.AddDefaulted_GetRef();
+		RoadOfDrivable.Add(d, Out.Roads.Num() - 1);
+		R.Source = &W;
+		for (int64 Id : W.Refs)
+		{
+			const int32 Ni = Osm.FindNode(Id);
+			if (Ni == INDEX_NONE) { R.bClipped = true; continue; }
+			R.NodeIds.Add(Id); R.LatLon.Add(FVector2d(Osm.Nodes[Ni].Lat, Osm.Nodes[Ni].Lon));
+		}
+		R.Highway = *W.Tags.Find(TEXT("highway"));
+		R.Width = HtsRoadWidth::Resolve(W.Tags.ToMap(), W.Timestamp > 0 ? FDateTime::FromUnixTimestamp(W.Timestamp) : FDateTime());
+		R.bBridge = W.Tags.Find(TEXT("bridge")) && *W.Tags.Find(TEXT("bridge")) != TEXT("no");
+		R.bTunnel = W.Tags.Find(TEXT("tunnel")) && *W.Tags.Find(TEXT("tunnel")) != TEXT("no");
+		R.bOneway = CorIsYes(W.Tags.Find(TEXT("oneway"))) || R.Highway.StartsWith(TEXT("motorway"));
+		R.Lanes = (R.Width.FinalM >= 5.5 && !R.bOneway) ? 2 : 1;
+		for (const FVector2d& L : R.LatLon) { const FVector2d P = Out.Grid.Forward(L.X, L.Y); R.OsmGrid.Add(FVector3d(P.X, P.Y, DemHeight(Dem, L.X, L.Y))); }
+		TArray<FVector2d> Plan, Dense;
+		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
+		Densify(Plan, Spec.StepM, Dense);
+		for (const FVector2d& P : Dense)
+		{
+			const FVector2d LL = Out.Grid.Inverse(P.X, P.Y);
+			const double Z = DemHeight(Dem, LL.X, LL.Y);
+			R.Centre.Add(FVector3d(P.X, P.Y, Z)); R.DemZ.Add(Z);
+		}
+		if (!R.bBridge && !R.bTunnel) SmoothHeights(R.Centre, Spec.SigmaZM);
+		else if (R.Centre.Num() >= 2)
+		{
+			// a deck or a bore runs straight between its ends (the DEM shows the valley or the hill, not the structure)
+			double Tot = 0.0; TArray<double> Acc; Acc.Add(0.0);
+			for (int32 i = 1; i < R.Centre.Num(); ++i) { Tot += CorLen2(R.Centre[i - 1], R.Centre[i]); Acc.Add(Tot); }
+			const double Z0 = R.Centre[0].Z, Z1 = R.Centre.Last().Z;
+			for (int32 i = 0; i < R.Centre.Num(); ++i) R.Centre[i].Z = Tot > 0 ? Z0 + (Z1 - Z0) * Acc[i] / Tot : Z0;
+		}
+	}
+	// ---- excluded: drivable ways of the snapshot with a node in the buffer that are not roads now (none by design; the list makes a later filter visible)
+	for (int32 d = 0; d < Drivable.Num(); ++d)
+	{
+		if (RoadOfDrivable.Contains(d)) continue;
+		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
+		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && NearRoute(Pos(R))) { Out.ExcludedWays.Add(W.Id); Out.ExcludedWhy.Add(TEXT("not taken")); break; } }
+	}
+	// ---- route legs: consecutive path nodes on one road
+	for (int32 k = 1; k < Path.Num(); ++k)
+	{
+		const auto* A = At.Find(Path[k - 1]); const auto* B = At.Find(Path[k]);
+		if (!A || !B) continue;
+		bool bDone = false;
+		for (const auto& Ia : *A)
+		{
+			for (const auto& Ib : *B)
+			{
+				if (Ia.Key != Ib.Key || FMath::Abs(Ia.Value - Ib.Value) != 1) continue;
+				const int32* Ri = RoadOfDrivable.Find(Ia.Key);
+				if (!Ri) continue;
+				FRoad& R = Out.Roads[*Ri];
+				R.bOnRoute = true;
+				// node positions inside the road's kept nodes
+				const int32 Fa = R.NodeIds.IndexOfByKey(Path[k - 1]), Fb = R.NodeIds.IndexOfByKey(Path[k]);
+				if (Out.Route.Num() && Out.Route.Last().Road == *Ri && Out.Route.Last().To == Fa) Out.Route.Last().To = Fb;
+				else Out.Route.Add({ *Ri, Fa, Fb });
+				bDone = true; break;
+			}
+			if (bDone) break;
+		}
+	}
+	// route polyline on the processed centrelines
+	for (const FRouteLeg& L : Out.Route)
+	{
+		const FRoad& R = Out.Roads[L.Road];
+		TArray<int32> VAt; TArray<FVector2d> Plan, Dense;
+		for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
+		Densify(Plan, Spec.StepM, Dense, &VAt);
+		const int32 A = VAt[L.From], B = VAt[L.To];
+		const int32 Step = A <= B ? 1 : -1;
+		for (int32 i = A; i != B + Step; i += Step) { if (Out.RouteLine.Num() && FVector3d::Dist(Out.RouteLine.Last(), R.Centre[i]) < 1e-6) continue; Out.RouteLine.Add(R.Centre[i]); }
+	}
+	// ---- point features near the route
+	static const TCHAR* const FeatureKeys[] = { TEXT("highway"), TEXT("barrier"), TEXT("place"), TEXT("public_transport"), TEXT("railway"), TEXT("amenity") };
+	for (const FHtsOsmNodeRec& Nd : Osm.Nodes)
+	{
+		if (Nd.Tags.Num() == 0) continue;
+		FString Kind;
+		for (const TCHAR* K : FeatureKeys) { if (const FString* V = Nd.Tags.Find(K)) { Kind = FString(K) + TEXT("=") + *V; break; } }
+		if (Kind.IsEmpty()) continue;
+		const FVector2d P = Out.Grid.Forward(Nd.Lat, Nd.Lon);
+		const FVector2d P0 = G0.Forward(Nd.Lat, Nd.Lon);
+		if (!NearRoute(P0)) continue;
+		FFeature& F = Out.Features.AddDefaulted_GetRef();
+		F.NodeId = Nd.Id; F.Kind = Kind; F.LatLon = FVector2d(Nd.Lat, Nd.Lon); F.Grid = FVector3d(P.X, P.Y, DemHeight(Dem, Nd.Lat, Nd.Lon)); F.Source = &Nd;
+	}
+	if (Out.Roads.Num() == 0 || Out.Route.Num() == 0 || Out.RouteLine.Num() < 2) { OutError = FString::Printf(TEXT("empty corridor: %d roads, %d route legs"), Out.Roads.Num(), Out.Route.Num()); return false; }
+	return true;
+}
+
+// ======================================================================================================================================================== truck
+bool HtsCorridor::ReadTruck(const FString& CatalogueFile, const FString& VehicleId, FTruck& Out, FString& OutError)
+{
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *CatalogueFile)) { OutError = FString::Printf(TEXT("cannot read %s"), *CatalogueFile); return false; }
+	Bytes.Add(0);
+	rapidjson::Document D;
+	D.ParseInsitu(reinterpret_cast<char*>(Bytes.GetData()));
+	if (D.HasParseError()) { OutError = TEXT("catalogue: JSON error"); return false; }
+	const rapidjson::Value* List = D.IsArray() ? &D : (D.IsObject() && D.HasMember("vehicles") ? &D["vehicles"] : nullptr);
+	if (!List || !List->IsArray()) { OutError = TEXT("catalogue: no vehicle list"); return false; }
+	for (const auto& V : List->GetArray())
+	{
+		if (!V.IsObject() || !V.HasMember("id") || FString(UTF8_TO_TCHAR(V["id"].GetString())) != VehicleId) continue;
+		if (!V.HasMember("spec") || !V["spec"].HasMember("Axles")) { OutError = TEXT("vehicle has no spec / axles"); return false; }
+		const auto& S = V["spec"];
+		double SteerX = 0.0, MaxSteer = 0.0, RearSum = 0.0; int32 Rear = 0;
+		for (const auto& A : S["Axles"].GetArray())
+		{
+			if (A["bSteered"].GetBool()) { SteerX = A["X"].GetDouble(); MaxSteer = A["MaxSteerDeg"].GetDouble(); }
+			else { RearSum += A["X"].GetDouble(); ++Rear; }
+		}
+		if (Rear == 0 || MaxSteer <= 0.0) { OutError = TEXT("vehicle has no steered or no rear axle"); return false; }
+		const double RearX = RearSum / Rear;
+		// front and rear ends: the body box (load deck) and the cab box, the longer of them and size_m centred on the box ends
+		auto Box = [&](const char* C, const char* Sz, double& Lo, double& Hi, double& W)
+		{
+			if (!S.HasMember(C) || !S.HasMember(Sz)) return;
+			const double Cx = S[C][0].GetDouble(), Lx = S[Sz][0].GetDouble();
+			Lo = FMath::Min(Lo, Cx - 0.5 * Lx); Hi = FMath::Max(Hi, Cx + 0.5 * Lx); W = FMath::Max(W, S[Sz][1].GetDouble());
+		};
+		double Lo = 1e9, Hi = -1e9, W = 0.0;
+		Box("BodyBoxCentre", "BodyBoxSize", Lo, Hi, W);
+		Box("CabBoxCentre", "CabBoxSize", Lo, Hi, W);
+		if (V.HasMember("size_m") && Lo < 1e8)
+		{
+			// the mesh's length (bumper to bumper): the boxes are collision boxes and stop short of the bumper; the extra goes to the front (the boxes' rear end is the deck's end)
+			const double Len = V["size_m"][0].GetDouble();
+			Hi = FMath::Max(Hi, Lo + Len);
+		}
+		if (Lo > 1e8) { OutError = TEXT("vehicle has no body boxes"); return false; }
+		Out.Id = VehicleId;
+		Out.WheelbaseM = SteerX - RearX;
+		Out.FrontOverhangM = Hi - SteerX;
+		Out.RearOverhangM = RearX - Lo;
+		Out.BodyWidthM = W;
+		Out.MaxSteerDeg = MaxSteer;
+		return Out.WheelbaseM > 0.0;
+	}
+	OutError = FString::Printf(TEXT("vehicle %s is not in the catalogue"), *VehicleId);
+	return false;
+}
+
+HtsCorridor::FSweep HtsCorridor::Sweep(const FTruck& T, double FrontPathR)
+{
+	FSweep S;
+	const double L = T.WheelbaseM, Hw = 0.5 * T.BodyWidthM;
+	if (!(FrontPathR > L)) return S;
+	S.RearAxleR = FMath::Sqrt(FrontPathR * FrontPathR - L * L);
+	S.SteerDeg = FMath::RadiansToDegrees(FMath::Atan2(L, S.RearAxleR));
+	S.bSteerable = S.SteerDeg <= T.MaxSteerDeg + 1e-9;
+	S.OuterR = FMath::Sqrt(FMath::Square(S.RearAxleR + Hw) + FMath::Square(L + T.FrontOverhangM));
+	S.InnerR = S.RearAxleR - Hw;
+	S.SweptWidthM = S.OuterR - S.InnerR;
+	return S;
+}
+
+HtsCorridor::FHairpinFit HtsCorridor::FitBend(const FTruck& T, double CentreRadiusM, double WidthM)
+{
+	// the whole carriageway, no oncoming vehicle (meeting on a hairpin is the traffic model's case); 5 cm steps of the front axle's path across it
+	FHairpinFit Best; Best.NeedM = TNumericLimits<double>::Max();
+	const double Rc = CentreRadiusM, Hw = 0.5 * WidthM;
+	if (!(Hw > 0.0) || !(Rc > 0.0) || FMath::IsNaN(Rc)) return FHairpinFit();                     // no carriageway or no bend: nothing fits
+	if (Rc > 1.0e5) { Best.NeedM = 0.0; Best.bSteerable = true; return Best; }                     // a straight (found by K11: 1e308 + 0.05 == 1e308 never ended the loop)
+	const double Lo = FMath::Max(Rc - Hw, 0.05);
+	const int32 Steps = FMath::CeilToInt32((Rc + Hw - Lo) / 0.05);
+	for (int32 k = 0; k <= Steps; ++k)
+	{
+		const double Rf = FMath::Min(Lo + 0.05 * k, Rc + Hw);
+		const FSweep S = Sweep(T, Rf);
+		if (!S.bSteerable) continue;
+		const double Need = FMath::Max(0.0, (Rc - Hw) - S.InnerR) + FMath::Max(0.0, S.OuterR - (Rc + Hw));
+		if (Need < Best.NeedM) { Best.NeedM = Need; Best.FrontPathR = Rf; Best.SweptWidthM = S.SweptWidthM; Best.bSteerable = true; }
+	}
+	if (!Best.bSteerable) Best.NeedM = 0.0;
+	return Best;
+}
+
+// ======================================================================================================================================================== reports
+FString HtsCorridor::TagCoverage(const FHtsCorridorOsm& Osm, const TArray<const FHtsOsmWayRec*>& Ways, const TArray<const FHtsOsmNodeRec*>& Nodes, const FString& Title)
+{
+	static const TCHAR* const Keys[] = { TEXT("width"), TEXT("est_width"), TEXT("lanes"), TEXT("surface"), TEXT("smoothness"), TEXT("tracktype"), TEXT("incline"), TEXT("maxspeed"), TEXT("access"), TEXT("hgv"),
+		TEXT("maxheight"), TEXT("maxweight"), TEXT("oneway"), TEXT("bridge"), TEXT("tunnel"), TEXT("lit"), TEXT("name"), TEXT("ref"), TEXT("sidewalk"), TEXT("shoulder") };
+	constexpr int32 NK = UE_ARRAY_COUNT(Keys);
+	const HtsGeodesy::FEllipsoid E;
+	struct FRow { int32 Ways = 0; double Km = 0; int32 Has[NK] = {}; double HasKm[NK] = {}; };
+	TMap<FString, FRow> Rows;
+	TMap<FString, int32> WidthValues, SurfaceValues, LitValues;
+	auto WayKm = [&](const FHtsOsmWayRec& W)
+	{
+		double M = 0.0; int32 Prev = INDEX_NONE;
+		for (int64 R : W.Refs)
+		{
+			const int32 I = Osm.FindNode(R);
+			if (I != INDEX_NONE && Prev != INDEX_NONE) M += HtsGeodesy::GeodesicDistance(E, Osm.Nodes[Prev].Lat, Osm.Nodes[Prev].Lon, Osm.Nodes[I].Lat, Osm.Nodes[I].Lon);
+			Prev = I;
+		}
+		return M / 1000.0;
+	};
+	FRow All;
+	for (const FHtsOsmWayRec* W : Ways)
+	{
+		const FString* H = W->Tags.Find(TEXT("highway"));
+		if (!H || !IsDrivable(*H)) continue;
+		FString Cls = *H; Cls.RemoveFromEnd(TEXT("_link"));
+		FRow& R = Rows.FindOrAdd(Cls);
+		const double Km = WayKm(*W);
+		for (FRow* X : { &R, &All })
+		{
+			++X->Ways; X->Km += Km;
+			for (int32 k = 0; k < NK; ++k) if (W->Tags.Find(Keys[k])) { ++X->Has[k]; X->HasKm[k] += Km; }
+		}
+		if (const FString* V = W->Tags.Find(TEXT("width"))) ++WidthValues.FindOrAdd(*V);
+		if (const FString* V = W->Tags.Find(TEXT("surface"))) ++SurfaceValues.FindOrAdd(*V);
+		if (const FString* V = W->Tags.Find(TEXT("lit"))) ++LitValues.FindOrAdd(*V);
+	}
+	FString O = FString::Printf(TEXT("### %s\n\nDrivable ways (OSM highway = motorway .. track, links with their class): %d ways, %.1f km. Cells: share of km that carry the key (share of ways in brackets).\n\n| class | ways | km |"), *Title, All.Ways, All.Km);
+	for (int32 k = 0; k < NK; ++k) O += FString::Printf(TEXT(" %s |"), Keys[k]);
+	O += TEXT("\n|---|---|---|");
+	for (int32 k = 0; k < NK; ++k) O += TEXT("---|");
+	O += TEXT("\n");
+	static const TCHAR* const Order[] = { TEXT("motorway"), TEXT("trunk"), TEXT("primary"), TEXT("secondary"), TEXT("tertiary"), TEXT("unclassified"), TEXT("residential"), TEXT("living_street"), TEXT("service"), TEXT("road"), TEXT("track") };
+	auto Line = [&](const FString& Name, const FRow& R)
+	{
+		O += FString::Printf(TEXT("| %s | %d | %.1f |"), *Name, R.Ways, R.Km);
+		for (int32 k = 0; k < NK; ++k) O += R.Has[k] ? FString::Printf(TEXT(" %.1f%% (%d) |"), R.Km > 0 ? 100.0 * R.HasKm[k] / R.Km : 0.0, R.Has[k]) : FString(TEXT(" 0 |"));
+		O += TEXT("\n");
+	};
+	for (const TCHAR* C : Order) if (const FRow* R = Rows.Find(C)) Line(C, *R);
+	Line(TEXT("**all**"), All);
+	auto Hist = [&](const TCHAR* Name, TMap<FString, int32>& M, const TCHAR* Of = TEXT("ways"))
+	{
+		M.ValueSort([](int32 A, int32 B) { return A > B; });
+		O += FString::Printf(TEXT("\n%s values (%s): "), Name, Of);
+		int32 i = 0;
+		for (const auto& It : M) { if (i++ >= 12) { O += TEXT(" ..."); break; } O += FString::Printf(TEXT("`%s` %d; "), *It.Key, It.Value); }
+		if (M.Num() == 0) O += TEXT("none");
+		O += TEXT("\n");
+	};
+	Hist(TEXT("width"), WidthValues); Hist(TEXT("surface"), SurfaceValues); Hist(TEXT("lit"), LitValues);
+	// point features
+	TMap<FString, int32> F;
+	static const TCHAR* const FK[] = { TEXT("highway=street_lamp"), TEXT("highway=bus_stop"), TEXT("public_transport=platform"), TEXT("public_transport=stop_position"), TEXT("highway=crossing"), TEXT("highway=traffic_signals"),
+		TEXT("highway=stop"), TEXT("highway=give_way"), TEXT("highway=passing_place"), TEXT("highway=turning_circle"), TEXT("highway=speed_camera"), TEXT("railway=level_crossing"), TEXT("amenity=fuel"), TEXT("amenity=bus_station") };
+	TMap<FString, int32> Barriers, Places;
+	for (const FHtsOsmNodeRec* Nd : Nodes)
+	{
+		for (int32 t = 0; t < Nd->Tags.Num(); ++t)
+		{
+			const FString KV = Nd->Tags.Keys[t] + TEXT("=") + Nd->Tags.Values[t];
+			for (const TCHAR* X : FK) if (KV == X) ++F.FindOrAdd(X);
+			if (Nd->Tags.Keys[t] == TEXT("barrier")) ++Barriers.FindOrAdd(Nd->Tags.Values[t]);
+			if (Nd->Tags.Keys[t] == TEXT("place")) ++Places.FindOrAdd(Nd->Tags.Values[t]);
+		}
+	}
+	O += TEXT("\nPoint features (nodes): ");
+	for (const TCHAR* X : FK) O += FString::Printf(TEXT("`%s` %d; "), X, F.FindRef(X));
+	O += TEXT("\n");
+	Hist(TEXT("barrier"), Barriers, TEXT("nodes")); Hist(TEXT("place"), Places, TEXT("nodes"));
+	return O;
+}
+
+void HtsCorridor::Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const FHtsDemMosaic& Dem, const FTruck& Truck, TArray<FTest>& Out)
+{
+	Out.Reset();
+	const HtsGeodesy::FEllipsoid E;
+	auto Add = [&](const TCHAR* Id, const TCHAR* What, bool bPass, double V, double L, const TCHAR* Unit, const FString& Detail) { Out.Add({ Id, What, bPass, V, L, Unit, Detail }); };
+	// C01 / C01b / C02: 1:1 horizontal. A flat grid can be true to the ground at one height only: between two heights h1, h2 the ground scale differs by (h1 - h2) / R
+	// (63 ppm for 400 m). That part is physics, not a hidden scale: C01b checks the measured factor against that model to 1 ppm, so any other scale would show; the declared 1:1
+	// tolerance is 200 ppm (0.02 %, 20 cm per km), far below OSM's positional accuracy (metres).
+	{
+		double Worst = 0.0, WorstProj = 0.0, WorstModel = 0.0; FVector2d At(0, 0);
+		double WorstLen = 0.0; int64 WorstWay = 0;
+		double HMin = TNumericLimits<double>::Max(), HMax = -TNumericLimits<double>::Max();
+		for (const FRoad& R : C.Roads)
+		{
+			double Grid = 0.0, Ground = 0.0;
+			for (int32 i = 0; i < R.LatLon.Num(); ++i)
+			{
+				const double H = FMath::IsFinite(R.OsmGrid[i].Z) ? R.OsmGrid[i].Z : C.MeanHeightM;
+				HMin = FMath::Min(HMin, H); HMax = FMath::Max(HMax, H);
+				const double F = HtsGeodesy::CombinedFactor(C.Grid, R.LatLon[i].X, R.LatLon[i].Y, H);
+				if (FMath::Abs(F - 1.0) > Worst) { Worst = FMath::Abs(F - 1.0); At = R.LatLon[i]; }
+				WorstProj = FMath::Max(WorstProj, FMath::Abs(C.Grid.ScaleFactor(R.LatLon[i].X, R.LatLon[i].Y) / C.Grid.K0 - 1.0));
+				// the model: projection (x^2 / 2R^2 off the meridian) times the height factor; the measured factor must be it
+				const FVector2d G = C.Grid.Forward(R.LatLon[i].X, R.LatLon[i].Y);
+				const double Rr0 = HtsGeodesy::MeanRadius(E, C.Grid.Lat0Deg);
+				const double Model = (1.0 + G.X * G.X / (2.0 * Rr0 * Rr0)) * (Rr0 + C.MeanHeightM) / (Rr0 + H);
+				WorstModel = FMath::Max(WorstModel, FMath::Abs(F - Model));
+				if (i > 0)
+				{
+					Grid += CorLen2(R.OsmGrid[i - 1], R.OsmGrid[i]);
+					const double Hm = 0.5 * (R.OsmGrid[i - 1].Z + R.OsmGrid[i].Z);
+					const double Rr = HtsGeodesy::MeanRadius(E, R.LatLon[i].X);
+					Ground += HtsGeodesy::GeodesicDistance(E, R.LatLon[i - 1].X, R.LatLon[i - 1].Y, R.LatLon[i].X, R.LatLon[i].Y) * (Rr + (FMath::IsFinite(Hm) ? Hm : C.MeanHeightM)) / Rr;
+				}
+			}
+			if (Ground > 1.0) { const double D = FMath::Abs(Grid / Ground - 1.0); if (D > WorstLen) { WorstLen = D; WorstWay = R.Source->Id; } }
+		}
+		const double HeightPart = FMath::Max(HMax - C.MeanHeightM, C.MeanHeightM - HMin) / HtsGeodesy::MeanRadius(E, C.Grid.Lat0Deg);
+		Add(TEXT("C01"), TEXT("1:1 horizontal: projection scale error (grid vs ellipsoid, relative to k0) at every OSM vertex"), WorstProj <= 1e-5, WorstProj * 1e6, 10.0, TEXT("ppm"), TEXT("transverse Mercator off its meridian"));
+		Add(TEXT("C01b"), TEXT("1:1 horizontal: grid / ground scale at every vertex = projection x height factor (no other scale), and within the 1:1 tolerance"), WorstModel <= 1e-6 && Worst <= 2e-4, Worst * 1e6, 200.0, TEXT("ppm"),
+			FString::Printf(TEXT("model residual %.3f ppm; heights %.0f..%.0f m around the grid's %.0f m give %.0f ppm by themselves; worst at %.5f, %.5f"), WorstModel * 1e6, HMin, HMax, C.MeanHeightM, HeightPart * 1e6, At.X, At.Y));
+		Add(TEXT("C02"), TEXT("1:1 horizontal: every road's grid length = its ground length (geodesic x height factor) within the 1:1 tolerance"), WorstLen <= 2e-4, WorstLen * 1e6, 200.0, TEXT("ppm"), FString::Printf(TEXT("worst way %lld"), WorstWay));
+	}
+	// C03: 1:1 vertical
+	{
+		double Worst = 0.0; int32 NaNs = 0;
+		for (const FRoad& R : C.Roads) for (int32 i = 0; i < R.LatLon.Num(); ++i)
+		{
+			const double Z = DemHeight(Dem, R.LatLon[i].X, R.LatLon[i].Y);
+			if (!FMath::IsFinite(Z) || !FMath::IsFinite(R.OsmGrid[i].Z)) { ++NaNs; continue; }
+			Worst = FMath::Max(Worst, FMath::Abs(Z - R.OsmGrid[i].Z));
+		}
+		Add(TEXT("C03"), TEXT("1:1 vertical: the height of every OSM vertex is the DEM height in metres (no vertical scale)"), Worst <= 1e-6 && NaNs == 0, Worst, 1e-6, TEXT("m"), FString::Printf(TEXT("%d vertices without a DEM height"), NaNs));
+	}
+	// C04 length, C05 centreline offset
+	{
+		double WorstRatio = 0.0, WorstOff = 0.0; double RouteKm = 0.0;
+		for (const FRoad& R : C.Roads)
+		{
+			double A = 0.0, B = 0.0;
+			for (int32 i = 1; i < R.OsmGrid.Num(); ++i) A += CorLen2(R.OsmGrid[i - 1], R.OsmGrid[i]);
+			for (int32 i = 1; i < R.Centre.Num(); ++i) B += CorLen2(R.Centre[i - 1], R.Centre[i]);
+			if (A > 0.0) WorstRatio = FMath::Max(WorstRatio, FMath::Abs(B / A - 1.0));
+			for (const FVector3d& P : R.Centre)
+			{
+				double D = TNumericLimits<double>::Max();
+				for (int32 i = 1; i < R.OsmGrid.Num(); ++i) D = FMath::Min(D, CorSegDist(FVector2d(P.X, P.Y), FVector2d(R.OsmGrid[i - 1].X, R.OsmGrid[i - 1].Y), FVector2d(R.OsmGrid[i].X, R.OsmGrid[i].Y)));
+				if (R.OsmGrid.Num() >= 2) WorstOff = FMath::Max(WorstOff, D);
+			}
+		}
+		for (int32 i = 1; i < C.RouteLine.Num(); ++i) RouteKm += FVector3d::Dist(C.RouteLine[i - 1], C.RouteLine[i]) / 1000.0;
+		Add(TEXT("C04"), TEXT("road length: processed plan length = OSM plan length (densified only, nothing smoothed or cut)"), WorstRatio <= 1e-9, WorstRatio * 1e6, 0.001, TEXT("ppm"), FString::Printf(TEXT("route %.2f km (3D)"), RouteKm));
+		Add(TEXT("C05"), TEXT("centreline: processed points lie on the OSM polyline"), WorstOff <= 0.001, WorstOff, 0.001, TEXT("m"), TEXT(""));
+	}
+	// C06 elevation of the processed profile against the DEM
+	{
+		TArray<double> D; FString Over; int32 NOver = 0;
+		for (const FRoad& R : C.Roads) for (int32 i = 0; i < R.Centre.Num(); ++i)
+		{
+			if (!FMath::IsFinite(R.DemZ[i])) continue;
+			const double Dz = FMath::Abs(R.Centre[i].Z - R.DemZ[i]);
+			D.Add(Dz);
+			if (Dz > 16.0 && ++NOver && Over.Len() < 600) Over += FString::Printf(TEXT("way %lld (%s%s) at (%.0f, %.0f): profile %.1f m, DEM %.1f m; "), R.Source->Id, *R.Highway, R.bBridge ? TEXT(", bridge") : TEXT(""), R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, R.DemZ[i]);
+		}
+		D.Sort();
+		const double P50 = D.Num() ? D[D.Num() / 2] : 0, P95 = D.Num() ? D[FMath::Min(D.Num() - 1, int32(D.Num() * 0.95))] : 0, Mx = D.Num() ? D.Last() : 0;
+		Add(TEXT("C06"), TEXT("elevation: processed profile within the DEM's stated LE90 (16 m) of the DEM everywhere"), Mx <= 16.0, Mx, 16.0, TEXT("m"), FString::Printf(TEXT("p50 %.2f m, p95 %.2f m, %d points (bridges and tunnels run straight between their ends); %d points over: %s"), P50, P95, D.Num(), NOver, *Over));
+	}
+	// C07 width: a record per road, mesh / collision / graph read the final value, no widening
+	{
+		int32 Missing = 0, Widened = 0, Narrow = 0, Tagged = 0, Lanes = 0, Est = 0;
+		for (const FRoad& R : C.Roads)
+		{
+			if (!(R.Width.FinalM > 0.0)) ++Missing;
+			if (R.Width.Method == HtsRoadWidth::EMethod::Tagged) { ++Tagged; double M = 0; FString U; if (HtsRoadWidth::ParseLength(R.Width.SourceValue, M, U) && R.Width.FinalM > M + 1e-9) ++Widened; }
+			else if (R.Width.Method == HtsRoadWidth::EMethod::Lanes) ++Lanes; else ++Est;
+			if (R.Width.FinalM < 5.4) ++Narrow;
+		}
+		Add(TEXT("C07"), TEXT("width: every road has a width record with a final value"), Missing == 0, Missing, 0, TEXT("roads"), FString::Printf(TEXT("tagged %d, from lanes %d, class estimate %d"), Tagged, Lanes, Est));
+		Add(TEXT("C07b"), TEXT("width: no tagged road ends wider than its tag (no widening)"), Widened == 0, Widened, 0, TEXT("roads"), FString::Printf(TEXT("%d of %d roads are narrower than the old two-truck floor of 5.4 m and stay so"), Narrow, C.Roads.Num()));
+	}
+	// C08 curvature, C13 folds
+	{
+		double MinR = TNumericLimits<double>::Max(); int32 Folds = 0; FString FoldAt;
+		for (const FRoad& R : C.Roads)
+		{
+			TArray<double> Rad; Radii(R.Centre, 10.0, Rad);
+			for (int32 i = 0; i < Rad.Num(); ++i)
+			{
+				MinR = FMath::Min(MinR, FMath::Abs(Rad[i]));
+				if (FMath::Abs(Rad[i]) < 0.5 * R.Width.FinalM) { ++Folds; if (FoldAt.Len() < 300) FoldAt += FString::Printf(TEXT("way %lld (%.0f, %.0f); "), R.Source->Id, R.Centre[i].X, R.Centre[i].Y); }
+			}
+		}
+		Add(TEXT("C08"), TEXT("curvature: smallest centreline radius (10 m chords) of the corridor, finite"), FMath::IsFinite(MinR), MinR, 0.0, TEXT("m"), TEXT("information"));
+		Add(TEXT("C13"), TEXT("ribbon folds: stations where the inside of a bend is tighter than the half-width (reported, the width is not cut)"), true, Folds, 0, TEXT("stations"), FoldAt);
+	}
+	// C09 hairpins: the rigid truck's swept path with its real dimensions
+	{
+		int32 Total = 0, Fits = 0, Edge = 0, NoSteer = 0; FString Rows;
+		for (const FRoad& R : C.Roads)
+		{
+			if (!R.bOnRoute) continue;
+			TArray<FHairpin> H; FindHairpins(R.Centre, 120.0, 60.0, H);
+			for (const FHairpin& Hp : H)
+			{
+				++Total;
+				const double Rc = Hp.RadiusM;
+				const FHairpinFit Fit = FitBend(Truck, Rc, R.Width.FinalM);
+				FString Cls;
+				if (!Fit.bSteerable) { ++NoSteer; Cls = TEXT("below the truck's turning circle: needs reversing"); }
+				else if (Fit.NeedM <= 1e-6) { ++Fits; Cls = TEXT("fits on the carriageway"); }
+				else { ++Edge; Cls = FString::Printf(TEXT("needs %.2f m beyond the carriageway"), Fit.NeedM); }
+				if (Rows.Len() < 4000) Rows += FString::Printf(TEXT("way %lld at %.0f m: turn %.0f deg, radius %.1f m, width %.2f m (%s): %s; "), R.Source->Id, Hp.AtM, Hp.TurnDeg, Rc, R.Width.FinalM, HtsRoadWidth::MethodName(R.Width.Method), *Cls);
+			}
+		}
+		Add(TEXT("C09"), TEXT("hairpins of the route, each classified with the rigid truck's real dimensions (swept path, no widening)"), true, Total, 0, TEXT("hairpins"),
+			FString::Printf(TEXT("truck %s: wheelbase %.2f m, front overhang %.2f m, width %.2f m, max steer %.0f deg; %d fit, %d need room beyond the carriageway, %d need reversing. %s"), *Truck.Id, Truck.WheelbaseM, Truck.FrontOverhangM, Truck.BodyWidthM, Truck.MaxSteerDeg, Fits, Edge, NoSteer, *Rows));
+	}
+	// C10 collision bounds = mesh bounds, C12 NaN
+	{
+		FBox Mesh(ForceInit); int32 Bad = 0;
+		for (const FRoad& R : C.Roads)
+		{
+			for (int32 i = 0; i < R.Centre.Num(); ++i)
+			{
+				const FVector3d& P = R.Centre[i];
+				if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || !FMath::IsFinite(P.Z)) { ++Bad; continue; }
+				const FVector3d A = R.Centre[FMath::Max(i - 1, 0)], B = R.Centre[FMath::Min(i + 1, R.Centre.Num() - 1)];
+				FVector2d T(B.X - A.X, B.Y - A.Y);
+				if (T.SizeSquared() < 1e-12) continue;
+				T.Normalize();
+				const FVector2d Nn(-T.Y, T.X);
+				const double Hw = 0.5 * R.Width.FinalM;
+				Mesh += FVector(P.X + Nn.X * Hw, P.Y + Nn.Y * Hw, P.Z);
+				Mesh += FVector(P.X - Nn.X * Hw, P.Y - Nn.Y * Hw, P.Z);
+			}
+			if (!FMath::IsFinite(R.Width.FinalM)) ++Bad;
+		}
+		const bool bFinite = Mesh.IsValid && !Mesh.Min.ContainsNaN() && !Mesh.Max.ContainsNaN();
+		Add(TEXT("C10"), TEXT("collision bounds: the collision (= ribbon vertices) box is finite and equals the mesh box"), bFinite, bFinite ? Mesh.GetSize().Size() : -1, 0, TEXT("m diag"), FString::Printf(TEXT("min (%.1f, %.1f, %.1f) max (%.1f, %.1f, %.1f)"), Mesh.Min.X, Mesh.Min.Y, Mesh.Min.Z, Mesh.Max.X, Mesh.Max.Y, Mesh.Max.Z));
+		Add(TEXT("C12"), TEXT("no NaN or infinite value in any centreline point or width"), Bad == 0, Bad, 0, TEXT("values"), TEXT(""));
+	}
+	// C11 coverage vs OSM
+	{
+		Add(TEXT("C11"), TEXT("coverage vs OSM: every drivable OSM way within the buffer is a corridor road (none dropped)"), C.ExcludedWays.Num() == 0, C.ExcludedWays.Num(), 0, TEXT("ways"), FString::Printf(TEXT("%d roads in the corridor"), C.Roads.Num()));
+	}
+	// C14 route continuity
+	{
+		int32 Gaps = 0;
+		for (int32 i = 1; i < C.Route.Num(); ++i)
+		{
+			const FRoad& A = C.Roads[C.Route[i - 1].Road]; const FRoad& B = C.Roads[C.Route[i].Road];
+			if (A.NodeIds[C.Route[i - 1].To] != B.NodeIds[C.Route[i].From]) ++Gaps;
+		}
+		Add(TEXT("C14"), TEXT("route: consecutive legs share their node (one continuous drivable path)"), Gaps == 0 && C.Route.Num() > 0, Gaps, 0, TEXT("gaps"), FString::Printf(TEXT("%d legs"), C.Route.Num()));
+	}
+}
+
+bool HtsCorridor::SaveJson(const FCorridor& C, const FString& File, FString& OutError)
+{
+	FString O;
+	O += FString::Printf(TEXT("{\"name\":%s,\n\"grid\":{\"kind\":\"transverse_mercator_ground\",\"ellipsoid\":\"WGS84\",\"lat0\":%.9f,\"lon0\":%.9f,\"k0\":%.12f,\"x\":\"east m\",\"y\":\"north m\",\"z\":\"SRTM GL1 height, EGM96 orthometric m\",\"mean_height_m\":%.2f},\n\"dem\":%s,\n"),
+		*CorJson(C.Spec.Name), C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, C.MeanHeightM, *CorJson(C.DemTiles));
+	O += TEXT("\"route\":[");
+	for (int32 i = 0; i < C.Route.Num(); ++i) O += FString::Printf(TEXT("%s{\"road\":%d,\"from\":%d,\"to\":%d}"), i ? TEXT(",") : TEXT(""), C.Route[i].Road, C.Route[i].From, C.Route[i].To);
+	O += TEXT("],\n\"roads\":[");
+	for (int32 r = 0; r < C.Roads.Num(); ++r)
+	{
+		const FRoad& R = C.Roads[r];
+		O += r ? TEXT(",\n") : TEXT("\n");
+		O += FString::Printf(TEXT("{\"source\":{\"way\":%lld,\"version\":%d,\"timestamp\":%lld,\"clipped\":%s,\"tags\":{"), R.Source->Id, R.Source->Version, R.Source->Timestamp, R.bClipped ? TEXT("true") : TEXT("false"));
+		for (int32 t = 0; t < R.Source->Tags.Num(); ++t) O += FString::Printf(TEXT("%s%s:%s"), t ? TEXT(",") : TEXT(""), *CorJson(R.Source->Tags.Keys[t]), *CorJson(R.Source->Tags.Values[t]));
+		O += TEXT("},\"nodes\":[");
+		for (int32 i = 0; i < R.NodeIds.Num(); ++i) O += FString::Printf(TEXT("%s[%lld,%.7f,%.7f]"), i ? TEXT(",") : TEXT(""), R.NodeIds[i], R.LatLon[i].X, R.LatLon[i].Y);
+		const HtsRoadWidth::FRecord& W = R.Width;
+		O += FString::Printf(TEXT("]},\n \"derived\":{\"highway\":%s,\"on_route\":%s,\"bridge\":%s,\"tunnel\":%s,\"oneway\":%s,\"lanes\":%d,\"length_m\":%.2f,\n  \"width\":{\"source_key\":%s,\"source_value\":%s,\"source_unit\":%s,\"source_timestamp\":%s,\"method\":%s,\"confidence\":%s,\"final_m\":%.3f,\"basis\":%s,\"note\":%s},\n  \"centre\":["),
+			*CorJson(R.Highway), R.bOnRoute ? TEXT("true") : TEXT("false"), R.bBridge ? TEXT("true") : TEXT("false"), R.bTunnel ? TEXT("true") : TEXT("false"), R.bOneway ? TEXT("true") : TEXT("false"), R.Lanes, R.LengthM(),
+			*CorJson(W.SourceKey), *CorJson(W.SourceValue), *CorJson(W.SourceUnit), *CorJson(W.SourceTimestamp.GetTicks() ? W.SourceTimestamp.ToIso8601() : FString()), *CorJson(HtsRoadWidth::MethodName(W.Method)), *CorJson(HtsRoadWidth::ConfidenceName(W.Confidence)), W.FinalM, *CorJson(W.Basis), *CorJson(W.Note));
+		for (int32 i = 0; i < R.Centre.Num(); ++i) O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%s]"), i ? TEXT(",") : TEXT(""), R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, *CorNum(R.DemZ[i]));
+		O += TEXT("]}}");
+	}
+	O += TEXT("],\n\"features\":[");
+	for (int32 i = 0; i < C.Features.Num(); ++i)
+	{
+		const FFeature& F = C.Features[i];
+		O += FString::Printf(TEXT("%s\n{\"node\":%lld,\"kind\":%s,\"lat\":%.7f,\"lon\":%.7f,\"x\":%.3f,\"y\":%.3f,\"z\":%s,\"tags\":{"), i ? TEXT(",") : TEXT(""), F.NodeId, *CorJson(F.Kind), F.LatLon.X, F.LatLon.Y, F.Grid.X, F.Grid.Y, *CorNum(F.Grid.Z));
+		for (int32 t = 0; t < F.Source->Tags.Num(); ++t) O += FString::Printf(TEXT("%s%s:%s"), t ? TEXT(",") : TEXT(""), *CorJson(F.Source->Tags.Keys[t]), *CorJson(F.Source->Tags.Values[t]));
+		O += TEXT("}}");
+	}
+	O += TEXT("]}\n");
+	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
+	return true;
+}
+
+bool HtsCorridor::SaveObj(const FCorridor& C, const FString& File, FString& OutError)
+{
+	FString O = TEXT("# HtsCorridor carriageway ribbons, grid metres (x east, y north, z up)\n");
+	int32 Base = 1;
+	for (const FRoad& R : C.Roads)
+	{
+		const int32 Nn = R.Centre.Num();
+		if (Nn < 2) continue;
+		O += FString::Printf(TEXT("o way_%lld\n"), R.Source->Id);
+		for (int32 i = 0; i < Nn; ++i)
+		{
+			const FVector3d A = R.Centre[FMath::Max(i - 1, 0)], B = R.Centre[FMath::Min(i + 1, Nn - 1)];
+			FVector2d T(B.X - A.X, B.Y - A.Y); if (T.SizeSquared() < 1e-12) T = FVector2d(1, 0); T.Normalize();
+			const FVector2d Nr(-T.Y, T.X); const double Hw = 0.5 * R.Width.FinalM; const FVector3d& P = R.Centre[i];
+			O += FString::Printf(TEXT("v %.3f %.3f %.3f\nv %.3f %.3f %.3f\n"), P.X + Nr.X * Hw, P.Y + Nr.Y * Hw, P.Z, P.X - Nr.X * Hw, P.Y - Nr.Y * Hw, P.Z);
+		}
+		for (int32 i = 0; i + 1 < Nn; ++i) { const int32 a = Base + 2 * i; O += FString::Printf(TEXT("f %d %d %d %d\n"), a, a + 1, a + 3, a + 2); }
+		Base += 2 * Nn;
+	}
+	if (!FFileHelper::SaveStringToFile(O, *File)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
+	return true;
+}

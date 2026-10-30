@@ -1,4 +1,6 @@
+#include "HtsCorridor.h"
 #include "HtsCorridorOsm.h"
+#include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
 #include "HAL/FileManager.h"
@@ -31,5 +33,120 @@ namespace
 		return 0;
 	}
 
+	/**
+	 * -Task=CorridorBuild -Snapshot=<snapshot.json> -Dem=<folder of N..E...hgt.gz> -Waypoints=<lat,lon;lat,lon;...> -Name=<name> -OutDir=<folder>
+	 *   [-Buffer=150] [-Step=5] [-SigmaZ=30] [-Catalogue=Data/Vehicles/catalogue.json] [-Truck=heavy_tahr]
+	 * Writes corridor.json, corridor.obj, tag_coverage.md, acceptance.md / .json. Exit 0 when every acceptance test passes, 5 when one fails.
+	 */
+	int32 CorridorBuildMain(const FString& Params)
+	{
+		FString Snap, Dem, Wp, Name, OutDir, Cat, TruckId = TEXT("heavy_tahr");
+		if (!FParse::Value(*Params, TEXT("Snapshot="), Snap) || !FParse::Value(*Params, TEXT("Dem="), Dem) || !FParse::Value(*Params, TEXT("Waypoints="), Wp, false) || !FParse::Value(*Params, TEXT("OutDir="), OutDir) || !FParse::Value(*Params, TEXT("Catalogue="), Cat))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorBuild -Snapshot= -Dem= -Waypoints=lat,lon;lat,lon -OutDir= -Catalogue= [-Name=] [-Truck=] [-Buffer=] [-Step=] [-SigmaZ=]"));
+			return 1;
+		}
+		FParse::Value(*Params, TEXT("Name="), Name);
+		FParse::Value(*Params, TEXT("Truck="), TruckId);
+		HtsCorridor::FSpec Spec;
+		Spec.Name = Name;
+		FParse::Value(*Params, TEXT("Buffer="), Spec.BufferM);
+		FParse::Value(*Params, TEXT("Step="), Spec.StepM);
+		FParse::Value(*Params, TEXT("SigmaZ="), Spec.SigmaZM);
+		TArray<FString> Pts; Wp.ParseIntoArray(Pts, TEXT(";"));
+		for (const FString& P : Pts) { FString A, B; if (P.Split(TEXT(","), &A, &B)) Spec.Waypoints.Add(FVector2d(FCString::Atod(*A), FCString::Atod(*B))); }
+		IFileManager::Get().MakeDirectory(*OutDir, true);
+		const double T0 = FPlatformTime::Seconds();
+		FHtsCorridorOsm Osm; FString Err;
+		if (!FHtsCorridorOsm::LoadJson(Snap, Osm, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("%s"), *Err); return 3; }
+		HtsCorridor::FCorridor C;
+		if (!HtsCorridor::Build(Osm, Dem, Spec, C, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor build: %s"), *Err); return 3; }
+		HtsCorridor::FTruck Truck;
+		if (!HtsCorridor::ReadTruck(Cat, TruckId, Truck, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("truck: %s"), *Err); return 3; }
+		FHtsDemMosaic Mosaic;
+		if (!FHtsTerrainGen::LoadMosaic(Dem, FMath::FloorToInt32(Osm.South), FMath::CeilToInt32(Osm.North), FMath::FloorToInt32(Osm.West), FMath::CeilToInt32(Osm.East), Mosaic, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("%s"), *Err); return 3; }
+		TArray<HtsCorridor::FTest> Tests;
+		HtsCorridor::Accept(C, Osm, Mosaic, Truck, Tests);
+
+		// ---- route summary (what the corridor choice is judged on)
+		double Km = 0, Up = 0, Down = 0, MaxGrade = 0, MaxGrade500 = 0, ZMin = 1e9, ZMax = -1e9; FVector3d MaxGradeAt(0), MaxGrade500At(0);
+		{
+			const TArray<FVector3d>& L = C.RouteLine;
+			TArray<double> S; S.Add(0);
+			for (int32 i = 1; i < L.Num(); ++i) { Km += FVector3d::Dist(L[i - 1], L[i]) / 1000.0; S.Add(S.Last() + FVector2d(L[i].X - L[i - 1].X, L[i].Y - L[i - 1].Y).Size()); const double D = L[i].Z - L[i - 1].Z; (D > 0 ? Up : Down) += FMath::Abs(D); }
+			for (const FVector3d& P : L) { ZMin = FMath::Min(ZMin, P.Z); ZMax = FMath::Max(ZMax, P.Z); }
+			// sustained grades over 100 m and 500 m of plan length (a 30 m surface model is too rough for the 100 m figure: both are given)
+			auto Steepest = [&](double Win, double& Out, FVector3d& At)
+			{
+				int32 j = 0;
+				for (int32 i = 0; i < L.Num(); ++i)
+				{
+					while (j + 1 < L.Num() && S[j] - S[i] < Win) ++j;
+					if (S[j] - S[i] >= Win) { const double G = FMath::Abs(L[j].Z - L[i].Z) / (S[j] - S[i]); if (G > Out) { Out = G; At = L[i]; } }
+				}
+			};
+			Steepest(100.0, MaxGrade, MaxGradeAt);
+			Steepest(500.0, MaxGrade500, MaxGrade500At);
+		}
+		int32 Hairpins = 0, Bridges = 0, RouteRoads = 0; double WMin = 1e9, WMax = 0, MinR = 1e9; TSet<FString> Places;
+		HtsCorridor::FTruck CsvTruck = Truck;
+		FString Csv = TEXT("way,highway,at_m,x,y,z,turn_deg,radius_m,width_m,width_method,steerable,need_beyond_carriageway_m,swept_width_m,class\n");
+		for (const HtsCorridor::FRoad& R : C.Roads)
+		{
+			if (!R.bOnRoute) continue;
+			++RouteRoads;
+			TArray<HtsCorridor::FHairpin> H; HtsCorridor::FindHairpins(R.Centre, 120.0, 60.0, H); Hairpins += H.Num();
+			for (const HtsCorridor::FHairpin& Hp : H)
+			{
+				const HtsCorridor::FHairpinFit F = HtsCorridor::FitBend(CsvTruck, Hp.RadiusM, R.Width.FinalM);
+				const TCHAR* Cls = !F.bSteerable ? TEXT("needs reversing") : (F.NeedM <= 1e-6 ? TEXT("fits") : TEXT("leaves carriageway"));
+				Csv += FString::Printf(TEXT("%lld,%s,%.1f,%.2f,%.2f,%.2f,%.1f,%.2f,%.2f,%s,%d,%.3f,%.3f,%s\n"), R.Source->Id, *R.Highway, Hp.AtM, Hp.Apex.X, Hp.Apex.Y, Hp.Apex.Z, Hp.TurnDeg, Hp.RadiusM, R.Width.FinalM, HtsRoadWidth::MethodName(R.Width.Method), F.bSteerable ? 1 : 0, F.NeedM, F.SweptWidthM, Cls);
+			}
+			Bridges += R.bBridge;
+			WMin = FMath::Min(WMin, R.Width.FinalM); WMax = FMath::Max(WMax, R.Width.FinalM);
+			TArray<double> Rad; HtsCorridor::Radii(R.Centre, 10.0, Rad); for (double X : Rad) MinR = FMath::Min(MinR, FMath::Abs(X));
+		}
+		for (const HtsCorridor::FFeature& F : C.Features) if (F.Kind.StartsWith(TEXT("place="))) { if (const FString* Nm = F.Source->Tags.Find(TEXT("name"))) Places.Add(*Nm); }
+		int32 TaggedW = 0, AllW = 0; for (const HtsCorridor::FRoad& R : C.Roads) { ++AllW; TaggedW += R.Width.Method == HtsRoadWidth::EMethod::Tagged; }
+		const FString Summary = FString::Printf(TEXT("route %.2f km (3D), %d roads on the route, %d in the corridor; heights %.0f..%.0f m, climb %.0f m, descent %.0f m; steepest 100 m %.1f %% at (%.0f, %.0f), steepest 500 m %.1f %% at (%.0f, %.0f) (DEM-derived, see the DEM note); %d hairpins (120 deg in 60 m) on the route, smallest radius %.1f m; %d bridge ways; route widths %.2f..%.2f m; %d of %d corridor roads have a mapped width; places near the route: %s"),
+			Km, RouteRoads, C.Roads.Num(), ZMin, ZMax, Up, Down, 100.0 * MaxGrade, MaxGradeAt.X, MaxGradeAt.Y, 100.0 * MaxGrade500, MaxGrade500At.X, MaxGrade500At.Y, Hairpins, MinR, Bridges, WMin, WMax, TaggedW, AllW, *FString::Join(Places.Array(), TEXT(", ")));
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s: %s"), *Name, *Summary);
+
+		// ---- files
+		HtsCorridor::SaveJson(C, OutDir / TEXT("corridor.json"), Err);
+		HtsCorridor::SaveObj(C, OutDir / TEXT("corridor.obj"), Err);
+		FFileHelper::SaveStringToFile(Csv, *(OutDir / TEXT("hairpins.csv")));
+		{
+			TArray<const FHtsOsmWayRec*> AllWays, CorWays; TArray<const FHtsOsmNodeRec*> AllNodes, CorNodes;
+			for (const FHtsOsmWayRec& W : Osm.Ways) AllWays.Add(&W);
+			for (const FHtsOsmNodeRec& N : Osm.Nodes) if (N.Tags.Num()) AllNodes.Add(&N);
+			for (const HtsCorridor::FRoad& R : C.Roads) CorWays.Add(R.Source);
+			for (const HtsCorridor::FFeature& F : C.Features) CorNodes.Add(F.Source);
+			FString Md = FString::Printf(TEXT("# Tag coverage\n\nSnapshot box %.4f, %.4f .. %.4f, %.4f. Source files:\n\n"), Osm.South, Osm.West, Osm.North, Osm.East);
+			for (const FHtsOsmFileMeta& F : Osm.Files) Md += FString::Printf(TEXT("- `%s`: %lld bytes, modified %s, OSM replication timestamp %s, written by %s\n"), *F.Path, F.Size, *F.Modified, F.ReplicationTimestamp ? *FDateTime::FromUnixTimestamp(F.ReplicationTimestamp).ToIso8601() : TEXT("(none in the header)"), *F.WritingProgram);
+			Md += TEXT("\n") + HtsCorridor::TagCoverage(Osm, AllWays, AllNodes, TEXT("Region (the whole snapshot box)"));
+			Md += TEXT("\n") + HtsCorridor::TagCoverage(Osm, CorWays, CorNodes, FString::Printf(TEXT("Corridor %s (roads within %.0f m of the route)"), *Name, Spec.BufferM));
+			Md += TEXT("\nOSM data (c) OpenStreetMap contributors, ODbL 1.0.\n");
+			FFileHelper::SaveStringToFile(Md, *(OutDir / TEXT("tag_coverage.md")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		}
+		int32 Failed = 0;
+		FString Md = FString::Printf(TEXT("# Corridor %s: acceptance\n\n%s\n\nGrid: transverse Mercator on WGS 84, origin %.6f N %.6f E, k0 %.9f (ground at %.0f m). DEM: %s.\n\n| result | id | test | value | limit | unit | detail |\n|---|---|---|---|---|---|---|\n"),
+			*Name, *Summary, C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0, C.MeanHeightM, *C.DemTiles);
+		FString Js = TEXT("[");
+		for (int32 i = 0; i < Tests.Num(); ++i)
+		{
+			const HtsCorridor::FTest& T = Tests[i];
+			Failed += !T.bPass;
+			Md += FString::Printf(TEXT("| %s | %s | %s | %.6g | %.6g | %s | %s |\n"), T.bPass ? TEXT("PASS") : TEXT("FAIL"), *T.Id, *T.What, T.Value, T.Limit, *T.Unit, *T.Detail.Replace(TEXT("|"), TEXT("/")));
+			Js += FString::Printf(TEXT("%s\n{\"id\":\"%s\",\"pass\":%s,\"value\":%.9g,\"limit\":%.9g}"), i ? TEXT(",") : TEXT(""), *T.Id, T.bPass ? TEXT("true") : TEXT("false"), T.Value, T.Limit);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s %s: %s = %.6g %s (limit %.6g) %s"), T.bPass ? TEXT("PASS") : TEXT("FAIL"), *T.Id, *T.What, T.Value, *T.Unit, T.Limit, *T.Detail.Left(600));
+		}
+		FFileHelper::SaveStringToFile(Md, *(OutDir / TEXT("acceptance.md")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FFileHelper::SaveStringToFile(Js + TEXT("]\n"), *(OutDir / TEXT("acceptance.json")));
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s: %d tests, %d failed, %.1f s"), *Name, Tests.Num(), Failed, FPlatformTime::Seconds() - T0);
+		return Failed == 0 ? 0 : 5;
+	}
+
 	FHtsCommandRegistrar GCorridorExtract(TEXT("CorridorExtract"), &CorridorExtractMain);
+	FHtsCommandRegistrar GCorridorBuild(TEXT("CorridorBuild"), &CorridorBuildMain);
 }

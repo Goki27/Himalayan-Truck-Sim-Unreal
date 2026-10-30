@@ -1,0 +1,162 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HtsCorridorOsm.h"
+#include "HtsGeodesy.h"
+#include "HtsRoadWidth.h"
+#include "HtsTerrainGen.h"
+
+/**
+ * The real-scale corridor (producer directive of 2026-10-29, Phase 2): a bounded set of roads at 1:1 horizontally and vertically, from the OSM snapshot and the SRTM tile, with every
+ * source value kept apart from what is derived from it.
+ *
+ *  grid       a ground grid (transverse Mercator, origin and central meridian at the corridor centre, scale 1 + h/R at the mean height): grid metres = ground metres within a few ppm;
+ *             x east, y north, z = SRTM height (EGM96 orthometric), metres; no game scale anywhere.
+ *  route      the shortest drivable path through the waypoints over the OSM graph (motor roads only).
+ *  roads      every drivable OSM way with a node within BufferM of the route, whole (not cut at the buffer): none is dropped, none is merged, none is moved.
+ *  processed  each road's centreline densified to at most StepM (points only added ON the OSM segments), heights from the DEM, then a Gaussian of SigmaZM along the road on the
+ *             heights only (a road cannot follow the 30 m surface model's canopy steps); the plan position is never smoothed.
+ *  surface    the carriageway ribbon: half the record's final width either side of the processed centreline. Collision = the same vertices. Lane graph = the same centreline and the
+ *             same width (two lanes of width/2 from 5.5 m, else one). Where the inside of a bend is tighter than the half-width, the ribbon would fold: that is reported, not hidden.
+ */
+namespace HtsCorridor
+{
+	struct FSpec
+	{
+		FString Name;
+		TArray<FVector2d> Waypoints;      // (lat, lon) in order; the route passes them all
+		double BufferM = 150.0;
+		double StepM = 5.0;
+		double SigmaZM = 30.0;
+	};
+
+	/** A point feature of the corridor (street lamp, bus stop, crossing, barrier, place, ...): source tags + grid position. */
+	struct FFeature
+	{
+		int64 NodeId = 0;
+		FString Kind;                     // the classifying tag as "key=value"
+		FVector2d LatLon = FVector2d::ZeroVector;
+		FVector3d Grid = FVector3d::ZeroVector;
+		const FHtsOsmNodeRec* Source = nullptr;
+	};
+
+	struct FRoad
+	{
+		// ---- source (as mapped)
+		const FHtsOsmWayRec* Source = nullptr;
+		TArray<int64> NodeIds;            // the way's nodes inside the snapshot, in order
+		TArray<FVector2d> LatLon;
+		bool bClipped = false;            // some of the way's nodes lie outside the snapshot box
+		// ---- derived
+		FString Highway;
+		HtsRoadWidth::FRecord Width;
+		TArray<FVector3d> OsmGrid;        // the OSM vertices on the grid, z = DEM
+		TArray<FVector3d> Centre;         // processed centreline
+		TArray<double> DemZ;              // DEM height at each processed point (before the height smoothing)
+		bool bOnRoute = false;
+		bool bBridge = false, bTunnel = false, bOneway = false;
+		int32 Lanes = 1;                  // graph lanes (both directions)
+		double LengthM() const;           // 3D length of the processed centreline
+	};
+
+	struct FRouteLeg { int32 Road = INDEX_NONE; int32 From = 0, To = 0; };     // a stretch of a road between two of its node indices (From > To = driven against the way)
+
+	struct FHairpin
+	{
+		int32 Road = INDEX_NONE;
+		double AtM = 0.0;                 // along the processed centreline
+		FVector3d Apex = FVector3d::ZeroVector;
+		double TurnDeg = 0.0;             // heading change within WindowM
+		double RadiusM = 0.0;             // smallest radius of the centreline at the apex (3-point fit over 10 m chords)
+	};
+
+	struct FCorridor
+	{
+		FSpec Spec;
+		HtsGeodesy::FTransverseMercator Grid;
+		double MeanHeightM = 0.0;
+		FString DemTiles;                 // which tiles were read
+		TArray<FRoad> Roads;
+		TArray<FRouteLeg> Route;
+		TArray<FVector3d> RouteLine;      // processed route polyline (grid)
+		TArray<FFeature> Features;
+		TArray<int64> ExcludedWays;       // drivable ways of the snapshot near the route that were NOT taken, with reasons in ExcludedWhy
+		TArray<FString> ExcludedWhy;
+	};
+
+	/** Drivable by a motor vehicle (OSM highway value, _link included): motorway .. service, track, road. */
+	HTSWORLDGENCORE_API bool IsDrivable(const FString& Highway);
+
+	/** Bilinear SRTM height at (lat, lon) from a mosaic (pixel-is-point, row 0 = LatMax). NaN outside the mosaic. */
+	HTSWORLDGENCORE_API double DemHeight(const FHtsDemMosaic& M, double Lat, double Lon);
+
+	/** Densifies a polyline: the OSM vertices stay, points are added on the segments so that no step is longer than StepM. */
+	HTSWORLDGENCORE_API void Densify(const TArray<FVector2d>& In, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt = nullptr);
+
+	/** Gaussian of Sigma metres over the heights along the line (the plan position is not touched); the ends keep their weight (no pull toward zero). */
+	HTSWORLDGENCORE_API void SmoothHeights(TArray<FVector3d>& Pts, double SigmaM);
+
+	/** Signed curvature radius at every point from the circle through the points ChordM before and after (along the line); +inf on a straight. */
+	HTSWORLDGENCORE_API void Radii(const TArray<FVector3d>& Pts, double ChordM, TArray<double>& Out);
+
+	/** Hairpins of a line: a heading change of at least MinTurnDeg within WindowM (the 19:1 generator's own definition: 120 degrees within 60 m). */
+	HTSWORLDGENCORE_API void FindHairpins(const TArray<FVector3d>& Pts, double MinTurnDeg, double WindowM, TArray<FHairpin>& Out);
+
+	/** Builds the corridor from a snapshot and the DEM folder. */
+	HTSWORLDGENCORE_API bool Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, const FSpec& Spec, FCorridor& Out, FString& OutError);
+
+	// ---------------------------------------------------------------------------------------------------------------------------------------------------- the rigid truck
+	/** Plan dimensions of a rigid truck (from Data/Vehicles/catalogue.json via ReadTruck). */
+	struct FTruck
+	{
+		FString Id;
+		double WheelbaseM = 0.0;          // steered axle to the middle of the rear tandem
+		double FrontOverhangM = 0.0;      // steered axle to the front bumper
+		double RearOverhangM = 0.0;       // tandem middle to the rear end
+		double BodyWidthM = 0.0;          // widest body part (mirrors excluded)
+		double MaxSteerDeg = 0.0;         // of the steered wheels (bicycle model)
+	};
+
+	/** Reads a truck's dimensions from the vehicle catalogue (axles, body box, cab box, size). */
+	HTSWORLDGENCORE_API bool ReadTruck(const FString& CatalogueFile, const FString& VehicleId, FTruck& Out, FString& OutError);
+
+	/** Low-speed steady turn with the front axle's centre on a circle of radius FrontPathR: the swept path (outer front corner minus inner rear body corner). */
+	struct FSweep
+	{
+		bool bSteerable = false;          // the turn needs no more than MaxSteerDeg
+		double RearAxleR = 0.0;           // radius of the rear tandem's middle
+		double OuterR = 0.0, InnerR = 0.0;
+		double SweptWidthM = 0.0;         // OuterR - InnerR
+		double SteerDeg = 0.0;
+	};
+	HTSWORLDGENCORE_API FSweep Sweep(const FTruck& T, double FrontPathR);
+
+	/**
+	 * A bend of centreline radius Rc on a carriageway of WidthM: the driver may put the front axle anywhere across it; the best placement decides. NeedM = how far the swept path
+	 * leaves the carriageway (0 = fits); bSteerable false = no placement is within the steering lock (the truck must reverse or shunt). Nothing is widened: this classifies.
+	 */
+	struct FHairpinFit { bool bSteerable = false; double NeedM = 0.0; double FrontPathR = 0.0; double SweptWidthM = 0.0; };
+	HTSWORLDGENCORE_API FHairpinFit FitBend(const FTruck& T, double CentreRadiusM, double WidthM);
+
+	// ---------------------------------------------------------------------------------------------------------------------------------------------------- reports
+	/** Tag coverage of a set of ways: per highway class, the share of ways and of km that carry each key of the directive's list, plus the point features. Markdown text. */
+	HTSWORLDGENCORE_API FString TagCoverage(const FHtsCorridorOsm& Osm, const TArray<const FHtsOsmWayRec*>& Ways, const TArray<const FHtsOsmNodeRec*>& Nodes, const FString& Title);
+
+	/** One acceptance result. */
+	struct FTest
+	{
+		FString Id, What;
+		bool bPass = false;
+		double Value = 0.0, Limit = 0.0;
+		FString Unit, Detail;
+	};
+
+	/** The geography acceptance tests (directive Part 10.1) on a built corridor. */
+	HTSWORLDGENCORE_API void Accept(const FCorridor& C, const FHtsCorridorOsm& Osm, const FHtsDemMosaic& Dem, const FTruck& Truck, TArray<FTest>& Out);
+
+	/** The corridor as JSON: source and derived values per road, route, features, the width records. */
+	HTSWORLDGENCORE_API bool SaveJson(const FCorridor& C, const FString& File, FString& OutError);
+
+	/** The carriageway ribbons as a Wavefront OBJ (grid metres, z up) for a look in any viewer. */
+	HTSWORLDGENCORE_API bool SaveObj(const FCorridor& C, const FString& File, FString& OutError);
+}

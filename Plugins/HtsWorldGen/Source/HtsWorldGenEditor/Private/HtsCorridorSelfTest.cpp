@@ -1,9 +1,12 @@
+#include "HtsCorridor.h"
 #include "HtsCorridorOsm.h"
 #include "HtsGeodesy.h"
 #include "HtsRoadWidth.h"
+#include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
 #include "HAL/FileManager.h"
+#include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -186,16 +189,21 @@ namespace HtsCorridorTests
 	}
 
 #include "HtsCorridorOsmTests.inc"
+#include "HtsCorridorBuildTests.inc"
 
 	int32 Main(const FString& Params)
 	{
 		FChecks C;
 		Geodesy(C);
 		Widths(C);
-		FString Work;
+		FString Work, Catalogue;
 		if (!FParse::Value(*Params, TEXT("Work="), Work) || Work.IsEmpty()) Work = FPaths::ProjectSavedDir() / TEXT("HtsWorldGen/corridor_selftest");
 		Work = FPaths::ConvertRelativePathToFull(Work);
+		if (!FParse::Value(*Params, TEXT("Catalogue="), Catalogue)) Catalogue = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../HimalayanTruckSim/Data/Vehicles/catalogue.json"));
 		OsmSnapshot(C, Work);
+		CorridorGeometry(C);
+		CorridorTruck(C, Catalogue);
+		CorridorBuildSynthetic(C, Work, Catalogue);
 		for (const FString& L : C.Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %s"), *L);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %d checks, %d failed: %s"), C.Run, C.Failed, C.Failed == 0 ? TEXT("PASS") : TEXT("FAIL"));
 		return C.Failed == 0 ? 0 : 5;
