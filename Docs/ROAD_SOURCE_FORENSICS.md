@@ -467,7 +467,8 @@ The 19:1 chain cannot be reconciled the same way: its mesh, carve and graph read
 | Item | Status |
 |---|---|
 | Corridor as its own region / level variant in the editor (landscape at 1:1, road meshes imported, collision in Chaos) | **Step 1 implemented, automated tests passed:** the 1:1 landscape heightmap on the corridor grid (`CorridorBuild -TerrainVerts=8129 -TerrainQuad=4`): `terrain.r16` + `terrain.json`. 8,129² vertices at 4 m = 32.5 km square around the route. DEM 776-2,191 m at 1:1. ZScale 280 (2.2 cm steps), actor z 1,483.5 m. The 19:1 encoding (ZScale 160, 819 m) could not hold this 1,415 m of relief. Tests K12-K13: every vertex = DEM within half a step, orientation, no clipping, file layout, refusals. **Step 2 implemented, automated tests passed, run in the private project (not yet in main):** `-Task=CreateCorridorLevel` makes a NEW World Partition map `/Game/HimalayanTruckSim/Maps/Corridor/<Name>` from `terrain.json` + `terrain.r16`: the landscape at 1:1 in the Kumaon layout (254-quad components, 2 × 2 per streaming proxy, edit layer Artist_Sculpt), the landscape material, a player start on the route (2 m above the higher of road and terrain, facing along the route). Kumaon is never loaded; an existing map, a path outside the corridor folder and a left-over actor folder are refused. `-Task=CheckCorridorLevel` reopens the saved map and checks it. Corridor A in HtsDevRoad1to1: 60 s, 1,024 components in 256 proxies, collision read-back worst 0.66 cm (0.85 cm after reload; tolerance 2.19 cm). Commits 17c4dd342, a25174e71. **Not done:** the run in main (needs the editor rebuild), a look in the editor, the road meshes at 1:1 (S5-S7 of §10), sky and lights in the level (none are placed), the landscape paint layers. The ribbons exist as `corridor.obj` only. |
-| Lane-graph data, schema v2 (agreed with traffic-narrow 30 Oct) | **Implemented, automated tests passed (K14):** `CorridorBuild` writes `graph_v2.json`. Per road: geometric facts, the width record, limits as mapped (null when absent), shoulders null, edge kinds "unknown" until derived from the DEM, samples [s, x, y, z, hw, curv], hairpins, OSM vertices; passing places in a separate, empty list. Junctions are the shared OSM nodes. Corridor A: 83 roads, 84 junctions. **Not in game yet**: traffic reads it in its private copy. |
+| Lane-graph data, schema v2 (agreed with traffic-narrow 30 Oct) | **Implemented, automated tests passed (K14):** `CorridorBuild` writes `graph_v2.json`. Per road: geometric facts, the width record, limits as mapped (null when absent), shoulders null, edge kinds per side as runs [s0, s1, kind, slope] derived from the DEM (see 9.10), samples [s, x, y, z, hw, curv], hairpins, OSM vertices; passing places in a separate, empty list. Junctions are the shared OSM nodes. Corridor A: 83 roads, 84 junctions. **Not in game yet**: traffic reads it in its private copy. |
+| Corridor road meshes, carved terrain, roads in the level | **Implemented, automated tests passed, run in the private project (not yet in main)**: see 9.10 |
 | In-game drive of the Tahr through the 45 hairpins | Not tested |
 | N40 of the 19:1 generator measured against OSM | **Implemented + automated tests passed** (private copy) — see §9.9 |
 | Envelopes reconciled with the traffic session | Not done |
@@ -503,14 +504,51 @@ The old baseline reported 1.48 km for the same map. Listing which of these roads
 
 ```
 bash claude_temp/r1to1/build.sh <tag>                         # builds HtsDevRoad1to1 under the editor lock
-bash claude_temp/r1to1/run.sh st "-Task=CorridorSelfTest"      # 212 checks
+bash claude_temp/r1to1/run.sh st "-Task=CorridorSelfTest"      # 291 checks
 bash claude_temp/r1to1/run.sh ex "-Task=CorridorExtract -Pbf=<central-zone.osm.pbf>;<northern-zone.osm.pbf> -Box=29.30,79.35,29.80,79.80 -Out=<snapshot.json>" 10 lock
 bash claude_temp/r1to1/run.sh ca "-Task=CorridorBuild -Snapshot=<snapshot.json> -Dem=HimalayanTruckSim/Data/Raw/dem -Catalogue=HimalayanTruckSim/Data/Vehicles/catalogue.json -Truck=heavy_tahr -Buffer=150 -Name=almora_ranikhet -Waypoints=29.5971,79.6591;29.6434,79.4322 -OutDir=<folder>"
 bash claude_temp/r1to1/run.sh lv "-Task=CreateCorridorLevel -Terrain=<OutDir>/terrain.json -Map=/Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet"   # new map, ~1 min, ~6 GB; -Material=<path> optional
 bash claude_temp/r1to1/run.sh ck "-Task=CheckCorridorLevel -Terrain=<OutDir>/terrain.json -Map=/Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet"    # reopens the saved map, changes nothing
+# roads (9.10): CorridorBuild ... -TerrainVerts=8129 -TerrainQuad=4 -Roads   -> <OutDir>/roads/ + terrain.r16 carved (terrain_dem.r16 = DEM only)
+bash claude_temp/r1to1/run.sh lv "-Task=CreateCorridorLevel -Terrain=<OutDir>/terrain.json -Map=/Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet -Roads=<OutDir>/roads [-Replace]"   # -Replace deletes that one map, its actor folders, HLOD layers and road assets first
+bash claude_temp/r1to1/run.sh ck "-Task=CheckCorridorLevel -Terrain=<OutDir>/terrain.json -Map=/Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet -Roads=<OutDir>/roads"   # + one actor per cell, line traces: collision = mesh
 ```
 
 OSM data © OpenStreetMap contributors, ODbL 1.0. SRTM GL1: NASA / USGS.
+
+### 9.10 Corridor roads at 1:1: edge kinds, junction heights, meshes, carve, level (30 Oct 2026)
+
+**What was built** (HtsWorldGen; the 19:1 mesher and carve reused, not rewritten):
+
+| Piece | Files | Status |
+|---|---|---|
+| Edge kinds per side in graph v2: runs `[s0, s1, kind, slope]`, kind from the DEM slope over 10 m beyond the carriageway edge: wall >= +0.35, drop <= -0.35 (design threshold), open between, structure = bridge / tunnel, unknown = no DEM; runs of 10 m or less join a neighbour | `HtsCorridor::EdgeKinds` | Automated tests passed (E1-E9, K14). Commit 2da1b4a3d |
+| Junction heights: each road's heights are smoothed on their own, so two roads disagree at a shared node. Every road takes the best-ranked road's height there (bridges / tunnels, then class, then length); the correction fades over max(30 m, 1.5 dz / 5 %) so it adds at most 5 % grade (design value); bridges stay straight; a loop's two passes meet at their mean | `HtsCorridor::JoinHeights`, acceptance C15 | Automated tests passed (J1-J7, C15) |
+| The corridor as a mesher network (ways cut at shared nodes, width = the record, shoulder 0, way id kept), meshes with the 19:1 mesher (no preparation, no tips / caps / turning areas, no paved paths or wedges, no condition model), carve, final mesh on the carved ground | `HtsCorridorRoads.h/.cpp`, `CorridorBuild -Roads` | Automated tests passed (R1-R8) |
+| Seat: every landscape cell under a road or junction surface is brought under it (vertices at most surface - 0.45 m). A 4 m grid cannot hold a 3 m road: without it the ground stood up to 4.75 m over an edge | `RdsSeat` in `HtsCorridorRoads.cpp` | Automated tests passed (R4, R8) |
+| Shared switches, defaults unchanged (bench 256 scenarios / 49,834 checks / 0 failed before and after): `FHtsRoad::ShoulderM`, `FHtsMesherOptions::bFreeEnds`, carve shoulder per road, `FHtsImportSettings::OriginOffsetM` | `HtsRoadNetwork.h`, `HtsRoadMesher.*`, `HtsStrip.cpp`, `HtsCarver.cpp`, `HtsCellImport.*` | Automated tests passed |
+| The level: `CreateCorridorLevel -Roads=<dir> [-Replace]` imports the cells (own asset folder `/Game/HimalayanTruckSim/Roads/Corridor/<Name>`, actors in `Roads_Corridor`); `CheckCorridorLevel -Roads=` checks one actor per cell and line-traces road surface points | `HtsCorridorLevel.*`, L6 | Automated tests passed; run in HtsDevRoad1to1 |
+
+**Corridor A, measured** (`out/ar_roads`, private project HtsDevRoad1to1):
+
+| Measure | Value |
+|---|---|
+| Edge kinds, 83 roads both sides (399 km) | open 63 %, wall 18 %, drop 19 %, structure 0.1 km, unknown 0 |
+| Junction heights | 91 passes moved, largest 11.82 m (way 684112193 at an NH junction); C15 0 m left |
+| Network | 150 pieces, 72 junctions, 12 joints, 0 skipped |
+| Mesh | 150 strips, 73 junction surfaces (all built), 2 bridge decks, 1.07 M triangles in 647 cells; 0 tips, 0 turning areas, 0 widened |
+| Width, mesh against the record | 87,765 of 88,626 stations exact (1 mm); **861 narrowed** (worst 4.43 m of 7.00 m), see the limits |
+| Ground over a road edge | none (worst -0.45 m); the seat lowered the vertices of the cells under the roads |
+| Level (60 s, 5.8 GB) | 1,024 landscape components, 647 road meshes and actors; reopened: 1,662 traces, all on a road within 0.15 cm (collision = mesh) |
+| Break runs | same map again refused; -Replace over an existing map rebuilt it (check PASS); a roads folder without its frame refused; cells of another square refused (unit test) |
+
+**Known limitations (not hidden, numbers above):**
+1. **Narrowed at under-resolved OSM corners.** OSM maps some hairpins with one vertex (the NH at (2490, -83) turns 115 degrees at a single point). A full-width band around such a corner folds on its inner side, so the mesh's inner edge is pulled in there: 861 stations (1 %), 59 strips. The lane graph still says full width there. Options: (a) write the mesh's actual edge offsets into graph v2 so traffic and the mesh agree, or (b) round under-resolved corners with the smallest radius the width allows (moves the centreline up to about 3 m at such corners: a change to the no-plan-smoothing rule, a producer decision).
+2. **C06 at 4 points.** Way 684112193 follows the NH's height at their junction (the two smoothed profiles disagree by 11.8 m there); 37 m from the node it lies 16.0-16.9 m under the DEM (limit 16 m, the DEM's LE90). Acceptance 16 of 17.
+3. **Height conflicts in the data.** Way 484273039 (service, 10 m) joins two roads whose heights differ by 8 m: 79 % between them (logged). Three more roads need 6-10 % from their junctions. Not drivable as data; traffic should treat such links as closed.
+4. **Overlaps.** 5 of 1,662 traced points lie under another road surface 2-20 cm above (junction surfaces over strip ends): small steps.
+5. **Design values kept from the 19:1 tools:** kerb returns at junctions, the carve's 0.45 m sink, 2.2 m verge, cut 1 : 0.8, fill 1 : 1.8. A 4 m landscape grid; the gap between road and ground (up to about 1 m on a grade) is covered by the road's apron.
+6. **Not done:** the run in main, a look and a drive in the editor, road materials checked in the corridor, lighting.
 
 ---
 
