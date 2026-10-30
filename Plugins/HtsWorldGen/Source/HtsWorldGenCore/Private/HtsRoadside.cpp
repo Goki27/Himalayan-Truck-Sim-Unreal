@@ -1,0 +1,903 @@
+// Roadside stage: the placement rules (see HtsRoadside.h). Every piece gets the id of its rule and the clause of the profile; nothing stands in a lane, on a junction surface or on a deck.
+#include "HtsRoadside.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <unordered_map>
+
+namespace HtsRoadside
+{
+	namespace
+	{
+		const double RsPi = 3.14159265358979323846;
+		const double LaneTolM = 0.02;     // a footprint corner this far inside a lane limit is "in the lane"
+		const double FreeM = 0.1;         // design: two pieces keep this gap (footprint to footprint)
+		const double CurveWinM = 10.0;    // chord over which curvature is measured (the corridor's C08 uses 10 m chords too)
+
+		double RsWrap(double A) { while (A > RsPi) A -= 2 * RsPi; while (A < -RsPi) A += 2 * RsPi; return A; }
+		double RsDeg(double R) { return R * 180.0 / RsPi; }
+
+		struct Lcg { uint32_t S; explicit Lcg(uint32_t Seed) : S(Seed ? Seed : 1u) {} double Next() { S = S * 1664525u + 1013904223u; return (S >> 8) * (1.0 / 16777216.0); } };
+
+		/** A road as continuous functions of s: position, unwrapped heading, lane limit per side. */
+		struct Geo
+		{
+			const Road* R = nullptr;
+			std::vector<double> S, Seg;        // heading per segment, unwrapped (exact on a polyline: a bend starts where its first turned segment does)
+			double Len = 0;
+			bool Build(const Road& Rd)
+			{
+				R = &Rd; S.clear(); Seg.clear();
+				const size_t N = Rd.Smp.size();
+				if (N < 2) return false;
+				for (const Sample& Sm : Rd.Smp) S.push_back(Sm.S);
+				Len = S.back() - S.front();
+				if (!(Len > 0)) return false;
+				Seg.resize(N - 1);
+				for (size_t i = 0; i + 1 < N; ++i) Seg[i] = std::atan2(Rd.Smp[i + 1].Y - Rd.Smp[i].Y, Rd.Smp[i + 1].X - Rd.Smp[i].X);
+				for (size_t i = 1; i < Seg.size(); ++i) Seg[i] = Seg[i - 1] + RsWrap(Seg[i] - Seg[i - 1]);
+				return true;
+			}
+			size_t Idx(double Sv) const { const auto It = std::upper_bound(S.begin(), S.end(), Sv); size_t i = It == S.begin() ? 0 : static_cast<size_t>(It - S.begin()) - 1; return std::min(i, S.size() - 2); }
+			double T(double Sv, size_t& i) const { Sv = std::clamp(Sv, S.front(), S.back()); i = Idx(Sv); const double D = S[i + 1] - S[i]; return D > 0 ? (Sv - S[i]) / D : 0.0; }
+			void Pos(double Sv, double& X, double& Y, double& Z) const
+			{
+				size_t i; const double t = T(Sv, i); const Sample& A = R->Smp[i]; const Sample& B = R->Smp[i + 1];
+				X = A.X + t * (B.X - A.X); Y = A.Y + t * (B.Y - A.Y); Z = A.Z + t * (B.Z - A.Z);
+			}
+			double Heading(double Sv) const { size_t i; T(Sv, i); return Seg[i]; }
+			// the heading of the segment under s (exact on a polyline, used to set pieces square to the road)
+			double SegHeading(double Sv) const { size_t i; T(Sv, i); return std::atan2(R->Smp[i + 1].Y - R->Smp[i].Y, R->Smp[i + 1].X - R->Smp[i].X); }
+			double Lane(double Sv, bool bLeft) const { size_t i; const double t = T(Sv, i); return (1 - t) * R->LaneLimit(i, bLeft) + t * R->LaneLimit(i + 1, bLeft); }
+			double Curv(double Sv) const
+			{
+				const double A = std::max(S.front(), Sv - 0.5 * CurveWinM), B = std::min(S.back(), Sv + 0.5 * CurveWinM);
+				return B - A > 1e-6 ? (Heading(B) - Heading(A)) / (B - A) : 0.0;
+			}
+			/** A point Lat metres left (+) / right (-) of the centre line at s, square to the segment. */
+			void At(double Sv, double Lat, double& X, double& Y, double& Z) const
+			{
+				Pos(Sv, X, Y, Z);
+				const double H = SegHeading(Sv);
+				X += -std::sin(H) * Lat; Y += std::cos(H) * Lat;
+			}
+		};
+
+		struct Rect { double Cx, Cy, Ux, Uy, X0, X1, Y0, Y1; };   // piece frame: origin (Cx, Cy), unit +X (Ux, Uy), extents
+		void Corners(const Rect& R, double (&Px)[5], double (&Py)[5])
+		{
+			const double Xs[5] = { R.X0, R.X1, R.X1, R.X0, 0.5 * (R.X0 + R.X1) }, Ys[5] = { R.Y0, R.Y0, R.Y1, R.Y1, 0.5 * (R.Y0 + R.Y1) };
+			for (int k = 0; k < 5; ++k) { Px[k] = R.Cx + Xs[k] * R.Ux - Ys[k] * R.Uy; Py[k] = R.Cy + Xs[k] * R.Uy + Ys[k] * R.Ux; }
+		}
+		Rect RectOf(const Placement& P, const KitPiece& K)
+		{
+			const double Yr = P.Yaw * RsPi / 180.0;
+			Rect R{ P.X, P.Y, std::cos(Yr), std::sin(Yr), K.Bbox[0] * P.Sx, K.Bbox[1] * P.Sx, K.Bbox[2] * P.Sy, K.Bbox[3] * P.Sy };
+			if (R.X0 > R.X1) std::swap(R.X0, R.X1);
+			if (R.Y0 > R.Y1) std::swap(R.Y0, R.Y1);
+			return R;
+		}
+		bool Overlap(const Rect& A, const Rect& B, double Gap)
+		{
+			// separating axis test on the two pairs of axes
+			auto Proj = [](const Rect& R, double Ax, double Ay, double& Lo, double& Hi)
+			{
+				double Px[5], Py[5]; Corners(R, Px, Py); Lo = 1e300; Hi = -1e300;
+				for (int k = 0; k < 4; ++k) { const double D = Px[k] * Ax + Py[k] * Ay; Lo = std::min(Lo, D); Hi = std::max(Hi, D); }
+			};
+			const double Axes[4][2] = { { A.Ux, A.Uy }, { -A.Uy, A.Ux }, { B.Ux, B.Uy }, { -B.Uy, B.Ux } };
+			for (const auto& Ax : Axes)
+			{
+				double L0, H0, L1, H1; Proj(A, Ax[0], Ax[1], L0, H0); Proj(B, Ax[0], Ax[1], L1, H1);
+				if (H0 + Gap <= L1 || H1 + Gap <= L0) return false;
+			}
+			return true;
+		}
+
+		using CellKey = int64_t;
+		CellKey Key(int I, int J) { return (static_cast<int64_t>(I) << 32) ^ static_cast<uint32_t>(J); }
+		const double CellM = 8.0;
+
+		/** What a rule needs besides the input: the road segments in a grid (lane checks), the pieces placed so far (overlap checks), the bridge roads. */
+		struct Ctx
+		{
+			const Input& In;
+			Result& Out;
+			std::vector<Geo> Geos;
+			std::unordered_map<CellKey, std::vector<std::pair<int, int>>> Segs;     // road, segment
+			std::unordered_map<CellKey, std::vector<int>> Pieces;
+			size_t Indexed = 0;
+			Ctx(const Input& I, Result& O) : In(I), Out(O)
+			{
+				Geos.resize(In.Roads.size());
+				for (size_t r = 0; r < In.Roads.size(); ++r)
+				{
+					if (!Geos[r].Build(In.Roads[r])) continue;
+					const Road& Rd = In.Roads[r];
+					for (size_t i = 0; i + 1 < Rd.Smp.size(); ++i)
+					{
+						const Sample& A = Rd.Smp[i]; const Sample& B = Rd.Smp[i + 1];
+						if (!std::isfinite(A.X + A.Y + B.X + B.Y)) continue;
+						const double Pad = std::max({ A.Hw, A.Ml, A.Mr, B.Hw, B.Ml, B.Mr }) + 1.5;
+						const int I0 = static_cast<int>(std::floor((std::min(A.X, B.X) - Pad) / CellM)), I1 = static_cast<int>(std::floor((std::max(A.X, B.X) + Pad) / CellM));
+						const int J0 = static_cast<int>(std::floor((std::min(A.Y, B.Y) - Pad) / CellM)), J1 = static_cast<int>(std::floor((std::max(A.Y, B.Y) + Pad) / CellM));
+						if ((I1 - I0) * static_cast<int64_t>(J1 - J0) > 10000) continue;
+						for (int ci = I0; ci <= I1; ++ci) for (int cj = J0; cj <= J1; ++cj) Segs[Key(ci, cj)].push_back({ static_cast<int>(r), static_cast<int>(i) });
+					}
+				}
+				Sync();
+			}
+			void IndexPiece(int k)
+			{
+				const Placement& P = Out.P[static_cast<size_t>(k)];
+				auto It = In.Kit.find(P.Mesh); if (It == In.Kit.end()) return;
+				double Px[5], Py[5]; Corners(RectOf(P, It->second), Px, Py);
+				double X0 = 1e300, X1 = -1e300, Y0 = 1e300, Y1 = -1e300;
+				for (int c = 0; c < 4; ++c) { X0 = std::min(X0, Px[c]); X1 = std::max(X1, Px[c]); Y0 = std::min(Y0, Py[c]); Y1 = std::max(Y1, Py[c]); }
+				for (int ci = static_cast<int>(std::floor(X0 / CellM)); ci <= static_cast<int>(std::floor(X1 / CellM)); ++ci)
+					for (int cj = static_cast<int>(std::floor(Y0 / CellM)); cj <= static_cast<int>(std::floor(Y1 / CellM)); ++cj) Pieces[Key(ci, cj)].push_back(k);
+			}
+			void Sync() { while (Indexed < Out.P.size()) IndexPiece(static_cast<int>(Indexed++)); }
+
+			/** Inside the lane of any road (or on any part of a bridge / tunnel road), inside a zone. */
+			bool Forbidden(double X, double Y, std::string* Why = nullptr) const
+			{
+				for (const Zone& Z : In.Zones) if (Z.Inside(X, Y)) { if (Why) *Why = "on a " + Z.Kind; return true; }
+				auto It = Segs.find(Key(static_cast<int>(std::floor(X / CellM)), static_cast<int>(std::floor(Y / CellM))));
+				if (It == Segs.end()) return false;
+				for (const auto& [r, i] : It->second)
+				{
+					const Road& Rd = In.Roads[static_cast<size_t>(r)];
+					const Sample& A = Rd.Smp[static_cast<size_t>(i)]; const Sample& B = Rd.Smp[static_cast<size_t>(i) + 1];
+					const double Dx = B.X - A.X, Dy = B.Y - A.Y, L2 = Dx * Dx + Dy * Dy;
+					if (L2 <= 0) continue;
+					const double T = std::clamp(((X - A.X) * Dx + (Y - A.Y) * Dy) / L2, 0.0, 1.0);
+					const double D = std::hypot(X - (A.X + T * Dx), Y - (A.Y + T * Dy));
+					const bool bLeft = (X - A.X) * (-Dy) + (Y - A.Y) * Dx >= 0;
+					const double Lim = (1 - T) * Rd.LaneLimit(static_cast<size_t>(i), bLeft) + T * Rd.LaneLimit(static_cast<size_t>(i) + 1, bLeft);
+					const double Extra = (Rd.Bridge || Rd.Tunnel) ? 1.0 : 0.0;   // a deck: nothing at its edge either (it has its own railing)
+					if (D < Lim + Extra - LaneTolM) { if (Why) *Why = (Rd.Bridge || Rd.Tunnel) ? "on a deck" : "in a lane"; return true; }
+				}
+				return false;
+			}
+			/** Free footprint: no corner forbidden and no overlap with a piece already placed (Ignore: rules whose pieces may touch it). */
+			bool Free(const Placement& P, std::string* Why = nullptr, const std::string& IgnoreRule = std::string())
+			{
+				auto It = In.Kit.find(P.Mesh);
+				if (It == In.Kit.end()) { if (Why) *Why = "no kit piece " + P.Mesh; return false; }
+				const Rect Rc = RectOf(P, It->second);
+				double Px[5], Py[5]; Corners(Rc, Px, Py);
+				for (int k = 0; k < 5; ++k) if (Forbidden(Px[k], Py[k], Why)) return false;
+				Sync();
+				const int Ci = static_cast<int>(std::floor(P.X / CellM)), Cj = static_cast<int>(std::floor(P.Y / CellM));
+				for (int di = -1; di <= 1; ++di) for (int dj = -1; dj <= 1; ++dj)
+				{
+					auto Pc = Pieces.find(Key(Ci + di, Cj + dj)); if (Pc == Pieces.end()) continue;
+					for (int k : Pc->second)
+					{
+						const Placement& Q = Out.P[static_cast<size_t>(k)];
+						if (!IgnoreRule.empty() && Q.Rule == IgnoreRule) continue;
+						auto Kq = In.Kit.find(Q.Mesh); if (Kq == In.Kit.end()) continue;
+						if (Overlap(Rc, RectOf(Q, Kq->second), FreeM)) { if (Why) *Why = "overlaps " + Q.Mesh; return false; }
+					}
+				}
+				return true;
+			}
+			/** Lowest ground under the footprint (NaN when any sample is outside the ground). */
+			double GroundMin(const Placement& P, double* Centre = nullptr) const
+			{
+				auto It = In.Kit.find(P.Mesh); if (It == In.Kit.end()) return NAN;
+				double Px[5], Py[5]; Corners(RectOf(P, It->second), Px, Py);
+				double G = 1e300;
+				for (int k = 0; k < 5; ++k) { const double Z = In.Ground ? In.Ground(Px[k], Py[k]) : NAN; if (!std::isfinite(Z)) return NAN; G = std::min(G, Z); if (k == 4 && Centre) *Centre = Z; }
+				return G;
+			}
+			/** Sets Z: at road level (code heights are above the roadway) when the buried part still reaches the ground, else lowered onto the ground; pieces whose top is at their origin
+			 *  (drains, pits) sit flush with the ground. ShortM = how far the piece stands below its code height. False when there is no ground. */
+			/** Sets Z: at road level (code heights are above the roadway) when the buried part still reaches the ground everywhere under the (pitched) piece, else lowered onto the
+			 *  ground; pieces whose top is at their origin (drains, pits) sit flush with the ground. ShortM = how far the piece stands below its code height. False and Why when there
+			 *  is no ground, or the piece would stand deeper than formation.max_drop_m under its code height (no formation: an un-carved spot). */
+			bool SetZ(Placement& P, double RoadZ, const Profile& Pr, std::string& Why)
+			{
+				const KitPiece& K = In.Kit.at(P.Mesh);
+				const Rect Rc = RectOf(P, K);
+				double Px[5], Py[5]; Corners(Rc, Px, Py);
+				const double Lx[5] = { Rc.X0, Rc.X1, Rc.X1, Rc.X0, 0.5 * (Rc.X0 + Rc.X1) };
+				const double Tp = std::tan(P.Pitch * RsPi / 180.0);
+				double Base = 1e300, Need = 1e300, Gc = NAN;
+				for (int k = 0; k < 5; ++k)
+				{
+					const double G = In.Ground ? In.Ground(Px[k], Py[k]) : NAN;
+					if (!std::isfinite(G) || !std::isfinite(RoadZ)) { Why = "no ground"; return false; }
+					if (k == 4) Gc = G;
+					Base = std::min(Base, G - Lx[k] * Tp);
+					Need = std::min(Need, G - 0.05 - K.Bbox[4] - Lx[k] * Tp);
+				}
+				if (K.Bbox[5] <= 0.05) { P.Z = std::min(Gc, Need); return true; }   // flush with the ground, its bottom in the ground at every corner
+				if (Base >= RoadZ) { P.Z = Base; return true; }
+				P.Z = std::min(RoadZ, Need);
+				P.ShortM = std::max(0.0, RoadZ - P.Z);
+				if (P.Z + K.Bbox[5] < Gc - 0.05) { Why = "uneven ground would bury it"; return false; }
+				if (Pr.Has("formation.max_drop_m") && P.ShortM > Pr.N("formation.max_drop_m")) { char B[96]; std::snprintf(B, sizeof(B), "no formation (the ground is %.2f m too low)", P.ShortM); Why = B; return false; }
+				return true;
+			}
+			bool Commit(Placement P, const std::string& RuleId, const Profile& Pr, int Ri, double S, double RoadZ, bool bCheck = true, const std::string& IgnoreRule = std::string())
+			{
+				P.Rule = RuleId; P.Road = Ri; P.S = S;
+				auto Cl = Pr.Clause.find(RuleId); P.Clause = Cl == Pr.Clause.end() ? std::string() : Cl->second;
+				if (!In.Kit.count(P.Mesh)) { Out.Skips.push_back({ RuleId, "no kit piece " + P.Mesh, Ri, S }); return false; }
+				if (!std::isfinite(P.X) || !std::isfinite(P.Y)) return false;
+				std::string Why;
+				if (bCheck && !Free(P, &Why, IgnoreRule)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
+				// a long piece follows the grade of the road under it
+				const KitPiece& K = In.Kit.at(P.Mesh);
+				if (std::fabs(K.Bbox[1] - K.Bbox[0]) >= 1.5 && Ri >= 0 && Geos[static_cast<size_t>(Ri)].R)
+				{
+					const Geo& G = Geos[static_cast<size_t>(Ri)];
+					double X, Y, Za, Zb; G.Pos(S - 2.0, X, Y, Za); G.Pos(S + 2.0, X, Y, Zb);
+					const double Ds = std::min(G.Len, S + 2.0) - std::max(0.0, S - 2.0);
+					const double Along = std::cos((P.Yaw - RsDeg(G.SegHeading(S))) * RsPi / 180.0);   // pitch raises the yaw-forward end (scale, mirror included, applies before the rotation)
+					if (Ds > 1e-6) P.Pitch = RsDeg(std::atan((Zb - Za) / Ds)) * (Along >= 0 ? 1.0 : -1.0);
+					if (K.Bbox[5] <= 0.05 && In.Ground)
+					{
+						const double Yr = P.Yaw * RsPi / 180.0, Xm = 0.5 * (K.Bbox[2] + K.Bbox[3]);
+						const double X0 = K.Bbox[0] * P.Sx, X1 = K.Bbox[1] * P.Sx;
+						const double G0 = In.Ground(P.X + X0 * std::cos(Yr) - Xm * std::sin(Yr), P.Y + X0 * std::sin(Yr) + Xm * std::cos(Yr)), G1 = In.Ground(P.X + X1 * std::cos(Yr) - Xm * std::sin(Yr), P.Y + X1 * std::sin(Yr) + Xm * std::cos(Yr));
+						if (std::isfinite(G0) && std::isfinite(G1) && std::fabs(X1 - X0) > 1e-6) P.Pitch = RsDeg(std::atan((G1 - G0) / (X1 - X0)));   // a drain follows the ground it is set in
+					}
+				}
+				if (std::isnan(P.Z) && !SetZ(P, RoadZ, Pr, Why)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
+				Out.P.push_back(P); ++Out.Count[RuleId];
+				Sync();
+				return true;
+			}
+		};
+
+		/** A piece whose road-facing side (-Y of the piece) has its face Off metres beyond the lane limit, on side bLeft (of the sample order), its +X along Dir (+1 sample order, -1 against). */
+		Placement Beside(const Ctx& C, int Ri, double S, bool bLeft, double Off, const std::string& Mesh, int Dir = 0)
+		{
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			Placement P; P.Mesh = Mesh; P.Side = bLeft ? 'L' : 'R'; P.Z = NAN;
+			const KitPiece* K = C.In.Kit.count(Mesh) ? &C.In.Kit.at(Mesh) : nullptr;
+			const double Y0 = K ? K->Bbox[2] : 0.0;
+			const double Lat = G.Lane(S, bLeft) + Off - Y0;
+			double Z; G.At(S, bLeft ? Lat : -Lat, P.X, P.Y, Z);
+			// the -Y side faces the road: on the left the piece's +X runs with the samples, on the right against them
+			const int D = Dir ? Dir : (bLeft ? 1 : -1);
+			P.Yaw = RsDeg(G.SegHeading(S)) + (D > 0 ? 0.0 : 180.0);
+			if (bLeft != (D > 0)) { P.Sx = -1.0; }   // facing the road but running the other way: mirror (only asked for by terminals)
+			return P;
+		}
+		double RoadZAt(const Ctx& C, int Ri, double S) { double X, Y, Z; C.Geos[static_cast<size_t>(Ri)].Pos(S, X, Y, Z); return Z; }
+
+		bool Skipped(const Profile& Pr, const std::string& RuleId, const std::vector<std::string>& Keys, Result& Out, int Ri)
+		{
+			std::string Miss;
+			if (Pr.Rule(RuleId, Keys, &Miss)) return false;
+			Out.Skips.push_back({ RuleId, "profile " + Pr.Id + " does not source " + Miss, Ri, 0.0 });
+			return true;
+		}
+
+		bool IsNH(const Road& R) { return R.Ref.rfind("NH", 0) == 0 || R.Highway == "trunk" || R.Highway == "motorway"; }
+
+		/** The barrier warrant at s on one side: the carved ground falls more than drop_steep_m steeper than steep_slope beyond the verge, or the fill is embankment_m high. */
+		bool Warrant(const Ctx& C, const Options& O, const Profile& Pr, int Ri, double S, bool bLeft)
+		{
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			if (!C.In.Ground) return false;
+			const double Lane = G.Lane(S, bLeft), Probe = Pr.N("barrier.probe_m");
+			double X1, Y1, Z, X2, Y2;
+			G.At(S, bLeft ? Lane + O.VergeM : -(Lane + O.VergeM), X1, Y1, Z);
+			G.At(S, bLeft ? Lane + O.VergeM + Probe : -(Lane + O.VergeM + Probe), X2, Y2, Z);
+			const double G1 = C.In.Ground(X1, Y1), G2 = C.In.Ground(X2, Y2);
+			if (!std::isfinite(G1) || !std::isfinite(G2) || !std::isfinite(Z)) return false;
+			const double H = Z - G2;
+			if (H >= Pr.N("barrier.embankment_m")) return true;
+			return H >= Pr.N("barrier.drop_steep_m") && (G1 - G2) / Probe > Pr.N("barrier.steep_slope");
+		}
+
+		/** Runs [a, b] of s where Pred holds, sampled every Step; gaps up to Join merged; runs shorter than MinLen dropped. */
+		std::vector<std::pair<double, double>> Runs(double Len, double Step, double Join, double MinLen, const std::function<bool(double)>& Pred)
+		{
+			std::vector<std::pair<double, double>> V;
+			double A = -1;
+			for (double S = 0; S <= Len + 1e-9; S += Step)
+			{
+				const bool B = Pred(std::min(S, Len));
+				if (B && A < 0) A = S;
+				if (!B && A >= 0) { V.push_back({ A, S - Step }); A = -1; }
+			}
+			if (A >= 0) V.push_back({ A, Len });
+			std::vector<std::pair<double, double>> M;
+			for (const auto& R : V) { if (!M.empty() && R.first - M.back().second <= Join) M.back().second = R.second; else M.push_back(R); }
+			M.erase(std::remove_if(M.begin(), M.end(), [&](const std::pair<double, double>& R) { return R.second - R.first < MinLen; }), M.end());
+			return M;
+		}
+
+		/** A bend: its extent, smallest radius, turn (sample order) and whether it is a hairpin. */
+		struct Bend { double B0, B1, R, Turn; bool bLeft, bHairpin; };
+		std::vector<Bend> Bends(const Ctx& C, int Ri, double MaxR, double MinTurn)
+		{
+			const Road& Rd = C.In.Roads[static_cast<size_t>(Ri)];
+			std::vector<Bend> V;
+			const std::vector<Curve> All = Curves(Rd, 1e6, 0.0);
+			for (const Hairpin& H : Rd.Hairpins)
+			{
+				Bend B{ H.S - 0.5 * H.RadiusM * H.TurnDeg * RsPi / 180.0, H.S + 0.5 * H.RadiusM * H.TurnDeg * RsPi / 180.0, H.RadiusM, H.TurnDeg, true, true };
+				for (const Curve& Cv : All) if (H.S >= Cv.S0 - 1 && H.S <= Cv.S1 + 1) { B.B0 = Cv.S0; B.B1 = Cv.S1; B.bLeft = Cv.bLeftTurn; break; }
+				const double Hd = C.Geos[static_cast<size_t>(Ri)].Heading(B.B1) - C.Geos[static_cast<size_t>(Ri)].Heading(B.B0);
+				if (std::fabs(Hd) > 1e-6) B.bLeft = Hd > 0;
+				B.B0 = std::max(B.B0, 0.0); B.B1 = std::min(B.B1, C.Geos[static_cast<size_t>(Ri)].Len);
+				V.push_back(B);
+			}
+			for (const Curve& Cv : Curves(Rd, MaxR, MinTurn))
+			{
+				bool bHp = false;
+				for (const Bend& B : V) if (B.bHairpin && Cv.S1 >= B.B0 && Cv.S0 <= B.B1) bHp = true;
+				if (!bHp) V.push_back({ Cv.S0, Cv.S1, Cv.MinR, Cv.TurnDeg, Cv.bLeftTurn, false });
+			}
+			std::sort(V.begin(), V.end(), [](const Bend& A, const Bend& B) { if (A.bHairpin != B.bHairpin) return A.bHairpin; return A.B0 < B.B0; });
+			return V;
+		}
+
+		bool Usable(const Ctx& C, int Ri)
+		{
+			const Road& Rd = C.In.Roads[static_cast<size_t>(Ri)];
+			return !Rd.Bridge && !Rd.Tunnel && C.Geos[static_cast<size_t>(Ri)].R != nullptr;
+		}
+
+		/** Width taken by the hill-side drain (W2) beside the lane at s (0 where there is none): pieces on that edge stand beyond it. */
+		double DrainBeside(const Ctx& C, const Profile& Pr, int Ri, double S, bool bLeft)
+		{
+			const Road& Rd = C.In.Roads[static_cast<size_t>(Ri)];
+			if (!Pr.Rule("W2", { "drain.side_w_m", "drain.panel_m" }) || !Pr.Applies("W2", Rd.Highway)) return 0.0;
+			for (const EdgeRun& E : bLeft ? Rd.EdgeL : Rd.EdgeR) if (E.Kind == "wall" && S >= E.S0 - 2.0 && S <= E.S1 + 2.0) return Pr.N("drain.side_w_m") + 0.2;   // the drain piece is 0.8 m wide
+			return 0.0;
+		}
+
+		/** A W-beam stands on this edge near s: pieces go behind it (its face offset + the rail depth + the post clearance). */
+		double RailBeside(const Ctx& C, const Profile& Pr, int Ri, double S, bool bLeft)
+		{
+			for (const Placement& Q : C.Out.P) if (Q.Rule == "P3" && Q.Road == Ri && Q.Side == (bLeft ? 'L' : 'R') && std::fabs(Q.S - S) < 6.0) return Pr.N("wbeam.offset_m") + 0.087 + 0.3;
+			return 0.0;
+		}
+
+		// ---- W-beam (P3) and parapets (P1 / P2) ----
+		std::vector<std::pair<double, double>> WBeamRuns(Ctx& C, const Options& O, int Ri, const Profile& Pr, bool bLeft)
+		{
+			std::vector<std::pair<double, double>> V;
+			const Road& Rd = C.In.Roads[static_cast<size_t>(Ri)];
+			if (Pr.N("wbeam.nh_only") > 0 && !IsNH(Rd)) return V;
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			const double Beyond = Pr.N("wbeam.beyond_m"), MinRun = Pr.N("wbeam.min_run_m");
+			for (const Curve& Cv : Curves(Rd, Pr.N("wbeam.curve_r_max"), 0.0))
+			{
+				double A = Cv.S0 - Beyond, B = Cv.S1 + Beyond;
+				if (B - A < MinRun) { const double M = 0.5 * (A + B); A = M - 0.5 * MinRun; B = M + 0.5 * MinRun; }
+				A = std::max(A, 0.0); B = std::min(B, G.Len);
+				bool bAny = false;
+				for (double S = A; S <= B && !bAny; S += 2.0) bAny = Warrant(C, O, Pr, Ri, S, bLeft);
+				if (bAny) V.push_back({ A, B });
+			}
+			std::sort(V.begin(), V.end());
+			std::vector<std::pair<double, double>> M;
+			for (const auto& R : V) { if (!M.empty() && R.first <= M.back().second + 4.0) M.back().second = std::max(M.back().second, R.second); else M.push_back(R); }
+			return M;
+		}
+
+		void PlaceWBeam(Ctx& C, int Ri, const Profile& Pr, bool bLeft, double A, double B)
+		{
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			const double Panel = Pr.N("wbeam.panel_m"), Off = Pr.N("wbeam.offset_m");
+			const int Dir = bLeft ? 1 : -1;                         // panels run so that their -Y faces the road
+			double S = bLeft ? A : B;
+			const double SEnd = bLeft ? B : A;
+			std::vector<Placement> Panels;
+			for (int Guard = 0; Guard < 100000; ++Guard)
+			{
+				Placement P = Beside(C, Ri, S, bLeft, Off, "SM_HTS_Rd_WBeam_L4", Dir);
+				// the next post: 4 m (chord) further along the barrier line
+				double S2 = S, Px = P.X, Py = P.Y;
+				for (double Step = 0.25; ; S2 += Dir * Step)
+				{
+					if (S2 < 0.0 || S2 > G.Len) { S2 = -1e300; break; }   // the road ends: no room for this panel
+					const Placement N = Beside(C, Ri, S2, bLeft, Off, "SM_HTS_Rd_WBeam_L4", Dir);
+					if (std::hypot(N.X - Px, N.Y - Py) >= Panel) { Px = N.X; Py = N.Y; break; }
+				}
+				if (S2 < -1e299) break;
+				P.Yaw = RsDeg(std::atan2(Py - P.Y, Px - P.X));
+				P.Sx = 1.0;
+				Panels.push_back(P); Panels.back().S = S;
+				S = S2;
+				if ((Dir > 0 && S >= SEnd) || (Dir < 0 && S <= SEnd)) break;   // the run is covered (the last panel may reach past its end)
+			}
+			if (Panels.empty()) return;
+			for (Placement& P : Panels) { const double Sv = P.S; C.Commit(P, "P3", Pr, Ri, Sv, RoadZAt(C, Ri, Sv), true, "P3"); }
+			// terminals: the approach end at the first post (runs back, -X), the departure end mirrored at the last post
+			Placement E0 = Panels.front(); E0.Mesh = "SM_HTS_Rd_WBeam_End"; E0.Z = NAN;
+			C.Commit(E0, "P3", Pr, Ri, E0.S, RoadZAt(C, Ri, E0.S), true, "P3");
+			Placement E1 = Panels.back(); E1.Mesh = "SM_HTS_Rd_WBeam_End"; E1.Z = NAN; E1.Sx = -1.0;
+			const double Yr = E1.Yaw * RsPi / 180.0; E1.X += Panel * std::cos(Yr); E1.Y += Panel * std::sin(Yr);
+			C.Commit(E1, "P3", Pr, Ri, E1.S, RoadZAt(C, Ri, E1.S), true, "P3");
+		}
+
+		void PlaceParapets(Ctx& C, const Options& O, int Ri, const Profile& Pr, bool bLeft, const std::vector<std::pair<double, double>>& WRuns)
+		{
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			const Road& Rd = C.In.Roads[static_cast<size_t>(Ri)];
+			const auto InW = [&](double S) { for (const auto& W : WRuns) if (S >= W.first - 5.0 && S <= W.second + 5.0) return true; return false; };   // +-5 m: the terminals reach 4.3 m beyond the posts
+			const std::vector<std::pair<double, double>> Rn = Runs(G.Len, 1.0, 5.0, Pr.N("barrier.min_run_m"), [&](double S) { return !InW(S) && Warrant(C, O, Pr, Ri, S, bLeft); });
+			const std::vector<double>& Blocks = Pr.A("parapet.block_m"); const std::vector<double>& Gap = Pr.A("parapet.gap_m");
+			Lcg Rng(O.Seed ^ static_cast<uint32_t>(Rd.Way * 2654435761u) ^ (bLeft ? 0x9e3779b9u : 0x7f4a7c15u) ^ static_cast<uint32_t>(Ri * 40503u));
+			for (const auto& [A, B] : Rn)
+			{
+				double S = A;
+				while (true)
+				{
+					const double L = Blocks[std::min(Blocks.size() - 1, static_cast<size_t>(Rng.Next() * Blocks.size()))];
+					if (S + L > B + 1e-9) break;
+					const double Sc = S + 0.5 * L;
+					char Name[64]; std::snprintf(Name, sizeof(Name), "SM_HTS_Rd_Parapet_L%d", static_cast<int>(std::lround(L)));
+					// on the inner edge of a bend a straight block's ends would reach into the lane: move it out by the sagitta
+					const double K = G.Curv(Sc), Inner = (bLeft ? K : -K);
+					double Sag = 0.0;
+					if (Inner > 1e-6) { const double Re = std::max(1.0, 1.0 / Inner - G.Lane(Sc, bLeft)); Sag = L * L / (8.0 * Re); }
+					Placement P = Beside(C, Ri, Sc, bLeft, Sag, Name);
+					C.Commit(P, "P2", Pr, Ri, Sc, RoadZAt(C, Ri, Sc));
+					S += L + Gap[0] + Rng.Next() * (Gap[1] - Gap[0]);
+				}
+			}
+		}
+	}
+
+	// ---------------- public ----------------
+
+	double Road::LaneLimit(size_t I, bool bLeft) const
+	{
+		const Sample& Sm = Smp[std::min(I, Smp.size() - 1)];
+		const double M = bLeft ? Sm.Ml : Sm.Mr;
+		return (M > 0 && std::isfinite(M)) ? std::min(Sm.Hw, M) : Sm.Hw;
+	}
+
+	bool Zone::Inside(double X, double Y) const
+	{
+		const size_t N = Xy.size() / 2;
+		bool bIn = false;
+		for (size_t i = 0, j = N - 1; i < N; j = i++)
+		{
+			const double Xi = Xy[2 * i], Yi = Xy[2 * i + 1], Xj = Xy[2 * j], Yj = Xy[2 * j + 1];
+			if ((Yi > Y) != (Yj > Y) && X < (Xj - Xi) * (Y - Yi) / (Yj - Yi) + Xi) bIn = !bIn;
+		}
+		return bIn;
+	}
+
+	std::vector<Curve> Curves(const Road& R, double MaxR, double MinTurnDeg)
+	{
+		std::vector<Curve> V;
+		Geo G; if (!G.Build(R)) return V;
+		const double K0 = 1.0 / MaxR;
+		double A = -1; int Sg = 0;
+		std::vector<std::pair<std::pair<double, double>, int>> Rn;
+		for (double S = 0; S <= G.Len + 1e-9; S += 0.5)
+		{
+			const double K = G.Curv(S);
+			const int Sk = std::fabs(K) >= K0 ? (K > 0 ? 1 : -1) : 0;
+			if (Sk != Sg) { if (Sg != 0) Rn.push_back({ { A, S - 0.5 }, Sg }); A = S; Sg = Sk; }
+		}
+		if (Sg != 0) Rn.push_back({ { A, G.Len }, Sg });
+		for (const auto& [Ab, Sk] : Rn)
+		{
+			// the 10 m chord lets the measured curvature ramp up from 5 m before a sharp bend: it crosses the threshold K0 at W (K0 / K - 1/2) from the start: take that back
+			double KMax = 0; for (double S = Ab.first; S <= Ab.second + 1e-9; S += 0.5) KMax = std::max(KMax, std::fabs(G.Curv(S)));
+			if (KMax <= 0) continue;
+			const double Trim = std::max(0.0, CurveWinM * (0.5 - K0 / KMax));
+			double S0 = Ab.first, S1 = Ab.second;
+			if (S0 > 0) S0 += Trim;
+			if (S1 < G.Len) S1 -= Trim;
+			if (S1 <= S0) { const double M = 0.5 * (Ab.first + Ab.second); S0 = S1 = M; }
+			const double Turn = G.Heading(S1) - G.Heading(S0);
+			if (std::fabs(RsDeg(Turn)) < MinTurnDeg) continue;
+			V.push_back({ S0, S1, 1.0 / KMax, std::fabs(RsDeg(Turn)), Sk > 0 });
+		}
+		return V;
+	}
+
+	void Barriers(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out) { BarrierPass(In, Opt, RoadIdx, Pr, Out, true, true); }
+
+	void BarrierPass(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out, bool bRails, bool bParapets)
+	{
+		Ctx C(In, Out);
+		if (!Usable(C, RoadIdx) || !Pr.Applies("P1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		const bool bP1 = !Skipped(Pr, "P1", { "barrier.drop_steep_m", "barrier.steep_slope", "barrier.embankment_m", "barrier.probe_m", "barrier.min_run_m" }, Out, RoadIdx);
+		if (!bP1) return;
+		const bool bP3 = !Skipped(Pr, "P3", { "wbeam.curve_r_max", "wbeam.beyond_m", "wbeam.min_run_m", "wbeam.panel_m", "wbeam.offset_m", "wbeam.nh_only" }, Out, RoadIdx);
+		const bool bP2 = !Skipped(Pr, "P2", { "parapet.block_m", "parapet.gap_m" }, Out, RoadIdx);
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const bool bLeft = Side == 0;
+			std::vector<std::pair<double, double>> W;
+			if (bP3) { W = WBeamRuns(C, Opt, RoadIdx, Pr, bLeft); if (bRails) for (const auto& R : W) PlaceWBeam(C, RoadIdx, Pr, bLeft, R.first, R.second); }
+			if (bP2 && bParapets) PlaceParapets(C, Opt, RoadIdx, Pr, bLeft, W);
+		}
+	}
+
+	void KmStones(const Input& In, const Options&, const Chain& Ch, const Profile& Pr, Result& Out)
+	{
+		Ctx C(In, Out);
+		if (Skipped(Pr, "K1", { "km.step_m", "km.fifth", "km.offset_m", "km.shift_max_m" }, Out, -1)) return;
+		const bool bK2 = !Skipped(Pr, "K2", { "hm.step_m" }, Out, -1);
+		const double Step = Pr.N("km.step_m"), Off = Pr.N("km.offset_m"), ShiftMax = Pr.N("km.shift_max_m");
+		const int Fifth = static_cast<int>(Pr.N("km.fifth"));
+		// travel distance along the chain -> (leg, s)
+		struct LegAt { int RoadI; double S0, S1, D0; };
+		std::vector<LegAt> Legs; double D = 0;
+		for (const ChainLeg& L : Ch.Legs)
+		{
+			if (L.Road < 0 || static_cast<size_t>(L.Road) >= In.Roads.size() || !C.Geos[static_cast<size_t>(L.Road)].R) { Out.Skips.push_back({ "K1", "chain " + Ch.Ref + ": leg to a missing road", L.Road, 0 }); continue; }
+			Legs.push_back({ L.Road, L.S0, L.S1, D }); D += std::fabs(L.S1 - L.S0);
+		}
+		const double Total = D;
+		auto Locate = [&](double Dv, int& Ri, double& S, bool& bFwd) -> bool
+		{
+			for (const LegAt& L : Legs)
+			{
+				const double Len = std::fabs(L.S1 - L.S0);
+				if (Dv >= L.D0 - 1e-9 && Dv <= L.D0 + Len + 1e-9) { Ri = L.RoadI; bFwd = L.S1 >= L.S0; S = L.S0 + (bFwd ? 1 : -1) * (Dv - L.D0); return true; }
+			}
+			return false;
+		};
+		auto Fmt = [](const std::string& Ref) { std::string R = Ref; for (size_t i = 0; i < R.size(); ++i) if (std::isdigit(static_cast<unsigned char>(R[i]))) { if (i > 0 && R[i - 1] != ' ') R.insert(i, " "); break; } return R; };
+		auto Put = [&](double Dv, const std::string& Mesh, const std::string& RuleId, const std::string& Text, bool bSquare) -> bool
+		{
+			for (int k = 0; k <= 2 * static_cast<int>(ShiftMax); ++k)
+			{
+				const double Dd = Dv + ((k % 2) ? 1 : -1) * ((k + 1) / 2);
+				if (Dd < -1e-9 || Dd > Total + 1e-9) continue;
+				int Ri; double S; bool bFwd;
+				if (!Locate(Dd, Ri, S, bFwd)) continue;
+				const bool bLeft = bFwd;   // left of travel
+				const Road& Rd = In.Roads[static_cast<size_t>(Ri)];
+				bool bWall = false; for (const EdgeRun& E : (bLeft ? Rd.EdgeL : Rd.EdgeR)) if (S >= E.S0 && S <= E.S1 && E.Kind == "wall") bWall = true;
+				const double Drain = (bWall && Pr.Has("drain.side_w_m")) ? Pr.N("drain.side_w_m") + 0.2 : 0.0;
+				Placement P = Beside(C, Ri, S, bLeft, Off + Drain, Mesh);
+				const double H = RsDeg(C.Geos[static_cast<size_t>(Ri)].SegHeading(S));
+				P.Yaw = bSquare ? H + (bFwd ? 0.0 : 180.0) : H + (bLeft ? 90.0 : -90.0);
+				P.Sx = 1.0;
+				P.Text = Text; P.Estimated = Ch.Estimated;
+				std::string Why;
+				if (!C.Free(P, &Why)) continue;
+				return C.Commit(P, RuleId, Pr, Ri, S, RoadZAt(C, Ri, S), false);
+			}
+			Out.Skips.push_back({ RuleId, "chain " + Ch.Ref + ": no clear spot within " + std::to_string(ShiftMax) + " m at " + std::to_string(Dv) + " m", -1, Dv });
+			return false;
+		};
+		const double Hm = bK2 ? Pr.N("hm.step_m") : 0.0;
+		const double First = std::ceil(Ch.StartKm * 1000.0 / (bK2 ? Hm : Step) - 1e-9) * (bK2 ? Hm : Step);
+		for (double Chm = First; Chm - Ch.StartKm * 1000.0 <= Total + 1e-9; Chm += (bK2 ? Hm : Step))
+		{
+			const double Dv = Chm - Ch.StartKm * 1000.0;
+			const long long Km = std::llround(std::floor(Chm / Step + 1e-9));
+			const double Frac = Chm - Km * Step;
+			if (Frac < 1e-6 || Step - Frac < 1e-6)
+			{
+				const long long K = std::llround(Chm / Step);
+				std::string Mesh = "SM_HTS_Rd_KmStone_" + (Ch.Cls.empty() ? std::string("ODR") : Ch.Cls);
+				if (Fifth > 0 && K % Fifth == 0 && K > 0 && Ch.Cls == "NH") Mesh = "SM_HTS_Rd_KmStone_NH_5th";
+				std::string Next;
+				for (const auto& [Name, PlaceKm] : Ch.Places) if (PlaceKm > static_cast<double>(K) + 1e-9) { char Buf[96]; std::snprintf(Buf, sizeof(Buf), "%s %d", Name.c_str(), static_cast<int>(std::lround(PlaceKm - static_cast<double>(K)))); Next = Buf; break; }
+				Put(Dv, Mesh, "K1", Fmt(Ch.Ref) + "|" + Next + "|" + std::to_string(K), true);
+			}
+			else if (bK2)
+			{
+				const int N = static_cast<int>(std::lround(Frac / Hm)) * 2;
+				Put(Dv, "SM_HTS_Rd_HmStone", "K2", std::to_string(N), false);
+			}
+		}
+	}
+
+	void WarningSigns(const Input& In, const Options&, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		Ctx C(In, Out);
+		if (!Usable(C, RoadIdx) || !Pr.Applies("S1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		const bool bS1 = !Skipped(Pr, "S1", { "sign.ahead_m", "sign.lateral_m", "sign.plate_half_m", "sign.speed_kmh", "sign.min_gap_per_kmh" }, Out, RoadIdx);
+		if (!bS1) return;
+		const bool bS2 = !Skipped(Pr, "S2", { "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx);
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		const double Ahead = Pr.N("sign.ahead_m"), MinGap = Pr.N("sign.min_gap_per_kmh") * Pr.N("sign.speed_kmh");
+		const std::vector<Bend> Bs = Bends(C, RoadIdx, bS2 ? Pr.N("curve.r_max") : 1.0, bS2 ? Pr.N("curve.min_turn_deg") : 1e9);
+		for (const Bend& B : Bs)
+		{
+			for (int Way = 0; Way < 2; ++Way)
+			{
+				const bool bFwd = Way == 0;
+				const double S = bFwd ? B.B0 - Ahead : B.B1 + Ahead;
+				if (S < 0 || S > G.Len) { Out.Skips.push_back({ B.bHairpin ? "S1" : "S2", "the sign would stand beyond the road end", RoadIdx, S }); continue; }
+				const bool bTurnLeft = bFwd ? B.bLeft : !B.bLeft;
+				const std::string Mesh = std::string("SM_HTS_Rd_SignW_") + (B.bHairpin ? "Hairpin" : "Curve") + (bTurnLeft ? "L" : "R");
+				const bool bLeft = bFwd;   // left of the approaching traffic
+				Placement P = Beside(C, RoadIdx, S, bLeft, 0.0, Mesh);
+				// the plate edge 0.6 m beyond the edge, or beyond the hill drain / behind the rail where there is one (cl.4.2 allows 0.6-3 m)
+				const double Extra = std::max(DrainBeside(C, Pr, RoadIdx, S, bLeft), RailBeside(C, Pr, RoadIdx, S, bLeft));
+				const double L = G.Lane(S, bLeft) + std::max(Pr.N("sign.lateral_m"), Extra + 0.1) + Pr.N("sign.plate_half_m");
+				double X, Y, Z; G.At(S, bLeft ? L : -L, X, Y, Z);
+				P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
+				bool bClose = false;
+				for (const Placement& Q : Out.P) if ((Q.Rule == "S1" || Q.Rule == "S2") && Q.Road == RoadIdx && Q.Side == P.Side && Q.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0 && std::hypot(Q.X - P.X, Q.Y - P.Y) < MinGap) bClose = true;
+				const std::string Rule = B.bHairpin ? "S1" : "S2";
+				if (bClose) { Out.Skips.push_back({ Rule, "closer than 0.6 V to another sign", RoadIdx, S }); continue; }
+				Placement Post = P; Post.Mesh = "SM_HTS_Rd_SignPost_H2p6";
+				if (!C.Free(Post)) { std::string Why; C.Free(Post, &Why); Out.Skips.push_back({ Rule, "sign post: " + Why, RoadIdx, S }); continue; }
+				if (!C.Commit(Post, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S))) continue;
+				P.Z = Out.P.back().Z; P.ShortM = Out.P.back().ShortM;
+				C.Commit(P, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false);
+			}
+		}
+	}
+
+	void Chevrons(const Input& In, const Options&, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		Ctx C(In, Out);
+		if (!Usable(C, RoadIdx) || !Pr.Applies("C1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		if (Skipped(Pr, "C1", { "chevron.spacing_by_r", "chevron.before_by_r", "chevron.offset_m", "curve.r_max", "curve.min_turn_deg" }, Out, RoadIdx)) return;
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		for (const Bend& B : Bends(C, RoadIdx, Pr.N("curve.r_max"), Pr.N("curve.min_turn_deg")))
+		{
+			const double Sp = Interp(Pr.A("chevron.spacing_by_r"), B.R), Before = Interp(Pr.A("chevron.before_by_r"), B.R);
+			const bool bOuterLeft = !B.bLeft;
+			for (int Way = 0; Way < 2; ++Way)
+			{
+				const bool bFwd = Way == 0;
+				// each direction has its own set, the two sets interleaved on the curve (back to back would share a post)
+				std::vector<double> Ss;
+				Ss.push_back(bFwd ? B.B0 - Before : B.B1 + Before);
+				const double Start = B.B0 + (bFwd ? 0.0 : 0.5 * Sp);
+				for (double S = Start; S <= B.B1 + 1e-6; S += Sp) Ss.push_back(S);
+				const bool bArrowLeft = bFwd ? B.bLeft : !B.bLeft;
+				for (double S : Ss)
+				{
+					if (S < 0 || S > G.Len) continue;
+					Placement P = Beside(C, RoadIdx, S, bOuterLeft, 0.0, bArrowLeft ? "SM_HTS_Rd_Chevron" : "SM_HTS_Rd_Chevron_R");
+					const KitPiece& K = In.Kit.count(P.Mesh) ? In.Kit.at(P.Mesh) : KitPiece();
+					const double Extra = std::max(DrainBeside(C, Pr, RoadIdx, S, bOuterLeft), RailBeside(C, Pr, RoadIdx, S, bOuterLeft));
+					double X, Y, Z; const double L = G.Lane(S, bOuterLeft) + std::max(Pr.N("chevron.offset_m"), Extra + 0.1) + 0.5 * (K.Bbox[3] - K.Bbox[2]);
+					G.At(S, bOuterLeft ? L : -L, X, Y, Z);
+					P.X = X; P.Y = Y; P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S)) + (bFwd ? 0.0 : 180.0);
+					C.Commit(P, "C1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S));
+				}
+			}
+		}
+	}
+
+	void Delineators(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		Ctx C(In, Out);
+		if (!Usable(C, RoadIdx) || !Pr.Applies("D1", In.Roads[static_cast<size_t>(RoadIdx)].Highway)) return;
+		if (Skipped(Pr, "D1", { "delineator.spacing_by_r", "delineator.r_max", "delineator.approach", "delineator.approach_max_m", "delineator.straight_m", "delineator.offset_m", "delineator.min_turn_deg" }, Out, RoadIdx)) return;
+		const bool bWarrant = Pr.Rule("P1", { "barrier.drop_steep_m", "barrier.steep_slope", "barrier.embankment_m", "barrier.probe_m" });
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		auto Post = [&](double S, bool bLeft)
+		{
+			if (S < 0 || S > G.Len) return;
+			// a parapet block on this edge within reach: the post goes on top of it (IRC:79 cl.3.6 / 3.8)
+			const Placement* Best = nullptr; double BestD = 1e300;
+			bool bRail = false;
+			for (const Placement& Q : Out.P)
+			{
+				if (Q.Road != RoadIdx || Q.Side != (bLeft ? 'L' : 'R')) continue;
+				if (Q.Rule == "P3" && std::fabs(Q.S - S) < 4.5) bRail = true;
+				if (Q.Rule != "P2") continue;
+				const double D = std::fabs(Q.S - S);
+				if (D < BestD) { BestD = D; Best = &Q; }
+			}
+			if (bRail) return;   // the rail carries its own reflective sheeting (cl.3.6)
+			if (Best && BestD <= 4.0)
+			{
+				const KitPiece& K = In.Kit.at(Best->Mesh);
+				const double Half = 0.5 * (K.Bbox[1] - K.Bbox[0]) - 0.1;
+				const double Along = std::clamp((S - Best->S) * (bLeft ? 1.0 : -1.0), -Half, Half);
+				const double Yr = Best->Yaw * RsPi / 180.0;
+				Placement P; P.Mesh = "SM_HTS_Rd_Delineator_Parapet"; P.Side = Best->Side; P.Yaw = Best->Yaw;
+				P.X = Best->X + Along * std::cos(Yr); P.Y = Best->Y + Along * std::sin(Yr); P.Z = Best->Z + K.Bbox[5] + Along * std::tan(Best->Pitch * RsPi / 180.0); P.Pitch = Best->Pitch;
+				C.Commit(P, "D1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), true, "P2");
+				return;
+			}
+			C.Commit(Beside(C, RoadIdx, S, bLeft, Pr.N("delineator.offset_m") + DrainBeside(C, Pr, RoadIdx, S, bLeft), "SM_HTS_Rd_Delineator_Conc"), "D1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S));
+		};
+		std::vector<std::pair<double, double>> CurveSpans;
+		for (const Curve& Cv : Curves(In.Roads[static_cast<size_t>(RoadIdx)], Pr.N("delineator.r_max"), Pr.N("delineator.min_turn_deg")))
+		{
+			const double Sp = Interp(Pr.A("delineator.spacing_by_r"), Cv.MinR);
+			const bool bOuterLeft = !Cv.bLeftTurn;
+			for (double S = Cv.S0; S <= Cv.S1 + 1e-6; S += Sp) Post(S, bOuterLeft);
+			double Far = 0;
+			for (double F : Pr.A("delineator.approach")) { const double A = std::min(F * Sp, Pr.N("delineator.approach_max_m")); Far = std::max(Far, A); Post(Cv.S0 - A, bOuterLeft); Post(Cv.S1 + A, bOuterLeft); }
+			CurveSpans.push_back({ Cv.S0 - Far - 1.0, Cv.S1 + Far + 1.0 });
+		}
+		if (!bWarrant) return;
+		// straights: the valley side of a hill road (cl.3.7), every 50-70 m (cl.3.10)
+		const double Step = Pr.N("delineator.straight_m");
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const bool bLeft = Side == 0;
+			for (const auto& [A, B] : Runs(G.Len, 1.0, 5.0, 1.0, [&](double S) { for (const auto& Sp : CurveSpans) if (S >= Sp.first && S <= Sp.second) return false; return Warrant(C, Opt, Pr, RoadIdx, S, bLeft); }))
+				for (double S = A + 0.5 * std::fmod(B - A, Step); S <= B + 1e-6; S += Step) Post(S, bLeft);
+		}
+	}
+
+	void Drainage(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		Ctx C(In, Out);
+		if (!Usable(C, RoadIdx)) return;
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		const Road& Rd = In.Roads[static_cast<size_t>(RoadIdx)];
+		std::vector<double> Cross;
+		if (!Skipped(Pr, "W1", { "drain.cross_step_m", "drain.before_hairpin_m", "drain.snap_m", "ohm.within_m" }, Out, RoadIdx) && Pr.Applies("W1", Rd.Highway))
+		{
+			const std::vector<double>& St = Pr.A("drain.cross_step_m");
+			const double Step = 0.5 * (St.front() + St.back()), Snap = Pr.N("drain.snap_m");
+			const auto Zs = [&](double S) { return RoadZAt(C, RoadIdx, S); };
+			std::vector<double> Fixed;
+			for (const Bend& B : Bends(C, RoadIdx, 1.0, 1e9)) if (B.bHairpin && B.B0 - Pr.N("drain.before_hairpin_m") >= 0) Fixed.push_back(B.B0 - Pr.N("drain.before_hairpin_m"));
+			for (double S = Step; S < G.Len; S += Step)
+			{
+				// water collects in a sag: move to the nearest local low point of the road within the snap distance; on a steady grade stay at the spacing
+				double Best = S;
+				for (double D = 0.0; D <= Snap; D += 1.0)
+				{
+					bool bFound = false;
+					for (double Sg : { S - D, S + D })
+						if (Sg >= 1.0 && Sg <= G.Len - 1.0 && Zs(Sg) < Zs(Sg - 1.0) && Zs(Sg) <= Zs(Sg + 1.0)) { Best = Sg; bFound = true; break; }
+					if (bFound) break;
+				}
+				bool bNear = false; for (double F : Fixed) if (std::fabs(F - Best) < Snap) bNear = true;
+				for (double F : Cross) if (std::fabs(F - Best) < Snap) bNear = true;
+				if (!bNear) Cross.push_back(Best);
+			}
+			for (double F : Fixed) Cross.push_back(F);
+			std::sort(Cross.begin(), Cross.end());
+			for (double S : Cross)
+			{
+				// valley side: where the ground beyond the verge is lower
+				double Xl, Yl, Xr, Yr2, Z;
+				G.At(S, G.Lane(S, true) + Opt.VergeM + 3.0, Xl, Yl, Z); G.At(S, -(G.Lane(S, false) + Opt.VergeM + 3.0), Xr, Yr2, Z);
+				const double Gl = In.Ground ? In.Ground(Xl, Yl) : NAN, Gr = In.Ground ? In.Ground(Xr, Yr2) : NAN;
+				if (!std::isfinite(Gl) || !std::isfinite(Gr)) { Out.Skips.push_back({ "W1", "no ground", RoadIdx, S }); continue; }
+				const bool bValleyLeft = Gl < Gr;
+				const double Rz = RoadZAt(C, RoadIdx, S);
+				Placement Pit = Beside(C, RoadIdx, S, !bValleyLeft, 0.0, "SM_HTS_Rd_CatchPit");
+				if (!C.Commit(Pit, "W1", Pr, RoadIdx, S, Rz)) continue;
+				// behind a W-beam the headwall (with its own parapet) stands behind the rail, and the rail carries the reflective sheeting instead of hazard markers (IRC:79 cl.3.6)
+				const double Rail = RailBeside(C, Pr, RoadIdx, S, bValleyLeft);
+				Placement Hw = Beside(C, RoadIdx, S, bValleyLeft, Rail, "SM_HTS_Rd_Culvert_Head_D1200");
+				const KitPiece& K = In.Kit.at(Hw.Mesh);
+				// the piece's road level is its parapet foot (0.6 m under its top): that is its code height; on a falling slope it goes down to its footing (or out, when deeper than the formation allows)
+				if (!C.Commit(Hw, "W1", Pr, RoadIdx, S, Rz - (K.Bbox[5] - 0.6))) continue;
+				// object hazard markers before the headwall for both directions (it stands within 3 m of the edge)
+				if (Rail > 0) continue;
+				const double Half = 0.5 * (K.Bbox[1] - K.Bbox[0]) + 0.6;
+				for (int Way = 0; Way < 2; ++Way)
+				{
+					const bool bFwd = Way == 0;
+					const double So = S + (bFwd ? -Half : Half);
+					const bool bTrafficLeft = bFwd == bValleyLeft;   // the marker stands on the traffic's left
+					Placement M = Beside(C, RoadIdx, So, bValleyLeft, 0.05, bTrafficLeft ? "SM_HTS_Rd_HazardMarker_L" : "SM_HTS_Rd_HazardMarker_R");
+					M.Yaw = RsDeg(G.SegHeading(So)) + (bFwd ? 0.0 : 180.0); M.Sx = 1.0;
+					C.Commit(M, "W1", Pr, RoadIdx, So, RoadZAt(C, RoadIdx, So));
+				}
+			}
+		}
+		if (!Pr.Applies("W2", Rd.Highway) || Skipped(Pr, "W2", { "drain.side_w_m", "drain.panel_m" }, Out, RoadIdx)) return;
+		const double Panel = Pr.N("drain.panel_m");
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const bool bLeft = Side == 0;
+			for (const EdgeRun& E : bLeft ? Rd.EdgeL : Rd.EdgeR)
+			{
+				if (E.Kind != "wall") continue;
+				for (double S = std::max(0.0, E.S0); S + Panel <= std::min(E.S1, G.Len) + 1e-6; S += Panel)
+				{
+					Placement P = Beside(C, RoadIdx, S, bLeft, 0.0, "SM_HTS_Rd_Drain_L4", 1);
+					P.Sx = 1.0; P.Yaw = RsDeg(G.SegHeading(S));
+					double X2, Y2, Z2; G.At(S + Panel, bLeft ? G.Lane(S + Panel, true) + 0.4 : -(G.Lane(S + Panel, false) + 0.4), X2, Y2, Z2);
+					P.Yaw = RsDeg(std::atan2(Y2 - P.Y, X2 - P.X));
+					std::string Why;
+					if (!C.Free(P, &Why, "W2")) continue;   // a catch pit or a junction: the drain breaks there (its own panels touch end to end)
+					C.Commit(P, "W2", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false);
+				}
+			}
+		}
+	}
+
+	bool Place(const Input& In, const Options& Opt, Result& Out)
+	{
+		Out = Result();
+		// clean copies: no road with a non-finite sample point
+		Input Clean = In;
+		for (Road& R : Clean.Roads)
+			R.Smp.erase(std::remove_if(R.Smp.begin(), R.Smp.end(), [](const Sample& Sm) { return !std::isfinite(Sm.X) || !std::isfinite(Sm.Y) || !std::isfinite(Sm.Z) || !std::isfinite(Sm.S) || !std::isfinite(Sm.Hw); }), R.Smp.end());
+		auto ProfileAt = [&](double X, double Y, std::string& Country) -> const Profile*
+		{
+			Country = Clean.Country ? Clean.Country(X, Y) : Opt.DefaultCountry;
+			if (Country.empty()) Country = Opt.DefaultCountry;
+			auto It = Clean.Profiles.find(Country);
+			return It == Clean.Profiles.end() ? nullptr : &It->second;
+		};
+		std::vector<const Profile*> RoadPr(Clean.Roads.size(), nullptr);
+		for (size_t r = 0; r < Clean.Roads.size(); ++r)
+		{
+			const Road& R = Clean.Roads[r];
+			if (R.Smp.size() < 2) { Out.Skips.push_back({ "all", "road with fewer than 2 samples", static_cast<int>(r), 0 }); continue; }
+			const Sample& M = R.Smp[R.Smp.size() / 2];
+			std::string Country; RoadPr[r] = ProfileAt(M.X, M.Y, Country);
+			if (!RoadPr[r]) Out.Skips.push_back({ "all", "no standards profile for country " + Country, static_cast<int>(r), 0 });
+		}
+		const int N = static_cast<int>(Clean.Roads.size());
+		auto Each = [&](void (*Fn)(const Input&, const Options&, int, const Profile&, Result&)) { for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) Fn(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out); };
+		// order = priority: stones, rails, drainage, signs, chevrons, parapets, delineators (later pieces give way to earlier ones; culverts, signs and chevrons step behind a rail)
+		for (const Chain& Ch : Clean.Chains)
+		{
+			const Profile* Pr = nullptr;
+			for (const ChainLeg& L : Ch.Legs) if (L.Road >= 0 && L.Road < N && RoadPr[static_cast<size_t>(L.Road)]) { Pr = RoadPr[static_cast<size_t>(L.Road)]; break; }
+			if (Pr) KmStones(Clean, Opt, Ch, *Pr, Out); else Out.Skips.push_back({ "K1", "chain " + Ch.Ref + ": no road with a profile", -1, 0 });
+		}
+		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, true, false);
+		Each(&Drainage);
+		Each(&WarningSigns);
+		Each(&Chevrons);
+		for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) BarrierPass(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out, false, true);
+		Each(&Delineators);
+		return true;
+	}
+
+	std::vector<std::string> Audit(const Input& In, const Options&, const std::vector<Placement>& P)
+	{
+		std::vector<std::string> F;
+		Result Tmp; Ctx C(In, Tmp);
+		char Buf[256];
+		for (size_t k = 0; k < P.size(); ++k)
+		{
+			const Placement& Q = P[k];
+			auto It = In.Kit.find(Q.Mesh);
+			if (It == In.Kit.end()) { F.push_back("piece " + std::to_string(k) + ": not in the kit: " + Q.Mesh); continue; }
+			if (!std::isfinite(Q.X + Q.Y + Q.Z + Q.Yaw)) { F.push_back("piece " + std::to_string(k) + ": not finite"); continue; }
+			if (Q.Rule.empty() || Q.Clause.empty()) F.push_back("piece " + std::to_string(k) + ": no rule or clause");
+			double Px[5], Py[5]; Corners(RectOf(Q, It->second), Px, Py);
+			std::string Why;
+			for (int c = 0; c < 5; ++c) if (C.Forbidden(Px[c], Py[c], &Why)) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): %s", k, Q.Mesh.c_str(), Q.X, Q.Y, Why.c_str()); F.push_back(Buf); break; }
+			double Gc = NAN; const double G = C.GroundMin(Q, &Gc);
+			if (!std::isfinite(G)) { F.push_back("piece " + std::to_string(k) + ": no ground under it"); continue; }
+			const KitPiece& K = It->second;
+			if (Q.Mesh == "SM_HTS_Rd_Delineator_Parapet")
+			{
+				bool bOn = false;
+				for (const Placement& B : P)
+				{
+					if (B.Rule != "P2" || !In.Kit.count(B.Mesh)) continue;
+					const double Yb = B.Yaw * RsPi / 180.0, Along = (Q.X - B.X) * std::cos(Yb) + (Q.Y - B.Y) * std::sin(Yb);
+					const double TopZ = B.Z + In.Kit.at(B.Mesh).Bbox[5] + Along * std::tan(B.Pitch * RsPi / 180.0);
+					if (std::fabs(Q.Z - TopZ) < 0.01 && std::hypot(Q.X - B.X, Q.Y - B.Y) <= 0.5 * (In.Kit.at(B.Mesh).Bbox[1] - In.Kit.at(B.Mesh).Bbox[0]) + 0.01) bOn = true;
+				}
+				if (!bOn) F.push_back("piece " + std::to_string(k) + ": parapet-top delineator not on a block");
+				continue;
+			}
+			if (Q.Mesh.rfind("SM_HTS_Rd_SignW_", 0) == 0 || Q.Mesh.rfind("SM_HTS_Rd_SignM_", 0) == 0)
+			{
+				// a plate is modelled in its post's frame: it must share the transform of a post
+				bool bPost = false;
+				for (const Placement& B : P) if (B.Mesh.rfind("SM_HTS_Rd_SignPost", 0) == 0 && std::fabs(B.X - Q.X) < 0.01 && std::fabs(B.Y - Q.Y) < 0.01 && std::fabs(B.Z - Q.Z) < 0.01) bPost = true;
+				if (!bPost) F.push_back("piece " + std::to_string(k) + ": sign plate without its post");
+				continue;
+			}
+			// every corner of the (pitched) piece: its bottom in the ground, and the piece not sunk out of sight
+			const Rect Rc = RectOf(Q, K);
+			const double Lx[5] = { Rc.X0, Rc.X1, Rc.X1, Rc.X0, 0.5 * (Rc.X0 + Rc.X1) };
+			const double Tp = std::tan(Q.Pitch * RsPi / 180.0);
+			double WorstFloat = -1e300;
+			for (int c = 0; c < 5; ++c) { const double Gk = In.Ground(Px[c], Py[c]); WorstFloat = std::max(WorstFloat, Q.Z + K.Bbox[4] * Q.Sz + Lx[c] * Tp - Gk); }
+			if (WorstFloat > 0.02) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): floats %.2f m over the ground", k, Q.Mesh.c_str(), Q.X, Q.Y, WorstFloat); F.push_back(Buf); }
+			if (K.Bbox[5] > 0.05 && Q.Z + K.Bbox[5] * Q.Sz < Gc - 0.05) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): buried", k, Q.Mesh.c_str(), Q.X, Q.Y); F.push_back(Buf); }
+		}
+		return F;
+	}
+}

@@ -1,0 +1,18 @@
+{
+ "ref": "NH109",
+ "cls": "NH",
+ "status": "anchored",
+ "note": "Research: claude_temp/env_gap/research/chainage_and_nepal.md (30 Oct 2026). OSM holds no milestone nodes here (Overpass, 0 hits). The hill section of NH 109 (old NH 87 / 87E) is run by Uttarakhand PWD (S.O. 1389(E), 17 Mar 2026); its inventory counts from Jeolikot = km 0.",
+ "anchor": {
+  "osm_way": 357309432,
+  "km": 79.615,
+  "source": "Uttarakhand PWD InfraMgt MIS, road 12 'NH87E/109 Jyolikot Almora Karanprayag' (Ch 0-235), bridge register https://mis.pwduk.in/im/detailedBridge/segment/12: 'Kosi Bridge', arch 1923, span 30.80 m, Road Chainage 79.615 [read]; OSM way 357309432 (39 m bridge at Kosi) identified as that bridge [inferred]"
+ },
+ "check": "ADB 47229-001 IEE (2014) Table III.2 quotes old NH-87E stone km: Khairna 35, Karbala 66, Lower Mall Road 70, Pandeykhola 72 [read]; they agree with the PWD series to about 1 km",
+ "accuracy_km": 1.0,
+ "places": [
+  { "name": "KHAIRNA", "hindi": "", "km": 35.0, "source": "ADB 47229-001 IEE (2014) Table III.2: 'This road starts from place Kherna (NH-87E, Km 35.00)' [read]" },
+  { "name": "ALMORA", "hindi": "Almora_f642", "osm_node": 245768522, "lat": 29.6016990, "lon": 79.6632635 },
+  { "name": "RANIKHET", "hindi": "Ranikhet_6f01", "osm_node": 342104586, "lat": 29.6437400, "lon": 79.4281214 }
+ ]
+}

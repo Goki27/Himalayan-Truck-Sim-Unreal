@@ -1,0 +1,69 @@
+// Roadside stage: one run on files (shared by -Task=Roadside and the standalone runner of Tests/RoadsideCore).
+#include "HtsRoadside.h"
+#include "HtsSignsJson.h"
+
+#include <filesystem>
+#include <memory>
+#include <string>
+
+namespace HtsRoadside
+{
+	bool RunFiles(const RunArgs& A, RunOut& O)
+	{
+		O = RunOut();
+		std::string Text, Err;
+		auto Fail = [&](const std::string& What) { O.Error = What + (Err.empty() ? std::string() : ": " + Err); return false; };
+		Graph G;
+		if (!HtsSigns::ReadFile(A.Graph, Text) || !LoadGraphV2(Text, G, Err)) return Fail("graph " + A.Graph);
+		std::vector<ChainLeg> Route;
+		const bool bRoute = !A.Corridor.empty();
+		if (bRoute && (!HtsSigns::ReadFile(A.Corridor, Text) || !LoadRoute(Text, G, Route, Err))) return Fail("corridor " + A.Corridor);
+		auto Gr = std::make_shared<Ground16>();
+		if (!Gr->Load(A.Terrain, Err)) return Fail("terrain");
+		Input& In = O.In;
+		In.Roads = G.Roads;
+		In.Zones = JunctionZones(G);
+		In.Ground = [Gr](double X, double Y) { return Gr->At(X, Y); };
+		if (!HtsSigns::ReadFile(A.Kit, Text) || !LoadKit(Text, In.Kit, Err)) return Fail("kit " + A.Kit);
+		std::error_code Ec;
+		std::string ProfIds;
+		for (const auto& E : std::filesystem::directory_iterator(HtsSigns::Path8(A.Standards), Ec))
+		{
+			if (E.path().extension() != ".json") continue;
+			Profile P;
+			const std::string F = HtsSigns::Utf8Of(E.path());
+			if (!HtsSigns::ReadFile(F, Text) || !LoadProfile(Text, P, Err)) return Fail("profile " + F);
+			ProfIds += (ProfIds.empty() ? "" : ", ") + P.Id;
+			In.Profiles[P.Country] = P;
+		}
+		if (Ec) { Err = Ec.message(); return Fail("standards folder " + A.Standards); }
+		if (In.Profiles.empty()) return Fail("no profile in " + A.Standards);
+		std::string ChainNotes;
+		for (const auto& E : std::filesystem::directory_iterator(HtsSigns::Path8(A.Chainage), Ec))
+		{
+			if (E.path().extension() != ".json") continue;
+			const std::string F = HtsSigns::Utf8Of(E.path());
+			ChainageSpec Sp; Chain C; std::string Why;
+			if (!HtsSigns::ReadFile(F, Text) || !LoadChainage(Text, Sp, Err)) return Fail("chainage " + F);
+			if (!BuildChain(Sp, G, bRoute ? &Route : nullptr, C, Why)) { O.Log.push_back("chain " + Sp.Ref + " not used here: " + Why); continue; }
+			O.Log.push_back("chain " + C.Ref + " starts at km " + std::to_string(C.StartKm) + ": " + C.ChainageSource);
+			std::string Js; HtsSigns::AppendString(Js, C.ChainageSource);
+			ChainNotes += (ChainNotes.empty() ? "" : ", ") + std::string("{\"ref\": \"") + C.Ref + "\", \"start_km\": " + std::to_string(C.StartKm) + ", \"source\": " + Js + "}";
+			In.Chains.push_back(C);
+		}
+		if (Ec) { Err = Ec.message(); return Fail("chainage folder " + A.Chainage); }
+
+		Place(In, A.Opt, O.R);
+		O.Fails = Audit(In, A.Opt, O.R.P);
+		std::map<std::string, std::string> StoneMesh;
+		const std::string Stones = KmStonesJson(O.R.P, In.Chains, StoneMesh);
+		std::string Gj; HtsSigns::AppendString(Gj, A.Graph);
+		const std::string Head = "\n\"graph\": " + Gj + ",\n\"profiles\": \"" + ProfIds + "\",\n\"verge_m\": " + std::to_string(A.Opt.VergeM) + ", \"seed\": " + std::to_string(A.Opt.Seed)
+			+ ",\n\"frame\": \"pieces: grid of the graph (x east, y north); roadside_instances.json: game metres x, -y, z, yaw mirrored, pitch\",\n\"chains\": [" + ChainNotes + "]";
+		std::filesystem::create_directories(HtsSigns::Path8(A.Out), Ec);
+		if (!HtsSigns::WriteFile(A.Out + "/roadside_instances.json", InstancesJson(O.R.P, StoneMesh)) || !HtsSigns::WriteFile(A.Out + "/roadside_manifest.json", ManifestJson(O.R, O.Fails, Head))
+			|| !HtsSigns::WriteFile(A.Out + "/km_stones.json", Stones))
+			return Fail("cannot write into " + A.Out);
+		return true;
+	}
+}

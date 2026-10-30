@@ -75,7 +75,7 @@
 | Private-copy import (HtsDevInfra) | Tested: 708 / 708 |
 | In-engine frames against the Sarna Garden road photo | Done; the head reviewed them on 30 Oct |
 | Main import | Tested (30 Oct, headless under the editor lock "env-gap", about 2 min): 14 materials + 121 meshes, 0 failed; `check_ue_import.ps1` 726 / 726 |
-| Placement on the corridor | Not done. Rules agreed with road-real-scale (gap list "Placement rules"); placement is theirs |
+| Placement on the corridor | Built: the roadside stage (`Docs/ROADSIDE_PLACEMENT.md`), tested (123 checks), corridor A in the private copy (59,845 pieces, audit 0, saved-map check 0); main map after road's R2 |
 | In-game | Not tested |
 
 ## Fixes after the first main import (30 Oct evening): found in the in-engine frames
@@ -118,4 +118,4 @@ SM6 RHI lines (HtsDevInfra has them since 30 Oct).
 - Hindi place names on km stones come out about 33 mm tall: the 250 mm face limits long words, against 80 mm in IRC:8.
 - The demo km numbers are corridor chainage, not NH 109 chainage.
 - The palette is bright, the same finding as the toll kit.
-- Decal materials exist only in the private copy.
+- Placement: the strict codes give a busier road than the photos (W-beam on 48 % of the route, 8 curve signs per km against 1-3): the default becomes as-built (photo-estimated rates), the code profile a switch.

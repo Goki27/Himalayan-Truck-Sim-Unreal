@@ -1,0 +1,187 @@
+#pragma once
+
+// The roadside stage: places the roadside kit (Data/Furniture/RoadsideKit, 121 pieces) along the roads of a lane graph v2 (graph_v2.json of -Task=CorridorBuild): barriers on the valley side,
+// km and 200 m stones, warning signs and chevrons at hairpins and curves, delineators, cross-drains with their headwalls and the hill-side drain.
+// Region-agnostic: every number comes from a STANDARDS PROFILE (Data/Furniture/RoadsideKit/standards/<id>.json: India IRC / MoRTH, Nepal DoR, ...), chosen per road by country; a rule whose values
+// a profile does not source is skipped and reported, never filled with another country's code. Every placed piece carries its rule id and the clause it follows.
+// Plain C++ (no engine types), so the same code builds in the plugin and in the standalone test program (Tests/RoadsideCore). Docs/ROADSIDE_PLACEMENT.md describes the rules and files.
+// Frame: the grid of the graph (x east, y north, z up, metres). Yaw = direction of the piece's +X axis, degrees counter-clockwise from +x. "Left" = left of the direction of travel.
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#ifndef HTSWORLDGENCORE_API
+#define HTSWORLDGENCORE_API
+#endif
+
+namespace HtsRoadside
+{
+	struct Sample { double S = 0, X = 0, Y = 0, Z = 0, Hw = 0, Curv = 0, Ml = 0, Mr = 0; };      // graph v2 sample; Ml / Mr = mesh edge offsets (left / right in sample order)
+	struct EdgeRun { double S0 = 0, S1 = 0; std::string Kind; double Slope = 0; };               // graph v2 edge kind run (open / wall / drop / structure / unknown)
+	struct Hairpin { double S = 0, RadiusM = 0, TurnDeg = 0; };
+
+	struct Road
+	{
+		int64_t Way = 0;
+		std::string Highway, Ref;            // OSM highway class and ref ("NH109")
+		bool Bridge = false, Tunnel = false, OnRoute = false;
+		std::vector<Sample> Smp;
+		std::vector<EdgeRun> EdgeL, EdgeR;
+		std::vector<Hairpin> Hairpins;
+		double LaneLimit(size_t I, bool bLeft) const;            // min(hw, ml or mr)
+	};
+
+	/** A surface nothing may stand on: a junction pad or a deck (polygon in the grid frame). */
+	struct Zone { std::vector<double> Xy; std::string Kind; bool Inside(double X, double Y) const; };
+
+	/** One piece of a chain: a road travelled from S0 to S1 (S1 < S0 = against the sample order). */
+	struct ChainLeg { int Road = -1; double S0 = 0, S1 = 0; };
+
+	/** A numbered route (a km-stone chain): legs in the order of travel from the starting station, and where its chainage comes from. */
+	struct Chain
+	{
+		std::string Ref, Cls;                // "NH109", "NH" / "SH" / "MDR" / "ODR"
+		std::vector<ChainLeg> Legs;
+		double StartKm = 0.0;                // chainage at the start of the first leg
+		bool Estimated = true;               // false only when StartKm is sourced (a milestone, the notified start point)
+		std::string ChainageSource;          // where StartKm comes from (or why it is an estimate)
+		std::vector<std::pair<std::string, double>> Places;   // place names with their chainage (km), for the stone faces
+	};
+
+	/** A standards profile (all numbers + the clause they come from). Missing = not sourced = the rule is off for this profile. */
+	struct Profile
+	{
+		std::string Id, Country, Drive;      // "IN-IRC", "IN", "left"
+		std::map<std::string, double> Num;   // "barrier.drop_m" ...
+		std::map<std::string, std::vector<double>> Arr;   // "parapet.block_m", tables as flat pairs "delineator.spacing_by_r" = r0, s0, r1, s1 ...
+		std::map<std::string, std::string> Clause;        // rule id -> clause text
+		std::map<std::string, std::string> Design;        // key -> why it is a design value (risk list)
+		std::map<std::string, std::vector<std::string>> Classes;   // rule -> OSM highway classes it is used on (missing: all)
+		bool Applies(const std::string& RuleId, const std::string& Highway) const;
+		bool Has(const std::string& Key) const { return Num.count(Key) || Arr.count(Key); }
+		double N(const std::string& Key) const;           // throws std::out_of_range when missing: callers check Rule() first
+		const std::vector<double>& A(const std::string& Key) const;
+		bool Rule(const std::string& RuleId, const std::vector<std::string>& Keys, std::string* Missing = nullptr) const;   // every key present
+	};
+	bool LoadProfile(const std::string& JsonText, Profile& Out, std::string& Error);
+
+	struct KitPiece { double Bbox[6] = { 0, 0, 0, 0, 0, 0 }; };   // x0 x1 y0 y1 z0 z1, piece frame (+X along the road, -Y toward the road, origin on the ground)
+	bool LoadKit(const std::string& JsonText, std::map<std::string, KitPiece>& Out, std::string& Error);
+
+	struct Placement
+	{
+		std::string Mesh, Rule, Clause, Text;   // Text: the lettering of a stone
+		double X = 0, Y = 0, Z = 0, Yaw = 0, Sx = 1, Sy = 1, Sz = 1;
+		int Road = -1;
+		double S = 0;
+		char Side = 'L';                        // relative to the sample order of the road
+		bool Estimated = false;
+		double ShortM = 0.0;                    // how far the piece stands below its code height (the ground is lower than the buried part reaches)
+		double Pitch = 0.0;                     // degrees, the +X end up (long pieces follow the grade)
+	};
+
+	struct Skip { std::string Rule, Why; int Road = -1; double S = 0; };
+
+	struct Input
+	{
+		std::vector<Road> Roads;
+		std::vector<Zone> Zones;
+		std::vector<Chain> Chains;
+		std::function<double(double, double)> Ground;               // carved ground z (NaN outside)
+		std::function<std::string(double, double)> Country;         // ISO country at a point (empty function: Options.DefaultCountry)
+		std::map<std::string, Profile> Profiles;                     // by country
+		std::map<std::string, KitPiece> Kit;
+	};
+
+	struct Options
+	{
+		std::string DefaultCountry = "IN";
+		uint32_t Seed = 1;
+		double VergeM = 2.2;                 // flat verge beyond the lane limit (the carve's; read from its report)
+	};
+
+	struct Result
+	{
+		std::vector<Placement> P;
+		std::vector<Skip> Skips;
+		std::map<std::string, int> Count;    // per rule
+		std::string Error;
+	};
+
+	HTSWORLDGENCORE_API bool Place(const Input& In, const Options& Opt, Result& Out);
+
+	/** The independent audit: re-measures placements against the roads, zones and ground. Returns the failed checks (empty = pass). */
+	HTSWORLDGENCORE_API std::vector<std::string> Audit(const Input& In, const Options& Opt, const std::vector<Placement>& P);
+
+	// The rules one by one (Place calls them; the tests call them on synthetic roads).
+	void Barriers(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+	void BarrierPass(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out, bool bRails, bool bParapets);   // Place: the rails first, the parapets after the culverts and signs
+	void KmStones(const Input& In, const Options& Opt, const Chain& C, const Profile& Pr, Result& Out);
+	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+	void Delineators(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+	void Drainage(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+
+	/** Curves of a road from its curvature: runs where |curv| >= 1 / MaxR, with their smallest radius, turn and the side of the outer edge. */
+	struct Curve { double S0 = 0, S1 = 0, MinR = 0, TurnDeg = 0; bool bLeftTurn = true; };
+	std::vector<Curve> Curves(const Road& R, double MaxR, double MinTurnDeg);
+
+	// ---------------- files (HtsRoadsideIo.cpp) ----------------
+
+	struct Junction { int64_t Node = 0; double X = 0, Y = 0; std::vector<std::pair<int, double>> Arms; };   // shared OSM node: (road, s) of every arm
+	struct Graph
+	{
+		std::vector<Road> Roads;
+		std::vector<Junction> Junctions;
+		std::vector<std::vector<std::pair<int64_t, double>>> Vertices;   // per road: OSM node id, s
+		double Lat0 = 0, Lon0 = 0, K0 = 1;                               // the grid's projection centre
+		void ToGrid(double Lat, double Lon, double& X, double& Y) const;
+	};
+	/** graph_v2.json of -Task=CorridorBuild (schema 2): roads with samples [s, x, y, z, hw, curv, ml, mr], edge kinds, hairpins, vertices; junctions. */
+	bool LoadGraphV2(const std::string& JsonText, Graph& Out, std::string& Error);
+	/** A no-go disc over every junction surface: radius = the widest arm's half width + the kerb return of the best class (FHtsMesherOptions::FilletM) + 1 m. */
+	std::vector<Zone> JunctionZones(const Graph& G);
+	/** The route legs of corridor.json ({road, from, to}: road index and OSM vertex indices) as chain legs (s ranges). */
+	bool LoadRoute(const std::string& CorridorJson, const Graph& G, std::vector<ChainLeg>& Out, std::string& Error);
+
+	/** The carved ground of a corridor level: terrain.json + terrain.r16 (uint16, row 0 = north edge). Bilinear; NaN outside. */
+	struct Ground16
+	{
+		int N = 0; double Quad = 0, X0 = 0, Y0 = 0, ActorZ = 0, ZScale = 0;
+		std::vector<uint16_t> V;
+		bool Load(const std::string& TerrainJsonFile, std::string& Error);   // the .r16 beside it
+		double At(double X, double Y) const;
+	};
+
+	/** Data/Furniture/RoadsideKit/chainage/<ref>.json: where the chainage of a numbered route comes from (an anchor with its source), and the places on its stones. */
+	struct ChainageSpec
+	{
+		std::string Ref, Cls, Status, Source;
+		int64_t AnchorWay = 0; double AnchorKm = 0, AccuracyKm = 0;
+		struct PlaceIn { std::string Name, Hindi; double Lat = 0, Lon = 0, Km = 0; bool bKm = false; };   // a position (projected on the chain) or a sourced km (a place off the chain)
+		std::vector<PlaceIn> Places;   // in the order of rising chainage
+	};
+	bool LoadChainage(const std::string& JsonText, ChainageSpec& Out, std::string& Error);
+	/** The chain of a numbered route: the route legs when given (a corridor), else the roads carrying the ref joined at their junctions. Chainage from the anchor; place km from the
+	 *  nearest point of the chain. False (and why) when the anchor or a place is not on the chain, or the places run against the legs. */
+	bool BuildChain(const ChainageSpec& Spec, const Graph& G, const std::vector<ChainLeg>* RouteLegs, Chain& Out, std::string& Why);
+
+	/** Output files: {mesh: [[x, y, z, yaw, sx, sy, sz]]} in GAME metres (the corridor level's frame: x, -y, z; yaw mirrored), the manifest (every piece with rule, clause, s, side,
+	 *  estimated, short), the km-stone list of the Blender lettering (km_stones_SAMPLE.json format). */
+	std::string InstancesJson(const std::vector<Placement>& P, const std::map<std::string, std::string>& MeshRename = {});
+	std::string ManifestJson(const Result& R, const std::vector<std::string>& AuditFails, const std::string& Header);
+	std::string KmStonesJson(const std::vector<Placement>& P, const std::vector<Chain>& Chains, std::map<std::string, std::string>& OutMeshOfStone);
+
+	/** The whole stage on files (the editor's -Task=Roadside and the standalone runner): graph v2 (+ the corridor's route legs), carved ground, kit manifest, every profile in Standards,
+	 *  every chainage file in Chainage; writes roadside_instances.json, roadside_manifest.json and km_stones.json into Out. False only when an input is missing or broken (Error);
+	 *  the audit result is in Fails. */
+	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out; Options Opt; };
+	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; };
+	HTSWORLDGENCORE_API bool RunFiles(const RunArgs& A, RunOut& O);
+
+	/** Table lookup with linear interpolation (pairs x0, y0, x1, y1 ...; clamped at the ends). */
+	double Interp(const std::vector<double>& Pairs, double X);
+}

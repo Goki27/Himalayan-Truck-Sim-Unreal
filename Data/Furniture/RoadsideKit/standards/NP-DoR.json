@@ -1,0 +1,32 @@
+{
+ "id": "NP-DoR",
+ "country": "NP",
+ "drive": "left",
+ "note": "Nepal: Department of Roads. Sources read 30 Oct 2026 (claude_temp/env_gap/research/chainage_and_nepal.md, Part B): TSM-97 = DoR Traffic Signs Manual Vol. 1 (1997); NRS 2070 = Nepal Road Standard 2070 (2013); SSRBW 2073 = Standard Specifications for Road and Bridge Works 2073 (amend. 2075); NRRS 2055 = Nepal Rural Road Standards (rev. 2012). IRC is NOT applied here. A rule is listed under 'rules' only when every value it needs is sourced AND the kit has the matching piece; the others are listed under 'rules_off' with what is missing.",
+ "rules": {},
+ "rules_off": {
+  "P1/P2/P3": "Warrant known (NRS 2070 cl.13.1(b): drop > 3 m, slopes steeper than 1:4, outer edge of sharp curves) but no barrier type / curve radius for the hill sections: DoR 'Road Safety Notes' not found online. W-beam dimensions are known (SSRBW 2073 cl.1511, same as IRC:119).",
+  "K1": "Marker stones on the VALLEY side in hills, left when travelling E->W / S->N elsewhere (SSRBW 2073 cl.1506(3)(b)); stone size and colour are in the DoR policy document 'The Establishment of Road Marker Stones' (not found). The kit's stones are IRC:8 designs. No 200 m stones in Nepal (K2 does not exist).",
+  "S1/S2": "Warning signs 750 mm triangles, 180 m ahead on NH, 100 m on feeder roads (TSM-97 Table 2); the kit has the IRC 600 mm plates only.",
+  "C1": "Chevrons are white on BLACK (TSM-97 B13); the kit's chevrons are black on yellow (IRC).",
+  "D1": "Spacing table and 600 mm offset known (TSM-97 B48); approach spacing not given; the post is white with a black stripe and red / white reflectors (not the kit's IRC post).",
+  "W1/W2": "Side drains in all cut sections, outlets at most every 500 m (NRS 2070 cl.13.8); no culvert-per-km figure and no side-drain size found."
+ },
+ "values": {
+  "barrier.embankment_m": { "v": 3.0, "clause": "NRS 2070 cl.13.1(b) (drop of more than 3 m)" },
+  "barrier.steep_slope": { "v": 0.25, "clause": "NRS 2070 cl.13.1(b) (slopes steeper than 1:4)" },
+  "wbeam.height_m": { "v": 0.7, "clause": "SSRBW 2073 cl.1511(2)(c)" },
+  "wbeam.post_pitch_m": { "v": 2.0, "clause": "SSRBW 2073 cl.1511(2)(c)" },
+  "sign.ahead_nh_m": { "v": 180.0, "clause": "TSM-97 Table 2 (National Highway)" },
+  "sign.ahead_feeder_m": { "v": 100.0, "clause": "TSM-97 Table 2 (feeder roads)" },
+  "sign.triangle_mm": { "v": 750.0, "clause": "TSM-97 Table 2" },
+  "sign.lateral_m": { "v": 0.6, "clause": "TSM-97 F3" },
+  "sign.bottom_m": { "v": 2.0, "clause": "TSM-97 F4" },
+  "delineator.spacing_by_r": { "v": [30, 6, 50, 8, 100, 12, 200, 20, 300, 25, 400, 30, 500, 35, 600, 38, 700, 42, 800, 45, 900, 48, 1000, 50], "clause": "TSM-97 B48" },
+  "delineator.straight_m": { "v": 70.0, "clause": "TSM-97 B48 (> 1000 m and straights)" },
+  "delineator.offset_m": { "v": 0.6, "clause": "TSM-97 B48; SSRBW 2073 cl.1507(4)" },
+  "drain.outlet_max_m": { "v": 500.0, "clause": "NRS 2070 cl.13.8" },
+  "km.offset_embankment_m": { "v": 0.5, "clause": "SSRBW 2073 cl.1506(3)(b) (outside the shoulder)" },
+  "km.offset_no_shoulder_m": { "v": 1.5, "clause": "SSRBW 2073 cl.1506(3)(b) (outside the road edge)" }
+ }
+}

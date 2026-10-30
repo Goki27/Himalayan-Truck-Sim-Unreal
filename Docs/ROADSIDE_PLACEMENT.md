@@ -1,0 +1,110 @@
+# Roadside placement (the roadside stage), 30 Oct 2026
+
+This stage places the roadside kit (`Content/HimalayanTruckSim/Roads/Accessories`, 121 pieces plus the lettered km stones) along the roads of a lane graph v2 (`graph_v2.json` of `-Task=CorridorBuild`).
+
+- Every number comes from a standards profile, and every piece carries its rule id and the clause it follows.
+- It is region-agnostic: the same code runs on any graph the road pipeline makes. The rules come from the profile of the road's country.
+  - A rule whose values a profile does not source is switched off and reported.
+  - Another country's code is never borrowed.
+
+## Files
+
+| What | Where |
+|---|---|
+| Core (plain C++, no engine types) | `Plugins/HtsWorldGen/Source/HtsWorldGenCore/Public/HtsRoadside.h`, `Private/HtsRoadside.cpp` (rules), `HtsRoadsideIo.cpp` (profile, kit), `HtsRoadsideData.cpp` (graph v2, route, ground, chainage, writers), `HtsRoadsideRun.cpp` (`RunFiles`) |
+| Editor tasks | `Plugins/HtsWorldGen/Source/HtsWorldGenEditor/Private/HtsRoadsideCommand.cpp`: `-Task=Roadside`, `-Task=RoadsideLevel`, `-Task=CheckRoadsideLevel` |
+| Standards profiles | `Data/Furniture/RoadsideKit/standards/IN-IRC.json` (India: IRC / MoRTH), `NP-DoR.json` (Nepal: DoR; sourced values only, every rule off, each with its reason) |
+| Chainage sources | `Data/Furniture/RoadsideKit/chainage/<ref>.json`: an anchor (an OSM way with its sourced km), the status (sourced / anchored / estimated), the accuracy, and the places on the stone faces |
+| Tests | `Tests/RoadsideCore/run_roadside_tests.bat` (123 checks: unit, break, regression from the corridor run), `run_roadside.bat --graph ...` (a run on real files without Unreal) |
+| Lettered km stones | `Tools/blender/roadside` `build_km_set` (reads `km_stones.json` from this stage) |
+
+### Profile format
+
+Each value is written as `values: {key: {v, clause, design?}}`:
+- `clause`: where the code states the value;
+- `design`: present only when no code gives the value. These are the risk list.
+
+Other fields:
+- `rules: {id: clause}`: a rule runs only when it is listed here and every value it needs is present.
+- `applies_to: {rule: [OSM highway classes]}`: the class lists are themselves a design value.
+
+## Rules (IN-IRC)
+
+| Id | What | Source |
+|---|---|---|
+| P1 | Valley-side barrier warrant: the carved ground falls > 0.6 m steeper than 1:1 beyond the verge, or the fill is 3 m high | IRC:119-2015 Table 1, IRC:SP:73-2018 cl.9.7.1 |
+| P2 | Dry rubble parapet blocks 2 / 3 / 4 m, gaps 0.6-1.0 m, inner face at the lane limit | IRC:SP:48-1998 cl.9.4.1, 8.7.4 |
+| P3 | W-beam on NH curves R ≤ 450 m + 20 m each side, min. 50 m, panels 4 m, a terminal at each end; culverts, signs and chevrons step behind it | SP:73 cl.9.7.1, IRC:119 cl.4.6 / 4.9 |
+| K1 | Km stones every km, left of the direction of rising chainage, 5th-km stone every 5 km, faces with the next place each way | IRC:8-1980 cl.4-7, Plates 1-2; SP:73 cl.12.3 |
+| K2 | 200 m stones at 200 / 400 / 600 / 800 m, face to the road | IRC:26-1967 |
+| S1 / S2 | Hairpin / curve warning signs 45 m ahead (≤ 50 km/h), plate edge 0.6 m beyond the edge (beyond the drain or the rail where there is one), 0.6 V apart | IRC:67 Table 15.1, cl.4.2; SP:73 cl.9.2.7 |
+| C1 | Chevrons on the outer edge, spacing and lead from Table 15.3, one set per direction (interleaved) | IRC:67 Table 15.3, cl.15.63 |
+| D1 | Delineators: curves R ≤ 300 m (Table 1 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m, on a parapet the parapet-top piece | IRC:79-2019 |
+| W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48 cl.8.4.2.4, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
+| W2 | Hill-side drain (0.6 m) along the cut-face ("wall") runs of graph v2 | SP:48 cl.8.4 |
+
+**Height.** Pieces stand at their code height above the roadway wherever their buried part reaches the ground. Otherwise they are lowered onto the ground and the shortfall is reported. A piece deeper than `formation.max_drop_m` is left out ("no formation").
+
+**Long pieces** follow the road's grade (pitch); drains follow the ground.
+
+**Priority** (later pieces give way to earlier ones): stones → rails → drainage → signs → chevrons → parapets → delineators.
+
+## Km chainage (real, not invented)
+
+NH 109 (`chainage/NH109.json`):
+- **OSM:** holds no milestones on the corridor (Overpass, 0 hits).
+- **Anchor:** the Uttarakhand PWD road inventory (mis.pwduk.in, road 12 "NH87E/109 Jyolikot Almora Karanprayag", Ch 0 = Jeolikot). Its bridge register puts the 1923 Kosi Bridge at Ch 79.615, which is OSM way 357309432; that identification is inferred.
+- **Measurement:** chainage is measured along the route from the anchor. The chain starts at km 68.52, Almora is at km 69.19 and Ranikhet at km 111.78.
+- **Checks:**
+  - ADB 2014 IEE stone km (Lower Mall Road = 70, Karbala = 66) agrees within about 1 km.
+  - The Ranikhet-1 photo shows "रानीखेत 5" five km before Ranikhet; our stone 107 reads "RANIKHET 5".
+- **Places:** Khairna is km 35 (ADB), used as the place behind the start.
+- **Without a chainage file:** a numbered route gets no stones, and that is reported.
+
+## Runs
+
+1. **Placement**, offline:
+
+   ```bash
+   Tests/RoadsideCore/run_roadside.bat --graph <graph_v2.json> --corridor <corridor.json> --terrain <terrain.json> --kit Data/Furniture/RoadsideKit/roadside_kit_manifest.json --standards Data/Furniture/RoadsideKit/standards --chainage Data/Furniture/RoadsideKit/chainage --out <dir>
+   ```
+
+   Or in the editor: `-run=HtsWorldGen -Task=Roadside -Graph= -Corridor= -Terrain= -Kit= -Standards= -Chainage= -Out=`.
+
+   It writes:
+   - `roadside_instances.json`: game metres x, -y, z, yaw mirrored, then scale and pitch;
+   - `roadside_manifest.json`: every piece with its rule, s, side and shortfall, plus the skips with their reasons, the chain sources and the audit;
+   - `km_stones.json`.
+
+   Exit code 0 means the independent audit found nothing.
+2. **Lettered stones**: `build_km_set(km_stones.json)` in Blender, then import (`-Task=ImportAssets`, kind fbxkit, destination `/Game/HimalayanTruckSim/Roads/Accessories`, where the slot materials are).
+3. **Spawn**: `-Task=RoadsideLevel -Map=/Game/HimalayanTruckSim/Maps/Corridor/<Name> -Instances=<roadside_instances.json>`.
+   - One actor per 256 m cell (outliner folder `Roadside_Corridor`), holding one instanced component per piece, collision BlockAll.
+   - Idempotent: the earlier cell actors, and their external actor files, go first.
+   - Only maps in the corridor folder are accepted.
+4. **Check**: `-Task=CheckRoadsideLevel -Map= -Instances= -Kit=<roadside_kit_manifest.json>`. It checks:
+   - the instance count per mesh, and every position (1 cm);
+   - every component blocks;
+   - every mesh has collision geometry unless the kit builds it without.
+
+## Status (30 Oct)
+
+| Claim | State |
+|---|---|
+| Rules, audit, break cases | Tested: 123/123 |
+| Corridor A (old route-only build `ar_roads`) | Tested: 59,845 pieces, audit 0 failed; the UE task's output is byte-identical to the standalone run |
+| Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |
+| Frames next to the photos of the same stretches | Done in the private copy (`claude_temp/env_gap/place/ue/sheets`). The copy renders the ground as snow (no game module); the pieces render correctly |
+| Main map | Not done: waits for road's R2 (graph and surfaces final), then under the editor lock |
+
+## Open (decided by the head on 30 Oct, in work)
+
+- **Density:**
+  - Default = AS-BUILT: the code's warrants, thinned to the photo-observed rates, strongest warrants first, labelled "photo-estimated".
+  - The code profile stays a switch.
+  - Strict code on corridor A gave W-beam on 48 % of the route and 8 curve signs per km; the photos show 1-3.
+- **Hindi place names on the stones:** about 33 mm, against IRC:8's 80 mm.
+- **Earth V-drain** on the stone side (Ranikhet-1 photo): a photo-estimated rule.
+- **Inputs:** move to road's `ar_square` build: the formation band at road level, plus `roads/surfaces.json` junction and deck outlines instead of the junction discs.
+- **Country boundaries:** from admin.json, for regions that hold two countries.
+- **Wider road scope** (producer: "roads" = everything on and near the road): direction and destination boards, mandatory signs, bus stops and shelters, shrines at hairpins, power poles and wires, village humps. See `claude_temp/env_gap/PLACEMENT_PLAN.md`.
