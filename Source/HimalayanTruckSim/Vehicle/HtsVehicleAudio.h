@@ -183,6 +183,9 @@ private:
 	float Foliage01 = 0.f, Village01 = 0.f, Stream01 = 0.f;
 	struct FRainRiver { TWeakObjectPtr<class USplineComponent> Spline; FBox Box; };
 	TArray<FRainRiver> RainRivers;
+	struct FRainIsm { TWeakObjectPtr<class UInstancedStaticMeshComponent> Ism; FBox Box; bool bHouse = false; };
+	TArray<FRainIsm> RainIsms;              // the forest's and the villages' instanced meshes (no collision: counted by their instances, not by physics)
+	float RainCacheMs = 0.f;
 	uint32 RainShotsLogged = 0;
 #if !UE_BUILD_SHIPPING
 	TArray<FVector2D> RainSchedule;      // drive arguments "rain_schedule": [[seconds after the truck starts, mm/h], ...] (listening and break tests)

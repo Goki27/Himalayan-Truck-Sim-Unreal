@@ -34,6 +34,7 @@
 #include "Vehicle/HtsVehicleSpec.h"
 #include "Vehicle/HtsVehicleSynthComponent.h"
 #include "Vehicle/HtsRainVoiceComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SplineComponent.h"
 #include "Engine/OverlapResult.h"
 #include "World/HtsVillageTier.h"
@@ -416,6 +417,22 @@ void UHtsVehicleAudio::SetWeatherSample(const HtsEnv::Sample& S, bool bCovered)
 	SetWeather(static_cast<float>(S.RainMmH), static_cast<float>(S.Wetness), static_cast<float>(S.Puddle), static_cast<float>(S.SnowCover01), static_cast<float>(S.WindSpeedMs), bCovered);
 }
 
+namespace
+{
+	TAutoConsoleVariable<int32> CVarHtsRainWipers(TEXT("hts.audio.wipers"), 1, TEXT("Wipers of the recorded rain: 0 off, 1 auto (a rain sensor: intermittent / low / high by the WMO rain classes), 2 intermittent, 3 low, 4 high."));
+#if !UE_BUILD_SHIPPING
+	TAutoConsoleVariable<int32> CVarHtsRainLog(TEXT("hts.audio.rainlog"), 0, TEXT("1: a RAIN line every 2 s and a RAINSHOT line per one-shot (wipers, splash, pass-by, thunder) in the log."));
+#endif
+
+	/** A tree's mesh by its name (the forest of the world generator and the producer's trees: SM_Trees60_*, CO_Pine_*, CO_Deodar_*, CO_Hemlock_* ...). */
+	bool HtsRainIsTreeMesh(const FString& N)
+	{
+		for (const TCHAR* K : { TEXT("Tree"), TEXT("Pine"), TEXT("Deodar"), TEXT("Hemlock"), TEXT("Cedar"), TEXT("Oak"), TEXT("Rhodo"), TEXT("Spruce"), TEXT("Banj"), TEXT("Chir") })
+			if (N.Contains(K)) return true;
+		return false;
+	}
+}
+
 void UHtsVehicleAudio::Thunder(float DistanceM)
 {
 	if (Rain) Rain->Thunder(DistanceM);                 // the recordings replace the synthesised thunder (the logic delays it by c(T))
@@ -430,6 +447,11 @@ void UHtsVehicleAudio::OnEnvEvent(const HtsEnv::Event& E)
 	double Yaw = GetOwner() ? GetOwner()->GetActorRotation().Yaw : 0.0;
 	if (APlayerCameraManager* Cam = GetWorld() ? UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0) : nullptr) Yaw = Cam->GetCameraRotation().Yaw;
 	Rain->Thunder(E.Value, E.Azimuth - Yaw);
+#if !UE_BUILD_SHIPPING
+	if (CVarHtsRainLog.GetValueOnGameThread() > 0 || bStatsLog)
+		UE_LOG(LogTemp, Log, TEXT("RAINFLASH t=%.2f distance=%.0f m azimuth=%.0f (%.0f against the camera) temperature=%.1f C: the thunder is due in %.2f s (%.1f m/s)"), GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0,
+			E.Value, E.Azimuth, FMath::UnwindDegrees(E.Azimuth - Yaw), RainTempC, E.Value / HtsAud::RainPhys::SoundSpeedMs(RainTempC), HtsAud::RainPhys::SoundSpeedMs(RainTempC));
+#endif
 }
 
 void UHtsVehicleAudio::SetWheelSurface(int32 Wheel, int32 Surface)
@@ -700,55 +722,47 @@ void UHtsVehicleAudio::UpdateTraffic(float Dt)
 	}
 }
 
-namespace
-{
-	TAutoConsoleVariable<int32> CVarHtsRainWipers(TEXT("hts.audio.wipers"), 1, TEXT("Wipers of the recorded rain: 0 off, 1 auto (a rain sensor: intermittent / low / high by the WMO rain classes), 2 intermittent, 3 low, 4 high."));
-#if !UE_BUILD_SHIPPING
-	TAutoConsoleVariable<int32> CVarHtsRainLog(TEXT("hts.audio.rainlog"), 0, TEXT("1: a RAIN line every 2 s and a RAINSHOT line per one-shot (wipers, splash, pass-by, thunder) in the log."));
-#endif
-
-	/** A tree's mesh by its name (the forest of the world generator and the producer's trees: SM_Trees60_*, CO_Pine_*, CO_Deodar_*, CO_Hemlock_* ...). */
-	bool HtsRainIsTreeMesh(const FString& N)
-	{
-		for (const TCHAR* K : { TEXT("Tree"), TEXT("Pine"), TEXT("Deodar"), TEXT("Hemlock"), TEXT("Cedar"), TEXT("Oak"), TEXT("Rhodo"), TEXT("Spruce"), TEXT("Banj"), TEXT("Chir") })
-			if (N.Contains(K)) return true;
-		return false;
-	}
-}
-
 void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 {
-	// once a second: trees and buildings within 40 m (the instanced meshes' collision bodies, one overlap per instance), and how near running water is
+	// once a second: tree and house instances within 40 m and how near running water is. The forest's instances have no collision (a million physics bodies would be too many,
+	// HtsTreeAssetsCommand), so they are counted from the instanced meshes themselves; the meshes and the rivers are gathered again every 20 s as World Partition streams them
 	RainProbeT -= Dt;
 	RainRiversT -= Dt;
 	UWorld* W = GetWorld();
 	if (RainProbeT > 0.f || !W || !GetOwner()) return;
 	RainProbeT = 1.f;
 	const FVector C = GetOwner()->GetActorLocation();
-	TArray<FOverlapResult> Hits;
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsRainPlace), false, GetOwner());
-	int32 Trees = 0, Houses = 0;
-	if (W->OverlapMultiByObjectType(Hits, C, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(4000.f), Q))
-		for (const FOverlapResult& H : Hits)
+	if (RainRiversT <= 0.f)
+	{
+		RainRiversT = 20.f;
+		const double T0 = FPlatformTime::Seconds();
+		RainRivers.Reset();
+		RainIsms.Reset();
+		for (TActorIterator<AActor> It(W); It; ++It)
 		{
-			const UPrimitiveComponent* P = H.GetComponent();
-			if (!P) continue;
-			if (P->IsA<UHtsVillageTierHISM>()) { ++Houses; continue; }
-			const UStaticMeshComponent* S = Cast<UStaticMeshComponent>(P);
-			if (S && S->GetStaticMesh() && HtsRainIsTreeMesh(S->GetStaticMesh()->GetName())) ++Trees;
+			// the Water plugin's rivers (class WaterBodyRiver, known by name: no module dependency)
+			if (It->GetClass()->GetName().Contains(TEXT("WaterBodyRiver")))
+				if (USplineComponent* Sp = It->FindComponentByClass<USplineComponent>()) RainRivers.Add(FRainRiver{ Sp, It->GetComponentsBoundingBox(true) });
+			TInlineComponentArray<UInstancedStaticMeshComponent*> Isms(*It);
+			for (UInstancedStaticMeshComponent* I : Isms)
+			{
+				if (!I || I->GetInstanceCount() == 0) continue;
+				const bool bHouse = I->IsA<UHtsVillageTierHISM>();
+				if (bHouse || (I->GetStaticMesh() && HtsRainIsTreeMesh(I->GetStaticMesh()->GetName()))) RainIsms.Add(FRainIsm{ I, I->Bounds.GetBox(), bHouse });
+			}
 		}
+		RainCacheMs = static_cast<float>((FPlatformTime::Seconds() - T0) * 1000.0);
+	}
+	int32 Trees = 0, Houses = 0;
+	for (const FRainIsm& M : RainIsms)
+	{
+		const UInstancedStaticMeshComponent* I = M.Ism.Get();
+		if (!I || !M.Box.ExpandBy(4000.0).IsInside(C)) continue;
+		(M.bHouse ? Houses : Trees) += I->GetInstancesOverlappingSphere(C, 4000.f, true).Num();
+	}
 	// design values: a dozen trees within 40 m is a forest's full patter, four houses a village's gutters
 	Foliage01 = FMath::Clamp(Trees / 12.f, 0.f, 1.f);
 	Village01 = FMath::Clamp(Houses / 4.f, 0.f, 1.f);
-	// the Water plugin's rivers (class WaterBodyRiver, known by name: no module dependency), gathered again every 30 s as World Partition streams them
-	if (RainRiversT <= 0.f)
-	{
-		RainRiversT = 30.f;
-		RainRivers.Reset();
-		for (TActorIterator<AActor> It(W); It; ++It)
-			if (It->GetClass()->GetName().Contains(TEXT("WaterBodyRiver")))
-				if (USplineComponent* Sp = It->FindComponentByClass<USplineComponent>()) RainRivers.Add(FRainRiver{ Sp, It->GetComponentsBoundingBox(true) });
-	}
 	double Nearest = 1e9;
 	for (const FRainRiver& R : RainRivers)
 	{
@@ -820,8 +834,8 @@ void UHtsVehicleAudio::UpdateRain(const HtsAud::AudioOut& A, float Dt)
 			RainLogT = 2.f;
 			FString Loops;
 			for (int32 I = 0; I < HtsAud::RainLoopCount; ++I) if (P.Loop[I] > 1e-4f) Loops += FString::Printf(TEXT(" %s=%.3f"), Names[I], P.Loop[I]);
-			UE_LOG(LogTemp, Log, TEXT("RAIN t=%.2f mm/h=%.1f wet=%.2f puddle=%.2f T=%.0fC speed=%.1f interior=%.2f covered=%d tarp=%d foliage=%.2f village=%.2f stream=%.2f ext_lp=%.0f master=%.2f | wipes=%d splashes=%d passes=%d thunder_pending=%d | voice peak=%.2f %.3f ms/s |%s"),
-				Now, R.RainMmH, R.Wetness, R.Puddle, R.TempC, R.SpeedMs, R.Interior01, R.bCovered ? 1 : 0, R.bTarp ? 1 : 0, Foliage01, Village01, Stream01, P.ExtLowpassHz, P.Master,
+			UE_LOG(LogTemp, Log, TEXT("RAIN t=%.2f mm/h=%.1f wet=%.2f puddle=%.2f T=%.0fC speed=%.1f interior=%.2f covered=%d tarp=%d foliage=%.2f village=%.2f stream=%.2f (cache %.1f ms, %d meshes) ext_lp=%.0f master=%.2f | wipes=%d splashes=%d passes=%d thunder_pending=%d | voice peak=%.2f %.3f ms/s |%s"),
+				Now, R.RainMmH, R.Wetness, R.Puddle, R.TempC, R.SpeedMs, R.Interior01, R.bCovered ? 1 : 0, R.bTarp ? 1 : 0, Foliage01, Village01, Stream01, RainCacheMs, RainIsms.Num(), P.ExtLowpassHz, P.Master,
 				Rain->WiperCycles(), Rain->Splashes(), Rain->PassBys(), Rain->PendingThunders(), RainVoice->LastPeak(), RainVoice->RenderMsPerSecond(), *Loops);
 		}
 	}
