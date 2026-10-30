@@ -258,5 +258,36 @@ namespace
 	}
 
 	FHtsCommandRegistrar GCorridorMaterial(TEXT("CorridorMaterial"), &CorridorMaterialMain);
+
+	/** The edit-layer merge of a corridor map (HtsCorridorLevel::MergeLayers): needs rendering, so it runs in the editor. Returns 0 on PASS. */
+	int32 MergeCorridorLayers(const FString& Terrain, const FString& Map)
+	{
+		HtsCorridorLevel::FPlan P; FString Err, Report;
+		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor merge: %s"), *Err); return 3; }
+		const bool bOk = HtsCorridorLevel::MergeLayers(P, Report, Err);
+		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor merge: %s"), *Report);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor merge: FAIL %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor merge: PASS %s"), *P.Map);
+		return 0;
+	}
+
+	/** -Task=MergeCorridorLayers -Terrain= -Map= : the same as a commandlet (needs -AllowCommandletRendering; the 32 km corridor crashed the renderer that way on 30 Oct, so the editor command is the way). */
+	int32 MergeCorridorLayersMain(const FString& Params)
+	{
+		FString Terrain, Map;
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MergeCorridorLayers -Terrain=<terrain.json> -Map=<map>")); return 1; }
+		return MergeCorridorLayers(Terrain, Map);
+	}
+
+	FHtsCommandRegistrar GMergeCorridorLayers(TEXT("MergeCorridorLayers"), &MergeCorridorLayersMain);
+
+	/** hts.Corridor.MergeLayers <terrain.json> <map> [quit] : in the editor (rendering on); "quit" closes the editor afterwards (an unattended run with -ExecCmds). */
+	FAutoConsoleCommand GCorridorMergeCmd(TEXT("hts.Corridor.MergeLayers"), TEXT("hts.Corridor.MergeLayers <terrain.json> <map> [quit]: merges the corridor landscape's edit layers into the heightmap the game draws, checks it against the .r16, saves"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if (Args.Num() < 2) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.MergeLayers <terrain.json> <map> [quit]")); return; }
+			MergeCorridorLayers(Args[0], Args[1]);
+			if (Args.Num() > 2 && Args[2].Equals(TEXT("quit"), ESearchCase::IgnoreCase)) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.MergeLayers quit"));
+		}));
 	FHtsCommandRegistrar GCorridorBuild(TEXT("CorridorBuild"), &CorridorBuildMain);
 }

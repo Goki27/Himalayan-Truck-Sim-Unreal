@@ -65,4 +65,8 @@ namespace HtsCorridorLevel
 	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. With RoadsDir: one road actor per cell, and line traces onto road surface
 	 *  points from the cells hit the road's collision at the mesh height (2 cm). The proof that the SAVED map holds the 1:1 terrain and roads. */
 	bool CheckLevel(const FPlan& P, const FString& RoadsDir, FString& OutReport, FString& OutError);
+
+	/** Merges the landscape's edit layers into the heightmap the game draws (a GPU step: run where the editor renders, hts.Corridor.MergeLayers in the editor), checks the rendered
+	 *  heights at 25 vertices against the .r16 and saves. CreateLevel in a -nullrhi commandlet leaves the merge undone and the game draws the corridor flat until this ran. */
+	bool MergeLayers(const FPlan& P, FString& OutReport, FString& OutError);
 }

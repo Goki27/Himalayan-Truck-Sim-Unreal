@@ -13,6 +13,8 @@
 #include "GameFramework/PlayerStart.h"
 #include "HAL/FileManager.h"
 #include "Landscape.h"
+#include "LandscapeComponent.h"
+#include "LandscapeDataAccess.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "LandscapeInfo.h"
 #include "LandscapeProxy.h"
@@ -58,6 +60,37 @@ namespace
 	}
 
 	/** Content folder of a map's one-file-per-actor packages (World Partition): a left-over folder of an earlier map of the same name would put its actors into the new map. */
+	/**
+	 * The RENDERED height value at a landscape vertex: the merged heightmap (not an edit layer), which the game draws. With edit layers the merge runs on the GPU; a commandlet
+	 * without rendering never merges and the landscape draws flat while its collision and its layer data are right (frames of 30 Oct: roads over a blue nothing).
+	 */
+	bool LevRenderedHeight(ULandscapeInfo* Info, int32 Col, int32 Row, int32 Verts, uint16& Out)
+	{
+		if (!Info) return false;
+		const int32 MaxKey = (Verts - 1) / LevQuadsPerComponent - 1;
+		const FIntPoint Key(FMath::Min(Col / LevQuadsPerComponent, MaxKey), FMath::Min(Row / LevQuadsPerComponent, MaxKey));
+		ULandscapeComponent* Comp = Info->XYtoComponentMap.FindRef(Key);
+		if (!Comp) return false;
+		FLandscapeComponentDataInterface Data(Comp, 0, /*bWorkOnEditingLayer*/ false);
+		Out = Data.GetHeight(Col - Key.X * LevQuadsPerComponent, Row - Key.Y * LevQuadsPerComponent);
+		return true;
+	}
+
+	/** Worst |rendered - .r16| (cm) over 5 x 5 vertices (offset by Shift), and how many had no component. */
+	double LevRenderedWorstCm(ULandscapeInfo* Info, const HtsCorridorLevel::FPlan& P, const TArray<uint16>& H, int32 Shift, int32& OutSamples, int32& OutMissing)
+	{
+		double Worst = 0.0; OutSamples = 0; OutMissing = 0;
+		for (int32 i = 0; i <= 4; ++i) for (int32 j = 0; j <= 4; ++j)
+		{
+			const int32 Col = FMath::Min(i * (P.Verts - 1) / 4 + Shift, P.Verts - 1), Row = FMath::Min(j * (P.Verts - 1) / 4 + Shift, P.Verts - 1);
+			uint16 V = 0;
+			++OutSamples;
+			if (!LevRenderedHeight(Info, Col, Row, P.Verts, V)) { ++OutMissing; continue; }
+			Worst = FMath::Max(Worst, FMath::Abs((double(V) - double(H[int64(Row) * P.Verts + Col])) * P.ZScale / 128.0));
+		}
+		return Worst;
+	}
+
 	FString LevExternalDir(const TCHAR* Kind, const FString& Map) { return FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / Kind / Map.RightChop(6)); }    // "/Game/" -> Content/
 }
 
@@ -241,6 +274,13 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 	// as Kumaon (Docs/ARTIST_GUIDE.md): edit layer 0 belongs to the pipeline, artists sculpt on the layer above
 	if (Landscape->GetLayerIndex(FName(TEXT("Artist_Sculpt"))) == INDEX_NONE) Landscape->CreateLayer(FName(TEXT("Artist_Sculpt")));
 	if (ULandscapeSubsystem* LS = World->GetSubsystem<ULandscapeSubsystem>()) if (LS->IsGridBased()) LS->ChangeGridSize(Info, LevGridComponents);
+	// the edit layers are merged on the GPU into the heightmap the game draws (LevRenderedHeight). A run that cannot render (a -nullrhi commandlet) leaves that to MergeLayers
+	// in the editor (hts.Corridor.MergeLayers); CheckLevel fails until it is done. (With -AllowCommandletRendering the merge of the 32 km landscape crashed in the renderer, 30 Oct.)
+	const bool bMerge = FApp::CanEverRender();
+	if (bMerge) Landscape->ForceLayersFullUpdate();
+	int32 RenderSamples = 0, RenderMissing = 0;
+	const double RenderWorstCm = bMerge ? LevRenderedWorstCm(Info, P, H, 0, RenderSamples, RenderMissing) : -1.0;
+	if (!bMerge) UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor level: the landscape's edit layers are not merged here (no rendering): the game draws it flat until hts.Corridor.MergeLayers runs in the editor"));
 
 	FVector StartCm = FVector::ZeroVector;
 	if (P.bStart)
@@ -285,11 +325,12 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 	IFileManager::Get().FindFilesRecursive(ActorFiles, *LevExternalDir(TEXT("__ExternalActors__"), P.Map), TEXT("*.uasset"), true, false);
 	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);          // one height step, at least 1 cm (float precision at 2 km is 0.02 cm)
 	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"saved\":%s,\"actor_files\":%d,\"road_cells\":%d,\"road_meshes\":%d,\"road_actors\":%d,\"verts\":%d,\"quad_m\":%g,\"extent_m\":%.1f,\"components\":%d,\"streaming_proxies\":%d,\"material\":\"%s\",")
-		TEXT("\"start_cm\":[%.1f,%.1f,%.1f],\"start_yaw_deg\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"seconds\":%.1f}"),
+		TEXT("\"start_cm\":[%.1f,%.1f,%.1f],\"start_yaw_deg\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"rendered\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f},\"seconds\":%.1f}"),
 		*P.Map, bSaved ? TEXT("true") : TEXT("false"), ActorFiles.Num(), Roads.IsValid() ? Roads->CellCount() : 0, RoadMeshes, RoadActors, P.Verts, P.QuadM, (P.Verts - 1) * P.QuadM, Components, Proxies, Material ? *Material->GetPathName() : TEXT("none"),
-		StartCm.X, StartCm.Y, StartCm.Z, P.StartYawDeg, Samples, Missing, WorstCm, TolCm, FPlatformTime::Seconds() - T0);
+		StartCm.X, StartCm.Y, StartCm.Z, P.StartYawDeg, Samples, Missing, WorstCm, TolCm, RenderSamples, RenderMissing, RenderWorstCm, FPlatformTime::Seconds() - T0);
 	if (!bSaved) { OutError = TEXT("the map or one of its actor packages could not be saved (see the log)"); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("read-back: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
+	if (bMerge && (RenderMissing > 0 || RenderWorstCm > TolCm)) { OutError = FString::Printf(TEXT("the RENDERED heightmap (the merged edit layers) is not the terrain: %d of %d vertices missing, worst %.1f cm off: the game would draw it flat (run with -AllowCommandletRendering, not -nullrhi)"), RenderMissing, RenderSamples, RenderWorstCm); return false; }
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components in streaming proxies, %d expected"), Components, WantComponents); return false; }
 	if (Roads.IsValid() && (RoadMeshes != Roads->CellCount() || RoadActors != Roads->CellCount())) { OutError = FString::Printf(TEXT("roads: %d cells, %d meshes built, %d actors placed"), Roads->CellCount(), RoadMeshes, RoadActors); return false; }
@@ -388,6 +429,10 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		}
 	}
 	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);
+	// the heightmap the game draws (the merged edit layers), at 25 other vertices: the collision alone passed while the game drew the corridor flat (30 Oct)
+	int32 RenderSamples = 0, RenderMissing = 0;
+	const double RenderWorstCm = Landscape ? LevRenderedWorstCm(Landscape->GetLandscapeInfo(), P, H, 37, RenderSamples, RenderMissing) : 1e9;
+	UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level check: rendered heightmap: %d samples, %d missing, worst %.3f cm (tolerance %.3f cm)"), RenderSamples, RenderMissing, RenderWorstCm, TolCm);
 	const FVector WantStart = P.bStart ? StartWorldCm(P, H) : FVector::ZeroVector;
 	const double StartOffCm = P.bStart ? (StartCm - WantStart).Size() : 0.0;
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
@@ -396,8 +441,50 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (Landscapes != 1) { OutError = FString::Printf(TEXT("%d landscapes in the map, 1 expected"), Landscapes); return false; }
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components loaded, %d expected"), Components, WantComponents); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("after reload: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
+	if (RenderMissing > 0 || RenderWorstCm > TolCm) { OutError = FString::Printf(TEXT("after reload: the RENDERED heightmap is not the terrain (%d of %d missing, worst %.1f cm): the game draws it flat"), RenderMissing, RenderSamples, RenderWorstCm); return false; }
 	if (P.bStart && (Starts != 1 || StartOffCm > 1.0)) { OutError = FString::Printf(TEXT("%d player starts, %.1f cm from the planned spot"), Starts, StartOffCm); return false; }
 	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
+	return true;
+}
+
+bool HtsCorridorLevel::MergeLayers(const FPlan& P, FString& OutReport, FString& OutError)
+{
+	const double T0 = FPlatformTime::Seconds();
+	if (!CheckMapPath(P.Map, OutError)) return false;
+	if (!GEditor) { OutError = TEXT("no editor"); return false; }
+	if (!FApp::CanEverRender()) { OutError = TEXT("this run cannot render: the edit layers are merged on the GPU (run hts.Corridor.MergeLayers in the editor)"); return false; }
+	if (!FPackageName::DoesPackageExist(P.Map)) { OutError = FString::Printf(TEXT("map %s does not exist"), *P.Map); return false; }
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *P.R16) || Bytes.Num() != int64(P.Verts) * P.Verts * 2) { OutError = FString::Printf(TEXT("cannot read %s as %d x %d uint16"), *P.R16, P.Verts, P.Verts); return false; }
+	TArray<uint16> H; H.SetNumUninitialized(int64(P.Verts) * P.Verts);
+	for (int64 i = 0; i < H.Num(); ++i) H[i] = uint16(Bytes[2 * i] | (Bytes[2 * i + 1] << 8));
+	Bytes.Empty();
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World || World->GetOutermost()->GetName() != P.Map) World = UEditorLoadingAndSavingUtils::LoadMap(P.Map);       // only this one map is opened (never Kumaon: CheckMapPath)
+	if (!World || World->GetOutermost()->GetName() != P.Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *P.Map); return false; }
+	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
+	Params.bKeepReferences = true;
+	Params.ActorClasses = { ALandscapeStreamingProxy::StaticClass() };
+	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
+	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
+	ALandscape* Landscape = nullptr; int32 Landscapes = 0;
+	for (TActorIterator<ALandscape> It(World); It; ++It) { ++Landscapes; Landscape = *It; }
+	if (Landscapes != 1 || !Landscape) { OutError = FString::Printf(TEXT("%d landscapes in %s, 1 expected"), Landscapes, *P.Map); return false; }
+	int32 S0 = 0, M0 = 0;
+	const double Before = LevRenderedWorstCm(Landscape->GetLandscapeInfo(), P, H, 11, S0, M0);
+	Landscape->ForceLayersFullUpdate();
+	int32 S1 = 0, M1 = 0;
+	const double After = LevRenderedWorstCm(Landscape->GetLandscapeInfo(), P, H, 11, S1, M1);
+	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);
+	// the merge rewrites the heightmap textures without marking anything dirty (a "save dirty" saved 0 packages and the reload was flat again): every proxy's own package
+	// (World Partition: one per streaming proxy) is marked and saved explicitly
+	TArray<UPackage*> Pkgs;
+	for (TActorIterator<ALandscapeProxy> It(World); It; ++It) { It->MarkPackageDirty(); Pkgs.AddUnique(It->GetPackage()); }
+	const bool bSaved = Pkgs.Num() > 0 && UEditorLoadingAndSavingUtils::SavePackages(Pkgs, false);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"rendered_before\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f},\"rendered_after\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f},\"tol_cm\":%.3f,\"saved\":%s,\"packages\":%d,\"seconds\":%.1f}"),
+		*P.Map, S0, M0, Before, S1, M1, After, TolCm, bSaved ? TEXT("true") : TEXT("false"), Pkgs.Num(), FPlatformTime::Seconds() - T0);
+	if (M1 > 0 || After > TolCm) { OutError = FString::Printf(TEXT("after the merge the rendered heightmap is still not the terrain (%d missing, worst %.1f cm)"), M1, After); return false; }
+	if (!bSaved) { OutError = TEXT("saving failed (see the log)"); return false; }
 	return true;
 }
