@@ -547,6 +547,57 @@ namespace
 		T.Check(Of(Rt, "SM_HTS_Rd_Shrine").empty(), "R1: none on a track");
 	}
 
+	/** H1: IRC:99-2018 cl.4.4.1, speed breakers on the village roads that meet an NH / SH, to bring them to 30 km/h or below at the junction (cl.4.3: not on the
+	 *  highway through the village). The 20 km/h circular hump of Table 3.1 (R 11 m, 3.0 m chord, 100 mm), across the village road 15 m from the junction. */
+	void TestHumps(FT& T)
+	{
+		auto Make = [&](const char* Major, const char* Minor)
+		{
+			Input In; In.Profiles["IN"] = GIrc; In.Kit = GKit;
+			Road A = MakeRoad(Straight(400)); A.Highway = Major;
+			Road V = MakeRoad({ { 200, 0 }, { 200, 300 } }, nullptr, 2.0); V.Highway = Minor;
+			In.Roads = { A, V };
+			Junction J; J.X = 200; J.Y = 0; J.Arms = { { 0, 200.0 }, { 1, 0.0 } }; In.Junctions.push_back(J);
+			In.Ground = [](double, double) { return 1000.0 - 0.45; };
+			return In;
+		};
+		Options O;
+		{
+			Input In = Make("trunk", "unclassified"); Result Res; for (int r = 0; r < 2; ++r) Humps(In, O, r, GIrc, Res);
+			std::vector<Placement> H = Of(Res, "SM_HTS_Rd_Hump");
+			bool bOk = H.size() == 1;
+			if (bOk) bOk = H[0].Road == 1 && H[0].Mesh == "SM_HTS_Rd_Hump_C3p0" && std::fabs(H[0].S - 15.0) < 0.5 && std::fabs(H[0].X - 200.0) < 0.05 && std::fabs(H[0].Y - 15.0) < 0.5;
+			T.Check(bOk, "H1: one 20 km/h hump on the village road, 15 m from the NH, on its centre line (IRC:99-2018 cl.4.4.1, Table 3.1)");
+			T.Check(H.size() == 1 && std::fabs(H[0].Sy - 4.0 / 7.0) < 1e-6 && YawDiff(H[0].Yaw, 90.0) < 1.0 && std::fabs(H[0].Z - 1000.0) < 1e-6, "H1: across the whole 4 m carriageway, square to the road, on its surface");
+			T.Check(H.size() == 1 && H[0].Rule == "H1" && H[0].Clause.find("4.4.1") != std::string::npos, "H1: rule and clause");
+			const std::vector<std::string> F = Audit(In, O, Res.P);
+			T.Check(F.empty(), "H1: the audit lets a hump stand in its own lane (" + (F.empty() ? std::string() : F[0]) + ")");
+		}
+		{
+			Input In = Make("tertiary", "unclassified"); Result Res; for (int r = 0; r < 2; ++r) Humps(In, O, r, GIrc, Res);
+			Input I2 = Make("trunk", "track"); Result R2; for (int r = 0; r < 2; ++r) Humps(I2, O, r, GIrc, R2);
+			T.Check(Of(Res, "SM_HTS_Rd_Hump").empty() && Of(R2, "SM_HTS_Rd_Hump").empty(), "H1: none where the major road is no NH / SH, none on a track");
+		}
+		{
+			// a junction surface reaching 20 m up the village road: the hump steps out beyond it
+			Input In = Make("trunk", "unclassified"); Zone Z; Z.Kind = "junction"; Z.Xy = { 190, -10, 210, -10, 210, 20, 190, 20 }; In.Zones.push_back(Z);
+			Result Res; for (int r = 0; r < 2; ++r) Humps(In, O, r, GIrc, Res);
+			std::vector<Placement> H = Of(Res, "SM_HTS_Rd_Hump");
+			T.Check(H.size() == 1 && H[0].S > 21.5 && H[0].S < 30.5, "H1: clear of the junction surface (stepped out to " + (H.empty() ? std::string("none") : std::to_string(H[0].S).substr(0, 4)) + " m)");
+			// break: a hump planted on the junction surface or off the road surface is caught
+			std::vector<Placement> Bad = Res.P; Placement Q = H.empty() ? Placement() : H[0]; Q.S = 5; Q.Y = 5; Bad.push_back(Q);
+			Placement Fl = H.empty() ? Placement() : H[0]; Fl.Z += 0.3; Bad.push_back(Fl);
+			const std::vector<std::string> F = Audit(In, O, Bad);
+			bool bZone = false, bFloat = false; for (const std::string& L : F) { bZone |= L.find("junction") != std::string::npos; bFloat |= L.find("road surface") != std::string::npos; }
+			T.Check(!H.empty() && bZone && bFloat, "H1 audit: a hump on a junction surface or off the road surface is caught");
+		}
+		{
+			Input In = Make("trunk", "unclassified"); Result Res; Options Op; Op.SkipRules = { "P1", "P2", "P3" }; Place(In, Op, Res);
+			const std::vector<std::string> F = Audit(In, Op, Res.P);
+			T.Check(Of(Res, "SM_HTS_Rd_Hump").size() == 1 && F.empty(), "H1: in Place, audit clean (" + (F.empty() ? std::string() : F[0]) + ")");
+		}
+	}
+
 	void TestChevrons(FT& T)
 	{
 		Road R = MakeRoad(Bend(150, 12, 180, 150)); R.Hairpins.push_back({ 150 + 6 * kPi, 12, 180 });
@@ -1088,7 +1139,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

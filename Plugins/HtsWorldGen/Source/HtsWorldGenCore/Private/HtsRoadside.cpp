@@ -167,12 +167,12 @@ namespace HtsRoadside
 				}
 			}
 			/** Inside the lane of any road (or on any part of a bridge / tunnel road), inside a zone. */
-			bool Forbidden(double X, double Y, std::string* Why = nullptr) const
+			bool Forbidden(double X, double Y, std::string* Why = nullptr, bool bLanesOk = false) const
 			{
 				auto Zc = ZoneCells.find(Key(static_cast<int>(std::floor(X / CellM)), static_cast<int>(std::floor(Y / CellM))));
 				if (Zc != ZoneCells.end()) for (int z : Zc->second) if (In.Zones[static_cast<size_t>(z)].Inside(X, Y)) { if (Why) *Why = "on a " + In.Zones[static_cast<size_t>(z)].Kind; return true; }
 				auto It = Segs.find(Key(static_cast<int>(std::floor(X / CellM)), static_cast<int>(std::floor(Y / CellM))));
-				if (It == Segs.end()) return false;
+				if (It == Segs.end() || bLanesOk) return false;
 				for (const auto& [r, i] : It->second)
 				{
 					const Road& Rd = In.Roads[static_cast<size_t>(r)];
@@ -950,6 +950,50 @@ namespace HtsRoadside
 		C.Note.clear();
 	}
 
+	void Humps(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
+	{
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
+		const Road& Rd = In.Roads[static_cast<size_t>(RoadIdx)];
+		if (!Usable(C, RoadIdx) || !Pr.Applies("H1", Rd.Highway) || Off(Opt, "H1", Out, RoadIdx)) return;
+		if (Skipped(Pr, "H1", { "hump.from_junction_m" }, Out, RoadIdx)) return;
+		auto Major = Pr.Classes.find("hump.major");
+		if (Major == Pr.Classes.end()) { Out.Skips.push_back({ "H1", "the profile names no major classes (applies_to hump.major)", RoadIdx, 0 }); return; }
+		const Geo& G = C.Geos[static_cast<size_t>(RoadIdx)];
+		const KitPiece* K = In.Kit.count("SM_HTS_Rd_Hump_C3p0") ? &In.Kit.at("SM_HTS_Rd_Hump_C3p0") : nullptr;
+		if (!K) { Out.Skips.push_back({ "H1", "no kit piece SM_HTS_Rd_Hump_C3p0", RoadIdx, 0 }); return; }
+		// IRC:99-2018 cl.4.4.1: on the village road where it meets an NH / SH, the 20 km/h hump of Table 3.1 (30 km/h or below at the junction)
+		for (const Junction& J : In.Junctions)
+		{
+			double Sj = -1.0; bool bMajor = false;
+			for (const auto& [Ri, Sa] : J.Arms) if (Ri == RoadIdx) Sj = Sa;
+			if (Sj < 0.0 || (Sj > 1.0 && Sj < G.Len - 1.0)) continue;   // only where the village road ends at the junction
+			for (const auto& [Ri, Sa] : J.Arms)
+			{
+				if (Ri == RoadIdx || Ri < 0 || Ri >= static_cast<int>(In.Roads.size())) continue;
+				for (const std::string& Cl : Major->second) if (In.Roads[static_cast<size_t>(Ri)].Highway.rfind(Cl, 0) == 0) bMajor = true;
+			}
+			if (!bMajor) continue;
+			const bool bFromStart = Sj <= 1.0;
+			bool bDone = false;
+			for (double D = Pr.N("hump.from_junction_m"); D <= Pr.N("hump.from_junction_m") + 15.0 + 1e-9 && !bDone; D += 2.0)   // stepped out beyond a junction surface
+			{
+				const double S = bFromStart ? D : G.Len - D;
+				if (S < 0.0 || S > G.Len) break;
+				Placement P; P.Mesh = "SM_HTS_Rd_Hump_C3p0"; P.Side = 'C';
+				double Z; G.At(S, 0.0, P.X, P.Y, Z);
+				P.Yaw = RsDeg(G.SegHeading(S));
+				P.Sy = (G.Lane(S, true) + G.Lane(S, false)) / (K->Bbox[3] - K->Bbox[2]);   // across the whole carriageway
+				P.Z = C.SurfaceZ(RoadIdx, S);
+				double Px[5], Py[5]; Corners(RectOf(P, *K), Px, Py);
+				std::string Why; bool bZone = false;
+				for (int k = 0; k < 5; ++k) bZone |= C.Forbidden(Px[k], Py[k], &Why, true);
+				if (bZone) continue;
+				bDone = C.Commit(P, "H1", Pr, RoadIdx, S, P.Z, false);
+			}
+			if (!bDone) Out.Skips.push_back({ "H1", "no spot clear of the junction surface within 30 m", RoadIdx, Sj });
+		}
+	}
+
 	void Chevrons(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out)
 	{
 		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
@@ -1230,6 +1274,7 @@ namespace HtsRoadside
 		Each(&Drainage);
 		Each(&BusStops);
 		Each(&Shrines);
+		Each(&Humps);
 		Each(&WarningSigns);
 		Each(&MandatorySigns);
 		Each(&Chevrons);
@@ -1253,7 +1298,14 @@ namespace HtsRoadside
 			if (Q.Rule.empty() || Q.Clause.empty()) F.push_back("piece " + std::to_string(k) + ": no rule or clause");
 			double Px[5], Py[5]; Corners(RectOf(Q, It->second), Px, Py);
 			std::string Why;
-			for (int c = 0; c < 5; ++c) if (C.Forbidden(Px[c], Py[c], &Why)) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): %s", k, Q.Mesh.c_str(), Q.X, Q.Y, Why.c_str()); F.push_back(Buf); break; }
+			const bool bHump = Q.Rule == "H1";
+			for (int c = 0; c < 5; ++c) if (C.Forbidden(Px[c], Py[c], &Why, bHump)) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): %s", k, Q.Mesh.c_str(), Q.X, Q.Y, Why.c_str()); F.push_back(Buf); break; }
+			if (bHump)
+			{
+				// across its own road, on the road surface (the carved ground is under the road, not under the hump)
+				if (Q.Road < 0 || Q.Road >= static_cast<int>(In.Roads.size()) || std::fabs(Q.Z - C.SurfaceZ(Q.Road, Q.S)) > 0.02) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): not on the road surface", k, Q.Mesh.c_str(), Q.X, Q.Y); F.push_back(Buf); }
+				continue;
+			}
 			if (!Ctx::BandPiece(Q)) for (int c = 0; c < 5; ++c) if (C.InBand(Px[c], Py[c])) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): in the shoulder band (the drain / the road's parapet)", k, Q.Mesh.c_str(), Q.X, Q.Y); F.push_back(Buf); break; }
 			double Gc = NAN; const double G = C.GroundMin(Q, &Gc);
 			if (!std::isfinite(G)) { F.push_back("piece " + std::to_string(k) + ": no ground under it"); continue; }
