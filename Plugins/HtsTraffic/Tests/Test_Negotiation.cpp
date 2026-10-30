@@ -169,3 +169,31 @@ HTS_TEST(Negotiation_HostileAgentsAreSkipped)
 	Corridor Empty;
 	N.Step(Empty, Ag, 1.0); // no road: nothing happens, nothing crashes
 }
+
+HTS_TEST(Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge)
+{
+	// Phase 3 (30 Oct 2026, Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom): the AI never commands the player, but a player who stands where the
+	// other side fits past him has made the room already. Before this, a car met a truck parked in its lane on a 10 m hairpin of a 7 m road (where the
+	// two do not pass moving: the truck's swept band) and pulled into a refuge to wait there for a truck that was not coming
+	RealRoad Spec;
+	Spec.Pieces = { Piece{ 100.0, 0.0, true }, Piece{ Pi * 10.0, 10.0, true }, Piece{ 100.0, 0.0, true } };
+	Spec.Width = [](double) { return 7.0; };
+	NegRig R(Spec);
+	const VehicleEnvelope Car = ClassEnvelope(VehicleClass::Car), Truck = ClassEnvelope(VehicleClass::RigidTruck);
+	const double Mid = 100.0 + Pi * 5.0;
+	const auto Run = [&](double PlayerV, double PlayerD)
+	{
+		Negotiator N;
+		std::vector<NegAgent> Ag = { MakeAgent(R.C, 1, Truck, Mid, 1, PlayerV, PlayerD), MakeAgent(R.C, 2, Car, Mid + 30.0, -1, 4.0) };
+		Ag[0].bPlayer = true;
+		N.Step(R.C, Ag, 0.0);
+		N.Step(R.C, Ag, 0.1); // the decision, then the passer is let through (the standing player is already where he stays)
+		return N.CommandFor(2).State;
+	};
+	// parked in his own lane: the car passes him
+	HTS_CHECK_MSG(Run(0.0, -1.75) == NegState::Pass, ToString(Run(0.0, -1.75)));
+	// still driving through the hairpin: he is not a refuge, the car makes room
+	HTS_CHECK_MSG(Run(5.0, -1.75) != NegState::Pass && Run(5.0, -1.75) != NegState::Drive, ToString(Run(5.0, -1.75)));
+	// parked across the middle of the road: no room beside him, the car does not try
+	HTS_CHECK_MSG(Run(0.0, 0.0) != NegState::Pass && Run(0.0, 0.0) != NegState::Drive, ToString(Run(0.0, 0.0)));
+}

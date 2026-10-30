@@ -521,6 +521,11 @@ HTS_TEST(Spawn_VehiclesThatDriveInwardDoNotLetTheOuterTiersOverfill)
 
 HTS_TEST(Spawn_AHighwayAheadFillsBeyondTheViewConesReach)
 {
+	struct HighwayRun
+	{
+		double AheadMean = 0.0; // vehicles within 300 m ahead, mean over the samples
+		int SpawnedAhead = 0;   // vehicles that came into the world ahead of the watcher (beyond the ring, in his heading)
+	};
 	const auto Run = [](double VisibleSpawnLimit)
 	{
 		SpawnParams SP = Params(QualityLevel::High);
@@ -529,6 +534,9 @@ HTS_TEST(Spawn_AHighwayAheadFillsBeyondTheViewConesReach)
 		// the game's cone: everything within 45 degrees of the heading counts as seen, at any distance
 		S.Visible = [&S](const Vec2& P) { const Vec2 To = P - S.Obs[0].Position; return To.Length() > 1e-6 && To.X / To.Length() > 0.7071; };
 		S.P.Prefill(S.R.W, S.Obs, S.Visible);
+		HighwayRun Out;
+		std::set<int> Known;
+		for (int I = 0; I < S.R.W.VehicleCount(); ++I) Known.insert(S.R.W.VehicleAt(I).Brain.Id);
 		double AheadSum = 0.0;
 		int Samples = 0;
 		for (int Step = 0; Step < 4800; ++Step) // 4 minutes at 15 m/s: 3.6 km of highway
@@ -536,6 +544,8 @@ HTS_TEST(Spawn_AHighwayAheadFillsBeyondTheViewConesReach)
 			S.Obs[0].Position.X += 15.0 * 0.05;
 			S.P.Update(S.R.W, S.Obs, 0.05, S.Visible);
 			S.R.W.Step(0.05);
+			for (int I = 0; I < S.R.W.VehicleCount(); ++I)
+				if (Known.insert(S.R.W.VehicleAt(I).Brain.Id).second && S.R.W.PoseOf(S.R.W.VehicleAt(I)).Position.X > S.Obs[0].Position.X + 100.0) ++Out.SpawnedAhead;
 			if (Step >= 1200 && Step % 20 == 0)
 			{
 				int Ahead = 0;
@@ -548,14 +558,21 @@ HTS_TEST(Spawn_AHighwayAheadFillsBeyondTheViewConesReach)
 				++Samples;
 			}
 		}
-		return AheadSum / std::max(Samples, 1);
+		Out.AheadMean = AheadSum / std::max(Samples, 1);
+		return Out;
 	};
-	const double Unlimited0 = Run(Unlimited);
-	const double Limited = Run(450.0);
+	const HighwayRun Unlimited0 = Run(Unlimited);
+	const HighwayRun Limited = Run(450.0);
+	if (HtsTest::G.bVerbose)
+		std::printf("    cone to the horizon: %.2f ahead, %d spawned ahead; spawns beyond 450 m: %.2f ahead, %d spawned ahead\n", Unlimited0.AheadMean, Unlimited0.SpawnedAhead, Limited.AheadMean,
+			Limited.SpawnedAhead);
 	// 15 a km both ways on an NH: 300 m ahead holds about 4-5 vehicles when the road can be filled, next to nothing when the cone reaches to the horizon
-	HTS_CHECK_MSG(Unlimited0 < 2.0, "the defect: with the cone reaching to the horizon the 300 m ahead hold " + Show(Unlimited0) + " vehicles on average");
-	HTS_CHECK_MSG(Limited >= 2.5, "with spawns allowed beyond 450 m they hold " + Show(Limited) + " (the 150 m ring and 6 spawns a second keep it under the table's 4.5)");
-	HTS_CHECK_MSG(Limited > Unlimited0 + 2.0, "and the difference is the road ahead filling: " + Show(Limited) + " vs " + Show(Unlimited0));
+	HTS_CHECK_MSG(Unlimited0.AheadMean < 2.0, "the defect: with the cone reaching to the horizon the 300 m ahead hold " + Show(Unlimited0.AheadMean) + " vehicles on average");
+	HTS_CHECK_MSG(Unlimited0.SpawnedAhead == 0, "and nothing is ever put on the road ahead: " + std::to_string(Unlimited0.SpawnedAhead));
+	// Phase 3 (30 Oct 2026): the mean ahead depends on how traffic drives (it went from 2.73 to 1.8-2.4 as meetings stopped crawling, with the same 154 /
+	// 155 spawns), so the fix is checked where it acts: spawns now go onto the road ahead, beyond the cone's reach, and the road ahead holds clearly more
+	HTS_CHECK_MSG(Limited.SpawnedAhead >= 20, "with spawns allowed beyond 450 m they go onto the road ahead: " + std::to_string(Limited.SpawnedAhead));
+	HTS_CHECK_MSG(Limited.AheadMean > 1.5 * Unlimited0.AheadMean, "and the road ahead fills: " + Show(Limited.AheadMean) + " vs " + Show(Unlimited0.AheadMean));
 }
 
 // ---- D79 (2026-10-28): nothing is born inside a hairpin -----------------------------------------------------------------------------------

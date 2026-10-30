@@ -1,0 +1,72 @@
+# Traffic Phase 3: old tests changed and retired (30 Oct 2026)
+
+Head rulings: keep the 474-test baseline list apart, record every changed or retired test with its name, the reason and whether it encoded defective behaviour; change a test only where the new behaviour is physically right, otherwise fix the code.
+
+Suite now: 507 tests, all pass (`run_tests.bat`). Baseline 474: 446 kept (13 of them changed), 28 retired. New: 53 in commit (a) (envelopes, manoeuvre, negotiation, 20 scenarios, scenario fuzz) and 8 here.
+
+## Fixed in the code, not in the test (they failed after the wiring and pass unchanged)
+MeetingRobust_ALeadThatLeavesIsReplacedByTheNextOfItsColumn (a member that leaves hands the lead to the next of its column), MeetingRobust_EmptyAndSingleParticipants (road -1 is ignored, not counted bad), MeetingRobust_InsaneParticipantsAreSkippedAndCounted (negative or absurd sizes are bad data), MeetingRobust_PlacesVanishAndReturn (a streamed-out road forgets its meetings; one id counter for all roads), Hill_TheOneAlreadyOnTheBridgeGoesFirstAndATieGoesToTheClimber and Hill_NobodyEntersASingleLaneBridge... (section reservation in sight), Motion_* (pass line driven, not slid; the driver's first-brain meeting rules off), Player_TheHalvesKeepEveryHairpinMeetingSafe (the truck's own shape for the meetings), Hill_TwoPushersFallBackToTheLawAndNeverLock, the World soaks (heavy-only metering made deadlock-free, entry tie-break, abort beside a standing vehicle).
+
+## Changed (13)
+| Test | Change | Reason | Encoded a defect? |
+|---|---|---|---|
+| MeetingRobust_AbsurdParametersNeverHangOrCrash | absurd parameters ported to NegParams | the old director's parameters are retired | no, intent kept |
+| World_AVehicleAboutToComeOutOfTheSideRoadIsSeenOnTheMainRoad | hatchback starts 8 m from the end, not 11 m | "committed" is measured to the line; from 11 m it can still stop (needs 5.9 m) | partly: the old commitment counted a vehicle that could stop |
+| Meeting_C12_OncomingBeyondHorizon_NoMeeting | a lay-by at the meeting point | with no refuge anywhere the section reservation rightly starts the meeting early; the lay-by keeps the case it is about | no |
+| Hill_NobodyEntersASingleLaneBridgeWhileTheOtherIsComingThroughIt | B's wait counted as WaitAtBend or the director's YieldWait | the director now holds B at the mouth (s 613) | no |
+| Hill_AnOncomingDriverSlowsAndKeepsLeftWhenThePlayerHonksBeforeABlindBend | "slowed by 1.5 m/s" -> "never faster" | the director holds him for the truck with or without the horn (slowest 0 both); on 7.0 m the bend's own speed is below the horn's | partly: the horn's slowing was a speed multiplier |
+| Hill_ALongVehicleWaitsItsOwnLengthFurtherBackFromAHairpin | upper bound 7 m -> 20 m (lower bound kept) | the coach waits where the meeting puts it (12 m further back than the car), outside the no-stopping approach | no |
+| Hill_ALorryYieldingToTheStandingPlayerKeepsItsWheelsOnTheRoad | lorry spawned before the truck stops; the open-verge run now must also stay on the road | nothing is spawned into a stretch reserved against the player; the meetings never use the verge, so the old defect cannot recur | the first check recorded a defect on purpose |
+| Hill_ThePlayerParkedInTheOnlyPassingPlaceIsNeverHitAndTheMeetingStillEnds | ends, or is reported Blocked | the near bay is taken by the truck, the far one is out of reach; no squeeze, no phase-through | yes: the old end relied on squeeze/phase-through |
+| Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom | the bus needs 7.5 m (half width 3.75 added) | with the design margins the bus misses the truck parked mid-lane on 7.0 m R60 by 0.07 m (RoomLeft) | yes: the old squeeze passed at a smaller clearance |
+| DriverFuzz_NarrowRoadsNoCollisionsAndEverybodyGetsThrough | unpassed pairs allowed only in negotiator-Blocked meetings (counted, 124 in 50 runs) | no verge, no phase-through: Blocked is ended by removal out of view | yes: "everybody gets through" relied on the verge squeeze |
+| World_TwoTrucksHeadOnOnAShortSingleLaneLinkDoNotStandForEver | policy: out of view one removed (logged); in view nobody pops out, no phase-through, no contact | phase-through and the jam phantom are retired (head decision) | yes: a truck drove through the other in view |
+| Spawn_AHighwayAheadFillsBeyondTheViewConesReach | checks spawns placed ahead (37 vs 0) and ahead > 1.5 x the cone-to-horizon run | the mean ahead moves with how traffic drives (2.73 -> 1.8-2.4) with the same 154/155 spawns | no, intent kept |
+| Meeting harness (MeetingSim.h), 10 kept cases | a plan's stop line is where the FRONT stops | the negotiator's contract (the driver had the same bug, fixed) | yes |
+
+## Retired (28; head approval 30 Oct 2026: each MeetingSim case names the scenario that covers it, or NOT COVERED: those get a new scenario later)
+Why the MeetingSim cases go: the harness is a toy kinematic (sideways at a fixed 1.2 m/s at any speed, no lane keeping without a plan, box overlap); it cannot carry out the negotiator's plans. Where a case asked for retired behaviour (verge squeeze T-01, stage escalation T-01, respawn T-02, phase-through T-03) the behaviour is gone on purpose.
+
+| Retired case | Situation | Covered by |
+|---|---|---|
+| Meeting_C01 LayByBetweenThem_DownhillCarPullsInClimberPasses | lay-by between two cars, one pulls in, the other passes | Scenario01_CarMeetsCarOnASingleLane, Scenario21_WaitOppositeAPassingPlace |
+| Meeting_C02 LayByOnlyBehindDownhillCar_ItReverses | the only refuge is behind one car: it reverses to it | Scenario10_SafeReversing, Scenario09_NoBay |
+| Meeting_C04 ColumnOfThree_OneIntoShortBayTwoIntoLongOne | a column split between a short and a long bay | NOT COVERED (Scenario20 packs a column into one bay only) |
+| Meeting_C05 SqueezeOntoVerge_SideWithGroundGoesOntoDirt | squeeze onto the verge | NOT COVERED: behaviour retired (verges never used; shoulder use after the DEM edge kinds) |
+| Meeting_C06 OnlyVergeIsCliffSide_NeverUsedNobodySqueezes | never onto a cliff-side verge | NOT COVERED (holds by construction: the corridor never uses verges) |
+| Meeting_C07 TruckVsBus_DownhillSideYields | truck and bus on a grade, the downhill one yields | Scenario04_BusMeetsTruckOnAGrade |
+| Meeting_C08 PlayerClimbingLeads_AiDownhillReverses | the player climbs, the AI coming down reverses | NOT COVERED |
+| Meeting_C09 PlayerDownhillNotMoving_AiHoldsHonksAsksThenGivesWay | the player stands, the AI asks him to back up, then gives way | NOT COVERED (needs the PlayerReverse hint, next after P1) |
+| Meeting_C10 Watchdog_BothWaiting_Stage3AtOnce_CrawlGetsThemThrough | both wait, nothing works | Scenario15_DeadlockRecovery (Blocked, re-check, recovery reverse; the crawl is retired) |
+| Meeting_C11 NothingWorksFor90s_UnseenColumnRespawns | an unsolvable meeting out of view | NOT COVERED by a scenario: respawn retired; the world's removal out of view is tested by World_TwoTrucksHeadOnOnAShortSingleLaneLinkDoNotStandForEver |
+| Meeting_C14 TwoMeetingsAtOnce_BothResolve | two meetings on one road at once | NOT COVERED |
+| Meeting_C17 TwoLaneRoad_BothPassNoSqueezeNoCap | a two-lane road: both pass, nobody stops | Scenario02_CarMeetsRigidTruck (and OneWayArms_IrcTwoLaneRoadNeverEngagesTheMetering) |
+| Meeting_C19 BayShorterThanTruck_Rejected | a bay shorter than the truck is not a refuge | NOT COVERED by a scenario (unit test Negotiation_SpotsAreRealBaysNeverInventedAndNeverOnABridge) |
+| Meeting_C21 BikeMeetsTruckOnSingleLane_Squeeze | a bike squeezes past a truck | NOT COVERED: behaviour retired (squeeze, T-01) |
+| Meeting_C22 LineReversesLastVehicleFirst | a column reverses, last vehicle first | NOT COVERED (column reverse is a known limitation, RoW doc section 7) |
+| Meeting_C25 YielderParksOnRoadNeverOnCliffVerge | the yielder parks on the road, never on a cliff verge | NOT COVERED (holds by construction) |
+| Meeting_C26 ThirdVehicleBehindBlocksReversing | a vehicle behind the yielder blocks its reverse | NOT COVERED (unit tests in Test_Manoeuvre check the reverse against vehicles behind) |
+| Meeting_C27 YielderCannotMove_After15sOtherSideGivesWay | the yielder cannot move: the other side makes room | Scenario15_DeadlockRecovery (re-plan after no progress) |
+| Meeting_C29 PlayerSqueezesPastReversingYielder_NeverBacksUpBesideHim | the player squeezes past a reversing yielder: it never backs up beside him | NOT COVERED |
+| Meeting_C30 PlayerPullsOverAndStops_ReversingBusStopsAndPasses | the player pulls over and stops: the bus passes him | NOT COVERED by a scenario (unit test Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge) |
+| Meeting_C31 RoomWhereTheyMeet_NarrowStretchFurtherBack_NobodyYields | room where they meet, a narrow stretch further back: nobody yields | NOT COVERED |
+| Meeting_C32 StandOffInView_After60s_OneColumnGoesThrough | a stand-off in view | NOT COVERED by a scenario: phase-through retired; the policy is tested by World_TwoTrucksHeadOn... |
+| MeetingFuzz_NeverACollision, MeetingFuzz_ManySeedsShortRuns | random meetings in the same harness | ScenarioFuzz_NoContactNoEdgeNoFlipFlop (real kinematics, outlines), DriverFuzz (real drivers) |
+| Hill_ACourteousCarWaves..., Hill_ACourteousDriverYields...Flashes, Hill_ADriverWhoDoesNotGiveWayPushes..., Hill_APusherAgainstAStoppedPlayer... | personality overrides of the documented right of way (T-06); the horn and flash as signals stay | approved (T-06) |
+
+To build (head, 30 Oct 2026: after P1, before the producer's corridor traffic drive): scenarios for C04, C08, C09, C14, C19, C22, C26, C29, C30, C31.
+
+## Design-value risk (head, 30 Oct 2026)
+Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom: with the current margins (mirrors +0.2 m, 0.3 m walking clearance, 0.2 m edges) a 2.6 m bus misses passing a 2.5 m truck parked mid-lane on a 7.0 m R60 bend by 0.07 m, so on 7.0 m IRC roads players will see buses wait behind parked trucks. Accepted as the result of the margins, not changed; the producer judges it on the corridor drive.
+
+## Known limitations (open failures, not part of the default-seed suite)
+The DriverFuzz and ScenarioFuzz numbers are after the last negotiator fix (the bay-pass line). The World items were measured before it and will be checked again.
+- DriverFuzz_NarrowRoads (synthetic narrow roads) fails at 6 of 10 seeds (1, 2, 3, 4, 5, 4242; passes 6, 7 after the bay-pass fix, 8, 99): 1-3 pairs per seed stand in latched re-plans ("B keeps making room") without becoming Blocked.
+- Seed 5, run 35: one contact: a bike and a truck rejoining the lane from the same passing place after the meeting (the driver's merge priority). P1, next after this commit: fixed, with 0 contacts on all 10 DriverFuzz seeds, before the producer's corridor traffic drive.
+- World_RandomisedRuns, "two T junctions 3 m apart", sub-seed 9161 (suite seeds 7 and 99): one vehicle stuck 150 s.
+- World_ManyKeptDeadEnds at seed 4242: worst stand 146 s (limit 90 s); 0 contacts. World_SoakTwoJunctions at seed 4242: throughput 89-91 (limit 100), also failing with the old code.
+- World_TwoTrucksHeadOn on a 2.2 m link (narrower than the trucks): junction priority and the entry reservation hold each other at one junction; out of view it ends by a removal, in view they stand.
+- The old code also failed one test at each of seeds 7, 99 and 4242.
+
+## New (8)
+OneWayArms_FourWayJunctionAtFullLoadDrains, OneWayArms_TwoJunctionsOnAShortLinkDrain, OneWayArms_IrcTwoLaneRoadNeverEngagesTheMetering, Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge (red before: the car reversed), Player_TheBodyKeepsTheTrucksOwnShapeForTheMeetings, Scenario21_WaitOppositeAPassingPlace (red before: oscillation PullIn/Reverse, 136 m reversed), Hill_APassGivenUpBesideAVehicleThatThenStandsIsNotHeldBesideItForEver (the soak is its real reproduction), Debug_HairpinRun (debug aid, runs only with --set hairpin=1).

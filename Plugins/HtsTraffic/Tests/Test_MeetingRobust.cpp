@@ -221,17 +221,18 @@ HTS_TEST(MeetingRobust_AbsurdParametersNeverHangOrCrash)
 		void (*Apply)(MeetingParams&);
 	};
 	const Variant Variants[] = {
-		{ "horizon zero", [](MeetingParams& P) { P.Horizon = 0.0; } },
-		{ "horizon huge", [](MeetingParams& P) { P.Horizon = 1.0e9; } },
-		{ "column gaps negative", [](MeetingParams& P) { P.ColumnGap = -5.0; P.QueuedGap = -5.0; } },
-		{ "stages all zero", [](MeetingParams& P) { for (double& T : P.StageAfter) T = 0.0; } },
-		{ "plan brake zero", [](MeetingParams& P) { P.PlanBrake = 0.0; } },
-		{ "reverse cost negative", [](MeetingParams& P) { P.ReverseCost = -1.0; } },
-		{ "spot spacing zero", [](MeetingParams& P) { P.SpotSpacing = 0.0; } },
-		{ "clearance huge", [](MeetingParams& P) { P.Clearance = 50.0; P.PlayerClearance = 50.0; } },
-		{ "max reverse and ahead zero", [](MeetingParams& P) { P.MaxReverse = 0.0; P.MaxAhead = 0.0; } },
-		{ "max reverse huge", [](MeetingParams& P) { P.MaxReverse = 1.0e7; P.MaxAhead = 1.0e7; } },
-		{ "priority cost zero", [](MeetingParams& P) { P.PriorityCost = 0.0; P.TieBand = 0.0; P.PlayerCost = 0.0; } },
+		// Phase 3 port: the same absurd settings, on the negotiation's parameters (the old director's were retired with its escalation ladder)
+		{ "horizon zero", [](MeetingParams& P) { P.Negotiation.Horizon = 0.0; P.Negotiation.ReserveHorizon = 0.0; } },
+		{ "horizon huge", [](MeetingParams& P) { P.Negotiation.Horizon = 1.0e9; P.Negotiation.ReserveHorizon = 1.0e9; } },
+		{ "column gaps negative", [](MeetingParams& P) { P.Negotiation.ColumnGap = -5.0; P.Negotiation.SpotGap = -5.0; } },
+		{ "timeouts all zero", [](MeetingParams& P) { P.Negotiation.ProgressTimeout = 0.0; P.Negotiation.BlockedRecheck = 0.0; P.Negotiation.MaxReplans = 0; } },
+		{ "reaction zero", [](MeetingParams& P) { P.Negotiation.AlertReaction = 0.0; } },
+		{ "time ratio negative", [](MeetingParams& P) { P.Negotiation.TimeRatio = -1.0; } },
+		{ "hold gap zero", [](MeetingParams& P) { P.Negotiation.HoldGap = 0.0; } },
+		{ "margins huge", [](MeetingParams& P) { P.Negotiation.EdgeMargin = 50.0; P.Negotiation.RefugeEdgeMargin = 50.0; } },
+		{ "max reverse zero", [](MeetingParams& P) { P.Negotiation.MaxReverseCar = 0.0; P.Negotiation.MaxReverseHeavy = 0.0; P.Negotiation.MaxReverseRecover = 0.0; } },
+		{ "max reverse huge", [](MeetingParams& P) { P.Negotiation.MaxReverseCar = 1.0e7; P.Negotiation.MaxReverseHeavy = 1.0e7; P.Negotiation.MaxReverseRecover = 1.0e7; } },
+		{ "grip and grade zero", [](MeetingParams& P) { P.Mu = 0.0; P.Negotiation.FlatGrade = 0.0; } },
 		{ "explain off", [](MeetingParams& P) { P.bExplain = false; } },
 	};
 	for (const Variant& V : Variants)

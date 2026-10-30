@@ -428,6 +428,9 @@ namespace
 			const double Pen = Penetration(Truck, B);
 			if (Pen > 0.0) { ++Out.Overlaps; if (Pen > Out.Deepest) NoteDeepest(Out, Pen, *V, TruckS, TruckD, R.W.Now(), ToString(R.W.Director().PlanFor(Bus).Role)); }
 			Out.Closest = std::min(Out.Closest, (B.Centre - Truck.Centre).Length());
+			if (!HtsTest::Setting("trace").empty() && Step % 20 == 0)
+				std::printf("    t %.1f %s s %.1f d %.2f v %.1f %s | plan %s %s | player hw %.2f\n", R.W.Now(), TypeName, V->Brain.S, V->Brain.D, V->Brain.V, ToString(V->Brain.State),
+					ToString(R.W.Director().PlanFor(Bus).Role), R.W.Director().PlanFor(Bus).Why.c_str(), Pl.HalfWidth);
 		}
 		return Out;
 	}
@@ -477,16 +480,19 @@ HTS_TEST(Player_ABusNeverDrivesIntoTheTruckOnAHairpin)
 HTS_TEST(Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom)
 {
 	// break test of the bend allowance on the player's truck (HtsRoadLocator MakePlayerBody): it must not turn every bend into a wall. A
-	// bus gets past on a gentle bend, a car and a motorbike even on the 10 m hairpin of a 7 m road; nothing ever overlaps, on any bend
+	// bus gets past on a gentle bend, a car and a motorbike even on the 10 m hairpin of a 7 m road; nothing ever overlaps, on any bend.
+	// Phase 3 (30 Oct 2026): the bus needs a 7.5 m road past the truck standing mid-lane on the 60 m bend: on 7.0 m, with the design margins of
+	// Docs/TRAFFIC_RIGHT_OF_WAY.md (mirrors, 0.3 m walking clearance, 0.2 m edge) and its swept band, it misses by 0.07 m (RoomLeft), so it waits
+	// (the old squeeze let it through at a smaller clearance)
 	for (const char* Type : { "Hill bus", "Hatchback", "Motorbike" })
 		for (const double Radius : { 10.0, 25.0, 60.0 })
-			for (const double HalfWidth : { 3.0, 3.5 })
+			for (const double HalfWidth : { 3.0, 3.5, 3.75 })
 				for (const double Turn : { 1.0, -1.0 })
 				{
 					const HairpinRun H = BusMeetsTheTruckOnAHairpin(Radius, HalfWidth, Turn, 0.5, false, Type);
 					const std::string Where = std::string(Type) + " on a bend of radius " + Show(Radius) + ", road half width " + Show(HalfWidth) + ", turn " + Show(Turn);
 					HTS_CHECK_MSG(H.Overlaps == 0, Where + ": into the truck " + Show(H.Overlaps) + " steps, deepest " + Show(H.Deepest) + " m" + H.AtDeepest);
-					const bool bRoom = HalfWidth >= 3.5 && (std::string(Type) != "Hill bus" || Radius >= 60.0);
+					const bool bRoom = HalfWidth >= 3.5 && (std::string(Type) != "Hill bus" || (Radius >= 60.0 && HalfWidth >= 3.75));
 					if (bRoom) HTS_CHECK_MSG(H.bPassed, Where + ": did not get past the truck where there is room");
 				}
 }
@@ -1047,4 +1053,44 @@ HTS_TEST(Player_TheHalvesSurviveEveryBrokenInput)
 	RoadLocator Empty;
 	HTS_CHECK_EQ(Empty.MakePlayerParts(On.XY(), On.Z, Vec2(1.0, 0.0), Vec2(0.0, 0.0), 4.8, 1.25, -1, Out), 0);
 	HTS_CHECK(Out.empty() && !Empty.MergePlayerParts(Out, M));
+}
+
+/** Debugging aid: --filter Debug_HairpinRun --set hairpin=1 --set type=Hatchback --set radius=25 --set hw=3.5 --set turn=1 --set trace=1. */
+HTS_TEST(Debug_HairpinRun)
+{
+	if (HtsTest::Setting("hairpin").empty()) return; // only when asked for
+	const std::string Type = HtsTest::Setting("type", "Hatchback") == "bus" ? std::string("Hill bus") : HtsTest::Setting("type", "Hatchback"); // "bus": the runner splits arguments at spaces
+	const HairpinRun H = BusMeetsTheTruckOnAHairpin(std::stod(HtsTest::Setting("radius", "25")), std::stod(HtsTest::Setting("hw", "3.5")), std::stod(HtsTest::Setting("turn", "1")),
+		std::stod(HtsTest::Setting("at", "0.5")), false, Type.c_str(), !HtsTest::Setting("halves").empty());
+	std::printf("    passed %d, overlaps %d, closest %.2f\n", H.bPassed ? 1 : 0, H.Overlaps, H.Closest);
+}
+
+HTS_TEST(Player_TheBodyKeepsTheTrucksOwnShapeForTheMeetings)
+{
+	// Phase 3 (30 Oct 2026): the contact test and the old rules use the bend allowance of the body (its corners' swing on the arc), the meetings take
+	// the bend from the road themselves (the swept band): they get the truck's own shape. Counting the bend twice made a car wait for a parked truck it
+	// had room to pass (Player_TheHairpinRuleStillLetsTrafficPassWhereThereIsRoom)
+	for (const double Turn : { 1.0, -1.0 })
+	{
+		WorldRig R(Hairpin(10.0, 3.5, Turn));
+		RoadLocator L;
+		L.Build(R.Net);
+		const Road& Rd = R.Net.RoadOf(0);
+		const double S = 100.0 + Pi * 5.0, D = R.Net.LaneCoreD(0, 1, 0, S);
+		const Vec3 P = Rd.Pos(S, D);
+		Body B;
+		HTS_REQUIRE(L.MakePlayerBody(P.XY(), P.Z, Rd.Tangent(S), Vec2(0.0, 0.0), 4.8, 1.25, -1, B));
+		HTS_CHECK_MSG(B.HalfWidth > 1.25 + 0.5, "the contact body has the swing: " + Show(B.HalfWidth));
+		HTS_CHECK_NEAR(B.ShapeHalfWidth, 1.25, 0.1);
+		HTS_CHECK_NEAR(B.ShapeHalfLen, 4.8, 0.1);
+		HTS_CHECK_NEAR(B.ShapeD, D, 0.1);
+		// the halves: their merged cover is longer, wider and off the truck's middle on the bend; the shape is still the truck's
+		std::vector<Body> Halves;
+		Body M;
+		HTS_REQUIRE(L.MakePlayerParts(P.XY(), P.Z, Rd.Tangent(S), Vec2(0.0, 0.0), 4.8, 1.25, -1, Halves) == 2 && L.MergePlayerParts(Halves, M));
+		HTS_CHECK_NEAR(M.ShapeHalfWidth, 1.25, 0.1);
+		HTS_CHECK_NEAR(M.ShapeHalfLen, 4.8, 0.1);
+		HTS_CHECK_NEAR(M.ShapeD, D, 0.1);
+		HTS_CHECK_MSG(std::fabs(M.D - D) > 0.2 || M.HalfLen > 5.0 || M.HalfWidth > 1.75, "the cover itself is not the truck's shape on a 10 m hairpin");
+	}
 }

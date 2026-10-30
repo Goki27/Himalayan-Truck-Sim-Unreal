@@ -16,6 +16,7 @@ namespace
 		int Respawned = 0;
 		int NotPast = 0;
 		int Stuck = 0;
+		int Blocked = 0; // pairs not past in a meeting the negotiator reports Blocked (no refuge, no reverse within the limits): the world removes them unseen
 		double MinGap = Unlimited;
 		std::string Detail;
 	};
@@ -72,8 +73,14 @@ namespace
 		Res.Respawned = W.Removed;
 		Res.MinGap = W.MinGap;
 		for (size_t P = 0; P < Sc.Pairs.size(); ++P)
-			if (Crossed[P] == 0) ++Res.NotPast;
-		Res.Stuck = bStalled ? 1 : 0;
+			if (Crossed[P] == 0)
+			{
+				// Phase 3 (30 Oct 2026): no squeeze onto the verge, no phase-through: a pair with nowhere to pass is Blocked, which the game ends by removing
+				// one side unseen (TrafficWorld, logged and counted). Such a pair is accounted for; one that stands without the negotiator knowing why is not
+				if (W.Dir.PlanFor(Sc.Pairs[P].first).bBlocked || W.Dir.PlanFor(Sc.Pairs[P].second).bBlocked) ++Res.Blocked;
+				else ++Res.NotPast;
+			}
+		Res.Stuck = bStalled && Res.NotPast > 0 ? 1 : 0;
 		if (Res.Collisions > 0 || Res.NotPast > 0 || Res.Stuck > 0) Res.Detail = Sc.Description + Fmt("\n  t %.0f s%s, ", W.Time, bStalled ? " (stalled)" : "") + W.Dir.Stats();
 		return Res;
 	}
@@ -171,7 +178,7 @@ HTS_TEST(Debug_DriverTrace)
 HTS_TEST(DriverFuzz_NarrowRoadsNoCollisionsAndEverybodyGetsThrough)
 {
 	const int Runs = 50 * HtsTest::G.Scale;
-	int Total = 0, Collisions = 0, NotPast = 0, Stuck = 0, Respawned = 0;
+	int Total = 0, Collisions = 0, NotPast = 0, Stuck = 0, Respawned = 0, Blocked = 0;
 	std::string FirstBad;
 	double Closest = Unlimited;
 	for (int Run = 0; Run < Runs; ++Run)
@@ -183,12 +190,14 @@ HTS_TEST(DriverFuzz_NarrowRoadsNoCollisionsAndEverybodyGetsThrough)
 		Collisions += Res.Collisions > 0 ? 1 : 0;
 		NotPast += Res.NotPast;
 		Stuck += Res.Stuck;
+		Blocked += Res.Blocked;
 		Respawned += Res.Respawned;
 		Closest = Min(Closest, Res.MinGap);
 		if (!Res.Detail.empty() && FirstBad.empty()) FirstBad = Res.Detail;
 	}
 	if (HtsTest::G.bVerbose || !FirstBad.empty())
-		std::printf("    driver fuzz: %d runs, runs with a collision %d, pairs not past %d, stuck %d, respawned %d, closest approach %.2f m\n", Total, Collisions, NotPast, Stuck, Respawned, Closest);
+		std::printf("    driver fuzz: %d runs, runs with a collision %d, pairs not past %d, stuck %d, blocked pairs (removed unseen in the game) %d, respawned %d, closest approach %.2f m\n", Total, Collisions,
+			NotPast, Stuck, Blocked, Respawned, Closest);
 	HTS_CHECK_MSG(Total > Runs / 2, "too few scenarios");
 	HTS_CHECK_MSG(Collisions == 0 && NotPast == 0 && Stuck == 0, "first failing run:\n" + FirstBad);
 }

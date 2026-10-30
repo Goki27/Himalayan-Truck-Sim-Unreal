@@ -96,7 +96,7 @@ namespace HtsTestUtil
 					Want = Min(8.0, Pl.SpeedCap);
 					if (!IsNaN(Pl.StopAtS))
 					{
-						const double StopIn = (Pl.StopAtS - Pt.S) * Pt.Dir;
+						const double StopIn = (Pl.StopAtS - Pt.S) * Pt.Dir - Pt.HalfLen; // the front stops at StopAtS
 						Want = StopIn > 0.2 ? Min(Want, std::sqrt(2.0 * 2.5 * StopIn)) : 0.0;
 					}
 				}

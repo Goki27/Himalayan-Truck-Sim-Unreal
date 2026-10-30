@@ -319,7 +319,8 @@ HTS_TEST(Scenario12_BlindCorner)
 	HTS_REQUIRE(Sc->FirstMeeting() != nullptr);
 	HTS_CHECK(Sc->Agents[0].bHonked && Sc->Agents[1].bHonked);
 	// the meeting starts only once they can see each other over the terrain, and the spur did hide them while they were already close
-	HTS_CHECK_MSG(bSawAtStart || GapAtStart < 10.0, Show(GapAtStart)); // seen over the terrain, or close enough to hear the horn round a fully blind bend
+	// seen over the terrain, close enough to hear the horn round a fully blind bend, or (Phase 3 wiring) started by the section reservation: no refuge between them
+	HTS_CHECK_MSG(bSawAtStart || GapAtStart < 10.0 || Sc->FirstMeeting()->bReserved, Show(GapAtStart));
 	HTS_CHECK(bHiddenWhileClose);
 }
 
@@ -519,4 +520,23 @@ HTS_TEST(Scenario20_MultipleApproachingVehicles)
 		HTS_CHECK_EQ(Sc.YielderLead(), 2);
 		HTS_CHECK(Sc.Visited(2, NegState::Refuge) && Sc.Visited(3, NegState::Refuge));
 	}
+}
+
+// 21 (Phase 3 port of Meeting_C01/C02, 30 Oct 2026). The only passing place is on the climber's side; the law makes the downhill car give way (Reg 21(1)).
+// It does not cross the road into the bay: it stops at its own edge opposite the passing place and the climber swings into the bay to pass ("wait opposite
+// a passing place on your right", UK Highway Code rule 155, the practice of single-track roads)
+HTS_TEST(Scenario21_WaitOppositeAPassingPlace)
+{
+	RealRoad R = Straight(500.0, 3.75);
+	R.Height = [](double S) { return 0.06 * S; };
+	R.Bays = { Bay{ 230.0, 275.0, -1, 3.75 } };
+	Scenario Sc("21_wait_opposite", R);
+	Sc.Add(1, "climber", Env(VehicleClass::Car), 40.0, 1, 11.0, 11.0, 490.0);
+	Sc.Add(2, "descender", Env(VehicleClass::Car), 460.0, -1, 11.0, 11.0, 10.0);
+	const bool bOk = Sc.Run(150.0);
+	Judge(Sc, bOk);
+	HTS_REQUIRE(Sc.FirstMeeting() != nullptr);
+	HTS_CHECK_EQ(Sc.YielderLead(), 2);
+	HTS_CHECK(Sc.Visited(1, NegState::Pass));
+	HTS_CHECK(Sc.MinClearance >= 0.3 - 1e-6);
 }
