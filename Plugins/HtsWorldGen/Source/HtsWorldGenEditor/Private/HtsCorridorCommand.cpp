@@ -1,10 +1,12 @@
 #include "HtsCorridor.h"
+#include "HtsCorridorLevel.h"
 #include "HtsCorridorOsm.h"
 #include "HtsTerrainGen.h"
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
@@ -158,6 +160,49 @@ namespace
 		return Failed == 0 ? 0 : 5;
 	}
 
+	/**
+	 * -Task=CreateCorridorLevel -Terrain=<terrain.json of CorridorBuild> -Map=/Game/HimalayanTruckSim/Maps/Corridor/<Name> [-Material=<landscape material>] : a NEW World Partition map with the
+	 * 1:1 terrain and a player start on the route (HtsCorridorLevel.h). Refuses an existing map and every path outside the corridor folder; Kumaon is never loaded.
+	 */
+	int32 CreateCorridorLevelMain(const FString& Params)
+	{
+		FString Terrain, Map, Material = TEXT("/Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto");
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CreateCorridorLevel -Terrain=<terrain.json> -Map=%s<Name> [-Material=<path>]"), HtsCorridorLevel::MapFolder);
+			return 1;
+		}
+		FParse::Value(*Params, TEXT("Material="), Material);
+		if (!Material.IsEmpty() && !Material.Contains(TEXT("."))) Material += TEXT(".") + FPackageName::GetShortName(Material);
+		HtsCorridorLevel::FPlan P; FString Err, Report;
+		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level: %s"), *Err); return 3; }
+		const bool bOk = HtsCorridorLevel::CreateLevel(P, Material, Report, Err);
+		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: %s"), *Report);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: %s made from %s"), *P.Map, *P.R16);
+		return 0;
+	}
+
+	/** -Task=CheckCorridorLevel -Terrain=<terrain.json> -Map=<the map> : opens the saved corridor map again and checks it against the .r16 (HtsCorridorLevel::CheckLevel). Changes nothing. */
+	int32 CheckCorridorLevelMain(const FString& Params)
+	{
+		FString Terrain, Map;
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CheckCorridorLevel -Terrain=<terrain.json> -Map=%s<Name>"), HtsCorridorLevel::MapFolder);
+			return 1;
+		}
+		HtsCorridorLevel::FPlan P; FString Err, Report;
+		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level check: %s"), *Err); return 3; }
+		const bool bOk = HtsCorridorLevel::CheckLevel(P, Report, Err);
+		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level check: %s"), *Report);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level check: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level check: PASS %s"), *P.Map);
+		return 0;
+	}
+
 	FHtsCommandRegistrar GCorridorExtract(TEXT("CorridorExtract"), &CorridorExtractMain);
+	FHtsCommandRegistrar GCheckCorridorLevel(TEXT("CheckCorridorLevel"), &CheckCorridorLevelMain);
+	FHtsCommandRegistrar GCreateCorridorLevel(TEXT("CreateCorridorLevel"), &CreateCorridorLevelMain);
 	FHtsCommandRegistrar GCorridorBuild(TEXT("CorridorBuild"), &CorridorBuildMain);
 }

@@ -1,6 +1,7 @@
 #include "HtsAcceptance.h"
 #include "HtsRoadClasses.h"
 #include "HtsCorridor.h"
+#include "HtsCorridorLevel.h"
 #include "HtsCorridorOsm.h"
 #include "HtsGeodesy.h"
 #include "HtsRoadWidth.h"
@@ -196,6 +197,7 @@ namespace HtsCorridorTests
 #include "HtsCorridorOsmTests.inc"
 #include "HtsCorridorBuildTests.inc"
 #include "HtsN40Tests.inc"
+#include "HtsCorridorLevelTests.inc"
 
 	int32 Main(const FString& Params)
 	{
@@ -212,6 +214,7 @@ namespace HtsCorridorTests
 		CorridorBuildSynthetic(C, Work, Catalogue);
 		CorridorTerrain(C, Work);
 		N40Baseline(C, Work);
+		CorridorLevel(C, Work);
 		for (const FString& L : C.Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %s"), *L);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %d checks, %d failed: %s"), C.Run, C.Failed, C.Failed == 0 ? TEXT("PASS") : TEXT("FAIL"));
 		return C.Failed == 0 ? 0 : 5;

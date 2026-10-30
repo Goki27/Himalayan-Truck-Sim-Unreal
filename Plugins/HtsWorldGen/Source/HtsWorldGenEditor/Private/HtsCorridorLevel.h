@@ -1,0 +1,54 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/**
+ * The real-scale corridor's own level (route A of 30 Oct 2026): a NEW World Partition map in /Game/HimalayanTruckSim/Maps/Corridor/ with the 1:1 terrain that -Task=CorridorBuild wrote
+ * (terrain.json + terrain.r16) and a player start on the route. The Kumaon map is never opened, loaded or written: the map path is checked against the corridor folder, an existing map
+ * is refused, and the commandlet saves only what it made.
+ *
+ * Axes: the corridor grid is x east, y north, z up in metres (transverse Mercator at 1:1, HtsCorridor.h); the level is Unreal's +X east, +Y south, +Z up in cm (the Kumaon convention,
+ * HtsGeoRef.h). Grid (x, y, z) m = Unreal (100 x, -100 y, 100 z) cm. No game scale anywhere.
+ */
+namespace HtsCorridorLevel
+{
+	extern const TCHAR* const MapFolder;           // "/Game/HimalayanTruckSim/Maps/Corridor/"
+
+	struct FPlan
+	{
+		FString Map, R16, Name;
+		int32 Verts = 0;
+		double QuadM = 0.0, X0 = 0.0, Y0 = 0.0, ActorZM = 0.0, ZScale = 0.0;
+		bool bStart = false;
+		FVector3d StartGrid = FVector3d::ZeroVector;   // the route's first point, grid metres (z = the processed road)
+		double StartYawDeg = 0.0;
+		FVector CornerCm() const;                      // landscape actor location = the north-west vertex
+		FVector ScaleCm() const;                       // landscape actor scale
+	};
+
+	/** Grid metres (x east, y north, z up) -> Unreal cm (+X east, +Y south, +Z up). */
+	FVector GridToWorldCm(double X, double Y, double Z);
+
+	/** Unreal yaw (degrees, from +X toward +Y) of a grid direction (Dx east, Dy north). */
+	double GridYawDeg(double Dx, double Dy);
+
+	/** The map is a single name of letters, digits and _ directly in MapFolder. */
+	bool CheckMapPath(const FString& Map, FString& OutError);
+
+	/** Reads and checks terrain.json and the .r16 beside it (same base name): size 254 k + 1 vertices, positive quad and z scale, the file length. Nothing is made. */
+	bool ReadPlan(const FString& TerrainJson, const FString& Map, FPlan& Out, FString& OutError);
+
+	/** Unreal position (cm) of landscape vertex (Col, Row) holding the value V. */
+	FVector VertexWorldCm(const FPlan& P, int32 Col, int32 Row, uint16 V);
+
+	/** The player start: above the road at the route's first point, and never inside the terrain (the smoothed road can lie below the DEM): 2 m above the higher of the two. */
+	FVector StartWorldCm(const FPlan& P, const TArray<uint16>& Heights);
+
+	/** Makes the map: new World Partition world, the landscape from the .r16 (2 x 127-quad sections per component, 2 x 2 components per streaming proxy, as Kumaon), the material
+	 *  when MaterialPath loads, the player start, saved; then reads the heights back from the saved landscape at sample vertices. OutReport is one JSON text. */
+	bool CreateLevel(const FPlan& P, const FString& MaterialPath, FString& OutReport, FString& OutError);
+
+	/** Opens the saved map again (no other map is touched), loads its streaming proxies and the player start, and checks: one landscape, every component, the collision heights at
+	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. The proof that the SAVED map holds the 1:1 terrain. */
+	bool CheckLevel(const FPlan& P, FString& OutReport, FString& OutError);
+}

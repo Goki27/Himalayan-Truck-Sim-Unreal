@@ -1,0 +1,90 @@
+// The corridor level's plan (HtsCorridorLevel.h): included by HtsCorridorSelfTest.cpp inside namespace HtsCorridorTests. The engine half (new map, landscape, save) is checked by the
+// command itself on every run (read-back of the heights after the save) and by the runs in Docs/ROAD_SOURCE_FORENSICS.md.
+
+namespace
+{
+	/** A 255 x 255 terrain on disk (one 254-quad component + 1): a ramp rising 1 step per column, the JSON as SaveTerrain writes it. */
+	bool LevWriteTerrain(const FString& Dir, int32 Verts, int32 R16Bytes, const FString& JsonBody, FString& OutJson)
+	{
+		TArray<uint8> B; B.SetNumZeroed(R16Bytes);
+		for (int32 i = 0; i + 1 < R16Bytes; i += 2) { const int32 Col = (i / 2) % FMath::Max(Verts, 1); const uint16 V = uint16(32768 + Col); B[i] = uint8(V & 0xff); B[i + 1] = uint8(V >> 8); }
+		OutJson = Dir / TEXT("lev_terrain.json");
+		return FFileHelper::SaveArrayToFile(B, *(Dir / TEXT("lev_terrain.r16"))) && FFileHelper::SaveStringToFile(JsonBody, *OutJson);
+	}
+
+	FString LevJson(int32 Verts, const TCHAR* Quad = TEXT("4.0"), const TCHAR* ZScale = TEXT("280.0"), const TCHAR* Start = TEXT(",\"start\":{\"x\":10.0,\"y\":-20.0,\"z\":1490.0,\"dx\":0.0,\"dy\":-1.0}"))
+	{
+		return FString::Printf(TEXT("{\"name\":\"lev\",\"verts\":%d,\"quad_m\":%s,\"x0_m\":-508.0,\"y0_m\":508.0,\"actor_z_m\":1500.0,\"z_scale\":%s%s}"), Verts, Quad, ZScale, Start);
+	}
+}
+
+void CorridorLevel(FChecks& C, const FString& Work)
+{
+	using namespace HtsCorridorLevel;
+	const FString Map = FString(MapFolder) + TEXT("AlmoraRanikhet");
+	FString Err, J;
+
+	// L1 map path: only a new map in the corridor folder, never Kumaon or anything outside
+	C.Check(CheckMapPath(Map, Err), FString::Printf(TEXT("L1 %s is accepted (%s)"), *Map, *Err));
+	C.Check(!CheckMapPath(TEXT("/Game/HimalayanTruckSim/Maps/Kumaon"), Err), TEXT("L1 the Kumaon map is refused"));
+	C.Check(!CheckMapPath(TEXT("/Game/HimalayanTruckSim/Maps/Corridor_X"), Err), TEXT("L1 a map beside the corridor folder is refused"));
+	C.Check(!CheckMapPath(FString(MapFolder), Err), TEXT("L1 an empty map name is refused"));
+	C.Check(!CheckMapPath(FString(MapFolder) + TEXT("../Kumaon"), Err), TEXT("L1 a path that climbs out of the folder is refused"));
+	C.Check(!CheckMapPath(FString(MapFolder) + TEXT("a/b"), Err), TEXT("L1 a sub folder is refused (one flat folder)"));
+	C.Check(!CheckMapPath(FString(MapFolder) + TEXT("Almora Ranikhet"), Err), TEXT("L1 a name with a space is refused"));
+	C.Check(CheckMapPath(TEXT("/game/himalayantrucksim/maps/corridor/X"), Err), TEXT("L1 package paths are case-insensitive in Unreal: lower case is the same folder"));
+
+	// L2 axes: grid x east, y north (metres) -> Unreal +X east, +Y south (cm); yaw from +X toward +Y
+	C.Check(GridToWorldCm(10.0, 20.0, 30.0).Equals(FVector(1000.0, -2000.0, 3000.0), 1e-9), TEXT("L2 grid (10 E, 20 N, 30 up) m = Unreal (1000, -2000, 3000) cm: north is -Y"));
+	C.Near(GridYawDeg(1.0, 0.0), 0.0, 1e-9, TEXT("L2 heading east = yaw 0"));
+	C.Near(GridYawDeg(0.0, -1.0), 90.0, 1e-9, TEXT("L2 heading south = yaw 90"));
+	C.Near(GridYawDeg(0.0, 1.0), -90.0, 1e-9, TEXT("L2 heading north = yaw -90"));
+	C.Near(FMath::Abs(GridYawDeg(-1.0, 0.0)), 180.0, 1e-9, TEXT("L2 heading west = yaw 180"));
+
+	// L3 a good plan: the landscape transform puts every vertex where the grid says, at 1:1
+	FPlan P;
+	const bool bOk = LevWriteTerrain(Work, 255, 255 * 255 * 2, LevJson(255), J) && ReadPlan(J, Map, P, Err);
+	C.Check(bOk, FString::Printf(TEXT("L3 a 255-vertex terrain is read (%s)"), *Err));
+	if (bOk)
+	{
+		C.Check(P.Verts == 255 && P.Map == Map && P.R16.EndsWith(TEXT("lev_terrain.r16")), TEXT("L3 size, map, and the .r16 beside the JSON"));
+		C.Check(P.CornerCm().Equals(FVector(-50800.0, -50800.0, 150000.0), 1e-6), TEXT("L3 corner = the north-west vertex: (x0, -y0, actor z) in cm"));
+		C.Check(P.ScaleCm().Equals(FVector(400.0, 400.0, 280.0), 1e-9), TEXT("L3 scale = quad m x 100 horizontally, z_scale vertically (no game factor)"));
+		double Worst = 0.0;
+		const int32 Cs[] = { 0, 7, 254 };
+		for (int32 Col : Cs) for (int32 Row : Cs)
+		{
+			const uint16 V = uint16(32768 + 100 * Row - Col);
+			const double HeightM = P.ActorZM + (double(V) - 32768.0) * P.ZScale / 12800.0;          // FTerrain::HeightM
+			const FVector Want = GridToWorldCm(P.X0 + Col * P.QuadM, P.Y0 - Row * P.QuadM, HeightM);
+			Worst = FMath::Max(Worst, (VertexWorldCm(P, Col, Row, V) - Want).Size());
+		}
+		C.Check(Worst < 1e-6, FString::Printf(TEXT("L3 landscape vertex (col, row, value) = the grid point at the DEM height (worst %.3g cm)"), Worst));
+		C.Check(P.bStart, TEXT("L3 the route start is read"));
+
+		// L4 player start: on the road, never inside the terrain (the processed road may lie below the DEM)
+		TArray<uint16> H; H.Init(32768, 255 * 255);                       // terrain 1500 m everywhere
+		FPlan Low = P; Low.StartGrid.Z = 1490.0;
+		FPlan High = P; High.StartGrid.Z = 1510.0;
+		C.Near(StartWorldCm(Low, H).Z, (1500.0 + 2.0) * 100.0, 1e-6, TEXT("L4 a road 10 m under the terrain: start 2 m above the terrain"));
+		C.Near(StartWorldCm(High, H).Z, (1510.0 + 2.0) * 100.0, 1e-6, TEXT("L4 a road on a bridge 10 m above: start 2 m above the road"));
+		C.Check(FMath::IsNearlyEqual(StartWorldCm(P, H).X, 1000.0) && FMath::IsNearlyEqual(StartWorldCm(P, H).Y, 2000.0), TEXT("L4 start (10 E, -20 N) m = Unreal (1000, 2000) cm"));
+		C.Near(P.StartYawDeg, 90.0, 1e-9, TEXT("L4 the start faces along the route (south here)"));
+		FPlan Out = P; Out.StartGrid.X = 1.0e6;
+		C.Near(StartWorldCm(Out, H).Z, (1500.0 + 2.0) * 100.0, 1e-6, TEXT("L4 a start outside the square reads the nearest edge (no read out of bounds)"));
+	}
+
+	// L5 break: everything wrong in the input is refused BEFORE a map is made
+	FPlan X;
+	C.Check(!ReadPlan(Work / TEXT("no_such.json"), Map, X, Err), TEXT("L5 a missing JSON is refused"));
+	C.Check(LevWriteTerrain(Work, 257, 257 * 257 * 2, LevJson(257), J) && !ReadPlan(J, Map, X, Err) && Err.Contains(TEXT("254")), TEXT("L5 257 vertices (not 254 k + 1) is refused with the reason"));
+	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2 - 2, LevJson(255), J) && !ReadPlan(J, Map, X, Err) && Err.Contains(TEXT("bytes")), TEXT("L5 a short .r16 is refused"));
+	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2, LevJson(255, TEXT("0.0")), J) && !ReadPlan(J, Map, X, Err), TEXT("L5 quad 0 is refused"));
+	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2, LevJson(255, TEXT("4.0"), TEXT("-1.0")), J) && !ReadPlan(J, Map, X, Err), TEXT("L5 a negative z scale is refused"));
+	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2, LevJson(255, TEXT("\"4\"")), J) && !ReadPlan(J, Map, X, Err), TEXT("L5 a quad given as text is refused"));
+	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2, TEXT("{\"verts\":255,"), J) && !ReadPlan(J, Map, X, Err), TEXT("L5 broken JSON is refused"));
+	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2, LevJson(255, TEXT("4.0"), TEXT("280.0"), TEXT("")), J) && ReadPlan(J, Map, X, Err) && !X.bStart, TEXT("L5 no start in the JSON: the plan is read, no player start"));
+	C.Check(LevWriteTerrain(Work, 255, 255 * 255 * 2, LevJson(255), J) && !ReadPlan(J, TEXT("/Game/HimalayanTruckSim/Maps/Kumaon"), X, Err), TEXT("L5 the plan refuses the Kumaon map"));
+	IFileManager::Get().Delete(*(Work / TEXT("lev_terrain.r16")));
+	C.Check(!ReadPlan(J, Map, X, Err), TEXT("L5 a missing .r16 is refused"));
+}
