@@ -223,6 +223,32 @@ def run():
         hz = max(c.z for c in ink) - min(c.z for c in ink); wy = max(c.y for c in ink) - min(c.y for c in ink)
         check('speed numerals height %d (Fig 14.37: 225 mm)' % v, abs(hz - 0.225) <= 0.012, '%.3f' % hz)
         check('speed numerals width %d (Fig 14.37: "50" 335 mm)' % v, wy <= 0.335 + 0.005 and wy >= 0.25, '%.3f' % wy)
+    # circular plates: the ring and the field do not overlap in one plane (they z-fought in UE, frame of 31 Oct): the faces of the plate layer add up to one disc
+    for n in ('SM_HTS_Rd_SignM_Horn', 'SM_HTS_Rd_SignM_NoOvertake', 'SM_HTS_Rd_SignM_Speed50', 'SM_HTS_Rd_SignM_Blank'):
+        me = bpy.data.meshes.get(n)
+        if not me: continue
+        layer = [p for p in me.polygons if p.normal.x < -0.9 and K.PLATE_X - 0.002 < p.center.x < K.PLATE_X + 0.0005]
+        area = sum(p.area for p in layer); disc = math.pi * (K.CIR_D / 2) ** 2
+        check('one plate layer, no overlap ' + n, abs(area - disc) < 0.03 * disc, 'faces %.4f m2, disc %.4f m2' % (area, disc))
+    for n in ('SM_HTS_Rd_SignW_Blank', 'SM_HTS_Rd_SignW_HairpinL', 'SM_HTS_Rd_SignW_CurveR'):
+        me = bpy.data.meshes.get(n)
+        if not me: continue
+        layer = [p for p in me.polygons if p.normal.x < -0.9 and K.PLATE_X - 0.002 < p.center.x < K.PLATE_X + 0.0005]
+        area = sum(p.area for p in layer); tri = K.TRI_SIDE ** 2 * math.sqrt(3) / 4
+        check('one plate layer, no overlap ' + n, abs(area - tri) < 0.03 * tri, 'faces %.4f m2, triangle %.4f m2' % (area, tri))
+    # IRC:67-2012 cl.14.11.1 / Fig 14.57: a compulsory sign is a blue disc with a 2 mm white border and a white symbol; the horn's bell points left (-u, the viewer's left = +Y)
+    me = bpy.data.meshes.get('SM_HTS_Rd_SignM_Horn')
+    if me:
+        col = me.color_attributes.get('Col')
+        def mean_col(poly): return [sum(col.data[li].color[k] for li in poly.loop_indices) / len(poly.loop_indices) for k in range(3)]
+        front = [poly for poly in me.polygons if poly.normal.x < -0.9 and poly.center.z > 2.0]
+        blue = sum(p.area for p in front if (lambda c: c[2] > 0.15 and c[2] > 2 * c[0] and c[2] > 1.5 * c[1])(mean_col(p)))   # blue dominant (the colours are stored linear: 0.60 sRGB reads ~0.32)
+        red = sum(p.area for p in front if (lambda c: c[0] > 0.45 and c[1] < 0.2)(mean_col(p)))
+        white = [p for p in front if me.materials[p.material_index].name == 'M_HTS_Infra_Paint' and min(mean_col(p)) > 0.6 and p.center.x < K.PLATE_X - 0.002]   # white paint on the symbol layer, in front of the disc
+        check('horn sign blue disc, no red (IRC:67-2012 cl.14.11.1)', blue > 0.2 and red < 1e-6, 'blue %.3f red %.3f m2' % (blue, red))
+        bell_y = max((v for p in white for v in (me.vertices[i].co.y for i in p.vertices)), default=0.0)
+        bulb_y = min((v for p in white for v in (me.vertices[i].co.y for i in p.vertices)), default=0.0)
+        check('horn symbol white, bell to the left (Fig 14.57)', white and bell_y > 0.08 and bulb_y < -0.08, '%d white faces, y %.3f .. %.3f' % (len(white), bulb_y, bell_y))
     me = bpy.data.meshes.get('SM_HTS_Rd_KmStone_MDR')
     if me:
         dome = loop_colours_at(me, 0.50, 0.66, 'M_HTS_Infra_Paint')

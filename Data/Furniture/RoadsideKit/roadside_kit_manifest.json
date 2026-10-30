@@ -3,7 +3,7 @@
  "version": 1,
  "units": "m",
  "convention": "Z up, travel / front +X, left +Y, origin on the ground",
- "generated": "2026-10-31 02:31",
+ "generated": "2026-10-31 03:57",
  "pieces": {
   "SM_HTS_Rd_KmStone_NH": {
    "group": "stone",
@@ -269,7 +269,7 @@
   },
   "SM_HTS_Rd_SignW_Blank": {
    "group": "sign",
-   "tris": 289,
+   "tris": 294,
    "size": [
     0.1,
     0.6,
@@ -293,7 +293,7 @@
   },
   "SM_HTS_Rd_SignW_HairpinL": {
    "group": "sign",
-   "tris": 396,
+   "tris": 401,
    "size": [
     0.1,
     0.6,
@@ -318,7 +318,7 @@
   },
   "SM_HTS_Rd_SignW_HairpinR": {
    "group": "sign",
-   "tris": 396,
+   "tris": 401,
    "size": [
     0.1,
     0.6,
@@ -343,7 +343,7 @@
   },
   "SM_HTS_Rd_SignW_CurveL": {
    "group": "sign",
-   "tris": 380,
+   "tris": 385,
    "size": [
     0.1,
     0.6,
@@ -368,7 +368,7 @@
   },
   "SM_HTS_Rd_SignW_CurveR": {
    "group": "sign",
-   "tris": 380,
+   "tris": 385,
    "size": [
     0.1,
     0.6,
@@ -393,7 +393,7 @@
   },
   "SM_HTS_Rd_SignW_Bends": {
    "group": "sign",
-   "tris": 412,
+   "tris": 417,
    "size": [
     0.1,
     0.6,
@@ -418,7 +418,7 @@
   },
   "SM_HTS_Rd_SignW_NarrowRoad": {
    "group": "sign",
-   "tris": 325,
+   "tris": 330,
    "size": [
     0.1,
     0.6,
@@ -443,7 +443,7 @@
   },
   "SM_HTS_Rd_SignW_SteepDown": {
    "group": "sign",
-   "tris": 290,
+   "tris": 295,
    "size": [
     0.1,
     0.6,
@@ -468,7 +468,7 @@
   },
   "SM_HTS_Rd_SignW_FallingRocks": {
    "group": "sign",
-   "tris": 307,
+   "tris": 312,
    "size": [
     0.1,
     0.6,
@@ -493,7 +493,7 @@
   },
   "SM_HTS_Rd_SignM_Blank": {
    "group": "sign",
-   "tris": 474,
+   "tris": 516,
    "size": [
     0.1,
     0.6,
@@ -517,7 +517,7 @@
   },
   "SM_HTS_Rd_SignM_Horn": {
    "group": "sign",
-   "tris": 480,
+   "tris": 522,
    "size": [
     0.1,
     0.6,
@@ -533,16 +533,15 @@
    ],
    "slots": [
     "M_HTS_Infra_Paint",
-    "M_HTS_Infra_Metal",
-    "M_HTS_Sign_Black"
+    "M_HTS_Infra_Metal"
    ],
    "collision_boxes": 0,
-   "note": "compulsory sound horn, Fig 14.57",
+   "note": "compulsory sound horn, IRC:67-2012 Fig 14.57 (blue, cl.14.11.1)",
    "folder": "signs"
   },
   "SM_HTS_Rd_SignM_NoOvertake": {
    "group": "sign",
-   "tris": 490,
+   "tris": 532,
    "size": [
     0.1,
     0.6,
@@ -1774,7 +1773,7 @@
   },
   "SM_HTS_Rd_SignW_MenAtWork": {
    "group": "sign",
-   "tris": 321,
+   "tris": 326,
    "size": [
     0.1,
     0.6,
@@ -1799,7 +1798,7 @@
   },
   "SM_HTS_Rd_SignW_Gravel": {
    "group": "sign",
-   "tris": 341,
+   "tris": 346,
    "size": [
     0.1,
     0.6,
@@ -1824,7 +1823,7 @@
   },
   "SM_HTS_Rd_SignW_Slippery": {
    "group": "sign",
-   "tris": 405,
+   "tris": 410,
    "size": [
     0.1,
     0.6,
@@ -1849,7 +1848,7 @@
   },
   "SM_HTS_Rd_SignW_SpeedBreaker": {
    "group": "sign",
-   "tris": 302,
+   "tris": 307,
    "size": [
     0.1,
     0.6,
@@ -1874,7 +1873,7 @@
   },
   "SM_HTS_Rd_SignW_School": {
    "group": "sign",
-   "tris": 347,
+   "tris": 352,
    "size": [
     0.1,
     0.6,
@@ -1899,7 +1898,7 @@
   },
   "SM_HTS_Rd_SignW_Cattle": {
    "group": "sign",
-   "tris": 307,
+   "tris": 312,
    "size": [
     0.1,
     0.6,
@@ -1924,7 +1923,7 @@
   },
   "SM_HTS_Rd_SignW_NarrowBridge": {
    "group": "sign",
-   "tris": 333,
+   "tris": 338,
    "size": [
     0.1,
     0.6,
@@ -1949,7 +1948,7 @@
   },
   "SM_HTS_Rd_SignW_SteepUp": {
    "group": "sign",
-   "tris": 290,
+   "tris": 295,
    "size": [
     0.1,
     0.6,
@@ -1974,7 +1973,7 @@
   },
   "SM_HTS_Rd_SignM_Speed20": {
    "group": "sign",
-   "tris": 524,
+   "tris": 566,
    "size": [
     0.1,
     0.6,
@@ -1999,7 +1998,7 @@
   },
   "SM_HTS_Rd_SignM_Speed30": {
    "group": "sign",
-   "tris": 528,
+   "tris": 570,
    "size": [
     0.1,
     0.6,
@@ -2024,7 +2023,7 @@
   },
   "SM_HTS_Rd_SignM_Speed40": {
    "group": "sign",
-   "tris": 515,
+   "tris": 557,
    "size": [
     0.1,
     0.6,
@@ -2049,7 +2048,7 @@
   },
   "SM_HTS_Rd_SignM_Speed50": {
    "group": "sign",
-   "tris": 531,
+   "tris": 573,
    "size": [
     0.1,
     0.6,
@@ -2074,7 +2073,7 @@
   },
   "SM_HTS_Rd_SignM_NoEntry": {
    "group": "sign",
-   "tris": 514,
+   "tris": 556,
    "size": [
     0.1,
     0.6,
@@ -2098,7 +2097,7 @@
   },
   "SM_HTS_Rd_SignM_NoParking": {
    "group": "sign",
-   "tris": 534,
+   "tris": 576,
    "size": [
     0.1,
     0.6,
@@ -2123,7 +2122,7 @@
   },
   "SM_HTS_Rd_SignM_NoTrucks": {
    "group": "sign",
-   "tris": 497,
+   "tris": 539,
    "size": [
     0.1,
     0.6,
@@ -2148,7 +2147,7 @@
   },
   "SM_HTS_Rd_SignM_Height4p5": {
    "group": "sign",
-   "tris": 547,
+   "tris": 589,
    "size": [
     0.1,
     0.6,
@@ -3089,7 +3088,7 @@
   }
  },
  "piece_count": 126,
- "tris_total": 93210,
+ "tris_total": 93757,
  "layout": {
   "wbeam_post_pitch": 2.0,
   "wbeam_min_run_m": 50.0,

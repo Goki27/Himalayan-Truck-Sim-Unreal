@@ -227,6 +227,26 @@ NH 109 (`chainage/NH109.json`):
 
   Chevron boards on the route (as built, 31 Oct): 185 single, 228 double, 308 triple; ar_square 307,754 pieces, audit 0 (code density 374,613, audit 0).
 
+## Frames of M1-E1 (private copy, 31 Oct)
+
+- **Run:** the 31 Oct rules on corridor A (ar_roads, the level of the private copy HtsDevInfra, built before road's I1 shoulders), with the OSM points.
+  - 50,408 pieces, audit 0 failed; RoadsideLevel 50,408 of 50,408 placed, check 0 failed.
+  - The private copy built clean, including the editor command's `-Pois=`.
+- **Frames:** in `claude_temp/env_gap/place/ue/frames`, sheets beside CC photos in `.../sheets`.
+  - m1_horn, m2_speed, h1_hump: alone (no photo of these on file).
+  - b1_shelter and village_aerial: Chaukhutia bus stand and the aerial village road.
+  - r1_shrine: the Jageshwar roadside shrine.
+  - e1_line: the Nainital road.
+  - The ground of the private copy still renders as snow (known, not the placement).
+- **What the frames found, fixed (kit, `check_env_gap_kit.py`):**
+  - The compulsory sound horn sign was a red-ring prohibitory plate with a black horn. IRC:67-2012 cl.14.11.1 / Fig 14.57: a blue disc, 2 mm white border, white horn, bell to the left. Rebuilt.
+  - Every circular and triangular sign (28 plates) had its ring under the field, 0.5 mm apart: it z-fought in UE (the ring colour flooded the plate at road distance). The ring is now an annulus in the same plane as the field.
+  - Re-rendered: the horn plate reads blue and white, the 50 plate red, white and black.
+- **Seen, not fixed:**
+  - The real Jageshwar-road shrine is a taller stacked-stone spire. The kit's Shrine_Stone (1.3 m) is lower: a kit follow-up.
+  - No CC photo of a village bus shelter is on file.
+- **Main import list:** the 28 sign plates, the 4 double / triple chevrons, the 500 mm single and Speed50 (`import_manifest.tsv`; FBX in assets/env_gap/road_accessories, the old ones in claude_temp/env_gap/backup_sign_fbx_20261031).
+
 ## Open (decided by the head on 30 Oct, in work)
 
 - **Road's F-list (31 Oct, Docs/ROAD_FURNITURE_RULES.md):**

@@ -225,21 +225,31 @@ def triangle_plate(name, symbol=None):
     inner = [(-s_in / 2, TRI_BORDER), (s_in / 2, TRI_BORDER), (0.0, TRI_BORDER + h_in)]
     z0 = SIGN_Z0
     off = lambda pts: [(u, v + z0) for u, v in pts]
-    uvface(p, off(outer), PLATE_X - 0.001, 'paint', C['red'])
-    uvface(p, off(inner), PLATE_X - 0.0015, 'paint', C['white'])
-    plate_back(p, off(outer), PLATE_X - 0.001)
+    o, i = off(outer), off(inner)
+    for k in range(3):   # the red border as three trapezoids round the white field, all in one plane (they z-fought in UE when the field lay over a full red triangle)
+        uvface(p, [o[k], o[(k + 1) % 3], i[(k + 1) % 3], i[k]], PLATE_X - 0.001, 'paint', C['red'])
+    uvface(p, i, PLATE_X - 0.001, 'paint', C['white'])
+    plate_back(p, o, PLATE_X - 0.001)
     clamps(p, [z0 + 0.10, z0 + 0.32], PLATE_X + 0.001)
     if symbol: symbol(p, z0, PLATE_X - 0.0025)
     return p
 
 
+def ring_and_field(p, R, border, zc, ring_tint, field_tint, n=40):
+    """The plate face in one plane: an annulus of quads for the ring, the field inside it (no face over another: they z-fought in UE). Returns the outline."""
+    outer = [(R * math.cos(2 * math.pi * k / n), zc + R * math.sin(2 * math.pi * k / n)) for k in range(n)]
+    inner = [((R - border) * math.cos(2 * math.pi * k / n), zc + (R - border) * math.sin(2 * math.pi * k / n)) for k in range(n)]
+    for k in range(n):
+        k1 = (k + 1) % n
+        uvface(p, [outer[k], outer[k1], inner[k1], inner[k]], PLATE_X - 0.001, 'paint', ring_tint)
+    uvface(p, inner, PLATE_X - 0.001, 'paint', field_tint)
+    return outer
+
+
 def circle_plate(name, symbol=None):
     p = Part(name); p.finish = dict(bevel=0.0, seg=1, subdiv=0.0, dirt=0.25)
-    R = CIR_D / 2; zc = SIGN_Z0 + R; n = 40
-    outer = [(R * math.cos(2 * math.pi * k / n), zc + R * math.sin(2 * math.pi * k / n)) for k in range(n)]
-    inner = [((R - CIR_BORDER) * math.cos(2 * math.pi * k / n), zc + (R - CIR_BORDER) * math.sin(2 * math.pi * k / n)) for k in range(n)]
-    uvface(p, outer, PLATE_X - 0.001, 'paint', C['red'])
-    uvface(p, inner, PLATE_X - 0.0015, 'paint', C['white'])
+    R = CIR_D / 2; zc = SIGN_Z0 + R
+    outer = ring_and_field(p, R, CIR_BORDER, zc, C['red'], C['white'])
     plate_back(p, outer, PLATE_X - 0.001)
     clamps(p, [zc - 0.15, zc + 0.15], PLATE_X + 0.001)
     if symbol: symbol(p, zc, PLATE_X - 0.0025)
@@ -284,6 +294,24 @@ def sym_falling_rocks(p, z0, x):
     stroke(p, [(-0.07, 0.065 + z0), (0.13, 0.065 + z0)], 0.018, x)                                                                                     # road
     for cu, cv, r in ((-0.02, 0.19, 0.022), (0.025, 0.14, 0.026), (0.07, 0.095, 0.022)):
         uvface(p, [(cu + r * math.cos(k * 1.0472 + 0.3) * (1.0 + 0.2 * (k % 2)), cv + z0 + r * math.sin(k * 1.0472 + 0.3)) for k in range(6)], x, 'inkb')
+
+
+def compulsory_plate(name, symbol=None):
+    """Compulsory sign (IRC:67-2012 cl.14.11.1): blue disc, 2 mm white border, white symbol; Table 14.4 size."""
+    p = Part(name); p.finish = dict(bevel=0.0, seg=1, subdiv=0.0, dirt=0.25)
+    R = CIR_D / 2; zc = SIGN_Z0 + R
+    outer = ring_and_field(p, R, 0.002, zc, C['white'], C['blue'])
+    plate_back(p, outer, PLATE_X - 0.001)
+    clamps(p, [zc - 0.15, zc + 0.15], PLATE_X + 0.001)
+    if symbol: symbol(p, zc, PLATE_X - 0.0025)
+    return p
+
+
+def sym_horn_white(p, zc, x):
+    """Fig 14.57: a white horn, the bell to the viewer's left, the bulb to the right (the old black, right-facing horn mirrored)."""
+    for pts in ([(0.02, zc - 0.022), (0.11, zc - 0.075), (0.11, zc + 0.075), (0.02, zc + 0.022)], [(-0.10, zc - 0.013), (0.02, zc - 0.013), (0.02, zc + 0.013), (-0.10, zc + 0.013)],
+                [(-0.13, zc - 0.03), (-0.10, zc - 0.03), (-0.10, zc + 0.03), (-0.13, zc + 0.03)]):
+        uvface(p, mirror_u(pts), x, 'paint', C['white'])
 
 
 def sym_horn(p, zc, x):
@@ -644,7 +672,7 @@ def build_all(out_dir, export=True):
                    ('NarrowRoad', sym_narrow), ('SteepDown', sym_steep_down), ('FallingRocks', sym_falling_rocks)):
         A(triangle_plate('SM_HTS_Rd_SignW_' + nm, fn), 'sign')
     A(circle_plate('SM_HTS_Rd_SignM_Blank'), 'sign', 'IRC:67 600 circle')
-    A(circle_plate('SM_HTS_Rd_SignM_Horn', sym_horn), 'sign', 'compulsory sound horn, Fig 14.57')
+    A(compulsory_plate('SM_HTS_Rd_SignM_Horn', sym_horn_white), 'sign', 'compulsory sound horn, IRC:67-2012 Fig 14.57 (blue, cl.14.11.1)')
     A(circle_plate('SM_HTS_Rd_SignM_NoOvertake', sym_no_overtake), 'sign', 'overtaking prohibited, Fig 14.23')
     A(chevron(False), 'sign'); A(chevron(True), 'sign')
     for n in (2, 3): A(chevron(False, n), 'sign', ('double' if n == 2 else 'triple') + ' chevron, IRC:67-2012 Fig 15.7' + ('4' if n == 2 else '5')); A(chevron(True, n), 'sign')
