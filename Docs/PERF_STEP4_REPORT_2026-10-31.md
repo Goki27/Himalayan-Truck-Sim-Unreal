@@ -128,7 +128,7 @@ Same camera (truck parked, engine off, identical pose to 0.01 m), CAS set at t =
 | HUD | 0 ms/frame (0.5-0.7 ms game thread) | reject for now | n/a | Packaged build tested |
 | CPU load → GPU power | +8 cores: −5 W GPU, +0.2..2.3 ms | understood; not a lever | n/a | Packaged build tested |
 | Traffic ISM re-cache | −1.3..−4.3 ms worker CPU, −0.3 ms render thread, +2 % fps (noise) | **KEEP** (patch to head) | identical | Implemented; Compiled; Packaged build tested; In-game validated |
-| Lumen probe spacing 16→32 | −0.4 ms | not recommended (look) | visible | Packaged build tested; pictures |
+| Lumen probe spacing 16→32 | −0.4 ms | producer's call (not recommended until judged) | measurable, subtle in the crop | Packaged build tested; pictures |
 | Lumen radiance cache 32→16 | −0.2 ms | producer's call | slight | Packaged build tested; pictures |
 | Lumen reflections downsample 2 | 0 | reject | none | Packaged build tested; pictures |
 | Lumen short-range AO half res | −0.3 ms | candidate (needs a close-up check) | none here | Packaged build tested; pictures |
@@ -139,7 +139,7 @@ Candidates = the engine's own scalability steps below Epic for each setting. **N
 
 | Setting (Epic value → candidate) | frame ms | GPU ms | picture vs default: MAE (block-32) over 6 pairs | visible? | verdict |
 |---|---|---|---|---|---|
-| `r.Lumen.ScreenProbeGather.DownsampleFactor` 16 → 32 (probe every 32 px instead of 16) | **−0.42** / −0.27 ± 0.74 | −0.43 / −0.24 ± 0.69 | **6.7-7.6 (0.51-0.59)** | **yes**: softer, blotchier indirect light (crop `visual/lumen_probe32_vs_default_hairpin_crop.png`) | producer's call; the directive says keep the look, so **not recommended** |
+| `r.Lumen.ScreenProbeGather.DownsampleFactor` 16 → 32 (probe every 32 px instead of 16) | **−0.42** / −0.27 ± 0.74 | −0.43 / −0.24 ± 0.69 | **6.7-7.6 (0.51-0.59)** | measurable (3x the noise floor); subtle to the eye in the crop `visual/lumen_probe32_vs_default_hairpin_crop.png`, so the producer should judge on the full frames (runs/LP/pic_probe32/shots vs runs/VP1/static_hairpin_noon/shots) | producer's call; under "keep the look" **not recommended** until judged on full frames and at dusk/night |
 | `r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution` 32 → 16 | −0.18 / −0.09 ± 0.74 | −0.20 / −0.08 ± 0.68 | 2.3-3.8 (0.26-0.32) | slight, at the edge of noise (crop `..._rcres16_...`) | small gain, small change: producer's call |
 | `r.Lumen.Reflections.DownsampleFactor` 1 → 2 | −0.05 / −0.09 ± 0.46 | −0.06 / 0.00 ± 0.26 | 1.1-2.7 (0.08-0.16) | no | **no gain**: reject |
 | `r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor` 1 → 2 (contact AO at half resolution) | **−0.29** / −0.09 ± 0.96 | −0.26 / −0.08 ± 0.88 | 1.3-3.0 (0.12-0.18) | no, on this scene (crop `..._ao2_...`) | **candidate**: −0.3 ms, no visible change here; needs a close-up / foliage scene check by the producer before it goes into the Epic preset |
