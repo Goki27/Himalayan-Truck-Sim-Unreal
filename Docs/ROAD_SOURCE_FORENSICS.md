@@ -469,7 +469,7 @@ The 19:1 chain cannot be reconciled the same way: its mesh, carve and graph read
 
 | Item | Status |
 |---|---|
-| Corridor as its own region / level variant in the editor (landscape at 1:1, road meshes imported, collision in Chaos) | **Not done**: needs the shared editor and the Phase 0 checkpoint. The ribbons exist as `corridor.obj` (grid metres) only. |
+| Corridor as its own region / level variant in the editor (landscape at 1:1, road meshes imported, collision in Chaos) | **Step 1 implemented, automated tests passed:** the 1:1 landscape heightmap on the corridor grid (`CorridorBuild -TerrainVerts=8129 -TerrainQuad=4`): `terrain.r16` + `terrain.json`. 8,129² vertices at 4 m = 32.5 km square around the route. DEM 776-2,191 m at 1:1. ZScale 280 (2.2 cm steps), actor z 1,483.5 m. The 19:1 encoding (ZScale 160, 819 m) could not hold this 1,415 m of relief. Tests K12-K13: every vertex = DEM within half a step, orientation, no clipping, file layout, refusals. **Not done:** import into a new level (editor), the road meshes at 1:1 (S5-S7 of §10), collision, graph export. The ribbons exist as `corridor.obj` only. |
 | In-game drive of the Tahr through the 45 hairpins | Not tested |
 | N40 of the 19:1 generator measured against OSM | **Implemented + automated tests passed** (private copy) — see §9.9 |
 | Envelopes reconciled with the traffic session | Not done |
