@@ -2051,3 +2051,32 @@ bool FHtsTrafficPauseCommandTest::RunTest(const FString& Parameters)
 	Sys->SetPaused(false);
 	return true;
 }
+
+// Hts.Traffic.Dump (visual review's off-road reports, 31 Oct 2026): logs the vehicles near the observer, never crashes with no graph, a far observer or a
+// silly radius
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficDumpTest, "Hts.Traffic.DumpLogsTheVehiclesNearTheObserver", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficDumpTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Error;
+	const FString Corridor = FPaths::ProjectDir() / TEXT("Data/Map/AlmoraRanikhet/graph_v2.json");
+	if (!TestTrue(TEXT("the corridor graph loads"), Sys->LoadGraph(Corridor, Error))) { AddError(Error); return false; }
+	Sys->SetObserverPos(FVector2D(10732.969, 4678.288 + 4.0)); // the route start of terrain.json in the game frame (grid y north -> game y south, OffY -4)
+	Sys->SetQuality(Hts::QualityLevel::High); // as the game's auto-start does
+	Sys->SetDensityScale(1.5f);
+	Sys->PrefillAwayFromObserver(60.0);
+	const int32 All = Sys->VehicleCount();
+	const int32 Near = Sys->DumpVehicles(1500.0);
+	AddInfo(FString::Printf(TEXT("%d vehicles in the world, %d within 1.5 km logged"), All, Near));
+	TestTrue(TEXT("never logs more vehicles than there are"), Near >= 0 && Near <= All);
+	TestEqual(TEXT("a radius over the whole map logs every vehicle"), Sys->DumpVehicles(1.0e7), All);
+	Sys->SetObserverPos(FVector2D(1.0e6, 1.0e6));
+	TestEqual(TEXT("an observer far off the map logs none"), Sys->DumpVehicles(150.0), 0);
+	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("Hts.Traffic.Dump -5"), *GLog, World); // clamped, no crash
+	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("Hts.Traffic.Dump abc"), *GLog, World);
+	Sys->ClearVehicles();
+	return true;
+}

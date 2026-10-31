@@ -111,6 +111,10 @@ public:
 	 *  "out of sight" does the work instead of a short ring). */
 	void SpawnOnHeroRoad();
 	void ClearVehicles();
+	/** Logs every vehicle within RadiusM of the observer: its road, s, d, state, how far its body reaches beyond the lanes' edge, and where its actor is drawn
+	 *  against its brain pose (Hts.Traffic.Dump; visual review's "a car on the dirt beside the road" reports, 31 Oct 2026). Waits for the step: a
+	 *  debugging command, never for a per-frame path. Returns how many it logged. */
+	int32 DumpVehicles(double RadiusM);
 
 	/** Prefills the population at least InnerRingM from the current observer, then removes anything the ring still let
 	 *  through within 120 m — a vehicle must never appear right in the player's face the moment traffic turns on (producer,

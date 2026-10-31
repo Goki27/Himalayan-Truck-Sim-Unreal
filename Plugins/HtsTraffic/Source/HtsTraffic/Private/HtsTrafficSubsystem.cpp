@@ -764,6 +764,39 @@ void UHtsTrafficSubsystem::PrefillAwayFromObserver(double InnerRingM)
 		UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic: removed %d vehicle(s) spawned within 120 m of the observer"), TooCloseIds.Num());
 }
 
+int32 UHtsTrafficSubsystem::DumpVehicles(double RadiusM)
+{
+	JoinStep();
+	if (!World.IsValid() || !Net.IsValid()) { UE_LOG(LogTemp, Warning, TEXT("Hts.Traffic.Dump: no traffic world")); return 0; }
+	UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Dump: observer (%.1f, %.1f), radius %.0f m, %d vehicles in the world"), ObserverPos.X, ObserverPos.Y, RadiusM, World->VehicleCount());
+	int32 Logged = 0;
+	for (int32 I = 0; I < World->VehicleCount(); ++I)
+	{
+		const WorldVehicle& V = World->VehicleAt(I);
+		const Driver& D = V.Brain;
+		const VehiclePose Pose = World->PoseOf(V);
+		if (FVector2D::Distance(FVector2D(Pose.Position.X, Pose.Position.Y), ObserverPos) > RadiusM) continue;
+		const bool bJunction = Net->IsConnectorRoad(D.RoadId);
+		const Road& R = Net->RoadOf(D.RoadId);
+		const double Hw = R.HalfWidth(D.S);
+		const GraphRoad* G = bJunction ? nullptr : &Net->GraphRoadOf(D.RoadId);
+		FString Drawn = TEXT("no actor (mid/far instance)");
+		const AActor* A = nullptr;
+		if (const TObjectPtr<AHtsTrafficPartVehicleActor>* P = TierAPartActors.Find(D.Id)) A = P->Get();
+		else if (const TObjectPtr<AHtsTrafficVehicleActor>* S = TierAActors.Find(D.Id)) A = S->Get();
+		if (A != nullptr)
+		{
+			const FVector L = A->GetActorLocation() / 100.0;
+			Drawn = FString::Printf(TEXT("actor (%.1f, %.1f, %.1f), %.2f m from the brain pose in plan"), L.X, L.Y, L.Z, FVector2D::Distance(FVector2D(L.X, L.Y), FVector2D(Pose.Position.X, Pose.Position.Y)));
+		}
+		UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Dump: id %d %s | road %d %s cls %d | s %.1f d %+.2f dir %+d v %.1f %s | hw %.2f body half width %.2f beyond the edge %+.2f m | brain (%.1f, %.1f, %.1f) | %s"),
+			D.Id, D.Type ? UTF8_TO_TCHAR(D.Type->Name.c_str()) : TEXT("?"), D.RoadId, bJunction ? TEXT("(junction path)") : UTF8_TO_TCHAR(G->Key.c_str()), G ? G->Cls : -1, D.S, D.D, D.Dir, D.V,
+			UTF8_TO_TCHAR(ToString(D.State)), Hw, D.HalfWidth(), FMath::Abs(D.D) + D.HalfWidth() - Hw, Pose.Position.X, Pose.Position.Y, Pose.Position.Z, *Drawn);
+		++Logged;
+	}
+	return Logged;
+}
+
 void UHtsTrafficSubsystem::ClearVehicles()
 {
 	JoinStep();

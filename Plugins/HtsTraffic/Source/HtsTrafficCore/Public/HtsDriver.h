@@ -25,7 +25,7 @@
 namespace Hts
 {
 	enum class DriverState : uint8_t { Cruise, Follow, Overtake, Squeeze, YieldToSpot, YieldWait, Reverse, HoldPriority, WaitAtBend, Crashed };
-	const char* ToString(DriverState State);
+	HTSTRAFFICCORE_API const char* ToString(DriverState State);
 
 	/** Anything on the road a driver must respect: AI vehicles, the player's truck, wrecks, shadows of vehicles about to join. */
 	struct Body

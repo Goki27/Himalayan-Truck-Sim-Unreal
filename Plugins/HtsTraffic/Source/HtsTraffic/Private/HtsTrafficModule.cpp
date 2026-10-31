@@ -66,6 +66,15 @@ void FHtsTrafficModule::StartupModule()
 			UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Pause: %s"), bNewPaused ? TEXT("paused") : TEXT("running"));
 		})));
 
+	Commands.Add(MakeUnique<FAutoConsoleCommandWithWorldAndArgs>(TEXT("Hts.Traffic.Dump"), TEXT("Logs every vehicle near the observer: road, s, d, state, beyond the edge, drawn vs brain. Args: [radius m, default 150]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHtsTrafficSubsystem* Sys = GetSys(World);
+			if (!Sys) return;
+			const double Radius = Args.Num() > 0 ? FMath::Clamp(FCString::Atod(*Args[0]), 1.0, 5000.0) : 150.0;
+			UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Dump: %d vehicle(s) logged"), Sys->DumpVehicles(Radius));
+		})));
+
 	Commands.Add(MakeUnique<FAutoConsoleCommandWithWorldAndArgs>(TEXT("Hts.Traffic.Quality"), TEXT("Sets the quality level. Args: <0=Low|1=Medium|2=High|3=Epic>"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
