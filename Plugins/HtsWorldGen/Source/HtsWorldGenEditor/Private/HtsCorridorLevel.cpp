@@ -1055,7 +1055,9 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 					FHitResult H;
 					const FVector Top((P.X + Fs.OffX) * 100.0, (P.Y + Fs.OffY) * 100.0, 500000.0), Bot((P.X + Fs.OffX) * 100.0, (P.Y + Fs.OffY) * 100.0, -500000.0);
 					if (!World->LineTraceSingleByChannel(H, Top, Bot, ECC_Visibility, Qs)) return false;
-					OutZcm = H.ImpactPoint.Z; OutWhat = H.GetActor() ? H.GetActor()->GetActorNameOrLabel() : TEXT("?"); return true;
+					OutZcm = H.ImpactPoint.Z; OutWhat = H.GetActor() ? H.GetActor()->GetActorNameOrLabel() : TEXT("?");
+					if (H.GetComponent()) OutWhat += FString::Printf(TEXT(" / %s%s"), *H.GetComponent()->GetName(), H.Item >= 0 ? *FString::Printf(TEXT(" #%d"), H.Item) : TEXT(""));      // G14m: the component and the instance (the bridge-builder asks which kit piece a +10 cm hit is)
+					return true;
 				};
 				double Zd = 0.0, Zr = 0.0; FString Wd, Wr;
 				if (!HitZ(A2 + I2 * 0.1, Zd, Wd) || !HitZ(A2 + R2 * 0.1, Zr, Wr)) { if (++Logged <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld: no surface 10 cm from the node"), DeckWay, RoadWay); continue; }

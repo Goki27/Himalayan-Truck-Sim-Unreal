@@ -94,6 +94,7 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 	{
 		if (IsStructureJoint(Net, J)) continue;                                   // the roads meet end to end there: nothing is cut back
 		TArray<FArm> Arms;
+		FVector2d DeckDir = FVector2d::ZeroVector; double DeckH = 0.0; int32 DeckUid = -1;      // G14l: the deck arm of a deck pad (not cut back): its axis leaving the node and its half width, for the road arm's minimum cut-back
 		// the arms of a junction that has a tunnel arm take their direction from the road: an arm that ends exactly at the node (distance 0) would get the angle 0 from its offset and be cut back by the
 		// 24 m maximum, which put the tube of every tunnel 24 m inside the hill. (The same degenerate angle cuts back about half of all arms of the map; correcting it everywhere makes the pads
 		// lose the room they were built on: more overlaps and gaps, see the plugin document, so only the portals use the corrected angle.)
@@ -104,6 +105,11 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 			const int32 Ri = Net.FindRoad(A.Uid);
 			if (Ri == INDEX_NONE || Net.Roads[Ri].Pts.Num() < 2) continue;
 			const FHtsRoad& R = Net.Roads[Ri];
+			if (J.bDeckPad && R.bBridge)      // G14l (31 Oct): the deck arm of a deck pad stays in the pad model but is not cut back: the pad is clipped on the deck line, the deck strip runs to the node (a cut-back left 3 m of bare landscape there)
+			{
+				const FVector3d& De = A.Side == 0 ? R.Pts[0] : R.Pts.Last(); const FVector3d& Dn = A.Side == 0 ? R.Pts[1] : R.Pts[R.Pts.Num() - 2];
+				DeckDir = FVector2d(Dn.X - De.X, Dn.Y - De.Y).GetSafeNormal(); DeckH = 0.5 * R.Width; DeckUid = A.Uid;
+			}
 			const FVector3d& E = A.Side == 0 ? R.Pts[0] : R.Pts.Last();
 			const FVector2d V(E.X - J.X, E.Y - J.Y);
 			double Dist = V.Size();
@@ -174,7 +180,16 @@ void FHtsRoadMesher::ComputeTrims(const FHtsRoadNetwork& Net, const FHtsMesherOp
 		}
 		for (int32 k = 0; k < N; ++k)
 		{
-			const double Extra = FMath::Max(Need[k] - Arms[k].Dist, Bands[k]);
+			if (J.bDeckPad && Arms[k].Uid == DeckUid) continue;      // G14l: the deck arm keeps its length
+			double Extra = FMath::Max(Need[k] - Arms[k].Dist, Bands[k]);
+			if (J.bDeckPad && !DeckDir.IsNearlyZero())
+			{
+				// G14l: the road arm of a deck pad ends square at least so far back that its corners clear the deck's footprint: c >= (Hd + Hr |cos phi|) / sin phi, phi the angle between the road
+				// leaving the node and the deck's axis (2.3 m for two 3.2 m roads at a 110 deg joint); the pad covers the gap. A road along the deck (phi under 12 deg) keeps the usual cut-back
+				const FVector2d Rd(FMath::Cos(Arms[k].Ang), FMath::Sin(Arms[k].Ang));
+				const double Cph = FVector2d::DotProduct(Rd, DeckDir), Sph = FMath::Abs(Rd ^ DeckDir);
+				if (Sph > 0.2) Extra = FMath::Max(Extra, (DeckH + Arms[k].H * FMath::Abs(Cph)) / Sph + 0.1 - Arms[k].Dist);
+			}
 			if (Extra > 0.3) OutTrims.Add(TPair<int32, int32>(Arms[k].Uid, Arms[k].Side), FMath::Min(Extra, Options.ExtraMaxM));
 		}
 	}
@@ -909,6 +924,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			Tt /= NT;
 			const bool bMitre = FVector2d::DotProduct(Tt, IntoA) > 0.5;      // the bisector within 60 deg of both roads: a joint; else a corner. G14h: judged BEFORE the deck line replaces Tt
 			                                                                     // (judged after it, a deck / road bend over 60 deg read as a corner when the road strip came first: the two overruns of template #9)
+			bool bPadHere = false;
 			if (Options.bDeckLineJoints && St.bBridge != O.bBridge && !Net.Roads[i].bTunnel && !Net.Roads[Other[0].Strip].bTunnel)
 			{
 				// G14 (corridor): the deck keeps its line; the plain road's end is cut on the deck's own start / end line, where the kit's abutment stands, as long as the bend stays under about 45 deg
@@ -917,10 +933,10 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 				const FVector2d Td = bDeckA ? IntoA : -IntoB;          // the deck's direction through the node
 				// G14g: one decision, the network's (HtsCorridorRoads::ToNetwork): a joint too sharp for the rule is a bDeckPad junction here, keeps the bisector and gets a pad cut on the deck line;
 				// every other deck / road joint takes the deck line (this strip is already cut back, so a limit from its own length would disagree with the network's)
-				bool bPadHere = false;
 				for (const FHtsJunction& Jn : Net.Junctions) if (Jn.bDeckPad && FVector2d::Distance(FVector2d(Jn.X, Jn.Y), HtsXy(P)) <= 1.5) { bPadHere = true; break; }
 				if (!bPadHere) Tt = Td;
 			}
+			if (bPadHere) continue;      // G14l: a deck pad ends both strips square on their own tangents: the deck's at the node (no cut-back), the road's at its cut-back under the pad; the bisector or a corner piece reached the road's end over the deck (B4, 1.31 m)
 			if (bMitre)
 			{
 				St.SetEndTangent(bAtStart, bAtStart ? -Tt : Tt);

@@ -1053,6 +1053,28 @@ void CorridorBridges(FChecks& C, const FString& Work)
 		}
 		C.Check(Pd && Nchk == 8 && Worst <= -HtsCorridorRoads::CarveOptions().SinkM + 0.03 && Mid < -1.0, FString::Printf(TEXT("B8 the ground under the deck 20's first and last 1.2 m sits under the deck surface (highest %.3f m over 8 probes; the seat's sink %.2f m), the middle of the span is opened (%.2f m under)"), Worst, HtsCorridorRoads::CarveOptions().SinkM, Mid));
 	}
+	// B9 (look21's seams, 31 Oct): at the deck PAD junction (node 8: way 60 meets deck 70 at 110 deg) the deck's strip runs to the node (no 3 m cut-back: the pad is clipped on the deck line,
+	// so a cut-back left the first metres of the deck with no strip, no pad and no seat, and the landscape showed 18-71 cm above the road at 10 such joints), and the ground under the
+	// deck's first 1.2 m is seated under the deck surface
+	{
+		const FHtsRoad* P70 = nullptr; for (const FHtsRoad& Rn2 : Res.Net.Roads) if (Rn2.WayId == 70) P70 = &Rn2;
+		const FHtsStrip* S70 = nullptr; int32 I70 = INDEX_NONE;
+		if (P70) for (int32 i2 = 0; i2 < Res.Net.Roads.Num() && i2 < Res.Strips.Strips.Num(); ++i2) if (Res.Net.Roads[i2].WayId == 70) { S70 = &Res.Strips.Strips[i2]; I70 = i2; }
+		double StartOff = 1e9, Worst = -1e9; int32 Nchk = 0;
+		if (P70 && S70 && S70->Stations() >= 2 && P70->Pts.Num() >= 2)
+		{
+			const FVector3d& N8 = P70->Pts[0];      // way 70 runs 8 -> 9: its start is the pad node
+			StartOff = FVector2d::Distance(FVector2d(S70->P[0].X, S70->P[0].Y), FVector2d(N8.X, N8.Y));
+			TArray<float> Cz; Cz.SetNum(Res.Carved.R16.Num());
+			for (int32 i2 = 0; i2 < Cz.Num(); ++i2) Cz[i2] = float(F.Geo.U16ToGameZ(Res.Carved.R16[i2]));
+			const FHtsHeightField Gnd(F.Geo, MoveTemp(Cz));
+			const FVector3d& B9e = P70->Pts.Last();
+			const FVector2d Ax = FVector2d(B9e.X - N8.X, B9e.Y - N8.Y).GetSafeNormal();
+			const double Len = FVector2d::Distance(FVector2d(N8.X, N8.Y), FVector2d(B9e.X, B9e.Y));
+			for (double s = 0.3; s <= 1.2; s += 0.3) { const FVector2d Pq = FVector2d(N8.X, N8.Y) + Ax * s; Worst = FMath::Max(Worst, Gnd.At(Pq.X, Pq.Y) - (N8.Z + (B9e.Z - N8.Z) * (s / Len))); ++Nchk; }
+		}
+		C.Check(P70 && S70 && StartOff <= 0.5 && Nchk == 4 && Worst <= -HtsCorridorRoads::CarveOptions().SinkM + 0.03, FString::Printf(TEXT("B9 the deck 70 strip starts at its pad node (%.2f m off; was cut back 3 m) and the ground under its first 1.2 m sits under the deck (highest %.3f m over %d probes; the sink %.2f m)"), StartOff, Worst, Nchk, HtsCorridorRoads::CarveOptions().SinkM));
+	}
 	// B7 (producer 31 Oct, the Kosi arch "joins the deck at an angle with a kink"): the approach meets the deck STRAIGHT: the last stretch of way 10 (20 deg off deck 20's axis at node 2) is
 	// bent onto the deck's axis in the plan (FRoad::EndTangentEnd, PlanOf's cubic blend), the end point and the deck untouched, within the OSM accuracy (6 m, Haklay 2010); the 110 deg joint
 	// (way 60 -> deck 70) is past the limit (60 deg) and keeps its junction surface
